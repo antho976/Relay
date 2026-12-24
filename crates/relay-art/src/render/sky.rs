@@ -678,7 +678,7 @@ impl Weather {
 
     /// The clouds along a way: their light, and how much of what is behind them gets through. `fine`: how
     /// wide what is looked at is, a metre off; `u`: where between two steps it starts.
-    fn clouds(&self, d: V3, fine: f32, u: f32) -> (V3, f32) {
+    pub(super) fn clouds(&self, d: V3, fine: f32, u: f32) -> (V3, f32) {
         let (mut light, mut left) = ([0f32; 3], 1f32);
         if d[2] < -0.01 { return (light, left) }
         let cos = dot(d, self.way);
@@ -772,6 +772,11 @@ impl Weather {
 
     /// All that is seen that way. `fine` and `u` as for the clouds; `sharp`: with what is too small to light by (the sun's own disc, stars).
     pub fn see(&self, d: V3, fine: f32, u: f32, sharp: bool) -> V3 {
+        self.seen(d, fine, u, sharp, sharp)
+    }
+
+    /// `stars_too`: with them; `disc`: with the sun's own.
+    pub(super) fn seen(&self, d: V3, fine: f32, u: f32, stars_too: bool, disc: bool) -> V3 {
         let mut l = self.open(d);
         if d[2] < 0. {
             // The ground far off, and over it the air.
@@ -784,17 +789,17 @@ impl Weather {
             let e = self.open(unit([d[0] / h, d[1] / h, 0.001 + (-d[2] * 0.4).min(0.034)]));
             return each(|c| g[c] * k + e[c] * (1. - k));
         }
-        if sharp && self.ask.stars > 0. {
+        if stars_too && self.ask.stars > 0. {
             // They are lost where the sky itself is bright.
             let dark = (-lum(l) * if self.moon { 9. } else { 5.5 }).exp();
             let s = stars(d) * self.ask.stars * dark * (d[2] * 5.).min(1.);
             l = add(l, [s * 0.9, s * 0.95, s * 1.1]);
         }
         let cos = dot(d, self.way);
-        if sharp && cos > 0.9999 {
+        if disc && cos > 0.9999 {
             let (edge, wide) = (0.27f32.to_radians().cos(), 0.36f32.to_radians().cos());
             let k = ((cos - wide) / (edge - wide)).clamp(0., 1.);
-            l = add(l, mul(self.sun, k * if self.moon { 2.2 } else { 40. }));
+            l = add(l, mul(self.disc(), k));
         }
         if self.veil > 0. && d[2] > 0.015 {
             // Ice, drawn out by the wind: too thin to have a side.
@@ -824,6 +829,11 @@ impl Weather {
         each(|c| (y + (l[c] - y) * k).max(0.))
     }
 
+    /// How bright the sun's disc is to look at.
+    pub(super) fn disc(&self) -> V3 {
+        mul(self.sun, if self.moon { 2.2 } else { 40. })
+    }
+
     /// Its sun, for a picture to be lit by.
     pub fn light(&self) -> Light {
         // Through cloud its light comes from all of it.
@@ -834,7 +844,7 @@ impl Weather {
     }
 
     /// How much of the sun a closed layer keeps back.
-    fn hid(&self) -> f32 {
+    pub(super) fn hid(&self) -> f32 {
         let much = self.layer.as_ref().map_or(0., |l| l.much);
         crate::sculpt::grid::smoothstep(0.78, 1., much) * 0.94
     }

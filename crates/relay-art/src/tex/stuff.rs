@@ -426,7 +426,10 @@ pub fn dressed(glb: Vec<u8>, stuffs: &[Stuff]) -> Vec<u8> {
     if !said.contains(&true) {
         return glb;
     }
-    uncoloured(&mut doc);
+    let mut take = |k: &str| match doc[k].take() { Value::Array(a) => a, _ => Vec::new() };
+    let (mut accessors, mut views) = (take("accessors"), take("bufferViews"));
+    uncoloured(&mut doc, &mut accessors, &mut views);
+    (doc["accessors"], doc["bufferViews"]) = (json!(accessors), json!(views));
     listed(&mut doc);
     let mut text = serde_json::to_vec(&doc).expect("json");
     while !text.len().is_multiple_of(4) {
@@ -449,22 +452,34 @@ pub fn is_said(m: &Value) -> bool {
 
 /// glTF multiplies a material's colour by the vertex colour, and ours holds wear and dirt: what has a
 /// colour of its own does without. Where it is read all the same (a leaf's own shade and its wind, how wet a land is)
-/// it goes by a name of its own, which no viewer lays on.
-pub fn uncoloured(doc: &mut Value) {
+/// it goes as two more pairs of UVs, which no viewer lays on and no engine takes for a colour to bend: Unreal
+/// keeps a mesh's colours as sRGB. They are the same bytes, looked at by twos.
+pub fn uncoloured(doc: &mut Value, accessors: &mut Vec<Value>, views: &mut [Value]) {
     let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
     let read: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| m["extras"]["relay"]["marks"] == true).collect();
+    let mut twos: Vec<(u64, usize)> = Vec::new();
     for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
-        if p["material"].as_u64().is_some_and(|i| said.get(i as usize) == Some(&true)) {
-            let keep = p["material"].as_u64().is_some_and(|i| read.get(i as usize) == Some(&true));
-            if let Some(a) = p["attributes"].as_object_mut() {
-                if let Some(c) = a.remove("COLOR_0").filter(|_| keep) { a.insert(MARKS.into(), c); }
+        let Some(m) = p["material"].as_u64().map(|i| i as usize).filter(|i| said.get(*i) == Some(&true)) else { continue };
+        let Some(a) = p["attributes"].as_object_mut() else { continue };
+        let Some(c) = a.remove("COLOR_0").and_then(|c| c.as_u64()).filter(|_| read[m]) else { continue };
+        let first = twos.iter().find(|t| t.0 == c).map(|t| t.1).unwrap_or_else(|| {
+            let of = accessors[c as usize].clone();
+            views[of["bufferView"].as_u64().unwrap_or(0) as usize]["byteStride"] = json!(4);
+            for k in 0..2 {
+                let mut two = of.clone();
+                two["type"] = json!("VEC2");
+                if k == 1 { two["byteOffset"] = json!(of["byteOffset"].as_u64().unwrap_or(0) + 2) }
+                accessors.push(two);
             }
-        }
+            twos.push((c, accessors.len() - 2));
+            accessors.len() - 2
+        });
+        for (k, name) in MARKS.iter().enumerate() { a.insert((*name).into(), json!(first + k)); }
     }
 }
 
-/// What a point's colour is called in a file where it is no colour.
-pub const MARKS: &str = "_MARKS";
+/// Where a point's colour stands in a file when it is no colour: red and green, then blue and how it moves.
+pub const MARKS: [&str; 2] = ["TEXCOORD_1", "TEXCOORD_2"];
 
 /// glTF wants the extensions a file uses named at its top.
 pub fn listed(doc: &mut Value) {

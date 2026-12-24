@@ -2,6 +2,8 @@
 //! the picture, and others strewn over it by rule (how steep, how high, near what, in clumps), each held
 //! as a few numbers. The recipe only says it (`star_place`); worked out here once its parts are built.
 
+pub mod out;
+
 use crate::engine::Built;
 use crate::recipe::{Placed, Recipe, RecipeError, Span};
 use crate::render::crowd::Twin;
@@ -32,7 +34,7 @@ p.strew({pine: 3, bush: 1}, n=900) over the ground: an asset, a list, or shares.
 p.sky("cumulus", sun=(40, 25), air="valley")   its sky, light and air: art_spec("sky")
 render("valley", size=(1920, 1080))   sees the place by its eye under its sky, unless it says of=, camera= or light=
 Strewn things are copies: a hundred thousand cost a picture and an engine little more than one. Grass by per_m2 with far= and thin=.
-The answer of a build says how many came of each."##;
+The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it."##;
 
 /// Where a place is looked at from.
 #[derive(Debug, Clone, PartialEq, Serialize)]

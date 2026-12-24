@@ -394,6 +394,34 @@ impl Net {
         self.compact();
     }
 
+    /// Bodies that face inward go when they have no more than so large a share of the faces: hollows shut up in it, or a fold thinning pinched off.
+    pub fn drop_hollows(&mut self, share: f32) {
+        let mut own: Vec<u32> = (0..self.p.len() as u32).collect();
+        for t in &self.tris {
+            for k in 1..3 {
+                let (a, b) = (root(&mut own, t[0]), root(&mut own, t[k]));
+                own[a.max(b) as usize] = a.min(b);
+            }
+        }
+        let mut held = vec![(0usize, 0f64); self.p.len()];
+        let from = self.p.first().copied().unwrap_or_default();
+        let of: Vec<u32> = self.tris.iter().map(|t| {
+            let r = root(&mut own, t[0]);
+            let [a, b, c] = t.map(|v| sub(self.p[v as usize], from));
+            let h = &mut held[r as usize];
+            *h = (h.0 + 1, h.1 + dot(a, cross(b, c)) as f64);
+            r
+        }).collect();
+        let most = (self.tris.len() as f32 * share) as usize;
+        let goes = |r: u32| { let (n, v) = held[r as usize]; v < 0. && n <= most };
+        if !of.iter().any(|r| goes(*r)) {
+            return;
+        }
+        let mut keep = of.iter().map(|r| !goes(*r));
+        self.tris.retain(|_| keep.next().unwrap_or(true));
+        self.compact();
+    }
+
     /// Two faces back to back on the same three points are nothing: what thinning folds up goes.
     fn unfold(&mut self) {
         loop {
@@ -613,6 +641,7 @@ pub fn thin(m: &Mesh, most: usize, exact: bool) -> Mesh {
     }
     n.compact();
     n.drop_crumbs(40);
+    n.drop_hollows(0.01);
     n.unknot();
     let (v, u) = (n.marks.pop().unwrap_or_default().1, n.marks.pop().unwrap_or_default().1);
     let uv: Vec<[f32; 2]> = n.tris.iter().flatten().map(|i| [u[*i as usize], v[*i as usize]]).collect();

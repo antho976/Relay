@@ -177,7 +177,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let f = c / 3;
         let v = tri.corner_verts[c] as usize;
         let or = |k: usize, x: f32| q(own[k].as_ref().map_or(x, |o| o[v]));
-        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.)), or(2, rand[f]), wind.map_or(255, |w| q(w[v]))]
+        // The rock under an ivy and the wood under leaves stand still: only a land's own marks are 0 there and mean it.
+        let still = |w: &[f32]| own[2].is_none() && (0..3).all(|k| w[tri.corner_verts[f * 3 + k] as usize] <= 0.);
+        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.)), or(2, rand[f]), wind.map_or(255, |w| if still(w) { 255 } else { q(w[v]) })]
     }).collect();
     let mut tri = tri;
     tri.layers.retain(|l| l.name != "soft");

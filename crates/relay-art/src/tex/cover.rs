@@ -206,7 +206,7 @@ tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, s
   uneven 0..1 light and dark over tens of metres    wear pale edges, dirt dark hollows (from the mesh)   wet= height it is wet under
   green=   0..1: how much of the ready one's moss and turf there is
 Stuffs for out of doors, in tex.like() too: crag turf scree sand mud snowfield masonry.
-Renders lay it. A plain .glb holds only its mean colour. Small things in the hand want texture() and pictures of their own.
+Renders lay it, and so does ue_model in Unreal; another viewer of the .glb sees its mean colour. Small things in the hand want texture() and pictures of their own.
 "##;
 
 #[cfg(test)]

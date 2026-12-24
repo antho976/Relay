@@ -19,6 +19,9 @@ impl Draw {
 
     fn door() -> Draw { Draw { half: 0.5, clips: vec![], picture: 0, bones: vec![], hulls: 1, slots: vec!["Oak"], rough: 1., skinned: false, faces: vec![], tail: 0, socket: false, stuffs: vec![] } }
 
+    /// Half as large: a metre high.
+    fn small(self) -> Draw { Draw { half: 0.25, ..self } }
+
     /// A lamp of materials that are more than a surface, written as relay-art writes them.
     fn lamp() -> Draw {
         let one = |name: &str, color: [f64; 4], more: Value, own: Value| {
@@ -113,6 +116,11 @@ impl Draw {
         // Every shape draws the top half up and out, by half a metre: it is seen in a picture.
         let far: Vec<f32> = at.chunks(3).flat_map(|p| if p[1] > 2. * self.half { [p[0], 0.5, 0.] } else { [0.; 3] }).collect();
         let shapes: Vec<Value> = self.faces.iter().map(|_| json!({"POSITION": row(&floats(&far), 24, 5126, "VEC3", &mut views, json!({"min": [-self.half, 0., 0.], "max": [self.half, 0.5, 0.]}))})).collect();
+        // What a cover, a leaf and water read of a point, as relay-art writes it: how worn and dirty, its own number and how it moves.
+        if self.stuffs.iter().any(|stuff| stuff["extras"]["relay"]["marks"] == true) {
+            attributes["TEXCOORD_1"] = json!(row(&floats(&[0.2, 0.3].repeat(24)), 24, 5126, "VEC2", &mut views, json!({})));
+            attributes["TEXCOORD_2"] = json!(row(&floats(&[0.5, 0.4].repeat(24)), 24, 5126, "VEC2", &mut views, json!({})));
+        }
         let mut meshes = vec![json!({"name": name, "primitives": [{"attributes": attributes, "indices": index, "material": 0}]})];
         if !self.stuffs.is_empty() { meshes[0]["primitives"] = (0..self.stuffs.len()).map(|slot| json!({"attributes": attributes, "indices": index, "material": slot})).collect(); }
         if !shapes.is_empty() {
@@ -246,8 +254,57 @@ fn steps(dir: &Path) {
         for (file, _) in &files { plan["step"].as_array_mut().unwrap().push(json!([dir.join(name).join(file), dir.join("fields").join(file)])); }
         std::fs::write(&at, plan.to_string()).unwrap();
     };
+    vale(dir, "vale", true);
+    vale(dir, "barer_vale", false);
+    vale(dir, "vale", true);
     field("other_field", 30., 100);
     field("field", 20., 150);
+}
+
+/// A place as `world.place()` writes one: a rock with its cover, a pool with falls into it, a fern in copies, and a sky.
+/// Without `whole` the pool is gone from it, and a fern.
+fn vale(dir: &Path, name: &str, whole: bool) {
+    let (at, folder) = (dir.join(name), dir.join("vales"));
+    for path in [&at, &folder] { std::fs::create_dir_all(path).unwrap(); }
+    let one = |name: &str, color: [f64; 4], more: Value, own: Value| {
+        let mut m = json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": color, "metallicFactor": 0., "roughnessFactor": 0.6}, "extras": {"relay": own}});
+        for (key, value) in more.as_object().unwrap() { m[key] = value.clone(); }
+        m
+    };
+    let drawn = |stuffs: Vec<Value>, slots: Vec<&'static str>| Draw { stuffs, slots, ..Draw::door() };
+    let through = |much: f64| json!({"doubleSided": true, "extensions": {"KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": much}}});
+    let pool = json!({"extensions": {"KHR_materials_transmission": {"transmissionFactor": 1.}, "KHR_materials_volume": {"thicknessFactor": 0.05}}});
+    let mut falls = through(0.45);
+    falls["alphaMode"] = json!("BLEND");
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("SM_Rock.glb".into(), drawn(vec![one("Rock", [0.2, 0.2, 0.1, 1.], json!({}), json!({"marks": true}))], vec!["Rock"]).glb()),
+        ("SM_Fern.glb".into(), drawn(vec![one("Fern", [0.1, 0.2, 0.05, 1.], through(0.4), json!({"marks": true, "through": 0.4, "other": [0.3, 0.5, 0.1]}))], vec!["Fern"]).small().glb()),
+        ("SM_Pool.glb".into(), drawn(vec![one("Pool", [1.; 4], pool, json!({"marks": true})), one("Falls", [0.9, 0.9, 0.9, 0.6], falls, json!({"marks": true, "sheer": 0.4}))], vec!["Pool", "Falls"]).glb()),
+    ];
+    for (picture, role) in [("T_Crag_BC", 0), ("T_Crag_N", 1), ("T_Crag_ORM", 2), ("T_Moss_BC", 0), ("T_Moss_N", 1), ("T_Moss_ORM", 2), ("T_Foam_BC", 0), ("T_Ripples_N", 1), ("T_Falls_BC", 0), ("T_Falls_N", 1)] {
+        files.push((format!("{picture}.png"), Draw::door().png(role)));
+    }
+    files.push(("T_Vale_Sky.exr".into(), b"a sky".to_vec()));
+    let copies: Vec<u8> = (0..if whole { 3 } else { 2 }).flat_map(|n| [n as f32 * 100., 0., 0., 0., 0., 0., 1., 1. + n as f32 * 0.1, 1. - n as f32 * 0.1, 1. + n as f32 * 0.025]).flat_map(f32::to_le_bytes).collect();
+    let coat = |tile: &str, metres: f64| json!({"tile": tile, "metres": metres, "up": [0.5, 0.76], "share": 0.6, "patch": 5., "ragged": 0.5, "low": 0.25, "mean": [0.1, 0.13, 0.02, 0.9]});
+    let mut placed = vec![json!({"asset": "SM_Rock", "unreal": {"location": [500., -300., 20.], "quat": [0., 0., 0.6, 0.8]}})];
+    if whole { placed.push(json!({"asset": "SM_Pool", "unreal": {"location": [0., 0., 0.], "quat": [0., 0., 0., 1.]}})); }
+    let manifest = json!({"recipe": "vale.star", "placed": placed,
+        "covers": [{"name": "Rock", "coats": [coat("T_Crag", 3.2), coat("T_Moss", 1.3)], "bands": 0.2, "band": 6., "streaks": 0.5, "stain": [0.07, 0.06, 0.05], "uneven": 0.6, "wear": 0.4, "dirt": 0.6, "seed": 7}],
+        "waters": [{"name": "Pool", "falls": false, "color": [0.5, 0.76, 0.7], "clear": 1.8, "murk": 0.1, "ripple": 1., "foam": 1., "speed": 1.6, "ripples": "T_Ripples", "white": "T_Foam", "metres": [4., 2.5]},
+            {"name": "Falls", "falls": true, "color": [0.9, 0.9, 0.9], "clear": 1., "murk": 0.5, "ripple": 1., "foam": 1., "speed": 6., "ripples": "T_Ripples", "white": "T_Falls", "metres": [4., 5.]}],
+        "scenes": [{"scene": "Vale", "land": "SM_Land", "eye": {"location": [-600., 5500., 930.], "look": [500., -2000., 930.], "fov": 65.}, "copies": [{"asset": "SM_Fern", "file": "Vale_SM_Fern.copies", "n": copies.len() / 40}],
+            "mist": [{"location": [0., 100., 20.], "radius": 540., "much": 1.7}],
+            "sky": {"sun": {"way": [-0.7, 0.3, -0.5], "lux": [5., 4., 3.], "angle": 0.6, "disc": [200., 175., 140.]}, "file": "T_Vale_Sky.exr", "key": "a",
+                "fog": {"height": -190., "density": 0.006, "falloff": 0.01, "light": [0.3, 0.4, 0.4], "sunward": [1., 0.9, 0.8], "narrow": 10., "rays": 0.7, "mist": {"density": 0.08, "falloff": 0.47, "offset": 0.}}}}]});
+    files.push(("Vale_SM_Fern.copies".into(), copies));
+    for (file, bytes) in &files { for folder in [&at, &folder] { std::fs::write(folder.join(file), bytes).unwrap(); } }
+    std::fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
+    let sources: Vec<PathBuf> = files.iter().filter(|(file, _)| !file.ends_with(".copies")).map(|(file, _)| folder.join(file)).collect();
+    let mut told = plan(&sources, "/Game/Vale", &json!({"place": true})).unwrap();
+    assert!(told["pictures"].as_array().unwrap().iter().any(|one| one["role"] == "sky") && !plan(&sources, "/Game/Vale", &json!({})).unwrap()["pictures"].to_string().contains("Sky"), "a sky's picture is only for a place");
+    told["step"] = files.iter().map(|(file, _)| json!([at.join(file), folder.join(file)])).collect();
+    std::fs::write(at.join("plan.json"), told.to_string()).unwrap();
 }
 
 /// Somebody in boots and gloves who walks, runs, creeps and stands: what relay-art itself makes of them.
@@ -286,7 +343,7 @@ fn real_steps(dir: &Path) -> bool {
         let words = ["--local", "--root", &at.display().to_string(), "export", &format!("{name}.star"), name].map(str::to_string);
         let Ok(output) = crate::art_command(&words).output() else { return false };
         assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-        let mut plan = plan(&written(&at.join(name), &[]).unwrap(), "/Game/Real", &args).unwrap();
+        let mut plan = plan(&written(&at.join(name), &[], false).unwrap(), "/Game/Real", &args).unwrap();
         plan["step"] = json!([]);
         std::fs::create_dir_all(dir.join(name)).unwrap();
         std::fs::write(dir.join(name).join("plan.json"), plan.to_string()).unwrap();
@@ -371,8 +428,8 @@ fn files_are_sorted_and_what_cannot_come_is_said() {
 
     // A folder of a recipe's is read by its manifest, not by what lies in it.
     put("manifest.json", json!({"recipe": "a.star", "assets": [{"asset": "SM_Door", "file": "SM_Door.glb", "lods": [{"file": "SM_Door_LOD1.glb"}]}, {"asset": "SM_B", "file": "SM_B.glb"}], "textures": {"T_Oak": {"files": ["T_Oak_N.png"], "material": "T_Oak"}}}).to_string().as_bytes());
-    assert_eq!(written(dir.path(), &[]).unwrap().len(), 4);
-    assert_eq!(written(dir.path(), &["SM_Door".into()]).unwrap().len(), 2);
+    assert_eq!(written(dir.path(), &[], false).unwrap().len(), 4);
+    assert_eq!(written(dir.path(), &["SM_Door".into()], false).unwrap().len(), 2);
 
     // Heights and masks lie among the pictures of a folder and are no textures; what they hold is said, to hold the game's against.
     let steps_at = dir.path().join("steps");
@@ -398,6 +455,9 @@ fn a_file_comes_in_whole_and_again_without_losing_what_holds_it() {
     steps(dir.path());
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_art.py");
     let Ok(output) = Command::new("python3").arg("-B").arg(&runner).arg(dir.path()).output() else { eprintln!("python3 not found; skipping"); return };
+    assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    // The HLSL those materials were given is HLSL.
+    let output = Command::new("python3").arg("-B").arg(runner.with_file_name("hlsl.py")).arg(dir.path().join("hlsl")).output().unwrap();
     assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
 }
 

@@ -95,6 +95,8 @@ fn rock_as_large_as_a_hill_is_sound_and_the_same_each_time() {
         assert!(r.flipped_edges == 0 && r.open_edges == 0, "{k}: {r:?}");
         assert!((40. ..70.).contains(&r.bbox_max[2]) && r.bbox_min[2] < -0.5, "{k} is as high as it was told and goes on under the ground: {:?} {:?}", r.bbox_min, r.bbox_max);
     }
+    // Thinned, this one had a fold pinched off that faced inward.
+    assert_eq!(massif("45, 'tower', seed = 3").report.inside_out_shells, 0);
     let of = || massif("60, 'tower', seed = 5, fine = 40").glb.clone();
     assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(of) == of(), "the same bytes on one thread as on all");
 }
@@ -273,7 +275,7 @@ fn water_lies_in_its_bed_and_only_goes_down() {
     // The land says where it is wet and where it is trodden, in the file too.
     let c = l.rgba8s("color").unwrap();
     assert!(c.iter().any(|c| c[2] > 200) && c.iter().any(|c| c[3] > 100) && c.iter().all(|c| c[3] <= 128), "wet in B, trodden in A");
-    assert!(String::from_utf8_lossy(&top.glb).contains("_MARKS") && !String::from_utf8_lossy(&top.glb).contains("COLOR_0"));
+    assert!(String::from_utf8_lossy(&top.glb).contains("TEXCOORD_2") && !String::from_utf8_lossy(&top.glb).contains("COLOR_0"));
     assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| { let (a, b) = make(); a.glb == land.glb && b.glb == top.glb }), "the same bytes on one thread as on all");
 }
 
@@ -369,4 +371,60 @@ fn stonework_that_cannot_be_is_refused_in_words() {
     assert!(one("world.paving(900, slab = .2)").contains("at most 60000"), "{}", one("world.paving(900, slab = .2)"));
     assert!(one("world.ruin(3)").contains("solid"), "{}", one("world.ruin(3)"));
     assert!(one("world.ruin(world.arch(2, 3), gone = 1.5)").contains("gone"), "{}", one("world.ruin(world.arch(2, 3), gone = 1.5)"));
+}
+
+#[test]
+fn a_place_goes_out_whole_and_twice_the_same() {
+    let (room, s) = (Room::new("place-out"), Service::new(Default::default()));
+    let src = |more: &str| format!("tex.cover('Land', 'valley', size = 256)\ntex.water('Water', like = 'turquoise')\n{VALE}b = Asset('SM_B')\nb.add(world.plant('grass', seed = 1))\nb.done(ao = 0, collide = 'none')\np = world.place(a, eye = (0, -70), look = (0, 0), lens = 18)\np.put(w)\np.put(b, at = (10, 40), yaw = 30, size = 1)\np.sky('fair', sun = (120, 40), air = 'valley')\n{more}");
+    let out = |s: &Service, text: &str| {
+        std::fs::write(room.join("my_vale.star"), text).unwrap();
+        let a = s.handle(&json!({"op": "export", "root": &*room, "recipe": "my_vale.star", "dir": "out"}));
+        assert!(a["ok"] == true, "{a}");
+        a
+    };
+    let all = || {
+        let mut v: Vec<_> = std::fs::read_dir(room.join("out")).unwrap().map(|e| e.unwrap()).map(|e| (e.file_name().into_string().unwrap(), std::fs::read(e.path()).unwrap())).collect();
+        v.sort();
+        v
+    };
+    let strewn = src("p.strew(b, n = 50, near = ('water', 6), tint = .3)\n");
+    let a = out(&s, &strewn);
+    let first = all();
+    assert_eq!((a["scene"]["name"].as_str(), a["scene"]["puts"].as_u64()), (Some("MyVale"), Some(3)), "{a}");
+    let m: serde_json::Value = serde_json::from_slice(&first.iter().find(|f| f.0 == "manifest.json").unwrap().1).unwrap();
+    let scene = &m["scenes"][0];
+    // Each copy is ten numbers; it stands within the land, and its tint is near 1.
+    let file = &first.iter().find(|f| f.0 == "MyVale_SM_B.copies").unwrap().1;
+    let n = scene["copies"][0]["n"].as_u64().unwrap() as usize;
+    let rows: Vec<f32> = file.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    assert!(n > 20 && rows.len() == n * 10, "{n} {}", rows.len());
+    for r in rows.chunks(10) {
+        let turn: f32 = r[3..7].iter().map(|x| x * x).sum();
+        assert!(r[0].abs() <= 8000. && r[1].abs() <= 8000. && (turn - 1.).abs() < 1e-4 && r[7] > 0.1 && (0.4..=1.).contains(&r[8]) && (0.7..1.3).contains(&r[9]), "{r:?}");
+    }
+    assert!((scene["eye"]["fov"].as_f64().unwrap() - 90.).abs() < 0.01 && scene["eye"]["location"][1] == 7000., "{}", scene["eye"]);
+    assert!(scene["sky"]["fog"]["density"].as_f64().unwrap() > 0. && m["covers"][0]["name"] == "Land" && m["waters"][0]["name"] == "Water", "{scene}");
+    // The way the sun shines goes down, and from the left of a view north: its light goes east... seen from above, clockwise 120 from north.
+    let (w, h, sky) = relay_art::render::exr::read(&first.iter().find(|f| f.0 == "T_MyVale_Sky.exr").unwrap().1).unwrap();
+    assert_eq!((w, h), (4096, 2048));
+    let way = |k: usize| scene["sky"]["sun"]["way"][k].as_f64().unwrap();
+    // The sky is brightest round its sun: where the picture has it is where the light comes from, in the engine's own ways.
+    let to = [-way(0), -way(1), -way(2)];
+    let at = [((to[0]).atan2(-to[1]) / std::f64::consts::TAU + 0.5).rem_euclid(1.), to[2].acos() / std::f64::consts::PI];
+    let light = |u: f64, v: f64| { let c = sky[((v * h as f64) as usize).min(h - 1) * w + ((u.rem_euclid(1.) * w as f64) as usize).min(w - 1)]; c[0] + c[1] + c[2] };
+    assert!(light(at[0], at[1]) > 1.5 * light(at[0] + 0.5, at[1]) && light(at[0], at[1]) > light(-at[0], at[1]), "{} {}", light(at[0], at[1]), light(at[0] + 0.5, at[1]));
+    // What a cover reads of a mesh comes back out of its file.
+    let land = &first.iter().find(|f| f.0 == "SM_L.glb").unwrap().1;
+    let mesh = relay_art::rig::glb::read(land, "SM_L.glb").unwrap();
+    assert!(String::from_utf8_lossy(land).contains("TEXCOORD_2") && mesh.mesh.layers.iter().any(|l| l.name == "color" && matches!(&l.data, relay_mesh::Data::Rgba8(c) if c.iter().any(|c| c[2] > 200 && c[3] < 140) && c.iter().any(|c| c[3] > 100))), "{:?}", mesh.mesh.layers.iter().map(|l| &l.name).collect::<Vec<_>>());
+    // Again, by another process so to say: the same bytes, and the sky is not even written anew.
+    out(&Service::new(Default::default()), &strewn);
+    assert!(first == all(), "the same recipe is the same files");
+    // What the recipe has no more is gone with the next export.
+    let a = out(&s, &src(""));
+    assert!(a["removed"].as_array().unwrap().iter().any(|f| f == "MyVale_SM_B.copies") && !room.join("out/MyVale_SM_B.copies").exists(), "{a}");
+    // Godot is told what it does not get.
+    let a = s.handle(&json!({"op": "export", "root": &*room, "recipe": "my_vale.star", "dir": "godot", "engine": "godot"}));
+    assert!(a["notes"].to_string().contains("goes to Unreal only"), "{a}");
 }

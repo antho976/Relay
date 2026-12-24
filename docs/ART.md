@@ -682,6 +682,16 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
   sculpts in a layer above stays over whatever land comes next; sculpted in the lowest, that layer is theirs. Another `res` is another
   Landscape, and is made only with `all: true`. The level is left for the person to save. 1,009 places a side take 11 s, and 0.2 s when
   nothing changed. No grass, trees, or paint from `tex.like("land")`: those are the mesh's.
+- **A place** (`p = world.place(..)`) as a level (`art_place.py`), with `place: "/Game/Maps/Vale"`: a level of its own, made or opened, and
+  saved. `place: true` stands it in the open level, which is left unsaved, and where that has a sun, a sky or a fog, none of the place's
+  comes beside it. What is put is an actor each; what is strewn is one actor a kind with an instanced component, its tint in two custom numbers a
+  copy; small things have no collision and are not drawn from far. The sky is the render's own, a picture of 4,096 by 2,048 on a sphere, with the sun as a
+  directional light in lux and the air as height fog with a second layer for mist, both worked out so that the same metres hide the same. Spray is
+  local fog, the eye a camera. Tags hold what was set: what a person moved, or erased of the copies, stays theirs; what the recipe has no more goes.
+- **Covers, leaves, water and falls** get a parent each (`art_grown.py`: `M_Art_Cover`, `M_Art_Plant`, `M_Art_Water`, `M_Art_Falls`) with the same
+  arithmetic as `render/cover.rs` and `render/water.rs`, so they lie there as they do here. A change to one is a change to the other:
+  `cargo test -p relay-cli unreal_art` compiles the HLSL when `glslangValidator` is installed. Water is Unreal's single layer water, which flows
+  down its UVs; leaves move by the marks in their file. **Not yet seen in a real editor.**
 - **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
   point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.
   A woman in pumps walks there as here: her lowest point stays within 0.6 mm of the floor, her ankle 11.9 cm over the ball of the foot while the shoe is flat.
@@ -862,8 +872,8 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   times 6 where it falls, so that a panner speeds up on its way down).
 - **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
   (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
-  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
-  `COLOR_0` over the colour.
+  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it goes as `TEXCOORD_1` (R, G) and `TEXCOORD_2` (B, A), the same bytes: a viewer would lay
+  `COLOR_0` over the colour, and Unreal keeps a mesh's colours as sRGB.
 - **Gothic stonework** (`world/gothic.rs`) is lines on a wall's face with a moulding led along them (`Draw::led`): an arch is struck from two
   middles, every step round it is the same line farther out, tracery halves a window again and again and finds by bisection the ring that
   fits over each two. Whatever is drawn is a closed body, right side out, or `ruin` could not cut it. Paving is `world/paving.rs`.
