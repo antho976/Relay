@@ -76,8 +76,12 @@ fn fire(a: &FxAsk) -> [V3; 2] {
     if a.fiery { [[1., 0.8, 0.3], [1., 0.38, 0.03]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
 }
 
-/// Its smoke, darker than others': what burns beside it lights it, and would make milk of it.
-const SOOT: V3 = [0.085, 0.07, 0.06];
+/// What colour its smoke is at a step of the air: soot while it burns, or the fire beside it would make milk of it, and
+/// greyer as it thins out.
+pub(crate) fn smoke(at: usize) -> V3 {
+    let k = step(0.4, 1.1, at as f32 / (30. * crate::effect::usual("explosion").pace));
+    std::array::from_fn(|i| [0.085, 0.07, 0.06][i] * (1. - k) + [0.50, 0.48, 0.46][i] * k)
+}
 
 /// Its cloud, for the picture's air. `under`: where it is when it is told no place.
 pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
@@ -85,7 +89,7 @@ pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
     let from = match &a.at { Some(Spot::At(p)) => Spot::At(add(*p, up)), Some(Spot::Of(n, p)) => Spot::Of(n.clone(), add(*p, up)), None => Spot::At(add(under, up)) };
     let size = a.size / WIDE;
     SmokeAsk {
-        from, kind: "explosion".into(), size: Some(size), much: a.smoke, color: Some(SOOT), fire: Some(fire(a)), glow: a.glow,
+        from, kind: "explosion".into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow,
         // Its air is told in its own cells and steps.
         wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 4.6 / size).clamp(-1., 1.)),
         time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a),
@@ -241,6 +245,8 @@ mod tests {
         let (early, best, late) = (at(3., 0.05), at(3., 0.42), at(3., 3.5));
         assert!(far(&early) < far(&best) && seen(&best) > 200 && seen(&late) < 12, "{} {} {} {}", far(&early), far(&best), seen(&best), seen(&late));
         assert!(early.iter().chain(&best).chain(&late).all(|l| l.at.iter().flatten().chain(&l.r).all(|x| x.is_finite()) && l.r[0] > 0.));
+        let pace = 30. * crate::effect::usual("explosion").pace;
+        assert!(smoke((0.3 * pace) as usize)[0] < 0.1 && smoke((1.3 * pace) as usize)[0] > 0.45);
         // Four times as large, it takes twice as long to be as far.
         let (a, b) = (far(&at(3., 0.3)) / 3., far(&at(12., 0.6)) / 12.);
         assert!((a - b).abs() < 0.01 && (lasts(12.) / lasts(3.) - 2.).abs() < 1e-3, "{a} {b}");

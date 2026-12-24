@@ -772,7 +772,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 let (at, own) = placed(&s.from, given, &clips, c)?;
                 let mut p = s.puff(clouds[k][i * once + ci].clone(), at, own.map_or(r, |o| o.min(r)));
                 // An effect is as bright in any light.
-                if k >= ask.mood.smoke.len() { p.glow /= exposure }
+                if k >= ask.mood.smoke.len() { (p.glow, p.color) = (p.glow / exposure, crate::fx::blast::smoke(s.step(c.time))) }
                 Ok(p)
             }).collect::<Result<Vec<_>, String>>()?;
             let unseen: Vec<String> = puffs.iter().enumerate().take(ask.mood.smoke.len()).filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
