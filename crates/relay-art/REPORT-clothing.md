@@ -22,6 +22,8 @@ Branch `art-clothing`. Written anew with each push. Times are of the tool built 
 | `f.hat("toque", "Satin", trim="Red", swags=6, front=.., sides=..)` | eleven kinds of hat measured on the head they sit on, with bands, bead strings, a crest and tassels | 0.1 to 0.4 s |
 | `forge.ornament("crest")`, `forge.wing()`, `forge.blade("horn")` | bevelled, keeled blades in the round, in clusters round a stone, or feather by feather | under 0.1 s |
 | `forge.tassel()`, `forge.medallion(chains=3)` | hang plumb from the belt, or at the side of a hat | under 0.1 s |
+| `f.strap("thigh", ..)`, `f.strap("throat", ..)` | a strap with its buckle round a limb over what is worn, going exactly as the cloth under it; a choker | about 0.2 s |
+| nothing to call | an ornament put on the body rests on what is worn there by its foot, and goes with that cloth | nothing |
 | `tex.suit(f)` | a close suit of two tones cut by mirrored curves with thorns, ribs, studs, a stitched edge | about 12 s at 4096, with the painting |
 
 ## What I looked at, and what is weaker than a current AAA game
@@ -36,7 +38,8 @@ Branch `art-clothing`. Written anew with each push. Times are of the tool built 
   its facets at the hips at 16,000 triangles; the pattern has one drawing, others are lines of one's own.
 - Hats: all eleven sit on the head and read at once. Felt and straw are plain cloth up close; a cap has no stitching.
 - Ornament: bevels, ridges and points catch the light. No wear in the hollows but what the material brings.
-- Trousers in a deep kneel are drawn out at the fork (about 70 cm² seen, reported as `torn`).
+- Trousers and shorts in a deep kneel hold together at the fork (it was 20 to 60 cm² drawn out, now none). In a crouch a sliver of
+  the belly shows over the waistband (1.6 cm², reported).
 
 ## Tests
 
@@ -48,8 +51,8 @@ near calf_l at 2.7 s was not there: that came in between c43b3ee8 and 6ad8b9ed. 
 
 ## Not done yet
 
-The long coat of one who sits, the web between the legs of wide trousers, a coat over a sword hilt, belts on a tabard or apron, thickness and roll of lapels,
-buttonholes and fly, thigh straps, a choker, the two showcase figures.
+The long coat of one who sits, a coat over a sword hilt, belts on a tabard or apron, thickness and roll of lapels,
+buttonholes and fly, the two showcase figures.
 
 ## To check in Unreal
 

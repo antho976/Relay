@@ -1269,6 +1269,9 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   j = cloth.wear("jacket", on=f, lapels=True)                    # lapels fold back from an open front
   f.add(j, "Wool"); f.add(j.zip(), "Brass")                      # a zip: open down an open front, done up on a closed one
   ```
+- **Straps** (`f.strap(..)`; `cloth/row.rs`, `forge/join.rs`). A flat strip is drawn tight round all that is worn there, the hull of it, and a strap is made
+  along its middle in the round: its buckle with a tongue through a hole, the free end through a keeper, eyelets, stitches. A place on a limb goes
+  round it, both sides at once when no side is named; a list of places goes from one to the next and is riveted at its ends. It takes the weights of the strip.
 - **Pieces drawn by hand.** `pieces={"front": outline, "back": outline, "sleeve": .., "hood": ..}` gives
   pieces their shape: outlines in metres as each lies flat, up the body or down the arm. Each piece the
   garment is cut into takes the shape of its drawing, row by row up it: its width there and its whole

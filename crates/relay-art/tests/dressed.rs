@@ -116,3 +116,29 @@ fn a_suit_is_light_and_dark_where_it_is_said_and_the_same_on_both_sides() {
     assert!(fault(&text("tex.suit(f, light_on='chst')")).contains("chest"));
     assert!(fault(&text("tex.suit(f, like='rubbr')")).contains("rubber"));
 }
+
+#[test]
+fn a_strap_goes_round_what_is_worn_and_with_it() {
+    let f = made(&head(1.8, "f.add(cloth.wear('trousers', on=f, plain=True, tris=6000), 'Denim')\nf.strap('thigh:.3', 'Leather', w=.03)\nf.strap('throat', 'Velvet', w=.014, buckle=False, sewn=False)\nf.strap(['clavicle_l:.5@0', 'spine_03@0', 'spine_01@-60'], 'Sash', sewn=False)"));
+    let hide = of(&f, "Leather");
+    // One on each leg, round it, lying on the cloth.
+    let cloth = relay_mesh::bvh::Bvh::new({ let mats = f.mesh.u32s("mat").unwrap(); f.mesh.tris().enumerate().filter(|(t, _)| f.mats[mats[*t] as usize] == "Denim").map(|(_, t)| t.map(|v| f.mesh.positions[v as usize])).collect() });
+    for s in [-1f32, 1.] {
+        let one: Vec<_> = hide.iter().filter(|p| p.0[0] * s > 0.).cloned().collect();
+        let [a, b] = box_of(&one);
+        assert!((0.12..0.26).contains(&(b[0] - a[0])) && (0.12..0.28).contains(&(b[1] - a[1])) && b[2] - a[2] < 0.1, "from {a:.3?} to {b:.3?}");
+        assert!(one.iter().all(|p| p.1.starts_with("thigh")), "it goes with the leg");
+        let off = one.iter().map(|p| cloth.nearest(p.0, 0.2).map_or(0.2, |n| n.0)).sum::<f32>() / one.len() as f32;
+        assert!(off < 0.015, "{off} m off the cloth");
+    }
+    // Buckles before, a little to the outer side; stitches; a choker on the neck and not on the shoulders; ends of a sash riveted.
+    let metal = of(&f, "Metal");
+    assert!(metal.iter().any(|p| p.0[2] < 0.85 && p.0[1] < -0.04 && p.0[0] > 0.08) && !of(&f, "Thread").is_empty());
+    let [a, b] = box_of(&of(&f, "Velvet"));
+    assert!(b[0] - a[0] < 0.17 && (a[0] + b[0]).abs() < 0.01, "a choker from {a:.3?} to {b:.3?}");
+    assert!(!of(&f, "Sash").is_empty());
+    let said = |more: &str| fault(&head(1.8, more));
+    assert!(said("f.strap('thigh:.3', 'Leather', w=3)").contains("from 0.006 to 0.12"));
+    assert!(said("f.strap('thihg:.3', 'Leather')").contains("thi"));
+    assert!(said("f.strap('waist')").contains("mat"));
+}

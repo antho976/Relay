@@ -112,7 +112,7 @@ impl Blade {
         }).collect()
     }
 
-    /// Half its breadth to either side of its keel at each of its places: right of the way it goes, and left.
+    /// Half its breadth to either side of its keel at each of its places: left of the way it goes, and right.
     fn sides(&self, ts: &[f32], line: &[(V3, V3)]) -> Vec<[f32; 2]> {
         if self.outline.len() > 2 {
             let o: Vec<[f32; 2]> = self.outline.iter().map(|p| p.map(|x| x as f32)).collect();
@@ -120,7 +120,7 @@ impl Blade {
             return (0..n).map(|i| {
                 let (p, w) = (line[i].0, unit(sub(line[(i + 1).min(n - 1)].0, line[i.saturating_sub(1)].0)));
                 let s = { let l = w[0].hypot(w[1]).max(1e-6); [w[1] / l, -w[0] / l] };
-                [1f32, -1.].map(|k| (0..o.len()).filter_map(|j| {
+                [-1f32, 1.].map(|k| (0..o.len()).filter_map(|j| {
                     let (a, b) = (o[j], o[(j + 1) % o.len()]);
                     let (d, e) = ([s[0] * k, s[1] * k], [b[0] - a[0], b[1] - a[1]]);
                     let den = d[0] * e[1] - d[1] * e[0];
@@ -153,11 +153,27 @@ impl Blade {
         let own = |i: usize| if self.outline.len() > 2 { 0. } else { broad(&self.kind, i as f32 / FINE as f32) };
         let mut far = vec![0f32];
         for i in 0..FINE { far.push(far[i] + 1. / FINE as f32 + 0.55 * (own(i + 1) - own(i)).abs()) }
-        let ts: Vec<f32> = (0..n).map(|i| {
+        let mut ts: Vec<f32> = (0..n).map(|i| {
             let x = far[FINE] * i as f32 / (n - 1) as f32;
             let k = far.partition_point(|f| *f < x).clamp(1, FINE);
             ((k - 1) as f32 + ((x - far[k - 1]) / (far[k] - far[k - 1])).clamp(0., 1.)) / FINE as f32
         }).collect();
+        // A corner somebody drew is a corner: a place just before it and one just after, for it may be a step.
+        if self.outline.len() > 2 {
+            for q in &self.outline {
+                let q = [q[0] as f32, q[1] as f32];
+                let near = (0..FINE).map(|i| {
+                    let (a, b) = (dense[i].0, dense[i + 1].0);
+                    let d = [b[0] - a[0], b[1] - a[1]];
+                    let k = (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12)).clamp(0., 1.);
+                    ((a[0] + d[0] * k - q[0]).hypot(a[1] + d[1] * k - q[1]), (i as f32 + k) / FINE as f32)
+                }).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0., |x| x.1);
+                ts.extend([near - 0.002, near + 0.002].into_iter().filter(|t| (0.002..0.998).contains(t)));
+            }
+            ts.sort_by(f32::total_cmp);
+            ts.dedup_by(|a, b| *a - *b < 1e-3);
+        }
+        let n = ts.len();
         let line: Vec<(V3, V3)> = ts.iter().map(|t| {
             let x = t * FINE as f32;
             let i = (x as usize).min(FINE - 1);

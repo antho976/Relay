@@ -33,7 +33,7 @@ pub fn hat(b: &Bound, on: Option<Shape>, whose: &str, span: &Span) -> anyhow::Re
     let has = [true, !hat::open(&kind) && hat::trimmed(&h), swags > 0, hat::open(&kind) && h.gems];
     let worn = |h: Hat, mat: String, with: bool| Worn {
         part: Part { shape: solid(Op::Hat(Box::new(h))), mat, inside: None, xf: Xf::at_rot([0.; 3], [0.; 3]), grain: 0, uv: Uv::Kept, uvscale: 1., wear_all: 0., offset: false, span: span.clone() },
-        on: None::<Spot>, bone: Some("head".into()), hide: false, swing: None, bend: false, sink: 0., with, plumb: None,
+        on: None::<Spot>, bone: Some("head".into()), hide: false, swing: None, bend: false, sink: 0., with, rides: false, plumb: None,
     };
     let mut all: Vec<Worn> = own.into_iter().zip(has).enumerate().filter(|(_, (_, has))| *has).map(|(i, (mat, _))| worn(Hat { part: i as u8, ..h.clone() }, mat, i > 0)).collect();
     // On its front, and at its sides.

@@ -11,6 +11,8 @@ use relay_mesh::Mesh;
 
 /// Farther apart than this, on the way out, is another thing: an arm before the chest.
 const WORN: f32 = 0.08;
+/// And a skirt that stands off it is met up to so far.
+const LOOSE: f32 = 0.35;
 /// So many places a side is the ground under it looked at.
 const GRID: usize = 25;
 
@@ -25,7 +27,10 @@ pub fn bones(f: &Figure, g: &[Trs]) -> Vec<BoneRecipe> {
 }
 
 /// Where the surface is at a place such as `spine_04:.5@20`, and the way out of it.
-pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> {
+pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> { point_on(bones, on, s, &|_, _| false) }
+
+/// The same, where `far` tells of a face, met at a place, whether it is of what is worn there however far off the body it stands: a skirt.
+pub fn point_on(bones: &[BoneRecipe], on: &Bvh, s: &str, far: &dyn Fn(usize, V3) -> bool) -> Result<(V3, V3), String> {
     let [a, b, c, x, y, z] = crate::star_lines::look(bones, s).map_err(|e| e.to_string())?.map(|x| x as f32);
     let (o, d) = ([a, b, c], unit([x, y, z]));
     // A ray right along where two triangles meet can slip between them: then one a hair beside it is asked.
@@ -33,9 +38,10 @@ pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String
     let met = [0f32, 3e-4, -7e-4].iter().find_map(|by| {
         let o = add(o, mul(add(side, cross(d, side)), *by));
         let (mut from, mut met) = (0f32, None::<f32>);
-        while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (WORN - (from - t)).max(0.))) {
+        while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (LOOSE - (from - t)).max(0.))) {
             let [p, q, r] = on.triangles()[h.tri as usize];
             from += h.t + 1e-5;
+            if met.is_some_and(|t| from - t > WORN) && !far(h.tri as usize, add(o, mul(d, from))) { break }
             if dot(cross(sub(q, p), sub(r, p)), d) > 0. { met = Some(from) }
         }
         met
@@ -129,6 +135,9 @@ impl Ground {
         Xf([0, 1, 2].map(|r| [x[r], y[r], z[r], at[r] as f64]))
     }
 
+    /// The place on the ground under its middle.
+    pub fn seat(&self) -> V3 { add(self.at, mul(self.ways[2], if self.high.is_empty() { 0. } else { self.over([0., 0.]).0 })) }
+
     /// The way its x goes.
     pub fn along(&self) -> V3 { self.ways[0] }
 
@@ -155,8 +164,10 @@ impl Ground {
     }
 }
 
-/// How far a thing in its own axes reaches from its middle, and how thick it is: metres right, up, and out.
-pub fn half(m: &Mesh) -> [f32; 2] {
-    m.positions.iter().fold([0.; 2], |s: [f32; 2], p| [s[0].max(p[0].abs()), s[1].max(p[1].abs())])
+/// How far a thing in its own axes reaches from its middle, metres right and up: of one that is not bent only what it
+/// rests on, not the blades that sweep out over that.
+pub fn half(m: &Mesh, bend: bool) -> [f32; 2] {
+    let low = if bend { f32::MAX } else { m.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min) + 0.012 };
+    m.positions.iter().filter(|p| p[2] <= low).fold([0.; 2], |s: [f32; 2], p| [s[0].max(p[0].abs()), s[1].max(p[1].abs())])
 }
 
