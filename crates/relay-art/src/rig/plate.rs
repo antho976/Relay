@@ -72,8 +72,8 @@ pub fn place(f: &Figure, g: &[Trs], s: &str) -> Result<V3, String> {
 
 /// What a plate stands round.
 enum Axis {
-    /// A line, evened out, with its length up to each of its points.
-    Line { at: Vec<V3>, far: Vec<f32> },
+    /// A line, evened out, with its length up to each of its points, and which way what is round it there looks along it.
+    Line { at: Vec<V3>, far: Vec<f32>, ways: Vec<V3> },
     Ball { at: V3, up: V3 },
 }
 
@@ -100,22 +100,47 @@ impl Axis {
         }
         let mut far = vec![0.];
         for w in at.windows(2) { far.push(far[far.len() - 1] + len(sub(w[1], w[0]))) }
-        Axis::Line { at, far }
+        let last = at.len() - 1;
+        let ways = (0..=last).map(|i| unit(sub(at[(i + 2).min(last)], at[i.saturating_sub(2)]))).collect();
+        Axis::Line { at, far, ways }
+    }
+
+    /// A slower turn from each of its ways to the next.
+    fn ease(&mut self) {
+        let Axis::Line { ways, .. } = self else { return };
+        for _ in 0..12 {
+            let was = ways.clone();
+            let last = was.len() - 1;
+            for (i, w) in ways.iter_mut().enumerate() { *w = unit(add(add(was[i.saturating_sub(1)], was[(i + 1).min(last)]), mul(was[i], 2.))) }
+        }
+    }
+
+    /// Whether what lies `r` round it (a grid of `half` to each side by `span`) and `off` over that lies in folds: on the inner side of a
+    /// bend the ways out from two places along it come together, and past there what is further along is further back.
+    fn folds(&self, face: V3, half: f32, span: [f32; 2], [from, to]: [f32; 2], r: &[f32], off: f32) -> bool {
+        if matches!(self, Axis::Ball { .. }) { return false }
+        let t = |j: usize| span[0] + (span[1] - span[0]) * j as f32 / (LONG - 1) as f32;
+        (0..LONG - 1).filter(|j| t(*j) >= from && t(j + 1) <= to).any(|j| (0..ROUND).step_by(2).any(|i| {
+            let r = r[j * ROUND + i].max(r[(j + 1) * ROUND + i]);
+            if !r.is_finite() { return false }
+            let a = (i as f32 / (ROUND - 1) as f32 * 2. - 1.) * half;
+            let ((o, d), (p, e)) = (self.ray(face, a, t(j)), self.ray(face, a, t(j + 1)));
+            let (on, out) = (sub(p, o), sub(add(p, mul(e, r + off)), add(o, mul(d, r + off))));
+            dot(on, out) < 0.3 * dot(on, on)
+        }))
     }
 
     /// Where a ray that looks for the skin starts from the inside, and its way: `a` round it in
     /// radians, `t` a share of the line, which goes on past its ends, or radians from the pole.
     fn ray(&self, face: V3, a: f32, t: f32) -> (V3, V3) {
         match self {
-            Axis::Line { at, far } => {
+            Axis::Line { at, far, ways } => {
                 let whole = far[far.len() - 1];
                 let want = t * whole;
                 let i = far.partition_point(|x| *x < want).clamp(1, far.len() - 1);
                 let k = (want - far[i - 1]) / (far[i] - far[i - 1]).max(1e-9);
                 let p = lerp(at[i - 1], at[i], k);
-                let last = at.len() - 1;
-                let way = |i: usize| unit(sub(at[(i + 2).min(last)], at[i.saturating_sub(2)]));
-                let w = unit(lerp(way(i - 1), way(i), k.clamp(0., 1.)));
+                let w = unit(lerp(ways[i - 1], ways[i], k.clamp(0., 1.)));
                 let e1 = unit(sub(face, mul(w, dot(face, w))));
                 let e2 = cross(w, e1);
                 (p, add(mul(e1, a.cos()), mul(e2, a.sin())))
@@ -281,10 +306,24 @@ fn twin(p: &PlateRecipe, f: &Figure, under: &[&Figure]) -> Option<Bvh> {
     (!tris.is_empty()).then(|| Bvh::new(tris))
 }
 
+/// Halfway between the bone it goes over and that one's twin, and the way from there to its own.
+fn middle(p: &PlateRecipe, f: &Figure, g: &[Trs]) -> Option<(V3, V3)> {
+    let bone = |n: &str| f.joints.iter().position(|j| super::moved::plain(&j.name) == n);
+    p.over.iter().find_map(|n| {
+        let n = n.split(':').next().unwrap_or(n);
+        let other = if let Some(x) = n.strip_suffix("_l") { format!("{x}_r") } else { format!("{}_l", n.strip_suffix("_r")?) };
+        let (a, b) = (g[bone(n)?].t, g[bone(&other)?].t);
+        (len(sub(a, b)) > 1e-4).then(|| (mul(add(a, b), 0.5), unit(sub(a, b))))
+    })
+}
+
+/// What a rolled edge is said to be of until all of a piece's lames are made.
+const EDGE: u32 = u32::MAX - 1;
+
 /// Makes one plate over a body. `mat` and `trim`: the slots of its materials. `few`: a light one is made with it.
 pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[V3; 3]], (mat, trim): (u32, u32), few: bool) -> Result<Made, String> {
     if let Some(h) = &p.helm { return helmet(p, h, f, g, under, (mat, trim), few) }
-    let axis = match &p.along[..] {
+    let mut axis = match &p.along[..] {
         [one] => Axis::Ball { at: place(f, g, one)?, up: unit(p.up.map(|x| x as f32)) },
         all => Axis::line(&all.iter().map(|s| place(f, g, s)).collect::<Result<Vec<_>, _>>()?),
     };
@@ -312,9 +351,9 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     }
     let tree = Bvh::new(tris);
     let step = |i: usize, n: usize| i as f32 / (n - 1) as f32;
-    let mut raw = vec![f32::NAN; ROUND * LONG];
-    {
+    let measured = |axis: &Axis| {
         use rayon::prelude::*;
+        let mut raw = vec![f32::NAN; ROUND * LONG];
         raw.par_iter_mut().enumerate().for_each(|(k, r)| {
             // From outside in: the outermost of what is there, about each point too, so that no ledge is between two.
             for (i, j) in [(-0.35, -0.35), (0.35, -0.35), (0.35, 0.35), (-0.35, 0.35)] {
@@ -323,6 +362,14 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 if let Some(h) = tree.ray(add(o, mul(d, REACH)), mul(d, -1.), REACH) { *r = r.max(REACH - h.t) }
             }
         });
+        raw
+    };
+    let mut raw = measured(&axis);
+    // No faster round a bend than it can be without a fold; the slowest turn of all is none.
+    for _ in 0..24 {
+        if !axis.folds(face, half, span, [from, to], &raw, (p.out + p.thick + p.rim) as f32) { break }
+        axis.ease();
+        raw = measured(&axis);
     }
     // What is far farther out than most is no skin of this place: the shin over a foot, a chin over a neck.
     let mut sorted: Vec<f32> = raw.iter().copied().filter(|r| r.is_finite()).collect();
@@ -423,13 +470,26 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             *x = x.min((s.abs() - 1. / ROUND as f32) * half);
         }
     }
+    // Two that hang side by side, one on each leg, meet in the middle and go no further.
+    if let Some((mid, side)) = p.hang.then(|| middle(p, f, g)).flatten() {
+        let far = (p.out + p.thick + p.rim) as f32;
+        for k in 0..ROUND * LONG {
+            let (i, j) = (k % ROUND, k / ROUND);
+            let (s, t) = (step(i, ROUND) * 2. - 1., span[0] + (span[1] - span[0]) * step(j, LONG));
+            if s.abs() <= 0.3 { continue }
+            let (o, d) = axis.ray(face, s * half, t);
+            if dot(sub(add(o, mul(d, field.at(s * half, t) + far)), mid), side) > 0.002 { continue }
+            let x = &mut edges.sides[usize::from(s > 0.)][j];
+            *x = x.min((s.abs() - 1. / ROUND as f32) * half);
+        }
+    }
     edges.even(from, to);
     // ---- its lames
     let lames = (p.lames as usize).max(1);
     let (thick, out, bead) = (p.thick as f32, p.out as f32, p.rim as f32);
     let mut mesh = Mesh::default();
     let (mut light, mut laid) = (Mesh::default(), 0f32);
-    let mut rim = Vec::new();
+    let (mut rim, mut large) = (Vec::new(), Vec::new());
     let mut outer = Vec::new();
     let mut frames = Vec::new();
     let mut through = (0f32, [0.; 3]);
@@ -462,6 +522,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // Clear of all of them.
             [c + r.iter().zip([-1f32, -0.5, 0., 0.5, 1.]).map(|(r, k)| r - c - slope * d * k).fold(0., f32::max), slope, mid]
         };
+        let full = 0.5f32.ln() / (p.full as f32).clamp(0.05, 0.95).ln();
         let tall_at = |s: f32| if away != 0. { size * (1. - 0.22 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
         // `plain`: without the step of its border, which is a game's pictures'.
         let shape = |s: f32, v: f32, plain: bool| -> (V3, f32) {
@@ -507,8 +568,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             r += open(p.flare[0], whole) + open(p.flare[1], 1. - whole);
             // Round as a ball about a joint, towards that end.
             for (by, x) in [(p.dome[0], whole), (p.dome[1], 1. - whole)] { r += by as f32 * (1. - (x / 0.55).powi(2)).max(0.) * (1. - 0.7 * ease(s.abs())) }
-            // A swell, fullest in its middle.
-            r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
+            // A swell, fullest where it is said to be.
+            r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.).powf(full)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
             r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
             if p.flutes > 0 { r += p.flute as f32 * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) }
@@ -577,6 +638,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         // ---- what it turns about when it hangs
         let on = |s: f32, v: f32| surface(s, v).0;
         frames.push(super::harness::Frame {
+            off: out,
             top: [on(-0.8, 0.02), on(0.8, 0.02)], sides: [on(-0.96, 0.35), on(0.96, 0.35)], low: on(0., 1.),
             inner: (0..45).map(|i| { let (s, v) = ((i % 9) as f32 / 4. - 1., (i / 9) as f32 / 4.); let (q, t) = surface(s * 0.97, v * 0.97 + 0.015); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect(),
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
@@ -588,9 +650,10 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let ball_at = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
         let sheet = forge::Sheet {
             surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) },
-            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, rivets, plain: false, shown: !few, ways: Vec::new(),
+            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, edge: EDGE, rivets, plain: false, shown: !few, ways: Vec::new(),
         };
         let one = sheet.work(&mut strip, &mut rim)?;
+        large.push((0..one.mesh.faces()).map(|f| one.mesh.face_area(f)).sum::<f32>());
         outer.extend(one.outer);
         mesh.append(&one.mesh);
         if few {
@@ -598,6 +661,13 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let off = lighter::off(across, down).min(thick * 0.6);
             light.append(&lighter::sheet(&sheet.light(&bare, off).work(&mut laid, &mut Vec::new())?.mesh, off, thick));
         }
+    }
+    // Of a piece in lames only the great one and the outermost have their edge of the other metal: where all have, none stands out.
+    let great = (0..lames).max_by(|a, b| large[*a].total_cmp(&large[*b]).then(b.cmp(a))).unwrap_or(0);
+    for m in [&mut mesh, &mut light] {
+        let (Some(of), Some(l)) = (m.u32s("mat"), m.u32s(crate::tex::bake::LEAF)) else { continue };
+        let of: Vec<u32> = of.iter().zip(l).map(|(k, l)| if *k != EDGE { *k } else if p.every || *l as usize == great + 1 || *l as usize == lames { trim } else { mat }).collect();
+        m.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(of)));
     }
     // ---- what it hangs on
     let hold = |of: &[(String, f64)]| -> Result<Vec<(u16, f32)>, String> { of.iter().map(|(b, w)| Ok((super::make::bone(f, b)? as u16, *w as f32))).collect() };

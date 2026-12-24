@@ -675,7 +675,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A plate of armour that fits the body as it is so far: a ready piece ("breastplate", "pauldron_l"), or one of your own by `along` (the places its line goes through, upper end first), `over` (the bones whose skin it covers) and `hold` (what it hangs on). docs/ART.md, "Armour".
     fn plate<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "cusp", "wing", "hang", "straps", "strap", "under"];
+        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "full", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "every", "cusp", "wing", "hang", "straps", "strap", "under"];
         let b = bind("plate", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let (name, both) = (b.string("name", "")?, b.bool("both", false)?);
@@ -709,7 +709,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Several ready pieces at once, put on in their order: a set ("full", "torso", "arms", "legs", "light"), pieces, or both. What else is said goes for all of them.
     fn armor<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "cusp", "straps", "strap", "under"];
+        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "every", "cusp", "straps", "strap", "under"];
         let b = bind("armor", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let without = crate::star_plate::named(&texts(&b, "without", heap)?)?;

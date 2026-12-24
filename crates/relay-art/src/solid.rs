@@ -655,6 +655,23 @@ pub fn fewer_flat(m: &Mesh, tris: usize) -> Made {
     Ok(pick(&t, &from, &kept))
 }
 
+/// As few triangles as stay within `error` metres, where how a point looks (its layer "normal") counts as well as where it is: one
+/// turned right round is far off, however near it lies. So no point of a sheet's outer side goes over to the inner one, a hair behind it.
+pub fn fewer_turned(m: &Mesh, error: f32) -> Made {
+    /// What a turn by one radian is worth, in lengths of `error`.
+    const TILT: f32 = 4.;
+    let t = m.triangulate();
+    let (Some(by), Some(n)) = (t.layer("normal").map(|l| l.domain), t.v3s("normal")) else { return fewer(m, 0, error) };
+    let (from, index) = own_points(&t);
+    let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
+    let ways: Vec<f32> = from.iter().flat_map(|c| n[match by { Domain::Point => t.corner_verts[*c as usize] as usize, Domain::Face => *c as usize / 3, Domain::Corner => *c as usize }]).collect();
+    // It counts what is not a place in shares of how large the whole is.
+    let large = (0..3).map(|k| { let l = at.iter().map(|p| p[k]); l.clone().fold(f32::MIN, f32::max) - l.fold(f32::MAX, f32::min) }).fold(1e-6, f32::max);
+    let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &ways, &[TILT * error / large; 3], 3 * std::mem::size_of::<f32>(), &vec![false; at.len()], 0, error, meshopt::SimplifyOptions::ErrorAbsolute, None);
+    if kept.is_empty() { return Err("nothing is left after taking triangles away".into()) }
+    Ok(pick(&t, &from, &kept))
+}
+
 /// Those of its triangles that `which` names thinned within `error` metres; the rest stay, and so does every point they share with these.
 pub fn fewer_of(m: &Mesh, which: &dyn Fn(usize) -> bool, error: f32) -> Made {
     let t = m.triangulate();

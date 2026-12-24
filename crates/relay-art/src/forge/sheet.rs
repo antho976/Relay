@@ -52,6 +52,8 @@ pub struct Sheet<'a> {
     pub number: f32,
     pub mat: u32,
     pub trim: u32,
+    /// What its rolled edge is of.
+    pub edge: u32,
     pub rivets: Vec<(At, f32, Head)>,
     /// For a game: its edge a plain bead, its rivets of few sides, and every point faces as the whole make of it does there ([`super::light`]).
     pub plain: bool,
@@ -397,7 +399,7 @@ impl Sheet<'_> {
         let put = |b: &mut Bench, r: Vec<V3>| -> usize { let f = b.pts.len(); b.pts.extend(&r[1..sides]); f };
         let first = put(b, ring(0, 0., 0.));
         let (mut had, mut gone, mut run) = (first, 0., 0.);
-        let mats = if rolled { self.trim } else { self.mat };
+        let mats = if rolled { self.edge } else { self.mat };
         for i in 0..k {
             let j = (i + 1) % k;
             let cuts = (far[i] / step).ceil().max(1.) as usize;

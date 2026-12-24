@@ -310,7 +310,7 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
         dot(cross(sub(y, p), sub(x, p)), sub(p, h.at)) < 0.
     };
     let sheet = Sheet {
-        surface: &surface, across: s, down: v, holes, ball: None, two: false, turn: inward, pole: false, ends: [true, true], lap: 0., thick: a.thick, roll: a.roll, inner: a.roll, roped: a.roped, number: 1., mat: a.mat, trim: a.trim, rivets, plain: false, shown: !a.few, ways: Vec::new(),
+        surface: &surface, across: s, down: v, holes, ball: None, two: false, turn: inward, pole: false, ends: [true, true], lap: 0., thick: a.thick, roll: a.roll, inner: a.roll, roped: a.roped, number: 1., mat: a.mat, trim: a.trim, edge: a.trim, rivets, plain: false, shown: !a.few, ways: Vec::new(),
     };
     let mut made = sheet.work(&mut strip, &mut rim)?;
     let bare = |s: f32, v: f32| shape(s, v, true);
@@ -328,6 +328,6 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
         rim.iter_mut().for_each(|p| *p = to(*p));
     }
     let ends = hinge.unwrap_or([surface(-1., 0.5).0, surface(1., 0.5).0]);
-    let frame = Frame { top: ends, sides: ends, low: surface(0., 1.).0, inner: Vec::new(), rows: Vec::new(), over: Vec::new(), under: Vec::new() };
+    let frame = Frame { top: ends, sides: ends, low: surface(0., 1.).0, inner: Vec::new(), rows: Vec::new(), over: Vec::new(), under: Vec::new(), off: 0. };
     Ok(Made { mesh: made.mesh, light, outer: made.outer, rim, frame })
 }

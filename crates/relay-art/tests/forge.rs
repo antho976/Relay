@@ -131,6 +131,83 @@ fn a_skirt_of_lames_clears_the_plate_of_a_bent_knee() {
     }
 }
 
+/// What hangs over a skirt of lames lies on them as the leg lifts them, and is not left inside.
+#[test]
+fn a_pouch_lies_on_the_tasset_under_it() {
+    let f = worn("f.armor(['belt', 'tasset', 'cuisse'], 'Steel')\nf.add(forge.pouch(), at='pelvis@60')\nf.done()\nf.clip('Kneel').go('kneel', knees=1)");
+    let rest = globals(&f.joints, &f.rest());
+    let pouch = bone(&f, "pouch");
+    // It is lifted at all, and nothing the check would refuse is left.
+    let up = f.clips[0].frames.iter().map(|p| { let g = globals(&f.joints, p)[pouch].r; (0..4).map(|k| g[k] * rest[pouch].r[k]).sum::<f32>().abs().min(1.).acos().to_degrees() * 2. }).fold(0f32, f32::max);
+    let out: Vec<_> = relay_art::rig::poke::pokes(&f, &f.clips[0]).into_iter().filter(|p| [&p.garment, &p.through].iter().any(|n| n.to_lowercase().contains("pouch"))).collect();
+    assert!(up > 5. && out.iter().all(|p| p.mm < 5.), "turned {up:.0} degrees, {out:?}");
+}
+
+/// A foot bends in one place: the lames over it turn there, and the shoe does not come up between them.
+#[test]
+fn a_sabaton_bends_where_the_foot_does() {
+    let f = worn("f.armor(['sabaton'], 'Steel')\nf.done()\nf.clip('Kneel').go('kneel', knees=1)");
+    let out = relay_art::rig::poke::pokes(&f, &f.clips[0]);
+    assert!(out.iter().all(|p| p.mm < 5.), "{out:?}");
+    let shares: Vec<f32> = f.slides.iter().filter(|s| f.joints[s.joint].name.starts_with("sabaton") && f.joints[s.joint].name.ends_with("_l")).map(|s| s.share).collect();
+    assert!(shares.len() > 3 && shares.windows(2).all(|w| w[1] > w[0] - 0.05), "{shares:?}");
+}
+
+/// The faces of a part, or all that is not of it.
+fn of_part(f: &Figure, name: &str, own: bool) -> Vec<[V3; 3]> {
+    let (part, k) = (f.mesh.u32s("part").unwrap(), f.parts.iter().position(|p| p == name).unwrap_or_else(|| panic!("no {name} in {:?}", f.parts)) as u32);
+    f.mesh.tris().enumerate().filter(|(t, _)| (part[*t] == k) == own).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect()
+}
+
+/// From the front nothing of a shoe is seen over its sole: the last lame goes down before the toes.
+#[test]
+fn a_sabaton_covers_the_toes() {
+    let f = worn("f.armor(['sabaton'], 'Steel')\nf.done()");
+    let (iron, rest) = (of_part(&f, "sabaton_l", true), of_part(&f, "sabaton_l", false));
+    let toe = rest.iter().flatten().filter(|p| p[0] > 0.02 && p[2] < 0.05).copied().min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+    let (iron, rest) = (relay_mesh::bvh::Bvh::new(iron), relay_mesh::bvh::Bvh::new(rest));
+    let bare: Vec<[f32; 2]> = (-6..=6).flat_map(|i| (4..12).map(move |j| [toe[0] + i as f32 * 0.004, j as f32 * 0.005])).filter(|[x, z]| {
+        let at = |b: &relay_mesh::bvh::Bvh| b.ray([*x, -0.6, *z], [0., 1., 0.], 0.58).map(|h| h.t);
+        at(&rest).is_some_and(|r| at(&iron).is_none_or(|i| r < i))
+    }).collect();
+    assert!(bare.is_empty(), "the shoe is bare at {bare:?}");
+}
+
+/// Fullest a hand above the waist, with a ridge: not a board between a gorget and two pauldrons.
+#[test]
+fn a_breastplate_stands_out_over_the_waist() {
+    let f = worn("f.armor(['breastplate'], 'Steel')\nf.done()");
+    let tris = of_part(&f, "breastplate", true);
+    let (lo, hi) = tris.iter().flatten().filter(|p| p[0].abs() < 0.02).fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
+    let tree = relay_mesh::bvh::Bvh::new(tris);
+    let front = |x: f32, k: f32| tree.ray([x, -0.8, lo + (hi - lo) * k], [0., 1., 0.], 1.).map_or(0., |h| 0.8 - h.t);
+    let full = (2..19).max_by(|a, b| front(0.001, *a as f32 / 20.).total_cmp(&front(0.001, *b as f32 / 20.))).unwrap() as f32 / 20.;
+    assert!((0.15..0.5).contains(&full), "fullest at {full} of its height");
+    // Beside the middle it falls away faster than a barrel would.
+    let [mid, near, far] = [0.001, 0.02, 0.04].map(|x| front(x, full));
+    assert!(mid - near > 0.004 && mid - far > (mid - near) * 1.5, "{mid} {near} {far}");
+}
+
+/// Two tassets meet in the middle, and neither goes over to the other's leg.
+#[test]
+fn tassets_stay_on_their_own_side() {
+    let f = worn("f.armor(['faulds', 'tasset'], 'Steel')\nf.done()");
+    let near = |n: &str| of_part(&f, n, true).iter().flatten().map(|p| p[0] * if n.ends_with('l') { 1. } else { -1. }).fold(f32::MAX, f32::min);
+    for n in ["tasset_l", "tasset_r"] { let x = near(n); assert!(x > 0. && x < 0.02, "{n} ends {:.1} mm from the middle", x * 1000.) }
+}
+
+/// Where every lame has a gilt edge none stands out: only the great one and the outermost do, unless all are asked for.
+#[test]
+fn a_piece_is_gilt_at_its_edge() {
+    let gilt = |more: &str| {
+        let f = worn(&format!("f.armor(['gorget'], 'Steel', trim='Gold'{more})\nf.done()"));
+        let (gold, mats, part) = (f.mats.iter().position(|m| m == "Gold").unwrap() as u32, f.mesh.u32s("mat").unwrap(), f.mesh.u32s("plate").unwrap());
+        (0..f.mesh.faces()).filter(|t| mats[*t] == gold).map(|t| part[t]).collect::<BTreeSet<u32>>().len()
+    };
+    let (few, all) = (gilt(""), gilt(", every=True"));
+    assert!((1..=2).contains(&few) && all == 4, "{few} lames of {all}");
+}
+
 /// Its lames go all the way round: from behind nothing is seen between their ends.
 #[test]
 fn a_gorget_is_shut_at_the_back() {

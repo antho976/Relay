@@ -28,7 +28,7 @@ pub fn is(s: &Shape) -> bool { super::of(s).is_some() }
 
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
 pub fn fewer(m: &Mesh, off: f32) -> Mesh {
-    match crate::solid::fewer(m, 0, off) { Ok(l) if l.faces() > 0 => l.compact(), _ => m.clone() }
+    match crate::solid::fewer_turned(m, off) { Ok(l) if l.faces() > 0 => l.compact(), _ => m.clone() }
 }
 
 /// A sheet of metal by as few as stay within `off`; its inner side, which lies on what wears it, by fewer still, though never through.

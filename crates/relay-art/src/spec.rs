@@ -293,8 +293,9 @@ f.done()
 f.armor(pieces, mat, trim=mat, strap="Strap", without=, thick, rim, out, stiff, keel, flutes, flute, rivets, head, border, step, roped, cusp,
   straps, under, fine, hide)   sets: full torso arms legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace
   vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
+  Of a piece in lames the great one and the outermost have a trimmed edge, the rest a plain one; every=True: all.
   Lames slide on bones of their own; faulds and tassets hang and lift off the thigh, in every clip. Leather straps with buckles close
-  what is open (straps=False: none). Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
+  what is open (straps=False: none); a belt is one all round, its buckle in front. Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
 f.helmet(kind, mat, trim=, open=0, border, roped, rivets, thick, rim)   on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
   sallet (tail, half visor) barbute (one piece, open in a T) great. open=40: visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
 f.plate("breastplate", mat, trim=, keel=.02, ...)   one piece with any word said again
@@ -308,7 +309,8 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
   cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
   hang=True on straps from its upper edge: plumb, and up as far as the leg under it needs   straps=2 close its open side   head="rose" rivets
   outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
-  stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge
+  stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge=.02, full=.7 a swell and where
+    down it that is fullest
   lames=4, lap=.25   rivets=3   holes=[(across -1..1, down 0..1, half, half)]   fine=.018 triangles' sides   hide=True skin under it
 The clip check "poke" names the plate and what came through it. Several plates cross at a joint: more out= on the outer, or lames.
 
@@ -329,6 +331,7 @@ Each lies on what was put on before it: after wear(), before what hangs over it.
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
+  Of armour in lames the great plate and the outermost lame have a border, and one has the medallion; every=True: a border on all.
   A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
   family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron "#hex"
   how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)

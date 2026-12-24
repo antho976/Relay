@@ -408,10 +408,14 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
 - **How a plate is made.** It stands round a line through some bones (or a point, as a helm does). Rays from outside find the skin, the
   clothes and the plates under it, all round and all along; a sheet is drawn taut over what they find, as stiff as `stiff` says, and put `out`
   metres off it, more where the skin slopes. So it spans hollows, as metal does. It gets an inner side, a rolled rim, rivets, a keel, flutes, lames.
+  The planes it is measured in turn along its line no faster than they can: on the inner side of a bend two of them would cross within the
+  plate, and it would lie on itself there in a strip that looks the other way.
 - **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Lames that slide get a
   bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
-  the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). All of this is
+  the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
+  them as on the leg. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
+  and gives outward by what comes up under it there. Two plates that hang side by side meet in the middle. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
 - **How many triangles** (`forge/light.rs`). A figure with a `texture()` has every sheet and kit made twice. The whole make, with its border's step,
@@ -419,7 +423,9 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   within a millimetre for a breastplate and less than half of one for a finger's scale, its inner side coarser still, though it is looked at every
   few millimetres and stays as fine as it was where it would come out through the other. What is held or hangs from a belt, and every kit on an `Asset`,
   keeps to 0.15 mm: its outline fills a screen, and there a normal map hides nothing. Rivets under 3 mm, stitches and
-  the wire round a grip lie so close on something else that they are in its pictures alone. Its points face as the whole make does there.
+  the wire round a grip lie so close on something else that they are in its pictures alone. Its points face as the whole make does there, and
+  its rows stay further apart than what was thinned away between them, so no strip of it can turn over. How a point looks counts as
+  well as where it is, for the inner side is a millimetre behind the outer.
   `f.done(full=True)`, or no `texture()`, keeps every triangle.
 - **Lames that slip** (`rig/slip.rs`). A turn alone would lift one end of a shoulder's lame through the one over it, for a shoulder is not round about
   its joint. In every frame each slips under the one above by the least that keeps its sheet and its rivets below that. A gorget's, held above and below, give half each.
@@ -427,6 +433,7 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   lie on each other (`above`), whichever was asked for first: a gorget rests on its breastplate.
 - **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
   taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
+  `armor("belt")` is such a strap all the way round, its buckle in front: of the material it was asked in, or of the straps' in a set.
 - **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck
   lames, each with its thickness, a turned edge and the shadow between them. The visor is on a bone "visor", so a clip opens it.
 
@@ -435,7 +442,8 @@ corners say of it, a flat face by its plane, a cloth by its piece, and draws for
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
 gaps. A panel that is the same on both sides gets a pattern that is. With no `fill=` it draws in ranks (`ornament/rank.rs`): a plate that has a
 good share of its material's surface and room for it gets one main motif in a field of its own (a drop, an ogee, a lozenge), the plates after it a
-small one, the rest only their borders, and between them stays plain metal. What is long and draws in to one end, a blade, has
+small one, the rest only their borders, and between them stays plain metal. Of a piece of armour in lames the great plate and the
+outermost lame have a border and one of them the motif, however the design is said: with a gilt line on every lame none stands out (`every=True` puts it there). What is long and draws in to one end, a blade, has
 a field by its guard that runs out to a point, and is bare from there on. All of it is of one `family`, so a suit reads as one hand's work. `how=`
 says how it is done: etched and gilt on a dark ground, raised, cut, inlaid or pierced. `solid.openwork(...)` is the same design as wires, joined into one piece.
 

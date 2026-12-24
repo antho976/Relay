@@ -894,6 +894,8 @@ pub struct PlateRecipe {
     /// Metres its upper and lower ends turn out, and its middle swells.
     pub flare: [f64; 2],
     pub bulge: f64,
+    /// Where that is fullest, a share of its length from its upper end.
+    pub full: f64,
     pub lames: u32,
     /// How much of each lame lies under the one above.
     pub lap: f64,
@@ -907,6 +909,8 @@ pub struct PlateRecipe {
     pub border: f64,
     pub step: f64,
     pub roped: f64,
+    /// Every lame has its edge of the trim, not only the great one and the outermost.
+    pub every: bool,
     pub cusp: f64,
     /// A fan of plate at the side that looks away from the body: how much taller, how much farther round, how far out.
     pub wing: [f64; 3],

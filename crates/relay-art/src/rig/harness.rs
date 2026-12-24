@@ -24,12 +24,35 @@ pub struct Frame {
     /// More closely, its inner side, and the upper part of its outer one: see [`slip`].
     pub over: Vec<V3>,
     pub under: Vec<V3>,
+    /// How far off what it lies on it was made.
+    pub off: f32,
 }
 
 /// A lame that goes with two bones by a share: its bone, those two (the first carries the second), and how much of the second's turn. The
 /// first of a plate says how all of its lames lie under one another.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Slide { pub joint: usize, pub of: [usize; 2], pub share: f32, pub laps: Vec<slip::Lap> }
+pub struct Slide { pub joint: usize, pub of: [usize; 2], pub share: f32, pub laps: Vec<slip::Lap>, soft: Vec<Soft> }
+
+/// A place on what is under a lame and bends: where it was, which way is out there, how much room it had, and what it hangs on.
+#[derive(Debug, Clone, PartialEq)]
+struct Soft { at: V3, out: V3, room: f32, on: Vec<(u16, f32)> }
+
+/// How much a lame gives at most over what bulges under it, metres.
+const GIVES: f32 = 0.012;
+
+impl Slide {
+    /// Moved out as far as what is under it has come up: a shoe's cap over the toes is fuller as they bend.
+    fn lift(&self, g: &mut [Trs], rest: &[Trs]) {
+        if self.soft.is_empty() { return }
+        let back = rest[self.joint].then(&Trs::HERE.from(&g[self.joint]));
+        let now = |s: &Soft| s.on.iter().fold([0.; 3], |sum, (j, x)| { let j = *j as usize; add(sum, mul(g[j].then(&Trs::HERE.from(&rest[j])).point(s.at), *x)) });
+        let up = self.soft.iter().map(|s| dot(sub(back.point(now(s)), s.at), s.out) - s.room).fold(f32::MIN, f32::max) + 0.0015;
+        if up <= 0. { return }
+        let way = unit(self.soft.iter().fold([0.; 3], |a, s| add(a, s.out)));
+        let own = norm(qmul(g[self.joint].r, inv(rest[self.joint].r)));
+        g[self.joint].t = add(g[self.joint].t, mul(turn(own, way), up.min(GIVES)));
+    }
+}
 
 /// One lame of a plate that hangs, in the axes of its own bone.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,7 +60,17 @@ struct Leaf { joint: usize, axis: V3, low: V3, inner: Vec<V3>, most: f32 }
 
 /// A plate that hangs: its lames from the first, each on the one before it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Hung { base: usize, leaves: Vec<Leaf> }
+pub struct Hung {
+    base: usize,
+    leaves: Vec<Leaf>,
+    /// Whether it is a thing hung over the armour, not a part of it.
+    over: bool,
+}
+
+impl Hung {
+    /// Whether a bone is one of its lames, which give a little on their straps.
+    pub fn gives(&self, joint: usize) -> bool { self.leaves.iter().any(|l| l.joint == joint) }
+}
 
 /// How near it lies to what is under it, metres.
 const GAP: f32 = 0.002;
@@ -71,7 +104,7 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
             let own = |p: V3| sub(p, at);
             leaves.push(Leaf { joint: first + l, axis: about, low: own(fr.low), inner: fr.inner.iter().map(|p| own(*p)).collect(), most: if by == fr.sides { 24f32 } else if l == 0 { 100. } else { 55. }.to_radians() });
         }
-        f.hung.push(Hung { base, leaves });
+        f.hung.push(Hung { base, leaves, over: false });
         return (0..many).map(|l| vec![((first + l) as u16, 1.)]).collect();
     }
     if name == "visor" {
@@ -92,15 +125,40 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
     }).collect();
     // The last goes all the way with its bone, and gives under the one before it as the others do.
     if let [.., Some((of, _)), last] = &mut asked[..] { if last.is_none() && main(&lames[many - 1]) == of[1] { *last = Some((*of, 1.)) } }
+    // A foot bends in one place, not all along it: each lame turns by what the foot under it does, and gives over what comes up there.
+    let mut soft: Vec<Vec<Soft>> = vec![Vec::new(); many];
+    for ((ask, fr), soft) in asked.iter_mut().zip(frames).zip(&mut soft) {
+        let Some((of, share)) = ask else { continue };
+        if !moved::plain(&f.joints[of[1]].name).starts_with("ball_") { continue }
+        let toes: Vec<bool> = (0..f.joints.len()).map(|j| j == of[1] || over(of[1], j)).collect();
+        let foot: Vec<(V3, f32, usize)> = f.mesh.positions.iter().zip(&f.skin).enumerate().filter_map(|(v, (p, w))| {
+            let (mut fore, mut all) = (0., 0.);
+            for (j, x) in w {
+                let j = *j as usize;
+                fore += if toes[j] { *x } else { 0. };
+                all += if toes[j] || j == of[0] { *x } else { 0. };
+            }
+            (all > 0.6).then_some((*p, fore / all, v))
+        }).collect();
+        if foot.is_empty() { continue }
+        let near: Vec<&(V3, f32, usize)> = fr.inner.iter().filter_map(|q| foot.iter().min_by(|a, b| dot(sub(a.0, *q), sub(a.0, *q)).total_cmp(&dot(sub(b.0, *q), sub(b.0, *q))))).collect();
+        *share = near.iter().map(|x| x.1).sum::<f32>() / near.len() as f32;
+        // Out is away from the line it stands round.
+        *soft = fr.inner.iter().zip(near).map(|(q, x)| {
+            let mid = fr.rows.iter().map(|r| r[0]).min_by(|a, b| len(sub(*a, *q)).total_cmp(&len(sub(*b, *q)))).unwrap_or(x.0);
+            let out = unit(sub(*q, mid));
+            Soft { at: sub(*q, mul(out, fr.off)), out, room: fr.off, on: f.skin[x.2].iter().copied().filter(|w| w.1 > 0.).collect() }
+        }).collect();
+    }
     let mut out: Vec<Vec<(u16, f32)>> = Vec::new();
     let (slid, start): (Vec<bool>, usize) = (asked.iter().map(|a| a.is_some()).collect(), f.slides.len());
-    for (l, (w, ask)) in lames.iter().zip(asked).enumerate() {
+    for ((l, (w, ask)), soft) in lames.iter().zip(asked).enumerate().zip(soft) {
         out.push(match ask {
             None => vec![(main(w) as u16, 1.)],
             Some((of, share)) => {
                 // About the joint the two share.
                 f.joints.push(Joint { name: title(l), parent: Some(of[0]), rest: Trs::at(g[of[1]].t).from(&g[of[0]]) });
-                f.slides.push(Slide { joint: f.joints.len() - 1, of, share, laps: Vec::new() });
+                f.slides.push(Slide { joint: f.joints.len() - 1, of, share, laps: Vec::new(), soft });
                 vec![((f.joints.len() - 1) as u16, 1.)]
             }
         });
@@ -124,13 +182,17 @@ pub fn plumb(joints: &mut [Joint], joint: usize, up: usize, at: V3, side: V3, pt
     let own: Vec<V3> = pts.iter().map(|p| sub(*p, at)).collect();
     let (lo, hi) = own.iter().fold((0f32, -0.05f32), |(a, b), p| (a.min(p[2]), b.max(p[2])));
     const BINS: usize = 24;
-    let mut inner: Vec<Option<V3>> = vec![None; BINS];
-    for p in own.iter().filter(|p| p[2] < -0.06) {
+    // In three widths: a pouch lies on its two corners as often as on its middle.
+    const WIDE: usize = 3;
+    let (from, to) = own.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(dot(*p, side)), b.max(dot(*p, side))));
+    let mut inner: Vec<Option<V3>> = vec![None; BINS * WIDE];
+    for p in own.iter().filter(|p| p[2] < -0.03) {
         let k = (((p[2] - lo) / (hi - lo).max(1e-6)) * BINS as f32) as usize;
-        let to = &mut inner[k.min(BINS - 1)];
+        let x = ((dot(*p, side) - from) / (to - from).max(1e-6) * WIDE as f32) as usize;
+        let to = &mut inner[k.min(BINS - 1) * WIDE + x.min(WIDE - 1)];
         if to.is_none_or(|q| dot(*p, y) > dot(q, y)) { *to = Some(*p) }
     }
-    Hung { base: up, leaves: vec![Leaf { joint, axis: mul(side, -1.), low: [0., 0., lo.min(-0.1)], inner: inner.into_iter().flatten().collect(), most: 1.2 }] }
+    Hung { base: up, over: true, leaves: vec![Leaf { joint, axis: mul(side, -1.), low: [0., 0., lo.min(-0.1)], inner: inner.into_iter().flatten().collect(), most: 1.2 }] }
 }
 
 /// What a point is outside of, less than 0 when it is in it: the sides of a thigh and what is worn on it.
@@ -186,6 +248,20 @@ fn walls(f: &Figure) -> Vec<Wall> {
     }).collect()
 }
 
+/// The lames of one that hangs, for what hangs over it: a pouch lies on a tasset, and goes with it.
+fn over(f: &Figure, h: &Hung) -> Vec<Wall> {
+    let (Some(plate), rest) = (f.mesh.u32s("plate"), globals(&f.joints, &f.rest())) else { return Vec::new() };
+    // Round the thigh on its side.
+    let bones: Vec<[V3; 2]> = f.joints.iter().enumerate().filter(|(_, j)| moved::plain(&j.name).strip_prefix("thigh").is_some_and(|r| matches!(r, "_l" | "_r")))
+        .filter_map(|(i, _)| Some([rest[i].t, rest[f.joints.iter().position(|c| c.parent == Some(i) && moved::plain(&c.name).starts_with("calf"))?].t])).collect();
+    h.leaves.iter().filter_map(|l| {
+        let tris: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, v)| plate[*t] != u32::MAX && f.skin[v[0] as usize][0].0 as usize == l.joint).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
+        let at = rest[l.joint].t;
+        let round = bones.iter().copied().min_by(|a, b| len(sub(a[0], at)).total_cmp(&len(sub(b[0], at))))?;
+        (!tris.is_empty()).then(|| Wall { joint: l.joint, tree: Bvh::new(tris), round: vec![round] })
+    }).collect()
+}
+
 /// How far a point is outside of the nearest of them, `to` putting it where each was at rest.
 fn near(walls: &[Wall], p: V3, to: impl Fn(usize, V3) -> V3) -> f32 {
     walls.iter().enumerate().filter_map(|(i, w)| w.far(to(i, p))).fold(f32::MAX, f32::min)
@@ -208,13 +284,15 @@ pub fn drive(f: &Figure, c: &mut Clip) {
             let r = slerp(STILL, norm(qmul(inv(da), db)), s.share);
             g[s.joint] = Trs { t: g[b].t, r: norm(qmul(qmul(da, r), rest[s.joint].r)), s: g[a].s };
         }
+        for s in &f.slides { s.lift(&mut g, &rest) }
         laps.iter().filter(|l| !l.is_empty()).for_each(|l| slip::Under::settle(l, &mut g, &rest));
         for s in &f.slides { p[s.joint] = Trs { s: f.joints[s.joint].rest.s, ..g[s.joint].from(&g[s.of[0]]) } }
     });
     if f.hung.is_empty() || c.frames.is_empty() { return }
-    let walls = walls(f);
+    let (mut walls, mut under) = (walls(f), Vec::new());
     let n = c.frames.len();
     for h in &f.hung {
+        if h.over { walls.append(&mut under) }
         // Where each bone is, and the way from there back to rest, a frame.
         let all: Vec<Vec<Trs>> = c.frames.par_iter().map(|p| globals(&f.joints, p)).collect();
         let back: Vec<Vec<Trs>> = all.par_iter().map(|g| walls.iter().map(|w| rest[w.joint].then(&Trs::HERE.from(&g[w.joint]))).collect()).collect();
@@ -277,6 +355,7 @@ pub fn drive(f: &Figure, c: &mut Clip) {
             let from: Vec<Trs> = if k == 0 { all.iter().map(|g| g[h.base]).collect() } else { c.frames.par_iter().map(|p| globals(&f.joints, p)[h.leaves[k - 1].joint]).collect() };
             c.frames.iter_mut().enumerate().for_each(|(i, p)| p[leaf.joint] = Trs { s: own.s, ..above[i].from(&from[i]) });
         }
+        if !h.over { under.extend(over(f, h)) }
     }
 }
 
