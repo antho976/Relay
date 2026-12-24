@@ -112,7 +112,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.put(Shape::Limb(Box::new(Limb::new([0., b.at("spine_03")[1], neck[2]], [0., 0., -1.], [1., 0., 0.], &rings, [0.03 * s, 0.035 * s]))), What::Join(0.01), false);
 
     // ---- neck, up into the head
-    let [own_neck, own_arm] = super::brute::girth(h);
+    let (own_neck, own_arm, own_leg) = super::brute::girth(h);
     let head = b.at("head");
     let up = sub(head, neck);
     let nk = len(up);
@@ -175,7 +175,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     // Bulk goes on in front, behind and outside: within there is the other leg.
     let mut thigh_rings = thigh_rings;
     thigh_rings.iter_mut().for_each(|x| x.1[1] /= 1. + 1.2 * (lg - 1.).max(0.));
-    m.put(Shape::Limb(Box::new(leg(thigh, knee, &thigh_rings, lg))), What::Join(0.035 * s), true);
+    m.put(Shape::Limb(Box::new(leg(thigh, knee, &thigh_rings, lg * own_leg[0]))), What::Join(0.035 * s), true);
     let calf = 0.008 * (cut - 0.7);
     let calf_rings = [
         (-0.04, [0.045, 0.048, 0.046, 0.042], [0., 0.002]),
@@ -188,7 +188,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (1.0, [0.030, 0.032, 0.030, 0.034], [0., -0.004]),
         (1.06, [0.030, 0.032, 0.030, 0.034], [0., -0.004]),
     ];
-    m.put(Shape::Limb(Box::new(leg(knee, ankle, &calf_rings, lg * (1. + 0.05 * heavy)))), What::Join(0.02 * s), true);
+    m.put(Shape::Limb(Box::new(leg(knee, ankle, &calf_rings, lg * own_leg[1] * (1. + 0.05 * heavy)))), What::Join(0.02 * s), true);
 
     super::foot::foot(&mut m, h, b, s);
 
@@ -212,9 +212,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (0.70, [0.037, 0.039, 0.042, 0.040], [0., 0.]),
         (0.90, [0.035, 0.036, 0.035, 0.034], [0., 0.]),
         (1.03, [0.034, 0.036, 0.033, 0.032], [0., 0.]),
-    ], ab, 2.))), What::Join(0.050 * s), true);
+    ], ab * own_arm[0], 2.))), What::Join(0.050 * s), true);
     // The shoulder's cap, out past the arm it covers.
-    let cap = ab * (0.94 + 0.10 * masc);
+    let cap = ab * own_arm[0] * (0.94 + 0.10 * masc);
     m.egg(add(lerp(arm, elbow, 0.13), mul(out, 0.010 * s)), [0.040 * cap * s, 0.047 * cap * s, 0.078 * s], [0., -45., 0.], 0.022 * s, true);
     m.put(Shape::Limb(Box::new(limb(elbow, wrist, &[
         (-0.05, [0.033, 0.034, 0.033, 0.032], [0., 0.]),
@@ -225,9 +225,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (0.90, [0.0185, 0.0185, 0.0265, 0.0255], [0., 0.]),
         (1.0, [0.0180, 0.0180, 0.0265, 0.0260], [0., 0.]),
         (1.05, [0.0175, 0.0180, 0.0265, 0.0260], [0., 0.]),
-    ], ab * 0.99 * own_arm, 2.))), What::Join(0.018 * s), true);
+    ], ab * 0.99 * own_arm[1], 2.))), What::Join(0.018 * s), true);
 
-    super::hand::hand(&mut m, h, b, ab);
+    super::hand::hand(&mut m, h, b, ab * (0.4 + 0.6 * own_arm[1]));
 
     // ---- what shows through the skin
     m.part = Part::Trunk;

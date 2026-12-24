@@ -18,20 +18,27 @@ pub struct Brute {
     skull: [f32; 4],
     /// The shelf over the eyes: ahead and down.
     brow: [f32; 2],
+    /// How far the shelf is drawn down over the nose and up at its ends: a face that means it.
+    frown: f32,
     /// The jaw at its corners and at the chin: how much wider; and how much longer the face is under the eyes.
     jaw: [f32; 3],
     /// How far ahead the mouth is, and the lower jaw past that.
     bite: [f32; 2],
+    /// How much wider the mouth is.
+    mouth: f32,
     /// The nose: how much wider, how far ahead and down its tip is drawn, and how much its ridge is beaten flat.
     nose: [f32; 4],
     /// The eyes: nearer to each other, and lower.
     eyes: [f32; 2],
     /// Tusks: long, thick, how far from the middle as a share of the mouth, and how far they lean out.
     tusk: [f32; 4],
-    /// The head hangs ahead and down, metres on a body of 1.8 m.
+    /// The top of the back bends ahead and down with the shoulders, the head past them: metres on a body of 1.8 m.
     hunch: [f32; 2],
-    /// Forearms beside a person's: long, thick.
-    forearm: [f32; 2],
+    /// How long its forearms are beside a person's.
+    forearm: f32,
+    /// How thick: the upper arm and the forearm, the thigh and the calf, the neck.
+    arm: [f32; 2],
+    leg: [f32; 2],
     neck: f32,
     /// The hump of the back and the gut, metres on a body of 1.8 m.
     hump: f32,
@@ -42,16 +49,16 @@ pub struct Brute {
 pub fn of(kind: &str) -> Option<Brute> {
     Some(match kind {
         "ogre" => Brute {
-            skull: [0.62, 0.86, 0.92, 2.6], brow: [1.5, 0.35], jaw: [0.40, 0.42, 0.10], bite: [0.7, 1.1], nose: [0.45, 0.1, 0.2, 0.9], eyes: [0.25, 0.1],
-            tusk: [2.9, 0.62, 0.66, 0.25], hunch: [0.085, 0.030], forearm: [1.16, 1.28], neck: 1.45, hump: 0.050, gut: 0.075,
+            skull: [0.66, 0.86, 0.94, 2.6], brow: [1.15, 0.55], frown: 0.75, jaw: [0.40, 0.40, 0.10], bite: [0.7, 1.2], mouth: 0.42, nose: [0.55, 0.1, 0.2, 0.9], eyes: [0.25, 0.1],
+            tusk: [3.3, 0.86, 0.62, 0.20], hunch: [0.105, 0.030], forearm: 1.12, arm: [1.42, 1.62], leg: [1.26, 1.34], neck: 1.28, hump: 0.062, gut: 0.095,
         },
         "troll" => Brute {
-            skull: [0.70, 0.82, 0.96, 3.0], brow: [1.3, 0.45], jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], nose: [0.25, 2.3, 2.6, -0.8], eyes: [0.15, 0.],
-            tusk: [2.2, 0.42, 0.74, 0.45], hunch: [0.130, 0.055], forearm: [1.34, 1.12], neck: 1.12, hump: 0.075, gut: 0.030,
+            skull: [0.70, 0.82, 0.96, 3.0], brow: [1.1, 0.5], frown: 0.55, jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], mouth: 0.30, nose: [0.25, 2.3, 2.6, -0.8], eyes: [0.15, 0.],
+            tusk: [2.4, 0.50, 0.70, 0.40], hunch: [0.165, 0.060], forearm: 1.30, arm: [1.08, 1.34], leg: [0.98, 1.12], neck: 1.02, hump: 0.080, gut: 0.040,
         },
         "orc" => Brute {
-            skull: [0.84, 0.94, 0.98, 1.4], brow: [0.9, 0.2], jaw: [0.24, 0.26, 0.05], bite: [0.45, 0.75], nose: [0.34, -0.2, -0.3, 0.7], eyes: [0.05, 0.],
-            tusk: [2.1, 0.46, 0.64, 0.15], hunch: [0.035, 0.008], forearm: [1.06, 1.14], neck: 1.30, hump: 0.020, gut: 0.,
+            skull: [0.84, 0.94, 0.98, 1.4], brow: [0.8, 0.35], frown: 0.7, jaw: [0.24, 0.26, 0.05], bite: [0.45, 0.75], mouth: 0.22, nose: [0.34, -0.2, -0.3, 0.7], eyes: [0.05, 0.],
+            tusk: [2.2, 0.52, 0.62, 0.12], hunch: [0.045, 0.010], forearm: 1.05, arm: [1.18, 1.26], leg: [1.10, 1.12], neck: 1.22, hump: 0.026, gut: 0.,
         },
         _ => return None,
     })
@@ -60,9 +67,9 @@ pub fn of(kind: &str) -> Option<Brute> {
 /// What such a kind's skin is, linear, and its eyes, where nobody says.
 pub fn colours(kind: &str) -> Option<([f64; 3], [f64; 3])> {
     Some(match kind {
-        "ogre" => ([0.330, 0.235, 0.150], [0.42, 0.24, 0.05]),
-        "troll" => ([0.150, 0.170, 0.135], [0.55, 0.38, 0.06]),
-        "orc" => ([0.150, 0.175, 0.080], [0.40, 0.16, 0.04]),
+        "ogre" => ([0.235, 0.172, 0.118], [0.50, 0.27, 0.04]),
+        "troll" => ([0.125, 0.140, 0.118], [0.60, 0.40, 0.05]),
+        "orc" => ([0.130, 0.150, 0.075], [0.46, 0.15, 0.03]),
         _ => return None,
     })
 }
@@ -70,9 +77,9 @@ pub fn colours(kind: &str) -> Option<([f64; 3], [f64; 3])> {
 /// What its hide has on it unasked: of what, where, how much.
 pub fn hide(kind: &str) -> &'static [(&'static str, &'static str, f64)] {
     match kind {
-        "ogre" => &[("blotches", "all", 0.55), ("pale", "belly", 0.5), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("pits", "all", 0.35), ("cords", "neck", 0.5)],
-        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "all", 0.7), ("blotches", "all", 0.7), ("cords", "neck", 0.8), ("wrinkles", "belly", 0.5)],
-        "orc" => &[("pits", "all", 0.3), ("blotches", "all", 0.4), ("moles", "all", 0.4), ("cords", "neck", 0.7)],
+        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("pits", "all", 0.35), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7)],
+        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "all", 0.7), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9)],
+        "orc" => &[("pits", "all", 0.3), ("blotches", "all", 0.15), ("spots", "all", 0.4), ("moles", "all", 0.4), ("cords", "neck", 0.7), ("veins", "forearms", 0.8)],
         _ => &[],
     }
 }
@@ -97,10 +104,14 @@ impl Brute {
         q[0] *= mix(1., wide, w);
         if p[1] > -2. { q[1] = -2. + (p[1] + 2.) * mix(1., deep, w) }
         q[1] += lean * ((p[2] - 2.) / 9.).clamp(0., 1.).powf(1.2) * ahead;
-        let on = about(p, [2.4, -9.2, 2.2], [5.4, 4., 2.6]).max(about(p, [0., -9.4, 2.0], [3., 3.4, 2.2]) * 0.92);
+        // The shelf is round: it swells from the forehead and turns under into the socket.
+        let on = about(p, [2.6, -9.0, 2.9], [6.0, 4.6, 4.0]).max(about(p, [0., -9.4, 2.7], [3.4, 4.0, 3.6]) * 0.9);
         q[1] -= self.brow[0] * on;
-        q[2] -= self.brow[1] * on;
+        q[2] -= self.brow[1] * about(p, [2.4, -9.2, 2.0], [5.4, 4., 2.8]);
         q[0] += 0.35 * self.brow[0] * about(p, [6., -6.4, 1.8], [2.8, 4., 2.4]);
+        q[2] += self.frown * (0.55 * about(p, [5.6, -7.6, 2.4], [3.0, 4., 2.6]) - 0.95 * about(p, [1.5, -9.6, 2.1], [2.2, 3.4, 2.2]));
+        // Drawn together over the nose it stands in two folds.
+        q[1] -= 0.5 * self.frown * about(p, [1.15, -10., 2.0], [1.1, 3., 1.8]);
         // ---- the jaw, as wide at its corners as the skull and more; it is widest low
         let low = ease((-0.5 - p[2]) / 7.5);
         let chin = ease((-6.5 - p[2]) / 4.) * ahead;
@@ -110,6 +121,7 @@ impl Brute {
         let round = 1. - 0.55 * ease((p[0] - 3.) / 4.);
         q[1] -= self.bite[0] * ease((-3.6 - p[2]) / 3.) * ahead * round;
         q[1] -= self.bite[1] * ease((-7.0 - p[2]) / 1.8) * ahead * round;
+        q[0] *= 1. + self.mouth * about(p, [2.6, -9.4, -7.0], [5.4, 5., 3.6]);
         // The red of the lower lip rolls out, and hangs a little.
         q[1] -= 0.22 * self.bite[1] * about(p, [0., -10., -8.1], [4.4, 2.4, 1.1]);
         // ---- the nose
@@ -182,12 +194,13 @@ pub fn bones(h: &HumanRecipe, b: &mut [Bone]) {
     let Some(x) = of(&h.kind) else { return };
     let at = |b: &[Bone], n: &str| b.iter().find(|j| j.0 == n).map_or([0.; 3], |j| j.2);
     let s = len(sub(at(b, "neck_01"), at(b, "pelvis"))) / 0.5;
-    for (n, k) in [("spine_05", 0.10), ("neck_01", 0.25), ("neck_02", 0.65), ("head", 1.)] {
+    for (n, k) in [("spine_02", 0.04), ("spine_03", 0.16), ("spine_04", 0.42), ("spine_05", 0.74), ("neck_01", 1.), ("neck_02", 1.10), ("head", 1.24)] {
         if let Some(j) = b.iter_mut().find(|j| j.0 == n) { j.2[1] -= x.hunch[0] * k * s; j.2[2] -= x.hunch[1] * k * s }
     }
+    for j in b.iter_mut().filter(|j| ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|n| j.0.starts_with(n))) { j.2[1] -= 0.66 * x.hunch[0] * s; j.2[2] -= 0.8 * x.hunch[1] * s }
     for side in ["l", "r"] {
         let (e, w) = (at(b, &format!("lowerarm_{side}")), at(b, &format!("hand_{side}")));
-        let by = mul(sub(w, e), x.forearm[0] - 1.);
+        let by = mul(sub(w, e), x.forearm - 1.);
         for j in b.iter_mut().filter(|j| j.0.ends_with(&format!("_{side}")) && ["hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|n| j.0.starts_with(n))) { j.2 = add(j.2, by) }
     }
     let Some(cm) = cm(h, &Bones(b)) else { return };
@@ -196,25 +209,40 @@ pub fn bones(h: &HumanRecipe, b: &mut [Bone]) {
     b.iter_mut().for_each(|j| j.2 = mul(j.2, k));
 }
 
-/// How thick its neck and its forearms are beside a person's.
-pub fn girth(h: &HumanRecipe) -> [f32; 2] {
-    of(&h.kind).map_or([1.; 2], |b| [b.neck, b.forearm[1]])
+/// How thick beside a person's: its neck; the upper arm and the forearm; the thigh and the calf.
+pub fn girth(h: &HumanRecipe) -> (f32, [f32; 2], [f32; 2]) {
+    of(&h.kind).map_or((1., [1.; 2], [1.; 2]), |b| (b.neck, b.arm, b.leg))
 }
 
-/// The hump behind its head and the gut under its ribs.
+/// The plane its head and its body part at: how steeply it rises to the back, and how high it is at `y`. It goes from
+/// under the chin to under the back of the skull, for between them there is hardly a neck.
+pub fn plane(h: &HumanRecipe, b: &Bones, y: f32) -> Option<[f32; 2]> {
+    let x = of(&h.kind)?;
+    let (at, cm) = super::cast::place(h, b);
+    let chin = x.press([0., -7.5, -11.7]);
+    let (front, back) = ([-4.5, chin[2] - 1.2], [8., -6.]);
+    let lean = (back[1] - front[1]) / (back[0] - front[0]);
+    Some([lean, at[2] + front[1] * cm + lean * (y - at[1] - front[0] * cm)])
+}
+
+/// The barrel of its chest, the hump behind its head and the gut under its ribs.
 pub fn flesh(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
     let Some(x) = of(&h.kind) else { return };
-    let (neck, arm, belly) = (b.at("neck_01"), b.at("upperarm_l"), b.at("spine_02"));
+    let (neck, arm, chest, belly) = (b.at("neck_01"), b.at("upperarm_l"), b.at("spine_04"), b.at("spine_02"));
     let sh = arm[0] / (0.175 * s);
     let v = |x: f32, y: f32, z: f32| -> V3 { [x * s, y * s, z * s] };
+    // The ribs go ahead with the bend of the back.
+    m.egg([0.045 * s * sh, chest[1] - 0.020 * s, chest[2] - 0.010 * s], v(0.105 * sh, 0.098 + 0.35 * x.hunch[0], 0.150), [16., 0., 0.], 0.06 * s, true);
     if x.hump > 0. {
-        m.egg(add(neck, v(0.058 * sh, 0.045 + 0.35 * x.hump, -0.035)), v(0.085 * sh, 0.050 + 0.75 * x.hump, 0.085 + 0.5 * x.hump), [18., 0., 0.], 0.07 * s, true);
-        // From the back of the skull down to the shoulder: no neck is seen from behind.
-        m.bar(add(b.at("head"), v(0.030, 0.050, 0.020)), add(arm, v(-0.045, 0.020, 0.030)), (0.030 + 0.35 * x.hump) * s, 0.040 * s, 0.07 * s, true);
+        m.egg(add(neck, v(0.050 * sh, 0.050 + 0.45 * x.hump, -0.055)), v(0.088 * sh, 0.050 + 0.75 * x.hump, 0.090 + 0.5 * x.hump), [26., 0., 0.], 0.07 * s, true);
+        // From the root of the neck down to the shoulder.
+        m.bar(add(neck, v(0.020, 0.030, 0.012)), add(arm, v(-0.030, 0.014, 0.022)), (0.030 + 0.30 * x.hump) * s, 0.044 * s, 0.06 * s, true);
     }
     if x.gut > 0. {
         let g = x.gut;
-        m.egg([0., belly[1] - (0.055 + 0.35 * g) * s, belly[2] - 0.045 * s], v(0.125 * h.hips as f32 + 0.3 * g, 0.055 + g, 0.125 + 0.55 * g), [-8., 0., 0.], 0.05 * s, false);
+        // It hangs: widest low down, over whatever holds the breeches up.
+        m.egg([0.030 * s, belly[1] - (0.040 + 0.35 * g) * s, belly[2] - 0.035 * s], v(0.105 * h.hips as f32 + 0.35 * g, 0.060 + g, 0.120 + 0.45 * g), [-6., 0., 0.], 0.05 * s, true);
+        m.egg([0.040 * s, belly[1] - (0.045 + 0.55 * g) * s, belly[2] - 0.095 * s], v(0.095 * h.hips as f32 + 0.35 * g, 0.045 + 0.75 * g, 0.060 + 0.35 * g), [10., 0., 0.], 0.03 * s, true);
     }
 }
 

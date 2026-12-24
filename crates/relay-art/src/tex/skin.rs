@@ -259,7 +259,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
     let tiled = |tile: &str, l: Layer| Layer { grain: super::grain::number(tile).map(|n| (n, 1.)), ..l };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
-    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: 0.12, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: if crate::rig::human::brute::of(&r.kind).is_some() { 0.45 } else { 0.12 }, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
     // What its age and `skin()` put on it, known once its body is made.
     skin.extend(crate::hide::coats::coats(k.seed));
 
@@ -283,9 +283,10 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Nails: the bed seen through them, paler at the root and white past it.
     let nail = |is: crate::hide::marks::Is| Field::Hide { of: None, is };
     use crate::hide::marks::Is::{Nail, Quick};
-    let bed = to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22);
+    let brute = crate::rig::human::brute::of(&r.kind).is_some();
+    let bed = if brute { [0.115, 0.080, 0.045] } else { to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22) };
     trunk.push(tiled("none", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.004, 82), vec![bed.map(|x| x * 0.92), bed.map(|x| x * 1.06)])), rough: Some(Field::Num(0.27)), mask: Some(nail(Nail) * 0.92), ..Default::default() }));
-    trunk.push(tiled("none", Layer { color: one([0.70, 0.62, 0.50]), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
+    trunk.push(tiled("none", Layer { color: one(if brute { [0.20, 0.155, 0.095] } else { [0.70, 0.62, 0.50] }), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
 
     // ---- what it wears under whatever is put on it; legs under something else are no body to dress
     if r.without.iter().all(|w| w != "trunk") {
@@ -294,7 +295,8 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let on = Field::Under { of: Box::new(worn) };
         let edge = 0.012 * hand;
         let u = k.under;
-        trunk.push(tiled("cotton", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * 0.88), u])), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
+        let (of, rough) = if brute { ("leather", 0.62) } else { ("cotton", 0.85) };
+        trunk.push(tiled(of, Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.05, 81), vec![u.map(|x| x * if brute { 0.62 } else { 0.88 }), u])), rough: Some(Field::Num(rough)), metal: Some(Field::Num(0.)), height: Some(Field::Num(1.2e-3)), mask: Some(on.clone().step(0., 0.0015)), fill: 1., ..Default::default() }));
         // Its hems and its waistband.
         let hem = on.clone().step(0., 0.001) * on.clone().step(edge + 0.001, edge);
         let band = Field::Axis(2).step(waist - wide, waist - wide + 0.001) * Field::Axis(2).step(waist + 0.001, waist) * on.step(0., 0.001);

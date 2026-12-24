@@ -26,13 +26,17 @@ fn shape(kind: &str) -> [f32; 4] {
     let want = relay_art::rig::human::build::HumanRecipe::of(kind).unwrap().height as f32;
     assert!((tall / want - 1.).abs() < 0.03, "{kind} is {tall} m tall, not {want}");
     assert!(f.mesh.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min).abs() < 0.01 * want, "{kind} does not stand on the floor");
+    // Where the neck's two rims miss each other, triangles span the throat.
+    let far = [of(&f, "Skin"), of(&f, "Head")].iter().flat_map(|p| p.chunks(3).flat_map(|t| (0..3).map(|k| len(sub(t[k], t[(k + 1) % 3]))).collect::<Vec<_>>()).collect::<Vec<_>>()).fold(0f32, f32::max);
+    assert!(far < 0.05 * tall, "{kind}: a spur {far} m long");
     let eye = of(&f, "Eye").iter().fold([0f32; 3], |a, p| [a[0].max(p[0]), a[1].min(p[1]), a[2].max(p[2])]);
     let head = of(&f, "Head");
     let wide = |lo: f32, hi: f32, ahead: f32| head.iter().filter(|p| p[2] > lo && p[2] < hi && p[1] < ahead).map(|p| p[0]).fold(0f32, f32::max);
     let chin = head.iter().filter(|p| p[1] < eye[1] + 0.02 * want).map(|p| p[2]).fold(f32::MAX, f32::min);
     let down = eye[2] - chin;
     let long = |a: &str, b: &str| len(sub(at(&f, a), at(&f, b)));
-    [wide(eye[2] + 0.35 * down, tall, 9.) / tall, wide(chin + 0.10 * down, chin + 0.45 * down, eye[1] + 0.75 * down) / tall, long("lowerarm_l", "hand_l") / long("upperarm_l", "lowerarm_l"), (at(&f, "spine_03")[1] - at(&f, "head")[1]) / tall]
+    // At the temple: before the ears, which on a troll stand wider than its skull.
+    [wide(eye[2] + 0.35 * down, tall, eye[1] + 0.5 * down) / tall, wide(chin + 0.10 * down, chin + 0.45 * down, eye[1] + 0.75 * down) / tall, long("lowerarm_l", "hand_l") / long("upperarm_l", "lowerarm_l"), (at(&f, "spine_03")[1] - at(&f, "head")[1]) / tall]
 }
 
 /// A small skull over a jaw that is wider, forearms longer than a man's, a head that hangs ahead.
@@ -69,7 +73,7 @@ fn tusks_grow_from_the_gum() {
 fn they_move_and_are_painted() {
     for kind in ["ogre", "troll", "orc"] {
         let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=9000)\nf.clip('Idle').idle()\nf.clip('Walk', loop=True).walk(1.4)\nf.texture(tex.body(f), size=128)\n"));
-        assert!(f.mats.iter().any(|m| m == "Tusk") && f.maps.is_some());
+        assert!(f.maps.is_some(), "{kind} is not painted");
         let bad: Vec<String> = relay_art::rig::check::check(&f).into_iter().filter(|x| x.severity == relay_art::check::Severity::Error).map(|x| x.message).collect();
         assert!(bad.is_empty(), "{kind}: {bad:?}");
     }
