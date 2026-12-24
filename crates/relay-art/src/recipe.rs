@@ -68,7 +68,8 @@ pub enum Solid {
     Fewer { of: Shape, tris: u32, error: f64 },
     /// No edge longer than this.
     Dense { of: Shape, edge: f64 },
-    /// `how`: bend (degrees), twist (degrees) or taper (size at the far end), along `axis`.
+    /// `how`: arc (bent by degrees), screw (twisted by degrees), each given the points it wants for that, `twist` (with those
+    /// it has), or narrow (size at the far end, about its own middle), along `axis`.
     Warp { of: Shape, how: String, amount: f64, axis: u8, from: Option<f64>, to: Option<f64> },
     /// Pushed in and out by up to `amount`, in lumps about `size` across.
     Rough { of: Shape, amount: f64, size: f64, seed: u64 },

@@ -15,12 +15,13 @@ pub const MODELLING: &str = r##"What a solid can do beyond cuts and bevels (art_
 Copies. s.array(n, step, rot, scale)   n a number, or (nx, ny, nz) with step=(dx, dy, dz) for a grid
   s.around(n, axis="z", r=0, turn=360, rise=0)   r moves each out first; rise= climbs, as a spiral stair does
   s.along(path, n | every, twist, scale)   x goes along it, z is up; scale and twist: numbers or lambda t: (t 0 to 1)
-  s.mirror("x", weld=True)   with its other half, one body      s.scatter(on, n | density, scale=(.8, 1.2), seed)
+  s.mirror("x", weld=True)   with its other half, one body (without weld: the other half alone)      s.scatter(on, n | density, scale=(.8, 1.2), seed)
   solid.scatter([a, b], on=ground, n=200)   several kinds, none in another. by= a tex field
   says where (tex.noise("fbm", .5).step(.4, .6)); slope=(0, 30) how steep; align=0 upright; sink= how deep; gap= how far apart
   s.rivets(every=.05, r=.006, inset, side="top", how="dome", head=solid)   along the rims of its flat faces: only the rivets
 Paths (lists of points, for tube, sweep, rope, along ..): path.spline(pts) .arc(r, a0, a1) .circle(r) .helix(r, h, turns)
   .hang(a, b, slack=.1) .even(pts, n | every) .round(pts, r) .length(pts) .svg(d, size)
+  One that comes round, as .circle does, is closed by itself; closed=False leaves it open. Flat in xy a path is an outline too: sheet, lathe, a section
   What shines wants path.spline(pts, 48, fair=True) and seg=128: a glass, a bottle, a bell. Else its highlights have a corner at each point
 Along a path. solid.sweep(section, path, size, scale, twist, closed)   section: points (x right, y up), or a name: round square
   diamond hexagon half_round blade strap angle channel tee i_beam rail gutter ogee cove ovolo bead crown skirting architrave step; scale and twist: numbers or lambda t:, so a horn is scale=lambda t: 1 - t

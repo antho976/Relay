@@ -236,8 +236,39 @@ pub(crate) fn vecn<'v, const N: usize>(v: Value<'v>, heap: Heap<'v>, what: &str)
     Ok(out)
 }
 
+/// An outline's points. A path in space (`path.*` gives those) is an outline as long as it lies flat at z = 0.
 pub(crate) fn points2<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<[f64; 2]>> {
-    list(v, heap, what)?.into_iter().map(|p| vecn::<2>(p, heap, what)).collect()
+    list(v, heap, what)?.into_iter().map(|p| {
+        if list(p, heap, what)?.len() != 3 { return vecn::<2>(p, heap, what) }
+        let [x, y, z] = vecn::<3>(p, heap, what)?;
+        if z.abs() > 1e-9 { anyhow::bail!("{what} lies flat, and `{p}` is {z} off it: draw the path in x and y, with no at= or rot= that takes it out of that plane") }
+        Ok([x, y])
+    }).collect()
+}
+
+/// Whether a line comes round to where it began, so that only the step from its last point to its first is left out: what
+/// `path.circle` gives. Many small steps, each turning on from the one before as the last would into the first.
+fn comes_round(p: &[[f64; 3]]) -> bool {
+    let n = p.len();
+    if n < 8 { return false }
+    let way = |i: usize| -> [f64; 3] { let (a, b) = (p[i % n], p[(i + 1) % n]); std::array::from_fn(|k| b[k] - a[k]) };
+    let long = |a: [f64; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    let turn = |i: usize| { let (a, b) = (way(i), way(i + 1)); ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (long(a) * long(b)).max(1e-300)).clamp(-1., 1.).acos() };
+    let gap = long(way(n - 1));
+    let most = (0..n - 2).map(turn).fold(0., f64::max);
+    gap > 1e-9 && gap <= 1.25 * long(way(0)).max(long(way(n - 2))) && most < 1. && turn(n - 2) <= most * 1.25 + 1e-6 && turn(n - 1) <= most * 1.25 + 1e-6 && (0..n).map(turn).sum::<f64>() > 6.
+}
+
+/// `closed` as it was said; left out, a line that comes round is closed, unless something said of its ends (`cap`) or of
+/// how it changes on the way (`scale`, `twist`, a radius by function) would not meet there.
+pub(crate) fn closed(b: &Bound, p: &[[f64; 3]]) -> anyhow::Result<bool> {
+    let ends = ["cap", "scale", "twist"].iter().any(|n| b.knows(n) && b.get(n).is_some()) || b.knows("r") && b.get("r").is_some_and(|r| r.get_type() == "function");
+    b.bool("closed", !ends && comes_round(p))
+}
+
+/// Sides for something round of radius `r` that nobody said a number for: `least`, or as many more as keep its corners from showing.
+pub(crate) fn sides_for(r: f64, least: u32) -> u32 {
+    (((10_500. * r.max(0.)).sqrt() / 2.).ceil().min(14.) as u32 * 2).max(least)
 }
 
 pub(crate) fn points3<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<[f64; 3]>> {
@@ -426,7 +457,8 @@ pub(crate) fn tube_shape<'v>(b: &Bound<'v>, eval: &mut Evaluator<'v, '_, '_>) ->
         }
         out
     };
-    Ok(Shape::Tube { pts, radii, seg: b.uint("seg", 12, 3)?, cap: b.bool("cap", true)?, closed: b.bool("closed", false)? })
+    let seg = b.uint("seg", sides_for(radii.iter().copied().fold(0., f64::max), 12), 3)?;
+    Ok(Shape::Tube { pts, radii, seg, cap: b.bool("cap", true)?, closed: closed(b, &raw)? })
 }
 
 /// The loops a loft call skins.

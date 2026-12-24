@@ -51,23 +51,26 @@ pub const TOPICS: &str = "core, solids, modelling, generators, buildings, sculpt
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
 Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, seg=32)  along z, centred
-  solid.ball(r or (x, y, z), at, rot, seg=24)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
+  solid.ball(r or (x, y, z), at, rot, seg)   solid.sheet(outer, holes, t)   solid.lathe(prof)   solid.tube(pts, r)
   solid.loft(loops)   (these as on an Asset, without mat)   solid.mesh(points, tris)
   solid.surface(lambda u, v: (x, y, z), nu=16, nv=16, close_u=False)   open: give it .thicken(t) before cutting
   solid.file("art/in/rock.glb", only="Stone")   a .glb or .fbx in the worktree, or the faces of one material of it
 Work: .cut(b, ...) .join(b, ...) .keep(b, ...)   out of it, one body with it, only what both hold
   .add(b, ...)   beside it, as they are, no cut where they meet: beads, links, ornament; quick for dozens
   .bevel(r, seg=2, sharp=35, within=[corner, corner])   outward edges, after any cut
-  .thicken(t)   a sheet gets thickness; a closed body gets walls t thick     .smooth(steps=1, sharp=180)
+  .thicken(t)   a sheet gets thickness; a closed body is hollow then, its walls t thick     .smooth(steps=1, sharp=180)
   .fewer(tris=N) or .fewer(error=metres)     .dense(edge)   split, so that a bend or rough has points to move
-  .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   .taper(k, axis="z")
-  .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)   .mirror("x")
+  .bend(90, axis="x", start, end)   along x, up in z     .twist(deg, axis="z")   both about the origin: bend first, then move()
+  .taper(k, axis="z")   k times as wide at that axis's far end, about its own middle wherever it stands
+  .rough(amount, size, seed=1)   lumps, for what is seen from afar     .move(at, rot, scale)
+  .mirror("x")   turned over to the other side, where it was no more; .mirror("x", weld=True) is both halves as one body
 More: copies, sweeps, rope, chain, bolts, gears, text, panels, melting, wrapping, remeshing, mending: art_spec("modelling")
   .weather("stone") .worn() .chips() .snap() .drips() .push(field) ...   sculpting: art_spec("sculpt")
 a.add(solid, mat, at, rot, inside="Pine")   inside: the material of the faces a cut made.
 a.ply(w, d, t, mat, bend=lambda x, y: z, k=.3)   pressed plywood with its plies at the edge.
 a.done(lods="auto")   sparser versions, written as SM_X_LOD1.glb ...; lods=[.5, .2] says how sparse
-a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together.
+a.done(shatter=shatter(8, seed=1, along=None, mat="Fracture"))   also broken into 8 pieces that fit together. "Fracture", the broken
+  faces, has the colour of what broke until material("Fracture", ..) says another.
 ```
 a = Asset("SM_Crate")
 body = solid.box((.6, .4, .3), at=(0, 0, .15)).cut(solid.box((.54, .34, .3), at=(0, 0, .19)))
