@@ -514,6 +514,85 @@ impl Skin {
         }).collect();
     }
 
+    /// Turns over what lies folded back on its neighbours: a thin triangle whose point slid past its long side is
+    /// put right by the other way across the two. `fixed`: edges that stay. Those wholly in the middle go: their
+    /// mirror lies on them.
+    pub fn unfold(&mut self, f: &Field, e: f32, fixed: &dyn Fn(V3, V3) -> bool) {
+        let all = std::mem::take(&mut self.tris);
+        self.tris = all.into_iter().filter(|t| !t.iter().all(|v| self.mid_line(*v))).collect();
+        let up: Vec<V3> = self.at.par_iter().map(|p| unit(f.slope(*p, e))).collect();
+        for _ in 0..6 {
+            let right = |s: &Skin, t: [u32; 3]| dot(unit(s.normal(t)), unit(t.iter().fold([0.; 3], |a, v| add(a, up[*v as usize]))));
+            let bad: Vec<u32> = (0..self.tris.len() as u32).into_par_iter().filter(|t| right(self, self.tris[*t as usize]) < 0.25).collect();
+            if bad.is_empty() { break }
+            let mut by: HashMap<(u32, u32), [u32; 2]> = HashMap::with_capacity(self.tris.len() * 2);
+            for (t, v) in self.tris.iter().enumerate() {
+                for k in 0..3 { by.entry(edge(v[k], v[(k + 1) % 3])).and_modify(|x| x[1] = t as u32).or_insert([t as u32, u32::MAX]); }
+            }
+            let mut hot = std::collections::HashSet::new();
+            let mut did = false;
+            for t in bad {
+                if hot.contains(&t) { continue }
+                let v = self.tris[t as usize];
+                let long = |k: usize| len(sub(self.at[v[k] as usize], self.at[v[(k + 1) % 3] as usize]));
+                let mut sides = [0usize, 1, 2];
+                sides.sort_by(|a, b| long(*b).total_cmp(&long(*a)));
+                for k in sides {
+                    let (x, y, c) = (v[k], v[(k + 1) % 3], v[(k + 2) % 3]);
+                    let u = match by[&edge(x, y)] { [_, u32::MAX] => continue, [p, q] => if p == t { q } else { p } };
+                    let Some(d) = self.tris[u as usize].into_iter().find(|w| *w != x && *w != y) else { continue };
+                    if hot.contains(&u) || c == d || by.contains_key(&edge(c, d)) || fixed(self.at[x as usize], self.at[y as usize]) { continue }
+                    let (p, q) = ([c, x, d], [d, y, c]);
+                    if [p, q].iter().any(|t| t.iter().all(|v| self.mid_line(*v))) { continue }
+                    let (now, then) = (right(self, v).min(right(self, self.tris[u as usize])), right(self, p).min(right(self, q)));
+                    if then > now + 0.05 {
+                        (self.tris[t as usize], self.tris[u as usize]) = (p, q);
+                        hot.extend([t, u]);
+                        by.insert(edge(c, d), [t, u]);
+                        did = true;
+                        break;
+                    }
+                }
+            }
+            if !did { break }
+        }
+        // What no other way across puts right loses its shortest side.
+        for _ in 0..4 {
+            let right = |at: &[V3], t: [u32; 3]| { let [a, b, c] = t.map(|v| at[v as usize]); dot(unit(cross(sub(b, a), sub(c, a))), unit(t.iter().fold([0.; 3], |a, v| add(a, up[*v as usize])))) };
+            let bad: Vec<u32> = (0..self.tris.len() as u32).into_par_iter().filter(|t| right(&self.at, self.tris[*t as usize]) < 0.1).collect();
+            if bad.is_empty() { return }
+            let (from, of) = self.fans();
+            let fan = |v: u32| &of[from[v as usize] as usize..from[v as usize + 1] as usize];
+            let mut hot = std::collections::HashSet::new();
+            let mut gone = vec![false; self.tris.len()];
+            for t in bad {
+                let v = self.tris[t as usize];
+                if v.iter().any(|v| hot.contains(v)) { continue }
+                let mut ways: Vec<(u32, u32)> = (0..3).flat_map(|k| [(v[k], v[(k + 1) % 3]), (v[(k + 1) % 3], v[k])]).collect();
+                ways.sort_by(|p, q| len(sub(self.at[p.0 as usize], self.at[p.1 as usize])).total_cmp(&len(sub(self.at[q.0 as usize], self.at[q.1 as usize]))));
+                // `b` goes into `a`, which stays where it is: one in the middle, or on a line that stays, only into another such.
+                let to = ways.into_iter().find(|(a, b)| {
+                    if self.mid_line(*b) && !self.mid_line(*a) || fixed(self.at[*b as usize], self.at[*b as usize]) && !fixed(self.at[*a as usize], self.at[*b as usize]) { return false }
+                    let round = |v: u32| -> std::collections::BTreeSet<u32> { fan(v).iter().flat_map(|t| self.tris[*t as usize]).filter(|w| *w != v).collect() };
+                    let shared = fan(*b).iter().filter(|t| self.tris[**t as usize].contains(a)).count();
+                    if round(*a).intersection(&round(*b)).count() != shared { return false }
+                    let turned = |t: &u32| self.tris[*t as usize].map(|v| if v == *b { *a } else { v });
+                    let worst = fan(*b).iter().map(|t| right(&self.at, self.tris[*t as usize])).fold(1f32, f32::min);
+                    fan(*b).iter().filter(|t| !self.tris[**t as usize].contains(a)).all(|t| { let n = turned(t); right(&self.at, n) > worst.max(0.1) && !n.iter().all(|v| self.mid_line(*v)) })
+                });
+                let Some((a, b)) = to else { continue };
+                hot.extend(fan(a).iter().chain(fan(b)).flat_map(|t| self.tris[*t as usize]));
+                for t in fan(b) {
+                    let t = *t as usize;
+                    if self.tris[t].contains(&a) { gone[t] = true } else { self.tris[t] = self.tris[t].map(|v| if v == b { a } else { v }) }
+                }
+            }
+            if !gone.contains(&true) { return }
+            let mut k = 0;
+            self.tris.retain(|_| { k += 1; !gone[k - 1] });
+        }
+    }
+
     /// The other half added. Gives for each point the one it is the mirror of, itself in the middle.
     pub fn mirror(&mut self) -> Vec<u32> {
         let n = self.at.len() as u32;

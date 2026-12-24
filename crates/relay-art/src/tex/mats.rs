@@ -993,7 +993,7 @@ mod tests {
             // Between charcoal and fresh snow, as everything measured is.
             assert!((0.008..0.86).contains(&tone), "{n}: {tone}");
             assert!((0.06..=0.98).contains(&rough), "{n}: {rough}");
-            let is = ["steel", "iron", "brass", "bronze", "copper", "gold"].contains(&n);
+            let is = ["steel", "iron", "brass", "bronze", "copper", "gold", "mail"].contains(&n);
             assert!(if is { metal > 0.7 } else { metal < 0.12 }, "{n}: metal {metal}");
             // Silk is even as snow is: what shows in it is the light.
             if !["hair", "skin", "snow", "snowfield", "silk", "satin"].contains(&n) {

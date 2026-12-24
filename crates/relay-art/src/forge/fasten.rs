@@ -122,7 +122,7 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     let mut out = Skin::default();
     let kind = match f.kind.as_str() { "nails" => "square", "screws" => "slot", "bolts" => "hex", "roses" => "rose", "studs" => "flat", _ => "dome" };
     let mut put: Vec<V3> = Vec::new();
-    let turned = |i: usize, x: V3, n: V3| -> V3 { let k = if kind == "slot" || kind == "square" { ((i as u32).wrapping_mul(2_654_435_769) >> 20) as f32 / 4096. * 6.283 } else { 0. }; let (s, c) = k.sin_cos(); add(mul(x, c), mul(cross(n, x), s)) };
+    let turned = |i: usize, x: V3, n: V3| -> V3 { let k = if kind == "slot" || kind == "square" { ((i as u32).wrapping_mul(2_654_435_769) >> 20) as f32 / 4096. * std::f32::consts::TAU } else { 0. }; let (s, c) = k.sin_cos(); add(mul(x, c), mul(cross(n, x), s)) };
     if !f.at.is_empty() {
         for p in &f.at {
             let p = p.map(|x| x as f32);
@@ -311,7 +311,7 @@ fn bead(m: &mut Skin, line: &[V3], up: &[V3], r: f32) {
         let s = cross(o, w);
         // Swells and ends in a scallop.
         let ph = (x / pitch).fract();
-        let r = r * (0.93 + 0.12 * (1. - ph) + 0.05 * ((x / pitch).floor() * 2.4).sin()) * ((x.min(whole - x) + r * 0.3) / (r * 1.3)).min(1.).max(0.2);
+        let r = r * (0.93 + 0.12 * (1. - ph) + 0.05 * ((x / pitch).floor() * 2.4).sin()) * ((x.min(whole - x) + r * 0.3) / (r * 1.3)).clamp(0.2, 1.);
         // Each ripple bends back at its sides.
         (0..12).map(|j| { let (b, a) = (j as f32 / 12. * std::f32::consts::TAU).sin_cos(); add(sub(p, mul(w, a * a * r * 0.45)), add(mul(s, a * r * 1.25), mul(o, b * r * 0.62))) }).collect()
     }).collect();
