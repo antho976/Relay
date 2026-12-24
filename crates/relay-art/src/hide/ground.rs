@@ -4,6 +4,7 @@
 use super::marks::{chance, ease, flat, on};
 use crate::rig::human::head::Face;
 use crate::rig::{globals, Figure};
+use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::Mesh;
@@ -110,6 +111,19 @@ impl<'a> Ground<'a> {
         let k = self.shares(face, at);
         let c = self.corners(face);
         Foot { at, up: unit((0..3).fold([0.; 3], |s, i| add(s, mul(self.normals[c[i]], k[i])))), face }
+    }
+
+    /// Something of every point of the skin, worked out once: places between them have it of their corners.
+    pub fn each<T: Send + Sync + Clone>(&self, none: T, f: impl Fn(&Foot) -> T + Sync) -> Vec<T> {
+        let mut on = vec![u32::MAX; self.mesh.positions.len()];
+        for (i, f) in self.faces.iter().enumerate() { for v in self.corners(*f) { if on[v] == u32::MAX { on[v] = i as u32 } } }
+        on.into_par_iter().enumerate().map(|(v, i)| if i == u32::MAX { none.clone() } else { f(&self.foot(i, self.mesh.positions[v])) }).collect()
+    }
+
+    /// Of which points a place is, and how much of each.
+    pub fn between(&self, f: &Foot) -> [(usize, f32); 3] {
+        let (c, k) = (self.corners(f.face), self.shares(f.face, f.at));
+        std::array::from_fn(|i| (c[i], k[i]))
     }
 
     /// The skin's nearest place, no farther than `most`.

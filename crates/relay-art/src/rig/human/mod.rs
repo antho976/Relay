@@ -8,6 +8,7 @@ pub mod build;
 pub mod bust;
 pub mod cage;
 pub mod cast;
+pub mod chins;
 pub mod fat;
 pub mod field;
 pub mod figure;
@@ -185,27 +186,22 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let parting = |pieces: &[Piece]| up_neck(if caged { cast::parting(&b, &Field::new(pieces.to_vec()), cast::place(h, &b).1) } else { 0.42 });
     let drop = if fat { 0.14 * s } else { 0. };
     let mut at_neck = cut(parting(&m.pieces), !caged, if caged { 0. } else { drop });
-    let mut cast = caged.then(|| cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, false));
+    let mut cast = caged.then(|| cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, &Default::default()));
     let face = if caged { cast::face(h, &b) } else { head::pieces(h, &b, &mut m) };
-    let mut fleshy = false;
     let shown = |c: &cast::Cast| Piece::new(c.shape(), What::Join(0.001 * s), Part::Head);
     if fat {
-        // Flesh is laid over the head there is; then the head goes on the neck that then is, its skin over what lies on it.
+        // Flesh is laid over the head there is; then the head goes on the neck that then is, with its own chins.
         m.pieces.extend(cast.as_ref().map(shown));
         m.pieces = fat::lay(h, &b, &face, m.pieces);
         if caged {
             m.pieces.retain(|p| !matches!(p.shape, Shape::Cast(_)));
-            fleshy = m.pieces.iter().any(|p| p.part == Part::Head);
-            at_neck = if fleshy { cut(up_neck(0.42), true, drop) } else { cut(parting(&m.pieces), false, 0.) };
-            let mut c = cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, fleshy);
-            if fleshy { c.bear(&b, &Field::new(m.pieces.clone()), &at_neck) }
-            cast = Some(c);
+            // Low, so that there is a neck for its chins and rolls, and up at the sides, clear of its shoulders.
+            at_neck = cut(up_neck(0.42), true, 0.);
+            cast = Some(cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, &fat::heavy(h)));
         }
     }
     m.pieces.extend(cast.as_ref().map(shown));
     let at_neck = at_neck;
-    // Where a fat one's cut falls down its chest, the skin over it is the body's still, and wears what the body wears.
-    let of_head = cut(up_neck(0.42), true, 0.);
     let neck_z = -at_neck([0., neck_y, 0.]);
     if !headed || !armed {
         m.pieces.retain(|p| !(!headed && p.part == Part::Head || !armed && matches!(p.part, Part::Arm | Part::Finger(_))));
@@ -368,7 +364,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let by = (1.08 * skin.count(&|p| sizes.at(&f, p)) / want).sqrt();
     let size = |p: V3| sizes.at(&f, p) * by;
     let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
-    skin.even(bare, &size, 9, &stay);
+    skin.even(bare, &size, 9, &stay, h.tris > 120_000 || sizes.folds);
     // Head and body part along edges.
     if headed && !caged { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
     // A head from the cage has every point of its rim, so none of them goes, not even into the next one.
@@ -408,6 +404,9 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let hang_at: Vec<V3> = skin.at.clone();
     let mut hang = hang::hang(&f, h, &b, &names, &hang_at);
     hang::even(&mut hang, &skin.tris, &names, &hang::HAND, 4);
+    let round: Vec<_> = [("upperarm_l", 0.14, 0.034), ("thigh_l", 0.16, 0.028)].into_iter().filter(|x| h.has("arms") || x.0 != "upperarm_l")
+        .flat_map(|(n, r, wide)| { let p = b.at(n); [1f32, -1.].map(|k| ([p[0] * k, p[1], p[2]], r * s, wide * s)) }).collect();
+    hang::run_over(&mut hang, &hang_at, &skin.tris, &round);
     if f.pieces.iter().any(|p| p.part == Part::Flesh) { hang::even(&mut hang, &skin.tris, &names, &["upperarm_"], 14) }
     let head_bone = names.iter().position(|n| n == "head").unwrap_or(0) as u16;
     let n = marks.lip.len();
@@ -426,7 +425,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if let Some((d, mat)) = own.filter(|(d, _)| *d < 0.004 * s) {
             if d < f.from_part(p, |x| !matches!(x, Part::Own(_))).abs() { return mat.clone() }
         }
-        let head = if is.is_empty() { headed && at_neck(p) > 0. } else { is[t % half] == cast::Side::Head && (!fleshy || of_head(p) > 0.) };
+        let head = if is.is_empty() { headed && at_neck(p) > 0. } else { is[t % half] == cast::Side::Head };
         if head { "Head".into() } else { "Skin".into() }
     }).collect();
     let moves = |at: &[V3], lip: &dyn Fn(usize) -> i8, inside: &dyn Fn(usize) -> Option<f32>, lid: &dyn Fn(usize) -> Option<V3>| -> Vec<(String, Vec<V3>)> {

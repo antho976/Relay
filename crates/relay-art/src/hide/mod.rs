@@ -154,10 +154,9 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
         w.pores.iter_mut().for_each(|p| *p = say(whole.and_then(|h| h.pores), if age < 14. { 0.35 } else { 1. }));
         if much > 0. {
             let l = Lines { g: &g, old, much, seed, at: &[] };
-            l.joints(&mut w.strokes);
-            l.face(&mut w.strokes);
-            l.fine(&mut w.strokes, true);
-            l.fine(&mut w.strokes, false);
+            let some: [&(dyn Fn(&mut Vec<Stroke>) + Sync); 4] = [&|o| l.joints(o), &|o| l.face(o), &|o| l.fine(o, true), &|o| l.fine(o, false)];
+            let made: Vec<Vec<Stroke>> = some.par_iter().map(|f| { let mut o = Vec::new(); f(&mut o); o }).collect();
+            made.into_iter().for_each(|m| w.strokes.extend(m));
         }
         // They stand out on lean, strong and old hands.
         let (lean, strong, masc) = human.map_or((0.5, 0.5, 0.5), |h| (1. - h.weight.min(1.), h.muscle, h.masc));

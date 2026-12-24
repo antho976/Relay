@@ -70,6 +70,7 @@ pub fn word(g: &Ground, w: &str, f: &Foot, hang: &[(&str, f32)]) -> f32 {
         "forearms" => of(hang, &["lowerarm"]),
         "hands" => of(hang, &HAND) * dorsal(),
         "palms" => of(hang, &HAND) * (1. - dorsal()),
+        "knuckles" if of(hang, &HAND) <= 0. => 0.,
         "knuckles" => ["index", "middle", "ring", "pinky", "thumb"].iter().flat_map(|n| (1..=3).map(move |k| (n, k))).map(|(n, k)| at_joint(g, f, &format!("{n}_0{k}"), 0.016)).fold(0., f32::max) * dorsal(),
         "legs" => of(hang, &["thigh", "calf"]) + of(hang, &FOOT),
         "thighs" => of(hang, &["thigh"]),

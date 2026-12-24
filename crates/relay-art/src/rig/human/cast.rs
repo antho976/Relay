@@ -140,13 +140,12 @@ pub fn parting(b: &Bones, body: &Field, cm: f32) -> f32 {
     all.iter().find(|x| x.1 < 1.16 * least).map_or(0.60, |x| x.0)
 }
 
-/// `fleshy`: flesh lies round the neck in folds.
-pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) -> Cast {
+/// `heavy`: what hangs from it.
+pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::chins::Heavy) -> Cast {
     let (c, mut made) = (base(), blocked(h));
     let (at, cm) = place(h, b);
     let p = |q: V3| add(at, mul(q, cm));
     let on_neck = |q: V3| {
-        if fleshy { return leaves(b, body, &|p| p[2] - q[2], q, cm) }
         let mut q = q; for _ in 0..3 { q = body.onto(q, cm * 0.1, 2. * cm) }
         q
     };
@@ -181,14 +180,15 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) ->
         if last > 0. { to = lerp(to, leaves(b, body, cut, to, cm), last) }
         *q = [if q[0] == 0. { 0. } else { to[0].max(1e-5) }, to[1], to[2]];
     });
+    std::mem::swap(&mut made.on, &mut on);
+    // Kept in centimetres: what a face does is said in them.
+    made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
+    if heavy.any() { fine = super::chins::fatten(&fine, body, (at, cm), heavy) }
     let all = c.nets.tris(&fine, &|_| super::bust::LEVELS);
     let tris: Vec<[u32; 3]> = all.iter().map(|t| t.0).collect();
     let mut up = normals(&fine, &tris);
     up.iter_mut().zip(&fine).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
     let far = off(&fine, &up, &is, cut, cm);
-    std::mem::swap(&mut made.on, &mut on);
-    // Kept in centimetres: what a face does is said in them.
-    made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
     Cast { at: fine, up, still: &c.still, is, head: made, cm, far, borne: Vec::new() }
 }
 
@@ -231,41 +231,6 @@ impl Cast {
     /// How far a place is from the head, below zero inside.
     pub fn off(&self, p: V3) -> f32 {
         self.far.far(p)
-    }
-
-    /// Its skin carried out over the flesh that lies on it: `f`, the body with that flesh, this head not in it. Lids, lips and ears stay clear of it.
-    pub fn bear(&mut self, bones: &Bones, f: &Field, cut: Cut) {
-        let (b, cm) = (base(), self.cm);
-        let tris: Vec<[u32; 3]> = b.nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
-        let free: Vec<f32> = b.over.iter().zip(&self.is).map(|(o, k)| {
-            let lid = if o[1] >= 5. { o[1] - 10. } else { o[1] };
-            if k[2] > 0.02 { 0. } else { ease((lid - 1.2) / 1.6) * ease((o[0] - 1.1) / 1.7) * (1. - o[2]) * (1. - ease((k[1] - 0.8) / 0.2)) }
-        }).collect();
-        // Straight out from the middle of the neck, each at its own height, so that no two cross.
-        let way = |p: V3| { let m = within_neck(bones, p[2]); let d = [p[0], p[1] - m[1], 0.]; if len(d) < 0.3 * cm { [0.; 3] } else { unit(d) } };
-        let mut by: Vec<f32> = (0..self.at.len()).into_par_iter().map(|v| {
-            let (p, n) = (self.at[v], way(self.at[v]));
-            let mut far = 0f32;
-            while free[v] > 0. && n != [0.; 3] && far < 12. * cm {
-                let d = f.at(add(p, mul(n, far)));
-                if d > -0.02 * cm { break }
-                far += (-d * 0.8).max(0.05 * cm);
-            }
-            far * free[v]
-        }).collect();
-        // No step where it meets what stays.
-        for _ in 0..6 {
-            let mut sum = vec![(0f32, 0f32); by.len()];
-            for t in &tris { for k in 0..3 { let (a, c) = (t[k] as usize, by[t[(k + 1) % 3] as usize]); sum[a] = (sum[a].0 + c, sum[a].1 + 1.) } }
-            by.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(d, s)| *d = 0.5 * (*d + s.0 / s.1));
-        }
-        self.at.par_iter_mut().zip(&by).for_each(|(p, d)| {
-            let q = add(*p, mul(way(*p), *d));
-            *p = [if p[0] == 0. { 0. } else { q[0].max(1e-5) }, q[1], q[2]];
-        });
-        self.up = normals(&self.at, &tris);
-        self.up.iter_mut().zip(&self.at).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
-        self.far = off(&self.at, &self.up, &self.is, cut, cm);
     }
 
     /// Its skin sunk into what the recipe takes out of it, and closer where the recipe adds to it.
