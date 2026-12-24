@@ -164,19 +164,20 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   creases under them: belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs knees ankles cheeks brow,
   a list of them, or one lobe at "spine_04:.5@140" (wide and drop in metres). much 0 to 2, folds: how many rolls. Its arms keep off it in clips.
 f.skin(age=62)     what a skin has on it, painted by texture(): human() has pores, lines and veins of its age unasked; pores wrinkles
-  veins (1 is usual) turn them. More, one a call: f.skin("warts", at="back", much=.5). Many over a place: freckles moles spots warts pits
+  veins (1 is usual) turn them. More: f.skin("warts", at="back", much=.5), or a list of kinds (stain() too). Many over a place: freckles moles spots warts pits
   boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One at a place: scar cut stitches (long=.07,
   turn=degrees from across), drawn (skin pulled tight round a hole size= wide). size, reach, long in metres. at: a word (hands knees brow
   cheeks neck back belly ... all) or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
 f.stain("blood", at=["face", "chest"], much=.6)     what lies on it, skin and clothes, one call over another: blood spatter runs smear soaked
   wet sweat mud grime dust; dead: the skin itself grey, marbled and waxy. Places as skin()'s, reach= round one on a bone. dry=.35 from 0 fresh
-  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone.
+  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone. At a
+  maw()'s place it is round its rim.
 f.ink("skull", at="spine_05:.4@25", size=.13)     a drawing laid on the skin at a place, going with it. sun moon star eye skull serpent blades
   spiral wings flames tree cross; round the limb, size= its height: rings band zigzag wave thorns knot; an SVG path ("M0 0L..." filled), or
   text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
   its features, no at=: half eyes stripes tears hand brow bone. turn= degrees as a clock's hand, color, much, worn=.25 (0 fresh 1 old),
   glow=, both=True, on="Shirt" on that instead. Fine lines want size=4096
-Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
+Bodies that are no men (two whole ones: recipes/flesh.star): f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
   put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn Bone):
   f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
     turn=90 stands it up; long bend uneven missing rows=1 are its teeth, tongue=metres, drawn=.6 how creased the skin round it is

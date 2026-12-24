@@ -93,8 +93,8 @@ fn level(at: &[V3], down: &[f32], tris: &[[u32; 3]], to: f32) -> Vec<P2> {
 }
 
 /// A line from `a` round the outside of lobes one under the other and back in to `b`, its places closest in the creases.
-/// `soft`: 0 it goes straight in to the first, with a crease, 1 it runs over onto it.
-fn over(a: P2, lobes: &[Lobe], b: P2, soft: f32) -> Vec<P2> {
+/// `soft`: 0 it goes straight in to the first, with a crease, 1 it runs over onto it. `lies`: 0 the last hangs free, 1 it lies on a neck.
+fn over(a: P2, lobes: &[Lobe], b: P2, soft: f32, lies: f32) -> Vec<P2> {
     let mut line = vec![(a, 0f32)];
     const STEP: f32 = PI / 60.;
     for (i, l) in lobes.iter().enumerate() {
@@ -107,11 +107,15 @@ fn over(a: P2, lobes: &[Lobe], b: P2, soft: f32) -> Vec<P2> {
             }
         };
         let next = lobes.get(i + 1);
+        // Round under one that hangs and up its inside; one that lies on a neck is left where the way to the end is clear of it.
+        let clear = |t: f32| (b[0] - l.at[0]) / l.r[0] * t.cos() + (b[1] - l.at[1]) / l.r[1] * t.sin() >= 1.;
+        let far = (0..).map(|k| from - k as f32 * STEP).take_while(|t| *t > -0.80 * PI).find(|t| clear(*t)).unwrap_or(-0.80 * PI);
+        let end = -0.80 * PI + (far + 0.80 * PI) * lies;
         let mut t = from;
         loop {
             line.push((l.on(t), if t == from && (i > 0 || soft < 0.6) { 1. } else { 0. }));
             t -= STEP;
-            if match next { Some(n) => n.has(l.on(t)) || t < -0.45 * PI, None => t < -0.80 * PI } { break }
+            if match next { Some(n) => n.has(l.on(t)) || t < -0.45 * PI, None => t < end } { break }
         }
     }
     line.push((b, 1.));
@@ -202,7 +206,8 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
         // Down a neck that widens most by the shoulders: the first is no farther out than it is down.
         let r = [0.9 * high / n as f32, 0.60 * high / n as f32];
         let out = a[0] + (b[0] - a[0]) * (t - 0.5 / n as f32).powf(1.5) + 0.15 + 0.45 * g;
-        let side = Lobe { at: [out - r[0], a[1] - high * (t - 0.5 / n as f32) - 0.35 * slack * g], r };
+        // It ends over the seam: from under it the rows would have to come up again, and show their backs.
+        let side = Lobe { at: [out - r[0], (a[1] - high * (t - 0.5 / n as f32) - 0.35 * slack * g).max(b[1] + r[1] + 0.35)], r };
         let k = back(i);
         let mix = |p: P2, q: P2| [0, 1].map(|x| p[x] + (q[x] - p[x]) * k);
         Lobe { at: mix(front.at, side.at), r: mix(front.r, side.r) }
@@ -221,7 +226,7 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
         let mut own = lobes[i].clone();
         // It starts over the first of them, never in it.
         for _ in 0..40 { if !own[0].has(a) { break } own[0].at[1] -= 0.1 }
-        let mut l = over(a, &own, last[i], 0.35 + 0.65 * ease((deg(i) - 18.) / 40.));
+        let mut l = over(a, &own, last[i], 0.35 + 0.65 * ease((deg(i) - 18.) / 40.), back(i));
         // Clear of the body it hangs before.
         for p in &mut l {
             let need = 0.10 * (((p[0] - last[i][0]).hypot(p[1] - last[i][1]) - 0.3) / 0.8).clamp(0., 1.);

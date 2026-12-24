@@ -152,6 +152,7 @@ pub fn check(f: &Figure) -> Vec<Finding> {
         say("cloth", if c.bad { Error } else { Warning }, c.message.clone(), &c.fix);
     }
     for m in &f.notes {
+        if m == crate::hide::UNPAINTED { say("skin", Warning, m.clone(), "f.texture(tex.body(f)) for a human(), f.texture({\"its skin material\": tex.like(\"skin\")}) for another"); continue }
         say("file", Warning, m.clone(), "see to it where the file was made, if it matters");
     }
     crate::accept::sort(&mut out);

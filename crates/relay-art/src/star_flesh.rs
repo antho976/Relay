@@ -70,10 +70,14 @@ pub(crate) fn fat<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span:
     Ok(())
 }
 
-/// `f.skin(...)`.
+/// `f.skin(...)`: one kind, or a list of them that share the rest.
 pub(crate) fn skin<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    if b.get("kind").is_none() { return skin_of(f, b, heap, span, None) }
+    names(b, "kind", "", heap)?.into_iter().try_for_each(|k| skin_of(f, b, heap, span.clone(), Some(k)))
+}
+
+fn skin_of<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span, kind: Option<String>) -> anyhow::Result<()> {
     use crate::hide::{is_one, places::WORDS, HideRecipe, KINDS};
-    let kind = b.get("kind").map(|_| b.string("kind", "")).transpose()?;
     if let Some(k) = &kind {
         if !KINDS.contains(&k.as_str()) {
             match nearest(k, &KINDS) {
@@ -155,10 +159,13 @@ pub(crate) fn ink<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span:
     Ok(())
 }
 
-/// `f.stain(...)`.
+/// `f.stain(...)`: one kind, or a list of them that share the rest.
 pub(crate) fn stain<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    names(b, "kind", "", heap)?.into_iter().try_for_each(|k| stain_of(f, b, heap, span.clone(), k))
+}
+
+fn stain_of<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span, kind: String) -> anyhow::Result<()> {
     use crate::hide::{places::WORDS, stain::{usual_place, StainRecipe, KINDS}};
-    let kind = b.string("kind", "")?;
     if !KINDS.contains(&kind.as_str()) {
         match nearest(&kind, &KINDS) {
             Some(n) => anyhow::bail!("stain() has no kind {kind:?}; did you mean {n:?}?"),

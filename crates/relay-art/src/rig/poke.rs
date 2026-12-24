@@ -271,6 +271,9 @@ pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
         let v = f.mesh.face_verts(t as usize)[0] as usize;
         let k = size(f);
         if area * 1e4 < SEEN[usize::from(worn[t as usize] == 0)] * k * k { continue }
+        // What a hand holds is not under its glove, however the glove's fingers fold round it.
+        let on = |t: usize| super::moved::plain(&f.joints[f.skin[f.mesh.face_verts(t)[0] as usize][0].0 as usize].name);
+        if worn[t as usize] == 0 && on(t as usize).starts_with("grip") && w.first(p.0).is_some_and(|g| ["hand", "thumb", "index", "middle", "ring", "pinky", "lowerarm"].iter().any(|b| on(g).starts_with(b))) { continue }
         out.push(Poke { garment: w.first(p.0).map(|t| name(of(t))).unwrap_or_default(), through: name(p.1), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: f.there(&c.frames[i], v).map(|x| (x * 100.).round() / 100.), edge: 0. });
     }
     out.sort_by(|a, b| b.cm2.total_cmp(&a.cm2));
