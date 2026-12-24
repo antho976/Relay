@@ -88,6 +88,8 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
             }
         }
         o.on(on, "Feather").put(&f, false, to);
+        let from = to([0.; 3]);
+        o.lies.push(("Feather", from, unit(sub(to(up), from))));
         let mut t = Body::default();
         for z in [lo - 0.007, lo + l - 0.004] { let k = if fine == 0 { 3 } else { 5 }; for i in 0..k { t.turned([0., 0., z + 0.00165 * i as f32], up, x, &[[r * 0.98, 0.], [r + 0.0008, 0.0008], [r * 0.98, 0.0016]], n, 1., Kind::Soft(0)) } }
         o.on(on, if fine == 2 { "Wire" } else { "Thread" }).put(&t, false, to);
@@ -354,7 +356,9 @@ fn crossbow(a: &Arm, o: &mut Make) {
         let q = (x - back) / long;
         let stock = if hand { 0. } else { 0.030 * k * (1. - ease(q / 0.26)) };
         let lock = 0.012 * k * (1. - ((x - 0.045) / 0.10).powi(2)).max(0.);
-        0.036 * k + stock + lock - 0.008 * k * ease((x - 0.14) / 0.1)
+        // Slim where the hand goes round it, behind the lock.
+        let wrist = if hand { 0. } else { 0.013 * k * (1. - ((x + 0.035) / 0.075).powi(2)).max(0.) };
+        0.036 * k + stock + lock - wrist - 0.008 * k * ease((x - 0.14) / 0.1)
     };
     let high = |x: f32| -> f32 { let q = (x - back) / long; if hand { t } else { t - 0.022 * k * (1. - ease((q - 0.05) / 0.28)) } };
     let half = |x: f32| -> f32 { let q = (x - back) / long; 0.0185 * k * (1. - 0.10 * (PI * q).sin()) };
@@ -529,7 +533,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
         arrow(a, o, "bolt", "bolt", long, 0.0055 * k.min(1.05), 0.0120 * k, &|p| [from + p[2], p[0], t + 0.0062 * k + p[1]]);
         o.joint("bolt", ROOT, [from, 0., t + 0.0062 * k]);
     }
-    o.point("grip_r", ROOT, if hand { [-0.034, 0., -0.052] } else { [-0.030, 0., t - low(-0.03) * 0.55] }, if hand { [0., 28., 0.] } else { [0., 90., 0.] });
+    o.point("grip_r", ROOT, if hand { [-0.040, 0., -0.064] } else { [-0.030, 0., t - low(-0.03) * 0.55] }, if hand { [0., 28., 0.] } else { [0., 90., 0.] });
     if !hand { o.point("grip_l", ROOT, [front * 0.60, 0., t - low(front * 0.6) * 0.6], [0., 90., 0.]) }
     o.point("nock", "string_r", [nx, 0., t + 0.0012], [0., 90., 0.]);
     o.point("muzzle", ROOT, [front, 0., t + 0.0062 * k], [0., 90., 0.]);

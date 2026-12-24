@@ -61,7 +61,7 @@ fn make(a: &Arm, o: &mut Make) {
     let (rx, ry) = match kind { "rondel" => (0.0128, 0.0128), "stiletto" => (0.0100, 0.0092), "bowie" => (0.0168, 0.0108), "karambit" => (0.0160, 0.0098), "kris" => (0.0142, 0.0116), _ => (0.0132, 0.0104) };
     let center = |z: f32| -> V2 {
         let k = (z + g) / grip;
-        match kind { "karambit" => [0.010 * (PI * k).sin() - 0.004, 0.], "kris" => [-0.012 * (1. - k).powi(2) + 0.004 * (PI * k).sin(), 0.], "bowie" => [-0.004 * (PI * k * 1.4).sin(), 0.], _ => [0., 0.] }
+        match kind { "karambit" => [0.006 * (PI * k).sin() - 0.002, 0.], "kris" => [-0.012 * (1. - k).powi(2) + 0.004 * (PI * k).sin(), 0.], "bowie" => [-0.004 * (PI * k * 1.4).sin(), 0.], _ => [0., 0.] }
     };
     let half = |z: f32| -> V2 {
         let k = ((z + g) / grip).clamp(0., 1.);

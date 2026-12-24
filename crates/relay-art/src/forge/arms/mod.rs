@@ -77,6 +77,9 @@ pub type Turn = (f64, &'static str, V3);
 #[derive(Debug, Clone, PartialEq)]
 pub struct Motion { pub name: &'static str, pub seconds: f64, pub turns: Vec<Turn>, pub slides: Vec<Turn> }
 
+/// How far a place on a stuff that is painted by its place may be from its middle, both ways together: a mark goes from 0 to 1.
+pub const LIES: f32 = 8.;
+
 /// The body of it that does not move.
 pub const ROOT: &str = "weapon";
 
@@ -89,6 +92,8 @@ pub struct Make {
     pub motions: Vec<Motion>,
     /// Bent by the bones nearest each point: stuffs of the body that does not move as one.
     pub bends: Vec<&'static str>,
+    /// Stuffs that are painted by where on them a place is, wherever they are carried: from where and which way each goes.
+    pub lies: Vec<(&'static str, V3, V3)>,
 }
 
 impl Make {
@@ -150,7 +155,17 @@ impl Arm {
         let mut all = Body::default();
         for (_, _, b) in o.parts.iter().filter(|p| p.1 == mat && self.wants(p.0)) { all.put(b, false, &|p| relay_mesh::math::sub(p, from)) }
         if all.is_empty() { return Err(format!("there is no {mat} in it")) }
-        Ok(all.mesh())
+        let mut m = all.mesh();
+        if let Some((_, at, way)) = o.lies.iter().find(|l| l.0 == mat) {
+            // With no panel to its number these are marks and no more, and a figure keeps them.
+            // How far along, and across: a shield's own x, or how far a feather stands out.
+            use relay_mesh::math::{dot, len, mul, sub};
+            let (at, flat) = (sub(*at, from), self.weapon == "shield");
+            let (up, out): (Vec<f32>, Vec<f32>) = m.positions.iter().map(|p| { let d = sub(*p, at); let z = dot(d, *way); (z, if flat { d[0] } else { len(sub(d, mul(*way, z))) }) }).map(|(a, b)| (a / LIES + 0.5, b / LIES + 0.5)).unzip();
+            m.set_layer("mark:lay.v", relay_mesh::Domain::Point, relay_mesh::Data::F32(std::sync::Arc::new(up)));
+            m.set_layer("mark:lay.u", relay_mesh::Domain::Point, relay_mesh::Data::F32(std::sync::Arc::new(out)));
+        }
+        Ok(m)
     }
 }
 

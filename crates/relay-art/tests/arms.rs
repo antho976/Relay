@@ -159,11 +159,30 @@ fn what_moves_turns_about_its_own_pin() {
     }
 }
 
+/// One of each in a man's hand: how many hands are on it, and every finger but the last on its skin and not in it.
+fn in_hand(calls: &[(&str, usize)]) {
+    for (call, hands) in calls {
+        let f = figure(&format!("f.human(tris=9000)\nforge.hold(f, forge.{call})"));
+        assert_eq!(f.holds.len(), *hands, "{call}");
+        for h in &f.holds {
+            let on = h.on.as_ref().unwrap_or_else(|| panic!("{call}: a hand holds nothing"));
+            for (i, d) in on.grip.off.iter().enumerate().take(4) { if let Some([off, deep]) = d { assert!(*off < 0.004 && *deep < 0.005, "{call}: digit {i} is {off} off, {deep} in") } }
+        }
+    }
+}
+
 #[test]
-fn a_man_holds_it_by_its_grip() {
-    let f = figure("f.human(tris=9000)\nk = forge.axe('bearded')\nf.socket('grip_r', 'hand_r')\nf.add(k, at='grip_r')\nf.grip('hand_r')");
-    assert_eq!(f.holds.len(), 1, "one hand holds something");
-    assert!(f.notes.is_empty(), "{:?}", f.notes);
+fn a_man_holds_what_is_for_one_hand() { in_hand(&[("axe('bearded')", 1), ("mace()", 1), ("dagger('kris')", 1), ("bow()", 1), ("shield('round')", 1), ("shield('kite')", 1), ("spear('javelin', wrap='cord')", 1)]) }
+
+#[test]
+fn a_man_holds_what_is_for_two() { in_hand(&[("hammer('maul')", 2), ("spear()", 2), ("halberd()", 2), ("crossbow('hunting')", 2), ("staff('orb')", 2)]) }
+
+#[test]
+fn a_hold_that_cannot_be_is_said() {
+    for (bad, says) in [("forge.hold(f, forge.arrow())", "with a grip"), ("forge.hold(f, forge.mace(), both=True)", "one hand"), ("forge.hold(f, forge.mace(), hand='rigth')", "right"), ("forge.hold(f, 3)", "takes a weapon"), ("forge.hold(f, forge.shield('kite'), hand='right')", "left arm")] {
+        let e = Engine::default().recipe("t.star", &format!("f = Figure('SK_X')\nf.human(tris=9000)\n{bad}\nf.done()\n")).err().unwrap_or_else(|| panic!("{bad} should fail")).to_string();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
 }
 
 /// What an agent copies out of `art_spec` works as it stands, in no more lines than were promised, painted small to be quick.
