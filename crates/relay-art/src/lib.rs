@@ -17,6 +17,7 @@ pub mod fx;
 pub mod gltf;
 pub mod godot;
 pub mod groom;
+pub mod hollows;
 pub mod hull;
 pub mod mcp;
 pub mod ornament;
