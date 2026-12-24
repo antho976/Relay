@@ -55,6 +55,8 @@ pub struct Sheet<'a> {
     pub rivets: Vec<(At, f32, Head)>,
     /// For a game: its edge a plain bead, its rivets of few sides, and every point faces as the whole make of it does there ([`super::light`]).
     pub plain: bool,
+    /// Its pictures are laid out by this make of it, not by a lighter one.
+    pub shown: bool,
 }
 
 /// What came of one.
@@ -327,27 +329,29 @@ impl Sheet<'_> {
 
     /// Where each point is on its picture: one lay, or two halves of what goes far round a ball.
     fn lays(&self, at: &[V3], flat: Vec<[f32; 2]>, mid: usize, faces: &[[usize; 3]], place: &[At]) -> Vec<Vec<[f32; 2]>> {
-        let Some((o, pole)) = self.ball else { return vec![flat] };
-        let (w, halves) = (self.across.len(), if self.two { 2 } else { 1 });
+        let (w, halves) = (self.across.len(), if self.two && self.ball.is_some() { 2 } else { 1 });
         let half_of = |t: &[usize; 3]| usize::from(halves == 2 && t.iter().map(|v| place[*v][0]).sum::<f32>() > 0.);
-        // Round a ball, about the middle of each half: nothing is far from it, so little is drawn out.
         (0..halves).map(|c| {
-            let of = |k: usize| halves == 1 || (k % w <= mid) == (c == 0);
-            let (sum, far, n) = (0..w * self.down.len()).filter(|k| of(*k)).fold(([0f32; 3], 0f32, 0f32), |(s, r, n), k| { let d = sub(at[k], o); (add(s, unit(d)), r + len(d), n + 1.) });
-            let (way, far) = (unit(sum), far / n.max(1.));
-            let up = unit(sub(pole, mul(way, dot(pole, way))));
-            let right = cross(up, way);
-            let lay: Vec<[f32; 2]> = at.iter().map(|p| {
-                let d = unit(sub(*p, o));
-                let (x, y) = (dot(d, right), dot(d, up));
-                let a = x.hypot(y).atan2(dot(d, way));
-                let l = x.hypot(y).max(1e-6);
-                [x / l * a * far, y / l * a * far]
-            }).collect();
-            // A leaf that stands off the ball lies over the rest there: laid out as a sheet would be instead, from how far along it each
-            // point is, or an ornament's border runs along the fold.
+            let lay = self.ball.map_or_else(|| flat.clone(), |(o, pole)| {
+                // Round a ball, about the middle of each half: nothing is far from it, so little is drawn out.
+                let of = |k: usize| halves == 1 || (k % w <= mid) == (c == 0);
+                let (sum, far, n) = (0..w * self.down.len()).filter(|k| of(*k)).fold(([0f32; 3], 0f32, 0f32), |(s, r, n), k| { let d = sub(at[k], o); (add(s, unit(d)), r + len(d), n + 1.) });
+                let (way, far) = (unit(sum), far / n.max(1.));
+                let up = unit(sub(pole, mul(way, dot(pole, way))));
+                let right = cross(up, way);
+                at.iter().map(|p| {
+                    let d = unit(sub(*p, o));
+                    let (x, y) = (dot(d, right), dot(d, up));
+                    let a = x.hypot(y).atan2(dot(d, way));
+                    let l = x.hypot(y).max(1e-6);
+                    [x / l * a * far, y / l * a * far]
+                }).collect()
+            });
+            if !self.shown { return lay }
+            // A wing that stands off the ball, a lame bent round a shoulder: told by angles and lengths alone such a place lies over the
+            // rest, and an ornament's border would run along the fold.
             let own: Vec<[u32; 3]> = faces.iter().filter(|t| half_of(t) == c).map(|t| t.map(|v| v as u32)).collect();
-            if crate::tex::uv::folds(&own, &lay) { crate::tex::uv::eased(at, &own, &flat).unwrap_or(lay) } else { lay }
+            if crate::tex::uv::folds(&own, &lay) { crate::tex::uv::flattened(at, &own, &lay).unwrap_or(lay) } else { lay }
         }).collect()
     }
 

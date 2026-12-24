@@ -304,8 +304,13 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
     }
     let mut strip = 0.;
     let mut rim = Vec::new();
+    // A skull is worked from behind, its right hand at our left: which way is out is by where the head is.
+    let inward = {
+        let (p, x, y) = (surface(0.3, 0.5).0, surface(0.32, 0.5).0, surface(0.3, 0.52).0);
+        dot(cross(sub(y, p), sub(x, p)), sub(p, h.at)) < 0.
+    };
     let sheet = Sheet {
-        surface: &surface, across: s, down: v, holes, ball: None, two: false, turn: false, pole: false, ends: [true, true], lap: 0., thick: a.thick, roll: a.roll, inner: a.roll, roped: a.roped, number: 1., mat: a.mat, trim: a.trim, rivets, plain: false,
+        surface: &surface, across: s, down: v, holes, ball: None, two: false, turn: inward, pole: false, ends: [true, true], lap: 0., thick: a.thick, roll: a.roll, inner: a.roll, roped: a.roped, number: 1., mat: a.mat, trim: a.trim, rivets, plain: false, shown: !a.few,
     };
     let mut made = sheet.work(&mut strip, &mut rim)?;
     let bare = |s: f32, v: f32| shape(s, v, true);
@@ -324,6 +329,5 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
     }
     let ends = hinge.unwrap_or([surface(-1., 0.5).0, surface(1., 0.5).0]);
     let frame = Frame { top: ends, sides: ends, low: surface(0., 1.).0, inner: Vec::new(), rows: Vec::new() };
-    let _ = cross;
     Ok(Made { mesh: made.mesh, light, outer: made.outer, rim, frame })
 }

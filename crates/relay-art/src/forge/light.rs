@@ -121,7 +121,7 @@ impl<'a> Sheet<'a> {
         let half = |l: &Vec<At>| if l.len() > 9 { l.iter().step_by(2).copied().collect() } else { l.clone() };
         Sheet {
             surface, across: columns.iter().map(|i| self.across[*i]).collect(), down: rows.iter().map(|j| self.down[*j]).collect(),
-            holes: self.holes.iter().map(half).collect(), rivets: self.rivets.iter().copied().filter(|r| r.1 >= STUD).collect(), plain: true, ..*self
+            holes: self.holes.iter().map(half).collect(), rivets: self.rivets.iter().copied().filter(|r| r.1 >= STUD).collect(), plain: true, shown: true, ..*self
         }
     }
 }

@@ -419,13 +419,13 @@ fn prev(c: u32) -> u32 {
 
 // ------------------------------------------------------------------ unrolling
 
-/// The most a piece may be stretched over all of it.
-const STRETCH: f32 = 1.09;
+/// The most a piece may be stretched over all of it, and the share of it that may be by more than half.
+const STRETCH: (f32, f64) = (1.09, 0.03);
 
 /// Lays an opened piece flat: unfolded face by face from its middle, then every face turned to
 /// fit and the points put between them, over and over (as rigid as possible). `None` when it
 /// folds over, laps itself or stretches too far.
-fn unroll(m: &Mesh, piece: Piece) -> Option<Flat> {
+fn unroll(m: &Mesh, piece: Piece, most: (f32, f64)) -> Option<Flat> {
     let faces = piece.faces.len();
     let (point, count) = piece.points();
     let corner = |c: usize| m.positions[m.corner_verts[piece.faces[c / 3] as usize * 3 + c % 3] as usize];
@@ -498,7 +498,7 @@ fn unroll(m: &Mesh, piece: Piece) -> Option<Flat> {
         bad += if s > 1.6 { area(f) } else { 0. };
     }
     let stretch = (sum / whole.max(1e-30)) as f32;
-    if stretch > STRETCH || bad > whole * 0.03 || laps(&piece, &point, &at) {
+    if stretch > most.0 || bad > whole * most.1 || laps(&piece, &point, &at) {
         return None;
     }
     let at = point.iter().map(|p| at[*p as usize].map(|x| x as f32)).collect();
@@ -646,20 +646,29 @@ pub fn folds(faces: &[[u32; 3]], at: &[V2]) -> bool {
     crosses(&rim, |v| at[v as usize].map(f64::from))
 }
 
-/// A sheet laid flat as it would lie, from where `start` has its points: `None` when it folds over even so.
-pub fn eased(pts: &[V3], faces: &[[u32; 3]], start: &[V2]) -> Option<Vec<V2>> {
-    let turned = faces.iter().map(|t| { let [a, b, c] = t.map(|v| start[v as usize]); (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) }).sum::<f32>() < 0.;
-    let flip = if turned { -1f64 } else { 1. };
-    let own: Vec<[[f64; 2]; 3]> = faces.iter().map(|t| alone(t.map(|v| pts[v as usize]))).collect();
-    // Only the points its faces have.
-    let mut name: HashMap<u32, u32> = HashMap::new();
-    let mut at: Vec<[f64; 2]> = Vec::new();
-    let point: Vec<u32> = faces.iter().flatten().map(|v| *name.entry(*v).or_insert_with(|| { let p = start[*v as usize]; at.push([f64::from(p[0]) * flip, f64::from(p[1])]); at.len() as u32 - 1 })).collect();
-    let side = own.iter().map(|o| o[1][0] * o[2][1] / 2.).sum::<f64>().sqrt();
-    rigid(&own, &point, &mut at, 40, side);
-    let mut out = start.to_vec();
-    name.iter().for_each(|(v, k)| { let p = at[*k as usize]; out[*v as usize] = [(p[0] * flip) as f32, p[1] as f32] });
-    (out.iter().flatten().all(|x| x.is_finite()) && !folds(faces, &out)).then_some(out)
+/// A sheet laid flat as it would lie, as near as it goes to how `like` has it: up is up. `None` when it will not without a cut.
+pub fn flattened(pts: &[V3], faces: &[[u32; 3]], like: &[V2]) -> Option<Vec<V2>> {
+    let m = Mesh::from_triangles(pts.to_vec(), faces);
+    let twin = twins(&m, &vec![true; faces.len()]);
+    // Beaten hollow it is stretched more than what is cut to lie flat, and an ornament forgives it.
+    let laid = unroll(&m, Piece::new((0..faces.len() as u32).collect(), &twin), (1.4, 0.4))?;
+    let mut out = like.to_vec();
+    laid.piece.faces.iter().enumerate().for_each(|(k, f)| (0..3).for_each(|c| out[faces[*f as usize][c] as usize] = laid.at[k * 3 + c]));
+    let used: std::collections::BTreeSet<u32> = faces.iter().flatten().copied().collect();
+    let turned = faces.iter().map(|t| { let [a, b, c] = t.map(|v| like[v as usize]); (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) }).sum::<f32>() < 0.;
+    let middle = |of: &[V2]| { let s = used.iter().fold([0f64; 2], |s, v| [s[0] + f64::from(of[*v as usize][0]), s[1] + f64::from(of[*v as usize][1])]); s.map(|x| x / used.len() as f64) };
+    if turned { used.iter().for_each(|v| out[*v as usize][0] *= -1.) }
+    let (from, to) = (middle(&out), middle(like));
+    let (mut c, mut s) = (0f64, 0f64);
+    let about = |p: V2, m: [f64; 2]| [f64::from(p[0]) - m[0], f64::from(p[1]) - m[1]];
+    for v in &used {
+        let (a, b) = (about(out[*v as usize], from), about(like[*v as usize], to));
+        (c, s) = (c + a[0] * b[0] + a[1] * b[1], s + a[0] * b[1] - a[1] * b[0]);
+    }
+    let l = (c * c + s * s).sqrt().max(1e-30);
+    let (c, s) = (c / l, s / l);
+    used.iter().for_each(|v| { let p = about(out[*v as usize], from); out[*v as usize] = [(c * p[0] - s * p[1] + to[0]) as f32, (s * p[0] + c * p[1] + to[1]) as f32] });
+    Some(out)
 }
 
 /// How much a face is pulled one way or squeezed the other: 1 is not at all.
@@ -722,7 +731,7 @@ fn crosses(rim: &[(u32, u32)], at: impl Fn(u32) -> [f64; 2]) -> bool {
 /// until each part will. `round`: how round it was let grow.
 fn settle(m: &Mesh, twin: &[u32], faces: Vec<u32>, round: f64) -> Vec<Flat> {
     let piece = Piece::new(faces, twin);
-    if let Some(f) = piece.clone().opened(m).and_then(|p| unroll(m, p)) {
+    if let Some(f) = piece.clone().opened(m).and_then(|p| unroll(m, p, STRETCH)) {
         return vec![f];
     }
     if piece.faces.len() == 1 {
@@ -778,7 +787,7 @@ fn join(m: &Mesh, twin: &[u32], mut flats: Vec<Flat>) -> Vec<Flat> {
         let tried: Vec<Option<Flat>> = pairs.par_iter().map(|(_, a, b)| {
             let mut faces = [&flats[*a as usize].piece.faces[..], &flats[*b as usize].piece.faces[..]].concat();
             faces.sort_unstable();
-            Piece::new(faces, twin).opened(m).and_then(|p| unroll(m, p))
+            Piece::new(faces, twin).opened(m).and_then(|p| unroll(m, p, STRETCH))
         }).collect();
         let mut gone = vec![false; flats.len()];
         let mut any = false;

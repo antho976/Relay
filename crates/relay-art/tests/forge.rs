@@ -3,9 +3,9 @@
 
 use relay_art::engine::Engine;
 use relay_art::rig::{globals, Figure};
-use relay_mesh::math::{dot, len, sub, V3};
+use relay_mesh::math::{add, dot, len, mul, sub, V3};
 use relay_mesh::Mesh;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 const MAN: &str = "f = Figure('SK_Man')\nf.human(tris=9000)\n";
@@ -83,6 +83,28 @@ fn a_suit_is_light_unless_all_of_it_is_asked_for() {
     }
     let again = suit("");
     assert!(again.mesh.positions == light.mesh.positions && again.maps.as_ref().unwrap().files.iter().zip(&light.maps.as_ref().unwrap().files).all(|(a, b)| a.1 == b.1), "the same bytes each time");
+}
+
+/// An ornament's border runs along the edge of a plate, so no plate may lie on itself; and the side it is on is the one that is seen.
+#[test]
+fn a_plate_lies_flat_without_a_fold_and_a_helmet_is_right_side_out() {
+    let f = worn("f.armor(['pauldron', 'couter', 'poleyn'], 'Steel')\nf.helmet('armet', 'Steel')\nf.texture({'Steel': tex.like('steel'), 'Strap': tex.like('leather')}, size=256)\nf.done()");
+    let (side, at) = (f.mesh.u32s("plate").unwrap(), f.mesh.v3s(relay_art::ornament::STRIP).unwrap());
+    let mut lames: HashMap<u32, Vec<usize>> = HashMap::new();
+    (0..f.mesh.faces()).filter(|t| side[*t] != 0 && side[*t] != u32::MAX).for_each(|t| lames.entry(side[t]).or_default().push(t));
+    assert!(lames.len() > 20, "{} lames", lames.len());
+    for (n, faces) in &lames {
+        let mut names: HashMap<[i64; 2], u32> = HashMap::new();
+        let mut pts = Vec::new();
+        let own: Vec<[u32; 3]> = faces.iter().map(|t| [0, 1, 2].map(|k| { let p = at[t * 3 + k]; *names.entry([p[0], p[1]].map(|x| (x as f64 / 2e-5).round() as i64)).or_insert_with(|| { pts.push([p[0], p[1]]); pts.len() as u32 - 1 }) })).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
+        assert!(!relay_art::tex::uv::folds(&own, &pts), "lame {n} of {} faces lies on itself", faces.len());
+    }
+    let (k, part) = (f.parts.iter().position(|p| p == "helmet").unwrap() as u32, f.mesh.u32s("part").unwrap());
+    let own: Vec<usize> = lames.values().flatten().copied().filter(|t| part[*t] == k).collect();
+    let middle = |t: usize| mul(f.mesh.face_verts(t).iter().fold([0.; 3], |s, v| add(s, f.mesh.positions[*v as usize])), 1. / 3.);
+    let heart = mul(own.iter().fold([0.; 3], |s, t| add(s, middle(*t))), 1. / own.len() as f32);
+    let (out, all) = own.iter().fold((0f32, 0f32), |(o, a), t| { let w = f.mesh.face_area(*t); (o + if dot(f.mesh.face_normal(*t), sub(middle(*t), heart)) > 0. { w } else { 0. }, a + w) });
+    assert!(out > all * 0.9, "{out} of {all} m2 of the skull looks out");
 }
 
 #[test]
