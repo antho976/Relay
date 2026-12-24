@@ -76,6 +76,15 @@ pub struct Group {
 /// The last few made: clothes ask for the same body again and again.
 static KEPT: Mutex<Vec<(String, Arc<Human>)>> = Mutex::new(Vec::new());
 
+/// What a neck that does not close says: what hangs over it is what the recipe can change.
+fn neck_fault(h: &HumanRecipe, e: String) -> String {
+    let over: Vec<&fat::Fat> = h.fat.iter().filter(|f| matches!(f.at.as_str(), "chins" | "jowls" | "neck" | "cheeks" | "all")).collect();
+    match over.last() {
+        Some(f) => format!("neck: {e}: what fat() at line {} hangs there runs over where head and body join: leave out {}", f.span.line, over.iter().map(|f| format!("{:?}", f.at)).collect::<Vec<_>>().join(" and ")),
+        None => format!("neck: {e}: this body's neck=, head=, shoulders= or weight= is too far from its kind's usual"),
+    }
+}
+
 pub fn human(h: &HumanRecipe, more: &[More]) -> Result<Arc<Human>, String> {
     kept(serde_json::to_string(&(h, more)).map_err(|e| e.to_string())?, || make(h, more))
 }
@@ -308,7 +317,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     });
     let mut skin = std::mem::take(body);
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
-    if headed && !caged { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))? }
+    if headed && !caged { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| neck_fault(h, e))? }
     if armed { skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))? }
     skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
     // ---- even triangles, as many as were asked for
@@ -381,7 +390,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     // Evened out it has some more than its area says.
     let by = (1.08 * skin.count(&|p| sizes.at(&f, p, at_neck(p).abs())) / want).sqrt();
     let size = |p: V3| sizes.at(&f, p, at_neck(p).abs()) * by;
-    let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
+    let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| neck_fault(h, e))?, None => Default::default() };
     skin.even(bare, &size, 9, &stay, h.tris > 120_000 || sizes.folds);
     // Head and body part along edges.
     if headed && !caged { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }

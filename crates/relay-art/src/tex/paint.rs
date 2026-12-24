@@ -25,6 +25,8 @@ pub struct Ask<'a> {
     pub hits: &'a [Under],
     pub side: usize,
     pub margin: usize,
+    /// What each material slot is called, for what is said of it.
+    pub names: Vec<String>,
     /// The coats of each material slot of the detailed model (of the light one without).
     pub layers: Vec<Option<Vec<&'a Layer>>>,
     pub over: Vec<&'a Layer>,
@@ -412,6 +414,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     if lay(&named, px, || Bvh::of(body), worn, &mut scene).iter().any(|l| *l > 0.4) {
         notes.push("a line has little of its material under it, and is mostly not there: put it on the material it runs over".into());
     }
+    if named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if matches!(&of.place, Place::Along(w) if scene.lines.iter().any(|l| l.inside && l.is(w))))) {
+        notes.push("an ornament's along= runs through the inside of what it is on, so that it lies now on one side of it and now on the other: put its points a little outside the side that is meant".into());
+    }
     let sheets = named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if of.place == Place::Panels)).then(|| orn::Sheets::new(ask.model));
     for f in &named {
         let Field::Ornament { of, .. } = f else { continue };
@@ -420,7 +425,10 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
             let all = ask.over.iter().any(|l| asks(l));
             let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| all || l.iter().any(|l| asks(l)))).collect();
             let found = orn::panels(of, mesh, sheets, &uses, px);
-            if found.panels.is_empty() { notes.push("an ornament found no piece wide enough for it: give it at= and size=, or a finer line=".into()) }
+            if found.panels.is_empty() {
+                let on: Vec<&str> = ask.names.iter().zip(&uses).filter(|x| *x.1).map(|x| x.0.as_str()).collect();
+                notes.push(format!("an ornament on {} found no piece wide enough for it: along=[points] is a band down it, at= and across= one medallion, or a finer line=", if on.is_empty() { "all of it".to_string() } else { on.join(", ") }))
+            }
             scene.sets.push(((**of).clone(), found));
         }
         if of.design.line < 2. * px as f64 {

@@ -709,7 +709,7 @@ fn thrown(recipe: &Recipe, asset: &str, put: &Xf) -> Result<Vec<(V3, f32, f32)>,
         let crate::world::Kind::Water(w) = k else { continue };
         let feet: Vec<(V3, f32, f32)> = match &*w {
             Water::Falls(f) => crate::world::water::feet(f)?,
-            Water::Of(l) => crate::world::land::map(l)?.laid.feet.iter().map(|(p, high, half)| (*p, half * 1.1 + high * 0.55, (high * 0.22).min(0.8))).collect(),
+            Water::Of(l) => crate::world::land::map(l)?.laid.feet.iter().map(|(p, high, half)| (*p, half * 1.1 + high * 0.55, (high * high * 0.06).min(0.8))).collect(),
             Water::Terraces(_) => Vec::new(),
         };
         out.extend(feet.into_iter().map(|(p, r, much)| (put.point(own.point(p)), r, much)));

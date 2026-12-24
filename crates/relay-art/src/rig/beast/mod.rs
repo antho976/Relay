@@ -171,7 +171,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let (c, mut skin) = joined(Some([0.35, 0.5])).or_else(|_| joined(Some([0.55, 0.5]))).or_else(|_| joined(None))?;
     // ---- even triangles, as many as were asked for
     let l = h.long;
-    let mut spots: Vec<(V3, f32, f32)> = vec![(h.eye(), h.ball() * 1.15, 0.0095 * l), (h.p(0.02, h.of.nose[0], h.of.nose[1]), 0.05 * l, 0.014 * l), (h.p(0., 0.45, 0.), 0.45 * l, 0.050 * l)];
+    let mut spots: Vec<(V3, f32, f32)> = vec![(h.eye(), h.ball() * 1.15, 0.0095 * l), (h.p(0.02, h.of.nose[0], h.of.nose[1]), 0.05 * l, 0.014 * l), (h.p(h.of.nostril[2], h.of.nostril[0], h.of.nostril[1]), if h.of.nostril[3] > 0. { 2.2 * h.of.nostril[3] * l } else { 0. }, if h.of.nostril[3] > 0. { 0.0062 * l } else { 1. }), (h.p(0., 0.45, 0.), 0.45 * l, 0.050 * l)];
     for i in 0..=8 {
         // Along the lips.
         let t = h.corner() + (h.front() - h.corner()) * i as f32 / 8.;
@@ -183,7 +183,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     }
     if p.arms() && !p.four() { let j = p.fore[4]; spots.push((place(j[0], j[1], j[2]), 0.09, 0.0085)) }
     for (j, tip) in [(p.fore[4], p.fore[5]), (p.hind[3], p.hind[4])].into_iter().skip(usize::from(!p.four())) {
-        spots.push((place((j[0] + tip[0]) / 2., 0.02, j[2]), if p.four() { 0.05 } else { 0.09 }, match p.foot { Foot::Hoof { .. } => 0.012, Foot::Cloven { .. } => 0.0072, _ => 0.0088 }));
+        spots.push((place((j[0] + tip[0]) / 2., 0.02, j[2]), if p.four() { 0.05 } else { 0.09 }, match p.foot { Foot::Hoof { .. } => 0.012, Foot::Cloven { .. } => 0.0072, Foot::Paw { toe, .. } => (toe * 0.48).min(0.0088), _ => 0.0088 }));
     }
     for j in p.fore[2..4].iter().chain(&p.hind[1..3]) { spots.push((place(j[0], j[1], j[2]), 0.04, 0.0155)) }
     for t in &p.tail { spots.push((place(t[0], t[1], 0.), t[2], (t[2] * 0.45).clamp(0.004, 0.03))) }
@@ -291,7 +291,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
                 // Up and over, its point just off the floor.
                 let fall = -(way[2] + (x.at[2] - 0.004) / long).max(0.05);
                 let bend = if fore && !p.four() { [0., 0.45, -0.25] } else { [0., 0., if x.long > 1.2 { fall * 0.62 } else { fall }] };
-                bits::join(&mut s, bits::spike(x.at, way, bend, long, [toe * 0.36 * x.thick, toe * 0.52 * x.thick], some(6., 4), some(7., 5)));
+                bits::join(&mut s, bits::spike(x.at, way, bend, long, [toe * 0.36 * x.thick, toe * 0.52 * x.thick], some(7., 4), some(10., 6)));
             }
             if !s.at.is_empty() { aside(s, "Claw", true, &[(id(bone), 1.)], 0.) }
         }

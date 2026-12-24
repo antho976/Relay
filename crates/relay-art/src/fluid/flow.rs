@@ -26,8 +26,8 @@ pub struct Flow {
     third: Vec<Cell>,
     from: Vec<Cell>,
     levels: Vec<Level>,
-    /// Where air swells, by a round place, how wide, and how much in a step: what burns takes more room.
-    pub swells: Option<([f32; 3], f32, f32)>,
+    /// Where air swells: round places, how wide each is, and how much in a step: what burns takes more room.
+    pub swells: Vec<([f32; 3], f32, f32)>,
     /// What stands in its way. With none, all goes as if there were no such thing, to the bit.
     pub walls: Option<Arc<Walls>>,
     /// Which cells are against something that goes about, how fast that goes, and how much of its speed they take in a step.
@@ -121,7 +121,7 @@ impl Flow {
             }
             m = m.map(|x| x / 2);
         }
-        Flow { n, v: vec![[0.; 4]; all], open, other: vec![[0.; 4]; all], third: vec![[0.; 4]; all], from: vec![[0.; 4]; all], levels, swells: None, walls: None, dragged: Vec::new(), drift: [0.; 3] }
+        Flow { n, v: vec![[0.; 4]; all], open, other: vec![[0.; 4]; all], third: vec![[0.; 4]; all], from: vec![[0.; 4]; all], levels, swells: Vec::new(), walls: None, dragged: Vec::new(), drift: [0.; 3] }
     }
 
     /// Changes cells by their middles, a layer at a time on all threads.
@@ -196,7 +196,7 @@ impl Flow {
         let n = self.n;
         let [w, h, d] = n;
         let id = |x: usize, y: usize, z: usize| x + w * (y + h * z);
-        let (v, open, swells) = (&self.v, self.open, self.swells);
+        let (v, open, swells) = (&self.v, self.open, &self.swells);
         self.levels[0].b.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
             for y in 0..h {
                 for x in 0..w {
@@ -208,7 +208,7 @@ impl Flow {
                     let below = if z == 0 { if open { c[2] } else { -c[2] } } else { v[id(x, y, z - 1)][2] };
                     let up = at(2, z + 1 == d, id(x, y, (z + 1).min(d - 1))) - below;
                     out[x + y * w] = (along + across + up) * 0.5;
-                    if let Some((c, r, much)) = swells {
+                    for (c, r, much) in swells {
                         let d = [x as f32 + 0.5 - c[0], y as f32 + 0.5 - c[1], z as f32 + 0.5 - c[2]];
                         out[x + y * w] -= much * (1.5 - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / r).clamp(0., 1.);
                     }
@@ -248,7 +248,7 @@ impl Flow {
             (0..3).for_each(|k| c[k] *= 0.5 * (g.side[k * 2][i] + g.side[k * 2 + 1][i]));
             c[3] *= g.air[i] as u32 as f32;
         });
-        let (v, swells) = (&self.v, self.swells);
+        let (v, swells) = (&self.v, &self.swells);
         let id = |x: usize, y: usize, z: usize| x + w * (y + h * z);
         self.levels[0].b.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
             for y in 0..h {
@@ -262,7 +262,7 @@ impl Flow {
                     out[x + y * w] = 0.5 * if plain { near[1] - near[0] + near[3] - near[2] + near[5] - near[4] } else {
                         (0..3).map(|k| (c[k] + near[k * 2 + 1]) * g.side[k * 2 + 1][i] - (c[k] + near[k * 2]) * g.side[k * 2][i]).sum::<f32>()
                     };
-                    if let Some((c, r, much)) = swells.filter(|_| g.air[i]) {
+                    for (c, r, much) in swells.iter().filter(|_| g.air[i]) {
                         let d = [x as f32 + 0.5 - c[0], y as f32 + 0.5 - c[1], z as f32 + 0.5 - c[2]];
                         out[x + y * w] -= much * (1.5 - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / r).clamp(0., 1.);
                     }

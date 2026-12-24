@@ -129,7 +129,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let trap = 0.021 + 0.016 * mus * (0.5 + masc * 0.5);
     // From under the skull's back down to the shoulder's top: the neck comes out of the shoulders as two slopes.
     let side = |t: f32, x: f32, y: f32| add(lerp(neck, head, t), v(x, y, 0.));
-    m.bar(side(1.0, 0.016 + 0.006 * masc, 0.018), add(lerp(neck, arm, 0.50), v(0., 0.014, 0.014)), 0.010 * s, (0.022 + 0.004 * masc) * s, 0.055 * s, true);
+    m.bar(side(1.0, 0.016 + 0.006 * masc, 0.018), add(lerp(neck, arm, 0.50), v(0., 0.014, 0.004 + 0.010 * masc)), 0.010 * s, (0.018 + 0.008 * masc) * s, 0.055 * s, true);
     m.bar(from(neck, 0.018, 0.022, 0.030), from(arm, -0.018, 0.006, 0.014), trap * s, 0.034 * s, 0.06 * s, true);
     m.egg(add(lerp(neck, arm, 0.55), v(0., 0.012, 0.022)), v(0.060, 0.034, 0.030), [0., 14., 0.], 0.05 * s, true);
     m.bar(from(neck, 0.036, 0.022, -0.055), from(arm, -0.03, 0.02, -0.02), 0.046 * s, 0.036 * s, 0.08 * s, true);
@@ -272,7 +272,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.raise(add(elbow, v(0.004, 0.034, 0.002)), v(0.017, 0.022, 0.024), [0., 45., 0.], 0.0085 * knob, true);
     m.raise(add(add(elbow, mul(inner, 0.034 * s)), v(-0.004, 0.012, 0.006)), v(0.016, 0.018, 0.018), [0.; 3], 0.0062 * knob, true);
     m.raise(add(add(elbow, mul(out, 0.032 * s)), v(-0.004, 0.010, 0.006)), v(0.015, 0.017, 0.017), [0.; 3], 0.0040 * knob, true);
-    super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), heavy, lean, young, breast });
+    super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), heavy, lean, young, breast, brute: super::brute::of(&h.kind).is_some() });
     m.pieces
 }
 

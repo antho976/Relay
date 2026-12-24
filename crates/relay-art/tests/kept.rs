@@ -35,3 +35,27 @@ fn pictures_are_read_back_and_only_what_changed_is_painted() {
     assert!(hurt.0 == plain && hurt.1.iter().all(|m| m.1 > 0.), "{:?}", hurt.1);
     shelf::keep_in(None, 0.);
 }
+
+/// A second call without the daemon does not let the same skirt swing again.
+#[test]
+fn how_a_skirt_swung_is_read_back() {
+    let room = Room::new("kept-swing");
+    let text = "f = Figure('SK_A')\nf.human(tris=8000)\nf.add(cloth.wear('skirt', on=f, step=.03), 'Wool')\nf.done()\nf.clip('Walk', loop=True).walk(1.4)\n";
+    let made = || {
+        let e = Engine::new(relay_art::cache::Cache::new(256 << 20, Some(room.to_path_buf())));
+        let r = e.recipe("t.star", text).unwrap();
+        let f = e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).remove(0).figure;
+        (f.clips[0].frames.iter().flatten().flat_map(|t| t.t.map(f32::to_bits)).collect::<Vec<_>>(), e.swings.made())
+    };
+    let first = made();
+    assert_eq!(first.1, 1);
+    let again = made();
+    assert!(again.0 == first.0, "it swings to the last bit as it did");
+    assert_eq!(again.1, 0, "and nothing was simulated");
+    // One that was cut short on the disk is simulated again.
+    let files: Vec<_> = std::fs::read_dir(room.join("swings")).unwrap().map(|f| f.unwrap().path()).collect();
+    assert!(!files.is_empty());
+    for f in files { let b = std::fs::read(&f).unwrap(); std::fs::write(&f, &b[..b.len() / 2]).unwrap(); }
+    let hurt = made();
+    assert!(hurt.0 == first.0 && hurt.1 == 1);
+}

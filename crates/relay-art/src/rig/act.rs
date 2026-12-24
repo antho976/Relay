@@ -537,7 +537,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 m[i] = along(&keys, k as f64 / fps, round)[0];
             }
         }
-        Act::Reach { bone: b, to, pole, start, end, fade, rot, chain, body } => {
+        Act::Reach { bone: b, to, pole, start, end, fade, rot, held: hand, chain, body } => {
             let j = bone(f, b)?;
             let line = above(f, j, *chain)?;
             let to = sorted(to);
@@ -593,6 +593,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 if let Some(r) = rot {
                     turned_to(f, p, j, qmul(euler(*r), rest[j].r), by);
                 }
+                if let Some(h) = hand { let q = super::palm::held(f, &rest, &globals(&f.joints, p)[j], j, h)?; turned_to(f, p, j, q, by) }
                 let off = len(sub(globals(&f.joints, p)[j].t, at));
                 if by > 0.999 && off > short.0 {
                     short = (off, t);
@@ -1030,7 +1031,7 @@ impl Steps {
             let a = rest[j].t;
             let toe = (0..f.joints.len()).find(|&k| f.joints[k].parent == Some(j) && rest[k].t[2] < a[2]);
             let fore = moved::plain(&f.joints[j].name).starts_with("forefoot");
-            let fold = if person { 0. } else if two { if run { 44. } else { 26. } } else if gallop { if fore { 84. } else { 58. } } else if run { if fore { 74. } else { 44. } } else if fore { 46. } else { 22. };
+            let fold = if person { 0. } else if two { if run { 44. } else { 26. } } else if gallop { if fore { 84. } else { 58. } } else if run { if fore { 74. } else { 44. } } else if fore { 50. } else { 32. };
             // Only where toes have a skin of their own to stand on: else it rolls over the foot's end.
             let soled = |t: usize| f.skin.is_empty() || f.skin.iter().any(|h| h[0].0 as usize == t && h[0].1 > 0.5);
             let digit = toe.filter(|t| !person && soled(*t)).map(|t| sub(rest[t].t, a)).filter(|d| -d[2] > d[1].abs()).map(|d| (d, [0.; 2]));
@@ -1136,7 +1137,9 @@ impl Steps {
             // It comes down on the ground, not along it: a foot low over the floor for long looks dragged.
             let (tip, with) = self.swung(p, strike, push);
             // The toes of one on its toes are flat again before they are put down.
-            let with = if l.digit.is_some() { with * (1. - ease(((p - 0.55) / 0.45).clamp(0., 1.))) } else { with };
+            // Till then they hang from it, further than it is tipped itself.
+            let hang = |p: f64| 1. + 0.8 * ease((p / 0.35).min(1.)) * (1. - ease(((p - 0.45) / 0.35).clamp(0., 1.)));
+            let with = if l.digit.is_some() { with * hang(p) * (1. - ease(((p - 0.62) / 0.38).clamp(0., 1.))) } else { with };
             // Wrist and hock fold as the foot comes off, and open again before it lands.
             let tip = tip + l.fold * ease((p / 0.42).min(1.)) * (1. - ease(((p - 0.42) / 0.50).clamp(0., 1.)));
             let clear = match l.digit { Some(d) if tip <= 0. => about(d.0, tip)[1], _ => l.sole.clear(tip, with) };

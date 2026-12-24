@@ -438,8 +438,8 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         }
         // What is painted has its own picture, and is measured in pixels.
         let painted = |s: usize| f.mats.get(s).is_some_and(|m| f.worn.contains(m) || f.maps.as_ref().is_some_and(|x| x.of(m).is_some()));
-        // Water's places are metres of the way it runs, and seconds of its fall.
-        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && (crate::world::watery(&p.shape).is_some() || crate::world::stony(&p.shape).is_some())));
+        // Water's places are metres of the way it runs, and seconds of its fall; goods are measured by the tool, and what shines has no picture.
+        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && (crate::world::watery(&p.shape).is_some() || crate::world::stony(&p.shape).is_some() || crate::world::goods(&p.shape) || crate::world::shines(&p.shape))));
         for (s, (ua, wa)) in per.iter().enumerate() {
             if *wa > 1e-6 && !painted(s) && !runs(s) {
                 let density = (ua / wa).sqrt() as f32;
@@ -469,7 +469,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if r.inside_out_shells > 0 {
         push("inside_out", Severity::Error, format!("{} closed pieces face inward", r.inside_out_shells), "turn the part over (inside=False on a lathe)".into(), None);
     }
-    if r.non_manifold_edges > 0 {
+    // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
+    let whole = recipe.is_some_and(|r| !r.parts.is_empty() && r.parts.iter().all(|p| crate::world::whole(&p.shape)));
+    if r.non_manifold_edges > 0 && !(whole && r.non_manifold_edges * 200 < m.faces()) {
         push("non_manifold", Severity::Warning, format!("{} edges have three faces or more", r.non_manifold_edges), "two parts share an edge exactly; move one by 0.1 mm".into(), None);
     }
     if rules.closed && r.open_edges > 0 {
@@ -524,7 +526,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
             push("cloth", if f.bad { Severity::Error } else { Severity::Warning }, f.message.clone(), f.fix.clone(), recipe.and_then(|r| r.parts.get(*part)).map(|p| p.span.clone()));
         }
     }
-    for l in &built.looks {
+    // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
+    let itself = f.name.starts_with(crate::place::near::NAME);
+    for l in built.looks.iter().filter(|_| !itself) {
         push(l.check, Severity::Warning, l.message.clone(), l.fix.into(), l.face.and_then(part_span));
     }
     let sculpted = crate::sculpt::net::marked(m);
@@ -532,7 +536,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape) || turned(&p.shape)).collect();
-        for l in unfinished(m, sculpted, &own, f.maps.as_ref().map(|x| 1. / x.said.px_per_m.max(1.))).into_iter().filter(|l| close || l.check == "coarse" && !scenic) {
+        for l in unfinished(m, sculpted, &own, f.maps.as_ref().map(|x| 1. / x.said.px_per_m.max(1.))).into_iter().filter(|l| !itself && (l.check != "coarse" || !whole) && (close || l.check == "coarse" && !scenic)) {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
         }
         if close {

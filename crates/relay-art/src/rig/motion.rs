@@ -530,7 +530,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         pokes = super::poke::pokes(f, c);
         pokes.retain(|p| p.mm >= 2. * scale.min(1.));
         for p in &pokes {
-            say("poke", if p.cm2 > 3. * scale * scale && p.mm >= 3. { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), &super::advice::room(super::advice::how(f, &p.garment), &p.garment));
+            say("poke", if p.cm2 - p.edge > 3. * scale * scale && p.mm >= 3. { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), &super::advice::room(super::advice::how(f, &p.garment), &p.garment));
         }
     }
 
@@ -656,8 +656,10 @@ fn inside(f: &Figure, c: &Clip, scale: f32, say: &mut dyn FnMut(&'static str, Se
     }
 }
 
-/// A place on a figure: a bone's name, or `bone+x,y,z` for a place that far from it at rest.
+/// A place on a figure: a bone's name, `bone+x,y,z` for a place that far from it at rest and turned with it, or `bone^x,y,z` for one
+/// that far from it in the world's axes, however it is turned.
 pub fn place(f: &Figure, g: &[Trs], rest: &[Trs], what: &str) -> Result<V3, String> {
+    if let Some((on, off)) = what.split_once('^') { return Ok(relay_mesh::math::add(place(f, g, rest, on)?, super::upright(off).ok_or_else(|| format!("{what}: after ^ go three numbers, in metres"))?)) }
     let (bone, off) = what.split_once('+').map_or((what, None), |(b, o)| (b, Some(o)));
     let j = f.joint(bone).ok_or_else(|| {
         let names: Vec<&str> = f.joints.iter().map(|j| j.name.as_str()).collect();

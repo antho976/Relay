@@ -1,10 +1,10 @@
 # A stream that comes down a valley in steps, between stones and grown banks that came with it.
 tex.cover("Land", "valley")
 tex.cover("Rock", "mossy cliff")
-vale = world.terrain(300, 40, "valley", seed=4, streams=[{"at": [(-10, 120), (4, 60), (-3, 20), (6, -30), (0, -120)], "width": 6, "falls": 6}])
+vale = world.terrain(300, 40, "valley", seed=4, streams=[{"at": [(-10, 120), (4, 60), (-3, 20), (6, -30), (0, -120)], "width": 6, "falls": 6}], tris=300000)
 land = Asset("SM_Vale")
 land.add(vale, "Land")
-land.done(tris=300000)
+land.done()
 brook = Asset("SM_Vale_Water")
 brook.add(world.water(vale))
 brook.done(collide="none")

@@ -29,6 +29,9 @@ pub fn defaults() -> &'static Value {
                 "claude": { "enabled": true, "five_hour": true, "weekly": true, "fable": true },
                 "codex": { "enabled": true, "five_hour": true, "weekly": true }
             },
+            // A chat's turn that draws a design runs at low effort (design/ready.rs), whatever the chat's
+            // own: the agent decides in the call, which the person watches.
+            "design": { "quick": true },
             // Plugin texts read live from this folder instead of the built-in ones (plugin_folder.rs).
             "plugins": { "dir": null },
             // `mirror` (handlers/device.rs, BUS.md §10.14 "Mirror launch"): `max_fps` null follows

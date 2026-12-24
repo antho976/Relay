@@ -1051,12 +1051,24 @@ impl Scene {
             }
             let odds = keep.map(|x| x / sum);
             let t = -(1. - u[0]).max(1e-7).ln() * far[k];
-            let hit = self.first(o, d, t, r.when, |m| self.faces[m.tri as usize].mat == p.mat);
+            // Out through its own skin, or from inside through that of another stuff light goes about in: a head and the body it sits on
+            // are one flesh, and no line is where they meet.
+            let hit = self.first(o, d, t, r.when, |m| {
+                let k = self.faces[m.tri as usize].mat;
+                k == p.mat || self.mats[k as usize].soft > 0. && { let [a, b, c] = self.corners_of(m, r.when); dot(cross(sub(b, a), sub(c, a)), d) > 0. }
+            });
             let gone = hit.map_or(t, |h| h.t);
             let e: V3 = std::array::from_fn(|i| (-gone / far[i]).exp());
             if let Some(h) = hit {
                 let all: f32 = (0..3).map(|i| odds[i] * e[i]).sum();
                 keep = std::array::from_fn(|i| keep[i] * e[i] / all.max(1e-9));
+                let f = &self.faces[h.tri as usize];
+                if f.mat != p.mat {
+                    // It has the color of where it comes out.
+                    let m = &self.mats[f.mat as usize];
+                    let own = if m.color_map.is_some() { m.read(uv(f.uv, &h), [1.; 3], 1.5, 0., f32::MAX).surface.color } else { m.color };
+                    keep = std::array::from_fn(|i| keep[i] * (own[i] / color[i].clamp(0.002, 0.995)).min(8.));
+                }
                 let [a, b, c] = self.corners_of(&h, r.when);
                 let normal = self.ways_of(&h, r.when);
                 let at = add(a, add(mul(sub(b, a), h.u), mul(sub(c, a), h.v)));

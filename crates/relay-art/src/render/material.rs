@@ -370,7 +370,9 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
     for (i, name) in names.iter().enumerate() {
         let m = look.materials.get(i).unwrap_or(&Value::Null);
         if m.as_object().is_none_or(|o| o.keys().all(|k| matches!(k.as_str(), "name" | "extras" | "doubleSided"))) {
-            out.push(by_name(name));
+            // A figure's head is of the skin its body is of: drawn as another stuff, a line would run round its neck.
+            let of = if name == "Head" && names.iter().any(|n| n == "Skin") { "Skin" } else { name };
+            out.push(Material { name: name.clone(), ..by_name(of) });
             continue;
         }
         let mut pic = |t: &Value| -> Option<Laid> {
@@ -499,6 +501,15 @@ pub fn by_name(name: &str) -> Material {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unpainted_head_is_of_its_bodys_skin() {
+        let of = |names: &[&str]| of_look(&Look::default(), &names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), &mut Vec::new());
+        let both = of(&["Skin", "Head"]);
+        assert!(both[0].soft > 0. && both[1].soft == both[0].soft && both[1].color == both[0].color && both[1].name == "Head");
+        // One of a hammer is not.
+        assert!(of(&["Steel", "Head"])[1].soft == 0.);
+    }
 
     #[test]
     fn a_name_is_read_for_what_it_says() {

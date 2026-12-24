@@ -528,6 +528,9 @@ pub(crate) fn view(v: &Value) -> Res<View> {
         return Ok(View { turn, tilt, flat: true, ..or });
     }
     let o = Opts::of(v, "camera", &["turn", "tilt", "roll", "from", "to", "on", "near", "lens", "flat", "across", "fill", "fstop", "focus", "spin", "pan", "speed"])?;
+    if let Some(k) = ["from", "to"].into_iter().find(|k| o.get(k).and_then(Value::as_array).is_some_and(|a| a.len() == 2)) {
+        return Err(format!("camera `{k}` is (x, y), which stands on the ground of a place(); this picture has none under it: say (x, y, z)"));
+    }
     let from = o.v3("from")?;
     // A place, or a name that is looked up once the picture's things stand.
     let place = |n: &str| match o.get(n).map(|v| super::mood::spot(v, &format!("camera `{n}`"))).transpose()? {

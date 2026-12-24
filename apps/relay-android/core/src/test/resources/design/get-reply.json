@@ -1,5 +1,5 @@
 {
-  "design": {"id": 1, "project_id": 1, "session": "brisk-otter", "title": "Phone fixture", "rev": 42, "pages": 1, "nodes": 49, "created_by": "brisk-otter", "updated_by": "brisk-otter", "created_at": "2026-10-20T09:00:00.000000000Z", "updated_at": "2026-10-20T09:30:00.000000000Z", "deleted_at": null},
+  "design": {"id": 1, "project_id": 1, "session": "brisk-otter", "title": "Phone fixture", "rev": 42, "pages": 1, "nodes": 59, "created_by": "brisk-otter", "updated_by": "brisk-otter", "created_at": "2026-10-20T09:00:00.000000000Z", "updated_at": "2026-10-20T09:30:00.000000000Z", "deleted_at": null},
   "nodes": [
     {"id": "page-1", "kind": "page", "name": "Mobile", "x": 0, "y": 0, "w": 0, "h": 0, "fill": "#1E1D1B", "timeline": {"duration_ms": 3000, "loop": true}},
     {"id": "screen", "parent": "page-1", "kind": "frame", "name": "Settings", "x": 0, "y": 0, "w": 390, "h": 844, "fill": "$surface", "stroke": "#00000014", "stroke_width": 1, "radius": 32, "opacity": 1, "clip": true, "w_sizing": "fixed", "h_sizing": "fixed", "layout": "column", "gap": 16, "padding": [24, 20], "justify": "start", "items": "stretch", "blend": "normal", "min_w": 320, "max_w": 430, "min_h": 600, "max_h": 1000, "scroll": "y", "shadows": [{"y": 8, "blur": 24, "color": "#00000033"}, {"blur": 2, "color": "#0000001A"}], "timeline": {"duration_ms": 1200, "loop": false}},
@@ -43,13 +43,23 @@
     {"id": "link", "parent": "flow", "kind": "line", "x": 0, "y": 0, "w": 0, "h": 0, "stroke_width": 2, "arrow_end": true, "dash": [0, 6], "from": "step-a", "to": "step-b", "route": "elbow", "stroke_cap": "round", "stroke_join": "round", "shadows": [{"blur": 6, "color": "#4AF0FF99"}]},
     {"id": "link-curve", "parent": "flow", "kind": "line", "x": 0, "y": 0, "w": 0, "h": 0, "stroke": "$accent", "arrow_start": true, "from": "step-b", "to": "step-a", "route": "curve"},
     {"id": "link-straight", "parent": "flow", "kind": "line", "x": 120, "y": 30, "w": 120, "h": 90, "points": [[0, 0], [120, 90]], "from": "step-a", "route": "straight"},
+    {"id": "link-round", "parent": "flow", "kind": "line", "x": 0, "y": 0, "w": 0, "h": 0, "text": "next", "arrow_start": true, "arrow_end": true, "from": "step-a", "to": "step-b", "route": "elbow", "arrow_start_kind": "diamond", "arrow_end_kind": "open", "from_side": "bottom", "to_side": "top"},
     {"id": "sketch", "parent": "page-1", "kind": "line", "x": 450, "y": 620, "w": 160, "h": 60, "fill": "#4AF0FF33", "stroke": "#4AF0FF", "points": [[0, 0], [80, 20], [160, 0], [80, 60]], "arrow_start": true, "arrow_end": true, "closed": true, "smooth": true},
     {"id": "pen", "parent": "page-1", "kind": "path", "x": 650, "y": 620, "w": 60, "h": 10, "stroke": "#FF5A5A", "stroke_width": 3, "points": [[0, 10], [20, 0], [40, 10], [60, 0]], "closed": false, "stroke_cap": "butt", "stroke_join": "bevel", "motion": {"keys": [{"at_ms": 0, "trim": 0}, {"at_ms": 600, "trim": 1}]}},
     {"id": "diagram", "parent": "page-1", "kind": "image", "x": 800, "y": 450, "w": 120, "h": 80, "src": "fedcba9876543210fedcba9876543210.svg", "fit": "contain", "flip_y": true},
     {"id": "stretched", "parent": "page-1", "kind": "image", "x": 950, "y": 450, "w": 100, "h": 50, "stroke": "#1A1A1A", "src": "0123456789abcdef0123456789abcdef.png", "fit": "stretch", "radii": [4, 4, 4, 4], "dash": [6, 4], "stroke_cap": "square", "stroke_gradient": {"kind": "linear", "angle": 90, "stops": [{"at": 0, "color": "#1A1A1A"}, {"at": 1, "color": "$accent"}]}},
     {"id": "note", "parent": "page-1", "kind": "sticky", "x": 1100, "y": 0, "w": 200, "h": 200, "shadow": {"color": "#00000000"}, "text": "Ask an agent", "underline": true},
     {"id": "stack", "parent": "page-1", "kind": "frame", "name": "Stack", "x": 1100, "y": 250, "w": 0, "h": 0, "fill": "#FFFFFF", "w_sizing": "hug", "h_sizing": "hug", "layout": "column", "gap": 4, "padding": [8], "items": "start"},
-    {"id": "stack-text", "parent": "stack", "kind": "text", "x": 0, "y": 0, "w": 0, "h": 0, "text": "Hugging column"}
+    {"id": "stack-text", "parent": "stack", "kind": "text", "x": 0, "y": 0, "w": 0, "h": 0, "text": "Hugging column"},
+    {"id": "prices", "parent": "page-1", "kind": "frame", "name": "Prices", "x": 1100, "y": 340, "w": 320, "h": 0, "fill": "#FFFFFF", "h_sizing": "hug", "layout": "grid", "gap": 8, "justify": "space_around", "items": "baseline", "columns": [80, "1fr", "hug"], "row_gap": 12},
+    {"id": "price", "parent": "prices", "kind": "text", "x": 0, "y": 0, "w": 0, "h": 0, "text": "$12", "font_size": 32, "col_span": 2},
+    {"id": "price-per", "parent": "prices", "kind": "text", "x": 0, "y": 0, "w": 0, "h": 0, "text": "a month"},
+    {"id": "price-picture", "parent": "prices", "kind": "rect", "x": 0, "y": 0, "w": 80, "h": 0, "fill": "#EDE9E2", "aspect": 1.6, "align_self": "end"},
+    {"id": "tabs", "parent": "page-1", "kind": "frame", "name": "Tabs", "x": 1100, "y": 480, "w": 320, "h": 40, "fill": "#FFFFFF", "layout": "row", "justify": "space_evenly"},
+    {"id": "tab-1", "parent": "tabs", "kind": "text", "x": 0, "y": 0, "w": 0, "h": 0, "text": "Home"},
+    {"id": "hollow", "parent": "page-1", "kind": "text", "x": 1100, "y": 540, "w": 0, "h": 0, "stroke": "#1A1A1A", "stroke_width": 2, "text": "Hollow", "color": "#00000000", "font_size": 48, "stroke_align": "center"},
+    {"id": "toned", "parent": "page-1", "kind": "image", "x": 1100, "y": 620, "w": 120, "h": 60, "src": "0123456789abcdef0123456789abcdef.png", "fit": "cover", "position": [0, 0.5], "adjust": {"brightness": 0.9, "contrast": 1.2, "saturation": 0.5, "grayscale": 0.25}},
+    {"id": "soft", "parent": "page-1", "kind": "polygon", "x": 1240, "y": 620, "w": 60, "h": 60, "fill": "#B8E986", "radius": 8, "sides": 3}
   ],
   "assets_dir": "/home/person/.local/share/relay/design-assets",
   "colors": {"accent": "#4AF0FF", "ink": "#1A1A1A", "surface": "#FAF7F2"},

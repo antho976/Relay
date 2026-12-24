@@ -92,11 +92,13 @@ pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
     m.egg(at(0.0305, -0.0700, 0.0115), v(0.0165, 0.0260, 0.0115), [0.; 3], 0.014 * k, true);
     // The flesh between the toes' roots, which lets go of them half way to their first joint; and lower down between them as far as
     // their ends: they lie against each other, and what parts them is a groove, not a slot.
+    // A coarse net cannot hold a cleft between two toes: they part further out on it.
+    let few = h.tris <= 20_000;
     for (i, w) in TOES.windows(2).enumerate() {
-        let (far, low) = if i == 0 { (0.40, 0.0112) } else { (0.62, 0.0086) };
+        let (far, low) = match (few, i) { (true, 0) => (0.40, 0.0112), (true, _) => (0.62, 0.0086), (_, 0) => (0.40, 0.0084), _ => (0.62, 0.0080) };
         let mid = |j: usize, t: f32, down: f32| { let p = lerp(lerp(w[0][j], w[0][j + 1], t), lerp(w[1][j], w[1][j + 1], t), 0.5); f.at([p[0], p[1], p[2] - down]) };
         m.bar(mid(0, -0.25, 0.0030), mid(0, far, 0.0040), 0.0118 * k, 0.0072 * k, 0.010 * k, true);
-        m.bar(mid(0, far, low), mid(1, 0.7, low), 0.0056 * k, 0.0046 * k, 0.004 * k, true);
+        m.bar(mid(0, far, low), mid(1, 0.7, low), if few { 0.0056 } else { 0.0050 } * k, if few { 0.0046 } else { 0.0044 } * k, 0.004 * k, true);
         m.bar(mid(1, 0.7, low), mid(2, 0.25, low - 0.0020), 0.0046 * k, 0.0034 * k, 0.003 * k, true);
     }
     // ---- the toes: each swells at its joint and ends in a pad
@@ -124,6 +126,8 @@ pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
     }
     // The cords that lift the toes, from the middle of the ankle through the knuckles, on the skin as it is so far.
     let so_far = Field::new(m.pieces.clone());
+    // A net too coarse for them has a hint of them only: whole they are in the fine one its picture is baked from.
+    let clear = if h.tris > 60_000 || few { 1. } else { 0.4 };
     let on = |x: f32, y: f32| -> V3 {
         let (mut lo, mut hi) = (0.012f32, 0.078f32);
         for _ in 0..14 { let z = (lo + hi) / 2.; if so_far.at(at(x, y, z)) < 0. { lo = z } else { hi = z } }
@@ -137,7 +141,7 @@ pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
         for (n, w) in line.windows(2).enumerate() {
             let t = (n as f32 + 0.5) / 9.;
             let up = ease((t - 0.02) / 0.34) * (1. - 0.45 * ease((t - 0.72) / 0.28));
-            m.ridge(w, if i == 0 { 0.0072 } else { 0.0062 } * k, (0.0003 + [0.0034, 0.0022, 0.0018, 0.0014][i] * bony * (0.7 + 0.3 * h.masc as f32)) * up * k, true);
+            m.ridge(w, if i == 0 { 0.0072 } else { 0.0062 } * k, (0.0003 + [0.0034, 0.0022, 0.0018, 0.0014][i] * bony * (0.7 + 0.3 * h.masc as f32)) * clear * up * k, true);
         }
     }
     // The hollow of the arch, the bone at its top, and the one half way down the outer edge.

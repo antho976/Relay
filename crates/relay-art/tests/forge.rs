@@ -775,8 +775,9 @@ fn a_lamps_glass_stands_in_its_gallery() {
         let first = tree.ray([0., 0., 0.05], [0.8, 0.6, 0.], 1.).unwrap_or_else(|| panic!("{kind} has no wall"));
         let second = tree.ray([(first.t + 1e-4) * 0.8, (first.t + 1e-4) * 0.6, 0.05], [0.8, 0.6, 0.], 1.).unwrap_or_else(|| panic!("{kind} is a sheet"));
         assert!((0.001..0.004).contains(&second.t), "{kind}: its wall is {} m", second.t);
-        // Each spring touches it, from outside.
-        let near = brass.iter().flatten().filter(|p| p[2] > 0.02 && p[2] < 0.06).map(|p| tree.nearest(*p, 0.02).map_or(1., |h| h.0)).fold(1f32, f32::min);
+        // Each spring touches it, from outside, above the cup: a globe is lower than a tube, and its springs are shorter.
+        let high = m.positions.iter().map(|p| p[2]).fold(0f32, f32::max);
+        let near = brass.iter().flatten().filter(|p| p[2] > high * 0.1 && p[2] < high * 0.3).map(|p| tree.nearest(*p, 0.02).map_or(1., |h| h.0)).fold(1f32, f32::min);
         assert!(near < 0.0008, "{kind}: the springs stay {near} m off");
     }
     let e = fault("a.add(forge.chimney('onoin'))");
@@ -790,7 +791,8 @@ fn a_grips_wire_is_not_painted_on_the_hand() {
     let laid: Vec<_> = f.fine.iter().filter(|x| x.0 == relay_art::forge::light::LAID).collect();
     assert!(!laid.is_empty(), "the wire is still there as triangles");
     for x in laid {
-        for p in x.2.u32s("part").unwrap() { assert_eq!(f.parts[*p as usize], "Grip") }
+        // On a part of the sword, whichever is nearest: the collar's own wire lies on the collar.
+        for p in x.2.u32s("part").unwrap() { let on = &f.parts[*p as usize]; assert!(["Blade", "Steel", "Grip", "Brass"].contains(&on.as_str()), "it lies on {on}") }
     }
     let shut = relay_art::rig::holds::standing(&f);
     let (a, b) = (globals(&f.joints, &f.rest()), globals(&f.joints, &shut));

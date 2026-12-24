@@ -33,7 +33,11 @@ fn asked(inst: u32, geo_part: u32, prim: u32, far: f32, bary: vec2f) -> Met {
 
 /// Whether a ray stops at a triangle it meets.
 fn stops(m: Met, d: vec3f, kind: u32, only: u32, pick: f32) -> bool {
-    if kind == OWN { return m.mat == only; }
+    if kind == OWN {
+        if m.mat == only || mats[m.mat].soft <= 0. { return m.mat == only; }
+        let k = tri_now(m.inst, m.face);
+        return dot(cross(k.b - k.a, k.c - k.a), d) > 0.;
+    }
     if (mats[m.mat].flags & HOLES) == 0u { return true; }
     var s = 1.;
     if mats[m.mat].over > 0. { s = slant(m.inst, m.face, d); }
@@ -879,6 +883,12 @@ fn step() {
             return;
         }
         under_keep *= e / max(dot(chances, e), 1e-9);
+        if hit.mat != under_mat {
+            // It has the color of where it comes out.
+            var own = mats[hit.mat].color;
+            if mats[hit.mat].pics.x != NONE { own *= pic(mats[hit.mat].pics.x, uv_at(hit), true).xyz; }
+            under_keep *= min(own / under_color, vec3f(8.));
+        }
         let k = corners_of(hit.inst, hit.face);
         let tri = tri_now(hit.inst, hit.face);
         let w = 1. - hit.u - hit.v;

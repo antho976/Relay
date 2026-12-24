@@ -122,6 +122,8 @@ pub(crate) fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
 pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
     match v.unpack_str() {
         Some(s) => {
+            let (s, up) = s.split_once('^').map_or((s, None), |(a, b)| (a, Some(b)));
+            if up.is_some_and(|o| crate::rig::upright(o).is_none()) { anyhow::bail!("{what}: after ^ go three numbers, metres in the world's axes, such as \"hand_r^0,0,.15\"") }
             let (s, round) = s.split_once('@').map_or((s, None), |(a, b)| (a, Some(b)));
             if round.is_some_and(|r| r.trim().parse::<f64>().is_err()) {
                 anyhow::bail!("{what}: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind: \"spine_04:.5@0\"");
@@ -202,10 +204,18 @@ fn other(name: &str) -> String {
     twin(name).unwrap_or_else(|| name.to_string())
 }
 
+fn s_of(s: &str) -> Spot { Spot::On(s.to_string()) }
+
 /// The same place on the other side: `upperarm_l:.4+.1,0,0@30`.
 fn across(s: &Spot) -> Spot {
     match s {
         Spot::At([x, y, z]) => Spot::At([-x, *y, *z]),
+        Spot::On(s) if s.contains('^') => {
+            let (on, off) = s.split_once('^').expect("it has one");
+            let Spot::On(on) = across(&Spot::On(on.to_string())) else { return s_of(s) };
+            let [x, y, z] = crate::rig::upright(off).unwrap_or_default();
+            Spot::On(format!("{on}^{},{y},{z}", -x))
+        }
         Spot::On(s) => {
             let (at, round) = s.split_once('@').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
             let (at, off) = at.split_once('+').map_or((at, None), |(a, b)| (a, Some(b)));
@@ -222,6 +232,20 @@ fn across(s: &Spot) -> Spot {
             Spot::On(to)
         }
     }
+}
+
+/// How reach() holds a hand: a word or a way for its palm, and for its fingers.
+fn held<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Option<crate::rig::palm::Held>> {
+    use crate::rig::palm::{way, Held, FINGERS, PALMS};
+    if b.get("palm").is_none() && b.get("fingers").is_none() { return Ok(None) }
+    if b.get("rot").is_some() { anyhow::bail!("reach() has palm= or fingers= and rot=, and each says how the hand is turned: take one of them") }
+    let left = crate::rig::check::is_left(&b.string("bone", "")?);
+    let one = |name: &str, all: &[&str]| -> anyhow::Result<Option<[f64; 3]>> {
+        let Some(v) = b.get(name) else { return Ok(None) };
+        let Some(w) = v.unpack_str() else { return vecn::<3>(v, heap, &b.what(name)).map(Some) };
+        way(w, all, left).map(Some).ok_or_else(|| anyhow::anyhow!("{} is {}, or a way (x, y, z) in the model's axes, not {w:?}", b.what(name), all.iter().map(|a| format!("{a:?}")).collect::<Vec<_>>().join(", ")))
+    };
+    Ok(Some(Held { palm: one("palm", &PALMS)?, fingers: one("fingers", &FINGERS)? }))
 }
 
 /// A place that may move: one spot, or `[(time, spot), ..]`.
@@ -337,7 +361,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     fn fat<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("fat", &["at", "much", "sag", "folds", "wide", "drop", "both"], 0, &args.items, &kwargs)?;
         let heap = eval.heap();
-        on(this, eval, |f, _| crate::star_flesh::fat(f, &b, heap))?;
+        on(this, eval, |f, span| crate::star_flesh::fat(f, &b, heap, &span))?;
         Ok(this)
     }
 
@@ -816,12 +840,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// How it is finished: as an asset is, `lods` shares of the triangles.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("done", &["ao", "sharp", "lods", "full"], 0, &args.items, &kwargs)?;
+        let b = bind("done", &["ao", "sharp", "lods", "full", "tris"], 0, &args.items, &kwargs)?;
         let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
         if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
-        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)? };
+        let tris = b.get("tris").map(|v| num(v, "done() `tris`")).transpose()?;
+        if let Some(n) = tris.filter(|n| !(200. ..=5e6).contains(n)) { anyhow::bail!("done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not {n}") }
+        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)?, tris: tris.map(|n| n as u32) };
         on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
         Ok(this)
     }
@@ -900,9 +926,10 @@ fn clip_methods(builder: &mut MethodsBuilder) {
 
     /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend. `body`: shoulder, back, hips, knees and heels help where they are too short, the feet staying and the weight over them.
     fn reach<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain", "body"], 2, &args.items, &kwargs)?;
+        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "palm", "fingers", "chain", "body"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30), body: b.bool("body", false)? };
+        let held = held(&b, heap)?;
+        let a = Act::Reach { held, bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30), body: b.bool("body", false)? };
         act(this, eval, a)?;
         Ok(this)
     }

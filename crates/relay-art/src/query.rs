@@ -221,6 +221,31 @@ pub fn ray(items: &[Item], from: V3, dir: V3, max: f32) -> Option<RayHit> {
         .map(|(h, i)| RayHit { asset: i.asset.clone(), item: i.label.clone(), distance: r4(h.t), point: r4v(relay_mesh::math::add(from, relay_mesh::math::mul(d, h.t))), line: i.line_of(h.tri) })
 }
 
+/// As far as the farthest corner of all there is.
+pub fn across(items: &[Item], from: V3) -> f32 {
+    items.iter().map(|i| { let (lo, hi) = i.bounds(); let d: V3 = std::array::from_fn(|k| (lo[k] - from[k]).abs().max((hi[k] - from[k]).abs())); relay_mesh::math::len(d) }).fold(1f32, f32::max) * 1.01
+}
+
+/// Why a question found nothing.
+pub fn missed(items: &[Item], r: &crate::recipe::Recipe, max: Option<f32>) -> String {
+    let body = r.figures.first().map(|f| format!("{} is a figure, and these questions are of assets: a clip's `track`, or a picture of it, says where its parts are", f.name));
+    if items.is_empty() { return body.unwrap_or_else(|| "the recipe has no asset with a done()".into()) }
+    let (lo, hi) = items.iter().map(Item::bounds).fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), (lo, hi)| (std::array::from_fn(|k| a[k].min(lo[k])), std::array::from_fn(|k| b[k].max(hi[k]))));
+    let far = max.map_or(String::new(), |m| format!(" within max={m} metres"));
+    format!("nothing lies that way{far}: all there is goes from {:?} to {:?}{}", r4v(lo), r4v(hi), body.map_or(String::new(), |b| format!("; {b}")))
+}
+
+/// What lies at a place, or in words how far off the nearest thing is.
+pub fn nearest(items: &[Item], r: &crate::recipe::Recipe, name: &str, p: V3, max: Option<f32>) -> serde_json::Value {
+    let far = max.unwrap_or(0.25);
+    if let Some(w) = at(items, p, far) { return serde_json::json!({name: w}) }
+    let why = match at(items, p, across(items, p)) {
+        Some(w) => format!("nothing within {far} metres; the nearest is {}, {} metres off at {:?}: max={} finds it", w.item, w.distance, w.point, (w.distance * 10.).ceil() / 10. + 0.1),
+        None => missed(items, r, None),
+    };
+    serde_json::json!({name: null, "why": why})
+}
+
 /// The surface nearest a point, and the recipe line that made it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Where {

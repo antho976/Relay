@@ -165,6 +165,8 @@ pub struct Under {
     /// How much thicker its hips are than its hands: so much farther from its own bones is skin still theirs.
     thick: f32,
     top: bool,
+    /// A belly hangs over them: they go under it, not over.
+    lap: bool,
 }
 
 /// How far a point is from a line between two.
@@ -174,10 +176,10 @@ fn off(p: V3, a: V3, b: V3) -> f32 {
 }
 
 impl Under {
-    fn new(b: &Bones, weight: f64, top: bool) -> Under {
+    fn new(b: &Bones, weight: f64, top: bool, lap: bool) -> Under {
         let arm = b.at("upperarm_l");
         let s = crate::rig::human::body::scale(b);
-        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s, thick: s * (0.02 + 0.075 * weight as f32), top }
+        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s, thick: s * (0.02 + 0.075 * weight as f32), top, lap }
     }
 
     pub fn at(&self, p: V3) -> f32 {
@@ -192,7 +194,11 @@ impl Under {
         }
         let hem = len(leg) * 0.34 - dot(sub(q, self.hip), leg) / len(leg);
         if !self.top {
-            return hem.min(self.waist - q[2]);
+            let on = hem.min(self.waist - q[2]);
+            if !self.lap { return on }
+            // Its edge runs from the flank down under what hangs in front.
+            let up = ((q[2] - self.hip[2]) / (self.waist - self.hip[2]).max(1e-3)).max(-1.);
+            return on.min(q[1] - self.hip[1] + (0.135 - 0.15 * up) * self.s);
         }
         // Lower at the throat than at the nape, and up over the shoulders.
         let (x, wide) = (q[0].abs(), self.arm[0].abs());
@@ -312,7 +318,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
 
     // ---- what it wears under whatever is put on it; legs under something else are no body to dress
     if r.without.iter().all(|w| w != "trunk") {
-        let worn = Under::new(&b, r.weight, k.top);
+        let worn = Under::new(&b, r.weight, k.top, r.weight > 1.25 || r.fat.iter().any(|f| f.much > 0.6 && f.at == "belly"));
         let [waist, wide] = worn.band();
         let on = Field::Under { of: Box::new(worn) };
         let edge = 0.012 * hand;

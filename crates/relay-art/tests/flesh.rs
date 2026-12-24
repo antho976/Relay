@@ -276,6 +276,42 @@ fn a_crust_says_what_does_not_fit() {
     assert!(of("").contains("`at`"), "{}", of(""));
 }
 
+/// A shape is in the skin however small it is beside the rest; one too thin for the grid is named, with the bone it is on.
+#[test]
+fn no_grown_shape_is_lost_in_silence() {
+    let body = |more: &str, cell: f32| format!("f = Figure('SK_A')\nf.bone('root')\nf.bone('arm', 'root', at=(1, 0, .3))\nf.egg((0, 0, .3), .3, bone='root')\n{more}\nf.grow({cell})\nf.done()\n");
+    let f = made(&body("f.egg((1.2, 0, .3), .03, bone='arm')", 0.02)).remove(0);
+    assert!(f.mesh.positions.iter().any(|p| p[0] > 1.2), "the small one is there");
+    assert!(f.notes.is_empty(), "{:?}", f.notes);
+    let e = fault(&body("f.cap((.6, 0, .3), (1.2, 0, .3), .003, bone='arm')", 0.02));
+    assert!(e.contains("arm") && e.contains("6.0 mm") && e.contains("grow(0.0039)"), "{e}");
+    // What lies within another shape is not missed.
+    made(&body("f.cap((-.1, 0, .3), (.1, 0, .3), .003, bone='arm')", 0.02));
+}
+
+/// The line between two stuffs is as round as the shapes that make it, not steps of the grid.
+#[test]
+fn two_stuffs_meet_in_a_smooth_line() {
+    let f = made("f = Figure('SK_A')\nf.bone('root')\nf.egg((0, 0, .3), .3, bone='root', mat='Skin')\nf.egg((0, -.27, .3), .1, bone='root', mat='Eye', melt=.002)\nf.grow(.03, tris=0)\nf.done()\n").remove(0);
+    let eye = f.mats.iter().position(|m| m == "Eye").unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let mut of: std::collections::BTreeMap<u32, [bool; 2]> = Default::default();
+    for (t, m) in f.mesh.tris().zip(mat) { for v in t { of.entry(v).or_default()[usize::from(*m == eye)] = true } }
+    let far: Vec<f32> = of.iter().filter(|x| *x.1 == [true; 2]).map(|(v, _)| { let p = f.mesh.positions[*v as usize]; p[0].hypot(p[2] - 0.3) }).collect();
+    let (lo, hi) = far.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
+    assert!(far.len() > 12 && hi - lo < 0.006, "{} places from {lo} to {hi} m from its middle", far.len());
+}
+
+/// A horn, a maw or an eye on a person leaves their face where it was: its paint goes by that.
+#[test]
+fn a_horn_leaves_the_face_its_paint() {
+    use relay_art::tex::visage::LAYERS;
+    let of = |more: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=14000)\n{more}\nf.done()\n")).remove(0);
+    let (plain, horned) = (of(""), of("f.horn('temples', 'horn')"));
+    let on = |f: &Figure| f.mesh.f32s(LAYERS[2]).map_or(0, |z| z.iter().filter(|z| **z > -19.).count());
+    assert!(on(&plain) > 1000 && on(&horned) > on(&plain) * 9 / 10, "{} of {}", on(&horned), on(&plain));
+}
+
 /// The two nets of a head and its body lie on each other all round, with no flap drawn in to where they meet, whatever hangs there.
 #[test]
 fn a_head_and_its_body_meet_whatever_hangs_there() {
@@ -289,4 +325,37 @@ fn a_head_and_its_body_meet_whatever_hangs_there() {
         assert!(s.long > 0.2 && s.apart.0 == 0., "{who} {fat}: {s:?}");
         assert!(wrong(&f).is_none(), "{who} {fat}: {:?}", wrong(&f));
     }
+}
+
+/// The two creatures a few lines make, as `recipes/flesh.star` has them: they stand and walk, and nothing is found wrong with them.
+#[test]
+fn a_drowned_glutton_and_a_mouth_on_legs_walk_and_pass_the_checks() {
+    use relay_art::rig::{check::check, motion::measure};
+    // As they are but for their pictures, which take a minute.
+    let text: String = include_str!("../recipes/flesh.star").lines().filter(|l| !l.contains(".texture(")).map(|l| format!("{l}\n")).collect();
+    let all = made(&text);
+    assert_eq!(all.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["SK_Glutton", "SK_Gnash"]);
+    for f in &all {
+        // How they look, too: no roll at a nape turns its back. That they have no paint here is known.
+        let bad: Vec<String> = check(f).into_iter().chain(f.clips.iter().flat_map(|c| measure(f, c).findings)).chain(relay_art::rig::broken::all(f).0).filter(|x| x.check != "skin").map(|x| format!("{}: {}", x.check, x.message)).collect();
+        assert!(bad.is_empty() && f.clips.len() == 2, "{}: {bad:?}", f.name);
+    }
+    // No head, no arms, and thirty teeth round one mouth.
+    assert!(all[1].joint("head").is_none() && all[1].joint("hand_l").is_none() && all[1].joint("ball_l").is_some());
+}
+
+#[test]
+fn a_named_place_gets_its_mark_and_kinds_may_be_a_list() {
+    let of = |x: &str| pictures(&made(&format!("f = Figure('SK_A')\nf.human(tris=6000)\n{x}f.done()\nf.texture(tex.body(f), size=512)\n"))[0]);
+    let bare = of("");
+    // So few to a square metre that a place as small as a palm would mostly have none.
+    let bruise = apart(&of("f.skin('bruises', at='thigh_l:.5@0', reach=.05)\n")[0], &bare[0]);
+    assert!(bruise > 0.0002, "{bruise}");
+    let (list, each) = (of("f.skin(['warts', 'moles'], at='back', much=1)\n"), of("f.skin('warts', at='back', much=1)\nf.skin('moles', at='back', much=1)\n"));
+    assert!(list == each, "a list is so many calls");
+    let there = apart(&list[1], &bare[1]);
+    assert!(there > 0.0001, "{there}");
+    // With no paint nothing of it is there, which is said.
+    let said = |x: &str| relay_art::rig::check::check(&made(&format!("f = Figure('SK_A')\nf.human(tris=6000)\n{x}f.done()\n"))[0]).iter().filter(|f| f.check == "skin").count();
+    assert_eq!([said(""), said("f.stain('mud', at='feet')\n")], [0, 1]);
 }

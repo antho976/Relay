@@ -29,7 +29,7 @@ art_build(recipe, assets?)   builds through the cache; one line per asset: ok, t
 art_check(path)              the same checks on a recipe or any .glb
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
-  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"layout": true} {"physics": asset}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} {"layout": true} {"physics": asset}
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
@@ -142,10 +142,11 @@ f.skeleton("biped"|"giant"|"quadruped", height=1.8, legs=1, arms=1, width=1, hea
   clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l thigh_l calf_l foot_l ball_l, and _r.
   Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
   foretoe_l thigh_l calf_l foot_l ball_l tail_01... (art_rig with tree=true gives every bone's place)
-f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin
+f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin. at is from the origin too; "arm+0,0,.3" is from a bone
 f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game hangs things
 f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
-A place is a point, a bone's name, or a bone and how far from it along the model's axes: "head+0,-0.1,0.05".
+A place is a point, a bone's name, or a bone and how far from it as the body stands: "head+0,-0.1,0.05" goes and turns with the bone.
+  In clips, pictures and effects "middle_01_l^0,0,.15" is that far off in the world's axes however the hand turns: over an open palm.
 
 A person ready made, skeleton and skin; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
@@ -165,19 +166,20 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   creases under them: belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs knees ankles cheeks brow,
   a list of them, or one lobe at "spine_04:.5@140" (wide and drop in metres). much 0 to 2, folds: how many rolls. Its arms keep off it in clips.
 f.skin(age=62)     what a skin has on it, painted by texture(): human() has pores, lines and veins of its age unasked; pores wrinkles
-  veins (1 is usual) turn them. More, one a call: f.skin("warts", at="back", much=.5). Many over a place: freckles moles spots warts pits
+  veins (1 is usual) turn them. More: f.skin("warts", at="back", much=.5), or a list of kinds (stain() too). Many over a place: freckles moles spots warts pits
   boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One at a place: scar cut stitches (long=.07,
   turn=degrees from across), drawn (skin pulled tight round a hole size= wide). size, reach, long in metres. at: a word (hands knees brow
   cheeks neck back belly ... all) or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
 f.stain("blood", at=["face", "chest"], much=.6)     what lies on it, skin and clothes, one call over another: blood spatter runs smear soaked
   wet sweat mud grime dust; dead: the skin itself grey, marbled and waxy. Places as skin()'s, reach= round one on a bone. dry=.35 from 0 fresh
-  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone.
+  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone. At a
+  maw()'s place it is round its rim.
 f.ink("skull", at="spine_05:.4@25", size=.13)     a drawing laid on the skin at a place, going with it. sun moon star eye skull serpent blades
   spiral wings flames tree cross; round the limb, size= its height: rings band zigzag wave thorns knot; an SVG path ("M0 0L..." filled), or
   text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
   its features, no at=: half eyes stripes tears hand brow bone. turn= degrees as a clock's hand, color, much, worn=.25 (0 fresh 1 old),
   glow=, both=True, on="Shirt" on that instead. Fine lines want size=4096
-Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
+Bodies that are no men (two whole ones: recipes/flesh.star): f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
   put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn Bone):
   f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
     turn=90 stands it up; long bend uneven missing rows=1 are its teeth, tongue=metres, drawn=.6 how creased the skin round it is
@@ -246,7 +248,8 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
-f.done(ao=.1, sharp=60, lods=[.4])   with a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too.
+  With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
 ```
 f = Figure("SK_Guard")
 f.skeleton("biped", height=1.8, fingers=False)
@@ -333,7 +336,7 @@ tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() o
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
   Of armour in lames the great plate and the outermost lame have a border, and one has the medallion; every=True: a border on all.
   A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
-  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron steel "#hex"
+  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze brass copper steel iron "#hex"
   how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
     inlaid (flush) pierced (through: the material is a mask)
 tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, rise=.0006, rough, shade, glow)
@@ -377,7 +380,7 @@ c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crou
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
   slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it.
 c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
-c.reach(bone, to, pole, start, end, fade=.15, rot, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers=, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
   body=True: where the arm is too short the rest helps (leans, crouches, turns), feet held
 c.aim("head", place, start, end, most=70)     its front turned at a place
@@ -601,7 +604,7 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt cowl. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl. On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
@@ -612,6 +615,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
       this a metre down (dress .3, skirt .35, coat .12)   open: gap of an open front, m
   fit="regular"|tight slim loose baggy   how it is cut; ease (room round the body, m), wide, long (slack, 1.1 = 10%) come with it
   folds=1   cloth to spare where arms and legs bend, for folds at elbow, armpit, knee, hem; 0 new and pressed, 2 rumpled
+  torn=.5   hem and cuffs in rags, 0 to 1 (seed= other rags)
   hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay

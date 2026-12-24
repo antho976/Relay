@@ -576,7 +576,7 @@ mod tests {
         let a = FxAsk::read(&more, "").unwrap();
         let eye = Eye { at: [0., -4., 1.], right: [1., 0., 0.], up: [0., 0., 1.], back: [0., -1., 0.], half: [0.4, 0.4], off: [0.; 2], flat: false, lens: 0., focus: 4., goes: None };
         let at = if a.kind == Kind::Splash { vec![[0.; 3]] } else { vec![[-1., 0., 1.], [0., 0.2, 1.4], [1., 0., 0.8]] };
-        let n = Now { ask: &a, time: 0., open: 0., here: vec![Here { at: at.clone(), past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. };
+        let n = Now { ask: &a, time: 0., open: 0., here: vec![Here { at: at.clone(), past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1., film: false };
         if a.kind == Kind::Splash { splash(&n, t, t) } else { ribbon(&n, t, t, &at) }
     }
 

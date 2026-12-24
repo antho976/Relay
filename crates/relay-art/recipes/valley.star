@@ -7,6 +7,7 @@ tex.cover("Rock", "mossy cliff")
 tex.cover("Karst", "karst")
 tex.cover("Stone", "mossy masonry")
 tex.cover("Carved", "mossy ruin")
+tex.cover("Dark", "dark carved")
 tex.cover("Bark", "mossy bark")
 tex.cover("Travertine", "travertine")
 tex.cover("Inlay", tex.like("slate", color="#17181a"))
@@ -46,7 +47,7 @@ veils = [one("SM_Karst_%d_Falls" % (i + 1), world.falls(on=K[i], face=20, width=
 boulders = [one("SM_Boulder_%d" % (i + 1), world.rock(h, "boulder", seed=5 + i), mat="Rock", tris=t) for i, (h, t) in enumerate([(3.4, 16000), (1.6, 7000), (.7, 2500)])]
 
 # What people left.
-gate = one("SM_Portal", door)
+gate = one("SM_Portal", door, mats={"Carved": "Dark", "Stone": "Dark"})
 stairs = one("SM_Stairs", world.ruin(world.stairs(height=11, width=40, run=30), gone=.12, seed=2))
 temple = one("SM_Temple", world.ruin(world.temple(19), gone=.42, seed=4))
 slab = one("SM_Slab", world.ruin(world.window(17, lights=4, wall=3.5), gone=.25, seed=6, rubble=0))
@@ -66,7 +67,7 @@ fern = one("SM_Fern", world.plant("fern", seed=3), solid=False)
 blue = one("SM_Flowers", world.plant("flowers", seed=1), solid=False)
 
 p = world.place(land, eye=(-20, -507), look=(8, 60), up=4, lens=22)
-p.sky("towering", sun=(76, 32), air="valley", clouds=1, seed=4)
+p.sky("towering", sun=(58, 30), clouds=1, seed=4, warm=.15, air={"far": 3600, "mist": 24, "thick": 130, "uneven": 1, "rays": 1})
 p.put(brook)
 p.put(tower, at=(10, 150), sink=3)
 p.put(gate, into=tower)
@@ -78,9 +79,8 @@ for x, y, k, yaw, fall in [(-190, -120, 0, 0, 1), (-150, 130, 1, 40, 1), (-300, 
 p.put(temple, at=(-36, -398), yaw=-14)
 p.put(floor, at=(-33, -420), z=.05, yaw=-14)
 p.put(pools, at=(46, -356), yaw=-14, sink=1)
-p.mist((10, 60), r=150, much=.5)
-p.mist((-160, 40), r=120, much=.4)
-p.mist((220, 60), r=130, much=.4)
+p.mist((-170, 190), r=130, much=.6)
+p.mist((210, 230), r=150, much=.6)
 p.put(slab, x=.92, far=29, rot=(-34, 12, -24), sink=3)
 p.put(great, x=.08, far=24)
 

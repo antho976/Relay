@@ -37,6 +37,7 @@ fn some(names: &[String]) -> String {
 pub fn check(f: &Figure) -> Vec<Finding> {
     let mut out = Vec::new();
     super::holds::check(f, &mut out);
+    if !f.clips.iter().any(|c| c.physics.whole()) { out.extend(super::pieces::floating(f)) }
     let mut say = |check: &'static str, severity: Severity, message: String, fix: &str| out.push(Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None });
     use Severity::{Error, Warning};
     let g = globals(&f.joints, &f.rest());
@@ -151,6 +152,7 @@ pub fn check(f: &Figure) -> Vec<Finding> {
         say("cloth", if c.bad { Error } else { Warning }, c.message.clone(), &c.fix);
     }
     for m in &f.notes {
+        if m == crate::hide::UNPAINTED { say("skin", Warning, m.clone(), "f.texture(tex.body(f)) for a human(), f.texture({\"its skin material\": tex.like(\"skin\")}) for another"); continue }
         say("file", Warning, m.clone(), "see to it where the file was made, if it matters");
     }
     crate::accept::sort(&mut out);

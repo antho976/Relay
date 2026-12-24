@@ -1,6 +1,6 @@
 //! Flesh and skin on a body, asked for in a line: `f.fat(...)`. Read here, made in [`crate::rig::human`].
 
-use crate::recipe::FigureRecipe;
+use crate::recipe::{FigureRecipe, Span};
 use crate::rig::human::fat::{Fat, Lobe, PLACES};
 use crate::starlib::*;
 use starlark::values::Heap;
@@ -34,7 +34,7 @@ pub(crate) fn without<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<S
     Ok(all)
 }
 
-pub(crate) fn fat<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<()> {
+pub(crate) fn fat<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: &Span) -> anyhow::Result<()> {
     let at = names(b, "at", "all", heap)?;
     let (much, sag) = (share(b, "much", 1., 2.)?, share(b, "sag", 0.5, 1.)?);
     let folds = match b.get("folds") { Some(_) => { let n = b.uint("folds", 2, 1)?; if n > 5 { anyhow::bail!("fat() `folds` is 1 to 5 rolls, not {n}") } Some(n) } None => None };
@@ -44,7 +44,7 @@ pub(crate) fn fat<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>) -> an
     let tall = match &f.human { Some(h) => h.height, None => anyhow::bail!("fat() lies on a human() body: call that first (on a grown body, more cap() and egg() are its flesh)") };
     let mut all = Vec::new();
     for at in at {
-        let mut one = Fat { at: at.clone(), much, sag, folds, lobe: None };
+        let mut one = Fat { at: at.clone(), much, sag, folds, lobe: None, span: span.clone() };
         if at != "all" && !PLACES.contains(&at.as_str()) {
             // A place on a bone has what no name has.
             if !at.contains([':', '@', '+']) && !f.bones.iter().any(|b| b.name == at) {
@@ -70,10 +70,14 @@ pub(crate) fn fat<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>) -> an
     Ok(())
 }
 
-/// `f.skin(...)`.
+/// `f.skin(...)`: one kind, or a list of them that share the rest.
 pub(crate) fn skin<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    if b.get("kind").is_none() { return skin_of(f, b, heap, span, None) }
+    names(b, "kind", "", heap)?.into_iter().try_for_each(|k| skin_of(f, b, heap, span.clone(), Some(k)))
+}
+
+fn skin_of<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span, kind: Option<String>) -> anyhow::Result<()> {
     use crate::hide::{is_one, places::WORDS, HideRecipe, KINDS};
-    let kind = b.get("kind").map(|_| b.string("kind", "")).transpose()?;
     if let Some(k) = &kind {
         if !KINDS.contains(&k.as_str()) {
             match nearest(k, &KINDS) {
@@ -155,10 +159,13 @@ pub(crate) fn ink<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span:
     Ok(())
 }
 
-/// `f.stain(...)`.
+/// `f.stain(...)`: one kind, or a list of them that share the rest.
 pub(crate) fn stain<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    names(b, "kind", "", heap)?.into_iter().try_for_each(|k| stain_of(f, b, heap, span.clone(), k))
+}
+
+fn stain_of<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span, kind: String) -> anyhow::Result<()> {
     use crate::hide::{places::WORDS, stain::{usual_place, StainRecipe, KINDS}};
-    let kind = b.string("kind", "")?;
     if !KINDS.contains(&kind.as_str()) {
         match nearest(&kind, &KINDS) {
             Some(n) => anyhow::bail!("stain() has no kind {kind:?}; did you mean {n:?}?"),

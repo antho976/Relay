@@ -24,7 +24,7 @@ world.castle(height=110, width, length, towers=28, roof=, on=rock, lit=0)   a wh
 world.aqueduct(length=120, height, arches, tiers, point=.5)   along x; root= metres its piers go on under the ground (towers and castles too)
   lit=.3: that share of the windows is "Light". Towers and castles are 20,000 to 400,000 triangles, for Nanite.
 world.house(kind="timber"|"stone"|"brick"|"plaster", width=5.6, depth=8, storeys=3, height=2.7, roof="slate"|"shingle"|"clay", front="gable"|"eaves", ridge, jetty,
-  lit=0, shop=False, age=.2)   a town house, every seed another: Plaster Beams Stone Mortar Brick Slate Wood (doors, shutters) Glass Lamp Iron Clay
+  lit=0, shop=False, age=.2 (.3 at most))   a town house, every seed another: Plaster Beams Stone Mortar Brick Slate Wood (doors, shutters) Glass Lamp Iron Clay
 world.pier("pier"|"pinnacle", height, width)   Carved (a pinnacle: Stone too)
 world.temple(height=8, width, length, columns=3, lights=4, roof=False)   steps, arches on piers, a back wall with a door of tracery
 world.paving(length=10, width, kind="rings"|"squares"|"flags", drains=1, slab=1.1, line, age=.35)   Stone, Inlay, Mortar, Drain; its top on z = 0

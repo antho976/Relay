@@ -196,25 +196,32 @@ pub fn draw(ask: &Ask) -> Result<Made, String> {
 }
 
 /// For a game's own shader, square pictures `one` wide at those steps of the air, `cols` beside each other: how much light
-/// gets to it, its own light hot and warm (the root of twice each), and how much of it is there. `on`: how much of it is
-/// left in a picture.
-pub(crate) fn numbers(ask: &Ask, steps: &[usize], cols: usize, one: usize, on: impl Fn(usize) -> f32) -> Vec<u8> {
+/// from the eye gets to it, its own light hot and warm (the root of twice each), and how much of it is there; and the same
+/// half as large: how much light gets to it from the right, from above, from the left and from behind, so that it has a
+/// shaded side wherever the game's sun stands. `on`: how much of it is left in a picture.
+pub(crate) fn numbers(ask: &Ask, steps: &[usize], cols: usize, one: usize, on: impl Fn(usize) -> f32) -> [Vec<u8>; 2] {
     let (win, _) = window(ask);
     let side = cols * one;
     let mut out = vec![0u8; side * steps.len().div_ceil(cols) * one * 4];
+    let mut sides = vec![0u8; out.len() / 4];
+    let byte = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
     // A game shows it larger than it is: places finer than two of its pixels are not seen.
     ask.plume((one * 2).div_ceil(3)).blow(steps, &[], |i, cloud, _| {
-        for (j, p) in look(&cloud, ask, on(i), win, [one; 2]).iter().enumerate() {
-            let t = 1. / p.there.max(1e-3);
-            let [r, up, back, l, down, front] = p.six.map(|s| s * t);
-            // Mostly from above, and from no side more than from the other: the game says where its light is.
-            let light = if p.there < 1e-3 { 0.6 } else { up * 0.40 + front * 0.19 + (r + l) * 0.15 + down * 0.06 + back * 0.05 };
+        let px = look(&cloud, ask, on(i), win, [one; 2]);
+        for (j, p) in px.iter().enumerate() {
+            let light = if p.there < 1e-3 { 0.6 } else { p.six[5] / p.there };
             let at = ((i / cols * one + j / one) * side + i % cols * one + j % one) * 4;
-            let four = [light, (p.fire[0] * 2.).sqrt(), (p.fire[1] * 2.).sqrt(), p.there];
-            out[at..at + 4].copy_from_slice(&four.map(|x| (x.clamp(0., 1.) * 255. + 0.5) as u8));
+            out[at..at + 4].copy_from_slice(&[light, (p.fire[0] * 2.).sqrt(), (p.fire[1] * 2.).sqrt(), p.there].map(byte));
+        }
+        let half = one / 2;
+        for j in 0..half * half {
+            let four = [0, 1, one, one + 1].map(|k| &px[j / half * 2 * one + j % half * 2 + k]);
+            let there: f32 = four.iter().map(|p| p.there).sum();
+            let at = ((i / cols * half + j / half) * side / 2 + i % cols * half + j % half) * 4;
+            sides[at..at + 4].copy_from_slice(&[0, 1, 3, 2].map(|k| byte(if there < 1e-3 { 0.5 } else { four.iter().map(|p| p.six[k]).sum::<f32>() / there })));
         }
     });
-    out
+    [out, sides]
 }
 
 /// How wide a square picture of a kind is, how high, and how far it goes under its source, in the air's own measure.
@@ -412,4 +419,25 @@ fn png(data: &[u8], size: [usize; 2]) -> Vec<u8> {
     e.set_compression(png::Compression::Balanced);
     e.write_header().and_then(|mut w| w.write_image_data(data)).expect("a picture written to memory");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_is_told_how_smoke_is_lit_from_each_side() {
+        let ask = Ask::read(&serde_json::json!({"kind": "smoke"})).unwrap();
+        let [film, sides] = numbers(&ask, &[20, 90], 2, 48, |_| 1.);
+        assert_eq!((film.len(), sides.len()), (96 * 48 * 4, 48 * 24 * 4));
+        // Of the second picture, where there is smoke: how much light gets there from a side, by its left and its right half.
+        let half = |k: usize, right: bool| {
+            let some: Vec<f32> = (0..24 * 24).filter(|i| (i % 24 >= 12) == right).filter_map(|i| {
+                let there = film[((i / 24 * 2) * 96 + 48 + i % 24 * 2) * 4 + 3];
+                (there > 40).then(|| sides[((i / 24) * 48 + 24 + i % 24) * 4 + k] as f32)
+            }).collect();
+            some.iter().sum::<f32>() / some.len().max(1) as f32
+        };
+        assert!(half(0, true) > half(0, false) + 10. && half(2, false) > half(2, true) + 10., "{:?}", [0, 1, 2, 3].map(|k| [half(k, false), half(k, true)]));
+    }
 }
