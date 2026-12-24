@@ -97,7 +97,8 @@ impl Hide {
         let withers = far;
         for w in p.trunk.windows(2).rev() { far = run(far, [place(w[1][0], w[1][1], 0.), place(w[0][0], w[0][1], 0.)], [0., 0.25, -0.75], up, [0.; 2]) }
         let rump = far;
-        for (leg, from, start) in [(&p.fore, 1, withers), (&p.hind, 0, rump - 0.2)] {
+        // One whose arms are its wings has no foreleg to be coloured as one.
+        for (leg, from, start) in [(&p.fore, 1, withers), (&p.hind, 0, rump - 0.2)].into_iter().skip(!p.arms() as usize) {
             let mut far = start;
             for (i, w) in leg[from..].windows(2).enumerate() {
                 let (a, b) = (place(w[0][0], w[0][1], w[0][2]), place(w[1][0], w[1][1], w[1][2]));
@@ -171,14 +172,48 @@ impl Hide {
     /// The hair at a place of the body as it was made, in metres, whose skin faces `n`.
     pub fn hair(&self, p: V3, n: V3) -> Hair {
         let q = mul(p, 1. / self.size);
-        Hair { way: self.lie(q, n).0, long: self.long(p), thick: self.thick(q) * self.size }
+        // In an ear it stands up from the root and across the hollow, off the skin; round its edge it is a fringe.
+        let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
+        Hair { way: self.way(q, n), long: self.long(p), thick: (self.thick(q) + 0.011 * ear * self.plan.fur.min(1.)) * self.size }
+    }
+
+    /// Which way a hair goes from a place in heights whose skin faces `n`.
+    pub fn way(&self, q: V3, n: V3) -> V3 {
+        let own = self.lie(q, n).0;
+        let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
+        if ear <= 0. { return own }
+        let ([along, across, _], side) = (self.head.ear_axes(), if q[0] < 0. { -1. } else { 1. });
+        let d = sub([q[0].abs(), q[1], q[2]], self.head.ear_root());
+        // From either edge toward the middle and up.
+        let to = sub(along, mul(across, 0.7 * (dot(d, across) / 0.03).clamp(-1., 1.)));
+        unit(add(mul(own, 1. - ear), mul([to[0] * side, to[1], to[2]], ear)))
     }
 
     fn thick(&self, q: V3) -> f32 { self.plan.coat_at(q, self.head.of_place(q)) }
 
     /// How long it is there, in metres. Hair lies: it is longer than its coat is thick, the more the shorter it is.
     pub fn long(&self, p: V3) -> f32 {
-        (self.thick(mul(p, 1. / self.size)) * 1.9 + 0.012 * self.plan.fur.min(1.)).max(0.004) * self.size
+        let q = mul(p, 1. / self.size);
+        // Short on a paw, or it is a mitten; and an ear has its own, that fills it.
+        let paw = self.plan.foot.toes().map_or(1., |[_, toe, _]| 0.42 + 0.58 * ease((q[2] - 1.8 * toe) / (3. * toe)));
+        let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.022 * self.head.in_ear(q) * self.plan.fur.min(1.) } else { 0. };
+        let long = ((self.thick(q) * 1.9 + 0.012 * self.plan.fur.min(1.) + ear) * paw).max(0.004);
+        // In the hollow of an ear it is no longer than what is baked: strips there would be holes with hair round them.
+        let hollow = if ear > 0. { ease((self.head.in_ear(q) - 0.25) / 0.3) } else { 0. };
+        (long + (long.min(0.033) - long) * hollow) * self.size
+    }
+
+    /// Between two toes of a paw: 1 in the furrow there, at a place in heights.
+    pub fn between(&self, q: V3) -> f32 {
+        let Foot::Paw { wide, toe, .. } = self.plan.foot else { return 0. };
+        if q[2] > 3.4 * toe { return 0. }
+        let (f, h) = (&self.plan.fore, &self.plan.hind);
+        [(f[4], f[5], 1.), (h[3], h[4], 0.94)].iter().map(|(k, t, w)| {
+            let (k, t) = (place(k[0], k[1], k[2]), place(t[0], t[1], t[2]));
+            let on = (k[1] - q[1]) / (k[1] - t[1]).max(1e-4);
+            let x = (q[0].abs() - k[0] - (t[0] - k[0]) * on.clamp(0., 1.)) / (wide * w * super::body::apart(on));
+            ease(1. - (x - x.round().clamp(-1., 1.)).abs() / 0.20) * ease((on - if self.plan.skull.ear_size[0] > 0. { 0.50 } else { 0.28 }) / 0.25) * ease((1.35 - on) / 0.2)
+        }).fold(0f32, f32::max)
     }
 
     /// The leather of the nose and the edges of the lips at a place in heights: 1 where they are bare.
@@ -192,7 +227,7 @@ impl Hide {
         // Down from the nose to the lip runs its cleft.
         let cleft = if t[1] > nt - 0.03 && t[2] < nu && t[2] > head.lips_at(t[1]) { ease((0.012 - t[0].abs()) / 0.006) } else { 0. };
         let nose = if nosed { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
-        let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - head.lips_at(t[1].clamp(head.corner(), 1.))).abs() - 0.008) / 0.016) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
+        let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - head.lips_at(t[1].clamp(head.corner(), 1.))).abs() - if nosed { 0.002 + 0.006 * ease((head.corner() + 0.20 - t[1]) / 0.20) } else { 0.008 }) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
         [nose, lips]
     }
 
@@ -221,7 +256,7 @@ impl Hide {
             let (i, t, off) = nearest(&mid[..n], q);
             if len(off) < pl.tail[i][2].max(pl.tail[i + 1][2]) * 1.6 {
                 let left = len(sub(mid[i + 1], mid[i])) * (1. - t) + mid[i + 1..].windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>();
-                let much = ease((i as f32 + t) / 0.35 - 0.1);
+                let much = 0.45 * ease((i as f32 + t) / 0.35 - 0.1);
                 let along = unit(sub(mid[i + 1], mid[i]));
                 return (much > 0.).then(|| Long { much, long: left * 1.04 * size, first: unit(add(mul(unit(off), 0.55), along)), stiff: 0.05 * size, gap: 0.004 * size, fall: [0., 0.05, -1.], tail: true });
             }
@@ -230,8 +265,10 @@ impl Hide {
         let t = self.head.of_place(q);
         if t[2] > 0. && t[0].abs() < 0.06 && (-0.005..0.09).contains(&t[1]) {
             let much = ease((0.06 - t[0].abs()) / 0.015) * ease((t[1] + 0.005) / 0.01) * ease((0.09 - t[1]) / 0.02);
-            return (much > 0.).then(|| Long { much, long: pl.mane * 0.95 * (1. - 5. * t[0].abs()) * size, first: unit(add(mul(self.head.ahead, 0.7), mul(self.head.up, 0.6))), stiff: 0.030 * size, gap: 0.007 * size, fall: unit([t[0] * 1.6, -0.16, -1.]), tail: false });
+            return (much > 0.).then(|| Long { much, long: pl.mane * 0.56 * (1. - 5. * t[0].abs()) * size, first: unit(add(mul(self.head.ahead, 0.7), mul(self.head.up, 0.6))), stiff: 0.030 * size, gap: 0.007 * size, fall: unit([t[0] * 1.6, -0.16, -1.]), tail: false });
         }
+        // None down the middle of its face.
+        if t[1] > 0.05 && t[2] > -0.5 { return None }
         let line = super::tufts::crest(pl, &self.head);
         let at: Vec<V3> = line.iter().map(|x| x.0).collect();
         let (i, t, off) = nearest(&at, q);
@@ -263,11 +300,13 @@ impl Hide {
         let pl = &self.plan;
         let small = |at: V3, r: f32, k: f32| k + (1. - k) * ease(len(sub(q, at)) / r - 0.35);
         let mut s = 1f32;
-        for (j, r) in pl.fore[1..5].iter().zip([0.16, 0.13, 0.11, 0.12]).chain(pl.hind.iter().zip([0.10, 0.15, 0.12, 0.12])) { s = s.min(small(place(j[0], j[1], j[2]), r, 0.42)) }
+        for (j, r) in pl.fore[1..if pl.arms() { 5 } else { 1 }].iter().zip([0.16, 0.13, 0.11, 0.12]).chain(pl.hind.iter().zip([0.10, 0.15, 0.12, 0.12])) { s = s.min(small(place(j[0], j[1], j[2]), r, 0.42)) }
         for t in &pl.tail { if len(sub(q, place(t[0], t[1], 0.))) < t[2] * 1.6 { s = s.min((t[2] / 0.10).clamp(0.25, 1.)) } }
         let h = self.head.of_place(q);
         s = s.min(0.34 + 0.66 * ease((0.05 - h[1]) / 0.55 + 0.2).max(if h[0] > 0.6 || h[2].abs() > 0.8 { 1. } else { 0. }));
-        s * 0.030 * self.size
+        // Broad plates down the middle of the back.
+        s *= 1. + 0.8 * ease(1. - q[0] / 0.055);
+        s * 0.0175 * self.size
     }
 }
 

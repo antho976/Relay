@@ -44,9 +44,10 @@ impl Coat {
     pub fn style(&self, s: Style) -> Style {
         let s = Style { comb: Comb::Down, apart: 0.86, wave: [0., 5.], cut: 99., ..s };
         if self.long {
-            return Style { long: 24., points: 22, clump: [0.40, 0.62], from: 0.12, loose: 0.55, wave: [0.25, 11.], untidy: 0.8, frizz: 0.10, fly: 0.05, stray: 0.9, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 42_000 }, wide: s.wide.max(48.), locks: [300, 8], ..s };
+            return Style { long: 24., points: 22, clump: [0.40, 0.62], from: 0.12, loose: 0.55, wave: [0.25, 11.], untidy: 0.8, frizz: 0.10, fly: 0.05, stray: 0.9, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 60_000 }, wide: s.wide.max(56.), locks: [340, 8], ..s };
         }
-        Style { long: 2.6, points: 9, clump: [0.42, 0.62], from: 0.18, loose: 0.16, frizz: 0.035, fly: 0.05, stray: 0.35, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 300_000 }, wide: s.wide * 1.55, locks: [7000, 5], ..s }
+        // As many on a bear as on a wolf, so thicker: they are to cover it.
+        Style { long: 2.6, points: 9, clump: [0.15, 0.30], from: 0.30, loose: 0.22, frizz: 0.035, fly: 0.05, stray: 0.35, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 300_000 }, wide: s.wide * 1.55 * (self.hide.size / 0.8).clamp(0.6, 1.8), locks: [7000, 5], ..s }
     }
 
     /// How much grows at a place, 0 to 1: nothing on the nose, the lips, the rims of the eyes and the soles.
@@ -76,19 +77,24 @@ impl Coat {
         let (long, high) = (own.long * self.times * (1. + 0.18 * chance(c.r.seed, i, 7)), own.thick * self.times.sqrt() * (0.85 + 0.45 * chance(c.r.seed, i, 8)).max(0.3));
         // Neighbours part from each other as the coat does where it is long.
         let stray = mul(drift(mul(seed.at, 1. / (4.5 * c.cm)), c.r.seed + 3), 0.10 + 0.30 * ease(own.thick / (0.04 * self.hide.size)));
+        // A coat as long as a lion's about its neck is too heavy to lie: it stands out from the skin, then falls.
+        let heavy = ease((own.thick / self.hide.size - 0.050) / 0.045);
+        let long = long * (1. + 0.75 * heavy);
         let step = long / N as f32;
         let mut p = seed.at;
         let mut path = vec![p];
         for k in 1..=N {
             let u = c.land.under(p);
-            let way = if self.r_way(c) != [0.; 3] { self.r_way(c) } else { self.hide.lie(mul(p, 1. / self.hide.size), u.up).0 };
-            let way = add(way, stray);
+            let way = if self.r_way(c) != [0.; 3] { self.r_way(c) } else { self.hide.way(mul(p, 1. / self.hide.size), u.up) };
+            let way = add(add(way, stray), [0., 0., -1.25 * heavy * k as f32 / N as f32]);
             let way = unit(sub(way, mul(u.up, dot(way, u.up))));
             p = add(p, mul(way, step));
             let u = c.land.under(p);
             let t = k as f32 / N as f32;
-            let to = high * t.powf(0.75);
+            let to = high * lerp([t.powf(0.75), 0., 0.], [1.30 * t.powf(0.45) * (1. - 0.30 * t), 0., 0.], heavy)[0];
             p = add(p, mul(u.up, (to - u.d).clamp(-step, step * 1.4)));
+            // What grows by the edge of a sole lies on the floor.
+            p[2] = p[2].max(0.08 * c.cm);
             path.push(p);
         }
         path

@@ -238,7 +238,8 @@ fn ground(f: &Figure, c: &Clip, rest: &[Trs], frames: &[Vec<Trs>], own: bool) ->
     // On the spot, planted feet all go back at one speed: the middle of what they do.
     let travel = if n > 0 { sub(frames[n - 1][0].t, frames[0][0].t) } else { [0.; 3] };
     // It is read off what touches: the stillest point of a sole goes slower than the ground does.
-    let on_spot = len(travel) < 0.05 * scale && touch.len() > 4;
+    // A small beast at a gallop has each foot down for two pictures of its round, no more.
+    let on_spot = len(travel) < 0.05 * scale && touch.len() > if c.looped { 2 } else { 4 };
     let turns = if on_spot && turned(c).abs() < 1. { round_way(&touch, n, scale) } else { 0. };
     let straight = |p: V3, v: [f32; 2]| [v[0] + turns * p[1], v[1] - turns * p[0]];
     if turns != 0. {

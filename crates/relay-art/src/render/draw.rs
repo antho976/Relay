@@ -134,7 +134,7 @@ impl Given {
         let xf = self.place(cell);
         let size = xf.determinant().abs().cbrt() as f32;
         let own = Given { figure: f.clone(), combed: None, ..self.clone() };
-        own.guides(clip, cell).iter().any(|(g, posed)| posed.points().iter().step_by(23).any(|p| eye.pixel(xf.point(*p), across) < HAIR_SHOWS * size * g.cm / 0.01))
+        own.guides(clip, cell).iter().any(|(g, posed)| { let shows = if g.varied { COAT_SHOWS } else { HAIR_SHOWS }; posed.points().iter().step_by(23).any(|p| eye.pixel(xf.point(*p), across) < shows * size * g.cm / 0.01) })
     }
 
     /// Whether it goes about by itself, as a whole.
@@ -177,12 +177,17 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: if g.varied && g.kind == "fur" { SKIN_DEEP } else { 1. - crate::groom::ease((g.style.long - 2.) / 18.) } }).collect();
     Comb::new(&tresses)
 }
 
 /// Metres of a pixel from which on the strips of a game show all there is to see of hair.
 const HAIR_SHOWS: f32 = 0.0012;
+/// The same for a coat all over a body, which is nearly all there is to see of a beast.
+const COAT_SHOWS: f32 = 0.006;
+/// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a
+/// head's, so each has to be darker than even a brow's for the whole to be seen in the colour it was painted.
+const SKIN_DEEP: f32 = 2.4;
 
 /// How much of a pixel a strand is to be half as thick as, at least.
 const FINEST: f32 = 0.2;
