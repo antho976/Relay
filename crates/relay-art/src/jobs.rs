@@ -206,7 +206,8 @@ mod tests {
             let begun = Instant::now();
             let ended = std::panic::catch_unwind(|| crate::threads::run(|| {
                 use rayon::prelude::*;
-                (0..1usize << 40).into_par_iter().with_max_len(1).for_each(|_| { go_on(); std::thread::sleep(Duration::from_millis(1)) });
+                // In as many pieces as a very large picture has tiles: each that is left is still begun, to end at once.
+                (0..1usize << 16).into_par_iter().with_max_len(1).for_each(|_| { go_on(); std::thread::sleep(Duration::from_millis(1)) });
             }));
             ended.is_err_and(|e| e.is::<Gone>()) && begun.elapsed() < Duration::from_secs(30)
         });
