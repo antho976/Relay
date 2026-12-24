@@ -70,6 +70,16 @@ impl<'v> StarlarkValue<'v> for AssetHandle {
     fn get_attr(&self, attribute: &str, heap: Heap<'v>) -> Option<Value<'v>> {
         (attribute == "name").then(|| heap.alloc(self.name.as_str()))
     }
+
+    // So that one can be a key: `{oak: 3, pine: 1}`.
+    fn write_hash(&self, hasher: &mut starlark::collections::StarlarkHasher) -> starlark::Result<()> {
+        std::hash::Hash::hash(&self.name, hasher);
+        Ok(())
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other.downcast_ref::<AssetHandle>().is_some_and(|o| o.name == self.name))
+    }
 }
 
 /// A transform, from `xf(at, rot)`.
@@ -712,6 +722,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             r.warnings.push(Warning { at: span.clone(), message: format!("{} has collide=\"boxes\" but no hull() boxes, so it gets no collision", h.name), fix: "add a.hull(size, at) before done(), or use collide=\"hull\"".into() });
         }
         let asset = &mut r.assets[h.index];
+        let d = if b.get("ao").is_none() { Done { ao: asset.parts.iter().map(|p| crate::world::shade(&p.shape)).fold(d.ao, f64::max), ..d } } else { d };
         if asset.parts.is_empty() {
             r.warnings.push(Warning { at: here(eval, &s.file), message: format!("{} has no parts", h.name), fix: "add shapes before done()".into() });
         }
@@ -800,7 +811,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             anyhow::bail!("an asset name is a file name: letters, digits and _ ({name:?})");
         }
-        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), span });
+        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), scenic: false, span });
         Ok(AssetHandle { index: r.assets.len() - 1, name: name.to_string() })
     }
 

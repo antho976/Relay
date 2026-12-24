@@ -587,6 +587,11 @@ impl Stir {
         Stir { side: N, v }
     }
 
+    /// Its cells, 32 a side.
+    pub fn cells(&self) -> &[Cell] {
+        &self.v
+    }
+
     #[inline(always)]
     pub fn at(&self, p: [f32; 3]) -> [f32; 3] {
         // A box of a power of two repeats by its last bits; first moved up, so that there is no less than 0.

@@ -100,8 +100,8 @@ impl Sway {
         feed_mesh(&mut h, &self.wall.mesh);
         feed_skin(&mut h, &self.wall.skin);
         match &self.kind {
-            Kind::Sheet { fabric, sheet, whole, thick, with, free, place, round, open, size } => {
-                h.update(format!("{fabric:?} {round} {open}").as_bytes());
+            Kind::Sheet { fabric, sheet, whole, thick, with, free, place, round, open, size, folded } => {
+                h.update(format!("{fabric:?} {round} {open} {folded}").as_bytes());
                 feed_mesh(&mut h, &sheet.mesh);
                 feed_skin(&mut h, &sheet.skin);
                 feed_mesh(&mut h, whole);
@@ -169,6 +169,8 @@ pub enum Kind {
         open: bool,
         /// How long it hangs and how far round it is.
         size: [f32; 2],
+        /// It is sewn in folds that go along with the sheet: layers over one place of it all alike.
+        folded: bool,
     },
     /// Hair, a strap, a tail: points along its middle, from where it is held, and how thick it is there.
     Rope { nodes: Vec<V3>, thick: Vec<f32>, holder: u16 },
@@ -434,8 +436,33 @@ fn opened(mut place: Vec<[f32; 2]>, tris: &[[u32; 3]], free: &[f32]) -> (Vec<[f3
     (place, !shut)
 }
 
+/// Whether it goes as a garment does, round the body and free from the hips down; what was sewn on a line
+/// anywhere else hangs from that.
+pub fn falls(s: &crate::cloth::Sewn, f: &Figure) -> bool {
+    let Some(r) = &s.ride else { return true };
+    let few = few(s, r);
+    let top = r.held.iter().map(|v| r.at[*v as usize][2]).fold(f32::MIN, f32::max);
+    let low = r.at.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+    let (from, middle) = hips(&few, f);
+    let mid = r.held.iter().map(|v| r.at[*v as usize][0]).sum::<f32>() / r.held.len().max(1) as f32;
+    r.round && !r.arm && (mid - middle[0]).abs() < 0.03 && top > from - 0.02 && from - low > (ABOVE + 0.08) * big(f)
+}
+
+/// Cloth sewn in folds as the sheet they stand on, and those folds on it: the sheet's points are few enough as they are.
+fn few(s: &crate::cloth::Sewn, r: &crate::cloth::sew::Ride) -> crate::cloth::Sewn {
+    crate::cloth::Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: s.fabric, t: s.t, ..Default::default() }
+}
+
+fn folds(s: &crate::cloth::Sewn, r: &crate::cloth::sew::Ride) -> (Even, Mesh) {
+    let even = Even { kept: (0..r.at.len() as u32).collect(), tris: r.tris.clone(), with: r.with() };
+    (even, Mesh::from_triangles(s.points.iter().map(|p| p.0).collect(), &s.tris))
+}
+
 /// A garment, by the sheet it fell as and its points' weights. What is under the hips swings.
 pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Sewn, w: &[Vec<(u16, f32)>], (under, still): (&Figure, &Figure), f: &Figure) -> Result<Sway, String> {
+    let is = sewn.ride.is_some();
+    let (own, folded) = sewn.ride.as_ref().map(|r| (few(sewn, r), folds(sewn, r))).unzip();
+    let sewn = own.as_ref().unwrap_or(sewn);
     let at: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let (from, middle) = hips(sewn, f);
     if ["trousers", "shorts"].contains(&name) {
@@ -446,8 +473,7 @@ pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Se
     if deep < (ABOVE + 0.08) * k {
         return Err(format!("the {name} ends at the hips: nothing of it hangs free to swing"));
     }
-    let Even { kept, tris, with } = even(&at, &sewn.tris, STEP * k);
-    let whole = Mesh::from_triangles(at.clone(), &sewn.tris);
+    let (Even { kept, tris, with }, whole) = match folded { Some(x) => x, None => (even(&at, &sewn.tris, STEP * k), Mesh::from_triangles(at.clone(), &sewn.tris)) };
     let pts: Vec<V3> = kept.iter().map(|v| at[*v as usize]).collect();
     let free: Vec<f32> = kept.iter().map(|v| if sewn.points[*v as usize].1 { 0. } else { { let d = (from - at[*v as usize][2]).max(0.); if d <= 0. { 0. } else { 1e-4 + (d - ABOVE * k + 0.02 * k).max(0.) * 0.8 * swing.amount as f32 } } }).collect();
     let place: Vec<[f32; 2]> = pts.iter().map(|p| [((p[0] - middle[0]).atan2(middle[1] - p[1]) / std::f32::consts::TAU).rem_euclid(1.), ((from - p[2]) / deep).clamp(0., 1.)]).collect();
@@ -474,17 +500,19 @@ pub fn garment(name: &str, swing: Swing, fabric: Fabric, sewn: &crate::cloth::Se
         hang_on(all, 4)
     }).collect();
     let reach: Vec<(V3, f32)> = pts.iter().copied().zip(free.iter().copied()).collect();
-    Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: sewn.t, with, free, place, round: true, open, size: [deep, wide.0 / wide.1.max(1.) * std::f32::consts::TAU] }, wall: wall(if still.mesh.faces() > 0 { still } else { under }, f, true, &reach) })
+    Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: sewn.t, with, free, place, round: true, open, size: [deep, wide.0 / wide.1.max(1.) * std::f32::consts::TAU], folded: is }, wall: wall(if still.mesh.faces() > 0 { still } else { under }, f, true, &reach) })
 }
 
 /// A cloth held at its pins by a bone, or by the body under them: a cape, a banner, an apron.
 pub fn hung(name: &str, swing: Swing, fabric: Fabric, p: &crate::cloth::Sewn, w: &[Vec<(u16, f32)>], under: &Figure, f: &Figure) -> Result<Sway, String> {
+    let is = p.ride.is_some();
+    let (own, folded) = p.ride.as_ref().map(|r| (few(p, r), folds(p, r))).unzip();
+    let p = own.as_ref().unwrap_or(p);
     let at: Vec<V3> = p.points.iter().map(|p| p.0).collect();
     if p.held.is_empty() {
         return Err("cloth swings from where it is pinned: give it pin=\"top\"".into());
     }
-    let Even { mut kept, tris, with } = even(&at, &p.tris, STEP * big(f));
-    let whole = Mesh::from_triangles(at.clone(), &p.tris);
+    let (Even { mut kept, tris, with }, whole) = match folded { Some(x) => x, None => (even(&at, &p.tris, STEP * big(f)), Mesh::from_triangles(at.clone(), &p.tris)) };
     // Where it is held stays held: the nearest that were kept.
     let mut held: Vec<usize> = p.held.iter().filter_map(|h| (0..kept.len()).min_by(|a, b| len(sub(at[kept[*a] as usize], at[*h as usize])).total_cmp(&len(sub(at[kept[*b] as usize], at[*h as usize]))))).collect();
     held.sort_unstable();
@@ -519,7 +547,7 @@ pub fn hung(name: &str, swing: Swing, fabric: Fabric, p: &crate::cloth::Sewn, w:
     }
     let skin = kept.iter().map(|v| hang(w[*v as usize].clone())).collect();
     let reach: Vec<(V3, f32)> = pts.iter().copied().zip(free.iter().copied()).collect();
-    Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: p.t, with, free, place, round: false, open: true, size: [long, if len(across) < 0.02 { 0. } else { broad.1 - broad.0 }] }, wall: wall(under, f, false, &reach) })
+    Ok(Sway { name: name.into(), swing, kind: Kind::Sheet { fabric, sheet: Box::new(Figure { mesh: Mesh::from_triangles(pts, &tris), skin, ..Default::default() }), whole, thick: p.t, with, free, place, round: false, open: true, size: [long, if len(across) < 0.02 { 0. } else { broad.1 - broad.0 }], folded: is }, wall: wall(under, f, false, &reach) })
 }
 
 /// Anything else that hangs from a bone: its middle, from where it is nearest to that bone or `from`.
@@ -1299,7 +1327,7 @@ fn weighed(f: &Figure, sheet: &Figure, free: &[f32], place: &[[f32; 2]], [round,
 
 /// The bones of a sheet that was weighed, moved through every clip.
 fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Arc<Run>]) -> Boned {
-    let Kind::Sheet { sheet, whole, with, free, place, open, .. } = &s.kind else { unreachable!("only a sheet") };
+    let Kind::Sheet { sheet, whole, with, free, place, open, folded, .. } = &s.kind else { unreachable!("only a sheet") };
     let (wall, open) = (&s.wall, *open);
     let Weighed { fit, n, col, holder, new, .. } = w;
     let rest = &sheet.mesh.positions[..];
@@ -1340,7 +1368,7 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Arc<Run>]) -> Boned {
     // Evened out over it: by the few points it was moved by it would go in steps.
     let beside = super::dress::round(&whole.tris().collect::<Vec<_>>(), whole.vertices());
     let keep: Vec<f32> = with.iter().map(|w| if w.iter().all(|(k, _)| free[*k as usize] > 0.) { 0.1 } else { 1e6 }).collect();
-    let fine = super::dress::held(&beside, all(&|k| fit.w[k].clone()), &keep, 6).into_iter().map(super::dress::four).collect();
+    let fine = super::dress::held(&beside, all(&|k| fit.w[k].clone()), &keep, if *folded { 0 } else { 6 }).into_iter().map(super::dress::four).collect();
     let full = Fitted { middle: Vec::new(), above: Vec::new(), w: fine, body };
     let new: Vec<f32> = with.iter().map(|w| w.iter().map(|(k, x)| x * new[*k as usize]).sum::<f32>().min(1.)).collect();
     let every = &whole.positions[..];

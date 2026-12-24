@@ -32,7 +32,7 @@ const RULES: Rules = Rules { depth: 16, caustics: false, clamp: 1e6, world: fals
 fn film(things: &[(&Mesh, Material, Vec<Xf>)], lights: Vec<Light>, world: World, tilt: f32, samples: u32, clean: bool) -> Film {
     let mats: Vec<[Material; 1]> = things.iter().map(|t| [t.1.clone().ready()]).collect();
     let many = things.iter().map(|t| t.2.len()).max().unwrap();
-    let list: Vec<Vec<Thing>> = (0..many).map(|k| things.iter().zip(&mats).map(|(t, m)| Thing { mesh: t.0, mats: m, xf: t.2[k.min(t.2.len() - 1)], seen: true, subject: true }).collect()).collect();
+    let list: Vec<Vec<Thing>> = (0..many).map(|k| things.iter().zip(&mats).map(|(t, m)| Thing { mesh: t.0, mats: m, xf: t.2[k.min(t.2.len() - 1)], seen: true, subject: true, many: &[] }).collect()).collect();
     let scene = Scene::over(&list.iter().map(|l| &l[..]).collect::<Vec<_>>(), 1e-6, lights, world.into(), None);
     assert_eq!(scene.moves(), many > 1);
     let size = [SIZE as u32; 2];

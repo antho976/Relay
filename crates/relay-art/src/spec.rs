@@ -41,12 +41,12 @@ Topics, each read before that kind of work: art_spec("textures") painted maps in
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("modelling") rope, chain,
 sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
-characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
+characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds; art_spec("sewing") pleats, ruffles, tiers, puffed sleeves, trims;
 art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("moving") slopes, stairs, climbing, water, air; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, render, atmosphere, effects, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -131,6 +131,24 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
   Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
   cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
+  weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with
+  creases under them: belly waist chest back chins jowls neck hump shoulders arms forearms seat hips thighs knees ankles cheeks brow,
+  a list of them, or one lobe at "spine_04:.5@140" (wide and drop in metres). much 0 to 2, folds: how many rolls. Its arms keep off it in clips.
+f.skin(age=62)     what a skin has on it, painted by texture(): human() has pores, lines and veins of its age unasked; pores wrinkles
+  veins (1 is usual) turn them. More, one a call: f.skin("warts", at="back", much=.5). Many over a place: freckles moles spots warts pits
+  boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One at a place: scar cut stitches (long=.07,
+  turn=degrees from across), drawn (skin pulled tight round a hole size= wide). size, reach, long in metres. at: a word (hands knees brow
+  cheeks neck back belly ... all) or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
+f.stain("blood", at=["face", "chest"], much=.6)     what lies on it, skin and clothes, one call over another: blood spatter runs smear soaked
+  wet sweat mud grime dust; dead: the skin itself grey, marbled and waxy. Places as skin()'s, reach= round one on a bone. dry=.35 from 0 fresh
+  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone.
+Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
+  put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn):
+  f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
+    turn=90 stands it up; long bend uneven missing rows=1 are its teeth, tongue=metres, drawn=.6 how creased the skin round it is
+  f.eye("spine_03:.9@70", size=.05, open=.75, sunk=.35, both=False)     with lids
+  f.horn("head:.6@40", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; bend 300 is a ring; turn: where
+    it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row; at="hands" or "feet" one on every finger or toe
 f.hair("short", long=1, thick=1, beard=0, seed=1)     crop short swept curly bob long bun ponytail mohawk bald
 f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
 f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
@@ -365,7 +383,7 @@ art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": 
 /// Pictures on a model, by code.
 const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.
 
-a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(); f.texture(...) on a Figure
+a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # before .done(); f.texture(...) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
   Every painted material becomes one, M_<Asset>, with one set of pictures. Those not named stay as they were.
   size 256 to 4096; left out, a sculpted prop's is chosen by how much of it there is. What is sculpted is baked by itself. light=True: leaves the bevels off the mesh and bakes them (a figure: bakes the skin before
@@ -383,9 +401,11 @@ tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, ro
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
-  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick lies in level rows round
+  corners, towers and domes, 7.5 cm a row (scale=.5 on something small).
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
-  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone, rust on
+  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
+  anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
   iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: keep their masks small and broken
   up, a wide soft one buries the grain. seed= for each of several alike.
 tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
@@ -393,15 +413,24 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
   teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`; top=False:
   a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
-Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha)   alpha: 0 cuts a hole
+Close up: each ready material lays a fine tile of its own over its pictures (scratches, pores, threads in true size, along the
+  grain, each coat its own), here and in Unreal, gone from some 5 m off. So a thing seen at arm's length needs no more than some
+  1000 to 2000 pixels a metre. grain= on a.texture: 0 or False none, up to 3 stronger. A coat of yours leaves the one under it, or names its own:
+  tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"). They are
+  oak finewood pine weathered endgrain bark brushed polished forged cast tarnish rust verdigris leather suede
+  linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
+  granite marble slate concrete plaster brick earth clay snow paint plastic rubber wax glaze dirt
+Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole
   glow is a colour too; in patches, hot coals: tex.layer(glow="#ff6a1a", mask=n("cells", .03, seed=2).step(.5, .8)), or a tex.ramp
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
-  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
+  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was. level=.014: what is under it lies as even as
+  what is 14 mm round it, hollows filled: water, wax, thick varnish (with grain="none" and rough=.05).
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
   tex.noise(kind, size, rough, warp=0, stretch=1, octaves, seed=1, share=.5)  0 to 1, size in metres of its largest feature
-    smooth fbm ridge cells cracks spots grit crystals | fibres wood rings knots (run along each part's grain) end (its sawn
+    smooth fbm ridge cells cracks spots grit crystals veins | fibres wood rings knots (run along each part's grain) end (its sawn
     ends) | scratches weave warp knit |
-    bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
+    bricks (metres in from the joint; level rows round the part; stretch = length, shift = row offset, -1 random) brick (a number for each); veins are 1 in
+    their middle: .step(.9, .98) is a thin line, warp= folds them
     rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8, bent and folded) fbm and ridge go down to the
     pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
     grit: .5 with grains strewn in it, .step(.58, .85) the light ones, .step(.42, .18) the dark.
@@ -482,6 +511,7 @@ relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth
           lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
 Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
 caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
+The graphics card draws it where one can follow rays, the processor else: drawn_by in the answer says which, and why. gpu=False: the processor.
 
 The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
 subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
@@ -533,6 +563,32 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   morph targets that the clip plays by itself: leave them to it.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
+/// Cloth sewn in folds, and what is sewn on.
+const SEWING: &str = r#"Pleats, gathers, ruffles, tiers, puffed sleeves. Not dropped but folded as cut: a third of a second each, no fold through another.
+cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; along="hips" "bust" "thigh:.3" ..: from there
+cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
+garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
+cloth.puff(on=f, to="upperarm:.62")   a puffed sleeve from the armhole to there, gathered at both ends; bulge= how far it stands off, m
+cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next
+cloth.band(along, h=.03, on=f)        a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+All take:
+  folds   gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
+  full=2  cloth to its line's length   wide=  one fold, m   sewn=  how far down pleats are stitched shut   uneven=0..1
+  flare=  wider by this a metre down   stand=  degrees it stands off its line at first (a ruffle 35, a ruff 90)   out=  m off the body   up=True  goes up
+  cut="straight"|"points"|"scallops", points=8 round, deep=.1   tiers=3, lap=.3   train=.5  longer behind   slant=.3  longer at its left
+  band=.03  a flat band over its seam   head=.01  a gathered edge standing past it   fabric= t= seed= as cloth.* (art_spec("cloth"))
+Put on with f.add(piece, mat); swing=1 for skirts and drapes. Each lies on what was put on before it.
+Sewn on, for any of these and cloth.wear; add each beside its cloth, in its own material:
+  c.row("star4", "hem", size=.03, up=.012)   flat shapes that go over the folds: one for each pleat, else n= or every=
+     star4 petal leaf scale drop disc star diamond heart cross shield chevron .., an outline [(x, y), ..] from -1 to 1,
+     or a solid (a stud, a bead, a tassel): its z out of the cloth, its y up it
+  c.ribbon("hem", w=.012, up=.006)   c.cord("hem", .003) piping   edges: hem band (a skirt's) neck cuff waist front
+```
+s = cloth.skirt(.42, on=f)
+f.add(s, "Red", swing=1); f.add(s.row("star4", size=.04, up=.03), "White"); f.add(s.ribbon(w=.006), "White")
+f.add(cloth.puff(on=f), "Satin"); f.add(cloth.frill("upperarm:.62", h=.04, on=f, band=.02), "Red")
+```"#;
+
 pub fn topic(name: &str) -> Option<&'static str> {
     Some(match name {
         "" | "core" => CORE,
@@ -575,6 +631,7 @@ of: the model, clip, garment or bone, when that check fails in several places. u
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
         "textures" => TEXTURES,
         "cloth" => CLOTH,
+        "sewing" | "dressmaking" | "pleats" | "ruffles" => SEWING,
         "physics" => crate::physics::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
@@ -583,6 +640,10 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "render" => RENDER,
         "review" => crate::review::topic::REVIEW,
         "materials" | "material" => crate::tex::stuff::SPEC,
+        "covers" | "cover" => crate::tex::cover::SPEC,
+        "water" | "falls" | "streams" => crate::tex::water::SPEC,
+        "places" | "place" | "scene" | "scenery" => crate::place::SPEC,
+        "sky" | "skies" | "air" | "clouds" => crate::render::sky::SPEC,
         "atmosphere" | "smoke" | "fire" => crate::render::mood::SPEC,
         "effects" | "effect" | "orb" | "beam" | "lightning" => crate::fx::SPEC,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding

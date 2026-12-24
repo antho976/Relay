@@ -40,7 +40,7 @@ fn slab(r: f32, z: f32) -> Mesh {
 
 fn film(things: &[(&Mesh, Material)], lights: Vec<Light>, world: World, catch: Option<Catch>, view: &View, see_world: bool, samples: u32) -> Film {
     let mats: Vec<[Material; 1]> = things.iter().map(|t| [t.1.clone().ready()]).collect();
-    let list: Vec<Thing> = things.iter().zip(&mats).map(|(t, m)| Thing { mesh: t.0, mats: m, xf: Xf::IDENTITY, seen: true, subject: true }).collect();
+    let list: Vec<Thing> = things.iter().zip(&mats).map(|(t, m)| Thing { mesh: t.0, mats: m, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }).collect();
     let scene = Scene::new(&list, lights, world.into(), catch);
     let eye = view.fit([48, 48], things[0].0.positions.iter().copied(), [0.; 3], 1.5);
     let rules = Rules { depth: 64, caustics: false, clamp: 1e6, world: see_world, behind: [0.5; 3] };
@@ -57,7 +57,7 @@ fn still(size: [u32; 2], samples: u32, noise: f32, shared: bool, clean: bool, ro
         [Material { color: [0.8, 0.3, 0.2], rough: 0.4, ..Default::default() }.ready()],
         [Material { glass: 1., rough: 0., color: [1.; 3], ..Default::default() }.ready()],
     ];
-    let list: Vec<Thing> = [&paper, &solid, &glass].into_iter().zip(&mats).map(|(m, k)| Thing { mesh: m, mats: k, xf: Xf::IDENTITY, seen: true, subject: true }).collect();
+    let list: Vec<Thing> = [&paper, &solid, &glass].into_iter().zip(&mats).map(|(m, k)| Thing { mesh: m, mats: k, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }).collect();
     let lights = vec![Light::area([3., -3., 4.], [0.; 3], [1.5; 2], false, [500.; 3]), Light::ball([-3., -2., 2.], 0.05, [60.; 3])];
     let mut scene = Scene::new(&list, lights, World::even([0.5; 3]).into(), None);
     let eye = View { tilt: 20., ..Default::default() }.fit(size, solid.positions.iter().chain(glass.positions.iter()).copied(), [0.; 3], 2.);
@@ -192,7 +192,7 @@ fn light_shared_between_pixels_is_neither_made_nor_lost() {
     let (floor, b) = (slab(3., -1.), ball());
     let white = || [Material { color: [1.; 3], shine: 0., ..Default::default() }.ready()];
     let (m, k) = (white(), white());
-    let list = [Thing { mesh: &floor, mats: &m, xf: Xf::IDENTITY, seen: true, subject: true }, Thing { mesh: &b, mats: &k, xf: Xf::IDENTITY, seen: true, subject: true }];
+    let list = [Thing { mesh: &floor, mats: &m, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }, Thing { mesh: &b, mats: &k, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
     let mut scene = Scene::new(&list, Vec::new(), World::even([1.; 3]).into(), None);
     let eye = View { tilt: 30., ..Default::default() }.fit([128, 128], b.positions.iter().copied(), [0.; 3], 1.5);
     let rules = Rules { depth: 64, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] };
@@ -359,6 +359,36 @@ fn open(b: &[u8]) -> (usize, usize, Vec<u8>) {
     let mut b = vec![0; r.output_buffer_size().unwrap()];
     let i = r.next_frame(&mut b).unwrap();
     (i.width as usize, i.color_type.samples(), b)
+}
+
+/// Every kind of answer the call has, by the graphics card and by the processor: skipped where there is no such card.
+#[test]
+fn a_call_brings_the_same_by_the_card() {
+    let t = Tree::new("card", RECIPE);
+    let s = Service::new(Default::default());
+    for ((what, ask), clean) in [
+        ("whole", json!({"name": "Hero", "samples": 64})),
+        ("part", json!({"name": "Hero", "samples": 64, "crop": [24, 32, 40, 48], "zoom": 2})),
+        ("lens", json!({"name": "Hero", "samples": 64, "camera": {"lens": 50, "fstop": 0.5}})),
+        ("sheet", json!({"name": "Round", "samples": 64})),
+        ("sprite", json!({"name": "Round", "samples": 64, "relief": true})),
+    ].into_iter().flat_map(|a| [(a.clone(), true), (a, false)]).map(|((w, mut a), clean)| { a["denoise"] = json!(clean); ((w, a), clean) }) {
+        let by = |gpu: bool| { let mut v = ask.clone(); v["gpu"] = json!(gpu); v["out"] = json!(format!("art/{what}{gpu}.png")); t.call(&s, v) };
+        let (card, hand) = (by(true), by(false));
+        assert!(card["ok"] == true && hand["ok"] == true, "{what}: {card} {hand}");
+        assert_eq!(hand["drawn_by"], "processor", "{what}");
+        if card["drawn_by"] != "graphics card" {
+            eprintln!("skipped: {}", card["drawn_by"]);
+            return;
+        }
+        for file in ["path", "glow", "normal", "depth"].into_iter().filter(|f| !hand[f].is_null()) {
+            let ((_, _, a), (_, _, b)) = (open(&t.read(&card[file])), open(&t.read(&hand[file])));
+            let (off, most) = a.iter().zip(&b).fold((0u64, 0), |(s, m), (a, b)| (s + a.abs_diff(*b) as u64, m.max(a.abs_diff(*b))));
+            // The card's cleaner does not know fine work yet (`Film::graven`): 0.1 for it too once it does.
+            let may = if clean { 0.8 } else { 0.1 };
+            assert!(a.len() == b.len() && off as f64 <= a.len() as f64 * may, "{what}, cleaned {clean}, {file}: {} of 255 off, {most} at most", off as f64 / a.len() as f64);
+        }
+    }
 }
 
 #[test]

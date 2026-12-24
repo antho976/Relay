@@ -325,7 +325,7 @@ impl Sky {
     }
 }
 
-fn way_of(u: f32, v: f32) -> V3 {
+pub(super) fn way_of(u: f32, v: f32) -> V3 {
     let ((sp, cp), (st, ct)) = ((u * TAU).sin_cos(), (v * PI).sin_cos());
     [-sp * st, -cp * st, ct]
 }
@@ -366,6 +366,13 @@ impl World {
         }
         cols.iter_mut().for_each(|x| *x /= sum as f32);
         World { wide, high, px, rows, cols, mean: (all / area.max(1e-9)) as f32, turn: 0., even: None }
+    }
+
+    /// Its size, its light and the running sums over that, how bright it is and how far it is turned.
+    #[cfg(feature = "gpu")]
+    #[allow(clippy::type_complexity)]
+    pub(super) fn parts(&self) -> ([usize; 2], &[V3], &[f32], &[f32], f32, f32) {
+        ([self.wide, self.high], &self.px, &self.rows, &self.cols, self.mean, self.turn)
     }
 
     /// Turned round Z, and its light made `by` as much.
@@ -537,6 +544,12 @@ impl Group {
     /// Its glowing triangles go about: as far as any corner `at` gives for one ever gets, it may light what is there.
     pub(super) fn reaches(&mut self, at: impl Fn(&Lit) -> Vec<V3>) {
         self.reach = self.tris.iter().flat_map(at).map(|c| len(sub(c, self.mid))).fold(self.reach, f32::max);
+    }
+
+    /// The running sums of its triangles' sizes, its middle, and how far it reaches.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (&[f32], V3, f32) {
+        (&self.sums, self.mid, self.reach)
     }
 
     /// How much light it gives altogether.

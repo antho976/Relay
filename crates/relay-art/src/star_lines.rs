@@ -233,6 +233,11 @@ const SETS: &[(&str, &[&str])] = &[
     ("head", &["hood", "crown", "ears", "cheeks"]),
 ];
 
+/// Whether there is a seam of this name that goes right round the body or a limb.
+pub fn is_ring(name: &str) -> bool {
+    SEAMS.iter().any(|s| s.0 == name && s.1.iter().all(|s| matches!(s, Ring(..))))
+}
+
 pub fn names() -> String {
     let all = |v: Vec<&str>| v.join(", ");
     format!("{}; or sets of them: {}", all(SEAMS.iter().map(|s| s.0).collect()), all(SETS.iter().map(|s| s.0).collect()))
