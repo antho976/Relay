@@ -19,6 +19,9 @@ impl Draw {
 
     fn door() -> Draw { Draw { half: 0.5, clips: vec![], picture: 0, bones: vec![], hulls: 1, slots: vec!["Oak"], rough: 1., skinned: false, faces: vec![], tail: 0, socket: false, stuffs: vec![] } }
 
+    /// A chest painted by relay-art: its material names the picture of its fine tiles where no other tool looks.
+    fn chest() -> Draw { Draw { picture: 120, slots: vec!["M_Chest"], stuffs: vec![json!({"name": "M_Chest", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 2}}, "normalTexture": {"index": 1}, "extras": {"relay_grain": {"texture": 3, "metres": 0.75, "strength": 1.5, "library": 1}}})], ..Draw::door() } }
+
     /// A lamp of materials that are more than a surface, written as relay-art writes them.
     fn lamp() -> Draw {
         let one = |name: &str, color: [f64; 4], more: Value, own: Value| {
@@ -143,6 +146,11 @@ impl Draw {
             doc["materials"][0] = json!({"name": self.slots[0], "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 2}, "roughnessFactor": self.rough}, "normalTexture": {"index": 1}, "occlusionTexture": {"index": 2}});
         }
         if !self.stuffs.is_empty() { doc["materials"] = json!(self.stuffs); }
+        if self.stuffs.iter().any(|one| one["extras"]["relay_grain"].is_object()) {
+            let pictures: Vec<usize> = (0..4).map(|n| put(&self.png(n), &mut views)).collect();
+            doc["images"] = json!(["T_Chest_BC", "T_Chest_N", "T_Chest_ORM", "T_Chest_Grain"].iter().zip(&pictures).map(|(name, view)| json!({"name": name, "mimeType": "image/png", "bufferView": view})).collect::<Vec<_>>());
+            doc["textures"] = json!([{"source": 0}, {"source": 1}, {"source": 2}, {"source": 3}]);
+        }
         doc["bufferViews"] = json!(views);
         doc["accessors"] = json!(accessors);
         while !bytes.len().is_multiple_of(4) { bytes.push(0); }
@@ -154,6 +162,40 @@ impl Draw {
         for (kind, chunk) in [(b"JSON", &text), (b"BIN\0", &bytes)] { out.extend((chunk.len() as u32).to_le_bytes()); out.extend(kind); out.extend(chunk); }
         out
     }
+}
+
+/// Two layers of 4 by 4 pixels with their smaller copies, as a `.dds` the engine reads as an array.
+fn tiles_of_two() -> Vec<u8> {
+    let mut out = b"DDS ".to_vec();
+    let mut head = [0_u32; 36];
+    (head[0], head[1], head[2], head[3], head[4], head[6]) = (124, 0x2_100F, 4, 4, 16, 3);
+    (head[18], head[19], head[20], head[26]) = (32, 4, u32::from_le_bytes(*b"DX10"), 0x40_1008);
+    // RGBA8, two dimensions, no cube, two layers.
+    (head[31], head[32], head[33], head[34]) = (28, 3, 0, 2);
+    head.iter().for_each(|word| out.extend(word.to_le_bytes()));
+    out.extend([128_u8, 128, 128, 128].repeat(2 * (16 + 4 + 1)));
+    out
+}
+
+#[test]
+fn a_picture_says_which_fine_tiles_lie_where() {
+    // Beside a model: a text in the picture itself, which any other program passes by.
+    let mut png = Draw::chest().png(3);
+    assert_eq!(grain_words(&png), None);
+    let words = b"relay_grain\0{\"metres\":0.5,\"strength\":1.0,\"library\":1}";
+    let mut chunk = (words.len() as u32).to_be_bytes().to_vec();
+    chunk.extend(b"tEXt"); chunk.extend(words); chunk.extend([0; 4]);
+    png.splice(33..33, chunk);
+    assert_eq!(grain_words(&png), Some(json!({"metres": 0.5, "strength": 1.0, "library": 1})));
+    assert_eq!((grain_words(b"\x89PNG\r\n\x1a\n\xff\xff\xff\xfftEXt"), role("T_Chest_Grain")), (None, Some("grain")));
+    // In the model: named in the material's extras, and by no slot a tool knows.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("SM_Chest.glb");
+    std::fs::write(&file, Draw::chest().glb()).unwrap();
+    let plan = plan(&[file], "/Game/Chest", &json!({})).unwrap();
+    let material = &plan["models"][0]["materials"][0];
+    assert_eq!(material["grain"], json!({"picture": "T_Chest_Grain", "metres": 0.75, "strength": 1.5, "library": 1}), "{plan}");
+    assert!(plan["models"][0]["pictures"].as_array().unwrap().iter().any(|one| one["name"] == "T_Chest_Grain" && one["role"] == "grain"), "{plan}");
 }
 
 /// The steps the stand-in and the real editor are both put through: a file, and what `import_art.py` gets for it.
@@ -204,6 +246,16 @@ fn steps(dir: &Path) {
     let glass = other.stuffs[1].clone();
     (other.stuffs[1]["extensions"], other.stuffs[0]["extensions"], other.stuffs[0]["alphaMode"]) = (json!({}), glass["extensions"].clone(), json!("OPAQUE"));
     step("other_lamp", "art", "SM_Lamp.glb", &other, json!({"into": "/Game/Lamp"}));
+    // A painted thing with relay-art's fine tiles, and the tiles as `relay-art grain` leaves them.
+    {
+        step("chest", "chests", "SM_Chest.glb", &Draw::chest(), json!({"into": "/Game/Chest"}));
+        let at = dir.join("chest").join("plan.json");
+        let mut plan: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+        plan["grain"] = json!({"library": 1, "side": 512, "lost": 0.006, "file": dir.join("T_ArtGrain.dds"), "none": dir.join("T_ArtGrain_None.png"), "tiles": [{"number": 1, "name": "oak", "metres": [0.11, 0.05]}, {"number": 2, "name": "rust", "metres": [0.045, 0.045]}]});
+        std::fs::write(&at, plan.to_string()).unwrap();
+    }
+    std::fs::write(dir.join("T_ArtGrain.dds"), tiles_of_two()).unwrap();
+    std::fs::write(dir.join("T_ArtGrain_None.png"), Draw::chest().png(3)).unwrap();
     // A body in a robe: shapes its clips move, and the bones of cloth that swings.
     let robe = Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[about, take]) };
     steps("robe", "art", &[("SK_Robe.glb", &robe), ("SK_Robe_LOD1.glb", &Draw { clips: vec![], ..Draw { faces: vec!["blink", "fold_01"], tail: 60, socket: true, ..Draw::man(&[]) } })], json!({"into": "/Game/Robe"}));
