@@ -513,6 +513,9 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   a riveted lug, in a collar or in solder, a strap in a loop through a staple.
 - **Put down** (`render/rest.rs`): `"rest": true` on a thing in a picture lays it on the side of its hull that is nearest to how it was turned and that
   its weight stays on; a turned thing without it that hangs over the floor or would fall over is named in the picture's notes.
+- **The edge of mail** (`rig/rings.rs`): `f.wear` in a stuff named mail hangs a row of real rings in each hem, 54 triangles a ring; the woven ones are in
+  the fine tile. Under a whole suit of plates no hem is seen, so there it is only done when asked (`rings=True`).
+- **What a picture says**: the notes of a render name an empty grip, an end that stops in the air and metal that nothing holds, as the build does.
 - **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
   the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
   board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.

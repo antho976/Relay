@@ -737,6 +737,9 @@ pub struct Garment {
     /// How it creases; none: it lies as the skin does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub creases: Option<Creases>,
+    /// It ends in a row of rings; none: if it is mail by its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rings: Option<bool>,
     #[serde(skip)]
     pub span: Span,
 }

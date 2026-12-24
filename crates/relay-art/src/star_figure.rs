@@ -636,7 +636,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Clothes cut from the body's own skin over `bones` ("upperarm" is both, "spine" the whole back, "thigh:0.4" the first 0.4 of it), `out` metres off it. The skin under them is left out unless `hide` is False. `folds=1` gives them the creases a tailored piece of `fabric` has where the body bends.
     fn wear<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine"], 2, &args.items, &kwargs)?;
+        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine", "rings"], 2, &args.items, &kwargs)?;
         let much = b.f64("folds", 0.)?;
         if !(0. ..=3.).contains(&much) { anyhow::bail!("wear() `folds` is how much cloth there is to spare: 0 none, 1 a tailored jacket, 2 loose, 3 at most") }
         let creases = if much > 0. {
@@ -653,7 +653,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         } else if let Some(w) = ["fabric", "crease", "seams", "pulls", "fine"].iter().find(|w| b.get(w).is_some()) {
             anyhow::bail!("wear() `{w}` is of its creases: say folds=1 with it")
         } else { None };
-        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
+        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, rings: match b.get("rings") { None => None, Some(_) => Some(b.bool("rings", true)?) }, span: Span::default() };
         on(this, eval, |f, span| { f.clothes.push(Garment { span, ..g }); Ok(()) })?;
         Ok(this)
     }

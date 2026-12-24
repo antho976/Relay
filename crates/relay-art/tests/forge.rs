@@ -731,3 +731,24 @@ fn a_picture_says_what_holds_nothing() {
     let lies = said(serde_json::json!([{"of": "SM_Sword", "rot": [0, 90, 0], "rest": true}, "SM_Can"]));
     assert!(!lies.contains("fall over"), "{lies}");
 }
+
+/// Mail is never cut along a line: at each hem a row of rings hangs, lit round and light enough for a game.
+#[test]
+fn mail_ends_in_rings() {
+    let of = |mat: &str, more: &str| {
+        let f = worn(&format!("f.wear('{mat}', ['spine', 'clavicle', 'upperarm'], out=.004{more})\nf.done()"));
+        let k = f.mats.iter().position(|m| m == mat).unwrap() as u32;
+        let n = bodies(&f.mesh, k);
+        (n, points(&f.mesh, k), f)
+    };
+    let (plain, _, _) = of("Wool", "");
+    let (n, at, f) = of("Mail", "");
+    // Its hem, both sleeves and its neck: two metres and more, a ring to each 7 mm.
+    assert!(n - plain > 180 && n - plain < 500, "{plain} pieces of wool, {n} of mail");
+    assert_eq!(of("Mail", ", rings=False").0, plain);
+    let mark = f.mesh.f32s("mark:edge").expect("they are told from the woven ones");
+    let rings: Vec<V3> = f.mesh.positions.iter().zip(mark).filter(|x| *x.1 > 0.5).map(|x| *x.0).collect();
+    assert_eq!(rings.len(), (n - plain) * 27);
+    let (low, sheet) = (rings.iter().map(|p| p[2]).fold(f32::MAX, f32::min), at.iter().map(|p| p[2]).fold(f32::MAX, f32::min));
+    assert!((low - sheet).abs() < 1e-6, "the lowest of it is a ring");
+}

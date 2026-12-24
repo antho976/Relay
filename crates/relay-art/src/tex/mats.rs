@@ -386,6 +386,8 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 Layer { color: one(h("#4a3222")), rough: Some(Field::Num(r + 0.3)), metal: Some(Field::Num(0.55)), mask: Some((o.cloud(0.05, 0.66, 0.5, 11) + Field::Cavity(0.02) * 0.4).step(0.74 - 0.3 * l.rust.unwrap_or(0.4 * age), 1.02 - 0.3 * l.rust.unwrap_or(0.4 * age)) * 0.6), ..Default::default() },
                 Layer { color: one(shade(c, 1.35, 0.)), rough: Some(Field::Num((r - 0.08).max(0.18))), mask: Some(o.worn(0.012, 0.03) * 0.7), ..Default::default() },
                 Layer { color: one(h("#1f1a15")), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.3)), mask: Some(o.hidden(0.03) * 0.7), ..Default::default() },
+                // The rings that hang along its edge are rings already.
+                o.on("polished", Layer { color: one(shade(c, 1.05, 0.)), rough: Some(o.cloud(0.012, 0.7, 0., 9) * 0.2 + Field::Num(r - 0.14)), metal: Some(Field::Num(1.)), mask: Some(Field::mark("edge").step(0.4, 0.6)), fill: 1., ..Default::default() }),
             ]
         }
         "brass" => { let mut v = metal(&o, &Kept { tile: "polished", color: own("#dcbf7e"), rough: 0.32, skin: h("#6e5026"), by: 1., beaten: 0., pits: 0.4 }); v.extend(verdigris(&o, l.rust.unwrap_or(0.18 * age))); v }

@@ -232,6 +232,7 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
   A medallion, a gem, a buckle, a badge: no offsets to guess. f.chain(at="spine_04@0") hangs from there too.
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
+  Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
   witch beret beanie cap boater, of metal crown circlet. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:

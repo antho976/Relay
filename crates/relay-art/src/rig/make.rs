@@ -316,6 +316,11 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 light
             }
         };
+        if let Some(l) = super::rings::wanted(c, r.plates.len()).then(|| super::rings::of(&m, c.out as f32)).flatten() {
+            m.append(&l);
+            // Its pictures are made with them.
+            if let Some(x) = fine.last_mut().filter(|x| x.0 == k) { x.2.append(&super::rings::lit(l)) }
+        }
         let n = m.faces();
         if n == 0 {
             return Err(say(format!("{} covers no skin: none hangs on {}", c.mat, c.bones.join(", "))));
