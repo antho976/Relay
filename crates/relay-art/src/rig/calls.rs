@@ -103,7 +103,9 @@ impl Service {
         let f = self.figure(root, rel, s(req, "figure"))?;
         if let Some(c) = s(req, "clip") {
             let c = f.need(Some(c)).map_err(fail)?;
-            let m = motion::measure(&f, c);
+            let mut m = motion::measure(&f, c);
+            super::broken::with(&mut m.findings, super::broken::one(&f, c));
+            m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = serde_json::to_value(&m).unwrap_or_default();
             let (bones, gaps) = (names(req.get("bones")), req.get("contacts").and_then(Value::as_array).cloned().unwrap_or_default());
             if !bones.is_empty() || !gaps.is_empty() {
@@ -129,9 +131,13 @@ impl Service {
     pub fn said(&self, f: &Figure, tree: bool) -> Value {
         use rayon::prelude::*;
         let r3 = |v: [f32; 3]| v.map(|x| (x * 1e3).round() / 1e3);
-        let findings = super::check::check(f);
-        let clips: Vec<Value> = f.clips.par_iter().map(|c| {
-            let m = motion::measure(f, c);
+        let mut findings = super::check::check(f);
+        let (still, moving) = super::broken::all(f);
+        super::broken::with(&mut findings, still);
+        let clips: Vec<Value> = f.clips.par_iter().zip(moving).map(|(c, seen)| {
+            let mut m = motion::measure(f, c);
+            super::broken::with(&mut m.findings, seen);
+            m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = json!({"clip": m.clip, "seconds": m.seconds, "fps": m.fps, "ok": m.ok});
             if m.looped { v["looped"] = json!(true); }
             if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }

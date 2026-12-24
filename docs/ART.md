@@ -1092,6 +1092,25 @@ What to know:
 - Not done: how plainly a tile repeats (the recipe does not know which tile the engine puts on a wall),
   mirrored text whose material is not named for it (text, label, logo), faces and hands judged by likeness.
 
+## What a camera sees broken
+
+`rig/broken.rs` looks at a body standing and in every clip, sixteen poses evenly apart and the four where most joints are bent
+furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pictures show, in square centimetres on a person:
+
+- **torn**: faces drawn out over four times their length that stand up from their neighbours or go to bones of both sides (a hand's
+  shards, a web between two legs; what is drawn out and lies smooth is let be), six or more blades side by side of faces that were
+  level (a crease the other way, skin on skin at an elbow, is as it should be), and the wrong side of
+  a closed piece, which is a hole. A cape or a lock of hair shows its back at rest and is let be. Seams that only lay edge on edge and
+  parted, and weights on the other limb, are measured and need no picture.
+- **shows**: a face that a garment or plate lies over at rest, well in from its edge, seen in the middle of that garment. A `poke` of the
+  same two is then left out.
+- **loose**: a piece in sight with nothing within a centimetre, or what is named a strap or belt and ends in the air: an error with
+  both ends, a warning with one.
+
+From 5 cm2 on it is an error, which a person sees at two metres; from 2 a warning. What is seen only from above or below counts 0.4. Each
+says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
+kept with what else is measured of it. Not seen: two sheets that cross without either showing, and what is wrong at rest and stays the same size.
+
 ## Godot
 
 `art_export(..., engine="godot")` (`--godot` on the command line) into a folder of a Godot project, then the project's next

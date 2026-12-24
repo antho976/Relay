@@ -39,7 +39,7 @@ pub struct Poke {
 
 /// How large a body is to what comes through on it: on one of half a metre its other leg is nearer than a
 /// person's skin is to a wide sleeve. What a shoe adds to its height is not it. A little over a person's it is as that.
-pub(super) fn size(f: &Figure) -> f32 {
+pub fn size(f: &Figure) -> f32 {
     let k = super::motion::size_of(f, &super::globals(&f.joints, &f.rest()));
     if k > 1.35 { k } else { k.min(1.) }
 }
