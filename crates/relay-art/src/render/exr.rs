@@ -26,6 +26,59 @@ struct Channel {
     kind: Kind,
 }
 
+/// A picture as OpenEXR: red, green and blue as halves, sixteen lines a block, zipped.
+pub fn write(wide: usize, high: usize, px: &[V3]) -> Vec<u8> {
+    const LINES: usize = 16;
+    let blocks: Vec<Vec<u8>> = px.par_chunks(wide * LINES).map(|rows| {
+        let mut raw = Vec::with_capacity(rows.len() * 6);
+        for row in rows.chunks(wide) {
+            // The channels go by the alphabet.
+            for c in [2, 1, 0] { raw.extend(row.iter().flat_map(|p| to_half(p[c]).to_le_bytes())) }
+        }
+        // Low and high bytes apart, and each as how much more it is than the last: that is what packs.
+        let mut apart: Vec<u8> = raw.iter().step_by(2).chain(raw.iter().skip(1).step_by(2)).copied().collect();
+        (1..apart.len()).rev().for_each(|i| apart[i] = apart[i].wrapping_sub(apart[i - 1]).wrapping_add(128));
+        let small = miniz_oxide::deflate::compress_to_vec_zlib(&apart, 4);
+        if small.len() < raw.len() { small } else { raw }
+    }).collect();
+    let mut b = vec![0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0];
+    let mut say = |name: &str, kind: &str, v: &[u8]| {
+        b.extend(name.bytes().chain([0]).chain(kind.bytes()).chain([0]).chain((v.len() as i32).to_le_bytes()));
+        b.extend(v);
+    };
+    let mut channels: Vec<u8> = ["B", "G", "R"].iter().flat_map(|c| [c.as_bytes()[0], 0].into_iter().chain([1i32, 0, 1, 1].into_iter().flat_map(i32::to_le_bytes))).collect();
+    channels.push(0);
+    let window: Vec<u8> = [0, 0, wide as i32 - 1, high as i32 - 1].iter().flat_map(|x: &i32| x.to_le_bytes()).collect();
+    say("channels", "chlist", &channels);
+    say("compression", "compression", &[3]);
+    say("dataWindow", "box2i", &window);
+    say("displayWindow", "box2i", &window);
+    say("lineOrder", "lineOrder", &[0]);
+    say("pixelAspectRatio", "float", &1f32.to_le_bytes());
+    say("screenWindowCenter", "v2f", &[0; 8]);
+    say("screenWindowWidth", "float", &1f32.to_le_bytes());
+    b.push(0);
+    let mut at = b.len() + blocks.len() * 8;
+    for block in &blocks {
+        b.extend((at as u64).to_le_bytes());
+        at += 8 + block.len();
+    }
+    for (i, block) in blocks.iter().enumerate() {
+        b.extend(((i * LINES) as i32).to_le_bytes());
+        b.extend((block.len() as i32).to_le_bytes());
+        b.extend(block);
+    }
+    b
+}
+
+fn to_half(x: f32) -> u16 {
+    // Light: never less than none, and no more than a half holds.
+    let x = if x > 0. { x.min(65504.) } else { return 0 };
+    let b = x.to_bits();
+    let e = (b >> 23) as i32 - 112;
+    if e >= 1 { ((b + 0x1000 - (112 << 23)) >> 13).min(0x7bff) as u16 } else { (x * 16_777_216.).round() as u16 }
+}
+
 /// Bytes, read from the front.
 struct Read<'a>(&'a [u8]);
 
@@ -483,5 +536,15 @@ mod tests {
             assert_eq!(half(h), f, "{h:#x}");
         }
         assert!(half(0x7c00).is_infinite() && half(0x7e00).is_nan());
+    }
+
+    #[test]
+    fn a_written_picture_reads_back() {
+        let px: Vec<V3> = (0..70 * 35).map(|i| [(i % 70) as f32 * 0.31, 3e-6 * (i / 70) as f32, if i % 9 == 0 { 9e4 } else { 0.7 }]).collect();
+        let (w, h, back) = read(&write(70, 35, &px)).unwrap();
+        assert_eq!((w, h), (70, 35));
+        for (a, b) in px.iter().zip(&back) {
+            assert!((0..3).all(|k| (a[k].min(65504.) - b[k]).abs() <= a[k] * 1e-3 + 6e-8), "{a:?} {b:?}");
+        }
     }
 }
