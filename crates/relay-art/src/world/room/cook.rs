@@ -266,13 +266,18 @@ fn hearth(s: &mut Shop, w: f64) {
     for _ in 0..46 { let (u, v) = (s.w.d.from(-0.24, 0.24) * w / 1.2, s.w.d.from(-0.12, 0.14)); let r = s.w.d.from(0.010, 0.026); let up = z + r * 0.5 + 0.03 * (1. - (u.abs() / (0.24 * w / 1.2)).powi(2)) * s.w.d.next(); let hot = s.w.d.next() < 0.55; s.block(if hot { "Ember" } else { "Charred" }, [u - r, v - r * 0.8, up - r * 0.6], [u + r, v + r * 0.8, up + r * 0.6], &Cut { bevel: r * 0.35, rough: r * 0.3, bulge: 0., grain: 0, knock: 0.4 }) }
     s.shines([0., -0.02, z + 0.24], 220., true);
     // Tongues of fire that wander as they rise, tall in the middle.
-    for k in 0..11 {
-        let u = (k as f64 / 10. - 0.5) * 2.;
-        let hot = k % 3 == 1;
-        let (h, r) = (s.w.d.from(0.20, 0.34) * (1. - 0.55 * u * u) * if hot { 0.55 } else { 1. }, s.w.d.from(0.026, 0.042) * (1. - 0.3 * u.abs()) * if hot { 0.8 } else { 1. });
-        let (bx, by, q) = (u * 0.21 * w / 1.2, if hot { -0.075 } else { s.w.d.from(-0.02, 0.055) }, s.w.d.from(0., TAU));
-        let line: Vec<D3> = (0..=9).map(|i| { let t = i as f64 / 9.; let sway = 0.034 * t * (t * 4.2 + q).sin(); [bx * (1. - 0.35 * t) + sway, by + 0.6 * sway * (q * 3.).cos(), z + 0.10 + h * t] }).collect();
-        s.taper(if hot { "Heat" } else { "Fire" }, &line, &move |t| r * ((0.45 + 2.3 * t) * (1. - t).powf(0.85) * 1.15).clamp(0.02, 1.15), 12);
+    let many = 30 >> s.level().min(3);
+    for k in 0..many {
+        let u = (k as f64 / (many - 1) as f64 - 0.5) * 2. + s.w.d.from(-0.05, 0.05);
+        let (h, r) = (s.w.d.from(0.13, 0.40) * (1. - 0.62 * u * u), s.w.d.from(0.012, 0.026) * (1. - 0.3 * u.abs()));
+        let (bx, by, q) = (u * 0.23 * w / 1.2, s.w.d.from(-0.085, 0.075), s.w.d.from(0., TAU));
+        let go = |t: f64| -> D3 { let sway = (0.012 + 0.050 * t) * t.sqrt() * (t * 5.4 + q).sin(); [bx * (1. - 0.42 * t) + sway, by + 0.5 * sway * (q * 3.).cos(), z + 0.085 + h * t] };
+        let wide = |t: f64| r * ((0.50 + 2.4 * t) * (1. - t).powf(1.25) * 1.25).max(0.012);
+        // Yellow at its root, orange above, red where it goes out.
+        for (mat, a, b) in [("Heat", 0., 0.34), ("Fire", 0.34, 0.72), ("Lick", 0.72, 1.)] {
+            let line: Vec<D3> = (0..=6).map(|i| go(a + (b - a) * i as f64 / 6.)).collect();
+            s.taper(mat, &line, &move |t| wide(a + (b - a) * t), 10);
+        }
     }
     // A crane with a pot on its hook.
     let u = -x + 0.16;
