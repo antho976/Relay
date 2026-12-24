@@ -35,6 +35,7 @@ pub enum Gauge {
 const INK: f32 = 0.00012;
 
 /// Printed: a line of text about `at`, no wider than `most`.
+#[allow(clippy::too_many_arguments)]
 fn print(m: &mut Skin, w: &Way, at: [f32; 2], h: f32, what: &str, size: f32, most: f32, font: &str) {
     if what.trim().is_empty() { return }
     let Ok(mut l) = text::text(what, f64::from(size), font, 1., 0.5, 0.11) else { return };
@@ -78,8 +79,8 @@ impl Scale {
         let n = self.many();
         let all = n * self.minor.max(1) as usize;
         for i in 0..=all {
-            let great = i % self.minor.max(1) as usize == 0;
-            let half = self.minor % 2 == 0 && self.minor > 2 && i % (self.minor as usize / 2) == 0;
+            let great = i.is_multiple_of(self.minor.max(1) as usize);
+            let half = self.minor.is_multiple_of(2) && self.minor > 2 && i.is_multiple_of(self.minor as usize / 2);
             let a = self.at(self.from + (self.to - self.from) * i as f64 / all as f64);
             let (s, c) = a.sin_cos();
             let from = if great { r0 } else if half { r0 + (r1 - r0) * 0.28 } else { r0 + (r1 - r0) * 0.45 };
