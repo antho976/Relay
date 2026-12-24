@@ -703,9 +703,9 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(FieldValue(Field::Part))
     }
 
-    /// What the shape was marked with where it was worked, 0 to 1: "broken", "edge", "low" (pits, cracks, tool marks), "run" (melted); on land "rock", "soil", "flow" (water) and "high". 0 where it has no such mark.
+    /// What the shape was marked with where it was worked, 0 to 1: "broken", "edge", "low" (pits, cracks, tool marks), "run" (melted); on land "rock", "soil", "flow" (water) and "high"; "sheet" is 1 on armour's plates and a helmet. 0 where it has no such mark.
     fn mark(name: &str) -> anyhow::Result<FieldValue> {
-        const ALL: [&str; 9] = ["broken", "edge", "low", "run", "rock", "soil", "flow", "high", "wind"];
+        const ALL: [&str; 10] = ["broken", "edge", "low", "run", "rock", "soil", "flow", "high", "wind", "sheet"];
         if !ALL.contains(&name) {
             anyhow::bail!("mark() is one of {}, not {name:?}", ALL.join(", "));
         }

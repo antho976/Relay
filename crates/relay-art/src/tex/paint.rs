@@ -345,6 +345,17 @@ pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, worn: impl 
     scene.lines.iter().map(|l| l.lost).collect()
 }
 
+/// The mark of what is a sheet of metal, which a blow dents: an armour's plates and a helmet, no blade and no bar.
+pub const SHEET: &str = "sheet";
+
+/// The same for each point: a sheet's faces say which lame they are of.
+fn beaten(m: &Mesh) -> Option<Vec<f32>> {
+    let lame = m.u32s(super::bake::LEAF)?;
+    let mut v = vec![0f32; m.positions.len()];
+    (0..m.faces()).filter(|f| lame[*f] > 0).for_each(|f| m.face_verts(f).iter().for_each(|p| v[*p as usize] = 1.));
+    Some(v)
+}
+
 pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let side = ask.side;
     let body = ask.high.map_or(ask.model.mesh, |h| &h.mesh);
@@ -379,7 +390,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         all
     };
     coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Visage(v) = x { v.ready() }));
-    scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
+    scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ if *n == SHEET => beaten(body).map(|v| (n.to_string(), v)), _ => None }).collect();
     let skinned = { let mut any = false; coats.iter().flat_map(|l| l.fields()).for_each(|f| f.each(&mut |x| any |= matches!(x, Field::Hide { of: Some(_), .. }))); any };
     // A beast's locks and scales, strewn over the materials that show them.
     let mut strewn: Vec<(&super::hide::Beast, u8)> = Vec::new();

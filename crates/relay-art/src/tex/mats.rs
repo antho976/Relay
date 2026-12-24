@@ -159,6 +159,17 @@ impl Of<'_> {
         (shape + (self.cloud(reach * 0.6, 0.66, 0.4, 72) + Field::Num(-0.5)) * 0.9).step(0.12, 0.85) * self.0.dirt.clamp(0., 1.)
     }
 
+    /// Oil and dust that no cloth gets out: a dark line a few millimetres wide round a rivet's head and along a rolled edge.
+    fn tight(&self) -> Field {
+        let dirt = self.0.dirt.clamp(0., 1.);
+        (Field::Cavity(0.005) + (self.cloud(0.012, 0.68, 0.3, 75) + Field::Num(-0.5)) * 0.25).step(0.10, 0.38) * ((0.35 + 0.9 * dirt) * (dirt * 6.).min(1.)).min(0.95)
+    }
+
+    /// Where blows bent a sheet of metal: shallow bowls a finger to a thumb wide, few, on what stands open.
+    fn dents(&self, wear: f64) -> Field {
+        Field::mark(super::paint::SHEET) * Field::Ao(0.05).step(0.45, 0.85) * self.holes(0.045, 0.18 * wear, 76).step(0., 1.)
+    }
+
     /// Patches of a middling size, ragged to the last pixel: about `share` of the surface.
     fn patches(&self, size: f64, share: f64, k: u32) -> Field {
         // The place on the bell where so much of it is over.
@@ -447,7 +458,10 @@ fn metal(o: &Of, worked: &str, c: Rgb, rough: f64, tarnish: Rgb, by: f64) -> Vec
         Layer { rough: Some(Field::Num(r + 0.2)), height: Some(Field::Num(-1.2e-5)), mask: Some(o.scratches(0.011, 0.0002, 0.1 + 0.5 * wear, 6) * 0.6), ..Default::default() },
         o.on("polished", coat(shade(c, 1.05, 0.02), (r - 0.05).max(0.16), 1., o.worn(0.0035, 0.012) * 0.85)),
         o.on("dirt", coat(h("#1f1a15"), 0.82, 0.25, o.hidden(0.02) * 0.8)),
+        o.on("dirt", coat(h("#17120d"), 0.74, 0.3, o.tight())),
     ];
+    // Under all that was drawn on it: a blow bends the sheet, and what shines on it bends with it.
+    if wear > 0. { v.insert(1, Layer { height: Some(Field::Num(-1.4e-4 - 3.6e-4 * wear)), mask: Some(o.dents(wear)), ..Default::default() }) }
     if l.heat > 0. {
         // Straw, bronze, purple, blue, then pale again, as the steel ran hotter.
         let hot = (o.cloud(0.16, 0.5, 0.5, 16) + Field::Num(l.heat - 0.72)).step(-0.05, 0.75);

@@ -488,7 +488,8 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   The print stands clear of the knob, whose size it is laid out by.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
-  first; an edge in the shelter of something else wears last. `a.used(at, r=)` says the same of any asset, a point or a line, and is read a
+  first; an edge in the shelter of something else wears last. Blows dent what is a sheet, an armour's plates and a helmet (`tex.mark("sheet")`),
+  and no blade; dirt keeps to the few millimetres round a rivet's head and along a rolled edge, where no cloth gets at it. `a.used(at, r=)` says the same of any asset, a point or a line, and is read a
   pixel at a time (`Field::used`), so it needs no points in the shape. `tex.like("steel", kind="blued")` is a skin that rubs through there.
 - **A strap ends on something** (`lash.rs`): `forge.strap` folds its ends round the rings its line ends in and sews them, or rivets them down.
 - **A plate that is read** (`forge.nameplate`): its letters are fitted between its rivets, and refused in words when they would be too small.

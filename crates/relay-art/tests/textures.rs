@@ -206,6 +206,48 @@ fn ready_materials_use_the_marks_of_the_shape() {
     assert!(run.1 < plain.1 - 3., "wax that ran is smooth: {plain:?} {run:?}");
 }
 
+/// A sheet of steel is dented where it is worn, a bar of it is not; and a rivet's head stands in a dark ring that dirt makes.
+#[test]
+fn worn_steel_is_dented_and_dark_round_a_rivet() {
+    use relay_mesh::{Data, Domain};
+    let paint = |look: &str, sheet: bool| {
+        let src = format!("a = Asset('SM_T')\na.box((.12, .12, .003), mat='A', bev=0)\na.lathe([(.003, 0), (.0026, .0015), (.0015, .0026), (0, .003)], 'A', at=(0, 0, .0015))\na.texture(mats={{'A': tex.like('steel', rust=0, {look})}}, size=512).done()");
+        let r = relay_art::eval("t.star", &src).unwrap_or_else(|e| panic!("{e}"));
+        let mut f = relay_art::build_asset(&relay_art::recipe::AssetRecipe { texture: None, ..r.assets[0].clone() });
+        if sheet { let n = f.mesh.faces(); f.mesh.set_layer(relay_art::tex::bake::LEAF, Domain::Face, Data::U32(Arc::new(vec![1; n]))) }
+        relay_art::tex::apply(&mut f, None, 1, r.assets[0].texture.as_ref().unwrap(), 0.1, &Default::default()).unwrap();
+        f
+    };
+    let normal = |f: &relay_art::finish::Finished| pixels(f.maps.as_ref().unwrap().get(Kind::Normal).unwrap()).unwrap().1;
+    let differ = |look: &str| { let (a, b) = (normal(&paint(look, true)), normal(&paint(look, false))); a.iter().zip(&b).filter(|(a, b)| (0..2).any(|k| a[k].abs_diff(b[k]) > 4)).count() as f32 / a.len() as f32 };
+    let (new, old) = (differ("wear=0, dirt=0"), differ("wear=1, dirt=0"));
+    assert!(new == 0. && (0.002..0.3).contains(&old), "dented: {new} of new steel, {old} of worn");
+    // How bright the top is, by how far from the rivet's middle.
+    let bright = |look: &str| -> [f32; 2] {
+        let f = paint(look, true);
+        let (n, px) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
+        let uv = f.mesh.v2s("uv").unwrap();
+        let mut sum = [[0f32; 2]; 2];
+        for t in 0..f.mesh.faces() {
+            let p = [0, 1, 2].map(|k| f.mesh.positions[f.mesh.face_verts(t)[k] as usize]);
+            if p.iter().any(|p| (p[2] - 0.0015).abs() > 1e-5) { continue }
+            for i in 0..=60 { for j in 0..=60 - i {
+                let w = [i as f32 / 60., j as f32 / 60., (60 - i - j) as f32 / 60.];
+                let [x, y] = [0, 1].map(|c| (0..3).map(|k| p[k][c] * w[k]).sum::<f32>());
+                let r = (x * x + y * y).sqrt();
+                let k = if (0.0034..0.0046).contains(&r) { 0 } else if (0.02..0.05).contains(&r) { 1 } else { continue };
+                let [u, v] = [0, 1].map(|c| (0..3).map(|k| uv[t * 3 + k][c] * w[k]).sum::<f32>());
+                sum[k][0] += px[(((1. - v) * n as f32) as usize).min(n - 1) * n + ((u * n as f32) as usize).min(n - 1)][1] as f32;
+                sum[k][1] += 1.;
+            } }
+        }
+        assert!(sum.iter().all(|s| s[1] > 5.), "{sum:?}");
+        sum.map(|s| s[0] / s[1])
+    };
+    let ([near, far], [clean, open]) = (bright("wear=0, dirt=.5"), bright("wear=0, dirt=0"));
+    assert!(near < far * 0.75 && clean > open * 0.85, "by the rivet {near}, in the open {far}; without dirt {clean} and {open}");
+}
+
 const PAINTED: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wood', bev=.01)\na.lathe([(.05, 0), (.05, .3), (0, .3)], 'Steel', at=(0, 0, .1))\na.texture(mats={'Wood': tex.like('wood', color='COLOR'), 'Steel': 'steel'}, size=128, out='both', lightmap=True).done()";
 
 #[test]

@@ -473,7 +473,8 @@ tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, ro
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
   old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
   anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
-  iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: keep their masks small and broken
+  iron and as patina on copper, heat colours steel. A worn metal is dented on armour's plates, a dirty one dark in a ring round each rivet
+  and along a rolled edge. .add(layer, ...) puts coats over it: keep their masks small and broken
   up, a wide soft one buries the grain. seed= for each of several alike.
 a.used(at, r=.04, much=1)   where it is handled, before .done(): a point, or points of a line (a grip, a rail, a step, where a strap rubs).
   Every material there wears first, as its stuff does: blueing and paint to the metal, wood dark and smooth. Kits of forge say so themselves.
@@ -511,7 +512,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
-  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"; on land "rock"|"soil"|"flow"|"high"; "wind")
+  tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"; on land "rock"|"soil"|"flow"|"high"; "wind"; "sheet": armour)
   tex.stamp(at, size, shape, up, ring=0): 1 inside a disc square diamond triangle hexagon star gear cross shield
     heart arrow chevron bolt, or your own outline
   .step(a, b) 0 at a, 1 at b (a may be larger)  .curve([(x, y), ...])  .wave(period)  .pow(n)  .invert()  .clamp(a, b)
