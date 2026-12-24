@@ -33,7 +33,7 @@ pub struct Tie {
 }
 
 impl Line {
-    pub fn mats(&self) -> &'static [&'static str] { match self { Line::Wire { .. } => &["Iron"], Line::Strap(_) => &["Strap", "Brass", "Thread"] } }
+    pub fn mats(&self) -> &'static [&'static str] { match self { Line::Wire { .. } => &["Iron"], Line::Strap(l) => l.mats() } }
 }
 
 /// Where an end is fastened, and the way out of the surface there.

@@ -475,7 +475,7 @@ a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # befo
 
 Ready, and good as they are: start here, no scan and no Blender needed.
 tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave)
-  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
+  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth webbing silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered (the first five are names too: "oak"); steel polished|plate (hammered all over;
@@ -559,10 +559,11 @@ render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")   # th
 or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
 What a call says goes over what the recipe's render says. Same ask, same bytes; unchanged ones are not drawn again.
 
-of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure","cards"}.
+of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure","cards","rest"}.
           cards: true draws a figure's hair as the strips a game has, false by the strand; unsaid, by the strand where a picture is near enough to show one.
           From other recipes too, the hero in her room: of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
-          (a recipe alone: all it placed). yaw=, or rot=(x, y, z), in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
+          (a recipe alone: all it placed). yaw=, or rot=(x, y, z), in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it. rest=True lays an asset down on the side nearest to how
+          rot turned it that it lies still on (a sword on its guard, pommel and blade); without it one that would fall over is said.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
           {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear, dirt,
           color_map, normal_map, orm_map, emit_map, tile, uvscale}. Not said: read from the file, or guessed from the name (notes say so).

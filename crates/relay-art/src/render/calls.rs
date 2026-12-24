@@ -467,6 +467,16 @@ impl Service {
             if let Some(i) = own.iter().position(|u| !u) {
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
             }
+            let (mut t, mut put) = (t, put);
+            // What was made to stand, stands; what somebody turned over is asked whether it would stay so.
+            let thing = figure.skin.is_empty() || figure.joints.is_empty();
+            if t.rest {
+                if !thing { return Err(fail(format!("{}: rest is for an asset; a figure lies down by a clip", t.of))) }
+                put = super::rest::down(&figure.mesh, &put, t.rot).ok_or_else(|| fail(format!("{}: it has no side to lie on", t.of)))?;
+                t.rot = [0.; 3];
+            } else if thing && many.is_empty() && ask.floor != Floor::None && (t.rot[0] != 0. || t.rot[1] != 0.) {
+                if let Some(w) = super::rest::wrong(&figure.mesh, &put, t.rot, t.scale, ask.floor_z.map(|z| t.at[2] - z)) { notes.push(format!("{} {w}: \"rest\": true lays it down", t.figure.as_deref().unwrap_or(&t.of))) }
+            }
             given.push(Given { figure: figure.clone(), combed: combed.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many });
         }
         if let Some(i) = used.iter().position(|u| !u) {

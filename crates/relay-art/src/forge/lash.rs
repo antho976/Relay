@@ -23,9 +23,18 @@ pub struct Lash {
     /// How far along it a buckle is, 0 to 1.
     pub buckle: Option<f64>,
     pub sewn: bool,
+    /// Woven of cotton, not cut from a hide.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub web: bool,
 }
 
+/// What one is of.
+pub const HIDE: [&str; 3] = ["Strap", "Brass", "Thread"];
+pub const WEB: [&str; 3] = ["Webbing", "Steel", "Thread"];
+
 impl Lash {
+    pub fn mats(&self) -> &'static [&'static str; 3] { if self.web { &WEB } else { &HIDE } }
+
     pub fn long(&self) -> f64 { self.pts.windows(2).map(|w| (0..3).map(|k| (w[1][k] - w[0][k]).powi(2)).sum::<f64>().sqrt()).sum() }
 
     /// The way out all along it.
@@ -47,6 +56,7 @@ impl Lash {
     /// Leather or webbing, metal, thread.
     pub fn parts(&self) -> Vec<Skin> {
         let (mut hide, mut metal, mut thread): (Skin, Skin, Skin) = Default::default();
+        hide.woven = self.web;
         let p: Vec<V3> = self.pts.iter().map(|p| p.map(|x| x as f32)).collect();
         let (wide, t, loops) = (self.wide as f32, self.thick as f32, self.ends == "loops");
         let bar = if loops { self.ring as f32 } else { 0. };

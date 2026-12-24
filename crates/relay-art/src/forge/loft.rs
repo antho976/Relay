@@ -9,6 +9,12 @@ use std::sync::Arc;
 /// How much each point is held, dragged or rubbed.
 pub const USED: &str = "mark:use";
 
+/// What of a thing is its handle: 1 where the first hand goes, a half on the rest of it.
+pub const HELD: &str = "mark:held";
+
+/// How much of a handle one hand takes, metres.
+const FIST: f32 = 0.09;
+
 /// Triangles of one stuff.
 #[derive(Default, Clone)]
 pub struct Skin {
@@ -22,8 +28,14 @@ pub struct Skin {
     panel: f32,
     /// How worn what is made next is, 0 to 1.
     pub rub: f32,
+    /// Its bands are woven: a round selvedge along each side, a little prouder than what is between.
+    pub woven: bool,
     /// From which point on it is held, dragged or rubbed, and how much.
     used: Vec<(u32, f32)>,
+    /// From which point to which it is a break: what was inside is seen.
+    torn: Vec<[u32; 2]>,
+    /// The middle line of its handle, from where the first hand goes.
+    held: Option<[V3; 2]>,
 }
 
 /// How a skin turns from face to face.
@@ -183,6 +195,11 @@ impl Skin {
             let s = cross(u, w);
             let h = wide(far[i] / whole) / 2.;
             // Thickest a little in from its edge, as leather is.
+            if self.woven {
+                let (t, r) = (thick / 2., (thick * 0.55).min(h * 0.2));
+                let one: Vec<[f32; 2]> = vec![[-h, -t * 0.4], [-h + r * 0.35, -t * 0.95], [-h + r * 1.3, -t], [-h + r * 1.9, -t * 0.62], [h - r * 1.9, -t * 0.62], [h - r * 1.3, -t], [h - r * 0.35, -t * 0.95], [h, -t * 0.4]];
+                return one.iter().map(|p| [p[0], p[1]]).chain(one.iter().rev().map(|p| [p[0], -p[1]])).map(|[x, y]| add(line[i], add(mul(s, x), mul(u, y)))).collect();
+            }
             [[-h, -thick / 2. + e], [-h + e, -thick / 2.], [h - e, -thick / 2.], [h, -thick / 2. + e], [h, thick / 2. - e], [h - e, thick / 2.], [h * 0.5, thick / 2.], [0., thick / 2.], [-h * 0.5, thick / 2.], [-h + e, thick / 2.], [-h, thick / 2. - e]]
                 .iter().map(|[x, y]| add(line[i], add(mul(s, *x), mul(u, *y)))).collect()
         }).collect();
@@ -195,9 +212,19 @@ impl Skin {
     /// What is made from here on is gripped, dragged or rubbed so much, 0 to 1: it goes bright there, or dark, as its stuff does.
     pub fn touched(&mut self, how: f32) { self.used.push((self.pts.len() as u32, how)) }
 
+    /// From this point on it is where it broke, until `whole()`.
+    pub fn broken(&mut self, from: usize) { self.torn.push([from as u32, u32::MAX]) }
+
+    pub fn whole(&mut self) { let n = self.pts.len() as u32; if let Some(l) = self.torn.last_mut() { l[1] = l[1].min(n) } }
+
+    /// What of it lies between these two is a handle, taken by the first of them.
+    pub fn hold(&mut self, from: V3, to: V3) { self.held = Some([from, to]) }
+
     /// All of another's, its points put where `to` says; the ways out of its faces stay if `to` turns nothing over.
     pub fn add(&mut self, o: &Skin, to: impl Fn(V3) -> V3) {
         let first = self.pts.len() as u32;
+        self.torn.extend(o.torn.iter().map(|[a, b]| [a + first, b.saturating_add(first).min(first + o.pts.len() as u32)]));
+        if let Some(h) = o.held { self.held = Some(h.map(&to)) }
         if !o.used.is_empty() {
             let now = self.used.last().map_or(0., |u| u.1);
             self.used.push((first, 0.));
@@ -231,6 +258,16 @@ impl Skin {
             let mut on = vec![0f32; n];
             for (k, (from, how)) in self.used.iter().enumerate() { let to = self.used.get(k + 1).map_or(n, |u| u.0 as usize); on[*from as usize..to.max(*from as usize)].fill(*how) }
             m.set_layer(USED, Domain::Point, Data::F32(Arc::new(on)));
+        }
+        if !self.torn.is_empty() {
+            let mut on = vec![0f32; n];
+            self.torn.iter().for_each(|[a, b]| on[*a as usize..(*b as usize).min(n)].fill(1.));
+            m.set_layer("mark:broken", Domain::Point, Data::F32(Arc::new(on)));
+        }
+        if let Some([a, b]) = self.held {
+            let (way, long) = (unit(sub(b, a)), len(sub(b, a)));
+            let on = m.positions.iter().map(|p| dot(sub(*p, a), way)).map(|x| if !(-1e-4..=long + 1e-4).contains(&x) { 0. } else if x <= FIST { 1. } else { 0.5 }).collect();
+            m.set_layer(HELD, Domain::Point, Data::F32(Arc::new(on)));
         }
         m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(self.say.iter().map(|s| [s[0], s[1]]).collect())));
         m.set_layer(STRIP, Domain::Corner, Data::V3(Arc::new(self.say)));

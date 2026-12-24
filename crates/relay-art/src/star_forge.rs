@@ -7,6 +7,7 @@ use crate::forge::fit::{self, Fitting};
 use crate::forge::gauge::{self, Gauge, Scale};
 use crate::forge::lash::{self, Lash};
 use crate::forge::tie::{self, Line, Tie};
+use crate::forge::wood::{self, Wood};
 use crate::forge::{Forged, Thing};
 use crate::model::{solid as made, Op};
 use crate::star_solid::SolidValue;
@@ -147,6 +148,41 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         Ok(kit(Thing::Carry(Carry::Quiver { long: within(&b, "long", 0.56, 0.2, 1.2)?, r: within(&b, "r", 0.055, 0.02, 0.2)?, arrows, tilt: within(&b, "tilt", 24., -80., 80.)?, belt: within(&b, "belt", 0.045, 0.01, 0.2)?, seed: b.uint("seed", 1, 0)? })))
     }
 
+    /// Boards side by side, a kit of Wood (each board a part of its own, of its own tree, its grain along it) and Iron (nails): a door, a crate's side, a table's top. `size` is (wide, tall); they lie `along` "x" or stand along "z", their face looks to -Y, their lower edge is at z=0. `many` boards, `battens` nailed across their backs, `worn` 0 to 1, `broken`: the share of them that is broken through.
+    fn boards<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("boards", &["size", "thick", "many", "along", "gap", "battens", "worn", "broken", "head", "seed"], 1, &args.items, &kwargs)?;
+        let [wide, tall] = vecn::<2>(b.get("size").expect("required"), heap, &b.what("size"))?;
+        if !(0.02..=12.).contains(&wide) || !(0.02..=12.).contains(&tall) { anyhow::bail!("{} is (wide, tall) in metres, each from 0.02 to 12, not ({wide}, {tall})", b.what("size")) }
+        let upright = one_of(&b, "along", "x", &["x", "z"])? == "z";
+        let across = if upright { wide } else { tall };
+        let many = b.uint("many", ((across / 0.13).round() as u32).max(1), 1)?;
+        let battens = b.uint("battens", 0, 0)?;
+        if (many + battens) as usize > wood::MOST { anyhow::bail!("{} and battens are at most {} boards together, not {}", b.what("many"), wood::MOST, many + battens) }
+        if across / f64::from(many) < 0.012 { anyhow::bail!("{} leaves boards of {:.0} mm: fewer of them", b.what("many"), across / f64::from(many) * 1000.) }
+        Ok(kit(Thing::Wood(Box::new(Wood::Boards {
+            wide, tall, thick: within(&b, "thick", (across / f64::from(many) * 0.2).clamp(0.006, 0.04), 0.003, 0.3)?, many, upright, gap: within(&b, "gap", 0.0015, 0., 0.1)?, worn: within(&b, "worn", 0.45, 0., 1.)?, broken: within(&b, "broken", 0., 0., 1.)?,
+            battens, head: one_of(&b, "head", "rose", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
+        }))))
+    }
+
+    /// An iron-bound chest, a kit of Wood (each board a part of its own), Iron and Brass: `size` is (wide, deep, tall) of its body, on two runners at z=0, its front to -Y. A "round" lid of staves (`rise` high) or a "flat" one, `bands` of iron over all of it, `lock` "padlock", "pin", "key" or "none", a handle at each end. `open` in degrees; `only` "body" or "lid" for a lid on a bone of its own, which turns about (0, deep/2, the body's top). `worn` and `broken` as boards().
+    fn chest<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("chest", &["size", "lid", "rise", "bands", "lock", "handles", "open", "only", "boards", "thick", "worn", "broken", "head", "seed"], 0, &args.items, &kwargs)?;
+        let [wide, deep, tall] = match b.get("size") { Some(v) => vecn::<3>(v, heap, &b.what("size"))?, None => [0.84, 0.50, 0.34] };
+        if [wide, deep, tall].iter().any(|x| !(0.08..=4.).contains(x)) { anyhow::bail!("{} is (wide, deep, tall) in metres, each from 0.08 to 4, not ({wide}, {deep}, {tall})", b.what("size")) }
+        let lid = one_of(&b, "lid", "round", wood::LIDS)?;
+        let thick = within(&b, "thick", (deep * 0.045).clamp(0.008, 0.04), 0.004, deep * 0.2)?;
+        if lid == "flat" && b.get("rise").is_some() { anyhow::bail!("{} is how high a round lid stands: a flat one has none", b.what("rise")) }
+        let bands = b.uint("bands", 3, 0)?;
+        if f64::from(bands) * (wide * 0.055).clamp(0.02, 0.06) > wide * 0.6 { anyhow::bail!("{} covers more than half of it: fewer than {bands}", b.what("bands")) }
+        let rows = b.uint("boards", ((tall / 0.12).round() as u32).max(2), 1)?;
+        if rows > 12 { anyhow::bail!("{} is how many boards high its walls are, at most 12, not {rows}", b.what("boards")) }
+        Ok(kit(Thing::Wood(Box::new(Wood::Chest {
+            wide, deep, tall, thick, rows, rise: within(&b, "rise", deep * 0.30, deep * 0.12, deep * 0.5)?, lid, bands, lock: one_of(&b, "lock", "padlock", wood::LOCKS)?, handles: b.bool("handles", true)?, open: within(&b, "open", 0., 0., 180.)?,
+            only: one_of(&b, "only", "all", wood::PARTS)?, worn: within(&b, "worn", 0.45, 0., 1.)?, broken: within(&b, "broken", 0., 0., 1.)?, head: one_of(&b, "head", "rose", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
+        }))))
+    }
+
     /// A hinge that turns on a pin, a kit of Iron and Brass (the pin): "strap" (a long tapered leaf with a spade end), "butt" (two plain leaves) or "leaf" (two pointed). The pin runs along X through z = 0; it lies on a wall that looks to -Y, the long leaf up, turned out by `open` degrees.
     fn hinge<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("hinge", &["kind", "long", "wide", "thick", "open", "knuckles", "head"], 0, &args.items, &kwargs)?;
@@ -229,13 +265,13 @@ pub fn forges(builder: &mut GlobalsBuilder) {
     /// A strap along a line of points, a kit of Strap, Brass and Thread: over a radio, on a rifle, round a bundle. `ends`: "loops" (folded round a ring whose middle is where the line ends, and sewn), "rivets" (riveted down) or "plain". `buckle`: how far along it one is, 0 to 1. Its flat side looks away from what its line goes round, or `out`.
     fn strap<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
         let heap = eval.heap();
-        let b = bind("strap", &["pts", "on", "wide", "thick", "ends", "ring", "buckle", "out", "sewn", "sag"], 1, &args.items, &kwargs)?;
+        let b = bind("strap", &["pts", "on", "wide", "thick", "ends", "ring", "buckle", "out", "sewn", "sag", "of"], 1, &args.items, &kwargs)?;
         let pts = points3(b.get("pts").unwrap_or(Value::new_none()), heap, &b.what("pts"))?;
         let wide = within(&b, "wide", 0.03, 0.004, 0.5)?;
         let l = Lash {
             thick: within(&b, "thick", (wide * 0.085).clamp(0.0012, 0.004), 0.0004, 0.02)?, ends: one_of(&b, "ends", "loops", lash::ENDS)?, ring: within(&b, "ring", 0.0025, 0.0005, 0.05)?,
             buckle: match b.get("buckle") { None => None, Some(v) if v.is_none() => None, Some(_) => Some(within(&b, "buckle", 0.5, 0.12, 0.88)?) },
-            out: match b.get("out") { None => None, Some(v) => Some(vecn::<3>(v, heap, &b.what("out"))?) }, sewn: b.bool("sewn", true)?, pts, wide,
+            out: match b.get("out") { None => None, Some(v) => Some(vecn::<3>(v, heap, &b.what("out"))?) }, sewn: b.bool("sewn", true)?, web: one_of(&b, "of", "leather", &["leather", "webbing"])? == "webbing", pts, wide,
         };
         if l.pts.len() < 2 { anyhow::bail!("{} is two points or more, from its one end to the other", b.what("pts")) }
         if l.pts.len() > 2000 { anyhow::bail!("{} is at most 2000 points, not {}", b.what("pts"), l.pts.len()) }

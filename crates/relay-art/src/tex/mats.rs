@@ -21,7 +21,7 @@ mod wood;
 pub use cloth::WEAVES;
 
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
-pub const MARKS: [&str; 6] = ["broken", "edge", "low", "run", "use", "beaten"];
+pub const MARKS: [&str; 7] = ["broken", "edge", "low", "run", "use", "beaten", "held"];
 
 use metal::{metal, rust, steel, Kept};
 
@@ -59,8 +59,8 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 56] = [
-    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "silk", "satin",
+pub const NAMES: [&str; 57] = [
+    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "webbing", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
@@ -467,6 +467,8 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         "wood" => wood::wood(&o),
         "leather" => leather::leather(&o),
         "cloth" => cloth::cloth(&o),
+        // Cotton woven narrow and thick, for a strap that has to bear.
+        "webbing" => cloth::cloth(&Of(&Look { weave: "canvas".into(), color: Some(own("#7d7350")), scale: l.scale * 0.8, ..l.clone() })),
         // Threads too fine to see: what shows is the shine, a little uneven along the warp, and what lies in the folds.
         "silk" | "satin" => {
             let satin = name == "satin";

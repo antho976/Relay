@@ -275,6 +275,7 @@ impl Sword {
         // ---- its grip: an oval, fuller toward its middle, thinner to the pommel
         let (g, long) = (self.grip as f32, self.grip as f32 > 0.15);
         let top = -deep;
+        [&mut *grip, &mut *wire].into_iter().for_each(|k| k.hold([0., 0., top], [0., 0., top - g]));
         let (ax, ay) = ((w * 0.62).clamp(0.0118, 0.0165), 0.0108f32);
         let slim = |k: f32| -> f32 { (1.0 + 0.10 * (PI * (k * if long { 1.7 } else { 1.05 }).min(1.)).sin() - 0.22 * k.powf(1.4)) * if self.guard == "none" { 1.05 } else { 1. } };
         let ring = |k: f32, r: f32, n: usize| -> Vec<V3> { let m = slim(k); (0..n).map(|i| { let (s, c) = (i as f32 / n as f32 * TAU).sin_cos(); [c * (ax * m + r), s * (ay * m + r), top - g * k] }).collect() };

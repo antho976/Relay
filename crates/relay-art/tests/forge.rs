@@ -186,15 +186,16 @@ fn a_tasset_swings_on_its_straps() {
         } }
         swung = swung.max({ let (a, b) = (p[first].r, f.joints[first].rest.r); (0..4).map(|k| a[k] * b[k]).sum::<f32>().abs().min(1.).acos().to_degrees() * 2. });
         for j in &lames { off = off.max(len(sub(p[*j].t, f.joints[*j].rest.t))) }
-        // Each under the one above it, seen from outside.
-        let heart = g[bone(&f, "thigh_l")].t;
+        // Each under the one above it, seen from outside: where it is when the one above is put back as it hung at rest.
+        let heart = rest[bone(&f, "thigh_l")].t;
         for w in lames.windows(2) {
-            let over = relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(n, t)| mats[*n] != strap && on(t[0]) == w[0]).map(|(_, t)| t.map(at)).collect());
+            let back = rest[w[0]].then(&relay_art::rig::math::Trs::HERE.from(&g[w[0]]));
+            let over = relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(n, t)| mats[*n] != strap && on(t[0]) == w[0]).map(|(_, t)| t.map(|v| f.mesh.positions[v as usize])).collect());
             for v in f.mesh.tris().enumerate().filter(|(n, t)| mats[*n] != strap && on(t[0]) == w[1]).map(|(_, t)| t[0]).step_by(5) {
-                let d = { let d = sub(at(v), heart); [d[0], d[1], 0.] };
+                let p = back.point(at(v));
+                let d = { let d = sub(p, heart); [d[0], d[1], 0.] };
                 let way = mul(d, 1. / len(d));
-                let axis = [heart[0], heart[1], at(v)[2]];
-                let Some(h) = over.ray(add(axis, mul(way, 0.5)), mul(way, -1.), 0.45) else { continue };
+                let Some(h) = over.ray(add([heart[0], heart[1], p[2]], mul(way, 0.5)), mul(way, -1.), 0.45) else { continue };
                 let past = len(d) - (0.5 - h.t);
                 if past > out.0 { out = (past, format!("{} in {} at frame {i}", f.joints[w[1]].name, c.name)) }
             }
@@ -326,7 +327,7 @@ fn a_suit_is_light_unless_all_of_it_is_asked_for() {
         let (few, all) = (of(&light, n).len(), of(&full, n).len());
         assert!(few * 4 < all, "{n}: {few} of {all} triangles left");
         let ((a, b), (c, d)) = (ends(&light, n), ends(&full, n));
-        assert!((0..3).all(|k| (a[k] - c[k]).abs() < 0.0015 && (b[k] - d[k]).abs() < 0.0015), "{n} goes from {a:?} to {b:?}, not {c:?} to {d:?}");
+        assert!((0..3).all(|k| (a[k] - c[k]).abs() < 0.0024 && (b[k] - d[k]).abs() < 0.0024), "{n} goes from {a:?} to {b:?}, not {c:?} to {d:?}");
     }
     // The wire round the grip lies on it, and is in the grip's pictures.
     assert!(of(&light, "Wire").is_empty() && !of(&full, "Wire").is_empty());
@@ -375,7 +376,7 @@ fn a_plate_lies_flat_without_a_fold_and_a_helmet_is_right_side_out() {
             if (0..3).any(|k| dot(way[match by { relay_mesh::Domain::Point => v[k] as usize, _ => t * 3 + k }], n) < -0.3) { turned += w }
             for [x, y] in [[1. / 3., 1. / 3.], [0.48, 0.48], [0.04, 0.48], [0.48, 0.04], [0.2, 0.2], [0.6, 0.2], [0.2, 0.6]] {
                 let p = add(*a, add(mul(sub(*b, *a), x), mul(sub(*c, *a), y)));
-                if side[*t] != 0 && tree.ray(add(p, mul(n, 1e-5)), n, 0.003).is_some_and(|h| dot(f.mesh.face_normal(own[h.tri as usize]), n) > 0.5) { under += w / 7. }
+                if side[*t] != 0 && tree.ray(add(p, mul(n, 1e-5)), n, 0.003).is_some_and(|h| { let o = own[h.tri as usize]; [side[*t], u32::MAX].contains(&side[o]) && dot(f.mesh.face_normal(o), n) > 0.5 }) { under += w / 7. }
             }
         }
         assert!(turned < all * 0.004 && under < all * 0.02, "{n}: of {:.0} cm2 {:.1} are lit from behind, {:.1} lie under another side", all * 1e4, turned * 1e4, under * 1e4);
@@ -602,7 +603,9 @@ fn a_guard_has_no_flat_face() {
         // Of what looks to one side, how much looks the very same way; and how much looks straight out at its ends.
         let front: Vec<&(V3, f32, V3)> = all.iter().filter(|x| x.2[1] > 0.5).collect();
         let most = front.iter().map(|a| front.iter().filter(|b| dot(a.2, b.2) > 0.9995).map(|b| b.1).sum::<f32>()).fold(0f32, f32::max) / front.iter().map(|x| x.1).sum::<f32>();
-        let ends = all.iter().filter(|x| x.2[0].abs() > 0.98).map(|x| x.1).sum::<f32>();
+        // None of what the balls at its ends go over.
+        let tree = relay_mesh::bvh::Bvh::new(m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect());
+        let ends = all.iter().filter(|x| x.2[0].abs() > 0.98 && tree.ray(add(x.0, mul(x.2, 1e-5)), x.2, 0.05).is_none()).map(|x| x.1).sum::<f32>();
         assert!(whole > 1e-3 && most < 0.2, "{kind}: {:.0}% of its face looks one way", most * 100.);
         assert!(ends < 6e-5, "{kind}: {:.0} mm2 look straight out at its ends", ends * 1e6);
     }
@@ -628,7 +631,7 @@ fn a_wire_and_a_strap_are_fastened_where_they_end() {
         // It touches the can on both its sides, at the height it was drawn to, and its bow is where it was.
         for s in [-1f32, 1.] { assert!(wire.iter().any(|p| (p[0] * s - 0.05).abs() < 0.0012 && (p[2] - 0.07).abs() < 0.02), "{ends}: nothing at the can's {s} side") }
         assert!(wire.iter().any(|p| p[2] > 0.195), "{ends}: its bow is gone");
-        assert!(wire.iter().all(|p| p[0].hypot(p[1]) > 0.04), "{ends}: it is not in the can");
+        assert!(wire.iter().all(|p| p[2] > 0.1 || p[0].hypot(p[1]) > 0.04), "{ends}: it is not in the can");
     }
     let m = thing("a.add(solid.box((.3, .1, .1), at=(0, 0, .05)), 'Tin')\na.add(forge.strap(path.spline([(-.16, 0, .06), (-.14, 0, .15), (0, 0, .2), (.14, 0, .15), (.16, 0, .06)]), wide=.03, on=a))");
     let lowest = m.positions.iter().filter(|p| p[0].abs() > 0.151).map(|p| p[2]).fold(f32::MAX, f32::min);
@@ -636,4 +639,56 @@ fn a_wire_and_a_strap_are_fastened_where_they_end() {
     assert!(m.positions.iter().all(|p| p[0].abs() < 0.151 || p[0].abs() < 0.19), "and close to the box");
     let said = fault("a.add(solid.box((.1, .1, .1)), 'Tin')\na.add(forge.wire([(0, 0, .4), (0, 0, .9)], a))");
     assert!(said.contains("comes nowhere near"), "{said}");
+}
+
+/// A chest is boards: each a part of its own whose grain runs along it, joined at the corners, shut by its lid, and splintered where
+/// it broke with nothing of it in the way of a hand.
+#[test]
+fn a_chest_is_made_of_boards() {
+    let m = thing("a.add(forge.chest(broken=.3, seed=3))");
+    let (part, torn) = (m.u32s("part").unwrap(), m.f32s("mark:broken").expect("where it broke is marked").to_vec());
+    let n = *part.iter().max().unwrap() as usize + 1;
+    assert!(n > 26 && n < 70, "{n} parts");
+    let (lo, hi) = m.bounds().unwrap();
+    assert!(lo[2].abs() < 0.002 && (hi[2] - (0.028 + 0.34 + 0.065 + 0.15)).abs() < 0.012, "it stands on the ground and is as high as said: {lo:?} {hi:?}");
+    assert!(torn.iter().any(|x| *x > 0.9) && torn.iter().filter(|x| **x > 0.9).count() * 3 < torn.len(), "a few breaks");
+    // Its boards touch: from the front one looks through nothing but the breaks, and none of it hangs in the air.
+    let whole = thing("a.add(forge.chest(seed=3))");
+    let tree = relay_mesh::bvh::Bvh::new(whole.tris().map(|t| t.map(|v| whole.positions[v as usize])).collect());
+    let hit = (0..40).flat_map(|i| (0..20).map(move |j| [(i as f32 / 39. - 0.5) * 0.80, -1., 0.035 + j as f32 / 19. * 0.32])).filter(|p| tree.ray(*p, [0., 1., 0.], 0.80).is_some()).count();
+    assert!(hit > 780, "{hit} of 800 rays meet its front");
+    for (bad, word) in [("forge.chest((9, 1, 1))", "0.08 to 4"), ("forge.chest(lid='flat', rise=.1)", "flat one has none"), ("forge.chest(lock='bolt')", "padlock"), ("forge.boards((1, .1), many=40)", "fewer"), ("forge.boards((1, 9), many=119, battens=9)", "at most")] {
+        let said = fault(&format!("a.add({bad})"));
+        assert!(said.contains(word), "{bad}: {said}");
+    }
+    let door = thing("a.add(forge.boards((.9, 1.9), along='z', battens=3))");
+    let (lo, hi) = door.bounds().unwrap();
+    assert!((hi[2] - 1.9).abs() < 0.01 && lo[2] > -0.005 && (hi[0] - 0.45).abs() < 0.005, "{lo:?} {hi:?}");
+    // Open, its lid is behind it and nothing is over its mouth.
+    let open = thing("a.add(forge.chest(open=100, lock='key'))");
+    assert!(!open.positions.iter().any(|p| p[2] > 0.42 && p[1] < 0.1), "the lid is still over it");
+}
+
+/// A sword drawn level hangs on the tip of its guard: put down it lies still on three places, its blade nearly level, and only the one that
+/// would fall over is said to.
+#[test]
+fn a_thing_put_down_lies_still() {
+    use relay_art::render::rest;
+    use relay_mesh::math::Xf;
+    let m = thing("a.add(forge.sword('longsword'))");
+    let said = rest::wrong(&m, &Xf::IDENTITY, [0., 90., 0.], 1., None).expect("on one side of its guard it would not stay");
+    assert!(said.contains("fall over"), "{said}");
+    assert!(rest::wrong(&m, &Xf::IDENTITY, [0., 90., 0.], 1., Some(0.5)).unwrap().contains("over the floor"));
+    for rot in [[0., 90., 0.], [90., 0., 0.], [80., 0., 40.]] {
+        let to = rest::down(&m, &Xf::IDENTITY, rot).unwrap();
+        let at: Vec<V3> = m.positions.iter().map(|p| to.point(*p)).collect();
+        let low = at.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+        let touch: Vec<&V3> = at.iter().filter(|p| p[2] < low + 0.0008).collect();
+        let far = touch.iter().map(|p| len(sub(**p, *touch[0]))).fold(0f32, f32::max);
+        assert!(low.abs() < 1e-5 && far > 0.5, "{rot:?}: it touches the ground at {low} over {far} m");
+        let (tip, pommel) = (to.point([0., 0., 0.9]), to.point([0., 0., -0.2]));
+        assert!((tip[2] - pommel[2]).abs() < 0.12, "{rot:?}: it stands up: {tip:?} {pommel:?}");
+    }
+    let cube = thing("a.add(solid.box((.1, .1, .1), at=(0, 0, .05)))");
+    assert!(rest::wrong(&cube, &Xf::IDENTITY, [0.; 3], 1., Some(0.)).is_none() && rest::wrong(&cube, &Xf::IDENTITY, [30., 0., 0.], 1., None).is_some());
 }

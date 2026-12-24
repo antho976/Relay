@@ -376,6 +376,9 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
   form, and all of it melted together, meshed, cut, hemmed and sewn there. Each point is put back by the bones it hangs on. A
   mitten's four fingers hang on all four by how near they are, and a hand in one closes as one (`Hand::together`).
 - **Grips** are worked out on the glove's skin, not the hand's, so `f.gloves` works with every `f.grip` with no other word.
+  A thing of the forge says where its handle is (point layer `mark:held`: 1 where the first hand goes, a half on the rest), so a sword that is
+  put on a socket by its guard is gripped below that, a second hand goes further down it, and guard and blade are none of what is measured for
+  the fist. A gauntlet's lames are never taken for what is held, and a hold no finger reaches is an error of the build.
 
 ## Tailoring
 
@@ -496,6 +499,8 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   rows of feathers with a quill and split vanes, each a little over the next. They stand up out of what they are put on (`at=`, `sink=`).
 - **Hung things** (`charm.rs`: `forge.tassel`, `forge.medallion`) hang plumb from the belt as a scabbard does, or sit at the side of a hat.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
+  With a plate `belt` on, they hang from that and not at the bone's height (`mount.rs`, `Ground::at_belt`), and lean out until they are clear of the
+  tassets under them (`Ground::clear`); more than 60 mm of that is an error that names the plate.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
@@ -504,6 +509,15 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   and no blade; dirt keeps to the few millimetres round a rivet's head and along a rolled edge, where no cloth gets at it. `a.used(at, r=)` says the same of any asset, a point or a line, and is read a
   pixel at a time (`Field::used`), so it needs no points in the shape. `tex.like("steel", kind="blued")` is a skin that rubs through there.
 - **A strap ends on something** (`lash.rs`): `forge.strap` folds its ends round the rings its line ends in and sews them, or rivets them down.
+  With `on=` (a solid, a kit or the asset so far) `forge.wire` and `forge.strap` make the joints themselves (`tie.rs`): a wire ends in an eye through
+  a riveted lug, in a collar or in solder, a strap in a loop through a staple.
+- **Put down** (`render/rest.rs`): `"rest": true` on a thing in a picture lays it on the side of its hull that is nearest to how it was turned and that
+  its weight stays on; a turned thing without it that hangs over the floor or would fall over is named in the picture's notes.
+- **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
+  the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
+  board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.
+- **An end in the air** (`loose.rs`, check `loose_end`): a bar, a wire or a strap whose end touches nothing is named with its place and how far it is
+  from the nearest part.
 - **A plate that is read** (`forge.nameplate`): its letters are fitted between its rivets, and refused in words when they would be too small.
 
 ## Animation
