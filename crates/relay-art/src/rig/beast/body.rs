@@ -75,7 +75,7 @@ pub fn apart(on: f32) -> f32 { 0.44 + 0.19 * on.clamp(0., 1.) }
 /// `furred`: hair and skin hold the toes together, and only their ends stand apart; else they are fingers.
 fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, [fore, furred]: [bool; 2], claws: &mut Vec<Claw>) {
     let long = (knuckle[1] - tip[1]).max(0.01);
-    let (ahead, half, melt) = if furred { (-0.30, 0.56, [0.95, 0.36]) } else { (-0.22, 0.46, [0.40, 0.22]) };
+    let (ahead, half, melt) = if furred { (-0.30, 0.56, [0.80, 0.20]) } else { (-0.22, 0.46, [0.40, 0.22]) };
     m.egg(add(knuckle, [0., ahead * long, -knuckle[2] * 0.28]), [wide * if furred { 0.90 } else { 0.84 }, long * half, knuckle[2] * if furred { 0.70 } else { 0.64 }], [0.; 3], toe * 0.8, true);
     for (k, x) in [-1.5f32, -0.5, 0.5, 1.5].into_iter().enumerate() {
         let inner = x.abs() < 1.;
@@ -86,11 +86,11 @@ fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, [fore, furred]: 
         // Up over the toe's middle joint, then down to its end.
         let bend = [(from[0] + to[0]) / 2., from[1] + (to[1] - from[1]) * 0.52, r * 1.02 + (knuckle[2] - r) * 0.74];
         m.bar(from, bend, r * 0.92, r * 0.98, toe * melt[0], true);
-        m.bar(bend, to, r * 0.98, r * if furred { 1.10 } else { 1.02 }, toe * melt[1], true);
+        m.bar(bend, to, r * 0.98, r * if furred { 1.04 } else { 1.02 }, toe * melt[1], true);
         // Its pad.
         m.egg([to[0], to[1] + r * 0.35, r * 0.42], [r * 0.80, r * 1.25, r * 0.42], [0.; 3], toe * 0.15, true);
         let _ = k;
-        claws.push(Claw { at: add(to, [0., -r * 0.72, r * 0.10]), way: [x * 0.05, -1., 0.12], long: if fore { 1. } else { 0.8 }, thick: 1., fore });
+        claws.push(Claw { at: add(to, [0., -r * 0.72, r * if furred { 0.24 } else { 0.10 }]), way: [x * 0.05, -1., 0.12], long: if fore { 1. } else { 0.8 }, thick: 1., fore });
     }
     m.egg([knuckle[0], knuckle[1] - long * 0.26, toe * 0.45], [wide * 0.62, long * 0.27, toe * 0.46], [0.; 3], toe * 0.2, true);
 }

@@ -179,6 +179,8 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let mut thigh_rings = thigh_rings;
     thigh_rings.iter_mut().for_each(|x| x.1[1] /= 1. + 1.2 * (lg - 1.).max(0.));
     m.put(Shape::Limb(Box::new(leg(thigh, knee, &thigh_rings, lg * own_leg[0]))), What::Join(0.035 * s), true);
+    // Between the two and the trunk's end it is plain and smooth, as under cloth.
+    m.egg([0., b.at("spine_03")[1] - 0.016 * s, neck[2] - 0.572 * s], v(0.060, 0.062, 0.062), [0.; 3], 0.040 * s, false);
     let calf = 0.008 * (cut - 0.7);
     let calf_rings = [
         (-0.04, [0.045, 0.048, 0.046, 0.042], [0., 0.002]),

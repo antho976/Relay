@@ -40,6 +40,13 @@ const GAP: f32 = 0.002;
 /// Nearer than this it would show through.
 const IN: f32 = 0.0009;
 
+/// Which joints were put in for lames: they go as their plate does, by no hand of the recipe's.
+pub fn lames(f: &Figure) -> Vec<bool> {
+    let mut out = vec![false; f.joints.len()];
+    f.slides.iter().map(|s| s.joint).chain(f.hung.iter().flat_map(|h| h.leaves.iter().map(|l| l.joint))).filter(|j| *j < f.joints.len()).for_each(|j| out[j] = true);
+    out
+}
+
 /// Puts in the bones of one plate and says what each of its lames hangs on now. `on`: the last bone of a plate that hangs which this one hangs from.
 pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[Frame], hang: bool, on: Option<usize>) -> Vec<Vec<(u16, f32)>> {
     let g = globals(&f.joints, &f.rest());

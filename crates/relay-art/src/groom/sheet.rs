@@ -17,6 +17,9 @@ pub struct Ink {
     pub lean: f32,
 }
 
+/// How light a colour is.
+pub fn bright(c: V3) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+
 pub struct Sheet {
     pub size: (usize, usize),
     color: Vec<V3>,
@@ -116,6 +119,14 @@ impl Sheet {
                 *m = [mix(m[0], ink.light, c), mix(m[1], ink.id, c), mix(m[2], ink.rough, c), mix(m[3], lean, c)];
             }
         }
+    }
+
+    /// Made as light all over as is said, by what is drawn on it.
+    pub fn lit(&mut self, want: f32) {
+        let (sum, all) = self.color.iter().zip(&self.there).fold((0f32, 0f32), |a, (c, t)| (a.0 + bright(*c) * t, a.1 + t));
+        if sum <= 0. || all <= 0. { return }
+        let by = (want * all / sum).clamp(0.5, 3.);
+        self.color.iter_mut().for_each(|c| *c = c.map(|x| (x * by).min(1.)));
     }
 
     /// The colour of hair beside each gap, in it: what a smaller copy of the picture mixes in is hair too.

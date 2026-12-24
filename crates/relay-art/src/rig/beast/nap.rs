@@ -16,6 +16,8 @@ struct Hair {
     wide: f32,
     bow: f32,
     own: f32,
+    /// How much of itself it shows: 1 where it is as fine as a hair looks, less the wider it had to be made.
+    clear: f32,
 }
 
 pub struct Nap {
@@ -24,8 +26,6 @@ pub struct Nap {
     from: Vec<u32>,
     of: Vec<u32>,
     cell: f32,
-    /// How much of itself each shows: 1 where one is as fine as a hair looks, less the wider they had to be made.
-    clear: f32,
 }
 
 /// So many hairs at most, whatever beast in whatever picture: on a larger one each is wider.
@@ -53,25 +53,25 @@ fn bucket(c: [i32; 3], many: usize) -> usize {
 
 impl Nap {
     /// Over these triangles: `like` says which way hair lies at a place and how long it is, `px` how
-    /// wide a pixel of the picture is there, `fine` how wide the thinnest of them may be, in metres.
-    pub fn over(at: &[V3], tris: &[[u32; 3]], like: &(dyn Fn(V3, V3) -> (V3, f32) + Sync), px: f32, fine: f32, seed: u32) -> Nap {
+    /// wide a pixel of the picture is on each of them, `fine` how wide the thinnest hair may be, in metres.
+    pub fn over(at: &[V3], tris: &[[u32; 3]], like: &(dyn Fn(V3, V3) -> (V3, f32) + Sync), px: &[f32], fine: f32, seed: u32) -> Nap {
         let faces: Vec<([V3; 3], V3, f32)> = tris.iter().map(|v| {
             let c = v.map(|v| at[v as usize]);
             let n = cross(sub(c[1], c[0]), sub(c[2], c[0]));
             (c, unit(n), len(n) / 2.)
         }).collect();
         // Narrower than the picture can show, all of them would be one grey.
-        let mut wide = fine.max(1.7 * px);
+        let mut wides: Vec<f32> = (0..tris.len()).map(|t| fine.max(1.7 * px.get(t).copied().unwrap_or(0.001))).collect();
         let share = |long: f32, wide: f32| DEEP / (0.62 * wide * long.min(LONG * wide));
         let longs: Vec<f32> = faces.par_iter().map(|(c, n, _)| like(mul(add(add(c[0], c[1]), c[2]), 1. / 3.), *n).1).collect();
         for _ in 0..4 {
-            let all: f32 = faces.iter().zip(&longs).map(|(f, l)| f.2 * share(*l, wide)).sum();
+            let all: f32 = faces.iter().zip(&longs).zip(&wides).map(|((f, l), w)| f.2 * share(*l, *w)).sum();
             if all <= MOST { break }
-            wide *= (all / MOST).sqrt() * 1.02;
+            wides.iter_mut().for_each(|w| *w *= (all / MOST).sqrt() * 1.02);
         }
-        let clump = 5.5 * wide;
         let hairs: Vec<Hair> = faces.par_iter().zip(&longs).enumerate().flat_map_iter(|(t, ((c, n, area), long))| {
-            let (t, want) = (t as u32, (area * share(*long, wide)).min(MOST));
+            let (t, wide) = (t as u32, wides[t]);
+            let (want, clump) = ((area * share(*long, wide)).min(MOST), 5.5 * wide);
             let many = want as u32 + u32::from(die(t, 1, seed) < want.fract());
             (0..many).map(move |k| {
                 let d = |j: u32| die(t, k * 8 + j + 2, seed.wrapping_add(311));
@@ -86,11 +86,11 @@ impl Nap {
                 let flat = |v: V3| sub(v, mul(*n, dot(v, *n)));
                 let side = cross(*n, way);
                 let to = unit(flat(add(add(mul(way, long), mul(side, long * 0.34 * (d(3) - 0.5))), mul(side, 0.55 * dot(in_, side)))));
-                Hair { at: p, n: *n, to: mul(to, long), side: cross(*n, to), wide: wide * (0.36 + 0.30 * d(4)), bow: long * 0.16 * (d(5) - 0.5), own: d(6) }
+                Hair { at: p, n: *n, to: mul(to, long), side: cross(*n, to), wide: wide * (0.36 + 0.30 * d(4)), bow: long * 0.16 * (d(5) - 0.5), own: d(6), clear: (FINE / wide).clamp(0.3, 1.) }
             }).collect::<Vec<_>>()
         }).collect();
         // Each goes in every box it passes, and in those just under it: skin falls away from a straight line.
-        let cell = 3.6 * wide;
+        let cell = 3.6 * wides.iter().copied().fold(1e-6, f32::max);
         let buckets = (hairs.len().max(1) * 4).next_power_of_two();
         let passes = |h: &Hair| -> ([u32; 48], usize) {
             let (mut out, mut n) = ([0u32; 48], 0);
@@ -111,7 +111,7 @@ impl Nap {
         for k in 0..buckets { from[k + 1] += from[k] }
         let (mut next, mut of) = (from.clone(), vec![0u32; from[buckets] as usize]);
         for (i, (b, n)) in all.iter().enumerate() { b[..*n].iter().for_each(|b| { of[next[*b as usize] as usize] = i as u32; next[*b as usize] += 1 }) }
-        Nap { hairs, from, of, cell, clear: (FINE / wide).clamp(0.3, 1.) }
+        Nap { hairs, from, of, cell }
     }
 
     pub fn many(&self) -> usize { self.hairs.len() }
@@ -120,7 +120,7 @@ impl Nap {
     /// it that is, its own number, and where across it, -1 to 1.
     pub fn on(&self, p: V3, n: V3) -> [f32; 4] {
         let b = bucket(p.map(|x| (x / self.cell).floor() as i32), self.from.len() - 1);
-        let mut best = [0., 0., 0.5, 0.];
+        let (mut best, mut clear) = ([0., 0., 0.5, 0.], 0.6);
         for i in &self.of[self.from[b] as usize..self.from[b + 1] as usize] {
             let h = &self.hairs[*i as usize];
             let d = sub(p, h.at);
@@ -132,9 +132,9 @@ impl Nap {
             if k.abs() >= 1. { continue }
             // Its end lies over the roots of the next; which of two beside each other is on top is luck.
             let high = 0.18 + 0.44 * a + 0.38 * h.own - 0.16 * k * k;
-            if high > best[0] { best = [high, a, h.own, k] }
+            if high > best[0] { (best, clear) = ([high, a, h.own, k], h.clear) }
         }
-        let like = |x: f32, all: f32| all + (x - all) * self.clear;
+        let like = |x: f32, all: f32| all + (x - all) * clear;
         [like(best[0], 0.72), like(best[1], 0.7), like(best[2], 0.5), best[3]]
     }
 }
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn short_hair_covers_the_skin_it_is_baked_in() {
         let at = [[0., 0., 0.], [0.2, 0., 0.], [0.2, 0.2, 0.], [0., 0.2, 0.]];
-        let nap = |px: f32| Nap::over(&at, &[[0, 1, 2], [0, 2, 3]], &|_, _| ([0., 1., 0.], 0.012), px, 0.0006, 3);
+        let nap = |px: f32| Nap::over(&at, &[[0, 1, 2], [0, 2, 3]], &|_, _| ([0., 1., 0.], 0.012), &[px; 2], 0.0006, 3);
         let s = nap(0.0005);
         let here = |i: usize| s.on([0.03 + 0.0007 * (i % 200) as f32, 0.03 + 0.0007 * (i / 200) as f32, 0.], [0., 0., 1.]);
         let all: Vec<[f32; 4]> = (0..40_000).map(here).collect();
