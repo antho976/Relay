@@ -338,7 +338,8 @@ fn what_goes_about_is_the_same() {
     }
 }
 
-/// With little memory a picture is drawn in bands, and is the same; with too little it is not drawn, and why is said.
+/// With little memory a picture is drawn in bands, and is the same, the processor's too, with many samples asked for at
+/// once; with too little it is not drawn, and why is said.
 #[test]
 fn little_memory_is_enough_or_said_to_be_too_little() {
     if none() {
@@ -350,7 +351,7 @@ fn little_memory_is_enough_or_said_to_be_too_little() {
     let (world, air) = (Arc::new(sky()), no_air());
     let size = [300, 500];
     let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
-    let shot = Shot { clean: true, noise: 0.03, ..shot(size, 64) };
+    let shot = Shot { clean: true, noise: 0.008, ..shot(size, 256) };
     let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
     let (whole, bytes) = draw(None).unwrap();
     // As little as the smallest band takes: the cleaner reads rows above and under it, more of them since it keeps grain.
@@ -358,6 +359,12 @@ fn little_memory_is_enough_or_said_to_be_too_little() {
     assert!(less < bytes && less <= 84 << 20, "{less} bytes of {bytes}");
     let off = whole.light.iter().zip(&some.light).filter(|(a, b)| a != b).count();
     assert!(off == 0 && whole.clear == some.clear && whole.worst == some.worst, "{off} pixels are otherwise in bands");
+    let mut scene = Scene::over(&[&things], 0., vec![soft_box()], world.clone(), None);
+    scene.pixel = eye.pixels(size[0]);
+    pool::fill(&mut scene, &eye, &shot, [0.; 3], 1.5);
+    let by_hand = develop(&scene, &eye, &shot, true);
+    let [mean, each, rest] = apart("in bands", &by_hand, &some);
+    assert!(mean < 0.002 && each < 0.01 && rest < 0.004 && by_hand.top == 256 && some.top == 256 && (by_hand.mean / some.mean - 1.).abs() < 0.01, "{} samples and {}", by_hand.mean, some.mean);
     let why = draw(Some(20 << 20)).err().unwrap();
     assert!(why.contains("MB"), "{why}");
     assert!(draw(None).unwrap().0.light == whole.light, "and then it is drawn as before");
