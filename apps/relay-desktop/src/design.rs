@@ -42,6 +42,7 @@ mod looks;
 mod marks;
 mod moves;
 mod moving;
+mod plain;
 mod shelf;
 mod strip;
 mod words;
@@ -58,7 +59,7 @@ use gpui::{
     AnyWindowHandle, App, Bounds, Context, Div, Entity, FocusHandle, Focusable, Hsla, KeyBinding, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     RenderImage, ScrollEvent, SharedString, Subscription, WeakEntity, Window, anchored, canvas, deferred, div, font, prelude::*, px, relative, rgb, size,
 };
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState, Undo};
 use gpui_component::scroll::ScrollableElement as _;
 use relay_bus::design::{Node, NodeKind, Styles, draft};
 use relay_bus::ops::chat::ChatView;
@@ -163,6 +164,9 @@ fn named(scene: &Scene, placed: &Placed, page: &str, board: &str, zoom: f64) -> 
     scene.children(page).iter().all(|other| other == board || !placed.rect(other).is_some_and(|other| other.intersects(&name))).then_some(name)
 }
 
+/// The most layers a message names to the engine, which takes no more.
+const ABOUT_MOST: usize = 500;
+
 /// What the chat and its agent are told of the layers a message is about: the chat shows the words
 /// under their names, and the agent is told which they are by their ids. `part` is the part picked
 /// of the one layer's 3D model.
@@ -190,8 +194,10 @@ fn about(title: &str, id: i64, nodes: &[&Node], part: Option<&str>) -> Option<Va
     let (picked, noun, them) = if more.is_empty() { ("a layer".to_string(), "layer", "it") } else { (format!("{} layers", nodes.len()), "layers", "them") };
     Some(json!({
         "label": cut(format!("{title} \u{b7} {}{also}{}", display_name(first), part.map(|part| format!(" \u{b7} {part}")).unwrap_or_default()), 120),
-        "told": cut(format!("The person wrote this on the design canvas, with {picked} picked: design \"{title}\" (design_id {id}), {noun} {layers}{rest}{}. Read {them} with design.read and change {them} with design.draw.",
+        "told": cut(format!("The person wrote this on the design canvas, with {picked} picked: design \"{title}\" (design_id {id}), {noun} {layers}{rest}{}. Change {them} with design.draw.",
             part.map(|part| format!(", the part \"{part}\" of its 3D model")).unwrap_or_default()), 2000),
+        // The engine hands the agent these with the words, so it need not read them first.
+        "design": {"design_id": id, "nodes": nodes.iter().take(ABOUT_MOST).map(|node| node.id.as_str()).collect::<Vec<_>>()},
     }))
 }
 
@@ -947,6 +953,9 @@ impl Design {
         let nodes: Vec<&Node> = shown.selected.iter().filter_map(|id| shown.scene.node(id)).collect();
         let Some(about) = about(&shown.title, shown.id, &nodes, self.part.as_deref()).filter(|_| !words.is_empty()) else { return };
         field.update(cx, |field, cx| field.set_value("", window, cx));
+        if self.does(&words, window, cx) {
+            return;
+        }
         let (link, session, said) = (self.link.clone(), self.chat.session.clone(), words.clone());
         cx.spawn_in(window, async move |this, cx| {
             let sent = cx.background_executor().spawn(async move { link.call("chat.write", json!({"session": session, "text": words, "about": about})) }).await;
@@ -961,6 +970,34 @@ impl Design {
                 }).ok();
             }
         }).detach();
+    }
+
+    /// Does what was typed itself when it is a change said plainly (`plain.rs`), and says so.
+    fn does(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Kept first, so the change is worked out on what is seen.
+        self.settle(cx);
+        let (true, None, Some(fonts), Some((scene, placed)), Some(shown)) = (self.editable(), &self.part, self.fonts.clone(), self.page(), &self.shown) else { return false };
+        let picked = shown.selected.len();
+        let mut turned = false;
+        let done = match plain::plain(&scene, &placed, &*fonts, &shown.page, &shown.selected, words) {
+            Some(plain::Plain::Edits(ops)) => {
+                turned = ops.len() > picked;
+                self.keep(ops, cx)
+            }
+            Some(plain::Plain::Act(act)) => {
+                self.act(act, window, cx);
+                true
+            }
+            Some(plain::Plain::Already) => {
+                self.say("It is that already.", cx);
+                return true;
+            }
+            None => false,
+        };
+        if done {
+            self.say(if turned { "Done here, its words turned to stay readable. Ctrl Z takes it back." } else { "Done here, with no agent. Ctrl Z takes it back." }, cx);
+        }
+        done
     }
 
     /// Which project's designs the list shows: the chat's, or another's to look at.
@@ -1494,6 +1531,13 @@ impl Render for Design {
                         design.settle(cx);
                         cx.stop_propagation();
                     }))
+                    // With nothing typed, Ctrl Z is the page's: what was just done from here goes back.
+                    .capture_action(cx.listener(|design, _: &Undo, window, cx| {
+                        if design.field.as_ref().is_some_and(|(field, _)| field.read(cx).value().is_empty()) && design.did() {
+                            design.act(edit::Act::Undo, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .w_full().max_w(px(620.)).min_h(px(44.)).rounded(px(12.)).bg(rgb(CARD)).border_1().border_color(edge2()).pl(px(6.)).pr(px(8.)).py(px(4.))
                         .flex().items_center().gap(px(8.))
                         .child(div().flex_1().min_w_0().relative().text_size(px(14.))
@@ -1581,8 +1625,9 @@ mod tests {
         let both = about("Trips", 4, &nodes, None).unwrap();
         assert_eq!(both["label"], "Trips \u{b7} Plan and 1 more");
         assert!(both["told"].as_str().is_some_and(|told| told.contains("2 layers picked") && told.contains("card (rectangle \"Card\")")));
+        assert_eq!(both["design"], json!({"design_id": 4, "nodes": ["title", "card"]}));
         let many = vec![nodes[1]; 200];
-        assert!(about("Trips", 4, &many, None).unwrap()["told"].as_str().is_some_and(|told| told.chars().count() <= 2000 && told.contains(" more. Read them")));
+        assert!(about("Trips", 4, &many, None).unwrap()["told"].as_str().is_some_and(|told| told.chars().count() <= 2000 && told.contains(" more. Change them")));
         assert!(about("Trips", 4, &[], None).is_none());
     }
 }

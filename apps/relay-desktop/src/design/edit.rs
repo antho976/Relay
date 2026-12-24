@@ -211,6 +211,11 @@ impl Design {
         Some((shown.scene.clone(), shown.placed.clone()?))
     }
 
+    /// Whether an edit made here can be undone.
+    pub(super) fn did(&self) -> bool {
+        !self.hand.undo.is_empty() || self.hand.sending || !self.hand.queue.is_empty()
+    }
+
     pub(super) fn picked(&self) -> &[String] {
         self.shown.as_ref().map_or(&[], |shown| shown.selected.as_slice())
     }
