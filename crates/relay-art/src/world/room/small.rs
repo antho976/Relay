@@ -393,6 +393,9 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 s.on(turned([0., 0., 0.05], [-4., 0., 0.]), |s| {
                     s.front("Beige", [-mw / 2., 0.], [mw / 2., mh], -0.14, 0.10, 0.018, 0.010);
                     s.front("Beige", [-mw * 0.42, mh * 0.07], [mw * 0.42, mh * 0.92], -0.05, 0.24, 0.04, 0.03);
+                    // It breathes through slots in its back and its top.
+                    for i in 0..9 { let z = mh * 0.22 + 0.021 * i as f64; s.board("Dark", [-mw * 0.27, 0.186, z], [mw * 0.27, 0.1912, z + 0.008]) }
+                    s.board("Dark", [mw * 0.30, 0.186, mh * 0.22], [mw * 0.34, 0.1915, mh * 0.34]);
                     s.front("Screen", [-mw / 2. + 0.045, 0.065], [mw / 2. - 0.045, mh - 0.040], -0.143, 0.01, 0.03, 0.003);
                     s.front("Dark", [mw / 2. - 0.085, 0.022], [mw / 2. - 0.045, 0.036], -0.143, 0.01, 0.003, 0.001);
                 });
