@@ -530,7 +530,7 @@ fn portal(w: &mut Works, g: &Gothic, fine: usize) {
         d.w.slab(2, &[disc], y0 + deep * 0.075, y0 + deep * 0.085, &id);
     }
     // Courses across the wall.
-    for z in [wall * 0.985] { d.mould(&[[-out, z], [out, z]], false, 0., high * 0.010, high * 0.022) }
+    d.mould(&[[-out, wall * 0.985], [out, wall * 0.985]], false, 0., high * 0.010, high * 0.022);
     if g.gable {
         let foot = a.spring + (a.top(across) - a.spring) * 0.42;
         let half = span * 1.02;
@@ -738,7 +738,7 @@ pub(super) fn pier(w: &mut Works, part: usize, half: f64, high: f64, fine: usize
         let lobe = |n: f64, turn: f64, wide: f64| { let x = ((a + turn) * n / 2.).sin().abs(); (1. - (x / wide).powi(2)).max(0.).sqrt() };
         let k = 0.70 + (0.30 * lobe(4., 0., 0.62)).max(0.17 * lobe(4., PI / 4., 0.40));
         // What ties them together is rounder than they are.
-        if i < 5 || i > 14 { 0.55 * k + 0.42 } else { k }
+        if !(5..=14).contains(&i) { 0.55 * k + 0.42 } else { k }
     }, at);
 }
 
