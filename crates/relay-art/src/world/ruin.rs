@@ -87,8 +87,14 @@ impl Break {
             // A wall breaks off in steps: a stone back for every two or three it is higher.
             let most = step.map(|x| x * 1.15);
             for _ in 0..2 {
-                for k in 0..z.len() { if k % n[0] > 0 { z[k] = z[k].min(z[k - 1] + most[0]) } if k >= n[0] { z[k] = z[k].min(z[k - n[0]] + most[1]) } }
-                for k in (0..z.len()).rev() { if k % n[0] + 1 < n[0] { z[k] = z[k].min(z[k + 1] + most[0]) } if k + n[0] < z.len() { z[k] = z[k].min(z[k + n[0]] + most[1]) } }
+                for k in 0..z.len() {
+                    if k % n[0] > 0 { z[k] = z[k].min(z[k - 1] + most[0]) }
+                    if k >= n[0] { z[k] = z[k].min(z[k - n[0]] + most[1]) }
+                }
+                for k in (0..z.len()).rev() {
+                    if k % n[0] + 1 < n[0] { z[k] = z[k].min(z[k + 1] + most[0]) }
+                    if k + n[0] < z.len() { z[k] = z[k].min(z[k + n[0]] + most[1]) }
+                }
             }
             for (k, z) in z.iter_mut().enumerate() {
                 let v = *z + (own(k, 7) * 0.7 + n2(k) * 3.) * r.stone;

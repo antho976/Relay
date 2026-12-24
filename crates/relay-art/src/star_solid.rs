@@ -208,6 +208,30 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         beside(this, "buckle", Extra::Buckle { w: w.map_or(Ok(0.036), |w| more(num(w, "buckle() `w`")?, "buckle() `w`"))? })
     }
 
+    /// Not a cloth but things sewn on it in a row along an edge ("hem", "cuff", "neck"): a flat shape by name or outline, which goes over
+    /// its folds as it does, or a solid with its z out of the cloth and its y up it. One for each pleat, or side by side.
+    fn row<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        let b = bind("row", &["what", "along", "size", "n", "every", "up", "turn", "t"], 1, &args.items, &kwargs)?;
+        let of = shape_of(this, "row")?;
+        crate::star_sew::beside(&of, "row", Extra::Row(Box::new(crate::star_sew::row_of(&b, eval)?)))
+    }
+
+    /// Not a cloth but a ribbon `w` wide along one of its edges, `up` from it.
+    fn ribbon<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("ribbon", &["along", "w", "up", "t"], 0, &args.items, &kwargs)?;
+        let of = shape_of(this, "ribbon")?;
+        crate::star_sew::beside(&of, "ribbon", Extra::Ribbon(crate::star_sew::ribbon_of(&b)?))
+    }
+
+    /// Not a garment but a strip sewn in folds on one of its edges ("cuff", "hem", "neck"), `h` long, to add beside it.
+    fn frill<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
+        let b = bind("frill", crate::star_sew::EDGE, 1, &args.items, &kwargs)?;
+        let of = shape_of(this, "frill")?;
+        if crate::cloth::fall_of(&of).is_none() || !crate::cloth::worn(&of) { anyhow::bail!("frill() is for a garment, cloth.wear(..) or cloth.skirt(..); on a body it is cloth.frill(\"neck\", on=f)") }
+        let l = crate::star_sew::along(&b, "", eval)?;
+        crate::star_sew::sewn(&b, l, Some(of), None, 0., &crate::star_sew::RUFFLE, eval)
+    }
+
     /// Not a cloth but a round cord `r` thick along one of its lines: "seam" of a pillow or a cushion, "hem", "top".
     fn cord<'v>(#[starlark(this)] this: Value<'v>, line: Value<'v>, r: Value<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
         let r = more(num(r, "cord() `r`")?, "cord() `r`")?;

@@ -437,6 +437,8 @@ pub struct Ask {
     /// Every path followed to its end, none of its light read from what others found: slower, and
     /// what the rest is measured against.
     pub exact: bool,
+    /// The graphics card may draw it, where there is one that can.
+    pub gpu: bool,
     pub glow: bool,
     /// The way it faces and how near it is as two pictures more, for a 2D game's lights.
     pub relief: Option<crate::tex::Green>,
@@ -446,15 +448,17 @@ pub struct Ask {
     pub out: Option<String>,
     /// Haze, smoke, embers and the rest of a place.
     pub mood: super::mood::Mood,
+    /// What glows with a shape of its own: an orb, a beam (docs/ART.md, "Effects").
+    pub effects: Vec<crate::fx::Said>,
     /// A quick look: small, few samples, the air found coarsely.
     pub draft: bool,
     /// How much of a picture's time the lens is open: what moves meanwhile is blurred. 0: a moment.
     pub shutter: f32,
 }
 
-const TOP: &[&str] = &["sky", 
-    "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
-    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter",
+const TOP: &[&str] = &[
+    "of", "mats", "light", "lights", "sky", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "gpu", "glow", "relief", "bits", "sheet", "video", "out",
+    "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter", "effects",
 ];
 
 fn mats(v: Option<&Value>, what: &str) -> Res<Vec<(String, MatAsk)>> {
@@ -709,7 +713,7 @@ impl Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
-            depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
+            depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,
             relief: match o.get("relief") {
                 None | Some(Value::Bool(false)) => None,
                 Some(Value::Bool(true)) => Some(crate::tex::Green::Godot),
@@ -719,7 +723,7 @@ impl Ask {
                     _ => return Err(format!("relief is True (green up, as Godot and Unity have it) or \"unreal\" (green down), not {v}")),
                 },
             },
-            deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, video, out, mood, draft,
+            deep: match o.num("bits", 8.)? { 8. => false, 16. => true, b => return Err(format!("bits is 8 or 16, not {b}")) }, sheet, video, out, mood, draft, effects: crate::fx::FxAsk::all(o.get("effects"))?,
             shutter: match o.get("shutter") { Some(Value::Bool(b)) => *b as u32 as f32 * 0.5, _ => o.part("shutter", 0., 0., 4.)? },
         })
     }

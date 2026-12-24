@@ -2,6 +2,7 @@
 //! a recipe's assets and figures or of files. The same picture asked for again is not drawn again.
 
 use super::ask::{Ask, Floor, MatAsk, Sources, ThingAsk, Tiled, WorldAsk};
+use crate::fx::{FxAsk, Said};
 use super::draw::{draw, Given};
 use super::light::World;
 use super::material::{of_look, Material, Picture};
@@ -22,7 +23,7 @@ use std::sync::Arc;
 type Answer = Result<Value, Value>;
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-const DRAWN_BY: &str = "render 2";
+const DRAWN_BY: &str = "render 3";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
 
@@ -149,7 +150,7 @@ impl Reader<'_> {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
             return match &m.figure.maps {
-                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(Arc::new).map_err(fail),
+                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { grooms: m.figure.grooms.clone(), ..f })).map_err(fail),
                 None => Ok(m.figure),
             };
         }
@@ -165,6 +166,19 @@ impl Reader<'_> {
         let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
         Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
     }
+}
+
+/// An effect of a recipe by its name.
+fn fx_of(recipe: Option<&crate::recipe::Recipe>, rel: &str, name: &str) -> Result<FxAsk, String> {
+    let all: Vec<&str> = recipe.iter().flat_map(|r| &r.effects).map(|e| e.name.as_str()).collect();
+    let Some(e) = recipe.iter().flat_map(|r| &r.effects).find(|e| e.name == name) else {
+        return Err(match crate::starlib::nearest(name, &all) {
+            Some(n) => format!("{rel} has no effect {name:?}; did you mean {n:?}?"),
+            None if all.is_empty() => format!("{rel} has no effects; effect({name:?}, \"orb\", at=\"hand_r\") makes one"),
+            None => format!("{rel} has no effect {name:?}; it has {}", all.join(", ")),
+        });
+    };
+    FxAsk::read(&Value::Object(e.ask.clone()), name)
 }
 
 /// What a model was painted with, in its file whatever the recipe says of the game's.
@@ -297,7 +311,12 @@ impl Service {
         let mut things: Vec<(ThingAsk, Xf)> = Vec::new();
         // And what of it is there in many copies.
         let mut crowds: Vec<(ThingAsk, Arc<Vec<super::crowd::Twin>>)> = Vec::new();
+        let mut fx = ask.effects.iter().map(|e| match e { Said::Here(a) => Ok((**a).clone()), Said::Named(n) => fx_of(recipe.as_deref(), rel, n) }).collect::<Result<Vec<_>, _>>().map_err(fail)?;
         for t in &ask.of {
+            if recipe.iter().flat_map(|r| &r.effects).any(|e| e.name == t.of) {
+                fx.push(fx_of(recipe.as_deref(), rel, &t.of).map_err(fail)?);
+                continue;
+            }
             if !t.of.ends_with(".star") || t.figure.is_some() {
                 things.push((t.clone(), Xf::IDENTITY));
                 continue;
@@ -317,7 +336,7 @@ impl Service {
             let [n] = all[..] else { return Err(fail(format!("{} puts nothing anywhere: say which of it, {{\"of\": {:?}, \"figure\": {:?}}}; it makes {}", t.of, t.of, all.first().unwrap_or(&"SM_X"), all.join(", ")))) };
             things.push((one(n), Xf::IDENTITY));
         }
-        if things.is_empty() {
+        if things.is_empty() && !(fx.len() > ask.effects.len()) {
             let one = |of: &str| ThingAsk::plain(of);
             let level = recipe.as_deref().map(|r| self.level(root, r)).transpose()?;
             match &recipe {
@@ -339,7 +358,7 @@ impl Service {
                 }
             }
         }
-        let first = things[0].0.of.clone();
+        let first = things.first().map_or_else(|| ask.of[0].of.clone(), |t| t.0.of.clone());
         type Dressed = (Arc<Figure>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
         let mut notes: Vec<String> = Vec::new();
@@ -403,19 +422,26 @@ impl Service {
         let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.{}", if ask.video.is_some() { "mp4" } else { "png" }));
         inside(root, &out)?;
         let kept = format!(".relay-art/renders/{name}.last.json");
-        let key = {
+        // One the processor drew is as good as the card's: only one that was asked of it alone is not taken for the other.
+        let key = |by: &str| {
             let mut h = reader.seen.borrow().clone();
-            h.update(format!("{DRAWN_BY}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
+            if !fx.is_empty() {
+                h.update(format!("{}|{fx:?}", crate::fx::MADE_BY).as_bytes());
+            }
+            let ask = Ask { gpu: true, ..ask.clone() };
+            h.update(format!("{DRAWN_BY}|{by}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
             given.iter().for_each(|g| h_twins(&mut h, &g.many));
             crate::cache::hex(h.finalize().as_bytes())
         };
         if !fresh {
-            if let Some(v) = self.same(root, &kept, &key) {
+            let card = if ask.gpu { self.same(root, &kept, &key(super::gpu::CARD)) } else { None };
+            if let Some(v) = card.or_else(|| self.same(root, &kept, &key("processor"))) {
                 return Ok(v);
             }
         }
 
-        let d = draw(&given, &ask, world, floor).map_err(fail)?;
+        let d = draw(&given, &fx, &ask, world, floor).map_err(fail)?;
+        let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
         }

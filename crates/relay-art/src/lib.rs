@@ -12,8 +12,10 @@ pub mod effect;
 pub mod engine;
 pub mod finish;
 pub mod fluid;
+pub mod fx;
 pub mod gltf;
 pub mod godot;
+pub mod groom;
 pub mod hull;
 pub mod mcp;
 pub mod ornament;
@@ -33,6 +35,7 @@ pub mod solid;
 pub mod spec;
 pub mod tex;
 mod star_cloth;
+mod star_sew;
 mod star_model;
 mod star_solid;
 mod star_act;
@@ -41,6 +44,9 @@ mod star_figure;
 mod star_panel;
 mod star_plate;
 mod star_fitted;
+pub mod hide;
+mod star_flesh;
+mod star_groom;
 mod star_human;
 mod star_lines;
 mod star_physics;
@@ -85,7 +91,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("path", star_model::paths)
         .with_namespace("world", |b| { star_world::worlds(b); star_place::places(b) })
         .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b) })
-        .with_namespace("cloth", star_cloth::cloth_calls)
+        .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
         .build()
 }

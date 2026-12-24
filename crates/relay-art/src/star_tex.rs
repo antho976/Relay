@@ -246,7 +246,7 @@ const KINDS: [(&str, Kind); 21] = [
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
-fn shape(name: &str) -> anyhow::Result<Vec<Vec<[f64; 2]>>> {
+pub fn shape(name: &str) -> anyhow::Result<Vec<Vec<[f64; 2]>>> {
     let round = |n: usize, r: &dyn Fn(usize) -> f64, from: f64| -> Vec<[f64; 2]> { (0..n).map(|i| { let a = (from + i as f64 / n as f64 * 360.).to_radians(); [a.cos() * r(i), a.sin() * r(i)] }).collect() };
     let mirrored = |half: &[[f64; 2]]| -> Vec<[f64; 2]> { half.iter().copied().chain(half.iter().rev().filter(|p| p[0] != 0.).map(|p| [-p[0], p[1]])).collect() };
     Ok(match name {
@@ -778,7 +778,10 @@ pub fn tex(builder: &mut GlobalsBuilder) {
     fn body<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("body", &["on", "skin", "eyes", "hair", "lips", "brows", "blush", "stubble", "freckles", "scalp", "rough", "seed", "under", "top"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let r = crate::star_figure::human_of(b.get("on").expect("required"), eval)?;
+        let (r, grown) = crate::star_figure::human_of(b.get("on").expect("required"), eval)?;
+        // Strands bring their own colour: the skin under them has only a shade of it.
+        let of = |is: &dyn Fn(&(String, relay_mesh::math::V3, bool)) -> bool| grown.iter().find(|g| is(g)).map(|g| g.1.map(f64::from));
+        let (strands, browed) = (of(&|g| g.2), of(&|g| g.0 == "brows"));
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
         let col = |n: &str| b.get(n).map(|v| color(v, heap, &format!("body() `{n}`"))).transpose();
         let own = |n: &str, d: &str| col(n).map(|c| c.unwrap_or_else(|| mats::hex(d).unwrap_or([0.5; 3])));
@@ -787,8 +790,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             anyhow::bail!("body() `top` is always there on a body younger than 18: leave it out");
         }
         let k = crate::tex::skin::Looks {
-            skin: own("skin", "#c68a6b")?, eyes: own("eyes", "#5d6b3f")?, hair: own("hair", "#3a2618")?, lips: col("lips")?, brows: col("brows")?,
-            blush: share("blush", 0.5)?, stubble: share("stubble", 0.)?, freckles: share("freckles", 0.)?, scalp: share("scalp", if r.hair.is_some() { 0.9 } else { 0. })?, rough: share("rough", 0.5)?, under: own("under", "#6b7078")?, top, seed: b.uint("seed", 1, 0)?,
+            skin: own("skin", "#c68a6b")?, eyes: own("eyes", "#5d6b3f")?, hair: col("hair")?.or(strands).map_or_else(|| mats::hex("#3a2618").ok_or_else(|| anyhow::anyhow!("a colour")), Ok)?, lips: col("lips")?, brows: col("brows")?.or(browed), fine_brows: browed.is_some(),
+            blush: share("blush", 0.5)?, stubble: share("stubble", 0.)?, freckles: share("freckles", 0.)?, scalp: share("scalp", if r.hair.is_some() { 0.9 } else if strands.is_some() { 0.45 } else { 0. })?, rough: share("rough", 0.5)?, under: own("under", "#6b7078")?, top, seed: b.uint("seed", 1, 0)?,
         };
         let made = crate::tex::skin::body(&r, &k).map_err(|e| anyhow::anyhow!(e))?;
         Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())))
