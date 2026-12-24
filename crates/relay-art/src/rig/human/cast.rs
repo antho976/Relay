@@ -26,14 +26,14 @@ pub fn blocked(h: &HumanRecipe) -> Head {
     // Weight past the usual hangs on it, laid by `fat`.
     let cheeks = h.fat.iter().filter(|f| matches!(f.at.as_str(), "cheeks" | "all")).map(|f| f.much).fold((h.weight - 1.).max(0.), f64::max) as f32;
     let heavy = (h.weight.min(1.) as f32 - 0.5) * 2. + 0.6 * cheeks.min(1.);
-    head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) })
+    super::brute::pressed(h, head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) }))
 }
 
 /// Where a head's middle is on its body, and the length of its centimetre.
 pub fn place(h: &HumanRecipe, b: &Bones) -> (V3, f32) {
     // The template's head stands on its bone at the chin's height.
     let head = b.at("head");
-    let cm = (h.height as f32 - head[2]) / 23.2;
+    let cm = super::brute::cm(h, b).unwrap_or((h.height as f32 - head[2]) / 23.2);
     ([0., head[1] + 1.4 * cm, head[2] + 11.7 * cm], cm)
 }
 
@@ -115,10 +115,20 @@ fn within_neck(b: &Bones, z: f32) -> V3 {
     [0., a[1] + (c[1] - a[1]) * t, z]
 }
 
+/// Where the plane head and body part at crosses the middle of the neck, when it is as steep as on one that carries its head
+/// before its chest: there the middle at another height is not in the neck at all.
+fn axis(b: &Bones, cut: Cut) -> Option<V3> {
+    if cut([0.; 3]) - cut([0., 1., 0.]) < 0.25 { return None }
+    let (a, c) = (b.at("neck_01")[2], b.at("head")[2]);
+    let (mut lo, mut hi) = (a - (c - a), c + (c - a));
+    for _ in 0..24 { let m = (lo + hi) / 2.; if cut(within_neck(b, m)) < 0. { lo = m } else { hi = m } }
+    Some(within_neck(b, (lo + hi) / 2.))
+}
+
 /// Where a ray out of the middle of the neck, in the plane head and body part at, leaves the skin.
 fn leaves(b: &Bones, body: &Field, cut: Cut, to: V3, cm: f32) -> V3 {
     let level = |mut q: V3| { q[2] -= cut(q); q };
-    let from = level(within_neck(b, to[2]));
+    let from = axis(b, cut).unwrap_or_else(|| level(within_neck(b, to[2])));
     let way = unit([to[0], to[1] - from[1], 0.]);
     let at = |s: f32| level(add(from, mul(way, s)));
     let (mut lo, step) = (0., 0.25 * cm);
@@ -145,20 +155,40 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
     let (c, mut made) = (base(), blocked(h));
     let (at, cm) = place(h, b);
     let p = |q: V3| add(at, mul(q, cm));
+    let axis = axis(b, cut);
     let on_neck = |q: V3| {
+        if axis.is_some() {
+            // Its neck is short and its shoulders stand up behind it: what is not near the skin already belongs elsewhere.
+            let by = sub(body.onto(body.onto(q, cm * 0.1, 1.2 * cm), cm * 0.1, 1.2 * cm), q);
+            return add(q, mul(by, (1.2 * cm / len(by).max(1e-9)).min(1.)));
+        }
         let mut q = q; for _ in 0..3 { q = body.onto(q, cm * 0.1, 2. * cm) }
         q
     };
     // ---- the neck's rows are brought to where the body begins, and on to its skin
-    let mut on: Vec<V3> = made.on.iter().zip(&c.of).map(|(q, of)| {
+    // The middle of the cage's own last row, which such a neck is not under.
+    let last: Vec<f32> = made.on.iter().zip(&c.of).filter(|(q, of)| q[0] == 0. && matches!(of, Of::Neck(t) if *t >= 1.)).map(|x| x.0[1]).collect();
+    let mid = last.iter().sum::<f32>() / last.len().max(1) as f32;
+    // The point of the head its column of the neck hangs from.
+    let hung = |name: &str| -> V3 {
+        let from = match &name[..1] { "J" => format!("Jd{}", &name[2..]), _ => format!("S14{}", &name[3..]) };
+        p(made.on[c.point(&from)])
+    };
+    let mut on: Vec<V3> = made.on.iter().zip(&c.of).zip(&c.names).map(|((q, of), name)| {
         let mut m = p(*q);
         if let Of::Neck(t) = of {
             let low = -16.5 + 0.85 * ((q[1] + 3.9) / 10.).clamp(0., 1.);
             // As far as the last row has to go to lie both on the body and in the plane, which rises with the shoulder.
-            let end = leaves(b, body, cut, p([q[0], q[1], low]), cm);
-            m[2] += (end[2] - p([0., 0., low])[2]) * t;
-            let to = on_neck(m);
-            m = lerp(m, [to[0], to[1], m[2]], ease(t / 0.7));
+            let from = p([q[0], q[1], low]);
+            if let Some(x) = axis {
+                let end = leaves(b, body, cut, [from[0], from[1] - p([0., mid, 0.])[1] + x[1], from[2]], cm);
+                m = lerp(hung(name), end, *t);
+            } else {
+                let end = leaves(b, body, cut, from, cm);
+                m[2] += (end[2] - p([0., 0., low])[2]) * t;
+                let to = on_neck(m);
+                m = lerp(m, [to[0], to[1], m[2]], ease(t / 0.7));
+            }
         }
         if q[0] == 0. { m[0] = 0. }
         m
@@ -173,11 +203,27 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
     };
     let is = c.nets.smooth(&c.of.iter().map(part).collect::<Vec<_>>());
     let mut fine = c.nets.smooth(&c.nets.through(&on, 6));
+    // How far the rim still is from the plane, by its way round the neck: the rows over it move with it, and keep apart.
+    let round = |q: &V3| q[0].atan2(at[1] + 1.2 * cm - q[1]);
+    let mut rim: Vec<(f32, f32)> = fine.iter().zip(&is).filter(|(_, k)| k[1] > 0.999).map(|(q, _)| (round(q), cut(*q))).collect();
+    rim.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let above = |q: &V3| -> f32 {
+        let a = round(q);
+        let i = rim.partition_point(|x| x.0 < a);
+        match (i.checked_sub(1).and_then(|i| rim.get(i)), rim.get(i)) {
+            (Some(l), Some(r)) => l.1 + (r.1 - l.1) * ((a - l.0) / (r.0 - l.0).max(1e-6)),
+            (Some(x), None) | (None, Some(x)) => x.1,
+            _ => 0.,
+        }
+    };
     // The neck's cords and what else the body has there, finer than the cage could say it.
     fine.par_iter_mut().zip(&is).filter(|(_, k)| k[1] > 0.02).for_each(|(q, k)| {
-        let mut to = lerp(*q, on_neck(*q), ease(k[1] / 0.7));
-        let last = ease((k[1] - 0.8) / 0.2);
-        if last > 0. { to = lerp(to, leaves(b, body, cut, to, cm), last) }
+        let mut to = *q;
+        to[2] -= above(q) * ease((k[1] - 0.4) / 0.6);
+        // What it lies on is found at its own height, so that a sloping shoulder brings no row down on the next.
+        let on = on_neck(to);
+        to = lerp(to, [on[0], on[1], to[2]], ease(k[1] / 0.7));
+        if k[1] > 0.999 { to = leaves(b, body, cut, to, cm) }
         *q = [if q[0] == 0. { 0. } else { to[0].max(1e-5) }, to[1], to[2]];
     });
     std::mem::swap(&mut made.on, &mut on);
@@ -428,6 +474,15 @@ impl Top {
 
     pub fn count(&self) -> usize {
         self.skin.tris.len()
+    }
+
+    /// How far apart the points of its rim are.
+    pub fn apart(&self, cut: Cut) -> f32 {
+        let mut rim: Vec<V3> = self.skin.at.iter().filter(|p| cut(**p).abs() < 1e-5).copied().collect();
+        if rim.len() < 3 { return 0. }
+        let mid = rim.iter().map(|p| p[1]).sum::<f32>() / rim.len() as f32;
+        rim.sort_by(|a, b| a[0].atan2(mid - a[1]).total_cmp(&b[0].atan2(mid - b[1])));
+        rim.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>() / (rim.len() - 1) as f32
     }
 
     /// The body's half skin sewn to its rim, without the head itself. Gives where its points are, which are to stay.

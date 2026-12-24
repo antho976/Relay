@@ -339,7 +339,7 @@ impl Film {
         Film { size, light, clear, shade, subject, glow, mean: (sums[0] / n) as f32, top, noise, worst, done, late, ..Film::empty(size[0]) }
     }
 
-    fn empty(wide: usize) -> Film {
+    pub(super) fn empty(wide: usize) -> Film {
         Film {
             size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), dull: Vec::new(), hair: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
             mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3],
@@ -599,6 +599,7 @@ impl Film {
         (0..light.len()).into_par_iter().map(|i| {
             let (x, y) = (i as i32 % w, i as i32 / w);
             let (own, bright) = (leans(i), light[i]);
+            let dim = lum([bright[0], bright[1], bright[2]]) + 1e-6;
             // Not on an edge against nothing: how much light is there goes by how much of the thing is.
             if self.clear[i] > 0.01 || self.strand(i).is_some() { return [0.; 3] }
             // Everything from the pixel's own, so that small differences keep their digits.
@@ -611,6 +612,9 @@ impl Film {
                 if self.clear[j] > 0.01 { continue }
                 let k = (-sure.apart(i, j)).exp();
                 if k < 0.01 { continue }
+                // A lamp mirrored near by is no measure of how a place leans: what is far brighter than it has little to say.
+                let much = lum([light[j][0], light[j][1], light[j][2]]) / (4. * dim).max(1e-9);
+                let k = if much > 1. { k / (much * much) } else { k };
                 let (g, q, q4) = (leans(j), light[j], light[j][4]);
                 let (g, q): ([f32; 4], [f32; 3]) = (std::array::from_fn(|c| g[c] - own[c]), std::array::from_fn(|c| q[c] - bright[c]));
                 (all, luck) = (all + k, luck + q4 * k);

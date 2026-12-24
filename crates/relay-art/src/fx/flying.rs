@@ -162,7 +162,8 @@ pub fn some(n: &Now, offs: &[f32]) -> Vec<Vec<One>> {
     let far = far(n.ask, n.eye, n.across).max(1e-3);
     let mut out = layer(n, offs, far, 1., 0);
     // Air alike all through would have next to none by the lens: there are more of them near it, large and soft.
-    if n.ask.at.is_none() && !n.eye.flat {
+    // Not of rain: a drop at the lens is a smear over what is behind it.
+    if n.ask.at.is_none() && !n.eye.flat && n.ask.kind != Kind::Rain {
         for (all, more) in out.iter_mut().zip(layer(n, offs, far * 0.36, NEAR, 1 << 16)) { all.extend(more) }
     }
     out

@@ -499,6 +499,39 @@ pub fn scratches(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> f
     most
 }
 
+/// Leaves that fell over one another, each lying its own way: how high it is there, 0 where none lies, and a number for
+/// the one on top. `wide`: its width as a share of its length.
+pub fn fallen(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> (f32, f32) {
+    let ((xi, x), (yi, y)) = (floor(p[0]), floor(p[1]));
+    let mut top = (-1f32, 0f32, 0f32);
+    for j in -1..=1 {
+        for i in -1..=1 {
+            let cell = hash(round(xi + i, wrap[0]), round(yi + j, wrap[1]), 0, seed);
+            // Two to a place: they lie in heaps, not in rows.
+            for h in [cell, mix(cell ^ 0x5bd1_e995)] {
+                if unit(h) >= share { continue }
+                let r = |k: u32| unit(mix(h.wrapping_add(k.wrapping_mul(0x9e37_79b9))));
+                if r(8) <= top.0 { continue }
+                let (s, c) = (r(3) * std::f32::consts::TAU).sin_cos();
+                let half = 0.30 + 0.20 * r(4);
+                let (dx, dy) = (x - i as f32 - r(1), y - j as f32 - r(2));
+                let along = (dx * c + dy * s) / half;
+                if along.abs() >= 1. { continue }
+                let across = (-dx * s + dy * c) / half + (r(5) - 0.5) * 0.5 * along * along;
+                // Widest behind its middle, drawn out to a point; the edge of some goes in and out.
+                let lobes = 1. - 0.42 * r(6) * r(6) * (0.5 + 0.5 * (along * 11. + r(7) * 6.).cos());
+                let w = wide * (0.8 + 0.4 * r(9)) * (1. - along * along).powf(0.85) * (1. - 0.38 * along) * lobes;
+                let q = across.abs() / w.max(1e-6);
+                if q >= 1. { continue }
+                // Hollow along its middle, where its rib is, ribs going out from that, its edge curled up.
+                let rib = (1. - q * w / 0.035).max(0.) * 0.5 + (0.5 + 0.5 * ((along + q * 0.35) * 26.).cos()).powi(6) * 0.22 * (1. - q);
+                top = (r(8), (0.50 + 0.38 * q * q + 0.12 * along * (r(10) - 0.5) - rib * 0.35).clamp(0.12, 1.), r(11));
+            }
+        }
+    }
+    (top.1, top.2)
+}
+
 /// Threads over and under each other: how high the one on top stands (0 to 1), and whether it is
 /// the one that runs up. `over`: how many threads each passes over; one for plain cloth, two or
 /// more for a twill's slanted ribs.

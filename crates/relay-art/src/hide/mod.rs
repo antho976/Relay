@@ -145,6 +145,8 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     let mut w = Work { g: &g, bones: said(f), strokes: Vec::new(), dots: Vec::new(), pores: vec![1.; mesh.positions.len()] };
     // The whole of it first, as the last call without a kind said it; a body made by human() has one unasked.
     let whole = all.iter().rfind(|h| h.kind.is_none());
+    // An ogre's hide has more on it unasked, less where a call says otherwise.
+    let own: Vec<HideRecipe> = human.map_or(&[][..], |h| crate::rig::human::brute::hide(&h.kind)).iter().filter(|x| all.iter().all(|a| a.kind.as_deref() != Some(x.0))).map(|(kind, at, much)| HideRecipe::one(kind, at, *much, false, 7, Span::default())).collect();
     let age = whole.and_then(|h| h.age).or(human.map(|h| h.age));
     if let Some(age) = age {
         let say = |x: Option<f64>, usual: f64| x.unwrap_or(usual) as f32;
@@ -180,7 +182,7 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
             }
         }
     }
-    for h in all {
+    for h in own.iter().chain(all) {
         let Some(kind) = h.kind.as_deref() else { continue };
         let wrong = |m: String| (h.span.clone(), m);
         let found = w.find(h).map_err(wrong)?;

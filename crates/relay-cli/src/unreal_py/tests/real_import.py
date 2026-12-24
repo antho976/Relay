@@ -442,7 +442,7 @@ class Moving(object):
         check(len(lies) == len(self.DROPS) and max(lies) < 60 and min(rows[-1][1][2] for rows in self.falls.values()) > 0 and max(moved) < 1.0, "dropped, it falls, lies on the floor and lies still: %s" % told["fallen"])
         rest = dict((bone, max(past for t, past in rows if t > self.SECONDS - 2)) for bone, rows in self.past.items())
         every = [past for rows in self.past.values() for _, past in rows]
-        told["past_its_limit_deg"] = {"at_rest": round(max(rest.values()), 1), "in_the_blow": round(max(every), 1), "share_over_2": round(sum(past > 2 for past in every) / float(len(every)), 4)}
+        told["past_its_limit_deg"] = {"at_rest": round(max(rest.values()), 1), "in_the_blow": round(max(every), 1), "share_over_2": round(sum(past > 2 for past in every) / float(len(every)), 4), "farthest_at_rest": dict((bone, round(rest[bone], 1)) for bone in sorted(rest, key=rest.get)[-3:])}
         check(told["past_its_limit_deg"]["at_rest"] < 3 and told["past_its_limit_deg"]["share_over_2"] < 0.02, "no joint rests past its limits, and few pass them in the blow: %s" % told["past_its_limit_deg"])
         told["shin_ahead_of_the_thigh_deg"] = [round(min(self.knees)), round(max(self.knees))]
         check(max(self.knees) < 15 and min(self.knees) < -30, "knees bend backwards and not forwards: %s" % told["shin_ahead_of_the_thigh_deg"])

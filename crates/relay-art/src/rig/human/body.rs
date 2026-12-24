@@ -112,10 +112,11 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.put(Shape::Limb(Box::new(Limb::new([0., b.at("spine_03")[1], neck[2]], [0., 0., -1.], [1., 0., 0.], &rings, [0.03 * s, 0.035 * s]))), What::Join(0.01), false);
 
     // ---- neck, up into the head
+    let (own_neck, own_arm, own_leg) = super::brute::girth(h);
     let head = b.at("head");
     let up = sub(head, neck);
     let nk = len(up);
-    let thick = (0.040 + 0.020 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young) * s;
+    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young) * s * own_neck;
     let neck_rings = [(-0.17 * s, 0.55), (-0.11 * s, 0.94), (-0.05 * s, 1.20), (0., 1.10), (nk * 0.5, 0.98), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2], 2.));
     // Its top is under the skull's back, well behind the chin, and it runs out down the upper back without a step.
     let ahead = add(up, [0., 0.020 * s, 0.]);
@@ -126,6 +127,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     // ---- shoulders: the slope of the neck, the collar bones, the shoulder blades
     let arm = b.at("upperarm_l");
     let trap = 0.021 + 0.016 * mus * (0.5 + masc * 0.5);
+    // From under the skull's back down to the shoulder's top: the neck comes out of the shoulders as two slopes.
+    let side = |t: f32, x: f32, y: f32| add(lerp(neck, head, t), v(x, y, 0.));
+    m.bar(side(1.0, 0.016 + 0.006 * masc, 0.018), add(lerp(neck, arm, 0.50), v(0., 0.014, 0.014)), 0.010 * s, (0.022 + 0.004 * masc) * s, 0.055 * s, true);
     m.bar(from(neck, 0.018, 0.022, 0.030), from(arm, -0.018, 0.006, 0.014), trap * s, 0.034 * s, 0.06 * s, true);
     m.egg(add(lerp(neck, arm, 0.55), v(0., 0.012, 0.022)), v(0.060, 0.034, 0.030), [0., 14., 0.], 0.05 * s, true);
     m.bar(from(neck, 0.036, 0.022, -0.055), from(arm, -0.03, 0.02, -0.02), 0.046 * s, 0.036 * s, 0.08 * s, true);
@@ -144,6 +148,8 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         let r = 0.047 * breast.powf(0.7);
         m.egg([0.072 * s * tw(1.), chest_y - 0.004 * s, chest_z - 0.010 * s], v(r * 1.1, r * 0.95, r * 1.12), [12., 0., 12.], 0.062 * s, true);
     }
+
+    super::brute::flesh(&mut m, h, b, s);
 
     // ---- legs
     m.part = Part::Leg;
@@ -172,7 +178,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     // Bulk goes on in front, behind and outside: within there is the other leg.
     let mut thigh_rings = thigh_rings;
     thigh_rings.iter_mut().for_each(|x| x.1[1] /= 1. + 1.2 * (lg - 1.).max(0.));
-    m.put(Shape::Limb(Box::new(leg(thigh, knee, &thigh_rings, lg))), What::Join(0.035 * s), true);
+    m.put(Shape::Limb(Box::new(leg(thigh, knee, &thigh_rings, lg * own_leg[0]))), What::Join(0.035 * s), true);
     let calf = 0.008 * (cut - 0.7);
     let calf_rings = [
         (-0.04, [0.045, 0.048, 0.046, 0.042], [0., 0.002]),
@@ -185,7 +191,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (1.0, [0.030, 0.032, 0.030, 0.034], [0., -0.004]),
         (1.06, [0.030, 0.032, 0.030, 0.034], [0., -0.004]),
     ];
-    m.put(Shape::Limb(Box::new(leg(knee, ankle, &calf_rings, lg * (1. + 0.05 * heavy)))), What::Join(0.02 * s), true);
+    m.put(Shape::Limb(Box::new(leg(knee, ankle, &calf_rings, lg * own_leg[1] * (1. + 0.05 * heavy)))), What::Join(0.02 * s), true);
 
     super::foot::foot(&mut m, h, b, s);
 
@@ -209,9 +215,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (0.70, [0.037, 0.039, 0.042, 0.040], [0., 0.]),
         (0.90, [0.035, 0.036, 0.035, 0.034], [0., 0.]),
         (1.03, [0.034, 0.036, 0.033, 0.032], [0., 0.]),
-    ], ab, 2.))), What::Join(0.050 * s), true);
+    ], ab * own_arm[0], 2.))), What::Join(0.050 * s), true);
     // The shoulder's cap, out past the arm it covers.
-    let cap = ab * (0.94 + 0.10 * masc);
+    let cap = ab * own_arm[0] * (0.94 + 0.10 * masc);
     m.egg(add(lerp(arm, elbow, 0.13), mul(out, 0.010 * s)), [0.040 * cap * s, 0.047 * cap * s, 0.078 * s], [0., -45., 0.], 0.022 * s, true);
     m.put(Shape::Limb(Box::new(limb(elbow, wrist, &[
         (-0.05, [0.033, 0.034, 0.033, 0.032], [0., 0.]),
@@ -222,9 +228,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (0.90, [0.0185, 0.0185, 0.0265, 0.0255], [0., 0.]),
         (1.0, [0.0180, 0.0180, 0.0265, 0.0260], [0., 0.]),
         (1.05, [0.0175, 0.0180, 0.0265, 0.0260], [0., 0.]),
-    ], ab * 0.99, 2.))), What::Join(0.018 * s), true);
+    ], ab * 0.99 * own_arm[1], 2.))), What::Join(0.018 * s), true);
 
-    super::hand::hand(&mut m, h, b, ab);
+    super::hand::hand(&mut m, h, b, ab * (0.4 + 0.6 * own_arm[1]));
 
     // ---- what shows through the skin
     m.part = Part::Trunk;
@@ -244,13 +250,13 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.ridge(&[cv(0., 0.), cv(0.2, 0.001), cv(0.4, 0.002), cv(0.6, 0.002), cv(0.8, 0.001), cv(0.98, 0.)], 0.013 * s, bone, true);
     m.ridge(&[cv(0.10, 0.021), cv(0.4, 0.023), cv(0.72, 0.022)], 0.020 * s, -bone * 0.95, true);
     m.raise(cv(0.72, -0.030), v(0.024, 0.03, 0.022), [0.; 3], -0.0045 * (1. - 0.8 * heavy), true);
-    m.raise(from(neck, 0., -0.055, -0.040), v(0.015, 0.03, 0.018), [0.; 3], -0.0075 * (1. - 0.6 * heavy), false);
+    m.raise(from(neck, 0., -0.055, -0.036), v(0.017, 0.03, 0.024), [0.; 3], -0.0095 * (1. - 0.6 * heavy), false);
     // The shoulder's own point, where the collar bone meets the blade.
     m.raise(add(arm, v(-0.004, -0.002, 0.046)), v(0.020, 0.020, 0.018), [0., 20., 0.], bone * 0.7, true);
     // The two cords of the neck.
-    m.ridge(&[from(neck, 0.012, -0.050, -0.035), add(head, v(0.055, 0.012, 0.055))], 0.016 * s, 0.0050 * (1. - 0.7 * heavy) * (0.7 + 0.5 * cut), true);
+    m.ridge(&[from(neck, 0.012, -0.050, -0.035), add(head, v(0.055, 0.012, 0.055))], 0.016 * s, 0.0062 * (1. - 0.7 * heavy) * (0.7 + 0.5 * cut), true);
     if masc > 0.4 {
-        m.raise(add(lerp(neck, head, 0.62), v(0., -0.062, 0.)), v(0.014, 0.03, 0.017), [0.; 3], 0.007 * (masc - 0.3) * (1. - 0.6 * heavy) * (1. - young), false);
+        m.raise(add(lerp(neck, head, 0.70), v(0., -0.062, 0.)), v(0.015, 0.03, 0.026), [0.; 3], 0.0050 * (masc - 0.3) * (1. - 0.6 * heavy) * (1. - young), false);
     }
     // The back: a blade's bulk, the broad back's.
     m.raise(front(0.088, 0.125, 0.100), v(0.062, 0.06, 0.080), [0., 14., 0.], 0.007 * (0.6 + 0.4 * cut) * (1. - 0.6 * heavy), true);
