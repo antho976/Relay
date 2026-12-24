@@ -7,6 +7,7 @@
 use super::math::{axis, inv, norm, qmul, slerp, turn, Trs, STILL};
 use super::{globals, moved, Clip, Figure, Joint};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 
@@ -121,7 +122,49 @@ pub fn plumb(joints: &mut [Joint], joint: usize, up: usize, at: V3, side: V3, pt
 }
 
 /// What a point is outside of, less than 0 when it is in it: the sides of a thigh and what is worn on it.
-struct Wall { joint: usize, tree: Bvh }
+struct Wall {
+    joint: usize,
+    tree: Bvh,
+    /// Which way is out at each triangle's corners and over its edges (from the first to the second, and so on).
+    outs: Vec<[V3; 6]>,
+}
+
+impl Wall {
+    fn new(joint: usize, tris: Vec<[V3; 3]>) -> Wall {
+        // At an edge or a corner it is what all that meet there say together: one alone would call a place beside a rolled edge
+        // inside it.
+        let key = |p: V3| p.map(|x| (x + 0.).to_bits());
+        let mut corner: HashMap<[u32; 3], V3> = HashMap::new();
+        let mut edge: HashMap<[[u32; 3]; 2], V3> = HashMap::new();
+        let side = |t: &[V3; 3], k: usize| { let (a, b) = (key(t[k]), key(t[(k + 1) % 3])); if a < b { [a, b] } else { [b, a] } };
+        let way = |t: &[V3; 3]| unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+        for t in &tris {
+            let n = way(t);
+            for k in 0..3 {
+                let wide = dot(unit(sub(t[(k + 1) % 3], t[k])), unit(sub(t[(k + 2) % 3], t[k]))).clamp(-1., 1.).acos();
+                let c = corner.entry(key(t[k])).or_default();
+                *c = add(*c, mul(n, wide));
+                let e = edge.entry(side(t, k)).or_default();
+                *e = add(*e, n);
+            }
+        }
+        let outs = tris.iter().map(|t| [corner[&key(t[0])], corner[&key(t[1])], corner[&key(t[2])], edge[&side(t, 0)], edge[&side(t, 1)], edge[&side(t, 2)]]).collect();
+        Wall { joint, tree: Bvh::new(tris), outs }
+    }
+
+    /// How far a point is outside of it, less than 0 in it.
+    fn far(&self, q: V3) -> Option<f32> {
+        let (d, on, t) = self.tree.nearest(q, 0.12)?;
+        let [a, b, c] = self.tree.triangles()[t as usize];
+        let n = cross(sub(b, a), sub(c, a));
+        // How much of each corner is in that place: none of one is on the edge across from it.
+        let l = dot(n, n).max(1e-30);
+        let share = [dot(cross(sub(c, b), sub(on, b)), n) / l, dot(cross(sub(a, c), sub(on, c)), n) / l, dot(cross(sub(b, a), sub(on, a)), n) / l];
+        let o = &self.outs[t as usize];
+        let out = match share.map(|s| s < 1e-3) { [false, true, true] => o[0], [true, false, true] => o[1], [true, true, false] => o[2], [false, false, true] => o[3], [true, false, false] => o[4], [false, true, false] => o[5], _ => n };
+        Some(if dot(sub(q, on), out) < 0. { -d } else { d })
+    }
+}
 
 /// The legs, a bone at a time: what goes with each as if it were stiff.
 fn walls(f: &Figure) -> Vec<Wall> {
@@ -144,17 +187,12 @@ fn walls(f: &Figure) -> Vec<Wall> {
         let Some(j) = leg[f.skin[v[0] as usize][0].0 as usize] else { continue };
         by.entry(j).or_default().push(v.map(|v| f.mesh.positions[v as usize]));
     }
-    by.into_iter().map(|(joint, tris)| Wall { joint, tree: Bvh::new(tris) }).collect()
+    by.into_iter().map(|(joint, tris)| Wall::new(joint, tris)).collect()
 }
 
 /// How far a point is outside of the nearest of them, `to` putting it where each was at rest.
 fn near(walls: &[Wall], p: V3, to: impl Fn(usize, V3) -> V3) -> f32 {
-    walls.iter().enumerate().filter_map(|(i, w)| {
-        let q = to(i, p);
-        let (d, on, t) = w.tree.nearest(q, 0.12)?;
-        let [a, b, c] = w.tree.triangles()[t as usize];
-        Some(if dot(sub(q, on), cross(sub(b, a), sub(c, a))) < 0. { -d } else { d })
-    }).fold(f32::MAX, f32::min)
+    walls.iter().enumerate().filter_map(|(i, w)| w.far(to(i, p))).fold(f32::MAX, f32::min)
 }
 
 /// Puts the bones of the armour where the body has them in every frame.

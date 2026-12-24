@@ -184,9 +184,11 @@ pub struct Ask<'a> {
     pub fine: f32,
     pub mat: u32,
     pub trim: u32,
+    /// Whether a game's make of it is wanted too.
+    pub few: bool,
 }
 
-pub struct Made { pub mesh: Mesh, pub outer: Vec<[V3; 3]>, pub rim: Vec<V3>, pub frame: Frame }
+pub struct Made { pub mesh: Mesh, pub light: Option<Mesh>, pub outer: Vec<[V3; 3]>, pub rim: Vec<V3>, pub frame: Frame }
 
 /// Makes one plate of a helmet.
 pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
@@ -243,7 +245,7 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
     let tall = far((0..=24).map(|i| base(0.15, i as f32 / 24.)).collect());
     let (band, slope) = (a.border, 0.0016);
     let sight = p.sight;
-    let surface = |s: f32, v: f32| -> (V3, f32) {
+    let shape = |s: f32, v: f32, plain: bool| -> (V3, f32) {
         // A border keeps its breadth as the plate narrows.
         let q = base(s, v);
         let d = unit(q);
@@ -251,7 +253,7 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
         let here = far((0..=4).map(|i| base(s, i as f32 / 4.)).collect());
         let wide = half;
         let edge = (v * here).min((1. - v) * here).min((1. - s.abs()) * wide);
-        if band > 0. && !p.pivot { r -= a.step * (1. - ease((edge - band) / slope)) }
+        if band > 0. && !p.pivot && !plain { r -= a.step * (1. - ease((edge - band) / slope)) }
         r += p.flare[0] * k * (1. - v / 0.12).max(0.).powi(2) + p.flare[1] * k * ((v - 0.86) / 0.14).max(0.).powi(2);
         if sight > 0. && a.kind != "great" {
             // What is below the sight stands out over what is above it, with a lip along each.
@@ -261,6 +263,7 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
         }
         (add(h.at, mul(d, r)), v)
     };
+    let surface = |s: f32, v: f32| shape(s, v, false);
     let fine = a.fine;
     let mut marks_v: Vec<f32> = Vec::new();
     let mut marks_s: Vec<f32> = Vec::new();
@@ -302,19 +305,25 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
     let mut strip = 0.;
     let mut rim = Vec::new();
     let sheet = Sheet {
-        surface: &surface, across: s, down: v, holes, ball: None, two: false, turn: false, pole: false, ends: [true, true], lap: 0., thick: a.thick, roll: a.roll, inner: a.roll, roped: a.roped, number: 1., mat: a.mat, trim: a.trim, rivets,
+        surface: &surface, across: s, down: v, holes, ball: None, two: false, turn: false, pole: false, ends: [true, true], lap: 0., thick: a.thick, roll: a.roll, inner: a.roll, roped: a.roped, number: 1., mat: a.mat, trim: a.trim, rivets, plain: false,
     };
     let mut made = sheet.work(&mut strip, &mut rim)?;
+    let bare = |s: f32, v: f32| shape(s, v, true);
+    let mut light = if a.few { Some(super::light::fewer(&sheet.light(&bare, super::light::OFF).work(&mut 0., &mut Vec::new())?.mesh, super::light::OFF * 0.5)) } else { None };
     let hinge = pivot.map(|q| [add(h.at, [q[0], q[1], q[2]]), add(h.at, [-q[0], q[1], q[2]])]);
     if let Some([a0, _]) = hinge.filter(|_| a.open != 0.) {
         let (s, c) = a.open.to_radians().sin_cos();
         let to = |p: V3| { let (y, z) = (p[1] - a0[1], p[2] - a0[2]); [p[0], a0[1] + y * c + z * s, a0[2] - y * s + z * c] };
         made.mesh.positions = std::sync::Arc::new(made.mesh.positions.iter().map(|p| to(*p)).collect());
+        if let Some(l) = &mut light {
+            l.positions = std::sync::Arc::new(l.positions.iter().map(|p| to(*p)).collect());
+            if let Some(w) = l.v3s("normal").map(|w| w.iter().map(|n| [n[0], n[1] * c + n[2] * s, n[2] * c - n[1] * s]).collect()) { l.set_layer("normal", relay_mesh::Domain::Point, relay_mesh::Data::V3(std::sync::Arc::new(w))) }
+        }
         made.outer.iter_mut().for_each(|t| *t = t.map(to));
         rim.iter_mut().for_each(|p| *p = to(*p));
     }
     let ends = hinge.unwrap_or([surface(-1., 0.5).0, surface(1., 0.5).0]);
     let frame = Frame { top: ends, sides: ends, low: surface(0., 1.).0, inner: Vec::new(), rows: Vec::new() };
     let _ = cross;
-    Ok(Made { mesh: made.mesh, outer: made.outer, rim, frame })
+    Ok(Made { mesh: made.mesh, light, outer: made.outer, rim, frame })
 }

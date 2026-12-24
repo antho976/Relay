@@ -952,6 +952,9 @@ pub struct Finish {
     pub ao: f64,
     pub sharp: f64,
     pub lods: Vec<f64>,
+    /// Every triangle of its armour and fittings in the model itself, none only in its pictures.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub full: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

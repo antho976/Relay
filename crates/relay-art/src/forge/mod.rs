@@ -8,6 +8,7 @@ pub mod fit;
 pub mod gauge;
 pub mod helm;
 pub mod join;
+pub mod light;
 pub mod loft;
 pub mod loose;
 pub mod sheet;

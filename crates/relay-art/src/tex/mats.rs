@@ -472,11 +472,15 @@ fn rust(o: &Of, by: f64) -> Vec<Layer> {
         return Vec::new();
     }
     let cut = 0.92 - 0.50 * by;
-    let place = o.cloud(0.07, 0.70, 0.35, 31) + Field::Cavity(0.016) * 0.28 + Field::mark("low") * 0.16 + Field::Ao(0.05).turned() * 0.14 + (o.cloud(0.0045, 0.74, 0., 32) + Field::Num(-0.5)) * 0.5 + Field::Edge(0.004) * 0.05;
+    // A little of it is a breath in the corners and round the rivets: it comes out onto the open metal as there is more.
+    let few = (1. - by / 0.3).max(0.);
+    let kept = (Field::Cavity(0.012) * 1.3 + Field::mark("low") * 0.6 + Field::Ao(0.05).turned() * 0.5).most(1.);
+    let place = o.cloud(0.07, 0.70, 0.35, 31) + Field::Cavity(0.016) * 0.28 + Field::mark("low") * 0.16 + Field::Ao(0.05).turned() * 0.14 + (o.cloud(0.0045, 0.74, 0., 32) + Field::Num(-0.5)) * 0.5 + Field::Edge(0.004) * 0.05
+        + if few > 0. { (kept + Field::Num(-1.)) * (0.42 * few) } else { Field::Num(0.) };
     let deep = place.clone().step(cut, cut + 0.24);
     let tone = sum(vec![(deep.clone(), -0.5), (o.cloud(0.0036, 0.76, 0.2, 33), 0.8), (o.cloud(0.035, 0.62, 0.3, 36), 0.55)]);
     vec![
-        Layer { color: one(h("#7a5a45")), rough: Some(Field::Num(0.62)), metal: Some(Field::Num(0.6)), mask: Some(place.clone().step(cut - 0.24, cut + 0.02) * 0.75), multiply: true, ..Default::default() },
+        Layer { color: one(h("#7a5a45")), rough: Some(Field::Num(0.62)), metal: Some(Field::Num(0.6)), mask: Some(place.clone().step(cut - 0.24, cut + 0.02) * (0.75 - 0.3 * few)), multiply: true, ..Default::default() },
         o.on("rust", Layer {
             color: Some(Paint::Ramp(tone, vec![h("#1c120e"), h("#33201a"), h("#4b2b1e"), h("#663b25"), h("#875533")])),
             rough: Some(between(o.cloud(0.007, 0.7, 0., 37), 0.80, 0.97)),

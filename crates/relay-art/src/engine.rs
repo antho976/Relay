@@ -348,6 +348,8 @@ impl Engine {
         let texture = said.as_object_mut().and_then(|o| o.remove("texture"));
         // Nor for what it is made of: that is said of its materials at the end.
         let stuffs = said.as_object_mut().and_then(|o| o.remove("stuffs"));
+        // But for how much of its armour is in them.
+        said["few"] = serde_json::json!(crate::forge::light::wanted(r));
         let body_key = hash(&said, &reads, &[]);
         let kept = self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == body_key).map(|(_, b)| b.clone());
         let mut cached = kept.is_some();
@@ -606,7 +608,8 @@ impl Engine {
             let part = mesh.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
             // A body read from a file has no part of its own, which is not the first of what is worn.
             let slot = mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
-            mesh = mesh.select_faces(|f| !figure.fine.iter().any(|x| part.get(f) == Some(&x.0) && slot.get(f) == Some(&x.1)));
+            let finer: std::collections::HashSet<(u32, u32)> = figure.fine.iter().map(|x| (x.0, x.1)).collect();
+            mesh = mesh.select_faces(|f| !part.get(f).zip(slot.get(f)).is_some_and(|(p, s)| finer.contains(&(*p, *s))));
             figure.fine.iter().for_each(|x| mesh.append(&x.2));
             high = Some((mesh, mats));
         }

@@ -786,12 +786,12 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// How it is finished: as an asset is, `lods` shares of the triangles.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("done", &["ao", "sharp", "lods"], 0, &args.items, &kwargs)?;
+        let b = bind("done", &["ao", "sharp", "lods", "full"], 0, &args.items, &kwargs)?;
         let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
         if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
-        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods };
+        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)? };
         on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
         Ok(this)
     }

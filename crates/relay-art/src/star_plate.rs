@@ -284,11 +284,12 @@ pub fn beneath(r: &mut FigureRecipe, b: &Bound, which: &[String], span: &Span) -
     let (metal, thread) = (Some(metal).filter(|m| !m.is_empty()), Some(mat.clone()));
     let has = |n: &[&str]| which.iter().any(|w| n.iter().any(|n| w.starts_with(n)));
     let own = |n: &str| r.bones.iter().any(|b| b.name.starts_with(n)) || r.human.is_some();
+    // Seen in the gaps between lames alone: half as fine as those worn for themselves.
     if r.gloves.is_empty() && has(&["gauntlet", "fingers"]) && own("hand_") {
-        r.gloves.push(GlovesRecipe { kind: "fitted".into(), mat: mat.clone(), trim: None, lining: None, metal: metal.clone(), thread: thread.clone(), cuff: None, flare: None, thick: None, fingers: None, straps: None, pads: None, stitch: true, tuck: None, hide: true, fine: 1., after: r.parts.len(), span: span.clone() });
+        r.gloves.push(GlovesRecipe { kind: "fitted".into(), mat: mat.clone(), trim: None, lining: None, metal: metal.clone(), thread: thread.clone(), cuff: None, flare: None, thick: None, fingers: None, straps: None, pads: None, stitch: true, tuck: None, hide: true, fine: 0.5, after: r.parts.len(), span: span.clone() });
     }
     if r.shoes.is_empty() && has(&["sabaton"]) && own("foot_") {
-        r.shoes.push(ShoesRecipe { kind: "turnshoe".into(), mat, trim: None, under: None, post: None, shape: None, platform: None, lining: None, lace: None, metal: metal.clone(), thread: thread.clone(), high: None, sole: None, heel: None, toe: None, ahead: None, loose: None, slouch: None, cuff: None, laces: None, straps: None, cap: None, lugs: None, stitch: true, lift: None, tuck: None, hide: true, fine: 1., after: r.parts.len(), span: span.clone() });
+        r.shoes.push(ShoesRecipe { kind: "turnshoe".into(), mat, trim: None, under: None, post: None, shape: None, platform: None, lining: None, lace: None, metal: metal.clone(), thread: thread.clone(), high: None, sole: None, heel: None, toe: None, ahead: None, loose: None, slouch: None, cuff: None, laces: None, straps: None, cap: None, lugs: None, stitch: true, lift: None, tuck: None, hide: true, fine: 0.5, after: r.parts.len(), span: span.clone() });
     }
     Ok(())
 }

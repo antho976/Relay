@@ -7,6 +7,7 @@
 
 use super::math::Trs;
 use super::Figure;
+use crate::forge::light as lighter;
 use crate::forge::sheet as forge;
 use crate::recipe::PlateRecipe;
 use relay_mesh::bvh::Bvh;
@@ -22,6 +23,8 @@ const REACH: f32 = 0.6;
 /// A plate made: its mesh, what each of its lames hangs on, and where its rims are.
 pub struct Made {
     pub mesh: Mesh,
+    /// The same by the few triangles a game gets, when that was asked for ([`crate::forge::light`]).
+    pub light: Option<Mesh>,
     pub lames: Vec<Vec<(u16, f32)>>,
     pub rim: Vec<V3>,
     /// The outer side alone, which later plates lie over.
@@ -278,9 +281,9 @@ fn twin(p: &PlateRecipe, f: &Figure, under: &[&Figure]) -> Option<Bvh> {
     (!tris.is_empty()).then(|| Bvh::new(tris))
 }
 
-/// Makes one plate over a body. `mat` and `trim`: the slots of its materials.
-pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[V3; 3]], mat: u32, trim: u32) -> Result<Made, String> {
-    if let Some(h) = &p.helm { return helmet(p, h, f, g, under, mat, trim) }
+/// Makes one plate over a body. `mat` and `trim`: the slots of its materials. `few`: a light one is made with it.
+pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[V3; 3]], (mat, trim): (u32, u32), few: bool) -> Result<Made, String> {
+    if let Some(h) = &p.helm { return helmet(p, h, f, g, under, (mat, trim), few) }
     let axis = match &p.along[..] {
         [one] => Axis::Ball { at: place(f, g, one)?, up: unit(p.up.map(|x| x as f32)) },
         all => Axis::line(&all.iter().map(|s| place(f, g, s)).collect::<Result<Vec<_>, _>>()?),
@@ -425,6 +428,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let lames = (p.lames as usize).max(1);
     let (thick, out, bead) = (p.thick as f32, p.out as f32, p.rim as f32);
     let mut mesh = Mesh::default();
+    let (mut light, mut laid) = (Mesh::default(), 0f32);
     let mut rim = Vec::new();
     let mut outer = Vec::new();
     let mut frames = Vec::new();
@@ -457,7 +461,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             [c + r.iter().zip([-1f32, -0.5, 0., 0.5, 1.]).map(|(r, k)| r - c - slope * d * k).fold(0., f32::max), slope, mid]
         };
         let tall_at = |s: f32| if away != 0. { size * (1. - 0.22 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
-        let surface = |s: f32, v: f32| -> (V3, f32) {
+        // `plain`: without the step of its border, which is a game's pictures'.
+        let shape = |s: f32, v: f32, plain: bool| -> (V3, f32) {
             let high = tall_at(s);
             let v = if away != 0. { let d = v * size; (if v < 0.5 { keep(d, size / 2., high / 2.) } else { high - keep(size - d, size / 2., high / 2.) }) / high } else { v };
             let whole = v0 + (v1 - v0) * v;
@@ -510,7 +515,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 let on = (leaf[0] + leaf[1] * (t - leaf[2]) + out + thick + swell) / (a - at_leaf).abs().min(0.95).cos();
                 r += (on - r) * ease((s * away - 0.36) / 0.44) + stand * wing - tall * 0.20 * wing * (1. - (v - 0.5).abs() / 0.5).max(0.).powf(1.6);
             }
-            if band > 0. {
+            if band > 0. && !plain {
                 let mut d = side;
                 if l == 0 && !(ball && from <= 1e-3) { d = d.min(v * high) }
                 if last || lames > 1 { d = d.min((1. - v) * high) }
@@ -518,6 +523,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             }
             (add(o, mul(d, r)), t)
         };
+        let surface = |s: f32, v: f32| shape(s, v, false);
         // As fine as its size asks for, a point down its middle.
         let far = |pts: Vec<V3>| pts.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>();
         let across = far((0..=24).map(|i| surface(i as f32 / 12. - 1., 0.5).0).collect());
@@ -574,11 +580,17 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let ball_at = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
         let sheet = forge::Sheet {
             surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) },
-            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, rivets,
+            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, rivets, plain: false,
         };
         let one = sheet.work(&mut strip, &mut rim)?;
         outer.extend(one.outer);
         mesh.append(&one.mesh);
+        if few {
+            let bare = |s: f32, v: f32| shape(s, v, true);
+            // A thin one is a small one, and what lies over what a hair apart.
+            let off = lighter::OFF.min(thick * 0.3);
+            light.append(&lighter::fewer(&sheet.light(&bare, off).work(&mut laid, &mut Vec::new())?.mesh, off * 0.5));
+        }
     }
     // ---- what it hangs on
     let hold = |of: &[(String, f64)]| -> Result<Vec<(u16, f32)>, String> { of.iter().map(|(b, w)| Ok((super::make::bone(f, b)? as u16, *w as f32))).collect() };
@@ -591,13 +603,13 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         }
         w
     }).collect();
-    Ok(Made { mesh, lames: table, rim, outer, through, frames })
+    Ok(Made { mesh, light: few.then_some(light), lames: table, rim, outer, through, frames })
 }
 
 pub use forge::HANG;
 
 /// A plate of a helmet, fitted to the head that wears it.
-fn helmet(p: &PlateRecipe, (kind, plate, open): &(String, String, f64), f: &Figure, g: &[Trs], under: &[&Figure], mat: u32, trim: u32) -> Result<Made, String> {
+fn helmet(p: &PlateRecipe, (kind, plate, open): &(String, String, f64), f: &Figure, g: &[Trs], under: &[&Figure], (mat, trim): (u32, u32), few: bool) -> Result<Made, String> {
     use crate::forge::helm;
     let head = super::make::bone(f, "head")?;
     let on: Vec<usize> = (0..f.joints.len()).filter(|j| { let mut at = Some(*j); while let Some(k) = at { if k == head { return true } at = f.joints[k].parent } false }).collect();
@@ -606,7 +618,7 @@ fn helmet(p: &PlateRecipe, (kind, plate, open): &(String, String, f64), f: &Figu
     let skull = helm::Skull::of(&pts, g[head].t)?;
     let ask = helm::Ask {
         kind, plate, open: *open as f32, thick: p.thick as f32, roll: p.rim as f32, roped: p.roped as f32, border: p.border as f32, step: p.step as f32, rivets: p.rivets,
-        head: rivet(&p.head), fine: p.fine as f32, mat, trim,
+        head: rivet(&p.head), fine: p.fine as f32, mat, trim, few,
     };
     let made = helm::make(&ask, &skull)?;
     // What comes through it, a brow or a chin that is far from the usual.
@@ -616,7 +628,7 @@ fn helmet(p: &PlateRecipe, (kind, plate, open): &(String, String, f64), f: &Figu
         let h = tree.ray(skull.at, unit(d), len(d))?;
         Some((len(d) - h.t, *q))
     }).fold((0f32, [0.; 3]), |a, b| if b.0 > a.0 { b } else { a });
-    Ok(Made { mesh: made.mesh, lames: vec![vec![(head as u16, 1.)]], rim: made.rim, outer: made.outer, through, frames: vec![made.frame] })
+    Ok(Made { mesh: made.mesh, light: made.light, lames: vec![vec![(head as u16, 1.)]], rim: made.rim, outer: made.outer, through, frames: vec![made.frame] })
 }
 
 fn rivet(name: &str) -> forge::Head { match name { "rose" => forge::Head::Rose, "flat" => forge::Head::Flat, _ => forge::Head::Dome } }
