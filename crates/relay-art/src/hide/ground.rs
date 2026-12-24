@@ -147,7 +147,8 @@ impl<'a> Ground<'a> {
     }
 
     /// The middle of a hole in the skin that a way out of the body goes through, by its edge all round.
-    pub fn hole(&self, from: V3, way: V3) -> Option<Foot> {
+    /// And how far that is off its middle.
+    pub fn hole(&self, from: V3, way: V3) -> Option<(Foot, f32)> {
         let a = unit(cross(way, if way[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }));
         let b = cross(way, a);
         let edge: Vec<Foot> = (0..24).filter_map(|k| {
@@ -158,7 +159,8 @@ impl<'a> Ground<'a> {
         if edge.len() < 14 { return None }
         let k = 1. / edge.len() as f32;
         let at = edge.iter().fold([0.; 3], |s, f| add(s, mul(f.at, k)));
-        Some(Foot { at, up: unit(edge.iter().fold(way, |s, f| add(s, mul(f.up, k)))), face: edge[0].face })
+        let wide = edge.iter().map(|f| len(sub(f.at, at))).sum::<f32>() * k;
+        Some((Foot { at, up: unit(edge.iter().fold(way, |s, f| add(s, mul(f.up, k)))), face: edge[0].face }, wide))
     }
 
     /// A step over the skin; none where it ends or turns a corner.

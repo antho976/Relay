@@ -26,11 +26,28 @@ pub fn bones(f: &Figure, g: &[Trs]) -> Vec<BoneRecipe> {
 
 /// Where the surface is at a place such as `spine_04:.5@20`, and the way out of it.
 pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String> {
-    let [a, b, c, x, y, z] = crate::star_lines::look(bones, s).map_err(|e| e.to_string())?.map(|x| x as f32);
-    let (o, d) = ([a, b, c], unit([x, y, z]));
+    let look = |s: &str| crate::star_lines::look(bones, s).map(|l| { let l = l.map(|x| x as f32); ([l[0], l[1], l[2]], unit([l[3], l[4], l[5]])) }).map_err(|e| e.to_string());
+    let (o, d) = look(s)?;
+    if let Some(at) = met(on, o, d) { return Ok((at, d)) }
+    // Past the end of the bone and of the body with it: round that end, as far on as is asked or, farther than it goes, at its very tip.
+    if let Some((share, rest)) = s.split_once(':').and_then(|(_, r)| r.split_once('@')).and_then(|(a, r)| Some((a.trim().parse::<f32>().ok().filter(|a| !(0. ..=1.).contains(a))?, r))) {
+        let (from, _) = look(&format!("{}:{}@{rest}", s.split(':').next().unwrap_or(s), if share < 0. { 0 } else { 1 }))?;
+        let (far, way) = (len(sub(o, from)), unit(sub(o, from)));
+        let near = (1..=18).filter_map(|k| {
+            let a = (k as f32 * 5.).to_radians();
+            let d = unit(add(mul(d, a.cos()), mul(way, a.sin())));
+            met(on, from, d).map(|at| ((dot(sub(at, from), way) - far).abs(), at, d))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, at, d)) = near { return Ok((at, d)) }
+    }
+    Err(format!("there is nothing to mount it on at {s:?}: the body has no skin that way"))
+}
+
+/// The outermost of what is worn on the way out from a point.
+fn met(on: &Bvh, o: V3, d: V3) -> Option<V3> {
     // A ray right along where two triangles meet can slip between them: then one a hair beside it is asked.
     let side = unit(if d[2].abs() < 0.9 { cross(d, [0., 0., 1.]) } else { cross(d, [1., 0., 0.]) });
-    let met = [0f32, 3e-4, -7e-4].iter().find_map(|by| {
+    [0f32, 3e-4, -7e-4].iter().find_map(|by| {
         let o = add(o, mul(add(side, cross(d, side)), *by));
         let (mut from, mut met) = (0f32, None::<f32>);
         while let Some(h) = on.ray(add(o, mul(d, from)), d, met.map_or(0.6, |t| (WORN - (from - t)).max(0.))) {
@@ -39,9 +56,7 @@ pub fn point(bones: &[BoneRecipe], on: &Bvh, s: &str) -> Result<(V3, V3), String
             if dot(cross(sub(q, p), sub(r, p)), d) > 0. { met = Some(from) }
         }
         met
-    });
-    let at = met.map(|t| add(o, mul(d, t))).ok_or_else(|| format!("there is nothing to mount it on at {s:?}: the body has no skin that way"))?;
-    Ok((at, d))
+    }).map(|t| add(o, mul(d, t)))
 }
 
 /// The ground under a thing laid on a surface: a frame, and how far it rises over that.

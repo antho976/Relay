@@ -221,7 +221,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     }).collect();
     let moves = |at: &[V3], lid: &(dyn Fn(usize) -> Option<V3> + Sync), jaw: &(dyn Fn(usize) -> f32 + Sync), ears: bool| -> Vec<(String, Vec<V3>)> {
         r.shapes.iter().map(|n| (n.clone(), at.par_iter().enumerate().map(|(v, p)| {
-            let ear = if ears { ease((head::up_ear(&h, *p) + 0.08) / 0.38) * ease((0.034 - f.from_part([p[0].abs(), p[1], p[2]], |x| x == Part::Ear)) / 0.026) } else { 0. };
+            let ear = if ears { ease((head::up_ear(&h, *p) + 0.08) / 0.38) * ease((0.046 - f.from_part([p[0].abs(), p[1], p[2]], |x| x == Part::Ear)) / 0.040) } else { 0. };
             head::moved(&h, n, *p, lid(v), jaw(v), ear)
         }).collect())).collect()
     };

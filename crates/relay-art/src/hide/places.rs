@@ -89,19 +89,19 @@ pub fn word(g: &Ground, w: &str, f: &Foot, hang: &[(&str, f32)]) -> f32 {
 #[derive(Debug, Clone, Copy)]
 pub enum Where<'a> {
     Word(&'a str),
-    /// Round a place, thinning out to nothing at so many metres.
-    Round { at: V3, up: V3, r: f32 },
+    /// Round a place, thinning out to nothing at so many metres; round a hole in the skin, so many from its rim, which is `rim` off its middle.
+    Round { at: V3, up: V3, r: f32, rim: f32 },
 }
 
 impl Where<'_> {
     pub fn on(&self, g: &Ground, f: &Foot, hang: &[(&str, f32)]) -> f32 {
         match self {
             Where::Word(w) => word(g, w, f, hang),
-            Where::Round { at, up, r } => {
+            Where::Round { at, up, r, rim } => {
                 let d = sub(f.at, *at);
                 // The far side of a limb is near and no part of it.
                 if dot(f.up, *up) < -0.35 { return 0. }
-                ease(1.5 * (1. - len(d) / r))
+                ease(1.5 * (1. - (len(d) - rim).max(0.) / r))
             }
         }
     }
