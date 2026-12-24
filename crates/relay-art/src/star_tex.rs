@@ -808,6 +808,10 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             let made = crate::tex::hide::body(&r, &crate::star_beast::looks(&b, &r, heap)?).map_err(|e| anyhow::anyhow!(e))?;
             return Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())));
         }
+        if let Some(r) = crate::star_figure::life_of(b.get("on").expect("required"), eval)? {
+            let made = crate::life::paint::body(&r, &crate::star_life::looks(&b, &r, heap)?).map_err(|e| anyhow::anyhow!(e))?;
+            return Ok(heap.alloc(starlark::values::dict::AllocDict(made.into_iter().map(|(n, m)| (n, MatValue(m))).collect::<Vec<_>>())));
+        }
         if let Some(n) = ["coat", "pattern", "nose", "mane", "horn", "marks"].iter().find(|n| b.get(n).is_some()) {
             anyhow::bail!("body() `{n}` is a beast's; a person has skin, eyes, hair, lips, brows, blush, stubble, freckles");
         }

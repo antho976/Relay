@@ -14,7 +14,7 @@ pub const NAMES: &[&str] = &["kind", "height", "bulk", "muscle", "age", "legs", 
 pub fn beast<'v>(b: &Bound<'v>) -> anyhow::Result<BeastRecipe> {
     let kind = b.string("kind", "")?;
     let mut r = BeastRecipe::of(&kind).ok_or_else(|| {
-        let all: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
+        let all: Vec<&str> = KINDS.iter().map(|k| k.name).chain(crate::life::KINDS.iter().map(|k| k.name)).collect();
         match nearest(&kind, &all) {
             Some(n) => anyhow::anyhow!("beast() has no kind {kind:?}; did you mean {n:?}?"),
             None => anyhow::anyhow!("beast() has no kind {kind:?}; there are {}", all.join(", ")),

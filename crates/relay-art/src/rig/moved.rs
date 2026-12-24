@@ -121,7 +121,10 @@ fn size(from: &Figure, clip: &Clip, to: &Figure, rs: &[Trs], rt: &[Trs], pairs: 
 pub fn ahead(f: &Figure) -> Option<[f32; 2]> {
     let g = globals(&f.joints, &f.rest());
     let mut d = [0f32; 2];
-    for foot in super::motion::feet(f) {
+    let feet = super::motion::feet(f);
+    // The feet of one on many legs point all round it.
+    if feet.len() > 4 { return None }
+    for foot in feet {
         let toe = (0..f.joints.len()).filter(|&k| f.joints[k].parent == Some(foot) && plain(&f.joints[k].name).starts_with("ball")).map(|k| g[k].t).next();
         let to = toe.or_else(|| {
             let skin: Vec<V3> = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| h[0].1 > 0.5 && h[0].0 as usize == foot).map(|(_, p)| *p).collect();

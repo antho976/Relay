@@ -39,6 +39,13 @@ pub fn beast(b: &BeastRecipe, r: &FigureRecipe, f: &Figure, lumps: &[Lump], slot
     whole(crate::rig::beast::beast(&b, &mores(r, f, lumps))?, f, slot)
 }
 
+/// And of a bird, a fish, a spider or a skeleton.
+pub fn life(l: &crate::life::LifeRecipe, r: &FigureRecipe, f: &Figure, lumps: &[Lump], slot: &mut dyn FnMut(&str) -> u32) -> Result<Whole, String> {
+    let mut l = l.clone();
+    if let Some(g) = &r.grow { l.tris = if g.tris == 0 { l.tris } else { g.tris.max(l.kind().least) } }
+    whole(crate::life::body(&l, &mores(r, f, lumps))?, f, slot)
+}
+
 /// What cap() and egg() add to a body.
 fn mores(r: &FigureRecipe, f: &Figure, lumps: &[Lump]) -> Vec<More> {
     lumps.iter().zip(&r.lumps).map(|(l, said)| {

@@ -353,6 +353,11 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
             // In a set with others, as told, it is as they are.
             if f.texture.as_mut().is_none_or(|t| fit(t, &web).is_ok()) { f.stuffs.push(web) }
         }
+        // So is a fish's fin.
+        if f.life.as_ref().is_some_and(|l| l.kind == "fish") && !f.stuffs.iter().any(|s| s.name == "Fin") {
+            let web = Stuff { name: "Fin".into(), rough: Some(0.36), cut: None, ..Stuff::like("leaf").unwrap_or_default() };
+            if f.texture.as_mut().is_none_or(|t| fit(t, &web).is_ok()) { f.stuffs.push(web) }
+        }
         // A chain hangs apart and is not in the pictures: it is of the gold the rest of her gold is painted as.
         for m in hung {
             if !f.stuffs.iter().any(|s| s.name == *m) {

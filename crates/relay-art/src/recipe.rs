@@ -585,6 +585,9 @@ pub struct FigureRecipe {
     /// The same for an animal or a monster (`beast()`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beast: Option<Box<crate::rig::beast::build::BeastRecipe>>,
+    /// And for what is neither: a bird, a fish, a spider, a bare skeleton (`beast()` too).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub life: Option<Box<crate::life::LifeRecipe>>,
     /// Bones that keep its limbs' shape as they bend (`twist()`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub twist: Option<TwistRecipe>,
