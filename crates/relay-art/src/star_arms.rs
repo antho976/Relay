@@ -386,7 +386,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             r.bones.push(BoneRecipe { name: socket.into(), at: Spot::On(format!("{hand}+{},0,{}", place[0], place[1])), parent: Some(hand.into()), rot: [0.; 3], socket: true, span: span.clone() });
             for (i, ((_, shape), mat)) in parts.iter().zip(&names).enumerate() {
                 let part = Part { uv: crate::model::uv_of(shape), shape: shape.clone(), mat: mat.clone(), inside: None, xf: put, grain: 0, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
-                r.parts.push(Worn { part, on: Some(Spot::On(socket.into())), bone: Some(socket.into()), hide: false, swing: None, bend: false, sink: 0., with: i > 0, plumb: None });
+                r.parts.push(Worn { part, on: Some(Spot::On(socket.into())), bone: Some(socket.into()), hide: false, swing: None, bend: false, sink: 0., with: i > 0, rides: false, plumb: None });
             }
             let kind = match (a.weapon.as_str(), a.kind.as_str()) { ("crossbow", "hand") => Some(crate::rig::grip::Kind::Pistol), _ => Some(crate::rig::grip::Kind::Power) };
             // A pistol's grip is found better than told.
