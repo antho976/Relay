@@ -78,6 +78,8 @@ pub struct Scene {
     pub pool: Option<super::pool::Pool>,
     /// Haze and smoke, once [`Scene::light_air`] has found the light in it.
     pub air: Option<Box<super::volume::Air>>,
+    /// How wide a pixel is at the eye, and how much wider a metre on, in metres; 0 is not known.
+    pub pixel: [f32; 2],
 }
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
@@ -198,7 +200,7 @@ impl Scene {
         }
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..goes.as_ref().map_or(tris.len(), |g| g.first as usize)].to_vec()).wide();
-        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None }
+        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, pixel: [0.; 2] }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.

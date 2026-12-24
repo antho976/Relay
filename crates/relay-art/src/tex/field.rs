@@ -62,6 +62,9 @@ pub struct Pattern {
     pub share: f64,
     pub wide: f64,
     pub shift: f64,
+    /// Drawn by a fine tile ([`super::grain`]), so here only its middle.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fine: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -167,7 +170,7 @@ impl std::ops::Mul<f64> for Field {
 
 impl Pattern {
     pub fn new(kind: Kind, size: f64) -> Pattern {
-        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0. }
+        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0., fine: false }
     }
 }
 
@@ -197,8 +200,23 @@ impl Field {
         Field::Op { how: How::Max, of: vec![self, o] }
     }
 
+    /// No more than that.
+    pub fn most(self, x: f64) -> Field {
+        Field::Op { how: How::Min, of: vec![self, Field::Num(x)] }
+    }
+
     pub fn turned(self) -> Field {
         Field::Num(1.) - self
+    }
+
+    /// Every pattern in it, to be changed.
+    pub fn patterns(&mut self, f: &mut dyn FnMut(&mut Pattern)) {
+        match self {
+            Field::Noise(p) => f(p),
+            Field::Op { of, .. } => of.iter_mut().for_each(|x| x.patterns(f)),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.patterns(f),
+            _ => {}
+        }
     }
 
     /// Every field in it, itself too.
@@ -392,6 +410,10 @@ impl Pattern {
 
     #[inline(always)]
     fn work(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
+        if self.fine {
+            let over = self.octaves.max(1) as f32;
+            return out.fill(match self.kind { Kind::Weave => 0.6, Kind::Warp => over / (over + 1.), Kind::Knit | Kind::Cells => 0.55, Kind::Cracks => 0.25, _ => 0.5 });
+        }
         let size = self.size as f32;
         let seed = self.seed;
         // A pattern finer than the picture can show is its own middle: anything else would shimmer.

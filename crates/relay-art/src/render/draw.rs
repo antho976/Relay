@@ -556,6 +556,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             air.lamps(&mut lights, 26);
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
             let mut scene = Scene::over(&moments.iter().map(|m| &m[..]).collect::<Vec<_>>(), least, lights, world.clone(), catch);
+            scene.pixel = eye.pixels(ask.size[0]);
             if open > 0. && !scene.moves() && eye.goes.is_none() {
                 scene.notes.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
             }

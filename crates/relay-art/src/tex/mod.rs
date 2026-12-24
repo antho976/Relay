@@ -8,6 +8,7 @@ pub mod bake;
 pub mod bc;
 pub mod check;
 pub mod field;
+pub mod grain;
 pub mod mats;
 pub mod noise;
 pub mod orn;
@@ -56,6 +57,9 @@ pub struct Layer {
     /// How much of the material is there at all, 0 to 1: lace, leaves, torn cloth.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alpha: Option<Field>,
+    /// The fine tile that is its last millimetre ([`grain::number`]), and how many times its true size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grain: Option<(u8, f64)>,
 }
 
 impl Layer {
@@ -64,6 +68,15 @@ impl Layer {
             match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None }
         }
         [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow), self.alpha.as_ref()].into_iter().flatten()
+    }
+
+    /// Painted whole, with no tile to draw its finest part.
+    pub fn whole(&mut self) {
+        self.grain = None;
+        let of = [&mut self.color, &mut self.glow].into_iter().filter_map(|p| match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None });
+        for f in [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of) {
+            f.patterns(&mut |p| p.fine = false);
+        }
     }
 }
 
@@ -133,6 +146,8 @@ pub struct Texture {
     pub dense: Vec<(String, f64)>,
     /// Use the UVs the parts have.
     pub keep: bool,
+    /// How strong the fine tiles are over it, 1 as they are and 0 for none.
+    pub grain: f64,
     pub green: Green,
     pub out: Out,
     pub lightmap: bool,
@@ -187,6 +202,8 @@ pub enum Kind {
     Height,
     /// For looking at only: how near an edge.
     Edge,
+    /// Which fine tile lies where, and how: a quarter of the others' side ([`grain`]).
+    Grain,
 }
 
 /// The pictures of one model, as PNG files, and what is said of them.
@@ -198,6 +215,8 @@ pub struct Maps {
     pub out: Out,
     pub files: Vec<(Kind, Arc<Vec<u8>>)>,
     pub said: Said,
+    /// Metres the picture goes across, and how strong the fine tiles are, where it has them.
+    pub grain: Option<[f32; 2]>,
     /// The model's other sets, each with its material; they have none here themselves.
     pub others: Vec<Arc<Maps>>,
 }
@@ -236,7 +255,9 @@ impl Maps {
                 Kind::Normal => ("N", bc::Of::Normal),
                 Kind::Orm => ("ORM", bc::Of::Data),
                 Kind::Glow => ("E", bc::Of::Color),
-                Kind::Height | Kind::Edge => return None,
+                // Numbers of tiles: no packing, and no smaller copies.
+                Kind::Grain if !godot => return self.grain.map(|[metres, strength]| ("Grain.png".into(), Arc::new(grain::file(b, metres, strength)))),
+                Kind::Height | Kind::Edge | Kind::Grain => return None,
             };
             if self.out == Out::Dds {
                 let mut px = paint::fine_pixels(b);
@@ -398,6 +419,11 @@ impl Maps {
         }
         if self.has_holes() {
             (mat["alphaMode"], mat["doubleSided"]) = (json!("MASK"), json!(true));
+        }
+        // No part of a glTF material: other tools pass over it.
+        if let Some(([metres, strength], p)) = self.grain.zip(image(Kind::Grain, "Grain")) {
+            mat["extras"]["relay_grain"] = grain::words(metres, strength);
+            mat["extras"]["relay_grain"]["texture"] = p["index"].clone();
         }
         (mat, images)
     }
@@ -587,6 +613,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         tile: None,
         deep: t.out.deep(),
         worked,
+        grain: (t.grain > 0.).then_some(baked.layout.said.density),
     };
     let done = paint::paint(&ask, probes);
     *baked.probes.lock().unwrap_or_else(|e| e.into_inner()) = done.probes;
@@ -619,7 +646,8 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         paint_ms: ms(at),
         notes: done.notes,
     };
-    Ok(Laid { on, baked, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() } })
+    let grain = done.files.iter().any(|f| f.0 == Kind::Grain).then(|| [t.size as f32 / baked.layout.said.density.max(1e-6), t.grain as f32]);
+    Ok(Laid { on, baked, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files: done.files, said, grain, others: Vec::new() } })
 }
 
 /// Megabytes on the card: a byte a pixel each (BC7 and BC5), and a third more for the smaller copies.
@@ -651,11 +679,15 @@ pub fn tile(t: &Tile) -> Maps {
     let tangent = vec![[1., 0., 0., 1.]; 6];
     let (faces, _) = bake::raster(&layout, t.size as usize, 0);
     let model = bake::Model::new(&mesh, &layout, &tangent);
-    let layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
+    let mut layers: Vec<Layer> = t.layers.iter().map(paint::flat_layer).collect();
+    // A small one holds its last millimetre itself.
+    let fine = m / t.size as f32 > 4e-4;
+    if !fine { layers.iter_mut().for_each(Layer::whole) }
     let worked = twice(&layers).into_iter().map(|p| (p, Arc::new(field::Worked::new(t.size as usize)))).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };
-    Maps { size: t.size, material: t.name.clone(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() }
+    let grain = done.files.iter().any(|f| f.0 == Kind::Grain).then_some([m, 1.]);
+    Maps { size: t.size, material: t.name.clone(), green: t.green, out: t.out, files: done.files, said, grain, others: Vec::new() }
 }

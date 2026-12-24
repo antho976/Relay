@@ -81,7 +81,8 @@ impl Reader<'_> {
                 }
             });
         }
-        Ok((out, t.metres as f32))
+        let grain = m.grain.zip(m.get(Kind::Grain)).and_then(|([metres, strength], b)| crate::tex::grain::Laid::new(b, metres, strength)).map(Arc::new);
+        Ok((out, t.metres as f32, grain))
     }
 
     /// An asset or a figure by its name, or a file.

@@ -462,6 +462,11 @@ pub fn over(said: &Value, painted: Value) -> Value {
     let mut out = said.clone();
     let there = &said["pbrMetallicRoughness"]["baseColorFactor"][3];
     for (k, v) in painted.as_object().into_iter().flatten() {
+        // Each says its own: this one how light goes through it, that one its fine tiles.
+        if let (true, Some(more), true) = (k == "extras", v.as_object(), out[k].is_object()) {
+            more.iter().for_each(|(k, v)| out["extras"][k] = v.clone());
+            continue;
+        }
         out[k] = v.clone();
     }
     if there.as_f64().is_some_and(|a| a < 1.) {

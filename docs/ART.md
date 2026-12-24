@@ -556,6 +556,26 @@ has the first set in `texture`, the others in `texture.sets`.
 The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
 (the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
 
+### The last millimetre
+
+A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
+drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
+
+- **48 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+  when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
+  as much over its middle as under it. All models share them. All 48 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+- **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
+  runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
+  polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
+  however they were packed; ends sawn across get `endgrain`.
+- **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.
+- `grain=False` (or 0 to 3) on `a.texture`, and `tex.layer(grain="oak")` for a coat of one's own. Weaves, knit, pebbles and pores that a tile draws are not
+  painted as well; with `grain=False` they are, as before.
+- **In the file** it is `extras.relay_grain` of the material (`texture`, `metres`, `strength`, `library`) and a picture that no other slot names, so other tools pass
+  it by. Beside a model it is `T_<Asset>_Grain.png` with the same words in the PNG itself (a text named `relay_grain`). Godot gets none yet.
+- `relay-art grain <dir>` writes the library for an engine: one `.dds` array with its smaller copies and `grain.json`, which names the tiles and their sizes.
+  `LIBRARY` goes up whenever a tile is drawn otherwise, and a game with older ones is then given the new.
+
 Checks (limits in `art.toml`: `texels`, `texture_max`, `texture_mb`): `uv_overlap`, `uv_outside`,
 `uv_stretch`, `unpainted`, `texels`, `texture_size`, `texture_memory`, `black`, `white`, `bake_miss`. A `.glb`
 from elsewhere gets the ones on size and memory. Godot 4.7 (headless import) and Blender 5.2 (a render of the
@@ -710,8 +730,10 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Samples go where the noise is,** pixel by pixel: 16 everywhere, then more for each as its neighbours'
   noise says, up to `samples`. Most of a picture ends at 16 to 30, its edges and glass at the most.
 - **Cleaning:** colour is divided out, five passes blend what is alike in colour, slant and clearness
-  and no brighter than noise explains, and colour goes back in, so textures stay sharp. `denoise=False`
-  turns it off.
+  and no brighter than noise explains, and colour goes back in, so textures stay sharp. What light owes to scratches, pores and
+  threads is taken off before and put back after: how it goes with their lean and dullness is found from the sixty pixels around at once
+  (a line through them, as in Bitterli 2016). Brushed steel at 96 samples keeps .61 of its lines that way, and .32 without.
+  `denoise=False` turns it all off.
 - **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
   colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
   the shadow, faded out before the edge of the picture.
