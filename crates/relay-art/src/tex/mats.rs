@@ -474,9 +474,9 @@ fn rust(o: &Of, by: f64) -> Vec<Layer> {
     if by <= 0. {
         return Vec::new();
     }
-    let cut = 0.92 - 0.50 * by;
     // A little of it is a breath in the corners and round the rivets: it comes out onto the open metal as there is more.
     let few = (1. - by / 0.3).max(0.);
+    let cut = 0.92 - 0.50 * by + 0.05 * few;
     let kept = (Field::Cavity(0.012) * 1.3 + Field::mark("low") * 0.6 + Field::Ao(0.05).turned() * 0.5).most(1.);
     let place = o.cloud(0.07, 0.70, 0.35, 31) + Field::Cavity(0.016) * 0.28 + Field::mark("low") * 0.16 + Field::Ao(0.05).turned() * 0.14 + (o.cloud(0.0045, 0.74, 0., 32) + Field::Num(-0.5)) * 0.5 + Field::Edge(0.004) * 0.05
         + if few > 0. { (kept + Field::Num(-1.)) * (0.42 * few) } else { Field::Num(0.) };
