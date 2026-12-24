@@ -37,6 +37,16 @@ pub fn bones(f: &Figure, names: &[String]) -> Result<Vec<Option<f32>>, String> {
     Ok(out)
 }
 
+/// [`bones`], and what is worn on a whole hand is on its fingers too: "hand:1" ends where they start.
+pub fn clothed(f: &Figure, names: &[String]) -> Result<Vec<Option<f32>>, String> {
+    let mut on = bones(f, names)?;
+    let hand = |j: usize, on: &[Option<f32>]| on[j].is_some_and(f32::is_infinite) && matches!(super::moved::plain(&f.joints[j].name).as_str(), "hand_l" | "hand_r");
+    for j in 0..on.len() {
+        if on[j].is_none() && std::iter::successors(f.joints[j].parent, |p| f.joints[*p].parent).any(|p| hand(p, &on)) { on[j] = Some(f32::INFINITY) }
+    }
+    Ok(on)
+}
+
 /// How far inside the cut each point is: the hem is where it is 0, and well inside from 0.25.
 pub fn inside(f: &Figure, g: &[Trs], u: &Under, on: &[Option<f32>]) -> Vec<f32> {
     let ends: Vec<Option<V3>> = (0..f.joints.len()).map(|j| (0..f.joints.len()).filter(|&k| f.joints[k].parent == Some(j)).map(|k| g[k].t).max_by(|a, b| relay_mesh::math::len(sub(*a, g[j].t)).total_cmp(&relay_mesh::math::len(sub(*b, g[j].t))))).collect();

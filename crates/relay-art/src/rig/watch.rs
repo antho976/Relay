@@ -203,6 +203,39 @@ pub fn events(f: &Figure, c: &Clip) -> Vec<Event> {
     out
 }
 
+/// At most `most` moments of a clip that say what happens in it: its start and end, what its acts and feet say of
+/// note, then the poses least like those already there.
+pub fn moments(f: &Figure, c: &Clip, most: usize) -> Vec<f32> {
+    let last = c.frames.len().saturating_sub(1);
+    let at = |t: f32| ((t * c.fps).round() as usize).min(last);
+    let mut out = vec![0];
+    // The end of one that goes round is its start.
+    if !c.looped && last > 0 { out.push(last) }
+    let apart = (last / (most * 3).max(1)).max(1);
+    let told = events(f, c);
+    // What an act says of itself comes before a foot that lands.
+    for e in told.iter().filter(|e| e.name != "footstep").chain(told.iter().filter(|e| e.name == "footstep")) {
+        for t in [Some(e.t), e.long.map(|l| e.t + l)].into_iter().flatten() {
+            let k = at(t);
+            if out.iter().all(|o| o.abs_diff(k) >= apart) { out.push(k) }
+        }
+    }
+    out.truncate(most.max(1));
+    let step = (last / 120).max(1);
+    let frames: Vec<(usize, Vec<super::math::Trs>)> = (0..=last).step_by(step).collect::<Vec<_>>().into_par_iter().map(|k| (k, globals(&f.joints, &c.frames[k]))).collect();
+    let far = |a: &[super::math::Trs], b: &[super::math::Trs]| a.iter().zip(b).map(|(a, b)| { let d = sub(a.t, b.t); dot(d, d) }).sum::<f32>();
+    let mut left: Vec<f32> = frames.iter().map(|(_, g)| out.iter().map(|o| far(g, &frames[(*o / step).min(frames.len() - 1)].1)).fold(f32::MAX, f32::min)).collect();
+    while out.len() < most {
+        let Some(k) = (0..frames.len()).filter(|k| out.iter().all(|o| o.abs_diff(frames[*k].0) >= apart)).max_by(|a, b| left[*a].total_cmp(&left[*b]).then(b.cmp(a))) else { break };
+        // Nothing else is unlike what is there.
+        if left[k] < 1e-3 { break }
+        out.push(frames[k].0);
+        for (l, (_, g)) in left.iter_mut().zip(&frames) { *l = l.min(far(g, &frames[k].1)) }
+    }
+    out.sort_unstable();
+    out.into_iter().map(|k| k as f32 / c.fps).collect()
+}
+
 /// When each part starts, is fastest and stops, a line each: a chart one reads instead of watching.
 pub fn timing(f: &Figure, c: &Clip) -> Vec<String> {
     if c.frames.len() < 3 { return Vec::new() }

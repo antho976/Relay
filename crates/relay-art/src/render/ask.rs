@@ -96,12 +96,14 @@ pub struct ThingAsk {
     /// by a shutter that is open.
     pub speed: V3,
     pub spin: V3,
+    /// What `scene()` has round it in its clip is drawn too.
+    pub scene: bool,
 }
 
 impl ThingAsk {
     /// It alone, as it is.
     pub fn plain(of: &str) -> ThingAsk {
-        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, cards: None, figure: None, speed: [0.; 3], spin: [0.; 3] }
+        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, cards: None, figure: None, speed: [0.; 3], spin: [0.; 3], scene: true }
     }
 }
 
@@ -389,10 +391,15 @@ pub struct SheetAsk {
     /// How many ways round, or which (degrees).
     pub turns: Vec<f32>,
     pub frames: u32,
+    pub times: Times,
     pub clip: Option<String>,
     pub cols: Option<u32>,
     pub gap: u32,
 }
+
+/// Which moments of its clip a sheet shows: evenly apart, or those of note (as many as `frames` at most), or these.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Times { Even, Moments, These(Vec<f32>) }
 
 /// A film of it: turned round, moving, or both.
 #[derive(Debug, Clone, PartialEq)]
@@ -417,6 +424,8 @@ pub struct Ask {
     /// Spray and mist that hang in the place looked at: where, how far round, how much.
     pub spray: Vec<([f32; 3], f32, f32)>,
     pub camera: View,
+    /// Several of one scene, each with its name: a picture of each.
+    pub cameras: Vec<(String, View)>,
     pub size: [u32; 2],
     /// The picture that is asked for a part of, in pixels, and where the part is in it; all of it when not said.
     pub whole: [f32; 2],
@@ -478,13 +487,30 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
         return Ok(ThingAsk::plain(s));
     }
     let what = format!("of[{i}]");
-    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin"])?;
+    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin", "scene"])?;
     if o.get("yaw").is_some() && o.get("rot").is_some() { return Err(format!("{what} has both `yaw` and `rot`: yaw=30 is rot=[0, 0, 30]")) }
-    let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: an asset, a figure or a file"))?;
+    let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: the name of an asset or a figure of the recipe, or a file's path{}", if o.get("figure").is_some() { " (`figure` only says which one of a file that holds several)" } else { "" }))?;
     Ok(ThingAsk {
         at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0., 0., o.num("yaw", 0.)?]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
-        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, cards: o.get("cards").map(|_| o.flag("cards", false)).transpose()?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
+        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, scene: o.flag("scene", true)?, cards: o.get("cards").map(|_| o.flag("cards", false)).transpose()?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
     })
+}
+
+/// Several cameras: each a word or a dict as one alone is, with a `name` its picture bears.
+fn cameras(v: Option<&Value>) -> Res<Vec<(String, View)>> {
+    let Some(Value::Array(all)) = v else { return Ok(Vec::new()) };
+    if all.is_empty() || all.len() > 12 { return Err(format!("camera is a list of {}; 1 to 12 pictures are taken of one scene", all.len())) }
+    let mut out: Vec<(String, View)> = Vec::new();
+    for (i, v) in all.iter().enumerate() {
+        let mut v = v.clone();
+        let name = match v.as_object_mut().and_then(|o| o.remove("name")) {
+            Some(n) => n.as_str().filter(|n| !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))).ok_or_else(|| format!("camera[{i}] `name` is a word its picture bears, such as \"face\", not {n}"))?.to_string(),
+            None => v.as_str().map_or_else(|| (i + 1).to_string(), str::to_string),
+        };
+        if out.iter().any(|o| o.0 == name) { return Err(format!("two cameras are named {name:?}")) }
+        out.push((name, view(&v).map_err(|e| e.replacen("camera", &format!("camera[{i}]"), 1))?));
+    }
+    Ok(out)
 }
 
 pub(crate) fn view(v: &Value) -> Res<View> {
@@ -640,8 +666,9 @@ impl Ask {
             Some(Value::String(s)) if s == "shadow" => Floor::Shadow(1.),
             Some(v @ Value::String(_)) => solid(v, true)?,
             Some(v) => {
-                let f = Opts::of(v, "floor", &["shadow", "mat", "curve", "z"])?;
-                match f.get("mat") {
+                let f = Opts::of(v, "floor", &["shadow", "mat", "color", "curve", "z"])?;
+                if f.get("mat").is_some() && f.get("color").is_some() { return Err("floor has `mat` and `color`: a colour alone is color, one with more to it mat={\"color\": .., \"rough\": ..}".into()) }
+                match f.get("mat").or(f.get("color")) {
                     Some(m) => solid(m, f.flag("curve", true)?)?,
                     None => Floor::Shadow(f.part("shadow", 1., 0., 1.)?),
                 }
@@ -690,7 +717,7 @@ impl Ask {
         let sheet = match o.get("sheet") {
             None => None,
             Some(v) => {
-                let s = Opts::of(v, "sheet", &["turns", "frames", "clip", "cols", "gap"])?;
+                let s = Opts::of(v, "sheet", &["turns", "frames", "times", "clip", "cols", "gap"])?;
                 let turns = match s.get("turns") {
                     None => vec![0.],
                     Some(Value::Array(a)) => a.iter().map(|x| x.as_f64().map(|x| x as f32)).collect::<Option<Vec<_>>>().ok_or("sheet `turns` is how many ways round, or a list of degrees")?,
@@ -700,13 +727,27 @@ impl Ask {
                     }
                 };
                 let clip = s.text("clip")?.map(str::to_string);
-                let frames = s.part("frames", if clip.is_some() { 8. } else { 1. }, 1., 256.)? as u32;
+                let times = match s.get("times") {
+                    None => Times::Even,
+                    Some(Value::String(w)) if w == "moments" => Times::Moments,
+                    Some(Value::Array(a)) if !a.is_empty() && a.iter().all(|t| t.as_f64().is_some_and(|t| t >= 0.)) => Times::These(a.iter().filter_map(Value::as_f64).map(|t| t as f32).collect()),
+                    Some(v) => return Err(format!("sheet `times` is seconds, [0, .4, .75], or \"moments\": where the clip starts, strikes, lands, turns and ends, not {v}")),
+                };
+                let frames = match &times {
+                    Times::These(t) if s.get("frames").is_none() => t.len() as u32,
+                    Times::These(_) => return Err("sheet has `frames` and `times`: times says which already".into()),
+                    _ => s.part("frames", if clip.is_some() || times == Times::Moments { 8. } else { 1. }, 1., 256.)? as u32,
+                };
                 if turns.is_empty() || turns.len() * frames as usize > 1024 {
                     return Err(format!("sheet is {} pictures; 1 to 1024 are drawn", turns.len() * frames as usize));
                 }
-                Some(SheetAsk { turns, frames, clip, cols: s.get("cols").map(|_| s.part("cols", 1., 1., 1024.)).transpose()?.map(|c| c as u32), gap: s.part("gap", 0., 0., 256.)? as u32 })
+                Some(SheetAsk { turns, frames, times, clip, cols: s.get("cols").map(|_| s.part("cols", 1., 1., 1024.)).transpose()?.map(|c| c as u32), gap: s.part("gap", 0., 0., 256.)? as u32 })
             }
         };
+        let cameras = cameras(o.get("camera"))?;
+        if !cameras.is_empty() && (sheet.is_some() || video.is_some() || o.get("beside").is_some()) {
+            return Err("several cameras each take one picture: leave out sheet, video and beside, or ask with one camera".into());
+        }
         let (whole, part, size) = cropped(&o, size)?;
         if part != ALL && (sheet.is_some() || o.get("relief").is_some()) {
             return Err("crop is a part of one picture or film: leave out sheet and relief".into());
@@ -724,7 +765,7 @@ impl Ask {
         // By day an eye opens nearly all the way under trees; at a low sun and by night it leaves some of the dark.
         let eye = sky.as_ref().map_or(0., |s| 0.42 + 0.36 * ((s.way()[2] - 0.08) / 0.30).clamp(0., 1.));
         Ok(Ask {
-            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
+            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: cameras.first().map_or_else(|| view(o.get("camera").unwrap_or(&Value::Null)), |c| Ok(c.1.clone()))?, cameras, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, meter: o.part("meter", eye, 0., 1.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft && wide { 8. } else if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", if draft && wide { 3. } else if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,

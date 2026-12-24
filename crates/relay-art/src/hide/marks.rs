@@ -180,6 +180,9 @@ fn edge(turn: f32, seed: u32, wild: f32) -> f32 {
 }
 
 impl Marks {
+    /// Those of `key`, not made: a picture that has them is known by it.
+    pub fn named(key: [u8; 32]) -> Marks { Marks { key, ..Default::default() } }
+
     pub fn new(key: [u8; 32], strokes: &[Stroke], dots: Vec<Dot>) -> Marks {
         let mut bits = Vec::new();
         for (k, s) in strokes.iter().enumerate() {

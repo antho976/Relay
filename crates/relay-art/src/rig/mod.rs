@@ -5,8 +5,10 @@
 //! pose a frame: every op on one is then a plain loop, and what a file keyed in its own way comes
 //! out the same whoever wrote it.
 
+pub mod advice;
 pub mod act;
 pub mod calls;
+pub mod broken;
 pub mod check;
 pub mod clean;
 pub mod crease;
@@ -269,6 +271,8 @@ pub struct Figure {
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
     pub dress: u32,
+    /// How many there are of both: they are cut from the skin, and what comes after them is not.
+    pub cut: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
 }
