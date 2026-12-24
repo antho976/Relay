@@ -317,6 +317,7 @@ impl Scene {
     }
 
     /// `wide`: how many metres across is what is seen of it at once, looked at straight; `whole`: only a cover's colours on the whole matter.
+    #[allow(clippy::too_many_arguments)]
     fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32, when: f32, wide: f32, whole: bool) -> Point {
         let f = &self.faces[m.tri as usize];
         let [a, b, third] = self.corners_of(m, when);

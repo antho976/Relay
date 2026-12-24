@@ -242,7 +242,7 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
 const KINDS: [(&str, Kind); 21] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
-    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End),
+    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End), ("veins", Kind::Veins),
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
@@ -705,11 +705,11 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// One coat. What it does not name stays as it was under it.
     fn layer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain"], 0, &args.items, &kwargs)?;
+        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level"], 0, &args.items, &kwargs)?;
         let f = |n: &str| b.get(n).map(|v| field(v, &b.what(n))).transpose();
         let paint = |n: &str| b.get(n).map(|v| colors(v, heap, &b.what(n))).transpose();
-        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()? };
-        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.grain.is_none() && l.fill == 0. {
+        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()?, level: b.f64("level", 0.)?.clamp(0., 1.) };
+        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.grain.is_none() && l.fill == 0. && l.level == 0. {
             anyhow::bail!("layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
         }
         if let Some(Field::Num(h)) = &l.height {

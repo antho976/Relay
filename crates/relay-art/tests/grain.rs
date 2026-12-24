@@ -123,8 +123,8 @@ fn grain_runs_along_the_wood_on_every_piece() {
         let on = (0..m.faces()).filter(|f| part[*f] == p).flat_map(|f| m.face_verts(f)).map(|v| dot(m.positions[*v as usize], way)).fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x), a.1.max(x)));
         on.1 - on.0
     };
-    for f in 0..m.faces() {
-        let (p, n) = (part[f], m.face_normal(f));
+    for (f, p) in part.iter().copied().enumerate() {
+        let n = m.face_normal(f);
         if m.face_area(f) > 2e-4 && long.get(&p).is_none_or(|l| far(p, n) > far(p, *l)) { long.insert(p, n); }
     }
     let mut seen = 0;

@@ -401,9 +401,11 @@ tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, ro
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
-  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick lies in level rows round
+  corners, towers and domes, 7.5 cm a row (scale=.5 on something small).
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
-  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone, rust on
+  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
+  anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
   iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: keep their masks small and broken
   up, a wide soft one buries the grain. seed= for each of several alike.
 tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
@@ -418,15 +420,17 @@ Close up: each ready material lays a fine tile of its own over its pictures (scr
   oak finewood pine weathered endgrain bark brushed polished forged cast tarnish rust verdigris leather suede
   linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
   granite marble slate concrete plaster brick earth clay snow paint plastic rubber wax glaze dirt
-Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain)   alpha: 0 cuts a hole
+Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole
   glow is a colour too; in patches, hot coals: tex.layer(glow="#ff6a1a", mask=n("cells", .03, seed=2).step(.5, .8)), or a tex.ramp
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
-  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
+  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was. level=.014: what is under it lies as even as
+  what is 14 mm round it, hollows filled: water, wax, thick varnish (with grain="none" and rough=.05).
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
   tex.noise(kind, size, rough, warp=0, stretch=1, octaves, seed=1, share=.5)  0 to 1, size in metres of its largest feature
-    smooth fbm ridge cells cracks spots grit crystals | fibres wood rings knots (run along each part's grain) end (its sawn
+    smooth fbm ridge cells cracks spots grit crystals veins | fibres wood rings knots (run along each part's grain) end (its sawn
     ends) | scratches weave warp knit |
-    bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
+    bricks (metres in from the joint; level rows round the part; stretch = length, shift = row offset, -1 random) brick (a number for each); veins are 1 in
+    their middle: .step(.9, .98) is a thin line, warp= folds them
     rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8, bent and folded) fbm and ridge go down to the
     pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
     grit: .5 with grains strewn in it, .step(.58, .85) the light ones, .step(.42, .18) the dark.

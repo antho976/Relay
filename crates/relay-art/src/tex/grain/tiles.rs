@@ -316,8 +316,8 @@ pub fn skin(p: &mut Plot) {
     let grit = p.cloud([0.22 * MM, 0.22 * MM], 2, 0.7, 0., 7);
     let one = each(|i| ease(0., 0.26, big[i][1]));
     let two = each(|i| ease(0., 0.24, small[i][1]));
-    put!(p, |i| 0.026 * MM * one[i] + 0.010 * MM * two[i] - 0.045 * MM * pores[i] + 0.0012 * MM * grit[i] + 0.006 * MM * a[i],
-        0.055 * (one[i] - 0.8) + 0.02 * (two[i] - 0.8) - 0.13 * pores[i] + 0.012 * b[i], -0.10 * (one[i] - 0.8) - 0.04 * (two[i] - 0.8) + 0.13 * pores[i] + 0.03 * grit[i]);
+    put!(p, |i| 0.056 * MM * one[i] + 0.021 * MM * two[i] - 0.090 * MM * pores[i] + 0.0012 * MM * grit[i] + 0.006 * MM * a[i],
+        0.10 * (one[i] - 0.8) + 0.035 * (two[i] - 0.8) - 0.24 * pores[i] + 0.02 * b[i], -0.22 * (one[i] - 0.8) - 0.09 * (two[i] - 0.8) + 0.22 * pores[i] + 0.04 * grit[i]);
 }
 
 pub fn bone(p: &mut Plot) {

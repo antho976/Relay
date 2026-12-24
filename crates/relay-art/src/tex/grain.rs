@@ -336,7 +336,7 @@ pub struct Runs {
 pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32, metres: &[f32]) -> Runs {
     let count = layout.piece.iter().filter(|p| **p != NONE).max().map_or(0, |p| *p as usize + 1);
     let part = m.u32s("part");
-    let (mut turn, mut close) = (vec![[0f64; 2]; count], vec![(0f64, 0f64); count]);
+    let (mut turn, mut close) = (vec![[[0f64; 2]; 3]; count], vec![(0f64, 0f64); count]);
     let mut box_ = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; count];
     let mut end = vec![false; m.faces()];
     for f in (0..m.faces()).filter(|f| layout.piece[*f] != NONE) {
@@ -346,30 +346,40 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32
         let area = m.face_area(f) as f64;
         close[k].0 += area;
         close[k].1 += area * (1. / metres[f].max(1e-9) / density.max(1e-9)) as f64;
-        let Some(axis) = frames.get(part.map_or(0, |p| p[f] as usize)).map(|f| f.axes[0]) else { continue };
+        let Some(axes) = frames.get(part.map_or(0, |p| p[f] as usize)).map(|f| f.axes) else { continue };
         let v = m.face_verts(f);
         let v = [0, 1, 2].map(|k| m.positions[v[k] as usize]);
         let (e, g): (V3, V3) = (std::array::from_fn(|i| v[1][i] - v[0][i]), std::array::from_fn(|i| v[2][i] - v[0][i]));
         let n = relay_mesh::math::unit(relay_mesh::math::cross(e, g));
-        end[f] = dot(n, axis).abs() > 0.8;
+        end[f] = dot(n, axes[0]).abs() > 0.8;
         // Where the axis, laid flat on the face, goes in the picture: its shares of two sides there.
         let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
-        let (ee, eg, gg, ea, ga) = (dot(e, e), dot(e, g), dot(g, g), dot(e, axis), dot(g, axis));
-        let det = ee * gg - eg * eg;
-        if det <= 1e-20 { continue }
-        let (a, b) = ((ea * gg - ga * eg) / det, (ga * ee - ea * eg) / det);
-        // In the picture v goes down, in the layout up.
-        let (x, y) = ((a * d[0] + b * h[0]) as f64, -(a * d[1] + b * h[1]) as f64);
-        let l = x * x + y * y;
-        if l < 1e-18 { continue }
-        // Twice the angle: a way and its opposite are one grain.
-        let w = area * (1. - dot(n, axis).powi(2) as f64).max(0.);
-        turn[k][0] += w * (x * x - y * y) / l;
-        turn[k][1] += w * 2. * x * y / l;
+        for (axis, turn) in axes.iter().zip(&mut turn[k]) {
+            let (ee, eg, gg, ea, ga) = (dot(e, e), dot(e, g), dot(g, g), dot(e, *axis), dot(g, *axis));
+            let det = ee * gg - eg * eg;
+            if det <= 1e-20 { continue }
+            let (a, b) = ((ea * gg - ga * eg) / det, (ga * ee - ea * eg) / det);
+            // In the picture v goes down, in the layout up.
+            let (x, y) = ((a * d[0] + b * h[0]) as f64, -(a * d[1] + b * h[1]) as f64);
+            let l = x * x + y * y;
+            if l < 1e-18 { continue }
+            // Twice the angle: a way and its opposite are one grain.
+            let w = area * (1. - dot(n, *axis).powi(2) as f64).max(0.);
+            turn[0] += w * (x * x - y * y) / l;
+            turn[1] += w * 2. * x * y / l;
+        }
     }
     let byte = |a: f64| ((a / std::f64::consts::PI).rem_euclid(1.) * 254. + 0.5) as u8 % 254;
     Runs {
-        turn: turn.iter().zip(&box_).map(|(t, b)| [if t[0].abs() + t[1].abs() > 1e-12 { byte(0.5 * t[1].atan2(t[0])) } else { 0 }, if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }]).collect(),
+        turn: turn.iter().zip(&box_).zip(&close).map(|((t, b), (area, _))| {
+            let long = |t: &[f64; 2]| t[0].hypot(t[1]) / area.max(1e-20);
+            let of = |t: &[f64; 2]| byte(0.5 * t[1].atan2(t[0]));
+            let part = if long(&t[0]) > 1e-9 { of(&t[0]) } else { 0 };
+            // Cloth, leather and brushed metal follow the part as well, so that a piece goes on as the one beside it; on a
+            // cap, which the long way comes out of on every side, one of the others.
+            let best = if long(&t[0]) > 0.45 { Some(&t[0]) } else { t.iter().max_by(|a, b| long(a).total_cmp(&long(b))).filter(|t| long(t) > 0.1) };
+            [part, best.map_or(if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }, of)]
+        }).collect(),
         close: close.iter().map(|(a, d)| if *a > 0. { (d / a) as f32 } else { 1. }).collect(),
         end,
     }
@@ -402,6 +412,7 @@ pub fn looked(x: usize) -> bool {
 
 /// The small picture of a set, four of its pixels to one: `marks` are of the looked-at pixels, half the side.
 /// `mats`: which material a face wears, and how large each was asked to be.
+#[allow(clippy::too_many_arguments)]
 pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &[u32], slot: impl Fn(u32) -> (usize, f32) + Sync, margin: usize, tile: bool) -> Vec<u8> {
     let n = side / 4;
     // By material: the tile that lies on most of it is the first everywhere, so that what is said of

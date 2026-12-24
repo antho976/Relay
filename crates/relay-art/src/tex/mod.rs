@@ -9,6 +9,7 @@ pub mod nature;
 pub mod bake;
 pub mod bc;
 pub mod check;
+pub mod courses;
 pub mod field;
 pub mod grain;
 pub mod mats;
@@ -51,6 +52,9 @@ pub struct Layer {
     pub metal: Option<Field>,
     /// Metres it stands out.
     pub height: Option<Field>,
+    /// The height under it is brought to the middle of what is so many metres round it, as water lies: 0 for not.
+    #[serde(skip_serializing_if = "nought")]
+    pub level: f64,
     pub mask: Option<Field>,
     /// How much of the height under it this one hides, 0 to 1: paint fills, dust does not.
     pub fill: f64,
@@ -81,6 +85,10 @@ impl Layer {
             f.patterns(&mut |p| p.fine = false);
         }
     }
+}
+
+fn nought(x: &f64) -> bool {
+    *x == 0.
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

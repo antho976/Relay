@@ -44,6 +44,9 @@ pub enum Kind {
     Knots,
     /// 1 where a part is cut across its longest way.
     End,
+    /// Veins of a stone that was folded while soft: sheets that wander, thicken, thin out and run
+    /// into each other. 1 in the middle of one, 0 half way to the next.
+    Veins,
 }
 
 /// A pattern. What each number does is the kind's own; `size` is always its largest feature's.
@@ -324,6 +327,8 @@ pub struct Scene {
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
     pub relief: Vec<(f64, Vec<f32>)>,
+    /// How a mason would lay each part, when a coat has bricks.
+    pub courses: Vec<super::courses::Courses>,
     /// A tile's side in metres, when the picture is to repeat.
     pub tile: Option<f32>,
 }
@@ -521,11 +526,23 @@ impl Pattern {
                 }
             }
             Kind::Knit => { let k = shown(size); (0..n).for_each(|i| out[i] = 0.55 + (noise::knit([b.flat[i][0] * by[0], b.flat[i][1] * by[1]]) - 0.55) * k) }
+            Kind::Veins => {
+                // On a tile all of it repeats with the cells, so there the slower noises go as fast as they.
+                let (slow, slower) = if tile.is_some() { (1., 1.) } else { (0.6, 0.38) };
+                // Where it is among the sheets, how far off them it was pushed, and how thick they are there.
+                let mut push = vec![0f32; n];
+                noise::rich(|i| place(i).map(|x| x * slower), noise::Rich { warp: 0.25, px: rich.px * slower, ..rich }, wrap, &mut push);
+                let mut thick = vec![0f32; n];
+                noise::rich(|i| place(i).map(|x| x * slow), noise::Rich { octaves: 3, gain: 0.5, warp: 0., seed: seed ^ 0x51, px: rich.px * slow }, wrap, &mut thick);
+                let wild = (self.warp as f32).max(0.15);
+                (0..n).for_each(|i| out[i] = noise::veins(place(i), push[i] * wild, thick[i], seed, tile.is_some()));
+            }
             Kind::Bricks | Kind::Brick => {
                 // `size` is a row's height; `stretch` x how many of those a brick is long.
                 let ((down, rows), (along, _)) = (fit(size, 1.), fit(size, st[0]));
                 let cols = if tile.is_some() { fit(size, st[0]).1 } else { 0 };
-                for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
+                for (i, o) in out.iter_mut().enumerate() {
+                    let flat = match s.courses.get(b.part[i] as usize).filter(|_| tile.is_none()) { Some(c) => c.at(b.p[i], b.n[i], 1. / along, 1. / down), None => b.flat[i] };
                     let (d, id) = noise::bricks([flat[0] * down, flat[1] * down], down / along, self.shift as f32, seed, [cols, rows, 0]);
                     *o = if self.kind == Kind::Bricks { d / down } else { noise::unit(id) };
                 }
