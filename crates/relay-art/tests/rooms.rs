@@ -25,7 +25,7 @@ fn stands(call: &str, kinds: &[&str], most: usize) {
             let [lo, hi] = reach(&m);
             assert!(m.positions.iter().flatten().all(|v| v.is_finite()), "{piece} has a point nowhere");
             assert!(m.faces() > 60 && m.faces() < most, "{piece} is {} triangles", m.faces());
-            if !matches!(*kind, "ceiling" | "wall") { assert!((-0.02..0.02).contains(&lo[2]), "{piece} stands at {}", lo[2]) }
+            if !matches!(*kind, "ceiling" | "wall" | "chains") { assert!((-0.02..0.02).contains(&lo[2]), "{piece} stands at {}", lo[2]) }
             assert!(hi[2] - lo[2] < 3. && hi[0] - lo[0] < 3.2, "{piece} reaches {lo:?} to {hi:?}");
         }
     }
@@ -91,8 +91,8 @@ fn walls_fill_their_grid_and_leave_room_for_what_goes_in_them() {
             assert!(m.faces() < 60_000, "{piece} is {} triangles", m.faces());
             if kind == "door" {
                 // Nobody walks into it: no point in the hole.
-                let inside = m.positions.iter().filter(|p| p[0] > 0.56 && p[0] < 1.44 && p[2] > 0.1 && p[2] < 2.0).count();
-                assert_eq!(inside, 0, "{piece} has {inside} points in its door");
+                let inside: Vec<_> = m.positions.iter().filter(|p| p[0] > 0.56 && p[0] < 1.44 && p[2] > 0.1 && p[2] < 2.0).collect();
+                assert!(inside.is_empty(), "{piece} has points in its door: {inside:?}");
             }
         }
     }

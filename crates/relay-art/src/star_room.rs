@@ -501,7 +501,8 @@ pub fn rooms(builder: &mut GlobalsBuilder) {
         let size = b.uint("size", if p.piece.what == "kitchen" && p.piece.size[0] > 1.9 { 4096 } else { 2048 }, 1)?;
         if ![256, 512, 1024, 2048, 4096].contains(&size) { anyhow::bail!("{} is the side of its pictures, 256, 512, 1024, 2048 or 4096, not {size}", b.what("size")) }
         let f = Finish { size, lods: b.bool("lods", true)?, movers: b.bool("parts", true)?, collide: Collide::Convex(within(&b, "hulls", 8., 1., 32.)? as u8) };
-        let at = match b.get("at") { Some(v) if v.is_none() => Vec::new(), Some(v) => places(v, eval.heap())?, None => vec![[0.; 4]] };
+        let unset = kwargs.get("at").or_else(|| args.items.get(2)).is_some_and(|v| v.is_none());
+        let at = match b.get("at") { Some(v) => places(v, eval.heap())?, None if unset => Vec::new(), None => vec![[0.; 4]] };
         let st = store(eval)?;
         let span = here(eval, &st.file);
         let of = raise(&mut st.recipe.borrow_mut(), &mut st.stuffs.borrow_mut(), &name, p, &f, &span)?;

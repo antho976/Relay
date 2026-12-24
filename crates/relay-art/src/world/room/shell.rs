@@ -197,7 +197,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
     match made {
         "timber" => {
             let foot = 0.42;
-            s.board("Mortar", [0., 0.03, 0.], [l, t, foot]);
+            for r in band(&of, 0., foot) { s.board("Mortar", [r[0], 0.03, r[2]], [r[1], t, r[3]]) }
             stones(s, l, &of, foot, 0.0, 0.15, true);
             let wood = Cut { bevel: 0.007, rough: 0.004, bulge: 0., grain: 0, knock: 0.05 };
             let out = -0.022;
