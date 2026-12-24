@@ -154,7 +154,7 @@ pub fn grab(f: &Figure, c: &mut Clip, g: &Grab) -> Result<(), String> {
     let v3 = |v: [f64; 3]| v.map(|x| x as f32);
     // Its middle is what is put where it is told to; the hand may take it elsewhere.
     let middle = g.at.map_or(surface.middle(), v3);
-    let mut near = middle;
+    let mut near = surface.handle.filter(|_| g.at.is_none()).map_or(middle, |h| h.place(middle, hand.wide));
     let mut small = false;
     if g.at.is_none() {
         // On a table, a hand takes it so high that its little finger stays off that.

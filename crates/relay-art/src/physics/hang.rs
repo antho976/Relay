@@ -81,7 +81,7 @@ impl Hung {
         };
         let shape = Shape::Tube { radii: vec![r; pts.len()], pts, seg, cap: true, closed };
         let part = Part { shape, mat: self.mat.clone(), inside: None, xf: Xf::IDENTITY, grain: 0, uv: Uv::Kept, uvscale: 1., wear_all: 0., offset: false, span: self.span.clone() };
-        Some(AssetRecipe { name: format!("{}_link", self.name), parts: vec![part], hulls: Vec::new(), stuffs: Vec::new(), scenic: false, done: Some(Done { collide: Collide::Hull, ao: 0., sharp: 50., lods: Vec::new(), shatter: None, tris: None }), texture: None, span: self.span.clone() })
+        Some(AssetRecipe { name: format!("{}_link", self.name), parts: vec![part], hulls: Vec::new(), stuffs: Vec::new(), scenic: false, used: Vec::new(), done: Some(Done { collide: Collide::Hull, ao: 0., sharp: 50., lods: Vec::new(), shatter: None, tris: None, full: false }), texture: None, span: self.span.clone() })
     }
 }
 

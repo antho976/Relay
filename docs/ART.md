@@ -174,7 +174,7 @@ a.texture({"Stone": tex.like("limestone")}).done()
 - **Baked without asking** (`engine.rs`). `done()` keeps the fine body, thins a copy whose small lumps were eased away first (or its few faces would
   fold over every pit), all smooth, and hands the fine one to `tex::apply` as the detailed model: `.fewer()` on the solid or `done(tris=)` say how
   many. Fields of the paint (cavity, edge, marks) are worked out on the fine body. With no `texture()` the build says `unbaked`.
-- **Said when it looks unfinished** (`check.rs`): `coarse` (corners on what should be round stand out by half a millimetre and more), and of what is painted,
+- **Said when it looks unfinished** (`check.rs`): `coarse` (corners on what should be round stand out by half a millimetre, or by more than about half a pixel of the thing's own pictures where those are finer), and of what is painted,
   sculpted or `close = true` in `art.toml`: `untouched` (a large side dead flat, as it was cut) and `unbaked` (only tiles on it). The build adds one line,
   `unfinished`, naming props with nothing but tiles.
 - **Same recipe, same bytes,** on any number of threads.
@@ -403,6 +403,9 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
   form, and all of it melted together, meshed, cut, hemmed and sewn there. Each point is put back by the bones it hangs on. A
   mitten's four fingers hang on all four by how near they are, and a hand in one closes as one (`Hand::together`).
 - **Grips** are worked out on the glove's skin, not the hand's, so `f.gloves` works with every `f.grip` with no other word.
+  A thing of the forge says where its handle is (point layer `mark:held`: 1 where the first hand goes, a half on the rest), so a sword that is
+  put on a socket by its guard is gripped below that, a second hand goes further down it, and guard and blade are none of what is measured for
+  the fist. A gauntlet's lames are never taken for what is held, and a hold no finger reaches is an error of the build.
 
 ## Tailoring
 
@@ -451,14 +454,32 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
 - **How a plate is made.** It stands round a line through some bones (or a point, as a helm does). Rays from outside find the skin, the
   clothes and the plates under it, all round and all along; a sheet is drawn taut over what they find, as stiff as `stiff` says, and put `out`
   metres off it, more where the skin slopes. So it spans hollows, as metal does. It gets an inner side, a rolled rim, rivets, a keel, flutes, lames.
+  The planes it is measured in turn along its line no faster than they can: on the inner side of a bend two of them would cross within the
+  plate, and it would lie on itself there in a strip that looks the other way.
 - **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Lames that slide get a
   bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
-  hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it. All of this is
+  hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
+  the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
+  them as on the leg. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
+  and gives outward by what comes up under it there. Two plates that hang side by side meet in the middle. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
-- **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates.
+- **How many triangles** (`forge/light.rs`). A figure with a `texture()` has every sheet and kit made twice. The whole make, with its border's step,
+  roped edges and rivets, is only what the pictures are baked from; the figure gets the same sheet by the rows and columns its shape needs, thinned to
+  within a millimetre for a breastplate and less than half of one for a finger's scale, its inner side coarser still, though it is looked at every
+  few millimetres and stays as fine as it was where it would come out through the other. What is held or hangs from a belt, and every kit on an `Asset`,
+  keeps to 0.15 mm: its outline fills a screen, and there a normal map hides nothing. Rivets under 3 mm, stitches and
+  the wire round a grip lie so close on something else that they are in its pictures alone. Its points face as the whole make does there, and
+  its rows stay further apart than what was thinned away between them, so no strip of it can turn over. How a point looks counts as
+  well as where it is, for the inner side is a millimetre behind the outer.
+  `f.done(full=True)`, or no `texture()`, keeps every triangle.
+- **Lames that slip** (`rig/slip.rs`). A turn alone would lift one end of a shoulder's lame through the one over it, for a shoulder is not round about
+  its joint. In every frame each slips under the one above by the least that keeps its sheet and its rivets below that. A gorget's, held above and below, give half each.
+- **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates. Plates are made in the order they
+  lie on each other (`above`), whichever was asked for first: a gorget rests on its breastplate.
 - **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
   taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
+  `armor("belt")` is such a strap all the way round, its buckle in front: of the material it was asked in, or of the straps' in a set.
 - **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck
   lames, each with its thickness, a turned edge and the shadow between them. The visor is on a bone "visor", so a clip opens it.
 
@@ -467,7 +488,9 @@ corners say of it, a flat face by its plane, a cloth by its piece, and draws for
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
 gaps. A panel that is the same on both sides gets a pattern that is. With no `fill=` it draws in ranks (`ornament/rank.rs`): a plate that has a
 good share of its material's surface and room for it gets one main motif in a field of its own (a drop, an ogee, a lozenge), the plates after it a
-small one, the rest only their borders, and between them stays plain metal. All of it is of one `family`, so a suit reads as one hand's work. `how=`
+small one, the rest only their borders, and between them stays plain metal. Of a piece of armour in lames the great plate and the
+outermost lame have a border and one of them the motif, however the design is said: with a gilt line on every lame none stands out (`every=True` puts it there). What is long and draws in to one end, a blade, has
+a field by its guard that runs out to a point, and is bare from there on. All of it is of one `family`, so a suit reads as one hand's work. `how=`
 says how it is done: etched and gilt on a dark ground, raised, cut, inlaid or pierced. `solid.openwork(...)` is the same design as wires, joined into one piece.
 
 Mounting (`rig/mount.rs`): `f.add(medal, "Gold", at="spine_04:.5@0")`, a place with degrees round its bone, puts a thing on the outermost of what is
@@ -503,11 +526,32 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   rows of feathers with a quill and split vanes, each a little over the next. They stand up out of what they are put on (`at=`, `sink=`).
 - **Hung things** (`charm.rs`: `forge.tassel`, `forge.medallion`) hang plumb from the belt as a scabbard does, or sit at the side of a hat.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
+  With a plate `belt` on, they hang from that and not at the bone's height (`mount.rs`, `Ground::at_belt`), and lean out until they are clear of the
+  tassets under them, and stand off until what is over the belt is clear of the trunk (`Ground::clear`); more than 60 mm of that is an error that names the plate.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
-  The print stands clear of the knob, whose size it is laid out by.
+  The print stands clear of the knob, whose size it is laid out by; the name is over it, or far enough below that the knob does not hide it from above.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
+- **Cut and chipped.** `tex.engrave(how="cut")` with no `metal=` is grooves in the metal's own colour, bright at the lips the graver left and black where the
+  wax stays; `metal="gold"` lays gold in them. Paint on steel and iron goes in torn chips, with a rim of red primer and bright metal inside.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
-  first; an edge in the shelter of something else wears last.
+  first; an edge in the shelter of something else wears last. Blows dent what is a sheet, an armour's plates and a helmet (`mark:beaten`),
+  and no blade; dirt keeps to the few millimetres round a rivet's head and along a rolled edge, where no cloth gets at it. `a.used(at, r=)` says the same of any asset, a point or a line, and is read a
+  pixel at a time (`Field::used`), so it needs no points in the shape. `tex.like("steel", kind="blued")` is a skin that rubs through there.
+- **A strap ends on something** (`lash.rs`): `forge.strap` folds its ends round the rings its line ends in and sews them, or rivets them down.
+  With `on=` (a solid, a kit or the asset so far) `forge.wire` and `forge.strap` make the joints themselves (`tie.rs`): a wire ends in an eye through
+  a riveted lug, in a collar or in solder, a strap in a loop through a staple.
+- **Put down** (`render/rest.rs`): `"rest": true` on a thing in a picture lays it on the side of its hull that is nearest to how it was turned and that
+  its weight stays on; a turned thing without it that hangs over the floor or would fall over is named in the picture's notes.
+- **The edge of mail** (`rig/rings.rs`): `f.wear` in a stuff named mail hangs a row of real rings in each hem, 54 triangles a ring; the woven ones are in
+  the fine tile. Under a whole suit of plates no hem is seen, so there it is only done when asked (`rings=True`).
+- **What a picture says**: the notes of a render name an empty grip, an end that stops in the air and metal that nothing holds, as the build does.
+- **A lamp's glass** (`lamp.rs`): `forge.chimney` is blown, a wall with a bead at each lip, and stands in a gallery whose springs lean on it.
+- **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
+  the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
+  board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.
+- **An end in the air** (`loose.rs`, check `loose_end`): a bar, a wire or a strap whose end touches nothing is named with its place and how far it is
+  from the nearest part.
+- **A plate that is read** (`forge.nameplate`): its letters are fitted between its rivets, and refused in words when they would be too small.
 
 ## Animation
 

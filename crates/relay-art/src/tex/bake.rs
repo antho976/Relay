@@ -10,6 +10,8 @@ use relay_mesh::{Data, Mesh};
 use std::sync::Arc;
 
 pub const NONE: u32 = u32::MAX;
+/// The face layer that says which lame of its part a face is of: none of them is the same thing as the one it lies on.
+pub const LEAF: &str = "leaf";
 type V2 = [f32; 2];
 
 /// A light mesh with its places in the picture, and what a normal map is read by.
@@ -22,6 +24,7 @@ pub struct Model<'a> {
     /// The mesh's layers a pixel reads, found once: looked up by name, they cost a search a ray.
     normal: Option<&'a [V3]>,
     part: Option<&'a [u32]>,
+    leaf: Option<&'a [u32]>,
     mat: Option<&'a [u32]>,
 }
 
@@ -168,6 +171,7 @@ pub struct Spot {
     pub n: V3,
     pub flat: V2,
     pub part: u32,
+    pub leaf: u32,
     pub mat: u32,
 }
 
@@ -185,7 +189,7 @@ impl<'a> Model<'a> {
             }
         }
         out.iter_mut().for_each(|n| *n = unit(*n));
-        Model { mesh, layout, tangent, out, normal: mesh.v3s("normal"), part: mesh.u32s("part"), mat: mesh.u32s("mat") }
+        Model { mesh, layout, tangent, out, normal: mesh.v3s("normal"), part: mesh.u32s("part"), leaf: mesh.u32s(LEAF), mat: mesh.u32s("mat") }
     }
 
     /// The surface under the pixel at `x`, `y` of a square `side` wide. `on`: never past its face's edge.
@@ -207,7 +211,7 @@ impl<'a> Model<'a> {
         let fl = &self.layout.flat;
         let flat = std::array::from_fn(|k| fl[f * 3][k] * s[0] + fl[f * 3 + 1][k] * s[1] + fl[f * 3 + 2][k] * s[2]);
         let out = std::array::from_fn(|k| self.out[v[0] as usize][k] * h[0] + self.out[v[1] as usize][k] * h[1] + self.out[v[2] as usize][k] * h[2]);
-        (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
+        (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), leaf: self.leaf.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
     }
 
     /// The points of the face under a pixel, and its share of each.
@@ -249,8 +253,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn of(m: &Mesh, keep: impl Fn(usize) -> bool) -> Tree {
-        let face: Vec<u32> = (0..m.faces() as u32).filter(|f| keep(*f as usize)).collect();
+    fn of(m: &Mesh, face: Vec<u32>) -> Tree {
         let tris = face.iter().map(|f| { let v = m.face_verts(*f as usize); [0, 1, 2].map(|k| m.positions[v[k] as usize]) }).collect();
         let way = face.iter().map(|f| m.face_normal(*f as usize)).collect();
         let folds = m.f32s(super::sewn::SEWN).is_some_and(|s| face.first().is_some_and(|f| s[*f as usize] >= super::sewn::SHEET));
@@ -272,22 +275,46 @@ impl Tree {
     }
 }
 
-/// The parts of a mesh, each with a tree of its own.
-fn by_part(m: &Mesh, count: u32) -> Vec<Tree> {
-    let part = m.u32s("part");
-    (0..count.max(1)).into_par_iter().map(|k| Tree::of(m, |f| part.map_or(0, |p| p[f]) == k)).collect()
+/// The parts of a mesh, and each lame of one that has lames, with a tree of its own.
+struct Kin {
+    trees: Vec<Tree>,
+    /// By part and lame, which tree.
+    at: Vec<u32>,
+    leaves: u32,
+}
+
+impl Kin {
+    /// Of the parts numbered less than `below`.
+    fn of(m: &Mesh, below: u32) -> Kin {
+        let (part, leaf) = (m.u32s("part"), m.u32s(LEAF));
+        let leaves = leaf.and_then(|l| l.iter().max()).map_or(1, |x| x + 1);
+        let mut all: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+        for f in 0..m.faces() {
+            let p = part.map_or(0, |p| p[f]);
+            if p < below { all.entry(p * leaves + leaf.map_or(0, |l| l[f])).or_default().push(f as u32) }
+        }
+        let mut at = vec![NONE; all.last_key_value().map_or(0, |x| *x.0 as usize + 1)];
+        all.keys().enumerate().for_each(|(i, k)| at[*k as usize] = i as u32);
+        Kin { trees: all.into_values().collect::<Vec<_>>().into_par_iter().map(|f| Tree::of(m, f)).collect(), at, leaves }
+    }
+
+    fn get(&self, s: &Spot) -> Option<&Tree> {
+        if s.leaf >= self.leaves { return None }
+        self.trees.get(*self.at.get((s.part * self.leaves + s.leaf) as usize)? as usize)
+    }
 }
 
 /// A detailed model over the light one: the same parts with their bevels, and more laid on them.
 pub struct High {
     pub mesh: Mesh,
-    parts: Vec<Tree>,
+    parts: Kin,
     more: Option<Tree>,
     /// How far out of the light surface rays start, and how far in they go.
     pub cage: f32,
     /// Its layers a hit reads, found once.
     normal: Option<Arc<Vec<V3>>>,
     part: Option<Arc<Vec<u32>>>,
+    leaf: Option<Arc<Vec<u32>>>,
     mat: Option<Arc<Vec<u32>>>,
 }
 
@@ -304,11 +331,11 @@ impl High {
             let far = (0..mesh.vertices()).into_par_iter().step_by(every).filter_map(|v| tree.nearest(mesh.positions[v], most).map(|h| h.0)).reduce(|| 0., f32::max);
             far * 1.25 + most * 0.005
         });
-        let more = part.iter().any(|p| *p >= own).then(|| Tree::of(&mesh, |f| part[f] >= own));
+        let more = part.iter().any(|p| *p >= own).then(|| Tree::of(&mesh, (0..mesh.faces() as u32).filter(|f| part[*f as usize] >= own).collect()));
         let v3 = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::V3(v)) => Some(v.clone()), _ => None };
         let u32s = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::U32(v)) => Some(v.clone()), _ => None };
-        let (normal, part, mat) = (v3("normal"), u32s("part"), u32s("mat"));
-        High { parts: by_part(&mesh, own), more, mesh, cage, normal, part, mat }
+        let (normal, part, leaf, mat) = (v3("normal"), u32s("part"), u32s(LEAF), u32s("mat"));
+        High { parts: Kin::of(&mesh, own), more, mesh, cage, normal, part, leaf, mat }
     }
 
     /// What it holds: its mesh, and for each face a triangle, its way, its name and its share of the tree.
@@ -335,7 +362,7 @@ impl High {
             }
             Some((first.t, t.face[first.tri as usize]))
         };
-        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(own))?;
+        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s).and_then(own))?;
         Some((t, self.on(face, add(from, mul(way, t)))))
     }
 
@@ -365,7 +392,7 @@ impl High {
         }
         let p = add(s.p, mul(out, self.cage - u.t));
         let f = u.face as usize;
-        Spot { p, n: self.on(u.face, p).n, flat: s.flat, part: self.part.as_deref().map_or(0, |p| p[f]), mat: self.mat.as_deref().map_or(0, |p| p[f]) }
+        Spot { p, n: self.on(u.face, p).n, flat: s.flat, part: self.part.as_deref().map_or(0, |p| p[f]), leaf: self.leaf.as_deref().map_or(0, |p| p[f]), mat: self.mat.as_deref().map_or(0, |p| p[f]) }
     }
 }
 
@@ -426,6 +453,13 @@ fn scatter(x: usize, y: usize) -> f32 {
     (52.982_918 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract()
 }
 
+/// Where in itself a pixel reads the detailed model: any three by three together read nine even places. All in their middles would beat
+/// with wire or mail as fine as the pixels, in dark bands across it.
+fn within(x: usize, y: usize) -> [f32; 2] {
+    let k = x % 3 + 3 * (y % 3);
+    [(k * 4 % 9) as f32 / 9. - 4. / 9., k as f32 / 9. - 4. / 9.]
+}
+
 /// Rays a pixel: its eight neighbours sent theirs other ways, and are averaged with it.
 const OUT: usize = 16;
 const IN: usize = 18;
@@ -436,7 +470,9 @@ pub struct Round<'a> {
     lift: f32,
     far: [f32; 2],
     whole: Option<Wide>,
-    parts: Vec<Tree>,
+    /// The part and the lame of each face, where it has lames: one slides over the next, and where it lay it leaves no shadow.
+    lames: Option<Vec<[u32; 2]>>,
+    parts: Option<Kin>,
     outs: [V3; OUT],
     ins: [V3; IN],
 }
@@ -453,13 +489,13 @@ impl<'a> Round<'a> {
     pub fn new(body: &Mesh, wanted: &'a [Field]) -> Round<'a> {
         let (lo, hi) = body.bounds().unwrap_or_default();
         let far = [true, false].map(|o| wanted.iter().filter(|f| Self::outer(f) == o).map(Self::reach).fold(0., f32::max));
-        let count = body.u32s("part").and_then(|p| p.iter().max()).map_or(1, |m| m + 1);
         Round {
             wanted,
             lift: len(sub(hi, lo)) * 3e-5 + 2e-5,
             far,
             whole: (far[0] > 0.).then(|| Bvh::of(body).wide()),
-            parts: if far[1] > 0. { by_part(body, count) } else { Vec::new() },
+            lames: body.u32s(LEAF).filter(|l| l.iter().any(|l| *l > 1)).map(|l| { let part = body.u32s("part"); l.iter().enumerate().map(|(f, l)| [part.map_or(0, |p| p[f]), *l]).collect() }),
+            parts: (far[1] > 0.).then(|| Kin::of(body, u32::MAX)),
             // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge
             // soon, and a few straight in for how thick it is.
             outs: std::array::from_fn(|i| { let u = (i as f32 + 0.5) / OUT as f32; let a = 2.399_963 * i as f32; [a.cos() * u.sqrt(), a.sin() * u.sqrt(), (1. - u).sqrt()] }),
@@ -484,15 +520,18 @@ impl<'a> Round<'a> {
         if let Some(w) = &self.whole {
             let from = add(s.p, mul(s.n, self.lift));
             let ways = self.outs.each_ref().map(way);
-            // All at once where little lies near, else one by one: the same answers.
-            let ts = w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t)));
+            let ts = match self.lames.as_ref().filter(|_| s.leaf > 0 && s.leaf != NONE) {
+                Some(of) => ways.map(|d| w.ray(from, d, far_out).filter(|h| { let [p, l] = of[h.tri as usize]; p != s.part || l == 0 || l == s.leaf }).map_or(f32::MAX, |h| h.t)),
+                // All at once where little lies near, else one by one: the same answers.
+                None => w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t))),
+            };
             for t in ts {
                 for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| Self::outer(f)) {
                     *g += (1. - t / Self::reach(f)).max(0.) / OUT as f32;
                 }
             }
         }
-        if let Some(tree) = self.parts.get(s.part as usize) {
+        if let Some(tree) = self.parts.as_ref().and_then(|p| p.get(s)) {
             let from = sub(s.p, mul(s.n, self.lift));
             for (i, d) in self.ins.iter().enumerate().filter(|(i, _)| if *i < 8 { edges } else if *i < 14 { edges || thins } else { thins }) {
                 let d = way(d);
@@ -539,7 +578,8 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
             if face == NONE {
                 continue;
             }
-            let (mut s, out) = model.spot(face, side, x as f32 + 0.5, y as f32 + 0.5, true);
+            let [dx, dy] = if high.is_some() { within(x, y) } else { [0.; 2] };
+            let (mut s, out) = model.spot(face, side, x as f32 + 0.5 + dx, y as f32 + 0.5 + dy, true);
             if let Some((h, (t, hit))) = high.and_then(|h| h.hit(&s, out).map(|x| (h, x))) {
                 s = h.moved(s, out, &Under { t, face: hit.face, n: [0.; 2] });
             }

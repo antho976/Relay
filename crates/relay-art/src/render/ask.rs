@@ -89,6 +89,8 @@ pub struct ThingAsk {
     pub time: f32,
     pub mats: Vec<(String, MatAsk)>,
     pub seen: bool,
+    /// Put down where it is, on the side it lies still on.
+    pub rest: bool,
     /// Its hair as a game has it, strips with pictures on them, or never so; unsaid, so where a picture is too far off to show a strand.
     pub cards: Option<bool>,
     pub figure: Option<String>,
@@ -103,7 +105,7 @@ pub struct ThingAsk {
 impl ThingAsk {
     /// It alone, as it is.
     pub fn plain(of: &str) -> ThingAsk {
-        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, cards: None, figure: None, speed: [0.; 3], spin: [0.; 3], scene: true }
+        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, rest: false, cards: None, figure: None, speed: [0.; 3], spin: [0.; 3], scene: true }
     }
 }
 
@@ -487,12 +489,12 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
         return Ok(ThingAsk::plain(s));
     }
     let what = format!("of[{i}]");
-    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin", "scene"])?;
+    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin", "rest", "scene"])?;
     if o.get("yaw").is_some() && o.get("rot").is_some() { return Err(format!("{what} has both `yaw` and `rot`: yaw=30 is rot=[0, 0, 30]")) }
     let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: the name of an asset or a figure of the recipe, or a file's path{}", if o.get("figure").is_some() { " (`figure` only says which one of a file that holds several)" } else { "" }))?;
     Ok(ThingAsk {
         at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0., 0., o.num("yaw", 0.)?]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
-        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, scene: o.flag("scene", true)?, cards: o.get("cards").map(|_| o.flag("cards", false)).transpose()?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
+        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, rest: o.flag("rest", false)?, scene: o.flag("scene", true)?, cards: o.get("cards").map(|_| o.flag("cards", false)).transpose()?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
     })
 }
 

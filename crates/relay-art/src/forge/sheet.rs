@@ -54,7 +54,15 @@ pub struct Sheet<'a> {
     pub number: f32,
     pub mat: u32,
     pub trim: u32,
+    /// What its rolled edge is of.
+    pub edge: u32,
     pub rivets: Vec<(At, f32, Head)>,
+    /// For a game: its edge a plain bead, its rivets of few sides, and every point faces as the whole make of it does there ([`super::light`]).
+    pub plain: bool,
+    /// Its pictures are laid out by this make of it, not by a lighter one.
+    pub shown: bool,
+    /// How it looks at each of its points in the make it is thinned from; empty for that one.
+    pub ways: Vec<V3>,
 }
 
 /// What came of one.
@@ -106,6 +114,17 @@ fn inside(l: &[At], p: At) -> bool {
     }
     in_
 }
+
+/// The same for a light sheet: as far out as the whole one, by one point between the two sides, or two for a bead that shows.
+fn plain(thick: f32, roll: f32, n: usize) -> Vec<[f32; 2]> {
+    if roll <= thick * 0.75 { return match n { 2 => profile(thick, roll, n), _ => vec![[0., 0.], [thick * 0.30, -thick * 0.2], [thick * 0.30, -thick * 0.8], [0., -thick]] } }
+    let up = roll - thick;
+    let out = (roll * roll - up * up).max(0.).sqrt();
+    match n { 2 => vec![[0., 0.], [out + roll, up], [0., -thick]], _ => vec![[0., 0.], [out + roll * 0.72, up + roll * 0.72], [out + roll * 0.72, up - roll * 0.72], [0., -thick]] }
+}
+
+/// How large a bead of a light sheet has two edges to its outline, metres.
+const BEAD: f32 = 0.0022;
 
 /// The flat outline of an edge from the outer side (0, 0) to the inner (0, -thick): out from the sheet, and up from it.
 fn profile(thick: f32, roll: f32, n: usize) -> Vec<[f32; 2]> {
@@ -182,13 +201,16 @@ impl Sheet<'_> {
         if self.turn { faces.iter_mut().for_each(|t| t.swap(1, 2)) }
         let mut n = vec![[0f32; 3]; at.len()];
         for t in &faces { let d = cross(sub(at[t[1]], at[t[0]]), sub(at[t[2]], at[t[0]])); t.iter().for_each(|v| n[*v] = add(n[*v], d)) }
-        let n: Vec<V3> = n.into_iter().map(unit).collect();
-        let lays = self.lays(&at, lay, mid);
+        let mut n: Vec<V3> = n.into_iter().map(unit).collect();
+        // Never the other way than the whole make of it: its inner side would come to lie outside.
+        for (n, w) in n.iter_mut().zip(&self.ways) { if *w != [0.; 3] && dot(*n, *w) < 0.7 { *n = *w } }
+        let lays = self.lays(&at, lay, mid, &faces, &place);
         let halves = lays.len();
         let half_of = |t: &[usize; 3]| usize::from(halves == 2 && t.iter().map(|v| place[*v][0]).sum::<f32>() > 0.);
         let mut b = Bench { pts: at.clone(), ..Default::default() };
         let m = at.len();
         b.pts.extend(at.iter().zip(&n).map(|(p, n)| sub(*p, mul(*n, self.thick))));
+        if self.plain { b.ways = Some(n.iter().copied().chain(n.iter().map(|n| mul(*n, -1.))).collect()) }
         // Below nothing, a plate's number: an ornament is drawn on it.
         for t in &faces { let c = half_of(t); b.tri(t.map(|v| v as u32), t.map(|v| [lays[c][v][0], lays[c][v][1], -((self.number - 1.) * halves as f32 + c as f32 + 1.)]), self.mat, 0) }
         let outer = faces.iter().map(|t| t.map(|v| at[v])).collect();
@@ -216,7 +238,7 @@ impl Sheet<'_> {
             let up = unit(cross(sub(x, q), sub(y, q)));
             let up = if self.turn { up } else { mul(up, -1.) };
             *strip += 1.;
-            b.rivet(q, up, unit(sub(x, q)), *r, *head, self.trim, *strip);
+            if self.plain { b.stud(q, up, unit(sub(x, q)), *r, *head, self.trim, *strip) } else { b.rivet(q, up, unit(sub(x, q)), *r, *head, self.trim, *strip) }
         }
         Ok(Worked { mesh: b.mesh(self.number), outer })
     }
@@ -325,23 +347,30 @@ impl Sheet<'_> {
     }
 
     /// Where each point is on its picture: one lay, or two halves of what goes far round a ball.
-    fn lays(&self, at: &[V3], flat: Vec<[f32; 2]>, mid: usize) -> Vec<Vec<[f32; 2]>> {
-        let Some((o, pole)) = self.ball else { return vec![flat] };
-        let (w, halves) = (self.across.len(), if self.two { 2 } else { 1 });
-        // Round a ball, about the middle of each half: nothing is far from it, so little is drawn out.
+    fn lays(&self, at: &[V3], flat: Vec<[f32; 2]>, mid: usize, faces: &[[usize; 3]], place: &[At]) -> Vec<Vec<[f32; 2]>> {
+        let (w, halves) = (self.across.len(), if self.two && self.ball.is_some() { 2 } else { 1 });
+        let half_of = |t: &[usize; 3]| usize::from(halves == 2 && t.iter().map(|v| place[*v][0]).sum::<f32>() > 0.);
         (0..halves).map(|c| {
-            let of = |k: usize| halves == 1 || (k % w <= mid) == (c == 0);
-            let (sum, far, n) = (0..w * self.down.len()).filter(|k| of(*k)).fold(([0f32; 3], 0f32, 0f32), |(s, r, n), k| { let d = sub(at[k], o); (add(s, unit(d)), r + len(d), n + 1.) });
-            let (way, far) = (unit(sum), far / n.max(1.));
-            let up = unit(sub(pole, mul(way, dot(pole, way))));
-            let right = cross(up, way);
-            at.iter().map(|p| {
-                let d = unit(sub(*p, o));
-                let (x, y) = (dot(d, right), dot(d, up));
-                let a = x.hypot(y).atan2(dot(d, way));
-                let l = x.hypot(y).max(1e-6);
-                [x / l * a * far, y / l * a * far]
-            }).collect()
+            let lay = self.ball.map_or_else(|| flat.clone(), |(o, pole)| {
+                // Round a ball, about the middle of each half: nothing is far from it, so little is drawn out.
+                let of = |k: usize| halves == 1 || (k % w <= mid) == (c == 0);
+                let (sum, far, n) = (0..w * self.down.len()).filter(|k| of(*k)).fold(([0f32; 3], 0f32, 0f32), |(s, r, n), k| { let d = sub(at[k], o); (add(s, unit(d)), r + len(d), n + 1.) });
+                let (way, far) = (unit(sum), far / n.max(1.));
+                let up = unit(sub(pole, mul(way, dot(pole, way))));
+                let right = cross(up, way);
+                at.iter().map(|p| {
+                    let d = unit(sub(*p, o));
+                    let (x, y) = (dot(d, right), dot(d, up));
+                    let a = x.hypot(y).atan2(dot(d, way));
+                    let l = x.hypot(y).max(1e-6);
+                    [x / l * a * far, y / l * a * far]
+                }).collect()
+            });
+            if !self.shown { return lay }
+            // A wing that stands off the ball, a lame bent round a shoulder: told by angles and lengths alone such a place lies over the
+            // rest, and an ornament's border would run along the fold.
+            let own: Vec<[u32; 3]> = faces.iter().filter(|t| half_of(t) == c).map(|t| t.map(|v| v as u32)).collect();
+            if crate::tex::uv::folds(&own, &lay) { crate::tex::uv::flattened(at, &own, &lay).unwrap_or(lay) } else { lay }
         }).collect()
     }
 
@@ -351,14 +380,16 @@ impl Sheet<'_> {
         let k = l.len();
         let most = much.iter().copied().fold(0., f32::max);
         let rolled = most > self.thick * 0.75;
-        let sides = if !rolled { 4 } else if self.roped > 0. { 8 } else if most < 0.0012 { 5 } else if most < 0.0021 { 6 } else if most < 0.0032 { 8 } else { 10 };
+        let sides = if self.plain { if rolled && most > BEAD { 3 } else { 2 } } else if !rolled { 4 } else if self.roped > 0. { 8 } else if most < 0.0012 { 5 } else if most < 0.0021 { 6 } else if most < 0.0032 { 8 } else { 10 };
+        let profile = if self.plain { plain } else { profile };
         // A twist is only as good as there are rings to hold it.
-        let step = if self.roped > 0. && rolled { most * 0.8 } else { f32::MAX };
+        let step = if self.roped > 0. && rolled && !self.plain { most * 0.8 } else { f32::MAX };
         let way: Vec<V3> = (0..k).map(|i| unit(sub(at[l[(i + 1) % k]], at[l[(i + k - 1) % k]]))).collect();
         let far: Vec<f32> = (0..k).map(|i| len(sub(at[l[(i + 1) % k]], at[l[i]]))).collect();
         let whole: f32 = far.iter().sum();
         // Whole twists all the way round.
         let turns = if step < 1. { (whole / (most * 3.4)).round().max(3.) } else { 0. };
+        let ways = std::cell::RefCell::new(Vec::new());
         let ring = |i: usize, x: f32, gone: f32| -> Vec<V3> {
             let j = (i + 1) % k;
             let (p, up, along, r) = (lerp(at[l[i]], at[l[j]], x), unit(lerp(n[l[i]], n[l[j]], x)), unit(lerp(way[i], way[j], x)), much[i] + (much[j] - much[i]) * x);
@@ -368,6 +399,7 @@ impl Sheet<'_> {
             // The two kinds of outline run into each other.
             let shape = if rolled && r <= self.thick * 0.75 { profile(self.thick, 0., sides) } else { shape };
             let mid = [shape.iter().map(|q| q[0]).sum::<f32>() / shape.len() as f32, shape.iter().map(|q| q[1]).sum::<f32>() / shape.len() as f32];
+            if self.plain { ways.borrow_mut().extend(shape[1..sides].iter().map(|q| { let d = [q[0] - mid[0] + if rolled { 0. } else { self.thick }, q[1] - mid[1]]; unit(add(mul(out, d[0]), mul(up, d[1]))) })) }
             shape.iter().enumerate().map(|(s, q)| {
                 let twist = if turns > 0. && s > 0 && s < sides { let a = (q[1] - mid[1]).atan2(q[0] - mid[0]); 1. - self.roped * (0.5 - 0.5 * (a * 2. + gone / whole * std::f32::consts::TAU * turns).cos()).powf(1.6) } else { 1. };
                 let q = [mid[0] + (q[0] - mid[0]) * twist, mid[1] + (q[1] - mid[1]) * twist];
@@ -380,7 +412,7 @@ impl Sheet<'_> {
         let put = |b: &mut Bench, r: Vec<V3>| -> usize { let f = b.pts.len(); b.pts.extend(&r[1..sides]); f };
         let first = put(b, ring(0, 0., 0.));
         let (mut had, mut gone, mut run) = (first, 0., 0.);
-        let mats = if rolled { self.trim } else { self.mat };
+        let mats = if rolled { self.edge } else { self.mat };
         for i in 0..k {
             let j = (i + 1) % k;
             let cuts = (far[i] / step).ceil().max(1.) as usize;
@@ -416,6 +448,7 @@ impl Sheet<'_> {
             // A long one is laid out in several strips.
             if run > 0.35 && i + 1 < k { *strip += 1.; run = 0. }
         }
+        if let Some(w) = &mut b.ways { w.append(&mut ways.borrow_mut()) }
     }
 }
 
@@ -451,6 +484,8 @@ pub struct Bench {
     say: Vec<V3>,
     mats: Vec<u32>,
     inner: Vec<u32>,
+    /// The way out at each point, where those are told and not found.
+    pub ways: Option<Vec<V3>>,
 }
 
 impl Bench {
@@ -504,6 +539,16 @@ impl Bench {
         }
     }
 
+    /// A rivet by a few triangles, its place faced as its head is.
+    #[allow(clippy::too_many_arguments)]
+    fn stud(&mut self, at: V3, up: V3, side: V3, r: f32, head: Head, mat: u32, strip: f32) {
+        let first = self.pts.len();
+        let prof: &[[f32; 2]] = match head { Head::Dome => &[[1.04, -0.25], [0.72, 0.62]], Head::Flat => &[[1.04, -0.25], [0.86, 0.29]], Head::Rose => &[[1.9, -0.2], [0.78, 0.5]] };
+        self.turned(at, up, side, &prof.iter().map(|p| p.map(|x| x * r)).collect::<Vec<_>>(), 7, mat, strip, 0.);
+        let new: Vec<V3> = self.pts[first..].iter().enumerate().map(|(i, p)| { let d = sub(*p, at); let out = unit(sub(d, mul(up, dot(d, up)))); unit(add(mul(out, if i < 7 { 1. } else { 0.55 }), mul(up, if i < 7 { 0.35 } else { 0.8 }))) }).collect();
+        if let Some(w) = &mut self.ways { w.extend(new) }
+    }
+
     /// As a mesh with all the layers a worn plate has; every point of it is of lame `number`.
     pub fn mesh(self, number: f32) -> Mesh {
         let faces = self.tris.len();
@@ -515,6 +560,11 @@ impl Bench {
         o.set_layer("mat", Domain::Face, Data::U32(Arc::new(self.mats)));
         o.set_layer("worn", Domain::Face, Data::U32(Arc::new(self.inner)));
         for l in ["wear", "rand"] { o.set_layer(l, Domain::Face, Data::F32(Arc::new(vec![0.; faces]))) }
+        o.set_layer(crate::tex::bake::LEAF, Domain::Face, Data::U32(Arc::new(vec![number.round() as u32; faces])));
+        if let Some(w) = self.ways.filter(|w| w.len() == points) {
+            o.set_layer("normal", Domain::Point, Data::V3(Arc::new(w)));
+            o.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; faces])));
+        }
         // The first row of a pole is one point: the rest of it is used by nothing.
         o.compact()
     }

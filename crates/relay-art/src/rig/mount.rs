@@ -85,6 +85,74 @@ impl Ground {
         Ground { ways: [cross(y, z), y, z], at: add(at, mul(y, sink)), half: [1.; 2], high: Vec::new(), lift: 0. }
     }
 
+    /// The same, brought up or down to the middle of the belt that is worn there, if one is within a hand's breadth.
+    pub fn at_belt(mut self, belt: &[[V3; 3]], sink: f32) -> Ground {
+        const NEAR: f32 = 0.10;
+        const FROM: f32 = 0.25;
+        if belt.is_empty() { return self }
+        let out = mul(self.ways[1], -1.);
+        let on = Bvh::new(belt.to_vec());
+        let hits: Vec<V3> = (-40..=40).filter_map(|k| {
+            let o = add(add(self.at, mul(out, FROM)), [0., 0., NEAR * k as f32 / 40.]);
+            on.ray(o, mul(out, -1.), FROM + 0.1).map(|h| sub(o, mul(out, h.t)))
+        }).collect();
+        if let Some(p) = hits.get(hits.len() / 2) { self.at = sub(*p, mul(out, sink)) }
+        self
+    }
+
+    /// The same, swung out about the line it hangs from until all of `kit`, in its own axes, is clear of what is worn below: it is hung at a
+    /// belt, and plates stand out further down; the belt itself goes through its loops. By the ground, the place and the kit alone. An error: the triangle it is not clear of,
+    /// and how far it would have to stand off there.
+    pub fn clear(mut self, on: &Bvh, kit: &[V3], belt: &[[V3; 3]]) -> Result<Ground, (usize, f32)> {
+        /// How near it lies, how far inside of what is there it may have been, how far it may lean, and from how far out one looks.
+        const GAP: f32 = 0.002;
+        /// What stands up over the belt has a trunk behind it that bends.
+        const OVER: f32 = 0.012;
+        const MOST: f32 = 0.06;
+        const LEAN: f32 = 0.7;
+        const FROM: f32 = 0.12;
+        let [x, y, z] = self.ways;
+        let out = mul(y, -1.);
+        // Its loops lie round the belt itself. Few of the others are enough: the innermost in each square of 4 mm.
+        let mut low: std::collections::BTreeMap<[i32; 2], V3> = std::collections::BTreeMap::new();
+        for p in kit.iter().filter(|p| p[2] < -0.012 || p[2] > 0.03) {
+            low.entry([p[0], p[2]].map(|c| (c / 0.004).floor() as i32)).and_modify(|q| if p[1] > q[1] { *q = *p }).or_insert(*p);
+        }
+        // Which of the ground is that belt: told once for each of its triangles that is met.
+        let round = (!belt.is_empty()).then(|| Bvh::new(belt.to_vec()));
+        let known = std::cell::RefCell::new(std::collections::HashMap::new());
+        let of_belt = |t: u32| round.as_ref().is_some_and(|b| *known.borrow_mut().entry(t).or_insert_with(|| { let [p, q, r] = on.triangles()[t as usize]; b.nearest(mul(add(p, add(q, r)), 1. / 3.), 1e-4).is_some() }));
+        let turned = |a: f32| { let (s, c) = a.sin_cos(); [x, sub(mul(y, c), mul(z, s)), add(mul(y, s), mul(z, c))] };
+        // The worst place of it at a lean and so far off: how far it is inside of the outermost there, and of what.
+        let worst = |a: f32, off: f32| -> (f32, usize) {
+            let w = turned(a);
+            low.values().filter_map(|p| {
+                let q = add(self.at, add(mul(out, off), add(mul(w[0], p[0]), add(mul(w[1], p[1]), mul(w[2], p[2])))));
+                let h = on.ray(add(q, mul(out, FROM)), mul(out, -1.), FROM + 0.04).filter(|h| !of_belt(h.tri))?;
+                // An arm that hangs beside what stands up there is not behind it.
+                if p[2] > 0. { return (FROM - h.t < 0.07).then_some((FROM - h.t + OVER, h.tri as usize)) }
+                Some((FROM - h.t + GAP, h.tri as usize))
+            }).fold((f32::MIN, 0), |m, x| if x.0 > m.0 { x } else { m })
+        };
+        let (deep, first) = worst(0., 0.);
+        if deep <= 0. { return Ok(self) }
+        if deep > MOST { return Err((first, deep)) }
+        // Close under the belt a lean does nothing: there its loops give a little.
+        let step = 0.035f32;
+        let mut best: Option<(f32, f32, f32)> = None;
+        for off in [0f32, 0.0025, 0.005, 0.0075, 0.010, 0.015, 0.020, 0.025, 0.030, 0.035] {
+            let dear = off * 22.;
+            let Some(k) = (0..=(LEAN / step) as usize).take_while(|k| best.is_none_or(|b| *k as f32 * step + dear < b.0)).find(|k| worst(*k as f32 * step, off).0 <= 0.) else { continue };
+            let (mut lo, mut hi) = (k.saturating_sub(1) as f32 * step, k as f32 * step);
+            for _ in 0..6 { let m = (lo + hi) / 2.; if worst(m, off).0 > 0. { lo = m } else { hi = m } }
+            if best.is_none_or(|b| hi + dear < b.0) { best = Some((hi + dear, hi, off)) }
+        }
+        let Some((_, lean, off)) = best else { return Err((first, deep)) };
+        self.ways = turned(lean);
+        self.at = add(self.at, mul(out, off));
+        Ok(self)
+    }
+
     /// `half`: how far the thing reaches each way from its middle.
     pub fn new(on: &Bvh, (at, out): (V3, V3), half: [f32; 2], bend: bool, sink: f32) -> Ground {
         let frame = |z: V3| {

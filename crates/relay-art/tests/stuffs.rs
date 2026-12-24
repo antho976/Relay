@@ -30,6 +30,37 @@ fn lean(b: &Built) -> f64 {
 }
 
 #[test]
+fn a_little_rust_is_a_breath_in_the_corners() {
+    let rusty = |b: &Built| { let (_, p) = picture(b, Kind::Orm); p.iter().filter(|p| p[2] < 90).count() as f64 / p.len() as f64 };
+    let open = |much: f64| rusty(&plate(&format!("tex.like('steel', wear=.25, rust={much})")));
+    let (few, much) = (open(0.02), open(0.5));
+    assert!(few < 0.002 && much > 0.05, "{few} of an open plate is rust at .02, {much} at .5");
+    // Where water stays there is some of it.
+    let step = built("a = Asset('SM_T')\na.box((.3, .3, .02), mat='A', bev=0)\na.box((.12, .12, .05), at=(0, 0, .03), mat='A', bev=0)\na.texture(mats={'A': tex.like('steel', wear=.25, rust=.02)}, size=512, grain=False).done()");
+    assert!(rusty(&step) > few && rusty(&step) < 0.03, "{} of a plate with a corner", rusty(&step));
+}
+
+/// Blueing is a skin: bright where a hand or a strap goes, and dark on the open plate. Wood goes darker there.
+#[test]
+fn what_is_handled_is_worn_there_and_as_its_stuff_wears() {
+    let made = |mat: &str, used: &str| built(&format!("a = Asset('SM_T')\na.box((1, 1, .02), mat='A', bev=0)\n{used}\na.texture(mats={{'A': {mat}}}, size=512, grain=False).done()"));
+    let over = |b: &Built, at: u8| { let (_, p) = picture(b, Kind::Color); p.iter().filter(|p| p[1] > at).count() as f64 / p.len() as f64 };
+    let steel = "tex.like('steel', kind='blued', wear=.6, dirt=0, rust=0)";
+    let (new, old) = (made(steel, ""), made(steel, "a.used([(-.4, 0, .01), (.4, 0, .01)], r=.12)"));
+    // The line is 0.8 of a metre by 0.24: a sixteenth of all that is painted, both sides and more.
+    assert!(over(&new, 120) < 0.03 && over(&old, 120) > over(&new, 120) + 0.02, "{} of it is bright, {} where it is used", over(&new, 120), over(&old, 120));
+    let mean = |b: &Built| { let (_, p) = picture(b, Kind::Color); p.iter().map(|p| p[1] as f64).sum::<f64>() / p.len() as f64 };
+    let wood = "tex.like('wood', kind='walnut', wear=.6)";
+    let (new, old) = (made(wood, ""), made(wood, "a.used((0, 0, .01), r=.4)"));
+    assert!(mean(&old) < mean(&new) - 1., "{} where hands were, {} where not", mean(&old), mean(&new));
+    let fault = |used: &str| Engine::default().build("t.star", &format!("a = Asset('SM_T')\na.box((1, 1, .02), mat='A')\n{used}\na.done()\n"), &[]).err().unwrap().to_string();
+    for (used, says) in [("a.used([])", "is a point"), ("a.used((0, 0, 0), r=9)", "2 metres"), ("a.used([(0, 0, 0), (99, 0, 0)], r=.01)", "a larger r")] {
+        let e = fault(used);
+        assert!(e.contains(says) && e.contains("t.star:3"), "{used}: {e}");
+    }
+}
+
+#[test]
 fn water_lies_level_over_what_it_covers() {
     let bumps = "tex.layer(color='#777777', height=tex.noise('fbm', size=.03) * .004)";
     let dry = plate(&format!("[{bumps}]"));

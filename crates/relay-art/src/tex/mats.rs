@@ -22,7 +22,7 @@ mod wood;
 pub use cloth::WEAVES;
 
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
-pub const MARKS: [&str; 6] = ["broken", "edge", "low", "run", "use", "beaten"];
+pub const MARKS: [&str; 7] = ["broken", "edge", "low", "run", "use", "beaten", "held"];
 
 use metal::{metal, rust, steel, Kept};
 
@@ -62,8 +62,8 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 60] = [
-    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "silk", "satin",
+pub const NAMES: [&str; 61] = [
+    "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "mail", "paint", "leather", "cloth", "webbing", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
@@ -72,7 +72,7 @@ pub const NAMES: [&str; 60] = [
 ];
 
 /// What `kind=` may be, by material.
-pub const KINDS: [(&str, &[&str]); 6] = [("steel", &["polished", "plate", "brushed", "black"]), ("bark", &["oak", "birch", "pine", "palm", "dead"]), ("leaf", &["summer", "spring", "autumn", "dry", "needle", "willow"]), ("land", &["temperate", "alpine", "desert", "coast", "volcanic"]), ("stone", &["limestone", "sandstone", "granite", "marble", "slate", "concrete"]), ("wood", &["oak", "pine", "walnut", "ash", "mahogany", "weathered"])];
+pub const KINDS: [(&str, &[&str]); 6] = [("steel", &["polished", "plate", "brushed", "black", "blued", "browned", "parkerized"]), ("bark", &["oak", "birch", "pine", "palm", "dead"]), ("leaf", &["summer", "spring", "autumn", "dry", "needle", "willow"]), ("land", &["temperate", "alpine", "desert", "coast", "volcanic"]), ("stone", &["limestone", "sandstone", "granite", "marble", "slate", "concrete"]), ("wood", &["oak", "pine", "walnut", "ash", "mahogany", "weathered"])];
 
 pub fn hex(c: &str) -> Option<Rgb> {
     let c = c.strip_prefix('#')?;
@@ -395,6 +395,8 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 Layer { color: one(h("#4a3222")), rough: Some(Field::Num(r + 0.3)), metal: Some(Field::Num(0.55)), mask: Some((o.cloud(0.05, 0.66, 0.5, 11) + Field::Cavity(0.02) * 0.4).step(0.74 - 0.3 * l.rust.unwrap_or(0.4 * age), 1.02 - 0.3 * l.rust.unwrap_or(0.4 * age)) * 0.6), ..Default::default() },
                 Layer { color: one(shade(c, 1.35, 0.)), rough: Some(Field::Num((r - 0.08).max(0.18))), mask: Some(o.worn(0.012, 0.03) * 0.7), ..Default::default() },
                 Layer { color: one(h("#1f1a15")), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.3)), mask: Some(o.hidden(0.03) * 0.7), ..Default::default() },
+                // The rings that hang along its edge are rings already.
+                o.on("polished", Layer { color: one(shade(c, 1.05, 0.)), rough: Some(o.cloud(0.012, 0.7, 0., 9) * 0.2 + Field::Num(r - 0.14)), metal: Some(Field::Num(1.)), mask: Some(Field::mark("edge").step(0.4, 0.6)), fill: 1., ..Default::default() }),
             ]
         }
         "brass" => { let mut v = metal(&o, &Kept { tile: "polished", color: own("#dcbf7e"), rough: 0.32, skin: h("#6e5026"), by: 1., beaten: 0., pits: 0.4 }); v.extend(verdigris(&o, l.rust.unwrap_or(0.18 * age))); v }
@@ -443,14 +445,17 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         }
         "paint" => {
             let c = own("#5b6b4a");
-            let mut v = made(if l.under == "paint" { "steel" } else { &l.under }, &Look { kind: None, color: None, wear: 0.4, dirt: 0.2, rough: None, ..l.clone() })?.layers;
+            // Knocked bare not long ago: what is under it shines.
+            let mut v = made(if l.under == "paint" { "steel" } else { &l.under }, &Look { kind: None, color: None, wear: 0.4, dirt: 0.1, age: l.age.min(0.25), rough: Some(0.27), ..l.clone() })?.layers;
             // Gone at the edges and in chips with torn rims; its primer looks out all round them.
             let cut = 0.92 - 0.55 * wear;
             let rag = (o.cloud(0.02, 0.68, 0.4, 51) + Field::Num(-0.5)) * 1.3;
             let chips = (o.holes(0.024, 0.32, 52) + (o.cloud(0.009, 0.72, 0., 69) + Field::Num(-0.5)) * 1.1).step(0.15, 0.95) * o.cloud(0.10, 0.55, 0.3, 53).step(0.62 - 0.3 * wear, 0.72 - 0.3 * wear);
             let gone = (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) + rag + Field::Num(0.02)).max(chips * (cut + 0.12)).max(Field::mark("broken") * 1.2);
             let r = o.rough(0.42);
-            v.push(o.on("plaster", Layer { color: one(to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6)), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(gone.clone().step(cut + 0.055, cut + 0.035)), fill: 0.6, ..Default::default() }));
+            // Red lead on what rusts.
+            let rusts = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust");
+            v.push(o.on("plaster", Layer { color: one(if rusts { to(shade(c, 0.7, 0.4), h("#7c4a35"), 0.75) } else { to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6) }), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(gone.clone().step(cut + 0.095, cut + 0.065)), fill: 0.6, ..Default::default() }));
             // Metal and plastic are sprayed; wood and walls get a brush, whose hairs show.
             let sprayed = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust" | "brass" | "bronze" | "copper" | "gold" | "plastic");
             v.push(o.on(if sprayed { "sprayed" } else { "paint" }, Layer {
@@ -476,6 +481,8 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         "wood" => wood::wood(&o),
         "leather" => leather::leather(&o),
         "cloth" => cloth::cloth(&o),
+        // Cotton woven narrow and thick, for a strap that has to bear.
+        "webbing" => cloth::cloth(&Of(&Look { weave: "canvas".into(), color: Some(own("#7d7350")), scale: l.scale * 0.8, ..l.clone() })),
         // Threads too fine to see: what shows is the shine, a little uneven along the warp, and what lies in the folds.
         "silk" | "satin" => {
             let satin = name == "satin";

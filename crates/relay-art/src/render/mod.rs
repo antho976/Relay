@@ -26,6 +26,7 @@ mod local;
 pub mod material;
 pub mod pool;
 pub mod relief;
+pub mod rest;
 pub mod sample;
 mod shaped;
 pub(crate) mod stand;

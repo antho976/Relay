@@ -102,7 +102,8 @@ impl Given {
 
     /// Its pose, and how much of each shape its face has.
     fn pose(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> (Vec<Trs>, Vec<f32>) {
-        let Some(c) = clip else { return (self.figure.rest(), Vec::new()) };
+        // With no clip its hands are shut on what they hold all the same.
+        let Some(c) = clip else { return (crate::rig::holds::standing(&self.figure), Vec::new()) };
         let (t, long) = (self.ask.time + cell.time, c.length());
         let t = if c.round_again() && long > 0. && t > long { t.rem_euclid(long) } else { t.clamp(0., long) };
         let (pose, t) = c.near(t, cell.off);
@@ -118,7 +119,7 @@ impl Given {
     }
 
     fn mesh(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> Mesh {
-        if clip.is_none() {
+        if clip.is_none() && self.figure.holds.is_empty() {
             return self.figure.mesh.clone();
         }
         let (pose, amounts) = self.pose(clip, cell);

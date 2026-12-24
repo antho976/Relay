@@ -69,6 +69,8 @@ pub mod fitted;
 pub mod glove;
 pub mod shoe;
 pub mod skeleton;
+pub mod rings;
+pub mod slip;
 pub mod stride;
 pub mod turning;
 pub mod swing;

@@ -667,7 +667,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Clothes cut from the body's own skin over `bones` ("upperarm" is both, "spine" the whole back, "thigh:0.4" the first 0.4 of it), `out` metres off it. The skin under them is left out unless `hide` is False. `folds=1` gives them the creases a tailored piece of `fabric` has where the body bends.
     fn wear<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine"], 2, &args.items, &kwargs)?;
+        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine", "rings"], 2, &args.items, &kwargs)?;
         let much = b.f64("folds", 0.)?;
         if !(0. ..=3.).contains(&much) { anyhow::bail!("wear() `folds` is how much cloth there is to spare: 0 none, 1 a tailored jacket, 2 loose, 3 at most") }
         let creases = if much > 0. {
@@ -682,7 +682,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         } else if let Some(w) = ["fabric", "crease", "seams", "pulls", "fine"].iter().find(|w| b.get(w).is_some()) {
             anyhow::bail!("wear() `{w}` is of its creases: say folds=1 with it")
         } else { None };
-        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
+        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, rings: match b.get("rings") { None => None, Some(_) => Some(b.bool("rings", true)?) }, span: Span::default() };
         on(this, eval, |f, span| { f.clothes.push(Garment { span, ..g }); Ok(()) })?;
         Ok(this)
     }
@@ -703,13 +703,13 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A plate of armour that fits the body as it is so far: a ready piece ("breastplate", "pauldron_l"), or one of your own by `along` (the places its line goes through, upper end first), `over` (the bones whose skin it covers) and `hold` (what it hangs on). docs/ART.md, "Armour".
     fn plate<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "cusp", "wing", "hang", "straps", "strap", "under"];
+        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "full", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "every", "cusp", "wing", "hang", "straps", "strap", "under"];
         let b = bind("plate", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let (name, both) = (b.string("name", "")?, b.bool("both", false)?);
         let own = b.get("along").is_some();
         let which = if own { Vec::new() } else { crate::star_plate::named(std::slice::from_ref(&name))? };
-        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -717,7 +717,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     fn helmet<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("helmet", &["kind", "mat", "trim", "open", "thick", "rim", "roped", "border", "step", "rivets", "head", "fine", "hide"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -753,12 +753,12 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Several ready pieces at once, put on in their order: a set ("full", "torso", "arms", "legs", "light"), pieces, or both. What else is said goes for all of them.
     fn armor<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "cusp", "straps", "strap", "under"];
+        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "every", "cusp", "straps", "strap", "under"];
         let b = bind("armor", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let without = crate::star_plate::named(&texts(&b, "without", heap)?)?;
         let which: Vec<String> = crate::star_plate::named(&texts(&b, "pieces", heap)?)?.into_iter().filter(|n| !without.contains(n)).collect();
-        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -838,14 +838,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// How it is finished: as an asset is, `lods` shares of the triangles.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("done", &["ao", "sharp", "lods", "tris"], 0, &args.items, &kwargs)?;
+        let b = bind("done", &["ao", "sharp", "lods", "full", "tris"], 0, &args.items, &kwargs)?;
         let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
         if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
         let tris = b.get("tris").map(|v| num(v, "done() `tris`")).transpose()?;
         if let Some(n) = tris.filter(|n| !(200. ..=5e6).contains(n)) { anyhow::bail!("done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not {n}") }
-        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, tris: tris.map(|n| n as u32) };
+        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)?, tris: tris.map(|n| n as u32) };
         on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
         Ok(this)
     }

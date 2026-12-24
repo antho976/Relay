@@ -355,6 +355,7 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
         round: b.f64("round", 0.)?.max(0.),
         high: b.f64("high", -1.)?,
         seed: b.uint("seed", 1, 0)?,
+        every: b.knows("every") && b.bool("every", false)?,
         ..usual
     };
     if d.size < line * 6. { anyhow::bail!("{} is the largest curl or the repeat, in metres: at least six times line= ({line}), not {}", b.what("size"), d.size) }
@@ -371,7 +372,7 @@ fn metal<'v>(b: &Bound<'v>, what: &str, usual: Option<&str>, heap: Heap<'v>) -> 
         Some("bronze") => ("#a9743f", 1., 0.34),
         Some("copper") => ("#c9774f", 1., 0.3),
         Some("iron") => ("#6d6a66", 1., 0.45),
-        Some("steel") => ("#b4b6b8", 1., 0.28),
+        Some("steel") => ("#c3c3c4", 1., 0.26),
         Some("brass") => ("#c9a24e", 1., 0.28),
         Some(n) if !n.starts_with('#') => anyhow::bail!("{what}() `metal` is gold, silver, bronze, brass, copper, steel, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
         _ => return Ok((Some(color(said.expect("said"), heap, &format!("{what}() `metal`"))?), 0., 0.5)),
@@ -657,7 +658,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// The same ornament as layers. `how`: "etched" (its bands and field sunk and matted, what is drawn left at the plate's own height), "raised" on what is under it, "cut" in as grooves, "inlaid" flush, or "pierced" through. With no fill= and centre= it goes by rank: a `family` of motifs, the great panels with a field and a medallion, long ones with a band, small ones a border, and plain metal between.
     fn engrave<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "rise", "sunk", "rough", "shade", "glow", "family", "how", "deep"];
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "rise", "sunk", "rough", "shade", "glow", "family", "how", "deep", "every"];
         let b = bind("engrave", N, 0, &args.items, &kwargs)?;
         let of = Box::new(set(&b, heap)?);
         let is = |is| Field::Ornament { of: of.clone(), is };
@@ -679,9 +680,10 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             // The ground round it is eaten away, matted with a punch and dark: what is drawn is left standing at the plate's own height.
             let ground = is(orn::Is::Ground) * is(orn::Is::Mask).turned();
             if how == "pierced" { return Ok(LayerValue(vec![Layer { alpha: Some(ground.clone().turned()), ..Default::default() }, Layer { color: Some(Paint::One(tone)), rough: Some(Field::Num(rough)), metal: Some(Field::Num(metal)), height: Some(is(orn::Is::Crest) * raise), mask: Some(is(orn::Is::Mask)), fill: 0., ..Default::default() }])) }
-            let black = [0.030, 0.027, 0.024];
+            // Steel blackened by the acid, whatever the drawing is gilt with: that in its colour too would be one brown ribbon.
+            let black = [0.020, 0.019, 0.019];
             out.push(Layer {
-                color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![black, tone.map(|x| x * 0.16)])),
+                color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![black, [0.062, 0.058, 0.054]])),
                 rough: Some(Field::Num(0.62)), metal: Some(Field::Num(metal * 0.55)), height: Some(Field::Num(-deep)), mask: Some(ground), fill: 0.,
                 grain: Some((crate::tex::grain::number("matted").expect("a tile"), 1.)), ..Default::default()
             });
@@ -690,13 +692,25 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         out.push(Layer { color: Some(Paint::One([1. - shade; 3])), mask: Some(is(orn::Is::Off).step(line * 0.9, -line * 0.1)), multiply: true, ..Default::default() });
         let crest = is(orn::Is::Crest);
         let grain = Field::noise(Kind::Fbm, line * 6., 31);
+        // Cut and no metal said: the thing's own, bright at the lips the graver left and black where the wax stays.
+        if sunk && b.get("metal").is_none() {
+            out.push(Layer {
+                color: Some(Paint::Ramp(crest.clone().step(0.05, 0.70), vec![[1.15; 3], [0.34; 3], [0.10; 3], [0.055; 3]])),
+                rough: Some(crest.clone().step(0.1, 0.8) * 0.45 + grain * 0.10 + Field::Num(0.22)),
+                height: Some(crest * -raise), mask: Some(is(orn::Is::Mask)), fill: 0., multiply: true,
+                glow: b.get("glow").map(|v| color(v, heap, "engrave() `glow`").map(Paint::One)).transpose()?,
+                ..Default::default()
+            });
+            return Ok(LayerValue(out));
+        }
         out.push(Layer {
             // In a groove the light is at its lips and the dirt at its bottom.
             color: Some(if sunk { Paint::Ramp(crest.clone().step(0.15, 0.95), vec![tone, tone.map(|x| x * 0.80), dark.map(|x| x * 0.35)]) } else { Paint::Ramp(crest.clone().step(0., if how == "raised" { 0.75 } else { 0.35 }), vec![dark, tone]) }),
             rough: Some(crest.clone().step(0.2, 0.9) * (-0.12) + grain * 0.12 + Field::Num(rough + 0.04)),
             metal: Some(Field::Num(metal)),
             height: Some(crest * if sunk { -raise } else { raise }),
-            mask: Some(is(orn::Is::Mask)),
+            // Leaf of gold is thin: here and there it is rubbed through to what it was laid on.
+            mask: Some(if how == "etched" { is(orn::Is::Mask) * Field::noise(Kind::Fbm, line * 26., 53).step(0.26, 0.36) } else { is(orn::Is::Mask) }),
             fill: 0.,
             glow: b.get("glow").map(|v| color(v, heap, "engrave() `glow`").map(Paint::One)).transpose()?,
             ..Default::default()

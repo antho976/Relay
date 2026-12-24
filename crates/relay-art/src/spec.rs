@@ -7,12 +7,14 @@ a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
 a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
 a.span(corner_a, corner_b, mat, bev=.0015)          # a box between two corners
 a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  # 2D outline (+holes) in XY, t thick up from z=0
-a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False)  # (r, z) points turned round Z
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  # (r, z) points turned round Z
+  # points where it turns by less than sharp degrees are drawn as a curve, sharper ones stay corners; sharp=0 keeps every point
 a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  # bar through 3D points; r a number or lambda t: ...
 a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin between equal-length 3D loops
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
 a.hull(size, at, rot)                     # a collision box, for done("boxes")
 a.done(collide="hull"|"boxes"|"mesh", ao=.10, sharp=50)   # finish: normals, AO, wear/dirt/part colour, UCX_
+  # with a texture() what forge makes comes out light, its fine shape in the pictures; full=True keeps every triangle
   # "mesh": its own shape in convex pieces, doorways open; one "hull" round a room seals it (a check says so)
 Every shape also takes uv="box", uvscale=1.0, wear_all=0.0, offset=True; rot is degrees X then Y then Z.
 Bevelled faces are painted worn (R). Dirt (G) is AO. B is a per-part random value.
@@ -103,7 +105,7 @@ your own coats do with tex.mark("low").
 Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: about 40,000, more for what is larger
 than a man, fewer when its shape needs no more. In the hand or in a close shot 40,000 to 60,000; in a room 10,000 to 20,000;
 from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000, no lods.
-Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse`, `untouched` and `unbaked`.
+Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse` (its sides show at the size its pictures are made for), `untouched` and `unbaked`.
 Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star."#;
 
 /// Strands.
@@ -227,6 +229,7 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
   A medallion, a gem, a buckle, a badge: no offsets to guess. f.chain(at="spine_04@0") hangs from there too.
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
+  Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
   witch beret beanie cap boater, of metal crown circlet. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
@@ -245,7 +248,8 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
-f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too.
+  With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
 ```
 f = Figure("SK_Guard")
 f.skeleton("biped", height=1.8, fingers=False)
@@ -285,8 +289,9 @@ f.done()
 f.armor(pieces, mat, trim=mat, strap="Strap", without=, thick, rim, out, stiff, keel, flutes, flute, rivets, head, border, step, roped, cusp,
   straps, under, fine, hide)   sets: full torso arms legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace
   vambrace couter pauldron gauntlet fingers cuisse greave poleyn sabaton helm mask; _l or _r is one side. Trim: rolled edges, rivets, buckles.
+  Of a piece in lames the great one and the outermost have a trimmed edge, the rest a plain one; every=True: all.
   Lames slide on bones of their own; faulds and tassets hang and lift off the thigh, in every clip. Leather straps with buckles close
-  what is open (straps=False: none). Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
+  what is open (straps=False: none); a belt is one all round, its buckle in front. Bare hands and feet get leather gloves and shoes under gauntlets and sabatons (under=False: not).
 f.helmet(kind, mat, trim=, open=0, border, roped, rivets, thick, rim)   on this head: armet (bevor, visor) bascinet (pointed, snouted visor)
   sallet (tail, half visor) barbute (one piece, open in a T) great. open=40: visor up; c.key(t, "visor", (-40, 0, 0)) turns it in a clip.
 f.plate("breastplate", mat, trim=, keel=.02, ...)   one piece with any word said again
@@ -300,7 +305,8 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
   cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
   hang=True on straps from its upper edge: plumb, and up as far as the leg under it needs   straps=2 close its open side   head="rose" rivets
   outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
-  stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge
+  stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge=.02, full=.7 a swell and where
+    down it that is fullest
   lames=4, lap=.25   rivets=3   holes=[(across -1..1, down 0..1, half, half)]   fine=.018 triangles' sides   hide=True skin under it
 The clip check "poke" names the plate and what came through it. Several plates cross at a joint: more out= on the outer, or lames.
 
@@ -328,11 +334,13 @@ tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1,
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
+  Of armour in lames the great plate and the outermost lame have a border, and one has the medallion; every=True: a border on all.
+  A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
   family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze brass copper steel iron "#hex"
-  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
+  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
     inlaid (flush) pierced (through: the material is a mask)
 tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, rise=.0006, rough, shade, glow)
-  the same on every panel: what is said here goes over all of it
+  the same on every panel: what is said here goes over all of it, but on a blade it keeps to the field by the guard (every=True: end to end)
   fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
   at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
@@ -459,20 +467,22 @@ a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # befo
 
 Ready, and good as they are: start here.
 tex.like(name, color="#8a6b4f" (or "brown"), kind, wear=.4, dirt=.4, age=.4, moss, damp=0, rough, scale=1, seed=1, rust, heat=0, weave, boards)
-  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
+  steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth webbing silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows   paper glass bread lava
   wool linen cotton denim canvas felt velvet knit suede chrome silver tin terracotta shingle asphalt cork soil too: the word for a
   stuff is the same here, in material(like=), fabric=, grain= and weave=
   Kinds: wood oak|pine|walnut|ash|mahogany|weathered (the first five are names too: "oak"); steel polished|plate (hammered all over;
-  armour is by itself)|brushed|black; weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet. brick lies in level rows round
+  armour is by itself)|brushed|black|blued|browned|parkerized (a gun's: a thin dark skin that rubs through); weave plain|twill|denim|knit|wool|canvas|cotton|felt|velvet. brick lies in level rows round
   corners, towers and domes, 7.5 cm a row (scale=.5 on something small). wood runs along each piece, end grain only where one is
   sawn off, and a wide flat piece is of boards .16 m wide or as its grooves have them: boards=.1, 0 for one piece.
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
   old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
   anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
-  iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: small broken masks, a wide soft one
-  buries the grain. seed= for each of several alike.
+  iron and as patina on copper, heat colours steel. A worn metal is dented on armour's plates, a dirty one dark in a ring round each rivet
+  and along a rolled edge. .add(layer, ...) puts coats over it: small broken masks, a wide soft one buries the grain. seed= for each of several alike.
+a.used(at, r=.04, much=1)   where it is handled, before .done(): a point, or points of a line (a grip, a rail, a step, where a strap rubs).
+  Every material there wears first, as its stuff does: blueing and paint to the metal, wood dark and smooth. Kits of forge say so themselves.
 tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
 A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
@@ -541,10 +551,11 @@ render("Hero", of="SM_Trophy", light="studio", size=1024, floor="shadow")   # th
 or on the spot: art_render(path="art/home.star" | "x.glb" | "x.fbx", of=..., any option below).
 What a call says goes over what the recipe's render says.
 
-of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure","cards"}.
+of        "SM_X", a figure, a file, or a list of them or of {"of","at","rot","scale","clip","time","mats","seen","figure","cards","rest"}.
           cards: true draws a figure's hair as the strips a game has, false by the strand; unsaid, by the strand where a picture is near enough to show one.
           From other recipes too: of=["art/room.star", {"of": "art/hero.star", "figure": "SK_Hero", "clip": "Idle", "time": 1.2, "at": (0, -1, 0)}]
-          (a recipe alone: all it placed). yaw=, or rot=(x, y, z), in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it.
+          (a recipe alone: all it placed). yaw=, or rot=(x, y, z), in degrees. Left out: all that put(..) placed, or the only asset. seen=False: lights and shadows but no picture of it. rest=True lays an asset down on the side nearest to how
+          rot turned it that it lies still on (a sword on its guard, pommel and blade); without it one that would fall over is said.
           What a clip's scene() has stands there in grey, unless the thing itself is in `of` there; scene=False: without.
 mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "FrostedGlass", "RedPlastic", "Walnut"), or
           {like, color, rough, metal, coat, coat_rough, glass, ior, depth, thin, emit, power, soft, shine, alpha, sheer, sheen, wear, dirt,
@@ -720,7 +731,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
-close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Bodies are looked at from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open

@@ -11,10 +11,15 @@ pub mod hat;
 pub mod helm;
 pub mod horned;
 pub mod join;
+pub mod lamp;
+pub mod lash;
+pub mod light;
 pub mod loft;
 pub mod loose;
 pub mod sheet;
+pub mod tie;
 pub mod told;
+pub mod wood;
 
 use crate::recipe::{Shape, Solid};
 use relay_mesh::Mesh;
@@ -29,10 +34,13 @@ pub enum Thing {
     Fitting(fit::Fitting),
     Gauge(gauge::Gauge),
     Carry(carry::Carry),
+    Strap(Box<lash::Lash>),
     Blade(Box<horned::Blade>),
     Cluster(horned::Cluster),
     Wing(horned::Wing),
     Charm(charm::Charm),
+    Wood(Box<wood::Wood>),
+    Chimney(lamp::Chimney),
 }
 
 /// The part of it that is of one stuff.
@@ -46,12 +54,16 @@ impl Thing {
     fn skins(&self) -> Vec<(&'static str, loft::Skin)> {
         const SWORD: [&str; 5] = ["Blade", "Steel", "Grip", "Wire", "Brass"];
         match self {
+            // Each board is a part: see `make`.
+            Thing::Wood(_) => Vec::new(),
             Thing::Fitting(f) => ["Iron", "Brass"].into_iter().zip(f.parts()).collect(),
             Thing::Blade(b) => horned::MATS.iter().copied().zip(b.parts()).collect(),
             Thing::Wing(w) => horned::MATS.iter().copied().zip(w.parts()).collect(),
             Thing::Cluster(c) => horned::MATS.iter().copied().zip(c.parts()).collect(),
             Thing::Carry(c) => c.mats().iter().copied().zip(c.parts()).collect(),
+            Thing::Strap(s) => s.mats().iter().copied().zip(s.parts()).collect(),
             Thing::Charm(c) => c.mats().iter().copied().zip(c.parts()).collect(),
+            Thing::Chimney(c) => lamp::MATS.into_iter().zip(c.parts()).collect(),
             Thing::Gauge(g) => g.mats().iter().copied().zip(g.parts()).collect(),
             Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
             Thing::Scabbard(s) => {
@@ -67,10 +79,12 @@ impl Thing {
 
     /// Its stuffs, those there is anything of, each by its number.
     pub fn mats(&self) -> Vec<(u8, &'static str)> {
+        if let Thing::Wood(w) = self { return w.mats() }
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Wood(_) => &[], Thing::Chimney(_) => &lamp::MATS, Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(s) => s.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
-            Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) => true,
+            Thing::Wood(_) | Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) | Thing::Chimney(_) => true,
+            Thing::Strap(s) => match n { "Brass" | "Steel" => s.ends == "rivets" || s.buckle.is_some(), "Thread" => s.sewn || s.ends == "loops", _ => true },
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
         };
@@ -82,6 +96,7 @@ impl Thing {
 }
 
 pub fn make(f: &Forged) -> Result<Mesh, String> {
+    if let Thing::Wood(w) = &f.what { let m = w.part(f.part as usize); return if m.is_empty() { Err("there is no such board in it".into()) } else { Ok(m.mesh()) } }
     let m = f.what.skins().into_iter().nth(f.part as usize).ok_or("no such part")?.1;
     if m.is_empty() { return Err("there is nothing of it in that stuff".into()) }
     Ok(m.mesh())
@@ -99,9 +114,19 @@ fn forged(s: &Shape) -> Option<&Forged> {
     }
 }
 
+/// A wire or a strap fastened to something.
+pub fn tied(s: &Shape) -> Option<&tie::Tie> {
+    let Shape::Solid(s) = s else { return None };
+    match &**s {
+        Solid::Model(o) => match &**o { crate::model::Op::Tied(t) => Some(t), _ => None },
+        Solid::Moved { of, .. } => tied(of),
+        _ => None,
+    }
+}
+
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
     if let Shape::Solid(b) = s { if let Solid::Model(o) = &**b { if let crate::model::Op::Hat(h) = &**o { return match &h.with { Some((w, _)) => like(w), None => (h.part == 3).then_some("gem") } } } }
-    let f = forged(s)?;
-    Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
+    let name = match forged(s) { Some(f) => f.what.mats().iter().find(|m| m.0 == f.part)?.1, None => { let t = tied(s)?; t.what.mats().get(t.part as usize)? } };
+    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Metal" => "bronze", "Webbing" => "linen", "Gem" => "gem", "Bead" => "lacquer", "Feather" => "feather", _ => "leather" })
 }

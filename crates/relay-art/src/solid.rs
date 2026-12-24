@@ -655,9 +655,40 @@ pub fn fewer_flat(m: &Mesh, tris: usize) -> Made {
     Ok(pick(&t, &from, &kept))
 }
 
-fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
+/// As few triangles as stay within `error` metres, where how a point looks (its layer "normal") counts as well as where it is: one
+/// turned right round is far off, however near it lies. So no point of a sheet's outer side goes over to the inner one, a hair behind it.
+pub fn fewer_turned(m: &Mesh, error: f32) -> Made {
+    /// What a turn by one radian is worth, in lengths of `error`.
+    const TILT: f32 = 4.;
     let t = m.triangulate();
-    // A corner's own point: its place and all it wears.
+    let (Some(by), Some(n)) = (t.layer("normal").map(|l| l.domain), t.v3s("normal")) else { return fewer(m, 0, error) };
+    let (from, index) = own_points(&t);
+    let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
+    let ways: Vec<f32> = from.iter().flat_map(|c| n[match by { Domain::Point => t.corner_verts[*c as usize] as usize, Domain::Face => *c as usize / 3, Domain::Corner => *c as usize }]).collect();
+    // It counts what is not a place in shares of how large the whole is.
+    let large = (0..3).map(|k| { let l = at.iter().map(|p| p[k]); l.clone().fold(f32::MIN, f32::max) - l.fold(f32::MAX, f32::min) }).fold(1e-6, f32::max);
+    let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &ways, &[TILT * error / large; 3], 3 * std::mem::size_of::<f32>(), &vec![false; at.len()], 0, error, meshopt::SimplifyOptions::ErrorAbsolute, None);
+    if kept.is_empty() { return Err("nothing is left after taking triangles away".into()) }
+    Ok(pick(&t, &from, &kept))
+}
+
+/// Those of its triangles that `which` names thinned within `error` metres; the rest stay, and so does every point they share with these.
+pub fn fewer_of(m: &Mesh, which: &dyn Fn(usize) -> bool, error: f32) -> Made {
+    let t = m.triangulate();
+    let (from, index) = own_points(&t);
+    let mut held = vec![false; t.vertices()];
+    (0..t.faces()).filter(|f| !which(*f)).for_each(|f| t.face_verts(f).iter().for_each(|v| held[*v as usize] = true));
+    let locks: Vec<bool> = from.iter().map(|c| held[t.corner_verts[*c as usize] as usize]).collect();
+    let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
+    let side = |yes: bool| -> Vec<u32> { (0..t.faces()).filter(|f| which(*f) == yes).flat_map(|f| [0, 1, 2].map(|k| index[f * 3 + k])).collect() };
+    let mut kept = side(false);
+    kept.extend(meshopt::simplify_with_locks_decoder(&side(true), &at, &locks, 0, error, meshopt::SimplifyOptions::ErrorAbsolute, None));
+    if kept.is_empty() { return Err("nothing is left after taking triangles away".into()) }
+    Ok(pick(&t, &from, &kept))
+}
+
+/// A corner's own point, by its place and all it wears: the corner each was first met at, and each corner's.
+fn own_points(t: &Mesh) -> (Vec<u32>, Vec<u32>) {
     let mut seen: HashMap<Vec<u32>, u32> = HashMap::new();
     let mut from: Vec<u32> = Vec::new();
     let index: Vec<u32> = (0..t.corners()).map(|c| {
@@ -679,6 +710,12 @@ fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
             from.len() as u32 - 1
         })
     }).collect();
+    (from, index)
+}
+
+fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
+    let t = m.triangulate();
+    let (from, index) = own_points(&t);
     let at: Vec<V3> = from.iter().map(|c| t.positions[t.corner_verts[*c as usize] as usize]).collect();
     let mut opts = meshopt::SimplifyOptions::ErrorAbsolute;
     if loose {
