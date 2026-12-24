@@ -204,6 +204,29 @@ fn relays_window_is_ready_in_every_design() {
     }
 }
 
+/// The parts nearly every screen has: each is named by the skill, places with nothing named first
+/// and nothing to warn of, and leaves out what a use does not say.
+#[test]
+fn the_ready_parts_of_a_screen_place_in_any_design() {
+    let (e, _root) = project();
+    let markup = "<phone id=bills title=Bills icon=settings><row w=fill gap=12><stat id=due label=Due value=$95/></row>\
+        <section title=Soon action=All><list-row id=rent icon=home title=Rent sub=\"Due on the 1st\" side=$9 next/><list-row id=gym title=Gym/></section>\
+        <empty title=None sub=Yet/><action id=add label=Add/><tab-bar><tab-item label=Home/></tab-bar></phone>\
+        <desktop id=desk><side-nav title=Ledger><nav-item label=Home badge=4/></side-nav><main title=Home sub=Now/><sheet absolute x=560 y=300 title=Pay/></desktop>";
+    let drawn = ok(&e, "design.draw", json!({"project_id": 1, "markup": markup}));
+    assert_eq!(drawn["ids"], json!(["bills", "desk"]));
+    assert!(drawn.get("warnings").is_none_or(|warnings| warnings.as_array().is_some_and(Vec::is_empty)), "{drawn}");
+    let design = drawn["design_id"].as_i64().unwrap();
+    let inside = |id: &str| nodes(&e, design).iter().filter(|node| node["id"].as_str().is_some_and(|at| at.starts_with(&format!("{id}.")))).count();
+    assert_eq!((inside("rent"), inside("gym")), (6, 2), "the icon, two texts in their column, the side and the arrow; one text in its column");
+    let set = relay_core::plugins::get("design").unwrap().file("parts/screens.markup").unwrap();
+    let skill = include_str!("../../../plugins/design/skills/design-canvas/SKILL.md");
+    for name in set.split("<part name=").skip(1).map(|rest| rest.split([' ', '>']).next().unwrap()) {
+        assert!(skill.contains(&format!("`{name}`")), "the skill does not name {name}");
+        assert!(markup.contains(&format!("<{name}")), "{name} is not tried here");
+    }
+}
+
 #[test]
 fn an_agent_that_names_no_design_draws_a_new_one_in_its_own_project() {
     let (e, _root) = project();

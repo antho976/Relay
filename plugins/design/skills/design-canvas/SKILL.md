@@ -28,6 +28,29 @@ screen first. One screen, one call; what comes out wrong is a second, small call
 </col>
 ```
 
+The same page, most of it from **ready parts**: what nearly every screen has, already laid out, on
+a light or a dark ground. Place them wherever they fit, since each is a dozen tags you need not
+write; say `fill`, `color`, `r`, `pad` or anything else on one to restyle it.
+
+```text
+<phone id=bills name="Bills · iPhone" title=Bills icon=settings fill=#101113 color=#F2F2F0>
+  <row w=fill gap=12><stat label=Due value="$1,482"/><stat label=Paid value="$1,240" sub="On time"/></row>
+  <section title="Coming up" action="See all">
+    <list-row id=rent icon=home title=Rent sub="Due on the 1st" side="$1,240" next/>
+    <list-row icon=calendar title=Dentist side="$95"/>
+  </section>
+  <action id=add label="Add a bill" icon=plus fill=#F2F2F0 color=#101113/>
+  <col h=fill/><tab-bar><tab-item icon=home label=Home opacity=1/><tab-item icon=user label=You/></tab-bar>
+</phone>
+```
+
+| Part (what a use may say) | |
+| --- | --- |
+| `phone` (title, icon, back) | a 390×844 screen, its content stacked under the title |
+| `desktop`, `side-nav` (title), `nav-item` (icon, label, badge), `main` (title, sub) | a 1440×900 window: the nav and the page side by side |
+| `section` (title, action), `list-row` (icon, title, sub, side, next), `stat` (label, value, sub) | content |
+| `action` (label, icon), `tab-bar`, `tab-item` (icon, label), `sheet` (title, sub), `empty` (icon, title, sub) | the main button, tabs, a dialog, nothing there yet |
+
 - **A tag is a node**, and what it holds is inside it: `frame` (`row` and `col` are frames laid
   out), `text`, `rect`, `ellipse`, `line`, `path`, `polygon`, `icon`, `image`, `sticky`, `group`,
   `page`. Words straight in a frame are a text in it.
@@ -76,7 +99,8 @@ screen first. One screen, one call; what comes out wrong is a second, small call
   ```
 
   A part holds one node; its attributes besides `name` are what a use may say, each with its
-  default. What else a use says is said of the part's node, and what it holds goes at `<slot/>`.
+  default. What else a use says is said of the part's node, and what it holds goes at `<slot/>`;
+  a node with `if={icon}` is there only when the use says that.
   **A screen of Relay itself** starts from parts every design has (`<relay-window>`,
   `<relay-sidebar>`, `<relay-page>`, `<relay-field>`…): `reference/relay.md`.
 - **Icons** are outline icons by name: `<icon icon=search size=16 stroke=#888/>` (home,

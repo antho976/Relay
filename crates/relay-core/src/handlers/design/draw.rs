@@ -89,16 +89,17 @@ fn kept(conn: &rusqlite::Connection, design: i64) -> rusqlite::Result<BTreeMap<S
     Ok(serde_json::from_str(&stored).unwrap_or_default())
 }
 
-/// The ready parts: what the Design plugin's `parts/relay.markup` names, placed in any design
-/// with no `<part>` of its own (Relay's window, sidebar, chat and panel; V5.md, step 7). A
+/// The ready parts: what the Design plugin's `parts/` name, placed in any design with no `<part>`
+/// of its own: Relay's window, sidebar, chat and panel (`relay.markup`; V5.md, step 7), and what
+/// nearly every screen of an app has (`screens.markup`). A
 /// part the design keeps under the same name comes first.
 pub(crate) fn ready() -> &'static BTreeMap<String, String> {
     static READY: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     READY.get_or_init(|| {
-        let Some(set) = crate::plugins::get("design").and_then(|plugin| plugin.file("parts/relay.markup")) else { return BTreeMap::new() };
-        parts::place(markup::read(set, false).els, &|_| None)
-            .map(|placed| placed.named.into_iter().filter_map(|(name, part)| Some((name, part?))).collect())
-            .unwrap_or_default()
+        let Some(plugin) = crate::plugins::get("design") else { return BTreeMap::new() };
+        ["parts/relay.markup", "parts/screens.markup"].into_iter().filter_map(|set| plugin.file(set))
+            .filter_map(|set| parts::place(markup::read(set, false).els, &|_| None).ok())
+            .flat_map(|placed| placed.named).filter_map(|(name, part)| Some((name, part?))).collect()
     })
 }
 

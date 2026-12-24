@@ -71,9 +71,26 @@ def screen(ident, title, rows, action):
 </col>'''
 
 
+def kit(ident, title, rows, action):
+    """The same screen from the ready parts, where the message says the design has them."""
+    items = "\n".join(f'    <list-row id={ident}-row-{i} icon={icon} title="{name}" sub="{about}" side="{side}"/>' for i, (icon, name, about, side) in enumerate(rows))
+    return f'''<phone id={ident} name="{title} · iPhone" title="{title}" icon=settings>
+  <text w=fill size=15 color=#5B5B58>Everything you asked for since Monday, newest first.</text>
+  <input id={ident}-search w=fill h=48 r=12 fill=#F4F4F2 placeholder=Search/>
+  <col id={ident}-list w=fill gap=8>
+{items}
+  </col>
+  <action id={ident}-go label="{action}"/>
+</phone>'''
+
+
 ROWS = [("home", "Rent", "Paid on the 1st", "$1,240"), ("calendar", "Dentist", "Tuesday at 9:30", "$95"), ("star", "Concert", "Two seats, row F", "$148"), ("user", "Gym", "Renews in 6 days", "$42")]
-ONE = screen("bills", "Bills", ROWS, "Add a bill")
-FLOW = [screen("bills", "Bills", ROWS, "Add a bill"), screen("detail", "Rent", ROWS[::-1], "Pay now"), screen("done", "Paid", ROWS[1:] + ROWS[:1], "Back to bills"), screen("empty", "Archive", ROWS[2:] + ROWS[:2], "Restore")]
+FLOW = [("bills", "Bills", ROWS, "Add a bill"), ("detail", "Rent", ROWS[::-1], "Pay now"), ("done", "Paid", ROWS[1:] + ROWS[:1], "Back to bills"), ("empty", "Archive", ROWS[2:] + ROWS[:2], "Restore")]
+
+
+def drawn(told, screens):
+    """The markup of `screens`, as an agent handed `told` writes it."""
+    return "\n".join((kit if "`list-row`" in told else screen)(*one) for one in screens)
 
 
 def picture_tokens(block):
@@ -235,7 +252,7 @@ def run(relay):
         mcp = Mcp(relay, agent)
         tools = mcp.ask("tools/list", {})["tools"]
         cpu = stage.cpu()
-        out.append(journey("A new screen", stage, mcp, given, [{"title": "Bills", "markup": ONE}]))
+        out.append(journey("A new screen", stage, mcp, given, [{"title": "Bills", "markup": drawn(given[0], FLOW[:1])}]))
         design = stage.do("design.list", {"project_id": stage.project})["designs"][0]["id"]
 
         def pick(layer, name):
@@ -251,7 +268,7 @@ def run(relay):
         other = stage.chat()
         given = stage.write(other, "Draw the bills flow for a phone: the list, one bill, paid, and the archive.")
         mcp_flow = Mcp(relay, json.loads((stage.out / "agent.json").read_text()))
-        out.append(journey("A flow of four screens", stage, mcp_flow, given, [{"title": "Bills flow", "markup": "\n".join(FLOW)}]))
+        out.append(journey("A flow of four screens", stage, mcp_flow, given, [{"title": "Bills flow", "markup": drawn(given[0], FLOW)}]))
         for server in (mcp, mcp_flow):
             server.proc.kill()
         return {"journeys": out, "tools_bytes": len(json.dumps(tools)), "draw_tool_bytes": len(json.dumps(next(t for t in tools if t["name"] == "design.draw"))), "mcp_start_ms": mcp.start_ms, "engine_cpu_ms": stage.cpu() - cpu, "engine_mib": stage.rss()}
