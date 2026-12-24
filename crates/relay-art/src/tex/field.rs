@@ -37,6 +37,8 @@ pub enum Kind {
     Grit,
     /// Crystals grown together: a tone for each.
     Crystals,
+    /// Chipped stone: flat faces, each with a slope of its own, meeting in creases.
+    Facets,
     /// A log cut lengthways, along each part: its rings, 0 pale to 1 dark; and its knots.
     Rings,
     Knots,
@@ -417,7 +419,7 @@ impl Pattern {
         // Half lies over .5, a sixth over .66, one in forty over .82.
         let even = |x: f32| (0.5 + 0.16 * x).clamp(0., 1.);
         // Any other pattern is warped by where it is looked up.
-        let bent: Option<Vec<V3>> = (self.warp > 0. && matches!(self.kind, Kind::Cells | Kind::Cracks | Kind::Spots | Kind::Grit | Kind::Crystals)).then(|| rich.places(place, n, wrap));
+        let bent: Option<Vec<V3>> = (self.warp > 0. && matches!(self.kind, Kind::Cells | Kind::Cracks | Kind::Spots | Kind::Grit | Kind::Crystals | Kind::Facets)).then(|| rich.places(place, n, wrap));
         let at = |i: usize| bent.as_ref().map_or_else(|| place(i), |b| b[i]);
         match self.kind {
             Kind::Smooth | Kind::Fbm if self.rich() => {
@@ -430,6 +432,7 @@ impl Pattern {
             }
             Kind::Grit => { let (share, px) = (self.share as f32, b.px / size); (0..n).for_each(|i| out[i] = noise::grit(at(i), share, px, seed, wrap)) }
             Kind::Crystals => { let (k, px) = (shown(size), b.px / size); (0..n).for_each(|i| out[i] = 0.5 + (noise::crystals(at(i), px, seed, wrap) - 0.5) * k) }
+            Kind::Facets => { let k = shown(size); (0..n).for_each(|i| out[i] = 0.5 + (noise::facets(at(i), seed, wrap) - 0.5) * k) }
             Kind::Smooth | Kind::Fbm | Kind::Ridge | Kind::Fibres if octaves == 0 && !self.rich() => out.fill(0.5),
             Kind::Smooth => (0..n).for_each(|i| out[i] = 0.5 + 0.62 * noise::smooth(place(i), seed, wrap)),
             Kind::Fbm | Kind::Ridge => {
@@ -697,7 +700,7 @@ mod tests {
         let b = Batch { px: 0.001, p: (0..n).map(place).collect(), n: vec![[0., 0., 1.]; n], flat: (0..n).map(|i| [place(i)[0], place(i)[1]]).collect(), part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
         for tile in [None, Some(1.)] {
             let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
-            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches] {
+            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches] {
                 for (octaves, rough, warp) in [(5, 0.5, 0.), (0, 0.7, 0.5)] {
                     let p = Pattern { octaves, rough, warp, wide: 0.4, ..Pattern::new(kind, 0.05) };
                     let (mut plain, mut wide) = (vec![0.; n], vec![0.; n]);

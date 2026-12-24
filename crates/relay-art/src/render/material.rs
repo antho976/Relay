@@ -172,6 +172,8 @@ pub struct Material {
     /// Its look came from its name alone.
     pub guessed: bool,
     pub table: Option<Arc<GlassTable>>,
+    /// Laid on by how it faces, in the world's metres.
+    pub cover: Option<super::cover::Cover>,
 }
 
 impl Default for Material {
@@ -179,7 +181,7 @@ impl Default for Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
-            wear: None, dirt: None, tint: false, guessed: false, table: None,
+            wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None,
         }
     }
 }

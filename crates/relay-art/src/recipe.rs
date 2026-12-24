@@ -1002,12 +1002,18 @@ pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
     pub figures: Vec<FigureRecipe>,
     pub placed: Vec<Placed>,
+    /// A whole place (`world.place`): it stands before all that `placed` and `falls` put in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Box<crate::place::Place>>,
     /// Things let go of in the level (`physics.pile()`), left where they come to rest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub falls: Vec<crate::physics::place::Fall>,
     /// Pictures that repeat (`tex.tile`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<crate::tex::Tile>,
+    /// Materials laid on by how a surface faces (`tex.cover`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<crate::tex::cover::Cover>,
     /// Land that is written for an engine's own terrain too (`world.terrain(name=)`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lands: Vec<(String, crate::world::land::Land)>,

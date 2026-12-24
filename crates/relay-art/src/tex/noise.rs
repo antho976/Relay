@@ -396,6 +396,35 @@ pub fn crystals(p: V3, px: f32, seed: u32, wrap: Wrap) -> f32 {
     a * half + b * (1. - half)
 }
 
+/// Chipped stone: flat faces, each with a slope and a height of its own, broken off sharp where the next begins.
+/// 0 to 1, half of it over .5.
+#[inline]
+pub fn facets(p: V3, seed: u32, wrap: Wrap) -> f32 {
+    let ((xi, x), (yi, y), (zi, z)) = (floor(p[0]), floor(p[1]), floor(p[2]));
+    let part = |h: u32, k: u32| (h >> (k * 10) & 1023) as f32 / 1023.;
+    // The two nearest, so that a piece breaks off along a slope and not a wall.
+    let (mut a, mut b) = ((9f32, 0f32), (9f32, 0f32));
+    // A cell whose points are all farther off than the two that were found is not asked: most are not.
+    const NEAR_FIRST: [i32; 3] = [0, 1, -1];
+    let off = |x: f32, i: i32| (i as f32 + 0.1 - x).max(x - i as f32 - 0.9).max(0.).powi(2);
+    for k in NEAR_FIRST {
+        for j in NEAR_FIRST {
+            for i in NEAR_FIRST {
+                if off(x, i) + off(y, j) + off(z, k) >= b.0 { continue }
+                let h = hash(round(xi + i, wrap[0]), round(yi + j, wrap[1]), round(zi + k, wrap[2]), seed);
+                let d = [x - i as f32 - 0.1 - 0.8 * part(h, 0), y - j as f32 - 0.1 - 0.8 * part(h, 1), z - k as f32 - 0.1 - 0.8 * part(h, 2)];
+                let far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                if far >= b.0 { continue }
+                let t = mix(h ^ 0x77);
+                let v = (unit(mix(t ^ 0x99)) - 0.5) * 0.7 + (0..3).map(|k| (part(t, k as u32) - 0.5) * 1.1 * d[k]).sum::<f32>();
+                if far < a.0 { (a, b) = ((far, v), a) } else { b = (far, v) }
+            }
+        }
+    }
+    let t = ((b.0.sqrt() - a.0.sqrt()) / 0.10).min(1.) * 0.5 + 0.5;
+    (0.5 + a.1 * t + b.1 * (1. - t)).clamp(0., 1.)
+}
+
 /// The nearest scattered point, the second, and a number of the nearest's own.
 #[inline]
 pub fn cells(p: V3, seed: u32, wrap: Wrap) -> (f32, f32, u32) {

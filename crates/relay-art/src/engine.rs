@@ -267,20 +267,30 @@ impl Engine {
 
     /// Where everything of a recipe's level is once all that was let go of lies still.
     pub fn level(&self, root: Option<&Path>, recipe: &Recipe) -> Result<Arc<crate::physics::place::Level>, RecipeError> {
-        if recipe.falls.is_empty() {
-            return Ok(Arc::new(crate::physics::place::Level { placed: recipe.placed.clone(), said: Vec::new() }));
+        if recipe.falls.is_empty() && recipe.place.is_none() {
+            return Ok(Arc::new(crate::physics::place::Level { placed: recipe.placed.clone(), ..Default::default() }));
         }
         let files = self.files(root, recipe)?;
-        let names: Vec<&String> = recipe.placed.iter().map(|p| &p.mesh).chain(recipe.falls.iter().flat_map(crate::physics::place::asks)).collect();
+        let names: Vec<&String> = recipe.placed.iter().map(|p| &p.mesh).chain(recipe.falls.iter().flat_map(crate::physics::place::asks)).chain(recipe.place.iter().flat_map(|p| crate::place::asks(p))).collect();
         let built = self.assets_of(recipe, &names, &files)?;
         let mut h = blake3::Hasher::new();
-        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls)).expect("falls").as_bytes());
+        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls, &recipe.place)).expect("falls").as_bytes());
         names.iter().for_each(|n| { h.update(&built.get(*n).map_or([0; 32], |b| b.key)); });
         let key = *h.finalize().as_bytes();
         if let Some((_, l)) = self.levels.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return Ok(l.clone());
         }
-        let l = Arc::new(crate::physics::place::level(recipe, &|n| built.get(n).cloned())?);
+        let get = |n: &str| built.get(n).cloned();
+        let l = Arc::new(match &recipe.place {
+            None => crate::physics::place::level(recipe, &get)?,
+            Some(p) => {
+                // What is let go of falls on the place as it stands.
+                let laid = crate::place::lay(p, recipe, &get)?;
+                let whole = Recipe { placed: laid.placed.into_iter().chain(recipe.placed.iter().cloned()).collect(), ..recipe.clone() };
+                let l = if whole.falls.is_empty() { crate::physics::place::Level { placed: whole.placed, ..Default::default() } } else { crate::physics::place::level(&whole, &get)? };
+                crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, ..l }
+            }
+        });
         keep(&self.levels, key, l.clone(), 8);
         Ok(l)
     }
