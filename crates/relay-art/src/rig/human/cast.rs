@@ -99,6 +99,8 @@ pub struct Cast {
     head: Head,
     cm: f32,
     far: field::Cast,
+    /// By face of the cage: does something the recipe adds stand on it, whose rim wants a close skin.
+    borne: Vec<bool>,
 }
 
 /// The plane a head and its body part at: how far above it a place is.
@@ -198,7 +200,7 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut) -> Cast {
     std::mem::swap(&mut made.on, &mut on);
     // Kept in centimetres: what a face does is said in them.
     made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
-    Cast { at: fine, up, still: &c.still, is, head: made, cm, far: field::Cast { lo, cell, n, far: Arc::new(far) } }
+    Cast { at: fine, up, still: &c.still, is, head: made, cm, far: field::Cast { lo, cell, n, far: Arc::new(far) }, borne: Vec::new() }
 }
 
 /// How much of each corner of a triangle a place on it is.
@@ -219,8 +221,14 @@ impl Cast {
         self.far.far(p)
     }
 
-    /// Its skin sunk into what the recipe takes out of it.
+    /// Its skin sunk into what the recipe takes out of it, and closer where the recipe adds to it.
     pub fn sink(&mut self, f: &Field) {
+        let b = base();
+        let on: Vec<bool> = self.at.par_iter().map(|p| f.from_part(*p, |x| matches!(x, field::Part::Own(_))) < 0.7 * self.cm).collect();
+        self.borne = vec![false; b.nets.0[0].faces.len()];
+        for (t, k) in b.nets.tris(&self.at, &|_| super::bust::LEVELS) {
+            if t.iter().any(|v| on[*v as usize]) { self.borne[k as usize] = true }
+        }
         let Some(t) = super::lump::Taken::of(f, &|p| self.off(p), self.cm) else { return };
         self.at.par_iter_mut().zip(&self.is).filter(|(_, k)| k[2] < 0.02).for_each(|(p, _)| *p = t.on(f, *p));
         let tris: Vec<[u32; 3]> = base().nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
@@ -244,6 +252,7 @@ impl Cast {
         // The nostrils' rims are thin, and seen from below.
         let rims: HashSet<u32> = ["Nr", "Nh"].iter().flat_map(|r| row(b, r, 0..8)).collect();
         let heed: Vec<f32> = heed.iter().zip(&b.nets.0[0].faces).map(|(h, f)| if f.iter().filter(|v| rims.contains(v)).count() > 1 { h * 2. } else { *h }).collect();
+        let heed: Vec<f32> = heed.iter().enumerate().map(|(i, h)| if self.borne.get(i) == Some(&true) { h * 8. } else { *h }).collect();
         let level = |f: usize, may: f32| (0..miss.len()).find(|l| miss[*l][f] * heed[f] < may).unwrap_or(miss.len());
         let count = |may: f32| (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may) { 0 => n - 2, l => n * 2 << (2 * (l - 1)) } }).sum::<usize>();
         let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);

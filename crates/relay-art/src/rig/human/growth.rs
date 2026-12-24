@@ -67,7 +67,7 @@ impl Ground {
 }
 
 /// The brow's line, from beside the nose outward: which loops round the socket it lies between.
-pub const BROW: [(usize, f32); 5] = [(1, 0.72), (2, 0.78), (4, 0.74), (6, 1.0), (7, 1.25)];
+pub const BROW: [(usize, f32); 5] = [(1, 0.44), (2, 0.58), (4, 0.68), (6, 1.06), (7, 1.50)];
 
 fn brow_line() -> &'static [V3] {
     static LINE: OnceLock<Vec<V3>> = OnceLock::new();
@@ -97,7 +97,7 @@ pub fn brow_at(t: f32) -> V3 {
 
 /// Half as wide as the brow is there: blunt at the nose, thin at its end.
 pub fn brow_wide(t: f32, masc: f32) -> f32 {
-    (0.26 + 0.14 * ease(t / 0.25)) * (1. - 0.72 * ease((t - 0.50) / 0.55)) * (0.66 + 0.50 * masc)
+    (0.20 + 0.20 * ease(t / 0.22)) * (1. - 0.72 * ease((t - 0.50) / 0.55)) * (0.66 + 0.50 * masc)
 }
 
 /// How thick the brow grows at a place, 0 to 1.

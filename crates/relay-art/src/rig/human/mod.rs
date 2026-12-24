@@ -288,16 +288,21 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     }
     let marks = if cast.is_some() { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: is.iter().map(|i| *i == cast::Side::Mouth).collect() } } else { head::open(&mut skin, &face) };
     // ---- what it hangs on, how it faces, and what moves it
+    let near = cast.as_ref().map(|c| cast::Near::new(c, &h.shapes));
+    let on_lump: Vec<_> = near.as_ref().map(|x| skin.at[lumps..].iter().map(|p| x.within(*p, 100. * cm)).collect()).unwrap_or_default();
     let up: Vec<V3> = skin.at.par_iter().enumerate().map(|(v, p)| {
         let own = cast.as_ref().zip(own.get(v).copied().flatten()).map(|(c, k)| (c.up[k as usize], c.is[k as usize][1]));
         let slope = || unit(if v < lumps { bare } else { &f }.slope(*p, 0.0006 * s));
+        // A lump's rim faces as the skin it comes out of, so that the light runs on over it.
+        if let Some((c, (x, _))) = cast.as_ref().zip(v.checked_sub(lumps).and_then(|w| on_lump.get(w).copied().flatten().map(|on| (on, w)))) {
+            let off = bust::ease((c.off(*p) / cm + 0.05) / 0.45);
+            if off < 1. { return unit(relay_mesh::math::lerp((0..3).fold([0.; 3], |s, k| add(s, mul(c.up[x.0[k] as usize], x.1[k]))), slope(), off)) }
+        }
         match own { Some((u, neck)) if neck < 0.02 => u, Some((u, neck)) => unit(relay_mesh::math::lerp(u, slope(), bust::ease(neck))), None => slope() }
     }).collect();
     let mut marks = marks;
     let rim: Vec<V3> = marks.lid.iter().flatten().copied().collect();
-    let near = cast.as_ref().map(|c| cast::Near::new(c, &h.shapes));
     let half = skin.tris.len();
-    let on_lump: Vec<_> = near.as_ref().map(|x| skin.at[lumps..].iter().map(|p| x.within(*p, 100. * cm)).collect()).unwrap_or_default();
     let wet = std::mem::take(&mut marks.wet);
     let twin = skin.mirror();
     let hang_at: Vec<V3> = skin.at.clone();
@@ -357,7 +362,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
                 let mix = |l: &[V3], k: usize| (0..3).map(|i| l[at[i] as usize][k] * by[i]).sum::<f32>();
                 let off = bust::ease((c.off(skin.at[w]) / cm - 0.05) / 0.4);
                 let bare = |x: f32| x + (3. - x) * off;
-                [mix(&usual.still, 0), mix(&usual.still, 1), mix(&usual.still, 2), bare(mix(&usual.over, 0)), bare(mix(&usual.over, 1)), mix(&usual.over, 2) * (1. - off)]
+                // As far off the usual head as off this one, so that a red nose fades along a snout.
+                let p = skin.at[w];
+                let from = |i: usize| (p[i] - (0..3).map(|j| c.at[at[j] as usize][i] * by[j]).sum::<f32>()) / cm;
+                [mix(&usual.still, 0) + from(0), mix(&usual.still, 1) + from(1), mix(&usual.still, 2) + from(2), bare(mix(&usual.over, 0)), bare(mix(&usual.over, 1)), mix(&usual.over, 2) * (1. - off)]
             } else { [0., 0., -20., 3., 3., 0.] };
             if v >= n { q[0] = -q[0] }
             q

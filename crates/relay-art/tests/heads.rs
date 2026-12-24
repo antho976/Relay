@@ -138,3 +138,44 @@ fn a_head_is_the_same_each_time() {
     let of = |f: &Figure| f.maps.as_ref().unwrap().get(Kind::Color).map(|m| pixels(m).unwrap());
     assert!(of(&a) == of(&b));
 }
+
+/// What a recipe melts into a head stands on it, lies on its skin all round, and moves with it.
+#[test]
+fn horns_stand_on_a_head() {
+    let of = |more: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=12000)\n{more}f.face('brow_up')\n"));
+    let bare = of("");
+    let horned = of("f.cap('head+.055,-.055,.17', 'head+.09,-.07,.27', .014, .003, melt=.012, both=True)\n");
+    let top = |f: &Figure| f.mesh.bounds().unwrap().1[2];
+    assert!(top(&horned) > top(&bare) + 0.03, "{} {}", top(&horned), top(&bare));
+    // No more than it has to be, and nothing on the rest of it.
+    let more = horned.mesh.faces() as i64 - bare.mesh.faces() as i64;
+    assert!((20..4000).contains(&more), "{more}");
+    let r = HumanRecipe::of("human").unwrap();
+    let f = face(&r).unwrap();
+    let brow = |f2: &Figure| f2.mesh.positions.iter().filter(|p| len(sub(**p, f.p(0., -9., -9.))) < 3. * f.cm).count();
+    assert_eq!(brow(&bare), brow(&horned));
+    // Taken out of it, there is a hollow.
+    let hollow = of("f.egg('head+0,-.10,.20', .018, melt=.004, hollow=True)\n");
+    let front = |f2: &Figure| f2.mesh.positions.iter().filter(|p| p[0].abs() < 0.006 && (p[2] - f.p(0., 0., 7.4)[2]).abs() < 0.02).map(|p| p[1]).fold(f32::MAX, f32::min);
+    assert!(front(&hollow) >= front(&bare) - 1e-3);
+}
+
+/// Words and numbers of a recipe make somebody else of a body, and a wrong word is told.
+#[test]
+fn a_face_by_words_and_by_number() {
+    let shape = |more: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=8000{more})\n"));
+    let far = |a: &Figure, b: &Figure| { let (p, q) = (a.mesh.bounds().unwrap(), b.mesh.bounds().unwrap()); len(sub(p.0, q.0)) + len(sub(p.1, q.1)) + (a.mesh.positions.len() as f32 - b.mesh.positions.len() as f32).abs() * 1e-3 };
+    let plain = shape("");
+    assert!(far(&plain, &shape(", face='old, gaunt, broken nose'")) > 1e-3 && far(&shape(", seed=1"), &shape(", seed=2")) > 1e-3);
+    // Numbers have the last say.
+    let e = Engine::default();
+    let one = |t: &str| serde_json::to_value(e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human({t})\n")).unwrap().figures[0].human.as_ref().unwrap()).unwrap();
+    let at = |n: &str| relay_art::rig::human::build::FACE.iter().position(|x| *x == n).unwrap();
+    let h = one("face={'words': 'old, big nose', 'nose_long': -.5}, age=50");
+    assert_eq!((h["age"].as_f64(), h["face"][at("nose_long")].as_f64()), (Some(50.), Some(-0.5)));
+    assert!(h["face"][at("nose_wide")].as_f64().unwrap() > 0.4);
+    let wrong = |t: &str| e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human({t})\n")).unwrap_err().to_string();
+    let said = wrong("face='gaunnt'");
+    assert!(said.contains("did you mean \"gaunt\"") && said.contains("t.star:2"), "{said}");
+    assert!(wrong("face=3").contains("a few words"));
+}
