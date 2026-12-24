@@ -500,7 +500,9 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
-  ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
+  fit="regular"|tight slim loose baggy   how it is cut; ease (room round the body, m), wide, long (slack, 1.1 = 10%) come with it
+  folds=1   cloth to spare where arms and legs bend, for folds at elbow, armpit, knee, hem; 0 new and pressed, 2 rumpled
+  hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
   a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
@@ -521,7 +523,7 @@ Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=
   a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
   f.add(cloth.wear("trousers", on=f), "Denim"); f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")
   s = cloth.wear("shirt", on=f, collar=True, placket=True, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
-Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
+Clothes go on inside out: a later one lies on those before it and presses them flat. They get the body's weights; skin under them is left out
 (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
 f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
   skirt dress coat and long hems from the hips down; cape tabard veil hang from their top; a solid from its bone out.
@@ -530,6 +532,9 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:
   how near where a limb would show), and clothes that a deep pose still comes through get shapes of their own, fold_01 ..,
   morph targets that the clip plays by itself: leave them to it.
+  With clips, what never shows under clothes is cut away: add them all before judging a build; hide=False on a garment keeps what is under it.
+The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;
+"torn", cloth drawn out to three times its length, mostly under an arm or at the fork: looser fit=, more tris=.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
 /// Cloth sewn in folds, and what is sewn on.

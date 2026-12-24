@@ -841,11 +841,27 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   lengths times `wide` and `long`: that slack is where its folds come from. Its body is one outer
   skin made for it, so a figure of overlapping parts, or a read model, can be dressed.
   Garments go on in order: each lies on those added before it.
+- **How it is cut.** `fit="tight" | "slim" | "regular" | "loose" | "baggy"` (the usual one per kind: a shirt is regular, a
+  dress slim). Each measures the body it is for, clothes and all: a sleeve is as wide at the cuff as the word says and hangs
+  from the arm, a trouser leg from the thigh, a shirt from the chest and not into the waist; the armhole is set in where a
+  tailor sets it, and two legs in trousers keep a finger free between them.
+- **Folds nobody asked for.** Where an arm or a leg bends, and where cloth is drawn from the armpit and the fork, a garment is
+  cut with cloth to spare (`cloth/slack.rs`), a sleeve falls along its arm, and the fall makes the folds: heaped at the ankle
+  and the wrist, slanting from armpit and fork, across at elbow and knee. `folds=1` is worn, 0 new, 2 rumpled.
+- **How it is sewn** is worked into the cloth and leather materials by themselves, from the garment's own cut (`tex/sewn.rs`):
+  a hem turned in with its row of stitches, seams sunk with a stitched side, edges of pockets, cuffs and collars, two rows of
+  orange thread on denim. Wear and dirt go where hands and the ground are: hems, cuffs, pockets.
+- **Layers.** A garment lies within those worn over it: it is pressed onto what is under it, a few millimetres thin, wherever
+  another covers it, and keeps its own shape where it shows. A shirt goes into trousers by itself.
 - **On a figure** a garment takes the weights of the skin under it, sleeves from the arm only, and the
   skin it hides is left out (`f.add(..., hide=False)` keeps it). It moves with the body as skin
   does, unless it swings (below). Where a pose would bring what is under it through, its weights are
-  put right over a range of poses, and the check `poke` says what still comes through, by how much,
-  when and near which bone.
+  put right over a range of poses. With clips, each is then looked at from ten sides in 24 poses
+  (`rig/look.rs`): what never shows of the body, a lining or a garment under another is cut away (`rig/hide.rs`,
+  with the triangles it cost), and what still comes through gets shapes `fold_NN` that hold the cloth off it.
+  The check `poke` says what one then sees of one garment through another: how many cm², how deep, when and near
+  which bone. What nobody can see is no finding. The check `torn` says where one sees cloth drawn out to three times its
+  length, as a sleeve that parts from its armhole is.
 - **Details** are sewn on what has fallen, so to change them lets nothing fall again (`hood="up"` does: it is
   cut and falls with the rest). Buttons, a belt and its buckle are solids of their own, for a material of
   their own, and go where their garment goes, swinging too:

@@ -374,7 +374,15 @@ pub struct Wear {
     /// each lies flat, up the body or down the arm. The cloth of that piece takes the drawn shape.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pieces: Vec<(String, Vec<[f64; 2]>)>,
+    /// How it hangs from the body where it is widest; None: cut to the body's own shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit: Option<crate::cloth::fit::Fit>,
+    /// How much of the creases that wearing it leaves; 0 none.
+    #[serde(skip_serializing_if = "is_none")]
+    pub folds: f64,
 }
+
+fn is_none(x: &f64) -> bool { *x == 0. }
 
 /// Where a garment ends: cut round where a plane meets it nearest `at`, all past it left out.
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -31,11 +31,14 @@ pub struct Mended {
     shapes: Vec<Morph>,
     lods: Vec<Vec<Morph>>,
     amounts: Vec<Vec<Vec<f32>>>,
+    /// The faces of the figure and of each sparser version that are never seen ([`super::hide`]): they go first.
+    gone: Vec<Vec<usize>>,
 }
 
 impl Mended {
     /// Puts them on the figure they were made for.
     pub fn onto(&self, f: &mut Figure, lods: &mut [Figure]) {
+        for (f, gone) in std::iter::once(&mut *f).chain(&mut *lods).zip(&self.gone).filter(|x| !x.1.is_empty()) { *f = f.with_faces(|t| gone.binary_search(&t).is_err()) }
         if self.shapes.is_empty() { return }
         for (c, a) in f.clips.iter_mut().zip(&self.amounts) {
             if c.morphs.is_empty() { c.morphs = vec![vec![0.; f.morphs.len()]; c.frames.len()] }
@@ -46,11 +49,17 @@ impl Mended {
     }
 }
 
-/// The shapes a figure's clothes need in its clips; none unless one of them takes the body down.
+/// The faces of its clothes and under them that go, and the shapes the rest needs in its clips.
 pub fn mend(f: &Figure, lods: &[Figure]) -> Mended {
-    if !f.clips.iter().any(|c| super::swing::deep(f, c)) || f.mesh.u32s("worn").is_none_or(|w| w.iter().all(|w| *w == 0)) {
-        return Mended::default();
-    }
+    if f.clips.is_empty() || f.mesh.u32s("worn").is_none_or(|w| w.iter().all(|w| *w == 0)) { return Mended::default() }
+    let gone: Vec<Vec<usize>> = std::iter::once(f).chain(lods).map(|l| super::hide::never(l, &f.clips)).collect();
+    let less = |f: &Figure, gone: &[usize]| if gone.is_empty() { f.clone() } else { f.with_faces(|t| gone.binary_search(&t).is_err()) };
+    let (f, lods): (Figure, Vec<Figure>) = (less(f, &gone[0]), lods.iter().zip(&gone[1..]).map(|(l, g)| less(l, g)).collect());
+    Mended { gone, ..shaped(&f, &lods) }
+}
+
+/// The shapes a figure's clothes need in its clips.
+fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
     let k = super::poke::size(f);
     let cloth = outers(f);
     if cloth.is_empty() { return Mended::default() }
@@ -128,7 +137,7 @@ pub fn mend(f: &Figure, lods: &[Figure]) -> Mended {
             Morph { name: m.name.clone(), moves: of.iter().enumerate().filter_map(|(i, o)| Some((i as u32, *d.get(&(*o)?)?))).collect() }
         }).collect()
     }).collect();
-    Mended { shapes, lods, amounts }
+    Mended { shapes, lods, amounts, gone: Vec::new() }
 }
 
 /// How far each point of the clothes must go out in one frame for nothing under them to come through.
@@ -140,7 +149,6 @@ fn needed(f: &Figure, c: &Clip, i: usize, cloth: &[Outer], own: &[Vec<u32>], k: 
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let mut out: HashMap<u32, V3> = HashMap::new();
     let wide = WIDE * k;
-    // An arm by a side is no deep pose: cloth pushed out of the one there would come through the other.
     // The inner clothes first: what is over them then clears them where they went.
     for o in cloth {
         let Some(own) = own.get(o.worn as usize - 1) else { continue };
@@ -148,7 +156,7 @@ fn needed(f: &Figure, c: &Clip, i: usize, cloth: &[Outer], own: &[Vec<u32>], k: 
             let mut deep = through(o, rest, &at, k);
             if deep.iter().all(|d| *d <= 0.) { break }
             seen(o, &mut deep, &at, &Bvh::new(tris.iter().map(|t| t.map(|v| at[v as usize])).collect()), k);
-            let hits: Vec<(V3, V3)> = o.covered.iter().zip(&deep).filter(|(c, d)| !c.arm && **d > 0. && **d < FAR * k).map(|(c, d)| {
+            let hits: Vec<(V3, V3)> = o.covered.iter().zip(&deep).filter(|(_, d)| **d > 0. && **d < FAR * k).map(|(c, d)| {
                 let [a, b, e] = c.v.map(|v| at[v as usize]);
                 (mul(add(add(a, b), e), 1. / 3.), mul(unit(cross(sub(b, a), sub(e, a))), d + CLEAR * k))
             }).collect();

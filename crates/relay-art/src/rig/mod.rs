@@ -52,6 +52,10 @@ pub mod skeleton;
 pub mod turning;
 pub mod swing;
 pub mod watch;
+pub mod tear;
+pub mod hide;
+pub mod look;
+pub mod press;
 pub mod wear;
 pub mod whole;
 
@@ -240,6 +244,8 @@ pub struct Figure {
     pub blend: Vec<(String, Vec<set::Sample>)>,
     /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
     pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
+    /// The garments, by their `worn` layer, that leave what is under them whole (`hide=False`).
+    pub keeps: Vec<u32>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
     pub dress: u32,
 }

@@ -213,6 +213,7 @@ impl Patch {
         m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
         m.set_layer("wear", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| f32::from(f >= front)).collect())));
         m.set_layer("inner", Domain::Face, Data::F32(Arc::new(vec![0.; faces])));
+        m.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f < front { crate::tex::sewn::PATCH + 0.0025 } else { 0. }).collect())));
         m.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..faces).map(|f| u32::from(f >= front)).collect())));
         m
     }
@@ -690,7 +691,7 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>) -> Result<Mesh, String> {
     }
     let mut m = Mesh::from_triangles(grid.into_iter().flatten().collect(), &tris);
     m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
-    let mut o = super::thick(&m, t, &[], false);
+    let mut o = super::thick(&m, t, &[], false, 0.);
     // Neither side of it is over the body: it is no part of what hides skin or lets it through.
     let faces = o.faces();
     o.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![1; faces])));
@@ -861,13 +862,18 @@ fn round(s: &Sheet, body: &Body, w: f32, off: f32) -> Result<Vec<[V3; 3]>, Strin
         if pts.len() < 8 {
             return Err("there is nothing of the garment at the waist for a belt to go round".into());
         }
-        let l = super::wear::hull(pts);
-        // Evenly round it.
+        let mut l = super::wear::hull(pts);
+        // Evenly round it, from the middle of its front: from its foremost point a flat belly sends one of the three rounds off sideways.
+        let x = hips[0] as f64;
+        let front = (0..l.len()).filter_map(|i| {
+            let (a, b) = (l[i], l[(i + 1) % l.len()]);
+            ((a[0] > x) != (b[0] > x)).then(|| (i, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])))
+        }).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, y)) = front { l.rotate_left(i + 1); l.push([x, y]) }
         let n = l.len();
         let long: f64 = (0..n).map(|i| (l[(i + 1) % n][0] - l[i][0]).hypot(l[(i + 1) % n][1] - l[i][1])).sum();
         const M: usize = 60;
-        let front = (0..n).min_by(|a, b| l[*a][1].total_cmp(&l[*b][1])).unwrap_or(0);
-        let (mut i, mut d) = (front, 0.);
+        let (mut i, mut d) = (n - 1, 0.);
         let mut ring = Vec::with_capacity(M);
         for k in 0..M {
             let to = long * k as f64 / M as f64;

@@ -321,7 +321,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A garment for a body: a kind (shirt, jacket, trousers, ..) for a Figure, or `cuts` where it ends, `[(edge, at, way past it), ..]`.
     /// `sleeve`, `leg`, `neck`: how far along each it goes, 0 to 1.
     fn wear<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps", "lapels", "pieces");
+        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps", "lapels", "pieces", "fit", "folds");
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
@@ -334,6 +334,13 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             }
         }
         let k = known.unwrap_or(&KINDS[0]);
+        let fits: Vec<&str> = crate::cloth::fit::FITS.iter().map(|f| f.0).collect();
+        let fit = match (b.get("fit").is_some(), known.and_then(|k| k.fit)) {
+            (true, None) => anyhow::bail!("fit= is for what goes round arms, legs or a chest, and {} hangs by its own rules: ease=, wide=, skirt=", if kind.is_empty() { "a garment without a kind" } else { &kind }),
+            (_, None) => None,
+            (_, Some((usual, more))) => { let n = b.string("fit", usual)?; crate::star_act::word(&n, &fits, "cloth.wear() `fit`")?; crate::cloth::fit::named(&n).map(|f| crate::cloth::fit::Fit { ease: f.ease + more, ..f }) }
+        };
+        let (ease, wide, long) = fit.map_or((k.ease, k.wide, k.long), |f| (f.ease, f.wide, f.long));
         let cuts = b.get("cuts").map_or(Ok(Vec::new()), |v| list(v, heap, "cloth.wear() `cuts`"))?.into_iter().map(|c| {
             let c = list(c, heap, "cloth.wear() cut")?;
             let name = c.first().and_then(|n| n.unpack_str()).filter(|n| EDGES[..4].contains(n));
@@ -343,9 +350,11 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             }
         }).collect::<anyhow::Result<Vec<_>>>()?;
         let usual = if known.is_none() { "" } else if k.low { "waist" } else { "neck" };
+        let ends = if k.low { b.f64("leg", k.leg)? } else { b.f64("sleeve", k.sleeve)? };
         let hold = match b.get("hold") {
             None if usual.is_empty() => Vec::new(),
-            None => vec![usual.to_string()],
+            // Cut long for its folds, it slides down over the hand or the foot unless its cuffs stay where they are.
+            None => std::iter::once(usual).chain((fit.is_some() && ends > 0.8).then_some("cuff")).map(str::to_string).collect(),
             Some(v) if v.unpack_str().is_some() => vec![b.string("hold", "")?],
             Some(v) => list(v, heap, "cloth.wear() `hold`")?.into_iter().map(|x| x.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("cloth.wear() `hold` is names of edges"))).collect::<anyhow::Result<_>>()?,
         };
@@ -376,16 +385,18 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             sleeve: fault("cloth.wear() `sleeve`", b.f64("sleeve", k.sleeve)?, 0., 1.)?,
             leg: fault("cloth.wear() `leg`", b.f64("leg", k.leg)?, -0.3, 1.)?,
             neck: fault("cloth.wear() `neck`", b.f64("neck", k.neck)?, -1., 1.)?,
-            ease: fault("cloth.wear() `ease`", b.f64("ease", k.ease)?, 0., 0.2)?,
-            wide: fault("cloth.wear() `wide`", b.f64("wide", k.wide)?, 0.7, 2.)?,
-            long: fault("cloth.wear() `long`", b.f64("long", k.long)?, 0.7, 2.)?,
+            ease: fault("cloth.wear() `ease`", b.f64("ease", ease)?, 0., 0.2)?,
+            wide: fault("cloth.wear() `wide`", b.f64("wide", wide)?, 0.7, 2.)?,
+            long: fault("cloth.wear() `long`", b.f64("long", long)?, 0.7, 2.)?,
             skirt: some("skirt", k.skirt.filter(|_| known.is_some()))?,
             open: some("open", k.open.filter(|_| known.is_some()))?,
-            kind,
             cuts,
             hold,
             hood: hood == "up",
             pieces: drawn(&b, heap)?,
+            fit,
+            folds: match (fit, b.get("folds")) { (None, None) => 0., (None, Some(_)) => anyhow::bail!("folds= is for clothes that arms and legs bend in, and {kind:?} hangs by its own"), _ => fault("cloth.wear() `folds`", b.f64("folds", 1.)?, 0., 3.)? },
+            kind,
         };
         if trim.lapels > 0. && w.open.is_none() {
             anyhow::bail!("lapels fold back from an open front: give the {} open= as well", if w.kind.is_empty() { "garment" } else { w.kind.as_str() });
