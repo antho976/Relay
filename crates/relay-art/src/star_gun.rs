@@ -166,7 +166,7 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             }
             for (joint, mat) in g.stuffs() {
                 let own = Gun { only: Some(joint.into()), ..g.clone() };
-                f.parts.push(Worn { part: part(&own, mat, &span), on: None, bone: Some(joint.into()), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
+                f.parts.push(Worn { part: part(&own, mat, &span), on: None, bone: Some(joint.into()), hide: false, swing: None, bend: false, sink: 0., with: false, rides: false, plumb: None });
             }
             f.clips.extend(gun_act::clips(&g, &bench, &which, &span));
             f.texture = Some(gun_paint::texture(&g, &of(&g), size, span.clone()));

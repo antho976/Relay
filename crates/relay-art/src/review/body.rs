@@ -2,6 +2,7 @@
 //! that each know the part they are of; and each part with a name a person would give it, read off
 //! the recipe's own line (`f.add(plate_l, "Gold")` is `plate_l`).
 
+use crate::cache::Lru;
 use crate::engine::{Built, Made};
 use crate::recipe::{AssetRecipe, FigureRecipe, Span};
 use crate::render::material::{by_name, of_look, Material};
@@ -9,7 +10,7 @@ use crate::rig::{globals, math::Trs, Figure};
 use relay_mesh::math::{add, cross, len, mul, sub, V3};
 use relay_mesh::Mesh;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -56,18 +57,18 @@ enum File {
     Figure(Arc<Figure>),
 }
 
-/// The bodies made last, by what they are made of.
-static KEPT: Mutex<Vec<([u8; 32], Arc<Body>)>> = Mutex::new(Vec::new());
+/// The bodies made last, by what they are made of. Each holds on to the whole model it is of.
+fn all() -> MutexGuard<'static, Lru<Body>> {
+    static KEPT: OnceLock<Mutex<Lru<Body>>> = OnceLock::new();
+    KEPT.get_or_init(|| Mutex::new(Lru::new(24))).lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn kept(key: [u8; 32], make: impl FnOnce() -> Body) -> Arc<Body> {
-    if let Some((_, b)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == key) {
-        return b.clone();
+    if let Some(b) = all().get(&key) {
+        return b;
     }
     let b = Arc::new(make());
-    let mut all = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    all.retain(|k| k.0 != key);
-    all.insert(0, (key, b.clone()));
-    all.truncate(24);
+    all().put(key, b.clone(), 1);
     b
 }
 

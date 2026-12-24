@@ -59,7 +59,7 @@ pub fn figure_vehicle(builder: &mut MethodsBuilder) {
                 if k.t.is_empty() { continue }
                 let grain = u8::from(matches!(m, M::Wood | M::Deck));
                 let part = Part { shape: shape(&s, i), mat: vehicle::coat::name(&s.kind, s.look.state, *m), inside: None, xf: Xf::IDENTITY, grain, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
-                f.parts.push(Worn { part, on: None, bone: Some(on.clone()), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
+                f.parts.push(Worn { part, on: None, bone: Some(on.clone()), hide: false, swing: None, bend: false, sink: 0., with: false, rides: false, plumb: None });
             }
             if clips { f.clips.extend(vehicle::moves::clips(&rig, &s.kind, span)) }
             // Smoother from farther off, unless done() says how.

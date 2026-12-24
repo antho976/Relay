@@ -84,7 +84,7 @@ pub fn figure_robots(builder: &mut MethodsBuilder) {
                 let shape = crate::model::solid(crate::model::Op::Forged(crate::forge::Forged { what: Thing::Robot(Box::new(Piece { robot: r.clone(), piece: i as u32 })), part: 0 }));
                 let mat = if *stuff == mech::kit::Stuff::Glow { paint::glow(&coat) } else { stuff.name().into() };
                 let part = Part { shape, mat, inside: None, xf: Xf::IDENTITY, grain: 0, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
-                f.parts.push(Worn { part, on: None, bone: Some(bone.clone().unwrap_or_else(|| "auto".into())), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
+                f.parts.push(Worn { part, on: None, bone: Some(bone.clone().unwrap_or_else(|| "auto".into())), hide: false, swing: None, bend: false, sink: 0., with: false, rides: false, plumb: None });
             }
             f.texture = Some(paint::texture(&r, &coat, span.clone()));
             Ok(paint::stuffs(&coat, &span))

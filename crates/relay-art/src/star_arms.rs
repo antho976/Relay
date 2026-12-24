@@ -375,7 +375,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
                 for (mat, shape) in one.parts {
                     let bends = joint == ROOT && m.bends.contains(&mat.as_str());
                     let part = Part { uv: crate::model::uv_of(&shape), shape, mat, inside: None, xf: Xf::IDENTITY, grain: 0, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
-                    r.parts.push(Worn { part, on: None, bone: Some(if bends { "auto".into() } else { joint.into() }), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
+                    r.parts.push(Worn { part, on: None, bone: Some(if bends { "auto".into() } else { joint.into() }), hide: false, swing: None, bend: false, sink: 0., with: false, rides: false, plumb: None });
                 }
             }
             for c in m.motions.iter().filter(|_| clips) {
