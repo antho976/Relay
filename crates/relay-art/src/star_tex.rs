@@ -40,7 +40,7 @@ pub struct LayerValue(#[allocative(skip)] Vec<Layer>);
 starlark_simple_value!(LayerValue);
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub struct MatValue(#[allocative(skip)] Mat);
+pub struct MatValue(#[allocative(skip)] pub(crate) Mat);
 starlark_simple_value!(MatValue);
 
 macro_rules! shown {
