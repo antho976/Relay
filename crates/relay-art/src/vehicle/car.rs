@@ -62,7 +62,7 @@ impl Body {
         let g = p.foot.len();
         let edge: Vec<P> = (0..=(n - 1) * 8).map(|i| side.net.at(i as f64 / 8., (m - 1) as f64)).collect();
         let foot: Vec<P> = p.foot.iter().enumerate().map(|(i, q)| {
-            let k = ease(2.0, 3.6, i as f64);
+            let k = ease(1.2, 2.6, i as f64);
             let near = (0..edge.len() - 1).map(|j| { let (a, b) = (edge[j], edge[j + 1]); let d = sub(b, a); let t = ((dot(sub(*q, a), [d[0], d[1], 0.])) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0., 1.); lerp(a, b, t) }).min_by(|a, b| (a[0] - q[0]).hypot(a[1] - q[1]).total_cmp(&(b[0] - q[0]).hypot(b[1] - q[1]))).expect("an edge");
             let inn = unit([near[0], (near[1] - 0.5) * 0.4, 0.]);
             lerp(*q, add(mad(near, inn, -0.016), [0., 0., -0.004]), k)
@@ -197,6 +197,13 @@ fn door(b: &mut Rig, body: &Body, n: &str, skin: &[Q], frame: &[Q], win: &[Q], y
     b.on(n, M::Paint).swept(&[at(0., 0.002), at(0.04, 0.022), at(0.14, 0.030), at(0.5, 0.034), at(0.86, 0.030), at(0.96, 0.022), at(1., 0.002)], &|_| boxed(-0.0085, -0.012, 0.0085, 0.012, 0.006), [0., 0., 1.], false);
 }
 
+/// The rubber that wipes the glass, along the top edge of the skin from one place to another.
+fn wiped(b: &mut Rig, body: &Body, n: &str, u: [f64; 2], belt: f64) {
+    let m = b.sides(10, 1);
+    let line: Vec<P> = (0..=m).map(|i| add(body.hull([mix(u[0] + 0.004, u[1] - 0.004, i as f64 / m as f64), belt - 0.001]), [0., 0., 0.001])).collect();
+    b.on(n, M::Trim).swept(&line, &|_| vec![[-0.001, -0.006], [0.036, -0.004], [0.036, 0.006], [0.010, 0.010], [-0.001, 0.004]], [0., 0., 1.], false);
+}
+
 /// A dark hollow over a wheel, to the left.
 fn liner(b: &mut Rig, y: f64, z: f64, r: f64, x: [f64; 2]) {
     let s = b.on("chassis", M::Trim);
@@ -323,6 +330,11 @@ pub fn hatchback(b: &mut Rig) {
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.02, 0.040]), ("door_rear_l", &rear_door, &rf, &wr, [0.84, 0.905])] {
             door(b, &body, n, skin, frame, win, y, 0.810, &doors, &lay_f);
         }
+        let top = |l: &[Q]| l[l.len() - 1][0];
+        wiped(b, &body, "door_front_l", [top(&fl), top(&ml)], belt);
+        wiped(b, &body, "door_rear_l", [top(&ml), top(&rl)], belt);
+        wiped(b, &body, c, [top(&rl), gate[2]], belt);
+        wiped(b, &body, c, [lid_side[lid_side.len() - 1][0], top(&fl)], belt);
         mirror(b, "door_front_l", house(g(-0.60, 0.985)), 1.05, M::Paint);
     });
     // ---- roof, windscreen
@@ -657,6 +669,11 @@ pub fn pickup(b: &mut Rig) {
         b.bone("door_front_l", c, [0.90, -1.03, 0.80], [0., 0., 1.]);
         b.bone("door_rear_l", c, [0.90, 0.12, 0.80], [0., 0., 1.]);
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.03, 0.030]), ("door_rear_l", &rear_door, &rf, &wr, [0.845, 0.905])] { door(b, &body, n, skin, frame, win, y, 0.985, &doors, &lay_f) }
+        let top = |l: &[Q]| l[l.len() - 1][0];
+        wiped(b, &body, "door_front_l", [top(&fl), top(&ml)], belt);
+        wiped(b, &body, "door_rear_l", [top(&ml), top(&rl)], belt);
+        wiped(b, &body, c, [top(&rl), corner[2][0]], belt);
+        wiped(b, &body, c, [lid_side[lid_side.len() - 1][0], top(&fl)], belt);
         mirror(b, "door_front_l", house(g(-0.70, 1.20)), 1.35, M::Trim);
         // A bar to step on.
         b.on(c, M::Steel).tube(&curve(&[[0.80, -1.02, 0.42], [0.965, -0.90, 0.385], [0.975, -0.60, 0.38], [0.975, 0.55, 0.38], [0.965, 0.90, 0.385], [0.80, 1.00, 0.42]], 5), &|_| 0.036, 12);
