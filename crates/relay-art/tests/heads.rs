@@ -5,7 +5,7 @@ use relay_art::engine::Engine;
 use relay_art::rig::human::{build::HumanRecipe, bust, face};
 use relay_art::rig::Figure;
 use relay_art::tex::{paint::pixels, visage::LAYERS, Kind};
-use relay_mesh::math::{add, len, mul, sub, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -99,6 +99,48 @@ fn sliders_do_what_they_say() {
     assert!(more("eye_open", &|f| (f.open[0] + f.open[1]) * f.lid) > 0.3);
     assert!(more("ears", &|f| f.ear_size * f.cm) > 0.4);
     assert!(more("chin", &|f| -f.chin[1]) > 0.5);
+}
+
+/// A slider moves its own part and folds nothing: big eyes leave the brow where its bone is.
+#[test]
+fn a_slider_moves_its_own_part() {
+    let b = bust::base();
+    let of = |n: &'static str, v: f32| { let f = move |x: &str| if x == n { v } else { 0. }; bust::head(b, &bust::Like { face: &f, masc: 0.5, old: 0., young: 0., heavy: 0., lean: 0. }).on };
+    let brow = b.point("Eg3");
+    let out = |n: &'static str| of(n, -1.)[brow][1] - of(n, 1.)[brow][1];
+    assert!(out("brow") > 0.5, "the brow stands out by {}", out("brow"));
+    assert!(out("eye_size").abs() < 0.2, "big eyes push the brow out by {}", out("eye_size"));
+    let net = b.nets.0.last().unwrap();
+    let normal = |p: &[V3], f: &[u32]| (1..f.len() - 1).fold([0f32; 3], |s, k| add(s, cross(sub(p[f[k] as usize], p[f[0] as usize]), sub(p[f[k + 1] as usize], p[f[0] as usize]))));
+    let fine = |on: &[V3]| b.nets.smooth(&b.nets.through(on, 12));
+    let usual = fine(&of("", 0.));
+    for n in ["eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "brow", "forehead", "face_wide", "profile", "nose_bridge", "cheekbones"] {
+        for v in [-1., 1.] {
+            let p = fine(&of(n, v));
+            // Outside the lids' own edges, which turn in behind the ball.
+            let turned = net.faces.iter().filter(|f| b.over[f[0] as usize][1] > 1.2 && dot(normal(&usual, f), normal(&p, f)) < 0.).count();
+            assert!(turned == 0, "{n} {v} turns {turned} faces inside out");
+        }
+    }
+}
+
+/// Ten seeds are ten skulls, not one in other paint: their widths and profiles lie as far apart as people's do.
+#[test]
+fn ten_seeds_are_ten_skulls() {
+    let b = bust::base();
+    let all: Vec<[f32; 5]> = (1..=10).map(|seed| {
+        let mut h = HumanRecipe::of("human").unwrap();
+        relay_art::rig::human::words::someone(&mut h, seed);
+        let on = bust::head(b, &bust::Like { face: &|n| h.face(n), masc: 0.5, old: 0., young: 0., heavy: 0., lean: 0. }).on;
+        let p = |n: &str| on[b.names.iter().position(|x| x == n).unwrap_or_else(|| panic!("no point {n}"))];
+        // Half the width at the cheekbones and at the jaw's corner, nose, chin and the eyes' distance.
+        [p("Ei9")[0], p("Jc8")[0], -p("N7m")[1], -p("Jb3")[1], p("Ed8")[0]]
+    }).collect();
+    for k in 0..5 {
+        let (lo, hi) = all.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x[k]), h.max(x[k])));
+        let apart = (hi - lo) / ((hi + lo) / 2.);
+        assert!((0.04..0.35).contains(&apart), "reading {k} is {apart} apart: {lo} to {hi}");
+    }
 }
 
 /// Lips, brows and lids are painted where they are on whoever's face it is.

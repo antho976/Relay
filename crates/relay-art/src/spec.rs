@@ -116,7 +116,9 @@ colour or place, and for all that is no head of hair. Tens of thousands of stran
 near enough draws the strands; one from afar, a .glb and Unreal have strips cut from them, with a baked picture, a cap under them and lods.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
   dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble fur (fur wants on="Collar").
-Colour: color, tip, root "#hex"; streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
+Colour: color, tip, root: "#hex", or a word, truer than a colour picked from a photo, which has the lamp's in it: black, dark brown,
+  brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry, ginger, red, auburn, dark grey, grey, silver,
+  white, salt and pepper (tex.body(hair=, brows=) too). streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
   With no color it has that of tex.body(f, hair=...); brows and beard follow. tex.body(f, stubble=.5) grows stubble too.
 Shape, over what the cut has: length metres, thick times; part -1 right to 1 left; back, wave, curl, clump, frizz, layers, wisps
   (locks in the face), stand (the front up), fringe, under (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest" or
@@ -129,7 +131,7 @@ swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and w
 In a game: tris=N for its strips (long 24000, short 16000, beard 5000, brows 600), done(lods=[.4, .15]) thins them. render of
   {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
-f.hair("ringlets", "#a5743c", root="#6e4722")
+f.hair("ringlets", "dark blonde", root="brown")
 f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
 f.groom("cornrows", "#2c1a10", where="left"); f.groom("wavy", "#8a5a34", where=["right", "top"], tip="#d8b98a")
 f.groom("fur", "#6b5a48", on="Collar", length=.03)"##;
@@ -158,7 +160,7 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   seed=1, 2, 3 ...: somebody else each time, words and sliders on top.
   Or sliders -1 to 1, {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
-  eye_fold (no crease in the lid) nose_bend uneven (0 as people are, -1 both sides alike)
+  eye_fold (no crease in the lid) nose_bend face_wide profile (1 comes forward in the middle, -1 at brow and chin) uneven (0 as people are, -1 both sides alike)
   Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
   cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
   weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with

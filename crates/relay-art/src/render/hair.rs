@@ -117,6 +117,8 @@ pub struct Lobes {
 }
 
 const IOR: f32 = 1.55;
+/// How much of a colour's strength one hair has of what a head of them is to have.
+const STAIN: f32 = 0.84;
 const DARKS: usize = 40;
 const SLANTS: usize = 12;
 
@@ -303,11 +305,18 @@ impl Lobes {
 /// How dark a hair is within for a mass of such hair to be seen in a colour (Chiang 2016). A head's hair is no mass:
 /// light comes through it and shines on it, and a colour picked from a picture has that in it. So dark hair is darker.
 /// `thin`: hair with few others behind it, a brow or a beard, has to be as dark by itself.
+/// Where little light gets, it has been through more hairs and is stained by each: so that hair is of its colour in the
+/// mean, and not mustard in its shade, one hair has a little less of it.
 fn darkness(c: V3, uneven: f32, thin: f32) -> V3 {
-    let c = mul(c, 0.5 + 0.5 * lum(c));
+    let l = lum(c).max(1e-6);
+    let c = mul(c.map(|x| (x.max(0.) / l).powf(STAIN) * l), 0.5 + 0.5 * l);
     let k = darkens(uneven, thin);
     c.map(|c| (c.clamp(0.002, 0.985).ln() / k).powi(2))
 }
+
+/// What each hair leaves of the light on its way to what lies under it. Half as strongly stained as it goes on in hair, or
+/// a scalp under brown hair would glow like a coal.
+fn under(on: V3) -> V3 { let l = lum(on); on.map(|x| 0.92 * mix(x, l, 0.5)) }
 
 /// What that is reckoned by for hair like it: the card has it in its list.
 fn darkens(b: f32, thin: f32) -> f32 {
@@ -658,7 +667,7 @@ impl Hair {
             if n > 7. {
                 let kind = &self.kinds[0];
                 let dark = darkness(kind.look.color, kind.lobes.round, kind.thin);
-                return dark.map(|k| (-n * (1. - kind.at(k, 0.2).on * 0.92)).exp());
+                return under(dark.map(|k| kind.at(k, 0.2).on)).map(|k| (-n * (1. - k)).exp());
             }
         }
         let mut last = NONE;
@@ -672,7 +681,8 @@ impl Hair {
                     let kind = &self.kinds[own.groom as usize];
                     let c = kind.look.at(own.tint, (p.id[l] & ((1 << ALONG) - 1)) as f32 / 4095.).0;
                     let dark = darkness(c, kind.lobes.round, kind.thin);
-                    (0..3).for_each(|k| left[k] *= kind.at(dark[k], 0.2).on * 0.92);
+                    let on = under(dark.map(|k| kind.at(k, 0.2).on));
+                    (0..3).for_each(|k| left[k] *= on[k]);
                 }
             }
             if left[0].max(left[1]).max(left[2]) < 4e-3 { left = [0.; 3]; -1. } else { far }

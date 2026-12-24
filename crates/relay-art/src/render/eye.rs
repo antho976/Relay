@@ -187,6 +187,15 @@ impl Eye {
         }
     }
 
+    /// Which way in the picture (across and down) something goes that a ray `d` meets, twice as far round, so that it is
+    /// the same for both ways along it; as long as `way` is.
+    pub fn along(&self, way: V3, d: V3) -> [f32; 2] {
+        let [x, y, z] = [self.right, self.up, self.back].map(|a| dot(way, a));
+        let (x, y) = if self.flat { (x, -y) } else { let (a, b, c) = (dot(d, self.right), dot(d, self.up), dot(d, self.back)); (a * z - x * c, y * c - b * z) };
+        let all = x * x + y * y;
+        if all <= 1e-20 { [0.; 2] } else { let k = len(way) / all; [(x * x - y * y) * k, 2. * x * y * k] }
+    }
+
     /// The ray through a place of the picture (0 to 1 across and down).
     pub fn ray(&self, x: f32, y: f32, u: impl FnOnce() -> [f32; 2]) -> (V3, V3) {
         let (sx, sy) = self.slope(x, y);

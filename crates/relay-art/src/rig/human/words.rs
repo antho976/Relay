@@ -16,7 +16,7 @@ const WORDS: [(&str, Moves); 74] = [
     ("slim", &[("cheeks", -0.35), ("jaw_wide", -0.2), ("weight", -0.1)]),
     ("soft", &[("cheeks", 0.45), ("brow", -0.4), ("jaw_wide", -0.15), ("chin", -0.25), ("cheekbones", -0.25), ("nose_bridge", -0.15)]),
     ("round", &[("cheeks", 0.6), ("jaw_long", -0.35), ("jaw_wide", 0.2), ("chin", -0.2), ("weight", 0.1)]),
-    ("round face", &[("cheeks", 0.6), ("jaw_long", -0.35), ("jaw_wide", 0.2), ("chin", -0.2)]),
+    ("round face", &[("face_wide", 0.4), ("cheeks", 0.6), ("jaw_long", -0.35), ("jaw_wide", 0.2), ("chin", -0.2)]),
     ("chubby", &[("cheeks", 0.8), ("jaw_wide", 0.25), ("weight", 0.18)]),
     ("heavy", &[("cheeks", 0.6), ("jaw_wide", 0.4), ("nose_wide", 0.2), ("weight", 0.25)]),
     ("rugged", &[("brow", 0.45), ("jaw_wide", 0.35), ("chin", 0.35), ("cheekbones", 0.3), ("nose_bridge", 0.25), ("cheeks", -0.25), ("uneven", 0.4), ("nose_bend", 0.2)]),
@@ -30,8 +30,8 @@ const WORDS: [(&str, Moves); 74] = [
     // ---- the shape of the whole
     ("long face", &[("jaw_long", 0.7), ("nose_long", 0.3), ("forehead", 0.2), ("jaw_wide", -0.2)]),
     ("short face", &[("jaw_long", -0.6), ("nose_long", -0.2)]),
-    ("narrow face", &[("jaw_wide", -0.5), ("cheekbones", -0.3), ("eye_wide", -0.2)]),
-    ("wide face", &[("jaw_wide", 0.45), ("cheekbones", 0.45), ("eye_wide", 0.25)]),
+    ("narrow face", &[("face_wide", -0.9), ("jaw_wide", -0.3), ("eye_wide", -0.2)]),
+    ("wide face", &[("face_wide", 0.9), ("jaw_wide", 0.2), ("cheekbones", 0.2), ("eye_wide", 0.25)]),
     ("square jaw", &[("jaw_wide", 0.8), ("chin", 0.4)]),
     ("strong jaw", &[("jaw_wide", 0.6), ("chin", 0.5), ("jaw_long", 0.15)]),
     ("narrow jaw", &[("jaw_wide", -0.6)]),
@@ -165,13 +165,15 @@ pub fn someone(h: &mut HumanRecipe, seed: u32) {
     let die = |k: i32| (0..3).map(|i| unit(hash(k, i, 3, seed)) as f64 * 2. - 1.).sum::<f64>() / 3.;
     for (k, n) in FACE.iter().enumerate() {
         let most = match *n {
+            // About as far as people differ: a throw goes a third of this on average.
             "ears_point" | "eye_fold" | "nose_bend" => 0.,
             "uneven" => 0.4,
-            "skull" | "eye_size" | "eye_wide" | "eye_open" => 0.55,
-            "nose_long" | "nose_wide" | "nose_bridge" | "nose_tip" | "jaw_wide" | "chin" | "lips" | "cheeks" | "cheekbones" | "brow" => 1.15,
-            _ => 0.85,
+            "skull" | "eye_size" | "eye_open" => 0.75,
+            "face_wide" | "jaw_wide" => 1.8,
+            "profile" | "nose_long" | "nose_wide" | "nose_bridge" | "jaw_long" | "chin" | "eye_wide" => 1.4,
+            _ => 1.1,
         };
-        h.face[k] = (h.face[k] + die(k as i32) * most).clamp(-1.5, 1.5);
+        h.face[k] = (h.face[k] + (die(k as i32) * most).clamp(-1., 1.)).clamp(-1.5, 1.5);
     }
     // Few noses are bent, and those a good deal.
     let k = FACE.iter().position(|n| *n == "nose_bend").unwrap_or(0);
