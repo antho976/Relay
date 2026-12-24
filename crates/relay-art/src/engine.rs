@@ -412,7 +412,8 @@ impl Engine {
                 b
             }
         };
-        // Things of one name are of one material from here on.
+        // Things of one name are of one material from here on. Where its points lie is as it was.
+        let shape = body_key;
         let (body, body_key) = match if names.none() { None } else { names.one(&body.figure) } {
             None => (body, body_key),
             Some(which) => {
@@ -458,7 +459,7 @@ impl Engine {
                 let mut b = Body { figure: body.figure.clone(), lods: body.lods.clone() };
                 std::iter::once(&mut b.figure).chain(&mut b.lods).for_each(Figure::raised);
                 // Paint moves no point: they lie where those of the last one do, which the graphics card has.
-                let stood = hash(&serde_json::json!("stood"), &[], &[body_key]);
+                let stood = hash(&serde_json::json!("stood"), &[], &[shape]);
                 match self.bodies.get(&stood) {
                     Some(o) => std::iter::once(&mut b.figure).chain(&mut b.lods).zip(std::iter::once(&o.figure).chain(&o.lods)).for_each(|(f, o)| f.lies_as(o)),
                     None => self.bodies.put(stood, Arc::new(Body { figure: b.figure.clone(), lods: b.lods.clone() })),
@@ -569,7 +570,7 @@ impl Engine {
         mended.onto(&mut figure, &mut lods);
         if mended.takes() {
             // What is never seen went, and with it points: those left lie where they did the last time, whatever it is made of.
-            let lain = hash(&serde_json::json!(["lain", r.texture.as_ref().map(|t| t.light)]), &[], &[&[body_key], &keys[..]].concat());
+            let lain = hash(&serde_json::json!(["lain", r.texture.as_ref().map(|t| t.light), r.clips, unmade]), &[], &[shape]);
             match self.bodies.get(&lain) {
                 Some(o) => std::iter::once(&mut figure).chain(&mut lods).zip(std::iter::once(&o.figure).chain(&o.lods)).for_each(|(f, o)| f.lies_as(o)),
                 None => self.bodies.put(lain, Arc::new(Body { figure: Figure { clips: Vec::new(), ..figure.clone() }, lods: lods.clone() })),
