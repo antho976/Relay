@@ -936,8 +936,7 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 - **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
   clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
   know: more than 8 smokes, 8 layers of haze, 65,534 materials or 16 million things, light that parts more ways
-  through glass and cloth than are kept, strands of hair with `exact=True`, where each is to be met, and of the effects
-  flames, shields, solid things and what the scene lights (snow, rain, dust); also motes while the shutter is open.
+  through glass and cloth than are kept, and strands of hair with `exact=True`, where each is to be met.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
