@@ -5,7 +5,7 @@ use crate::star_model::one_of;
 use crate::star_solid::{seed, share, SolidValue};
 use crate::starlib::*;
 use crate::recipe::Shape;
-use crate::world::{kit as pieces, land, massif, plant, prop, rock, tree, Grown, Kind};
+use crate::world::{bed, kit as pieces, land, massif, plant, prop, rock, tree, Grown, Kind};
 use allocative::Allocative;
 use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
@@ -221,28 +221,39 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     }
 
     /// A tree standing at the origin, of "Bark" and "Leaves": oak, birch, maple, poplar, willow, pine, spruce, palm, dead or bush.
-    /// `leaves`: how many, times its own. `lean`: (x, y) metres at its top.
+    /// Or umbrella, cloud (flat pads of needles) and giant (bare forks, hundreds of metres high).
+    /// `leaves`: how many, times its own. `lean`: (x, y) metres at its top. The rest goes over what its kind has:
+    /// `crown` round umbrella cone layers column weeping spread, `leaf` oval maple narrow needles none, `clear` how much of its height
+    /// is bare trunk, `twist` turns its trunk winds, `roots` how far they run over the ground, a share of its height, `gnarl` and `thick` times its own.
     fn tree<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean"], 0, &args.items, &kwargs)?;
+        let b = bind("world.tree", &["kind", "height", "width", "seed", "leaves", "lean", "crown", "leaf", "clear", "twist", "roots", "gnarl", "thick"], 0, &args.items, &kwargs)?;
         let kind = one_of(&b, "kind", "oak", &tree::KINDS)?;
-        let (h, w) = match kind.as_str() { "oak" => (11., 1.08), "birch" => (13., 0.46), "maple" => (12., 0.82), "poplar" => (18., 0.22), "willow" => (9.5, 1.05), "pine" => (17., 0.42), "spruce" => (18., 0.36), "palm" => (9., 0.62), "dead" => (8., 0.75), _ => (1.4, 1.25) };
+        let (h, w) = match kind.as_str() { "oak" => (11., 1.08), "birch" => (13., 0.46), "maple" => (12., 0.82), "poplar" => (18., 0.22), "willow" => (9.5, 1.05), "pine" => (17., 0.42), "spruce" => (18., 0.36), "palm" => (9., 0.62), "dead" => (8., 0.75), "umbrella" => (14., 1.35), "cloud" => (9., 0.95), "giant" => (300., 1.5), _ => (1.4, 1.25) };
         let high = above(&b, "height", h)?;
         let wide = above(&b, "width", high * w)?;
-        if !(0.1..=120.).contains(&high) || wide > high * 4. { anyhow::bail!("{} is metres, 0.1 to 120, and `width` no more than four times it; got {high} and {wide}", b.what("height")) }
+        if !(0.1..=1000.).contains(&high) || wide > high * 4. { anyhow::bail!("{} is metres, 0.1 to 1000, and `width` no more than four times it; got {high} and {wide}", b.what("height")) }
         let leaves = b.f64("leaves", 1.)?;
         if !(0. ..=6.).contains(&leaves) { anyhow::bail!("{} is times its own, 0 to 6, not {leaves}", b.what("leaves")) }
         let lean = b.get("lean").map_or(Ok([0.; 2]), |v| vecn::<2>(v, heap, &b.what("lean")))?;
         if lean.iter().any(|x| !x.is_finite() || x.abs() > high * 2.) { anyhow::bail!("{} is (x, y) metres at its top, no more than twice its height", b.what("lean")) }
-        let bare = kind == "dead" || leaves == 0.;
-        let t = Kind::Tree(tree::Tree { kind, high, wide, seed: seed(&b)? as u64, leaves, lean });
+        let firm = ["spruce", "palm"].contains(&kind.as_str());
+        if let Some(n) = ["crown", "leaf", "clear", "twist", "roots", "gnarl", "thick"].into_iter().find(|n| firm && b.get(n).is_some()) { anyhow::bail!("{}: a {kind} grows one way only; an oak, a pine or an umbrella takes it", b.what(n)) }
+        let maybe = |n: &str, from: f64, to: f64| -> anyhow::Result<Option<f64>> { b.get(n).map(|_| b.f64(n, 0.).and_then(|v| if (from..=to).contains(&v) { Ok(v) } else { anyhow::bail!("{} is {from} to {to}, not {v}", b.what(n)) })).transpose() };
+        let own = tree::Own {
+            crown: b.get("crown").map(|_| one_of(&b, "crown", "round", &tree::CROWNS)).transpose()?, leaf: b.get("leaf").map(|_| one_of(&b, "leaf", "oval", &tree::LEAVES)).transpose()?,
+            clear: maybe("clear", 0., 0.9)?, twist: maybe("twist", 0., 6.)?, roots: maybe("roots", 0., 1.5)?, gnarl: maybe("gnarl", 0., 4.)?, thick: maybe("thick", 0.2, 6.)?,
+        };
+        let bare = leaves == 0. || own.leaf.as_ref().map_or(["dead", "giant"].contains(&kind.as_str()), |l| l == "none");
+        let t = Kind::Tree(tree::Tree { kind, high, wide, seed: seed(&b)? as u64, leaves, lean, own });
         Ok(kit(t, if bare { &["Bark"] } else { &["Bark", "Leaves"] }))
     }
 
     /// A tuft of grass or reeds, a fern, roots, a stump, a troop of mushrooms or a cluster of crystals, standing at the origin.
+    /// A bed of flowers, a cushion of moss; vines and rootfall come over an edge along x and hang down its face, which looks to -y.
     /// `n`: how many blades, fronds, roots, caps or crystals.
     fn plant<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("world.plant", &["kind", "height", "width", "n", "seed"], 0, &args.items, &kwargs)?;
-        const K: [&str; 7] = ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal"];
+        const K: [&str; 11] = ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "vines", "rootfall"];
         let kind = one_of(&b, "kind", "grass", &K)?;
         let (h, w, n, names): (f64, f64, u32, &[&'static str]) = match kind.as_str() {
             "grass" => (0.35, 1.0, 90, &["Grass"]),
@@ -251,12 +262,13 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             "roots" => (0.6, 7., 7, &["Bark"]),
             "stump" => (0.6, 4., 6, &["Bark"]),
             "mushroom" => (0.12, 1.6, 5, &["MushroomCap", "MushroomStem"]),
+            k if bed::KINDS.contains(&k) => bed::usual(k),
             _ => (0.5, 1.1, 14, &["Crystal"]),
         };
         let high = above(&b, "height", h)?;
         let wide = above(&b, "width", high * w)?;
         if !(0.005..=50.).contains(&high) || wide > high * 60. { anyhow::bail!("{} is metres, 0.005 to 50; got {high}, {wide} wide", b.what("height")) }
-        let n = b.uint("n", n, 1)?.min(if matches!(kind.as_str(), "grass" | "reed") { 5000 } else { 80 });
+        let n = b.uint("n", n, 1)?.min(if matches!(kind.as_str(), "grass" | "reed" | "flowers" | "moss") { 5000 } else { 80 });
         Ok(kit(Kind::Plant(plant::Plant { kind, high, wide, n, seed: seed(&b)? as u64, on: None, at: None }), names))
     }
 

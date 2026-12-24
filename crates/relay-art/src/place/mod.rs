@@ -286,7 +286,7 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                         let from = if own { lo.max(0.) } else { lo };
                         let foot: Vec<&V3> = points.iter().filter(|q| q[2] <= from + (hi - from) * 0.06).collect();
                         let step = foot.len().div_ceil(400).max(1);
-                        let least = foot.par_iter().step_by(step).filter_map(|q| top(q[0] as f64, q[1] as f64).map(|t| t.0 - if own { q[2].max(0.) } else { q[2] })).reduce(|| f32::MAX, f32::min);
+                        let least = foot.par_iter().step_by(step).filter_map(|q| top(q[0] as f64, q[1] as f64).map(|t| t.0 - if own { 0. } else { q[2] })).reduce(|| f32::MAX, f32::min);
                         // One wider than the slope it stands on would go under: half its height at most.
                         let least = if least == f32::MAX { mid.0 } else { least.max(mid.0 - from - (hi - lo) * 0.5) };
                         round(least as f64 - sink)

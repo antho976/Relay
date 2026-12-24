@@ -20,7 +20,12 @@ world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, 
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass for Unreal's Landscape, whose scale and
   place are in the answer; ue_model {art, landscape: true} makes it one. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.tree(kind="oak", height, width, seed, leaves=1, lean)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
+  umbrella (twisted trunk, one flat dome of needles) cloud (pads of needles) giant (bare forks, 300 m). Any of them otherwise:
+  crown= round umbrella cone layers column weeping spread   leaf= oval maple narrow needles none   clear=0..1 bare trunk, of its height
+  twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own.
+  Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f"), and mats={"Leaves": "Red"} in a.add()
 world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; roots stump: Bark; mushroom crystal
+  flowers (a bed: Leaves, Petals) moss (a cushion: Moss); over an edge along x, down its face to -y: vines (Bark, Leaves) rootfall (dead roots: Bark)
 world.ivy(on, height, width, n, seed, at)   climbs a solid
   How much the wind moves a point is in the vertex colour's alpha, 0 where it is rooted; 1 on what no wind moves in other assets.
 Kit pieces run from x = 0 to their length, so the next stands at x = length; age 0 new, .5 worn, .8 a ruin with its stones at its foot.
@@ -50,6 +55,7 @@ gate.done(collide="mesh")
 ```
 A valley, trees, painted rocks, a cottage, a ruin: crates/relay-art/recipes/world.star."##;
 
+pub mod bed;
 pub mod kit;
 pub mod land;
 pub mod massif;
@@ -97,6 +103,21 @@ impl Grown {
     /// Whether it is made far finer than a game wants, to be thinned and to have its pictures painted from.
     pub fn fine(&self) -> bool {
         matches!(self.what, Kind::Rock(_) | Kind::Massif(_))
+    }
+}
+
+/// What the leaves are of which a recipe says nothing: a stuff light comes through.
+pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
+    let crate::recipe::Shape::Solid(s) = s else { return None };
+    match &**s {
+        crate::recipe::Solid::Model(o) => match &**o {
+            crate::model::Op::Grown(Grown { what: Kind::Tree(t), part: 1, .. }) => Some(if t.needles() { "needles" } else { "foliage" }),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "fern" | "moss") || p.kind == "flowers" && *part == 0 || matches!(p.kind.as_str(), "ivy" | "vines") && *part == 1 => Some("foliage"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
+            _ => None,
+        },
+        crate::recipe::Solid::Moved { of, .. } => leafy(of),
+        _ => None,
     }
 }
 

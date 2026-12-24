@@ -76,7 +76,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
 
     /// A material laid on by how a surface faces, in the world's metres: for cliffs, land and ruins.
     fn cover<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
-        let b = bind("tex.cover", &["name", "like", "over", "color", "metres", "bands", "band", "streaks", "stain", "uneven", "wear", "dirt", "wet", "green", "seed", "size"], 2, &args.items, &kwargs)?;
+        let b = bind("tex.cover", &["name", "like", "over", "color", "metres", "bands", "band", "streaks", "stain", "uneven", "wear", "dirt", "wet", "green", "along", "seed", "size"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let name = b.string("name", "")?;
         if name.is_empty() { anyhow::bail!("tex.cover() needs the name a part's `mat` has") }
@@ -124,7 +124,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         if ![256, 512, 1024, 2048, 4096].contains(&size) { anyhow::bail!("tex.cover() `size` is 256, 512, 1024, 2048 or 4096, not {size}") }
         let s = store(eval)?;
         let c = Cover {
-            name: name.clone(), coats: Vec::new(), bands: share(&b, "bands", bands)?, band: above(&b, "band", band)?, streaks: share(&b, "streaks", streaks)?,
+            name: name.clone(), coats: Vec::new(), along: b.bool("along", like.unpack_str().is_some_and(cover::along))?, bands: share(&b, "bands", bands)?, band: above(&b, "band", band)?, streaks: share(&b, "streaks", streaks)?,
             stain: b.get("stain").map(|v| color(v, heap, "tex.cover() `stain`")).transpose()?.unwrap_or_else(|| hex(ready.as_ref().map_or("#4a453d", |r| r.stain))),
             uneven: share(&b, "uneven", uneven)?, wear: share(&b, "wear", wear)?, dirt: share(&b, "dirt", dirt)?,
             wet: b.get("wet").map(|v| num(v, "tex.cover() `wet`, the height it is wet under,")).transpose()?, seed, span: here(eval, &s.file),

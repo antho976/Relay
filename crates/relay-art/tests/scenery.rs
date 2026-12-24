@@ -204,3 +204,35 @@ fn a_sky_has_its_sun_where_it_was_told_and_clouds_with_a_lit_side() {
         assert!(one == map, "{k} is the same on one thread");
     }
 }
+
+#[test]
+fn a_tree_is_what_its_words_say() {
+    let tree = |call: &str| {
+        let src = format!("a = Asset('SM_T')\na.add(world.tree({call}))\na.done(ao = 0, collide = 'none')\n");
+        let (r, out, _) = Engine::default().build("t.star", &src, &[]).unwrap_or_else(|e| panic!("{call}: {e}"));
+        (r, out[0].built.clone())
+    };
+    // How wide it is over some heights, as shares of all of it.
+    let wide = |b: &relay_art::engine::Built, from: f32, to: f32| { let h = b.report.bbox_max[2]; b.finished.mesh.positions.iter().filter(|p| (from * h..to * h).contains(&p[2])).map(|p| p[0].hypot(p[1])).fold(0., f32::max) };
+    let (_, u) = tree("'umbrella', height = 6, leaves = .3, roots = 0");
+    assert!(wide(&u, 0.3, 0.4) < 0.35 * wide(&u, 0.72, 0.9), "bare below, wide on top: {} {}", wide(&u, 0.3, 0.4), wide(&u, 0.72, 0.9));
+    let (_, c) = tree("'oak', height = 6, leaves = .3, crown = 'cone'");
+    assert!(wide(&c, 0.15, 0.3) > 2. * wide(&c, 0.75, 0.9), "a cone is wide at its foot: {} {}", wide(&c, 0.15, 0.3), wide(&c, 0.75, 0.9));
+    let (_, r) = tree("'oak', height = 6, leaves = .1, roots = .5, width = 2");
+    assert!(wide(&r, 0., 0.02) > 1.8, "its roots run over the ground: {}", wide(&r, 0., 0.02));
+    // Leaves nothing was said of let light through, each its own shade, and the file says so.
+    let (r, b) = tree("'oak', height = 3, leaves = .1");
+    let s = r.assets[0].stuffs.iter().find(|s| s.name == "Leaves").expect("a stuff of their own");
+    assert!(s.through > 0. && s.other.is_some());
+    assert!(String::from_utf8_lossy(&b.glb).contains("KHR_materials_diffuse_transmission"));
+    assert!(fault("a = Asset('SM_T')\na.add(world.tree('spruce', twist = 1))\na.done()").contains("one way only"));
+    assert!(fault("a = Asset('SM_T')\na.add(world.tree('oak', crown = 'umbrela'))\na.done()").contains("umbrella"));
+}
+
+#[test]
+fn what_hangs_hangs_and_what_lies_lies() {
+    let plant = |call: &str| Engine::default().build("t.star", &format!("a = Asset('SM_P')\na.add(world.plant({call}))\na.done(ao = 0, collide = 'none')\n"), &[]).unwrap_or_else(|e| panic!("{call}: {e}")).1[0].built.report.clone();
+    for k in ["vines", "rootfall"] { let r = plant(&format!("'{k}', height = 2")); assert!(r.bbox_min[2] < -1.2 && r.bbox_max[2] < 0.3, "{k}: {r:?}") }
+    let (m, f) = (plant("'moss'"), plant("'flowers'"));
+    assert!(m.bbox_max[2] < 0.12 && m.bbox_min[2] > -0.05 && f.bbox_max[2] < 0.35, "{m:?} {f:?}");
+}

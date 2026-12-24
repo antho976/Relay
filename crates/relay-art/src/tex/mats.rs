@@ -888,7 +888,7 @@ mod tests {
             let is = ["steel", "iron", "brass", "bronze", "copper", "gold"].contains(&n);
             assert!(if is { metal > 0.7 } else { metal < 0.12 }, "{n}: metal {metal}");
             // Silk is even as snow is: what shows in it is the light.
-            if !["hair", "skin", "snow", "silk", "satin"].contains(&n) {
+            if !["hair", "skin", "snow", "snowfield", "silk", "satin"].contains(&n) {
                 assert!(varied / tone > 0.035 && unlike > 0.008, "{n}: one flat colour ({varied} round {tone}) or shine ({unlike})");
             }
         }

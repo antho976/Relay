@@ -35,6 +35,9 @@ pub struct Cover {
     /// The material it is: a part's `mat`.
     pub name: String,
     pub coats: Vec<Coat>,
+    /// The first is laid along the mesh's own UVs, as bark goes along a limb; the others lie on it from outside.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub along: bool,
     /// Beds of lighter and darker stone: how much, and how thick one is.
     pub bands: f64,
     pub band: f64,
@@ -93,7 +96,7 @@ const TURF: Over = Over { of: "turf", color: None, metres: 2.2, up: [0.62, 0.86]
 const MOSS: Over = Over { of: "moss", color: Some("#4d5a22"), metres: 1.3, up: [0.10, 0.62], share: 0.6, patch: 5., low: 0.6 };
 const SCREE: Over = Over { of: "scree", color: None, metres: 2.6, up: [0.92, 0.78], share: 1., patch: 9., low: 0. };
 
-pub const KINDS: [&str; 10] = ["cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "valley", "alpine"];
+pub const KINDS: [&str; 13] = ["cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "valley", "alpine", "bark", "mossy bark", "dark bark"];
 
 pub fn ready(kind: &str) -> Option<Ready> {
     const DARK: &str = "#4a453d";
@@ -108,8 +111,16 @@ pub fn ready(kind: &str) -> Option<Ready> {
         "mossy ruin" => Ready { base: ("limestone", Some("#8b8272"), 2.0), over: &[Over { patch: 2.2, share: 0.55, low: 0.9, ..MOSS }, Over { up: [0.72, 0.92], patch: 3., ..TURF }], by: [0., 5., 0.85, 0.55, 0.55, 0.9], stain: DARK },
         "valley" => Ready { base: ("turf", None, 2.2), over: &[Over { of: "mud", color: Some("#564730"), metres: 2., up: [0.90, 0.80], share: 0.4, patch: 6., low: 0. }, SCREE, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
         "alpine" => Ready { base: ("turf", Some("#6c6a3c"), 2.2), over: &[Over { up: [0.93, 0.80], share: 1., ..SCREE }, Over { of: "crag", color: Some("#6f6c69"), metres: 3.2, up: [0.80, 0.62], share: 1., patch: 8., low: 0. }], by: [0., 6., 0.2, 0.6, 0.1, 0.4], stain: DARK },
+        "bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.35, 0.85], share: 0.35, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.35, 0.8], stain: DARK },
+        "mossy bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.05, 0.6], share: 0.7, patch: 1.5, low: 0.7, ..MOSS }], by: [0., 5., 0., 0.4, 0.3, 0.85], stain: DARK },
+        "dark bark" => Ready { base: ("bark", Some("#3f3833"), 1.), over: &[Over { up: [0.3, 0.9], share: 0.3, patch: 2., low: 0.3, ..MOSS }], by: [0., 5., 0., 0.4, 0.4, 0.8], stain: DARK },
         _ => return None,
     })
+}
+
+/// Whether a ready one goes along what it is on.
+pub fn along(kind: &str) -> bool {
+    kind.ends_with("bark")
 }
 
 /// How a stuff looks on the whole: its colour and how rough it is, from a small one of it.
@@ -170,7 +181,8 @@ pub const SPEC: &str = r##"A material laid on by how a surface faces and where i
 of 300 m as on a stone, and the same across everything that has it. For cliffs, land, boulders, ruins: all that is large.
 tex.cover("Cliff", "mossy cliff")            # "Cliff" is the mat= of the parts; that line is all
   ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, ruin, mossy ruin; land: valley, alpine
-tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, seed=1, size=1024)
+         bark, mossy bark, dark bark: these go along a trunk and its limbs, their moss on what faces up. along=True: any other so, by the mesh's UVs
+tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, along=, seed=1, size=1024)
   like     a ready one, or a stuff of your own: tex.like("crag", color="#8a7f70"), a list of layers. color= colours its rock
   over     what lies on it by a rule, first the lowest; 3 at most; given, it takes the place of the ready one's:
            tex.over("turf", up=(.5, .8), height=(from, to), share=1, patch=7, ragged=.5, low=0, metres=2.2)

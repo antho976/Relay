@@ -326,7 +326,16 @@ impl Scene {
         }
         let (ng, mut ns) = (mul(face, side), mul(ns, side));
         if let Some(c) = &mat.cover {
-            let l = c.lies(at, ns, [color[0], color[1]], foot.max(0.), foot < 0.);
+            let own = if c.follows() {
+                let (e1, e2) = (sub(b, a), sub(third, a));
+                let (d1, d2) = ([f.uv[1][0] - f.uv[0][0], f.uv[1][1] - f.uv[0][1]], [f.uv[2][0] - f.uv[0][0], f.uv[2][1] - f.uv[0][1]]);
+                let det = d1[0] * d2[1] - d2[0] * d1[1];
+                let s = det.signum();
+                let t: V3 = std::array::from_fn(|k| (e1[k] * d2[1] - e2[k] * d1[1]) * s);
+                let t = unit(sub(t, mul(ns, dot(t, ns))));
+                (det.abs() > 1e-20).then(|| (uv, [t, mul(cross(ns, t), s)]))
+            } else { None };
+            let l = c.lies(at, ns, [color[0], color[1]], foot.max(0.), foot < 0., own);
             (read.surface.color, ns) = (l.color, l.ns);
             if let Some(t) = self.tint(m) { read.surface.color = by(read.surface.color, t) }
             read.surface.alpha = (l.rough * l.rough).max(least);

@@ -61,8 +61,8 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let (f1, f2, f3) = (o.n(Kind::Facets, 0.75, 0.5, 0.25, 2), o.n(Kind::Facets, 0.26, 0.5, 0.25, 3), o.n(Kind::Facets, 0.085, 0.5, 0.2, 4));
             let fine = o.fbm(0.05, 0.76, 0., 5);
             // Joints: long, thin, seldom.
-            let crack = o.n(Kind::Cracks, 0.9, 0.5, 0.35, 6).step(0.045, 0.) * o.fbm(0.6, 0.5, 0., 7).step(0.4, 0.62);
-            let height = sum(vec![(big.clone(), 0.10), (f1.clone(), 0.16), (f2.clone(), 0.055), (f3.clone(), 0.016), (fine.clone(), 0.012)]) - crack.clone() * 0.035;
+            let crack = o.n(Kind::Cracks, 1.1, 0.5, 0.06, 6).step(0.018, 0.) * o.fbm(0.5, 0.6, 0., 7).step(0.48, 0.66);
+            let height = sum(vec![(big.clone(), 0.10), (f1.clone(), 0.16), (f2.clone(), 0.055), (f3.clone(), 0.016), (fine.clone(), 0.012)]) - crack.clone() * 0.022;
             let tone = sum(vec![(big, 0.5), (f1, 0.35), (f2, 0.35), (f3, 0.2), (fine.clone(), 0.55)]);
             vec![
                 Layer { color: ramp(tone, vec![by(c, 0.34), by(c, 0.68), c, by(c, 1.32), by(to(c, h("#c9c2b2"), 0.35), 1.45)]), rough: Some(fine.clone() * 0.2 + Field::Num(rough(0.86) - 0.1)), metal: Some(Field::Num(0.)), height: Some(height), ..Default::default() },
@@ -86,7 +86,7 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let blade = |k: u32, size: f64| Field::Noise(super::field::Pattern { share: 0.95, wide: size * l.scale * 0.03, seed: l.seed.wrapping_mul(97).wrapping_add(k), ..super::field::Pattern::new(Kind::Scratches, size * l.scale) });
             let blades = blade(25, 0.07).max(blade(26, 0.05)).max(blade(27, 0.04) * 0.8);
             vec![
-                Layer { color: ramp(sum(vec![(t1.clone(), 0.45), (t2.clone(), 0.45), (fine.clone(), 0.65), (big.clone(), 0.5)]), vec![deep, by(c, 0.55), c, by(to(c, dry, 0.35), 1.2), by(dry, 1.1)]), rough: Some(Field::Num(rough(0.93))), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + t1 * 0.05 + t2.clone() * 0.02 + fine * 0.012 + blades.clone() * 0.008), ..Default::default() },
+                Layer { color: ramp(sum(vec![(t1.clone(), 0.45), (t2.clone(), 0.45), (fine.clone(), 0.65), (big.clone(), 0.5)]), vec![deep, by(c, 0.55), c, by(to(c, dry, 0.35), 1.2), by(dry, 1.1)]), rough: Some(Field::Num(rough(0.87)) + t2.clone() * 0.11), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + t1 * 0.05 + t2.clone() * 0.02 + fine * 0.012 + blades.clone() * 0.008), ..Default::default() },
                 Layer { color: ramp(o.fbm(0.2, 0.6, 0., 28), vec![by(c, 1.25), dry, by(dry, 1.25)]), mask: Some(blades * o.fbm(0.4, 0.64, 0.3, 29).step(0.35, 0.7) * 0.75), ..Default::default() },
                 stain(h("#4b4a30"), Field::Sunk { wide: 0.08, by: 0.02 } * 0.8),
                 Layer { color: ramp(o.fbm(0.04, 0.74, 0., 30), vec![h("#2b2115"), h("#4c3d28"), h("#6d5a3e")]), rough: Some(Field::Num(0.97)), mask: Some((o.fbm(0.6, 0.72, 0.4, 31) + t2.turned() * 0.12).step(0.80, 0.94) * 0.9), ..Default::default() },
@@ -100,7 +100,7 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let tone = |t: &Field| ramp(sum(vec![(t.clone(), 0.7), (fine.clone(), 0.6)]), vec![by(c, 0.42), by(c, 0.75), c, by(c, 1.3)]);
             let on = |cr: Field, t: Field, from: f64| (cr.step(0.03, 0.10) * t.step(from, from + 0.02)).step(0.3, 0.7);
             vec![
-                Layer { color: tone(&td), rough: Some(Field::Num(rough(0.92))), metal: Some(Field::Num(0.)), height: Some(d.step(0., 0.4) * 0.010 + td * 0.006 + fine.clone() * 0.004), ..Default::default() },
+                Layer { color: tone(&td), rough: Some(Field::Num(rough(0.92) - 0.06) + td.clone() * 0.12), metal: Some(Field::Num(0.)), height: Some(d.step(0., 0.4) * 0.010 + td * 0.006 + fine.clone() * 0.004), ..Default::default() },
                 Layer { color: tone(&tb), height: Some(b.clone().step(0., 0.4) * 0.028 + tb.clone() * 0.014 + fine.clone() * 0.003), mask: Some(on(b, tb, 0.35)), fill: 1., ..Default::default() },
                 Layer { color: tone(&ta), height: Some(a.clone().step(0., 0.35) * 0.06 + ta.clone() * 0.04 + o.n(Kind::Facets, 0.12, 0.5, 0., 45) * 0.03 + fine * 0.004), mask: Some(on(a, ta, 0.62)), fill: 1., ..Default::default() },
                 stain(h("#4d453a"), Field::Sunk { wide: 0.05, by: 0.02 } * 0.95),
@@ -111,7 +111,7 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let big = o.fbm(0.9, 0.55, 0.5, 51);
             let ripple = Field::Wave { of: Box::new(Field::Axis(0) + o.fbm(0.7, 0.55, 0.4, 52) * 0.35), period: l.scale * 0.125 };
             let fine = o.fbm(0.01, 0.8, 0., 53);
-            vec![Layer { color: ramp(sum(vec![(big.clone(), 0.5), (fine.clone(), 0.5), (ripple.clone(), 0.15)]), vec![by(c, 0.62), c, by(c, 1.3)]), rough: Some(Field::Num(rough(0.94))), metal: Some(Field::Num(0.)), height: Some(big * 0.03 + ripple * 0.010 + fine * 0.0015), ..Default::default() }]
+            vec![Layer { color: ramp(sum(vec![(big.clone(), 0.5), (fine.clone(), 0.5), (ripple.clone(), 0.15)]), vec![by(c, 0.62), c, by(c, 1.3)]), rough: Some(Field::Num(rough(0.94) - 0.06) + fine.clone() * 0.12), metal: Some(Field::Num(0.)), height: Some(big * 0.03 + ripple * 0.010 + fine * 0.0015), ..Default::default() }]
         }
         "mud" => {
             let c = own("#4c3e2b");
@@ -126,7 +126,7 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             let c = own("#dfe6ec");
             let big = o.fbm(1.2, 0.55, 0.5, 71);
             let fine = o.fbm(0.03, 0.7, 0., 72);
-            vec![Layer { color: ramp(sum(vec![(big.clone(), 0.6), (fine.clone(), 0.4)]), vec![by(c, 0.8), c, [0.88, 0.9, 0.92]]), rough: Some(Field::Num(rough(0.6))), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + fine * 0.004), ..Default::default() }]
+            vec![Layer { color: ramp(sum(vec![(big.clone(), 0.6), (fine.clone(), 0.4)]), vec![by(c, 0.8), c, [0.88, 0.9, 0.92]]), rough: Some(Field::Num(rough(0.6) - 0.08) + big.clone() * 0.16), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + fine * 0.004), ..Default::default() }]
         }
         _ => return None,
     })

@@ -89,7 +89,16 @@ impl Reader<'_> {
     /// Lays a recipe's covers on the materials that have their names.
     fn cover(&self, recipe: &crate::recipe::Recipe, rel: &str, mats: &mut [Material]) -> Result<(), String> {
         for m in mats {
-            let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else { continue };
+            let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else {
+                // A tile called T_Bark is what Bark is of, here as in a game.
+                if let Some(t) = recipe.tiles.iter().find(|t| t.name.strip_prefix("T_") == Some(&m.name)).filter(|_| m.color_map.is_none() && m.glass <= 0.) {
+                    let ([color, normal, orm, _], metres) = self.tile(Some(recipe), &t.name)?;
+                    let lay = |p: Option<Arc<Picture>>| p.map(|p| super::material::Laid::plain(p, 1. / metres.max(1e-6)));
+                    (m.color_map, m.normal_map, m.orm_map) = (lay(color), lay(normal).map(|l| (l, 1.)), lay(orm));
+                    (m.color, m.rough, m.metal, m.guessed) = ([1.; 3], 1., 1., false);
+                }
+                continue
+            };
             self.seen.borrow_mut().update(serde_json::to_string(c).expect("a cover").as_bytes());
             let tiles = c.coats.iter().map(|k| {
                 let id = format!("{rel} {}", k.tile);

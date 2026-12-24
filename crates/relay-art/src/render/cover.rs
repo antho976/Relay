@@ -139,9 +139,24 @@ impl Cover {
         (color, rough, open, lean)
     }
 
+    /// The first tile along the mesh's own UVs; `t` and `b` are the ways they go.
+    fn along(&self, [u, v]: [f32; 2], [t, b]: [V3; 2], foot: f32) -> (V3, f32, f32, V3) {
+        let k = 1. / self.of.coats[0].metres as f32;
+        let near = self.tiles[0].at(u * k, v * k, foot * k);
+        let far = self.tiles[0].at(u * k / LARGER + 0.5, v * k / LARGER + 0.3, foot * k / LARGER);
+        let mean = &self.of.coats[0].mean;
+        let color = std::array::from_fn(|c| near[c] * (0.6 + 0.4 * (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5)));
+        (color, near[5], near[6], add(mul(t, near[3]), mul(b, near[4])))
+    }
+
+    pub fn follows(&self) -> bool {
+        self.of.along
+    }
+
     /// `p` and `n` in the world, `n` on the side looked at; `marks`: how worn and how dirty the mesh is there; `foot`: how
     /// many metres one look at it covers. `far`: only its colours on the whole, for light that comes by.
-    pub fn lies(&self, p: V3, n: V3, marks: [f32; 2], foot: f32, far: bool) -> Lies {
+    /// `own`: the mesh's UVs there and the ways they go, for one that goes along it.
+    pub fn lies(&self, p: V3, n: V3, marks: [f32; 2], foot: f32, far: bool, own: Option<([f32; 2], [V3; 2])>) -> Lies {
         let c = &*self.of;
         let seed = c.seed;
         let wave = |wide: f32, k: u32| noise::smooth(mul(p, 1. / wide), seed.wrapping_add(k), [0; 3]);
@@ -153,7 +168,7 @@ impl Cover {
         w = w.map(|x| x / sum);
         let mean = |i: usize| { let m = c.coats[i].mean; ([m[0] as f32, m[1] as f32, m[2] as f32], m[3] as f32, self.open[i], [0f32; 3]) };
         let read = |i: usize| if far { mean(i) } else { self.sides(i, p, w, foot) };
-        let (mut color, mut rough, open, mut lean) = read(0);
+        let (mut color, mut rough, open, mut lean) = match own { Some((uv, ways)) if !far => self.along(uv, ways, foot), _ => read(0) };
         // Beds, each its own shade, bent a little.
         if c.bands > 0. {
             let q = p[2] / c.band as f32 + a * 0.10 + b * 0.45;

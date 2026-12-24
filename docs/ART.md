@@ -813,6 +813,13 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
   joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
   which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
+- **Trees from words** (`world/tree.rs`). Every kind is the same growth (places that want light, each joined to the nearest wood)
+  with other numbers; `crown=` says where those places are and `leaf=` what hangs on them. A flat crown gets a few great limbs first, or
+  it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
+- **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
+  vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
+- **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
+- A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 
 ## Showing it
 

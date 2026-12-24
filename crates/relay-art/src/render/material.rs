@@ -164,6 +164,8 @@ pub struct Material {
     /// Thin cloth: how much of the light it stops goes on through it. Looked at from the side, more of it is in the way.
     pub over: f32,
     pub sheen: V3,
+    /// Each leaf is of its colour or so much of another, by a number of its own in the vertex colour.
+    pub other: Option<V3>,
     /// What worn edges and dirt show, painted by relay-art in the vertex colour.
     pub wear: Option<V3>,
     pub dirt: Option<V3>,
@@ -181,7 +183,7 @@ impl Default for Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
-            wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None,
+            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None,
         }
     }
 }
@@ -222,6 +224,9 @@ impl Material {
         if let Some(m) = &self.color_map {
             let c = m.at(uv, true);
             (0..3).for_each(|k| color[k] *= c[k]);
+        }
+        if let Some(o) = self.other {
+            (0..3).for_each(|k| color[k] *= 1. + (o[k] / self.color[k].max(1e-3) - 1.) * vertex[2]);
         }
         let (mut rough, mut metal) = (self.rough, self.metal);
         if let Some(m) = &self.orm_map {
@@ -282,7 +287,7 @@ impl Material {
     }
 
     pub fn needs_uv(&self) -> bool {
-        self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
+        self.cover.as_ref().is_some_and(|c| c.follows()) || self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
     }
 
     /// Light coloured `c` after `depth` metres inside.
@@ -363,6 +368,7 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.over = n(&x["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.).clamp(0., 1.);
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
+        if m["extras"]["relay"]["other"].is_array() { o.other = Some(three(&m["extras"]["relay"]["other"], [1.; 3])) }
         out.push(o);
     }
     out

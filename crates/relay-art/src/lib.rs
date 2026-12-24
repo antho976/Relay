@@ -112,6 +112,14 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         let (color, rough) = c.plain();
         stuffs.push(tex::stuff::Stuff { name: c.name.clone(), color: Some(color), rough: Some(rough), metal: Some(0.), span: c.span.clone(), ..Default::default() });
     }
+    // Leaves nothing is said of are leaves all the same.
+    for a in &recipe.assets {
+        for p in a.parts.iter().filter(|p| !a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))) {
+            let Some(like) = world::leafy(&p.shape) else { continue };
+            if stuffs.iter().any(|s| s.name == p.mat) || recipe.tiles.iter().any(|t| t.name.ends_with(&p.mat)) { continue }
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
+        }
+    }
     tex::stuff::settle(&mut recipe, stuffs).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {
