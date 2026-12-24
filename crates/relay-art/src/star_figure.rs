@@ -137,10 +137,12 @@ pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot
     }
 }
 
-/// The body human() made for a figure: what its paint is measured from.
-pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<crate::rig::human::build::HumanRecipe> {
+/// The body human() made for a figure: what its paint is measured from. And what hair it was given as strands: of
+/// which kind, its colour, and whether that is a head's.
+#[allow(clippy::type_complexity)]
+pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<(crate::rig::human::build::HumanRecipe, Vec<(String, relay_mesh::math::V3, bool)>)> {
     on(v, eval, |f, _| match &f.human {
-        Some(h) => Ok((**h).clone()),
+        Some(h) => Ok(((**h).clone(), f.grooms.iter().map(|g| (g.kind.clone(), g.look.color, g.style.is_scalp())).collect())),
         None => anyhow::bail!("body() paints a body that human() made: call it after {}.human(...). For another skin there is tex.like(\"skin\")", f.name),
     })
 }
@@ -168,7 +170,8 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
     // Cloth lies on the body, not on its hair.
-    r.human.iter_mut().for_each(|h| (h.hair, h.shapes) = (None, Vec::new()));
+    r.human.iter_mut().for_each(|h| (h.hair, h.shapes, h.bare_brow, h.bare_lid) = (None, Vec::new(), false, false));
+    r.grooms.clear();
     r.twist = None;
     r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
     Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
@@ -311,6 +314,20 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         on(this, eval, |f, _| match &mut f.human {
             Some(h) => { h.hair = Some(x); Ok(()) }
             None => anyhow::bail!("hair() grows on a human() body; on another, add() a solid"),
+        })?;
+        Ok(this)
+    }
+
+    /// Hair as strands, thousands of them: a head's by a style ("long", "bob", "ringlets", "braid"), or "brows", "lashes", "beard", "fur" on a material. All else has its style's usual.
+    fn groom<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("groom", crate::star_groom::N, 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| {
+            let g = crate::star_groom::groom(&b, heap, span)?;
+            if f.human.as_ref().is_some_and(|h| h.hair.is_some()) && g.style.is_scalp() && g.on.is_none() { anyhow::bail!("{} has hair() already, thick locks as solid mesh: groom() is instead of it", f.name) }
+            if let Some(h) = &mut f.human { h.bare_brow |= g.kind == "brows"; h.bare_lid |= g.kind == "lashes"; }
+            f.grooms.push(g);
+            Ok(())
         })?;
         Ok(this)
     }

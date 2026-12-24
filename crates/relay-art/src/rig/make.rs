@@ -289,6 +289,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     } else {
         meshes.first().filter(|_| grown).map(|m| Figure { skin: grow::soften(m, grow::held(&lumps, &m.positions), 3).into_iter().map(|w| hang_on(w, 4)).collect(), mesh: m.triangulate(), ..Default::default() })
     };
+    f.bare = under.as_ref().map(|u| Arc::new(Figure { mesh: u.mesh.clone(), skin: u.skin.clone(), mats: f.mats.clone(), ..Default::default() }));
     let mut hidden: Vec<f32> = Vec::new();
     let mut fine: Vec<(u32, String, Mesh)> = Vec::new();
     for c in &r.clothes {
@@ -484,6 +485,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
     }
+    if let Some(b) = f.bare.as_mut().filter(|b| b.mats.is_empty()) { Arc::make_mut(b).mats = mats.clone() }
     if !meshes.is_empty() {
         let done = r.done.clone().unwrap_or(Finish { ao: 0.1, sharp: 60., lods: Vec::new() });
         let plain = Done { collide: Collide::No, ao: done.ao, sharp: done.sharp, lods: Vec::new(), shatter: None, tris: None };

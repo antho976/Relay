@@ -489,6 +489,9 @@ pub struct FigureRecipe {
     /// Gloves made on its hands (`gloves()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gloves: Vec<GlovesRecipe>,
+    /// Hair as strands (`groom()`): grown on what is made, so nothing of it is in the body.
+    #[serde(skip)]
+    pub grooms: Vec<crate::groom::GroomRecipe>,
     pub faces: Vec<FaceShape>,
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,
