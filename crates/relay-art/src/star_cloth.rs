@@ -372,7 +372,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", 0.05, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", false)?, lapels: width("lapels", 0.08, 0.2)?, under: false };
         let some = |n: &str, usual: Option<f64>| -> anyhow::Result<Option<f64>> { Ok(match b.get(n) { None => usual, Some(_) => Some(fault(&b.what(n), b.f64(n, 0.)?, 0., 1.)?).filter(|x| *x > 0.) }) };
         // As far off and as coarse as on a person, cloth on a body under two thirds as tall would lie from its shin onto its foot.
-        let small = (tall(&b, eval)? * 1.5).min(1.);
+        let small = (tall(&b, eval).unwrap_or(1.) * 1.5).min(1.); // that there is no body is said after what is wrong here
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
             sleeve: fault("cloth.wear() `sleeve`", b.f64("sleeve", k.sleeve)?, 0., 1.)?,
