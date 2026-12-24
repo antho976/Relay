@@ -1,0 +1,82 @@
+//! Clothes as they are cut and worn over each other: how they fit, what a camera sees of what is under them, and what comes apart.
+
+use relay_art::cloth::{fallen, fall_of};
+use relay_art::engine::Engine;
+use relay_art::rig::look::{sides, Worn};
+use relay_art::rig::{hide, tear, Figure};
+use std::sync::Arc;
+
+const BODY: &str = "f = Figure('SK_One')\nf.human(masc=.3, height=1.75, tris=8000)\n";
+
+fn made(text: &str) -> Arc<Figure> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure
+}
+
+fn fault(text: &str) -> String {
+    let e = Engine::default();
+    e.recipe("t.star", text).and_then(|r| e.figures(None, &r, &[])).err().unwrap_or_else(|| panic!("should fail: {text}")).to_string()
+}
+
+/// How a garment fell, by itself.
+fn fell(wear: &str) -> relay_art::cloth::pattern::Pattern {
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{BODY}f.add({wear}, 'Cotton')\nf.done()")).unwrap_or_else(|e| panic!("{wear}: {e}"));
+    fallen(fall_of(&r.figures[0].parts[0].part.shape).expect("cloth"), &Default::default()).unwrap_or_else(|e| panic!("{wear}: {e}")).pattern.clone()
+}
+
+/// How wide a cuff is, and how far out its middle.
+fn cuff(p: &relay_art::cloth::pattern::Pattern) -> (f64, f64) {
+    let l: Vec<[f64; 3]> = p.lines.iter().filter(|l| l.0 == "cuff").flat_map(|l| &l.1).map(|v| p.at[*v as usize]).filter(|p| p[0] > 0.).collect();
+    let m: [f64; 3] = std::array::from_fn(|k| l.iter().map(|p| p[k]).sum::<f64>() / l.len() as f64);
+    (l.iter().map(|p| (0..3).map(|k| (p[k] - m[k]).powi(2)).sum::<f64>().sqrt()).sum::<f64>() / l.len() as f64, m[0])
+}
+
+#[test]
+fn a_word_says_how_it_is_cut_and_its_cuffs_stay_at_the_wrist() {
+    let (tight, baggy) = (fell("cloth.wear('shirt', on=f, step=.014, fit='tight')"), fell("cloth.wear('shirt', on=f, step=.014, fit='baggy')"));
+    let ((a, x), (b, y)) = (cuff(&tight), cuff(&baggy));
+    assert!(b > a + 0.015, "a baggy cuff is wider: {a:.3} and {b:.3} m");
+    // The cloth it has to spare lies in folds up the arm and not over the hand: the wrist is .55 out.
+    assert!((0.5..0.56).contains(&x) && (0.5..0.56).contains(&y), "{x:.3} {y:.3}");
+    assert!(fault(&format!("{BODY}f.add(cloth.wear('shirt', on=f, fit='lose'), 'Cotton')\nf.done()")).contains("loose"));
+    assert!(fault(&format!("{BODY}f.add(cloth.wear('skirt', on=f, fit='loose'), 'Cotton')\nf.done()")).contains("hangs by its own"));
+    assert!(fault(&format!("{BODY}f.add(cloth.wear('skirt', on=f, folds=2), 'Cotton')\nf.done()")).contains("hangs by its own"));
+}
+
+#[test]
+fn a_garment_lies_within_the_one_over_it() {
+    let f = made(&format!("{BODY}f.add(cloth.wear('shirt', on=f, step=.014, tris=9000), 'Linen')\nf.add(cloth.wear('trousers', on=f, step=.014, tris=9000), 'Denim')\nf.add(cloth.wear('coat', on=f, step=.016, tris=9000), 'Coat')\nf.done()"));
+    let w = Worn::new(&f).expect("it wears something");
+    let mats = f.mesh.u32s("mat").unwrap();
+    let seen: Vec<(f32, &str, [f32; 3])> = sides().iter().flat_map(|s| w.from(&f.mesh.positions, s).through).map(|p| (p.area * 1e4, f.mats[mats[p.worst as usize] as usize].as_str(), f.mesh.positions[f.mesh.face_verts(p.worst as usize)[0] as usize])).collect();
+    assert!(seen.iter().all(|a| a.0 < 1.), "nothing shows through what is over it as it is made: {seen:.2?} cm2");
+}
+
+#[test]
+fn what_comes_through_and_what_comes_apart_is_found_and_a_walk_does_neither() {
+    let f = made(&format!("{BODY}f.add(cloth.wear('shirt', on=f, step=.014, tris=9000), 'Cotton')\nf.done()\nf.clip('Walk', loop=True).walk(1.4)"));
+    let c = &f.clips[0];
+    let bad = |f: &Figure| (relay_art::rig::poke::pokes(f, c).iter().map(|p| p.cm2).fold(0., f32::max), tear::tears(f, c).iter().map(|t| t.cm2).fold(0., f32::max));
+    let (poke, torn) = bad(&f);
+    assert!(poke < 3. && torn < 6., "as it is worn: {poke} cm2 through, {torn} cm2 torn: {:?}", tear::tears(&f, c));
+    // A sleeve that lets go of its arm parts from what it is sewn to.
+    let mut g = (*f).clone();
+    let (worn, spine) = (f.mesh.u32s("worn").unwrap().to_vec(), f.joint("pelvis").unwrap() as u16);
+    let far: Vec<u32> = f.mesh.tris().zip(&worn).filter(|(_, w)| **w > 0).flat_map(|(t, _)| t).filter(|v| f.mesh.positions[*v as usize][0] > 0.3).collect();
+    far.iter().for_each(|v| { let mut h = [(0, 0.); 8]; h[0] = (spine, 1.); g.skin[*v as usize] = h });
+    let (_, torn) = bad(&g);
+    assert!(torn > 6., "a sleeve that stays behind: {torn} cm2 torn");
+}
+
+#[test]
+fn what_only_ever_comes_through_is_cut_away_and_what_shows_stays() {
+    let f = made(&format!("{BODY}f.add(cloth.wear('tshirt', on=f, step=.014, tris=9000), 'Cotton')\nf.done()\nf.clip('Walk', loop=True).walk(1.4)"));
+    // It has gone already.
+    assert!(hide::never(&f, &f.clips).len() < 40);
+    let (worn, tris): (Vec<u32>, Vec<[u32; 3]>) = (f.mesh.u32s("worn").unwrap().to_vec(), f.mesh.tris().collect());
+    // The bare arm under the sleeve and the neck over the collar are there.
+    let skin = |lo: [f32; 2], hi: [f32; 2]| tris.iter().zip(&worn).filter(|(t, w)| **w == 0 && { let p = f.mesh.positions[t[0] as usize]; p[0] > lo[0] && p[0] < hi[0] && p[2] > lo[1] && p[2] < hi[1] }).count();
+    assert!(skin([0.33, 0.9], [0.6, 1.3]) > 150 && skin([-0.1, 1.5], [0.1, 1.6]) > 40);
+}

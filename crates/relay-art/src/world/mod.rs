@@ -57,6 +57,7 @@ gate.done(collide="mesh")
 A valley, trees, painted rocks, a cottage, a ruin: crates/relay-art/recipes/world.star."##;
 
 pub mod bed;
+pub mod castle;
 pub mod course;
 pub mod gothic;
 pub mod kit;
@@ -82,6 +83,7 @@ pub enum Kind {
     Plant(plant::Plant),
     Kit(kit::Kit),
     Gothic(gothic::Gothic),
+    Castle(Box<castle::Castle>),
     Paving(paving::Paving),
     Ruin(ruin::Ruin),
     Prop(prop::Prop),
@@ -138,7 +140,7 @@ pub fn watery(s: &crate::recipe::Shape) -> Option<bool> {
 
 /// Whether a part is as large as the outdoors is.
 pub fn large(s: &crate::recipe::Shape) -> bool {
-    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.) || matches!(&g.what, Kind::Gothic(k) if k.size[2] > 20.) || matches!(&g.what, Kind::Ruin(r) if r.of.iter().any(large)))
+    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.) || matches!(&g.what, Kind::Gothic(k) if k.size[2] > 20.) || matches!(&g.what, Kind::Castle(k) if k.size[2].max(k.size[0]) > 20.) || matches!(&g.what, Kind::Ruin(r) if r.of.iter().any(large)))
 }
 
 /// How high a rock was asked to be.
@@ -175,6 +177,7 @@ pub fn grow(g: &Grown) -> Result<Mesh, String> {
         Kind::Plant(p) => plant::plant(p, g.part, g.level),
         Kind::Kit(k) => kit::kit(k, g.part, g.level),
         Kind::Gothic(k) => gothic::gothic(k, g.part, g.level),
+        Kind::Castle(k) => castle::castle_part(k, g.part, g.level),
         Kind::Paving(k) => paving::paving(k, g.part, g.level),
         Kind::Ruin(r) => ruin::ruin(r, g.part, g.level),
         Kind::Prop(p) => prop::prop(p, g.part, g.level),

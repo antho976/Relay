@@ -67,7 +67,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: 1 << 30, disk_cache: true }
+        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: crate::shelf::room(1 << 30, 8), disk_cache: true }
     }
 }
 
@@ -229,6 +229,13 @@ mod tests {
     #[test]
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     fn what_was_freed_goes_back_to_the_machine() {
+        // By a program of its own: what the other tests take meanwhile would count too.
+        if std::env::var_os("RELAY_ART_ALONE").is_none() {
+            let me = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "daemon::tests::what_was_freed_goes_back_to_the_machine"]).env("RELAY_ART_ALONE", "1").output().unwrap();
+            let said = String::from_utf8_lossy(&me.stdout);
+            assert!(me.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
         // Small enough to come from the heap, with every hundredth still in use, as after a build.
         let mut all: Vec<Option<Vec<u8>>> = (0..6000).map(|_| Some(vec![1u8; 60_000])).collect();
         let full = resident();

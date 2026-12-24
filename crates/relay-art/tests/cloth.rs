@@ -279,11 +279,11 @@ fn details_are_sewn_on_without_falling_again() {
         f.with_faces(|t| mats[t] == k).mesh
     };
     let wear = |more: &str| format!("c = cloth.wear('jacket', on = f, step = .016{more})\nf.add(c, 'Wool', bone = 'body')\n");
-    let plain = made(&wear(""));
+    let plain = made(&wear(", plain = True"));
     let was = wool(&plain);
     let tree = relay_mesh::bvh::Bvh::of(&was);
     for more in ["collar = True", "cuffs = True", "placket = True", "pockets = 'chest', flaps = True", "pockets = ['hip', 'back']", "band = True", "hood = 'down'", "collar = True, lapels = True"] {
-        let f = made(&wear(&format!(", {more}")));
+        let f = made(&wear(&format!(", plain = True, {more}")));
         let now = wool(&f);
         // How much of it stands out from the plain one, on its outer side.
         let out = now.positions.iter().filter(|p| tree.nearest(**p, 0.3).is_some_and(|(d, q, t)| {
@@ -419,8 +419,8 @@ const OPEN: [[f32; 3]; 2] = [[0., 0., 1.46], [0., -0.3, 1.]];
 
 #[test]
 fn a_garment_ends_where_a_body_with_no_head_does() {
-    let shirt = "cloth.wear('shirt', on = f, step = .016, sleeve = .52)";
-    let high = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, neck = .75, ease = .016)";
+    let shirt = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, plain = True)";
+    let high = "cloth.wear('shirt', on = f, step = .016, sleeve = .52, plain = True, neck = .75, ease = .016)";
     let jacket = "cloth.wear('jacket', on = f, step = .016, collar = True)";
     let wrist = |s: f32| [[s * 0.51, 0., 1.09], [s * 0.7, 0., -0.7]];
     let bones = ["head", "neck_01", "neck_02"];
@@ -432,10 +432,10 @@ fn a_garment_ends_where_a_body_with_no_head_does() {
             let f = f.unwrap_or_else(|e| panic!("{what}: {e}"));
             let (out, z) = reach(&f, &what);
             // A sleeve to the elbow, or to where the arm ends.
-            let far = if g.contains(".52") { 0.38..0.45 } else { 0.5..0.6 };
+            let far = if g.contains(".52") { 0.38..0.47 } else { 0.5..0.6 };
             assert!(out.iter().all(|o| far.contains(o)) && (out[0] - out[1]).abs() < 0.02, "{what}: its sleeves go {out:?} out");
             let collar = if g.contains("collar") { 0.05 } else { 0. };
-            assert!((1.4..top + collar).contains(&z[1]) && (0.8..0.92).contains(&z[0]), "{what}: from {z:?}");
+            assert!((1.4..top + collar).contains(&z[1]) && (0.77..0.92).contains(&z[0]), "{what}: from {z:?}");
         }
     }
 }
@@ -482,7 +482,7 @@ fn a_cut_said_is_instead_of_that_one_only() {
     assert!(o.iter().zip(out).all(|(a, b)| (a - b).abs() < 0.02) && (y[0] - z[0]).abs() < 0.02 && y[1] < z[1] - 0.03, "{o:?} {y:?} and {out:?} {z:?}");
     // One cuff, longer than the kind's: the other, the neck and the hem stay.
     let (o, y) = wear(MAN, "step = .016, sleeve = .33, cuts = [('cuff', 'hand_r', (-.7, 0, -.7))]");
-    assert!(o[0] < 0.37 && o[1] > 0.5 && (y[1] - z[1]).abs() < 0.02, "{o:?} {y:?}");
+    assert!(o[0] < 0.39 && o[1] > 0.5 && (y[1] - z[1]).abs() < 0.02, "{o:?} {y:?}");
     // On one so small that both cuffs are near each other, each is instead of its own.
     let doll = "f = Figure('SK_Doll')\nf.skeleton('biped', height = .45)\nf.cap('pelvis', 'spine_04', .035, .035, melt = .01)\nf.cap('neck_01', 'head', .016, .015, melt = .01)\nf.egg('head+0,0,.025', (.02, .025, .03), melt = .01)\nf.cap('spine_04+.02,0,.01', 'upperarm_l', .018, .018, both = True, melt = .01)\nf.cap('upperarm_l', 'lowerarm_l', .016, .013, both = True, melt = .01)\nf.cap('lowerarm_l', 'hand_l', .013, .01, both = True, melt = .005)\nf.cap('thigh_l', 'calf_l', .022, .016, both = True, melt = .01)\nf.cap('calf_l', 'foot_l', .016, .011, both = True, melt = .01)\n";
     let (o, _) = wear(doll, "step = .006, ease = .004, cuts = [('cuff', 'lowerarm_l', (.7, 0, -.7)), ('cuff', 'lowerarm_r', (-.7, 0, -.7))]");

@@ -306,6 +306,14 @@ impl<'a> Combing<'a> {
                     want = unit(add(want, [side * much, 0.2 * much, 0.]));
                 }
             }
+            if s.is_scalp() && self.r.on.is_none() && l[2] < -10. {
+                // On a shoulder it does not stay: it slides off before it or behind it, by which side of it it came down on.
+                let lies = ease(1.5 - u.d / (1.2 * cm)) * ease((u.up[2] - 0.12) / 0.4) * ease((-10. - l[2]) / 3.) * (1. - blown);
+                if lies > 0. {
+                    let fore = if u.up[1].abs() > 0.25 { u.up[1].signum() } else if r[1] < 2. + chance(self.r.seed, i, 23) { -1. } else { 1. };
+                    want = unit(add(want, mul(unit(flat([-0.45 * l[0].signum(), 1.3 * fore, -0.3], u.up)), 1.6 * lies)));
+                }
+            }
             if s.under > 0. && s.cut < 50. {
                 let left = l[2] - s.cut;
                 let t = s.under * ease(1. - left / 4.5);
