@@ -196,7 +196,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.lit(1.5, 1., 10);
             p.sky(Side::W, 1, "leaded", 90., [0.42, 0.60, 1.]);
             p.sky(Side::E, 0, "leaded", 60., [0.42, 0.60, 1.]);
-            let all = json!({"env": night, "tone": "agx", "exposure": 0.5, "bloom": 0.35, "size": [1600, 1000]});
+            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.5, "bloom": 0.35, "size": [1600, 1000]});
             p.done(vec![
                 ("Tavern", cam([0.55, 0.45, 1.62], [w * 0.60, d * 0.72, 1.02], 19.)),
                 ("Tavern_Hearth", cam([4.5, d - 3.3, 1.45], [2.2, d - 0.3, 0.95], 27.)),
@@ -238,7 +238,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.put("Papers", book, &[[a[0], a[1], ch[2], 78.]], 1024);
             p.lit(1., 0.55, 6);
             p.sky(Side::E, 0, "casement", 420., [0.92, 0.95, 1.]);
-            let all = json!({"env": day, "tone": "agx", "exposure": 0.15, "bloom": 0.25, "size": [1600, 1000]});
+            let all = json!({"background": "env", "env": day, "tone": "agx", "exposure": 0.15, "bloom": 0.25, "size": [1600, 1000]});
             p.done(vec![
                 ("Bedroom", cam([0.75, 0.35, 1.50], [w * 0.56, d * 0.80, 0.86], 20.)),
                 ("Bedroom_Bed", cam([c - 1.9, d - 2.7, 1.35], [c + 0.1, d - 0.7, 0.68], 32.)),
@@ -263,7 +263,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.put("Lantern", lantern, &[[w - 1.35, d - 1.35, 0.46, 70.]], 1024);
             p.lit(6., 1., 6);
             p.sky(Side::N, 0, "barred", 120., [0.60, 0.74, 1.]);
-            let all = json!({"env": night, "tone": "agx", "exposure": 0.8, "bloom": 0.35, "size": [1600, 1000], "haze": 0.05});
+            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.8, "bloom": 0.35, "size": [1600, 1000], "haze": 0.05});
             p.done(vec![
                 ("Cell", cam([w - 0.35, 0.40, 1.55], [w * 0.36, d * 0.78, 0.92], 19.)),
                 ("Cell_Bed", cam([2.3, d - 2.6, 1.15], [0.55, d - 0.9, 0.42], 28.)),
@@ -295,7 +295,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w / 2. - 0.2, d / 2. - 1.15, 0., 10.], [w / 2. + 1.05, d / 2. + 0.42, 0., 190.]], 1024);
             p.lit(1., 0.50, 14);
-            let all = json!({"env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000]});
+            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000]});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),
@@ -335,7 +335,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.hang("Picture", pic, &[(Side::W, 1.15)], 1.42, 1024);
             p.lit(1., 0.7, 8);
             for k in 0..2 { p.sky(Side::N, k, "sash", 300., [1., 0.80, 0.58]) }
-            let all = json!({"env": {"top": "#8f9bb0", "horizon": "#ffd9a8", "ground": "#6b5c4c", "power": 1.3}, "tone": "agx", "exposure": 0.5, "bloom": 0.30, "size": [1600, 1000], "haze": 0.03});
+            let all = json!({"background": "env", "env": {"top": "#8f9bb0", "horizon": "#ffd9a8", "ground": "#6b5c4c", "power": 1.3}, "tone": "agx", "exposure": 0.5, "bloom": 0.30, "size": [1600, 1000], "haze": 0.03});
             p.done(vec![
                 ("Office", cam([w - 0.40, 0.35, 1.60], [w * 0.36, d * 0.78, 0.94], 20.)),
                 ("Office_Desk", cam([x - 1.35, y - 1.45, 1.40], [x + 0.1, y + 0.1, 0.78], 30.)),
