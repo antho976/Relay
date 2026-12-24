@@ -2,8 +2,7 @@
 //! ground, scabbards that hang, and fasteners that sit where one thing lies on another.
 
 use relay_art::engine::Engine;
-use relay_art::rig::motion::globals;
-use relay_art::rig::Figure;
+use relay_art::rig::{globals, Figure};
 use relay_mesh::math::{dot, len, sub, V3};
 use relay_mesh::Mesh;
 use std::collections::BTreeSet;
@@ -52,7 +51,7 @@ fn lames_move_with_the_body_and_the_visor_turns() {
     // Something hangs over the thighs, and it goes out of the way of one that is lifted.
     assert!(!f.hung.is_empty() && !f.slides.is_empty(), "{} hung, {} slide", f.hung.len(), f.slides.len());
     let moved = |j: usize| len(sub(last[j].t, first[j].t)).max({ let (a, b) = (first[j].r, last[j].r); 1. - (0..4).map(|k| a[k] * b[k]).sum::<f32>().abs() });
-    let far = f.hung.iter().flat_map(|h| &h.leaves).map(|l| moved(l.joint)).fold(0f32, f32::max);
+    let far = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("tasset")).map(moved).fold(0f32, f32::max);
     assert!(far > 0.02, "the tassets stay where they were: {far}");
     bone(&f, "visor");
     // No bare fingers under a gauntlet, and nothing open but what straps close.
