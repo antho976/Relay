@@ -14,6 +14,7 @@ use crate::tex::{Kind, Maps, Out};
 use crate::service::{fail, inside, write_atomic, Service};
 use rayon::prelude::*;
 use relay_mesh::math::Xf;
+use relay_mesh::{Data, Domain};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -142,8 +143,28 @@ impl Reader<'_> {
         self.seen.borrow_mut().update(&o.built.key);
         let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
         let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
-        Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
+        let mut f = Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?;
+        if let Some(a) = recipe.assets.iter().find(|a| a.name == name) { called(&mut f, &o.built.finished, a) }
+        Ok(Arc::new(f))
     }
+}
+
+/// What each face of a painted asset was called in its recipe, for a camera that looks at the brass of it.
+fn called(f: &mut Figure, made: &Finished, a: &crate::recipe::AssetRecipe) {
+    let (Some(slot), Some(part)) = (made.mesh.u32s("mat"), made.mesh.u32s("part")) else { return };
+    if made.maps.is_none() || slot.len() != f.mesh.faces() { return }
+    // A file has its faces by material.
+    let mut order: Vec<usize> = (0..slot.len()).collect();
+    order.sort_by_key(|t| slot[*t]);
+    let near = |t: usize, o: usize| f.mesh.face_verts(t).iter().zip(made.mesh.face_verts(o)).all(|(p, q)| (0..3).all(|k| (f.mesh.positions[*p as usize][k] - made.mesh.positions[*q as usize][k]).abs() < 1e-3));
+    if !order.iter().enumerate().step_by((slot.len() / 64).max(1)).all(|(t, o)| near(t, *o)) { return }
+    let mut named: Vec<String> = Vec::new();
+    let of: Vec<u32> = order.iter().map(|o| {
+        let Some(p) = a.parts.get(part[*o] as usize) else { return u32::MAX };
+        named.iter().position(|n| *n == p.mat).unwrap_or_else(|| { named.push(p.mat.clone()); named.len() - 1 }) as u32
+    }).collect();
+    f.named = named;
+    f.mesh.set_layer("named", Domain::Face, Data::U32(Arc::new(of)));
 }
 
 /// An effect of a recipe by its name.
@@ -221,6 +242,45 @@ fn paired(with: &[u8], part: [f32; 4], print: &Print) -> Result<Print, String> {
         row[w + gap..].copy_from_slice(&print.px[y * w..(y + 1) * w]);
     });
     Ok(Print { size: [w * 2 + gap, h], px })
+}
+
+/// What a picture is of, read and in its place, for as many pictures as are wanted of it.
+struct Set<'a> {
+    reader: &'a Reader<'a>,
+    given: &'a [Given],
+    fx: &'a [FxAsk],
+    world: &'a dyn Fn() -> Result<Option<World>, Value>,
+    floor: Option<Material>,
+    fresh: bool,
+    /// What is broken in the bodies as they stand in it, looked for once.
+    broken: std::cell::OnceCell<Vec<String>>,
+}
+
+impl Set<'_> {
+    /// Of a strip or a film the clip's own findings tell.
+    fn broken(&self, ask: &Ask) -> &[String] {
+        if ask.sheet.is_some() || ask.video.is_some() { return &[] }
+        self.broken.get_or_init(|| self.given.iter().filter(|g| !g.beside && g.ask.seen).flat_map(|g| g.clip(ask).ok().map_or(Vec::new(), |c| crate::rig::broken::posed(&g.figure, c, g.ask.time))).collect())
+    }
+}
+
+/// Pictures side by side in rows, no larger in all than one is shown to an agent.
+fn together(all: &[Vec<u8>]) -> Result<(Vec<u8>, [usize; 2]), String> {
+    let cols = (1..=all.len()).find(|c| c * c >= all.len()).unwrap_or(1);
+    let wide = (SHOWN * 4 / 3) / cols;
+    let all: Vec<crate::review::cut::Plate> = all.iter().map(|b| crate::review::cut::Plate::read(b, wide)).collect::<Result<_, _>>()?;
+    let rows: Vec<&[crate::review::cut::Plate]> = all.chunks(cols).collect();
+    let high: Vec<usize> = rows.iter().map(|r| r.iter().map(|p| p.h).max().unwrap_or(0) + 4).collect();
+    let (w, h) = (cols * (wide + 4), high.iter().sum::<usize>());
+    let mut px = vec![90u8; w * h * 3];
+    let mut top = 0;
+    for (r, high) in rows.iter().zip(&high) {
+        for (i, p) in r.iter().enumerate() {
+            for y in 0..p.h { for x in 0..p.w.min(wide) { let at = ((top + y) * w + i * (wide + 4) + x) * 3; px[at..at + 3].copy_from_slice(&p.rgba[y * p.w + x][..3]) } }
+        }
+        top += high;
+    }
+    Ok((crate::video::png_rgb(&px, [w, h]), [w, h]))
 }
 
 impl Service {
@@ -334,6 +394,7 @@ impl Service {
                 }
             }
         }
+        if let Some(r) = &recipe { super::early::check(r, rel, &things.iter().map(|t| &t.0).collect::<Vec<_>>(), &ask).map_err(fail)? }
         let first = things.first().map_or_else(|| ask.of[0].of.clone(), |t| t.0.of.clone());
         type Dressed = (Arc<Figure>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
@@ -364,8 +425,22 @@ impl Service {
             if let Some(i) = own.iter().position(|u| !u) {
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
             }
-            given.push(Given { figure: figure.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many });
+            given.push(Given { figure: figure.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many, beside: false, carried: None });
         }
+        // What its clips have round them.
+        let mut round: Vec<Given> = Vec::new();
+        for (i, g) in given.iter().enumerate().filter(|(_, g)| g.ask.scene) {
+            if let Some(c) = g.clip(&ask).map_err(fail)? {
+                let rest: Vec<&Given> = given.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, g)| g).chain(&round).collect();
+                let more = super::around::round(g, c, &rest);
+                round.extend(more);
+            }
+        }
+        for g in &mut round {
+            dress(&mut g.mats, &ask.mats, &from, &mut used).map_err(fail)?;
+            g.mats = std::mem::take(&mut g.mats).into_iter().map(Material::ready).collect();
+        }
+        given.extend(round);
         if let Some(i) = used.iter().position(|u| !u) {
             return Err(fail(no_mat(&ask.mats[i].0, given.iter().flat_map(|g| &g.mats).map(|m| m.name.as_str()))));
         }
@@ -377,12 +452,12 @@ impl Service {
             let rest = if guessed.len() > 3 { format!(" and {} more", guessed.len() - 3) } else { String::new() };
             notes.push(format!("not painted, so drawn as their names sound: {}{rest}. As these are now: mats={{{}}}", guessed.iter().take(3).map(|(m, of)| format!("{} of {of}", m.name)).collect::<Vec<_>>().join(", "), guessed.iter().take(3).map(|(m, _)| format!("{:?}: {}", m.name, said(m))).collect::<Vec<_>>().join(", ")));
         }
-        let world = match &ask.env {
+        let world = || -> Result<Option<World>, Value> { Ok(match &ask.env {
             None => None,
             Some(WorldAsk::Even(c)) => Some(World::even(*c)),
             Some(WorldAsk::Sky(s)) => Some(s.world()),
             Some(WorldAsk::File { path, turn, power }) => Some(World::read(&reader.bytes(path).map_err(fail)?).map_err(|e| fail(format!("{path}: {e}")))?.turned(*turn, *power)),
-        };
+        }) };
         let floor = match &ask.floor {
             Floor::Solid { mat, .. } => Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &from).map_err(fail)?.ready()),
             _ => None,
@@ -392,6 +467,30 @@ impl Service {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
         }).as_str());
+        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, broken: Default::default() };
+        if ask.cameras.is_empty() { return self.taken(root, &set, &ask, name, notes) }
+        // One scene, from each of its cameras; and all of them side by side to look at.
+        let (mut all, mut views) = (Vec::new(), Vec::new());
+        let whole = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.png"));
+        for (n, view) in &ask.cameras {
+            let one = Ask { camera: view.clone(), cameras: Vec::new(), out: Some(beside(&whole, &format!(".{n}.png"))), ..ask.clone() };
+            let mut v = self.taken(root, &set, &one, format!("{name}.{n}"), Vec::new())?;
+            if let Some(p) = v["preview"].as_str() { views.push(std::fs::read(inside(root, p)?).map_err(|e| fail(format!("{p}: {e}")))?) }
+            if let Some(o) = v.as_object_mut() { ["preview", "tokens", "name"].iter().for_each(|k| { o.shift_remove(*k); }) }
+            v["camera"] = json!(n);
+            all.push(v);
+        }
+        let (sheet, size) = together(&views).map_err(fail)?;
+        let see = format!(".relay-art/views/{name}.render.png");
+        write_atomic(&inside(root, &see)?, &sheet).map_err(|e| fail(format!("{see}: {e}")))?;
+        let mut v = json!({"name": name, "pictures": all, "preview": see, "tokens": (size[0] * size[1]).div_ceil(750)});
+        if !notes.is_empty() { v["notes"] = json!(notes) }
+        Ok(v)
+    }
+
+    /// One picture, sheet or film of what is set up, written and told of.
+    fn taken(&self, root: &Path, set: &Set, ask: &Ask, name: String, notes: Vec<String>) -> Answer {
+        let Set { reader, given, fx, floor, fresh, .. } = set;
         // A look at a part does not take the whole picture's place.
         let name = if ask.part == super::ask::ALL { name } else { format!("{name}.crop") };
         let with = ask.beside.as_deref().map(|p| reader.bytes(p).map_err(fail)).transpose()?;
@@ -409,17 +508,18 @@ impl Service {
             given.iter().for_each(|g| h_twins(&mut h, &g.many));
             crate::cache::hex(h.finalize().as_bytes())
         };
-        if !fresh {
+        if !*fresh {
             let card = if ask.gpu { self.same(root, &kept, &key(super::gpu::CARD)) } else { None };
             if let Some(v) = card.or_else(|| self.same(root, &kept, &key("processor"))) {
                 return Ok(v);
             }
         }
 
-        let d = draw(&given, &fx, &ask, world, floor).map_err(fail)?;
+        let _now = crate::now::doing(reader.rel, format!("picture {name}"));
+        let d = draw(given, fx, ask, (set.world)()?, floor.clone()).map_err(fail)?;
         let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
-            return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
+            return self.filmed(root, &d, film, ask, (&name, &out, &kept, &key), notes);
         }
         let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), d.print.png(ask.deep))];
         let mut v = json!({"name": name, "path": out, "width": d.print.size[0], "height": d.print.size[1]});
@@ -451,7 +551,10 @@ impl Service {
         if let Some(mut s) = d.sheet {
             s["image"] = json!(Path::new(&out).file_name().and_then(|n| n.to_str()));
             files.push((beside(&out, ".json"), serde_json::to_string(&s).unwrap_or_default().into_bytes()));
+            let mut times: Vec<serde_json::Value> = Vec::new();
+            for t in s["cells"].as_array().into_iter().flatten().filter_map(|c| c.get("time")) { if !times.contains(t) { times.push(t.clone()) } }
             s.as_object_mut().map(|o| o.remove("cells"));
+            if times.len() > 1 { s["times"] = json!(times) }
             v["sheet"] = json!(files[files.len() - 1].0);
             v["cells"] = s;
         }
@@ -470,6 +573,7 @@ impl Service {
             all.extend(notes.into_iter().map(Value::from));
             v["notes"] = json!(all);
         }
+        if let Some(f) = v["findings"].as_array_mut() { f.extend(set.broken(ask).iter().map(|s| json!(s))) }
         for (p, b) in &files {
             write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
         }

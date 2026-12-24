@@ -1,7 +1,7 @@
 //! From what is asked for to a picture and what is to be said of it: things posed and put in
 //! their places, the camera fitted to them, lamps set round them, and one picture or a sheet drawn.
 
-use super::ask::{Ask, Back, Floor, ThingAsk};
+use super::ask::{Ask, Back, Floor, ThingAsk, Times};
 use super::crowd::Twin;
 use super::eye::Eye;
 use super::gpu;
@@ -33,6 +33,10 @@ pub struct Given {
     pub ask: ThingAsk,
     /// Where a recipe puts it, before the ask's own place.
     pub put: Xf,
+    /// Of a clip's scene: it is there, but the picture is not of it and is not fitted to it.
+    pub beside: bool,
+    /// Where a clip has it carried.
+    pub carried: Option<super::around::Carried>,
     /// Where it is many times, each before the ask's own place; empty: once.
     pub many: Arc<Vec<Twin>>,
 }
@@ -75,14 +79,14 @@ pub struct Drawn {
 }
 
 impl Given {
-    fn clip<'a>(&'a self, ask: &'a Ask) -> Result<Option<&'a crate::rig::Clip>, String> {
+    pub(super) fn clip<'a>(&'a self, ask: &'a Ask) -> Result<Option<&'a crate::rig::Clip>, String> {
         let sheet = ask.sheet.as_ref();
         let whole = sheet.and_then(|s| s.clip.as_deref()).or(ask.video.as_ref().and_then(|v| v.clip.as_deref()));
         match (&self.ask.clip, whole) {
             (Some(c), _) => self.figure.need(Some(c)).map(Some),
             // A sheet's clip moves all that have it; what has none stands still.
             (None, Some(c)) => Ok(self.figure.clip(c)),
-            (None, None) if sheet.is_some_and(|s| s.frames > 1) && !self.figure.clips.is_empty() => self.figure.need(None).map(Some),
+            (None, None) if sheet.is_some_and(|s| s.frames > 1 || !matches!(s.times, Times::Even)) && !self.figure.clips.is_empty() => self.figure.need(None).map(Some),
             // A film of one that moves shows it moving, unless it is only turned round.
             (None, None) if ask.video.as_ref().is_some_and(|v| v.turn.is_none()) && !self.figure.clips.is_empty() => self.figure.need(None).map(Some),
             _ => Ok(None),
@@ -126,7 +130,12 @@ impl Given {
 
     /// Whether it goes about by itself, as a whole.
     fn goes(&self) -> bool {
-        self.ask.speed != [0.; 3] || self.ask.spin != [0.; 3]
+        self.ask.speed != [0.; 3] || self.ask.spin != [0.; 3] || self.carried.is_some()
+    }
+
+    /// Where it stands before anything moves.
+    pub(super) fn stands(&self) -> Xf {
+        self.place(&Cell { turn: 0., frame: 0, time: 0., rate: 0., off: 0. })
     }
 
     fn place(&self, cell: &Cell) -> Xf {
@@ -136,7 +145,7 @@ impl Given {
             let spin = Trs { r: crate::rig::math::axis(self.ask.spin, len(self.ask.spin).to_radians() * t), ..Trs::HERE };
             at = Xf::translate(d(mul(self.ask.speed, t))).then_after(&at).then_after(&spin.xf());
         }
-        Xf::rotate(2, cell.turn as f64).then_after(&at).then_after(&Xf::scale([self.ask.scale as f64; 3])).then_after(&self.put)
+        Xf::rotate(2, cell.turn as f64).then_after(&at).then_after(&Xf::scale([self.ask.scale as f64; 3])).then_after(&self.put).then_after(&self.carried.as_ref().map_or(Xf::IDENTITY, |c| c.place(t)))
     }
 }
 
@@ -473,8 +482,11 @@ fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: 
         }
         all.push(&g.figure.name);
         all.extend(g.mats.iter().map(|m| m.name.as_str()));
+        all.extend(g.figure.named.iter().chain(&g.figure.parts).filter(|n| !n.is_empty()).map(String::as_str));
         all.extend(g.figure.joints.iter().map(|j| j.name.as_str()));
     }
+    let mut said = std::collections::HashSet::new();
+    all.retain(|n| said.insert(*n));
     Err(match crate::starlib::nearest(name, &all) {
         Some(n) => format!("nothing in the picture is named {name:?}; did you mean {n:?}?"),
         None => format!("nothing in the picture is named {name:?}; a thing, a material or a bone is, or say a place [x, y, z]: {}", all.iter().take(30).copied().collect::<Vec<_>>().join(", ")),
@@ -533,6 +545,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         Ok((0..n).map(|i| Cell { turn: turn * i as f32 / n as f32, frame: i as u32, time: i as f32 / v.fps, rate: turn / n as f32 * v.fps, off: 0. }).collect())
     }).transpose()?;
     // How long a picture is there for: between two of a film or a clip, else as in the cinema.
+    let mut frames = 1;
     let mut frame = ask.video.as_ref().map_or(1. / 24., |v| 1. / v.fps);
     let cells: Vec<Cell> = match &ask.sheet {
         _ if film.is_some() => film.unwrap_or_default(),
@@ -543,21 +556,32 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 let has: Vec<&str> = given.iter().flat_map(|g| &g.figure.clips).map(|c| c.name.as_str()).collect();
                 return Err(if has.is_empty() { format!("sheet has clip {c:?}, and nothing in the picture has clips") } else { format!("no clip named {c}; there are {}", has.join(", ")) });
             }
-            if s.frames > 1 && lead.is_none() {
+            if (s.frames > 1 || !matches!(s.times, Times::Even)) && lead.is_none() {
                 return Err("sheet has frames, and nothing in the picture has a clip".into());
             }
+            let some = match (&s.times, lead) {
+                (Times::These(t), _) => t.clone(),
+                (Times::Moments, Some(c)) => given.iter().zip(&clips).find(|(_, k)| k.is_some()).map(|(g, _)| crate::rig::watch::moments(&g.figure, c, s.frames as usize)).unwrap_or_default(),
+                _ => Vec::new(),
+            };
             // The last frame of one that goes round is its first: it is not drawn twice.
             let (long, parts) = lead.map_or((0., 1.), |c| (c.length(), if c.round_again() { s.frames as f32 } else { (s.frames - 1).max(1) as f32 }));
-            if s.frames > 1 && long > 0. {
+            if s.frames > 1 && long > 0. && some.is_empty() {
                 frame = long / parts;
             }
-            s.turns.iter().flat_map(|t| (0..s.frames).map(move |f| Cell { turn: *t, frame: f, time: long * f as f32 / parts, rate: 0., off: 0. })).collect()
+            frames = if some.is_empty() { s.frames } else { some.len() as u32 };
+            if !some.is_empty() {
+                if let Some(t) = some.iter().find(|t| **t > long + 1e-3) { return Err(format!("sheet has a picture at {t} s, and {} is {long:.2} s long", lead.map_or("the clip", |c| &c.name))) }
+                s.turns.iter().flat_map(|t| some.iter().enumerate().map(move |(f, at)| Cell { turn: *t, frame: f as u32, time: *at, rate: 0., off: 0. })).collect()
+            } else {
+                s.turns.iter().flat_map(|t| (0..s.frames).map(move |f| Cell { turn: *t, frame: f, time: long * f as f32 / parts, rate: 0., off: 0. })).collect()
+            }
         }
     };
 
     // Everything that is ever in the picture fits it, and all of a sheet is drawn at one scale.
     let points: Vec<V3> = cells.par_iter().flat_map_iter(|c| {
-        given.iter().zip(&clips).filter(|(g, _)| g.ask.seen).flat_map(|(g, clip)| {
+        given.iter().zip(&clips).filter(|(g, _)| g.ask.seen && !g.beside).flat_map(|(g, clip)| {
             let (m, xf) = (g.mesh(*clip, c), g.place(c));
             if !g.many.is_empty() { return spread(&m, &xf, &g.many) }
             // Only what faces are made of: a stray point is not seen.
@@ -673,7 +697,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             }).transpose()).collect::<Result<Vec<_>, String>>()?;
             let ring = &rings[many / 2];
             let moments: Vec<Vec<Thing>> = (0..many).map(|k| {
-                let mut things: Vec<Thing> = given.iter().zip(there.meshes.iter().zip(&there.places)).map(|(g, (m, p))| Thing { mesh: &m[k.min(m.len() - 1)], mats: &g.mats, xf: p[k.min(p.len() - 1)], seen: g.ask.seen, subject: true, many: &g.many }).collect();
+                let mut things: Vec<Thing> = given.iter().zip(there.meshes.iter().zip(&there.places)).map(|(g, (m, p))| Thing { mesh: &m[k.min(m.len() - 1)], mats: &g.mats, xf: p[k.min(p.len() - 1)], seen: g.ask.seen, subject: !g.beside, many: &g.many }).collect();
                 if let Some((m, mats)) = &paper {
                     things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false, many: &[] });
                 }
@@ -807,7 +831,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     };
     // A row a way round, its frames along it; ways alone in rows about as many as they are long.
     let (n, [w, h], gap) = (cells.len(), ask.size.map(|s| s as usize), s.gap as usize);
-    let cols = s.cols.unwrap_or(if s.frames > 1 { s.frames } else if n <= 16 && n * w <= 4096 { n as u32 } else { (n as f32).sqrt().ceil() as u32 }).min(n as u32) as usize;
+    let cols = s.cols.unwrap_or(if frames > 1 { frames } else if n <= 16 && n * w <= 4096 { n as u32 } else { (n as f32).sqrt().ceil() as u32 }).min(n as u32) as usize;
     let whole = [cols * (w + gap) - gap, n.div_ceil(cols) * (h + gap) - gap];
     if whole.iter().any(|x| *x > 16384) || whole[0] * whole[1] > 80_000_000 {
         return Err(format!("the sheet would be {} by {} pixels; 16384 a side and 80 million in all is the most: a smaller size, fewer frames or other cols", whole[0], whole[1]));
@@ -832,14 +856,14 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         told.push(v);
     }
     let pivot = eye.see([0.; 3]);
-    let mut v = json!({"size": whole, "cell": [w, h], "pivot": [round(pivot[0] * w as f32, 10.), round(pivot[1] * h as f32, 10.)], "turns": s.turns.len(), "frames": s.frames, "cells": told});
+    let mut v = json!({"size": whole, "cell": [w, h], "pivot": [round(pivot[0] * w as f32, 10.), round(pivot[1] * h as f32, 10.)], "turns": s.turns.len(), "frames": frames, "cells": told});
     if eye.flat {
         v["pixels_per_metre"] = json!(round(w as f32 / (2. * eye.half[0]), 100.));
     }
     if let Some(c) = lead {
         (v["clip"], v["loop"]) = (json!(c.name), json!(c.round_again()));
         let parts = if c.round_again() { s.frames } else { s.frames.saturating_sub(1) };
-        if c.length() > 0. && parts > 0 {
+        if c.length() > 0. && parts > 0 && matches!(s.times, Times::Even) {
             v["fps"] = json!(round(parts as f32 / c.length(), 100.));
         }
     }
@@ -989,7 +1013,8 @@ impl Said {
         if self.seen <= 0. {
             find.push("the subject is not in the picture: leave out camera from and to, and it is fitted".into());
         } else {
-            if !cut.is_empty() && !(self.alone && part(self.blown) > 25.) {
+            // What is looked at closely is not all of the subject.
+            if !cut.is_empty() && !(ask.camera.on.is_some() || cut.len() == 4 || self.alone && part(self.blown) > 25.) {
                 find.push(format!("the subject is cut by the {} of the picture: a smaller camera fill, or leave out from, to and across", cut.join(" and ")));
             } else if coverage < 4. {
                 find.push(format!("the subject is {coverage:.1}% of the picture: a longer lens, a larger fill, or a size nearer its shape"));

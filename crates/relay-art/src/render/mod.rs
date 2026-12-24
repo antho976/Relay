@@ -2,6 +2,7 @@
 //! promo pictures. [`ask`] is what one is asked for with, [`scene`] what is in it, [`trace`] a path
 //! of light through that, [`shoot`] a picture from many, and [`draw`] puts it all together.
 
+pub mod around;
 pub mod ask;
 pub mod calls;
 pub mod cover;
@@ -9,6 +10,7 @@ pub mod crowd;
 pub mod far;
 pub mod sky;
 pub mod draw;
+mod early;
 pub mod exr;
 pub mod eye;
 pub mod flame;

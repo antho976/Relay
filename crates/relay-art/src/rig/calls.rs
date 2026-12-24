@@ -253,9 +253,14 @@ impl Service {
         std::fs::create_dir_all(&room).map_err(|e| fail(format!("{}: {e}", room.display())))?;
         let e = crate::video::encode(&film, false, &room);
         let (small, size) = crate::video::strip(&film, 8, 1024);
-        let (path, see) = (format!("{stem}{}", if e.end == ".png" { ".film.png" } else { e.end }), format!("{stem}.png"));
+        let (mut path, see) = (format!("{stem}{}", if e.end == ".png" { ".film.png" } else { e.end }), format!("{stem}.png"));
         for (p, b) in [(&path, &e.bytes), (&see, &crate::video::png_rgb(&small, size))] {
             write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
+        }
+        if let Some(out) = s(req, "out") {
+            if !out.ends_with(&path[path.len() - 4..]) { return Err(fail(format!("out is a {} file here, not {out}{}", &path[path.len() - 4..], e.note.as_ref().map_or(String::new(), |n| format!(": {n}"))))) }
+            write_atomic(&inside(root, out)?, &e.bytes).map_err(|e| fail(format!("{out}: {e}")))?;
+            path = out.to_string();
         }
         let mut v = json!({"figure": f.name, "clip": what, "video": path, "path": see, "frames": n, "fps": (fps * 100.).round() / 100., "seconds": end, "width": size[0], "height": size[1], "tokens": (size[0] * size[1]).div_ceil(750)});
         if let Some(n) = e.note {
@@ -264,9 +269,13 @@ impl Service {
         Ok(v)
     }
 
-    fn shown(&self, root: &Path, name: &str, what: &str, sheet: &view::Sheet, _req: &Value) -> Answer {
+    fn shown(&self, root: &Path, name: &str, what: &str, sheet: &view::Sheet, req: &Value) -> Answer {
         let plain = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect::<String>();
-        let rel = format!(".relay-art/views/{}.{}.png", plain(name), plain(what));
+        let rel = match s(req, "out") {
+            Some(o) if !o.to_lowercase().ends_with(".png") => return Err(fail(format!("out is a .png inside the worktree, not {o}; an .mp4 with video=true"))),
+            Some(o) => o.to_string(),
+            None => format!(".relay-art/views/{}.{}.png", plain(name), plain(what)),
+        };
         write_atomic(&inside(root, &rel)?, &view::png(sheet)).map_err(|e| fail(format!("{rel}: {e}")))?;
         Ok(json!({"figure": name, "clip": what, "path": rel, "width": sheet.width, "height": sheet.height, "tokens": view::tokens(sheet)}))
     }

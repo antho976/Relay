@@ -721,6 +721,11 @@ To look at one place, `crop=[left, top, wide, high]` draws that part alone, `zoo
 vignette it has in the whole picture (glow from what shines outside it is missing); a part of a 780 by 1310 picture of a whole character takes
 under 3 s. `beside="refs/hero.png"` shows the same part of a reference at its left, which is how likeness is checked one detail at a time.
 
+`camera=[{"name": "whole", ..}, {"name": "face", "on": "head"}]` takes a picture from each, `<name>.face.png`, of one scene built once. A
+sheet's `times` are the seconds of its frames, or `"moments"`: the start and end of the clip, what its acts and feet say of note, then the poses
+least like those already there (`watch::moments`). What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
+thing itself is in the picture at that place (`render/around.rs`); `"scene": False` beside `of` leaves it out.
+
 Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
 `.relay-art/views/`. The answer has the noise left, how much of the picture the subject covers, how
 much of it is burnt out or black, and `findings` that say what to change, so an agent can tell from
