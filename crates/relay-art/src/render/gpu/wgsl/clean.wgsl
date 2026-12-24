@@ -11,7 +11,7 @@ struct Sum {
     air: vec3f, veil: f32,
     clear: f32, subject: f32, shade: vec2f,
     shades: vec3f, n: u32,
-    dull: f32, rest: array<u32, 3>,
+    dull: f32, rest: u32, hair: vec2f,
 }
 @group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
 /// The way a pixel faces, and how much of it is clear.
@@ -60,8 +60,22 @@ fn apart(i: u32, j: u32) -> f32 {
     let w = ways[i] - ways[j];
     let c = tint[i].xyz - tint[j].xyz;
     let d = max(vec3f(dot(c, c), dot(w.xyz, w.xyz), w.w * w.w) - u, vec3f(0.));
-    return d.y * 24. + d.x * 60. + d.z * 60.;
+    // Hair is not like what it hangs before, nor like hair that crosses it.
+    let h = hair_at(i) - hair_at(j);
+    return d.y * 24. + d.x * 60. + d.z * 60. + dot(h, h) * 4.;
 }
+
+fn hair_at(i: u32) -> vec2f { return sums[i].hair / f32(max(sums[i].n, 1u)); }
+/// The way hair goes at a pixel that is mostly hair of one way; none is no way at all.
+fn strand_of(i: u32) -> vec2f {
+    let a = hair_at(i);
+    let all = length(a);
+    if all <= 0.35 { return vec2f(0.); }
+    let q = sqrt(max(vec2f(1. + a.x / all, 1. - a.x / all) / 2., vec2f(0.)));
+    return vec2f(q.x, select(q.y, -q.y, a.y < 0.));
+}
+/// How far off the pixel is that is so many further on along a hair.
+fn on_(way: vec2f, by: i32) -> vec2i { return vec2i(floor(way * f32(by) + 0.5)); }
 
 fn base(i: u32) -> vec3f { return max(tint[i].xyz, vec3f(0.)) + 0.02; }
 /// How bright light is once the colour is back in it.
@@ -145,9 +159,12 @@ fn over(@builtin(global_invocation_id) id: vec3u) {
     var first = -1.;
     var second = -1.;
     var n = 0u;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let j = beside(a.q, vec2i(x, y));
+    // A hair is as bright as itself further on, not as the next one.
+    let way = strand_of(a.px);
+    let comb = any(way != vec2f(0.));
+    for (var y = select(-1, 0, comb); y <= select(1, 0, comb); y++) {
+        for (var x = select(-1, -4, comb); x <= select(1, 4, comb); x++) {
+            let j = beside(a.q, select(vec2i(x, y), on_(way, x), comb));
             if j == NONE || (x == 0 && y == 0) { continue; }
             let q = bright(light[j].xyz, b);
             if q > first { second = first; first = q; } else { second = max(second, q); }
@@ -199,7 +216,7 @@ fn work_at(i: u32) -> u32 { return S.size.x * S.band_rows + i * 2u; }
 fn graven_at(a: At) -> vec3f {
     let i = a.px;
     // Not on an edge against nothing: how much light is there goes by how much of the thing is.
-    if ways[i].w > 0.01 { return vec3f(0.); }
+    if ways[i].w > 0.01 || any(strand_of(i) != vec2f(0.)) { return vec3f(0.); }
     let own = leans(i);
     let bright_ = light[i].xyz;
     let dim_ = lum(bright_) + 1e-6;
@@ -312,11 +329,15 @@ fn level(@builtin(global_invocation_id) id: vec3u) {
     var all_ = 0.;
     var dark = vec2f(0.);
     var darks = 0.;
-    for (var y = -2; y <= 2; y++) {
+    // Of hair only the pixels along it (shoot.rs, `Film::along`).
+    let way = strand_of(i);
+    let comb = any(way != vec2f(0.));
+    if comb && C.mode > 8u { light2[i] = light[i]; dim2[i] = own; return; }
+    for (var y = select(-2, 0, comb); y <= select(2, 0, comb); y++) {
         for (var x = -2; x <= 2; x++) {
-            let j = beside(a.q, vec2i(x, y) * i32(C.mode));
+            let j = beside(a.q, select(vec2i(x, y) * i32(C.mode), on_(way, x * i32(C.mode)), comb));
             if j == NONE { continue; }
-            let k0 = BELL[abs(x)] * BELL[abs(y)];
+            let k0 = BELL[abs(x)] * select(BELL[abs(y)], 1., comb);
             let o = dim[j];
             let theirs = told[j];
             if own.w > 0. && o.w > 0. {

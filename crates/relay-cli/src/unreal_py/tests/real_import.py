@@ -28,13 +28,22 @@ def check(cond, what):
     write()
 
 
+def parts():
+    """What the tool sends, in its own order, as unreal_art.rs has it: a part added there is tried here too."""
+    with open(os.path.join(SRC, "..", "unreal_art.rs")) as rust:
+        line = next(l for l in rust if l.startswith("const PY_IMPORT_ART"))
+    own = [(piece.split("/")[-1],) for piece in line.split('"') if piece.endswith(".py")]
+    assert len(own) > 5 and own[-1] == ("import_art.py",), own
+    return [("common.py",), ("..", "rig_frame.py")] + own
+
+
 def run(step, **more):
     with open(os.path.join(STEPS, step, "plan.json")) as plan:
         plan = json.load(plan)
     for own, source in plan["step"]:
         shutil.copyfile(own, source)
     plan.update(more)
-    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("art_grain.py",), ("art_fx_looks.py",), ("art_fx.py",), ("import_art.py",))))
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in parts()))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(compile(code, "import_art.py", "exec"), words)
@@ -124,10 +133,10 @@ def tests():
     wider = run("wider_door")
     check(wider["ok"] and wider.get("renewed", [])[:1] == ["SM_Door"] and wider["checked"]["SM_Door"]["collision"] == 1, "and again, in its new size")
 
-    # Veil, glass, wax, lacquer, velvet, leaf and ember: each has a parent that compiles and is shaded so.
+    # Veil, glass, wax, lacquer, velvet, leaf, ember and hair: each has a parent that compiles and is shaded so.
     lamp = run("lamp")
     check(lamp["ok"] and not lamp.get("wrong"), "materials that are more than a surface compile: %s" % lamp.get("wrong"))
-    for slot, model in (("Veil", "MSM_TWO_SIDED_FOLIAGE"), ("Glass", "MSM_THIN_TRANSLUCENT"), ("Wax", "MSM_SUBSURFACE_PROFILE"), ("Lacquer", "MSM_CLEAR_COAT"), ("Velvet", "MSM_DEFAULT_LIT"), ("Leaf", "MSM_TWO_SIDED_FOLIAGE")):
+    for slot, model in (("Veil", "MSM_TWO_SIDED_FOLIAGE"), ("Glass", "MSM_THIN_TRANSLUCENT"), ("Wax", "MSM_SUBSURFACE_PROFILE"), ("Lacquer", "MSM_CLEAR_COAT"), ("Velvet", "MSM_DEFAULT_LIT"), ("Leaf", "MSM_TWO_SIDED_FOLIAGE"), ("Hair", "MSM_HAIR")):
         parent = unreal.load_asset("/Game/Lamp/MI_" + slot).get_editor_property("parent")
         check(parent.get_editor_property("shading_model") == getattr(unreal.MaterialShadingModel, model), "%s is of %s" % (slot, model))
     check(unreal.load_asset("/Game/Lamp/MI_Wax").get_editor_property("subsurface_profile") is not None and "new" not in run("lamp"), "wax has its profile, and the same file again changes nothing")

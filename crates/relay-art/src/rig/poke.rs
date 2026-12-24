@@ -17,6 +17,9 @@ const THIN: f32 = 0.002;
 /// Cloth that swings is behind what it was over when it is this near under it, facing as it does: a
 /// skirt that a knee came right through hangs further in than a thread.
 const BEHIND: f32 = 0.12;
+/// Less of it than this, square centimetres, nobody sees: of a garment through another, which has a colour of its own, and
+/// of skin, of which there is some beside every edge.
+const SEEN: [f32; 2] = [0.8, 1.6];
 /// Poses of a clip that are looked at.
 const TIMES: usize = 16;
 /// Marks a material as one of [`Figure::named`], not of `mats`.
@@ -69,7 +72,6 @@ pub(super) struct Outer {
     tris: Vec<[u32; 3]>,
     /// Whether each has a side on the garment's edge.
     rim: Vec<bool>,
-    mat: (u32, u32),
     /// It swings: what is over a point is another part of it at each moment.
     swings: bool,
     pub covered: Vec<Covered>,
@@ -118,6 +120,8 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
             // What is under it: the body and what was put on before, its outer side only.
             // A cape or a ponytail hangs over it whatever the order they were added in.
             if worn[t] / 2 >= k || worn[t] % 2 == 1 || (worn[t] == 0 && swing.is_some_and(|s| s[t] > 0)) { return None }
+            // What a hand holds is not under its glove.
+            if worn[t] == 0 && stiff.get(&of(t).0).is_some_and(|s| s.0.is_some_and(|b| super::moved::plain(&f.joints[b as usize].name).starts_with("grip"))) { return None }
             let v = tris[t];
             let [a, b, c] = v.map(|v| at[v as usize]);
             let n = cross(sub(b, a), sub(c, a));
@@ -135,7 +139,7 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
         let mut under: std::collections::HashMap<u32, f32> = std::collections::HashMap::new();
         covered.iter().for_each(|c| *under.entry(c.mat.0).or_default() += c.area);
         covered.retain(|c| stiff.get(&c.mat.0).is_none_or(|(bone, all)| bone.is_none() || under[&c.mat.0] > all * 0.35));
-        Some(Outer { worn: k, tris: own, rim, mat: of(first), swings, covered })
+        Some(Outer { worn: k, tris: own, rim, swings, covered })
     }).filter(|o| !o.covered.is_empty()).collect()
 }
 
@@ -226,39 +230,44 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     left.into_iter().filter(|x| x.1).map(|x| x.0).collect()
 }
 
-/// What came through each garment in a clip, worst first.
+/// What came through each garment in a clip, as one sees it ([`super::look`]), worst first.
 pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
     let mut out = stiff(f, c);
-    let outers = outers(f);
-    if outers.is_empty() || c.frames.is_empty() {
-        return out;
-    }
-    let step = c.frames.len().div_ceil(TIMES).max(1);
-    let poses: Vec<(usize, Vec<V3>)> = (0..c.frames.len()).step_by(step).map(|i| (i, f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m)))).collect();
-    let rest = &f.mesh.positions;
-    let k = size(f);
-    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
-    let whole: Vec<std::sync::OnceLock<Bvh>> = poses.iter().map(|_| Default::default()).collect();
-    for o in &outers {
-        let deep: Vec<(usize, Vec<f32>)> = poses.par_iter().zip(&whole).map(|((i, at), whole)| {
-            let mut d = through(o, rest, at, k);
-            if d.iter().any(|d| *d > 0.) { seen(o, &mut d, at, whole.get_or_init(|| Bvh::new(tris.iter().map(|t| t.map(|v| at[v as usize])).collect())), k) }
-            (*i, d)
-        }).collect();
-        let mut mats: Vec<(u32, u32)> = o.covered.iter().map(|c| c.mat).collect();
-        mats.sort_unstable();
-        mats.dedup();
-        for m in mats {
-            let of = |d: &[f32]| o.covered.iter().zip(d).enumerate().filter(|(_, (c, d))| c.mat == m && **d > 0.).fold((0f32, 0f32, 0usize), |(area, deep, at), (i, (c, d))| (area + c.area, deep.max(*d), if *d > deep { i } else { at }));
-            let all: Vec<(usize, (f32, f32, usize))> = deep.iter().map(|(i, d)| (*i, of(d))).collect();
-            let Some((i, (area, _, _))) = all.iter().max_by(|a, b| a.1.0.total_cmp(&b.1.0)).copied().filter(|a| a.1.0 > 0.) else { continue };
-            let (_, (_, mm, at)) = all.iter().max_by(|a, b| a.1.1.total_cmp(&b.1.1)).copied().unwrap_or_default();
-            let c0 = &o.covered[at];
-            let v = c0.v[0] as usize;
-            // By the material the recipe gave it: a painted figure has one for all.
-            let name = |(part, mat): (u32, u32)| f.parts.get(part as usize).filter(|n| !n.is_empty()).or(if mat & NAMED != 0 { f.named.get((mat & !NAMED) as usize) } else { f.mats.get(mat as usize) }).cloned().unwrap_or_default();
-            out.push(Poke { garment: name(o.mat), through: name(m), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: rest[v].map(|x| (x * 100.).round() / 100.) });
+    let Some(w) = super::look::Worn::new(f).filter(|_| !c.frames.is_empty()) else { return out };
+    let (Some(mats), Some(worn)) = (f.mesh.u32s("mat"), f.mesh.u32s("worn")) else { return out };
+    let (sides, part) = (super::look::sides(), f.mesh.u32s("part"));
+    // A painted figure has one material for all: the body's own are kept beside it.
+    let named = f.mesh.u32s("named").filter(|_| !f.named.is_empty());
+    let of = |t: usize| (part.map_or(0, |p| p[t]), named.map_or(mats[t], |n| n[t] | NAMED));
+    let name = |(part, mat): (u32, u32)| f.parts.get(part as usize).filter(|n| !n.is_empty()).or(if mat & NAMED != 0 { f.named.get((mat & !NAMED) as usize) } else { f.mats.get(mat as usize) }).cloned().unwrap_or_default();
+    type Pair = (u32, (u32, u32));
+    type Most = std::collections::BTreeMap<Pair, (f32, f32, u32)>;
+    // For each pose, garment and what came through it, the side one sees most of it from.
+    let seen: Vec<(usize, Most)> = (0..c.frames.len()).step_by(c.frames.len().div_ceil(TIMES).max(1)).collect::<Vec<_>>().into_par_iter().map(|i| {
+        let at = f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m));
+        let mut most = std::collections::BTreeMap::new();
+        for s in &sides {
+            let mut here = Most::new();
+            for p in w.from(&at, s).through {
+                let e = here.entry((p.garment, of(p.worst as usize))).or_insert((0., 0., p.worst));
+                e.0 += p.area;
+                if p.deep > e.1 { (e.1, e.2) = (p.deep, p.worst) }
+            }
+            for (k, x) in here { most.entry(k).and_modify(|o: &mut (f32, f32, u32)| if x.0 > o.0 { *o = x }).or_insert(x); }
         }
+        (i, most)
+    }).collect();
+    let mut pairs: Vec<Pair> = seen.iter().flat_map(|s| s.1.keys().copied()).collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    for p in pairs {
+        let all: Vec<(usize, (f32, f32, u32))> = seen.iter().filter_map(|(i, m)| m.get(&p).map(|x| (*i, *x))).collect();
+        let Some((i, (area, _, _))) = all.iter().max_by(|a, b| a.1.0.total_cmp(&b.1.0).then(b.0.cmp(&a.0))).copied() else { continue };
+        let (_, mm, t) = all.iter().max_by(|a, b| a.1.1.total_cmp(&b.1.1).then(b.0.cmp(&a.0))).map(|x| x.1).unwrap_or_default();
+        let v = f.mesh.face_verts(t as usize)[0] as usize;
+        let k = size(f);
+        if area * 1e4 < SEEN[usize::from(worn[t as usize] == 0)] * k * k { continue }
+        out.push(Poke { garment: w.first(p.0).map(|t| name(of(t))).unwrap_or_default(), through: name(p.1), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: f.mesh.positions[v].map(|x| (x * 100.).round() / 100.) });
     }
     out.sort_by(|a, b| b.cm2.total_cmp(&a.cm2));
     out
@@ -297,7 +306,7 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     }).collect();
     if under.is_empty() || c.frames.is_empty() { return Vec::new() }
     let (covered, over): (Vec<Covered>, Vec<usize>) = under.into_iter().unzip();
-    let all = Outer { worn: 0, tris: Vec::new(), rim: Vec::new(), mat: (0, 0), swings: false, covered };
+    let all = Outer { worn: 0, tris: Vec::new(), rim: Vec::new(), swings: false, covered };
     let frame = |p: [V3; 3]| { let x = unit(sub(p[1], p[0])); let z = unit(cross(x, sub(p[2], p[0]))); (p[0], x, cross(z, x), z) };
     let step = c.frames.len().div_ceil(TIMES).max(1);
     let deep: Vec<(usize, Vec<f32>)> = (0..c.frames.len()).step_by(step).collect::<Vec<_>>().into_par_iter().map(|i| {

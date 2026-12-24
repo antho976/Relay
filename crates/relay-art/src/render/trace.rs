@@ -42,6 +42,8 @@ pub struct Seen {
     pub normal: V3,
     /// And how dull it is: its roughness.
     pub dull: f32,
+    /// Of a hair the way it goes, as long as it shows there.
+    pub hair: V3,
     /// Light the surface itself gives, no brighter than white.
     pub glow: V3,
     /// Light the air sends the eye itself, and how much of what is clear gets through it.
@@ -447,7 +449,7 @@ impl Scene {
             }
             let first = !t.told;
             if first {
-                (t.told, out.color, out.normal) = (true, by(t.keep, s.color), s.facing());
+                (t.told, out.color, out.normal, out.hair) = (true, by(t.keep, s.color), s.facing(), m.way);
             }
             let far_on = t.bounced > 0;
             let put = |out: &mut Seen, l: V3| out.light = add(out.light, if far_on { dimmed(l, rules.clamp) } else { l });
@@ -624,6 +626,7 @@ impl Scene {
             (out.light, out.air, out.color, out.glow) = (add(out.light, s.light), add(out.air, s.air), add(out.color, s.color), add(out.glow, s.glow));
             out.normal = add(mul(out.normal, a), mul(s.normal, 1. - a));
             out.dull = out.dull * a + s.dull * (1. - a);
+            out.hair = if len(s.hair) > 0. { mul(s.hair, 1. - a) } else { mul(out.hair, a) };
             (out.clear, out.veil, out.shade) = (out.clear + s.clear, out.veil + s.veil, [out.shade[0] + s.shade[0], out.shade[1] + s.shade[1]]);
         }
     }

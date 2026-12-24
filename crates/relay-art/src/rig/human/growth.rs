@@ -14,7 +14,7 @@ pub struct Ground { tris: Vec<([V3; 3], V3)>, over: Vec<[V3; 3]>, tree: relay_me
 
 pub fn ground() -> &'static Ground {
     static GROUND: OnceLock<Ground> = OnceLock::new();
-    GROUND.get_or_init(|| {
+    crate::threads::once(&GROUND, || {
         let b = base();
         let own: Vec<[u32; 3]> = b.nets.tris(&b.still, &|_| 2).into_iter().filter(|(_, f)| !b.nets.0[0].faces[*f as usize].iter().any(|v| matches!(b.of[*v as usize], Of::Bag(..)))).map(|t| t.0).collect();
         let at = |t: &[u32; 3]| t.map(|v| b.still[v as usize]);
@@ -71,7 +71,7 @@ pub const BROW: [(usize, f32); 5] = [(1, 0.44), (2, 0.58), (4, 0.68), (6, 1.06),
 
 fn brow_line() -> &'static [V3] {
     static LINE: OnceLock<Vec<V3>> = OnceLock::new();
-    LINE.get_or_init(|| {
+    crate::threads::once(&LINE, || {
         let b = base();
         let g = ground();
         let p: Vec<V3> = BROW.iter().map(|(k, t)| lerp(b.on[b.point(&format!("Ef{k}"))], b.on[b.point(&format!("Eg{k}"))], *t)).collect();

@@ -95,9 +95,14 @@ fn look_at(strand: u32, u: f32) -> Shade {
 
 fn kind_of(strand: u32) -> u32 { return hair_at(2u) + (heap[hair_at(1u) + strand * 2u] & 0xffffu) * KIND; }
 
+/// How much of a colour's strength one hair has of what a head of them is to have.
+const STAIN = 0.84;
+
 /// How dark a hair is within for hair like it to be seen in a colour.
 fn darkness(kind: u32, c: vec3f) -> vec3f {
-    let d = log(clamp(c * (0.5 + 0.5 * lum(c)), vec3f(0.002), vec3f(0.985))) / f(kind + 15u);
+    let l = max(lum(c), 1e-6);
+    let own = pow(max(c, vec3f(0.)) / l, vec3f(STAIN)) * l;
+    let d = log(clamp(own * (0.5 + 0.5 * l), vec3f(0.002), vec3f(0.985))) / f(kind + 15u);
     return d * d;
 }
 
@@ -114,6 +119,9 @@ fn f4(i: u32) -> vec4f { return vec4f(f(i), f(i + 1u), f(i + 2u), f(i + 3u)); }
 
 /// What each hair leaves of the light that goes on through it, of each colour.
 fn goes_on(kind: u32, dark: vec3f) -> vec3f { return vec3f(spread_at(kind, dark.x, 0.2).x, spread_at(kind, dark.y, 0.2).x, spread_at(kind, dark.z, 0.2).x); }
+
+/// The same on its way to what lies under hair, half as strongly stained.
+fn under(on: vec3f) -> vec3f { return mix(on, vec3f(lum(on)), 0.5) * 0.92; }
 
 // ------------------------------------------------------------------ how many lie on a way
 
@@ -161,7 +169,7 @@ fn hair_shade(o: vec3f, d: vec3f, far: f32) -> vec3f {
     if n <= 0. { return vec3f(1.); }
     if n > 7. {
         let kind = hair_at(2u);
-        return exp(-n * (1. - goes_on(kind, darkness(kind, f3(kind))) * 0.92));
+        return exp(-n * (1. - under(goes_on(kind, darkness(kind, f3(kind))))));
     }
     let parts = hair_at(0u);
     let e = across(d);
@@ -185,7 +193,7 @@ fn hair_shade(o: vec3f, d: vec3f, far: f32) -> vec3f {
         met_[many & 7u] = strand;
         many += 1u;
         let kind = kind_of(strand);
-        left *= goes_on(kind, darkness(kind, look_at(strand, f32(id & 4095u) / 4095.).color)) * 0.92;
+        left *= under(goes_on(kind, darkness(kind, look_at(strand, f32(id & 4095u) / 4095.).color)));
         if most(left) < 4e-3 { return vec3f(0.); }
     }
     return left;

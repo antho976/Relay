@@ -116,7 +116,7 @@ impl Given {
             return self.figure.mesh.clone();
         }
         let (pose, amounts) = self.pose(clip, cell);
-        self.figure.posed_mesh(&pose, &amounts)
+        crate::rig::lining::posed(&self.figure, &pose, &amounts)
     }
 
     /// The guides of its hair in the world, in a pose; for each of its grooms.
