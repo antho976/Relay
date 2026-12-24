@@ -340,6 +340,8 @@ pub struct Runs {
     close: Vec<f32>,
     /// By face: whether the part's long way comes out of it there: wood sawn across.
     end: Vec<bool>,
+    /// Where a smooth side was cut to be laid out: that edge in the layout, and the face's third corner.
+    cuts: Vec<[[f32; 2]; 3]>,
 }
 
 /// `density`: the whole set's pixels a metre; `metres`: metres a pixel on each face.
@@ -392,7 +394,29 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], density: f32
         }).collect(),
         close: close.iter().map(|(a, d)| if *a > 0. { (d / a) as f32 } else { 1. }).collect(),
         end,
+        cuts: cuts(m, layout),
     }
+}
+
+fn cuts(m: &Mesh, layout: &super::uv::Layout) -> Vec<[[f32; 2]; 3]> {
+    let mat = m.u32s("mat");
+    let mut edges: Vec<([u32; 2], u32)> = (0..m.faces()).filter(|f| layout.piece[*f] != NONE).flat_map(|f| {
+        let v = m.face_verts(f);
+        [0, 1, 2].map(|c| { let (a, b) = (v[c], v[(c + 1) % 3]); ([a.min(b), a.max(b)], (f * 3 + c) as u32) })
+    }).collect();
+    edges.par_sort_unstable();
+    let mut out = Vec::new();
+    for two in edges.chunk_by(|a, b| a.0 == b.0).filter(|e| e.len() == 2) {
+        let [f, g] = [0, 1].map(|k| two[k].1 as usize / 3);
+        if layout.piece[f] == layout.piece[g] || mat.is_some_and(|m| m[f] != m[g]) || dot(m.face_normal(f), m.face_normal(g)) < 0.7 { continue }
+        out.extend(two.iter().map(|(_, at)| { let (f, c) = (*at as usize / 3 * 3, *at as usize % 3); [0, 1, 2].map(|k| layout.uv[f + (c + k) % 3]) }));
+    }
+    out
+}
+
+/// Whether a tile is long lines, which a cut through them shows: pores, cells and threads hide one.
+fn streaks(t: u8) -> bool {
+    TILES.get((t as usize).wrapping_sub(1)).is_some_and(|t| t.run == Run::Part || t.name == "brushed")
 }
 
 /// What the coats leave at one looked-at pixel: up to two tiles, and how much of it is the first's.
@@ -473,6 +497,34 @@ pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &
         }
     });
     if !tile {
+        // Every piece begins its tiles anew, so long lines would be cut off where a smooth side was cut: there
+        // they fade to nothing within a pixel, and what is painted, which goes on, carries the eye over.
+        let mut fade: Vec<usize> = Vec::new();
+        for [a, b, c] in &runs.cuts {
+            let at = |p: &[f32; 2]| [p[0] * n as f32, (1. - p[1]) * n as f32];
+            let (a, b, c) = (at(a), at(b), at(c));
+            let (long, into) = ((b[0] - a[0]).hypot(b[1] - a[1]), [c[0] - (a[0] + b[0]) / 2., c[1] - (a[1] + b[1]) / 2.]);
+            let into = into.map(|x| x * 0.45 / into[0].hypot(into[1]).max(1e-6));
+            let steps = (long * 2.).ceil().max(1.);
+            for k in 0..=steps as usize {
+                let p = [0, 1].map(|i| a[i] + (b[i] - a[i]) * k as f32 / steps + into[i]);
+                let (x, y) = (p[0].max(0.) as usize, p[1].max(0.) as usize);
+                if x < n && y < n && on[y * n + x] != NONE { fade.push(y * n + x) }
+            }
+        }
+        fade.sort_unstable();
+        fade.dedup();
+        for i in fade.iter().copied().filter(|i| streaks(out[*i][0] & 63) && out[*i][3] > 127).collect::<Vec<_>>() {
+            let (x, y) = (i % n, i / n);
+            let own = out[i];
+            // What little else lies beside it would show in the fading.
+            for at in (y.saturating_sub(1)..(y + 2).min(n)).flat_map(|y| (x.saturating_sub(1)..(x + 2).min(n)).map(move |x| y * n + x)) {
+                let o = &mut out[at];
+                if o[3] > 200 && o[0] == own[0] && o[2] == own[2] { o[1] &= 0xC0 }
+            }
+            out[i][1] &= 0xC0;
+            out[i][3] = 1;
+        }
         let from = super::paint::spread(&on, n, margin / 4 + 3);
         let had = out.clone();
         out.iter_mut().zip(&from).for_each(|(o, f)| if *f != NONE { *o = had[*f as usize] });

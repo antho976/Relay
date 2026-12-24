@@ -94,9 +94,11 @@ pub fn brushed(p: &mut Plot) {
     let lie = p.cloud([70. * MM, 0.16 * MM], 4, 0.8, 0., 1);
     let cuts = p.strokes(lines(1500, [6., 45.], [0.03, 0.12], 0.012, 2), None);
     let hair = hairs(p, 160, 11., 3);
-    let haze = p.cloud([6. * MM, 1.6 * MM], 4, 0.65, 0.5, 4);
+    // The shine changes from line to line and never along one: short patches of it look like fur, the more so
+    // in Unreal, which stops following reflections at a roughness of 0.4.
+    let bands = p.cloud([100. * MM, 0.7 * MM], 4, 0.72, 0., 4);
     put!(p, |i| 0.0016 * MM * lie[i] - 0.0075 * MM * cuts[i] - 0.007 * MM * hair[i],
-        0.018 * lie[i] - 0.05 * cuts[i] + 0.05 * hair[i], 0.022 * lie[i] + 0.09 * cuts[i] + 0.07 * hair[i] + 0.035 * haze[i]);
+        0.018 * lie[i] - 0.05 * cuts[i] + 0.05 * hair[i], 0.022 * lie[i] + 0.08 * cuts[i] + 0.06 * hair[i] + 0.026 * bands[i]);
 }
 
 pub fn polished(p: &mut Plot) {

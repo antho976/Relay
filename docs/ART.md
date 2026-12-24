@@ -625,6 +625,8 @@ drawn on it. Games lay a second, repeating picture over the first for that, and 
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
   however they were packed; ends sawn across get `endgrain`.
+  Every piece begins its tiles anew: where a smooth side had to be cut, the long lines of wood and brushed metal fade out over one pixel of this
+  picture, and what is painted goes on beneath; pores, cells and threads hide the cut by themselves.
 - **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.
 - `grain=False` (or 0 to 3) on `a.texture`, and `tex.layer(grain="oak")` for a coat of one's own. Weaves, knit, pebbles and pores that a tile draws are not
   painted as well; with `grain=False` they are, as before.
@@ -718,8 +720,8 @@ and folds as here. What still differs there:
 - **Skin, wax, marble, pearl and leaves** are within a tenth of each other in the middle of a ball (wax .11 darker there). Beside the game it was found that the eye here
   counted a lamp's matte light twice on what is `soft`: skin had .629 of green where Unreal had .373, and has .360 now. Pictures made before that show skin too bright.
 
-`M_Art_Sheer`, `_Glass`, `_Leaf` and `_Cloth` say which drawing they are. The import draws one of an older make anew where it stands; one that somebody
-changed, or that is older than the word, stays, with a note.
+`M_Art` and its kin say which drawing they are. The import draws one of an older make anew where it stands, and those from before they said so too, which
+it knows by their drawing; one that somebody changed stays, with a note.
 
 ### In Unreal
 
@@ -728,6 +730,12 @@ changed, or that is older than the word, stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 48 fine tiles for the whole game, made the first time a painted
+  thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
+  game stay in use). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
+  `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 16.1 MB, a 2K set's picture 1 MB; the
+  pixel shader has 696 instructions with it and 566 without; the same file again changes nothing. Seen from 2 m (1.35 mm a pixel) brightness
+  is the same within 0.25 of 255. Lumen follows no reflection over a roughness of 0.4, so on metal near that a tile shows stronger than here.
 - **The ragdoll** as the mesh's Physics Asset (`art_body.py`): the manifest's bodies on its bones instead of the capsules the engine
   guesses, their masses, a joint each with its own axes, and what passes through what. Unreal's limits are the same to both sides, so a
   knee's -3 to 145 degrees is 74 to either side of a middle that is turned into the parent's frame. A body or joint a person changes stays until the
