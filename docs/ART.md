@@ -970,8 +970,7 @@ everything, so that it says what is wrong of the whole figure.
 ### What an edit makes again
 
 What a figure is made of is put in last (`src/rig/names.rs`): a trim that is `Gold` and was `Brass` makes no point, clip or hair
-anew. A name that something else in the recipe asks after (`f.grip("Sword", ...)`) or that a texture paints is part of the shape as
-before.
+anew. A name that something else in the recipe asks after (`f.grip("Sword", ...)`) is part of the shape as before.
 
 Hair of a person's head is known again by the body and by what is worn in the room it looked in (`src/groom/near.rs`): another
 poleyn grows no brow anew. Hair that lies on what is worn grows again with every change of that.
@@ -979,6 +978,11 @@ poleyn grows no brow anew. Hair that lies on what is worn grows again with every
 And a body is not made anew as a whole. Each plate is known by itself, the body and clothes under it and the plates it lies on
 (`src/rig/plates.rs`), so another helmet leaves the rest of a suit as it was, and those that lie on none of each other are made
 side by side; and only points that something changed near ask again how shut in they are (`src/hollows.rs`).
+
+Of a painted figure the names are put in before it is painted, for paint is laid by them. How it is laid out and what was found on
+its fine shape do not go by what its materials are called, so another trim finds both there. And where coats differ from the last
+painting's in no more than colour, gloss, metal and light, the pixels of those materials alone are painted, over the pictures there
+are (`src/tex/again.rs`): where a scratch runs and what stands out stays, normal map and all.
 
 ### On the graphics card
 

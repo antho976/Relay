@@ -1,6 +1,7 @@
 //! What a figure is made of, out of its recipe: a trim that is gold and no longer brass moves no point, bends no bone and
 //! grows no hair. So all of that is made of stand-ins for the names, and kept by a recipe that has none; the names are put
-//! in at the end. A name that something else asks after (a hand that holds the "Sword") stays as it is.
+//! in at the end, or before it is painted, for paint is laid by them. A name that something else asks after (a hand that
+//! holds the "Sword") stays as it is.
 //!
 //! Each thing put on it has stand-ins of its own, for a helmet's trim may be named as the armour's is today and otherwise
 //! tomorrow. Which of them are one material, and which are one with something that a glove or a shoe has of itself, is said
@@ -38,11 +39,13 @@ const KNOWN: [&str; 3] = ["Skin", "Head", "Hoof"];
 pub fn without(r: &FigureRecipe, files: &Files, beside: &[String]) -> (FigureRecipe, Names) {
     let mut out = r.clone();
     out.stuffs.clear();
-    // Paint is laid by the names, and what is in a file has its own.
-    if r.texture.is_some() || r.base.is_some() || r.sim.is_some() { return (out, Names::default()) }
+    // What is in a file has its own.
+    if r.base.is_some() || r.sim.is_some() { return (out, Names::default()) }
     let mut names: Vec<String> = Vec::new();
     let mut rest = out.clone();
     each(&mut rest, |_, n| { let n = std::mem::take(n); if !names.contains(&n) { names.push(n) } });
+    // Paint is laid when they are in again.
+    rest.texture = None;
     // What a panel lies on is named by what that is of.
     rest.panels.iter_mut().for_each(|p| p.on = None);
     let said = [serde_json::to_string(&rest), serde_json::to_string(&(&rest.clips, &rest.grooms, &rest.hung))].map(|s| s.expect("a recipe"));
@@ -112,6 +115,19 @@ impl Names {
         if s.contains('\u{1}') { self.0.iter().for_each(|(a, n)| if s.contains(a.as_str()) { *s = s.replace(a.as_str(), n) }) }
     }
 
+    /// A body as it is painted: things of one name of one material, and the names on them. What was under it all keeps
+    /// what stands for them, for hair is known by that.
+    pub(crate) fn told(&self, b: &Body) -> Body {
+        let merged = if self.0.is_empty() { None } else { self.one(&b.figure).map(|which| Names::merge(b, &which)) };
+        let mut b = merged.unwrap_or_else(|| Body { figure: b.figure.clone(), lods: b.lods.clone() });
+        std::iter::once(&mut b.figure).chain(&mut b.lods).for_each(|f| {
+            let bare = f.bare.take();
+            self.onto(f);
+            f.bare = bare;
+        });
+        b
+    }
+
     /// Puts them where they belong.
     pub fn onto(&self, f: &mut Figure) {
         if self.0.is_empty() { return }
@@ -150,6 +166,22 @@ mod tests {
             let (kept, new) = (made(&e, &text(m, t)), Engine::default().figure_of(&r, &r.figures[0], &Names::default(), &r.figures[0].stuffs, &Files::new(), &Default::default()).unwrap().unwrap());
             assert_eq!(crate::rig::glb::write(&kept.figure), crate::rig::glb::write(&new.figure), "{m} and {t}");
             assert_eq!((&kept.figure.mats, &kept.figure.parts), (&new.figure.mats, &new.figure.parts));
+        }
+    }
+
+    #[test]
+    fn a_painted_one_has_the_body_it_had() {
+        let text = |mat: &str, trim: &str| format!("f = Figure('A')\nf.human(tris=6000)\nf.wear('Suit', ['spine'], out=.004)\nf.armor(['pauldron', 'gauntlet'], '{mat}', trim='{trim}')\nf.shoes('shoe', '{mat}')\nf.done()\nf.stain('blood', on='{mat}')\n\
+            f.texture(tex.body(f) | {{'Suit': tex.like('cloth'), 'Steel': tex.like('steel'), 'Gold': tex.like('gold'), 'Brass': tex.like('brass')}}, size=256)\n");
+        let e = Engine::default();
+        let first = made(&e, &text("Steel", "Brass"));
+        // Another trim, the other way round, both of one name, and a trim that is not painted.
+        for (m, t) in [("Steel", "Gold"), ("Gold", "Steel"), ("Gold", "Gold"), ("Steel", "Silver"), ("Steel", "Brass")] {
+            let r = e.recipe("t.star", &text(m, t)).unwrap();
+            let (kept, new) = (made(&e, &text(m, t)), Engine::default().figure_of(&r, &r.figures[0], &Names::default(), &r.figures[0].stuffs, &Files::new(), &Default::default()).unwrap().unwrap());
+            assert_eq!(crate::rig::glb::write(&kept.figure), crate::rig::glb::write(&new.figure), "{m} and {t}");
+            assert!(kept.figure.named == new.figure.named && kept.figure.parts == new.figure.parts && kept.figure.mesh.u32s("named") == new.figure.mesh.u32s("named"), "{m} and {t}: {:?} {:?}", kept.figure.named, new.figure.named);
+            assert!(m == t || Arc::ptr_eq(&first.figure.in_strands().mesh.positions, &kept.figure.in_strands().mesh.positions), "{m} and {t}: another body");
         }
     }
 }

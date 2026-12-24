@@ -358,6 +358,8 @@ type Hidden = (*const crate::hide::marks::Marks, Vec<[f32; crate::hide::marks::S
 pub struct Batch {
     /// Metres a pixel here.
     pub px: f32,
+    /// Of which material.
+    pub mat: u32,
     pub p: Vec<V3>,
     pub n: Vec<V3>,
     pub flat: Vec<[f32; 2]>,

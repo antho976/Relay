@@ -3,6 +3,7 @@
 //! [`mats`]) become the three pictures a game wants: colour, normal, and occlusion with roughness
 //! and metal. No Blender and no painting program.
 
+pub mod again;
 pub mod stuff;
 pub mod cover;
 pub mod nature;
@@ -356,14 +357,14 @@ impl Baked {
 
 /// The last few bakes, by the shapes they were made from; and the noise their last paintings
 /// worked out (`field::Worked`), by bake and pattern, in a budget of its own: losing some costs
-/// only the time to work it out again, never a bake.
-pub struct Kept(Mutex<crate::cache::Lru<Baked>>, Mutex<crate::cache::Lru<field::Worked>>);
+/// only the time to work it out again, never a bake. And the last paintings, for the next to start from.
+pub struct Kept(Mutex<crate::cache::Lru<Baked>>, Mutex<crate::cache::Lru<field::Worked>>, Mutex<crate::cache::Lru<again::Painted>>);
 
 impl Default for Kept {
     fn default() -> Kept {
         // 384 MB holds every pattern of three 2048 px models (textures.star); RELAY_ART_NOISE_MB sets it.
         let noise = std::env::var("RELAY_ART_NOISE_MB").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(384);
-        Kept(Mutex::new(crate::cache::Lru::new(300 << 20)), Mutex::new(crate::cache::Lru::new(noise << 20)))
+        Kept(Mutex::new(crate::cache::Lru::new(300 << 20)), Mutex::new(crate::cache::Lru::new(noise << 20)), Mutex::new(crate::cache::Lru::new(192 << 20)))
     }
 }
 
@@ -556,7 +557,9 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let painted: Vec<&(String, Mat)> = t.mats.iter().filter(|(n, _)| names.iter().zip(&here).any(|(x, h)| *h && x == n)).collect();
     let mat_of = |n: &str| painted.iter().find(|m| m.0 == n).map(|m| &m.1);
     let mut h = blake3::Hasher::new();
-    h.update(serde_json::to_string(&(&t.size, &t.margin, &t.cage, &t.dense, &t.keep, &names)).unwrap_or_default().as_bytes());
+    // Nothing of it goes by what its materials are called, but how dense each is.
+    let dense: Vec<f32> = names.iter().map(|n| t.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1 as f32)).collect();
+    h.update(serde_json::to_string(&(&t.size, &t.margin, &t.cage, &dense, &t.keep)).unwrap_or_default().as_bytes());
     h.update(&on.iter().map(|b| *b as u8).collect::<Vec<_>>());
     hash_mesh(&mut h, &f.mesh);
     if let Some(d) = detail {
@@ -569,7 +572,6 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let baked = match found {
         Some(b) => b,
         None => {
-            let dense: Vec<f32> = names.iter().map(|n| t.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1 as f32)).collect();
             let dense: Vec<f32> = slot.iter().map(|s| dense.get(*s as usize).copied().unwrap_or(1.)).collect();
             let mut layout = if t.keep { uv::kept(&f.mesh, &on, t.size)? } else { uv::unwrap(&f.mesh, &on, uv::Ask { size: t.size, margin: t.margin }, &dense) };
             let tangent = bake::tangents(&f.mesh, &layout.uv);
@@ -640,8 +642,13 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         deep: t.out.deep(),
         worked,
         grain: (t.grain > 0.).then_some(baked.layout.said.density),
+        last: kept.2.lock().unwrap_or_else(|e| e.into_inner()).get(&key),
     };
     let done = paint::paint(&ask, probes);
+    if let Some(p) = done.painted {
+        let bytes = p.bytes();
+        kept.2.lock().unwrap_or_else(|e| e.into_inner()).put(key, Arc::new(p), bytes);
+    }
     *baked.probes.lock().unwrap_or_else(|e| e.into_inner()) = done.probes;
     {
         let mut noise = kept.1.lock().unwrap_or_else(|e| e.into_inner());
@@ -710,7 +717,7 @@ pub fn tile(t: &Tile) -> Maps {
     let fine = m / t.size as f32 > 4e-4;
     if !fine { layers.iter_mut().for_each(Layer::whole) }
     let worked = twice(&layers).into_iter().map(|p| (p, Arc::new(field::Worked::new(t.size as usize)))).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m), last: None };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };
