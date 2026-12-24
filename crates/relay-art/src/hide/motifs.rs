@@ -246,7 +246,7 @@ pub fn flat(name: &str) -> Option<Art> {
         }
         _ => return None,
     }
-    Some(Art { loops: clean(v), every: 0. })
+    Some(Art { loops: whole(clean(v)), every: 0. })
 }
 
 /// One after another round a limb, each 1 tall and `every` wide, from 0.
@@ -405,7 +405,7 @@ mod tests {
             let a = flat(n).unwrap();
             let b = bounds(&a.loops);
             let long = (b[1][0] - b[0][0]).max(b[1][1] - b[0][1]);
-            assert!((0.8..1.35).contains(&long), "{n} is {long} long");
+            assert!((long - 1.).abs() < 1e-6, "{n} is {long} long");
             let ink: f64 = a.loops.iter().map(|l| relay_mesh::tri::signed_area2(l)).sum::<f64>() / 2.;
             assert!((0.04..0.6).contains(&ink), "{n} covers {ink}");
         }

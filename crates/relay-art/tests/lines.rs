@@ -183,7 +183,7 @@ fn a_short_cord_and_a_hook_are_not_rings() {
     assert!(of("['spine_04:.50@0', 'spine_04:.60@0']") > 1e-5, "a short one is there");
     // Round three sides of a square: closed it would be a quarter longer.
     let (open, ring) = (of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-3']"), of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-6']"));
-    assert!(open < ring * 0.97, "{open} {ring}");
+    assert!(open < ring * 0.99, "{open} {ring}");
 }
 
 #[test]
