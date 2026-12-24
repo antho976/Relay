@@ -16,10 +16,12 @@ pub mod orn;
 pub mod pack;
 pub mod paint;
 pub mod shot;
+pub mod shelf;
 pub mod skin;
 pub mod uv;
 pub mod way;
 
+use crate::cache::Key;
 use crate::finish::Finished;
 use crate::recipe::{AssetRecipe, Part, Shape, Solid, Span};
 use field::Field;
@@ -253,7 +255,8 @@ impl Maps {
 }
 
 /// What an agent is told of a texture.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Said {
     pub size: u32,
     pub pieces: usize,
@@ -411,18 +414,46 @@ pub fn bare(name: &str) -> &str {
 }
 
 /// The detailed model a game's one is painted from, made ready once however many sets ask for it.
-struct Detail {
-    names: Vec<String>,
+struct Detail<'a> {
+    from: High<'a>,
     /// The parts that are the game's own come first, so many of them.
     own: u32,
-    mesh: Mesh,
     ready: Option<Arc<bake::High>>,
+}
+
+/// The detailed model and its material names, or what makes it when it is needed: not for pictures that are kept.
+pub enum High<'a> {
+    Made(Mesh, Vec<String>),
+    /// By all it is made from.
+    Later(crate::cache::Key, &'a mut dyn FnMut() -> Result<(Mesh, Vec<String>), String>),
+}
+
+/// The paint of a picture; and what makes it with all that is found on the mesh, when it is needed, if `t` has that by name alone.
+pub struct Paints<'a> {
+    pub t: &'a Texture,
+    pub real: Option<&'a mut dyn FnMut() -> Result<Texture, String>>,
+}
+
+impl Detail<'_> {
+    fn key(&self) -> crate::cache::Key {
+        match &self.from {
+            High::Later(k, _) => *k,
+            High::Made(m, names) => { let mut h = blake3::Hasher::new(); h.update(names.join("\n").as_bytes()); shelf::hash(&mut h, m); *h.finalize().as_bytes() }
+        }
+    }
+
+    fn made(&mut self) -> Result<(&Mesh, &Vec<String>), String> {
+        if let High::Later(_, make) = &mut self.from { let (m, n) = make()?; self.from = High::Made(m, n) }
+        let High::Made(m, n) = &self.from else { unreachable!("just made") };
+        Ok((m, n))
+    }
 }
 
 /// One set laid out, baked and painted: which faces are its, and what goes on their corners.
 struct Laid {
     on: Vec<bool>,
-    baked: Arc<Baked>,
+    uv: Vec<[f32; 2]>,
+    tangent: Vec<[f32; 4]>,
     maps: Maps,
 }
 
@@ -430,7 +461,12 @@ struct Laid {
 /// first (`own` of them) and its material names; `f.mats` must be the first of those. `shade`: how
 /// far off a thing still darkens a place, in metres.
 pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &Texture, shade: f64, kept: &Kept) -> Result<(), String> {
-    let mut detail = high.map(|(mesh, names)| Detail { names, own, mesh, ready: None });
+    applied(f, high.map(|(m, n)| High::Made(m, n)), own, Paints { t, real: None }, shade, kept)
+}
+
+/// [`apply`], with a detailed mesh that may not be made yet.
+pub fn applied(f: &mut Finished, high: Option<High>, own: u32, Paints { t, real }: Paints, shade: f64, kept: &Kept) -> Result<(), String> {
+    let mut detail = high.map(|from| Detail { from, own, ready: None });
     // Which set each material of the model is in: 0 for the model's own, then those with a name.
     let whose: Vec<Option<usize>> = f.mats.iter().map(|n| t.sets.iter().position(|s| s.mats.contains(n)).map(|i| i + 1).or_else(|| t.mats.iter().any(|m| m.0 == *n).then_some(0))).collect();
     let slot = f.mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_else(|| vec![0; f.mesh.faces()]);
@@ -442,20 +478,34 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
         return Err(format!("texture() set {:?} is of {}, and no part of {} is of those: its materials are {}", s.name, s.mats.join(", "), f.name, f.mats.join(", ")));
     }
     // The model's own material first, so the biggest draw comes first.
-    let one = |k: usize, detail: &mut Option<Detail>| -> Result<(usize, Laid), String> {
+    let ask = |k: usize, t: &Texture| {
         let on: Vec<bool> = slot.iter().map(|s| whose.get(*s as usize) == Some(&Some(k))).collect();
         let (name, size, margin) = match k { 0 => (format!("M_{}", bare(&f.name)), t.size, t.margin), k => { let s = &t.sets[k - 1]; (format!("M_{}_{}", bare(&f.name), s.name), s.size, s.margin) } };
-        let mut one = lay(f, detail, &slot, on, &Texture { size, margin, ..t.clone() }, shade, kept)?;
-        one.maps.material = name;
-        Ok((k, one))
+        (on, name, Texture { size, margin, ..t.clone() })
     };
     // All at once, but for those of a detailed model: they take turns with it.
     let sets: Vec<usize> = (0..worn.len()).filter(|k| worn[*k]).collect();
-    let mut done: Vec<(usize, Laid)> = if detail.is_some() {
-        sets.into_iter().map(|k| one(k, &mut detail)).collect::<Result<_, _>>()?
-    } else {
-        sets.into_par_iter().map(|k| one(k, &mut None)).collect::<Result<_, _>>()?
-    };
+    let from = detail.as_ref().filter(|_| shelf::on()).map(|d| (d.key(), d.own));
+    let mut done: Vec<(usize, Option<Key>, Option<Laid>)> = sets.into_par_iter().map(|k| {
+        let (on, name, t) = ask(k, t);
+        let key = shelf::on().then(|| shelf::of(f, from, &slot, &on, &t, shade));
+        let there = key.as_ref().and_then(|k| shelf::read(k, &t, f.mesh.corners())).map(|p| Laid { on, uv: p.uv, tangent: p.tangent, maps: Maps { material: name, ..p.maps } });
+        (k, key, there)
+    }).collect();
+    if done.iter().any(|d| d.2.is_none()) {
+        let real = real.map(|r| r()).transpose()?;
+        let t = real.as_ref().unwrap_or(t);
+        let one = |(k, key, there): (usize, Option<Key>, Option<Laid>), detail: &mut Option<Detail>| -> Result<_, String> {
+            if there.is_some() { return Ok((k, key, there)) }
+            let (on, name, t) = ask(k, t);
+            let mut one = lay(f, detail, &slot, on, &t, shade, kept)?;
+            if let Some(k) = &key { shelf::write(k, &one.uv, &one.tangent, &one.maps) }
+            one.maps.material = name;
+            Ok((k, key, Some(one)))
+        };
+        done = if detail.is_some() { done.into_iter().map(|d| one(d, &mut detail)).collect::<Result<_, _>>()? } else { done.into_par_iter().map(|d| one(d, &mut None)).collect::<Result<_, _>>()? };
+    }
+    let mut done: Vec<(usize, Laid)> = done.into_iter().filter_map(|(k, _, l)| Some((k, l?))).collect();
     done[0].1.maps.said.unpainted = f.mats.iter().zip(&whose).filter(|p| p.1.is_none()).map(|p| p.0.clone()).collect();
     let mut mats: Vec<String> = done.iter().map(|d| d.1.maps.material.clone()).collect();
     let to: Vec<u32> = f.mats.iter().zip(&whose).map(|(n, w)| match w {
@@ -471,10 +521,10 @@ pub fn apply(f: &mut Finished, high: Option<(Mesh, Vec<String>)>, own: u32, t: &
         m.set_layer("uv2", Domain::Corner, Data::V2(Arc::new(second.uv)));
     }
     let mut uv = m.v2s("uv").map(<[[f32; 2]]>::to_vec).unwrap_or_else(|| vec![[0.; 2]; m.corners()]);
-    let mut tangent = done[0].1.baked.tangent.clone();
+    let mut tangent = done[0].1.tangent.clone();
     for (_, one) in &done {
         for c in (0..m.corners()).filter(|c| one.on[c / 3]) {
-            (uv[c], tangent[c]) = (one.baked.layout.uv[c], one.baked.tangent[c]);
+            (uv[c], tangent[c]) = (one.uv[c], one.tangent[c]);
         }
     }
     m.set_layer("tangent", Domain::Corner, Data::V3(Arc::new(tangent.iter().map(|t| [t[0], t[1], t[2]]).collect())));
@@ -498,7 +548,7 @@ pub fn sized(t: &Texture, m: &Mesh) -> Texture {
 /// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
 fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t: &Texture, shade: f64, kept: &Kept) -> Result<Laid, String> {
     let start = Instant::now();
-    let names = detail.as_ref().map_or(&f.mats, |h| &h.names).clone();
+    let names = match detail { Some(d) => d.made()?.1.clone(), None => f.mats.clone() };
     // What this picture is of: no rays and no patterns for the paint of what is in another set. A
     // detailed model may show any of its own through.
     let mut here = vec![detail.is_some(); names.len()];
@@ -511,7 +561,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     hash_mesh(&mut h, &f.mesh);
     if let Some(d) = detail {
         h.update(b"high");
-        hash_mesh(&mut h, &d.mesh);
+        hash_mesh(&mut h, d.made()?.0);
     }
     let key = *h.finalize().as_bytes();
     let found = kept.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key);
@@ -527,7 +577,13 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
             let at = Instant::now();
             let (faces, twice) = bake::raster(&layout, t.size as usize, 2);
             layout.said.overlaps = twice;
-            let high = detail.as_mut().map(|d| d.ready.get_or_insert_with(|| Arc::new(bake::High::new(d.mesh.clone(), d.own, &f.mesh, t.cage.map(|c| c as f32)))).clone());
+            let high = match detail {
+                Some(d) => {
+                    if d.ready.is_none() { d.ready = Some(Arc::new(bake::High::new(d.made()?.0.clone(), d.own, &f.mesh, t.cage.map(|c| c as f32)))) }
+                    d.ready.clone()
+                }
+                None => None,
+            };
             let (hits, missed) = match &high {
                 Some(h) => bake::under(&bake::Model::new(&f.mesh, &layout, &tangent), h, &faces, t.size as usize),
                 None => (Vec::new(), 0.),
@@ -621,7 +677,8 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         paint_ms: ms(at),
         notes: done.notes,
     };
-    Ok(Laid { on, baked, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() } })
+    let maps = Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files: done.files, said, others: Vec::new() };
+    Ok(Laid { on, uv: baked.layout.uv.clone(), tangent: baked.tangent.clone(), maps })
 }
 
 /// Megabytes on the card: a byte a pixel each (BC7 and BC5), and a third more for the smaller copies.

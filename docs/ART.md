@@ -98,6 +98,11 @@ bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOIS
 it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
 repaints without working its noise out again.
 
+Disk (`~/.cache/relay-art`, 2 GB, `RELAY_ART_DISK_MB`): what fell (`cloth/`), each set of painted pictures (`maps/`, `tex/shelf.rs`) and what
+was measured of a figure (`said/`), so that a call with `--local`, or a daemon started anew, makes the body and its clips again and
+paints only the set whose stuff changed. The keys hold the program itself: another build reads none of it. What was not asked for
+longest goes first; it is trimmed as it is written, by a call with no daemon too.
+
 ## Solids
 
 A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(..)`. The whole chain

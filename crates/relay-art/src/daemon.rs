@@ -105,6 +105,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
     disk.iter().for_each(|d| crate::cloth::keep_in(d.clone()));
+    crate::tex::shelf::keep_in(disk.clone(), crate::tex::shelf::WORTH_MS);
     // The disk folder kept under its cap: now, and every ten minutes while serving.
     if let Some(d) = disk.clone() {
         std::thread::spawn(move || loop {
@@ -206,6 +207,25 @@ impl Client {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// The same, with word of what is being made while it lasts; and when the daemon is ended meanwhile, of what it was at.
+    pub fn call_told(&mut self, req: Value, each: impl Fn(&str, u64) + Send + 'static) -> std::io::Result<Value> {
+        let file = crate::now::file_of(&req);
+        let last = Arc::new(std::sync::Mutex::new(None::<(String, u64)>));
+        let (said, ask) = (last.clone(), json!({"op": "now", "recipe": file}));
+        let watch = crate::now::watch(move || {
+            // On a connection of its own, for this one waits for its answer; none is started for it.
+            let mut c = Client { stream: BufReader::new(UnixStream::connect(socket_path()).ok()?), next: 1 };
+            c.call(ask.clone()).ok()?["now"].as_str().map(str::to_string)
+        }, move |now, secs| { *said.lock().unwrap_or_else(|e| e.into_inner()) = Some((now.into(), secs)); each(now, secs) });
+        let answer = self.call(req.clone());
+        drop(watch);
+        let last = last.lock().unwrap_or_else(|e| e.into_inner()).take();
+        answer.map_err(|e| match last {
+            Some((now, secs)) => std::io::Error::new(std::io::ErrorKind::Interrupted, crate::now::ended(&json!({"op": req["op"], "of": file, "secs": secs, "now": now}))),
+            None => e,
+        })
     }
 
     pub fn call(&mut self, mut req: Value) -> std::io::Result<Value> {

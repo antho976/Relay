@@ -91,9 +91,17 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                         if client.is_none() {
                             client = Client::connect().ok();
                         }
-                        let answer = client.as_mut().map(|c| c.call(req.clone())).unwrap_or_else(|| Err(std::io::Error::other("relay-art daemon not reachable")));
+                        // Word of a long one goes to whoever asked for it (`progressToken`).
+                        let token = msg.pointer("/params/_meta/progressToken").cloned();
+                        let told = move |now: &str, secs: u64| if let Some(t) = &token {
+                            let mut out = std::io::stdout().lock();
+                            let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": t, "progress": secs, "message": format!("{secs} s: {now}")}})).and_then(|_| out.flush());
+                        };
+                        let answer = client.as_mut().map(|c| c.call_told(req.clone(), told)).unwrap_or_else(|| Err(std::io::Error::other("relay-art daemon not reachable")));
                         let answer = match answer {
                             Ok(a) => a,
+                            // Ended in the middle of its work, it would be again.
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => { client = None; json!({"ok": false, "error": {"message": e.to_string()}}) }
                             Err(_) => {
                                 // One reconnect: the daemon may have stopped when idle.
                                 client = Client::connect().ok();

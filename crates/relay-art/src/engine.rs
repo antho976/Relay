@@ -11,6 +11,7 @@ use crate::solid::Files;
 use crate::tex::stuff::{dressed, Stuff};
 use rayon::prelude::*;
 use relay_mesh::{Mesh, Report};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -91,6 +92,9 @@ pub struct Engine {
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
 }
+
+/// A detailed mesh, its materials' names, and what its points hang on when it is a body's own.
+type Detailed = (Mesh, Vec<String>, Option<Vec<crate::rig::Hang>>);
 
 /// A figure with no clips of the recipe's, and its sparser versions.
 struct Body {
@@ -350,7 +354,11 @@ impl Engine {
                 match kept {
                     Some(b) => b,
                     None => {
-                        let b = Arc::new(self.painted(r, t, &body, body_key, files)?);
+                        let _now = crate::now::doing(&r.span.file, format!("{}: its paint, {} px", r.name, t.sets.iter().map(|s| s.size).fold(t.size, u32::max)));
+                        // What it is baked from, whatever it is painted with.
+                        let bare = crate::tex::Texture { mats: Vec::new(), over: Vec::new(), sets: Vec::new(), ..t.clone() };
+                        let from = hash(&serde_json::json!(["high", crate::cache::texture_text(&bare)]), &reads, &[body_key]);
+                        let b = Arc::new(self.painted(r, t, &body, [body_key, from], files)?);
                         keep(&self.bodies, key, b.clone(), BODIES_KEPT);
                         b
                     }
@@ -382,6 +390,7 @@ impl Engine {
             if let Some((_, c)) = self.clips.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == keys[i]) {
                 return Ok((c.clone(), true));
             }
+            let _now = crate::now::doing(&r.span.file, format!("{}: clip {}", r.name, r.clips[i].name));
             let c = Arc::new(crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?);
             keep(&self.clips, keys[i], c.clone(), CLIPS_KEPT);
             Ok((c, false))
@@ -412,6 +421,7 @@ impl Engine {
             let kept = self.swung.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone());
             cached &= kept.is_some();
             let swung = kept.unwrap_or_else(|| {
+                let _now = crate::now::doing(&r.span.file, format!("{}: what swings on it in its clips", r.name));
                 let bare = Figure { mesh: figure.mesh.clone(), skin: figure.skin.clone(), joints: figure.joints.clone(), ..Default::default() };
                 let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips, &self.swings);
                 let with: Vec<Clip> = figure.clips.iter().zip(&s.clips).map(|(c, own)| Clip { frames: c.frames.iter().zip(own).map(|(f, o)| f.iter().chain(o).copied().collect()).collect(), ..c.clone() }).collect();
@@ -447,6 +457,7 @@ impl Engine {
         let key = hash(&serde_json::json!("mend"), &[], &[&[body_key], &painted_key[..], &keys[..]].concat());
         let kept = self.mended.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
         let mended = kept.unwrap_or_else(|| {
+            let _now = crate::now::doing(&r.span.file, format!("{}: its clothes in the deepest poses", r.name));
             let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
             keep(&self.mended, key, m.clone(), BODIES_KEPT);
             m
@@ -486,75 +497,88 @@ impl Engine {
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
     /// `grow(tris=...)` left, and what is worn onto itself without its bevels. What is sculpted is
     /// baked onto its light copy without asking.
-    fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, body_key: Key, files: &Files) -> Result<Body, RecipeError> {
+    fn painted(&self, r: &FigureRecipe, t: &crate::tex::Texture, body: &Body, [body_key, from]: [Key; 2], files: &Files) -> Result<Body, RecipeError> {
         let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
         let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
         let own = body.figure.mesh.u32s("part").and_then(|p| p.iter().max()).map_or(1, |x| x + 1);
         let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
         let mut figure = body.figure.clone();
-        let mut high = None;
-        let mut hangs = None;
-        if t.light || r.parts.iter().any(|w| crate::sculpt::fine(&w.part.shape).is_some()) {
-            let mut whole = r.clone();
-            whole.texture = None;
-            whole.parts.iter_mut().for_each(|w| if let Some((s, _)) = crate::sculpt::fine(&w.part.shape) { w.part.shape = s });
-            if t.light {
-                if let Some(g) = &mut whole.grow { g.tris = 0; }
-                let mut less = r.clone();
-                less.parts.iter_mut().for_each(|w| w.part.shape = crate::tex::plainer(&w.part.shape));
-                figure = crate::rig::make::body(&less, files)?;
+        if t.light {
+            let mut less = r.clone();
+            less.parts.iter_mut().for_each(|w| w.part.shape = crate::tex::plainer(&w.part.shape));
+            figure = crate::rig::make::body(&less, files)?;
+        }
+        let sculpted = r.parts.iter().any(|w| crate::sculpt::fine(&w.part.shape).is_some());
+        let light = figure.clone();
+        let detail = || -> Result<Detailed, RecipeError> {
+            let (mut high, mut hangs) = (None, None);
+            if t.light || sculpted {
+                let mut whole = r.clone();
+                whole.texture = None;
+                whole.parts.iter_mut().for_each(|w| if let Some((s, _)) = crate::sculpt::fine(&w.part.shape) { w.part.shape = s });
+                if let Some(g) = whole.grow.as_mut().filter(|_| t.light) { g.tris = 0; }
+                let f = crate::rig::make::body(&whole, files)?;
+                high = Some((f.mesh, f.mats));
+                hangs = Some(f.skin);
             }
-            let f = crate::rig::make::body(&whole, files)?;
-            high = Some((f.mesh, f.mats));
-            hangs = Some(f.skin);
-        }
-        if !figure.fine.is_empty() {
-            // The fine make of each part in place of the light one; its slots are of the light figure, which are the first of the other's.
-            let (mut mesh, mats) = high.unwrap_or_else(|| (figure.mesh.clone(), figure.mats.clone()));
-            let part = mesh.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
-            // A body read from a file has no part of its own, which is not the first of what is worn.
-            let slot = mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
-            mesh = mesh.select_faces(|f| !figure.fine.iter().any(|x| part.get(f) == Some(&x.0) && slot.get(f) == Some(&x.1)));
-            figure.fine.iter().for_each(|x| mesh.append(&x.2));
-            high = Some((mesh, mats));
-        }
-        if !t.high.is_empty() {
-            let (mesh, mats) = high.unwrap_or_else(|| (figure.mesh.clone(), figure.mats.clone()));
-            let (mut more, all) = detailed(&figure.name, &[], &mats, t, sharp, files)?;
-            let part = more.u32s("part").map(|p| p.iter().map(|x| x + own).collect::<Vec<_>>()).unwrap_or_default();
-            more.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(part)));
-            let mut mesh = mesh;
-            mesh.append(&more);
-            high = Some((mesh, all));
-        }
+            if !light.fine.is_empty() {
+                // The fine make of each part in place of the light one; its slots are of the light figure, which are the first of the other's.
+                let (mut mesh, mats) = high.unwrap_or_else(|| (light.mesh.clone(), light.mats.clone()));
+                let part = mesh.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
+                // A body read from a file has no part of its own, which is not the first of what is worn.
+                let slot = mesh.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
+                mesh = mesh.select_faces(|f| !light.fine.iter().any(|x| part.get(f) == Some(&x.0) && slot.get(f) == Some(&x.1)));
+                light.fine.iter().for_each(|x| mesh.append(&x.2));
+                high = Some((mesh, mats));
+            }
+            if !t.high.is_empty() {
+                let (mesh, mats) = high.unwrap_or_else(|| (light.mesh.clone(), light.mats.clone()));
+                let (mut more, all) = detailed(&light.name, &[], &mats, t, sharp, files)?;
+                let part = more.u32s("part").map(|p| p.iter().map(|x| x + own).collect::<Vec<_>>()).unwrap_or_default();
+                more.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(part)));
+                let mut mesh = mesh;
+                mesh.append(&more);
+                high = Some((mesh, all));
+            }
+            let (mesh, mats) = high.expect("asked for only where there is one");
+            Ok((mesh, mats, hangs))
+        };
+        let has = t.light || sculpted || !figure.fine.is_empty() || !t.high.is_empty();
         if let Some(m) = figure.mesh.u32s("mat").filter(|_| figure.named.is_empty()).map(<[u32]>::to_vec) {
             figure.mesh.set_layer("named", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(m)));
             figure.named = figure.mats.clone();
         }
-        // What its skin has on it, found on the mesh the pictures are made from.
+        // The detailed mesh, and what its skin has on it, which is found on that mesh, are made only for a picture that is
+        // not kept: until then they are known by what they are made from. What is wrong with them is said where it is.
+        let fault = RefCell::new(None);
+        let blame = |e: RecipeError| { let m = e.message.clone(); *fault.borrow_mut() = Some(e); m };
+        let once = RefCell::new(None::<Detailed>);
+        let whole = || -> Result<Detailed, String> {
+            if once.borrow().is_none() { let d = detail().map_err(&blame)?; *once.borrow_mut() = Some(d) }
+            Ok(once.borrow().clone().expect("made above"))
+        };
         let skins = crate::hide::skins(r, &figure);
-        let marked = (!skins.is_empty()).then(|| {
-            let (mesh, mats) = high.as_ref().map_or((&figure.mesh, &figure.mats), |h| (&h.0, &h.1));
-            let key = *blake3::Hasher::new().update(serde_json::json!(["hide", r.hides, skins, t.light]).to_string().as_bytes()).update(&body_key).finalize().as_bytes();
-            let kept = self.hides.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
-            let m = match kept {
-                Some(m) => m,
-                None => {
-                    let (slot, part) = (mesh.u32s("mat").unwrap_or_default(), mesh.u32s("part").unwrap_or_default());
-                    let is = |i: usize| part.get(i).is_none_or(|p| *p == 0) && slot.get(i).and_then(|s| mats.get(*s as usize)).is_some_and(|m| skins.contains(m));
-                    let m = Arc::new(crate::hide::made(&figure, mesh, hangs.as_deref().unwrap_or(&figure.skin), r.human.as_deref(), &r.hides, key, is).map_err(|(at, message)| RecipeError { at, message, fix: None })?);
-                    keep(&self.hides, key, m.clone(), BODIES_KEPT);
-                    m
-                }
-            };
-            Ok(crate::hide::coats::filled(t, m, &skins, 1))
-        }).transpose()?;
-        let t = marked.as_ref().unwrap_or(t);
+        let key = *blake3::Hasher::new().update(serde_json::json!(["hide", r.hides, skins, t.light]).to_string().as_bytes()).update(&body_key).finalize().as_bytes();
+        let marks = || -> Result<Arc<crate::hide::marks::Marks>, String> {
+            if let Some((_, m)) = self.hides.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) { return Ok(m.clone()) }
+            let made = if has { Some(whole()?) } else { None };
+            let (mesh, mats) = made.as_ref().map_or((&figure.mesh, &figure.mats), |h| (&h.0, &h.1));
+            let (slot, part) = (mesh.u32s("mat").unwrap_or_default(), mesh.u32s("part").unwrap_or_default());
+            let is = |i: usize| part.get(i).is_none_or(|p| *p == 0) && slot.get(i).and_then(|s| mats.get(*s as usize)).is_some_and(|m| skins.contains(m));
+            let hangs = made.as_ref().and_then(|h| h.2.as_deref()).unwrap_or(&figure.skin);
+            let m = Arc::new(crate::hide::made(&figure, mesh, hangs, r.human.as_deref(), &r.hides, key, is).map_err(|(at, message)| blame(RecipeError { at, message, fix: None }))?);
+            keep(&self.hides, key, m.clone(), BODIES_KEPT);
+            Ok(m)
+        };
         // What grew on it or was cut into it has paint of its own, if the recipe gives it none.
-        let more = crate::rig::graft::painted(r, t);
-        let t = more.as_ref().unwrap_or(t);
+        let with = |m| { let t = if skins.is_empty() { t.clone() } else { crate::hide::coats::filled(t, m, &skins, 1) }; crate::rig::graft::painted(r, &t).unwrap_or(t) };
+        let named = with(Arc::new(crate::hide::marks::Marks::named(key)));
+        let mut real = || marks().map(with);
+        let mut later = || whole().map(|(m, n, _)| (m, n));
+        let paint = crate::tex::Paints { t: &named, real: if skins.is_empty() { None } else { Some(&mut real) } };
         let mut f = of(&figure);
-        crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
+        let done = crate::tex::applied(&mut f, has.then_some(crate::tex::High::Later(from, &mut later)), own, paint, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked);
+        if let Err(m) = done { return Err(fault.take().unwrap_or_else(|| wrong(m))) }
         let was = std::mem::take(&mut figure.look.materials);
         let plain = |m: &String| figure.mats.iter().position(|x| x == m).and_then(|i| was.get(i).cloned()).unwrap_or_else(|| crate::gltf::plain_material(m));
         let materials: Vec<serde_json::Value> = f.mats.iter().map(plain).collect();
@@ -593,6 +617,7 @@ impl Engine {
         if let Some(b) = self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
+        let _now = crate::now::doing(&asset.span.file, asset.name.clone());
         if let Some(small) = asset.texture.as_ref().and_then(|t| t.small()) {
             return self.asset(&AssetRecipe { texture: Some(small), ..asset.clone() }, files);
         }

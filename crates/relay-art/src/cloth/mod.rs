@@ -167,11 +167,15 @@ fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<
     slot.get_or_init(|| {
         let file = DISK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.join(format!("{}.cloth", crate::cache::hex(&key))));
         if let Some(c) = file.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| read(&b)) {
+            file.iter().for_each(|p| crate::cache::used(p));
             return Ok(Arc::new(c));
         }
         let made = make()?;
+        // As it is read back, to the last digit, or a recipe's bytes would tell whether its cloth fell just now.
+        let b = write(&made);
+        let made = read(&b).map_or(made, Arc::new);
         if let Some(p) = file {
-            let _ = crate::service::write_atomic(&p, &write(&made));
+            if crate::service::write_atomic(&p, &b).is_ok() { crate::cache::wrote(p.parent().and_then(|d| d.parent()).unwrap_or(&p), b.len() as u64) }
         }
         Ok(made)
     }).clone()

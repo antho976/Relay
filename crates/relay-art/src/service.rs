@@ -277,7 +277,7 @@ impl Service {
     pub fn handle(&self, req: &Value) -> Value {
         let run = || match s(req, "op") {
             // Nothing to spread over threads: answered here, without the hop onto a pool.
-            Some("ping" | "spec" | "stats") => self.answer(req),
+            Some("ping" | "spec" | "stats" | "now") => self.answer(req),
             _ => crate::threads::run(|| self.answer(req)),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
@@ -297,6 +297,7 @@ impl Service {
         let answer = match op {
             "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
+            "now" => Ok(json!({"now": crate::now::said(s(req, "recipe"))})),
             #[cfg(test)]
             "panic" => panic!("asked to"),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "engine": crate::cache::ENGINE_VERSION, "stale": crate::daemon::stale()})),
@@ -457,6 +458,10 @@ impl Service {
         if let Some((_, v)) = self.measured.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == m.key) {
             return v.clone();
         }
+        if let Some(v) = crate::tex::shelf::said(&m.key) {
+            return self.keep_measured(m.key, v);
+        }
+        let _now = crate::now::doing("", format!("{}: its checks and its clips measured", m.figure.name));
         let mut v = self.said(&m.figure, false);
         if !m.lods.is_empty() {
             v["lods"] = json!(m.lods.iter().map(|l| l.mesh.faces()).collect::<Vec<_>>());
@@ -470,8 +475,13 @@ impl Service {
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);
         }
+        crate::tex::shelf::keep_said(&m.key, &v);
+        self.keep_measured(m.key, v)
+    }
+
+    fn keep_measured(&self, key: crate::cache::Key, v: Value) -> Value {
         let mut kept = self.measured.lock().unwrap_or_else(|e| e.into_inner());
-        kept.insert(0, (m.key, v.clone()));
+        kept.insert(0, (key, v.clone()));
         kept.truncate(32);
         v
     }

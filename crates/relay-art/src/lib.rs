@@ -18,6 +18,7 @@ pub mod godot;
 pub mod groom;
 pub mod hull;
 pub mod mcp;
+pub mod now;
 pub mod ornament;
 pub mod model;
 pub mod physics;
