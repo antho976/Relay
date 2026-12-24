@@ -114,6 +114,8 @@ pub(super) struct Hanging {
     rounds: usize,
     /// Where the rests of the last two rounds are kept, for each of the coarse rooms.
     was: [[u32; 2]; MOST + 1],
+    /// How many columns the net of a wide view's air has.
+    columns: u32,
 }
 
 /// Puts it there. What the shader does not know how to draw is an error in words.
@@ -184,6 +186,23 @@ pub(super) fn hang(card: &mut Card, job: &Job, s: &mut Setup) -> Result<Hanging,
             eye: room(h.eye, take(n)?), lamps, rest, pad: [0; 2],
         };
     }
+    let mut columns = 0;
+    s.far = NONE;
+    if let Some((plate, far)) = job.sky {
+        let (n, px) = plate.parts();
+        let mut words: Vec<u32> = n.iter().map(|n| *n as u32).collect();
+        words.extend_from_slice(bytemuck::cast_slice(px));
+        s.plate = store.own(&device, &queue, &words)?;
+        if let Some(far) = far {
+            let (n, mut words, stir, spray, skies) = far.parts();
+            columns = (n[0] * n[1]) as u32;
+            words[3] = take(n[0] * n[1] * (n[2] + 1) * 2)?;
+            words[15] = store.list(&device, &queue, bytemuck::cast_slice(stir))?.0;
+            words[23] = if spray.is_empty() { NONE } else { store.own(&device, &queue, bytemuck::cast_slice(&spray))? };
+            words[27] = store.own(&device, &queue, bytemuck::cast_slice(skies))?;
+            s.far = store.own(&device, &queue, &words)?;
+        }
+    }
     // A kernel evens out all of a room at once.
     if largest > 65_535 * 64 {
         return Err("its air is worked out more finely than the shader does".into());
@@ -194,7 +213,7 @@ pub(super) fn hang(card: &mut Card, job: &Job, s: &mut Setup) -> Result<Hanging,
         s.flags |= on::HAZE;
     }
     let about = card.filled("air", bytemuck::bytes_of(&o));
-    Ok(Hanging { air: o, about, places, rounds: if job.air.is_empty() { 0 } else { job.air.rounds() }, was })
+    Ok(Hanging { air: o, about, places, rounds: if job.air.is_empty() { 0 } else { job.air.rounds() }, was, columns })
 }
 
 impl Hanging {
@@ -214,6 +233,11 @@ impl Hanging {
 
     fn lamps(&self, w: u32) -> Room {
         if w == 0 { self.air.lamps } else { self.air.cloud[w as usize - 1].lamps }
+    }
+
+    /// Goes down all columns of the net of a wide view's air.
+    pub fn far(&self, run: &mut Run) -> Result<(), String> {
+        run.follow(Pipe::FarDown, self.columns, 1, [0; 3], None).map(|_| ())
     }
 
     /// Finds the light in it ([`crate::render::scene::Scene::light_air`]), and what is to be said to the shader so that paths meet it from here on.

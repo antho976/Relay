@@ -97,6 +97,8 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
     if let Some(h) = r.human.as_deref().filter(|h| h.brows && headed) {
         if h.bare_brow && !has("brows") { all.push(more("brows")) }
         if h.bare_lid && !has("lashes") { all.push(more("lashes")) }
+        // They are of the triangles its body was asked for.
+        for g in all.iter_mut().filter(|g| g.kind == "brows" || g.kind == "lashes") { g.tris.get_or_insert(crate::rig::human::fringe(h.tris)); }
     }
     let (brows, stubble) = r.hairs.unwrap_or((None, 0.));
     if stubble > 0. && headed && !has("stubble") {

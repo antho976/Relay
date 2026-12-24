@@ -151,6 +151,7 @@ A person ready made, skeleton and skin, in place of skeleton() and muscles; then
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
   face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
+  tris is all of it with eyes, teeth, brows and lashes, 4000 at least; the hair of its head has its own.
   face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt rugged delicate stern tired,
   square jaw, weak chin, high cheekbones, heavy brow, big hooked snub flat nose, hooded deep-set wide-set eyes, full thin lips,
   african east asian south asian middle eastern european polynesian native american. slightly, rather, very before any.
@@ -477,7 +478,7 @@ Close up: each ready material lays a fine tile of its own over its pictures (scr
   grain, each coat its own), here and in Unreal, gone from some 5 m off. So a thing seen at arm's length needs no more than some
   1000 to 2000 pixels a metre. grain= on a.texture: 0 or False none, up to 3 stronger. A coat of yours leaves the one under it, or names its own:
   tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"). They are
-  oak finewood pine weathered endgrain bark brushed polished forged cast tarnish rust verdigris leather suede
+  oak finewood pine weathered endgrain bark brushed polished matted forged cast tarnish rust verdigris mail leather suede
   linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
   granite marble slate concrete plaster brick earth clay snow paint plastic rubber wax glaze dirt
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole

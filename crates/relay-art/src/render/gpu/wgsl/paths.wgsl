@@ -97,6 +97,7 @@ fn fill(block: vec2u, k: u32) {
     let u = two();
     t = eye_way(eye_ray((vec2f(at) + u) / vec2f(S.size)));
     t.splits = 0u;
+    pinned = false;
     out = nothing();
     scouts = true;
     told = 0u;

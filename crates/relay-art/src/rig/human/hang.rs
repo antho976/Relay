@@ -113,9 +113,12 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
             let (kn, an, to) = (kneel.past(q), step.past(q), toes.past(q));
             // Between the legs both hold it; over the belly and the seat they share it widely, or
             // one leg going forward would crease the middle.
-            let wide = if fat { 0.003 + (q[2] - thigh[2] + 0.07 * s).max(0.) * 1.6 } else { 0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6 };
-            // Under the knee each leg is its own, however near the other foot stands.
-            let mine = ease(if fat { at[0] } else { q[0] } / (wide * s)).max(kn);
+            let wide = if fat { 0.003 + (q[2] - thigh[2] + 0.07 * s).max(0.) * 1.6 } else {
+                // Well under the crotch a leg is all its own, however near the other is.
+                let up = q[2] - thigh[2] + 0.09 * s;
+                (0.05 + up.max(0.) * 1.6) * ease(1.6 + up / (0.16 * s)).max(0.06)
+            };
+            let mine = ease(if fat { at[0] } else { q[0] } / (wide * s));
             for (side, share) in [(side, mine), (&sides[usize::from(p[0] >= 0.)], 1. - mine)] {
                 let a = left * low * share;
                 give(side.leg[0], a * (1. - kn));
