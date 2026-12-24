@@ -75,5 +75,5 @@ pub fn hair<'v>(b: &Bound<'v>) -> anyhow::Result<Hair> {
 
 /// The bones of a body as the recipe's own.
 pub fn bones(h: &HumanRecipe, span: &Span) -> anyhow::Result<Vec<BoneRecipe>> {
-    Ok(h.bones().map_err(|e| anyhow::anyhow!(e))?.into_iter().map(|(name, parent, at)| BoneRecipe { name, parent, at: Spot::At(at.map(|x| x as f64)), rot: [0.; 3], socket: false, span: span.clone() }).collect())
+    Ok(h.bones().map_err(|e| anyhow::anyhow!(e))?.into_iter().filter(|b| h.keeps(&b.0)).map(|(name, parent, at)| BoneRecipe { name, parent, at: Spot::At(at.map(|x| x as f64)), rot: [0.; 3], socket: false, span: span.clone() }).collect())
 }

@@ -292,8 +292,10 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual. What cap() and egg() add melts into it.
     fn human<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "tris", "brows"];
-        let h = crate::star_human::human(&bind("human", N, 0, &args.items, &kwargs)?)?;
+        const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "tris", "brows", "without"];
+        let b = bind("human", N, 0, &args.items, &kwargs)?;
+        let mut h = crate::star_human::human(&b)?;
+        h.without = crate::star_flesh::without(&b, eval.heap())?;
         on(this, eval, |f, span| {
             if f.base.is_some() || !f.bones.is_empty() || !f.lumps.is_empty() {
                 anyhow::bail!("human() comes first: it makes the skeleton and the skin, and {} already has some", f.name);
@@ -302,6 +304,43 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             f.human = Some(Box::new(h));
             Ok(())
         })?;
+        Ok(this)
+    }
+
+    /// Flesh that hangs on a human() body, in rolls with creases under them: "all", a place by name ("belly", "chest", "chins", "jowls", "arms"...), a list of them, or any "bone:share@degrees" for one lobe `wide` and hanging `drop` metres. `much`: 1 is as heavy as people get; `sag`: 0 firm, 1 hanging.
+    fn fat<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("fat", &["at", "much", "sag", "folds", "wide", "drop", "both"], 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, _| crate::star_flesh::fat(f, &b, heap))?;
+        Ok(this)
+    }
+
+    /// A mouth cut into the skin at a place: a lip, gums, `teeth` curved teeth in `rows` round it, a throat down into the dark. As `wide`, `high` and `deep` as the body lets it be, or in metres; `high` small for a slit, `turn=90` to stand it up. `long`, `bend`, `uneven`, `missing`: its teeth; `tongue` metres of tongue; `drawn` how much the skin round it is creased. Painted by itself, or by "Flesh" and "Fang" in texture().
+    fn maw<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("maw", &["at", "wide", "high", "deep", "teeth", "long", "rows", "bend", "uneven", "missing", "lip", "tongue", "drawn", "turn", "both", "seed", "flesh", "fang"], 1, &args.items, &kwargs)?;
+        on(this, eval, |f, span| crate::star_flesh::maw(f, &b, span))?;
+        Ok(this)
+    }
+
+    /// An eye with lids anywhere on the skin, `size` metres across its ball. `open` and `sunk` from 0 to 1, `turn` degrees. Painted by itself, or by "Eyeball" in texture().
+    fn eye<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("eye", &["at", "size", "open", "sunk", "turn", "both", "seed", "ball", "flesh"], 1, &args.items, &kwargs)?;
+        on(this, eval, |f, span| crate::star_flesh::eye(f, &b, span))?;
+        Ok(this)
+    }
+
+    /// What grows out of the skin and is hard: "horn", "spike", "claw", "tusk", "thorn", at a place or `many` of them in a row `to` another; claws and thorns `at="hands"` or `"feet"` are on every finger or toe. `long` and `thick` in metres; `bend` degrees it curves (330 is a ring), `turn` which way (0 up, 90 to its right, 180 down), `lean` how far it leans that way at its root.
+    fn horn<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("horn", &["at", "kind", "long", "thick", "bend", "turn", "lean", "to", "many", "uneven", "both", "seed", "mat"], 1, &args.items, &kwargs)?;
+        on(this, eval, |f, span| crate::star_flesh::horn(f, &b, span))?;
+        Ok(this)
+    }
+
+    /// What the skin has on it, painted by texture(): with no kind the whole of it by `age`, `pores`, `wrinkles` and `veins` (1 is usual; a human() body has it unasked); with one, that at a place, `much` from 0 to 1: "scar", "cut", "stitches" (`long`, `turn`ed so many degrees from across), "drawn" tight round a hole `size` metres wide, "wrinkles", "veins", "sag", "warts", "sores", "moles"... `at` is a word ("hands", "back") or "bone:share@degrees" with a `reach`.
+    fn skin<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("skin", &["kind", "at", "much", "size", "reach", "long", "turn", "both", "seed", "age", "pores", "wrinkles", "veins", "on"], 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| crate::star_flesh::skin(f, &b, heap, span))?;
         Ok(this)
     }
 

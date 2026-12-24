@@ -41,6 +41,8 @@ mod star_figure;
 mod star_panel;
 mod star_plate;
 mod star_fitted;
+pub mod hide;
+mod star_flesh;
 mod star_human;
 mod star_lines;
 mod star_physics;

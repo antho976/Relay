@@ -189,6 +189,25 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
   tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
   own. Weights come from where a point is along each joint, not from the nearest bone.
+- **Flesh that hangs.** `fat()`, and `human(weight=)` past 1, lay rolls on the body before it is meshed
+  (`human/fat.rs`): each is a strip of flesh that hangs from a line on the skin to a lower one, with a
+  crease under it where skin meets skin (`human/roll.rs`), marched outward over what is there already, so
+  they fit any build. A place on a roll takes its weights from where the roll hangs, eased in from the
+  crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
+  keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
+  `human()` alone, and the same on both sides.
+- **What a skin has on it.** `skin()` puts lines, pores, veins, scars, warts and more on any figure
+  (`src/hide/`). They are found on the finished mesh, by its bones and, on a head, its face: a crease is
+  walked over the surface across the limb or round the feature it belongs to, and drawn a pixel at a
+  time as a height and a tint when the figure is painted. So they cost no triangle, an edit of one makes
+  no body again, and without `texture()` there is nothing to see. Finer than a pixel they fade and do
+  not shimmer.
+- **Mouths, eyes and horns anywhere.** `maw()`, `eye()` and `horn()` work on the finished skin of any
+  figure (`src/rig/graft/`): it is made finer there, cut along a line, and the lip, gums and throat are
+  sewn on ring by ring, so skin and throat are one closed surface with one set of weights. A maw is as
+  large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
+  one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
+  bones. A clip that needs what is not there (a hand to wave) says so.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there

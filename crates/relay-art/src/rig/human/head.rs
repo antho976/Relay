@@ -138,7 +138,7 @@ impl Face {
 /// What the head's skin is grown on, and where its parts are.
 pub fn pieces(h: &HumanRecipe, b: &Bones, m: &mut Make) -> Face {
     let (masc, old, young) = (h.masc as f32, h.old(), h.young());
-    let heavy = ((h.weight as f32) - 0.5) * 2.;
+    let heavy = ((h.weight.min(1.) as f32) - 0.5) * 2.;
     let lean = (-heavy).max(0.);
     let heavy = heavy.max(0.);
     let f = |n: &str| h.face(n);

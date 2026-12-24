@@ -44,10 +44,11 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 41] = [
+pub const NAMES: [&str; 45] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
+    "flesh", "fang", "horn", "eyeball",
 ];
 
 /// What `kind=` may be, by material.
@@ -517,6 +518,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
     let own = |c: &str| l.color.unwrap_or_else(|| h(c));
     let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
     let layers = match name {
+        "flesh" | "fang" | "horn" | "eyeball" => crate::rig::graft::paint::coats(name, l.color, l.rough, dirt, l.seed)?,
         "steel" => { let mut v = metal(&o, own("#b7b9bb"), 0.3, h("#4a4642"), 0.); v.extend(rust(&o, l.rust.unwrap_or(0.12 * age))); v }
         "brass" => { let mut v = metal(&o, own("#d2a95c"), 0.3, h("#6b4f26"), 0.25 + 0.3 * age); v.extend(verdigris(&o, l.rust.unwrap_or(0.18 * age))); v }
         "bronze" => { let mut v = metal(&o, own("#a87a4a"), 0.36, h("#3d2c1c"), 0.5 + 0.4 * age); v.extend(verdigris(&o, l.rust.unwrap_or(0.7 * age))); v }
