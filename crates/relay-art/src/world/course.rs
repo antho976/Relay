@@ -273,6 +273,7 @@ fn nearest(m: &Map, line: &Line, reach: f32) -> Vec<(u32, f32, f32)> {
 }
 
 /// How high the water is down its course: level stretches with falls between them.
+#[allow(clippy::type_complexity)]
 fn stepped(z: &[f32], step: f32, width: f32, falls: Option<u32>, seed: u32) -> (Vec<f32>, Vec<(f32, f32)>, Vec<Leap>, [f32; 2]) {
     let n = z.len();
     let long = step * (n - 1) as f32;
