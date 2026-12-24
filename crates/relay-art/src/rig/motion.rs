@@ -285,7 +285,8 @@ type Touch = (V3, [f32; 2]);
 /// the root that, with one speed, says how all that touches moves. Nothing, unless it says it much
 /// better than a speed alone and all through the clip.
 fn round_way(touch: &[Touch], frames: usize, scale: f32) -> f32 {
-    if touch.len() * 5 < frames * 3 {
+    // A run stands on nothing for half of it.
+    if touch.len() * 3 < frames {
         return 0.;
     }
     let mut fit = ([0f64; 2], 0f64);

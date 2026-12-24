@@ -9,10 +9,10 @@ use relay_mesh::math::V3;
 
 pub struct Floor<'a> {
     f: &'a Figure,
-    /// Points of the trunk, head and thighs, and of each arm.
+    /// Points of the trunk, head and legs, of each arm and of each foot.
     body: Vec<(V3, Hang)>,
     arms: [Vec<(V3, Hang)>; 2],
-    shins: [Vec<(V3, Hang)>; 2],
+    feet: [Vec<(V3, Hang)>; 2],
 }
 
 impl<'a> Floor<'a> {
@@ -22,11 +22,11 @@ impl<'a> Floor<'a> {
         // What it holds is not its body.
         let held: Vec<bool> = { let mut v = vec![false; f.joints.len()]; for h in &f.holds { if let Some(o) = &h.on { (0..v.len()).for_each(|j| if super::super::motion::under(f, j, o.joint) { v[j] = o.joint != h.hand.joint }) } } v };
         let step = (f.skin.len() / 6000).max(1);
-        let mut out = Floor { f, body: Vec::new(), arms: [Vec::new(), Vec::new()], shins: [Vec::new(), Vec::new()] };
+        let mut out = Floor { f, body: Vec::new(), arms: [Vec::new(), Vec::new()], feet: [Vec::new(), Vec::new()] };
         for (h, p) in f.skin.iter().zip(f.mesh.positions.iter()).step_by(step) {
             let j = h[0].0 as usize;
             if held[j] { continue }
-            match own[j] { 0 => out.body.push((*p, *h)), k if k > 2 => { out.shins[k - 3].push((*p, *h)); out.body.push((*p, *h)) } k => out.arms[k - 1].push((*p, *h)) }
+            match own[j] { 0 => out.body.push((*p, *h)), k if k > 2 => { if super::super::motion::under(f, j, d.legs[k - 3][2]) { out.feet[k - 3].push((*p, *h)) } out.body.push((*p, *h)) } k => out.arms[k - 1].push((*p, *h)) }
         }
         out
     }
@@ -48,12 +48,12 @@ impl<'a> Floor<'a> {
         self.arms(d, pose, floor);
     }
 
-    /// Feet and shins not through the floor.
+    /// Feet not through the floor. A knee that is, is not brought out of it by its foot: `put` has it.
     pub fn legs(&self, d: &Doll, pose: &mut [Trs], floor: f32) {
         for k in 0..2 {
             for _ in 0..4 {
-                let under = floor - self.low(&self.shins[k], pose);
-                if self.shins[k].is_empty() || under < 0.001 { break }
+                let under = floor - self.low(&self.feet[k], pose);
+                if self.feet[k].is_empty() || under < 0.001 { break }
                 let to = globals(&self.f.joints, pose)[d.legs[k][2]].t;
                 bend(self.f, pose, d.legs[k], [to[0], to[1], to[2] + under * 1.1], None, 1., 0.);
             }

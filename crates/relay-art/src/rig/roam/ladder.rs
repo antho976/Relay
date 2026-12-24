@@ -49,7 +49,7 @@ pub fn ladder(s: &Scene, r: &Roam) -> Result<Made, String> {
         let flat = palms[k].filter(|_| !s.looped && n >= rungs);
         let at = flat.map(|p| p.at.at([x * 1.35, plane - 0.105 * size, level(rungs)])).or_else(|| grips[k].map(|g| g.at.at([x, plane, level(n)])));
         // Out of its swing it comes round the rail with room for its fingers.
-        Hold { bent: 1., fingers: flat.map(|p| (p.shut, p.open)), over: if s.looped || n > over + 2 { [0., 0.07 * size, 0.] } else { [0., 0.12 * size, 0.05 * size] }, past: if !s.looped && n + 2 >= rungs { 0.09 } else { 0.012 } * size, near: 0.42 * d.slow, come: Some([-0.04 * SIGN[k] * size, 0.26 * size, 0.05 * size]), ..Hold::new(0., 0., at.unwrap_or(Trs { t: [x, plane + 0.05 * size, level(n)], r: super::super::math::STILL, s: [1.; 3] }), elbow(k)) }
+        Hold { bent: 1., fingers: flat.map(|p| (p.shut, p.open)), over: if s.looped || n > over + 2 { [0., 0.07 * size, 0.] } else { [0., 0.12 * size, 0.05 * size] }, past: if !s.looped && n + 2 >= rungs { 0.09 } else { 0.012 } * size, near: 0.42 * d.slow, come: Some([-0.04 * SIGN[k] * size, 0.28 * size, 0.10 * size]), ..Hold::new(0., 0., at.unwrap_or(Trs { t: [x, plane + 0.05 * size, level(n)], r: super::super::math::STILL, s: [1.; 3] }), elbow(k)) }
     };
     let sole = |k: usize, n: i64| -> Hold { Hold { over: [0.03 * SIGN[k] * size, 0.15 * size, 0.], past: if !s.looped && n + 2 >= rungs { 0.12 } else { 0.06 } * size, ..Hold::new(0., 0., hold::ball(s, k, [SIGN[k] * 0.115 * size, plane, level(n) + thick], -4., 9.), if !s.looped && n + 2 >= rungs { [1.2 * SIGN[k], -0.55, 0.1] } else { knee(k) }) } };
     // The right foot and the left hand first.
