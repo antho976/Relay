@@ -281,6 +281,9 @@ impl Default for Lay { fn default() -> Lay { Lay { step: 0.07, gap: 0.0022, r: 0
 
 // ------------------------------------------------------------------ triangles
 
+/// Where a point of a rim goes and its way out, from where it lies, the surface's way out there and its own.
+type Rolled<'a> = &'a dyn Fn(&(P, P, P)) -> (P, P);
+
 /// Triangles of one stuff.
 #[derive(Clone, Default)]
 pub struct Shell {
@@ -380,7 +383,7 @@ impl Shell {
         for r in rims(&loops) {
             let n = r.len() as u32;
             let mut last: Vec<u32> = (0..n).map(|i| first + k + i).collect();
-            let mut ring = |me: &mut Shell, make: &dyn Fn(&(P, P, P)) -> (P, P)| {
+            let mut ring = |me: &mut Shell, make: Rolled| {
                 let next: Vec<u32> = r.iter().map(|x| { let (p, n) = make(x); me.own(p, n) }).collect();
                 for i in 0..n as usize { let j = (i + 1) % n as usize; let q = [last[i], next[i], next[j], last[j]]; me.quad(if l.flip { [q[0], q[3], q[2], q[1]] } else { q }, true) }
                 last = next;

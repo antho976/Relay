@@ -91,7 +91,7 @@ fn rim(b: &mut Rig, bone: &str, f: &Frame, w: &Wheel) {
             // The well, seen from both sides, and its bright lip.
             let lip = [bead(h * 0.70, 1.), [r + 0.008, h * 0.84], [r + 0.002, h * 0.885], [r - 0.010, h * 0.88], [r - 0.018, h * 0.80], [r - 0.026, h * 0.55], [r - 0.034, 0.], [r - 0.030, -h * 0.6], [r - 0.014, -h * 0.84], [r + 0.004, -h * 0.86], [r + 0.008, -h * 0.80], bead(-h * 0.7, 1.)];
             b.on(bone, M::Metal).hoop(f, &lip, n);
-            let spokes = if bike { 5 } else { 5 };
+            let spokes = 5;
             for i in 0..spokes {
                 let a = TAU * i as f64 / spokes as f64;
                 for (half, o) in if bike { [(-1., 0.10), (1., 0.10)] } else { [(-1., 0.17), (1., 0.17)] } {

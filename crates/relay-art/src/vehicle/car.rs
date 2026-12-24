@@ -160,6 +160,7 @@ pub fn hatch() -> Plan {
 fn arch(y: f64, z: f64, r: f64, low: f64) -> Vec<Q> { let a = ((low - z) / r).clamp(-1., 1.).asin().to_degrees(); arc(y, z, r, 180. - a, a, 20) }
 
 /// Bars across an opening, from side to side: lines of a surface, `inn` metres in.
+#[allow(clippy::too_many_arguments)]
 pub fn bars(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, x: [f64; 2], y: &[f64], inn: f64, h: f64, m: M) {
     let n = b.sides(14, 2);
     for y in y {
@@ -355,7 +356,7 @@ pub fn hatchback(b: &mut Rig) {
     b.on("tailgate", M::Paint).swept(&sp, &|t| { let k = 0.55 + 0.45 * (1. - (2. * t - 1.).powi(8)); vec![[-0.075 * k, -0.004], [0.070 * k, -0.020], [0.085 * k, -0.012], [0.080 * k, 0.001], [-0.02 * k, 0.012], [-0.080 * k, 0.006]] }, [0., 0., 1.], false);
     // ---- back bumper
     let foot = body.side(ra[ra.len() - 1][0], low + 0.01);
-    let mut o = vec![[whole, bottom], [mix(foot[0], whole, 0.5), bottom], [foot[0], bottom]];
+    let mut o = [[whole, bottom], [mix(foot[0], whole, 0.5), bottom], [foot[0], bottom]];
     o.reverse();
     let mut h = back(&cut(&ra, split_r[0], 9.));
     h.extend(&bump_r);

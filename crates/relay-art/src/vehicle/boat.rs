@@ -53,7 +53,7 @@ pub fn rowing(b: &mut Rig) {
         rail(b.on(c, M::Wood), 0.023, -0.010, 0.026, 0.040);
         rail(b.on(c, M::Wood), -0.022, -0.006, 0.024, 0.032);
         // Stringers under the thwarts.
-        let l: Vec<(P, P)> = (0..=n).map(|k| { let y = mix(-1.35, 1.62, k as f64 / n as f64); let q = h.seen(y, 0.318); (h.off(q[0], q[1], -0.020), h.out(q[0], q[1])) }).collect();
+        let l: Vec<(P, P)> = (0..=n).map(|k| { let y = mix(-1.35, 1.62, k as f64 / n as f64); let q = h.seen(y, 0.317); (h.off(q[0], q[1], -0.020), h.out(q[0], q[1])) }).collect();
         ribbon(b.on(c, M::Wood), &l, &boxed(-0.018, -0.008, 0.018, 0.007, 0.003), false);
         // The rowlock in its block, the oar through it.
         let y = 0.30;

@@ -76,6 +76,7 @@ impl Hull {
         if let Some(s) = inner { s.loft(&(0..=n).map(|k| { let t = at(k); vec![self.off(t, low(t), i[0]), self.off(t, high(t), i[1])] }).collect::<Vec<_>>(), false, [false; 2]) }
     }
     /// A rib inside it, `w` wide and `h` deep.
+    #[allow(clippy::too_many_arguments)]
     pub fn rib(&self, s: &mut Shell, t: f64, v: [f64; 2], n: usize, w: f64, h: f64, off: f64) {
         let l: Vec<(P, P)> = (0..=n).map(|k| { let v = mix(v[0], v[1], k as f64 / n as f64); (self.off(t, v, off), mul(self.out(t, v), -1.)) }).collect();
         ribbon(s, &l, &boxed(-w / 2., 0., w / 2., h, h * 0.2), false);

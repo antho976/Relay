@@ -180,7 +180,7 @@ pub fn sailing(b: &mut Rig) {
     let g = Frame { o: r0, x: cross(axis, [1., 0., 0.]).map(|v| -v), y: axis, z: [1., 0., 0.] };
     let g = if g.x[1] < 0. { Frame { x: g.x.map(|v| -v), ..g } } else { g };
     let g = Frame { z: cross(g.x, g.y), ..g };
-    b.on("rudder", M::Wood).plate(&g.move_([0., 0., 0.13]), &[[0.06, 0.05], [1.35, 0.05], [1.28, 1.3], [0.86, 2.6], [0.62, 3.3], [0.52, 4.75], [0.06, 4.75]], &[], 0.26, 0.03);
+    b.on("rudder", M::Wood).plate(&g.move_([0., 0., 0.13]), &[[0.06, 0.10], [1.35, 0.14], [1.28, 1.3], [0.86, 2.6], [0.62, 3.3], [0.52, 4.75], [0.06, 4.75]], &[], 0.26, 0.03);
     for y in [0.7, 1.8, 2.9, 3.9] { b.on("rudder", M::Steel).block(&g.move_([0., y, 0.]), [0.02, -0.055, -0.155], [1.15 - y * 0.13, 0.055, 0.155], 0.012); b.on(c, M::Steel).block(&g.move_([0., y - 0.13, 0.]), [-0.75, -0.05, -0.18], [0.0, 0.05, 0.18], 0.012) }
     // ---- masts, sails and what holds them
     for m in masts() { mast(b, &h, &m) }

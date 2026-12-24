@@ -108,7 +108,8 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     let m = part.2.mesh();
     let n = part.2.t.len();
     if b.share > 0.97 || n < 40 { return Ok(m) }
-    crate::solid::fewer(&m, ((n as f64 * b.share) as usize).max(24), 0.)
+    // Little things keep all they have: there is nothing in them to spare.
+    Ok(crate::solid::fewer(&m, ((n as f64 * b.share) as usize).max(24), 0.).unwrap_or(m))
 }
 
 /// What a shape is a part of, when it is one of a vehicle.
