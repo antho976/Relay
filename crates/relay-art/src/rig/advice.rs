@@ -34,13 +34,13 @@ pub fn hows(f: &Figure) -> Vec<How> {
         if *o == How::Skirt { continue }
         if plate.is_some_and(|p| p[t] > 0) { *o = How::Plate; continue }
         if *o == How::Plate { continue }
-        // wear() and panel() come last of all, and have no name but their material's.
-        if part[t] >= f.dress && f.parts.get(part[t] as usize).is_none_or(|n| n.is_empty()) { *o = How::Skin; continue }
+        if (f.dress..f.dress + f.cut).contains(&part[t]) { *o = How::Skin; continue }
         if worn.is_none_or(|w| w[t] == 0) { continue }
         if swing.is_some_and(|s| s[t] > 0) { *o = How::Swings; continue }
-        // One face from one leg to the other.
+        // One face from one leg to the other, before or behind them: two trouser legs that touch lie face to face there.
         let at = v.map(|v| f.mesh.positions[v as usize]);
-        *o = if at.iter().all(|p| p[2] < low) && at.iter().any(|p| p[0] > 1e-4) && at.iter().any(|p| p[0] < -1e-4) { How::Skirt } else { How::Cloth };
+        let across = || { let n = f.mesh.face_normal_raw(t); n[1].abs() > n[0].abs() };
+        *o = if at.iter().all(|p| p[2] < low) && at.iter().any(|p| p[0] > 1e-4) && at.iter().any(|p| p[0] < -1e-4) && across() { How::Skirt } else { How::Cloth };
     }
     out
 }
@@ -61,7 +61,7 @@ const HANG: &str = "it goes round both legs and hangs on the legs' own bones: f.
 /// More room for what something came through.
 pub fn room(h: How, name: &str) -> String {
     match h {
-        How::Plate => format!("more out= on that plate (f.plate({name:?}, mat, out=..), 4 mm more at a time), a thinner thing under it, or a clip that bends the body less there"),
+        How::Plate => format!("it is stiff, and what is under it bends: more out= (f.armor(.., out=.014) for all; for this one without=[{name:?}] there, then f.plate({name:?}, mat, out=..)), a thinner thing under it, or a clip that bends the body less there"),
         How::Skin => "more out= on what is over it, less on what is under, or a clip that bends the body less there".into(),
         How::Skirt => HANG.into(),
         How::Swings => "a wider cut (skirt=, ease=) or a heavier fabric= (\"wool\"): less swing= holds it to where the legs come through".into(),

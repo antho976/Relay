@@ -337,6 +337,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
     }
     f.dress = (meshes.len() - r.clothes.len()) as u32;
+    f.cut = (r.clothes.len() + r.panels.len()) as u32;
     // ---- panels and cords, each over the clothes and those before it
     let clothes = meshes.len() - r.clothes.len();
     let mut solids: Vec<(String, Mesh, u16)> = Vec::new();

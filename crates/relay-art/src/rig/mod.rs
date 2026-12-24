@@ -273,6 +273,8 @@ pub struct Figure {
 pub fn close(f: &Figure, m: &mut Mesh) {
     let near: Vec<bool> = f.joints.iter().map(|j| {
         let n = moved::plain(&j.name);
+    /// How many there are of both: they are cut from the skin, and what comes after them is not.
+    pub cut: u32,
         ["hand", "foot", "ball"].iter().chain(&hand::DIGITS).any(|w| n.strip_prefix(w).is_some_and(|r| r.starts_with('_')))
     }).collect();
     if !near.contains(&true) || f.skin.len() != m.vertices() { return }
