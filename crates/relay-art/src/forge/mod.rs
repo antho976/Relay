@@ -8,6 +8,7 @@ pub mod fit;
 pub mod gauge;
 pub mod helm;
 pub mod join;
+pub mod lash;
 pub mod light;
 pub mod loft;
 pub mod loose;
@@ -27,6 +28,7 @@ pub enum Thing {
     Fitting(fit::Fitting),
     Gauge(gauge::Gauge),
     Carry(carry::Carry),
+    Strap(Box<lash::Lash>),
 }
 
 /// The part of it that is of one stuff.
@@ -36,12 +38,16 @@ pub struct Forged {
     pub part: u8,
 }
 
+/// What a strap is of.
+const LASH: [&str; 3] = ["Strap", "Brass", "Thread"];
+
 impl Thing {
     fn skins(&self) -> Vec<(&'static str, loft::Skin)> {
         const SWORD: [&str; 5] = ["Blade", "Steel", "Grip", "Wire", "Brass"];
         match self {
             Thing::Fitting(f) => ["Iron", "Brass"].into_iter().zip(f.parts()).collect(),
             Thing::Carry(c) => c.mats().iter().copied().zip(c.parts()).collect(),
+            Thing::Strap(s) => LASH.into_iter().zip(s.parts()).collect(),
             Thing::Gauge(g) => g.mats().iter().copied().zip(g.parts()).collect(),
             Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
             Thing::Scabbard(s) => {
@@ -58,9 +64,10 @@ impl Thing {
     /// Its stuffs, those there is anything of, each by its number.
     pub fn mats(&self) -> Vec<(u8, &'static str)> {
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(_) => &LASH, Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
             Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) => true,
+            Thing::Strap(s) => match n { "Brass" => s.ends == "rivets" || s.buckle.is_some(), "Thread" => s.sewn || s.ends == "loops", _ => true },
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
         };

@@ -211,13 +211,14 @@ impl Sword {
             }
             g => {
                 // A bar with flat faces and chamfered corners, thick at the blade and thinner to its ends.
-                let n = 41;
+                let n = 65;
                 let flared = g == "flared";
                 let rings: Vec<Vec<V3>> = (0..n).map(|i| {
                     let x = i as f32 / (n - 1) as f32 * 2. - 1.;
                     let k = x.abs();
-                    let mid = ease(1. - k * q / (w * 1.5 + 0.004));
-                    let end = if flared { ease((k - 0.62) / 0.38) } else { 0. };
+                    // Both run into the bar with no kink the light would show.
+                    let mid = (1. - (k * q / (w * 1.9 + 0.006)).min(1.).powi(2)).powi(3);
+                    let end = if flared { k.powi(5) } else { 0. };
                     let up = 0.0044 + 0.0034 * mid + 0.0052 * end + 0.0010 * (1. - k);
                     let out = (0.0045 + 0.0011 * (1. - k)) * (1. - 0.32 * end) + (t + 0.0062 - 0.0056) * mid.max(0.);
                     let c = [x * q, 0., -deep / 2. + lean * k * k * k];
@@ -280,15 +281,15 @@ impl Sword {
         match self.wrap.as_str() {
             "wire" => {
                 core(grip, -0.0002);
-                // A thick twisted wire and a thin one beside it, wound tight and tucked in under the ferrules.
+                // A thick wire and a thin one beside it, wound so tight that nothing is seen between them, and tucked in under the ferrules.
                 for [a, b] in spans {
                     let (r0, r1) = (0.00062f32, 0.00036f32);
-                    let pitch = (r0 + r1) * 2.02;
+                    let pitch = (r0 + r1) * 1.86;
                     let turns = ((b - a) * g / pitch).floor();
                     let per = 20;
                     let n = (turns * per as f32) as usize;
-                    for (r, off, twist) in [(r0, 0f32, 0.24f32), (r1, (r0 + r1) * 1.01, 0.)] {
-                        let sides = if twist > 0. { 4 } else { 2 };
+                    // A corner of each lies where it touches the next, or there would be a gap between them.
+                    for (r, off, round) in [(r0, 0f32, &[-0.5, 0., 0.9, PI - 0.9, PI, PI + 0.5][..]), (r1, pitch / 2., &[-0.5, 0., PI / 2., PI, PI + 0.5])] {
                         let rings: Vec<Vec<V3>> = (0..=n).map(|i| {
                             let u = i as f32 / per as f32 * TAU;
                             let z = top - g * a - r0 - off - pitch * i as f32 / per as f32;
@@ -297,12 +298,9 @@ impl Sword {
                             let (s, c) = u.sin_cos();
                             let way = unit([c * ay, s * ax, 0.]);
                             // Only its outer half is ever seen.
-                            let turn = i as f32 * 0.9;
-                            (0..=sides).map(|j| {
-                                let q = -0.35 + (PI + 0.7) * j as f32 / sides as f32;
-                                let rr = r * (1. + twist * (q * 2. + turn).cos() * 0.5);
+                            round.iter().map(|q: &f32| {
                                 let p = [c * (ax * m + r * 0.6), s * (ay * m + r * 0.6), z];
-                                add(p, add(mul(way, q.sin() * rr), [0., 0., q.cos() * rr]))
+                                add(p, add(mul(way, q.sin() * r), [0., 0., q.cos() * r]))
                             }).collect()
                         }).collect();
                         wire.rings(&rings, false, false, Edge::Smooth);
@@ -525,7 +523,7 @@ impl Scabbard {
             l.rotate_left(12);
             l.push(l[0]);
             let up: Vec<V3> = l.iter().map(|p| unit(sub(*p, mid))).collect();
-            join::strap(&join::Strap { line: &l, up: &up, wide: 0.014, thick: 0.002, buckle: Some(0.5), rivets: false, sewn: false }, strap, metal, thread);
+            join::strap(&join::Strap { line: &l, up: &up, wide: 0.014, thick: 0.002, buckle: Some(0.5), rivets: false, sewn: false, on: [&[]; 2] }, strap, metal, thread);
             return;
         }
         // Two lockets on the scabbard, each with a ring on its upper edge; a strap goes from each to a loop on the belt.
@@ -559,7 +557,7 @@ impl Scabbard {
             let whole = len(sub(end, from));
             let l = even(&l.iter().map(|p| add(*p, mul(o, t * 0.8))).collect::<Vec<_>>(), 12);
             let up = vec![o; 12];
-            join::strap(&join::Strap { line: &l, up: &up, wide: 0.016, thick: t, buckle: (whole > 0.07).then_some(0.45), rivets: false, sewn: true }, strap, metal, thread);
+            join::strap(&join::Strap { line: &l, up: &up, wide: 0.016, thick: t, buckle: (whole > 0.07).then_some(0.45), rivets: false, sewn: true, on: [&[]; 2] }, strap, metal, thread);
             // The fold round the ring, riveted to itself.
             let f: Vec<V3> = (0..=8).map(|k| { let a = PI * k as f32 / 8.; add(end, add(mul(o, 0.0030 * a.cos() * 0.9 + 0.0004), mul(pull, -0.0034 * a.sin()))) }).collect();
             let fu: Vec<V3> = (0..=8).map(|k| { let a = PI * k as f32 / 8.; unit(add(mul(o, a.cos()), mul(pull, -a.sin()))) }).collect();

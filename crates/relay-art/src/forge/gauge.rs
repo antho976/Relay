@@ -29,7 +29,11 @@ pub enum Gauge {
     Dial { r: f64, deep: f64, scale: Scale, name: String, font: String },
     Knob { r: f64, high: f64, kind: String, scale: Option<Scale>, name: String, font: String },
     Switch { r: f64, up: bool, name: String, font: String },
+    Plate { wide: f64, tall: f64, size: f64, lines: Vec<String>, head: String, font: String },
 }
+
+/// How large the rivets of a plate with writing on it are.
+pub fn rivet_of(wide: f32, tall: f32) -> f32 { (wide * 0.022).min(tall * 0.1).clamp(0.0007, 0.004) }
 
 /// So much over what it is printed on, metres.
 const INK: f32 = 0.00012;
@@ -114,7 +118,7 @@ fn fluted(w: &Way, r: f32, h: f32, n: usize, cut: f32, sharp: bool) -> Vec<V3> {
 
 impl Gauge {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { name, .. } => if name.is_empty() { &["Steel"] } else { &["Steel", "White"] } }
+        match self { Gauge::Dial { .. } => &["Case", "Face", "Ink", "Needle", "Glass"], Gauge::Knob { .. } => &["Knob", "White"], Gauge::Switch { name, .. } => if name.is_empty() { &["Steel"] } else { &["Steel", "White"] }, Gauge::Plate { .. } => &["Brass", "Ink"] }
     }
 
     pub fn parts(&self) -> Vec<Skin> {
@@ -219,7 +223,25 @@ impl Gauge {
                 let t = 22f32.to_radians() * if *on { 1. } else { -1. };
                 let way = [0., -t.cos(), t.sin()];
                 m.turned(mul(up, r * 0.95), way, x, &[[r * 0.26, 0.], [r * 0.26, r * 0.5], [r * 0.40, r * 2.3], [r * 0.40, r * 2.55], [r * 0.28, r * 2.78], [0., r * 2.86]], 28, 1., Edge::Smooth);
-                print(&mut ink, &w, [0., -r * 2.5], INK, name, (r * 0.62).max(0.0021), r * 5.2, font);
+                // Over it: one looks down on a panel, and there the lever stands before what is under it.
+                print(&mut ink, &w, [0., r * 2.5], INK, name, (r * 0.62).max(0.0021), r * 5.2, font);
+                vec![m, ink]
+            }
+            Gauge::Plate { wide, tall, size, lines, head, font } => {
+                let (wide, tall, size) = (*wide as f32, *tall as f32, *size as f32);
+                let (mut m, mut ink): (Skin, Skin) = Default::default();
+                let t = (tall * 0.06).clamp(0.0006, 0.002);
+                plate(&mut m, &w, &slab(wide, tall, tall * 0.12), &[], t, t * 0.35, |_| 0.);
+                let r = rivet_of(wide, tall);
+                for s in [-1f32, 1.] { super::fit::head(&mut m, w.put([s * (wide / 2. - r * 2.4), 0.], t), up, [0.8, 0., 0.6], r, head) }
+                // A line printed along its edge, broken by nothing, and what it says between its two rivets.
+                let (rim, line) = (tall * 0.075, (tall * 0.018).max(0.00022));
+                let ring = |d: f32| slab(wide - 2. * d, tall - 2. * d, tall * 0.12 - d * 0.6);
+                let (a, b) = (ring(rim), ring(rim + line));
+                let n = a.len().min(b.len());
+                for i in 0..n { let j = (i + 1) % n; flat(&mut ink, &w, &[a[i], a[j], b[j], b[i]], &[], t + INK) }
+                let step = size * 1.62;
+                for (i, l) in lines.iter().enumerate() { print(&mut ink, &w, [0., ((lines.len() - 1) as f32 / 2. - i as f32) * step], t + INK, l, size, wide - r * 8.4, font) }
                 vec![m, ink]
             }
         }

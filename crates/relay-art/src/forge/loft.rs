@@ -246,9 +246,54 @@ pub fn curve(p: &[V3], per: usize) -> Vec<V3> {
     out
 }
 
+/// A curve through every point whose bend never jumps, `per` steps from one to the next: polished metal shows it where it does.
+/// For what bends one way; [`curve`] keeps closer to points that turn back on themselves.
+pub fn fair(p: &[V3], per: usize) -> Vec<V3> {
+    let n = p.len();
+    if n < 3 { return p.to_vec() }
+    let h: Vec<f32> = p.windows(2).map(|w| len(sub(w[1], w[0])).max(1e-7).powf(0.75)).collect();
+    // How it bends at each point, none at its ends.
+    let mut bend = vec![[0f32; 3]; n];
+    let mut c = vec![0f32; n];
+    for i in 1..n - 1 {
+        let m = 2. * (h[i - 1] + h[i]) - h[i - 1] * c[i - 1];
+        c[i] = h[i] / m;
+        bend[i] = std::array::from_fn(|k| (6. * ((p[i + 1][k] - p[i][k]) / h[i] - (p[i][k] - p[i - 1][k]) / h[i - 1]) - h[i - 1] * bend[i - 1][k]) / m);
+    }
+    for i in (1..n - 1).rev() { bend[i] = std::array::from_fn(|k| bend[i][k] - c[i] * bend[i + 1][k]) }
+    let mut out = Vec::with_capacity((n - 1) * per + 1);
+    for i in 0..n - 1 {
+        for j in 0..per {
+            let (b, a) = (j as f32 / per as f32, 1. - j as f32 / per as f32);
+            out.push(std::array::from_fn(|k| a * p[i][k] + b * p[i + 1][k] + ((a * a * a - a) * bend[i][k] + (b * b * b - b) * bend[i + 1][k]) * h[i] * h[i] / 6.));
+        }
+    }
+    out.push(p[n - 1]);
+    out
+}
+
 /// Evenly spaced along a line, `n` of them.
 pub fn even(p: &[V3], n: usize) -> Vec<V3> {
     let far: Vec<f32> = std::iter::once(0.).chain(p.windows(2).scan(0f32, |a, w| { *a += len(sub(w[1], w[0])); Some(*a) })).collect();
     let whole = far[far.len() - 1];
     (0..n).map(|i| { let x = whole * i as f32 / (n - 1) as f32; let k = far.partition_point(|f| *f <= x).clamp(1, p.len() - 1); lerp(p[k - 1], p[k], ((x - far[k - 1]) / (far[k] - far[k - 1]).max(1e-9)).clamp(0., 1.)) }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Points of a circle, near here and far there: the bend of what goes through them is the same all along.
+    #[test]
+    fn a_fair_curve_bends_evenly_through_uneven_points() {
+        let on = |a: f32| [a.cos(), 0., a.sin()];
+        let p: Vec<V3> = [0f32, 0.3, 0.45, 1.0, 1.7, 1.9, 2.6, 3.1].iter().map(|a| on(*a)).collect();
+        let l = fair(&p, 12);
+        assert!(p.iter().all(|q| l.iter().any(|o| len(sub(*o, *q)) < 1e-5)), "it goes through them");
+        let bend: Vec<f32> = l.windows(3).map(|w| { let (a, b) = (sub(w[1], w[0]), sub(w[2], w[1])); dot(unit(a), unit(b)).clamp(-1., 1.).acos() / ((len(a) + len(b)) / 2.) }).collect();
+        let jump = bend.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        let was: Vec<f32> = curve(&p, 12).windows(3).map(|w| { let (a, b) = (sub(w[1], w[0]), sub(w[2], w[1])); dot(unit(a), unit(b)).clamp(-1., 1.).acos() / ((len(a) + len(b)) / 2.) }).collect();
+        let old = was.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        assert!(jump < 0.4 && jump < old * 0.4, "its bend jumps by {jump} of 1, by {old} without");
+    }
 }

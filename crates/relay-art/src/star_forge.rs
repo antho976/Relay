@@ -5,6 +5,7 @@ use crate::forge::carry::{self, Carry};
 use crate::forge::fasten::{self, Fasten};
 use crate::forge::fit::{self, Fitting};
 use crate::forge::gauge::{self, Gauge, Scale};
+use crate::forge::lash::{self, Lash};
 use crate::forge::{Forged, Thing};
 use crate::model::{solid as made, Op};
 use crate::star_solid::SolidValue;
@@ -181,11 +182,49 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         Ok(kit(Thing::Gauge(Gauge::Knob { kind: one_of(&b, "kind", "fluted", gauge::KNOBS)?, r, high: within(&b, "high", (r * 1.15).max(0.006), r * 0.2, r * 6.)?, scale: scale(&b, None, heap)?, name, font })))
     }
 
-    /// A toggle switch, a kit of Steel and White: a nut, a lever thrown up or down, and its `name` under it. Looks to -Y from a panel at y=0.
+    /// A toggle switch, a kit of Steel and White: a nut, a lever thrown up or down, and its `name` over it, clear of that. Looks to -Y from a panel at y=0.
     fn switch<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("switch", &["name", "up", "r", "font"], 0, &args.items, &kwargs)?;
         let (name, font) = written(&b)?;
         Ok(kit(Thing::Gauge(Gauge::Switch { r: within(&b, "r", 0.005, 0.001, 0.1)?, up: b.bool("up", true)?, name, font })))
+    }
+
+    /// A maker's plate, a kit of Brass and Ink: what it says printed on it (a new line for each "\\n"), a line along its edge, a rivet at each side. As tall as its lines need, or `tall`. Looks to -Y from a panel at y=0.
+    fn nameplate<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("nameplate", &["text", "wide", "tall", "head", "font"], 1, &args.items, &kwargs)?;
+        let font = one_of(&b, "font", "sans", &crate::model::text::FONTS)?;
+        let lines: Vec<String> = b.string("text", "")?.lines().map(|l| l.trim().to_string()).collect();
+        let most = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+        if most == 0 { anyhow::bail!("{} is what it says: nameplate(\"SIGNAL CORPS\\nR-1043\")", b.what("text")) }
+        if lines.len() > 12 || most > 60 { anyhow::bail!("{} is at most 12 lines of 60 letters", b.what("text")) }
+        for l in lines.iter().filter(|l| !l.is_empty()) { crate::model::text::text(l, 0.01, &font, 1., 0.5, 0.11).map_err(|e| anyhow::anyhow!("{}: {e}", b.what("text")))?; }
+        let wide = within(&b, "wide", 0.08, 0.008, 3.)?;
+        // As large as its longest line leaves room for, or its height.
+        let room = wide * 0.82;
+        let size = (room / (most as f64 * 0.70)).min(wide * 0.14);
+        let n = lines.len() as f64;
+        let tall = match b.get("tall") { None => size * (1.62 * (n - 1.) + 2.7), Some(_) => within(&b, "tall", 0.02, 0.003, 3.)? };
+        let size = size.min(tall / (1.62 * (n - 1.) + 2.3));
+        if size < 0.0008 { anyhow::bail!("its letters would be {:.1} mm high, too small to read: nameplate() with a larger `wide`, or fewer words", size * 1000.) }
+        Ok(kit(Thing::Gauge(Gauge::Plate { wide, tall, size, lines, head: one_of(&b, "head", "dome", fit::HEADS)?, font })))
+    }
+
+    /// A strap along a line of points, a kit of Strap, Brass and Thread: over a radio, on a rifle, round a bundle. `ends`: "loops" (folded round a ring whose middle is where the line ends, and sewn), "rivets" (riveted down) or "plain". `buckle`: how far along it one is, 0 to 1. Its flat side looks away from what its line goes round, or `out`.
+    fn strap<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("strap", &["pts", "wide", "thick", "ends", "ring", "buckle", "out", "sewn"], 1, &args.items, &kwargs)?;
+        let pts = points3(b.get("pts").unwrap_or(Value::new_none()), heap, &b.what("pts"))?;
+        let wide = within(&b, "wide", 0.03, 0.004, 0.5)?;
+        let l = Lash {
+            thick: within(&b, "thick", (wide * 0.085).clamp(0.0012, 0.004), 0.0004, 0.02)?, ends: one_of(&b, "ends", "loops", lash::ENDS)?, ring: within(&b, "ring", 0.0025, 0.0005, 0.05)?,
+            buckle: match b.get("buckle") { None => None, Some(v) if v.is_none() => None, Some(_) => Some(within(&b, "buckle", 0.5, 0.12, 0.88)?) },
+            out: match b.get("out") { None => None, Some(v) => Some(vecn::<3>(v, heap, &b.what("out"))?) }, sewn: b.bool("sewn", true)?, pts, wide,
+        };
+        if l.pts.len() < 2 { anyhow::bail!("{} is two points or more, from its one end to the other", b.what("pts")) }
+        if l.pts.len() > 2000 { anyhow::bail!("{} is at most 2000 points, not {}", b.what("pts"), l.pts.len()) }
+        if l.pts.windows(2).any(|w| (0..3).map(|k| (w[1][k] - w[0][k]).powi(2)).sum::<f64>() < 1e-12) { anyhow::bail!("{} has the same point twice, one after the other", b.what("pts")) }
+        if l.out.is_some_and(|o| o.iter().map(|x| x * x).sum::<f64>() < 1e-12) { anyhow::bail!("{} is a direction, not (0, 0, 0)", b.what("out")) }
+        if l.long() < wide * 3. || l.long() > 40. { anyhow::bail!("a strap {:.3} m wide is {:.3} to 40 m long, not {:.3}", wide, wide * 3., l.long()) }
+        Ok(kit(Thing::Strap(Box::new(l))))
     }
 
     /// Holds one solid to another it lies on, both where they are: "rivets", "nails" (hammered square), "screws" (slotted), "bolts", "roses", "studs", "stitches" or a "weld" along its foot. One in each corner of every face of `a` that lies on `b`, a little in from its edge, the rest evenly between them, `every` metres; a narrow band gets one row down its middle, and what would hold nothing is left out. `at`: only at these places. An error if the two do not touch.

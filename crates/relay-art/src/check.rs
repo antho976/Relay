@@ -274,7 +274,8 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
 }
 
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched.
-fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
+/// `pixel`: how large one of its pictures is on it, metres, where it has some.
+fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<f32>) -> Vec<Look> {
     let mut out = Vec::new();
     let Some(n) = m.v3s("normal") else { return out };
     let (lo, hi) = m.bounds().unwrap_or_default();
@@ -288,7 +289,9 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     let area: Vec<f32> = (0..m.faces()).map(|f| m.face_area(f)).collect();
     let part = m.u32s("part");
     // An edge the light runs over as if it were round, whose corner stands out by more than half a
-    // millimetre: at arm's length that is most of a pixel.
+    // millimetre: at arm's length that is most of a pixel. What has finer pictures is made to be seen
+    // from nearer, where a pixel of them is one of the screen's.
+    let shows = pixel.map_or(5e-4, |p| (p * 0.6).clamp(1.2e-4, 5e-4));
     let (mut long, mut worst, mut at, mut most) = (0f32, 0f32, None, 0f32);
     let mut side: Vec<u32> = (0..m.faces() as u32).collect();
     fn root(o: &mut [u32], mut x: u32) -> u32 {
@@ -317,7 +320,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
         // The faces' width across it.
         let wide = (area[a as usize].min(area[b as usize]) * 2. / l.max(1e-6)).min(l * 40.);
         let out_by = wide / 2. * (turn / 4.).tan();
-        if out_by > 5e-4 {
+        if out_by > shows {
             long += l;
             most = most.max(out_by);
             if turn > worst {
@@ -325,9 +328,9 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
             }
         }
     }
-    if long > size {
+    if long > size * if pixel.is_some() { 0.25 } else { 1. } {
         let sides = (std::f32::consts::TAU / worst).round();
-        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, whose corners stand out by {:.1} mm: seen close, they show", most * 1000.), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
+        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, whose corners stand out by {:.1} mm: seen close, they show", (most * 1000.).max(0.1)), fix: "seg=48 to 96 on the lathe, tube or cylinder it is", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
@@ -482,7 +485,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape)).collect();
-        for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse") {
+        for l in unfinished(m, sculpted, &own, f.maps.as_ref().map(|x| 1. / x.said.px_per_m.max(1.))).into_iter().filter(|l| close || l.check == "coarse") {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
         }
         if close {

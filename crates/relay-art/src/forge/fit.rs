@@ -3,8 +3,8 @@
 //! has the rivets or nails it is held by. All of one stuff, or two.
 
 use super::join::{rivet, wire};
-use super::loft::{curve, Edge, Skin};
-use relay_mesh::math::{add, cross, mul, sub, unit, V3};
+use super::loft::{curve, fair, Edge, Skin};
+use relay_mesh::math::{add, cross, len, mul, sub, unit, V3};
 use serde::Serialize;
 use std::f32::consts::{PI, TAU};
 
@@ -338,7 +338,7 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
     match kind {
         "bar" => {
             // A bow fixed at both ends.
-            let l = curve(&[[-w, 0., 0.], [-w, -bar * 3.4, 0.], [-w * 0.72, -bar * 5.0, 0.], [0., -bar * 5.4, 0.], [w * 0.72, -bar * 5.0, 0.], [w, -bar * 3.4, 0.], [w, 0., 0.]], 14);
+            let l = fair(&[[-w, 0., 0.], [-w, -bar * 3.4, 0.], [-w * 0.72, -bar * 5.0, 0.], [0., -bar * 5.4, 0.], [w * 0.72, -bar * 5.0, 0.], [w, -bar * 3.4, 0.], [w, 0., 0.]], 14);
             m.touched(0.85);
             m.bar(&l, |k| bar * (0.86 + 0.24 * (PI * k).sin()), 22);
             m.touched(0.);
@@ -369,13 +369,29 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
             let at: V3 = [0., -stand, 0.];
             let deep = if bail { wide * 0.62 } else { wide * 0.36 };
             let p = |x: f32, d: f32| add(at, add([x, 0., 0.], mul(y, d)));
-            let l = if bail { curve(&[p(-w, 0.), p(-w, deep * 0.35), p(-w * 0.88, deep * 0.72), p(-w * 0.45, deep * 0.96), p(0., deep), p(w * 0.45, deep * 0.96), p(w * 0.88, deep * 0.72), p(w, deep * 0.35), p(w, 0.)], 14) } else { curve(&[p(-w, 0.), p(-w * 1.03, deep * 0.38), p(-w * 0.86, deep * 0.80), p(-w * 0.40, deep * 0.98), p(0., deep), p(w * 0.40, deep * 0.98), p(w * 0.86, deep * 0.80), p(w * 1.03, deep * 0.38), p(w, 0.)], 14) };
+            // A bail's legs go up straight and are bent over in one bow; a drop's swell a little and come round.
+            let l: Vec<V3> = if bail {
+                let leg = deep - w * 0.98;
+                std::iter::once(p(-w, 0.)).chain((0..=72).map(|i| { let (s, c) = (PI * i as f32 / 72.).sin_cos(); p(-w * c, leg + (deep - leg) * s) })).chain([p(w, 0.)]).collect()
+            } else {
+                fair(&[p(-w, 0.), p(-w * 1.03, deep * 0.38), p(-w * 0.84, deep * 0.78), p(-w * 0.42, deep * 0.97), p(0., deep), p(w * 0.42, deep * 0.97), p(w * 0.84, deep * 0.78), p(w * 1.03, deep * 0.38), p(w, 0.)], 12)
+            };
             m.touched(0.85);
             m.bar(&l, |k| bar * (0.80 + 0.32 * (PI * k).sin().powi(2)), 22);
             m.touched(0.);
-            // Beads where the hand takes it.
-            let mid = p(0., deep);
-            for x in [-1f32, 1.] { trim.turned(add(mid, [x * w * 0.30, 0., 0.]), [1., 0., 0.], y, &[[bar * 1.0, -bar * 0.7], [bar * 1.42, -bar * 0.42], [bar * 1.55, 0.], [bar * 1.42, bar * 0.42], [bar * 1.0, bar * 0.7]], 20, 1., Edge::Plain) }
+            // Where the hand takes it: thicker there, between two beads, all on the bow as it bends.
+            let far: Vec<f32> = std::iter::once(0.).chain(l.windows(2).scan(0f32, |s, w| { *s += len(sub(w[1], w[0])); Some(*s) })).collect();
+            let along = |d: f32| -> (V3, V3) {
+                let i = far.partition_point(|f| *f < d).clamp(1, far.len() - 1);
+                let (a, b) = (l[i - 1], l[i]);
+                (add(a, mul(sub(b, a), ((d - far[i - 1]) / (far[i] - far[i - 1]).max(1e-9)).clamp(0., 1.))), unit(sub(b, a)))
+            };
+            let (whole, half) = (far[far.len() - 1], (w * 0.30).min(0.05));
+            let hold: Vec<V3> = (0..=24).map(|i| along(whole / 2. + half * (i as f32 / 12. - 1.)).0).collect();
+            m.touched(0.85);
+            m.bar(&hold, |k| bar * (1.36 + 0.5 * (PI * k).sin().max(0.).sqrt()), 22);
+            m.touched(0.);
+            for x in [-1f32, 1.] { let (at, way) = along(whole / 2. + half * x); trim.turned(at, way, cross([1., 0., 0.], y), &[[bar * 0.9, -bar * 0.9], [bar * 1.62, -bar * 0.62], [bar * 1.9, 0.], [bar * 1.62, bar * 0.62], [bar * 0.9, bar * 0.9]], 32, 1., Edge::Plain) }
         }
     }
 }
