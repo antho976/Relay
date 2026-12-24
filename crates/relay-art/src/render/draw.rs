@@ -111,7 +111,7 @@ impl Given {
     }
 
     /// Whether it goes about by itself, as a whole.
-    fn goes(&self) -> bool {
+    pub(super) fn goes(&self) -> bool {
         self.ask.speed != [0.; 3] || self.ask.spin != [0.; 3]
     }
 
@@ -408,6 +408,7 @@ fn find(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: 
         }
         all.push(&g.figure.name);
         all.extend(g.mats.iter().map(|m| m.name.as_str()));
+        all.extend(g.figure.named.iter().map(String::as_str).filter(|n| !g.mats.iter().any(|m| m.name == *n)));
         all.extend(g.figure.joints.iter().map(|j| j.name.as_str()));
     }
     Err(match crate::starlib::nearest(name, &all) {

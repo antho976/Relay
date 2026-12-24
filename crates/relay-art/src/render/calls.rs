@@ -118,8 +118,24 @@ impl Reader<'_> {
         self.seen.borrow_mut().update(&o.built.key);
         let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
         let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
-        Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
+        let mut f = Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?;
+        if let Some(a) = recipe.assets.iter().find(|a| a.name == name && a.texture.is_some()) {
+            named_again(&mut f, &o.built.finished.mesh, a);
+        }
+        Ok(Arc::new(f))
     }
+}
+
+/// Gives a painted asset's faces the names of what the recipe made them of: its file has but the one material they
+/// were painted on, and `at="Wick"` is still to be found.
+fn named_again(f: &mut Figure, own: &relay_mesh::Mesh, asset: &crate::recipe::AssetRecipe) {
+    let Some(part) = own.u32s("part").filter(|_| own.corner_verts.len() == own.faces() * 3) else { return };
+    let mid = |m: &relay_mesh::Mesh, t: &[u32; 3]| -> [i64; 3] { std::array::from_fn(|k| (t.iter().map(|v| m.positions[*v as usize][k] as f64).sum::<f64>() * 3e4).round() as i64) };
+    let by: std::collections::HashMap<[i64; 3], u32> = own.corner_verts.as_chunks::<3>().0.iter().zip(part).map(|(t, p)| (mid(own, t), *p)).collect();
+    let mats = crate::build::slots(asset);
+    let of: Vec<u32> = f.mesh.corner_verts.as_chunks::<3>().0.iter().map(|t| by.get(&mid(&f.mesh, t)).and_then(|p| asset.parts.get(*p as usize)).map_or(u32::MAX, |p| crate::build::slot_of(&mats, p)[0])).collect();
+    f.mesh.set_layer("named", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(of)));
+    f.named = mats;
 }
 
 /// An effect of a recipe by its name.
@@ -282,12 +298,17 @@ impl Service {
                 Some(_) if level.as_ref().is_some_and(|l| !l.placed.is_empty()) => things.extend(level.iter().flat_map(|l| &l.placed).map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot)))),
                 Some(r) => {
                     let all: Vec<&str> = r.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(r.figures.iter().map(|f| f.name.as_str())).collect();
-                    let [n] = all[..] else { return Err(fail(format!("say what of with `of`: {}", all.join(", ")))) };
-                    things.push((one(n), Xf::IDENTITY));
+                    match all[..] {
+                        [n] => things.push((one(n), Xf::IDENTITY)),
+                        // Effects said on the spot are something to see by themselves.
+                        _ if !fx.is_empty() => {}
+                        [] => return Err(fail("this recipe makes nothing to show yet: an Asset, a Figure or an effect(..)")),
+                        _ => return Err(fail(format!("say what of with `of`: {}", all.join(", ")))),
+                    }
                 }
             }
         }
-        let first = things.first().map_or_else(|| ask.of[0].of.clone(), |t| t.0.of.clone());
+        let first = things.first().map(|t| &t.0).or(ask.of.first()).map_or_else(|| "effects".to_string(), |t| t.of.clone());
         type Dressed = (Arc<Figure>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
         let mut notes: Vec<String> = Vec::new();
