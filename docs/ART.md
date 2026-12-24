@@ -101,10 +101,11 @@ repaints without working its noise out again.
 All of it together is held to 1 GB (`keep.rs`). Each store is an `Lru` with a cap of its own, and every use of anything in any
 of them is counted by one count; after a call, with its answer already out, what was used longest ago goes, from whichever store,
 until the program holds no more. How much it holds is asked of the C library (`mallinfo2`), not added up from what each store says
-of itself. What the last four calls that made something used is never let go of for that limit's sake, only for a second one, an
-eighth of the machine's memory (`shelf::room`, 1 to 8 GB): a place of 700,000 triangles is edited as fast as a chair. Looking again
-makes nothing, so it pushes nothing out. A new kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never
-in a list that goes by how many it has.
+of itself. What the recipe worked on now used in its last four edits is never let go of for that limit's sake, and where work goes
+back and forth between two recipes neither is what the other used: a place of 700,000 triangles is edited as fast as a chair. Parts
+and assets have a cap of their own above that, an eighth of the machine's memory (`shelf::room`, 1 to 8 GB). What pictures are made
+of (`render/keep.rs`) and the last bodies clothes were made on (`rig/make.rs`) are counted, but go only by their own rules. A new
+kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never in a list that goes by how many it has.
 
 ## Solids
 

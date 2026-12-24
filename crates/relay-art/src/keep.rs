@@ -4,9 +4,9 @@
 //! after a call whatever was used longest ago, in whichever store, is let go of until the program holds no more than its
 //! limit ([`within`]). How much that is is asked of the C library and not added up, so nothing is left out of the sum.
 //!
-//! What an edit starts from is never let go of for the limit's sake, however large it is: all that was used since work on
-//! one of the last two recipes began and since the last few calls that made something ([`Calls`]). A valley of 700,000
-//! triangles, or two characters worked on in turn, stay as they are.
+//! What an edit starts from is never let go of for the limit's sake, however large it is: all that the recipe worked on
+//! now used in its last few edits ([`Calls`]), and the one before it too where work goes from one to the other and back,
+//! as two agents' does. Going through twenty models one after the other holds on to one.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
@@ -53,19 +53,27 @@ pub fn live() -> Option<usize> {
 
 /// So many of the last calls that made something have all they used kept.
 const CALLS: usize = 4;
+/// So many recipes back one is known to have been worked on before.
+const RECIPES: usize = 4;
 
 /// What is in hand: the recipes worked on last and the calls that made something last, each with the use it began at.
 #[derive(Default)]
-pub struct Calls { on: Vec<(String, u64)>, from: Vec<u64>, made: u64 }
+pub struct Calls {
+    /// The one worked on now last; and whether that was come back to.
+    on: Vec<(String, u64)>,
+    back: bool,
+    from: Vec<u64>,
+    made: u64,
+}
 
 impl Calls {
     /// After a call about `on` that began at use `from`: from which use on things are in hand.
     pub fn after(&mut self, on: &str, from: u64) -> u64 {
-        if !on.is_empty() && !self.on.iter().any(|x| x.0 == on) {
-            self.on.push((on.to_string(), from));
-            if self.on.len() > 2 { self.on.remove(0); }
-        } else if self.on.first().is_some_and(|x| x.0 == on) {
-            self.on.reverse();
+        if !on.is_empty() && self.on.last().is_none_or(|x| x.0 != on) {
+            let had = self.on.iter().position(|x| x.0 == on).map(|i| self.on.remove(i));
+            self.back = had.is_some();
+            self.on.push(had.unwrap_or_else(|| (on.to_string(), from)));
+            if self.on.len() > RECIPES { self.on.remove(0); }
         }
         let made = MADE.load(Relaxed);
         if made != self.made {
@@ -73,7 +81,7 @@ impl Calls {
             self.from.push(from);
             if self.from.len() > CALLS { self.from.remove(0); }
         }
-        let recipes = self.on.iter().map(|x| x.1).min().unwrap_or(0);
+        let recipes = self.on.iter().rev().take(if self.back { 2 } else { 1 }).map(|x| x.1).min().unwrap_or(0);
         recipes.max(self.from.iter().copied().min().unwrap_or(0))
     }
 }
@@ -155,13 +163,16 @@ mod tests {
         assert_eq!(call("a", 10, true), 10);
         // Ten calls that made nothing: still the first is what an edit starts from.
         for i in 0..10 { assert_eq!(call("a", 20 + i, false), 10) }
-        // Two recipes in turn both stay; a third takes the place of the one that was longest away.
-        assert_eq!(call("b", 40, true), 10);
+        // The next recipe has the place to itself, until work goes back to the one before: then both stay.
+        assert_eq!(call("b", 40, true), 40);
         assert_eq!(call("a", 50, false), 10);
-        assert_eq!(call("c", 60, true), 10);
-        assert_eq!(call("d", 70, false), 60);
+        assert_eq!(call("b", 55, false), 10);
+        assert_eq!(call("c", 60, true), 60);
+        assert_eq!(call("d", 70, false), 70);
         // What earlier edits of the one recipe made goes, however long it is worked on.
-        for (i, first) in [60, 60, 60, 101, 102, 103].into_iter().enumerate() { assert_eq!(call("d", 101 + i as u64, true), first) }
+        for (i, first) in [70, 70, 70, 101, 102, 103].into_iter().enumerate() { assert_eq!(call("d", 101 + i as u64, true), first) }
+        // One that was left too long ago is a new one.
+        for (i, on) in ["e", "f", "g", "h", "a"].into_iter().enumerate() { assert_eq!(call(on, 110 + i as u64, true), 110 + i as u64) }
         // And it counts what the C library has given out, large and small.
         let was = live().unwrap();
         let some: Vec<Vec<u8>> = (0..1000).map(|_| vec![1; 50_000]).chain([vec![1; 50 << 20]]).collect();
