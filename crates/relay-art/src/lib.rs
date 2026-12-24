@@ -10,6 +10,7 @@ pub mod cloth;
 pub mod daemon;
 pub mod effect;
 pub mod engine;
+mod faults;
 pub mod finish;
 pub mod forge;
 pub mod fluid;
@@ -106,9 +107,9 @@ fn globals() -> starlark::environment::Globals {
         .build()
 }
 
-/// Runs a recipe's text. `file` is the name its errors and spans use.
-pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
-    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| error(file, e))?;
+/// Runs a recipe's text as far as Starlark goes: what its calls have said.
+fn run(file: &str, source: &str) -> Result<starlib::Store, starlark::Error> {
+    let ast = AstModule::parse(file, source.to_owned(), &dialect())?;
     let store = starlib::Store { file: file.to_string(), ..Default::default() };
     let globals = globals();
     let result = Module::with_temp_heap(|module| {
@@ -119,7 +120,12 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         ev.extra = Some(&store);
         ev.eval_module(ast, &globals).map(|_| ())
     });
-    result.map_err(|e| error(file, e))?;
+    result.map(|()| store)
+}
+
+/// Runs a recipe's text. `file` is the name its errors and spans use.
+pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
+    let store = run(file, source).map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();

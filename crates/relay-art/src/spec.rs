@@ -48,6 +48,11 @@ art_spec("clips") animation, and looking at it; art_spec("acting") hands that gr
 /// Every topic, for the tools' own texts.
 pub const TOPICS: &str = "core, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
+/// The first page as it is read: the core, what else there is that a stranger would not look for, and every topic by name.
+pub fn first() -> String {
+    format!("{CORE}Whole landscapes too: art_spec(\"places\") a place in one call, art_spec(\"covers\") ground and rock laid by slope, art_spec(\"water\") rivers, falls, lakes,\nart_spec(\"sky\") skies and clouds, art_spec(\"atmosphere\") haze, smoke, fire, art_spec(\"effects\") orbs, beams, blasts, spells, art_spec(\"materials\") glass, glow, cloth, wax.\nEvery topic: {TOPICS}.\n")
+}
+
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
 Make: solid.box(size, at, rot, bev=0, seg=2)   solid.cyl(r, h, at, rot, r2=r, seg=32)  along z, centred
