@@ -1041,6 +1041,10 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   `world.rock(hollow=)` cut, by the numbers the rock's own shape holds (`massif::Hollow`), a step before its back wall. A picture from
   another eye than the place's own (`render/stand.rs`) is lifted over the ground, and what is strewn by distance (`far=`, `thin=`) is
   drawn again from there (`Place::seen`): the same recipe is thick with grass wherever it is looked at. The file that goes out has the place's own eye's.
+- **What comes by itself** (`place/near.rs`). A short recipe is a bare one, so a place is given what a careful hand would add, in the words a
+  recipe has: they are run as a recipe of their own and its assets (`SM_Near...`) and lines join the place's. Turf before an eye has a sward,
+  stones and fallen leaves; a ruin has blocks, crumbs and moss at its foot; two rows of houses have a street between them, which ends at houses.
+  Bark, stone and carving nobody painted get a ready cover (`world::bare`). `wild=0` leaves the first three out.
 - **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
   even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
   deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
@@ -1057,11 +1061,17 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   110,000 triangles, plainer and larger leaves for it, and as many as it grows where it is outdoors (`AssetRecipe::scenic`: over 20 m, or under a cover); `tris=` says otherwise.
   Needles of a flat crown lie in pads, shoots all round a twig's end. The trunk's foot runs out into its roots (`splay`).
   A broad crown's leaves stand in clumps (`Wood::clumps`), each lit as a dome of its own, with sky between them; a taller tree has more leaves, hardly larger ones.
-- **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
+- **Leaves near by** (`world/leaf.rs`): an ivy's has five lobes, a vein to each and a curl of its own, a fern's is leaflets in two rows, and
+  vines hang in bunches; farther levels are plates.
+- **Leaves** nobody painted are `foliage`, `needles`, `ivy`, `fern`, `fallen` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
   vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
 - **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
   heights after they are at their full fineness, and `world.water(land)` makes the top from the same lines, so the two meet. A stream
-  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep. What falls down a rock is
+  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep, its bed shallow at a lip and hollow
+  under a fall. `world/spill.rs` lays its stones (great ones beside a fall, some in its lip, ledges, feet, shores, pebbles in banks) and lets the
+  water down thread by thread: it leaves the lip as fast as it came, is met by ground and stones, and lands; the clear sheet (part 0) follows the
+  threads, three torn white ones (part 1) hang before it and run out over the water below. Stones nobody gave a cover have `river rock`
+  (`star_cover::plain`), wet below the water's height by B. What falls down a rock is
   threads marched down its skin, thrown off where it juts, and three sheets drawn over them. UVs are metres, v along the flow (seconds
   times 6 where it falls, so that a panner speeds up on its way down).
 - **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden

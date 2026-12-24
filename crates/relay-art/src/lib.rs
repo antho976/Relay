@@ -116,8 +116,20 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     });
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
+    place::near::grow(&mut recipe);
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    // The stones water brings with it are stones, whether or not a recipe says so.
+    let bare: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::stony(&p.shape).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();
+    // So has a place's tree its bark, and what was built there its stone: what a recipe paints is left as it is said.
+    let mut own: Vec<String> = Vec::new();
+    let place = recipe.place.is_some();
+    let some: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().filter(|a| place && a.texture.is_none()).flat_map(|a| a.parts.iter().filter_map(|p| world::bare(&p.shape, &p.mat).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();
+    for (name, like, span) in bare.into_iter().chain(some) {
+        if recipe.covers.iter().any(|c| c.name == name) || stuffs.iter().any(|s| s.name == name) || recipe.tiles.iter().any(|t| t.name.ends_with(&name)) { continue }
+        own.push(name.clone());
+        star_cover::plain(&mut recipe, &name, like, span);
+    }
     // Rain on a place is on all that is laid there.
     if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {
@@ -166,7 +178,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: mat.clone(), span: span.clone(), ..s }));
         }
     }
-    let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();
+    let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).filter(|n| !own.contains(n)).collect();
     for a in &mut recipe.assets { a.scenic = a.parts.iter().any(|p| covered.contains(&p.mat) || world::large(&p.shape)) }
     for a in recipe.assets.iter_mut().filter(|a| !a.scenic) {
         for p in &mut a.parts { if let Some(s) = world::modest(&p.shape) { p.shape = s } }

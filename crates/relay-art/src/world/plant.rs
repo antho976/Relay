@@ -84,7 +84,7 @@ fn fern(s: &Plant, level: u8) -> Leaves {
         let long = (s.high * 1.05 + s.wide * 0.32) * d.from(0.62, 1.08) * (1. - 0.18 * t);
         // The young stand, the old lie down; now and then one has been trodden.
         let old = if d.next() < 0.14 { d.from(0.35, 0.6) } else { 0. };
-        frond(&mut l, [0.012 * a.cos() * s.high, 0.012 * a.sin() * s.high, 0.], a, (1.36 - 0.72 * t + d.from(-0.14, 0.14) - old).max(0.16), long, 0.62 + 0.46 * d.next(), [22, 13, 8, 5][level.min(3) as usize], 0.36, d.next(), s.high);
+        frond(&mut l, [0.012 * a.cos() * s.high, 0.012 * a.sin() * s.high, 0.], a, (1.36 - 0.72 * t + d.from(-0.14, 0.14) - old).max(0.16), long, 0.62 + 0.46 * d.next(), [24, 13, 8, 5][level.min(3) as usize], 0.36, d.next(), [9, 5, 0, 0][level.min(3) as usize]);
     }
     // Those still rolled up, in the middle.
     if level < 2 { for _ in 0..(d.next() * 3.6) as usize {
@@ -124,7 +124,7 @@ fn ivy(s: &Plant, on: &Mesh, level: u8) -> (Skin, Leaves) {
     let near = |p: D3| match nearest(p) { Some((_, n)) if n[2] < -0.6 => nearest(plus(p, [0., 0., step * 1.5])).or_else(|| nearest(p)), x => x };
     let side = nearest(plus(foot, [0., 0., step * 2.])).map_or([1., 0., 0.], |(_, n)| { let s = outer([0., 0., 1.], n); if long(s) > 0.1 { way(s) } else { [1., 0., 0.] } });
     // Each runner: where it starts, which way it goes, how far it has yet to go and how thick it is.
-    let mut todo: Vec<(D3, D3, f64, f64)> = (0..s.n).map(|i| { let x = (i as f64 + 0.5) / s.n as f64 - 0.5; let p = plus(foot, plus(times(side, x * s.wide * 0.6), [0., 0., step * d.from(1.5, 3.)])); (p, way(plus(times(side, x * 1.1 + d.from(-0.35, 0.35)), [0., 0., 1.])), s.high * d.from(0.75, 1.2), s.high * 0.0045) }).collect();
+    let mut todo: Vec<(D3, D3, f64, f64)> = (0..s.n).map(|i| { let x = (i as f64 + 0.5) / s.n as f64 - 0.5; let p = plus(foot, plus(times(side, x * s.wide * 0.6), [0., 0., step * d.from(1.5, 3.)])); (p, way(plus(times(side, x * 1.1 + d.from(-0.35, 0.35)), [0., 0., 1.])), s.high * d.from(0.75, 1.2), s.high * d.from(0.004, 0.0085)) }).collect();
     let mut made = 0;
     while let Some((mut p, mut dir, mut left, r0)) = todo.pop() {
         made += 1;
@@ -145,7 +145,7 @@ fn ivy(s: &Plant, on: &Mesh, level: u8) -> (Skin, Leaves) {
             left -= step;
             // Off its end: it goes no farther than there is to hold.
             if near(p).is_none_or(|(q, _)| long(minus(q, p)) > step * 2.) { break }
-            if r0 > s.high * 0.0016 && left > whole * 0.15 && d.next() < 0.12 {
+            if r0 > s.high * 0.0016 && left > whole * 0.15 && d.next() < 0.17 {
                 let side = if d.next() < 0.5 { 1. } else { -1. };
                 todo.push((p, turned(dir, n, side * d.from(0.5, 1.1)), left * d.from(0.45, 0.95), r0 * 0.72));
             }
@@ -162,18 +162,22 @@ fn ivy(s: &Plant, on: &Mesh, level: u8) -> (Skin, Leaves) {
         }
         for (i, (p, n)) in line.iter().enumerate() {
             let young = i as f64 / line.len() as f64;
-            for side in [1., -1., 0.7, -0.7] {
+            // Bushy in some places, close to the wall in others, thin at its young end.
+            let bush = (0.55 + 0.9 * noise::smooth([(p[0] / s.high * 5.) as f32, ((p[1] + p[2]) / s.high * 5.) as f32, 0.7], s.seed as u32 ^ 21, [0; 3]) as f64).clamp(0.1, 1.2);
+            for side in [1., -1., 0.8, -0.8, 0.5, -0.5, 0.2, -0.2] {
                 let b: [f64; 5] = std::array::from_fn(|_| d.next());
-                if b[0] > 0.72 || b[4] > share { continue }
+                if b[0] > (0.40 + 0.42 * bush) * (1. - 0.4 * young) || b[4] > share { continue }
                 let along = if i + 1 < line.len() { way(minus(line[i + 1].0, *p)) } else { dir };
                 let out = outer(*n, along);
                 // Hung from its stalk with its face out, tip down.
-                let at = plus(*p, plus(times(*n, s.high * (0.010 + 0.022 * b[1])), times(out, side * s.high * 0.012)));
+                let at = plus(*p, plus(times(*n, s.high.sqrt() * (0.012 + 0.075 * b[1] * bush)), plus(times(out, side * s.high.sqrt() * 0.05 * b[3]), times(along, s.high * 0.03 * b[2]))));
                 let lie = way(plus(plus(times(out, side * (0.4 + 0.6 * b[2])), [0., 0., -0.75]), times(*n, 0.18 + 0.3 * b[3])));
                 let up = way(plus(*n, plus([0., 0., 0.35], times(out, (b[2] - 0.5) * 0.7))));
                 let up = if inner(up, lie).abs() > 0.95 { upright(lie) } else { up };
-                let z = s.high.powf(0.35) * 0.062 * (1.15 - 0.6 * young) * (0.7 + 0.6 * b[1]) * larger;
-                l.leaf(at, lie, up, [z, z * 0.92], 0.14, level == 0, way(plus(*n, [0., 0., 0.3])), [0.05, 0.3], b[3] as f32, level > 0);
+                let z = s.high.powf(0.35) * 0.056 * (1.15 - 0.6 * young) * (0.45 + 1.1 * b[3] * b[3] + 0.35 * b[1]) * larger;
+                let (lit, own) = (way(plus(*n, [0., 0., 0.3])), (0.05 + 0.45 * b[0] + 0.5 * young) as f32);
+                if level > 0 { l.leaf(at, lie, up, [z, z * 0.92], 0.14, false, lit, [0.05, 0.3], own, true) }
+                else { super::leaf::Lies { at, dir: lie, up, size: [z, z], curl: [0.45 * b[2] - 0.05, 0.55 * (b[1] - 0.4), 0.7 * (b[0] - 0.35)], lit, wind: [0.05, 0.3], own }.ivy(&mut l) }
             }
         }
     }
