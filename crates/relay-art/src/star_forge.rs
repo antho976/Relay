@@ -101,7 +101,8 @@ pub fn forges(builder: &mut GlobalsBuilder) {
                 None => sword_of(v).ok_or_else(|| anyhow::anyhow!("{} is a forge.sword(..) or the name of a kind, not {v}", b.what("sword")))?,
             },
         };
-        let c = Scabbard { sword, hang: one_of(&b, "hang", "hanger", blade::HANGS)?, tilt: within(&b, "tilt", 22., -80., 80.)?, belt: within(&b, "belt", 0.045, 0.01, 0.2)?, drop: within(&b, "drop", 0.075, 0., 0.5)?, holds: b.bool("holds", true)? };
+        let hang = one_of(&b, "hang", "hanger", blade::HANGS)?;
+        let c = Scabbard { sword, tilt: within(&b, "tilt", if hang == "hanger" { 40. } else { 22. }, -80., 80.)?, hang, belt: within(&b, "belt", 0.045, 0.01, 0.2)?, drop: within(&b, "drop", 0.075, 0., 0.5)?, holds: b.bool("holds", true)? };
         Ok(kit(Thing::Scabbard(Box::new(c))))
     }
 

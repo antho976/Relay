@@ -9,7 +9,7 @@ forge.sword(kind)     arming longsword greatsword falchion sabre rapier dagger s
   ground=.004 the edge's facet   curve=.04 (sabres)   guard= cross flared ring disc none, across= lean=   grip= m   wrap= wire leather cord wood
   pommel= wheel pear ball disc lobed cap, knob= its radius   (Blade Steel Grip Wire Brass)
 forge.scabbard(sword, hang="hanger")   wood and leather to that sword's own shape, throat and chape of metal, the sword in it (holds=False: empty; Scabbard Brass Strap Thread)
-  hang= hanger (two straps to the belt) frog none   tilt=22 degrees   belt=.045 the belt's height it goes round   drop=.075 m below it
+  hang= hanger (two straps to the belt) frog none   tilt=40 degrees (a frog 22)   belt=.045 the belt's height it goes round   drop=.075 m below it
   f.add(forge.scabbard(s), at="pelvis@95") hangs it from the belt there: plumb in every clip, on a bone of its own
 forge.pouch(wide, tall, shut="buckle"|"button")   forge.flask(r)   forge.quiver(arrows=12)   leather, hung over the belt the same way (Leather Brass Thread; Wood Feather)
 forge.hinge(kind)     strap (a long leaf with a spade end) butt leaf; long= wide= thick= open=60 degrees knuckles=5. The pin along X at z=0.

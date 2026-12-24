@@ -484,7 +484,9 @@ impl Scabbard {
         let (st, ct) = tilt.sin_cos();
         let drop = self.drop as f32;
         // Hung as it is worn: its mouth below the belt, its point down and behind, its edge below.
-        let worn = |p: V3| -> V3 { let (x, z) = (-p[0], -p[2]); [x * ct - z * st, p[1] - self.off(), x * st + z * ct - drop] };
+        // On a hanger the hilt also comes in before the body, clear of the arm that hangs beside it.
+        let (sy, cy) = if self.hang == "hanger" { 12f32.to_radians().sin_cos() } else { (0., 1.) };
+        let worn = |p: V3| -> V3 { let (x, z) = (-p[0], -p[2]); let (x, y, z) = (x * ct - z * st, p[1], x * st + z * ct - drop); [x * cy + y * sy, y * cy - x * sy - self.off(), z] };
         let hung = self.hang != "none";
         let turn = |s: &Skin| -> Skin { let mut o = Skin::default(); if hung { o.add(s, worn) } else { o.add(s, |p| p) } o };
         let mut out = vec![turn(&leather), turn(&metal)];
@@ -541,7 +543,8 @@ impl Scabbard {
             // The strap hangs straight from the belt to it.
             let r = 0.0088f32;
             let c = add(head, mul(out, 0.0002));
-            let belt_x = c[0] + (c[2] + belt / 2.) * 0.10 * if i == 0 { -1. } else { 0.6 };
+            // Both near each other on the belt, which goes round the body: a loop farther back would hang in the air.
+            let belt_x = if i == 0 { (c[0] - (c[2] + belt / 2.) * 0.10).clamp(-0.05, 0.02) } else { (c[0] + (c[2] + belt / 2.) * 0.06).min(0.055) };
             let from: V3 = [belt_x, -t * 0.5, -belt / 2. - 0.004];
             let pull = unit(sub(from, c));
             let low = add(c, mul(pull, r - 0.0012));
