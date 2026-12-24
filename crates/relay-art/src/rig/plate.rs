@@ -496,6 +496,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // Over a length that lets it: a cuff opens as a bell does, not as a dish.
             let open = |by: f64, x: f32| -> f32 { let e = (by.abs() as f32 * 3.4 / long).clamp(0.3, 1.); by as f32 * (1. - x / e).max(0.).powi(2) };
             r += open(p.flare[0], whole) + open(p.flare[1], 1. - whole);
+            // Round as a ball about a joint, towards that end.
+            for (by, x) in [(p.dome[0], whole), (p.dome[1], 1. - whole)] { r += by as f32 * (1. - (x / 0.55).powi(2)).max(0.) * (1. - 0.7 * ease(s.abs())) }
             // A swell, fullest in its middle.
             r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
