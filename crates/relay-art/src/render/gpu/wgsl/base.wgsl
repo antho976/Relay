@@ -286,5 +286,14 @@ fn eye_ray(q: vec2f) -> Ray {
     return Ray(o, normalize(at + d * S.focus - o));
 }
 
+/// Which way in the picture something goes that a ray `d` meets, twice as far round.
+fn eye_along(way: vec3f, d: vec3f) -> vec2f {
+    let w = vec3f(dot(way, S.right), dot(way, S.up), dot(way, S.back));
+    let e = vec3f(dot(d, S.right), dot(d, S.up), dot(d, S.back));
+    let q = select(vec2f(e.x * w.z - w.x * e.z, w.y * e.z - e.y * w.z), vec2f(w.x, -w.y), S.flat_ != 0u);
+    let all = dot(q, q);
+    return select(vec2f(q.x * q.x - q.y * q.y, 2. * q.x * q.y) / max(all, 1e-20), vec2f(0.), all <= 1e-20);
+}
+
 /// A place in a pixel and a little over its edge, most often near its middle.
 fn tent(u: vec2f) -> vec2f { return select(1. - sqrt(2. - 2. * u), sqrt(2. * u) - 1., u < vec2f(0.5)); }

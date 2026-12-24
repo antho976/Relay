@@ -525,9 +525,18 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     if f.mesh.faces() > 0 && n > 0 {
         inside(f, c, scale, &mut say, &time);
         pokes = super::poke::pokes(f, c);
-        pokes.retain(|p| p.cm2 >= 1.5 * scale * scale && p.mm >= 2.5 * scale.min(1.));
+        pokes.retain(|p| p.mm >= 2. * scale.min(1.));
         for p in &pokes {
-            say("poke", if p.cm2 > 25. * scale * scale { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, {} cm2 of it, near {} at ({}, {}, {})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
+            say("poke", if p.cm2 > 3. * scale * scale && p.mm >= 3. { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, one sees {} cm2 of it, near {} at ({}, {}, {})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
+        }
+    }
+
+    // ---- cloth that comes apart
+    if f.mesh.faces() > 0 && n > 0 {
+        for t in super::tear::tears(f, c).iter().filter(|t| t.cm2 >= 1.5 * scale * scale) {
+            // In a fist a glove folds in on itself, and what it shows between the fingers is no hole.
+            let small = ["thumb", "index", "middle", "ring", "pinky", "hand", "ball"].iter().any(|s| super::moved::plain(&t.bone).starts_with(s));
+            say("torn", if t.cm2 > if small { 25. } else { 6. } * scale * scale { Error } else { Warning }, format!("{} is torn by {} mm at {} s, one sees {} cm2 of it, near {} at ({}, {}, {})", t.garment, t.mm, t.time, t.cm2, t.bone, t.at[0], t.at[1], t.at[2]), "more triangles there (tris=), more room (ease=), or a clip that bends the body less there");
         }
     }
 

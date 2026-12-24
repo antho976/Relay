@@ -22,9 +22,17 @@ pub const OF_HAIR: &[&str] = &[
 /// The heights a cut may be asked for by, in the head's centimetres.
 const CUTS: [(&str, f32); 6] = [("ear", -2.5), ("jaw", -7.2), ("chin", -9.6), ("neck", -13.5), ("shoulder", -20.), ("chest", -33.)];
 
-/// A colour, linear.
+/// A colour of hair, linear: as any other is said, or by the word for it.
+pub(crate) fn tone<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<[f64; 3]> {
+    let hex = match v.unpack_str().filter(|s| !s.trim_start().starts_with('#')) {
+        Some(s) => crate::groom::words::color(s).map_err(|e| anyhow::anyhow!("{what} is {e}; not {s:?}"))?,
+        None => return crate::star_tex::color(v, heap, what),
+    };
+    crate::tex::mats::hex(hex).ok_or_else(|| anyhow::anyhow!("{what}: {hex} is no colour"))
+}
+
 fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<V3> {
-    crate::star_tex::color(v, heap, what).map(|c| c.map(|x| x as f32))
+    tone(v, heap, what).map(|c| c.map(|x| x as f32))
 }
 
 /// A colour alone, or with a number beside it.

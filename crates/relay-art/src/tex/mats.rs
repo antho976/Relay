@@ -6,6 +6,7 @@
 
 use super::field::{Field, Kind, Pattern};
 use super::paint::{between, light};
+use super::sewn::Work;
 use super::{Layer, Mat, Paint, Rgb};
 
 mod wild;
@@ -665,6 +666,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         "wood" => wood(&o),
         "leather" => {
             let c = own("#5b3a24");
+            let work = Work { thread: to(shade(c, 1.7, 0.1), h("#b79c74"), 0.45), thick: 0.0011, long: 0.0036, gap: 0.0011, wide: 0.0008, seams: &[0.003], second: None, pucker: 0.0005, size: 0.022, pale: (to(shade(c, 2.0, 0.08), h("#b08a5e"), 0.3), 0.7 * wear) };
             let grain = o.fine(Pattern { warp: 0.22, ..o.pattern(Kind::Cracks, 0.0023, 81) }).step(0.0, 0.42);
             let fine = o.fine(Pattern { warp: 0.2, ..o.pattern(Kind::Cracks, 0.001, 82) }).step(0.0, 0.45);
             // Where it bends: soft wrinkles side by side, in patches; and a few long ones it was folded by.
@@ -673,9 +675,9 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let wrinkle = line(0.0062, [5., 5., 0.8], 0.35, 83).step(0.70, 1.0) * bent.clone();
             let crease = line(0.034, [5., 5., 0.7], 0.25, 93).step(0.93, 1.0) * o.cloud(0.09, 0.55, 0.3, 94).step(0.50, 0.72);
             // Where hands and straps lie all day it is worn smooth, and dark with their grease.
-            let handled = o.patches(0.09, 0.10 + 0.35 * wear, 95).max(Field::Raised { wide: 0.02, by: 1.2e-3 } * wear);
+            let handled = (o.patches(0.09, 0.10 + 0.35 * wear, 95) * super::sewn::handled()).max(Field::Raised { wide: 0.02, by: 1.2e-3 } * wear);
             let r = o.rough(0.52);
-            vec![
+            let mut v = vec![
                 o.on("leather", Layer {
                     color: Some(Paint::Ramp(sum(vec![(o.cloud(0.10, 0.62, 0.5, 85), 0.85), (grain.clone(), 0.18), (o.cloud(0.008, 0.72, 0., 90), 0.4)]), vec![shade(c, 0.38, 0.), shade(c, 0.66, 0.), c, shade(c, 1.35, 0.04), shade(c, 1.8, 0.1)])),
                     rough: Some(sum(vec![(grain.clone(), -0.22), (o.cloud(0.045, 0.65, 0.4, 86), 0.42)]) + Field::Num(r - 0.42)),
@@ -693,14 +695,18 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 // Dry and cracked with age, the pale hide showing through.
                 Layer { color: one(to(shade(c, 1.9, 0.2), h("#a5805a"), 0.4)), rough: Some(Field::Num(r + 0.25)), height: Some(Field::Num(-1.4e-4)), mask: Some(Field::Noise(Pattern { octaves: 5, rough: 0.6, warp: 0.4, ..o.pattern(Kind::Ridge, 0.012, 91) }).step(0.94, 0.99) * o.patches(0.07, 0.30 * age, 92) * 0.7), ..Default::default() },
                 // Rubbed pale where it is bent and handled, and shining there.
-                Layer { color: one(to(shade(c, 2.0, 0.08), h("#b08a5e"), 0.3)), rough: Some(Field::Num(r - 0.1)), mask: Some(o.worn(0.010, 0.02) * 0.75), ..Default::default() },
-                Layer { color: one(shade(c, 1.6, 0.1)), rough: Some(Field::Num(r + 0.12)), mask: Some(o.patches(0.06, 0.22 * wear, 88) * 0.5), ..Default::default() },
+                Layer { color: one(to(shade(c, 2.0, 0.08), h("#b08a5e"), 0.3)), rough: Some(Field::Num(r - 0.1)), mask: Some(o.worn(0.010, 0.02) * 0.75 * super::sewn::loose()), ..Default::default() },
+                Layer { color: one(shade(c, 1.6, 0.1)), rough: Some(Field::Num(r + 0.12)), mask: Some(o.patches(0.06, 0.22 * wear, 88) * 0.5 * super::sewn::handled()), ..Default::default() },
                 Layer { color: one(shade(c, 1.7, 0.15)), rough: Some(Field::Num(r + 0.18)), mask: Some(o.scratches(0.022, 0.0004, 0.55 * wear, 89) * 0.5), ..Default::default() },
                 o.on("dirt", coat(shade(to(c, h(DIRT), 0.6), 0.32, 0.1), 0.85, 0., o.hidden(0.022) * 0.85)),
-            ]
+            ];
+            v.extend(super::sewn::coats(&work, [0.35, 0.32, 0.3]));
+            v
         }
         "cloth" => {
             let c = own("#5d6147");
+            let denim = l.weave == "denim";
+            let work = Work { thread: if denim { h("#b98544") } else { shade(c, 1.12, 0.) }, thick: if denim { 0.0011 } else { 0.0008 }, long: 0.0024, gap: 0.0008, wide: if denim { 0.0007 } else { 0.0005 }, seams: if denim { &[0.0025, 0.0085] } else { &[0.0025] }, second: denim.then_some(0.006), pucker: 0.0009, size: 0.014, pale: (shade(c, 1.6, 0.3), (0.25 + 0.75 * wear) * if denim { 1. } else { 0.5 }) };
             let kind = |k, size: f64, over: u32| o.fine(Pattern { octaves: over, ..Pattern::new(k, size * l.scale) });
             let (weave, up, deep, second) = match l.weave.as_str() {
                 "twill" => (kind(Kind::Weave, 0.0011, 2), kind(Kind::Warp, 0.0011, 2), 1.9e-4, shade(c, 0.82, 0.)),
@@ -713,7 +719,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let slubs = sum(vec![(slub(1., 1., 14., 92), 0.7), (slub(14., 14., 1., 95), 0.7)]);
             let fuzz = o.cloud(0.0016, 0.75, 0., 96);
             let r = o.rough(0.88);
-            vec![
+            let mut v = vec![
                 o.on(match l.weave.as_str() { "twill" => "twill", "denim" => "denim", "knit" => "knit", _ => "linen" }, Layer { color: one(second), rough: Some(between(o.cloud(0.05, 0.6, 0.2, 97), r - 0.07, r + 0.07)), metal: Some(Field::Num(0.)), height: Some(weave.clone() * deep + slubs.clone() * 2.2e-4 + o.cloud(0.04, 0.5, 0.3, 91) * 5e-4 + fuzz.clone() * 8e-5), ..Default::default() }),
                 Layer { color: one(c), mask: Some(up), ..Default::default() },
                 // Between the threads it is dark.
@@ -723,11 +729,13 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 stain([0.72, 0.71, 0.70], fuzz.step(0.5, 0.2) * 0.6),
                 // Uneven from use; new cloth is even.
                 stain([0.78, 0.765, 0.745], o.cloud(0.16, 0.62, 0.6, 93).step(0.42, 0.9) * (0.2 + 0.6 * age)),
-                stain(h("#b09c7e"), (o.cloud(0.14, 0.60, 0.4, 98) + (o.cloud(0.008, 0.7, 0., 99) + Field::Num(-0.5)) * 0.3).step(0.80 - 0.25 * dirt, 1.05 - 0.2 * dirt) * (0.7 * dirt)),
+                stain(h("#b09c7e"), (o.cloud(0.14, 0.60, 0.4, 98) + (o.cloud(0.008, 0.7, 0., 99) + Field::Num(-0.5)) * 0.3).step(0.80 - 0.25 * dirt, 1.05 - 0.2 * dirt) * (0.7 * dirt) * super::sewn::handled()),
                 // Washed and rubbed pale on what stands out.
-                Layer { color: one(to(shade(c, 1.35, 0.25), h("#a9a59c"), 0.15)), rough: Some(Field::Num(r + 0.06)), mask: Some((o.worn(0.012, 0.02) * 0.6 + o.cloud(0.13, 0.6, 0.4, 94).step(0.56, 0.86) * (0.35 * wear)).max(Field::Raised { wide: 0.012, by: 5e-4 } * (0.55 * wear))), ..Default::default() },
+                Layer { color: one(to(shade(c, 1.35, 0.25), h("#a9a59c"), 0.15)), rough: Some(Field::Num(r + 0.06)), mask: Some(((o.worn(0.012, 0.02) * 0.6 + o.cloud(0.13, 0.6, 0.4, 94).step(0.56, 0.86) * (0.35 * wear)) * super::sewn::loose()).max(Field::Raised { wide: 0.012, by: 5e-4 } * (0.55 * wear) * super::sewn::handled().step(0.3, 1.))), ..Default::default() },
                 stain(h("#6d6353"), o.hidden(0.035) * 0.85),
-            ]
+            ];
+            v.extend(super::sewn::coats(&work, [0.42, 0.42, 0.44]));
+            v
         }
         // Threads too fine to see: what shows is the shine, a little uneven along the warp, and what lies in the folds.
         "silk" | "satin" => {

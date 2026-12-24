@@ -365,7 +365,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let want = (h.tris as f32 / 2. - aside as f32).max(1250.);
     // A head of its own has its triangles before the body has: what is left is the body's.
     let share = 0.29 + 0.05 * ((h.tris as f32 - 6e3) / 6e3).clamp(0., 1.) + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.);
-    let top = cast.as_ref().map(|c| cast::Top::of(c, (want * share).min(3600. + 0.11 * want).max(480.) as usize));
+    let top = cast.as_ref().map(|c| cast::Top::of(c, (want * share).min(3600. + 0.11 * want + 0.2 * (want - 20e3).max(0.)).max(480.) as usize));
     let want = top.as_ref().map_or(want, |t| (want - t.count() as f32).max(want * 0.5));
     // Evened out it has some more than its area says.
     let by = (1.08 * skin.count(&|p| sizes.at(&f, p)) / want).sqrt();

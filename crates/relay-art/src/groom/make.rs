@@ -5,11 +5,11 @@ use super::comb::{round, Combing, Guide, ROW, WISP};
 use super::head::{Head, Near, Seed, Skin};
 use super::land::{is_hairy, Land};
 use super::style::Comb;
-use super::{chance, ease, luck, Groom, GroomRecipe, Root, MOST};
+use super::{chance, ease, luck, Groom, GroomRecipe, Root, Stir, MOST};
 use crate::rig::moved::plain;
 use crate::rig::{globals, hang_on, Figure, Hang};
 use rayon::prelude::*;
-use relay_mesh::math::{add, len, mul, sub, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 
 /// `bare`: its skin whole, with what clothes hide.
 pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::rig::human::build::HumanRecipe>, beast: Option<&crate::rig::beast::build::BeastRecipe>) -> Result<Groom, String> {
@@ -64,7 +64,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let full = if s.is_scalp() { 0.062 * (cm as f64 / 0.01).powi(2) } else { skin.area() };
     // Lashes stand in four lines, not on a piece of skin: about so much is round them.
     let area = if lash { 1.5 * (cm as f64).powi(2) } else { skin.area() };
-    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
+    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { 0.6 + 0.8 * head.brows as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
     if many > MOST as f64 {
         return Err(format!("{:.0} strands is more than a figure is given ({MOST}): thick={:.2}, or on= a smaller part of it", many, MOST as f64 / many * 0.95));
     }
@@ -106,7 +106,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let of = |p: V3| -> Option<u32> {
         // Of a lash the lid it stands on says it.
         if lash { return near.nearest::<1>(p, &at, |_| true).first().map(|x| groups[x.1 as usize]) }
-        if s.is_scalp() { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
+        if s.is_scalp() || matches!(s.comb, Comb::Brow) { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
     };
     let count = |per: f32| ((s.locks[0] as f32 * per) as f64 * if s.is_scalp() { (area / full).min(1.3) } else { 1. }) as usize;
     let large = if s.locks[0] == 0 { ((area / ((s.long * 0.45 * cm) as f64).powi(2)) as usize).clamp(4, 60_000) } else { count(1.).max(1) };
@@ -146,6 +146,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| below(x).or_else(|| own_of(i, x.at))).collect();
     let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
     let blunt = s.cut < 50.;
+    let drawn = s.is_scalp() && matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows);
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;
@@ -162,8 +163,15 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         o.long = 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6));
         if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
-        // Thinner at the edge of where it grows.
-        o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * ease(x.much * 1.2));
+        // One that hangs in the face by itself ends in a few hairs, not in a brush.
+        if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) { o.long *= 1. - 0.6 * luck(r.seed, i, 67) }
+        // Thinner at the edge of where it grows; and where the rest is drawn back, some there are too short to go with it.
+        let inner = ease(x.much * 1.2);
+        o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * inner);
+        if drawn && luck(r.seed, i, 68) < 0.55 * (1. - inner) {
+            (o.long, o.loose) = ((1.2 + 3. * luck(r.seed, i, 69)) / s.long.max(8.), true);
+            o.wide *= 0.75;
+        }
         o
     }).collect();
     // ---- in the order of its locks, so that what is near is near in memory too
@@ -179,17 +187,17 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         g.at.iter().map(|p| if scalp && !bones.is_empty() { hung(*p, &bones) } else { own }).collect::<Vec<_>>()
     }).collect();
     // ---- and the face shapes it goes along with
-    let mut stir: Vec<(u32, Vec<V3>)> = Vec::new();
+    let mut stir: Vec<(u32, Vec<Stir>)> = Vec::new();
     if coat.is_some() {
-        stir = super::shifts(f, &at).into_iter().enumerate().filter(|(_, d)| d.iter().any(|d| *d != [0.; 3])).map(|(k, d)| (k as u32, d)).collect();
+        stir = super::shifts(f, &at).into_iter().enumerate().filter(|(_, d)| d.iter().any(|d| *d != [0.; 3])).map(|(k, d)| (k as u32, d.into_iter().map(|go| Stir { go, turn: [0.; 3] }).collect())).collect();
     } else if !s.is_scalp() && r.on.is_none() && !f.morphs.is_empty() {
         let low = head.p([0., 0., -14.])[2];
         let near: Vec<(u32, V3)> = f.mesh.positions.iter().enumerate().filter(|(_, p)| p[2] > low).map(|(i, p)| (i as u32, *p)).collect();
-        let on: Vec<u32> = at.par_iter().map(|p| near.iter().fold((f32::MAX, 0), |a, (i, q)| { let d = sub(*p, *q); let d = relay_mesh::math::dot(d, d); if d < a.0 { (d, *i) } else { a } }).1).collect();
+        let on: Vec<u32> = at.par_iter().map(|p| near.iter().fold((f32::MAX, 0), |a, (i, q)| { let d = sub(*p, *q); let d = dot(d, d); if d < a.0 { (d, *i) } else { a } }).1).collect();
         for (k, m) in f.morphs.iter().enumerate() {
             let to: std::collections::HashMap<u32, V3> = m.moves.iter().copied().collect();
             let own: Vec<V3> = on.iter().map(|v| to.get(v).copied().unwrap_or([0.; 3])).collect();
-            if own.iter().any(|d| *d != [0.; 3]) { stir.push((k as u32, own)) }
+            if own.iter().any(|d| *d != [0.; 3]) { stir.push((k as u32, own.iter().enumerate().map(|(i, d)| Stir { go: *d, turn: if lash { rolled(&at, i, *d, cm) } else { [0.; 3] } }).collect())) }
         }
     }
     // ---- and from where on it hangs free of the head
@@ -238,6 +246,14 @@ fn lashes(head: &Head, bare: &Figure) -> Result<Vec<Seed>, String> {
     for side in [1f32, -1.] {
         for low in [false, true] {
             let n = 44;
+            // By the lid itself, however the face was pulled about.
+            let rim = head.rim(side, low);
+            if rim.len() > 8 {
+                let line = super::comb::even(&rim, n + 1);
+                let own = super::comb::even(&line[2..n], n + 1);
+                out.extend(own.iter().enumerate().map(|(i, p)| Seed { at: *p, up: [0., -1., 0.], much: if low { 0.5 } else { 1. }, tri: 0, on: [i as f32 / n as f32, 0., 0.] }));
+                continue;
+            }
             for i in 0..=n {
                 let t = -0.80 + 1.76 * i as f32 / n as f32;
                 let x = t * f.open[2] * 0.985;
@@ -250,6 +266,16 @@ fn lashes(head: &Head, bare: &Figure) -> Result<Vec<Seed>, String> {
         }
     }
     Ok(out)
+}
+
+/// How a lash turns as its lid goes so far: a lid rolls over the eye, about a line through both its corners' depths.
+fn rolled(at: &[V3], i: usize, go: V3, cm: f32) -> V3 {
+    let row = at.len() / 4;
+    let (a, b) = (at[i / row * row], at[i / row * row + row - 1]);
+    let along = unit(sub(b, a));
+    let out = sub(at[i], add(mul(add(a, b), 0.5), [0., 0.6 * cm, 0.]));
+    let out = sub(out, mul(along, dot(out, along)));
+    mul(along, (dot(cross(out, go), along) / dot(out, out).max(1e-9)).clamp(-1., 1.))
 }
 
 /// Places between those along a rim: most on the upper lid.

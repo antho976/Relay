@@ -110,10 +110,13 @@ fn round_all(v: &mut [V3]) {
 }
 
 impl Groom {
+    /// How long a hair is, as a share of its guides: its points lie evenly over that.
+    fn whole(&self, i: u32) -> f32 { self.roots[i as usize].long.clamp(0.02, 1.) }
+
     /// Up to what share of its guides' length a hair is seen as itself: from its band on it is in a plait.
     fn end(&self, i: u32) -> f32 {
         let r = &self.roots[i as usize];
-        let own = r.long.clamp(0.02, 1.);
+        let own = self.whole(i);
         if self.style.rope > 0. && self.style.plait > 0. && matches!(self.style.comb, Comb::Knot(_)) {
             let t: V3 = r.w.iter().zip(r.by).fold([0.; 3], |a, (w, g)| add(a, mul(self.tie[g as usize], *w)));
             if t[0] < 1. { return own.min(t[0] + 1.0 * self.cm / t[2].max(1e-4)) }
@@ -169,7 +172,9 @@ impl Groom {
         let locks = self.lines(p);
         let n = p.n;
         let all = self.locks[1].len();
-        let many = many.clamp(1, all.max(1));
+        // Each brow has its own, and each lid.
+        let apart = matches!(self.style.comb, Comb::Brow | Comb::Lash);
+        let many = many.max(if apart { 8 } else { 1 }).min(all.max(1));
         if self.varied && all > 5_000 { return self.beside(many) }
         if (self.style.curl[0] > 0. || self.style.wave[0] > 0.5) && self.locks[0].len() * 3 <= many * 2 {
             // What goes its own way round and round has strips of its own: of a curl one behind the other, else side by side.
@@ -197,6 +202,7 @@ impl Groom {
                 let q = locks.lie[i * n + (u * (n - 1) as f32) as usize];
                 (0..3).for_each(|c| o[k * 3 + c] = q[c] / self.cm * w);
             }
+            if apart { o[0] += 100. * self.side[self.locks[1][i].by[0] as usize] as f32 }
             o
         }).collect();
         let far = |a: &[f32; 12], b: &[f32; 12]| a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum::<f32>();
@@ -247,7 +253,7 @@ impl Groom {
             let end = e[e.len() * 9 / 10];
             let hair = |i: u32| &few.at[i as usize * few.n..(i as usize + 1) * few.n];
             let u = |j: usize| end * j as f32 / (steps - 1) as f32;
-            let there: Vec<Vec<V3>> = (0..steps).map(|j| own.iter().filter(|i| ends[**i as usize] >= u(j) * 0.999).map(|i| at(hair(*i), ends[*i as usize], u(j))).collect()).collect();
+            let there: Vec<Vec<V3>> = (0..steps).map(|j| own.iter().filter(|i| ends[**i as usize] >= u(j) * 0.999).map(|i| at(hair(*i), self.whole(few.which[*i as usize]), u(j))).collect()).collect();
             let mut line: Vec<V3> = (0..steps).map(|j| {
                 let (s, n) = there[j].iter().fold(([0.; 3], 0.), |a, q| (add(a.0, *q), a.1 + 1.));
                 mul(s, 1. / f32::max(n, 1.))
@@ -306,6 +312,16 @@ impl Groom {
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
             Lock { line, side, up, wide, end, streak, tone, dense: count[k] as f32 / mean, mid: mid[k].0 }
         }).collect()
+    }
+
+    /// How far to each side a strip may go: that of a brow or a lash stays on its side of the nose.
+    fn own_side(&self, r: &super::Root) -> [f32; 2] {
+        if !matches!(self.style.comb, Comb::Brow | Comb::Lash) { return [f32::MIN, f32::MAX] }
+        let right = |g: usize| self.side[g] % 2 == 1;
+        let (a, b) = self.guides.chunks_exact(self.n).enumerate().fold((f32::MIN, f32::MAX), |(a, b), (g, p)| if right(g) { (a.max(p[0][0]), b) } else { (a, b.min(p[0][0])) });
+        if a >= b || a == f32::MIN || b == f32::MAX { return [f32::MIN, f32::MAX] }
+        let (mid, room) = ((a + b) / 2., 0.05 * (b - a));
+        if right(r.by[0] as usize) { [f32::MIN, mid - room] } else { [mid + room, f32::MAX] }
     }
 
     /// What a place on a guide hangs on.
@@ -401,7 +417,7 @@ impl Groom {
 }
 
 /// As few of a line's places as keep it within `off` of itself, its ends and `most` at the utmost.
-fn fewest(at: &dyn Fn(usize) -> [V3; 2], n: usize, off: f32, most: usize) -> Vec<usize> {
+fn fewest<const K: usize>(at: &dyn Fn(usize) -> [V3; K], n: usize, off: f32, most: usize) -> Vec<usize> {
     let mut on = vec![0, n - 1];
     while on.len() < most {
         let worst = on.windows(2).flat_map(|w| {
@@ -410,7 +426,7 @@ fn fewest(at: &dyn Fn(usize) -> [V3; 2], n: usize, off: f32, most: usize) -> Vec
                 let t = (j - w[0]) as f32 / (w[1] - w[0]) as f32;
                 (j, a, b, t)
             })
-        }).map(|(j, a, b, t)| { let q = at(j); ((0..2).map(|k| len(sub(q[k], lerp(a[k], b[k], t)))).fold(0., f32::max), j) }).fold((0f32, 0), |a, b| if b.0 > a.0 { b } else { a });
+        }).map(|(j, a, b, t)| { let q = at(j); ((0..K).map(|k| len(sub(q[k], lerp(a[k], b[k], t)))).fold(0., f32::max), j) }).fold((0f32, 0), |a, b| if b.0 > a.0 { b } else { a });
         if worst.0 <= off { break }
         on.push(worst.1);
         on.sort_unstable();
@@ -423,7 +439,8 @@ impl Piece {
 
     fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, flip: bool, off: f32, most: usize) {
         let n = l.line.len();
-        let edge = |j: usize| [sub(l.line[j], mul(l.side[j], l.wide[j])), add(l.line[j], mul(l.side[j], l.wide[j]))];
+        let [lo, hi] = g.own_side(&g.locks[1][l.mid as usize]);
+        let edge = |j: usize| [sub(l.line[j], mul(l.side[j], l.wide[j])), add(l.line[j], mul(l.side[j], l.wide[j]))].map(|p| [p[0].clamp(lo, hi), p[1], p[2]]);
         let on = fewest(&edge, n, off, most);
         let from = self.at.len() as u32;
         for j in &on {
@@ -442,8 +459,10 @@ impl Piece {
         }
         let r = &g.locks[1][l.mid as usize];
         for (m, d) in &g.stir {
-            let by = r.by.iter().zip(r.w).fold([0.; 3], |a, (g, w)| add(a, mul(d[*g as usize], w)));
-            if by != [0.; 3] { self.stir.extend((from..self.at.len() as u32).map(|p| (*m, p, by))) }
+            for p in from..self.at.len() as u32 {
+                let by = r.by.iter().zip(r.w).fold([0.; 3], |a, (g, w)| add(a, mul(d[*g as usize].by(r.at, self.at[p as usize]), w)));
+                if by != [0.; 3] { self.stir.push((*m, p, by)) }
+            }
         }
         for k in 0..on.len() as u32 - 1 {
             let a = from + k * 2;
@@ -457,8 +476,12 @@ impl Piece {
     fn tube(&mut self, g: &Groom, r: &Rope, spot: &Spot, off: f32, most: usize) {
         let n = r.line.len();
         let sides = r.round[0].len();
-        let wide = |j: usize| r.round[j].iter().sum::<f32>() / sides as f32;
-        let edge = |j: usize| [r.line[j], add(r.line[j], mul(r.up[j], wide(j)))];
+        // Its outline on six sides: a plait goes in and out.
+        let edge = |j: usize| -> [V3; 6] { std::array::from_fn(|k| {
+            let k = k * sides / 6;
+            let a = std::f32::consts::TAU * k as f32 / sides as f32;
+            add(r.line[j], mul(add(mul(r.side[j], a.cos()), mul(r.up[j], a.sin())), r.round[j][k]))
+        }) };
         let on = fewest(&edge, n, off, most);
         let root = super::Root { by: [r.guide as u16; 3], w: [1., 0., 0.], ..Default::default() };
         let from = self.at.len() as u32;
@@ -726,8 +749,8 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     let rows = l.line.len();
     let depth: Vec<(f32, usize)> = {
         let mut d: Vec<(f32, usize)> = (0..s.which.len()).map(|k| {
-            let q = s.at[k * s.n + s.n / 2];
             let end = g.end(s.which[k]);
+            let q = at(&s.at[k * s.n..(k + 1) * s.n], g.whole(s.which[k]), end * 0.5);
             let j = ((end * 0.5 / l.end).min(1.) * (rows - 1) as f32) as usize;
             (dot(sub(q, l.line[j]), l.up[j]), k)
         }).collect();
@@ -756,7 +779,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
             let x = v * (rows - 1) as f32;
             let m = (x as usize).min(rows - 2);
             let t = x - m as f32;
-            let q = at(&s.at[*k * s.n..(*k + 1) * s.n], end, u);
+            let q = at(&s.at[*k * s.n..(*k + 1) * s.n], g.whole(i), u);
             let off = dot(sub(q, lerp(l.line[m], l.line[m + 1], t)), lerp(l.side[m], l.side[m + 1], t)) / mix(l.wide[m], l.wide[m + 1], t);
             let (off, v) = match own { Some((e, mid)) => (mix(off, mid, 0.86 * ease(v * 1.05)), v * e * mix(0.84, 1., luck(g.seed, i, 99))), None => (off, v) };
             let now = [(0.5 + 0.47 * off) * w, v * h];
@@ -879,6 +902,11 @@ impl Figure {
         let mut f = self.with_faces(|t| !off[mat[t] as usize]);
         f.maps = self.painted();
         f
+    }
+
+    /// The body and what it wears, for what asks where that is.
+    pub fn unhaired(&self) -> std::borrow::Cow<'_, Figure> {
+        if self.hairy.is_empty() { std::borrow::Cow::Borrowed(self) } else { std::borrow::Cow::Owned(self.in_strands()) }
     }
 
     /// The pictures its recipe painted it with, not those of its hair.
