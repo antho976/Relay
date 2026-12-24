@@ -124,7 +124,7 @@ fn hinges_hasps_and_handles_have_their_pins() {
         let m = thing(&format!("a.add({what}, mats={{'Iron': 'Black', 'Brass': 'Brass'}})"));
         let (lo, hi) = m.bounds().unwrap();
         assert!((0..3).all(|k| hi[k] - lo[k] < most) && hi[1] < 0.02, "{what}: {lo:?} {hi:?}");
-        assert!(m.u32s("mat").unwrap().iter().any(|x| *x == 1), "{what} has no pin");
+        assert!(m.u32s("mat").unwrap().contains(&1), "{what} has no pin");
         assert!(m.faces() < 16_000, "{what}: {} faces", m.faces());
     }
     // A key goes through the hole: nothing of the plate is behind its round part.
