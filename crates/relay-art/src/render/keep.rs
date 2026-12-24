@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// After so long without a picture all of it is let go of.
 const QUIET: Duration = Duration::from_secs(90);
-/// The most of it that is kept, and of how many models.
+/// The most of it that is kept, where a machine has not much more memory, and of how many models.
 const BYTES: usize = 768 << 20;
 const MANY: usize = 512;
 
@@ -69,7 +69,7 @@ fn put(new: Kept) {
     let mut all = kept();
     all.retain(|k| !Arc::ptr_eq(&k.figure, &new.figure) && (k.key.is_none() || k.key != new.key));
     all.push(new);
-    while all.len() > 1 && (all.len() > MANY || all.iter().map(|k| k.bytes).sum::<usize>() > BYTES) {
+    while all.len() > 1 && (all.len() > MANY || all.iter().map(|k| k.bytes).sum::<usize>() > crate::shelf::room(BYTES, 10)) {
         all.remove(0);
     }
     drop(all);

@@ -13,6 +13,7 @@
 # A property or function that is not listed here does not exist: a wrong name fails as it would there.
 import contextlib, hashlib, io, json, math, os, shutil, struct, sys, types
 
+import place_59
 import stand_in_59 as newer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -70,7 +71,7 @@ class Asset(Obj):
 
 class StaticMesh(Asset):
     def __init__(self):
-        Asset.__init__(self, static_materials=[], nanite_settings=Obj(enabled=False, fallback_target=None, fallback_percent_triangles=0.5), lods=1, hulls=0)
+        Asset.__init__(self, static_materials=[], nanite_settings=Obj(enabled=False, fallback_target=None, fallback_percent_triangles=0.5, shape_preservation="NONE"), lods=1, hulls=0)
 
     def get_bounds(self):
         return self.box
@@ -127,7 +128,7 @@ class LandscapeLayerInfoObject(Asset):
 
 class Texture2D(Asset):
     def __init__(self):
-        Asset.__init__(self, srgb=True, compression_settings="TC_DEFAULT", virtual_texture_streaming=False, mip_gen_settings="TMGS_FROM_TEXTURE_GROUP", never_stream=False,
+        Asset.__init__(self, srgb=True, compression_settings="TC_DEFAULT", virtual_texture_streaming=False, mip_gen_settings="TMGS_FROM_TEXTURE_GROUP", never_stream=False, address_y="TA_WRAP",
                        filter="TF_DEFAULT", lod_group="TEXTUREGROUP_WORLD")
 
 
@@ -139,7 +140,7 @@ class Texture2DArray(Asset):
 class Material(Asset):
     def __init__(self):
         Asset.__init__(self, used_with_skeletal_mesh=False, used_with_morph_targets=False, used_with_instanced_static_meshes=False, used_with_nanite=False,
-                       blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None)
+                       blend_mode="BLEND_OPAQUE", shading_model="MSM_DEFAULT_LIT", two_sided=False, translucency_lighting_mode=None, translucency_pass=None, refraction_method=None, tangent_space_normal=True, is_sky=False, max_world_position_offset_displacement=0.0)
         self.pins, self.nodes, self.use_material_attributes = {}, [], False
 
 
@@ -461,6 +462,8 @@ def interchange(folder, path, replace, automated, pipelines, reimport=None, name
             asset = world[at]
         else:
             asset = keep(at, KINDS[node.kind]())
+            if node.kind == "StaticMesh":
+                asset.nanite_settings.enabled = next(p for p in pipelines if isinstance(p, InterchangeGenericAssetsPipeline)).mesh_pipeline.build_nanite
             if node.kind == "PhysicsAsset":
                 world["%s/%s" % (folder, file.stem)].physics_asset = asset
         node.ref = asset.get_path_name()
@@ -704,6 +707,15 @@ for path in ("/Engine/EngineResources/WhiteSquareTexture", "/Engine/EngineMateri
 near = lambda a, b: all(abs(x - y) < 0.02 for x, y in zip(a, b))
 
 
+def parts():
+    """What the tool sends, in its own order, as unreal_art.rs has it: a part added there is tried here too."""
+    with open(os.path.join(SRC, "..", "unreal_art.rs")) as rust:
+        line = next(l for l in rust if l.startswith("const PY_IMPORT_ART"))
+    own = [(piece.split("/")[-1],) for piece in line.split('"') if piece.endswith(".py")]
+    assert len(own) > 5 and own[-1] == ("import_art.py",), own
+    return [("common.py",), ("..", "rig_frame.py")] + own
+
+
 def run(step, **more):
     plan = json.load(open(os.path.join(STEPS, step, "plan.json")))
     for own, source in plan["step"]:
@@ -711,7 +723,7 @@ def run(step, **more):
     plan.update(more)
     del saved[:]
     builds.clear()
-    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("art_grain.py",), ("art_fx_looks.py",), ("art_fx.py",), ("import_art.py",))))
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in parts()))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(compile(code, "import_art.py", "exec"), {})
@@ -990,3 +1002,6 @@ for own, source in plan["step"]:
 take = world["/Game/Man/A_Man_Take"]
 MANAGER.reimport_asset(take, Obj(is_automated=True, replace_existing=True, override_pipelines=take.data.get_pipelines()))
 check(top(take) == 0.1, "reimport_asset alone puts Hold, the second clip now, into Take, the second then")
+
+# A whole place: its materials, and itself in a level.
+place_59.look(globals())

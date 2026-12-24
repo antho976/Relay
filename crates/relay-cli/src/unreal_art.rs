@@ -13,7 +13,10 @@ use super::*;
 use md5::Digest;
 use std::collections::{BTreeMap, HashSet};
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+#[path = "unreal_grown.rs"]
+mod grown;
+
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -115,6 +118,12 @@ impl Glb {
         // 1 for a ball, near 0 for a pane: a ball is three times as wide as its inside over its face says, a pane once.
         let ball = (std::f64::consts::PI.cbrt() * (6. * holds.abs()).powf(2. / 3.) / face.max(1e-12)).min(1.);
         Some((holds.abs() / face.max(1e-12) * (2. + 4. * ball) * 100., ball)).filter(|(deep, _)| *deep > 0.01)
+    }
+
+    /// Whether anything of one material moves with the wind: 1 in the second of its third UVs is what stands still.
+    fn moves(&self, material: usize) -> bool {
+        self.list("meshes").iter().flat_map(|mesh| mesh["primitives"].as_array().into_iter().flatten()).filter(|part| part["material"].as_u64() == Some(material as u64))
+            .filter_map(|part| self.rows(&part["attributes"]["TEXCOORD_2"])).flatten().any(|row| row.get(1).is_some_and(|much| *much < 1.))
     }
 
     /// Every node's own place, as the file has it at rest.
@@ -239,8 +248,9 @@ impl Glb {
 
 /// What a material is that no picture and no colour says: which of Unreal's ways of shading it needs,
 /// and the numbers of it. None for a plain one. `deep` is how thick what is of it is, in cm, and how round.
-fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>) -> Option<Value> {
-    let (more, own) = (&material["extensions"], &material["extras"]["relay"]);
+/// `sways` is how far wind takes the tips of what has marks of its own for it.
+fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: impl FnOnce() -> f64) -> Option<Value> {
+    let (more, own, surface) = (&material["extensions"], &material["extras"]["relay"], &material["pbrMetallicRoughness"]);
     let number = |value: &Value, or: f64| (value.as_f64().unwrap_or(or) * 1e4).round() / 1e4;
     let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
     let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
@@ -258,10 +268,13 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>) -> Optio
         // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
         // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
         json!({"kind": "Sheer", "Through": through, "Front": number(&json!(1. - 0.75 * through), 1.), "Sheen": color(&sheen["sheenColorFactor"], 0.)})
+    } else if through > 0. && own["marks"] == true && surface["baseColorTexture"].is_null() {
+        // Leaves that are cut out as shapes: each its own shade between two, and what of it moves is said point for point.
+        json!({"kind": "Plant", "Through": through, "Front": number(&json!(1. - through), 1.), "Other": color(if own["other"].is_array() { &own["other"] } else { &surface["baseColorFactor"] }, 1.), "Sway": sways()})
     } else if through > 0. || soft > 0. && seen == "MASK" {
         json!({"kind": "Leaf", "Through": if through > 0. { through } else { 0.5 }, "Front": number(&json!(1. - through), 1.)})
     } else if soft > 0. {
-        json!({"kind": "Skin", "scatter_cm": number(&json!(soft * 100.), 0.), "under": color(if own["under"].is_array() { &own["under"] } else { &material["pbrMetallicRoughness"]["baseColorFactor"] }, 1.)})
+        json!({"kind": "Skin", "scatter_cm": number(&json!(soft * 100.), 0.), "under": color(if own["under"].is_array() { &own["under"] } else { &surface["baseColorFactor"] }, 1.)})
     } else if number(&coat["clearcoatFactor"], 0.) > 0. {
         json!({"kind": "Coat", "Coat": number(&coat["clearcoatFactor"], 0.), "CoatRoughness": number(&coat["clearcoatRoughnessFactor"], 0.)})
     } else if color(&sheen["sheenColorFactor"], 0.).iter().any(|c| *c > 0.) {
@@ -291,7 +304,7 @@ fn bone(name: &str) -> String { sane(&name.replace(' ', "-")) }
 /// The bodies and joints of a figure for the engine's own ragdoll, from the manifest beside its file: the
 /// file itself has no words for them.
 fn ragdoll(file: &Path) -> Value {
-    let manifest: Value = std::fs::read(file.with_file_name("manifest.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
+    let manifest = grown::beside(file.parent().unwrap_or(Path::new("")));
     let own = file.file_name().unwrap_or_default().to_string_lossy();
     let mut said = manifest["figures"].as_array().into_iter().flatten().find(|figure| figure["file"] == *own).map_or(Value::Null, |figure| figure["ragdoll"].clone());
     for (list, keys) in [("bodies", &["bone"][..]), ("constraints", &["bone", "on"])] {
@@ -360,6 +373,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         clips.push(json!({"name": sane(said), "asset": clip_asset(&name, said), "engine": sane(&format!("{stem}{said}")), "seconds": end, "poses": poses, "faces": glb.faces(clip, &morphs), "events": clip["extras"]["events"].as_array().cloned().unwrap_or_default(), "part": part}));
     }
 
+    let manifest = grown::beside(file.parent().unwrap_or(Path::new("")));
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     let mut materials = Vec::new();
     for (at, material) in glb.list("materials").iter().enumerate() {
@@ -379,7 +393,9 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
             "pictures": {"color": color, "normal": normal, "orm": orm, "glow": glow}, "dark": ao.is_some() && ao == orm,
             "two_sided": material["doubleSided"] == true, "alpha": material["alphaMode"].as_str().unwrap_or("OPAQUE"), "cutoff": number(&material["alphaCutoff"], 0.5),
         });
-        if let Some(special) = special(material, || glb.deep(at, &stand)) { one["special"] = special; }
+        // Nothing of it moves where its own marks say so of every point, or say nothing.
+        let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
+        if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
         // relay-art's own: the picture that says which of its fine tiles lies where.
         let grain = &material["extras"]["relay_grain"];
         if let Some(picture) = glb.picture(&json!({"index": grain["texture"]})) {
@@ -439,7 +455,8 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
 }
 
 /// What a recipe's export wrote, by its manifest: the folder may hold what others put there.
-fn written(folder: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
+/// The picture of a place's sky is large and only a level wants it.
+fn written(folder: &Path, only: &[String], place: bool) -> Result<Vec<PathBuf>> {
     let manifest: Value = serde_json::from_slice(&std::fs::read(folder.join("manifest.json")).with_context(|| format!("reading {}/manifest.json", folder.display()))?)?;
     let mut out = Vec::new();
     for (list, name) in [("assets", "asset"), ("figures", "figure")] {
@@ -452,6 +469,7 @@ fn written(folder: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
             out.extend(made["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|file| folder.join(file)));
         }
     }
+    if place { out.extend(manifest["scenes"].as_array().into_iter().flatten().filter_map(|scene| scene["sky"]["file"].as_str()).map(|file| folder.join(file))); }
     for made in manifest["effects"].as_array().into_iter().flatten().filter(|made| only.is_empty() || only.iter().any(|one| made["effect"] == **one)) {
         // Some are of all effects.
         for file in made["pictures"].as_object().into_iter().flatten().filter_map(|(_, file)| file.as_str()).map(|file| folder.join(file)) { if !out.contains(&file) { out.push(file); } }
@@ -468,7 +486,7 @@ fn lands(files: &[PathBuf]) -> Result<Vec<Value>> {
     let folders: std::collections::BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
     let mut out = Vec::new();
     for folder in folders {
-        let manifest: Value = std::fs::read(folder.join("manifest.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
+        let manifest = grown::beside(folder);
         for land in manifest["landscapes"].as_array().into_iter().flatten() {
             let read = |name: &Value| -> Result<(PathBuf, image::DynamicImage)> {
                 let file = folder.join(name.as_str().unwrap_or_default());
@@ -491,6 +509,9 @@ fn lands(files: &[PathBuf]) -> Result<Vec<Value>> {
     }
     Ok(out)
 }
+
+/// Whether a place is to be stood up, in the open level (true) or in one of its own (its path).
+fn asks_place(args: &Value) -> bool { args["place"] == true || args["place"].is_string() }
 
 /// The effects whose pictures are among these files, as the manifest beside them says each; `only` those named, if any is.
 fn effects(files: &[PathBuf], only: &[String]) -> Result<Vec<Value>> {
@@ -570,23 +591,28 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     let lands = lands(files)?;
     // Heights and masks are a Landscape's and no textures.
     pictures.retain(|picture| !lands.iter().any(|land| land["file"] == json!(picture) || land["masks"].as_array().into_iter().flatten().any(|mask| mask["file"] == json!(picture))));
+    let scenes = grown::scenes(files)?;
+    let sky = |picture: &Path| scenes.iter().any(|scene| picture.file_name().is_some_and(|name| scene["sky"]["file"] == *name.to_string_lossy()));
+    pictures.retain(|picture| asks_place(args) || !sky(picture));
     // Nor are those an effect is drawn from: its system brings them, each with what it holds.
     let effects = effects(files, &texts(&args["assets"]))?;
     pictures.retain(|picture| !effects.iter().any(|effect| effect["pictures"].as_object().into_iter().flatten().any(|(_, file)| *file == json!(picture))));
     anyhow::ensure!(!models.is_empty() || !pictures.is_empty() || !lands.is_empty() || !effects.is_empty(), "there is nothing to bring: no .glb and no picture");
-    let models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
+    let mut models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
+    let strewn: HashSet<&str> = scenes.iter().flat_map(|scene| scene["copies"].as_array().into_iter().flatten()).filter_map(|copies| copies["asset"].as_str()).collect();
+    for one in &mut models { if one["name"].as_str().is_some_and(|name| strewn.contains(name)) { one["strewn"] = json!(true); } }
     let pictures = pictures.iter().map(|file| {
         if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
         let name = sane(&file.file_stem().unwrap_or_default().to_string_lossy());
         let bytes = std::fs::read(file)?;
         let part: String = md5::Md5::new_with_prefix(&bytes).finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-        let role = role(&name);
+        let role = if sky(file) { Some("sky") } else { role(&name) };
         let grain = (role == Some("grain")).then(|| grain_words(&bytes)).flatten();
         Ok(json!({"file": file, "role": role, "name": name, "part": part, "grain": grain}))
     }).collect::<Result<Vec<_>>>()?;
     let mut names = HashSet::new();
     for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
-    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "scenes": scenes, "place": args["place"], "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
@@ -606,11 +632,14 @@ pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
     let into = args["into"].as_str().or(known[&key]["into"].as_str()).ok_or_else(|| anyhow!("into is needed the first time: the folder in the game, such as /Game/Characters/Man"))?.trim_end_matches('/').to_string();
     let fine = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
     anyhow::ensure!(into.strip_prefix('/').is_some_and(|rest| rest.split('/').all(fine)), "{into:?} is no content folder; they are written /Game/Characters/Man");
+    if let Some(map) = args["place"].as_str() {
+        anyhow::ensure!(map.strip_prefix('/').is_some_and(|rest| rest.contains('/') && rest.split('/').all(fine)), "place is true, for the open level, or a level of its own, written /Game/Maps/Vale, and not {map:?}");
+    }
     let started = std::time::Instant::now();
 
     let (files, exported) = if recipe {
         let (folder, said) = export(project, first, args)?;
-        (written(&folder, &texts(&args["assets"]))?, said)
+        (written(&folder, &texts(&args["assets"]), asks_place(args))?, said)
     } else {
         let mut files = Vec::new();
         for path in &paths {
