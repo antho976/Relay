@@ -43,20 +43,23 @@ impl Way {
     pub fn toe_turn(&self) -> Q { axis([0., 0., 1.], self.toes.to_radians()) }
 }
 
-/// The numbers of a manner, where the recipe gave none. `long`: how long its legs are; `heels`: how high
-/// it stands in its shoes, 1 in heels of ten centimetres.
-pub fn suits(w: &Walk, long: f64, heels: f64) -> Walk {
-    let mut o = manner(w, long);
-    if heels <= 0. || !w.legs.is_empty() { return o }
+/// The numbers of a walk by its speed and manner, where the recipe gave none. `long`: how long its legs are; `heels`:
+/// how high it stands in its shoes, 1 in heels of ten centimetres; `person`: on two legs.
+pub fn suits(w: &Walk, long: f64, heels: f64, person: bool) -> Walk {
+    if !person { return manner(w, long) }
+    let mut o = w.clone();
+    let p = super::stride::pace(w.speed, long);
+    let run = w.stand.map_or(p * p > 0.5, |s| s < 0.5);
+    let (n, m) = (super::stride::plain(p, run), super::manner::Manner::of(w.style.as_deref()));
+    let side = (Way::new(w.way).feet as f64).to_radians().sin().abs();
     // On a small base the hips do what the ankles no longer can: they go over each foot, turn into the
-    // step and drop, and one foot is put down before the other. The back is held.
-    let run = w.speed * w.speed / (9.81 * long) > 0.5;
-    if w.sway.is_none() { o.sway = Some(o.sway.unwrap_or(if run { 0.012 } else { 0.025 } * long) * (1. + 0.35 * heels)) }
-    if w.twist.is_none() { o.twist = Some(o.twist.unwrap_or(if run { 8. } else { 5. }) * (1. + 0.7 * heels)) }
-    if w.bob.is_none() { o.bob = Some(o.bob.unwrap_or(if run { 0.045 } else { 0.022 } * long) * (1. - 0.3 * heels).max(0.5)) }
-    if w.stand.is_none() && !run { o.stand = Some(o.stand.unwrap_or(0.62) + 0.02 * heels) }
-    if w.lean.is_none() { o.lean = Some(o.lean.unwrap_or(if run { 9. } else { 2. }) - 1.5 * heels) }
-    if w.narrow == 0.75 { o.narrow *= 1. - 0.35 * heels.min(1.2) }
+    // step and drop, and one foot is put down before the other.
+    o.stand = o.stand.or(Some(if run { n.stand } else { m.stand.map_or(n.stand, |s| s + (n.stand - 0.62) * 0.5) + 0.02 * heels }));
+    o.lift = o.lift.or(Some(n.lift * m.lift * long));
+    o.bob = o.bob.or(Some(n.bob * m.bob * long * (1. - 0.3 * heels).max(0.5)));
+    o.sway = o.sway.or(Some(n.sway * m.sway * long * (1. + 0.35 * heels)));
+    if w.narrow == 0.75 { o.narrow = if run { 0.42 * m.narrow.map_or(1., |x| x / 0.75) } else { m.narrow.unwrap_or(0.68) } * (1. - 0.35 * heels.clamp(0., 1.2)) + 0.4 * side }
+    if w.crouch == 0. { o.crouch = m.crouch * long }
     o
 }
 

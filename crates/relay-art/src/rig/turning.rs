@@ -259,12 +259,13 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
                 set(&root(whole), seen(g), place(whole).1)
             } else {
                 // A leg before or behind the middle of the body goes the way its own part of it does.
-                let (p, a) = if on_spot { place(mid) } else { line.get(gone(mid) * scale - l.home[1] as f64) };
+                // One that runs has it behind its hips by the middle of its stand.
+                let (p, a) = if on_spot { place(mid) } else { line.get(gone(mid - steps.behind * stands) * scale - l.home[1] as f64) };
                 let y = if on_spot { l.home[1] } else { 0. };
                 let much = if on_spot { 0. } else { pace(mid) as f32 };
                 let wide = rest[ankle].t[0] + (l.home[0] - rest[ankle].t[0]) * much;
                 let q = turn(yaw(a), [wide, y, 0.]);
-                ([p[0] as f32 + q[0], p[1] as f32 + q[1], 0.], a)
+                ([p[0] as f32 + q[0], p[1] as f32 + q[1], 0.], a + f64::from(l.toes * much))
             };
             let hard = |t: f64| if on_spot { 0.3 } else { pace(t).max(0.3) };
             out.push(Print { at, yaw: turned, from: if first { f64::MIN } else { from }, to: if last { f64::MAX } else { to }, strike: steps.strike * hard(from), push: steps.push * hard(to), tilt: STILL, due: [from, to] });
@@ -428,8 +429,8 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         let t = begin + i as f64 / c.fps as f64;
         for (l, (to, ..)) in steps.legs.iter().zip(feet) {
             // Steps leave the knees a little bent; standing they are as straight as they were.
-            let most = poses[usize::from(t > whole / 2.)].as_ref().map_or(0.992, |g| (len(sub(g[l.limb[0]].t, g[l.limb[2]].t)) / l.long).max(0.992));
-            let (hip, far) = (g[l.limb[0]].t, l.long * (0.992 + (most - 0.992) * still(t) as f32));
+            let most = poses[usize::from(t > whole / 2.)].as_ref().map_or(0.996, |g| (len(sub(g[l.limb[0]].t, g[l.limb[2]].t)) / l.long).max(0.996));
+            let (hip, far) = (g[l.limb[0]].t, l.long * (0.996 + (most - 0.996) * still(t) as f32));
             let flat = (hip[0] - to[0]).hypot(hip[1] - to[1]);
             if flat >= far {
                 return Err(format!("steps of {flat:.2} m are too long for legs of {:.2} m at {:.2} s: walk slower, or in more cycles", l.long, i as f32 / c.fps));
@@ -480,6 +481,10 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         if w.travel || on_spot || plan.start.is_some() || plan.stop.is_some() || path {
             p[0] = root(begin + i as f64 / fps).then(&f.joints[0].rest);
         }
+    }
+    if steps.person {
+        let two = f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| o.follows));
+        super::acting::clear::hands(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, _| 1.);
     }
     if !flat {
         let goes = if w.travel || plan.start.is_some() || plan.stop.is_some() || path { [0.; 3] } else { sub(root(whole).t, root(begin).t) };
@@ -542,15 +547,27 @@ fn foot(s: &Steps, l: &Leg, prints: &[Print], t: f64, ground: &Ground, ways: &[O
     if !flat { return ways.get(k).copied().unwrap_or_default().at(s, l, p, n, x) }
     let much = lifted(p, n, s.long);
     let (push, strike) = (p.push * much, n.strike * much);
-    let (tip, with) = s.swung(x, strike, push);
+    let (gone, tip, with, high) = flown(s, l, p, n, much, x);
     // It comes round as it goes over.
-    let mut q = lerp(on(p, push), on(n, strike), ease(x) as f32);
-    q[2] = l.sole.clear(tip, with) + s.lift as f32 * pace(s, p, much) * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
+    let mut q = lerp(on(p, push), on(n, strike), gone);
+    q[2] = l.sole.clear(tip, with) + high;
+    if l.air.is_some() { let by = turn(yaw(p.yaw + (n.yaw - p.yaw) * x), [l.round(s.long, x) * much as f32, 0., 0.]); q = add(q, by) }
     (q, tip, with, p.yaw + (n.yaw - p.yaw) * ease(x), STILL)
 }
 
 /// How much of its height a step has by how fast it goes.
 fn pace(s: &Steps, p: &Print, much: f64) -> f32 { (much * (0.6 + 0.4 * (p.push / s.push.max(1e-6)).min(1.))) as f32 }
+
+/// A foot in the air: how much of its way it has gone, how it is tipped, its toes with that, and how high over what its sole needs.
+fn flown(s: &Steps, l: &Leg, p: &Print, n: &Print, much: f64, x: f64) -> (f32, f64, f64, f32) {
+    let (tip, with) = s.swung(x, n.strike * much, p.push * much);
+    let part = pace(s, p, much);
+    let Some(air) = &l.air else { return (ease(x) as f32, tip, with, s.lift as f32 * part * 4.55 * (x as f32).powf(1.2) * (1. - x as f32)) };
+    // As thigh and knee take it, by as much as it is a whole step.
+    let [_, z, t, w] = air.on_the_spot(x);
+    let plain = ease(x) as f32;
+    (plain + (air.gone(x) - plain) * part, tip + (f64::from(t) - s.swung(x, s.strike, s.push).0) * f64::from(part), f64::from(w), (z - l.sole.clear(t.into(), w.into())) * part)
+}
 
 /// How a foot in the air gets over what lies on its way.
 #[derive(Clone, Copy, Default)]
@@ -611,13 +628,12 @@ impl Over {
     fn at(&self, s: &Steps, l: &Leg, p: &Print, n: &Print, x: f64) -> Put {
         let much = lifted(p, n, s.long);
         let (push, strike) = (p.push * much, n.strike * much);
-        let (tip, with) = s.swung(x, strike, push);
+        let (_, tip, with, high) = flown(s, l, p, n, much, x);
         let ahead = ease(((x - self.first) / (1. - self.first - self.last)).clamp(0., 1.));
         let y = ahead as f32;
         let tilt = slerp(p.tilt, n.tilt, y);
         let base = lerp(p.at, n.at, y);
         let own = turn(inv(tilt), sub(lerp(rolled(l, p, push, false), rolled(l, n, strike, false), y), base));
-        let high = s.lift as f32 * pace(s, p, much) * 4.55 * (x as f32).powf(1.2) * (1. - x as f32);
         let mut q = add(base, turn(tilt, [own[0], own[1], l.sole.clear(tip, with) + high]));
         let early = if self.rise > 0. { 1. - (1. - x as f32).powi(3) } else { (x as f32).powi(3) };
         q[2] += self.rise * (early - y);

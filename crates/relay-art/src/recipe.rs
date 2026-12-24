@@ -951,7 +951,7 @@ pub struct Walk {
     /// Degrees to its left that it goes, its chest still ahead.
     #[serde(skip_serializing_if = "ahead")]
     pub way: f64,
-    /// A manner: "sneak", "limp", "tired", "heavy", "proud", "scared".
+    /// A manner, one of [`crate::rig::manner::STYLES`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     /// How it holds its chest and arms meanwhile: one of `stance()`.

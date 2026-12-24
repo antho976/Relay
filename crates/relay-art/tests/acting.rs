@@ -120,8 +120,8 @@ fn a_blow_hits_the_place_it_is_told() {
     for k in kinds { for (i, p) in places.iter().enumerate() {
         let c = clip(&f, &format!("{k}{i}"));
         let (from, to) = (((hit(c) - 0.07) * c.fps) as usize, ((hit(c) + 0.07) * c.fps) as usize);
-        // Between frames too: a blade goes a hand's breadth in one.
-        let near = (from * 4..to * 4).map(|q| thing(&f, &c.at(q as f32 / 4. / c.fps), "grip_r").nearest(*p, 2.).unwrap().0).fold(9f32, f32::min);
+        // Between frames too: the point of a blade goes half a metre in one.
+        let near = (from * 12..to * 12).map(|q| thing(&f, &c.at(q as f32 / 12. / c.fps), "grip_r").nearest(*p, 2.).unwrap().0).fold(9f32, f32::min);
         assert!(near < 0.065, "{k} at {p:?} passes {near} m from it");
         let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).collect();
         assert!(bad.is_empty(), "{k} at {p:?}: {bad:?}");

@@ -739,11 +739,11 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// Down and up again: "kneel" (`knees=1`: on one), "heels" (back on them), "sit" (on what scene() has behind it, or `on` metres high; the floor), "fours", "crawl" (`speed`, `cycles`), "lie" (`back=True`: on its back), "stand". One after another they are one performance, each `hold` seconds long at its end. `knee`: the one that goes down first and comes up last. `hands`: they help. It begins standing, as the clip `start` begins.
+    /// Down and up again: "kneel" (`knees=1`: on one), "heels" (back on them), "sit" (on what scene() has behind it, or `on` metres high; the floor), "fours", "crawl" and "belly" (flat along the floor; `speed`, `cycles`), "lie" (`back=True`: on its back), "stand". One after another they are one performance, each `hold` seconds long at its end. `knee`: the one that goes down first and comes up last. `hands`: they help. It begins standing, as the clip `start` begins.
     fn go<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         use crate::rig::go::{Go, To};
         let b = bind("go", &["to", "seconds", "hold", "knee", "knees", "hands", "on", "back", "speed", "cycles", "start"], 1, &args.items, &kwargs)?;
-        const ALL: &[&str] = &["stand", "kneel", "heels", "sit", "fours", "crawl", "lie"];
+        const ALL: &[&str] = &["stand", "kneel", "heels", "sit", "fours", "crawl", "belly", "lie"];
         let word = b.string("to", "")?;
         let knees = b.uint("knees", 2, 1)?;
         let to = match word.as_str() {
@@ -753,11 +753,12 @@ fn clip_methods(builder: &mut MethodsBuilder) {
             "sit" => To::Sit,
             "fours" => To::Fours,
             "crawl" => To::Crawl,
+            "belly" => To::Belly,
             "lie" => if b.bool("back", false)? { To::Back } else { To::Lie },
             w => anyhow::bail!("go() is to {}, not {w:?}{}", ALL.join(", "), crate::nearest(w, ALL).map(|n| format!("; did you mean {n}?")).unwrap_or_default()),
         };
         let knee = match b.string("knee", "r")?.as_str() { "l" | "left" => 0, "r" | "right" => 1, k => anyhow::bail!("go() `knee` is \"l\" or \"r\", not {k:?}") };
-        let g = Go { to, seconds: b.get("seconds").map(|_| above(b.f64("seconds", 1.)?, "go() `seconds`")).transpose()?, hold: b.f64("hold", 0.)?.clamp(0., 600.), knee, hands: b.bool("hands", true)?, on: b.get("on").map(|_| b.f64("on", 0.)).transpose()?, speed: above(b.f64("speed", 0.5)?, "go() `speed`")?, cycles: b.uint("cycles", 2, 1)?.min(200), start: b.string("start", "")? };
+        let g = Go { to, seconds: b.get("seconds").map(|_| above(b.f64("seconds", 1.)?, "go() `seconds`")).transpose()?, hold: b.f64("hold", 0.)?.clamp(0., 600.), knee, hands: b.bool("hands", true)?, on: b.get("on").map(|_| b.f64("on", 0.)).transpose()?, speed: above(b.f64("speed", if to == To::Belly { 0.3 } else { 0.5 })?, "go() `speed`")?, cycles: b.uint("cycles", 2, 1)?.min(200), start: b.string("start", "")? };
         act(this, eval, Act::Go(g))?;
         Ok(this)
     }
@@ -786,7 +787,7 @@ fn clip_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). What is left out suits the body and the speed.
+    /// A walk or a run at `speed`, on two legs, four, or those in `legs` ({foot: when in the cycle it lands}). On the spot unless `travel`. `turn`: round a curve, degrees to its left in the whole clip. `path`: over the ground through these points. `start`, `stop`: from and to standing (True, or the clip it stands as). `style`: how it carries itself, as in "old"; `stance`: what its arms do, as in "carry". What is left out suits the body and the speed.
     fn walk<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["speed", "cycles", "legs", "stand", "lift", "bob", "sway", "twist", "swing", "lean", "narrow", "crouch", "travel", "turn", "path", "start", "stop", "way", "style", "stance", "slope", "over"];
         let b = bind("walk", N, 1, &args.items, &kwargs)?;

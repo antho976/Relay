@@ -7,6 +7,8 @@
 #![allow(clippy::needless_range_loop)]
 
 pub mod beast;
+mod blows;
+mod scores;
 pub mod clear;
 pub mod doll;
 mod fight;
@@ -130,6 +132,36 @@ pub struct Show<'a> {
     /// While it strikes or wards off: a blade goes its own way.
     pub blows: Vec<[f64; 2]>,
     pub tossed: Vec<[f64; 2]>,
+    /// While hands say something: all of it goes along with them, from this pose.
+    pub along: Option<Set>,
+}
+
+/// A pose told by its arms, with what the rest of a body does as they go up: the weight to the other foot, the ribs open, the
+/// shoulders with them; and never both arms quite the same.
+fn along(g: &Set, s: &Set, lag: &Lag) -> (Set, Lag) {
+    let (mut o, mut lag) = (*s, *lag);
+    let up = [0, 1].map(|k| ((s.arm[k][1] - g.arm[k][1]) / 130.).clamp(-0.4, 1.));
+    let moved = (0..2).all(|k| (0..2).map(|i| (s.arm[k][i] - g.arm[k][i]).abs()).fold(0f32, f32::max) > 12.);
+    if moved && (0..2).all(|i| (s.arm[0][i] - s.arm[1][i]).abs() < 8.) {
+        o.arm[1] = [s.arm[1][0] + 5., s.arm[1][1] - 8., s.arm[1][2] - 0.035, s.arm[1][3] + 5.];
+        o.wrist[1][0] += 6.;
+        o.wrist[1][2] += 9.;
+        o.shoulder[1][0] -= 2.5;
+        o.chest[1] += 3.5;
+        o.chest[2] -= 1.5;
+        o.head[2] += 2.5;
+        o.hips[0] += 0.012;
+        lag.arm[1] += 0.045;
+        lag.wrist[1] += 0.03;
+    }
+    let (one, both) = (up[1] - up[0], up[0] + up[1]);
+    o.hips[0] += 0.030 * one;
+    o.pelvis[2] -= 2. * one;
+    o.chest[2] += 5. * one;
+    o.chest[0] -= 2.5 * both;
+    o.pelvis[1] += 3. * one;
+    for k in 0..2 { o.shoulder[k][0] += 5. * up[k].max(0.) }
+    (o, lag)
 }
 
 fn quick(x: f32) -> f32 { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) }
@@ -146,8 +178,9 @@ impl Show<'_> {
 
     /// A key pose at a time; told for a right-handed body.
     pub fn key(&mut self, t: f64, s: &Set, lag: &Lag, e: Ease) {
-        let own = self.own(s);
-        let lag = if self.other { Lag { arm: [lag.arm[1], lag.arm[0]], wrist: [lag.wrist[1], lag.wrist[0]], ..*lag } } else { *lag };
+        let (with, lag) = match &self.along { Some(g) => along(g, s, lag), None => (*s, *lag) };
+        let own = self.own(&with);
+        let lag = if self.other { Lag { arm: [lag.arm[1], lag.arm[0]], wrist: [lag.wrist[1], lag.wrist[0]], ..lag } } else { lag };
         let base = self.base;
         self.s.set(t, &own, &base, &self.d, &lag, e);
         self.set = *s;
@@ -267,8 +300,25 @@ fn suits(p: &Play, d: &Doll) -> &'static str {
             _ if armed => "sword",
             _ => "fists",
         },
+        What::Gesture if matches!(p.kind.as_str(), "shoot" | "reload") => "aim",
+        What::Gesture if p.kind == "loose" => "bow",
         _ => "relaxed",
     }
+}
+
+/// How it already stands, if that is one of the stances it could be left in: where its hands, its elbows and its head are from its hips.
+fn stands(g: &[Trs], d: &Doll, base: &Base, style: &str) -> Option<&'static str> {
+    let seen = |g: &[Trs]| -> Vec<V3> { d.arms.iter().flatten().flat_map(|a| a[1..].to_vec()).chain(d.neck.last().copied()).map(|j| sub(g[j].t, g[d.pelvis].t)).collect() };
+    let now = seen(g);
+    let far = |name: &str| {
+        let st = stance::of(name, d, style);
+        [st.set, st.set.mirrored()].into_iter().take(if d.two == Some(0) { 2 } else { 1 }).map(|set| {
+            let mut o = d.f.rest();
+            d.over(&mut o, &d.resolved(&set), base);
+            seen(&globals(&d.f.joints, &o)).iter().zip(&now).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max)
+        }).fold(f32::MAX, f32::min)
+    };
+    stance::STANCES.into_iter().map(|n| (far(n), n)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 < 0.16 * d.leg).map(|x| x.1)
 }
 
 /// All of the acts one after another at the end of a clip, or as one of its own (`fresh`). `first`: the pose it begins from, when it goes on from something.
@@ -289,11 +339,16 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     });
     if let Some(q) = hill { floor = up_hill(q, base.at[0], base.at[1]); base.at[2] = floor }
     let one = &plays[0];
-    let named = one.stance.clone().or_else(|| (one.what == What::Stance).then(|| one.kind.clone())).unwrap_or_else(|| plays.iter().map(|p| suits(p, &d)).next().unwrap_or("relaxed").into());
+    let named = one.stance.clone().or_else(|| (one.what == What::Stance).then(|| one.kind.clone())).unwrap_or_else(|| {
+        // A blow or a guard has its own; all else is done from however it stands.
+        let own = matches!(one.what, What::Strike | What::Block) || one.what == What::Gesture && matches!(one.kind.as_str(), "shoot" | "reload" | "loose");
+        let as_is = g0.as_ref().filter(|_| !own).and_then(|g| stands(g, &d, &base, plays.iter().find_map(|p| p.style.as_deref()).unwrap_or("")));
+        as_is.unwrap_or_else(|| suits(one, &d)).into()
+    });
     let other = one.side == Some(0) && matches!(one.what, What::Strike | What::Block) && !["jab", "kick"].contains(&one.kind.as_str()) || d.two == Some(0);
     let style = plays.iter().find_map(|p| p.style.clone()).unwrap_or_default();
     let st = stance::of(&named, &d, &style);
-    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), d };
+    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), along: None, d };
     let mut ready = false;
     // In its guard already, it stands where that has its feet, its hips turned as they are in it: not half a step over.
     if let Some(g) = &g0 {
@@ -383,6 +438,7 @@ impl Show<'_> {
     fn one(&mut self, p: &Play) -> Result<(), String> {
         // Blows go on into each other; all else waits until it is over.
         if p.what != What::Strike { self.finish() }
+        self.along = None;
         let to = p.stance.clone().or_else(|| (p.what == What::Stance).then(|| p.kind.clone()));
         if let Some(n) = to.filter(|n| *n != self.stance.name) {
             self.finish();

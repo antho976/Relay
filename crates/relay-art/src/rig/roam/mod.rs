@@ -8,6 +8,8 @@ pub mod ground;
 mod hold;
 mod ladder;
 mod ledge;
+mod cliff;
+mod rope;
 mod stairs;
 mod stow;
 pub mod told;
@@ -110,7 +112,7 @@ fn keep_floor(f: &Figure, c: &mut Clip, base: &Trs, on: &[Vec<Trs>], pit: Option
 /// What bears a body whose feet do not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Borne { Hands, Water, Air }
+pub enum Borne { Hands, Water, Air, Belly }
 
 /// The clip as a picture shows it: its body where the game has it, and the slope or the water round it.
 pub fn shown(f: &Figure, c: &Clip) -> Option<Clip> {
@@ -140,7 +142,7 @@ pub fn shown(f: &Figure, c: &Clip) -> Option<Clip> {
 /// What a body does where the floor is not flat, or not there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum How { Stairs, Ladder, Mantle, Hang, PullUp, Shimmy, Drop, Vault, Swim, Fly }
+pub enum How { Stairs, Ladder, Mantle, Hang, PullUp, Shimmy, Drop, Vault, Rope, Cliff, Swim, Fly }
 
 impl Roam {
     /// The call that says it.
@@ -304,6 +306,8 @@ pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs
         How::Ladder => ladder::ladder(&s, r)?,
         How::Mantle | How::Hang | How::PullUp | How::Shimmy | How::Drop => ledge::ledge(&s, r)?,
         How::Vault => vault::vault(&s, r)?,
+        How::Rope => rope::rope(&s, r)?,
+        How::Cliff => cliff::cliff(&s, r)?,
         How::Swim => water::swim(&s, r)?,
         How::Fly => air::fly(&s, r)?,
     };
@@ -318,7 +322,7 @@ pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs
     }
     let mut own = Clip { fps: c.fps, looped: c.looped, ..Clip::default() };
     // What goes down as it goes up, the other way round: it ends as it would begin.
-    let back = r.how == How::Ladder && r.way == "down";
+    let back = matches!(r.how, How::Ladder | How::Rope | How::Cliff) && r.way == "down";
     let ends = if back { [last.as_ref(), first.as_ref()] } else { [first.as_ref(), last.as_ref()] };
     let mut solid = super::stage::Stage { floor: None, ..Default::default() };
     made.things.iter().for_each(|(n, m)| solid.put(n.clone(), m.clone()));

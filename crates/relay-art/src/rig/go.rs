@@ -13,6 +13,7 @@ use super::settle::Joints;
 use super::touch::{self, Stay, Touch};
 use super::{globals, locals, Clip, Figure};
 use crate::recipe::Ease;
+mod belly;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use serde_json::json;
 
@@ -50,6 +51,8 @@ pub enum To {
     /// On hands and knees.
     Fours,
     Crawl,
+    /// Flat on its belly along the floor.
+    Belly,
     /// On its front, and on its back.
     Lie,
     Back,
@@ -218,6 +221,9 @@ struct Plan<'a> {
     /// A place, how much the hand is there, how much on its own thigh and how far along that, and how
     /// much it is laid down flat there.
     hands: [Keys<7>; 2],
+    /// How far out along the floor each knee is drawn, and how much it crawls on its belly: its elbows out and down.
+    out: [Keys<1>; 2],
+    belly: Keys<1>,
     /// What rests, from when, until when.
     rests: Vec<(String, f64, f64)>,
     open: Vec<(String, f64)>,
@@ -271,6 +277,8 @@ impl Plan<'_> {
         on(&mut self.look, t);
         self.feet.iter_mut().for_each(|k| on(k, t));
         self.hands.iter_mut().for_each(|k| on(k, t));
+        self.out.iter_mut().for_each(|k| on(k, t));
+        on(&mut self.belly, t);
         self.now = t;
     }
 
@@ -531,6 +539,8 @@ impl Plan<'_> {
             }
             (At::Front, At::Fours) => {
                 let (hip, up) = self.table();
+                // Having crawled, its elbows come in under it.
+                if let Some(b) = self.belly.last().copied() { self.belly.push((at(0.08), b.1, ON)); self.belly.push((at(0.46), [0.], ON)) }
                 self.lift("seat", at(0.10));
                 self.lift("back", at(0.08));
                 self.hip(at(0.08), self.hips.last().map_or(hip, |h| h.1));
@@ -589,7 +599,7 @@ impl Plan<'_> {
                 self.lean(at(1.), 0., 0., 0.);
                 self.see(at(0.4), 26.);
                 self.see(at(1.), 0.);
-                for k in [0, 1] { if self.help { self.thigh(k, at(0.45), 1., 0.86); self.thigh(k, at(0.66), 1., 0.8); self.thigh(k, at(0.88), 0., 0.7) } else { self.hang(k, at(0.5)) } }
+                for k in [0, 1] { if self.help { self.thigh(k, at(0.36), 1., 0.82); self.thigh(k, at(0.54), 1., 0.62); self.thigh(k, at(0.86), 0., 0.4) } else { self.hang(k, at(0.5)) } }
             }
             (At::Stand, At::Floor) => {
                 let h = self.floored();
@@ -910,7 +920,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
         return Err("go() begins from standing: put it first in the clip, or after a walk that stops; go() after go() goes on from where that one ends".into());
     }
     let hip0 = own(lerp(g0[b.legs[0][0]].t, g0[b.legs[1][0]].t, 0.5));
-    let mut p = Plan { b: &b.size, now: 0., at: At::Stand, hips: vec![(0., hip0, STOP)], trunk: vec![(0., [0.; 4], STOP)], look: vec![(0., [0.], STOP)], feet: [Vec::new(), Vec::new()], hands: [vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)], vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)]], rests: Vec::new(), open: Vec::new(), spot, knee: [[0.; 3]; 2], down: 1, seat: 0., help: true };
+    let mut p = Plan { b: &b.size, now: 0., at: At::Stand, hips: vec![(0., hip0, STOP)], trunk: vec![(0., [0.; 4], STOP)], look: vec![(0., [0.], STOP)], feet: [Vec::new(), Vec::new()], hands: [vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)], vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)]], out: [Vec::new(), Vec::new()], belly: Vec::new(), rests: Vec::new(), open: Vec::new(), spot, knee: [[0.; 3]; 2], down: 1, seat: 0., help: true };
     for k in [0, 1] {
         let v = p.flat(k);
         p.feet[k].push((0., v, STOP));
@@ -918,6 +928,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     }
     let mut did = Vec::new();
     let mut breaths: Vec<(f64, f64)> = Vec::new();
+    let mut crept: Vec<[f64; 2]> = Vec::new();
     for m in moves {
         let begin = p.now;
         if p.at == At::Stand || p.at == At::Kneel { p.down = m.knee }
@@ -928,7 +939,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
             To::Kneel => At::Kneel,
             To::Heels => At::Heels,
             To::Fours | To::Crawl => At::Fours,
-            To::Lie => At::Front,
+            To::Lie | To::Belly => At::Front,
             To::Back => At::Back,
             To::Sit => {
                 if p.at == At::Stand {
@@ -957,6 +968,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
             p.go(step, m.seconds.map_or(own * b.size.slow, |s| s * own / usual));
         }
         if m.to == To::Crawl { p.crawl(m.speed as f32, m.cycles); }
+        if m.to == To::Belly { let from = p.now; p.belly(m.speed as f32, m.cycles); crept.push([from, p.now]) }
         did.push(json!({"go": format!("{:?}", m.to).to_lowercase(), "from": round(begin), "to": round(p.now)}));
         if m.hold > 0. {
             breaths.push((p.now, p.now + m.hold));
@@ -1012,12 +1024,20 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     // The floor of it is what it stands on, which may be the top of something.
     let stage = super::stage::Stage { floor: Some(floor), ..c.stage.clone() };
     touch::settle(f, &mut own, &j, &parts, &stage, &runs, &Touch { parts: &[], start: 0., end: length, fade: 0.2 * b.size.slow as f32, held: Vec::new() }, 3);
+    let laid = [0, 1].map(|k| (0..n).map(|i| along(&p.hands[k], i as f64 / fps, None)[4].clamp(0., 1.)).collect::<Vec<f32>>());
+    // Hands on their way, or that hang, keep off a wide body; those that rest are where they rest.
+    let rests = [0, 1].map(|k| (0..n).map(|i| { let v = along(&p.hands[k], i as f64 / fps, None); v[3].max(v[4]).clamp(0., 1.) }).collect::<Vec<f32>>());
+    super::acting::clear::hands(f, &mut own.frames, own.fps, false, [false; 2], |k, i| ((1. - rests[k][i]) * 2.5).min(1.));
+    super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, laid);
     super::feet::helpers(f, &mut own);
     c.frames.append(&mut own.frames);
     if !c.morphs.is_empty() {
         let last = c.morphs.last().cloned().unwrap_or_default();
         c.morphs.resize(base + n, last);
     }
+    // It drags itself along: what lies on the floor goes over it.
+    let begin = base as f64 / fps;
+    c.roam.borne.extend(crept.iter().map(|w| (w.map(|t| (t + begin) as f32), super::roam::Borne::Belly)));
     c.did.push(json!({"moves": did}));
     Ok(())
 }
@@ -1098,6 +1118,7 @@ fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: 
     let left = turn(*yaw, [1., 0., 0.]);
     for (k, leg) in b.legs.iter().enumerate() {
         let v = along(&p.feet[k], t, None);
+        let drawn = if p.out[k].is_empty() { 0. } else { along(&p.out[k], t, None)[0].clamp(0., 1.) };
         let g = globals(&f.joints, &o);
         let (hip, mut ankle) = (g[leg[0]].t, world([v[0], v[1], v[2]]));
         let d = unit(sub(ankle, hip));
@@ -1110,7 +1131,9 @@ fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: 
             ankle = add(hip, mul(d, all * (much + (less - much) * super::fitted::ease((off / (0.12 * s.slow)) as f32))));
         }
         let out = turn(*yaw, [0.10 * SIGN[k], 0., 0.]);
-        let pole = add(hip, mul(add(cross(d, left), out), 20. * s.whole));
+        let pole = add(cross(d, left), out);
+        let pole = if drawn > 0. { lerp(pole, turn(*yaw, [SIGN[k], -0.35, -0.10]), drawn) } else { pole };
+        let pole = add(hip, mul(pole, 20. * s.whole));
         // Turned about its left first, as a hip and a knee turn: straight from how they hang to how a deep
         // squat has them there is no one shortest way.
         let (a, b_) = (s.thigh, s.shin);
@@ -1122,6 +1145,7 @@ fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: 
             let w = turn(inv(*yaw), way);
             turned_to(f, &mut o, j, qmul(qmul(*yaw, axis([1., 0., 0.], w[1].atan2(-w[2]))), b.rest[j].r), 1.);
         }
+        if drawn > 0. { belly::drawn(b, &mut o, k, sub(knee, hip), sub(ankle, knee), drawn) }
         bend(f, &mut o, *leg, ankle, Some(pole), 1., 0.);
         // Its own way out at rest, tipped about its left.
         let worn = |t: f32| s.soles[k].worn(t as f64) as f32;
@@ -1129,12 +1153,14 @@ fn pose(b: &Body, p: &Plan, first: &[Trs], t: f64, breath: f32, yaw: &Q, world: 
         if let Some(toe) = b.toes[k] {
             turned_to(f, &mut o, toe, qmul(qmul(*yaw, x([1., 0., 0.], worn(v[4]))), b.rest[toe].r), 1.);
         }
+        if drawn > 0. { belly::edge(b, &mut o, k, yaw, drawn) }
     }
+    let flat = if p.belly.is_empty() { 0. } else { along(&p.belly, t, None)[0].clamp(0., 1.) };
     for (k, arm) in b.arms.iter().enumerate() {
         let v = along(&p.hands[k], t, None);
         let g = globals(&f.joints, &o);
         let chest = f.joints[arm[0]].parent.map_or(STILL, |c| qmul(g[c].r, inv(b.rest[c].r)));
-        let elbow = add(g[arm[0]].t, turn(chest, mul(lerp([1.1 * SIGN[k], 1.6, -0.9], [2. * SIGN[k], 0.35, -0.3], ((-all - 25.) / 25.).clamp(0., 1.)), s.whole * 3.)));
+        let elbow = add(g[arm[0]].t, turn(chest, mul(lerp(lerp([1.1 * SIGN[k], 1.6, -0.9], [2. * SIGN[k], 0.35, -0.3], ((-all - 25.) / 25.).clamp(0., 1.)), [1.6 * SIGN[k], -0.55, -0.55], flat), s.whole * 3.)));
         let palm = super::parts::palm(f, &b.rest, arm[2]);
         // Laid on a thigh: over it, the fingers down along it toward the knee.
         let [_, knee, _] = b.legs[k];
