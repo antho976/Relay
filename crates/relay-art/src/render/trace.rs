@@ -375,7 +375,7 @@ impl Scene {
         let (ng, mut ns) = (mul(face, side), mul(ns, side));
         let round = !f.flat && front && read.surface.glass <= 0. && read.surface.over <= 0.;
         let nv = if round { unit(std::array::from_fn(|k| normal[0][k] * w + normal[1][k] * m.u + normal[2][k] * m.v)) } else { ng };
-        let wide = if round { len(sub(b, a)).max(len(sub(third, a))).max(len(sub(third, b))) } else { 0. };
+        let flat = if round { len(sub(b, a)).max(len(sub(third, a))).max(len(sub(third, b))) } else { 0. };
         if let Some(c) = &mat.cover {
             let own = if c.follows() {
                 let (e1, e2) = (sub(b, a), sub(third, a));
@@ -414,7 +414,7 @@ impl Scene {
             let most = 0.1 * len(sub(b, a)).max(len(sub(third, a))).max(len(sub(third, b)));
             add(at, mul(up, (most / len(up).max(1e-9)).min(1.)))
         };
-        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift, nv, wide }
+        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift, nv, wide: flat }
     }
 
     /// A light aimed for, where it is at a moment.
@@ -661,7 +661,7 @@ impl Scene {
                     t.keep = std::array::from_fn(|k| t.keep[k] * (-m.absorb[k] * go).exp() * color[k]);
                     let up = [0., 0., 1.];
                     let p = add(o, mul(d, go));
-                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p };
+                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: up, wide: 0. };
                     if !t.told { t.told = true; out.color = t.keep; out.normal = up }
                     let odds = self.lights.odds(p, Some(up));
                     t.bounced += 1;
