@@ -26,7 +26,7 @@ pub(super) fn cover(store: &mut Store, card: Card, c: &Cover) -> Result<u32, Str
     words.extend([of.bands, of.band, of.streaks, of.uneven, of.wear, of.dirt, of.wet.unwrap_or(0.)].map(bits));
     words.push(of.wet.is_some() as u32);
     words.extend(of.stain.iter().map(|x| bits(*x)));
-    words.push(0);
+    words.push(bits(of.rain.unwrap_or(0.)));
     for ((k, t), open) in of.coats.iter().zip(tiles).zip(open) {
         let h = k.height.unwrap_or_default();
         words.push(tile(store, card, t)?);

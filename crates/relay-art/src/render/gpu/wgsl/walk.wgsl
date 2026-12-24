@@ -120,7 +120,7 @@ fn passes(m: Met, d: vec3f, caustics: bool) -> bool {
     var s = 1.;
     if lets_through || mats[mat].over > 0. { s = slant(m.inst, m.face, d); }
     if lets_through {
-        open.glass = true;
+        if (mats[mat].flags & PANE) == 0u { open.glass = true; }
         var once = fresnel(s, mats[mat].ior);
         var color = mats[mat].color;
         if mats[mat].pics.x != NONE { color = clamp(color * pic(mats[mat].pics.x, uv, true).xyz, vec3f(0.), vec3f(1.)); }
@@ -567,7 +567,8 @@ fn sent(b: Bounce, aims: bool, clear: bool) {
     }
     if b.glass && clear {
         // Still the same look, or the same aim, gone on through it.
-        t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST));
+        // Past a flat pane that finds what aiming does, and they share it.
+        if on || (mats[p.mat].flags & PANE) == 0u { t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST)); }
         if on { t.flags &= ~EYE; }
     } else {
         t.flags &= ~(EYE | THROUGH | LAST | LAST_N);

@@ -7,7 +7,7 @@ use super::mats::{hex, Look};
 use super::{Layer, Paint, Rgb};
 
 /// Ready ones: what `tex.like()` and a cover may be of.
-pub const NAMES: [&str; 8] = ["crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone"];
+pub const NAMES: [&str; 10] = ["cobbles", "crag", "turf", "scree", "sand", "mud", "snowfield", "masonry", "dripstone", "litter"];
 
 fn h(c: &str) -> Rgb {
     hex(c).expect("a colour of this file")
@@ -98,6 +98,30 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
                 Layer { color: ramp(o.fbm(0.04, 0.74, 0., 30), vec![h("#2b2115"), h("#4c3d28"), h("#6d5a3e")]), rough: Some(Field::Num(0.97)), mask: Some((o.fbm(0.6, 0.72, 0.4, 31) + t2.turned() * 0.12).step(0.82, 0.96) * 0.75), ..Default::default() },
             ]
         }
+        "litter" => {
+            // What an old wood drops: black earth, needles and broken stalks, and leaves over leaves, the last to fall the reddest.
+            let c = own("#8a5a2c");
+            let (big, fine) = (o.fbm(1.0, 0.6, 0.5, 101), o.fbm(0.016, 0.78, 0., 102));
+            let strew = |k: Kind, seed: u32, size: f64, wide: f64, share: f64| Field::Noise(super::field::Pattern { share, wide, seed: l.seed.wrapping_mul(97).wrapping_add(seed), ..super::field::Pattern::new(k, size * l.scale) });
+            let needle = |k: u32, size: f64| strew(Kind::Scratches, k, size, size * l.scale * 0.018, 0.98);
+            let needles = needle(103, 0.09).max(needle(104, 0.075)).max(needle(105, 0.10));
+            let sticks = strew(Kind::Scratches, 106, 0.42, 0.011 * l.scale, 0.55);
+            // A bed of them: its shape, and its tones from the darkest that rots to the last that fell.
+            let bed = |k: u32, size: f64, share: f64, tones: Vec<Rgb>, deep: f64| {
+                let (h, id) = (strew(Kind::Leaves, k, size, 0.52, share), strew(Kind::Leaf, k, size, 0.52, share));
+                Layer { color: ramp(sum(vec![(id.clone(), 1.0), (fine.clone(), 0.55), (h.clone(), 0.30)]), tones), rough: Some(Field::Num(rough(0.72) - 0.06) + fine.clone() * 0.22), height: Some(h.clone() * 0.012 + id * 0.008 + Field::Num(deep)), mask: Some(h.step(0.06, 0.12)), ..Default::default() }
+            };
+            let (dark, pale, red) = (by(to(c, h("#2a1c10"), 0.6), 0.6), to(c, h("#c9a266"), 0.6), to(c, h("#a5431c"), 0.6));
+            vec![
+                Layer { color: ramp(sum(vec![(big.clone(), 0.5), (fine.clone(), 0.8)]), vec![h("#120d08"), h("#241a10"), h("#3d2c1b")]), rough: Some(Field::Num(rough(0.93))), metal: Some(Field::Num(0.)), height: Some(big.clone() * 0.03 + fine.clone() * 0.010), ..Default::default() },
+                Layer { color: ramp(o.fbm(0.05, 0.7, 0., 107), vec![h("#4a331d"), h("#7a5530"), h("#a07a4a")]), height: Some(needles.clone() * 0.004), mask: Some(needles * 0.9), ..Default::default() },
+                bed(108, 0.095, 0.85, vec![by(dark, 0.6), dark, by(dark, 1.7), by(c, 0.6)], 0.002),
+                bed(109, 0.105, 0.70, vec![by(dark, 1.1), by(c, 0.5), by(c, 0.8), by(pale, 0.7)], 0.006),
+                Layer { color: ramp(o.fbm(0.03, 0.74, 0., 110), vec![h("#2f2419"), h("#5d4a36"), h("#867258")]), height: Some(sticks.clone() * 0.012), mask: Some(sticks.step(0.02, 0.30)), ..Default::default() },
+                bed(111, 0.115, 0.42, vec![by(c, 0.6), by(red, 0.8), c, by(pale, 0.85), pale], 0.010),
+                stain(h("#3a2c1e"), Field::Sunk { wide: 0.045, by: 0.012 } * 0.95),
+            ]
+        }
         "scree" => {
             let c = own("#847c6e");
             let stones = |size: f64, k: u32| (o.n(Kind::Cracks, size, 0.5, 0.3, k), o.n(Kind::Crystals, size, 0.5, 0.3, k));
@@ -126,6 +150,27 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
             vec![
                 Layer { color: ramp(sum(vec![(big.clone(), 0.7), (fine.clone(), 0.6)]), vec![by(c, 0.5), c, by(c, 1.5)]), rough: Some(big.clone().step(0.35, 0.65) * 0.35 + Field::Num(rough(0.75) - 0.25)), metal: Some(Field::Num(0.)), height: Some(big * 0.05 + fine * 0.012), ..Default::default() },
                 Layer { color: ramp(o.fbm(0.02, 0.7, 0., 63), vec![h("#6b6455"), h("#948c7b")]), rough: Some(Field::Num(0.85)), height: Some(Field::Num(0.006)), mask: Some(o.n(Kind::Spots, 0.05, 0.5, 0.4, 64).step(0.2, 0.5) * 0.9), ..Default::default() },
+            ]
+        }
+        "cobbles" => {
+            // Setts of hard stone in rows, their heads rounded and polished by wheels, no two of one tone or one height; dirt in the joints.
+            let c = own("#6f6a63");
+            let row = 0.165;
+            // Hewn by eye: no row runs quite straight, no joint is square.
+            let laid = |k: Kind| Field::Noise(super::field::Pattern { stretch: [1.22, 1., 1.], shift: 0.5, warp: 0.34, seed: l.seed, ..super::field::Pattern::new(k, row * l.scale) });
+            let (one, big, mid, fine) = (laid(Kind::Brick), o.fbm(0.7, 0.62, 0.5, 281), o.fbm(0.06, 0.7, 0.3, 282), o.fbm(0.010, 0.76, 0., 283));
+            let edge = laid(Kind::Bricks) - (mid.clone() + Field::Num(-0.35)) * 0.022;
+            vec![
+                Layer { color: ramp(mid.clone(), vec![h("#2b251d"), h("#443a2c"), h("#5a4e3c")]), rough: Some(Field::Num(0.95)), metal: Some(Field::Num(0.)), height: Some(fine.clone() * 0.002), ..Default::default() },
+                Layer {
+                    color: ramp(sum(vec![(one.clone(), 0.75), (big, 0.20), (mid.clone(), 0.22), (fine.clone(), 0.30)]), vec![by(c, 0.42), by(c, 0.72), c, by(to(c, h("#8d7a66"), 0.5), 1.15), by(c, 1.5)]),
+                    rough: Some(fine.clone() * 0.20 + Field::Num(rough(0.72) - 0.10)),
+                    height: Some(edge.clone().step(-0.004, 0.034) * 0.012 + edge.clone().step(0.010, 0.085) * 0.014 + one * 0.009 + mid * 0.005 + fine * 0.0012),
+                    mask: Some(edge.step(0.004, 0.012)),
+                    fill: 1.,
+                    ..Default::default()
+                },
+                stain(h("#3c3529"), Field::Sunk { wide: 0.03, by: 0.005 } * 0.8),
             ]
         }
         "masonry" => {

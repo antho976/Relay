@@ -433,13 +433,13 @@ fn covers_leaves_and_water_are_the_same() {
         Some(&square(&|u, v| [0.5 + 0.2 * (u * ROUND * k).cos(), 0.5 + 0.2 * (v * ROUND * 5.).sin(), 1., 1.])),
         Some(&square(&|u, v| [0.5 + 0.5 * (v * ROUND * k).sin(), 0.5 + 0.4 * (u * ROUND * 2.).cos(), 0., 1.])), holes));
     let (stone, moss, mud) = (tile([0.6, 0.55, 0.5], 7., false), tile([0.3, 0.45, 0.2], 11., false), tile([0.4, 0.3, 0.2], 3., false));
-    let laid = |along: bool| {
+    let laid = |along: bool, rain: Option<f64>| {
         let coats = vec![
             cover::Coat { mean: [0.2, 0.17, 0.14, 0.6], ..cover::coat(0.7, [0., 1.]) },
             cover::Coat { mean: [0.05, 0.12, 0.03, 0.8], share: 0.7, patch: 0.5, low: 0.6, bed: 1., dry: 0.8, ..cover::coat(0.4, [0.3, 0.7]) },
             cover::Coat { mean: [0.1, 0.06, 0.03, 0.9], height: Some([-0.2, -0.7]), path: 1., ..cover::coat(0.5, [-1., -0.9]) },
         ];
-        let of = cover::Cover { name: "c".into(), coats, along, bands: 0.5, band: 0.4, streaks: 0.6, stain: [0.05, 0.04, 0.03], uneven: 0.5, wear: 0.6, dirt: 0.7, wet: Some(-0.6), seed: 3, span: Default::default() };
+        let of = cover::Cover { name: "c".into(), coats, along, bands: 0.5, band: 0.4, streaks: 0.6, stain: [0.05, 0.04, 0.03], uneven: 0.5, wear: 0.6, dirt: 0.7, wet: Some(-0.6), rain, seed: 3, span: Default::default() };
         Material { cover: Some(Cover::new(&of, vec![stone.clone(), moss.clone(), mud.clone()])), rough: 0.8, ..Default::default() }
     };
     let (ripples, foam, threads) = (tile([0.5; 3], 5., false), tile([0.9; 3], 3., false), tile([0.8, 0.9, 0.9], 9., true));
@@ -455,7 +455,7 @@ fn covers_leaves_and_water_are_the_same() {
     let (paper, b, marked) = (slab(6., -1.), ball([0.; 3], 1.), land(ball([0.; 3], 1.), 0));
     let foamy = land(ball([0.; 3], 1.), 255);
     for (what, m, mesh, clean) in [
-        ("a cover", laid(false), &b, false), ("a cover, cleaned", laid(false), &b, true), ("a cover on a land", laid(false), &marked, false), ("a cover along its UVs", laid(true), &b, false),
+        ("a cover", laid(false, None), &b, false), ("a cover, cleaned", laid(false, None), &b, true), ("a cover on a land", laid(false, None), &marked, false), ("a cover along its UVs", laid(true, None), &b, false), ("a cover in the rain", laid(false, Some(0.95)), &marked, false),
         ("leaves", Material { color: [0.2, 0.5, 0.1], other: Some([0.6, 0.4, 0.05]), over: 0.5, ..Default::default() }, &foamy, false),
         ("water", pool(0.), &b, false), ("water that breaks", pool(0.), &foamy, false), ("milky water", pool(0.6), &foamy, false), ("a fall", fall, &foamy, false),
     ] {

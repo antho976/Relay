@@ -40,7 +40,7 @@ motes     embers sparks dust ash snow | {kind, many, size, glow, blur: each time
 halo      True | "double" "rays" | {at: place or bone, r: metres, width: times the usual, color, power, style}: a thin ring of light behind the head.
 background "glow" "clouds" "cavern" "hall" | {mood, color, dark, power, at:[across, down]}: what is far behind, drawn, not modelled.
 light     also hero forge moon crypt: strong light from behind, little from before.
-vignette  0..1.   grade: warm cold gold noir teal | {warm, contrast, colour, shadows, lights}
+vignette  0..1.   grade: warm cold gold noir teal | {warm, contrast, colour, shadows, lights, local}  local 0..1: a dark foreground opened, a bright sky held, as an engine's local exposure (.42 under a sky)
 draft     True: 512 px in a second or so, painted at 1024 px where it is not painted yet: to place and colour things by. Then without it.
 A place is kept: smoke from a figure's hand follows it through a clip or a sheet.
 
@@ -166,11 +166,13 @@ pub struct Grade {
     pub colour: f32,
     pub shadows: V3,
     pub lights: V3,
+    /// How far dark and bright parts are brought together, as an engine's local exposure does.
+    pub local: f32,
 }
 
 impl Grade {
     /// Under a sky, when nothing is said.
-    pub const OPEN: Grade = Grade { warm: 0.14, contrast: -0.36, colour: 1.14, shadows: [1.; 3], lights: [1.; 3] };
+    pub const OPEN: Grade = Grade { warm: 0.14, contrast: -0.36, colour: 1.14, shadows: [1.; 3], lights: [1.; 3], local: 0.42 };
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -311,20 +313,20 @@ pub fn behind(v: &Value) -> Res<Option<Behind>> {
 }
 
 fn grade(v: &Value) -> Res<Grade> {
-    let plain = Grade { warm: 0., contrast: 0., colour: 1., shadows: [1.; 3], lights: [1.; 3] };
+    let plain = Grade { warm: 0., contrast: 0., colour: 1., shadows: [1.; 3], lights: [1.; 3], local: 0. };
     if let Some(s) = v.as_str() {
         one_of("grade", s, GRADES)?;
         return Ok(match s {
             "warm" => Grade { warm: 0.25, contrast: 0.12, colour: 1.05, ..plain },
             "cold" => Grade { warm: -0.3, contrast: 0.12, colour: 0.92, ..plain },
             // Lights go to gold, shadows to a brown black.
-            "gold" => Grade { warm: 0.18, contrast: 0.2, colour: 1.06, shadows: [1.06, 0.98, 0.9], lights: [1.04, 1., 0.9] },
+            "gold" => Grade { warm: 0.18, contrast: 0.2, colour: 1.06, shadows: [1.06, 0.98, 0.9], lights: [1.04, 1., 0.9], ..plain },
             "noir" => Grade { contrast: 0.35, colour: 0.08, ..plain },
-            _ => Grade { warm: 0.05, contrast: 0.18, colour: 1., shadows: [0.88, 1.03, 1.12], lights: [1.06, 1., 0.92] },
+            _ => Grade { warm: 0.05, contrast: 0.18, colour: 1., shadows: [0.88, 1.03, 1.12], lights: [1.06, 1., 0.92], ..plain },
         });
     }
-    let o = Opts::of(v, "grade", &["warm", "contrast", "colour", "color", "shadows", "lights"])?;
-    Ok(Grade { warm: o.part("warm", 0., -1., 1.)?, contrast: o.part("contrast", 0., -1., 1.)?, colour: o.part("colour", o.part("color", 1., 0., 3.)?, 0., 3.)?, shadows: o.color("shadows")?.unwrap_or(plain.shadows), lights: o.color("lights")?.unwrap_or(plain.lights) })
+    let o = Opts::of(v, "grade", &["warm", "contrast", "colour", "color", "shadows", "lights", "local"])?;
+    Ok(Grade { warm: o.part("warm", 0., -1., 1.)?, contrast: o.part("contrast", 0., -1., 1.)?, colour: o.part("colour", o.part("color", 1., 0., 3.)?, 0., 3.)?, shadows: o.color("shadows")?.unwrap_or(plain.shadows), lights: o.color("lights")?.unwrap_or(plain.lights), local: o.part("local", 0., 0., 1.)? })
 }
 
 impl Mood {

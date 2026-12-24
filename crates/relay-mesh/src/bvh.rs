@@ -719,10 +719,11 @@ fn into_boxes(node: &Node4, o: V3, inv: V3, limit: f32) -> ([(u32, f32); 4], usi
 /// The walk of a ray down a tree of fours, whichever way its nodes and leaves are come by: read as they
 /// lie ([`Wide`]), or made for one moment between two ([`Moving`]).
 #[inline(always)]
-fn walk<N: Borrow<Node4>, L: Borrow<Tri4>>(node: impl Fn(u32) -> N, leaf: impl Fn(u32) -> L, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
+fn walk<N: Borrow<Node4>, L: Borrow<Tri4>>(node: impl Fn(u32) -> N, leaf: impl Fn(u32) -> L, from: u32, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
     let inv = each(d, |x| if x.abs() > 1e-20 { 1. / x } else { 1e20_f32.copysign(x) });
     let mut limit = tmax;
     let mut stack = [(0u32, 0f32); 192];
+    stack[0].0 = from;
     let mut sp = 1;
     while sp > 0 {
         sp -= 1;
@@ -1022,8 +1023,41 @@ impl Wide {
     #[inline]
     fn walk(&self, o: V3, d: V3, tmax: f32, met: impl FnMut(Met) -> f32) {
         if !self.leaves.is_empty() {
-            walk(|i| &self.nodes[i as usize], |i| &self.leaves[i as usize], o, d, tmax, met);
+            walk(|i| &self.nodes[i as usize], |i| &self.leaves[i as usize], 0, o, d, tmax, met);
         }
+    }
+
+    /// [`Wide::first`] in only that part of the tree which hangs under one of its nodes ([`Wide::under`]); 0 is all of it.
+    #[inline]
+    pub fn first_under(&self, from: u32, o: V3, d: V3, tmax: f32, mut sees: impl FnMut(&Met) -> bool) -> Option<Met> {
+        let mut best = None;
+        walk(|i| &self.nodes[i as usize], |i| &self.leaves[i as usize], from, o, d, tmax, |m| {
+            if sees(&m) {
+                best = Some(m);
+                m.t
+            } else {
+                f32::MAX
+            }
+        });
+        best
+    }
+
+    /// [`Wide::passes`] in only that part of the tree.
+    #[inline]
+    pub fn passes_under(&self, from: u32, o: V3, d: V3, tmax: f32, mut lets: impl FnMut(&Met) -> bool) -> bool {
+        let mut free = true;
+        walk(|i| &self.nodes[i as usize], |i| &self.leaves[i as usize], from, o, d, tmax, |m| {
+            free &= lets(&m);
+            if free { f32::MAX } else { -1. }
+        });
+        free
+    }
+
+    /// The nodes that hang under one, each with its box: together they hold all that it holds. None where a leaf hangs there too.
+    pub fn under(&self, node: u32) -> Option<impl Iterator<Item = (u32, (V3, V3))> + '_> {
+        let n = self.nodes.get(node as usize)?;
+        let there = |l: &usize| n.child[*l] != EMPTY;
+        (0..4).filter(there).all(|l| n.child[l] & LEAF_BIT == 0).then(|| (0..4).filter(there).map(|l| (n.child[l], (n.lo.map(|x| x[l]), n.hi.map(|x| x[l])))).collect::<Vec<_>>().into_iter())
     }
 
     pub fn bounds(&self) -> Option<(V3, V3)> {

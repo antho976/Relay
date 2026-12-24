@@ -3,7 +3,7 @@
 use crate::groom::head::PLACES;
 use crate::groom::style::{of, Comb, Knot, Style, HAIR, OTHER};
 use crate::groom::{GroomRecipe, Look};
-use crate::recipe::Span;
+use crate::recipe::{FigureRecipe, Span};
 use crate::starlib::*;
 use relay_mesh::math::V3;
 use starlark::values::{Heap, Value};
@@ -167,5 +167,23 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>,
     let amount = match b.get("swing").map(|v| v.unpack_bool()) { None | Some(Some(true)) => 1., Some(Some(false)) => 0., Some(None) => within("swing", 0., 2., "True or how much it swings in clips")?.unwrap_or(1.) as f64 };
     let swing = (amount > 0.).then_some(crate::recipe::Swing { amount, bones: b.uint("bones", 0, 0)?.min(64) });
     let way = if known.is_some() { [0.; 3] } else { b.v3("way", [0.; 3], heap)? };
-    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", "mane" => "Mane", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way, wind, float: b.bool("float", false)?, swing, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), hair: false, span })
+    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", "mane" => "Mane", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way, wind, float: b.bool("float", false)?, swing, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), hair: false, usual: false, span })
+}
+
+/// The coat of a beast as strands, in place of its locks of solid mesh, and its mane with it unless that is asked for by itself.
+pub fn coat(f: &mut FigureRecipe, g: GroomRecipe) {
+    let Some(b) = &mut f.beast else { return };
+    b.strands = true;
+    f.grooms.retain(|x| !(x.usual && (x.kind == g.kind || g.kind == "fur")));
+    if g.kind == "fur" && b.has_mane() && !f.grooms.iter().any(|x| x.kind == "mane") {
+        f.grooms.push(GroomRecipe { kind: "mane".into(), mat: "Mane".into(), metres: [None; 4], ..g.clone() });
+    } else if g.kind == "mane" { f.grooms.retain(|x| x.kind != "mane") }
+    f.grooms.push(g);
+}
+
+/// The same, unasked, of one that is painted.
+pub fn usual(f: &mut FigureRecipe) {
+    if !f.beast.as_ref().is_some_and(|b| !b.strands && b.furred()) { return }
+    let Some(g) = GroomRecipe::usual("fur") else { return };
+    coat(f, GroomRecipe { look: Look { shine: 1., vary: 0.25, ..Look::default() }, usual: true, ..g });
 }

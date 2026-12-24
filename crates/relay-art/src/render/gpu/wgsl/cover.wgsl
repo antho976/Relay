@@ -238,7 +238,43 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
         color *= 1. - 0.45 * k;
         rough += (0.30 - rough) * 0.75 * k;
     }
-    return Lies(clamp(color, vec3f(0.002), vec3f(0.92)), clamp(rough, 0.12, 1.), select(unit(n + lean), n, far));
+    var least = 0.12;
+    let rain = f(c + 15u);
+    if rain > 0. {
+        // What faces the sky is wet through, and a wall down which it runs nearly so; what is rough drinks and darkens.
+        let k = min(rain * 1.6, 1.) * eased(-0.55, 0.45, n.z + 0.25 * a);
+        color *= 1. - 0.52 * k * clamp(rough, 0.2, 1.);
+        rough += (0.24 - rough) * 0.70 * k;
+        // The film on it lies smoother than what it is on.
+        lean *= 1. - 0.45 * k;
+        let level = eased(0.90, 0.985, n.z);
+        if level > 0. {
+            // It stands in the joints first, then in the hollows, then wide.
+            let pool = 0.80 * smooth_noise(p / 2.7, seed + 71u) + 0.35 * smooth_noise(p / 0.75, seed + 72u);
+            let deep = 0.5 - clamp((open_ - 0.55) / 0.45, 0., 1.);
+            let water = eased(0., 0.13, pool + 0.62 * deep + 0.5 * marks.y + 1.5 * (rain - 0.86)) * level;
+            if water > 0. {
+                color *= 1. - 0.45 * water;
+                rough += (0.035 - rough) * water;
+                lean = mix(lean, ringed(p, seed), water);
+                least = 0.12 - 0.09 * water;
+            }
+        }
+    }
+    return Lies(clamp(color, vec3f(0.002), vec3f(0.92)), clamp(rough, least, 1.), select(unit(n + lean), n, far));
+}
+/// The rings that drops make on water that stands, one in each square: which way its face leans there.
+fn ringed(p: vec3f, seed: u32) -> vec3f {
+    let cell = 0.17;
+    let at = floor(p.xy / cell);
+    let q = vec3f(at.x * 0.731, at.y * 0.617, 0.5);
+    let age = fract(smooth_noise(q, seed + 73u) * 19.7);
+    let own = vec2f(fract(smooth_noise(q + vec3f(3.1, -3.1, 0.), seed + 73u) * 19.7), fract(smooth_noise(q + vec3f(7.7, -7.7, 0.), seed + 73u) * 19.7));
+    let d = p.xy - (at + 0.35 + 0.3 * own) * cell;
+    let r = max(length(d), 1e-4);
+    let off = (r - age * 0.055) / 0.0075;
+    let high = 0.34 * (1. - age) * exp(-off * off * 0.5) * sin(off * 2.2);
+    return vec3f(d / r * high, 0.);
 }
 fn f2(i: u32) -> vec2f { return vec2f(f(i), f(i + 1u)); }
 fn streak(p: vec3f, a: f32, wide_: f32, seed: u32) -> f32 { return smooth_noise(vec3f(p.x / wide_ + a * 0.25, p.y / wide_, p.z / (wide_ * 16.)), seed); }
