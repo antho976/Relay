@@ -10,7 +10,7 @@ use super::noise::{hash, unit as share};
 use crate::rig::human::bust::ease;
 use crate::rig::human::build::HumanRecipe;
 use crate::rig::human::growth;
-use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
@@ -43,8 +43,6 @@ pub enum What {
     Stubble,
     Scalp,
     Moles,
-    /// Folds of the skin: how deep, in tenths of a millimetre.
-    Folds,
 }
 
 /// Strokes on the skin: what, how much of it, of whom.
@@ -54,7 +52,6 @@ pub struct Drawn {
     pub much: f64,
     pub long: f64,
     pub masc: f64,
-    pub old: f64,
     pub seed: u32,
     /// The head's centimetre in metres.
     pub cm: f64,
@@ -64,16 +61,16 @@ pub struct Drawn {
 struct Stroke { a: V3, b: V3, wide: [f32; 2], much: f32, n: V3 }
 
 /// Strokes and, for each small block of space, those that come near it.
-struct Strokes { all: Vec<Stroke>, lo: V3, n: [usize; 3], from: Vec<u32>, of: Vec<u32>, soft: bool }
+struct Strokes { all: Vec<Stroke>, lo: V3, n: [usize; 3], from: Vec<u32>, of: Vec<u32> }
 
 const BLOCK: f32 = 0.2;
 
 impl Strokes {
-    fn new(all: Vec<Stroke>, soft: bool) -> Strokes {
+    fn new(all: Vec<Stroke>) -> Strokes {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        let round = |s: &Stroke| { let m = s.wide[0].max(s.wide[1]) * if soft { 2.2 } else { 0.5 } + 0.07; [std::array::from_fn::<f32, 3, _>(|k| s.a[k].min(s.b[k]) - m), std::array::from_fn(|k| s.a[k].max(s.b[k]) + m)] };
+        let round = |s: &Stroke| { let m = s.wide[0].max(s.wide[1]) * 0.5 + 0.07; [std::array::from_fn::<f32, 3, _>(|k| s.a[k].min(s.b[k]) - m), std::array::from_fn(|k| s.a[k].max(s.b[k]) + m)] };
         for s in &all { let [a, b] = round(s); (0..3).for_each(|k| { lo[k] = lo[k].min(a[k]); hi[k] = hi[k].max(b[k]) }) }
-        if all.is_empty() { return Strokes { all, lo: [0.; 3], n: [0; 3], from: vec![0], of: Vec::new(), soft } }
+        if all.is_empty() { return Strokes { all, lo: [0.; 3], n: [0; 3], from: vec![0], of: Vec::new() } }
         let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - lo[k]) / BLOCK) as usize + 1);
         let each = |s: &Stroke, f: &mut dyn FnMut(usize)| {
             let [a, b] = round(s);
@@ -86,7 +83,7 @@ impl Strokes {
         (1..from.len()).for_each(|i| from[i] += from[i - 1]);
         let (mut next, mut of) = (from.clone(), vec![0u32; from[from.len() - 1] as usize]);
         all.iter().enumerate().for_each(|(i, s)| each(s, &mut |c| { of[next[c] as usize] = i as u32; next[c] += 1 }));
-        Strokes { all, lo, n, from, of, soft }
+        Strokes { all, lo, n, from, of }
     }
 
     /// `px`: centimetres a pixel.
@@ -95,7 +92,6 @@ impl Strokes {
         if (0..3).any(|k| c[k] < 0 || c[k] >= self.n[k] as i64) { return 0. }
         let c = (c[2] as usize * self.n[1] + c[1] as usize) * self.n[0] + c[0] as usize;
         let mut free = 1f32;
-        let mut deep = 0f32;
         for i in &self.of[self.from[c] as usize..self.from[c + 1] as usize] {
             let s = &self.all[*i as usize];
             let (d, v) = (sub(s.b, s.a), sub(q, s.a));
@@ -104,23 +100,19 @@ impl Strokes {
             let w = sub(v, mul(d, t));
             let off = len(sub(w, mul(s.n, dot(w, s.n) * 0.92)));
             let wide = s.wide[0] + (s.wide[1] - s.wide[0]) * t;
-            if self.soft {
-                deep = deep.max(s.much * (-(off / wide).powi(2)).exp());
-                continue;
-            }
             // A hair thinner than a pixel covers a share of it.
             let r = (wide / 2.).max(px * 0.5);
             let on = ((r + px * 0.5 - off) / px).clamp(0., 1.) * (wide / 2. / r) * s.much;
             free *= 1. - on.min(1.);
         }
-        if self.soft { deep } else { 1. - free }
+        1. - free
     }
 }
 
 impl Drawn {
     fn strokes(&self) -> Strokes {
         let g = growth::ground();
-        let (much, masc, old, long, seed) = (self.much as f32, self.masc as f32, self.old as f32, self.long as f32, self.seed);
+        let (much, masc, long, seed) = (self.much as f32, self.masc as f32, self.long as f32, self.seed);
         let die = |i: i32, k: i32| share(hash(i, k, 5, seed));
         // Laid flat on the skin from its root, `turn` off the way it should go.
         let laid = |n: V3, way: V3, turn: f32| -> V3 {
@@ -142,8 +134,8 @@ impl Drawn {
                         let up = [0., -0.12, 1.];
                         // Its beginning is loose: hairs thin out toward the nose.
                         if die(i, 9) > 0.25 + 0.75 * ease(t / 0.16 + 0.1 * die(i, 10)) { continue }
-                        let root = add(growth::brow_at(t), mul(up, u * growth::brow_wide(t, masc)));
-                        let on = unit(sub(growth::brow_at(t + 0.04), growth::brow_at(t - 0.04)));
+                        let root = add(growth::brow_at(t, masc), mul(up, u * growth::brow_wide(t, masc)));
+                        let on = unit(sub(growth::brow_at(t + 0.04, masc), growth::brow_at(t - 0.04, masc)));
                         // Up beside the nose, then along; those over the line bend down to it and those under it up.
                         let rise = 1.25 * (1. - ease(t / 0.42)) - 0.12 - 0.42 * u * ease(t / 0.3) + 0.35 * (die(i, 5) - 0.5);
                         let l = (0.62 + 0.38 * ease(t / 0.4) - 0.25 * ease((t - 0.7) / 0.3)) * (0.75 + 0.5 * die(i, 6)) * (0.85 + 0.2 * masc) * long;
@@ -176,60 +168,8 @@ impl Drawn {
                     all.push(Stroke { a: q, b: add(q, [0.01, 0., 0.02]), wide: [w; 2], much: 0.45 + 0.55 * die(i, 22), n });
                 }
             }
-            What::Folds => {
-                // (its line on the left side, how wide, how deep from the start, how much deeper with age)
-                let mut lines: Vec<(Vec<V3>, f32, f32, f32)> = Vec::new();
-                for (k, z) in [3.45, 4.35, 5.25, 6.05].into_iter().enumerate() {
-                    let r = 3.9 - 0.35 * k as f32;
-                    lines.push(((0..=8).map(|i| { let x = r * i as f32 / 8.; [x, -9.5, z + 0.16 * (x * 0.9).sin() - 0.035 * x * x] }).collect(), 0.075, 0.55 - 0.1 * k as f32, 3.4 - 0.5 * k as f32));
-                }
-                lines.push((vec![[0.62, -9.8, 1.45], [0.72, -9.8, 2.1], [0.66, -9.8, 2.9]], 0.07, 0.4, 3.6));
-                lines.push((vec![[0.30, -9.8, 1.7], [0.33, -9.8, 2.2]], 0.05, 0., 1.6));
-                // Out from the eye's corner.
-                for (dz, l, m) in [(0.55, 1.15, 0.8), (0.12, 1.5, 1.), (-0.32, 1.35, 0.9), (-0.72, 1.0, 0.7)] {
-                    lines.push((vec![[5.15, -7.1, 0.05 + dz * 0.28], [5.15 + l * 0.5, -6.6, 0.03 + dz * 0.75], [5.15 + l, -5.7, dz * 1.35]], 0.045, 0.22 * m, 2.7 * m));
-                }
-                // Under the eye: the lid's own crease and the hollow beside the nose.
-                lines.push((vec![[1.75, -8.5, -0.62], [2.4, -8.6, -1.05], [3.3, -8.6, -1.2], [4.2, -8.1, -0.98], [4.8, -7.5, -0.55]], 0.06, 0.5, 1.8));
-                lines.push((vec![[1.55, -8.6, -0.55], [2.0, -8.8, -1.25], [2.8, -8.7, -1.85], [3.8, -8.3, -2.1]], 0.16, 0.9, 3.0));
-                for (k, z) in [-0.95, -1.42].into_iter().enumerate() { lines.push((vec![[2.4, -8.7, z], [3.3, -8.6, z - 0.12], [4.3, -8., z + 0.1]], 0.035, 0.1, 1.3 - 0.3 * k as f32)) }
-                // From the wings of the nose past the mouth, and on down to the jaw.
-                lines.push((vec![[2.02, -9.2, -3.75], [2.42, -9.2, -4.55], [2.95, -8.9, -5.6], [3.38, -8.4, -6.7], [3.5, -8.1, -7.5]], 0.13, 1.1, 5.2));
-                lines.push((vec![[2.85, -8.5, -7.35], [3.12, -8.2, -8.1], [3.15, -8., -9.0]], 0.10, 0.25, 4.2));
-                // Under the lower lip.
-                lines.push((vec![[0., -9.7, -8.62], [0.9, -9.6, -8.6], [1.7, -9.2, -8.35]], 0.12, 0.5, 1.2));
-                // Down to the lips.
-                for x in [0.35, 0.8, 1.25, 1.7, 2.1] { lines.push((vec![[x, -10., -5.75], [x * 0.97, -10., -6.3]], 0.035, 0., 1.5)); lines.push((vec![[x, -10., -8.05 + 0.1 * x], [x * 1.04, -10., -8.5 + 0.1 * x]], 0.035, 0., 1.0)) }
-                // Round the neck.
-                for (z, d) in [(-13.4, 0.55), (-14.7, 0.35)] { lines.push(((0..=8).map(|i| { let a = i as f32 / 8. * 1.5; [5. * a.sin(), -4.4 * a.cos(), z + 0.9 * (1. - a.cos())] }).collect(), 0.07, d, 3.4)) }
-                for (k, (line, wide, now, more)) in lines.into_iter().enumerate() {
-                    for side in [1f32, -1.] {
-                        let c = k as i32 * 2 + i32::from(side < 0.);
-                        // No two sides are alike, and what crosses the middle meets there.
-                        let deep = 0.01 * much * (now * (0.7 + 0.3 * masc) + more * old.max(0.)) * (0.65 + 0.7 * die(if line[0][0] == 0. { k as i32 * 2 } else { c }, 31));
-                        if deep < 0.0008 { continue }
-                        let off = [0.10 * (die(c, 32) - 0.5), 0., 0.16 * (die(c, 33) - 0.5)];
-                        let n = (line.len() - 1) * 4;
-                        let p: Vec<V3> = (0..=n).map(|i| {
-                            let x = i as f32 / 4.;
-                            let j = (x as usize).min(line.len() - 2);
-                            let q = lerp(line[j], line[j + 1], x - j as f32);
-                            let far = ease(q[0] / 0.8);
-                            let wave = 0.05 * (share(hash(i as i32 / 3, c, 34, seed)) - 0.5);
-                            let q = g.onto(add(q, [off[0] * far, 0., (off[2] + wave) * far]));
-                            [q[0] * side, q[1], q[2]]
-                        }).collect();
-                        for (i, w) in p.windows(2).enumerate() {
-                            // Deepest in the middle of its length, gone at both ends; what begins in the middle of the face goes on over it.
-                            let t = (i as f32 + 0.5) / n as f32;
-                            let end = ease((1. - t) / 0.35) * if line[0][0] == 0. { 1. } else { ease(t / 0.22 + 0.15) };
-                            all.push(Stroke { a: w[0], b: w[1], wide: [wide; 2], much: deep * end, n: g.out(w[0]) });
-                        }
-                    }
-                }
-            }
         }
-        Strokes::new(all, self.what == What::Folds)
+        Strokes::new(all)
     }
 
     /// Drawn once for those that ask again.
@@ -305,13 +245,13 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     // Each person has moles and blotches of their own.
     let seed = k.seed.wrapping_mul(97).wrapping_add(r.seed.wrapping_mul(7919));
     let n = |kind: Kind, size: f64, s: u32| Field::noise(kind, size, seed.wrapping_add(s));
-    let drawn = |what: What, much: f64, long: f64, s: u32| on(Visage::Drawn(Drawn { what, much, long, masc: if matches!(what, What::Brow) { masc * (1. - 0.7 * young) } else { masc }, old, seed: seed.wrapping_add(s), cm }));
+    let drawn = |what: What, much: f64, long: f64, s: u32| on(Visage::Drawn(Drawn { what, much, long, masc: if matches!(what, What::Brow) { masc * (1. - 0.7 * young) } else { masc }, seed: seed.wrapping_add(s), cm }));
     let mut put = |l: Layer| coats.push(l);
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
     let shade = |c: Rgb, mask: Field| Layer { color: one(c), multiply: true, mask: Some(mask), ..Default::default() };
 
     // ---- the zones of a face: red where blood is near, yellow over bone, blue and brown round the eyes
-    let warm = eggs(&[[0., -11.1, -4.0, 1.7, 1.8, 1.5, 0.95], [1.7, -9.9, -4.0, 1.1, 1.5, 1.2, 0.85], [4.3, -7.9, -3.2, 2.9, 3.0, 2.4, 0.62], [7.4, 0.8, -1.0, 1.9, 3.2, 4.0, 1.0], [0., -9.6, -9.8, 1.9, 1.8, 1.4, 0.35], [0.95, -10., -5.4, 1.2, 1.4, 0.9, 0.35], [3.3, -8.8, 0.8, 2.2, 1.6, 0.8, 0.05], [0., -9.6, 1.6, 1.4, 1.6, 1.4, 0.22]]);
+    let warm = eggs(&[[0., -11.1, -4.0, 1.7, 1.8, 1.5, 0.95], [1.7, -9.9, -4.0, 1.1, 1.5, 1.2, 0.85], [4.3, -7.9, -3.2, 2.9, 3.0, 2.4, 0.62], [7.4, 0.8, -1.0, 1.9, 3.2, 4.0, 1.0], [0., -9.6, -10.2, 1.9, 1.8, 1.4, 0.35], [0.95, -10., -5.4, 1.2, 1.4, 0.9, 0.35], [3.3, -8.8, 0.8, 2.2, 1.6, 0.8, 0.05], [0., -9.6, 1.6, 1.4, 1.6, 1.4, 0.22]]);
     let patchy = n(Kind::Fbm, 0.012, 201) * 0.9 + n(Kind::Fbm, 0.0035, 202) * 0.35 + Field::Num(-0.05);
     put(tint(warm.clone() * patchy, 0.35 + 0.75 * k.blush));
     let over_bone = eggs(&[[0., -9., 5.2, 6.4, 5., 3.6, 0.8], [0.5, -10.4, -1.2, 1.1, 2., 2.2, 0.5], [0., -9.5, -8.6, 2.6, 2., 0.9, 0.5], [3.4, -8.7, 2.1, 2.8, 2., 1.0, 0.4]]);
@@ -336,19 +276,16 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     }
     put(Layer { height: Some(Field::Num(1.2e-4)), fill: 0., ..shade([0.42, 0.28, 0.22], drawn(What::Moles, 1. - 0.6 * young, 0., 208)) });
 
-    // ---- pores where they are large, a net of fine lines elsewhere, and the folds of age
-    let open = eggs(&[[0.6, -10.9, -3.4, 1.9, 2., 2.4, 1.], [2.9, -8.9, -3.2, 2.1, 2., 2.2, 0.9], [0., -9.6, -9.6, 2.2, 1.8, 1.6, 0.6], [0., -9.4, 4., 4.5, 3., 3.2, 0.5]]) * (1. - 0.75 * young);
+    // ---- pores where they are large, a net of fine lines elsewhere; the lines of its age are the skin's own (`crate::hide`)
+    let open = eggs(&[[0.6, -10.9, -3.4, 1.9, 2., 2.4, 1.], [2.9, -8.9, -3.2, 2.1, 2., 2.2, 0.9], [0., -9.6, -10.0, 2.2, 1.8, 1.6, 0.6], [0., -9.4, 4., 4.5, 3., 3.2, 0.5]]) * (1. - 0.75 * young);
     let pores = Field::Noise(Pattern { share: 0.60, seed: seed.wrapping_add(209), ..Pattern::new(Kind::Spots, 0.00082) }).step(0.05, 0.8);
     let bare = on(Visage::Lip).step(1.05, 1.3);
     put(Layer { height: Some(n(Kind::Cracks, 0.0011, 217).step(0.02, 0.35) * 1.5e-5), fill: 0., mask: Some(bare.clone()), ..Default::default() });
     put(Layer { height: Some(pores.clone() * -8e-5), fill: 0., mask: Some(open.clone() * bare), ..Default::default() });
     put(shade([0.66, 0.50, 0.44], open * pores * (0.30 + 0.16 * masc)));
-    let folds = drawn(What::Folds, 1., 0., 210);
-    put(Layer { height: Some(folds.clone() * -0.011), fill: 0., ..Default::default() });
-    put(shade([0.60, 0.43, 0.38], (folds * 20.).step(0., 1.) * 0.62));
 
     // ---- where it shines and where it is dull
-    let oil = eggs(&[[0., -9.3, 4., 4.2, 3., 3.4, 0.7], [0., -11., -3., 1.7, 2., 3.4, 1.], [3.9, -8.3, -1.9, 2., 2., 1.3, 0.55], [0., -9.6, -9.8, 1.7, 1.8, 1.3, 0.5]]);
+    let oil = eggs(&[[0., -9.3, 4., 4.2, 3., 3.4, 0.7], [0., -11., -3., 1.7, 2., 3.4, 1.], [3.9, -8.3, -1.9, 2., 2., 1.3, 0.55], [0., -9.6, -10.2, 1.7, 1.8, 1.3, 0.5]]);
     put(Layer { rough: Some(Field::Num((0.40 + 0.25 * (k.rough - 0.5)).clamp(0.1, 1.))), mask: Some(oil * (n(Kind::Fbm, 0.004, 211) * 0.5 + Field::Num(0.45)) * (0.62 + 0.18 * masc - 0.4 * young)), ..Default::default() });
     put(Layer { rough: Some(Field::Num((0.62 + 0.25 * (k.rough - 0.5)).clamp(0.1, 1.))), mask: Some(eggs(&[[5.4, -5.6, -5.4, 3., 4., 3.6, 0.7]]) * 0.8), ..Default::default() });
 
@@ -372,12 +309,12 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     if !k.fine_brows { put(hair(drawn(What::Brow, 1. - 0.25 * old.min(1.), 1., 214) * 0.94, brown.map(|x| x * 0.85))) }
 
     // ---- lips: a soft edge, a pale line over it, creases down them, dark between
-    let lips = k.lips.unwrap_or_else(|| if red { [c[0] * 0.84, c[1] * (0.55 - 0.10 * pale), c[2] * (0.62 - 0.08 * pale)] } else { [c[0] * 0.80, c[1] * 0.58, c[2] * 0.62] });
+    let lips = k.lips.unwrap_or_else(|| if red { [c[0] * 0.80, c[1] * (0.53 - 0.08 * pale), c[2] * (0.76 - 0.08 * pale)] } else { [c[0] * 0.80, c[1] * 0.58, c[2] * 0.62] });
     let lip = || on(Visage::Lip);
-    let creases = Field::Noise(Pattern { stretch: [1., 5., 7.], octaves: 3, seed: k.seed + 46, ..Pattern::new(Kind::Fbm, 0.0021) });
+    let creases = Field::Noise(Pattern { stretch: [1., 5., 7.], octaves: 3, seed: k.seed + 46, ..Pattern::new(Kind::Fbm, 0.0015) });
     put(Layer { color: one(to(c, [1.; 3], 0.16)), mask: Some(lip().step(1.02, 1.16) * lip().step(1.5, 1.2) * 0.15), ..Default::default() });
     let much = if k.lips.is_some() { 0.92 } else { 0.74 + 0.14 * (1. - masc) };
-    put(Layer { color: Some(Paint::Ramp(creases.clone() * 0.8 + n(Kind::Fbm, 0.006, 215) * 0.2, vec![lips.map(|x| x * 0.66), lips, to(lips, [1., 0.85, 0.82], 0.13)])), rough: Some(creases.clone() * -0.14 + Field::Num(0.46)), height: Some(creases.step(0.25, 0.6) * 1.6e-4), mask: Some(lip().step(1.13, 0.88) * (n(Kind::Fbm, 0.0028, 216) * 0.25 + Field::Num(0.8)) * much), fill: 0.6, ..Default::default() });
+    put(Layer { color: Some(Paint::Ramp(creases.clone() * 0.8 + n(Kind::Fbm, 0.006, 215) * 0.2, vec![lips.map(|x| x * 0.66), lips, to(lips, [1., 0.85, 0.82], 0.13)])), rough: Some(creases.clone() * -0.12 + Field::Num(0.40)), height: Some(creases.step(0.25, 0.6) * 1.6e-4), mask: Some((lip() + n(Kind::Fbm, 0.0024, 218) * 0.30).step(1.34, 0.98) * (n(Kind::Fbm, 0.0028, 216) * 0.34 + Field::Num(0.74)) * much), fill: 0.6, ..Default::default() });
     put(shade([0.40, 0.20, 0.19], lip().step(0.40, 0.02) * 0.80));
 
     // ---- the nostrils go dark inside
@@ -408,7 +345,7 @@ mod tests {
         std::thread::spawn(move || {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().expect("a pool");
             pool.install(|| (0..12).for_each(|seed| {
-                let d = Drawn { what: What::Stubble, much: 0.5, long: 0.5, masc: 1., old: 0., seed: 9000 + seed, cm: 0.01 };
+                let d = Drawn { what: What::Stubble, much: 0.5, long: 0.5, masc: 1., seed: 9000 + seed, cm: 0.01 };
                 let all: Vec<usize> = (0..256).into_par_iter().map(|_| d.kept().all.len()).collect();
                 assert!(all[0] > 0 && all.iter().all(|n| *n == all[0]));
                 say.send(seed).expect("somebody waits");

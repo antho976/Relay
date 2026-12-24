@@ -63,7 +63,7 @@ pub fn face(h: &HumanRecipe, b: &Bones) -> Face {
     };
     // The brow lies on the edge of the bone: between the socket's rim and the loop over it.
     let over = |k: usize, t: f32| lerp(named(&format!("Ef{k}")), named(&format!("Eg{k}")), t);
-    f.brow = super::growth::BROW.iter().map(|(k, t)| { let q = over(*k, *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
+    f.brow = super::growth::brow_lies(h.masc as f32 * (1. - 0.7 * h.young())).iter().map(|(k, t)| { let q = over(*k, *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
     let on = |v: &[u32]| -> Vec<V3> { c.nets.chain(v).iter().map(|v| p(fine[*v as usize])).collect() };
     let mut lids = [on(&row(c, "Ea", 0..9)), on(&row(c, "Ea", (8..16).chain([0])))].map(|l| l.iter().map(|q| { let e = f.at_eye(*q); [e[0], e[1]] }).collect::<Vec<_>>());
     let level = |mut l: Vec<[f32; 2]>| { l.sort_by(|a, b| a[0].total_cmp(&b[0])); l.dedup_by(|a, b| a[0] - b[0] < 1e-6); l };
@@ -356,7 +356,7 @@ impl Cast {
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
             if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
-        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| super::growth::brow(self.still[*v as usize], 1.) > 0.)) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();
