@@ -475,8 +475,8 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         if !swings[j] && joint.parent.is_some_and(|p| f.joints[p].parent.is_some()) {
             let long = len(joint.rest.t).max(0.02);
             let off = c.frames.iter().map(|p| (len(p[j].t) - len(joint.rest.t)).abs()).fold(0f32, f32::max);
-            // What is put away on the back goes there with its bone.
-            if off > long * 0.12 && off > 0.015 * scale && !c.roam.away.contains(&j) {
+            // What is put away on the back goes there with its bone, and a lame gives as it slides.
+            if off > long * 0.12 && off > 0.015 * scale && !c.roam.away.contains(&j) && f.slides.iter().all(|s| s.joint != j) {
                 say("stretch", Warning, format!("{} moves {:.1} cm off its length", joint.name, off * 100.), "turn bones, do not move them, unless the stretch is meant");
             }
         }

@@ -5,9 +5,8 @@
 //! written into every clip, as twist bones' is ([`super::helpers`]).
 
 use super::math::{axis, inv, norm, qmul, slerp, turn, Trs, STILL};
-use super::{globals, moved, Clip, Figure, Joint};
+use super::{globals, moved, slip, Clip, Figure, Joint};
 use rayon::prelude::*;
-use std::collections::HashMap;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 
@@ -22,11 +21,15 @@ pub struct Frame {
     pub inner: Vec<V3>,
     /// Down it at even steps: the line it stands round, its one side, its middle and its other side.
     pub rows: Vec<[V3; 4]>,
+    /// More closely, its inner side, and the upper part of its outer one: see [`slip`].
+    pub over: Vec<V3>,
+    pub under: Vec<V3>,
 }
 
-/// A lame that goes with two bones by a share: its bone, those two (the first carries the second), and how much of the second's turn.
+/// A lame that goes with two bones by a share: its bone, those two (the first carries the second), and how much of the second's turn. The
+/// first of a plate says how all of its lames lie under one another.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Slide { pub joint: usize, pub of: [usize; 2], pub share: f32 }
+pub struct Slide { pub joint: usize, pub of: [usize; 2], pub share: f32, pub laps: Vec<slip::Lap> }
 
 /// One lame of a plate that hangs, in the axes of its own bone.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,7 +81,7 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
         return vec![vec![(first as u16, 1.)]];
     }
     let over = |a: usize, mut b: usize| { while let Some(p) = f.joints[b].parent { if p == a { return true } b = p } false };
-    let asked: Vec<Option<([usize; 2], f32)>> = lames.iter().map(|w| {
+    let mut asked: Vec<Option<([usize; 2], f32)>> = lames.iter().map(|w| {
         let mut w = w.clone();
         w.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let [(a, x), (b, y), ..] = w[..] else { return None };
@@ -87,18 +90,27 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
         if share < 0.02 { return None }
         if over(a, b) { Some(([a, b], share)) } else if over(b, a) { Some(([b, a], 1. - share)) } else { None }
     }).collect();
-    let mut out = Vec::new();
+    // The last goes all the way with its bone, and gives under the one before it as the others do.
+    if let [.., Some((of, _)), last] = &mut asked[..] { if last.is_none() && main(&lames[many - 1]) == of[1] { *last = Some((*of, 1.)) } }
+    let mut out: Vec<Vec<(u16, f32)>> = Vec::new();
+    let (slid, start): (Vec<bool>, usize) = (asked.iter().map(|a| a.is_some()).collect(), f.slides.len());
     for (l, (w, ask)) in lames.iter().zip(asked).enumerate() {
         out.push(match ask {
             None => vec![(main(w) as u16, 1.)],
             Some((of, share)) => {
                 // About the joint the two share.
                 f.joints.push(Joint { name: title(l), parent: Some(of[0]), rest: Trs::at(g[of[1]].t).from(&g[of[0]]) });
-                f.slides.push(Slide { joint: f.joints.len() - 1, of, share });
+                f.slides.push(Slide { joint: f.joints.len() - 1, of, share, laps: Vec::new() });
                 vec![((f.joints.len() - 1) as u16, 1.)]
             }
         });
     }
+    let held = slid.last() == Some(&false);
+    let laps = (1..many).filter(|l| (slid[l - 1] || slid[*l]) && !frames[l - 1].over.is_empty()).map(|l| slip::Lap {
+        up: out[l - 1][0].0 as usize, low: out[l][0].0 as usize, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(),
+        give: if !slid[l] { [1., 0.] } else if held && slid[l - 1] { [0.5, 0.5] } else { [0., 1.] },
+    }).collect();
+    if let Some(s) = f.slides.get_mut(start) { s.laps = laps }
     out
 }
 
@@ -125,56 +137,32 @@ pub fn plumb(joints: &mut [Joint], joint: usize, up: usize, at: V3, side: V3, pt
 struct Wall {
     joint: usize,
     tree: Bvh,
-    /// Which way is out at each triangle's corners and over its edges (from the first to the second, and so on).
-    outs: Vec<[V3; 6]>,
+    /// The bones it lies round, from end to end.
+    round: Vec<[V3; 2]>,
 }
 
 impl Wall {
-    fn new(joint: usize, tris: Vec<[V3; 3]>) -> Wall {
-        // At an edge or a corner it is what all that meet there say together: one alone would call a place beside a rolled edge
-        // inside it.
-        let key = |p: V3| p.map(|x| (x + 0.).to_bits());
-        let mut corner: HashMap<[u32; 3], V3> = HashMap::new();
-        let mut edge: HashMap<[[u32; 3]; 2], V3> = HashMap::new();
-        let side = |t: &[V3; 3], k: usize| { let (a, b) = (key(t[k]), key(t[(k + 1) % 3])); if a < b { [a, b] } else { [b, a] } };
-        let way = |t: &[V3; 3]| unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
-        for t in &tris {
-            let n = way(t);
-            for k in 0..3 {
-                let wide = dot(unit(sub(t[(k + 1) % 3], t[k])), unit(sub(t[(k + 2) % 3], t[k]))).clamp(-1., 1.).acos();
-                let c = corner.entry(key(t[k])).or_default();
-                *c = add(*c, mul(n, wide));
-                let e = edge.entry(side(t, k)).or_default();
-                *e = add(*e, n);
-            }
-        }
-        let outs = tris.iter().map(|t| [corner[&key(t[0])], corner[&key(t[1])], corner[&key(t[2])], edge[&side(t, 0)], edge[&side(t, 1)], edge[&side(t, 2)]]).collect();
-        Wall { joint, tree: Bvh::new(tris), outs }
-    }
-
-    /// How far a point is outside of it, less than 0 in it.
+    /// How far a point is outside of it, less than 0 in it. A plate is an open shell, so its own faces do not say: in is what has some of
+    /// it further out from the bone. Over the edge of a plate, however near the leg, nothing is.
     fn far(&self, q: V3) -> Option<f32> {
-        let (d, on, t) = self.tree.nearest(q, 0.12)?;
-        let [a, b, c] = self.tree.triangles()[t as usize];
-        let n = cross(sub(b, a), sub(c, a));
-        // How much of each corner is in that place: none of one is on the edge across from it.
-        let l = dot(n, n).max(1e-30);
-        let share = [dot(cross(sub(c, b), sub(on, b)), n) / l, dot(cross(sub(a, c), sub(on, c)), n) / l, dot(cross(sub(b, a), sub(on, a)), n) / l];
-        let o = &self.outs[t as usize];
-        let out = match share.map(|s| s < 1e-3) { [false, true, true] => o[0], [true, false, true] => o[1], [true, true, false] => o[2], [false, false, true] => o[3], [true, false, false] => o[4], [false, true, false] => o[5], _ => n };
-        Some(if dot(sub(q, on), out) < 0. { -d } else { d })
+        let (d, ..) = self.tree.nearest(q, 0.12)?;
+        let way = self.round.iter().map(|[a, b]| { let e = sub(*b, *a); sub(q, add(*a, mul(e, (dot(sub(q, *a), e) / dot(e, e).max(1e-12)).clamp(0., 1.)))) }).min_by(|a, b| len(*a).total_cmp(&len(*b)));
+        let Some(way) = way.filter(|w| len(*w) > 1e-4) else { return Some(-d) };
+        let out = unit(way);
+        Some(if self.tree.ray(add(q, mul(out, 0.06)), mul(out, -1.), 0.06).is_some() { -d } else { d })
     }
 }
 
-/// The legs, a bone at a time: what goes with each as if it were stiff.
+/// The legs, a bone at a time: what goes with each as if it were stiff. A plate over the knee has a bone of its own, and rises as that bends.
 fn walls(f: &Figure) -> Vec<Wall> {
     let own: Vec<bool> = { let mut o = vec![false; f.joints.len()]; f.hung.iter().flat_map(|h| &h.leaves).for_each(|l| o[l.joint] = true); o };
     // A helper goes for the bone it helps.
     let leg: Vec<Option<usize>> = (0..f.joints.len()).map(|j| {
         if own[j] { return None }
-        let mut at = Some(j);
+        let (mut at, mut slid) = (Some(j), None);
         while let Some(k) = at {
-            if ["thigh", "calf"].iter().any(|b| moved::plain(&f.joints[k].name).strip_prefix(b).is_some_and(|r| matches!(r, "_l" | "_r"))) { return Some(k) }
+            if slid.is_none() && f.slides.iter().any(|s| s.joint == k) { slid = at }
+            if ["thigh", "calf"].iter().any(|b| moved::plain(&f.joints[k].name).strip_prefix(b).is_some_and(|r| matches!(r, "_l" | "_r"))) { return slid.or(Some(k)) }
             if moved::plain(&f.joints[k].name).starts_with("foot") { return None }
             at = f.joints[k].parent;
         }
@@ -187,7 +175,15 @@ fn walls(f: &Figure) -> Vec<Wall> {
         let Some(j) = leg[f.skin[v[0] as usize][0].0 as usize] else { continue };
         by.entry(j).or_default().push(v.map(|v| f.mesh.positions[v as usize]));
     }
-    by.into_iter().map(|(joint, tris)| Wall::new(joint, tris)).collect()
+    let rest = globals(&f.joints, &f.rest());
+    let bone = |j: usize| -> [V3; 2] {
+        let next = f.joints.iter().position(|c| c.parent == Some(j) && ["calf", "foot"].iter().any(|b| moved::plain(&c.name).starts_with(b)));
+        [rest[j].t, rest[next.unwrap_or(j)].t]
+    };
+    by.into_iter().map(|(joint, tris)| {
+        let round = f.slides.iter().find(|s| s.joint == joint).map_or(vec![bone(joint)], |s| s.of.map(bone).to_vec());
+        Wall { joint, tree: Bvh::new(tris), round }
+    }).collect()
 }
 
 /// How far a point is outside of the nearest of them, `to` putting it where each was at rest.
@@ -199,19 +195,21 @@ fn near(walls: &[Wall], p: V3, to: impl Fn(usize, V3) -> V3) -> f32 {
 pub fn drive(f: &Figure, c: &mut Clip) {
     if f.slides.is_empty() && f.hung.is_empty() { return }
     let rest = globals(&f.joints, &f.rest());
+    let laps: Vec<Vec<slip::Under>> = f.slides.par_iter().map(|s| s.laps.iter().filter_map(|l| slip::Under::new(l, rest[s.of[1]].t)).collect()).collect();
     c.frames.par_iter_mut().for_each(|p| {
         // A clip made before they were: at rest first.
         p.extend(f.joints.iter().skip(p.len()).map(|j| j.rest));
         if f.slides.is_empty() { return }
-        let g = globals(&f.joints, p);
+        let mut g = globals(&f.joints, p);
         for s in &f.slides {
             let [a, b] = s.of;
             let by = |j: usize| norm(qmul(g[j].r, inv(rest[j].r)));
             let (da, db) = (by(a), by(b));
             let r = slerp(STILL, norm(qmul(inv(da), db)), s.share);
-            let to = Trs { t: g[b].t, r: norm(qmul(qmul(da, r), rest[s.joint].r)), s: g[a].s };
-            p[s.joint] = Trs { s: f.joints[s.joint].rest.s, ..to.from(&g[a]) };
+            g[s.joint] = Trs { t: g[b].t, r: norm(qmul(qmul(da, r), rest[s.joint].r)), s: g[a].s };
         }
+        laps.iter().filter(|l| !l.is_empty()).for_each(|l| slip::Under::settle(l, &mut g, &rest));
+        for s in &f.slides { p[s.joint] = Trs { s: f.joints[s.joint].rest.s, ..g[s.joint].from(&g[s.of[0]]) } }
     });
     if f.hung.is_empty() || c.frames.is_empty() { return }
     let walls = walls(f);

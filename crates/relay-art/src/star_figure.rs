@@ -681,7 +681,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let (name, both) = (b.string("name", "")?, b.bool("both", false)?);
         let own = b.get("along").is_some();
         let which = if own { Vec::new() } else { crate::star_plate::named(std::slice::from_ref(&name))? };
-        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -689,7 +689,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     fn helmet<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("helmet", &["kind", "mat", "trim", "open", "thick", "rim", "roped", "border", "step", "rivets", "head", "fine", "hide"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -714,7 +714,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let heap = eval.heap();
         let without = crate::star_plate::named(&texts(&b, "without", heap)?)?;
         let which: Vec<String> = crate::star_plate::named(&texts(&b, "pieces", heap)?)?.into_iter().filter(|n| !without.contains(n)).collect();
-        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 

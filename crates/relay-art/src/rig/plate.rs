@@ -440,6 +440,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let [tall, reach, stand] = p.wing.map(|x| x as f32);
     // The side of it that looks away from the body has the wing.
     let away = match &axis { Axis::Line { .. } if tall > 0. => { let o = |a: f32| { let (o, d) = axis.ray(face, a, (from + to) / 2.); let v = add(o, d); v[0].abs() }; if o(1.2) >= o(-1.2) { 1. } else { -1. } } _ => 0. };
+    // Lames that go all the way round, a gorget's, lap at the back and are pinned there: one end lies over the other.
+    let lapped = closed && !ball && lames > 1;
     for l in 0..lames {
         // Each reaches in under the one above it.
         let (v0, v1) = ((l as f32 - if l > 0 { p.lap as f32 } else { 0. }) / lames as f32, (l + 1) as f32 / lames as f32);
@@ -475,6 +477,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
             let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
             let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
+            let shut = if !lapped { shut } else if s > 0. { -0.011 / mean.max(0.02) } else { shut * 0.4 };
             let most = ((half - shut) * wide - cut / mean.max(0.02)).max(half * 0.05);
             // How far in from its side, metres, and round it.
             let side = keep((1. - s.abs()) * half0, half0, most * mean);
@@ -497,6 +500,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             r += (out + thick) * (1. + da * da + dt * dt).sqrt().min(2.2) + if p.flutes > 0 { p.flute as f32 } else { 0. };
             // Out at its lower edge, over the next one.
             if lames > 1 { r += v * thick * 1.8 }
+            if lapped && s > 0. { r += (thick + bead * 1.4) * ease(((a - half) * mean + 0.022) / 0.013) }
             // Its ends turned out.
             // Over a length that lets it: a cuff opens as a bell does, not as a dish.
             let open = |by: f64, x: f32| -> f32 { let e = (by.abs() as f32 * 3.4 / long).clamp(0.3, 1.); by as f32 * (1. - x / e).max(0.).powi(2) };
@@ -564,7 +568,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let inset = if band > 0. { band * 0.5 } else { (bead * 2. + r * 2.).min(size * 0.3) };
             let y = if l == 0 { inset / size } else { (p.lap as f32 / (1. + p.lap as f32) + inset / size).min(0.6) };
             let head = rivet(&p.head);
-            for i in 0..many {
+            for i in usize::from(lapped)..many {
                 let x = if many > 1 { i as f32 / (many - 1) as f32 * 2. - 1. } else { 0. };
                 rivets.push(([x * (1. - (inset + r * 0.5) * 1.6 / half0), y], r, head));
             }
@@ -576,11 +580,15 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             top: [on(-0.8, 0.02), on(0.8, 0.02)], sides: [on(-0.96, 0.35), on(0.96, 0.35)], low: on(0., 1.),
             inner: (0..45).map(|i| { let (s, v) = ((i % 9) as f32 / 4. - 1., (i / 9) as f32 / 4.); let (q, t) = surface(s * 0.97, v * 0.97 + 0.015); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect(),
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
+            over: { let [w, h] = super::slip::OVER; (0..w * h).map(|k| { let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect() },
+            under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| on((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55))
+                // Its rivets too go under the one above as it swings.
+                .chain(rivets.iter().map(|([x, y], r, _)| { let (q, t) = surface(*x, *y); add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), r * 0.8)) })).collect() },
         });
         let ball_at = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
         let sheet = forge::Sheet {
             surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) },
-            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, rivets, plain: false, shown: !few,
+            thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, rivets, plain: false, shown: !few, ways: Vec::new(),
         };
         let one = sheet.work(&mut strip, &mut rim)?;
         outer.extend(one.outer);

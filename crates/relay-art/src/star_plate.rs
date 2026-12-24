@@ -84,9 +84,9 @@ pub fn ready(name: &str, k: f64) -> Vec<PlateRecipe> {
         "breastplate" => vec![PlateRecipe { arc: 176., reach: [0.11, 0.86], out: 0.011, top: vec![-0.035, -0.02, 0.012, 0.02], low: vec![0.03, 0.01, 0., 0.], wide: vec![0.6, 0.7, 0.86, 0.99, 1., 1., 1.], stiff: 0.45, keel: 0.02, flare: [0.006, 0.01], round: 0.02, border: 0.012, rim: 0.0042, ..one(torso, &["spine", "pelvis", "clavicle"], &[("spine_04", 0.6), ("spine_03", 0.4)]) }],
         "backplate" => vec![PlateRecipe { face: [0., 1., 0.], arc: 176., reach: [0.09, 0.86], out: 0.011, top: vec![-0.01, 0., 0.012, 0.02], low: vec![0.02, 0.01, 0., 0.], wide: vec![0.6, 0.72, 0.88, 0.99, 1., 1., 1.], stiff: 0.62, flare: [0., 0.01], round: 0.02, border: 0.012, rim: 0.0036, ..one(torso, &["spine", "pelvis", "clavicle"], &[("spine_04", 0.6), ("spine_03", 0.4)]) }],
         "plackart" => vec![PlateRecipe { arc: 168., reach: [0.50, 0.80], out: 0.0022, top: vec![0.10, 0.045, 0.012, -0.012, -0.03], low: vec![0.01, 0., 0., 0.], stiff: 0.7, keel: 0.002, flare: [0., 0.008], round: 0.012, border: 0.009, rivets: 0, fine: 0.009, above: s(&["breastplate"]), ..one(torso, &["spine", "pelvis"], &[("spine_03", 0.5), ("spine_02", 0.5)]) }],
-        "gorget" => vec![PlateRecipe { arc: 360., reach: [0.12, 0.86], out: 0.007, stiff: 0.7, flare: [0.004, 0.018], lames: 4, round: 0.004, top: vec![-0.008, 0., 0.004, 0.006], low: vec![0.035, 0.012, 0., 0.01], hold: [h(&[("neck_01", 1.)]), h(&[("spine_05", 1.)])], ..one(&["head+0,.01,0", "neck_01+0,.005,0", "spine_05+0,-.005,0"], &["neck", "spine", "clavicle", "head"], &[("neck_01", 1.)]) }],
+        "gorget" => vec![PlateRecipe { above: s(&["breastplate", "backplate"]), arc: 360., reach: [0.12, 0.86], out: 0.007, stiff: 0.7, flare: [0.004, 0.018], lames: 4, round: 0.004, top: vec![-0.008, 0., 0.004, 0.006], low: vec![0.035, 0.012, 0., 0.01], hold: [h(&[("neck_01", 1.)]), h(&[("spine_05", 1.)])], ..one(&["head+0,.01,0", "neck_01+0,.005,0", "spine_05+0,-.005,0"], &["neck", "spine", "clavicle", "head"], &[("neck_01", 1.)]) }],
         "faulds" => [("faulds_back", 1., 184.), ("faulds", -1., 196.)].iter().map(|(n, y, arc)| PlateRecipe { name: n.to_string(), face: [0., *y, 0.], arc: *arc, reach: [0.10, 0.76], out: if *y < 0. { 0.013 } else { 0.01 }, stiff: 0.85, flare: [0., 0.02], lames: 3, cusp: if *y < 0. { 0.006 } else { 0. }, round: 0.008, low: vec![0.012, 0.004, 0., 0.], hang: true, hide: false, ..one(&["spine_01+0,0,.02", "pelvis", "pelvis+0,0,-.09"], &["spine", "pelvis", "thigh"], &[("pelvis", 1.)]) }).collect(),
-        "belt" => vec![PlateRecipe { arc: 360., reach: [0.2, 0.62], out: 0.003, stiff: 0.9, thick: 0.004, round: 0.003, low: vec![0.02, 0.004, 0., 0.], above: s(&["breastplate", "backplate", "plackart", "faulds", "faulds_back"]), ..one(&["spine_01+0,0,.03", "pelvis+0,0,.01"], &["spine", "pelvis"], &[("pelvis", 0.6), ("spine_01", 0.4)]) }],
+        "belt" => vec![PlateRecipe { arc: 360., reach: [0.24, 0.58], out: 0.0015, stiff: 0.9, thick: 0.0014, round: 0.003, above: s(&["breastplate", "backplate", "plackart", "faulds", "faulds_back"]), ..one(&["spine_01+0,0,.03", "pelvis+0,0,.01"], &["spine", "pelvis"], &[("pelvis", 0.6), ("spine_01", 0.4)]) }],
         "tasset" => vec![PlateRecipe { face: [0.42, -0.9, 0.], arc: 112., reach: [0., 0.96], out: 0.008, stiff: 0.9, lames: 4, low: vec![0.014, 0.011, 0.004, 0.], wide: vec![0.88, 0.96, 1., 1., 0.97], round: 0.016, flare: [0., 0.012], above: s(&["faulds", "belt"]), rivets: 3, hang: true, hide: false, hold: [h(&[("pelvis", 1.)]), h(&[("thigh_l", 0.8), ("pelvis", 0.2)])], ..one(&["thigh_l+0,0,.004", "thigh_l:0.5"], &["thigh_l", "pelvis"], &[("pelvis", 1.)]) }],
         "pauldron" => vec![PlateRecipe { face: [0.6, -0.08, 0.8], arc: 208., reach: [0.10, 1.], out: 0.012, stiff: 0.85, lames: 5, lap: 0.3, top: vec![0.03, 0.012, -0.02, -0.05], low: vec![0.02, 0.006, -0.004], wide: vec![0.7, 0.9, 1., 0.95, 0.85], round: 0.03, bulge: 0.012, flare: [0.012, 0.008], rivets: 2, cusp: 0.006, above: s(&["breastplate", "backplate", "gorget", "rerebrace"]), hold: [h(&[("clavicle_l", 0.75), ("upperarm_l", 0.25)]), h(&[("upperarm_l", 1.)])], ..one(&["clavicle_l:0.35+0,0,-.012", "upperarm_l+0,0,-.008", "upperarm_l:0.52"], &["clavicle_l", "upperarm_l", "spine_05", "spine_04"], &[("upperarm_l", 1.)]) }],
         "rerebrace" => vec![PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.42, 0.9], out: 0.006, stiff: 0.7, round: 0.006, border: 0.007, ..one(&["upperarm_l", "lowerarm_l"], &["upperarm_l"], &[("upperarm_l", 1.)]) }],
@@ -137,6 +137,15 @@ pub fn ready(name: &str, k: f64) -> Vec<PlateRecipe> {
     }
     if right { out.iter_mut().for_each(flip) }
     out
+}
+
+/// Each after those it lies over, whichever was asked for first.
+pub fn order(plates: &mut Vec<PlateRecipe>) {
+    let mut left = std::mem::take(plates);
+    while !left.is_empty() {
+        let i = left.iter().position(|p| !left.iter().any(|o| o.name != p.name && p.above.contains(&o.name))).unwrap_or(0);
+        plates.push(left.remove(i));
+    }
 }
 
 /// The same plate on the other side. Its own name says already which it is of.
@@ -246,7 +255,7 @@ pub fn told<'v>(p: &mut PlateRecipe, b: &Bound<'v>, heap: Heap<'v>, what: &str) 
 
 /// Whether a ready piece is closed with straps of its own.
 fn strapped(name: &str) -> bool {
-    matches!(name.strip_suffix("_l").or(name.strip_suffix("_r")).unwrap_or(name), "breastplate" | "backplate" | "cuisse" | "greave" | "vambrace" | "rerebrace" | "pauldron" | "tasset")
+    matches!(name.strip_suffix("_l").or(name.strip_suffix("_r")).unwrap_or(name), "breastplate" | "backplate" | "cuisse" | "greave" | "vambrace" | "rerebrace" | "pauldron" | "tasset" | "belt")
 }
 
 /// `helmet()`: the plates of a helmet of a kind, each put on over the one before.
@@ -331,10 +340,13 @@ pub fn made<'v>(r: &FigureRecipe, b: &Bound<'v>, which: &[String], own: Option<(
     if many.is_some_and(|n| n > 12) { anyhow::bail!("{what} `straps` is at most 12") }
     let strap = if given(b, "strap").is_some() { b.string("strap", "")? } else { "Strap".into() };
     let backed = out.iter().chain(&r.plates).any(|p| p.name == "backplate");
+    let alone = out.len() == 1;
     for p in &mut out {
         if many.unwrap_or(strapped(&p.name) as u32) > 0 && (own.is_some() || strapped(&p.name)) { p.straps = Some(Strapped { mat: strap.clone(), many: many.unwrap_or(2), alone: !backed }) }
         if r.plates.iter().any(|o| o.name == p.name) { anyhow::bail!("{what}: {} has a plate named {} already", r.name, p.name) }
         (p.mat, p.trim, p.after, p.span) = (mat.clone(), trim.clone(), r.parts.len(), span.clone());
+        // A belt is of what it was asked in; one that comes with a set of plates is leather as their straps are.
+        if let (true, Some(s)) = (p.name == "belt", &mut p.straps) { if alone { s.mat.clone_from(&mat) } else { p.mat.clone_from(&s.mat) } }
     }
     Ok(out)
 }

@@ -7,8 +7,9 @@ use crate::recipe::{FigureRecipe, Shape};
 use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
 use relay_mesh::Mesh;
 
-/// How far the few triangles of a small thing may lie from the whole, metres: what a bow of that size hides in a normal map.
-pub const OFF: f32 = 0.0005;
+/// How far the few triangles of a small thing may lie from the whole, metres: a pixel of it when it fills a screen in somebody's hand.
+/// Within, a normal map hides the difference; on an outline nothing does.
+pub const OFF: f32 = 0.00015;
 
 /// The part of what is laid on others and is in their pictures alone.
 pub const LAID: u32 = u32::MAX;
@@ -34,7 +35,47 @@ pub fn fewer(m: &Mesh, off: f32) -> Mesh {
 pub fn sheet(m: &Mesh, off: f32, thick: f32) -> Mesh {
     let m = fewer(m, off * 0.5);
     let Some(inner) = m.u32s("worn").map(<[u32]>::to_vec) else { return m };
-    crate::solid::fewer_of(&m, &|f| inner[f] == 1, off + thick * 0.6).unwrap_or(m)
+    let outer = relay_mesh::bvh::Bvh::new(faces(&m, &|f| inner[f] != 1));
+    let mut held = vec![false; m.faces()];
+    for round in 1..=5 {
+        let Ok(l) = crate::solid::fewer_of(&m, &|f| inner[f] == 1 && !held[f], off + thick * 0.6) else { return m };
+        let Some(own) = l.u32s("worn") else { return m };
+        let out = through(&faces(&l, &|f| own[f] == 1), &outer, thick);
+        if out.is_empty() { return l }
+        // Where it would come out it stays as fine as it was.
+        let near = (thick * 6. * round as f32).powi(2);
+        for f in (0..m.faces()).filter(|f| inner[*f] == 1) {
+            let v = m.face_verts(f);
+            let c = mul(v.iter().fold([0.; 3], |s, v| add(s, m.positions[*v as usize])), 1. / v.len() as f32);
+            held[f] = held[f] || out.iter().any(|p| { let d = sub(*p, c); dot(d, d) < near });
+        }
+    }
+    m
+}
+
+/// The triangles of those of its faces.
+fn faces(m: &Mesh, which: &dyn Fn(usize) -> bool) -> Vec<[V3; 3]> {
+    (0..m.faces()).filter(|f| which(*f)).flat_map(|f| { let v = m.face_verts(f); (1..v.len() - 1).map(|k| [v[0], v[k], v[k + 1]].map(|v| m.positions[v as usize])).collect::<Vec<_>>() }).collect()
+}
+
+/// Where an inner side is outside of the outer one: a place every few millimetres of it.
+fn through(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V3> {
+    let mut out = Vec::new();
+    for [a, b, c] in inner {
+        let (e, g) = (sub(*b, *a), sub(*c, *a));
+        let n = cross(e, g);
+        if len(n) < 1e-10 { continue }
+        let n = mul(n, 1. / len(n));
+        let k = ((len(e).max(len(g)).max(len(sub(*c, *b))) / 0.004).ceil() as usize).clamp(2, 24);
+        for i in 0..=k { for j in 0..=k - i {
+            // Its corners are places it had.
+            if [i, j, k - i - j].contains(&k) { continue }
+            let p = add(*a, add(mul(e, i as f32 / k as f32), mul(g, j as f32 / k as f32)));
+            // It looks inward: an outer side met that way, seen from behind, is under it.
+            if outer.ray(p, n, thick * 2.5).is_some_and(|h| { let [a, b, c] = outer.triangles()[h.tri as usize]; let o = cross(sub(b, a), sub(c, a)); dot(o, n) < -0.5 * len(o) }) { out.push(p) }
+        } }
+    }
+    out
 }
 
 /// Which faces of some parts are of small things that lie on the rest of them: a stitch, the wire round a grip, a tack. Those are as
@@ -118,10 +159,29 @@ impl<'a> Sheet<'a> {
         let mid = (0..w).min_by(|a, b| self.across[*a].abs().total_cmp(&self.across[*b].abs())).unwrap_or(0);
         let columns = needed(w, h, off * 0.5, &|i, k| at[k * w + i], &|i| i == mid);
         let rows = needed(h, columns.len(), off * 0.5, &|j, k| at[j * w + columns[k]], &|_| false);
+        // Two that lie nearer than what was given away between them could change places: a strip that looks the other way.
+        let apart = |l: Vec<usize>, m: usize, at: &dyn Fn(usize, usize) -> V3, stays: &dyn Fn(usize) -> bool| -> Vec<usize> {
+            let near = |a: usize, b: usize| (0..m).all(|k| len(sub(at(a, k), at(b, k))) < off);
+            let (end, mut out) = (l.len() - 1, vec![l[0]]);
+            for (i, b) in l.iter().enumerate().skip(1) {
+                while i == end && out.len() > 1 && near(*b, out[out.len() - 1]) && !stays(out[out.len() - 1]) { out.pop(); }
+                if i == end || stays(*b) || !near(*b, out[out.len() - 1]) { out.push(*b) }
+            }
+            out
+        };
+        let columns = apart(columns, h, &|i, k| at[k * w + i], &|i| i == mid);
+        let rows = apart(rows, columns.len(), &|j, k| at[j * w + columns[k]], &|_| false);
+        // How the whole one looks at each point that is left.
+        let ways = rows.iter().flat_map(|j| columns.iter().map(|i| (*i, *j))).map(|(i, j)| {
+            let (a, b) = (at[j * w + (i + 1).min(w - 1)], at[j * w + i.max(1) - 1]);
+            let (c, d) = (at[(j + 1).min(h - 1) * w + i], at[(j.max(1) - 1) * w + i]);
+            let n = cross(sub(c, d), sub(a, b));
+            if len(n) < 1e-12 { [0.; 3] } else { mul(n, if self.turn { -1. } else { 1. } / len(n)) }
+        }).collect();
         let half = |l: &Vec<At>| if l.len() > 9 { l.iter().step_by(2).copied().collect() } else { l.clone() };
         Sheet {
             surface, across: columns.iter().map(|i| self.across[*i]).collect(), down: rows.iter().map(|j| self.down[*j]).collect(),
-            holes: self.holes.iter().map(half).collect(), rivets: self.rivets.iter().copied().filter(|r| r.1 >= STUD).collect(), plain: true, shown: true, ..*self
+            holes: self.holes.iter().map(half).collect(), rivets: self.rivets.iter().copied().filter(|r| r.1 >= STUD).collect(), plain: true, shown: true, ways, ..*self
         }
     }
 }

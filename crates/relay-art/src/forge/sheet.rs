@@ -57,6 +57,8 @@ pub struct Sheet<'a> {
     pub plain: bool,
     /// Its pictures are laid out by this make of it, not by a lighter one.
     pub shown: bool,
+    /// How it looks at each of its points in the make it is thinned from; empty for that one.
+    pub ways: Vec<V3>,
 }
 
 /// What came of one.
@@ -187,7 +189,9 @@ impl Sheet<'_> {
         if self.turn { faces.iter_mut().for_each(|t| t.swap(1, 2)) }
         let mut n = vec![[0f32; 3]; at.len()];
         for t in &faces { let d = cross(sub(at[t[1]], at[t[0]]), sub(at[t[2]], at[t[0]])); t.iter().for_each(|v| n[*v] = add(n[*v], d)) }
-        let n: Vec<V3> = n.into_iter().map(unit).collect();
+        let mut n: Vec<V3> = n.into_iter().map(unit).collect();
+        // Never the other way than the whole make of it: its inner side would come to lie outside.
+        for (n, w) in n.iter_mut().zip(&self.ways) { if *w != [0.; 3] && dot(*n, *w) < 0.7 { *n = *w } }
         let lays = self.lays(&at, lay, mid, &faces, &place);
         let halves = lays.len();
         let half_of = |t: &[usize; 3]| usize::from(halves == 2 && t.iter().map(|v| place[*v][0]).sum::<f32>() > 0.);
