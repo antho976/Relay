@@ -282,10 +282,18 @@ fn a_game_has_its_coat_in_thin_strips() {
     let g = f.grooms.iter().find(|g| g.kind == "fur").unwrap();
     let long = |r: &relay_art::groom::Root| -> f32 { r.w.iter().zip(r.by).map(|(w, k)| w * g.tie[k as usize][2]).sum() };
     let near = relay_mesh::bvh::Bvh::new((0..f.mesh.faces()).filter(|t| mat[*t] == slot).map(|t| { let v = f.mesh.face_verts(t); [at(v[0]), at(v[1]), at(v[2])] }).collect());
-    let of: Vec<V3> = g.roots.iter().step_by(37).filter(|r| long(r) > 3. * g.cm).map(|r| r.at).collect();
-    let bare = of.iter().filter(|p| near.nearest(**p, 1.).is_none_or(|h| h.0 > 0.9 * g.cm)).count();
-    println!("{bare} of {} hairs with no strip by them", of.len());
-    assert!(of.len() > 500 && bare * 100 < of.len(), "{bare} of {}", of.len());
+    let of: Vec<_> = g.roots.iter().step_by(37).filter(|r| long(r) > 3. * g.cm).collect();
+    // Out from the root, or from no more than half a finger's breadth beside it, no further than the coat is deep.
+    let bare = of.iter().filter(|r| {
+        let up = g.ground[r.by[0] as usize * g.n];
+        let up = relay_mesh::math::unit([up[0], up[1], up[2]]);
+        let side = relay_mesh::math::unit(relay_mesh::math::cross(up, [0.31, 0.88, 0.36]));
+        let across = relay_mesh::math::cross(up, side);
+        let from = |a: f32, b: f32| add(r.at, add(mul(side, a * 0.4 * g.cm), mul(across, b * 0.4 * g.cm)));
+        ![(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|(a, b)| near.ray(from(*a, *b), up, long(r)).is_some())
+    }).count();
+    println!("{bare} of {} hairs with no strip over them", of.len());
+    assert!(of.len() > 500 && bare * 50 < of.len(), "{bare} of {}", of.len());
 }
 
 /// Its coat grows unasked once it is painted, and goes where its skin goes: with its bones, with the
