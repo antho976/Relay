@@ -76,7 +76,7 @@ fn form(kind: &str) -> Form {
 }
 
 /// Whether it has a band, a cord or a bound edge.
-pub fn trimmed(h: &Hat) -> bool { let f = form(&h.kind); h.band.map_or(f.band as f64, |b| b) > 0. || !f.cords.is_empty() || h.brim.map_or(f.brim as f64, |b| b) > 0. }
+pub fn trimmed(h: &Hat) -> bool { let f = form(&h.kind); h.band.unwrap_or(f.band as f64) > 0. || !f.cords.is_empty() || h.brim.unwrap_or(f.brim as f64) > 0. }
 
 /// Whether a kind is of metal round the brow, open above.
 pub fn open(kind: &str) -> bool { matches!(kind, "crown" | "circlet") }

@@ -52,7 +52,7 @@ LinearConstraintMotion = Names("LCM_LOCKED")
 
 class Body(object):
     def __init__(self, bone):
-        self.bone, self.shapes, self.kg, self.over = bone, [], 0.0, False
+        self.bone, self.shapes, self.kg, self.over, self.inertia = bone, [], 0.0, False, (1.0, 1.0, 1.0)
 
 
 class Joint(object):
@@ -127,6 +127,12 @@ class PhysicsAssetEditorSubsystem(object):
 
     def get_body_mass_override(self, a, at):
         return a.bodies[at].kg
+
+    def set_body_inertia_tensor_scale(self, a, at, scale):
+        a.bodies[at].inertia = (scale.x, scale.y, scale.z)
+
+    def get_body_inertia_tensor_scale(self, a, at):
+        return Vector(*a.bodies[at].inertia)
 
     def is_body_mass_override_enabled(self, a, at):
         return a.bodies[at].over
