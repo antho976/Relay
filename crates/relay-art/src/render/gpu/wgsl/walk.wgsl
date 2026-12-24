@@ -324,7 +324,7 @@ fn start(way: vec3f) -> vec3f { return off(p.at, select(-p.ng, p.ng, dot(way, p.
 /// A matte place that faces `n`.
 fn flat_at(at: vec3f, n: vec3f, lift: vec3f, color: vec3f) {
     let e = frame(n);
-    p = Point(at, true, n, 0u, n, 0u, e.a, 0u, e.b, 0u, lift, vec3f(0.), n, 0.);
+    p = Point(at, true, n, 0u, n, 0u, e.a, 0u, e.b, 0., lift, vec3f(0.), n, 0.);
     s = matte(color);
 }
 

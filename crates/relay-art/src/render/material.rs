@@ -333,7 +333,8 @@ impl Material {
             },
             emit,
             bump,
-            soft: if self.soft_on == 0 { self.soft } else { self.soft * fine.map_or(0., |f| f.share(self.soft_on)) },
+            // All of it or none: light that goes next to no way under finds no way out, and a dark line would lie where two tiles meet.
+            soft: if self.soft_on == 0 || fine.is_some_and(|f| f.share(self.soft_on) > 0.5) { self.soft } else { 0. },
         }
     }
 

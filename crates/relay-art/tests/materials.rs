@@ -139,8 +139,8 @@ fn a_chain_is_of_the_gold_that_is_painted() {
 #[test]
 fn what_is_wrong_is_told_with_what_to_write() {
     let r = Room::new("glass", "a = Asset(\"SM_A\")\na.box((1, 1, 1), mat=\"Pane\")\na.texture({\"Pane\": tex.like(\"glass\")})\na.done()\n");
-    let a = r.ask("build", json!({"recipe": "a.star"}));
-    assert!(a["error"]["message"].as_str().unwrap().contains("like=\"glass\""), "{a}");
+    // Said as a paint it is glass all the same.
+    assert_eq!(r.ask("build", json!({"recipe": "a.star"}))["ok"], true);
     let r = Room::new("wrong", "");
     assert!(r.wrong("material(\"Veil\", like=\"viel\")").contains("did you mean \"veil\""));
     assert!(r.wrong("material(\"Veil\")").contains("says nothing"));

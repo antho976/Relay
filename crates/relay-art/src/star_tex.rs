@@ -203,8 +203,6 @@ fn mat_methods(builder: &mut MethodsBuilder) {
 
 fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
     words::paint(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &words::all()) {
-        // Not a picture, but how light goes through it or lies on it.
-        _ if crate::tex::stuff::KINDS.contains(&name) => anyhow::anyhow!("{name:?} is not painted: material(\"<its material>\", like={name:?}) makes it so (art_spec materials); a pattern on it is tex.like() of another, or none"),
         _ if name == "fur" => anyhow::anyhow!("\"fur\" is hair, not a picture: tex.body(f) paints a beast's Fur with the rest of it, and f.groom(\"fur\", color, on=\"<its material>\") grows it on anything else"),
         Some(n) => anyhow::anyhow!("no ready material {name:?}; did you mean {n:?}?"),
         None => anyhow::anyhow!("no ready material {name:?}; there are {}", words::all().join(", ")),

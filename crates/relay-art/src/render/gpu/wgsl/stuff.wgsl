@@ -205,7 +205,8 @@ fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32, wide: f32) -
         o.bumped = true;
     }
     o.soft = m.soft;
-    if m.soft_on != 0u { o.soft *= share_of(fine, m.soft_on); }
+    // All of it or none: light that goes next to no way under finds no way out, and a dark line would lie where two tiles meet.
+    if m.soft_on != 0u && share_of(fine, m.soft_on) <= 0.5 { o.soft = 0.; }
     let k = (m.ior - 1.) / (m.ior + 1.);
     // Clear glass stays clear however the light got there: what is behind it is not guessed.
     let least = select(least0, 0., m.glass > 0.);

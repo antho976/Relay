@@ -374,7 +374,7 @@ fn what_is_wrong_is_said() {
     for (s, want) in [
         ("tex.like('steal')", "did you mean \"steel\""),
         ("tex.layer(colour='#fff')", "did you mean `color`"),
-        ("tex.layer(color='red')", "#8a6b4f"),
+        ("tex.layer(color='redd')", "#8a6b4f"),
         ("tex.layer(height=2)", "in metres"),
         ("tex.noise('fbn', .1)", "did you mean \"fbm\""),
         ("tex.stamp((0, 0, 0), .1, 'sheild')", "did you mean \"shield\""),

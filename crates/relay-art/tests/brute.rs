@@ -93,6 +93,8 @@ fn they_move_and_are_painted() {
 fn its_hide_is_not_the_same_all_over() {
     use relay_art::tex::{paint::pixels, Kind};
     let f = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\nf.texture(tex.body(f), size=1024)\n");
+    // Painted, all of it is of one set; unpainted it says which part is which.
+    let plain = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\n");
     let maps = f.maps.as_ref().unwrap();
     let [color, orm] = [Kind::Color, Kind::Orm].map(|k| pixels(maps.get(k).unwrap()).unwrap());
     let uv = f.mesh.v2s("uv").unwrap();
@@ -101,7 +103,7 @@ fn its_hide_is_not_the_same_all_over() {
         let mut sum = [0f32; 5];
         for (c, v) in f.mesh.corner_verts.iter().enumerate().filter(|(_, v)| len(sub(f.mesh.positions[**v as usize], at)) < r) {
             let _ = v;
-            let px = |p: &(usize, Vec<[u8; 3]>)| p.1[((uv[c][1] * p.0 as f32) as usize).min(p.0 - 1) * p.0 + ((uv[c][0] * p.0 as f32) as usize).min(p.0 - 1)];
+            let px = |p: &(usize, Vec<[u8; 3]>)| p.1[(((1. - uv[c][1]) * p.0 as f32) as usize).min(p.0 - 1) * p.0 + ((uv[c][0] * p.0 as f32) as usize).min(p.0 - 1)];
             let (a, b) = (px(&color), px(&orm));
             [a[0] as f32, a[1] as f32, a[2] as f32, b[1] as f32, 1.].iter().zip(&mut sum).for_each(|(x, s)| *s += x);
         }
@@ -109,8 +111,8 @@ fn its_hide_is_not_the_same_all_over() {
         std::array::from_fn(|k| sum[k] / sum[4])
     };
     let red = |c: [f32; 4]| c[0] / c[1];
-    let nose = of(&f, "Head").into_iter().filter(|p| p[0].abs() < 0.02).fold([0f32; 3], |a, p| if p[1] < a[1] { p } else { a });
-    let back = { let s = at(&f, "spine_04"); of(&f, "Skin").into_iter().filter(|p| (p[2] - s[2]).abs() < 0.05 && p[0].abs() < 0.1).fold(s, |a, p| if p[1] > a[1] { p } else { a }) };
+    let nose = of(&plain, "Head").into_iter().filter(|p| p[0].abs() < 0.02).fold([0f32; 3], |a, p| if p[1] < a[1] { p } else { a });
+    let back = { let s = at(&f, "spine_04"); of(&plain, "Skin").into_iter().filter(|p| (p[2] - s[2]).abs() < 0.05 && p[0].abs() < 0.1).fold(s, |a, p| if p[1] > a[1] { p } else { a }) };
     let (nose, back, knuckle) = (near(nose, 0.05), near(back, 0.12), near(at(&f, "middle_01_l"), 0.07));
     assert!(red(nose) > red(back) * 1.05 && red(knuckle) > red(back) * 1.03, "nose {nose:?}, knuckle {knuckle:?}, back {back:?}");
     assert!(nose[3] < back[3] - 12., "the nose is no wetter: {nose:?} beside {back:?}");
