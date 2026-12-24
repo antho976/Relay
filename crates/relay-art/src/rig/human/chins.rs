@@ -100,7 +100,7 @@ fn over(a: P2, lobes: &[Lobe], b: P2, soft: f32) -> Vec<P2> {
     for (i, l) in lobes.iter().enumerate() {
         let from = match i.checked_sub(1).map(|i| lobes[i]) {
             // Where it comes out from under the one above it.
-            Some(up) => (0..52).map(|k| 0.85 * PI - k as f32 * STEP).filter(|t| up.has(l.on(*t))).last().unwrap_or(0.40 * PI),
+            Some(up) => (0..52).map(|k| 0.85 * PI - k as f32 * STEP).rfind(|t| up.has(l.on(*t))).unwrap_or(0.40 * PI),
             None => {
                 let far = ((a[0] - l.at[0]) / l.r[0]).hypot((a[1] - l.at[1]) / l.r[1]);
                 (l.toward(a) - soft * (1. / far.max(1.)).acos()).clamp(-0.1 * PI, 0.75 * PI)

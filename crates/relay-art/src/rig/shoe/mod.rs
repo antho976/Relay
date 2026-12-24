@@ -550,11 +550,13 @@ impl Over for Shoe {
     /// what stands out further than it does, a bone or a ball.
     fn pressed(&self, p: V3) -> V3 {
         let k = self.foot.k;
-        let Some(d) = self.below(p).filter(|d| !self.open && *d > -0.008 * k) else { return p };
+        // Leather is as thick on a giant, whose skin has larger faces: they need more room beside it, and from farther over its edge.
+        let great = (k - 1.3).max(0.);
+        let band = 0.008 * k + 0.07 * great;
+        let Some(d) = self.below(p).filter(|d| !self.open && *d > -band) else { return p };
         let mut q = self.foot.local(p);
-        let s = ease((d + 0.008 * k) / (0.009 * k));
-        // Leather is as thick on a giant, whose skin has larger faces: they need more room beside it.
-        let over = self.last.f(q) + (self.thick + 0.0008 * k + 0.0016 * (k - 1.3).max(0.)) * s;
+        let s = ease((d + band) / (band + 0.001 * k));
+        let over = self.last.f(q) + (self.thick + 0.0008 * k + 0.0016 * great) * s;
         if over <= 0. { return p }
         let (_, n) = self.last.on(q);
         q = sub(q, mul(n, over * s));

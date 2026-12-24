@@ -144,7 +144,7 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             let [up, mid, end] = limb;
             let arm = up == "upperarm";
             let (to, fore) = (sub(g[b].t, g[a].t), sub(g[c].t, g[b].t));
-            let held = How::HalfHeld(if arm { turn(inv(g[from].r), [0., 0., 0.31 * len(to)]) } else { [0.; 3] });
+            let held = How::HalfHeld(if arm { turn(inv(g[from].r), [0., 0., 0.38 * len(to)]) } else { [0.; 3] });
             let (line, line_b) = (unit(turn(inv(g[from].r), to)), unit(turn(inv(g[b].r), fore)));
             // A body that came with them, as one made here before or Unreal's own does: they are moved
             // as these are, by where along the limb each is, and its skin stays as it was.

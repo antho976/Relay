@@ -154,7 +154,8 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
         w.pores.iter_mut().for_each(|p| *p = say(whole.and_then(|h| h.pores), if age < 14. { 0.35 } else { 1. }));
         if much > 0. {
             let l = Lines { g: &g, old, much, seed, at: &[] };
-            let some: [&(dyn Fn(&mut Vec<Stroke>) + Sync); 4] = [&|o| l.joints(o), &|o| l.face(o), &|o| l.fine(o, true), &|o| l.fine(o, false)];
+            type Lays<'x> = &'x (dyn Fn(&mut Vec<Stroke>) + Sync);
+            let some: [Lays; 4] = [&|o| l.joints(o), &|o| l.face(o), &|o| l.fine(o, true), &|o| l.fine(o, false)];
             let made: Vec<Vec<Stroke>> = some.par_iter().map(|f| { let mut o = Vec::new(); f(&mut o); o }).collect();
             made.into_iter().for_each(|m| w.strokes.extend(m));
         }
