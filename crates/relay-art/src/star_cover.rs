@@ -61,7 +61,7 @@ fn stuff<'v>(v: Value<'v>, own: Option<Rgb>, seed: u32, heap: Heap<'v>, what: &s
 pub fn covers(builder: &mut GlobalsBuilder) {
     /// What lies on a cover's rock by a rule: how it faces, how high it is, in what share of places.
     fn over<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<OverValue> {
-        let b = bind("tex.over", &["like", "up", "height", "share", "patch", "ragged", "low", "metres", "color", "seed"], 1, &args.items, &kwargs)?;
+        let b = bind("tex.over", &["like", "up", "height", "share", "patch", "ragged", "low", "metres", "color", "seed", "bed", "path"], 1, &args.items, &kwargs)?;
         let own = b.get("color").map(|v| color(v, heap, "tex.over() `color`")).transpose()?;
         let (l, word) = stuff(b.get("like").expect("required"), own, b.uint("seed", 1, 0)?, heap, "tex.over()")?;
         let two = |n: &str| b.get(n).map(|v| vecn::<2>(v, heap, &b.what(n))).transpose();
@@ -71,12 +71,39 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         }
         let height = two("height")?;
         if height.is_some_and(|h| h[0] == h[1]) { anyhow::bail!("tex.over() `height` is (none, all) in metres: (40, 60) lies high up, (3, 1) low down") }
-        Ok(OverValue(Stuffed { layers: l, word, coat: Coat { height, share: share(&b, "share", 1.)?, patch: above(&b, "patch", 7.)?, ragged: share(&b, "ragged", 0.5)?, low: share(&b, "low", 0.)?, ..coat(above(&b, "metres", 2.2)?, up) } }))
+        Ok(OverValue(Stuffed { layers: l, word, coat: Coat { height, share: share(&b, "share", 1.)?, patch: above(&b, "patch", 7.)?, ragged: share(&b, "ragged", 0.5)?, low: share(&b, "low", 0.)?, bed: share(&b, "bed", 0.)?, path: share(&b, "path", 0.)?, ..coat(above(&b, "metres", 2.2)?, up) } }))
+    }
+
+    /// How water looks: a stream, a sea, a fall. What the materials of world.water(), world.falls() and world.terraces() are.
+    fn water<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        use crate::tex::water;
+        let b = bind("tex.water", &["name", "like", "color", "clear", "murk", "ripple", "foam", "speed"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        let name = b.string("name", "")?;
+        if name.is_empty() { anyhow::bail!("tex.water() needs the name a part's `mat` has: \"Water\", or \"Falls\"") }
+        let like = b.string("like", if name.contains("Fall") { "falls" } else { "stream" })?;
+        let Some((c, clear, murk, ripple, foam)) = water::ready(&like) else {
+            match nearest(&like, &water::KINDS) {
+                Some(near) => anyhow::bail!("tex.water() `like`: no water is like {like:?}; did you mean {near:?}?"),
+                None => anyhow::bail!("tex.water() `like`: no water is like {like:?}; there are {}", water::KINDS.join(", ")),
+            }
+        };
+        let times = |n: &str, usual: f64| b.f64(n, 1.).and_then(|v| if (0. ..=10.).contains(&v) { Ok(v * usual) } else { anyhow::bail!("{} is times its own, 0 to 10, not {v}", b.what(n)) });
+        let falls = like == "falls";
+        let s = store(eval)?;
+        let w = water::Water {
+            color: b.get("color").map(|v| color(v, heap, "tex.water() `color`")).transpose()?.unwrap_or(c).map(|x| x.clamp(0.01, 0.99)), clear: above(&b, "clear", clear)?, murk: share(&b, "murk", murk)?,
+            ripple: times("ripple", ripple)?, foam: times("foam", foam)?, speed: b.f64("speed", if falls { 6. } else { 1.6 })?.clamp(0., 60.), ..water::plain(&name, falls, here(eval, &s.file))
+        };
+        let mut r = s.recipe.borrow_mut();
+        if let Some(had) = r.waters.iter().find(|c| c.name == name) { anyhow::bail!("tex.water({name:?}) was said already at {}", had.span) }
+        r.waters.push(w);
+        Ok(NoneType)
     }
 
     /// A material laid on by how a surface faces, in the world's metres: for cliffs, land and ruins.
     fn cover<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
-        let b = bind("tex.cover", &["name", "like", "over", "color", "metres", "bands", "band", "streaks", "stain", "uneven", "wear", "dirt", "wet", "green", "seed", "size"], 2, &args.items, &kwargs)?;
+        let b = bind("tex.cover", &["name", "like", "over", "color", "metres", "bands", "band", "streaks", "stain", "uneven", "wear", "dirt", "wet", "green", "along", "seed", "size"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let name = b.string("name", "")?;
         if name.is_empty() { anyhow::bail!("tex.cover() needs the name a part's `mat` has") }
@@ -113,7 +140,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
                 let grows = matches!(o.of, "turf" | "moss");
                 let k = if grows { green.map_or(1., |g| g * 2.) } else { 1. };
                 if k <= 0. { continue }
-                stuffs.push(Stuffed { layers: stuff(heap.alloc(o.of), o.color.map(hex), seed + 1, heap, what)?.0, word: o.of.into(), coat: Coat { share: (o.share * k).min(1.), patch: o.patch, low: (o.low * k).min(1.), ..coat(o.metres, o.up) } });
+                stuffs.push(Stuffed { layers: stuff(heap.alloc(o.of), o.color.map(hex), seed + 1, heap, what)?.0, word: o.of.into(), coat: Coat { share: (o.share * k).min(1.), patch: o.patch, low: (o.low * k).min(1.), bed: o.bed, path: o.path, ..coat(o.metres, o.up) } });
             },
             _ => {}
         }
@@ -124,7 +151,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         if ![256, 512, 1024, 2048, 4096].contains(&size) { anyhow::bail!("tex.cover() `size` is 256, 512, 1024, 2048 or 4096, not {size}") }
         let s = store(eval)?;
         let c = Cover {
-            name: name.clone(), coats: Vec::new(), bands: share(&b, "bands", bands)?, band: above(&b, "band", band)?, streaks: share(&b, "streaks", streaks)?,
+            name: name.clone(), coats: Vec::new(), along: b.bool("along", like.unpack_str().is_some_and(cover::along))?, bands: share(&b, "bands", bands)?, band: above(&b, "band", band)?, streaks: share(&b, "streaks", streaks)?,
             stain: b.get("stain").map(|v| color(v, heap, "tex.cover() `stain`")).transpose()?.unwrap_or_else(|| hex(ready.as_ref().map_or("#4a453d", |r| r.stain))),
             uneven: share(&b, "uneven", uneven)?, wear: share(&b, "wear", wear)?, dirt: share(&b, "dirt", dirt)?,
             wet: b.get("wet").map(|v| num(v, "tex.cover() `wet`, the height it is wet under,")).transpose()?, seed, span: here(eval, &s.file),

@@ -31,6 +31,9 @@ pub struct Land {
     /// Places made level to build on: x, y, how far round, and over how far it runs out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pads: Vec<[f64; 4]>,
+    /// Streams, pools, a lake and paths, laid on it when it is done.
+    #[serde(skip_serializing_if = "super::course::Marks::none")]
+    pub marks: super::course::Marks,
     /// Triangles of its model, about.
     pub tris: u32,
 }
@@ -45,6 +48,10 @@ pub struct Map {
     pub flow: Vec<f32>,
     pub soil: Vec<f32>,
     pub rock: Vec<f32>,
+    /// Where water stands or has just been, and where a path goes; none of either on land without them.
+    pub wet: Vec<f32>,
+    pub way: Vec<f32>,
+    pub laid: super::course::Laid,
 }
 
 fn fbm(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
@@ -179,6 +186,13 @@ fn runs(h: &[f32], n: usize, step: f32, out: &[bool]) -> Run {
         at
     }).collect();
     Run { full, order, to }
+}
+
+/// Where water goes from each place of a finished land.
+pub fn drains(m: &Map) -> Vec<u32> {
+    let n = m.n;
+    let out: Vec<bool> = (0..n * n).map(|i| { let (x, y) = (i % n, i / n); x == 0 || y == 0 || x == n - 1 || y == n - 1 }).collect();
+    runs(&m.h, n, m.step, &out).to
 }
 
 /// How much land drains through each place, in square metres.
@@ -439,6 +453,9 @@ fn raise(l: &Land) -> Result<Map, String> {
     let k = if hi > lo { high / (hi - lo) } else { 1. };
     h.par_iter_mut().for_each(|z| *z = (*z - lo) * k);
     if n != res { h = grown(&h, n, res); soil = grown(&soil, n, res); n = res; step = size / (n - 1) as f32 }
+    let mut whole = Map { n, step, h, flow: Vec::new(), soil: Vec::new(), rock: Vec::new(), wet: Vec::new(), way: Vec::new(), laid: Default::default() };
+    if !l.marks.none() { super::course::lay(&mut whole, &l.marks, seed)? }
+    let Map { h, wet, way, laid, .. } = whole;
     // What water is there, on the ground as it now lies.
     let out: Vec<bool> = (0..n * n).map(|i| { let (x, y) = (i % n, i / n); x == 0 || y == 0 || x == n - 1 || y == n - 1 }).collect();
     let r = runs(&h, n, step, &out);
@@ -450,13 +467,13 @@ fn raise(l: &Land) -> Result<Map, String> {
     let rock: Vec<f32> = (0..n * n).into_par_iter().map(|i| crate::sculpt::grid::smoothstep(0.55, 0.95, slope(i) + 0.12 * noise::smooth([(i % n) as f32 * 0.11, (i / n) as f32 * 0.11, 0.6], seed ^ 61, [0; 3]))).collect();
     let deep = (high * 0.02).max(1e-6);
     let soil: Vec<f32> = soil.par_iter().zip(&rock).map(|(s, r)| (s / deep).clamp(0., 1.) * (1. - r)).collect();
-    Ok(Map { n, step, h, flow, soil, rock })
+    Ok(Map { n, step, h, flow, soil, rock, wet, way, laid })
 }
 
 /// Fewer places a side of the same land.
 fn thinner(m: &Map, n: usize) -> Map {
-    let g = |v: &[f32]| grown(v, m.n, n);
-    Map { n, step: m.step * (m.n - 1) as f32 / (n - 1) as f32, h: g(&m.h), flow: g(&m.flow), soil: g(&m.soil), rock: g(&m.rock) }
+    let g = |v: &[f32]| if v.is_empty() { Vec::new() } else { grown(v, m.n, n) };
+    Map { n, step: m.step * (m.n - 1) as f32 / (n - 1) as f32, h: g(&m.h), flow: g(&m.flow), soil: g(&m.soil), rock: g(&m.rock), wet: g(&m.wet), way: g(&m.way), laid: m.laid.clone() }
 }
 
 /// Right triangles halved wherever the ground is farther from them than `most` (the map of errors from the
@@ -469,7 +486,7 @@ impl Halved {
         let side = n - 1;
         let mut off = vec![0f32; n * n];
         // As far off in what is painted by as in height, each in its own measure.
-        let gap = |a: usize, b: usize, c: usize| ((m.h[a] + m.h[b]) / 2. - m.h[c]).abs() + (((m.flow[a] + m.flow[b]) / 2. - m.flow[c]).abs() * 0.5 + ((m.rock[a] + m.rock[b]) / 2. - m.rock[c]).abs() * 0.35) * m.step * 0.5;
+        let gap = |a: usize, b: usize, c: usize| ((m.h[a] + m.h[b]) / 2. - m.h[c]).abs() + (((m.flow[a] + m.flow[b]) / 2. - m.flow[c]).abs() * 0.5 + ((m.rock[a] + m.rock[b]) / 2. - m.rock[c]).abs() * 0.35 + if m.wet.is_empty() { 0. } else { ((m.wet[a] + m.wet[b]) / 2. - m.wet[c]).abs() + ((m.way[a] + m.way[b]) / 2. - m.way[c]).abs() }) * m.step * 0.5;
         let all = side * side * 2 - 2;
         let parents = all - side * side;
         for i in (0..all).rev() {
@@ -536,6 +553,11 @@ pub fn mesh(l: &Land, level: u8) -> Result<Mesh, String> {
     o.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; f])));
     o.set_layer("normal", Domain::Point, Data::V3(Arc::new(ways)));
     for (name, v) in [("flow", &m.flow), ("soil", &m.soil), ("rock", &m.rock)] { o.set_layer(&format!("{MARK}{name}"), Domain::Point, of(v)) }
+    if !m.wet.is_empty() {
+        // Said in the colour of its points: B how wet, A how much of a path, halved so that a full A still says there is neither.
+        o.set_layer(crate::finish::OWN[2], Domain::Point, of(&m.wet));
+        o.set_layer(crate::model::WIND, Domain::Point, Data::F32(Arc::new(from.iter().map(|i| m.way[*i as usize].clamp(0., 1.) * 0.5).collect())));
+    }
     let high = l.high as f32;
     o.set_layer(&format!("{MARK}high"), Domain::Point, Data::F32(Arc::new(from.iter().map(|i| (m.h[*i as usize] / high.max(1e-6)).clamp(0., 1.)).collect())));
     Ok(o)

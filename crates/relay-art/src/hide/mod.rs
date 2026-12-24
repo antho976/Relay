@@ -8,6 +8,7 @@ pub mod ground;
 pub mod lines;
 pub mod marks;
 pub mod places;
+pub mod stain;
 pub mod veins;
 
 use crate::recipe::{BoneRecipe, Span, Spot as At};

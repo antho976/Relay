@@ -20,10 +20,16 @@ struct Setup {
     catch_z: f32, catch_color: f32, world_mean: f32, world_turn: f32,
     world_even: vec3f, world_px: u32,
     world_wide: u32, world_high: u32, world_rows: u32, world_cols: u32,
-    table: u32, pool_mask: u32, samples: u32, clouds: u32,
-    noise: f32, haze_layers: u32, band_top: u32, band_rows: u32,
-    pad: u32, moments: u32, going: u32, going_first: u32,
+    table: u32, pool_mask: u32, samples: u32, pad: u32,
+    noise: f32, goes_wide: f32, band_top: u32, band_rows: u32,
+    /// The box of all that goes about, how many parts its time has, and where in `heap` its moments lie.
+    goes_lo: vec3f, steps: u32,
+    goes_hi: vec3f, movers: u32,
 }
+
+/// Whether there is air in the picture, and whether things go about in it: one without has a shader without.
+override AIRY: bool = true;
+override GOING: bool = true;
 
 const CAUSTICS = 1u;
 const SEE_WORLD = 2u;
@@ -40,7 +46,8 @@ const AIR_READY = 2048u;
 const EYE_GOES = 4096u;
 const NET = 8192u;
 
-/// A mesh put somewhere: three rows of its place, and `geo`, first material, first of all triangles, and flags.
+/// A mesh put somewhere: three rows of its place, and `geo`, first material, first of all triangles, and flags; from the
+/// ninth bit of these on, one more than which of what goes about it is.
 struct Inst { m0: vec4f, m1: vec4f, m2: vec4f, id: vec4u }
 const FLIPPED = 1u;
 const SEEN = 2u;
@@ -94,6 +101,23 @@ fn lum(c: vec3f) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722; }
 fn most(c: vec3f) -> f32 { return max(max(c.x, c.y), c.z); }
 fn unit(v: vec3f) -> vec3f { let l = length(v); return select(vec3f(0., 0., 1.), v / l, l > 1e-20); }
 fn dimmed(l: vec3f, top: f32) -> vec3f { let m = most(l); return select(l, l * (top / m), m > top); }
+
+/// Where a ray goes in and out of a box: nowhere when the second is not the larger.
+fn boxed(lo: vec3f, hi: vec3f, o: vec3f, d: vec3f, far: f32) -> vec2f {
+    var a = 0.;
+    var b = far;
+    for (var k = 0u; k < 3u; k++) {
+        if abs(d[k]) < 1e-12 {
+            if o[k] < lo[k] || o[k] > hi[k] { return vec2f(1., 0.); }
+            continue;
+        }
+        let x = (lo[k] - o[k]) / d[k];
+        let y = (hi[k] - o[k]) / d[k];
+        a = max(a, min(x, y));
+        b = min(b, max(x, y));
+    }
+    return vec2f(a, b);
+}
 fn sound(x: f32) -> bool { return (bitcast<u32>(x) & 0x7f800000u) != 0x7f800000u; }
 
 // ------------------------------------------------------------------ numbers

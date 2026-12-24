@@ -347,6 +347,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// What lies on a figure, skin and clothes, painted by texture(), one call over another: "blood", "spatter", "runs", "smear", "soaked", "wet", "sweat", "mud", "grime", "dust", or "dead" for the skin under it. `much` from 0 to 1, `dry` from 0 fresh to 1, `turn`: the way it flew or was wiped, degrees from up; `color` makes it any liquid.
+    fn stain<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("stain", &["kind", "at", "much", "reach", "turn", "dry", "color", "size", "both", "seed", "on"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| crate::star_flesh::stain(f, &b, heap, span))?;
+        Ok(this)
+    }
+
     /// Hair on a human() body: a style, `long` and `thick` times its usual, and a `beard` from 0 to 1.
     fn hair<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let x = crate::star_human::hair(&bind("hair", &["style", "mat", "long", "thick", "beard", "seed", "tris"], 1, &args.items, &kwargs)?)?;

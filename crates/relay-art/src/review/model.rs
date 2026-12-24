@@ -269,7 +269,7 @@ fn flat(b: &Body, s: &Stand, r: &Round) -> Vec<Found> {
     for (t, px) in r.px.iter().enumerate().filter(|x| *x.1 > 0) {
         let Some(m) = mats.get(slot.get(t).copied().unwrap_or(0) as usize) else { continue };
         let at = std::array::from_fn(|k| (uv[t * 3][k] + uv[t * 3 + 1][k] + uv[t * 3 + 2][k]) / 3.);
-        let l = m.read(at, [1.; 3], m.ior, 0.02);
+        let l = m.read(at, [1.; 3], m.ior, 0.02, f32::MAX);
         let rough = l.surface.alpha.sqrt();
         let light = l.surface.color.iter().sum::<f32>() / 3.;
         let w = *px as f32;

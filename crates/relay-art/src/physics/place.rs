@@ -53,6 +53,8 @@ pub struct Level {
     /// What is there in many copies, and the place's eye: where, towards what, its lens.
     pub strewn: Vec<crate::place::Strewn>,
     pub eye: Option<([f64; 3], [f64; 3], f64)>,
+    /// Where water throws up spray, and mist hangs: the middle, how far round, how much.
+    pub spray: Vec<([f32; 3], f32, f32)>,
 }
 
 struct Stood { p: Placed, built: Arc<Built>, level: bool }

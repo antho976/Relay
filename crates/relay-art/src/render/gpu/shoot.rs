@@ -3,9 +3,11 @@
 //! the desktop, has its turn between them. No thread pool is used here: one of its workers that waits for its own part
 //! could be handed another picture, which waits for the card this one holds.
 
+use super::asks;
 use super::card::Card;
+use super::goes::BOX;
 use super::load::{load, on, Setup};
-use super::pipes::Pipe;
+use super::pipes::{Pipe, With};
 pub(super) use super::{Done, Job};
 use crate::render::sample::MOST;
 use crate::render::shoot::Film;
@@ -15,13 +17,17 @@ use std::time::Instant;
 
 /// How long one piece of work is to take, in milliseconds.
 const PIECE: f64 = 5.;
-/// Samples of one pixel in one piece at most: more of them would leave the card waiting for the last few pixels.
-const RUN: u32 = 8;
+/// Steps of its paths a pixel may take in one piece: as few as it takes for many to be at work at once, for the card does
+/// thousands as fast as it does one.
+const STEPS: [u32; 2] = [16, 512];
+const WIDE: f64 = 65_536.;
+/// The least that is asked for at once, in groups: below it a piece takes as long as its longest path, however few they are.
+const GROUPS: u32 = 64;
 /// Pieces on their way at once: one worked at, one waiting.
 const FLYING: usize = 3;
 /// Bytes a pixel of a band takes: its samples, what it wants, and all the cleaning works in.
 const SUM: u64 = 112;
-const PIXEL: u64 = SUM + 8 + 16 * 8;
+const PIXEL: u64 = SUM + 12 + 16 * 8;
 const TILE: u32 = 16;
 /// Rows round a band the cleaning looks at too, in whole tiles ([`crate::render::shoot`]).
 const MARGIN: u32 = 80;
@@ -29,20 +35,24 @@ const MARGIN: u32 = 80;
 const PATCHES: u32 = 1 << 18;
 const MOST_PATCHES: u32 = 1 << 24;
 
-struct Run<'a> {
-    card: &'a mut Card,
-    scene: wgpu::BindGroup,
+pub(super) struct Run<'a> {
+    pub card: &'a mut Card,
+    pub scene: wgpu::BindGroup,
     film: wgpu::BindGroup,
+    /// What the film's group is made of, but the last.
+    films: [wgpu::Buffer; 7],
     cleans: [wgpu::BindGroup; 3],
     counts: wgpu::Buffer,
-    flying: VecDeque<(wgpu::SubmissionIndex, f64, Instant)>,
+    /// What the picture has, by which its shaders are chosen.
+    pub with: With,
+    flying: VecDeque<(wgpu::SubmissionIndex, Pipe, f64, Instant)>,
     /// When the last piece was done.
     last: Instant,
 }
 
 impl Run<'_> {
     fn send(&mut self, pipe: Pipe, second: Option<usize>, say: [u32; 4], groups: [u32; 3]) -> Result<wgpu::SubmissionIndex, String> {
-        let made = self.card.pipes.get(pipe);
+        let made = self.card.pipes.get(pipe, self.with);
         let mut enc = self.card.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_compute_pass(&Default::default());
@@ -57,28 +67,36 @@ impl Run<'_> {
 
     /// Waits for the piece sent first, and learns from how long it took.
     fn land(&mut self) -> Result<(), String> {
-        let Some((sent, work, at)) = self.flying.pop_front() else { return Ok(()) };
+        let Some((sent, pipe, work, at)) = self.flying.pop_front() else { return Ok(()) };
         self.card.wait(sent)?;
         let now = Instant::now();
         let ms = (now - at.max(self.last)).as_secs_f64() * 1e3;
         self.last = now;
         if work > 0. {
             // Never more than twice as much as last time: a glance at the sky says nothing of a head of hair.
-            let pace = work / ms.max(0.05);
-            self.card.pace = pace.clamp(self.card.pace * 0.25, self.card.pace * 2.).max(50.);
+            let pace = &mut self.card.pace[pipe as usize];
+            *pace = (work / ms.max(0.05)).clamp(*pace * 0.25, *pace * 2.).max(0.5);
         }
         Ok(())
     }
 
-    fn landed(&mut self) -> Result<(), String> {
+    /// Does something with another list in the place of what the light in the air lies in.
+    pub fn asks(&mut self, rooms: &wgpu::Buffer, what: impl FnOnce(&mut Run) -> Result<bool, String>) -> Result<(), String> {
+        let was = std::mem::replace(&mut self.film, lists(self.card, &self.films, rooms));
+        let done = what(self).and_then(|_| self.landed());
+        self.film = was;
+        done
+    }
+
+    pub fn landed(&mut self) -> Result<(), String> {
         while !self.flying.is_empty() {
             self.land()?;
         }
         Ok(())
     }
 
-    /// Follows `many` items' paths, about `each` of each, a piece at a time. False when the time ran out.
-    fn follow(&mut self, many: u32, each: u32, say: [u32; 3], until: Option<Instant>) -> Result<bool, String> {
+    /// Works through `many` items, about `each` samples of each, a piece at a time. False when the time ran out.
+    pub fn follow(&mut self, pipe: Pipe, many: u32, each: u32, say: [u32; 3], until: Option<Instant>) -> Result<bool, String> {
         let mut at = 0;
         while at < many {
             if until.is_some_and(|u| Instant::now() >= u) {
@@ -88,10 +106,36 @@ impl Run<'_> {
             while self.flying.len() >= FLYING {
                 self.land()?;
             }
-            let groups = ((self.card.pace * PIECE / each as f64) as u32).div_ceil(64).clamp(16, 65_535).min((many - at).div_ceil(64));
+            let wide = pipe.starts().0;
+            let groups = ((self.card.pace[pipe as usize] * PIECE / each as f64) as u32).div_ceil(wide).clamp(GROUPS, 65_535).min((many - at).div_ceil(wide));
             let now = Instant::now();
-            let sent = self.send(Pipe::Paths, None, [at, say[0], say[1], say[2]], [groups, 1, 1])?;
-            self.flying.push_back((sent, groups.min((many - at).div_ceil(64)) as f64 * 64. * each as f64, now));
+            let sent = self.send(pipe, None, [at, say[0], say[1], say[2]], [groups, 1, 1])?;
+            self.flying.push_back((sent, pipe, (groups * wide).min(many - at) as f64 * each as f64, now));
+            at += groups * wide;
+        }
+        Ok(true)
+    }
+
+    /// One pass over the `many` pixels of a half of the list, as many steps each as leave the card busy all through a piece.
+    /// False when the time ran out.
+    fn pass(&mut self, many: u32, half: u32, until: Option<Instant>) -> Result<bool, String> {
+        let mut at = 0;
+        while at < many {
+            if until.is_some_and(|u| Instant::now() >= u) {
+                self.landed()?;
+                return Ok(false);
+            }
+            while self.flying.len() >= FLYING {
+                self.land()?;
+            }
+            let work = self.card.pace[Pipe::Paths as usize] * PIECE;
+            let steps = ((work / WIDE.min(many as f64)) as u32).clamp(STEPS[0], STEPS[1]);
+            let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(GROUPS, 65_535).min((many - at).div_ceil(64));
+            let now = Instant::now();
+            let sent = self.send(Pipe::Paths, None, [at, half, many, steps], [groups, 1, 1])?;
+            // How fast it is shows in a full piece alone.
+            let done = (groups * 64).min(many - at) as f64 * steps as f64;
+            self.flying.push_back((sent, Pipe::Paths, if done >= work * 0.5 { done } else { 0. }, now));
             at += groups * 64;
         }
         Ok(true)
@@ -122,22 +166,70 @@ impl Run<'_> {
                 self.land()?;
             }
             let sent = self.send(pipe, second, [y, mode, 0, 0], [size[0].div_ceil(side), step.min(size[1] - y).div_ceil(side), 1])?;
-            self.flying.push_back((sent, 0., Instant::now()));
+            self.flying.push_back((sent, pipe, 0., Instant::now()));
+        }
+        Ok(())
+    }
+
+    /// Short pieces one after another, each with what is said to it and its number of groups.
+    pub fn steps(&mut self, all: &[(Pipe, [u32; 4], u32)]) -> Result<(), String> {
+        let mut at = 0;
+        while at < all.len() {
+            while self.flying.len() >= FLYING {
+                self.land()?;
+            }
+            let mut enc = self.card.device.create_command_encoder(&Default::default());
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_bind_group(0, &self.scene, &[]);
+            pass.set_bind_group(1, &self.film, &[]);
+            let mut much = 0;
+            while at < all.len() && (much == 0 || much + all[at].2 < 16_384) {
+                let (pipe, say, groups) = all[at];
+                pass.set_pipeline(&self.card.pipes.get(pipe, self.with));
+                pass.set_immediates(0, bytemuck::cast_slice(&say));
+                pass.dispatch_workgroups(groups, 1, 1);
+                (at, much) = (at + 1, much + groups);
+            }
+            drop(pass);
+            let sent = self.card.sent(enc)?;
+            self.flying.push_back((sent, Pipe::MistEven, 0., Instant::now()));
         }
         Ok(())
     }
 }
 
+/// The film's lists and one more, as the shader is given them.
+fn lists(card: &Card, films: &[wgpu::Buffer; 7], last: &wgpu::Buffer) -> wgpu::BindGroup {
+    let entries: Vec<_> = films.iter().chain([last]).enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+    card.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &card.pipes.film, entries: &entries })
+}
+
 pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
+    let had = card.bytes();
+    match tried(card, job) {
+        // What was kept from other pictures may be what there was no room beside.
+        Err(_) if had > 0 && card.well().is_ok() => {
+            card.free();
+            tried(card, job)
+        }
+        done => done,
+    }
+}
+
+fn tried(card: &mut Card, job: &Job) -> Result<Done, String> {
     let (shot, eye) = (job.shot, job.eye);
     let [w, h] = shot.size;
     if w == 0 || h == 0 {
         return Err("it is a picture of no size".into());
     }
     let most = shot.samples.clamp(1, MOST);
-    let budget = card.budget();
+    let budget = card.budget().min(job.most.unwrap_or(u64::MAX));
+    // What another program took meanwhile is not to be had by what is kept here.
+    if card.bytes() > budget {
+        card.free();
+    }
     card.store.next(budget * 3 / 5);
-    let on_card = load(card, job)?;
+    let mut on_card = load(card, job)?;
     let mut s = Setup {
         size: [w, h], seed: shot.seed, depth: shot.rules.depth, at: eye.at, flat: eye.flat as u32, right: eye.right, lens: eye.lens, up: eye.up, focus: eye.focus, back: eye.back, clamp: shot.rules.clamp,
         sees: eye.half, off: eye.off, behind: shot.rules.behind, exposure: shot.exposure, samples: most, noise: shot.noise, ..on_card.setup
@@ -147,10 +239,14 @@ pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
             s.flags |= bit;
         }
     }
+    if let Some(g) = &eye.goes {
+        s.flags |= on::MOVES | on::EYE_GOES;
+        (s.about, s.spin, s.shift, s.pan_x, s.pan_y) = (g.about, g.spin, g.shift, g.pan[0], g.pan[1]);
+    }
     let mut patches = if job.pool.is_some() { PATCHES } else { 1 };
     loop {
-        match drawn(card, job, &on_card, s, budget, patches)? {
-            Some((film, bytes)) => return Ok(Done { film, notes: on_card.notes, moves: false, bytes }),
+        match drawn(card, job, &mut on_card, s, budget, patches)? {
+            Some(d) => return Ok(Done { notes: on_card.notes, ..d }),
             // The pool's light did not find room: with more of it, and from the beginning, so that it is the same each time.
             None if patches < MOST_PATCHES => patches *= 8,
             None => return Err("its light is on more patches than there is room for".into()),
@@ -158,11 +254,12 @@ pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
     }
 }
 
-fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup, budget: u64, patches: u32) -> Result<Option<(Film, usize)>, String> {
+fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: Setup, budget: u64, patches: u32) -> Result<Option<Done>, String> {
     let shot = job.shot;
     let [w, h] = shot.size;
+    let limits = card.device.limits();
     // As many rows at once as there is room for, and the rows round them that the cleaning needs.
-    let left = budget.saturating_sub(card.store.bytes() + patches as u64 * 48).min(card.device.limits().max_storage_buffer_binding_size / SUM * PIXEL);
+    let left = budget.saturating_sub(card.store.bytes() + patches as u64 * 48 + on_card.air.places * 16 + on_card.going.bytes()).min(limits.max_storage_buffer_binding_size / SUM * PIXEL);
     let out = if job.glow { 48 } else { 32 };
     let room = left / ((PIXEL + 2 * out) * w as u64);
     let margin = if shot.clean { MARGIN } else { 0 };
@@ -176,9 +273,15 @@ fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup
     let high = if rows == h { h } else { (rows + 2 * margin).min(h) };
     let px = w as u64 * high as u64;
     let across = w.div_ceil(TILE);
-    let (sums, wants, list) = (card.room("sums", px * SUM), card.room("wants", px * 4), card.room("list", px * 4));
+    let (sums, wants, list) = (card.room("sums", px * SUM), card.room("wants", px * 4), card.room("list", px * 8));
     let tiles = card.room("tiles", across as u64 * high.div_ceil(TILE) as u64 * 16);
     let (pool_sums, pool_table, counts) = (card.room("pool sums", patches as u64 * 32), card.room("pool", patches as u64 * 16), card.room("counts", 32));
+    let rooms = card.room("rooms", on_card.air.places * 16);
+    let many = on_card.going.boxes();
+    if many * BOX > limits.max_storage_buffer_binding_size.min(u32::MAX as u64) {
+        return Err(format!("{many} boxes of what goes about are more than a list holds"));
+    }
+    let boxes = card.room("boxes", many * BOX);
     let clean: Vec<wgpu::Buffer> = ["ways", "unsure", "tint", "tint2", "light", "light2", "dim", "dim2"].iter().map(|n| card.room(n, if shot.clean { px * 16 } else { 16 })).collect();
     let told = card.room("told", px * out);
     if let Some((mid, reach)) = job.pool {
@@ -200,8 +303,10 @@ fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup
         }
         card.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &entries })
     };
-    let scene = group(&card.pipes.scene, &[&setup, &card.store.heap, &on_card.insts, &on_card.geos, &on_card.mats, &on_card.lamps], Some(&on_card.tlas));
-    let film = group(&card.pipes.film, &[&sums, &wants, &list, &tiles, &pool_sums, &pool_table, &counts], None);
+    let scene = group(&card.pipes.scene, &[&setup, &card.store.heap, &on_card.insts, &on_card.geos, &on_card.mats, &on_card.lamps, &on_card.air.about], Some(&on_card.tlas));
+    let films = [sums.clone(), wants, list, tiles.clone(), pool_sums.clone(), pool_table.clone(), counts.clone()];
+    let film = lists(card, &films, &rooms);
+    let boxes = (!on_card.going.all.is_empty()).then(|| { let g = lists(card, &films, &boxes); (boxes, g) });
     let [ways, unsure, tint, tint2, light, light2, dim, dim2] = &clean[..] else { return Err("eight are made above".into()) };
     let cleans = [
         group(&card.pipes.cleans, &[&sums, ways, unsure, tint, tint2, light, light2, dim, dim2, &told], None),
@@ -209,8 +314,26 @@ fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup
         group(&card.pipes.cleans, &[&sums, ways, unsure, tint, tint2, light2, light, dim2, dim, &told], None),
     ];
     let bytes = card.bytes() as usize;
-    let mut run = Run { card, scene, film, cleans, counts, flying: VecDeque::new(), last: Instant::now() };
+    let with = With { air: !job.air.is_empty(), going: !on_card.going.all.is_empty() };
+    let mut needs = vec![Pipe::Paths, Pipe::Wanting, Pipe::Telling, Pipe::Out];
+    for (yes, some) in [
+        (job.pool.is_some(), &[Pipe::Scouts, Pipe::Kept][..]), (shot.clean, &[Pipe::Resolve, Pipe::Settle, Pipe::Ready, Pipe::Over, Pipe::Spread, Pipe::Near, Pipe::Level]),
+        (with.air, &[Pipe::MistAround, Pipe::MistOn, Pipe::MistEye, Pipe::MistDown, Pipe::MistEven]), (with.going, &[Pipe::GoesBoxes]), (!job.motes.is_empty(), &[Pipe::Motes]), (job.relief.is_some(), &[Pipe::Relief]),
+    ] {
+        needs.extend(some.iter().filter(|_| yes));
+    }
+    card.pipes.ready(&needs, with);
+    let mut run = Run { card, scene, film, films, cleans, counts, with, flying: VecDeque::new(), last: Instant::now() };
 
+    if let Some(b) = &boxes {
+        on_card.going.grow(&mut run, &mut on_card.tlas, on_card.still, &s, b)?;
+    }
+    let mut dark = s;
+    dark.flags &= !on::POOL;
+    run.card.queue.write_buffer(&setup, 0, bytemuck::bytes_of(&dark));
+    let lit = on_card.air.light(&mut run, &rooms)?;
+    s.flags |= lit;
+    run.card.queue.write_buffer(&setup, 0, bytemuck::bytes_of(&s));
     if job.pool.is_some() {
         let mut enc = run.card.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&pool_sums, 0, None);
@@ -221,11 +344,11 @@ fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup
         for round in [1, 1, 2, 4, 8] {
             run.uncount();
             // About five paths each: one that looks, and from each place it tells of another.
-            run.follow(blocks * round, 5, [1, done, blocks * round], None)?;
+            run.follow(Pipe::Scouts, blocks * round, 5, [0, done, blocks * round], None)?;
             done += round;
             for first in (0..patches).step_by(1 << 21) {
                 let sent = run.send(Pipe::Kept, None, [first, 0, 0, 0], [(patches - first).min(1 << 21).div_ceil(64), 1, 1])?;
-                run.flying.push_back((sent, 0., Instant::now()));
+                run.flying.push_back((sent, Pipe::Kept, 0., Instant::now()));
             }
             let c = run.counted()?;
             if c[4] > 0 || c[5] > patches / 2 {
@@ -259,13 +382,15 @@ fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup
             if c[0] == 0 {
                 break;
             }
-            for _ in 0..c[2].div_ceil(RUN) {
-                if !run.follow(c[0], RUN.min(c[2]), [0, 0, RUN], until.filter(|_| !first))? {
+            let (mut many, mut half) = (c[0], 0);
+            while many > 0 {
+                run.uncount();
+                if !run.pass(many, half, until.filter(|_| !first))? {
                     late = true;
                     break 'more;
                 }
+                (many, half) = (run.counted()?[3], 1 - half);
             }
-            run.landed()?;
             first = false;
             run.uncount();
             run.rows(Pipe::Wanting, None, 1, size, TILE)?;
@@ -310,6 +435,9 @@ fn drawn(card: &mut Card, job: &Job, on_card: &super::load::Loaded, mut s: Setup
         }
         from = to;
     }
+    let motes = asks::motes(&mut run, job)?;
+    let relief = job.relief.map(|span| asks::relief(&mut run, s.size, span)).transpose()?;
     run.card.well()?;
-    Ok(Some((Film::made([w as usize, h as usize], made.0, made.1, made.2, made.3, made.4, all, top, worst, late, shot), bytes)))
+    let film = Film::made([w as usize, h as usize], made.0, made.1, made.2, made.3, made.4, all, top, worst, late, shot);
+    Ok(Some(Done { film, notes: Vec::new(), moves: !on_card.going.all.is_empty(), bytes, motes, relief }))
 }

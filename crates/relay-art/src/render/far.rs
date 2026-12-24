@@ -31,11 +31,34 @@ struct Mist<'a> {
     level: f32,
     billows: f32,
     stir: Stir,
+    /// Spray and mist that hang at a place: where, how far round, how much.
+    spray: &'a [(V3, f32, f32)],
 }
 
 impl Mist<'_> {
     /// What a metre of it stops at a place.
     fn at(&self, p: V3) -> f32 {
+        self.low(p) + self.spray(p)
+    }
+
+    fn spray(&self, p: V3) -> f32 {
+        let mut sum = 0.;
+        for (c, r, much) in self.spray {
+            let d = sub(p, *c);
+            // It rises: higher than it goes down, and thinner there.
+            let e = [d[0], d[1], if d[2] > 0. { d[2] * 0.8 } else { d[2] * 1.6 }];
+            let q = dot(e, e) / (r * r);
+            if q >= 1. { continue }
+            let k = 3.4 / r;
+            let a = self.stir.at([p[0] * k, p[1] * k, p[2] * k * 0.8]);
+            let b = self.stir.at([p[0] * k * 2.6 + a[0] * 0.5, p[1] * k * 2.6 + 4.1, p[2] * k * 2.2]);
+            let t = ((1. - q) * (1. - q) + 0.42 * a[2] + 0.28 * b[0] - 0.12).max(0.) * (1. - q);
+            sum += much * t * 1.6 / r;
+        }
+        sum
+    }
+
+    fn low(&self, p: V3) -> f32 {
         if self.ask.mist <= 0. { return 0. }
         let up = p[2] - self.level;
         if up > self.ask.mist * 6. { return 0. }
@@ -59,12 +82,12 @@ impl Mist<'_> {
 impl Far {
     #[allow(clippy::too_many_arguments)]
     /// `low` the lowest ground there is, `near` and `far` how far off the first and the last thing is.
-    pub fn new(scene: &Scene, w: &Weather, ask: &AirAsk, eye: &Eye, size: [u32; 2], low: f32, [near, far]: [f32; 2], fine: f32) -> Far {
+    pub fn new(scene: &Scene, w: &Weather, ask: &AirAsk, eye: &Eye, size: [u32; 2], low: f32, [near, far]: [f32; 2], fine: f32, spray: &[(V3, f32, f32)]) -> Far {
         let across = ((size[0].min(1920) as f32 / 9.) * fine).clamp(24., 214.) as usize;
         let n = [across, (across as f32 * size[1] as f32 / size[0] as f32).ceil().clamp(12., 214.) as usize, (84. * fine).max(30.) as usize];
         let far = far.max(10.);
         let near = near.clamp(far * 1e-3, far * 0.2);
-        let mist = Mist { ask, level: ask.level.unwrap_or(low), billows: ask.billows.unwrap_or(ask.mist.max(4.) * 5.), stir: Stir::new(w.ask.seed ^ 0x6d69_7374) };
+        let mist = Mist { ask, level: ask.level.unwrap_or(low), billows: ask.billows.unwrap_or(ask.mist.max(4.) * 5.), stir: Stir::new(w.ask.seed ^ 0x6d69_7374), spray };
         let mut f = Far { eye: eye.clone(), n, near, far, all: Vec::new(), mist: Vec::new() };
         let clean = 1. / ask.far;
         let tint = ask.color.unwrap_or([1.; 3]);

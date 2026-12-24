@@ -139,11 +139,12 @@ const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", 
 pub struct Sources<'a> {
     /// One of the worktree, by its path.
     pub picture: &'a dyn Fn(&str) -> Res<Arc<Picture>>,
-    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], and its side in metres.
+    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], its side in metres,
+    /// and the fine tiles over it.
     pub tile: &'a dyn Fn(&str) -> Res<Tiled>,
 }
 
-pub type Tiled = ([Option<Arc<Picture>>; 4], f32);
+pub type Tiled = ([Option<Arc<Picture>>; 4], f32, Option<Arc<crate::tex::grain::Laid>>);
 
 impl MatAsk {
     fn read(v: &Value, what: &str) -> Res<MatAsk> {
@@ -230,12 +231,13 @@ impl MatAsk {
         let scale = self.uvscale.unwrap_or(1.);
         if let Some(t) = &self.tile {
             // What is said goes over it: a colour or a roughness of one's own, on its bumps.
-            let ([color, normal, orm, emit], metres) = (from.tile)(t)?;
+            let ([color, normal, orm, emit], metres, grain) = (from.tile)(t)?;
             let lay = |p: Option<Arc<Picture>>| p.map(|p| Laid::plain(p, scale / metres.max(1e-6)));
             if !new_look {
                 (o.color_map, o.color) = (lay(color), [1.; 3]);
             }
             o.normal_map = lay(normal).map(|l| (l, 1.));
+            o.grain = grain.map(|g| (g, scale / metres.max(1e-6)));
             if self.rough.is_none() && self.metal.is_none() && self.like.is_none() {
                 (o.orm_map, o.rough, o.metal) = (lay(orm), 1., 1.);
             }
@@ -410,6 +412,8 @@ pub struct Ask {
     pub env: Option<WorldAsk>,
     /// A sky with weather, in place of all three.
     pub sky: Option<super::sky::SkyAsk>,
+    /// Spray and mist that hang in the place looked at: where, how far round, how much.
+    pub spray: Vec<([f32; 3], f32, f32)>,
     pub camera: View,
     pub size: [u32; 2],
     /// The picture that is asked for a part of, in pixels, and where the part is in it; all of it when not said.
@@ -708,7 +712,7 @@ impl Ask {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
         Ok(Ask {
-            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
+            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,

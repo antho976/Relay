@@ -202,6 +202,10 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   time as a height and a tint when the figure is painted. So they cost no triangle, an edit of one makes
   no body again, and without `texture()` there is nothing to see. Finer than a pixel they fade and do
   not shimmer.
+- **Blood, wet and dirt.** `stain()` lays drops, blots, runs, smears, mud, grime, dust, sweat or the
+  greys of the dead over whatever is outermost at a place, skin or cloth (`src/hide/stain.rs`). Drops
+  fly one way or out from the middle, each run is walked down over the surface to a bead, dried ones go
+  brown and flake at the rim. Coats of the picture, so no triangle and no second material.
 - **Mouths, eyes and horns anywhere.** `maw()`, `eye()` and `horn()` work on the finished skin of any
   figure (`src/rig/graft/`): it is made finer there, cut along a line, and the lip, gums and throat are
   sewn on ring by ring, so skin and throat are one closed surface with one set of weights. A maw is as
@@ -575,6 +579,42 @@ has the first set in `texture`, the others in `texture.sets`.
 The layout and the baked data are kept in memory by content (300 MB at most), so a new colour only paints
 (the 2K chest: 0.55 to 0.68 s in place of 1.2 to 1.5 s).
 
+### What a stuff does by itself
+
+A pattern alone reads as a pattern. Four things in the paint are there so that a stuff behaves as it does:
+
+- **Courses** (`courses.rs`). `bricks` and `brick` lie in level rows by the asset's own height, so parts of a wall go on into each other. A
+  box turns its corners half a brick on, with whole or half bricks at each; something round about an upright axis (a tower, a well, a dome) gets a
+  whole number of bricks a ring, as wide as the ring asks. Which it is, is told from the way its sides face. A flat top is laid in rows, or in rings on a round part. On a
+  `tex.tile` they lie as before.
+- **Veins** (`noise::veins`). Slanting sheets that wander, swell and end, two lots of them a fifth of a right angle apart, so that one
+  runs into the other. Ridged noise, which marble had before, closes into loops.
+- **Level coats** (`tex.layer(level=.014)`). The painted height under such a coat is brought to the mean of what is so far round it, by its mask, and no
+  shade is left in the hollows it fills. `damp=` uses it for water on any ready material: a soak that darkens what takes water in, a film that gathers in
+  hollows, where rain lies and in runs down the sides, and drops between.
+- **Threads follow the part**, not the way a piece was packed: the fine tile of cloth, leather and brushed metal runs along the part's long way on
+  every piece, and along another of its ways on a cap that the long one comes out of.
+
+### The last millimetre
+
+A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
+drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
+
+- **48 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+  when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
+  as much over its middle as under it. All models share them. All 48 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+- **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
+  runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
+  polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
+  however they were packed; ends sawn across get `endgrain`.
+- **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.
+- `grain=False` (or 0 to 3) on `a.texture`, and `tex.layer(grain="oak")` for a coat of one's own. Weaves, knit, pebbles and pores that a tile draws are not
+  painted as well; with `grain=False` they are, as before.
+- **In the file** it is `extras.relay_grain` of the material (`texture`, `metres`, `strength`, `library`) and a picture that no other slot names, so other tools pass
+  it by. Beside a model it is `T_<Asset>_Grain.png` with the same words in the PNG itself (a text named `relay_grain`). Godot gets none yet.
+- `relay-art grain <dir>` writes the library for an engine: one `.dds` array with its smaller copies and `grain.json`, which names the tiles and their sizes.
+  `LIBRARY` goes up whenever a tile is drawn otherwise, and a game with older ones is then given the new.
+
 Checks (limits in `art.toml`: `texels`, `texture_max`, `texture_mb`): `uv_overlap`, `uv_outside`,
 `uv_stretch`, `unpainted`, `texels`, `texture_size`, `texture_memory`, `black`, `white`, `bake_miss`. A `.glb`
 from elsewhere gets the ones on size and memory. Godot 4.7 (headless import) and Blender 5.2 (a render of the
@@ -729,8 +769,10 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Samples go where the noise is,** pixel by pixel: 16 everywhere, then more for each as its neighbours'
   noise says, up to `samples`. Most of a picture ends at 16 to 30, its edges and glass at the most.
 - **Cleaning:** colour is divided out, five passes blend what is alike in colour, slant and clearness
-  and no brighter than noise explains, and colour goes back in, so textures stay sharp. `denoise=False`
-  turns it off.
+  and no brighter than noise explains, and colour goes back in, so textures stay sharp. What light owes to scratches, pores and
+  threads is taken off before and put back after: how it goes with their lean and dullness is found from the sixty pixels around at once
+  (a line through them, as in Bitterli 2016). Brushed steel at 96 samples keeps .61 of its lines that way, and .32 without.
+  `denoise=False` turns it all off.
 - **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
   colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
   the shadow, faded out before the edge of the picture.
@@ -773,15 +815,18 @@ the RX 6000), it draws the picture and the processor is left alone (`src/render/
 the same picture: the shader is the processor's tracer over again, with the same numbers drawn in the same order, and a test
 holds the two to each other for each material and light. `drawn_by` in the answer says who drew it.
 
-- **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has haze, fog or
-  smoke`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not know
-  yet: haze, fog, smoke and fire, motion blur, motes, `relief`.
+- **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
+  clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
+  know: more than 8 smokes, 8 layers of haze or 65,535 things.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
   sends nothing but the camera and the lights.
+- **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
+  the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
+  they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
 
 ## Atmosphere
@@ -850,6 +895,23 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
   joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
   which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
+- **Trees from words** (`world/tree.rs`). Every kind is the same growth (places that want light, each joined to the nearest wood)
+  with other numbers; `crown=` says where those places are and `leaf=` what hangs on them. A flat crown gets a few great limbs first, or
+  it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
+- **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
+  vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
+- **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
+  heights after they are at their full fineness, and `world.water(land)` makes the top from the same lines, so the two meet. A stream
+  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep. What falls down a rock is
+  threads marched down its skin, thrown off where it juts, and three sheets drawn over them. UVs are metres, v along the flow (seconds
+  times 6 where it falls, so that a panner speeds up on its way down).
+- **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
+  (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
+  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
+  `COLOR_0` over the colour.
+- **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
+- A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
+
 ## Effects
 
 `relay-art spec effects` lists it all. An effect with a shape is one line of a recipe, or said on the spot in a render:
