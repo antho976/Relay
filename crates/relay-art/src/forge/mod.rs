@@ -11,6 +11,7 @@ pub mod hat;
 pub mod helm;
 pub mod horned;
 pub mod join;
+pub mod lamp;
 pub mod lash;
 pub mod light;
 pub mod loft;
@@ -39,6 +40,7 @@ pub enum Thing {
     Wing(horned::Wing),
     Charm(charm::Charm),
     Wood(Box<wood::Wood>),
+    Chimney(lamp::Chimney),
 }
 
 /// The part of it that is of one stuff.
@@ -61,6 +63,7 @@ impl Thing {
             Thing::Carry(c) => c.mats().iter().copied().zip(c.parts()).collect(),
             Thing::Strap(s) => s.mats().iter().copied().zip(s.parts()).collect(),
             Thing::Charm(c) => c.mats().iter().copied().zip(c.parts()).collect(),
+            Thing::Chimney(c) => lamp::MATS.into_iter().zip(c.parts()).collect(),
             Thing::Gauge(g) => g.mats().iter().copied().zip(g.parts()).collect(),
             Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
             Thing::Scabbard(s) => {
@@ -78,9 +81,9 @@ impl Thing {
     pub fn mats(&self) -> Vec<(u8, &'static str)> {
         if let Thing::Wood(w) = self { return w.mats() }
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Wood(_) => &[], Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(s) => s.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Wood(_) => &[], Thing::Chimney(_) => &lamp::MATS, Thing::Fitting(_) => &["Iron", "Brass"], Thing::Blade(_) | Thing::Wing(_) => &horned::MATS[..1], Thing::Cluster(c) => c.mats(), Thing::Charm(c) => c.mats(), Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Strap(s) => s.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
-            Thing::Wood(_) | Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) => true,
+            Thing::Wood(_) | Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Blade(_) | Thing::Wing(_) | Thing::Cluster(_) | Thing::Charm(_) | Thing::Chimney(_) => true,
             Thing::Strap(s) => match n { "Brass" | "Steel" => s.ends == "rivets" || s.buckle.is_some(), "Thread" => s.sewn || s.ends == "loops", _ => true },
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },

@@ -29,6 +29,8 @@ forge.keyhole(wide)   (all fittings: Iron, and Brass for pins and trim) a shield
 forge.dial(r, name, scale=(0, 100, 10), reads=63)   strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270
 forge.knob(kind, r, name, scale=(0, 10, 1), reads=3)   fluted knurled pointer wing; its scale and name printed on the panel, clear of it (Knob White)
 forge.switch(name, up=True)   a toggle (Steel White)      dials, knobs and switches look to -Y from a panel at y=0
+forge.chimney("onion", r=.055, high=.13)   a lamp's glass (tube globe), its lips beads, in a gallery at z=0 with springs that lean on it and a ring over it
+  (Glass Brass)   prongs=4   cap=False without the ring   thick= m
 forge.nameplate(text, wide=.08)   a maker's plate, "\n" between its lines: printed clear of its rivets, no wear over what is to be read (Brass Ink)
 forge.strap(pts, wide=.03, ends="loops")   along a line of points (path.spline(..)): its ends folded round the rings whose middles the line ends in
   (ring=.0025 their thickness) and sewn, or ends="rivets" plain; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)

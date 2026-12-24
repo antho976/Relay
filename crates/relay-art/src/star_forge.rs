@@ -5,6 +5,7 @@ use crate::forge::carry::{self, Carry};
 use crate::forge::fasten::{self, Fasten};
 use crate::forge::fit::{self, Fitting};
 use crate::forge::gauge::{self, Gauge, Scale};
+use crate::forge::lamp::{self, Chimney};
 use crate::forge::lash::{self, Lash};
 use crate::forge::tie::{self, Line, Tie};
 use crate::forge::wood::{self, Wood};
@@ -181,6 +182,17 @@ pub fn forges(builder: &mut GlobalsBuilder) {
             wide, deep, tall, thick, rows, rise: within(&b, "rise", deep * 0.30, deep * 0.12, deep * 0.5)?, lid, bands, lock: one_of(&b, "lock", "padlock", wood::LOCKS)?, handles: b.bool("handles", true)?, open: within(&b, "open", 0., 0., 180.)?,
             only: one_of(&b, "only", "all", wood::PARTS)?, worn: within(&b, "worn", 0.45, 0., 1.)?, broken: within(&b, "broken", 0., 0., 1.)?, head: one_of(&b, "head", "rose", fit::HEADS)?, seed: b.uint("seed", 1, 0)?,
         }))))
+    }
+
+    /// A lamp's glass and what holds it, a kit of Glass and Brass: "onion" (a storm lantern's), "tube" (an oil lamp's) or "globe". `r`: its widest, `high`: from lip to lip. It stands at z=0 in a gallery whose `prongs` lean on it, a ring round its upper end (`cap=False`: none).
+    fn chimney<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("chimney", &["kind", "r", "high", "thick", "prongs", "cap"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "onion", lamp::KINDS)?;
+        let r = within(&b, "r", 0.055, 0.01, 0.5)?;
+        let high = within(&b, "high", r * match kind.as_str() { "tube" => 4.6, "globe" => 1.7, _ => 2.4 }, r * 0.8, r * 12.)?;
+        let prongs = b.uint("prongs", 4, 0)?;
+        if prongs > 12 { anyhow::bail!("{} is how many springs lean on the glass, at most 12, not {prongs}", b.what("prongs")) }
+        Ok(kit(Thing::Chimney(Chimney { thick: within(&b, "thick", (r * 0.03).clamp(0.0012, 0.004), 0.0006, r * 0.12)?, r, high, kind, prongs, cap: b.bool("cap", true)? })))
     }
 
     /// A hinge that turns on a pin, a kit of Iron and Brass (the pin): "strap" (a long tapered leaf with a spade end), "butt" (two plain leaves) or "leaf" (two pointed). The pin runs along X through z = 0; it lies on a wall that looks to -Y, the long leaf up, turned out by `open` degrees.

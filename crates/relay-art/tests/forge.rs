@@ -752,3 +752,28 @@ fn mail_ends_in_rings() {
     let (low, sheet) = (rings.iter().map(|p| p[2]).fold(f32::MAX, f32::min), at.iter().map(|p| p[2]).fold(f32::MAX, f32::min));
     assert!((low - sheet).abs() < 1e-6, "the lowest of it is a ring");
 }
+
+/// A lamp's glass is blown: a wall with an inner side, its lips beads and not cuts; its gallery's springs lean on it and none goes through.
+#[test]
+fn a_lamps_glass_stands_in_its_gallery() {
+    for kind in ["onion", "tube", "globe"] {
+        let b = Engine::default().build("t.star", &format!("a = Asset('P')\na.add(forge.chimney('{kind}', r=.05))\na.done('mesh')"), &[]).unwrap_or_else(|e| panic!("{e}")).1[0].built.clone();
+        let m = &b.finished.mesh;
+        let r = m.report();
+        assert_eq!((r.flipped_edges, r.non_manifold_edges, r.inside_out_shells), (0, 0, 0), "{kind}");
+        let mats = m.u32s("mat").unwrap();
+        let tris = |glass: bool| -> Vec<[V3; 3]> { m.tris().enumerate().filter(|(f, _)| (mats[*f] == 0) == glass).map(|(_, t)| t.map(|v| m.positions[v as usize])).collect() };
+        let (glass, brass) = (tris(true), tris(false));
+        assert!(!glass.is_empty() && !brass.is_empty(), "{kind}");
+        let tree = relay_mesh::bvh::Bvh::new(glass);
+        // From the axis outward the glass is met twice, a wall's thickness apart.
+        let first = tree.ray([0., 0., 0.05], [0.8, 0.6, 0.], 1.).unwrap_or_else(|| panic!("{kind} has no wall"));
+        let second = tree.ray([(first.t + 1e-4) * 0.8, (first.t + 1e-4) * 0.6, 0.05], [0.8, 0.6, 0.], 1.).unwrap_or_else(|| panic!("{kind} is a sheet"));
+        assert!((0.001..0.004).contains(&second.t), "{kind}: its wall is {} m", second.t);
+        // Each spring touches it, from outside.
+        let near = brass.iter().flatten().filter(|p| p[2] > 0.02 && p[2] < 0.06).map(|p| tree.nearest(*p, 0.02).map_or(1., |h| h.0)).fold(1f32, f32::min);
+        assert!(near < 0.0008, "{kind}: the springs stay {near} m off");
+    }
+    let e = fault("a.add(forge.chimney('onoin'))");
+    assert!(e.contains("onion"), "{e}");
+}
