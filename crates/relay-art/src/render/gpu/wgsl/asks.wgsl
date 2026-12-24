@@ -14,6 +14,11 @@ fn motes(@builtin(global_invocation_id) id: vec3u) {
     let to = rooms[i * 4u + 3u];
     let which = bitcast<u32>(from_.w);
     let seed = bitcast<u32>(way.w);
+    // One that flies and is no light: as much as gets there and goes on to the eye.
+    if to.w == 2. {
+        rooms[C.most * 4u + i] = vec4f(floating(at.xyz, vec4f(to.xyz, 1.), 0.4, seed, 24u), 1.);
+        return;
+    }
     r = sampler_at(which, 77u, seed, 0u);
     let m = met(from_.xyz, way.xyz, FAR, EYES, 0u);
     var hidden = m.ok && m.t < at.w;

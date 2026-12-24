@@ -6,7 +6,7 @@
 //! What burns at some height left the wick a little earlier: its axis goes by where the wick was then, so a flame that
 //! is carried trails behind and one in wind leans.
 
-use super::glow::{heat, Ball, Glow, Line, Pass};
+use super::glow::{heat, Ball, Glow, Line, Own, Pass};
 use super::noise::{luck, step, Noise};
 use super::Now;
 use rayon::prelude::*;
@@ -54,11 +54,11 @@ pub fn climbs(size: f32) -> f32 {
 
 /// Something that burns: how deep in it a place is (1 in its middle, 0 at its edge, less outside), how far up, and
 /// how much of a thread of fire there is.
-type Deep = [f32; 3];
+pub type Deep = [f32; 3];
 
 /// Its axis, by height: how far aside of the wick.
-#[derive(Clone)]
-struct Axis([V3; 33]);
+#[derive(Debug, Clone)]
+pub struct Axis(pub [V3; 33]);
 
 impl Axis {
     fn of(n: &Now, k: usize) -> Axis {
@@ -117,11 +117,34 @@ struct Tongue {
 }
 
 /// Boxes with how deep and how far up it is in each, in its own height, from its foot.
-struct Boxes {
-    lo: V3,
-    wide: f32,
-    n: [usize; 3],
-    v: Vec<Deep>,
+pub struct Boxes {
+    pub lo: V3,
+    pub wide: f32,
+    pub n: [usize; 3],
+    pub v: Vec<Deep>,
+}
+
+/// What a flame or its smoke is painted by, for the graphics card (`paint_flame` and `paint_smoke` in wgsl/glow.wgsl).
+#[derive(Clone)]
+pub struct Fire {
+    pub smoke: bool,
+    /// The box of it, its middle and how far round that it goes, in the flame's height from its foot.
+    pub lo: V3,
+    pub hi: V3,
+    pub mid: V3,
+    pub round: f32,
+    /// How much a metre of it gives, or of smoke hides.
+    pub much: f32,
+    pub r: f32,
+    pub blue: V3,
+    pub much_blue: f32,
+    pub axis: Axis,
+    pub boxes: Option<Arc<Boxes>>,
+}
+
+/// What the card is told of one: all but the fire is an orb's.
+fn told(ramp: [V3; 3], fire: Fire) -> Option<Own> {
+    Some(Own { shield: false, ramp, px: 0., wild: 0., rise: 0., rims: 0, by: 1., skins: Vec::new(), noises: Vec::new(), fire: Some(fire), cells: None })
 }
 
 impl Boxes {
@@ -310,6 +333,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
     let much_blue = like.blue;
     let glows = lights(boxes.as_deref(), axis, |p| add(foot, mul(p, h)));
     let (own, held) = (axis.clone(), boxes.clone());
+    let made_of = told(ramp, Fire { smoke: false, lo, hi, mid, round, much: gain, r, blue, much_blue, axis: axis.clone(), boxes: boxes.clone() });
     let paint = move |p: &Pass| -> [f32; 4] {
         let o = add(mul(p.o, round), mid);
         let (mut t0, mut t1) = (0f32, p.far * round);
@@ -346,7 +370,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: None, glows }, foot)
+    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows }, foot)
 }
 
 pub fn flame(n: &Now) -> Glow {
@@ -414,10 +438,11 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
             *out = [thick / (1. + if still { 3. } else { 1.2 } * gone), z, 0.];
         }
     });
-    let b = Boxes { lo, wide, n: n3, v };
+    let b = Arc::new(Boxes { lo, wide, n: n3, v });
     let mid = mul(add(lo, hi), 0.5);
     let round = len(sub(hi, mid));
     let (much, warm) = (a.smoke * if still { 9. } else { 5. / (like.slim + like.base) }, a.ramp[1]);
+    let made_of = told(a.ramp, Fire { smoke: true, lo, hi, mid, round, much, r: 0., blue: [0.; 3], much_blue: 0., axis: axis.clone(), boxes: Some(b.clone()) });
     let paint = move |p: &Pass| -> [f32; 4] {
         let o = add(mul(p.o, round), mid);
         let (mut t0, mut t1) = (0f32, p.far * round);
@@ -443,7 +468,7 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: None, glows: vec![] }
+    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows: vec![] }
 }
 
 /// What it throws up: bits that glow, sway and go out.
