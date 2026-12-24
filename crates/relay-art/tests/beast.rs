@@ -104,6 +104,19 @@ fn every_kind_moves() {
     }
 }
 
+/// At a gallop a paw is down for a few hundredths of a second: its heel comes up all through that, no quicker than an ankle turns.
+#[test]
+fn a_hind_paw_pushes_as_long_as_it_is_down() {
+    let f = made("f = Figure('SK_A')\nf.beast('bear', tris=6000)\nf.clip('Gallop', loop=True, fps=60).walk(6)\n").remove(0);
+    let c = f.clip("Gallop").unwrap();
+    for side in ["ball_l", "ball_r"] {
+        let j = f.joint(side).unwrap();
+        let q: Vec<f32> = c.frames.windows(2).map(|w| 2. * w[0][j].r.iter().zip(w[1][j].r).map(|(a, b)| a * b).sum::<f32>().abs().min(1.).acos().to_degrees()).collect();
+        let most = q.iter().copied().fold(0f32, f32::max);
+        assert!(most * 60. < 480., "{side} turns {:.0} degrees a second: {q:.0?}", most * 60.);
+    }
+}
+
 /// On two legs it stands on its toes, is over its feet as it stands on one, and comes down on both from a leap.
 #[test]
 fn two_legs_and_a_tail_balance() {

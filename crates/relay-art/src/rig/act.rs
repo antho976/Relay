@@ -1058,7 +1058,9 @@ impl Steps {
             }
         }
         let p = super::stride::pace(w.speed, long);
-        let (strike, push) = if person { super::stride::tips(p, run) } else { (0., 20.) };
+        // A beast at a gallop is on a foot for a moment only: its heel comes up all through it, and as far as an ankle turns in that.
+        let quick = 190. * cycle * stand;
+        let (strike, push) = if person { super::stride::tips(p, run) } else { (0., quick.min(20.)) };
         let way = super::gaits::Way::new(w.way);
         // Sideways a foot is put down nearly flat, and what sneaks comes down on its toes.
         let flat = 1. - 0.65 * (way.feet as f64).to_radians().sin().abs();
@@ -1071,6 +1073,7 @@ impl Steps {
         let ahead = person && way.is_ahead();
         // Up a steep hill an ankle is soon bent as far as it goes, and the heel comes up.
         let heel = if person && run { 0.55 - 0.2 * super::stride::fast(p) } else if ahead { 0.665 } else { 0.62 } - 0.012 * (g - 6.).clamp(0., 24.);
+        let heel = if person { heel } else { heel.min(1. - push / quick).max(0.) };
         // How much higher than plain it lifts its feet.
         let high = lift / (if run { 0.2 } else { 0.05 } * long);
         let mut airs = Vec::new();
@@ -1088,7 +1091,7 @@ impl Steps {
     /// How far a foot that stands is tipped, `p` of the way through: on the heel, flat, then up over the ball.
     pub fn tip(&self, p: f64, strike: f64, push: f64) -> f64 {
         // Short legs step quick, and an ankle takes its tenth of a second to let the toes down all the same.
-        let down = (0.11 / (self.cycle * self.stand)).clamp(0.16, 0.34);
+        let down = (0.11 / (self.cycle * self.stand)).clamp(0.16, 0.34).min(self.heel);
         if p < down { strike * (1. - ease(p / down)) } else if p > self.heel { { let x = (p - self.heel) / (1. - self.heel); push * if self.off > 0. { x.powf(self.off) } else { ease(x) } } } else { 0. }
     }
 

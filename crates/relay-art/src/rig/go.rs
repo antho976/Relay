@@ -514,7 +514,8 @@ impl Plan<'_> {
                     let p = self.last(k);
                     self.free("hand", k, at(0.3 + 0.05 * k as f64));
                     self.hand(k, at(0.3 + 0.05 * k as f64), [p[0], p[1], p[2]]);
-                    if self.help { self.thigh(k, at(0.85), 1., self.lap()) } else { self.hang(k, at(0.85)) }
+                    // Not before the chest is up off the thighs: there would be no room for a hand.
+                    if self.help { self.thigh(k, at(0.98), 1., self.lap()) } else { self.hang(k, at(0.85)) }
                 }
                 self.hip(at(0.42), self.over(24.));
                 self.feet_to(false, at(0.5), at(0.9));
