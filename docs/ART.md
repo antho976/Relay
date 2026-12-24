@@ -16,7 +16,7 @@ relay-solid, the drawing the v5 window already uses.
 | Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
-| Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
+| Finishing | `finish.rs`, `round.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
@@ -600,9 +600,9 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
 drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
 
-- **48 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+- **49 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
   when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
-  as much over its middle as under it. All models share them. All 48 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+  as much over its middle as under it. All models share them. All 49 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
 - **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
@@ -712,7 +712,7 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
-- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 48 fine tiles for the whole game, made the first time a painted
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 49 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
   `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 16.1 MB, a 2K set's picture 1 MB; the

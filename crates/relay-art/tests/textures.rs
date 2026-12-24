@@ -523,3 +523,43 @@ fn a_set_that_cannot_be_is_said() {
     let b = built("a = Asset('SM_T')\na.box((1, 1, 1), mat='Wall')\na.texture(mats={'Wall': 'steel'}, size=64, sets={'Body': 'Wall'}).done()");
     assert_eq!(b.finished.mats, ["M_T_Body"]);
 }
+
+#[test]
+fn a_plate_full_of_holes_is_one_piece() {
+    // Slit from hole to hole to lie flat, both sides of every slit on one another: that is not lying over itself.
+    let b = built("a = Asset('SM_T')\na.add(solid.grille(.098, .088, .0075, .0016, .002, how='round'), 'S')\na.texture({'S': [tex.layer(color='#808080')]}, size=512)\na.done()");
+    let m = &b.finished.mesh;
+    let uv = m.v2s("uv").unwrap();
+    // The triangles of its front, joined over the edges whose two sides lie at one place of the picture.
+    let front: Vec<usize> = (0..m.faces()).filter(|f| m.face_normal(*f)[2] > 0.99).collect();
+    let mut owner: Vec<usize> = (0..front.len()).collect();
+    fn top(o: &[usize], mut x: usize) -> usize { while o[x] != x { x = o[x] } x }
+    let mut seen = std::collections::HashMap::new();
+    for (i, f) in front.iter().enumerate() {
+        for k in 0..3 {
+            let end = |k: usize| { let c = f * 3 + k % 3; (m.corner_verts[c], uv[c].map(|x| (x * 1e5).round() as i32)) };
+            let (a, b) = (end(k), end(k + 1));
+            if let Some(j) = seen.insert((a.min(b), a.max(b)), i) { let (x, y) = (top(&owner, i), top(&owner, j)); owner[x.max(y)] = x.min(y) }
+        }
+    }
+    let pieces = (0..front.len()).filter(|i| owner[*i] == *i).count();
+    assert!(front.len() > 1000 && pieces == 1, "{pieces} pieces of {} triangles", front.len());
+}
+
+#[test]
+fn a_flat_plate_reads_flat_however_thin_its_triangles_are() {
+    // From hole to hole they are a tenth of a pixel high: what is read beside one is read there, not at its far end.
+    let b = built("a = Asset('SM_T')\na.add(solid.grille(.098, .088, .0075, .0016, .002, how='round'), 'S')\na.add(solid.box((.02, .02, .01), at=(.08, 0, .005), bev=.002).dents(.01, .0004), 'S')\na.texture({'S': [tex.layer(color='#808080')]}, size=1024)\na.done()");
+    let m = &b.finished.mesh;
+    let front = |f: usize| m.face_normal(f)[2] > 0.99 && m.face_verts(f).iter().all(|v| m.positions[*v as usize][0] < 0.055);
+    let mut rim: Vec<V3> = (0..m.faces()).filter(|f| front(*f)).flat_map(|f| m.face_verts(f).to_vec()).map(|v| m.positions[v as usize]).collect();
+    rim.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    rim.dedup();
+    let (mut seen, mut lean) = (0, 0);
+    for (p, face, way) in read_normals(&b) {
+        if face[2] < 0.99 || p[0] > 0.055 || rim.iter().any(|r| (r[0] - p[0]).hypot(r[1] - p[1]) < 5e-4) { continue }
+        seen += 1;
+        lean += usize::from(way[2] < 0.99);
+    }
+    assert!(seen > 500 && lean == 0, "{lean} of {seen} lean");
+}

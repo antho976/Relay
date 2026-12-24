@@ -21,6 +21,7 @@ Copies. s.array(n, step, rot, scale)   n a number, or (nx, ny, nz) with step=(dx
   s.rivets(every=.05, r=.006, inset, side="top", how="dome", head=solid)   along the rims of its flat faces: only the rivets
 Paths (lists of points, for tube, sweep, rope, along ..): path.spline(pts) .arc(r, a0, a1) .circle(r) .helix(r, h, turns)
   .hang(a, b, slack=.1) .even(pts, n | every) .round(pts, r) .length(pts) .svg(d, size)
+  What shines wants path.spline(pts, 48, fair=True) and seg=128: a glass, a bottle, a bell. Else its highlights have a corner at each point
 Along a path. solid.sweep(section, path, size, scale, twist, closed)   section: points (x right, y up), or a name: round square
   diamond hexagon half_round blade strap angle channel tee i_beam rail gutter ogee cove ovolo bead crown skirting architrave step; scale and twist: numbers or lambda t:, so a horn is scale=lambda t: 1 - t
   solid.rope(path, r, strands=3, bound=False)   solid.braid(path, r, strands=3)   solid.chain(path, wire, how="oval"|"round"|"square"|"stud")

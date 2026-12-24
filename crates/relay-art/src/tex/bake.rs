@@ -62,7 +62,29 @@ fn shares(uv: &[V2], face: u32, side: f32, x: f32, y: f32) -> V3 {
     [1. - v - w, v, w]
 }
 
-/// The nearest shares that are on the face.
+/// The shares of the place on the face that is nearest to a pixel. (Those of a pixel beside a face as thin as a hair are
+/// large; cut off at 0 they would be a place far along it.)
+fn nearest(uv: &[V2], face: u32, side: f32, x: f32, y: f32) -> V3 {
+    let s = shares(uv, face, side, x, y);
+    if s.iter().all(|x| *x >= 0.) { return s }
+    let f = face as usize * 3;
+    let p = [uv[f], uv[f + 1], uv[f + 2]].map(|u| [u[0] * side, (1. - u[1]) * side]);
+    let mut best = (f32::MAX, [1., 0., 0.]);
+    for k in 0..3 {
+        let j = (k + 1) % 3;
+        let (e, g) = ([p[j][0] - p[k][0], p[j][1] - p[k][1]], [x - p[k][0], y - p[k][1]]);
+        let t = ((e[0] * g[0] + e[1] * g[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-20)).clamp(0., 1.);
+        let far = (e[0] * t - g[0]).powi(2) + (e[1] * t - g[1]).powi(2);
+        if far < best.0 {
+            let mut s = [0.; 3];
+            (s[k], s[j]) = (1. - t, t);
+            best = (far, s);
+        }
+    }
+    best.1
+}
+
+/// Shares cut off at 0, and one again on the whole.
 fn held(s: V3) -> V3 {
     let s = s.map(|x| x.max(0.));
     let l = s[0] + s[1] + s[2];
@@ -168,17 +190,21 @@ impl<'a> Model<'a> {
 
     /// The surface under the pixel at `x`, `y` of a square `side` wide. `on`: never past its face's edge.
     pub fn spot(&self, face: u32, side: usize, x: f32, y: f32, on: bool) -> (Spot, V3) {
-        let s = shares(&self.layout.uv, face, side as f32, x, y);
-        let s = if on { held(s) } else { s.map(|x| x.clamp(-3., 4.)) };
+        let h = nearest(&self.layout.uv, face, side as f32, x, y);
+        // Past the edge the surface goes on as it was, but no further than three times the face.
+        let s = if on { h } else {
+            let s = shares(&self.layout.uv, face, side as f32, x, y);
+            let t = (3. / (0..3).map(|k| (s[k] - h[k]).abs()).fold(0., f32::max).max(1e-12)).min(1.);
+            std::array::from_fn(|k| h[k] + (s[k] - h[k]) * t)
+        };
         let f = face as usize;
         let m = self.mesh;
         let v = m.face_verts(f);
         let blend = |a: V3, b: V3, c: V3| -> V3 { std::array::from_fn(|k| a[k] * s[0] + b[k] * s[1] + c[k] * s[2]) };
         let p = blend(m.positions[v[0] as usize], m.positions[v[1] as usize], m.positions[v[2] as usize]);
-        let n = self.normal.map_or_else(|| m.face_normal(f), |n| { let h = held(s); std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]) });
+        let n = self.normal.map_or_else(|| m.face_normal(f), |n| std::array::from_fn(|k| n[f * 3][k] * h[0] + n[f * 3 + 1][k] * h[1] + n[f * 3 + 2][k] * h[2]));
         let fl = &self.layout.flat;
         let flat = std::array::from_fn(|k| fl[f * 3][k] * s[0] + fl[f * 3 + 1][k] * s[1] + fl[f * 3 + 2][k] * s[2]);
-        let h = held(s);
         let out = std::array::from_fn(|k| self.out[v[0] as usize][k] * h[0] + self.out[v[1] as usize][k] * h[1] + self.out[v[2] as usize][k] * h[2]);
         (Spot { p, n: unit(n), flat, part: self.part.map_or(0, |p| p[f]), mat: self.mat.map_or(0, |p| p[f]) }, unit(out))
     }
@@ -186,12 +212,12 @@ impl<'a> Model<'a> {
     /// The points of the face under a pixel, and its share of each.
     pub fn points(&self, face: u32, side: usize, x: f32, y: f32) -> ([u32; 3], V3) {
         let v = self.mesh.face_verts(face as usize);
-        ([v[0], v[1], v[2]], held(shares(&self.layout.uv, face, side as f32, x, y)))
+        ([v[0], v[1], v[2]], nearest(&self.layout.uv, face, side as f32, x, y))
     }
 
     /// The three ways a normal map is read by at a pixel, as an engine has them: none made one long.
     pub fn frame(&self, face: u32, side: usize, x: f32, y: f32) -> [V3; 3] {
-        let s = held(shares(&self.layout.uv, face, side as f32, x, y));
+        let s = nearest(&self.layout.uv, face, side as f32, x, y);
         let f = face as usize * 3;
         let normal = self.normal;
         let own = |c: usize| normal.map_or_else(|| self.mesh.face_normal(face as usize), |n| n[c]);
