@@ -199,7 +199,8 @@ fn lips_are_an_arch_and_her_cheek_is_full() {
     for masc in [0., 1.] {
         let on = of(masc, 0.);
         let back = on[b.point("Lc5")][1] - on[b.point("Lc0")][1];
-        assert!((0.7..1.2).contains(&back), "the corners of the mouth lie {back} cm behind its middle");
+        // Half of five centimetres on an arch of three goes back 13 mm, and the red stands out before it.
+        assert!((0.7..1.6).contains(&back), "the corners of the mouth lie {back} cm behind its middle");
     }
     let cheek = |on: &[V3]| on[b.point("Ei11")][0] - on[b.point("Ei11")][1];
     let (she, he, thin) = (cheek(&of(0., 0.)), cheek(&of(1., 0.)), cheek(&of(0., 1.)));
@@ -227,6 +228,20 @@ fn a_man_and_a_woman_are_measured_apart() {
     for (what, read, his, hers, by) in list {
         let (m, f) = (10. * read(&he), 9.45 * read(&she));
         assert!((m - his).abs() < by && (f - hers).abs() < by, "{what}: his {m:.1} for {his}, hers {f:.1} for {hers}");
+    }
+}
+
+/// Lips are red that stands out over an edge, not a line; a nose seen from the front is a gull's wings with the septum lowest between them.
+#[test]
+fn lips_have_body_and_a_septum_hangs() {
+    let b = bust::base();
+    for (masc, mm) in [(1., 10.), (0., 9.45)] {
+        let on = bust::head(b, &bust::Like { face: &|_| 0., masc, old: 0., young: 0., heavy: 0., lean: 0. }).on;
+        let p = |n: &str| mul(on[b.point(n)], mm);
+        let (upper, lower) = (p("Le0")[1] - p("Lc0")[1], p("Le10")[1] - p("Lc10")[1]);
+        assert!((2.5..5.5).contains(&upper) && (3.0..8.0).contains(&lower), "masc {masc}: the upper lip {upper} mm out, the lower {lower}");
+        let hangs = p("Nr2")[2] - p("N9m")[2];
+        assert!((5.0..10.0).contains(&hangs), "masc {masc}: the septum {hangs} mm under the wing's rim");
     }
 }
 

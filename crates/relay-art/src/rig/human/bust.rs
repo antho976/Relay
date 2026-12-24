@@ -354,7 +354,9 @@ pub fn head(b: &Base, like: &Like) -> Head {
                 let round = (1. - t * t).max(0.);
                 let line = -7.17;
                 let grow = [0., 0., 0.35, 0.55, 0.48, 0.12][*r as usize] * lips;
-                p[2] += (q[2] - line) * grow * round.sqrt() * if upper { 0.85 } else { 1. };
+                // A woman's lower lip is the fuller.
+                let her = [0., 0., 0.6, 1., 0.9, 0.3][*r as usize] * soft * if upper { -0.07 } else { 0.07 };
+                p[2] += (q[2] - line) * (grow * if upper { 0.85 } else { 1. } + her) * round.sqrt();
                 p[1] -= [0.03, 0.06, 0.15, 0.10, 0.05, 0.02][*r as usize] * lips * round;
             }
         }
