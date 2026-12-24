@@ -7,7 +7,7 @@
 //! swallow turn dark or light with it; words asked for in a colour too faint to read are the agent's.
 use super::edit::Act;
 use super::strip::{Part, typed};
-use relay_bus::design::{Node, NodeKind, NodeOp, css_color, parse_color};
+use relay_bus::design::{Layout, Node, NodeKind, NodeOp, css_color, parse_color};
 use relay_client::design::boxes::contrast_issues;
 use relay_client::design::layout::{Measure, Placed, place_again};
 use relay_client::design::{Scene, color, shapes};
@@ -80,7 +80,7 @@ fn polite(words: &str) -> &str {
 /// `words` without "make it", "set the": what is left is the change itself.
 fn about_it(words: &str) -> &str {
     let mut left = words;
-    for lead in ["make ", "turn ", "paint ", "color ", "colour ", "set ", "change ", "give "] {
+    for lead in ["make ", "turn ", "paint ", "color ", "colour ", "set ", "change ", "give ", "add "] {
         if let Some(rest) = left.strip_prefix(lead) {
             left = rest;
             break;
@@ -92,7 +92,7 @@ fn about_it(words: &str) -> &str {
             break;
         }
     }
-    for of in ["the ", "its ", "their ", "a ", "an ", "to ", "in "] {
+    for of in ["a bit ", "a little ", "slightly ", "the ", "its ", "their ", "a ", "an ", "to ", "in "] {
         left = left.strip_prefix(of).unwrap_or(left);
     }
     left.trim()
@@ -174,6 +174,25 @@ fn change(scene: &Scene, placed: &Placed, ids: &[String], nodes: &[&Node], words
                 Some(NodeOp::Update { id: id.clone(), set: set.as_object()?.clone() })
             }).collect());
         }
+        "wider" | "narrower" | "taller" | "shorter" if !texts => {
+            let [id] = ids else { return None };
+            let r = placed.rect(id)?;
+            let by = if matches!(words, "wider" | "taller") { 1.2 } else { 1. / 1.2 };
+            return if matches!(words, "wider" | "narrower") { part(Part::W, (r.w * by).round().to_string()) } else { part(Part::H, (r.h * by).round().to_string()) };
+        }
+        "more padding" | "less padding" | "more space" | "less space" | "more gap" | "less gap" if laid(nodes) => {
+            let by = if words.starts_with("more") { 1.5 } else { 1. / 1.5 };
+            // From nothing, more is the 8 a hand would start with.
+            let to = |now: f64| if now > 0. { (now * by).round() } else if by > 1. { 8. } else { 0. };
+            return Some(ids.iter().zip(nodes).map(|(id, node)| {
+                let set = if words.ends_with("padding") {
+                    json!({"padding": node.padding.clone().unwrap_or_else(|| vec![0.]).into_iter().map(to).collect::<Vec<_>>()})
+                } else {
+                    json!({"gap": to(node.gap.unwrap_or(0.))})
+                };
+                NodeOp::Update { id: id.clone(), set: set.as_object().cloned().unwrap_or_default() }
+            }).collect());
+        }
         "darker" | "lighter" => {
             let [only] = nodes else { return None };
             // A named colour is every layer's that uses it, and which other one is meant is not said.
@@ -185,6 +204,11 @@ fn change(scene: &Scene, placed: &Placed, ids: &[String], nodes: &[&Node], words
             return part(Part::Colour, format!("#{:02X}{:02X}{:02X}", mix(r), mix(g), mix(b)));
         }
         _ => {}
+    }
+    for (name, field) in [("padding ", "padding"), ("gap ", "gap"), ("space ", "gap")] {
+        if let Some(value) = words.strip_prefix(name).and_then(number).and_then(|value| value.parse::<f64>().ok()).filter(|value| *value <= 1000.) {
+            return laid(nodes).then(|| set(field, if field == "padding" { json!([value]) } else { json!(value) })).flatten();
+        }
     }
     if let Some((what, value)) = measured(words) {
         if what == Part::Size && !texts {
@@ -202,12 +226,19 @@ fn change(scene: &Scene, placed: &Placed, ids: &[String], nodes: &[&Node], words
     part(Part::Colour, coloured(scene, name)?)
 }
 
+/// Whether each lays out what is in it, so it has a padding and a gap.
+fn laid(nodes: &[&Node]) -> bool {
+    nodes.iter().all(|node| node.layout.is_some_and(|layout| layout != Layout::None))
+}
+
+/// `text` as the number it says, whatever it is counted in.
+fn number(text: &str) -> Option<String> {
+    let text = text.trim().trim_start_matches("to ").trim().trim_end_matches("px").trim_end_matches('%').trim();
+    text.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.).map(|_| text.to_string())
+}
+
 /// A number said for one thing: "radius 12", "200 wide", "opacity 50%", "size 18".
 fn measured(words: &str) -> Option<(Part, String)> {
-    let number = |text: &str| -> Option<String> {
-        let text = text.trim().trim_start_matches("to ").trim().trim_end_matches("px").trim_end_matches('%').trim();
-        text.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.).map(|_| text.to_string())
-    };
     for (names, part) in [
         (&["corner radius", "radius", "corners"][..], Part::Radius), (&["width"][..], Part::W), (&["height"][..], Part::H), (&["opacity"][..], Part::Opacity), (&["font size", "text size", "size"][..], Part::Size),
     ] {
@@ -304,6 +335,7 @@ mod tests {
             {"id": "home", "kind": "frame", "parent": "page-1", "x": 0, "y": 0, "w": 400, "h": 400, "fill": "#FFFFFF"},
             {"id": "go", "kind": "frame", "parent": "home", "x": 20, "y": 20, "w": 200, "h": 48, "fill": "#141414", "radius": 8},
             {"id": "go-words", "kind": "text", "parent": "go", "x": 10, "y": 10, "text": "Continue", "color": "#FFFFFF"},
+            {"id": "stack", "kind": "frame", "parent": "home", "x": 220, "y": 200, "w": 100, "h": 100, "layout": "column", "gap": 8, "padding": [10, 20]},
             {"id": "title", "kind": "text", "parent": "home", "x": 20, "y": 90, "text": "Trips", "color": "#141414", "font_size": 20},
             {"id": "box", "kind": "rect", "parent": "home", "x": 20, "y": 200, "w": 80, "h": 40, "fill": "#2F6FED"},
             {"id": "shut", "kind": "rect", "parent": "home", "w": 10, "h": 10, "locked": true},
@@ -335,10 +367,16 @@ mod tests {
         assert_eq!(sets(&["title"], "change the color to #B00020"), json!({"title": {"color": "#B00020"}}));
         assert_eq!(sets(&["title"], "make it bold and red"), json!({"title": {"font_weight": 700, "color": "#E5484D"}}));
         assert_eq!(sets(&["title"], "bigger"), json!({"title": {"font_size": 24.0}}));
+        assert_eq!(sets(&["title"], "make it a bit bigger"), json!({"title": {"font_size": 24.0}}));
+        assert_eq!(sets(&["stack"], "add more space"), json!({"stack": {"gap": 12.0}}));
         assert_eq!(sets(&["title"], "size 32"), json!({"title": {"font_size": 32.0}}));
         assert_eq!(sets(&["box"], "opacity 50%"), json!({"box": {"opacity": 0.5}}));
         assert_eq!(sets(&["box", "title"], "opacity 50%"), json!({"box": {"opacity": 0.5}, "title": {"opacity": 0.5}}));
         assert_eq!(sets(&["go"], "radius 12"), json!({"go": {"radius": 12.0, "radii": null}}));
+        assert_eq!(sets(&["box"], "wider"), json!({"box": {"w": 96.0}}));
+        assert_eq!(sets(&["stack"], "more padding"), json!({"stack": {"padding": [15.0, 30.0]}}));
+        assert_eq!(sets(&["stack"], "padding 12 and gap to 16"), json!({"stack": {"padding": [12.0], "gap": 16.0}}));
+        assert_eq!(done(&["go"], "more padding"), None, "nothing is laid out in it");
         assert_eq!(done(&["go"], "radius 8"), Some(Plain::Already));
         assert_eq!(sets(&["box"], "darker"), json!({"box": {"fill": "#275BC2"}}));
         for (words, act) in [("delete it", Act::Delete), ("Hide", Act::Hide), ("undo that", Act::Undo), ("duplicate", Act::Duplicate)] {
