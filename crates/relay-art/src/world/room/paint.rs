@@ -49,6 +49,9 @@ pub fn sheen(name: &str) -> Option<Stuff> {
         "Drape" => Stuff { through: 0.35, two_sided: Some(true), ..s },
         "Shade" => Stuff { through: 0.6, two_sided: Some(true), ..s },
         "Blanket" | "Rug" | "Hide" | "Accent" | "Banner" => Stuff { sheen: 0.35, ..s },
+        "Fire" => Stuff { power: Some(3.2), two_sided: Some(false), ..s },
+        "Ember" => Stuff { power: Some(2.4), two_sided: Some(false), ..s },
+        "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },
         "Lacquer" => Stuff { coat: 0.25, coat_rough: Some(0.22), ..s },
         _ => return None,
     })
@@ -194,7 +197,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             let up = (Field::Axis(2) + Field::Num(-0.60)) * 2.5 + (streak + Field::Num(-0.5)) * 0.95;
             Some(Mat { layers: vec![
                 Layer { color: one([0.01, 0.004, 0.002]), rough: Some(Field::Num(1.)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
-                Layer { glow: Some(Paint::Ramp(up.curve(&[[0., 0.], [1., 1.]]), vec![[1., 0.80, 0.36], [1., 0.62, 0.15], [1., 0.40, 0.05], [0.95, 0.22, 0.018], [0.66, 0.09, 0.006], [0.30, 0.03, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp(up.curve(&[[0., 0.], [1., 1.]]), vec![[1., 0.66, 0.22], [1., 0.48, 0.09], [1., 0.30, 0.03], [0.85, 0.16, 0.012], [0.66, 0.09, 0.006], [0.30, 0.03, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
             ] })
         }
         // Light from within: strongest along its edges and in its veins, so that its faces are told apart.
