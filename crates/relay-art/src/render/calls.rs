@@ -96,15 +96,21 @@ impl Reader<'_> {
         let t = recipe.tiles.iter().find(|t| t.name == name).ok_or("a cover without its tile")?;
         self.seen.borrow_mut().update(serde_json::to_string(t).expect("tile").as_bytes());
         let small = crate::tex::Tile { size: t.size.min(256), ..t.clone() };
-        let maps = self.service.engine.tile(if self.small.get() { &small } else { t }).0;
-        let read = |k: Kind| maps.get(k).map(|b| Picture::read(b)).transpose();
-        let of = Arc::new(super::cover::Tile::with(&read(Kind::Color)?.ok_or("a tile without colour")?, read(Kind::Normal)?.as_ref(), read(Kind::Orm)?.as_ref(), holes));
+        let of = self.service.engine.laid(if self.small.get() { &small } else { t }, holes)?;
         self.laid.borrow_mut().insert(id, of.clone());
         Ok(of)
     }
 
     /// Lays a recipe's covers on the materials that have their names.
     fn cover(&self, recipe: &crate::recipe::Recipe, rel: &str, mats: &mut [Material]) -> Result<(), String> {
+        // The covers' pictures unpacked beside each other; what follows finds them there.
+        let asked: Vec<&crate::tex::Tile> = {
+            let names: Vec<&String> = mats.iter().filter_map(|m| recipe.covers.iter().find(|c| c.name == m.name)).flat_map(|c| c.coats.iter().map(|k| &k.tile)).collect();
+            let had = self.laid.borrow();
+            recipe.tiles.iter().filter(|t| names.contains(&&t.name) && !had.contains_key(&format!("{rel} {}", t.name))).collect()
+        };
+        let (engine, small) = (&self.service.engine, self.small.get());
+        asked.par_iter().try_for_each(|t| engine.laid(&crate::tex::Tile { size: if small { t.size.min(256) } else { t.size }, ..(*t).clone() }, false).map(|_| ()))?;
         for m in mats {
             if let Some(w) = recipe.waters.iter().find(|w| w.name == m.name) {
                 self.seen.borrow_mut().update(serde_json::to_string(w).expect("water").as_bytes());
@@ -314,8 +320,13 @@ impl Service {
         // A camera that is not told where to stand is the place's own eye.
         let free = match said.get("camera") { None | Some(Value::Null) => true, Some(Value::Object(o)) => !o.keys().any(|k| matches!(k.as_str(), "from" | "to" | "on" | "near" | "turn" | "tilt" | "across" | "flat")), _ => false };
         let lens = said.get("camera").is_none_or(|c| c.get("lens").is_none());
+        // A picture of a place from somewhere else stands on its ground.
+        let vale = recipe.as_ref().and_then(|r| r.place.as_ref()).filter(|_| !free && !said.contains_key("of"));
+        let land = match vale { Some(p) => self.engine.some(Some(root), recipe.as_deref().expect("a place is a recipe's"), &[&p.land]).map_err(|e| json!({"ok": false, "error": e}))?.remove(&p.land), None => None };
+        if let (Some(l), Some(p)) = (&land, vale) { super::stand::on_ground(&mut said, &l.finished.mesh, p.eye.as_ref().map_or(1.7, |e| e.up.clamp(0.1, 3.))) }
         let mut ask = Ask::read(&Value::Object(said)).map_err(fail)?;
         reader.small.set(ask.draft);
+        let mut stood: Option<String> = None;
 
         // What is in it.
         let mut things: Vec<(ThingAsk, Xf)> = Vec::new();
@@ -352,7 +363,14 @@ impl Service {
             match &recipe {
                 None => things.push((one(rel), Xf::IDENTITY)),
                 Some(_) if level.as_ref().is_some_and(|l| !l.placed.is_empty()) => {
-                    let l = level.as_ref().expect("a level");
+                    let mut l = level.clone().expect("a level");
+                    if let (Some(ground), Some(r)) = (&land, recipe.as_deref()) {
+                        let named = match &ask.camera.on { Some(super::mood::Spot::Of(n, _)) => self.engine.some(Some(root), r, &[n]).map_err(|e| json!({"ok": false, "error": e}))?, _ => HashMap::new() };
+                        let (eye, note) = super::stand::settle(&mut ask.camera, &l, &ground.finished.mesh, ask.whole.map(|s| s.round() as u32), &|n| named.get(n).and_then(|b| b.finished.mesh.bounds()).map(|(a, b)| [a, b]));
+                        stood = note;
+                        // Grass stands thick where this picture is taken from.
+                        if let Some(r) = eye.and_then(|e| super::stand::seen_from(r, e)) { l = self.level(root, &r)? }
+                    }
                     things.extend(l.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
                     crowds.extend(l.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
                     ask.spray.clone_from(&l.spray);
@@ -371,7 +389,7 @@ impl Service {
         let first = things.first().map_or_else(|| ask.of[0].of.clone(), |t| t.0.of.clone());
         type Dressed = (Arc<Figure>, Vec<Material>);
         let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
-        let mut notes: Vec<String> = Vec::new();
+        let mut notes: Vec<String> = stood.into_iter().collect();
         let mut given: Vec<Given> = Vec::new();
         let (picture, tile) = (|p: &str| reader.picture(p), |t: &str| reader.tile(recipe.as_deref(), t));
         let from = Sources { picture: &picture, tile: &tile };

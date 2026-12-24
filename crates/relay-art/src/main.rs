@@ -154,8 +154,9 @@ fn main() -> ExitCode {
             json!({"ok": true})
         } else {
             // What fell once need not fall again for a call that has no daemon.
-            relay_art::cache::Cache::default_disk().into_iter().for_each(relay_art::cloth::keep_in);
-            Service::new(Default::default()).handle(&req)
+            let disk = relay_art::cache::Cache::default_disk();
+            disk.iter().for_each(|d| relay_art::cloth::keep_in(d.clone()));
+            Service::new(relay_art::engine::Engine::new(relay_art::cache::Cache::new(relay_art::shelf::room(1 << 30, 8), disk))).handle(&req)
         }
     } else {
         // A daemon that stopped between the connect and the call (idle, or replaced by a new build)

@@ -896,12 +896,16 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   `bvh/boxes.rs`), so 100,000 copies take under 20 MB. A copy is a turn, a size and a tint. `tests/scenery.rs` holds them to the same
   picture as the things put one by one.
 - **The place** (`place/mod.rs`, `star_place.rs`) is worked out in `Engine::level`, after its assets are built and before what falls.
-  Each strewing draws its places from its own dice, so another line above it moves nothing.
+  Each strewing draws its places from its own dice, so another line above it moves nothing. `into=` puts a thing in the room
+  `world.rock(hollow=)` cut, by the numbers the rock's own shape holds (`massif::Hollow`), a step before its back wall. A picture from
+  another eye than the place's own (`render/stand.rs`) is lifted over the ground, and what is strewn by distance (`far=`, `thin=`) is
+  drawn again from there (`Place::seen`): the same recipe is thick with grass wherever it is looked at. The file that goes out has the place's own eye's.
 - **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
   even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
   deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
 - **Covers** (`tex/cover.rs`, `render/cover.rs`): a stuff and up to three over it, laid by how a surface faces, tiled in the world's
   metres from three sides. Marks come from the mesh's colours (R pale edges, G dark hollows). The stuffs of nature are `tex/nature.rs`.
+  What grows is straw in one place and deep green in another (`dry=`, `cover::dry_at`), and copies of grass and fern strewn there take the same tint.
 - **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
   joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
   which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
@@ -925,7 +929,12 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Ruins** (`world/ruin.rs`). `Kind::Ruin` holds the shapes of all its parts and breaks them by one surface: a height for each stone's
   place on the plan, no steeper than a wall comes down, searched until `gone` of it is gone. Each body wholly over it goes, each it crosses
   is cut by manifold (`solid::Shop`), one with no width to speak of snaps at one height. Fallen pieces are cut out of what went; rubble is dropped stone by
-  stone on a map of heights. All parts are made at once and the last few kept, since each part is asked for on its own.
+  stone on a map of heights. What no longer touches anything that comes down to the ground falls as well (`held`). All parts are made at once and
+  the last few kept, since each part is asked for on its own.
+- **Castles** (`world/castle.rs`): a tower is a ring of storeys with a roof, a castle is a plan of them round halls with buttresses that
+  run down (`root=`) into the rock it is put `on=`, an aqueduct is piers and rows of arches with one end broken. They take the same `Stone`, `Carved` and `Slate` covers.
+- **What took long is kept on disk** (`shelf.rs`): a part's mesh or a cover's tile that took more than a quarter of a second, by its key
+  and the build of the program that made it, under the cache's cap. A large place opens again in seconds after a restart.
 - **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 

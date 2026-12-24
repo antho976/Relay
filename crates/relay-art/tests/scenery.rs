@@ -374,6 +374,69 @@ fn stonework_that_cannot_be_is_refused_in_words() {
 }
 
 #[test]
+fn a_door_stands_in_the_room_that_was_cut_for_it() {
+    let src = "g = world.portal(12, open = True)\nr = world.rock(60, 'tower', seed = 3, fine = 70, hollow = g)\na = Asset('SM_R')\na.add(r, 'Rock')\na.done(ao = 0, collide = 'none')\nb = Asset('SM_G')\nb.add(g)\nb.done(ao = 0, collide = 'none')\nl = Asset('SM_L')\nl.box((200, 200, 1), at = (0, 0, -.5), mat = 'Land')\nl.done()\np = world.place(l, eye = (0, -80), look = (0, 0))\np.put(a, at = (10, 5), yaw = 30)\np.put(b, into = a)\n";
+    let e = Engine::default();
+    let (r, o, _) = e.build("p.star", src, &[]).unwrap();
+    let l = e.level(None, &r).unwrap();
+    let of = |n: &str| { let p = l.placed.iter().find(|p| p.mesh == n).unwrap(); (Xf::at_rot(p.at, p.rot), &o.iter().find(|x| x.name == n).unwrap().built.finished.mesh) };
+    let ((rock, stone), (gate, door)) = (of("SM_R"), of("SM_G"));
+    // Turned as the rock is, and what is seen from before it is the door: no rock lies between.
+    let tree = relay_mesh::bvh::Bvh::new(stone.tris().map(|t| t.map(|v| rock.point(stone.positions[v as usize]))).collect()).wide();
+    let (lo, hi) = door.bounds().unwrap();
+    let ahead = { let (a, b) = (gate.point([0.; 3]), gate.point([0., -1., 0.])); [b[0] - a[0], b[1] - a[1], 0.] };
+    assert!((ahead[0] - 0.5).abs() < 0.02 && (ahead[1] + 0.866).abs() < 0.02, "{ahead:?}");
+    let mut hid = 0;
+    for i in 0..60 {
+        let (u, v) = ((i as f32 * 0.618).fract() * 0.8 + 0.1, (i as f32 * 0.755).fract() * 0.55 + 0.05);
+        let p = gate.point([lo[0] + (hi[0] - lo[0]) * u, lo[1], lo[2] + (hi[2] - lo[2]) * v]);
+        if tree.first(p, ahead, 200., |_| true).is_some() { hid += 1 }
+    }
+    assert!(hid < 3, "{hid} of 60 places of its face have rock before them");
+    let (r, _, _) = e.build("q.star", &src.replace("into = a", "into = l"), &[]).unwrap();
+    let said = e.level(None, &r).err().unwrap().to_string();
+    assert!(said.contains("hollow"), "{said}");
+}
+
+#[test]
+fn a_castle_is_its_height_and_the_same_each_time_and_no_forest_of_towers_is_built() {
+    let src = "a = Asset('SM_C')\na.add(world.castle(60, towers = 9, seed = 2))\na.done(ao = 0, collide = 'none')\nt = Asset('SM_T')\nt.add(world.tower(30, seed = 4))\nt.done(ao = 0, collide = 'none')\nq = Asset('SM_Q')\nq.add(world.aqueduct(90, seed = 1))\nq.done(ao = 0, collide = 'none')\n";
+    let make = || Engine::default().build("s.star", src, &[]).unwrap().1;
+    let all = make();
+    let high = |i: usize| all[i].built.report.bbox_max[2];
+    assert!((high(0) - 60.).abs() < 3. && (high(1) - 30.).abs() < 1.5, "{} {}", high(0), high(1));
+    let q = &all[2].built.report;
+    assert!((q.bbox_max[0] - q.bbox_min[0] - 90.).abs() < 6., "{q:?}");
+    for o in &all { assert!(o.built.report.triangles < 520_000 && o.built.report.open_edges == 0, "{}: {:?}", o.name, o.built.report) }
+    let again = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(make);
+    assert!(all.iter().zip(&again).all(|(a, b)| a.built.glb == b.built.glb), "the same bytes on one thread as on all");
+    let one = |x: &str| fault(&format!("a = Asset('SM_A')\na.add({x})\na.done()\n"));
+    for (x, word) in [("world.castle(60, towers = 100000)", "towers"), ("world.tower(1e9)", "height"), ("world.aqueduct(1e9)", "length"), ("world.castle(on = 3)", "on"), ("world.castle(60, width = 60, on = world.rock(70, 'spire', seed = 4, fine = 48))", "broader rock")] {
+        assert!(one(x).contains(word), "{x}: {}", one(x));
+    }
+    // On a rock its yards lie up on it and its walls go down the flanks, wherever the rock has its top.
+    let on = "k = world.rock(60, 'butte', seed = 6, fine = 60)\na = Asset('SM_K')\na.add(k, 'Rock')\na.done(ao = 0, collide = 'none')\nc = Asset('SM_C')\nc.add(world.castle(40, towers = 9, on = k, seed = 2))\nc.done(ao = 0, collide = 'none')\n";
+    let o = Engine::default().build("o.star", on, &[]).unwrap().1;
+    let (k, c) = (&o[0].built.report, &o[1].built.report);
+    assert!(c.bbox_max[2] > k.bbox_max[2] + 34. && c.bbox_max[2] < k.bbox_max[2] + 41. && c.bbox_min[2] > 0., "{:?} on {:?}", (c.bbox_min, c.bbox_max), (k.bbox_min, k.bbox_max));
+    assert!((0..2).all(|i| c.bbox_min[i] > k.bbox_min[i] && c.bbox_max[i] < k.bbox_max[i]), "inside the rock's plan");
+}
+
+#[test]
+fn a_view_of_a_place_from_elsewhere_stands_on_its_ground_in_thick_grass() {
+    let (room, s) = (Room::new("place-near"), Service::new(Default::default()));
+    let src = "l = Asset('SM_L')\nl.add(world.terrain(160, 40, 'hills', seed = 2), 'Land')\nl.done(ao = 0, collide = 'none')\nb = Asset('SM_B')\nb.box((.3, .3, .6), at = (0, 0, .3), mat = 'Red')\nb.done()\nmaterial('Red', color = '#ff1008', rough = 1)\nc = Asset('SM_C')\nc.box((1, 1, 3), at = (0, 0, 1.5), mat = 'Grey')\nc.done()\np = world.place(l, eye = (0, -75), look = (0, 75))\np.put(c, at = (30, 60))\np.strew(b, per_m2 = 3, thin = 6, far = (0, 40))\np.sky('clear', sun = (150, 50))\nrender('v', size = (96, 64), samples = 8)\n";
+    // Far from the place's own eye, and the camera asked for lies under the hill's foot.
+    let (px, said) = picture(&room, &s, src, json!({"camera": {"from": [30., 48., -90.], "to": [30., 60., 1.]}}));
+    assert!(said.to_string().contains("under the ground"), "{said}");
+    let red = |px: &[u8]| px.chunks(4).filter(|c| c[0] as i32 > c[1] as i32 * 2 && c[0] > 40).count();
+    assert!(red(&px) > 60, "{} red pixels of what is strewn within 40 m of the eye", red(&px));
+    let (on, _) = picture(&room, &s, src, json!({"camera": {"on": "SM_C", "near": 5, "tilt": 6}}));
+    let (map, _) = picture(&room, &s, src, json!({"camera": {"from": [30., 48.], "to": [30., 60.], "up": 2.}}));
+    assert!(red(&on) > 60 && red(&map) > 60, "{} {}", red(&on), red(&map));
+}
+
+#[test]
 fn a_place_goes_out_whole_and_twice_the_same() {
     let (room, s) = (Room::new("place-out"), Service::new(Default::default()));
     let src = |more: &str| format!("tex.cover('Land', 'valley', size = 256)\ntex.water('Water', like = 'turquoise')\n{VALE}b = Asset('SM_B')\nb.add(world.plant('grass', seed = 1))\nb.done(ao = 0, collide = 'none')\np = world.place(a, eye = (0, -70), look = (0, 0), lens = 18)\np.put(w)\np.put(b, at = (10, 40), yaw = 30, size = 1)\np.sky('fair', sun = (120, 40), air = 'valley')\n{more}");

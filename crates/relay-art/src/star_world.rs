@@ -138,7 +138,7 @@ fn carved(b: &Bound, what: &str, size: [f64; 3], [orders, lights]: [u32; 2], sli
     let has = |n: &str| if b.knows(n) { b.bool(n, what == "portal") } else { Ok(false) };
     let g = gothic::Gothic {
         what: what.into(), size, seed: seed(b)? as u64, orders, lights, petals: if b.knows("petals") { whole(b, "petals", 12, 4, 32)? } else { 12 }, point: if b.knows("point") { within(b.f64("point", 1.)?, 0.5, 3., b, "point", "1 pointed as an equal triangle, .5 round, 2 a lancet;")? } else { 1. },
-        ring: has("ring")?, gable: has("gable")? || what == "temple" && b.bool("roof", false)?, piers: if what == "temple" { b.bool("piers", true)? } else { has("piers")? }, wall: if b.knows("wall") { within(b.f64("wall", 0.)?, 0., 1000., b, "wall", "metres of wall to each side")? } else { 0. },
+        open: b.knows("open") && b.bool("open", false)?, ring: has("ring")?, gable: has("gable")? || what == "temple" && b.bool("roof", false)?, piers: if what == "temple" { b.bool("piers", true)? } else { has("piers")? }, wall: if b.knows("wall") { within(b.f64("wall", 0.)?, 0., 1000., b, "wall", "metres of wall to each side")? } else { 0. },
     };
     let names = gothic::mats(what);
     Ok(kit(Kind::Gothic(g), names))
@@ -147,6 +147,23 @@ fn carved(b: &Bound, what: &str, size: [f64; 3], [orders, lights]: [u32; 2], sli
 fn above(b: &Bound, name: &str, usual: f64) -> anyhow::Result<f64> {
     let v = b.f64(name, usual)?;
     if v > 0. && v.is_finite() { Ok(v) } else { anyhow::bail!("{} should be above zero, is {v}", b.what(name)) }
+}
+
+/// A tower, a castle or an aqueduct: the materials it has are its kit.
+#[allow(clippy::too_many_arguments)]
+fn built(b: &Bound, what: &str, size: [f64; 3], n: u32, tiers: u32, root: f64, point: f64, on: Option<Shape>) -> anyhow::Result<KitValue> {
+    use crate::world::castle::{Castle, MATS, ROOFS};
+    let c = Castle {
+        what: what.into(), size, seed: seed(b)? as u64, n, tiers, on,
+        roof: if b.knows("roof") { one_of(b, "roof", "spire", &ROOFS)? } else { "flat".into() },
+        root: within(b.f64("root", root)?, 0., 2000., b, "root", "metres under the ground")?,
+        point: within(b.f64("point", point)?, 0.5, 3., b, "point", "1 pointed as an equal triangle, .5 round, 2 a lancet;")?,
+        lit: if b.knows("lit") { share(b, "lit", 0.)? } else { 0. },
+    };
+    let mut k = kit(Kind::Castle(Box::new(c.clone())), &MATS);
+    if c.lit <= 0. { k.parts.truncate(4) }
+    if what == "aqueduct" { k.parts.truncate(2) } else if matches!(c.roof.as_str(), "battlements" | "flat") && what == "tower" { k.parts.remove(2); }
+    Ok(k)
 }
 
 fn whole(b: &Bound, name: &str, usual: u32, from: u32, to: u32) -> anyhow::Result<u32> {
@@ -172,9 +189,15 @@ fn large<'v>(b: &Bound<'v>, kind: String, seed: u64, heap: Heap<'v>) -> anyhow::
     let least = size[0].min(size[1]);
     let mut hollows = Vec::new();
     if let Some(v) = b.get("hollow") {
-        let many = if starlark::values::dict::DictRef::from_value(v).is_some() { vec![v] } else { list(v, heap, &b.what("hollow"))? };
+        let many = if starlark::values::dict::DictRef::from_value(v).is_some() || v.downcast_ref::<KitValue>().is_some() { vec![v] } else { list(v, heap, &b.what("hollow"))? };
         const NAMES: [&str; 5] = ["face", "floor", "width", "height", "depth"];
         for h in many {
+            // A door says itself how large its room is.
+            if let Some(k) = h.downcast_ref::<KitValue>() {
+                let Some(Kind::Gothic(g)) = k.parts.iter().find_map(|p| crate::world::grown(&p.1)).map(|g| &g.what) else { anyhow::bail!("{} is as large as a world.portal(), .window() or .temple(), or {{\"width\": 12, \"height\": 20, \"depth\": 10}}", b.what("hollow")) };
+                hollows.push([0., 0., g.size[0] * 1.02 + g.wall * 1.5, g.size[2] * 1.02 + g.wall * 0.8, g.size[1] * 1.6]);
+                continue;
+            }
             let Some(d) = starlark::values::dict::DictRef::from_value(h) else { anyhow::bail!("{} is a room cut into it, or a list of them: {{\"face\": 0, \"width\": 12, \"height\": 20, \"depth\": 10}}", b.what("hollow")) };
             let mut o = [0., 0., least * 0.3, least * 0.45, least * 0.35];
             for (k, v) in d.iter() {
@@ -227,14 +250,14 @@ fn lines<'v>(b: &Bound<'v>, name: &str, extra: &[&str], heap: Heap<'v>) -> anyho
     list(v, heap, &what).map_err(|_| shape())?.into_iter().map(one).collect()
 }
 
-/// Streams, pools, a lake and paths of a land.
-fn marks<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Marks> {
+/// Streams, pools, a lake and paths of a land that has a height each `step` metres: none is by itself too narrow for it.
+fn marks<'v>(b: &Bound<'v>, heap: Heap<'v>, step: f64) -> anyhow::Result<Marks> {
     let of = |m: &std::collections::BTreeMap<String, f64>, k: &str, usual: f64, lo: f64, hi: f64| -> anyhow::Result<f64> { let v = m.get(k).copied().unwrap_or(usual); if (lo..=hi).contains(&v) { Ok(v) } else { anyhow::bail!("world.terrain(): {k:?} is {lo} to {hi}, not {v}") } };
     let streams = lines(b, "streams", &["width", "depth", "falls"], heap)?.into_iter().map(|(at, m)| {
-        let width = of(&m, "width", 5., 0.1, 2000.)?;
+        let width = of(&m, "width", 5f64.max(step * 3.), 0.1, 2000.)?;
         Ok(Stream { at, width, depth: of(&m, "depth", (width * 0.12).clamp(0.15, 3.), 0.01, 200.)?, falls: m.get("falls").map(|_| of(&m, "falls", 0., 0., 400.).map(|f| f as u32)).transpose()? })
     }).collect::<anyhow::Result<_>>()?;
-    let paths: Vec<Path> = lines(b, "paths", &["width"], heap)?.into_iter().map(|(at, m)| Ok(Path { at, width: of(&m, "width", 2.5, 0.1, 500.)? })).collect::<anyhow::Result<_>>()?;
+    let paths: Vec<Path> = lines(b, "paths", &["width"], heap)?.into_iter().map(|(at, m)| Ok(Path { at, width: of(&m, "width", 2.5f64.max(step * 2.6), 0.1, 500.)? })).collect::<anyhow::Result<_>>()?;
     if let Some(p) = paths.iter().find(|p| p.at.len() < 2) { anyhow::bail!("world.terrain() `paths`: one goes through two places or more, [(x, y), (x, y)]; {:?} is one place", p.at[0]) }
     let mut pools = Vec::new();
     if let Some(v) = b.get("pools") {
@@ -308,7 +331,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             if !(3..=4).contains(&p.len()) || p.iter().any(|x| !x.is_finite()) || p[2] <= 0. { anyhow::bail!("{} are (x, y, how far round), each in metres, with how far it runs out as a fourth", b.what("pads")) }
             pads.push([p[0], p[1], p[2], p.get(3).copied().unwrap_or(p[2] * 0.8).max(0.)]);
         }
-        let marks = marks(&b, heap)?;
+        let marks = marks(&b, heap, size / (res - 1) as f64)?;
         let tris = whole(&b, "tris", if marks.none() { 60_000 } else { 160_000 }, 200, 1_000_000)?;
         let l = land::Land { marks, size, high, kind, seed: seed(&b)? as u64, res, erode: b.f64("erode", 1.)?.clamp(0., 4.), plan, pads, tris };
         if let Some(name) = b.get("name").map(|_| b.string("name", "")).transpose()? {
@@ -430,9 +453,9 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
 
     /// A great door of carved stone about x = 0, its face on y = 0 looking to -y: steps with shafts and leaves going in,
     /// a round window over two doors ("Light" is what shines behind it), a gable with crockets, a pier and a pinnacle on each side.
-    /// `height` is all of it. `orders`: how many steps. `point`: 1 pointed, .5 round. `wall`: metres of wall beside it.
+    /// `open=True`: the light is behind its doors too. `height` is all of it. `orders`: how many steps. `point`: 1 pointed, .5 round. `wall`: metres of wall beside it.
     fn portal<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("world.portal", &["height", "width", "depth", "orders", "petals", "ring", "gable", "piers", "wall", "point", "seed"], 0, &args.items, &kwargs)?;
+        let b = bind("world.portal", &["height", "width", "depth", "orders", "petals", "ring", "gable", "piers", "wall", "open", "point", "seed"], 0, &args.items, &kwargs)?;
         let high = above(&b, "height", 12.)?;
         let wide = above(&b, "width", high * 0.62)?;
         carved(&b, "portal", [wide, above(&b, "depth", wide * 0.22)?, high], [whole(&b, "orders", 5, 1, 12)?, 2], [0.25, 4.])
@@ -460,6 +483,44 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let mut k = carved(&b, "temple", [wide, long, high], [bays, whole(&b, "lights", 4, 1, 16)?], [0.15, 6.])?;
         if !roof { k.parts.truncate(2) }
         Ok(k)
+    }
+
+    /// A tower about the origin, to the tip of its roof `height` high. `sides` 4, 8 or up to 24; storeys of windows, a gallery on corbels, and its end:
+    /// spire, crown (a spire among pinnacles), battlements or flat. `root`: metres its foot goes on under the ground. `lit`: the share of windows with "Light".
+    fn tower<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.tower", &["height", "width", "sides", "roof", "storeys", "root", "lit", "point", "seed"], 0, &args.items, &kwargs)?;
+        let high = above(&b, "height", 30.)?;
+        let wide = above(&b, "width", high * 0.22)?;
+        if !(1. ..=40.).contains(&(high / wide)) || high > 1500. { anyhow::bail!("{}: {high} high and {wide} wide; 1 to 40 times as high as wide, 1500 metres at most", b.what("height")) }
+        built(&b, "tower", [wide, wide, high], whole(&b, "sides", 8, 4, 24)?, whole(&b, "storeys", 0, 0, 40)?, high * 0.03, 1., None)
+    }
+
+    /// A whole castle about the origin, `height` to its highest tip: a great tower, halls under steep roofs, rings of slender towers, walls with battlements,
+    /// its gate to -y. `on=` the rock it is built on: its towers and buttresses go down the flanks of that (put both at one place, same=).
+    fn castle<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.castle", &["height", "width", "length", "towers", "roof", "on", "root", "lit", "point", "seed"], 0, &args.items, &kwargs)?;
+        let high = above(&b, "height", 110.)?;
+        let rock = b.get("on").is_some() && b.get("width").is_none();
+        let wide = if rock { 0. } else { above(&b, "width", high)? };
+        let long = if rock && b.get("length").is_none() { 0. } else { above(&b, "length", if rock { high } else { wide * 0.85 })? };
+        if !rock && !(0.4..=6.).contains(&(high / wide.min(long))) || !(8. ..=1500.).contains(&high) { anyhow::bail!("{}: {high} high on {wide} by {long}; 8 to 1500 metres, and 0.4 to 6 times as high as its narrower side", b.what("height")) }
+        let on = b.get("on").map(|v| crate::star_solid::shape_of(v, &b.what("on"))).transpose()?;
+        built(&b, "castle", [wide, long, high], whole(&b, "towers", 28, 8, 90)?, 0, high * 0.03, 1., on)
+    }
+
+    /// Arches that carry a way along x, its middle over the origin, `height` to its edge: `tiers` rows over each other, round (point=.5) or pointed.
+    /// Broken: world.ruin(world.aqueduct(120, 40), gone=.4).
+    fn aqueduct<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        let b = bind("world.aqueduct", &["length", "height", "width", "arches", "tiers", "point", "root", "seed"], 0, &args.items, &kwargs)?;
+        let long = above(&b, "length", 120.)?;
+        let high = above(&b, "height", long * 0.25)?;
+        let tiers = whole(&b, "tiers", if high > 24. { 2 } else { 1 }, 1, 4)?;
+        let row = 0.62f64.powi(0) / (0..tiers as i32).map(|k| 0.62f64.powi(k)).sum::<f64>() * high;
+        let arches = whole(&b, "arches", (long / (row * 0.62)).round().clamp(1., 200.) as u32, 1, 200)?;
+        let bay = long / arches as f64;
+        if long > 5000. { anyhow::bail!("{} is up to 5000 metres, not {long}", b.what("length")) }
+        if row < bay * 0.42 { anyhow::bail!("{}: arches {bay:.1} metres wide do not fit under {row:.1} metres; more arches=, fewer tiers= or a larger height=", b.what("arches")) }
+        built(&b, "aqueduct", [long, above(&b, "width", (bay * 0.34).max(1.2))?, high], arches, tiers, high * 0.08, 0.5, None)
     }
 
     /// Paving about the origin, its top on z = 0: rings (a round floor in a square), squares or flags; "Inlay" lines are let into its "Stone",
