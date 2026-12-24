@@ -26,6 +26,15 @@ pub fn edge(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
 
+/// Whether triangles go round a point once, and close.
+fn circles(v: u32, fan: &[[u32; 3]]) -> bool {
+    let next: std::collections::BTreeMap<u32, u32> = fan.iter().filter_map(|t| (0..3).find(|k| t[*k] == v).map(|k| (t[(k + 1) % 3], t[(k + 2) % 3]))).collect();
+    let Some(first) = next.keys().next().copied().filter(|_| next.len() == fan.len()) else { return false };
+    let (mut at, mut n) = (first, 0);
+    while let Some(w) = next.get(&at).filter(|_| n < fan.len()) { at = *w; n += 1; if at == first { break } }
+    at == first && n == fan.len()
+}
+
 impl Skin {
     /// The field's surface in a room.
     pub fn of(f: &Field, r: &Room) -> Skin {
@@ -518,9 +527,13 @@ impl Skin {
     /// put right by the other way across the two. `fixed`: edges that stay. Those wholly in the middle go: their
     /// mirror lies on them.
     pub fn unfold(&mut self, f: &Field, e: f32, fixed: &dyn Fn(V3, V3) -> bool) {
+        let up: Vec<V3> = self.at.par_iter().map(|p| unit(f.slope(*p, e))).collect();
+        self.unfold_by(&up, fixed);
+    }
+
+    fn unfold_by(&mut self, up: &[V3], fixed: &dyn Fn(V3, V3) -> bool) {
         let all = std::mem::take(&mut self.tris);
         self.tris = all.into_iter().filter(|t| !t.iter().all(|v| self.mid_line(*v))).collect();
-        let up: Vec<V3> = self.at.par_iter().map(|p| unit(f.slope(*p, e))).collect();
         for _ in 0..6 {
             let right = |s: &Skin, t: [u32; 3]| dot(unit(s.normal(t)), unit(t.iter().fold([0.; 3], |a, v| add(a, up[*v as usize]))));
             let bad: Vec<u32> = (0..self.tris.len() as u32).into_par_iter().filter(|t| right(self, self.tris[*t as usize]) < 0.25).collect();
@@ -575,13 +588,18 @@ impl Skin {
                     if self.mid_line(*b) && !self.mid_line(*a) || fixed(self.at[*b as usize], self.at[*b as usize]) && !fixed(self.at[*a as usize], self.at[*b as usize]) { return false }
                     let round = |v: u32| -> std::collections::BTreeSet<u32> { fan(v).iter().flat_map(|t| self.tris[*t as usize]).filter(|w| *w != v).collect() };
                     let shared = fan(*b).iter().filter(|t| self.tris[**t as usize].contains(a)).count();
-                    if round(*a).intersection(&round(*b)).count() != shared { return false }
+                    let flat = self.flat(fan(*a), fan(*b), *a, *b);
                     let turned = |t: &u32| self.tris[*t as usize].map(|v| if v == *b { *a } else { v });
+                    let once = if flat.is_empty() { round(*a).intersection(&round(*b)).count() == shared } else {
+                        circles(*a, &fan(*a).iter().filter(|t| !self.tris[**t as usize].contains(b)).chain(fan(*b).iter().filter(|t| !self.tris[**t as usize].contains(a))).filter(|t| !flat.contains(t)).map(turned).collect::<Vec<_>>())
+                    };
+                    if !once { return false }
                     let worst = fan(*b).iter().map(|t| right(&self.at, self.tris[*t as usize])).fold(1f32, f32::min);
-                    fan(*b).iter().filter(|t| !self.tris[**t as usize].contains(a)).all(|t| { let n = turned(t); right(&self.at, n) > worst.max(0.1) && !n.iter().all(|v| self.mid_line(*v)) })
+                    fan(*b).iter().filter(|t| !self.tris[**t as usize].contains(a) && !flat.contains(t)).all(|t| { let n = turned(t); right(&self.at, n) > worst.max(0.1) && !n.iter().all(|v| self.mid_line(*v)) })
                 });
                 let Some((a, b)) = to else { continue };
                 hot.extend(fan(a).iter().chain(fan(b)).flat_map(|t| self.tris[*t as usize]));
+                self.flat(fan(a), fan(b), a, b).into_iter().for_each(|t| gone[t as usize] = true);
                 for t in fan(b) {
                     let t = *t as usize;
                     if self.tris[t].contains(&a) { gone[t] = true } else { self.tris[t] = self.tris[t].map(|v| if v == b { a } else { v }) }
@@ -591,6 +609,15 @@ impl Skin {
             let mut k = 0;
             self.tris.retain(|_| { k += 1; !gone[k - 1] });
         }
+    }
+
+    /// The triangles of two points' fans that would lie on each other, back to back, were `b` put into `a`: they go with it.
+    fn flat(&self, fa: &[u32], fb: &[u32], a: u32, b: u32) -> Vec<u32> {
+        // The other two of a triangle, in its order.
+        let rest = |t: u32, v: u32| { let t = self.tris[t as usize]; (0..3).find(|k| t[*k] == v).map(|k| (t[(k + 1) % 3], t[(k + 2) % 3])) };
+        let own = |f: &[u32], no: u32| -> Vec<u32> { f.iter().copied().filter(|t| !self.tris[*t as usize].contains(&no)).collect() };
+        let theirs = own(fb, a);
+        own(fa, b).into_iter().flat_map(|t| theirs.iter().find(|u| rest(t, a).zip(rest(**u, b)).is_some_and(|((p, q), (r, s))| p == s && q == r)).map(|u| [t, *u]).into_iter().flatten()).collect()
     }
 
     /// The other half added. Gives for each point the one it is the mirror of, itself in the middle.
@@ -622,6 +649,27 @@ mod tests {
     use super::super::field::{Part, Piece, Shape, What};
     use super::*;
     use crate::rig::grow::{rows, Form};
+
+    /// Two points in a clean five sided hole with two faces between them turned over, as evening out can leave them:
+    /// no edge turned the other way puts that right, and the two are put together though faces lie on each other then.
+    #[test]
+    fn a_swirl_is_closed() {
+        let ring = [[2.16, 2.11], [-1.27, 3.09], [-3.36, -1.32], [-0.19, -5.32], [3.74, -1.49]];
+        let mut at: Vec<V3> = ring.iter().chain(&[[0.17, -1.13], [0.14, 0.16]]).map(|p| [1. + p[0] / 1000., p[1] / 1000., 0.]).collect();
+        // A rim round it, so that the hole's own corners have whole fans.
+        at.extend(ring.map(|p| [1. + p[0] / 500., p[1] / 500., 0.]));
+        let (g, f, m, n, h, j, l) = (0, 1, 2, 3, 4, 5, 6);
+        let mut tris = vec![[g, l, m], [f, j, l], [h, l, g], [l, h, j], [m, j, g], [l, m, f], [h, n, j], [m, j, n], [g, j, f]];
+        for k in 0..5u32 { let w = (k + 1) % 5; tris.extend([[k, w, 7 + k], [w, 7 + w, 7 + k]]) }
+        let mut s = Skin { at, tris };
+        // Its good faces look down.
+        s.unfold_by(&[[0., 0., -1.]; 12], &|_, _| false);
+        s.compact();
+        assert!(s.tris.iter().all(|t| s.normal(*t)[2] < 0.), "{:?}", s.tris.iter().map(|t| s.normal(*t)[2]).collect::<Vec<_>>());
+        let mut edges = std::collections::BTreeMap::new();
+        for t in &s.tris { for k in 0..3 { *edges.entry(edge(t[k], t[(k + 1) % 3])).or_insert(0) += 1 } }
+        assert_eq!(edges.values().filter(|n| **n != 2).count(), 5, "only the outer rim is open");
+    }
 
     #[test]
     fn two_rooms_make_one_even_skin() {
