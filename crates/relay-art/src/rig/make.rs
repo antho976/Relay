@@ -439,7 +439,12 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 if let Some(mut s) = super::strap::make(p, &made, &before, near, crate::star_plate::size(r) as f32, mats) {
                     s.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; s.mesh.faces()])));
                     made.mesh.append(&s.mesh);
-                    if let Some(l) = &mut made.light { l.append(&crate::forge::light::fewer(&s.mesh, crate::forge::light::OFF)) }
+                    if let Some(l) = &mut made.light {
+                        let less = crate::forge::light::fewer(&s.mesh, crate::forge::light::OFF);
+                        // Its rivets are the plate's own part: its pictures find them there.
+                        let [_, gone] = crate::forge::light::laid(&[&s.mesh], &[&less], &[true]).remove(0);
+                        l.append(&less.select_faces(|t| !gone[t]));
+                    }
                     lent.push((plates.len(), s.other));
                 }
             }
@@ -540,6 +545,25 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
     }
+    // What is laid on the rest of a kit, stitches and wire, is in the pictures of that and nowhere else.
+    for (_, on) in {
+        let mut by: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+        for (x, (k, _)) in whole.iter().enumerate().filter(|x| x.1.0 as usize >= first) {
+            let at = match &holders[*k as usize] { Holder::Bone(b) => *b as u32, Holder::Body => u32::MAX, _ => continue };
+            if swing_of[*k as usize - first].is_none() { by.entry(at).or_default().push(x) }
+        }
+        by
+    } {
+        let told = crate::forge::light::laid(&on.iter().map(|x| &whole[*x].1).collect::<Vec<_>>(), &on.iter().map(|x| &meshes[whole[*x].0 as usize]).collect::<Vec<_>>(), &vec![true; on.len()]);
+        for (x, [all, few]) in on.into_iter().zip(told) {
+            if !few.contains(&true) { continue }
+            let k = whole[x].0;
+            let lies = whole[x].1.select_faces(|t| all[t]);
+            whole[x].1 = whole[x].1.select_faces(|t| !all[t]);
+            meshes[k as usize] = meshes[k as usize].select_faces(|t| !few[t]);
+            whole.push((crate::forge::light::LAID, lies));
+        }
+    }
     for (i, (joint, up, from, at, side)) in plumbs.iter().enumerate() {
         let to = plumbs.get(i + 1).map_or(meshes.len(), |p| p.2);
         let pts: Vec<V3> = meshes[*from..to].iter().flat_map(|m| m.positions.iter().copied()).collect();
@@ -549,7 +573,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let names = mats.clone();
     if !meshes.is_empty() {
         let done = r.done.clone().unwrap_or(Finish { ao: 0.1, sharp: 60., lods: Vec::new(), full: false });
-        let plain = Done { collide: Collide::No, ao: done.ao, sharp: done.sharp, lods: Vec::new(), shatter: None, tris: None };
+        let plain = Done { collide: Collide::No, ao: done.ao, sharp: done.sharp, lods: Vec::new(), shatter: None, tris: None, full: false };
         let whole = crate::finish::finish(&r.name, Assembled { mesh: crate::build::join(&meshes.iter().collect::<Vec<_>>()), mats: mats.clone() }, &plain, &[]);
         let m = whole.mesh;
         let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
@@ -748,7 +772,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             w.finish(&mut m, &part);
             f.morphs = w.morphs(&m, &of);
         }
-        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()));
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::tex::bake::LEAF | crate::ornament::STRIP) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()));
         if worn.iter().any(Option::is_some) || !fits.is_empty() {
             // Which garment each face is of, from 1, twice, and one more on its inner side: see [`super::poke`].
             let mut n = 0;
@@ -822,7 +846,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
     let slots: Vec<u32> = names.iter().map(|n| f.mats.iter().position(|x| x == n).unwrap_or(0) as u32).collect();
     f.fine.extend({ use rayon::prelude::*; whole.into_par_iter().flat_map_iter(|(k, m)| {
-        let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None, tris: None };
+        let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None, tris: None, full: false };
         let m = crate::finish::finish("fine", Assembled { mesh: m, mats: names.clone() }, &done, &[]).mesh;
         let own = m.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
         let mut all = own.clone();
