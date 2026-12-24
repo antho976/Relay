@@ -12,10 +12,18 @@ const QUIET: Lag = Lag { hips: -0.05, pelvis: -0.04, chest: -0.01, head: 0., sho
 
 /// One pose of an act and what is with it.
 #[derive(Clone, Debug, Default)]
-struct Line { at: f64, guard: bool, says: Vec<(String, Vec<f32>)>, reach: [Option<V3>; 2], swing: [Option<f32>; 2], fingers: Vec<(usize, String, f32)>, events: Vec<(String, Option<f64>)>, steps: Vec<(usize, Option<[f32; 3]>, f64, f32)>, heels: Vec<(usize, f32)>, air: Vec<(usize, [f32; 6])>, low: Option<f32>, lie: Option<f32>, lag: Option<Lag>, hold: bool }
+struct Line { at: f64, guard: bool, again: bool, says: Vec<(String, Vec<f32>)>, reach: [Option<V3>; 2], swing: [Option<f32>; 2], fingers: Vec<(usize, String, f32)>, events: Vec<(String, Option<f64>)>, steps: Vec<(usize, Option<[f32; 3]>, f64, f32)>, heels: Vec<(usize, f32)>, air: Vec<(usize, [f32; 6])>, low: Option<f32>, lie: Option<f32>, lag: Option<Lag>, hold: bool }
 
 #[derive(Clone, Debug, Default)]
-pub struct Score { pub long: f64, lag: Option<Lag>, lines: Vec<Line> }
+pub struct Score {
+    pub long: f64,
+    lag: Option<Lag>,
+    /// Its trunk's numbers are laid on how it stands, and a hand that holds what points keeps it.
+    laid: bool,
+    /// Its lines marked `again` are played so many times over, so far apart.
+    again: (usize, f64),
+    lines: Vec<Line>,
+}
 
 /// As a body that lets go of itself comes down: the arms and the head after all the rest.
 const LATE: Lag = Lag { hips: 0., pelvis: 0., chest: 0.02, head: 0.05, shoulder: 0.03, arm: [0.05, 0.07], wrist: [0.12, 0.14] };
@@ -33,12 +41,20 @@ fn read(text: &str) -> Result<BTreeMap<String, Score>, String> {
         let first = w.next().unwrap_or("");
         let Some(at) = first.strip_prefix('@') else {
             now = first.into();
-            out.insert(now.clone(), Score { long: num(w.next().unwrap_or(""))? as f64, lag: w.next().map(lagged).transpose()?, lines: Vec::new() });
+            let mut s = Score { long: num(w.next().unwrap_or(""))? as f64, again: (1, 0.), ..Score::default() };
+            for x in w {
+                if x == "laid" { s.laid = true } else if let Some(v) = x.strip_prefix("again=") {
+                    let (n, long) = v.split_once(':').ok_or_else(|| format!("{x}?"))?;
+                    s.again = (num(n)? as usize, num(long)? as f64);
+                } else { s.lag = Some(lagged(x)?) }
+            }
+            out.insert(now.clone(), s);
             continue;
         };
         let mut line = Line { at: num(at)? as f64, ..Line::default() };
         for x in w {
             if x == "hold" { line.hold = true; continue }
+            if x == "again" { line.again = true; continue }
             let (k, v) = x.split_once('=').ok_or_else(|| format!("{x}?"))?;
             let side = usize::from(k.contains('1'));
             let mut parts = v.split(':');
@@ -98,23 +114,42 @@ pub fn blend(g: &Set, kind: &str, parts: &[(&str, f32)], free: [bool; 2]) -> [Se
 }
 
 impl Show<'_> {
-    /// Played from now on, `pace` times as slow, held for so long where it says so. Gives when it ends and the pose it ends in.
-    pub(super) fn score(&mut self, s: &Score, pace: f64, hold: f64) -> (f64, Set) {
+    /// Played from now on, `pace` times as slow, held for so long where it says so, what it does over and over `count` times at least,
+    /// and `much` of it. Gives when it ends and the pose it ends in.
+    pub(super) fn score(&mut self, s: &Score, pace: f64, hold: f64, count: usize, much: f32) -> (f64, Set) {
         let (t, g) = (self.now, self.stance.set);
-        let (mut now, mut late) = (g, 0.);
+        let from = if s.laid { Set { hips: [0.; 3], pelvis: [0.; 3], chest: [0.; 3], head: [0.; 3], shoulder: [[0.; 2]; 2], ..g } } else { g };
+        let (mut told, mut now, mut late) = (from, g, 0.);
         let home = [0, 1].map(|k| self.spot[self.side(k)]);
-        for l in &s.lines {
-            if l.guard { now = g }
+        let (n, each) = (s.again.0.max(count).max(1), s.again.1);
+        let first = s.lines.iter().position(|l| l.again).unwrap_or(s.lines.len());
+        let turns = s.lines[first..].iter().take_while(|l| l.again).count();
+        let all: Vec<(f64, &Line)> = s.lines[..first].iter().map(|l| (l.at, l))
+            .chain((0..n).flat_map(|i| s.lines[first..first + turns].iter().map(move |l| (l.at + each * i as f64, l))))
+            .chain(s.lines[first + turns..].iter().map(|l| (l.at + each * (n - 1) as f64, l))).collect();
+        for (at, l) in &all {
+            if l.guard { told = from }
             // Every word of it was read when the tests ran.
-            let _ = lay(&mut now, &l.says, false);
+            let _ = lay(&mut told, &l.says, false);
+            now = told;
+            if s.laid {
+                let on = |a: &mut [f32], b: &[f32]| a.iter_mut().zip(b).for_each(|(a, b)| *a = b + *a * much);
+                on(&mut now.hips, &g.hips); on(&mut now.pelvis, &g.pelvis); on(&mut now.chest, &g.chest); on(&mut now.head, &g.head);
+                for k in 0..2 { on(&mut now.shoulder[k], &g.shoulder[k]); if self.stance.aims[k] { (now.arm[k], now.wrist[k], now.aim[k]) = (g.arm[k], g.wrist[k], g.aim[k]) } }
+            }
             if let Some(x) = l.low { now.hips[2] = x - self.d.mid[2] / self.d.leg }
-            for k in 0..2 { if let Some(e) = l.swing[k] { now.arm[k][3] = e } }
+            let free = |k: usize| !(s.laid && self.stance.aims[k]);
+            for k in 0..2 { if let Some(e) = l.swing[k].filter(|_| free(k)) { now.arm[k][3] = e } }
             for k in 0..2 {
+                if !free(k) { continue }
                 if let Some(p) = l.reach[k] { self.reach(&mut now, k, p); }
                 self.d.ease(self.side(k), &mut now);
                 if let Some(p) = l.reach[k] { self.reach(&mut now, k, p); }
             }
-            let at = t + l.at * pace + late;
+            // The next goes on from here.
+            if !s.laid { told = now }
+            for k in 0..2 { if free(k) { (told.arm[k], told.wrist[k], told.aim[k]) = (now.arm[k], now.wrist[k], now.aim[k]) } }
+            let at = t + at * pace + late;
             for (k, v, long, high) in &l.steps { let kk = self.side(*k); let to = v.map_or(home[*k], |v| self.stood(kk, v)); self.step(kk, at - long * pace, at, to, *high) }
             for (k, tip) in &l.heels { let kk = self.side(*k); let yaw = self.spot[kk][2]; self.pivot(kk, at, yaw, *tip, Ease::Smooth) }
             for (k, [out, ahead, up, tip, yaw, hang]) in &l.air {
@@ -127,14 +162,14 @@ impl Show<'_> {
             }
             if let Some(x) = l.lie { self.lying.push((at, [x], Ease::Smooth)) }
             self.key(at, &now, l.lag.as_ref().or(s.lag.as_ref()).unwrap_or(&QUIET), Ease::Smooth);
-            for (k, pose, much) in &l.fingers { self.fingers(*k, at, pose, *much) }
+            for (k, pose, much) in &l.fingers { if !(s.laid && self.stance.aims[*k]) { self.fingers(*k, at, pose, *much) } }
             for (name, long) in &l.events { let bone = self.d.arms[self.side(1)].map(|a| a[2]); self.event(name, at, long.map(|x| x * pace), bone) }
             if l.hold && hold > 0. {
                 late += hold;
                 self.key(at + hold, &now, &TOGETHER, Ease::Smooth);
             }
         }
-        (s.lines.last().map_or(t, |l| t + l.at * pace + late), now)
+        (all.last().map_or(t, |l| t + l.0 * pace + late), now)
     }
 }
 

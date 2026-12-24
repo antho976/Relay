@@ -1,0 +1,146 @@
+//! Effects with a shape (docs/ART.md, "Effects"): an orb, a beam between two places, lightning, a stream along a
+//! path, a ring or a glyph, a trail behind what moves, an aura, a shield, a flame. [`ask`] is what one is asked for with;
+//! [`glow`] what each is made of (lines, balls and mist of light) and how a ray sees it; the rest are the kinds.
+//! All go by one clock: the same second is the same picture, and after `loop` seconds it is as it was.
+
+pub mod ask;
+mod aura;
+mod beam;
+mod curve;
+pub mod flame;
+pub mod glow;
+pub mod maps;
+pub mod noise;
+mod orb;
+mod ring;
+
+pub use ask::{Facing, FxAsk, Kind, Said};
+pub use glow::{Glow, Glows, Line};
+
+use crate::render::eye::Eye;
+use relay_mesh::math::{dot, sub, V3};
+
+/// `art_spec("effects")`.
+pub const SPEC: &str = r##"Effects with a shape: one line each, in every picture, sheet and film. They move by themselves, are as they were after
+`loop` seconds, light what is near, are seen in mirrors, and blur with shutter and lens.
+effect("Orb", "orb")                                  then render(..., effects="Orb") or a list; alone: render(..., of="Orb")
+render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, no line in the recipe
+orb        a burning ball: boiling skin, ragged rims, sparks, wisps. at= (else over the higher hand)  wisps= rings=3
+beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
+lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
+stream     along path=[p, q, ..] or at= to=: threads, drops and motes that flow; falls onto something: rings  twist= many= strike= source=
+ring       a glyph that turns: hoops, signs, a star. at= (else round the feet)  facing="up" "front" "side" "eye" [x,y,z]  rings=3 runes= points=6
+trail      behind what moves in a clip: on="Steel" (what the blade is made of; its ends are found) or at="hand_r", to="middle_03_r"  seconds=.25 many=
+aura       flame that lies on a body and licks upward. on= (else the first thing)  rise= wisps=; size: how thick, m
+shield     a ball of cells round a place: bright at its rim and where it meets things; rings=3: how much strikes it  cells= (0: smooth)
+flame      like="candle" "lantern" "torch" "campfire" "brazier": see-through, blue at the wick, flickers, lights what is near, trails when carried.
+           at="Wick": stands on top of what is made of that (untold: on a wick, else on top)  size: how high  wide= wind=[x,y,z] m/s  smoke=0 (1: much)
+All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
+  material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=
+  color= fire blood holy frost water storm arcane poison nature spirit void moon or "#rrggbb"; core= edge= of their own
+  glow= how bright to look at (1 suits any light)   light= how much it lights (0: nothing)   loop=4 s   time= s into it
+In a clip it follows the bones it is on. A film of an effect alone is one loop long.
+Smoke, fire, haze, embers, halos: art_spec("atmosphere"). A flipbook for a game: art_effect, there too.
+
+```
+effect("Orb", "orb", size=.24, color="blood")
+effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
+effect("Lit", "flame", like="torch")
+effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="frost")
+render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
+```
+"##;
+
+/// Raised when what an effect looks like changes, so that kept pictures of it are drawn anew.
+pub const MADE_BY: &str = "fx 2";
+
+/// Where an effect is at one moment of a picture.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Here {
+    /// Its places: one, or two or more it goes by.
+    pub at: Vec<V3>,
+    /// The same some time before, evenly from now back, of what leaves a trail.
+    pub past: Vec<Vec<V3>>,
+}
+
+/// What a kind has to go by to be made for one picture.
+pub struct Now<'a> {
+    pub ask: &'a FxAsk,
+    /// The second it is, of the picture's middle.
+    pub time: f32,
+    /// How long the lens is open, and how many moments of that are made: an odd number.
+    pub open: f32,
+    /// Where it is at each of them.
+    pub here: Vec<Here>,
+    /// Points all over what it is on, half way through: of an aura.
+    pub body: Vec<V3>,
+    pub eye: &'a Eye,
+    pub across: u32,
+    /// What light is made larger by before it is shown: a glow of 1 looks the same in any light.
+    pub exposure: f32,
+}
+
+impl Now<'_> {
+    /// How far through its loop it is, 0 to 1.
+    fn phase(&self) -> f32 {
+        // In steps far finer than a picture, so that a loop on it is the same number and not nearly so.
+        (((self.time + self.ask.time) / self.ask.round * 65536.).round() / 65536.).rem_euclid(1.)
+    }
+
+    /// A whole number of times something that is to happen `rate` times a second does so in a loop.
+    fn times(&self, rate: f32) -> f32 {
+        (rate * self.ask.speed * self.ask.round).round().max(1.)
+    }
+
+    /// Seconds from the picture's middle to its `k`th moment.
+    fn off(&self, k: usize) -> f32 {
+        let n = self.here.len();
+        if n < 2 { 0. } else { self.open * (k as f32 / (n - 1) as f32 - 0.5) }
+    }
+
+    /// How fast its `i`th place goes.
+    fn speed(&self, i: usize) -> V3 {
+        match (self.here.first(), self.here.last()) {
+            (Some(a), Some(b)) if self.open > 0. && self.here.len() > 1 => sub(b.at[i], a.at[i]).map(|x| x / self.open),
+            _ => [0.; 3],
+        }
+    }
+
+    fn mid(&self) -> &Here {
+        &self.here[self.here.len() / 2]
+    }
+
+    /// How wide a pixel is where something is.
+    fn pixel(&self, p: V3) -> f32 {
+        self.eye.pixel(p, self.across)
+    }
+
+    /// From a place to the eye.
+    fn to_eye(&self, p: V3) -> V3 {
+        if self.eye.flat { self.eye.back } else { let d = sub(self.eye.at, p); let l = dot(d, d).sqrt().max(1e-9); d.map(|x| x / l) }
+    }
+
+    pub fn made(&self) -> Glow {
+        let mut g = match self.ask.kind {
+            Kind::Orb => orb::made(self),
+            Kind::Beam => beam::beam(self),
+            Kind::Lightning => beam::lightning(self),
+            Kind::Stream => beam::stream(self),
+            Kind::Ring => ring::ring(self),
+            Kind::Trail => ring::trail(self),
+            Kind::Shield => ring::shield(self),
+            Kind::Aura => aura::aura(self),
+            Kind::Flame => flame::flame(self),
+        };
+        let k = self.ask.glow / self.exposure;
+        g.lines.iter_mut().flatten().for_each(|l| l.c = l.c.map(|c| c.map(|x| x * k)));
+        g.balls.iter_mut().for_each(|b| {
+            let paint = b.paint.clone();
+            b.paint = std::sync::Arc::new(move |p| { let c = paint(p); [c[0] * k, c[1] * k, c[2] * k, c[3]] });
+        });
+        g.mists.iter_mut().for_each(|m| m.glow *= k);
+        // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.
+        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => 30., _ => 2. }, self.open);
+        g
+    }
+}

@@ -26,7 +26,8 @@ pub fn lay(f: &Figure, c: &mut Clip, rest: &[Trs], fist: f32, late: bool) {
         let told = c.free.iter().any(|x| x.0 == side);
         // Taken from the clip it starts from or ends in, and nobody's in between: there they are ours.
         let bare = |p: &[Trs]| own.iter().all(|j| p[*j].r.iter().zip(local[*j].r).all(|(a, b)| (a - b).abs() < 1e-4));
-        let part = moved && !told && c.frames.iter().filter(|p| bare(p)).count() > 2;
+        let ends = [c.frames.first(), c.frames.last()].map(|p| p.is_some_and(|p| bare(p)));
+        let part = moved && !told && (ends[0] != ends[1] || c.frames.iter().filter(|p| bare(p)).count() > 2);
         if !moved && !told || part {
             // Bodies made with hands that hang already keep them so.
             let hangs: Digits = if h.straight() { ready("relaxed").unwrap_or_default() } else { std::array::from_fn(|k| h.digits[k].as_ref().map_or([0.; 5], |d| d.rest)) };
@@ -83,6 +84,26 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
             for j in -r..=r { let w = (r + 1 - j.abs()) as f32; x += most[at(i as i64 + j)] * w; all += w }
             lay(p, k, x / all);
         }
+    }
+    // What no bend takes out the arm does: the hand as much higher.
+    let Some((up, mid)) = super::act::limb(f, h.joint) else { return };
+    let skin: Vec<usize> = (0..f.skin.len()).filter(|v| h.digits.iter().flatten().any(|d| d.joints.contains(&owner(*v)))).collect();
+    let deep: Vec<f32> = c.frames.iter().zip(&near).map(|(p, near)| {
+        if !near { return 0. }
+        let g = globals(&f.joints, p);
+        (floor - 0.002 * h.k - skin.iter().map(|v| { let j = owner(*v); g[j].then(&Trs::HERE.from(&rest[j])).point(f.mesh.positions[*v])[2] }).fold(f32::MAX, f32::min)).max(0.)
+    }).collect();
+    if deep.iter().all(|x| *x < 0.004 * h.k) { return }
+    let r = ((0.12 * c.fps).round() as i64).max(1);
+    let at = |i: i64| if c.looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
+    let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| deep[at(i + j)]).fold(0., f32::max)).collect();
+    for (i, p) in c.frames.iter_mut().enumerate() {
+        let (mut x, mut all) = (0f32, 0f32);
+        for j in -r..=r { let w = (r + 1 - j.abs()) as f32; x += most[at(i as i64 + j)] * w; all += w }
+        if x < 1e-5 { continue }
+        let g = globals(&f.joints, p)[h.joint];
+        super::act::bend(f, p, [up, mid, h.joint], add(g.t, [0., 0., x / all]), None, 1., 0.);
+        super::act::turned_to(f, p, h.joint, g.r, 1.);
     }
 }
 

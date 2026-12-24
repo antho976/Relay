@@ -343,6 +343,13 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     // How fast it turns and how far that makes it lean, eased over a third of a second.
     let soft = |g: &dyn Fn(f64) -> f64, t: f64, wide: f64| (-6..=6).map(|k| g(t + k as f64 / 6. * wide)).sum::<f64>() / 13.;
     let turning = |t: f64| (place(t + 0.02).1 - place(t - 0.02).1) / 0.04;
+    // Where it leads into the walk itself it goes on a little, so that what is smoothed at its ends is as it is in there.
+    let more = ((0.35 * c.fps) as usize).min((0.9 * cycle * f64::from(c.fps)) as usize);
+    let past = [plan.start.is_none(), plan.stop.is_none()].map(|open| if open && person && !c.looped && !on_spot && !scene && c.frames.len() > 1 { more } else { 0 });
+    let own = c.frames.len();
+    c.frames.splice(0..0, vec![f.rest(); past[0]]);
+    c.frames.extend(vec![f.rest(); past[1]]);
+    let first = begin - past[0] as f64 / f64::from(c.fps);
     let n = c.frames.len();
     // How near a moment is to one it stands at, as the pose it was given: 1 at it.
     let still = |t: f64| -> f64 {
@@ -361,7 +368,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     }
     let mut put: Vec<Vec<Put>> = Vec::with_capacity(n);
     for (i, p) in c.frames.iter_mut().enumerate() {
-        let t = begin + i as f64 / c.fps as f64;
+        let t = first + i as f64 / c.fps as f64;
         let much = if on_spot { 0. } else { soft(&pace, t, 0.1 * cycle) };
         let mut pose = stride.at(((t / cycle).rem_euclid(1.) * cycle) as f32);
         // Between standing and walking by how fast it goes.
@@ -426,7 +433,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     let mut short = vec![0f32; n];
     for (i, (p, feet)) in c.frames.iter().zip(&put).enumerate() {
         let g = globals(&f.joints, p);
-        let t = begin + i as f64 / c.fps as f64;
+        let t = first + i as f64 / c.fps as f64;
         for (l, (to, ..)) in steps.legs.iter().zip(feet) {
             // Steps leave the knees a little bent; standing they are as straight as they were.
             let most = poses[usize::from(t > whole / 2.)].as_ref().map_or(0.996, |g| (len(sub(g[l.limb[0]].t, g[l.limb[2]].t)) / l.long).max(0.996));
@@ -454,7 +461,7 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
             // The knee points between the way the hips face and the way the foot does.
             let side = if knee_back(l.limb, &rest) { 9. } else { -9. };
             let mut out = turn(yaw(a * 0.5), [0., side, 0.]);
-            let t = begin + i as f64 / fps;
+            let t = first + i as f64 / fps;
             if let Some(g) = &poses[usize::from(t > whole / 2.)] {
                 // Standing, just where the pose has it.
                 let [up, mid, end] = l.limb.map(|j| g[j].t);
@@ -479,13 +486,15 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
             }
         }
         if w.travel || on_spot || plan.start.is_some() || plan.stop.is_some() || path {
-            p[0] = root(begin + i as f64 / fps).then(&f.joints[0].rest);
+            p[0] = root(first + i as f64 / fps).then(&f.joints[0].rest);
         }
     }
     if steps.person {
         let two = f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| o.follows));
         super::acting::clear::hands(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, _| 1.);
     }
+    c.frames.drain(..past[0]);
+    c.frames.truncate(own);
     if !flat {
         let goes = if w.travel || plan.start.is_some() || plan.stop.is_some() || path { [0.; 3] } else { sub(root(whole).t, root(begin).t) };
         c.roam = super::roam::Roamed { under: Some(if scene { Under::Scene } else { Under::Slope(w.slope.map(|x| x as f32)) }), goes, stands: (goes == [0.; 3] && !c.looped).then(|| root(whole).t[2]), ..Default::default() };

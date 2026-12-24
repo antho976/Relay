@@ -157,13 +157,14 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
         _ => {
             // Its weight on one leg, that hip up, the shoulders tipped against it.
             // That leg is straight, the hips ahead over it.
-            s.hips = [-0.080, -0.014, 0.];
+            s.hips = [-0.080, -0.014, 0.010];
             s.pelvis = [-3., 8., 6.5];
             s.chest = [1., -11., -11.];
             s.head = [3., 3., 4.];
             feet = [[1.60, 0.12, 24.], [1.02, -0.04, 9.]];
             s.shoulder = [[0., 1.], [1.5, -1.]];
-            s.arm = [[14., -80., 0.950, 9.], [26., -78., 0.935, 10.]];
+            // The free leg stands out, so the hand by it does.
+            s.arm = [[d.beside[0] + 30., -79.5, 0.965, 9.], [26., -79., 0.952, 10.]];
             s.wrist = [[11., 0., 20.], [8., 0., 10.]];
         }
     }

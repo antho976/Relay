@@ -53,6 +53,18 @@ bevy_mikktspace = "1"
 delaunator = "1"
 # Letters as solids: a font's outlines and nothing else, in one small crate with no others under it.
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+# Renders on the graphics card (docs/ART.md, "On the graphics card"): Vulkan alone, no window and nothing of one.
+wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "wgsl"], optional = true }
+# How much of the card's memory is free, which wgpu does not say: the Vulkan it is built on.
+ash = { version = "0.38", default-features = false, features = ["std"], optional = true }
+bytemuck = { version = "1", features = ["derive"], optional = true }
+pollster = { version = "1", optional = true }
+
+[features]
+default = ["gpu"]
+# Pictures drawn by the graphics card where there is one that traces rays; without it, and wherever there is none, by
+# the processor as ever. Nothing of it is touched before the first picture.
+gpu = ["dep:wgpu", "dep:ash", "dep:bytemuck", "dep:pollster"]
 
 [dev-dependencies]
 rayon = "1"

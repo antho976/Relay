@@ -114,3 +114,24 @@ fn a_blow_ends_at_rest_and_is_never_frozen() {
         for (j, (a, b)) in c.frames[n - 1].iter().zip(guard).enumerate().skip(2) { assert!(degrees(a.r, b.r) < 4., "{k}: {} ends {} degrees off its guard", f.joints[j].name, degrees(a.r, b.r)) }
     }
 }
+
+#[test]
+fn a_blade_of_a_few_points_by_a_finely_wound_handle_is_a_sword_still() {
+    let f = one(r#"
+f = Figure("SK_A")
+f.human(masc=.8, tris=6000)
+f.socket("grip_r", "hand_r")
+f.add(solid.box((.02, .05, .7), at=(0, 0, .42)), "Steel", at="grip_r")
+f.add(solid.cyl(.0135, .13, seg=24).add(solid.rope(path.helix(.0135, .11, 14), r=.0012).move(at=(0, 0, -.055))), "Wire", at="grip_r")
+f.grip("hand_r")
+f.done()
+f.clip("Cut").strike("slash")
+"#);
+    // It strikes from a sword's guard and goes home to it, not to a pair of fists.
+    let c = clip(&f, "Cut");
+    for p in [&c.frames[0], c.frames.last().unwrap()] {
+        let g = globals(&f.joints, p);
+        let (l, r, chin) = (g[bone(&f, "hand_l")].t[2], g[bone(&f, "hand_r")].t[2], g[bone(&f, "head")].t[2]);
+        assert!(r < chin - 0.25 && l < chin - 0.2, "its hands are at {l} and {r}, its head at {chin}");
+    }
+}

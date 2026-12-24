@@ -99,6 +99,9 @@ pub fn soles(f: &Figure, foot: usize, g: &[Trs], high: f32, most: usize) -> Vec<
     }
     let low = at.iter().map(|(_, p)| p[2]).fold(f32::MAX, f32::min);
     at.retain(|(_, p)| p[2] < low + high);
+    // What stands on its toes, as a dog does, has nothing on the ground but them.
+    let toe = (0..f.joints.len()).find(|j| f.joints[*j].parent == Some(foot)).filter(|t| { let d = sub(g[*t].t, g[foot].t); -d[2] > d[1].abs() });
+    if let Some(t) = toe.filter(|t| at.iter().any(|(j, _)| under(f, *j, *t))) { at.retain(|(j, _)| under(f, *j, t)) }
     let step = at.len().div_ceil(most).max(1);
     at.into_iter().step_by(step).map(|(j, p)| (j, g[j].xf()).pipe(|(j, m)| (j, super::math::invert(&m).point(p)))).collect()
 }

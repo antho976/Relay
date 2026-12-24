@@ -294,7 +294,7 @@ impl Show<'_> {
         for _ in 0..4 {
             self.base.at = add(home.at, mul(way, x[3] * leg));
             if told[4] > 0. {
-                let tilt = (up(self, &now, target) - level) * if kind == "thrust" { 1. } else { 0.8 };
+                let tilt = (up(self, &now, target) - level) * if kind == "thrust" { 0.45 } else { 0.8 };
                 let q = super::super::math::norm(super::super::math::qmul(axis([1., 0., 0.], -tilt), [told[0], told[1], told[2], told[3]]));
                 now.aim[k] = [q[0], q[1], q[2], q[3], told[4]];
                 self.d.ease_like(k, &mut now, &was);
@@ -326,7 +326,9 @@ impl Show<'_> {
         // What comes before and after goes with it.
         for s in [&mut b.past, &mut b.over] {
             s.hips[2] -= 0.15 * dip; s.chest[0] += 26. * dip; s.pelvis[0] += 9. * dip;
-            for i in 0..2 { s.arm[k][i] += (hit.arm[k][i] - was.arm[k][i]) * 0.6 }
+            // A point goes on along its line; an edge comes down out of it.
+            for i in 0..2 { s.arm[k][i] += (hit.arm[k][i] - was.arm[k][i]) * if kind == "thrust" { 1. } else { 0.6 } }
+            if kind == "thrust" { s.aim[k] = hit.aim[k] }
         }
         for (m, at) in &mut b.mids { for i in 0..2 { m.arm[k][i] += (hit.arm[k][i] - was.arm[k][i]) * *at as f32 } }
         if kind == "thrust" && told[4] > 0. {
@@ -567,7 +569,9 @@ impl Show<'_> {
         // Down into it.
         let mut w = g;
         w.hips = [0., 0.05, -0.20]; w.pelvis = [22., 0., 0.]; w.chest = [18., 0., 0.]; w.head = [6., 0., 0.];
-        w.arm = [[16., -44., 0.62, 10.]; 2]; w.aim = g.aim;
+        w.aim = g.aim;
+        // The hands on their way down to the floor from wherever they were, drawn in a little.
+        for (k, a) in w.arm.iter_mut().enumerate() { let was = g.arm[k]; *a = [(was[0] + 12.) / 2., (was[1] - 46.) / 2., 0.62, 12.] }
         self.key(at(0.16), &w, &TOGETHER, Ease::Smooth);
         let ball = |lean: f32, chest: f32, z: f32| { let mut s = g; s.hips = [0., 0., z]; s.pelvis = [lean, 0., 0.]; s.chest = [chest, 0., 0.]; s.head = [48., 0., 0.]; s.shoulder = [[2., 14.]; 2]; s.arm = [[-10., -44., 0.60, 12.]; 2]; s.wrist = [[0.; 3]; 2]; for a in &mut s.aim { a[4] = 0. } s };
         let low = -1. + 0.40;
@@ -857,7 +861,7 @@ impl Show<'_> {
         let low = |x: f32| -(mid - x * leg) / leg;
         if let Some(s) = scores::of(&format!("fall_{kind}")) {
             for a in &mut self.stance.set.aim { a[4] = 0. }
-            let (end, last) = self.score(s, pace, 0.);
+            let (end, last) = self.score(s, pace, 0., 1, 1.);
             self.stance.set = g;
             self.now = at(s.long).max(end).max(t + p.seconds.unwrap_or(0.)) + p.hold;
             self.key(self.now, &last, &TOGETHER, Ease::Stop);

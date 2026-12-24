@@ -96,7 +96,7 @@ pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: 
     let n = frames.len();
     let r = ((0.16 * scale.sqrt() * fps).round() as i64).max(1);
     let mut look: Vec<bool> = (0..n).map(|i| i % 2 == 0 || i + 1 == n).collect();
-    for _ in 0..5 {
+    for _ in 0..12 {
         // How far each is in, and the nearest way out.
         let need: Vec<Vec<V3>> = frames.par_iter().zip(&look).enumerate().map(|(i, (p, look))| {
             if !look { return vec![[0.; 3]; arms.len()] }
@@ -115,20 +115,18 @@ pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: 
         for (a, (line, .., side)) in arms.iter().enumerate() {
             // As much as it needs at the most near a time, eased, along the ways out about it.
             let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| len(need[index(i + j)][a])).fold(0., f32::max)).collect();
+            let ways: Vec<V3> = (0..n as i64).map(|i| {
+                let way = (-2 * r..=2 * r).fold([0f32; 3], |way, j| add(way, mul(need[index(i + j)][a], (2 * r + 1 - j.abs()) as f32)));
+                if len(way) < 1e-7 { [0.; 3] } else { unit(way) }
+            }).collect();
+            // Where its own way out is another, a little more of it, and of what is beside it: every other frame is looked at.
+            let more: Vec<f32> = need.iter().zip(&ways).map(|(o, way)| if len(o[a]) > 0. && len(*way) > 0. { 1. / dot(*way, unit(o[a])).clamp(0.6, 1.) } else { 1. }).collect();
+            let near = |v: &[f32], i: i64, k: i64| (-k..=k).map(|j| v[index(i + j)]).fold(0., f32::max);
+            let more: Vec<f32> = (0..n as i64).map(|i| near(&more, i, 2)).collect();
             let by: Vec<V3> = (0..n as i64).map(|i| {
-                let (mut way, mut far, mut all) = ([0f32; 3], 0f32, 0f32);
-                for j in -2 * r..=2 * r {
-                    let w = (2 * r + 1 - j.abs()) as f32;
-                    let k = index(i + j);
-                    way = add(way, mul(need[k][a], w));
-                    if j.abs() <= r { let w = (r + 1 - j.abs()) as f32; far += most[k] * w; all += w }
-                }
-                if len(way) < 1e-7 { return [0.; 3] }
-                let way = unit(way);
-                // Where its own way out is another, a little more of it.
-                let own = need[index(i)][a];
-                let k = if len(own) > 0. { 1. / dot(way, unit(own)).clamp(0.6, 1.) } else { 1. };
-                mul(way, far / all * k * much(*side, i as usize))
+                let (mut far, mut all) = (0f32, 0f32);
+                for j in -r..=r { let (w, k) = ((r + 1 - j.abs()) as f32, index(i + j)); far += most[k] * more[k] * w; all += w }
+                mul(ways[i as usize], far / all * much(*side, i as usize))
             }).collect();
             for (i, p) in frames.iter_mut().enumerate().filter(|(i, _)| len(by[*i]) > 2e-4) {
                 let j = line[2];

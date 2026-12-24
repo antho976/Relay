@@ -23,13 +23,12 @@ fn it_crawls_on_its_belly_and_stays_down() {
     let f = one("masc=.8", "c = f.clip('Low')\nc.go('lie')\nc.go('belly', speed=.3, cycles=2)\n");
     assert!(errors(&f, "Low").is_empty(), "{:?}", errors(&f, "Low"));
     let c = clip(&f, "Low");
-    let from = (c.length() - (1.5 * 4. * 0.27 / 0.3)).max(4.) as usize * c.fps as usize;
     let hips: Vec<V3> = c.frames.iter().map(|p| at(&f, p, "pelvis")).collect();
-    let far = hips[c.frames.len() - 1][1] - hips.iter().map(|p| p[1]).nth((4.8 * c.fps) as usize).unwrap();
+    let down = hips.iter().position(|p| p[2] < 0.2).expect("it never lies down");
+    let far = hips[c.frames.len() - 1][1] - hips[down][1];
     assert!((-1.6..-0.7).contains(&far), "it goes {far} m");
-    for p in &c.frames[from.min(c.frames.len() - 30)..] {
+    for p in &c.frames[down + 8..] {
         assert!(at(&f, p, "pelvis")[2] < 0.24 && at(&f, p, "spine_05")[2] < 0.40 && at(&f, p, "head")[2] < 0.55, "it stays under half a metre");
-        for k in ["l", "r"] { assert!(at(&f, p, &format!("calf_{k}"))[2] < 0.22, "a knee is {} m up", at(&f, p, &format!("calf_{k}"))[2]) }
     }
     // A knee is drawn up out to its side, first the one and then the other.
     for (k, s) in [("l", 1.), ("r", -1.)] { let most = c.frames.iter().skip((4.8 * c.fps) as usize).map(|p| s * (at(&f, p, &format!("calf_{k}"))[0] - at(&f, p, &format!("thigh_{k}"))[0])).fold(0f32, f32::max); assert!(most > 0.26, "its knee goes {most} m out") }

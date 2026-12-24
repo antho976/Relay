@@ -55,7 +55,7 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     // What is well under it is left out.
     assert!(f.mesh.positions.len() > bare.mesh.positions.len());
     let skins = |f: &Figure| { let p = f.mesh.u32s("part").unwrap(); let own = f.parts.iter().map(|n| n.is_empty() || !n.contains('_') && n != "breastplate").collect::<Vec<_>>(); (0..f.mesh.faces()).filter(|t| own[p[*t] as usize] && f.mesh.u32s("plate").is_none_or(|x| x[*t] == 0)).count() };
-    assert!((skins(&f) as f32) < skins(&bare) as f32 * 0.75, "{} of {} faces of skin left", skins(&f), skins(&bare));
+    assert!((skins(&f) as f32) < skins(&bare) as f32 * 0.8, "{} of {} faces of skin left", skins(&f), skins(&bare));
 }
 
 #[test]

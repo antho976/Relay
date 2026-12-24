@@ -31,8 +31,9 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
         let mut looks: Vec<usize> = on.iter().copied().step_by(step).collect();
         if let Some(l) = on.last().filter(|l| !looks.contains(l)) { looks.push(*l) }
         let hangs: Digits = if h.straight() { ready("relaxed").unwrap_or_default() } else { std::array::from_fn(|k| h.digits[k].as_ref().map_or([0.; 5], |d| d.rest)) };
-        let every = h.inside.len().div_ceil(80).max(1);
-        let palm: Vec<V3> = h.inside.iter().step_by(every).map(|i| h.skin[*i].p).collect();
+        // The palm's own skin: the roots of fingers are bent out of the way of it after.
+        let own: Vec<V3> = h.inside.iter().filter(|i| h.skin[**i].most() == 0).map(|i| h.skin[*i].p).collect();
+        let palm: Vec<V3> = own.iter().copied().step_by(own.len().div_ceil(80).max(1)).collect();
         if palm.is_empty() { continue }
         // How far each palm looked at has to go the way it faces, and the skin under it.
         let need: Vec<(usize, f32, Side, Trs)> = looks.par_iter().map(|&i| {

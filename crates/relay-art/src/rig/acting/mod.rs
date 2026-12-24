@@ -22,7 +22,7 @@ use super::{globals, Clip, Figure};
 use crate::recipe::{Ease, Spot};
 use doll::*;
 use rayon::prelude::*;
-use relay_mesh::math::{add, len, sub, V3};
+use relay_mesh::math::{add, len, mul, sub, V3};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stance::Stance;
@@ -308,7 +308,12 @@ fn suits(p: &Play, d: &Doll) -> &'static str {
 
 /// How it already stands, if that is one of the stances it could be left in: where its hands, its elbows and its head are from its hips.
 fn stands(g: &[Trs], d: &Doll, base: &Base, style: &str) -> Option<&'static str> {
-    let seen = |g: &[Trs]| -> Vec<V3> { d.arms.iter().flatten().flat_map(|a| a[1..].to_vec()).chain(d.neck.last().copied()).map(|j| sub(g[j].t, g[d.pelvis].t)).collect() };
+    // Seen from the hips, the way they face: an elbow that is kept off its side says little.
+    let seen = |g: &[Trs]| -> Vec<V3> {
+        let to = inv(super::whole::yaw_of(qmul(g[d.pelvis].r, inv(d.rest[d.pelvis].r))));
+        let part = |j: usize, k: f32| mul(super::math::turn(to, sub(g[j].t, g[d.pelvis].t)), k);
+        d.arms.iter().flatten().flat_map(|a| [part(a[1], 0.5), part(a[2], 1.)]).chain(d.neck.last().map(|j| part(*j, 1.))).collect()
+    };
     let now = seen(g);
     let far = |name: &str| {
         let st = stance::of(name, d, style);

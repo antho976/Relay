@@ -5,7 +5,7 @@
 use super::body::{scale, Bones};
 use super::field::{Field, Part};
 use rayon::prelude::*;
-use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
+use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit, V3};
 
 fn ease(x: f32) -> f32 {
     let x = (x + 0.5).clamp(0., 1.);
@@ -26,8 +26,9 @@ impl Gate {
 }
 
 /// Weights by bone, each a place in `names`.
-pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -> Vec<Vec<(u16, f32)>> {
+pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String], points: &[V3]) -> Vec<Vec<(u16, f32)>> {
     let s = scale(b);
+    let hands = h.hands as f32;
     let id = |n: &str| names.iter().position(|x| x == n).unwrap_or(0) as u16;
     let j = |n: &str| b.at(n);
     let gate = |at: V3, way: V3, wide: f32| Gate { at, way: unit(way), wide: wide * s };
@@ -50,17 +51,12 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
     let along = |a: V3, b: V3| unit(sub(b, a));
     let shoulder = gate(add(arm, mul([0.4, 0., 0.25], 0.004 * s)), [0.90, 0., -0.42], 0.095);
     let bend = gate(elbow, add(along(arm, elbow), along(elbow, wrist)), 0.075);
-    let hand = gate(wrist, add(along(elbow, wrist), along(wrist, j("middle_01_l"))), 0.040 * hands.sqrt());
+    let hand = gate(wrist, add(along(elbow, wrist), along(wrist, j("middle_01_l"))), 0.066 * hands.sqrt());
     let hip = gate(add(thigh, [0., 0., -0.012 * s]), [0.52, -0.06, -0.85], 0.135);
     let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);
     let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.060);
-    let toes = gate(add(ball, [0., 0.004 * s, 0.]), [0., -1., -0.1], 0.035);
-    let k = len(sub(j("middle_01_l"), wrist)) / 0.0855;
-    let fingers: Vec<Vec<Gate>> = ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| {
-        let at: Vec<V3> = (1..=3).map(|i| j(&format!("{n}_0{i}_l"))).collect();
-        let first = if *n == "thumb" { along(at[0], at[1]) } else { add(along(wrist, at[0]), along(at[0], at[1])) };
-        vec![gate(at[0], first, 0.024 * k / s), gate(at[1], add(along(at[0], at[1]), along(at[1], at[2])), 0.015 * k / s), gate(at[2], along(at[1], at[2]), 0.013 * k / s)]
-    }).collect();
+    let toes = gate(add(ball, [0., 0.002 * s, 0.]), [0.40, -1., -0.1], 0.038);
+    let holds = super::hand::Holds::new(h, b);
     let own = |n: &str, side: &str| id(&format!("{n}_{side}"));
     struct Side { clavicle: u16, arm: [u16; 3], leg: [u16; 4], fingers: Vec<[u16; 3]> }
     let sides = ["l", "r"].map(|d| Side {
@@ -70,6 +66,8 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
         fingers: ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| [1, 2, 3].map(|i| own(&format!("{n}_0{i}"), d))).collect(),
     });
     let pelvis = id("pelvis");
+    // Heavy thighs lie against each other, with a slit between.
+    let fat = f.pieces.iter().any(|p| p.part == Part::Flesh);
     let trunk_ids: Vec<u16> = std::iter::once(pelvis).chain(spine.iter().map(|x| x.0)).chain([id("neck_01"), id("neck_02"), id("head")]).collect();
     points.par_iter().map(|p| {
         let mut out: Vec<(u16, f32)> = Vec::with_capacity(10);
@@ -84,10 +82,13 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
             left -= w;
         }
         let side = &sides[usize::from(p[0] < 0.)];
-        // Looked at as if on the left.
+        // Looked at as if on the left; what hangs goes with where it hangs from.
         let q = [p[0].abs(), p[1], p[2]];
+        let at = q;
+        let q = lerp(q, f.from_where(q), 0.7);
+        let q = [q[0].abs(), q[1], q[2]];
         let limb = f.from_part(q, |x| matches!(x, Part::Arm | Part::Finger(_)));
-        let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Leg | Part::Head));
+        let body = f.from_part(q, |x| matches!(x, Part::Trunk | Part::Flesh | Part::Leg | Part::Head));
         let of_arm = shoulder.past(q) * ease((body - limb) / (0.035 * s) + 0.12);
         if of_arm > 0. {
             let (e, h) = (bend.past(q), hand.past(q));
@@ -96,30 +97,24 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
             give(side.arm[1], a * e * (1. - h));
             let mut palm = a * e * h;
             if palm > 0. {
-                let near: Vec<f32> = (0..5).map(|i| f.from_part(q, |x| x == Part::Finger(i))).collect();
-                let flat = f.from_part(q, |x| x == Part::Arm);
-                for (i, g) in fingers.iter().enumerate() {
-                    let others = near.iter().enumerate().filter(|(o, _)| *o != i).map(|(_, d)| *d).fold(flat, f32::min);
-                    let w = [g[0].past(q), g[1].past(q), g[2].past(q)];
-                    let is = ease((others - near[i]) / (0.006 * k) + if near[i] <= flat { 0.35 } else { 0. });
-                    let all = (palm * is * w[0]).min(palm);
-                    if all > 0. {
-                        give(side.fingers[i][0], all * (1. - w[1]));
-                        give(side.fingers[i][1], all * w[1] * (1. - w[2]));
-                        give(side.fingers[i][2], all * w[1] * w[2]);
-                        palm -= all;
-                    }
+                let all = palm;
+                for (d, w) in side.fingers.iter().zip(holds.at(q)) {
+                    for (b, w) in d.iter().zip(w) { give(*b, all * w); palm -= all * w }
                 }
-                give(side.arm[2], palm);
+                give(side.arm[2], palm.max(0.));
             }
             left *= 1. - of_arm;
         }
         let low = hip.past(q);
+        // A belly over the lap is the trunk's, and rides on the thighs a little.
+        let over = f.from_part(at, |x| x == Part::Flesh);
+        let low = if over < 0.2 * s { low * (0.12 + 0.88 * ease((over - f.from_part(at, |x| x == Part::Leg)) / (0.10 * s))) } else { low };
         if low > 0. {
             let (kn, an, to) = (kneel.past(q), step.past(q), toes.past(q));
             // Between the legs both hold it; over the belly and the seat they share it widely, or
             // one leg going forward would crease the middle.
-            let mine = ease(q[0] / ((0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6) * s));
+            let wide = if fat { 0.003 + (q[2] - thigh[2] + 0.07 * s).max(0.) * 1.6 } else { 0.05 + (q[2] - thigh[2] + 0.09 * s).max(0.) * 1.6 };
+            let mine = ease(if fat { at[0] } else { q[0] } / (wide * s));
             for (side, share) in [(side, mine), (&sides[usize::from(p[0] >= 0.)], 1. - mine)] {
                 let a = left * low * share;
                 give(side.leg[0], a * (1. - kn));
@@ -145,4 +140,39 @@ pub fn hang(f: &Field, b: &Bones, names: &[String], hands: f32, points: &[V3]) -
         }
         out
     }).collect()
+}
+
+/// A hand's bones, by how their names begin.
+pub const HAND: [&str; 6] = ["hand_", "thumb_", "index_", "middle_", "ring_", "pinky_"];
+
+/// What holds the skin of some bones, evened out over it from point to point, which no gap between two
+/// fingers lets through: so a web stretches between them and is not torn, nor a heavy body's armpit.
+pub fn even(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], names: &[String], bones: &[&str], rounds: usize) {
+    let of = |n: &str| bones.iter().any(|p| n.starts_with(p));
+    let hand: Vec<bool> = names.iter().map(|n| of(n)).collect();
+    let mut place = vec![u32::MAX; hang.len()];
+    let mine: Vec<usize> = (0..hang.len()).filter(|v| hang[*v].iter().filter(|(b, _)| hand[*b as usize]).map(|x| x.1).sum::<f32>() > 0.03).collect();
+    mine.iter().enumerate().for_each(|(i, v)| place[*v] = i as u32);
+    let mut near: Vec<Vec<u32>> = vec![Vec::new(); mine.len()];
+    for t in tris {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if place[a as usize] != u32::MAX { near[place[a as usize] as usize].push(b) }
+            if place[b as usize] != u32::MAX { near[place[b as usize] as usize].push(a) }
+        }
+    }
+    near.iter_mut().for_each(|n| { n.sort_unstable(); n.dedup() });
+    for _ in 0..rounds {
+        let next: Vec<Vec<(u16, f32)>> = mine.par_iter().zip(&near).map(|(v, near)| {
+            let mut out: Vec<(u16, f32)> = hang[*v].iter().map(|(b, w)| (*b, w * 0.5)).collect();
+            for n in near {
+                for (b, w) in &hang[*n as usize] {
+                    let w = w * 0.5 / near.len() as f32;
+                    match out.iter_mut().find(|x| x.0 == *b) { Some(x) => x.1 += w, None => out.push((*b, w)) }
+                }
+            }
+            out
+        }).collect();
+        for (v, w) in mine.iter().zip(next) { hang[*v] = w }
+    }
 }

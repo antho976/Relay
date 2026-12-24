@@ -1,0 +1,107 @@
+//! What makes a ready material read as itself and not as a pattern: water lies level, veins of marble
+//! are lines that go somewhere, bricks go round a corner, threads go on from one piece to the next, and a
+//! small part keeps its holes round beside a large one.
+
+use relay_art::engine::{Built, Engine};
+use relay_art::tex::paint::pixels;
+use relay_art::tex::{grain, Kind};
+use std::sync::Arc;
+
+fn built(source: &str) -> Arc<Built> {
+    let (r, o, _) = Engine::default().build("t.star", source, &[]).unwrap_or_else(|e| panic!("{e}"));
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    o[0].built.clone()
+}
+
+/// A picture's pixels, three numbers each.
+fn picture(b: &Built, kind: Kind) -> (usize, Vec<[u8; 3]>) {
+    pixels(b.finished.maps.as_ref().unwrap().get(kind).unwrap()).unwrap()
+}
+
+/// One flat square a metre wide, painted.
+fn plate(mat: &str) -> Arc<Built> {
+    built(&format!("a = Asset('SM_T')\na.box((1, 1, .02), mat='A', bev=0)\na.texture(mats={{'A': {mat}}}, size=512, grain=False).done()"))
+}
+
+/// How much its pixels lean on average.
+fn lean(b: &Built) -> f64 {
+    let (_, n) = picture(b, Kind::Normal);
+    n.iter().map(|p| (p[0] as f64 - 128.).hypot(p[1] as f64 - 128.)).sum::<f64>() / n.len() as f64
+}
+
+#[test]
+fn water_lies_level_over_what_it_covers() {
+    let bumps = "tex.layer(color='#777777', height=tex.noise('fbm', size=.03) * .004)";
+    let dry = plate(&format!("[{bumps}]"));
+    let under = plate(&format!("[{bumps}, tex.layer(rough=.05, level=.03)]"));
+    assert!(lean(&dry) > 4. && lean(&under) < lean(&dry) * 0.4, "{} dry, {} under water", lean(&dry), lean(&under));
+    // And a wet stone has places that shine as water does, and is darker than a dry one.
+    let [dry, damp, wet] = ["0", ".5", "1"].map(|n| plate(&format!("tex.like('granite', damp={n})")));
+    let shines = |b: &Built| { let (_, p) = picture(b, Kind::Orm); p.iter().filter(|p| p[1] < 26).count() as f64 / p.len() as f64 };
+    let bright = |b: &Built| { let (_, p) = picture(b, Kind::Color); p.iter().map(|p| p[1] as f64).sum::<f64>() / p.len() as f64 };
+    assert!(shines(&dry) < 0.01 && (0.05..0.75).contains(&shines(&damp)) && shines(&wet) > shines(&damp), "{}, {} and {}", shines(&dry), shines(&damp), shines(&wet));
+    assert!(bright(&wet) < bright(&dry) * 0.85, "{} and {}", bright(&dry), bright(&wet));
+}
+
+#[test]
+fn veins_are_lines_and_come_out_even_on_a_tile() {
+    let (_, p) = picture(&plate("[tex.layer(color=tex.ramp(tex.noise('veins', size=.12, warp=.5).step(.9, .98), ['#000000', '#ffffff']))]"), Kind::Color);
+    let share = |over: u8| p.iter().filter(|p| p[0] > over).count() as f64 / p.len() as f64;
+    // Thin where they are full, with much between them that is none.
+    assert!((0.001..0.12).contains(&share(240)) && share(40) < 0.35, "{} full, {} at all", share(240), share(40));
+
+    let (r, ..) = Engine::default().build("t.star", "tex.tile('T_T', [tex.layer(color=tex.ramp(tex.noise('veins', size=.12, warp=.5).step(.9, .98), ['#000000', '#ffffff']))], size=256, metres=1)", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (side, p) = pixels(relay_art::tex::tile(&r.tiles[0]).get(Kind::Color).unwrap()).unwrap();
+    let step = |a: usize| (0..side).map(|y| p[y * side + a][0].abs_diff(p[y * side + (a + 1) % side][0]) as u32).sum::<u32>();
+    let most = (0..side - 1).map(step).max().unwrap();
+    assert!(step(side - 1) <= most + most / 6, "it shows its edge: {} beside {most}", step(side - 1));
+}
+
+/// A ball's pieces lie every way in the picture; its threads run up it on all of them.
+#[test]
+fn threads_go_on_from_piece_to_piece() {
+    use relay_mesh::math::{dot, sub, unit, V3};
+    let b = built("a = Asset('SM_T')\na.add(solid.ball((.1, .1, .16), seg=48), 'A')\na.texture(mats={'A': tex.like('cloth')}, size=512).done()");
+    let (m, maps) = (&b.finished.mesh, b.finished.maps.as_ref().unwrap());
+    let ((side, px), uv) = (grain::pixels(maps.get(Kind::Grain).unwrap()).unwrap(), m.v2s("uv").unwrap());
+    let (mut along, mut all) = (0f32, 0f32);
+    for f in (0..m.faces()).filter(|f| m.face_normal(*f)[2].abs() < 0.5) {
+        let t = [0, 1, 2].map(|c| [uv[f * 3 + c][0], uv[f * 3 + c][1]]);
+        let v: Vec<V3> = m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect();
+        let at = [0, 1].map(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.);
+        let p = px[((1. - at[1]) * side as f32) as usize * side + (at[0] * side as f32) as usize];
+        // The thread's way in the picture (down), carried onto the face.
+        let (s, c) = (p[2] as f32 * std::f32::consts::PI / 254.).sin_cos();
+        let (d, h, way) = ([t[1][0] - t[0][0], t[1][1] - t[0][1]], [t[2][0] - t[0][0], t[2][1] - t[0][1]], [c, -s]);
+        let det = d[0] * h[1] - d[1] * h[0];
+        let (a, b) = ((way[0] * h[1] - way[1] * h[0]) / det, (d[0] * way[1] - d[1] * way[0]) / det);
+        let (e, g) = (sub(v[1], v[0]), sub(v[2], v[0]));
+        let on = unit(std::array::from_fn(|k| e[k] * a + g[k] * b));
+        let n = m.face_normal(f);
+        let up = unit(sub([0., 0., 1.], n.map(|x| x * n[2])));
+        let w = m.face_area(f);
+        along += dot(on, up).abs() * w;
+        all += w;
+    }
+    assert!(along / all > 0.9, "{}: on some pieces the threads go another way", along / all);
+}
+
+/// A small ring beside a large rough block: the ring's hole stays a circle, however few there are for both.
+#[test]
+fn a_small_part_keeps_its_shape_beside_a_large_one() {
+    let b = built("a = Asset('SM_T')\na.add(solid.box((1, 1, 1), at=(0, 0, .5), bev=.01).weather('stone', age=.6), 'A')\na.add(solid.cyl(.05, .02, seg=48).cut(solid.cyl(.03, .1, seg=48)).weather('metal', age=.2), 'B', at=(0, 0, 1.4))\na.done(tris=4000)");
+    let m = &b.finished.mesh;
+    let mut round = Vec::new();
+    for f in 0..m.faces() {
+        let v: Vec<_> = m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect();
+        for k in 0..3 {
+            let (a, b) = (v[k], v[(k + 1) % 3]);
+            // An edge of the hole: how much nearer its middle lies than its ends do.
+            if a[2] > 1.2 && [a, b].iter().all(|p| p[0].hypot(p[1]) < 0.034) {
+                round.push(1. - ((a[0] + b[0]) / 2.).hypot((a[1] + b[1]) / 2.) / ((a[0].hypot(a[1]) + b[0].hypot(b[1])) / 2.));
+            }
+        }
+    }
+    let worst = round.iter().copied().fold(0f32, f32::max);
+    assert!(round.len() > 40 && worst < 0.1, "{} edges round the hole, and one cuts off {worst} of it", round.len());
+}

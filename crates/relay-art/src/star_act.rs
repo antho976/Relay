@@ -77,6 +77,7 @@ pub fn figure_acts(builder: &mut MethodsBuilder) {
         let mat = b.string("mat", "Eye")?;
         on(this, eval, |f, _| {
             if let Some(h) = &mut f.human { for s in crate::rig::human::head::SHAPES { if !h.shapes.iter().any(|x| x == s) { h.shapes.push(s.into()) } } }
+            if let Some(h) = &mut f.beast { for s in crate::rig::beast::head::SHAPES { if !h.shapes.iter().any(|x| x == s) { h.shapes.push(s.into()) } } }
             f.eyes = Some(mat);
             Ok(())
         })?;

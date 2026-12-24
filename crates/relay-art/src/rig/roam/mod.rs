@@ -265,6 +265,7 @@ fn v_of(v: Option<f64>) -> String { v.map_or(String::new(), |v| if v < 1e6 { for
 
 /// A move put into a clip: all of it, or on from where the clip has come to.
 pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs>>, last: Option<Vec<Trs>>) -> Result<(), String> {
+    if r.how == How::Fly && super::beast::motion::flies(f) { return super::beast::motion::fly(f, c, r, fresh) }
     let d = Doll::new(f)?;
     // No more than there is any sense in, and than there is room for.
     let most = f64::from(60. * d.size);

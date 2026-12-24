@@ -106,6 +106,23 @@ impl Flame {
         Some(Flame { lo, wide, n, places, parts, odds, deep, glow })
     }
 
+    /// All of it as numbers one after another, as the graphics card reads it (`gpu/wgsl/air.wgsl`).
+    #[cfg(feature = "gpu")]
+    pub(super) fn words(&self) -> Vec<u32> {
+        let f = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<u32>>();
+        let mut o = f(&[self.lo[0], self.lo[1], self.lo[2], self.wide]);
+        o.extend(self.n.map(|n| n as u32));
+        let odds = 12 + 8 * self.parts.len() as u32;
+        o.extend([self.deep.to_bits(), self.parts.len() as u32, odds, odds + 2 * self.odds.len() as u32, 0]);
+        for p in &self.parts {
+            o.extend(f(&[p.at[0], p.at[1], p.at[2], p.r2, p.gives]));
+            o.extend([p.from as u32, p.to as u32, 0]);
+        }
+        self.odds.iter().for_each(|(x, part)| o.extend([x.to_bits(), *part as u32]));
+        self.places.iter().for_each(|p| o.extend(f(&[p.lo[0], p.lo[1], p.lo[2], p.glow[0], p.glow[1], p.glow[2], p.sum])));
+        o
+    }
+
     pub fn bytes(&self) -> usize {
         self.odds.len() * 8 + self.places.len() * std::mem::size_of::<Place>()
     }

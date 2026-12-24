@@ -122,6 +122,12 @@ fn grid(i: usize) -> f32 {
     (i as f32 + 0.5) / SIDE as f32
 }
 
+/// The same table, for one that reads it elsewhere.
+#[cfg(feature = "gpu")]
+pub(super) fn given() -> &'static [[f32; 2]] {
+    &table().0
+}
+
 fn table() -> &'static Table {
     static T: OnceLock<Table> = OnceLock::new();
     // On this thread alone: a worker that waits here for others could be handed work that needs this.
@@ -182,6 +188,11 @@ impl GlassTable {
             })
         }).collect();
         GlassTable { ior, t }
+    }
+
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (f32, &[[f32; 2]]) {
+        (self.ior, &self.t)
     }
 
     fn keeps(&self, cos: f32, rough: f32, ior: f32) -> f32 {

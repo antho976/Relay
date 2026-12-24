@@ -182,13 +182,13 @@ impl Show<'_> {
             if let Some(a) = &p.at { let v = self.place(a, "gesture() `at`")?; let y = toward(self.base.at, v); let l = self.s(0.4); self.face(y, l) }
             // Its last pose is on the way home already.
             let pace = p.seconds.map_or(self.d.slow, |x| ((x - hold) / (s.long + 0.5)).max(0.15));
-            let (end, last) = self.score(s, pace, hold);
+            let (end, last) = self.score(s, pace, hold, p.count as usize, much);
             self.end_of(end, &last, pace * 0.68, 0.);
             return Ok(());
         }
         let quiet = Lag { hips: -0.05, pelvis: -0.04, chest: -0.01, head: 0., shoulder: 0., arm: [0.03, 0.02], wrist: [0.08, 0.06] };
         // Hands that are put at a place are there by the body as it is told.
-        self.along = ["wave", "shrug", "cheer", "beckon", "talk", "laugh", "stretch", "taunt"].contains(&kind).then_some(g);
+        self.along = (kind == "talk").then_some(g);
         let count = p.count.max(1);
         let end;
         let mut last = g;
@@ -202,24 +202,6 @@ impl Show<'_> {
                     self.key(at(0.10 + 0.15 * i as f64), &s, &quiet, Ease::Smooth);
                 }
                 end = 0.10 + 0.30 * n as f64;
-            }
-            "wave" => {
-                let mut s = g;
-                s.shoulder[r] = [10., 0.]; s.arm[r] = [52., 30., 0.62, -4.]; s.aim(r, [0.98, -0.1, 0.15], [-0.05, -0.15, 0.98]);
-                s.chest[2] += 3.; s.chest[1] -= 3.; s.head = [0., 0., -4.];
-                self.d.ease(r, &mut s);
-                let mut low = g.mix(&s, 0.35); low.arm[r] = [38., -46., 0.70, 14.]; low.aim[r][4] = 0.3;
-                self.key(at(0.16), &low, &quiet, Ease::Smooth);
-                self.key(at(0.40), &s, &quiet, Ease::Smooth);
-                self.fingers(r, at(0.05), "relaxed", 1.); self.fingers(r, at(0.36), "open", 1.);
-                let n = count.max(3) as usize * 2;
-                for i in 1..=n {
-                    let x = if i % 2 == 1 { 1f32 } else { -1. } * (1. - 0.35 * i as f32 / n as f32) * much;
-                    let mut v = s;
-                    v.arm[r][0] += 7. * x; v.aim(r, [0.98, -0.1, 0.15 - 0.36 * x], [-0.05 - 0.38 * x, -0.15, 0.98]); v.chest[2] -= 0.8 * x; v.head[2] += 1.2 * x;
-                    self.key(at(0.40 + 0.17 * i as f64), &v, &Lag { arm: [0.; 2], wrist: [0.045; 2], ..TOGETHER }, Ease::Smooth);
-                }
-                end = 0.44 + 0.17 * n as f64; last = s;
             }
             "point" => {
                 let to = p.at.as_ref().map(|a| self.place(a, "gesture() `at`")).transpose()?;
@@ -252,29 +234,6 @@ impl Show<'_> {
                 self.key(at(0.92), &s, &quiet, Ease::Smooth);
                 end = 1.15; last = s;
             }
-            "shrug" => {
-                let mut s = g;
-                s.shoulder = [[17., 3.]; 2]; s.arm = [[44., -44., 0.66, -8.]; 2]; s.wrist = [[-24., 0., -84.]; 2]; s.head = [-1., 0., 8.]; s.chest[0] -= 2.;
-                self.key(at(0.10), &g.before(&s, 0.08), &quiet, Ease::Smooth);
-                self.key(at(0.34), &g.mix(&s, 1.05), &quiet, Ease::Smooth);
-                self.fingers(0, at(0.3), "open", 1.); self.fingers(1, at(0.33), "open", 1.);
-                self.key(at(0.66), &s, &quiet, Ease::Smooth);
-                end = 0.72; last = s;
-            }
-            "cheer" => {
-                let n = count.max(2) as usize;
-                let mut s = g; s.hips[2] = 0.; s.shoulder = [[16., 0.]; 2]; s.arm = [[42., 66., 0.93, 14.], [34., 70., 0.95, 14.]]; s.chest = [-9., 0., 2.]; s.head = [-12., 0., 0.]; s.wrist = [[0., 0., 10.]; 2];
-                let mut w = g; w.hips[2] = -0.10; w.chest = [15., 0., 0.]; w.head = [8., 0., 0.]; w.arm = [[24., -4., 0.46, 14.], [20., -8., 0.46, 14.]];
-                self.fingers(0, at(0.2), "fist", 1.); self.fingers(1, at(0.2), "fist", 1.);
-                for i in 0..n {
-                    let a = 0.24 + 0.46 * i as f64;
-                    let mut w2 = w; if i > 0 { w2 = s.mix(&w, 0.55) }
-                    self.key(at(a), &w2, &quiet, Ease::Smooth);
-                    self.key(at(a + 0.20), &s, &quiet, Ease::Smooth);
-                    for k in 0..2 { self.plant(k, at(a + 0.02)); let v = self.spot[k]; self.s.step(k, at(a + 0.20), [v[0], v[1], 0., 20., 0., v[2], 0.], Ease::Smooth); self.s.step(k, at(a + 0.36), [v[0], v[1], 0., 0., 0., v[2], 0.], Ease::Stop) }
-                }
-                end = 0.24 + 0.46 * n as f64; last = s;
-            }
             "clap" => {
                 let n = count.max(4) as usize;
                 let pose = |sh: &Self, wide: f32| { let mut s = g; s.shoulder = [[4., 6.]; 2]; for k in 0..2 { s.aim(k, [0.12, 0.42, 0.90], [0.42, -0.82, 0.38]); sh.reach(&mut s, k, [SIGN[k] * (0.045 + wide), 0.50 - 0.1 * wide, -0.20]); sh.d.ease(k, &mut s); sh.reach(&mut s, k, [SIGN[k] * (0.045 + wide), 0.50 - 0.1 * wide, -0.20]); } s.head[0] += 2.; s };
@@ -282,15 +241,6 @@ impl Show<'_> {
                 self.fingers(0, at(0.2), "flat", 1.); self.fingers(1, at(0.2), "flat", 1.);
                 for i in 0..n { self.key(at(0.30 + 0.26 * i as f64), &o, &quiet, Ease::Smooth); let x = at(0.41 + 0.26 * i as f64); self.key(x, &c, &TOGETHER, Ease::Smooth); self.event("clap", x, None, None) }
                 end = 0.34 + 0.26 * n as f64; last = o;
-            }
-            "beckon" => {
-                let mut s = g; s.shoulder[r] = [5., 8.]; s.arm[r] = [8., -4., 0.80, 6.]; s.wrist[r] = [0., 0., -80.]; s.chest[1] += 6.; s.head = [2., 0., -4.];
-                let mut c = s; c.arm[r] = [4., 8., 0.56, 4.]; c.wrist[r] = [46., 0., -84.];
-                self.key(at(0.36), &s, &quiet, Ease::Smooth);
-                self.fingers(r, at(0.34), "open", 1.);
-                let n = count.max(2) as usize;
-                for i in 0..n { let a = 0.36 + 0.44 * i as f64; self.key(at(a + 0.20), &c, &quiet, Ease::Smooth); self.fingers(r, at(a + 0.24), "cup", 1.); self.key(at(a + 0.42), &s, &quiet, Ease::Smooth); self.fingers(r, at(a + 0.44), "open", 1.) }
-                end = 0.44 + 0.44 * n as f64; last = s;
             }
             "salute" => {
                 let mut s = g;
@@ -326,7 +276,11 @@ impl Show<'_> {
                     let up = self.dice.within(-34., -20.);
                     for k in 0..2 { if who == k || who == 2 { s.arm[k] = [self.dice.within(10., 34.), up, self.dice.within(0.60, 0.74), 8.]; s.wrist[k] = [self.dice.within(-16., 4.), 0., self.dice.within(-60., -20.)]; s.shoulder[k] = [3., 4.] } else { s.arm[k] = [18., -58., 0.74, 8.]; s.wrist[k] = [8., 0., 20.] } }
                     let m = if who == 0 { 1. } else if who == r { -1. } else { 0. };
-                    s.chest[1] += -4. * m; s.chest[2] += 1.5 * m; s.head = [2. + self.dice.within(-3., 5.), self.dice.within(-7., 7.), 3. * m];
+                    // What it says next it says with its weight on the other foot, and it leans to who hears it.
+                    let lean = self.dice.within(0.4, 1.) * much;
+                    s.hips[0] += 0.022 * m; s.hips[1] -= 0.014 * lean; s.pelvis[0] += 2. * lean; s.pelvis[2] += 1.5 * m;
+                    s.chest[0] += if who == 2 { -4. } else { 5. } * lean; s.chest[1] += -8. * m; s.chest[2] += 3. * m;
+                    s.head = [2. + self.dice.within(-6., 6.), self.dice.within(3., 12.) * if m == 0. { -1. } else { m }, 6. * m];
                     let mut down = s; for k in 0..2 { if who == k || who == 2 { down.arm[k][1] -= 9.; down.wrist[k][0] += 14. } } down.head[0] += 5.;
                     let a = 0.30 + 0.62 * i as f64;
                     self.key(at(a), &s, &quiet, Ease::Smooth);
@@ -348,13 +302,6 @@ impl Show<'_> {
                 let mut o = s; o.head = [6., -8., -2.];
                 self.key(at(1.3), &o, &quiet, Ease::Smooth);
                 end = 1.9; last = o;
-            }
-            "laugh" => {
-                let n = count.max(3) as usize * 2;
-                let mut s = g; s.chest = [-7., 0., 0.]; s.head = [-14., 0., 4.]; s.shoulder = [[8., 0.]; 2]; s.arm = [[30., -52., 0.70, 14.], [-24., -46., 0.52, 24.]]; s.wrist[r] = [6., 0., 40.];
-                self.key(at(0.32), &s, &quiet, Ease::Smooth);
-                for i in 1..=n { let mut v = s; let x = if i % 2 == 1 { 1f32 } else { 0. } * (1. - 0.4 * i as f32 / n as f32); v.chest[0] += 8. * x; v.head[0] += 8. * x; v.shoulder[0][0] -= 6. * x; v.shoulder[1][0] -= 6. * x; v.hips[2] -= 0.008 * x; self.key(at(0.32 + 0.13 * i as f64), &v, &quiet, Ease::Smooth) }
-                end = 0.36 + 0.13 * n as f64; last = s;
             }
             "pick" | "place" => {
                 let v = p.at.as_ref().map(|a| self.place(a, "gesture() `at`")).transpose()?.unwrap_or_else(|| self.base.point([-0.10 * self.d.arm, -0.42 * self.d.leg, 0.06 * self.d.size]));
@@ -425,25 +372,6 @@ impl Show<'_> {
                 self.key(at(1.25) + hold, &s, &quiet, Ease::Smooth);
                 self.end_of(at(1.3) + hold, &s, pace, 0.);
                 return Ok(());
-            }
-            "stretch" => {
-                let mut s = g; s.hips[2] = 0.; s.pelvis[0] = -3.; s.chest = [-16., 0., 4.]; s.head = [-24., 0., 6.]; s.shoulder = [[18., -6.]; 2]; s.arm = [[56., 58., 0.95, 20.], [50., 66., 0.86, 40.]];
-                self.key(at(0.30), &g.before(&s, 0.12), &quiet, Ease::Smooth);
-                self.key(at(0.95), &s, &Lag { arm: [0.12, 0.05], ..quiet }, Ease::Smooth);
-                self.fingers(0, at(0.8), "spread", 1.); self.fingers(1, at(0.8), "fist", 1.);
-                let mut o = s; o.chest[2] = -6.; o.chest[0] = -18.;
-                self.key(at(1.5), &o, &quiet, Ease::Smooth);
-                end = 1.7; last = o;
-            }
-            "taunt" => {
-                let mut s = g; s.hips = [0., -0.04, -0.03]; s.chest = [-10., 0., 0.]; s.head = [-10., 0., 7.]; s.shoulder = [[4., -8.]; 2]; s.arm[0] = [74., -22., 0.90, 10.]; if !self.stance.aims[1] { s.arm[r] = [74., -22., 0.90, 10.]; s.wrist[r] = [-16., 0., -84.] } else { s.arm[r][0] += 44.; s.arm[r][1] += 10.; s.arm[r][2] = 0.86 } s.wrist[0] = [-16., 0., -84.];
-                self.key(at(0.14), &g.before(&s, 0.15), &quiet, Ease::Smooth);
-                self.fingers(0, at(0.4), "open", 1.); self.fingers(1, at(0.4), "open", 1.);
-                self.key(at(0.44), &g.mix(&s, 1.04), &quiet, Ease::Smooth);
-                let mut o = s; o.head = [-4., 0., -6.]; o.arm[0][1] -= 5.; 
-                self.key(at(0.85), &o, &quiet, Ease::Smooth);
-                self.key(at(1.05), &s, &quiet, Ease::Smooth);
-                end = 1.15; last = s;
             }
             "shoot" => {
                 // The shot is through it before it knows: the hand, the arm, the shoulder, the chest.

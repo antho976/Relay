@@ -753,7 +753,7 @@ impl Plan<'_> {
     fn table(&self) -> (V3, f32) {
         let s = self.b;
         let h = self.over(0.);
-        let up = ((s.arm * 0.945 + s.palm - h[2]) / s.trunk).clamp(-0.7, 0.8).asin().to_degrees();
+        let up = ((s.arm * 0.925 + s.palm - h[2]) / s.trunk).clamp(-0.7, 0.8).asin().to_degrees();
         (h, 90. - up)
     }
 
@@ -1025,8 +1025,8 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     let stage = super::stage::Stage { floor: Some(floor), ..c.stage.clone() };
     touch::settle(f, &mut own, &j, &parts, &stage, &runs, &Touch { parts: &[], start: 0., end: length, fade: 0.2 * b.size.slow as f32, held: Vec::new() }, 3);
     let laid = [0, 1].map(|k| (0..n).map(|i| along(&p.hands[k], i as f64 / fps, None)[4].clamp(0., 1.)).collect::<Vec<f32>>());
-    // Hands on their way, or that hang, keep off a wide body; those that rest are where they rest.
-    let rests = [0, 1].map(|k| (0..n).map(|i| { let v = along(&p.hands[k], i as f64 / fps, None); v[3].max(v[4]).clamp(0., 1.) }).collect::<Vec<f32>>());
+    // Hands on their way, that hang or are on a thigh keep off a wide body; those on the floor are where they rest.
+    let rests = [0, 1].map(|k| (0..n).map(|i| along(&p.hands[k], i as f64 / fps, None)[3].clamp(0., 1.)).collect::<Vec<f32>>());
     super::acting::clear::hands(f, &mut own.frames, own.fps, false, [false; 2], |k, i| ((1. - rests[k][i]) * 2.5).min(1.));
     super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, laid);
     super::feet::helpers(f, &mut own);
