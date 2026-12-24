@@ -97,6 +97,7 @@ pub fn make(g: &Gun, mat: &str) -> Result<Mesh, String> {
     let made = mine.par_iter().map(|p| {
         let mut m = shape_mesh(&p.shape, &Default::default()).map_err(|e| format!("a {} part of a {}: {e}", p.mat, g.kind))?.weld(1e-7).triangulate();
         m.transform(&to);
+        flat_out(&mut m);
         // On every piece, since joined ones keep only what all have.
         let n = m.vertices();
         m.set_layer(super::loft::USED, Domain::Point, Data::F32(Arc::new(vec![p.used; n])));
@@ -108,6 +109,36 @@ pub fn make(g: &Gun, mat: &str) -> Result<Mesh, String> {
     Ok(m)
 }
 
+
+/// Cuts leave a few triangles as thin as a hair, three points on one line. The one beside each
+/// is turned with it, so both have an area, and no seam opens: the same points, the same outline.
+fn flat_out(m: &mut Mesh) {
+    let p = m.positions.clone();
+    let of = |t: [u32; 3]| { let [a, b, c] = t.map(|v| p[v as usize].map(f64::from)); let (u, w) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k])); [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] };
+    let long = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let thin = |t: [u32; 3]| long(of(t)) < 2.2e-10;
+    let mut t: Vec<[u32; 3]> = m.corner_verts.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    if !t.iter().any(|&x| thin(x)) { return }
+    for _ in 0..4 {
+        let mut turned = false;
+        for i in 0..t.len() {
+            if !thin(t[i]) { continue }
+            // Its longest side, and who else has it, the other way round.
+            let side = |k: usize| long([0, 1, 2].map(|n| f64::from(p[t[i][k] as usize][n]) - f64::from(p[t[i][(k + 1) % 3] as usize][n])));
+            let k = (0..3).max_by(|&a, &b| side(a).total_cmp(&side(b))).unwrap();
+            let (a, b, mid) = (t[i][k], t[i][(k + 1) % 3], t[i][(k + 2) % 3]);
+            let Some((j, far)) = t.iter().enumerate().find_map(|(j, x)| (0..3).find(|&n| x[n] == b && x[(n + 1) % 3] == a).map(|n| (j, x[(n + 2) % 3]))) else { continue };
+            let (one, two, was) = ([mid, a, far], [b, mid, far], of(t[j]));
+            let same = |n: [f64; 3]| n[0] * was[0] + n[1] * was[1] + n[2] * was[2] > 0.;
+            // Not where two others share that line already.
+            let there = t.iter().any(|x| (0..3).any(|n| { let e = (x[n], x[(n + 1) % 3]); e == (mid, far) || e == (far, mid) }));
+            if there || thin(one) || thin(two) || !same(of(one)) || !same(of(two)) { continue }
+            (t[i], t[j], turned) = (one, two, true);
+        }
+        if !turned { break }
+    }
+    m.corner_verts = Arc::new(t.concat());
+}
 
 /// What each of its stuffs is like with no picture of its own.
 pub fn like(g: &Gun, mat: &str) -> &'static str {
