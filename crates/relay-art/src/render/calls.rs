@@ -163,7 +163,7 @@ impl Reader<'_> {
             let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
             let whole = if m.figure.maps.is_none() && m.figure.grooms.is_empty() { m.figure.clone() } else {
                 keep::figure(key(""), || match &m.figure.maps {
-                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { hairy: m.figure.hairy.clone(), ..f })),
+                    Some(maps) => super::filed::filed(&m.figure, within(maps), name).map(Arc::new),
                     None => Ok(Arc::new(Figure { grooms: Vec::new(), ..(*m.figure).clone() })),
                 }).map_err(fail)?
             };

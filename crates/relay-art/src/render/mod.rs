@@ -12,6 +12,7 @@ pub mod sky;
 pub mod draw;
 pub mod exr;
 pub mod eye;
+mod filed;
 pub mod flame;
 pub mod gpu;
 pub mod hair;
