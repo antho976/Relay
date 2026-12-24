@@ -276,6 +276,42 @@ fn a_crust_says_what_does_not_fit() {
     assert!(of("").contains("`at`"), "{}", of(""));
 }
 
+/// A shape is in the skin however small it is beside the rest; one too thin for the grid is named, with the bone it is on.
+#[test]
+fn no_grown_shape_is_lost_in_silence() {
+    let body = |more: &str, cell: f32| format!("f = Figure('SK_A')\nf.bone('root')\nf.bone('arm', 'root', at=(1, 0, .3))\nf.egg((0, 0, .3), .3, bone='root')\n{more}\nf.grow({cell})\nf.done()\n");
+    let f = made(&body("f.egg((1.2, 0, .3), .03, bone='arm')", 0.02)).remove(0);
+    assert!(f.mesh.positions.iter().any(|p| p[0] > 1.2), "the small one is there");
+    assert!(f.notes.is_empty(), "{:?}", f.notes);
+    let e = fault(&body("f.cap((.6, 0, .3), (1.2, 0, .3), .003, bone='arm')", 0.02));
+    assert!(e.contains("arm") && e.contains("6.0 mm") && e.contains("grow(0.0039)"), "{e}");
+    // What lies within another shape is not missed.
+    made(&body("f.cap((-.1, 0, .3), (.1, 0, .3), .003, bone='arm')", 0.02));
+}
+
+/// The line between two stuffs is as round as the shapes that make it, not steps of the grid.
+#[test]
+fn two_stuffs_meet_in_a_smooth_line() {
+    let f = made("f = Figure('SK_A')\nf.bone('root')\nf.egg((0, 0, .3), .3, bone='root', mat='Skin')\nf.egg((0, -.27, .3), .1, bone='root', mat='Eye', melt=.002)\nf.grow(.03, tris=0)\nf.done()\n").remove(0);
+    let eye = f.mats.iter().position(|m| m == "Eye").unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let mut of: std::collections::BTreeMap<u32, [bool; 2]> = Default::default();
+    for (t, m) in f.mesh.tris().zip(mat) { for v in t { of.entry(v).or_default()[usize::from(*m == eye)] = true } }
+    let far: Vec<f32> = of.iter().filter(|x| *x.1 == [true; 2]).map(|(v, _)| { let p = f.mesh.positions[*v as usize]; p[0].hypot(p[2] - 0.3) }).collect();
+    let (lo, hi) = far.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
+    assert!(far.len() > 12 && hi - lo < 0.006, "{} places from {lo} to {hi} m from its middle", far.len());
+}
+
+/// A horn, a maw or an eye on a person leaves their face where it was: its paint goes by that.
+#[test]
+fn a_horn_leaves_the_face_its_paint() {
+    use relay_art::tex::visage::LAYERS;
+    let of = |more: &str| made(&format!("f = Figure('SK_A')\nf.human(tris=14000)\n{more}\nf.done()\n")).remove(0);
+    let (plain, horned) = (of(""), of("f.horn('temples', 'horn')"));
+    let on = |f: &Figure| f.mesh.f32s(LAYERS[2]).map_or(0, |z| z.iter().filter(|z| **z > -19.).count());
+    assert!(on(&plain) > 1000 && on(&horned) > on(&plain) * 9 / 10, "{} of {}", on(&horned), on(&plain));
+}
+
 /// The two nets of a head and its body lie on each other all round, with no flap drawn in to where they meet, whatever hangs there.
 #[test]
 fn a_head_and_its_body_meet_whatever_hangs_there() {

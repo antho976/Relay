@@ -61,6 +61,22 @@ impl Form {
         }
     }
 
+    /// A place on its middle line, 0 to 1.
+    fn along(&self, t: f32) -> V3 {
+        match self {
+            Form::Bar { a, b, .. } => lerp(*a, *b, t),
+            Form::Egg { at, r, turn } => {
+                let k = (0..3).fold(0, |m, k| if r[k] > r[m] { k } else { m });
+                add(*at, mul(turn[k], (2. * t - 1.) * (r[k] - r.iter().copied().fold(f32::MAX, f32::min))))
+            }
+        }
+    }
+
+    /// Half as thick as it is.
+    pub fn thin(&self) -> f32 {
+        match self { Form::Bar { ra, rb, .. } => (ra + rb) / 2., Form::Egg { r, .. } => r.iter().copied().fold(f32::MAX, f32::min) }
+    }
+
     fn size(&self) -> f32 {
         match self {
             Form::Bar { ra, rb, .. } => (ra + rb) / 2.,
@@ -91,6 +107,8 @@ pub struct Grown {
     pub mesh: Mesh,
     /// Loose bits too small to be meant, left out.
     pub dropped: usize,
+    /// Shapes too thin for the cell: which, and how much of each has no skin, 1 where nothing of it is there.
+    pub lost: Vec<(usize, f32)>,
 }
 
 const B: usize = 8;
@@ -142,7 +160,9 @@ pub fn grow(lumps: &[Lump], cell: f32, soft: u32) -> Result<Grown, String> {
     if quads.is_empty() {
         return Err("the skin has no surface: the hollows take it all away, or the cell is larger than the shapes".into());
     }
-    let (pos, quads, dropped) = whole(pos, quads);
+    // A small piece is meant when a shape has its middle in it and in no other.
+    let mids: Vec<V3> = lumps.iter().filter(|l| !l.hollow).map(|l| l.form.along(0.5)).collect();
+    let (pos, quads, dropped) = whole_but(pos, quads, &mids);
     // Evened out along the surface, then put back on it.
     let mut near_of: Vec<Vec<u32>> = vec![Vec::new(); pos.len()];
     for q in &quads {
@@ -176,14 +196,91 @@ pub fn grow(lumps: &[Lump], cell: f32, soft: u32) -> Result<Grown, String> {
     for _ in 0..soft {
         pos = even(&pos);
     }
-    let mats: Vec<u32> = quads.par_iter().map(|q| {
-        let c = mul(q.iter().fold([0.; 3], |s, v| add(s, pos[*v as usize])), 0.25);
-        lumps.iter().filter(|l| l.mat != u32::MAX).map(|l| (l.form.far(c).abs() + if l.hollow { cell } else { 0. }, l.mat)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0, |x| x.1)
-    }).collect();
-    let refs: Vec<&[u32]> = quads.iter().map(|q| q.as_slice()).collect();
+    let lost = lost(lumps, &pos, cell);
+    let (pos, faces, mats) = bordered(lumps, pos, quads, cell);
+    let refs: Vec<&[u32]> = faces.iter().map(Vec::as_slice).collect();
     let mut mesh = Mesh::from_faces(pos, &refs);
     mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(mats)));
-    Ok(Grown { mesh, dropped })
+    Ok(Grown { mesh, dropped, lost })
+}
+
+/// Which shapes the skin `pos` misses: those that stand clear of all others where no point of it is by them.
+fn lost(lumps: &[Lump], pos: &[V3], cell: f32) -> Vec<(usize, f32)> {
+    let key = |p: V3| p.map(|x| (x / (2. * cell)).floor() as i32);
+    let mut near: std::collections::HashMap<[i32; 3], Vec<u32>> = Default::default();
+    for (i, p) in pos.iter().enumerate() { near.entry(key(*p)).or_default().push(i as u32) }
+    (0..lumps.len()).filter(|i| !lumps[*i].hollow && lumps[*i].form.thin() < cell).filter_map(|i| {
+        let others = |p: V3| field(lumps, (0..lumps.len()).filter(|k| *k != i), p);
+        let (mut all, mut gone) = (0, 0);
+        for k in 0..9 {
+            let (p, r) = (lumps[i].form.along(k as f32 / 8.), lumps[i].form.thin());
+            // What is in another shape or cut away is not missed.
+            if others(p) < cell { continue }
+            all += 1;
+            let c = key(p);
+            let by = (-1..=1).any(|x| (-1..=1).any(|y| (-1..=1).any(|z| near.get(&[c[0] + x, c[1] + y, c[2] + z]).is_some_and(|l| l.iter().any(|v| len(sub(pos[*v as usize], p)) < r + 1.2 * cell)))));
+            gone += usize::from(!by);
+        }
+        (gone > 0).then(|| (i, gone as f32 / all as f32))
+    }).collect()
+}
+
+/// The faces with what each is made of, cut in two where one stuff ends and the next begins: a line as smooth as the
+/// shapes are, not the steps of the cells.
+fn bordered(lumps: &[Lump], mut pos: Vec<V3>, quads: Vec<[u32; 4]>, cell: f32) -> (Vec<V3>, Vec<Vec<u32>>, Vec<u32>) {
+    let far = |l: &Lump, p: V3| l.form.far(p).abs() + if l.hollow { cell } else { 0. };
+    let of = |p: V3| lumps.iter().filter(|l| l.mat != u32::MAX).map(|l| (far(l, p), l.mat)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0, |x| x.1);
+    let first = lumps.iter().map(|l| l.mat).find(|m| *m != u32::MAX);
+    if lumps.iter().all(|l| l.mat == u32::MAX || Some(l.mat) == first) {
+        let n = quads.len();
+        return (pos, quads.into_iter().map(|q| q.to_vec()).collect(), vec![first.unwrap_or(0); n]);
+    }
+    let own: Vec<u32> = pos.par_iter().map(|p| of(*p)).collect();
+    let to = |m: u32, p: V3| lumps.iter().filter(|l| l.mat == m).map(|l| far(l, p)).fold(f32::MAX, f32::min);
+    let mut cut: std::collections::HashMap<(u32, u32), u32> = Default::default();
+    let (mut faces, mut mats) = (Vec::with_capacity(quads.len()), Vec::with_capacity(quads.len()));
+    for q in quads {
+        if q.iter().all(|v| own[*v as usize] == own[q[0] as usize]) { mats.push(own[q[0] as usize]); faces.push(q.to_vec()); continue }
+        // By the shorter way across.
+        let d = |a: usize, b: usize| len(sub(pos[q[a] as usize], pos[q[b] as usize]));
+        let two = if d(0, 2) <= d(1, 3) { [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] } else { [[q[0], q[1], q[3]], [q[1], q[2], q[3]]] };
+        for t in two {
+            let mut half = |a: u32, b: u32| -> Option<u32> {
+                let (a, b) = (a.min(b), a.max(b));
+                let (m, n) = (own[a as usize], own[b as usize]);
+                if m == n { return None }
+                Some(*cut.entry((a, b)).or_insert_with(|| {
+                    let (p, q) = (pos[a as usize], pos[b as usize]);
+                    let (mut lo, mut hi) = (0f32, 1f32);
+                    for _ in 0..12 { let x = (lo + hi) / 2.; let c = lerp(p, q, x); if to(m, c) <= to(n, c) { lo = x } else { hi = x } }
+                    pos.push(lerp(p, q, ((lo + hi) / 2.).clamp(0.03, 0.97)));
+                    pos.len() as u32 - 1
+                }))
+            };
+            let mid = [half(t[0], t[1]), half(t[1], t[2]), half(t[2], t[0])];
+            let mut put = |f: Vec<u32>, m: u32| { faces.push(f); mats.push(m) };
+            match mid.iter().flatten().count() {
+                0 => put(t.to_vec(), own[t[0] as usize]),
+                // The corner whose two edges are cut, and the four sided rest.
+                2 => {
+                    let k = (0..3).find(|k| mid[(k + 1) % 3].is_none()).unwrap_or(0);
+                    let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                    let (x, y) = (mid[k].unwrap_or(a), mid[(k + 2) % 3].unwrap_or(a));
+                    put(vec![a, x, y], own[a as usize]);
+                    put(vec![x, b, c, y], own[b as usize]);
+                }
+                // Three stuffs meet in the middle.
+                _ => {
+                    let [x, y, z] = mid.map(|m| m.unwrap_or(t[0]));
+                    let c = mul(t.iter().fold([0.; 3], |s, v| add(s, pos[*v as usize])), 1. / 3.);
+                    pos.push(c);
+                    let c = pos.len() as u32 - 1;
+                    for (v, a, b) in [(t[0], x, z), (t[1], y, x), (t[2], z, y)] { put(vec![v, a, c, b], own[v as usize]) }
+                }
+            }
+        }
+    }
+    (pos, faces, mats)
 }
 
 /// The surface where a grid of `n` values, `cell` apart from `lo` on, goes from below zero to
@@ -241,7 +338,10 @@ pub fn net(grid: &[f32], n: [usize; 3], lo: V3, cell: f32) -> (Vec<V3>, Vec<[u32
 }
 
 /// The pieces worth keeping: those of a fiftieth of the largest or more.
-pub fn whole(pos: Vec<V3>, quads: Vec<[u32; 4]>) -> (Vec<V3>, Vec<[u32; 4]>, usize) {
+pub fn whole(pos: Vec<V3>, quads: Vec<[u32; 4]>) -> (Vec<V3>, Vec<[u32; 4]>, usize) { whole_but(pos, quads, &[]) }
+
+/// The same, and any however small that is round one of these places.
+fn whole_but(pos: Vec<V3>, quads: Vec<[u32; 4]>, meant: &[V3]) -> (Vec<V3>, Vec<[u32; 4]>, usize) {
     let mut up: Vec<u32> = (0..pos.len() as u32).collect();
     fn root(p: &mut [u32], mut x: u32) -> u32 {
         while p[x as usize] != x {
@@ -261,6 +361,17 @@ pub fn whole(pos: Vec<V3>, quads: Vec<[u32; 4]>) -> (Vec<V3>, Vec<[u32; 4]>, usi
         size[root(&mut up, q[0]) as usize] += 1;
     }
     let most = size.iter().copied().max().unwrap_or(0);
+    // Round which of them a small piece goes: they are in the box of it.
+    let mut boxes: std::collections::BTreeMap<u32, (V3, V3)> = Default::default();
+    if !meant.is_empty() {
+        for q in &quads {
+            let r = root(&mut up, q[0]);
+            if size[r as usize] * 50 >= most { continue }
+            let b = boxes.entry(r).or_insert(([f32::MAX; 3], [f32::MIN; 3]));
+            for v in q { for k in 0..3 { b.0[k] = b.0[k].min(pos[*v as usize][k]); b.1[k] = b.1[k].max(pos[*v as usize][k]) } }
+        }
+    }
+    for (r, (lo, hi)) in boxes { if meant.iter().any(|p| (0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k])) { size[r as usize] = most } }
     let dropped = size.iter().filter(|s| **s > 0 && **s * 50 < most).count();
     let keep: Vec<[u32; 4]> = quads.into_iter().filter(|q| size[root(&mut up, q[0]) as usize] * 50 >= most).collect();
     let mut to = vec![u32::MAX; pos.len()];
@@ -485,10 +596,16 @@ mod tests {
         assert!(far < 0.002, "{far}");
         let w = held(&l, &[[0.1, 0., 0.05], [0.4, 0., 0.79], [0.1, 0., 0.5]]);
         assert!(w[0].len() == 1 && w[1].iter().any(|x| x.0 == 1 && x.1 > 0.9) && w[2].len() == 2, "{w:?}");
-        // A hollow takes away, and a crumb far off is left out.
+        // A hollow takes away, and a small shape far off is there: somebody made it.
         l.push(Lump { form: Form::Egg { at: [0.1, 0., 0.2], r: [0.05; 3], turn: rows([0.; 3]) }, bone: 0, mat: u32::MAX, melt: 0.01, hollow: true });
         l.push(Lump { form: Form::Egg { at: [2., 0., 0.], r: [0.02; 3], turn: rows([0.; 3]) }, bone: 0, mat: 0, melt: 0., hollow: false });
         let h = grow(&l, 0.015, 1).unwrap();
-        assert!(h.dropped == 1 && h.mesh.report().closed && h.mesh.report().volume < r.volume, "{}", h.dropped);
+        let two = h.mesh.report();
+        assert!(h.dropped == 0 && h.lost.is_empty() && two.closed && two.shells == 2 && two.volume < r.volume, "{} {two:?}", h.dropped);
+        // A crumb that a hollow leaves of a shape's end is no shape: it is left out.
+        l.push(Lump { form: Form::Bar { a: [2., 0., 0.5], b: [2.4, 0., 0.5], ra: 0.03, rb: 0.03 }, bone: 0, mat: 0, melt: 0., hollow: false });
+        l.push(Lump { form: Form::Egg { at: [2.37, 0., 0.5], r: [0.025, 0.08, 0.08], turn: rows([0.; 3]) }, bone: 0, mat: u32::MAX, melt: 0., hollow: true });
+        let c = grow(&l, 0.015, 0).unwrap();
+        assert!(c.dropped == 1 && c.mesh.report().shells == 3, "{} {:?}", c.dropped, c.mesh.report());
     }
 }
