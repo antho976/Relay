@@ -328,6 +328,6 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
         rim.iter_mut().for_each(|p| *p = to(*p));
     }
     let ends = hinge.unwrap_or([surface(-1., 0.5).0, surface(1., 0.5).0]);
-    let frame = Frame { top: ends, sides: ends, low: surface(0., 1.).0, inner: Vec::new(), rows: Vec::new(), over: Vec::new(), under: Vec::new(), off: 0. };
+    let frame = Frame { top: ends, sides: ends, low: surface(0., 1.).0, inner: Vec::new(), rows: Vec::new(), over: Vec::new(), under: Vec::new(), off: 0., skin: Vec::new() };
     Ok(Made { mesh: made.mesh, light, outer: made.outer, rim, frame })
 }

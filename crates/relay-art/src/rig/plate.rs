@@ -115,18 +115,20 @@ impl Axis {
         }
     }
 
-    /// Whether what lies `r` round it (a grid of `half` to each side by `span`) and `off` over that lies in folds: on the inner side of a
-    /// bend the ways out from two places along it come together, and past there what is further along is further back.
-    fn folds(&self, face: V3, half: f32, span: [f32; 2], [from, to]: [f32; 2], r: &[f32], off: f32) -> bool {
+    /// Whether a sheet round it, `off` over a field, lies in folds within its edges: on the inner side of a bend the ways out from two
+    /// places along it come together, and past there what is further along is further back.
+    fn folds(&self, face: V3, on: &Field, edges: &Edges, [from, to]: [f32; 2], off: f32) -> bool {
         if matches!(self, Axis::Ball { .. }) { return false }
+        let (half, span) = (on.half, on.span);
         let t = |j: usize| span[0] + (span[1] - span[0]) * j as f32 / (LONG - 1) as f32;
         (0..LONG - 1).filter(|j| t(*j) >= from && t(j + 1) <= to).any(|j| (0..ROUND).step_by(2).any(|i| {
-            let r = r[j * ROUND + i].max(r[(j + 1) * ROUND + i]);
-            if !r.is_finite() { return false }
             let a = (i as f32 / (ROUND - 1) as f32 * 2. - 1.) * half;
+            let side = &edges.sides[usize::from(a > 0.)];
+            if a.abs() > side[j].max(side[j + 1]) || t(j + 1) < edges.ends[0][i] || t(j) > edges.ends[1][i] { return false }
+            let r = on.r[j * ROUND + i].max(on.r[(j + 1) * ROUND + i]) + off;
             let ((o, d), (p, e)) = (self.ray(face, a, t(j)), self.ray(face, a, t(j + 1)));
-            let (on, out) = (sub(p, o), sub(add(p, mul(e, r + off)), add(o, mul(d, r + off))));
-            dot(on, out) < 0.3 * dot(on, on)
+            let (line, out) = (sub(p, o), sub(add(p, mul(e, r)), add(o, mul(d, r))));
+            dot(line, out) < 0.3 * dot(line, line)
         }))
     }
 
@@ -364,98 +366,100 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         });
         raw
     };
-    let mut raw = measured(&axis);
-    // No faster round a bend than it can be without a fold; the slowest turn of all is none.
-    for _ in 0..24 {
-        if !axis.folds(face, half, span, [from, to], &raw, (p.out + p.thick + p.rim) as f32) { break }
-        axis.ease();
-        raw = measured(&axis);
-    }
-    // What is far farther out than most is no skin of this place: the shin over a foot, a chin over a neck.
-    let mut sorted: Vec<f32> = raw.iter().copied().filter(|r| r.is_finite()).collect();
-    sorted.sort_by(f32::total_cmp);
-    // Its edges draw back from that: a hand's plate from the thumb, a gorget from a broad shoulder.
-    let mut edges = Edges { sides: [vec![half; LONG], vec![half; LONG]], ends: [vec![from; ROUND], vec![to; ROUND]], half, span };
-    if let Some(m) = sorted.get(sorted.len() / 2) {
-        for (k, r) in raw.iter_mut().enumerate().filter(|(_, r)| **r > m * 2.4) {
-            *r = f32::NAN;
-            let (i, j) = (k % ROUND, k / ROUND);
-            let (s, t) = (step(i, ROUND) * 2. - 1., span[0] + (span[1] - span[0]) * step(j, LONG));
-            if t < from || t > to { continue }
-            let (whole, clear) = ((t - from) / (to - from), 1.5 * (span[1] - span[0]) / LONG as f32);
-            if !closed && s.abs() > 0.3 && s.abs() > (whole * 2. - 1.).abs() * 0.8 {
-                let x = &mut edges.sides[usize::from(s > 0.)][j];
-                *x = x.min((s.abs() - 5. / ROUND as f32) * half);
-            } else if whole < 0.5 { edges.ends[0][i] = edges.ends[0][i].max(t + clear) } else { edges.ends[1][i] = edges.ends[1][i].min(t - clear) }
-        }
-    }
-    let found = raw.iter().filter(|r| r.is_finite()).count();
-    if found * 12 < raw.len() {
-        return Err(format!("it finds hardly any of {} round {}: its line should run inside the limb, and face= should be the way it looks out", p.over.join(", "), p.along.join(" > ")));
-    }
-    // Places with no skin take after those round them.
-    let mean = raw.iter().filter(|r| r.is_finite()).sum::<f32>() / found as f32;
-    let mut whole: Vec<f32> = raw.iter().map(|r| if r.is_finite() { *r } else { mean }).collect();
-    for _ in 0..60 {
-        let was = whole.clone();
-        for j in 0..LONG {
-            for i in (0..ROUND).filter(|i| !raw[j * ROUND + i].is_finite()) {
-                let (a, b, d, u) = (i.saturating_sub(1), (i + 1).min(ROUND - 1), j.saturating_sub(1), (j + 1).min(LONG - 1));
-                whole[j * ROUND + i] = (was[j * ROUND + a] + was[j * ROUND + b] + was[d * ROUND + i] + was[u * ROUND + i]) / 4.;
+    // No faster round a bend than it can be without a fold, by the sheet as it is in the end: it spans hollows, so it stands further
+    // out there than what is under it. The slowest turn of all is none.
+    let mut turns = 0;
+    let (field, mut edges, mean) = loop {
+        let mut raw = measured(&axis);
+        // What is far farther out than most is no skin of this place: the shin over a foot, a chin over a neck.
+        let mut sorted: Vec<f32> = raw.iter().copied().filter(|r| r.is_finite()).collect();
+        sorted.sort_by(f32::total_cmp);
+        // Its edges draw back from that: a hand's plate from the thumb, a gorget from a broad shoulder.
+        let mut edges = Edges { sides: [vec![half; LONG], vec![half; LONG]], ends: [vec![from; ROUND], vec![to; ROUND]], half, span };
+        if let Some(m) = sorted.get(sorted.len() / 2) {
+            for (k, r) in raw.iter_mut().enumerate().filter(|(_, r)| **r > m * 2.4) {
+                *r = f32::NAN;
+                let (i, j) = (k % ROUND, k / ROUND);
+                let (s, t) = (step(i, ROUND) * 2. - 1., span[0] + (span[1] - span[0]) * step(j, LONG));
+                if t < from || t > to { continue }
+                let (whole, clear) = ((t - from) / (to - from), 1.5 * (span[1] - span[0]) / LONG as f32);
+                if !closed && s.abs() > 0.3 && s.abs() > (whole * 2. - 1.).abs() * 0.8 {
+                    let x = &mut edges.sides[usize::from(s > 0.)][j];
+                    *x = x.min((s.abs() - 5. / ROUND as f32) * half);
+                } else if whole < 0.5 { edges.ends[0][i] = edges.ends[0][i].max(t + clear) } else { edges.ends[1][i] = edges.ends[1][i].min(t - clear) }
             }
         }
-    }
-    let skin = whole.clone();
-    // A sheet is beaten hollow, never dented: round the limb no part of it lies in. What hangs is straight down its length too.
-    let mut r = whole;
-    let k = ((p.stiff as f32 - 0.35) / 0.35).clamp(0., 1.);
-    if k > 0. {
-        for row in r.chunks_mut(ROUND) {
-            let a = |i: i32| (i as f32 / (ROUND - 1) as f32 * 2. - 1.) * half;
-            let new = if closed {
-                // Round and round, so that it has no beginning.
-                let n = ROUND as i32 - 1;
-                let l = tight(&(-n / 2..n + n / 2).map(a).collect::<Vec<_>>(), &(-n / 2..n + n / 2).map(|i| row[i.rem_euclid(n) as usize]).collect::<Vec<_>>());
-                (0..=n).map(|i| l[((i % n) + n / 2) as usize]).collect()
-            } else { tight(&(0..ROUND as i32).map(a).collect::<Vec<_>>(), row) };
-            row.iter_mut().zip(new).for_each(|(r, n)| *r += (n - *r) * k);
+        let found = raw.iter().filter(|r| r.is_finite()).count();
+        if found * 12 < raw.len() {
+            return Err(format!("it finds hardly any of {} round {}: its line should run inside the limb, and face= should be the way it looks out", p.over.join(", "), p.along.join(" > ")));
         }
-        if p.hang {
-            let on = |j: usize| { let t = span[0] + (span[1] - span[0]) * step(j, LONG); t >= from - 0.03 && t <= to + 0.03 };
-            for i in 0..ROUND {
-                let mut hull: Vec<(f32, f32)> = Vec::new();
-                for j in (0..LONG).filter(|j| on(*j)) {
-                    let q = (j as f32, r[j * ROUND + i]);
-                    while let [.., a, b] = hull[..] { if (b.1 - a.1) * (q.0 - b.0) > (q.1 - b.1) * (b.0 - a.0) { break } hull.pop(); }
-                    hull.push(q);
+        // Places with no skin take after those round them.
+        let mean = raw.iter().filter(|r| r.is_finite()).sum::<f32>() / found as f32;
+        let mut whole: Vec<f32> = raw.iter().map(|r| if r.is_finite() { *r } else { mean }).collect();
+        for _ in 0..60 {
+            let was = whole.clone();
+            for j in 0..LONG {
+                for i in (0..ROUND).filter(|i| !raw[j * ROUND + i].is_finite()) {
+                    let (a, b, d, u) = (i.saturating_sub(1), (i + 1).min(ROUND - 1), j.saturating_sub(1), (j + 1).min(LONG - 1));
+                    whole[j * ROUND + i] = (was[j * ROUND + a] + was[j * ROUND + b] + was[d * ROUND + i] + was[u * ROUND + i]) / 4.;
                 }
-                for w in hull.windows(2) { for j in w[0].0 as usize..=w[1].0 as usize { let x = (j as f32 - w[0].0) / (w[1].0 - w[0].0); let y = &mut r[j * ROUND + i]; *y = y.max(w[0].1 + (w[1].1 - w[0].1) * x) } }
             }
         }
-    }
-    // Taut over what is there: as stiff as asked.
-    eased(&mut r, 2, None);
-    let low = r.clone();
-    eased(&mut r, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&low));
-    eased(&mut r, 6, None);
-    // What was evened away under the skin comes back as a broad swell, then what that leaves of it as smaller ones.
-    for wide in [4, 2, 1, 1, 1] {
-        // As it will be read: a spline cuts peaks a little.
-        let mut read = r.clone();
-        eased(&mut read, 1, None);
-        let mut lack: Vec<f32> = read.iter().zip(&skin).zip(&raw).map(|((r, s), raw)| if raw.is_finite() { (s - r).max(0.) } else { 0. }).collect();
-        if lack.iter().all(|l| *l < 5e-4) { break }
-        for _ in 0..wide {
-            let was = lack.clone();
-            for j in 0..LONG { for i in 0..ROUND {
-                let (a, b, d, u) = (i.saturating_sub(1), (i + 1).min(ROUND - 1), j.saturating_sub(1), (j + 1).min(LONG - 1));
-                lack[j * ROUND + i] = was[j * ROUND + i].max(was[j * ROUND + a]).max(was[j * ROUND + b]).max(was[d * ROUND + i]).max(was[u * ROUND + i]);
-            } }
+        let skin = whole.clone();
+        // A sheet is beaten hollow, never dented: round the limb no part of it lies in. What hangs is straight down its length too.
+        let mut r = whole;
+        let k = ((p.stiff as f32 - 0.35) / 0.35).clamp(0., 1.);
+        if k > 0. {
+            for row in r.chunks_mut(ROUND) {
+                let a = |i: i32| (i as f32 / (ROUND - 1) as f32 * 2. - 1.) * half;
+                let new = if closed {
+                    // Round and round, so that it has no beginning.
+                    let n = ROUND as i32 - 1;
+                    let l = tight(&(-n / 2..n + n / 2).map(a).collect::<Vec<_>>(), &(-n / 2..n + n / 2).map(|i| row[i.rem_euclid(n) as usize]).collect::<Vec<_>>());
+                    (0..=n).map(|i| l[((i % n) + n / 2) as usize]).collect()
+                } else { tight(&(0..ROUND as i32).map(a).collect::<Vec<_>>(), row) };
+                row.iter_mut().zip(new).for_each(|(r, n)| *r += (n - *r) * k);
+            }
+            if p.hang {
+                let on = |j: usize| { let t = span[0] + (span[1] - span[0]) * step(j, LONG); t >= from - 0.03 && t <= to + 0.03 };
+                for i in 0..ROUND {
+                    let mut hull: Vec<(f32, f32)> = Vec::new();
+                    for j in (0..LONG).filter(|j| on(*j)) {
+                        let q = (j as f32, r[j * ROUND + i]);
+                        while let [.., a, b] = hull[..] { if (b.1 - a.1) * (q.0 - b.0) > (q.1 - b.1) * (b.0 - a.0) { break } hull.pop(); }
+                        hull.push(q);
+                    }
+                    for w in hull.windows(2) { for j in w[0].0 as usize..=w[1].0 as usize { let x = (j as f32 - w[0].0) / (w[1].0 - w[0].0); let y = &mut r[j * ROUND + i]; *y = y.max(w[0].1 + (w[1].1 - w[0].1) * x) } }
+                }
+            }
         }
-        eased(&mut lack, wide, None);
-        r.iter_mut().zip(&lack).for_each(|(r, l)| *r += l);
-    }
-    let field = Field { r, half, span };
+        // Taut over what is there: as stiff as asked.
+        eased(&mut r, 2, None);
+        let low = r.clone();
+        eased(&mut r, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&low));
+        eased(&mut r, 6, None);
+        // What was evened away under the skin comes back as a broad swell, then what that leaves of it as smaller ones.
+        for wide in [4, 2, 1, 1, 1] {
+            // As it will be read: a spline cuts peaks a little.
+            let mut read = r.clone();
+            eased(&mut read, 1, None);
+            let mut lack: Vec<f32> = read.iter().zip(&skin).zip(&raw).map(|((r, s), raw)| if raw.is_finite() { (s - r).max(0.) } else { 0. }).collect();
+            if lack.iter().all(|l| *l < 5e-4) { break }
+            for _ in 0..wide {
+                let was = lack.clone();
+                for j in 0..LONG { for i in 0..ROUND {
+                    let (a, b, d, u) = (i.saturating_sub(1), (i + 1).min(ROUND - 1), j.saturating_sub(1), (j + 1).min(LONG - 1));
+                    lack[j * ROUND + i] = was[j * ROUND + i].max(was[j * ROUND + a]).max(was[j * ROUND + b]).max(was[d * ROUND + i]).max(was[u * ROUND + i]);
+                } }
+            }
+            eased(&mut lack, wide, None);
+            r.iter_mut().zip(&lack).for_each(|(r, l)| *r += l);
+        }
+        let field = Field { r, half, span };
+        if turns == 24 || !axis.folds(face, &field, &edges, [from, to], (p.out + p.thick + p.rim + p.bulge) as f32) { break (field, edges, mean) }
+        axis.ease();
+        turns += 1;
+    };
     // A limb's plate ends where the other limb leaves it no room: a thigh's is open inside, high up, as it is worn. The other
     // may have one too, so each keeps to its half.
     if let Some(other) = (!closed).then(|| twin(p, f, under)).flatten() {
@@ -490,6 +494,11 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let mut mesh = Mesh::default();
     let (mut light, mut laid) = (Mesh::default(), 0f32);
     let (mut rim, mut large) = (Vec::new(), Vec::new());
+    // The points of a foot and its shoe, where a plate goes over the toes: they say how each lame turns there.
+    let foot: Vec<(usize, usize)> = if !p.over.iter().any(|b| b.starts_with("ball_")) { Vec::new() } else {
+        let own: Vec<bool> = f.joints.iter().map(|j| ["foot_", "ball_", "toe"].iter().any(|n| super::moved::plain(&j.name).starts_with(n))).collect();
+        under.iter().enumerate().flat_map(|(u, x)| { let own = &own; x.skin.iter().enumerate().filter(move |(_, w)| w.iter().map(|(j, k)| if own[*j as usize] { *k } else { 0. }).sum::<f32>() > 0.6).map(move |(v, _)| (u, v)) }).collect()
+    };
     let mut outer = Vec::new();
     let mut frames = Vec::new();
     let mut through = (0f32, [0.; 3]);
@@ -637,10 +646,15 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let first = l == 0;
         // ---- what it turns about when it hangs
         let on = |s: f32, v: f32| surface(s, v).0;
+        let inner: Vec<V3> = (0..45).map(|i| { let (s, v) = ((i % 9) as f32 / 4. - 1., (i / 9) as f32 / 4.); let (q, t) = surface(s * 0.97, v * 0.97 + 0.015); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect();
+        let skin = inner.iter().filter(|_| !foot.is_empty()).map(|q| {
+            let (u, v) = foot.iter().min_by(|(a, v), (b, w)| len(sub(under[*a].mesh.positions[*v], *q)).total_cmp(&len(sub(under[*b].mesh.positions[*w], *q)))).copied().unwrap_or_default();
+            under[u].skin[v].iter().copied().filter(|w| w.1 > 0.).collect()
+        }).collect();
         frames.push(super::harness::Frame {
             off: out,
             top: [on(-0.8, 0.02), on(0.8, 0.02)], sides: [on(-0.96, 0.35), on(0.96, 0.35)], low: on(0., 1.),
-            inner: (0..45).map(|i| { let (s, v) = ((i % 9) as f32 / 4. - 1., (i / 9) as f32 / 4.); let (q, t) = surface(s * 0.97, v * 0.97 + 0.015); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect(),
+            inner, skin,
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
             over: { let [w, h] = super::slip::OVER; (0..w * h).map(|k| { let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect() },
             under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| on((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55))

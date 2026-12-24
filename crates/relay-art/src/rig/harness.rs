@@ -26,6 +26,8 @@ pub struct Frame {
     pub under: Vec<V3>,
     /// How far off what it lies on it was made.
     pub off: f32,
+    /// What the skin or the shoe next to each place of its inner side hangs on, where a foot is under it.
+    pub skin: Vec<Vec<(u16, f32)>>,
 }
 
 /// A lame that goes with two bones by a share: its bone, those two (the first carries the second), and how much of the second's turn. The
@@ -125,29 +127,22 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
     }).collect();
     // The last goes all the way with its bone, and gives under the one before it as the others do.
     if let [.., Some((of, _)), last] = &mut asked[..] { if last.is_none() && main(&lames[many - 1]) == of[1] { *last = Some((*of, 1.)) } }
-    // A foot bends in one place, not all along it: each lame turns by what the foot under it does, and gives over what comes up there.
+    // A foot bends in one place, not all along it: each lame turns by what the foot or the shoe under it does, and gives over what
+    // comes up there.
     let mut soft: Vec<Vec<Soft>> = vec![Vec::new(); many];
     for ((ask, fr), soft) in asked.iter_mut().zip(frames).zip(&mut soft) {
         let Some((of, share)) = ask else { continue };
-        if !moved::plain(&f.joints[of[1]].name).starts_with("ball_") { continue }
-        let toes: Vec<bool> = (0..f.joints.len()).map(|j| j == of[1] || over(of[1], j)).collect();
-        let foot: Vec<(V3, f32, usize)> = f.mesh.positions.iter().zip(&f.skin).enumerate().filter_map(|(v, (p, w))| {
-            let (mut fore, mut all) = (0., 0.);
-            for (j, x) in w {
-                let j = *j as usize;
-                fore += if toes[j] { *x } else { 0. };
-                all += if toes[j] || j == of[0] { *x } else { 0. };
-            }
-            (all > 0.6).then_some((*p, fore / all, v))
-        }).collect();
-        if foot.is_empty() { continue }
-        let near: Vec<&(V3, f32, usize)> = fr.inner.iter().filter_map(|q| foot.iter().min_by(|a, b| dot(sub(a.0, *q), sub(a.0, *q)).total_cmp(&dot(sub(b.0, *q), sub(b.0, *q))))).collect();
-        *share = near.iter().map(|x| x.1).sum::<f32>() / near.len() as f32;
+        if fr.skin.is_empty() || !moved::plain(&f.joints[of[1]].name).starts_with("ball_") { continue }
+        let fore = |w: &[(u16, f32)]| {
+            let (toes, foot) = w.iter().fold((0f32, 0f32), |(a, b), (j, x)| { let j = *j as usize; if j == of[1] || over(of[1], j) { (a + x, b) } else if j == of[0] { (a, b + x) } else { (a, b) } });
+            toes / (toes + foot).max(1e-6)
+        };
+        *share = fr.skin.iter().map(|w| fore(w)).sum::<f32>() / fr.skin.len() as f32;
         // Out is away from the line it stands round.
-        *soft = fr.inner.iter().zip(near).map(|(q, x)| {
-            let mid = fr.rows.iter().map(|r| r[0]).min_by(|a, b| len(sub(*a, *q)).total_cmp(&len(sub(*b, *q)))).unwrap_or(x.0);
+        *soft = fr.inner.iter().zip(&fr.skin).map(|(q, w)| {
+            let mid = fr.rows.iter().map(|r| r[0]).min_by(|a, b| len(sub(*a, *q)).total_cmp(&len(sub(*b, *q)))).unwrap_or(fr.low);
             let out = unit(sub(*q, mid));
-            Soft { at: sub(*q, mul(out, fr.off)), out, room: fr.off, on: f.skin[x.2].iter().copied().filter(|w| w.1 > 0.).collect() }
+            Soft { at: sub(*q, mul(out, fr.off)), out, room: fr.off, on: w.clone() }
         }).collect();
     }
     let mut out: Vec<Vec<(u16, f32)>> = Vec::new();

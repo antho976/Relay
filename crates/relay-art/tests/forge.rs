@@ -150,7 +150,8 @@ fn a_sabaton_bends_where_the_foot_does() {
     let out = relay_art::rig::poke::pokes(&f, &f.clips[0]);
     assert!(out.iter().all(|p| p.mm < 5.), "{out:?}");
     let shares: Vec<f32> = f.slides.iter().filter(|s| f.joints[s.joint].name.starts_with("sabaton") && f.joints[s.joint].name.ends_with("_l")).map(|s| s.share).collect();
-    assert!(shares.len() > 3 && shares.windows(2).all(|w| w[1] > w[0] - 0.05), "{shares:?}");
+    // Those before the joint stay with the foot, those past it go with the toes: no even row of steps.
+    assert!(shares.len() > 3 && shares.windows(2).all(|w| w[1] > w[0] - 0.05) && shares[0] < 0.1 && shares[shares.len() - 2] > 0.9, "{shares:?}");
 }
 
 /// The faces of a part, or all that is not of it.
@@ -201,11 +202,11 @@ fn tassets_stay_on_their_own_side() {
 fn a_piece_is_gilt_at_its_edge() {
     let gilt = |more: &str| {
         let f = worn(&format!("f.armor(['gorget'], 'Steel', trim='Gold'{more})\nf.done()"));
-        let (gold, mats, part) = (f.mats.iter().position(|m| m == "Gold").unwrap() as u32, f.mesh.u32s("mat").unwrap(), f.mesh.u32s("plate").unwrap());
-        (0..f.mesh.faces()).filter(|t| mats[*t] == gold).map(|t| part[t]).collect::<BTreeSet<u32>>().len()
+        let (gold, mats) = (f.mats.iter().position(|m| m == "Gold").unwrap() as u32, f.mesh.u32s("mat").unwrap());
+        (0..f.mesh.faces()).filter(|t| mats[*t] == gold).map(|t| f.mesh.face_area(t)).sum::<f32>() * 1e4
     };
     let (few, all) = (gilt(""), gilt(", every=True"));
-    assert!((1..=2).contains(&few) && all == 4, "{few} lames of {all}");
+    assert!(few > 5. && all > few * 1.4, "{few:.1} cm2 of gold, {all:.1} with every lame's");
 }
 
 /// Its lames go all the way round: from behind nothing is seen between their ends.
