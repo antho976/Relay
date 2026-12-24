@@ -18,6 +18,7 @@ pub mod paint;
 pub mod shot;
 pub mod skin;
 pub mod uv;
+pub mod water;
 pub mod way;
 
 use crate::finish::Finished;

@@ -439,6 +439,9 @@ pub struct AssetRecipe {
     /// What `material()` says of those it is made of.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stuffs: Vec<crate::tex::stuff::Stuff>,
+    /// Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
+    #[serde(skip)]
+    pub scenic: bool,
     pub span: Span,
 }
 
@@ -1014,6 +1017,9 @@ pub struct Recipe {
     /// Materials laid on by how a surface faces (`tex.cover`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub covers: Vec<crate::tex::cover::Cover>,
+    /// How its water looks (`tex.water`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waters: Vec<crate::tex::water::Water>,
     /// Land that is written for an engine's own terrain too (`world.terrain(name=)`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lands: Vec<(String, crate::world::land::Land)>,

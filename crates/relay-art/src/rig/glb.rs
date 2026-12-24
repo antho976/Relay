@@ -261,7 +261,7 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
                 return Err("a face of a point it has not".into());
             }
             let opt = |k: &str| -> Result<Option<(Vec<f32>, usize)>, String> { if at[k].is_null() { Ok(None) } else { f.floats(&at[k]).map(Some) } };
-            let (nrm, tex, col) = (opt("NORMAL")?, opt("TEXCOORD_0")?, opt("COLOR_0")?);
+            let (nrm, tex, col) = (opt("NORMAL")?, opt("TEXCOORD_0")?, match opt("COLOR_0")? { None => opt(crate::tex::stuff::MARKS)?, c => c });
             let mut out = RawMesh { node: k, ..Default::default() };
             if let Some((joints, _)) = skin {
                 let mut of = vec![Vec::new(); pos.len()];

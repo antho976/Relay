@@ -1,0 +1,540 @@
+//! Water as a thing to be seen: the top of what a land's streams and pools hold, falls that come down a
+//! rock as water does (thrown out, met by a ledge, thrown out again), and terraces of round pools.
+//!
+//! What a point's colour says here is not wear and dirt but, in red, how white the water is there (on a
+//! fall: how much of it there is), and in blue how fast it goes. UVs are metres: u across it, v the way it
+//! flows, so that one moving picture serves all of it, in the tracer and in a game.
+
+use super::course::Still;
+use super::land::{self, Land};
+use crate::finish::OWN;
+use crate::model::curve::{inner, long, minus, outer, plus, small, times, way};
+use crate::model::Dice;
+use crate::recipe::Shape;
+use crate::sculpt::grid::smoothstep;
+use crate::tex::noise;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{D3, V3};
+use relay_mesh::{Data, Domain, Mesh};
+use serde::Serialize;
+use std::f64::consts::TAU;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Falls {
+    pub high: f64,
+    pub wide: f64,
+    pub seed: u64,
+    /// What it comes down, from which side of it (degrees round from -y) and from how high up it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on: Option<Shape>,
+    pub face: f64,
+    /// Where it ends.
+    pub low: f64,
+    /// How fast it leaves its lip.
+    pub out: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Terraces {
+    pub wide: f64,
+    pub drop: f64,
+    pub run: f64,
+    pub n: u32,
+    /// How large one is across, about.
+    pub size: f64,
+    pub seed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum Water {
+    /// What a land holds.
+    Of(Land),
+    Falls(Falls),
+    Terraces(Terraces),
+}
+
+impl Water {
+    pub fn mats(&self) -> &'static [&'static str] {
+        match self { Water::Of(_) => &["Water"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
+    }
+
+    /// The stuff one of its parts is of, where a recipe says nothing.
+    pub fn stuff(&self, part: u8) -> Option<&'static str> {
+        match self.mats()[part as usize % self.mats().len()] { "Water" => Some("water"), "Falls" => Some("falls"), _ => None }
+    }
+}
+
+/// Points in rows, joined; each with what its colour says.
+#[derive(Default)]
+struct Sheet {
+    p: Vec<V3>,
+    uv: Vec<[f32; 2]>,
+    white: Vec<f32>,
+    fast: Vec<f32>,
+    tris: Vec<[u32; 3]>,
+}
+
+impl Sheet {
+    fn put(&mut self, p: V3, uv: [f32; 2], white: f32, fast: f32) -> u32 {
+        self.p.push(p);
+        self.uv.push(uv);
+        self.white.push(white.clamp(0., 1.));
+        self.fast.push(fast.clamp(0., 1.));
+        self.p.len() as u32 - 1
+    }
+
+    /// Rows of as many points each, a row under the one before and its first point on the left, on the side it is seen from.
+    fn rows(&mut self, first: u32, rows: usize, across: usize) {
+        for i in 0..rows - 1 {
+            for j in 0..across - 1 {
+                let a = first + (i * across + j) as u32;
+                let (b, c, d) = (a + 1, a + across as u32, a + across as u32 + 1);
+                self.tris.extend([[a, c, b], [b, c, d]]);
+            }
+        }
+    }
+
+    fn mesh(self) -> Mesh {
+        let n = self.tris.len();
+        let uv: Vec<[f32; 2]> = self.tris.iter().flatten().map(|v| self.uv[*v as usize]).collect();
+        let v = self.p.len();
+        let mut m = Mesh::from_triangles(self.p, &self.tris);
+        m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+        m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n])));
+        m.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; n])));
+        m.set_layer(OWN[0], Domain::Point, Data::F32(Arc::new(self.white)));
+        m.set_layer(OWN[1], Domain::Point, Data::F32(Arc::new(vec![0.; v])));
+        m.set_layer(OWN[2], Domain::Point, Data::F32(Arc::new(self.fast)));
+        m
+    }
+}
+
+/// A still top: a middle and rings out to past its shore.
+fn still(s: &mut Sheet, w: &Still, over: f32, cell: f32) {
+    let [x, y, z] = w.at;
+    let r = w.rim.iter().sum::<f32>() / w.rim.len() as f32;
+    let (seg, rings) = (((r * std::f32::consts::TAU / cell) as usize).clamp(24, 160), ((r / cell / 2.) as usize).clamp(4, 40));
+    let mid = s.put([x, y, z], [x, y], 0., 0.);
+    let first = s.p.len() as u32;
+    for i in 1..=rings {
+        let t = i as f32 / rings as f32;
+        for j in 0..seg {
+            let a = std::f32::consts::TAU * j as f32 / seg as f32;
+            let q = w.out(a) * over * t;
+            let p = [x + a.cos() * q, y + a.sin() * q];
+            s.put([p[0], p[1], z], p, 0.30 * smoothstep(0.90, 1., t), 0.);
+        }
+    }
+    let seg = seg as u32;
+    for j in 0..seg { s.tris.push([mid, first + j, first + (j + 1) % seg]) }
+    for i in 0..rings as u32 - 1 {
+        for j in 0..seg {
+            let (a, b) = (first + i * seg + j, first + i * seg + (j + 1) % seg);
+            s.tris.extend([[a, a + seg, b + seg], [a, b + seg, b]]);
+        }
+    }
+}
+
+fn of_land(l: &Land, level: u8) -> Result<Mesh, String> {
+    let m = land::map(l)?;
+    let less = 1.8f32.powi(level.min(4) as i32);
+    let mut s = Sheet::default();
+    for w in &m.laid.stills { still(&mut s, w, 1.12, (w.rim[0] / 14.).clamp(0.15, 3.) * less) }
+    for (k, line) in m.laid.lines.iter().enumerate() {
+        let long = line.long();
+        let wide = line.half.iter().copied().fold(0., f32::max) * 2.;
+        let across = ((13. / less) as usize).max(5) | 1;
+        let seed = l.seed as u32 ^ (k as u32 * 977) ^ 0x3a7e;
+        // Places down it, nearer together where it falls.
+        let ds = (wide / 13.).clamp(0.08, 4.) * less;
+        let mut spots = vec![0f32];
+        let mut at = 0.;
+        while at < long {
+            let steep = (line.high(at) - line.high(at + 0.1 * ds)).abs() / (0.1 * ds);
+            let steep = steep.max((line.high(at) - line.high(at + ds)).abs() / ds);
+            at += ds / (1. + steep * steep).sqrt().min(14.);
+            spots.push(at.min(long));
+            if spots.len() > 60_000 { return Err("a stream this long and narrow would be millions of triangles: make it wider or shorter".into()) }
+        }
+        let first = s.p.len() as u32;
+        let (mut run, mut white) = (0f32, vec![0f32; across]);
+        let mut last: Vec<V3> = Vec::new();
+        for (i, at) in spots.iter().enumerate() {
+            let (c, d, h) = (line.place(*at), line.way(*at), line.half(*at) * 1.16);
+            let side = [d[1], -d[0]];
+            let mut row = Vec::with_capacity(across);
+            for j in 0..across {
+                let x = 2. * j as f32 / (across - 1) as f32 - 1.;
+                // From the right of the way it runs to its left.
+                let q = [c[0] - side[0] * x * h, c[1] - side[1] * x * h];
+                row.push([q[0], q[1], line.level(q, *at)]);
+            }
+            let gone = if i == 0 { 0. } else { let a = row[across / 2]; let b = last[across / 2]; (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]) };
+            run += gone;
+            for j in 0..across {
+                let x = 2. * j as f32 / (across - 1) as f32 - 1.;
+                let mut p = row[j];
+                let steep = if i == 0 { 0. } else { let b = last[j]; (b[2] - p[2]) / (b[0] - p[0]).hypot(b[1] - p[1]).max(1e-4) };
+                let falls = smoothstep(0.22, 1.1, steep);
+                // White where it falls, and for some way after.
+                white[j] = falls.max(white[j] * (-gone / (wide * 0.55)).exp());
+                let lump = noise::smooth([p[0] / wide * 7., p[1] / wide * 7., run / wide * 4.], seed, [0; 3]);
+                // Off the rock, which the land has only as fine as its heights are.
+                let out = falls * (wide * (0.05 + 0.04 * lump) + m.step * 1.5);
+                last_push(&mut p, d, out);
+                p[2] += wide * 0.012 * white[j] * lump + falls * m.step * 0.25;
+                let rapid = smoothstep(0.02, 0.25, steep) * 0.35;
+                let shore = 0.28 * smoothstep(0.72, 0.92, x.abs());
+                s.put(p, [x * h, run], white[j].max(rapid).max(shore), (0.22 + 1.6 * steep).max(white[j] * 0.8));
+            }
+            last = row;
+        }
+        s.rows(first, spots.len(), across);
+    }
+    if let Some(z) = m.laid.lake {
+        let h = l.size as f32 / 2.;
+        let n = 24usize;
+        let first = s.p.len() as u32;
+        for i in 0..n { for j in 0..n {
+            let (x, y) = (2. * h * j as f32 / (n - 1) as f32 - h, h - 2. * h * i as f32 / (n - 1) as f32);
+            s.put([x, y, z], [x, y], 0., 0.05);
+        } }
+        s.rows(first, n, n);
+    }
+    if s.tris.is_empty() { return Err("world.water(land): the land has none; world.terrain(streams=[(x, y)], pools=[(x, y, r)], lake=z) makes some".into()) }
+    Ok(s.mesh())
+}
+
+fn last_push(p: &mut V3, d: [f32; 2], by: f32) {
+    p[0] += d[0] * by;
+    p[1] += d[1] * by;
+}
+
+/// How one thread of water came down: where it was, how long it had been under way, and how hard it had just been met.
+type Drop = (D3, f64, f64);
+
+/// What a fall is made of: its threads from side to side, and where it lands or is thrown up.
+struct Fell {
+    threads: Vec<Vec<Drop>>,
+    /// Places of spray: where, how wide, how much.
+    feet: Vec<(V3, f32, f32)>,
+}
+
+/// Where a fall lands and is thrown up. What was asked last is kept: a place asks each time it is laid.
+pub fn feet(f: &Falls) -> Result<Vec<(V3, f32, f32)>, String> {
+    type Had = Vec<(Vec<u8>, Vec<(V3, f32, f32)>)>;
+    static LAST: std::sync::Mutex<Had> = std::sync::Mutex::new(Vec::new());
+    let key = serde_json::to_vec(f).map_err(|e| e.to_string())?;
+    let had = LAST.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|x| x.0 == key).map(|x| x.1.clone());
+    if let Some(v) = had { return Ok(v) }
+    let v = fall(f)?.feet;
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    last.insert(0, (key, v.clone()));
+    last.truncate(64);
+    Ok(v)
+}
+
+fn fall(f: &Falls) -> Result<Fell, String> {
+    let across = ((f.wide / (f.high * 0.012).max(0.12)) as usize).clamp(7, 33) | 1;
+    let (sn, cs) = f.face.to_radians().sin_cos();
+    let (out, side) = ([sn, -cs, 0.], [cs, sn, 0.]);
+    let mut d = Dice::new(f.seed, 0xFA11);
+    let wild = d.from(0., 100.) as f32;
+    let seed = f.seed as u32;
+    let xs: Vec<f64> = (0..across).map(|j| (j as f64 / (across - 1) as f64 - 0.5) * f.wide).collect();
+    let ds = (f.high / 320.).clamp(0.02, 1.);
+    let gap = (f.wide * 0.05).clamp(0.03, 0.6);
+    let tree = match &f.on {
+        Some(s) => {
+            let m = crate::model::thinned(s, &Default::default(), 120_000)?.weld(1e-6).triangulate();
+            Some((Bvh::of(&m).wide(), m.bounds().ok_or("world.falls(on=) is of nothing")?, m))
+        }
+        None => None,
+    };
+    let corner = |m: &Mesh, t: u32| m.face_verts(t as usize).iter().map(|v| m.positions[*v as usize].map(f64::from)).collect::<Vec<_>>();
+    let starts: Vec<D3> = match &tree {
+        None => xs.iter().map(|x| [x * side[0], x * side[1], f.high]).collect(),
+        Some((tree, (lo, hi), _)) => {
+            let far = (0..2).map(|k| (hi[k] - lo[k]) as f64).sum::<f64>() + f.wide;
+            let mid = [(lo[0] + hi[0]) as f64 / 2., (lo[1] + hi[1]) as f64 / 2.];
+            let hit = |x: f64, z: f64| -> Option<f64> {
+                let o = [mid[0] + out[0] * far + side[0] * x, mid[1] + out[1] * far + side[1] * x, z];
+                tree.first(small(o), small(times(out, -1.)), 2. * far as f32, |_| true).map(|m| far - m.t as f64)
+            };
+            // Its middle first, lower and lower until there is rock; the rest no farther in or out than it can be thrown.
+            let mut z = f.high.min(hi[2] as f64 - ds);
+            let step = (f.high - f.low) * 0.01;
+            let r = loop {
+                if let Some(r) = hit(0., z) { break r }
+                z -= step;
+                if z < f.low { return Err(format!("world.falls(on=): there is no rock at {} degrees round it; face= is counted from -y, as rock's hollows are", f.face)) }
+            };
+            let mut r: Vec<f64> = xs.iter().map(|x| hit(*x, z).unwrap_or(r - f.wide).clamp(r - f.wide * 0.6, r + f.wide * 0.6)).collect();
+            for _ in 0..2 { let o = r.clone(); for j in 1..across - 1 { r[j] = (o[j - 1] + 2. * o[j] + o[j + 1]) / 4. } }
+            xs.iter().zip(&r).map(|(x, r)| [mid[0] + out[0] * (r + gap) + side[0] * x, mid[1] + out[1] * (r + gap) + side[1] * x, z]).collect()
+        }
+    };
+    let mut threads = Vec::with_capacity(across);
+    let mut met: Vec<(D3, f64)> = Vec::new();
+    for (j, from) in starts.iter().enumerate() {
+        let mut p = *from;
+        let x = xs[j] / f.wide * 2.;
+        let mut v = plus(times(out, f.out * (0.85 + 0.3 * noise::smooth([j as f32 * 0.35 + wild, 0.2, 0.7], seed, [0; 3]) as f64)), times(side, 0.25 * f.out * x));
+        let mut line: Vec<Drop> = vec![(p, 0., 0.)];
+        let mut t = 0.;
+        for _ in 0..4000 {
+            if p[2] <= f.low { break }
+            let fast = long(v).max(0.6);
+            let dt = ds / fast;
+            t += dt;
+            v[2] -= 9.81 * dt;
+            // The air holds back what falls far: it breaks into threads and then hangs.
+            let k = 1. - (0.022 * fast * dt).min(0.5);
+            v = times(v, k);
+            // It holds together: what goes off to a side is drawn back in.
+            let aside = inner(minus(p, *from), side);
+            let to = -aside * 1.2 - inner(v, side) * 1.6;
+            v = plus(v, times(side, to * dt));
+            let q = plus(p, times(v, dt));
+            let mut hard = 0.;
+            let mut next = q;
+            if let Some((tree, _, m)) = &tree {
+                let to = minus(q, p);
+                let l = long(to);
+                let hit = if l > 1e-9 { tree.first(small(p), small(times(to, 1. / l)), (l + gap) as f32, |_| true) } else { None };
+                if let Some(h) = hit {
+                    let c = corner(m, h.tri);
+                    let mut n = way(outer(minus(c[1], c[0]), minus(c[2], c[0])));
+                    if inner(n, to) > 0. { n = times(n, -1.) }
+                    let at = plus(p, times(to, h.t as f64 / l));
+                    let into = -inner(v, n);
+                    if into > 0. {
+                        hard = into;
+                        // What came in goes on along the rock, some of it thrown off.
+                        v = plus(v, times(n, into * 1.12));
+                        v = times(v, 0.80);
+                    }
+                    next = plus(at, times(n, gap));
+                }
+                // On a ledge it runs to the edge of it.
+                if next[2] > p[2] - ds * 0.12 { v = plus(times(v, 0.7), times(out, 1.3)); if inner(v, out) < 0.8 { v = plus(v, times(out, 1.)) } }
+            }
+            p = next;
+            line.push((p, t, hard));
+            if hard > 3.5 { met.push((p, hard)) }
+        }
+        if let Some(l) = line.last_mut() { l.0[2] = l.0[2].max(f.low) }
+        threads.push(line);
+    }
+    // Where it lands, and the ledges that throw it.
+    let ends: Vec<D3> = threads.iter().map(|t| t[t.len() - 1].0).collect();
+    let mid = times(ends.iter().fold([0.; 3], |a, b| plus(a, *b)), 1. / ends.len() as f64);
+    let mut feet = vec![(small(mid), (f.wide * 0.9 + f.high * 0.06) as f32, 1.7)];
+    met.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0[2].total_cmp(&b.0[2])));
+    for (p, h) in met {
+        if feet.len() > 6 { break }
+        let r = f.wide * 0.55 + f.high * 0.012;
+        if feet.iter().any(|(q, _, _)| long(minus(q.map(f64::from), p)) < r * 2.5 + f.high * 0.05) { continue }
+        feet.push((small(p), r as f32, (h / 14.).min(0.7) as f32));
+    }
+    Ok(Fell { threads, feet })
+}
+
+fn falls(f: &Falls, level: u8) -> Result<Mesh, String> {
+    let fell = fall(f)?;
+    let threads = &fell.threads;
+    let across = threads.len();
+    let less = 1.7f64.powi(level.min(4) as i32);
+    let high = threads.iter().map(|t| t[0].0[2]).fold(0., f64::max) - f.low;
+    let rows = ((high / (f.wide * 0.10).clamp(high / 260., high / 24.) / less) as usize).clamp(8, 260);
+    // Each thread by height: where it is at each of the rows, and how long it took.
+    let at: Vec<Vec<(D3, f64, f64)>> = threads.iter().map(|t| {
+        let mut k = 0;
+        let top = t[0].0[2];
+        (0..rows).map(|i| {
+            let z = top + (f.low - top) * i as f64 / (rows - 1) as f64;
+            while k + 1 < t.len() && t[k + 1].0[2] > z { k += 1 }
+            let (a, b) = (t[k], t[(k + 1).min(t.len() - 1)]);
+            let u = if a.0[2] - b.0[2] > 1e-9 { ((a.0[2] - z) / (a.0[2] - b.0[2])).clamp(0., 1.) } else { 0. };
+            let hard = t[k.saturating_sub(3)..(k + 1).min(t.len())].iter().map(|d| d.2).fold(0., f64::max);
+            (plus(a.0, times(minus(b.0, a.0), u)), a.1 + (b.1 - a.1) * u, hard)
+        }).collect()
+    }).collect();
+    let (sn, cs) = f.face.to_radians().sin_cos();
+    let (out, side) = ([sn, -cs, 0.], [cs, sn, 0.]);
+    let seed = f.seed as u32 ^ 0xFA;
+    let n = |x: f64, y: f64, k: u32| noise::smooth([x as f32, y as f32, k as f32 * 1.7 + 0.3], seed, [0; 3]) as f64;
+    let mut s = Sheet::default();
+    for (k, (narrow, off)) in [(1., 0.), (0.78, 0.09), (0.5, 0.20)].into_iter().enumerate().take(if level > 1 { 1 } else { 3 }) {
+        let first = s.p.len() as u32;
+        let shift = if k == 0 { 0. } else { f.wide * 0.18 * n(k as f64, 9.1, 3) };
+        for (i, down) in (0..rows).map(|i| (i, i as f64 / (rows - 1) as f64)) {
+            for j in 0..across {
+                let x = j as f64 / (across - 1) as f64 * 2. - 1.;
+                // Narrower ones in front are read off the same threads.
+                let y = ((x * narrow + shift / f.wide * 2.).clamp(-1., 1.) + 1.) / 2. * (across - 1) as f64;
+                let a = (y as usize).min(across - 2);
+                let u = y - a as f64;
+                let (p, q) = (at[a][i], at[a + 1][i]);
+                let (pos, t, hard) = (plus(p.0, times(minus(q.0, p.0), u)), p.1 + (q.1 - p.1) * u, p.2.max(q.2));
+                let m = y / (across - 1) as f64 * f.wide;
+                // It wanders and swells as it goes down, and spreads after it was met.
+                let loose = smoothstep(0., 0.12, down as f32) as f64;
+                let wave = f.wide * 0.10 * loose * (n(m / f.wide * 2., t * 1.7, k as u32 + 1) + 0.5 * n(m / f.wide * 5., t * 4., k as u32 + 5));
+                let pos = plus(pos, plus(times(out, off * f.wide * loose + wave.abs() * 0.6 + 0.02 * f.wide * (hard / 6.).min(1.)), times(side, wave * 0.8 + x * f.wide * 0.09 * down)));
+                let edge = 1. - smoothstep(0.55 + 0.25 * n(t * 1.3, k as f64 + x.signum(), 8) as f32, 1., x.abs() as f32) as f64;
+                let there = edge * (0.72 + 0.35 * n(t * 0.9, m / f.wide * 1.3, 11 + k as u32)) * (1. - 0.35 * down) + 0.35 * (hard / 8.).min(1.) * edge;
+                let there = if i == 0 && f.on.is_some() { there * 0.4 } else { there };
+                // Its end is torn into its own spray, not cut off.
+                let there = there * (1. - 0.75 * smoothstep(0.90, 1., (down + 0.05 * n(m / f.wide * 6., 0.4, 17)) as f32) as f64);
+                s.put(small(pos), [(m + k as f64 * 1.37) as f32, (t * 6. + k as f64 * 2.9) as f32], there.clamp(0., 1.) as f32, (0.5 + 0.5 * down) as f32);
+            }
+        }
+        // Seen from in front its first point is on the left.
+        s.rows(first, rows, across);
+    }
+    Ok(s.mesh())
+}
+
+/// A round pool of the terraces: its middle at the height of its rim, how far out, how high it stands.
+struct Dish { at: D3, r: f64, wild: f32 }
+
+impl Dish {
+    fn out(&self, a: f64) -> f64 {
+        let (y, x) = a.sin_cos();
+        self.r * (1. + 0.10 * noise::smooth([x as f32 * 1.2 + self.wild, y as f32 * 1.2, 0.2], 71, [0; 3]) as f64 + 0.045 * noise::smooth([x as f32 * 3.6 + self.wild, y as f32 * 3.6, 0.8], 72, [0; 3]) as f64)
+    }
+}
+
+/// Round pools down a slope, the last of them at the origin and the rest behind it and higher, along +y.
+fn dishes(t: &Terraces) -> Vec<Dish> {
+    let mut d = Dice::new(t.seed, 0x7E44);
+    let mut all: Vec<Dish> = Vec::new();
+    // The large ones first, then smaller ones into what is left between them, brim to brim.
+    let n = t.n as usize;
+    let step = (t.drop / (t.run / t.size).max(1.)).max(t.size * 0.05);
+    for (upto, least, most, tries) in [(n / 4 + 1, 0.40, 0.62, 4000), (n * 2 / 3 + 1, 0.24, 0.40, 8000), (n, 0.10, 0.24, 16000)] {
+        let mut left = tries;
+        while all.len() < upto && left > 0 {
+            left -= 1;
+            let v = d.next();
+            let wide = t.wide / 2. * (0.80 + 0.20 * ((v * 5.3 + t.seed as f64).sin()));
+            let (x, y) = (d.from(-1., 1.) * wide, v * t.run);
+            let r = t.size * d.from(least, most);
+            if all.iter().any(|o| (o.at[0] - x).hypot(o.at[1] - y) < (o.r + r) * 0.90) { continue }
+            // A small one hangs on another: none stands by itself.
+            if !all.is_empty() && !all.iter().any(|o| (o.at[0] - x).hypot(o.at[1] - y) < (o.r + r) * if least > 0.3 { 1.35 } else { 1.06 }) { continue }
+            let z = t.drop * v + step * d.from(-0.10, 0.10);
+            all.push(Dish { at: [x, y, z.max(0.) + r * 0.08 + 0.05 * t.size], r, wild: d.from(0., 100.) as f32 });
+        }
+    }
+    all
+}
+
+fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
+    let all = dishes(t);
+    if all.is_empty() { return Err("world.terraces() came to nothing: larger, or with smaller pools (size=)".into()) }
+    let less = 1.7f64.powi(level.min(4) as i32);
+    let mut s = Sheet::default();
+    let slope = t.drop / t.run.max(1e-6);
+    let mut wear = Vec::new();
+    if part == 0 {
+        // The ground they grew on, down to under the land at its rim.
+        let (nx, ny) = (((56. / less) as usize).max(10), ((48. / less) as usize).max(10));
+        let reach = t.size * 1.5;
+        let first = s.p.len() as u32;
+        for i in 0..ny { for j in 0..nx {
+            let (u, v) = (j as f64 / (nx - 1) as f64, i as f64 / (ny - 1) as f64);
+            let (x, y) = ((u - 0.5) * (t.wide + 2. * reach), t.run + reach - v * (t.run + 2. * reach));
+            // Under the pools it is a little lower than they are, and away from them it goes down into the land.
+            let off = all.iter().map(|o| (o.at[0] - x).hypot(o.at[1] - y) - o.r).fold(f64::MAX, f64::min).max(0.) / t.size;
+            let w = noise::smooth([(x / t.size * 1.1) as f32, (y / t.size * 1.1) as f32, 0.4], t.seed as u32, [0; 3]) as f64;
+            let z = slope * y.clamp(-reach, t.run) + t.size * 0.07 * w * (1. + 3. * off) - t.size * (0.10 * off + 0.55 * off * off) - 0.02 * t.size;
+            // No pool has it stand in its water.
+            let cell = (t.wide + 2. * reach) / nx as f64 * 0.8;
+            let z = all.iter().filter(|o| (o.at[0] - x).hypot(o.at[1] - y) < o.r + cell).fold(z, |z, o| z.min(o.at[2] - o.r * 0.36));
+            s.put(small([x, y, z]), [x as f32, y as f32], 0., 0.);
+        } }
+        s.rows(first, ny, nx);
+        wear.extend(std::iter::repeat_n(0f32, s.tris.len()));
+    }
+    for (k, o) in all.iter().enumerate() {
+        let seg = ((56. / less) as usize).max(12);
+        let lip = (o.r * 0.055).clamp(0.02, 0.35);
+        let deep = o.r * 0.30;
+        match part {
+            0 => {
+                // Its foot is under the ground behind and in front of it.
+                let foot = -(slope * o.r * 2.2 + o.r * 0.35 + 0.2);
+                let shape: [(f64, f64); 13] = [
+                    (0.86, foot), (0.90, foot * 0.55), (0.935, foot * 0.26), (0.955, -lip * 3.4), (0.985, -lip * 1.6), (1.02, -lip * 0.55), (1.032, 0.), (1.012, lip * 0.30), (0.985, lip * 0.22),
+                    (0.955, -lip * 0.5), (0.90, -deep * 0.40), (0.62, -deep * 0.9), (0.0, -deep),
+                ];
+                let first = s.p.len() as u32;
+                for (i, (f, z)) in shape.iter().enumerate() {
+                    for j in 0..=seg {
+                        let a = TAU * j as f64 / seg as f64;
+                        let (y, x) = a.sin_cos();
+                        // Water left flutes down its side and a wavy brim.
+                        let flute = if i < 6 { 0.030 * (noise::smooth([(x * 9.) as f32 + o.wild, (y * 9.) as f32, *z as f32 * 0.4], 73, [0; 3]) as f64) * (1. - i as f64 / 6.).max(0.35) } else { 0. };
+                        let r = o.out(a) * (f + flute);
+                        let brim = if (4..10).contains(&i) { lip * 0.5 * noise::smooth([(x * 2.5) as f32 + o.wild, (y * 2.5) as f32, 0.5], 74, [0; 3]) as f64 } else { 0. };
+                        s.put(small([o.at[0] + x * r, o.at[1] + y * r, o.at[2] + z + brim]), [(a * o.r) as f32, (*z + f * o.r) as f32], 0., 0.);
+                    }
+                }
+                // Up its outside and in over its brim: the outside looks out.
+                let n = (seg + 1) as u32;
+                for i in 0..shape.len() as u32 - 1 { for j in 0..seg as u32 {
+                    let a = first + i * n + j;
+                    s.tris.extend([[a, a + 1, a + n], [a + 1, a + n + 1, a + n]]);
+                    wear.extend([if (5..8).contains(&i) { 0.7f32 } else { 0. }; 2]);
+                } }
+            }
+            1 => {
+                let rim: Vec<f32> = (0..64).map(|j| (o.out(TAU * j as f64 / 64.) * 0.975) as f32).collect();
+                still(&mut s, &Still { at: small([o.at[0], o.at[1], o.at[2] - lip * 0.10]), rim }, 1., (o.r as f32 / 8.).max(0.05) * less as f32);
+            }
+            _ => {
+                let mut d = Dice::new(t.seed ^ (k as u64 * 31), 0x0F);
+                for q in 0..2 + (d.next() * 3.) as usize {
+                    // Over its brim on the low side.
+                    let a = -TAU / 4. + d.from(-1.1, 1.1);
+                    let half = d.from(0.08, 0.26);
+                    let down = o.r * d.from(0.35, 0.6) + slope * o.r;
+                    let (rows, across) = (((12. / less) as usize).max(4), 5);
+                    let first = s.p.len() as u32;
+                    for i in 0..rows {
+                        let u = i as f64 / (rows - 1) as f64;
+                        for j in 0..across {
+                            let x = j as f64 / (across - 1) as f64 * 2. - 1.;
+                            let e = a + half * x * (1. - 0.35 * u);
+                            let (y, c) = e.sin_cos();
+                            let r = o.out(e) * (0.985 + 0.06 * (u * 5.).min(1.) - 0.02 * u);
+                            let z = o.at[2] + lip * 0.2 - down * (u - 0.06).max(0.) * (0.4 + 0.6 * u);
+                            let there = (1. - x.abs().powi(3)) * (0.85 - 0.45 * u);
+                            s.put(small([o.at[0] + c * r, o.at[1] + y * r, z]), [(x * half * o.r + q as f64 * 1.7 + k as f64) as f32, (u * down * 1.4 + k as f64 * 0.7) as f32], there as f32, 0.5);
+                        }
+                    }
+                    s.rows(first, rows, across);
+                }
+            }
+        }
+    }
+    let plain = part == 0;
+    let mut m = s.mesh();
+    if plain {
+        m.layers.retain(|l| !OWN.contains(&&*l.name));
+        m.set_layer("wear", Domain::Face, Data::F32(Arc::new(wear)));
+        m = m.weld(1e-6);
+    }
+    Ok(m)
+}
+
+pub fn water(w: &Water, part: u8, level: u8) -> Result<Mesh, String> {
+    match w {
+        Water::Of(l) => of_land(l, level),
+        Water::Falls(f) => falls(f, level),
+        Water::Terraces(t) => terraces(t, part, level),
+    }
+}

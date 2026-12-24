@@ -61,6 +61,9 @@ pub struct Stuff {
     pub other: Option<Rgb>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub two_sided: Option<bool>,
+    /// The colour of its points says something to it: covers and water, which read it themselves.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub marks: bool,
     #[serde(skip)]
     pub span: Span,
 }
@@ -234,6 +237,7 @@ impl Stuff {
             // The colour light takes on under it: a picture of the face says it too late.
             own.insert("under".into(), json!(three(self.guess().0)));
         }
+        if self.marks || self.through > 0. || self.other.is_some() { own.insert("marks".into(), json!(true)); }
         if self.through > 0. { own.insert("through".into(), json!(r(self.through))); }
         if let Some(o) = self.other { own.insert("other".into(), json!(three(o))); }
         if !m["extras"].is_object() {
@@ -444,15 +448,23 @@ pub fn is_said(m: &Value) -> bool {
 }
 
 /// glTF multiplies a material's colour by the vertex colour, and ours holds wear and dirt: what has a
-/// colour of its own does without.
+/// colour of its own does without. Where it is read all the same (a leaf's own shade and its wind, how wet a land is)
+/// it goes by a name of its own, which no viewer lays on.
 pub fn uncoloured(doc: &mut Value) {
     let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
+    let read: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| m["extras"]["relay"]["marks"] == true).collect();
     for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
         if p["material"].as_u64().is_some_and(|i| said.get(i as usize) == Some(&true)) {
-            p["attributes"].as_object_mut().map(|a| a.remove("COLOR_0"));
+            let keep = p["material"].as_u64().is_some_and(|i| read.get(i as usize) == Some(&true));
+            if let Some(a) = p["attributes"].as_object_mut() {
+                if let Some(c) = a.remove("COLOR_0").filter(|_| keep) { a.insert(MARKS.into(), c); }
+            }
         }
     }
 }
+
+/// What a point's colour is called in a file where it is no colour.
+pub const MARKS: &str = "_MARKS";
 
 /// glTF wants the extensions a file uses named at its top.
 pub fn listed(doc: &mut Value) {

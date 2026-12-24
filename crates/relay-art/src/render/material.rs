@@ -176,6 +176,8 @@ pub struct Material {
     pub table: Option<Arc<GlassTable>>,
     /// Laid on by how it faces, in the world's metres.
     pub cover: Option<super::cover::Cover>,
+    /// Water: its ripples, its foam, what it sends back from within.
+    pub water: Option<super::water::Water>,
 }
 
 impl Default for Material {
@@ -183,7 +185,7 @@ impl Default for Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
-            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None,
+            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None,
         }
     }
 }
@@ -216,6 +218,15 @@ impl Material {
             return a;
         }
         1. - (1. - a).powf(1. / cos().abs().max(0.08))
+    }
+
+    /// The same where water falls: what the mesh's colour says and how much a look covers count too.
+    #[inline]
+    pub fn there_on(&self, uv: [f32; 2], marks: impl FnOnce() -> V3, foot: f32, cos: impl FnOnce() -> f32) -> f32 {
+        match &self.water {
+            Some(w) if w.falls => w.there(uv, marks(), foot),
+            _ => self.there_from(uv, cos),
+        }
     }
 
     /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least.
@@ -287,7 +298,7 @@ impl Material {
     }
 
     pub fn needs_uv(&self) -> bool {
-        self.cover.as_ref().is_some_and(|c| c.follows()) || self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
+        self.water.is_some() || self.cover.as_ref().is_some_and(|c| c.follows()) || self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
     }
 
     /// Light coloured `c` after `depth` metres inside.

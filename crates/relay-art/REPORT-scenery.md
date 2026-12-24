@@ -13,10 +13,13 @@ Branch `art-scenery`. This file is for the merger, who removes it. It is brought
 | Rock as large as a hill | `world.rock(200, "tower")` | 3 to 6 s, once |
 | Trees from words | `world.tree("umbrella")`, `world.tree("oak", crown="cone", leaf="needles", twist=1, roots=1)` | 0.3 to 2 s, once |
 | Flowers, moss, vines, dead roots | `world.plant("flowers")`, `"moss"`, `"vines"`, `"rootfall"` | under 0.1 s |
+| Streams, pools, a lake, paths in a land | `world.terrain(300, 40, "valley", streams=[(30, 128)], pools=[(40, 60, 14)])`, `world.water(land)` | 3.7 s with the land, once |
+| Falls down a rock, terraces of pools | `world.falls(on=tower, face=20)`, `world.terraces()` | 1 to 7 s (the rock's own), once |
+| How water looks | `tex.water("Water", like="turquoise")` | tiles 1 to 3 s, once |
 
 ## Not done yet
 
-Copies, covers and the sky in the `.glb` and in Unreal; checks for them; water; ruins; the valley recipe and its near views; the
+Copies, covers and the sky in the `.glb` and in Unreal; checks for them; ruins; the valley recipe and its near views; the
 two added scenes. No fresh reviewer has scored anything yet.
 
 ## Known

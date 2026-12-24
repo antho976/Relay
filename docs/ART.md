@@ -818,6 +818,15 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
 - **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
   vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
+- **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
+  heights after they are at their full fineness, and `world.water(land)` makes the top from the same lines, so the two meet. A stream
+  is nowhere over the ground: it cuts through what rises in its way. Its falls stand where the land is steep. What falls down a rock is
+  threads marched down its skin, thrown off where it juts, and three sheets drawn over them. UVs are metres, v along the flow (seconds
+  times 6 where it falls, so that a panner speeds up on its way down).
+- **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
+  (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
+  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
+  `COLOR_0` over the colour.
 - **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 

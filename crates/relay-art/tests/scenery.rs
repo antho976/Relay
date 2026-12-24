@@ -236,3 +236,84 @@ fn what_hangs_hangs_and_what_lies_lies() {
     let (m, f) = (plant("'moss'"), plant("'flowers'"));
     assert!(m.bbox_max[2] < 0.12 && m.bbox_min[2] > -0.05 && f.bbox_max[2] < 0.35, "{m:?} {f:?}");
 }
+
+/// How high the land is over (or under) each point of its water, straight up and down.
+fn depths(land: &Mesh, top: &Mesh) -> Vec<f32> {
+    use relay_mesh::bvh::Bvh;
+    let t = land.triangulate();
+    let tree = Bvh::new(t.corner_verts.as_chunks::<3>().0.iter().map(|t| t.map(|i| land.positions[i as usize])).collect());
+    top.positions.iter().filter_map(|p| tree.ray([p[0], p[1], 500.], [0., 0., -1.], 1000.).map(|h| p[2] - (500. - h.t))).collect()
+}
+
+const VALE: &str = "v = world.terrain(160, 30, 'valley', seed = 4, streams = [{'at': [(20, 66), (12, 40), (0, 0), (10, -70)], 'width': 5}], pools = [(-40, 20, 9)], paths = [[(-60, -60), (-20, -40), (-30, 60)]])\na = Asset('SM_L')\na.add(v, 'Land')\na.done(ao = 0, collide = 'none')\nw = Asset('SM_W')\nw.add(world.water(v))\nw.done(ao = 0, collide = 'none')\n";
+
+#[test]
+fn water_lies_in_its_bed_and_only_goes_down() {
+    let make = || { let (_, o, _) = Engine::default().build("s.star", VALE, &[]).unwrap(); (o[0].built.clone(), o[1].built.clone()) };
+    let (land, top) = make();
+    let (l, w) = (&land.finished.mesh, &top.finished.mesh);
+    let over = depths(l, w);
+    let share = |f: &dyn Fn(f32) -> bool| over.iter().filter(|x| f(**x)).count() as f32 / over.len() as f32;
+    // Its edges run a little into the banks; the rest is over the bed, and nowhere on a dam.
+    assert!(share(&|x| x > 0.) > 0.6, "{} of it is over its bed", share(&|x| x > 0.));
+    assert!(share(&|x| x > 6.) < 0.02, "{} of it hangs in the air", share(&|x| x > 6.));
+    // The stream springs high and ends low, and where it falls it is white and fast.
+    let color = w.rgba8s("color").expect("water says how white and how fast it is");
+    let (mut steep, mut flat) = ((0f32, 0), (0f32, 0));
+    let mut under = 0;
+    for f in 0..w.faces() {
+        let p = std::array::from_fn::<V3, 3, _>(|k| w.positions[w.corner_verts[f * 3 + k] as usize]);
+        let n = relay_mesh::math::unit(relay_mesh::math::cross(relay_mesh::math::sub(p[1], p[0]), relay_mesh::math::sub(p[2], p[0])));
+        if n[2] < -0.2 { under += 1 }
+        let into = if n[2].abs() < 0.5 { &mut steep } else if n[2] > 0.99 { &mut flat } else { continue };
+        *into = (into.0 + (0..3).map(|k| color[f * 3 + k][0] as f32).sum::<f32>() / 3., into.1 + 1);
+    }
+    assert!(under * 100 < w.faces(), "{under} of {} faces look down", w.faces());
+    assert!(steep.1 > 20 && steep.0 / steep.1 as f32 > 150. && flat.0 / (flat.1 as f32) < 80., "{steep:?} {flat:?}");
+    // The land says where it is wet and where it is trodden, in the file too.
+    let c = l.rgba8s("color").unwrap();
+    assert!(c.iter().any(|c| c[2] > 200) && c.iter().any(|c| c[3] > 100) && c.iter().all(|c| c[3] <= 128), "wet in B, trodden in A");
+    assert!(String::from_utf8_lossy(&top.glb).contains("_MARKS") && !String::from_utf8_lossy(&top.glb).contains("COLOR_0"));
+    assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| { let (a, b) = make(); a.glb == land.glb && b.glb == top.glb }), "the same bytes on one thread as on all");
+}
+
+#[test]
+fn falls_come_down_the_rock_and_terraces_hold_their_water() {
+    let src = "r = world.rock(40, 'tower', seed = 3, fine = 60)\na = Asset('SM_R')\na.add(r, 'Rock')\na.done(ao = 0, collide = 'none', tris = 20000)\nf = Asset('SM_F')\nf.add(world.falls(on = r, face = 20, width = 4))\nf.done(ao = 0, collide = 'none')\nt = Asset('SM_T')\nt.add(world.terraces(12, 3, 10, size = 3))\nt.done(ao = 0, collide = 'none')\n";
+    let (_, o, _) = Engine::default().build("s.star", src, &[]).unwrap();
+    let (rock, falls, steps) = (&o[0].built.finished.mesh, &o[1].built.report, &o[2].built.finished);
+    let high = rock.bounds().unwrap().1[2];
+    assert!(falls.bbox_max[2] > high * 0.6 && falls.bbox_min[2] < 1.5, "from high up it to its foot: {:?} on a rock of {high}", (falls.bbox_min, falls.bbox_max));
+    // To the side it was told: 20 degrees round from -y.
+    let mid: V3 = std::array::from_fn(|k| (falls.bbox_min[k] + falls.bbox_max[k]) / 2.);
+    let way = mid[0].atan2(-mid[1]).to_degrees();
+    assert!((way - 20.).abs() < 25., "{way}");
+    // Every pool has water that lies level under its brim, over its floor.
+    let slot = |n: &str| steps.mats.iter().position(|m| m == n).unwrap() as u32;
+    let of = |n: &str| { let (m, s) = (steps.mesh.u32s("mat").unwrap().to_vec(), slot(n)); steps.mesh.select_faces(|f| m[f] == s) };
+    let deep = depths(&of("Stone"), &of("Water"));
+    assert!(deep.iter().filter(|d| **d > 0.).count() as f32 > deep.len() as f32 * 0.8, "water over stone");
+}
+
+#[test]
+fn water_that_cannot_be_is_refused_in_words() {
+    let land = |more: &str| fault(&format!("a = Asset('SM_L')\na.add(world.terrain(100, 20, 'valley', {more}), 'Land')\na.done()\n"));
+    assert!(land("streams = [(900, 0)]").contains("off the land"), "{}", land("streams = [(900, 0)]"));
+    assert!(land("streams = [{'at': [(0, 0), (10, 40)], 'width': .1}]").contains("too narrow"), "{}", land("streams = [{'at': [(0, 0), (10, 40)], 'width': .1}]"));
+    let dry = fault("v = world.terrain(100, 20, 'valley')\na = Asset('SM_W')\na.add(world.water(v))\na.done()\n");
+    assert!(dry.contains("streams="), "{dry}");
+    assert!(fault("tex.water('Water', like = 'turqoise')").contains("turquoise"), "{}", fault("tex.water('Water', like = 'turqoise')"));
+}
+
+#[test]
+fn a_place_strews_by_its_water_and_has_spray_at_its_falls() {
+    let src = format!("{VALE}b = Asset('SM_B')\nb.box((.4, .4, .4), at = (0, 0, .2), mat = 'Grey')\nb.done()\np = world.place(a, eye = (0, -70), look = (0, 0))\np.put(w)\np.strew(b, n = 300, near = ('water', 3), off = ('water', .5))\np.mist((-40, 20), r = 8)\n");
+    let e = Engine::default();
+    let (r, _, _) = e.build("p.star", &src, &[]).unwrap();
+    let l = e.level(None, &r).unwrap();
+    let w = l.placed.iter().find(|p| p.mesh == "SM_W").unwrap();
+    assert_eq!(w.at, [0.; 3], "a land's water lies where the land does");
+    assert!(l.spray.len() > 1 && l.spray.iter().any(|s| (s.0[0] + 40.).abs() < 1e-3), "{:?}", l.spray);
+    let near = &l.strewn[0].twins;
+    assert!(near.len() > 60, "{}", near.len());
+}

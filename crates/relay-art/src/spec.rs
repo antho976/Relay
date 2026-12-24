@@ -46,7 +46,7 @@ art_spec("clips") animation, and looking at it; art_spec("acting") hands that gr
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, covers, places, sky, render, atmosphere, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -583,6 +583,7 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "review" => crate::review::topic::REVIEW,
         "materials" | "material" => crate::tex::stuff::SPEC,
         "covers" | "cover" => crate::tex::cover::SPEC,
+        "water" | "falls" | "streams" => crate::tex::water::SPEC,
         "places" | "place" | "scene" | "scenery" => crate::place::SPEC,
         "sky" | "skies" | "air" | "clouds" => crate::render::sky::SPEC,
         "atmosphere" | "effects" | "effect" => crate::render::mood::SPEC,
