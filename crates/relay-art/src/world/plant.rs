@@ -32,7 +32,7 @@ pub struct Plant {
 
 /// One blade: a strip that narrows and falls over.
 #[allow(clippy::too_many_arguments)]
-fn blade(l: &mut Leaves, foot: D3, a: f64, lean: f64, high: f64, wide: f64, bow: f64, steps: usize, own: f32) {
+pub fn blade(l: &mut Leaves, foot: D3, a: f64, lean: f64, high: f64, wide: f64, bow: f64, steps: usize, own: f32) {
     let (out, side) = ([a.cos(), a.sin(), 0.], [-a.sin(), a.cos(), 0.]);
     let at = |t: f64| -> D3 { let e = lean * t + bow * t * t; plus(foot, plus(times(out, high * e * 0.75), [0., 0., high * t * (1. - 0.34 * (e / 1.2).powi(2)).max(0.1)])) };
     let mut last: Option<[u32; 2]> = None;
@@ -80,10 +80,31 @@ fn fern(s: &Plant, level: u8) -> Leaves {
     let mut l = Leaves::default();
     for i in 0..s.n {
         let t = (i as f64 + 0.5) / s.n as f64;
-        let a = i as f64 * 2.399_963 + d.from(-0.2, 0.2);
-        let long = (s.high * 1.05 + s.wide * 0.32) * d.from(0.8, 1.05) * (1. - 0.18 * t);
-        frond(&mut l, [0.012 * a.cos() * s.high, 0.012 * a.sin() * s.high, 0.], a, 1.32 - 0.62 * t + d.from(-0.08, 0.08), long, 0.72 + 0.28 * d.next(), [22, 13, 8, 5][level.min(3) as usize], 0.36, d.next(), s.high);
+        let a = i as f64 * 2.399_963 + d.from(-0.35, 0.35);
+        let long = (s.high * 1.05 + s.wide * 0.32) * d.from(0.62, 1.08) * (1. - 0.18 * t);
+        // The young stand, the old lie down; now and then one has been trodden.
+        let old = if d.next() < 0.14 { d.from(0.35, 0.6) } else { 0. };
+        frond(&mut l, [0.012 * a.cos() * s.high, 0.012 * a.sin() * s.high, 0.], a, (1.36 - 0.72 * t + d.from(-0.14, 0.14) - old).max(0.16), long, 0.62 + 0.46 * d.next(), [22, 13, 8, 5][level.min(3) as usize], 0.36, d.next(), s.high);
     }
+    // Those still rolled up, in the middle.
+    if level < 2 { for _ in 0..(d.next() * 3.6) as usize {
+        let (a, high, r) = (d.from(0., TAU), s.high * d.from(0.28, 0.6), s.high * d.from(0.035, 0.055));
+        let (out, lean, own) = ([a.cos(), a.sin(), 0.], d.from(0.05, 0.22), d.next() as f32);
+        let mut pts: Vec<D3> = (0..=6).map(|i| { let t = i as f64 / 6.; plus(times(out, 0.02 * s.high + high * lean * t * t), [0., 0., high * t]) }).collect();
+        let top = plus(pts[6], times(out, r));
+        pts.extend((1..=18).map(|i| { let t = i as f64 / 18.; let (e, q) = (PI - t * 2.1 * TAU, r * (1. - 0.82 * t)); plus(top, plus(times(out, e.cos() * q), [0., 0., e.sin() * q])) }));
+        let n = pts.len();
+        let side = [-a.sin(), a.cos(), 0.];
+        let was = l.k.tris.len();
+        let f: Vec<(D3, D3, D3)> = (0..n).map(|i| { let dir = way(minus(pts[(i + 1).min(n - 1)], pts[i.saturating_sub(1)])); (pts[i], side, way(outer(dir, side))) }).collect();
+        let thick = |i: usize| s.high * 0.011 * if i > 6 { 1.25 - 0.55 * (i - 6) as f64 / 18. } else { 1. };
+        crate::model::curve::bar(&mut l.k, &f, &(0..n).map(thick).collect::<Vec<_>>(), 5, &(0..n).map(|i| 0.5 + 0.001 * i as f32).collect::<Vec<_>>(), 0.49, false, false);
+        for (i, (_, x, y)) in f.iter().enumerate() {
+            l.k.wind.extend([0.25 * i as f32 / n as f32; 5]);
+            l.ways.extend((0..5).map(|k| { let e = TAU * k as f64 / 5.; small(way(plus(plus(times(*x, e.cos()), times(*y, e.sin())), [0., 0., 0.4]))) }));
+        }
+        l.own.extend(std::iter::repeat_n(own, l.k.tris.len() - was));
+    } }
     l
 }
 
@@ -335,6 +356,7 @@ pub fn plant(s: &Plant, part: u8, level: u8) -> Result<Mesh, String> {
             let (k, l) = ivy(s, &on, level);
             if part == 0 { if k.tris.is_empty() { l.mesh() } else { k.mesh() } } else { l.mesh() }
         }
+        "meadow" => super::meadow::meadow(s, part, level).mesh(),
         "roots" | "stump" => roots(s, level).mesh(),
         "mushroom" => mushroom(s, part, level).mesh(),
         k if super::bed::KINDS.contains(&k) => super::bed::bed(s, part, level),

@@ -1,6 +1,7 @@
 //! Everything a picture is of, as triangles in the world with what they are made of, in one tree.
 
-use super::light::{Group, Light, Lights, Lit, World, MOST};
+use super::lamps;
+use super::light::{Group, Light, Lights, Lit, World};
 use super::material::{Holes, Material};
 use rayon::prelude::*;
 use super::crowd::{Crowd, Twin};
@@ -87,6 +88,8 @@ pub struct Scene {
     pub tris: Vec<[V3; 3]>,
     pub faces: Vec<Face>,
     pub mats: Vec<Material>,
+    /// Which of the things each of them is of.
+    pub whose: Vec<u32>,
     pub lights: Lights,
     pub catch: Option<Catch>,
     /// Some surface has holes, or glass, or is not for the camera: rays have to ask.
@@ -125,7 +128,8 @@ impl Scene {
         let mut notes = Vec::new();
         let count = things.iter().map(|t| t.mesh.corners() / 3).sum();
         let (mut tris, mut faces, mut mats): (Vec<[V3; 3]>, Vec<Face>, Vec<Material>) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::new());
-        let mut glows: Vec<(usize, V3, Vec<Lit>)> = Vec::new();
+        let mut whose = Vec::new();
+        let mut glows: Vec<(Option<usize>, V3, Vec<Lit>)> = Vec::new();
         // What is there many times comes after all that is there once, in its own space.
         let mut kinds: Vec<(std::ops::Range<usize>, &Thing)> = Vec::new();
         let one = |t: &(usize, &Thing)| t.1.many.is_empty();
@@ -135,6 +139,7 @@ impl Scene {
             if t.mats.is_empty() {
                 mats.push(Material::default());
             }
+            whose.resize(mats.len(), ti as u32);
             let once = t.many.is_empty();
             let (m, xf) = (t.mesh, if once { &t.xf } else { &Xf::IDENTITY });
             let points: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
@@ -189,10 +194,10 @@ impl Scene {
                     notes.push(format!("{} has a picture and its mesh no UVs: one point of it colours all", m.name));
                 }
                 let glow = m.mean_emit();
-                if once && glow.iter().any(|g| *g > 0.) {
+                if glow.iter().any(|g| *g > 0.) {
                     let lit: Vec<Lit> = (start..tris.len()).filter(|i| faces[*i].mat == k as u32).map(|i| Lit { tri: i as u32, corners: tris[i], area: len(cross(sub(tris[i][1], tris[i][0]), sub(tris[i][2], tris[i][0]))) / 2. }).collect();
                     if !lit.is_empty() {
-                        glows.push((k, glow, lit));
+                        glows.push(((!once).then_some(kinds.len()), glow, lit));
                     }
                 }
             }
@@ -220,22 +225,45 @@ impl Scene {
             let at: Vec<Vec<[V3; 3]>> = (0..moments.len()).map(|k| going.iter().map(|g| g.1[k]).collect()).collect();
             Goes { first: (tris.len() - going.len()) as u32, tree: Moving::new(&at), normals: going.iter().flat_map(|g| g.2.iter().copied()).collect() }
         });
-        // The brightest are aimed for one by one; past the room there is, a path finds the rest itself.
-        let mut groups: Vec<Group> = glows.into_iter().map(|(_, g, l)| Group::new(g, l)).collect();
-        groups.sort_by(|a, b| b.power().total_cmp(&a.power()));
-        groups.truncate(MOST.saturating_sub(list.len() + 1));
-        for (i, g) in groups.iter_mut().enumerate() {
-            g.tris.iter().for_each(|t| faces[t.tri as usize].group = i as u32);
-            if let Some(m) = &goes {
-                g.reaches(|t| (0..=m.tree.steps()).filter(|_| t.tri >= m.first).flat_map(|k| m.tree.corners(t.tri - m.first, k as f32 / m.tree.steps() as f32)).collect());
-            }
-        }
         // What goes about was moved past them.
         let first = kinds.first().map_or(tris.len(), |k| k.0.start) - going.len();
         let crowd = Crowd::new(kinds.iter().map(|(r, t)| (&tris[r.start - going.len()..r.end - going.len()], (r.start - going.len()) as u32, t.many.iter().map(|c| (t.xf.then_after(&c.place()), c.tint)).collect())).collect());
+        // Each lamp is aimed for by itself, the brightest first; of a thing that is there many times each lamp of each.
+        let mut groups: Vec<(Group, u32)> = Vec::new();
+        let mut own: Vec<Vec<Group>> = kinds.iter().map(|_| Vec::new()).collect();
+        for (kind, glow, lit) in glows {
+            for l in lamps::apart(lit, 256) {
+                match kind {
+                    None => groups.push((Group::new(glow, l), groups.len() as u32)),
+                    Some(k) => {
+                        l.iter().for_each(|t| faces[t.tri as usize].group = own[k].len() as u32);
+                        own[k].push(Group::new(glow, l));
+                    }
+                }
+            }
+        }
+        if let Some(m) = &goes {
+            groups.iter_mut().for_each(|g| g.0.reaches(|t| (0..=m.tree.steps()).filter(|_| t.tri >= m.first).flat_map(|k| m.tree.corners(t.tri - m.first, k as f32 / m.tree.steps() as f32)).collect()));
+        }
+        let (mut begin, mut of) = (Vec::new(), 0);
+        if own.iter().any(|o| !o.is_empty()) {
+            for (kind, at) in crowd.places() {
+                let Some(mine) = own.get(kind as usize).filter(|o| !o.is_empty() && groups.len() + o.len() <= lamps::ROOM) else { begin.push(u32::MAX); continue };
+                begin.push(of);
+                of += mine.len() as u32;
+                for g in mine { groups.push((g.put(*at), groups.len() as u32)) }
+            }
+        }
+        let single = groups.len() - of as usize;
+        groups.sort_by(|a, b| b.0.power().total_cmp(&a.0.power()));
+        let mut to = vec![0; of as usize];
+        for (i, (g, was)) in groups.iter().enumerate() {
+            if let Some(w) = (*was as usize).checked_sub(single) { to[w] = i as u32 } else { g.tris.iter().for_each(|t| faces[t.tri as usize].group = i as u32) }
+        }
+        let lights = Lights::new(list, groups.into_iter().map(|g| g.0).collect(), world, begin, to);
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..first].to_vec()).wide();
-        Scene { tree, goes, crowd, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, plate: None, wide: None, pixel: [0.; 2], hair: None, glows: None }
+        Scene { tree, goes, crowd, tris, faces, mats, whose, lights, catch, asks, notes, pool: None, air: None, plate: None, wide: None, pixel: [0.; 2], hair: None, glows: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
@@ -319,7 +347,7 @@ impl Scene {
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.crowd.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.plate.as_ref().map_or(0, |p| p.bytes()) + self.wide.as_ref().map_or(0, |w| w.bytes()) + self.hair.as_ref().map_or(0, |h| h.bytes()) + self.glows.as_ref().map_or(0, |g| g.bytes())
+        self.tree.bytes() + self.lights.bytes() + self.crowd.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.plate.as_ref().map_or(0, |p| p.bytes()) + self.wide.as_ref().map_or(0, |w| w.bytes()) + self.hair.as_ref().map_or(0, |h| h.bytes()) + self.glows.as_ref().map_or(0, |g| g.bytes())
     }
 }
 

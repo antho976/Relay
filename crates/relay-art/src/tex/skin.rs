@@ -162,6 +162,8 @@ pub struct Under {
     limb: [V3; 4],
     /// How large the body is beside a grown one.
     s: f32,
+    /// How much thicker its hips are than its hands: so much farther from its own bones is skin still theirs.
+    thick: f32,
     top: bool,
 }
 
@@ -172,9 +174,10 @@ fn off(p: V3, a: V3, b: V3) -> f32 {
 }
 
 impl Under {
-    fn new(b: &Bones, top: bool) -> Under {
+    fn new(b: &Bones, weight: f64, top: bool) -> Under {
         let arm = b.at("upperarm_l");
-        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s: crate::rig::human::body::scale(b), top }
+        let s = crate::rig::human::body::scale(b);
+        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s, thick: s * (0.02 + 0.075 * weight as f32), top }
     }
 
     pub fn at(&self, p: V3) -> f32 {
@@ -184,7 +187,7 @@ impl Under {
         // A hand hangs beside the hips and is not of them.
         let arm = self.limb.windows(2).map(|w| off(q, w[0], w[1])).fold(f32::MAX, f32::min);
         let own = off(q, self.hip, self.knee).min(off(q, [0., self.hip[1], self.hip[2]], [0., self.hip[1], self.neck[2]]));
-        if arm < own {
+        if arm < own - self.thick {
             return -1.;
         }
         let hem = len(leg) * 0.34 - dot(sub(q, self.hip), leg) / len(leg);
@@ -301,7 +304,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
 
     // ---- what it wears under whatever is put on it; legs under something else are no body to dress
     if r.without.iter().all(|w| w != "trunk") {
-        let worn = Under::new(&b, k.top);
+        let worn = Under::new(&b, r.weight, k.top);
         let [waist, wide] = worn.band();
         let on = Field::Under { of: Box::new(worn) };
         let edge = 0.012 * hand;

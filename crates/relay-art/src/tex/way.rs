@@ -13,6 +13,8 @@ type P3 = [f64; 3];
 const UNDER: f32 = 0.06;
 /// Layers of one thing nearer than this to each other are one: the outer of them wears the line.
 const LAYERS: f32 = 0.02;
+/// The cosine of the turn from which on a corner is meant.
+const SHARP: f32 = 0.62;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -108,6 +110,7 @@ impl Laid {
             // How far out each was found: a ring round an arm that meets the chest is off the arm there.
             let mut reach: Vec<f32> = Vec::new();
             let mut looked: Vec<(usize, f32)> = Vec::new();
+            let mut told: Vec<usize> = Vec::new();
             for w in strand.windows(2) {
                 let ends = [put(&w[0]), put(&w[1])];
                 let apart = match (&w[0], &w[1], ends) {
@@ -116,6 +119,8 @@ impl Laid {
                     (On::Out(a, _) | On::Near(a), On::Out(b, _) | On::Near(b), _) => len(sub(narrow(*b), narrow(*a))),
                 };
                 let n = (apart / step).ceil().clamp(1., 400.) as usize;
+                if told.is_empty() { told.push(0) }
+                told.push(told[told.len() - 1] + n);
                 for i in usize::from(!at.is_empty())..=n {
                     let t = i as f32 / n as f32;
                     at.push(match (&w[0], &w[1]) {
@@ -134,16 +139,25 @@ impl Laid {
             lost += at.iter().filter(|p| p.is_none()).count();
             // One that comes back to where it began is a ring.
             let round = at.len() > 8 && at[0].zip(at[at.len() - 1]).is_some_and(|(a, b)| len(sub(a.0, b.0)) < step * 0.5);
+            // Where its own places turn sharply, the tip of a thorn, it stays sharp.
+            let mut sharp = vec![false; at.len()];
+            let turns = |i: usize, j: usize, k: usize| match (at[i], at[j], at[k]) { (Some(a), Some(b), Some(c)) => dot(unit(sub(b.0, a.0)), unit(sub(c.0, b.0))) < SHARP, _ => false };
+            told.windows(3).for_each(|w| sharp[w[1]] = turns(w[0], w[1], w[2]));
+            if round && told.len() > 3 && turns(told[told.len() - 2], 0, told[1]) { (sharp[0], sharp[at.len() - 1]) = (true, true) }
+            let mut first = 0;
             for run in at.split(|p| p.is_none()) {
+                let sharp = &sharp[first..first + run.len()];
+                first += run.len() + 1;
                 let mut at: Vec<(V3, V3)> = run.iter().flatten().copied().collect();
                 let ring = round && at.len() == run.len() && lost == 0;
                 for _ in 0..3 {
                     for _ in 0..4 {
                         let had = at.clone();
                         for i in 1..at.len().saturating_sub(1) {
+                            if sharp[i] { continue }
                             at[i].0 = add(mul(had[i].0, 0.5), mul(add(had[i - 1].0, had[i + 1].0), 0.25));
                         }
-                        if let (true, n) = (ring, had.len()) {
+                        if let (true, n) = (ring && !sharp[0], had.len()) {
                             at[0].0 = add(mul(had[0].0, 0.5), mul(add(had[n - 2].0, had[1].0), 0.25));
                             at[n - 1].0 = at[0].0;
                         }
@@ -175,6 +189,8 @@ impl Laid {
         const FEW: usize = 16;
         /// Farther from a line than this is only far.
         const FAR: f32 = 1.;
+        /// As if it were this much farther: a line on what faces away.
+        const ROUND: f32 = 0.06;
         let off = |s: &Seg, p: V3| {
             let e = sub(s.b, s.a);
             let t = (dot(sub(p, s.a), e) / (s.long * s.long)).clamp(0., 1.);
@@ -199,20 +215,36 @@ impl Laid {
             let near = few_far.iter().copied().fold(f32::MAX, f32::min).sqrt() + 2. * round + 1e-4;
             some.clear();
             some.extend(those.iter().zip(&few_far).filter(|(_, d)| **d <= near * near).map(|x| *x.0));
+            let mut wide: Vec<&Seg> = Vec::new();
             for (i, p) in few.iter().enumerate() {
-                let i = k * FEW + i;
-                let mut best = (FAR * FAR, 0f32, None);
-                for s in &some {
-                    // The far side of a thin thing is not beside the line, however near.
-                    if dot(s.n, b.n[i]) < -0.2 {
-                        continue;
+                let n = b.n[k * FEW + i];
+                let pick = |of: &[&Seg]| {
+                    let mut best = (FAR * FAR, 0f32, None::<usize>, 0f32, false);
+                    for (k, s) in of.iter().enumerate() {
+                        let (mut d, t) = off(s, *p);
+                        // The far side of a thin thing is not beside the line, however near: only farther round.
+                        let behind = dot(s.n, n) < -0.2;
+                        if behind { d = (d.sqrt() + ROUND).powi(2) }
+                        // Past a corner both of its sides are as near: the one it lies more squarely beside says which side it is on.
+                        let tie = best.0 * 1e-4 + 1e-12;
+                        if d > best.0 + tie { continue }
+                        let e = sub(*p, add(s.a, mul(sub(s.b, s.a), t)));
+                        let q = dot(cross(sub(s.b, s.a), s.n), e).abs() / (s.long * len(e)).max(1e-12);
+                        if d < best.0 - tie || q > best.3 { best = (d, s.from + t * s.long, Some(k), q, behind) }
                     }
-                    let (d, t) = off(s, *p);
-                    if d < best.0 {
-                        best = (d, s.from + t * s.long, Some(s));
+                    best
+                };
+                let mut best = pick(&some);
+                let mut of = &some;
+                if best.4 || best.2.is_none() {
+                    if wide.is_empty() {
+                        let near = self.segs.iter().map(|s| off(s, mid).0).fold(f32::MAX, f32::min).sqrt() + 2. * round + ROUND + 1e-4;
+                        wide.extend(self.segs.iter().filter(|s| off(s, mid).0 <= near * near));
                     }
+                    best = pick(&wide);
+                    of = &wide;
                 }
-                let side = best.2.map_or(1., |s| dot(cross(sub(s.b, s.a), s.n), sub(*p, s.a)));
+                let side = best.2.map(|k| of[k]).map_or(1., |s| dot(cross(sub(s.b, s.a), s.n), sub(*p, s.a)));
                 out.push([best.0.sqrt(), best.1, if side < 0. { -1. } else { 1. }]);
             }
         }

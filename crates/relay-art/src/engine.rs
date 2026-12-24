@@ -99,6 +99,8 @@ pub struct Engine {
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
     cards: Mutex<Vec<(Key, Arc<Vec<crate::groom::cards::Cards>>)>>,
     swayed: Mutex<Vec<(Key, Arc<crate::groom::sway::Swayed>)>>,
+    /// What took long to make lately: when it was there, its name and its seconds.
+    slow: Mutex<Vec<(Instant, String, f64)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -155,7 +157,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -302,6 +304,7 @@ impl Engine {
         looked(&mut figure, &r.stuffs);
         // What it is made of is not in how it fell.
         let key = *blake3::Hasher::new().update(&key).update(serde_json::to_string(&r.stuffs).expect("stuffs").as_bytes()).finalize().as_bytes();
+        self.was_slow(&r.name, t);
         Ok(Made { key, figure: Arc::new(figure), lods: Vec::new(), stuffs: r.stuffs.clone(), cached, ms: ms(t) })
     }
 
@@ -327,7 +330,9 @@ impl Engine {
             None => crate::physics::place::level(recipe, &get)?,
             Some(p) => {
                 // What is let go of falls on the place as it stands.
+                let from = Instant::now();
                 let laid = crate::place::lay(p, recipe, &get)?;
+                self.was_slow("what is strewn", from);
                 let whole = Recipe { placed: laid.placed.into_iter().chain(recipe.placed.iter().cloned()).collect(), ..recipe.clone() };
                 let l = if whole.falls.is_empty() { crate::physics::place::Level { placed: whole.placed, ..Default::default() } } else { crate::physics::place::level(&whole, &get)? };
                 crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, spray: laid.spray, ..l }
@@ -558,6 +563,7 @@ impl Engine {
         worn.iter_mut().filter(|s| s.two_sided == Some(true) && crate::rig::lining::lined(&figure, &s.name)).for_each(|s| s.two_sided = Some(false));
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         let made = Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) };
+        self.was_slow(&r.name, t);
         let mut kept = self.whole.lock().unwrap_or_else(|e| e.into_inner());
         kept.retain(|w| w.made.key != made.key);
         kept.insert(0, Whole { recipe: r.clone(), hung: hung_of(recipe, r).cloned().collect(), files: files.iter().map(|(n, (k, _))| (n.clone(), *k)).collect(), made: made.clone() });
@@ -768,6 +774,7 @@ impl Engine {
             let from = Instant::now();
             let m = crate::tex::tile(t);
             if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_maps(d, &key, &m) }
+            self.was_slow(&t.name, from);
             m
         }));
         keep(&self.tiles, key, m.clone(), TILES_KEPT);
@@ -796,6 +803,26 @@ impl Engine {
         Ok(of)
     }
 
+    /// Keeps in mind what took long to make since `from`, for an answer that is to say where its time went.
+    fn was_slow(&self, name: &str, from: Instant) {
+        let long = from.elapsed();
+        if long < crate::shelf::LONG { return }
+        let mut all = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        if all.len() >= 256 { all.remove(0); }
+        all.push((Instant::now(), name.to_string(), long.as_secs_f64()));
+    }
+
+    /// What of a recipe took long to make since then, each with its seconds.
+    pub fn slow_since(&self, from: Instant, recipe: &Recipe) -> Vec<(String, f64)> {
+        let all = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = |n: &str| recipe.assets.iter().any(|a| a.name == n) || recipe.tiles.iter().any(|t| t.name == n) || recipe.figures.iter().any(|f| f.name == n);
+        let mut out: Vec<(String, f64)> = Vec::new();
+        for (_, n, s) in all.iter().filter(|x| x.0 >= from && mine(&x.1)) {
+            match out.iter_mut().find(|o| o.0 == *n) { Some(o) => o.1 = o.1.max(*s), None => out.push((n.clone(), *s)) }
+        }
+        out
+    }
+
     /// One asset, through the cache.
     pub fn asset(&self, asset: &AssetRecipe, files: &Files) -> Result<Outcome, RecipeError> {
         let t = Instant::now();
@@ -813,6 +840,13 @@ impl Engine {
         }
         if let Some(small) = asset.texture.as_ref().and_then(|t| t.small()) {
             return self.asset(&AssetRecipe { texture: Some(small), ..asset.clone() }, files);
+        }
+        let worn = crate::tex::stuff::worn(&asset.name, asset.texture.as_ref(), &asset.stuffs);
+        // What took long to finish the last time lies on disk, all of it.
+        let kept = self.cache.disk.as_deref().filter(|_| asset.texture.is_none() && asset.done.as_ref().is_none_or(|d| d.shatter.is_none()));
+        if let Some(b) = kept.and_then(|d| crate::shelf::built(d, &key, &asset.name, &worn)).map(Arc::new) {
+            self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
+            return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
         let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| crate::sculpt::fine(&p.shape)).collect();
         let mut parts: Vec<Option<Arc<Mesh>>> = {
@@ -899,7 +933,6 @@ impl Engine {
                 f
             }
         };
-        let worn = crate::tex::stuff::worn(&asset.name, asset.texture.as_ref(), &asset.stuffs);
         let mut lods = Vec::new();
         let faces = finished.mesh.faces();
         let auto = done.lods == [0.];
@@ -963,6 +996,8 @@ impl Engine {
         }
         let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished, &worn) });
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
+        if let Some(d) = kept.filter(|_| t.elapsed() >= crate::shelf::LONG) { crate::shelf::put_built(d, &built) }
+        self.was_slow(&asset.name, t);
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }
 

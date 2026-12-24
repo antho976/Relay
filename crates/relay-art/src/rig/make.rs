@@ -106,6 +106,8 @@ enum Holder {
     Nearest,
     /// A plate, each lame of it by its own bones: which plate it is.
     Lames(usize),
+    /// What is mounted on a surface, all of it as the place under its middle goes: where that is.
+    Seat(V3),
     /// A shoe or a glove, each point by what it was made with: which of them it is.
     Fitted(usize),
 }
@@ -456,7 +458,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let mut worn: Vec<Option<crate::cloth::Sewn>> = meshes.iter().map(|_| None).collect();
     let mut p_xf: Vec<Xf> = Vec::new();
     // All there is so far, for what is mounted on it; made again when more has come.
-    let mut ground: Option<(usize, relay_mesh::bvh::Bvh)> = None;
+    let mut ground: Option<(usize, relay_mesh::bvh::Bvh, Vec<usize>)> = None;
     // Buttons, a belt and a cord go with the garment they are of, and swing if it does.
     let falls = |k: usize| crate::cloth::fall_of(&r.parts[k].part.shape);
     let swing_of: Vec<Option<Swing>> = (0..r.parts.len()).map(|k| r.parts[k].swing.or_else(|| {
@@ -496,14 +498,26 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(Spot::On(_)) if w.with => stood.clone(),
             Some(Spot::On(s)) => {
                 if ground.as_ref().is_none_or(|g| g.0 != meshes.len()) {
-                    let tris = std::iter::once(&f.mesh).chain(&meshes).flat_map(|m| { let m = m.triangulate(); (0..m.faces()).map(|t| { let v = m.face_verts(t); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }).collect::<Vec<_>>() }).collect();
-                    ground = Some((meshes.len(), relay_mesh::bvh::Bvh::new(tris)));
+                    let mut starts = Vec::new();
+                    let mut tris: Vec<[V3; 3]> = Vec::new();
+                    for m in std::iter::once(&f.mesh).chain(&meshes) {
+                        let m = m.triangulate();
+                        tris.extend((0..m.faces()).map(|t| { let v = m.face_verts(t); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }));
+                        starts.push(tris.len());
+                    }
+                    ground = Some((meshes.len(), relay_mesh::bvh::Bvh::new(tris), starts));
                 }
                 let on = &ground.as_ref().expect("just made").1;
-                let at = super::mount::point(&super::mount::bones(&f, &g), on, s).map_err(say)?;
+                let starts = &ground.as_ref().expect("just made").2;
+                // Of a garment, and not its sleeve.
+                let cloth = |t: usize, p: V3| {
+                    let k = starts.partition_point(|s| *s <= t);
+                    k.checked_sub(1).and_then(|k| worn.get(k).and_then(Option::as_ref)).is_some_and(|s| s.points.iter().min_by(|a, b| len(sub(a.0, p)).total_cmp(&len(sub(b.0, p)))).is_some_and(|q| !q.1))
+                };
+                let at = super::mount::point_on(&super::mount::bones(&f, &g), on, s, &cloth).map_err(say)?;
                 Some(if w.plumb.is_some() { super::mount::Ground::plumb(at, w.sink as f32) } else {
                     let own = crate::shapes::part_mesh(&p, &r.name, 0, own, inner, files).map_err(say)?;
-                    super::mount::Ground::new(on, at, super::mount::half(&own), w.bend, w.sink as f32)
+                    super::mount::Ground::new(on, at, super::mount::half(&own, w.bend), w.bend, w.sink as f32)
                 })
             }
             _ => None,
@@ -523,6 +537,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             p.shape = crate::cloth::finer(&p.shape, 0.055, low as f64);
         }
         let mut made = crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?;
+        let seat = mounted.as_ref().filter(|_| w.rides).map(|m| m.seat());
         if let Some(m) = mounted { m.lay(&mut made) }
         meshes.push(made);
         // A cape and a scarf too, not only what is sewn: how it fell, and what is wrong with it.
@@ -530,6 +545,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         worn.push(crate::cloth::worn(&p.shape).then(|| crate::cloth::sewn(&p.shape, files)));
         holders.push(match w.bone.as_deref() {
             _ if w.plumb.is_some() => Holder::Bone(plumbs.last().map_or(0, |p| p.0 as u16)),
+            _ if seat.is_some() => Holder::Seat(seat.unwrap_or_default()),
             None | Some("body") if under.is_some() => Holder::Body,
             None | Some("auto") => Holder::Nearest,
             Some("body") => return Err(say("bone=\"body\" needs a body: grown muscles or a base()".into())),
@@ -613,13 +629,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let of = falls(i).filter(|_| crate::cloth::is_cord(&r.parts[i].part.shape))?;
             (0..r.parts.len()).find(|o| *o != i && r.parts[*o].swing.is_some() && falls(*o) == Some(of)).map(|o| o + first)
         });
-        order.sort_by_key(|k| (worn[*k].is_none() && swings(*k).is_some(), worn[*k].is_some(), swings(*k).is_some(), edges(*k).is_some()));
+        // What is mounted sits on any of them: last.
+        order.sort_by_key(|k| (matches!(holders[*k], Holder::Seat(_)), worn[*k].is_none() && swings(*k).is_some(), worn[*k].is_some(), swings(*k).is_some(), edges(*k).is_some()));
         let back = super::dress::back(&f);
         let mut hung = vec![false; holders.len()];
         // What swings, and which of it each part is or goes along with, from 1.
         let mut sways: Vec<super::swing::Sway> = Vec::new();
         let mut sway_of = vec![0u32; holders.len()];
         let mut sheets: Vec<(u32, Vec<_>)> = Vec::new();
+        let mut seat: Option<(V3, Vec<(u16, f32)>)> = None;
         for k in order {
             let edged = edges(k);
             let holder = &holders[edged.unwrap_or(k)];
@@ -648,6 +666,13 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     Ok(w)
                 })?,
                 (Holder::Bone(j), ..) => vec![vec![(*j, 1.)]; own.len()],
+                (Holder::Seat(p), ..) => {
+                    if seat.as_ref().is_none_or(|s| s.0 != *p) {
+                        let on = bare_skin(&f, &m, &skin, (shod, base..first), &|t| hung[part[t] as usize]);
+                        seat = Some((*p, grow::copied(&[*p], &on, &(0..f.joints.len() as u16).map(Some).collect::<Vec<_>>()).remove(0)));
+                    }
+                    vec![seat.as_ref().expect("just made").1.clone(); own.len()]
+                }
                 (Holder::Lames(i), ..) => { let of = m.f32s(super::plate::HANG).unwrap_or_default(); super::plate::held(&own.iter().map(|v| of[*v]).collect::<Vec<_>>(), &plates[*i].1.lames) }
                 (Holder::Fitted(i), ..) => { let of = m.f32s(super::fitted::MARK).unwrap_or_default(); own.iter().map(|v| fits[*i].hang.get(of[*v] as usize).cloned().unwrap_or_default()).collect() }
                 (Holder::Whole, ..) => at.iter().map(|p| person.as_ref().map(|w| w.held(*p).into_iter().filter(|x| x.1 > 0.).collect()).unwrap_or_default()).collect(),
@@ -771,7 +796,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             w.finish(&mut m, &part);
             f.morphs = w.morphs(&m, &of);
         }
-        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP | crate::tex::sewn::SEWN) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()));
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP | crate::tex::sewn::SEWN) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()) || l.name.strip_prefix("mark:").is_some_and(|n| crate::tex::mats::MARKS.contains(&n)));
         if worn.iter().any(Option::is_some) || !fits.is_empty() {
             // Which garment each face is of, from 1, twice, and one more on its inner side: see [`super::poke`].
             let mut n = 0;
@@ -780,6 +805,16 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             for k in first..of.len() {
                 let own = falls(k - first).filter(|_| of[k] == 0).and_then(|f| (first..of.len()).find(|o| of[*o].is_multiple_of(2) && of[*o] > 0 && falls(*o - first) == Some(f)));
                 if let Some(o) = own { of[k] = of[o] + 1 }
+            }
+            // A strap is of the outermost of those before it that it lies on.
+            for k in (first..of.len()).filter(|k| crate::cloth::is_strap(&r.parts[k - first].part.shape)) {
+                let mut at: Vec<V3> = m.tris().zip(&part).filter(|x| *x.1 as usize == k).map(|(t, _)| m.positions[t[0] as usize]).collect();
+                at = at.into_iter().step_by((m.faces() / 4000).max(1)).collect();
+                let on = (first..k).filter(|o| of[*o] > 0 && of[*o].is_multiple_of(2)).rfind(|o| {
+                    let tree = relay_mesh::bvh::Bvh::new(m.tris().zip(&part).filter(|x| *x.1 as usize == *o).map(|(t, _)| t.map(|v| m.positions[v as usize])).collect());
+                    at.iter().filter(|p| tree.nearest(**p, 0.02).is_some()).count() * 3 > at.len()
+                });
+                if let Some(o) = on { of[k] = of[o] + 1 }
             }
             // A shoe or a glove counts among them where it was put on: over trousers that go into it, under a sleeve that hangs over it.
             if !fits.is_empty() {

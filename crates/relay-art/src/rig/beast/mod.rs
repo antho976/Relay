@@ -203,7 +203,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let hard = if p.horns > 0. { p.kind.horns.iter().map(|x| 280. * fine * fine * (1. + 0.4 * x.tines.len() as f32) * if x.root[2] < 1e-4 { 1. } else { 2. }).sum::<f32>() + p.kind.crest.map_or(0., |c| c.many as f32 * 60.) } else { 0. } + if p.wing.is_some() { 7300. * fine * fine } else { 0. };
     let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - if matches!(p.foot, Foot::Paw { .. }) { 3600. } else { 2400. } - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
     let by = (skin.count(&sizes) / want).sqrt();
-    skin.even(&f, &|p| sizes(p) * by, 9, &Default::default());
+    skin.even(&f, &|p| sizes(p) * by, 9, &Default::default(), false);
     skin.score(&|p| if p[2] > c.low { c.at_neck(p) } else { f32::NAN }, 0.35 * sizes(c.neck) * by);
     // The horn of a hoof parts from the hair along an edge that falls to its heel.
     let rim = |q: V3| -> f32 {
@@ -253,7 +253,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     }).collect();
     let moves = |at: &[V3], lid: &(dyn Fn(usize) -> Option<V3> + Sync), jaw: &(dyn Fn(usize) -> f32 + Sync), ears: bool| -> Vec<(String, Vec<V3>)> {
         r.shapes.iter().map(|n| (n.clone(), at.par_iter().enumerate().map(|(v, p)| {
-            let ear = if ears { ease((head::up_ear(&h, *p) + 0.08) / 0.38) * ease((0.034 - f.from_part([p[0].abs(), p[1], p[2]], |x| x == Part::Ear)) / 0.026) } else { 0. };
+            let ear = if ears { ease((head::up_ear(&h, *p) + 0.08) / 0.38) * ease((0.046 - f.from_part([p[0].abs(), p[1], p[2]], |x| x == Part::Ear)) / 0.040) } else { 0. };
             head::moved(&h, n, *p, lid(v), jaw(v), ear)
         }).collect())).collect()
     };

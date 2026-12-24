@@ -25,6 +25,9 @@ pub struct Far {
     mist: Vec<[f32; 4]>,
 }
 
+/// What light is like that has come through leaves.
+const LEAF: V3 = [0.92, 1., 0.55];
+
 /// How uneven mist is, and what it is made of.
 struct Mist {
     ask: AirAsk,
@@ -160,6 +163,15 @@ impl Far {
             a.push([0., 0., 0., 1.]);
             b.push([0., 0., 0., 1.]);
             let mut lit = 1f32;
+            // How much of the sky each place sees: one look up a place, another way each time, and what was found before it.
+            let (cx, cy) = ((c % n[0]) as f32, (c / n[0]) as f32);
+            let up = |p: V3, z: f32| -> f32 {
+                let a = std::f32::consts::TAU * (cx * 0.381_966 + cy * 0.245_122_3 + z * 0.618_034).fract();
+                let h = 0.45 + 0.5 * (cx * 0.569_840_3 + cy * 0.754_877_7 + z * 0.414_213_6).fract();
+                let r = (1. - h * h).sqrt();
+                scene.passes(p, [a.cos() * r, a.sin() * r, h], f32::MAX, 0., |_| false) as u32 as f32
+            };
+            let mut open = if ask.rays > 0. { (0..4).map(|k| up(from, k as f32 + 0.5)).sum::<f32>() / 4. } else { 1. };
             for z in 0..n[2] {
                 let (t0, t1) = (f.deep(z as f32), f.deep(z as f32 + 1.));
                 let u = 0.15 + 0.7 * ((c % n[0]) as f32 * 0.754_877_7 + (c / n[0]) as f32 * 0.569_840_3 + z as f32 * 0.618_034).fract();
@@ -167,18 +179,21 @@ impl Far {
                 let go = (t1 - t0) * slant;
                 let p = add(from, mul(d, t));
                 if ask.rays > 0. {
-                    let open = if w.way[2] <= 0. { 0. } else { scene.passes(p, w.way, f32::MAX, 0., |_| false) as u32 as f32 };
+                    let sun = if w.way[2] <= 0. { 0. } else { scene.passes(p, w.way, f32::MAX, 0., |_| false) as u32 as f32 };
                     // One look a place is rough: what was found before it counts too.
-                    lit = lit * 0.45 + open * 0.55;
+                    lit = lit * 0.45 + sun * 0.55;
+                    open = open * 0.75 + up(p, z as f32) * 0.25;
                 }
+                let sky = 1. - ask.rays * (1. - open);
                 let sun = 1. - ask.rays * (1. - lit);
                 // Clean air is thinner higher up, as slowly as hills are high.
                 let c0 = clean * (-(p[2] - low).max(0.) / 1400.).exp();
                 let m = mist.at(p);
                 let deep = 1. - (-t * clean).exp();
                 // Near by it is blue, far off it is the sky's own edge.
-                let some: V3 = std::array::from_fn(|k| (blue[k] * (1. - deep) + edge[k] * deep) * (0.42 + 0.58 * sun));
-                let whole: V3 = std::array::from_fn(|k| (w.sun[k] * sun * ahead * 0.92 + w.shade[k] * 0.86) * tint[k]);
+                let some: V3 = std::array::from_fn(|k| (blue[k] * (1. - deep) + edge[k] * deep) * (0.42 + 0.58 * sun) * (0.25 + 0.75 * sky));
+                // Under leaves it has what comes through them and off the ground.
+                let whole: V3 = std::array::from_fn(|k| (w.sun[k] * (sun * ahead * 0.92 + (1. - sky) * 0.012 * LEAF[k]) + w.shade[k] * (0.86 * sky + 0.17 * (1. - sky) * LEAF[k])) * tint[k]);
                 const BY: V3 = [0.78, 1., 1.42];
                 for k in 0..3 {
                     let e = c0 * BY[k] + m;

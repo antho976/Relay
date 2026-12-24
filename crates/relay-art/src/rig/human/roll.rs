@@ -20,7 +20,13 @@ pub struct Roll {
     /// How far round it melts into the skin over it, and into that under it.
     pub above: f32,
     pub under: f32,
+    /// Its cuts close together on a smooth line that keeps near them, `STEPS` to a length: on straight lines from one
+    /// cut to the next each would show on the skin as a rib. And a ball round what each length holds of them.
+    fine: Vec<Cut>,
+    balls: Vec<(V3, f32)>,
 }
+
+const STEPS: usize = 4;
 
 /// Where a place is on a roll.
 pub struct On {
@@ -43,57 +49,60 @@ fn segment(p: V3, a: V3, b: V3) -> (V3, f32) {
 }
 
 impl Roll {
+    pub fn new(cuts: Vec<Cut>, closed: bool, above: f32, under: f32) -> Roll {
+        let mut r = Roll { cuts, closed, above, under, fine: Vec::new(), balls: Vec::new() };
+        let lengths = if closed { r.cuts.len() } else { r.cuts.len().max(2) - 1 };
+        r.fine = (0..=lengths * STEPS).map(|i| r.round(i as f32 / STEPS as f32)).collect();
+        r.balls = r.fine.windows(STEPS + 1).step_by(STEPS).map(|w| {
+            let mid = mul(w.iter().fold([0.; 3], |m, c| add(m, add(c.a, c.b))), 0.5 / w.len() as f32);
+            (mid, w.iter().map(|c| len(sub(c.a, mid)).max(len(sub(c.b, mid))) + c.ra.max(c.rb)).fold(0., f32::max))
+        }).collect();
+        r
+    }
+
+    /// No farther from a place than this, at most: quickly told.
+    pub fn about(&self, p: V3) -> f32 {
+        self.balls.iter().map(|(mid, r)| len(sub(p, *mid)) - r).fold(f32::MAX, f32::min)
+    }
+
     pub fn on(&self, p: V3) -> On {
-        let n = self.cuts.len();
-        let mid = |c: &Cut| lerp(c.a, c.b, 0.6);
-        // The nearest of all its lengths: one alone would leave a step where two are as near.
-        let mut near = [(f32::MAX, 0f32); 24];
-        let mut best = On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0., out: [0.; 3] };
-        let mut tried: Vec<(f32, f32)> = Vec::with_capacity(n);
-        for i in 0..if self.closed { n } else { n - 1 } {
-            let (c, e) = (&self.cuts[i], &self.cuts[(i + 1) % n]);
-            let (d, t) = segment(p, mid(c), mid(e));
-            let half = 0.6 * len(sub(c.a, c.b)).max(len(sub(e.a, e.b))) + c.ra.max(c.rb).max(e.ra).max(e.rb);
-            if len(d) - half > best.far { continue }
-            let mix = |x: f32, y: f32| x + (y - x) * t;
-            let (a, b, ra, rb) = (lerp(c.a, e.a, t), lerp(c.b, e.b, t), mix(c.ra, e.ra), mix(c.rb, e.rb));
-            let (d, k) = segment(p, a, b);
-            // Fuller toward its tip than a straight cone: what hangs is a drop.
-            let far = len(d) - (ra + (rb - ra) * k * (1.6 - 0.6 * k));
-            if let Some(x) = near.get_mut(i) { *x = (far, 1. - k) }
-            if far < best.far { best = On { far, up: 1. - k, lift: sub(a, b), r: rb, out: d } }
-            tried.push((far, i as f32 + t));
+        self.within(p, f32::MAX).unwrap_or(On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0., out: [0., 0., 1.] })
+    }
+
+    /// Where a place is on it, unless that is farther off than `most`.
+    pub fn within(&self, p: V3, most: f32) -> Option<On> {
+        const MOST: usize = 96;
+        let mut off = [f32::MAX; MOST];
+        let mut first = (f32::MAX, 0);
+        for (i, (mid, r)) in self.balls.iter().take(MOST).enumerate() {
+            off[i] = len(sub(p, *mid)) - r;
+            if off[i] < first.0 { first = (off[i], i) }
         }
-        // It bends at every cut: what is nearest is looked for once more on a line drawn round through them, or each
-        // cut would show on the skin as a rib.
-        let (first, wide) = (best.far, 0.12 * best.r);
-        best.far = f32::MAX;
-        let mut look = |u: f32| -> f32 {
-            let c = self.round(u);
-            let (d, k) = segment(p, c.a, c.b);
-            let far = len(d) - (c.ra + (c.rb - c.ra) * k * (1.6 - 0.6 * k));
-            if far < best.far { best = On { far, up: 1. - k, lift: sub(c.a, c.b), r: c.rb, out: d } }
-            far
-        };
-        let mut last = f32::MIN;
-        for (_, u) in tried.into_iter().filter(|x| x.0 < first + wide) {
-            if u - last < 0.3 { continue }
-            last = u;
-            // Down to the least of it: twice to where a bow through three places has its lowest.
-            let mut u = u;
-            for h in [0.4f32, 0.12] {
-                let (a, b, c) = (look(u - h), look(u), look(u + h));
-                let bow = a + c - 2. * b;
-                u += if bow > 1e-9 { (0.5 * (a - c) / bow).clamp(-1.2, 1.2) * h } else if a < c { -h } else { h };
+        if first.0 > most { return None }
+        // The nearest of all its lengths: one alone would leave a step where two are as near.
+        let mut near = [(f32::MAX, 0f32); MOST];
+        let mut best = On { far: f32::MAX, up: 0., lift: [0.; 3], r: 0., out: [0.; 3] };
+        let n = self.balls.len().min(MOST);
+        for i in std::iter::once(first.1).chain((0..n).filter(|i| *i != first.1)) {
+            if off[i] > best.far + 0.36 * best.r { continue }
+            for w in self.fine[i * STEPS..=(i + 1) * STEPS].windows(2) {
+                let (c, e) = (&w[0], &w[1]);
+                let (_, t) = segment(p, lerp(c.a, c.b, 0.6), lerp(e.a, e.b, 0.6));
+                let mix = |x: f32, y: f32| x + (y - x) * t;
+                let (a, b, ra, rb) = (lerp(c.a, e.a, t), lerp(c.b, e.b, t), mix(c.ra, e.ra), mix(c.rb, e.rb));
+                let (d, k) = segment(p, a, b);
+                // Fuller toward its tip than a straight cone: what hangs is a drop.
+                let far = len(d) - (ra + (rb - ra) * k * (1.6 - 0.6 * k));
+                if far < near[i].0 { near[i] = (far, 1. - k) }
+                if far < best.far { best = On { far, up: 1. - k, lift: sub(a, b), r: rb, out: d } }
             }
-            look(u);
         }
         best.out = unit(best.out);
         // How far up it is goes over from one length to the next, for how softly it melts depends on it.
         let wide = 0.35 * best.r + 1e-6;
-        let (up, all) = near.iter().filter(|x| x.0 < best.far + wide).fold((0f32, 0f32), |s, x| { let w = (1. - (x.0 - best.far) / wide).powi(2); (s.0 + x.1 * w, s.1 + w) });
+        let (up, all) = near[..n].iter().filter(|x| x.0 < best.far + wide).fold((0f32, 0f32), |s, x| { let w = (1. - (x.0 - best.far) / wide).powi(2); (s.0 + x.1 * w, s.1 + w) });
         if all > 0. { best.up = up / all }
-        best
+        Some(best)
     }
 
     /// The cut at a place between them, on a smooth line that keeps near each and never has a corner.
@@ -125,7 +134,7 @@ impl Roll {
     /// The same on the other side.
     pub fn across(&self) -> Roll {
         let m = |v: V3| [-v[0], v[1], v[2]];
-        Roll { cuts: self.cuts.iter().map(|c| Cut { a: m(c.a), b: m(c.b), ..*c }).collect(), ..self.clone() }
+        Roll::new(self.cuts.iter().map(|c| Cut { a: m(c.a), b: m(c.b), ..*c }).collect(), self.closed, self.above, self.under)
     }
 
     /// How far round it melts at a place `up` it.
@@ -193,7 +202,7 @@ mod tests {
     #[test]
     fn a_roll_is_a_drop_that_hangs() {
         let cut = |x: f32| Cut { a: [x, 0., 0.], b: [x, -0.05, -0.1], ra: 0.01, rb: 0.04 };
-        let r = Roll { cuts: vec![cut(-0.2), cut(0.), cut(0.2)], closed: false, above: 0.05, under: 0.004 };
+        let r = Roll::new(vec![cut(-0.2), cut(0.), cut(0.2)], false, 0.05, 0.004);
         let tip = r.on([0.1, -0.05, -0.1]);
         assert!((tip.far + 0.04).abs() < 1e-5 && tip.up == 0. && (r.melt(tip.up) - 0.004).abs() < 1e-6);
         let top = r.on([0.1, 0., 0.02]);

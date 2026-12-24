@@ -86,3 +86,21 @@ fn toes_are_apart_and_have_nails() {
     let (hand, foot, shin) = (fine(&["hand", "middle"]), fine(&["foot", "ball"]), fine(&["calf"]));
     assert!(hand > shin * 1.7 && foot > shin * 1.7, "{hand} {foot} {shin}");
 }
+
+/// Where a limb meets the trunk its skin runs over from the one to the other: no face between the two takes the whole of a swing.
+#[test]
+fn an_armpit_and_a_groin_are_not_drawn_out() {
+    let f = made("f = Figure('SK_A')\nf.human(tris=12000)\nf.done()\nc = f.clip('Up', 1)\nc.key(1, 'upperarm_l', rot=(0, -80, 0))\nc.key(1, 'upperarm_r', rot=(0, 80, 0))\nc = f.clip('Lap', 1)\nc.key(1, 'thigh_l', rot=(-75, 0, 0))\nc.key(1, 'thigh_r', rot=(-75, 0, 0))\n").remove(0);
+    let g = relay_art::rig::globals(&f.joints, &f.rest());
+    for (clip, bone, round) in [("Up", "upperarm_l", 0.16), ("Lap", "thigh_l", 0.18)] {
+        let c = f.clip(clip).unwrap();
+        let p = f.posed(c.frames.last().unwrap(), &[]);
+        let at = g[f.joint(bone).unwrap()].t;
+        let mut long: Vec<f32> = f.mesh.tris().filter(|t| len(sub(f.mesh.positions[t[0] as usize], at)) < round)
+            .flat_map(|t| (0..3).map(move |k| (t[k] as usize, t[(k + 1) % 3] as usize)))
+            .map(|(a, b)| (a, b, len(sub(f.mesh.positions[a], f.mesh.positions[b])))).filter(|e| e.2 > 0.004).map(|(a, b, l)| len(sub(p[a], p[b])) / l).collect();
+        long.sort_by(f32::total_cmp);
+        println!("{clip}: {:.2} at most, {:.2} but for one in a hundred, of {}", long[long.len() - 1], long[long.len() * 99 / 100], long.len());
+        assert!(long[long.len() - 1] < 3.4 && long[long.len() * 99 / 100] < 2.6, "{clip}: {} {}", long[long.len() - 1], long[long.len() * 99 / 100]);
+    }
+}

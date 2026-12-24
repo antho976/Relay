@@ -56,17 +56,32 @@ fn bark(o: &Of, kind: &str) -> Vec<Layer> {
                 Layer { color: one(shade(c, 0.28, 0.1)), mask: Some(rings.step(0.25, 0.08) * 0.85), ..Default::default() },
             ]
         }
-        _ => {
-            let c = own(if kind == "dead" { "#837a6d" } else { "#63523f" });
+        "dead" => {
+            let c = own("#837a6d");
             // Ridges that part and meet again round deep furrows, and are cracked across.
             let deep = furrows(streak(o, 0.075, 5., 6, 0.45, 631), 0.17);
             let small = furrows(streak(o, 0.024, 5., 5, 0.4, 632), 0.12);
             let across = furrows(streak(o, 0.05, 0.35, 5, 0.5, 633), 0.05);
             let body = deep * (small * 0.45 + Field::Num(0.55)) * (across * 0.25 + Field::Num(0.75)) * (o.cloud(0.02, 0.74, 0.2, 636) * 0.5 + Field::Num(0.72));
             vec![
-                o.on("bark", Layer { color: Some(Paint::Ramp(body.clone(), vec![shade(c, 0.12, 0.1), shade(c, 0.30, 0.05), shade(c, 0.72, 0.), c, to(shade(c, 1.5, 0.3), h("#8c8272"), 0.5)])), rough: Some(between(o.cloud(0.03, 0.7, 0., 634), o.rough(0.9) - 0.08, 0.97)), metal: Some(Field::Num(0.)), height: Some(body.clone() * if kind == "dead" { 5e-3 } else { 1.5e-2 } + grain.clone() * 1.8e-3), ..Default::default() }),
+                o.on("bark", Layer { color: Some(Paint::Ramp(body.clone(), vec![shade(c, 0.12, 0.1), shade(c, 0.30, 0.05), shade(c, 0.72, 0.), c, to(shade(c, 1.5, 0.3), h("#8c8272"), 0.5)])), rough: Some(between(o.cloud(0.03, 0.7, 0., 634), o.rough(0.9) - 0.08, 0.97)), metal: Some(Field::Num(0.)), height: Some(body.clone() * 5e-3 + grain.clone() * 1.8e-3), ..Default::default() }),
                 Layer { color: Some(Paint::Ramp(grain, vec![shade(c, 0.5, 0.), shade(c, 1.7, 0.3)])), mask: Some(body.step(0.5, 0.9) * 0.45), ..Default::default() },
                 stain(h("#7d6a56"), o.cloud(0.3, 0.6, 0.4, 635).step(0.45, 0.8) * 0.7),
+            ]
+        }
+        _ => {
+            let c = own("#63523f");
+            // Long plates side by side, flat on top and cracked themselves, a deep dark cleft round each.
+            let plates = |size: f64, long: f64, warp: f64, k: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], warp, ..o.pattern(Kind::Cracks, size, k) });
+            let big = plates(0.055, 7., 0.4, 631);
+            let small = plates(0.025, 5., 0.52, 632);
+            let rough = o.long(0.016, [3.5, 1., 1.], 0.8, 0., 633);
+            let body = big.clone().step(0., 0.28) * (small.step(0., 0.16) * 0.30 + Field::Num(0.70)) * (o.long(0.05, [2.5, 1., 1.], 0.7, 0.5, 636) * 0.5 + Field::Num(0.75));
+            let tone = body.clone() * 0.62 + rough.clone() * 0.55 + o.cloud(0.35, 0.6, 0., 635) * 0.30 + grain.clone() * 0.10 + Field::Num(-0.42);
+            vec![
+                o.on("bark", Layer { color: Some(Paint::Ramp(tone, vec![shade(c, 0.12, 0.1), shade(c, 0.32, 0.05), shade(c, 0.78, 0.), shade(c, 1.2, 0.05), to(shade(c, 1.75, 0.3), h("#a29480"), 0.5)])), rough: Some(body.clone() * -0.10 + Field::Num(o.rough(0.95))), metal: Some(Field::Num(0.)), height: Some(body * 1.6e-2 + rough * 4e-3 + grain * 1.2e-3), ..Default::default() }),
+                Layer { color: one(shade(c, 0.10, 0.1)), mask: Some(big.step(0.06, 0.) * 0.8), ..Default::default() },
+                stain(h("#7d6a56"), o.cloud(0.3, 0.6, 0.4, 634).step(0.5, 0.85) * 0.5),
             ]
         }
     };
