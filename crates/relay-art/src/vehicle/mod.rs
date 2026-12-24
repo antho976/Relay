@@ -112,7 +112,7 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     // Points at one place are joined when a model is finished, and what is joined cannot move apart:
     // what hangs on each bone stands a few thousandths of a millimetre from the rest.
     let bone = b.parts.iter().position(|q| q.0 == part.0).unwrap_or(0) as f32;
-    m.positions.iter_mut().for_each(|p| { p[0] += bone * 4e-6; p[1] += bone * 3e-6 });
+    Arc::make_mut(&mut m.positions).iter_mut().for_each(|p| { p[0] += bone * 4e-6; p[1] += bone * 3e-6 });
     Ok(m)
 }
 
