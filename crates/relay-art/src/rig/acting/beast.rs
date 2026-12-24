@@ -1,4 +1,4 @@
-//! Bodies on four legs that act: they stand and live, bite, pounce, claw, howl, sit, shake
+//! Beasts that act, on four legs or on two with a tail behind: they stand and live, bite, pounce, claw, howl, sit, shake
 //! themselves and fall. As with people a pose is told by a few numbers in the body's own size, keys
 //! lie on one line of time, and the neck, the tail and the ears follow it later, joint by joint.
 
@@ -8,7 +8,7 @@ use super::super::moved::plain;
 use super::super::{globals, Clip, Figure};
 use super::{Dice, Event, Play, Waves, What};
 use crate::recipe::{Ease, Spot};
-use relay_mesh::math::{add, len, lerp, mul, sub, V3};
+use relay_mesh::math::{add, len, mul, sub, V3};
 use serde_json::json;
 
 pub const STRIKES: [&str; 3] = ["bite", "pounce", "claw"];
@@ -56,7 +56,7 @@ impl Pose {
     }
 }
 
-struct Leg { limb: [usize; 3], toe: Option<usize> }
+struct Leg { limb: [usize; 3], toe: Option<usize>, sole: super::super::feet::Sole }
 
 struct Beast<'a> {
     f: &'a Figure,
@@ -68,14 +68,16 @@ struct Beast<'a> {
     jaw: Option<usize>,
     ears: Vec<(usize, f32)>,
     tail: Vec<usize>,
-    legs: [Leg; 4],
-    /// How long a hind leg is, and how much slower or quicker its size makes it than a large dog.
+    /// Fore left and right, hind left and right. Of one on two legs the first two are its arms, that never stand, or none.
+    legs: [Option<Leg>; 4],
+    two: bool,
+    /// How long a hind leg is, and how much slower or quicker its size makes it than a large dog. A mouse's
+    /// blow would be over between two frames: none is quicker than a cat's.
     leg: f32,
     slow: f64,
     /// Between its four feet, and how far the fore are from the hind.
     mid: V3,
     long: f32,
-    soles: [super::super::feet::Sole; 4],
     /// How high it is on its belly, and on its side, against how it stands, in lengths of a leg.
     down: [f32; 2],
     gear: crate::rig::beast::motion::Gear,
@@ -86,8 +88,19 @@ struct Beast<'a> {
     steep: [f32; 4],
 }
 
-/// Whether a body goes on four legs.
-pub fn is(f: &Figure) -> bool { f.joints.iter().any(|j| plain(&j.name) == "forefoot_l") && f.joints.iter().any(|j| plain(&j.name) == "foot_l") }
+/// Whether a body goes as a beast does.
+pub fn is(f: &Figure) -> bool { four(f) || two(f) }
+
+fn four(f: &Figure) -> bool { f.joints.iter().any(|j| plain(&j.name) == "forefoot_l") && f.joints.iter().any(|j| plain(&j.name) == "foot_l") }
+
+/// Whether it does so on two legs: on its toes, its back level and a tail behind it.
+pub fn two(f: &Figure) -> bool {
+    let at = |n: &str| f.joints.iter().position(|j| plain(&j.name) == n);
+    let (Some(foot), Some(toe), Some(hips), Some(neck), Some(_), None) = (at("foot_l"), at("ball_l"), at("pelvis"), at("neck_01"), at("tail_01"), at("forefoot_l")) else { return false };
+    let rest = globals(&f.joints, &f.rest());
+    let (foot, back) = (sub(rest[foot].t, rest[toe].t), sub(rest[neck].t, rest[hips].t));
+    foot[2] > foot[1].abs() && back[1].abs() > back[2].abs()
+}
 
 /// How far a foot that stands so steep is tipped back to lie at `at` degrees.
 fn laid(steep: f32, at: f32) -> f32 { -(steep - at).clamp(0., 80.) }
@@ -95,37 +108,80 @@ fn laid(steep: f32, at: f32) -> f32 { -(steep - at).clamp(0., 80.) }
 impl Beast<'_> {
     fn new(f: &Figure) -> Result<Beast<'_>, String> {
         let find = |n: &str| f.joints.iter().position(|j| plain(&j.name) == n);
-        let need = |n: &str| find(n).ok_or_else(|| format!("a body on four legs needs a bone {n} to act"));
+        let need = |n: &str| find(n).ok_or_else(|| format!("a beast needs a bone {n} to act"));
         let all = |n: &str| (1..=30).filter_map(|i| find(&format!("{n}_{i:02}"))).collect::<Vec<_>>();
         let rest = globals(&f.joints, &f.rest());
         let leg = |n: &str| -> Result<Leg, String> {
             let j = need(n)?;
             let mid = f.joints[j].parent.ok_or("a foot needs a leg")?;
             let up = f.joints[mid].parent.ok_or("a foot needs a leg")?;
-            Ok(Leg { limb: [up, mid, j], toe: (0..f.joints.len()).find(|k| f.joints[*k].parent == Some(j) && rest[*k].t[2] < rest[j].t[2]) })
+            let toe = (0..f.joints.len()).find(|k| f.joints[*k].parent == Some(j) && rest[*k].t[2] < rest[j].t[2]);
+            Ok(Leg { limb: [up, mid, j], toe, sole: super::super::feet::Sole::new(f, &rest, j, toe) })
         };
-        let legs = [leg("forefoot_l")?, leg("forefoot_r")?, leg("foot_l")?, leg("foot_r")?];
+        let two = !four(f);
+        let legs = if two { [leg("hand_l").ok(), leg("hand_r").ok(), Some(leg("foot_l")?), Some(leg("foot_r")?)] } else { [Some(leg("forefoot_l")?), Some(leg("forefoot_r")?), Some(leg("foot_l")?), Some(leg("foot_r")?)] };
         let l = |a: &Leg| len(sub(rest[a.limb[0]].t, rest[a.limb[1]].t)) + len(sub(rest[a.limb[1]].t, rest[a.limb[2]].t));
-        let at = legs.each_ref().map(|l| rest[l.limb[2]].t);
-        let mid = mul(at.iter().fold([0f32; 3], |a, b| add(a, *b)), 0.25);
+        let at: Vec<V3> = legs.iter().skip(if two { 2 } else { 0 }).flatten().map(|l| rest[l.limb[2]].t).collect();
+        let mid = mul(at.iter().fold([0f32; 3], |a, b| add(a, *b)), 1. / at.len() as f32);
         let head = need("head")?;
         let ears = f.joints.iter().enumerate().filter(|(_, j)| plain(&j.name).starts_with("ear")).map(|(k, _)| (k, (rest[k].t[0] - rest[head].t[0]).signum())).collect();
-        let size = l(&legs[2]);
-        let soles = legs.each_ref().map(|l| super::super::feet::Sole::new(f, &rest, l.limb[2], l.toe));
+        let hind = legs[2].as_ref().ok_or("a beast needs hind legs")?;
+        let size = l(hind);
         let pelvis = need("pelvis")?;
         let trunk: Vec<V3> = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| h[0].0 as usize == pelvis || plain(&f.joints[h[0].0 as usize].name).starts_with("spine")).map(|(_, p)| *p).collect();
         let belly = trunk.iter().map(|p| p[2]).fold(f32::MAX, f32::min).min(rest[pelvis].t[2]);
         let side = trunk.iter().map(|p| p[0].abs()).fold(0f32, f32::max);
         let down = [(0.055 * size - belly) / size, (side - rest[pelvis].t[2]) / size].map(|x| x.clamp(-1.3, 0.));
-        let steep = legs.each_ref().map(|l| l.toe.map_or(70., |t| { let d = sub(rest[l.limb[2]].t, rest[t].t); d[2].atan2(d[1]).to_degrees() }));
-        let under = { let l = &legs[2]; let a = rest[l.limb[2]].t; let v = l.toe.map_or([0.; 3], |t| sub(a, rest[t].t)); let back = sub(turn(axis([1., 0., 0.], laid(steep[2], 14.).to_radians()), v), v)[1]; (a[1] + back - rest[l.limb[0]].t[1]) / size };
+        let steep = legs.each_ref().map(|l| l.as_ref().and_then(|l| l.toe.map(|t| (l, t))).map_or(70., |(l, t)| { let d = sub(rest[l.limb[2]].t, rest[t].t); d[2].atan2(d[1]).to_degrees() }));
+        let under = { let l = hind; let a = rest[l.limb[2]].t; let v = l.toe.map_or([0.; 3], |t| sub(a, rest[t].t)); let back = sub(turn(axis([1., 0., 0.], laid(steep[2], 14.).to_radians()), v), v)[1]; (a[1] + back - rest[l.limb[0]].t[1]) / size };
         let tail = { let mut t = all("tail"); if t.is_empty() { t.extend(find("tail")) } t };
-        Ok(Beast { steep, gear: crate::rig::beast::motion::Gear::new(f), soles, down, under, pelvis, spine: all("spine"), neck: all("neck"), head, jaw: find("jaw"), ears, tail, leg: size, slow: (size as f64 / 0.55).clamp(0.05, 20.).sqrt(), mid: [mid[0], mid[1], 0.], long: ((at[2][1] + at[3][1]) - (at[0][1] + at[1][1])).abs() / 2., legs, rest, f })
+        Ok(Beast { steep, gear: crate::rig::beast::motion::Gear::new(f), down, under, pelvis, spine: all("spine"), neck: all("neck"), head, jaw: find("jaw"), ears, tail, leg: size, slow: (size as f64 / if two { 0.80 } else { 0.55 }).clamp(0.38, 20.).sqrt(), mid: [mid[0], mid[1], 0.], long: if two { 0.8 * size } else { ((at[2][1] + at[3][1]) - (at[0][1] + at[1][1])).abs() / 2. }, two, legs, rest, f })
     }
 
-    fn long_of(&self, k: usize) -> f32 {
-        let [a, b, c] = self.legs[k].limb.map(|j| self.rest[j].t);
-        len(sub(b, a)) + len(sub(c, b))
+    /// What to say of a foot that is off the ground for it to be where it now stands on its toes, so that
+    /// nothing jumps as it lets go.
+    fn kept(&self, k: usize, s: &Pose) -> [f32; 5] {
+        let Some(l) = &self.legs[k] else { return [0., 0., 0., 0., 1.] };
+        let (a, hip) = (self.rest[l.limb[2]].t, self.rest[l.limb[0]].t);
+        let [back, up] = l.sole.roll(f64::from(s.feet[k][3]));
+        let on = add(a, [0., back, up - l.sole.roll(0.)[1]]);
+        // Told from its body, that is turned and has moved.
+        let pivot = [self.mid[0], self.mid[1], self.rest[self.pelvis].t[2]];
+        let at = add(pivot, [s.at[0] * self.leg, -s.at[1] * self.leg, s.at[2] * self.leg]);
+        let v = sub(add(pivot, turn(axis([1., 0., 0.], (-s.body[0]).to_radians()), sub(on, at))), hip);
+        let was = sub(a, hip);
+        let share = v[2] / was[2];
+        [0., (was[1] * share - v[1]) / self.leg, (1. - share) / 0.16, s.feet[k][3] - s.body[0], 1.]
+    }
+
+    /// A head that goes down no further than the ground, however long its neck.
+    fn off_ground(&self, q: &mut Pose) {
+        let on = |b: u16| { let mut j = Some(b as usize); while let Some(k) = j { if k == self.head { return true } j = self.f.joints[k].parent } false };
+        let on_it: Vec<(usize, V3)> = self.f.skin.iter().zip(self.f.mesh.positions.iter()).filter(|(h, _)| on(h[0].0)).map(|(_, p)| (self.head, turn(inv(self.rest[self.head].r), sub(*p, self.rest[self.head].t)))).collect();
+        for _ in 0..24 {
+            let p = self.pose(|_| *q, 0., |k, _| (self.legs[k].as_ref().map_or([0.; 3], |l| self.rest[l.limb[2]].t), 0., 1.), &Trs::HERE, |_| [0.; 2], 0.);
+            let g = globals(&self.f.joints, &p);
+            if on_it.iter().map(|(j, v)| g[*j].point(*v)[2]).fold(f32::MAX, f32::min) > 0.03 * self.leg { break }
+            q.neck[0] -= 3.; q.head[0] += 1.; q.body[0] -= 0.8;
+        }
+    }
+
+    /// Down no further than leaves its knees and elbows clear of the ground, its feet where they stand.
+    fn off_knees(&self, q: &mut Pose) {
+        for _ in 0..40 {
+            let on = |k: usize, s: &Pose| {
+                let Some(l) = &self.legs[k] else { return ([0.; 3], 0., 1.) };
+                let (a, own) = (self.rest[l.limb[2]].t, s.feet[k]);
+                let foot = l.toe.map_or([0.; 3], |t| sub(a, self.rest[t].t));
+                let by = sub(turn(axis([1., 0., 0.], own[3].to_radians()), foot), foot);
+                (add(a, [own[0] * self.leg * if k.is_multiple_of(2) { 1. } else { -1. }, by[1] - own[1] * self.leg, by[2]]), own[3], if k < 2 { 1. } else { 0. })
+            };
+            let g = globals(&self.f.joints, &self.pose(|_| *q, 0., on, &Trs::HERE, |_| [0.; 2], 0.));
+            // Bone by bone, with the flesh there is about it.
+            let low = self.legs.iter().enumerate().filter_map(|(k, l)| l.as_ref().map(|l| g[l.limb[1]].t[2] - if k < 2 { 0.05 } else { 0.09 } * self.leg)).fold(f32::MAX, f32::min);
+            if low > 0. || q.at[2] > -0.1 { break }
+            q.at[2] += 0.02;
+        }
     }
 
     /// Of a chain, each joint's share of a turn, and how much later than the one before it.
@@ -159,34 +215,29 @@ impl Beast<'_> {
             on(&mut p, *j, qmul(deg((s.tail[1] + w[1]) * 1.3 / n, [0., 0., 1.]), deg((s.tail[0] + w[0]) * 1.3 / n, [1., 0., 0.])));
         }
         // Where its forefeet are to be, seen from the body: its blades go with them.
-        let hung = [0, 1].map(|k| { let (to, _, loose) = feet(k, &s); let a = self.rest[self.legs[k].limb[2]].t; let d = turn(inv(from.r), sub(to, whole(body(a)))); [d[1] * (1. - loose) - s.feet[k][1] * self.leg * loose, s.feet[k][2].max(0.) * self.leg + loose * self.leg] });
+        let hung = [0, 1].map(|k| { let Some(l) = self.legs[k].as_ref().filter(|_| !self.two) else { return [0.; 2] }; let (to, _, loose) = feet(k, &s); let a = self.rest[l.limb[2]].t; let d = turn(inv(from.r), sub(to, whole(body(a)))); [d[1] * (1. - loose) - s.feet[k][1] * self.leg * loose, s.feet[k][2].max(0.) * self.leg + loose * self.leg] });
         self.gear.ride(f, &mut p, hung);
         for (k, l) in self.legs.iter().enumerate() {
+            let Some(l) = l else { continue };
             let (ground, tip, loose) = feet(k, &s);
-            // Off the ground it hangs under the body as it stood, drawn in a little.
+            // Off the ground it hangs under the body as it stood, drawn in or stretched.
             let a = self.rest[l.limb[2]].t;
             let hip = self.rest[l.limb[0]].t;
-            let own = whole(body(add(hip, mul(sub(a, hip), 1. - 0.16 * s.feet[k][2].abs().min(1.)))));
+            let own = whole(body(add(hip, mul(sub(a, hip), 1. - 0.16 * s.feet[k][2].clamp(-1.5, 3.2)))));
             let own = add(own, turn(from.r, turn(q, [s.feet[k][0] * self.leg, -s.feet[k][1] * self.leg, 0.])));
-            let mut to = lerp(ground, own, loose);
-            if loose > 0. && s.body[2].abs() < 40. {
-                // In the air or not, none of it is in the floor.
-                to[2] = to[2].max(floor + self.soles[k].clear(f64::from(tip + s.body[0] * loose), f64::from(loose)));
-            } else if loose > 0. {
-                // A leg that gives way slides out from under it, and does not fold flat.
-                let g = globals(&f.joints, &p)[l.limb[0]].t;
-                let least = 0.46 * self.long_of(k) * (3. * loose).min(1.);
-                let (d, flat) = (sub(to, g), (to[0] - g[0]).hypot(to[1] - g[1]));
-                if len(d) < least {
-                    let far = (least * least - d[2] * d[2]).max(0.).sqrt();
-                    let side = turn(from.r, [-s.body[2].signum(), 0., 0.]);
-                    let way = if flat > 0.02 * least { [d[0] / flat, d[1] / flat] } else { [side[0], side[1]] };
-                    (to[0], to[1]) = (g[0] + way[0] * far, g[1] + way[1] * far);
-                }
-            }
             // As it bends where it stands, wherever it points: folded under it the elbow is down, the knee up.
-            bend(f, &mut p, l.limb, to, None, 1., 0.);
-            if loose < 0.5 { off_floor(f, &mut p, l.limb, from.t[2] + 0.07 * self.leg, if k.is_multiple_of(2) { 1. } else { -1. }, from.r) }
+            // Letting go, it goes from the one to the other by its joints: no knee snaps on the way.
+            let mut hung = p.clone();
+            if loose < 1. { hinged(f, &self.rest, &mut p, l.limb, ground) }
+            if loose > 0. {
+                hinged(f, &self.rest, &mut hung, l.limb, own);
+                for j in l.limb { p[j].r = super::super::math::slerp(p[j].r, hung[j].r, loose) }
+                // In the air or not, none of it is in the floor; what falls is lifted whole.
+                let to = globals(&f.joints, &p)[l.limb[2]].t;
+                let least = floor + l.sole.clear(f64::from(tip + s.body[0] * loose), f64::from(loose));
+                if to[2] < least && s.body[2].abs() < 6. { hinged(f, &self.rest, &mut p, l.limb, [to[0], to[1], least]) }
+            }
+            if loose < 0.7 { off_floor(f, &mut p, l.limb, from.t[2] + 0.07 * self.leg, if k.is_multiple_of(2) { 1. } else { -1. }, from.r, super::quick((0.7 - loose) / 0.6)) }
             let flat = qmul(from.r, qmul(super::super::math::slerp(STILL, q, loose), deg(tip, [1., 0., 0.])));
             super::super::act::turned_to(f, &mut p, l.limb[2], norm(qmul(flat, self.rest[l.limb[2]].r)), 1.);
             if let (Some(t), true) = (l.toe, tip != 0.) { super::super::act::turned_to(f, &mut p, t, norm(qmul(qmul(from.r, super::super::math::slerp(STILL, q, loose)), self.rest[t].r)), 1. - loose) }
@@ -195,8 +246,48 @@ impl Beast<'_> {
     }
 }
 
+/// A leg reaches for a place with its foot. Its elbow or knee turns about the one line it turns about
+/// at rest and no other, whatever way up the body is: it cannot bend the wrong way.
+fn hinged(f: &Figure, rest: &[Trs], p: &mut [Trs], [up, mid, end]: [usize; 3], to: V3) {
+    use relay_mesh::math::{cross, dot, unit};
+    let g = globals(&f.joints, p);
+    let (a, b, c) = (g[up].t, g[mid].t, g[end].t);
+    let (la, lb) = (len(sub(b, a)), len(sub(c, b)));
+    // The line it turns about, at rest.
+    let (u, v) = (unit(sub(rest[mid].t, rest[up].t)), unit(sub(rest[end].t, rest[mid].t)));
+    let pin = cross(u, v);
+    if la < 1e-5 || lb < 1e-5 || len(pin) < 1e-3 { return bend(f, p, [up, mid, end], to, None, 1., 0.) }
+    let pin = unit(pin);
+    let way = sub(to, a);
+    let d = len(way).clamp((la - lb).abs() + 1e-4, (la + lb) * 0.9995);
+    let dir = unit(way);
+    // Which side the joint is on: that of the bone above it now, carried along with the line of the leg.
+    let line = unit(sub(c, a));
+    let now = turn(qmul(g[up].r, inv(rest[up].r)), pin);
+    let side = cross(line, now);
+    let out = turn(super::super::math::between(line, dir), side);
+    let out = sub(out, mul(dir, dot(out, dir)));
+    if len(out) < 1e-4 { return bend(f, p, [up, mid, end], to, None, 1., 0.) }
+    let out = unit(out);
+    let x = (la * la - lb * lb + d * d) / (2. * d);
+    let h = (la * la - x * x).max(0.).sqrt();
+    let thigh = unit(add(mul(dir, x), mul(out, h)));
+    let shin = unit(sub(mul(dir, d - x), mul(out, h)));
+    // Bone and pin go together from where they were at rest.
+    let pinned = cross(out, dir);
+    let onto = |from: V3, to: V3| {
+        let q = super::super::math::between(from, to);
+        let (s, t) = (turn(q, pin), pinned);
+        norm(qmul(axis(to, dot(cross(s, t), to).atan2(dot(s, t))), q))
+    };
+    super::super::act::turned_to(f, p, up, norm(qmul(onto(u, thigh), rest[up].r)), 1.);
+    super::super::act::turned_to(f, p, mid, norm(qmul(onto(v, shin), rest[mid].r)), 1.);
+    // The foot keeps the way it had.
+    super::super::act::turned_to(f, p, end, g[end].r, 1.);
+}
+
 /// A knee or an elbow that would be in the floor goes round to its own side, as far as it must.
-fn off_floor(f: &Figure, p: &mut [Trs], [up, mid, end]: [usize; 3], floor: f32, side: f32, heading: Q) {
+fn off_floor(f: &Figure, p: &mut [Trs], [up, mid, end]: [usize; 3], floor: f32, side: f32, heading: Q, by: f32) {
     let g = globals(&f.joints, p);
     let (a, b, c) = (g[up].t, g[mid].t, g[end].t);
     if b[2] >= floor || len(sub(c, a)) < 1e-4 { return }
@@ -210,7 +301,8 @@ fn off_floor(f: &Figure, p: &mut [Trs], [up, mid, end]: [usize; 3], floor: f32, 
     let d = (1..=32).map(|i| i as f32 * 3.).find(|d| at(way * d)[2] >= floor).unwrap_or(96.);
     let (mut lo, mut hi) = (d - 3., d);
     for _ in 0..6 { let m = (lo + hi) / 2.; if at(way * m)[2] >= floor { hi = m } else { lo = m } }
-    bend(f, p, [up, mid, end], c, Some(add(foot, mul(sub(at(way * hi), foot), 50.))), 1., 0.);
+    // All of the leg swings, about the line from hip to foot: turned at the joint alone it would be wrung.
+    super::super::act::turned_to(f, p, up, norm(qmul(axis(line, (way * hi * by).to_radians()), g[up].r)), 1.);
 }
 
 /// A performance of it: keys on a line, where the body has gone, and what is told of it.
@@ -271,6 +363,8 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
         p
     };
     let gone = |t: f64| along(&s.gone, t.clamp(0., end), None);
+    // The ground stays under what falls on it.
+    let fell = s.tossed.iter().any(|w| w[1] > 1e5);
     let mut frames = Vec::with_capacity(n);
     for i in 0..n {
         let t = i as f64 / fps;
@@ -278,17 +372,20 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
         let here = root.then(&Trs { t: [g[0], g[1], g[2]], r: axis([0., 0., 1.], g[3].to_radians()), s: [1.; 3] });
         let feet = |k: usize, p: &Pose| -> (V3, f32, f32) {
             let own = p.feet[k];
-            let a = b.rest[b.legs[k].limb[2]].t;
+            let Some(l) = &b.legs[k] else { return ([0.; 3], 0., 1.) };
+            let a = b.rest[l.limb[2]].t;
             // Where it stands on the ground: where it last stepped to.
             let v = if s.step[k].is_empty() { [0.; 5] } else { along(&s.step[k], t.clamp(0., end), None) };
             let side = if k.is_multiple_of(2) { 1. } else { -1. };
-            let on = root.point([a[0] + v[0] + own[0] * b.leg * side * (1. - own[4]), a[1] + v[1] - own[1] * b.leg * (1. - own[4]), a[2] + v[2] + own[2].max(0.) * b.leg]);
+            // Letting go it is drawn in under the body, not lifted off the ground.
+            let up = if fell { 0. } else { let x = own[2].max(0.) * (1. - own[4]); x / (1. + (x / 0.45).powi(2)).sqrt() };
+            let on = root.point([a[0] + v[0] + own[0] * b.leg * side * (1. - own[4]), a[1] + v[1] - own[1] * b.leg * (1. - own[4]), a[2] + v[2] + up * b.leg]);
             // Tipped, it rolls over its toes and stays where it stands.
             let tip = own[3] + v[3];
-            let of_toe = b.legs[k].toe.map_or([0.; 3], |t| sub(a, b.rest[t].t));
-            let by = if tip < 0. { let d = sub(turn(axis([1., 0., 0.], tip.to_radians()), of_toe), of_toe); [d[0], d[1], d[2].max(b.soles[k].clear(tip as f64, 0.) - a[2])] } else { let [back, up] = b.soles[k].roll(tip as f64); [0., back, up - b.soles[k].roll(0.)[1]] };
+            let of_toe = l.toe.map_or([0.; 3], |t| sub(a, b.rest[t].t));
+            let by = if tip < 0. { let d = sub(turn(axis([1., 0., 0.], tip.to_radians()), of_toe), of_toe); [d[0], d[1], d[2].max(l.sole.clear(tip as f64, 0.) - a[2])] } else { let [back, up] = l.sole.roll(tip as f64); [0., back, up - l.sole.roll(0.)[1]] };
             let on = add(on, turn(root.r, by));
-            (on, own[3] + v[3], (own[4] + v[4]).clamp(0., 1.))
+            (on, own[3] + v[3], if b.two && k < 2 { 1. } else { (own[4] + v[4]).clamp(0., 1.) })
         };
         let mut p = b.pose(at, t, feet, &here, |k| { let u = ((t - 0.07 * k as f64) / end.max(1e-6)).rem_euclid(1.) as f32; [0., 5. * waves[4].at(u) * calm(t)] }, floor);
         if b.gear.winged() {
@@ -337,6 +434,21 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     Ok(())
 }
 
+/// Off the ground at a moment, for so long and as fast up as that asks, `far` ahead; each foot down where it stood, on from there.
+fn leap(b: &Beast, s: &mut Show, [off, air, v]: [f64; 3], far: f32, here: [f32; 4], downs: [f64; 4]) {
+    let t = s.now;
+    s.gone.push((off, here, Ease::Linear));
+    let u = turn(axis([0., 0., 1.], here[3].to_radians()), [0., -far, 0.]);
+    for i in 1..=8 { let x = i as f64 / 8.; let z = (v * x * air - 9.81 * (x * air).powi(2) / 2.) as f32; s.gone.push((off + x * air, [here[0] + u[0] * x as f32, here[1] + u[1] * x as f32, here[2] + z, here[3]], Ease::Linear)) }
+    for (k, down) in downs.into_iter().enumerate().skip(if b.two { 2 } else { 0 }) {
+        let own = along(&s.step[k].iter().copied().chain([(0., [0.; 5], Ease::Hold)]).collect::<Vec<_>>(), t, None);
+        s.step[k].push((off, own, Ease::Hold));
+        s.step[k].push((off + air * 0.45, [own[0] + u[0], own[1] + u[1], own[2], 0., 0.], Ease::Hold));
+        let bone = b.legs[k].as_ref().map(|l| b.f.joints[l.limb[2]].name.clone());
+        s.event("footstep", down, None, bone.as_deref());
+    }
+}
+
 fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), String> {
     let g = Pose::STANDS;
     let t = s.now;
@@ -347,13 +459,16 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
     let here = along(&s.gone, t, None);
     s.key(t, &g, Ease::Smooth);
     let head = b.f.joints[b.head].name.clone();
+    let foot = |k: usize| b.legs[k].as_ref().map(|l| b.f.joints[l.limb[2]].name.clone());
     // Wings: shut, spread by so much between two moments, shut again.
     let spread = |s: &mut Show, from: f64, to: f64, much: f32| { let e = Ease::Smooth; s.wings.extend([(from, [0.], e), (from + 0.30 * pace, [much], e), (to.max(from + 0.32 * pace), [much * 0.92], e), (to.max(from + 0.32 * pace) + 0.55 * pace, [0.], e)]) };
     // With no kind told it bites.
-    if p.what == What::Strike && !["", "slash"].contains(&kind) && !STRIKES.contains(&kind) { return Err(format!("strike({kind:?}) is for a body on two legs; one on four has {}", STRIKES.join(", "))) }
+    if p.what == What::Strike && !["", "slash"].contains(&kind) && !STRIKES.contains(&kind) { return Err(format!("strike({kind:?}) is for a person's body, on two legs with hands; a beast's has {}", STRIKES.join(", "))) }
     match p.what {
         What::Idle | What::Stance => {
             let long = p.seconds.or(whole).unwrap_or(6. * pace);
+            // However large and slow, it looks about once in the time there is.
+            let pace = pace.min(long / 3.4);
             let mut dice = Dice::new(p.seed);
             // Weight over to one side and back, and a look about, a sniff at the ground now and then.
             let mut x = t + 0.6 * pace;
@@ -394,6 +509,54 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
             s.key(s.now, &g, Ease::Smooth);
         }
         What::Strike => match kind {
+            "claw" if b.two => {
+                // Its weight on one foot, the other drawn up and raked out and down.
+                let (k, m) = if p.side == Some(0) { (2, 1.) } else { (3, -1.) };
+                let mut w = g; w.at = [-0.15 * m, -0.05, -0.04]; w.body = [-8., 0., 2. * m]; w.neck = [8., 6. * m]; w.ears = 24.; w.tail = [8., 8. * m]; w.feet[k] = [-0.04, 0.12, 0.38, 34., 0.];
+                let mut h = g; h.at = [-0.15 * m, 0.02, -0.05]; h.body = [-17., -5. * m, 3. * m]; h.neck = [14., 0.]; h.head = [6., 0., 0.]; h.jaw = 24.; h.ears = 34.; h.tail = [-2., 12. * m]; h.feet[k] = [-0.06, 0.58, 0.50, -30., 0.];
+                let mut o = h; o.at = [-0.13 * m, 0.08, -0.08]; o.body = [3., -7. * m, 0.]; o.neck = [2., 0.]; o.feet[k] = [-0.06, 0.42, 0.06, -4., 0.];
+                s.key(at(0.28), &w, Ease::Smooth); s.key(at(0.35), &w.mix(&g, -0.05), Ease::Smooth); s.key(at(0.46), &h, Ease::Smooth); s.key(at(0.58), &o, Ease::Smooth);
+                let mut up = o.mix(&g, 0.45); up.feet[k] = [-0.03, 0.20, 0.14, 14., 0.]; s.key(at(0.76), &up, Ease::Smooth);
+                let mut e = g; e.at[0] = -0.05 * m; s.key(at(0.92), &e, Ease::Smooth);
+                let bone = foot(k);
+                s.event("hit", at(0.42), Some(0.14 * pace), bone.as_deref());
+                s.event("footstep", at(0.92), None, bone.as_deref());
+                s.now = at(1.15); s.key(s.now, &g, Ease::Stop);
+            }
+            "pounce" if b.two => {
+                // Down on its haunches and up, its feet thrown out before it, and down on them with all it weighs.
+                let far = p.far.map_or(3. * b.leg, |f| f as f32);
+                let high = p.high.map_or(0.55 * b.leg, |h| h as f32).max(0.02);
+                let v = (2. * 9.81 * high as f64).sqrt();
+                let air = 2. * v / 9.81;
+                let mut w = g; w.at = [0., -0.10, -0.24]; w.body = [14., 0., 0.]; w.neck = [-14., 0.]; w.head = [-2., 0., 0.]; w.ears = 22.; w.tail = [-8., 0.];
+                for k in 2..4 { w.feet[k][3] = 8. }
+                s.key(at(0.40), &w, Ease::Smooth); s.key(at(0.58), &w.mix(&g, -0.05), Ease::Smooth);
+                let off = at(0.78);
+                let mut o = g; o.at = [0., 0.20, 0.02]; o.body = [-6., 0., 0.]; o.neck = [-2., 0.]; o.jaw = 12.; o.ears = 30.; o.tail = [4., 0.];
+                for k in 2..4 { o.feet[k][3] = 40. }
+                s.key(off, &o, Ease::Smooth);
+                let mut u = o; for k in 2..4 { u.feet[k] = b.kept(k, &o) }
+                s.key(off + 0.13 * pace.max(0.4), &u, Ease::Linear);
+                let mut m = g; m.body = [-20., 0., 0.]; m.neck = [18., 0.]; m.head = [4., 0., 0.]; m.jaw = 26.; m.ears = 34.; m.tail = [10., 0.]; m.feet = [[0., 0.10, 0.4, 0., 1.], [0., 0.10, 0.4, 0., 1.], [0.02, 0.36, 1.8, -24., 1.], [0.02, 0.30, 2.1, -24., 1.]];
+                s.key(off + air * 0.52, &m, Ease::Smooth);
+                let down = off + air;
+                let mut l = g; l.at = [0., -0.12, -0.05]; l.body = [-8., 0., 0.]; l.neck = [12., 0.]; l.jaw = 30.; l.ears = 34.; l.tail = [6., 0.]; l.feet[2] = [0., 0.12, 0., 0., 0.];
+                s.key(down, &l, Ease::Smooth);
+                let mut q = g; q.at = [0., -0.02, -0.27]; q.body = [17., 0., 0.]; q.neck = [6., 0.]; q.head = [-6., 0., 0.]; q.jaw = 6.; q.ears = 30.; q.tail = [-14., 0.]; q.feet[2] = l.feet[2];
+                s.key(down + 0.15 * pace, &q, Ease::Smooth);
+                leap(b, s, [off, air, v], far, here, [down; 4]);
+                spread(s, off - 0.30 * pace, down, 0.8);
+                s.event("takeoff", off, None, None);
+                s.event("hit", down - 0.05 * pace, Some(0.14 * pace), foot(3).as_deref());
+                s.tossed.push([off - 0.03, down + 0.03]);
+                let mut e = g; e.feet[2] = l.feet[2]; e.neck = [4., 0.]; e.ears = 8.;
+                s.key(down + 0.55 * pace, &e, Ease::Smooth);
+                let mut n = g; n.at[0] = -0.06; n.feet[2] = [0., 0.05, 0.10, 16., 0.];
+                s.key(down + 0.70 * pace, &n, Ease::Smooth);
+                s.now = down + 0.90 * pace;
+                s.key(s.now, &g, Ease::Stop);
+            }
             "claw" => {
                 let k = match p.side { Some(0) => 0, _ => 1 };
                 let m = if k == 0 { 1. } else { -1. };
@@ -402,15 +565,15 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                 let mut o = h; o.feet[k] = [-0.34, 0.40, 0.14, 10., 0.]; o.body[1] = -9. * m; o.back[1] = -11. * m;
                 s.key(at(0.26), &w, Ease::Smooth); s.key(at(0.32), &w.mix(&g, -0.05), Ease::Smooth); s.key(at(0.44), &h, Ease::Smooth); s.key(at(0.52), &o, Ease::Smooth);
                 let mut e = g; e.feet[k][2] = 0.; s.key(at(0.80), &e, Ease::Smooth);
-                let bone = b.f.joints[b.legs[k].limb[2]].name.clone();
-                s.event("hit", at(0.40), Some(0.10 * pace), Some(&bone));
-                s.event("footstep", at(0.80), None, Some(&bone));
+                let bone = foot(k);
+                s.event("hit", at(0.40), Some(0.10 * pace), bone.as_deref());
+                s.event("footstep", at(0.80), None, bone.as_deref());
                 s.now = at(1.05); s.key(s.now, &g, Ease::Stop);
             }
             "pounce" => {
                 // Down on its haunches, a leap as gravity has it, and down on its fore feet first.
                 let far = p.far.map_or(1.5 * (b.long + b.leg), |f| f as f32);
-                let high = p.high.map_or(0.42 * b.leg, |h| h as f32).max(0.02);
+                let high = p.high.map_or((0.42 * b.leg).max(0.10), |h| h as f32).max(0.02);
                 let v = (2. * 9.81 * high as f64).sqrt();
                 let air = 2. * v / 9.81;
                 let mut w = g; w.at = [0., -0.20, -0.26]; w.body = [-3., 0., 0.]; w.back = [6., 0.]; w.neck = [18., 0.]; w.head = [-18., 0., 0.]; w.ears = 22.; w.tail = [6., 0.];
@@ -424,8 +587,8 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                 for k in 2..4 { o.feet[k][3] = 46. }
                 s.key(off, &o, Ease::Smooth);
                 // Stretched out it is off the ground: its hind feet go with it from there, not held till a leg snaps straight.
-                let mut u = o; u.at = [0., 0.22, 0.02]; for k in 2..4 { u.feet[k] = [0., -0.27, 0.05, 50., 1.] }
-                s.key(off + (0.07 * pace).min(air * 0.25), &u, Ease::Smooth);
+                let mut u = o; for k in 2..4 { u.feet[k] = b.kept(k, &o) }
+                s.key(off + 0.06 * pace.max(0.4), &u, Ease::Linear);
                 let mut m = o; m.at = [0., 0.10, 0.]; m.body = [-4., 0., 0.]; m.back = [-6., 0.]; m.feet[0] = [0., 0.34, 0.9, 6., 1.]; m.feet[1] = [0., 0.38, 0.8, 6., 1.]; m.feet[2] = [0., -0.34, 0.3, 40., 1.]; m.feet[3] = [0., -0.40, 0.2, 40., 1.];
                 s.key(off + air * 0.45, &m, Ease::Smooth);
                 let down = off + air;
@@ -436,17 +599,7 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                 let mut q = g; q.at = [0., 0.08, -0.24]; q.body = [7., 0., 0.]; q.back = [10., 0.]; q.neck = [20., 0.]; q.head = [4., 0., 0.]; q.jaw = 4.; q.ears = 30.; q.feet[2] = [0., 0.06, 0., 8., 0.]; q.feet[3] = [0., 0., 0., 8., 0.]; q.feet[0] = [0., 0.10, 0., 0., 0.]; q.feet[1] = [0., 0.16, 0., 0., 0.];
                 s.key(hind, &q.mix(&l, 0.25), Ease::Smooth);
                 s.key(hind + 0.12 * pace, &q, Ease::Smooth);
-                s.gone.push((off, here, Ease::Linear));
-                let u = turn(axis([0., 0., 1.], here[3].to_radians()), [0., -far, 0.]);
-                for i in 1..=8 { let x = i as f64 / 8.; let z = (v * x * air - 9.81 * (x * air).powi(2) / 2.) as f32; s.gone.push((off + x * air, [here[0] + u[0] * x as f32, here[1] + u[1] * x as f32, here[2] + z, here[3]], Ease::Linear)) }
-                for k in 0..4 {
-                    let (a, z) = (off, if k < 2 { down } else { hind });
-                    let own = along(&s.step[k].iter().copied().chain([(0., [0.; 5], Ease::Hold)]).collect::<Vec<_>>(), t, None);
-                    s.step[k].push((a, own, Ease::Hold));
-                    s.step[k].push((a + air * 0.45, [own[0] + u[0], own[1] + u[1], own[2], 0., 0.], Ease::Hold));
-                    let bone = b.f.joints[b.legs[k].limb[2]].name.clone();
-                    s.event("footstep", z, None, Some(&bone));
-                }
+                leap(b, s, [off, air, v], far, here, [down, down, hind, hind]);
                 spread(s, off - 0.30 * pace, hind, 0.8);
                 s.event("takeoff", off, None, None);
                 s.event("hit", down - 0.05 * pace, Some(0.14 * pace), Some("forefoot_r"));
@@ -470,6 +623,8 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                 s.key(at(0.26), &w, Ease::Smooth);
                 let mut w2 = w.mix(&g, -0.06); w2.jaw = 12.; s.key(at(0.33), &w2, Ease::Smooth);
                 let mut o = g; o.at = [0., 0.14 * f, -0.05]; o.body = [4., 0., 0.]; o.back = [5., -3. * m]; o.neck = [16., -4. * m]; o.head = [-14., 0., 14. * m]; o.jaw = 36.; o.ears = 40.; o.tail = [-14., 0.];
+                // On two legs all of it goes down and ahead over its hips.
+                if b.two { o.body[0] = 14.; o.tail[0] = 6. }
                 s.key(at(0.43), &o, Ease::Smooth);
                 let mut h = o; h.at[1] = 0.22 * f; h.neck[0] = 22.; h.head = [-4., 0., 10. * m]; h.jaw = 3.;
                 s.key(at(0.485), &h, Ease::Smooth);
@@ -496,10 +651,12 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
             // Its legs go, it comes down on its side and lies there.
             let m = if p.side == Some(0) { 1. } else { -1. };
             let lie = b.down[1];
-            let mut a = g; a.at = [0.05 * m, 0.02, -0.12]; a.body = [8., 0., 8. * -m]; a.neck = [-14., 10. * m]; a.head = [8., 0., 14. * m]; a.jaw = 18.; a.ears = 34.;
+            let mut a = g; a.at = [0.05 * m, 0.02, -0.10]; a.body = [8., 0., 8. * -m]; a.neck = [-14., 10. * m]; a.head = [8., 0., 14. * m]; a.jaw = 18.; a.ears = 34.;
             s.key(at(0.16), &a, Ease::Smooth);
             let mut k = g; k.at = [0.16 * m, 0., -0.45]; k.body = [6., 0., -34. * m]; k.back = [6., 6. * m]; k.neck = [8., 14. * m]; k.head = [4., 0., 0.]; k.jaw = 12.; k.ears = 26.;
-            for i in 0..4 { k.feet[i] = [0., [0.12, 0.2, 0.05, -0.05][i], 0.5, 12., 0.45] }
+            // They fold under it: what bore it gives way first.
+            for i in 0..4 { k.feet[i] = [0., [0.10, 0.16, 0.05, -0.05][i], 2.2, 24., 0.9] }
+            for i in 0..4 { a.feet[i] = [0., 0., 0., 0., 0.12] }
             s.key(at(0.42), &k, Ease::Smooth);
             let mut d = g; d.at = [0.42 * m, 0., lie]; d.body = [0., 4. * m, -86. * m]; d.back = [4., 0.]; d.neck = [6., 0.]; d.head = [4., 0., 0.]; d.jaw = 9.; d.tail = [0., 0.];
             for i in 0..4 { d.feet[i] = [0., [0.18, 0.02, -0.02, -0.16][i], [0.5, 0.9, 0.4, 0.8][i], 20., 1.] }
@@ -533,6 +690,8 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                     let mut q = g; q.at = [0., -0.10, -0.26]; q.body = [-24., 0., 0.]; q.back = [-6., 0.]; q.neck = [16., 0.]; q.head = [10., 0., 0.]; q.tail = [24., 0.];
                     for k in 2..4 { q.feet[k] = [0.07, 0.16, 0., laid(b.steep[k], 22.), 0.] }
                     if kind == "lie" { q.at = [0., 0.02, b.down[0]]; q.body = [-3., 0., 0.]; q.back = [2., 0.]; q.neck = [-4., 0.]; q.head = [4., 0., 0.]; for k in 0..4 { let tip = laid(b.steep[k], 14.); q.feet[k] = if k < 2 { [0.04, 0.50 - 0.05 * k as f32, 0., tip, 0.] } else { [0.10, b.under, 0., tip, 0.] } } }
+                    // One on two legs has them folded under it either way, as a bird has.
+                    if b.two { q = g; q.at = [0., 0.02, b.down[0] - 0.050]; q.body = [if kind == "sit" { -5. } else { 0. }, 0., 0.]; for k in 0..2 { q.feet[k] = [0., 0.12, 1.5, 0., 1.] } q.neck = [if kind == "sit" { 4. } else { 14. }, 0.]; q.tail = [-6., 0.]; for k in 2..4 { q.feet[k] = [0.08, b.under, 0., laid(b.steep[k], 12.), 0.] } b.off_knees(&mut q) }
                     // Its feet step to where they will be, one after another, and back again as it gets up.
                     let stepped = |x: f32, down: bool| -> Pose {
                         let mut p = g.mix(&q, super::quick(x));
@@ -541,7 +700,7 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                             let on = if down { (x - [0.45, 0.60, 0.05, 0.22][k]) / 0.36 } else { (x - [0.62, 0.52, 0.40, 0.28][k]) / 0.32 }.clamp(0., 1.);
                             let y = super::quick(on);
                             for i in 0..2 { p.feet[k][i] = q.feet[k][i] * y }
-                            p.feet[k][2] = if down { 0.34 } else { 0.40 } * (q.feet[k][1].abs() + q.feet[k][0].abs()).min(0.4) * (std::f32::consts::PI * on).sin();
+                            p.feet[k][2] = if b.two && k < 2 { q.feet[k][2] * y } else { (if down { 0.34 } else { 0.40 }) * (q.feet[k][1].abs() + q.feet[k][0].abs()).min(0.4) * (std::f32::consts::PI * on).sin() };
                         }
                         p
                     };
@@ -564,15 +723,16 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                 }
                 "sniff" => {
                     let mut q = g; q.at = [0., 0.03, -0.07]; q.body = [5., 0., 0.]; q.back = [9., 0.]; q.neck = [44., 0.]; q.head = [-6., 0., 0.]; q.tail = [-6., 0.];
+                    if b.two { q.at = [0., -0.08, -0.14]; q.body[0] = 28.; q.neck[0] = 52.; q.head[0] = 14.; q.tail[0] = 14.; b.off_ground(&mut q) }
                     s.key(at(0.55), &q, Ease::Smooth);
                     let long = hold(1.6);
                     let mut i = 1; while i as f64 * 0.26 * pace < long { let mut r = q; r.neck[1] = [10., -4., -13., 3.][i % 4]; r.neck[0] += [0., 3., 0., 3.][i % 4]; r.head[0] += [0., -5., 0., -5.][i % 4]; s.key(at(0.55) + i as f64 * 0.26 * pace, &r, Ease::Smooth); i += 1 }
                     s.now = at(1.15) + long; s.key(s.now, &g, Ease::Stop);
                 }
-                _ => return Err(format!("gesture({kind:?}) is for a body on two legs; one on four has {}", GESTURES.join(", "))),
+                _ => return Err(format!("gesture({kind:?}) is for a person's body, on two legs with hands; a beast's has {}", GESTURES.join(", "))),
             }
         }
-        _ => return Err("a body on four legs has idle(), look(), strike(\"bite\", \"pounce\", \"claw\"), hurt(), fall(), gesture() and walk(), whose fast ones are a trot and a gallop".into()),
+        _ => return Err("a beast has idle(), look(), strike(\"bite\", \"pounce\", \"claw\"), hurt(), fall(), gesture() and walk(), whose fast ones are a trot and a gallop".into()),
     }
     Ok(())
 }

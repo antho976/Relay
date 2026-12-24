@@ -51,6 +51,9 @@ pub struct GroomRecipe {
     /// Triangles its game version is given, where that was said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tris: Option<u32>,
+    /// A beast's own, that nobody asked for: what is asked for takes its place.
+    #[serde(skip)]
+    pub usual: bool,
     #[serde(skip)]
     pub span: crate::recipe::Span,
 }
@@ -178,6 +181,8 @@ pub struct Groom {
     pub roof: Vec<f32>,
     /// What each point of a guide hangs on.
     pub hang: Vec<Hang>,
+    /// How far each shape of the face carries each guide: by the figure's morphs, then by guide.
+    pub shifts: Vec<Vec<V3>>,
     pub roots: Vec<Root>,
     pub locks: [Vec<Root>; 2],
     /// The share of each guide's length at which it is drawn together, and how far along its row it starts, metres; and
@@ -256,13 +261,14 @@ pub fn drift(p: V3, seed: u32) -> V3 {
 }
 
 impl Groom {
-    /// The guides at rest, or as the bones' moves carry them, with as many points as a strand is to have.
-    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed {
+    /// The guides at rest, or as a face's shapes and then the bones' moves carry them, with as many points as a strand is to have.
+    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, face: &[f32], points: usize) -> Posed {
         let (n, many) = (self.n, self.guides.len() / self.n.max(1));
         let one = |g: usize| {
             let own = g * n..(g + 1) * n;
             let (mut at, mut ground) = (self.guides[own.clone()].to_vec(), self.ground[own.clone()].to_vec());
             let mut turn = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+            for (d, a) in self.shifts.iter().zip(face).filter(|x| x.1.abs() > 1e-6) { at.iter_mut().for_each(|p| *p = add(*p, mul(d[g], *a))) }
             if let Some(by) = moves {
                 for (k, h) in self.hang[own.clone()].iter().enumerate() {
                     let m = crate::rig::blend(by, h);
@@ -549,6 +555,37 @@ struct Lines {
 impl Figure {
     /// Its strands in a pose, each groom's own: about `share` of them.
     pub fn strands(&self, moves: Option<&[relay_mesh::math::Xf]>, of: usize) -> Vec<Strands> {
-        self.grooms.iter().map(|g| g.strands(&g.posed(moves, g.points()), of)).collect()
+        self.grooms.iter().map(|g| g.strands(&g.posed(moves, &[], g.points()), of)).collect()
+    }
+}
+
+/// How far each shape of a figure's face carries places on its skin or close to it: by its morphs, then by place.
+pub fn shifts(f: &Figure, at: &[V3]) -> Vec<Vec<V3>> {
+    if f.morphs.is_empty() || at.is_empty() { return Vec::new() }
+    let near = relay_mesh::bvh::Bvh::of(&f.mesh);
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let on: Vec<Option<([u32; 3], V3)>> = at.par_iter().map(|p| {
+        let (_, q, t) = near.nearest(*p, f32::MAX)?;
+        let t = tris[t as usize];
+        let [a, b, c] = t.map(|v| f.mesh.positions[v as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        let all = dot(n, n).max(1e-24);
+        let share = |x: V3, y: V3| dot(cross(sub(x, q), sub(y, q)), n) / all;
+        let (u, v) = (share(b, c).clamp(0., 1.), share(c, a).clamp(0., 1.));
+        Some((t, [u, v, (1. - u - v).max(0.)]))
+    }).collect();
+    f.morphs.iter().map(|m| {
+        let mut far = vec![[0f32; 3]; f.mesh.positions.len()];
+        for (v, d) in &m.moves { if let Some(x) = far.get_mut(*v as usize) { *x = *d } }
+        on.iter().map(|o| o.map_or([0.; 3], |(t, w)| (0..3).fold([0.; 3], |a, k| add(a, mul(far[t[k] as usize], w[k]))))).collect()
+    }).collect()
+}
+
+impl Groom {
+    /// The same hair on the same figure read back from a file, which has its bones and its shapes in an order of its own.
+    pub fn told(&self, was: &Figure, now: &Figure) -> Groom {
+        let bone: Vec<u16> = was.joints.iter().map(|j| now.joints.iter().position(|k| k.name == j.name).unwrap_or(0) as u16).collect();
+        let shifts = if self.shifts.is_empty() { Vec::new() } else { now.morphs.iter().map(|m| was.morphs.iter().position(|w| w.name == m.name).and_then(|k| self.shifts.get(k)).cloned().unwrap_or_else(|| vec![[0.; 3]; self.guides.len() / self.n.max(1)])).collect() };
+        Groom { hang: self.hang.iter().map(|h| h.map(|(j, w)| (bone.get(j as usize).copied().unwrap_or(0), w))).collect(), shifts, ..self.clone() }
     }
 }

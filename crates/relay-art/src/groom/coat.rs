@@ -44,9 +44,10 @@ impl Coat {
     pub fn style(&self, s: Style) -> Style {
         let s = Style { comb: Comb::Down, apart: 0.86, wave: [0., 5.], cut: 99., ..s };
         if self.long {
-            return Style { long: 24., points: 22, clump: [0.40, 0.62], from: 0.12, loose: 0.55, wave: [0.25, 11.], untidy: 0.8, frizz: 0.10, fly: 0.05, stray: 0.9, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 42_000 }, wide: s.wide.max(48.), locks: [300, 8], ..s };
+            return Style { long: 24., points: 22, clump: [0.40, 0.62], from: 0.12, loose: 0.55, wave: [0.25, 11.], untidy: 0.8, frizz: 0.10, fly: 0.05, stray: 0.9, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 60_000 }, wide: s.wide.max(56.), locks: [340, 8], ..s };
         }
-        Style { long: 2.6, points: 9, clump: [0.42, 0.62], from: 0.18, loose: 0.16, frizz: 0.035, fly: 0.05, stray: 0.35, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 300_000 }, wide: s.wide * 1.55, locks: [7000, 5], ..s }
+        // As many on a bear as on a wolf, so thicker: they are to cover it.
+        Style { long: 2.6, points: 9, clump: [0.20, 0.36], from: 0.30, loose: 0.22, frizz: 0.035, fly: 0.05, stray: 0.35, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 300_000 }, wide: s.wide * 1.55 * (self.hide.size / 0.8).clamp(0.6, 1.8), locks: [7000, 5], ..s }
     }
 
     /// How much grows at a place, 0 to 1: nothing on the nose, the lips, the rims of the eyes and the soles.

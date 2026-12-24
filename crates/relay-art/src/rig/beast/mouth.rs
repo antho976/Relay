@@ -203,6 +203,18 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
             }
             return s;
         }
+        if h.of.ear_size[0] <= 0. {
+            // One with scales: a row of points that lean back, long and short by turns, the longest a quarter of the way in.
+            let many = 15;
+            for i in 0..many {
+                let t = 0.030 + 0.840 * (i as f32 + if low { 0.5 } else { 0. }) / many as f32;
+                let k = (0.42 + 0.58 * (1. - ((t - 0.21) / if t < 0.21 { 0.24 } else { 0.95 }).powi(2)).max(0.)) * [1., 0.62, 0.86][i % 3] * if low { 0.80 } else { 1. };
+                let along = unit(sub(at(of, t + 0.02), at(of, t - 0.02)));
+                let long = fang * k;
+                join(&mut s, spike(root(t), unit(add(down, mul(along, -0.10))), mul(along, 0.30), long + 0.018 * l, [0.0050 * l + 0.055 * long, 0.0066 * l + 0.105 * long], 4, 6));
+            }
+            return s;
+        }
         // Three small ones, the fang, then the cheek's: blades, the largest two thirds of the way back.
         for (t, k) in [(0.025, 0.24), (0.075, 0.26), (0.125, 0.34)] {
             join(&mut s, spike(root(t), down, mul(h.ahead, 0.10), fang * k + 0.018 * l, [0.0085 * l, 0.0075 * l], 3, 6));

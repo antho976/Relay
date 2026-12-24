@@ -104,7 +104,7 @@ impl Reader<'_> {
             self.seen.borrow_mut().update(&m.key);
             let (own, grooms) = if t.cards { ((*m.figure).clone(), Vec::new()) } else { (m.figure.in_strands(), m.figure.grooms.clone()) };
             return match &own.maps {
-                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..own.clone() }), name).map(|f| Arc::new(Figure { grooms, ..f })).map_err(fail),
+                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..own.clone() }), name).map(|f| { let grooms = grooms.iter().map(|g| Arc::new(g.told(&own, &f))).collect(); Arc::new(Figure { grooms, ..f }) }).map_err(fail),
                 None => Ok(Arc::new(Figure { grooms, ..own })),
             };
         }

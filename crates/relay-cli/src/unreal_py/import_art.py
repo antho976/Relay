@@ -787,6 +787,7 @@ def instance(material, folder, body, path=None):
     plain = material["name"][2:] if material["name"].startswith("M_") else material["name"]
     path = path or "%s/MI_%s" % (folder, plain)
     values, maps = looks(material, folder)
+    cut = maps.get("BaseColorMap") if material["alpha"] == "MASK" else None
     had = load(path) if asset_exists(path) else None
     # Its parent deleted, it holds nothing any more that somebody could have changed: made anew.
     orphan = kind(had) == "MaterialInstanceConstant" and had.get_editor_property("parent") is None and bool(tag(had, "RelaySays"))
@@ -837,6 +838,8 @@ def instance(material, folder, body, path=None):
         else:
             say("wrong", "%s names the picture %s, which is not in the game" % (short(path), texture))
             unsure.add(path)
+    if cut and asset_exists(cut):
+        covers(load(cut, "texture"), material["cutoff"])
     over = mi.get_editor_property("base_property_overrides")
     blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
     for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),
@@ -851,6 +854,15 @@ def instance(material, folder, body, path=None):
     tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": maps})))
     touch(mi)
     return mi
+
+
+def covers(picture, cutoff):
+    """From afar the holes of a mask average to all there or nothing there: its smaller sizes keep as much of it seen as the whole one has."""
+    if picture.get_editor_property("do_scale_mips_for_coverage"):
+        return
+    picture.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0.0, 0.0, 0.0, cutoff))
+    picture.set_editor_property("do_scale_mips_for_coverage", True)
+    touch(picture)
 
 
 def shown_by(mi, looks):

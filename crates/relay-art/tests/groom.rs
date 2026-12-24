@@ -24,7 +24,7 @@ fn head(what: &str) -> Arc<Figure> {
     figures(&format!("f = Figure(\"H\")\nf.human(tris=9000)\n{what}\nf.done()\n")).remove(0)
 }
 
-fn all(g: &Groom, of: usize) -> Strands { g.strands(&g.posed(None, g.points()), of) }
+fn all(g: &Groom, of: usize) -> Strands { g.strands(&g.posed(None, &[], g.points()), of) }
 
 /// The share of points of its strands, past their roots, that are deeper than a millimetre in the body.
 fn within(f: &Figure, g: &Groom) -> f32 {

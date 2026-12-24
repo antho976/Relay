@@ -161,7 +161,19 @@ impl Head {
         let [along, across, face] = self.ear_axes();
         let d = sub([p[0].abs(), p[1], p[2]], self.ear_root());
         let (a, x) = (dot(d, along) / self.ear_long(), dot(d, across) / (self.of.ear_size[1] * self.long * self.ears.sqrt()));
-        ease((a + 0.05) / 0.12) * ease((1.15 - a) / 0.1) * ease((1.3 - x.abs()) / 0.3) * ease((dot(d, face) / self.long + 0.10) / 0.06)
+        ease((a - 0.05) / 0.12) * ease((1.15 - a) / 0.1) * ease((1.3 - x.abs()) / 0.3) * ease((dot(d, face) / self.long + 0.10) / 0.06)
+    }
+
+    /// How far in from the ear's edge a place in it is: 0 on the edge, 1 half way to its middle and deeper.
+    pub fn ear_deep(&self, p: V3) -> f32 {
+        if self.ear_long() <= 0. { return 0. }
+        let [along, across, _] = self.ear_axes();
+        let d = sub([p[0].abs(), p[1], p[2]], self.ear_root());
+        let a = (dot(d, along) / self.ear_long().max(1e-6)).clamp(0., 1.);
+        let k = self.of.ear_shape.windows(2).find(|w| a <= w[1][0]).unwrap_or(&self.of.ear_shape[self.of.ear_shape.len() - 2..]);
+        let r = k[0][1] + (k[1][1] - k[0][1]) * ((a - k[0][0]) / (k[1][0] - k[0][0]).max(1e-6)).clamp(0., 1.);
+        let x = dot(d, across).abs() / (self.of.ear_size[1] * self.long * self.ears.sqrt());
+        ((r - x) / 0.5).min((1. - a) / 0.30).min((a - 0.08) / 0.20).clamp(0., 1.)
     }
 
     pub fn ear_long(&self) -> f32 {
@@ -272,7 +284,9 @@ pub fn pieces(h: &Head, m: &mut Make) {
         }).collect()
     };
     m.put(Shape::Path(Box::new(Path::new(&leaf(-0.10, 0.985, 1., 0.30, 0.55, 3.), face, [0.02 * l, 0.012 * l]))), What::Join(0.03 * l), true);
-    m.put(Shape::Path(Box::new(Path::new(&leaf(0.10, 0.88, 0.70, 0.9, 0.34, 2.), face, [0.02 * l, 0.004 * l]))), What::Take(0.020 * l), true);
+    // A slender tip is whole.
+    let top = 0.93 - 0.55 * (0.35 - k.ear_shape.last().map_or(0.35, |e| e[1])).max(0.);
+    m.put(Shape::Path(Box::new(Path::new(&leaf(0.14, top, 0.82, 0.9, 0.36, 2.4), face, [0.02 * l, 0.004 * l]))), What::Take(0.012 * l), true);
 }
 
 /// How a shape of the face moves a place. `lid`: for a point on a lid's edge, the place it goes with.

@@ -78,7 +78,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let ropes = s.rope > 0. && !matches!(s.comb, Comb::Knot(_));
     let own = if lash { fan(&seeds, many, r.seed) } else { skin.scatter(many, r.seed.wrapping_add(2)) };
     let at: Vec<V3> = seeds.iter().map(|s| s.at).collect();
-    let groups: Vec<u32> = guides.iter().map(|g| g.group).collect();
+    // Hair of the lower jaw goes by the lower jaw's, however close the lips lie.
+    let jaw = f.joints.iter().position(|j| plain(&j.name) == "jaw").filter(|_| coat.is_some()).map(|j| j as u16);
+    let below = |s: &Seed| -> Option<u32> { jaw.map(|j| skin.hang(s).iter().any(|x| x.0 == j && x.1 > 0.5) as u32) };
+    let groups: Vec<u32> = guides.par_iter().zip(&seeds).map(|(g, s)| below(s).unwrap_or(g.group)).collect();
     let mut near = Near::new(s.apart * cm * 1.6);
     at.iter().enumerate().for_each(|(i, p)| near.put(*p, i as u32));
     if at.is_empty() { return Err(format!("no room for {} there", r.kind)) }
@@ -103,7 +106,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let small = (large * s.locks[1].max(1) as usize).min(150_000);
     let centres = |many: usize, salt: u32| -> Vec<Root> {
         let seeds = if lash { fan(&seeds, many, salt) } else { skin.scatter(many, r.seed.wrapping_add(salt)) };
-        seeds.par_iter().map(|x| led(x.at, of(x.at))).collect()
+        seeds.par_iter().map(|x| led(x.at, below(x).or_else(|| of(x.at)))).collect()
     };
     let (mut big, mut little) = if ropes { (Vec::new(), Vec::new()) } else { (centres(large, 3), centres(small, 4)) };
     if !ropes && !lash && !matches!(s.comb, Comb::Rows) {
@@ -133,7 +136,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         let l = nearest(&big, &little.iter().map(|x| (x.at, Some(groups[x.by[0] as usize]))).collect::<Vec<_>>());
         little.iter_mut().zip(l).enumerate().for_each(|(i, (x, l))| x.lock = [l, i as u32]);
     }
-    let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| own_of(i, x.at)).collect();
+    let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| below(x).or_else(|| own_of(i, x.at))).collect();
     let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
     let blunt = s.cut < 50.;
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
@@ -171,6 +174,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let mut g = Groom {
         kind: r.kind.clone(), mat: r.mat.clone(), style: s, look: r.look.clone(), seed: r.seed, cm, n,
         tie: guides.iter().map(|g| [g.tie, g.row, g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()]).collect(),
+        shifts: super::shifts(f, &seeds.iter().map(|s| s.at).collect::<Vec<_>>()),
         guides: Vec::with_capacity(guides.len() * n), ground: Vec::with_capacity(guides.len() * n), roof: Vec::with_capacity(guides.len() * n), hang, roots, locks: [big, little],
         side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris, varied: coat.is_some(), tones: Vec::new(),
     };
@@ -258,7 +262,7 @@ fn hung(p: V3, bones: &[(u16, V3)]) -> Hang {
 impl Groom {
     /// Cut off at a height, each strand a little off it: how long each is says so from then on.
     fn trim(&mut self, z: f32, rough: f32) {
-        let all = self.strands(&self.posed(None, self.points()), 1);
+        let all = self.strands(&self.posed(None, &[], self.points()), 1);
         let n = all.n;
         let ends: Vec<f32> = all.at.par_chunks(n).enumerate().map(|(i, p)| {
             let z = z + rough * chance(self.seed, i as u32, 50);

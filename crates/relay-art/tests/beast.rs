@@ -1,4 +1,4 @@
-//! Beasts made whole: closed, rigged and alive in every gait and act there is for four legs, painted
+//! Beasts made whole: closed, rigged and alive in every gait and act there is for them, painted
 //! where they are, and sensible when asked for what they are not.
 
 use relay_art::engine::Engine;
@@ -24,7 +24,8 @@ fn closed(m: &relay_mesh::Mesh) -> Vec<(u32, f32)> {
     let mut of: Vec<u32> = (0..m.positions.len() as u32).collect();
     fn top(of: &mut [u32], mut v: u32) -> u32 { while of[v as usize] != v { of[v as usize] = of[of[v as usize] as usize]; v = of[v as usize] } v }
     for t in m.tris() { for v in &t[1..] { let (a, b) = (top(&mut of, t[0]), top(&mut of, *v)); of[a.max(b) as usize] = a.min(b) } }
-    let mut parts: std::collections::BTreeMap<u32, (u32, f32, std::collections::BTreeMap<(u32, u32), i32>)> = Default::default();
+    type Part = (u32, f32, std::collections::BTreeMap<(u32, u32), i32>);
+    let mut parts: std::collections::BTreeMap<u32, Part> = Default::default();
     for (t, mat) in m.tris().zip(m.u32s("mat").unwrap()) {
         let p = parts.entry(top(&mut of, t[0])).or_insert((*mat, 0., Default::default()));
         let [a, b, c] = t.map(|v| m.positions[v as usize]);
@@ -84,9 +85,12 @@ fn every_kind_moves() {
         let f = made(&format!("f = Figure('SK_A')\nf.beast('{kind}', tris=7000)\nf.clip('Walk', loop=True).walk({:.2})\nf.clip('Trot', loop=True).walk({:.2})\nf.clip('Gallop', loop=True).walk({:.2})\nf.clip('Idle', 3).idle()\nf.clip('Bite').strike('bite')\nf.clip('Roar').gesture('roar')\nf.clip('Die').fall()\n", 1.1 * s, 2.9 * s, 7.5 * s)).remove(0);
         let found = check(&f);
         assert!(found.is_empty(), "{kind}: {found:?}");
-        let blade = f.joint("scapula_l").unwrap();
+        // What rides over its stride: a blade, or on two legs the tail that balances it.
+        let four = f.joint("forefoot_l").is_some();
+        let blade = f.joint(if four { "scapula_l" } else { "tail_03" }).unwrap();
+        assert!(four || !f.joints.iter().any(|j| j.name.starts_with("scapula")));
         let turn = |c: &str| { let c = f.clip(c).unwrap(); let r = f.rest()[blade].r; c.frames.iter().map(|p| 1. - p[blade].r.iter().zip(r).map(|(a, b)| a * b).sum::<f32>().abs()).fold(0f32, f32::max) };
-        assert!(turn("Walk") > 1e-3 && turn("Gallop") >= turn("Walk"), "{kind}: the blades ride {} {}", turn("Walk"), turn("Gallop"));
+        assert!(turn("Walk") > if four { 1e-3 } else { 1e-4 } && (!four || turn("Gallop") >= turn("Walk")), "{kind}: the blades ride {} {}", turn("Walk"), turn("Gallop"));
         if k.wing.is_some() {
             // Of its wings alone: its tail swings.
             let on: Vec<usize> = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("wing_")).collect();
@@ -99,8 +103,29 @@ fn every_kind_moves() {
     }
 }
 
+/// On two legs it stands on its toes, is over its feet as it stands on one, and comes down on both from a leap.
+#[test]
+fn two_legs_and_a_tail_balance() {
+    let f = made("f = Figure('SK_A')\nf.beast('raptor', tris=7000)\nf.clip('Walk', loop=True).walk(1.2)\nf.clip('Claw').strike('claw')\nf.clip('Pounce').strike('pounce', far=2.5)\n").remove(0);
+    let at = |p: &[relay_art::rig::math::Trs], n: &str| globals(&f.joints, p)[f.joint(n).unwrap()].t;
+    assert!(at(&f.rest(), "foot_l")[2] > 0.25 && at(&f.rest(), "hand_l")[2] > 0.4);
+    // The hips go to the side of the foot that bears them.
+    let side = |up: &str, on: &str, clip: &str| f.clip(clip).unwrap().frames.iter().filter(|p| at(p, up)[2] - at(p, on)[2] > 0.10).map(|p| at(p, "pelvis")[0]).fold([0f32; 2], |a, x| [a[0] + x, a[1] + 1.]);
+    let (l, r) = (side("foot_r", "foot_l", "Walk"), side("foot_l", "foot_r", "Walk"));
+    assert!(l[1] > 2. && r[1] > 2. && l[0] / l[1] > r[0] / r[1] + 0.01, "{l:?} {r:?}");
+    let c = side("foot_r", "foot_l", "Claw");
+    assert!(c[1] > 3. && c[0] / c[1] > 0.04, "{c:?}");
+    let last = f.clip("Pounce").unwrap().frames.last().unwrap();
+    assert!((at(last, "pelvis")[1] - at(&f.rest(), "pelvis")[1] + 2.5).abs() < 0.05);
+    // A person with a tail is a person.
+    assert!(!relay_art::rig::acting::beast::is(&made("f = Figure('SK_A')\nf.human()\n")[0]) && relay_art::rig::acting::beast::is(&f));
+}
+
 #[test]
 fn what_has_wings_flies() {
+    let w = made("f = Figure('SK_A')\nf.beast('wyvern', tris=7000)\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Up').fly('take_off', high=4)\nf.clip('Down').fly('land', high=4)\n");
+    let found = check(&w[0]);
+    assert!(found.is_empty() && w[0].joint("hand_l").is_none(), "{found:?}");
     let f = made("f = Figure('SK_A')\nf.beast('dragon', tris=7000)\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Hover', loop=True).fly('hover')\nf.clip('Glide', loop=True).fly('glide', bank=20)\nf.clip('Up').fly('take_off', high=4)\nf.clip('Down').fly('land', high=4)\n").remove(0);
     let found = check(&f);
     assert!(found.is_empty(), "{found:?}");
@@ -190,6 +215,39 @@ fn fur_grows_as_strands_where_the_coat_is() {
     assert!(h.grooms[0].hang.iter().any(|x| x.iter().any(|w| w.0 == tail && w.1 > 0.5)), "a tail's hair that stays behind");
     assert!(fault("f = Figure('SK_A')\nf.beast('dragon')\nf.groom('fur')\nf.done()\n").contains("scales, no fur"));
     assert!(fault("f = Figure('SK_A')\nf.beast('bear')\nf.groom('mane')\nf.done()\n").contains("no mane"));
+}
+
+/// Its coat grows unasked once it is painted, and goes where its skin goes: with its bones, with the
+/// shapes of its face, and on a figure read back from its file, whose bones are in another order.
+#[test]
+fn its_coat_goes_with_it() {
+    let f = made("f = Figure('SK_A')\nf.beast('wolf', tris=9000)\nf.face('ears_back')\nf.clip('Walk', loop=True).walk(1.1)\nf.texture(tex.body(f), size=256)\nf.groom('fur', thick=.1)\nf.done()\n").remove(0);
+    let g = &f.grooms[0];
+    let c = f.clips.iter().find(|c| c.name == "Walk").unwrap();
+    let pose = &c.frames[c.frames.len() / 3];
+    let read = Figure::read(&relay_art::rig::glb::write(&f), "SK_A").unwrap_or_else(|e| panic!("{e}"));
+    let told = g.told(&f, &read);
+    let by_name: Vec<_> = read.joints.iter().map(|j| pose[f.joints.iter().position(|k| k.name == j.name).unwrap()]).collect();
+    let (own, back) = (g.posed(Some(&f.moves(pose)), &[], g.n), told.posed(Some(&read.moves(&by_name)), &[], g.n));
+    let off = own.points().iter().zip(back.points()).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
+    assert!(off < 0.002, "its fur is {off} m beside it once read back");
+    let skin = relay_mesh::bvh::Bvh::of(&f.in_strands().posed_mesh(pose, &[]));
+    let far = own.points().chunks(g.n).map(|p| skin.nearest(p[0], 1.).map_or(1., |h| len(sub(h.1, p[0])))).fold(0f32, f32::max);
+    assert!(far < 0.012, "a hair's root is {far} m off its skin");
+    // Its ears laid back take their fur along, as strands and as strips.
+    let (still, laid) = (g.posed(None, &[], g.n), g.posed(None, &[1.], g.n));
+    let most = still.points().iter().zip(laid.points()).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
+    assert!(most > 0.03, "{most}");
+    let slot = f.mats.iter().position(|m| f.hairy.contains(m)).unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let strips: std::collections::HashSet<u32> = (0..f.mesh.faces()).filter(|t| mat[*t] == slot).flat_map(|t| f.mesh.face_verts(t).to_vec()).collect();
+    assert!(f.morphs[0].moves.iter().any(|(v, d)| strips.contains(v) && len(*d) > 0.03), "strips that stay where the ear was");
+    // Painted, it has it unasked; as locks of mesh where that is said.
+    let of = |x: &str| made(&format!("f = Figure('SK_A')\n{x}\nf.done()\n")).remove(0);
+    assert!(of("f.beast('rat', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.iter().any(|g| g.kind == "fur"));
+    assert!(of("f.beast('horse', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.iter().any(|g| g.kind == "mane"));
+    assert!(of("f.beast('dragon', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.is_empty());
+    assert!(of("f.beast('wolf', tris=6000, hair='solid')\nf.texture(tex.body(f), size=64)").grooms.is_empty());
 }
 
 #[test]

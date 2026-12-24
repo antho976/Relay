@@ -52,6 +52,9 @@ const TONED: usize = 32;
 /// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
 const TALL: f32 = 1.5;
 
+/// A strip of fur is a lock drawn to a point: how wide it is so far along, beside a plain one. Its picture grows solid from afar, and it must still look like hair then.
+fn point(v: f32) -> f32 { mix(0.55, 1., ease(v / 0.16)) * mix(1., 0.16, ease((v - 0.28) / 0.72)) }
+
 /// Hairs that go on one strip.
 struct Lock {
     line: Vec<V3>,
@@ -280,7 +283,12 @@ impl Groom {
                 (2.0 * (s / n.max(1.)).sqrt()).max(least)
             }).collect();
             for _ in 0..2 { for j in 1..steps - 1 { wide[j] = 0.5 * wide[j] + 0.25 * (wide[j - 1] + wide[j + 1]) } }
-            let up = (0..steps).map(|j| { let n = cross(side[j], ways[j]); if dot(n, out(j)) < 0. { mul(n, -1.) } else { n } }).collect();
+            let mut up: Vec<V3> = (0..steps).map(|j| { let n = cross(side[j], ways[j]); if dot(n, out(j)) < 0. { mul(n, -1.) } else { n } }).collect();
+            if self.varied {
+                for (j, w) in wide.iter_mut().enumerate().take(steps) { *w *= point(j as f32 / (steps - 1) as f32) }
+                // Lit as the skin under it is, or every lock is a tile of a roof.
+                for u in up.iter_mut().take(steps) { *u = unit(add(mul(*u, 0.22), mul(out(0), 0.78))) }
+            }
             let streak = own.iter().filter(|i| self.tint(few.which[**i as usize]).streaked()).count() * 2 > own.len();
             let mean = wide.iter().sum::<f32>() / steps as f32;
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
@@ -508,6 +516,10 @@ impl Piece {
         }
         // Layers only one side has are filled up, and what the figure did not have it does not need.
         m.layers.retain(|l| f.mesh.layer(&l.name).is_some());
+        // What a face does, the strips on it do too.
+        let first = f.mesh.positions.len() as u32;
+        let shifts = super::shifts(f, &self.at);
+        for (m, d) in f.morphs.iter_mut().zip(shifts) { m.moves.extend(d.into_iter().enumerate().filter(|d| len(d.1) > 1e-5).map(|(i, d)| (first + i as u32, d))) }
         f.mesh.append(&m);
         f.skin.extend(&self.hang);
     }
@@ -534,7 +546,7 @@ fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 5_000,
-        "fur" => 14_000,
+        "fur" => 24_000,
         "buzz" => 3_000,
         _ if s.curl[0] > 0. && s.long > 20. => 30_000,
         _ if s.long > 20. => 24_000,
@@ -554,7 +566,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let made: Vec<Made> = grooms.par_iter().map(|g| {
         let mut out = Made { lods: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
         let s = &g.style;
-        let p = g.posed(None, g.points());
+        let p = g.posed(None, &[], g.points());
         let scalp = s.is_scalp() && g.cap.is_some();
         // ---- strips
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
@@ -713,7 +725,8 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
         let deep = ((z - low) / (high - low).max(1e-9)).clamp(0., 1.);
         // A hair is finer than the picture is: as wide as it can show, and there as much as it covers.
         let real = 1.9 * s.wide[*k] / mean * w / 2.;
-        let (half, there) = (real.max(0.6), (real / 0.6).clamp(0.6, 1.));
+        let least = if g.varied { 1.0 } else { 0.6 };
+        let (half, there) = (real.max(least), (real / least).clamp(0.6, 1.));
         let steps = s.n * 2;
         let mut was: Option<[f32; 2]> = None;
         for j in 0..=steps {
@@ -725,6 +738,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
             let t = x - m as f32;
             let q = at(&s.at[*k * s.n..(*k + 1) * s.n], end, u);
             let off = dot(sub(q, lerp(l.line[m], l.line[m + 1], t)), lerp(l.side[m], l.side[m + 1], t)) / mix(l.wide[m], l.wide[m + 1], t);
+            let off = if g.varied { off * point(v) } else { off };
             let now = [(0.5 + 0.47 * off) * w, v * h];
             if let Some(a) = was {
                 let (color, glow) = g.look.at(tint, u);

@@ -105,8 +105,8 @@ impl Given {
         if self.figure.grooms.is_empty() {
             return Vec::new();
         }
-        let moves = clip.map(|c| self.figure.moves(&self.pose(Some(c), cell).0));
-        self.figure.grooms.iter().map(|g| (&**g, g.posed(moves.as_deref(), g.points()))).collect()
+        let (moves, face) = clip.map(|c| self.pose(Some(c), cell)).map_or((None, Vec::new()), |(p, face)| (Some(self.figure.moves(&p)), face));
+        self.figure.grooms.iter().map(|g| (&**g, g.posed(moves.as_deref(), &face, g.points()))).collect()
     }
 
     /// Whether it goes about by itself, as a whole.
