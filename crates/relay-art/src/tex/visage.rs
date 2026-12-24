@@ -236,9 +236,13 @@ impl Drawn {
     fn kept(&self) -> Arc<Strokes> {
         static KEPT: Mutex<Vec<(Drawn, Arc<Strokes>)>> = Mutex::new(Vec::new());
         let find = |k: &[(Drawn, Arc<Strokes>)]| k.iter().find(|x| x.0 == *self).map(|x| x.1.clone());
-        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = find(&kept) { return s }
+        let hold = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = find(&hold()) { return s }
+        // Never made with the lock held: they grow on many threads, and one that waits for the others takes up
+        // another piece of the picture meanwhile, which asks for the same lock and would wait for itself.
         let made = Arc::new(self.strokes());
+        let mut kept = hold();
+        if let Some(s) = find(&kept) { return s }
         kept.insert(0, (self.clone(), made.clone()));
         kept.truncate(12);
         made
@@ -246,6 +250,11 @@ impl Drawn {
 }
 
 impl Visage {
+    /// Its strokes made before many threads ask for them at once.
+    pub fn ready(&self) {
+        if let Visage::Drawn(d) = self { d.kept(); }
+    }
+
     pub fn run(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
         out.fill(0.);
         let mut has: [&[f32]; 6] = [&[]; 6];
@@ -385,4 +394,26 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     put(shade([0.30, 0.21, 0.19], lid().step(0.22, 0.42) * lid().step(0.95, 0.55) * upper() * (0.78 - 0.25 * masc)));
     put(shade([0.62, 0.48, 0.45], lid().step(0.80, 0.98) * lid().step(1.35, 1.04) * upper() * 0.42));
     coats
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Many threads that paint the same face at once all get its strokes, and none waits for itself.
+    #[test]
+    fn strokes_are_made_while_many_threads_ask_for_them() {
+        use rayon::prelude::*;
+        let (say, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().expect("a pool");
+            pool.install(|| (0..12).for_each(|seed| {
+                let d = Drawn { what: What::Stubble, much: 0.5, long: 0.5, masc: 1., old: 0., seed: 9000 + seed, cm: 0.01 };
+                let all: Vec<usize> = (0..256).into_par_iter().map(|_| d.kept().all.len()).collect();
+                assert!(all[0] > 0 && all.iter().all(|n| *n == all[0]));
+            }));
+            say.send(()).expect("somebody waits");
+        });
+        done.recv_timeout(std::time::Duration::from_secs(120)).expect("the strokes are made, and not waited for without end");
+    }
 }

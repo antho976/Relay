@@ -141,7 +141,7 @@ pub fn strap(s: &Strap, hide: &mut Skin, metal: &mut Skin, thread: &mut Skin) {
             let kw = s.wide * 0.22;
             hide.hoop(&loop_, w, &[[-t * 0.4, -kw / 2.], [t * 0.4, -kw / 2.], [t * 0.4, kw / 2.], [-t * 0.4, kw / 2.]], Edge::Plain);
             for j in [-1i32, 1, 2] {
-                let i = b as i32 + (h * 0.95 / step) as i32 * -1 + j * (s.wide * 0.62 / step).max(1.) as i32;
+                let i = b as i32 - (h * 0.95 / step) as i32 + j * (s.wide * 0.62 / step).max(1.) as i32;
                 if i <= end as i32 + 1 || i >= n as i32 - 2 { continue }
                 let i = i as usize;
                 let p = lift(i, high(i) + t / 2. - 0.0002);
