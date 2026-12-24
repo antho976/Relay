@@ -283,6 +283,14 @@ fn a_skirt_swings_unless_it_is_told_not_to() {
     assert_eq!(swings("'trousers', on=f)\nf.add(c, 'Wool')"), [false]);
 }
 
+/// Trouser legs that touch are no skirt, and a coat that is open in front goes round both legs all the same.
+#[test]
+fn trousers_and_an_open_coat_are_told_apart() {
+    use relay_art::rig::advice::{how, How};
+    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.add(cloth.wear('trousers', on=f, step=.03), 'Denim')\nf.add(cloth.wear('coat', on=f, step=.03), 'Felt', swing=False)\nf.done()\n");
+    assert_eq!(["Denim", "Felt"].map(|n| how(&f, n)), [How::Cloth, How::Skirt]);
+}
+
 /// The advice has the word that thing takes: a plate has no ease=, and more ease= mends no skirt.
 #[test]
 fn the_advice_is_of_the_thing_it_is_about() {
