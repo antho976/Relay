@@ -339,7 +339,7 @@ impl Film {
         Film { size, light, clear, shade, subject, glow, mean: (sums[0] / n) as f32, top, noise, worst, done, late, ..Film::empty(size[0]) }
     }
 
-    fn empty(wide: usize) -> Film {
+    pub(super) fn empty(wide: usize) -> Film {
         Film {
             size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), dull: Vec::new(), hair: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
             mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3],

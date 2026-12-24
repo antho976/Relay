@@ -32,7 +32,7 @@ pub struct Plant {
 
 /// One blade: a strip that narrows and falls over.
 #[allow(clippy::too_many_arguments)]
-fn blade(l: &mut Leaves, foot: D3, a: f64, lean: f64, high: f64, wide: f64, bow: f64, steps: usize, own: f32) {
+pub fn blade(l: &mut Leaves, foot: D3, a: f64, lean: f64, high: f64, wide: f64, bow: f64, steps: usize, own: f32) {
     let (out, side) = ([a.cos(), a.sin(), 0.], [-a.sin(), a.cos(), 0.]);
     let at = |t: f64| -> D3 { let e = lean * t + bow * t * t; plus(foot, plus(times(out, high * e * 0.75), [0., 0., high * t * (1. - 0.34 * (e / 1.2).powi(2)).max(0.1)])) };
     let mut last: Option<[u32; 2]> = None;
@@ -335,6 +335,7 @@ pub fn plant(s: &Plant, part: u8, level: u8) -> Result<Mesh, String> {
             let (k, l) = ivy(s, &on, level);
             if part == 0 { if k.tris.is_empty() { l.mesh() } else { k.mesh() } } else { l.mesh() }
         }
+        "meadow" => super::meadow::meadow(s, part, level).mesh(),
         "roots" | "stump" => roots(s, level).mesh(),
         "mushroom" => mushroom(s, part, level).mesh(),
         k if super::bed::KINDS.contains(&k) => super::bed::bed(s, part, level),
