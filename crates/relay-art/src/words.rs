@@ -13,6 +13,15 @@ const ALSO: &[(&str, &str)] = &[
     ("difference", "cut"), ("intersect", "keep"), ("material", "texture"), ("paint", "texture"), ("anim", "clip"), ("animation", "clip"), ("animate", "clip"), ("armour", "armor"), ("clothes", "wear"), ("finish", "done"),
 ];
 
+/// What others call the light of a picture.
+const LIGHTS: &[(&str, &str)] = &[("noon", "day"), ("midday", "day"), ("daylight", "day"), ("sun", "day"), ("sunny", "day"), ("morning", "day"), ("dawn", "sunset"), ("dusk", "sunset"), ("evening", "sunset"), ("golden", "sunset"), ("midnight", "night"), ("fire", "forge"), ("candle", "crypt")];
+
+/// There is no light of that name: which one is meant, and all there are.
+pub fn no_light(name: &str, all: &[&str]) -> String {
+    let near = LIGHTS.iter().find(|l| l.0 == name.to_lowercase()).map(|l| l.1).or_else(|| nearest(name, all));
+    format!("no light named {name:?}{}; there are {}", near.map_or(String::new(), |n| format!("; did you mean `{n}`?")), all.join(", ")).replace("?;", "?")
+}
+
 struct Words {
     /// `solid`, `tex`, `cloth`, ..: what each has.
     spaces: BTreeMap<String, Vec<String>>,
