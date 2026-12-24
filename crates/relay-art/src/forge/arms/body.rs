@@ -510,7 +510,7 @@ impl Stem<'_> {
         // A long hold is wound with thicker stuff, as it would be: no more than so many turns.
         let pitch = |usual: f32, most: f32| usual.max((span[1] - span[0]).abs() / most);
         match how {
-            "cord" => { let r = pitch(0.0030, 56.) / 2.; self.wound(o, span, r * 2., thin, &[[0.02, -0.0003], [0.24, r * 1.05], [0.76, r * 1.05], [0.98, -0.0003]], (0., 1.)) }
+            "cord" => { let r = pitch(0.0030, 56.) / 2.; self.wound(o, span, r * 2., thin, &[[0., -0.0002], [0.24, r * 1.05], [0.76, r * 1.05], [1., -0.0002]], (0., 1.)) }
             "wire" => { let r = pitch(0.0021, 64.) / 2.6; self.wound(o, span, r * 2.6, thin, &[[0.0, -0.0002], [0.20, r * 1.1], [0.46, r * 1.2], [0.64, r * 0.4], [0.84, r * 0.9], [1., -0.0002]], (0., 1.)) }
             _ => { let t = 0.0017; self.wound(o, span, 0.0195, per, &[[0., t * 0.2], [0.03, t * 1.05], [0.10, t * 1.35], [0.5, t * 1.12], [0.95, t * 0.95], [1.06, t * 0.4]], (0.7, 1.)) }
         }

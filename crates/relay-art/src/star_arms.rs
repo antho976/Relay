@@ -5,7 +5,7 @@ use crate::forge::arms::{self, Arm, Make, ROOT};
 use crate::forge::Thing;
 use crate::model::Op;
 use crate::ornament::{rank, Design};
-use crate::recipe::{Act, BoneRecipe, ClipRecipe, Ease, KeyAt, NoSpan, Part, Shape, Solid, Spot, Worn};
+use crate::recipe::{Act, BoneRecipe, ClipRecipe, Ease, HoldRecipe, KeyAt, NoSpan, Part, Shape, Solid, Spot, Worn};
 use crate::star_forge::{kit, within};
 use crate::star_tex::{color, MatValue};
 use crate::star_world::KitValue;
@@ -82,10 +82,13 @@ fn etched(design: Design, tone: Rgb, rough: f64) -> Vec<Layer> {
     ]
 }
 
+/// Where on it a place is, in metres, however it is carried (`arms::Make::lies`).
+fn lies(which: &str) -> Field { (Field::mark(which) - Field::Num(0.5)) * f64::from(arms::LIES) }
+
 /// Boards that lie side by side: a dark gap every `wide` across x.
 fn boards(wide: f64) -> Vec<Layer> {
     // How far a place is from the nearest gap, 0 to 1 of half a board.
-    let to = Field::Wave { of: Box::new(Field::Axis(0)), period: wide }.step(0., 0.10);
+    let to = Field::Wave { of: Box::new(lies("lay.u")), period: wide }.step(0., 0.10);
     vec![Layer { color: Some(Paint::One([0.16, 0.13, 0.10])), multiply: true, height: Some(Field::Num(-0.0011)), mask: Some(to.turned()), ..Default::default() }]
 }
 
@@ -93,12 +96,12 @@ fn boards(wide: f64) -> Vec<Layer> {
 fn planks(wide: f64, across: f64) -> Field {
     let tone = |i: i32| f64::from((i * 37 + 1100) % 23) / 22.;
     let n = (across / 2. / wide).ceil() as i32;
-    (-n..=n).fold(Field::Num(tone(-n - 1)), |f, i| { let at = f64::from(i) * wide; f + Field::Axis(0).step(at - 0.002, at + 0.002) * (tone(i) - tone(i - 1)) })
+    (-n..=n).fold(Field::Num(tone(-n - 1)), |f, i| { let at = f64::from(i) * wide; f + lies("lay.u").step(at - 0.002, at + 0.002) * (tone(i) - tone(i - 1)) })
 }
 
 /// Where the second colour of a shield lies: 1 in it. In metres from its middle.
 fn device(field: &str, w: f64, h: f64, mid: f64) -> Option<Field> {
-    let (x, z) = (Field::Axis(0), Field::Axis(2) - Field::Num(mid));
+    let (x, z) = (lies("lay.u"), lies("lay.v") - Field::Num(mid));
     let e = 0.0006;
     let over = |f: Field, at: f64| f.step(at - e, at + e);
     let band = |f: Field, half: f64| over(f.clone(), -half) * over(f, half).turned();
@@ -200,11 +203,11 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             let c = p.color.unwrap_or_else(|| hexed(["#8f887a", "#702a20", "#a9a294"][fine]));
             let shade = |k: f64| c.map(|x| (x * k).min(1.));
             // Barbs side by side, some of them parted; and a goose's or a turkey's bars across, uneven.
-            let out = Field::Axis(0).max(Field::Axis(0) * -1.) + Field::Axis(1).max(Field::Axis(1) * -1.);
-            let lean = Field::Axis(2) + out * 0.55 + Field::noise(Kind::Fbm, 0.010, 5) * 0.0011;
+            let (up, out) = (lies("lay.v"), lies("lay.u"));
+            let lean = up.clone() + out * 0.55 + Field::noise(Kind::Fbm, 0.010, 5) * 0.0011;
             let barb = Field::Wave { of: Box::new(lean.clone()), period: 0.0015 };
             let split = Field::Wave { of: Box::new(lean), period: 0.0165 }.step(0.022, 0.008) * Field::noise(Kind::Fbm, 0.018, 9).step(0.50, 0.58);
-            let bars = Field::Wave { of: Box::new(Field::Axis(2) + Field::noise(Kind::Fbm, 0.016, 7) * 0.030), period: 0.026 };
+            let bars = Field::Wave { of: Box::new(up + Field::noise(Kind::Fbm, 0.016, 7) * 0.030), period: 0.026 };
             vec![
                 Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.02, 3), vec![shade(0.55), shade(0.85), c, shade(1.15)])), rough: Some(Field::Num(0.72)), metal: Some(Field::Num(0.)), ..Default::default() },
                 Layer { color: Some(Paint::One([0.30, 0.25, 0.21])), multiply: true, mask: Some(bars.step(0.50, 0.72) * [0.85, 0.6, 0.35][fine]), ..Default::default() },
@@ -344,6 +347,56 @@ pub fn arms(builder: &mut GlobalsBuilder) {
         let j = joint(&m, &b.string("name", "")?, "moving()")?;
         if !m.has(j.name) { anyhow::bail!("moving(): {:?} is a bone its limb bends on, not a part of its own; there are {}", j.name, own.iter().map(|j| j.name).collect::<Vec<_>>().join(", ")) }
         Ok(heap.alloc(kit(Thing::Arm(Box::new(Arm { piece: Some(j.name.into()), ..a })))))
+    }
+
+    /// Puts a weapon in a Figure's hand: a socket at that hand, the weapon's own grip in the palm, its edge or its point to the front, and the fingers closed on it; a second hand too on what takes two. `hand` "right" or "left", a bow and a shield in the left unless told; `both=False`: one hand alone; `mats` renames its materials.
+    fn hold<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("hold", &["figure", "weapon", "hand", "both", "mats"], 2, &args.items, &kwargs)?;
+        let f = b.get("figure").expect("required");
+        let v = b.get("weapon").expect("required");
+        let (a, xf) = arm_of(v, "hold()")?;
+        if xf != Xf::IDENTITY { anyhow::bail!("hold() takes a weapon as it was made, not moved") }
+        if a.weapon == "arrow" { anyhow::bail!("hold() takes a weapon with a grip: an arrow lies on a bow, forge.bow(arrow=\"bodkin\")") }
+        let m = a.light();
+        let shield = a.weapon == "shield";
+        let left = one_of(&b, "hand", if shield || a.weapon == "bow" { "left" } else { "right" }, &["right", "left"])? == "left";
+        let own = m.points.iter().find(|p| p.name == if shield || a.weapon == "bow" { "grip_l" } else { "grip_r" }).expect("it has a grip");
+        let other = m.points.iter().find(|p| p.name == "grip_l").filter(|p| p.name != own.name);
+        let both = b.bool("both", other.is_some())?;
+        if both && other.is_none() { anyhow::bail!("hold(): {} is held in one hand", a.weapon) }
+        let [hand, second, socket] = if left { ["hand_l", "hand_r", "grip_l"] } else { ["hand_r", "hand_l", "grip_r"] };
+        let names = v.downcast_ref::<KitValue>().expect("it is one").named(&b)?;
+        let parts = v.downcast_ref::<KitValue>().expect("it is one").parts.clone();
+        let strapped = matches!(a.kind.as_str(), "heater" | "kite");
+        if strapped && !left { anyhow::bail!("hold(): the straps of a {} are for a left arm", a.kind) }
+        // A fist's thumb is to the front as a body is made, and its knuckles go down and out: what strikes or shoots to +X goes the way the
+        // knuckles do. A shield lies along the arm, the back of the hand to its boards. A stock lies in the fist.
+        let side = if left { 1. } else { -1. };
+        let turn = match (a.weapon.as_str(), a.kind.as_str()) {
+            // Its boards stand a little off the arm toward the elbow, or the arm would be in them.
+            ("shield", _) => Xf::at_rot([0.; 3], [90., 0., 0.]).then_after(&Xf::at_rot([0.; 3], [0., 0., if strapped { 126. } else { 119. * side }])).then_after(&Xf::at_rot([0.; 3], [0., f64::from(-own.rot[1]), 0.])),
+            ("crossbow", "hunting" | "heavy") => Xf::at_rot([0.; 3], [0., 0., -90.]),
+            _ => Xf::at_rot([0.; 3], [0., 0., -90. + 45. * side]),
+        };
+        let put = turn.then_after(&Xf::at_rot(own.at.map(|x| f64::from(-x)), [0.; 3]));
+        let way = |p: &arms::Point| -> [f64; 3] { let r = Xf::at_rot([0.; 3], p.rot.map(f64::from)); let z = relay_mesh::math::sub(turn.point(r.point([0., 0., 1.])), turn.point(r.point([0.; 3]))); z.map(f64::from) };
+        // What is brought into the palm comes from its own side, and a shield is on the other: it is put where the palm is.
+        let place = if shield { [0.035 * side, -0.077] } else { [0.; 2] };
+        crate::star_figure::on(f, eval, |r, span| {
+            r.bones.push(BoneRecipe { name: socket.into(), at: Spot::On(format!("{hand}+{},0,{}", place[0], place[1])), parent: Some(hand.into()), rot: [0.; 3], socket: true, span: span.clone() });
+            for (i, ((_, shape), mat)) in parts.iter().zip(&names).enumerate() {
+                let part = Part { uv: crate::model::uv_of(shape), shape: shape.clone(), mat: mat.clone(), inside: None, xf: put, grain: 0, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
+                r.parts.push(Worn { part, on: Some(Spot::On(socket.into())), bone: Some(socket.into()), hide: false, swing: None, bend: false, sink: 0., with: i > 0, plumb: None });
+            }
+            let kind = match (a.weapon.as_str(), a.kind.as_str()) { ("crossbow", "hand") => Some(crate::rig::grip::Kind::Pistol), _ => Some(crate::rig::grip::Kind::Power) };
+            // A pistol's grip is found better than told.
+            let (at, axis) = if kind == Some(crate::rig::grip::Kind::Pistol) { (None, None) } else { (Some([0.; 3]), Some(way(own))) };
+            let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
+            r.holds.push(hold(hand, None, at, axis, kind));
+            if let (true, Some(p)) = (both, other) { r.holds.push(hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(way(p)), None)) }
+            Ok(())
+        })?;
+        Ok(f)
     }
 
     /// Puts a weapon on a Figure of its own: a bone for each part that moves, where that turns, sockets for hands and what else has a place, and its clips (a bow's Draw and Loose, a crossbow's Shoot and Wind).

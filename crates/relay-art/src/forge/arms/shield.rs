@@ -57,18 +57,31 @@ fn make(a: &Arm, o: &mut Make) {
     // Boards seen from before, their backs behind.
     let face: &'static str = if steel { "Steel" } else { "Face" };
     let m = a.many(9, 4);
-    let front = |k: f32, i: usize, d: f32| -> V3 { let [x, z] = edge[i % n]; let (x, z) = (x * k, z * k); [x, back(x, z) + d, z] };
-    let ks: Vec<f32> = steps(0.02, 1., m);
+    // Where a fist goes behind a boss the boards are cut away, or no hand could close on the bar.
+    let mid = middle(kind, tall);
+    let hole = if boss > 0.045 && kind != "kite" { boss * 0.93 } else { 0. };
+    let front = |k: f32, i: usize, d: f32| -> V3 {
+        let [x, z] = edge[i % n];
+        let (x, z) = if hole > 0. { let l = x.hypot(z - mid).max(1e-6); (mix(x / l * hole, x, k), mix(mid + (z - mid) / l * hole, z, k)) } else { (x * k, z * k) };
+        [x, back(x, z) + d, z]
+    };
+    let ks: Vec<f32> = steps(if hole > 0. { 0. } else { 0.02 }, 1., m);
     let (x, up) = ([1f32, 0., 0.], [0f32, 0., 1.]);
     for (d, way) in [(0f32, -1f32), (thick, 1.)] {
         let rows: Vec<Vec<V3>> = ks.iter().map(|k| (0..n).map(|i| front(*k, i, d)).collect()).collect();
         let b = o.of(if way > 0. && !steel { "Back" } else { face });
         let ways = [mul(x, -way), up];
         b.patch(&rows, true, Kind::Soft(1), if way < 0. { Lay::Panel(ways[0], ways[1]) } else { Lay::Flat(ways[0], ways[1]) }, &|_| [0., way, 0.]);
-        b.cap(&rows[0], [0., way, 0.], Kind::Soft(1));
+        if hole == 0. { b.cap(&rows[0], [0., way, 0.], Kind::Soft(1)) }
+    }
+    if hole > 0. {
+        let wall: Vec<Vec<V3>> = [0f32, thick].iter().map(|d| (0..n).map(|i| front(0., i, *d)).collect()).collect();
+        o.of(if steel { face } else { "Back" }).patch(&wall, true, Kind::Soft(4), Lay::Strip, &|p| [-p[0], 0., mid - p[2]]);
     }
     let side: Vec<Vec<V3>> = [0f32, thick].iter().map(|d| (0..n).map(|i| front(1., i, *d)).collect()).collect();
     o.of(face).patch(&side, true, Kind::Soft(4), Lay::Strip, &|p| [p[0], 0., p[2]]);
+
+    o.lies.extend(["Face", "Back"].map(|m| (m, [0.; 3], up)));
 
     // ---- its rim: a channel folded over the edge, nailed
     let rim = a.w("rim");
@@ -116,7 +129,6 @@ fn make(a: &Arm, o: &mut Make) {
         } }
     }
     // ---- its boss
-    let mid = middle(kind, tall);
     if boss > 0.005 {
         let y = back(0., mid);
         let r = boss;
@@ -133,6 +145,12 @@ fn make(a: &Arm, o: &mut Make) {
         b.rub = 0.2;
         b.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| [p[0], -0.6 * r, p[2] - mid]);
         b.rub = 0.;
+        if hole > 0. {
+            // Its inside, where the fist is.
+            let m = a.many(8, 4);
+            let rows: Vec<Vec<V3>> = (0..=m).map(|j| { let t = PI / 2. * j as f32 / m as f32; let (q, d) = (if j == m { 0.0004 } else { r * 0.965 * t.cos().max(0.).powf(0.80) }, (high - 0.0020) * t.sin().powf(1.25)); (0..c).map(|i| { let g = i as f32 / c as f32 * TAU; let (x, z) = (q * g.cos(), q * g.sin()); [x, y - d + lift(x, z) * if j == 0 { 1. } else { 0. }, mid + z] }).collect() }).collect();
+            o.of("Iron").patch(&rows, true, Kind::Soft(0), Lay::Strip, &|p| [-p[0], 0.6 * r, mid - p[2]]);
+        }
         let many = if kind == "buckler" { 8 } else { 10 };
         for i in 0..many { let g = (i as f32 + 0.5) / many as f32 * TAU; let q = (r + flange) / 2.; let (x, z) = (q * g.cos(), q * g.sin()); o.of(if fine == 2 { "Steel" } else { trim }).dome([x, y - 0.0026 + lift(x, z), mid + z], [0., -1., 0.], 0.0040, 0.0027, a.many(12, 6)) }
         let tip = y - 0.0042 - high;
@@ -179,7 +197,7 @@ fn make(a: &Arm, o: &mut Make) {
     if boss > 0.005 && kind != "kite" {
         let l = if kind == "round" { wide * 0.36 } else { (boss * 1.9).min(wide * 0.42) };
         let across = kind != "round";
-        let pts: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let s = l * k; let hold = 0.014 * (1. - ease((k.abs() - 0.35) / 0.4)); if across { [s, behind(s, mid) + 0.010 + hold, mid] } else { [0., behind(0., s) + 0.010 + hold, s] } }).collect();
+        let pts: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let s = l * k; let hold = 0.026 * (1. - ease((k.abs() - 0.35) / 0.4)); if across { [s, behind(s, mid) + 0.010 + hold, mid] } else { [0., behind(0., s) + 0.010 + hold, s] } }).collect();
         let g = o.of("Wood");
         g.held = 0.6;
         g.sweep(&pts, if across { up } else { [1., 0., 0.] }, &|k| { let q = (k * 2. - 1.).abs(); let e = ease((q - 0.30) / 0.3); oval(mix(0.0145, 0.0200, e), mix(0.0135, 0.0085, e), mix(1., 0.6, e), a.many(18, 8)) }, Kind::Soft(0), true);
@@ -188,7 +206,7 @@ fn make(a: &Arm, o: &mut Make) {
             // Two battens that keep the boards together.
             for z in [-0.24f32, 0.24] { let w = ((0.5f32 * 0.5 - z * z).max(0.).sqrt() * 0.86) * wide; let l: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let x = w * k; [x, behind(x, z * tall) + 0.004, z * tall] }).collect(); o.of("Wood").sweep(&l, up, &|_| boxed(0.0170, 0.0055, 0.0018), Kind::Angle, true); for k in [-0.85f32, -0.42, 0., 0.42, 0.85] { let x = w * k; o.of("Iron").dome([x, behind(x, z * tall) + 0.0095, z * tall], [0., 1., 0.], 0.0044, 0.0026, a.many(10, 6)) } }
         }
-        o.point("grip_l", ROOT, [0., behind(0., mid) + 0.024, mid], if across { [0., 90., 0.] } else { [0.; 3] });
+        o.point("grip_l", ROOT, [0., behind(0., mid) + 0.036, mid], if across { [0., 90., 0.] } else { [0.; 3] });
     } else {
         let (mut hide, mut brass, mut thread): (Skin, Skin, Skin) = Default::default();
         // The forearm lies level: a wide strap near the elbow, a narrow one in the fist.
