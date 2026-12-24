@@ -57,6 +57,24 @@ fn stuff<'v>(v: Value<'v>, own: Option<Rgb>, seed: u32, heap: Heap<'v>, what: &s
     }
 }
 
+/// A ready cover for a part nobody said anything of, as `tex.cover(name, like)` would make it.
+pub fn plain(r: &mut crate::recipe::Recipe, name: &str, like: &str, span: crate::recipe::Span) {
+    let Some(ready) = cover::ready(like) else { return };
+    let hex = |c: &str| mats::hex(c).expect("a ready colour");
+    starlark::environment::Module::with_temp_heap(|m| {
+        let heap = m.heap();
+        let made = |of: &str, color: Option<&str>, seed: u32| stuff(heap.alloc(of), color.map(hex), seed, heap, "a ready cover").map(|s| s.0);
+        let Ok(base) = made(ready.base.0, ready.base.1, 1) else { return };
+        let mut stuffs = vec![Stuffed { layers: base, word: ready.base.0.into(), coat: Coat { dry: cover::dries(ready.base.0), ..coat(ready.base.2, [0., 1.]) } }];
+        for o in ready.over {
+            let Ok(layers) = made(o.of, o.color, 2) else { return };
+            stuffs.push(Stuffed { layers, word: o.of.into(), coat: Coat { share: o.share, patch: o.patch, low: o.low, bed: o.bed, path: o.path, dry: cover::dries(o.of), ..coat(o.metres, o.up) } });
+        }
+        let [bands, band, streaks, uneven, wear, dirt] = ready.by;
+        cover::settle(r, Cover { name: name.into(), coats: Vec::new(), along: cover::along(like), bands, band, streaks, stain: hex(ready.stain), uneven, wear, dirt, wet: None, rain: None, seed: 1, span }, stuffs, 1024);
+    })
+}
+
 #[starlark_module]
 pub fn covers(builder: &mut GlobalsBuilder) {
     /// What lies on a cover's rock by a rule: how it faces, how high it is, in what share of places.

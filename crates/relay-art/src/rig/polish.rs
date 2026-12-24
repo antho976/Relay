@@ -474,6 +474,20 @@ fn then(f: &Figure, c: &mut Clip, p: &Polish, next: Clip) -> Result<(), String> 
     let steps: Vec<usize> = { let mut v: Vec<usize> = (0..legs.len()).filter(|&k| off[k] > 0.022 && down(&g, k) && down(&there, k)).collect(); v.sort_by(|a, b| off[*b].total_cmp(&off[*a])); v };
     let fade = (p.fade as f32).max(if steps.is_empty() { 0.05 } else { 0.30 + 0.16 * steps.len() as f32 } * size.sqrt()).min(next.length().max(0.05));
     let k = ((fade * c.fps).round() as usize).clamp(1, moves.len() - 1);
+    // A loop on its spot is the game's to go on with: only what leads up to its first moment, and that.
+    let stays = { let (a, z) = (&next.frames[0], &next.frames[next.frames.len() - 1]); tops.iter().chain([&hips]).all(|&t| len(sub(a[t].t, z[t].t)) < 0.01 * size) };
+    let mut next = next;
+    let bound = !(next.roam.borne.is_empty() && next.roam.away.is_empty() && next.roam.grips.is_empty());
+    if p.much <= 0. && next.looped && !c.looped && stays && !bound {
+        let m = next.frames.len() - 1;
+        let pick: Vec<usize> = (0..=k).map(|i| if i == k { 0 } else { (i + m - k % m) % m }).collect();
+        moves = pick.iter().map(|i| moves[*i].clone()).collect();
+        next.frames = pick.iter().map(|i| next.frames[*i].clone()).collect();
+        for x in &mut next.free { x.1 = pick.iter().map(|i| x.1.get(*i).copied().unwrap_or(0.)).collect() }
+        if !next.morphs.is_empty() { next.morphs = pick.iter().map(|i| next.morphs[*i].clone()).collect() }
+        next.events.clear();
+        next.tossed.clear();
+    }
     let frames = &mut moves;
     for (i, pose) in frames.iter_mut().enumerate().take(k + 1) {
         let u = i as f32 / k as f32;

@@ -5,19 +5,20 @@
 
 use super::body::{Bones, Make, Nail};
 use super::build::HumanRecipe;
-use super::field::{Limb, Ring, Shape, What};
+use super::bust::ease;
+use super::field::{Field, Limb, Ring, Shape, What};
 use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit, V3};
 
 /// Each toe from the ball out: its joints and the middle of its end; the big one has a joint fewer.
 const TOES: [[V3; 4]; 5] = [
-    [[-0.0290, -0.0980, 0.0185], [-0.0290, -0.1180, 0.0165], [-0.0284, -0.1365, 0.0142], [-0.0262, -0.1600, 0.0112]],
+    [[-0.0294, -0.0980, 0.0185], [-0.0298, -0.1180, 0.0165], [-0.0292, -0.1365, 0.0142], [-0.0270, -0.1600, 0.0112]],
     [[-0.0070, -0.1000, 0.0182], [-0.0078, -0.1290, 0.0196], [-0.0078, -0.1490, 0.0136], [-0.0072, -0.1600, 0.0086]],
     [[0.0096, -0.0940, 0.0168], [0.0092, -0.1200, 0.0182], [0.0088, -0.1385, 0.0126], [0.0084, -0.1490, 0.0082]],
     [[0.0246, -0.0840, 0.0154], [0.0254, -0.1080, 0.0168], [0.0244, -0.1250, 0.0118], [0.0232, -0.1345, 0.0079]],
     [[0.0384, -0.0700, 0.0140], [0.0402, -0.0920, 0.0150], [0.0384, -0.1070, 0.0108], [0.0362, -0.1150, 0.0076]],
 ];
 /// Half as wide as each is, at those places.
-const WIDE: [[f32; 4]; 5] = [[0.0142, 0.0134, 0.0142, 0.0136], [0.0096, 0.0090, 0.0087, 0.0084], [0.0092, 0.0088, 0.0085, 0.0082], [0.0088, 0.0084, 0.0082, 0.0080], [0.0090, 0.0082, 0.0080, 0.0077]];
+const WIDE: [[f32; 4]; 5] = [[0.0142, 0.0127, 0.0146, 0.0136], [0.0094, 0.0091, 0.0081, 0.0087], [0.0090, 0.0089, 0.0079, 0.0085], [0.0087, 0.0085, 0.0077, 0.0083], [0.0090, 0.0084, 0.0077, 0.0081]];
 
 pub struct Frame {
     ankle: V3,
@@ -50,7 +51,7 @@ pub fn nails(h: &HumanRecipe, b: &Bones) -> Vec<Nail> {
         let way = unit(sub(t[3], t[2]));
         let up = [0., 0., 1.];
         let up = unit(sub(up, mul(way, dot(up, way))));
-        let (share, wide, long) = if i == 0 { (0.62, 0.0088, 0.0076) } else { (0.52, [0., 0.0047, 0.0045, 0.0043, 0.0040][i], [0., 0.0043, 0.0040, 0.0037, 0.0032][i]) };
+        let (share, wide, long) = if i == 0 { (0.66, 0.0091, 0.0078) } else { (0.62, [0., 0.0051, 0.0048, 0.0045, 0.0041][i], [0., 0.0040, 0.0036, 0.0033, 0.0028][i]) };
         Nail { at: f.at(lerp(t[2], t[3], share)), way, up, wide: wide * f.k, long: long * f.k }
     }).collect()
 }
@@ -66,25 +67,44 @@ pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
     let soft = 1. + 0.04 * fat.max(-0.5) + 0.05 * h.young();
     // The heel: a round pad that stands out behind the leg, and the tendon down into it.
     m.egg(at(0.001, 0.0520, 0.0310), v(0.0315, 0.0375, 0.0320), [0.; 3], 0.024 * k, true);
-    m.egg(at(0.001, 0.0480, 0.0120), v(0.0280, 0.0310, 0.0135), [0.; 3], 0.012 * k, true);
+    m.egg(at(0.001, 0.0480, 0.0120), v(0.0280, 0.0310, 0.0135), [0.; 3], 0.022 * k, true);
     m.bar(at(0.001, 0.0400, 0.2050), at(0.001, 0.0600, 0.1050), 0.0100 * k, 0.0085 * k, 0.020 * k, true);
     m.bar(at(0.001, 0.0600, 0.1050), at(0.001, 0.0740, 0.0500), 0.0085 * k, 0.0110 * k, 0.017 * k, true);
-    // The bones of the middle in three rows from the ankle to the ball, highest on the inner side.
-    let row = |m: &mut Make, p: &[(V3, f32)], melt: f32| for w in p.windows(2) { m.bar(f.at(w[0].0), f.at(w[1].0), w[0].1 * k * soft, w[1].1 * k * soft, melt * k, true) };
-    row(m, &[([-0.0040, 0.0260, 0.0600], 0.0290), ([-0.0130, -0.0180, 0.0500], 0.0245), ([-0.0220, -0.0600, 0.0330], 0.0195), ([-0.0280, -0.0960, 0.0195], 0.0160)], 0.018);
-    row(m, &[([0.0030, 0.0260, 0.0560], 0.0290), ([0.0030, -0.0180, 0.0450], 0.0235), ([0.0010, -0.0600, 0.0300], 0.0180), ([0.0005, -0.0960, 0.0180], 0.0140)], 0.018);
-    row(m, &[([0.0110, 0.0300, 0.0400], 0.0270), ([0.0190, -0.0150, 0.0300], 0.0205), ([0.0270, -0.0520, 0.0205], 0.0160), ([0.0350, -0.0740, 0.0155], 0.0130)], 0.018);
-    // What it stands on: the outer edge and the pads of the ball.
-    m.bar(at(0.0150, 0.0400, 0.0140), at(0.0360, -0.0600, 0.0120), 0.0150 * k, 0.0130 * k, 0.012 * k, true);
-    m.egg(at(-0.0265, -0.0930, 0.0135), v(0.0205, 0.0240, 0.0140), [0.; 3], 0.012 * k, true);
-    m.egg(at(0.0040, -0.0900, 0.0115), v(0.0260, 0.0200, 0.0120), [0.; 3], 0.012 * k, true);
-    m.egg(at(0.0320, -0.0700, 0.0115), v(0.0175, 0.0220, 0.0120), [0.; 3], 0.012 * k, true);
+    // Its middle in three columns from the heel to the ball, each one smooth outline: the inner one, highest and hollow under
+    // it, runs into the great toe; the outer one lies low along the ground. By place: y, how far it reaches out and in, up and down.
+    let mut column = |rows: &[[f32; 5]], ends: [f32; 2], melt: f32| {
+        let rings: Vec<Ring> = rows.iter().map(|[y, x0, x1, z0, z1]| {
+            // Its widest is nearer the ground than its top.
+            let (x, z) = ((x0 + x1) / 2., z0 + (z1 - z0) * 0.42);
+            Ring { at: (rows[0][0] - y) * k, r: [(x1 - x) * k * soft, (x - x0) * k * soft, (z1 - z) * k, (z - z0) * k], off: [x * k, z * k], square: 2.15 }
+        }).collect();
+        m.put(Shape::Limb(Box::new(Limb::new(at(0., rows[0][0], 0.), [0., -1., 0.], [1., 0., 0.], &rings, ends.map(|e| e * k)))), What::Join(melt * k), true);
+    };
+    column(&[[0.0420, -0.0270, 0.0160, 0.0100, 0.0820], [0.0100, -0.0272, 0.0160, 0.0165, 0.0800], [-0.0200, -0.0290, 0.0120, 0.0165, 0.0695], [-0.0480, -0.0345, 0.0040, 0.0105, 0.0535], [-0.0750, -0.0425, -0.0030, 0.0020, 0.0405], [-0.0980, -0.0452, -0.0070, 0.0012, 0.0315], [-0.1180, -0.0432, -0.0140, 0.0020, 0.0272]], [0.012, 0.012], 0.018);
+    column(&[[0.0420, -0.0140, 0.0200, 0.0080, 0.0800], [0.0100, -0.0130, 0.0190, 0.0110, 0.0770], [-0.0200, -0.0140, 0.0200, 0.0100, 0.0655], [-0.0480, -0.0145, 0.0210, 0.0060, 0.0505], [-0.0750, -0.0140, 0.0215, 0.0020, 0.0380], [-0.0980, -0.0130, 0.0200, 0.0015, 0.0285], [-0.1120, -0.0110, 0.0150, 0.0025, 0.0235]], [0.012, 0.012], 0.018);
+    column(&[[0.0480, -0.0060, 0.0290, 0.0020, 0.0560], [0.0150, -0.0040, 0.0335, 0.0010, 0.0510], [-0.0150, 0.0000, 0.0380, 0.0008, 0.0420], [-0.0450, 0.0060, 0.0432, 0.0010, 0.0320], [-0.0680, 0.0110, 0.0470, 0.0015, 0.0262], [-0.0840, 0.0150, 0.0460, 0.0025, 0.0212]], [0.014, 0.014], 0.016);
+    // The shin comes down into it in one hollow line, over the tendon that lifts the foot.
+    m.bar(at(-0.0010, 0.0170, 0.1500), at(-0.0060, 0.0060, 0.0930), 0.0190 * k * soft, 0.0205 * k * soft, 0.026 * k, true);
+    m.bar(at(-0.0060, 0.0060, 0.0930), at(-0.0100, -0.0180, 0.0560), 0.0205 * k * soft, 0.0190 * k * soft, 0.030 * k, true);
+    // The pads of the ball it stands on.
+    m.egg(at(-0.0262, -0.0920, 0.0135), v(0.0190, 0.0260, 0.0138), [0.; 3], 0.014 * k, true);
+    m.egg(at(0.0040, -0.0900, 0.0115), v(0.0260, 0.0200, 0.0115), [0.; 3], 0.014 * k, true);
+    m.egg(at(0.0305, -0.0700, 0.0115), v(0.0165, 0.0260, 0.0115), [0.; 3], 0.014 * k, true);
+    // The flesh between the toes' roots, which lets go of them half way to their first joint; and lower down between them as far as
+    // their ends: they lie against each other, and what parts them is a groove, not a slot.
+    for (i, w) in TOES.windows(2).enumerate() {
+        let (far, low) = if i == 0 { (0.40, 0.0112) } else { (0.62, 0.0086) };
+        let mid = |j: usize, t: f32, down: f32| { let p = lerp(lerp(w[0][j], w[0][j + 1], t), lerp(w[1][j], w[1][j + 1], t), 0.5); f.at([p[0], p[1], p[2] - down]) };
+        m.bar(mid(0, -0.25, 0.0030), mid(0, far, 0.0040), 0.0118 * k, 0.0072 * k, 0.010 * k, true);
+        m.bar(mid(0, far, low), mid(1, 0.7, low), 0.0056 * k, 0.0046 * k, 0.004 * k, true);
+        m.bar(mid(1, 0.7, low), mid(2, 0.25, low - 0.0020), 0.0046 * k, 0.0034 * k, 0.003 * k, true);
+    }
     // ---- the toes: each swells at its joint and ends in a pad
     for (i, (t, w)) in TOES.iter().zip(&WIDE).enumerate() {
         let big = i == 0;
         let p = t.map(|p| f.at(p));
         // How thick against how wide, above its line and under it.
-        let tall: [[f32; 2]; 4] = if big { [[0.90, 0.95], [0.86, 0.95], [0.80, 0.92], [0.62, 0.86]] } else { [[0.95, 0.95], [0.98, 0.95], [0.86, 0.98], [0.74, 1.02]] };
+        let tall: [[f32; 2]; 4] = if big { [[0.92, 0.95], [0.99, 1.00], [0.80, 0.92], [0.54, 0.86]] } else { [[1.00, 0.95], [1.02, 0.95], [0.92, 1.02], [0.62, 1.00]] };
         for n in 0..3 {
             let way = unit(sub(p[n + 1], p[n]));
             let l = len(sub(p[n + 1], p[n]));
@@ -95,26 +115,39 @@ pub fn foot(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
             if !last { rings.push(Ring { r: std::array::from_fn(|j| (ring(0., n, 0.5).r[j] + ring(0., n + 1, 0.5).r[j]) * if big { 0.97 } else { 0.93 }), ..ring(0.5, n, 1.) }) }
             rings.extend(if last { [ring(0.70, n + 1, 1.), ring(0.95, n + 1, 0.98)] } else { [ring(0.92, n + 1, 1.), ring(1.10, n + 1, 1.)] });
             let end = if last { w[3] * if big { 0.80 } else { 0.92 } * k } else { 0.006 * k };
-            m.put(Shape::Limb(Box::new(Limb::new(p[n], way, up, &rings, [0.006 * k, end]))), What::Join(if n == 0 { 0.009 } else { 0.0016 } * k), true);
+            m.put(Shape::Limb(Box::new(Limb::new(p[n], way, up, &rings, [0.006 * k, end]))), What::Join(if n > 0 { 0.0016 } else if big { 0.012 } else { 0.010 } * k), true);
         }
         if !big {
             // Skin gathered on the bent joint.
             m.raise(add(p[1], [0., 0., 0.0072 * k]), v(0.0078, 0.0085, 0.0065), [0.; 3], (0.0004 + 0.0009 * bony) * k, true);
         }
-        // Its cord, down from the ankle through the knuckle.
-        let top = |y: f32, x: f32, z: f32| at(x, y, z);
-        let (a, z) = (top(-0.018, -0.006 + 0.0035 * i as f32, 0.0755 - 0.0025 * i as f32), add(p[0], [0., 0.004 * k, w[0] * tall[0][0] * k]));
-        let mid = add(lerp(a, z, 0.5), [0., 0., 0.003 * k]);
-        m.ridge(&[a, mid, z], 0.0062 * k, (0.0006 + if big { 0.0036 } else { 0.0026 } * bony) * k, true);
+    }
+    // The cords that lift the toes, from the middle of the ankle through the knuckles, on the skin as it is so far.
+    let so_far = Field::new(m.pieces.clone());
+    let on = |x: f32, y: f32| -> V3 {
+        let (mut lo, mut hi) = (0.012f32, 0.078f32);
+        for _ in 0..14 { let z = (lo + hi) / 2.; if so_far.at(at(x, y, z)) < 0. { lo = z } else { hi = z } }
+        at(x, y, lo)
+    };
+    for (i, t) in TOES.iter().enumerate().take(4) {
+        let from = [-0.0130 + 0.0068 * i as f32, -0.0260 + 0.0025 * i as f32];
+        let to = [t[0][0], t[0][1] - 0.012];
+        let line: Vec<V3> = (0..=9).map(|n| n as f32 / 9.).map(|t| on(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t)).collect();
+        // They come up out of the ankle, where they lie side by side in one sheath.
+        for (n, w) in line.windows(2).enumerate() {
+            let t = (n as f32 + 0.5) / 9.;
+            let up = ease((t - 0.02) / 0.34) * (1. - 0.45 * ease((t - 0.72) / 0.28));
+            m.ridge(w, if i == 0 { 0.0072 } else { 0.0062 } * k, (0.0003 + [0.0034, 0.0022, 0.0018, 0.0014][i] * bony * (0.7 + 0.3 * h.masc as f32)) * up * k, true);
+        }
     }
     // The hollow of the arch, the bone at its top, and the one half way down the outer edge.
     m.raise(at(-0.0300, -0.0120, 0.0100), v(0.024, 0.050, 0.022), [0.; 3], -0.0065 * (1. - 0.25 * fat.max(0.)) * k, true);
     m.raise(at(-0.0330, -0.0030, 0.0400), v(0.012, 0.016, 0.013), [0.; 3], 0.0022 * bony * k, true);
     m.raise(at(0.0400, -0.0080, 0.0200), v(0.011, 0.015, 0.012), [0.; 3], 0.0020 * bony * k, true);
-    m.raise(at(-0.0430, -0.0960, 0.0190), v(0.012, 0.017, 0.014), [0.; 3], 0.0022 * bony * k, true);
+    m.raise(at(-0.0430, -0.0940, 0.0190), v(0.012, 0.026, 0.016), [0.; 3], 0.0015 * bony * k, true);
     // The ankle's two bones, the inner higher and further forward, with hollows behind them.
-    m.raise(at(-0.0310, 0.0230, 0.0960), v(0.021, 0.022, 0.027), [0.; 3], (0.0046 + 0.0032 * bony) * k, true);
-    m.raise(at(0.0320, 0.0350, 0.0790), v(0.021, 0.021, 0.027), [0.; 3], (0.0048 + 0.0034 * bony) * k, true);
+    m.raise(at(-0.0310, 0.0200, 0.0850), v(0.021, 0.022, 0.026), [0.; 3], (0.0046 + 0.0032 * bony) * k, true);
+    m.raise(at(0.0320, 0.0320, 0.0715), v(0.021, 0.020, 0.026), [0.; 3], (0.0048 + 0.0034 * bony) * k, true);
     for (x, y, z) in [(-0.024, 0.0550, 0.0900), (0.024, 0.0590, 0.0850)] {
         m.raise(at(x, y, z), v(0.019, 0.017, 0.040), [0.; 3], -(0.0036 + 0.0022 * bony) * k, true);
     }

@@ -26,6 +26,14 @@ fn shape(kind: &str) -> [f32; 4] {
     let want = relay_art::rig::human::build::HumanRecipe::of(kind).unwrap().height as f32;
     assert!((tall / want - 1.).abs() < 0.03, "{kind} is {tall} m tall, not {want}");
     assert!(f.mesh.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min).abs() < 0.01 * want, "{kind} does not stand on the floor");
+    // Its soles are whole: no edge of them has a face on one side only.
+    // A place that is there twice, for its picture's sake, is one.
+    let mut one: std::collections::HashMap<[u32; 3], u32> = Default::default();
+    let one: Vec<u32> = f.mesh.positions.iter().enumerate().map(|(v, p)| *one.entry(p.map(f32::to_bits)).or_insert(v as u32)).collect();
+    let mut edges: std::collections::BTreeMap<[u32; 2], i32> = Default::default();
+    for t in f.mesh.tris().map(|t| t.map(|v| one[v as usize])) { for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); *edges.entry([a.min(b), a.max(b)]).or_default() += if a < b { 1 } else { -1 } } }
+    let open = edges.iter().filter(|(e, n)| **n != 0 && e.iter().all(|v| f.mesh.positions[*v as usize][2] < 0.05 * tall)).count();
+    assert_eq!(open, 0, "{kind} has holes in its soles");
     // Where the neck's two rims miss each other, triangles span the throat.
     let far = [of(&f, "Skin"), of(&f, "Head")].iter().flat_map(|p| p.chunks(3).flat_map(|t| (0..3).map(|k| len(sub(t[k], t[(k + 1) % 3]))).collect::<Vec<_>>()).collect::<Vec<_>>()).fold(0f32, f32::max);
     assert!(far < 0.05 * tall, "{kind}: a spur {far} m long");
@@ -77,4 +85,85 @@ fn they_move_and_are_painted() {
         let bad: Vec<String> = relay_art::rig::check::check(&f).into_iter().filter(|x| x.severity == relay_art::check::Severity::Error).map(|x| x.message).collect();
         assert!(bad.is_empty(), "{kind}: {bad:?}");
     }
+}
+
+/// An orc stands with no neck to be seen from the side, and great hands hang half closed.
+#[test]
+fn an_orc_has_a_build_of_its_own() {
+    let one = |kind: &str| made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=14000)\nf.clip('Idle').idle()\n"));
+    let (man, orc) = (one("human"), one("orc"));
+    // At the height of the chin: how wide what is behind the jaw is, beside the jaw.
+    let nape = |f: &Figure| -> f32 {
+        let (head, eye) = (of(f, "Head"), of(f, "Eye"));
+        let e = eye.iter().fold([0f32; 3], |a, p| [a[0].max(p[0]), a[1].min(p[1]), a[2].max(p[2])]);
+        let chin = head.iter().filter(|p| p[1] < e[1] + 0.02).map(|p| p[2]).fold(f32::MAX, f32::min);
+        let h = 0.3 * (e[2] - chin);
+        let wide = |all: &[V3], back: bool| all.iter().filter(|p| (p[2] - chin - 0.3 * h).abs() < h && (p[1] > e[1] + 0.45 * (e[2] - chin)) == back).map(|p| p[0]).fold(0f32, f32::max);
+        let all: Vec<V3> = head.iter().chain(&of(f, "Skin")).copied().collect();
+        wide(&all, true) / wide(&head, false)
+    };
+    let (a, b) = (nape(&man), nape(&orc));
+    println!("nape beside jaw: a man {a:.2}, an orc {b:.2}");
+    assert!(b > 1.15 * a, "a man's nape {a} of his jaw, an orc's {b}");
+    // How far a finger's end turns from the way of its first bone.
+    let bent = |f: &Figure| -> f32 {
+        let g = globals(&f.joints, &f.clips[0].frames[0]);
+        let at = |n: &str| g[f.joint(n).unwrap()].t;
+        let (a, b) = (sub(at("middle_02_l"), at("middle_01_l")), sub(at("middle_03_l"), at("middle_02_l")));
+        (relay_mesh::math::dot(a, b) / (len(a) * len(b))).clamp(-1., 1.).acos().to_degrees()
+    };
+    let (a, b) = (bent(&man), bent(&orc));
+    assert!(b > a + 12., "a man's finger is bent {a} degrees, an orc's {b}");
+}
+
+/// A great mouth has gums over and under its teeth, and a tongue that fills it.
+#[test]
+fn a_maw_is_no_dark_hole() {
+    use relay_art::rig::human::{build::HumanRecipe, face, head};
+    let f = face(&HumanRecipe::of("troll").unwrap()).unwrap();
+    let ((up, low, tongue), (over, under)) = (head::teeth(&f, 1., true), head::gums(&f, 1.));
+    let far = |s: &relay_art::rig::human::skin::Skin, k: usize, by: f32| s.at.iter().map(|p| p[k] * by).fold(f32::MIN, f32::max) * by;
+    assert!(far(&over, 2, 1.) > far(&up, 2, 1.) && far(&under, 2, -1.) < far(&low, 2, -1.), "gums past the teeth's roots");
+    assert!(far(&over, 1, -1.) < far(&up, 1, -1.) + 0.3 * f.cm, "and as far ahead");
+    assert!(far(&tongue, 0, 1.) > 0.5 * f.mouth[0][0], "a tongue {} wide in a mouth of {}", far(&tongue, 0, 1.), f.mouth[0][0]);
+}
+
+/// A jaw that comes down on a neck as short as theirs finds room for the skin between them: none of it is left the wrong way up.
+#[test]
+fn a_jaw_comes_down_without_turning_skin_over() {
+    use relay_mesh::math::{add, cross, dot, mul};
+    for kind in ["orc", "troll", "ogre"] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=14000)\nf.face('jaw_open')\n"));
+        let mut by = vec![[0f32; 3]; f.mesh.positions.len()];
+        f.morphs[0].moves.iter().for_each(|(v, d)| by[*v as usize] = *d);
+        let skin: Vec<bool> = f.mats.iter().map(|m| matches!(m.as_str(), "Head" | "Skin")).collect();
+        let face = |t: [u32; 3], w: f32| { let [a, b, c] = t.map(|v| add(f.mesh.positions[v as usize], mul(by[v as usize], w))); cross(sub(b, a), sub(c, a)) };
+        for w in [0.5, 0.8, 1.] {
+            // Threads thinner than a millimetre, by the mouth's corner, are seen by nobody.
+            let thin = |t: [u32; 3]| { let p = t.map(|v| f.mesh.positions[v as usize]); len(face(t, 0.)) / (0..3).map(|k| len(sub(p[k], p[(k + 1) % 3]))).fold(1e-9, f32::max) < 0.001 };
+            let over = f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).filter(|(t, m)| skin[**m as usize] && !thin(*t) && dot(face(*t, 0.), face(*t, w)) < 0.).count();
+            assert!(over <= 2, "{kind}: {over} faces turned over with its jaw {w} open");
+        }
+        assert!(by.iter().map(|d| -d[2]).fold(0f32, f32::max) > 0.012 * at(&f, "head")[2], "{kind}'s jaw hardly moves");
+    }
+}
+
+/// A sheet whose middle row is pushed past the next one, and one it leaves alone.
+#[test]
+fn no_row_stays_turned_over() {
+    use relay_art::rig::human::unfold::unfold;
+    use relay_mesh::math::{add, cross};
+    let n = 12u32;
+    let at: Vec<V3> = (0..n * n).map(|i| [(i % n) as f32, (i / n) as f32, 0.]).collect();
+    let tris: Vec<[u32; 3]> = (0..(n - 1) * (n - 1)).flat_map(|i| { let a = i / (n - 1) * n + i % (n - 1); [[a, a + 1, a + n], [a + 1, a + n + 1, a + n]] }).collect();
+    let push = |far: f32| -> Vec<V3> { at.iter().map(|p| if p[1] == 6. { [0., far, 0.] } else { [0.; 3] }).collect() };
+    let turned = |by: &[V3]| tris.iter().filter(|t| { let [a, b, c] = t.map(|v| add(at[v as usize], by[v as usize])); cross(sub(b, a), sub(c, a))[2] <= 0. }).count();
+    let mut far = push(1.6);
+    assert!(turned(&far) > 10);
+    unfold(&at, &tris, |_| true, &mut far);
+    assert_eq!(turned(&far), 0);
+    assert!(far.iter().any(|d| d[1] > 0.2), "it still moves");
+    let mut near = push(0.5);
+    unfold(&at, &tris, |_| true, &mut near);
+    assert_eq!(near, push(0.5));
 }

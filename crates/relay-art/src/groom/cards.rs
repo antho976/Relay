@@ -51,8 +51,10 @@ pub struct Cards {
 /// Different pictures of a lock; and of fur that is not all of one colour.
 const TILES: usize = 21;
 const TONED: usize = 32;
+/// Pictures of a coat's strips for each number of rows of locks on them.
+const PLAITED: usize = 14;
 /// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
-const TALL: f32 = 2.8;
+const TALL: f32 = 2.4;
 
 /// How wide a strip of fur is so far along, beside a plain one.
 fn point(v: f32) -> f32 { mix(0.80, 1.1, ease(v / 0.12)) * mix(1., 0.80, ease((v - 0.5) / 0.5)) }
@@ -82,7 +84,10 @@ struct Lock {
     /// Up to what share of a guide's length it goes.
     end: f32,
     streak: bool,
+    /// How much of its width its hairs would cover side by side, but for how thick a usual one is.
     dense: f32,
+    /// How much of it grows on the edge of the scalp, 0 to 1.
+    edge: f32,
     /// The small lock in the middle of it.
     mid: u32,
     /// The colour of its hairs, where each has its own.
@@ -140,7 +145,7 @@ fn curve(s: &[V3], end: f32, u: f32) -> V3 {
 
 fn flat(v: V3, n: V3) -> V3 { sub(v, mul(n, dot(v, n))) }
 
-fn round_all(v: &mut [V3]) {
+pub(super) fn round_all(v: &mut [V3]) {
     for _ in 0..2 { super::comb::smooth(v, 1) }
 }
 
@@ -388,6 +393,19 @@ impl Groom {
             // A few hairs that cross and part again would make beads on a string: they do that on the picture.
             if kind == Of::Loose { let all = (wide.iter().map(|w| w * w).sum::<f32>() / steps as f32).sqrt(); wide.fill(all) }
             if self.baked() { wide.iter_mut().for_each(|w| *w *= 1.2) }
+            // On the edge of the scalp hair is thin and fine: there a strip begins as a few hairs together, with skin beside them, and
+            // is as wide as it gets a little farther on. All as wide as they are from the first, they are the brim of a wig.
+            let fine = own.iter().map(|i| self.roots[few.which[*i as usize] as usize].wide).sum::<f32>() / own.len() as f32;
+            let edge = if self.style.is_scalp() && kind != Of::Loose { 1. - ease((fine - 0.62) / 0.3) } else { 0. };
+            // What fills up under the others is not there yet at all: through so few hairs one is to see the skin.
+            let (edge, first, far) = if kind == Of::Under { ((3. * edge).min(1.), 0.03, 2.4) } else { (edge, 0.5, 1.8) };
+            if edge > 0. {
+                let mut gone = 0.;
+                for j in 0..steps {
+                    if j > 0 { gone += len(sub(line[j], line[j - 1])) }
+                    wide[j] *= mix(1., mix(first, 1., ease(gone / (far * self.cm))), edge);
+                }
+            }
             let mut up: Vec<V3> = (0..steps).map(|j| { let n = cross(side[j], ways[j]); if dot(n, out(j)) < 0. { mul(n, -1.) } else { n } }).collect();
             if self.varied {
                 for (j, w) in wide.iter_mut().enumerate().take(steps) { *w *= point(j as f32 / (steps - 1) as f32) }
@@ -423,7 +441,7 @@ impl Groom {
             let streak = own.iter().filter(|i| self.tint(few.which[**i as usize]).streaked()).count() * 2 > own.len();
             let mean = wide.iter().sum::<f32>() / wide.len() as f32;
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
-            Lock { line, side, up, out: round, lead, wide, end, streak, tone, of: kind, dense: count[k] as f32 / mean, mid: mid[k].0 }
+            Lock { line, side, up, out: round, lead, wide, end, streak, tone, of: kind, dense: count[k] as f32 * fine / mean, edge, mid: mid[k].0 }
         }).collect()
     }
 
@@ -593,6 +611,35 @@ impl Piece {
         }
     }
 
+    /// A strip of a coat, each of its points going with the strand it follows there.
+    fn laid(&mut self, g: &Groom, s: &super::lay::Strip, spot: &Spot, flip: bool) {
+        let (n, from) = (s.line.len(), self.at.len() as u32);
+        for j in 0..n {
+            let (lock, u) = s.of[j];
+            let r = &g.locks[1][lock as usize];
+            let hang = g.hold(r, u);
+            for side in [-1f32, 1.] {
+                let p = add(s.line[j], mul(s.side[j], side * s.wide[j]));
+                // One that lies along the edge of a foot goes no lower than the floor the beast stands on.
+                self.at.push([p[0], p[1], p[2].max(0.08 * g.cm)]);
+                self.up.push(unit(add(s.up[j], mul(s.side[j], 0.35 * side))));
+                self.side.push(if flip { mul(s.side[j], -1.) } else { s.side[j] });
+                self.uv.push(spot.uv(if (side < 0.) != flip { 0. } else { 1. }, j as f32 / (n - 1) as f32));
+                self.hang.push(hang);
+            }
+            for (m, d) in &g.stir {
+                for p in from + j as u32 * 2..from + j as u32 * 2 + 2 {
+                    let by = r.by.iter().zip(r.w).fold([0.; 3], |a, (g, w)| add(a, mul(d[*g as usize].by(r.at, self.at[p as usize]), w)));
+                    if by != [0.; 3] { self.stir.push((*m, p, by)) }
+                }
+            }
+        }
+        for j in 0..n as u32 - 1 {
+            let (a, k) = (from + j * 2, j as usize);
+            if dot(cross(s.side[k], sub(s.line[k + 1], s.line[k])), s.up[k]) > 0. { self.quad(a, a + 1, a + 3, a + 2) } else { self.quad(a, a + 2, a + 3, a + 1) }
+        }
+    }
+
     fn tube(&mut self, g: &Groom, r: &Rope, spot: &Spot, off: f32, most: usize) {
         let n = r.line.len();
         let sides = r.round[0].len();
@@ -705,7 +752,7 @@ fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 8_000,
-        "fur" => 30_000,
+        "fur" => 50_000,
         "buzz" => 3_000,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 60_000,
         _ if s.long > 20. => 48_000,
@@ -721,15 +768,29 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
     let tall: Vec<Option<Groom>> = grooms.iter().map(|g| g.varied.then(|| g.tall(TALL))).collect();
     let grooms: Vec<&Groom> = grooms.iter().zip(&tall).map(|(g, t)| t.as_ref().unwrap_or(g)).collect();
-    struct Made { lods: Vec<Vec<Lock>>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, sets: Vec<Set>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
+    struct Made { lods: Vec<Vec<Lock>>, coat: Vec<Vec<super::lay::Strip>>, rows: Vec<(u32, usize, usize)>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, sets: Vec<Set>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
     let made: Vec<Made> = grooms.par_iter().map(|g| {
-        let mut out = Made { lods: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), sets: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
+        let mut out = Made { lods: Vec::new(), coat: Vec::new(), rows: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), sets: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
         let s = &g.style;
         let p = g.posed(None, g.points());
         let scalp = s.is_scalp() && g.cap.is_some();
         // ---- strips
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
-        if strips {
+        if strips && g.varied && g.kind == "fur" {
+            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            out.coat = shares.iter().map(|x| super::lay::strips(g, &p, (all * x) as usize)).collect();
+            // ---- pictures of them: for each number of rows some of every tone
+            let mut picked: Vec<usize> = Vec::new();
+            for rows in 1..=super::lay::ROWS {
+                let of: Vec<(usize, V3)> = out.coat[0].iter().enumerate().filter(|(_, s)| s.rows == rows).map(|(i, s)| (i, s.tone)).collect();
+                if of.is_empty() { continue }
+                let some = by_tone(&of, PLAITED.min(of.len()));
+                out.rows.push((rows, picked.len(), some.len()));
+                picked.extend(some);
+            }
+            out.tones = picked.iter().map(|k| out.coat[0][*k].tone).collect();
+            out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
+        } else if strips {
             let segs = (s.long / 3.2 + 8. * g.turns() + 3. * g.waves()).clamp(if g.varied { 3. } else { 2. }, 60.);
             let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2 as f64, 40), (Of::Loose, 0.35 as f64, 10), (Of::Short, 0.5 as f64, 14)] } else { vec![(Of::Mass, 1., 26)] };
             // They share what triangles there are; a short one takes few.
@@ -762,7 +823,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                 let size = if scalp { (128, if s.long > 14. { 1024 } else { 512 }) } else if g.varied || matches!(g.kind.as_str(), "beard" | "moustache" | "goatee") { (128, 256) } else if s.long > 1.2 { (64, 256) } else { (64, 128) };
                 let locks = &made[0];
                 if !locks.is_empty() {
-                    let tiles = if kind != Of::Mass { 3 } else if scalp { TILES - if g.roped() { 4 } else { 0 } } else if !g.tones.is_empty() { TONED } else { 8 }.min(locks.len());
+                    let tiles = if kind == Of::Short { 8 } else if kind != Of::Mass { 3 } else if scalp { TILES - if g.roped() { 4 } else { 0 } } else if !g.tones.is_empty() { TONED } else { 8 }.min(locks.len());
                     let toned = !g.tones.is_empty() && kind == Of::Mass;
                     let picked = if toned { by_tone(&locks.iter().enumerate().map(|(i, l)| (i, l.tone)).collect::<Vec<_>>(), tiles) } else { spread(&locks.iter().map(Lock::like).collect::<Vec<_>>(), tiles) };
                     if toned { out.tones = picked.iter().map(|k| locks[*k].tone).collect() }
@@ -818,6 +879,10 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                     let k = if !m.tones.is_empty() { like(l.tone, &m.tones, luck(g.seed, i, 91)) } else { suits(l.like(), &set.like, luck(g.seed, i, 91)) };
                     // Of a picture drawn for a wider one it has a part, not all of it squeezed.
                     let part = if g.style.is_scalp() { (l.like()[0] - set.like[k][0]).exp().clamp(0.4, 1.) } else { 1. };
+                    // On the edge of the scalp one with less hair than its picture shows less of it, and leaves the skin beside it bare.
+                    let thin = mix(1., ((l.like()[1] - set.like[k][1]) / 0.7).exp().clamp(0.25, 1.), l.edge);
+                    let slim = (thin < 1.).then(|| Lock { wide: l.wide.iter().map(|w| w * thin).collect(), ..l.clone() });
+                    let (l, part) = (slim.as_ref().unwrap_or(l), part * thin);
                     let from = (1. - part) * luck(g.seed, i, 94);
                     let span = if luck(g.seed, i, 92) < 0.5 { [from + part, from] } else { [from, from + part] };
                     let most = match l.of {
@@ -828,6 +893,13 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                         _ => 8 + (8. * g.turns()) as usize,
                     };
                     piece.strip(g, l, spot(set.first + k), span, set.lead[k], off, most);
+                }
+            }
+            if let Some(coat) = m.coat.get(lod) {
+                for (i, s) in coat.iter().enumerate() {
+                    let (_, from, many) = *m.rows.iter().min_by_key(|r| r.0.abs_diff(s.rows)).expect("a strip has a picture");
+                    let k = from + like(s.tone, &m.tones[from..from + many], luck(g.seed, i as u32, 91));
+                    piece.laid(g, s, spot(k), luck(g.seed, i as u32, 92) < 0.5);
                 }
             }
             for ropes in &m.ropes {
@@ -861,7 +933,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let first = grooms.iter().find(|g| g.style.is_scalp()).unwrap_or(&grooms[0]);
     let look = &first.look;
     let r = |x: f32| (x as f64 * 1e3).round() / 1e3;
-    let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9) * if first.baked() { 1.0 } else { 1. }), "thin": r(first.thin()), "rough": r(rough(first))}}}});
+    let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9)), "thin": r(first.thin()), "rough": r(rough(first))}}}});
+    // A coat lies among short hair that is the skin's own picture: a game is to light both alike.
+    if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into() }
     if let Some(p) = whole.power() {
         said["emissiveFactor"] = serde_json::json!([1., 1., 1.]);
         said["extensions"] = serde_json::json!({"KHR_materials_emissive_strength": {"emissiveStrength": r(p)}});
@@ -1038,7 +1112,8 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
                 // A coat is lit as its skin is.
                 let light = if g.varied { mix(0.74, 1., deep.powf(0.7)) * mix(0.80, 1., ease(v * 6.)) * mix(0.72, 1., luck(g.seed, i, 95)) } else { light };
                 let light = match l.of { Of::Mass => light, Of::Under => light * 0.65, _ => mix(light, 1., 0.6) };
-                let color = mul(color, mix(1., light, 0.3));
+                // For who lights it as cloth; the hair before it on the way of the light makes most of that itself.
+                let color = mul(color, mix(1., light, if g.baked() { 0.5 } else { 0.15 }));
                 let ink = super::sheet::Ink { color, glow, light, id, rough: rough(g), lean: 0.35 * off + 0.35 * about };
                 if g.baked() { parts.push((deep, a, now, half * thin, there, ink)) } else { out.line(a, now, half * thin, there, &ink) }
             }
@@ -1104,6 +1179,8 @@ fn capped(g: &Groom, c: &Cap, p: &Posed) -> Sheet {
     let full = if g.style.long < 4. { 0.62 } else { 0.4 };
     for (i, h) in s.which.iter().zip(s.at.chunks_exact(s.n)) {
         let tint = g.tint(*i);
+        // A thin hair at the edge of the scalp hides next to nothing: drawn as the others are, a row of them is a painted band.
+        let fine = mix(0.12, 1., ease((g.roots[*i as usize].wide - 0.6) / 0.35));
         let mut gone = 0.;
         let mut was = flat_of(c, h[0]).map(|x| x * k);
         for j in 1..s.n {
@@ -1111,10 +1188,15 @@ fn capped(g: &Groom, c: &Cap, p: &Posed) -> Sheet {
             let now = flat_of(c, h[j]).map(|x| x * k);
             let u = j as f32 / (s.n - 1) as f32;
             let light = mix(0.5, 0.85, luck(g.seed, *i, 94));
-            out.line(was, now, 0.55, full * (1. - 0.6 * ease(gone / far)), &super::sheet::Ink { color: g.look.at(tint, u * 0.6).0, glow: [0.; 3], light, id: luck(g.seed, *i, 93), rough: rough(g) * 1.3, lean: 0. });
+            out.line(was, now, 0.55, full * fine * (1. - 0.6 * ease(gone / far)), &super::sheet::Ink { color: g.look.at(tint, u * 0.6).0, glow: [0.; 3], light, id: luck(g.seed, *i, 93), rough: rough(g) * 1.3, lean: 0. });
             was = now;
             if gone > far { break }
         }
+    }
+    // It ends where nothing grows any more, whatever hangs over that, or its own outline would be seen on the skin.
+    for t in &c.tris {
+        let (at, much) = (t.map(|v| flat_of(c, c.at[v as usize]).map(|x| x * k)), t.map(|v| ease(c.much[v as usize] * 1.6)));
+        out.thin(at, much);
     }
     out.fill();
     out

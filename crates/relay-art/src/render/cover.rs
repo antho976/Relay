@@ -1,5 +1,5 @@
 //! A cover (`crate::tex::cover`) on a surface: what lies at a place of the world, by how it faces.
-//! The same arithmetic is in the Unreal material the importer builds (`unreal_py/art_cover.py`): a
+//! The same arithmetic is in the Unreal material the importer builds (`unreal_py/art_grown.py`): a
 //! change to one is a change to the other.
 
 use super::material::{to_linear, Picture};
@@ -228,6 +228,8 @@ impl Cover {
         let mean = |i: usize| { let m = c.coats[i].mean; ([m[0] as f32, m[1] as f32, m[2] as f32], m[3] as f32, self.open[i], [0f32; 3]) };
         let read = |i: usize| if far { mean(i) } else { self.sides(i, p, w, foot) };
         let (mut color, mut rough, open, mut lean) = match own { Some((uv, ways)) if !far => self.along(uv, ways, foot), _ => read(0) };
+        // Less of the sky's light gets down into a cleft than onto a ridge: without it bark in the shade is one flat brown.
+        color = mul(color, 0.30 + 0.82 * open);
         // Where it is dry and where it is lush, in patches of ten metres and of a hundred.
         let age = if c.coats.iter().any(|k| k.dry > 0.) { 0.45 * wave(self.wide * 47., 4) + 0.40 * d + 0.28 * b + 0.10 * a } else { 0. };
         color = aged(color, c.coats[0].dry as f32, age);
@@ -310,9 +312,10 @@ impl Cover {
             let k = (rain * 1.6).min(1.) * step(-0.55, 0.45, n[2] + 0.25 * a);
             color = mul(color, 1. - 0.52 * k * rough.clamp(0.2, 1.));
             rough += (0.24 - rough) * 0.70 * k;
-            // The film on it lies smoother than what it is on.
-            lean = mul(lean, 1. - 0.45 * k);
+            // The film on it lies smoother than what it is on, and most where nothing runs off: light then lies in
+            // it as one long streak, and not in crumbs.
             let level = step(0.90, 0.985, n[2]);
+            lean = mul(lean, 1. - (0.45 + 0.36 * level) * k);
             if level > 0. {
                 // It stands in the joints first, then in the hollows, then wide.
                 let pool = 0.80 * smooth_at(p, 2.7, seed, 71) + 0.35 * smooth_at(p, 0.75, seed, 72);

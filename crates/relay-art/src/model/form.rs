@@ -100,6 +100,12 @@ pub struct Lattice {
 pub fn lattice(s: &Lattice, m: Mesh) -> Made {
     let (lo, hi) = m.bounds().ok_or("nothing to pull")?;
     let size = size_of(&m);
+    // Metres taken for shares, or shares for metres: nothing is meant to be drawn out to twice its length.
+    let pulled = (0..3).map(|k| s.push.iter().fold((f32::MAX, f32::MIN), |b, p| (b.0.min(p[k]), b.1.max(p[k])))).map(|b| b.1 - b.0).fold(0., f32::max);
+    let long = (0..3).map(|k| hi[k] - lo[k]).fold(0., f32::max);
+    if pulled > 2. * long {
+        return Err(format!("lattice() pulls its points {pulled:.3} m apart, and what it pulls is {long:.3} m long: the x, y, z that fn is given run from 0 to 1 across it, and what it gives is in metres, so ({long:.2} * x, 0, 0) draws it out to twice its length"));
+    }
     let mut m = supple(m, size / 30., len)?;
     let n = s.n.map(|n| n as isize);
     let at = |i: isize, j: isize, k: isize| s.push[((k * n[1] + j) * n[0] + i) as usize];
@@ -339,7 +345,14 @@ pub fn grooves(s: &Grooves, m: Mesh) -> Made {
         at.extend((1..n.max(1)).map(|i| lo + (hi - lo) * i as f64 / n as f64));
     }
     at.retain(|z| *z > lo + s.w * 0.5 && *z < hi - s.w * 0.5);
-    if at.is_empty() { return Err(format!("grooves() has no place within the solid, which goes from {lo:.3} to {hi:.3} along that axis")) }
+    if at.is_empty() {
+        let asked = if s.at.is_empty() { format!("every={}", s.every.unwrap_or(0.)) } else { format!("at={:?}", s.at) };
+        // `t` is turned: its x is the axis after `a`, its y the one after that.
+        let (name, (l, h)) = (["x", "y", "z"][a], t.bounds().unwrap_or_default());
+        let most = if h[0] - l[0] > h[1] - l[1] { 0 } else { 1 };
+        let other = if h[most] - l[most] > (h[2] - l[2]) * 1.5 { format!("; it is longest along {0}: axis=\"{0}\"?", ["x", "y", "z"][(a + 1 + most) % 3]) } else { String::new() };
+        return Err(format!("grooves({asked}, w={}) has no place within the solid, which goes from {lo:.3} to {hi:.3} m along {name}{other}", s.w));
+    }
     let mut shop = Shop::default();
     let body = shop.body(&t, false, "the solid")?;
     let tools: Vec<Mesh> = at.iter().flat_map(|z| {

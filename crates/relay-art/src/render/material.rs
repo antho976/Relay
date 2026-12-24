@@ -450,9 +450,11 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
         let h = &m["extras"]["relay"]["hair"];
-        if h.is_object() {
-            // What lies deep in a lock is darker, more than the hair before it on the way of the light makes it.
-            if let (Some(c), Some(d)) = (&o.color_map, &o.orm_map) { o.color_map = Some(Laid { of: Arc::new(c.of.deeper(&d.of, 0.3)), by: c.by }) }
+        if h["coat"] == true {
+            // Among the short hair of the skin's own picture, and lit as that is: darker where it lies deep, and light comes through it.
+            if let (Some(c), Some(d)) = (&o.color_map, &o.orm_map) { o.color_map = Some(Laid { of: Arc::new(c.of.deeper(&d.of, 0.6)), by: c.by }) }
+            o.over = 0.25;
+        } else if h.is_object() {
             o.over = 0.25;
             o.strips = Some(Strips { dense: n(&h["dense"], 1.5).clamp(0., 50.), shine: n(&h["shine"], 1.), wet: n(&h["wet"], 0.), thin: n(&h["thin"], 0.), kind: None });
             // It has no edge to cut at: of finer hairs than a pixel so much is there as they cover.
@@ -472,7 +474,7 @@ const WORDS: &[(&str, &str, f32, f32)] = &[
     ("rubber", "#1b1b1d", 0., 0.75), ("tire", "#1b1b1d", 0., 0.8), ("leather", "#5b3a26", 0., 0.5), ("fabric", "#8a8478", 0., 0.9), ("cloth", "#8a8478", 0., 0.9),
     ("walnut", "#5a3b24", 0., 0.45), ("oak", "#a87c4e", 0., 0.5), ("wood", "#8d6238", 0., 0.5), ("bark", "#5a4632", 0., 0.9), ("leaf", "#4f7a35", 0., 0.55), ("leaves", "#4f7a35", 0., 0.55), ("grass", "#5a8a3a", 0., 0.8),
     ("marble", "#eae6e0", 0., 0.15), ("concrete", "#9a978f", 0., 0.85), ("brick", "#9a4f38", 0., 0.85), ("stone", "#8c877e", 0., 0.8), ("rock", "#77736c", 0., 0.85), ("sand", "#d6c08e", 0., 0.95), ("dirt", "#6b4f36", 0., 0.95), ("snow", "#f2f5fa", 0., 0.8),
-    ("mortar", "#a59d90", 0., 0.95), ("slate", "#4a5058", 0., 0.6), ("clay", "#b0603c", 0., 0.75), ("terracotta", "#b0603c", 0., 0.75), ("beam", "#5d4128", 0., 0.7), ("mushroomcap", "#9c4a2c", 0., 0.45), ("mushroom", "#dccfb4", 0., 0.8), ("cork", "#b98d5f", 0., 0.9), ("rope", "#a98a5a", 0., 0.9), ("moss", "#5c6f33", 0., 0.95),
+    ("mortar", "#a59d90", 0., 0.95), ("slate", "#4a5058", 0., 0.6), ("shingle", "#6a4c35", 0., 0.8), ("clay", "#b0603c", 0., 0.75), ("terracotta", "#b0603c", 0., 0.75), ("beam", "#5d4128", 0., 0.7), ("mushroomcap", "#9c4a2c", 0., 0.45), ("mushroom", "#dccfb4", 0., 0.8), ("cork", "#b98d5f", 0., 0.9), ("rope", "#a98a5a", 0., 0.9), ("moss", "#5c6f33", 0., 0.95),
     ("ceramic", "#f0ede6", 0., 0.12), ("porcelain", "#f4f2ee", 0., 0.1), ("tile", "#e6e4de", 0., 0.2), ("plaster", "#e8e4dc", 0., 0.9), ("paper", "#efebe2", 0., 0.9), ("skin", "#d9a184", 0., 0.45), ("bone", "#e6dcc4", 0., 0.5),
     ("plastic", "#d8d8d8", 0., 0.35), ("paint", "#dcdcda", 0., 0.35), ("lacquer", "#1a1a1e", 0., 0.12),
 ];

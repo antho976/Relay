@@ -11,6 +11,7 @@ pub mod coat;
 pub mod comb;
 pub mod head;
 pub mod land;
+mod lay;
 pub mod make;
 pub mod sheet;
 pub mod style;

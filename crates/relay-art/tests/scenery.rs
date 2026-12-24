@@ -308,8 +308,12 @@ const VALE: &str = "v = world.terrain(160, 30, 'valley', seed = 4, streams = [{'
 fn water_lies_in_its_bed_and_only_goes_down() {
     let make = || { let (_, o, _) = Engine::default().build("s.star", VALE, &[]).unwrap(); (o[0].built.clone(), o[1].built.clone()) };
     let (land, top) = make();
-    let (l, w) = (&land.finished.mesh, &top.finished.mesh);
-    let over = depths(l, w);
+    let l = &land.finished.mesh;
+    // The stones that lie in it have undersides, and are no water.
+    let of = |names: &[&str]| { let (m, s) = (top.finished.mesh.u32s("mat").unwrap(), &top.finished.mats); top.finished.mesh.select_faces(|f| names.contains(&s[m[f] as usize].as_str())) };
+    let (sheet, wet) = (of(&["Water"]), of(&["Water", "Falls"]));
+    let (w, under) = (&wet, (0..sheet.faces()).filter(|f| { let p = std::array::from_fn::<V3, 3, _>(|k| sheet.positions[sheet.corner_verts[f * 3 + k] as usize]); relay_mesh::math::unit(relay_mesh::math::cross(relay_mesh::math::sub(p[1], p[0]), relay_mesh::math::sub(p[2], p[0])))[2] < -0.2 }).count());
+    let over = depths(l, &sheet);
     let share = |f: &dyn Fn(f32) -> bool| over.iter().filter(|x| f(**x)).count() as f32 / over.len() as f32;
     // Its edges run a little into the banks; the rest is over the bed, and nowhere on a dam.
     assert!(share(&|x| x > 0.) > 0.6, "{} of it is over its bed", share(&|x| x > 0.));
@@ -317,21 +321,44 @@ fn water_lies_in_its_bed_and_only_goes_down() {
     // The stream springs high and ends low, and where it falls it is white and fast.
     let color = w.rgba8s("color").expect("water says how white and how fast it is");
     let (mut steep, mut flat) = ((0f32, 0), (0f32, 0));
-    let mut under = 0;
     for f in 0..w.faces() {
         let p = std::array::from_fn::<V3, 3, _>(|k| w.positions[w.corner_verts[f * 3 + k] as usize]);
         let n = relay_mesh::math::unit(relay_mesh::math::cross(relay_mesh::math::sub(p[1], p[0]), relay_mesh::math::sub(p[2], p[0])));
-        if n[2] < -0.2 { under += 1 }
         let into = if n[2].abs() < 0.5 { &mut steep } else if n[2] > 0.99 { &mut flat } else { continue };
         *into = (into.0 + (0..3).map(|k| color[f * 3 + k][0] as f32).sum::<f32>() / 3., into.1 + 1);
     }
-    assert!(under * 100 < w.faces(), "{under} of {} faces look down", w.faces());
-    assert!(steep.1 > 20 && steep.0 / steep.1 as f32 > 150. && flat.0 / (flat.1 as f32) < 80., "{steep:?} {flat:?}");
+    assert!(under * 100 < sheet.faces(), "{under} of {} faces look down", sheet.faces());
+    // Clear water goes over the lip under the white sheets that hang there, so not all that is steep is white.
+    let (white, still) = (steep.0 / steep.1 as f32, flat.0 / flat.1 as f32);
+    assert!(steep.1 > 20 && white > 100. && still < 40. && white > still * 4., "{steep:?} {flat:?}");
     // The land says where it is wet and where it is trodden, in the file too.
     let c = l.rgba8s("color").unwrap();
     assert!(c.iter().any(|c| c[2] > 200) && c.iter().any(|c| c[3] > 100) && c.iter().all(|c| c[3] <= 128), "wet in B, trodden in A");
     assert!(String::from_utf8_lossy(&top.glb).contains("TEXCOORD_2") && !String::from_utf8_lossy(&top.glb).contains("COLOR_0"));
     assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| { let (a, b) = make(); a.glb == land.glb && b.glb == top.glb }), "the same bytes on one thread as on all");
+}
+
+#[test]
+fn a_stream_falls_between_stones_that_came_with_it() {
+    let make = |more: &str| Engine::default().build("s.star", &VALE.replace("'width': 5", &format!("'width': 5, 'falls': 5{more}")), &[]).unwrap();
+    let (r, o, _) = make("");
+    let done = &o[1].built.finished;
+    let of = |n: &str| { let (m, s) = (done.mesh.u32s("mat").unwrap().to_vec(), done.mats.iter().position(|m| m == n).unwrap_or_else(|| panic!("no {n}: {:?}", done.mats)) as u32); done.mesh.select_faces(|f| m[f] == s) };
+    let (water, falls, stone) = (of("Water"), of("Falls"), of("Stone"));
+    // What nobody said anything of is a stream's own rock.
+    assert!(r.covers.iter().any(|c| c.name == "Stone") && stone.faces() > 5000, "{} faces of stone", stone.faces());
+    // White water is nowhere above the stream it came from: no peak stands over a lip.
+    let used: Vec<V3> = falls.corner_verts.iter().step_by(7).map(|v| falls.positions[*v as usize]).collect();
+    assert!(used.len() > 500);
+    for p in &used {
+        let near = water.positions.iter().filter(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < 4.).map(|q| q[2]).fold(f32::MIN, f32::max);
+        assert!(p[2] < near + 0.12, "white water at {p:?}, and the highest about it is at {near}");
+    }
+    // It comes down as water does, not in folds: all but straight down only at its end.
+    let steep = |m: &relay_mesh::Mesh| (0..m.faces()).filter(|f| { let p = std::array::from_fn::<V3, 3, _>(|k| m.positions[m.corner_verts[f * 3 + k] as usize]); relay_mesh::math::unit(relay_mesh::math::cross(relay_mesh::math::sub(p[1], p[0]), relay_mesh::math::sub(p[2], p[0])))[2].abs() < 0.03 }).count() as f32 / m.faces() as f32;
+    assert!(steep(&falls) < 0.4, "{} of it hangs like a board", steep(&falls));
+    let (_, bare, _) = make(", 'stones': 0");
+    assert!(bare[1].built.report.triangles + stone.faces() / 2 < o[1].built.report.triangles, "stones=0 has none");
 }
 
 #[test]
@@ -545,4 +572,43 @@ fn a_place_goes_out_whole_and_twice_the_same() {
     // Godot is told what it does not get.
     let a = s.handle(&json!({"op": "export", "root": &*room, "recipe": "my_vale.star", "dir": "godot", "engine": "godot"}));
     assert!(a["notes"].to_string().contains("goes to Unreal only"), "{a}");
+}
+
+/// A place on turf, as short as one is written.
+const LAWN: &str = "tex.cover('Land', 'valley')\nl = Asset('SM_L')\nl.add(world.terrain(120, 4, 'hills', seed = 2, tris = 40000), 'Land')\nl.done()\nw = Asset('SM_Wall')\nw.add(world.ruin(world.window(4), seed = 3))\nw.done()\np = world.place(l, eye = (0, -20), look = (0, 20)WILD)\np.put(w, at = (0, -6))\n";
+
+#[test]
+fn before_the_eye_the_ground_is_grown_over_by_itself() {
+    let lay = |more: &str| {
+        let e = Engine::default();
+        let (r, o, _) = e.build("p.star", &LAWN.replace("WILD", more), &[]).unwrap_or_else(|e| panic!("{e}"));
+        let names: Vec<String> = r.assets.iter().map(|a| a.name.clone()).collect();
+        let n = r.place.as_ref().unwrap().items.len();
+        (names, n, o.len(), r)
+    };
+    let (names, n, _, r) = lay("");
+    for want in ["SM_NearSward1", "SM_NearStone1", "SM_NearBlock1_Wall", "SM_NearMoss"] { assert!(names.iter().any(|n| n == want), "no {want}: {names:?}") }
+    // Grass and stones; blocks, crumbs and moss at the ruin's foot; its bark and carving are painted as they are.
+    assert_eq!(n, 6, "one put, two strewn before the eye, three by the wall");
+    assert!(r.covers.iter().any(|c| c.name == "Carved"), "what was carved has its stone by itself");
+    let (names, n, ..) = lay(", wild = 0");
+    assert!(n == 1 && !names.iter().any(|n| n.starts_with("SM_Near")), "wild=0 leaves the ground bare: {names:?}");
+    assert!(fault(&LAWN.replace("WILD", ", wild = 9")).contains("wild"));
+}
+
+#[test]
+fn a_street_of_houses_has_a_kerb_and_an_end() {
+    let text = "l = Asset('SM_L')\nl.add(solid.box((90, 90, 1), at = (0, 0, -.5)), 'Ground')\nl.done()\nh = Asset('SM_H')\nh.add(world.house('plaster', seed = 1))\nh.done()\np = world.place(l, eye = (0, -4), look = (0, 30))\np.row([h], [(0, -10), (0, 22)], wide = 7)\n";
+    let count = |text: &str| { let r = relay_art::eval("p.star", text).unwrap_or_else(|e| panic!("{e}")); (r.assets.iter().filter(|a| a.name.starts_with("SM_NearKerb")).count(), r.place.unwrap().items.len()) };
+    // The houses, kerbs on both sides, ropes over it, goods by the walls, and the houses across its end.
+    assert_eq!(count(text), (5, 5));
+    // Something put there is its end; what stands by a wall then is the recipe's own to say.
+    assert_eq!(count(&format!("{text}p.put(h, at = (0, 34))\n")), (5, 4));
+}
+
+#[test]
+fn a_rock_has_the_triangles_done_asks() {
+    let faces = |done: &str| Engine::default().build("r.star", &format!("a = Asset('SM_R')\na.add(world.rock(2, 'crag'), 'Rock')\na.done({done})\n"), &[]).unwrap().1[0].built.finished.mesh.faces();
+    let (own, few) = (faces(""), faces("tris = 1500"));
+    assert!(own > 4000 && (1200..=1650).contains(&few), "{own} by itself, {few} of 1500 asked");
 }

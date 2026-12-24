@@ -392,7 +392,11 @@ fn hair_drawn_back_goes_over_the_ears() {
         let g = f.grooms.iter().find(|g| g.kind == cut).unwrap();
         let s = g.strands(&g.posed(None, g.points()), 10);
         let within = |p: &V3| p[0].abs() > lo[0] && (lo[1] + 0.006..hi[1] - 0.006).contains(&p[1]) && (lo[2]..hi[2] - 0.008).contains(&p[2]);
-        let through = s.at.chunks_exact(s.n).filter(|p| p.iter().any(within)).count();
-        assert!((through as f32) < 0.004 * s.which.len() as f32, "{cut}: {through} of {} hairs go through an ear", s.which.len());
+        let through: Vec<&[V3]> = s.at.chunks_exact(s.n).filter(|p| p.iter().any(within)).collect();
+        // Where on the ear a place is, 0 to 1: out of the head, back, up.
+        let on = |p: &V3| -> V3 { std::array::from_fn(|k| (((if k == 0 { p[0].abs() } else { p[k] }) - lo[k]) / (hi[k] - lo[k]) * 100.).round() / 100.) };
+        let some: Vec<[V3; 2]> = through.iter().step_by((through.len() / 6).max(1)).map(|p| [on(&p[0]), on(p.iter().find(|p| within(p)).unwrap())]).collect();
+        for (k, p) in s.at.chunks_exact(s.n).enumerate().filter(|(_, p)| p.iter().any(within)).take(8) { let r = &g.roots[s.which[k] as usize]; eprintln!("ZZZ {:?} long {} loose {} by {:?} goes {}", r.at, r.long, r.loose, r.by, p.windows(2).map(|w| ((0..3).map(|c| (w[1][c] - w[0][c]).powi(2)).sum::<f32>()).sqrt()).sum::<f32>()) }
+        assert!((through.len() as f32) < 0.004 * s.which.len() as f32, "{cut}: {} of {} hairs go through an ear, some of them from and at {some:?}", through.len(), s.which.len());
     }
 }

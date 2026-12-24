@@ -382,7 +382,7 @@ fn meet(m: Met, broad: f32) {
     var na = face;
     var nb = face;
     var nc = face;
-    if geos[geo].normal != NONE {
+    if geos[geo].normal != NONE && mats[m.mat].strips == NONE {
         let n = ways_now(m.inst, m.face, k, false);
         na = select(face, n.a, dot(n.a, face) > 0.02);
         nb = select(face, n.b, dot(n.b, face) > 0.02);
@@ -575,8 +575,10 @@ fn sent(b: Bounce, aims: bool, clear: bool) {
     }
     if b.glass && clear {
         // Still the same look, or the same aim, gone on through it.
-        // Past a flat pane that finds what aiming does, and they share it.
-        if on || (mats[p.mat].flags & PANE) == 0u { t.flags = select(t.flags & ~THROUGH, t.flags | THROUGH, is(LAST)); }
+        // Past a flat pane that finds what aiming does, and they share it. In one sum, with no branch on what is read of the
+        // material: one driver (lavapipe) goes wrong there, and light through every glass was counted twice.
+        let bends = on || (mats[p.mat].flags & PANE) == 0u;
+        t.flags = (t.flags & ~THROUGH) | select(0u, THROUGH, is(LAST) && (bends || is(THROUGH)));
         if on { t.flags &= ~EYE; }
     } else {
         t.flags &= ~(EYE | THROUGH | LAST | LAST_N);

@@ -338,10 +338,12 @@ impl Scene {
     fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32, when: f32, wide: f32, whole: bool) -> Point {
         let f = &self.faces[m.tri as usize];
         let [a, b, third] = self.corners_of(m, when);
-        let normal = self.ways_of(m, when);
+        let mut normal = self.ways_of(m, when);
         let at = add(a, add(mul(sub(b, a), m.u), mul(sub(third, a), m.v)));
         let w = 1. - m.u - m.v;
         let face = unit(cross(sub(b, a), sub(third, a)));
+        // Those of a strip of hair say which way that goes, not which way the strip faces.
+        if self.mats[f.mat as usize].strips.is_some() { normal = [face; 3] }
         let front = dot(face, d) < 0.;
         let side = if front { 1. } else { -1. };
         let mat = &self.mats[f.mat as usize];

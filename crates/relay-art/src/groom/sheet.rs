@@ -17,6 +17,9 @@ pub struct Ink {
     pub lean: f32,
 }
 
+/// How light a colour is.
+pub fn bright(c: V3) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+
 pub struct Sheet {
     pub size: (usize, usize),
     color: Vec<V3>,
@@ -119,6 +122,33 @@ impl Sheet {
                 // Each is round: from side to side it shines as a rod does, in a band across them all.
                 let lean = if down { ink.lean + 0.8 * (off / half.max(0.5)).clamp(-1., 1.) } else { ink.lean };
                 *m = [mix(m[0], ink.light, c), mix(m[1], ink.id, c), mix(m[2], ink.rough, c), mix(m[3], lean, c), mix(m[4], run, c)];
+            }
+        }
+    }
+
+    /// Made as light all over as is said, by what is drawn on it.
+    pub fn lit(&mut self, want: f32) {
+        let (sum, all) = self.color.iter().zip(&self.there).fold((0f32, 0f32), |a, (c, t)| (a.0 + bright(*c) * t, a.1 + t));
+        if sum <= 0. || all <= 0. { return }
+        let by = (want * all / sum).clamp(0.5, 3.);
+        self.color.iter_mut().for_each(|c| *c = c.map(|x| (x * by).min(1.)));
+    }
+
+    /// Within a triangle of it so much is left of what is there as its corners say.
+    pub fn thin(&mut self, at: [[f32; 2]; 3], left: [f32; 3]) {
+        let [a, b, c] = at;
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        if area.abs() < 1e-9 { return }
+        let span = |k: usize, n: usize| { let (l, h) = at.iter().fold((f32::MAX, f32::MIN), |x, p| (x.0.min(p[k]), x.1.max(p[k]))); (l.max(0.) as usize, (h.max(0.).ceil() as usize).min(n)) };
+        let ((x0, x1), (y0, y1)) = (span(0, self.size.0), span(1, self.size.1));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = [x as f32 + 0.5, y as f32 + 0.5];
+                let v = ((p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])) / area;
+                let w = ((b[0] - a[0]) * (p[1] - a[1]) - (p[0] - a[0]) * (b[1] - a[1])) / area;
+                // A pixel on an edge is of one side alone.
+                if v < 0. || w < 0. || v + w >= 1. { continue }
+                self.there[y * self.size.0 + x] *= left[0] * (1. - v - w) + left[1] * v + left[2] * w;
             }
         }
     }

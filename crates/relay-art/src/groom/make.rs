@@ -154,6 +154,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     // Cut at one line; with layers asked for its ends are at many.
     let blunt = s.cut < 50. && s.layers < 0.2;
     let drawn = matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || s.is_scalp() && !blunt && s.long > 12. && !ropes;
+    if s.is_scalp() { eprintln!("ZZZ {} ears {:?} knot {} float {}", r.kind, head.ears, matches!(s.comb, Comb::Knot(_) | Comb::Back), r.float) }
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;
@@ -186,8 +187,11 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         // What grows before an ear, under its top, is too short to be drawn back over it: else it goes through its hollow.
         if let Some((lo, hi)) = head.ears.filter(|_| matches!(s.comb, Comb::Knot(_) | Comb::Back) && !r.float) {
             let l = head.l(x.at);
-            if l[2] < hi[2] + 0.3 && l[0].abs() > lo[0] - 1.5 && (lo[1] - 2.2..mix(lo[1], hi[1], 0.6)).contains(&l[1]) {
-                (o.long, o.loose) = ((0.4 + 0.9 * luck(r.seed, i, 69)) / s.long.max(8.), true);
+            if l[2] < hi[2] + 1.2 && l[0].abs() > lo[0] - 1.5 && (lo[1] - 2.2..mix(lo[1], hi[1], 0.85)).contains(&l[1]) {
+                // And no longer than there is room before it: what grows at its very top is down.
+                let room = (0.4 + 0.9 * luck(r.seed, i, 69)).min((lo[1] - l[1] + 0.5).max(0.2));
+                let guide = guides[o.by[0] as usize].at.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>() / cm;
+                (o.long, o.loose) = (room / guide.max(8.), true);
             }
         }
         o

@@ -43,6 +43,8 @@ pub struct Brute {
     /// The hump of the back and the gut, metres on a body of 1.8 m.
     hump: f32,
     gut: f32,
+    /// The slope of muscle from under its ears to its shoulders, that leaves no neck at the sides: how thick, metres on a body of 1.8 m.
+    slope: f32,
 }
 
 /// The kinds of them.
@@ -50,15 +52,15 @@ pub fn of(kind: &str) -> Option<Brute> {
     Some(match kind {
         "ogre" => Brute {
             skull: [0.66, 0.86, 0.94, 2.6], brow: [1.15, 0.55], frown: 0.75, jaw: [0.40, 0.40, 0.10], bite: [0.7, 1.2], mouth: 0.42, nose: [0.55, 0.1, 0.2, 0.9], eyes: [0.25, 0.1],
-            tusk: [3.3, 0.86, 0.62, 0.20], hunch: [0.105, 0.030], forearm: 1.12, arm: [1.42, 1.62], leg: [1.26, 1.34], neck: 1.28, hump: 0.062, gut: 0.095,
+            tusk: [3.3, 0.86, 0.62, 0.20], hunch: [0.105, 0.030], forearm: 1.12, arm: [1.42, 1.62], leg: [1.26, 1.34], neck: 1.28, hump: 0.062, gut: 0.095, slope: 0.,
         },
         "troll" => Brute {
             skull: [0.70, 0.82, 0.96, 3.0], brow: [1.1, 0.5], frown: 0.55, jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], mouth: 0.30, nose: [0.25, 2.3, 2.6, -0.8], eyes: [0.15, 0.],
-            tusk: [2.4, 0.50, 0.70, 0.40], hunch: [0.165, 0.060], forearm: 1.30, arm: [1.08, 1.34], leg: [0.98, 1.12], neck: 1.02, hump: 0.080, gut: 0.040,
+            tusk: [2.4, 0.50, 0.70, 0.40], hunch: [0.165, 0.060], forearm: 1.30, arm: [1.08, 1.34], leg: [0.98, 1.12], neck: 1.02, hump: 0.080, gut: 0.040, slope: 0.,
         },
         "orc" => Brute {
-            skull: [0.84, 0.94, 0.98, 1.4], brow: [0.8, 0.35], frown: 0.7, jaw: [0.24, 0.26, 0.05], bite: [0.45, 0.75], mouth: 0.22, nose: [0.34, -0.2, -0.3, 0.7], eyes: [0.05, 0.],
-            tusk: [2.2, 0.52, 0.62, 0.12], hunch: [0.045, 0.010], forearm: 1.05, arm: [1.18, 1.26], leg: [1.10, 1.12], neck: 1.22, hump: 0.026, gut: 0.,
+            skull: [0.62, 0.86, 0.98, 3.1], brow: [1.15, 0.50], frown: 0.85, jaw: [0.36, 0.38, 0.09], bite: [0.65, 1.1], mouth: 0.34, nose: [0.55, -0.3, -0.2, 0.9], eyes: [0.20, 0.05],
+            tusk: [2.9, 0.66, 0.62, 0.14], hunch: [0.120, 0.045], forearm: 1.16, arm: [1.28, 1.50], leg: [1.16, 1.22], neck: 1.62, hump: 0.050, gut: 0.012, slope: 0.050,
         },
         _ => return None,
     })
@@ -69,7 +71,7 @@ pub fn colours(kind: &str) -> Option<([f64; 3], [f64; 3])> {
     Some(match kind {
         "ogre" => ([0.235, 0.172, 0.118], [0.50, 0.27, 0.04]),
         "troll" => ([0.125, 0.140, 0.118], [0.60, 0.40, 0.05]),
-        "orc" => ([0.130, 0.150, 0.075], [0.46, 0.15, 0.03]),
+        "orc" => ([0.088, 0.098, 0.056], [0.46, 0.15, 0.03]),
         _ => return None,
     })
 }
@@ -79,7 +81,7 @@ pub fn hide(kind: &str) -> &'static [(&'static str, &'static str, f64)] {
     match kind {
         "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("pits", "all", 0.35), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7)],
         "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "all", 0.7), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9)],
-        "orc" => &[("pits", "all", 0.3), ("blotches", "all", 0.15), ("spots", "all", 0.4), ("moles", "all", 0.4), ("cords", "neck", 0.7), ("veins", "forearms", 0.8)],
+        "orc" => &[("pits", "all", 0.6), ("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
         _ => &[],
     }
 }
@@ -168,6 +170,16 @@ impl Brute {
             if p[0] == 0. { q[0] = 0. }
             *p = q;
         }
+        // Its ear grows out of the side of the head: whole with it before and under the hole, and on a broad stalk behind.
+        let ring = |r: char, k: usize| b.point(&format!("{r}{k}"));
+        for k in 0..16 {
+            let (at, rim) = (h.on[ring('A', k)], h.on[ring('H', k)]);
+            let d = sub(b.on[ring('H', k)], root);
+            let held = ease((0.9 - d[1]) / 1.8) * ease((1.6 - d[2]) / 1.6);
+            for (r, w) in [('B', 0.85), ('H', 0.72), ('T', 0.50), ('U', 0.24)] { let v = ring(r, k); h.on[v] = lerp(h.on[v], at, w * held) }
+            let stalk = ring('B', k);
+            h.on[stalk] = lerp(h.on[stalk], lerp(at, rim, 0.30), 0.35 * (1. - held));
+        }
         h.eye.at = to;
     }
 
@@ -237,6 +249,12 @@ pub fn flesh(m: &mut Make, h: &HumanRecipe, b: &Bones, s: f32) {
         m.egg(add(neck, v(0.050 * sh, 0.050 + 0.45 * x.hump, -0.055)), v(0.088 * sh, 0.050 + 0.75 * x.hump, 0.090 + 0.5 * x.hump), [26., 0., 0.], 0.07 * s, true);
         // From the root of the neck down to the shoulder.
         m.bar(add(neck, v(0.020, 0.030, 0.012)), add(arm, v(-0.030, 0.014, 0.022)), (0.030 + 0.30 * x.hump) * s, 0.044 * s, 0.06 * s, true);
+    }
+    if x.slope > 0. {
+        // From the side of the neck, high under the ear, out to the shoulder: a shorter one behind it fills the hollow.
+        let r = x.slope;
+        m.bar(add(neck, v(0.026, 0.026, 0.075)), add(arm, v(-0.050, 0.010, 0.026)), (0.028 + 0.35 * r) * s, (0.036 + 0.25 * r) * s, 0.06 * s, true);
+        m.egg(add(lerp(neck, arm, 0.42), v(0., 0.018, 0.030 + 0.4 * r)), v(0.070 * sh, 0.036 + 0.35 * r, 0.026 + 0.55 * r), [0., 24., 0.], 0.05 * s, true);
     }
     if x.gut > 0. {
         let g = x.gut;
