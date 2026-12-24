@@ -467,14 +467,19 @@ pub struct Top {
 
 impl Top {
     pub fn of(cast: &Cast, want: usize) -> Top {
-        let mut to = vec![u32::MAX; cast.at.len()];
+        Top::from(&cast.at, cast.tris(want))
+    }
+
+    /// `at`: the finest net's points; `tris`: of them, and whether each is inside a mouth.
+    pub fn from(at: &[V3], tris: Vec<([u32; 3], bool)>) -> Top {
+        let mut to = vec![u32::MAX; at.len()];
         let mut top = Top { skin: Skin::default(), from: Vec::new(), wet: Vec::new() };
-        for (t, wet) in cast.tris(want) {
+        for (t, wet) in tris {
             let t = t.map(|v| {
                 if to[v as usize] == u32::MAX {
                     to[v as usize] = top.from.len() as u32;
                     top.from.push(v);
-                    top.skin.at.push(cast.at[v as usize]);
+                    top.skin.at.push(at[v as usize]);
                 }
                 to[v as usize]
             });

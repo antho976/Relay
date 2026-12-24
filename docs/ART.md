@@ -229,11 +229,13 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   `human()` alone, and the same on both sides.
   Head and body stay on each other whatever hangs there: the check `neck` (`rig/neck.rs`) is an error when their rims are over
   a millimetre apart, or when skin is drawn to the seam in edges eight times as long as the net's usual ones.
-- **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
-  lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
-  in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
-  (`hide/marks.rs`). The bones say what holds each point (`hand::Holds`), evened out over the mesh, so a web
-  stretches in a fist. Both have twice the pixels a metre of the rest (`uv::CLOSER`), and a body asked for
+- **Hands** (`human/paw.rs`, `human/hand.rs`) are a cage like the head's: rings of edges along each finger, close where it
+  bends, a grid over back and palm, the thumb out of its side, laid on the skeleton's own joints and sewn to the arm there is.
+  Each of its points says which bones hold it, so a knuckle's skin stays with the hand and stands out in a fist, and a web
+  stretches. A nail is a closed plate in a bed pressed for it; a hand of few triangles has it painted (`hide/marks.rs`).
+  What a recipe melts into a hand makes one skin with it, from the field, as the rest of the body.
+- **Feet** (`human/foot.rs`) are built from their bones out: one falls in one line down five rays into toes that stand
+  apart. Nails are laid by the skin marks. Hands and feet have twice the pixels a metre of the rest (`uv::CLOSER`), and a body asked for
   under 22,000 triangles spends fewer on them.
 - **What shows through the skin** (`human/muscle.rs`, `human/strand.rs`): muscles, tendons and bones as strands,
   each a row of places along and round a limb or the trunk with a width and how proud it stands, laid on the skin

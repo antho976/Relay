@@ -13,22 +13,27 @@ fn ease(x: f32) -> f32 {
 }
 
 /// A joint letting go: how far past the plane at `at` that faces `way`, over `wide` metres.
-struct Gate {
+pub struct Gate {
     at: V3,
     way: V3,
     wide: f32,
 }
 
 impl Gate {
-    fn past(&self, p: V3) -> f32 {
+    pub fn past(&self, p: V3) -> f32 {
         ease(dot(sub(p, self.at), self.way) / self.wide)
     }
+}
+
+/// Where the left forearm lets go and the hand holds.
+pub fn wrist_gate(h: &super::build::HumanRecipe, b: &Bones) -> Gate {
+    let (elbow, wrist) = (b.at("lowerarm_l"), b.at("hand_l"));
+    Gate { at: wrist, way: unit(add(unit(sub(wrist, elbow)), unit(sub(b.at("middle_01_l"), wrist)))), wide: 0.066 * (h.hands as f32).sqrt() * scale(b) }
 }
 
 /// Weights by bone, each a place in `names`.
 pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String], points: &[V3]) -> Vec<Vec<(u16, f32)>> {
     let s = scale(b);
-    let hands = h.hands as f32;
     let id = |n: &str| names.iter().position(|x| x == n).unwrap_or(0) as u16;
     let j = |n: &str| b.at(n);
     let gate = |at: V3, way: V3, wide: f32| Gate { at, way: unit(way), wide: wide * s };
@@ -51,19 +56,17 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
     let along = |a: V3, b: V3| unit(sub(b, a));
     let shoulder = gate(add(arm, mul([0.4, 0., 0.25], 0.004 * s)), [0.90, 0., -0.42], 0.095);
     let bend = gate(elbow, add(along(arm, elbow), along(elbow, wrist)), 0.075);
-    let hand = gate(wrist, add(along(elbow, wrist), along(wrist, j("middle_01_l"))), 0.066 * hands.sqrt());
+    let hand = wrist_gate(h, b);
     let hip = gate(add(thigh, [0., 0., -0.012 * s]), [0.52, -0.06, -0.85], 0.135);
     let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);
     let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.060);
     let toes = gate(add(ball, [0., 0.002 * s, 0.]), [0.40, -1., -0.1], 0.038);
-    let holds = super::hand::Holds::new(h, b);
     let own = |n: &str, side: &str| id(&format!("{n}_{side}"));
-    struct Side { clavicle: u16, arm: [u16; 3], leg: [u16; 4], fingers: Vec<[u16; 3]> }
+    struct Side { clavicle: u16, arm: [u16; 3], leg: [u16; 4] }
     let sides = ["l", "r"].map(|d| Side {
         clavicle: own("clavicle", d),
         arm: ["upperarm", "lowerarm", "hand"].map(|n| own(n, d)),
         leg: ["thigh", "calf", "foot", "ball"].map(|n| own(n, d)),
-        fingers: ["thumb", "index", "middle", "ring", "pinky"].iter().map(|n| [1, 2, 3].map(|i| own(&format!("{n}_0{i}"), d))).collect(),
     });
     let pelvis = id("pelvis");
     // Heavy thighs lie against each other, with a slit between.
@@ -95,14 +98,7 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
             let a = left * of_arm;
             give(side.arm[0], a * (1. - e));
             give(side.arm[1], a * e * (1. - h));
-            let mut palm = a * e * h;
-            if palm > 0. {
-                let all = palm;
-                for (d, w) in side.fingers.iter().zip(holds.at(q)) {
-                    for (b, w) in d.iter().zip(w) { give(*b, all * w); palm -= all * w }
-                }
-                give(side.arm[2], palm.max(0.));
-            }
+            give(side.arm[2], a * e * h);
             left *= 1. - of_arm;
         }
         let low = hip.past(q);
@@ -146,11 +142,7 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
     }).collect()
 }
 
-/// A hand's bones, by how their names begin.
-pub const HAND: [&str; 6] = ["hand_", "thumb_", "index_", "middle_", "ring_", "pinky_"];
-
-/// What holds the skin of some bones, evened out over it from point to point, which no gap between two
-/// fingers lets through: so a web stretches between them and is not torn, nor a heavy body's armpit.
+/// What holds the skin of some bones, evened out over it from point to point, so that a heavy body's armpit is not torn.
 pub fn even(hang: &mut [Vec<(u16, f32)>], tris: &[[u32; 3]], names: &[String], bones: &[&str], rounds: usize) {
     let of = |n: &str| bones.iter().any(|p| n.starts_with(p));
     let hand: Vec<bool> = names.iter().map(|n| of(n)).collect();

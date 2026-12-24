@@ -201,7 +201,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.part = Part::Arm;
     let (elbow, wrist) = (b.at("lowerarm_l"), b.at("hand_l"));
     let out = [std::f32::consts::FRAC_1_SQRT_2, 0., std::f32::consts::FRAC_1_SQRT_2];
-    let ab = bulk * (1.0 + 0.12 * masc) * (1. + 0.09 * fat);
+    let ab = girth(h);
     let limb = |a: V3, bb: V3, rings: &[(f32, [f32; 4], [f32; 2])], girth: f32, square: f32| -> Limb {
         let l = len(sub(bb, a));
         let k = girth * (s * 0.6 + 0.4 * l / 0.28);
@@ -232,7 +232,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (1.05, [0.0175, 0.0180, 0.0265, 0.0260], [0., 0.]),
     ], ab * 0.99 * own_arm[1], 2.))), What::Join(0.018 * s), true);
 
-    super::hand::hand(&mut m, h, b, ab * (0.4 + 0.6 * own_arm[1]));
+    super::hand::wrist(&mut m, h, b);
 
     // ---- what shows through the skin
     m.part = Part::Trunk;
@@ -274,6 +274,13 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.raise(add(add(elbow, mul(out, 0.032 * s)), v(-0.004, 0.010, 0.006)), v(0.015, 0.017, 0.017), [0.; 3], 0.0040 * knob, true);
     super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), heavy, lean, young, breast });
     m.pieces
+}
+
+/// How thick a body's arms are beside the usual ones.
+pub fn girth(h: &HumanRecipe) -> f32 {
+    let (masc, mus, fat) = (h.masc as f32, h.muscle as f32, (h.weight.min(1.) as f32 - 0.5) * 2.);
+    let bulk = 1. + (mus - 0.5) * 0.34 * (0.8 + 0.4 * masc) - 0.07 * (-fat).max(0.) - 0.08 * h.young() - 0.08 * h.old();
+    bulk * (1.0 + 0.12 * masc) * (1. + 0.09 * fat)
 }
 
 /// Where a nail is: a place inside the digit under it, on to its edge, out of it, half its width and length.

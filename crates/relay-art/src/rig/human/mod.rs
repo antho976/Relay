@@ -23,6 +23,7 @@ pub mod lump;
 pub mod roll;
 pub mod strand;
 pub mod muscle;
+pub mod paw;
 pub mod skin;
 pub mod uneven;
 pub mod unfold;
@@ -242,11 +243,16 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         m.pieces.push(Piece::new(Shape::Lump(form), if x.hollow { What::Take(x.melt) } else { What::Join(x.melt) }, Part::Own(bone as u16)));
     }
     twinned(more, "a human")?;
+    // The hand is a net of its own, on the arm there is.
+    let paw = armed.then(|| hand::Hand::new(h, &b, &Field::new(m.pieces.iter().filter(|p| !matches!(p.shape, Shape::Cast(_)) && !matches!(p.part, Part::Own(_))).cloned().collect())));
+    m.pieces.extend(paw.as_ref().map(|p| Piece::new(p.shape(), What::Join(0.001 * s), Part::Arm)));
     let f = Field::new(m.pieces);
+    // What the recipe melts into it makes one skin with it.
+    let borne = paw.as_ref().filter(|_| !more.is_empty()).is_some_and(|p| p.at.iter().any(|q| f.from_part(*q, |x| matches!(x, Part::Own(_))) < 0.002 * s));
     if let Some(c) = cast.as_mut().filter(|_| !more.is_empty()) { c.sink(&f) }
     let cast = cast;
-    // The body's skin is made without the head on it, whose cut end would stand out all round the neck.
-    let bare = cast.as_ref().map(|_| Field::new(f.pieces.iter().filter(|p| !matches!(p.shape, Shape::Cast(_))).cloned().collect()));
+    // The body's skin is made without head and hands on it, whose cut ends would stand out all round.
+    let bare = (cast.is_some() || paw.is_some()).then(|| Field::new(f.pieces.iter().filter(|p| !matches!(p.shape, Shape::Cast(_))).cloned().collect()));
     let bare = bare.as_ref().unwrap_or(&f);
     // ---- each part of the left half in its own grid
     let cm = face.cm;
@@ -273,8 +279,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         room([0., ankle[1] - 0.26 * s * h.feet as f32, under], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
     ];
     use rayon::prelude::*;
-    let there = [true, headed && !caged, armed, true];
-    let mut skins: Vec<Skin> = rooms.par_iter().zip(there).map(|(r, t)| if t { Skin::of(bare, r) } else { Skin::default() }).collect();
+    let there = [true, headed && !caged, borne, true];
+    let mut skins: Vec<Skin> = rooms.par_iter().zip(there).enumerate().map(|(i, (r, t))| if t { Skin::of(if i == 2 { &f } else { bare }, r) } else { Skin::default() }).collect();
     let arm = |p: V3| f.from_part(p, |x| matches!(x, Part::Arm | Part::Finger(_))) < f.from_part(p, |x| !matches!(x, Part::Arm | Part::Finger(_)));
     let at_hand = |p: V3| dot(sub(p, hand_at), long);
     let at_foot = |p: V3| foot_z - p[2];
@@ -309,7 +315,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let mut skin = std::mem::take(body);
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
     if headed && !caged { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))? }
-    if armed { skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))? }
+    if borne { skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))? }
     skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
     // ---- even triangles, as many as were asked for
     let e = face.eye;
@@ -320,7 +326,6 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         (add(face.nose, [0.5 * cm, 0.7 * cm, -0.3 * cm]), 1.3 * cm, 0.32 * cm),
         (face.p(3.0, -7.5, -3.), 6.0 * cm, 0.62 * cm),
         (face.p(0., 0.5, 2.), 12. * cm, 1.15 * cm),
-        (add(wrist, mul(long, 0.045 * k)), 0.045 * k, 0.0066 * k),
         (wrist, 0.03 * k, 0.0085 * k),
         (add(b.at("ball_l"), [0., -0.01 * s, 0.]), 0.055 * s, 0.0085 * s),
         (ankle, 0.08 * s, 0.0115 * s),
@@ -331,13 +336,14 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     for t in [0., 0.35, 0.7, 1.] {
         spots.push((face.p(face.cm_of(face.ear)[0] + 0.9, 2.2, (-2.6 + 5.4 * t) * face.ear_size), 0.9 * cm * face.ear_size, 0.34 * cm));
     }
-    for n in ["thumb", "index", "middle", "ring", "pinky"] {
-        for i in 1..=3 {
-            spots.push((b.at(&format!("{n}_0{i}_l")), 0.016 * k, 0.0048 * k));
+    if borne {
+        spots.push((add(wrist, mul(long, 0.045 * k)), 0.045 * k, 0.0066 * k));
+        for d in hand::digits(h, &b) {
+            for p in &d.at[..3] { spots.push((*p, 0.016 * k, 0.0048 * k)) }
+            spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k));
         }
     }
-    // The ends of digits are the roundest there is of a body, and between two toes the narrowest.
-    for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k)) }
+    // Between two toes is the narrowest there is of a body.
     let toes = foot::Frame::new(h, &b, s);
     for (i, t) in toes.toes().enumerate() {
         for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { if h.tris > 60_000 { 0.0044 } else { 0.0052 } } else { 0.0040 } * toes.k())) }
@@ -377,19 +383,29 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let share = 0.29 + 0.05 * ((h.tris as f32 - 6e3) / 6e3).clamp(0., 1.) + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.);
     let top = cast.as_ref().map(|c| cast::Top::of(c, (want * share).min(3600. + 0.11 * want + 0.2 * (want - 20e3).max(0.)).max(480.) as usize));
     let want = top.as_ref().map_or(want, |t| (want - t.count() as f32).max(want * 0.5));
+    let mitt = paw.as_ref().filter(|_| !borne).map(|p| {
+        let all = h.tris as f32 / 2.;
+        let tris = p.tris((0.185 * all).clamp(240., 2000. + 0.09 * all) as usize);
+        sizes.spots.push((wrist, 0.036 * k, 1.2 * p.apart(&tris)));
+        cast::Top::from(&p.at, tris.into_iter().map(|t| (t, false)).collect())
+    });
+    // Its rim, sewn on, gives the arm a few more.
+    let want = mitt.as_ref().map_or(want, |t| (want - 1.02 * t.count() as f32).max(want * 0.5));
     sizes.rim = top.as_ref().map_or(0., |t| t.apart(&at_neck));
     // Evened out it has some more than its area says.
     let by = (1.08 * skin.count(&|p| sizes.at(&f, p, at_neck(p).abs())) / want).sqrt();
     let size = |p: V3| sizes.at(&f, p, at_neck(p).abs()) * by;
-    let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
+    let mut stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
+    if let Some((t, p)) = mitt.as_ref().zip(paw.as_ref()) { stay.extend(t.sew(&mut skin, &|q| p.cut(q), cell * 1.8).map_err(|e| format!("wrist: {e}"))?) }
     skin.even(bare, &size, 9, &stay, h.tris > 120_000 || sizes.folds);
     // Head and body part along edges.
     if headed && !caged { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
     // A head from the cage has every point of its rim, so none of them goes, not even into the next one.
-    skin.unfold(bare, 0.0006 * s, &|a, b| if caged { a == b && stay.contains(&a.map(f32::to_bits)) } else { headed && a[0] < 0.13 * s && b[0] < 0.13 * s && at_neck(a).abs() < 1e-4 && at_neck(b).abs() < 1e-4 });
+    skin.unfold(bare, 0.0006 * s, &|a, b| if a == b && stay.contains(&a.map(f32::to_bits)) { true } else { !caged && headed && a[0] < 0.13 * s && b[0] < 0.13 * s && at_neck(a).abs() < 1e-4 && at_neck(b).abs() < 1e-4 });
     skin.compact();
     // The sole lies on the floor.
     skin.at.iter_mut().for_each(|p| if p[2] < 0.0015 * s { p[2] = p[2].max(0.) });
+    let mut of_hand = mitt.as_ref().map(|t| t.put(&mut skin).0).unwrap_or_default();
     let (mut own, mut is) = top.as_ref().map(|t| t.put(&mut skin)).unwrap_or_default();
     // What the recipe melts into the head stands on it.
     let lumps = skin.at.len();
@@ -401,6 +417,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         skin.tris.extend(x.tris.iter().map(|t| t.map(|v| v + lumps as u32)));
     }
     let marks = if headed && !caged { head::open(&mut skin, &face) } else { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: if caged { is.iter().map(|i| *i == cast::Side::Mouth).collect() } else { vec![false; skin.tris.len()] } } };
+    of_hand.resize(skin.at.len(), None);
     // ---- what it hangs on, how it faces, and what moves it
     let near = cast.as_ref().map(|c| cast::Near::new(c, &h.shapes));
     let on_lump: Vec<_> = near.as_ref().map(|x| skin.at[lumps..].iter().map(|p| x.within(*p, 100. * cm)).collect()).unwrap_or_default();
@@ -412,6 +429,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             let off = bust::ease((c.off(*p) / cm + 0.05) / 0.45);
             if off < 1. { return unit(relay_mesh::math::lerp((0..3).fold([0.; 3], |s, k| add(s, mul(c.up[x.0[k] as usize], x.1[k]))), slope(), off)) }
         }
+        if let Some((p, k)) = paw.as_ref().zip(of_hand[v]) {
+            let off = paw::ease(p.past(skin.at[v]) / (0.012 * p.size()));
+            return if off >= 1. { p.up[k as usize] } else { unit(relay_mesh::math::lerp(slope(), p.up[k as usize], off)) };
+        }
         match own { Some((u, neck)) if neck < 0.02 => u, Some((u, neck)) => unit(relay_mesh::math::lerp(u, slope(), bust::ease(neck))), None => slope() }
     }).collect();
     let mut marks = marks;
@@ -421,7 +442,28 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let twin = skin.mirror();
     let hang_at: Vec<V3> = skin.at.clone();
     let mut hang = hang::hang(&f, h, &b, &names, &hang_at);
-    hang::even(&mut hang, &skin.tris, &names, &hang::HAND, 4);
+    if let Some(p) = &paw {
+        // The hand's own share goes on to its fingers.
+        let gate = hang::wrist_gate(h, &b);
+        let bones = ["l", "r"].map(|d| {
+            let id = |n: String| names.iter().position(|x| *x == n).unwrap_or(0) as u16;
+            let mut out = vec![id(format!("hand_{d}"))];
+            for n in hand::NAMES { for i in 1..=3 { out.push(id(format!("{n}_0{i}_{d}"))) } }
+            (id(format!("lowerarm_{d}")), out)
+        });
+        let half = of_hand.len();
+        hang.par_iter_mut().enumerate().for_each(|(v, w)| {
+            let own = of_hand[if v < half { v } else { twin[v] as usize }];
+            if own.is_none() && !borne { return }
+            let (arm, bones) = &bones[usize::from(v >= half)];
+            let q = [hang_at[v][0].abs(), hang_at[v][1], hang_at[v][2]];
+            let much = if own.is_some() { w.clear(); let g = gate.past(q); if g < 1. { w.push((*arm, 1. - g)) } g } else {
+                let Some(i) = w.iter().position(|x| x.0 == bones[0]) else { return };
+                w.swap_remove(i).1
+            };
+            w.extend(bones.iter().zip(p.held(q, own)).map(|(b, x)| (*b, x * much)).filter(|x| x.1 > 1e-4));
+        });
+    }
     let round: Vec<_> = [("upperarm_l", 0.14, 0.034), ("thigh_l", 0.16, 0.028)].into_iter().filter(|x| h.has("arms") || x.0 != "upperarm_l")
         .flat_map(|(n, r, wide)| { let p = b.at(n); [1f32, -1.].map(|k| ([p[0] * k, p[1], p[2]], r * s, wide * s)) }).collect();
     hang::run_over(&mut hang, &hang_at, &skin.tris, &round);

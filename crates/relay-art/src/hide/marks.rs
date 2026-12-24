@@ -431,7 +431,9 @@ impl Dot {
             Spot::Nail => {
                 // Round at its root, nearly straight at its edge.
                 let (u, w) = (a / shown, (b / shown).abs());
-                let q = if u < 0. { (u.abs().powf(2.2) + w.powf(2.6)).powf(1. / 2.4) } else { (u.powf(3.6) + w.powf(2.9)).powf(1. / 3.2) };
+                // A finger's is the plate that lies in it, `paw::plate`; the first five are the fingers'.
+                let finger = self.seed < 0x4a + 5;
+                let q = if u < 0. { (u.abs().powf(2.2) + w.powf(2.6)).powf(1. / 2.4) } else if finger { ((0.92 * u).powf(4.5) + w.powf(3.2)).powf(1. / 3.6) } else { (u.powf(3.6) + w.powf(2.9)).powf(1. / 3.2) };
                 let plate = ease((1. - q) / 0.09);
                 // The fold round its root and sides, none at its edge, and the groove between.
                 let face = ease((dot(n, self.up) - 0.30) / 0.30);
