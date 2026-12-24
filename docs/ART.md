@@ -194,7 +194,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   Catmull and Clark's rule and solved so that the smooth surface goes through the written points (`cage.rs`). Sliders push regions of it
   (`bust.rs`), and a face's shapes push the same cage, so every shape is smooth and exact at each level of detail; a lid turns
   about the ball. `cast.rs` lays the neck's rim on the body, where the neck is slender, and spends triangles where
-  the smooth surface is missed most, lids, lips and nostrils first. The base is written by hand for this tool
+  the smooth surface is missed most, lids, lips and nostrils first; below 2,400 the cage itself loses points where they are missed least.
+  `tris=` is the whole figure: eyes, teeth, brows and lashes are paid out of it first, with fewer in a small one, then the head, and the body has the rest. The base is written by hand for this tool
   and is of no person. `face="old, gaunt, broken nose"` (`words.rs`) and `seed=` move the same
   sliders, so what they give can be worked on; the two sides always differ by a millimetre or so (`uneven.rs`). Horns and snouts
   melted in are meshed where they stand out of the head and lie on it (`lump.rs`).

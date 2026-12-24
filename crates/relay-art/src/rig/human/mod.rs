@@ -157,6 +157,15 @@ pub fn twinned(more: &[More], whose: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// About how many triangles the brow and the lashes of a head made of the field have on one side.
+const FIELD_BROWS: usize = 150;
+
+/// How much a figure of so many triangles spends on what is small: 0 in the smallest, 1 where they are plenty.
+fn plenty(tris: u32) -> f32 { ((tris as f32 - 5e3) / 9e3).clamp(0., 1.) }
+
+/// Triangles for the strips its brows are in a game, and as many for its lashes.
+pub fn fringe(tris: u32) -> u32 { 130 + (470. * plenty(tris)) as u32 }
+
 fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let bones = h.bones()?;
     let b = Bones(&bones);
@@ -335,15 +344,28 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let (wrist, ankle) = (b.at("hand_l"), b.at("foot_l"));
     for x in spots.iter_mut().filter(|x| x.0[2] < ankle[2] + 0.03 * s || h.has("arms") && x.0[0] > wrist[0] - 0.04 * s) { x.2 *= far }
     // One of very many is made to be baked: the muscles of its back are to be in it, and its fingers have enough.
-    let fine = ((h.tris as f32 - 60_000.) / 140_000.).clamp(0., 1.);
-    let sizes = Sizes { s, most: 0.021 - 0.0135 * fine, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
-    // Eyes, teeth and lashes have their own triangles, whatever the skin is asked for.
-    let aside = if caged { 2400. } else { 1500. };
-    let want = (h.tris as f32 - aside).max(2500.) / 2.;
+    let baked = ((h.tris as f32 - 60_000.) / 140_000.).clamp(0., 1.);
+    let sizes = Sizes { s, most: 0.021 - 0.0135 * baked, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
+    // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
+    let fine = plenty(h.tris);
+    let (eye, (upper, lower, tongue)) = (head::eye(&face, fine), head::teeth(&face, fine));
+    let grown = cast.as_ref().map(|c| {
+        let [up, low] = c.lids();
+        (growth::caruncle(c.corner(), face.eye, cm, fine), growth::lashes(&up, &low, face.eye, cm, h.masc as f32, h.seed + 5, fine))
+    });
+    let aside = if !headed { 0 } else {
+        // Brows and lashes that are strips lie on it later, and are paid for here: one of the two on each half.
+        let strips = [h.bare_brow, h.bare_lid].into_iter().filter(|x| *x && h.brows).count() * fringe(h.tris) as usize / 2;
+        let lashed = h.brows && !h.bare_lid;
+        [&eye, &upper, &lower, &tongue].iter().map(|s| s.tris.len()).sum::<usize>() + strips + grown.as_ref().map_or(if lashed { FIELD_BROWS } else { 0 }, |(c, l)| c.tris.len() + if lashed { l.0.tris.len() } else { 0 })
+    };
+    let want = (h.tris as f32 / 2. - aside as f32).max(1250.);
     // A head of its own has its triangles before the body has: what is left is the body's.
-    let top = cast.as_ref().map(|c| cast::Top::of(c, (want * (0.34 + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.))).min(3600. + 0.11 * want) as usize));
+    let share = 0.29 + 0.05 * ((h.tris as f32 - 6e3) / 6e3).clamp(0., 1.) + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.);
+    let top = cast.as_ref().map(|c| cast::Top::of(c, (want * share).min(3600. + 0.11 * want).max(480.) as usize));
     let want = top.as_ref().map_or(want, |t| (want - t.count() as f32).max(want * 0.5));
-    let by = (skin.count(&|p| sizes.at(&f, p)) / want).sqrt();
+    // Evened out it has some more than its area says.
+    let by = (1.08 * skin.count(&|p| sizes.at(&f, p)) / want).sqrt();
     let size = |p: V3| sizes.at(&f, p) * by;
     let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
     skin.even(bare, &size, 9, &stay);
@@ -484,17 +506,14 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
             (n, if still { vec![[0.; 3]; l] } else { m }) }).collect(), up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
     };
     if !headed { return Ok(pared(out, h)) }
-    aside(head::eye(&face), "Eye", true, None, None);
-    let (upper, lower, tongue) = head::teeth(&face);
+    aside(eye, "Eye", true, None, None);
     aside(upper, "Teeth", false, Some(0.), None);
     aside(lower, "Teeth", false, Some(1.), None);
     aside(tongue, "Mouth", false, Some(0.85), None);
     // The brows of a head from the cage are drawn on it, hair by hair; one made of the field wears them.
-    let (brow, lash, with) = match &cast {
-        Some(c) => {
-            aside(growth::caruncle(c.corner(), face.eye, cm), "Mouth", true, None, None);
-            let [up, low] = c.lids();
-            let (s, with) = growth::lashes(&up, &low, face.eye, cm, h.masc as f32, h.seed + 5);
+    let (brow, lash, with) = match grown {
+        Some((wet, (s, with))) => {
+            aside(wet, "Mouth", true, None, None);
             (None, s, with)
         }
         None => { let (a, b, c) = head::brow_and_lash(&face, &f, h.masc as f32, &rim); (Some(a), b, c) }

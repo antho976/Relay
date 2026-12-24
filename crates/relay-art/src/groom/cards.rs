@@ -630,7 +630,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         for (g, m) in grooms.iter().zip(&made) {
             let spot = |k: usize| &spots[first + k];
             let coarse = (1. / share.max(0.02)).sqrt() as f32;
-            let off = 0.09 * g.cm * coarse * if g.style.is_scalp() || g.varied { 1. } else { 0.35 };
+            // Brows and lashes with fewer triangles than they usually have are of fewer strips, and each of those is plainer too.
+            let plain = if matches!(g.kind.as_str(), "brows" | "lashes") { g.tris.map_or(1., |t| (budget(g) as f32 / t.max(1) as f32).max(1.)) } else { 1. };
+            let off = 0.09 * g.cm * coarse * plain * if g.style.is_scalp() || g.varied { 1. } else { 0.35 };
             if let Some(locks) = m.lods.get(lod) {
                 let tiles = m.rope_first.max(if m.ropes.is_empty() { m.sheets.len() - m.cap.is_some() as usize } else { 0 });
                 let streaks = locks.iter().any(|l| l.streak) && locks.iter().any(|l| !l.streak) && tiles >= 8;
@@ -641,7 +643,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                 for (i, l) in locks.iter().enumerate() {
                     let (from, many) = if !streaks { (0, tiles) } else if l.streak { (tiles * 3 / 4, tiles / 4) } else { (0, tiles * 3 / 4) };
                     let i32s = if !g.tones.is_empty() { like(l.tone, &m.tones, luck(g.seed, i as u32, 91)) } else { (rank[i] as f32 / locks.len() as f32 * many as f32 + 1.6 * (luck(g.seed, i as u32, 91) - 0.5)).clamp(0., many as f32 - 1.) as usize };
-                    piece.strip(g, l, spot(from + i32s), luck(g.seed, i as u32, 92) < 0.5, off, if g.varied && g.kind == "fur" { 4 } else if lod == 0 { 12 + (14. * g.turns()) as usize } else { 8 + (8. * g.turns()) as usize });
+                    piece.strip(g, l, spot(from + i32s), luck(g.seed, i as u32, 92) < 0.5, off, if g.varied && g.kind == "fur" { 4 } else if plain > 1. { ((12. / plain) as usize).max(3) } else if lod == 0 { 12 + (14. * g.turns()) as usize } else { 8 + (8. * g.turns()) as usize });
                 }
             }
             for ropes in &m.ropes {
