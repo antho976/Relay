@@ -26,6 +26,7 @@ pub mod grow;
 pub mod hand;
 pub mod helpers;
 pub mod holds;
+pub mod beast;
 pub mod human;
 pub mod make;
 pub mod mend;

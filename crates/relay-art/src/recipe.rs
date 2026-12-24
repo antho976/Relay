@@ -470,6 +470,9 @@ pub struct FigureRecipe {
     /// A body made whole (`human()`); `lumps` then melt into it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub human: Option<Box<crate::rig::human::build::HumanRecipe>>,
+    /// The same for an animal or a monster (`beast()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beast: Option<Box<crate::rig::beast::build::BeastRecipe>>,
     /// Bones that keep its limbs' shape as they bend (`twist()`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub twist: Option<TwistRecipe>,

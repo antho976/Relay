@@ -40,6 +40,7 @@ mod star_figure;
 mod star_panel;
 mod star_plate;
 mod star_fitted;
+mod star_beast;
 mod star_human;
 mod star_lines;
 mod star_physics;

@@ -362,6 +362,16 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // What the shape was marked with, off the mesh the pictures are made from.
     let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
+    // A beast's locks and scales, strewn over the materials that show them.
+    let mut strewn: Vec<(&super::hide::Beast, u8)> = Vec::new();
+    let asked = |l: &'_ Layer, each: &mut dyn FnMut(&super::hide::Beast, u8)| l.fields().for_each(|f| f.each(&mut |x| if let Field::Hide { of, is } = x { if let Some(r) = is.strewn() { each(of, r) } }));
+    coats.iter().flat_map(|l| l.fields()).for_each(|f| f.each(&mut |x| if let Field::Hide { of, is } = x { if let Some(r) = is.strewn() { if !strewn.contains(&(of, r)) { strewn.push((of, r)) } } }));
+    for (of, r) in strewn {
+        let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| l.iter().any(|l| { let mut any = false; asked(l, &mut |o, k| any |= k == r && o == of); any }))).collect();
+        let slot = body.u32s("mat");
+        let tris: Vec<[u32; 3]> = (0..body.faces()).filter(|f| slot.is_none_or(|s| uses.get(s[*f] as usize).copied().unwrap_or(false))).flat_map(|f| { let v = body.face_verts(f); (1..v.len().max(2) - 1).map(|k| [v[0], v[k], v[k + 1]]).collect::<Vec<_>>() }).collect();
+        scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris)));
+    }
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.
     let worn = |w: &Way| {

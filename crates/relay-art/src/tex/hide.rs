@@ -1,0 +1,500 @@
+//! Paint that knows a beast: a coat that lies the way its hair grows (`rig/beast/coat.rs`), by
+//! locks and by strands, with a kind's own pattern on it; scales that follow the body and grow
+//! small round the joints; nose, lips, pads, lids and eyes where the body has them.
+
+use super::field::{Batch, Field, Kind, Pattern, Scene};
+use super::mats::hex;
+use super::{noise, Layer, Mat, Paint, Rgb};
+use crate::rig::beast::build::BeastRecipe;
+use crate::rig::beast::coat::Hide;
+use crate::rig::beast::kinds::Foot;
+use crate::rig::beast::strewn::{self, Strewn};
+use relay_mesh::math::{dot, V3};
+use serde::Serialize;
+use std::sync::Arc;
+
+/// A beast to be painted: told by its recipe, with what was measured off it.
+#[derive(Clone, Serialize)]
+pub struct Beast {
+    of: Arc<BeastRecipe>,
+    #[serde(skip)]
+    hide: Arc<Hide>,
+}
+
+impl PartialEq for Beast {
+    fn eq(&self, o: &Beast) -> bool {
+        self.of == o.of
+    }
+}
+
+impl std::fmt::Debug for Beast {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Beast({})", self.of.kind)
+    }
+}
+
+/// How long a lock is in its own widths.
+const LONG: f32 = 3.2;
+
+impl Beast {
+    pub fn new(r: &BeastRecipe) -> Result<Beast, String> {
+        Ok(Beast { hide: Arc::new(Hide::new(r)?), of: Arc::new(BeastRecipe { shapes: Vec::new(), ..r.clone() }) })
+    }
+
+    /// The locks (row 2) or the scales (row 3) on these triangles of its finished mesh.
+    pub fn strew(&self, row: u8, at: &[V3], tris: &[[u32; 3]]) -> Strewn {
+        let h = &*self.hide;
+        let lie = |p: V3, n: V3| h.lie(p.map(|x| x / h.size), n).0;
+        if row == 3 { return Strewn::over(at, tris, &|_| true, &|p, n| (h.scale(p), lie(p, n)), 1.6, self.of.seed) }
+        Strewn::over(at, tris, &|_| true, &|p, n| { let x = h.hair(p, n); ((x.long * 0.30).clamp(0.0085 * h.size, 0.034 * h.size), x.way) }, LONG, self.of.seed)
+    }
+}
+
+/// What of a beast, as a number at each place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HideIs {
+    /// -1 under it to 1 on top; a leg's inner side to its outer.
+    Over,
+    /// 0 at the elbow or stifle, 1 at the wrist or hock, 2 at the knuckle, 3 at the toes; -1 on the body.
+    Down,
+    /// 0 to 1 along the tail; -1 on the body.
+    Tail,
+    /// Heights at the withers from the nose on, over the back, down the legs and the tail.
+    Along,
+    /// 1 on the head, 0 from the neck's middle on.
+    Head,
+    /// How thick the coat stands, in heights at the withers.
+    Thick,
+    /// Along the head: 0 the back of the skull, 1 the nose; -9 off it. Over its line, and out from its middle.
+    Ahead,
+    High,
+    Out,
+    /// 0 a lock's root, 1 its tip, where it lies on top; strands in it; its own number.
+    Lock,
+    Strand,
+    Own,
+    /// A scale: 0 between two, 1 at its top; its own number.
+    Scale,
+    Each,
+    /// 1 on the bare skin of the nose, the lips' edge, in an ear, on the pads under a foot.
+    Nose,
+    Lips,
+    Ear,
+    Pad,
+    /// Metres from the edge of the lids.
+    Lid,
+    /// How far round the eyeball from its front, in radians, and metres outside the pupil in the same.
+    Iris,
+    Pupil,
+}
+
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+impl HideIs {
+    /// Which row of numbers it is in, and where in that.
+    fn row(self) -> (u8, usize) {
+        match self {
+            HideIs::Over => (0, 0), HideIs::Down => (0, 1), HideIs::Tail => (0, 2), HideIs::Along => (0, 3),
+            HideIs::Head => (1, 0), HideIs::Ahead => (1, 1), HideIs::High => (1, 2), HideIs::Out => (1, 3),
+            HideIs::Lock => (2, 0), HideIs::Strand => (2, 1), HideIs::Own => (2, 3),
+            HideIs::Scale => (3, 0), HideIs::Each => (3, 1),
+            HideIs::Nose => (4, 0), HideIs::Lips => (4, 1), HideIs::Ear => (4, 2), HideIs::Pad => (4, 3),
+            HideIs::Lid => (5, 0), HideIs::Iris => (5, 1), HideIs::Pupil => (5, 2),
+            HideIs::Thick => (6, 0),
+        }
+    }
+
+    /// Which strewn set it needs laid on the model before it can be painted.
+    pub fn strewn(self) -> Option<u8> {
+        Some(self.row().0).filter(|r| matches!(r, 2 | 3))
+    }
+
+    pub fn run(self, of: &Beast, b: &Batch, s: &Scene, out: &mut [f32]) {
+        let (row, k) = self.row();
+        let mut had = b.hides.borrow_mut();
+        if !had.iter().any(|h| h.0 == row) {
+            let made = rows(of, row, b, s);
+            had.extend(made);
+        }
+        if let Some((_, v)) = had.iter().find(|h| h.0 == row) { out.iter_mut().zip(v).for_each(|(o, v)| *o = v[k]) }
+    }
+}
+
+fn rows(of: &Beast, row: u8, b: &Batch, scene: &Scene) -> Vec<(u8, Vec<[f32; 4]>)> {
+    let h = &*of.hide;
+    let head = &h.head;
+    let s = 1. / h.size;
+    let each = |f: &dyn Fn(usize) -> [f32; 4]| -> Vec<[f32; 4]> { (0..b.p.len()).map(f).collect() };
+    let q = |i: usize| b.p[i].map(|x| x * s);
+    let laid = |row: u8| scene.strewn.iter().find(|x| x.1 == row && x.0 == *of).map(|x| &x.2);
+    let on_head = |q: V3| { let t = head.of_place(q); if t[1] > -0.25 && t[0].abs() < 0.8 && t[2].abs() < 1. { t } else { [0., -9., 0.] } };
+    match row {
+        0 | 1 => {
+            let all: Vec<_> = (0..b.p.len()).map(|i| h.lie(q(i), b.n[i]).1).collect();
+            vec![(0, all.iter().map(|w| [w.over, w.down, w.tail, w.along]).collect()), (1, all.iter().enumerate().map(|(i, w)| { let t = on_head(q(i)); [w.head, t[1], t[2], t[0].abs()] }).collect())]
+        }
+        2 => {
+            let Some(on) = laid(2) else { return vec![(2, each(&|_| [1., 0.5, 0., 0.5]))] };
+            vec![(2, each(&|i| {
+                let [high, x, a, own, size] = strewn::lock(on, b.p[i], b.n[i], LONG);
+                // Strands run together to the lock's point, as many as the picture can show of them.
+                let most = size * 1.5 / b.px.max(1e-9);
+                let n = |many: f32, long: f32, seed: u32| { let many = many.min(most / 2.2); noise::smooth([x * many * 0.5, a * long, own * 97.], seed, [0; 3]) * ease(many - 0.6) };
+                [high, (0.46 + 0.50 * n(7., 1.4, 11) + 0.45 * n(19., 2.2, 12)).clamp(0., 1.), a, own]
+            }))]
+        }
+        3 => vec![(3, laid(3).map_or_else(|| each(&|_| [1., 0.5, 0., 0.]), |on| each(&|i| strewn::scale(on, b.p[i], b.n[i]))))],
+        4 => vec![(4, each(&|i| {
+            let p = q(i);
+            let t = on_head(p);
+            let k = &head.of;
+            let bare = h.plan.skull.ear_size[0] > 0. && matches!(h.plan.foot, Foot::Paw { .. });
+            let [nt, nu, nw, nh] = k.nose;
+            let e = ((t[0] / (nw * 1.18)).powi(2) + ((t[2] - nu) / (nh * 1.22)).powi(2) + ((t[1] - nt - 0.012) / 0.062).powi(2)).sqrt();
+            // Down from the nose to the lip runs its cleft.
+            let cleft = if t[1] > nt - 0.03 && t[2] < nu && t[2] > head.lips_at(t[1]) { ease((0.012 - t[0].abs()) / 0.006) } else { 0. };
+            let nose = if bare { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
+            let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - head.lips_at(t[1].clamp(head.corner(), 1.))).abs() - 0.008) / 0.016) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
+            let low = if let Foot::Paw { toe, .. } = h.plan.foot { ease((-b.n[i][2] - 0.45) / 0.3) * ease((toe * 1.3 - p[2]) / (toe * 0.4)) } else { 0. };
+            [nose, lips, if t[1] > -8. { head.in_ear(p) * ease((dot(b.n[i], [b.p[i][0].signum() * head.ear_axes()[2][0], head.ear_axes()[2][1], head.ear_axes()[2][2]]) + 0.1) / 0.5) } else { 0. }, low]
+        }))],
+        5 => {
+            let pupil = Eye::of(&of.of.kind).pupil;
+            vec![(5, each(&|i| {
+                let p = q(i);
+                let e = head.at_eye(p);
+                let r = head.ball();
+                let lid = if e[2] < 0. || dot(e, e).sqrt() > 3. * r { 1. } else { (-head.in_eye(p)).max(0.) * h.size };
+                let (x, y) = (e[0].atan2(e[2]), e[1].atan2(e[2]));
+                let far = x.hypot(y);
+                let out = match pupil {
+                    Pupil::Round(r) => far - r,
+                    Pupil::Bar(w, h) => ((x / w).powi(4) + (y / h).powi(2)).powf(0.4) * h - h,
+                    Pupil::Slit(w, h) => { let k = (1. - (y / h).powi(2)).max(0.); x.abs() - w * k + if y.abs() > h { y.abs() - h } else { 0. } }
+                };
+                [lid, if e[2] < 0. { 3. } else { far }, out, 0.]
+            }))]
+        }
+        _ => vec![(6, each(&|i| { let p = q(i); [h.plan.coat_at(p, head.of_place(p)), 0., 0., 0.] }))],
+    }
+}
+
+/// How wide a pupil is, in radians from the middle: round, a bar lying down, a slit standing.
+#[derive(Debug, Clone, Copy)]
+enum Pupil {
+    Round(f32),
+    Bar(f32, f32),
+    Slit(f32, f32),
+}
+
+struct Eye {
+    pupil: Pupil,
+    /// How far the coloured ring goes.
+    ring: f64,
+    color: &'static str,
+}
+
+impl Eye {
+    fn of(kind: &str) -> Eye {
+        match kind {
+            "horse" | "deer" => Eye { pupil: Pupil::Bar(0.42, 0.20), ring: 1.15, color: "#3a1d0c" },
+            "bear" | "boar" | "rat" => Eye { pupil: Pupil::Round(0.26), ring: 0.95, color: "#4a2a12" },
+            "dragon" | "lizard" | "wyvern" => Eye { pupil: Pupil::Slit(0.13, 0.80), ring: 1.05, color: "#e0a018" },
+            "cat" | "lynx" => Eye { pupil: Pupil::Slit(0.16, 0.55), ring: 1.0, color: "#b8a03a" },
+            "wolf" => Eye { pupil: Pupil::Round(0.24), ring: 0.80, color: "#c98a2b" },
+            _ => Eye { pupil: Pupil::Round(0.25), ring: 0.82, color: "#6b3f1a" },
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the coats
+
+/// What a recipe says of a beast's looks: `tex.body(...)`.
+#[derive(Debug, Clone, Default)]
+pub struct Looks {
+    /// A word its kind knows, or a colour that the rest is made from.
+    pub coat: Option<Result<String, Rgb>>,
+    pub pattern: Option<String>,
+    pub eyes: Option<Rgb>,
+    pub nose: Option<Rgb>,
+    pub mane: Option<Rgb>,
+    pub horn: Option<Rgb>,
+    pub marks: Vec<String>,
+    pub rough: Option<f64>,
+    pub seed: u32,
+}
+
+pub const PATTERNS: [&str; 7] = ["plain", "stripes", "spots", "rosettes", "dapples", "patches", "brindle"];
+pub const MARKS: [&str; 5] = ["star", "blaze", "socks", "mask", "ridge"];
+
+/// Its colours: over the back, on the sides, under it, the legs, the feet, the face, its cheeks and
+/// chin, its brow and bridge, the tail's end, the mane; and the pattern it has by itself.
+#[derive(Debug, Clone, Copy)]
+struct Coat {
+    back: Rgb,
+    side: Rgb,
+    belly: Rgb,
+    leg: Rgb,
+    foot: Rgb,
+    face: Rgb,
+    cheek: Rgb,
+    bridge: Rgb,
+    tip: Rgb,
+    mane: Rgb,
+    ink: Rgb,
+    /// How far up the leg the foot's colour comes, by how far down the leg it starts.
+    sock: f64,
+    /// Dark ends of the long hair over the back.
+    saddle: f64,
+    pattern: &'static str,
+}
+
+/// The coats a kind may be asked for by name, its usual one first.
+pub fn coats(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "wolf" => &["grey", "black", "white", "tan"],
+        "horse" => &["bay", "chestnut", "black", "grey", "palomino", "dun", "white"],
+        "bear" => &["brown", "black", "grizzled", "white"],
+        "dragon" => &["red", "green", "black", "blue", "gold", "white"],
+        _ => &["brown"],
+    }
+}
+
+fn to(c: Rgb, d: Rgb, t: f64) -> Rgb {
+    std::array::from_fn(|k| c[k] + (d[k] - c[k]) * t)
+}
+
+fn h(c: &str) -> Rgb {
+    hex(c).unwrap_or([0.5; 3])
+}
+
+fn dark(c: Rgb, k: f64) -> Rgb {
+    c.map(|x| x * k)
+}
+
+impl Coat {
+    /// Of one colour: darker over the back, paler under the belly, as nearly every animal is.
+    fn from(c: Rgb) -> Coat {
+        let pale = to(c, [0.80, 0.74, 0.64], 0.45);
+        Coat { back: dark(c, 0.62), side: c, belly: pale, leg: dark(c, 0.85), foot: dark(c, 0.55), face: dark(c, 0.9), cheek: pale, bridge: dark(c, 0.55), tip: dark(c, 0.35), mane: dark(c, 0.4), ink: dark(c, 0.16), sock: 1.6, saddle: 0.35, pattern: "plain" }
+    }
+
+    fn of(kind: &str, name: &str) -> Coat {
+        let six = |c: [&str; 10], sock: f64, saddle: f64, pattern: &'static str| { let c = c.map(h); Coat { back: c[0], side: c[1], belly: c[2], leg: c[3], foot: c[4], face: c[5], cheek: c[6], bridge: c[7], tip: c[8], mane: c[9], ink: dark(c[0], 0.3), sock, saddle, pattern } };
+        match (kind, name) {
+            ("wolf", "grey") => six(["#5b5147", "#8f8069", "#c9bda6", "#a5917a", "#b5a48c", "#8a7a64", "#d8cdb9", "#6a5c4b", "#1d1916", "#4a4138"], 1.0, 0.85, "plain"),
+            ("wolf", "black") => six(["#17151a", "#221f1f", "#3a342f", "#1f1c1b", "#2a2624", "#1d1b1b", "#4a4440", "#161414", "#0d0c0c", "#141212"], 1.0, 0.4, "plain"),
+            ("wolf", "white") => six(["#cfc6b4", "#e2dccd", "#f0ece2", "#e4dccb", "#ece6d9", "#e2dbcc", "#f3efe7", "#cabfa9", "#b7ab96", "#d6cdbb"], 1.0, 0.25, "plain"),
+            ("wolf", "tan") => six(["#5d4430", "#a27850", "#dcc7a5", "#b07f4e", "#c69c6d", "#a47449", "#e4d5bb", "#6e4c30", "#1e1713", "#543c2a"], 1.0, 0.7, "plain"),
+            ("horse", "bay") => six(["#4a2411", "#6d3416", "#7d4522", "#5a2b13", "#100c0a", "#5e2c13", "#4d2917", "#54270f", "#0d0a09", "#0e0b0a"], 0.55, 0., "plain"),
+            ("horse", "chestnut") => six(["#5f2a10", "#853f18", "#985430", "#7a3a17", "#6d3216", "#7a3816", "#7a4427", "#6f3213", "#7a3c18", "#8a4a20"], 1.4, 0., "plain"),
+            ("horse", "black") => six(["#0f0d0d", "#171413", "#1d1816", "#141111", "#100e0e", "#141111", "#231c19", "#110f0f", "#0b0a0a", "#0c0a0a"], 1.4, 0., "plain"),
+            ("horse", "grey") => six(["#8d8b88", "#a9a7a3", "#c4c1bb", "#7c7a78", "#403e3e", "#b3b0aa", "#7e7a76", "#a5a29d", "#c9c5bd", "#6f6c6a"], 0.4, 0., "dapples"),
+            ("horse", "palomino") => six(["#a9713a", "#c58c4b", "#d8ae78", "#bf8a4e", "#caa06a", "#c08847", "#b98a5a", "#b67d3f", "#e6d8bd", "#e9dcc2"], 1.6, 0., "plain"),
+            ("horse", "dun") => six(["#8c6b43", "#ab8555", "#c2a277", "#7a5c3c", "#1d1713", "#94714a", "#6f5236", "#7d5d3b", "#17120f", "#1a1410"], 0.6, 0., "plain"),
+            ("horse", "white") => six(["#d6d1c7", "#e2ded5", "#e9e5dd", "#ddd8ce", "#d3cdc2", "#dfdad0", "#b9aea4", "#dad5cb", "#ebe7df", "#eae6de"], 1.8, 0., "plain"),
+            ("bear", "brown") => six(["#53361f", "#5e3d22", "#3d2716", "#3a2414", "#26170d", "#54381f", "#8a6844", "#5a3d23", "#3a2414", "#5e3d22"], 0.6, 0., "plain"),
+            ("bear", "black") => six(["#131112", "#181516", "#161314", "#141112", "#0f0d0e", "#1a1616", "#7c5a3b", "#4a3526", "#100e0e", "#151213"], 0.6, 0., "plain"),
+            ("bear", "grizzled") => six(["#7a624a", "#5a402b", "#35241a", "#33221a", "#20150f", "#6a4f37", "#8f7253", "#6d5239", "#35241a", "#7a624a"], 0.5, -0.8, "plain"),
+            ("bear", "white") => six(["#dcd3ba", "#e4ddc9", "#d8cfb6", "#e0d8c2", "#dcd2b8", "#e5dfcd", "#e6e0d0", "#ded6c0", "#dcd3ba", "#e4ddc9"], 1.8, 0., "plain"),
+            ("dragon", "red") => six(["#3d0f0c", "#7c1f16", "#c08a58", "#6b1a13", "#2e0d0b", "#82241a", "#a5583a", "#4d120e", "#2a0b09", "#c0582f"], 1.5, 0., "plain"),
+            ("dragon", "green") => six(["#1f2f16", "#48602a", "#b7ab6e", "#3c5324", "#1b2612", "#4c662d", "#8f9355", "#26371a", "#18220f", "#9a8b45"], 1.5, 0., "plain"),
+            ("dragon", "black") => six(["#0e0e11", "#1f2025", "#4a474a", "#1a1b1f", "#0c0c0e", "#222329", "#3e3b3e", "#111114", "#0a0a0c", "#4a2a2c"], 1.5, 0., "plain"),
+            ("dragon", "blue") => six(["#10233a", "#285276", "#a9b3ac", "#214463", "#0f1d2d", "#2c5a80", "#7c97a0", "#142b45", "#0d1928", "#5d7f98"], 1.5, 0., "plain"),
+            ("dragon", "gold") => six(["#5c3a10", "#a8752a", "#dcc48a", "#94641f", "#46290c", "#b07d31", "#d0ae68", "#6b4513", "#3b240c", "#d0a050"], 1.5, 0., "plain"),
+            ("dragon", "white") => six(["#8f9aa0", "#c3c9ca", "#e6e3da", "#b2babd", "#76828a", "#c9cecd", "#dcdad2", "#9aa5ab", "#6d7a83", "#d9d3c8"], 1.5, 0., "plain"),
+            _ => Coat::from(h("#6d4a2e")),
+        }
+    }
+}
+
+/// Every material of a body that `beast()` made, painted.
+pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
+    let of = Beast::new(r)?;
+    let size = r.height;
+    let kind = r.kind.as_str();
+    let mut c = match &k.coat {
+        None => Coat::of(kind, coats(kind)[0]),
+        Some(Ok(name)) => Coat::of(kind, name),
+        Some(Err(c)) => Coat::from(*c),
+    };
+    if let Some(m) = k.mane { c.mane = m; if kind == "horse" { c.tip = m } }
+    let pattern = k.pattern.as_deref().unwrap_or(c.pattern);
+    let is = |i: HideIs| Field::Hide { of: of.clone(), is: i };
+    let one = |c: Rgb| Some(Paint::One(c));
+    let num = Field::Num;
+    let n = |kind: Kind, size: f64, s: u32| Field::noise(kind, size, k.seed.wrapping_mul(97).wrapping_add(s));
+    let plate = |color: Option<Paint>, mask: Field| Layer { color, mask: Some(mask), ..Default::default() };
+    let shade = |color: Rgb, mask: Field| Layer { color: Some(Paint::One(color)), multiply: true, mask: Some(mask), ..Default::default() };
+    let scaled = of.hide.plan.skull.ear_size[0] <= 0.;
+    let old = of.hide.plan.old as f64;
+
+    // ---- where which colour lies; its borders wander, as they do where hair of two colours mixes
+    let wander = (n(Kind::Fbm, 0.09 * size, 1) - num(0.5)) * if kind == "horse" { 0.22 } else { 0.45 };
+    let over = is(HideIs::Over) + wander.clone();
+    let down = is(HideIs::Down) + wander.clone() * 0.35;
+    let far = is(HideIs::Ahead) + wander.clone() * 0.12;
+    let face = is(HideIs::Head).step(0.45, 0.85);
+    let high = is(HideIs::High) + wander.clone() * 0.10;
+    let mut zones = vec![Layer { color: Some(Paint::Ramp(over.clone() * 0.5 + num(0.5), vec![c.belly, c.belly, to(c.belly, c.side, 0.55), c.side, c.side, to(c.side, c.back, 0.6), c.back])), rough: Some(num(k.rough.unwrap_or(if scaled { 0.46 } else if kind == "horse" { 0.52 } else { 0.78 }))), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() }];
+    zones.push(plate(Some(Paint::Ramp(over.clone() * 0.5 + num(0.5), vec![to(c.belly, c.leg, 0.35), c.leg, c.leg])), down.clone().step(-0.95, 0.45)));
+    zones.push(plate(one(c.foot), down.clone().step(c.sock - 0.45, c.sock + 0.30)));
+    // The face: its sides, the pale of cheek, lip and chin, the dark over the brow and down the bridge.
+    zones.push(plate(one(c.face), is(HideIs::Head).step(0.35, 0.95)));
+    zones.push(plate(one(c.cheek), far.clone().step(0.10, 0.34) * high.clone().step(0.04, -0.09) * face.clone() * if kind == "bear" { 0.25 } else { 1. }));
+    zones.push(plate(one(c.cheek), far.clone().step(if kind == "bear" { 0.52 } else { 0.74 }, 0.92) * high.clone().step(if kind == "bear" { 0.30 } else { 0.10 }, 0.0) * face.clone() * 0.8));
+    zones.push(plate(one(c.bridge), far.clone().step(0.12, 0.30) * high.clone().step(0.08, 0.17) * is(HideIs::Out).step(0.24, 0.10) * face * 0.8));
+    zones.push(plate(one(c.tip), is(HideIs::Tail).step(0.70, 0.92)));
+    if kind == "horse" {
+        // Bare and dark round the mouth and the nose.
+        zones.push(plate(one(k.nose.unwrap_or(to(c.face, h("#1c1716"), 0.72))), far.clone().step(0.80, 0.97) * 0.9));
+    }
+    if c.saddle != 0. {
+        let ink = if c.saddle > 0. { c.ink } else { h("#a8957a") };
+        zones.push(plate(one(ink), over.clone().step(0.10, 0.80) * is(HideIs::Head).step(0.85, 0.3) * is(HideIs::Down).step(-0.35, -0.8) * n(Kind::Fbm, 0.06 * size, 3).step(0.25, 0.7) * (c.saddle.abs() * 0.75)));
+        zones.push(plate(one(ink), is(HideIs::Tail).step(0.0, 0.3) * over.clone().step(-0.2, 0.7) * (c.saddle.abs() * 0.6)));
+    }
+    // ---- the pattern
+    let along = is(HideIs::Along) + (n(Kind::Fbm, 0.16 * size, 21) - num(0.5)) * 0.13;
+    let bare = is(HideIs::Over).step(-0.85, -0.35);
+    match pattern {
+        "stripes" => zones.push(plate(one(c.ink), (Field::Wave { of: Box::new(along), period: 0.105 } + (n(Kind::Fbm, 0.05 * size, 22) - num(0.5)) * 0.9).step(0.60, 0.72) * bare * far.clone().step(0.85, 0.6))),
+        "brindle" => zones.push(plate(one(c.ink), (Field::Wave { of: Box::new(along), period: 0.036 } * n(Kind::Fbm, 0.05 * size, 22).step(0.3, 0.6)).step(0.40, 0.75) * bare * 0.8)),
+        "spots" => zones.push(plate(one(c.ink), Field::Noise(Pattern { share: 0.95, warp: 0.25, seed: k.seed + 23, ..Pattern::new(Kind::Spots, 0.048 * size) }).step(0.25, 0.45) * bare)),
+        "rosettes" => {
+            let cells = Field::Noise(Pattern { warp: 0.5, seed: k.seed + 24, ..Pattern::new(Kind::Cells, 0.085 * size) });
+            zones.push(plate(one(to(c.side, c.ink, 0.25)), cells.clone().step(0.42, 0.34) * bare.clone()));
+            zones.push(plate(one(c.ink), cells.clone().step(0.24, 0.31) * cells.step(0.50, 0.43) * n(Kind::Fbm, 0.035 * size, 25).step(0.32, 0.46) * bare));
+        }
+        "dapples" => {
+            let cells = Field::Noise(Pattern { warp: 0.3, seed: k.seed + 26, ..Pattern::new(Kind::Cells, 0.055 * size) });
+            let on = down.clone().step(0.2, -0.6) * is(HideIs::Head).step(0.7, 0.0);
+            zones.push(plate(one(dark(c.side, 0.62)), cells.clone().step(0.32, 0.72) * on.clone() * 0.75));
+            zones.push(plate(one(to(c.side, [0.9, 0.89, 0.86], 0.5)), cells.step(0.40, 0.10) * on * 0.6));
+        }
+        "patches" => zones.push(plate(one(h("#e6e0d4")), n(Kind::Fbm, 0.42 * size, 27).step(0.505, 0.525))),
+        _ => {}
+    }
+    for m in &k.marks {
+        let white = h("#e8e3d8");
+        match m.as_str() {
+            "socks" => zones.push(plate(one(white), down.clone().step(1.05, 1.20))),
+            "star" => zones.push(plate(one(white), far.clone().step(0.20, 0.27) * far.clone().step(0.40, 0.33) * is(HideIs::Out).step(0.055, 0.035) * high.clone().step(0.05, 0.09))),
+            "blaze" => zones.push(plate(one(white), far.clone().step(0.20, 0.27) * is(HideIs::Out).step(0.060, 0.042) * is(HideIs::High).step(0.02, 0.04))),
+            "mask" => zones.push(plate(one(c.ink), far.clone().step(0.36, 0.5) * 0.9)),
+            _ => zones.push(plate(one(c.ink), is(HideIs::Over).step(0.955, 0.985) * is(HideIs::Head).step(0.6, 0.1) * down.clone().step(-0.2, -0.8))),
+        }
+    }
+    if old > 0. {
+        // Grey about the muzzle and the eyes.
+        zones.push(plate(one(h("#b9b3aa")), far.clone().step(0.45, 0.95) * n(Kind::Fbm, 0.008 * size, 28).step(0.35, 0.65) * (0.75 * old)));
+    }
+
+    // ---- hair or scales over it
+    let thick = is(HideIs::Thick);
+    let (lock, strand, own) = (is(HideIs::Lock), is(HideIs::Strand), is(HideIs::Own));
+    let over_it = |soft: f64| -> Vec<Layer> {
+        let deep = thick.clone().step(0.002, 0.026);
+        let on = is(HideIs::Nose).max(is(HideIs::Pad)).turned();
+        let pale = c.side.map(|x| x * 1.7 + 0.03);
+        vec![
+            shade([0.34, 0.30, 0.28], lock.clone().step(0.62, 0.20) * (deep.clone() * 0.35 + num(0.36 * soft)) * on.clone()),
+            shade([0.62, 0.58, 0.55], own.clone().step(0.4, 1.) * (deep.clone() * 0.25 + num(0.26 * soft))),
+            shade([0.46, 0.42, 0.39], strand.clone().step(0.52, 0.16) * num(0.75 * soft) * on.clone()),
+            plate(one(pale), strand.clone().step(0.56, 0.95) * lock.clone().step(0.30, 0.9) * num(0.32 * soft) * on.clone()),
+            Layer { height: Some(lock.clone() * (deep * (0.0030 * size) + num(0.0010 * size.min(1.4) * soft)) + strand.clone() * (0.0006 * size.min(1.4) * soft)), mask: Some(on), ..Default::default() },
+        ]
+    };
+    let mut skin = zones.clone();
+    if scaled {
+        let belly = is(HideIs::Over).step(-0.38, -0.66) * is(HideIs::Down).step(-0.35, -0.85) * is(HideIs::Head).step(1.0, 0.8);
+        let on = belly.clone().turned();
+        let (s, each) = (is(HideIs::Scale), is(HideIs::Each));
+        skin.push(shade([0.52, 0.50, 0.50], each.clone().step(0.45, 1.) * on.clone() * 0.55));
+        skin.push(plate(one(to(c.side, c.belly, 0.45)), each.step(0.30, 0.) * on.clone() * 0.35));
+        skin.push(shade([0.30, 0.27, 0.27], s.clone().step(0.42, 0.02) * on.clone() * 0.85));
+        skin.push(plate(one(to(c.side, [0.95, 0.85, 0.7], 0.35)), s.clone().step(0.62, 1.) * on.clone() * 0.16));
+        skin.push(Layer { rough: Some(s.clone() * -0.18 + num(0.62)), height: Some(s * (0.0026 * size)), mask: Some(on), ..Default::default() });
+        // Broad plates across the belly and the throat, each over the next.
+        let plates = Field::Wave { of: Box::new(is(HideIs::Along)), period: 0.052 };
+        skin.push(Layer { color: Some(Paint::Ramp(plates.clone(), vec![dark(c.belly, 0.42), c.belly, to(c.belly, [1., 0.96, 0.86], 0.18)])), rough: Some(num(0.42)), height: Some(plates.step(0., 0.55) * (0.0034 * size)), mask: Some(belly), ..Default::default() });
+    } else {
+        // The longer the coat, the more its locks part.
+        skin.extend(over_it(if kind == "horse" { 0.30 } else { 1. }));
+    }
+
+    // ---- bare skin: in the ears, the nose's leather, the lips, the lids
+    let leather = k.nose.unwrap_or(h("#1b1817"));
+    let mut head = skin.clone();
+    head.push(plate(Some(Paint::Ramp(n(Kind::Fbm, 0.02 * size, 31), vec![to(c.cheek, h("#7c5146"), 0.62), to(c.cheek, h("#4a302a"), 0.5)])), is(HideIs::Ear) * n(Kind::Fbm, 0.03 * size, 35).step(0.2, 0.6) * if kind == "bear" { 0.35 } else { 0.7 }));
+    head.push(Layer { color: one(leather), rough: Some(num(0.34)), height: Some(Field::noise(Kind::Cracks, 0.0042 * size.min(1.4), k.seed + 32).step(0., 0.4) * (0.0006 * size.min(1.4))), mask: Some(is(HideIs::Nose)), fill: 1., ..Default::default() });
+    head.push(Layer { color: one(to(leather, c.face, if scaled { 0.4 } else { 0.05 })), rough: Some(num(0.40)), mask: Some(is(HideIs::Lips) * 0.9), fill: 0.6, ..Default::default() });
+    let ball = of.hide.head.ball() as f64 * size;
+    head.push(Layer { color: one(dark(leather, 0.8)), rough: Some(num(0.32)), mask: Some(is(HideIs::Lid).step(ball * 0.34, ball * 0.12)), ..Default::default() });
+    skin.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006 * size, 33), vec![h("#1d1917"), h("#3a302b")])), rough: Some(num(0.7)), height: Some(Field::noise(Kind::Cells, 0.004 * size, k.seed + 34) * (0.0007 * size)), mask: Some(is(HideIs::Pad)), fill: 1., ..Default::default() });
+
+    // ---- eyes
+    let eye = Eye::of(kind);
+    let e = k.eyes.unwrap_or_else(|| h(eye.color));
+    let ring = is(HideIs::Iris) * (1. / eye.ring);
+    let rays = Field::Noise(Pattern { octaves: 3, seed: k.seed + 51, ..Pattern::new(Kind::Fbm, ball * 0.13) });
+    let eyes = vec![
+        Layer { color: Some(Paint::Ramp(ring.clone().step(0.9, 1.6), vec![h("#2a1a12"), h("#6b4c3c"), h("#b79a88")])), rough: Some(num(0.08)), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(ring.clone() * 0.9 + (rays - num(0.5)) * 0.35, vec![dark(e, 0.45), dark(e, 0.8), e.map(|x| (x * 1.35 + 0.02).min(1.)), e, dark(e, 0.7), dark(e, 0.10)])), rough: Some(num(0.05)), mask: Some(ring.step(1.06, 0.94)), ..Default::default() },
+        Layer { color: one([0.004; 3]), mask: Some(is(HideIs::Pupil).step(0.05, -0.03)), ..Default::default() },
+    ];
+    // ---- what is hard, and the mouth
+    let ivory = h("#e0d3b4");
+    let teeth = vec![
+        Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.012 * size, 61), vec![dark(ivory, 0.80), ivory])), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(num(0.)), ..Default::default() },
+        Layer { color: one([0.45, 0.30, 0.18]), multiply: true, mask: Some(Field::Cavity(0.012 * size) * 0.9), ..Default::default() },
+    ];
+    let wet = if matches!(kind, "wolf" | "bear" | "dragon" | "dog") { [h("#4a2326"), h("#8a4744"), h("#a85f58")] } else { [h("#7a3c3a"), h("#a86560"), h("#b87a72")] };
+    let mouth = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.022 * size, 62), wet.to_vec())), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(n(Kind::Fbm, 0.006 * size, 63) * (4e-4 * size)), ..Default::default() }];
+    let horny = |base: Rgb, rough: f64, s: u32| {
+        // Grown along its length: long fibres, and a few rings where it grew slowly.
+        let long = Field::Noise(Pattern { stretch: [14., 1., 1.], octaves: 3, seed: k.seed + s, ..Pattern::new(Kind::Fibres, 0.010 * size) });
+        let rings = Field::Noise(Pattern { stretch: [1., 22., 22.], octaves: 2, seed: k.seed + s + 1, ..Pattern::new(Kind::Fbm, 0.016 * size) });
+        vec![
+            Layer { color: Some(Paint::Ramp(long.clone() * 0.7 + rings.clone() * 0.3, vec![dark(base, 0.45), base, to(base, [0.9, 0.82, 0.68], 0.28)])), rough: Some(long.clone() * 0.2 + num(rough)), metal: Some(num(0.)), height: Some(long * (6e-4 * size) + rings * (8e-4 * size)), ..Default::default() },
+            Layer { color: one([0.40, 0.34, 0.30]), multiply: true, mask: Some(Field::Cavity(0.02 * size) * 0.8), ..Default::default() },
+        ]
+    };
+    let horn = k.horn.unwrap_or(if scaled { to(h("#4b4038"), c.back, 0.25) } else { h("#6d5c48") });
+    // ---- hair with a shape of its own: its strands run along each lock
+    let mut fur = zones;
+    fur.extend(over_it(1.));
+    fur.push(shade([0.45, 0.41, 0.38], Field::Cavity(0.02 * size) * 0.45));
+    // Hair that hangs is drawn from top to bottom.
+    let fall = |many: f64, s: u32| Field::Noise(Pattern { stretch: [1., 1., 26.], octaves: 2, seed: k.seed + s, ..Pattern::new(Kind::Fbm, many) });
+    let fine = fall(0.0050 * size, 71) * 0.5 + fall(0.012 * size, 72) * 0.5;
+    let g = c.mane;
+    let hair = vec![
+        Layer { color: Some(Paint::Ramp(fine.clone().step(0.2, 0.8), vec![dark(g, 0.45), g, to(g.map(|x| (x * 1.5).min(1.)), [0.8, 0.7, 0.55], 0.05)])), rough: Some(fine.clone() * -0.12 + num(0.58)), metal: Some(num(0.)), height: Some(fine * (4e-4 * size)), ..Default::default() },
+        Layer { color: one([0.45, 0.42, 0.40]), multiply: true, mask: Some(Field::Cavity(0.03 * size) * 0.8), ..Default::default() },
+    ];
+    // ---- a wing's skin: thin, folded finely, with veins that branch
+    let veins = Field::Noise(Pattern { warp: 0.12, octaves: 5, stretch: [1.7, 1., 1.], seed: k.seed + 81, ..Pattern::new(Kind::Ridge, 0.42 * size) });
+    let folds = n(Kind::Ridge, 0.035 * size, 82);
+    let web = c.mane;
+    let sheet = vec![
+        Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.35 * size, 83), vec![dark(web, 0.55), dark(web, 0.85), web])), rough: Some(num(0.55)), metal: Some(num(0.)), height: Some(folds.clone() * (0.0011 * size)), ..Default::default() },
+        shade([0.62, 0.52, 0.50], folds.step(0.55, 0.9) * 0.4),
+        Layer { color: one(to(web, dark(c.back, 0.8), 0.6)), height: Some(veins.clone().step(0.88, 0.99) * (0.0012 * size)), mask: Some(veins.step(0.90, 0.99) * 0.5), ..Default::default() },
+        Layer { color: one([0.42, 0.36, 0.35]), multiply: true, mask: Some(Field::Cavity(0.05 * size) * 0.7), ..Default::default() },
+    ];
+    let mut all = vec![("Skin", skin), ("Head", head), ("Mouth", mouth), ("Eye", eyes), ("Teeth", teeth)];
+    let p = &of.hide.plan;
+    match p.foot { Foot::Hoof { .. } => all.push(("Hoof", horny(h("#4a3f35"), 0.42, 41))), Foot::Paw { .. } => if p.claws > 0. { all.push(("Claw", horny(if scaled { dark(horn, 0.6) } else { h("#2f2925") }, 0.28, 43))) } }
+    if !p.kind.horns.is_empty() && p.horns > 0. { all.push(("Horn", horny(horn, 0.40, 45))) }
+    if p.wing.is_some() { all.push(("Membrane", sheet)) }
+    if r.fur > 0. && !scaled { all.push(("Fur", fur)); if p.mane > 0. || !p.brush.is_empty() { all.push(("Hair", hair)) } }
+    Ok(all.into_iter().map(|(n, layers)| (n.to_string(), Mat { layers })).collect())
+}
+
+/// More pixels where one looks: for the materials [`body`] paints.
+pub const DENSE: [(&str, f64); 9] = [("Head", 2.0), ("Eye", 5.), ("Teeth", 0.8), ("Mouth", 0.6), ("Fur", 0.75), ("Hair", 0.9), ("Membrane", 0.45), ("Horn", 0.8), ("Claw", 1.0)];

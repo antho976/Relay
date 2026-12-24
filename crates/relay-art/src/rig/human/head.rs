@@ -363,22 +363,27 @@ pub fn open(s: &mut Skin, f: &Face) -> Marks {
     let mut k = 0;
     s.tris.retain(|_| { k += 1; !over[k - 1] });
     s.compact();
-    // The rim turns in to the eye, and a little way on behind the lid.
     let rims: Vec<(u32, u32)> = s.rims().into_iter().filter(|(a, b)| [a, b].iter().all(|v| { let p = s.at[**v as usize]; p[0] > 1e-6 && len(sub(p, f.eye)) < f.lid * 1.4 })).collect();
     let mut marks = Marks { lip: vec![0; s.at.len()], lid: vec![None; s.at.len()], inside: vec![None; s.at.len()], wet: Vec::new() };
+    // Away from the middle of the opening.
+    let ahead = unit(sub(f.off_eye([0., 0.05, 1.]), f.eye));
+    lids(s, &mut marks, &rims, f.eye, ahead, f.ball);
+    mouth(s, f, &mut marks);
+    marks
+}
+
+/// The rim of an eye's opening turned in to the ball, and a little way on behind the lid.
+pub fn lids(s: &mut Skin, marks: &mut Marks, rims: &[(u32, u32)], eye: V3, ahead: V3, ball: f32) {
     let mut turned = std::collections::HashMap::new();
     for (a, b) in rims {
         let mut ring = |s: &mut Skin, marks: &mut Marks, v: u32| -> [u32; 2] {
             *turned.entry(v).or_insert_with(|| {
                 let p = s.at[v as usize];
-                let d = unit(sub(p, f.eye));
-                // Away from the middle of the opening.
-                let ahead = f.off_eye([0., 0.05, 1.]);
-                let ahead = unit(sub(ahead, f.eye));
+                let d = unit(sub(p, eye));
                 let side = unit(sub(d, mul(ahead, dot(d, ahead))));
                 let n = s.at.len() as u32;
-                s.at.push(add(f.eye, mul(d, f.ball * 1.012)));
-                s.at.push(add(f.eye, mul(unit(add(d, mul(side, 0.22))), f.ball * 0.985)));
+                s.at.push(add(eye, mul(d, ball * 1.012)));
+                s.at.push(add(eye, mul(unit(add(d, mul(side, 0.22))), ball * 0.985)));
                 for _ in 0..2 {
                     marks.lip.push(0);
                     marks.lid.push(Some(p));
@@ -387,11 +392,9 @@ pub fn open(s: &mut Skin, f: &Face) -> Marks {
                 [n, n + 1]
             })
         };
-        let (x, y) = (ring(s, &mut marks, a), ring(s, &mut marks, b));
-        s.tris.extend([[b, a, x[0]], [b, x[0], y[0]], [y[0], x[0], x[1]], [y[0], x[1], y[1]]]);
+        let (x, y) = (ring(s, marks, *a), ring(s, marks, *b));
+        s.tris.extend([[*b, *a, x[0]], [*b, x[0], y[0]], [y[0], x[0], x[1]], [y[0], x[1], y[1]]]);
     }
-    mouth(s, f, &mut marks);
-    marks
 }
 
 /// Cuts the skin along the line between the lips and hangs the mouth's inside in the cut.
@@ -534,17 +537,22 @@ fn mouth(s: &mut Skin, f: &Face, marks: &mut Marks) {
 
 /// A ball for the left eye, its pole ahead so that iris and pupil lie in rings; its hidden back is left out.
 pub fn eye(f: &Face) -> Skin {
+    ball(f.eye, f.ball)
+}
+
+/// An eyeball of half size `big` at `at`, its clear front toward -y.
+pub fn ball(at: V3, big: f32) -> Skin {
     let (round, rows) = (20usize, [0.09f32, 0.2, 0.34, 0.5, 0.72, 1.0, 1.35, 1.75]);
-    let mut s = Skin { at: vec![add(f.eye, [0., -f.ball, 0.])], tris: Vec::new() };
+    let mut s = Skin { at: vec![add(at, [0., -big, 0.])], tris: Vec::new() };
     for a in rows {
         for k in 0..round {
             let (sn, cs) = (k as f32 / round as f32 * std::f32::consts::TAU).sin_cos();
             // The clear front of the eye stands out a little.
-            let r = f.ball * (1. + 0.035 * (1. - (a / 0.5).min(1.)).powf(0.7));
-            s.at.push(add(f.eye, [a.sin() * cs * r, -a.cos() * r, a.sin() * sn * r]));
+            let r = big * (1. + 0.035 * (1. - (a / 0.5).min(1.)).powf(0.7));
+            s.at.push(add(at, [a.sin() * cs * r, -a.cos() * r, a.sin() * sn * r]));
         }
     }
-    s.at[0][1] = f.eye[1] - f.ball * 1.035;
+    s.at[0][1] = at[1] - big * 1.035;
     let n = round as u32;
     let v = |r: u32, k: u32| 1 + r * n + k % n;
     for k in 0..n {

@@ -8,6 +8,7 @@ pub mod bake;
 pub mod bc;
 pub mod check;
 pub mod field;
+pub mod hide;
 pub mod mats;
 pub mod noise;
 pub mod orn;

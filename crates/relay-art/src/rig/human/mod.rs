@@ -59,11 +59,15 @@ pub struct Group {
 static KEPT: Mutex<Vec<(String, Arc<Human>)>> = Mutex::new(Vec::new());
 
 pub fn human(h: &HumanRecipe, more: &[More]) -> Result<Arc<Human>, String> {
-    let key = serde_json::to_string(&(h, more)).map_err(|e| e.to_string())?;
+    kept(serde_json::to_string(&(h, more)).map_err(|e| e.to_string())?, || make(h, more))
+}
+
+/// The body made for `key` before, or now.
+pub fn kept(key: String, make: impl FnOnce() -> Result<Human, String>) -> Result<Arc<Human>, String> {
     if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == key) {
         return Ok(h.clone());
     }
-    let made = Arc::new(make(h, more)?);
+    let made = Arc::new(make()?);
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     kept.retain(|k| k.0 != key);
     kept.insert(0, (key, made.clone()));
@@ -97,8 +101,8 @@ impl Sizes {
     }
 }
 
-fn largest(s: &mut Skin, near: V3) {
-    // The piece that has the point nearest `near`.
+/// Only the piece that has the point nearest `near`.
+pub fn largest(s: &mut Skin, near: V3) {
     let mut up: Vec<u32> = (0..s.at.len() as u32).collect();
     fn root(p: &mut [u32], mut x: u32) -> u32 {
         while p[x as usize] != x {
@@ -119,6 +123,17 @@ fn largest(s: &mut Skin, near: V3) {
     let mut k = 0;
     s.tris.retain(|_| { k += 1; own[k - 1] });
     s.compact();
+}
+
+/// Whether each thing added to a body has its mirror among them, or is its own in the middle.
+pub fn twinned(more: &[More], whose: &str) -> Result<(), String> {
+    let over = |p: V3| [-p[0], p[1], p[2]];
+    let same = |a: V3, b: V3| len(sub(a, b)) < 1e-4;
+    let even = more.iter().all(|x| more.iter().any(|y| y.r == x.r && match (x.bar, y.bar) { (Some(a), Some(b)) => same(over(a[0]), b[0]) && same(over(a[1]), b[1]), (None, None) => same(over(x.at), y.at), _ => false }));
+    if !even {
+        return Err(format!("what is added to {whose} body has to be on both sides (both=True), or in the middle at x = 0: the skin is made of one half and its mirror. Add one-sided things as solids, f.add(...)"));
+    }
+    Ok(())
 }
 
 fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
@@ -144,13 +159,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         }
         m.pieces.push(Piece::new(Shape::Lump(form), if x.hollow { What::Take(x.melt) } else { What::Join(x.melt) }, Part::Own(bone as u16)));
     }
-    // Each has its mirror among them, itself when it is in the middle.
-    let over = |p: V3| [-p[0], p[1], p[2]];
-    let same = |a: V3, b: V3| len(sub(a, b)) < 1e-4;
-    let even = more.iter().all(|x| more.iter().any(|y| y.r == x.r && match (x.bar, y.bar) { (Some(a), Some(b)) => same(over(a[0]), b[0]) && same(over(a[1]), b[1]), (None, None) => same(over(x.at), y.at), _ => false }));
-    if !even {
-        return Err("what is added to a human body has to be on both sides (both=True), or in the middle at x = 0: the skin is made of one half and its mirror. Add one-sided things as solids, f.add(...)".into());
-    }
+    twinned(more, "a human")?;
     let f = Field::new(m.pieces);
     // ---- each part of the left half in its own grid
     let cm = face.cm;
@@ -326,7 +335,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
 }
 
 /// The mirror of a thing that is on one side alone.
-fn mirror_apart(s: &mut Skin) -> Vec<u32> {
+pub fn mirror_apart(s: &mut Skin) -> Vec<u32> {
     let n = s.at.len() as u32;
     let more: Vec<V3> = s.at.iter().map(|p| [-p[0], p[1], p[2]]).collect();
     s.at.extend(more);

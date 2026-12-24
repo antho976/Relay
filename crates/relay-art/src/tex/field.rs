@@ -115,6 +115,8 @@ pub enum Field {
     Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// Something of a beast that was made by `beast()`.
+    Hide { of: super::hide::Beast, is: super::hide::HideIs },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -298,6 +300,8 @@ pub struct Scene {
     pub stamps: Vec<(Field, V3, [V3; 3])>,
     /// Ornament drawn for this model.
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
+    /// A beast's locks and scales, by which of the two it is.
+    pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
@@ -327,6 +331,8 @@ pub struct Batch {
     had: std::cell::RefCell<Vec<(Pattern, Vec<f32>)>>,
     /// And how far off each line they are: a seam's puckers, thread and shade all ask.
     lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
+    /// Where on a beast they are, and the locks and scales there.
+    pub(super) hides: std::cell::RefCell<Vec<(u8, Vec<[f32; 4]>)>>,
 }
 
 impl Batch {
@@ -341,6 +347,7 @@ impl Batch {
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
+        self.hides.get_mut().clear();
     }
 }
 
@@ -547,6 +554,7 @@ impl Field {
                 (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
             }
             Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Hide { of, is } => is.run(of, b, s, out),
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {
                 let by = 1. / (*r * *r) as f32;
