@@ -23,6 +23,8 @@ pub struct Pattern {
     pub drawn: Vec<([u32; 2], f64)>,
     /// The points of a garment's sleeves.
     pub arms: Vec<u32>,
+    /// Where a garment is cut longer than it lies.
+    pub slack: Option<std::sync::Arc<super::slack::Slack>>,
     /// What folded cloth goes along with as it moves.
     pub ride: Option<std::sync::Arc<super::sew::Ride>>,
     /// The middle of each pressed pleat's own face at the hem, on the flat cloth.
@@ -47,6 +49,8 @@ impl Pattern {
     /// The cloth as the solver takes it. `extra`: how much heavier the border is.
     pub fn body(&self, f: &Fabric, step: f64, extra: f64) -> Body {
         let n = self.at.len();
+        // Cloth cut to a body bends sharper than one thread by itself: it was worn before.
+        let stiff = if self.slack.is_some() { 0.6 } else { 1. };
         let mut mass = vec![0f64; n];
         // Each edge with its triangles: which, and the corner across.
         let mut index: HashMap<[u32; 2], u32> = HashMap::with_capacity(self.tris.len() * 3 / 2);
@@ -95,7 +99,7 @@ impl Pattern {
                 if self.tris[u][j] != x0 {
                     d.swap(0, 1);
                 }
-                bends.push(Bend { v: [x0, x1, o0, o1], w: [c[1] + d[1], c[0] + d[0], -c[0] - c[1], -d[0] - d[1]], k: 3. * f.bend / (a0 + a1) });
+                bends.push(Bend { v: [x0, x1, o0, o1], w: [c[1] + d[1], c[0] + d[0], -c[0] - c[1], -d[0] - d[1]], k: 3. * f.bend * stiff / (a0 + a1) });
             }
         }
         let mut held = vec![false; n];
@@ -117,7 +121,8 @@ impl Pattern {
                 }
             }
         }
-        Body { at: self.at.clone(), tris: self.tris.clone(), ties, bends, mass, held, seams: Vec::new(), air: self.air, tethers, step }
+        let pull = self.slack.as_ref().map(|s| { let mut arm = vec![false; n]; self.arms.iter().for_each(|v| arm[*v as usize] = true); self.at.iter().zip(arm).map(|(p, a)| s.pull(*p, a)).collect() }).unwrap_or_default();
+        Body { at: self.at.clone(), tris: self.tris.clone(), ties, bends, mass, held, seams: Vec::new(), air: self.air, tethers, pull, step }
     }
 
     /// Thrown down, not laid: waves over the flat cloth and places where it is pushed together, that

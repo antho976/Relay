@@ -61,7 +61,9 @@ fn top(h: &Hang, body: &Figure, walls: &[Wall], n: usize, gap: f64, w: f64) -> R
     }).collect();
     let sum = |k: usize| ways.iter().flatten().map(|w| w[k].unwrap_or(1.)).sum::<f64>();
     let first = usize::from(sum(1) < sum(0));
-    for ((p, out), w) in line.iter_mut().zip(&away).zip(&ways) {
+    // Those beside one that is moved follow it at a slant: a line with a step in it has threads beside each other hang far apart.
+    let mut moved = [vec![0f64; line.len()], vec![0f64; line.len()]];
+    for (i, (p, w)) in line.iter().zip(&ways).enumerate() {
         let Some(w) = w else { continue };
         let (k, d) = match (w[first], w[1 - first]) {
             (Some(a), Some(b)) if a > b * 3. && a > 0.05 => (1 - first, b),
@@ -69,13 +71,31 @@ fn top(h: &Hang, body: &Figure, walls: &[Wall], n: usize, gap: f64, w: f64) -> R
             (None, Some(b)) => (1 - first, b),
             _ => return Err(format!("the line it hangs from is deep inside the body at ({:.2}, {:.2}, {:.2}): give those places an offset, \"spine_05+0,.12,0\"", p[0], p[1], p[2])),
         };
-        *p = add(*p, mul(if k == 0 { [0., 0., 1.] } else { *out }, d));
+        moved[k][i] = d;
     }
+    let along: Vec<f64> = std::iter::once(0.).chain(line.windows(2).scan(0., |s, w| { *s += len(sub(w[1], w[0])); Some(*s) })).collect();
+    let slant = |m: &[f64], k: f64| -> Vec<f64> { along.iter().map(|a| m.iter().zip(&along).map(|(m, b)| m - k * (a - b).abs()).fold(0., f64::max)).collect() };
+    let [up, aside] = moved.map(|m| slant(&m, 0.7));
+    for (i, p) in line.iter_mut().enumerate() { *p = add(*p, add([0., 0., up[i]], mul(away[i], aside[i]))) }
     // Drawn taut over what is there, as a string would be, so that no belt or buckle makes it longer.
     for _ in 0..60 {
         let was = line.clone();
         for i in 1..line.len() - 1 { let q = mul(add(add(was[i - 1], was[i + 1]), mul(was[i], 2.)), 0.25); if deep(q) >= gap { line[i] = q } }
     }
+    // Nowhere steeper than cloth shears: threads let down from a line that drops off the edge of a plate would hang in one
+    // place, one through the other. The lower side of a drop is held up, off what is there.
+    let run = |a: V, b: V| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let round: Vec<f64> = std::iter::once(0.).chain(line.windows(2).scan(0., |s, w| { *s += run(w[1], w[0]); Some(*s) })).collect();
+    let steep = 0.8 + (line[0][2] - line[line.len() - 1][2]).abs() / round[round.len() - 1].max(0.02);
+    let was = line.clone();
+    let mut aside = vec![0f64; line.len()];
+    for i in 0..line.len() {
+        let z = was.iter().zip(&round).map(|(p, r)| p[2] - steep * (r - round[i]).abs()).fold(f64::MIN, f64::max);
+        if z <= line[i][2] + 1e-6 { continue }
+        line[i][2] = z;
+        aside[i] = (0..120).map(|k| k as f64 * 0.0025).find(|k| deep(add(line[i], mul(away[i], *k))) >= gap).unwrap_or(0.);
+    }
+    for (i, k) in slant(&aside, 0.7).into_iter().enumerate() { line[i] = add(line[i], mul(away[i], k)) }
     let mut far = vec![0f64];
     for w in line.windows(2) { far.push(far[far.len() - 1] + len(sub(w[1], w[0]))) }
     let whole = far[far.len() - 1];
@@ -137,8 +157,9 @@ pub fn hung(h: &Hang, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64
     // Where one goes out past a shoulder those next to it follow at a slant: side by side, but far apart,
     // the threads between them would snap back through the folds.
     let most = line / nx as f64 * 0.5;
-    for i in 1..=nx { for k in 1..rows { far[i][k] = far[i][k].max(far[i - 1][k] - most) } }
-    for i in (0..nx).rev() { for k in 1..rows { far[i][k] = far[i][k].max(far[i + 1][k] - most) } }
+    let mut even = |i: usize, from: usize| { let was = far[from].clone(); far[i].iter_mut().zip(was).skip(1).for_each(|(f, w)| *f = f.max(w - most)) };
+    (1..=nx).for_each(|i| even(i, i - 1));
+    (0..nx).rev().for_each(|i| even(i, i + 1));
     let threads: Vec<Vec<V>> = (0..=nx).map(|i| {
         let q = |k: usize| add(add(from[i], mul(out[i], far[i][k])), [0., 0., -(k as f64) * fine]);
         let (mut line, mut past, mut row) = (vec![from[i]], 0., 1);

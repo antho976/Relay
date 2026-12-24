@@ -23,11 +23,11 @@ pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weight
     if let Some(r) = &sewn.ride {
         // Folds go along with the smooth sheet they stand on, and that hangs as a garment does.
         let (few, own) = (Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: sewn.fabric, t: sewn.t, ..Default::default() }, |w: &[Weights]| -> Vec<super::Hang> { ridden(&r.with(), w).into_iter().map(|w| hang(most(w, 4))).collect() });
-        let sheet = tried(&few, self::sheet(&few, under, f), under, f);
+        let sheet = tried(&few, self::sheet(&few, under, f, false), under, f);
         let whole = Figure { mesh: Mesh::from_triangles(sewn.points.iter().map(|p| p.0).collect(), &sewn.tris), skin: own(&sheet), ..Default::default() };
         return (sewn_on(m, &whole, sewn.t), sheet);
     }
-    let sheet = tried(sewn, sheet(sewn, under, f), under, f);
+    let sheet = tried(sewn, sheet(sewn, under, f, true), under, f);
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let whole = Figure { mesh: Mesh::from_triangles(pts, &sewn.tris), skin: sheet.iter().cloned().map(hang).collect(), ..Default::default() };
     (sewn_on(m, &whole, sewn.t), sheet)
@@ -56,6 +56,7 @@ pub(super) fn sewn_on(m: &Mesh, sheet: &Figure, t: f32) -> Vec<Weights> {
     let cell = |p: V3| p.map(|x| (x / CELL).floor() as i32);
     let mut held: std::collections::HashMap<[i32; 3], Vec<u32>> = std::collections::HashMap::with_capacity(from.len());
     from.iter().enumerate().for_each(|(i, p)| held.entry(cell(*p)).or_default().push(i as u32));
+    let up = super::smooth_normals(&sheet.mesh);
     let most = t * 0.9 + 1e-4;
     let r = (most / CELL).ceil() as i32;
     let find = |p: V3| -> Option<u32> {
@@ -64,6 +65,8 @@ pub(super) fn sewn_on(m: &Mesh, sheet: &Figure, t: f32) -> Vec<Weights> {
         for x in -r..=r { for y in -r..=r { for z in -r..=r {
             for i in held.get(&[c[0] + x, c[1] + y, c[2] + z]).into_iter().flatten() {
                 let d = len(sub(p, from[*i as usize]));
+                // Straight off it: where one front lies over the other, a point of that one is as far off by chance.
+                if d > t * 0.3 && dot(sub(p, from[*i as usize]), up[*i as usize]).abs() < d * 0.9 { continue }
                 let off = [0., 0.5, 0.9].iter().map(|k| (d - t * k).abs()).fold(f32::MAX, f32::min);
                 if off < best.0 { best = (off, Some(*i)) }
             }
@@ -144,13 +147,19 @@ fn rim(tris: &[[u32; 3]]) -> Vec<u32> {
 }
 
 /// The weights of the sheet's own points.
-fn sheet(sewn: &Sewn, under: &Figure, f: &Figure) -> Vec<Weights> {
+/// `limbs`: it may have an armhole or a fork, as what is sewn round one line of a body has not.
+fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
     let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect();
     let arm = crate::cloth::wear::arm_bones(f, &names);
     let of_arm = |v: u32| under.skin[v as usize].iter().filter(|(j, _)| arm[*j as usize]).map(|x| x.1).sum::<f32>();
     let rest = under.with_faces(|t| under.mesh.face_verts(t).iter().map(|v| of_arm(*v)).sum::<f32>() < 1.5);
     let rest = if rest.mesh.faces() == 0 { under } else { &rest };
-    let to: Vec<Option<u16>> = (0..f.joints.len()).map(|j| Some(j as u16)).collect();
+    // A cuff goes with the forearm: not with the hand that bends out of it, nor with a thumb.
+    let hand: Vec<Option<u16>> = (0..f.joints.len()).map(|j| {
+        let side = names[j].strip_prefix("hand_").or_else(|| ["thumb_", "index_", "middle_", "ring_", "pinky_"].iter().find_map(|n| names[j].strip_prefix(n)).and_then(|n| n.rsplit('_').next()))?;
+        names.iter().position(|n| n.strip_prefix("lowerarm_") == Some(side)).map(|i| i as u16)
+    }).collect();
+    let to: Vec<Option<u16>> = (0..f.joints.len()).map(|j| hand[j].or(Some(j as u16))).collect();
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let normal = super::smooth_normals(&Mesh::from_triangles(pts.clone(), &sewn.tris));
     let (all, trunk) = (Bvh::of(&under.mesh), Bvh::of(&rest.mesh));
@@ -158,7 +167,8 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure) -> Vec<Weights> {
     // armpit, but not a hand that hangs outside a coat. Where nothing is, the nearest there is.
     let on: Vec<(V3, bool, f32)> = pts.par_iter().zip(&normal).zip(&sewn.points).with_min_len(256).map(|((p, n), s)| {
         if let Some(h) = all.ray(add(*p, mul(*n, 0.002)), mul(*n, -1.), FAR) {
-            return (add(*p, mul(*n, 0.002 - h.t)), true, h.t);
+            // An arm that hangs a hand's width off a coat's side is not what that side lies on.
+            return (add(*p, mul(*n, 0.002 - h.t)), s.1 || h.t < NEAR * 2., h.t);
         }
         let d = if s.1 { &all } else { &trunk }.nearest(*p, FAR * 2.).map_or(FAR * 2., |n| n.0);
         (*p, s.1, d)
@@ -167,8 +177,62 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure) -> Vec<Weights> {
     let (arms, body) = (super::grow::copied(&at, under, &to), super::grow::copied(&at, rest, &to));
     let own: Vec<Weights> = arms.into_iter().zip(body).zip(&on).map(|((a, b), o)| if o.1 { a } else { b }).collect();
     // How far each point keeps to what is under it.
-    let keep: Vec<f32> = on.iter().map(|o| { let x = ((FAR - o.2) / (FAR - NEAR)).clamp(0., 1.); 0.6 * x * x * x + 0.002 }).collect();
-    held(&round(&sewn.tris, pts.len()), own, &keep, 80)
+    // Round an armhole and a fork less: there the cloth passes from the arm to the side, and from leg to leg, over a hand's width, not from one thread to the next.
+    let near = round(&sewn.tris, pts.len());
+    let wide = if sewn.points.iter().any(|p| p.1) { HOLE[0] } else { HOLE[2] };
+    let hole = if limbs { from_hole(sewn, &near, &own, wide) } else { vec![f32::MAX; pts.len()] };
+    let keep: Vec<f32> = on.iter().zip(&hole).zip(&sewn.points).map(|((o, d), s)| { let x = ((FAR - o.2) / (FAR - NEAR)).clamp(0., 1.); let e = (d / if s.1 { HOLE[1] } else { wide }).min(1.); (0.6 * x * x * x) * e * e + 0.002 }).collect();
+    // Each time carries it on by one thread of the sheet, and so far takes that many squared.
+    let step = sewn.tris.iter().map(|t| len(sub(pts[t[0] as usize], pts[t[1] as usize]))).sum::<f32>() / sewn.tris.len().max(1) as f32;
+    let times = if !limbs { 80 } else { ((wide * 0.8 / step.max(1e-4)).powi(2) as usize).clamp(80, 400) };
+    held(&near, own, &keep, times)
+}
+
+/// As far along the cloth from an armhole, on the side of the body and on the arm, its points go less by what they lie on, and
+/// from a fork. A sleeve that stays behind has the arm come through it; the side has room to give.
+const HOLE: [f32; 3] = [0.12, 0.05, 0.13];
+
+/// How far each point is from where what is under it goes over from one limb to the next at once, along the cloth, up to a little over `wide`.
+fn from_hole(sewn: &Sewn, near: &[Vec<u32>], own: &[Weights], wide: f32) -> Vec<f32> {
+    let share = |w: &Weights, b: u16| w.iter().find(|x| x.0 == b).map_or(0., |x| x.1);
+    let all = |w: &Weights| w.iter().map(|x| x.1).sum::<f32>().max(1e-9);
+    let jump = |a: &Weights, b: &Weights| { let (s, t) = (all(a), all(b)); a.iter().map(|x| (x.1 / s - share(b, x.0) / t).max(0.)).sum::<f32>() };
+    let at = |v: usize| sewn.points[v].0;
+    let mut far: Vec<f32> = (0..near.len()).map(|v| if near[v].iter().any(|i| sewn.points[*i as usize].1 != sewn.points[v].1 || jump(&own[v], &own[*i as usize]) > 0.4) { 0. } else { f32::MAX }).collect();
+    for _ in 0..40 {
+        let next: Vec<f32> = (0..far.len()).into_par_iter().with_min_len(512).map(|v| near[v].iter().map(|i| far[*i as usize]).zip(&near[v]).filter(|x| x.0 < wide).map(|(d, i)| d + len(sub(at(v), at(*i as usize)))).fold(far[v], f32::min)).collect();
+        if next == far { break }
+        far = next;
+    }
+    far
+}
+
+/// Shares of at most `n` bones. Bones of the back, `back` in order, that lie next to each other move
+/// nearly alike, so the least of them goes to those beside it before a limb's share is left out: an
+/// armpit hangs on three of the back, the collar bone and the arm, and without the arm it tears.
+pub(super) fn few(mut w: Weights, n: usize, back: &[u16]) -> Weights {
+    let place = |b: u16| back.iter().position(|x| *x == b);
+    while w.len() > n {
+        let mut on: Vec<(usize, usize)> = w.iter().enumerate().filter_map(|(i, x)| place(x.0).map(|p| (p, i))).collect();
+        if on.len() < 2 { break }
+        on.sort_unstable();
+        let k = (0..on.len()).min_by(|a, b| w[on[*a].1].1.total_cmp(&w[on[*b].1].1)).unwrap_or(0);
+        let (i, x) = (on[k].1, w[on[k].1].1);
+        match (k.checked_sub(1).map(|k| on[k]), on.get(k + 1)) {
+            (Some((a, i)), Some((b, j))) => { let t = (on[k].0 - a) as f32 / (b - a) as f32; w[i].1 += x * (1. - t); w[*j].1 += x * t }
+            (Some((_, i)), None) => w[i].1 += x,
+            (None, Some((_, j))) => w[*j].1 += x,
+            _ => {}
+        }
+        w.remove(i);
+    }
+    most(w, n)
+}
+
+/// The bones of the back of a body, from the hips up.
+pub(super) fn back(f: &Figure) -> Vec<u16> {
+    let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect();
+    std::iter::once("pelvis".to_string()).chain((1..10).map(|i| format!("spine_{i:02}"))).filter_map(|n| names.iter().position(|x| *x == n).map(|i| i as u16)).collect()
 }
 
 /// The weights changed until the garment stays outside of what is under it, tried in the poses a body
@@ -186,8 +250,9 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
     let rest = Skin::new(under, &body, &f.moves(&f.rest()));
     let gap: Vec<f32> = pts.par_iter().map(|p| rest.off(*p, 0.05).map_or(CLEAR, |o| o.0.clamp(0.0005, CLEAR))).collect();
     let mut hot = vec![0f32; pts.len()];
+    let back = back(f);
     for _ in 0..6 {
-        w.iter_mut().for_each(|w| *w = most(std::mem::take(w), 4));
+        w.iter_mut().for_each(|w| *w = few(std::mem::take(w), 4, &back));
         let next: Vec<Option<Weights>> = (0..pts.len()).into_par_iter().with_min_len(64).map(|v| {
             // Where each pose would have it.
             let goals: Vec<(V3, bool)> = poses.iter().map(|p| {
