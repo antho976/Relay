@@ -230,8 +230,8 @@ fn what_swings_goes_on_bones_of_its_own_and_its_loop_meets() {
     }
     let limbs = relay_art::rig::swing::limbs(&f.figure);
     assert!(limbs.iter().any(|l| l.bone == "thigh_l" && (0.04..0.12).contains(&l.radius)), "{limbs:?}");
-    // One that does not swing has none of it.
-    let still = made("f.add(cloth.wear('skirt', on = f, step = .016), 'Cotton')\nf.done()\n").unwrap();
+    // A skirt swings without being told; one that is told not to has none of it.
+    let still = made("f.add(cloth.wear('skirt', on = f, step = .016), 'Cotton', swing = False)\nf.done()\n").unwrap();
     assert!(still.figure.joints.len() == own_bones(&f.figure) && still.figure.swung.is_empty() && still.figure.mesh.u32s("swing").is_none());
     let short = made("f.add(cloth.wear('shorts', on = f, step = .014), 'Cotton', swing = True)\nf.done()\n").err().unwrap().to_string();
     assert!(short.contains("go with the legs"), "{short}");
