@@ -224,6 +224,17 @@ fn cockpit(b: &mut Rig, k: &Body, cu: f64, v: Q, split: f64) {
         let mut holes = Vec::new();
         for y in bars.iter().copied().chain([z]) { holes.push(boxed(-e + 0.05, from + if from == a { 0.045 } else { 0.025 }, e - 0.05, y - if y == z { 0.045 } else { 0.025 }, 0.05)); from = y }
         b.on(bone, M::Second).panel(&bulge, &o, &holes, &fine);
+        // Its foot, down to the rim it shuts on.
+        let n = b.sides(14, 4);
+        for side in [-1., 1.] { for inn in [0., 0.014] {
+            let foot = |u: f64, v: f64| {
+                let y = mix(a + 0.003, z - 0.003, if (side > 0.) == (inn == 0.) { u } else { 1. - u });
+                let (p, q) = (s([side * e, y]), bulge([side * e, y]));
+                let k = lerp([p[0], p[1], p[2] + 0.024], [q[0], q[1], q[2] - 0.004], v);
+                [k[0] - side * (0.004 + inn), k[1], k[2]]
+            };
+            b.on(bone, M::Second).grid(&foot, n, 2, true);
+        } }
         for h in &holes { b.on(bone, M::Glass).panel(&bulge, &super::car::drawn_in(&bulge, h, -0.012), &[], &glass) }
     }
     for y in [0.25, 0.75] { let q = [0., mix(cut, v[1], y)]; let _ = q; for x in [-1., 1.] { let p = bulge([x * e * 0.985, mix(cut, v[1], y)]); b.on("canopy", M::Steel).block(&Frame::at(add(p, [0., 0., 0.005])), [-0.018, -0.05, -0.03], [0.018, 0.05, 0.012], 0.005) } }
@@ -323,7 +334,7 @@ fn engine(b: &mut Rig) {
         b.on(p, M::Metal).loft(&rings, true, [true; 2]);
         b.on(p, M::Steel).swept(&[q(am, 0.548, 0.08), q(am, 0.542, 0.30), q(am, 0.492, 0.58)], &|_| boxed(-0.014, -0.008, 0.014, 0.012, 0.004), add(mul(g.x, am.cos()), mul(g.y, am.sin())), false);
     }
-    b.on(p, M::Trim).hoop(&g, &[[0.44, 0.66], [0.49, 0.30], [0.50, 0.05], [0.44, -0.10]], n);
+    b.on(p, M::Trim).hoop(&g, &[[0.425, 0.70], [0.473, 0.32], [0.483, 0.05], [0.44, -0.10]], n);
     b.on(p, M::Glow).turned(&g, &[[0.44, -0.11], [0.44, -0.10], [0.30, -0.02], [0.16, 0.0], [0., 0.01]], n / 2);
     b.on(p, M::Steel).turned(&g, &[[0.12, -0.05], [0.13, 0.04], [0.09, 0.20], [0.03, 0.34], [0., 0.36]], 18);
     for r in [0.22, 0.32, 0.41] { b.on(p, M::Steel).hoop(&g, &[[r - 0.012, 0.02], [r, 0.0], [r + 0.012, 0.02], [r, 0.05], [r - 0.012, 0.02]], n / 2) }
