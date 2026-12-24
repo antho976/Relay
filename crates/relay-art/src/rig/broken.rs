@@ -25,7 +25,7 @@ const DRAWN: f32 = 4.;
 const CRUMPLED: usize = 6;
 
 /// So many square centimetres are told of, and so many a person sees at two metres.
-const LEAST: f32 = 2.;
+const LEAST: f32 = 3.;
 const MUCH: f32 = 5.;
 
 /// What stays the same of a body in all its poses.

@@ -827,10 +827,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             for k in (first..of.len()).filter(|k| crate::cloth::is_strap(&r.parts[k - first].part.shape)) {
                 let mut at: Vec<V3> = m.tris().zip(&part).filter(|x| *x.1 as usize == k).map(|(t, _)| m.positions[t[0] as usize]).collect();
                 at = at.into_iter().step_by((m.faces() / 4000).max(1)).collect();
-                let on = (first..k).filter(|o| of[*o] > 0 && of[*o].is_multiple_of(2)).filter(|o| {
+                let on = (first..k).filter(|o| of[*o] > 0 && of[*o].is_multiple_of(2)).rfind(|o| {
                     let tree = relay_mesh::bvh::Bvh::new(m.tris().zip(&part).filter(|x| *x.1 as usize == *o).map(|(t, _)| t.map(|v| m.positions[v as usize])).collect());
                     at.iter().filter(|p| tree.nearest(**p, 0.02).is_some()).count() * 3 > at.len()
-                }).next_back();
+                });
                 if let Some(o) = on { of[k] = of[o] + 1 }
             }
             // A shoe or a glove counts among them where it was put on: over trousers that go into it, under a sleeve that hangs over it.

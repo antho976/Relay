@@ -29,16 +29,18 @@ pub fn hows(f: &Figure) -> Vec<How> {
     let g = super::globals(&f.joints, &f.rest());
     let at = |n: &str| f.joint(n).map(|j| g[j].t[2]);
     let low = at("thigh_l").zip(at("calf_l")).map_or(f32::MIN, |(a, b)| (a + b) / 2.);
-    let left: Vec<Option<bool>> = f.joints.iter().map(|j| super::check::twin(&j.name).map(|_| super::check::is_left(&j.name))).collect();
     for (t, v) in f.mesh.tris().enumerate() {
         let o = &mut out[part[t] as usize];
         if *o == How::Skirt { continue }
         if plate.is_some_and(|p| p[t] > 0) { *o = How::Plate; continue }
-        if worn.is_none_or(|w| w[t] == 0) || *o == How::Plate { continue }
+        if *o == How::Plate { continue }
+        // wear() and panel() come last of all, and have no name but their material's.
+        if part[t] >= f.dress && f.parts.get(part[t] as usize).is_none_or(|n| n.is_empty()) { *o = How::Skin; continue }
+        if worn.is_none_or(|w| w[t] == 0) { continue }
         if swing.is_some_and(|s| s[t] > 0) { *o = How::Swings; continue }
-        let on = |l: bool| v.iter().any(|v| f.skin[*v as usize].iter().any(|(j, x)| *x > 0.2 && left[*j as usize] == Some(l)));
-        *o = if v.iter().all(|v| f.mesh.positions[*v as usize][2] < low) && on(true) && on(false) { How::Skirt }
-            else if part[t] >= f.dress && f.parts.get(part[t] as usize).is_none_or(|n| n.is_empty()) { How::Skin } else { How::Cloth };
+        // One face from one leg to the other.
+        let at = v.map(|v| f.mesh.positions[v as usize]);
+        *o = if at.iter().all(|p| p[2] < low) && at.iter().any(|p| p[0] > 1e-4) && at.iter().any(|p| p[0] < -1e-4) { How::Skirt } else { How::Cloth };
     }
     out
 }
