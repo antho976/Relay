@@ -211,7 +211,7 @@ impl Card {
         if self.rooms.get(name).is_none_or(|b| b.size() < bytes || b.size() > bytes * 8 + (1 << 24)) {
             self.rooms.remove(name);
             let read = name.starts_with("read");
-            let usage = if read { U::MAP_READ | U::COPY_DST } else if name == "boxes" { U::STORAGE | U::BLAS_INPUT } else { U::STORAGE | U::COPY_SRC | U::COPY_DST };
+            let usage = if read { U::MAP_READ | U::COPY_DST } else if name.ends_with("boxes") { U::STORAGE | U::BLAS_INPUT } else { U::STORAGE | U::COPY_SRC | U::COPY_DST };
             let b = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some(name), size: bytes, usage, mapped_at_creation: false });
             self.rooms.insert(name, b);
         }

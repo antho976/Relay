@@ -25,6 +25,7 @@ fn floating(p: vec3f, to: vec4f, g: f32, seed: u32, many: u32) -> vec3f {
         let reaches = select(a.far * 0.9998, FAR, a.far >= FAR);
         let k = select(1. / (4. * PI), ahead(g, -dot(a.way, to.xyz)), to.w != 0.);
         var lets = unblocked(p, a.way, reaches, false).left;
+        if HAIRY && most(lets) > 0. { lets *= hair_shade(p, a.way, reaches); }
         if most(lets) > 0. { lets *= air_lets(p, a.way, reaches); }
         // What the world gives a path finds as well: each has its share.
         var share_ = 1.;

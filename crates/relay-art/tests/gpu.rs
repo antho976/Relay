@@ -3,7 +3,9 @@
 //! Without a card that follows rays there is nothing to hold, and each test says so and passes.
 
 use relay_art::render::eye::{Eye, View};
+use relay_art::groom::{Look, Strands};
 use relay_art::render::gpu;
+use relay_art::render::hair::{Comb, Tress};
 use relay_art::render::light::{Gobo, Light, Sky, Window, World};
 use relay_art::render::material::{Holes, Laid, Material, Picture};
 use relay_art::render::mood::{Hangs, Mote};
@@ -80,6 +82,12 @@ struct Set<'a> {
     pool: bool,
 }
 
+/// What few of them have.
+#[derive(Default)]
+struct Also {
+    hair: Option<Comb>,
+}
+
 fn shot(size: [u32; 2], samples: u32) -> Shot {
     Shot { size, samples, noise: 0., until: None, seed: 3, rules: Rules { depth: 24, caustics: false, clamp: 6., world: true, behind: [0.5; 3] }, exposure: 1., clean: false }
 }
@@ -88,7 +96,11 @@ fn no_air() -> Air {
     Air::new(None, Vec::new(), 1.)
 }
 
-fn both(mut set: Set) -> (Film, Film) {
+fn both(set: Set) -> (Film, Film) {
+    beside(set, Also::default())
+}
+
+fn beside(mut set: Set, also: Also) -> (Film, Film) {
     let moments: Vec<&[Thing]> = set.moments.iter().map(|m| &m[..]).collect();
     let mut air = (set.air)();
     air.lamps(&mut set.lights, 26);
@@ -96,10 +108,11 @@ fn both(mut set: Set) -> (Film, Film) {
     let pool = set.pool.then_some(([0.; 3], 1.5));
     let motes = hanging(&set.eye);
     let span = [set.eye.focus - 1.5, set.eye.focus + 1.5];
-    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span), most: None }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
+    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, hair: also.hair.as_ref(), lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span), most: None }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
     let (card, again) = (drawn(), drawn());
     assert!(card.film.light == again.film.light && card.film.clear == again.film.clear, "the card drew it otherwise the second time");
     let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
+    scene.hair = also.hair.map(|h| Box::new(h.grown(false)));
     scene.pixel = set.eye.pixels(set.shot.size[0]);
     if !air.is_empty() {
         scene.air = Some(Box::new(air));
@@ -245,6 +258,50 @@ fn fine_grain_is_the_same() {
     }
 }
 
+/// Locks that fall over a head of ten centimetres, each strand a little aside of the next.
+fn locks(look: &Look) -> Comb {
+    let luck = |i: u32, k: u32| ((i * 7 + k).wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.;
+    let (many, n) = (5000u32, 16);
+    let mut s = Strands { n, ..Default::default() };
+    for i in 0..many {
+        let (z, a) = (0.2 + 0.8 * luck(i, 0), luck(i, 1) * std::f32::consts::TAU);
+        let r = (1. - z * z).sqrt();
+        let (out, turn) = ([r * a.cos(), r * a.sin()], luck(i, 2) * 6.);
+        s.at.extend((0..n).map(|k| {
+            let u = k as f32 / (n - 1) as f32;
+            let (wide, wave) = (0.1 + 0.05 * u, 0.006 * u);
+            [out[0] * wide + wave * (u * 14. + turn).sin(), out[1] * wide + wave * (u * 14. + turn).cos(), z * 0.1 * (1. - u) + 0.02 * u - 0.2 * u * u * luck(i, 3).max(0.5)]
+        }));
+        s.wide.push(3e-4);
+        s.which.push(i);
+    }
+    let lock: Vec<u32> = (0..many).map(|i| i % 40).collect();
+    Comb::new(&[Tress { strands: &s, look, seed: 4, lock: &lock }]).unwrap()
+}
+
+/// Strands on a head: dark and fair, with all that a strand may have of its own, under each kind of light and in haze.
+#[test]
+fn hair_is_the_same() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(0.6, -0.25), ball([0.; 3], 0.1));
+    let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { soft: 0.004, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()], [Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() }.ready()]];
+    let fair = Look { color: [0.5, 0.33, 0.16], root: Some([0.1, 0.06, 0.03]), tip: Some([0.8, 0.7, 0.5]), streak: Some(([0.6, 0.1, 0.1], 0.3)), gray: 0.2, glow: Some(([0.2, 0.5, 1.], 0.5)), wet: 0.3, shine: 1.4, vary: 0.5 };
+    let thin = || Air::new(Some(Haze { mid: [0.; 3], reach: 0.6, ahead: 0.5, layers: vec![Layer { thick: 1., color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 0.3) }), Vec::new(), 0.4);
+    for (what, look, world, air, of, clean) in [
+        ("dark hair", Look::default(), sky(), no_air as fn() -> Air, 1, false), ("fair hair", fair.clone(), sky(), no_air, 1, false), ("hair under an even sky", fair.clone(), World::even([0.7, 0.8, 1.]), no_air, 1, false),
+        ("hair in haze", fair.clone(), sky(), thin, 1, false), ("hair in a mirror", fair, sky(), no_air, 2, false), ("hair, cleaned", Look::default(), sky(), no_air, 1, true),
+    ] {
+        let things = vec![Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[of], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
+        let eye = View { tilt: 10., ..Default::default() }.fit([120, 120], b.positions.iter().map(|p| p.map(|x| x * 1.6)), [0.; 3], 0.16);
+        let shot = Shot { clean, ..shot([120, 120], 64) };
+        let (a, b) = beside(Set { moments: vec![things], air, lights: vec![soft_box()], world, catch: None, eye, shot, pool: true }, Also { hair: Some(locks(&look)) });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.003 && each < 0.03 && rest < 0.004, "{what}");
+    }
+}
+
 /// Haze that lies unevenly and turns to its colour far off, with fog on the floor.
 fn hazy() -> Air {
     let layer = |thick: f32, low: Option<[f32; 2]>, uneven: f32| Layer { thick, color: [0.8, 0.9, 1.], far: low.is_none().then_some([1., 0.6, 0.3]), low, uneven, billows: 1.5, seed: 5 };
@@ -352,7 +409,7 @@ fn little_memory_is_enough_or_said_to_be_too_little() {
     let size = [300, 500];
     let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
     let shot = Shot { clean: true, noise: 0.008, ..shot(size, 256) };
-    let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
+    let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
     let (whole, bytes) = draw(None).unwrap();
     // As little as the smallest band takes: the cleaner reads rows above and under it, more of them since it keeps grain.
     let (some, less) = draw(Some(84 << 20)).unwrap();
@@ -384,7 +441,7 @@ fn the_same_picture_is_the_same_whatever_came_before() {
         let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[k], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
         let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
         let shot = Shot { clean, noise: 0.02, ..shot(size, 128) };
-        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None, most: None }).unwrap_or_else(|e| panic!("{e}")).film
+        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None, most: None }).unwrap_or_else(|e| panic!("{e}")).film
     };
     for clean in [true, false] {
         let first = draw(1, [96, 64], clean);

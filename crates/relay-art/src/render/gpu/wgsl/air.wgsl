@@ -374,10 +374,10 @@ fn air_met(far: f32) {
     let w = along(t.o, t.d, far, who, one());
     if any(w.fire != vec3f(0.)) {
         let l = t.keep * w.fire;
-        out.light += select(l, dimmed(l, S.clamp_), t.bounced > 1u || (t.bounced == 1u && is(THROUGH)));
+        out.light += select(l, dimmed(l, limit()), t.bounced > 1u || (t.bounced == 1u && is(THROUGH)));
     }
     let l = t.keep * w.light;
-    if is(EYE) { out.air += l; } else { out.light += dimmed(l, S.clamp_); }
+    if is(EYE) { out.air += l; } else { out.light += dimmed(l, limit()); }
     t.keep *= w.lets;
     t.veil *= w.lets;
 }
