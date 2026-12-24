@@ -161,7 +161,7 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
         "Wood" | "Face" | "Back" => {
             let own = ["ash", "walnut", "mahogany"][if a.weapon == "bow" && fine == 0 { 0 } else { fine }];
             let kind = p.kind.clone().unwrap_or_else(|| match (a.weapon.as_str(), fine) { ("shield", 0) => "oak".into(), ("staff", 0) | ("crossbow", 0) => "oak".into(), ("arrow", _) => "pine".into(), _ => own.into() });
-            let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| p.kind.is_none().then(|| match (a.weapon.as_str(), fine) { ("arrow", _) => "#8c6d47", ("staff", 0) => "#6e5338", ("shield", _) => "#6b5138", ("bow", 0) => "#a5763f", (_, 0) => "#785b3c", (_, 1) => "#5a3d2a", _ => "#43241a" }).map(hexed)), scale: if mat != "Wood" { 1.9 } else { 1. }, ..look(5) });
+            let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| p.kind.is_none().then_some(match (a.weapon.as_str(), fine) { ("arrow", _) => "#8c6d47", ("staff", 0) => "#6e5338", ("shield", _) => "#6b5138", ("bow", 0) => "#7f5c36", (_, 0) => "#785b3c", (_, 1) => "#5a3d2a", _ => "#43241a" }).map(hexed)), scale: if mat != "Wood" { 1.9 } else { 1. }, ..look(5) });
             if mat == "Back" {
                 // The same boards seen from behind, never painted.
                 v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, f64::from(a.n("wide"))) * 0.85), height: Some(planks(0.098, f64::from(a.n("wide"))) * -0.0004), ..Default::default() });
@@ -170,8 +170,7 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             if mat == "Face" {
                 let (w, h) = (f64::from(a.n("wide")), f64::from(a.n("tall")));
                 if let Some(c) = p.color {
-                    let coat = |c: Rgb, more: u32| ready("paint", Look { color: Some(c), under: "wood".into(), rough: Some(0.5), wear: p.wear * 0.85, ..look(more) });
-                    v = coat(c, 6);
+                    v = ready("paint", Look { color: Some(c), under: "wood".into(), rough: Some(0.5), wear: p.wear * 0.85, ..look(6) });
                     if let (Some(on), Some(c)) = (device(&p.field, w, h, f64::from(arms::shield::middle(&a.kind, a.n("tall")))), p.second) {
                         // The same paint in the other colour, only where the device is.
                         let shade = |k: f64| c.map(|x| (x * k).min(1.));
@@ -201,13 +200,16 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             let c = p.color.unwrap_or_else(|| hexed(["#8f887a", "#702a20", "#a9a294"][fine]));
             let shade = |k: f64| c.map(|x| (x * k).min(1.));
             // Barbs side by side, some of them parted; and a goose's or a turkey's bars across, uneven.
-            let barb = Field::Wave { of: Box::new(Field::Axis(2) + Field::noise(Kind::Fbm, 0.012, 5) * 0.004), period: 0.0022 };
+            let out = Field::Axis(0).max(Field::Axis(0) * -1.) + Field::Axis(1).max(Field::Axis(1) * -1.);
+            let lean = Field::Axis(2) + out * 0.55 + Field::noise(Kind::Fbm, 0.010, 5) * 0.0011;
+            let barb = Field::Wave { of: Box::new(lean.clone()), period: 0.0015 };
+            let split = Field::Wave { of: Box::new(lean), period: 0.0165 }.step(0.022, 0.008) * Field::noise(Kind::Fbm, 0.018, 9).step(0.50, 0.58);
             let bars = Field::Wave { of: Box::new(Field::Axis(2) + Field::noise(Kind::Fbm, 0.016, 7) * 0.030), period: 0.026 };
             vec![
                 Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.02, 3), vec![shade(0.55), shade(0.85), c, shade(1.15)])), rough: Some(Field::Num(0.72)), metal: Some(Field::Num(0.)), ..Default::default() },
                 Layer { color: Some(Paint::One([0.30, 0.25, 0.21])), multiply: true, mask: Some(bars.step(0.50, 0.72) * [0.85, 0.6, 0.35][fine]), ..Default::default() },
-                Layer { color: Some(Paint::One([0.50, 0.46, 0.42])), multiply: true, height: Some(Field::Num(-0.00012)), mask: Some(barb.step(0.45, 0.) * 0.65), ..Default::default() },
-                Layer { color: Some(Paint::One([0.16, 0.14, 0.12])), multiply: true, height: Some(Field::Num(-0.0003)), mask: Some(Field::Noise(Pattern { stretch: [0.2, 0.2, 6.], octaves: 2, ..Pattern::new(Kind::Fbm, 0.0032) }).step(0.70, 0.78) * 0.8), ..Default::default() },
+                Layer { color: Some(Paint::One([0.50, 0.46, 0.42])), multiply: true, height: Some(Field::Num(-0.00012)), mask: Some(barb.step(0.5, 0.) * 0.5), ..Default::default() },
+                Layer { color: Some(Paint::One([0.16, 0.14, 0.12])), multiply: true, height: Some(Field::Num(-0.0003)), mask: Some(split * 0.8), ..Default::default() },
             ]
         }
         _ => return None,

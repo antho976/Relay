@@ -214,7 +214,7 @@ impl Body {
 
     /// A stone cut in facets, or round, standing out of its setting.
     pub fn gem(&mut self, at: V3, out: V3, r: V2, high: f32, cut: bool) {
-        let side = if out[0].abs() < 0.9 && out[2].abs() < 0.9 { [0., 0., 1.] } else if out[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] };
+        let side = if out[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] };
         let flat = r[1] / r[0];
         if cut {
             // Kites and stars between a girdle and a table: each row stands half a step round from the last.
@@ -393,7 +393,7 @@ impl Plate<'_> {
                 for side in [-1f32, 1.] {
                     for (a, b, fits) in &cuts {
                         let rows: Vec<Vec<V3>> = grid[*a..=*b].iter().map(|r| r.iter().map(|(p, t)| to([p[0], side * t, p[1]])).collect()).collect();
-                        let x = [side * -1., 0., 0.];
+                        let x = [-side, 0., 0.];
                         let up = [0., 0., 1.];
                         let look = sub(to([0., side, 0.]), to([0.; 3]));
                         let turn = |v: V3| sub(to(v), to([0.; 3]));
@@ -406,15 +406,15 @@ impl Plate<'_> {
         // What is left of its thickness, all round.
         let all = |l: &[Vec<(u8, f32)>]| -> Vec<(u8, f32)> { let mut a: Vec<(u8, f32)> = Vec::new(); l.iter().flatten().for_each(|x| if a.last() != Some(x) { a.push(*x) }); a };
         let (u, v) = (all(&us), all(&vs));
-        for k in 0..4 {
-            if self.sides[k].is_none() { continue }
+        for (k, side) in self.sides.iter().enumerate() {
+            let Some(side) = side else { continue };
             let l: Vec<(V2, f32)> = match k { 0 => v.iter().map(|q| place(u[0], *q)).collect(), 1 => v.iter().map(|q| place(u[u.len() - 1], *q)).collect(), 2 => u.iter().map(|s| place(*s, v[0])).collect(), _ => u.iter().map(|s| place(*s, v[v.len() - 1])).collect() };
             let rows: Vec<Vec<V3>> = l.iter().map(|(p, t)| vec![to([p[0], -t, p[1]]), to([p[0], *t, p[1]])]).collect();
             let inner: Vec<V2> = match k { 0 => v.iter().map(|q| place(u[1], *q).0).collect(), 1 => v.iter().map(|q| place(u[u.len() - 2], *q).0).collect(), 2 => u.iter().map(|s| place(*s, v[1]).0).collect(), _ => u.iter().map(|s| place(*s, v[v.len() - 2]).0).collect() };
-            let keen = self.sides[k].is_some_and(|s| s.left >= 0. && s.left < 0.0003 && s.wide > 0.003);
+            let keen = side.left >= 0. && side.left < 0.0003 && side.wide > 0.003;
             let o = if keen { &mut **o.keen.get_or_insert_default() } else { &mut *o };
             let was = o.rub;
-            if self.sides[k].is_some_and(|s| s.left >= 0.) { o.rub = 0.6 }
+            if side.left >= 0. { o.rub = 0.6 }
             // Away from the row next to it.
             let c = l.iter().zip(&inner).fold([0f32; 2], |s, (a, b)| [s[0] + a.0[0] - b[0], s[1] + a.0[1] - b[1]]);
             let on: Vec<V3> = l.iter().map(|(p, _)| to([p[0], 0., p[1]])).collect();
@@ -487,13 +487,14 @@ impl Stem<'_> {
         }
     }
 
-    /// Something wound round it from `a` to `b`: a strip whose rows across are (share of the pitch, lift).
-    pub fn wound(&self, o: &mut Body, [a, b]: V2, pitch: f32, per: usize, section: &[V2], start: f32, left: bool) {
+    /// Something wound round it from `a` to `b`: a strip whose rows across are (share of the pitch, lift). It starts at an angle
+    /// and goes round one way (1) or the other (-1).
+    pub fn wound(&self, o: &mut Body, [a, b]: V2, pitch: f32, per: usize, section: &[V2], (start, way): (f32, f32)) {
         let turns = ((b - a) / pitch - section[section.len() - 1][0]).max(0.5);
         let n = (turns * per as f32) as usize;
         let rows: Vec<Vec<V3>> = (0..=n).map(|i| {
             let t = i as f32 / per as f32;
-            let ang = start + t * TAU * if left { -1. } else { 1. };
+            let ang = start + t * TAU * way;
             // It begins and ends under itself.
             let k = (i as f32 / per as f32 * 4.).min((n - i) as f32 / per as f32 * 4.).min(1.);
             section.iter().map(|[s, l]| self.at(a + (t + s) * pitch, ang, if *l > 0. { l * (0.25 + 0.75 * k) } else { *l })).collect()
@@ -509,9 +510,9 @@ impl Stem<'_> {
         // A long hold is wound with thicker stuff, as it would be: no more than so many turns.
         let pitch = |usual: f32, most: f32| usual.max((span[1] - span[0]).abs() / most);
         match how {
-            "cord" => { let r = pitch(0.0030, 56.) / 2.; self.wound(o, span, r * 2., thin, &[[0.02, -0.0003], [0.24, r * 1.05], [0.76, r * 1.05], [0.98, -0.0003]], 0., false) }
-            "wire" => { let r = pitch(0.0021, 64.) / 2.6; self.wound(o, span, r * 2.6, thin, &[[0.0, -0.0002], [0.20, r * 1.1], [0.46, r * 1.2], [0.64, r * 0.4], [0.84, r * 0.9], [1., -0.0002]], 0., false) }
-            _ => { let t = 0.0017; self.wound(o, span, 0.0195, per, &[[0., t * 0.2], [0.03, t * 1.05], [0.10, t * 1.35], [0.5, t * 1.12], [0.95, t * 0.95], [1.06, t * 0.4]], 0.7, false) }
+            "cord" => { let r = pitch(0.0030, 56.) / 2.; self.wound(o, span, r * 2., thin, &[[0.02, -0.0003], [0.24, r * 1.05], [0.76, r * 1.05], [0.98, -0.0003]], (0., 1.)) }
+            "wire" => { let r = pitch(0.0021, 64.) / 2.6; self.wound(o, span, r * 2.6, thin, &[[0.0, -0.0002], [0.20, r * 1.1], [0.46, r * 1.2], [0.64, r * 0.4], [0.84, r * 0.9], [1., -0.0002]], (0., 1.)) }
+            _ => { let t = 0.0017; self.wound(o, span, 0.0195, per, &[[0., t * 0.2], [0.03, t * 1.05], [0.10, t * 1.35], [0.5, t * 1.12], [0.95, t * 0.95], [1.06, t * 0.4]], (0.7, 1.)) }
         }
     }
 }

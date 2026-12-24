@@ -51,10 +51,10 @@ fn mace(a: &Arm, o: &mut Make) {
     let foot = high - tall - if club { 0. } else { 0.012 };
     let swell = |z: f32| -> f32 {
         let k = ((z - low) / long).clamp(0., 1.);
-        if club { mix(1.10 - 0.18 * ease(k / 0.12), r / (thick * 0.52), ease((k - 0.22) / 0.62)) * (1. - 0.62 * ((k - 0.95) / 0.05).clamp(0., 1.).powf(2.6)) } else { 1. + 0.12 * (1. - ease(k / 0.05)) - 0.08 * (PI * k).sin() }
+        if club { mix(1.10 - 0.18 * ease(k / 0.12), r / (thick * 0.52), ease((k - 0.22) / 0.62)) } else { 1. + 0.12 * (1. - ease(k / 0.05)) - 0.08 * (PI * k).sin() }
     };
     let hold = if a.w("wrap") == "none" { vec![] } else { vec![[-0.055, 0.075]] };
-    let h = Haft { swell: &swell, hold, head: foot - if fine > 0 && !club { 0.05 } else { 0. }, ..Haft::new(a, low, if club { high } else { foot + tall * 0.9 }, thick) };
+    let h = Haft { swell: &swell, hold, head: foot - if fine > 0 && !club { 0.05 } else { 0. }, ..Haft::new(a, low, if club { high - 0.026 } else { foot + tall * 0.9 }, thick) };
     h.draw(a, o);
     h.foot(a, o, 0.);
     let n = a.many(36, 12);
@@ -88,6 +88,11 @@ fn mace(a: &Arm, o: &mut Make) {
             }
         }
         "club" => {
+            // Rounded over at its end.
+            let (at, big) = (high - 0.026, q * swell(high - 0.026));
+            let m = a.many(9, 4);
+            let prof: Vec<V2> = (0..=m).map(|i| { let t = PI / 2. * i as f32 / m as f32; [if i == m { 0. } else { big * 0.999 * t.cos().powf(0.62) }, 0.026 * t.sin().powf(1.15) - 0.0002] }).collect();
+            o.of("Wood").turned([0., 0., at], [0., 0., 1.], [1., 0., 0.], &prof, n, h.ry / h.rx, Kind::Soft(0));
             h.with(|s| {
                 let m = o.of(trim);
                 let zs: Vec<f32> = if fine == 0 { vec![foot + tall * 0.42, foot + tall * 0.86] } else { vec![foot + tall * 0.30, foot + tall * 0.58, foot + tall * 0.88] };
@@ -98,7 +103,7 @@ fn mace(a: &Arm, o: &mut Make) {
                 let ends: Vec<f32> = std::iter::once(foot + tall * 0.12).chain(zs.iter().copied()).chain([high + 0.006]).collect();
                 for k in 0..rows {
                     let z = (ends[k] + ends[k + 1]) / 2.;
-                    if ends[k + 1] - ends[k] < 0.04 { continue }
+                    if ends[k + 1] - ends[k] < 0.04 || k + 1 == rows { continue }
                     for i in 0..many {
                         let t = (i as f32 + 0.5 * (k % 2) as f32) / many as f32 * TAU;
                         let (p, q) = (s.at(z, t, 0.), s.at(z, t, 0.01));

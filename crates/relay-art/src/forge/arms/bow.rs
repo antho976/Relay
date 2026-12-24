@@ -123,8 +123,8 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
             let half = |z: f32| { let k = ((z - lo) / (hi - lo)).clamp(0., 1.); let q = r * 0.9 + 0.0062 * (PI * k).sin().max(0.).powf(0.55); [q, q] };
             let s = Stem { mid: &mid, half: &half, round: 1. };
             s.draw(&mut c, &steps(lo, hi, 10), n.max(12), &|_, _| 0.);
-            s.wound(&mut c, [lo + 0.002, hi - 0.004], 0.0095, a.many(18, 8), &[[0., 0.0002], [0.06, 0.0018], [0.5, 0.0015], [1.0, 0.0012], [1.08, 0.0002]], 0.4, false);
-            s.wound(&mut c, [lo + 0.002, hi - 0.004], 0.0145, a.many(18, 8), &[[0., 0.0010], [0.06, 0.0028], [0.4, 0.0026], [0.62, 0.0020], [0.68, 0.0004]], 2.0, true);
+            s.wound(&mut c, [lo + 0.002, hi - 0.004], 0.0095, a.many(18, 8), &[[0., 0.0002], [0.06, 0.0018], [0.5, 0.0015], [1.0, 0.0012], [1.08, 0.0002]], (0.4, 1.));
+            s.wound(&mut c, [lo + 0.002, hi - 0.004], 0.0145, a.many(18, 8), &[[0., 0.0010], [0.06, 0.0028], [0.4, 0.0026], [0.62, 0.0020], [0.68, 0.0004]], (2.0, -1.));
             o.on(on, "Cloth").put(&c, false, to);
         }
     }
@@ -494,7 +494,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
         let half2 = |_: f32| [0.0092f32, 0.0092];
         let s = Stem { mid: &mid, half: &half2, round: 1. };
         let mut b = Body::default();
-        s.wound(&mut b, [-0.0115, 0.0115], 0.0042, a.many(14, 8), &[[0., 0.], [0.12, 0.0028], [0.5, 0.0042], [0.88, 0.0028], [1., 0.]], 0., false);
+        s.wound(&mut b, [-0.0115, 0.0115], 0.0042, a.many(14, 8), &[[0., 0.], [0.12, 0.0028], [0.5, 0.0042], [0.88, 0.0028], [1., 0.]], (0., 1.));
         o.on("windlass", "String").put(&b, false, &|p| add(c, [p[0], p[2], -p[1]]));
     }
     // ---- its moves
@@ -514,7 +514,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
                 // From pointing at the nut to pointing across.
                 let s0 = ang([nx, 0., 0.], [tip[0], s * tip[1], 0.]);
                 let want = -90. * s;
-                let mut e = want - s0; if e > 180. { e -= 360. } if e < -180. { e += 360. }
+                let mut e = want - s0; if e > 180. { e -= 360. } else if e < -180. { e += 360. }
                 turns.push((when, string, [0., 0., e * how - d]));
             }
         }

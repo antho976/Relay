@@ -12,7 +12,7 @@ pub static SHIELD: Table = Table {
     nums: &[("wide", 0.15, 1.2), ("tall", 0.15, 1.8), ("bow", 0., 0.4), ("thick", 0.002, 0.03), ("boss", 0., 0.2)],
     words: &[("face", &["wood", "steel"]), ("rim", &["iron", "leather", "none"])],
     sorts: &[
-        Sort { name: "round", also: &["viking"], nums: &[0.84, 0.84, 0.030, 0.010, 0.085], words: &["wood", "leather"] },
+        Sort { name: "round", also: &["viking"], nums: &[0.84, 0.845, 0.030, 0.010, 0.085], words: &["wood", "leather"] },
         Sort { name: "heater", also: &["knight"], nums: &[0.58, 0.72, 0.085, 0.011, 0.], words: &["wood", "iron"] },
         Sort { name: "kite", also: &["norman"], nums: &[0.60, 1.16, 0.075, 0.011, 0.062], words: &["wood", "leather"] },
         Sort { name: "tower", also: &["scutum", "pavise"], nums: &[0.66, 1.04, 0.150, 0.012, 0.082], words: &["wood", "iron"] },
@@ -77,14 +77,13 @@ fn make(a: &Arm, o: &mut Make) {
         let (p, q) = (edge[(i + n - 1) % n], edge[(i + 1) % n]);
         let t = [q[0] - p[0], q[1] - p[1]];
         let l = t[0].hypot(t[1]).max(1e-9);
-        (front(1., i, thick / 2.), [-t[1] / l * -1. * 1.0, 0., t[0] / l * -1.])
+        (front(1., i, thick / 2.), [t[1] / l, 0., -t[0] / l])
     };
     let ring = |b: &mut Body, prof: &[V2], kind: Kind| {
         // (in from the edge, out through the thickness): an open outline drawn all the way round.
         let mut rows: Vec<Vec<V3>> = prof.iter().map(|_| Vec::with_capacity(n)).collect();
-        for i in 0..n {
+        for (i, &[ex, ez]) in edge.iter().enumerate() {
             let (_, w) = around(i);
-            let [ex, ez] = edge[i];
             for (r, [inward, y]) in rows.iter_mut().zip(prof) {
                 let (px, pz) = (ex - w[0] * inward, ez - w[2] * inward);
                 r.push([px, back(px, pz) + thick / 2. + y, pz]);

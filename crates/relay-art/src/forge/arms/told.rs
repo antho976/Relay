@@ -32,7 +32,8 @@ forge.paint(kit, wear=, dirt=, age=, trim=, wood=, leather=, ...)   all of them 
   a shield: color="#641714", second="#bfac82", field= plain halves quarters cross chevron bands rays
   engrave= acanthus sun lily rose knot star moon cross, or False; ornate ones have it unasked   gem="#3f9ed8", glow="#60c8ff", power=2.5: the stone and its light
 forge.grips(kit)      {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip": ..}: where hands hold it, z along what they close on; also nock rest muzzle strike edge
-  cast forearm_l. In a figure's hand: f.socket("grip_r", "hand_r"); f.add(kit, at="grip_r"); f.grip("hand_r"); two hands: f.grip("hand_l", "grip_r")
+  cast forearm_l. In a figure's hand: f.socket("grip_r", "hand_r"); f.add(kit.move(rot=(0, 0, -90)), at="grip_r") (its edge to the
+  front); f.grip("hand_r"); two hands: f.grip("hand_l", "grip_r")
 forge.moving(kit)     {"string_up": (x, y, z), ..}: its moving parts and where they turn; forge.moving(kit, "trigger") is that part alone as a kit, its pivot at the origin
 forge.rig(f, kit)     all of it on a Figure of its own: a bone for each moving part, limbs that bend, sockets of the names above, its clips: a bow's Draw and Loose, a
   crossbow's Shoot and Wind, a crescent staff's Turn (clips=False: none). Any weapon goes: one with nothing that moves has its sockets.

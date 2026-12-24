@@ -197,7 +197,7 @@ fn make(a: &Arm, o: &mut Make) {
                 let l = if fine == 0 { 0.085 } else { 0.110 };
                 let rows: Vec<Vec<V3>> = (0..=a.many(14, 6)).map(|j| { let k = j as f32 / a.many(14, 6) as f32; let w = 0.0120 * (0.75 + 0.5 * (PI * (k * 0.9 + 0.1)).sin()) * (1. - k.powf(3.)).max(0.03); let out = q * 1.30 + 0.020 * (PI * k * 0.75).sin() + 0.022 * k.powf(4.); let z = 0.008 + l * k;
                     [(-1f32, -0.0010f32), (-0.6, 0.0014), (0., 0.0030), (0.6, 0.0014), (1., -0.0010), (0.6, -0.0024), (0., -0.0012), (-0.6, -0.0024)].iter().map(|(x, d)| { let (r, e) = (out + d, x * w); add(top, [r * c - e * s, r * s + e * c, z]) }).collect() }).collect();
-                m.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| { let z = ((p[2] - top[2] - 0.008) / l).clamp(0., 1.); let out = q * 1.30 + 0.020 * (PI * z * 0.75).sin() + 0.022 * z.powf(4.); let d = [p[0] - top[0] - out * c, p[1] - top[1] - out * s, 0.]; d });
+                m.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| { let z = ((p[2] - top[2] - 0.008) / l).clamp(0., 1.); let out = q * 1.30 + 0.020 * (PI * z * 0.75).sin() + 0.022 * z.powf(4.); [p[0] - top[0] - out * c, p[1] - top[1] - out * s, 0.] });
                 m.cap(&rows[rows.len() - 1], up, Kind::Angle);
             }
             let g = o.on("stone", "Gem");

@@ -144,8 +144,7 @@ pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32) {
                 let [rx, _] = (s.half)(z);
                 let c = (q * w / rx).clamp(-0.98, 0.98);
                 let lift = if j == 0 || j == k { -0.0008 } else if j == 1 || j == k - 1 { t * 0.72 } else { t };
-                let p = s.at(z, side * (PI / 2. + c.asin()), lift * if i == n { -0.4 } else { 1. });
-                p
+                s.at(z, side * (PI / 2. + c.asin()), lift * if i == n { -0.4 } else { 1. })
             }).collect()
         }).collect();
         m.patch(&rows, false, Kind::Angle, Lay::Flat([-side, 0., 0.], [0., 0., 1.]), &|_| [0., side, 0.]);
