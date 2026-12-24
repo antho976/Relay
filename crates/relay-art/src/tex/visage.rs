@@ -372,7 +372,11 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     if !k.fine_brows { put(hair(drawn(What::Brow, 1. - 0.25 * old.min(1.), 1., 214) * 0.94, brown.map(|x| x * 0.85))) }
 
     // ---- lips: a soft edge, a pale line over it, creases down them, dark between
-    let lips = k.lips.unwrap_or_else(|| if red { [c[0] * 0.84, c[1] * (0.55 - 0.10 * pale), c[2] * (0.62 - 0.08 * pale)] } else { [c[0] * 0.80, c[1] * 0.58, c[2] * 0.62] });
+    let lips = k.lips.unwrap_or_else(|| if red { [c[0] * 0.84, c[1] * (0.55 - 0.10 * pale), c[2] * (0.62 - 0.08 * pale)] } else {
+        let own = [c[0] * 0.80, c[1] * 0.58, c[2] * 0.62];
+        // A brute's are bare and thick: the flesh of its mouth goes on out over them.
+        if crate::rig::human::brute::of(&r.kind).is_some() { to(own, [0.30, 0.072, 0.060].map(|x: f64| x * (0.45 + 2.2 * light).min(1.)), 0.45) } else { own }
+    });
     let lip = || on(Visage::Lip);
     let creases = Field::Noise(Pattern { stretch: [1., 5., 7.], octaves: 3, seed: k.seed + 46, ..Pattern::new(Kind::Fbm, 0.0021) });
     put(Layer { color: one(to(c, [1.; 3], 0.16)), mask: Some(lip().step(1.02, 1.16) * lip().step(1.5, 1.2) * 0.15), ..Default::default() });

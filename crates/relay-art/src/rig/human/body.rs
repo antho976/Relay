@@ -272,7 +272,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     m.raise(add(elbow, v(0.004, 0.034, 0.002)), v(0.017, 0.022, 0.024), [0., 45., 0.], 0.0085 * knob, true);
     m.raise(add(add(elbow, mul(inner, 0.034 * s)), v(-0.004, 0.012, 0.006)), v(0.016, 0.018, 0.018), [0.; 3], 0.0062 * knob, true);
     m.raise(add(add(elbow, mul(out, 0.032 * s)), v(-0.004, 0.010, 0.006)), v(0.015, 0.017, 0.017), [0.; 3], 0.0040 * knob, true);
-    super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), heavy, lean, young, breast });
+    super::muscle::lay(&mut m, h, b, &super::muscle::Build { s, cut: cut * (0.4 + 0.4 * mus) * (1.15 - 0.3 * h.weight.min(1.) as f32) * (1. - 0.35 * heavy), heavy, lean, young, breast, brute: super::brute::of(&h.kind).is_some() });
     m.pieces
 }
 

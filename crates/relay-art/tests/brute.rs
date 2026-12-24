@@ -167,3 +167,35 @@ fn no_row_stays_turned_over() {
     unfold(&at, &tris, |_| true, &mut near);
     assert_eq!(near, push(0.5));
 }
+
+/// Flesh hangs on a brute's face where its own jaw is, and does not come between its head and its body.
+#[test]
+fn a_brute_may_have_jowls() {
+    for kind in ["orc", "troll", "ogre"] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=14000)\nf.fat(['jowls', 'chins'])\n"));
+        assert!(of(&f, "Head").len() > 1000, "{kind}");
+    }
+}
+
+/// Each is known by its black outline: the ogre is the widest at the belly, the troll the thinnest and most stooped, with
+/// hands at its knees, the orc the straightest, with a waist under its chest.
+#[test]
+fn each_has_an_outline_of_its_own() {
+    let of = |kind: &str| {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=9000)\n"));
+        let tall = f.mesh.positions.iter().map(|p| p[2]).fold(0f32, f32::max);
+        let arm: Vec<bool> = f.joints.iter().map(|j| ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|n| j.name.starts_with(n))).collect();
+        let (hip, chest) = (at(&f, "pelvis")[2], at(&f, "spine_05")[2]);
+        // How wide it is between two heights, its arms aside.
+        let wide = |lo: f32, hi: f32| f.mesh.positions.iter().zip(&f.skin).filter(|(p, s)| p[2] > lo && p[2] < hi && !s.iter().any(|(b, k)| arm[*b as usize] && *k > 0.3)).map(|(p, _)| p[0]).fold(0f32, f32::max) / tall;
+        let waist = (0..5).map(|k| { let z = hip + (chest - hip) * (0.25 + 0.1 * k as f32); wide(z, z + 0.02 * tall) }).fold(f32::MAX, f32::min);
+        // Its arm and hand, hung down from the shoulder, end so high.
+        let arms = ["upperarm_l", "lowerarm_l", "hand_l", "middle_03_l"].windows(2).map(|w| len(sub(at(&f, w[0]), at(&f, w[1])))).sum::<f32>();
+        [waist, (at(&f, "spine_01")[1] - at(&f, "head")[1]) / tall, (at(&f, "upperarm_l")[2] - arms) / at(&f, "calf_l")[2]]
+    };
+    let (orc, troll, ogre) = (of("orc"), of("troll"), of("ogre"));
+    println!("waist, stoop, hands over knees: orc {orc:?}, troll {troll:?}, ogre {ogre:?}");
+    assert!(ogre[0] > 1.25 * orc[0] && orc[0] > 1.1 * troll[0], "waists: ogre {ogre:?}, orc {orc:?}, troll {troll:?}");
+    assert!(troll[1] > orc[1] + 0.03 && ogre[1] > orc[1], "stoops: troll {troll:?}, ogre {ogre:?}, orc {orc:?}");
+    assert!(troll[2] < 1.15 && orc[2] > troll[2] + 0.15, "hands: troll {troll:?}, orc {orc:?}");
+}
