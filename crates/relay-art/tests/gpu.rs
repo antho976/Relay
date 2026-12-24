@@ -13,6 +13,7 @@ use relay_art::render::scene::{Catch, Scene, Thing};
 use relay_art::render::shoot::{develop, Film, Print, Shot};
 use relay_art::render::trace::Rules;
 use relay_art::fluid::Cloud;
+use relay_art::tex::grain;
 use relay_art::render::volume::{Air, Haze, Layer, Puff};
 use relay_mesh::math::{Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
@@ -99,6 +100,7 @@ fn both(mut set: Set) -> (Film, Film) {
     let (card, again) = (drawn(), drawn());
     assert!(card.film.light == again.film.light && card.film.clear == again.film.clear, "the card drew it otherwise the second time");
     let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
+    scene.pixel = set.eye.pixels(set.shot.size[0]);
     if !air.is_empty() {
         scene.air = Some(Box::new(air));
         scene.light_air(&set.eye, set.shot.size, &set.shot.rules, set.shot.seed);
@@ -206,6 +208,40 @@ fn a_whole_picture_is_the_same() {
         let [mean, each, rest] = apart(what, &a, &b);
         println!("samples {} {}, noise {} {}, worst {:?} {:?}", a.mean, b.mean, a.noise, b.noise, a.worst, b.worst);
         assert!(mean < 0.002 && each < 0.02 && rest < 0.004 && (a.mean / b.mean - 1.).abs() < 0.01 && (a.noise / b.noise - 1.).abs() < 0.01, "{what}");
+    }
+}
+
+/// The last millimetre of brushed brass, linen and oak, turned and laid one over another on a ball of ten centimetres; and
+/// what the cleaning keeps of it.
+#[test]
+fn fine_grain_is_the_same() {
+    if none() {
+        return;
+    }
+    let marks: Vec<u8> = (0..64 * 64usize).flat_map(|i| {
+        let (x, y) = (i % 64, i / 64);
+        [[7u8, 16, 1, 0][x / 16] | 2 << 6, [16u8, 1][y / 16 % 2] | ((x / 8 % 4) as u8) << 6, (x * 3 + y) as u8, 1 + (y * 4 % 255) as u8]
+    }).collect();
+    let mut png = Vec::new();
+    let mut e = png::Encoder::new(&mut png, 64, 64);
+    e.set_color(png::ColorType::Rgba);
+    e.write_header().unwrap().write_image_data(&marks).unwrap();
+    let laid = Arc::new(grain::Laid::new(&png, 0.1, 1.).unwrap());
+    let bump = picture(|u, v| [0.5 + 0.2 * (u * 40.).sin(), 0.5 + 0.2 * (v * 30.).cos(), 0.95, 1.]);
+    let (paper, b) = (slab(0.4, -0.05), ball([0.; 3], 0.05));
+    let brass = Material { color: [0.8, 0.6, 0.3], metal: 1., rough: 0.35, grain: Some((laid.clone(), 1.)), ..Default::default() };
+    for (what, m, clean, across) in [
+        ("grain", brass.clone(), false, 1f32), ("grain, cleaned", brass.clone(), true, 1.), ("grain on bumps", Material { normal_map: Some((Laid::plain(bump, 1.), 1.)), metal: 0., ..brass.clone() }, false, 1.),
+        ("grain close by", Material { metal: 0., ..brass.clone() }, false, 0.15), ("grain from afar", brass, false, 4.),
+    ] {
+        let mats = [[Material { color: [0.7; 3], rough: 0.8, grain: Some((laid.clone(), 4.)), ..Default::default() }.ready()], [m.ready()]];
+        let things = vec![Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
+        let eye = View { tilt: 20., ..Default::default() }.fit([160, 120], b.positions.iter().map(|p| p.map(|x| x * across.max(1.))), [0.; 3], 0.05);
+        let eye = if across < 1. { eye.part([0.4, 0.3, 0.4 + across, 0.3 + across]) } else { eye };
+        let shot = Shot { clean, noise: 0., ..shot([160, 120], 32) };
+        let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world: sky(), catch: None, eye, shot, pool: false });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.001 && each < 0.004 && rest < 0.001, "{what}");
     }
 }
 
@@ -317,8 +353,9 @@ fn little_memory_is_enough_or_said_to_be_too_little() {
     let shot = Shot { clean: true, noise: 0.03, ..shot(size, 64) };
     let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
     let (whole, bytes) = draw(None).unwrap();
-    let (some, less) = draw(Some(72 << 20)).unwrap();
-    assert!(less < bytes && less <= 72 << 20, "{less} bytes of {bytes}");
+    // As little as the smallest band takes: the cleaner reads rows above and under it, more of them since it keeps grain.
+    let (some, less) = draw(Some(84 << 20)).unwrap();
+    assert!(less < bytes && less <= 84 << 20, "{less} bytes of {bytes}");
     let off = whole.light.iter().zip(&some.light).filter(|(a, b)| a != b).count();
     assert!(off == 0 && whole.clear == some.clear && whole.worst == some.worst, "{off} pixels are otherwise in bands");
     let why = draw(Some(20 << 20)).err().unwrap();

@@ -30,6 +30,8 @@ pub(super) struct Card {
     /// What each kernel does in a millisecond, as last seen (of paths, their steps): how much is asked for at once
     /// goes by it.
     pub pace: [f64; super::pipes::KINDS],
+    /// How long one step of a path takes, in milliseconds, where they are too few to keep the card busy.
+    pub step: f64,
 }
 
 enum Slot {
@@ -168,7 +170,7 @@ impl Card {
         device.set_device_lost_callback(move |why, s| if why != wgpu::DeviceLostReason::Destroyed { lost(format!("it was lost ({s})")) });
         let info = adapter.get_info();
         let pipes = super::pipes::Pipes::new(&device, &info);
-        let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces() };
+        let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces(), step: 0.03 };
         card.well()?;
         Ok(card)
     }

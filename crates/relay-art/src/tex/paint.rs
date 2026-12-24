@@ -366,8 +366,8 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let marks: Vec<&str> = {
         let mut all: Vec<&str> = Vec::new();
         coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| match x {
-            Field::Mark(n) => if !all.contains(&n.as_str()) { all.push(n) },
-            Field::Visage(_) => if !all.contains(&super::visage::MARKS[0]) { all.extend(super::visage::MARKS) },
+            Field::Mark(n) if !all.contains(&n.as_str()) => all.push(n),
+            Field::Visage(_) if !all.contains(&super::visage::MARKS[0]) => all.extend(super::visage::MARKS),
             _ => {}
         }));
         all

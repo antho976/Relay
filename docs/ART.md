@@ -209,6 +209,20 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
   `human()` alone, and the same on both sides.
+- **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
+  lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
+  in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
+  (`hide/marks.rs`). The bones say what holds each point (`hand::Holds`), evened out over the mesh, so a web
+  stretches in a fist. Both have twice the pixels a metre of the rest (`uv::CLOSER`), and a body asked for
+  under 22,000 triangles spends fewer on them.
+- **What shows through the skin** (`human/muscle.rs`, `human/strand.rs`): muscles, tendons and bones as strands,
+  each a row of places along and round a limb or the trunk with a width and how proud it stands, laid on the skin
+  of the body as it is, so they fit any frame. `muscle` and little `weight` bring them out. They are finer than the
+  triangles of a body for a game, so from `size=2048` a `human()` is made a second time at 200,000 and baked into
+  its normals (`person` in `engine.rs`); `light=False` leaves that out.
+- **Drawings on skin** (`f.ink`, `hide/ink.rs`, `hide/motifs.rs`): the skin about a place is laid flat by walking
+  over it, each point placed by those before it, or unrolled round a limb, where a band is stretched to close. The
+  drawing is a field of distances, sharp at any size of picture; `Is::Drawn` reads it by a face's corners.
 - **What a skin has on it.** `skin()` puts lines, pores, veins, scars, warts and more on any figure
   (`src/hide/`). They are found on the finished mesh, by its bones and, on a head, its face: a crease is
   walked over the surface across the limb or round the feature it belongs to, and drawn a pixel at a
@@ -638,6 +652,8 @@ drawn on it. Games lay a second, repeating picture over the first for that, and 
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
   however they were packed; ends sawn across get `endgrain`.
+  Every piece begins its tiles anew: where a smooth side had to be cut, the long lines of wood and brushed metal fade out over one pixel of this
+  picture, and what is painted goes on beneath; pores, cells and threads hide the cut by themselves.
 - **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.
 - `grain=False` (or 0 to 3) on `a.texture`, and `tex.layer(grain="oak")` for a coat of one's own. Weaves, knit, pebbles and pores that a tile draws are not
   painted as well; with `grain=False` they are, as before.
@@ -731,8 +747,8 @@ and folds as here. What still differs there:
 - **Skin, wax, marble, pearl and leaves** are within a tenth of each other in the middle of a ball (wax .11 darker there). Beside the game it was found that the eye here
   counted a lamp's matte light twice on what is `soft`: skin had .629 of green where Unreal had .373, and has .360 now. Pictures made before that show skin too bright.
 
-`M_Art_Sheer`, `_Glass`, `_Leaf` and `_Cloth` say which drawing they are. The import draws one of an older make anew where it stands; one that somebody
-changed, or that is older than the word, stays, with a note.
+`M_Art` and its kin say which drawing they are. The import draws one of an older make anew where it stands, and those from before they said so too, which
+it knows by their drawing; one that somebody changed stays, with a note.
 
 ### In Unreal
 
@@ -741,6 +757,12 @@ changed, or that is older than the word, stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 48 fine tiles for the whole game, made the first time a painted
+  thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
+  game stay in use). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
+  `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 16.1 MB, a 2K set's picture 1 MB; the
+  pixel shader has 696 instructions with it and 566 without; the same file again changes nothing. Seen from 2 m (1.35 mm a pixel) brightness
+  is the same within 0.25 of 255. Lumen follows no reflection over a roughness of 0.4, so on metal near that a tile shows stronger than here.
 - **The ragdoll** as the mesh's Physics Asset (`art_body.py`): the manifest's bodies on its bones instead of the capsules the engine
   guesses, their masses, a joint each with its own axes, and what passes through what. Unreal's limits are the same to both sides, so a
   knee's -3 to 145 degrees is 74 to either side of a middle that is turned into the parent's frame. A body or joint a person changes stays until the
@@ -854,11 +876,19 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights.
+  sends nothing but the camera and the lights. The processor keeps its side too: the last two figures as they were put together, and
+  the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
+- **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
+  driver; then they are read from `~/.cache/relay-art/gpu/`.
 - **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
   the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
   they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
+
+A pixel's light is the same however the work was cut, for what it adds up is added in the order of its samples; so a busy card, a
+small one and a picture in bands give the same bytes. Another card or driver may differ in the last digits, as another
+processor does. To teach it a new material, thing or volume, begin at the head of `src/render/gpu/mod.rs`. Until that is done
+relay-art does not compile with a new field of a material, a light or the air: `named` in `gpu/load.rs` asks what to do with it.
 
 ## Atmosphere
 

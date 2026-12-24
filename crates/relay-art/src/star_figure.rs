@@ -377,6 +377,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// A drawing on the skin at a place, going with it in every clip: `what` is a word ("sun", "skull", "serpent"...; "band", "thorns", "knot"... go round the limb; "half", "eyes", "tears"... are face paint), an SVG path, or `text`. `kind` "tattoo", "paint" or "brand" (raised); `size` metres along its longer side (a band's height), `turn` degrees as a clock's hand, `round` a limb, `worn` from 0 fresh to 1 old, `glow` to shine; `on` another material than the skin.
+    fn ink<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("ink", &["what", "at", "text", "font", "kind", "size", "turn", "round", "color", "much", "worn", "glow", "both", "seed", "on"], 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| crate::star_flesh::ink(f, &b, heap, span))?;
+        Ok(this)
+    }
+
     /// Hair on a human() body: a style, `long` and `thick` times its usual, and a `beard` from 0 to 1.
     fn hair<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let x = crate::star_human::hair(&bind("hair", &["style", "mat", "long", "thick", "beard", "seed", "tris"], 1, &args.items, &kwargs)?)?;

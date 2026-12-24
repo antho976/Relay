@@ -168,33 +168,52 @@ impl Skin {
         self.compact();
     }
 
+    /// Its rims near a plane, each in order. `s`: how far from that plane a point is; `near`: how near the rims are.
+    fn loops(&self, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) -> Vec<Vec<u32>> {
+        // The middle of a half skin is open too, and is not of the rim.
+        let mid = |v: u32| self.at[v as usize][0].abs() < 1e-7;
+        let on: Vec<(u32, u32)> = self.rims().into_iter().filter(|(a, b)| !(mid(*a) && mid(*b)) && s(self.at[*a as usize]).abs() < near && s(self.at[*b as usize]).abs() < near).collect();
+        let mut next: HashMap<u32, u32> = on.iter().copied().collect();
+        let ends: std::collections::HashSet<u32> = on.iter().map(|e| e.1).collect();
+        // Open ones start where nothing leads to; closed ones anywhere, the same each time.
+        let mut from: Vec<u32> = on.iter().map(|e| e.0).filter(|a| !ends.contains(a)).collect();
+        from.sort_unstable();
+        let mut rest: Vec<u32> = on.iter().map(|e| e.0).collect();
+        rest.sort_unstable();
+        from.extend(rest);
+        let mut all = Vec::new();
+        for a in from {
+            let mut out = vec![a];
+            while let Some(v) = out.last().and_then(|v| next.remove(v)) {
+                out.push(v);
+                if v == a { break }
+            }
+            if out.len() > 2 { all.push(out) }
+        }
+        all
+    }
+
+    /// Closes all its rims near a plane but the longest: what a fold of flesh leaves open where the plane cuts it.
+    pub fn cap_loose(&mut self, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) {
+        let mut all = self.loops(s, near);
+        let long = |l: &Vec<u32>| l.windows(2).map(|w| len(sub(self.at[w[0] as usize], self.at[w[1] as usize]))).sum::<f32>();
+        let Some(most) = (0..all.len()).max_by(|a, b| long(&all[*a]).total_cmp(&long(&all[*b]))) else { return };
+        all.swap_remove(most);
+        for l in all {
+            let shut = l[0] == l[l.len() - 1];
+            let on = if shut { &l[1..] } else { &l[..] };
+            let mut mid = mul(on.iter().fold([0.; 3], |m, v| add(m, self.at[*v as usize])), 1. / on.len() as f32);
+            if !shut { mid[0] = 0. }
+            self.at.push(mid);
+            let m = self.at.len() as u32 - 1;
+            self.tris.extend(l.windows(2).map(|w| [w[1], w[0], m]));
+        }
+    }
+
     /// Joins `o` to it: the rims that both have near a plane are sewn to each other, each to the one
     /// it lies along. `s`: how far from that plane a point is; `near`: how near the rims are.
     pub fn sew(&mut self, o: &Skin, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) -> Result<(), String> {
-        let rims = |k: &Skin| -> Vec<Vec<u32>> {
-            // The middle of a half skin is open too, and is not of the rim.
-            let mid = |v: u32| k.at[v as usize][0].abs() < 1e-7;
-            let on: Vec<(u32, u32)> = k.rims().into_iter().filter(|(a, b)| !(mid(*a) && mid(*b)) && s(k.at[*a as usize]).abs() < near && s(k.at[*b as usize]).abs() < near).collect();
-            let mut next: HashMap<u32, u32> = on.iter().copied().collect();
-            let ends: std::collections::HashSet<u32> = on.iter().map(|e| e.1).collect();
-            // Open ones start where nothing leads to; closed ones anywhere, the same each time.
-            let mut from: Vec<u32> = on.iter().map(|e| e.0).filter(|a| !ends.contains(a)).collect();
-            from.sort_unstable();
-            let mut rest: Vec<u32> = on.iter().map(|e| e.0).collect();
-            rest.sort_unstable();
-            from.extend(rest);
-            let mut all = Vec::new();
-            for a in from {
-                let mut out = vec![a];
-                while let Some(v) = out.last().and_then(|v| next.remove(v)) {
-                    out.push(v);
-                    if v == a { break }
-                }
-                if out.len() > 2 { all.push(out) }
-            }
-            all
-        };
-        let (mine, mut theirs) = (rims(self), rims(o));
+        let (mine, mut theirs) = (self.loops(s, near), o.loops(s, near));
         if mine.is_empty() || mine.len() != theirs.len() {
             return Err(if mine.is_empty() || theirs.is_empty() { "two parts of the body do not meet".into() } else { "two parts of the body meet in rims that do not match".into() });
         }

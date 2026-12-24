@@ -257,7 +257,7 @@ f = Figure("SK_Kid")
 f.human(height=1, age=5, tris=6000)
 f.done()
 f.clip("Idle", loop=True).idle(3)
-for k in (105, 120, 137):
+for k in (105, 120, 136):
     f.clip("Up%d" % k).climb("mantle", high=k * .01, start="Idle", stop="Idle")
 "#);
     let all: Vec<String> = f.clips.iter().flat_map(|c| said(&f, &c.name, &["jump:"]).into_iter().chain(errors(&f, &c.name))).collect();
