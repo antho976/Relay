@@ -31,7 +31,7 @@ const RISE: f64 = 1.25;
 const RUN: u32 = 16;
 /// Bytes a pixel of a band takes: its samples, what it wants, where it is listed, and all the cleaning works in; and a
 /// spare place for more runs of one.
-const SUM: u64 = 112;
+const SUM: u64 = 128;
 const PIXEL: u64 = SUM + 4 + 12 + 16 * 8;
 const SPARE: u64 = SUM + 4 + 24;
 
@@ -42,7 +42,7 @@ fn spares(px: u64) -> u64 {
 
 const TILE: u32 = 16;
 /// Rows round a band the cleaning looks at too, in whole tiles ([`crate::render::shoot`]).
-const MARGIN: u32 = 80;
+const MARGIN: u32 = 96;
 /// Places for patches the pool begins with, and the most it may come to have.
 const PATCHES: u32 = 1 << 18;
 const MOST_PATCHES: u32 = 1 << 24;
@@ -258,7 +258,7 @@ fn tried(card: &mut Card, job: &Job) -> Result<Done, String> {
     let mut on_card = load(card, job)?;
     let mut s = Setup {
         size: [w, h], seed: shot.seed, depth: shot.rules.depth, at: eye.at, flat: eye.flat as u32, right: eye.right, lens: eye.lens, up: eye.up, focus: eye.focus, back: eye.back, clamp: shot.rules.clamp,
-        sees: eye.half, off: eye.off, behind: shot.rules.behind, exposure: shot.exposure, samples: most, noise: shot.noise, ..on_card.setup
+        sees: eye.half, off: eye.off, behind: shot.rules.behind, exposure: shot.exposure, samples: most, noise: shot.noise, pixel: eye.pixels(w), ..on_card.setup
     };
     for (yes, bit) in [(shot.rules.caustics, on::CAUSTICS), (shot.rules.world, on::SEE_WORLD), (shot.clean, on::CLEANS)] {
         if yes {
@@ -344,7 +344,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
     let with = With { air: !job.air.is_empty(), going: !on_card.going.all.is_empty() };
     let mut needs = vec![Pipe::Paths, Pipe::Parted, Pipe::Joined, Pipe::Wanting, Pipe::Telling, Pipe::Out];
     for (yes, some) in [
-        (job.pool.is_some(), &[Pipe::Scouts, Pipe::Kept][..]), (shot.clean, &[Pipe::Resolve, Pipe::Settle, Pipe::Ready, Pipe::Over, Pipe::Spread, Pipe::Near, Pipe::Level]),
+        (job.pool.is_some(), &[Pipe::Scouts, Pipe::Kept][..]), (shot.clean, &[Pipe::Resolve, Pipe::Settle, Pipe::Ready, Pipe::Over, Pipe::Spread, Pipe::Graven, Pipe::Apart, Pipe::Near, Pipe::Level]),
         (with.air, &[Pipe::MistAround, Pipe::MistOn, Pipe::MistEye, Pipe::MistDown, Pipe::MistEven]), (with.going, &[Pipe::GoesBoxes]), (!job.motes.is_empty(), &[Pipe::Motes]), (job.relief.is_some(), &[Pipe::Relief]),
     ] {
         needs.extend(some.iter().filter(|_| yes));
@@ -443,11 +443,14 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
             run.rows(Pipe::Ready, Some(0), 0, size, 8)?;
             run.rows(Pipe::Over, Some(0), 0, size, 8)?;
             run.rows(Pipe::Spread, Some(0), 0, size, 8)?;
+            run.rows(Pipe::Graven, Some(2), 0, size, 8)?;
+            run.rows(Pipe::Apart, Some(2), 0, size, 8)?;
             for level in 0..5 {
                 let g = if level % 2 == 0 { 2 } else { 0 };
                 run.rows(Pipe::Near, Some(g), 0, size, 8)?;
                 run.rows(Pipe::Level, Some(g), 1 << level, size, 8)?;
             }
+            run.rows(Pipe::Apart, Some(0), 1, size, 8)?;
         }
         run.rows(Pipe::Out, Some(0), shot.clean as u32 | (job.glow as u32) << 1, size, 8)?;
         run.rows(Pipe::Telling, None, 0, size, TILE)?;

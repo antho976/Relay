@@ -192,6 +192,11 @@ pub fn anew(number: u8) -> Option<Vec<u8>> {
 }
 
 impl Drawn {
+    /// It and each half as large, the largest first.
+    pub fn copies(&self) -> &[Vec<[u8; 4]>] {
+        &self.copies
+    }
+
     /// What it adds at a place, in tiles, seen by a pixel `wide` metres across: how far the surface
     /// leans along the grain and across it (down), tone and roughness, all round 0.
     fn at(&self, p: [f32; 2], wide: f32) -> [f32; 4] {
@@ -251,6 +256,11 @@ impl Laid {
         px.iter().for_each(|p| (used[(p[0] & 63) as usize], used[(p[1] & 63) as usize]) = (true, true));
         ready(&(1..64).filter(|n| used[*n as usize]).collect::<Vec<u8>>());
         Some(Laid { side, px, metres, strength })
+    }
+
+    /// How many pixels a side has, and what they say.
+    pub fn parts(&self) -> (usize, &[[u8; 4]]) {
+        (self.side, &self.px)
     }
 
     pub fn bytes(&self) -> usize {
