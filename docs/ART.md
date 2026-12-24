@@ -762,11 +762,19 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights.
+  sends nothing but the camera and the lights. The processor keeps its side too: the last two figures as they were put together, and
+  the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
+- **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
+  driver; then they are read from `~/.cache/relay-art/gpu/`.
 - **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
   the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
   they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
+
+A pixel's light is the same however the work was cut, for what it adds up is added in the order of its samples; so a busy card, a
+small one and a picture in bands give the same bytes. Another card or driver may differ in the last digits, as another
+processor does. To teach it a new material, thing or volume, begin at the head of `src/render/gpu/mod.rs`. Until that is done
+relay-art does not compile with a new field of a material, a light or the air: `named` in `gpu/load.rs` asks what to do with it.
 
 ## Atmosphere
 

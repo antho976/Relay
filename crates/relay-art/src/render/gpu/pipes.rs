@@ -40,6 +40,8 @@ impl Of {
 pub(super) enum Pipe {
     Paths,
     Scouts,
+    Parted,
+    Joined,
     Kept,
     Wanting,
     Telling,
@@ -68,8 +70,8 @@ pub(super) struct With {
     pub going: bool,
 }
 
-const ALL: [(Pipe, Of, &str); 21] = [
-    (Pipe::Paths, Of::Paths, "paths"), (Pipe::Scouts, Of::Paths, "scouting"), (Pipe::Kept, Of::Paths, "kept"), (Pipe::Wanting, Of::Tiles, "wanting"), (Pipe::Telling, Of::Tiles, "telling"),
+const ALL: [(Pipe, Of, &str); 23] = [
+    (Pipe::Paths, Of::Paths, "paths"), (Pipe::Scouts, Of::Paths, "scouting"), (Pipe::Parted, Of::Paths, "parted"), (Pipe::Joined, Of::Paths, "joined"), (Pipe::Kept, Of::Paths, "kept"), (Pipe::Wanting, Of::Tiles, "wanting"), (Pipe::Telling, Of::Tiles, "telling"),
     (Pipe::Resolve, Of::Clean, "resolve"), (Pipe::Settle, Of::Clean, "settle"), (Pipe::Ready, Of::Clean, "ready"), (Pipe::Over, Of::Clean, "over"),
     (Pipe::Spread, Of::Clean, "spread"), (Pipe::Near, Of::Clean, "near"), (Pipe::Level, Of::Clean, "level"), (Pipe::Out, Of::Clean, "given"),
     (Pipe::MistAround, Of::Before, "mist_around"), (Pipe::MistOn, Of::Before, "mist_on"), (Pipe::MistEye, Of::Before, "mist_eye"), (Pipe::MistDown, Of::Before, "mist_down"), (Pipe::MistEven, Of::Before, "mist_even"), (Pipe::GoesBoxes, Of::Before, "goes_boxes"),
@@ -173,7 +175,7 @@ impl Pipes {
         match pipe {
             Pipe::Relief | Pipe::GoesBoxes => With { air: false, ..with },
             Pipe::MistDown => With { going: false, ..with },
-            _ if matches!(pipe.of().1, Of::Paths | Of::Before) && pipe != Pipe::Kept && pipe != Pipe::MistEven => with,
+            _ if matches!(pipe.of().1, Of::Paths | Of::Before) && !matches!(pipe, Pipe::Kept | Pipe::Parted | Pipe::Joined | Pipe::MistEven) => with,
             _ => With::default(),
         }
     }
