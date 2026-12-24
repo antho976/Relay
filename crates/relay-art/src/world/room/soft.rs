@@ -62,10 +62,22 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
     // A bed with sides holds its covers in; one without lets them hang.
     let hangs = if p.kind == "bunk" { 0.10 } else { match p.style.as_str() { "modern" => 0.34, "worn" => 0.30, "medieval" => 0.22, _ => 0.02 } };
     let mess = match p.style.as_str() { "worn" => 1.9, "scifi" => 0.25, "medieval" => 1.2, _ => 0.8 };
-    let on = vec![bed(lo[2], hi[2] + 0.012, 0.01)];
+    let mut on = vec![bed(lo[2], hi[2] + 0.012, 0.01)];
+    // What stands beside the mattress holds them too.
+    let [w0, d0, _] = p.size;
+    let rail = |w: f64, d: f64, z0: f64, z1: f64| Shape::Solid(Box::new(Solid::Moved { of: Shape::Box { size: [w, d, z1 - z0], bev: 0.006, seg: 2 }, xf: Xf::translate([0., 0., (z0 + z1) / 2.]) }));
+    match (p.kind.as_str(), p.style.as_str()) {
+        ("bunk" | "pallet", _) => {}
+        (_, "medieval") => on.push(rail(w0 - 0.036, d0 - 0.18, 0.24, 0.424)),
+        (_, "modern") => on.push(rail(w0 + 0.004, d0 - 0.05, 0.165, 0.297)),
+        (_, "worn") => on.push(rail(w0 - 0.050, d0 - 0.06, 0.33, 0.376)),
+        _ => return Vec::new(),
+    }
     let long = l * if p.style == "worn" { 0.62 } else { 0.74 };
+    // A board at the foot stops them there.
+    let foot = match p.style.as_str() { _ if p.kind == "bunk" || p.kind == "pallet" => 0., "medieval" => 0.045, "worn" => 0.030, _ => -hangs * 0.6 };
     let main = if p.style == "medieval" { "wool" } else { "cotton" };
-    v.push(("Blanket", make(main, w + 2. * hangs, long + hangs * 0.6, lo[1] + (long - hangs * 0.6) / 2., top + 0.03, on.clone(), mess, 3, if p.style == "worn" { 7. } else { 0.8 }, 0.007, 0.030)));
+    v.push(("Blanket", make(main, w + 2. * hangs, long - foot, lo[1] + (long + foot) / 2., top + 0.03, on.clone(), mess, 3, if p.style == "worn" { 7. } else { 0.8 }, 0.007, 0.030)));
     v
 }
 
@@ -74,7 +86,7 @@ pub fn bed(s: &mut Shop, p: &Piece) {
     let (x, y) = (w / 2., d / 2.);
     let [lo, hi] = mattress(p);
     let c = Pad { r: 0.045, crown: 0.012, bulge: 0.012, folds: match p.style.as_str() { "medieval" => 0.012, "worn" => 0.008, _ => 0.002 }, sag: match p.style.as_str() { "medieval" | "worn" => 0.022, _ => 0.004 }, pipe: Some(if p.style == "scifi" { "Cloth" } else { "Linen" }), ..Pad::default() };
-    let pillow = |s: &mut Shop, cx: f64, z: f64, w: f64, t: f64| { let tip = s.w.d.from(-4., 4.); s.on(turned([cx, hi[1] - 0.24, z + 0.062], [9., 0., tip]), |s| s.pad("Linen", [-w / 2., -0.20, -0.070], [w / 2., 0.20, 0.070], &Pad { r: 0.066, crown: 0.045 * t, bulge: -0.022, folds: 0.011, sag: 0.018, ..Pad::default() })) };
+    let pillow = |s: &mut Shop, cx: f64, z: f64, w: f64, t: f64| { let tip = s.w.d.from(-5., 5.); s.on(turned([cx, hi[1] - 0.235, z + 0.060 * t], [10., 0., tip]), |s| s.pillow("Linen", w / 2., 0.215, 0.165 * t)) };
     match (p.kind.as_str(), p.style.as_str()) {
         ("pallet", _) => {
             for k in 0..9 { let v = -y + d * (k as f64 + 0.5) / 9.; let off = s.w.d.from(-0.01, 0.01); s.board("Wood", [-x + off, v - 0.045, 0.120], [x + off, v + 0.045, 0.142]) }
@@ -164,6 +176,13 @@ pub fn bed(s: &mut Shop, p: &Piece) {
             for sx in [-1., 1.] { let o: Vec<[f64; 2]> = vec![[-y * 0.55, 0.34], [y - 0.12, 0.34], [y - 0.12, 0.60], [y - 0.22, 0.63], [-y * 0.30, 0.52]]; s.on(turned([sx * (x - 0.045) - 0.03, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.06, 0.010, 0.010)); s.soft_box("Glow", [sx * x - 0.003, -y * 0.45, 0.245], [sx * x + 0.003, y * 0.60, 0.253], 0., 0.) }
             s.plate("Dark", &cut8(w - 0.14, d - 0.18, 0.09), 0.355, 0.366, 0., 0.);
             s.pad("Cloth", lo, hi, &c);
+            // Quilted in channels, not laid loose.
+            if p.fill > 0. {
+                let n = 9;
+                let long = (hi[1] - lo[1]) * 0.70;
+                for k in 0..n { let (a, b) = (lo[1] + 0.02 + long * k as f64 / n as f64, lo[1] + 0.02 + long * (k + 1) as f64 / n as f64); s.pad("Blanket", [lo[0] - 0.012, a - 0.004, hi[2] - 0.055], [hi[0] + 0.012, b + 0.004, hi[2] + 0.040], &Pad { r: 0.036, crown: 0.012, bulge: 0.004, folds: 0.007, ..Pad::default() }) }
+                s.pad("Linen", [lo[0] - 0.014, lo[1] + long + 0.010, hi[2] - 0.050], [hi[0] + 0.014, lo[1] + long + 0.17, hi[2] + 0.047], &Pad { r: 0.030, crown: 0.006, bulge: 0.003, folds: 0.006, ..Pad::default() });
+            }
         }
     }
     if !matches!(p.kind.as_str(), "bunk" | "pallet") {

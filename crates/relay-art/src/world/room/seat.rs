@@ -317,7 +317,7 @@ fn sofa_modern(s: &mut Shop, p: &Piece) {
     if n > 1 {
         // Two small ones thrown on it.
         for (x, turn, mat) in [(x0 + 0.20, 14., "Accent"), (x1 - 0.21, -20., "Leather")] {
-            s.on(turned([x, d / 2. - 0.40, base + 0.285 + 0.215], [90. - 27., 0., turn]), |s| s.pad(mat, [-0.215, -0.205, -0.062], [0.215, 0.205, 0.062], &Pad { r: 0.055, crown: 0.045, bulge: -0.018, folds: 0.008, ..Pad::default() }));
+            s.on(turned([x, d / 2. - 0.40, base + 0.285 + 0.215], [90. - 27., 0., turn]), |s| s.pillow(mat, 0.225, 0.215, 0.175));
         }
     }
 }

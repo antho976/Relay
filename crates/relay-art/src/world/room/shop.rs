@@ -583,6 +583,54 @@ impl Shop {
         });
     }
 
+    /// A pillow that lies with its middle at its origin: two sheets sewn along an edge, full in the middle, its corners
+    /// drawn out, a hollow where a head was. `a` and `b` are half its sides, `t` how high it stands.
+    pub fn pillow(&mut self, mat: &'static str, a: f64, b: f64, t: f64) {
+        let n = (30usize >> self.w.level.min(3)).max(6);
+        let seed = (self.w.cut.next() * 1e6) as u32;
+        let hollow = [self.w.d.from(-0.18, 0.18) * a, self.w.d.from(-0.2, 0.1) * b];
+        let small = |x: f64, y: f64, z: f64, s: u32| (f64::from(noise::smooth([x as f32, y as f32, z as f32], seed ^ s, [0; 3])) - 0.5) * 2.;
+        let place = |u: f64, v: f64, side: f64| -> D3 {
+            let x = a * u * (1. - 0.085 * (1. - v * v) * u.abs()) * (1. + 0.03 * v * v * u.abs());
+            let y = b * v * (1. - 0.105 * (1. - u * u) * v.abs()) * (1. + 0.04 * u * u * v.abs());
+            let full = ((1. - u.abs().powf(2.4)).max(0.) * (1. - v.abs().powf(2.4)).max(0.)).powf(0.46);
+            let seam = -0.30 * t * u.abs().max(v.abs()).powi(4) - 0.10 * t * (u * v).abs().powi(3);
+            let (ex, ey) = (a * (1. - u.abs()), b * (1. - v.abs()));
+            let e = ex.min(ey);
+            let hold = 1. - (-e / 0.022).exp();
+            // Gathers run in from the seam, and creases out of the corners.
+            let gather = small(x * 30. + 5. * small(x * 6., y * 6., 0.7, 5), y * 5., 0.2, 1) * (-ey / 0.075).exp() + small(x * 5., y * 30. + 5. * small(x * 6., y * 6., 1.7, 6), 3.2, 2) * (-ex / 0.075).exp();
+            let turn = ey.atan2(ex);
+            let far = ex.hypot(ey);
+            let ray = small(turn * 5., far * 5., u.signum() * 3. + v.signum() + 7.5, 3) * (-far / 0.16).exp();
+            let broad = small(x * 6.5, y * 6.5, side * 2., 4);
+            let creased = hold * (0.0065 * gather + 0.012 * ray + 0.007 * broad);
+            let d = ((x - hollow[0]) / (0.42 * a)).powi(2) + ((y - hollow[1]) / (0.50 * b)).powi(2);
+            let z = if side > 0. { t * 0.62 * full * (1. - 0.24 * (-d).exp()) + creased } else { -t * 0.38 * full + creased * 0.5 };
+            [x, y, seam + z]
+        };
+        let run = |i: usize| { let s = 2. * i as f64 / n as f64 - 1.; (s * FRAC_PI_2).sin() * 0.72 + s * 0.28 };
+        self.skin(mat, |k, x| {
+            k.soft = true;
+            for side in [1., -1.] {
+                let id: Vec<(u32, [f32; 2])> = (0..=n).flat_map(|j| (0..=n).map(move |i| (i, j))).map(|(i, j)| { let (u, v) = (run(i), run(j)); (k.point(x(place(u, v, side))), [(a * u + (side + 1.) * a * 1.1) as f32, (b * v) as f32]) }).collect();
+                let w = n + 1;
+                for j in 0..n { for i in 0..n {
+                    let c = [j * w + i, j * w + i + 1, (j + 1) * w + i + 1, (j + 1) * w + i].map(|i| id[i]);
+                    let c = if side > 0. { c } else { [c[0], c[3], c[2], c[1]] };
+                    k.quad(c.map(|c| c.0), c.map(|c| c.1));
+                } }
+            }
+            k.soft = false;
+        });
+        if self.w.level < 2 {
+            let m = 4 * n;
+            let ring: Vec<D3> = (0..m).map(|i| { let (e, s) = (i / n, run(i % n)); let (u, v) = match e { 0 => (s, -1.), 1 => (1., s), 2 => (-s, 1.), _ => (-1., -s) }; place(u, v, 1.) }).collect();
+            let ring = even(&ring, m, true);
+            self.hoop(mat, &ring, 0.0036, 6);
+        }
+    }
+
     /// Books that stand on a shelf from `x0` to `x1`, their backs to -y at `y`, no taller than `most`.
     #[allow(clippy::too_many_arguments)]
     pub fn books(&mut self, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, full: f64) {

@@ -112,7 +112,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             m
         }),
         "Blanket" => {
-            let c = match style { "medieval" => "#4a3a26", "modern" => "#9a5f3c", "worn" => "#5a5f6b", _ => "#b8bcc0" };
+            let c = match style { "medieval" => "#4a3a26", "modern" => "#9a5f3c", "worn" => "#5a5f6b", _ => "#5b6a78" };
             let mut m = made("cloth", &Look { color: weave(c), weave: if style == "modern" { "knit" } else { "twill" }.into(), scale: if style == "medieval" { 1.6 } else { 1. }, ..look(0.1, 0.2, 0.2) })?;
             if style == "worn" || style == "medieval" {
                 // Bands woven in near its ends.
@@ -177,7 +177,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Broth" => made("ceramic", &Look { color: Some(h("#5a3a1a")), rough: Some(0.12), ..look(0., 0., 0.) }),
         "Wick" => made("cloth", &Look { color: Some(h("#120e0c")), ..look(0., 0., 0.) }),
         "Fringe" => made("rope", &Look { color: Some(h("#b7a685")), scale: 0.5, ..look(0., if style == "worn" { 0.5 } else { 0.2 }, 0.2) }),
-        "Screen" => Some(screen(l)),
+        "Screen" => Some(if matches!(l.kind.as_str(), "dining" | "round" | "coffee") { map(l) } else { screen(l) }),
         "Crust" => made("clay", &Look { color: Some(h("#9a6230")), rough: Some(0.8), ..look(0.6, 0.2, 0.4) }).map(|mut m| { m.layers.push(Layer { color: one(h("#d2a566")), mask: Some(cloud(0.05, 0.6, 4).step(0.5, 0.75) * 0.7), ..Default::default() }); m }),
         "Print" => made("cloth", &Look { color: Some(h("#d9d2c0")), rough: Some(0.9), scale: 0.3, ..look(0., 0.1, 0.1) }).map(|mut m| {
             // Lines of writing, too small to read, with a margin.
@@ -363,6 +363,32 @@ fn screen(l: &Looks) -> Mat {
         Layer { glow: one(c.map(|v| (v * 1.1).min(1.))), mask: Some(show.clone()), ..Default::default() },
         // One field in a colour that warns.
         Layer { glow: one([1., 0.46, 0.12]), mask: Some(show * is(0.36, 0.45)), ..Default::default() },
+    ] }
+}
+
+/// A map on dark glass: lines of height, a grid, rings round the middle, a route and what is marked.
+fn map(l: &Looks) -> Mat {
+    let c = l.glow.unwrap_or([0.30, 0.82, 1.]);
+    let (x, y) = (Field::Axis(0), Field::Axis(1));
+    let flat = |size: f64, octaves: u32, seed: u32| Field::Noise(Pattern { stretch: [1., 1., 400.], octaves, rough: 0.55, warp: 0.25, ..pat(Kind::Fbm, size, seed + l.seed) });
+    let land = flat(0.62, 5, 401);
+    let near = |f: Field, w: f64| f.curve(&[[-w * 1.5, 0.], [-w, 1.], [w, 1.], [w * 1.5, 0.]]);
+    let heights = |from: f64, by: f64, n: usize, w: f64| (0..n).map(|k| near(land.clone() + Field::Num(-from - by * k as f64), w)).reduce(|a, b| a.max(b)).unwrap_or(Field::Num(0.));
+    let grid = |p: f64, lo: f64| { let g = |f: Field| Field::Wave { of: Box::new(f), period: p }.step(lo, lo + (1. - lo) * 0.5); g(x.clone()).max(g(y.clone())) };
+    let ball = |at: [f64; 2], r: f64| Field::Ball { at: [at[0], at[1], 0.], r: [r, r, 99.] };
+    let ring = |at: [f64; 2], r: f64, w: f64| near(ball(at, r) + Field::Num(-1.), w / r);
+    let [a, b] = l.half;
+    let route = near(y.clone() + x.clone() * -0.22 + (Field::Noise(Pattern { stretch: [1., 400., 400.], octaves: 2, ..pat(Kind::Fbm, 0.42, 411) }) + Field::Num(-0.5)) * 0.34, 0.0030) * Field::Wave { of: Box::new(x.clone()), period: 0.030 }.step(0.30, 0.40);
+    let seas = land.clone().step(0.44, 0.43);
+    let marks = [[-0.46, 0.22], [0.38, -0.30], [0.58, 0.36]].map(|[u, v]| [u * a, v * b]);
+    let marked = marks.iter().map(|m| ring(*m, 0.022, 0.0022).max(ball(*m, 0.0075).step(1., 0.9))).reduce(|a, b| a.max(b)).unwrap_or(Field::Num(0.));
+    Mat { layers: vec![
+        Layer { color: one([0.006, 0.010, 0.014]), rough: Some(cloud(0.09, 0.6, 3) * 0.08 + Field::Num(0.10)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+        Layer { glow: Some(Paint::Ramp(land.clone().curve(&[[0.40, 0.], [0.75, 1.]]), vec![c.map(|v| v * 0.02), c.map(|v| v * 0.05), c.map(|v| v * 0.12), c.map(|v| v * 0.24)])), mask: Some(Field::Num(1.)), ..Default::default() },
+        Layer { glow: one(c.map(|v| v * 0.16)), mask: Some(grid(0.10, 0.9985).max(seas * grid(0.02, 0.985) * 0.5)), ..Default::default() },
+        Layer { glow: one(c.map(|v| v * 0.42)), mask: Some(heights(0.44, 0.022, 14, 0.0011)), ..Default::default() },
+        Layer { glow: one(c.map(|v| (v * 0.95).min(1.))), mask: Some(heights(0.44, 0.088, 4, 0.0022).max(ring([0., 0.], 0.16, 0.0014)).max(ring([0., 0.], 0.30, 0.0014)).max(ring([0., 0.], 0.31, 0.0008))), ..Default::default() },
+        Layer { glow: one([1., 0.46, 0.12]), mask: Some(route.max(marked)), ..Default::default() },
     ] }
 }
 
