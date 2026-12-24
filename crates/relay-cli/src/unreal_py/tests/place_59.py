@@ -288,4 +288,7 @@ def shaped(e):
         return "picture"
     if name in ("DDX", "DDY"):
         return shaped(e.fed[""])
+    if name == "Multiply":
+        # As wide as the wider of the two.
+        return max(shaped(x) for x in e.fed.values())
     return {"ScalarParameter": 1, "Time": 1, "ComponentMask": 1, "Constant": 1, "TextureCoordinate": 2}.get(name, 3)
