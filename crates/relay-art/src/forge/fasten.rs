@@ -78,6 +78,43 @@ fn faces(m: &Mesh, ways: &[V3]) -> Vec<Face> {
     }).collect()
 }
 
+/// A triangle halved until no side of it is longer than `fine`: the middle of each piece, and its area.
+fn bits(t: [V3; 3], fine: f32, out: &mut Vec<(V3, f32)>) {
+    let mut todo = vec![t];
+    while let Some(t) = todo.pop() {
+        let long = (0..3).max_by(|x, y| len(sub(t[(x + 1) % 3], t[*x])).total_cmp(&len(sub(t[(y + 1) % 3], t[*y])))).unwrap_or(0);
+        let (p, q, c) = (t[long], t[(long + 1) % 3], t[(long + 2) % 3]);
+        if len(sub(q, p)) <= fine { out.push((mul(add(add(p, q), c), 1. / 3.), len(cross(sub(q, p), sub(c, p))) / 2.)); continue }
+        let m = lerp(p, q, 0.5);
+        todo.extend([[p, m, c], [m, q, c]]);
+    }
+}
+
+/// Places gathered with those next to them: a lath over three others lies on them in three.
+fn gathered(l: &[(V3, f32)], by: f32) -> Vec<Vec<(V3, f32)>> {
+    let key = |p: V3| p.map(|x| (x / by).floor() as i32);
+    let mut cells: BTreeMap<[i32; 3], Vec<usize>> = BTreeMap::new();
+    for (i, p) in l.iter().enumerate() { cells.entry(key(p.0)).or_default().push(i) }
+    let mut used = vec![false; l.len()];
+    let mut out = Vec::new();
+    for first in 0..l.len() {
+        if used[first] { continue }
+        used[first] = true;
+        let (mut todo, mut one) = (vec![first], Vec::new());
+        while let Some(i) = todo.pop() {
+            one.push(l[i]);
+            let k = key(l[i].0);
+            for (x, y, z) in (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| (x, y, z)))) {
+                for j in cells.get(&[k[0] + x, k[1] + y, k[2] + z]).into_iter().flatten() {
+                    if !used[*j] && len(sub(l[*j].0, l[i].0)) <= by { used[*j] = true; todo.push(*j) }
+                }
+            }
+        }
+        out.push(one);
+    }
+    out
+}
+
 /// How far apart two parts are where they are nearest, or no more than GAP: 0.3 mm near. By their faces, not their
 /// corners: a post through a wall and two laths across each other have no corner near the other.
 fn apart(a: &Part, b: &Part) -> f32 {
@@ -122,15 +159,21 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     if near > GAP { return Err(format!("fasten(): the first part does not lie on the second: they are {:.1} mm apart where they are nearest", near * 1000.)) }
     if f.kind == "weld" { return weld(f, &a, &b, size) }
     // ---- the faces of the first that lie on the second
+    let line = f.kind == "stitches";
     let mut held: Vec<(Face, f32)> = Vec::new();
+    // Where a face lies on it only here and there, those places.
+    let mut some: Vec<Vec<(V3, f32)>> = Vec::new();
+    let all: f32 = a.tris.iter().map(|[p, q, r]| len(cross(sub(*q, *p), sub(*r, *p))) / 2.).sum();
+    let fine = (size / 40.).max((all / 6000.).sqrt());
     for f in faces(&ma, &a.ways) {
-        let (mut sum, mut thick) = (0f32, Vec::new());
+        let (mut sum, mut thick, mut lies) = (0f32, Vec::new(), Vec::new());
         for i in &f.tris {
-            let [p, q, r] = a.tris[*i];
-            let area = len(cross(sub(q, p), sub(r, p))) / 2.;
-            if let Some(t) = seat(&a, &b, mul(add(add(p, q), r), 1. / 3.), a.ways[*i], size * 0.5) { sum += area; thick.push((t, area)) }
+            let mut l = Vec::new();
+            bits(a.tris[*i], fine, &mut l);
+            for (p, area) in l { if let Some(t) = seat(&a, &b, p, a.ways[*i], size * 0.5) { sum += area; thick.push((t, area)); lies.push((p, area)) } }
         }
-        if sum < f.area * 0.12 { continue }
+        if sum < f.area * if line { 0.12 } else { 0.01 } { continue }
+        some.push(if line || sum > f.area * 0.5 { Vec::new() } else { lies });
         thick.sort_by(|x, y| x.0.total_cmp(&y.0));
         let half = thick.iter().map(|t| t.1).sum::<f32>() / 2.;
         let mut far = 0.;
@@ -138,15 +181,18 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
         held.push((f, t));
     }
     let most = held.iter().map(|h| h.0.area).fold(0f32, f32::max);
-    held.retain(|h| h.0.area > most * 0.04);
+    let keep: Vec<bool> = held.iter().map(|h| h.0.area > most * 0.04).collect();
+    let mut k = keep.iter();
+    held.retain(|_| *k.next().unwrap_or(&false));
+    let mut k = keep.iter();
+    some.retain(|_| *k.next().unwrap_or(&false));
     if held.is_empty() {
         return Err("fasten(): no face of the first part lies on the second with its other side free: the first is what is laid on (a band, a hinge, a plate), the second what it is held to".into());
     }
     let thin = held.iter().map(|h| h.1).fold(f32::MAX, f32::min);
     // ---- how large, how far in, how far apart
     let wide = held.iter().map(|(f, _)| { let round: f32 = f.loops.iter().map(|l| (0..l.len()).map(|i| len(sub(l[(i + 1) % l.len()], l[i]))).sum::<f32>()).sum(); 2. * f.area / round.max(1e-6) }).fold(0f32, f32::max);
-    let line = f.kind == "stitches";
-    let r = if f.r > 0. { f.r as f32 } else if line { 0.0005 } else { (thin * 1.5).clamp(0.0016, 0.012).min(wide * 0.22) };
+    let r = if f.r > 0. { f.r as f32 } else if line { 0.0005 } else { (thin * 1.5).clamp(0.0016, if matches!(f.kind.as_str(), "nails" | "screws") { 0.0055 } else { 0.012 }).min(wide * 0.22) };
     let inset = if f.inset > 0. { f.inset as f32 } else if line { (wide * 0.12).clamp(0.0018, 0.006) } else { (r * 2.6).max(wide * 0.16) };
     let every = if f.every > 0. { f.every as f32 } else if line { 0.0042 } else { (r * 15.).max(wide * 0.7) };
     let mut out = Skin::default();
@@ -164,10 +210,38 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     }
     let long: f32 = held.iter().flat_map(|h| &h.0.loops).map(|l| (0..l.len()).map(|i| len(sub(l[(i + 1) % l.len()], l[i]))).sum::<f32>()).sum();
     if long / every > 4000. { return Err(format!("fasten(): one every {every} m is {} of them; at most 4000: a larger every=", (long / every) as usize)) }
-    for (face, _) in &held {
+    // It must hold: the second right under it, all round its shank.
+    let holds = |p: V3, n: V3, x: V3, y: V3| [[0f32, 0.], [0.6, 0.], [-0.6, 0.], [0., 0.6], [0., -0.6]].iter().all(|[u, v]| seat(&a, &b, add(p, add(mul(x, u * r), mul(y, v * r))), n, size * 0.5).is_some());
+    for ((face, _), some) in held.iter().zip(&some) {
         let own: Vec<[V3; 3]> = face.tris.iter().map(|i| a.tris[*i]).collect();
         let ways: Vec<V3> = face.tris.iter().map(|i| a.ways[*i]).collect();
         let tree = Bvh::new(own);
+        if !some.is_empty() {
+            // Across another: one in the middle of each place where they meet, two from corner to corner where there is room.
+            for l in gathered(some, fine * 1.7) {
+                let whole: f32 = l.iter().map(|p| p.1).sum();
+                let mid = mul(l.iter().fold([0.; 3], |s, p| add(s, mul(p.0, p.1))), 1. / whole);
+                let Some((c, n)) = on(&tree, &ways, mid, size) else { continue };
+                let (x, y) = (side(n), cross(n, side(n)));
+                let (mut xx, mut xy, mut yy) = (0f32, 0f32, 0f32);
+                for (p, w) in &l { let d = sub(*p, c); let (u, v) = (dot(d, x), dot(d, y)); xx += u * u * w; xy += u * v * w; yy += v * v * w }
+                let turn = if (xx - yy).abs() + xy.abs() < 0.02 * (xx + yy) { 0. } else { 0.5 * (2. * xy).atan2(xx - yy) };
+                let (s, k) = turn.sin_cos();
+                let (x, y) = (add(mul(x, k), mul(y, s)), sub(mul(y, k), mul(x, s)));
+                // Half as long and half as wide as a rectangle that lies so.
+                let half = |w: V3| (3. * l.iter().map(|(p, a)| dot(sub(*p, c), w).powi(2) * a).sum::<f32>() / whole).sqrt();
+                let (h, w) = (half(x), half(y));
+                let many = if h < r * 5. { 1 } else { ((2. * h / every).ceil() as usize).max(2) };
+                for i in 0..many {
+                    let (u, v) = if many == 1 { (0., 0.) } else { (h * (1.1 * i as f32 / (many - 1) as f32 - 0.55), if w > r * 3. { w * if i % 2 == 0 { -0.45 } else { 0.45 } } else { 0. }) };
+                    let Some((p, n)) = on(&tree, &ways, add(c, add(mul(x, u), mul(y, v))), 0.02) else { continue };
+                    if put.iter().any(|q| len(sub(*q, p)) < r * 2.6) || !holds(p, n, x, y) { continue }
+                    fit::head(&mut out, p, n, turned(put.len(), x, n), r, kind);
+                    put.push(p);
+                }
+            }
+            continue;
+        }
         let sides: Vec<[V3; 3]> = face.loops.iter().flat_map(|l| (0..l.len()).map(move |i| { let q = l[(i + 1) % l.len()]; [l[i], q, q] })).collect();
         let edge = |p: V3| -> f32 { sides.iter().map(|s| len(sub(p, closest_on_tri(p, s)))).fold(f32::MAX, f32::min) };
         for l in &face.loops {
@@ -240,9 +314,8 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
             for (i, _) in want {
                 let Some((p, n)) = on(&tree, &ways, inner(i), 0.02) else { continue };
                 if put.iter().any(|q| len(sub(*q, p)) < (every * 0.45).max(r * 2.6)) { continue }
-                // It must hold: the second right under it, all round its shank.
                 let x = unit(cross(n, pts[i].1));
-                if ![[0f32, 0.], [0.6, 0.], [-0.6, 0.], [0., 0.6], [0., -0.6]].iter().all(|[u, v]| seat(&a, &b, add(p, add(mul(x, u * r), mul(pts[i].1, v * r))), n, size * 0.5).is_some()) { continue }
+                if !holds(p, n, x, pts[i].1) { continue }
                 fit::head(&mut out, p, n, turned(put.len(), x, n), r, kind);
                 put.push(p);
             }

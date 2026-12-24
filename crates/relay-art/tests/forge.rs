@@ -107,6 +107,11 @@ fn what_is_fastened_has_a_head_in_every_corner_and_the_rest_between() {
     let m = thing("wall = solid.box((.4, .02, .4))\npost = solid.cyl(.04, .2, seg=48).move(rot=(90, 0, 0), at=(0, -.10, 0))\na.add(wall, 'Steel')\na.add(post, 'Steel')\na.add(forge.fasten(post, wall, 'weld'), 'Weld')");
     let seam = points(&m, 1);
     assert!(!seam.is_empty() && seam.iter().all(|q| (len([q[0], 0., q[2]]) - 0.04).abs() < 0.01 && q[1] < -0.004 && q[1] > -0.02), "a weld goes round the foot");
+    // A lath over two others is nailed where it crosses them, and nowhere between.
+    let m = thing("rails = solid.box((.05, .02, .6), at=(-.2, 0, 0)).join(solid.box((.05, .02, .6), at=(.2, 0, 0)))\nlath = solid.box((.6, .02, .05), at=(0, -.02, 0))\na.add(rails, 'Wood')\na.add(lath, 'Wood')\na.add(forge.fasten(lath, rails, 'nails'), 'Iron')");
+    let nails = points(&m, 1);
+    assert!(!nails.is_empty() && nails.iter().all(|q| (q[0].abs() - 0.2).abs() < 0.03 && q[2].abs() < 0.03), "{} points of nails", nails.len());
+    assert!(nails.iter().any(|q| q[0] > 0.) && nails.iter().any(|q| q[0] < 0.), "on both");
 }
 
 #[test]

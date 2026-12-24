@@ -182,8 +182,8 @@ impl Stowed {
                 let own = d.wrist(k, to_it, fore, [8., 0., 14.]);
                 let q = if u < UP { slerp(slerp(of(from.r), own, ease(u / UP / 0.6)), of(hangs), ease((u / UP - 0.25) / 0.75)) } else if u < OFF { slerp(of(hangs), of(last.r), ease((u - UP) / (ON - UP))) }
                 else if u < CLEAR { slerp(of(last.r), own, ease((u - OFF) / (CLEAR - OFF))) } else { slerp(own, of(to.r), ease((u - CLEAR) / (1. - CLEAR))) };
-                // While it hangs behind and lies on the back it is where it has to be.
-                match head { Some((v, room)) if !(UP..OFF).contains(&u) => self.past(q, v, room, turn(chest, [m * 0.5, 0., 1.])), _ => q }
+                // Up there it hangs behind, as it has to; and from the back the hand comes with nothing in it.
+                match head { Some((v, room)) if u < UP => slerp(q, self.past(q, v, room, turn(chest, [m * 0.5, 0., 1.])), ease((UP - u) / (0.3 * UP))), _ => q }
             });
             let gone = ease((u - ON) / (OFF - ON));
             // Where the hand does not quite get it there, it is slid the rest.

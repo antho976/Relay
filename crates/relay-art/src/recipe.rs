@@ -886,6 +886,8 @@ pub struct PlateRecipe {
     pub cusp: f64,
     /// A fan of plate at the side that looks away from the body: how much taller, how much farther round, how far out.
     pub wing: [f64; 3],
+    /// Out at its upper and its lower end as a ball is, metres: what slides under a cop round a joint keeps close to it.
+    pub dome: [f64; 2],
     /// It hangs from its upper edge, each lame from the one above, and gives way to the leg under it.
     pub hang: bool,
     /// A helmet's plate is drawn as a helmet, not round a line: its kind, which plate of it, and how far it is open, degrees.
