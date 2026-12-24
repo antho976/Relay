@@ -30,6 +30,7 @@ pub mod recipe;
 pub mod render;
 pub mod review;
 pub mod rig;
+mod round;
 pub mod sculpt;
 pub mod service;
 pub mod shelf;

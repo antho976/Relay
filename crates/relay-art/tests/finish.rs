@@ -68,3 +68,62 @@ fn glb_is_byte_identical_and_reads_back() {
         assert_eq!(mesh.faces(), f.mesh.faces() + extra);
     }
 }
+
+/// How far the normals of a turned side are from round, in degrees: the worst of them.
+fn off_round(solid: &str, r: f32) -> f32 {
+    let one = eval("t.star", &format!("a = Asset('SM_T')\na.add({solid}, 'A')\na.done()\n")).unwrap();
+    let f = build_asset(&one.assets[0]);
+    let (m, n) = (&f.mesh, f.mesh.v3s("normal").unwrap());
+    let mut worst = 0f32;
+    let mut seen = 0;
+    for t in 0..m.faces() {
+        let (p, area) = (m.face_verts(t).iter().map(|v| m.positions[*v as usize]).collect::<Vec<_>>(), m.face_normal_raw(t));
+        let up = m.face_normal(t)[2].abs();
+        if area.iter().map(|x| x * x).sum::<f32>().sqrt() < 1e-9 || up > 0.02 || p.iter().any(|p| (p[0].hypot(p[1]) - r).abs() > r * 0.03) { continue }
+        seen += 1;
+        for (k, p) in p.iter().enumerate() {
+            let (n, d) = (n[t * 3 + k], p[0].hypot(p[1]));
+            worst = worst.max(((n[0] * p[0] + n[1] * p[1]) / d).clamp(-1., 1.).acos().to_degrees());
+        }
+    }
+    assert!(seen > 30, "{solid}: {seen} triangles of its side");
+    worst
+}
+
+#[test]
+fn a_cut_leaves_a_round_side_round() {
+    // 32 sides turn 11.25 degrees each: a point lit as its one flat side is up to 5.6 off.
+    for (what, solid, most) in [
+        ("never cut", "solid.cyl(.0115, .012, seg=32)", 0.5),
+        ("bevelled", "solid.cyl(.0115, .012, seg=32).bevel(.0012)", 2.6),
+        ("joined and bevelled", "solid.cyl(.0115, .012, seg=32).join(solid.cyl(.0145, .007, at=(0, 0, .008), seg=20)).bevel(.0012)", 2.6),
+        ("holed", "solid.cyl(.05, .06, seg=32).cut(solid.cyl(.008, .2, rot=(90, 0, 0), seg=24))", 1.5),
+    ] {
+        let off = off_round(solid, if what == "holed" { 0.05 } else { 0.0115 });
+        assert!(off < most, "{what}: {off} degrees");
+    }
+}
+
+#[test]
+fn a_flat_wall_with_one_slope_stays_flat() {
+    let one = eval("t.star", "a = Asset('SM_T')\na.add(solid.sheet([(0, 0), (1, 0), (1, .8), (.8, 1), (0, 1)], [], 1).cut(solid.cyl(.1, 4, at=(.5, .5, .5), rot=(0, 90, 0), seg=24)), 'A')\na.done()\n").unwrap();
+    let f = build_asset(&one.assets[0]);
+    let n = f.mesh.v3s("normal").unwrap();
+    let mut rim = 0;
+    for t in 0..f.mesh.faces() {
+        if f.mesh.face_normal(t)[0] < 0.999 { continue }
+        for (k, v) in f.mesh.face_verts(t).iter().enumerate() {
+            let p = f.mesh.positions[*v as usize];
+            if p[1] > 0.05 && p[1] < 0.75 { rim += 1; assert!(n[t * 3 + k][0] > 0.9999, "{p:?} {:?}", n[t * 3 + k]) }
+        }
+    }
+    assert!(rim > 20, "{rim} points round the hole");
+}
+
+#[test]
+fn every_corner_has_a_normal() {
+    let one = eval("t.star", "a = Asset('SM_T')\na.add(solid.cyl(.0115, .012, seg=32).join(solid.cyl(.0145, .007, at=(0, 0, .008), seg=20)).bevel(.0012), 'A')\na.done()\n").unwrap();
+    let f = build_asset(&one.assets[0]);
+    let none = f.mesh.v3s("normal").unwrap().iter().filter(|n| n.iter().map(|x| x * x).sum::<f32>() < 0.9).count();
+    assert_eq!(none, 0, "corners with no normal");
+}

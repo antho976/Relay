@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 /// Which lame each point of a plate is of, from 1.
 pub const HANG: &str = "mark:lame";
+/// 1 where a thing was beaten to its shape: steel shows the hammer there.
+pub const BEATEN: &str = "mark:beaten";
 
 /// How a place on a sheet is said: across from -1 to 1, down from 0 to 1.
 pub type At = [f32; 2];
@@ -508,6 +510,7 @@ impl Bench {
         let points = self.pts.len();
         let mut o = Mesh::from_triangles(self.pts, &self.tris);
         o.set_layer(HANG, Domain::Point, Data::F32(Arc::new(vec![number; points])));
+        o.set_layer(BEATEN, Domain::Point, Data::F32(Arc::new(vec![1.; points])));
         o.set_layer(STRIP, Domain::Corner, Data::V3(Arc::new(self.say)));
         o.set_layer("mat", Domain::Face, Data::U32(Arc::new(self.mats)));
         o.set_layer("worn", Domain::Face, Data::U32(Arc::new(self.inner)));
