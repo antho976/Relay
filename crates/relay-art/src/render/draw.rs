@@ -564,7 +564,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             // The card draws it where it can; where not, the processor all of it.
             let by_card = if !ask.gpu { Err(String::new()) } else {
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time)).collect();
-                gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span) })
+                gpu::film(&gpu::Job { moments: &moments, least, air: &air, lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
                     .map(|d| (asks.iter().zip(&d.motes).filter_map(|(a, m)| Some(((a.which, a.seed), (*m)?))).collect::<HashMap<_, _>>(), d))
             };
             let (mut film, bytes, relief, by, mut told, moves, sees) = match by_card {

@@ -9,6 +9,7 @@ pub mod exr;
 pub mod eye;
 pub mod flame;
 pub mod gpu;
+mod keep;
 pub mod light;
 pub mod material;
 pub mod pool;

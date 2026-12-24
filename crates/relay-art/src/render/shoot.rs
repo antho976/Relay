@@ -627,19 +627,32 @@ impl Film {
 
 /// Each point the mean of those within `r`, both ways; past the edge is dark.
 fn boxed(px: &[V3], w: usize, h: usize, r: usize) -> Vec<V3> {
-    // Rows blurred and laid down as columns: twice over, both ways are done and it stands as it did.
+    // Rows blurred and laid down as columns: twice over, both ways are done and it stands as it did. Some rows at once, so
+    // that what is written beside each other is read beside each other.
+    const SOME: usize = 16;
     let pass = |px: &[V3], w: usize, h: usize| -> Vec<V3> {
-        let rows: Vec<Vec<V3>> = (0..h).into_par_iter().map(|y| {
-            let row = &px[y * w..(y + 1) * w];
-            let mut sum = [0f64; 3];
-            (0..r.min(w)).for_each(|x| (0..3).for_each(|k| sum[k] += row[x][k] as f64));
-            (0..w).map(|x| {
-                if x + r < w { (0..3).for_each(|k| sum[k] += row[x + r][k] as f64); }
-                if x > r { (0..3).for_each(|k| sum[k] -= row[x - r - 1][k] as f64); }
-                sum.map(|s| (s / (2 * r + 1) as f64) as f32)
-            }).collect()
+        let rows: Vec<Vec<V3>> = px.par_chunks(w * SOME).map(|some| {
+            let n = some.len() / w;
+            let mut out = vec![[0f32; 3]; some.len()];
+            for (y, row) in some.chunks_exact(w).enumerate().filter(|(_, row)| row.iter().any(|p| *p != [0.; 3])) {
+                let mut sum = [0f64; 3];
+                (0..r.min(w)).for_each(|x| (0..3).for_each(|k| sum[k] += row[x][k] as f64));
+                for (x, to) in out.iter_mut().skip(y).step_by(n).enumerate() {
+                    if x + r < w { (0..3).for_each(|k| sum[k] += row[x + r][k] as f64); }
+                    if x > r { (0..3).for_each(|k| sum[k] -= row[x - r - 1][k] as f64); }
+                    *to = sum.map(|s| (s / (2 * r + 1) as f64) as f32);
+                }
+            }
+            out
         }).collect();
-        (0..w * h).into_par_iter().map(|i| rows[i % h][i / h]).collect()
+        let mut out = vec![[0f32; 3]; w * h];
+        out.par_chunks_mut(h).enumerate().for_each(|(x, col)| {
+            for (to, from) in col.chunks_mut(SOME).zip(&rows) {
+                let n = to.len();
+                to.copy_from_slice(&from[x * n..(x + 1) * n]);
+            }
+        });
+        out
     };
     pass(&pass(px, w, h), h, w)
 }
@@ -798,6 +811,15 @@ impl Print {
     }
 
     pub fn png(&self, deep: bool) -> Vec<u8> {
+        self.png_by(deep, png::Compression::Balanced)
+    }
+
+    /// One to be looked at now and not kept: some larger, and there several times as soon.
+    pub fn png_soon(&self, deep: bool) -> Vec<u8> {
+        self.png_by(deep, png::Compression::Fast)
+    }
+
+    fn png_by(&self, deep: bool, how: png::Compression) -> Vec<u8> {
         let mut out = Vec::new();
         let data: Vec<u8> = if deep { self.values(65535.).flat_map_iter(|v| v.map(|x| x as u16).into_iter().flat_map(u16::to_be_bytes)).collect() } else { self.rgba8() };
         // With nothing clear in it, no fourth channel to load.
@@ -808,7 +830,7 @@ impl Print {
         e.set_color(if solid { png::ColorType::Rgb } else { png::ColorType::Rgba });
         e.set_depth(if deep { png::BitDepth::Sixteen } else { png::BitDepth::Eight });
         e.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        e.set_compression(png::Compression::Balanced);
+        e.set_compression(how);
         e.write_header().and_then(|mut w| w.write_image_data(&data)).expect("a picture written to memory");
         out
     }
@@ -817,6 +839,22 @@ impl Print {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blur_is_the_mean_of_what_is_near() {
+        let (w, h) = (37usize, 21usize);
+        let px: Vec<V3> = (0..w * h).map(|i| if i / w == 4 || i % 7 == 3 { [i as f32 * 0.01, 1., (i % 5) as f32] } else { [0.; 3] }).collect();
+        for r in [1usize, 5, 30] {
+            let got = boxed(&px, w, h, r);
+            for (i, g) in got.iter().enumerate() {
+                let (x, y) = (i % w, i / w);
+                let near = |c: usize, n: usize| c.saturating_sub(r)..(c + r + 1).min(n);
+                let sum = near(y, h).flat_map(|v| near(x, w).map(move |u| v * w + u)).fold([0f64; 3], |a, j| std::array::from_fn(|k| a[k] + px[j][k] as f64));
+                let want = sum.map(|s| (s / ((2 * r + 1) * (2 * r + 1)) as f64) as f32);
+                assert!((0..3).all(|k| (g[k] - want[k]).abs() < 1e-5), "{g:?} is not {want:?} at {x}, {y} with {r}");
+            }
+        }
+    }
 
     #[test]
     fn a_smaller_picture_has_the_same_light() {

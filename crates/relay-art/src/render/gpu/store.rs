@@ -59,6 +59,13 @@ impl Store {
         Store { heap: heap(device, words as u64 * 4), free: vec![(0, words)], lists: HashMap::new(), known: HashMap::new(), own: Vec::new(), trees: HashMap::new(), facts: HashMap::new(), now: 0, most: 0 }
     }
 
+    /// Lets go of all that lies on the card. What is known of lists by where the program holds them stays: they need no
+    /// second look when they are sent again.
+    pub fn empty(&mut self, device: &wgpu::Device) {
+        let (known, facts) = (std::mem::take(&mut self.known), std::mem::take(&mut self.facts));
+        *self = Store { known, facts, ..Store::new(device) };
+    }
+
     pub fn bytes(&self) -> u64 {
         self.heap.size() + self.trees.values().map(|t| t.bytes).sum::<u64>()
     }
@@ -152,16 +159,21 @@ impl Store {
     /// A list by what is in it, sent if it is not there.
     pub fn list(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) -> Result<(u32, [u8; 32]), String> {
         let key = *blake3::hash(bytes).as_bytes();
+        Ok((self.lay(device, queue, bytes, key)?, key))
+    }
+
+    /// Where the list `key` says all of lies, sent if it does not yet.
+    fn lay(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8], key: [u8; 32]) -> Result<u32, String> {
         if let Some(k) = self.lists.get_mut(&key) {
             k.used = self.now;
-            return Ok((k.at, key));
+            return Ok(k.at);
         }
         let (at, words) = self.room(device, queue, bytes.len().div_ceil(4) as u64)?;
         if !bytes.is_empty() {
             queue.write_buffer(&self.heap, at as u64 * 4, bytes);
         }
         self.lists.insert(key, Kept { at, words, used: self.now });
-        Ok((at, key))
+        Ok(at)
     }
 
     /// One that is made from others, by what it is made of; what was made, when it had to be.
@@ -183,10 +195,8 @@ impl Store {
     pub fn known(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, owner: Weak<dyn Any + Send + Sync>, bytes: &[u8]) -> Result<(u32, [u8; 32]), String> {
         let place = bytes.as_ptr() as usize;
         if let Some((_, key)) = self.known.get(&place).filter(|k| !bytes.is_empty() && k.0.strong_count() > 0) {
-            if let Some(k) = self.lists.get_mut(key) {
-                k.used = self.now;
-                return Ok((k.at, *key));
-            }
+            let key = *key;
+            return Ok((self.lay(device, queue, bytes, key)?, key));
         }
         let (at, key) = self.list(device, queue, bytes)?;
         if !bytes.is_empty() {

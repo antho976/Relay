@@ -361,6 +361,34 @@ fn open(b: &[u8]) -> (usize, usize, Vec<u8>) {
     (i.width as usize, i.color_type.samples(), b)
 }
 
+/// Every kind of answer the call has, by the graphics card and by the processor: skipped where there is no such card.
+#[test]
+fn a_call_brings_the_same_by_the_card() {
+    let t = Tree::new("card", RECIPE);
+    let s = Service::new(Default::default());
+    for (what, ask) in [
+        ("whole", json!({"name": "Hero", "samples": 64})),
+        ("part", json!({"name": "Hero", "samples": 64, "crop": [24, 32, 40, 48], "zoom": 2})),
+        ("lens", json!({"name": "Hero", "samples": 64, "camera": {"lens": 50, "fstop": 0.5}})),
+        ("sheet", json!({"name": "Round", "samples": 64})),
+        ("sprite", json!({"name": "Round", "samples": 64, "relief": true})),
+    ] {
+        let by = |gpu: bool| { let mut v = ask.clone(); v["gpu"] = json!(gpu); v["out"] = json!(format!("art/{what}{gpu}.png")); t.call(&s, v) };
+        let (card, hand) = (by(true), by(false));
+        assert!(card["ok"] == true && hand["ok"] == true, "{what}: {card} {hand}");
+        assert_eq!(hand["drawn_by"], "processor", "{what}");
+        if card["drawn_by"] != "graphics card" {
+            eprintln!("skipped: {}", card["drawn_by"]);
+            return;
+        }
+        for file in ["path", "glow", "normal", "depth"].into_iter().filter(|f| !hand[f].is_null()) {
+            let ((_, _, a), (_, _, b)) = (open(&t.read(&card[file])), open(&t.read(&hand[file])));
+            let (off, most) = a.iter().zip(&b).fold((0u64, 0), |(s, m), (a, b)| (s + a.abs_diff(*b) as u64, m.max(a.abs_diff(*b))));
+            assert!(a.len() == b.len() && off as f64 <= a.len() as f64 * 0.1, "{what}, {file}: {} of 255 off, {most} at most", off as f64 / a.len() as f64);
+        }
+    }
+}
+
 #[test]
 fn a_sprite_brings_the_way_it_faces_and_how_near_it_is() {
     let t = Tree::new("relief", RECIPE);

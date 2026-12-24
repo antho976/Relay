@@ -27,7 +27,7 @@ pub(super) struct Card {
     /// Room each kind of thing is worked out in, as large as it was ever needed.
     rooms: HashMap<&'static str, wgpu::Buffer>,
     pub pipes: super::pipes::Pipes,
-    /// What each kernel does in a millisecond, as last seen (of paths, their samples): how much is asked for at once
+    /// What each kernel does in a millisecond, as last seen (of paths, their steps): how much is asked for at once
     /// goes by it.
     pub pace: [f64; super::pipes::KINDS],
 }
@@ -148,7 +148,7 @@ impl Card {
         let limits = wgpu::Limits { max_immediate_size: 16, ..adapter.limits() }.using_acceleration_structure_values(adapter.limits());
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("relay-art"),
-            required_features: needs,
+            required_features: needs | adapter.features() & wgpu::Features::PIPELINE_CACHE,
             required_limits: limits,
             // SAFETY: the ray queries are this crate's own shaders, held to the processor's tracer by its tests.
             experimental_features: unsafe { wgpu::ExperimentalFeatures::enabled() },
@@ -167,7 +167,7 @@ impl Card {
         })));
         device.set_device_lost_callback(move |why, s| if why != wgpu::DeviceLostReason::Destroyed { lost(format!("it was lost ({s})")) });
         let info = adapter.get_info();
-        let pipes = super::pipes::Pipes::new(&device);
+        let pipes = super::pipes::Pipes::new(&device, &info);
         let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces() };
         card.well()?;
         Ok(card)
@@ -192,9 +192,10 @@ impl Card {
         self.store.bytes() + self.rooms.values().map(|b| b.size()).sum::<u64>()
     }
 
-    fn free(&mut self) {
+    /// Lets go of all that lies on it.
+    pub fn free(&mut self) {
         self.rooms.clear();
-        self.store = Store::new(&self.device);
+        self.store.empty(&self.device);
         // What was let go of is given back once the card is asked how it is.
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }

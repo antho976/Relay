@@ -95,7 +95,7 @@ fn both(mut set: Set) -> (Film, Film) {
     let pool = set.pool.then_some(([0.; 3], 1.5));
     let motes = hanging(&set.eye);
     let span = [set.eye.focus - 1.5, set.eye.focus + 1.5];
-    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span) }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
+    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span), most: None }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
     let (card, again) = (drawn(), drawn());
     assert!(card.film.light == again.film.light && card.film.clear == again.film.clear, "the card drew it otherwise the second time");
     let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
@@ -302,6 +302,30 @@ fn what_goes_about_is_the_same() {
     }
 }
 
+/// With little memory a picture is drawn in bands, and is the same; with too little it is not drawn, and why is said.
+#[test]
+fn little_memory_is_enough_or_said_to_be_too_little() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
+    let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { metal: 1., rough: 0.2, color: [0.9, 0.7, 0.3], ..Default::default() }.ready()]];
+    let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false }, Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true }];
+    let (world, air) = (Arc::new(sky()), no_air());
+    let size = [300, 500];
+    let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
+    let shot = Shot { clean: true, noise: 0.03, ..shot(size, 64) };
+    let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
+    let (whole, bytes) = draw(None).unwrap();
+    let (some, less) = draw(Some(72 << 20)).unwrap();
+    assert!(less < bytes && less <= 72 << 20, "{less} bytes of {bytes}");
+    let off = whole.light.iter().zip(&some.light).filter(|(a, b)| a != b).count();
+    assert!(off == 0 && whole.clear == some.clear && whole.worst == some.worst, "{off} pixels are otherwise in bands");
+    let why = draw(Some(20 << 20)).err().unwrap();
+    assert!(why.contains("MB"), "{why}");
+    assert!(draw(None).unwrap().0.light == whole.light, "and then it is drawn as before");
+}
+
 /// Neither what was drawn before nor how large it was shows in a picture.
 #[test]
 fn the_same_picture_is_the_same_whatever_came_before() {
@@ -316,7 +340,7 @@ fn the_same_picture_is_the_same_whatever_came_before() {
         let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false }, Thing { mesh: &b, mats: &mats[k], xf: Xf::IDENTITY, seen: true, subject: true }];
         let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
         let shot = Shot { clean, noise: 0.02, ..shot(size, 128) };
-        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None }).unwrap_or_else(|e| panic!("{e}")).film
+        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None, most: None }).unwrap_or_else(|e| panic!("{e}")).film
     };
     for clean in [true, false] {
         let first = draw(1, [96, 64], clean);

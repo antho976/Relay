@@ -17,13 +17,17 @@ use std::time::Instant;
 
 /// How long one piece of work is to take, in milliseconds.
 const PIECE: f64 = 5.;
-/// Samples of one pixel in one piece at most: more of them would leave the card waiting for the last few pixels.
-const RUN: u32 = 8;
+/// Steps of its paths a pixel may take in one piece: as few as it takes for many to be at work at once, for the card does
+/// thousands as fast as it does one.
+const STEPS: [u32; 2] = [16, 512];
+const WIDE: f64 = 65_536.;
+/// The least that is asked for at once, in groups: below it a piece takes as long as its longest path, however few they are.
+const GROUPS: u32 = 64;
 /// Pieces on their way at once: one worked at, one waiting.
 const FLYING: usize = 3;
 /// Bytes a pixel of a band takes: its samples, what it wants, and all the cleaning works in.
 const SUM: u64 = 112;
-const PIXEL: u64 = SUM + 8 + 16 * 8;
+const PIXEL: u64 = SUM + 12 + 16 * 8;
 const TILE: u32 = 16;
 /// Rows round a band the cleaning looks at too, in whole tiles ([`crate::render::shoot`]).
 const MARGIN: u32 = 80;
@@ -103,11 +107,36 @@ impl Run<'_> {
                 self.land()?;
             }
             let wide = pipe.starts().0;
-            let groups = ((self.card.pace[pipe as usize] * PIECE / each as f64) as u32).div_ceil(wide).clamp(if wide == 64 { 16 } else { 1 }, 65_535).min((many - at).div_ceil(wide));
+            let groups = ((self.card.pace[pipe as usize] * PIECE / each as f64) as u32).div_ceil(wide).clamp(GROUPS, 65_535).min((many - at).div_ceil(wide));
             let now = Instant::now();
             let sent = self.send(pipe, None, [at, say[0], say[1], say[2]], [groups, 1, 1])?;
             self.flying.push_back((sent, pipe, (groups * wide).min(many - at) as f64 * each as f64, now));
             at += groups * wide;
+        }
+        Ok(true)
+    }
+
+    /// One pass over the `many` pixels of a half of the list, as many steps each as leave the card busy all through a piece.
+    /// False when the time ran out.
+    fn pass(&mut self, many: u32, half: u32, until: Option<Instant>) -> Result<bool, String> {
+        let mut at = 0;
+        while at < many {
+            if until.is_some_and(|u| Instant::now() >= u) {
+                self.landed()?;
+                return Ok(false);
+            }
+            while self.flying.len() >= FLYING {
+                self.land()?;
+            }
+            let work = self.card.pace[Pipe::Paths as usize] * PIECE;
+            let steps = ((work / WIDE.min(many as f64)) as u32).clamp(STEPS[0], STEPS[1]);
+            let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(GROUPS, 65_535).min((many - at).div_ceil(64));
+            let now = Instant::now();
+            let sent = self.send(Pipe::Paths, None, [at, half, many, steps], [groups, 1, 1])?;
+            // How fast it is shows in a full piece alone.
+            let done = (groups * 64).min(many - at) as f64 * steps as f64;
+            self.flying.push_back((sent, Pipe::Paths, if done >= work * 0.5 { done } else { 0. }, now));
+            at += groups * 64;
         }
         Ok(true)
     }
@@ -176,13 +205,29 @@ fn lists(card: &Card, films: &[wgpu::Buffer; 7], last: &wgpu::Buffer) -> wgpu::B
 }
 
 pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
+    let had = card.bytes();
+    match tried(card, job) {
+        // What was kept from other pictures may be what there was no room beside.
+        Err(_) if had > 0 && card.well().is_ok() => {
+            card.free();
+            tried(card, job)
+        }
+        done => done,
+    }
+}
+
+fn tried(card: &mut Card, job: &Job) -> Result<Done, String> {
     let (shot, eye) = (job.shot, job.eye);
     let [w, h] = shot.size;
     if w == 0 || h == 0 {
         return Err("it is a picture of no size".into());
     }
     let most = shot.samples.clamp(1, MOST);
-    let budget = card.budget();
+    let budget = card.budget().min(job.most.unwrap_or(u64::MAX));
+    // What another program took meanwhile is not to be had by what is kept here.
+    if card.bytes() > budget {
+        card.free();
+    }
     card.store.next(budget * 3 / 5);
     let mut on_card = load(card, job)?;
     let mut s = Setup {
@@ -228,7 +273,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
     let high = if rows == h { h } else { (rows + 2 * margin).min(h) };
     let px = w as u64 * high as u64;
     let across = w.div_ceil(TILE);
-    let (sums, wants, list) = (card.room("sums", px * SUM), card.room("wants", px * 4), card.room("list", px * 4));
+    let (sums, wants, list) = (card.room("sums", px * SUM), card.room("wants", px * 4), card.room("list", px * 8));
     let tiles = card.room("tiles", across as u64 * high.div_ceil(TILE) as u64 * 16);
     let (pool_sums, pool_table, counts) = (card.room("pool sums", patches as u64 * 32), card.room("pool", patches as u64 * 16), card.room("counts", 32));
     let rooms = card.room("rooms", on_card.air.places * 16);
@@ -269,7 +314,16 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         group(&card.pipes.cleans, &[&sums, ways, unsure, tint, tint2, light2, light, dim2, dim, &told], None),
     ];
     let bytes = card.bytes() as usize;
-    let mut run = Run { card, scene, film, films, cleans, counts, with: With { air: !job.air.is_empty(), going: !on_card.going.all.is_empty() }, flying: VecDeque::new(), last: Instant::now() };
+    let with = With { air: !job.air.is_empty(), going: !on_card.going.all.is_empty() };
+    let mut needs = vec![Pipe::Paths, Pipe::Wanting, Pipe::Telling, Pipe::Out];
+    for (yes, some) in [
+        (job.pool.is_some(), &[Pipe::Scouts, Pipe::Kept][..]), (shot.clean, &[Pipe::Resolve, Pipe::Settle, Pipe::Ready, Pipe::Over, Pipe::Spread, Pipe::Near, Pipe::Level]),
+        (with.air, &[Pipe::MistAround, Pipe::MistOn, Pipe::MistEye, Pipe::MistDown, Pipe::MistEven]), (with.going, &[Pipe::GoesBoxes]), (!job.motes.is_empty(), &[Pipe::Motes]), (job.relief.is_some(), &[Pipe::Relief]),
+    ] {
+        needs.extend(some.iter().filter(|_| yes));
+    }
+    card.pipes.ready(&needs, with);
+    let mut run = Run { card, scene, film, films, cleans, counts, with, flying: VecDeque::new(), last: Instant::now() };
 
     if let Some(b) = &boxes {
         on_card.going.grow(&mut run, &mut on_card.tlas, on_card.still, &s, b)?;
@@ -290,7 +344,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         for round in [1, 1, 2, 4, 8] {
             run.uncount();
             // About five paths each: one that looks, and from each place it tells of another.
-            run.follow(Pipe::Paths, blocks * round, 5, [1, done, blocks * round], None)?;
+            run.follow(Pipe::Scouts, blocks * round, 5, [0, done, blocks * round], None)?;
             done += round;
             for first in (0..patches).step_by(1 << 21) {
                 let sent = run.send(Pipe::Kept, None, [first, 0, 0, 0], [(patches - first).min(1 << 21).div_ceil(64), 1, 1])?;
@@ -328,13 +382,15 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
             if c[0] == 0 {
                 break;
             }
-            for _ in 0..c[2].div_ceil(RUN) {
-                if !run.follow(Pipe::Paths, c[0], RUN.min(c[2]), [0, 0, RUN], until.filter(|_| !first))? {
+            let (mut many, mut half) = (c[0], 0);
+            while many > 0 {
+                run.uncount();
+                if !run.pass(many, half, until.filter(|_| !first))? {
                     late = true;
                     break 'more;
                 }
+                (many, half) = (run.counted()?[3], 1 - half);
             }
-            run.landed()?;
             first = false;
             run.uncount();
             run.rows(Pipe::Wanting, None, 1, size, TILE)?;

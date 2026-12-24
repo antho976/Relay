@@ -855,7 +855,9 @@ impl Air {
 
     /// The whirls its billows are of, and how fine it is worked out.
     pub(super) fn stir(&self) -> (&[[f32; 4]], f32) {
-        (self.stir.cells(), self.fine)
+        // All there is to it, named: with more, whoever adds it has to teach the shader or have it refused (gpu/load.rs, `named`).
+        let Air { haze: _, net: _, lamps: _, rest: _, hung: _, stir, ready: _, fine } = self;
+        (stir.cells(), *fine)
     }
 
     /// How many times over its light is thrown on.

@@ -1,6 +1,8 @@
 //! The shaders, put together from their parts and made ready when first used.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 macro_rules! part {
@@ -37,6 +39,7 @@ impl Of {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Pipe {
     Paths,
+    Scouts,
     Kept,
     Wanting,
     Telling,
@@ -65,8 +68,8 @@ pub(super) struct With {
     pub going: bool,
 }
 
-const ALL: [(Pipe, Of, &str); 20] = [
-    (Pipe::Paths, Of::Paths, "paths"), (Pipe::Kept, Of::Paths, "kept"), (Pipe::Wanting, Of::Tiles, "wanting"), (Pipe::Telling, Of::Tiles, "telling"),
+const ALL: [(Pipe, Of, &str); 21] = [
+    (Pipe::Paths, Of::Paths, "paths"), (Pipe::Scouts, Of::Paths, "scouting"), (Pipe::Kept, Of::Paths, "kept"), (Pipe::Wanting, Of::Tiles, "wanting"), (Pipe::Telling, Of::Tiles, "telling"),
     (Pipe::Resolve, Of::Clean, "resolve"), (Pipe::Settle, Of::Clean, "settle"), (Pipe::Ready, Of::Clean, "ready"), (Pipe::Over, Of::Clean, "over"),
     (Pipe::Spread, Of::Clean, "spread"), (Pipe::Near, Of::Clean, "near"), (Pipe::Level, Of::Clean, "level"), (Pipe::Out, Of::Clean, "given"),
     (Pipe::MistAround, Of::Before, "mist_around"), (Pipe::MistOn, Of::Before, "mist_on"), (Pipe::MistEye, Of::Before, "mist_eye"), (Pipe::MistDown, Of::Before, "mist_down"), (Pipe::MistEven, Of::Before, "mist_even"), (Pipe::GoesBoxes, Of::Before, "goes_boxes"),
@@ -81,12 +84,18 @@ pub(super) fn paces() -> [f64; KINDS] {
 }
 
 impl Pipe {
-    /// How many items a group of it has, and how many it does in a millisecond, before that is known better.
+    fn of(self) -> (Pipe, Of, &'static str) {
+        ALL[self as usize]
+    }
+
+    /// How many items a group of it has, and how many it does in a millisecond, before that is known better: of paths, the
+    /// steps of them all.
     pub fn starts(self) -> (u32, f64) {
         match self {
             Pipe::MistAround | Pipe::MistOn => (8, 5.),
             Pipe::MistEye => (16, 200.),
             Pipe::Motes => (8, 200.),
+            Pipe::Paths => (64, 50_000.),
             _ => (64, 2000.),
         }
     }
@@ -104,10 +113,48 @@ pub(super) struct Pipes {
     paths: wgpu::PipelineLayout,
     clean: wgpu::PipelineLayout,
     made: Mutex<HashMap<(Pipe, With), Arc<wgpu::ComputePipeline>>>,
+    keep: Option<Keep>,
+}
+
+/// Pipelines as the driver made them, kept from one run of the program to the next: the large ones take it seconds, and
+/// the store it has of its own is one for all programs, where a game's push out these.
+struct Keep {
+    cache: wgpu::PipelineCache,
+    file: PathBuf,
+    new: AtomicBool,
+}
+
+impl Keep {
+    fn of(device: &wgpu::Device, card: &wgpu::AdapterInfo) -> Option<Keep> {
+        if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
+            return None;
+        }
+        let mut h = blake3::Hasher::new();
+        [Of::Paths, Of::Before, Of::Tiles, Of::Clean].iter().flat_map(|of| of.parts()).for_each(|p| { h.update(p.as_bytes()); });
+        let name = format!("{}-{}", wgpu::util::pipeline_cache_key(card)?, &h.finalize().to_hex()[..16]);
+        let file = crate::cache::Cache::default_disk()?.join("gpu").join(name);
+        let data = std::fs::read(&file).ok().filter(|b| b.len() > 32 && blake3::hash(&b[32..]).as_bytes() == &b[..32]);
+        // SAFETY: what is read is what [`Keep::write`] wrote, whole, as its sum says; whose it is wgpu and the driver look.
+        let cache = unsafe { device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: None, data: data.as_ref().map(|b| &b[32..]), fallback: true }) };
+        Some(Keep { cache, file, new: AtomicBool::new(false) })
+    }
+
+    /// Writes them down if there are new ones. That it cannot be written costs the next run its seconds and no more.
+    fn write(&self) {
+        let Some(data) = self.new.swap(false, Ordering::Relaxed).then(|| self.cache.get_data()).flatten() else { return };
+        let Some(dir) = self.file.parent() else { return };
+        // Those of older shaders go, but for a few: another build of this may be running beside it.
+        let mut old: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path() != self.file).map(|e| (e.metadata().and_then(|m| m.modified()).ok(), e.path())).collect();
+        old.sort();
+        for (_, old) in old.iter().rev().skip(3) {
+            let _ = std::fs::remove_file(old);
+        }
+        let _ = crate::service::write_atomic(&self.file, &[blake3::hash(&data).as_bytes().as_slice(), &data].concat());
+    }
 }
 
 impl Pipes {
-    pub fn new(device: &wgpu::Device) -> Pipes {
+    pub fn new(device: &wgpu::Device, card: &wgpu::AdapterInfo) -> Pipes {
         let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
         let buffer = |read_only: bool| wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None };
         let scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -118,35 +165,69 @@ impl Pipes {
         let (film, cleans) = (some("film", FILM), some("cleans", CLEANS));
         let layout = |second: &wgpu::BindGroupLayout| device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&scene), Some(second)], immediate_size: 16 });
         let (paths, clean) = (layout(&film), layout(&cleans));
-        Pipes { device: device.clone(), scene, film, cleans, paths, clean, made: Mutex::default() }
+        Pipes { device: device.clone(), scene, film, cleans, paths, clean, made: Mutex::default(), keep: Keep::of(device, card) }
+    }
+
+    /// What asks nothing of the air is the same shader whether there is some or not, and the cleaning asks nothing at all.
+    fn alike(pipe: Pipe, with: With) -> With {
+        match pipe {
+            Pipe::Relief | Pipe::GoesBoxes => With { air: false, ..with },
+            Pipe::MistDown => With { going: false, ..with },
+            _ if matches!(pipe.of().1, Of::Paths | Of::Before) && pipe != Pipe::Kept && pipe != Pipe::MistEven => with,
+            _ => With::default(),
+        }
     }
 
     pub fn get(&self, pipe: Pipe, with: With) -> Arc<wgpu::ComputePipeline> {
-        let (_, of, entry) = *ALL.iter().find(|a| a.0 == pipe).expect("each is in the list");
-        let light = matches!(of, Of::Paths | Of::Before);
-        // What asks nothing of the air is the same shader whether there is some or not.
-        let with = if light { With { air: with.air && !matches!(pipe, Pipe::Relief | Pipe::GoesBoxes), ..with } } else { With::default() };
-        self.made.lock().unwrap_or_else(|e| e.into_inner()).entry((pipe, with)).or_insert_with(|| {
-            let source = wgpu::ShaderSource::Wgsl(of.parts().concat().into());
-            // SAFETY: what is checked otherwise is that no list is read past its end and no loop goes on for ever: the
-            // lists are this module's own, every loop counts, and the driver keeps reads within a buffer besides.
-            let module = unsafe { self.device.create_shader_module_trusted(wgpu::ShaderModuleDescriptor { label: Some(entry), source }, wgpu::ShaderRuntimeChecks::unchecked()) };
-            let constants = [("AIRY", with.air as u32 as f64), ("GOING", with.going as u32 as f64)];
-            Arc::new(self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(if of == Of::Clean { &self.clean } else { &self.paths }),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions { constants: if light { &constants } else { &[] }, zero_initialize_workgroup_memory: false },
-                cache: None,
-            }))
-        }).clone()
+        let with = Pipes::alike(pipe, with);
+        self.made.lock().unwrap_or_else(|e| e.into_inner()).entry((pipe, with)).or_insert_with(|| self.make(pipe, with)).clone()
+    }
+
+    /// Makes those of these that are not made yet, all at once.
+    pub fn ready(&self, all: &[Pipe], with: With) {
+        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+        let new: Vec<(Pipe, With)> = all.iter().map(|p| (*p, Pipes::alike(*p, with))).filter(|k| !made.contains_key(k)).collect();
+        let new: Vec<_> = std::thread::scope(|s| new.iter().map(|k| (*k, s.spawn(|| self.make(k.0, k.1)))).collect::<Vec<_>>().into_iter().filter_map(|(k, t)| Some((k, t.join().ok()?))).collect());
+        made.extend(new);
+    }
+
+    /// Keeps what was made for the next run of the program.
+    pub fn keep(&self) {
+        if let Some(k) = &self.keep {
+            k.write();
+        }
+    }
+
+    fn make(&self, pipe: Pipe, with: With) -> Arc<wgpu::ComputePipeline> {
+        let (_, of, entry) = pipe.of();
+        let source = wgpu::ShaderSource::Wgsl(of.parts().concat().into());
+        // SAFETY: what is checked otherwise is that no list is read past its end and no loop goes on for ever: the
+        // lists are this module's own, every loop counts, and the driver keeps reads within a buffer besides.
+        let module = unsafe { self.device.create_shader_module_trusted(wgpu::ShaderModuleDescriptor { label: Some(entry), source }, wgpu::ShaderRuntimeChecks::unchecked()) };
+        let constants = [("AIRY", with.air as u32 as f64), ("GOING", with.going as u32 as f64)];
+        let made = Arc::new(self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: Some(if of == Of::Clean { &self.clean } else { &self.paths }),
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions { constants: if matches!(of, Of::Paths | Of::Before) { &constants } else { &[] }, zero_initialize_workgroup_memory: false },
+            cache: self.keep.as_ref().map(|k| &k.cache),
+        }));
+        if let Some(k) = &self.keep {
+            k.new.store(true, Ordering::Relaxed);
+        }
+        made
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_is_in_its_place() {
+        assert!(ALL.iter().enumerate().all(|(i, a)| a.0 as usize == i));
+    }
 
     /// No card is needed to know that the shaders are sound.
     #[test]

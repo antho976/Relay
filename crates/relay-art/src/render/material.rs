@@ -115,6 +115,10 @@ impl Laid {
     }
 
     /// Its picture, and the two rows it is laid by.
+    pub(super) fn picture(&self) -> &Arc<Picture> {
+        &self.of
+    }
+
     #[cfg(feature = "gpu")]
     pub(super) fn parts(&self) -> (&Arc<Picture>, &[[f32; 3]; 2]) {
         (&self.of, &self.by)
@@ -199,6 +203,11 @@ pub struct Read {
 }
 
 impl Material {
+    /// The pictures laid on it.
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &Arc<Picture>> {
+        [self.color_map.as_ref(), self.orm_map.as_ref(), self.normal_map.as_ref().map(|n| &n.0), self.emit_map.as_ref()].into_iter().flatten().map(Laid::picture)
+    }
+
     /// How much of the surface is there.
     #[inline]
     pub fn there(&self, uv: [f32; 2]) -> f32 {

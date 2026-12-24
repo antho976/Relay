@@ -253,8 +253,37 @@ fn world(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), w: &Arc<World>,
     Ok(())
 }
 
+/// Names all there is to a picture. This is here so that it no longer compiles when there is more to one than the shader
+/// knows: teach it that (gpu/mod.rs says where), or have [`load`] refuse a picture that has it, and only then name it here.
+fn named(job: &Job) {
+    use crate::render::{eye::{Eye, Goes}, scene::Catch, shoot::Shot, trace::Rules, volume::{Haze, Layer, Puff}};
+    for t in job.moments.iter().flat_map(|m| m.iter()) {
+        let Thing { mesh: _, mats, xf: _, seen: _, subject: _ } = t;
+        for m in mats.iter() {
+            let Material {
+                name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
+                thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
+            } = m;
+        }
+    }
+    for l in job.lights {
+        let Light { shape: _, at: _, glow: _, seen: _, ghost: _ } = l;
+    }
+    if let Some(Catch { z: _, color: _ }) = job.catch {}
+    let Eye { at: _, right: _, up: _, back: _, half: _, off: _, flat: _, lens: _, focus: _, goes } = job.eye;
+    if let Some(Goes { about: _, spin: _, pan: _, shift: _ }) = goes {}
+    let Shot { size: _, samples: _, noise: _, until: _, seed: _, rules, exposure: _, clean: _ } = job.shot;
+    let Rules { depth: _, caustics: _, clamp: _, world: _, behind: _ } = rules;
+    if let Some((h, _)) = job.air.haze() {
+        let Haze { mid: _, reach: _, ahead: _, layers, turns: _ } = h;
+        layers.iter().for_each(|Layer { thick: _, color: _, far: _, low: _, uneven: _, billows: _, seed: _ }| {});
+    }
+    job.air.clouds().for_each(|c| { let Puff { cloud: _, at: _, size: _, thick: _, color: _, ahead: _, fire: _, glow: _ } = c.puff; });
+}
+
 /// Puts the things of a picture on the card. What the shader does not know how to draw is an error in words.
 pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
+    named(job);
     let (device, queue) = (card.device.clone(), card.queue.clone());
     let gpu = (&device, &queue);
     let store = &mut card.store;
