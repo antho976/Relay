@@ -161,7 +161,7 @@ impl Moving {
             let less = |q: &[[f32; 4]; 3]| std::array::from_fn(|x| std::array::from_fn(|l| q[x][l] - p[x][l]));
             Tri4 { corner: p, edges: [less(&q), less(&r)], ids: self.ids[i as usize] }
         };
-        walk(node, leaf, o, d, tmax, met);
+        walk(node, leaf, 0, o, d, tmax, met);
     }
 
     /// The triangles' box over all moments.

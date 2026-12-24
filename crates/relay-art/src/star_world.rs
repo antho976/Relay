@@ -285,7 +285,7 @@ fn marks<'v>(b: &Bound<'v>, heap: Heap<'v>, step: f64) -> anyhow::Result<Marks> 
 #[starlark_module]
 pub fn worlds(builder: &mut GlobalsBuilder) {
     /// A stone standing on z = 0: `size` its longest side or (x, y, z); kind boulder, crag, layered, slab, pebble or cliff.
-    /// Or rock as large as a hill: tower, pillar, spire, wall, butte, arch, columns, splinters or plateau, a number being its height.
+    /// Or rock as large as a hill: tower, pillar, spire, wall, butte, arch, columns, splinters, plateau or mount, a number being its height.
     fn rock<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
         let b = bind("world.rock", &["size", "kind", "seed", "rough", "fine", "beds", "bed", "scree", "hollow"], 0, &args.items, &kwargs)?;
         let all: Vec<&str> = rock::KINDS.into_iter().chain(massif::KINDS).collect();
@@ -429,10 +429,11 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     /// `n`: how many blades, fronds, roots, caps or crystals.
     fn plant<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let b = bind("world.plant", &["kind", "height", "width", "n", "seed"], 0, &args.items, &kwargs)?;
-        const K: [&str; 11] = ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "vines", "rootfall"];
+        const K: [&str; 15] = ["grass", "meadow", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "litter", "log", "snag", "vines", "rootfall"];
         let kind = one_of(&b, "kind", "grass", &K)?;
         let (h, w, n, names): (f64, f64, u32, &[&'static str]) = match kind.as_str() {
             "grass" => (0.35, 1.0, 90, &["Grass"]),
+            "meadow" => (0.6, 2.2, 420, &["Grass", "Straw"]),
             "reed" => (1.5, 0.35, 60, &["Grass"]),
             "fern" => (0.6, 2.2, 13, &["Leaves"]),
             "roots" => (0.6, 7., 7, &["Bark"]),
@@ -444,7 +445,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let high = above(&b, "height", h)?;
         let wide = above(&b, "width", high * w)?;
         if !(0.005..=50.).contains(&high) || wide > high * 60. { anyhow::bail!("{} is metres, 0.005 to 50; got {high}, {wide} wide", b.what("height")) }
-        let n = b.uint("n", n, 1)?.min(if matches!(kind.as_str(), "grass" | "reed" | "flowers" | "moss") { 5000 } else { 80 });
+        let n = b.uint("n", n, 1)?.min(if matches!(kind.as_str(), "grass" | "meadow" | "reed" | "flowers" | "moss") { 5000 } else { 80 });
         Ok(kit(Kind::Plant(plant::Plant { kind, high, wide, n, seed: seed(&b)? as u64, on: None, at: None }), names))
     }
 
@@ -632,6 +633,37 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         let w = above(&b, "width", if kind == "spiral" { 2.2 } else { 1.6 })?;
         let run = if kind == "spiral" { w } else { above(&b, "run", h * 1.6)? };
         building("stairs", kind, [w, run, h], Vec::new(), false, true, b.uint("steps", 0, 0)?.min(400), &b)
+    }
+
+    /// A town house, its front to -y, its foot at z = 0: walls floor by floor, each standing out over the last (`jetty`), sashes with small
+    /// panes, shutters, a door, a roof (`ridge` high) with its gable or its eaves to the street, a chimney. `lit`: how many of its windows
+    /// are; `shop`: a wide window and a sign.
+    fn house<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
+        use crate::world::house::{self, House};
+        let b = bind("world.house", &["kind", "width", "depth", "storeys", "height", "roof", "front", "ridge", "jetty", "lit", "shop", "age", "seed"], 0, &args.items, &kwargs)?;
+        let kind = one_of(&b, "kind", "timber", &house::KINDS)?;
+        let front = one_of(&b, "front", "gable", &house::FRONTS)?;
+        let (wide, deep, high) = (within(b.f64("width", 5.6)?, 2.8, 40., &b, "width", "metres,")?, within(b.f64("depth", 8.)?, 2.8, 40., &b, "depth", "metres,")?, within(b.f64("height", 2.7)?, 2.2, 6., &b, "height", "metres from floor to floor,")?);
+        let storeys = whole(&b, "storeys", 3, 1, 8)?;
+        let span = if front == "gable" { wide } else { deep };
+        let h = House {
+            jetty: within(b.f64("jetty", if kind == "timber" { 0.42 } else { 0. })?, 0., 1.5, &b, "jetty", "metres,")?,
+            ridge: within(b.f64("ridge", (span * 0.72).min(7.))?, 0.3, 30., &b, "ridge", "metres,")?,
+            roof: one_of(&b, "roof", if kind == "brick" || kind == "plaster" { "clay" } else { "slate" }, &pieces::ROOFS)?,
+            lit: share(&b, "lit", 0.)?, shop: b.bool("shop", false)?, age: share(&b, "age", 0.2)?, seed: seed(&b)? as u64,
+            size: [wide, deep, high], storeys, kind, front,
+        };
+        if h.age > 0.29 { anyhow::bail!("{} is up to .29: a house that somebody lives in; world.ruin(world.house(..)) is what is left of one", b.what("age")) }
+        let mut all: Vec<(String, Vec<Shape>)> = Vec::new();
+        let mut put = |n: &str, s: Shape| match all.iter_mut().find(|x| x.0 == n) { Some(x) => x.1.push(s), None => all.push((n.into(), vec![s])) };
+        for (k, names, xf) in h.pieces() {
+            for (i, n) in names.iter().enumerate() { put(n, Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: shape(Kind::Kit(k.clone()), i as u8), xf }))) }
+        }
+        for (i, n) in house::MATS.iter().enumerate() {
+            let made = h.lit > 0. || !matches!(*n, "Light" | "Room" | "Curtain");
+            if made && (h.storeys > 0) { put(n, shape(Kind::House(h.clone()), i as u8)) }
+        }
+        Ok(KitValue { parts: all.into_iter().map(|(n, mut s)| { let one = if s.len() == 1 { s.remove(0) } else { let at = (0..s.len() as u32).map(|i| (i, Xf::IDENTITY)).collect(); made(Op::Copies { of: s, at }) }; (n, one) }).collect(), plumb: None })
     }
 
     /// A roof with two sides from x = 0, its ridge along x over y = 0, `span` from wall to wall, its eaves past them: slate, shingle or clay.

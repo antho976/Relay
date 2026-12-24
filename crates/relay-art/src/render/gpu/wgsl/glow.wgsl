@@ -331,7 +331,7 @@ fn fire_burns(ramp: u32, blue: vec3f, deep: vec3f, torn: bool) -> vec4f {
         let hot = 0.18 + full * (0.3 + 0.5 * deep.z) * (0.25 + 0.75 * up) + 0.1 * sheet;
         let k = (0.35 * sheet + full * (0.08 + 1.6 * deep.z * deep.z)) * (0.4 + 0.6 * up) * eased(-0.02, 0.16, u) * (1. - 0.5 * foot * full);
         o = heat_of(ramp, hot) * k;
-        hides = 0.5 * k;
+        hides = 2.2 * k;
     } else {
         let s_ = max(1. - d, 0.);
         let in_ = max(1. - s_ * s_, 0.);
