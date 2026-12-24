@@ -36,6 +36,7 @@ pub const KIND_HINTS: &[(&[&str], &str)] = &[
         &["button", "card", "container", "screen", "artboard", "box", "div", "view", "panel", "section", "row", "column", "stack", "chip", "tag", "badge"],
         "use frame (layout: row or column lays out its children)",
     ),
+    (&["grid"], "use frame (layout: grid, columns: 3)"),
     (&["rectangle", "square"], "use rect"),
     (&["circle", "oval"], "use ellipse"),
     (&["carousel", "scroller"], "use frame (scroll: x on a row)"),
@@ -56,16 +57,32 @@ pub const FIELD_HINTS: &[(&[&str], &str)] = &[
         &["anchor", "anchors", "constraints"],
         "use pin_x (left, right, left_right, center, scale) and pin_y (top, bottom, top_bottom, center, scale); in auto layout also absolute: true",
     ),
-    (&["position"], "use absolute: true (with x, y) inside auto layout; elsewhere x and y place a node from its parent's top-left"),
     (&["truncate", "ellipsis", "text_overflow", "line_clamp"], "use max_lines (the text needs a width)"),
     (&["spans", "rich_text"], "use runs: [{start, end, …}] (character offsets)"),
     (&["flex_wrap", "wrap"], "use layout: wrap"),
-    (&["column_gap"], "use gap (row_gap between wrapped lines)"),
+    (&["column_gap"], "use gap (row_gap between wrapped lines or a grid's rows)"),
+    (&["cols", "template_columns", "grid_template_columns"], "use columns: 3, or each one's width: [240, \"1fr\", \"hug\"]"),
+    (&["colspan", "column_span", "grid_column"], "use col_span: 2 on a child of a grid"),
+    (&["row_span", "rowspan", "grid_row", "grid_area"], "a grid's child spans columns only (col_span); put what stands beside a tall one in a column of its own"),
+    (&["justify_items"], "use justify"),
+    (&["justify_self", "place_self"], "use align_self; w_sizing: fill takes a cell's whole width"),
+    (&["place_items", "align_content", "place_content"], "use items and justify"),
+    (&["aspect_ratio", "ratio"], "use aspect: width over height, 1.7778 for 16:9"),
+    (
+        &["margin", "m", "mx", "my", "mt", "mr", "mb", "ml", "margin_top", "margin_right", "margin_bottom", "margin_left", "margin_x", "margin_y"],
+        "use gap or padding on the frame it sits in, or put it in a frame with padding of its own; to push it to the far end, a w_sizing: fill frame before it",
+    ),
     (&["min_width", "max_width", "min_height", "max_height"], "use min_w, max_w, min_h, max_h"),
     (&["overflow", "scrollable"], "use scroll: x, y or both on a frame (clip hides what overflows)"),
     (&["box_shadow", "drop_shadow", "glow"], "use shadow, or shadows for several (a glow: x 0, y 0, blur)"),
     (&["line_cap", "stroke_linecap"], "use stroke_cap"),
     (&["line_join", "stroke_linejoin"], "use stroke_join"),
+    (&["stroke_position", "stroke_alignment", "border_align"], "use stroke_align (inside, center or outside)"),
+    (&["object_fit"], "use fit"),
+    (&["object_position"], "use position: [x, y], each 0 to 1"),
+    (&["filter"], "use adjust: {brightness, contrast, saturation, grayscale} on an image, blur on any node"),
+    (&["marker_end", "arrowhead", "end_arrow"], "use arrow_end"),
+    (&["marker_start", "start_arrow"], "use arrow_start"),
     (&["border_gradient", "stroke_fill"], "use stroke_gradient"),
     (&["animation", "animations", "keyframes", "transition", "animate"], "use motion: {keys: [{at_ms, …}]} and a timeline on the frame"),
     (&["duration", "duration_ms", "delay", "easing"], "motion keys set the times (at_ms) and its ease; a frame's timeline sets the length (duration_ms)"),
@@ -116,11 +133,13 @@ pub const VALUE_HINTS: &[(&[&str], &[&str], &str)] = &[
     (&["pin_x", "pin_y"], &["middle", "centre"], "center"),
     (&["scroll"], &["horizontal"], "x"),
     (&["scroll"], &["vertical"], "y"),
-    (&["justify", "items"], &["flex_start", "left", "top"], "start"),
-    (&["justify", "items"], &["flex_end", "right", "bottom"], "end"),
-    (&["justify", "items"], &["middle", "centre"], "center"),
-    (&["justify"], &["space_around", "space_evenly"], "space_between"),
-    (&["items"], &["fill"], "stretch"),
+    (&["justify", "items", "align_self"], &["flex_start", "left", "top"], "start"),
+    (&["justify", "items", "align_self"], &["flex_end", "right", "bottom"], "end"),
+    (&["justify", "items", "align_self"], &["middle", "centre"], "center"),
+    (&["justify"], &["between"], "space_between"),
+    (&["justify"], &["around"], "space_around"),
+    (&["justify"], &["evenly"], "space_evenly"),
+    (&["items", "align_self"], &["fill"], "stretch"),
     (&["w_sizing", "h_sizing"], &["auto", "content", "fit", "fit_content", "wrap", "shrink"], "hug"),
     (&["w_sizing", "h_sizing"], &["stretch", "full", "expand", "grow"], "fill"),
     (&["align"], &["centre", "middle"], "center"),
@@ -132,6 +151,13 @@ pub const VALUE_HINTS: &[(&[&str], &[&str], &str)] = &[
     (&["text_case"], &["capitalize", "titlecase"], "title"),
     (&["gradient.kind", "stroke_gradient.kind"], &["sweep", "angular"], "conic"),
     (&["stroke_cap", "arc.cap"], &["flat"], "butt"),
+    (&["stroke_align"], &["inner", "in"], "inside"),
+    (&["stroke_align"], &["centre", "middle"], "center"),
+    (&["stroke_align"], &["outer", "out"], "outside"),
+    (&["from_side", "to_side"], &["up", "north"], "top"),
+    (&["from_side", "to_side"], &["down", "south"], "bottom"),
+    (&["from_side", "to_side"], &["east"], "right"),
+    (&["from_side", "to_side"], &["west"], "left"),
     (&["motion.ease"], &["bounce", "elastic", "back", "back_out"], "overshoot"),
     (&["motion.ease"], &["step", "steps", "step_end", "step_start"], "hold"),
     (&["motion.ease"], &["ease_in_out_cubic", "ease_in_out_sine", "smooth"], "ease_in_out"),
@@ -139,6 +165,7 @@ pub const VALUE_HINTS: &[(&[&str], &[&str], &str)] = &[
 
 /// What a field holds, for a value of the wrong shape (`padding: 16` from CSS habit).
 pub const SHAPE_HINTS: &[(&str, &str)] = &[
+    ("aspect", "give width over height as a number: 1.7778 for 16:9"),
     ("padding", "give a list: [all], [vertical, horizontal] or [top, right, bottom, left]"),
     ("points", "give a list of [x, y] pairs"),
     ("radii", "give four numbers: top-left, top-right, bottom-right, bottom-left"),
@@ -150,6 +177,8 @@ pub const SHAPE_HINTS: &[(&str, &str)] = &[
     ("shadows", "give a list of shadows: [{x, y, blur, spread, color}, …]"),
     ("stroke_gradient", "give an object: {kind, angle, stops: [{at, color}, …], center, radius}"),
     ("runs", "give a list: [{start, end, font_size, color, …}, …]"),
+    ("position", "give two numbers from 0 to 1: [0.5, 0] keeps an image's top in sight"),
+    ("adjust", "give an object: {brightness, contrast, saturation, grayscale}"),
     ("motion", "give an object: {keys: [{at_ms, …}, …], ease, origin, loop}"),
     ("timeline", "give an object: {duration_ms, loop}"),
 ];
@@ -272,6 +301,9 @@ pub(crate) fn not_a_field(key: &str) -> String {
 /// fault) takes for a value of the wrong type or one that lacks something, and a value hint or the
 /// closest of its values for an unknown one.
 pub(crate) fn bad_value(field: &str, value: &Value, why: &str) -> String {
+    if matches!(field, "arrow_start" | "arrow_end") {
+        return super::looks::no_head(field, value);
+    }
     if let (Some(n), Some((lo, hi))) = (value.as_i64().filter(|_| why.starts_with("invalid value: integer")), range_of(field)) {
         return format!("{field}: {n} is outside {lo} to {hi}");
     }
@@ -831,7 +863,7 @@ mod tests {
             (json!({"fill": 7}), "fill: give a colour in quotes, such as \"#4C9DFF\", not 7"),
             (json!({"text": 420}), "text: give text in quotes: \"420\", not 420"),
             (json!({"clip": "yes"}), "clip: give true or false, not \"yes\""),
-            (json!({"layout": 1}), "layout: give one of \"none\", \"row\", \"column\", \"wrap\", not 1"),
+            (json!({"layout": 1}), "layout: give one of \"none\", \"row\", \"column\", \"wrap\", \"grid\", not 1"),
             (json!({"dash": "4 2"}), "dash: give a list of lengths, such as [6, 4], not \"4 2\""),
             (json!({"radii": [8, "8", 0, 0]}), "radii[1]: \"8\" is text; write the number alone, without quotes: 8"),
             (json!({"shadow": {"blur": "4", "color": "#000"}}), "shadow.blur: \"4\" is text; write the number alone, without quotes: 4"),
@@ -850,8 +882,8 @@ mod tests {
     /// TM-2: the refusals agents met as serde's bare message, each named by edit and field.
     #[test]
     fn each_bad_edit_names_its_index_and_field() {
-        let why = add(3, json!({"id": "x", "parent": "p", "kind": "frame", "layout": "grid"}));
-        assert_eq!(why, "ops[3] add \"x\": layout: unknown variant `grid`, expected one of `none`, `row`, `column`, `wrap`");
+        let why = add(3, json!({"id": "x", "parent": "p", "kind": "frame", "layout": "table"}));
+        assert_eq!(why, "ops[3] add \"x\": layout: unknown variant `table`, expected one of `none`, `row`, `column`, `wrap`, `grid`");
         assert_eq!(add(0, json!({"id": "x", "parent": "p", "kind": "polygon", "sides": 300})), "ops[0] add \"x\": sides: 300 is outside 3 to 24");
         assert_eq!(add(0, json!({"id": "x", "parent": "p", "kind": "polygon", "sides": -1})), "ops[0] add \"x\": sides: -1 is outside 3 to 24");
         let rect = json!({"id": "r", "parent": "p", "kind": "rect"});
@@ -899,9 +931,16 @@ mod tests {
         assert!(add(0, flat).ends_with("; use \"butt\""));
         assert!(node("Background-Color", json!("#fff")).ends_with("Background-Color: not a node field; use fill"));
         let frame = json!({"id": "f", "parent": "p", "kind": "frame", "layout": "vertical"});
-        assert!(add(0, frame).ends_with("layout: unknown variant `vertical`, expected one of `none`, `row`, `column`, `wrap`; use \"column\""));
+        assert!(add(0, frame).ends_with("layout: unknown variant `vertical`, expected one of `none`, `row`, `column`, `wrap`, `grid`; use \"column\""));
         let justify = json!({"id": "f", "parent": "p", "kind": "frame", "justify": "space-between"});
         assert!(add(0, justify).ends_with("; did you mean \"space_between\"?"));
+        // A grid's columns written as a style sheet writes them, and what no node has.
+        let grid = json!({"id": "f", "parent": "p", "kind": "frame", "layout": "grid", "columns": "repeat(3, 1fr)"});
+        assert!(add(0, grid).ends_with("columns: write 3, not \"repeat(3, 1fr)\""));
+        assert!(node("margin_top", json!(8)).contains("margin_top: not a node field; use gap or padding"));
+        assert!(node("gridTemplateColumns", json!("1fr 1fr")).ends_with("use columns: 3, or each one's width: [240, \"1fr\", \"hug\"]"));
+        let sized = json!({"id": "r", "parent": "p", "kind": "rect", "w": 100, "h": 20, "aspect": 1.5});
+        assert!(add(0, sized).contains("aspect: the height follows the width only while it has none of its own"));
         let align = json!({"id": "t", "parent": "p", "kind": "text", "align": "centre"});
         assert!(add(0, align).ends_with("; use \"center\""));
         // Edits and kinds that are not.

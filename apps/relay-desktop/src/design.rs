@@ -18,6 +18,10 @@
 //! over the page for it in `design/marks.rs`; a text written in place in `design/words.rs`, the
 //! numbers of what is picked in `design/strip.rs`, the tree of layers in `design/layers.rs`, a
 //! page's motion in `design/moving.rs`, and naming and deleting designs in `design/shelf.rs`.
+//! Layers are drawn by hand in `design/adding.rs`, lined up in `design/align.rs`, copied and
+//! pasted (pictures and words too) in `design/clip.rs`, given each other's looks in
+//! `design/looks.rs`, measured apart in `design/gaps.rs` and saved as pictures in
+//! `design/export.rs`; `design/find.rs` is the field that finds a layer or a design.
 //!
 //! A frame with a 3D model (`solids.rs`) is turned by dragging it, seen in depth or flat with the
 //! two keys over it (`3` and `2` from the keyboard, the arrows turn it), and a second click on it
@@ -26,8 +30,15 @@
 //! While the chat's agent writes a `design.draw` call, what it has written so far is drawn
 //! (`relay_bus::design::draft`): the edits its markup stands for, run on a copy of the page,
 //! every time more of it arrives. The call's answer, and the page read again, take its place.
+mod adding;
+mod align;
+mod clip;
 mod edit;
+mod export;
+mod find;
+mod gaps;
 mod layers;
+mod looks;
 mod marks;
 mod moves;
 mod moving;
@@ -288,6 +299,8 @@ pub struct Design {
     hand: edit::Hand,
     /// What was named and deleted in the list of designs.
     shelf: shelf::Shelf,
+    /// The field that finds in it, when it is long.
+    finds: Option<find::Find>,
     /// How high what stands at the canvas's foot is, for a picked layer.
     foot: Rc<Cell<Pixels>>,
 }
@@ -446,7 +459,7 @@ impl Design {
         let mut design = Design {
             link, chat: chat.clone(), list: Vec::new(), of: None, projects: Vec::new(), choosing: false, shown: None, picking: false, error: None, reading: false, reads: 0, stale: false, fonts: None,
             camera: Rc::new(Cell::new(Camera::default())), fit: Rc::new(Cell::new(None)), drew: None, goes: None, draft: None, writes: false, spot: Rc::new(Cell::new(None)), press: None, focus: cx.focus_handle(), field: None, drawn_in: None,
-            solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false, hand: edit::Hand::default(), shelf: shelf::Shelf::default(), foot: Rc::new(Cell::new(px(44.))),
+            solids: Rc::default(), turning: None, hovered: None, part: None, clips: None, scrubs: None, slider: Rc::default(), waits: false, hand: edit::Hand::default(), shelf: shelf::Shelf::default(), finds: None, foot: Rc::new(Cell::new(px(44.))),
         };
         match open {
             Some((id, layer)) => design.go(id, layer, cx),
@@ -991,15 +1004,20 @@ impl Design {
     }
 
     /// The project's designs, to open one; another project's, to look at them.
-    fn listed(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn listed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.need_find(find::In::Designs, self.list.len(), window, cx);
         let mut list = div().w_full().flex().flex_col().child(div().w_full().flex().items_center().gap(px(8.))
             .child(div().flex_1().child(heading("Designs", self.list.len().to_string())))
             .children((self.projects.len() > 1).then(|| self.project_key(cx))));
+        list = list.children(self.find_field(find::In::Designs, window, cx).map(|field| field.w_full().mx(px(-8.)).mb(px(6.))));
         list = list.children(self.deleted(cx));
         if self.list.is_empty() && !self.reading && self.shelf.is_empty() {
             list = list.child(quiet(if self.of.is_some() { "No design in this project yet." } else { "No design in this project yet. Ask for one in the chat and it is drawn here." }));
         }
-        for (at, row) in self.list.iter().enumerate() {
+        if !self.list.is_empty() && !self.list.iter().any(|row| self.lists(row)) {
+            list = list.child(quiet("No design has that in its name."));
+        }
+        for (at, row) in self.list.iter().enumerate().filter(|(_, row)| self.lists(row)) {
             let Some(id) = row["id"].as_i64() else { continue };
             list = list.child(self.design_row(at, id, row, cx));
         }
@@ -1091,7 +1109,7 @@ impl Render for Design {
         }
         crate::times::shown(if self.picking || self.shown.is_none() { "designs" } else { "design" }, "");
         if self.picking || self.shown.is_none() {
-            return self.listed(cx).into_any_element();
+            return self.listed(window, cx).into_any_element();
         }
         // Moved to another window: the field and the fonts are made again for it, with what was typed.
         let here = window.window_handle();
@@ -1100,6 +1118,8 @@ impl Render for Design {
             self.finish(true, window, cx);
             self.settle(cx);
             self.hand.strip.renew();
+            (self.finds, self.hand.layers.find) = (None, None);
+            self.hand.layers.found_again();
             self.fonts = None;
             self.field.take().map(|(field, _)| field.read(cx).value().to_string()).filter(|typed| !typed.is_empty())
         } else {
@@ -1138,7 +1158,7 @@ impl Render for Design {
         // Its motion under way, the page is drawn as it stands at this moment.
         let (scene, placed) = self.posed(&(scene.clone(), placed.clone()), cx).unwrap_or((scene, placed));
         self.write_strip(window, cx);
-        self.list_layers();
+        self.list_layers(window, cx);
         let play = self.play_key(cx);
         let Some(shown) = self.shown.as_ref() else { return div().into_any_element() };
         let camera = self.camera.get();
@@ -1239,7 +1259,7 @@ impl Render for Design {
                         let line = window.text_system().shape_line(name, px(11.), &[run], None);
                         let _ = line.paint(on_screen.origin, px(14.), gpui::TextAlign::Left, None, window, cx);
                     }
-                    marks.paint(camera, bounds.origin, window);
+                    marks.paint(camera, bounds.origin, window, cx);
                 });
             },
         ).size_full();
@@ -1251,13 +1271,16 @@ impl Render for Design {
             .child(over("designs", title, false).child(div().ml(px(4.)).child(icon("chevron-down", 12, INK3)))
                 .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Every design of this project").build(window, cx)).on_click(cx.listener(|design, _, _, cx| {
                 // Read again, for the times of what changed since.
-                (design.picking, design.stale) = (true, true);
+                (design.picking, design.stale, design.finds) = (true, true, None);
                 design.hand.motion.stop();
                 cx.notify();
             })));
         for (at, (page, name)) in pages.into_iter().enumerate() {
             let on = page == here;
-            top = top.child(over(("page", at), name, on).on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, Some(page.clone()))), cx))));
+            top = top.child(over(("page", at), name, on).on_click(cx.listener(move |design, _, window, cx| {
+                design.focus.focus(window, cx);
+                design.read(Some((id, Some(page.clone()))), cx);
+            })));
         }
         top = top.child(div().flex_1())
             .children(drawing.map(|drawing| div().flex().flex_none().items_center().gap(px(7.)).mr(px(6.)).text_size(px(12.)).text_color(rgb(INK2))
@@ -1280,7 +1303,7 @@ impl Render for Design {
             (format!("Tell {agent} what to change in {part}{what}"), !field.read(cx).value().is_empty())
         });
         let refused = self.hand.said.clone().or_else(|| self.error.clone());
-        let (strip, layers, foot) = (self.strip(window, cx), self.layers(cx), self.foot.clone());
+        let (strip, layers, foot) = (self.strip(window, cx), self.layers(window, cx), self.foot.clone());
         let (words, menu) = (self.words(cx), self.hand.menu.as_ref().map(|(at, menu, _)| (*at, menu.clone())));
         let way = self.hand.over.map(|(handle, turn)| handle.cursor(turn));
         let (keys, bar) = match keys {
@@ -1302,7 +1325,7 @@ impl Render for Design {
                 let grabbed = design.grab(event.position, event.modifiers.shift, event.modifiers.alt);
                 design.turning = if design.pulls() { None } else { design.model_at(event.position) };
                 // A second click in place writes in the text under it, or shows the artboard.
-                if event.click_count == 2 && !event.modifiers.shift && let (Some(under), Some((scene, _))) = (design.under(event.position), design.page()) && !under.is_empty() {
+                if event.click_count == 2 && !event.modifiers.shift && design.hand.tool.is_none() && let (Some(under), Some((scene, _))) = (design.under(event.position), design.page()) && !under.is_empty() {
                     design.press = None;
                     design.let_grip();
                     match words::under(&scene, &under).filter(|_| design.editable()) {
@@ -1326,7 +1349,8 @@ impl Render for Design {
                     design.offer(event.position, window, cx);
                 }
             }))
-            .on_mouse_move(cx.listener(|design, event: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|design, event: &MouseMoveEvent, window, cx| {
+                design.measure(event.modifiers.alt, cx);
                 if design.scrubs.is_some() {
                     return if event.pressed_button == Some(MouseButton::Left) { design.scrub(event.position, cx) } else { design.let_go(cx) };
                 }
@@ -1334,7 +1358,7 @@ impl Render for Design {
                     // The button was let go where the canvas could not hear it.
                     if design.hand.drags() {
                         design.press = None;
-                        design.drop_it(cx);
+                        design.drop_it(window, cx);
                     }
                     design.point_at(event.position, cx);
                     let over = design.model_at(event.position);
@@ -1367,22 +1391,23 @@ impl Render for Design {
             .on_hover(cx.listener(|design, over: &bool, _, cx| if !*over && !design.hand.drags() && (design.hand.hover.take().is_some() | design.hand.over.take().is_some()) {
                 cx.notify();
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|design, event: &MouseUpEvent, _, cx| {
+            .on_mouse_up(MouseButton::Left, cx.listener(|design, event: &MouseUpEvent, window, cx| {
                 design.turning = None;
                 design.let_go(cx);
                 match design.press.take() {
+                    Some((_, false)) if design.put_down(window, cx) => {}
                     Some((_, false)) => {
                         design.let_grip();
                         design.pick(event.position, event.modifiers.shift, cx);
                     }
-                    _ if design.hand.drags() => design.drop_it(cx),
+                    _ if design.hand.drags() => design.drop_it(window, cx),
                     _ => design.let_grip(),
                 }
             }))
             // Let go outside the canvas, a drag is kept as it stands.
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|design, _, _, cx| if design.hand.drags() {
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|design, _, window, cx| if design.hand.drags() {
                 design.press = None;
-                design.drop_it(cx);
+                design.drop_it(window, cx);
             }))
             .on_mouse_up(MouseButton::Middle, cx.listener(|design, _, _, _| design.press = None))
             .on_scroll(cx.listener(|design, event: &ScrollEvent, window, cx| {
@@ -1402,6 +1427,8 @@ impl Render for Design {
             .on_key_down(cx.listener(|design, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
                 // A key typed in the field under the canvas is a word of it.
                 key if key != "escape" && (design.field.as_ref().is_some_and(|(field, _)| field.focus_handle(cx).is_focused(window)) || design.hand.strip.is_typed_in(window, cx)) => {}
+                // Held down, only what goes a step at a time is done again: not a paste, nor a copy.
+                key if event.is_held && design.focus.is_focused(window) && !matches!(key, "up" | "down" | "left" | "right" | "z" | "y" | "[" | "]" | "{" | "}" | "=" | "+" | "-") => cx.stop_propagation(),
                 // The canvas's own keys: an edit, or a step through the layers.
                 _ if design.focus.is_focused(window) && design.pressed(&event.keystroke, window, cx) => cx.stop_propagation(),
                 "=" | "+" => design.zoom(1, cx),
@@ -1440,6 +1467,7 @@ impl Render for Design {
             }))
             .when(turns, |canvas| canvas.cursor(gpui::CursorStyle::OpenHand))
             .when_some(way, |canvas, way| canvas.cursor(way))
+            .when_some(self.hand.tool, |canvas, tool| canvas.cursor(if tool == adding::Tool::Text { gpui::CursorStyle::IBeam } else { gpui::CursorStyle::Crosshair }))
             .child(div().absolute().inset_0().child(drawn))
             .children(words)
             .children(keys.map(|(id, deep, right, top)| {
@@ -1453,6 +1481,7 @@ impl Render for Design {
             // Over a design of any colour, so on a card of its own.
             .children(refused.map(|refused| div().absolute().top(px(12.)).left(px(16.)).right(px(16.)).flex().child(div().px(px(10.)).py(px(6.)).rounded(px(9.)).bg(rgb(CARD)).border_1().border_color(edge2())
                 .text_size(px(12.5)).text_color(rgb(INK2)).child(SharedString::from(refused)))))
+            .children(self.tools(cx).map(|tools| div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(tools)))
             .children(said.map(|(hint, ready)| {
                 // The strip of what is picked stands over the field; how high the two are, the bar that
                 // plays a model stands over.

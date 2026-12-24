@@ -23,7 +23,7 @@ const MARK: &str = "#8C8C8C";
 pub fn parts(frame: &Node) -> Vec<Node> {
     let Some(chart) = frame.chart.as_deref() else { return Vec::new() };
     let [t, r, b, l] = frame.padding_edges();
-    let room = Room { x: l, y: t, w: (frame.w - l - r).max(0.0), h: (frame.h - t - b).max(0.0) };
+    let room = Room { x: l, y: t, w: (frame.w - l - r).max(0.0), h: (frame.height_at(frame.w).unwrap_or(frame.h) - t - b).max(0.0) };
     if room.w < 8.0 || room.h < 8.0 {
         return Vec::new();
     }

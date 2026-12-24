@@ -24,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 /// The families every render has, whatever the machine holds.
 pub const FAMILIES: [&str; 3] = ["Geist", "Geist Mono", "Sora"];
 
-const FACES: [&[u8]; 7] = [
+pub(crate) const FACES: [&[u8]; 7] = [
     include_bytes!("../fonts/geist-latin-400-normal.ttf"),
     include_bytes!("../fonts/geist-latin-500-normal.ttf"),
     include_bytes!("../fonts/geist-latin-600-normal.ttf"),
@@ -128,7 +128,7 @@ fn built_in(c: char) -> bool {
 }
 
 /// The machine's own fonts, found once: their folders were walked again for every render.
-fn machine() -> &'static fontdb::Database {
+pub(crate) fn machine() -> &'static fontdb::Database {
     static MACHINE: OnceLock<fontdb::Database> = OnceLock::new();
     MACHINE.get_or_init(|| {
         let mut db = fontdb::Database::new();
@@ -291,7 +291,11 @@ impl Fonts {
             // shaped with it at its start: what follows moves back over it.
             let blank = |g: &&cosmic_text::LayoutGlyph| run.text.get(g.start..g.end).is_some_and(|said| !said.is_empty() && said.trim().is_empty());
             let wrapped = !run.rtl && run.glyphs.first().is_some_and(|g| g.start > 0);
+            // A line that runs right to left is set at the right of its room, where it stays unless
+            // the text says another side: that is counted from the left.
             let lead: f32 = if wrapped { run.glyphs.iter().take_while(blank).map(|g| g.w).sum() } else { 0. };
+            let set = if run.rtl && n.align.is_some() { run.glyphs.iter().map(|g| g.x).fold(f32::INFINITY, f32::min) } else { 0. };
+            let (lead, blanks) = (lead + if set.is_finite() { set } else { 0. }, lead);
             for glyph in run.glyphs {
                 let rise = rises.get(glyph.metadata).copied().unwrap_or(0.);
                 let said = run.text.get(glyph.start..glyph.end).unwrap_or("");
@@ -342,7 +346,7 @@ impl Fonts {
                 }
             }
             let paths = builders.into_iter().filter_map(|(m, pb)| pb.finish().map(|p| (m, p))).collect();
-            lines.push(Line { w: run.line_w - lead, paths, pictures, marks });
+            lines.push(Line { w: run.line_w - blanks, paths, pictures, marks });
         }
         Some(Shaped { lines, colors })
     }

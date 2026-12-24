@@ -21,8 +21,8 @@ png = "0.18"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 # An icon's outline, read from SVG path data with its arcs.
 kurbo = "0.13"
-# A picture that is SVG, drawn by the same rasterizer. Without its fonts: words in one are not drawn.
-resvg = { version = "0.51", default-features = false }
+# A picture that is SVG, drawn by the same rasterizer, its words in the faces here (src/faces.rs).
+resvg = { version = "0.51", default-features = false, features = ["text"] }
 # The pictures a design shows.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 

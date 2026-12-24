@@ -43,7 +43,8 @@ the project's terminals draw and revise designs alongside you.
   and type from one layer onto others, each taking what fits it.
 - **Connectors**: a line or arrow drawn from one shape to another attaches to both and follows
   them; its route is straight, elbow or curved (the toolbar key steps through them), and the
-  inspector can detach its ends.
+  inspector can detach its ends. An agent can also name the side it leaves and arrives at, an
+  arrowhead's shape and a label in its middle, which the line stops for.
 - **Rotation**: drag just outside a corner of the selection to turn it (Shift: 15° steps), or type
   the angle; a turned node resizes along its own sides.
 - **Labels**: double-click a rectangle, ellipse or polygon to type text centred inside it.
@@ -204,8 +205,11 @@ MCP tools are generated from the same registry, with each node field documented 
   `update` / `move` / `delete` / `copy` edits, and `color` / `style` / `delete_style`, run in order,
   all or none. Nodes are named by ids the agent chooses (`"hero"`, `"hero-title"`), so one call can
   build a frame and its children. `design.find` finds nodes by kind, name, words, colour or font.
-- Auto layout (`layout: "column"`, `gap`, `padding`, `justify`, `items`, and `w_sizing` /
-  `h_sizing` of `hug` or `fill`) lets an agent build a screen without measuring text.
+- Auto layout (`layout`: `row`, `column`, `wrap` or `grid` with its `columns`; `gap`, `padding`,
+  `justify`, `items`, a child's `align_self`, `col_span` and `aspect`, and `w_sizing` / `h_sizing`
+  of `hug` or `fill`) lets an agent build a screen without measuring text. An older Relay reads a
+  value or field it does not know as none, keeps it, and writes it back: a grid's children stand at
+  their stored places there.
 - `design.asset.add` stores a picture (PNG, JPEG, GIF, WebP, SVG) and returns the `src` an image
   node names. With the Pictures plugin on in a project, `design.picture.search`, `.thumb` and `.add`
   place a stock photo with its credit.
@@ -333,12 +337,13 @@ Designs outlive the build that wrote them, and the engine and the clients read a
 | **Client logic (GTK-free, tested in CI)** | |
 | Module index | `crates/relay-client/src/design/mod.rs` |
 | Scene tree: applies the engine's edits locally; a node as stored and as drawn | `crates/relay-client/src/design/scene.rs` |
-| Layout: auto layout, hugging text, pins, scrolling frames | `crates/relay-client/src/design/layout.rs` |
+| Layout: auto layout, grids, baselines, hugging text, pins, scrolling frames | `crates/relay-client/src/design/layout.rs` |
 | Hit testing; snapping | `crates/relay-client/src/design/hit.rs`, `snap.rs` |
 | Edit builders: duplicate, paste, group, frame, ungroup, align, reorder, reparent, the `expect` an edit is sent with | `crates/relay-client/src/design/edit.rs` |
 | Flip and copy/paste style | `crates/relay-client/src/design/flip.rs` |
 | Styles and named colours: new, update, reset, detach, name | `crates/relay-client/src/design/styles.rs` |
-| Polygons, arcs, smooth lines, rotation, connectors, shadows | `crates/relay-client/src/design/shapes.rs` |
+| Polygons, arcs, smooth lines, rotation, connectors, arrowheads, where a border and a picture lie, shadows | `crates/relay-client/src/design/shapes.rs` |
+| A connector's way round its nodes, a line's label | `crates/relay-client/src/design/shapes/lines.rs` |
 | What a node paints: its bounds | `crates/relay-client/src/design/bounds.rs` |
 | What `design.render` answers: boxes, the area and scale, the issues; those only a design at rest has | `crates/relay-client/src/design/boxes.rs`, `boxes/still.rs` |
 | A chart's parts, drawn from its data | `crates/relay-client/src/design/chart.rs` |

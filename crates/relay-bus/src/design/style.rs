@@ -489,7 +489,7 @@ impl Style {
         for (i, field) in STYLE_FIELDS.iter().enumerate() {
             let bit = 1 << i;
             if held & bit != 0
-                && takes(node.kind, field)
+                && style_lays(node.kind, field)
                 && !sets(node, field)
                 && partner(field).is_none_or(|other| !sets(node, other))
             {
@@ -519,6 +519,14 @@ impl Style {
         }
         out
     }
+}
+
+/// Whether a style's `field` goes under a node of `kind`: one its kind uses, but for what a style
+/// means for its boxes alone. One style dresses a card and the words on it: its gradient and
+/// border are the card's, not the letters', and its corners a box's. A text or polygon that wants
+/// them names them itself.
+pub fn style_lays(kind: NodeKind, field: &str) -> bool {
+    takes(kind, field) && !matches!((kind, field), (NodeKind::Text, "gradient" | "stroke" | "stroke_width") | (NodeKind::Polygon, "radius"))
 }
 
 /// The refusal of `key` in a style's `set`: a node field a style does not hold, or no field.

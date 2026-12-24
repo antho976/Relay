@@ -93,7 +93,7 @@ pub(super) fn frost(n: &Node) -> Option<f64> {
 }
 
 /// `mask` less what `by` leaves out.
-fn within(mask: &mut Mask, by: &Mask) {
+pub(super) fn within(mask: &mut Mask, by: &Mask) {
     for (m, c) in mask.data_mut().iter_mut().zip(by.data()) {
         *m = ((u16::from(*m) * u16::from(*c) + 127) / 255) as u8;
     }
@@ -278,7 +278,19 @@ impl Painter<'_> {
         if list.is_empty() {
             return;
         }
-        let Some(shaped) = self.shot.fonts.shape(n, self.shot.placed.wrap_width(n, r)) else { return };
+        let Some(all) = self.outlines(n, r) else { return };
+        // Hollow letters cast what is drawn of them: their outline.
+        let hollow = n.gradient.is_none() && n.runs.is_none() && ink(&text_color(self.shot.scene, n), 1.).is_none();
+        let pen = strokes::pen(n, n.stroke_width.unwrap_or(1.) * 2.).filter(|_| hollow && n.stroke.is_some());
+        let all = pen.and_then(|pen| all.stroke(&pen, 1.)).unwrap_or(all);
+        for shadow in &list {
+            self.cast(&all, None, shadow, alpha, t, clip);
+        }
+    }
+
+    /// The outlines of a text's letters where they are drawn.
+    pub(super) fn outlines(&self, n: &Node, r: &Rect) -> Option<tiny_skia::Path> {
+        let shaped = self.shot.fonts.shape(n, self.shot.placed.wrap_width(n, r))?;
         let mut pb = PathBuilder::new();
         let box_w = self.shot.placed.wrap_width(n, r).unwrap_or(r.w) as f32;
         for line in &shaped.lines {
@@ -289,11 +301,22 @@ impl Painter<'_> {
                 }
             }
         }
-        let Some(all) = pb.finish() else { return };
-        for shadow in &list {
-            self.cast(&all, None, shadow, alpha, t, clip);
+        pb.finish()
+    }
+}
+
+/// `pic` with its colours put through `matrix` (`Adjust::matrix`), what is clear left clear.
+pub(crate) fn toned(pic: &Pixmap, matrix: &[[f64; 4]; 3]) -> Pixmap {
+    let mut out = pic.clone();
+    let m = matrix.map(|row| row.map(|v| v as f32));
+    for px in out.data_mut().as_chunks_mut::<4>().0 {
+        // Premultiplied: a share of the colour is a share of what is there, what is added a share of how much is.
+        let [r, g, b, a] = px.map(f32::from);
+        for (c, row) in m.iter().enumerate() {
+            px[c] = (row[0] * r + row[1] * g + row[2] * b + row[3] * a).round().clamp(0., a) as u8;
         }
     }
+    out
 }
 
 /// A shape grown by `by` px (shrunk by a negative one): a box as a box with its corners following,

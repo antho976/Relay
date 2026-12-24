@@ -13,6 +13,7 @@
 //! leaves out is at the head of `paint.rs`.
 
 pub mod cut;
+mod faces;
 pub mod fonts;
 mod keep;
 pub mod paint;

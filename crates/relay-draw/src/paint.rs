@@ -3,18 +3,18 @@
 //!
 //! What it leaves out or draws short of v4's canvas:
 //! - words wrap and space as cosmic-text shapes them, which can differ by a pixel or a break from
-//!   Pango's; words inside an SVG picture are not drawn;
+//!   Pango's; the "…" of a cut line that runs right to left is in the colour of the text's first words;
 //! - a picture that is unreadable or not there is a quiet grey box (counted in
 //!   `Drawn::placeholders`), as is a 3D model whose file does not read, and an icon whose path does not read is one too.
 //!
 //! Its parts: `effects` (shadows, blur, blend, frosted glass) and `strokes` (borders, outlines,
 //! lines and their pens).
 
-mod effects;
+pub(crate) mod effects;
 mod strokes;
 
 use crate::fonts::Fonts;
-use relay_bus::design::{parse_color, Gradient, GradientKind, ImageFit, Node, NodeKind, Pose, TextAlign};
+use relay_bus::design::{parse_color, Gradient, GradientKind, ImageFit, Node, NodeKind, Pose, StrokeAlign, TextAlign};
 use relay_client::design::color::{fill_of, ground_of, text_color, text_on, CANVAS};
 use relay_client::design::layout::{sticky_inner, Placed};
 use relay_client::design::shapes;
@@ -116,6 +116,25 @@ pub fn layer(shot: &Shot, id: &str, alone: bool, (w, h): (u32, u32)) -> Result<D
     let s = shot.scale as f32;
     let mut painter = Painter { shot, pix: pixmap, placeholders: 0, alone };
     painter.node(id, 1., Transform::from_row(s, 0., 0., s, -shot.area.x as f32 * s, -shot.area.y as f32 * s), None);
+    Ok(Drawn { pixmap: painter.pix, placeholders: painter.placeholders })
+}
+
+/// What frame `id` holds alone, on nothing, cut to its rounded corners. Its own ground is under
+/// it only where something in it mixes with that.
+pub fn held(shot: &Shot, id: &str, (w, h): (u32, u32)) -> Result<Drawn, String> {
+    let pixmap = Pixmap::new(w.max(1), h.max(1)).ok_or("the picture has no size")?;
+    let s = shot.scale as f32;
+    let t = Transform::from_row(s, 0., 0., s, -shot.area.x as f32 * s, -shot.area.y as f32 * s);
+    let mut painter = Painter { shot, pix: pixmap, placeholders: 0, alone: false };
+    let frame = shot.scene.node(id).zip(shot.placed.rect(id)).and_then(|(n, r)| Some((n, r, painter.shape(n, &r)?)));
+    if let Some((n, r, path)) = frame {
+        if let Some(ground) = painter.ground(n, &r, 1.).filter(|_| painter.mixes(id)) {
+            painter.fill(&path, &ground, t, None);
+        }
+        if let Some(mask) = painter.inside(&path, t, None) {
+            painter.children(id, 1., t, Some(&mask));
+        }
+    }
     Ok(Drawn { pixmap: painter.pix, placeholders: painter.placeholders })
 }
 
@@ -336,7 +355,7 @@ impl Painter<'_> {
                     self.children(id, alpha, t, clip);
                 }
                 // Its border lies over what it holds.
-                self.border(n, &r, radii, alpha, t, clip);
+                self.border(n, &r, alpha, t, clip);
             }
             NodeKind::Rect | NodeKind::Sticky | NodeKind::Ellipse | NodeKind::Polygon => {
                 let boxed = matches!(n.kind, NodeKind::Rect | NodeKind::Sticky).then(|| shapes::corner_radii(n, &r));
@@ -347,7 +366,7 @@ impl Painter<'_> {
                     }
                     self.inner_shadows(n, &r, boxed, &path, alpha, t, clip);
                     match boxed {
-                        Some(radii) => self.border(n, &r, radii, alpha, t, clip),
+                        Some(_) => self.border(n, &r, alpha, t, clip),
                         None => self.outline(n, &r, &path, alpha, t, clip),
                     }
                 }
@@ -366,7 +385,7 @@ impl Painter<'_> {
                     }
                 }
                 self.text_shadows(n, &r, alpha, t, clip);
-                self.words(n, &r, shot.placed.wrap_width(n, &r), alpha, t, clip);
+                self.letters(n, &r, alpha, t, clip);
             }
             NodeKind::Line | NodeKind::Path => self.line(n, &r, alpha, t, clip),
             NodeKind::Image => self.image(n, &r, alpha, t, clip),
@@ -491,7 +510,7 @@ impl Painter<'_> {
         self.shadows(n, r, Some(radii), Some(&frame), alpha, t, clip);
         self.picture(n, r, &frame, alpha, t, clip);
         self.inner_shadows(n, r, Some(radii), &frame, alpha, t, clip);
-        self.border(n, r, radii, alpha, t, clip);
+        self.border(n, r, alpha, t, clip);
     }
 
     fn picture(&mut self, n: &Node, r: &Rect, frame: &tiny_skia::Path, alpha: f32, t: Transform, clip: Option<&Mask>) {
@@ -510,12 +529,7 @@ impl Painter<'_> {
             }
             return;
         };
-        let drawn = match n.fit.unwrap_or(ImageFit::Cover) {
-            ImageFit::Cover => Some((r.w / wide).max(r.h / tall)),
-            ImageFit::Contain => Some((r.w / wide).min(r.h / tall)),
-            ImageFit::Stretch => None,
-        }
-        .map_or(*r, |share| Rect::new(r.cx() - wide * share / 2., r.cy() - tall * share / 2., wide * share, tall * share));
+        let drawn = shapes::picture_box(n, r, wide, tall);
         if !finite(&drawn) || drawn.w <= 0. || drawn.h <= 0. {
             return;
         }
@@ -528,6 +542,12 @@ impl Painter<'_> {
             Some(pic)
         });
         let Some(pic) = made.as_ref().or(pixels.as_deref()) else { return };
+        // Toned: a copy, made once for every picture drawn of it.
+        let toned = n.adjust.as_ref().and_then(relay_bus::design::Adjust::matrix).map(|matrix| match (&path, &made) {
+            (Some(path), None) => crate::keep::toned(path, pic, &matrix),
+            _ => std::sync::Arc::new(effects::toned(pic, &matrix)),
+        });
+        let pic = toned.as_deref().unwrap_or(pic);
         let place = flipped(n, r, Transform::identity()).pre_concat(Transform::from_row((drawn.w / f64::from(pic.width())) as f32, 0., 0., (drawn.h / f64::from(pic.height())) as f32, drawn.x as f32, drawn.y as f32));
         let paint = Paint { shader: Pattern::new(pic.as_ref(), SpreadMode::Pad, FilterQuality::Bicubic, alpha, place), anti_alias: true, ..Paint::default() };
         // Contain leaves bars of the box empty: only where the picture is gets painted.
@@ -544,18 +564,45 @@ impl Painter<'_> {
         }
     }
 
+    /// A text's words, and the outline round them its `stroke` asks for: outside the letters unless
+    /// `stroke_align` says, so that letters too clear to see (`color` #00000000) are hollow.
+    fn letters(&mut self, n: &Node, r: &Rect, alpha: f32, t: Transform, clip: Option<&Mask>) {
+        let wrap = self.shot.placed.wrap_width(n, r);
+        let width = n.stroke_width.unwrap_or(1.);
+        let color = n.stroke.as_deref().and_then(|s| ink(s, alpha)).filter(|_| width > 0.);
+        let Some((color, all)) = color.and_then(|color| Some((color, self.outlines(n, r)?))) else {
+            return self.words(n, r, wrap, alpha, t, clip);
+        };
+        let place = n.stroke_align.unwrap_or(StrokeAlign::Outside);
+        self.words(n, r, wrap, alpha, t, clip);
+        self.along(n, &all, width, place, &solid(color), t, clip);
+    }
+
     /// A node's words in `r`, wrapped where the layout wrapped them: each line `line` px under
     /// the last from the box's top, aligned within the wrap width.
     fn words(&mut self, n: &Node, r: &Rect, wrap: Option<f64>, alpha: f32, t: Transform, clip: Option<&Mask>) {
         let Some(shaped) = self.shot.fonts.shape(n, wrap) else { return };
         let own = text_color(self.shot.scene, n);
         let box_w = wrap.unwrap_or(r.w) as f32;
+        let gradient = n.gradient.as_ref().filter(|_| n.kind == NodeKind::Text).and_then(|g| shade(g, &Rect::new(0., 0., r.w, r.h), alpha));
         for line in &shaped.lines {
             let at = t.pre_translate(r.x as f32 + shift(n.align, box_w, line.w), r.y as f32);
-            let color_of = |meta: usize| ink(meta.checked_sub(1).and_then(|i| shaped.colors.get(i)).cloned().flatten().as_deref().unwrap_or(&own), alpha);
+            // The gradient lies over the text's box, wherever in it this line starts.
+            let gradient = gradient.clone().map(|mut shader| {
+                shader.transform(Transform::from_translate(-shift(n.align, box_w, line.w), 0.));
+                shader
+            });
+            let of_run = |meta: usize| meta.checked_sub(1).and_then(|i| shaped.colors.get(i)).cloned().flatten();
+            // A run's own colour, else the text's gradient over all of its words, else its colour.
+            let paint_of = |meta: usize| {
+                Some(match (of_run(meta), &gradient) {
+                    (None, Some(shader)) => Paint { shader: shader.clone(), anti_alias: true, ..Paint::default() },
+                    (run, _) => solid(ink(run.as_deref().unwrap_or(&own), alpha)?),
+                })
+            };
             for (meta, path) in &line.paths {
-                if let Some(color) = color_of(*meta) {
-                    self.pix.fill_path(path, &solid(color), FillRule::Winding, at, clip);
+                if let Some(paint) = paint_of(*meta) {
+                    self.pix.fill_path(path, &paint, FillRule::Winding, at, clip);
                 }
             }
             for glyph in &line.pictures {
@@ -566,8 +613,8 @@ impl Painter<'_> {
                 self.pix.draw_pixmap(0, 0, pic.as_ref(), &paint, at.pre_translate(glyph.x + left * by, glyph.y - top * by).pre_scale(by, by), clip);
             }
             for ([x, y, w, h], meta) in &line.marks {
-                if let (Some(color), Some(bar)) = (color_of(*meta), tiny_skia::Rect::from_xywh(*x, *y, *w, *h)) {
-                    self.pix.fill_rect(bar, &solid(color), at, clip);
+                if let (Some(paint), Some(bar)) = (paint_of(*meta), tiny_skia::Rect::from_xywh(*x, *y, *w, *h)) {
+                    self.pix.fill_rect(bar, &paint, at, clip);
                 }
             }
         }

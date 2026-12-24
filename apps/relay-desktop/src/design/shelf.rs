@@ -134,7 +134,11 @@ impl Design {
             })))
             .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(rgb(INK3))
                 .child(format!("{layers} {} \u{b7} {}", if layers == 1 { "layer" } else { "layers" }, ago(row["updated_at"].as_str().unwrap_or_default()))))
-            .on_click(cx.listener(move |design, _, _, cx| design.read(Some((id, None)), cx))).into_any_element()
+            .on_click(cx.listener(move |design, _, window, cx| {
+                // The keys are the canvas's, which is what shows next: what was copied is pasted there.
+                design.focus.focus(window, cx);
+                design.read(Some((id, None)), cx);
+            })).into_any_element()
     }
 
     /// The designs deleted here, each with the way back, and what the engine refused.

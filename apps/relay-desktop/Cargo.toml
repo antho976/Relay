@@ -54,6 +54,8 @@ base64 = "0.23"
 # relay-draw brings, whose reading and breaks they are.
 kurbo = "0.13"
 unicode-linebreak = "0.1.5"
+# Which words of a text run right to left, by the rule both fonts shape by (src/canvas/words.rs).
+unicode-bidi = "0.3.18"
 # The Phone tab's H.264 decoder: libavcodec's types and version, the library opened at run time
 # (src/mirror/avcodec.rs). The headers are the build's only need of FFmpeg.
 ffmpeg-sys-next = { version = "=9.1.1", default-features = false, features = ["avcodec"] }

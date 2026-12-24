@@ -5,26 +5,33 @@
 //! paints: boxes as quads, shapes, lines and icons as paths, words as shaped text. What the
 //! toolkit's painter lacks is in the files beside it: `canvas/gradient.rs` (any gradient),
 //! `canvas/outline.rs` (shapes as points, and frames' rounded corners), `canvas/words.rs` (words
-//! of several sizes, spaced letters, "…" after several lines) and `canvas/pictured.rs` (blur,
-//! blends, frosted glass, turned frames, shadows of odd shapes: such a layer is drawn by the
-//! engine's renderer off the window's thread).
+//! of several sizes, spaced letters, right to left, "…" after several lines), `canvas/pictured.rs`
+//! (blur, blends, frosted glass, turned frames, shadows of odd shapes: such a layer is drawn by
+//! the engine's renderer off the window's thread), `canvas/stand.rs` (what stands for one until
+//! its first picture) and `canvas/corners.rs` (what a frame holds, cut to its rounded corners).
 //!
 //! What it paints short of the engine's renderer (`relay_draw::paint`):
 //!
-//! - A frame's rounded corner cuts boxes, shapes and what fills the corner, a picture or a layer
-//!   drawn as one with them; still poking past it are words, icons, strokes and shadows, and a
-//!   photo, a gradient or a layer drawn as a picture that is only near the corner, not in it.
-//! - A layer that holds a 3D model stays one the person turns, so it is not itself turned,
-//!   blurred or blended, and what it holds fades one by one.
-//! - Until a layer's picture is made, a few frames after it comes into view, a turned or blurred
-//!   one is not there and any other is painted plain (a gradient on a shape as its middle
-//!   colour); after a zoom or an edit its last picture is stretched in its place.
-//! - Words that run right to left are measured by the toolkit and drawn by the engine, whose
-//!   lines may end a word apart.
+//! - Until a layer's picture is made, a few frames after it comes into view, turned words are bars
+//!   and a turned or faded photo is coarse squares, and a 3D model is not there, as one by itself is
+//!   not until its first picture; a layer that need not be turned, softened or
+//!   mixed is painted plain (a gradient on a shape as its middle colour, a see-through box without
+//!   its shadow, a corner cut in steps). After a zoom or an edit the last picture is stretched in
+//!   its place.
+//! - Where a strong shadow runs into a frame's rounded corner, the corner's picture and the shadow
+//!   beside it can differ by a shade.
+//! - In a layer drawn as a picture, a 3D model's picked part is not lit, and two models whose clips
+//!   play at different times are seen at the first one's.
+//! - While a line with words of its own is drawn on, they stand in the middle of what is drawn of it
+//!   (`motion::posed_picture`).
+//! - Words are cut and spaced by the toolkit's shaper: a line can differ from the engine's by a
+//!   pixel or a break.
 
+mod corners;
 mod gradient;
 mod outline;
 mod pictured;
+mod stand;
 mod words;
 
 use crate::solids::Solids;
@@ -36,17 +43,17 @@ use gpui::{
 use gradient::Shades;
 use outline::{Cut, Fitted, Points, fit};
 use pictured::{Pictured, Seen, Way};
-use relay_bus::design::{Gradient, ImageFit, Node, NodeKind, StrokeCap, StrokeJoin, TextAlign, parse_color};
+use relay_bus::design::{Gradient, Node, NodeKind, StrokeCap, StrokeJoin, TextAlign, parse_color};
 use relay_client::design::color::{STROKE, fill_of, ground_of, text_color, text_on};
 use relay_client::design::layout::{Measure, Placed, sticky_inner};
 use relay_client::design::shapes::{self, Seg};
 use relay_client::design::{Camera, Rect, Scene, icons, text};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::Arc;
-use words::{Laid, face};
+use words::{Laid, Row, face};
 
 /// A colour of the design as the painter's, at a share of its own strength.
 pub fn ink(hex: &str, alpha: f32) -> Hsla {
@@ -127,8 +134,11 @@ pub struct Fonts {
     system: Rc<WindowTextSystem>,
     sizes: RefCell<HashMap<u64, (f64, f64)>>,
     laid: RefCell<HashMap<u64, Option<Rc<Laid>>>>,
+    rows: RefCell<HashMap<u64, Option<Rc<Vec<Row>>>>>,
     shades: RefCell<Shades>,
     pictured: Rc<RefCell<Pictured>>,
+    /// What shows of a frame that is painted in strips, while it is (`corners.rs`).
+    seen: Cell<Option<Bounds<Pixels>>>,
 }
 
 /// What decides how `n`'s words are laid in `wrap` page px.
@@ -142,7 +152,7 @@ fn said(n: &Node, wrap: Option<f64>) -> u64 {
 
 impl Fonts {
     pub fn new(window: &Window) -> Fonts {
-        Fonts { system: window.text_system().clone(), sizes: RefCell::default(), laid: RefCell::default(), shades: RefCell::default(), pictured: Rc::default() }
+        Fonts { system: window.text_system().clone(), sizes: RefCell::default(), laid: RefCell::default(), rows: RefCell::default(), shades: RefCell::default(), pictured: Rc::default(), seen: Cell::new(None) }
     }
 
     /// `n`'s words laid as `canvas/words.rs` lays them, once for every frame that paints them.
@@ -157,6 +167,46 @@ impl Fonts {
             *laid = HashMap::new();
         }
         laid.insert(key, made.clone());
+        made
+    }
+}
+
+impl Fonts {
+    /// The lines this window breaks `n`'s words into in `wrap` page px, found once; `None` for a
+    /// text that is one line as it is written.
+    fn rows(&self, n: &Node, wrap: Option<f64>) -> Option<Rc<Vec<Row>>> {
+        let key = said(n, wrap);
+        if let Some(rows) = self.rows.borrow().get(&key) {
+            return rows.clone();
+        }
+        let words = text::shown(n).0;
+        let mut rows = Vec::new();
+        if words::needed(n) {
+            rows = self.laid(n, wrap).map(|laid| laid.rows.clone()).unwrap_or_default();
+        } else if let Some((lines, _)) = shaped(&self.system, n, Hsla::default(), wrap, 1.) {
+            let mut from = 0;
+            for line in &lines {
+                let starts = line.wrap_boundaries.iter().filter_map(|at| line.unwrapped_layout.runs.get(at.run_ix)?.glyphs.get(at.glyph_ix).map(|glyph| glyph.index));
+                let mut ends: Vec<usize> = starts.chain([line.text.len()]).collect();
+                // One line cut to fit is what is left of the words, and "…".
+                let dots = !words[from..].starts_with(line.text.as_ref());
+                if dots {
+                    ends = vec![line.text.trim_end_matches('\u{2026}').len()];
+                }
+                let mut start = 0;
+                for end in ends {
+                    rows.push(Row { from: from + start, to: from + end, dots, way: None });
+                    start = end;
+                }
+                from += line.text.len() + 1;
+            }
+        }
+        let made = Some(rows).filter(|rows| rows.len() > 1 || rows.iter().any(|row| row.dots || row.to < words.len())).map(Rc::new);
+        let mut rows = self.rows.borrow_mut();
+        if rows.len() >= LAID {
+            *rows = HashMap::new();
+        }
+        rows.insert(key, made.clone());
         made
     }
 }
@@ -361,14 +411,15 @@ impl Paint<'_> {
         });
     }
 
-    /// A box's border, inside its edge.
+    /// A box's border, inside its edge or as `stroke_align` says.
     fn border(&self, n: &Node, r: &Rect, alpha: f32, cuts: &[Cut], window: &mut Window) {
         if n.stroke_gradient.is_some() {
             self.pictured(Way::Border, n, r, alpha, cuts, window);
             return;
         }
         let Some(stroke) = n.stroke.as_deref() else { return };
-        let (radii, least) = (Self::radii(n, r), r.w.min(r.h));
+        let (r, radii) = &shapes::border_box(n, r);
+        let (radii, least) = (if n.kind == NodeKind::Ellipse { Self::radii(n, r) } else { *radii }, r.w.min(r.h));
         let sides = n.stroke_widths.unwrap_or([n.stroke_width.unwrap_or(1.); 4]).map(|side| side.clamp(0., least.max(0.)));
         if n.dash.is_some() && sides[0] > 0. && sides.iter().all(|side| *side == sides[0]) {
             // Along the middle of the border, in the pattern the design says.
@@ -413,6 +464,11 @@ impl Paint<'_> {
         pictured::run(&self.fonts.pictured, self, window, cx);
     }
 
+    /// How far past its box a node may paint.
+    fn reach(&self, n: &Node, r: &Rect) -> f64 {
+        shapes::shadow_reach(n) + shapes::cap_reach(n, r) + shapes::arrow_size(n).max(n.stroke_width.unwrap_or(2.) * 2.) + n.blur.unwrap_or(0.) * 2. + 16.
+    }
+
     /// Paints a node and what it holds; `cuts` are the frames with rounded corners it is in.
     fn node(&self, id: &str, held: f32, cuts: &[Cut], window: &mut Window, cx: &mut App) {
         let Some(n) = self.scene.node(id).filter(|n| !n.is_hidden()) else { return };
@@ -425,18 +481,19 @@ impl Paint<'_> {
         let clips = n.kind == NodeKind::Frame && n.clip != Some(false);
         let turn = shapes::rotation(n);
         // What is out of view is passed over, unless what it holds may reach into view.
-        let connector = n.kind == NodeKind::Line && (n.from.is_some() || n.to.is_some());
-        let reach = shapes::shadow_reach(n) + shapes::cap_reach(n, &r) + shapes::arrow_size(n).max(n.stroke_width.unwrap_or(2.) * 2.) + n.blur.unwrap_or(0.) * 2. + 16.;
-        if (!n.kind.holds_children() || clips) && !connector && !self.view.intersects(&shapes::rotated_bounds(&r, turn).inflate(reach)) {
-            return;
+        let connector = n.kind == NodeKind::Line && (n.from.is_some() || n.to.is_some() || n.text.is_some());
+        if (!n.kind.holds_children() || clips) && !connector {
+            let around = shapes::rotated_bounds(&r, turn).inflate(self.reach(n, &r));
+            if !self.view.intersects(&around) || !self.bounds(&around).intersects(&window.content_mask().bounds) {
+                return;
+            }
         }
         let way = self.way(n, &r, turn, own, alpha);
         if let Some(way @ (Way::Layer | Way::Over)) = way {
             match self.pictured(way, n, &r, if way == Way::Over { 1. } else { held }, cuts, window) {
                 Seen::Painted => return,
-                // Better nothing for a moment than upright, sharp or solid and then not.
-                Seen::Waits if turn != 0. || n.blur.is_some_and(|blur| blur > 0.) || (n.kind == NodeKind::Image && alpha < 1.) => return,
-                Seen::Waits | Seen::Never => {}
+                Seen::Waits if Self::odd(n, turn, alpha) => return self.stand(id, held, cuts, window, cx),
+                Seen::Waits => {}
             }
         }
         // Behind glass, what is under it is painted with its own ground.
@@ -458,11 +515,11 @@ impl Paint<'_> {
                         all.push(if left.pokes { Cut { rect: r, radii: Self::radii(n, &r) } } else { Cut { rect: left.rect, radii: left.radii } });
                     }
                     window.with_content_mask(Some(self.mask(&r, window)), |window| {
-                        self.model(n, &r, bounds, alpha, window, cx);
-                        self.children(id, alpha, &all, window, cx);
+                        self.model(n, &r, bounds, alpha, &all, window, cx);
+                        self.held(n, &r, alpha, &all, window, cx);
                     });
                 } else {
-                    self.model(n, &r, bounds, alpha, window, cx);
+                    self.model(n, &r, bounds, alpha, cuts, window, cx);
                     self.children(id, alpha, cuts, window, cx);
                 }
                 // Its border lies over what it holds.
@@ -505,7 +562,7 @@ impl Paint<'_> {
                 }
                 self.words(n, &r, self.placed.wrap_width(n, &r), alpha, window, cx);
             }
-            NodeKind::Line | NodeKind::Path => self.line(n, &r, turn, alpha, cuts, window),
+            NodeKind::Line | NodeKind::Path => self.line(n, &r, turn, alpha, cuts, window, cx),
             NodeKind::Image => {
                 self.shadows(n, &r, alpha, false, cuts, window);
                 self.picture(n, &r, alpha, cuts, window);
@@ -516,11 +573,20 @@ impl Paint<'_> {
     }
 
     /// A frame's 3D object, under what the frame holds, with its sizes written by a flat view.
-    fn model(&self, n: &Node, r: &Rect, bounds: Bounds<Pixels>, alpha: f32, window: &mut Window, cx: &mut App) {
+    #[allow(clippy::too_many_arguments)]
+    fn model(&self, n: &Node, r: &Rect, bounds: Bounds<Pixels>, alpha: f32, cuts: &[Cut], window: &mut Window, cx: &mut App) {
         let Some(model) = n.model.as_deref() else { return };
         let [_, red, green, blue] = crate::theme::accent().to_be_bytes();
+        // Its picture, cut to the corners it reaches.
+        let cut = |place: Bounds<Pixels>| {
+            let of = |at: Pixels, from: Pixels| f64::from(f32::from(at - from)) / self.camera.zoom;
+            let (x, y) = (of(place.origin.x, self.origin.x) + self.camera.x, of(place.origin.y, self.origin.y) + self.camera.y);
+            let left = fit(&Rect::new(x, y, of(place.size.width, px(0.)), of(place.size.height, px(0.))), [0.; 4], cuts);
+            (self.bounds(&left.rect), self.corners(left.radii))
+        };
+        let seen = self.fonts.seen.get().unwrap_or_else(|| window.content_mask().bounds);
         let part = self.part.filter(|(of, _)| *of == n.id).map(|(_, part)| part);
-        let panes = match self.solids.borrow_mut().paint(&n.id, model, part, [red, green, blue], bounds, window) {
+        let panes = match self.solids.borrow_mut().paint(&n.id, model, part, [red, green, blue], bounds, seen, &cut, window) {
             Ok(panes) => panes,
             // Its file is not there.
             Err(()) => return window.paint_quad(quad(bounds, self.corners(Self::radii(n, r)), absent(alpha), px(0.), Hsla::default(), BorderStyle::Solid)),
@@ -571,11 +637,14 @@ impl Paint<'_> {
         }
     }
 
-    /// A closed shape's stroke, inside its edge as a box's border is.
+    /// A closed shape's stroke, inside its edge as a box's border is, or as `stroke_align` says.
     fn edge(&self, n: &Node, outlines: &[Points], stroke: Option<&str>, width: f64, alpha: f32, window: &mut Window) {
         let Some(stroke) = stroke.filter(|_| width > 0.) else { return };
-        let along: Vec<Vec<Point<Pixels>>> = outlines.iter().map(|outline| self.points(&outline::inset(outline, width / 2.))).collect();
-        self.stroke(&along, self.pen(n, width, 1., Some(LineJoin::Miter)), ink(stroke, alpha), window);
+        let by = width / 2. - shapes::stroke_out(n, width);
+        let along: Vec<Vec<Point<Pixels>>> = outlines.iter().map(|outline| self.points(&outline::inset(outline, by))).collect();
+        // Inside the edge a corner's join is hidden; past it, it is the one the design says.
+        let join = (by >= width / 2.).then_some(LineJoin::Miter);
+        self.stroke(&along, self.pen(n, width, 1., join), ink(stroke, alpha), window);
     }
 
     /// Closed `outlines` in the stroke `pen`.
@@ -614,13 +683,20 @@ impl Paint<'_> {
     }
 
     /// A line or a drawing: its fill when it has an inside, its stroke, its arrowheads.
-    fn line(&self, n: &Node, r: &Rect, turn: f64, alpha: f32, cuts: &[Cut], window: &mut Window) {
+    #[allow(clippy::too_many_arguments)]
+    fn line(&self, n: &Node, r: &Rect, turn: f64, alpha: f32, cuts: &[Cut], window: &mut Window, cx: &mut App) {
         let turned = |(x, y): (f64, f64)| shapes::rotate(x, y, r.cx(), r.cy(), turn);
         let at = |p: (f64, f64)| { let (x, y) = turned(p); self.at(x, y) };
         let closed = shapes::closed_shape(n);
         let flat = || shapes::stroke_outline(n, r).into_iter().map(turned).collect::<Points>();
         if shapes::fillable_line(n) && (n.fill.is_some() || n.gradient.is_some()) {
             self.shape(n, r, vec![flat()], turn, alpha, cuts, window);
+        }
+        // Its words, in the gap it leaves for them.
+        let label = shapes::line_label(self.scene, self.placed, n, r, self.fonts);
+        if let Some(label) = &label {
+            let words = Node { align: Some(n.align.unwrap_or(TextAlign::Center)), ..n.clone() };
+            self.words(&words, &label.rect, None, alpha, window, cx);
         }
         let width = n.stroke_width.unwrap_or(2.);
         let stroke = n.stroke.as_deref().unwrap_or(STROKE);
@@ -634,10 +710,9 @@ impl Paint<'_> {
         let heads = shapes::arrowheads(self.scene, self.placed, n, r);
         let mut path = self.pen(n, shapes::line_width(n), 1., None);
         // Under a head the line stops short of the tip, or its own end would show past it.
-        let back = |head: Option<bool>| if head == Some(true) { shapes::arrow_size(n) * 0.6 } else { 0. };
         let trimmed = |points: Points| {
             let long: f64 = points.windows(2).map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1)).sum();
-            let (first, last) = (back(n.arrow_start), back(n.arrow_end));
+            let (first, last) = shapes::heads_back(n);
             if long > first + last { shortened(points, first, last) } else { points }
         };
         let straight = |points: Points, path: &mut PathBuilder| {
@@ -645,7 +720,9 @@ impl Paint<'_> {
             path.move_to(at(*first));
             points[1..].iter().for_each(|to| path.line_to(at(*to)));
         };
-        if shapes::routed(n) {
+        if let Some(gap) = label.and_then(|label| label.gap) {
+            shapes::line_runs(self.scene, self.placed, n, r, &gap, None).into_iter().for_each(|run| straight(run, &mut path));
+        } else if shapes::routed(n) {
             // A connector runs wherever its ends are.
             let (points, curved) = shapes::line_points(self.scene, self.placed, n);
             match (curved, points.as_slice()) {
@@ -673,7 +750,7 @@ impl Paint<'_> {
             window.paint_path(path, color);
         }
         for head in heads {
-            if let Some(path) = filled(&[head.map(at).to_vec()]) {
+            if let Some(path) = filled(&[head.outline.into_iter().map(at).collect()]) {
                 window.paint_path(path, color);
             }
         }
@@ -720,15 +797,7 @@ impl Paint<'_> {
         let Some(Picture::Ready(image, (wide, tall))) = n.src.as_deref().and_then(|src| self.pictures.get(src)) else {
             return window.paint_quad(quad(self.bounds(r), self.corners(radii), absent(alpha), px(0.), Hsla::default(), BorderStyle::Solid));
         };
-        let share = match n.fit.unwrap_or(ImageFit::Cover) {
-            ImageFit::Cover => Some((r.w / wide).max(r.h / tall)),
-            ImageFit::Contain => Some((r.w / wide).min(r.h / tall)),
-            ImageFit::Stretch => None,
-        };
-        let drawn = match share {
-            Some(share) => Rect::new(r.cx() - wide * share / 2., r.cy() - tall * share / 2., wide * share, tall * share),
-            None => *r,
-        };
+        let drawn = shapes::picture_box(n, r, *wide, *tall);
         let mut left = Self::fitted(r, radii, cuts);
         if left.pokes {
             left = Fitted { rect: *r, radii, whole: *r, pokes: false };

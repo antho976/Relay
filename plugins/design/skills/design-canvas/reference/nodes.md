@@ -35,16 +35,16 @@ by default (`#1E1D1B`, the canvas colour): put light screens in a frame (white b
 | kind | for | key fields |
 | --- | --- | --- |
 | `page` | a sheet; its `fill` is the canvas colour | `name`, `fill`, `timeline` |
-| `frame` | artboards, cards, buttons, rows: a box that clips and can lay out children | `w h fill radius stroke shadow layout gap row_gap padding justify items clip scroll` |
+| `frame` | artboards, cards, buttons, rows: a box that clips and can lay out children | `w h fill radius stroke shadow layout gap row_gap padding justify items columns clip scroll` |
 | `group` | nodes moved together; paints nothing; its box is its children's | children at offsets from the group |
 | `rect`, `ellipse` | shapes, avatars, dividers; an ellipse with `arc` is a pie, donut, ring or gauge | `w h fill stroke stroke_width radius`, `arc: {start, sweep, inner, cap}` |
-| `line` | lines and arrows; with `closed` (and `fill`) a shape of your own | `points: [[x,y],…]` relative to `x/y`, `stroke`, `stroke_width`, `arrow_end`, `arrow_start`, `closed`, `smooth`, `fill` |
-| `text` | words | `text font font_size font_weight color align line_height letter_spacing italic underline strike text_case runs max_lines` |
+| `line` | lines and arrows; with `closed` (and `fill`) a shape of your own | `points: [[x,y],…]` relative to `x/y`, `stroke`, `stroke_width`, `arrow_end`, `arrow_start`, `text` (its label), `closed`, `smooth`, `fill`; attached: `from`, `to`, `from_side`, `to_side`, `route` |
+| `text` | words | `text font font_size font_weight color align line_height letter_spacing italic underline strike text_case runs max_lines gradient stroke stroke_width` |
 | `sticky` | a note card | `text`, `fill` (paper), `w h` |
 | `path` | a freehand stroke | `points`, `stroke`, `stroke_width` |
-| `image` | a picture | `src` from `design.asset.add`, `w h` (both needed), `fit: cover|contain|stretch`, `radius` |
+| `image` | a picture | `src` from `design.asset.add`, `w h` (both needed), `fit: cover|contain|stretch`, `position`, `adjust`, `radius` |
 | `frame` with `model` | a 3D object, `<model>` in markup | `models.md` |
-| `polygon` | triangles, diamonds, hexagons, stars, flowchart decisions | `sides` (3 triangle, 4 diamond, 6 hexagon…, 3 to 24), `star` (inner ratio 0.05 to 0.95, e.g. 0.4; **a star with no `sides` has 5 points**), `fill`, `stroke`, `text` |
+| `polygon` | triangles, diamonds, hexagons, stars, flowchart decisions | `sides` (3 triangle, 4 diamond, 6 hexagon…, 3 to 24), `star` (inner ratio 0.05 to 0.95, e.g. 0.4; **a star with no `sides` has 5 points**), `radius`, `fill`, `stroke`, `text` |
 | `icon` | interface icons in mockups | `icon` (a name below, or one saved to Relay's set), `stroke` (its colour), `w h` (24 is the native size, which an icon added without one gets) |
 
 Icons are outline icons on a 24-unit grid, drawn at the smaller of `w` and `h`, stroke 2 px unless
@@ -66,14 +66,14 @@ saved icon changes or goes. `design.icon.save` with `replace: true` changes a sa
 `design.icon.delete` removes one, only when the person asks.
 
 **A kind refuses fields that are not its own**, naming the kinds that use it: `radius: ellipse
-nodes do not use it (it is for frame, rect, sticky, image)`. `null` always clears a field, on any
+nodes do not use it (it is for frame, rect, sticky, image, polygon)`. `null` always clears a field, on any
 kind (it never refuses), so an update can drop a stale one. A page takes no `style`, `motion`,
 `opacity`, `pin_*` or `absolute`; only a frame or page takes `timeline`; only a frame takes
-`scroll`, `layout`, `gap` and `clip`; `padding` is for frames and the labels of rect, ellipse and
+`scroll`, `layout`, `columns`, `gap` and `clip`; `padding` is for frames and the labels of rect, ellipse and
 polygon.
 
-Any node but a page can also take `rotation` (degrees clockwise about its centre, ±3600; **not a
-`line`: its turn is its points**), `locked` (the person cannot select or move it on the canvas;
+Any node but a page can also take `align_self` and `col_span` (`reference/layout.md`), `rotation`
+(degrees clockwise about its centre, ±3600; **not a `line`: its turn is its points**), `locked` (the person cannot select or move it on the canvas;
 your edits still change it), `opacity`, `blur` (0 to 200 px), `blend` and a shape `gradient`
 instead of `fill`:
 `{"kind": "linear", "angle": 135, "stops": [{"at": 0, "color": "#4C9DFF"}, {"at": 1, "color": "#A178FF"}]}`
@@ -118,6 +118,19 @@ More you can reach for:
 - **Strokes**: `stroke_cap` (`butt`, `round`, `square`; a solid line or path is round by default,
   dashes butt) and `stroke_join` (`miter`, `round`, `bevel`; ellipse, polygon, line, path).
   `stroke_gradient` (shaped like `gradient`) paints along the stroke, even with no `stroke`.
+- **`stroke_align`** says where a border lies on the edge: `inside` (default), `center` or
+  `outside`, on a box, ellipse, polygon, closed line or image. It moves nothing else: an outside
+  border is drawn past `w` and `h`, so leave room for it (a focus ring is `"stroke_align": "outside"`).
+- **Rounded points**: `radius` on a polygon or star rounds every corner of it, as far as its sides
+  allow: `"sides": 3, "radius": 8` is a play button.
+- **Outlined and gradient text**: `stroke` and `stroke_width` on a text outline its letters, outside
+  them unless `stroke_align` says; with `"color": "#00000000"` they are hollow. `gradient` paints the
+  letters across the text's box instead of `color` (a run with a `color` keeps it). Neither changes
+  how the words are laid. A `style`'s `gradient` and `stroke` are for its boxes: a text names its own.
+- **Pictures**: `position: [x, y]`, each 0 to 1, is the part of a cropped image that shows
+  (`[0.5, 0]` keeps a portrait's head; markup `position=top` or `"30% 0%"`), and where a `contain`
+  one sits. `adjust` tones it: `{"brightness": 1.1, "contrast": 0.9, "saturation": 1.2}` (each 0 to
+  4, 1 as it is), `"grayscale"` 0 to 1; markup `adjust="brightness 0.7 grayscale 1"`.
 - **Shadows and glow.** Frame, rect, ellipse, polygon, sticky and image take `shadow` (outer, or
   `"inset": true` inside the edge) or `shadows`, a list of 1 to 8 painted in order (give one field
   or the other; blur 0 to 200). **Text, line, path and icon cast an outer shadow only, without
@@ -145,6 +158,17 @@ More you can reach for:
 
 **Connectors.** A `line` with `from` and `to` (node ids on its page) runs from one node's edge to
 the other's and follows them when they move — `points` are not needed. `route` is `straight` (default),
-`elbow` (right angles) or `curve`; `arrow_end: true` puts a head on it:
+`elbow` (right angles) or `curve`; `arrow_end: true` puts a head on it, or name its shape:
+`"triangle"` (what `true` draws), `"open"`, `"circle"`, `"diamond"` or `"bar"` (`arrow_start` too):
 `{"op":"add","node":{"parent":"page-1","kind":"line","from":"start","to":"decide","route":"elbow","arrow_end":true}}`.
 Build flowcharts this way: boxes and diamonds with `text`, connectors between them.
+
+- **A label**: `text` on a line is written level in the middle of it, and the line stops for it, on
+  any ground (`<line from=ok to=pay arrow_end size=13>yes</line>`). It takes a text's `font_size`,
+  `color`, `font_weight` and the rest. Leave the line room: one too short for its words has them
+  beside it.
+- **Sides**: `from_side` and `to_side` (`top`, `right`, `bottom`, `left`) say which side of each node
+  it leaves and arrives at, in the middle, square to it. An `elbow` given either one goes round both
+  nodes, never through them: `from_side: "bottom", to_side: "bottom"` runs under the two, and
+  `from_side: "right", to_side: "right"` is a loop back. Without sides a connector heads for the
+  other node's centre.

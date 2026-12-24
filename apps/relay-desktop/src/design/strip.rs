@@ -2,7 +2,8 @@
 //! solid it is, and for a text its size and weight. It is there only while something is picked, and
 //! shows only what every layer picked has. A number is kept by Enter or by going elsewhere, takes a
 //! sum (`120+16`), and Up and Down step it (by 10 with Shift), seen at once and one edit when the
-//! keys rest. Several layers that differ show a dash, and what is typed goes to all of them.
+//! keys rest. Several layers that differ show a dash, and what is typed goes to all of them; the
+//! keys that line them up (`align.rs`) stand after the numbers.
 use super::edit::Run;
 use super::{Design, over};
 use crate::icons::icon;
@@ -13,6 +14,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use relay_bus::design::{Node, NodeKind, NodeOp, parse_color, takes};
 use relay_client::design::layout::{self, Placed, is_laid};
+use relay_client::design::names::name_key;
 use relay_client::design::number::{eval, fmt};
 use relay_client::design::{Rect, Scene, color, edit, shapes};
 use serde_json::{Map, Value, json};
@@ -384,10 +386,7 @@ impl Design {
                         "down" if part != Part::Colour => design.step_part(part, -by, window, cx),
                         // What was typed is left.
                         "escape" => {
-                            if let Some(cell) = design.hand.strip.cells.iter().find(|cell| cell.part == part) {
-                                let wrote = cell.wrote.clone();
-                                cell.state.update(cx, |state, cx| state.set_value(wrote, window, cx));
-                            }
+                            design.leave_typed(part, window, cx);
                             design.focus.focus(window, cx);
                         }
                         _ => return,
@@ -401,7 +400,31 @@ impl Design {
             let name = now.map_or("\u{2013}".to_string(), |now| WEIGHTS.iter().find(|(weight, _)| *weight == now).map_or_else(|| now.to_string(), |(_, name)| (*name).to_string()));
             over("weight", name, false).gap(px(4.)).child(icon("chevron-down", 12, INK3)).on_click(cx.listener(move |design, event: &ClickEvent, window, cx| design.offer_weights(now, event, window, cx)))
         });
-        Some(card.children(cells).children(weight))
+        let card = card.children(cells).children(weight).children(self.align_keys(&scene, cx));
+        // The design's own colours stand over the strip while one is typed.
+        let named = self.hand.strip.cells.iter().find(|cell| cell.part == Part::Colour && parts.contains(&Part::Colour) && cell.state.focus_handle(cx).is_focused(window)).and_then(|cell| {
+            let text = cell.state.read(cx).value();
+            let key = if text.as_ref() == cell.wrote { String::new() } else { name_key(text.trim().trim_start_matches('$')) };
+            let named: Vec<_> = scene.styles().colors.iter().filter(|(name, _)| super::find::found(&key, [name.as_str()])).take(12).map(|(name, value)| (name.clone(), value.clone())).collect();
+            (!named.is_empty()).then(|| div().occlude().max_w(px(420.)).flex().flex_wrap().items_center().justify_center().gap(px(2.)).p(px(3.)).rounded(px(10.)).bg(rgb(CARD)).border_1().border_color(edge2())
+                .children(named.into_iter().enumerate().map(|(at, (name, value))| over(("named", at), "", false).gap(px(6.)).child(swatch(&value)).child(SharedString::from(name.clone()))
+                    // On the press: by its release the field has let the keyboard go, and this with it.
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |design, _, window, cx| {
+                        cx.stop_propagation();
+                        design.leave_typed(Part::Colour, window, cx);
+                        design.set_picked(Some(Part::Colour), &name, cx);
+                        design.focus.focus(window, cx);
+                    })))))
+        });
+        Some(div().flex().flex_col().items_center().gap(px(6.)).children(named).child(card))
+    }
+
+    /// What is typed in a field and not kept is written over with what it was.
+    fn leave_typed(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(cell) = self.hand.strip.cells.iter().find(|cell| cell.part == part) {
+            let wrote = cell.wrote.clone();
+            cell.state.update(cx, |state, cx| state.set_value(wrote, window, cx));
+        }
     }
 }
 

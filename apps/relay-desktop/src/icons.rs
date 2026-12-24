@@ -46,6 +46,17 @@ fn outline(name: &str) -> Option<&'static str> {
         "shape-line" => "M5 19 L19 5",
         "shape-text" => "M5 7 V4 h14 v3 M12 4 v16 M9 20 h6",
         "shape-polygon" => "M12 4 l9 16 H3 z",
+        // Layers lined up: the side they come to with two of them, or the two sides a gap is shared
+        // between; the canvas's notes.
+        "line-left" => "M4 3 v18 M8 6 h12 v4 H8 z M8 14 h7 v4 H8 z",
+        "line-middle" => "M12 3 v3 M12 10 v4 M12 18 v3 M5 6 h14 v4 H5 z M8 14 h8 v4 H8 z",
+        "line-right" => "M20 3 v18 M4 6 h12 v4 H4 z M9 14 h7 v4 H9 z",
+        "line-top" => "M3 4 h18 M6 8 h4 v12 H6 z M14 8 h4 v7 h-4 z",
+        "line-centre" => "M3 12 h3 M10 12 h4 M18 12 h3 M6 5 h4 v14 H6 z M14 8 h4 v8 h-4 z",
+        "line-bottom" => "M3 20 h18 M6 4 h4 v12 H6 z M14 9 h4 v7 h-4 z",
+        "share-across" => "M4 4 v16 M20 4 v16 M10 8 h4 v8 h-4 z",
+        "share-down" => "M4 4 h16 M4 20 h16 M8 10 h8 v4 H8 z",
+        "shape-sticky" => "M4 4 h16 v10 l-6 6 H4 z M14 20 v-6 h6",
         // Sound off: the speaker of `volume` with a cross where its waves were.
         "volume-x" => "M11 5 6 9H2v6h4l5 4z M16 9 l6 6 M22 9 l-6 6",
         // A chat's pull request (the side list): open, merged, closed, and its branch deleted.

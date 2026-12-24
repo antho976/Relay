@@ -62,7 +62,7 @@ pub(crate) fn extend_tool(tool: &mut Value) {
 }
 
 /// What `ops` says once its fields' own prose is gone: where that prose is.
-const EDIT_FIELDS_ELSEWHERE: &str = " Each edit's fields are named and typed here; what each one does is in the design-canvas skill, and bus.schema {\"op\":\"design.apply\"} has every field's description.";
+const EDIT_FIELDS_ELSEWHERE: &str = " Each edit's fields are named and typed here; what each one does is in the design-canvas skill, and bus.schema {\"op\":\"design.apply\"} has every field's description. An icon's name: design.icon.list finds it.";
 
 /// design.apply's input schema with every field's names, types, enums and limits but not the
 /// prose under each edit's fields: that prose was 40 KB of a 61 KB tool, read whole each time a
@@ -86,12 +86,16 @@ fn lean_edits(schema: &mut Value) {
 
 /// `schema` without a `description` anywhere in it, nor a number's `format` (`double`, `uint32`:
 /// its type and limits say all an agent can use); a field that is itself named `description` or
-/// `format` (a key of `properties`) stays.
+/// `format` (a key of `properties`) stays. A list of very many values (the icons' names, which
+/// `design.icon.list` finds by what they mean) goes too.
 fn without_descriptions(schema: &mut Value) {
     match schema {
         Value::Object(map) => {
             map.remove("description");
             map.remove("format");
+            if map.get("enum").and_then(Value::as_array).is_some_and(|values| values.len() > 40) {
+                map.remove("enum");
+            }
             for (key, value) in map.iter_mut() {
                 match (key.as_str(), value) {
                     ("properties" | "patternProperties", Value::Object(fields)) => fields.values_mut().for_each(without_descriptions),
@@ -441,6 +445,7 @@ mod tests {
         assert!(ops["description"].as_str().unwrap().ends_with(EDIT_FIELDS_ELSEWHERE));
         assert!(ops["items"]["oneOf"].as_array().unwrap().iter().all(|edit| edit["description"].is_string()), "each edit still says what it does");
         assert!(tool["inputSchema"]["properties"]["render"]["description"].is_string());
+        assert!(tool["inputSchema"]["$defs"]["DesignLayout"].to_string().contains("grid"), "a short list of values stays");
         // A field named `description` is a field, not prose.
         let mut schema = json!({"properties": {"description": {"type": "string", "description": "prose"}}, "description": "prose"});
         without_descriptions(&mut schema);

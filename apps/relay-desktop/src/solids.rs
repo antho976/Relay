@@ -11,8 +11,8 @@
 //! it was made, until the person plays it: then it is drawn at each step of a thirtieth of a
 //! second, over and over, for as long as it is in view. A step it has no time for is left out.
 
-use gpui::{Bounds, Pixels, RenderImage, Window, point, px, size};
-use relay_bus::design::model::Model;
+use gpui::{Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
+use relay_bus::design::model::{Model, ModelView};
 use relay_client::design::Scene;
 use relay_solid::{Camera, Mesh, Pane, PartOf, Shot, Sight, panes};
 use std::collections::HashMap;
@@ -31,6 +31,35 @@ const STEPS: f32 = 30.;
 
 /// A clip by its name, and the step it is seen at.
 type Pose = Option<(String, u32)>;
+
+/// How a model is seen: the side the person turned it to, and the step of its clip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stance {
+    sight: Sight,
+    pose: Pose,
+}
+
+impl Stance {
+    /// Has `model` begin as this has it, for a picture of it made elsewhere.
+    pub fn set(&self, model: &mut Model) {
+        model.view = Some(match self.sight {
+            Sight::Solid(Camera { turn, tilt }) => {
+                (model.turn, model.tilt) = (Some(f64::from(turn)), Some(f64::from(tilt)));
+                ModelView::Solid
+            }
+            Sight::Flat => ModelView::Flat,
+            Sight::Front => ModelView::Front,
+            Sight::Side => ModelView::Side,
+            Sight::Top => ModelView::Top,
+        });
+        model.clip = self.pose.as_ref().map(|(clip, _)| clip.clone());
+    }
+
+    /// Where in its clip it is.
+    pub fn at_ms(&self) -> f64 {
+        self.pose.as_ref().map_or(0., |(_, step)| f64::from(*step) / f64::from(STEPS) * 1e3)
+    }
+}
 
 /// What the person plays of a model: the clip, where in it, and since when it runs from there.
 #[derive(Clone)]
@@ -179,8 +208,10 @@ impl Solids {
 
     /// Paints `model` in `bounds`; the panes whose sizes are to be written, in the window's
     /// pixels from its corner. `None`: there is nothing to paint yet, or its file is missing
-    /// (`Err`).
-    pub fn paint(&mut self, id: &str, model: &Model, picked: Option<&str>, accent: [u8; 3], bounds: Bounds<Pixels>, window: &mut Window) -> Result<Vec<Pane>, ()> {
+    /// (`Err`). `seen` is what shows of the canvas, and `cut` what is left of a box there with how
+    /// round its corners are.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&mut self, id: &str, model: &Model, picked: Option<&str>, accent: [u8; 3], bounds: Bounds<Pixels>, seen: Bounds<Pixels>, cut: &dyn Fn(Bounds<Pixels>) -> (Bounds<Pixels>, Corners<Pixels>), window: &mut Window) -> Result<Vec<Pane>, ()> {
         let dense = window.scale_factor();
         let held = self.held.entry(id.to_string()).or_default();
         held.frame = self.frame;
@@ -191,7 +222,7 @@ impl Solids {
         let sight = held.own.unwrap_or_else(|| first(model));
         let whole = [f32::from(bounds.size.width) * dense, f32::from(bounds.size.height) * dense].map(|side| side.round().max(1.));
         // The part of it in view, in its own pixels.
-        let mask = window.content_mask().bounds.intersect(&bounds);
+        let mask = seen.intersect(&bounds);
         let from = [f32::from(mask.origin.x - bounds.origin.x) * dense, f32::from(mask.origin.y - bounds.origin.y) * dense];
         let until = [from[0] + f32::from(mask.size.width) * dense, from[1] + f32::from(mask.size.height) * dense];
         if until[0] - from[0] < 1. || until[1] - from[1] < 1. {
@@ -230,7 +261,8 @@ impl Solids {
                 sides = size(px(shot.part[2] as f32 / dense), px(shot.part[3] as f32 / dense));
             }
             let place = Bounds::new(corner, sides);
-            let _ = window.paint_image(place, place, Default::default(), image.clone(), 0, false);
+            let (shown, corners) = cut(place);
+            let _ = window.paint_image(shown, place, corners, image.clone(), 0, false);
         }
         if held.missing {
             return Err(());
@@ -241,6 +273,24 @@ impl Solids {
             Sight::Solid(_) => Vec::new(),
             flat => panes(mesh, [f32::from(bounds.size.width), f32::from(bounds.size.height)], flat),
         })
+    }
+
+    /// Has a model that is painted in the picture of the layer it is in ready to be played and its
+    /// parts picked: read, with the least picture of it in place of its own.
+    pub fn rest(&mut self, id: &str, model: &Model) {
+        let held = self.held.entry(id.to_string()).or_default();
+        held.frame = self.frame;
+        if held.of.parts != model.parts || held.of.src != model.src {
+            (held.of, held.mesh, held.posed, held.missing) = (stuff(model), None, None, false);
+        }
+        let pose = held.pose(model, held.own.unwrap_or_else(|| first(model)));
+        held.wants = Some((Shot { size: [1., 1.], part: [0, 0, 1, 1], sight: first(model), lit: None, bgra: true }, pose));
+    }
+
+    pub fn stance(&self, id: &str, model: &Model) -> Stance {
+        let sight = self.sight(id, model);
+        let pose = self.held.get(id).map_or_else(|| model.clip.clone().map(|clip| (clip, 0)), |held| held.pose(model, sight));
+        Stance { sight, pose }
     }
 
     /// The frame is painted: what is to be drawn next, and what was not in view let go.

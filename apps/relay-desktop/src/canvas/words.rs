@@ -8,21 +8,20 @@
 //! lines break where the layout was told they do. Everything else keeps the toolkit's own way.
 
 use gpui::{FontId, FontStyle, FontWeight, GlyphId, Hsla, Pixels, Point, TextRun, Window, WindowTextSystem, font, point, px, size};
-use relay_bus::design::{Node, TextAlign};
+use relay_bus::design::{Node, TextAlign, TextRun as Run};
 use relay_client::design::text;
 use std::collections::HashSet;
+use unicode_bidi::BidiInfo;
 
 /// Whether `n`'s words need laying here.
 pub fn needed(n: &Node) -> bool {
     let spaced = |spacing: Option<f64>| spacing.is_some_and(|by| by != 0.);
-    let own = spaced(n.letter_spacing) || n.max_lines.is_some_and(|most| most > 1) || n.runs.iter().flatten().any(|run| run.font_size.is_some() || run.rise.is_some() || spaced(run.letter_spacing));
-    // Words that run right to left are not laid here: their picture is drawn (`Paint::way`).
-    own && !leftward(n)
+    leftward(n) || spaced(n.letter_spacing) || n.max_lines.is_some_and(|most| most > 1) || n.runs.iter().flatten().any(|run| run.font_size.is_some() || run.rise.is_some() || spaced(run.letter_spacing))
 }
 
 /// Whether some of `n`'s words run right to left. The toolkit has those of one line in their
 /// order, and of more than one out of their box.
-pub fn leftward(n: &Node) -> bool {
+fn leftward(n: &Node) -> bool {
     n.text.as_deref().is_some_and(|text| text.chars().any(|c| matches!(c as u32, 0x590..=0x8FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF)))
 }
 
@@ -58,13 +57,66 @@ struct Mark {
 struct Line {
     /// How wide its words are.
     w: f32,
+    /// It runs right to left, from the right of its box.
+    back: bool,
     glyphs: Vec<Glyph>,
     /// Underlines and strikes, each from its middle.
     marks: Vec<Mark>,
 }
 
+/// One line of a text as the window breaks it: the bytes of the drawn text in it, and whether a
+/// "…" ends it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub from: usize,
+    pub to: usize,
+    pub dots: bool,
+    /// Which way a line of a text that runs both ways does: a line by itself does as its first
+    /// letter.
+    pub way: Option<char>,
+}
+
+/// `n` with its lines broken by hand at `rows`, for the engine to draw as this window lays them.
+pub fn broken(n: &Node, rows: &[Row]) -> Node {
+    let (words, starts) = text::shown(n);
+    let runs = text::run_bytes(n, &starts);
+    // The new letters, and whose look each has.
+    let (mut said, mut whose) = (String::new(), Vec::new());
+    for (nth, row) in rows.iter().enumerate() {
+        if nth > 0 {
+            said.push('\n');
+            whose.push(None);
+        }
+        if let Some(way) = row.way {
+            said.push(way);
+            whose.push(None);
+        }
+        let line = &words[row.from..row.to];
+        for (at, c) in line.trim_end_matches(' ').char_indices() {
+            said.push(c);
+            whose.push(runs.iter().rposition(|(start, end, _)| (*start as usize..*end as usize).contains(&(row.from + at))));
+        }
+        if row.dots {
+            said.push('\u{2026}');
+            whose.push(whose.last().copied().flatten());
+        }
+    }
+    let mut own: Vec<(Option<usize>, Run)> = Vec::new();
+    for (at, whose) in whose.iter().enumerate() {
+        let Some(run) = *whose else { continue };
+        match own.last_mut().filter(|(last, look)| *last == Some(run) && look.end as usize == at) {
+            Some((_, look)) => look.end += 1,
+            None => own.push((Some(run), Run { start: at as u32, end: at as u32 + 1, ..runs[run].2.clone() })),
+        }
+    }
+    let runs = n.runs.is_some().then(|| own.into_iter().map(|(_, look)| look).collect());
+    Node { text: Some(said), runs, text_case: None, max_lines: None, ..n.clone() }
+}
+
 /// A text laid, in page px from its box's top left.
 pub struct Laid {
+    /// What each of its lines says.
+    pub rows: Vec<Row>,
     lines: Vec<Line>,
     /// The height of one.
     line: f32,
@@ -94,6 +146,8 @@ struct Cluster {
     ascent: f32,
     descent: f32,
     look: usize,
+    /// How deep in turns of direction it stands (UAX #9): odd runs right to left.
+    level: u8,
 }
 
 /// The looks of `n`'s words from start to end, its runs' over their stretches and its own between.
@@ -131,32 +185,55 @@ fn looks(n: &Node, words: &str, starts: &[usize], colors: &mut Vec<Option<String
     looks
 }
 
-/// `words` in one look, shaped and taken apart into clusters, `from` bytes into their paragraph.
-fn shape(fonts: &WindowTextSystem, words: &str, from: usize, look: &Look, color: usize) -> Vec<Cluster> {
-    let run = TextRun { len: words.len(), font: look.font.clone(), color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
-    let laid = fonts.layout_line(words, px(look.size), &[run], None);
+/// `words` in one look, all running one way, shaped and taken apart into clusters, `from` bytes
+/// into their paragraph.
+fn shape(fonts: &WindowTextSystem, words: &str, from: usize, look: &Look, color: usize, level: u8) -> Vec<Cluster> {
+    // A stretch with no letter of its own way, a bracket say, is told it.
+    let (told, said) = if level % 2 == 1 { ("\u{200F}".len(), format!("\u{200F}{words}")) } else { (0, words.to_string()) };
+    let run = TextRun { len: said.len(), font: look.font.clone(), color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+    let laid = fonts.layout_line(&said, px(look.size), &[run], None);
     let (ascent, descent) = (f32::from(laid.ascent), f32::from(laid.descent));
     let mut glyphs: Vec<(usize, Glyph)> = laid.runs.iter().flat_map(|run| run.glyphs.iter().map(|glyph| {
         (glyph.index, Glyph { font: run.font_id, id: glyph.id, emoji: glyph.is_emoji, size: look.size, x: f32::from(glyph.position.x), y: f32::from(glyph.position.y) - look.rise, look: color })
     })).collect();
     glyphs.sort_by_key(|(index, _)| *index);
     let mut clusters: Vec<(f32, Cluster)> = Vec::new();
-    for (index, mut glyph) in glyphs {
-        let start = from + index;
+    // The mark it was told by is none of its words.
+    for (index, glyph) in glyphs.into_iter().filter(|(index, _)| *index >= told) {
+        let start = from + index - told;
         if clusters.last().is_none_or(|(_, last)| last.start != start) {
-            let blank = words[index..].chars().next().is_some_and(char::is_whitespace);
-            clusters.push((glyph.x, Cluster { start, glyphs: Vec::new(), wide: 0., blank, ascent, descent, look: color }));
+            let blank = words.get(index - told..).and_then(|rest| rest.chars().next()).is_some_and(char::is_whitespace);
+            clusters.push((glyph.x, Cluster { start, glyphs: Vec::new(), wide: 0., blank, ascent, descent, look: color, level }));
         }
         let (at, last) = clusters.last_mut().expect("one was just put there");
-        glyph.x -= *at;
+        *at = if level % 2 == 1 { at.min(glyph.x) } else { *at };
         last.glyphs.push(glyph);
     }
-    // Each is as wide as it is to the next, and by the space asked for after it.
-    let ends: Vec<f32> = clusters.iter().skip(1).map(|(at, _)| *at).chain([f32::from(laid.width)]).collect();
-    clusters.into_iter().zip(ends).map(|((at, mut cluster), end)| {
+    // Each is as wide as it is to the next, which stands on its left where words run from the
+    // right, and by the space asked for after it.
+    let edges: Vec<f32> = clusters.iter().map(|(at, _)| *at).collect();
+    let wide = f32::from(laid.width);
+    clusters.into_iter().enumerate().map(|(nth, (at, mut cluster))| {
+        let end = if level % 2 == 1 { if nth == 0 { wide } else { edges[nth - 1] } } else { edges.get(nth + 1).copied().unwrap_or(wide) };
+        cluster.glyphs.iter_mut().for_each(|glyph| glyph.x -= at);
         cluster.wide = end - at + look.spacing;
         cluster
     }).collect()
+}
+
+/// The clusters of a line from its left to its right, in a paragraph `base` deep (UAX #9, L1 and L2).
+fn seen(mut clusters: Vec<Cluster>, base: u8) -> Vec<Cluster> {
+    clusters.iter_mut().rev().take_while(|cluster| cluster.blank).for_each(|cluster| cluster.level = base);
+    let deepest = clusters.iter().map(|cluster| cluster.level).max().unwrap_or(0);
+    for level in (1..=deepest).rev() {
+        let mut at = 0;
+        while at < clusters.len() {
+            let long = clusters[at..].iter().take_while(|cluster| cluster.level >= level).count();
+            clusters[at..at + long].reverse();
+            at += long + 1;
+        }
+    }
+    clusters
 }
 
 /// Where the lines of a paragraph end, as counts of its clusters, in `room` px.
@@ -187,20 +264,21 @@ fn breaks(clusters: &[Cluster], may: &HashSet<usize>, room: f32) -> Vec<usize> {
     ends
 }
 
-/// Clusters set one after another on a line `top` px down.
-fn set(clusters: Vec<Cluster>, looks: &[Look], (top, tall): (f32, f32)) -> Line {
-    let mut line = Line::default();
+/// Clusters set one after another on a line `top` px down, in a paragraph `base` deep.
+fn set(clusters: Vec<Cluster>, base: u8, looks: &[Look], (top, tall): (f32, f32)) -> Line {
+    let clusters = seen(clusters, base);
+    let mut line = Line { back: base % 2 == 1, ..Line::default() };
     // On the baseline of its tallest letters, in the middle of the line's height.
     let (up, down) = clusters.iter().fold((0f32, 0f32), |(up, down), cluster| (up.max(cluster.ascent), down.max(cluster.descent)));
     let base = top + (tall - up - down) / 2. + up;
     for cluster in clusters {
         let look = &looks[cluster.look - 1];
         let thick = (look.size / 14.).max(1.);
-        for (wanted, y) in [(look.underline, base - look.rise + cluster.descent * 0.618), (look.strike, base - look.rise - look.size * 0.3)] {
+        for (wanted, y) in [(look.underline, base - look.rise + cluster.descent.min(look.size * 0.25) * 0.618), (look.strike, base - look.rise - look.size * 0.3)] {
             if !wanted {
                 continue;
             }
-            match line.marks.iter_mut().rev().find(|mark| mark.look == cluster.look && mark.y == y) {
+            match line.marks.iter_mut().rev().find(|mark| mark.look == cluster.look && mark.y == y && (mark.x + mark.w - line.w).abs() < 0.01) {
                 Some(mark) => mark.w = line.w + cluster.wide - mark.x,
                 None => line.marks.push(Mark { x: line.w, y, w: cluster.wide, thick, look: cluster.look }),
             }
@@ -222,58 +300,76 @@ pub fn lay(fonts: &WindowTextSystem, n: &Node, wrap: Option<f64>) -> Option<Laid
     let looks = looks(n, &words, &starts, &mut colors);
     let most = n.max_lines.map_or(usize::MAX, |most| usize::from(most).max(1));
     let room = wrap.map_or(f32::INFINITY, |wrap| wrap.max(1.) as f32);
-    let shaped = |from: usize, until: usize| -> Vec<Cluster> {
-        looks.iter().enumerate().filter(|(_, look)| look.start < until && look.end > from).flat_map(|(at, look)| {
-            let (start, end) = (look.start.max(from), look.end.min(until));
-            shape(fonts, &words[start..end], start - from, look, at + 1)
-        }).collect()
+    // A paragraph's clusters, each stretch of one look and one direction shaped by itself, and how
+    // deep the paragraph itself stands.
+    let both = leftward(n);
+    let shaped = |from: usize, until: usize| -> (Vec<Cluster>, u8) {
+        let paragraph = &words[from..until];
+        let levels = both.then(|| BidiInfo::new(paragraph, None));
+        let base = levels.as_ref().and_then(|info| info.paragraphs.first()).map_or(0, |paragraph| paragraph.level.number());
+        let level = |at: usize| levels.as_ref().and_then(|info| info.levels.get(at)).map_or(0, |level| level.number());
+        let clusters = looks.iter().enumerate().filter(|(_, look)| look.start < until && look.end > from).flat_map(|(at, look)| {
+            let (start, end) = (look.start.max(from) - from, look.end.min(until) - from);
+            let mut turns: Vec<usize> = (start..end).filter(|at| *at == start || level(*at) != level(at - 1)).collect();
+            turns.push(end);
+            turns.windows(2).flat_map(|pair| shape(fonts, &paragraph[pair[0]..pair[1]], pair[0], look, at + 1, level(pair[0]))).collect::<Vec<_>>()
+        }).collect();
+        (clusters, base)
     };
-    let mut lines: Vec<Line> = Vec::new();
+    let (mut lines, mut rows): (Vec<Line>, Vec<Row>) = Default::default();
     let mut from = 0;
     for paragraph in words.split('\n') {
         let until = from + paragraph.len();
-        let mut clusters = shaped(from, until);
+        let (mut clusters, base) = shaped(from, until);
+        let way = both.then_some(if base % 2 == 1 { '\u{200F}' } else { '\u{200E}' });
         let may: HashSet<usize> = unicode_linebreak::linebreaks(paragraph).map(|(at, _)| at).collect();
         let ends = if room.is_finite() { breaks(&clusters, &may, room) } else { vec![clusters.len()] };
         let more = until < words.len();
+        // Where each cluster starts, and where the one that starts at a byte ends.
+        let starts_at: Vec<usize> = clusters.iter().map(|cluster| cluster.start).collect();
+        let after = |start: usize| starts_at.get(starts_at.partition_point(|at| *at <= start)).copied().unwrap_or(paragraph.len());
         let mut begin = 0;
         let mut rest = clusters.drain(..);
         for (nth, end) in ends.iter().enumerate() {
             let top = lines.len() as f32 * tall;
             let last = lines.len() + 1 == most;
+            let began = from + starts_at.get(begin).copied().unwrap_or(0);
             if last && wrap.is_some() && (more || nth + 1 < ends.len()) {
                 // The last line allowed, with more to say: as much as fits, and "…".
                 let mut kept: Vec<Cluster> = rest.collect();
                 let look = kept.first().map_or(1, |cluster| cluster.look);
-                let mut dots = shape(fonts, "\u{2026}", 0, &looks[look - 1], look);
+                let mut dots = shape(fonts, "\u{2026}", 0, &looks[look - 1], look, base);
                 let mut wide: f32 = kept.iter().map(|cluster| cluster.wide).sum();
                 while kept.last().is_some_and(|cluster| cluster.blank || wide + dots.iter().map(|dot| dot.wide).sum::<f32>() > room) {
                     let gone = kept.pop().expect("it has a last one");
                     wide -= gone.wide;
                     if let Some(before) = kept.last().filter(|before| before.look != gone.look) {
-                        dots = shape(fonts, "\u{2026}", 0, &looks[before.look - 1], before.look);
+                        dots = shape(fonts, "\u{2026}", 0, &looks[before.look - 1], before.look, base);
                     }
                 }
                 if let Some(end) = kept.last().filter(|end| dots.first().is_some_and(|dot| dot.look != end.look)) {
-                    dots = shape(fonts, "\u{2026}", 0, &looks[end.look - 1], end.look);
+                    dots = shape(fonts, "\u{2026}", 0, &looks[end.look - 1], end.look, base);
                 }
-                lines.push(set(kept.into_iter().chain(dots).collect(), &looks, (top, tall)));
-                return Some(Laid { lines, line: tall, colors });
+                let to = kept.last().map_or(began, |last| from + after(last.start));
+                rows.push(Row { from: began, to, dots: true, way });
+                lines.push(set(kept.into_iter().chain(dots).collect(), base, &looks, (top, tall)));
+                return Some(Laid { rows, lines, line: tall, colors });
             }
             let mut row: Vec<Cluster> = rest.by_ref().take(end - begin).collect();
             // The space a line was broken at is no part of how wide it is.
             while nth + 1 < ends.len() && row.last().is_some_and(|cluster| cluster.blank) {
                 row.pop();
             }
-            lines.push(set(row, &looks, (top, tall)));
+            rows.push(Row { from: began, to: from + starts_at.get(*end).copied().unwrap_or(paragraph.len()), dots: false, way });
+            lines.push(set(row, base, &looks, (top, tall)));
             begin = *end;
             if last {
-                return Some(Laid { lines, line: tall, colors });
+                return Some(Laid { rows, lines, line: tall, colors });
             }
         }
         from = until + 1;
     }
-    Some(Laid { lines, line: tall, colors })
+    Some(Laid { rows, lines, line: tall, colors })
 }
 
 impl Laid {
@@ -298,6 +394,7 @@ impl Laid {
                 let shift = match align {
                     Some(TextAlign::Center) => (room - line.w).max(0.) / 2.,
                     Some(TextAlign::Right) => (room - line.w).max(0.),
+                    None if line.back => (room - line.w).max(0.),
                     _ => 0.,
                 };
                 let at = |x: f32, y: f32| point(origin.x + px((x + shift) * zoom), origin.y + px(y * zoom));
@@ -320,7 +417,7 @@ mod tests {
 
     /// Letters `wide` px each, the blanks where `said` has them.
     fn clusters(said: &str, wide: f32) -> Vec<Cluster> {
-        said.char_indices().map(|(start, c)| Cluster { start, glyphs: Vec::new(), wide, blank: c == ' ', ascent: 8., descent: 2., look: 1 }).collect()
+        said.char_indices().map(|(start, c)| Cluster { start, glyphs: Vec::new(), wide, blank: c == ' ', ascent: 8., descent: 2., look: 1, level: 0 }).collect()
     }
 
     fn broken(said: &str, room: f32) -> Vec<String> {
@@ -356,7 +453,31 @@ mod tests {
         assert!(needed(&text(serde_json::json!({"letter_spacing": 0.5}))));
         assert!(needed(&text(serde_json::json!({"max_lines": 2}))));
         assert!(needed(&text(serde_json::json!({"runs": [{"start": 0, "end": 4, "font_size": 9}]}))));
-        assert!(!needed(&text(serde_json::json!({"text": "\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "letter_spacing": 2}))));
+        assert!(needed(&text(serde_json::json!({"text": "\u{5e9}\u{5dc}\u{5d5}\u{5dd}"}))));
+    }
+
+    #[test]
+    fn a_text_is_broken_by_hand_where_the_window_breaks_it() {
+        let n: Node = serde_json::from_value(serde_json::json!({"id": "t", "kind": "text", "text": "one straße two three", "text_case": "upper", "max_lines": 2,
+            "runs": [{"start": 4, "end": 14, "color": "#FF0000"}, {"start": 15, "end": 20, "color": "#0000FF"}]})).unwrap();
+        // "ONE STRASSE TWO THREE"
+        let made = super::broken(&n, &[Row { from: 0, to: 12, dots: false, way: None }, Row { from: 12, to: 18, dots: true, way: None }]);
+        assert_eq!((made.text.as_deref(), made.max_lines, made.text_case), (Some("ONE STRASSE\nTWO TH\u{2026}"), None, None));
+        let runs: Vec<(u32, u32, Option<&str>)> = made.runs.iter().flatten().map(|run| (run.start, run.end, run.color.as_deref())).collect();
+        assert_eq!(runs, [(4, 11, Some("#FF0000")), (12, 15, Some("#FF0000")), (16, 19, Some("#0000FF"))]);
+    }
+
+    #[test]
+    fn a_line_that_runs_both_ways_is_set_as_it_is_seen() {
+        // Hebrew as capitals, as the rule is written: "ABC 12 xy ", in a paragraph from the right.
+        let said = |levels: &str, base: u8| {
+            let mut line = clusters("ABC 12 xy ", 10.);
+            line.iter_mut().zip(levels.bytes()).for_each(|(cluster, level)| cluster.level = level - b'0');
+            seen(line, base).iter().map(|cluster| "ABC 12 xy ".as_bytes()[cluster.start] as char).collect::<String>()
+        };
+        assert_eq!(said("1111221222", 1), " xy 12 CBA");
+        assert_eq!(said("1111220000", 0), "12 CBA xy ");
+        assert_eq!(said("0000000000", 0), "ABC 12 xy ");
     }
 
     #[test]
@@ -364,8 +485,8 @@ mod tests {
         let look = |size: f32, underline: bool| Look { start: 0, end: 1, font: face(None, None, None), size, spacing: 0., rise: 0., underline, strike: false };
         let mut both = clusters("ab", 10.);
         both[0].glyphs.push(Glyph { font: FontId(0), id: GlyphId(1), emoji: false, size: 10., x: 0., y: 0., look: 1 });
-        both[1] = Cluster { glyphs: vec![Glyph { font: FontId(0), id: GlyphId(1), emoji: false, size: 40., x: 1., y: 0., look: 2 }], ascent: 32., descent: 8., look: 2, start: 1, wide: 30., blank: false };
-        let line = set(both, &[look(10., true), look(40., true)], (100., 60.));
+        both[1] = Cluster { glyphs: vec![Glyph { font: FontId(0), id: GlyphId(1), emoji: false, size: 40., x: 1., y: 0., look: 2 }], ascent: 32., descent: 8., look: 2, start: 1, wide: 30., blank: false, level: 0 };
+        let line = set(both, 0, &[look(10., true), look(40., true)], (100., 60.));
         assert_eq!((line.w, line.glyphs[0].y, line.glyphs[1].y, line.glyphs[1].x), (40., 142., 142., 11.));
         assert_eq!(line.marks.iter().map(|mark| (mark.x, mark.w)).collect::<Vec<_>>(), [(0., 10.), (10., 30.)]);
     }

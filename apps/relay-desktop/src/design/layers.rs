@@ -1,8 +1,10 @@
 //! The layers of the page as a tree, beside the canvas when it is asked for: the top layer first,
 //! as they lie on each other, folded to what was opened and the way down to what is picked. A
 //! press picks a layer (Shift adds or takes away) and brings its artboard into view; an eye hides
-//! it and a lock keeps it from the hand; a right press offers what one on the canvas does. Only
-//! the rows in view are built.
+//! it and a lock keeps it from the hand; a right press offers what one on the canvas does. A long
+//! list has a field that finds in it, and then shows what it found alone. Only the rows in view
+//! are built.
+use super::find::{Find, In, found};
 use super::{Design, moves};
 use crate::icons::icon;
 use crate::terminal::corner;
@@ -27,12 +29,26 @@ pub(super) struct Layers {
     of: Option<Rc<Scene>>,
     rows: Rc<Vec<Row>>,
     scroll: UniformListScrollHandle,
+    pub(super) find: Option<Find>,
 }
 
 impl Layers {
     /// Another design: nothing of it was opened.
     pub(super) fn renew(&mut self) {
         (self.open, self.picked, self.of) = (HashSet::new(), Vec::new(), None);
+        // The next long list makes a field with nothing in it.
+        self.find = None;
+    }
+
+    /// The first layer of the list.
+    pub(super) fn first(&self) -> Option<String> {
+        self.rows.first().map(|row| row.id.clone())
+    }
+
+    /// Something else is looked for: the rows are listed again, from their top.
+    pub(super) fn found_again(&mut self) {
+        self.of = None;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 }
 
@@ -61,6 +77,13 @@ fn rows(scene: &Scene, page: &str, open: &HashSet<String>) -> Vec<Row> {
     rows
 }
 
+/// The layers of a page found by their name or their words, top layer first, one under the other.
+fn found_rows(scene: &Scene, page: &str, key: &str) -> Vec<Row> {
+    let mut all = rows(scene, page, &scene.subtree(page).into_iter().collect());
+    all.retain(|row| scene.node(&row.id).is_some_and(|node| found(key, [display_name(node).as_str(), node.text.as_deref().unwrap_or_default()])));
+    all.into_iter().map(|row| Row { depth: 0, holds: false, open: false, ..row }).collect()
+}
+
 /// How far in a row is: a deep nest keeps room for its names.
 fn indent(depth: usize) -> f32 {
     depth.min(6) as f32 * 12. + depth.saturating_sub(6).min(6) as f32 * 4.
@@ -86,7 +109,9 @@ fn glyph(node: &Node) -> &'static str {
 
 impl Design {
     /// Opens the tree to what is picked, and lists it, when either changed since it was drawn.
-    pub(super) fn list_layers(&mut self) {
+    pub(super) fn list_layers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.shown.as_ref().filter(|_| self.hand.layers.shown).map_or(0, |shown| shown.scene.subtree(&shown.page).len());
+        self.need_find(In::Layers, count, window, cx);
         let Some(shown) = self.shown.as_ref().filter(|_| self.hand.layers.shown) else { return };
         let layers = &mut self.hand.layers;
         let new = layers.picked != shown.selected;
@@ -97,7 +122,10 @@ impl Design {
             }
         }
         if new || layers.of.as_ref().is_none_or(|of| !Rc::ptr_eq(of, &shown.scene)) {
-            layers.rows = Rc::new(rows(&shown.scene, &shown.page, &layers.open));
+            layers.rows = Rc::new(match &layers.find {
+                Some(find) if !find.key.is_empty() => found_rows(&shown.scene, &shown.page, &find.key),
+                _ => rows(&shown.scene, &shown.page, &layers.open),
+            });
             layers.of = Some(shown.scene.clone());
         }
         // Picked by a press on its row it is in view already, and the list stays where it is.
@@ -165,7 +193,7 @@ impl Design {
                 .on_click(cx.listener(move |design, event: &ClickEvent, window, cx| design.pick_row(pick.clone(), event.modifiers().shift, window, cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |design, event: &MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    design.offer_for(&offer, event.position, window, cx);
+                    design.offer_for(&offer, event.position, None, window, cx);
                 }))
                 // The layer of the row under the pointer is outlined on the page.
                 .on_hover(cx.listener(move |design, on: &bool, _, cx| {
@@ -188,9 +216,12 @@ impl Design {
         }))
     }
 
-    pub(super) fn layers(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn layers(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let layers = &self.hand.layers;
+        let none = layers.rows.is_empty() && layers.find.as_ref().is_some_and(|find| !find.key.is_empty());
         layers.shown.then(|| div().w(px(WIDE)).h_full().flex_none().flex().flex_col().border_r_1().border_color(edge()).py(px(6.))
+            .children(self.find_field(In::Layers, window, cx).map(|field| field.mx(px(6.)).mb(px(6.))))
+            .children(none.then(|| div().px(px(14.)).py(px(4.)).text_size(px(12.)).text_color(rgb(INK3)).child("No layer has that name or those words.")))
             .child(uniform_list("layers-tree", layers.rows.len(), cx.processor(|design: &mut Design, range: Range<usize>, _, cx| design.layer_rows(range, cx)))
                 .track_scroll(&layers.scroll).flex_1().min_h_0().w_full().px(px(6.))))
     }
@@ -217,5 +248,8 @@ mod tests {
         assert_eq!(listed(&["home", "below"]), [row("loose", 0), row("home", 0), row("above", 1), row("below", 1)]);
         assert_eq!(listed(&["home", "above"]).len(), 5);
         assert!(indent(40) < 110.);
+        let found = |key: &str| found_rows(&scene, "page-1", key).into_iter().map(|row| (row.id, row.depth, row.holds)).collect::<Vec<_>>();
+        assert_eq!(found("hi"), [("loose".to_string(), 0, false)]);
+        assert_eq!(found("rect"), [("in".to_string(), 0, false), ("below".to_string(), 0, false)]);
     }
 }

@@ -38,7 +38,7 @@ screen first. One screen, one call; what comes out wrong is a second, small call
   shapes with their words in them (`database`, `cloud`, `speech`…). They become plain nodes, those inside named after the `id` (`email.1`).
 - **An attribute is a field.** Short forms: `r` radius, `pad` padding, `size` and `weight` of
   the font, `sw` stroke width, `lh` line height, `ls` letter spacing; `w=fill`, `w=hug`, `w=50%`
-  (of a parent whose own size is given), `aspect=16/9` beside a `w` or an `h`; a bare name is true (`clip`, `absolute`, `italic`).
+  (of a parent whose own size is given), `aspect=16/9` beside a `w` or an `h`, `fill` too; a bare name is true (`clip`, `absolute`, `italic`).
   Lists are numbers apart by blanks (`pad="72 24"`, `points="0,0 40,0"`);
   `shadow="0 4 16 #0000001F"`, `gradient="linear 135 #4C9DFF #A178FF"` and `arc="0 252 0.82 round"`
   read in that order; anything else is JSON in single quotes. A colour is hex, CSS's
@@ -51,8 +51,10 @@ screen first. One screen, one call; what comes out wrong is a second, small call
   (`color`, `font`, `size`, `weight`) holds for the text in it; a text's `fill` is the colour
   of its words. A screen on the page is white unless you say; the page is dark.
 - **Never place by guessing `y`.** You cannot measure text. Stack with `col` and `row`, `gap`
-  and `pad`; `justify` (start, center, end, space_between) along the direction, `items` (start,
-  center, end, stretch) across it; `w=fill` takes the room left. `layout=wrap` for chips.
+  and `pad`; `justify` (start, center, end, space_between, space_around, space_evenly) along the
+  direction, `items` (start, center, end, stretch, baseline) across it and `align_self` for one
+  child; `w=fill` takes the room left. `<grid columns=3 gap=16>` for cards, a child with
+  `col_span=2`; `layout=wrap` for chips.
   Pins, floating children and scrolling: `reference/layout.md`.
 - **Give ids** to what will be named again (`id=login-title`), and a `name` to every artboard and
   component. **A tag whose id the design has changes that node**:
@@ -133,7 +135,7 @@ the answer says why: say you could not look, and never guess sizes.
 
 - **Artboards**: name them (`"Settings · iPhone"`); phone 390×844, tablet 834×1194, desktop
   1440×900; variants side by side, flows left to right with arrows between them
-  (`<line from=a to=b arrow_end/>`).
+  (`<line from=a to=b arrow_end/>`, or `>yes</line>` for a label).
 - **Rhythm**: spacing and padding on an 8 px scale (4, 8, 12, 16, 24, 32, 48); radii 8–16 for
   cards and buttons, consistent across a screen.
 - **Type**: one ramp: 32–40/700 titles, 20–24/600 headings, 15–16/400 body, 12–13/500

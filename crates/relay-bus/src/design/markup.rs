@@ -17,7 +17,7 @@
 
 use super::hints::{bad_value, field_hint, field_of as named_first, value_hint, KIND_HINTS};
 use super::read::probe;
-use super::{canonical_key, css, field_kinds, solids, takes, widgets, Node, NodeKind, MAX_DEPTH};
+use super::{canonical_key, css, field_kinds, looks, solids, takes, widgets, Node, NodeKind, MAX_DEPTH};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -339,9 +339,9 @@ pub fn beside(edits: &mut Edits, frames: impl IntoIterator<Item = (f64, f64, f64
     }
 }
 
-/// The kinds whose words are their own (a text, a note, a shape's label).
+/// The kinds whose words are their own (a text, a note, a shape's or line's label).
 pub(super) fn holds_words(kind: NodeKind) -> bool {
-    matches!(kind, NodeKind::Text | NodeKind::Sticky | NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon)
+    matches!(kind, NodeKind::Text | NodeKind::Sticky | NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Line)
 }
 
 /// What text takes from the frames around it when it does not say, as on a web page.
@@ -353,6 +353,7 @@ pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &
     let preset: &[(&str, &str)] = match tag {
         "row" => &[("layout", "row")],
         "col" | "column" | "stack" => &[("layout", "column")],
+        "grid" => &[("layout", "grid")],
         "b" | "strong" => &[("font_weight", "700")],
         "i" | "em" => &[("italic", "true")],
         "triangle" => &[("sides", "3")],
@@ -371,7 +372,7 @@ pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &
     };
     let named = NodeKind::ALL.into_iter().find(|kind| kind.name() == tag);
     let kind = named.or_else(|| match tag {
-        "row" | "col" | "column" | "stack" | "div" | "model" => Some(NodeKind::Frame),
+        "row" | "col" | "column" | "stack" | "grid" | "div" | "model" => Some(NodeKind::Frame),
         "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" => Some(NodeKind::Text),
         _ => {
             let hint = KIND_HINTS.iter().find(|(names, _)| names.contains(&tag))?.1;
@@ -386,7 +387,7 @@ pub(super) fn kind_of(tag: &str) -> Option<(NodeKind, &'static [(&'static str, &
 /// for a kind (`button`, `card`: `hints::KIND_HINTS`) are free for a part.
 pub(super) fn core(tag: &str) -> bool {
     NodeKind::ALL.into_iter().any(|kind| kind.name() == tag)
-        || matches!(tag, "row" | "col" | "column" | "stack" | "div" | "model" | "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" | "triangle" | "diamond" | "hexagon" | "star" | "arrow")
+        || matches!(tag, "row" | "col" | "column" | "stack" | "grid" | "div" | "model" | "p" | "h1" | "h2" | "h3" | "h4" | "b" | "strong" | "i" | "em" | "span" | "triangle" | "diamond" | "hexagon" | "star" | "arrow")
 }
 
 /// The field an attribute sets, whichever of its names it was written with.
@@ -412,11 +413,16 @@ pub(super) fn snake(name: &str) -> String {
     out
 }
 
-/// Whether a laid-out frame written with no width is as wide as the frame it sits in: in a
-/// column that does not say where its children stand across it, as a block in a page is. Both
-/// ways of the markup go by it, so what is read back draws as it was.
-fn stretches(layout: Option<&str>, items: bool) -> bool {
-    layout == Some("column") && !items
+/// Whether a laid-out frame written with no width, and with no height, takes all the frame it
+/// sits in has for it: its width in a column that does not say where its children stand across
+/// it, as a block in a page does, and its cell in a grid, so the cards of a row are as tall as
+/// one another. Both ways of the markup go by it, so what is read back draws as it was.
+fn stretches(layout: Option<&str>, items: bool) -> [bool; 2] {
+    match layout {
+        Some("column") => [!items, false],
+        Some("grid") => [true, !items],
+        _ => [false; 2],
+    }
 }
 
 /// The field an attribute names: the short forms markup is written in, then what agents write
@@ -437,7 +443,9 @@ fn field_of(key: &str) -> &str {
         "ls" | "tracking" => "letter_spacing",
         "spacing" => "gap",
         "align_items" => "items",
-        "justify_content" => "justify",
+        "justify_content" | "justify_items" => "justify",
+        "cols" | "grid_columns" | "template_columns" | "grid_template_columns" => "columns",
+        "column_span" | "grid_column" | "colspan" => "col_span",
         "direction" | "flex_direction" => "layout",
         "width" => "w",
         "height" => "h",
@@ -453,6 +461,12 @@ fn field_of(key: &str) -> &str {
         "dasharray" | "dash_array" | "stroke_dasharray" => "dash",
         "line_cap" | "stroke_linecap" => "stroke_cap",
         "line_join" | "stroke_linejoin" => "stroke_join",
+        "stroke_position" | "stroke_alignment" | "border_align" => "stroke_align",
+        "object_fit" => "fit",
+        "object_position" => "position",
+        "filter" => "adjust",
+        "marker_end" | "arrowhead" | "end_arrow" => "arrow_end",
+        "marker_start" | "start_arrow" => "arrow_start",
         "backdrop_filter" | "background_blur" => "backdrop_blur",
         other => other,
     }
@@ -505,6 +519,9 @@ fn value_of(field: &str, raw: &str) -> Value {
     }
     let words: Vec<&str> = raw.split_whitespace().collect();
     match field {
+        "columns" => return super::Columns::css(raw).map_or_else(|_| text(), |columns| json!(columns)),
+        // CSS's `span 2`, and a page's `colspan`.
+        "col_span" => return raw.trim_start_matches("span").trim().parse::<u8>().map_or_else(|_| text(), |span| json!(span)),
         // CSS's three (top, sides, bottom) are the four a node keeps.
         "padding" | "stroke_widths" if numbers(raw).is_some_and(|list| list.len() == 3) => {
             return numbers(raw).map_or_else(text, |list| [list[0], list[1], list[2], list[1]].into_iter().map(num).collect());
@@ -514,6 +531,9 @@ fn value_of(field: &str, raw: &str) -> Value {
             let flat = numbers(raw).filter(|flat| flat.len() % 2 == 0);
             return flat.map_or_else(text, |flat| flat.chunks(2).map(|pair| json!([num(pair[0]), num(pair[1])])).collect());
         }
+        "position" => return looks::position(raw).unwrap_or_else(text),
+        "adjust" => return looks::adjust(raw).unwrap_or_else(text),
+        "arrow_start" | "arrow_end" if raw == "none" => return json!(false),
         // CSS's order: [inset] x y blur [spread] colour; two numbers short is a glow's blur alone.
         "shadow" => {
             let inset = words.first() == Some(&"inset");
@@ -578,7 +598,8 @@ fn value_of(field: &str, raw: &str) -> Value {
             Some(n) => num(n),
             None => {
                 let word = if field == "layout" && raw == "col" { "column" } else { value_hint(field, raw).unwrap_or(raw) };
-                Value::String(word.to_string())
+                // `space-between`, as a style sheet has it.
+                Value::String(if field_kinds(field).is_some() { word.replace('-', "_") } else { word.to_string() })
             }
         },
     }
@@ -682,7 +703,7 @@ struct Writer<'a> {
 pub fn edits<'a>(els: &[El], page: &str, known: &'a dyn Fn(&str) -> Option<NodeKind>, fresh: &'a mut dyn FnMut(NodeKind) -> String) -> Result<Edits, String> {
     let mut writer = Writer { known, fresh, added: HashMap::new(), out: Edits::default() };
     for el in els {
-        if let Some(id) = writer.el(el, page, (NodeKind::Page, false, [None; 2]), &Map::new())? {
+        if let Some(id) = writer.el(el, page, (NodeKind::Page, [false; 2], [None; 2]), &Map::new())? {
             writer.out.outer.push(id);
         }
     }
@@ -737,11 +758,11 @@ impl Writer<'_> {
     }
 
     /// One tag's edits, and what is inside it; the id of the node it is, when it is one.
-    /// `across`: the tag sits in a column that does not say where its children stand across it
-    /// ([`stretches`]).
+    /// `across`: whether what it sits in gives it all its width, and its height, when it says
+    /// none ([`stretches`]).
     /// `room` is what the frame it sits in leaves inside, across and down, where that is known: a
     /// size in percent is that much of it.
-    fn el(&mut self, el: &El, parent: &str, (parent_kind, across, room): (NodeKind, bool, [Option<f64>; 2]), inherited: &Map<String, Value>) -> Result<Option<String>, String> {
+    fn el(&mut self, el: &El, parent: &str, (parent_kind, across, room): (NodeKind, [bool; 2], [Option<f64>; 2]), inherited: &Map<String, Value>) -> Result<Option<String>, String> {
         let attr = |name: &str| el.attrs.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
         match el.tag.as_str() {
             // <color ink=#141414 card=#171717/>, or name and value.
@@ -830,7 +851,7 @@ impl Writer<'_> {
             let sized = raw.ends_with('%') || number(&raw).is_none();
             let (field, value) = match key.as_str() {
                 "id" | "aspect" | "aspect_ratio" | "ratio" => continue,
-                "row" | "col" | "column" | "wrap" if raw == "true" => ("layout", json!(if key == "col" { "column" } else { key.as_str() })),
+                "row" | "col" | "column" | "wrap" | "grid" if raw == "true" => ("layout", json!(if key == "col" { "column" } else { key.as_str() })),
                 "bold" => ("font_weight", json!(700)),
                 "visible" => ("hidden", json!(raw == "false")),
                 "w" | "width" | "h" | "height" if sized => {
@@ -872,21 +893,39 @@ impl Writer<'_> {
                 fields.insert("color".into(), ink);
             }
         }
-        // A shape of so many wide by so many high, given one of them.
+        // A shape of so many wide by so many high, given one of them; with neither, its height
+        // follows the width its layout gives it.
         if let Some(ratio) = el.attrs.iter().find(|(key, _)| matches!(snake(key).as_str(), "aspect" | "aspect_ratio" | "ratio")).and_then(|(_, raw)| ratio(raw)) {
             let size = |field: &str| fields.get(field).and_then(Value::as_f64);
             match (size("w"), size("h")) {
                 (Some(w), None) => drop(fields.insert("h".into(), num((w / ratio).round()))),
                 (None, Some(h)) => drop(fields.insert("w".into(), num((h * ratio).round()))),
                 (Some(_), Some(_)) => {}
-                (None, None) => self.warn(el, "aspect needs a w or an h in px to go by, and was left out"),
+                (None, None) if !takes(kind, "aspect") => self.warn(el, format!("{} nodes take no aspect, which was left out", kind.name())),
+                (None, None) if fields.get("h_sizing").is_some_and(|rule| !rule.is_null() && rule != "fixed") => self.warn(el, "aspect gives the height, which h already says: aspect was left out"),
+                (None, None) => {
+                    let laid = fields.get("layout").is_some_and(|layout| layout != "none");
+                    if stored.is_none() && !fields.contains_key("w_sizing") && !laid && across[0] && fields.get("absolute") != Some(&json!(true)) {
+                        fields.insert("w_sizing".into(), json!("fill"));
+                    }
+                    if stored.is_some() {
+                        fields.extend([("h".into(), json!(0)), ("h_sizing".into(), Value::Null)]);
+                    }
+                    if stored.is_some() || laid || fields.contains_key("w_sizing") {
+                        fields.insert("aspect".into(), num((ratio * 1e4).round() / 1e4));
+                    } else {
+                        self.warn(el, "aspect needs a w (px or fill) or an h to go by, and was left out");
+                    }
+                }
             }
         }
-        if raw_around(el) {
-            self.warn(el, "justify has no space_around or space_evenly: space_between was used, which leaves none at the ends; add padding for that");
-        }
         let id = id.unwrap_or_else(|| (self.fresh)(kind));
-        let within = stored.is_none() && kind == NodeKind::Frame && stretches(fields.get("layout").and_then(Value::as_str), fields.contains_key("items"));
+        let within = match fields.get("layout").and_then(Value::as_str) {
+            layout if stored.is_none() && kind == NodeKind::Frame => stretches(layout, fields.contains_key("items")),
+            _ => [false; 2],
+        };
+        // A stack fills the width of what it sits in, and so has it to share out.
+        let laid_in = within != [false; 2];
         let mut inside: Vec<&Part> = Vec::new();
         if holds_words(kind) {
             let (text, runs) = words_of(el, &mut self.out.warnings);
@@ -907,7 +946,7 @@ impl Writer<'_> {
             self.warn(el, format!("a {} holds nothing; what is inside it was left out", kind.name()));
         }
         self.judge(el, kind, stored.is_some(), &mut fields);
-        let inner = [("w", "w_sizing", 0, across), ("h", "h_sizing", 1, false)].map(|(size, sizing, at, fills)| {
+        let mut inner = [("w", "w_sizing", 0, across[0]), ("h", "h_sizing", 1, false)].map(|(size, sizing, at, fills)| {
             let pad: Vec<f64> = fields.get("padding").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect();
             let edges = match pad[..] {
                 [all] => 2. * all,
@@ -915,9 +954,15 @@ impl Writer<'_> {
                 [top, right, bottom, left] => if at == 0 { left + right } else { top + bottom },
                 _ => 0.,
             };
-            let filled = fields.get(sizing).map_or(fills && within, |sizing| sizing == "fill" && (fills || at == 1 && parent_kind == NodeKind::Page));
+            let filled = fields.get(sizing).map_or(fills && laid_in, |sizing| sizing == "fill" && (fills || at == 1 && parent_kind == NodeKind::Page));
             fields.get(size).and_then(Value::as_f64).or(room[at].filter(|_| filled)).map(|size| (size - edges).max(0.))
         });
+        // What is in a grid has its column's width to go by, where they share it evenly.
+        if fields.get("layout").is_some_and(|layout| layout == "grid") {
+            let gap = fields.get("gap").and_then(Value::as_f64).unwrap_or(0.);
+            let count = fields.get("columns").map_or(Some(2.), Value::as_f64);
+            inner = [inner[0].zip(count).map(|(wide, count)| ((wide - gap * (count - 1.)) / count).max(0.)), None];
+        }
         if stored.is_some() {
             if !fields.is_empty() {
                 self.push(el.line, json!({"op": "update", "id": id, "set": fields}));
@@ -943,12 +988,12 @@ impl Writer<'_> {
                     fields.insert("fill".into(), json!("#00000000"));
                 }
                 if fields.get("layout").is_some_and(|layout| layout != "none") {
-                    for (size, sizing) in [("w", "w_sizing"), ("h", "h_sizing")] {
-                        if !fields.contains_key(size) && !fields.contains_key(sizing) {
+                    for (size, sizing, all) in [("w", "w_sizing", across[0]), ("h", "h_sizing", across[1])] {
+                        if !fields.contains_key(size) && !fields.contains_key(sizing) && !(size == "h" && fields.contains_key("aspect")) {
                             // As a block in a page is: a stack in a column is as wide as it. A
                             // button or a chip is as wide as its words.
-                            let block = !matches!(el.tag.as_str(), "button" | "chip" | "tag" | "badge");
-                            fields.insert(sizing.into(), json!(if across && block && size == "w" { "fill" } else { "hug" }));
+                            let block = !matches!(el.tag.as_str(), "button" | "chip" | "tag" | "badge") && fields.get("absolute") != Some(&json!(true));
+                            fields.insert(sizing.into(), json!(if all && block { "fill" } else { "hug" }));
                         }
                     }
                 }
@@ -988,11 +1033,6 @@ fn ratio(raw: &str) -> Option<f64> {
     Some(number(wide)? / number(high)?).filter(|ratio| ratio.is_finite() && (0.01..=100.).contains(ratio))
 }
 
-/// Whether a tag asks for a way of spreading its children out that a frame has not.
-fn raw_around(el: &El) -> bool {
-    el.attrs.iter().any(|(key, value)| field(key) == "justify" && matches!(snake(value).as_str(), "space_around" | "space_evenly" | "around" | "evenly"))
-}
-
 /// A value as an attribute's: bare where a tag can be read without quotes around it.
 pub(super) fn quoted(text: &str) -> String {
     let bare = !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "_#$.%:-".contains(c)) && !matches!(text, "true" | "false" | "null") && number(text).is_none();
@@ -1012,7 +1052,11 @@ fn written(field: &str, value: &Value) -> Option<String> {
         (_, Value::String(text)) => quoted(text),
         (_, Value::Number(_)) => plain(value)?,
         (_, Value::Bool(on)) => on.to_string(),
-        ("padding" | "dash" | "radii" | "stroke_widths", Value::Array(sizes)) => format!("\"{}\"", list(sizes)?.join(" ")),
+        ("padding" | "dash" | "radii" | "stroke_widths" | "position", Value::Array(sizes)) => format!("\"{}\"", list(sizes)?.join(" ")),
+        ("columns", Value::Array(each)) => {
+            let words: Option<Vec<String>> = each.iter().map(|column| column.as_str().map(str::to_string).or_else(|| plain(column))).collect();
+            format!("\"{}\"", words?.join(" "))
+        }
         ("points", Value::Array(points)) => {
             let pairs: Option<Vec<String>> = points.iter().map(|point| Some(list(point.as_array().filter(|pair| pair.len() == 2)?)?.join(","))).collect();
             format!("\"{}\"", pairs?.join(" "))
@@ -1036,6 +1080,10 @@ fn written(field: &str, value: &Value) -> Option<String> {
             }
             let angle = gradient.get("angle").and_then(plain).map(|angle| format!(" {angle}")).unwrap_or_default();
             format!("\"{}{angle} {}\"", gradient.get("kind")?.as_str()?, colors?.join(" "))
+        }
+        ("adjust", Value::Object(tones)) if !tones.is_empty() => {
+            let words: Option<Vec<String>> = tones.iter().map(|(name, amount)| Some(format!("{name} {}", plain(amount)?))).collect();
+            format!("\"{}\"", words?.join(" "))
         }
         ("arc", Value::Object(arc)) if only(arc, &["start", "sweep", "inner", "cap"]) && (arc.contains_key("inner") || !arc.contains_key("cap")) => {
             let mut words = vec![plain(arc.get("start")?)?, plain(arc.get("sweep")?)?];
@@ -1116,13 +1164,13 @@ pub fn write(nodes: &[Value]) -> String {
     }
     let mut out = String::new();
     for node in outer {
-        tag(node, None, false, &inside, 0, &mut out);
+        tag(node, None, [false; 2], &inside, 0, &mut out);
     }
     out
 }
 
 /// One node and what is inside it; `holder` is the kind it sits in, when that is written too.
-fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, Vec<&Value>>, depth: usize, out: &mut String) {
+fn tag(node: &Value, holder: Option<&str>, across: [bool; 2], inside: &HashMap<&str, Vec<&Value>>, depth: usize, out: &mut String) {
     let Some(fields) = node.as_object() else { return };
     let text = |field: &str| fields.get(field).and_then(Value::as_str);
     let (kind, id) = (text("kind").unwrap_or("frame"), text("id").unwrap_or_default());
@@ -1132,9 +1180,10 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
         _ if model.is_some() => "model",
         ("frame", Some("row")) => "row",
         ("frame", Some("column")) => "col",
+        ("frame", Some("grid")) => "grid",
         _ => kind,
     };
-    let words = Some(kind).filter(|kind| matches!(*kind, "text" | "sticky" | "rect" | "ellipse" | "polygon"))
+    let words = Some(kind).filter(|kind| matches!(*kind, "text" | "sticky" | "rect" | "ellipse" | "polygon" | "line"))
         .and_then(|_| body(text("text")?, fields.get("runs").and_then(Value::as_array)));
     let mut attrs = vec![format!("id={}", quoted(id))];
     let mut attr = |field: &str, value: String| attrs.push(if value == "true" { field.to_string() } else { format!("{field}={value}") });
@@ -1148,14 +1197,17 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
     if square {
         attr("size", num(side("w")).to_string());
     }
-    for (size, sizing) in [("w", "w_sizing"), ("h", "h_sizing")].into_iter().filter(|_| !square) {
+    let all = across.map(|all| all && fields.get("absolute") != Some(&json!(true)));
+    for (size, sizing, all) in [("w", "w_sizing", all[0]), ("h", "h_sizing", all[1])].into_iter().filter(|_| !square) {
         let fixed = side(size);
         match text(sizing) {
             // What a tag with no size would be given is left unsaid.
-            Some("fill") if laid && across && size == "w" => {}
+            Some("fill") if laid && all => {}
             Some("fill") => attr(size, "fill".into()),
-            Some("hug") if !laid || (across && size == "w") => attr(size, "hug".into()),
+            Some("hug") if !laid || all => attr(size, "hug".into()),
             Some("hug") => {}
+            // The height follows the width.
+            None | Some("fixed") if size == "h" && fixed == 0. && fields.contains_key("aspect") => {}
             _ if fixed != 0. || laid => attr(size, num(fixed).to_string()),
             _ => {}
         }
@@ -1170,13 +1222,17 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
             // An icon's outline is the engine's copy of the icon named.
             || (field == "icon_path" && fields.contains_key("icon"))
             || (field == "layout" && name != kind)
+            // Said with the head it is the shape of.
+            || matches!(field.as_str(), "arrow_start_kind" | "arrow_end_kind")
             || (field == "model" && model.is_some())
+            // Its own height wins over it.
+            || (field == "aspect" && (side("h") != 0. || matches!(text("h_sizing"), Some("fill" | "hug"))))
             || (matches!(field.as_str(), "text" | "runs") && words.is_some())
             || (field == "fill" && kind == "frame" && value == "#00000000" && holder.is_some_and(|holder| holder != "page"))
             || value.is_null();
         if !skip {
             // What markup has no short way to say is JSON, in quotes a JSON string never ends.
-            let value = written(field, value).unwrap_or_else(|| format!("'{}'", value.to_string().replace('&', "&amp;").replace('\'', "&#39;")));
+            let value = Some(value).filter(|value| **value == true).and_then(|_| text(&format!("{field}_kind"))).map(quoted).or_else(|| written(field, value)).unwrap_or_else(|| format!("'{}'", value.to_string().replace('&', "&amp;").replace('\'', "&#39;")));
             // A ground behind a text's words is written `bg`: its `fill` would read as their colour.
             attr(if field == "fill" && kind == "text" { "bg" } else { short(field) }, value);
         }
@@ -1193,7 +1249,7 @@ fn tag(node: &Value, holder: Option<&str>, across: bool, inside: &HashMap<&str, 
         (None, true) => out.push_str("/>\n"),
         (None, false) => {
             out.push_str(">\n");
-            let within = kind == "frame" && stretches(text("layout"), fields.contains_key("items"));
+            let within = stretches(text("layout").filter(|_| kind == "frame"), fields.contains_key("items"));
             if let Some(model) = model {
                 solids::write(model, depth + 1, out);
             }
@@ -1465,10 +1521,35 @@ mod tests {
         assert_eq!((&made(&edits, "half")["w"], &made(&edits, "half")["h"]), (&json!(200), &json!(20)));
         assert_eq!(made(&edits, "all")["w_sizing"], "fill");
         assert_eq!(made(&edits, "lost")["w_sizing"], "fill");
-        assert_eq!(made(&edits, "bar")["justify"], "space_between");
+        assert_eq!(made(&edits, "bar")["justify"], "space_around");
+        assert_eq!(edits.warnings.len(), 1, "{:?}", edits.warnings);
+        assert!(edits.warnings[0].contains("30% of a frame with no width"), "{:?}", edits.warnings);
+    }
+
+    #[test]
+    fn a_grid_is_drawn_from_how_a_style_sheet_has_one() {
+        let edits = drawn(r#"<grid id=cards w=620 grid-template-columns="repeat(3, 1fr)" gap=10 row-gap=20 justify=space-evenly items=baseline>
+ <col id=wide grid-column="span 2"/><rect id=part w=50% h=20/></grid>
+<grid id=two w=400 columns="120 1fr auto"><col id=card><rect id=pic w=fill aspect=16/9/><text id=t>Hi</text></col><button id=ok>OK</button><col id=pin absolute/></grid>
+<grid id=three w=400><rect id=shot aspect=1.5/></grid>"#);
+        assert_eq!(edits.warnings, Vec::<String>::new());
+        let cards = made(&edits, "cards");
+        assert_eq!((&cards["layout"], &cards["columns"], &cards["row_gap"], &cards["justify"], &cards["items"], &cards["h_sizing"]), (&json!("grid"), &json!(3), &json!(20), &json!("space_evenly"), &json!("baseline"), &json!("hug")));
+        // Its items stand on a baseline, so a card there is as tall as it needs.
+        let wide = made(&edits, "wide");
+        assert_eq!((&wide["col_span"], &wide["w_sizing"], &wide["h_sizing"]), (&json!(2), &json!("fill"), &json!("hug")));
+        assert_eq!(made(&edits, "part")["w"], 100, "half its column");
+        assert_eq!(made(&edits, "two")["columns"], json!([120, "1fr", "hug"]));
+        let sides = |id: &str| (made(&edits, id)["w_sizing"].clone(), made(&edits, id)["h_sizing"].clone());
+        assert_eq!(sides("card"), (json!("fill"), json!("fill")), "a card fills its cell");
+        assert_eq!((sides("ok"), sides("pin")), ((json!("hug"), json!("hug")), (json!("hug"), json!("hug"))));
+        assert_eq!((&made(&edits, "pic")["aspect"], made(&edits, "pic").get("h")), (&json!(1.7778), None));
+        assert_eq!((&made(&edits, "shot")["aspect"], &made(&edits, "shot")["w_sizing"]), (&json!(1.5), &json!("fill")));
+        // What fits as many as it can is a wrap's to do.
+        let edits = drawn(r#"<grid id=g w=600 columns="repeat(auto-fit, minmax(200px, 1fr))"><text id=t margin=8 align_self=end>Hi</text></grid>"#);
         let warned = edits.warnings.join("\n");
-        assert!(warned.contains("space_between was used") && warned.contains("30% of a frame with no width"), "{warned}");
-        assert_eq!(edits.warnings.len(), 2, "{warned}");
+        assert!(warned.contains("layout wrap") && warned.contains("use gap or padding"), "{warned}");
+        assert_eq!((made(&edits, "g").get("columns"), &made(&edits, "t")["align_self"]), (None, &json!("end")));
     }
 
     #[test]
@@ -1534,6 +1615,43 @@ mod tests {
     }
 
     #[test]
+    fn labels_heads_sides_and_tones_are_written_short_both_ways() {
+        let markup = r##"<page id=page-1 fill=#161514>
+ <line id=yes size=13 stroke=#888888 arrow_start=bar arrow_end=open from=a to=b from_side=right to_side=left route=elbow stroke_width=2 color=#FFFFFF>yes</line>
+ <text id=big gradient="linear 90 #4C9DFF #A178FF" stroke=#000000 stroke_width=2 stroke_align=center>Big</text>
+ <image id=face w=80 h=80 src=0123456789abcdef0123.png position="0.5 0" adjust="brightness 1.2 grayscale 1"/>
+ <polygon id=star w=40 h=40 r=6 star=0.5/>
+</page>
+"##;
+        let read_back = |markup: &str| -> Vec<Value> {
+            let back = read(markup, false);
+            assert_eq!(back.warnings, Vec::<String>::new());
+            let drawn = edits(&back.els, "page-1", &|_| None, &mut |_| unreachable!("every tag has its id")).unwrap();
+            assert_eq!(drawn.warnings, Vec::<String>::new());
+            drawn.ops.iter().map(|op| op["node"].clone()).collect()
+        };
+        let nodes = read_back(markup);
+        assert_eq!((&nodes[1]["arrow_end"], &nodes[1]["text"]), (&json!("open"), &json!("yes")));
+        assert_eq!((&nodes[3]["position"], &nodes[3]["adjust"]), (&json!([0.5, 0]), &json!({"brightness": 1.2, "grayscale": 1})));
+        // As they are stored, written out, they read as the same nodes.
+        let stored = |nodes: &[Value]| -> Vec<Value> {
+            nodes.iter().map(|node| {
+                let node = crate::design::Node::read(node.clone()).unwrap();
+                assert_eq!((node.check_new(), node.validate()), (Ok(()), Ok(())));
+                Value::Object(node.to_map())
+            }).collect()
+        };
+        let first = stored(&nodes);
+        assert_eq!((&first[1]["arrow_end"], &first[1]["arrow_end_kind"], &first[1]["arrow_start_kind"]), (&json!(true), &json!("open"), &json!("bar")));
+        let out = write(&first);
+        assert!(out.contains(" arrow_start=bar arrow_end=open ") && !out.contains("_kind") && out.contains(">yes</line>"), "{out}");
+        assert_eq!(stored(&read_back(&out)), first, "{out}");
+        // As a web page says it.
+        let css = read_back(r#"<image id=i w=9 h=9 src=0123456789abcdef0123.png object-fit=contain object-position=top filter="brightness(120%)"/><line id=l points="0,0 9,9" marker-end=circle/>"#);
+        assert_eq!((&css[0]["position"], &css[0]["adjust"], &css[1]["arrow_end"]), (&json!([0.5, 0]), &json!({"brightness": 1.2}), &json!("circle")));
+    }
+
+    #[test]
     fn a_design_written_as_markup_reads_back_as_the_same_nodes() {
         let nodes = vec![
             json!({"id": "page-1", "kind": "page", "name": "Main page", "fill": "#161514"}),
@@ -1548,6 +1666,11 @@ mod tests {
             json!({"id": "plot", "parent": "card", "kind": "frame", "w": 200, "h": 120, "fill": "$card", "chart": {"kind": "bar", "labels": ["Jan", "it's"], "series": [{"name": "Spent", "values": [420, 380]}]}}),
             json!({"id": "plot.bar-0-0", "parent": "plot", "kind": "rect", "generated": true, "w": 10, "h": 10}),
             json!({"id": "wire", "parent": "shot", "kind": "line", "points": [[0, 0], [40.5, 0]], "stroke": "#fff", "arrow_end": true, "absolute": true}),
+            json!({"id": "cells", "parent": "shot", "kind": "frame", "layout": "grid", "w_sizing": "fill", "h_sizing": "hug", "fill": "#00000000", "columns": [120, "1fr", "hug"], "gap": 8, "row_gap": 12}),
+            json!({"id": "one", "parent": "cells", "kind": "frame", "layout": "column", "w_sizing": "fill", "h_sizing": "fill", "fill": "#00000000", "col_span": 2}),
+            json!({"id": "snap", "parent": "one", "kind": "image", "src": "a.png", "w_sizing": "fill", "aspect": 1.7778}),
+            json!({"id": "two", "parent": "cells", "kind": "frame", "layout": "row", "w_sizing": "hug", "h_sizing": "hug", "fill": "#00000000", "align_self": "end"}),
+            json!({"id": "even", "parent": "shot", "kind": "frame", "layout": "grid", "w_sizing": "hug", "h_sizing": "hug", "fill": "#00000000", "columns": 3, "items": "baseline"}),
         ];
         let markup = write(&nodes);
         assert_eq!(markup, r##"<page id=page-1 name="Main page" fill=#161514>
@@ -1560,6 +1683,13 @@ mod tests {
    <frame id=plot w=200 h=120 fill=$card chart='{"kind":"bar","labels":["Jan","it&#39;s"],"series":[{"name":"Spent","values":[420,380]}]}'/>
   </row>
   <line id=wire points="0,0 40.5,0" stroke=#fff arrow_end absolute/>
+  <grid id=cells columns="120 1fr hug" gap=8 row_gap=12>
+   <col id=one col_span=2>
+    <image id=snap w=fill src=a.png aspect=1.7778/>
+   </col>
+   <row id=two w=hug h=hug align_self=end/>
+  </grid>
+  <grid id=even w=hug columns=3 items=baseline/>
  </col>
 </page>
 "##);

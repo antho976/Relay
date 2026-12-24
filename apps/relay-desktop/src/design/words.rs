@@ -23,6 +23,11 @@ pub(super) struct Typing {
     pub(super) id: String,
     field: Entity<TextareaState>,
     typed: String,
+    /// The colour its words are in, which the page under the field does not show.
+    ink: Hsla,
+    /// A layer drawn by hand and not made yet, with its place among the others: it is made with
+    /// its first words.
+    made: Option<(Node, Option<u32>)>,
     _heard: Subscription,
 }
 
@@ -30,8 +35,20 @@ impl Typing {
     /// The edits that keep what is typed: an emptied text goes, an emptied label is none, and the
     /// words that were set apart (bold, a colour) are still.
     pub(super) fn edits(&self, scene: &Scene, placed: &Placed) -> Vec<NodeOp> {
-        edits(scene, placed, &self.id, &self.typed)
+        match &self.made {
+            Some((node, index)) => first_words(node, *index, &self.typed),
+            None => edits(scene, placed, &self.id, &self.typed),
+        }
     }
+}
+
+/// The edit that makes a drawn text or note with its words: none, when it has none.
+fn first_words(node: &Node, index: Option<u32>, typed: &str) -> Vec<NodeOp> {
+    let (words, _) = names::cut_text(typed, MAX_TEXT);
+    if words.trim().is_empty() {
+        return Vec::new();
+    }
+    vec![NodeOp::Add { node: Node { text: Some(words), ..node.clone() }, index }]
 }
 
 fn edits(scene: &Scene, placed: &Placed, id: &str, typed: &str) -> Vec<NodeOp> {
@@ -75,7 +92,26 @@ impl Design {
         self.finish(true, window, cx);
         self.choose(vec![id.to_string()], cx);
         let Some((scene, placed)) = self.page().filter(|_| self.writes_in(id)) else { return };
+        self.write(&scene, &placed, id, None, window, cx);
+    }
+
+    /// Opens a field over a text or a note just drawn, which is made when it is typed in.
+    pub(super) fn write_new(&mut self, node: Node, index: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish(true, window, cx);
+        self.choose(Vec::new(), cx);
+        let (Some((scene, placed)), Some(fonts), Some(shown)) = (self.page(), self.fonts.clone(), &self.shown) else { return };
+        let mut next = (*scene).clone();
+        if let Err(why) = next.apply_all(&[NodeOp::Add { node: node.clone(), index }]) {
+            return self.say(why, cx);
+        }
+        let there = place_again(&next, &shown.page, &*fonts, &scene, &placed);
+        let id = node.id.clone();
+        self.write(&next, &there, &id, Some((node, index)), window, cx);
+    }
+
+    fn write(&mut self, scene: &Scene, placed: &Placed, id: &str, made: Option<(Node, Option<u32>)>, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(node), Some(r)) = (scene.node(id), placed.rect(id)) else { return };
+        let ink = crate::canvas::ink(&color::text_color(scene, node), 1.);
         let mut camera = self.camera.get();
         let size = node.font_size.unwrap_or(16.);
         if size * camera.zoom < LEAST {
@@ -108,7 +144,7 @@ impl Design {
             InputEvent::Blur => design.finish(true, window, cx),
             _ => {}
         });
-        self.hand.typing = Some(Typing { id: id.to_string(), field, typed, _heard: heard });
+        self.hand.typing = Some(Typing { id: id.to_string(), field, typed, ink, made, _heard: heard });
         self.hand.hover = None;
         self.lay_words(cx);
     }
@@ -116,8 +152,11 @@ impl Design {
     /// Lays the page out with what is typed, the layer's own words not drawn: the field has them.
     fn lay_words(&mut self, cx: &mut Context<Self>) {
         let (Some(typing), Some((scene, placed)), Some(fonts), Some(shown)) = (&self.hand.typing, self.page(), self.fonts.clone(), &self.shown) else { return };
-        let Some(node) = scene.node(&typing.id) else { return };
         let mut next = (*scene).clone();
+        if let Some((node, index)) = &typing.made && next.apply_all(&[NodeOp::Add { node: node.clone(), index: *index }]).is_err() {
+            return;
+        }
+        let Some(node) = next.node(&typing.id).cloned() else { return };
         if let Some(under) = next.node_mut(&typing.id) {
             // Empty, a field is still a line high.
             let typed = if typing.typed.is_empty() { " ".to_string() } else { typing.typed.clone() };
@@ -139,7 +178,10 @@ impl Design {
         self.hand.preview = None;
         if let Some((scene, placed)) = self.page().filter(|_| keep) {
             let cut = typing.typed.chars().count() > MAX_TEXT;
-            self.keep(typing.edits(&scene, &placed), cx);
+            let kept = self.keep(typing.edits(&scene, &placed), cx);
+            if kept && typing.made.is_some() && let Some(shown) = self.shown.as_mut() {
+                shown.selected = vec![typing.id.clone()];
+            }
             if cut {
                 self.say(format!("A text holds {MAX_TEXT} characters at most: the rest was left out."), cx);
             }
@@ -176,7 +218,7 @@ impl Design {
         let size = node.font_size.unwrap_or(16.);
         let zoom = camera.zoom as f32;
         let width = wrap.map_or(wide * camera.zoom + 80., |wrap| (wrap - aside) * camera.zoom + f64::from(RIGHT));
-        let ink = scene_ink(&self.shown.as_ref()?.scene, &typing.id);
+        let ink = typing.ink;
         let field = typing.field.clone();
         // The kit draws its caret in the window's ink, which a light design hides: it takes the
         // words' own colour, after the kit has set its own and before it is painted.
@@ -200,11 +242,6 @@ impl Design {
                 .when(node.italic == Some(true), |field| { let mut field = field; field.style().text.font_style = Some(FontStyle::Italic); field })
                 .text_size(px(size as f32 * zoom)).line_height(px((node.line_height.unwrap_or(1.3) * size) as f32 * zoom))))
     }
-}
-
-/// The colour a layer's words are drawn in.
-fn scene_ink(scene: &Scene, id: &str) -> Hsla {
-    scene.node(id).map_or_else(Hsla::default, |node| crate::canvas::ink(&color::text_color(scene, node), 1.))
 }
 
 /// The text under a double click, when words are written in it: `under` is what is there,
@@ -250,6 +287,13 @@ mod tests {
         assert_eq!(edits(&scene, &placed, "title", " "), vec![NodeOp::Delete { id: "title".into() }]);
         next.apply_all(&edits(&scene, &placed, "key", "")).unwrap();
         assert!(next.node("key").is_some_and(|key| key.text.is_none()));
+    }
+
+    #[test]
+    fn a_drawn_text_is_made_with_its_first_words_or_not_at_all() {
+        let node = Node { id: "text-1".into(), ..Node::new(NodeKind::Text) };
+        assert!(first_words(&node, None, " \n").is_empty());
+        assert!(matches!(first_words(&node, Some(2), "Trips").as_slice(), [NodeOp::Add { node, index: Some(2) }] if node.text.as_deref() == Some("Trips")));
     }
 
     #[test]

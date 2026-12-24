@@ -60,6 +60,7 @@ fn read_map(mut map: Map<String, Value>) -> Result<Node, String> {
         Some(kind) => kind.clone(),
     };
     NodeKind::deserialize(&kind).map_err(|e| format!("kind: {e}"))?;
+    super::looks::settle_heads(&mut map);
     let mut unread = Map::new();
     // Both spellings of one size do not read together: the alias waits aside.
     for (field, alias) in [("w", "width"), ("h", "height")] {

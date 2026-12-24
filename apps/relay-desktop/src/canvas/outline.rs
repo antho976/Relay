@@ -219,6 +219,32 @@ pub fn fit(r: &Rect, radii: [f64; 4], cuts: &[Cut]) -> Fitted {
     fitted
 }
 
+/// Whether a box with corners rounded by `radii`, inside `cut`'s own box, shows past the arc of
+/// that frame's corner `k` (top left, top right, bottom right, bottom left).
+pub fn past(r: &Rect, radii: [f64; 4], cut: &Cut, k: usize) -> bool {
+    let (own, (across, down)) = (r.corners()[k], INWARD[k]);
+    let radius = radii[k].min(r.w / 2.).min(r.h / 2.).max(0.);
+    // The points of it farthest into that corner: all along its own rounding.
+    (0..=if radius > 0. { 8 } else { 0 }).any(|step| {
+        let (sin, cos) = (f64::from(step) / 8. * std::f64::consts::FRAC_PI_2).sin_cos();
+        let by = if radius > 0. { (radius * (1. - cos), radius * (1. - sin)) } else { (0., 0.) };
+        beyond((own.0 + across * by.0, own.1 + down * by.1), 0., cut, k)
+    })
+}
+
+/// Whether what is drawn `reach` px round a point of `cut`'s box shows past the arc of corner `k`.
+pub fn beyond((x, y): (f64, f64), reach: f64, cut: &Cut, k: usize) -> bool {
+    let ((cx, cy), radius, way) = (cut.rect.corners()[k], cut.radii[k], INWARD[k]);
+    let (across, down) = (radius - (x - cx) * way.0, radius - (y - cy) * way.1);
+    radius > 0. && across > 0. && down > 0. && across.hypot(down) + reach > radius + FLUSH
+}
+
+/// The box round corner `k` of `cut` that its arc runs through.
+pub fn square(cut: &Cut, k: usize) -> Rect {
+    let ((x, y), radius, (across, down)) = (cut.rect.corners()[k], cut.radii[k], INWARD[k]);
+    Rect::spanning((x, y), (x + across * radius, y + down * radius))
+}
+
 /// Whether anything in `r` may lie past a rounded corner of `cut`.
 pub fn reaches(r: &Rect, cut: &Cut) -> bool {
     cut.rect.corners().iter().zip(cut.radii).zip([(0., 0.), (1., 0.), (1., 1.), (0., 1.)]).any(|((&(x, y), radius), (left, up))| {
@@ -286,6 +312,18 @@ mod tests {
         // Out of it: nothing is left.
         assert_eq!(fit(&Rect::new(300., 0., 50., 50.), [0.; 4], &[card]).rect.w, 0.);
         assert!(reaches(&Rect::new(190., 90., 50., 50.), &card) && !reaches(&Rect::new(30., 30., 100., 40.), &card));
+    }
+
+    #[test]
+    fn what_shows_past_a_corner_is_told_from_what_is_only_near_it() {
+        let card = Cut { rect: Rect::new(0., 0., 200., 100.), radii: [24., 24., 0., 24.] };
+        let past = |r: Rect, radius: f64| (0..4).filter(|k| past(&r, [radius; 4], &card, *k)).collect::<Vec<_>>();
+        assert_eq!(past(Rect::new(0., 0., 200., 100.), 0.), [0, 1, 3], "square in all that are round");
+        assert!(past(Rect::new(0., 0., 200., 100.), 24.).is_empty(), "as round as the frame");
+        assert!(past(Rect::new(8., 8., 60., 20.), 0.).is_empty() && past(Rect::new(4., 4., 60., 20.), 0.) == [0]);
+        assert!(past(Rect::new(4., 4., 60., 20.), 10.).is_empty());
+        assert_eq!(square(&card, 1), Rect::new(176., 0., 24., 24.));
+        assert!(beyond((8., 8.), 2., &card, 0) && !beyond((8., 8.), 1., &card, 0) && !beyond((30., 1.), 9., &card, 0));
     }
 
     #[test]

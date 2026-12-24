@@ -96,6 +96,9 @@ type Pictures = Kept<(PathBuf, Stamp), Option<Arc<Pixmap>>>;
 type Models = Kept<ModelKey, (Arc<Mesh>, bool)>;
 
 static PICTURES: Mutex<Pictures> = Mutex::new(Kept::new(PICTURE_BYTES, picture_cost));
+/// The pictures toned (`adjust`), by their file and what was made of each colour.
+type Toned = Kept<(PathBuf, Stamp, [[u64; 4]; 3]), Arc<Pixmap>>;
+static TONED: Mutex<Toned> = Mutex::new(Kept::new(PICTURE_BYTES, |(path, ..), pic| ENTRY + path.as_os_str().len() + pic.data().len()));
 static MODELS: Mutex<Models> = Mutex::new(Kept::new(MODEL_BYTES, model_cost));
 
 /// A picture's cost: [`ENTRY`], its path and its pixels.
@@ -136,6 +139,18 @@ pub(crate) fn picture(path: &Path) -> Option<Arc<Pixmap>> {
     pic
 }
 
+/// `pic`, the picture at `path`, with its colours put through `matrix`.
+pub(crate) fn toned(path: &Path, pic: &Pixmap, matrix: &[[f64; 4]; 3]) -> Arc<Pixmap> {
+    let Some(stamp) = stamp(path) else { return Arc::new(crate::paint::effects::toned(pic, matrix)) };
+    let key = (path.to_path_buf(), stamp, matrix.map(|row| row.map(f64::to_bits)));
+    if let Some(kept) = lock(&TONED).get(&key) {
+        return kept;
+    }
+    let made = Arc::new(crate::paint::effects::toned(pic, matrix));
+    lock(&TONED).put(key, made.clone());
+    made
+}
+
 /// Most bytes of an SVG file read, and most held of what they were read into.
 const VECTOR_FILE: u64 = 4 << 20;
 const VECTOR_BYTES: usize = 32 << 20;
@@ -154,9 +169,11 @@ pub(crate) fn vector(path: &Path) -> Option<Arc<resvg::usvg::Tree>> {
     if let Some(tree) = lock(&VECTORS).get(&key) {
         return tree;
     }
+    let options = resvg::usvg::Options { font_family: "Geist".into(), ..Default::default() };
     let mut resolvers = resvg::usvg::Resolvers::default();
     resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
-    let tree = std::fs::read(path).ok().filter(|_| key.1.1 <= VECTOR_FILE).and_then(|bytes| resvg::usvg::Tree::from_data(&bytes, &Default::default(), &resolvers).ok()).map(Arc::new);
+    resolvers.font = &crate::faces::Faces;
+    let tree = std::fs::read(path).ok().filter(|_| key.1.1 <= VECTOR_FILE).and_then(|bytes| resvg::usvg::Tree::from_data(&bytes, &options, &resolvers).ok()).map(Arc::new);
     lock(&VECTORS).put(key, tree.clone());
     tree
 }
@@ -220,7 +237,7 @@ pub(crate) fn kit_back(mut kit: Kit, machine: bool) {
 
 /// Whether anything is kept for the next render.
 pub fn holds() -> bool {
-    !lock(&PICTURES).held.is_empty() || !lock(&VECTORS).held.is_empty() || !lock(&MODELS).held.is_empty() || lock(&FONTS).iter().any(|kits| !kits.is_empty())
+    !lock(&PICTURES).held.is_empty() || !lock(&TONED).held.is_empty() || !lock(&VECTORS).held.is_empty() || !lock(&MODELS).held.is_empty() || lock(&FONTS).iter().any(|kits| !kits.is_empty())
 }
 
 /// Lets go of all that is kept: the fonts and what they shaped, the pictures and the models.
@@ -228,8 +245,8 @@ pub fn holds() -> bool {
 pub fn let_go() {
     // Dropped with no lock held: a machine's fonts are many maps to give back.
     let fonts = std::mem::take(&mut *lock(&FONTS));
-    let (pictures, vectors, models) = (lock(&PICTURES).take(), lock(&VECTORS).take(), lock(&MODELS).take());
-    drop((fonts, pictures, vectors, models));
+    let (pictures, toned, vectors, models) = (lock(&PICTURES).take(), lock(&TONED).take(), lock(&VECTORS).take(), lock(&MODELS).take());
+    drop((fonts, pictures, toned, vectors, models));
 }
 
 #[cfg(test)]

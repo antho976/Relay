@@ -291,7 +291,7 @@ fn cell(v: f64) -> i64 {
 /// - `overflow`: a child an auto-layout frame lays out whose box passes the frame's padding
 ///   box by more than half a px, except along the axis the frame scrolls.
 /// - `overlap`: two children an auto-layout frame lays out that share more than half a px² of
-///   their boxes; a frame whose `gap` (or a wrap's `row_gap`) is negative stacks them on purpose.
+///   their boxes; a frame whose `gap` (or a wrap's or grid's `row_gap`) is negative stacks them on purpose.
 /// - `text_overlap`: two text or sticky siblings, under any parent, drawn over each other: a
 ///   text where its words are (and its box when it has a fill), a sticky its paper and words.
 /// - `clipped`: a free child of a clipping frame (any child of one without layout, an absolute
@@ -485,10 +485,11 @@ impl Paint<'_> {
                 }
             }
             let gap = p.gap.unwrap_or(0.0);
-            if gap >= 0.0 && !(mode == Layout::Wrap && p.row_gap.unwrap_or(gap) < 0.0) {
+            if gap >= 0.0 && !(matches!(mode, Layout::Wrap | Layout::Grid) && p.row_gap.unwrap_or(gap) < 0.0) {
                 let name = match mode {
                     Layout::Row => "row",
                     Layout::Column => "column",
+                    Layout::Grid => "grid",
                     _ => "wrap",
                 };
                 for (a, b, shared) in self.pairs(&flow) {
@@ -563,8 +564,8 @@ impl Paint<'_> {
     }
 
     /// Where a text or sticky is drawn, in its parent's coordinates, for `text_overlap`: a
-    /// text's words (with its box when it paints a fill), a sticky's paper and words. `None`
-    /// for any other node and a text that draws nothing.
+    /// text's words (with its box when it paints a fill), a sticky's paper and words, a line's
+    /// label. `None` for any other node and a text that draws nothing.
     fn words_drawn(&self, n: &Node, r: &Rect) -> Option<Rect> {
         let has_words = n.text.as_deref().is_some_and(|t| !t.trim().is_empty());
         let words = |x: f64, y: f64| {
@@ -586,6 +587,7 @@ impl Paint<'_> {
             }
             NodeKind::Sticky if has_words => Some(r.union(&words(r.x + STICKY_PAD, r.y + STICKY_PAD))),
             NodeKind::Sticky => Some(*r),
+            NodeKind::Line if has_words => shapes::line_label(self.scene, self.placed, n, r, self.measure).map(|label| label.rect),
             _ => None,
         }
     }
@@ -595,35 +597,45 @@ impl Paint<'_> {
     fn contrast(&self, id: &str) -> Option<Found> {
         let n = self.scene.node(id)?;
         let words = n.text.as_deref().filter(|t| !t.trim().is_empty())?;
-        let labelled = matches!(n.kind, NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Sticky);
+        let labelled = matches!(n.kind, NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Sticky | NodeKind::Line);
         if !(n.kind == NodeKind::Text || labelled) || self.clear(id) {
             return None;
         }
         let r = self.placed.rect(id)?;
+        // A line's words are where its label is.
+        let r = if n.kind == NodeKind::Line { shapes::line_label(self.scene, self.placed, n, &r, self.measure)?.rect } else { r };
         let (ground, under, mine) = self.under_words(n, &r)?;
         let ground = &self.order[ground];
         let bg = under.clone().color();
         let own = text_color(self.scene, n);
+        // Outlined letters are read by whichever stands out more, themselves or their outline.
+        let outline = n.stroke.as_ref().filter(|_| n.kind == NodeKind::Text && n.stroke_width != Some(0.0)).and_then(|c| parse_color(c));
         let (size, weight) = (n.font_size.unwrap_or(16.0), n.font_weight.unwrap_or(400));
         let fade = mine.last().map_or(1.0, |&i| self.seen[i]);
         let runs = n.runs.as_deref().unwrap_or(&[]);
         let len = words.chars().count() as u32;
         let covered: u32 = runs.iter().map(|run| run.end.min(len).saturating_sub(run.start.min(len))).sum();
         // The words in the text's own colour, when any are outside every run, then each run.
-        let plain = (covered < len).then_some((None, own.as_str(), size, weight));
+        // A text in a gradient is as faint as its faintest colour.
+        let inks: Vec<&str> = match n.gradient.as_ref().filter(|_| n.kind == NodeKind::Text) {
+            Some(g) => g.stops.iter().map(|stop| stop.color.as_str()).collect(),
+            None => vec![own.as_str()],
+        };
+        let plain = inks.into_iter().filter(|_| covered < len).map(|ink| (None, ink, size, weight));
         let parts = runs.iter().map(|run| {
             let color = run.color.as_deref().unwrap_or(&own);
             (Some((run.start, run.end)), color, run.font_size.unwrap_or(size), run.font_weight.unwrap_or(weight))
         });
         let worst = plain
-            .into_iter()
             .chain(parts)
             .filter_map(|(chars, color, size, weight)| {
-                let ink = parse_color(color)?;
-                let mut drawn = under.clone();
-                drawn.lay(&mine, &self.opacity, ink);
-                let fg = drawn.color();
-                let ratio = contrast(&hex(fg), &hex(bg));
+                let read = |ink: [u8; 4]| {
+                    let mut drawn = under.clone();
+                    drawn.lay(&mine, &self.opacity, ink);
+                    let fg = drawn.color();
+                    (contrast(&hex(fg), &hex(bg)), ink, fg)
+                };
+                let (ratio, ink, fg) = parse_color(color).into_iter().chain(outline).map(read).max_by(|a, b| a.0.total_cmp(&b.0))?;
                 let needs = if size >= 24.0 || (size >= 18.66 && weight >= 700) { LARGE_NEEDS } else { TEXT_NEEDS };
                 (ratio < needs).then_some((ratio / needs, chars, ink, fg, ratio, needs))
             })
@@ -1282,6 +1294,24 @@ mod tests {
         let mut f = node("email", Some("p1"), K::Frame, [0.0, 0.0, 300.0, 100.0]);
         f.fill = Some(ground.into());
         page(vec![f, words])
+    }
+
+    #[test]
+    fn contrast_reads_outlined_and_gradient_words_and_a_closed_lines_label() {
+        let mut title = text("t", "email", [10.0, 10.0, 0.0, 0.0], "Title");
+        (title.color, title.stroke) = (Some("#FFD60A".into()), Some("#111111".into()));
+        let codes_of = |n: Node| { let (s, p) = on_ground("#FFFFFF", n); codes(&all_issues(&s, &p)).len() };
+        assert_eq!(codes_of(title.clone()), 0, "its outline reads");
+        title.stroke = None;
+        assert_eq!(codes_of(title.clone()), 1);
+        let sweep = |a: &str, b: &str| serde_json::from_value(serde_json::json!({"kind": "linear", "stops": [{"at": 0, "color": a}, {"at": 1, "color": b}]})).ok();
+        title.gradient = sweep("#101010", "#202080");
+        assert_eq!(codes_of(title.clone()), 0, "its gradient is not its ground");
+        title.gradient = sweep("#101010", "#F0F0F0");
+        assert_eq!(codes_of(title), 1, "read by its faintest colour");
+        let mut shape = node("l", Some("email"), K::Line, [0.0, 0.0, 100.0, 40.0]);
+        (shape.points, shape.closed, shape.fill, shape.text) = (Some(vec![[0.0, 0.0], [100.0, 0.0], [100.0, 40.0], [0.0, 40.0]]), Some(true), Some("#101010".into()), Some("In".into()));
+        assert_eq!(codes_of(shape), 0, "light words on its dark fill");
     }
 
     #[test]

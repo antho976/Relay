@@ -1241,7 +1241,7 @@ warning rather than failing every guardrail read.
 
 A project's design canvases: pages of frames, shapes, text, stickies, pen paths and pictures, each
 design optionally tied to one terminal (`session`). The node model, its validation and limits are
-`relay_bus::design` (`DesignNode`, `DesignNodeOp` in the schema). Kinds: page, frame, group, rect, ellipse, polygon (`sides`, `star`), line (`points`, or attached `from`/`to` with a `route`), text, sticky, path, image, icon (one of `ICONS`, or one saved to Relay's icon set, its outline copied into the node's `icon_path`); any node may be turned (`rotation`), shapes take `gradient`, `radii`, `dash`, `blur` and a centred `text` label. Geometry is px, `x`/`y` relative
+`relay_bus::design` (`DesignNode`, `DesignNodeOp` in the schema). Kinds: page, frame, group, rect, ellipse, polygon (`sides`, `star`, `radius`), line (`points`, or attached `from`/`to` with a `route`, and the side it joins with `from_side`/`to_side`; a `text` in its middle), text, sticky, path, image, icon (one of `ICONS`, or one saved to Relay's icon set, its outline copied into the node's `icon_path`); any node may be turned (`rotation`), shapes take `gradient`, `radii`, `dash`, `stroke_align`, `blur` and a centred `text` label, a text's letters `gradient` and `stroke`, an image `position` and `adjust`. An arrowhead is given as `true` or its shape (`arrow_end: "open"`) and stored as `arrow_end: true` with `arrow_end_kind`, so a client that knows no shapes draws an arrow. Geometry is px, `x`/`y` relative
 to the parent; siblings paint in order, the last on top.
 
 | op | attrs | payload → result |
@@ -1301,7 +1301,8 @@ tag holds is inside it.
   `w=hug`; a bare `clip`) and the names agents write from CSS (`background`, `border-radius`,
   `fontSize`, `align-items`…), which an edit list refuses. A value is a number, a word, numbers
   apart by blanks (`pad="72 24"`, `points="0,0 40,0"`), CSS's order for `shadow="0 4 16 #0000001F"`,
-  `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, or JSON for the rest
+  `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, `position="left top"`,
+  `adjust="brightness 1.2 grayscale 1"`, or JSON for the rest
   (`chart='{…}'`). A colour may be CSS's (`rgba()`, `hsl()`, `oklch()`, `oklab()`, a name,
   `transparent`, `#RGBA`) and is stored as hex (`design::css`). `w=50%` is that share of what the
   frame around it leaves inside, where the markup says how much that is, else `fill`. A name that is
@@ -1309,7 +1310,7 @@ tag holds is inside it.
   warning that names the line, the node drawn without them; what only the design can judge (a
   `$name` it lacks, an icon, a `src`) is `design.apply`'s to refuse, as `line 12: add "hero":
   fill: …` with `details.line`.
-- **Words** are what a text, a note or a shape's label holds, read as a web page shows them
+- **Words** are what a text, a note or a shape's or line's label holds, read as a web page shows them
   (blanks run together, `<br>` or a written `\n` breaks the line); `<b>`, `<i>`, `<u>`, `<s>` and
   `<span size= color=>` inside them are `runs`. Words straight in a frame are a text in it.
 - **What a mockup wants is the default:** a frame inside another has no fill; a laid-out frame

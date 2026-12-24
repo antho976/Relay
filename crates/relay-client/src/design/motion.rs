@@ -10,6 +10,7 @@
 use super::geom::Rect;
 use super::layout::Placed;
 use super::scene::Scene;
+use super::shapes;
 use relay_bus::design::{Ease, Key, Motion, Node, NodeKind, Pose};
 use std::collections::{HashMap, HashSet};
 
@@ -164,14 +165,26 @@ pub fn posed_still(scene: &Scene, placed: &Placed, clocks: &Clocks, t_ms: f64) -
 }
 
 /// [`posed_still`] for a window that draws the page as it plays, with what only a picture shows
-/// too: each mover's blur and gradient angle, and a line or path drawn as far as its trim. A
-/// connector, whose points are the route's, shows whole.
+/// too: each mover's blur and gradient angle, and a line or path drawn as far as its trim, a
+/// connector along the route it has at that moment. A line's own words stand in the middle of
+/// what is drawn of it, and slide to their place as it gets there.
 pub fn posed_picture(scene: &Scene, placed: &Placed, clocks: &Clocks, t_ms: f64) -> (Scene, Placed) {
     let (mut posed, moved) = posed_still(scene, placed, clocks, t_ms);
     let mut poses = HashMap::new();
     clocks.poses(scene, t_ms, &mut poses);
     for (id, pose) in &poses {
+        // A connector being drawn on: its route's points, from the corner its own are counted from.
+        let route = posed.node(id).filter(|n| shapes::routed(n) && pose.trim.is_some_and(|trim| trim < 1.0)).map(|n| {
+            let (points, curved) = shapes::line_points(&posed, &moved, n);
+            let points = if curved && points.len() == 4 { shapes::flatten_curve(&points) } else { points };
+            let r = moved.rect(id).unwrap_or_default();
+            points.into_iter().map(|(x, y)| [x - r.x, y - r.y]).collect::<Vec<_>>()
+        });
         let Some(n) = posed.node_mut(id) else { continue };
+        if let Some(route) = route {
+            n.points = Some(route);
+            (n.from, n.to, n.route) = (None, None, None);
+        }
         if pose.blur.is_some() {
             n.blur = pose.blur;
         }
@@ -515,6 +528,36 @@ mod tests {
         assert_eq!((wire.points.clone().unwrap(), wire.arrow_end), (vec![[0.0, 0.0], [30.0, 0.0], [30.0, 10.0]], None));
         assert!(at(0.0).node("wire").unwrap().is_hidden(), "nothing of it is drawn yet");
         assert_eq!(at(1000.0).node("wire").unwrap().arrow_end, Some(true), "whole again, with its head");
+    }
+
+    #[test]
+    fn a_connector_is_drawn_on_along_its_route() {
+        let keys = |from: Value, to: Value| {
+            let (mut from, mut to) = (from, to);
+            (from["at_ms"], to["at_ms"]) = (json!(0), json!(1000));
+            json!({"ease": "linear", "keys": [from, to]})
+        };
+        let scene = Scene::new(vec![
+            node(json!({"id": "p", "kind": "page"})),
+            node(json!({"id": "a", "kind": "rect", "parent": "p"})),
+            node(json!({"id": "b", "kind": "rect", "parent": "p"})),
+            node(json!({"id": "wire", "kind": "line", "parent": "p", "from": "a", "to": "b", "route": "elbow", "arrow_end": true, "motion": keys(json!({"trim": 0}), json!({"trim": 1}))})),
+        ]);
+        let mut placed = Placed::default();
+        placed.rects.insert("a", Rect::new(0.0, 0.0, 40.0, 40.0));
+        placed.rects.insert("b", Rect::new(140.0, 200.0, 40.0, 40.0));
+        placed.rects.insert("wire", Rect::new(10.0, 10.0, 0.0, 0.0));
+        let clocks = Clocks::new(&scene, "p");
+        let long = |points: &[(f64, f64)]| points.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum::<f64>();
+        let whole = shapes::line_points(&scene, &placed, scene.node("wire").unwrap()).0;
+        let (posed, moved) = posed_picture(&scene, &placed, &clocks, 500.0);
+        let wire = posed.node("wire").unwrap();
+        let half = shapes::line_points(&posed, &moved, wire).0;
+        assert_eq!((half[0], wire.arrow_end), (whole[0], None));
+        assert!((long(&half) - long(&whole) / 2.0).abs() < 1e-6, "{half:?} of {whole:?}");
+        assert!(posed_picture(&scene, &placed, &clocks, 0.0).0.node("wire").unwrap().is_hidden());
+        let done = posed_picture(&scene, &placed, &clocks, 1000.0).0;
+        assert_eq!((done.node("wire").unwrap().from.as_deref(), done.node("wire").unwrap().arrow_end), (Some("a"), Some(true)), "whole again, and a connector");
     }
 
     #[test]

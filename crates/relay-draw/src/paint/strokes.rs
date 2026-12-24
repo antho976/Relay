@@ -85,8 +85,11 @@ impl Painter<'_> {
         }
     }
 
-    /// A box's border, inside its edge: one weight all round, or each side its own.
-    pub(super) fn border(&mut self, n: &Node, r: &Rect, radii: [f64; 4], alpha: f32, t: Transform, clip: Option<&Mask>) {
+    /// A box's border, inside its edge or as `stroke_align` says: one weight all round, or each
+    /// side its own.
+    pub(super) fn border(&mut self, n: &Node, r: &Rect, alpha: f32, t: Transform, clip: Option<&Mask>) {
+        let (r, radii) = &shapes::border_box(n, r);
+        let radii = *radii;
         let Some(paint) = self.stroke_paint(n, r, None, alpha) else { return };
         let least = r.w.min(r.h);
         if let Some(sides) = n.stroke_widths.filter(|s| !s.windows(2).all(|w| w[0] == w[1])) {
@@ -145,13 +148,41 @@ impl Painter<'_> {
         }
     }
 
-    /// A shape's stroke, inside its edge as a box's border is: twice as wide, and cut to the shape.
+    /// `width` px of stroke along `path`, inside it, on it or outside it. All on one side is twice
+    /// as wide, and cut to that side.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn along(&mut self, n: &Node, path: &tiny_skia::Path, width: f64, place: StrokeAlign, paint: &Paint, t: Transform, clip: Option<&Mask>) {
+        self.along_part(n, (path, path), width, place, paint, t, clip);
+    }
+
+    /// [`Painter::along`] for a stroke that covers only `drawn` of `path`'s edge.
+    #[allow(clippy::too_many_arguments)]
+    fn along_part(&mut self, n: &Node, (path, drawn): (&tiny_skia::Path, &tiny_skia::Path), width: f64, place: StrokeAlign, paint: &Paint, t: Transform, clip: Option<&Mask>) {
+        if place == StrokeAlign::Center {
+            if let Some(stroke) = pen(n, width) {
+                self.pix.stroke_path(drawn, paint, &stroke, t, clip);
+            }
+            return;
+        }
+        let mask = if place == StrokeAlign::Inside {
+            self.inside(path, t, clip)
+        } else {
+            self.inside(path, t, None).map(|mut mask| {
+                mask.invert();
+                if let Some(clip) = clip { effects::within(&mut mask, clip); }
+                mask
+            })
+        };
+        if let (Some(stroke), Some(mask)) = (pen(n, width * 2.), mask) {
+            self.pix.stroke_path(drawn, paint, &stroke, t, Some(&mask));
+        }
+    }
+
+    /// A shape's stroke, inside its edge as a box's border is unless `stroke_align` says.
     pub(super) fn outline(&mut self, n: &Node, r: &Rect, path: &tiny_skia::Path, alpha: f32, t: Transform, clip: Option<&Mask>) {
         let width = n.stroke_width.unwrap_or(1.);
         let Some(paint) = self.stroke_paint(n, r, None, alpha) else { return };
-        if let (Some(stroke), Some(mask)) = (pen(n, width * 2.), self.inside(path, t, clip)) {
-            self.pix.stroke_path(path, &paint, &stroke, t, Some(&mask));
-        }
+        self.along(n, path, width, n.stroke_align.unwrap_or(StrokeAlign::Inside), &paint, t, clip);
     }
 
     /// An ellipse's arc: a slice of a pie, or a stretch of a ring with its ends as `arc.cap` says.
@@ -248,13 +279,25 @@ impl Painter<'_> {
         let heads: Vec<tiny_skia::Path> = shapes::arrowheads(shot.scene, shot.placed, n, r).iter()
             .filter(|_| width > 0.)
             // The far one waits for the line to get there.
-            .filter(|[tip, ..]| trim.is_none() || end.is_none_or(|end| (tip.0 - end.0).abs() > 0.01 || (tip.1 - end.1).abs() > 0.01))
-            .filter_map(|head| polygon(head)).collect();
+            .filter(|head| trim.is_none() || end.is_none_or(|end| (head.tip.0 - end.0).abs() > 0.01 || (head.tip.1 - end.1).abs() > 0.01))
+            .filter_map(|head| polygon(&head.outline)).collect();
         // Under a head the line stops short of the tip, or its own end would show past it.
-        let back = |head: Option<bool>| if head == Some(true) { (shapes::arrow_size(n) * 0.6) as f32 } else { 0. };
-        let (first, last) = if trim.is_none() && !heads.is_empty() { (back(n.arrow_start), back(n.arrow_end)) } else { (0., 0.) };
+        let (first, last) = if trim.is_none() && !heads.is_empty() { shapes::heads_back(n) } else { (0., 0.) };
+        let (first, last) = (first as f32, last as f32);
         let short = (first + last > 0. && long > first + last).then(|| StrokeDash::new(vec![long - first - last, long], -first)).flatten().and_then(|part| path.dash(&part, 1.));
-        let drawn = short.or(drawn);
+        // Where its label is, it stops.
+        let label = shapes::line_label(shot.scene, shot.placed, n, r, shot.fonts);
+        let drawn = match label.and_then(|label| label.gap) {
+            Some(gap) => {
+                let mut pb = PathBuilder::new();
+                for run in shapes::line_runs(shot.scene, shot.placed, n, r, &gap, trim) {
+                    pb.move_to(f(run[0].0), f(run[0].1));
+                    run[1..].iter().for_each(|to| pb.line_to(f(to.0), f(to.1)));
+                }
+                pb.finish()
+            }
+            None => short.or(drawn),
+        };
         // Its fill, stroke and heads glow together.
         let shadows = shapes::effective_shadows(n);
         let own = Rect::new(r.x, r.y, r.w, r.h);
@@ -285,7 +328,11 @@ impl Painter<'_> {
                 self.fill(&path, &paint, t, clip);
             }
         }
-        let (Some(stroke), Some(drawn)) = (stroke.filter(|_| shown), drawn) else { return };
+        if let Some(label) = label {
+            let words = Node { align: Some(n.align.unwrap_or(TextAlign::Center)), ..n.clone() };
+            self.words(&words, &label.rect, None, alpha, t, clip);
+        }
+        let Some(stroke) = stroke.filter(|_| shown) else { return };
         // One gradient over the line and its heads, so a head carries the colour on.
         let mut area = path.stroke(&Stroke { dash: None, ..stroke.clone() }, 1.).map_or(own, |p| rect_of(p.bounds()));
         for head in &heads {
@@ -293,12 +340,14 @@ impl Painter<'_> {
         }
         let Some(paint) = self.stroke_paint(n, &area, Some(STROKE), alpha) else { return };
         if closed {
-            if let Some(mask) = self.inside(&path, t, clip) {
-                self.pix.stroke_path(&drawn, &paint, &stroke, t, Some(&mask));
+            if let Some(drawn) = &drawn {
+                self.along_part(n, (&path, drawn), width, n.stroke_align.unwrap_or(StrokeAlign::Inside), &paint, t, clip);
             }
             return;
         }
-        self.pix.stroke_path(&drawn, &paint, &stroke, t, clip);
+        if let Some(drawn) = &drawn {
+            self.pix.stroke_path(drawn, &paint, &stroke, t, clip);
+        }
         for head in &heads {
             self.fill(head, &paint, t, clip);
         }

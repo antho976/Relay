@@ -11,7 +11,7 @@ use relay_client::design::{Scene, edit, hit, shapes};
 use serde_json::{Map, Value, json};
 
 /// How near two edges come, on the screen, before one takes the other's place.
-const SNAP: f64 = 6.;
+pub const SNAP: f64 = 6.;
 
 /// A resize handle: the sides it pulls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,10 +173,7 @@ pub fn dragged(scene: &Scene, placed: &Placed, ids: &[String], from: (f64, f64),
     let (sx, sy, guides) = if held.alt { (0., 0., Vec::new()) } else { snap(&moving, &others, edges, SNAP / view.zoom) };
     (dx, dy) = (if across { dx + sx } else { dx }, if down { dy + sy } else { dy });
     let page = ids.first().and_then(|id| scene.page_of(id)).unwrap_or_default();
-    // Where it would land: the deepest open frame under the pointer that is not one of them.
-    let landing = hit::chain(scene, placed, page, to.0, to.1, 0.).into_iter().rev()
-        .find(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame && !node.is_locked()) && !ids.iter().any(|moved| moved == id || scene.is_inside(id, moved)))
-        .unwrap_or_else(|| page.to_string());
+    let landing = lands(scene, placed, page, to, ids);
     if landing != parent {
         let index = edit::lays_out(scene, &landing).then(|| {
             let at = shapes::to_local(scene, placed, &landing, to.0, to.1);
@@ -202,7 +199,15 @@ pub fn dragged(scene: &Scene, placed: &Placed, ids: &[String], from: (f64, f64),
     Dragged { ops, guides: lines(guides, |x, y| if turned { shapes::to_page_pt(scene, placed, &parent, x, y) } else { (x, y) }), onto: None, carried }
 }
 
-fn lines(guides: Vec<relay_client::design::snap::Guide>, at: impl Fn(f64, f64) -> (f64, f64)) -> Vec<[(f64, f64); 2]> {
+/// Where something put at `at`, a point of the page, goes: the deepest open frame there that is
+/// none of `not`, nor in one; else the page.
+pub fn lands(scene: &Scene, placed: &Placed, page: &str, at: (f64, f64), not: &[String]) -> String {
+    hit::chain(scene, placed, page, at.0, at.1, 0.).into_iter().rev()
+        .find(|id| scene.node(id).is_some_and(|node| node.kind == NodeKind::Frame && !node.is_locked()) && !not.iter().any(|moved| moved == id || scene.is_inside(id, moved)))
+        .unwrap_or_else(|| page.to_string())
+}
+
+pub fn lines(guides: Vec<relay_client::design::snap::Guide>, at: impl Fn(f64, f64) -> (f64, f64)) -> Vec<[(f64, f64); 2]> {
     guides.into_iter().map(|guide| if guide.vertical { [at(guide.at, guide.from), at(guide.at, guide.to)] } else { [at(guide.from, guide.at), at(guide.to, guide.at)] }).collect()
 }
 
@@ -427,7 +432,7 @@ pub fn end_moved(scene: &Scene, placed: &Placed, id: &str, last: bool, to: (f64,
 
 /// The layer a connector's end at `at` takes hold of: any shape but a line, a path or a page; a
 /// frame or a group only near its border.
-fn holds(scene: &Scene, placed: &Placed, page: &str, at: (f64, f64), zoom: f64) -> Option<String> {
+pub fn holds(scene: &Scene, placed: &Placed, page: &str, at: (f64, f64), zoom: f64) -> Option<String> {
     let band = 6. / zoom;
     hit::chain(scene, placed, page, at.0, at.1, 2. / zoom).into_iter().rev().find(|id| {
         let (Some(node), Some(r)) = (scene.node(id), placed.rect(id)) else { return false };

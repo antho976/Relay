@@ -187,7 +187,7 @@ fn fields_a_kind_does_not_use_are_refused_but_undo_still_restores_them() {
     let id = create(&e);
     let refused = call(&e, "design.apply", json!({"design_id": id, "ops": [{"op": "add", "node": {"id": "e", "parent": "page-1", "kind": "ellipse", "radius": 4}}]}));
     assert_eq!(err(&refused).code, "design.node_invalid");
-    assert_eq!(err(&refused).message, r#"ops[0] add "e": radius: ellipse nodes do not use it (it is for frame, rect, sticky, image)"#);
+    assert_eq!(err(&refused).message, r#"ops[0] add "e": radius: ellipse nodes do not use it (it is for frame, rect, sticky, image, polygon)"#);
     let typo = call(&e, "design.apply", json!({"design_id": id, "ops": [{"op": "add", "node": {"parent": "page-1", "kind": "rect", "fil": "#fff"}}]}));
     assert!(err(&typo).message.starts_with("ops[0] add rect: fil: not a node field"), "{}", err(&typo).message);
     apply(&e, id, json!([

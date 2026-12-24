@@ -8,10 +8,11 @@
 //! over after [`BATCH`] with what it has by then; a layer out of view holds no picture; and
 //! [`IDLE`] after the last one is drawn the renderer lets go of the fonts and files it read.
 
-use super::outline::{Cut, fit};
+use super::outline::{self, Cut, fit};
 use super::{Paint, corners, gradient};
+use crate::solids::Stance;
 use gpui::{App, Bounds, RenderImage, Window, px, size};
-use relay_bus::design::{Blend, Node, NodeKind};
+use relay_bus::design::{Blend, Node, NodeKind, StrokeAlign};
 use relay_client::design::bounds::painted_bounds;
 use relay_client::design::layout::Placed;
 use relay_client::design::{Rect, Scene, shapes};
@@ -29,6 +30,8 @@ const WHOLE: f64 = 1_500_000.;
 const ROUND: f64 = 0.125;
 /// What a batch has made by then is handed over: the rest is asked for again.
 const BATCH: Duration = Duration::from_millis(30);
+/// The most px drawn round a picture for what is soft past its edge.
+const PAD: f64 = 256.;
 /// How long after the last picture what the renderer read is kept for the next.
 const IDLE: Duration = Duration::from_secs(4);
 
@@ -45,6 +48,10 @@ pub enum Way {
     Border,
     /// The shadow it casts alone, round a box that is seen through.
     Shadow,
+    /// What a frame holds in one of its rounded corners, cut to it (`corners.rs`).
+    Corner(u8),
+    /// No picture: only which of a frame's corners are crossed is kept.
+    Round,
 }
 
 /// Whether a layer could be painted from a picture.
@@ -53,8 +60,6 @@ pub enum Seen {
     Painted,
     /// Its picture is being made, the first one.
     Waits,
-    /// It is not to be drawn as one: a 3D model in it is there to be turned.
-    Never,
 }
 
 /// What a picture is of: another is made when any of it is another.
@@ -69,11 +74,13 @@ struct Want {
     alpha: f32,
     /// The change of the design after which nothing in it changed.
     version: u64,
+    /// The 3D models in it, as the person has them.
+    models: Vec<(String, Stance)>,
 }
 
 impl Want {
     fn alike(&self, other: &Want) -> bool {
-        (self.of, self.scale, self.alpha, self.version) == (other.of, other.scale, other.alpha, other.version)
+        (self.of, self.scale, self.alpha, self.version, &self.models) == (other.of, other.scale, other.alpha, other.version, &other.models)
     }
 }
 
@@ -81,7 +88,10 @@ struct Held {
     version: u64,
     /// What it paints, from its box's corner, as found at a version and a size of that box.
     paints: Option<(u64, (f64, f64), Option<Rect>)>,
-    model: Option<(u64, bool)>,
+    /// The 3D models in it, found likewise.
+    models: Option<(u64, Rc<Inside>)>,
+    /// Which of its corners what it holds passes, found likewise.
+    crossed: Option<(u64, (f64, f64), u8)>,
     drawn: Option<(Want, Arc<RenderImage>)>,
     wants: Option<Want>,
     /// The last frame that painted it.
@@ -89,6 +99,12 @@ struct Held {
 }
 
 type Key = (Way, String);
+
+/// The 3D models a picture shows: those of the layer itself first, so many, then those it mixes with.
+struct Inside {
+    own: usize,
+    all: Vec<String>,
+}
 
 #[derive(Default)]
 pub struct Pictured {
@@ -114,8 +130,28 @@ struct Work {
 
 type Made = Vec<(Key, Want, Arc<RenderImage>)>;
 
-fn has_model(scene: &Scene, id: &str) -> bool {
-    scene.node(id).is_some_and(|n| n.model.is_some()) || scene.children(id).iter().any(|child| has_model(scene, child))
+fn models(scene: &Scene, id: &str, found: &mut Vec<String>) {
+    let Some(n) = scene.node(id).filter(|n| !n.is_hidden()) else { return };
+    if n.model.is_some() {
+        found.push(id.to_string());
+    }
+    scene.children(id).iter().for_each(|child| models(scene, child, found));
+}
+
+/// The artboard, or other top layer, that `id` is in.
+fn top<'a>(scene: &'a Scene, page: &str, mut id: &'a str) -> &'a str {
+    while let Some(parent) = scene.parent(id).filter(|parent| *parent != page) {
+        id = parent;
+    }
+    id
+}
+
+/// The most any of what `id` holds is blurred, its shadows with it.
+fn softest(scene: &Scene, id: &str) -> f64 {
+    scene.children(id).iter().filter_map(|child| Some((child, scene.node(child).filter(|n| !n.is_hidden())?))).map(|(child, n)| {
+        let cast = shapes::effective_shadows(n).iter().map(|shadow| shadow.blur).fold(0., f64::max);
+        n.blur.unwrap_or(0.).max(frost(n).unwrap_or(0.)).max(cast).max(softest(scene, child))
+    }).fold(0., f64::max)
 }
 
 /// How far glass blurs what is under `n`, as only a frame, rect or ellipse does.
@@ -170,12 +206,13 @@ impl Work {
 
     fn draw(&self, way: Way, id: &str, want: &Want, r: &Rect, fonts: &relay_draw::fonts::Fonts) -> Option<Arc<RenderImage>> {
         let n = self.scene.node(id)?;
-        // What is just outside the glass runs in under it.
-        let pad = frost(n).filter(|_| matches!(way, Way::Glass | Way::Over)).map_or(0, |blur| (blur * 1.5 * want.scale).ceil() as u32 + 2);
+        // What is just outside the glass runs in under it, and what is soft into a corner.
+        let around = if matches!(way, Way::Corner(_)) { softest(&self.scene, id) } else { frost(n).filter(|_| matches!(way, Way::Glass | Way::Over)).unwrap_or(0.) };
+        let pad = if around > 0. { (around * 1.5 * want.scale).ceil().min(PAD) as u32 + 2 } else { 0 };
         let area = want.area.translate(r.x, r.y).inflate(f64::from(pad) / want.scale);
         let (wide, tall) = (want.sides.0 + 2 * pad, want.sides.1 + 2 * pad);
         let scene = match way {
-            Way::Layer => None,
+            Way::Layer | Way::Corner(_) | Way::Round => None,
             Way::Over | Way::Glass => Some(under(&self.scene, &self.placed, fonts, id, &area, way == Way::Glass)),
             Way::Border | Way::Shadow => {
                 let mut cut = self.scene.clone();
@@ -191,10 +228,22 @@ impl Work {
                 Some(cut)
             }
         };
-        let shot = Shot { scene: scene.as_ref().unwrap_or(&self.scene), placed: &self.placed, fonts, page: &self.page, area, scale: want.scale, assets: &self.assets, poses: None, at_ms: None };
+        // A model as the person turned it, at the step of its clip it is seen at.
+        let scene = if want.models.is_empty() { scene } else {
+            let mut cut = scene.unwrap_or_else(|| self.scene.clone());
+            for (id, stance) in &want.models {
+                if let Some(model) = cut.node_mut(id).and_then(|n| n.model.as_mut()) {
+                    stance.set(model);
+                }
+            }
+            Some(cut)
+        };
+        let at_ms = want.models.iter().map(|(_, stance)| stance.at_ms()).find(|at| *at > 0.);
+        let shot = Shot { scene: scene.as_ref().unwrap_or(&self.scene), placed: &self.placed, fonts, page: &self.page, area, scale: want.scale, assets: &self.assets, poses: None, at_ms };
         let drawn = match way {
             Way::Layer | Way::Border | Way::Shadow => layer(&shot, id, way != Way::Layer, (wide, tall)),
             Way::Over | Way::Glass => picture(&shot, (wide, tall)),
+            Way::Corner(_) | Way::Round => relay_draw::paint::held(&shot, id, (wide, tall)),
         }.ok()?;
         let whole = image::RgbaImage::from_raw(wide, tall, drawn.pixmap.take_demultiplied())?;
         let mut pixels = if pad > 0 { image::imageops::crop_imm(&whole, pad, pad, want.sides.0, want.sides.1).to_image() } else { whole };
@@ -209,6 +258,14 @@ impl Work {
 }
 
 impl Pictured {
+    /// What is held of a layer this frame paints.
+    fn entry(&mut self, key: Key) -> &mut Held {
+        let (frame, version) = (self.frame, self.changes);
+        let held = self.held.entry(key).or_insert_with(|| Held { version, paints: None, models: None, crossed: None, drawn: None, wants: None, frame });
+        held.frame = frame;
+        held
+    }
+
     /// A frame of `page` begins: what an edit since the last one touched is no longer as drawn.
     pub fn begin(&mut self, scene: &Scene, page: &str) {
         self.frame += 1;
@@ -244,6 +301,14 @@ impl Pictured {
                     stale |= matches!(way, Way::Over | Way::Glass) && parent == Some(page) && touched.contains(id);
                     at = parent;
                 }
+                // A connector runs where the nodes it joins are.
+                for end in scene.node(id).iter().flat_map(|n| [&n.from, &n.to]).flatten() {
+                    let mut at = Some(end.as_str());
+                    while let Some(id) = at.filter(|_| !stale) {
+                        stale = changed.contains(id);
+                        at = scene.parent(id);
+                    }
+                }
                 if stale {
                     held.version = self.changes;
                 }
@@ -259,15 +324,27 @@ impl Pictured {
         if self.busy {
             return None;
         }
-        let list: Vec<(Key, Want, Rect)> = self.held.iter().filter_map(|(key, held)| {
+        let mut list: Vec<(Key, Want, Rect)> = self.held.iter().filter_map(|(key, held)| {
             let want = held.wants.as_ref().filter(|want| held.drawn.as_ref().is_none_or(|(had, _)| had != *want))?;
             Some((key.clone(), want.clone(), paint.placed.rect(&key.1)?))
         }).collect();
         if list.is_empty() {
             return None;
         }
+        // What has none yet first, the smallest before the others: most are there with the first batch.
+        list.sort_by_cached_key(|(key, want, _)| (self.held.get(key).is_some_and(|held| held.drawn.is_some()), u64::from(want.sides.0) * u64::from(want.sides.1)));
         self.busy = true;
-        Some(Work { scene: paint.scene.clone(), placed: paint.placed.clone(), page: self.page.clone(), assets: paint.solids.borrow().assets.clone(), list })
+        let mut scene = paint.scene.clone();
+        let mut done = HashSet::new();
+        for ((way, id), want, r) in &list {
+            let area = want.area.translate(r.x, r.y);
+            match way {
+                Way::Border | Way::Shadow | Way::Round => {}
+                Way::Over | Way::Glass => paint.break_words(top(paint.scene, &self.page, id), &area, &mut scene, &mut done),
+                Way::Layer | Way::Corner(_) => paint.break_words(id, &area, &mut scene, &mut done),
+            }
+        }
+        Some(Work { scene, placed: paint.placed.clone(), page: self.page.clone(), assets: paint.solids.borrow().assets.clone(), list })
     }
 
     /// A batch is made. What went out of view meanwhile is dropped with its picture.
@@ -308,6 +385,26 @@ fn let_go() {
 }
 
 impl Paint<'_> {
+    /// Breaks the words of `id` and what it holds in `scene` where this window breaks them: the
+    /// engine's fonts are its own, and its lines would end elsewhere than the ones laid out for.
+    fn break_words(&self, id: &str, area: &Rect, scene: &mut Scene, done: &mut HashSet<String>) {
+        let (Some(n), Some(r)) = (self.scene.node(id).filter(|n| !n.is_hidden()), self.placed.rect(id)) else { return };
+        if n.text.as_deref().is_some_and(|text| !text.is_empty()) && !matches!(n.kind, NodeKind::Line | NodeKind::Path) && !done.contains(id) {
+            done.insert(id.to_string());
+            let wrap = match n.kind {
+                NodeKind::Text | NodeKind::Sticky => self.placed.wrap_width(n, &r),
+                _ => shapes::label_box(n, &r, self.fonts).map(|inner| inner.w),
+            };
+            if let Some(rows) = self.fonts.rows(n, wrap) && let Some(n) = scene.node_mut(id) {
+                *n = super::words::broken(n, &rows);
+            }
+        }
+        let clips = n.kind == NodeKind::Frame && n.clip != Some(false) && shapes::rotation(n) == 0.;
+        if !clips || r.intersects(area) {
+            self.scene.children(id).iter().for_each(|child| self.break_words(child, area, scene, done));
+        }
+    }
+
     /// How `n`, turned by `turn` and `own` as strong as it is, is drawn as a picture; `None` for
     /// one the toolkit paints.
     pub(super) fn way(&self, n: &Node, r: &Rect, turn: f64, own: f32, alpha: f32) -> Option<Way> {
@@ -323,35 +420,75 @@ impl Paint<'_> {
         let hard = n.gradient.as_ref().is_some_and(|gradient| gradient.stops.len() > 1 && !gradient::plain(gradient));
         let edge = n.stroke_gradient.is_some();
         let words = n.text.as_deref().is_some_and(|text| !text.is_empty());
-        let layer = soft || faded || super::words::leftward(n) || match n.kind {
+        // A stroke beside a rounded point can be wider than the point is round, and its line would cross itself.
+        let tight = n.kind == NodeKind::Polygon && some(n.radius) && n.stroke.is_some() && n.stroke_align != Some(StrokeAlign::Center);
+        let layer = soft || faded || match n.kind {
             NodeKind::Page => false,
             NodeKind::Group | NodeKind::Frame => turn != 0.,
-            NodeKind::Text => turn != 0. || casts(),
-            NodeKind::Image => turn != 0. || alpha < 1. || edge || n.flip_x == Some(true) || n.flip_y == Some(true) || n.src.as_deref().is_some_and(|src| src.ends_with(".svg")),
+            // Letters outlined or in a gradient are the engine's.
+            NodeKind::Text => turn != 0. || casts() || n.gradient.is_some() || n.stroke.is_some(),
+            NodeKind::Image => n.adjust.is_some() || turn != 0. || alpha < 1. || edge || n.flip_x == Some(true) || n.flip_y == Some(true) || n.src.as_deref().is_some_and(|src| src.ends_with(".svg")),
             NodeKind::Rect | NodeKind::Sticky => edge || (turn != 0. && (words || hard || casts())),
             NodeKind::Ellipse if round && turn == 0. => edge,
-            NodeKind::Ellipse | NodeKind::Polygon => edge || hard || casts() || (turn != 0. && words),
-            NodeKind::Line | NodeKind::Path => edge || hard || casts(),
+            NodeKind::Ellipse | NodeKind::Polygon => edge || tight || hard || casts() || (turn != 0. && words),
+            NodeKind::Line | NodeKind::Path => edge || hard || casts() || (turn != 0. && words),
             NodeKind::Icon => casts(),
         };
         if layer { Some(Way::Layer) } else { glass.then_some(Way::Glass) }
     }
 
+    /// Which rounded corners of frame `n` something it holds passes, a bit each: found once, and
+    /// again when it changes.
+    pub(super) fn crossed(&self, n: &Node, r: &Rect) -> u8 {
+        let (key, of) = ((Way::Round, n.id.clone()), (r.w, r.h));
+        let (version, had) = {
+            let mut all = self.fonts.pictured.borrow_mut();
+            let held = all.entry(key.clone());
+            (held.version, held.crossed)
+        };
+        if let Some((.., bits)) = had.filter(|(at, was, _)| (*at, *was) == (version, of)) {
+            return bits;
+        }
+        let bits = self.crosses(n, r);
+        self.fonts.pictured.borrow_mut().entry(key).crossed = Some((version, of, bits));
+        bits
+    }
+
     /// Paints layer `n` in its box `r` from its picture, and asks for the one it should have.
     pub(super) fn pictured(&self, way: Way, n: &Node, r: &Rect, alpha: f32, cuts: &[Cut], window: &mut Window) -> Seen {
         let mut all = self.fonts.pictured.borrow_mut();
-        let (frame, changes) = (all.frame, all.changes);
-        let held = all.held.entry((way, n.id.clone())).or_insert_with(|| Held { version: changes, paints: None, model: None, drawn: None, wants: None, frame });
-        held.frame = frame;
-        if matches!(way, Way::Layer | Way::Over) {
-            let version = held.version;
-            if held.model.filter(|(at, _)| *at == version).unwrap_or_else(|| *held.model.insert((version, has_model(self.scene, &n.id)))).1 {
-                return Seen::Never;
+        let page = if matches!(way, Way::Over | Way::Glass) { all.page.clone() } else { String::new() };
+        let held = all.entry((way, n.id.clone()));
+        let version = held.version;
+        let inside = match &held.models {
+            Some((at, models)) if *at == version => models.clone(),
+            _ => {
+                let mut found = Inside { own: 0, all: Vec::new() };
+                if !matches!(way, Way::Border | Way::Shadow | Way::Round | Way::Glass) {
+                    models(self.scene, &n.id, &mut found.all);
+                    found.own = found.all.len();
+                }
+                if matches!(way, Way::Over | Way::Glass) {
+                    models(self.scene, top(self.scene, &page, &n.id), &mut found.all);
+                }
+                held.models.insert((version, Rc::new(found))).1.clone()
             }
-        }
+        };
+        let models = if inside.all.is_empty() { Vec::new() } else {
+            let mut solids = self.solids.borrow_mut();
+            inside.all.iter().enumerate().filter_map(|(at, id)| Some((at, id, self.scene.node(id)?.model.as_deref()?))).map(|(at, id, model)| {
+                // Painted by no one else, one in here is still there to be turned, played and picked at.
+                if at < inside.own && matches!(way, Way::Layer | Way::Over) {
+                    solids.rest(id, model);
+                }
+                (id.clone(), solids.stance(id, model))
+            }).collect()
+        };
         let of = (r.w, r.h);
         let paints = match (way, held.paints) {
-            (Way::Glass | Way::Border, _) => Some(Rect::new(0., 0., r.w, r.h)),
+            (Way::Glass | Way::Border, _) => Some(Rect::new(0., 0., r.w, r.h).inflate(shapes::border_reach(n))),
+            // A pixel more all round: what shows of it is cut where the plain paint ends.
+            (Way::Corner(k), _) => Some(outline::square(&Cut { rect: *r, radii: Self::radii(n, r) }, usize::from(k)).translate(-r.x, -r.y).inflate(1. / self.camera.zoom)),
             (Way::Shadow, _) => Some(Rect::new(0., 0., r.w, r.h).inflate(shapes::shadow_reach(n))),
             (_, Some((version, was, paints))) if (version, was) == (held.version, of) => paints,
             _ => {
@@ -370,7 +507,7 @@ impl Paint<'_> {
         };
         let area = if paints.w * paints.h * scale * scale <= WHOLE { paints } else { within(Rect::new(view.x - view.w * ROUND, view.y - view.h * ROUND, view.w * (1. + 2. * ROUND), view.h * (1. + 2. * ROUND))) };
         let sides = ((area.w * scale).ceil().max(1.), (area.h * scale).ceil().max(1.));
-        let want = Want { area: Rect::new(area.x, area.y, sides.0 / scale, sides.1 / scale), of, sides: (sides.0 as u32, sides.1 as u32), scale, alpha, version: held.version };
+        let want = Want { area: Rect::new(area.x, area.y, sides.0 / scale, sides.1 / scale), of, sides: (sides.0 as u32, sides.1 as u32), scale, alpha, version: held.version, models };
         // One of a part stands until what is in view passes it.
         let seen = within(view);
         if !held.wants.as_ref().is_some_and(|wants| wants.alike(&want) && wants.area.inflate(1. / scale).contains_rect(&seen)) {
@@ -408,7 +545,7 @@ mod tests {
     }
 
     fn want(area: Rect, of: (f64, f64)) -> Want {
-        Want { area, of, sides: (area.w as u32, area.h as u32), scale: 1., alpha: 1., version: 0 }
+        Want { area, of, sides: (area.w as u32, area.h as u32), scale: 1., alpha: 1., version: 0, models: Vec::new() }
     }
 
     fn draw(way: Way, id: &str, (scene, placed): &(Scene, Placed), area: Rect, alpha: f32) -> image::RgbaImage {
@@ -476,7 +613,7 @@ mod tests {
         let mut all = Pictured::default();
         all.begin(&scene, "p");
         for (way, id) in [(Way::Layer, "turned"), (Way::Glass, "glass"), (Way::Layer, "b")] {
-            all.held.insert((way, id.into()), Held { version: all.changes, paints: None, model: None, drawn: None, wants: None, frame: 0 });
+            all.held.insert((way, id.into()), Held { version: all.changes, paints: None, models: None, crossed: None, drawn: None, wants: None, frame: 0 });
         }
         let stale = |all: &mut Pictured, scene: &Scene| {
             all.begin(scene, "p");

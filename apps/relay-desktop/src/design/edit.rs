@@ -9,6 +9,8 @@
 //! While a hand is on the page nothing it is read from underneath it: a change of the agent's
 //! waits until the drag, the typing or the sending is over (`Design::holds`).
 use super::moves::{self, Dragged, Handle, Held, View};
+use super::adding::{self, Ground, Tool};
+use super::align::{self, WAYS};
 use super::layers::Layers;
 use super::moving::Motion;
 use super::strip::Strip;
@@ -16,11 +18,12 @@ use super::words::Typing;
 use super::{Design, Drawn, Fit, UNMADE};
 use crate::link::Refused;
 use crate::theme::*;
-use gpui::{App, Context, DismissEvent, Entity, Focusable, Keystroke, Pixels, Point, SharedString, Subscription, Window, div, prelude::*, px, rgb};
+use gpui::{App, Context, DismissEvent, Entity, Focusable, Keystroke, Pixels, Point, SharedString, Subscription, WeakEntity, Window, div, prelude::*, px, rgb};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use relay_bus::design::{Expect, NodeKind, NodeOp};
 use relay_bus::ops::design::ApplyOut;
 use relay_client::design::layout::{is_laid, place_again};
+use relay_client::design::edit::Align;
 use relay_client::design::{Rect, Scene, edit, hit};
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -49,6 +52,8 @@ enum Grip {
     End(String, bool),
     /// The empty page with Shift held: a box that picks the layers of `scope` it touches.
     Sweep { from: (f64, f64), scope: String },
+    /// A layer drawn with a tool, from where it was pressed.
+    Draw { from: (f64, f64), tool: Tool },
 }
 
 /// One edit that can be taken back, or put back: what the engine answered undoes the one before.
@@ -102,6 +107,14 @@ pub(super) enum Act {
     CopyId,
     Hide,
     Lock,
+    Cut,
+    Copy,
+    Paste,
+    Align(Align),
+    CopyLook,
+    PasteLook,
+    /// As PNG files, this many times their size, or with 0 as a picture on the clipboard.
+    Export(u8),
 }
 
 /// Everything the canvas holds for the person's own edits.
@@ -135,6 +148,10 @@ pub(super) struct Hand {
     /// The layer under the pointer, and the handle under it with how its box is turned.
     pub(super) hover: Option<String>,
     pub(super) over: Option<(Handle, f64)>,
+    /// The tool in hand; with none it is the pointer.
+    pub(super) tool: Option<Tool>,
+    /// Alt is held: how far things are apart is shown.
+    pub(super) alt: bool,
     pub(super) typing: Option<Typing>,
     pub(super) strip: Strip,
     pub(super) layers: Layers,
@@ -149,6 +166,7 @@ impl Hand {
     pub(super) fn renew(&mut self) {
         (self.grip, self.preview, self.typing, self.hover, self.over, self.run) = (Grip::None, None, None, None, None, None);
         (self.undo, self.redo, self.seen, self.whole) = (Vec::new(), Vec::new(), 0, false);
+        self.tool = None;
         self.motion.stop();
         self.layers.renew();
     }
@@ -156,6 +174,14 @@ impl Hand {
     /// A box, a side, an end or a copy is being dragged.
     pub(super) fn drags(&self) -> bool {
         self.at.is_some()
+    }
+
+    /// The layer being drawn, when its size is worth saying.
+    pub(super) fn draws(&self) -> Option<&str> {
+        match (&self.grip, self.dragged.ops.as_slice()) {
+            (Grip::Draw { tool, .. }, [NodeOp::Add { node, .. }]) if self.at.is_some() && !matches!(tool, Tool::Line | Tool::Text) => Some(&node.id),
+            _ => None,
+        }
     }
 }
 
@@ -193,6 +219,10 @@ impl Design {
     pub(super) fn choose(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.settle(cx);
         self.part = None;
+        // What is picked is there to be taken hold of, which a tool would draw over.
+        if !ids.is_empty() {
+            self.hand.tool = None;
+        }
         if let Some(shown) = self.shown.as_mut() {
             shown.selected = ids;
         }
@@ -236,6 +266,10 @@ impl Design {
         let ids = self.picked().to_vec();
         let camera = self.camera.get();
         self.hand.had = ids.clone();
+        if let Some(tool) = self.hand.tool {
+            self.hand.grip = Grip::Draw { from: p, tool };
+            return true;
+        }
         if let [id] = ids.as_slice() {
             let ends = moves::ends(&scene, &placed, id);
             let near = |end: &(f64, f64)| { let (x, y) = camera.to_screen(end.0, end.1); (x - on.0).abs() <= 7. && (y - on.1).abs() <= 7. };
@@ -271,9 +305,9 @@ impl Design {
         !matches!(self.hand.grip, Grip::None)
     }
 
-    /// Whether it is a handle or an end, which come before the model they may be on.
+    /// Whether it is a handle, an end or a drawing, which come before the model they may be on.
     pub(super) fn pulls(&self) -> bool {
-        matches!(self.hand.grip, Grip::Size(_) | Grip::End(..))
+        matches!(self.hand.grip, Grip::Size(_) | Grip::End(..) | Grip::Draw { .. })
     }
 
     pub(super) fn let_grip(&mut self) {
@@ -317,6 +351,11 @@ impl Design {
             }
             Grip::Size(handle) => moves::resized(&scene, &placed, &shown.selected, *handle, p, held, view),
             Grip::End(id, last) => moves::end_moved(&scene, &placed, id, *last, p, held, view),
+            Grip::Draw { from, tool } => {
+                // A text shows how wide it will be; there is nothing of it to see yet.
+                self.hand.swept = (*tool == Tool::Text).then(|| Rect::spanning(*from, p));
+                adding::drawn(&Ground { scene: &scene, placed: &placed, page: &shown.page }, *tool, *from, Some(p), held, view)
+            }
             Grip::Sweep { from, scope } => {
                 let area = Rect::spanning(*from, p);
                 self.hand.swept = Some(area);
@@ -342,14 +381,37 @@ impl Design {
 
     /// Shift or Alt was pressed or let go on the way: the drag is worked out again.
     pub(super) fn keyed(&mut self, shift: bool, alt: bool, cx: &mut Context<Self>) {
+        self.measure(alt, cx);
         if let Some(at) = self.hand.at {
             self.haul(at, shift, alt, cx);
         }
     }
 
+    /// Shows how far what is picked is from the layer under the pointer while Alt is held.
+    pub(super) fn measure(&mut self, alt: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.hand.alt, alt) != alt && !self.picked().is_empty() {
+            cx.notify();
+        }
+    }
+
+    /// A press that was no drag: with a tool in hand it puts one down there, at its own size.
+    /// Says whether there was a tool.
+    pub(super) fn put_down(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Grip::Draw { from, tool } = std::mem::take(&mut self.hand.grip) else { return false };
+        let (Some((scene, placed)), Some(shown)) = (self.page(), &self.shown) else { return false };
+        let view = View { seen: Rect::default(), zoom: self.camera.get().zoom };
+        let op = adding::drawn(&Ground { scene: &scene, placed: &placed, page: &shown.page }, tool, from, None, Held::default(), view).ops.pop();
+        self.add(tool, op, window, cx);
+        true
+    }
+
     /// The button was let go: the drag is kept, as one edit.
-    pub(super) fn drop_it(&mut self, cx: &mut Context<Self>) {
-        let ops = std::mem::take(&mut self.hand.dragged).ops;
+    pub(super) fn drop_it(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut ops = std::mem::take(&mut self.hand.dragged).ops;
+        if let Grip::Draw { tool, .. } = self.hand.grip {
+            (self.hand.grip, self.hand.at, self.hand.preview, self.hand.swept) = (Grip::None, None, None, None);
+            return self.add(tool, ops.pop(), window, cx);
+        }
         let copied = matches!(self.hand.grip, Grip::Move { copy: Some(_), .. });
         (self.hand.grip, self.hand.at, self.hand.preview, self.hand.swept) = (Grip::None, None, None, None);
         if !ops.is_empty() {
@@ -365,7 +427,7 @@ impl Design {
     /// The drag is called off: the page and what was picked are as they were.
     pub(super) fn call_off(&mut self, cx: &mut Context<Self>) {
         (self.hand.grip, self.hand.at, self.hand.preview, self.hand.swept, self.hand.dragged) = (Grip::None, None, None, None, Dragged::default());
-        self.press = None;
+        (self.press, self.hand.tool) = (None, None);
         if let Some(shown) = self.shown.as_mut() {
             shown.selected = std::mem::take(&mut self.hand.had);
         }
@@ -616,7 +678,27 @@ impl Design {
                 let open = scene.children(parent).iter().filter(|id| scene.node(id).is_some_and(|node| !node.is_hidden() && !node.is_locked()));
                 self.choose(open.cloned().collect(), cx);
             }
+            Act::Paste => self.paste(None, cx),
             _ if ids.is_empty() => {}
+            Act::Copy => { self.copy(cx); }
+            Act::Cut => {
+                let ops = edit::delete(&scene, &placed, &ids);
+                if ops.is_empty() {
+                    return self.say("Unlock it to cut it.", cx);
+                }
+                if self.copy(cx) {
+                    self.keep(ops, cx);
+                }
+            }
+            Act::Align(how) => {
+                if align::ways(&scene, &ids).is_empty() && ids.iter().any(|id| is_laid(&scene, id)) {
+                    return self.say("Its frame lays it out: drag it, or press [ and ], to change its place.", cx);
+                }
+                self.keep(align::aligned(&scene, &placed, &ids, how), cx);
+            }
+            Act::CopyLook => self.copy_look(),
+            Act::PasteLook => self.paste_look(&edit::unlocked(&scene, ids), cx),
+            Act::Export(times) => self.export(times, cx),
             Act::Delete => {
                 let ops = edit::delete(&scene, &placed, &ids);
                 if ops.is_empty() {
@@ -686,15 +768,36 @@ impl Design {
             self.call_off(cx);
             return true;
         }
-        if !self.editable() || stroke.modifiers.alt || self.hand.drags() {
+        if !self.editable() || self.hand.drags() {
             return false;
         }
+        if stroke.key == "escape" && self.hand.tool.is_some() {
+            self.take_up(None, cx);
+            return true;
+        }
         let any = !self.picked().is_empty();
+        if stroke.modifiers.alt {
+            if let (true, "c" | "v") = (ctrl && !shift && any, stroke.key.as_str()) {
+                self.act(if stroke.key == "c" { Act::CopyLook } else { Act::PasteLook }, window, cx);
+                return true;
+            }
+            let how = WAYS.iter().find(|way| way.keys.strip_prefix("Alt ").is_some_and(|key| key.eq_ignore_ascii_case(&stroke.key)));
+            let Some(how) = how.filter(|_| any && !ctrl && !shift) else { return false };
+            self.act(Act::Align(how.how), window, cx);
+            return true;
+        }
+        if !ctrl && !shift && let tool = Tool::of(&stroke.key) && (tool.is_some() || stroke.key == "v") {
+            self.take_up(tool, cx);
+            return true;
+        }
         let act = match stroke.key.as_str() {
             "z" if ctrl => if shift { Act::Redo } else { Act::Undo },
             "y" if ctrl => Act::Redo,
             "a" if ctrl => Act::All,
             "d" if ctrl => Act::Duplicate,
+            "c" if ctrl && !shift && any => Act::Copy,
+            "x" if ctrl && any => Act::Cut,
+            "v" if ctrl => Act::Paste,
             "g" if ctrl => if shift { Act::Ungroup } else { Act::Group },
             "delete" | "backspace" if any => Act::Delete,
             "]" | "}" if any => Act::Stack(true, shift),
@@ -729,6 +832,10 @@ impl Design {
     /// The pointer moved over the canvas with no button held: what is under it is outlined, and a
     /// handle shows which way it pulls.
     pub(super) fn point_at(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        // A tool draws wherever it is pressed: nothing under it is taken hold of.
+        if self.hand.tool.is_some() {
+            return;
+        }
         let over = if self.editable() { self.point(at).and_then(|(on, _)| self.handle(on)) } else { None };
         let under = if over.is_some() { None } else { self.under(at).and_then(|mut under| under.pop()) };
         let under = under.filter(|id| !self.picked().contains(id));
@@ -739,13 +846,24 @@ impl Design {
     }
 
     /// A right press offers what can be done to the layer under it, or to what is picked when it is
-    /// one of those.
+    /// one of those; on the empty page, what can be done there.
     pub(super) fn offer(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.under(at).and_then(|mut under| under.pop()) else { return };
-        self.offer_for(&id, at, window, cx);
+        let place = self.point(at).map(|(_, place)| place);
+        if let Some(id) = self.under(at).and_then(|mut under| under.pop()) {
+            return self.offer_for(&id, at, place, window, cx);
+        }
+        self.finish(true, window, cx);
+        if !self.editable() {
+            return;
+        }
+        let me = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| menu.item(paste_here(&me, place)).item(item(&me, "Pick everything", "Ctrl A", true, Act::All)));
+        self.open_menu(at, menu, window, cx);
     }
 
-    pub(super) fn offer_for(&mut self, id: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    /// What can be done to layer `id` and what else is picked, in a menu at a point of the window;
+    /// `place` is that point of the page, where a paste asked for from it goes.
+    pub(super) fn offer_for(&mut self, id: &str, at: Point<Pixels>, place: Option<(f64, f64)>, window: &mut Window, cx: &mut Context<Self>) {
         self.finish(true, window, cx);
         let Some((scene, _)) = self.page().filter(|_| self.editable()) else { return };
         // A press inside a picked group or artboard is on that; anything else is picked first.
@@ -760,32 +878,63 @@ impl Design {
         let free = nodes.iter().any(|node| !node.is_locked());
         let types = matches!(ids.as_slice(), [id] if self.writes_in(id));
         let (hidden, locked, one) = (first.is_hidden(), first.is_locked(), ids.len() == 1);
+        let ways = align::ways(&scene, &ids);
+        // The design's named styles, and the one that every layer picked has.
+        let named: Vec<String> = scene.styles().styles.keys().cloned().collect();
+        let style = first.style.clone().filter(|_| nodes.iter().all(|node| node.style == first.style));
+        let look = Self::has_look();
         let me = cx.entity().downgrade();
-        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        // As tall as the window lets it be: the kit's own menu begins to scroll at half of that.
+        let room = (window.viewport_size().height - px(24.)).min(px(640.));
+        let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+            let mut menu = menu.max_h(room);
             // Each with its key, for the next time.
-            let item = |label: &'static str, key: &'static str, on: bool, act: Act| {
-                let me = me.clone();
-                labelled(label, key, on).on_click(move |_, window, cx| { let _ = me.update(cx, |design, cx| design.act(act, window, cx)); })
-            };
+            let of = |label, key, on, act| item(&me, label, key, on, act);
             if types {
                 let me = me.clone();
                 menu = menu.item(labelled("Edit text", "Enter", true).on_click(move |_, window, cx| {
                     let _ = me.update(cx, |design, cx| if let [id] = design.picked() { let id = id.clone(); design.write_in(&id, window, cx) });
                 }));
             }
-            menu.item(item("Copy text", "", worded, Act::CopyText)).item(item(if one { "Copy id" } else { "Copy ids" }, "", true, Act::CopyId)).separator()
-                .item(item("Duplicate", "Ctrl D", true, Act::Duplicate))
-                .item(item("Group", "Ctrl G", true, Act::Group))
-                .item(item("Ungroup", "Ctrl Shift G", holds && free, Act::Ungroup)).separator()
-                .item(item("Bring forward", "]", free, Act::Stack(true, false)))
-                .item(item("Send backward", "[", free, Act::Stack(false, false)))
-                .item(item("Bring to front", "Shift ]", free, Act::Stack(true, true)))
-                .item(item("Send to back", "Shift [", free, Act::Stack(false, true))).separator()
-                .item(item("Pick what holds it", "Shift Enter", true, Act::Holder))
-                .item(item("Pick what is in it", "Enter", holds, Act::Child)).separator()
-                .item(item(if hidden { "Show" } else { "Hide" }, "", true, Act::Hide))
-                .item(item(if locked { "Unlock" } else { "Lock" }, "", true, Act::Lock))
-                .item(item("Delete", "Del", free, Act::Delete))
+            menu = menu.item(of("Cut", "Ctrl X", free, Act::Cut)).item(of("Copy", "Ctrl C", true, Act::Copy)).item(paste_here(&me, place)).item(of("Duplicate", "Ctrl D", true, Act::Duplicate));
+            let mine = me.clone();
+            menu = menu.submenu("Copy as", window, cx, move |menu, _, _| menu.item(item(&mine, "Text", "", worded, Act::CopyText)).item(item(&mine, if one { "Id" } else { "Ids" }, "", true, Act::CopyId))).separator()
+                .item(of("Group", "Ctrl G", true, Act::Group));
+            if holds && free {
+                menu = menu.item(of("Ungroup", "Ctrl Shift G", true, Act::Ungroup));
+            }
+            if free {
+                let mine = me.clone();
+                menu = menu.submenu("Order", window, cx, move |menu, _, _| menu.item(item(&mine, "Bring forward", "]", true, Act::Stack(true, false)))
+                    .item(item(&mine, "Send backward", "[", true, Act::Stack(false, false)))
+                    .item(item(&mine, "Bring to front", "Shift ]", true, Act::Stack(true, true)))
+                    .item(item(&mine, "Send to back", "Shift [", true, Act::Stack(false, true))));
+            }
+            if !ways.is_empty() {
+                let mine = me.clone();
+                menu = menu.submenu(if one { "Align in its frame" } else { "Align" }, window, cx, move |menu, _, _| ways.iter().fold(menu, |menu, way| menu.item(item(&mine, way.name, way.keys, true, Act::Align(way.how)))));
+            }
+            menu = menu.separator().item(of("Copy look", "Ctrl Alt C", true, Act::CopyLook));
+            if free && look {
+                menu = menu.item(of("Paste look", "Ctrl Alt V", true, Act::PasteLook));
+            }
+            if free && !named.is_empty() {
+                let mine = me.clone();
+                menu = menu.submenu("Style", window, cx, move |menu, _, _| {
+                    let give = |name: Option<String>| { let me = mine.clone(); move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| { let _ = me.update(cx, |design, cx| design.set_style(name.as_deref(), cx)); } };
+                    let menu = named.iter().fold(menu.max_h(px(320.)).scrollable(true), |menu, name| menu.item(PopupMenuItem::new(name.clone()).checked(style.as_ref() == Some(name)).on_click(give(Some(name.clone())))));
+                    if style.is_some() { menu.separator().item(PopupMenuItem::new("Let go of its style").on_click(give(None))) } else { menu }
+                });
+            }
+            let mine = me.clone();
+            menu = menu.submenu("Export", window, cx, move |menu, _, _| menu.item(item(&mine, "PNG", "", true, Act::Export(1))).item(item(&mine, "PNG, twice the size", "", true, Act::Export(2)))
+                .item(item(&mine, "PNG, three times", "", true, Act::Export(3))).separator().item(item(&mine, "Copy as a picture", "", true, Act::Export(0))));
+            let mine = me.clone();
+            menu.submenu("Pick", window, cx, move |menu, _, _| menu.item(item(&mine, "What holds it", "Shift Enter", true, Act::Holder)).item(item(&mine, "What is in it", "Enter", holds, Act::Child))
+                .item(item(&mine, "Everything beside it", "Ctrl A", true, Act::All))).separator()
+                .item(of(if hidden { "Show" } else { "Hide" }, "", true, Act::Hide))
+                .item(of(if locked { "Unlock" } else { "Lock" }, "", true, Act::Lock))
+                .item(of("Delete", "Del", free, Act::Delete))
         });
         self.open_menu(at, menu, window, cx);
     }
@@ -842,6 +991,18 @@ fn sent(id: i64, ops: &[NodeOp], expect: Option<&[Expect]>, lenient: bool) -> Va
         payload["lenient"] = json!(true);
     }
     payload
+}
+
+/// A row of a menu that does `act` to what is picked.
+fn item(me: &WeakEntity<Design>, label: &'static str, key: &'static str, on: bool, act: Act) -> PopupMenuItem {
+    let me = me.clone();
+    labelled(label, key, on).on_click(move |_, window, cx| { let _ = me.update(cx, |design, cx| design.act(act, window, cx)); })
+}
+
+/// Pastes where the menu was opened, or where pastes go when it was not on the page.
+fn paste_here(me: &WeakEntity<Design>, place: Option<(f64, f64)>) -> PopupMenuItem {
+    let me = me.clone();
+    labelled("Paste", "Ctrl V", true).on_click(move |_, _, cx| { let _ = me.update(cx, |design, cx| design.paste(place, cx)); })
 }
 
 /// A row of a menu: what it does, and the key that does it too.

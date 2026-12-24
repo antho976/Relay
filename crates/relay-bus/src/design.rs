@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
 
+mod columns;
 mod css;
 mod expect;
 mod fields;
@@ -26,6 +27,7 @@ mod hints;
 mod icon_words;
 pub mod chart;
 pub mod draft;
+mod looks;
 pub mod markup;
 pub mod model;
 pub mod parts;
@@ -37,18 +39,20 @@ mod solids;
 mod style;
 mod widgets;
 
+pub use columns::{Column, Columns, MAX_COLUMNS};
 pub use expect::{Conflict, ConflictReason, Expect};
 pub use fields::{field_kinds, fit_written, plain_label, strip_controls, takes, Kinds, FIELDS};
 pub use hints::{
     de_ops, details, explain, field_hint, field_of, label, locate, nearest, patch_schema, value_hint, Unread, FIELD_HINTS,
     KIND_HINTS, OP_HINTS, SHAPE_HINTS, VALUE_HINTS,
 };
+pub use looks::{Adjust, ArrowHead, Side, StrokeAlign};
 pub use motion::{Ease, Key, Motion, Pose, Timeline};
 pub use pins::{follow_axis, page_point, Pin};
 pub use read::{read_node, read_nodes, read_nodes_opt, write_node, write_nodes, write_nodes_opt};
 pub use icon_words::icons_for;
 pub use style::{
-    color_ref, copy_id, copy_id_renamed, renamed, read_styles, read_styles_opt, write_styles, write_styles_opt, Removed, Style, StyleError, Styles,
+    color_ref, copy_id, copy_id_renamed, renamed, read_styles, read_styles_opt, style_lays, write_styles, write_styles_opt, Removed, Style, StyleError, Styles,
     MAX_STYLES, STYLE_FIELDS,
 };
 
@@ -309,8 +313,8 @@ pub enum Sizing {
     /// Shrink to the content: a text's or sticky's words, or a laid-out frame's children and
     /// padding.
     Hug,
-    /// Stretch to the room left in a laid-out parent (along its axis; in a `wrap` layout, the
-    /// room left in its line), or to its full depth (across it).
+    /// Take the room left in a laid-out parent along its direction (in a `wrap`, in its line),
+    /// its full depth across it, or a `grid`'s cell.
     Fill,
 }
 
@@ -325,10 +329,12 @@ pub enum Layout {
     Row,
     /// Top to bottom, `gap` apart.
     Column,
-    /// Left to right like a row, starting a new line when the next child would pass the
-    /// frame's inner width; `gap` apart along a line, `row_gap` between lines. A frame that hugs
-    /// its width wraps only at `max_w`.
+    /// A row that starts a new line when the next child would pass the frame's inner width,
+    /// lines `row_gap` apart. A frame that hugs its width wraps only at `max_w`.
     Wrap,
+    /// `columns` side by side, filled row by row, each row as tall as its tallest child; `gap`
+    /// apart, rows `row_gap` apart.
+    Grid,
 }
 
 /// How a child follows its parent's width when the parent is resized, or drawn wider or narrower
@@ -408,6 +414,10 @@ pub enum Justify {
     End,
     /// The first at the start, the last at the end, the rest evenly between.
     SpaceBetween,
+    /// The room left shared evenly round each, half as much at the ends.
+    SpaceAround,
+    /// As much room at the ends as between.
+    SpaceEvenly,
 }
 
 /// Where a laid-out frame puts its children across its direction.
@@ -419,6 +429,9 @@ pub enum Items {
     Center,
     End,
     Stretch,
+    /// The first lines of words stand on one line; what holds none stands on it by its bottom
+    /// edge. Not in a column.
+    Baseline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -857,16 +870,15 @@ pub struct Node {
     #[serde(default)]
     #[schemars(range(min = -MAX_COORD, max = MAX_COORD))]
     pub y: f64,
-    /// Width in px, 0 to 1000000 (`width` is read as `w`). A text with no `w` hugs its words; a
+    /// Width in px (`width` is read as `w`). A text with no `w` hugs its words; a
     /// rect, ellipse, polygon or frame added without one is 100 wide, an icon 24 (within
     /// `min_w`/`max_w`); an image needs the `w` `design.asset.add` answered; a line's follows its
     /// points. In a laid-out frame `w_sizing` hug or fill replaces it.
     #[serde(default, alias = "width")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub w: f64,
-    /// Height in px, 0 to 1000000 (`height` is read as `h`). A text hugs its lines whatever `h`
-    /// says, unless `h_sizing` is fixed; a sticky grows past it to fit its words. A shape, frame
-    /// or icon added without one gets a default as with `w`, and an image needs its `h`.
+    /// Height in px (`height` is read as `h`). A text hugs its lines whatever `h` says, unless
+    /// `h_sizing` is fixed; a sticky grows past it to fit its words. Without one, as `w`.
     #[serde(default, alias = "height")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub h: f64,
@@ -878,9 +890,10 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<String>,
     /// Outline colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`, or a `$name` colour. A box's border
-    /// (frame, rect, sticky, image) and an ellipse's or polygon's outline are drawn only when set,
-    /// inside the edge; a line or path defaults to `#8C8C8C`; an icon is drawn in it (default: its
-    /// `color`, else dark on a light ground and light on a dark one).
+    /// (frame, rect, sticky, image), an ellipse's or polygon's outline and one round a text's
+    /// letters are drawn only when set (`stroke_align` says where); a line or path defaults to
+    /// `#8C8C8C`; an icon is drawn in it (default: its `color`, else dark on a light ground and
+    /// light on a dark one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<String>,
     /// In px, 0 to 1000. Default 1 for a border or outline, 2 for a line, path or icon (an
@@ -888,8 +901,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = 1000))]
     pub stroke_width: Option<f64>,
-    /// Corner radius of a frame, rect, sticky or image, in px (default 0; `radii` sets each
-    /// corner).
+    /// Corner radius of a frame, rect, sticky, image or polygon, in px (default 0; `radii` sets
+    /// each corner of a box).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub radius: Option<f64>,
@@ -921,8 +934,9 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip_checks: Option<bool>,
 
-    /// The words of a text or sticky, or a centred label on a rect, ellipse or polygon; at most
-    /// 10000 characters. Newlines break lines.
+    /// The words of a text or sticky, a centred label on a rect, ellipse or polygon, or the label
+    /// in the middle of a line, which stops for it; at most 10000 characters. Newlines break
+    /// lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = MAX_TEXT))]
     pub text: Option<String>,
@@ -970,53 +984,73 @@ pub struct Node {
 
     /// Width rule (default `fixed`: its `w`; a text without a `w` hugs its words). `hug`
     /// shrinks a text or sticky to its words and a laid-out frame to its children (nothing else
-    /// hugs); `fill` takes the room a laid-out parent leaves along its direction, or its inner
-    /// width across it.
+    /// hugs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub w_sizing: Option<Sizing>,
     /// Height rule (default `fixed`; a text hugs its lines). A sticky's fixed `h` is a minimum
-    /// that grows to fit its words, and `hug` makes it exactly as tall as they are, as a text's
-    /// (only a text, a sticky or a frame hugs).
-    /// `fill` takes the room a laid-out parent leaves along its direction, or its inner height
-    /// across it.
+    /// that grows to fit its words, and `hug` makes it exactly as tall as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub h_sizing: Option<Sizing>,
-    /// A frame's auto layout: `row` or `column` places its children one after another, `gap`
-    /// apart inside `padding`, ignoring their `x`/`y` (an `absolute` child keeps its own); `wrap`
-    /// is a row that starts a new line when the next child would pass the frame's width. Default
-    /// `none`.
+    /// A frame's auto layout: places its children inside `padding`, ignoring their `x`/`y` (an
+    /// `absolute` child keeps its own). Default `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
-    /// Space between laid-out children along a row, column or wrap line, in px, -10000 to 10000
-    /// (default 0); negative overlaps them.
+    /// Space between laid-out children (a grid's columns), in px (default 0); negative overlaps
+    /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = -10_000, max = 10_000))]
     pub gap: Option<f64>,
-    /// Inner space in px, each 0 to 10000, in CSS order: `[all]`, `[vertical, horizontal]` or
+    /// Inner space in px, in CSS order: `[all]`, `[vertical, horizontal]` or
     /// `[top, right, bottom, left]`. A laid-out frame's around its children, a rect's,
     /// ellipse's or polygon's around its label (default `[0, 12]`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 4), inner(range(min = 0, max = 10_000)))]
     pub padding: Option<Vec<f64>>,
-    /// Where a laid-out frame puts its children along its direction (default `start`).
+    /// Where a laid-out frame puts its children along its direction (default `start`); in a grid,
+    /// the columns where they leave room, and each child across its cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub justify: Option<Justify>,
     /// Where a laid-out frame puts its children across it (default `start`; `stretch` gives each
-    /// the frame's inner depth).
+    /// the frame's inner depth); in a grid, down each cell (`stretch` fills it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Items>,
+    /// This child's own `items`, over its frame's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align_self: Option<Items>,
+    /// A `grid`'s columns: how many (default 2), sharing its width evenly, or each one's width:
+    /// px, a share of the rest or as wide as its widest child: `[240, "1fr", "hug"]`. A frame
+    /// that hugs its width makes shares as wide as what they hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<Columns>,
+    /// How many of its grid's columns this child spans, 1 to 100 (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_COLUMNS))]
+    pub col_span: Option<u8>,
+    /// Width over height (1.7778 for 16:9), 0.01 to 100: the height follows the width, whatever
+    /// decides that. Give no `h` with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0.01, max = 100))]
+    pub aspect: Option<f64>,
 
     /// A line's or path's points in px, relative to the node's `x`/`y`: at most 4000, each
     /// within ±1000000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = MAX_POINTS), inner(inner(range(min = -MAX_COORD, max = MAX_COORD))))]
     pub points: Option<Vec<[f64; 2]>>,
-    /// A head at a line's or path's first point (default false).
+    /// A head at a line's or path's first point: true (a filled triangle) or its shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "looks::head_schema")]
     pub arrow_start: Option<bool>,
-    /// A head at a line's or path's last point (default false).
+    /// A head at its last point, as `arrow_start`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "looks::head_schema")]
     pub arrow_end: Option<bool>,
+    /// The shape `arrow_start` was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrow_start_kind: Option<ArrowHead>,
+    /// The shape `arrow_end` was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrow_end_kind: Option<ArrowHead>,
 
     /// An image's picture: the `src` `design.asset.add` returned. It must be stored
     /// (`design.asset_not_found` otherwise).
@@ -1025,6 +1059,15 @@ pub struct Node {
     /// How an image fills its box (default `cover`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<ImageFit>,
+    /// Which part of a cropped image shows (or where a `contain` one sits): `[x, y]`, each from 0
+    /// (left, top) to 1 (default `[0.5, 0.5]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(inner(range(min = 0, max = 1)))]
+    pub position: Option<[f64; 2]>,
+    /// An image's tones: `brightness`, `contrast` and `saturation` 0 to 4 (1 as it is),
+    /// `grayscale` 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "obj_opt")]
+    pub adjust: Option<Adjust>,
 
     /// Clockwise turn in degrees about the node's centre, within ±3600.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1039,7 +1082,7 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0.05, max = 0.95))]
     pub star: Option<f64>,
-    /// A gradient painted instead of `fill`.
+    /// A gradient painted instead of `fill`; a text's is its letters', instead of `color`.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "obj_opt")]
     pub gradient: Option<Gradient>,
     /// Corner radii in px, top-left, top-right, bottom-right, bottom-left, instead of `radius`.
@@ -1091,6 +1134,13 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = MAX_ID), pattern(ID_PATTERN))]
     pub to: Option<String>,
+    /// The side of `from` it leaves by, at its middle (default: towards the other end). An `elbow`
+    /// given either side goes round both nodes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_side: Option<Side>,
+    /// The side of `to` it arrives at, as `from_side`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_side: Option<Side>,
     /// How a line runs between its ends (default `straight`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<Route>,
@@ -1101,9 +1151,8 @@ pub struct Node {
     /// Runs a line through its `points` in a smooth curve instead of straight segments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub smooth: Option<bool>,
-    /// Mirrors a polygon, image or icon left to right. Other kinds ignore it: a line or path is
-    /// flipped by its points, a box by where it sits; text is never mirrored, and a flipped
-    /// frame's words still read left to right.
+    /// Mirrors a polygon, image or icon left to right. Other kinds ignore it (a line or path is
+    /// flipped by its points).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flip_x: Option<bool>,
     /// Mirrors a polygon, image or icon top to bottom (other kinds as `flip_x`).
@@ -1120,16 +1169,12 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_case: Option<TextCase>,
 
-    /// How it follows its parent's width: `left` (the default), `right`, `left_right` (its width
-    /// stretches), `center` or `scale`. Its `x`/`w` are where it sits while the parent is at its
-    /// stored `w`; a parent resized, or drawn wider or narrower (fill, stretch, hug), carries it
-    /// along. Only a child free in a frame (one without auto layout, or `absolute`) is pinned. A
-    /// stretching pin needs a fixed width (a text, a `w`); a line, path or group cannot stretch.
+    /// How it follows its parent's width; its `x`/`w` are where it sits while the parent is at its
+    /// stored `w`. Only a child free in a frame (one without auto layout, or `absolute`) is
+    /// pinned. A stretching pin needs a fixed width; a line, path or group cannot stretch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_x: Option<PinX>,
-    /// How it follows its parent's height: `top` (the default), `bottom`, `top_bottom` (its
-    /// height stretches), `center` or `scale`, as `pin_x` (a text needs `h_sizing: fixed` to
-    /// stretch).
+    /// The same for its height (a text needs `h_sizing: fixed` to stretch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_y: Option<PinY>,
     /// In a frame with auto layout: keeps its own `x`/`y` from the frame's top-left, takes no
@@ -1137,33 +1182,30 @@ pub struct Node {
     /// edge. Elsewhere it changes nothing. Default false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absolute: Option<bool>,
-    /// Smallest width in px, 0 to 1000000, whatever decides it (hug, fill, stretch, a pin). A
-    /// fixed `w` must lie between `min_w` and `max_w`.
+    /// Smallest width in px, whatever decides it (hug, fill, stretch, a pin). A fixed `w` must lie
+    /// between `min_w` and `max_w`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub min_w: Option<f64>,
-    /// Largest width in px, 0 to 1000000, whatever decides it; a hugging text wraps at it, and so
-    /// does a hugging `wrap` frame.
+    /// Largest width in px; a hugging text wraps at it, and so does a hugging `wrap` frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub max_w: Option<f64>,
-    /// Smallest height in px, 0 to 1000000, whatever decides it. A fixed `h` must lie between
-    /// `min_h` and `max_h`.
+    /// Smallest height in px, as `min_w`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub min_h: Option<f64>,
-    /// Largest height in px, 0 to 1000000, whatever decides it.
+    /// Largest height in px.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0, max = MAX_COORD))]
     pub max_h: Option<f64>,
-    /// Space between the lines of a `wrap` layout, in px, -10000 to 10000 (default: `gap`).
+    /// Space between a `wrap`'s lines or a `grid`'s rows, in px (default: `gap`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = -10_000, max = 10_000))]
     pub row_gap: Option<f64>,
-    /// A frame whose content scrolls that way (`x`, `y` or `both`): what overflows is clipped, a
-    /// still picture shows the start, and the canvas scrolls it with Alt+wheel. Children keep
-    /// their sizes, so a row of fixed-width cards overflows into a carousel. The scrolling axis
-    /// needs a fixed or fill size.
+    /// A frame whose content scrolls that way: what overflows is clipped, a still picture shows
+    /// the start. A row of fixed-width cards overflows into a carousel. The scrolling axis needs a
+    /// fixed or fill size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scroll: Option<Scroll>,
 
@@ -1177,6 +1219,10 @@ pub struct Node {
     /// `round` (the default) or `bevel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_join: Option<StrokeJoin>,
+    /// Where the stroke of a box, ellipse, polygon, closed line or text lies on the edge (default
+    /// `inside`; a text's `outside`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_align: Option<StrokeAlign>,
     /// A gradient painted along the stroke instead of `stroke`'s colour, over the stroke's own
     /// bounds (a box's border, a line's path); it draws the stroke even when `stroke` is unset.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "obj_opt")]
@@ -1320,10 +1366,9 @@ pub enum NodeOp {
         /// 0 at the bottom; absent puts it on top.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         index: Option<u32>,
-        /// Keep it where it is on the page: its `x`/`y` are rewritten for the new parent from the
-        /// stored offsets up both parents' chains. Refused (`design.position`) when it or a parent
-        /// on either side is placed by auto layout, since that place is not stored. Default false:
-        /// `x`/`y` stay as they are, relative to the new parent.
+        /// Keep it where it is on the page: its `x`/`y` are rewritten for the new parent. Refused
+        /// (`design.position`) when it or a parent on either side is placed by auto layout, since
+        /// that place is not stored. Default false: `x`/`y` stay as they are.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_position: Option<bool>,
     },
@@ -1592,11 +1637,19 @@ impl Node {
             padding: None,
             justify: None,
             items: None,
+            align_self: None,
+            columns: None,
+            col_span: None,
+            aspect: None,
             points: None,
             arrow_start: None,
             arrow_end: None,
+            arrow_start_kind: None,
+            arrow_end_kind: None,
             src: None,
             fit: None,
+            position: None,
+            adjust: None,
             rotation: None,
             sides: None,
             star: None,
@@ -1609,6 +1662,8 @@ impl Node {
             icon: None,
             from: None,
             to: None,
+            from_side: None,
+            to_side: None,
             route: None,
             closed: None,
             smooth: None,
@@ -1628,6 +1683,7 @@ impl Node {
             scroll: None,
             stroke_cap: None,
             stroke_join: None,
+            stroke_align: None,
             stroke_gradient: None,
             shadows: None,
             runs: None,
@@ -1685,8 +1741,10 @@ impl Node {
     }
 
     /// `set` with a `model` that only changes parts (`model.change`) as the model whole it makes
-    /// of this node's, so what keeps or passes on the set says it all.
+    /// of this node's, and an arrowhead written as its shape as it is stored, so what keeps or
+    /// passes on the set says it all.
     pub fn whole_model(&self, set: &mut Map<String, Value>) -> Result<(), String> {
+        looks::settle_heads(set);
         if let Some(change) = set.get_mut("model").filter(|model| model.get("change").is_some()) {
             let had = self.model.as_ref().and_then(|model| serde_json::to_value(model).ok());
             *change = model::changed(had.as_ref(), change)?;
@@ -1715,10 +1773,32 @@ impl Node {
         self.h_sizing.unwrap_or(if self.kind == NodeKind::Text { Sizing::Hug } else { Sizing::Fixed })
     }
 
+    /// Whether its height follows its width (`aspect`): it has no height of its own (an `h`, or a
+    /// rule that fills or hugs one).
+    pub fn keeps_aspect(&self) -> bool {
+        self.aspect.is_some() && self.h == 0.0 && self.h_rule() == Sizing::Fixed && fields::takes(self.kind, "aspect")
+    }
+
+    /// The height it has while it is `w` wide, where that follows its width.
+    pub fn height_at(&self, w: f64) -> Option<f64> {
+        self.aspect.filter(|_| self.keeps_aspect()).map(|aspect| self.clamp_h(w / aspect).clamp(0.0, MAX_COORD))
+    }
+
+    /// Whether its `aspect` does nothing and says another shape than it has, as after a resize by
+    /// hand: a height of its own wins.
+    pub(crate) fn idle_aspect(&self) -> bool {
+        self.aspect.is_some_and(|aspect| !self.keeps_aspect() && !(self.w > 0.0 && (self.w / aspect - self.h).abs() < 1.0))
+    }
+
+    /// Where it stands across the direction of `parent`, which lays it out.
+    pub fn stands(&self, parent: &Node) -> Items {
+        self.align_self.or(parent.items).unwrap_or(Items::Start)
+    }
+
     /// Give a shape, frame or icon added without a size one (B49): 100 for a rect, ellipse,
     /// polygon or frame, 24 for an icon, within its `min_w`/`max_w` (`min_h`/`max_h`), on each
-    /// axis that is 0 and `fixed`. An axis that fills or hugs keeps its 0. Whether anything
-    /// changed.
+    /// axis that is 0 and `fixed`. An axis that fills or hugs keeps its 0, as does a height that
+    /// follows the width. Whether anything changed.
     pub fn fill_default_size(&mut self) -> bool {
         let size = match self.kind {
             NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Frame => 100.0,
@@ -1726,7 +1806,7 @@ impl Node {
             _ => return false,
         };
         let w = self.w == 0.0 && self.w_rule() == Sizing::Fixed;
-        let h = self.h == 0.0 && self.h_rule() == Sizing::Fixed;
+        let h = self.h == 0.0 && self.h_rule() == Sizing::Fixed && !self.keeps_aspect();
         if w {
             self.w = self.clamp_w(size);
         }
@@ -1832,11 +1912,15 @@ impl Node {
             ("max_w", self.max_w, 0.0, MAX_COORD),
             ("min_h", self.min_h, 0.0, MAX_COORD),
             ("max_h", self.max_h, 0.0, MAX_COORD),
+            ("aspect", self.aspect, 0.01, 100.0),
         ];
         for (field, value, lo, hi) in ranged {
             if let Some(v) = value.filter(|v| !v.is_finite() || !(lo..=hi).contains(v)) {
                 return Err(format!("{field}: {v} is outside {lo} to {hi}"));
             }
+        }
+        if let Some(span) = self.col_span.filter(|span| !(1..=MAX_COLUMNS).contains(span)) {
+            return Err(format!("col_span: {span} is outside 1 to {MAX_COLUMNS}"));
         }
         if let Some(w) = self.font_weight.filter(|w| !(1..=1000).contains(w)) {
             return Err(format!("font_weight: {w} is outside 1 to 1000"));
@@ -1891,6 +1975,12 @@ impl Node {
             if dots && self.stroke_cap == Some(StrokeCap::Butt) {
                 return Err("stroke_cap: butt ends draw nothing for the 0-length dashes of a dotted dash; use round or square".into());
             }
+        }
+        if self.position.is_some_and(|p| p.iter().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))) {
+            return Err("position: two numbers from 0 to 1: [0.5, 0] keeps an image's top in sight".into());
+        }
+        if let Some(adjust) = &self.adjust {
+            adjust.check()?;
         }
         for (field, blur) in [("blur", self.blur), ("backdrop_blur", self.backdrop_blur)] {
             if let Some(b) = blur.filter(|b| !b.is_finite() || !(0.0..=200.0).contains(b)) {

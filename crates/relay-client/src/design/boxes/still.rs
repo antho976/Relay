@@ -5,6 +5,7 @@
 
 use super::{fmt, Code, Found, Paint, SLACK};
 use crate::design::geom::{segment_distance, Rect};
+use crate::design::layout::is_laid;
 use crate::design::shapes;
 use relay_bus::design::{Layout, Node, NodeKind, Sizing};
 
@@ -36,6 +37,13 @@ impl Paint<'_> {
                 continue;
             }
             let shape = matches!(n.kind, NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Image | NodeKind::Frame);
+            // An empty frame with no ground that fills its line is there for the room it takes: it
+            // pushes what follows it to the far end.
+            let spacer = n.kind == NodeKind::Frame && n.fill.as_deref() == Some("#00000000") && self.scene.children(id).is_empty() && is_laid(self.scene, id)
+                && (n.w_rule() == Sizing::Fill || n.h_rule() == Sizing::Fill);
+            if spacer {
+                continue;
+            }
             if shape && (r.w < 0.01 || r.h < 0.01) {
                 one(Code::Unseen, id, format!("{id} is {} × {} px, so nothing of it shows: give it a size{}", fmt(r.w), fmt(r.h), if n.kind == NodeKind::Frame { ", or something inside to hug" } else { "" }));
                 continue;
@@ -240,7 +248,7 @@ mod tests {
     use super::super::super::layout::{place, tests::Mono, Placed};
     use super::super::super::scene::{tests::node, Scene};
     use super::super::issues;
-    use relay_bus::design::{Node, NodeKind as K, Sizing};
+    use relay_bus::design::{Layout, Node, NodeKind as K, Sizing};
 
     fn found(nodes: Vec<Node>) -> Vec<(String, Vec<String>, String)> {
         let s: Scene = Scene::new(std::iter::once(Node { fill: Some("#FFFFFF".into()), ..node("p1", None, K::Page, [0.0; 4]) }).chain(nodes).collect());
@@ -280,6 +288,11 @@ mod tests {
         let clear = Node { opacity: Some(0.0), ..node("ghost", Some("p1"), K::Frame, [0.0, 0.0, 100.0, 100.0]) };
         assert_eq!(codes(vec![clear, text("in", "ghost", [0.0; 4], "Hi")]), one("unseen", "ghost"));
         assert_eq!(codes(vec![node("flat", Some("p1"), K::Rect, [0.0, 0.0, 100.0, 0.0])]), one("unseen", "flat"));
+        // Room kept in a row is not a layer that fails to show.
+        let row = Node { layout: Some(Layout::Row), ..node("nav", Some("p1"), K::Frame, [0.0, 0.0, 200.0, 40.0]) };
+        let push = |fill: &str| Node { fill: Some(fill.into()), w_sizing: Some(Sizing::Fill), ..node("push", Some("nav"), K::Frame, [0.0; 4]) };
+        assert!(codes(vec![row.clone(), push("#00000000")]).is_empty());
+        assert_eq!(codes(vec![row, push("#fff")]), one("unseen", "push"));
         assert_eq!(codes(vec![node("close-btn", Some("p1"), K::Rect, [0.0, 0.0, 60.0, 16.0])]), one("small_target", "close-btn"));
         assert!(codes(vec![node("buttons", Some("p1"), K::Rect, [0.0, 0.0, 60.0, 16.0])]).is_empty());
     }

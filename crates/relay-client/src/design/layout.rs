@@ -1,4 +1,4 @@
-//! Where every node of a page lands: auto layout (row, column and wrap), hugging text, stickies
+//! Where every node of a page lands: auto layout (row, column, wrap and grid), hugging text, stickies
 //! that grow to their words, groups as big as their children, pins, absolute children, min and
 //! max sizes, and scrolling frames. The canvas measures text (Pango); this decides everything
 //! else, so a frame an agent wrote as `layout: column` lays out the same on every redraw.
@@ -12,7 +12,7 @@ use super::geom::Rect;
 use super::number::fmt;
 use super::scene::Scene;
 use super::shards::Shards;
-use relay_bus::design::{follow_axis, Items, Justify, Layout, Node, NodeKind, Pin, Sizing, MAX_COORD};
+use relay_bus::design::{follow_axis, Column, Items, Justify, Layout, Node, NodeKind, Pin, Sizing, MAX_COORD};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -42,6 +42,26 @@ pub const WALK: usize = relay_bus::design::MAX_DEPTH + 8;
 /// Measures a text or sticky's words: their size when wrapped at `wrap` px (or unwrapped).
 pub trait Measure {
     fn measure(&self, node: &Node, wrap: Option<f64>) -> (f64, f64);
+}
+
+/// A column of a grid that names no `columns` is one of so many.
+const COLUMNS: usize = 2;
+
+/// How far under the middle of its line a letter's baseline is, as a share of its size: half of
+/// what a face reaches above the baseline less what it reaches below. Geist's; the faces a
+/// machine has are within a hundredth or two of it, so every canvas can share it.
+pub const BASELINE_EM: f64 = 0.355;
+
+/// How far below the top of a text's words its first line's baseline is. Every painter sets a
+/// line's letters in the middle of its height, on the baseline of the largest.
+pub fn baseline(n: &Node) -> f64 {
+    let size = n.font_size.unwrap_or(16.0);
+    let first = n.text.as_deref().unwrap_or("").chars().take_while(|c| *c != '\n').count() as u32;
+    let runs = || n.runs.iter().flatten().filter(|run| run.start < first);
+    let covered: u32 = runs().map(|run| run.end.min(first) - run.start).sum();
+    let own = if covered < first || first == 0 { size } else { 0.0 };
+    let largest = runs().map(|run| run.font_size.unwrap_or(size)).fold(own, f64::max);
+    size * n.line_height.unwrap_or(1.3) / 2.0 + largest * BASELINE_EM
 }
 
 /// Words measured without fonts, where no painter is at hand (the engine's contrast flags for
@@ -288,7 +308,7 @@ pub fn break_lines(widths: &[f64], room: Option<f64>, gap: f64) -> Vec<Range<usi
 /// Where children of `parent` dropped at page point `p` go, as the index `move` takes: among
 /// all its children but `moving`, hidden ones included (the engine counts them, B20), the place
 /// of the first one the layout shows after `p`: right of it in a row, below it in a column, on
-/// a later line or right of it on the same line in a wrap. Hidden and absolute children are
+/// a later line or right of it on the same line in a wrap or a grid. Hidden and absolute children are
 /// passed over; with none after `p`, or a parent without auto layout, the end.
 pub fn drop_index(scene: &Scene, placed: &Placed, parent: &str, moving: &[String], p: (f64, f64)) -> u32 {
     let mode = scene.node(parent).map_or(Layout::None, Node::layout_mode);
@@ -303,7 +323,7 @@ pub fn drop_index(scene: &Scene, placed: &Placed, parent: &str, moving: &[String
         let after = match mode {
             Layout::Row => p.0 < r.cx(),
             Layout::Column => p.1 < r.cy(),
-            Layout::Wrap => p.1 < r.y || (p.1 <= r.bottom() && p.0 < r.cx()),
+            Layout::Wrap | Layout::Grid => p.1 < r.y || (p.1 <= r.bottom() && p.0 < r.cx()),
             Layout::None => false,
         };
         if after {
@@ -481,7 +501,9 @@ impl<'a> Pass<'a> {
             // A filling width takes what is offered; nothing offers one outside a layout.
             _ => (if ws == Sizing::Fill { offered.unwrap_or(n.w) } else { n.w }, n.h),
         };
-        (n.clamp_w(w).clamp(0.0, MAX_COORD), n.clamp_h(h).clamp(0.0, MAX_COORD))
+        let w = n.clamp_w(w).clamp(0.0, MAX_COORD);
+        // A height that follows the width, whatever decided that.
+        (w, n.height_at(w).unwrap_or_else(|| n.clamp_h(h).clamp(0.0, MAX_COORD)))
     }
 
     /// A text's words measured wrapped at `wrap` px (never past `MAX_COORD`), or unwrapped.
@@ -573,11 +595,17 @@ impl<'a> Pass<'a> {
             let rows = n.row_gap.unwrap_or(gap) * lines.len().saturating_sub(1) as f64;
             return (wide.max(0.0), (lines.iter().map(|l| l.depth).sum::<f64>() + rows).max(0.0));
         }
+        if n.layout_mode() == Layout::Grid {
+            let grid = self.grid(n, &kids, room);
+            let rows = n.row_gap.unwrap_or(gap) * grid.rows.len().saturating_sub(1) as f64;
+            let across = grid.widths.iter().sum::<f64>() + gap * (grid.widths.len() - 1) as f64;
+            return (across.max(0.0), (grid.rows.iter().map(|row| row.depth).sum::<f64>() + rows).max(0.0));
+        }
         let row = n.layout_mode() == Layout::Row;
         let (main, cross) = if row { (room, None) } else { (None, room) };
-        let slots = self.line_sizes(&kids, main, cross, row, false, n.items.unwrap_or(Items::Start), gap);
+        let slots = self.line_sizes(n, &kids, main, cross, row, false);
         let along = (slots.iter().map(|s| s.main).sum::<f64>() + gap * slots.len().saturating_sub(1) as f64).max(0.0);
-        let across = slots.iter().map(|s| s.cross).fold(0.0, f64::max);
+        let across = depth_of(&slots);
         if row {
             (along, across)
         } else {
@@ -591,7 +619,7 @@ impl<'a> Pass<'a> {
     /// share its room, and it is as tall as its tallest child, stretched ones taking that.
     fn wrap_lines(&self, n: &Node, kids: &[&'a str], room: Option<f64>) -> Vec<Line> {
         let scene = self.scene;
-        let (gap, items) = (n.gap.unwrap_or(0.0), n.items.unwrap_or(Items::Start));
+        let gap = n.gap.unwrap_or(0.0);
         let basis: Vec<f64> = kids
             .iter()
             .map(|&c| match scene.node(c) {
@@ -603,8 +631,8 @@ impl<'a> Pass<'a> {
             .into_iter()
             .map(|range| {
                 let line = &kids[range.clone()];
-                let mut slots = self.line_sizes(line, room, None, true, false, items, gap);
-                let depth = slots.iter().map(|s| s.cross).fold(0.0, f64::max);
+                let mut slots = self.line_sizes(n, line, room, None, true, false);
+                let depth = depth_of(&slots);
                 for (s, &c) in slots.iter_mut().zip(line).filter(|(s, _)| s.stretch) {
                     s.cross = scene.node(c).map_or(depth, |k| k.clamp_h(depth));
                 }
@@ -614,6 +642,127 @@ impl<'a> Pass<'a> {
             .collect()
     }
 
+    /// A grid's columns and rows in `room` px of inner width (none while the frame hugs it).
+    /// Children fill it row by row, one whose span passes the last column starting the next. A
+    /// column of px is that; one that hugs is as wide as the widest child in it, within the room;
+    /// shares divide what is left, or while the frame hugs are each as wide as the neediest of
+    /// them asks for a share. A child is measured at its cell's width where it fills it, and a
+    /// row is as tall as its tallest.
+    fn grid(&self, n: &Node, kids: &[&'a str], room: Option<f64>) -> Grid {
+        let scene = self.scene;
+        let gap = n.gap.unwrap_or(0.0);
+        let columns = n.columns.as_ref().map_or_else(|| vec![Column::Share(1.0); COLUMNS], |columns| columns.each());
+        let mut lines: Vec<Vec<(usize, Range<usize>)>> = Vec::new();
+        let mut at = columns.len();
+        for (i, &c) in kids.iter().enumerate() {
+            let span = scene.node(c).and_then(|k| k.col_span).map_or(1, usize::from).clamp(1, columns.len());
+            if at + span > columns.len() {
+                lines.push(Vec::new());
+                at = 0;
+            }
+            lines.last_mut().expect("the first child starts a row").push((i, at..at + span));
+            at += span;
+        }
+        let hugged = As { stretch: false, hug_w: true, hug_h: true };
+        // What a column takes of its own accord, and whether what it holds widens it.
+        let asks = |column: &Column| matches!(column, Column::Hug) || (room.is_none() && matches!(column, Column::Share(_)));
+        let mut widths: Vec<f64> = columns.iter().map(|column| if let Column::Px(px) = column { *px } else { 0.0 }).collect();
+        let share = |c: usize| if let Column::Share(share) = columns[c] { share } else { 0.0 };
+        if columns.iter().any(asks) {
+            // Children of one column first, then those that span several, which share out what
+            // their columns are short of.
+            let mut cells: Vec<&(usize, Range<usize>)> = lines.iter().flatten().collect();
+            cells.sort_by_key(|(_, span)| span.len());
+            for (i, span) in cells {
+                let open: Vec<usize> = span.clone().filter(|&c| asks(&columns[c])).collect();
+                // Where a frame has its width, a share it spans takes what it needs.
+                if open.is_empty() || (room.is_some() && span.clone().any(|c| share(c) > 0.0)) {
+                    continue;
+                }
+                let has = widths[span.clone()].iter().sum::<f64>() + gap * (span.len() - 1) as f64;
+                let short = self.size_as(kids[*i], None, hugged).0 - has;
+                if short <= 0.0 {
+                    continue;
+                }
+                let part = |c: usize| if share(c) > 0.0 { share(c) } else { 1.0 };
+                let parts: f64 = open.iter().map(|&c| part(c)).sum();
+                for c in open {
+                    widths[c] += short * part(c) / parts;
+                }
+                // The shares of a frame that hugs stay in proportion.
+                let each = (0..widths.len()).filter(|&c| share(c) > 0.0).map(|c| widths[c] / share(c)).fold(0.0, f64::max);
+                for (c, width) in widths.iter_mut().enumerate().filter(|(c, _)| share(*c) > 0.0) {
+                    *width = (each * share(c)).min(MAX_COORD);
+                }
+            }
+        }
+        if let Some(room) = room {
+            let px = |column: &Column| if let Column::Px(px) = column { *px } else { 0.0 };
+            let mut left = room - gap * (columns.len() - 1) as f64 - columns.iter().map(px).sum::<f64>();
+            for (width, _) in widths.iter_mut().zip(&columns).filter(|(_, column)| matches!(column, Column::Hug)) {
+                *width = width.min(left.max(0.0));
+                left -= *width;
+            }
+            let shares: f64 = (0..widths.len()).map(share).sum();
+            for (c, width) in widths.iter_mut().enumerate().filter(|(c, _)| share(*c) > 0.0) {
+                *width = left.max(0.0) / shares * share(c);
+            }
+        }
+        let rows = lines
+            .into_iter()
+            .map(|line| {
+                let mut cells: Vec<GridCell> = line
+                    .into_iter()
+                    .map(|(i, span)| {
+                        let k = scene.node(kids[i]).expect("laid children exist");
+                        let place = k.stands(n);
+                        let group = k.kind == NodeKind::Group;
+                        let room = widths[span.clone()].iter().sum::<f64>() + gap * (span.len() - 1) as f64;
+                        let wide = !group && (place == Items::Stretch || w_sizing(k) == Sizing::Fill);
+                        let rules = As { stretch: wide, hug_w: false, hug_h: true };
+                        let (w, h) = self.size_as(kids[i], wide.then_some(room), rules);
+                        let stretch = !group && (place == Items::Stretch || h_sizing(k) == Sizing::Fill);
+                        let base = if place == Items::Baseline && !stretch { self.base_of(kids[i], w, h) } else { 0.0 };
+                        GridCell { child: i, start: span.start, room, wide, slot: Slot { main: w, cross: h, fill: false, stretch, place, base } }
+                    })
+                    .collect();
+                let depth = depth_of(cells.iter().map(|cell| &cell.slot));
+                for cell in cells.iter_mut().filter(|cell| cell.slot.stretch) {
+                    cell.slot.cross = scene.node(kids[cell.child]).map_or(depth, |k| k.clamp_h(depth));
+                }
+                GridRow { cells, depth }
+            })
+            .collect();
+        Grid { widths, rows }
+    }
+
+    /// How far below its top the line a child `w` by `h` stands on is, where a line of layout
+    /// stands on one baseline: the first words' in it, else its bottom edge.
+    fn base_of(&self, id: &'a str, w: f64, h: f64) -> f64 {
+        self.words_at(id, w, h).unwrap_or(h)
+    }
+
+    /// How far below the top of `id`, `w` by `h` px, the baseline of the first words in it is:
+    /// a text's, a note's, a label's, or those of the first child with any of a frame that lays
+    /// its children out.
+    fn words_at(&self, id: &'a str, w: f64, h: f64) -> Option<f64> {
+        let n = self.scene.node(id)?;
+        match n.kind {
+            NodeKind::Text => Some(baseline(n)),
+            NodeKind::Sticky => Some(STICKY_PAD + baseline(n)),
+            NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon if n.text.as_deref().is_some_and(|t| !t.is_empty()) => {
+                let [top, right, bottom, left] = n.label_inset(w);
+                let tall = self.words(n, Some((w - left - right).max(1.0))).1;
+                Some(top + (h - top - bottom - tall) / 2.0 + baseline(n))
+            }
+            NodeKind::Frame if n.layout_mode() != Layout::None => self.deeper(
+                || None,
+                || self.spots(n, Rect::new(0.0, 0.0, w, h)).into_iter().find_map(|spot| Some(spot.rect.y + self.words_at(spot.id, spot.rect.w, spot.rect.h)?)),
+            ),
+            _ => None,
+        }
+    }
+
     /// One line of auto layout: each child's length along it and depth across. Filling
     /// children share what `main` leaves, each within its min and max; stretched ones take
     /// `cross`, measured at it across a column (B23); a group does neither (B2). Without
@@ -621,16 +770,27 @@ impl<'a> Pass<'a> {
     /// would hug. `hugs_main`: the frame hugs along the line, so `main` is what its children
     /// take, and those that fill keep what they measured unless a min or max gave it more or
     /// less room.
-    #[allow(clippy::too_many_arguments)]
-    fn line_sizes(&self, kids: &[&'a str], main: Option<f64>, cross: Option<f64>, row: bool, hugs_main: bool, items: Items, gap: f64) -> Vec<Slot> {
+    fn line_sizes(&self, n: &Node, kids: &[&'a str], main: Option<f64>, cross: Option<f64>, row: bool, hugs_main: bool) -> Vec<Slot> {
+        let mut slots = self.line_lengths(n, kids, main, cross, row, hugs_main);
+        // How deep each stands is known once its size is.
+        for (s, &c) in slots.iter_mut().zip(kids).filter(|(s, _)| row && s.place == Items::Baseline && !s.stretch) {
+            s.base = self.base_of(c, s.main, s.cross);
+        }
+        slots
+    }
+
+    /// [`Pass::line_sizes`], but for the baselines.
+    fn line_lengths(&self, n: &Node, kids: &[&'a str], main: Option<f64>, cross: Option<f64>, row: bool, hugs_main: bool) -> Vec<Slot> {
         let scene = self.scene;
+        let gap = n.gap.unwrap_or(0.0);
         let mut slots: Vec<Slot> = kids
             .iter()
             .map(|&c| {
                 let k = scene.node(c).expect("laid children exist");
                 let (main_rule, cross_rule) = if row { (w_sizing(k), h_sizing(k)) } else { (h_sizing(k), w_sizing(k)) };
                 let group = k.kind == NodeKind::Group;
-                let stretch = !group && (cross_rule == Sizing::Fill || items == Items::Stretch);
+                let place = k.stands(n);
+                let stretch = !group && (cross_rule == Sizing::Fill || place == Items::Stretch);
                 // Along an axis the frame offers no room on, filling is hugging.
                 let (hug_main, hug_cross) = (main.is_none() || hugs_main, cross.is_none());
                 let (hug_w, hug_h) = if row { (hug_main, hug_cross) } else { (hug_cross, hug_main) };
@@ -644,7 +804,7 @@ impl<'a> Pass<'a> {
                 if let (true, true, Some(room)) = (row, stretch, cross) {
                     across = k.clamp_h(room);
                 }
-                Slot { main: along, cross: across, fill: !group && main_rule == Sizing::Fill, stretch }
+                Slot { main: along, cross: across, fill: !group && main_rule == Sizing::Fill, stretch, place, base: 0.0 }
             })
             .collect();
         let fills: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].fill).collect();
@@ -844,68 +1004,129 @@ impl<'a> Pass<'a> {
         self.placed.content_origin.insert(n.id.clone(), (limit(rect.x + dx), limit(rect.y + dy)));
     }
 
-    /// Auto layout: children one after another along the frame's direction, inside its
-    /// padding.
+    /// Auto layout: each child in its place inside the frame's padding.
     fn lay_out(&mut self, frame: &'a Node, rect: Rect) {
+        for spot in self.spots(frame, rect) {
+            if let Some(wrap) = spot.wrap {
+                self.placed.wraps.insert(spot.id, wrap);
+            }
+            self.arrange(spot.id, spot.rect);
+        }
+    }
+
+    /// Where the children `frame` lays out stand while it is at `rect`.
+    fn spots(&self, frame: &'a Node, rect: Rect) -> Vec<Spot<'a>> {
         let [pt, pr, pb, pl] = frame.padding_edges();
         let inner = Rect::new(rect.x + pl, rect.y + pt, (rect.w - pl - pr).max(0.0), (rect.h - pt - pb).max(0.0));
         let kids = self.flow(&frame.id);
-        if frame.layout_mode() == Layout::Wrap {
-            // Lines from the top, `row_gap` apart (default `gap`), each placed as a row.
-            let row_gap = frame.row_gap.unwrap_or(frame.gap.unwrap_or(0.0));
-            let mut at = 0.0;
-            for line in self.wrap_lines(frame, &kids, Some(inner.w)) {
-                let band = Rect::new(inner.x, inner.y + at, inner.w, line.depth);
-                self.place_line(frame, &kids[line.range], &line.slots, band, true);
-                at += line.depth + row_gap;
+        let mut out = Vec::with_capacity(kids.len());
+        // Lines from the top, `row_gap` apart (default `gap`).
+        let row_gap = frame.row_gap.unwrap_or(frame.gap.unwrap_or(0.0));
+        let mut at = 0.0;
+        match frame.layout_mode() {
+            Layout::Wrap => {
+                for line in self.wrap_lines(frame, &kids, Some(inner.w)) {
+                    let band = Rect::new(inner.x, inner.y + at, inner.w, line.depth);
+                    self.place_line(frame, &kids[line.range], &line.slots, band, true, &mut out);
+                    at += line.depth + row_gap;
+                }
             }
-            return;
+            Layout::Grid => {
+                let gap = frame.gap.unwrap_or(0.0);
+                let left = |grid: &Grid| inner.w - grid.widths.iter().sum::<f64>() - gap * (grid.widths.len() - 1) as f64;
+                // One that hugs its width took what its columns ask for: they keep it, rather than
+                // shares of it a rounding could make too narrow for their words.
+                let hugged = (w_sizing(frame) == Sizing::Hug).then(|| self.grid(frame, &kids, None)).filter(|grid| left(grid).abs() < 0.5);
+                let grid = hugged.unwrap_or_else(|| self.grid(frame, &kids, Some(inner.w)));
+                // Columns with room left stand as `justify` puts a row's children.
+                let free = left(&grid);
+                let (lead, between) = spread(frame, if free > SLACK { free } else { 0.0 }, grid.widths.len());
+                for row in &grid.rows {
+                    let up = up_of(row.cells.iter().map(|cell| &cell.slot));
+                    for cell in &row.cells {
+                        let (id, s) = (kids[cell.child], &cell.slot);
+                        let x = lead + grid.widths[..cell.start].iter().sum::<f64>() + (gap + between) * cell.start as f64;
+                        // Where a cell is wider than its child, `justify` places it there too.
+                        let over = cell.room - s.main;
+                        let aside = match frame.justify {
+                            Some(Justify::Center) => over / 2.0,
+                            Some(Justify::End) => over,
+                            _ => 0.0,
+                        };
+                        let rect = Rect::new(inner.x + x + aside, inner.y + at + s.across(row.depth, up), s.main, s.cross);
+                        out.push(Spot { id, rect, wrap: self.reflowed(id, cell.wide).then_some(s.main) });
+                    }
+                    at += row.depth + row_gap;
+                }
+            }
+            mode => {
+                let row = mode == Layout::Row;
+                let (main, cross) = if row { (inner.w, inner.h) } else { (inner.h, inner.w) };
+                let hugs_main = (if row { w_sizing(frame) } else { h_sizing(frame) }) == Sizing::Hug;
+                let slots = self.line_sizes(frame, &kids, Some(main), Some(cross), row, hugs_main);
+                self.place_line(frame, &kids, &slots, inner, row, &mut out);
+            }
         }
-        let row = frame.layout_mode() == Layout::Row;
-        let (main, cross) = if row { (inner.w, inner.h) } else { (inner.h, inner.w) };
-        let hugs_main = (if row { w_sizing(frame) } else { h_sizing(frame) }) == Sizing::Hug;
-        let slots = self.line_sizes(&kids, Some(main), Some(cross), row, hugs_main, frame.items.unwrap_or(Items::Start), frame.gap.unwrap_or(0.0));
-        self.place_line(frame, &kids, &slots, inner, row);
+        out
+    }
+
+    /// Whether `id` is a hugging text laid at a width that is not its words' (`stretched`): it was
+    /// measured wrapped at it.
+    fn reflowed(&self, id: &str, stretched: bool) -> bool {
+        stretched && self.scene.node(id).is_some_and(|k| k.kind == NodeKind::Text && w_sizing(k) == Sizing::Hug)
     }
 
     /// Places one line's children in `inner`: `justify` along it, `items` across.
-    fn place_line(&mut self, frame: &Node, kids: &[&'a str], slots: &[Slot], inner: Rect, row: bool) {
+    fn place_line(&self, frame: &Node, kids: &[&'a str], slots: &[Slot], inner: Rect, row: bool, out: &mut Vec<Spot<'a>>) {
         let (length, depth) = if row { (inner.w, inner.h) } else { (inner.h, inner.w) };
-        let mut gap = frame.gap.unwrap_or(0.0);
+        let gap = frame.gap.unwrap_or(0.0);
         let free = length - slots.iter().map(|s| s.main).sum::<f64>() - gap * slots.len().saturating_sub(1) as f64;
-        let mut at = match frame.justify.unwrap_or(Justify::Start) {
-            Justify::Start => 0.0,
-            Justify::Center => free / 2.0,
-            Justify::End => free,
-            Justify::SpaceBetween => {
-                // What does not fit overflows from the start, as in CSS, rather than overlapping
-                // (B114); a gap of its own still applies.
-                if slots.len() > 1 && !slots.iter().any(|s| s.fill) {
-                    gap += free.max(0.0) / (slots.len() - 1) as f64;
-                }
-                0.0
-            }
+        let (mut at, between) = match frame.justify {
+            // Nothing is left between children that fill.
+            Some(Justify::SpaceBetween) if slots.iter().any(|s| s.fill) => (0.0, 0.0),
+            _ => spread(frame, free, slots.len()),
         };
-        let items = frame.items.unwrap_or(Items::Start);
+        let gap = gap + between;
+        let up = up_of(slots);
         for (&c, s) in kids.iter().zip(slots) {
-            let offset = match items {
-                Items::Start | Items::Stretch => 0.0,
-                Items::Center => (depth - s.cross) / 2.0,
-                Items::End => depth - s.cross,
-            };
-            let r = if row {
+            let offset = s.across(depth, up);
+            let rect = if row {
                 Rect::new(inner.x + at, inner.y + offset, s.main, s.cross)
             } else {
                 Rect::new(inner.x + offset, inner.y + at, s.cross, s.main)
             };
-            if !row && s.stretch && self.scene.node(c).is_some_and(|k| k.kind == NodeKind::Text && w_sizing(k) == Sizing::Hug) {
-                // A hugging text the column stretched was measured wrapped at its width.
-                self.placed.wraps.insert(c, s.cross);
-            }
-            self.arrange(c, r);
+            out.push(Spot { id: c, rect, wrap: self.reflowed(c, !row && s.stretch).then_some(s.cross) });
             at += s.main + gap;
         }
     }
+}
+
+/// How `frame`'s `justify` shares out `free` px beside `count` things in a line: before the
+/// first, and more between each two. What does not fit overflows from the start when it is to be
+/// spread, as in CSS, rather than overlapping (B114); a gap of its own still applies.
+fn spread(frame: &Node, free: f64, count: usize) -> (f64, f64) {
+    let (room, n) = (free.max(0.0), count.max(1) as f64);
+    match frame.justify.unwrap_or(Justify::Start) {
+        Justify::Start => (0.0, 0.0),
+        Justify::Center => (free / 2.0, 0.0),
+        Justify::End => (free, 0.0),
+        Justify::SpaceBetween if count > 1 => (0.0, room / (n - 1.0)),
+        Justify::SpaceBetween => (0.0, 0.0),
+        Justify::SpaceAround => (room / n / 2.0, room / n),
+        Justify::SpaceEvenly => (room / (n + 1.0), room / (n + 1.0)),
+    }
+}
+
+/// How far down a line its baseline is: the furthest any child that stands on it needs.
+fn up_of<'s>(slots: impl IntoIterator<Item = &'s Slot>) -> f64 {
+    slots.into_iter().filter(|s| s.on_line()).map(|s| s.base).fold(0.0, f64::max)
+}
+
+/// How deep a line is: its deepest child, or more where those on its baseline reach further
+/// below it and above it than any one does.
+fn depth_of<'s>(slots: impl IntoIterator<Item = &'s Slot> + Clone) -> f64 {
+    let up = up_of(slots.clone());
+    slots.into_iter().map(|s| if s.on_line() { up - s.base + s.cross } else { s.cross }).fold(0.0, f64::max)
 }
 
 /// `v` within [`PLACED_LIMIT`] of the page's origin.
@@ -919,13 +1140,63 @@ fn bounded(r: Rect) -> Rect {
 }
 
 /// One child's place in a line of auto layout: its length along the line and depth across,
-/// whether it fills along it and whether it stretches across.
+/// whether it fills along it and whether it stretches across, where it stands across, and how far
+/// below its top the baseline is that it stands on.
 #[derive(Debug, Clone, Copy)]
 struct Slot {
     main: f64,
     cross: f64,
     fill: bool,
     stretch: bool,
+    place: Items,
+    base: f64,
+}
+
+impl Slot {
+    /// Whether it stands on its line's baseline (in a column nothing does).
+    fn on_line(&self) -> bool {
+        self.place == Items::Baseline && !self.stretch
+    }
+
+    /// How far into a line `depth` deep, its baseline `up` down, the child starts.
+    fn across(&self, depth: f64, up: f64) -> f64 {
+        match self.place {
+            _ if self.on_line() => up - self.base,
+            Items::Start | Items::Stretch | Items::Baseline => 0.0,
+            Items::Center => (depth - self.cross) / 2.0,
+            Items::End => depth - self.cross,
+        }
+    }
+}
+
+/// Where a laid-out frame puts one child, and the width a hugging text
+/// was wrapped at because it was stretched.
+struct Spot<'a> {
+    id: &'a str,
+    rect: Rect,
+    wrap: Option<f64>,
+}
+
+/// A grid laid out: how wide each column is, and its rows.
+struct Grid {
+    widths: Vec<f64>,
+    rows: Vec<GridRow>,
+}
+
+/// One row of a grid and how deep it is.
+struct GridRow {
+    cells: Vec<GridCell>,
+    depth: f64,
+}
+
+/// A child in its cell: which, the column it starts in, the width of those it spans, whether it
+/// takes it all, and its size there.
+struct GridCell {
+    child: usize,
+    start: usize,
+    room: f64,
+    wide: bool,
+    slot: Slot,
 }
 
 /// One line of a wrap layout: which children, their slots, how long it is and how deep.
@@ -1942,6 +2213,187 @@ pub(crate) mod tests {
         assert_eq!(p.rect("r19"), place(&s, "p1", &Mono).rect("r19"));
     }
 
+    /// A page of `nodes` as JSON, placed by [`Mono`]; one that names no parent sits on the page.
+    fn drawn(nodes: serde_json::Value) -> (Scene, Placed) {
+        let mut all = vec![node("p1", None, K::Page, [0.0; 4])];
+        all.extend(nodes.as_array().unwrap().iter().map(|n| {
+            let mut n = n.clone();
+            if n.get("parent").is_none() {
+                n["parent"] = json!("p1");
+            }
+            let kind = if n.get("text").is_some() { "text" } else { "rect" };
+            n.as_object_mut().unwrap().entry("kind").or_insert_with(|| json!(kind));
+            Node::read(n).unwrap()
+        }));
+        let scene = Scene::new(all);
+        let placed = place(&scene, "p1", &Mono);
+        (scene, placed)
+    }
+
+    /// Where `ids` landed, as x, y, w and h, each to the hundredth.
+    fn at<const N: usize>(p: &Placed, ids: [&str; N]) -> [[f64; 4]; N] {
+        ids.map(|id| {
+            let r = p.rect(id).unwrap_or_else(|| panic!("{id} is placed"));
+            [r.x, r.y, r.w, r.h].map(|v| (v * 100.0).round() / 100.0)
+        })
+    }
+
+    #[test]
+    fn room_is_shared_round_the_children_or_evenly_between_them() {
+        let row = |justify: &str, w: f64, count: usize| {
+            let mut nodes = vec![json!({"id": "f", "kind": "frame", "layout": "row", "justify": justify, "w": w, "h": 40})];
+            nodes.extend((0..count).map(|i| json!({"id": format!("k{i}"), "parent": "f", "w": 40, "h": 20})));
+            let (_, p) = drawn(json!(nodes));
+            (0..count).map(|i| p.rect(&format!("k{i}")).unwrap().x).collect::<Vec<_>>()
+        };
+        assert_eq!(row("space_around", 420.0, 3), [50.0, 190.0, 330.0]);
+        assert_eq!(row("space_evenly", 420.0, 3), [75.0, 190.0, 305.0]);
+        assert_eq!((row("space_around", 420.0, 1), row("space_evenly", 420.0, 1)), (vec![190.0], vec![190.0]), "one stands in the middle");
+        // What does not fit runs over from the start.
+        assert_eq!((row("space_around", 60.0, 2), row("space_evenly", 60.0, 2)), (vec![0.0, 40.0], vec![0.0, 40.0]));
+        // In a column and on a wrap's lines too, their gap kept.
+        let (_, p) = drawn(json!([
+            {"id": "c", "kind": "frame", "layout": "column", "justify": "space_evenly", "gap": 10, "w": 40, "h": 140},
+            {"id": "a", "parent": "c", "w": 40, "h": 20}, {"id": "b", "parent": "c", "w": 40, "h": 20},
+            {"id": "w", "x": 100, "kind": "frame", "layout": "wrap", "justify": "space_around", "w": 100, "h": 100},
+            {"id": "d", "parent": "w", "w": 30, "h": 20}, {"id": "e", "parent": "w", "w": 30, "h": 20}, {"id": "g", "parent": "w", "w": 50, "h": 20}
+        ]));
+        assert_eq!(at(&p, ["a", "b"]).map(|r| r[1]), [30.0, 90.0]);
+        assert_eq!(at(&p, ["d", "e", "g"]), [[110.0, 0.0, 30.0, 20.0], [160.0, 0.0, 30.0, 20.0], [125.0, 20.0, 50.0, 20.0]]);
+    }
+
+    /// Words of three sizes on one line: each text's baseline, a card's by its first words, a
+    /// shape by its bottom edge.
+    #[test]
+    fn a_row_stands_its_words_on_one_line() {
+        let nodes = |layout: &str| json!([
+            {"id": "f", "kind": "frame", "layout": layout, "items": "baseline", "w": 400, "h_sizing": "hug", "columns": [100, 100, 100, 100]},
+            {"id": "big", "parent": "f", "text": "42", "font_size": 40},
+            {"id": "small", "parent": "f", "text": "a month"},
+            {"id": "dot", "parent": "f", "w": 10, "h": 30},
+            {"id": "card", "parent": "f", "kind": "frame", "layout": "column", "padding": [8], "w_sizing": "hug", "h_sizing": "hug"},
+            {"id": "icon", "parent": "card", "w": 10, "h": 6},
+            {"id": "word", "parent": "card", "text": "in"}
+        ]);
+        for layout in ["row", "wrap", "grid"] {
+            let (s, p) = drawn(nodes(layout));
+            // 40 px words: 26 to the middle of the line and 14.2 on; 16 px ones: 16.08.
+            assert_eq!(at(&p, ["big", "small", "dot", "word"]).map(|r| r[1]), [0.0, 24.12, 10.2, 24.12], "{layout}");
+            assert_eq!(at(&p, ["card"])[0][1], 10.12, "{layout}");
+            assert_eq!(at(&p, ["f"])[0][3], 52.12, "{layout}: as deep as what hangs lowest");
+            let on = |id: &str| p.rect(id).unwrap().y + baseline(s.node(id).unwrap());
+            assert!((on("big") - on("small")).abs() < 1e-9 && (on("big") - on("word")).abs() < 1e-9);
+        }
+        // Down a column there is no such line: they start at the edge.
+        let (_, p) = drawn(nodes("column"));
+        assert_eq!(at(&p, ["big", "small"]).map(|r| [r[0], r[1]]), [[0.0, 0.0], [0.0, 20.0]]);
+        // The largest letters of the first line are what stands on it.
+        let runs = Node::read(json!({"id": "t", "kind": "text", "text": "8 km\nmore", "font_size": 10, "runs": [{"start": 0, "end": 1, "font_size": 30}, {"start": 5, "end": 7, "font_size": 90}]})).unwrap();
+        assert!((baseline(&runs) - (6.5 + 30.0 * BASELINE_EM)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_child_stands_across_its_frame_as_it_says() {
+        let (s, p) = drawn(json!([
+            {"id": "c", "kind": "frame", "layout": "column", "items": "center", "w": 200, "h": 200},
+            {"id": "mid", "parent": "c", "w": 40, "h": 20},
+            {"id": "end", "parent": "c", "w": 40, "h": 20, "align_self": "end"},
+            {"id": "all", "parent": "c", "w": 40, "h": 20, "align_self": "stretch"},
+            {"id": "words", "parent": "c", "text": "wide", "align_self": "stretch"},
+            {"id": "r", "x": 300, "kind": "frame", "layout": "row", "items": "stretch", "w": 200, "h": 100},
+            {"id": "tall", "parent": "r", "w": 40, "h": 20},
+            {"id": "top", "parent": "r", "w": 40, "h": 20, "align_self": "start"}
+        ]));
+        assert_eq!(at(&p, ["mid", "end", "all", "words"]), [[80.0, 0.0, 40.0, 20.0], [160.0, 20.0, 40.0, 20.0], [0.0, 40.0, 200.0, 20.0], [0.0, 60.0, 200.0, 20.0]]);
+        assert_eq!(p.wraps.get("words"), Some(&200.0));
+        assert_eq!(at(&p, ["tall", "top"]), [[300.0, 0.0, 40.0, 100.0], [340.0, 0.0, 40.0, 20.0]]);
+        assert_eq!(s.node("top").unwrap().stands(s.node("r").unwrap()), Items::Start);
+    }
+
+    #[test]
+    fn a_grid_fills_its_columns_row_by_row() {
+        let (_, p) = drawn(json!([
+            {"id": "g", "kind": "frame", "layout": "grid", "columns": 3, "gap": 10, "row_gap": 20, "padding": [5], "w": 630, "h_sizing": "hug"},
+            {"id": "a", "parent": "g", "w": 50, "h": 50},
+            {"id": "b", "parent": "g", "w_sizing": "fill", "h_sizing": "fill", "h": 10, "col_span": 2},
+            {"id": "c", "parent": "g", "w_sizing": "fill", "h": 80, "col_span": 2},
+            {"id": "d", "parent": "g", "w": 30, "h": 30, "align_self": "end"},
+            {"id": "e", "parent": "g", "w_sizing": "fill", "h": 10, "col_span": 9},
+            {"id": "pin", "parent": "g", "w": 8, "h": 8, "absolute": true}
+        ]));
+        assert_eq!(at(&p, ["a", "b", "c", "d", "e"]), [
+            [5.0, 5.0, 50.0, 50.0], [215.0, 5.0, 410.0, 50.0],
+            [5.0, 75.0, 410.0, 80.0], [425.0, 125.0, 30.0, 30.0],
+            [5.0, 175.0, 620.0, 10.0]]);
+        assert_eq!((at(&p, ["g", "pin"])[0][3], at(&p, ["pin"])[0]), (190.0, [0.0, 0.0, 8.0, 8.0]));
+        // Px as given, a hugging column as its widest, shares of the rest; a child that does not
+        // fit in what is left of a row starts the next.
+        let (_, p) = drawn(json!([
+            {"id": "g", "kind": "frame", "layout": "grid", "columns": [100, "hug", "1fr", "3fr"], "w": 500, "h": 100, "items": "stretch"},
+            {"id": "a", "parent": "g", "w": 5, "h": 10}, {"id": "b", "parent": "g", "text": "hello"}, {"id": "c", "parent": "g", "w": 5, "h": 30}, {"id": "d", "parent": "g", "text": "long words here"},
+            {"id": "e", "parent": "g", "text": "hey", "col_span": 3}, {"id": "f", "parent": "g", "w": 5, "h": 10, "col_span": 2}
+        ]));
+        assert_eq!(at(&p, ["a", "b", "c", "d", "e", "f"]), [
+            [0.0, 0.0, 100.0, 30.0], [100.0, 0.0, 40.0, 30.0], [140.0, 0.0, 90.0, 30.0], [230.0, 0.0, 270.0, 30.0],
+            [0.0, 30.0, 230.0, 20.0], [0.0, 50.0, 140.0, 10.0]]);
+        assert_eq!(p.wraps.get("d"), Some(&270.0));
+    }
+
+    #[test]
+    fn a_grid_that_hugs_makes_its_shares_as_wide_as_the_neediest() {
+        let (s, p) = drawn(json!([
+            {"id": "g", "kind": "frame", "layout": "grid", "columns": [100, "1fr", "2fr"], "gap": 10, "w_sizing": "hug", "h_sizing": "hug"},
+            {"id": "a", "parent": "g", "w": 20, "h": 10}, {"id": "b", "parent": "g", "text": "hello"}, {"id": "c", "parent": "g", "text": "hey"}
+        ]));
+        assert_eq!(at(&p, ["g", "b", "c"]), [[0.0, 0.0, 240.0, 20.0], [110.0, 0.0, 40.0, 20.0], [160.0, 0.0, 24.0, 20.0]]);
+        // One across all widens them together; with no `columns` there are two.
+        let (_, p) = drawn(json!([
+            {"id": "g", "kind": "frame", "layout": "grid", "w_sizing": "hug", "h_sizing": "hug"},
+            {"id": "a", "parent": "g", "w": 20, "h": 10}, {"id": "b", "parent": "g", "w": 30, "h": 10}, {"id": "c", "parent": "g", "w": 100, "h": 10, "col_span": 2}
+        ]));
+        assert_eq!(at(&p, ["g", "b"]), [[0.0, 0.0, 100.0, 20.0], [50.0, 0.0, 30.0, 10.0]]);
+        // Empty, it is its padding; a drop goes where a wrap's would.
+        let (_, p) = drawn(json!([{"id": "g", "kind": "frame", "layout": "grid", "padding": [4], "w_sizing": "hug", "h_sizing": "hug"}]));
+        assert_eq!(at(&p, ["g"]), [[0.0, 0.0, 8.0, 8.0]]);
+        let placed = place(&s, "p1", &Mono);
+        assert_eq!([(5.0, 5.0), (120.0, 5.0), (170.0, 5.0), (5.0, 40.0)].map(|to| drop_index(&s, &placed, "g", &[], to)), [0, 1, 2, 3]);
+    }
+
+    /// `justify` stands columns that leave room as it does a row's children, and each child
+    /// across a cell wider than it.
+    #[test]
+    fn a_grids_justify_places_columns_and_children() {
+        let (_, p) = drawn(json!([
+            {"id": "g", "kind": "frame", "layout": "grid", "columns": [40, 40], "justify": "space_between", "w": 200, "h": 50},
+            {"id": "a", "parent": "g", "w": 40, "h": 10}, {"id": "b", "parent": "g", "w": 20, "h": 10},
+            {"id": "h", "y": 100, "kind": "frame", "layout": "grid", "columns": 2, "justify": "center", "items": "center", "w": 200, "h": 50},
+            {"id": "c", "parent": "h", "w": 40, "h": 10}, {"id": "d", "parent": "h", "w": 20, "h": 30}
+        ]));
+        assert_eq!(at(&p, ["a", "b", "c", "d"]), [[0.0, 0.0, 40.0, 10.0], [160.0, 0.0, 20.0, 10.0], [30.0, 110.0, 40.0, 10.0], [140.0, 100.0, 20.0, 30.0]]);
+    }
+
+    #[test]
+    fn a_height_follows_the_width_its_layout_gives() {
+        let (_, p) = drawn(json!([
+            {"id": "c", "kind": "frame", "layout": "column", "w": 300, "h_sizing": "hug"},
+            {"id": "wide", "parent": "c", "w_sizing": "fill", "aspect": 2},
+            {"id": "low", "parent": "c", "w_sizing": "fill", "aspect": 2, "max_h": 60},
+            {"id": "own", "parent": "c", "w_sizing": "fill", "aspect": 2, "h": 40},
+            {"id": "row", "parent": "c", "kind": "frame", "layout": "row", "w_sizing": "fill", "h_sizing": "hug"},
+            {"id": "a", "parent": "row", "w_sizing": "fill", "aspect": 1},
+            {"id": "b", "parent": "row", "w_sizing": "fill", "aspect": 1},
+            {"id": "free", "x": 400, "w": 90, "aspect": 1.5}
+        ]));
+        assert_eq!(at(&p, ["wide", "low", "own", "row", "a", "b"]).map(|r| r[3]), [150.0, 60.0, 40.0, 150.0, 150.0, 150.0]);
+        assert_eq!((at(&p, ["c"])[0][3], at(&p, ["free"])[0][3]), (400.0, 60.0));
+        // A grid's tiles, as wide as their columns.
+        let (_, p) = drawn(json!([
+            {"id": "g", "kind": "frame", "layout": "grid", "columns": 2, "gap": 10, "w": 210, "h_sizing": "hug"},
+            {"id": "a", "parent": "g", "w_sizing": "fill", "aspect": 1}, {"id": "b", "parent": "g", "w_sizing": "fill", "aspect": 2}, {"id": "c", "parent": "g", "w_sizing": "fill", "aspect": 1}
+        ]));
+        assert_eq!(at(&p, ["a", "b", "c", "g"]), [[0.0, 0.0, 100.0, 100.0], [110.0, 0.0, 100.0, 50.0], [0.0, 110.0, 100.0, 100.0], [0.0, 0.0, 210.0, 210.0]]);
+    }
+
     /// Any run of edits placed from the pass before it is where a whole pass puts it, node for
     /// node: adds, updates, moves between artboards and up to the page, deletes, a style changed.
     #[test]
@@ -1954,6 +2406,8 @@ pub(crate) mod tests {
             (dice % below as u64) as usize
         };
         let sides = ["fixed", "hug", "fill"];
+        let (justify, items) = (["start", "center", "end", "space_between", "space_around", "space_evenly"], ["start", "center", "end", "stretch", "baseline"]);
+        let columns = [json!(2), json!(3), json!([40, "1fr"]), json!(["hug", "2fr", "1fr"])];
         let mut scene = Scene::new(vec![Node::read(json!({"id": "p1", "kind": "page"})).unwrap(), Node::read(json!({"id": "p2", "kind": "page"})).unwrap()]);
         scene.apply(&NodeOp::Style { name: "words".into(), set: json!({"font_size": 12}).as_object().unwrap().clone() }).unwrap();
         let mut placed = place(&scene, "p1", &Mono);
@@ -1971,7 +2425,8 @@ pub(crate) mod tests {
                         let mut node = json!({"id": format!("n{made}"), "parent": to, "kind": (["frame", "frame", "rect", "text", "group", "sticky"][roll(6)]), "x": roll(400), "y": roll(400), "w": 20 + roll(300), "h": 20 + roll(300)});
                         match node["kind"].as_str().unwrap() {
                             "frame" => {
-                                node["layout"] = json!((["none", "row", "column"])[roll(3)]);
+                                node["layout"] = json!((["none", "row", "column", "wrap", "grid"])[roll(5)]);
+                                (node["justify"], node["items"], node["columns"]) = (json!(justify[roll(6)]), json!(items[roll(5)]), columns[roll(4)].clone());
                                 (node["gap"], node["padding"]) = (json!(roll(20)), json!([roll(20)]));
                                 (node["w_sizing"], node["h_sizing"]) = (json!(sides[roll(3)]), json!(sides[roll(3)]));
                             }
@@ -1983,12 +2438,16 @@ pub(crate) mod tests {
                                 }
                             }
                             "sticky" => node["text"] = json!("a note"),
+                            "rect" if roll(2) == 0 => (node["h"], node["aspect"]) = (json!(0), json!(0.5 + roll(4) as f64)),
                             _ => {}
+                        }
+                        if roll(3) == 0 {
+                            (node["align_self"], node["col_span"]) = (json!(items[roll(5)]), json!(1 + roll(3)));
                         }
                         let node = Node::read(node).unwrap();
                         NodeOp::Add { node, index: Some(roll(4) as u32) }
                     }
-                    5 => NodeOp::Update { id: any, set: json!({"x": roll(400), "w": 20 + roll(300), "hidden": roll(5) == 0}).as_object().unwrap().clone() },
+                    5 => NodeOp::Update { id: any, set: (if roll(3) == 0 { json!({"align_self": items[roll(5)], "col_span": 1 + roll(3)}) } else { json!({"x": roll(400), "w": 20 + roll(300), "hidden": roll(5) == 0}) }).as_object().unwrap().clone() },
                     6 | 7 => NodeOp::Move { id: any, parent: Some(to), index: Some(roll(4) as u32), keep_position: None },
                     8 => NodeOp::Style { name: "words".into(), set: json!({"font_size": 8 + roll(30)}).as_object().unwrap().clone() },
                     // Small ones: a page or a whole artboard gone leaves nothing to compare.

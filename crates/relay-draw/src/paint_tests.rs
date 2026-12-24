@@ -429,3 +429,91 @@ fn a_thick_line_ends_under_its_arrowhead() {
     let d = drawn(json!([{"id": "l", "kind": "line", "x": 10, "y": 50, "points": [[0, 0], [80, 0]], "stroke": "#000000", "stroke_width": 10, "arrow_end": true}]));
     assert_eq!((dark_in(&d, Rect::new(91., 0., 9., 100.)), px(&d, 87, 45)[0], px(&d, 40, 50)[0]), (0, 255, 0));
 }
+
+#[test]
+fn a_line_stops_for_its_label_and_each_head_has_its_shape() {
+    let line = |more: Value| {
+        let mut line = json!({"id": "l", "kind": "line", "parent": "page-1", "x": 10, "y": 30, "points": [[0, 0], [180, 0]], "stroke": "#000000", "stroke_width": 4});
+        line.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        draw(&page(json!([{"id": "page-1", "kind": "page", "fill": "#FFFFFF"}, line])), Rect::new(0., 0., 200., 60.), 1.)
+    };
+    let labelled = line(json!({"text": "yes", "color": "#FF0000"}));
+    assert_eq!(px(&labelled, 30, 30), [0, 0, 0, 255]);
+    let red = (80..120).flat_map(|x| (20..40).map(move |y| (x, y))).filter(|(x, y)| { let [r, g, b, _] = px(&labelled, *x, *y); r > 200 && g < 100 && b < 100 }).count();
+    assert!(red > 20, "its words are drawn: {red}");
+    assert!((84..116).all(|x| px(&labelled, x, 30)[0] > 200), "no line through them");
+    // What is drawn above the line near its end, past the line's own weight.
+    let above = |head: &str| {
+        let mut own = json!({"arrow_end": true});
+        if !head.is_empty() { own["arrow_end_kind"] = json!(head); }
+        let d = line(own);
+        (dark_in(&d, Rect::new(170., 20., 12., 7.)), dark_in(&d, Rect::new(186., 20., 5., 20.)))
+    };
+    let (plain, open, circle, diamond, bar) = (above(""), above("open"), above("circle"), above("diamond"), above("bar"));
+    assert_eq!(plain, above("triangle"));
+    assert!(open.0 > 10 && open.0 < plain.0 + 12 && circle.0 > 0 && diamond.0 > 0 && bar.0 == 0, "{plain:?} {open:?} {circle:?} {diamond:?} {bar:?}");
+    assert!(bar.1 > plain.1, "a bar stands across the line's end: {bar:?} {plain:?}");
+}
+
+#[test]
+fn letters_take_an_outline_and_a_gradient() {
+    let words = |more: Value| {
+        let mut text = json!({"id": "t", "kind": "text", "parent": "page-1", "x": 10, "y": 5, "text": "HHHH", "font_size": 60, "font_weight": 800, "color": "#000000"});
+        text.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let p = page(json!([{"id": "page-1", "kind": "page", "fill": "#FFFFFF"}, text]));
+        (draw(&p, Rect::new(0., 0., 220., 90.), 1.), p.placed.rect("t").unwrap())
+    };
+    let count = |d: &Drawn, is: &dyn Fn([u8; 4]) -> bool| (0..220).flat_map(|x| (0..90).map(move |y| (x, y))).filter(|(x, y)| is(px(d, *x, *y))).count();
+    let (plain, was) = words(json!({}));
+    let solid = count(&plain, &|c| c == [0, 0, 0, 255]);
+    let (outlined, now) = words(json!({"stroke": "#FF0000", "stroke_width": 3}));
+    assert_eq!(was, now, "an outline moves nothing");
+    assert!(count(&outlined, &|c| c == [0, 0, 0, 255]) + 400 > solid && count(&outlined, &|c| c == [255, 0, 0, 255]) > 300, "round the letters, not over them");
+    let (hollow, _) = words(json!({"stroke": "#FF0000", "stroke_width": 3, "color": "#00000000"}));
+    assert_eq!(count(&hollow, &|c| c == [0, 0, 0, 255]), 0);
+    let (shaded, _) = words(json!({"gradient": {"angle": 90, "stops": [{"at": 0, "color": "#FF0000"}, {"at": 1, "color": "#0000FF"}]}}));
+    let near = |d: &Drawn, from: u32, is: &dyn Fn([u8; 4]) -> bool| (from..from + 30).flat_map(|x| (0..90).map(move |y| (x, y))).filter(|(x, y)| is(px(d, *x, *y))).count();
+    assert!(near(&shaded, 10, &|[r, _, b, _]| r > 200 && b < 80) > 50 && near(&shaded, was.right() as u32 - 30, &|[r, _, b, _]| b > 200 && r < 80) > 50);
+}
+
+#[test]
+fn a_border_lies_where_it_is_told_and_nothing_else_moves() {
+    for (kind, more) in [("rect", json!({})), ("ellipse", json!({})), ("polygon", json!({"sides": 4})), ("line", json!({"closed": true, "points": [[0, 0], [60, 0], [60, 60], [0, 60]]}))] {
+        let shape = |align: Option<&str>| {
+            let mut node = json!({"id": "s", "kind": kind, "parent": "page-1", "x": 20, "y": 20, "w": 60, "h": 60, "fill": "#00FF00", "stroke": "#000000", "stroke_width": 8});
+            node.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            if let Some(align) = align { node["stroke_align"] = json!(align); }
+            draw(&page(json!([{"id": "page-1", "kind": "page", "fill": "#FFFFFF"}, node])), Rect::new(0., 0., 100., 100.), 1.)
+        };
+        // Down the middle of its left side: in the edge, and out of it.
+        let across = |d: &Drawn| [22, 18, 14].map(|x| px(d, x, 50) == [0, 0, 0, 255]);
+        assert_eq!(shape(None).pixmap.data(), shape(Some("inside")).pixmap.data(), "{kind}");
+        assert_eq!(across(&shape(None)), [true, false, false], "{kind}");
+        assert_eq!(across(&shape(Some("outside"))), [false, true, true], "{kind}");
+        assert_eq!(across(&shape(Some("center"))), [true, true, false], "{kind}");
+    }
+}
+
+#[test]
+fn a_picture_shows_the_part_and_the_tones_it_is_told() {
+    let dir = std::env::temp_dir().join(format!("relay-draw-looks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Twice as tall as its box is: red above blue.
+    let pic = image::RgbaImage::from_fn(40, 80, |_, y| image::Rgba(if y < 40 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }));
+    pic.save(dir.join("0123456789abcdef0123.png")).unwrap();
+    let shown = |more: Value| {
+        let mut node = json!({"id": "i", "kind": "image", "parent": "page-1", "x": 0, "y": 0, "w": 40, "h": 40, "src": "0123456789abcdef0123.png"});
+        node.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let p = page(json!([{"id": "page-1", "kind": "page", "fill": "#FFFFFF"}, node]));
+        let shot = Shot { scene: &p.scene, placed: &p.placed, fonts: &p.fonts, page: "page-1", area: Rect::new(0., 0., 40., 40.), scale: 1., assets: &dir, poses: None, at_ms: None };
+        let d = picture(&shot, (40, 40)).unwrap();
+        [px(&d, 20, 5), px(&d, 20, 35)]
+    };
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    assert_eq!(shown(json!({})), [red, blue]);
+    assert_eq!(shown(json!({"position": [0.5, 0]})), [red, red]);
+    assert_eq!(shown(json!({"position": [0.5, 1]})), [blue, blue]);
+    assert_eq!(shown(json!({"adjust": {"grayscale": 1}})), [[54, 54, 54, 255], [18, 18, 18, 255]]);
+    assert_eq!(shown(json!({"adjust": {"brightness": 0.5}})), [[128, 0, 0, 255], [0, 0, 128, 255]]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
