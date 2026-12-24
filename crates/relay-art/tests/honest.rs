@@ -130,7 +130,7 @@ fn a_belt_on_no_garment_says_what_is_one() {
 #[test]
 fn a_fine_body_leaves_its_hair_its_locks() {
     let locks = |tris: u32| {
-        let f = figure(&format!("f = Figure('SK_A')\nf.human(tris={tris})\nf.hair('short', tris=4000)\nf.done()"));
+        let f = figure(&format!("f = Figure('SK_A')\nf.human(tris={tris})\nf.hair('short', solid=True, tris=4000)\nf.done()"));
         let (mat, part) = (f.mesh.u32s("mat").unwrap(), f.mats.iter().position(|m| m == "Hair").unwrap() as u32);
         mat.iter().filter(|m| **m == part).count()
     };

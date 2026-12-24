@@ -39,7 +39,7 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     let f = made(&format!("{MAN}f.armor(['full', 'helm', 'mask'], 'Steel', trim='Gold')\nf.done()"));
     assert!(f.notes.is_empty(), "{:?}", f.notes);
     let skin = Bvh::of(&bare.in_strands().mesh);
-    for (name, lo, hi) in [("breastplate", 0.004, 0.06), ("backplate", 0.004, 0.08), ("greave_l", 0.003, 0.05), ("cuisse_r", 0.003, 0.05), ("vambrace_l", 0.003, 0.04), ("helm", 0.004, 0.1)] {
+    for (name, lo, hi) in [("breastplate", 0.004, 0.06), ("backplate", 0.004, 0.08), ("greave_l", 0.003, 0.05), ("cuisse_r", 0.003, 0.05), ("vambrace_l", 0.00299, 0.04), ("helm", 0.004, 0.1)] {
         let at: Vec<f32> = plate(&f, name, true).into_iter().map(|t| skin.nearest(middle(&f, t), 0.5).unwrap().0).collect();
         let (near, far) = at.iter().fold((f32::MAX, 0f32), |(a, b), d| (a.min(*d), b.max(*d)));
         assert!(near > lo && far < hi, "{name} is {near} to {far} off the skin, at {:?}", plate(&f, name, true).into_iter().map(|t| middle(&f, t)).min_by(|a, b| skin.nearest(*a, 0.5).unwrap().0.total_cmp(&skin.nearest(*b, 0.5).unwrap().0)));

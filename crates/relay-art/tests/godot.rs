@@ -67,7 +67,7 @@ fn project(tag: &str) -> PathBuf {
 }
 
 fn export(s: &Service, root: &Path, recipe: &str, more: Value) -> Value {
-    let mut q = json!({"op": "export", "root": root.to_string_lossy(), "recipe": recipe, "dir": "game/art", "engine": "godot", "accept": [{"check": "slide", "why": "a test: no one looks at its feet"}, {"check": "torn", "why": "a test: nor up the skirt he runs in"}, {"check": "shows", "why": "a test: nor there"}]});
+    let mut q = json!({"op": "export", "root": root.to_string_lossy(), "recipe": recipe, "dir": "game/art", "engine": "godot", "accept": [{"check": "slide", "why": "a test: no one looks at its feet"}, {"check": "torn", "of": "Wool", "why": "the skirt opens at the hip in a run, and is so till its swing is mended"}, {"check": "shows", "of": "Wool", "why": "the skirt opens at the hip in a run and skin shows there; what is read here is only what the export writes"}]});
     q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     let a = s.handle(&q);
     assert_eq!(a["ok"], true, "{a}");

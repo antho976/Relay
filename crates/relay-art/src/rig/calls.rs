@@ -169,7 +169,7 @@ impl Service {
 
     pub(crate) fn op_film(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "path").ok_or_else(|| fail("film needs path: a .glb, an .fbx or a recipe"))?;
-        if let Some(fx) = self.effect_named(root, rel, s(req, "figure").or(s(req, "asset")))? {
+        if let Some(fx) = self.effect_named(root, rel, s(req, "figure"))? {
             return self.effect_look(root, rel, &fx, req, true);
         }
         let f = self.figure(root, rel, s(req, "figure"))?;

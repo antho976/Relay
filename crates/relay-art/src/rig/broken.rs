@@ -54,9 +54,14 @@ pub struct Whole<'a> {
     shown: Vec<u32>,
     /// Edges that lie on another's at rest, as pairs of points: a seam that is no more than that.
     seams: Vec<[[u32; 2]; 2]>,
+    /// Of each lock or tuft by its first face: its points, the first where it is measured from, and how long it is at rest.
+    locks: Vec<(u32, Vec<u32>, f32)>,
 }
 
 fn side(t: &[u32; 3], i: usize) -> [u32; 2] { let (a, b) = (t[i], t[(i + 1) % 3]); [a.min(b), a.max(b)] }
+
+/// How far the points of a piece go from its first one.
+fn reach(l: &[u32], at: &[V3]) -> f32 { l.iter().map(|v| len(sub(at[*v as usize], at[l[0] as usize]))).fold(0., f32::max) }
 
 fn normal(t: &[u32; 3], at: &[V3]) -> V3 { let [a, b, c] = t.map(|v| at[v as usize]); cross(sub(b, a), sub(c, a)) }
 
@@ -131,11 +136,16 @@ impl<'a> Whole<'a> {
         let sliver: Vec<bool> = tris.iter().map(|t| { let n = len(normal(t, at)); (0..3).any(|i| { let e = sub(at[t[(i + 1) % 3] as usize], at[t[i] as usize]); n < 0.12 * dot(e, e) }) }).collect();
         let level = sides.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| [w[0].1, w[1].1]).filter(|p| p.iter().all(|t| !sliver[*t as usize])).filter(|[a, b]| dot(unit(normal(&tris[*a as usize], at)), unit(normal(&tris[*b as usize], at))) > 0.5).collect();
         let Joined { piece, leafy, seams } = joined(&tris, &sides, at, k);
-        let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, thin: Vec::new(), shown: Vec::new(), seams };
+        let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, thin: Vec::new(), shown: Vec::new(), seams, locks: Vec::new() };
         w.over = w.covered(&worn, &plate, most + plates.len() as u32);
         (w.shown, w.thin) = w.thin();
         // Within a lock of hair is hair.
         let hair: Vec<u32> = (0..w.tris.len()).filter(|t| w.piece[*t] == *t as u32 && hairy(&w.name(*t))).map(|t| t as u32).collect();
+        if !hair.is_empty() {
+            let mut own: std::collections::BTreeMap<u32, Vec<u32>> = hair.iter().map(|p| (*p, w.tris[*p as usize].to_vec())).collect();
+            for (t, p) in w.piece.iter().enumerate() { if let Some(l) = own.get_mut(p) { l.extend(w.tris[t]) } }
+            w.locks = own.into_iter().map(|(p, l)| { let long = reach(&l, at); (p, l, long.max(1e-3 * k)) }).collect();
+        }
         w.thin.extend(hair);
         w.thin.sort_unstable();
         w
@@ -184,8 +194,17 @@ impl<'a> Whole<'a> {
         over
     }
 
-    /// How many times as long as at rest each face is, along the way it is drawn out most.
+    /// How many times as long as at rest each face is, along the way it is drawn out most. A tuft of fur is a blade a
+    /// millimetre wide at its root, of which the least move makes ten: that is as long as all of it is.
     pub fn drawn(&self, at: &[V3]) -> Vec<f32> {
+        let mut out = self.faces_drawn(at);
+        if self.locks.is_empty() { return out }
+        let of: std::collections::HashMap<u32, f32> = self.locks.par_iter().map(|(p, l, long)| (*p, reach(l, at) / long)).collect();
+        out.iter_mut().zip(&self.piece).for_each(|(x, p)| if let Some(l) = of.get(p) { *x = *l });
+        out
+    }
+
+    fn faces_drawn(&self, at: &[V3]) -> Vec<f32> {
         self.tris.par_iter().with_min_len(4096).zip(&self.flat).map(|(t, [l, x, y])| {
             let [a, b, c] = t.map(|v| at[v as usize]);
             let (e, g) = (mul(sub(b, a), 1. / l), sub(c, a));
@@ -506,7 +525,13 @@ impl Whole<'_> {
 
     /// Whether a person sees it at two metres; what no picture was needed for is as wrong as one finds it.
     fn bad(&self, s: &Spot) -> bool {
-        match s.kind { Kind::Loose => false, Kind::Limb => s.cm2 >= 4. * MUCH, Kind::Drawn if self.both(s.face) => s.cm2 >= MUCH && s.times > 2. * DRAWN, _ => s.cm2 >= MUCH }
+        match s.kind { Kind::Loose => false, Kind::Limb => s.cm2 >= 4. * MUCH, Kind::Drawn if self.both(s.face) => s.cm2 >= MUCH && s.times > 2. * DRAWN, Kind::Through if self.plated(s) => false, _ => s.cm2 >= MUCH }
+    }
+
+    /// One plate through another: lames that slide do so by a little, and iron in iron is no hole in anything.
+    fn plated(&self, s: &Spot) -> bool {
+        let Some(plate) = self.f.mesh.u32s("plate") else { return false };
+        plate[s.face] > 0 && self.layer.iter().position(|l| *l == s.layer).is_some_and(|t| plate[t] > 0)
     }
 
     /// The bones a face hangs on are of both sides of the body.

@@ -133,10 +133,11 @@ fn told(m: &crate::tex::Maps) -> Value {
 }
 
 /// What is said of a painted figure's pictures, beside what is said of the figure.
-fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
+fn painted(v: &mut Value, m: &Made, recipe: &Recipe, rules: &crate::check::Rules) {
     if let Some(x) = &m.figure.painted() {
         v["texture"] = told(x);
-        let found = crate::tex::check::check(x, rules, false, &m.stuffs);
+        let text = recipe.figures.iter().find(|f| f.name == m.figure.name).and_then(|f| serde_json::to_string(f).ok()).unwrap_or_default();
+        let found = crate::tex::check::check(x, rules, false, &|n| m.stuffs.iter().any(|t| t.name == n) || !text.contains(&format!("\"{n}\"")));
         if !found.is_empty() {
             v["texture_findings"] = json!(found);
         }
@@ -377,7 +378,7 @@ impl Service {
             // The tree is for `rig`: here it would be said again at each build.
             v.as_object_mut().map(|o| o.remove("tree"));
             (v["cached"], v["ms"]) = (json!(m.cached), json!(round2(m.ms)));
-            painted(&mut v, m, cfg.rules_for(&m.figure.name));
+            painted(&mut v, m, &recipe, cfg.rules_for(&m.figure.name));
             v
         }).collect();
         let failed = lines.iter().filter(|l| l["ok"] == false).count() + bodies.iter().filter(|b| !sound(b)).count();
@@ -409,7 +410,7 @@ impl Service {
         let tiles: Vec<Value> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| {
             let (m, cached) = self.engine.tile(t);
             let mut v = json!({"tile": t.name, "metres": t.metres, "cached": cached, "size": m.size, "px_per_m": m.said.px_per_m, "mean": m.said.mean, "memory_mb": m.said.memory_mb, "paint_ms": m.said.paint_ms});
-            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true, &[]);
+            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true, &|_| false);
             if !found.is_empty() { v["findings"] = json!(found); }
             if !m.said.notes.is_empty() { v["notes"] = json!(m.said.notes); }
             v

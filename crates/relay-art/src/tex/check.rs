@@ -2,7 +2,6 @@
 //! too few or too many pixels, a colour that is all but black or white, rays that missed, and
 //! what they take on the graphics card.
 
-use super::stuff::Stuff;
 use super::{Maps, Said};
 use crate::check::{Finding, Rules, Severity};
 
@@ -24,9 +23,9 @@ fn bare(name: &str) -> bool {
     ["glass", "crystal", "water", "lens", "flame", "fire", "glow", "ember", "neon", "bulb", "lamplight"].iter().any(|w| name.to_lowercase().contains(w))
 }
 
-/// The checks of a painted model's or a tile's pictures. `tile`: it is meant to be laid many times. `told`: its
-/// materials whose look was said with material(), which want no picture.
-pub fn check(m: &Maps, rules: &Rules, tile: bool, told: &[Stuff]) -> Vec<Finding> {
+/// The checks of a painted model's or a tile's pictures. `tile`: it is meant to be laid many times. `told`: whether a
+/// material wants no picture: its look was said with material(), or no line of the recipe names it, as a shoe's thread.
+pub fn check(m: &Maps, rules: &Rules, tile: bool, told: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     let mut out: Vec<Finding> = m.all().flat_map(|x| {
         let mut found = one(x, rules, tile, told);
         // Which of a model's sets it is about.
@@ -44,7 +43,7 @@ pub fn check(m: &Maps, rules: &Rules, tile: bool, told: &[Stuff]) -> Vec<Finding
     out
 }
 
-fn one(m: &Maps, rules: &Rules, tile: bool, told: &[Stuff]) -> Vec<Finding> {
+fn one(m: &Maps, rules: &Rules, tile: bool, told: &dyn Fn(&str) -> bool) -> Vec<Finding> {
     use Severity::{Error, Warning};
     let s: &Said = &m.said;
     let mut out = Vec::new();
@@ -56,7 +55,7 @@ fn one(m: &Maps, rules: &Rules, tile: bool, told: &[Stuff]) -> Vec<Finding> {
     if s.outside > 0 {
         out.push(say("uv_outside", Error, format!("{} corners lie outside the picture (0 to 1)", s.outside), "uv=\"auto\", or a file whose UVs fit in one square"));
     }
-    let left: Vec<&String> = s.unpainted.iter().filter(|n| !bare(n) && !told.iter().any(|t| t.name == **n)).collect();
+    let left: Vec<&String> = s.unpainted.iter().filter(|n| !bare(n) && !told(n)).collect();
     if !left.is_empty() {
         let lines: Vec<String> = left.iter().filter_map(|n| could_be(n)).collect();
         let fix = if lines.is_empty() { "name it in texture(mats={...}) too, or say what it is with material(name, ..)".to_string() } else { format!("in texture(mats={{..}}): {}", lines.join(", ")) };

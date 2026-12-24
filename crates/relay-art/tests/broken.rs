@@ -48,7 +48,7 @@ impl Made {
         pose.iter().for_each(|(j, by)| (0..3).for_each(|k| end[*j].t[k] += by[k]));
         // The back of a plate, all here lie before a leg, is its inner side.
         let back = |t: &[u32; 3]| { let [a, b, c] = t.map(|v| self.at[v as usize]); (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 1e-9 };
-        let plate = self.mat.iter().zip(&self.tris).map(|(m, t)| if mats[*m as usize] != "Plate" { 0 } else if back(t) { u32::MAX } else { 1 }).collect();
+        let plate = self.mat.iter().zip(&self.tris).map(|(m, t)| if !mats[*m as usize].starts_with("Plate") { 0 } else if back(t) { u32::MAX } else { 1 }).collect();
         let mut mesh = Mesh::from_triangles(self.at, &self.tris);
         mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(self.mat.clone())));
         mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(self.mat)));
@@ -111,6 +111,35 @@ fn a_thigh_that_bulges_through_a_plate_is_seen() {
     assert!(still.is_empty(), "{still:?}");
     let t = of(&moving, "shows");
     assert!(t.severity == Severity::Error && t.message.starts_with("Skin shows through Plate"), "{t:?}");
+}
+
+/// The same place as two plates: told of, and no error.
+#[test]
+fn a_plate_that_goes_into_another_is_no_hole_in_it() {
+    let mut m = body();
+    m.block([0.07, -0.07, 0.64], [0.13, -0.066, 0.72], 6, 2, 0, &one(2));
+    m.block([0.03, -0.085, 0.6], [0.17, -0.075, 0.76], 10, 1, 0, &one(1));
+    let (_, moving) = told(&m.figure(&["Skin", "Plate", "Plate2"], &[(2, [0., -0.02, 0.])]));
+    let t = of(&moving, "shows");
+    assert!(t.severity == Severity::Warning && t.message.starts_with("Plate2 shows through Plate"), "{t:?}");
+}
+
+/// A tuft two millimetres wide is ten times that where its root spreads, and as long as it was; one held at both ends is torn out.
+#[test]
+fn a_tuft_is_as_long_as_all_of_it() {
+    // Which of its points hang on the shin, the others on the thigh; and where the shin goes.
+    let fur = |tip: &dyn Fn(V3) -> bool, by: V3| {
+        let mut m = body();
+        for i in 0..5 { for j in 0..6 {
+            let (x, z) = (0.05 + 0.02 * i as f32, 0.5 + 0.06 * j as f32);
+            m.block([x, -0.075, z], [x + 0.002, -0.07, z + 0.05], 1, 1, 0, &|p| vec![(if tip([p[0] - x, p[1], p[2] - z]) { 3 } else { 2 }, 1.)]);
+        } }
+        told(&m.figure(&["Skin", "Fur"], &[(3, by)])).1
+    };
+    let spread = fur(&|p| p[0] > 0.001, [0.018, 0., 0.]);
+    assert!(spread.iter().all(|f| !f.message.starts_with("Fur")), "{spread:?}");
+    let torn = fur(&|p| p[2] > 0.02, [0.5, -0.1, 0.]);
+    assert!(torn.iter().any(|f| f.check == "torn" && f.severity == Severity::Error && f.message.starts_with("Fur is drawn out")), "{torn:?}");
 }
 
 #[test]

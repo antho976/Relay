@@ -536,7 +536,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);
     }
     if let Some(maps) = &f.maps {
-        out.extend(crate::tex::check::check(maps, rules, false, &built.stuffs));
+        out.extend(crate::tex::check::check(maps, rules, false, &|n| built.stuffs.iter().any(|t| t.name == n)));
     }
     let ok = !out.iter().any(|f| f.severity == Severity::Error);
     crate::accept::sort(&mut out);

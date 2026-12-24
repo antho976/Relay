@@ -172,8 +172,9 @@ fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<
         }
         let made = make()?;
         // As it is read back, to the last digit, or a recipe's bytes would tell whether its cloth fell just now.
+        // What is kept by its reach was read back already, and is one cloth and not two.
         let b = write(&made);
-        let made = read(&b).map_or(made, Arc::new);
+        let made = if Arc::strong_count(&made) > 1 { made } else { read(&b).map_or(made, Arc::new) };
         if let Some(p) = file {
             if crate::service::write_atomic(&p, &b).is_ok() { crate::cache::wrote(p.parent().and_then(|d| d.parent()).unwrap_or(&p), b.len() as u64) }
         }
