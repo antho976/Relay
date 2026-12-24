@@ -61,9 +61,10 @@ fn stuff<'v>(v: Value<'v>, own: Option<Rgb>, seed: u32, heap: Heap<'v>, what: &s
 pub fn covers(builder: &mut GlobalsBuilder) {
     /// What lies on a cover's rock by a rule: how it faces, how high it is, in what share of places.
     fn over<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<OverValue> {
-        let b = bind("tex.over", &["like", "up", "height", "share", "patch", "ragged", "low", "metres", "color", "seed", "bed", "path"], 1, &args.items, &kwargs)?;
+        let b = bind("tex.over", &["like", "up", "height", "share", "patch", "ragged", "low", "metres", "color", "seed", "bed", "path", "dry"], 1, &args.items, &kwargs)?;
         let own = b.get("color").map(|v| color(v, heap, "tex.over() `color`")).transpose()?;
         let (l, word) = stuff(b.get("like").expect("required"), own, b.uint("seed", 1, 0)?, heap, "tex.over()")?;
+        let dry = share(&b, "dry", cover::dries(&word))?;
         let two = |n: &str| b.get(n).map(|v| vecn::<2>(v, heap, &b.what(n))).transpose();
         let up = two("up")?.unwrap_or([0.55, 0.8]);
         if up.iter().any(|x| !(-1.2..=1.2).contains(x)) || up[0] == up[1] {
@@ -71,7 +72,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         }
         let height = two("height")?;
         if height.is_some_and(|h| h[0] == h[1]) { anyhow::bail!("tex.over() `height` is (none, all) in metres: (40, 60) lies high up, (3, 1) low down") }
-        Ok(OverValue(Stuffed { layers: l, word, coat: Coat { height, share: share(&b, "share", 1.)?, patch: above(&b, "patch", 7.)?, ragged: share(&b, "ragged", 0.5)?, low: share(&b, "low", 0.)?, bed: share(&b, "bed", 0.)?, path: share(&b, "path", 0.)?, ..coat(above(&b, "metres", 2.2)?, up) } }))
+        Ok(OverValue(Stuffed { layers: l, word, coat: Coat { height, share: share(&b, "share", 1.)?, patch: above(&b, "patch", 7.)?, ragged: share(&b, "ragged", 0.5)?, low: share(&b, "low", 0.)?, bed: share(&b, "bed", 0.)?, path: share(&b, "path", 0.)?, dry, ..coat(above(&b, "metres", 2.2)?, up) } }))
     }
 
     /// How water looks: a stream, a sea, a fall. What the materials of world.water(), world.falls() and world.terraces() are.
@@ -103,7 +104,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
 
     /// A material laid on by how a surface faces, in the world's metres: for cliffs, land and ruins.
     fn cover<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
-        let b = bind("tex.cover", &["name", "like", "over", "color", "metres", "bands", "band", "streaks", "stain", "uneven", "wear", "dirt", "wet", "green", "along", "seed", "size"], 2, &args.items, &kwargs)?;
+        let b = bind("tex.cover", &["name", "like", "over", "color", "metres", "bands", "band", "streaks", "stain", "uneven", "wear", "dirt", "wet", "green", "dry", "along", "seed", "size"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let name = b.string("name", "")?;
         if name.is_empty() { anyhow::bail!("tex.cover() needs the name a part's `mat` has") }
@@ -112,6 +113,9 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         let like = b.get("like").expect("required");
         let ready = like.unpack_str().and_then(cover::ready);
         let what = "tex.cover() `like`";
+        // Said, it is as much for all that grows on it.
+        let dry = b.get("dry").map(|_| share(&b, "dry", 0.)).transpose()?;
+        let dry = |word: &str| { let own = cover::dries(word); dry.map_or(own, |d| if own > 0. { d } else { 0. }) };
         if let Some(n) = like.unpack_str().filter(|n| ready.is_none() && !cover::known(n)) {
             let all: Vec<&str> = cover::KINDS.iter().chain(&crate::tex::nature::NAMES).copied().collect();
             match nearest(n, &all) {
@@ -123,8 +127,8 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         let green = b.get("green").map(|_| share(&b, "green", 0.)).transpose()?;
         let [bands, band, streaks, uneven, wear, dirt] = ready.as_ref().map_or([0., 6., 0.3, 0.5, 0.4, 0.6], |r| r.by);
         let mut stuffs = vec![match &ready {
-            Some(r) => Stuffed { layers: stuff(heap.alloc(r.base.0), own.or(r.base.1.map(hex)), seed, heap, what)?.0, word: r.base.0.into(), coat: coat(above(&b, "metres", r.base.2)?, [0., 1.]) },
-            None => { let (l, word) = stuff(like, own, seed, heap, what)?; Stuffed { layers: l, word, coat: coat(above(&b, "metres", 3.)?, [0., 1.]) } }
+            Some(r) => Stuffed { layers: stuff(heap.alloc(r.base.0), own.or(r.base.1.map(hex)), seed, heap, what)?.0, word: r.base.0.into(), coat: Coat { dry: dry(r.base.0), ..coat(above(&b, "metres", r.base.2)?, [0., 1.]) } },
+            None => { let (l, word) = stuff(like, own, seed, heap, what)?; Stuffed { layers: l, coat: Coat { dry: dry(&word), ..coat(above(&b, "metres", 3.)?, [0., 1.]) }, word } }
         }];
         match (b.get("over"), &ready) {
             (Some(v), _) => {
@@ -140,7 +144,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
                 let grows = matches!(o.of, "turf" | "moss");
                 let k = if grows { green.map_or(1., |g| g * 2.) } else { 1. };
                 if k <= 0. { continue }
-                stuffs.push(Stuffed { layers: stuff(heap.alloc(o.of), o.color.map(hex), seed + 1, heap, what)?.0, word: o.of.into(), coat: Coat { share: (o.share * k).min(1.), patch: o.patch, low: (o.low * k).min(1.), bed: o.bed, path: o.path, ..coat(o.metres, o.up) } });
+                stuffs.push(Stuffed { layers: stuff(heap.alloc(o.of), o.color.map(hex), seed + 1, heap, what)?.0, word: o.of.into(), coat: Coat { share: (o.share * k).min(1.), patch: o.patch, low: (o.low * k).min(1.), bed: o.bed, path: o.path, dry: dry(o.of), ..coat(o.metres, o.up) } });
             },
             _ => {}
         }
