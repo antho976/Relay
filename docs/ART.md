@@ -402,6 +402,14 @@ f.cord("Gold", SEAMS, wide=.004)
   surface is cut along the lines where that number is what the edge needs (its foot, its crown, where it meets the panel), so an edge is as smooth
   as the outline and there is nothing to line up. It is raised over whatever is worn there, spans hollows by `stiff`, and bends with the body, which
   a plate does not. Each lies on what was put on before it. `on="Helm"` lays one on a solid that a bone holds instead of on the body.
+- **Suits of two tones** (`star_suit.rs`, `tex.suit(f)`). A pattern is closed curves through places of the body, so it lies the same on any `human()`; the
+  body's are drawn as their left half and mirrored, a limb's are drawn on the left and mirrored. Which side of the nearest curve a place is says its
+  tone, and how far off it where a rib, a stud or a stitch goes, so one garment carries the whole pattern over its seams with no shell a patch.
+  Arms go by their own curves: hanging, an arm is nearer to the side than to its own cut. A place past a thorn's point is as near to both of its
+  sides; the one it lies more squarely beside decides (`tex/way.rs`).
+- **Hats** (`forge/hat.rs`, `f.hat(..)`). Every kind is a profile taken round a ring measured on the head: its brow, its width and depth, how far back it goes. The
+  ring is as wide as the head there wants, so a hat sits on a child and on a giant. A circlet lies on the skin itself. What goes on it, a crest, tassels,
+  is a kit put at its front or sides by the same measure. It is held by the head's bone.
 
 ## Armour and ornament
 
@@ -463,6 +471,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   them. A face that lies on `b` in less than half of itself is a lath across others: it gets one in the middle of each place where they
   meet, or two from corner to corner where there is room. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
   If the two do not touch, the error says how far apart they are.
+- **Blades in the round** (`horned.rs`: `forge.blade`, `forge.ornament`, `forge.wing`). An outline laid along a spine that may turn, bend and lift; across it a
+  section with an edge, a bevel and a ridge, tapering to the point. A cluster is blades by their place round a stone in its setting, a wing is
+  rows of feathers with a quill and split vanes, each a little over the next. They stand up out of what they are put on (`at=`, `sink=`).
+- **Hung things** (`charm.rs`: `forge.tassel`, `forge.medallion`) hang plumb from the belt as a scabbard does, or sit at the side of a hat.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by.
@@ -856,9 +868,10 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
 - **The ragdoll** as the mesh's Physics Asset (`art_body.py`): the manifest's bodies on its bones instead of the capsules the engine
   guesses, their masses, a joint each with its own axes, and what passes through what. Unreal's limits are the same to both sides, so a
   knee's -3 to 145 degrees is 74 to either side of a middle that is turned into the parent's frame. A body or joint a person changes stays until the
-  figure's own changes there; `all: true` puts the figure's back. **Measured** on a man in boots, 18 bodies and 60.2 kg, dropped 15 times: he
-  lies still after at most 10 s, his knees bend back and not forward, and no joint rests more than 2.3 degrees past its limit. In the blow a hand or
-  foot goes up to 18 past it for some frames: the engine's solver gives. Its joints have no friction, so he falls limper than
+  figure's own changes there; `all: true` puts the figure's back. **Measured** on a man in boots, 18 bodies and 60.2 kg, dropped 18 times on
+  his feet, sides, back, face and head: he lies still at the end, his knees bend back and not forward, no hand or foot is thrown about, and no
+  joint rests more than 0.7 degrees past its limit (2.1 in some 300 other falls). In the blow one goes up to 10 past it for some frames: the engine's
+  solver gives. For that a body is made three times as hard to turn as its weight makes it, unless a person gave it a scale of its own. Its joints have no friction, so he falls limper than
   `c.ragdoll` does, and may end sitting. No muscles, no `fade`, no `back`: those are in the clip.
 - **Land** as a Landscape in the open level (`art_land.py`), when `landscape` is true or names a material: heights and the four masks
   value for value, scale, place, and a layer each in `M_ArtLand`, plain colours to see them by. It goes into the lowest edit layer. What a person
@@ -1285,6 +1298,9 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   j = cloth.wear("jacket", on=f, lapels=True)                    # lapels fold back from an open front
   f.add(j, "Wool"); f.add(j.zip(), "Brass")                      # a zip: open down an open front, done up on a closed one
   ```
+- **Straps** (`f.strap(..)`; `cloth/row.rs`, `forge/join.rs`). A flat strip is drawn tight round all that is worn there, the hull of it, and a strap is made
+  along its middle in the round: its buckle with a tongue through a hole, the free end through a keeper, eyelets, stitches. A place on a limb goes
+  round it, both sides at once when no side is named; a list of places goes from one to the next and is riveted at its ends. It takes the weights of the strip.
 - **Pieces drawn by hand.** `pieces={"front": outline, "back": outline, "sleeve": .., "hood": ..}` gives
   pieces their shape: outlines in metres as each lies flat, up the body or down the arm. Each piece the
   garment is cut into takes the shape of its drawing, row by row up it: its width there and its whole

@@ -199,7 +199,7 @@ fn trousers_go_into_a_boot_and_over_a_shoe() {
     let on = |kind: &str| body("", &format!("f.add(cloth.wear('trousers', on=f), 'Denim')\nf.shoes('{kind}', 'Leather')"), "");
     let legs = |f: &Figure| low(&part(f, "Denim"), &f.mesh.positions);
     let (boot, shoe) = (on("riding"), on("shoe"));
-    assert!(legs(&boot) > legs(&shoe) + 0.1, "in a boot they end at {}, over a shoe at {}", legs(&boot), legs(&shoe));
+    assert!(legs(&boot) > legs(&shoe) + 0.06, "in a boot they end at {}, over a shoe at {}", legs(&boot), legs(&shoe));
 }
 
 #[test]

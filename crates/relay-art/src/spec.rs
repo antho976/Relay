@@ -231,6 +231,9 @@ f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides t
 f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's own skin with its weights. "upperarm" is
   both sides, "spine" the whole back, "calf:0.75" the first three quarters. For bodies of one skin, not dressed imports.
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
+f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
+  witch beret beanie cap boater, of metal crown circlet. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
+  f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
   a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal, and high-heeled pump bootie dress_boot
   thigh_boot wedge heeled_sandal (narrow straps over the toes and round the ankle, the foot bare; straps=2: over the toes alone;
@@ -323,6 +326,13 @@ f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line
   f.panel("Bodice", "White", ["spine_04@0!", "spine_03:.5@50", "spine_01@52", "pelvis:-.9@0!", "spine_01@-52", "spine_03:.5@-50"],
     trim="Gold", layers=2)
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
+
+tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1, studs=1, fade=0, edge=.0012, trim=, like="rubber", wear=.3, seed)
+  a close suit of two tones: light pieces cut into the dark by flowing lines with thorns, the same on both sides, on any human(); painted and in relief.
+  f.wear("Suit", ["neck_01:.6", "spine", "pelvis", "clavicle", "upperarm", "lowerarm", "thigh", "calf:.92"], out=.0015); f.texture(tex.body(f) | {"Suit": tex.suit(f)}, size=4096)
+  light_on: "usual" (chest back forearms legs) "all", names of these, shoulders knees shins thighs hips, or closed lines f.line([..]) of your own
+  ribs= studs= beside the cut, 0 to 2   fade=.05: metres over which the light goes out before hand and foot   trim: a metal cord in the cut
+  like: rubber knit leather scales metal
 
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
@@ -645,8 +655,12 @@ cloth.skirt(h=.45, on=f)              pleated, from the waist under a band; alon
 cloth.frill(along, h=.05, on=f)       a ruffle on a line of the body: "neck" "wrist" "waist" "thigh:.4" (one on each side), or places ["neck_01@0", "spine_01@0"]
 garment.frill("cuff", h=.05)          the same on an edge of a cloth.wear or cloth.skirt: neck cuff hem waist front
 cloth.puff(on=f, to="upperarm:.62")   a puffed sleeve from the armhole to there, gathered at both ends; bulge= how far it stands off, m
-cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next
+cloth.drape(along, h=.8, on=f, tiers=3)   light cloth hung from a line, its hems cut in points, one tier over the next; to see
+    through it: material("Veil", like="veil", sheer=.55) and leave Veil out of texture()
 cloth.band(along, h=.03, on=f)        a flat strip: a waistband, a strap across the chest ["clavicle_l:.5@0", "spine_03@0", "spine_01@-80"]
+f.strap(along, mat, w=.028, metal="Metal", thread="Thread", buckle=True, turn=, thick=, sewn=True)   a strap drawn tight over all that is worn there, with its
+    buckle, holes, keeper, free end and stitches: "thigh:.3" (both legs) "upperarm_l:.5" "neck" "waist", or places it goes through. turn: degrees from
+    the front to its outer side the buckle is. buckle=False: a choker (along "throat"), a garter. On it: f.add(forge.pouch(), at="thigh_l:.3@90")
 All take:
   folds   gathered knife box inverted accordion flounce (flat at its seam, wavy at its hem) draped flat
   full=2  cloth to its line's length   wide=  one fold, m   sewn=  how far down pleats are stitched shut   uneven=0..1
