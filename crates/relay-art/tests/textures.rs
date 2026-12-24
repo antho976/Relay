@@ -288,7 +288,7 @@ fn what_is_wrong_is_said() {
         ("tex.stamp((0, 0, 0), .1, 'sheild')", "did you mean \"shield\""),
         ("1 - tex.edge()", "field"),
         ("tex.like('stone', kind='granit')", "granite"),
-        ("tex.like('steel', kind='oak')", "stone and wood"),
+        ("tex.like('gold', kind='oak')", "stone and wood"), ("tex.like('steel', kind='oak')", "blued"),
         ("tex.noise('fbm', .1, rough=2)", ".75 stone"),
         ("Asset('SM_A').texture(mats={'A': 'steel'}, size=1000)", "512 or 1024"),
     ] {

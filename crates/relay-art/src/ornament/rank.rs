@@ -46,6 +46,47 @@ pub fn field(kind: &str, at: P, w: f32, h: f32) -> Vec<P> {
     }).collect()
 }
 
+/// The middle of a panel at one height, and how far it is from there to its edge.
+fn row(panel: &Panel, y: f32) -> (f32, f32) {
+    (0..=64).map(|i| panel.lo[0] + (panel.hi[0] - panel.lo[0]) * i as f32 / 64.).map(|x| (x, panel.deep([x, y]))).fold((panel.mid(), 0.), |m, x| if x.1 > m.1 + 1e-6 { x } else { m })
+}
+
+/// Whether it is long and draws in to one end, as a blade does and what it is kept in: whether its broad end is the lower one.
+fn tapers(panel: &Panel) -> Option<bool> {
+    let size = sub(panel.hi, panel.lo);
+    if size[1] < size[0] * 7. { return None }
+    let wide = |k: f32| row(panel, panel.lo[1] + size[1] * k).1;
+    let (a, b) = (wide(0.12), wide(0.86));
+    if a > b * 1.12 { Some(true) } else if b > a * 1.12 { Some(false) } else { None }
+}
+
+/// The field of such a panel: from close by its broad end over `share` of its length, `gap` in from its edges, run out to a point.
+/// Counter-clockwise, and where its point is and how wide it was.
+pub fn blade(panel: &Panel, gap: f32, share: f32) -> Option<(Vec<P>, P, f32)> {
+    let low = tapers(panel)?;
+    let size = sub(panel.hi, panel.lo);
+    let at = |d: f32| if low { panel.lo[1] + d } else { panel.hi[1] - d };
+    let (from, to) = (size[0] * 0.42, size[1] * share);
+    // Its point is some widths long.
+    let tip = (size[0] * 2.6).min((to - from) * 0.4);
+    const N: usize = 140;
+    let sides: Vec<(P, f32)> = (0..=N).map(|i| {
+        let d = from + (to - from) * i as f32 / N as f32;
+        let (x, wide) = row(panel, at(d.max(size[0] * 0.62)));
+        let u = ((d - (to - tip)) / tip).max(0.);
+        // Drawn in, swung out once more and then to its point; its corners by the guard taken off.
+        let k = (1. - u).max(0.).powf(0.75) * (1. - 0.30 * (u * std::f32::consts::PI * 2.).sin().max(0.) + 0.26 * (u * std::f32::consts::PI * 2.).sin().min(0.).abs());
+        let c = size[0] * 0.10;
+        let off = { let x = (1. - (d - from) / c).max(0.); c * (1. - (1. - x * x).max(0.).sqrt()) };
+        ([x, at(d)], ((wide - gap) * k - off).max(0.))
+    }).collect();
+    let most = sides.iter().map(|s| s.1).fold(0., f32::max);
+    if most < gap * 0.6 { return None }
+    let mut l: Vec<P> = sides.iter().map(|(p, k)| [p[0] + k, p[1]]).chain(sides.iter().rev().skip(1).map(|(p, k)| [p[0] - k, p[1]])).collect();
+    if !low { l.reverse() }
+    Some((l, sides[N].0, most))
+}
+
 /// What a panel gets that is `share` of the greatest one of its stuff, and as deep as `room` of the deepest.
 pub fn of(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
     let Some(f) = d.family.as_deref().and_then(family) else { return d.clone() };
@@ -58,6 +99,16 @@ pub fn of(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
     let own = !d.border.is_empty() && d.border != ["line"];
     let banded = |b: &str| if own { d.border.clone() } else { vec!["line".to_string(), b.into(), "line".into()] };
     let rim = |border: &[String]| o.gap as f32 + border.iter().map(|b| if b == "line" { line } else { wide } + (line * 0.65).max(1e-4)).sum::<f32>();
+    if !own && tapers(panel).is_some() && deep > line * 5. {
+        // A blade has its work by the guard, and is plain steel from there on.
+        o.border = Vec::new();
+        o.field = Some(("blade".into(), f64::from((deep * 0.24).max(line * 2.5)), 0.36));
+        o.fill = Some(f.fill.into());
+        o.centre = Some(f.centre.into());
+        o.size = f64::from(deep * 1.5).max(o.line * 8.);
+        o.family = None;
+        return o;
+    }
     let great = share > 0.45 && room > 0.55;
     if great && deep > wide * 2.4 {
         o.border = banded(f.band);
@@ -110,6 +161,21 @@ mod tests {
         let drawn = super::super::draw(&a, &chest, 0.0005);
         let bare = (0..200).filter(|i| drawn.off([0.13, -0.15 + *i as f32 * 0.0015]) > 0.004).count();
         assert!(bare > 100, "{bare} of 200 places beside the field are plain");
+    }
+
+    #[test]
+    fn a_blade_has_its_work_by_the_guard() {
+        let d = Design { family: Some("lily".into()), fill: None, centre: None, line: 0.0007, ..Default::default() };
+        // 45 mm by the guard, 28 before its point; and the same upside down.
+        for up in [1f32, -1.] {
+            let l: Vec<P> = [[0.0225, 0.], [0.014, 0.78], [0., 0.85], [-0.014, 0.78], [-0.0225, 0.]].map(|p| [p[0], p[1] * up]).to_vec();
+            let p = Panel::outline(&[l]).unwrap();
+            let o = of(&d, &p, 1., 1.);
+            assert!(o.field.as_ref().is_some_and(|f| f.0 == "blade") && o.border.is_empty(), "{o:?}");
+            let drawn = super::super::draw(&o, &p, 0.0003);
+            let inked = |a: f32, b: f32| { let n = 4000; (0..n).filter(|i| { let (x, y) = ((i % 40) as f32 / 39. * 0.03 - 0.015, a + (b - a) * (i / 40) as f32 / 99.); drawn.off([x, y * up]) < 0. }).count() as f32 / n as f32 };
+            assert!(inked(0.03, 0.22) > 0.12 && inked(0.36, 0.8) == 0., "{} of it by the guard and {} above", inked(0.03, 0.22), inked(0.36, 0.8));
+        }
     }
 
     #[test]

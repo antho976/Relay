@@ -523,6 +523,9 @@ pub struct AssetRecipe {
     /// Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
     #[serde(skip)]
     pub scenic: bool,
+    /// Where it is handled, 0 to 1: in its materials once it is done.
+    #[serde(skip)]
+    pub used: Vec<crate::tex::field::Field>,
     pub span: Span,
 }
 

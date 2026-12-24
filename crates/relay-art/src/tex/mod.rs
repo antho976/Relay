@@ -80,14 +80,19 @@ impl Layer {
         [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow), self.alpha.as_ref()].into_iter().flatten()
     }
 
+    fn fields_mut(&mut self) -> impl Iterator<Item = &mut Field> {
+        let of = [&mut self.color, &mut self.glow].into_iter().filter_map(|p| match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None });
+        [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of)
+    }
+
     /// Painted whole, with no tile to draw its finest part.
     pub fn whole(&mut self) {
         self.grain = None;
-        let of = [&mut self.color, &mut self.glow].into_iter().filter_map(|p| match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None });
-        for f in [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of) {
-            f.patterns(&mut |p| p.fine = false);
-        }
+        self.fields_mut().for_each(|f| f.patterns(&mut |p| p.fine = false));
     }
+
+    /// Rubbed where `by` says, as its stuff is ([`Field::used`]).
+    pub fn used(&mut self, by: &Field) { self.fields_mut().for_each(|f| f.used(by)) }
 }
 
 fn nought(x: &f64) -> bool {

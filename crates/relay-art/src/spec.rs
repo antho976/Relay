@@ -7,7 +7,8 @@ a = Asset("SM_Name")                     # one mesh in the game; name starts SM_
 a.box(size, at=(0,0,0), mat="BlackSteel", bev=.0015, seg=2, rot=(0,0,0), grain="x")
 a.span(corner_a, corner_b, mat, bev=.0015)          # a box between two corners
 a.sheet(outer, holes, t, mat, at, rot, bev=.0015, seg=2)  # 2D outline (+holes) in XY, t thick up from z=0
-a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False)  # (r, z) points turned round Z
+a.lathe(prof, mat, at, rot, seg=40, rim=(), uv="box"|"wrap", inside=False, sharp=40)  # (r, z) points turned round Z
+  # points where it turns by less than sharp degrees are drawn as a curve, sharper ones stay corners; sharp=0 keeps every point
 a.tube(pts, r, mat, seg=12, bend=0, at, rot, cap=True, closed=False)  # bar through 3D points; r a number or lambda t: ...
 a.loft(loops, mat, cap=(True, True), wear=(), at, rot, m=xf(...))     # skin between equal-length 3D loops
 a.bolt(at, rot=(0,0,0), r=.004, mat="Steel")
@@ -108,7 +109,7 @@ your own coats do with tex.mark("low").
 Triangles: done(tris=N) for all that is sculpted, .fewer(tris=N) on one solid. Left out: about 40,000, more for what is larger
 than a man, fewer when its shape needs no more. In the hand or in a close shot 40,000 to 60,000; in a room 10,000 to 20,000;
 from afar 2,000, or lods=[.4, .1]. With Unreal's Nanite do not save: tris=200000, no lods.
-Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse`, `untouched` and `unbaked`.
+Round things that are not sculpted: seg=48 to 96 in close view, 24 in a room. The build says `coarse` (its sides show at the size its pictures are made for), `untouched` and `unbaked`.
 Worked examples (block, altar, candles, sword, bench, iron door, pot): crates/relay-art/recipes/sculpt.star."#;
 
 /// Strands.
@@ -326,6 +327,7 @@ Each lies on what was put on before it: after wear(), before what hangs over it.
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
+  A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
   family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron "#hex"
   how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
     inlaid (flush) pierced (through: the material is a mask)
@@ -461,13 +463,15 @@ tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, ro
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
-  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick lies in level rows round
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; steel blued|browned|parkerized, a thin dark skin that rubs through to bright steel; weave plain|twill|denim|knit. brick lies in level rows round
   corners, towers and domes, 7.5 cm a row (scale=.5 on something small).
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
   old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
   anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
   iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: keep their masks small and broken
   up, a wide soft one buries the grain. seed= for each of several alike.
+a.used(at, r=.04, much=1)   where it is handled, before .done(): a point, or points of a line (a grip, a rail, a step, where a strap rubs).
+  Every material there wears first, as its stuff does: blueing and paint to the metal, wood dark and smooth. Kits of forge say so themselves.
 tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
 A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2618", lips, brows, blush=.5, stubble=0,
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and

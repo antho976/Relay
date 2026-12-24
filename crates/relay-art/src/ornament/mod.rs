@@ -45,7 +45,8 @@ pub struct Design {
     /// Of [`rank::FAMILIES`]: each panel gets what its size calls for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub family: Option<String>,
-    /// Its fill and its middle are kept in a field of this shape, so wide and high from its middle, and the rest is plain.
+    /// Its fill and its middle are kept in a field of this shape, so wide and high from its middle, and the rest is plain. A "blade"'s is
+    /// so far in from its edges, and goes over so much of its length.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<(String, f64, f64)>,
     /// A band down the middle of it, and how wide.
@@ -94,7 +95,10 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
         heart = [panel.mid(), panel.lo[1] + size[1] * d.high.min(1.) as f32];
     }
     let room = (if d.high >= 0. { panel.deep(heart) } else { deep }) - rim;
+    // A blade's field is by its guard, and what stands in the middle of others stands on the point of that.
+    let blade = d.field.as_ref().filter(|f| f.0 == "blade").and_then(|f| rank::blade(panel, f.1 as f32, f.2 as f32));
     let round = match &d.centre {
+        Some(_) if blade.is_some() => 0.,
         Some(_) if room > half * 6. => if d.round > 0. { (d.round as f32).min(room) } else if d.fill.is_some() { (room * 0.42).max(half * 12.).min(room) } else { room * 0.9 },
         _ => 0.,
     };
@@ -120,8 +124,14 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
         }
     }
     // ---- what it is all kept in
+    let crown = blade.as_ref().zip(d.centre.as_ref()).map(|((_, tip, wide), kind)| {
+        let r = wide * 0.62;
+        let c = [tip[0], tip[1] + r * 1.2 * if tip[1] > (panel.lo[1] + panel.hi[1]) / 2. { -1. } else { 1. }];
+        strokes.extend(motif::round(kind, c, r, half));
+        (c, r * 1.14)
+    });
     let kept = d.field.as_ref().and_then(|(kind, w, h)| {
-        let l = rank::field(kind, heart, *w as f32, *h as f32);
+        let l = if kind == "blade" { blade.as_ref()?.0.clone() } else { rank::field(kind, heart, *w as f32, *h as f32) };
         let p = Panel::outline(std::slice::from_ref(&l))?;
         let mut shut = l;
         shut.push(shut[0]);
@@ -138,6 +148,7 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
         let mut v = -reach;
         if full { v = v.max(deep - first) } else if bands { v = v.max((deep - first).min(last - deep)) }
         if let Some(s) = spine { v = v.max((s - (p[0] - panel.mid()).abs()).min(deep - last)) }
+        if let Some((c, r)) = crown { v = v.max(r - len(sub(p, c))) }
         if let Some(k) = &kept { v = v.max(k.deep(p)) } else if round > 0. { v = v.max(round - len(sub(p, heart))) }
         *g = v.clamp(-reach, reach);
     });

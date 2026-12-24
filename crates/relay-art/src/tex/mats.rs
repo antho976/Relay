@@ -53,7 +53,7 @@ pub const NAMES: [&str; 54] = [
 ];
 
 /// What `kind=` may be, by material.
-pub const KINDS: [(&str, &[&str]); 5] = [("bark", &["oak", "birch", "pine", "palm", "dead"]), ("leaf", &["summer", "spring", "autumn", "dry", "needle", "willow"]), ("land", &["temperate", "alpine", "desert", "coast", "volcanic"]), ("stone", &["limestone", "sandstone", "granite", "marble", "slate", "concrete"]), ("wood", &["oak", "pine", "walnut", "ash", "mahogany", "weathered"])];
+pub const KINDS: [(&str, &[&str]); 6] = [("steel", &["bright", "blued", "browned", "parkerized"]), ("bark", &["oak", "birch", "pine", "palm", "dead"]), ("leaf", &["summer", "spring", "autumn", "dry", "needle", "willow"]), ("land", &["temperate", "alpine", "desert", "coast", "volcanic"]), ("stone", &["limestone", "sandstone", "granite", "marble", "slate", "concrete"]), ("wood", &["oak", "pine", "walnut", "ash", "mahogany", "weathered"])];
 
 pub fn hex(c: &str) -> Option<Rgb> {
     let c = c.strip_prefix('#')?;
@@ -148,6 +148,9 @@ impl Of<'_> {
         let touched = self.cloud(0.10, 0.52, 0.2, 73).step(0.34, 0.62) * 0.5 + Field::Num(0.55);
         (edge * touched + (self.cloud(patch, 0.70, 0.3, 71) + Field::Num(-0.5)) * 1.2).step(0.74 - 0.52 * w, 1.30 - 0.52 * w) * (w * 3.).min(1.)
     }
+
+    /// Where it is held, and what is on hands gets into it.
+    fn held(&self) -> Field { (Field::mark("use") + (self.cloud(0.03, 0.64, 0.3, 74) + Field::Num(-0.5)) * 0.7).step(0.12, 0.8) }
 
     /// Where nothing rubs and no rain falls: corners, shade, pits and tool marks, 0 to 1.
     fn hidden(&self, reach: f64) -> Field {
@@ -553,7 +556,9 @@ fn wood(o: &Of) -> Vec<Layer> {
     // Where it broke it is as it was inside: pale, dry and all fibres.
     v.push(o.on("weathered", Layer { color: Some(Paint::Ramp(o.hair(0.0024, 30., 0.7, 0.05, 71), vec![shade(c, 0.7, 0.), shade(c, 1.35, 0.05), shade(c, 1.7, 0.1)])), rough: Some(Field::Num(0.88)), mask: Some(Field::mark("broken") * 0.9), ..Default::default() }));
     // Rubbed pale and round at the edges, polished by hands on the flats.
-    v.push(Layer { color: one(to(shade(c, 1.28, 0.08), h("#b79c74"), 0.15)), rough: Some(Field::Num(r - 0.12)), mask: Some(o.worn(0.006, 0.018) * 0.6), ..Default::default() });
+    v.push(Layer { color: one(to(shade(c, 1.28, 0.08), h("#b79c74"), 0.15)), rough: Some(Field::Num(r - 0.12)), mask: Some(o.worn(0.006, 0.018) * 0.6 * (Field::Num(1.) - o.held())), ..Default::default() });
+    // Where hands take it, it is dark of them, and smooth.
+    v.push(Layer { color: one([0.60, 0.50, 0.42]), rough: Some(Field::Num((r - 0.24).max(0.22))), mask: Some(o.held() * (0.35 + 0.5 * wear).min(0.8)), multiply: true, ..Default::default() });
     v.push(dull_in((r - 0.2).max(0.25), o.patches(0.12, 0.28 * wear, 59) * 0.6));
     v.push(Layer { color: one([0.32, 0.26, 0.21]), height: Some(Field::Num(-1.6e-4)), mask: Some(o.scratches(0.05, 0.0006, 0.35 * wear, 65) * 0.55), multiply: true, ..Default::default() });
     // Spilt, wet and dried again.
@@ -580,6 +585,21 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
     let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
     let mut layers = match name {
         "flesh" | "fang" | "horn" | "eyeball" => crate::rig::graft::paint::coats(name, l.color, l.rough, dirt, l.seed)?,
+        "steel" if kind_of(&o, "steel").is_some_and(|k| k != "bright") => {
+            // A skin no thicker than a breath, made on the steel to keep it from rust: it goes where it is rubbed and where it is scratched.
+            let (skin, rough) = match kind_of(&o, "steel") { Some("browned") => ("#33211a", 0.38), Some("parkerized") => ("#3d403c", 0.62), _ => ("#171a21", 0.24) };
+            let c = own(skin);
+            let mut v = metal(&o, "brushed", h("#b7b9bb"), 0.3, h("#4a4642"), 0.);
+            let r = o.rough(rough);
+            let bare = (o.worn(0.0045, 0.016) + o.held() * (0.55 * wear)).most(1.);
+            // Thin before it is gone: brown or grey at the rim of what is bare.
+            v.insert(if l.heat > 0. { 4 } else { 3 }, Layer {
+                color: Some(Paint::Ramp(sum(vec![(o.cloud(0.09, 0.62, 0.3, 75), 0.8), (o.cloud(0.006, 0.7, 0., 76), 0.3)]) + bare.clone() * 0.6, vec![shade(c, 0.75, 0.), c, shade(c, 1.25, 0.), to(shade(c, 1.9, 0.2), h("#8a7f74"), 0.25)])),
+                rough: Some(between(o.cloud(0.05, 0.6, 0.3, 77), r - 0.05, r + 0.09)), metal: Some(Field::Num(0.9)), mask: Some(bare.step(0.85, 0.3)), ..Default::default()
+            });
+            v.extend(rust(&o, l.rust.unwrap_or(0.12 * age)));
+            v
+        }
         "steel" => { let mut v = metal(&o, "brushed", own("#b7b9bb"), 0.3, h("#4a4642"), 0.); v.extend(rust(&o, l.rust.unwrap_or(0.12 * age))); v }
         // Riveted rings, four through each: the fine tile has them one by one, the picture only how they lie.
         "mail" => {

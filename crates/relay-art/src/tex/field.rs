@@ -232,6 +232,16 @@ impl Field {
         }
     }
 
+    /// The same where hands, feet and straps rub as `by` says, over what the shape itself is marked with.
+    pub fn used(&mut self, by: &Field) {
+        match self {
+            Field::Mark(n) if n == "use" => *self = Field::mark("use").max(by.clone()),
+            Field::Op { of, .. } => of.iter_mut().for_each(|x| x.used(by)),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.used(by),
+            _ => {}
+        }
+    }
+
     /// Every field in it, itself too.
     pub fn each<'a>(&'a self, f: &mut dyn FnMut(&'a Field)) {
         f(self);
