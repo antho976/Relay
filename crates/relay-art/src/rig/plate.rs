@@ -352,6 +352,17 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         return Err(format!("no skin hangs on {}", p.over.join(", ")));
     }
     let tree = Bvh::new(tris);
+    // What goes all the way round a trunk or a neck ends before an arm: skin that goes with a limb its line does not run through
+    // would leave it as that moves.
+    let limb = closed.then(|| {
+        let along: Vec<&str> = p.along.iter().map(|a| a.split([':', '+']).next().unwrap_or(a)).collect();
+        let away: Vec<bool> = f.joints.iter().enumerate().map(|(j, b)| {
+            let n = super::moved::plain(&b.name);
+            on[j].is_none() && ["upperarm", "thigh"].iter().any(|l| n.starts_with(l)) && !along.iter().any(|a| *a == n)
+        }).collect();
+        let main = |h: &super::Hang| h.iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && away[x.0 as usize]);
+        Bvh::new(under.iter().flat_map(|u| u.mesh.tris().filter(|t| t.iter().all(|v| main(&u.skin[*v as usize]))).map(|t| t.map(|v| u.mesh.positions[v as usize]))).collect())
+    }).filter(|t| !t.triangles().is_empty());
     let step = |i: usize, n: usize| i as f32 / (n - 1) as f32;
     let measured = |axis: &Axis| {
         use rayon::prelude::*;
@@ -387,6 +398,17 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                     let x = &mut edges.sides[usize::from(s > 0.)][j];
                     *x = x.min((s.abs() - 5. / ROUND as f32) * half);
                 } else if whole < 0.5 { edges.ends[0][i] = edges.ends[0][i].max(t + clear) } else { edges.ends[1][i] = edges.ends[1][i].min(t - clear) }
+            }
+        }
+        if let Some(limb) = &limb {
+            for (k, r) in raw.iter().enumerate() {
+                let (i, j) = (k % ROUND, k / ROUND);
+                let t = span[0] + (span[1] - span[0]) * step(j, LONG);
+                if t <= from || t > to || (t - from) / (to - from) < 0.35 { continue }
+                let (o, d) = axis.ray(face, (step(i, ROUND) * 2. - 1.) * half, t);
+                // Outermost there.
+                let Some(h) = limb.ray(add(o, mul(d, REACH)), mul(d, -1.), REACH) else { continue };
+                if !r.is_finite() || REACH - h.t > *r { edges.ends[1][i] = edges.ends[1][i].min(t - (span[1] - span[0]) / LONG as f32) }
             }
         }
         let found = raw.iter().filter(|r| r.is_finite()).count();
@@ -724,7 +746,24 @@ fn helmet(p: &PlateRecipe, (kind, plate, open): &(String, String, f64), f: &Figu
 
 fn rivet(name: &str) -> forge::Head { match name { "rose" => forge::Head::Rose, "flat" => forge::Head::Flat, _ => forge::Head::Dome } }
 
+/// How many steps there are from one lame to the next one a strap goes to, and how many lames there may be.
+const SHARES: usize = 512;
+const LAMES: usize = 128;
+
+/// The number of a point that goes with two lames, as leather between them does: `share` of it with the second.
+pub fn between(a: f32, b: f32, share: f32) -> f32 {
+    match (share * SHARES as f32).round() as usize { 0 => a, SHARES => b, s => a + b * LAMES as f32 + (s * LAMES * LAMES) as f32 }
+}
+
 /// What each point of a plate hangs on, by its lame.
 pub fn held(of: &[f32], lames: &[Vec<(u16, f32)>]) -> Vec<Vec<(u16, f32)>> {
-    of.iter().map(|n| lames[(n.round() as usize).clamp(1, lames.len()) - 1].clone()).collect()
+    let one = |n: usize| &lames[n.clamp(1, lames.len()) - 1];
+    of.iter().map(|n| {
+        let n = n.round() as usize;
+        if n < LAMES { return one(n).clone() }
+        let share = (n / (LAMES * LAMES)) as f32 / SHARES as f32;
+        let mut out: Vec<(u16, f32)> = one(n % LAMES).iter().map(|h| (h.0, h.1 * (1. - share))).collect();
+        for h in one(n / LAMES % LAMES) { match out.iter_mut().find(|o| o.0 == h.0) { Some(o) => o.1 += h.1 * share, None => out.push((h.0, h.1 * share)) } }
+        out
+    }).collect()
 }

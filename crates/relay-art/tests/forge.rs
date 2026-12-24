@@ -160,6 +160,70 @@ fn of_part(f: &Figure, name: &str, own: bool) -> Vec<[V3; 3]> {
     f.mesh.tris().enumerate().filter(|(t, _)| (part[*t] == k) == own).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect()
 }
 
+/// The strap from a fauld to a tasset bends between the two as that swings: no row of its leather is drawn out to a web, and its
+/// lames stay under one another and on their straps.
+#[test]
+fn a_tasset_swings_on_its_straps() {
+    let f = worn("f.armor(['faulds', 'tasset', 'cuisse'], 'Steel')\nf.done()\nf.clip('Ease', loop=True).idle(2, stance='relaxed')\nf.clip('Walk', loop=True).walk(1.4)");
+    let (rest, part) = (globals(&f.joints, &f.rest()), f.mesh.u32s("part").unwrap());
+    let strap = f.mats.iter().position(|m| m == "Strap").unwrap() as u32;
+    let mats = f.mesh.u32s("mat").unwrap();
+    let k = f.parts.iter().position(|p| p == "tasset_l").unwrap() as u32;
+    let hide: Vec<[u32; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| part[*t] == k && mats[*t] == strap).map(|x| x.1).collect();
+    assert!(!hide.is_empty());
+    let first = bone(&f, "tasset_01_l");
+    let lames: Vec<usize> = (1..=4).map(|n| bone(&f, &format!("tasset_{n:02}_l"))).collect();
+    let (mut drawn, mut off, mut swung, mut out) = (0f32, 0f32, 0f32, (0f32, String::new()));
+    let on = |v: u32| f.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize;
+    for c in &f.clips { for (i, p) in c.frames.iter().enumerate().step_by(6) {
+        let g = globals(&f.joints, p);
+        let to: Vec<relay_art::rig::math::Trs> = g.iter().zip(&rest).map(|(g, r)| g.then(&relay_art::rig::math::Trs::HERE.from(r))).collect();
+        let at = |v: u32| f.skin[v as usize].iter().filter(|h| h.1 > 0.).fold([0f32; 3], |s, h| add(s, mul(to[h.0 as usize].point(f.mesh.positions[v as usize]), h.1)));
+        for t in &hide { for e in 0..3 {
+            let (a, b) = (t[e], t[(e + 1) % 3]);
+            let was = len(sub(f.mesh.positions[a as usize], f.mesh.positions[b as usize]));
+            if was > 1e-5 { drawn = drawn.max(len(sub(at(a), at(b))) / was) }
+        } }
+        swung = swung.max({ let (a, b) = (p[first].r, f.joints[first].rest.r); (0..4).map(|k| a[k] * b[k]).sum::<f32>().abs().min(1.).acos().to_degrees() * 2. });
+        for j in &lames { off = off.max(len(sub(p[*j].t, f.joints[*j].rest.t))) }
+        // Each under the one above it, seen from outside.
+        let heart = g[bone(&f, "thigh_l")].t;
+        for w in lames.windows(2) {
+            let over = relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(n, t)| mats[*n] != strap && on(t[0]) == w[0]).map(|(_, t)| t.map(at)).collect());
+            for v in f.mesh.tris().enumerate().filter(|(n, t)| mats[*n] != strap && on(t[0]) == w[1]).map(|(_, t)| t[0]).step_by(5) {
+                let d = { let d = sub(at(v), heart); [d[0], d[1], 0.] };
+                let way = mul(d, 1. / len(d));
+                let axis = [heart[0], heart[1], at(v)[2]];
+                let Some(h) = over.ray(add(axis, mul(way, 0.5)), mul(way, -1.), 0.45) else { continue };
+                let past = len(d) - (0.5 - h.t);
+                if past > out.0 { out = (past, format!("{} in {} at frame {i}", f.joints[w[1]].name, c.name)) }
+            }
+        }
+    } }
+    assert!(swung > 5., "it swings {swung:.0} degrees");
+    assert!(drawn < 3., "its strap is drawn out {drawn:.1} times");
+    assert!(off < 0.02, "a lame is {:.0} mm off its straps", off * 1000.);
+    assert!(out.0 < 0.006, "{} stands {:.1} mm out of the one above", out.1, out.0 * 1000.);
+}
+
+/// What hangs at a belt lies outside of the plates below it before anybody moves, and what would have to float is refused by their name.
+#[test]
+fn a_kit_leans_clear_of_the_plates_under_it() {
+    let f = worn("f.armor(['faulds', 'tasset', 'cuisse', 'belt'], 'Steel')\nf.add(forge.pouch(), at='pelvis@-75')\nf.done()");
+    let pouch = bone(&f, "pouch");
+    let rest = globals(&f.joints, &f.rest())[pouch];
+    let own = |v: u32| f.skin[v as usize].iter().any(|h| h.0 as usize == pouch && h.1 > 0.5);
+    let ground = relay_mesh::bvh::Bvh::new(f.mesh.tris().filter(|t| !own(t[0])).map(|t| t.map(|v| f.mesh.positions[v as usize])).collect());
+    let out = { let d = [rest.t[0], rest.t[1], 0.]; mul(d, 1. / len(d)) };
+    let deep = (0..f.mesh.vertices() as u32).filter(|v| own(*v)).map(|v| f.mesh.positions[v as usize]).filter(|p| p[2] < rest.t[2] - 0.02)
+        .filter_map(|p| ground.ray(add(p, mul(out, 0.12)), mul(out, -1.), 0.16).map(|h| 0.12 - h.t)).fold(f32::MIN, f32::max);
+    assert!(deep < 0.0005, "{:.1} mm of it is in what is under it", deep * 1000.);
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("{MAN}f.armor(['faulds', 'tasset'], 'Steel', out=.09)\nf.armor(['belt'], 'Steel')\nf.add(forge.pouch(), at='pelvis@-75')\nf.done()")).unwrap();
+    let said = e.figures(None, &r, &[]).err().expect("it should not float").to_string();
+    assert!(said.contains("pouch would have to stand") && (said.contains("tasset") || said.contains("faulds")), "{said}");
+}
+
 /// From the front nothing of a shoe is seen over its sole: the last lame goes down before the toes.
 #[test]
 fn a_sabaton_covers_the_toes() {
@@ -220,6 +284,17 @@ fn a_gorget_is_shut_at_the_back() {
     // Through the middle of the neck, every 4 mm down and 1 across.
     let open: Vec<[f32; 2]> = (1..((hi - lo) / 0.004) as usize - 1).flat_map(|i| (-12..=12).map(move |j| [j as f32 * 0.001, i as f32 * 0.004])).map(|[x, z]| [x, lo + z]).filter(|[x, z]| tree.ray([*x, 0.4, *z], [0., -1., 0.], 0.42).is_none()).collect();
     assert!(hi - lo > 0.05 && open.is_empty(), "{} places are open between {lo} and {hi}, the first {:?}", open.len(), open.first());
+}
+
+/// It ends on the collarbones: past the shoulder's joint it would lie over an arm, which goes out from under it.
+#[test]
+fn a_gorget_ends_before_the_arm() {
+    let f = worn("f.wear('Mail', ['spine', 'clavicle', 'upperarm', 'neck'], out=.004)\nf.armor(['gorget'], 'Steel')\nf.done()\nf.clip('Ease', loop=True).idle(2, stance='relaxed')");
+    let joint = globals(&f.joints, &f.rest())[bone(&f, "upperarm_l")].t[0];
+    let far = of_part(&f, "gorget", true).iter().flatten().map(|p| p[0].abs()).fold(0f32, f32::max);
+    assert!(far > joint * 0.5 && far < joint - 0.01, "it goes {:.0} mm to the side, and the shoulder's joint is at {:.0}", far * 1000., joint * 1000.);
+    let out = relay_art::rig::poke::pokes(&f, &f.clips[0]);
+    assert!(out.iter().all(|p| p.mm < 5.), "{out:?}");
 }
 
 /// A gorget lies over the breastplate whichever was asked for first.

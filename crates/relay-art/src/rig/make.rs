@@ -521,7 +521,20 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 }
                 let on = &ground.as_ref().expect("just made").1;
                 let at = super::mount::point(&super::mount::bones(&f, &g), on, s).map_err(say)?;
-                Some(if w.plumb.is_some() { super::mount::Ground::plumb(at, w.sink as f32) } else {
+                Some(if w.plumb.is_some() {
+                    // All that hangs with it, each piece in the kit's own axes.
+                    let mut kit: Vec<V3> = Vec::new();
+                    for q in r.parts[i..].iter().enumerate().take_while(|(k, q)| *k == 0 || q.with && q.plumb == w.plumb).map(|x| x.1) {
+                        kit.extend_from_slice(&crate::shapes::part_mesh(&q.part, &r.name, 0, own, inner, files).map_err(say)?.positions);
+                    }
+                    super::mount::Ground::plumb(at, w.sink as f32).clear(on, &kit).map_err(|(t, deep)| {
+                        // Which mesh of the ground that triangle is of.
+                        let mut left = t;
+                        let k = std::iter::once(&f.mesh).chain(&meshes).position(|m| { let n = m.triangulate().faces(); let own = left < n; left = left.saturating_sub(n); own });
+                        let of = match k.and_then(|k| holders.get(k.checked_sub(1)?)) { Some(Holder::Lames(n)) => r.plates[*n].name.as_str(), _ => "what is worn there" };
+                        say(format!("{} would have to stand {:.0} mm off its belt to be clear of {of} below it: hang it further round (at=\"pelvis@..\"), or leave less room under {of} (out=)", w.plumb.as_deref().unwrap_or("it"), deep * 1000.))
+                    })?
+                } else {
                     let own = crate::shapes::part_mesh(&p, &r.name, 0, own, inner, files).map_err(say)?;
                     super::mount::Ground::new(on, at, super::mount::half(&own), w.bend, w.sink as f32)
                 })
