@@ -460,7 +460,7 @@ fn a_place_goes_out_whole_and_twice_the_same() {
     // Each copy is ten numbers; it stands within the land, and its tint is near 1.
     let file = &first.iter().find(|f| f.0 == "MyVale_SM_B.copies").unwrap().1;
     let n = scene["copies"][0]["n"].as_u64().unwrap() as usize;
-    let rows: Vec<f32> = file.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    let rows: Vec<f32> = file.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     assert!(n > 20 && rows.len() == n * 10, "{n} {}", rows.len());
     for r in rows.chunks(10) {
         let turn: f32 = r[3..7].iter().map(|x| x * x).sum();
