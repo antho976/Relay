@@ -1376,11 +1376,13 @@ furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pi
 
 - **torn**: faces drawn out over four times their length that stand up from their neighbours or go to bones of both sides (a hand's
   shards, a web between two legs; what is drawn out and lies smooth is let be), six or more blades side by side of faces that were
-  level (a crease the other way, skin on skin at an elbow, is as it should be), and the wrong side of
+  level (a crease the other way, skin on skin at an elbow, is as it should be; a tuft of fur is as long as all of it, not as one
+  of its faces), and the wrong side of
   a closed piece, which is a hole. A cape or a lock of hair shows its back at rest and is let be. Seams that only lay edge on edge and
   parted, and weights on the other limb, are measured and need no picture.
-- **shows**: a face that a garment or plate lies over at rest, well in from its edge, seen in the middle of that garment. A `poke` of the
-  same two is then left out.
+- **shows**: a face that a garment or plate lies over at rest, well in from its edge, seen in the middle of that garment and as near as
+  it: what lies deeper is seen past an edge, as through a slit. The lames of one plate count as one. A plate that slides out over
+  another with its own edge in sight is no hole in it. A `poke` of the same two is then left out.
 - **loose**: a piece in sight with nothing within a centimetre, or what is named a strap or belt and ends in the air: an error with
   both ends, a warning with one.
 

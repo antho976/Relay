@@ -157,6 +157,19 @@ fn a_tuft_is_as_long_as_all_of_it() {
     assert!(torn.iter().any(|f| f.check == "torn" && f.severity == Severity::Error && f.message.starts_with("Fur is drawn out")), "{torn:?}");
 }
 
+/// Cloth that goes in and out from row to row lies in blades; fur does so whenever it is bent.
+#[test]
+fn fur_that_bends_is_not_folded_as_cloth_is() {
+    let bent = |what: &str| {
+        let mut m = body();
+        m.block([0.05, -0.08, 0.5], [0.15, -0.07, 0.6], 8, 1, 0, &|p| vec![(if (p[2] * 80.).round() % 2. == 0. { 2 } else { 3 }, 1.)]);
+        told(&m.figure(&["Skin", what], &[(3, [0., -0.03, 0.])])).1
+    };
+    let (wool, fur) = (bent("Wool"), bent("Fur"));
+    assert!(wool.iter().any(|f| f.message.starts_with("Wool lies folded in blades")), "{wool:?}");
+    assert!(fur.is_empty(), "{fur:?}");
+}
+
 #[test]
 fn a_seam_that_lay_edge_on_edge_and_parts_is_seen() {
     let mut m = body();

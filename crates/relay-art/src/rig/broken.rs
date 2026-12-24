@@ -346,7 +346,9 @@ pub struct Spot {
 /// What each face is in a pose: 1 drawn out, 2 folded back, 4 seen from behind counts, 8 standing up from one beside it.
 pub fn marks(w: &Whole, at: &[V3], drawn: &[f32]) -> Vec<u8> {
     let folded = w.folded(at);
-    (0..w.tris.len()).map(|t| if w.leafy[t] { 0 } else { u8::from(drawn[t] > DRAWN) | (folded[t] & 1) << 1 | u8::from(w.shut(t)) << 2 | (folded[t] & 2) << 2 }).collect()
+    // Fur bends as cloth does not: only how long it is counts.
+    let fur = |t: usize| !w.locks.is_empty() && w.locks.binary_search_by_key(&w.piece[t], |l| l.0).is_ok();
+    (0..w.tris.len()).map(|t| if w.leafy[t] { 0 } else if fur(t) { u8::from(drawn[t] > DRAWN) } else { u8::from(drawn[t] > DRAWN) | (folded[t] & 1) << 1 | u8::from(w.shut(t)) << 2 | (folded[t] & 2) << 2 }).collect()
 }
 
 /// All that is seen in a pose.

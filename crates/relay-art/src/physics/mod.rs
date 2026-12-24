@@ -60,7 +60,7 @@ s.add(crate, at=(0, 0, 2), rot=(20, 10, 0), breaks=4)
 f = Figure("SK_Guard")
 f.human(tris=4000)
 f.done()
-f.chain("hand_l", holds=crate, long=.25)
+f.chain("hand_l", holds=crate, long=.4)
 f.clip("Walk", loop=True).walk(speed=1.4)
 f.clip("Death").use(clip="Walk").ragdoll(start=.5, push=(.4, 2, 0))
 ```
