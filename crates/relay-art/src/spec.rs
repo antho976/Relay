@@ -590,7 +590,7 @@ effects   orb beam lightning stream ring trail aura shield flame (candle lantern
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed". Shadows, mirrors and clear edges blur with it. blur_px in the answer.
-draft     True: a look in a second, 512 px, before the real one.
+draft     True: a look in a second (a whole place in some), 512 px, before the real one. `time` in a slow one's answer says what it went on.
 video     True | {seconds, fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that) that goes round it or plays its clip, and a strip to look at.
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.

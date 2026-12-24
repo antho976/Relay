@@ -17,7 +17,7 @@ relay-solid, the drawing the v5 window already uses.
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Finishing | `finish.rs`, `round.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
+| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth; what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
@@ -987,7 +987,11 @@ all under 270 MB. A large picture is drawn and cleaned in bands, so its size cos
 
 `draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by. What is not painted yet is painted at 1024 px for it, whatever `size` the
 texture has, so a colour or a wear tried out is seen in a second; the whole pictures are made when a render, a build or an export wants them.
-A recipe's own `size` is made small for it, keeping its shape.
+A recipe's own `size` is made small for it, keeping its shape. A place under a sky has 8 samples a pixel and light that is thrown on twice: valleys,
+streets and woods of millions of triangles are looked at in seconds once their things are made.
+
+An answer that took five seconds or more says in `time` what they went on: making things (and which), setting up, light and air, metering, drawing (and
+which things the eye met where it took longest) and cleaning. Things made are kept, on disk too, so they cost nothing the next time.
 
 `.exr` is read by our own code (`render/exr.rs`): one part, lines or tiles, half, float or whole numbers, plain, RLE, ZIP, PIZ or PXR24;
 B44, DWA, several parts and deep pictures are refused with what to save instead.
@@ -1104,6 +1108,9 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Trees from words** (`world/tree.rs`). Every kind is the same growth (places that want light, each joined to the nearest wood)
   with other numbers; `crown=` says where those places are and `leaf=` what hangs on them. A flat crown gets a few great limbs first, or
   it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
+  It is stretched to the height it was asked, as growth itself ends a little otherwise from one machine's sines to another's. By itself a tree has no more than
+  110,000 triangles, plainer and larger leaves for it, and as many as it grows where it is outdoors (`AssetRecipe::scenic`: over 20 m, or under a cover); `tris=` says otherwise.
+  Needles of a flat crown lie in pads, shoots all round a twig's end. The trunk's foot runs out into its roots (`splay`).
   A broad crown's leaves stand in clumps (`Wood::clumps`), each lit as a dome of its own, with sky between them; a taller tree has more leaves, hardly larger ones.
 - **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
   vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
@@ -1126,8 +1133,9 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   the last few kept, since each part is asked for on its own.
 - **Castles** (`world/castle.rs`): a tower is a ring of storeys with a roof, a castle is a plan of them round halls with buttresses that
   run down (`root=`) into the rock it is put `on=`, an aqueduct is piers and rows of arches with one end broken. They take the same `Stone`, `Carved` and `Slate` covers.
-- **What took long is kept on disk** (`shelf.rs`): a part's mesh or a cover's tile that took more than a quarter of a second, by its key
-  and the build of the program that made it, under the cache's cap. A large place opens again in seconds after a restart.
+- **What took long is kept on disk** (`shelf.rs`): a part's mesh, a cover's tile, a sky's weather and plate, or a whole finished
+  asset that took more than a quarter of a second, by its key and the build of the program that made it, under the cache's cap. A finished one is kept
+  whole only when nothing painted, shattered or sewn is in it. A large place opens again in seconds after a restart.
 - **Beds** (`world/bed.rs`): flowers, moss, fallen leaves, a fallen trunk and a broken one that stands (`snag`), vines and dead roots that come over an edge along x.
   A `meadow` (`world/meadow.rs`) is blades, flat leaves and dry stalks in one tuft, two materials.
 - **A mount** (`massif.rs`, `Body::steps`) goes up in buttresses, each with ledges at heights of its own and gullies between, so that a castle put `on=` it runs down
@@ -1147,6 +1155,8 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   lamp met by a bounce was. A street of 200 lamps has no specks at the samples a day has. The graphics card aims by material and hands a picture with more than 8 lamps on copies to the processor.
 - **How light a place is shown** (`render/meter.rs`): measured on a picture 96 wide of the whole view, whatever part or size is drawn, and gone .42 of the way to a
   day's at a low sun and .78 at a high one (`"meter": 0..1`, 0 off; `"exposure"` goes on top). The answer says it as `metered`, in stops. A film keeps what its first picture found.
+  What is there counts five times what sky does, so half a picture of sky does not leave a gorge black; it never opens so far that the sky turns white,
+  and what is still too dark then is left to the local exposure (`local.rs`), which is raised for it unless `grade` says how much.
 - **Local exposure** (`render/local.rs`): means of light among what is near in the picture and in brightness, brought toward the middle grey. On under a sky, as
   Unreal has it on.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.

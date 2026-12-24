@@ -218,7 +218,7 @@ impl Skin {
         let mut s = self.clone();
         s.pts.iter_mut().for_each(|p| *p = to(*p));
         s.tris.iter_mut().for_each(|t| t.swap(1, 2));
-        s.say.chunks_exact_mut(3).for_each(|c| c.swap(1, 2));
+        s.say.as_chunks_mut::<3>().0.iter_mut().for_each(|c| c.swap(1, 2));
         s
     }
 
