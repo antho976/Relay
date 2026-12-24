@@ -22,6 +22,7 @@ mod get;
 mod icons;
 mod many;
 mod pins;
+pub(crate) mod ready;
 pub(crate) mod render;
 mod revs;
 mod styles;
@@ -75,6 +76,13 @@ fn get_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
     conn.prepare_cached(design_select!("WHERE id = ?1")).bus()?
         .query_row([id], design_row).optional().bus()?
         .ok_or_else(|| BusError::not_found("design.not_found", format!("no design {id}")))
+}
+
+/// A project's `most` newest designs, those tied to `session` first.
+fn newest(conn: &Connection, project_id: Id, session: &str, most: usize) -> Result<Vec<Design>, BusError> {
+    conn.prepare_cached(design_select!("WHERE project_id = ?1 AND deleted_at IS NULL ORDER BY (session IS ?2) DESC, updated_at DESC, id DESC LIMIT ?3")).bus()?
+        .query_map(params![project_id, session, most as i64], design_row).bus()?
+        .collect::<rusqlite::Result<_>>().bus()
 }
 
 /// Design `id` if it is not deleted: what every change to one needs.

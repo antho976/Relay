@@ -58,7 +58,8 @@ while True:
     keep("heard.log", heard)
     if heard.get("type") != "user":
         continue
-    text = heard["message"]["content"]
+    # What to do is in the person's words, not in what Relay hands over with them.
+    text = heard["message"]["content"].split("\n\n[Relay:")[0]
     if "job" in text:
         for line in lines:
             say(line)
@@ -78,6 +79,9 @@ while True:
     elif "build.sh" in text:
         say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "cd /w && bash Tools/build.sh | tail -5"}}]}, "parent_tool_use_id": None}))
         say(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok", "is_error": False}]}, "parent_tool_use_id": None}))
+        done(True)
+    elif "compact" in text:
+        say(json.dumps({"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto", "pre_tokens": 160000}}))
         done(True)
     elif "groceries" in text:
         say(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "- Vet: $412.35\n- Food: $60.86\n- Toys: $54.66\n\n**Total: $527.80**"}]}, "parent_tool_use_id": None}))
@@ -706,6 +710,91 @@ fn what_a_message_is_about_is_told_to_the_agent_and_shown_as_a_few_words() {
     for about in [json!({"label": " ", "told": "x"}), json!({"label": "x", "told": "y".repeat(2001)})] {
         assert_eq!(code(call(&f.engine, "chat.write", json!({"session": f.name, "text": "again", "about": about}))), "chat.about");
     }
+}
+
+/// A message that asks for a drawing goes to the agent with what drawing takes: the skill once a
+/// conversation, the picked layers' markup every time; and its turn runs at low effort, asked of the
+/// agent as it runs and given back as the turn ends. Words about anything else go as they were.
+#[test]
+fn a_message_that_asks_for_a_drawing_goes_with_what_it_takes_and_runs_quick() {
+    let f = fixture();
+    let heard = |n: usize| -> (Vec<Value>, String) {
+        // What came between the message before and this one, and this one's words.
+        let all = f.kept("heard.log");
+        let users: Vec<usize> = all.iter().enumerate().filter(|(_, line)| line["type"] == "user").map(|(at, _)| at).collect();
+        let from = n.checked_sub(1).map_or(0, |before| users[before] + 1);
+        let efforts = all[from..users[n]].iter().filter(|line| line["request"]["subtype"] == "apply_flag_settings").map(|line| line["request"]["settings"]["effortLevel"].clone()).collect();
+        (efforts, all[users[n]]["message"]["content"].as_str().unwrap().to_string())
+    };
+    let say = |text: &str| {
+        f.write(text);
+        f.wait_state("idle");
+    };
+    // Design is off for the project: the words go alone.
+    say("Draw a login screen");
+    assert_eq!(heard(0), (Vec::new(), "Draw a login screen".to_string()));
+    ok(&f.engine, "plugin.enable", json!({"plugin_id": "design", "project_id": 1, "enabled": true}));
+
+    say("Draw a login screen");
+    let (efforts, told) = heard(1);
+    assert_eq!(efforts, [json!("low")]);
+    assert!(told.starts_with("Draw a login screen\n\n[Relay: this asks for a drawing.") && told.contains("# Relay design canvas") && told.contains("The project has no design yet"), "{told}");
+
+    // The turn over, the chat's own effort is back; words about code change nothing.
+    say("Now implement it in the app");
+    assert_eq!(heard(2), (vec![Value::Null], "Now implement it in the app".to_string()));
+
+    // Picked on the canvas: the layers as design.read gives them, the skill not again.
+    let markup = "<col id=login name=Login w=390 h=844><color ink=#141414/><row id=go name=Button fill=#141414><text id=words>Continue</text></row></col>";
+    let drawn = ok(&f.engine, "design.draw", json!({"project_id": 1, "title": "Login", "markup": markup}));
+    let design = drawn["design_id"].as_i64().unwrap();
+    let about = |nodes: Value| json!({"label": "Login \u{b7} Button", "told": "The person wrote this on the design canvas.", "design": {"design_id": design, "nodes": nodes}});
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "warmer", "about": about(json!(["go"]))}));
+    f.wait_state("idle");
+    let (efforts, told) = heard(3);
+    assert_eq!(efforts, [json!("low")]);
+    assert!(told.starts_with("warmer\n\n[Relay: The person wrote this on the design canvas.]") && !told.contains("# Relay design canvas"), "{told}");
+    let read = ok(&f.engine, "design.read", json!({"design_id": design, "nodes": ["go"]}));
+    assert!(told.contains(read["markup"].as_str().unwrap().trim_end()) && told.contains("design.read is not needed"), "{told}");
+    // A layer that is gone is the agent's to look for.
+    ok(&f.engine, "chat.write", json!({"session": f.name, "text": "warmer", "about": about(json!(["gone"]))}));
+    f.wait_state("idle");
+    assert!(heard(4).1.contains("Read the layers with design.read first."), "{}", heard(4).1);
+
+    // Its context summed up, the conversation no longer holds the skill.
+    say("compact");
+    say("Sketch the settings screen");
+    let (efforts, told) = heard(6);
+    assert_eq!(efforts, [json!("low")]);
+    assert!(told.contains("# Relay design canvas") && told.contains(&format!("\n- {design} \"Login\"")), "{told}");
+
+    // Asked to think, and with the setting off, it runs at the chat's own pace, with the rest.
+    say("Draw the home screen, think hard about it");
+    assert_eq!(heard(7).0, [Value::Null]);
+    ok(&f.engine, "settings.set", json!({"path": "design.quick", "value": false}));
+    say("Draw the profile screen");
+    let (efforts, told) = heard(8);
+    assert!(efforts.is_empty() && told.contains("The project's designs"), "{efforts:?} {told}");
+}
+
+/// The first words of a chat whose checkout is still being made ask for a drawing: its agent
+/// starts with what they take, and quick.
+#[test]
+fn a_drawing_asked_for_before_the_checkout_is_made_runs_quick() {
+    let f = fixture();
+    ok(&f.engine, "plugin.enable", json!({"plugin_id": "design", "project_id": 1, "enabled": true}));
+    let held = relay_core::hooks::writes();
+    let session = ok(&f.engine, "session.create", json!({"project_id": 1, "provider": "claude", "worktree": "new", "later": true}));
+    let name = session["name"].as_str().unwrap().to_string();
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "Draw a login screen"}));
+    ok(&f.engine, "chat.write", json!({"session": name, "text": "sketch it dark too"}));
+    drop(held);
+    wait_until_within("the answer", Duration::from_secs(20), || state_of(&f.engine, &name) == "idle");
+    let heard = f.kept("heard.log");
+    assert_eq!(heard[0]["request"]["settings"], json!({"effortLevel": "low"}), "before the words: {}", heard[0]);
+    let told = heard[1]["message"]["content"].as_str().unwrap();
+    assert_eq!(told.matches("# Relay design canvas").count(), 1, "handed once");
+    assert!(told.contains("sketch it dark too"));
 }
 
 /// Pictures sent with a message are copied into the chat's own folder, kept with the words, and

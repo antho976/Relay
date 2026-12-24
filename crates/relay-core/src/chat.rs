@@ -25,6 +25,7 @@
 //!   left for another model or effort (`chat.model`) says nothing: the next message resumes it.
 
 use crate::engine::Engine;
+use crate::handlers::design::ready::Ready;
 use relay_bus::ops::chat::{About, ChatView};
 use relay_bus::types::{Id, Provider, Session, SessionState};
 use relay_bus::BusError;
@@ -591,6 +592,8 @@ pub(crate) struct Agent {
     gone: AtomicBool,
     /// It runs on a model of this PC.
     local: Option<local::Local>,
+    /// The effort it was started at; none is the person's own default.
+    effort: Option<String>,
     /// Its temporary folder is over its limit and it was told so (`chat_tmp`).
     tmp_over: AtomicBool,
     /// What it was handed before it said anything: words it never read, should it leave first.
@@ -668,6 +671,10 @@ struct Turn {
     /// What Relay last told this agent, and when: a notice that is both mailed and typed (a
     /// turn that ended, an answer) is said once.
     told: VecDeque<(Instant, String)>,
+    /// The turn runs at a drawing's effort ([`pace`]); the chat's own is given back as it ends.
+    quick: bool,
+    /// Its conversation holds the design-canvas skill, handed with a message (`design::ready`).
+    knows_design: bool,
 }
 
 impl Turn {
@@ -1146,7 +1153,7 @@ fn write_line(agent: &Agent, line: &str) -> std::io::Result<()> {
 /// Write `text` into the session's running chat: stored now, and handed to the agent by the
 /// returned step, to run once nothing is locked. `None` when no agent runs for it.
 pub(crate) fn say(engine: &Engine, session_id: Id, text: &str, from: Who) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
-    say_with(engine, session_id, text, from, None, None, Vec::new())
+    say_with(engine, session_id, text, from, None, None, Vec::new(), &Ready::default())
 }
 
 /// What an agent reads of a message: the words, then, as Relay's own, what they are about and
@@ -1311,8 +1318,10 @@ fn copy_new(from: &Path, folder: &std::os::fd::OwnedFd, name: &str) -> std::io::
 /// [`say`], with words of Relay's own after the person's (`also`: mail that waited for the
 /// agent to start; `about`: what the words are about, a layer picked on a design). The chat
 /// keeps what the person wrote, with `about`'s few words over it and the `pictures` sent with
-/// it ([`keep_pictures`]); the agent reads all of it.
-pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>, about: Option<&About>, pictures: Vec<String>) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
+/// it ([`keep_pictures`]); the agent reads all of it. `ready` is what a message that asks for a
+/// drawing goes with, and whether its turn is run quick ([`Turn::quick`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, also: Option<String>, about: Option<&About>, pictures: Vec<String>, ready: &Ready) -> Option<(i64, impl FnOnce(Arc<Engine>) + Send + 'static)> {
     let agent = agent(engine, session_id)?;
     let mut told = as_told(text, about, &pictures);
     if from == Who::Person {
@@ -1320,11 +1329,16 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
     }
     let seq = record(engine, session_id, &agent.name, &Event::User { text: text.to_string(), from, about: about.map(|about| about.label.trim().to_string()), pictures })?;
     let text = told.as_str();
-    let (started, rules) = {
+    let (started, rules, pace) = {
         let mut turn = turn_of(&agent);
         // Rules that changed ride on the person's own words, not on Relay's.
         let rules = if from == Who::Person { turn.rules.take() } else { None };
-        (turn.begin().is_some(), rules)
+        let started = turn.begin().is_some();
+        // Words that join a turn under way slow it to its own pace when they ask for no drawing,
+        // and never quicken it: it may be on something else.
+        let pace = if started || (from == Who::Person && !ready.quick) { pace(&agent, &mut turn, ready.quick) } else { None };
+        turn.knows_design |= ready.skill;
+        (started, rules, pace)
     };
     // A local model hears how its proposals were answered before the person's words.
     let (mut whole, heard) = match &agent.local {
@@ -1345,10 +1359,13 @@ pub(crate) fn say_with(engine: &Engine, session_id: Id, text: &str, from: Who, a
     if let Some(undone) = crate::undo::news(engine, session_id) {
         whole.push_str(&format!("\n\n[Relay: {undone}]"));
     }
+    if let Some(told) = &ready.told {
+        whole.push_str(&format!("\n\n[Relay: {told}]"));
+    }
     if from == Who::Person {
         hand(&agent, &whole);
     }
-    let line = user_line(&whole);
+    let line = pace.unwrap_or_default() + &user_line(&whole);
     Some((seq, move |engine: Arc<Engine>| {
         if started {
             emit_changed(&engine, session_id);
@@ -1372,10 +1389,53 @@ fn hand(agent: &Agent, words: &str) {
     }
 }
 
-/// Hand an agent that has just started what waited for it.
-fn give(agent: &Agent, words: &str) -> std::io::Result<()> {
+/// Hand an agent that has just started what waited for it; `quick` when it asks for a drawing.
+fn give(agent: &Agent, words: &str, quick: bool) -> std::io::Result<()> {
     hand(agent, words);
-    write_line(agent, &user_line(words))
+    let pace = pace(agent, &mut turn_of(agent), quick);
+    write_line(agent, &(pace.unwrap_or_default() + &user_line(words)))
+}
+
+/// What Relay's own effort requests are numbered with: their answers say nothing of the chat.
+const PACE_ID: &str = "relay-pace-";
+
+/// The line that runs the turn about to start at a drawing's effort (`quick`), or gives the chat
+/// back its own after one: Claude Code takes it on the agent as it runs, in milliseconds, with no
+/// new start. `None` when nothing changes. A Claude Code that does not know the request answers
+/// with an error, and the turn runs as it would have.
+fn pace(agent: &Agent, turn: &mut Turn, quick: bool) -> Option<String> {
+    let quick = quick && agent.local.is_none() && agent.effort.as_deref() != Some(crate::handlers::design::ready::QUICK);
+    if std::mem::replace(&mut turn.quick, quick) == quick {
+        return None;
+    }
+    // Null is the person's own default, which a chat with no effort of its own runs at.
+    let effort = if quick { Some(crate::handlers::design::ready::QUICK) } else { agent.effort.as_deref() };
+    let ask = json!({"type": "control_request", "request_id": format!("{PACE_ID}{}", Uuid::new_v4().simple()),
+        "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}});
+    Some(format!("{ask}\n"))
+}
+
+/// Whether the chat's agent was handed the design-canvas skill, or will be with the words that wait
+/// for its checkout, and its conversation still holds it.
+pub(crate) fn knows_design(engine: &Engine, session_id: Id) -> bool {
+    match agent(engine, session_id) {
+        Some(agent) => turn_of(&agent).knows_design,
+        None => checkout::knows_design(engine, session_id),
+    }
+}
+
+/// Whether the chat's last turn drew: what a short change with nothing picked is then about.
+pub(crate) fn drew_last(engine: &Engine, session_id: Id) -> bool {
+    let Ok(page) = with_db(engine, |db| db.page(session_id, None, None, 64 * 1024)) else { return false };
+    let mut drew = false;
+    for event in page.events().map(|event| event.event()) {
+        match event["t"].as_str() {
+            Some("user") => drew = false,
+            Some("call") => drew |= event["name"].as_str().is_some_and(|name| name.ends_with("design.draw") || name.ends_with("design_draw")),
+            _ => {}
+        }
+    }
+    drew
 }
 
 /// The projects that have a chat's agent running now.
@@ -1652,7 +1712,7 @@ pub(crate) fn spawn(engine: &Arc<Engine>, session: &Session, spec: crate::pty::S
         serial: engine.chats.serial.fetch_add(1, Ordering::Relaxed) + 1, epoch: spec.epoch, req_id,
         stdin: Mutex::new(Some(lines)), turn: Mutex::default(), closing: Mutex::new(None), gone: AtomicBool::new(false),
         local: local::starting(engine, session.id), tmp_over: AtomicBool::new(false),
-        unheard: Mutex::new(Some(Vec::new())), lost: AtomicBool::new(false),
+        unheard: Mutex::new(Some(Vec::new())), lost: AtomicBool::new(false), effort: session.effort.clone(),
     });
     // Known to the socket door before it can ask for anything: its MCP server connects at once.
     // The one it takes the place of is shut with the agents let go: its reader holds its own
@@ -1800,6 +1860,9 @@ fn current(engine: &Engine, agent: &Agent) -> bool {
 /// One line the agent wrote. The pieces of a reply gather in `pieces`, stored before anything
 /// else is, or when nothing more waits to be read ([`stored`]).
 fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: &mut Vec<Event>, line: &Value) {
+    if line["type"] == "control_response" && line["response"]["request_id"].as_str().is_some_and(|id| id.starts_with(PACE_ID)) {
+        return;
+    }
     if line["type"] == "control_request" {
         let Some(id) = line["request_id"].as_str() else { return };
         if line["request"]["subtype"] == "can_use_tool" {
@@ -1866,6 +1929,8 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             Event::Ask { id, .. } => {
                 let _ = with_db(engine, |db| db.ask(agent.session_id, id, "agent"));
             }
+            // Summed up, its conversation no longer holds the skill.
+            Event::Note { kind, .. } if kind == "compacted" => turn_of(agent).knows_design = false,
             Event::Done { .. } => {
                 unanswered(engine, agent, current(engine, agent));
                 crate::chat_tmp::after_turn(engine, agent.session_id, &agent.name);
@@ -1883,6 +1948,10 @@ fn heard(engine: &Arc<Engine>, agent: &Arc<Agent>, reader: &mut Reader, pieces: 
             let mut turn = turn_of(agent);
             if matches!(event, Event::Done { .. }) {
                 let ended = turn.end();
+                // Whatever starts the next turn, it runs at the chat's own effort.
+                if let Some(pace) = pace(agent, &mut turn, false) {
+                    let _ = send(agent, pace, None, None);
+                }
                 // Its model changed during a turn now over: this one, or one since.
                 let number = turn.number;
                 (ended.is_some(), turn.leave_after.take_if(|after| *after <= number).is_some())

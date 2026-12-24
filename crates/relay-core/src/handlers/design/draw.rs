@@ -18,7 +18,7 @@ use crate::handlers::notes::assert_actor_project;
 use relay_bus::design::markup::{self, El, Part};
 use relay_bus::design::{explain, parts, NodeKind, NodeOp};
 use relay_bus::error::BusError;
-use relay_bus::ops::design::{ApplyIn, Draw, DrawIn, DrawOut, GetIn, Read, ReadOut, Reply};
+use relay_bus::ops::design::{ApplyIn, Draw, DrawIn, DrawOut, GetIn, Read, ReadIn, ReadOut, Reply};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -216,14 +216,17 @@ pub(super) fn register(e: &mut Engine) {
         warnings.extend(applied.warnings);
         Ok(DrawOut { design_id: design.id, rev: applied.rev, prev_rev: applied.prev_rev, ids: edits.outer, added, changed, audit_id: applied.audit_id, parts: named, warnings })
     });
-    e.register_unlocked::<Read>(|ctx, p| {
-        let whole = p.nodes.is_none();
-        let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None, parts: None })?;
-        let parts = if whole { ctx.read(|conn| kept(conn, got.design.id).bus())? } else { BTreeMap::new() };
-        let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
-        let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
-        Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles, parts })
-    });
+    e.register_unlocked::<Read>(read);
+}
+
+/// `design.read`.
+pub(super) fn read(ctx: &mut Unlocked, p: ReadIn) -> Result<ReadOut, BusError> {
+    let whole = p.nodes.is_none();
+    let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None, parts: None })?;
+    let parts = if whole { ctx.read(|conn| kept(conn, got.design.id).bus())? } else { BTreeMap::new() };
+    let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
+    let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
+    Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles, parts })
 }
 
 #[cfg(test)]

@@ -28287,6 +28287,17 @@
           "description": "What the agent is told with the words, which the chat does not show: what was picked,\nby the ids its tools take.",
           "minLength": 1,
           "maxLength": 2000
+        },
+        "design": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatAboutDesign"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Layers picked on the design canvas: the agent is handed their markup with the words, and\ndraws at once (`design.quick`)."
         }
       },
       "required": [
@@ -28294,6 +28305,30 @@
         "told"
       ],
       "description": "What a message is about, when it is written somewhere other than the chat's own field: a\nlayer picked on a design."
+    },
+    "ChatAboutDesign": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "design_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The picked layers' ids, at most 500: the rest are the agent's to read.",
+          "minItems": 1,
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "design_id",
+        "nodes"
+      ],
+      "description": "The layers a message written on the design canvas is about."
     },
     "ChatWriteOut": {
       "type": "object",

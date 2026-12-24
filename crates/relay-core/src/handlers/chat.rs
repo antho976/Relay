@@ -8,6 +8,7 @@
 
 use crate::chat;
 use crate::engine::{Ctx, Engine};
+use crate::handlers::design::ready::Ready;
 use crate::sessions;
 use crate::split;
 use relay_bus::ops::chat::*;
@@ -138,23 +139,25 @@ pub fn register(e: &mut Engine) {
         }
         // Copied now, with nothing locked: megabytes, from wherever they were dropped.
         let pictures = chat::keep_pictures(ctx.engine(), &session.name, sent)?;
+        // What a drawing takes, so its agent need not look it up first.
+        let ready = if local.is_some() { Ready::default() } else { super::design::ready::ready(ctx, &session, text, p.about.as_ref()) };
         if live {
             let lead = crate::past::lead(ctx.engine(), &session, text);
-            return Ok((Staged::Live, pictures, lead));
+            return Ok((Staged::Live, pictures, lead, ready));
         }
         // A model on this PC loads first, on a thread of its own: the words are stored now.
         if let Some(model) = local {
-            return Ok((Staged::Local(model), pictures, None));
+            return Ok((Staged::Local(model), pictures, None, ready));
         }
         if chat::checkout::making(ctx.engine(), session.id) {
             let lead = crate::past::lead(ctx.engine(), &session, text);
-            return Ok((Staged::Making, pictures, lead));
+            return Ok((Staged::Making, pictures, lead, ready));
         }
         super::session::checkout_missing(ctx, &p.session)?;
         chat::sync(ctx.engine(), &session);
         let lead = crate::past::lead(ctx.engine(), &session, text);
-        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures, lead))
-    }, |ctx: &mut Ctx, p, (staged, pictures, lead)| {
+        Ok((Staged::Launch(Box::new(super::session::stage_chat_launch(ctx, &p.session)?)), pictures, lead, ready))
+    }, |ctx: &mut Ctx, p, (staged, pictures, lead, ready)| {
         let launched = matches!(staged, Staged::Launch(_));
         let session = match staged {
             Staged::Launch(prepared) => super::session::finish_chat_launch(ctx, *prepared)?,
@@ -162,7 +165,7 @@ pub fn register(e: &mut Engine) {
             Staged::Making => {
                 let session = chat_session(ctx.tx(), &p.session)?;
                 // Made meanwhile, its agent takes the words as any running one does.
-                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone(), lead.as_deref())? {
+                if let Some(seq) = chat::checkout::keep(ctx.engine(), &session, p.text.trim(), p.about.as_ref(), pictures.clone(), lead.as_deref(), &ready)? {
                     let id = session.id;
                     ctx.after_commit(move |engine| chat::emit_changed(&engine, id));
                     let kept = chat::with_db(ctx.engine(), |db| db.kept(session.id))?;
@@ -186,7 +189,7 @@ pub fn register(e: &mut Engine) {
         let said = chat::waiting_mail(ctx.tx(), session.id, &ctx.now).and_then(|(also, ids)| {
             // And what this project's past holds that bears on them.
             let also = [also, lead].into_iter().flatten().reduce(|mail, lead| format!("{mail}]\n\n[Relay: {lead}"));
-            let said = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures).ok_or_else(|| {
+            let said = chat::say_with(ctx.engine(), session.id, p.text.trim(), Who::Person, also, p.about.as_ref(), pictures, &ready).ok_or_else(|| {
                 BusError::conflict("chat.agent_gone", "The agent left as this was written").with_hint("write it again: the chat resumes")
             })?;
             Ok((said, ids))

@@ -9,6 +9,7 @@
 
 use super::{agent, emit_changed, give, left_unread, lock, record, session_of, turn_of, with_db, with_unread};
 use crate::engine::Engine;
+use crate::handlers::design::ready::Ready;
 use relay_bus::ops::chat::About;
 use relay_bus::types::{Id, Session};
 use relay_bus::BusError;
@@ -20,6 +21,7 @@ use std::sync::Arc;
 pub const CHECKOUT: &str = "relay.checkout";
 
 /// A chat whose checkout is being made.
+#[derive(Default)]
 pub(crate) struct Making {
     /// The branch it is made on, said in the chat.
     branch: String,
@@ -29,12 +31,21 @@ pub(crate) struct Making {
     ready: bool,
     /// The call the chat shows for it, once words wait.
     call: Option<String>,
+    /// All that waits asks for drawings: the turn runs at a drawing's effort.
+    quick: bool,
+    /// What waits holds the design-canvas skill.
+    knows_design: bool,
+}
+
+/// Whether the design-canvas skill waits with the words for the agent.
+pub(super) fn knows_design(engine: &Engine, session_id: Id) -> bool {
+    lock(&engine.chats.making).get(&session_id).is_some_and(|making| making.knows_design)
 }
 
 /// The checkout of `session_id` is about to be made on `branch`. Before its `session.create`
 /// answers: the first `chat.write` must find it.
 pub(crate) fn begin(engine: &Engine, session_id: Id, branch: &str) {
-    lock(&engine.chats.making).insert(session_id, Making { branch: branch.to_string(), words: Vec::new(), ready: false, call: None });
+    lock(&engine.chats.making).insert(session_id, Making { branch: branch.to_string(), ..Making::default() });
 }
 
 /// Whether the chat's checkout is being made.
@@ -54,7 +65,7 @@ pub(crate) fn ready(engine: &Engine, session_id: Id) -> bool {
 
 /// `chat.write` while the checkout is made: the words are stored now, for the agent to read once
 /// it starts, and `also` after them in Relay's own. `None` when the checkout is no longer being made: the caller writes as to any chat.
-pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option<&About>, pictures: Vec<String>, also: Option<&str>) -> Result<Option<i64>, BusError> {
+pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option<&About>, pictures: Vec<String>, also: Option<&str>, ready: &Ready) -> Result<Option<i64>, BusError> {
     // Held while stored: what `deliver` takes is all that was kept, or this finds nothing.
     let mut making = lock(&engine.chats.making);
     let Some(waiting) = making.get_mut(&session.id) else { return Ok(None) };
@@ -64,6 +75,9 @@ pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option
     if let Some(also) = also {
         told.push_str(&format!("\n\n[Relay: {also}]"));
     }
+    if let Some(words) = &ready.told {
+        told.push_str(&format!("\n\n[Relay: {words}]"));
+    }
     let seq = record(engine, session.id, &session.name, &Event::User { text: text.to_string(), from: Who::Person, about: about.map(|about| about.label.trim().to_string()), pictures })
         .ok_or_else(|| BusError::internal("the chat could not store the message"))?;
     if waiting.call.is_none() && !waiting.ready {
@@ -71,6 +85,8 @@ pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option
         record(engine, session.id, &session.name, &Event::Call { parent: None, id: call.clone(), name: CHECKOUT.into(), summary: waiting.branch.clone(), input: json!({"branch": waiting.branch}), plus: 0, minus: 0 });
         waiting.call = Some(call);
     }
+    waiting.quick = ready.quick && (waiting.words.is_empty() || waiting.quick);
+    waiting.knows_design |= ready.skill;
     waiting.words.push(with_unread(engine, session.id, &told));
     Ok(Some(seq))
 }
@@ -78,7 +94,7 @@ pub(crate) fn keep(engine: &Engine, session: &Session, text: &str, about: Option
 /// `words` for an agent started now on a checkout that is there: its last one left with a
 /// conversation Claude no longer has.
 pub(super) fn again(engine: &Arc<Engine>, session_id: Id, words: Vec<String>) {
-    lock(&engine.chats.making).insert(session_id, Making { branch: String::new(), words, ready: false, call: None });
+    lock(&engine.chats.making).insert(session_id, Making { words, ..Making::default() });
     made(engine, session_id, Ok(()));
 }
 
@@ -155,11 +171,12 @@ pub(crate) fn deliver(engine: &Arc<Engine>, session_id: Id) {
     };
     // Read as working before it stops reading as waiting.
     turn_of(&agent).begin();
-    let words = lock(&engine.chats.making).remove(&session_id).map(|waiting| waiting.words).unwrap_or_default();
+    let Making { words, quick, knows_design, .. } = lock(&engine.chats.making).remove(&session_id).unwrap_or_default();
+    turn_of(&agent).knows_design |= knows_design;
     if words.is_empty() {
         // Stopped as its agent started: it has nothing to answer.
         turn_of(&agent).end();
-    } else if let Err(e) = give(&agent, &words.join("\n\n")) {
+    } else if let Err(e) = give(&agent, &words.join("\n\n"), quick) {
         record(engine, session_id, &agent.name, &Event::Note { kind: "error".into(), text: format!("The agent did not take the message: {e}") });
     }
     emit_changed(engine, session_id);
@@ -192,7 +209,7 @@ mod tests {
         let engine = Engine::new(crate::Instance::Test, crate::Store::open_memory().unwrap());
         // No watcher: it takes a chat with no session as closed.
         engine.chats.watching.set(()).unwrap();
-        let waiting = |ready| Making { branch: "b".into(), words: vec!["hello".into()], ready, call: None };
+        let waiting = |ready| Making { branch: "b".into(), words: vec!["hello".into()], ready, ..Making::default() };
         lock(&engine.chats.making).insert(7, waiting(false));
         deliver(&engine, 7);
         assert!(making(&engine, 7), "its checkout is still being made");
