@@ -69,13 +69,13 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
     let weave = |usual: &str| Some(l.cloth.unwrap_or_else(|| h(usual)));
     match name {
         "Wood" => match style {
-            "medieval" => made("wood", &Look { kind: kind("oak"), color: tint("#6e4a2c"), rough: Some(0.58), ..look(0.45, 0.40, 0.25) }),
-            "modern" => made("wood", &Look { kind: kind("walnut"), color: tint("#7a5539"), rough: Some(0.42), ..look(0.06, 0.03, 0.) }),
-            "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5e3a25"), rough: Some(0.50), ..look(0.70, 0.55, 0.40) }),
-            _ => made("wood", &Look { kind: kind("ash"), color: tint("#8a7156"), ..look(0.1, 0.1, 0.) }),
+            "medieval" => made("wood", &Look { kind: kind("oak"), color: tint("#5b4028"), rough: Some(0.60), ..look(0.45, 0.40, 0.25) }).map(|m| sawn(m, 0.8 + a * 0.4, l.seed)),
+            "modern" => made("wood", &Look { kind: kind("walnut"), color: tint("#6a4a34"), rough: Some(0.42), ..look(0.06, 0.03, 0.) }).map(|m| sawn(m, 0.55, l.seed)),
+            "worn" => made("wood", &Look { kind: kind("mahogany"), color: tint("#5a3826"), rough: Some(0.50), ..look(0.70, 0.55, 0.40) }).map(|m| sawn(m, 1., l.seed)),
+            _ => made("wood", &Look { kind: kind("ash"), color: tint("#8a7156"), ..look(0.1, 0.1, 0.) }).map(|m| sawn(m, 0.4, l.seed)),
         },
-        "Trim" => made("wood", &Look { kind: kind(if style == "modern" { "ash" } else { "pine" }), color: Some(h(if style == "medieval" { "#8a6238" } else { "#a88557" })), ..look(0.3, 0.3, 0.2) }),
-        "Painted" => made("paint", &Look { color: tint("#6f8a80"), under: "wood".into(), rough: Some(0.52), ..look(0.62, 0.50, 0.50) }),
+        "Trim" => made("wood", &Look { kind: kind(if style == "modern" { "ash" } else { "pine" }), color: Some(h(if style == "medieval" { "#8a6238" } else { "#a88557" })), ..look(0.3, 0.3, 0.2) }).map(|m| sawn(m, 0.8, l.seed)),
+        "Painted" => made("paint", &Look { color: tint("#748a80"), under: "wood".into(), rough: Some(0.52), ..look(0.50, 0., 0.40) }).map(|m| flaked(m, a, l.seed)),
         "Lacquer" => made("paint", &Look { color: tint("#2f3d37"), under: "wood".into(), rough: Some(0.38), ..look(0.04, 0.03, 0.) }),
         "Panel" => made("paint", &Look { color: tint("#b9bdc0"), under: "steel".into(), rough: Some(0.40), ..look(0.16, 0.14, 0.04) }),
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
@@ -203,6 +203,33 @@ fn canvas(l: &Looks) -> Mat {
     m.layers.push(Layer { color: Some(Paint::Ramp(z.clone().curve(&[[0.1, 0.], [0.62, 1.]]) * 0.75 + strokes.clone() * 0.35, vec![h("#c79a5a"), h("#a08a6a"), h("#5b6468"), h("#38444c")])), rough: Some(Field::Num(0.42)), mask: Some(Field::Num(1.)), height: Some(strokes.clone() * 4e-4), ..Default::default() });
     for (at, size, c, seed) in [(0.20, 0.50, "#4d5650", 3), (0.12, 0.35, "#39402c", 9), (0.03, 0.22, "#231f14", 15)] { m.layers.push(Layer { color: Some(Paint::Ramp(strokes.clone(), vec![h(c).map(|v| v * 0.6), h(c), h(c).map(|v| v * 1.7)])), rough: Some(Field::Num(0.40)), mask: Some(hill(at, size, seed)), ..Default::default() }) }
     m.layers.push(Layer { color: one([0.62, 0.50, 0.32]), mask: Some(Field::Num(0.55)), multiply: true, ..Default::default() });
+    m
+}
+
+/// What a tree leaves in its boards: dark lines along them, no two boards of one tone, their edges rubbed pale and dirt
+/// where nobody wipes.
+fn sawn(mut m: Mat, much: f64, seed: u32) -> Mat {
+    let along = |size: f64, long: f64, s: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], warp: 0.35, rough: 0.62, ..pat(Kind::Fbm, size, s + seed) });
+    let line = along(0.0055, 26., 301).step(0.50, 0.80);
+    let broad = along(0.032, 9., 302);
+    m.layers.push(Layer { color: Some(Paint::Ramp(Field::Part, vec![[0.70, 0.68, 0.66], [1., 0.98, 0.95], [0.82, 0.76, 0.70], [1.12, 1.06, 0.98], [0.86, 0.86, 0.86]])), mask: Some(Field::Num(0.9)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.42, 0.36, 0.32]), mask: Some(line * broad.clone().step(0.35, 0.65) * (0.62 * much)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.62, 0.57, 0.53]), mask: Some(broad.step(0.52, 0.78) * (0.55 * much)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([1.55, 1.48, 1.38]), mask: Some(Field::Edge(0.007).step(0.25, 0.8) * cloud(0.03, 0.66, 303 + seed).step(0.30, 0.62) * (0.62 * much)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.34, 0.29, 0.25]), rough: Some(Field::Num(0.85)), mask: Some(Field::Cavity(0.03).step(0.25, 0.9) * (0.75 * much).min(0.9)), multiply: true, ..Default::default() });
+    m
+}
+
+/// Old paint: off in flakes down to grey wood at its edges and low down, a second coat under the first, grime round what is held.
+fn flaked(mut m: Mat, a: f64, seed: u32) -> Mat {
+    let chips = cloud(0.055, 0.72, 311 + seed) + cloud(0.010, 0.7, 312) * 0.16;
+    let where_ = Field::Edge(0.022).step(0.1, 0.95) * 0.20 + cloud(0.55, 0.5, 313 + seed).step(0.45, 0.75) * 0.11;
+    let off = chips.clone() + where_;
+    let cut = 0.86 - 0.12 * a;
+    let grain = Field::Noise(Pattern { stretch: [22., 1., 1.], warp: 0.3, rough: 0.65, ..pat(Kind::Fbm, 0.006, 314) });
+    m.layers.push(Layer { color: Some(Paint::Ramp(cloud(0.02, 0.7, 315), vec![h("#b9b49c"), h("#cfc9b2")])), rough: Some(Field::Num(0.62)), height: Some(Field::Num(-0.0002)), mask: Some(off.clone().step(cut - 0.050, cut - 0.042)), ..Default::default() });
+    m.layers.push(Layer { color: Some(Paint::Ramp(grain.clone(), vec![h("#3b2c20"), h("#6b5139"), h("#8f7456"), h("#a48c6f")])), rough: Some(Field::Num(0.85)), height: Some(grain * 0.0003 + Field::Num(-0.0006)), mask: Some(off.step(cut, cut + 0.008)), ..Default::default() });
+    m.layers.push(Layer { color: one([0.55, 0.49, 0.40]), rough: Some(Field::Num(0.75)), mask: Some((Field::Cavity(0.035).step(0.2, 0.9) * 0.8 + cloud(0.35, 0.6, 316 + seed).step(0.55, 0.85) * 0.30) * (0.4 + 0.6 * a)), multiply: true, ..Default::default() });
     m
 }
 

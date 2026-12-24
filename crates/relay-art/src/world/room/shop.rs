@@ -525,7 +525,7 @@ impl Shop {
             if w > 0. && o.sag > 0. { let s = (1. - u * u).max(0.) * (1. - (v * 0.9 + 0.1).powi(2)).max(0.); p[2] -= o.sag * s.powf(1.3) * w }
             // Folds: out from the corners, and short ones off the seams.
             if o.folds > 0. {
-                let (cx, cy) = (h[0] - p[0].abs(), h[1] - p[1].abs());
+                let (cx, cy) = ((h[0] - p[0].abs()).max(0.), (h[1] - p[1].abs()).max(0.));
                 let far = cx.hypot(cy);
                 let a = cy.atan2(cx);
                 let ray = (noise::smooth([(a * 5.5) as f32, (far * 6.) as f32, (u.signum() * 3. + v.signum()) as f32 + 0.5], seed, [0; 3]) as f64 - 0.5) * 2. * (-far / (0.45 * h[0].min(h[1])).max(0.05)).exp();

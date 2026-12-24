@@ -29,7 +29,7 @@ pub fn usual(what: &str, kind: &str, style: &str) -> D3 {
 
 pub fn store(s: &mut Shop, p: &Piece) {
     match (p.what.as_str(), p.kind.as_str()) {
-        ("shelf", "wall") => wall_shelf(s, p),
+        ("shelf", "wall") => { let back = -p.size[1] / 2.; s.on(at([0., back, 0.]), |s| wall_shelf(s, p)) }
         ("shelf", "rack") => rack(s, p),
         ("shelf", _) => bookcase(s, p),
         (_, "wardrobe") => wardrobe(s, p),
@@ -143,7 +143,7 @@ fn bookcase(s: &mut Shop, p: &Piece) {
 }
 
 fn wall_shelf(s: &mut Shop, p: &Piece) {
-    // Its back is the wall at y = depth / 2; it hangs with its foot at z = 0.
+    // It hangs on a wall at y = 0 with its foot at z = 0.
     let [w, d, h] = p.size;
     let (x, y) = (w / 2., d / 2.);
     let m = stuff(&p.style);

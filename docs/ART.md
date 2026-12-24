@@ -470,6 +470,29 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.
 
+## Furniture and rooms
+
+`room.*` (`src/world/room/`, `star_room.rs`; `relay-art spec rooms` is the whole API) makes furniture as a joiner does, board by board, and rooms from
+pieces that snap to a grid. A piece is one call and a style: `room.chair("worn")`, `room.kitchen("modern", units=["tall", "base", "sink"])`. The four
+styles are not four paints: a medieval chair is pegged oak, a modern one bent and slim, a worn one has lost its varnish and some of its stuffing, one of a
+station is plates on a column.
+
+- **The bench** (`shop.rs`). Every board of what has a grain is a part of its own, so the grain runs along it and no two boards match; stones, bricks and
+  slabs share nine tones. Rims are round where hands go, edges broken as a plane leaves them. Cushions are stuffed (`Pad`): crown, sag, folds from
+  the seams, buttons that pull in. A blanket is cloth that fell on the bed.
+- **What moves** is a `Mover`: a name, a pivot, an axis, how far. `room.build()` makes `SM_<name>` of what stands still and one asset for each door,
+  drawer, lid, casement or seat, its origin on its hinge or its middle, and puts it with `kind="Moves"` and `axis`, `turns` (degrees) or `slides`
+  (metres). `open=` stands them open.
+- **Paint** (`paint.rs`) knows each stuff in each style: lacquer over wood, enamel over iron that rusts where it chipped, a rug knotted in borders
+  round a medallion, the backs of books. `age=` is wear, dirt and years at once. `it.paint()` is the same for `a.texture()`.
+- **Walls** (`shell.rs`) run from x = 0 to their length with their face at y = 0 and their body behind it, so walls put end to end leave whole metres
+  inside. Every second row of stones and boards reaches into the next piece, where a neighbour's runs on. A wall with a hole stops a body with
+  boxes round the hole. Doors and windows stand where their wall does.
+- **Whole rooms** (`plan.rs`). `room.whole("tavern")` lays out a tavern, bedroom, cell, laboratory or office on tiles of 2 m, lights it by its own
+  lamps, candles and windows and adds three pictures of it. A larger `size=` leaves more floor.
+- **How many triangles.** `detail="mid"` or `"low"` makes a piece with fewer from the start; sparser versions for far away are grown again in
+  the same way, with fewer steps round what is round and without nails, pages and laths. `recipes/rooms.star` has some of each.
+
 ## Animation
 
 A clip is a list of things done in order, each on what is there so far. Turns are degrees from rest

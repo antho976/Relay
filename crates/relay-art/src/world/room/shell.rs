@@ -262,7 +262,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                 move |x: f64, z: f64| {
                     let edge = [x, l - x, h - z, z + 0.10].into_iter().chain(o.map(|o| ((o[0] - x).max(x - o[1]).max(o[2] - z).max(z - o[3])) - 0.02)).fold(9f64, f64::min);
                     let low = (1. - z / 1.3).clamp(0., 1.) * 0.10;
-                    let v = n2(x, z, 0.62, 31 + sd) + n2(x, z, 0.21, 32 + sd) * 0.45 + n2(x, z, 0.07, 33 + sd) * 0.22 + low;
+                    let v = n2(x, z, 0.62, 31 + sd) * 1.35 + n2(x, z, 0.21, 32 + sd) * 0.50 + n2(x, z, 0.07, 33 + sd) * 0.20 + low * 1.6;
                     (0.46 - 0.30 * age) - v + ((0.16 - edge) * 2.5).max(0.)
                 }
             };
@@ -489,6 +489,10 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
             let c = Cut { bevel: 0.009, rough: 0.006, bulge: 0., grain: 0, knock: 0.05 };
             let m = (w / 0.66).round().max(1.) as usize;
             for i in 0..m { let x = w * (i as f64 + 0.5) / m as f64; let wide = s.w.d.from(0.062, 0.072); s.block("Wood", [x - wide, 0., -0.17], [x + wide, d, 0.004], &c) }
+            // What the joists lie on, held together with iron where one ends.
+            s.block("Wood", [0.002, -0.11, -0.37], [w - 0.002, 0.11, -0.165], &Cut { bevel: 0.012, ..c });
+            s.block("Iron", [-0.045, -0.118, -0.378], [0.045, 0.118, -0.160], &Cut { bevel: 0.002, rough: 0., bulge: 0., grain: 0, knock: 0. });
+            for z in [-0.31, -0.22] { for x in [-0.024, 0.024] { s.stud("Iron", [x, 0.118, z], [0., 1., 0.], 0.009, 0.006); s.stud("Iron", [x, -0.118, z], [0., -1., 0.], 0.009, 0.006) } }
             s.board("Dark", [0., 0., 0.03], [w, d, t]);
         }
         "stone" => {

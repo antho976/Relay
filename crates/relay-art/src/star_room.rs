@@ -274,7 +274,7 @@ const LOOKS: &[&str] = &["style", "kind", "size", "n", "open", "fill", "age", "s
 /// How worn a style is when nothing is said.
 pub(crate) fn years(style: &str) -> f64 { match style { "medieval" => 0.35, "modern" => 0.05, "worn" => 0.75, _ => 0.15 } }
 
-pub(crate) fn looks(p: &Piece) -> paint::Looks { paint::Looks { style: p.style.clone(), age: p.age, seed: (p.seed % 1000) as u32, half: [p.size[0] / 2., p.size[1] / 2.], kind: p.kind.clone(), ..Default::default() } }
+pub(crate) fn looks(p: &Piece) -> paint::Looks { paint::Looks { style: p.style.clone(), age: p.age, seed: (p.seed % 1000) as u32, half: [p.size[0] / 2., p.size[1] / 2.], kind: if matches!(p.what.as_str(), "wall" | "floor" | "ceiling") { p.what.clone() } else { p.kind.clone() }, ..Default::default() } }
 
 /// A piece as large, as full and as worn as one usually is.
 pub(crate) fn plain(what: &str, kind: &str, style: &str) -> Piece {
