@@ -452,6 +452,7 @@ struct Sure<'a> {
     film: &'a Film,
     color: Vec<V3>,
     unsure: Vec<[f32; 3]>,
+    none: Vec<bool>,
 }
 
 impl Sure<'_> {
@@ -478,6 +479,7 @@ impl Film {
         let [w, h] = self.size;
         let n = w * h;
         let sure = self.settle();
+        let none = &sure.none;
         // What a pixel's colour takes of the light; as much as shows of it, so an edge has none of its own.
         let base: Vec<V3> = sure.color.par_iter().map(|c| c.map(|c| c.max(0.) + 0.02)).collect();
         // How bright light is once the colour is back in it: a little red on a green thing is a great
@@ -492,6 +494,7 @@ impl Film {
         // the brightest it stands by, where noise explains it, and what it had over that goes to those
         // round it. Thrown away, a room lit by few such samples would come out darker than it is.
         let over: Vec<(f32, f32)> = (0..n).into_par_iter().map(|i| {
+            if none[i] { return (1., 0.) }
             let (x, y) = (i % w, i / w);
             let mut near = [0f32; 8];
             let mut k = 0;
@@ -499,13 +502,13 @@ impl Film {
             if let Some(way) = strand {
                 // A hair is as bright as itself further on, not as the next one.
                 for o in [-4, -3, -2, -1, 1, 2, 3, 4] {
-                    if let Some(j) = self.on(i, way, o) { near[k] = bright(&light[j], base[i]); k += 1 }
+                    if let Some(j) = self.on(i, way, o).filter(|j| !none[*j]) { near[k] = bright(&light[j], base[i]); k += 1 }
                 }
             }
             for dy in (-1i32..=1).filter(|_| strand.is_none()) {
                 for dx in -1i32..=1 {
                     let (qx, qy) = (x as i32 + dx, y as i32 + dy);
-                    if (dx != 0 || dy != 0) && qx >= 0 && qy >= 0 && (qx as usize) < w && (qy as usize) < h {
+                    if (dx != 0 || dy != 0) && qx >= 0 && qy >= 0 && (qx as usize) < w && (qy as usize) < h && !none[qy as usize * w + qx as usize] {
                         let q = light[qy as usize * w + qx as usize];
                         near[k] = bright(&q, base[i]);
                         k += 1;
@@ -518,7 +521,7 @@ impl Film {
             let top = if k > 2 { near[k - 2] } else { l };
             if l > top * 1.2 && p[4].sqrt() > l * 0.15 {
                 let mut all = 0.;
-                self.round(i, 2, 1, |j, k| all += k * (-sure.apart(i, j)).exp());
+                self.round(i, 2, 1, |j, k| if !none[j] { all += k * (-sure.apart(i, j)).exp() });
                 (top / l.max(1e-9), 1. / all)
             } else {
                 (1., 0.)
@@ -527,6 +530,7 @@ impl Film {
         light = (0..n).into_par_iter().map(|i| {
             let (p, s) = (light[i], over[i].0);
             let mut out = [p[0] * s, p[1] * s, p[2] * s, p[3], p[4] * s * s];
+            if none[i] { return out }
             self.round(i, 2, 1, |j, k| {
                 if over[j].1 > 0. {
                     let k = k * (-sure.apart(i, j)).exp() * over[j].1 * (1. - over[j].0);
@@ -543,9 +547,12 @@ impl Film {
             let step = 1i32 << level;
             // The noise said of one pixel is itself a guess: that of its neighbours with it.
             let near: Vec<[f32; 2]> = (0..n).into_par_iter().map(|i| {
-                let (mut s, mut d, mut c) = (0., 0., 0.);
-                self.round(i, 1, 1, |j, k| (s, d, c) = (s + light[j][4] * k, d + shade[j][1] * k, c + k));
-                [s / c, d / c]
+                let (mut s, mut d, mut c, mut some) = (0., 0., 0., 0f32);
+                self.round(i, 1, 1, |j, k| {
+                    (d, c) = (d + shade[j][1] * k, c + k);
+                    if !none[j] { (s, some) = (s + light[j][4] * k, some + k) }
+                });
+                [s / some.max(1e-9), d / c]
             }).collect();
             let done: Vec<([f32; 5], [f32; 2])> = (0..n).into_par_iter().map(|i| {
                 let p = light[i];
@@ -562,6 +569,7 @@ impl Film {
                         dark = [dark[0] + shade[j][0] * s, dark[1] + shade[j][1] * s * s];
                         darks += s;
                     }
+                    if none[i] || none[j] { return }
                     let q = light[j];
                     // An edge looks as noise does, but only where it is: what is sure of itself on both
                     // sides of it is left out of it.
@@ -649,6 +657,11 @@ impl Film {
         }).collect()
     }
 
+    /// Whether there is nothing at a pixel: no sample met a thing, nor any light. It has no part in the cleaning. Light given
+    /// to it is a dot beside the thing, as far off as the cleaning looks, and what it gave would be missing on the edge.
+    /// Its colour says nothing: a ray that met nothing brings white.
+    fn none(&self, i: usize) -> bool { self.clear[i] > 1. - 1e-6 && self.light[i] == [0.; 3] }
+
     /// The way hair goes at a pixel that is mostly hair of one way.
     fn strand(&self, i: usize) -> Option<[f32; 2]> {
         let [a, b] = self.hair[i];
@@ -704,14 +717,15 @@ impl Film {
             });
             std::array::from_fn(|k| if count[k] >= 4 { own[k].max(sum[k] / count[k] as f32) } else { own[k] })
         }).collect();
-        let mut sure = Sure { film: self, color: self.color.clone(), unsure };
+        let mut sure = Sure { film: self, color: self.color.clone(), unsure, none: (0..self.color.len()).into_par_iter().map(|i| self.none(i)).collect() };
         for step in [1, 2] {
             let color: Vec<V3> = (0..sure.color.len()).into_par_iter().map(|i| {
-                if sure.unsure[i][0] < 1e-6 {
+                if sure.unsure[i][0] < 1e-6 || sure.none[i] {
                     return sure.color[i];
                 }
                 let (mut sum, mut all) = ([0f32; 3], 0f32);
                 self.round(i, 2, step, |j, k| {
+                    if sure.none[j] { return }
                     // What is sure of its colour is another thing beside it.
                     let k = k * (-sure.apart(i, j)).exp() * if sure.unsure[j][0] < 1e-6 { 0.02 } else { 1. };
                     (0..3).for_each(|c| sum[c] += sure.color[j][c] * k);

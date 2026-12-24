@@ -326,6 +326,43 @@ fn hair_is_the_same() {
     }
 }
 
+/// A bright thing with loose hairs before nothing at all, few samples a pixel: the cleaning evens out what is seen, and where
+/// nothing is it stays nothing to the last step, however near or far the thing is. By the processor and by the card.
+#[test]
+fn nothing_lies_round_a_bright_thing() {
+    let b = ball([0.; 3], 0.1);
+    let mats = [Material { color: [0.9; 3], rough: 0.4, ..Default::default() }.ready()];
+    let look = Look { color: [0.85, 0.7, 0.45], said: true, ..Default::default() };
+    let things = vec![Thing { mesh: &b, mats: &mats, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
+    let eye = View { tilt: 10., ..Default::default() }.fit([160, 160], b.positions.iter().map(|p| p.map(|x| x * 1.6)), [0.; 3], 0.16);
+    let film = |clean: bool, samples: u32, card: bool| -> Film {
+        let mut shot = Shot { clean, ..shot([160, 160], samples) };
+        shot.rules.world = false;
+        let (comb, lights, world) = (locks(&look), vec![Light::ball([-0.5, -0.9, 0.7], 0.05, [90.; 3])], Arc::new(sky()));
+        if card {
+            let job = gpu::Job { moments: &[&things], least: 1e-5, air: &no_air(), hair: Some(&comb), sky: None, glows: None, lights: &lights, world: &world, catch: None, eye: &eye, shot: &shot, pool: None, glow: false, motes: &[], relief: None, most: None };
+            return gpu::film(&job).unwrap().film;
+        }
+        let mut scene = Scene::over(&[&things], 1e-5, lights, world, None);
+        scene.hair = Some(Box::new(comb.grown(false)));
+        scene.pixel = eye.pixels(160);
+        develop(&scene, &eye, &shot, false)
+    };
+    for card in [false, true] {
+        if card && none() { return }
+        let (raw, clean) = (film(false, 16, card), film(true, 16, card));
+        let empty: Vec<usize> = (0..raw.clear.len()).filter(|i| raw.clear[*i] > 1. - 1e-6 && raw.light[*i] == [0.; 3]).collect();
+        let edge = (0..raw.clear.len()).filter(|i| raw.clear[*i] > 0.5 && raw.clear[*i] < 1. - 1e-6).count();
+        assert!(empty.len() > 5000 && edge > 200, "{} pixels show nothing and {edge} little", empty.len());
+        for on in [None, Some([0.; 3]), Some([0.2, 0.3, 0.4])] {
+            let tone = relay_art::render::shoot::Tone::Neutral;
+            let (a, b) = (raw.print(tone, 1., on, 0.8), clean.print(tone, 1., on, 0.8));
+            let other = empty.iter().filter(|i| a.px[**i] != b.px[**i]).count();
+            assert!(other == 0, "{other} of {} pixels where nothing is are not the background any more, card: {card}, on {on:?}", empty.len());
+        }
+    }
+}
+
 /// Light with a shape of its own: seen, seen in what mirrors, in haze and out of focus, as it goes, on nothing; and
 /// what it lights.
 #[test]

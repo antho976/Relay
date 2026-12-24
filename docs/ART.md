@@ -920,7 +920,8 @@ numbers whether to look again. A picture whose ask, models and textures have not
   and no brighter than noise explains, and colour goes back in, so textures stay sharp. What light owes to scratches, pores and
   threads is taken off before and put back after: how it goes with their lean and dullness is found from the sixty pixels around at once
   (a line through them, as in Bitterli 2016). Brushed steel at 96 samples keeps .61 of its lines that way, and .32 without.
-  `denoise=False` turns it all off.
+  `denoise=False` turns it all off. What shows
+  nothing at all, no surface and no light, has no part in it: round a thing before a clear background it stays as clear as it was.
 - **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
   colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
   the shadow, faded out before the edge of the picture.
