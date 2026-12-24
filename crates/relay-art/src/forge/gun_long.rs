@@ -505,7 +505,7 @@ pub fn sniper(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("gun", "Steel", 0.8, catch);
     let long = if g.has("longmag") { 112. } else { 62. };
     b.magazine("gun", &[path(4.), path(30.), path(long - 14.), path(long)], [6.2, 66.], [6., 1.6, 1.8], "Steel", true);
-    let back = b.stock(g, -6., -26., 15.5, 262., 0.5);
+    let back = b.stock(g, -6., -34., 15.5, 262., 0.5);
     if g.has("bipod") { b.bipod([fore - 34., 0., -37.]) }
     let hold = [0., 0., -76.];
     b.point("grip_main", "gun", hold);
