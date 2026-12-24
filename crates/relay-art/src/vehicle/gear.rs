@@ -194,21 +194,25 @@ pub fn cushion(s: &mut Shell, f: &Frame, size: P, k: f64, n: usize) {
     };
     // Angles closer where it is bent more.
     let even = |t: f64, m: f64| { let x = t * m; let (i, r) = (x.floor(), x.fract()); (i + 0.5 + 0.5 * (2. * r - 1.).signum() * (2. * r - 1.).abs().powf(0.75)) / m };
-    s.grid(&|u, v| at(even(u, 4.), v), n, n / 2, false);
+    s.grid(&|u, v| at(even(u, 4.), v), n, n / 2, true);
 }
 
 /// A seat that looks to -y, its cushion's middle at a frame's origin.
 pub fn seat(b: &mut Rig, bone: &str, f: &Frame, w: f64, bucket: bool) {
-    let n = b.sides(16, 8);
+    let (n, k) = (b.sides(24, 8), b.sides(16, 8));
     let s = b.on(bone, M::Seat);
-    cushion(s, &f.move_([0., 0.02, 0.]).turn(0, -6.), [w * 0.72, 0.50, 0.15], 4., n);
+    let low = f.move_([0., 0.02, 0.]).turn(0, -6.);
+    cushion(s, &low, [w * 0.72, 0.50, 0.15], 4., n);
     let back = f.move_([0., 0.27, 0.34]).turn(0, 14.);
     cushion(s, &back, [w * 0.70, 0.13, 0.62], 4., n);
+    // Sewn across in channels.
+    for i in 0..5 { cushion(s, &low.move_([0., -0.185 + 0.082 * i as f64, 0.058]), [w * 0.54, 0.088, 0.060], 3.2, k) }
+    for i in 0..6 { cushion(s, &back.move_([0., -0.050, -0.215 + 0.086 * i as f64]), [w * 0.52, 0.056, 0.092], 3.2, k) }
     if bucket { for x in [-1., 1.] {
         cushion(s, &f.move_([x * w * 0.40, 0.02, 0.025]).turn(0, -6.).turn(1, x * 14.), [w * 0.19, 0.50, 0.17], 3., n);
         cushion(s, &back.move_([x * w * 0.38, -0.035, -0.04]).turn(2, x * 16.), [w * 0.17, 0.16, 0.50], 3., n);
     } }
-    cushion(s, &back.move_([0., 0., 0.42]), [w * 0.50, 0.10, 0.17], 3.4, n);
+    cushion(s, &back.move_([0., 0., 0.42]), [w * 0.50, 0.10, 0.17], 3., n);
     let m = b.on(bone, M::Metal);
     for x in [-1., 1.] { m.rod(back.of([x * w * 0.13, 0., 0.28]), back.of([x * w * 0.13, 0., 0.37]), 0.006, 6) }
     let t = b.on(bone, M::Cabin);

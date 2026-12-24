@@ -141,6 +141,16 @@ impl Of<'_> {
         }
         v
     }
+    /// What one sits among in a clean one: matt, even, a little darker in its folds.
+    fn within(&self, color: &str, rough: f64) -> Vec<Layer> {
+        let (color, s) = (c(color), self.seed);
+        vec![Layer {
+            color: Some(Paint::Ramp(cloud(0.12, 0.6, 0.3, s + 71), vec![shade(color, 0.92, 0.), shade(color, 1.08, 0.)])),
+            rough: Some(num(rough) + cloud(0.03, 0.6, 0.2, s + 72) * 0.06),
+            metal: Some(num(0.)),
+            ..Layer::default()
+        }]
+    }
     fn ready(&self, name: &str, color: &str, set: impl FnOnce(&mut Look)) -> Vec<Layer> {
         let mut l = Look { color: hex(color), wear: self.pick([0.25, 0.45, 0.75]), dirt: self.pick([0.12, 0.6, 0.8]), age: self.pick([0.1, 0.35, 0.85]), seed: self.seed, ..Look::default() };
         set(&mut l);
@@ -157,6 +167,8 @@ impl Of<'_> {
             M::Metal => { let mut v = self.ready("steel", "#c3c5c8", |l| { l.rough = Some(self.pick([0.24, 0.36, 0.55])); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.05, 0.62]))); v }
             M::Steel => { let mut v = self.ready("steel", "#56575a", |l| { l.rough = Some(0.5); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0.04, 0.32, 0.85]))); v }
             M::Rubber => self.ready("rubber", "#1c1c1d", |_| {}),
+            M::Cabin if self.state == State::Clean => self.within("#212225", 0.72),
+            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#2b2a2c", 0.86),
             M::Cabin => self.ready("plastic", "#26272a", |l| l.rough = Some(0.68)),
             M::Seat => self.ready("leather", if self.kind == "motorbike" { "#1a1817" } else { "#2c2724" }, |l| l.rough = Some(0.6)),
             M::Wood => self.ready("wood", if big { "#5f4229" } else { "#6f4526" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "mahogany" }.into()); if self.state == State::Wrecked { l.color = hex("#7b6248") }; l.rough = Some(self.pick([0.40, 0.58, 0.85])); l.scale = if big { 3. } else { 1. } }),
@@ -171,7 +183,7 @@ impl Of<'_> {
             M::Glow => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
         // Mud does not stay on what a wiper goes over or what is within.
-        let takes = match m { M::Cabin | M::Seat => 0.35, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
+        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0.2 } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
         if takes > 0. { self.weather(&mut v, takes) }
         v
     }

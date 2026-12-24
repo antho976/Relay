@@ -197,26 +197,27 @@ fn door(b: &mut Rig, body: &Body, n: &str, skin: &[Q], frame: &[Q], win: &[Q], y
     b.on(n, M::Paint).swept(&[at(0., 0.002), at(0.04, 0.022), at(0.14, 0.030), at(0.5, 0.034), at(0.86, 0.030), at(0.96, 0.022), at(1., 0.002)], &|_| boxed(-0.0085, -0.012, 0.0085, 0.012, 0.006), [0., 0., 1.], false);
 }
 
-/// What stands round the side glass. The doors begin at `from`.
-fn pillars(b: &mut Rig, s: &dyn Fn(Q) -> P, cage: &[Q], open: [&Vec<Q>; 2], from: f64, l: &Lay) {
-    let mut k = Shell::default();
-    k.panel(s, cage, &[open[0].clone(), open[1].clone()], l);
+/// What stands round the side glass: over each door it is open down to the skin, so nothing of it stays across one that opens.
+fn pillars(b: &mut Rig, s: &dyn Fn(Q) -> P, cage: &[Q], open: [&Vec<Q>; 2], l: &Lay) {
+    let (foot, end) = (cage[0][1], cage[1]);
+    let mut o = vec![cage[0]];
+    for w in open {
+        let n = w.len();
+        let low = w.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
+        let ends = |k: f64| (0..n).filter(|i| w[*i][1] < low + 0.03).min_by(|i, j| (w[*i][0] * k).total_cmp(&(w[*j][0] * k))).expect("a corner");
+        let (a, z) = (ends(1.), ends(-1.));
+        let walk = |d: usize| -> Vec<Q> { let mut i = a; let mut r = vec![w[a]]; while i != z { i = (i + d) % n; r.push(w[i]) } r };
+        let high = |r: &[Q]| r.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
+        let (r, t) = (walk(1), walk(n - 1));
+        let over = if high(&r) > high(&t) { r } else { t };
+        o.push([over[0][0], foot]);
+        o.extend(&over);
+        o.push([over[over.len() - 1][0], foot]);
+    }
+    o.push(end);
+    o.extend(&cage[2..]);
+    b.on("chassis", M::Paint).panel(s, &dedup(o), &[], l);
     let rim: Vec<Vec<P>> = open.iter().map(|o| walked(o, 0.03).into_iter().map(s).collect()).collect();
-    // The lowest of the openings over a place along it.
-    let high = |y: f64| rim.iter().flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()]))).filter(|(a, b)| (a[1] - y) * (b[1] - y) <= 0. && (a[1] - b[1]).abs() > 1e-9).map(|(a, b)| mix(a[2], b[2], (y - a[1]) / (b[1] - a[1]))).min_by(f64::total_cmp);
-    let front = rim[0].iter().copied().min_by(|a, b| a[1].total_cmp(&b[1])).expect("a corner");
-    let seam = rim[1].iter().map(|p| p[1]).fold(f64::MAX, f64::min);
-    // What lies under the glass goes with the door it is on.
-    let whose: Vec<usize> = k.t.iter().map(|t| {
-        let m = mul(add(add(k.p[t[0] as usize], k.p[t[1] as usize]), k.p[t[2] as usize]), 1. / 3.);
-        let under = if m[1] < front[1] { m[1] > from && m[2] < front[2] + 0.016 } else { high(m[1]).is_some_and(|z| m[2] < z + 0.016) };
-        if !under { 0 } else if m[1] < seam { 1 } else { 2 }
-    }).collect();
-    let part = |n: usize| { let mut s = k.clone(); let mut i = 0; s.t.retain(|_| { i += 1; whose[i - 1] == n }); let mut i = 0; s.soft.retain(|_| { i += 1; whose[i - 1] == n }); s };
-    b.on("door_front_l", M::Paint).add(&part(1));
-    b.on("door_rear_l", M::Paint).add(&part(2));
-    let k = part(0);
-    b.on("chassis", M::Paint).add(&k);
     // The post between the doors, from the sill to the roof, behind both.
     let y = rim[1].iter().map(|p| p[1]).fold(f64::MAX, f64::min);
     let top = rim[1].iter().filter(|p| p[1] < y + 0.03).max_by(|a, b| a[2].total_cmp(&b[2])).copied().expect("a corner");
@@ -351,11 +352,15 @@ pub fn hatchback(b: &mut Rig) {
         b.on(c, M::Paint).panel(&hull, &disc(cap[0], cap[1], 0.075, 20), &[], &Lay { step: 0.03 * 1., ..panel });
         // A dark lens, a ring of light in it and a small lamp within that.
         b.on(c, M::Trim).panel(&hull, &tl, &[], &Lay { gap: 0.001, out: -0.004, deep: 0.03, ..panel });
-        let (ring, core) = (drawn_in(&hull, &tl, 0.012), drawn_in(&hull, &tl, 0.034));
+        let mid = tl.iter().fold([0.; 2], |m, q| [m[0] + q[0] / tl.len() as f64, m[1] + q[1] / tl.len() as f64]);
+        let part = |k: f64| -> Vec<Q> { tl.iter().map(|q| [mix(mid[0], q[0], k), mix(mid[1], q[1], k)]).collect() };
         let lit = Lay { gap: 0., r: 0.002, deep: 0.004, out: 0.001, step: b.step(0.02), ..panel };
-        b.on(c, M::Red).panel(&hull, &ring, std::slice::from_ref(&core), &lit);
-        b.on(c, M::Amber).panel(&hull, &drawn_in(&hull, &core, 0.010), &[], &lit);
-        pillars(b, &house, &cage, [&ff, &rf], hull(fl[fl.len() - 1])[1], &b_lay(0.09, panel));
+        for (m, k, hole) in [(M::Red, 0.92, 0.70), (M::Red, 0.64, 0.36)] { b.on(c, m).panel(&hull, &part(k), &[part(hole)], &lit) }
+        b.on(c, M::Amber).panel(&hull, &part(0.30), &[], &lit);
+        // The rubber that the tailgate shuts on.
+        let shut: Vec<P> = (0..=10).map(|i| { let q = [body.glass.col(mix(9.44, 9.46, i as f64 / 10.)), mix(g0, body.glass.row(4.3), i as f64 / 10.)]; mad(house(q), way(&house, q), -0.012) }).collect();
+        b.on(c, M::Rubber).swept(&shut, &|_| vec![[-0.03, -0.006], [0.03, -0.006], [0.03, 0.006], [-0.03, 0.006]], [1., 0., 0.], false);
+        pillars(b, &house, &cage, [&ff, &rf], &b_lay(0.09, panel));
         b.bone("door_front_l", c, [0.86, -0.89, 0.60], [0., 0., 1.]);
         b.bone("door_rear_l", c, [0.86, 0.13, 0.60], [0., 0., 1.]);
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.02, 0.040]), ("door_rear_l", &rear_door, &rf, &wr, [0.84, 0.905])] {
@@ -696,7 +701,7 @@ pub fn pickup(b: &mut Rig) {
             let o = over(y, a, z, 0.034);
             for i in [3usize, 8, 14, 19] { let q = o[i]; b.on(c, M::Steel).stud(mad(hull(q), way(&hull, q), 0.0155), way(&hull, q), 0.0075, 6) }
         }
-        pillars(b, &house, &cage, [&ff, &rf], hull(fl[fl.len() - 1])[1], &b_lay(0.09, panel));
+        pillars(b, &house, &cage, [&ff, &rf], &b_lay(0.09, panel));
         b.bone("door_front_l", c, [0.90, -1.03, 0.80], [0., 0., 1.]);
         b.bone("door_rear_l", c, [0.90, 0.12, 0.80], [0., 0., 1.]);
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.03, 0.030]), ("door_rear_l", &rear_door, &rf, &wr, [0.845, 0.905])] { door(b, &body, n, skin, frame, win, y, 0.985, &doors, &lay_f) }
