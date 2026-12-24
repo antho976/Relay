@@ -21,6 +21,7 @@ const LONG: usize = 48;
 const REACH: f32 = 0.6;
 
 /// A plate made: its mesh, what each of its lames hangs on, and where its rims are.
+#[derive(Clone)]
 pub struct Made {
     pub mesh: Mesh,
     /// The same by the few triangles a game gets, when that was asked for ([`crate::forge::light`]).

@@ -967,7 +967,9 @@ before.
 Hair of a person's head is known again by the body and by what is worn in the room it looked in (`src/groom/near.rs`): another
 poleyn grows no brow anew. Hair that lies on what is worn grows again with every change of that.
 
-And only points that something changed near ask again how shut in they are (`src/hollows.rs`).
+And a body is not made anew as a whole. Each plate is known by itself, the body and clothes under it and the plates it lies on
+(`src/rig/plates.rs`), so another helmet leaves the rest of a suit as it was, and those that lie on none of each other are made
+side by side; and only points that something changed near ask again how shut in they are (`src/hollows.rs`).
 
 ### On the graphics card
 

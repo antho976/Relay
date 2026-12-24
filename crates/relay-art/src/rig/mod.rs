@@ -45,6 +45,8 @@ pub mod stage;
 pub mod touch;
 pub mod motion;
 pub mod names;
+pub mod plates;
+mod cover;
 pub mod mount;
 pub mod sense;
 pub mod poke;
