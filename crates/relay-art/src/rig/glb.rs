@@ -382,6 +382,8 @@ pub fn read(bytes: &[u8], name: &str) -> Result<Figure, String> {
     let heels = &doc["asset"]["extras"]["heels"];
     let mut f = raw.figure(name)?;
     if let (Some(d), Some(h)) = (heels["degrees"].as_f64(), heels["lift"].as_f64()) { (f.pitch, f.high) = ((d as f32).clamp(0., 90.), h as f32) }
+    // Which of its materials are strips of hair, said where they were made.
+    f.hairy = f.mats.iter().filter(|n| f.look.materials.iter().any(|m| m["name"].as_str() == Some(n.as_str()) && m["extras"]["relay"]["hair"].is_object())).cloned().collect();
     for (clip, told) in told { if let Some(c) = f.clips.iter_mut().find(|c| c.name == clip) { c.events = told } }
     Ok(f)
 }
