@@ -872,9 +872,10 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
     out
 }
 
-/// The faces looked at closest, a body's hands and feet: a layer of the mesh, and how many times finer they are laid.
+/// How closely a face is looked at: a layer of the mesh. [`FINER`] says how many times finer each is laid: as all else is; a
+/// body's hands and feet; skin that long hair lies over; a beast's legs, whose hair is in the picture alone.
 pub const CLOSE: &str = "close";
-const CLOSER: f32 = 2.;
+pub const FINER: [f32; 4] = [1., 2., 0.5, 1.5];
 
 /// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
@@ -887,7 +888,7 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     flats.extend(known);
     let close = m.u32s(CLOSE);
     // A piece is of one material, and its faces all as fine.
-    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * if close.is_some_and(|c| c[f.piece.faces[0] as usize] > 0) { CLOSER } else { 1. };
+    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * close.map_or(1., |c| FINER[(c[f.piece.faces[0] as usize] as usize).min(3)]);
     let mut packed;
     let mut tries = 0;
     loop {

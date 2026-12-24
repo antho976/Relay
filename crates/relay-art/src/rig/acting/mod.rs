@@ -241,7 +241,8 @@ impl Show<'_> {
 
     /// Its fingers, by a pose's name, on the side told of a right-handed body.
     pub fn fingers(&mut self, k: usize, t: f64, pose: &str, much: f32) {
-        if let Some(d) = ready(pose) { let k = self.side(k); self.s.finger(k, t, &d, much) }
+        let d = if pose == "relaxed" { super::hand::resting(self.d.f) } else { ready(pose) };
+        if let Some(d) = d { let k = self.side(k); self.s.finger(k, t, &d, much) }
     }
 
     pub fn event(&mut self, name: &str, t: f64, long: Option<f64>, bone: Option<usize>) {

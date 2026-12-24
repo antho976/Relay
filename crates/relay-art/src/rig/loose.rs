@@ -35,7 +35,7 @@ pub fn lay(f: &Figure, c: &mut Clip, rest: &[Trs], fist: f32, late: bool) {
         if !part { theirs.fill(0.) }
         if !moved && !told || part {
             // Bodies made with hands that hang already keep them so.
-            let hangs: Digits = if h.straight() { ready("relaxed").unwrap_or_default() } else { std::array::from_fn(|k| h.digits[k].as_ref().map_or([0.; 5], |d| d.rest)) };
+            let hangs: Digits = if h.straight() { super::hand::resting(f).unwrap_or_default() } else { std::array::from_fn(|k| h.digits[k].as_ref().map_or([0.; 5], |d| d.rest)) };
             let shut = ready("fist").unwrap_or_default();
             if h.straight() || fist != 0. {
                 let d = if fist < 0. { mix(&hangs, &ready("flat").unwrap_or_default(), -fist) } else { mix(&hangs, &shut, fist) };
