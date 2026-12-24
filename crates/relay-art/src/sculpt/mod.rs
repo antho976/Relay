@@ -84,6 +84,12 @@ fn usual(s: &Shape) -> Option<u32> {
     }
 }
 
+/// Whether a recipe itself said with `fewer()` how many triangles it has.
+pub fn said(s: &Shape) -> bool {
+    let Shape::Solid(s) = s else { return false };
+    match &**s { Solid::Fewer { tris, .. } => *tris > 0, Solid::Moved { of, .. } => said(of), _ => false }
+}
+
 /// The fine body a shape is made of, with how many triangles `fewer()` asks of it (none: as many as suit it).
 pub fn fine(s: &Shape) -> Option<(Shape, Option<u32>)> {
     if is_fine(s) {

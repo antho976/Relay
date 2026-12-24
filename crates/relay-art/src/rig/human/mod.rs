@@ -265,7 +265,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let side = unit(sub(side, mul(long, dot(side, long))));
     let ahead = relay_mesh::math::cross(long, side);
     // As far under the floor as the feet go: great ones melt deeper than a person's. By whole cells, so that his are as they were.
-    let under = -0.01 * s - ((-0.01 * s - lo[2]) / nc).ceil().clamp(0., 60.) * nc;
+    let under = -0.01 * s - ((-0.01 * s - lo[2]) / nc + 3.).ceil().clamp(0., 60.) * nc;
     let rooms = [
         room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
         room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),

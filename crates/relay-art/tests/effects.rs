@@ -358,7 +358,8 @@ fn what_the_spec_shows_works() {
 fn a_quick_look_and_what_does_not_meet() {
     let s = Set::new("look");
     let call = |more: Value| {
-        let mut v = json!({"root": &*s.0 as &Path, "path": "a.star", "recipe": "a.star"});
+        let mut v = json!({"root": &*s.0 as &Path});
+        v[if ["film", "render"].iter().any(|op| more["op"] == *op) { "path" } else { "recipe" }] = json!("a.star");
         v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         s.1.handle(&v)
     };
@@ -368,9 +369,9 @@ fn a_quick_look_and_what_does_not_meet() {
     assert!(a["ok"] == true && a["cells"]["frames"] == 6 && a["cells"]["fps"] == 1.5, "{a}");
     // Its clip is a second long, so it meets no four of the orb's.
     std::fs::write(s.0.join("b.star"), RECIPE.replace("f.clip(\"Swing\", 1)", "f.clip(\"Swing\", 1, loop=True)").replace("(1, (0, 80, 0), \"linear\")", "(1, (0, -80, 0), \"linear\")") + "effect(\"Much\", \"orb\", at=[0, 0, 1], wisps=4)\n").unwrap();
-    let sheet = |fx: Value| { let a = call(json!({"op": "render", "path": "b.star", "recipe": "b.star", "of": "SK_Arm", "size": 32, "samples": 1, "sheet": {"frames": 2, "clip": "Swing"}, "effects": [fx], "fresh": true})); assert_eq!(a["ok"], true, "{a}"); a["notes"].to_string() };
+    let sheet = |fx: Value| { let a = call(json!({"op": "render", "path": "b.star", "of": "SK_Arm", "size": 32, "samples": 1, "sheet": {"frames": 2, "clip": "Swing"}, "effects": [fx], "fresh": true})); assert_eq!(a["ok"], true, "{a}"); a["notes"].to_string() };
     assert!(sheet(json!({"kind": "orb", "at": [0, 0, 1]})).contains("loop=1"), "{}", sheet(json!({"kind": "orb", "at": [0, 0, 1]})));
     assert!(!sheet(json!({"kind": "orb", "at": [0, 0, 1], "loop": 0.5})).contains("comes round"));
-    let a = call(json!({"op": "check", "path": "b.star", "recipe": "b.star"}));
+    let a = call(json!({"op": "check", "recipe": "b.star"}));
     assert!(a["effects"].to_string().contains("fx_overdraw") && a["effects"].to_string().contains("Much") && !a["effects"].to_string().contains("\"Orb\""), "{a}");
 }

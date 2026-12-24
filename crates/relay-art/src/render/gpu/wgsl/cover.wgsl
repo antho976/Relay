@@ -248,8 +248,8 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
         color *= 1. - 0.52 * k * clamp(rough, 0.2, 1.);
         rough += (0.24 - rough) * 0.70 * k;
         // The film on it lies smoother than what it is on.
-        lean *= 1. - 0.45 * k;
         let level = eased(0.90, 0.985, n.z);
+        lean *= 1. - (0.45 + 0.36 * level) * k;
         if level > 0. {
             // It stands in the joints first, then in the hollows, then wide.
             let pool = 0.80 * smooth_noise(p / 2.7, seed + 71u) + 0.35 * smooth_noise(p / 0.75, seed + 72u);

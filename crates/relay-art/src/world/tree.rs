@@ -892,14 +892,14 @@ fn palm(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
         // The young ones stand; the old ones hang.
         let rise = 1.25 - 1.75 * t + d.from(-0.1, 0.1);
         let l = s.wide / 2. * d.from(0.92, 1.1) * (1.05 - 0.25 * (1. - t));
-        frond(&mut out, head, a, rise, l, 0.85 + 0.35 * t, [28, 16, 9, 6][level.min(3) as usize], 0.30, d.next(), s.high);
+        frond(&mut out, head, a, rise, l, 0.85 + 0.35 * t, [28, 16, 9, 6][level.min(3) as usize], 0.30, d.next(), 0);
     }
     (k, out)
 }
 
 /// A rib that rises and falls over, with narrow leaves down both its sides.
 #[allow(clippy::too_many_arguments)]
-pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, n: usize, reach: f64, phase: f64, high: f64) {
+pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, n: usize, reach: f64, phase: f64, lace: usize) {
     // None hangs straight out: each turns a little aside on its way, and its own leaves are not all alike.
     let own = |k: f64| ((phase * 97.3 + k) * 0.618_034).fract() - 0.5;
     let turn = |t: f64| a + own(1.) * 0.9 * t * t;
@@ -940,10 +940,11 @@ pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, 
             let long_ = long_ * (1. + 0.34 * u);
             let dir = way(plus(plus(times(along, 0.55 + 0.5 * t + 0.25 * v), times(side, sd)), times(up, 0.20 + 0.45 * u)));
             let lit = way(plus(plus(times(up, 1.), times(side, sd * 0.35)), [0., 0., 0.4]));
-            out.leaf(at, dir, up, [long_, w], 0.38, false, lit, [wind(t), (wind(t) + 0.1).min(1.)], phase as f32, true);
+            // A fern's are leaves of leaves near by; a palm's are blades.
+            let (wind, own) = ([wind(t), (wind(t) + 0.1).min(1.)], (phase * 0.8 + 0.2 * (v + 0.5)) as f32);
+            if lace > 0 { super::leaf::pinna(out, at, dir, up, [long_ * 1.06, w * 0.62], lace, lit, wind, own, u + 0.5) } else { out.leaf(at, dir, up, [long_, w], 0.38, false, lit, wind, own, true) }
         }
     }
-    let _ = high;
 }
 
 /// Its wood (0) or its leaves (1).

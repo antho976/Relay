@@ -194,7 +194,7 @@ BRANCH if (Rain > 0)
     Color *= 1.0 - 0.52 * K * clamp(Rough0, 0.2, 1.0);
     Rough0 = lerp(Rough0, 0.24, 0.70 * K);
     // The film on it lies smoother than what it is on.
-    Lean *= 1.0 - 0.45 * K;
+    Lean *= 1.0 - (0.45 + 0.36 * Level) * K;
     BRANCH if (Level > 0)
     {
         // It stands in the joints first, then in the hollows, then wide.

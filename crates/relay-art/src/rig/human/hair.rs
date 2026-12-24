@@ -71,7 +71,8 @@ pub fn hair(x: &Hair, f: &Face, field: &Field, scalp: &Skin) -> Vec<(Skin, bool)
     let mut out = Vec::new();
     if let Some(c) = comb(&x.style) {
         let cap = cap(x, f, field, scalp, &c);
-        let left = (x.tris as usize).saturating_sub(cap.tris.len()).max(300);
+        // The cap is as fine as the skin it is lifted off: on a body of many triangles it would leave the locks none.
+        let left = (x.tris as usize).saturating_sub(cap.tris.len()).max(x.tris as usize / 2);
         out.push((cap, false));
         out.extend(locks(x, f, field, &c, left).into_iter().map(|s| (s, false)));
     }
