@@ -3,7 +3,8 @@
 use relay_art::engine::Engine;
 use relay_art::mech::{self, moves, Robot};
 use relay_art::rig::{globals, Figure};
-use relay_mesh::math::{dot, len, sub, unit};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 const KINDS: [&str; 4] = ["drone", "spider", "humanoid", "mech"];
@@ -170,4 +171,66 @@ fn the_topic_names_every_word_and_is_in_the_list() {
     let s = relay_art::spec::topic("robots").unwrap();
     for w in KINDS.iter().chain(&ACTS).copied().chain(mech::paint::COATS.iter().map(|c| c.0)).chain(mech::paint::GLOWS.iter().map(|c| c.0)) { assert!(s.contains(w), "{w}") }
     assert!(relay_art::spec::TOPICS.contains("robots") && relay_art::spec::CORE.contains("robots"));
+}
+
+/// How far a point is from a triangle.
+fn off(p: V3, t: &[V3; 3]) -> f32 {
+    let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    let edge = |a: V3, b: V3| { let d = sub(b, a); let k = (dot(sub(p, a), d) / dot(d, d).max(1e-18)).clamp(0., 1.); len(sub(p, add(a, mul(d, k)))) };
+    if len(n) > 1e-12 && (0..3).all(|i| dot(cross(sub(t[(i + 1) % 3], t[i]), sub(p, t[i])), n) >= 0.) { return dot(unit(n), sub(p, t[0])).abs() }
+    edge(t[0], t[1]).min(edge(t[1], t[2])).min(edge(t[2], t[0]))
+}
+/// Whether the line from the one point to the other goes through a triangle.
+fn through(a: V3, b: V3, t: &[V3; 3]) -> bool {
+    let (d, e, g) = (sub(b, a), sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(d, g);
+    let det = dot(e, p);
+    if det.abs() < 1e-14 { return false }
+    let s = sub(a, t[0]);
+    let (u, q) = (dot(s, p) / det, cross(s, e));
+    let (v, k) = (dot(d, q) / det, dot(g, q) / det);
+    u >= 0. && v >= 0. && u + v <= 1. && (0. ..=1.).contains(&k)
+}
+struct Island { bone: Option<String>, what: &'static str, tris: Vec<[V3; 3]>, lo: V3, hi: V3 }
+fn root(up: &[usize], mut i: usize) -> usize { while up[i] != i { i = up[i] } i }
+
+/// Each piece of one touches another on its bone or on a bone next to that: so nothing floats, and in no clip either, since a
+/// piece goes with its bone.
+#[test]
+fn nothing_on_them_floats() {
+    for k in KINDS {
+        let r = robot(k, mech::kind(k).unwrap().tris);
+        let (b, near) = (r.built(), 0.004 * r.height as f32);
+        let mut all: Vec<Island> = Vec::new();
+        for (bone, stuff, skin) in &b.parts {
+            let (mut up, mut at): (Vec<usize>, HashMap<[i32; 3], usize>) = ((0..skin.tris.len()).collect(), HashMap::new());
+            for (i, v) in skin.tris.iter().enumerate().flat_map(|(i, t)| t.map(|v| (i, v))) {
+                let j = *at.entry(skin.pts[v as usize].map(|x| (x / near * 800.).round() as i32)).or_insert(i);
+                let (x, y) = (root(&up, i), root(&up, j));
+                up[x] = y;
+            }
+            let mut of: BTreeMap<usize, Vec<[V3; 3]>> = BTreeMap::new();
+            for (i, t) in skin.tris.iter().enumerate() { of.entry(root(&up, i)).or_default().push(t.map(|v| skin.pts[v as usize])) }
+            all.extend(of.into_values().map(|tris| {
+                let side = |f: fn(f32, f32) -> f32, from: f32| tris.iter().flatten().fold([from; 3], |a, p| std::array::from_fn(|k| f(a[k], p[k])));
+                Island { bone: bone.clone(), what: stuff.name(), lo: side(f32::min, f32::MAX), hi: side(f32::max, f32::MIN), tris }
+            }));
+        }
+        let over: HashMap<&str, Option<&str>> = b.bones.iter().map(|j| (j.name.as_str(), j.parent.as_deref())).collect();
+        let kin = |a: &Island, b: &Island| match (&a.bone, &b.bone) { (Some(x), Some(y)) => x == y || over[x.as_str()] == Some(y) || over[y.as_str()] == Some(x), _ => true };
+        let meet = |a: &Island, b: &Island| {
+            if (0..3).any(|k| a.lo[k] - near > b.hi[k] || b.lo[k] - near > a.hi[k]) { return false }
+            let cut = |a: &Island, b: &Island| a.tris.iter().any(|t| (0..3).any(|i| b.tris.iter().any(|q| through(t[i], t[(i + 1) % 3], q))));
+            let lies = |a: &Island, b: &Island| a.tris.iter().flatten().any(|p| b.tris.iter().any(|t| off(*p, t) < near));
+            cut(a, b) || cut(b, a) || lies(a, b) || lies(b, a)
+        };
+        let mut up: Vec<usize> = (0..all.len()).collect();
+        for i in 0..all.len() { for j in 0..i {
+            let (x, y) = (root(&up, i), root(&up, j));
+            if x != y && kin(&all[i], &all[j]) && meet(&all[i], &all[j]) { up[x] = y }
+        } }
+        let whole = root(&up, 0);
+        let loose: Vec<String> = (0..all.len()).filter(|i| root(&up, *i) != whole).map(|i| format!("{} on {:?} at {:?}", all[i].what, all[i].bone, all[i].lo)).collect();
+        assert!(loose.is_empty(), "{k}: {} of {} float: {:?}", loose.len(), all.len(), &loose[..loose.len().min(6)]);
+    }
 }

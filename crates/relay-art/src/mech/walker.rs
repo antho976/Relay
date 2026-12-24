@@ -80,7 +80,7 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
             m.slots(&c.go([0., 0.10, 0.002]), 0.30, 0.13, 6);
             m.bolts(&c, &[[-0.12, -0.28], [0.12, -0.28]], 0.024);
             let c = m.of_stuff(Armor).clad(&f, &core, (1.06, 1.66), turn(22., 60.), 0.045, 0.015);
-            m.bolts(&c, &[[-0.14, -0.22], [0.14, -0.22], [-0.14, 0.22], [0.14, 0.22]], 0.024);
+            m.bolts(&c, &[[-0.08, -0.22], [0.08, -0.22], [-0.08, 0.22], [0.08, 0.22]], 0.024);
             m.of_stuff(Armor).clad(&f, &core, (2.42, 3.02), turn(-6., 30.), 0.040, 0.014);
             m.of_stuff(Trim).clad(&f, &core, (2.30, 2.38), turn(-20., 60.), 0.030, 0.010);
         }
@@ -129,7 +129,7 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
         // Rungs up its side, for whoever drives it: they say how large it is.
         for i in 0..5 {
             let z = 4.98 + 0.21 * i as f32;
-            m.of_stuff(Steel).tube(&crate::forge::loft::curve(&[[0.92, -0.10, z], [1.00, -0.10, z], [1.00, 0.20, z], [0.92, 0.20, z]], 3), |_| 0.013, 6);
+            m.of_stuff(Steel).tube(&crate::forge::loft::curve(&[[0.78, -0.10, z], [1.00, -0.10, z], [1.00, 0.20, z], [0.78, 0.20, z]], 3), |_| 0.013, 6);
         }
     });
     m.on("torso");
@@ -195,7 +195,7 @@ fn leg(m: &mut Works) {
     if m.small() {
         let c = m.of_stuff(Armor).clad(&f, &sh, (0.40, l * 0.68), (50., 130.), 0.05, 0.016);
         m.hatch(&c.go([0.06, -0.02, 0.]), 0.20, 0.26);
-        m.print(&c.go([-0.12, 0.16, 0.002]), "NO STEP", 0.045);
+        m.print(&c.go([-0.10, 0.17, 0.002]).turn(2, 180.), "NO STEP", 0.045);
         m.of_stuff(Armor).clad(&f, &sh, (0.38, l * 0.80), (146., 212.), 0.045, 0.015);
         m.of_stuff(Frame).clad(&f, &sh, (0.42, l * 0.80), (232., 308.), 0.035, 0.012);
     }
@@ -318,7 +318,7 @@ fn arm(m: &mut Works, number: &str) {
 fn rotary(m: &mut Works) {
     let b = m.of("barrel_*");
     let f = Fr::face(b, AHEAD, UP);
-    m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.20, 0.], [0.24, 0.03], [0.24, 0.16], [0.20, 0.19]]);
+    m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.17, -0.16], [0.17, 0.], [0.20, 0.], [0.24, 0.03], [0.24, 0.16], [0.20, 0.19]]);
     m.of_stuff(Trim).turned(&Fr::face(add(b, [0.05, 1.50, -0.44]), OUT, UP).go([0., 0., -0.24]), &[[0.27, 0.], [0.30, 0.03], [0.30, 0.13], [0.28, 0.14], [0.28, 0.32], [0.30, 0.33], [0.30, 0.43], [0.27, 0.46]]);
     m.on("gun_*").hose(&[add(b, [-0.10, 1.36, -0.66]), add(b, [-0.12, 0.96, -0.72]), add(b, [-0.06, 0.50, -0.52]), add(b, [0., 0.28, -0.22])], 0.062);
     m.on("barrel_*").of_stuff(Steel);
@@ -335,7 +335,7 @@ fn rotary(m: &mut Works) {
 fn cannon(m: &mut Works) {
     let b = m.of("barrel_*");
     let f = Fr::face(b, AHEAD, UP);
-    m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.20, 0.], [0.25, 0.04], [0.25, 0.34], [0.21, 0.38]]);
+    m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.17, -0.26], [0.17, 0.], [0.20, 0.], [0.25, 0.04], [0.25, 0.34], [0.21, 0.38]]);
     m.of_stuff(Armor).lined(&Fr::face(add(b, [0., 1.30, -0.40]), AHEAD, UP), &[(0., sect(0.20, 0.16, 0.14, 0.05, 2)), (0.08, sect(0.24, 0.19, 0.17, 0.06, 2)), (0.62, sect(0.24, 0.19, 0.17, 0.06, 2)), (0.72, sect(0.18, 0.14, 0.13, 0.05, 2))], 0.022, &[0.24, 0.46], 0.02);
     // Its recoil is taken by two of these.
     for x in [-0.17f32, 0.17] { m.of_stuff(Steel).turned(&f.go([x, 0.17, -0.30]), &[[0.050, 0.], [0.056, 0.01], [0.056, 0.62], [0.050, 0.63], [0.030, 0.63], [0.030, 0.84], [0.044, 0.85], [0.044, 0.92], [0.034, 0.94]]) }

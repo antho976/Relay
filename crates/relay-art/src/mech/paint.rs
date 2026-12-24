@@ -9,7 +9,7 @@ use crate::tex::{Green, Out, Set, Texture};
 /// Colours by a word: the paint, what goes with it for the trim, and for the marks.
 pub const COATS: [(&str, &str, &str, &str); 10] = [
     ("olive", "#5a6040", "#33362b", "#d8d3bf"),
-    ("sand", "#a88f66", "#5b4c37", "#2b2824"),
+    ("sand", "#a88f66", "#4d4133", "#efe6cf"),
     ("white", "#d3d2cb", "#c4571b", "#2a2c30"),
     ("grey", "#6d7378", "#2f3338", "#e2dfd4"),
     ("navy", "#2c3e57", "#b9bcbc", "#e2dfd4"),
@@ -39,7 +39,9 @@ pub fn texture(r: &Robot, c: &Coat, span: Span) -> Texture {
     let k = r.height / super::kind(&r.kind).map_or(1.8, |k| k.height);
     // A chip in the paint of something large is larger, though not by as much.
     let scale = match r.kind.as_str() { "drone" => 0.45, "spider" => 0.65, "humanoid" => 0.6, _ => 2.2 } * k.sqrt();
-    let look = |color: Option<[f64; 3]>, rough: f64, wear: f64, dirt: f64, n: u32| Look { color, rough: Some(rough), wear: (c.wear * wear).clamp(0., 1.), dirt: (c.dirt * dirt).clamp(0., 1.), age: (0.25 + 0.5 * c.dirt).min(1.), scale, seed: c.seed * 7 + n, rust: Some(0.03 * c.dirt), ..Look::default() };
+    // What is thin and small is edge nearly all over; and a flier is kept clean, or does not fly.
+    let (worn, rust) = match r.kind.as_str() { "drone" => (0.5, 0.), "humanoid" => (0.9, 0.), _ => (1., 0.03) };
+    let look = |color: Option<[f64; 3]>, rough: f64, wear: f64, dirt: f64, n: u32| Look { color, rough: Some(rough), wear: (c.wear * wear * worn).clamp(0., 1.), dirt: (c.dirt * dirt).clamp(0., 1.), age: (0.25 + 0.5 * c.dirt).min(1.), scale, seed: c.seed * 7 + n, rust: Some(rust * c.dirt), ..Look::default() };
     let of = |name: &str, l: Look| made(name, &l).expect("a ready material");
     let shade = |c: [f64; 3], by: f64| c.map(|x| (x * by).clamp(0., 1.));
     let mats = vec![

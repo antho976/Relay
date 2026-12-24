@@ -58,7 +58,7 @@ fn hull(m: &mut Works, number: &str) {
     m.of_stuff(Frame).block(&Fr::at([0., -0.180, HIGH - 0.038]), [0.080, 0.086, 0.022], 0.008);
     m.both(|m| {
         m.on("hull");
-        let q = Fr::face([0.1015, 0.020, HIGH - 0.018], unit([1., 0., -0.35]), UP);
+        let q = Fr::face([0.0915, 0.020, HIGH - 0.018], unit([1., 0., -0.35]), UP);
         m.of_stuff(Armor).panel(&q, &corners(0.150, 0.036, [0.012, 0.008, 0.008, 0.012]), 0.009, 0.0025, 0.007, 0.001);
         m.bolts(&q.go([0., 0., 0.009]), &[[-0.060, 0.], [0.060, 0.]], 0.0028);
         m.stripes(&q.go([0., 0., 0.0095]), 0.060, 0.012, 5);
@@ -69,9 +69,9 @@ fn hull(m: &mut Works, number: &str) {
             let nose = [(0.250, 0.108f32, 0.062f32), (0.330, 0.108, 0.060), (0.420, 0.096, 0.050), (0.490, 0.074, 0.034)].map(|(z, w, t)| (z, sect(w, t, -0.004, 0.042f32.min(w * 0.5), 5)));
             let tail = [(0.040, 0.090f32, 0.050f32), (0.090, 0.102, 0.058), (0.155, 0.106, 0.0615)].map(|(z, w, t)| (z, sect(w, t, -0.004, 0.042, 5)));
             let hull = Fr::face([0., 0.265, HIGH], AHEAD, UP);
-            let c = m.of_stuff(Armor).clad(&hull, &nose, (0.312, 0.432), (8., 34.), 0.0026, 0.0009);
-            m.bolts(&c, &[[0., -0.048], [0., 0.048]], 0.0020);
-            m.of_stuff(Armor).clad(&hull, &tail, (0.078, 0.146), (8., 30.), 0.0026, 0.0009);
+            let c = m.of_stuff(Armor).clad(&hull, &nose, (0.312, 0.432), (8., 34.), 0.0018, 0.0006);
+            m.bolts(&c.go([0., 0., -0.0012]), &[[0., -0.046], [0., 0.040]], 0.0022);
+            m.of_stuff(Armor).clad(&hull, &tail, (0.078, 0.146), (8., 30.), 0.0018, 0.0006);
         }
         // Lamps at its nose.
         let l = Fr::face([0.052, -0.246, HIGH + 0.004], unit([0.45, -1., 0.1]), UP);
@@ -134,8 +134,8 @@ fn duct(m: &mut Works, n: &str) {
     // Screws round its lip, and what it is, in small print.
     if m.small() {
         for i in 0..8 { let a = (i as f32 + 0.5) / 8. * std::f32::consts::TAU; m.of_stuff(Steel).bolt(&Fr::face([r[0] + a.cos() * (rout - 0.0062), r[1] + a.sin() * (rout - 0.0062), r[2] + 0.0265], UP, AHEAD), 0.0024) }
-        for i in 0..3 {
-            let a = out[1].atan2(out[0]) + (i as f32 - 1.) * 0.9;
+        for i in [-1f32, 1.] {
+            let a = out[1].atan2(out[0]) + i * 0.75;
             let w = [a.cos(), a.sin(), 0.];
             m.of_stuff(Frame).block(&Fr::face(add([r[0], r[1], r[2] - 0.004], mul(w, rout + 0.0015)), w, UP), [0.020, 0.046, 0.006], 0.0018);
             m.bolts(&Fr::face(add([r[0], r[1], r[2] - 0.004], mul(w, rout + 0.0045)), w, UP), &[[0., -0.017], [0., 0.017]], 0.0022);

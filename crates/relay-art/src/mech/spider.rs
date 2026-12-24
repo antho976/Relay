@@ -214,7 +214,8 @@ fn leg(m: &mut Works, i: usize) {
     // Its plane stands upright; the hinges go across it.
     let d = unit([f[0] - c[0], f[1] - c[1], 0.]);
     let across = relay_mesh::math::cross(UP, d);
-    // ---- the hip that turns it
+    // ---- what holds it to the hull, and the hip that turns it
+    m.on("hull").of_stuff(Frame).tube(&[[c[0] * 0.40, c[1] * 0.86, c[2] - 0.004], [c[0], c[1], c[2]]], |_| 0.032, 8);
     m.on(&on("coxa")).of_stuff(Frame).hub(&Fr::at(c), 0.050, 0.136);
     let g = Fr::along(c, f, UP);
     m.of_stuff(Armor).shell(&g, &[(0.030, sect(0.0429, 0.0482, 0.0509, 0.0161, 2)), (0.070, sect(0.0482, 0.0536, 0.0563, 0.0188, 2)), (0.094, sect(0.0402, 0.0429, 0.0456, 0.0134, 2))], 0.005);
