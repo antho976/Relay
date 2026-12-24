@@ -792,7 +792,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
         } else if strips {
             let segs = (s.long / 3.2 + 8. * g.turns() + 3. * g.waves()).clamp(if g.varied { 3. } else { 2. }, 60.);
-            let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2 as f64, 40), (Of::Loose, 0.35 as f64, 10), (Of::Short, 0.5 as f64, 14)] } else { vec![(Of::Mass, 1., 26)] };
+            let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2, 40), (Of::Loose, 0.35, 10), (Of::Short, 0.5, 14)] } else { vec![(Of::Mass, 1., 26)] };
             // They share what triangles there are; a short one takes few.
             let all = g.tris.unwrap_or(budget(g) as u32) as f64 / kinds.iter().map(|(k, part, _)| part * if *k == Of::Short { (4. / segs as f64).min(1.) } else { 1. }).sum::<f64>();
             let count = |share: f64| ((all * share / (2. * segs as f64)) as usize).clamp(8, g.locks[1].len().max(8)).min(g.locks[1].len());
@@ -1070,6 +1070,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
         let m = ((v_of(k, u).clamp(0., 1.) * (rows - 1) as f32) as usize).min(rows - 1);
         dot(sub(curve(&s.at[k * s.n..(k + 1) * s.n], g.whole(s.which[k]), u), l.line[m]), l.up[m]) / l.wide[m]
     };
+    #[allow(clippy::type_complexity)]
     let mut parts: Vec<(f32, [f32; 2], [f32; 2], f32, f32, super::sheet::Ink)> = Vec::new();
     for k in &order {
         let i = s.which[*k];

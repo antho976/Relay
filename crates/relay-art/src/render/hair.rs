@@ -373,6 +373,7 @@ impl Grid {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let mut about = |p: &V3| for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) };
         for t in tresses { t.strands.at.iter().for_each(&mut about) }
+        #[allow(clippy::type_complexity)]
         let strips: Vec<Vec<([V3; 3], [[f32; 2]; 3], &Material, f32)>> = sheaves.iter().map(Sheaf::strips).collect();
         for (t, ..) in strips.iter().flatten() { t.iter().for_each(&mut about) }
         let size = sub(hi, lo).map(|x| x.max(1e-5));
