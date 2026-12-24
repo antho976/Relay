@@ -372,15 +372,19 @@ fn a_call_brings_the_same_by_the_card() {
         ("lens", json!({"name": "Hero", "samples": 64, "camera": {"lens": 50, "fstop": 0.5}})),
         ("sheet", json!({"name": "Round", "samples": 64})),
         ("sprite", json!({"name": "Round", "samples": 64, "relief": true})),
+        ("petals", json!({"name": "Hero", "samples": 64, "shutter": 0.5, "effects": [{"kind": "petals", "many": 3, "loop": 4}]})),
+        ("snow", json!({"name": "Hero", "samples": 64, "shutter": 0.5, "effects": [{"kind": "snow", "many": 3, "loop": 4}]})),
+        ("motes", json!({"name": "Hero", "samples": 64, "shutter": 0.5, "motes": ["dust", "embers"]})),
     ].into_iter().flat_map(|a| [(a.clone(), true), (a, false)]).map(|((w, mut a), clean)| { a["denoise"] = json!(clean); ((w, a), clean) }) {
         let by = |gpu: bool| { let mut v = ask.clone(); v["gpu"] = json!(gpu); v["out"] = json!(format!("art/{what}{gpu}.png")); t.call(&s, v) };
         let (card, hand) = (by(true), by(false));
         assert!(card["ok"] == true && hand["ok"] == true, "{what}: {card} {hand}");
         assert_eq!(hand["drawn_by"], "processor", "{what}");
-        if card["drawn_by"] != "graphics card" {
+        if what == "whole" && card["drawn_by"] != "graphics card" {
             eprintln!("skipped: {}", card["drawn_by"]);
             return;
         }
+        assert_eq!(card["drawn_by"], "graphics card", "{what}");
         for file in ["path", "glow", "normal", "depth"].into_iter().filter(|f| !hand[f].is_null()) {
             let ((_, _, a), (_, _, b)) = (open(&t.read(&card[file])), open(&t.read(&hand[file])));
             let (off, most) = a.iter().zip(&b).fold((0u64, 0), |(s, m), (a, b)| (s + a.abs_diff(*b) as u64, m.max(a.abs_diff(*b))));

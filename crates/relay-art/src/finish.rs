@@ -164,7 +164,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     let normals_ms = ms(t);
     let t = Instant::now();
     let tri = mesh.triangulate();
-    let dirt: Vec<f32> = if done.ao > 0. { occlusion(&tri, &vn, done.ao as f32) } else { vec![0.; mesh.vertices()] };
+    let dirt: Vec<f32> = if done.ao > 0. { shut_in(&tri, &vn, done.ao as f32) } else { vec![0.; mesh.vertices()] };
     let ao_ms = ms(t);
     // The colour: R wear, G dirt, B the part's random value; linear, as kit.py's colors_type="LINEAR".
     let wear = tri.f32s("wear").map(<[f32]>::to_vec).unwrap_or_else(|| vec![0.; tri.faces()]);
@@ -177,7 +177,9 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         let f = c / 3;
         let v = tri.corner_verts[c] as usize;
         let or = |k: usize, x: f32| q(own[k].as_ref().map_or(x, |o| o[v]));
-        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.)), or(2, rand[f]), wind.map_or(255, |w| q(w[v]))]
+        // The rock under an ivy and the wood under leaves stand still: only a land's own marks are 0 there and mean it.
+        let still = |w: &[f32]| own[2].is_none() && (0..3).all(|k| w[tri.corner_verts[f * 3 + k] as usize] <= 0.);
+        [or(0, wear[f]), or(1, (dirt[v] * 1.5).min(1.)), or(2, rand[f]), wind.map_or(255, |w| if still(w) { 255 } else { q(w[v]) })]
     }).collect();
     let mut tri = tri;
     tri.layers.retain(|l| l.name != "soft");
@@ -238,6 +240,50 @@ fn turn_from_z(n: V3, d: V3) -> V3 {
 
 /// Past this many triangles near a vertex, its rays are walked one at a time (see `Wide::fan`).
 const CROWD: usize = 128;
+
+/// More corners of leaves than this are not asked one by one: a ray through a thicket meets hundreds, and what
+/// it tells of one needle is chance.
+const THICKET: usize = 60_000;
+
+/// How shut in each vertex is. The leaves of a great crown ask how much leaf there is about them; all else sends rays.
+fn shut_in(tri: &Mesh, vn: &[V3], reach: f32) -> Vec<f32> {
+    let Some(wind) = tri.f32s(crate::model::WIND).filter(|w| w.iter().filter(|w| **w > 0.).count() > THICKET) else { return occlusion(tri, vn, reach) };
+    let wood: Vec<V3> = vn.iter().zip(wind).map(|(n, w)| if *w > 0. { [0.; 3] } else { *n }).collect();
+    let mut out = occlusion(tri, &wood, reach);
+    let Some((low, high)) = tri.bounds() else { return out };
+    // How much leaf a cubic metre holds, in cells half as wide as the reach, with one to spare on every side.
+    let long = (0..3).map(|k| high[k] - low[k]).fold(0f32, f32::max);
+    let cell = (reach * 0.5).max(long / 250.);
+    let n: [usize; 3] = std::array::from_fn(|k| ((high[k] - low[k]) / cell) as usize + 4);
+    let mut held = vec![0f32; n[0] * n[1] * n[2]];
+    // Where a point lies among the middles of the cells, and how far on to the next.
+    let find = |p: V3| -> ([usize; 3], V3) {
+        let g: V3 = std::array::from_fn(|k| ((p[k] - low[k]) / cell + 1.).clamp(0., n[k] as f32 - 1.001));
+        (g.map(|x| x as usize), g.map(f32::fract))
+    };
+    let part = |(c, f): ([usize; 3], V3), i: usize| {
+        let on = [i & 1, i >> 1 & 1, i >> 2];
+        (((c[2] + on[2]) * n[1] + c[1] + on[1]) * n[0] + c[0] + on[0], (0..3).map(|k| if on[k] == 1 { f[k] } else { 1. - f[k] }).product::<f32>())
+    };
+    for f in 0..tri.faces() {
+        let [a, b, c] = [0, 1, 2].map(|k| tri.positions[tri.corner_verts[f * 3 + k] as usize]);
+        let (at, area) = (find(mul(add(add(a, b), c), 1. / 3.)), tri.face_area(f) / cell.powi(3));
+        for i in 0..8 { let (k, w) = part(at, i); held[k] += area * w }
+    }
+    let thick = |p: V3| { let at = find(p); (0..8).map(|i| { let (k, w) = part(at, i); held[k] * w }).sum::<f32>() };
+    let dirs = rays();
+    out.par_iter_mut().enumerate().filter(|(v, _)| wind[*v] > 0.).for_each(|(v, out)| {
+        let (p, n) = (tri.positions[v], vn[v]);
+        if relay_mesh::math::len(n) < 0.1 { return }
+        // Leaves lie every way, so half of each is across the light: what a ray is stopped by, the near more than the far.
+        *out = dirs.iter().step_by(2).map(|d| {
+            let d = turn_from_z(n, *d);
+            let deep = (thick(add(p, mul(d, reach * 0.25))) + thick(add(p, mul(d, reach * 0.7)))) * 0.25 * reach;
+            if deep < 1e-3 { 0. } else { 1. - (1. - (-deep).exp()) / deep }
+        }).sum::<f32>() / 7.;
+    });
+    out
+}
 
 /// The share of 14 short rays each vertex sends out that something stops, weighted by nearness.
 pub fn occlusion(tri: &Mesh, vn: &[V3], reach: f32) -> Vec<f32> {

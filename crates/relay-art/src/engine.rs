@@ -64,7 +64,7 @@ pub(crate) const FINE: u32 = 260_000;
 const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
-const TILES_KEPT: usize = 12;
+const TILES_KEPT: usize = 32;
 const WHOLE_KEPT: usize = 2;
 /// Pixels of painted assets built at once: three 2048 px pictures (textures.star: 0.9 GB one by
 /// one, 1.15 GB together).
@@ -92,6 +92,8 @@ pub struct Engine {
     /// What skins have on them, by body and what was said of it.
     hides: Mutex<Vec<(Key, Arc<crate::hide::marks::Marks>)>>,
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
+    /// The same unpacked, as covers read them in a picture; used last comes last.
+    laid: Mutex<Vec<(Key, Arc<crate::render::cover::Tile>)>>,
     levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
@@ -153,7 +155,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -272,6 +274,11 @@ impl Engine {
         own.par_iter().map(|a| Ok((a.name.clone(), self.asset(a, files)?.built))).collect()
     }
 
+    /// Some of a recipe's assets, built.
+    pub fn some(&self, root: Option<&Path>, recipe: &Recipe, names: &[&String]) -> Result<HashMap<String, Arc<Built>>, RecipeError> {
+        self.assets_of(recipe, names, &self.files(root, recipe)?)
+    }
+
     /// Assets let go and made a clip (`physics.sim`).
     fn simulated(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
         let t = Instant::now();
@@ -309,6 +316,8 @@ impl Engine {
         let mut h = blake3::Hasher::new();
         h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls, &recipe.place)).expect("falls").as_bytes());
         names.iter().for_each(|n| { h.update(&built.get(*n).map_or([0; 32], |b| b.key)); });
+        // Grass is as dry as the turf it stands on.
+        if let Some(c) = recipe.place.as_ref().and_then(|p| crate::place::turf(recipe, p)) { h.update(format!("{} {} {}", c.seed, c.coats[0].metres, c.coats[0].dry).as_bytes()); }
         let key = *h.finalize().as_bytes();
         if let Some((_, l)) = self.levels.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return Ok(l.clone());
@@ -751,9 +760,37 @@ impl Engine {
         if let Some((_, m)) = self.tiles.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return (m.clone(), true);
         }
-        let m = Arc::new(crate::tex::tile(t));
+        let had = self.cache.disk.as_deref().and_then(|d| crate::shelf::maps(d, &key, t));
+        let m = Arc::new(had.unwrap_or_else(|| {
+            let from = Instant::now();
+            let m = crate::tex::tile(t);
+            if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_maps(d, &key, &m) }
+            m
+        }));
         keep(&self.tiles, key, m.clone(), TILES_KEPT);
         (m, false)
+    }
+
+    /// A repeating picture as covers and water read it; `holes`: its alpha is how much of it there is.
+    pub fn laid(&self, t: &crate::tex::Tile, holes: bool) -> Result<Arc<crate::render::cover::Tile>, String> {
+        use crate::{render::material::Picture, tex::Kind};
+        let key = *blake3::Hasher::new().update(serde_json::to_string(t).expect("tile").as_bytes()).update(&[holes as u8]).finalize().as_bytes();
+        let kept = || self.laid.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut all = kept();
+            if let Some(i) = all.iter().position(|(k, _)| *k == key) {
+                let had = all.remove(i);
+                all.push(had.clone());
+                return Ok(had.1);
+            }
+        }
+        let maps = self.tile(t).0;
+        let read = |k: Kind| maps.get(k).map(|b| Picture::read(b)).transpose();
+        let of = Arc::new(crate::render::cover::Tile::with(&read(Kind::Color)?.ok_or("a tile without colour")?, read(Kind::Normal)?.as_ref(), read(Kind::Orm)?.as_ref(), holes));
+        let mut all = kept();
+        all.push((key, of.clone()));
+        while all.len() > 1 && all.iter().map(|t| t.1.bytes()).sum::<usize>() > crate::shelf::room(256 << 20, 24) { all.remove(0); }
+        Ok(of)
     }
 
     /// One asset, through the cache.
@@ -783,13 +820,20 @@ impl Engine {
         let made: Vec<(usize, Arc<Mesh>)> = missing.par_iter().map(|&i| {
             let p = &asset.parts[i];
             let [s, n] = slot_of(&mats, p);
+            // What took long the last time lies on disk.
+            if let Some(m) = self.cache.disk.as_deref().and_then(|d| crate::shelf::mesh(d, &keys[i])) { return Ok((i, Arc::new(m))) }
+            let from = Instant::now();
+            let keep = |m: Mesh| {
+                if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_mesh(d, &keys[i], &m) }
+                m
+            };
             if let Some((shape, _)) = &fine[i] {
                 // A sculpted one is made whole here; what the game gets of it is thinned below.
                 let own = crate::shapes::shape_mesh(shape, files).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })?;
-                return Ok((i, Arc::new(own)));
+                return Ok((i, Arc::new(keep(own))));
             }
             // A solid that cannot be made is the recipe line's fault, said there.
-            part_mesh(p, &asset.name, i as u32, s, n, files).map(|m| (i, Arc::new(m))).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })
+            part_mesh(p, &asset.name, i as u32, s, n, files).map(|m| (i, Arc::new(keep(m)))).map_err(|message| RecipeError { at: p.span.clone(), message, fix: None })
         }).collect::<Result<_, _>>()?;
         {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());

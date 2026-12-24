@@ -28,14 +28,14 @@ fn heat_of(ramp: u32, h0: f32) -> vec3f {
 
 // ------------------------------------------------------------------ strokes
 
-struct Stroke { a: vec3f, ra: f32, b: vec3f, rb: f32, ca: vec3f, spark: bool, cb: vec3f }
+struct Stroke { a: vec3f, ra: f32, b: vec3f, rb: f32, ca: vec3f, spark: bool, cb: vec3f, hides: f32 }
 const STROKE = 16u;
 const STROKE_REACH = 2.7;
 const ROOT_PI = 1.7724539;
 
 fn stroke_of(i: u32) -> Stroke {
     let k = glow_word(8u) + i * STROKE;
-    return Stroke(f3(k), f(k + 3u), f3(k + 4u), f(k + 7u), f3(k + 8u), heap[k + 11u] != 0u, f3(k + 12u));
+    return Stroke(f3(k), f(k + 3u), f3(k + 4u), f(k + 7u), f3(k + 8u), heap[k + 11u] != 0u, f3(k + 12u), f(k + 15u));
 }
 
 /// The error function (Abramowitz and Stegun 7.1.27).
@@ -47,6 +47,8 @@ fn erf(x: f32) -> f32 {
 }
 
 /// What a ray sees of a line, and how far off that is.
+/// How much of what is behind the last one looked at it hides.
+var<private> stroke_hides: f32;
 fn stroke_seen(l: Stroke, o: vec3f, d: vec3f, far: f32) -> vec4f {
     let va = l.a - o;
     let vb = l.b - o;
@@ -81,6 +83,7 @@ fn stroke_seen(l: Stroke, o: vec3f, d: vec3f, far: f32) -> vec4f {
     // Soft where it goes into something, and right before the eye.
     k *= eased(-wide_, wide_, far - z) * eased(0., 6. * wide_, z);
     if !(k > 1e-5) { return vec4f(0.); }
+    stroke_hides = min(l.hides * k, 1.);
     return vec4f((l.ca + (l.cb - l.ca) * xc) * k, z);
 }
 
@@ -123,13 +126,17 @@ fn fx_cloudy(n: vec2u, at: vec3f, times: u32) -> f32 {
     return sum;
 }
 
-/// Something worked out once for every way out from a middle, on a square folded round a ball: where it lies, and its side.
-fn fx_skin(skin: vec2u, d: vec3f) -> vec4f {
+/// Where a way out from a middle lies on a square folded round a ball, `n` places a side.
+fn fx_place(n: u32, d: vec3f) -> vec2f {
     let k = 1. / max(abs(d.x) + abs(d.y) + abs(d.z), 1e-12);
     var q = d.xy * k;
     if d.z < 0. { q = (1. - abs(q.yx)) * select(vec2f(1.), vec2f(-1.), q < vec2f(0.)); }
-    let m = f32(skin.y - 1u);
-    q = clamp((q + 1.) * 0.5 * m, vec2f(0.), vec2f(m - 1e-3));
+    let m = f32(n - 1u);
+    return clamp((q + 1.) * 0.5 * m, vec2f(0.), vec2f(m - 1e-3));
+}
+/// Something worked out once for every way out from a middle, on a square folded round a ball: where it lies, and its side.
+fn fx_skin(skin: vec2u, d: vec3f) -> vec4f {
+    let q = fx_place(skin.y, d);
     let i = vec2u(q);
     let x = q - vec2f(i);
     let a = skin.x + (i.x + skin.y * i.y) * 4u;
@@ -217,6 +224,31 @@ fn paint_orb(b: u32, q: By) -> vec4f {
     return vec4f(o * f(b + 13u), min(hides, 0.95));
 }
 
+/// How far off the wall between two cells of a shield is, in the size of a cell, and how much this one lights up by itself.
+fn shield_cell(b: u32, q: vec3f) -> vec2f {
+    let near = heap[b + 33u];
+    let n = heap[b + 34u];
+    let cells = heap[b + 35u];
+    let at = vec2u(fx_place(n, q));
+    var best = -2.;
+    var next_ = -2.;
+    var who = 0u;
+    for (var k = 0u; k < 4u; k++) {
+        let a = near + (at.x + (k & 1u) + n * (at.y + (k >> 1u))) * 3u;
+        for (var j = 0u; j < 3u; j++) {
+            let i = heap[a + j];
+            let c = dot(q, f3(cells + i * 4u));
+            if c > best { next_ = best; best = c; who = i; } else if c > next_ && i != who { next_ = c; }
+        }
+    }
+    // One angle less the other, by what they are to each other: a shader's own acos is not fine enough for so little.
+    let u = clamp(next_, -1., 1.);
+    let v = clamp(best, -1., 1.);
+    let su = sqrt(1. - u * u);
+    let sv = sqrt(1. - v * v);
+    return vec2f(atan2(su * v - u * sv, u * v + su * sv) * f32(heap[b + 12u]) * 0.9, f(cells + who * 4u + 3u));
+}
+
 /// A ball of cells round a place (src/fx/ring.rs, `shield`).
 fn paint_shield(b: u32, q: By) -> vec4f {
     let ramp = b + 14u;
@@ -230,7 +262,17 @@ fn paint_shield(b: u32, q: By) -> vec4f {
             let on = by_shows(q, x, 0.004) * select(1., 0.45, back == 1u);
             if on <= 0. { continue; }
             // The line between two cells, a cloud, a cell that lights up, and what has struck it.
-            let k = fx_skin(u2_at(b + 23u), q.o + q.d * x);
+            let p_ = q.o + q.d * x;
+            let on_it = fx_skin(u2_at(b + 23u), p_);
+            var k = vec4f(0., on_it.x, 0., on_it.y);
+            if heap[b + 12u] > 0u {
+                let e = shield_cell(b, p_);
+                let thin = f(b + 10u);
+                let y = e.x / thin;
+                let z = e.x / 0.22;
+                k.x = exp(-y * y) * 0.05 / thin + 0.16 * exp(-z * z);
+                k.z = e.y;
+            }
             let c = eased(-0.7, 0.9, k.y);
             o += f3(ramp + 3u) * (on * (0.006 + 0.045 * c * c + 0.12 * k.z * (0.3 + c)) * min(1. / max(c_, 0.22), 2.5));
             o += heat_of(ramp, 0.55) * (on * k.x * (0.05 + 0.5 * c * c + 0.9 * rim + 0.4 * k.z) * 0.9);
@@ -246,6 +288,116 @@ fn paint_shield(b: u32, q: By) -> vec4f {
         o += heat_of(ramp, 0.85) * (1.5 * exp(-y * y) * 0.0035 / wide_) + f3(ramp + 3u) * (0.22 * exp(-abs(q.off - 0.998) / 0.025));
     }
     return vec4f(o * f(b + 13u), 0.);
+}
+
+// A flame, or smoke off one (src/fx/flame.rs), in its own height from its foot. The ball's word 9 is where it lies: its box
+// (lo 3, how wide a place in it, none when it is worked out; hi 3, how much a metre of it is), its middle (3) and how far
+// round it goes, places each way (3) and where they lie, its blue (3) and how much of that, how wide it is, its axis (33 times 3).
+fn fire_axis(k: u32, v: f32) -> vec3f {
+    let x = clamp(v * 16., 0., 31.999);
+    let i = u32(x);
+    let at = k + 21u + i * 3u;
+    let a = f3(at);
+    return a + (f3(at + 3u) - a) * (x - f32(i));
+}
+/// How deep in it a place is, how far up, and how much of a thread of fire there is; of smoke how thick it is.
+fn fire_box(k: u32, p: vec3f) -> vec3f {
+    let n = vec3u(heap[k + 12u], heap[k + 13u], heap[k + 14u]);
+    let q = (p - f3(k)) / f(k + 3u) - 0.5;
+    if any(!(q >= vec3f(0.))) || any(!(q < vec3f(n) - 1.)) { return vec3f(-1., 1., 0.); }
+    let a = vec3u(q);
+    let t_ = q - vec3f(a);
+    let at = heap[k + 15u] + (a.x + n.x * (a.y + n.y * a.z)) * 3u;
+    let on = n.x * 3u;
+    let up = on * n.y;
+    let r0 = mix(mix(f3(at), f3(at + 3u), t_.x), mix(f3(at + on), f3(at + on + 3u), t_.x), t_.y);
+    let r1 = mix(mix(f3(at + up), f3(at + up + 3u), t_.x), mix(f3(at + up + on), f3(at + up + on + 3u), t_.x), t_.y);
+    return mix(r0, r1, t_.z);
+}
+/// What a place of it gives, and how much it hides.
+fn fire_burns(ramp: u32, blue: vec3f, deep: vec3f, torn: bool) -> vec4f {
+    let d = deep.x;
+    let u = deep.y;
+    if d <= -0.6 { return vec4f(0.); }
+    let up = 1. - eased(0.42, 1., u);
+    let foot = 1. - eased(0.02, 0.4, u);
+    var o: vec3f;
+    var hides: f32;
+    if torn {
+        // Thin sheets where it meets the air, and the glow they hold.
+        let y = (d - 0.14) / 0.1;
+        let sheet = exp(-y * y);
+        let full = eased(0., 0.5, d);
+        let hot = 0.18 + full * (0.3 + 0.5 * deep.z) * (0.25 + 0.75 * up) + 0.1 * sheet;
+        let k = (0.35 * sheet + full * (0.08 + 1.6 * deep.z * deep.z)) * (0.4 + 0.6 * up) * eased(-0.02, 0.16, u) * (1. - 0.5 * foot * full);
+        o = heat_of(ramp, hot) * k;
+        hides = 0.5 * k;
+    } else {
+        let s_ = max(1. - d, 0.);
+        let in_ = max(1. - s_ * s_, 0.);
+        let k = in_ * sqrt(in_) * eased(0.1, 0.46, u + 0.26 * s_ * s_ - 0.02) * (0.16 + 0.84 * up);
+        o = heat_of(ramp, 0.3 + 0.62 * sqrt(in_) * (0.12 + 0.88 * up)) * (k * 1.25);
+        hides = 0.55 * k + 0.12 * in_ * foot;
+    }
+    let v = min(d, 0.) / 0.22;
+    let e = (d - 0.1) / 0.13;
+    let veil = exp(-v * v) * (1. - eased(0.7, 1., u)) * eased(-0.05, 0.12, u) * 0.05;
+    let edge = exp(-e * e) * foot * eased(-0.04, 0.03, u) + 0.35 * eased(0., 0.5, d) * (1. - eased(0.03, 0.2, u));
+    return vec4f(o + f3(ramp + 6u) * veil + blue * (edge * 0.85), hides);
+}
+fn paint_flame(b: u32, q: By) -> vec4f {
+    let k = heap[b + 9u];
+    let o = q.o * f(k + 11u) + f3(k + 8u);
+    let far = q.far * f(k + 11u);
+    let s_ = boxed(f3(k), f3(k + 4u), o, q.d, far);
+    if s_.y <= s_.x { return vec4f(0.); }
+    let torn = heap[k + 12u] != 0u;
+    let blue = f3(k + 16u) * f(k + 19u);
+    let r_ = f(k + 20u);
+    let steps = ceil(select(clamp((s_.y - s_.x) / (r_ * 0.05), 8., 90.), clamp((s_.y - s_.x) / (f(k + 3u) * 0.6), 8., 220.), torn));
+    let go = (s_.y - s_.x) / steps;
+    var sum = vec3f(0.);
+    var lets = 1.;
+    for (var i = 0u; i < u32(steps); i++) {
+        let x = s_.x + (f32(i) + 0.5) * go;
+        let p_ = o + q.d * x;
+        var deep: vec3f;
+        if torn { deep = fire_box(k, p_); } else {
+            if p_.z < 0. { continue; }
+            let up = p_.z - fire_axis(k, p_.z).z;
+            if up > 1. { continue; }
+            let u = clamp(up, 0., 1.);
+            let wide_ = sqrt(min(u + 0.012, 1.)) * (1. - u) * 2.598;
+            deep = vec3f(1. - length(p_.xy - fire_axis(k, up).xy) / max(r_ * wide_, r_ * 0.02), up, 0.);
+        }
+        let c = fire_burns(b + 14u, blue, deep, torn);
+        // Soft against what it touches.
+        let much = go * f(k + 7u);
+        sum += c.xyz * (much * lets * eased(0., 0.05, far - x));
+        lets *= exp(-c.w * much * 0.4);
+        if lets < 0.02 { break; }
+    }
+    return vec4f(sum * f(b + 13u), 1. - lets);
+}
+fn paint_smoke(b: u32, q: By) -> vec4f {
+    let k = heap[b + 9u];
+    let o = q.o * f(k + 11u) + f3(k + 8u);
+    let s_ = boxed(f3(k), f3(k + 4u), o, q.d, q.far * f(k + 11u));
+    if s_.y <= s_.x { return vec4f(0.); }
+    let steps = ceil(clamp((s_.y - s_.x) / f(k + 3u), 4., 90.));
+    let go = (s_.y - s_.x) / steps;
+    var sum = vec3f(0.);
+    var lets = 1.;
+    for (var i = 0u; i < u32(steps); i++) {
+        let deep = fire_box(k, o + q.d * (s_.x + (f32(i) + 0.5) * go));
+        if deep.x <= 1e-3 { continue; }
+        let kept = exp(-deep.x * f(k + 7u) * go);
+        // Lit from below by what it comes from.
+        let z = max(deep.y - 0.7, 0.);
+        sum += (0.11 + f3(b + 17u) * (0.5 / (1. + z * z * 3.))) * (lets * (1. - kept));
+        lets *= kept;
+    }
+    return vec4f(sum * f(b + 13u), 1. - lets);
 }
 
 // ------------------------------------------------------------------ mist
@@ -313,7 +465,12 @@ fn glow_along(o: vec3f, d: vec3f, far: f32, pins: bool) -> Glowing {
         if off_ >= reach || near_ < -reach || (near_ - reach) * wide_ > far { continue; }
         let by = By(q, d, near_, off_, min(far, 1e30) / wide_);
         var c: vec4f;
-        if heap[b + 8u] == 0u { c = paint_orb(b, by); } else { c = paint_shield(b, by); }
+        switch heap[b + 8u] {
+            case 0u: { c = paint_orb(b, by); }
+            case 1u: { c = paint_shield(b, by); }
+            case 2u: { c = paint_flame(b, by); }
+            default: { c = paint_smoke(b, by); }
+        }
         sum.light = sum.light * (1. - c.w) + c.xyz * glow_seen(max(near_, 0.) * wide_);
         sum.lets *= 1. - c.w;
         if i < 8u { hides[i] = vec2f(near_ * wide_, 1. - c.w); }
@@ -349,13 +506,14 @@ fn glow_along(o: vec3f, d: vec3f, far: f32, pins: bool) -> Glowing {
             if moments > 1u {
                 let y = stroke_of((k + 1u) * many + l);
                 let t_ = on - f32(k);
-                x = Stroke(x.a + (y.a - x.a) * t_, x.ra + (y.ra - x.ra) * t_, x.b + (y.b - x.b) * t_, x.rb + (y.rb - x.rb) * t_, x.ca + (y.ca - x.ca) * t_, x.spark, x.cb + (y.cb - x.cb) * t_);
+                x = Stroke(x.a + (y.a - x.a) * t_, x.ra + (y.ra - x.ra) * t_, x.b + (y.b - x.b) * t_, x.rb + (y.rb - x.rb) * t_, x.ca + (y.ca - x.ca) * t_, x.spark, x.cb + (y.cb - x.cb) * t_, x.hides + (y.hides - x.hides) * t_);
             }
             let c = stroke_seen(x, po, pd, pfar);
             if c.w <= 0. { continue; }
             var left = glow_seen(c.w);
             for (var h = 0u; h < min(balls, 8u); h++) { if c.w > hides[h].x { left *= hides[h].y; } }
-            sum.light += c.xyz * left;
+            sum.light = sum.light * (1. - stroke_hides) + c.xyz * left;
+            sum.lets *= 1. - stroke_hides;
         }
     }
     return sum;

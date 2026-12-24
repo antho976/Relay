@@ -168,6 +168,11 @@ pub struct Grade {
     pub lights: V3,
 }
 
+impl Grade {
+    /// Under a sky, when nothing is said.
+    pub const OPEN: Grade = Grade { warm: 0.14, contrast: -0.36, colour: 1.14, shadows: [1.; 3], lights: [1.; 3] };
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mood {
     pub haze: Option<HazeAsk>,

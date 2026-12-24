@@ -82,6 +82,19 @@ pub struct Own {
     pub by: f32,
     pub skins: Vec<Arc<Skin>>,
     pub noises: Vec<Arc<Noise>>,
+    /// A flame or its smoke: then only its colours and this count.
+    pub fire: Option<super::flame::Fire>,
+    /// A shield's cells.
+    pub cells: Option<Arc<Told>>,
+}
+
+/// The cells of a shield as the card looks for them.
+pub struct Told {
+    /// The nearest three of each place of a square folded round it (`Skin::place`), `side` places a side.
+    pub side: usize,
+    pub near: Vec<[u32; 3]>,
+    /// Each one's middle, and how much it lights up by itself.
+    pub cells: Vec<[f32; 4]>,
 }
 
 #[derive(Clone)]
@@ -93,6 +106,7 @@ pub struct Ball {
     /// How far out of it there is anything to see, in its radius.
     pub reach: f32,
     pub paint: Paint,
+    /// The same for the graphics card; none when it has no way to paint it, and the processor draws the picture.
     pub own: Option<Own>,
     /// Where in it its light comes from, when that is not all over it.
     pub glows: Vec<V3>,
@@ -430,10 +444,15 @@ impl Glows {
         self.many == 0 && self.balls.is_empty() && self.mists.is_empty()
     }
 
+    /// Which of its lines are things and no light, and where each is half way through the picture.
+    pub(crate) fn unlit(&self) -> Vec<(usize, V3)> {
+        let mid = self.moments / 2 * self.many;
+        (0..self.many).filter(|i| self.lines[mid + i].hides > 0.).map(|i| { let l = &self.lines[mid + i]; (i, mul(add(l.at[0], l.at[1]), 0.5)) }).collect()
+    }
+
     /// Lights what is a thing and no light, each by what gets to it half way through the picture.
     pub fn lit(&mut self, light: impl Fn(V3) -> V3 + Sync) {
-        let mid = self.moments / 2 * self.many;
-        let some: Vec<(usize, V3)> = (0..self.many).into_par_iter().filter(|i| self.lines[mid + i].hides > 0.).map(|i| { let l = &self.lines[mid + i]; (i, light(mul(add(l.at[0], l.at[1]), 0.5))) }).collect();
+        let some: Vec<(usize, V3)> = self.unlit().into_par_iter().map(|(i, p)| (i, light(p))).collect();
         for (i, l) in some {
             for k in 0..self.moments {
                 self.lines[k * self.many + i].c.iter_mut().for_each(|c| (0..3).for_each(|j| c[j] *= l[j]));

@@ -151,7 +151,7 @@ fn folded(n: usize, each: impl Fn(V3) -> [f32; 4] + Sync) -> Vec<u8> {
 /// The skin of a burning ball: how thick its fire is, its pits, the net between them, and where it is hottest.
 fn skin() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         let (slow, fast) = (Noise::new(7919, 0., 1.), Noise::new(7919 ^ 0x5a5a, 0., 2.));
         let data = folded(1024, |q| {
             let [cloud, pit, net, hot] = orb::boil(&slow, &fast, [q[0] + 3., q[1], q[2]], 3., 1., 2. / 700.);
@@ -164,7 +164,7 @@ fn skin() -> Map {
 /// Eight wisps, each from the middle of its foot upward: core, main, edge, and how far along it a place is.
 fn wisps() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         const N: usize = 256;
         let a = plain(Kind::Orb);
         let noise = Noise::new(7919, 0., 1.);
@@ -198,7 +198,7 @@ fn wisps() -> Map {
 /// of a brush.
 fn threads() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         let [w, h] = [1024usize, 256usize];
         let noise = Noise::new(31, 0., 1.);
         let mut f = Flat::new([w, h]);
@@ -240,7 +240,7 @@ fn threads() -> Map {
 /// Air, that meets itself on every side: two clouds, folds, and a finer grain.
 fn flow() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
-    MADE.get_or_init(|| {
+    crate::threads::once_wide(&MADE, || {
         const N: usize = 512;
         let (a, b) = (Noise::new(5, 0., 1.), Noise::new(6, 0., 1.));
         let data = (0..N * N).into_par_iter().with_min_len(1024).flat_map_iter(|i| {

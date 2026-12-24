@@ -76,6 +76,8 @@ struct Lies { color: vec3f, rough: f32, ns: vec3f }
 struct Coat { color: vec3f, rough: f32, open: f32, lean: vec3f }
 /// How much larger the second reading of a tile is: it hides that the first repeats, and is what is seen from far.
 const LARGER = 7.3;
+/// The least part of a tile the large reading of what grows tells apart.
+const SOFT = 1. / 64.;
 const COAT = 24u;
 fn coat_of(cover: u32, i: u32) -> u32 { return cover + 16u + i * COAT; }
 
@@ -84,6 +86,7 @@ fn coat_sides(at: u32, p: vec3f, w: vec3f, foot: f32) -> Coat {
     let tile = heap[at];
     let k = 1. / f(at + 1u);
     let mean = f3(at + 13u);
+    let least = select(0., SOFT, f(at + 18u) > 0.);
     var o: Coat;
     for (var side = 0u; side < 3u; side++) {
         if w[side] <= 0. { continue; }
@@ -93,7 +96,7 @@ fn coat_sides(at: u32, p: vec3f, w: vec3f, foot: f32) -> Coat {
         let near_ = lay_at(tile, p[a] * k + c * 0.31, p[b] * k + c * 0.31 * 1.7, foot * k);
         let s = 1. / LARGER;
         let off_ = c * 0.17 + 0.5;
-        let far_ = lay_at(tile, p[a] * k * s + off_, p[b] * k * s + off_ * 1.7, foot * k * s);
+        let far_ = lay_at(tile, p[a] * k * s + off_, p[b] * k * s + off_ * 1.7, max(foot * k * s, least));
         let lean = (near_.lean + far_.lean * 0.8) * w[side];
         o.lean[a] += lean.x;
         o.lean[b] += lean.y;
@@ -114,6 +117,17 @@ fn coat_along(at: u32, uv: vec2f, t: vec3f, b: vec3f, foot: f32) -> Coat {
 }
 
 struct Own { ok: bool, uv: vec2f, t: vec3f, b: vec3f }
+
+/// How dry and how lush what grows is.
+fn dryness(age: f32) -> vec2f { return vec2f(eased(-0.02, 0.42, age), eased(0.05, 0.50, -age)); }
+
+/// What grows, gone over to straw or to deep green.
+fn aged(color: vec3f, much: f32, age: f32) -> vec3f {
+    if much <= 0. { return color; }
+    let d = dryness(age) * much;
+    let straw = mix(color, color.y * vec3f(1.42, 1.12, 0.42), d.x);
+    return mix(straw, straw * vec3f(0.42, 0.66, 0.62), d.y * 0.75);
+}
 
 /// What lies at `p` facing `n`; `marks`: how worn and how dirty the mesh is there, how wet a land is and how much of a
 /// path; `piece`: the number of its piece; `foot`: how many metres one look at it covers; `far`: only its colours on the whole, for light that comes by.
@@ -138,6 +152,12 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
     var rough = it.rough;
     var lean = it.lean;
     let open_ = it.open;
+    // Where it is dry and where it is lush, in patches of ten metres and of a hundred.
+    var dry = 0.;
+    for (var i = 0u; i < coats; i++) { dry = max(dry, f(coat_of(c, i) + 18u)); }
+    var age = 0.;
+    if dry > 0. { age = 0.45 * smooth_noise(p / (wide_ * 47.), seed + 4u) + 0.40 * d + 0.28 * b + 0.10 * a; }
+    color = aged(color, f(first + 18u), age);
     // Beds, each its own shade, bent a little.
     let bands = f(c + 4u);
     if bands > 0. {
@@ -202,6 +222,7 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
         if t <= 0.004 { continue; }
         var o: Coat;
         if far { o = Coat(f3(k + 13u), f(k + 16u), f(k + 17u), vec3f(0.)); } else { o = coat_sides(k, p, w, foot); }
+        o.color = aged(o.color, f(k + 18u), age);
         color = mix(color, o.color * (max(1. + uneven * (0.15 * a + 0.30 * b + 0.25 * d), 0.2) * (0.70 + 0.30 * o.open)), t);
         rough += (o.rough - rough) * t;
         lean = mix(lean, o.lean, t);

@@ -1,7 +1,7 @@
 //! Light on a flat place or round one: a ring with what is written in it, that turns; the trail behind what
 //! moves; and a shield.
 
-use super::glow::{heat, Ball, Glow, Line, Pass};
+use super::glow::{heat, Ball, Glow, Line, Own, Pass, Told};
 use super::noise::{hash, luck, square, step, way, Noise, Skin};
 use super::{Facing, Now};
 use rayon::prelude::*;
@@ -347,7 +347,7 @@ pub fn shield(n: &Now) -> Glow {
     // Some cells light up by themselves.
     let own: Vec<f32> = (0..cells.points.len()).map(|i| step(0.45, 0.8, slow.at([i as f32 * 0.731, i as f32 * 0.417, 2.]))).collect();
     // What has no edge is read off a table; the walls between the cells are worked out where they are looked at, sharp from anywhere.
-    let skin = Skin::of(0.5 / px, |q| {
+    let skin = Arc::new(Skin::of(0.5 / px, |q| {
         let cloud = slow.cloudy([q[0] * 1.7, q[1] * 1.7, q[2] * 1.7 - rise], 3);
         let mut hit = 0f32;
         for (h, age) in &hits {
@@ -357,7 +357,10 @@ pub fn shield(n: &Now) -> Glow {
             hit += k * ((-((far - front) / 0.06).powi(2)).exp() + 0.45 * (-((far - front * 0.8) / 0.12).powi(2)).exp() + 1.3 * (-far * far / 0.02 / (0.3 + age)).exp() * (1. - age) * (1. - age));
         }
         [cloud, hit, 0., 0.]
-    });
+    }));
+    let told = (times > 0).then(|| Arc::new(Told { side: NEAR, near: cells.near.clone(), cells: cells.points.iter().zip(&own).map(|(p, o)| [p[0], p[1], p[2], *o]).collect() }));
+    // Of what an orb has its `wild` is how wide a wall is, its `rims` how many cells there are along a side.
+    let made_of = Own { shield: true, ramp, px, wild: thin, rise: 0., rims: times, by: 1., skins: vec![skin.clone()], noises: Vec::new(), fire: None, cells: told };
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
@@ -390,7 +393,7 @@ pub fn shield(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], 0.]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: None, glows: vec![] }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: Some(made_of), glows: vec![] }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();
