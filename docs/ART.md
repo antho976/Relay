@@ -964,6 +964,9 @@ What a figure is made of is put in last (`src/rig/names.rs`): a trim that is `Go
 anew. A name that something else in the recipe asks after (`f.grip("Sword", ...)`) or that a texture paints is part of the shape as
 before.
 
+Hair of a person's head is known again by the body and by what is worn in the room it looked in (`src/groom/near.rs`): another
+poleyn grows no brow anew. Hair that lies on what is worn grows again with every change of that.
+
 ### On the graphics card
 
 Where there is a graphics card that follows rays by itself (Vulkan's ray query: NVIDIA from the 20 series on, AMD from

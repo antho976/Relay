@@ -1,5 +1,6 @@
 //! What hair lies on and what presses on it: the skin, what is worn over it, and a hat.
 
+use super::near::Room;
 use crate::rig::Figure;
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
@@ -14,6 +15,8 @@ pub struct Land {
     /// What is on the head, which it lies under.
     hat: Option<Bvh>,
     size: f32,
+    /// Where it was asked.
+    pub room: Room,
 }
 
 /// What a point of a hair has round it.
@@ -65,7 +68,9 @@ impl Land {
             if covered * 12 > on.len() { hat.extend(tris) } else { over.extend(tris) }
         }
         let tree = |t: Vec<[V3; 3]>| (!t.is_empty()).then(|| Bvh::new(t));
-        Land { skin, up, over: tree(over), hat: tree(hat), size }
+        let room = Room::default();
+        on.iter().for_each(|x| room.add(x.0));
+        Land { skin, up, over: tree(over), hat: tree(hat), size, room }
     }
 
     pub fn has_hat(&self) -> bool { self.hat.is_some() }
@@ -88,14 +93,17 @@ impl Land {
     pub fn under(&self, p: V3) -> Under {
         let far = FAR * self.size;
         let mut u = Under { d: far, up: [0., 0., 1.], roof: far };
+        self.room.add(p);
         let Some((d, q, n)) = self.skin(p, far) else {
             // A cloak further off the body than that is still lain on.
             if let Some((d, q, _)) = self.over.as_ref().and_then(|t| t.nearest(p, 2. * self.size)) {
                 u.d = d;
                 u.up = unit(sub(p, q));
+                self.room.lies();
             }
             return u;
         };
+        self.room.add(q);
         let inside = dot(sub(p, q), n) < 0.;
         u.d = if inside { -d } else { d };
         // Straight off the skin, but where it is near it and that is not to be told.
@@ -114,7 +122,7 @@ impl Land {
             }
             if let Some((d, q, _)) = over.nearest(p, (u.d.max(0.)).min(3. * self.size)) {
                 // Beside a fold it is nearer than straight down.
-                if u.d > 0. && d < u.d { u.d = d; u.up = unit(add(unit(sub(p, q)), mul(u.up, 0.2))) }
+                if u.d > 0. && d < u.d { u.d = d; u.up = unit(add(unit(sub(p, q)), mul(u.up, 0.2))); self.room.lies() }
             }
         }
         if let Some(hat) = &self.hat {

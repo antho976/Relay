@@ -11,6 +11,7 @@ pub mod coat;
 pub mod comb;
 pub mod head;
 pub mod land;
+pub mod near;
 pub mod make;
 pub mod sheet;
 pub mod style;
@@ -276,6 +277,8 @@ pub struct Groom {
     pub varied: bool,
     /// Each strand's own colour, linear; none where all are of the look's.
     pub tones: Vec<V3>,
+    /// The room in which it asked what else is there, least and greatest corner; none where it lies on what is worn.
+    pub room: Option<[V3; 2]>,
 }
 
 /// Strands as lines of as many points each, one after another.

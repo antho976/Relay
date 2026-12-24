@@ -99,6 +99,8 @@ pub struct Engine {
     levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
+    /// Those of a person's head, as they grew.
+    grown: Mutex<Vec<crate::groom::near::Grown>>,
     cards: Mutex<Vec<(Key, Arc<Vec<crate::groom::cards::Cards>>)>>,
     swayed: Mutex<Vec<(Key, Arc<crate::groom::sway::Swayed>)>>,
 }
@@ -161,7 +163,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), grown: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -545,40 +547,11 @@ impl Engine {
         });
         mended.onto(&mut figure, &mut lods);
         // Hair last of all: it grows on what is there, and nothing there asks after it.
-        let mut hair: Vec<Key> = Vec::new();
-        for g in &crate::groom::all_of(r) {
-            // On a beast it is of the colour its paint has where it grows, unless the call says another.
-            let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
-                let name = if g.kind == "mane" { "Hair" } else { "Skin" };
-                let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
-                own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
-            });
-            let key = hash(&serde_json::json!(["groom", g, paint]), &[], &[body_key]);
-            let kept = self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, g)| g.clone());
-            cached &= kept.is_some();
-            // How it is coloured changes nothing of how it grows.
-            let plain = hash(&serde_json::json!(["grown", crate::groom::GroomRecipe { look: Default::default(), ..g.clone() }]), &[], &[body_key]);
-            let shape = || self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == plain).map(|(_, g)| g.clone());
-            let grown = match kept.or_else(|| {
-                let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape()?).clone() }.painted(paint.as_ref(), &figure));
-                keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
-                Some(made)
-            }) {
-                Some(g) => g,
-                None => {
-                    let bare = figure.bare.clone().ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
-                    let made = crate::groom::make::grow(g, &figure, &bare, r.human.as_deref(), r.beast.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
-                    let made = Arc::new(made);
-                    keep(&self.grooms, plain, made.clone(), GROOMS_KEPT);
-                    let made = Arc::new((*made).clone().painted(paint.as_ref(), &figure));
-                    keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
-                    made
-                }
-            };
-            keys.push(key);
-            hair.push(key);
-            figure.grooms.push(grown);
-        }
+        let grown: Vec<(Key, Arc<crate::groom::Groom>, bool)> = crate::groom::all_of(r).par_iter().map(|g| self.hair(r, g, &figure, body_key)).collect::<Vec<_>>().into_iter().collect::<Result<_, _>>()?;
+        cached &= grown.iter().all(|g| g.2);
+        let mut hair: Vec<Key> = grown.iter().map(|g| g.0).collect();
+        keys.extend(&hair);
+        figure.grooms.extend(grown.into_iter().map(|g| g.1));
         if !figure.clips.is_empty() && figure.grooms.iter().any(|g| g.swings()) {
             // So is hair, and whether it swings is known now that it has grown.
             if !unmade.is_empty() { return self.figure_of(recipe, r, names, stuffs, files, &Want::All) }
@@ -597,7 +570,7 @@ impl Engine {
         if !figure.grooms.is_empty() {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
-            let key = hash(&serde_json::json!(["cards", shares]), &[], &hair);
+            let key = hash(&serde_json::json!(["cards", r.name, shares]), &[], &hair);
             let kept = self.cards.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
             cached &= kept.is_some();
             let cards = kept.unwrap_or_else(|| {
@@ -614,6 +587,52 @@ impl Engine {
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| { names.onto(f); looked(f, &worn) });
         let key = hash(&serde_json::json!([stuffs, unmade]), &[], &[&[body_key, names.key()], &painted_key[..], &keys[..]].concat());
         Ok(Some(Made { key, figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, unmade, cached, ms: 0. }))
+    }
+
+    /// One groom of a figure, something to know it by, and whether it was there.
+    fn hair(&self, r: &FigureRecipe, g: &crate::groom::GroomRecipe, figure: &Figure, body_key: Key) -> Result<(Key, Arc<crate::groom::Groom>, bool), RecipeError> {
+        use crate::groom::near;
+        let hash = |what: &serde_json::Value, more: &Key| -> Key { *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes()).update(more).finalize().as_bytes() };
+        // On a beast it is of the colour its paint has where it grows, unless the call says another.
+        let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
+            let name = if g.kind == "mane" { "Hair" } else { "Skin" };
+            let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
+            own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
+        });
+        // How it is coloured changes nothing of how it grows, nor does what is worn where it is not.
+        let bare = figure.bare.as_ref();
+        let of = bare.and_then(|b| near::key(g, figure, b, r.human.as_deref()));
+        let plain = hash(&serde_json::json!(["grown", crate::groom::GroomRecipe { look: Default::default(), ..g.clone() }]), &body_key);
+        let had = of.and_then(|of| {
+            let kept: Vec<near::Grown> = self.grown.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|k| k.is(of)).cloned().collect();
+            near::again(&kept, figure)
+        });
+        let had = had.or_else(|| self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == plain).map(|(_, g)| (plain, g.clone())));
+        let there = had.is_some();
+        let (plain, shape) = match had {
+            Some(x) => x,
+            None => {
+                let bare = bare.ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
+                let made = crate::groom::make::grow(g, figure, bare, r.human.as_deref(), r.beast.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
+                let made = Arc::new(made);
+                match of.and_then(|of| near::Grown::new(of, made.clone(), figure)) {
+                    Some(grown) => {
+                        let name = grown.name();
+                        let mut kept = self.grown.lock().unwrap_or_else(|e| e.into_inner());
+                        kept.retain(|k| k.name() != name);
+                        kept.insert(0, grown);
+                        kept.truncate(GROOMS_KEPT / 2);
+                        (name, made)
+                    }
+                    None => { keep(&self.grooms, plain, made.clone(), GROOMS_KEPT); (plain, made) }
+                }
+            }
+        };
+        let key = hash(&serde_json::json!(["groom", g, paint]), &plain);
+        if let Some((_, g)) = self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) { return Ok((key, g.clone(), there)) }
+        let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape).clone() }.painted(paint.as_ref(), figure));
+        keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
+        Ok((key, made, false))
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one

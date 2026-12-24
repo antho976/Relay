@@ -18,6 +18,15 @@ pub const ENGINE_VERSION: &str = "relay-art 24";
 
 pub type Key = [u8; 32];
 
+/// Numbers into a key, and how many there are.
+pub fn put(h: &mut blake3::Hasher, x: impl Iterator<Item = u32>) {
+    let b: Vec<u8> = x.flat_map(u32::to_le_bytes).collect();
+    h.update(&(b.len() as u64).to_le_bytes()).update(&b);
+}
+
+/// Places as [`put`] takes them.
+pub fn floats(p: &[[f32; 3]]) -> impl Iterator<Item = u32> + '_ { p.iter().flatten().map(|x| x.to_bits()) }
+
 pub fn hex(k: &Key) -> String {
     k.iter().map(|b| format!("{b:02x}")).collect()
 }
