@@ -105,7 +105,9 @@ class Emitter(object):
 
     def draw(self, how, **have):
         """Its renderer. The one it came with draws sprites."""
-        if self.stays:
+        if self.stays and how == "Decal":
+            self.frame(("Particles.DecalFade", "float", "saturate(Particles.Lifetime - Particles.Age)"))
+        elif self.stays:
             self.frame(("Particles.Color", "color", "Particles.Color * float4(%s, saturate(Particles.Lifetime - Particles.Age))" % ("(saturate(Particles.Lifetime - Particles.Age)).xxx" if how == "Light" else "1, 1, 1")))
         if how != "Sprite":
             fx_call("RemoveRenderer", rendererRef=dict(self.me, rendererIndex=0))
@@ -450,6 +452,13 @@ class Effect(object):
         card.frame(("Particles.Position", "place", FX_OWNER), ("Particles.SpriteSize", "two", "float2(%g, %g) * %s" % (wide * more, high, size)), ("Particles.DynamicMaterialParameter3", "four", "float4(Emitter.Lean * min(1, 1.4 * %s / max(length(Emitter.Lean), 0.01)), 0)" % size),
                    *(FX_COLORS + [fx_edge(), fx_more(fx_round("Engine.Time * %g + Particles.Luck" % (f["speed"] / f["film"][1])), more, round(low / high, 4), 1 if f["fiery"] else 0)]))
         card.draw("Sprite", Material=self.looks["Flame"], FacingMode="FaceCamera", Alignment="Unaligned", PivotInUVSpace={"x": 0.5, "y": round(1 - low / high, 4)})
+        if f.get("coals"):
+            # On what is under it and stands in it: a decal from above, whose colour carries how far out it goes.
+            round_ = "(%g * %s)" % (f["coals"], size)
+            coals = self.emitter("Coals").all_at_once(1)
+            coals.frame(("Particles.Position", "place", FX_OWNER + " - float3(0, 0, %g) * %s" % (f["sunk"], size)), ("Particles.DecalSize", "three", "float3(2, 2, 2) * %s" % round_),
+                        ("Particles.Color", "color", "float4(User.Color.rgb * User.Glow, %s)" % round_))
+            coals.draw("Decal", Material=self.looks["Coals"])
         if f["embers"] * f["sparks"] > 0:
             self.sparks("Embers", 45 * f["embers"], [[("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, 0.15) * %s" % (f["base"] * f["wide"] + f["slim"] * 0.6, size)), ("Particles.Lifetime", "float", "lerp(0.5, 2.0, Particles.Other) / %g" % max(f["speed"], 0.05)),
                                                       ("Particles.Velocity", "three", "float3(Particles.Way.xy * 0.35, lerp(1.4, 3.2, Particles.Luck)) * %s / %g * 0.3" % (size, climbs))]],
@@ -612,9 +621,9 @@ class Effect(object):
             e.draw("Sprite", Material=self.looks["Drop"], FacingMode="FaceCamera", Alignment="Unaligned")
 
 
-FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
+FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Sides", "Shapes")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "9"  # raised when what a system is made of changes
+FX_VERSION = "10"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):

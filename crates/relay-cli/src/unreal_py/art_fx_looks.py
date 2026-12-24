@@ -127,19 +127,25 @@ if (off < 1) {
     float line_ = (exp(-pow(edge / thin, 2)) * 0.05 / thin + 0.16 * exp(-pow(edge / 0.22, 2))) * v.a;
     // Which of sixteen sorts a cell is, whatever the compression made of it; it lights up in its own time.
     float sort = floor(Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), 0).g * 16), cell = X.S(0.8, 0.97, 0.5 + 0.5 * sin(6.2832 * (frac(sort * 0.618) + t * (0.1 + 0.2 * frac(sort * 0.381))))) * v.a;
-    float hit = 0;
+    float hit = 0, hurt = 0;
     [loop] for (int i = 0; i < min(int(More.w), 4) + 1; i++) {
       // The first is what the game says; the rest come by themselves.
       float age = i ? frac(t * 0.42 + i * 0.317) : Hit.w / 1.1, n = floor(t * 0.42 + i * 0.317) + i * 7.3 + Luck * 31;
       float3 h = i ? normalize(frac(sin(float3(n * 12.99, n * 78.23, n * 37.7)) * 43758.5) * 2 - 1 + W * 0.6 + float3(0, 0, 0.4)) : Hit.xyz;
       if (age < 0 || age >= 1 || dot(h, h) < 0.5) continue;
       float far = acos(clamp(dot(q, normalize(h)), -1, 1)), front = 0.12 + 1.5 * pow(age, 0.7), k = pow(1 - age, 2) * (i ? 1 : 1.8);
+      hurt += k * exp(-pow(far / (0.22 + 0.34 * sqrt(age)), 2));
       hit += k * (exp(-pow((far - front) / 0.06, 2)) + 0.45 * exp(-pow((far - front * 0.8) / 0.12, 2)) + 1.3 * exp(-far * far / 0.02 / (0.3 + age)) * pow(1 - age, 2));
     }
-    float along = min(1 / max(z, 0.22), 2.5);
-    sum += X.M * on * (0.006 + 0.045 * c * c + 0.12 * cell * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * (0.05 + 0.5 * c * c + 0.9 * rim + 0.4 * cell) * 0.9
-         + X.Heat(0.5) * on * rim * (0.55 + 0.6 * c) + X.Heat(0.8) * on * hit * (0.18 + 1.3 * line_)
-         + X.Heat(0.85) * (back ? 0.7 : 1.5) * exp(-pow(gap / (0.012 * More.x), 2));
+    // All but clear where one looks straight through it: its pattern is seen at its rim and where it is struck. It thins
+    // out before what it goes into, and is brighter there in shreds, so that it ends nowhere in a line.
+    float flow = X.S(0.05, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.yx * 0.06 + q.zz * 0.09 - float2(0, t * 0.02) + 0.37, 1).r));
+    float deep = max(gap, 0) / More.x, ends = 0.2 + 0.8 * X.S(0, 0.16, deep), along = min(1 / max(z, 0.22), 2.5);
+    hurt = min(hurt, 1);
+    float show = min(X.S(0.35, 0.95, 1 - z) * (0.3 + 0.7 * c) + 0.03 * flow * c + hurt * hurt * (0.3 + 0.7 * c), 1.2) * ends;
+    sum += X.M * on * (0.003 + 0.022 * c * flow + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * show * (0.55 + 0.7 * rim + 0.35 * cell)
+         + X.Heat(0.5) * on * rim * ends * (0.2 + 0.75 * c * c) + X.Heat(0.8) * on * hit * (0.2 + 1.3 * line_)
+         + X.Heat(0.7) * (back ? 0.4 : 1) * (0.9 * exp(-pow(deep / 0.016, 2)) * c * c + 0.16 * exp(-pow(deep / 0.07, 2)) * (0.3 + c));
   }
 }
 float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5), wide = max(0.0035, px * 0.7);
@@ -197,7 +203,7 @@ return float4(sum * Glow * More.y * X.S(0, 0.015, UV.y) * saturate((Behind - Ahe
 FX_BOLT = """float n = floor(More.x * 15.99), k = fmod(n, 4);
 float2 q = float2(UV.y, UV.x); q.y = n >= 8 ? 1 - q.y : q.y; q = clamp(q, 0.002, 0.998);
 float3 c = X.Lit3(Texture2DSample(Bolts, BoltsSampler, (q + float2(fmod(k, 2), floor(k / 2))) * 0.5).rgb);
-return float4((X.C * c.r * 2.2 + X.M * c.g + X.E * c.b) * Glow * saturate((Behind - Ahead) / 12), 0);"""
+return float4((X.C * c.r * 2.2 + X.M * c.g + X.E * c.b / 3) * Glow * saturate((Behind - Ahead) / 12), 0);  // its edge is kept three times as bright"""
 
 # Seen from its front, UV (0, 0) its upper left. More: how wild, how fast.
 FX_RING = """float2 p = (UV - 0.5) * 2.12; float r = length(p), t = Clock * More.y, wild = More.x, turn = 0.38 * t, ang = atan2(p.y, p.x) / 6.28318;
@@ -339,12 +345,36 @@ return float4(normalize(Along * n.x + Up * n.y + Out * sqrt(max(1 - dot(n, n), 0
 FX_RIPPLE = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = length(p), x = (r - 0.8) / 0.16, high = saturate(1 - x * x);
 return float4(normalize(float3(0, 0, 1) + (Along * p.x + Up * p.y) / max(r, 0.01) * x * high * 1.6 * Main.a) * max(high * 0.25, 0.05), high * saturate(Main.a * 1.5));"""
 
+# What a wood fire does to what is under it and round it, laid on whatever that is as a decal: coals that glow in the cracks
+# between them, wood that is charred, stones black with soot (src/fx/bed.rs). P is from its foot; Paint: its colour, and how
+# far out it goes, cm. Gives how hot, how charred, how sooty, how ashen.
+FX_COALS = """float R = max(Paint.a, 1), t = Clock; float3 q = P / R, W = float3(q.xy + float2(0.5, 0.8) * q.z, 0);
+#define FLOW(f, o) X.Of(Texture2DSample(Flow, FlowSampler, W.xy * (f) / 17 + (o)))
+float4 broad = FLOW(3.1, 0.24), mid_ = FLOW(6, 0.61), fine = FLOW(24, 0.1), now = FLOW(5.1, float2(0.36, t * 0.004)), breath = FLOW(4.3, float2(t * 0.005, 0.13));
+float2 bent = W.xy + mid_.xy * 0.05; float large = X.S(-0.25, 0.15, mid_.z + 0.3 * broad.x), wall[2];
+[loop] for (int k = 0; k < 2; k++) {
+  float2 g = bent / (k ? 0.046 : 0.088), c = floor(g); float a = 9, b = 9;
+  [loop] for (int i = 0; i < 9; i++) {
+    float2 n = c + float2(i % 3 - 1, i / 3 - 1), at = n + 0.5 + 0.42 * (frac(sin(float2(dot(n, float2(127.1, 311.7)), dot(n, float2(269.5, 183.3))) + k * 7) * 43758.5) * 2 - 1);
+    float d = length(at - g); b = d < a ? a : min(b, d); a = min(a, d);
+  }
+  wall[k] = b - a;
+}
+float lit = X.S(-0.35, 0.45, now.r + 0.35 * broad.x), crack = X.S(0.34, 0.02, wall[0]) * large + X.S(0.4, 0.03, wall[1]) * (1 - 0.55 * large);
+float crust = X.S(-0.1, 0.35, fine.r + 0.3 * fine.g), own = X.S(0, 0.5, mid_.w) * (1 - 0.8 * crust);
+float glow = saturate((crack * (0.65 + 0.35 * breath.r) + own * 0.8) * (0.25 + 0.85 * lit)), uneven = 0.5 + 0.5 * broad.y;
+float rho = length(q.xy) + 0.2 * (uneven - 0.5), up = q.z;
+float char_ = X.S(0.6, 0.36, rho) * X.S(0.95, 0.45, up), soot = X.S(1, 0.725, rho) * X.S(0.85, 0.2, up + 0.6 * (uneven - 0.5)) * min(0.75 + 0.4 * uneven, 1);
+return float4(glow * char_ * X.S(0.575, 0.2, rho) * X.S(0.6, 0.08, up), char_, soot, X.S(-0.1, 0.55, 0.8 * fine.r - 0.6 * lit + 0.55) * (1 - min(crack, 1)));"""
+FX_COALS_GLOW = """float3 M = Paint.rgb, deep = M * M * float3(1, 0.7, 0.5), white = lerp(M, 1, 0.45) * max(M.r, max(M.g, M.b)); float h = 0.3 + 0.62 * Coals.x;
+return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 2.6 * Coals.x * Coals.x;"""
+
 FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite lit fleck", [], FX_FLECK),
             "Flow": ("ribbon lit wet", ["Flow"], FX_FLOW), "Drop": ("sprite lit wet", [], FX_DROP), "Crown": ("sprite lit wet", ["Film"], FX_CROWN), "Ripple": ("sprite lit wet", [], FX_RIPPLE),
             "Orb": ("sprite over through", ["Skin", "Flow"], FX_ORB), "Shield": ("sprite through hit", ["Cells", "Flow"], FX_SHIELD), "Beam": ("ribbon", ["Threads", "Flow"], FX_BEAM), "Stream": ("ribbon", ["Threads", "Flow"], FX_STREAM),
             "Trail": ("ribbon", ["Threads"], FX_TRAIL), "Bolt": ("sprite", ["Bolts"], FX_BOLT), "Ring": ("sprite", ["Signs", "Flow"], FX_RING), "Curtain": ("ribbon", ["Flow"], FX_CURTAIN), "Star": ("sprite", ["Flow"], FX_STAR),
             "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Smoke": ("sprite over", ["Flow"], FX_SMOKE),
-            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film", "Sides"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF)}
+            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film", "Sides"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF), "Coals": ("decal", ["Flow"], FX_COALS, FX_COALS_GLOW)}
 
 
 # How far off a look of water takes what is behind it, in the height of its card.
@@ -410,6 +440,41 @@ return float2(-side.x, side.y) * high * Much * ResolvedView.ViewSizeAndInvSize.z
 return Behind * pow(clamp(Tint, 0.004, 0.995), length(N) * Deep) * (1 - 0.5 * side * side);""", 700, N=rgb, Eye=given["Eye"], Tint=tint, Behind=behind, Deep=number("Deep", 1.0, 800)), "", P.MP_EMISSIVE_COLOR)
 
 
+def fx_laid(m, look, pictures, new, link):
+    """What is laid on what is there: it darkens that, and glows."""
+    P = unreal.MaterialProperty
+    away = new(unreal.MaterialExpressionSubtract, -900, 0)
+    link(new(unreal.MaterialExpressionWorldPosition, -1100, 0), "", away, "A")
+    link(new(unreal.MaterialExpressionObjectPositionWS, -1100, 100), "", away, "B")
+    paint, clock = new(unreal.MaterialExpressionDecalColor, -900, 200), new(unreal.MaterialExpressionTime, -900, 500)
+    flow = new(unreal.MaterialExpressionTextureObjectParameter, -900, 600, parameter_name="Flow", sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    flow.set_editor_property("texture", pictures["Flow"])
+    all_ = new(unreal.MaterialExpressionAppendVector, -700, 250)
+    link(paint, "", all_, "A"), link(paint, "A", all_, "B")
+
+    def said(called, code, y, kind, **into):
+        e = new(unreal.MaterialExpressionCustom, -450 if called == look else -100, y, code=code, output_type=kind, description=called)
+        pins = [unreal.CustomInput() for _ in into]
+        [pin.set_editor_property("input_name", key) for pin, key in zip(pins, into)]
+        e.set_editor_property("inputs", pins)
+        [link(node, "", e, key) for key, node in into.items()]
+        return e
+
+    one, three, four = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT4
+    # The words all looks share ask for a particle's three colours; a decal has the one.
+    lies = said("M_FX_" + look, "float4 Core = Paint, Main = Paint, Edge = Paint;\n" + FX_WORDS + FX_LOOKS[look][2], 0, four, P=away, Paint=all_, Clock=clock, Flow=flow)
+    eye = new(unreal.MaterialExpressionEyeAdaptationInverse, 100, 300)
+    link(said("Glows", FX_LOOKS[look][3], 300, three, Coals=lies, Paint=all_), "", eye, "LightValueInput")
+    link(new(unreal.MaterialExpressionScalarParameter, -100, 450, parameter_name="SameInAnyLight", default_value=1.0), "", eye, "AlphaInput")
+    edit.connect_material_property(said("Burnt", "return lerp(0.012, 0.09, Coals.w * Coals.y).xxx;", 0, three, Coals=lies), "", P.MP_BASE_COLOR)
+    edit.connect_material_property(new(unreal.MaterialExpressionConstant, 100, 150, r=0.95), "", P.MP_ROUGHNESS)
+    edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
+    fade = new(unreal.MaterialExpressionMultiply, 100, 600)
+    link(said("Covers", "return saturate(1 - (1 - 0.94 * Coals.y) * (1 - 0.9 * Coals.z));", 600, one, Coals=lies), "", fade, "A")
+    link(new(unreal.MaterialExpressionDecalLifetimeOpacity, -100, 750), "", fade, "B")
+    edit.connect_material_property(fade, "", P.MP_OPACITY)
+
+
 def fx_look(look, pictures):
     """M_FX_<look>: made, or drawn anew where it stands when it is of an older make and nobody changed it."""
     on, reads, code = FX_LOOKS[look][:3]
@@ -434,12 +499,12 @@ def fx_look(look, pictures):
         tag(m, "RelayBorn", os.urandom(6).hex())  # what wore one of this name that is gone is to wear this one
         say("new", name)
     P = unreal.MaterialProperty
-    mesh, lit = on == "mesh", "lit" in on
-    for key, value in (("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE if "leaf" in on else unreal.MaterialShadingModel.MSM_DEFAULT_LIT if lit else unreal.MaterialShadingModel.MSM_UNLIT),
-                       ("blend_mode", unreal.BlendMode.BLEND_MASKED if "leaf" in on else unreal.BlendMode.BLEND_TRANSLUCENT if lit else unreal.BlendMode.BLEND_ALPHA_COMPOSITE if "over" in on else unreal.BlendMode.BLEND_ADDITIVE),
+    mesh, lit, laid = on == "mesh", "lit" in on, on == "decal"
+    for key, value in (("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL if laid else unreal.MaterialDomain.MD_SURFACE), ("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE if "leaf" in on else unreal.MaterialShadingModel.MSM_DEFAULT_LIT if lit or laid else unreal.MaterialShadingModel.MSM_UNLIT),
+                       ("blend_mode", unreal.BlendMode.BLEND_MASKED if "leaf" in on else unreal.BlendMode.BLEND_TRANSLUCENT if lit or laid else unreal.BlendMode.BLEND_ALPHA_COMPOSITE if "over" in on else unreal.BlendMode.BLEND_ADDITIVE),
                        ("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING if "wet" in on else unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
-                       ("tangent_space_normal", "wet" not in on), ("two_sided", not mesh),
-                       ("disable_depth_test", "through" in on), ("enable_responsive_aa", "fleck" in on), ("used_with_niagara_sprites", not mesh), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
+                       ("tangent_space_normal", "wet" not in on), ("two_sided", not mesh and not laid),
+                       ("disable_depth_test", "through" in on), ("enable_responsive_aa", "fleck" in on), ("used_with_niagara_sprites", not mesh and not laid), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
         if has(m, key):
             m.set_editor_property(key, value)
 
@@ -459,6 +524,17 @@ def fx_look(look, pictures):
         link(b, "", e, "B")
         return e
 
+    def finished():
+        bad = edit.recompile_material(m)
+        if bad:
+            say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:600]))
+        tag(m, "RelayDrawn", "%s %s" % (fx_mark(look), drawing(m)))
+        touch(m)
+        return m
+
+    if laid:
+        fx_laid(m, look, pictures, new, link)
+        return finished()
     into_, raw, y = [], {}, -900
     burn = new(unreal.MaterialExpressionCustom, -450, 0, code=FX_WORDS + code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description=name)
 
@@ -543,9 +619,4 @@ def fx_look(look, pictures):
         edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
     if "over" in on:
         edit.connect_material_property(alpha, "", P.MP_OPACITY)
-    bad = edit.recompile_material(m)
-    if bad:
-        say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:600]))
-    tag(m, "RelayDrawn", "%s %s" % (fx_mark(look), drawing(m)))
-    touch(m)
-    return m
+    return finished()
