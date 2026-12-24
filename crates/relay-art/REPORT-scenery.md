@@ -15,11 +15,13 @@ Branch `art-scenery`. This file is for the merger, who removes it. It is brought
 | Flowers, moss, vines, dead roots | `world.plant("flowers")`, `"moss"`, `"vines"`, `"rootfall"` | under 0.1 s |
 | Streams, pools, a lake, paths in a land | `world.terrain(300, 40, "valley", streams=[(30, 128)], pools=[(40, 60, 14)])`, `world.water(land)` | 3.7 s with the land, once |
 | Falls down a rock, terraces of pools | `world.falls(on=tower, face=20)`, `world.terraces()` | 1 to 7 s (the rock's own), once |
+| Carved stone | `world.portal(20)`, `world.window(6, lights=6)`, `world.temple(9)`, `world.paving(14)` | 0.5 to 1.5 s, once |
+| Any building as a ruin | `world.ruin(world.portal(20), gone=.45, tilt=5, sunk=1.5)` | 2 s with the portal, once |
 | How water looks | `tex.water("Water", like="turquoise")` | tiles 1 to 3 s, once |
 
 ## Not done yet
 
-Copies, covers and the sky in the `.glb` and in Unreal; checks for them; ruins; the valley recipe and its near views; the
+Copies, covers and the sky in the `.glb` and in Unreal; checks for them; the valley recipe and its near views; the
 two added scenes. No fresh reviewer has scored anything yet.
 
 ## Known

@@ -39,14 +39,14 @@ Loop: write recipe -> art_build -> fix failures by their recipe line -> art_quer
 one art_view to look -> art_export. Errors give file:line:col and the fix; unknown options are errors.
 Topics, each read before that kind of work: art_spec("textures") painted maps in the .glb with a.texture(...);
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("modelling") rope, chain,
-sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("sculpt") any prop seen
+sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("buildings") portals, tracery, temples, ruins; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
 characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds;
 art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("moving") slopes, stairs, climbing, water, air; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, buildings, sculpt, figures, armour, cloth, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -584,6 +584,7 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "materials" | "material" => crate::tex::stuff::SPEC,
         "covers" | "cover" => crate::tex::cover::SPEC,
         "water" | "falls" | "streams" => crate::tex::water::SPEC,
+        "buildings" | "building" | "ruins" | "gothic" => crate::world::gothic::SPEC,
         "places" | "place" | "scene" | "scenery" => crate::place::SPEC,
         "sky" | "skies" | "air" | "clouds" => crate::render::sky::SPEC,
         "atmosphere" | "effects" | "effect" => crate::render::mood::SPEC,
