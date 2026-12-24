@@ -421,6 +421,8 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     let cutting = cutting.map(|c| c.0);
     let mut s = round(wall, &plan, w, ease, step, cutting.as_ref(), &gaps)?;
     if w.kind == "shirt" && w.fit.is_some() { s.tails = 0.06 * plan.broad / 0.36 }
+    // Where the sleeves are sewn on, told before they are cut off: the way round a short one that is shortest goes out by its hem.
+    let seams: Vec<Ring> = plan.shoulders.iter().map(|c| s.shoulder(c, c.past)).collect::<Result<_, _>>()?;
     for c in &plan.cuts {
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
@@ -432,9 +434,8 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     s.compact();
     // ---- pieces: what a tailor cuts
     let mut piece = vec![0u8; s.tris.len()];
-    for (i, c) in plan.shoulders.iter().enumerate() {
-        let c = s.shoulder(c, c.past)?;
-        let (past, _) = s.past(&c, &mut piece)?;
+    for (i, c) in seams.iter().enumerate() {
+        let (past, _) = s.past(c, &mut piece)?;
         past.iter().enumerate().filter(|(_, p)| **p).for_each(|(t, _)| piece[t] = i as u8 + 1);
     }
     let sleeves = plan.shoulders.len() as u8;

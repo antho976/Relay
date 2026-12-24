@@ -300,6 +300,14 @@ impl Layers {
         Layers { close, apart }
     }
 
+    /// The sides as they are now.
+    pub fn anew(&mut self, x: &[V], tris: &[[u32; 3]]) {
+        self.close.at.clear();
+        self.close.pairs.clear();
+        self.close.from.fill(0);
+        self.close.keep_up(x, tris);
+    }
+
     /// Moves what has come too near, or through, back to its own side. How many did.
     pub fn part(&mut self, x: &mut [V], tris: &[[u32; 3]], held: &[bool]) -> usize {
         self.close.keep_up(x, tris);
@@ -318,9 +326,11 @@ impl Layers {
             let (way, deep) = if through { (mul(unit(up), p.side as f64), self.apart + l) } else if l > 1e-9 { (mul(d, 1. / l), self.apart - l) } else { (mul(unit(up), p.side as f64), self.apart) };
             let w = |v: usize| if held[v] { 0. } else { 1. };
             let s = w(i) + (0..3).map(|j| g[j] * g[j] * w(f[j])).sum::<f64>();
-            if s == 0. { continue }
+            // A triangle drawn out to a line has no shares.
+            if s == 0. || !(s * l).is_finite() { continue }
             n += 1;
-            let k = deep * 0.5 / s;
+            // One corner that may move and is hardly under the point would be thrown across the room.
+            let k = deep * 0.5 / s.max(0.2);
             x[i] = add(x[i], mul(way, k * w(i)));
             for j in 0..3 { x[f[j]] = sub(x[f[j]], mul(way, k * g[j] * w(f[j]))) }
         }

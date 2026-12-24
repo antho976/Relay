@@ -380,7 +380,12 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if !arches.is_empty() { f.high = lift }
         f.pitch = arches.iter().map(|a| a.turn.to_degrees()).sum::<f32>() / arches.len().max(1) as f32;
         f.arches = arches;
-        fits.extend(pair);
+        // Trousers go into what is high also when it was on before them.
+        fits.extend(pair.into_iter().map(|one| {
+            let next = |k: usize| r.parts.get(k).is_some_and(|w| crate::cloth::kind(&w.part.shape).is_some_and(|n| n == "trousers"));
+            let most = (one.after..r.parts.len()).find(|k| next(*k)).filter(|k| (one.after..*k).all(|i| !crate::cloth::worn(&r.parts[i].part.shape)));
+            super::fitted::Fitted { after: if one.tucks { most.map_or(one.after, |k| k + 1) } else { one.after }, ..one }
+        }));
     }
     for s in &r.gloves {
         let say = |e: String| fault(&s.span, format!("gloves(): {e}"));
@@ -970,6 +975,8 @@ fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], side: &dyn Fn(usi
     const RIM: f32 = 0.03;
     // Under the edge of a plate that stands off the body one sees in further, the higher it stands: this many times as far.
     const SEEN: f32 = 1.8;
+    // Of 26 ways out of it so many may be free: down a wide sleeve, up a coat's skirt.
+    const PEEK: usize = 3;
     let mut may = vec![None; m.vertices()];
     (0..m.faces()).for_each(|t| if let Some(s) = side(t) { m.face_verts(t).iter().for_each(|v| { let o = &mut may[*v as usize]; *o = Some(o.map_or(s, |o: f32| o.max(s))) }) });
     let normal = super::smooth_normals(m);
@@ -977,7 +984,9 @@ fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], side: &dyn Fn(usi
     let hit: Vec<bool> = m.positions.par_iter().enumerate().with_min_len(256).map(|(v, p)| {
         let Some(s) = may[v] else { return false };
         let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
-        rim.nearest(*p, RIM).is_none() && (straight(s) || closed(cloth, *p, mul(normal[v], s), 1.))
+        // Down a collar that stands off the neck one sees the shoulder, with the shirt straight over it.
+        let out = mul(normal[v], s);
+        rim.nearest(*p, RIM).is_none() && if straight(s) { free(cloth, *p, out, 1.).nth(PEEK).is_none() } else { closed(cloth, *p, out, 1.) }
     }).collect();
     // One ring of points in from where it ends.
     let mut well = hit.clone();

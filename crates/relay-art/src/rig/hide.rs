@@ -65,8 +65,16 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         let own: Vec<[V3; 3]> = (0..n).filter(|t| shown[*t] && worn[*t] as usize / 2 == l).map(|t| tris[t].map(|v| rest[v as usize])).collect();
         (!own.is_empty()).then(|| Bvh::new(own))
     }).collect();
+    // A hand that hangs under a coat's skirt is not dressed in it: it comes out in the next clip, or in a game's own pose.
+    let mut hand = vec![false; f.joints.len()];
+    for j in 0..hand.len() { hand[j] = named[j].starts_with("hand_") || f.joints[j].parent.is_some_and(|p| hand[p]) }
+    let of_hand = |t: usize| tris[t].iter().all(|v| f.skin[*v as usize].iter().filter(|(b, _)| hand[*b as usize]).map(|x| x.1).sum::<f32>() > 0.5);
+    // A glove is mostly on the hand; a long sleeve's cuff lies on it too, with a few of its faces.
+    let mut much = vec![[0usize; 2]; layers];
+    (0..n).filter(|t| worn[*t] > 1).for_each(|t| { let m = &mut much[worn[t] as usize / 2]; *m = [m[0] + 1, m[1] + usize::from(of_hand(t))] });
+    let gloved: Vec<bool> = much.iter().map(|m| m[1] * 4 > m[0]).collect();
     (0..n).into_par_iter().with_min_len(256).filter(|t| {
-        if shown[*t] || !w.covered(*t) || f.keeps.contains(&w.over(*t)) { return false }
+        if shown[*t] || !w.covered(*t) || of_hand(*t) && !gloved[w.over(*t) as usize] || f.keeps.contains(&w.over(*t)) { return false }
         let [a, b, c]: [V3; 3] = tris[*t].map(|v| rest[v as usize]);
         let mid = mul(add(add(a, b), c), 1. / 3.);
         if !all[*t] && bare[worn[*t] as usize / 2].as_ref().is_some_and(|o| o.nearest(mid, DEEP * k).is_some()) { return false }
