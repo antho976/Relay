@@ -45,7 +45,8 @@ p.sky("cumulus", sun=(40, 25), air="valley")   its sky, light and air: art_spec(
 render("valley", size=(1920, 1080))   sees the place by its eye under its sky, unless it says of=, camera= or light=
 render("oak", camera={"on": "SM_Oak", "near": 9, "tilt": 4, "lens": 32})   {"from": (x, y), "to": (x, y), "up": 1.7} stands on the ground; never under it
 Strewn things are copies: a hundred thousand cost a picture and an engine little more than one. Grass by per_m2 with far= and thin=.
-The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it."##;
+The answer of a build says how many came of each. art_export writes it all (copies, sky, sun, fog); ue_model {art, place: "/Game/Maps/Vale"} makes a level of it.
+Whole places to start from, in crates/relay-art/recipes: valley dusk dawn street brook wood (.star)."##;
 
 /// Where a place is looked at from.
 #[derive(Debug, Clone, PartialEq, Serialize)]
