@@ -50,7 +50,8 @@ fn blank() -> PlateRecipe {
     }
 }
 
-/// What covers an elbow or a knee: a cop that goes with both bones by half, and a lame above and one below it that slide in under it.
+/// What covers an elbow or a knee: a cop that goes with both bones by half, and a lame above and one below it that slide in under
+/// it, each long enough to be there still when the joint is bent all the way: a quarter of it opens at each of the four.
 fn joint(name: &str, bones: &[&str; 2], under: &[&str], cop: PlateRecipe) -> Vec<PlateRecipe> {
     let (a, b) = (bones[0], bones[1]);
     let (base, side) = name.split_at(name.len() - 2);
@@ -64,7 +65,7 @@ fn joint(name: &str, bones: &[&str; 2], under: &[&str], cop: PlateRecipe) -> Vec
     let mut on: Vec<String> = under.iter().map(|s| s.to_string()).collect();
     on.extend(["up", "low"].map(|n| format!("{base}_{n}_l")));
     vec![
-        lame("up", [0.1, 0.42], 0.22), lame("low", [0.58, 0.9], 0.78),
+        lame("up", [0.03, 0.495], 0.25), lame("low", [0.505, 0.97], 0.75),
         PlateRecipe { name: name.to_string(), along: along.clone(), over: over.clone(), hold: hold(0.5), above: on, reach: [0.27, 0.73], stiff: 0.8, round: 0.018, keel: 0.012, border: 0.006, rivets: 0, fine: 0.007, ..cop },
     ]
 }
@@ -84,7 +85,7 @@ pub fn ready(name: &str, k: f64) -> Vec<PlateRecipe> {
         "gorget" => vec![PlateRecipe { arc: 360., reach: [0.12, 0.86], out: 0.007, stiff: 0.7, flare: [0.004, 0.018], lames: 4, round: 0.004, top: vec![-0.008, 0., 0.004, 0.006], low: vec![0.035, 0.012, 0., 0.01], hold: [h(&[("neck_01", 1.)]), h(&[("spine_05", 1.)])], ..one(&["head+0,.01,0", "neck_01+0,.005,0", "spine_05+0,-.005,0"], &["neck", "spine", "clavicle", "head"], &[("neck_01", 1.)]) }],
         "faulds" => [("faulds_back", 1., 184.), ("faulds", -1., 196.)].iter().map(|(n, y, arc)| PlateRecipe { name: n.to_string(), face: [0., *y, 0.], arc: *arc, reach: [0.10, 0.76], out: if *y < 0. { 0.013 } else { 0.01 }, stiff: 0.85, flare: [0., 0.02], lames: 3, cusp: if *y < 0. { 0.006 } else { 0. }, round: 0.008, low: vec![0.012, 0.004, 0., 0.], hang: true, hide: false, ..one(&["spine_01+0,0,.02", "pelvis", "pelvis+0,0,-.09"], &["spine", "pelvis", "thigh"], &[("pelvis", 1.)]) }).collect(),
         "belt" => vec![PlateRecipe { arc: 360., reach: [0.2, 0.62], out: 0.003, stiff: 0.9, thick: 0.004, round: 0.003, low: vec![0.02, 0.004, 0., 0.], above: s(&["breastplate", "backplate", "plackart", "faulds", "faulds_back"]), ..one(&["spine_01+0,0,.03", "pelvis+0,0,.01"], &["spine", "pelvis"], &[("pelvis", 0.6), ("spine_01", 0.4)]) }],
-        "tasset" => vec![PlateRecipe { face: [0.42, -0.9, 0.], arc: 112., reach: [0., 0.96], out: 0.008, stiff: 0.9, lames: 4, low: vec![0.014, 0.011, 0.004, 0.], wide: vec![0.88, 0.96, 1., 1., 0.97], round: 0.03, flare: [0., 0.012], above: s(&["faulds", "belt"]), rivets: 3, hang: true, hide: false, hold: [h(&[("pelvis", 1.)]), h(&[("thigh_l", 0.8), ("pelvis", 0.2)])], ..one(&["thigh_l+0,0,.004", "thigh_l:0.5"], &["thigh_l", "pelvis"], &[("pelvis", 1.)]) }],
+        "tasset" => vec![PlateRecipe { face: [0.42, -0.9, 0.], arc: 112., reach: [0., 0.96], out: 0.008, stiff: 0.9, lames: 4, low: vec![0.014, 0.011, 0.004, 0.], wide: vec![0.88, 0.96, 1., 1., 0.97], round: 0.016, flare: [0., 0.012], above: s(&["faulds", "belt"]), rivets: 3, hang: true, hide: false, hold: [h(&[("pelvis", 1.)]), h(&[("thigh_l", 0.8), ("pelvis", 0.2)])], ..one(&["thigh_l+0,0,.004", "thigh_l:0.5"], &["thigh_l", "pelvis"], &[("pelvis", 1.)]) }],
         "pauldron" => vec![PlateRecipe { face: [0.6, -0.08, 0.8], arc: 208., reach: [0.10, 1.], out: 0.012, stiff: 0.85, lames: 5, lap: 0.3, top: vec![0.03, 0.012, -0.02, -0.05], low: vec![0.02, 0.006, -0.004], wide: vec![0.7, 0.9, 1., 0.95, 0.85], round: 0.03, bulge: 0.012, flare: [0.012, 0.008], rivets: 2, cusp: 0.006, above: s(&["breastplate", "backplate", "gorget", "rerebrace"]), hold: [h(&[("clavicle_l", 0.75), ("upperarm_l", 0.25)]), h(&[("upperarm_l", 1.)])], ..one(&["clavicle_l:0.35+0,0,-.012", "upperarm_l+0,0,-.008", "upperarm_l:0.52"], &["clavicle_l", "upperarm_l", "spine_05", "spine_04"], &[("upperarm_l", 1.)]) }],
         "rerebrace" => vec![PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.42, 0.9], out: 0.006, stiff: 0.7, round: 0.006, border: 0.007, ..one(&["upperarm_l", "lowerarm_l"], &["upperarm_l"], &[("upperarm_l", 1.)]) }],
         "couter" => joint(name, &["upperarm_l", "lowerarm_l"], &["vambrace", "rerebrace"], PlateRecipe { face: [0.45, 0.75, 0.45], arc: 230., out: 0.007, wide: vec![0.55, 0.86, 1., 0.86, 0.55], bulge: 0.021, wing: [0.017, 0.016, 0.005], ..blank() }),

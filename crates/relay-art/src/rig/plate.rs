@@ -447,7 +447,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         // One with a wing is waisted between its cop and that, and each half of it keeps its border.
         let fan = |s: f32| if away != 0. { ease((s * away - 0.34) / 0.58) } else { 0. };
         // The plane that leaf lies in: how far out its middle is, how that changes down it, and where that is.
-        let at_leaf = away * (0.60 * half).min(1.25);
+        let at_leaf = away * (0.80 * half).min(1.5);
         let leaf = if away == 0. { [0f32; 3] } else {
             let (mid, d) = (from + (to - from) * (v0 + v1) / 2., (to - from) * (v1 - v0) * 0.42);
             let r = [-1f32, -0.5, 0., 0.5, 1.].map(|k| field.at(at_leaf, mid + d * k));
@@ -506,7 +506,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 // runs out to where its two lobes meet.
                 let swell = p.bulge as f32 * 0.5 * (std::f32::consts::PI * v).sin().max(0.);
                 let on = (leaf[0] + leaf[1] * (t - leaf[2]) + out + thick + swell) / (a - at_leaf).abs().min(0.95).cos();
-                r += (on - r) * ease((s * away - 0.30) / 0.36) + stand * wing - tall * 0.20 * wing * (1. - (v - 0.5).abs() / 0.5).max(0.).powf(1.6);
+                r += (on - r) * ease((s * away - 0.36) / 0.44) + stand * wing - tall * 0.20 * wing * (1. - (v - 0.5).abs() / 0.5).max(0.).powf(1.6);
             }
             if band > 0. {
                 let mut d = side;
