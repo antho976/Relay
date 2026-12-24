@@ -351,6 +351,7 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
         round: b.f64("round", 0.)?.max(0.),
         high: b.f64("high", -1.)?,
         seed: b.uint("seed", 1, 0)?,
+        every: b.knows("every") && b.bool("every", false)?,
         ..usual
     };
     if d.size < line * 6. { anyhow::bail!("{} is the largest curl or the repeat, in metres: at least six times line= ({line}), not {}", b.what("size"), d.size) }
@@ -650,7 +651,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// The same ornament as layers. `how`: "etched" (its bands and field sunk and matted, what is drawn left at the plate's own height), "raised" on what is under it, "cut" in as grooves, "inlaid" flush, or "pierced" through. With no fill= and centre= it goes by rank: a `family` of motifs, the great panels with a field and a medallion, long ones with a band, small ones a border, and plain metal between.
     fn engrave<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow", "family", "how", "deep"];
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow", "family", "how", "deep", "every"];
         let b = bind("engrave", N, 0, &args.items, &kwargs)?;
         let of = Box::new(set(&b, heap)?);
         let is = |is| Field::Ornament { of: of.clone(), is };

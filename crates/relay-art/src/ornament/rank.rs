@@ -87,8 +87,29 @@ pub fn blade(panel: &Panel, gap: f32, share: f32) -> Option<(Vec<P>, P, f32)> {
     Some((l, sides[N].0, most))
 }
 
-/// What a panel gets that is `share` of the greatest one of its stuff, and as deep as `room` of the deepest.
-pub fn of(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
+/// Which panel of the piece it belongs to one is: of a pauldron the great plate, the lame at its edge, or one between.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Is { Main, Edge, Lame }
+
+/// Of the panels of one piece, each told by its lame and how large it is, what each is.
+pub fn which(all: &[(u32, f32)]) -> Vec<Is> {
+    let last = all.iter().map(|x| x.0).max().unwrap_or(0);
+    let lames = all.iter().any(|x| x.0 != last);
+    let main = (0..all.len()).max_by(|a, b| all[*a].1.total_cmp(&all[*b].1).then(b.cmp(a)));
+    (0..all.len()).map(|i| if !lames || Some(i) == main { Is::Main } else if all[i].0 == last { Is::Edge } else { Is::Lame }).collect()
+}
+
+/// What a panel gets that is `share` of the greatest one of its stuff, and as deep as `room` of the deepest. No border on a lame between
+/// others, no medallion on two panels of a piece: where every plate has one, none is looked at. A fill that was asked for goes on all.
+pub fn of(d: &Design, panel: &Panel, share: f32, room: f32, is: Is) -> Option<Design> {
+    let ranks = d.family.is_some();
+    let mut o = if ranks { ranked(d, panel, share, room) } else { d.clone() };
+    if is != Is::Main { (o.centre, o.field) = (None, None); if ranks { o.fill = None } }
+    if is == Is::Lame && !d.every { (o.border, o.spine) = (Vec::new(), None) }
+    (!o.border.is_empty() || o.fill.is_some() || o.centre.is_some() || o.spine.is_some()).then_some(o)
+}
+
+fn ranked(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
     let Some(f) = d.family.as_deref().and_then(family) else { return d.clone() };
     let (_, deep) = panel.heart();
     let size = sub(panel.hi, panel.lo);
@@ -151,16 +172,37 @@ mod tests {
     fn a_small_plate_has_less_on_it_than_a_great_one() {
         let d = Design { family: Some("acanthus".into()), fill: None, centre: None, ..Default::default() };
         let (chest, shin, lame) = (Panel::rect(0.34, 0.40), Panel::rect(0.12, 0.34), Panel::rect(0.24, 0.022));
-        let a = of(&d, &chest, 1., 1.);
+        let a = of(&d, &chest, 1., 1., Is::Main).unwrap();
         assert!(a.field.is_some() && a.centre.as_deref() == Some("rose") && a.border.len() == 3, "{a:?}");
-        let b = of(&d, &shin, 0.25, 0.35);
+        let b = of(&d, &shin, 0.25, 0.35, Is::Main).unwrap();
         assert!(b.field.is_none() && b.spine.is_some() && b.border.contains(&"beads".to_string()), "{b:?}");
-        let c = of(&d, &lame, 0.05, 0.06);
+        let c = of(&d, &lame, 0.05, 0.06, Is::Main).unwrap();
         assert!(c.spine.is_none() && c.centre.is_none() && c.border.len() < 3, "{c:?}");
         // Metal is left plain between the field and the border.
         let drawn = super::super::draw(&a, &chest, 0.0005);
         let bare = (0..200).filter(|i| drawn.off([0.13, -0.15 + *i as f32 * 0.0015]) > 0.004).count();
         assert!(bare > 100, "{bare} of 200 places beside the field are plain");
+    }
+
+    #[test]
+    fn a_piece_in_lames_is_looked_at_in_one_place() {
+        // A pauldron: its cap, the great plate, two lames and the one at its edge; and a greave of one plate.
+        assert_eq!(which(&[(1, 0.02), (2, 0.05), (3, 0.03), (4, 0.03), (5, 0.02)]), [Is::Lame, Is::Main, Is::Lame, Is::Lame, Is::Edge]);
+        assert_eq!(which(&[(1, 0.05)]), [Is::Main]);
+        let d = Design { family: Some("lily".into()), fill: None, centre: None, ..Default::default() };
+        let p = Panel::rect(0.12, 0.09);
+        let on = |d: &Design, is| of(d, &p, 0.2, 0.4, is);
+        assert!(on(&d, Is::Main).unwrap().centre.is_some());
+        let edge = on(&d, Is::Edge).unwrap();
+        assert!(edge.centre.is_none() && !edge.border.is_empty(), "{edge:?}");
+        assert!(on(&d, Is::Lame).is_none());
+        let every = on(&Design { every: true, ..d }, Is::Lame).unwrap();
+        assert!(every.centre.is_none() && !every.border.is_empty(), "{every:?}");
+        // What is said goes the same way, but a fill is on all of them.
+        let said = Design { fill: None, centre: Some("rose".into()), border: vec!["vine".into()], ..Default::default() };
+        assert!(on(&said, Is::Main).unwrap() == said && on(&said, Is::Lame).is_none() && on(&said, Is::Edge).unwrap().centre.is_none());
+        let filled = on(&Design { fill: Some("damask".into()), ..said }, Is::Lame).unwrap();
+        assert!(filled.fill.is_some() && filled.border.is_empty());
     }
 
     #[test]
@@ -170,7 +212,7 @@ mod tests {
         for up in [1f32, -1.] {
             let l: Vec<P> = [[0.0225, 0.], [0.014, 0.78], [0., 0.85], [-0.014, 0.78], [-0.0225, 0.]].map(|p| [p[0], p[1] * up]).to_vec();
             let p = Panel::outline(&[l]).unwrap();
-            let o = of(&d, &p, 1., 1.);
+            let o = of(&d, &p, 1., 1., Is::Main).unwrap();
             assert!(o.field.as_ref().is_some_and(|f| f.0 == "blade") && o.border.is_empty(), "{o:?}");
             let drawn = super::super::draw(&o, &p, 0.0003);
             let inked = |a: f32, b: f32| { let n = 4000; (0..n).filter(|i| { let (x, y) = ((i % 40) as f32 / 39. * 0.03 - 0.015, a + (b - a) * (i / 40) as f32 / 99.); drawn.off([x, y * up]) < 0. }).count() as f32 / n as f32 };

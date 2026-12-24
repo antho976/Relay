@@ -52,11 +52,14 @@ pub struct Design {
     /// A band down the middle of it, and how wide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spine: Option<(String, f64)>,
+    /// Of a piece in lames each has its border, not only the great one and the outermost.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub every: bool,
 }
 
 impl Default for Design {
     fn default() -> Design {
-        Design { fill: Some("filigree".into()), border: vec!["line".into()], centre: None, line: 0.0016, size: 0.05, wide: 0.012, gap: 0.004, round: 0., high: -1., seed: 1, family: None, field: None, spine: None }
+        Design { fill: Some("filigree".into()), border: vec!["line".into()], centre: None, line: 0.0016, size: 0.05, wide: 0.012, gap: 0.004, round: 0., high: -1., seed: 1, family: None, field: None, spine: None, every: false }
     }
 }
 
@@ -76,21 +79,25 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
     let mut out = Drawn::new(sub(panel.lo, [cell * 2.; 2]), add(panel.hi, [cell * 2.; 2]), cell, reach);
     let mut strokes: Vec<Stroke> = Vec::new();
     // ---- along the edge
-    let mut rim = d.gap as f32;
+    let (mut heart, deep) = panel.heart();
+    let mut rim = (d.gap as f32).min(deep * 0.16);
     let first = rim;
-    let bands = d.border.iter().any(|b| b != "line");
-    for (k, kind) in d.border.iter().enumerate() {
-        let wide = if kind == "line" { half * 2. } else { d.wide as f32 };
+    // On a narrow lame a border keeps to its edges: a quarter of its width, and none that would be under 6 mm, but the line along it.
+    let ruled = d.border.iter().filter(|b| *b == "line").count();
+    let band = if deep * 2. >= d.wide as f32 * 4. { d.wide as f32 } else if deep >= 0.012 { deep / 2. } else { 0. };
+    let border: Vec<&String> = d.border.iter().enumerate().filter(|(k, b)| if *b == "line" { band > 0. || *k == 0 || ruled == d.border.len() } else { band > 0. }).map(|x| x.1).collect();
+    let bands = border.iter().any(|b| *b != "line");
+    for (k, kind) in border.iter().enumerate() {
+        let wide = if *kind == "line" { half * 2. } else { band };
         // As far in as there is a line to follow.
         for (l, shut) in panel.along(rim + wide / 2.) {
             strokes.extend(motif::band(kind, &l, shut, wide, half, d.seed.wrapping_add(k as u32)));
         }
         rim += wide + gap;
     }
-    if d.border.is_empty() { rim = d.gap as f32 }
+    if border.is_empty() { rim = d.gap as f32 }
     let last = rim - gap;
     // ---- in the middle
-    let (mut heart, deep) = panel.heart();
     if d.high >= 0. {
         heart = [panel.mid(), panel.lo[1] + size[1] * d.high.min(1.) as f32];
     }
@@ -247,6 +254,20 @@ mod tests {
             write(&format!("fill_{f}"), &d);
             assert!(f == "plain" || ink(&d, &p) > 0.06, "{f}: {}", ink(&d, &p));
         }
+    }
+
+    #[test]
+    fn a_border_leaves_a_narrow_lame_its_steel() {
+        // How far in from the edge there is still a line, on lames so wide.
+        let deep = |wide: f32| {
+            let p = Panel::rect(0.2, wide);
+            let d = draw(&Design { fill: None, border: vec!["line".into(), "beads".into(), "line".into()], ..Default::default() }, &p, 0.0004);
+            (0..400).map(|i| i as f32 / 400. * wide / 2.).filter(|y| (0..200).any(|k| d.off([(k as f32 / 200. - 0.5) * 0.15, y - wide / 2.]) < 0.)).fold(0f32, f32::max)
+        };
+        let [open, narrow, thin] = [0.10, 0.032, 0.020].map(deep);
+        assert!(open > 0.015, "{open}");
+        assert!(narrow > 0.008 && narrow < 0.0155, "{narrow} of {}", 0.016);
+        assert!(thin < 0.007, "nothing but the line along its edge: {thin}");
     }
 
     #[test]
