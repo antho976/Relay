@@ -137,3 +137,18 @@ fn nobody_sits_down_with_two_sides_alike() {
         assert!(side > 0.015, "{n}: its hips go straight down, {side} m aside at most");
     }
 }
+
+/// A loop of crawling is only that: its end meets its start, on its spot, as far under it as it was told to go.
+#[test]
+fn a_crawl_goes_round_in_a_loop() {
+    let f = one("masc=.8", "f.clip('Fours', loop=True).go('crawl', speed=.5, cycles=2)\nf.clip('Low', loop=True).go('belly', speed=.3, cycles=1)\n");
+    for (name, speed) in [("Fours", 0.5), ("Low", 0.3)] {
+        assert!(errors(&f, name).is_empty(), "{name}: {:?}", errors(&f, name));
+        let c = clip(&f, name);
+        let goes = c.roam.goes;
+        assert!((-goes[1] / c.length() - speed).abs() < 0.12 * speed && goes[0].abs() < 0.02, "{name}: {goes:?} in {} s", c.length());
+        let hips: Vec<V3> = c.frames.iter().map(|p| at(&f, p, "pelvis")).collect();
+        assert!(hips.iter().all(|h| h[0].hypot(h[1]) < 0.15 && h[2] < 0.75), "{name}: it stays on its spot, and down");
+        assert!(len(sub(hips[0], hips[hips.len() - 1])) < 1e-4, "{name}");
+    }
+}

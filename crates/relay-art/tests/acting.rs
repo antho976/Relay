@@ -379,3 +379,19 @@ fn a_crate_is_lifted_by_the_legs_with_both_hands_and_carried_on() {
     let let_go = d.events.iter().find(|e| e.name == "release").unwrap().t;
     assert!(at(&f, d, let_go, "hand_l")[2] < 0.35);
 }
+
+/// However high it jumps its feet hang under its hips.
+#[test]
+fn feet_hang_under_a_high_jump() {
+    let f = one(&format!("{BARE}f.clip('Far').jump(high=.8, far=1)\nf.clip('Up').jump(high=1.2)\n"));
+    let of = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+    for n in ["Far", "Up"] {
+        let c = clip(&f, n);
+        let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).map(|x| x.message).collect();
+        assert!(bad.is_empty(), "{n}: {bad:?}");
+        for p in &c.frames {
+            let g = globals(&f.joints, p);
+            for k in ["foot_l", "foot_r"] { assert!(g[of("pelvis")].t[2] - g[of(k)].t[2] > 0.35, "{n}: {k} at {:.2} m, the hips at {:.2} m", g[of(k)].t[2], g[of("pelvis")].t[2]) }
+        }
+    }
+}

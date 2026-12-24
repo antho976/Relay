@@ -577,7 +577,7 @@ impl Air {
                 }
             }
             first = 1.;
-            let go = go.min(end - t).max(1e-7);
+            let go = go.min(end - t).max(1e-7).max(t * 2.4e-7);
             let p = add(o, mul(d, t + go * 0.5));
             t += go;
             let (mut stops, mut gives, mut burns) = (0f32, [0f32; 3], [0f32; 3]);
