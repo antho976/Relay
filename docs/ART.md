@@ -182,6 +182,11 @@ Once built, a changed colour paints again in under a second at 2048; the sculpte
 Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
+Real sizes to build and check a body against are in `docs/art/measurements.md`, with the same numbers
+one to a row in `docs/art/measurements.csv`: faces, ears, hands, feet and hair, joint angles in
+walking and running, and a wolf, lion, brown bear, horse and golden eagle. Each has its source, and
+estimates say so. Units are as the source printed them (mm, cm or m), so read the unit column.
+
 - **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
   dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 24 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
