@@ -703,8 +703,12 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("it has hair as strands".into())
             } else if weather.is_some() {
                 Err("it has a sky".into())
-            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some() || m.water.is_some() || m.other.is_some())) {
-                Err("it has covers, water or leaves".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some())) {
+                Err("it has covers".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.water.is_some())) {
+                Err("it has water".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.other.is_some())) {
+                Err("it has leaves of two colours".into())
             } else if given.iter().any(|g| !g.many.is_empty()) {
                 Err("it has things in many copies".into())
             } else {
