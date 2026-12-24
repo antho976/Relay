@@ -262,6 +262,20 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   for a roar or a leap; and `fly()` on its own wings. `Kind.stands` says whether what is before its hind legs is two more of them, arms
   with a person's bone names (a raptor) or wings alone (a wyvern): on two legs it strides as a bird does, on its toes, hips over the foot
   that bears it and the tail against its head, and its arms are the first two of the same four limbs, that never stand. A hoofed animal's back bends less in the gallop than a dog's.
+- **A bird, a fish, a spider, a skeleton.** `f.beast("bird")`, `"fish"`, `"spider"` (`legs=8` or 6) and `"skeleton"` (`src/life/`, read in
+  `star_life.rs`) come from the same call with sliders of their own: `art_spec("life")`. Each point of them is told six numbers as it is made
+  (`flesh::Told`: how far along and round its part it is, which way up, a number of its own, what it is of), kept in the layers a face has, and
+  `life/paint.rs` paints by those, so a barb stays on its feather and a scale on its row (`tex/shingle.rs`) at any size.
+  - `bird.rs` has ten primaries, nine secondaries and four tertials a wing, each a closed sheet with an under side (`feather.rs`), two rows of
+    coverts over and under, and small feathers strewn on the skin and bent over it. It is made with its wings spread. `flight.rs` shuts them as a
+    fan does and lays them on its flank for whatever it does on its feet, which is a beast's walk on two legs with a bird's head that stays
+    behind and is thrown ahead. `fly()` there also beats the wings of any body with `wing_01_l` and `wing_02_l` and no legs.
+  - `fish.rs`: fins are webs between rays that split, the mouth and the gill lids open. `swim.rs`: a wave that runs from the head to the tail and grows.
+  - `spider.rs` is stiff lengths of leg on joints, so nothing bends that should not. `crawl.rs` walks on three legs or more, named or not: it plans
+    the body's way first and then the one place each foot stands on until its next step, and only then bends the legs to them. So no foot
+    slides on a curve, at a start, at a stop or in a turn on the spot. Neighbouring feet take turns.
+  - `bones.rs` and `skull.rs` hang 24 vertebrae, 24 ribs, both hands and feet bone by bone on `human()`'s own joints, so every move a person has
+    is a skeleton's. The gristle between ribs and breastbone and between vertebrae gives; every bone is stiff.
 - **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
   (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
   same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
