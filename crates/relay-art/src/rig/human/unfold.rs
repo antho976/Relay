@@ -5,7 +5,7 @@ use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
 
 /// How far a face may turn before it counts as turned over, as a cosine, and how often it is evened out at most.
 const OVER: f32 = 0.10;
-const TIMES: usize = 60;
+const TIMES: usize = 90;
 
 /// `by`, the movement of each point, evened out with its neighbours' round every face of `on` that it turns over, until none is.
 pub fn unfold(at: &[V3], tris: &[[u32; 3]], on: impl Fn(usize) -> bool, by: &mut [V3]) {
@@ -24,11 +24,11 @@ pub fn unfold(at: &[V3], tris: &[[u32; 3]], on: impl Fn(usize) -> bool, by: &mut
     for t in (0..tris.len()).filter(|t| on(*t)) { for k in 0..3 { let (a, b) = (tris[t][k], tris[t][(k + 1) % 3]); beside[a as usize].push(b); beside[b as usize].push(a) } }
     beside.iter_mut().for_each(|b| { b.sort_unstable(); b.dedup() });
     let mut held = vec![false; at.len()];
-    for _ in 0..TIMES {
-        // All that ever was turned over, and two rows round it.
+    for i in 0..TIMES {
+        // All that ever was turned over, and two rows round it; more of them where that does not do.
         bad.iter().for_each(|t| tris[*t].iter().for_each(|v| held[*v as usize] = true));
         let mut give = held.clone();
-        for _ in 0..2 { give = (0..at.len()).map(|v| give[v] || beside[v].iter().any(|b| give[*b as usize])).collect() }
+        for _ in 0..2 + i / 15 { give = (0..at.len()).map(|v| give[v] || beside[v].iter().any(|b| give[*b as usize])).collect() }
         let was = by.to_vec();
         for v in (0..at.len()).filter(|v| give[*v] && !beside[*v].is_empty()) {
             let mean = mul(beside[v].iter().fold([0.; 3], |s, b| add(s, was[*b as usize])), 1. / beside[v].len() as f32);
