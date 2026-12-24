@@ -15,6 +15,7 @@ pub mod make;
 pub mod sheet;
 pub mod style;
 pub mod sway;
+pub mod words;
 
 use crate::rig::{Figure, Hang};
 use rayon::prelude::*;
@@ -263,8 +264,8 @@ pub struct Groom {
     pub side: Vec<u32>,
     /// The skin a head's hair grows from.
     pub cap: Option<std::sync::Arc<cards::Cap>>,
-    /// How far each guide goes with each of the figure's face shapes, by the shape's place among them: lashes with a lid.
-    pub stir: Vec<(u32, Vec<V3>)>,
+    /// How each guide goes with each of the figure's face shapes, by the shape's place among them: lashes with a lid.
+    pub stir: Vec<(u32, Vec<Stir>)>,
     pub tris: Option<u32>,
     /// The share of each guide's length from which on it hangs free of the head, 1 where none does; how it swings then,
     /// and what plays with it.
@@ -339,6 +340,26 @@ pub fn drift(p: V3, seed: u32) -> V3 {
     out
 }
 
+/// What a face shape at its full does to a hair: how far its root goes, and how the hair turns about it (the axis, as
+/// long as the angle).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stir {
+    pub go: V3,
+    pub turn: V3,
+}
+
+impl Stir {
+    /// How far a point of a hair goes: in a straight line, as a game's shapes do.
+    pub fn by(&self, root: V3, p: V3) -> V3 {
+        let much = len(self.turn);
+        if much < 1e-6 { return self.go }
+        let out = sub(p, root);
+        let (on, (s, c)) = (mul(self.turn, 1. / much), much.sin_cos());
+        let turned = add(add(mul(out, c), mul(cross(on, out), s)), mul(on, dot(on, out) * (1. - c)));
+        add(self.go, sub(turned, out))
+    }
+}
+
 impl Groom {
     /// The guides at rest, or as the bones' moves carry them, with as many points as a strand is to have.
     pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed { self.posed_with(moves, &[], points) }
@@ -350,8 +371,11 @@ impl Groom {
             let own = g * n..(g + 1) * n;
             let (mut at, mut ground) = (self.guides[own.clone()].to_vec(), self.ground[own.clone()].to_vec());
             let mut turn = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
-            let by = self.stir.iter().filter_map(|(m, d)| amounts.get(*m as usize).filter(|a| **a != 0.).map(|a| mul(d[g], *a))).fold([0.; 3], add);
-            if by != [0.; 3] { at.iter_mut().for_each(|p| *p = add(*p, by)) }
+            let root = at[0];
+            for (m, d) in &self.stir {
+                let much = amounts.get(*m as usize).copied().unwrap_or(0.);
+                if much != 0. { at.iter_mut().zip(&self.guides[own.clone()]).for_each(|(p, was)| *p = add(*p, mul(d[g].by(root, *was), much))) }
+            }
             if let Some(by) = moves {
                 for (k, h) in self.hang[own.clone()].iter().enumerate() {
                     let m = crate::rig::blend(by, h);

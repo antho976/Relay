@@ -6,6 +6,7 @@
 
 use super::field::{Field, Kind, Pattern};
 use super::paint::{between, light};
+use super::sewn::{self, Work};
 use super::{Layer, Mat, Paint, Rgb};
 
 mod wild;

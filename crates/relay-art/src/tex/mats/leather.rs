@@ -8,10 +8,11 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
     let c = l.color.unwrap_or_else(|| h("#5b3a24"));
     let hide = h("#b98d5e");
     let r = o.rough(0.46);
+    let work = Work { thread: to(shade(c, 1.7, 0.1), h("#b79c74"), 0.45), thick: 0.0011, long: 0.0036, gap: 0.0011, wide: 0.0008, seams: &[0.003], second: None, pucker: 0.0005, size: 0.022, pale: (to(shade(c, 2.0, 0.08), hide, 0.3), 0.7 * wear) };
     let grain = o.fine(Pattern { warp: 0.22, ..o.pattern(Kind::Cracks, 0.0015, 81) }).step(0.0, 0.42);
     let low = Field::Ao(0.03).turned().step(0.1, 0.8) * 0.5 + Field::Cavity(0.008) * 0.7 + Field::mark("low") * 0.4;
-    // What stands out broadly is what hands and other things touch.
-    let (edge, out) = (Field::Edge(0.007).max(Field::mark("edge") * 0.8), Field::Edge(0.030).max(Field::mark("use")));
+    // What stands out broadly is what hands and other things touch. On a garment a sharp bend is a fold, and nothing wore it.
+    let (edge, out) = ((Field::Edge(0.007) * sewn::loose()).max(Field::mark("edge") * 0.8), (Field::Edge(0.030) * sewn::handled()).max(Field::mark("use")));
     // Where it bends: soft valleys side by side, and small wrinkles between.
     let line = |size: f64, st: [f64; 3], octaves: u32, k| Field::Noise(Pattern { octaves, rough: 0.45, warp: 0.45, stretch: st, ..o.pattern(Kind::Ridge, size, k) });
     let bend = o.cloud(0.085, 0.45, 0.3, 84) + out.clone() * 0.10;
@@ -32,7 +33,7 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
         // Dry and pale with the years, but not where grease is.
         Layer { color: one(shade(c, 1.5, 0.2)), rough: Some(Field::Num(r + 0.18)), mask: Some(o.cloud(0.10, 0.55, 0.4, 97).step(0.52, 0.90) * (0.45 * age)), ..Default::default() },
         // What is handled turns lighter and shines.
-        Layer { color: one(to(shade(c, 1.5, 0.), hide, 0.10)), rough: Some(Field::Num(r - 0.15)), mask: Some((out.clone() * 0.8 + o.cloud(0.10, 0.5, 0.4, 96) + Field::Num(-0.5) + ragged.clone() * 0.25).step(0.10, 0.60) * (0.15 + 0.6 * wear)), ..Default::default() },
+        Layer { color: one(to(shade(c, 1.5, 0.), hide, 0.10)), rough: Some(Field::Num(r - 0.15)), mask: Some((out.clone() * 0.8 + o.cloud(0.10, 0.5, 0.4, 96) + Field::Num(-0.5) + ragged.clone() * 0.25).step(0.10, 0.60) * sewn::handled() * (0.15 + 0.6 * wear)), ..Default::default() },
         Layer { color: one(shade(c, 0.25, 0.)), rough: Some(Field::Num(r + 0.1)), mask: Some((crease.clone() * 0.35 + wrinkle * 0.45).most(1.)), ..Default::default() },
         // Edges are burnished dark first, and then rubbed through.
         Layer { color: one(shade(c, 0.38, 0.)), rough: Some(Field::Num(r - 0.16)), mask: Some(edge.clone().step(0.10, 0.5) * 0.65), ..Default::default() },
@@ -44,5 +45,6 @@ pub(super) fn leather(o: &Of) -> Vec<Layer> {
         v.push(Layer { color: one(to(shade(c, 1.5, 0.1), hide, 0.25)), rough: Some(Field::Num(r + 0.20)), height: Some(Field::Num(-2e-5)), mask: Some(o.scratches(0.026, 0.0006, 0.15 + 0.7 * wear, 89).step(0., 0.7) * (o.cloud(0.06, 0.6, 0.3, 99) + out * 0.25).step(0.48, 0.66) * (0.6 * k)), ..Default::default() });
     }
     v.push(o.on("dirt", coat(shade(to(c, h(DIRT), 0.5), 0.12, 0.3), 0.8, 0., (low + (o.cloud(0.02, 0.68, 0.3, 91) + Field::Num(-0.5)) * 0.7).step(0.25, 0.95) * ((0.3 + 0.9 * dirt) * (dirt * 8.).min(1.)).min(0.95))));
+    v.extend(sewn::coats(&work, [0.35, 0.32, 0.3]));
     v
 }

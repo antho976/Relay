@@ -141,6 +141,8 @@ pub enum Field {
     Stamp { at: P3, up: P3, dir: Option<P3>, size: [f64; 2], loops: Vec<Vec<[f64; 2]>>, ring: f64, soft: f64, deep: f64 },
     /// Bands, medallions and filigree fitted to what they are on.
     Ornament { of: Box<super::orn::Set>, is: super::orn::Is },
+    /// Seams, hems and their thread, told by the cloth itself ([`super::sewn`]).
+    Sewn { kind: super::sewn::Kind, is: super::sewn::Is },
     /// A number for each part, 0 to 1.
     Part,
     /// What the shape was marked with where it was worked (`broken`, `edge`, `low`, `run`): the
@@ -331,6 +333,8 @@ pub struct Scene {
     pub stamps: Vec<(Field, V3, [V3; 3])>,
     /// Ornament drawn for this model.
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
+    /// Where its cloth was sewn, when a coat asks.
+    pub seams: Option<super::sewn::Seams>,
     /// A beast's locks and scales, by which of the two it is.
     pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
     /// The shape's marks: each point's number, by name.
@@ -361,6 +365,10 @@ pub struct Batch {
     pub of: Vec<([u32; 3], V3)>,
     /// The flat piece each place is on and where on it ([`super::orn::Sheets`]); empty when nothing asks.
     pub lay: Vec<(u32, [f32; 2])>,
+    /// The piece of cloth each place is on and where on it; empty when nothing asks.
+    pub sewn: Vec<(u32, [f32; 2])>,
+    /// How near each is to a seam, a hem and an edge.
+    seamed: std::cell::OnceCell<Vec<super::sewn::Near>>,
     /// Which pixel.
     pub at: Vec<u32>,
     /// Patterns already worked out here.
@@ -382,6 +390,8 @@ impl Batch {
         self.part.clear();
         self.of.clear();
         self.lay.clear();
+        self.sewn.clear();
+        self.seamed.take();
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
@@ -708,6 +718,10 @@ impl Field {
                 }
             },
             Field::Ornament { of, is } => super::orn::run(of, *is, b, s, out),
+            Field::Sewn { kind, is } => match &s.seams {
+                Some(all) if !b.sewn.is_empty() => super::sewn::run(*kind, *is, b, b.seamed.get_or_init(|| all.of(b)), out),
+                _ => super::sewn::none(*is, out),
+            },
             Field::Part => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(b.part[i] as i32, 3, 7, s.frames.get(b.part[i] as usize).map_or(0, |f| f.seed)))),
             Field::Mark(name) => {
                 out.fill(0.);
