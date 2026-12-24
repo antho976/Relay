@@ -41,7 +41,7 @@ Topics, each read before that kind of work: art_spec("textures") painted maps in
 art_spec("solids") cuts, bevels, bends, models from files, fewer triangles, broken pieces; art_spec("modelling") rope, chain,
 sweeps, copies, bolts, gears, text; art_spec("generators") rocks, land, trees, walls, roofs, barrels; art_spec("buildings") portals, tracery, temples, ruins; art_spec("sculpt") any prop seen
 close: worn, chipped, cracked, dripping, baked down to a light mesh; art_spec("figures")
-characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds; art_spec("sewing") pleats, ruffles, tiers, puffed sleeves, trims;
+characters and anything with bones; art_spec("armour") plates that fit a body, and engraved or cut-through ornament on anything; art_spec("forge") swords, scabbards, hinges, hasps, handles, rivets and welds; art_spec("cloth") blankets, curtains, pillows, clothes that fall into folds; art_spec("sewing") pleats, ruffles, tiers, puffed sleeves, trims;
 art_spec("clips") animation, and looking at it; art_spec("acting") hands that grip, fights, idles, faces, walk sets; art_spec("moving") slopes, stairs, climbing, water, air; art_spec("physics") heaps, falls, breaking, chains, ragdolls; art_spec("render") finished pictures; art_spec("checks"), art_spec("layout"), art_spec("perf").
 "#;
 
@@ -288,13 +288,18 @@ f.cord(mat, lines, wide=.005, high=, both=)   raised piping: f.seams(..), f.line
     trim="Gold", layers=2)
 Each lies on what was put on before it: after wear(), before what hangs over it. on="Helm": on that solid (held by a bone), not the body.
 
-Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), fills it, mirrors it left to right, borders it.
-tex.engrave(fill="filigree", border=[], centre=None, metal="gold", size=.08, line=.002, wide=.014, gap, round, high=.5, seed,
-  raise=.0006, sunk, rough, shade, glow)   layers for .add() on any material; metal: gold silver bronze copper iron "#hex"
+Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
+tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
+  medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
+  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron "#hex"
+  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
+    inlaid (flush) pierced (through: the material is a mask)
+tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, raise=.0006, rough, shade, glow)
+  the same on every panel: what is said here goes over all of it
   fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
   at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line
-tex.ornament(same, what="mask"|"crest"|"off")   the same as a number, for your own layers, glow or sculpt()
+tex.ornament(same, what="mask"|"crest"|"off"|"ground")   the same as a number, for your own layers, glow or sculpt()
 Lines on a body: a suit's seams in gold, a hood's edge, a tattoo. They lie on the material that asks, under what is over it.
 tex.inlay(lines, wide=.0035, metal="gold", raise, sunk=False, double=, rough, shade, glow)   a bead of metal; sunk: a groove
   "Suit": tex.like("porcelain", dirt=.1, wear=0).add(tex.inlay(f.seams("suit"), wide=.003))
@@ -650,7 +655,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
-close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture_size, texture_memory, black, white, bake_miss."#,
@@ -658,6 +663,7 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
         "cloth" => CLOTH,
         "sewing" | "dressmaking" | "pleats" | "ruffles" => SEWING,
         "physics" => crate::physics::SPEC,
+        "forge" | "swords" | "sword" | "scabbard" | "hinge" | "fasten" | "rivets" | "fittings" => crate::forge::told::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.

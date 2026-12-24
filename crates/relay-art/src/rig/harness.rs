@@ -36,7 +36,9 @@ struct Leaf { joint: usize, axis: V3, low: V3, inner: Vec<V3>, most: f32 }
 pub struct Hung { base: usize, leaves: Vec<Leaf> }
 
 /// How near it lies to what is under it, metres.
-const GAP: f32 = 0.004;
+const GAP: f32 = 0.002;
+/// Nearer than this it would show through.
+const IN: f32 = 0.0009;
 
 /// Puts in the bones of one plate and says what each of its lames hangs on now. `on`: the last bone of a plate that hangs which this one hangs from.
 pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[Frame], hang: bool, on: Option<usize>) -> Vec<Vec<(u16, f32)>> {
@@ -188,7 +190,8 @@ pub fn drive(f: &Figure, c: &mut Clip) {
             let still = leaf.inner.iter().map(|p| near(&walls, rest[leaf.joint].point(*p), |_, p| p)).fold(f32::MAX, f32::min);
             let gap = GAP.min(still - 0.0005);
             let set = |i: usize, angle: f32, off: f32| -> Trs { let g = above[i].then(&own); let out = turn(g.r, unit(cross(leaf.axis, leaf.low))); Trs { t: add(g.t, mul(out, off)), r: norm(qmul(g.r, axis(leaf.axis, angle))), ..g } };
-            let least = if k == 0 { -0.1f32 } else { -0.2 };
+            // One whose straps are on another that hangs falls back as far as that is lifted.
+            let least = if k > 0 { -0.2f32 } else if f.hung.iter().any(|o| o.leaves.iter().any(|l| l.joint == h.base)) { -1.7 } else { -0.1 };
             let want: Vec<(f32, f32, f32)> = (0..n).into_par_iter().map(|i| {
                 // Down, as it hung when it was made, however the body leans.
                 let g = above[i].then(&own);
@@ -199,17 +202,28 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                 let by = if len(down) < 0.2 { 0. } else { angle(flat(now, ax), down, ax) + slope };
                 let by = by.clamp(least, leaf.most * 0.5);
                 if clear(i, &set(i, by, 0.)) >= gap { return (by, 0., by) }
-                let mut a = by;
+                // The least it can do: turn, or give a little on its straps where a corner would need it to swing far out.
                 let step = 3f32.to_radians();
-                while a < leaf.most && clear(i, &set(i, a, 0.)) < gap { a += step }
-                if a < leaf.most {
-                    let (mut lo, mut hi) = (a - step, a);
-                    for _ in 0..5 { let m = (lo + hi) / 2.; if clear(i, &set(i, m, 0.)) < gap { lo = m } else { hi = m } }
-                    return (hi, 0., by);
+                let mut best: Option<(f32, f32, f32)> = None;
+                for off in [0f32, 0.003, 0.006, 0.010] {
+                    let dear = off * 22.;
+                    let mut a = by;
+                    while a < leaf.most && best.is_none_or(|b| a - by + dear < b.0) && clear(i, &set(i, a, off)) < gap { a += step }
+                    if a >= leaf.most || best.is_some_and(|b| a - by + dear >= b.0) { continue }
+                    if a > by {
+                        let (mut lo, mut hi) = (a - step, a);
+                        for _ in 0..5 { let m = (lo + hi) / 2.; if clear(i, &set(i, m, off)) < gap { lo = m } else { hi = m } }
+                        a = hi;
+                    }
+                    if best.is_none_or(|b| a - by + dear < b.0) { best = Some((a - by + dear, a, off)) }
                 }
-                // As far as it turns is not enough: its straps give.
-                let best = (0..=6).map(|q| by + (leaf.most - by) * q as f32 / 6.).map(|a| (clear(i, &set(i, a, 0.)), a)).max_by(|x, y| x.0.total_cmp(&y.0)).map_or(by, |x| x.1);
-                let off = (1..=12).map(|q| q as f32 * 0.005).find(|o| clear(i, &set(i, best, *o)) >= gap).unwrap_or(0.06);
+                if let Some((_, a, off)) = best { return (a, off, by) }
+                // As far as it turns is not enough (its sides only slide along what they are near): the least turn that gives about as much
+                // as any. Closer than it likes is no matter; only when it would go in do its straps give.
+                let all: Vec<(f32, f32)> = (0..=8).map(|q| by + (leaf.most - by) * q as f32 / 8.).map(|a| (clear(i, &set(i, a, 0.)), a)).collect();
+                let top = all.iter().fold(f32::MIN, |m, x| m.max(x.0));
+                let best = all.iter().find(|x| x.0 >= top.min(IN) - 0.0006).map_or(by, |x| x.1);
+                let off = if clear(i, &set(i, best, 0.)) >= IN.min(gap) { 0. } else { (1..=24).map(|q| q as f32 * 0.0025).find(|o| clear(i, &set(i, best, *o)) >= IN.min(gap)).unwrap_or(0.06) };
                 (best, off, by)
             }).collect();
             // It has weight: it neither leaps up nor drops at once, and is never lower than it may be.

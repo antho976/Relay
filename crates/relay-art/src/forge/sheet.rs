@@ -195,7 +195,7 @@ impl Sheet<'_> {
             let between = |v: usize| (place[v][1] > 0.999 && !self.ends[1]) || (place[v][1] < 0.001 && !self.ends[0]);
             if !pierced { rim.extend(l.iter().filter(|v| { let side = place[**v][0].abs() > 0.999; !hid(**v) && (side || !between(**v)) }).map(|v| sub(at[*v], mul(n[*v], self.thick * 0.5)))) }
             // How much of the full roll it has at each point, evened so that it runs out.
-            let mut much: Vec<f32> = l.iter().map(|v| if pierced || hid(*v) { 0. } else if between(*v) && place[*v][0].abs() < 0.999 { self.inner } else { self.roll }).collect();
+            let mut much: Vec<f32> = l.iter().map(|v| if pierced || hid(*v) { 0. } else if between(*v) || place[*v][0].abs() > 0.999 && self.ends != [true; 2] { self.inner } else { self.roll }).collect();
             let many = much.len();
             for _ in 0..2 { let was = much.clone(); (0..many).for_each(|i| much[i] = much[i].min((was[(i + 1) % many] + was[(i + many - 1) % many]) / 2.).max(was[i] * 0.5)) }
             self.edge(&mut b, &at, &n, &l, &much, m, strip);
@@ -338,7 +338,7 @@ impl Sheet<'_> {
         let k = l.len();
         let most = much.iter().copied().fold(0., f32::max);
         let rolled = most > self.thick * 0.75;
-        let sides = if !rolled { 4 } else if most < 0.0018 || self.roped > 0. { 8 } else if most < 0.0035 { 10 } else { 12 };
+        let sides = if !rolled { 4 } else if self.roped > 0. { 8 } else if most < 0.0012 { 5 } else if most < 0.0021 { 6 } else if most < 0.0032 { 8 } else { 10 };
         // A twist is only as good as there are rings to hold it.
         let step = if self.roped > 0. && rolled { most * 0.8 } else { f32::MAX };
         let way: Vec<V3> = (0..k).map(|i| unit(sub(at[l[(i + 1) % k]], at[l[(i + k - 1) % k]]))).collect();

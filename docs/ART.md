@@ -354,15 +354,24 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
 - **How a plate is made.** It stands round a line through some bones (or a point, as a helm does). Rays from outside find the skin, the
   clothes and the plates under it, all round and all along; a sheet is drawn taut over what they find, as stiff as `stiff` says, and put `out`
   metres off it, more where the skin slopes. So it spans hollows, as metal does. It gets an inner side, a rolled rim, rivets, a keel, flutes, lames.
-- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Skin and clothes well
-  under it are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
+- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Lames that slide get a
+  bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
+  hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it. All of this is
+  written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates.
+- **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
+  taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
+- **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck
+  lames, each with its thickness, a turned edge and the shadow between them. The visor is on a bone "visor", so a clip opens it.
 
 Ornament is drawn, not tiled (`ornament/`, `tex/orn.rs`): `tex.engrave(...)` finds the panels of its material by itself, a plate by what its
 corners say of it, a flat face by its plane, a cloth by its piece, and draws for each: bands follow its edge, a medallion takes its roomiest place, and
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
-gaps. A panel that is the same on both sides gets a pattern that is. `solid.openwork(...)` is the same design as wires, joined into one piece.
+gaps. A panel that is the same on both sides gets a pattern that is. With no `fill=` it draws in ranks (`ornament/rank.rs`): a plate that has a
+good share of its material's surface and room for it gets one main motif in a field of its own (a drop, an ogee, a lozenge), the plates after it a
+small one, the rest only their borders, and between them stays plain metal. All of it is of one `family`, so a suit reads as one hand's work. `how=`
+says how it is done: etched and gilt on a dark ground, raised, cut, inlaid or pierced. `solid.openwork(...)` is the same design as wires, joined into one piece.
 
 Mounting (`rig/mount.rs`): `f.add(medal, "Gold", at="spine_04:.5@0")`, a place with degrees round its bone, puts a thing on the outermost of what is
 worn there. A grid of 25 by 25 looks down on the ground under it: the thing is turned to that ground's mean slope and stands on its highest point, or
@@ -376,6 +385,27 @@ thirty by name; `f.line(["spine_05@50", "pelvis@10"])` and `f.ring("calf_l:.3")`
 point is a place inside the body and the way out from it, so the same line is right on a thin body and a stout one. It is looked for on the material
 that asks for it and lies there under a cape or a plate; a ray that goes three times as far as the line's others has met something else, a chest
 from an arm, and the line is broken there. A line mostly without its material under it is said in the build's notes.
+
+## Hard things: blades, fittings, fasteners
+
+`forge.*` (`src/forge/`, `star_forge.rs`; `relay-art spec forge` is the whole API) makes what a smith makes the way it is made: by drawing sections
+along lines, with every corner of it laid out flat as it is drawn, so ornament and wear know where they are.
+
+- **Swords** (`blade.rs`). A blade is a section (diamond, fuller, hollow, lens, single) taken along its length, narrower and thinner as it goes, with a
+  ground facet that ends in an edge of a few tenths of a millimetre and a point where the facets meet. Guard, grip and pommel are separate: a wire
+  wrap starts and ends in a ferrule, leather is wound over cord, the tang is peened over the pommel.
+- **Scabbards** are made from the sword they are for, so it fits. On a figure one hangs from the belt by its own bone and is kept plumb in every clip.
+- **Fittings** (`fit.rs`). Hinges turn on a pin through knuckles that take turns; a hasp comes down over a staple, which a lock goes through.
+- **`forge.fasten(a, b, kind)`** (`fasten.rs`) holds one part to another. It finds the faces of `a` whose other side lies on `b` (rays through `a`), walks
+  round each outline a little in from its edge, puts one in every corner and shares the rest out evenly between, and drops those with nothing under
+  them. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
+  If the two do not touch, the error says how far apart they are.
+- **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
+- **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
+  The print stands clear of the knob, whose size it is laid out by.
+- **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
+- **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
+  first; an edge in the shelter of something else wears last.
 
 ## Animation
 

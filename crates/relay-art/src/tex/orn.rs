@@ -40,6 +40,8 @@ pub enum Is {
     Crest,
     /// Metres off the nearest line, less than 0 in it.
     Off,
+    /// 1 where the ground is cut down round it: its bands and its field.
+    Ground,
 }
 
 /// A set found on the model: its pictures by panel.
@@ -112,6 +114,8 @@ fn strip(d: &Design, long: f32, cell: f32) -> Drawn {
     let cell = cell.max(long / 12_000.);
     let mut out = Drawn::new([0., -wide / 2. - half * 6.], [long, wide / 2. + half * 6.], cell, half * 8.);
     out.draw(&s, half, half * 1.3);
+    let (w, lo, c) = (out.n[0], out.lo, out.cell);
+    out.ground.iter_mut().enumerate().for_each(|(i, g)| *g = (wide / 2. - (lo[1] + (i / w) as f32 * c).abs()).clamp(-half * 8., half * 8.));
     out
 }
 
@@ -216,13 +220,22 @@ pub fn panels(s: &Set, mesh: &relay_mesh::Mesh, sheets: &Sheets, uses: &[bool], 
     let c = cell(&s.design, px);
     let least = s.design.line as f32 * 5.;
     let all: Vec<_> = of.into_iter().collect();
-    let panels = all.into_par_iter().filter_map(|(id, tris)| {
+    // In ranks: by how much of its stuff's greatest panel each is, and how roomy.
+    let ranks: Vec<(f32, f32)> = if s.design.family.is_none() { Vec::new() } else {
+        let area = |t: &[[[f32; 2]; 3]]| t.iter().map(|[a, b, c]| ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.).sum::<f32>();
+        let one: Vec<(f32, f32)> = all.par_iter().map(|(id, t)| { let ring = sheets.ring.contains(id); (area(t), Panel::sewn(t, ring, sheets.seams.get(id).map_or(&[][..], |s| s)).map_or(0., |p| p.heart().1)) }).collect();
+        let (a, d) = one.iter().fold((1e-9f32, 1e-9f32), |(a, d), x| (a.max(x.0), d.max(x.1)));
+        one.iter().map(|x| (x.0 / a, x.1 / d)).collect()
+    };
+    let panels = all.into_par_iter().enumerate().filter_map(|(k, (id, tris))| {
         let ring = sheets.ring.contains(&id);
         let seams = sheets.seams.get(&id).map_or(&[][..], |s| s);
         // A strip no wider than a few lines (a cloth's thickness, a bevel) has nothing on it.
         let (lo, hi) = tris.iter().flatten().fold(([f32::MAX; 2], [f32::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
         if (hi[0] - lo[0]).min(hi[1] - lo[1]) < least { return None }
-        let d = made(&s.design, c, &tris, ring, seams, || Panel::sewn(&tris, ring, seams).filter(|p| p.heart().1 > least / 2.).map(|p| draw(&s.design, &p, c)))?;
+        let own = ranks.get(k).and_then(|(share, room)| Panel::sewn(&tris, ring, seams).map(|p| crate::ornament::rank::of(&s.design, &p, *share, *room)));
+        let design = own.as_ref().unwrap_or(&s.design);
+        let d = made(design, c, &tris, ring, seams, || Panel::sewn(&tris, ring, seams).filter(|p| p.heart().1 > least / 2.).map(|p| draw(design, &p, c)))?;
         Some((id, d))
     }).collect();
     Found { panels, ..Default::default() }
@@ -233,6 +246,7 @@ impl Is {
         match self {
             Is::Crest => d.crest(p),
             Is::Off => d.off(p),
+            Is::Ground => { let t = (0.5 + d.ground(p) / px.max(d.cell)).clamp(0., 1.); t * t * (3. - 2. * t) }
             Is::Mask => { let t = (0.5 - d.off(p) / px.max(d.cell)).clamp(0., 1.); t * t * (3. - 2. * t) }
         }
     }

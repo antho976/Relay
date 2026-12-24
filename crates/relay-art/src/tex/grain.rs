@@ -56,7 +56,7 @@ const fn t(name: &'static str, size: [f32; 2], run: Run, draw: fn(&mut Plot)) ->
 }
 
 /// All there are. The number of one is its place here and one more.
-pub const TILES: [Tile; 49] = [
+pub const TILES: [Tile; 50] = [
     t("oak", [110., 50.], Run::Part, tiles::oak),
     t("finewood", [80., 40.], Run::Part, tiles::fine_wood),
     t("pine", [120., 50.], Run::Part, tiles::pine),
@@ -106,6 +106,7 @@ pub const TILES: [Tile; 49] = [
     t("glaze", [50., 50.], Run::Any, tiles::glaze),
     t("dirt", [50., 50.], Run::Any, tiles::dirt),
     t("mail", [43.2, 41.6], Run::Piece, tiles::mail),
+    t("matted", [20., 20.], Run::Any, tiles::matted),
 ];
 
 /// The number of a tile by its name; "none" is 0.
