@@ -234,11 +234,17 @@ fn log(s: &Plant, part: u8, level: u8) -> Skin {
             let t = (i as f64 + d.from(0.15, 0.85)) / s.n as f64 * 0.8 + 0.15;
             let a = d.from(0.1, 0.9) * if stands { TAU } else { TAU / 2. };
             let out = way([d.from(0.1, 0.7), a.cos(), a.sin()]);
-            let reach = r0 * d.from(0.5, 2.4);
-            let from = plus(mid(t), times(out, r0 * 0.6));
-            let p: Vec<D3> = (0..=5).map(|j| { let q = j as f64 / 5.; up(plus(plus(from, times(out, (r0 * 0.4 + reach) * q)), [0.25 * reach * q * q, 0., 0.15 * reach * q * q])) }).collect();
+            // A stub that broke, crooked as it grew: most are short, thick where they left the trunk, and end in a splinter.
+            let reach = r0 * (0.35 + 1.9 * d.next().powi(3));
             let r = r0 * d.from(0.10, 0.24);
-            stick(&mut k, &p, |t| r * (1.7 - 1.05 * (t * 1.6).min(1.)), [9, 7, 5, 4][l_], |_| 0.);
+            let from = plus(mid(t), times(out, r0 * 0.6));
+            let w = i as f64 * 3.7;
+            let p: Vec<D3> = (0..=8).map(|j| {
+                let q = j as f64 / 8.;
+                let bent = [0u32, 1, 2].map(|c| reach * q * 0.42 * n([q * 1.9 + w, 0.2 + c as f64, 0.6], 11));
+                up(plus(plus(plus(from, times(out, (r0 * 0.4 + reach) * q)), [0.25 * reach * q * q, 0., 0.15 * reach * q * q]), bent))
+            }).collect();
+            stick(&mut k, &p, |t| r * (1.8 - 1.0 * (t * 2.2).min(1.)) * (1. + 0.25 * n([t * 6. + w, 0.5, 0.1], 12)) * (1. - ((t - 0.72) / 0.28).max(0.).powf(0.8) * 0.93), [11, 7, 5, 4][l_], |_| 0.);
         }
     } else {
         // Inside, it is rotten out: a hollow behind a rim of splinters.

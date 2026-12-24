@@ -90,6 +90,7 @@ fn a_street_of_lamps_on_copies_gives_the_light_of_all_of_them_and_no_specks() {
     assert!(quick.len() > 800 && specks < 8, "{specks} specks on {} points", quick.len());
     // Were light missing or there twice, more samples would not bring the two together.
     let sure = both(1024);
+    println!("off by {:.4} with 32 samples, {:.4} with 1024", far(&quick), far(&sure));
     assert!(far(&quick).abs() < 0.03 && far(&sure).abs() < 0.004, "{} off by 32 samples and {} by 1024", far(&quick), far(&sure));
 }
 
@@ -223,6 +224,26 @@ fn a_place_has_what_was_strewn_by_its_rules_under_its_sky() {
     let red = l.strewn.iter().find(|s| s.mesh == "SM_B").unwrap();
     assert!((200..=400).contains(&red.twins.len()), "{}", red.twins.len());
     for x in red.twins.iter() { let p = x.xf.map(|r| r[3]); assert!((p[0].abs().max(p[1].abs())) > 6. && p[2].abs() < 0.01, "{p:?}") }
+}
+
+#[test]
+fn the_eye_opens_where_little_light_is() {
+    let (room, s) = (Room::new("meter"), Service::new(Default::default()));
+    // The same grey floor in the open, under a roof with one side open, and in the shade between two cliffs under half a picture of sky.
+    let of = |more: &str| format!("a = Asset('SM_L')\na.box((60, 60, 1), at = (0, 0, -.5), mat = 'Grey')\na.done()\nmaterial('Grey', color = '#5a5a5a')\np = world.place(a, eye = (0, -10), look = (0, 20))\np.sky('clear', sun = (80, 35), air = False)\n{more}");
+    // It stands apart from the ground, or the eye would stand on it.
+    let roof = "b = Asset('SM_R')\nb.box((40, 40, 1), at = (0, 0, 5), mat = 'Grey')\nb.box((1, 40, 5), at = (-15, 0, 2.5), mat = 'Grey')\nb.box((1, 40, 5), at = (15, 0, 2.5), mat = 'Grey')\nb.done()\np.put(b, at = (0, 0), z = 0)\n";
+    let gorge = "b = Asset('SM_R')\nb.box((2, 60, 13), at = (9, 0, 6.5), mat = 'Grey')\nb.box((2, 60, 5), at = (-14, 0, 2.5), mat = 'Grey')\nb.done()\np.put(b, at = (0, 0), z = 0)\n";
+    let look = |more: &str, meter: f32| {
+        let (px, a) = picture(&room, &s, &of(more), json!({"meter": meter}));
+        (mean(&px, [0.4, 0.75, 0.6, 1.])[1], mean(&px, [0.4, 0., 0.5, 0.15])[1], a["metered"].as_f64())
+    };
+    let ((open, _, a), (under, _, b), (shade, sky, c)) = (look("", 1.), look(roof, 1.), look(gorge, 0.7));
+    let ((still, _, none), (dark, _, _)) = (look(roof, 0.), look(gorge, 0.));
+    println!("the floor {open} {a:?} in the open; {under} {b:?} under the roof, {still} with an eye that does not open; {shade} {c:?} between cliffs, {dark}, their sky {sky}");
+    assert!(none.is_none() && b.unwrap() > a.unwrap() + 1., "{a:?} in the open, {b:?} under the roof, {none:?}");
+    assert!(under > still * 1.25 && under < open * 1.6, "{open} in the open, {under} under the roof, {still} with an eye that does not open");
+    assert!(shade > dark * 1.25 && shade > open * 0.45 && sky < 247., "{shade} between cliffs, {dark} as it was, {open} in the open; its sky {sky}");
 }
 
 #[test]
