@@ -72,7 +72,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
     /// Stands something on the ground: `at` on the map, or `x` across the picture (0 left, 1 right) and `far` metres off.
     fn put<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
-        const OWN: &[&str] = &["mesh", "at", "x", "far", "z", "on", "sink", "yaw", "rot", "lean", "kind", "same"];
+        const OWN: &[&str] = &["mesh", "at", "x", "far", "z", "on", "sink", "yaw", "rot", "lean", "kind", "same", "into"];
         // Anything else is for the game, as put() has it.
         let (own, props): (Vec<_>, Vec<_>) = kwargs.iter().map(|(k, v)| (k.clone(), *v)).partition(|(k, _)| OWN.contains(&k.as_str()));
         if let Some((k, near)) = props.iter().find_map(|(k, _)| nearest(k, &["sink", "lean", "yaw", "far", "scale"]).map(|n| (k, n))) {
@@ -98,12 +98,20 @@ fn place_methods(builder: &mut MethodsBuilder) {
         };
         let same = b.get("same").map(|v| asset(v, "p.put() `same`")).transpose()?;
         if same.is_some() && ["x", "far", "z", "on", "sink", "lean"].iter().any(|k| b.get(k).is_some()) { anyhow::bail!("p.put() same= is where another stands, turned as it is; besides it only at= (so many metres from there) and yaw=") }
+        let into = b.get("into").map(|v| -> anyhow::Result<(String, usize)> {
+            Ok(match starlark::values::tuple::TupleRef::from_value(v).and_then(|t| <[Value; 2]>::try_from(t.content()).ok()) {
+                Some([k, n]) => (asset(k, "p.put() `into`")?, within(num(n, "p.put() `into`, (rock, which of its hollows)")?, 0., 99., &b, "into", "a rock, or (rock, which of its hollows),")? as usize),
+                None => (asset(v, "p.put() `into`")?, 0),
+            })
+        }).transpose()?;
+        if into.is_some() && ["x", "far", "z", "on", "lean", "same"].iter().any(|k| b.get(k).is_some()) { anyhow::bail!("p.put() into= is in the hollow of a rock, looking out of it; besides it only at= (so many metres from there), yaw= and sink=") }
         // Water that is a land's lies where the land does.
-        let own = b.get("at").is_none() && b.get("x").is_none() && b.get("far").is_none() && b.get("z").is_none() && same.is_none() && assets.iter().find(|a| a.name == mesh).is_some_and(|a| a.parts.iter().any(|p| matches!(crate::world::grown(&p.shape).map(|g| &g.what), Some(crate::world::Kind::Water(w)) if matches!(&**w, crate::world::water::Water::Of(_)))));
+        let own = b.get("at").is_none() && b.get("x").is_none() && b.get("far").is_none() && b.get("z").is_none() && same.is_none() && into.is_none() && assets.iter().find(|a| a.name == mesh).is_some_and(|a| a.parts.iter().any(|p| matches!(crate::world::grown(&p.shape).map(|g| &g.what), Some(crate::world::Kind::Water(w)) if matches!(&**w, crate::world::water::Water::Of(_)))));
         if at.iter().any(|x| !x.is_finite() || x.abs() > 1e5) { anyhow::bail!("p.put() `at` {at:?} is no place") }
         let high = match b.get("z") {
             _ if own => High::At(0.),
             _ if same.is_some() => High::Same(same.unwrap_or_default()),
+            _ if into.is_some() => { let (of, nth) = into.unwrap_or_default(); High::Into { of, nth, sink: within(b.f64("sink", 0.)?, -1e4, 1e4, &b, "sink", "metres into the ground")? } }
             Some(v) => {
                 if b.get("sink").is_some() || b.get("on").is_some() { anyhow::bail!("p.put() z= is an exact height; leave out sink= and on=") }
                 High::At(within(num(v, "p.put() `z`")?, -1e5, 1e5, &b, "z", "a height in metres")?)
@@ -221,7 +229,7 @@ pub fn places(builder: &mut GlobalsBuilder) {
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();
         if let Some(p) = &r.place { anyhow::bail!("the recipe has a place already, at {}: one recipe makes one", p.span) }
-        r.place = Some(Box::new(Place { land, eye, sky: None, items: Vec::new(), span }));
+        r.place = Some(Box::new(Place { land, eye, seen: None, sky: None, items: Vec::new(), span }));
         Ok(PlaceValue)
     }
 }

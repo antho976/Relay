@@ -783,10 +783,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             // The card draws it where it can; where not, the processor all of it.
             let by_card = if !ask.gpu { Err(String::new()) } else if strands > 0 && ask.exact {
                 Err("each of its hairs is to be met".into())
-            } else if !solids.is_empty() {
-                Err("it has effects of solid things".into())
-            } else if open > 0. && !ask.mood.motes.is_empty() {
-                Err("it has motes blurred by the shutter".into())
             } else {
                 let net = weather.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, eye, ask.size, lo[2], span, fair, &ask.spray)));
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();
@@ -1089,7 +1085,9 @@ impl Said {
         if self.seen <= 0. {
             find.push("the subject is not in the picture: leave out camera from and to, and it is fitted".into());
         } else {
-            if !cut.is_empty() && !(self.alone && part(self.blown) > 25.) {
+            // Under a sky the ground goes on past the picture on every side: that is a view, not a thing cut off.
+            let view = ask.sky.is_some() && cut.len() > 2;
+            if !cut.is_empty() && !view && !(self.alone && part(self.blown) > 25.) {
                 find.push(format!("the subject is cut by the {} of the picture: a smaller camera fill, or leave out from, to and across", cut.join(" and ")));
             } else if coverage < 4. {
                 find.push(format!("the subject is {coverage:.1}% of the picture: a longer lens, a larger fill, or a size nearer its shape"));

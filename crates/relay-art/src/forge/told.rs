@@ -25,8 +25,8 @@ forge.fasten(a, b, kind)   the fasteners that hold solid a on solid b, both alre
   kind= rivets nails screws bolts roses studs stitches, or weld: a bead all along where a stands on b or comes out of it
   every= m apart   r= a head's radius   inset= m in from the edge   at=[(x,y,z), ..] only there. An error says how far apart they are if they do not touch.
 ```
-wood = solid.box((.8, .45, .4), at=(0, 0, .2), bevel=.004)
-band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bevel=.001)
+wood = solid.box((.8, .45, .4), at=(0, 0, .2), bev=.004)
+band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)
 a = Asset("SM_Chest")
 a.add(wood, "Oak"); a.add(band, "Iron"); a.add(forge.fasten(band, wood, "nails", every=.07), "Iron")
 a.add(forge.hasp(.08).move(at=(0, -.225, .28)), mats={"Iron": "Iron"})
