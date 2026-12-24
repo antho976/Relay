@@ -211,6 +211,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
   `human()` alone, and the same on both sides.
+  Head and body stay on each other whatever hangs there: the check `neck` (`rig/neck.rs`) is an error when their rims are over
+  a millimetre apart, or when skin is drawn to the seam in edges eight times as long as the net's usual ones.
 - **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
   lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
   in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
