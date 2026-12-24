@@ -1,6 +1,7 @@
 //! Hard things made as they are made: sheet metal, blades, helmets, and what joins one part to another
 //! (docs/ART.md, "Hard things").
 
+pub mod arms;
 pub mod blade;
 pub mod carry;
 pub mod fasten;
@@ -26,6 +27,7 @@ pub enum Thing {
     Fitting(fit::Fitting),
     Gauge(gauge::Gauge),
     Carry(carry::Carry),
+    Arm(Box<arms::Arm>),
 }
 
 /// The part of it that is of one stuff.
@@ -42,6 +44,7 @@ impl Thing {
             Thing::Fitting(f) => ["Iron", "Brass"].into_iter().zip(f.parts()).collect(),
             Thing::Carry(c) => c.mats().iter().copied().zip(c.parts()).collect(),
             Thing::Gauge(g) => g.mats().iter().copied().zip(g.parts()).collect(),
+            Thing::Arm(_) => Vec::new(),
             Thing::Sword(s) => SWORD.into_iter().zip(s.parts()).collect(),
             Thing::Scabbard(s) => {
                 let mut all: Vec<(&'static str, loft::Skin)> = Vec::new();
@@ -56,10 +59,11 @@ impl Thing {
 
     /// Its stuffs, those there is anything of, each by its number.
     pub fn mats(&self) -> Vec<(u8, &'static str)> {
+        if let Thing::Arm(a) = self { return a.mats() }
         let wire = |s: &blade::Sword| s.wrap == "wire";
-        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
+        let all: &[&'static str] = match self { Thing::Fitting(_) => &["Iron", "Brass"], Thing::Gauge(g) => g.mats(), Thing::Carry(c) => c.mats(), Thing::Arm(_) => &[], Thing::Sword(_) => &["Blade", "Steel", "Grip", "Wire", "Brass"], Thing::Scabbard(_) => &["Scabbard", "Brass", "Strap", "Thread", "Blade", "Steel", "Grip", "Wire"] };
         let there = |n: &str| match self {
-            Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) => true,
+            Thing::Fitting(_) | Thing::Gauge(_) | Thing::Carry(_) | Thing::Arm(_) => true,
             Thing::Sword(s) => n != "Wire" || wire(s),
             Thing::Scabbard(c) => match n { "Strap" => c.hang != "none", "Thread" => c.hang == "hanger", "Blade" | "Steel" | "Grip" => c.holds, "Wire" => c.holds && wire(&c.sword), _ => true },
         };
@@ -71,6 +75,7 @@ impl Thing {
 }
 
 pub fn make(f: &Forged) -> Result<Mesh, String> {
+    if let Thing::Arm(a) = &f.what { return a.mesh(f.part) }
     let m = f.what.skins().into_iter().nth(f.part as usize).ok_or("no such part")?.1;
     if m.is_empty() { return Err("there is nothing of it in that stuff".into()) }
     Ok(m.mesh())
@@ -91,5 +96,6 @@ fn forged(s: &Shape) -> Option<&Forged> {
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
     let f = forged(s)?;
+    if matches!(f.what, Thing::Arm(_)) { return arms::MATS.get(f.part as usize).map(|m| arms::like(m.0)) }
     Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Feather" => "feather", _ => "leather" })
 }

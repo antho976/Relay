@@ -1,0 +1,209 @@
+//! Shields: boards or steel bowed to an outline, a rim round them, a boss where the hand is, and straps behind.
+
+use super::body::{boxed, ease, line, mix, oval, steps, Body, Kind, Lay, V2, Way};
+use super::{Arm, Make, Sort, Table, ROOT};
+use crate::forge::join::{strap, Strap};
+use crate::forge::loft::{curve, Skin};
+use relay_mesh::math::{add, mul, sub, unit, V3};
+use std::f32::consts::{PI, TAU};
+
+pub static SHIELD: Table = Table {
+    weapon: "shield",
+    nums: &[("wide", 0.15, 1.2), ("tall", 0.15, 1.8), ("bow", 0., 0.4), ("thick", 0.002, 0.03), ("boss", 0., 0.2)],
+    words: &[("face", &["wood", "steel"]), ("rim", &["iron", "leather", "none"])],
+    sorts: &[
+        Sort { name: "round", also: &["viking"], nums: &[0.84, 0.84, 0.030, 0.010, 0.085], words: &["wood", "leather"] },
+        Sort { name: "heater", also: &["knight"], nums: &[0.58, 0.72, 0.085, 0.011, 0.], words: &["wood", "iron"] },
+        Sort { name: "kite", also: &["norman"], nums: &[0.60, 1.16, 0.075, 0.011, 0.062], words: &["wood", "leather"] },
+        Sort { name: "tower", also: &["scutum", "pavise"], nums: &[0.66, 1.04, 0.150, 0.012, 0.082], words: &["wood", "iron"] },
+        Sort { name: "buckler", also: &["small"], nums: &[0.33, 0.33, 0.026, 0.0028, 0.066], words: &["steel", "iron"] },
+    ],
+    make,
+};
+
+/// The outline, once round from the top, evenly.
+fn outline(kind: &str, w: f32, t: f32, n: usize) -> Vec<V2> {
+    let half: Vec<V2> = match kind {
+        "heater" => vec![[0., t * 0.5], [w * 0.25, t * 0.495], [w * 0.488, t * 0.485], [w * 0.5, t * 0.470], [w * 0.5, t * 0.28], [w * 0.488, t * 0.08], [w * 0.42, -t * 0.14], [w * 0.27, -t * 0.34], [w * 0.09, -t * 0.47], [0., -t * 0.5]],
+        "kite" => vec![[0., t * 0.5], [w * 0.22, t * 0.482], [w * 0.40, t * 0.405], [w * 0.49, t * 0.29], [w * 0.495, t * 0.16], [w * 0.43, -t * 0.04], [w * 0.29, -t * 0.26], [w * 0.13, -t * 0.43], [w * 0.035, -t * 0.493], [0., -t * 0.5]],
+        "tower" => { let r = w * 0.10; let mut p = vec![[0., t * 0.5], [w * 0.25, t * 0.5], [w * 0.5 - r, t * 0.5]]; p.extend((1..4).map(|i| { let g = PI / 2. * i as f32 / 4.; [w * 0.5 - r + r * g.sin(), t * 0.5 - r + r * g.cos()] })); p.extend([[w * 0.5, t * 0.5 - r], [w * 0.5, t * 0.2], [w * 0.5, 0.]]); let low: Vec<V2> = p.iter().rev().skip(1).map(|q| [q[0], -q[1]]).collect(); p.extend(low); p }
+        _ => (0..=24).map(|i| { let g = PI * i as f32 / 24.; [w * 0.5 * g.sin(), t * 0.5 * g.cos()] }).collect(),
+    };
+    let sharp = matches!(kind, "heater");
+    let whole: Vec<V2> = half.iter().copied().chain(half.iter().rev().skip(1).map(|p| [-p[0], p[1]])).collect();
+    // A heater's upper corners stay corners.
+    let way = if sharp {
+        let k = 3;
+        let m = half.len();
+        let (a, b, c) = (&whole[..k + 1], &whole[k..2 * m - 1 - k], &whole[2 * m - 2 - k..]);
+        let parts = [Way::new(a), Way::new(b), Way::new(c)];
+        let l: Vec<V2> = parts.iter().flat_map(|w| (0..200).map(|i| w.at(i as f32 / 200.)).collect::<Vec<_>>()).chain([whole[whole.len() - 1]]).collect();
+        Way::new_line(&l)
+    } else { Way::new(&whole) };
+    (0..n).map(|i| way.at(i as f32 / n as f32)).collect()
+}
+
+fn make(a: &Arm, o: &mut Make) {
+    let (wide, tall, bow, thick, boss, kind, fine) = (a.n("wide"), a.n("tall"), a.n("bow"), a.n("thick"), a.n("boss"), a.kind.as_str(), a.fine());
+    let steel = a.w("face") == "steel";
+    let dish = matches!(kind, "round" | "buckler");
+    let n = a.many(if kind == "buckler" { 72 } else { 96 }, 24) / 4 * 4;
+    let edge = outline(kind, wide, tall, n);
+    // How far behind its middle it lies there: a bowl, or a sheet bent round the body.
+    let back = |x: f32, z: f32| -> f32 { if dish { let q = (x / wide).hypot(z / tall) * 2.; bow * q * q } else { let q = x / wide * 2.; bow * (q * q * (1. + 0.12 * q * q)) / 1.12 + if kind == "heater" { 0.02 * (z / tall * 2.).powi(2) * 0.5 } else { 0. } } };
+    // Boards seen from before, their backs behind.
+    let face: &'static str = if steel { "Steel" } else { "Face" };
+    let m = a.many(14, 5);
+    let front = |k: f32, i: usize, d: f32| -> V3 { let [x, z] = edge[i % n]; let (x, z) = (x * k, z * k); [x, back(x, z) + d, z] };
+    let ks: Vec<f32> = steps(0.02, 1., m);
+    let (x, up) = ([1f32, 0., 0.], [0f32, 0., 1.]);
+    for (d, way) in [(0f32, -1f32), (thick, 1.)] {
+        let rows: Vec<Vec<V3>> = ks.iter().map(|k| (0..n).map(|i| front(*k, i, d)).collect()).collect();
+        let b = o.of(if way > 0. && !steel { "Wood" } else { face });
+        let ways = [mul(x, -way), up];
+        b.patch(&rows, true, Kind::Soft(1), if way < 0. { Lay::Panel(ways[0], ways[1]) } else { Lay::Flat(ways[0], ways[1]) }, &|_| [0., way, 0.]);
+        b.cap(&rows[0], [0., way, 0.], Kind::Soft(1));
+    }
+    let side: Vec<Vec<V3>> = [0f32, thick].iter().map(|d| (0..n).map(|i| front(1., i, *d)).collect()).collect();
+    o.of(face).patch(&side, true, Kind::Soft(4), Lay::Strip, &|p| [p[0], 0., p[2]]);
+
+    // ---- its rim: a channel folded over the edge, nailed
+    let rim = a.w("rim");
+    let around = |i: usize| -> (V3, V3) {
+        // Out of the outline there, in its own plane.
+        let (p, q) = (edge[(i + n - 1) % n], edge[(i + 1) % n]);
+        let t = [q[0] - p[0], q[1] - p[1]];
+        let l = t[0].hypot(t[1]).max(1e-9);
+        (front(1., i, thick / 2.), [-t[1] / l * -1. * 1.0, 0., t[0] / l * -1.])
+    };
+    let ring = |b: &mut Body, prof: &[V2], kind: Kind| {
+        // (in from the edge, out through the thickness): an open outline drawn all the way round.
+        let mut rows: Vec<Vec<V3>> = prof.iter().map(|_| Vec::with_capacity(n)).collect();
+        for i in 0..n {
+            let (_, w) = around(i);
+            let [ex, ez] = edge[i];
+            for (r, [inward, y]) in rows.iter_mut().zip(prof) {
+                let (px, pz) = (ex - w[0] * inward, ez - w[2] * inward);
+                r.push([px, back(px, pz) + thick / 2. + y, pz]);
+            }
+        }
+        // The way out: from the middle of the channel.
+        b.patch(&rows, true, kind, Lay::Strip, &|p| { let y = p[1] - back(p[0], p[2]) - thick / 2.; let i = (0..n).min_by(|a, b| (edge[*a][0] - p[0]).hypot(edge[*a][1] - p[2]).total_cmp(&(edge[*b][0] - p[0]).hypot(edge[*b][1] - p[2]))).unwrap_or(0); let w = around(i).1; let d = (edge[i][0] - p[0]).hypot(edge[i][1] - p[2]); if d > 0.003 { [0., y, 0.] } else { [w[0], y * 0.4, w[2]] } });
+    };
+    let h = thick / 2.;
+    let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
+    let metal: &'static str = if rim == "leather" && fine < 2 { "Strap" } else { trim };
+    let (deep, t) = if rim == "leather" && fine < 2 { (0.020f32, 0.0026f32) } else if kind == "buckler" { (0.007, 0.0022) } else { (0.016, 0.0022) };
+    if rim != "none" {
+        let l: Vec<V2> = vec![[deep, -h + 0.0002], [deep, -h - t * 0.7], [deep - 0.0016, -h - t], [0.004, -h - t * 1.1], [0.0005, -h - t * 0.8], [-t, -h * 0.5], [-t, h * 0.5], [0.0005, h + t * 0.8], [0.004, h + t * 1.1], [deep - 0.0016, h + t], [deep, h + t * 0.7], [deep, h - 0.0002]];
+        let b = o.of(metal);
+        b.held = 0.5;
+        ring(b, &l, Kind::Soft(6));
+        if fine > 0 { ring(o.of("Brass"), &[[deep + 0.0016, -h + 0.0002], [deep + 0.0010, -h - t * 0.9], [deep - 0.0014, -h - t * 1.7], [deep - 0.0038, -h - t * 1.0]], Kind::Soft(7)) }
+        // Its nails.
+        let gap = if metal == "Strap" { 0.040 } else { 0.075 };
+        let long: f32 = (0..n).map(|i| (edge[(i + 1) % n][0] - edge[i][0]).hypot(edge[(i + 1) % n][1] - edge[i][1])).sum();
+        let many = ((long / gap) as usize).max(8);
+        if kind != "buckler" || fine > 0 { for k in 0..many {
+            let i = (k * n + n / 2 / many) / many % n;
+            let (_, w) = around(i);
+            let p = [edge[i][0] - w[0] * deep * 0.52, 0., edge[i][1] - w[2] * deep * 0.52];
+            let y = back(p[0], p[2]);
+            let r = if fine == 2 { 0.0046 } else { 0.0036 };
+            o.of(if metal == "Brass" { "Steel" } else { "Iron" }).dome([p[0], y - t, p[2]], [0., -1., 0.], r, r * 0.62, a.many(10, 6));
+        } }
+    }
+    // ---- its boss
+    let mid = match kind { "kite" => tall * 0.14, _ => 0. };
+    if boss > 0.005 {
+        let y = back(0., mid);
+        let r = boss;
+        let flange = r * if kind == "buckler" { 1.18 } else { 1.42 };
+        let high = r * if kind == "tower" { 0.74 } else { 0.66 };
+        let c = a.many(48, 16);
+        let mat: &'static str = if fine == 2 { "Brass" } else if steel { "Steel" } else if fine == 0 { "Iron" } else { "Steel" };
+        // It lies on the boards however they bow.
+        let lift = |x: f32, z: f32| back(x, mid + z) - y;
+        let prof: Vec<V2> = std::iter::once([flange, 0.0004]).chain([[flange, 0.0018], [flange - 0.0012, 0.0026], [r * 1.06, 0.0028], [r * 1.0, 0.0042]]).chain((1..=a.many(16, 6)).map(|i| { let g = i as f32 / a.many(16, 6) as f32; let t = PI / 2. * g; [r * t.cos().powf(0.80), 0.0042 + high * t.sin().powf(1.25)] })).collect();
+        let last = prof.len() - 1;
+        let rows: Vec<Vec<V3>> = prof.iter().enumerate().map(|(j, [q, d])| (0..c).map(|i| { let g = i as f32 / c as f32 * TAU; let q = if j == last { 0.0004 } else { *q }; let (x, z) = (q * g.cos(), q * g.sin()); let k = ease((q - r * 0.9) / (r * 0.3)); [x, y - d + lift(x, z) * k, mid + z] }).collect()).collect();
+        let b = o.of(mat);
+        b.rub = 0.2;
+        b.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| [p[0], -0.6 * r, p[2] - mid]);
+        b.rub = 0.;
+        let many = if kind == "buckler" { 8 } else { 10 };
+        for i in 0..many { let g = (i as f32 + 0.5) / many as f32 * TAU; let q = (r + flange) / 2.; let (x, z) = (q * g.cos(), q * g.sin()); o.of(if fine == 2 { "Steel" } else { trim }).dome([x, y - 0.0026 + lift(x, z), mid + z], [0., -1., 0.], 0.0040, 0.0027, a.many(12, 6)) }
+        let tip = y - 0.0042 - high;
+        match (kind, fine) {
+            ("buckler", _) | (_, 1) => o.of(if fine == 0 { "Steel" } else { "Brass" }).turned([0., tip + 0.002, mid], [0., -1., 0.], up, &[[r * 0.24, 0.], [r * 0.25, 0.002], [r * 0.17, 0.006], [r * 0.10, 0.013], [r * 0.12, 0.017], [0., 0.026]], a.many(20, 8), 1., Kind::Angle),
+            (_, 2) => { o.of("Steel").turned([0., tip + 0.004, mid], [0., -1., 0.], up, &[[r * 0.36, 0.], [r * 0.36, 0.003], [r * 0.30, 0.0050], [r * 0.25, 0.0048]], a.many(28, 10), 1., Kind::Soft(0)); o.of("Gem").gem([0., tip - 0.0004, mid], [0., -1., 0.], [r * 0.25; 2], r * 0.17, true) }
+            _ => {}
+        }
+        if steel && kind == "buckler" {
+            // Rings beaten into its plate.
+            for q in [0.60f32, 0.80] { let l: Vec<V3> = (0..=c).map(|i| { let g = i as f32 / c as f32 * TAU; let (x, z) = (wide / 2. * q * g.cos(), tall / 2. * q * g.sin()); [x, back(x, z) - 0.0002, z] }).collect(); o.of(if fine == 0 { "Steel" } else { "Brass" }).sweep(&l, [0., 1., 0.], &|_| oval(0.0016, 0.0030, 1., 8), Kind::Soft(0), false) }
+        }
+    }
+    // ---- bars of metal across a rich or a great one
+    let bars = !steel && (fine > 0 || kind == "tower") && kind != "round";
+    if bars || (kind == "round" && fine == 2) {
+        let (w, t) = (0.030f32, 0.0022f32);
+        let hole = if boss > 0.005 { boss * 1.30 } else { 0. };
+        let reach = |dx: f32, dz: f32| -> f32 { (0..n).map(|i| { let (p, q) = (edge[i], edge[(i + 1) % n]); let (p, q) = ([p[0], p[1] - mid], [q[0], q[1] - mid]); let d = [q[0] - p[0], q[1] - p[1]]; let det = dx * d[1] - dz * d[0]; if det.abs() < 1e-9 { return 0. } let s = (p[0] * d[1] - p[1] * d[0]) / det; let u = (p[0] * dz - p[1] * dx) / det; if s > 0. && (-0.001..=1.001).contains(&u) { s } else { 0. } }).fold(0f32, f32::max) };
+        let ways: Vec<V2> = if kind == "round" { (0..6).map(|i| { let g = i as f32 / 6. * TAU + PI / 6.; [g.cos(), g.sin()] }).collect() } else { vec![[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] };
+        for d in ways {
+            let l = reach(d[0], d[1]) - deep - 0.003;
+            let k = a.many(20, 8);
+            let e = [-d[1], d[0]];
+            let rows: Vec<Vec<V3>> = (0..=k).map(|i| {
+                let s = mix(hole, l, i as f32 / k as f32);
+                // Broader to its end, like a cross on a banner.
+                let w = w / 2. * mix(0.8, 1.25, ease(s / l)) * if kind == "round" { 0.7 } else { 1. };
+                [(-1f32, 0f32), (-1., 0.7), (-0.86, 1.), (0., 1.15), (0.86, 1.), (1., 0.7), (1., 0.)].iter().map(|(q, h)| { let (x, z) = (d[0] * s + e[0] * w * q, mid + d[1] * s + e[1] * w * q); [x, back(x, z) - t * h + if *h == 0. { 0.0004 } else { 0. }, z] }).collect()
+            }).collect();
+            o.of(trim).patch(&rows, false, Kind::Angle, Lay::Flat([1., 0., 0.], up), &|_| [0., -1., 0.]);
+            let many = ((l - hole) / 0.07) as usize;
+            for i in 0..many.max(1) { let s = mix(hole, l, (i as f32 + 0.5) / many.max(1) as f32); let (x, z) = (d[0] * s, mid + d[1] * s); o.of(if fine == 2 { "Steel" } else { "Iron" }).dome([x, back(x, z) - t * 1.1, z], [0., -1., 0.], 0.0050, 0.0036, a.many(10, 6)) }
+        }
+        if boss < 0.005 {
+            // Where they cross.
+            let y = back(0., mid) - t;
+            o.of(trim).turned([0., y + 0.002, mid], [0., -1., 0.], up, &[[0.040, 0.], [0.040, 0.0024], [0.036, 0.0040], [0.029, 0.0042], [0.026, 0.0062], [0.020, 0.0064]], a.many(36, 12), 1., Kind::Angle);
+            if fine == 2 { o.of("Gem").gem([0., y - 0.0030, mid], [0., -1., 0.], [0.0195; 2], 0.0110, true) } else { o.of("Steel").dome([0., y - 0.0030, mid], [0., -1., 0.], 0.020, 0.010, a.many(24, 10)) }
+        }
+    }
+    // ---- behind it: a bar for the fist, or two straps for the arm
+    let behind = |x: f32, z: f32| back(x, z) + thick;
+    if boss > 0.005 && kind != "kite" {
+        let l = if kind == "round" { wide * 0.36 } else { (boss * 1.9).min(wide * 0.42) };
+        let across = kind != "round";
+        let pts: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let s = l * k; let hold = 0.014 * (1. - ease((k.abs() - 0.35) / 0.4)); if across { [s, behind(s, mid) + 0.010 + hold, mid] } else { [0., behind(0., s) + 0.010 + hold, s] } }).collect();
+        let g = o.of("Wood");
+        g.held = 0.6;
+        g.sweep(&pts, if across { up } else { [1., 0., 0.] }, &|k| { let q = (k * 2. - 1.).abs(); let e = ease((q - 0.30) / 0.3); oval(mix(0.0145, 0.0200, e), mix(0.0135, 0.0085, e), mix(1., 0.6, e), a.many(18, 8)) }, Kind::Soft(0), true);
+        for s in [-0.90f32, -0.62, 0.62, 0.90] { let q = l * s; let p = if across { [q, behind(q, mid) + 0.0185, mid] } else { [0., behind(0., q) + 0.0185, q] }; o.of("Iron").dome(p, [0., 1., 0.], 0.0042, 0.0028, a.many(10, 6)) }
+        if kind == "round" {
+            // Two battens that keep the boards together.
+            for z in [-0.24f32, 0.24] { let w = ((0.5f32 * 0.5 - z * z).max(0.).sqrt() * 0.86) * wide; let l: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let x = w * k; [x, behind(x, z * tall) + 0.004, z * tall] }).collect(); o.of("Wood").sweep(&l, up, &|_| boxed(0.0170, 0.0055, 0.0018), Kind::Angle, true); for k in [-0.85f32, -0.42, 0., 0.42, 0.85] { let x = w * k; o.of("Iron").dome([x, behind(x, z * tall) + 0.0095, z * tall], [0., 1., 0.], 0.0044, 0.0026, a.many(10, 6)) } }
+        }
+        o.point("grip_l", ROOT, [0., behind(0., mid) + 0.024, mid], if across { [0., 90., 0.] } else { [0.; 3] });
+    } else {
+        let (mut hide, mut brass, mut thread): (Skin, Skin, Skin) = Default::default();
+        // The forearm lies level: a wide strap near the elbow, a narrow one in the fist.
+        for (x, w, high, buckled) in [(wide * 0.17, 0.040f32, 0.092f32, true), (-wide * 0.17, 0.028, 0.062, false)] {
+            let r = if buckled { 0.062f32 } else { 0.052 };
+            let l = curve(&[[x, behind(x, mid + r + 0.030) + 0.0006, mid + r + 0.030], [x, behind(x, mid + r) + 0.0014, mid + r + 0.004], [x, behind(x, mid) + high * 0.62, mid + r * 0.84], [x, behind(x, mid) + high, mid], [x, behind(x, mid) + high * 0.62, mid - r * 0.84], [x, behind(x, mid - r) + 0.0014, mid - r - 0.004], [x, behind(x, mid - r - 0.030) + 0.0006, mid - r - 0.030]], 8);
+            let ups: Vec<V3> = (0..l.len()).map(|i| { let t = unit(sub(l[(i + 1).min(l.len() - 1)], l[i.saturating_sub(1)])); unit(relay_mesh::math::cross([-1., 0., 0.], t)) }).map(|u| if u[1] < -0.2 { mul(u, -1.) } else { u }).collect();
+            strap(&Strap { line: &l, up: &ups, wide: w, thick: 0.0030, buckle: buckled.then_some(0.40), rivets: true, sewn: true }, &mut hide, &mut brass, &mut thread);
+        }
+        o.of("Strap").take(hide);
+        o.of(trim).take(brass);
+        o.of("Thread").take(thread);
+        // A pad for the arm.
+        let pad: Vec<Vec<V3>> = steps(0., 1., 8).iter().map(|k| (0..24).map(|i| { let g = i as f32 / 24. * TAU; let q = 1. - k; let (x, z) = (wide * 0.23 * g.cos().signum() * g.cos().abs().powf(0.6) * q, mid + 0.055 * g.sin().signum() * g.sin().abs().powf(0.6) * q); [x, behind(x, z) + 0.0110 * ease(k * 5.) - 0.0004, z] }).collect()).collect();
+        o.of("Strap").patch(&pad, true, Kind::Soft(0), Lay::Flat([-1., 0., 0.], up), &|_| [0., 1., 0.]);
+        o.point("grip_l", ROOT, [-wide * 0.17, behind(-wide * 0.17, mid) + 0.055, mid], [0.; 3]);
+        o.point("forearm_l", ROOT, [wide * 0.17, behind(wide * 0.17, mid) + 0.050, mid], [0., 90., 0.]);
+    }
+    let _ = (line([0.; 3], [0.; 3], 1), add([0.; 3], [0.; 3]));
+}
