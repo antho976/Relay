@@ -74,10 +74,10 @@ fn what_is_off_is_told_by_its_line_and_nothing_of_a_refused_markup_stays() {
     let (e, _root) = project();
     let design = ok(&e, "design.draw", json!({"project_id": 1, "markup": LOGIN}))["design_id"].as_i64().unwrap();
     let before = nodes(&e, design);
-    // What only design.apply can tell is its own refusal, by line.
-    let bad = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<frame id=a w=10 h=10>\n  <icon icon=qzxv size=16/>\n</frame>"})));
-    assert_eq!(bad.code, "design.node_invalid");
-    assert!(bad.message.starts_with("line 2: add \"icon-") && bad.message.contains("icon"), "{}", bad.message);
+    // A markup of which nothing runs is refused by its line.
+    let bad = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "\n<del id=nowhere/>"})));
+    assert_eq!(bad.code, "design.node_not_found");
+    assert!(bad.message.starts_with("line 2: delete \"nowhere\""), "{}", bad.message);
     assert_eq!(bad.details.unwrap()["line"], 2);
     // A tag that is no node.
     let unknown = refused(call(&e, "design.draw", json!({"design_id": design, "markup": "<frame id=b w=10 h=10/>\n<marquee/>"})));
@@ -202,6 +202,26 @@ fn relays_window_is_ready_in_every_design() {
     for name in names {
         assert!(page.contains(&format!("`{name}`")), "reference/relay.md does not name {name}");
     }
+}
+
+/// One edit that cannot run costs itself, not the screen it stands in: an icon by a name Relay has
+/// not is the one it means, and what is not there to delete or to move into is said.
+#[test]
+fn one_edit_that_cannot_run_does_not_cost_the_drawing() {
+    let (e, _root) = project();
+    let warned = |drawn: &Value| -> Vec<String> { serde_json::from_value(drawn["warnings"].clone()).unwrap_or_default() };
+    let drawn = ok(&e, "design.draw", json!({"project_id": 1, "markup": "<col id=home w=390 h=844>\n<icon id=bin icon=trash-can size=16/><icon id=odd icon=qzxv/>\n<text id=words>Hello</text></col>\n<del id=nowhere/>\n<move id=words into=attic/>"}));
+    let design = drawn["design_id"].as_i64().unwrap();
+    assert_eq!((node(&e, design, "bin")["icon"].clone(), node(&e, design, "odd")["icon"].clone(), node(&e, design, "words")["text"].clone()), (json!("trash"), json!("circle"), json!("Hello")));
+    let said = warned(&drawn);
+    assert_eq!(said.len(), 4, "{said:#?}");
+    assert!(said[0].contains("\"trash-can\", so it is \"trash\"") && said[1].contains("a circle stands there"), "{said:#?}");
+    assert!(said[2].starts_with("line 4: delete \"nowhere\"") && said[2].ends_with("Left out; the rest is drawn.") && said[3].starts_with("line 5: move"), "{said:#?}");
+    // It is one step to take back, whatever was put right on the way.
+    assert_eq!(drawn["added"], 4);
+    // A tag that is nothing round what is drawn is the frame that holds it.
+    let round = ok(&e, "design.draw", json!({"design_id": design, "markup": "<mainframe id=two w=390 h=844><text>Hi</text></mainframe>"}));
+    assert_eq!((node(&e, design, "two")["kind"].clone(), warned(&round).len()), (json!("frame"), 1), "{round}");
 }
 
 /// The parts nearly every screen has: each is named by the skill, places with nothing named first

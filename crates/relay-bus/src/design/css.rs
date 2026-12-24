@@ -24,7 +24,7 @@ turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yello
 /// `text` as the colour a design holds, when it is one written another way: a CSS name, a function
 /// (`rgb`, `rgba`, `hsl`, `hsla`, `oklch`, `oklab`), or hex digits that forgot their `#` or have
 /// four (`#0008`). `None` for a colour a design already reads, and for what is no colour.
-pub(super) fn color(text: &str) -> Option<String> {
+pub fn color(text: &str) -> Option<String> {
     let text = text.trim();
     if text.starts_with('$') || parse_color(text).is_some() {
         return None;

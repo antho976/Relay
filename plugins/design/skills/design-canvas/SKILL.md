@@ -106,7 +106,8 @@ write; say `fill`, `color`, `r`, `pad` or anything else on one to restyle it.
 - **Icons** are outline icons by name: `<icon icon=search size=16 stroke=#888/>` (home,
   settings, user, bell, plus, x, check, chevron-right, arrow-left, trash, edit, calendar,
   star…). `design.icon.list {query}` finds one by what it means ("delete", "offline") and
-  `design.icon.save` adds what is missing. Never reuse a near miss.
+  `design.icon.save` adds what is missing. A name nothing answers to is drawn as the nearest
+  and said in `warnings`: change it there if it is wrong.
 - **Charts are data, not drawings:** a frame with
   `chart='{"kind":"bar","labels":["Jan","Feb"],"series":[{"name":"Spent","values":[420,380]}]}'`
   (`reference/reuse.md`). **Pictures:** `design.asset.add {design_id, path}` answers the `src`
@@ -120,7 +121,8 @@ write; say `fill`, `color`, `r`, `pad` or anything else on one to restyle it.
 The answer gives the `design_id`, the outermost ids, `warnings` (what was left out or read
 otherwise than written: read them) and, unless `look: false`, a picture with its `issues`. When the answer has a `link`, end your reply with it on a line of its own,
 `[Writing desk](relay:design/12/desk)`: the chat shows the drawing there, with the key that opens
-it. A refusal names the line: fix that tag and send the markup again.
+it. What could not be drawn is left out, or read the nearest way, and named in `warnings`; the rest
+stands. Send only the tags that mend it, by their ids, never the whole markup again.
 
 ## The tools
 

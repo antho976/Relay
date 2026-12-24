@@ -1362,7 +1362,18 @@ tag holds is inside it.
   (`plugins/design/parts/relay.markup`: `relay-window`, `relay-sidebar`, `relay-page`,
   `relay-field`… listed in the skill's `reference/relay.md`), read once per engine. They are
   placed as plain nodes like any part and are not kept by the design; a part the design names
-  itself under one of their names comes first.
+  itself under one of their names comes first. **So are a screen's own**
+  (`parts/screens.markup`: `phone`, `desktop`, `side-nav`, `nav-item`, `main`, `section`,
+  `list-row`, `stat`, `action`, `tab-bar`, `tab-item`, `sheet`, `empty`): what nearly every
+  screen has, drawn in the colours of what holds them, so a phone screen of 25 layers is about
+  800 characters where it was 2,000. In a part, a node with `if={name}` is there only when the
+  use gives that value something.
+- **One bad tag does not cost the drawing** (`draw.rs`, `mend`): the edits run under a savepoint,
+  and when one is refused the drawing is mended there and run again, at most 12 times: an icon
+  nothing is called by is drawn as the nearest by meaning (or a circle), a field that cannot be is
+  dropped, and a tag that still cannot run is left out with what stands in it. An unknown tag
+  that holds others is read as a frame. Each is said in `warnings`, by its id. The call is refused
+  only when nothing of it can run, or for what no mending helps (`base_rev`, a size limit).
 
 `design.read` writes a design the same way, and what it writes draws the same nodes
 (`markup::write`, held by tests on both sides). On design 55's three pages (3,918 nodes) the

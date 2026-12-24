@@ -813,9 +813,10 @@ impl Writer<'_> {
             _ => {}
         }
         let Some((tagged, preset)) = kind_of(&el.tag) else {
-            // Inside a drawing one tag that is nothing costs its own node, not the drawing.
-            if parent_kind != NodeKind::Page {
-                let nodes = el.parts.iter().any(|part| matches!(part, Part::El(_)));
+            // Inside a drawing one tag that is nothing costs its own node, not the drawing; round one
+            // (`<screen>`), it is the frame that holds it.
+            let nodes = el.parts.iter().any(|part| matches!(part, Part::El(_)));
+            if parent_kind != NodeKind::Page || nodes {
                 let words = !nodes && el.parts.iter().any(|part| matches!(part, Part::Text(text) if !text.trim().is_empty()));
                 let read = if nodes { "frame" } else { "text" };
                 if !nodes && !words {

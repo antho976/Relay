@@ -50,6 +50,7 @@ pub use looks::{Adjust, ArrowHead, Side, StrokeAlign};
 pub use motion::{Ease, Key, Motion, Pose, Timeline};
 pub use pins::{follow_axis, page_point, Pin};
 pub use read::{read_node, read_nodes, read_nodes_opt, write_node, write_nodes, write_nodes_opt};
+pub use css::color as css_color;
 pub use icon_words::icons_for;
 pub use style::{
     color_ref, copy_id, copy_id_renamed, renamed, read_styles, read_styles_opt, style_lays, write_styles, write_styles_opt, Removed, Style, StyleError, Styles,
