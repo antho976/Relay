@@ -131,7 +131,11 @@ mod tests {
             assert!(of(v.clone()).is_empty(), "{kind}: {:?}", of(v));
         }
         assert_eq!(of(json!({"kind": "orb", "wisps": 4})), ["fx_overdraw"]);
-        assert_eq!(of(json!({"kind": "rain", "many": 3})), ["fx_many"]);
+        // As many as may be asked for is too much of all that fly but the two that are few.
+        for kind in ["petals", "ash", "snow", "rain", "dust", "leaves", "feathers"] {
+            let few = ["leaves", "feathers"].contains(&kind);
+            assert_eq!(of(json!({"kind": kind, "many": 10})), if few { vec![] } else { vec!["fx_many"] }, "{kind}");
+        }
         assert_eq!(of(json!({"kind": "stream", "at": [0, 0, 2], "to": [0, 0, 0], "sparks": 10, "speed": 0.2})), ["fx_many"]);
     }
 }

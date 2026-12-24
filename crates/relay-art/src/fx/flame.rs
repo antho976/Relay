@@ -494,7 +494,7 @@ pub fn card(like: &Like, wide: f32) -> [f32; 3] {
 }
 
 /// The film: how much core, main and edge there is in each place, and how blue it is.
-pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f32) -> u8 + Sync) -> Vec<u8> {
+pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(usize, f32) -> u8 + Sync) -> Vec<u8> {
     let (side, px) = FILM;
     let mut out = vec![0u8; (side * px).pow(2) * 4];
     let [w, h, low] = card(&ask.like, ask.wide);
@@ -515,7 +515,7 @@ pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f3
                 if off >= 1. { [0.; 4] } else { (b.paint)(&Pass { o, d: [0., 1., 0.], near: -o[1], off, far: f32::MAX }) }
             };
             let (c, b) = (see(&ball), see(&blue));
-            [light(c[0]), light(c[1]), light(c[2]), light(b[0])]
+            [light(0, c[0]), light(1, c[1]), light(2, c[2]), light(3, b[0])]
         }).collect()).collect();
         for (y, row) in rows.iter().enumerate() {
             let to = ((i / side * px + y) * side * px + i % side * px) * 4;
