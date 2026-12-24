@@ -227,8 +227,8 @@ pub fn tusk(h: &HumanRecipe, c: &Cast, cm: f32) -> Option<Skin> {
     let bite = row("Lb", &mut (5..11));
     let far = bite.iter().map(|p| p[0]).fold(0., f32::max) * x[2];
     let by = |l: &[V3]| *l.iter().min_by(|a, b| (a[0] - far).abs().total_cmp(&(b[0] - far).abs())).unwrap_or(&[0.; 3]);
-    // The front of the lower lip there, and of the upper.
-    let (at, low, up) = (by(&bite), by(&row("Ld", &mut (5..11))), by(&row("Ld", &mut (0..6))));
+    // Where the lips bite there, and the front of the upper one.
+    let (at, up) = (by(&bite), by(&row("Ld", &mut (0..6))));
     let r = x[1] * cm;
     let front = up[1].min(at[1]);
     let line = [
@@ -238,7 +238,6 @@ pub fn tusk(h: &HumanRecipe, c: &Cast, cm: f32) -> Option<Skin> {
         [at[0] + 0.45 * x[3] * x[0] * cm, front - 0.95 * r, at[2] + 0.45 * x[0] * cm],
         [at[0] + 0.80 * x[3] * x[0] * cm, front - 0.70 * r, at[2] + x[0] * cm],
     ];
-    let _ = low;
     // A curve through them, rings round it, drawn to a point that is a little worn.
     let on = |t: f32| -> V3 {
         let u = t.clamp(0., 1.) * (line.len() - 1) as f32;

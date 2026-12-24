@@ -166,24 +166,6 @@ impl Beast<'_> {
         }
     }
 
-    /// Down no further than leaves its knees and elbows clear of the ground, its feet where they stand.
-    fn off_knees(&self, q: &mut Pose) {
-        for _ in 0..40 {
-            let on = |k: usize, s: &Pose| {
-                let Some(l) = &self.legs[k] else { return ([0.; 3], 0., 1.) };
-                let (a, own) = (self.rest[l.limb[2]].t, s.feet[k]);
-                let foot = l.toe.map_or([0.; 3], |t| sub(a, self.rest[t].t));
-                let by = sub(turn(axis([1., 0., 0.], own[3].to_radians()), foot), foot);
-                (add(a, [own[0] * self.leg * if k.is_multiple_of(2) { 1. } else { -1. }, by[1] - own[1] * self.leg, by[2]]), own[3], if k < 2 { 1. } else { 0. })
-            };
-            let g = globals(&self.f.joints, &self.pose(|_| *q, 0., on, &Trs::HERE, |_| [0.; 2], 0.));
-            // Bone by bone, with the flesh there is about it.
-            let low = self.legs.iter().enumerate().filter_map(|(k, l)| l.as_ref().map(|l| g[l.limb[1]].t[2] - if k < 2 { 0.05 } else { 0.09 } * self.leg)).fold(f32::MAX, f32::min);
-            if low > 0. || q.at[2] > -0.1 { break }
-            q.at[2] += 0.02;
-        }
-    }
-
     /// Of a chain, each joint's share of a turn, and how much later than the one before it.
     fn pose(&self, at: impl Fn(f64) -> Pose, t: f64, feet: impl Fn(usize, &Pose) -> (V3, f32, f32), from: &Trs, wave: impl Fn(usize) -> [f32; 2], floor: f32) -> Vec<Trs> {
         let f = self.f;
@@ -690,8 +672,8 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                     let mut q = g; q.at = [0., -0.10, -0.26]; q.body = [-24., 0., 0.]; q.back = [-6., 0.]; q.neck = [16., 0.]; q.head = [10., 0., 0.]; q.tail = [24., 0.];
                     for k in 2..4 { q.feet[k] = [0.07, 0.16, 0., laid(b.steep[k], 22.), 0.] }
                     if kind == "lie" { q.at = [0., 0.02, b.down[0]]; q.body = [-3., 0., 0.]; q.back = [2., 0.]; q.neck = [-4., 0.]; q.head = [4., 0., 0.]; for k in 0..4 { let tip = laid(b.steep[k], 14.); q.feet[k] = if k < 2 { [0.04, 0.50 - 0.05 * k as f32, 0., tip, 0.] } else { [0.10, b.under, 0., tip, 0.] } } }
-                    // One on two legs has them folded under it either way, as a bird has.
-                    if b.two { q = g; q.at = [0., 0.02, b.down[0] - 0.050]; q.body = [if kind == "sit" { -5. } else { 0. }, 0., 0.]; for k in 0..2 { q.feet[k] = [0., 0.12, 1.5, 0., 1.] } q.neck = [if kind == "sit" { 4. } else { 14. }, 0.]; q.tail = [-6., 0.]; for k in 2..4 { q.feet[k] = [0.08, b.under, 0., laid(b.steep[k], 12.), 0.] } b.off_knees(&mut q) }
+                    // One on two legs has them folded under it either way, as a bird has: its heels under its hips, its knees ahead by its ribs.
+                    if b.two { let (deep, flat, ahead) = if kind == "sit" { (0.72, 22., 0.14) } else { (0.85, 12., 0.21) }; q = g; q.at = [0., 0.02, deep * b.down[0]]; q.body = [if kind == "sit" { -5. } else { 0. }, 0., 0.]; for k in 0..2 { q.feet[k] = [0., 0.12, 1.5, 0., 1.] } q.neck = [if kind == "sit" { 4. } else { 14. }, 0.]; q.tail = [-6., 0.]; for k in 2..4 { q.feet[k] = [0.04, ahead, 0., laid(b.steep[k], flat), 0.] } }
                     // Its feet step to where they will be, one after another, and back again as it gets up.
                     let stepped = |x: f32, down: bool| -> Pose {
                         let mut p = g.mix(&q, super::quick(x));

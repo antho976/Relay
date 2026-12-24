@@ -68,7 +68,7 @@ fn tusks_grow_from_the_gum() {
 #[test]
 fn they_move_and_are_painted() {
     for kind in ["ogre", "troll", "orc"] {
-        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=9000)\nf.clip('Idle', 2).idle()\nf.clip('Walk', loop=True).walk(1.4)\nf.texture(tex.body(f), size=128)\n"));
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=9000)\nf.clip('Idle').idle()\nf.clip('Walk', loop=True).walk(1.4)\nf.texture(tex.body(f), size=128)\n"));
         assert!(f.mats.iter().any(|m| m == "Tusk") && f.maps.is_some());
         let bad: Vec<String> = relay_art::rig::check::check(&f).into_iter().filter(|x| x.severity == relay_art::check::Severity::Error).map(|x| x.message).collect();
         assert!(bad.is_empty(), "{kind}: {bad:?}");
