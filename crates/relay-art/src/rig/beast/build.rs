@@ -1,7 +1,7 @@
 //! What a beast is told to be: its kind, and how far each part of it is from that kind's usual.
 //! `kinds.rs` has the kinds; here the sliders change one, and its bones follow.
 
-use super::kinds::{Foot, Kind, Skull, KINDS};
+use super::kinds::{Foot, Kind, Skull, Stands, KINDS};
 use super::wing::Wing;
 use crate::rig::skeleton::Bone;
 use relay_mesh::math::V3;
@@ -37,12 +37,20 @@ pub struct BeastRecipe {
     /// Its fur is grown as strands (`groom()`): it has no locks of solid mesh.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub strands: bool,
+    /// Those locks were asked for, and stay when it is painted.
+    #[serde(skip)]
+    pub solid: bool,
 }
 
 impl BeastRecipe {
     /// Whether it has hair that hangs: a mane, a tail of long hair.
     pub fn has_mane(&self) -> bool {
         super::kinds::KINDS.iter().find(|k| k.name == self.kind).is_some_and(|k| self.fur > 0. && (k.mane > 0. || k.brush > 0.))
+    }
+
+    /// Whether hair grows on it as strands once it is painted: on all but what has scales, and what was asked to keep locks of mesh.
+    pub fn furred(&self) -> bool {
+        self.fur > 0. && !self.solid && super::kinds::KINDS.iter().any(|k| k.name == self.kind && k.skull.ear_size[0] > 0.)
     }
 
     /// Whether it has wings.
@@ -52,7 +60,7 @@ impl BeastRecipe {
 
     pub fn of(kind: &str) -> Option<BeastRecipe> {
         let k = KINDS.iter().find(|k| k.name == kind)?;
-        Some(BeastRecipe { kind: kind.into(), height: k.height, bulk: 0.5, muscle: 0.5, age: 0.4, legs: 1., neck: 1., head: 1., muzzle: 1., ears: 1., tail: 1., claws: 1., fur: 1., horns: 1., wings: 1., tris: 36_000, seed: 1, shapes: Vec::new(), strands: false })
+        Some(BeastRecipe { kind: kind.into(), height: k.height, bulk: 0.5, muscle: 0.5, age: 0.4, legs: 1., neck: 1., head: 1., muzzle: 1., ears: 1., tail: 1., claws: 1., fur: 1., horns: 1., wings: 1., tris: 36_000, seed: 1, shapes: Vec::new(), strands: false, solid: false })
     }
 
     pub fn bones(&self) -> Result<Vec<Bone>, String> {
@@ -66,6 +74,9 @@ impl BeastRecipe {
         Ok(Plan::new(k, self))
     }
 }
+
+/// The bones of an arm of one on two legs, each on the one before it.
+pub const ARMS: [&str; 6] = ["", "clavicle_*", "upperarm_*", "lowerarm_*", "hand_*", "middle_01_*"];
 
 /// A place in the side view: how far ahead, how high, how far out, in heights at the withers.
 pub fn place(f: f32, z: f32, x: f32) -> V3 {
@@ -130,7 +141,7 @@ impl Plan {
         let (old, young) = (((r.age as f32 - 0.6) / 0.4).clamp(0., 1.), ((0.35 - r.age as f32) / 0.35).clamp(0., 1.));
         let fat = (r.bulk as f32 - 0.5) * 2.;
         // The legs from the elbow down get longer or shorter, and all above goes up or down with them.
-        let elbow = k.fore[2][1];
+        let elbow = if k.stands == Stands::Four { k.fore[2][1] } else { k.hind[1][1] };
         let legs = r.legs as f32 * (1. + 0.10 * young);
         let up = |z: f32| if z < elbow { z * legs } else { z + elbow * (legs - 1.) };
         // Then the whole is as high at the withers as it was asked to be.
@@ -139,7 +150,8 @@ impl Plan {
         let three = |p: &[f32; 3]| [p[0] * size, up(p[1]) * size, p[2] * size];
         let mut back: Vec<(&'static str, [f32; 2])> = k.back.iter().map(|(n, f, z)| (*n, two([*f, *z]))).collect();
         let base = back.iter().find(|b| b.0 == "neck_01").map_or([0.; 2], |b| b.1);
-        let neck = r.neck as f32 * (1. - 0.12 * young);
+        // A large head hangs clear of the chest only on a neck that is long enough.
+        let neck = (r.neck as f32 * (1. - 0.12 * young)).max(0.5 * r.head as f32 * (1. + 0.14 * young));
         for b in back.iter_mut().filter(|b| b.0.starts_with("neck") || b.0 == "head") {
             b.1 = std::array::from_fn(|i| base[i] + (b.1[i] - base[i]) * neck);
         }
@@ -190,6 +202,12 @@ impl Plan {
         self.back.iter().find(|b| b.0 == n).map_or([0.; 3], |b| place(b.1[0], b.1[1], 0.))
     }
 
+    /// Whether it goes on four legs.
+    pub fn four(&self) -> bool { self.kind.stands == Stands::Four }
+
+    /// Whether it has legs or arms before.
+    pub fn arms(&self) -> bool { self.kind.stands != Stands::Wings }
+
     /// The bones, in heights: the names that every four-legged clip knows.
     pub fn bones(&self) -> Vec<Bone> {
         let mut out: Vec<Bone> = vec![("root".into(), None, [0.; 3])];
@@ -206,9 +224,13 @@ impl Plan {
         };
         if self.skull.ear_size[0] > 0. { pair("ear_*", "head", head.ear_root()) }
         let of = |p: [f32; 3]| place(p[0], p[1], p[2]);
-        for (n, up, i) in [("scapula_*", spine, 0), ("foreleg_upper_*", "scapula_*", 1), ("foreleg_lower_*", "foreleg_upper_*", 2), ("forefoot_*", "foreleg_lower_*", 3), ("foretoe_*", "forefoot_*", 4)] {
+        // On two legs it has arms, by the names a person's go by, or wings alone.
+        match self.kind.stands {
+            Stands::Arms => for (i, w) in ARMS.windows(2).enumerate() { pair(w[1], if i == 0 { spine } else { w[0] }, of(self.fore[i])) },
+            Stands::Wings => {}
+            Stands::Four => for (n, up, i) in [("scapula_*", spine, 0), ("foreleg_upper_*", "scapula_*", 1), ("foreleg_lower_*", "foreleg_upper_*", 2), ("forefoot_*", "foreleg_lower_*", 3), ("foretoe_*", "forefoot_*", 4)] {
             pair(n, up, of(self.fore[i]));
-        }
+        } }
         for (n, up, i) in [("thigh_*", "pelvis", 0), ("calf_*", "thigh_*", 1), ("foot_*", "calf_*", 2), ("ball_*", "foot_*", 3)] {
             pair(n, up, of(self.hind[i]));
         }
