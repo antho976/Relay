@@ -46,7 +46,7 @@ art_spec("clips") animation, and looking at it; art_spec("acting") hands that gr
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, vehicles, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -709,6 +709,7 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
         "cloth" => CLOTH,
         "sewing" | "dressmaking" | "pleats" | "ruffles" => SEWING,
         "physics" => crate::physics::SPEC,
+        "vehicles" | "vehicle" | "cars" | "ships" => crate::vehicle::told::SPEC,
         "forge" | "swords" | "sword" | "scabbard" | "hinge" | "fasten" | "rivets" | "fittings" => crate::forge::told::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives

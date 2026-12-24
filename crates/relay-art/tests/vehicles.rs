@@ -1,0 +1,152 @@
+//! Vehicles made whole: their moving parts, their states, and that the same words give the same bytes.
+
+use relay_art::engine::Engine;
+use relay_art::rig::{globals, Figure};
+use relay_art::vehicle::{self, Painted, Spec, State, KINDS};
+use relay_mesh::math::{len, sub, V3};
+use std::sync::Arc;
+
+fn made(text: &str) -> Arc<Figure> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{text}: {e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{text}: {e}")).remove(0).figure.clone()
+}
+
+fn fault(text: &str) -> String { Engine::default().recipe("t.star", text).err().unwrap_or_else(|| panic!("{text} should fail")).to_string() }
+
+fn bone(f: &Figure, name: &str) -> usize { f.joints.iter().position(|j| j.name == name).unwrap_or_else(|| panic!("no bone {name} in {:?}", f.joints.iter().map(|j| &j.name).collect::<Vec<_>>())) }
+
+fn spec(kind: &str, wrecked: bool, seed: u64, tris: u32) -> Spec { Spec { kind: kind.into(), wrecked, seed, tris, look: Painted { state: if wrecked { State::Wrecked } else { State::Clean }, ..Painted::default() } } }
+
+/// All of its points, as bits.
+fn bits(s: &Spec) -> Vec<u64> { vehicle::built(s).parts.iter().flat_map(|p| p.2.p.iter().flatten().map(|x| x.to_bits()).chain(p.2.t.iter().flatten().map(|v| u64::from(*v))).collect::<Vec<_>>()).collect() }
+
+/// Its size over all: out, along, up.
+fn size(s: &Spec) -> V3 {
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for p in &vehicle::built(s).parts { for v in p.2.t.iter().flatten() { for k in 0..3 { let x = p.2.p[*v as usize][k]; lo[k] = lo[k].min(x); hi[k] = hi[k].max(x) } } }
+    assert!(lo[2] > -0.02, "{} goes {} m into the floor", s.kind, lo[2]);
+    assert!(lo[2] < 0.05, "{} hangs {} m over the floor", s.kind, lo[2]);
+    [0, 1, 2].map(|k| (hi[k] - lo[k]) as f32)
+}
+
+/// Each is as large as such a thing is, stands on the floor, and has about the triangles asked for.
+#[test]
+fn each_kind_is_its_own_size() {
+    let sizes: [(&str, V3); 9] = [("car", [2.0, 4.2, 1.5]), ("pickup", [2.3, 5.4, 1.8]), ("truck", [2.9, 7.6, 3.4]), ("motorbike", [0.9, 2.1, 1.2]), ("armoured", [3.1, 6.6, 4.1]), ("rowboat", [4.1, 4.0, 1.0]), ("ship", [15.4, 38., 33.6]), ("hovercraft", [4.4, 9.2, 4.4]), ("spaceship", [10.3, 12.4, 4.2])];
+    for (kind, want) in sizes {
+        let s = spec(kind, false, 1, vehicle::usual(kind));
+        let is = size(&s);
+        for k in 0..3 { assert!((is[k] / want[k] - 1.).abs() < 0.18, "{kind} is {is:?} m, not {want:?}") }
+        let n = vehicle::built(&s).tris() as f64;
+        assert!((n / f64::from(s.tris) - 1.).abs() < 0.30, "{kind} has {n} triangles of {} asked for", s.tris);
+        size(&spec(kind, true, 1, vehicle::usual(kind)));
+    }
+}
+
+/// `tris` is a word that works, down and up.
+#[test]
+fn fewer_triangles_are_fewer() {
+    for (kind, ..) in KINDS {
+        let n = |t: u32| vehicle::built(&spec(kind, false, 1, t)).tris();
+        let (few, usual) = (n(30_000), n(vehicle::usual(kind)));
+        assert!(few < 60_000 && few * 10 < usual * 9, "{kind}: {few} of 30000 asked for, {usual} as it comes");
+    }
+}
+
+/// Built twice from nothing it is the same to the bit; another seed wrecks it another way.
+#[test]
+fn the_same_words_give_the_same_vehicle() {
+    for (kind, ..) in KINDS {
+        for wrecked in [false, true] {
+            let one = bits(&spec(kind, wrecked, 4, 40_000));
+            // Three others push it out of what is kept.
+            for i in 5..9 { vehicle::built(&spec("rowboat", true, i, 20_000)); }
+            assert!(one == bits(&spec(kind, wrecked, 4, 40_000)), "{kind} differs from itself");
+        }
+        assert!(bits(&spec(kind, true, 4, 40_000)) != bits(&spec(kind, true, 11, 40_000)), "{kind}: every wreck alike");
+    }
+}
+
+#[test]
+fn the_file_is_the_same_each_time() {
+    let one = || { let e = Engine::default(); let r = e.recipe("t.star", "f = Figure('SK_A')\nf.vehicle('rowboat', tris=12000, texture=256)\n").unwrap(); e.figures(None, &r, &[]).unwrap()[0].glb.clone() };
+    assert!(one() == one());
+}
+
+/// What moves is on a bone at its own hinge, and only that goes along.
+#[test]
+fn doors_wheels_and_steering_turn_about_their_own_hinges() {
+    let f = made("f = Figure('SK_Car')\nf.vehicle('car', tris=30000, texture=False, clips=False)\nc = f.clip('go', 1)\nc.key(0, 'door_front_l', rot=(0, 0, 0))\nc.key(1, 'door_front_l', rot=(0, 0, -60))\nc.key(0, 'hub_front_l', rot=(0, 0, 0))\nc.key(1, 'hub_front_l', rot=(0, 0, 30))\n");
+    for n in ["chassis", "bonnet", "tailgate", "steering", "door_rear_r", "hub_rear_r", "wheel_rear_l", "seat_1_l"] { bone(&f, n); }
+    let c = &f.clips[0];
+    let (a, b) = (globals(&f.joints, &c.frames[0]), globals(&f.joints, c.frames.last().unwrap()));
+    let still = |n: &str| len(sub(a[bone(&f, n)].t, b[bone(&f, n)].t));
+    assert!(still("door_front_l") < 1e-5 && still("wheel_front_l") < 0.02 && still("bonnet") < 1e-6);
+    // The door's own points go with it, out from the body and not into it.
+    let j = bone(&f, "door_front_l") as u16;
+    let on: Vec<usize> = (0..f.mesh.positions.len()).filter(|v| f.skin[*v].iter().any(|h| h.0 == j && h.1 > 0.99)).collect();
+    assert!(on.len() > 300, "{} points are on the door", on.len());
+    let hinge = a[j as usize].t;
+    let back = on.iter().map(|v| f.mesh.positions[*v]).max_by(|p, q| p[1].total_cmp(&q[1])).unwrap();
+    let d = sub(back, hinge);
+    let (s, k) = (-60f32).to_radians().sin_cos();
+    assert!(hinge[0] + d[0] * k - d[1] * s > back[0] + 0.5, "the door opens into the car");
+}
+
+/// All three states have their own look; a wreck has lost some of itself.
+#[test]
+fn a_wreck_is_not_a_dirty_one() {
+    for (kind, ..) in KINDS {
+        let (whole, lost) = (vehicle::built(&spec(kind, false, 1, 60_000)), vehicle::built(&spec(kind, true, 1, 60_000)));
+        assert_eq!(whole.bones.len(), lost.bones.len(), "{kind}: a clip for one fits the other");
+        let moved = whole.parts.iter().filter(|p| lost.parts.iter().find(|q| q.0 == p.0 && q.1 == p.1).is_none_or(|q| q.2.p != p.2.p || q.2.t != p.2.t)).count();
+        assert!(moved * 3 > whole.parts.len(), "{kind}: only {moved} of {} parts are touched", whole.parts.len());
+    }
+    let mats = |state: &str| { let e = Engine::default(); let r = e.recipe("t.star", &format!("f = Figure('SK_A')\nf.vehicle('car', state='{state}', tris=8000)\n")).unwrap(); format!("{:?}", r.figures[0].texture) };
+    let (clean, dirty, wrecked) = (mats("clean"), mats("dirty"), mats("wrecked"));
+    assert!(clean != dirty && dirty != wrecked);
+}
+
+/// Ready clips move only bones there are, and end inside their time.
+#[test]
+fn every_kind_has_clips_that_move_it() {
+    for (kind, ..) in KINDS {
+        let f = made(&format!("f = Figure('SK_A')\nf.vehicle('{kind}', tris=9000, texture=False)\n"));
+        assert!(f.clips.len() >= 2, "{kind} has {} clips", f.clips.len());
+        for c in &f.clips {
+            let moves = (0..f.joints.len()).any(|j| c.frames.iter().any(|p| { let (a, b) = (c.frames[0][j], p[j]); len(sub(a.t, b.t)) > 1e-3 || (0..4).map(|k| a.r[k] * b.r[k]).sum::<f32>().abs() < 0.9999 }));
+            assert!(moves, "{kind}: nothing moves in {}", c.name);
+        }
+    }
+}
+
+#[test]
+fn unknown_words_are_named_with_the_right_ones() {
+    let at = |text: &str| fault(&format!("f = Figure('SK_A')\nf.vehicle({text})\n"));
+    let e = at("'tractor'");
+    for (k, ..) in KINDS { assert!(e.contains(k), "{e}") }
+    assert!(at("'moterbike'").contains("did you mean \"motorbike\""), "{}", at("'moterbike'"));
+    let e = at("'car', state='rusty'");
+    assert!(e.contains("clean, dirty, wrecked"), "{e}");
+    assert!(at("'car', colour='#fff'").contains("color"));
+    assert!(at("'car', tris=10").contains("4000 to 400000"));
+    assert!(at("'car', texture=1000").contains("2048"));
+    assert!(fault("f = Figure('SK_A')\nf.vehicle('car')\nf.vehicle('ship')\n").contains("comes first"));
+    assert!(fault("a = Asset('SM_A')\na.add(forge.vehicle('boot'))\n").contains("rowboat"));
+}
+
+/// Standing still it is an asset like any other, with something simple to run into.
+#[test]
+fn one_can_be_parked() {
+    let (_, a) = Engine::default().build("t.star", "a = Asset('SM_Car')\na.add(forge.vehicle('car', tris=12000, texture=False))\na.done(ao=0, collide='hull')\n", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let b = &a[0].built;
+    assert!(b.finished.mesh.faces() > 5_000);
+    assert!(b.glb.windows(4).any(|w| w == b"UCX_"), "nothing to run into");
+}
+
+#[test]
+fn its_topic_is_told() {
+    let t = relay_art::spec::topic("vehicles").expect("a topic");
+    for (k, ..) in KINDS { assert!(t.contains(k), "the topic does not name {k}") }
+}

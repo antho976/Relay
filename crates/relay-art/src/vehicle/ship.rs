@@ -540,3 +540,13 @@ fn rungs(b: &mut Rig, l: &[(P, P)], from: f64, to: f64, apart: f64) {
     let n = ((to - from) * long / apart / b.coarse.sqrt()) as usize;
     for i in 0..=n { let t = mix(from, to, i as f64 / n as f64); for w in l.windows(2) { b.on("hull", M::Rope).tube(&[lerp(w[0].0, w[0].1, t), lerp(w[1].0, w[1].1, t)], &|_| 0.011, 3) } }
 }
+
+/// Its inside where planks are gone: dark boards behind ribs.
+pub fn liner(b: &mut Rig) {
+    let h = hull();
+    let n = b.sides(30, 1);
+    b.pair(|b| {
+        b.on("hull", M::Cabin).loft(&(0..=n).map(|i| { let t = mix(0.03, 0.985, i as f64 / n as f64); (0..=14).rev().map(|k| h.off(t, 0.02 + 0.96 * k as f64 / 14., -0.44)).collect::<Vec<P>>() }).collect::<Vec<_>>(), false, [false; 2]);
+        for i in 0..40 { h.rib(b.on("hull", M::Deck), 0.05 + 0.92 * i as f64 / 39., [0.05, 0.98], 12, 0.16, 0.20, -0.02) }
+    });
+}

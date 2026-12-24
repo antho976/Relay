@@ -99,7 +99,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b) })
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
-        .with_namespace("forge", star_forge::forges)
+        .with_namespace("forge", |b| { star_forge::forges(b); star_vehicle::parked(b) })
         .build()
 }
 
@@ -120,6 +120,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     let mut recipe = store.recipe.into_inner();
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    vehicle::coat::settle(&mut recipe, &mut stuffs);
     // Rain on a place is on all that is laid there.
     if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {

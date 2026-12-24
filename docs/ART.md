@@ -16,6 +16,7 @@ relay-solid, the drawing the v5 window already uses.
 | Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
+| Vehicles | `star_vehicle.rs`, `vehicle/` | `f.vehicle()`, `forge.vehicle()`: `shell.rs` (surfaces unrolled to metres, panels cut out of them, sweeps), `rig.rs` (parts, bones, points), `gear.rs` (wheels, seats, steering), one file a kind, `wreck.rs`, `coat.rs` (paint, mud, rust), `moves.rs` (clips) |
 | Finishing | `finish.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
@@ -469,6 +470,26 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.
+
+## Vehicles
+
+`f.vehicle(kind, state=, color=)` on a Figure (`src/vehicle/`, `star_vehicle.rs`; `relay-art spec vehicles` is the whole API) makes one whole: car,
+pickup, truck, motorbike, armoured carrier, rowing boat, sailing ship, hovercraft, spaceship. `forge.vehicle(..)` is the same standing still, for an Asset.
+
+- **Bodywork** (`shell.rs`). A body is one smooth surface (a cubic B-spline over a grid of points) unrolled to metres. Doors, bonnet, wings and glass
+  are outlines on it, cut out with a gap of a few millimetres between them and a rim that is rolled in, so a panel line is geometry and catches light.
+  Every point keeps the surface's own way out, not its triangles', so a reflection runs over a gap unbroken.
+- **What moves** (`rig.rs`). Each part that moves is on a bone that stands where it turns, and hangs on nothing else: `wheel_*` rolls on `hub_*`,
+  which steers and springs. Points (`seat_1_l`, `hand_l`, `muzzle`, `waterline`) are sockets for a driver, an effect, a sea.
+- **States** (`coat.rs`, `wreck.rs`). *Clean* has wear on the edges that are touched, down to primer and metal. *Dirty* has mud thrown up from below,
+  dust on what faces up and what rain made of both. *Wrecked* changes the shape: blows push the sheet in and crease it (triangles are split there first),
+  glass is gone but for its shards, tyres are pressed flat, wheels, oars and masts are missing, planks are stove in, sails hang in rags; then soot
+  where it burnt, rust that starts at edges, and paint the sun has bleached. `seed` says where. The bones stay the same, so a clip for one fits the other.
+- **Clips** (`moves.rs`): `drive`, `steer`, and one for all that opens. They are ordinary clips; `f.clip()` adds more, and a game may turn the bones itself.
+- **Paint** is a texture like any other (`f.texture()` after it replaces it), with a clear coat on what shines. Clean paint is `Paint`, any other `OldPaint`,
+  because a coat holds for a material wherever it is used. `texture=False` leaves plain colours, for a quick look.
+- **For a game.** 46,000 to 110,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
+  Sparser versions at a half, a fifth and a sixteenth. Collision is one convex body a bone, as for any figure, or `collide="hull"` for a parked one.
 
 ## Animation
 

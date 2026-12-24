@@ -1,10 +1,22 @@
 //! Vehicles whole (docs/ART.md, "Vehicles"): bodywork, wheels, cabins, hulls and sails, each moving part on a bone of its
 //! own that stands where it turns, in three states: clean, dirty, wrecked.
 
+pub mod armour;
+pub mod bike;
+pub mod boat;
 pub mod car;
+pub mod coat;
 pub mod gear;
+pub mod hover;
+pub mod hull;
+pub mod moves;
 pub mod rig;
 pub mod shell;
+pub mod ship;
+pub mod space;
+pub mod told;
+pub mod truck;
+pub mod wreck;
 
 use crate::recipe::{Shape, Solid};
 use relay_mesh::Mesh;
@@ -12,15 +24,37 @@ use rig::Rig;
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
-/// What there is, how many triangles it usually has, and other words for it.
-pub const KINDS: [(&str, u32, &[&str]); 1] = [
-    ("car", 90_000, &["hatchback"]),
+/// What there is, about how many triangles it has as it is meant, and other words for it.
+pub const KINDS: [(&str, u32, &[&str]); 9] = [
+    ("car", 111_000, &["hatchback"]),
+    ("pickup", 100_000, &["pickup truck"]),
+    ("truck", 129_000, &["lorry"]),
+    ("motorbike", 72_000, &["motorcycle", "bike"]),
+    ("armoured", 118_000, &["armored", "carrier", "apc"]),
+    ("rowboat", 46_000, &["rowing boat"]),
+    ("ship", 171_000, &["sailing ship"]),
+    ("hovercraft", 77_000, &[]),
+    ("spaceship", 138_000, &["starfighter"]),
 ];
-pub const STATES: [&str; 3] = ["clean", "dirty", "wrecked"];
 
-/// What decides the shape of one.
+/// How many it gets when nothing is said: as many as a game's budget for one thing seen close allows.
+pub fn usual(kind: &str) -> u32 { KINDS.iter().find(|k| k.0 == kind).map_or(60_000, |k| k.1).min(110_000) }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State { #[default] Clean, Dirty, Wrecked }
+
+pub const STATES: [(&str, State); 3] = [("clean", State::Clean), ("dirty", State::Dirty), ("wrecked", State::Wrecked)];
+
+/// How it is painted: nothing its shape hangs on.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Painted { pub state: State, pub paint: Option<[f64; 3]>, pub second: Option<[f64; 3]>, /** Its pictures' size; 0 for none. */ pub pixels: u32 }
+
+/// What decides the shape of one, and its look.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Spec { pub kind: String, pub wrecked: bool, pub seed: u64, pub tris: u32 }
+pub struct Spec { pub kind: String, pub wrecked: bool, pub seed: u64, pub tris: u32, #[serde(skip)] pub look: Painted }
+
+impl Spec { fn shape(&self) -> (&str, bool, u64, u32) { (&self.kind, self.wrecked, self.seed, self.tris) } }
 
 /// All of it that is on one bone and of one stuff.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -28,10 +62,19 @@ pub struct Piece { pub of: Spec, pub part: u16 }
 
 fn build(s: &Spec) -> Rig {
     let usual = KINDS.iter().find(|k| k.0 == s.kind).map_or(60_000, |k| k.1);
-    let mut b = Rig::new((usual as f64 / s.tris.max(1) as f64).sqrt());
+    let mut b = Rig::new((usual as f64 / s.tris.max(1) as f64).sqrt().max(0.5));
     match s.kind.as_str() {
+        "pickup" => car::pickup(&mut b),
+        "truck" => truck::lorry(&mut b),
+        "motorbike" => bike::motorbike(&mut b),
+        "armoured" => armour::carrier(&mut b),
+        "rowboat" => boat::rowing(&mut b),
+        "ship" => ship::sailing(&mut b),
+        "hovercraft" => hover::hovercraft(&mut b),
+        "spaceship" => space::spaceship(&mut b),
         _ => car::hatchback(&mut b),
     }
+    if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) }
     b
 }
 
@@ -41,7 +84,7 @@ pub fn built(s: &Spec) -> Arc<Rig> {
     let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
     let mut k = kept();
     // Held while it is made: every part of it is asked for at once.
-    if let Some(i) = k.iter().position(|x| x.0 == *s) { let x = k.remove(i); k.push(x.clone()); return x.1 }
+    if let Some(i) = k.iter().position(|x| x.0.shape() == s.shape()) { let x = k.remove(i); k.push(x.clone()); return x.1 }
     let made = Arc::new(build(s));
     if k.len() >= 3 { k.remove(0); }
     k.push((s.clone(), made.clone()));

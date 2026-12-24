@@ -379,6 +379,7 @@ pub fn hatchback(b: &mut Rig) {
     // ---- under it, in it, and what it rolls on
     cabin(b, &Room { front: -0.92, wide: 0.70, floor: 0.27, dash: 0.905, seats: vec![(0.36, -0.02, true), (0.36, 0.84, false)], bench: true, back: 1.55, drive: 0.36 });
     under(b, 0.21, &[-2.0, 2.0], 0.62);
+    motor(b, [-1.93, -1.02], [0.36, 0.76], 0.52);
     let w = Wheel { r: HATCH_R, wide: 0.215, rim: 0.225, tread: Tread::Road, kind: Rim::Alloy, disc: 0.152 };
     axles(b, &w, 0.775, [yf, yr]);
 }
@@ -446,6 +447,39 @@ pub fn under(b: &mut Rig, z: f64, y: &[f64; 2], w: f64) {
     s.block(&Frame::HERE, [-0.24, y[0] + 0.45, z - 0.045], [0.24, y[0] + 0.90, z + 0.05], 0.04);
     s.tube(&curve(&[[0.12, y[0] + 0.8, z - 0.03], [0.08, -0.4, z - 0.045], [0.10, 0.6, z - 0.045], [0.30, y[1] - 0.9, z - 0.03], [0.50, y[1] - 0.3, z + 0.03]], 5), &|_| 0.028, 8);
     s.block(&Frame::HERE, [0.02, 0.1, z - 0.085], [0.20, 0.62, z - 0.01], 0.03);
+}
+
+/// What is under the bonnet: an engine with its belts and pipes, a radiator, a battery, bottles. `y` from the radiator to the wall.
+pub fn motor(b: &mut Rig, y: [f64; 2], z: [f64; 2], w: f64) {
+    let c = "chassis";
+    let (m, tall) = ((y[0] + y[1]) / 2. + 0.04, z[1] - z[0]);
+    let deep = (y[1] - y[0]) * 0.30;
+    let s = b.on(c, M::Trim);
+    s.block(&Frame::HERE, [-w * 0.72, y[0], z[0]], [w * 0.72, y[0] + 0.06, z[1] - 0.03], 0.01);
+    s.block(&Frame::HERE, [-w, y[1], z[0] - 0.05], [w, y[1] + 0.03, z[1] - 0.02], 0.01);
+    for x in [-0.22, 0.22] { s.hoop(&Frame::along([x, y[0] + 0.075, z[0] + tall * 0.48], [0., 1., 0.], [1., 0., 0.]), &[[0.165, 0.], [0.165, 0.03], [0.150, 0.03], [0.150, 0.]], 24); for i in 0..5 { let a = std::f64::consts::TAU * i as f64 / 5.; s.block(&Frame { o: [x, y[0] + 0.09, z[0] + tall * 0.48], x: [a.cos(), 0., a.sin()], y: [-a.sin(), 0., a.cos()], z: [0., -1., 0.] }.turn(0, 24.), [0.02, -0.03, -0.004], [0.15, 0.03, 0.004], 0.002) } }
+    let s = b.on(c, M::Steel);
+    s.block(&Frame::HERE, [-0.30, m - deep, z[0] - 0.10], [0.24, m + deep, z[0] + tall * 0.62], 0.03);
+    s.block(&Frame::HERE, [0.24, m - deep * 0.7, z[0] - 0.12], [0.44, m + deep * 0.8, z[0] + tall * 0.25], 0.04);
+    for x in [-0.22, -0.08, 0.06, 0.18] { s.tube(&curve(&[[x, m - deep, z[0] + tall * 0.45], [x, m - deep - 0.09, z[0] + tall * 0.42], [x * 0.5, m - deep - 0.13, z[0] + tall * 0.10]], 4), &|_| 0.022, 8) }
+    let s = b.on(c, M::Metal);
+    s.block(&Frame::HERE, [-0.28, m - deep * 0.55, z[0] + tall * 0.61], [0.22, m + deep * 0.55, z[0] + tall * 0.80], 0.03);
+    for i in 0..4 { let x = -0.20 + 0.115 * i as f64; s.stud([x, m, z[0] + tall * 0.80], [0., 0., 1.], 0.020, 10); s.tube(&curve(&[[x, m + deep * 0.5, z[0] + tall * 0.55], [x, m + deep * 0.5 + 0.08, z[0] + tall * 0.66], [x, m + deep + 0.08, z[0] + tall * 0.60]], 4), &|_| 0.024, 8) }
+    s.block(&Frame::HERE, [-0.27, m + deep + 0.05, z[0] + tall * 0.50], [0.20, m + deep + 0.13, z[0] + tall * 0.70], 0.025);
+    // Belts at its side, hoses, wires, a filter box, a battery.
+    let s = b.on(c, M::Rubber);
+    for (dy, dz, r) in [(0., 0.02, 0.075), (-deep * 0.6, tall * 0.36, 0.045), (deep * 0.55, tall * 0.34, 0.05)] { s.turned(&Frame::axle([-0.36, m + dy, z[0] + dz]), &[[r, 0.], [r, 0.035], [r * 0.4, 0.036]], 16) }
+    s.tube(&curve(&[[0.20, y[0] + 0.06, z[0] + tall * 0.82], [0.22, y[0] + 0.20, z[0] + tall * 0.84], [0.10, m - deep, z[0] + tall * 0.66]], 6), &|_| 0.022, 9);
+    s.tube(&curve(&[[-0.24, y[0] + 0.06, z[0] + tall * 0.2], [-0.30, y[0] + 0.18, z[0] + tall * 0.16], [-0.20, m - deep, z[0] + tall * 0.25]], 6), &|_| 0.022, 9);
+    for i in 0..4 { let x = -0.20 + 0.115 * i as f64; s.tube(&curve(&[[x, m, z[0] + tall * 0.82], [x + 0.02, m + 0.06, z[0] + tall * 0.88], [0.26, m + 0.05 + 0.02 * i as f64, z[0] + tall * 0.74], [0.34, m + 0.02, z[0] + tall * 0.55]], 4), &|_| 0.006, 5) }
+    let s = b.on(c, M::Cabin);
+    s.block(&Frame::HERE, [w * 0.52, m - 0.02, z[0] + tall * 0.2], [w * 0.93, m + 0.27, z[0] + tall * 0.78], 0.03);
+    s.tube(&curve(&[[w * 0.55, m + 0.20, z[0] + tall * 0.62], [0.22, m + deep + 0.14, z[0] + tall * 0.74], [0.0, m + deep + 0.10, z[0] + tall * 0.64]], 6), &|_| 0.038, 10);
+    s.block(&Frame::HERE, [-w * 0.93, m + 0.06, z[0] + tall * 0.15], [-w * 0.62, m + 0.26, z[0] + tall * 0.66], 0.012);
+    s.block(&Frame::HERE, [-w * 0.92, m - 0.24, z[0] + tall * 0.2], [-w * 0.66, m - 0.02, z[0] + tall * 0.6], 0.03);
+    for x in [w * 0.70, w * 0.86] { b.on(c, M::Metal).stud([-x, m + 0.10, z[0] + tall * 0.66], [0., 0., 1.], 0.013, 10) }
+    b.on(c, M::Red).turned(&Frame::at([-w * 0.79, m - 0.13, z[0] + tall * 0.60]), &[[0.03, 0.], [0.03, 0.02], [0.02, 0.026], [0., 0.026]], 12);
+    b.on(c, M::Amber).turned(&Frame::at([-0.12, m, z[0] + tall * 0.80]), &[[0.028, 0.], [0.028, 0.02], [0.018, 0.026], [0., 0.026]], 12);
 }
 
 /// Four wheels with what they hang on: a hub that steers in front, an arm, a spring.
@@ -659,6 +693,7 @@ pub fn pickup(b: &mut Rig) {
     // ---- in it, under it
     cabin(b, &Room { front: -1.03, wide: 0.76, floor: 0.50, dash: 1.115, seats: vec![(0.40, -0.10, true), (0.40, 0.66, false)], bench: true, back: 1.05, drive: 0.40 });
     under(b, 0.40, &[-2.4, 2.55], 0.60);
+    motor(b, [-2.34, -1.16], [0.56, 1.06], 0.55);
     let w = Wheel { r: TALL_R, wide: 0.265, rim: 0.222, tread: Tread::Rough, kind: Rim::Steel, disc: 0.160 };
     axles(b, &w, 0.800, [yf, yr]);
     b.on(c, M::Steel).rod([-0.75, yr, TALL_R], [0.75, yr, TALL_R], 0.045, 14);
