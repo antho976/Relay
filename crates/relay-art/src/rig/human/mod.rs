@@ -371,7 +371,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     skin.even(bare, &size, 9, &stay);
     // Head and body part along edges.
     if headed && !caged { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
-    skin.unfold(bare, 0.0006 * s, &|a, b| headed && a[0] < 0.13 * s && b[0] < 0.13 * s && at_neck(a).abs() < 1e-4 && at_neck(b).abs() < 1e-4);
+    // A head from the cage has every point of its rim, so none of them goes, not even into the next one.
+    skin.unfold(bare, 0.0006 * s, &|a, b| if caged { a == b && stay.contains(&a.map(f32::to_bits)) } else { headed && a[0] < 0.13 * s && b[0] < 0.13 * s && at_neck(a).abs() < 1e-4 && at_neck(b).abs() < 1e-4 });
     skin.compact();
     // The sole lies on the floor.
     skin.at.iter_mut().for_each(|p| if p[2] < 0.0015 * s { p[2] = p[2].max(0.) });
