@@ -106,7 +106,7 @@ fn socket(o: &mut Make, a: &Arm, h: &Haft, z: f32, high: f32, neck: f32) {
 
 fn pole<'a>(a: &'a Arm, low: f32, high: f32, head: f32) -> Haft<'a> {
     let (long, thick) = (a.n("long"), a.n("thick"));
-    let reach = (long * 0.30).min(0.62);
+    let reach = (long * 0.30).min(0.48);
     let hold = if a.w("wrap") == "none" { vec![] } else if long < 1.5 { vec![[-0.06, 0.09]] } else { vec![[-reach - 0.10, -reach + 0.10], [-0.10, 0.12]] };
     Haft { hold, head, ..Haft::new(a, low, high, thick) }
 }
@@ -137,6 +137,10 @@ fn spear(a: &Arm, o: &mut Make) {
             let w = wide - 0.012;
             let l: Vec<V3> = (0..=16).map(|i| { let x = i as f32 / 8. - 1.; let k = x.abs(); [w * x.signum() * (1. - (1. - k).powf(1.4)), 0., z0 + 0.004 + bar * 2.4 * k.powi(3)] }).collect();
             m.sweep(&l, [0., 1., 0.], &|k| { let x = (k * 2. - 1.).abs(); super::body::boxed(mix(0.0085, 0.0062, x), mix(0.0115, 0.0070, x), 0.0022) }, Kind::Angle, true);
+            // Where the bar turns up into a tine, a forged knuckle; under the middle one, a shoulder.
+            for (x, z, q) in [(-w, z0 + bar * 2.4 - 0.004, 0.0112f32), (w, z0 + bar * 2.4 - 0.004, 0.0112), (0., z0 + 0.0125, 0.0100)] {
+                m.turned([x, 0., z], [0., 0., 1.], [1., 0., 0.], &[[0.0040, -0.0135], [q * 0.84, -0.0110], [q, -0.0060], [q, 0.0020], [q * 0.80, 0.0050], [q * 0.74, 0.0085], [0.0040, 0.0120]], a.many(18, 8), 1., Kind::Angle);
+            }
             for (x, from, end, r) in [(0f32, z0, tip, 0.0165f32), (-w, z0 + bar * 2.0, tip - blade * 0.12, 0.0135), (w, z0 + bar * 2.0, tip - blade * 0.12, 0.0135)] {
                 let l = end - from;
                 let head = (l * 0.34).min(0.095);
@@ -172,7 +176,7 @@ fn spear(a: &Arm, o: &mut Make) {
             if fine == 2 { tassel(o, s, a, foot - 0.185, 0.15); band(o.of("Brass"), s, foot - 0.165, a, 2) }
         });
     }
-    o.hands((long >= 1.5).then_some(-(long * 0.30).min(0.62)));
+    o.hands((long >= 1.5).then_some(-(long * 0.30).min(0.48)));
     o.point("tip", super::ROOT, [0., 0., tip], [0.; 3]);
 }
 
@@ -291,6 +295,6 @@ fn halberd(a: &Arm, o: &mut Make) {
         if fine > 0 { band(o.of("Brass"), s, foot - down - 0.012, a, fine) }
         if fine == 2 { tassel(o, s, a, foot - down - 0.032, 0.17) }
     });
-    o.hands(Some(-(long * 0.30).min(0.62)));
+    o.hands(Some(-(long * 0.30).min(0.48)));
     o.point("tip", super::ROOT, [0., 0., tip], [0.; 3]);
 }

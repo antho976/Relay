@@ -166,6 +166,7 @@ fn in_hand(calls: &[(&str, usize)]) {
         assert_eq!(f.holds.len(), *hands, "{call}");
         for h in &f.holds {
             let on = h.on.as_ref().unwrap_or_else(|| panic!("{call}: a hand holds nothing"));
+            assert!(on.name.starts_with("grip_"), "{call}: it holds {}", on.name);
             for (i, d) in on.grip.off.iter().enumerate().take(4) { if let Some([off, deep]) = d { assert!(*off < 0.004 && *deep < 0.005, "{call}: digit {i} is {off} off, {deep} in") } }
         }
     }
@@ -176,6 +177,27 @@ fn a_man_holds_what_is_for_one_hand() { in_hand(&[("axe('bearded')", 1), ("mace(
 
 #[test]
 fn a_man_holds_what_is_for_two() { in_hand(&[("hammer('maul')", 2), ("spear()", 2), ("halberd()", 2), ("crossbow('hunting')", 2), ("staff('orb')", 2)]) }
+
+/// A gauntlet's plates hang on the hand too, and are not what it closes on.
+#[test]
+fn an_armoured_hand_closes_on_the_weapon() {
+    let f = figure("f.human(tris=9000)\nf.armor('full', 'Steel')\nforge.hold(f, forge.dagger('kris'))");
+    assert_eq!(f.holds[0].on.as_ref().unwrap().name, "grip_r");
+}
+
+/// The strong hand is behind the other, or a man's arms would cross; and it is the origin.
+#[test]
+fn the_other_hand_goes_ahead() {
+    let mut two = 0;
+    for t in TABLES.iter().filter(|t| t.weapon != "crossbow") {
+        for s in t.sorts {
+            let m = arm(t.weapon, s.name).unwrap().light();
+            let at = |n: &str| m.points.iter().find(|p| p.name == n).map(|p| p.at);
+            if let (Some(r), Some(l)) = (at("grip_r"), at("grip_l")) { two += 1; assert!(r == [0.; 3] && l[2] > 0.1, "{} {}: {r:?} {l:?}", t.weapon, s.name) }
+        }
+    }
+    assert!(two > 15, "{two}");
+}
 
 #[test]
 fn a_hold_that_cannot_be_is_said() {
