@@ -7,7 +7,7 @@ f.texture(tex.body(f, coat="crow"))
 f.done()
 f.clip("Flap", loop=True).fly("flap")
 
-f.beast("bird", height=.36, bulk=1, neck=1, head=1, beak=1, hook=.25, wings=1, tail=1, tris=26000, seed=1)
+f.beast("bird", height=.36, bulk=1, neck=1, head=1, beak=1, hook=.25, wings=1, tail=1, tris=32000, seed=1)
   hook 1 is an eagle's. Made with its wings spread; every clip on its feet shuts them. coat= crow eagle gull robin parrot.
   .fly("flap" | "glide" | "hover") loop=True   .fly("take_off" | "land") once   .walk(.25)   .turn(90)   .idle()   .strike("bite")
 f.beast("fish", length=.5, bulk=1, head=1, fins=1, tail=1, feelers=1, tris=14000, seed=1)       coat= carp koi trout reef deep

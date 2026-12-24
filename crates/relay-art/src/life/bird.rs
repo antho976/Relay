@@ -143,21 +143,21 @@ pub fn make(r: &LifeRecipe, names: Vec<String>) -> Result<Human, String> {
     let p = Plan::new(r);
     let mut b = Body::new(names);
     let budget = r.tris as f32;
-    let fine = (budget / 26_000.).sqrt().clamp(0.6, 1.8);
+    let fine = (budget / 32_000.).sqrt().clamp(0.6, 1.8);
     let some = |n: f32, least: usize| ((n * fine).round() as usize).max(least);
-    let (skin, up, f) = trunk(&p, &mut b, 0.13 * budget);
+    let (skin, f) = trunk(&p, &mut b, 0.13 * budget);
     wing(r, &p, &mut b, &some);
     tail(r, &p, &mut b, &some);
     beak(&p, &mut b, &some);
     legs(&p, &mut b, &some);
     // The rest are the small feathers of its body.
     let left = (budget - b.tris() as f32).max(0.12 * budget);
-    plumage(r, &p, &mut b, &skin, &up, &f, left);
+    plumage(r, &p, &mut b, &skin, &f, left);
     Ok(b.done(r.size as f32))
 }
 
 /// The body, neck and head, the feathered thighs, and the arm of each wing.
-fn trunk(p: &Plan, b: &mut Body, tris: f32) -> (Skin, Vec<V3>, Field) {
+fn trunk(p: &Plan, b: &mut Body, tris: f32) -> (Skin, Field) {
     let mut m = pieces();
     path(&mut m, &p.trunk(), [0.02, 0.05], 0.03, false);
     let hd = |q: V3| p.on_head(q);
@@ -183,8 +183,17 @@ fn trunk(p: &Plan, b: &mut Body, tris: f32) -> (Skin, Vec<V3>, Field) {
     let (s, up, f) = skin(m, [0., -0.1, 0.72], 0.0072, tris, &size);
     let held = s.at.iter().map(|q| hold(p, b, *q)).collect();
     let told = s.at.iter().zip(&up).map(|(q, n)| place(p, *q, *n, 0.5, if q[0].abs() > 0.150 && q[2] > 0.62 { kind::ARM } else { kind::SKIN })).collect();
-    b.put(s.clone(), "Plumage", false, held, told, Some(up.clone()));
-    (s, up, f)
+    // Where feathers cover it the skin lies a little under them, so that none of it comes through as it bends.
+    let mut bare = s.clone();
+    bare.at.iter_mut().zip(&up).for_each(|(q, n)| {
+        let a = [q[0].abs(), q[1], q[2]];
+        let clear = ease((a[2] - 0.27) / 0.03) * ease((len(sub(a, p.on_head(EYE))) - 0.030 * k) / 0.02) * ease((len(sub(a, p.on_head([0., -0.385, 0.888]))) - 0.036 * k) / 0.02);
+        let wing = ease((a[0] - 0.145) / 0.03) * ease((a[2] - 0.60) / 0.03);
+        *q = sub(*q, mul(*n, 0.0060 * clear * (1. - wing)));
+        if q[0].abs() < 1e-6 { q[0] = 0. }
+    });
+    b.put(bare, "Plumage", false, held, told, Some(up));
+    (s, f)
 }
 
 const EYE: V3 = [0.0560, -0.350, 0.9040];
@@ -310,7 +319,8 @@ fn wing(r: &LifeRecipe, p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usi
                 let long = (0.085 - 0.020 * u) * (0.75 + 0.45 * v) * k;
                 let held = if u < 0.33 { vec![(b.id("tertial_01_l"), 1.)] } else if u < 0.74 { fan(b, "secondary", (1. - (u - 0.33) / 0.41) * 8., 4., 3) } else { fan(b, "primary", (1. - (u - 0.74) / 0.26) * 9., 3., 4) };
                 n += 1;
-                let (at, tris, told, up) = small(p.out(at), to, over, long, long * 0.42, 0.010 * k, [chance(r.seed, 7000 + n), u, if under { kind::UNDER } else { kind::LEAST }]);
+                let (at, tris, mut told, up) = small(p.out(at), to, over, long, long * 0.42, 0.010 * k, [chance(r.seed, 7000 + n), u, if under { kind::UNDER } else { kind::LEAST }]);
+                told.iter_mut().for_each(|t| t[1] = t[1].abs());
                 let held = vec![held; 9];
                 b.put(Skin { at: at.to_vec(), tris: tris.to_vec() }, "Feather", true, held, told.to_vec(), Some(up.to_vec()));
             }
@@ -468,7 +478,7 @@ fn lies(p: &Plan, q: V3) -> V3 {
 }
 
 /// The small feathers all over it.
-fn plumage(r: &LifeRecipe, p: &Plan, b: &mut Body, skin: &Skin, up: &[V3], f: &Field, tris: f32) {
+fn plumage(r: &LifeRecipe, p: &Plan, b: &mut Body, skin: &Skin, f: &Field, tris: f32) {
     let eye = p.on_head(EYE);
     let root = p.on_head([0., -0.385, 0.888]);
     // How long one is at a place: tiny on the face, long on the breast and between the shoulders.
@@ -481,7 +491,7 @@ fn plumage(r: &LifeRecipe, p: &Plan, b: &mut Body, skin: &Skin, up: &[V3], f: &F
         let face = ease((0.10 * p.head - len(sub(a, eye))) / 0.09);
         let leg = ease((0.50 - a[2]) / 0.12);
         let top = ease((q[2] - 0.60) / 0.08) * ease((0.10 - q[1]) / 0.1) * (1. - head);
-        (0.074 + 0.022 * top) * (1. - 0.58 * head) * (1. - 0.30 * face) * (1. - 0.45 * leg)
+        (0.074 + 0.022 * top) * (1. - 0.64 * head) * (1. - 0.30 * face) * (1. - 0.45 * leg)
     };
     let half: Vec<[u32; 3]> = skin.tris[..skin.tris.len() / 2].to_vec();
     // So many as are left: they stand closer or further apart for it.
@@ -490,13 +500,16 @@ fn plumage(r: &LifeRecipe, p: &Plan, b: &mut Body, skin: &Skin, up: &[V3], f: &F
     let gap = (area / want * 0.74).sqrt().clamp(0.20, 0.52);
     let spots = strewn(&skin.at, &half, &|q| long(q) * gap, r.seed);
     let (mut s, mut told, mut out, mut held) = (Skin::default(), Vec::new(), Vec::new(), Vec::new());
-    let _ = up;
     for (i, (q, _)) in spots.into_iter().enumerate() {
         let n = unit(f.slope(q, 0.004));
-        let l = long(q) * (0.92 + 0.22 * chance(r.seed, 20_000 + i as u32));
+        let mut l = long(q) * (0.92 + 0.22 * chance(r.seed, 20_000 + i as u32));
+        let d = lies(p, q);
+        // In a hollow, as where a thigh leaves the flank, a long one would stand off or buckle: shorter ones lie there.
+        let hollow = |l: f32| { let on = f.onto(add(q, mul(d, l)), 0.003, 0.03); -dot(sub(unit(f.slope(on, 0.004)), n), d) };
+        if hollow(l) > 0.18 { l *= 0.60 }
+        if hollow(l) > 0.40 { continue }
         // Wider where they stand far apart, so that nothing shows between them.
         let wide = l * (0.40f32).max(0.98 * gap);
-        let d = lies(p, q);
         let sway = 0.16 * (chance(r.seed, 30_000 + i as u32) - 0.5);
         let d = add(d, mul(cross(n, d), sway));
         let on = place(p, q, n, chance(r.seed, 40_000 + i as u32), kind::BODY);
@@ -507,13 +520,15 @@ fn plumage(r: &LifeRecipe, p: &Plan, b: &mut Body, skin: &Skin, up: &[V3], f: &F
             let on = f.onto(*v, 0.003, 0.03);
             *v = add(on, mul(unit(f.slope(on, 0.004)), lift));
         }
-        t.iter_mut().for_each(|t| { let along = t[0]; *t = [on[0], t[1], on[2], on[3], on[4], kind::BODY]; t[1] = along });
+        // How far from the eye one is says something on the head alone; elsewhere its place holds a number of its own.
+        let last = if on[0] > 0.74 { on[4] } else { on[3] };
+        t.iter_mut().for_each(|t| *t = [on[0], t[0], on[2], 0.5 + 0.5 * t[1], last, kind::BODY]);
         let first = s.at.len() as u32;
+        held.extend(at.iter().map(|v| hold(p, b, *v)));
         s.at.extend(at);
         s.tris.extend(tris.map(|t| t.map(|v| v + first)));
         told.extend(t);
         out.extend(u);
-        held.extend(vec![hold(p, b, q); 9]);
     }
     b.put(s, "Plumage", true, held, told, Some(out));
 }

@@ -266,7 +266,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   `star_life.rs`) come from the same call with sliders of their own: `art_spec("life")`. Each point of them is told six numbers as it is made
   (`flesh::Told`: how far along and round its part it is, which way up, a number of its own, what it is of), kept in the layers a face has, and
   `life/paint.rs` paints by those, so a barb stays on its feather and a scale on its row (`tex/shingle.rs`) at any size.
-  - `bird.rs` has ten primaries, nine secondaries and four tertials a wing, each a closed sheet with an under side (`feather.rs`), two rows of
+  - `bird.rs` has ten primaries, nine secondaries and four tertials a wing, each a sheet with an under side of its own (`feather.rs`), two rows of
     coverts over and under, and small feathers strewn on the skin and bent over it. It is made with its wings spread. `flight.rs` shuts them as a
     fan does and lays them on its flank for whatever it does on its feet, which is a beast's walk on two legs with a bird's head that stays
     behind and is thrown ahead. `fly()` there also beats the wings of any body with `wing_01_l` and `wing_02_l` and no legs.

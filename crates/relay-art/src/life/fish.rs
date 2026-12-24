@@ -43,7 +43,7 @@ const EYE: V3 = [0.0440, -0.382, 0.020];
 impl Plan {
     pub fn new(r: &LifeRecipe) -> Plan {
         let bulk = r.get("bulk");
-        Plan { feelers: r.get("feelers"), bulk, head: r.get("head"), fins: r.get("fins"), tail: r.get("tail"), mid: 0.085 + 0.118 * bulk }
+        Plan { feelers: r.get("feelers"), bulk, head: r.get("head"), fins: r.get("fins"), tail: r.get("tail"), mid: (0.085 + 0.118 * bulk + 0.085 * (r.get("fins") - 1.).max(0.)).max(0.045 + 0.157 * r.get("tail")) }
     }
 
     /// Along the middle: where, half as wide, how far to the back and to the belly.
@@ -238,6 +238,11 @@ impl Web<'_> {
                 }
             }
         }
+        // Its edge, from one side round to the other.
+        let (w, far) = (cols as u32, self.rows as u32);
+        let other = (far + 1) * w;
+        let round = (0..w - 1).map(|c| [c, c + 1]).chain((0..far).map(|r| [r * w + w - 1, (r + 1) * w + w - 1])).chain((0..w - 1).map(|c| [far * w + c + 1, far * w + c])).chain((0..far).map(|r| [(r + 1) * w, r * w]));
+        for [a, b] in round { s.tris.extend([[b, a, a + other], [b, a + other, b + other]]) }
         // Whichever way round its rays were given, its sides face out.
         let room: f32 = s.tris.iter().map(|t| { let [a, b, c] = t.map(|v| s.at[v as usize]); dot(a, cross(b, c)) }).sum();
         if room < 0. { s.tris.iter_mut().for_each(|t| t.swap(1, 2)) }

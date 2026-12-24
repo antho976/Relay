@@ -37,7 +37,7 @@ pub struct Kind {
 
 /// Shares of the kind's usual, but `legs` of a spider, which are counted.
 pub const KINDS: [Kind; 4] = [
-    Kind { name: "bird", size: ("height", 0.03, 20., 0.36), words: &[("bulk", 0.7, 1.4, 1.), ("neck", 0.7, 1.6, 1.), ("head", 0.75, 1.4, 1.), ("beak", 0.4, 1.8, 1.), ("hook", 0., 1., 0.25), ("wings", 0.6, 1.5, 1.), ("tail", 0.4, 1.8, 1.)], tris: 26_000, least: 9000, coats: &["crow", "eagle", "gull", "robin", "parrot"] },
+    Kind { name: "bird", size: ("height", 0.03, 20., 0.36), words: &[("bulk", 0.7, 1.4, 1.), ("neck", 0.7, 1.6, 1.), ("head", 0.75, 1.4, 1.), ("beak", 0.4, 1.8, 1.), ("hook", 0., 1., 0.25), ("wings", 0.6, 1.5, 1.), ("tail", 0.4, 1.8, 1.)], tris: 32_000, least: 9000, coats: &["crow", "eagle", "gull", "robin", "parrot"] },
     Kind { name: "fish", size: ("length", 0.02, 30., 0.5), words: &[("bulk", 0.6, 1.5, 1.), ("head", 0.8, 1.25, 1.), ("fins", 0.5, 2., 1.), ("tail", 0.6, 1.8, 1.), ("feelers", 0., 2., 1.)], tris: 14_000, least: 5000, coats: &["carp", "koi", "trout", "reef", "deep"] },
     Kind { name: "spider", size: ("height", 0.005, 20., 0.6), words: &[("legs", 6., 8., 8.), ("bulk", 0.6, 1.5, 1.), ("spread", 0.75, 1.25, 1.), ("thick", 0.6, 1.6, 1.), ("fangs", 0.5, 1.8, 1.), ("hair", 0., 1.5, 1.)], tris: 26_000, least: 9000, coats: &["brown", "black", "tarantula", "widow", "pale"] },
     Kind { name: "skeleton", size: ("height", 0.3, 12., 1.75), words: &[("legs", 0.8, 1.2, 1.), ("arms", 0.8, 1.3, 1.), ("shoulders", 0.8, 1.3, 1.), ("hips", 0.8, 1.2, 1.), ("thick", 0.8, 1.4, 1.)], tris: 42_000, least: 16_000, coats: &["old", "clean", "mossy", "burnt"] },

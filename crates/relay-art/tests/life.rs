@@ -33,7 +33,9 @@ fn open_edges(f: &Figure) -> usize {
     let mut ids = std::collections::HashMap::new();
     let of: Vec<u32> = f.mesh.positions.iter().map(|p| { let n = ids.len() as u32; *ids.entry(p.map(f32::to_bits)).or_insert(n) }).collect();
     let mut edges = std::collections::HashMap::<(u32, u32), i32>::new();
-    for t in f.mesh.tris() { for k in 0..3 { let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]); *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 } } }
+    // Hairs and small feathers stand open in what they grow from.
+    let grown = |m: u32| ["Hair", "Plumage", "Feather"].contains(&f.mats[m as usize].as_str());
+    for t in f.mesh.tris().zip(f.mesh.u32s("mat").unwrap()).filter(|t| !grown(*t.1)).map(|t| t.0) { for k in 0..3 { let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]); *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 } } }
     edges.values().filter(|n| **n != 0).count()
 }
 
@@ -47,8 +49,7 @@ fn every_kind_is_whole() {
         assert!((0.6..1.45).contains(&n), "{}: {} triangles of {}", k.name, f.mesh.faces(), k.tris);
         assert!((lo[0] + hi[0]).abs() < 0.03 * k.size.3 as f32, "{}: {lo:?} {hi:?}", k.name);
         if k.name != "fish" { assert!(lo[2].abs() < 0.02 * k.size.3 as f32, "{}: {lo:?}", k.name) }
-        // Small feathers are open shells that lie on it; all else is closed.
-        if k.name != "bird" { assert_eq!(open_edges(&f), 0, "{}", k.name) }
+        assert_eq!(open_edges(&f), 0, "{}", k.name);
     }
 }
 
@@ -115,7 +116,7 @@ fn a_spider_walks_on_feet_that_stay() {
 /// Every move a person has, on bare bones.
 #[test]
 fn a_skeleton_does_what_a_person_does() {
-    let mut text = String::from("f = Figure('SK_A')\nf.beast('skeleton', tris=12000)\n");
+    let mut text = String::from("f = Figure('SK_A')\nf.beast('skeleton', tris=16000)\n");
     let mut n = 0;
     let mut say = |s: String| { n += 1; text += &format!("f.clip('C{n}'{s}\n") };
     for s in STRIKES { say(format!(").strike('{s}')")) }
@@ -127,7 +128,7 @@ fn a_skeleton_does_what_a_person_does() {
     say(", loop=True).walk(1.4)".into());
     say(", loop=True).walk(3.8)".into());
     say(", loop=True).walk(6.5)".into());
-    let person = |t: &str| t.replace("f.beast('skeleton', tris=12000)", "f.human()");
+    let person = |t: &str| t.replace("f.beast('skeleton', tris=16000)", "f.human()");
     let (bones, flesh) = (made(&text).remove(0), made(&person(&text)).remove(0));
     // Nothing is wrong that is not wrong of a person in the same clip. Bare bones weigh elsewhere than flesh does.
     let of = |f: &Figure| -> Vec<String> { check(f).iter().filter(|x| x.check != "balance").map(|x| format!("{x:?}")).collect() };
@@ -140,7 +141,7 @@ fn a_skeleton_does_what_a_person_does() {
 /// A body of one's own with wings and no legs beats them; one on eight legs walks with none of them named.
 #[test]
 fn bodies_of_ones_own_fly_and_crawl() {
-    let f = right("wings", "f = Figure('SK_W')\nf.bone('root')\nf.bone('body', 'root', at=(0, 0, 1))\nfor s, k in (('l', 1), ('r', -1)):\n    f.bone('wing_01_' + s, 'body', at=(k * .06, 0, 1.03))\n    f.bone('wing_02_' + s, 'wing_01_' + s, at=(k * .3, 0, 1.03))\nf.egg('body', (.07, .15, .07))\nf.cap('wing_01_l', 'wing_01_l+.24,0,0', .03, .025, both=True)\nf.cap('wing_02_l', 'wing_02_l+.25,0,0', .025, .01, both=True)\nf.grow(.012, tris=3000)\nf.done()\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Glide', loop=True).fly('glide')\n");
+    let f = right("wings", "f = Figure('SK_W')\nf.bone('root')\nf.bone('body', 'root', at=(0, 0, .07))\nfor s, k in (('l', 1), ('r', -1)):\n    f.bone('wing_01_' + s, 'body', at=(k * .06, 0, .1))\n    f.bone('wing_02_' + s, 'wing_01_' + s, at=(k * .3, 0, .1))\nf.egg('body', (.07, .15, .07))\nf.cap('wing_01_l', 'wing_01_l+.24,0,0', .03, .025, both=True)\nf.cap('wing_02_l', 'wing_02_l+.25,0,0', .025, .01, both=True)\nf.grow(.012, tris=3000)\nf.done()\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Glide', loop=True).fly('glide')\n");
     let z: Vec<f32> = f.clip("Flap").unwrap().frames.iter().map(|p| at(&f, p, "wing_02_l")[2] - at(&f, p, "body")[2]).collect();
     assert!(z.iter().fold(f32::MIN, |a, x| a.max(*x)) - z.iter().fold(f32::MAX, |a, x| a.min(*x)) > 0.1, "{z:?}");
     let s = right("crawler", "f = Figure('SK_S')\nf.bone('root')\nf.bone('body', 'root', at=(0, 0, .3))\nfor i in range(4):\n    y = (i - 1.5) * .12\n    for s, k in (('l', 1), ('r', -1)):\n        n = '_%d_%s' % (i, s)\n        f.bone('hip' + n, 'body', at=(k * .1, y, .3))\n        f.bone('knee' + n, 'hip' + n, at=(k * .3, y * 1.6, .45))\n        f.bone('tip' + n, 'knee' + n, at=(k * .5, y * 2.2, .02))\nf.egg('body', (.13, .25, .08))\nfor i in range(4):\n    f.cap('hip_%d_l' % i, 'knee_%d_l' % i, .025, .02, both=True)\n    f.cap('knee_%d_l' % i, 'tip_%d_l' % i, .02, .012, both=True)\nf.grow(.015, tris=4000)\nf.done()\nf.clip('Walk', loop=True).walk(.4)\n");

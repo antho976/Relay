@@ -185,7 +185,11 @@ fn bird(r: &LifeRecipe, k: &Looks) -> Coats {
     let rough = k.rough.unwrap_or(match word { "crow" => 0.44, "parrot" => 0.42, _ => 0.56 });
     let cloud = |s: f64, i: u32| n.of(Kind::Fbm, s * size, i);
     // ---- the body: which part of it, by how far along its trunk and which way up a place is
-    let (at, along, over, own) = (told(0), told(1), told(2) * 2. - num(1.), told(3));
+    let (at, along, over) = (told(0), told(1), told(2) * 2. - num(1.));
+    let lop = told(3) * 2. - num(1.);
+    let aside = lop.clone().max(lop * -1.);
+    // A number of each feather's own, but on the head.
+    let own = told(4) * at.clone().step(0.76, 0.74) + at.clone().step(0.74, 0.76) * 0.5;
     let jag = (own.clone() - num(0.5)) * 0.10 + (cloud(0.08, 1) - num(0.5)) * 0.08;
     let y = at.clone() + jag.clone();
     let under = (over.clone() + jag.clone() * 3.).step(0.20, -0.20);
@@ -208,12 +212,16 @@ fn bird(r: &LifeRecipe, k: &Looks) -> Coats {
     p.push(plate(covert, kind(&[ARM as f64])));
     // Each its own shade, dark at its root, a pale or glossy rim at its end, in fine strands.
     p.push(shade([0.72, 0.70, 0.70], own.clone().step(0.55, 0.05) * 0.55));
-    p.push(shade([0.42, 0.40, 0.40], small.clone() * along.clone().step(0.60, 0.20) * 0.65));
-    p.push(plate(edge, small.clone() * along.clone().step(0.82, 0.99) * match word { "gull" => 0.12, "crow" => 0.22, "eagle" => 0.10, _ => 0.22 }));
-    let strands = wave(along.clone() * 0.35 + cloud(0.004, 3) * 0.5, 0.05);
-    p.push(shade([0.62, 0.60, 0.60], strands.clone().step(0.45, 1.0) * 0.40));
+    p.push(shade([0.42, 0.40, 0.40], small.clone() * along.clone().step(0.62, 0.20) * 0.65));
+    // Barbs that part from its shaft, come loose from each other toward its edge.
+    let barbs = wave(along.clone() - aside.clone() * 0.30 + (cloud(0.018, 3) - num(0.5)) * 0.05, 0.052) * small.clone();
+    let rim = along.clone().step(0.74, 1.0).max(aside.clone().step(0.55, 1.0)) * small.clone();
+    p.push(plate(edge, rim.clone() * match word { "gull" => 0.16, "crow" => 0.26, "eagle" => 0.16, _ => 0.30 }));
+    p.push(shade([0.50, 0.48, 0.48], barbs.clone().step(0.50, 0.95) * 0.50));
+    p.push(shade([0.16, 0.15, 0.16], barbs.clone().step(0.45, 0.70) * rim.clone().step(0.35, 0.9) * 0.85));
+    p.push(plate(to(back, edge, 0.6), aside.step(0.09, 0.02) * small.clone() * along.clone().step(1.0, 0.7) * match word { "gull" => 0.12, _ => 0.35 }));
     p.push(shade([0.52, 0.50, 0.50], Field::Ao(0.05 * size).turned() * 0.55));
-    p.push(high((strands * 0.00025 + cloud(0.006, 4) * 0.0003) * size));
+    p.push(high((barbs * -0.0005 + cloud(0.006, 4) * 0.0003) * size));
     if word == "crow" { p.push(Layer { rough: Some(num(rough) + own.clone() * 0.10 + (cloud(0.10, 5) - num(0.5)) * 0.18), ..Default::default() }) }
     // ---- the feathers of wing and tail
     let (t, side, up) = (told(0), told(1), told(2));

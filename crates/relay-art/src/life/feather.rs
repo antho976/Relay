@@ -99,7 +99,7 @@ impl Quill {
     }
 }
 
-/// A small one that lies on a body: a little shell of nine faces, its root under those before it.
+/// A small one that lies on a body (the second of what it tells is which side of its shaft a point is on, from -1 to 1): a little shell of nine faces, its root under those before it.
 pub fn small(at: V3, dir: V3, out: V3, long: f32, wide: f32, lift: f32, tell: [f32; 3]) -> ([V3; 9], [[u32; 3]; 9], [Told; 9], [V3; 9]) {
     let d = unit(sub(dir, mul(out, dot(dir, out))));
     let c = cross(out, d);
@@ -107,7 +107,7 @@ pub fn small(at: V3, dir: V3, out: V3, long: f32, wide: f32, lift: f32, tell: [f
     let at = [p(0., 0., -0.25), p(-0.86, 0.42, 0.12), p(0., 0.46, 0.55), p(0.86, 0.42, 0.12), p(-0.80, 0.79, 0.50), p(0., 0.82, 0.95), p(0.80, 0.79, 0.50), p(-0.36, 1.0, 0.82), p(0.36, 1.0, 0.82)];
     let tris = [[0, 1, 2], [0, 2, 3], [1, 5, 2], [1, 4, 5], [2, 6, 3], [2, 5, 6], [4, 7, 5], [5, 7, 8], [5, 8, 6]];
     let [own, place, kind] = tell;
-    let told = [[0., 0.], [0.78, 1.], [0.46, 0.], [0.78, 1.], [0.97, 1.], [0.84, 0.], [0.97, 1.], [1., 0.4], [1., 0.4]].map(|[t, s]| [t, s, out[2], own, place, kind]);
+    let told = [[0., 0.], [0.42, -1.], [0.46, 0.], [0.42, 1.], [0.79, -0.94], [0.82, 0.], [0.79, 0.94], [1., -0.42], [1., 0.42]].map(|[t, s]| [t, s, out[2], own, place, kind]);
     let lean = |x: f32| unit(add(out, add(mul(c, 0.28 * x), mul(d, -0.06))));
     let up = [out, lean(-1.), out, lean(1.), lean(-1.), out, lean(1.), unit(add(lean(-0.4), mul(d, 0.1))), unit(add(lean(0.4), mul(d, 0.1)))];
     (at, tris, told, up)
