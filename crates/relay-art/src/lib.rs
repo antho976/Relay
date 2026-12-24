@@ -168,6 +168,9 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     }
     let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();
     for a in &mut recipe.assets { a.scenic = a.parts.iter().any(|p| covered.contains(&p.mat) || world::large(&p.shape)) }
+    for a in recipe.assets.iter_mut().filter(|a| !a.scenic) {
+        for p in &mut a.parts { if let Some(s) = world::modest(&p.shape) { p.shape = s } }
+    }
     tex::stuff::settle(&mut recipe, stuffs).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {

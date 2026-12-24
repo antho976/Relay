@@ -430,9 +430,10 @@ impl Net {
             all.par_sort_unstable();
             let mut gone = vec![false; self.tris.len()];
             for w in all.chunk_by(|a, b| a.0 == b.0).filter(|w| w.len() > 1) {
-                for p in w.as_chunks::<2>().0 {
-                    p.iter().for_each(|x| gone[x.1 as usize] = true);
-                }
+                // Two that face each other are nothing; two that face one way are each a sheet's own, and without them the sheets behind would meet turned over.
+                let ahead = |t: [u32; 3]| { let k = key(&t); (0..3).any(|r| [t[r], t[(r + 1) % 3], t[(r + 2) % 3]] == k) };
+                let (a, b): (Vec<u32>, Vec<u32>) = w.iter().map(|x| x.1).partition(|i| ahead(self.tris[*i as usize]));
+                a.iter().zip(&b).for_each(|(a, b)| (gone[*a as usize], gone[*b as usize]) = (true, true));
             }
             if !gone.contains(&true) {
                 return;
@@ -667,4 +668,22 @@ pub fn thin(m: &Mesh, most: usize, exact: bool) -> Mesh {
     // Its own ways are in its normal map: shaded all smooth, or the picture is cut at every knick.
     o.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; f])));
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_sheets_over_the_same_floor_keep_one_each() {
+        // Two peaks that came to stand on the same three points, and a flat pair beside them that is nothing.
+        let peak = |t: u32| [[0, 2, 1], [0, 1, t], [1, 2, t], [2, 0, t]];
+        let mut n = Net { p: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0.2, 0.2, 1.], [0.3, 0.3, 0.5]], tris: peak(3).into_iter().chain(peak(4)).chain([[0, 1, 3], [1, 0, 3]]).collect(), marks: Vec::new() };
+        n.unfold();
+        assert_eq!(n.tris.len(), 8);
+        while n.part(1e-3) {}
+        n.compact();
+        let m = n.mesh().report();
+        assert!(m.flipped_edges == 0 && m.open_edges == 0 && m.shells == 2, "{m:?}");
+    }
 }
