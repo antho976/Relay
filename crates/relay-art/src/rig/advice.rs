@@ -74,7 +74,7 @@ pub fn torn(h: How, twisted: bool) -> String {
         How::Skirt => HANG.into(),
         How::Plate => "a strap or a lame of it goes from one plate to another that moves away: straps=False on that piece, or bend that joint less".into(),
         How::Skin => format!("it is cut from the skin and goes as that does: {twist}soft= higher, or bend that joint less"),
-        How::Swings => "it swings through itself or further than it was cut for: a heavier fabric= (\"wool\"), or a wider skirt= (.5)".into(),
+        How::Swings => "it swings through itself or further than it was cut for: another fabric= (\"wool\") or another skirt= lays it otherwise, one of them at a time".into(),
         How::Cloth | How::Other => format!("it is held by bones that part there: {twist}more room (ease=), a finer one (tris=), or swing= for what should hang"),
     }
 }

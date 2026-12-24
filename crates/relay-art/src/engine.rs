@@ -528,6 +528,7 @@ impl Engine {
             }) {
                 Some(g) => g,
                 None => {
+                    let _now = crate::now::doing(&g.span.file, format!("{}: its {} grows", r.name, g.kind));
                     let bare = figure.bare.clone().ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
                     let made = crate::groom::make::grow(g, &figure, &bare, r.human.as_deref(), r.beast.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
                     let made = Arc::new(made);
@@ -547,6 +548,7 @@ impl Engine {
             let kept = self.swayed.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone());
             cached &= kept.is_some();
             let swayed = kept.unwrap_or_else(|| {
+                let _now = crate::now::doing(&r.span.file, format!("{}: its hair swings in its clips", r.name));
                 let s = Arc::new(crate::groom::sway::swayed(&figure, &self.swings));
                 keep(&self.swayed, key, s.clone(), BODIES_KEPT);
                 s
@@ -561,6 +563,7 @@ impl Engine {
             let kept = self.cards.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
             cached &= kept.is_some();
             let cards = kept.unwrap_or_else(|| {
+                let _now = crate::now::doing(&r.span.file, format!("{}: strips of its hair for a game", r.name));
                 let c = Arc::new(crate::groom::cards::all(&r.name, &figure.grooms, &shares));
                 keep(&self.cards, key, c.clone(), BODIES_KEPT);
                 c
