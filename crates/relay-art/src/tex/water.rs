@@ -1,6 +1,6 @@
 //! What water looks like: how far one sees into it and what colour it goes there, its ripples, and the
 //! white of it where it breaks. Three pictures that repeat serve all water, moved along its UVs; the tracer
-//! ([`crate::render::water`]) and the material the importer builds in Unreal (`unreal_py/art_water.py`)
+//! ([`crate::render::water`]) and the material the importer builds in Unreal (`unreal_py/art_grown.py`)
 //! both read them the same way: a change to one is a change to the other.
 
 use super::field::{Field, Kind, Pattern};
@@ -53,14 +53,16 @@ pub fn ready(kind: &str) -> Option<([f64; 3], f64, f64, f64, f64)> {
 pub const SPEC: &str = r##"Water: a land holds it, and it is laid so that the two meet.
 land = world.terrain(400, 60, "valley", streams=[(x, y)], pools=[(x, y, r)], lake=4, paths=[[(x, y), (x, y)]])
   streams  each a place where one springs (it finds its own way down), or [(x, y), (x, y), ..] down its course, or
-           {"at": the same, "width": 5, "depth": .6, "falls": 4}: cut into the land with its banks, down in level stretches and falls
+           {"at": the same, "width": 5, "depth": .6, "falls": 4, "stones": 1}: cut into the land with its banks, down in
+           level stretches and falls between stones (stones= how many, 0 none)
   pools    (x, y, r, depth) still water   lake= a height all lower land is under   paths  trodden level, {"at": [..], "width": 2.5}
   The land's colour holds where it is wet (B) and trodden (A): tex.cover("Land", "valley") lays gravel and earth there
-world.water(land)          kit of Water: the top of all of it. An asset of its own, and p.put(water) lies where the land does
+world.water(land)          kit of Water, and for a stream Falls and Stone (river rock, wet and mossy, by itself): the top of all of it. An asset of its own, and p.put(water) lies where the land does
 world.falls(height=40, width=6, seed, out=1.2)   kit of Falls: from the origin's height down to 0, thrown to -y
 world.falls(on=rock, face=20, top=.85, width=6)  down a rock you made: thrown off its ledges. face degrees round from -y, top how high up it starts,
   low= where it ends. An asset of its own, then p.put(falls, same=tower): where that stands, turned as it is, with its spray in the air
-world.terraces(width=24, drop=6, run=20, n=40, size=4, seed)   kit of Stone, Water, Falls: round pools with a brim, down to the origin from +y
+world.terraces(width=24, drop=6, run=20, n=40, size=4, seed)   kit of Stone, Water, Falls: round pools with a brim, down to the origin from +y;
+  Stone is travertine by itself
 tex.water("Water", like="turquoise")   how it looks; nothing said, streams are clear and falls white. like: stream turquoise milky sea dark swamp; falls
   color= what light is after clear= metres   murk=0..1 light it sends back itself   ripple= foam= times their own   speed= metres a second
 Near water in p.strew(): near={"water": 4}, off={"water": .3, "path": .5}

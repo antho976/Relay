@@ -109,6 +109,7 @@ impl Service {
             v.insert("size".into(), json!(cell));
             v.insert("samples".into(), json!(if lit { 32 } else { 6 }));
         }
+        if let Some(o) = req.get("out").filter(|_| film) { v.insert("out".into(), o.clone()); }
         if let Some(f) = req.get("fresh") { v.insert("fresh".into(), f.clone()); }
         let mut out = self.op_render(root, &Value::Object(v))?;
         for (k, x) in said(a).as_object().into_iter().flatten() {

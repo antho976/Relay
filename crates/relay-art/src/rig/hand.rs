@@ -344,7 +344,7 @@ pub fn ready(name: &str) -> Option<Digits> {
         std::array::from_fn(|d| if d == 0 { thumb } else { [c[d - 1], spread[d - 1], pip[d - 1], dip[d - 1], 0.] })
     };
     Some(match name {
-        "relaxed" => f([10., 15., 20., 26.], [1., 0., 0., 3.], [18., 22., 26., 30.], [9., 11., 13., 15.], [16., 4., 12., 8., 12.]),
+        "relaxed" => f([13., 19., 26., 33.], [1., 0., 0., 2.], [25., 30., 35., 39.], [11., 13., 15., 17.], [18., 8., 14., 11., 16.]),
         "open" => f([-3., -4., -3., -1.], [6., 0., 5., 12.], [2., 0., 2., 6.], [0.; 4], [8., -14., 0., 0., -4.]),
         "fist" => f([86., 87., 88., 89.], [2., 0., -1., -4.], [107., 107., 107., 106.], [70., 71., 72., 72.], [42., 26., 44., 40., 44.]),
         "point" => f([4., 80., 84., 87.], [0., 0., -1., -4.], [6., 102., 104., 102.], [2., 54., 58., 58.], [42., 20., 40., 34., 40.]),
@@ -358,6 +358,18 @@ pub fn ready(name: &str) -> Option<Digits> {
         "spread" => f([-12., -12., -12., -12.], [15., 0., 13., 24.], [0.; 4], [0.; 4], [18., -26., 0., -6., -8.]),
         _ => return None,
     })
+}
+
+/// How the hands of a figure hang with nothing in them: a person's a little bent, and great heavy ones half closed.
+pub fn resting(f: &Figure) -> Option<Digits> {
+    let usual = ready("relaxed")?;
+    let g = super::globals(&f.joints, &f.rest());
+    let at = |n: &str| f.joint(n).map(|j| g[j].t);
+    let (Some(wrist), Some(middle), Some(head)) = (at("hand_l"), at("middle_01_l"), at("head")) else { return Some(usual) };
+    // The palm beside a person's of that height.
+    let great = len(sub(middle, wrist)) / (0.0525 * head[2].abs().max(1e-3));
+    let heavy: Digits = [[30., 14., 24., 18., 20.], [30., 0., 44., 24., 0.], [35., 0., 48., 26., 0.], [41., -1., 52., 28., 0.], [47., -3., 55., 30., 0.]];
+    Some(mix(&usual, &heavy, ((great - 1.2) / 0.3).clamp(0., 1.)))
 }
 
 pub fn mix(a: &Digits, b: &Digits, x: f32) -> Digits {

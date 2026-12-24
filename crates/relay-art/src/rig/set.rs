@@ -53,7 +53,7 @@ pub fn clips(ask: &Ask, span: &Span) -> (Vec<ClipRecipe>, Vec<Sample>) {
     at.push(Sample { clip: idle.clone(), speed: 0., direction: 0. });
     let go = |speed: f64, way: f64| Walk { way, style: ask.style.clone(), stance: ask.stance.clone(), ..Walk::at(speed) };
     let ways = |n: u32| WAYS.iter().enumerate().filter(move |(i, _)| match n { 8 => true, 4 => i % 2 == 0, _ => *i == 0 }).map(|w| *w.1);
-    let own = |w: Walk| if ask.root { vec![Act::Walk(Walk { travel: true, ..w }), Act::RootMotion { turn: false }] } else { vec![Act::Walk(w)] };
+    let own = |w: Walk| if ask.root { vec![Act::Walk(Box::new(Walk { travel: true, ..w })), Act::RootMotion { turn: false }] } else { vec![Act::Walk(Box::new(w))] };
     for (gait, speed) in [("Walk", Some(ask.walk)), ("Run", ask.run)] {
         let Some(speed) = speed else { continue };
         for (n, way) in ways(ask.ways) {
@@ -65,8 +65,8 @@ pub fn clips(ask: &Ask, span: &Span) -> (Vec<ClipRecipe>, Vec<Sample>) {
         }
         if ask.starts {
             let stand = || Some(idle.clone());
-            add(name(&format!("{gait}_Start")), false, vec![Act::Walk(Walk { cycles: if gait == "Run" { 2 } else { 1 }, travel: true, start: stand(), ..go(speed, 0.) }), Act::RootMotion { turn: false }]);
-            add(name(&format!("{gait}_Stop")), false, vec![Act::Walk(Walk { cycles: if gait == "Run" { 2 } else { 1 }, travel: true, stop: stand(), ..go(speed, 0.) }), Act::RootMotion { turn: false }]);
+            add(name(&format!("{gait}_Start")), false, vec![Act::Walk(Box::new(Walk { cycles: if gait == "Run" { 2 } else { 1 }, travel: true, start: stand(), ..go(speed, 0.) })), Act::RootMotion { turn: false }]);
+            add(name(&format!("{gait}_Stop")), false, vec![Act::Walk(Box::new(Walk { cycles: if gait == "Run" { 2 } else { 1 }, travel: true, stop: stand(), ..go(speed, 0.) })), Act::RootMotion { turn: false }]);
         }
     }
     if ask.turns {

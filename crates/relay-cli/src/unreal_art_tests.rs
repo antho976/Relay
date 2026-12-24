@@ -439,6 +439,14 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
     assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", "", "Hair"], &json!([6., 1.5, 0.])));
+    // A coat lies on a body: light comes through a person's hair, and not through it.
+    let mut wolf = Draw::lamp();
+    let hair = wolf.stuffs.iter().position(|m| m["name"] == "Hair").unwrap();
+    wolf.stuffs[hair]["extras"]["relay"]["hair"]["coat"] = json!(true);
+    std::fs::write(dir.path().join("SM_Wolf.glb"), wolf.glb()).unwrap();
+    let coat = facts(&dir.path().join("SM_Wolf.glb"), &[]).unwrap();
+    let through = |of: &Value| of["materials"][7]["special"]["Through"].as_f64().unwrap();
+    assert!(through(&coat) < 0.05 && through(&lamp) > 0.3, "{} {}", through(&coat), through(&lamp));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
     // tint as deep. One that says no thickness is a sheet, and bends nothing.
     let glass = |more: Value| {
