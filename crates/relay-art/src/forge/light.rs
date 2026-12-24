@@ -106,7 +106,10 @@ fn through(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V
 /// Which faces of some parts are of small things that lie on the rest of them: a stitch, the wire round a grip, a tack. Those are as
 /// good in the pictures of what they lie on, and a picture's triangles are free. `whole` and `light`: each part's two makes.
 /// `may`: which parts such things may be of. Told for each face of either make.
-pub fn laid(whole: &[&Mesh], light: &[&Mesh], may: &[bool]) -> Vec<[Vec<bool>; 2]> {
+pub fn laid(whole: &[&Mesh], light: &[&Mesh], may: &[bool]) -> Vec<[Vec<bool>; 2]> { laid_on(whole, light, may, &vec![true; whole.len()]) }
+
+/// The same where only some of the parts have pictures (`shown`): what lies on another stays, or it would be nowhere.
+pub fn laid_on(whole: &[&Mesh], light: &[&Mesh], may: &[bool], shown: &[bool]) -> Vec<[Vec<bool>; 2]> {
     /// How high such a thing may stand, and how much each of its light make's triangles would cover.
     const HIGH: f32 = 0.0022;
     const WORTH: f32 = 1e-5;
@@ -147,7 +150,7 @@ pub fn laid(whole: &[&Mesh], light: &[&Mesh], may: &[bool]) -> Vec<[Vec<bool>; 2
     }
     let small: Vec<bool> = all.iter().map(|p| p.may && p.light > 0 && p.area < WORTH * p.light as f32).collect();
     // What the rest is, and whether all of a small thing lies close on that.
-    let tris: Vec<[V3; 3]> = whole.iter().zip(&of).flat_map(|(w, [mine, _])| (0..w.faces()).filter(|f| !small[mine[*f]]).flat_map(|f| { let v = w.face_verts(f); (1..v.len() - 1).map(|k| [v[0], v[k], v[k + 1]].map(|v| w.positions[v as usize])).collect::<Vec<_>>() }).collect::<Vec<_>>()).collect();
+    let tris: Vec<[V3; 3]> = whole.iter().zip(&of).zip(shown).filter(|x| *x.1).flat_map(|((w, [mine, _]), _)| (0..w.faces()).filter(|f| !small[mine[*f]]).flat_map(|f| { let v = w.face_verts(f); (1..v.len() - 1).map(|k| [v[0], v[k], v[k + 1]].map(|v| w.positions[v as usize])).collect::<Vec<_>>() }).collect::<Vec<_>>()).collect();
     let rest = relay_mesh::bvh::Bvh::new(tris);
     let gone: Vec<bool> = { use rayon::prelude::*; all.par_iter().zip(&small).map(|(p, s)| *s && p.pts.iter().all(|q| rest.nearest(*q, HIGH).is_some())).collect() };
     of.into_iter().map(|two| two.map(|l| l.into_iter().map(|i| gone[i]).collect())).collect()

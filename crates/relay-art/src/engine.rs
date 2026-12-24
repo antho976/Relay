@@ -934,7 +934,8 @@ impl Engine {
                 let few: Vec<Arc<Mesh>> = parts.par_iter().zip(&is).map(|(p, is)| if *is { Arc::new(crate::forge::light::fewer(p, crate::forge::light::OFF)) } else { p.clone() }).collect();
                 let of = |l: &[Arc<Mesh>]| -> Vec<Mesh> { l.iter().map(|m| Mesh::clone(m)).collect() };
                 let (all, less) = (of(&parts), of(&few));
-                let told = crate::forge::light::laid(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &is);
+                let shown: Vec<bool> = asset.parts.iter().map(|p| asset.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))).collect();
+                let told = crate::forge::light::laid_on(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &is, &shown);
                 for (i, [on, gone]) in told.into_iter().enumerate().filter(|x| is[x.0]) {
                     let whole = std::mem::replace(&mut parts[i], few[i].clone());
                     if !gone.contains(&true) { whole_parts[i] = Some(whole); continue }

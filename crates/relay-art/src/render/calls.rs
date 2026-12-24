@@ -449,6 +449,16 @@ impl Service {
                 let (f, combed) = reader.figure(&t)?;
                 let (mut m, said) = keep::look(&f);
                 notes.extend(said);
+                // What the build says of joints and hands that hold nothing, one who only looks at pictures hears too.
+                let mut grips = Vec::new();
+                crate::rig::holds::check(&f, &mut grips);
+                notes.extend(grips.into_iter().filter(|g| matches!(g.severity, crate::check::Severity::Error)).map(|g| format!("{}. {}", g.message, g.fix)));
+                let name = t.figure.as_ref().unwrap_or(&t.of);
+                if let Some((r, a)) = recipe.as_deref().filter(|_| !t.of.contains('.')).and_then(|r| Some((r, r.assets.iter().find(|a| a.name == *name && !a.scenic && a.texture.is_some())?))) {
+                    if let Some(b) = self.engine.some(Some(root), r, &[name]).ok().and_then(|m| m.get(name).cloned()) {
+                        notes.extend(crate::forge::loose::loose(&b.finished.mesh, &a.parts).into_iter().map(|l| format!("{name}: {}. {}", l.message, l.fix)));
+                    }
+                }
                 if t.of.ends_with(".star") {
                     let (_, text) = Self::read_recipe(root, &t.of)?;
                     let other = self.engine.recipe(&t.of, &text).map_err(|e| json!({"ok": false, "error": e}))?;

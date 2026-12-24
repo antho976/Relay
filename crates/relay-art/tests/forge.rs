@@ -1,6 +1,8 @@
 //! What a smith makes: lames that move with the body, a helmet that opens, straps that go round, blades that are
 //! ground, scabbards that hang, and fasteners that sit where one thing lies on another.
 
+mod room;
+
 use relay_art::engine::Engine;
 use relay_art::rig::{globals, Figure};
 use relay_mesh::math::{add, dot, len, mul, sub, V3};
@@ -566,6 +568,13 @@ fn what_a_panel_says_is_never_under_its_knob() {
         let on: Vec<V3> = points(&m, 1).into_iter().filter(|p| p[1] > -0.0005).collect();
         assert!(on.len() > 200 && on.iter().all(|p| p[0].hypot(p[2]) > far * 0.92), "{kind}: something printed is under it");
     }
+    // And seen from 20 degrees above it no knob stands before its own name.
+    for (more, high) in [("", 0.016f32), (", scale=(0, 10, 1)", 0.016)] {
+        let m = thing(&format!("a.add(forge.knob('fluted', .02, 'VOLUME', high={high}{more}))"));
+        let down = 20f32.to_radians().tan() * 0.9;
+        let name: Vec<V3> = points(&m, 1).into_iter().filter(|p| p[1] > -0.0005 && p[0].abs() < 0.004 && p[2].abs() > 0.024).collect();
+        assert!(name.len() > 20 && name.iter().all(|p| p[2] > 0. || p[2] < -(0.02 + high * down)), "{more}: its name is behind it");
+    }
     let m = thing("a.add(forge.dial(.04, 'MEGACYCLES', scale=(0, 30, 5), reads=12))");
     assert!(points(&m, 2).len() > 300, "strokes and numbers");
     assert!(fault("a.add(forge.dial(.04, scale=(0, 100, 0)))").contains("every"));
@@ -691,4 +700,34 @@ fn a_thing_put_down_lies_still() {
     }
     let cube = thing("a.add(solid.box((.1, .1, .1), at=(0, 0, .05)))");
     assert!(rest::wrong(&cube, &Xf::IDENTITY, [0.; 3], 1., Some(0.)).is_none() && rest::wrong(&cube, &Xf::IDENTITY, [30., 0., 0.], 1., None).is_some());
+}
+
+/// What lies on a part that has no picture stays: a dial's strokes are nowhere else.
+#[test]
+fn ink_on_what_is_not_painted_is_kept() {
+    let ink = |more: &str| {
+        let m = thing(&format!("a.add(solid.box((.2, .01, .2), at=(0, .005, 0)), 'Panel')\na.add(forge.dial(.04, 'BAR', scale=(0, 10, 1)))\na.texture({{'Panel': tex.like('paint'){more}}}, size=256)"));
+        m.v3s("normal").is_some().then_some(m.faces())
+    };
+    let (kept, laid) = (ink("").unwrap(), ink(", 'Face': tex.like('paint'), 'Ink': tex.like('plastic')").unwrap());
+    assert!(kept > laid + 200, "{kept} triangles with its ink, {laid} where the face's picture holds it");
+}
+
+/// One who only looks at pictures hears of a bail that ends in the air and of a sword that would not lie as it was turned.
+#[test]
+fn a_picture_says_what_holds_nothing() {
+    let d = room::Room::new("joints");
+    std::fs::write(d.join("t.star"), "a = Asset('SM_Can')\na.add(solid.cyl(.05, .1, at=(0, 0, .05)), 'Tin')\na.tube(path.spline([(-.056, 0, .07), (-.075, 0, .14), (0, 0, .2), (.075, 0, .14), (.056, 0, .07)]), .0025, 'Tin')\na.texture({'Tin': tex.like('steel')}, size=64)\na.done()\n\
+        b = Asset('SM_Sword')\nb.add(forge.sword('arming'))\nb.done()\n").unwrap();
+    let s = relay_art::service::Service::new(Default::default());
+    let said = |of: serde_json::Value| {
+        let v = s.handle(&serde_json::json!({"op": "render", "root": d.to_str().unwrap(), "path": "t.star", "of": of, "size": [32, 32], "samples": 1, "gpu": false, "floor": "#555555"}));
+        v["notes"].as_array().map(|n| n.iter().map(|n| n.as_str().unwrap().to_string()).collect::<Vec<_>>().join("; ")).unwrap_or_else(|| panic!("{v}"))
+    };
+    let can = said(serde_json::json!("SM_Can"));
+    assert!(can.contains("stops") && can.contains("forge.wire"), "{can}");
+    let sword = said(serde_json::json!({"of": "SM_Sword", "rot": [0, 90, 0]}));
+    assert!(sword.contains("fall over"), "{sword}");
+    let lies = said(serde_json::json!([{"of": "SM_Sword", "rot": [0, 90, 0], "rest": true}, "SM_Can"]));
+    assert!(!lies.contains("fall over"), "{lies}");
 }

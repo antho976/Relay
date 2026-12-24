@@ -209,7 +209,9 @@ impl Gauge {
                     let end = s.at(s.from).sin().min(0.);
                     low = (r1 + size * 1.5) * end.abs().max(0.72);
                 }
-                print(&mut mark, &w, [0., -(low.max(out) + size * 1.0)], INK, name, size * 1.06, r * 4.2, font);
+                // One looks down on a panel, and there a knob stands before what is under it: over it, or as far below as it hides.
+                let at = if scale.is_none() { out + size } else { -(low.max(out + h * 0.36) + size) };
+                print(&mut mark, &w, [0., at], INK, name, size * 1.06, r * 4.2, font);
                 vec![knob, mark]
             }
             Gauge::Switch { r, up: on, name, font } => {
