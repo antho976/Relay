@@ -27,6 +27,8 @@ pub struct Store {
     pub recipe: RefCell<Recipe>,
     /// What `material()` said, until the whole recipe is read.
     pub stuffs: RefCell<Vec<crate::tex::stuff::Stuff>>,
+    /// The last statements that ran, from where to where in the text.
+    pub ran: RefCell<std::collections::VecDeque<(usize, usize)>>,
 }
 
 pub(crate) fn store<'a>(eval: &'a Evaluator) -> anyhow::Result<&'a Store> {
@@ -147,6 +149,15 @@ pub(crate) struct Bound<'v> {
     pub fname: &'static str,
     names: &'static [&'static str],
     vals: Vec<Option<Value<'v>>>,
+    /// Which of them were looked at, a bit each.
+    read: std::cell::Cell<u128>,
+}
+
+impl Drop for Bound<'_> {
+    fn drop(&mut self) {
+        let given = self.vals.iter().enumerate().filter(|(i, v)| v.is_some_and(|v| !v.is_none()) && self.read.get() >> i & 1 == 0);
+        given.for_each(|(i, _)| crate::unread::note(self.fname, self.names[i]));
+    }
 }
 
 fn distance(a: &str, b: &str) -> usize {
@@ -202,7 +213,7 @@ pub(crate) fn bind<'v>(fname: &'static str, names: &'static [&'static str], requ
             anyhow::bail!("{fname}() needs `{n}`");
         }
     }
-    Ok(Bound { fname, names, vals })
+    Ok(Bound { fname, names, vals, read: Default::default() })
 }
 
 pub fn num(v: Value, what: &str) -> anyhow::Result<f64> {
@@ -220,7 +231,9 @@ pub fn num(v: Value, what: &str) -> anyhow::Result<f64> {
 }
 
 pub(crate) fn list<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Value<'v>>> {
-    let it = v.iterate(heap).map_err(|_| anyhow::anyhow!("{what} should be a list or tuple, not {} `{}`", v.get_type(), v))?;
+    // What is second in a call is often taken for the material.
+    let mat = v.unpack_str().filter(|_| what.contains("`at`")).map_or(String::new(), |s| format!("; a material is said by name, mat={s:?}"));
+    let it = v.iterate(heap).map_err(|_| anyhow::anyhow!("{what} should be a list or tuple, not {} `{}`{mat}", v.get_type(), v))?;
     Ok(it.collect())
 }
 
@@ -252,6 +265,7 @@ impl<'v> Bound<'v> {
 
     pub(crate) fn get(&self, name: &str) -> Option<Value<'v>> {
         let i = self.names.iter().position(|n| *n == name).expect("known option");
+        self.read.set(self.read.get() | 1 << i);
         self.vals[i].filter(|v| !v.is_none())
     }
 

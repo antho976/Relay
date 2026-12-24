@@ -11,6 +11,22 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use std::f64::consts::{PI, TAU};
 
 /// The clips of a recipe on its body, each said to be wrong at its own line.
+/// Whether the moves of clips with a length of their own fit in it, tried on the body alone: known before all it wears
+/// is made. Whatever else is wrong is said when they are made.
+pub fn soon(r: &crate::recipe::FigureRecipe, files: &Files) -> Result<(), RecipeError> {
+    let some: Vec<&ClipRecipe> = r.clips.iter().filter(|c| c.seconds.is_some() && c.acts.iter().any(|a| matches!(a.0, Act::Play(_) | Act::Go(_))) && !c.acts.iter().any(|a| matches!(a.0, Act::Use { .. }))).collect();
+    if some.is_empty() || r.parts.len() + r.plates.len() + r.clothes.len() == 0 { return Ok(()) }
+    let bare = crate::recipe::FigureRecipe {
+        parts: Vec::new(), clothes: Vec::new(), panels: Vec::new(), plates: Vec::new(), shoes: Vec::new(), gloves: Vec::new(), holds: Vec::new(), clips: Vec::new(), hung: Vec::new(), faces: Vec::new(),
+        weights: None, texture: None, twist: None, human: r.human.clone().map(|mut h| { h.tris = 3000; h }), ..r.clone()
+    };
+    let Ok(f) = super::make::body(&bare, files) else { return Ok(()) };
+    for c in some {
+        if let Err(e) = clip(&f, c, &[], files) { if e.message.starts_with("its acts take") { return Err(e) } }
+    }
+    Ok(())
+}
+
 pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<Clip, RecipeError> {
     let fault = |at: &Span, message: String| RecipeError { at: at.clone(), message, fix: None };
     // As long as it says, or as what it is made from.

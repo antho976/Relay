@@ -412,7 +412,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let sheet = Sheet { at, t, w, h, ball, two: p.arc > 200., turn: ball.is_none(), ends: [first, l + 1 == lames], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) } };
         // ---- holes
         let holes: Vec<[f32; 4]> = if l == 0 && lames == 1 { p.holes.iter().map(|h| h.map(|x| x as f32)).collect() } else { Vec::new() };
-        let (sheet, gone) = sheet.cut(&holes, &surface, &|k| (place(k % w, nu) * 2. - 1., place(k / w, nv)));
+        let (sheet, gone) = sheet.cut(&holes, &surface, &|k| (place(k % w, nu) * 2. - 1., place(k / w, nv)), fine)?;
         let one = sheet.solid(&gone, thick, bead, pole, l as f32 + 1., &mut strip, mat, trim, p, &mut rim);
         outer.extend(one.1);
         mesh.append(&one.0);
@@ -452,28 +452,32 @@ struct Sheet {
 impl Sheet {
     /// Holes (middle across -1 to 1 and down 0 to 1, half sizes in the same) cut out of it, the
     /// points round each moved onto its edge; which cells are gone.
-    fn cut(mut self, holes: &[[f32; 4]], surface: &dyn Fn(f32, f32) -> (V3, f32), place: &dyn Fn(usize) -> (f32, f32)) -> (Sheet, Vec<bool>) {
+    fn cut(mut self, holes: &[[f32; 4]], surface: &dyn Fn(f32, f32) -> (V3, f32), place: &dyn Fn(usize) -> (f32, f32), fine: f32) -> Result<(Sheet, Vec<bool>), String> {
         let (w, h) = (self.w, self.h);
         let mut gone = vec![false; w * h];
+        let mut edge = vec![false; w * h];
         for [x, y, a, b] in holes {
             let off = |s: f32, v: f32| (((s - x) / a).powi(2) + ((v - y) / b).powi(2)).sqrt();
-            for j in 0..h - 1 {
-                for i in 0..w - 1 {
-                    let (p, q) = (place(j * w + i), place((j + 1) * w + i + 1));
-                    if off((p.0 + q.0) / 2., (p.1 + q.1) / 2.) < 1. { gone[j * w + i] = true }
-                }
-            }
+            let mid = |c: usize| { let (p, q) = (place(c), place(c + w + 1)); off((p.0 + q.0) / 2., (p.1 + q.1) / 2.) };
+            let cells: Vec<usize> = (0..h - 1).flat_map(|j| (0..w - 1).map(move |i| j * w + i)).collect();
+            // This hole's own cells: one smaller than any is the cell it lies in, drawn in to its size.
+            let mut own: Vec<usize> = cells.iter().copied().filter(|c| mid(*c) < 1.).collect();
+            if own.is_empty() { own.extend(cells.iter().copied().min_by(|a, b| mid(*a).total_cmp(&mid(*b)))) }
+            own.iter().for_each(|c| gone[*c] = true);
             for k in 0..w * h {
                 let (i, j) = (k % w, k / w);
-                let cells = [(i, j), (i.wrapping_sub(1), j), (i, j.wrapping_sub(1)), (i.wrapping_sub(1), j.wrapping_sub(1))].map(|(i, j)| (i < w - 1 && j < h - 1).then(|| gone[j * w + i]));
-                if cells.contains(&Some(true)) && cells.contains(&Some(false)) {
+                let round = [(i, j), (i.wrapping_sub(1), j), (i, j.wrapping_sub(1)), (i.wrapping_sub(1), j.wrapping_sub(1))].map(|(i, j)| (i < w - 1 && j < h - 1).then(|| own.binary_search(&(j * w + i)).is_ok()));
+                if round.contains(&Some(true)) && round.contains(&Some(false)) {
+                    if std::mem::replace(&mut edge[k], true) {
+                        return Err(format!("two of its holes= are nearer to each other, by ({x:.2}, {y:.2}), than its points are: smaller or fewer holes, or fine={:.4}", fine / 2.));
+                    }
                     let (s, v) = place(k);
                     let d = off(s, v).max(1e-3);
                     (self.at[k], self.t[k]) = surface(x + (s - x) / d, y + (v - y) / d);
                 }
             }
         }
-        (self, gone)
+        Ok((self, gone))
     }
 
     /// Given thickness, an inner side, and a rolled rim along every edge.

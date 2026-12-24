@@ -69,6 +69,16 @@ What keeps a call safe to make:
 
 - **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
   it never answers ok with nothing built. A word that is not there is answered with where the call really is (`words.rs`).
+- **Options.** One that was given and that the call never looked at is an error at its place in the recipe, with what to write instead
+  (`unread.rs`: `starlib::Bound` marks what is read, the next statement stops on what was not); so is a key of a call that nothing
+  reads (`asked.rs`, by what the tool's own schema lists). What Python has and Starlark has not (`**`, `while`, `raise=` as a name) is
+  answered with what to write (`words.rs`).
+- **Early.** What the recipe's text can tell is said before anything is built: a name a picture asks for that is not there
+  (`render/early.rs`), an open lathe that is cut, and, from the bare body alone, a clip shorter than its moves (`act::soon`). A thing
+  worn that is larger both ways than its body, or a lattice that pulls further than what it pulls is long, is refused as metres mistaken.
+- **Long ones.** After four seconds a call says what it is at, on stderr or as the MCP's `notifications/progress` (`now.rs`): the body,
+  its paint, a clip, a picture. One ended from outside (a memory limit, a kill) is told of with what it was at and what it held, by the
+  client that waited for it or, with `--local`, by the next call.
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
   the recipe no longer makes (named in `removed`).

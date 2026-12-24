@@ -327,6 +327,8 @@ impl Engine {
         let body = match kept {
             Some(b) => b,
             None => {
+                let _now = crate::now::doing(&r.span.file, format!("{}: its body and what it wears", r.name));
+                crate::rig::act::soon(r, files)?;
                 let figure = crate::rig::make::body(r, files)?;
                 let lods = r.done.iter().flat_map(|d| &d.lods).map(|share| {
                     figure.fewer(((figure.mesh.faces() as f64 * share) as usize).max(4)).map(|f| Figure { clips: Vec::new(), ..f }).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None })

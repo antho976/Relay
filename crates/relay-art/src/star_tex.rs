@@ -572,11 +572,11 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// Metal let into the surface along lines, as a bead that stands out of it; sunk=True: a groove. double=: two lines side by side, that far apart.
     fn inlay<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        let b = bind("inlay", &["lines", "wide", "metal", "raise", "sunk", "rough", "shade", "double", "glow"], 1, &args.items, &kwargs)?;
+        let b = bind("inlay", &["lines", "wide", "metal", "rise", "sunk", "rough", "shade", "double", "glow"], 1, &args.items, &kwargs)?;
         let way = lines(b.get("lines").expect("required"), heap, "inlay() `lines`")?;
         let wide = above(b.f64("wide", 0.0035)?, "inlay() `wide`")?;
         let half = wide / 2.;
-        let raise = b.f64("raise", wide * 0.35)?.max(0.);
+        let raise = b.f64("rise", wide * 0.35)?.max(0.);
         let sunk = b.bool("sunk", false)?;
         let shade = b.f64("shade", 0.5)?.clamp(0., 1.);
         let (tone, metal, rough) = metal(&b, "inlay", if sunk { None } else { Some("gold") }, heap)?;
@@ -642,13 +642,13 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// The same ornament as layers: raised metal on what is under it, or cut in with sunk=True.
     fn engrave<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow"];
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "rise", "sunk", "rough", "shade", "glow"];
         let b = bind("engrave", N, 0, &args.items, &kwargs)?;
         let of = Box::new(set(&b, heap)?);
         let is = |is| Field::Ornament { of: of.clone(), is };
         let line = of.design.line;
         let sunk = b.bool("sunk", false)?;
-        let raise = above(b.f64("raise", line * 0.4)?, "engrave() `raise`")?;
+        let raise = above(b.f64("rise", line * 0.4)?, "engrave() `rise`")?;
         let shade = b.f64("shade", 0.55)?.clamp(0., 1.);
         let (tone, metal, rough) = metal(&b, "engrave", Some("gold"), heap)?;
         let tone = tone.expect("gold when nothing is said");
@@ -785,7 +785,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
         let col = |n: &str| b.get(n).map(|v| color(v, heap, &format!("body() `{n}`"))).transpose();
         let own = |n: &str, d: &str| col(n).map(|c| c.unwrap_or_else(|| mats::hex(d).unwrap_or([0.5; 3])));
-        let top = b.bool("top", true)?;
+        // Said or not, one is painted on a body that is not grown, whatever is over it.
+        let top = if b.get("top").is_some() { b.bool("top", true)? } else { r.age < 18. || !crate::star_figure::shirted(b.get("on").expect("required"), eval)? };
         if !top && r.age < 18. {
             anyhow::bail!("body() `top` is always there on a body younger than 18: leave it out");
         }

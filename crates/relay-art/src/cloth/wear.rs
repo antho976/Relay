@@ -994,7 +994,7 @@ impl Shell {
                 }
             }
         }
-        best.map(|b| b.1).ok_or_else(|| format!("no way was found round the shoulder at ({:.2}, {:.2}, {:.2}): do the arms touch the body? Use a smaller step", c.at[0], c.at[1], c.at[2]))
+        best.map(|b| b.1).ok_or_else(|| format!("no way was found round the shoulder at ({:.2}, {:.2}, {:.2}): the arm and the chest are one there. What was put on the arm before it, a plate or a sleeve, may join them: put this on first. Or the arms touch the body: hold them further out, or a smaller step=", c.at[0], c.at[1], c.at[2]))
     }
 
     fn cut(&mut self, c: &Ring) -> Result<(), String> {

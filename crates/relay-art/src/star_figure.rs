@@ -147,6 +147,11 @@ pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<(crate::rig::human
     })
 }
 
+/// Whether it has a closed garment over its chest already: a painted top would only show at its collar.
+pub fn shirted(v: Value, eval: &Evaluator) -> anyhow::Result<bool> {
+    on(v, eval, |f, _| Ok(f.parts.iter().filter_map(|p| crate::cloth::fall_of(&p.part.shape)).any(|f| matches!(&f.cut, crate::recipe::Cut::Wear(w) if w.open.is_none() && ["shirt", "tshirt", "dress"].contains(&w.kind.as_str())))))
+}
+
 /// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
 pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     if v.downcast_ref::<FigureHandle>().is_none() {

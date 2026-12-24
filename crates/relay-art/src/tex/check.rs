@@ -2,6 +2,7 @@
 //! too few or too many pixels, a colour that is all but black or white, rays that missed, and
 //! what they take on the graphics card.
 
+use super::stuff::Stuff;
 use super::{Maps, Said};
 use crate::check::{Finding, Rules, Severity};
 
@@ -9,10 +10,25 @@ fn say(check: &'static str, severity: Severity, message: String, fix: &str) -> F
     Finding { check, severity, message, fix: fix.into(), of: Vec::new(), at: None }
 }
 
-/// The checks of a painted model's or a tile's pictures. `tile`: it is meant to be laid many times.
-pub fn check(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
+/// What a material with this name could be painted as: a line for texture().
+fn could_be(name: &str) -> Option<String> {
+    let low = name.to_lowercase();
+    let cloth = ["thread", "canvas", "linen", "wool", "cotton", "fabric", "sock", "lace"];
+    let like = super::mats::NAMES.iter().filter(|n| low.contains(**n)).max_by_key(|n| n.len()).copied().or_else(|| cloth.iter().any(|w| low.contains(w)).then_some("cloth"))?;
+    let color = crate::render::material::to_hex(crate::render::material::by_name(name).color);
+    Some(if matches!(like, "gold" | "brass" | "bronze" | "copper" | "iron" | "rust") { format!("\"{name}\": tex.like(\"{like}\")") } else { format!("\"{name}\": tex.like(\"{like}\", color=\"{color}\")") })
+}
+
+/// Light goes through it or comes from it: no picture is wanted on it.
+fn bare(name: &str) -> bool {
+    ["glass", "crystal", "water", "lens", "flame", "fire", "glow", "ember", "neon", "bulb", "lamplight"].iter().any(|w| name.to_lowercase().contains(w))
+}
+
+/// The checks of a painted model's or a tile's pictures. `tile`: it is meant to be laid many times. `told`: its
+/// materials whose look was said with material(), which want no picture.
+pub fn check(m: &Maps, rules: &Rules, tile: bool, told: &[Stuff]) -> Vec<Finding> {
     let mut out: Vec<Finding> = m.all().flat_map(|x| {
-        let mut found = one(x, rules, tile);
+        let mut found = one(x, rules, tile, told);
         // Which of a model's sets it is about.
         if !m.others.is_empty() {
             found.iter_mut().for_each(|f| f.message = format!("{}: {}", x.material, f.message));
@@ -28,7 +44,7 @@ pub fn check(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
     out
 }
 
-fn one(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
+fn one(m: &Maps, rules: &Rules, tile: bool, told: &[Stuff]) -> Vec<Finding> {
     use Severity::{Error, Warning};
     let s: &Said = &m.said;
     let mut out = Vec::new();
@@ -40,8 +56,11 @@ fn one(m: &Maps, rules: &Rules, tile: bool) -> Vec<Finding> {
     if s.outside > 0 {
         out.push(say("uv_outside", Error, format!("{} corners lie outside the picture (0 to 1)", s.outside), "uv=\"auto\", or a file whose UVs fit in one square"));
     }
-    if !s.unpainted.is_empty() {
-        out.push(say("unpainted", Warning, format!("{} has no paint and stays a material of its own", s.unpainted.join(", ")), "name it in texture(mats={...}) too, unless the game has it"));
+    let left: Vec<&String> = s.unpainted.iter().filter(|n| !bare(n) && !told.iter().any(|t| t.name == **n)).collect();
+    if !left.is_empty() {
+        let lines: Vec<String> = left.iter().filter_map(|n| could_be(n)).collect();
+        let fix = if lines.is_empty() { "name it in texture(mats={...}) too, or say what it is with material(name, ..)".to_string() } else { format!("in texture(mats={{..}}): {}", lines.join(", ")) };
+        out.push(say("unpainted", Warning, format!("{} has no paint and stays a material of its own", left.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")), &fix));
     }
     if !tile && (s.px_per_m < rules.texels[0] || s.px_per_m > rules.texels[1]) {
         let (few, next) = (s.px_per_m < rules.texels[0], if s.px_per_m < rules.texels[0] { m.size * 2 } else { m.size / 2 });

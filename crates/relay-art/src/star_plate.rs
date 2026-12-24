@@ -189,7 +189,8 @@ pub fn told<'v>(p: &mut PlateRecipe, b: &Bound<'v>, heap: Heap<'v>, what: &str) 
     }
     if given(b, "hide").is_some() { p.hide = b.bool("hide", true)? }
     if p.along.is_empty() || p.over.is_empty() || p.hold[0].is_empty() {
-        anyhow::bail!("{what}: a plate of your own needs along= (the places its line goes through, such as [\"lowerarm_l\", \"hand_l\"]), over= (the bones whose skin it covers) and hold= (the bone it hangs on). Ready ones: {}", PIECES.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
+        let left: Vec<&str> = [(p.along.is_empty(), "along= (the places its line goes through, such as [\"lowerarm_l\", \"hand_l\"])"), (p.over.is_empty(), "over= (the bones whose skin it covers)"), (p.hold[0].is_empty(), "hold= (the bone it hangs on)")].into_iter().filter(|x| x.0).map(|x| x.1).collect();
+        anyhow::bail!("{what}: a plate of your own lacks {}. Ready ones, which need none of it: {}", left.join(" and "), PIECES.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
     }
     if p.reach[1] <= p.reach[0] { anyhow::bail!("{what} `reach` goes from its upper end to its lower: {} is not below {}", p.reach[1], p.reach[0]) }
     if p.face == [0.; 3] { anyhow::bail!("{what} `face` is the way its middle looks, such as (0, -1, 0) for the front") }

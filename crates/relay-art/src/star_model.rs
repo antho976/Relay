@@ -394,8 +394,6 @@ pub fn solids(builder: &mut GlobalsBuilder) {
             if closed { path.pop(); }
         }
         let v = b.get("section").expect("required");
-        let size = b.get("size").map(|v| pair(v, heap, &b.what("size"))).transpose()?;
-        if size.is_some_and(|s| s.iter().any(|x| *x <= 0.)) { anyhow::bail!("solid.sweep() `size` should be above zero") }
         let sec = |v: Value<'v>| -> anyhow::Result<Vec<[f64; 2]>> {
             let mut p = points2(v, heap, "solid.sweep() `section`")?;
             p.dedup();
@@ -412,7 +410,9 @@ pub fn solids(builder: &mut GlobalsBuilder) {
         let at: Vec<f64> = (0..path.len()).map(|i| { if i > 0 { run += curve::long(curve::minus(path[i], path[i - 1])) } run / total }).collect();
         let mut sections = if let Some(name) = v.unpack_str() {
             let name = one_of(&b, "section", name, &curve::SECTIONS)?;
-            let [w, h] = size.unwrap_or([0.05; 2]);
+            // Of a named one alone: with points of one's own it is not looked at, which is an error (`unread`).
+            let [w, h] = b.get("size").map_or(Ok([0.05; 2]), |v| pair(v, heap, &b.what("size")))?;
+            if w <= 0. || h <= 0. { anyhow::bail!("solid.sweep() `size` should be above zero") }
             vec![curve::section(&name, w, h, b.uint("seg", 16, 3)? as usize).expect("named")]
         } else if v.get_type() == "function" {
             along(&b, "section", &at, 0., eval)?.into_iter().map(sec).collect::<anyhow::Result<Vec<_>>>()?

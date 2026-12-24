@@ -136,7 +136,7 @@ fn told(m: &crate::tex::Maps) -> Value {
 fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
     if let Some(x) = &m.figure.maps {
         v["texture"] = told(x);
-        let found = crate::tex::check::check(x, rules, false);
+        let found = crate::tex::check::check(x, rules, false, &m.stuffs);
         if !found.is_empty() {
             v["texture_findings"] = json!(found);
         }
@@ -307,7 +307,7 @@ impl Service {
                 Some(r) if !within_write_roots(Path::new(r), req) => Err(fail(format!("{r} is outside the write roots this session may change; relay-art reads and writes only inside them"))),
                 Some(r) => {
                     let root = PathBuf::from(r);
-                    match op {
+                    if let Some(e) = crate::asked::wrong(op, req) { Err(e) } else { match op {
                         "build" => self.op_build(&root, req),
                         "check" => self.op_check(&root, req),
                         "query" => self.op_query(&root, req),
@@ -327,7 +327,7 @@ impl Service {
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
                         other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, stats"))),
-                    }
+                    } }
                 }
             },
         };
@@ -405,7 +405,7 @@ impl Service {
         let tiles: Vec<Value> = recipe.tiles.par_iter().filter(|t| only.is_empty() || only.contains(&t.name)).map(|t| {
             let (m, cached) = self.engine.tile(t);
             let mut v = json!({"tile": t.name, "metres": t.metres, "cached": cached, "size": m.size, "px_per_m": m.said.px_per_m, "mean": m.said.mean, "memory_mb": m.said.memory_mb, "paint_ms": m.said.paint_ms});
-            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true);
+            let found = crate::tex::check::check(&m, cfg.rules_for(&t.name), true, &[]);
             if !found.is_empty() { v["findings"] = json!(found); }
             if !m.said.notes.is_empty() { v["notes"] = json!(m.said.notes); }
             v
