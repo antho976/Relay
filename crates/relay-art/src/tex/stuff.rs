@@ -103,7 +103,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -133,6 +133,16 @@ impl Stuff {
             "lacquer" => Stuff { rough: Some(0.45), coat: 1., coat_rough: Some(0.03), ..s },
             "varnish" => Stuff { coat: 0.8, coat_rough: Some(0.12), ..s },
             "pearl" => Stuff { color: c(0.80, 0.76, 0.72), rough: Some(0.3), coat: 0.7, coat_rough: Some(0.08), sheen: 0.35, soft: 0.003, ..s },
+            "steel" => Stuff { color: c(0.56, 0.57, 0.58), rough: Some(0.28), metal: Some(1.), ..s },
+            "iron" => Stuff { color: c(0.30, 0.29, 0.28), rough: Some(0.5), metal: Some(1.), ..s },
+            "brass" => Stuff { color: c(0.78, 0.56, 0.24), rough: Some(0.3), metal: Some(1.), ..s },
+            "leather" => Stuff { color: c(0.085, 0.040, 0.018), rough: Some(0.55), ..s },
+            "linen" => Stuff { color: c(0.62, 0.54, 0.40), rough: Some(0.9), ..s },
+            "bakelite" => Stuff { color: c(0.016, 0.011, 0.009), rough: Some(0.32), ..s },
+            "enamel" => Stuff { color: c(0.70, 0.64, 0.49), rough: Some(0.45), ..s },
+            "ink" => Stuff { color: c(0.012, 0.011, 0.010), rough: Some(0.6), ..s },
+            "wood" => Stuff { color: c(0.30, 0.17, 0.08), rough: Some(0.6), ..s },
+            "feather" => Stuff { color: c(0.55, 0.51, 0.44), rough: Some(0.8), through: 0.2, two_sided: Some(true), ..s },
             "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
             "neon" => Stuff { color: c(0.05, 0.05, 0.05), rough: Some(0.3), glow: c(0.1, 0.7, 1.), power: Some(14.), ..s },
             "lamp" => Stuff { color: c(0.8, 0.8, 0.8), rough: Some(0.6), glow: c(1., 0.72, 0.42), power: Some(10.), ..s },

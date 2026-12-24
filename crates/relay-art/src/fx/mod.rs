@@ -1,5 +1,6 @@
 //! Effects with a shape (docs/ART.md, "Effects"): an orb, a beam between two places, lightning, a stream along a
-//! path, a ring or a glyph, a trail behind what moves, an aura, a shield, a flame. [`ask`] is what one is asked for with;
+//! path, a ring or a glyph, a trail behind what moves, an aura, a shield, a flame; and what is no light but is lit:
+//! leaves, snow and rain in the wind ([`flying`]), a splash and a ribbon of water ([`water`]). [`ask`] is what one is asked for with;
 //! [`glow`] what each is made of (lines, balls and mist of light) and how a ray sees it; the rest are the kinds.
 //! All go by one clock: the same second is the same picture, and after `loop` seconds it is as it was.
 
@@ -8,11 +9,14 @@ mod aura;
 mod beam;
 mod curve;
 pub mod flame;
+pub mod flying;
 pub mod glow;
+pub mod look;
 pub mod maps;
 pub mod noise;
 mod orb;
 mod ring;
+pub mod water;
 
 pub use ask::{Facing, FxAsk, Kind, Said};
 pub use glow::{Glow, Glows, Line};
@@ -25,6 +29,7 @@ pub const SPEC: &str = r##"Effects with a shape: one line each, in every picture
 `loop` seconds, light what is near, are seen in mirrors, and blur with shutter and lens.
 effect("Orb", "orb")                                  then render(..., effects="Orb") or a list; alone: render(..., of="Orb")
 render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, no line in the recipe
+Quick looks, a second or two: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
 orb        a burning ball: boiling skin, ragged rims, sparks, wisps. at= (else over the higher hand)  wisps= rings=3
 beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
 lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
@@ -35,6 +40,11 @@ aura       flame that lies on a body and licks upward. on= (else the first thing
 shield     a ball of cells round a place: bright at its rim and where it meets things; rings=3: how much strikes it  cells= (0: smooth)
 flame      like="candle" "lantern" "torch" "campfire" "brazier": see-through, blue at the wick, flickers, lights what is near, trails when carried.
            at="Wick": stands on top of what is made of that (untold: on a wick, else on top)  size: how high  wide= wind=[x,y,z] m/s  smoke=0 (1: much)
+In the air, lit by the picture's light: they fill it, near ones soft, and fall and turn as what they are. wind=[x,y,z] m/s  many=
+           at= wide=2.5: only so far round a place   color= autumn green blossom rose white crow grey or "#rrggbb"   loop=8
+leaves petals feathers ash snow rain dust
+splash     a crown of water that rises, falls, a jet, drops, rings: at= (else at the feet)  size=.5: the crown's width  rings=3 (0: none)
+water      a ribbon of water along path=[p, q, ..] or at= to=: (else winds round what is there)  size=.07: how thick  twist= sparks= (drops)
 All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
   material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=
   color= fire blood holy frost water storm arcane poison nature spirit void moon or "#rrggbb"; core= edge= of their own
@@ -46,13 +56,14 @@ Smoke, fire, haze, embers, halos: art_spec("atmosphere"). A flipbook for a game:
 effect("Orb", "orb", size=.24, color="blood")
 effect("Tie", "beam", at=[-.6, 0, 2.1], to=[.9, -.2, 0], color="arcane")
 effect("Lit", "flame", like="torch")
+effect("Blown", "leaves", wind=[2, 0, 0])
 effect("Fall", "stream", path=[[0, 0, 2.2], [.1, 0, 1.4], [0, .1, 0]], color="frost")
 render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
 ```
 "##;
 
 /// Raised when what an effect looks like changes, so that kept pictures of it are drawn anew.
-pub const MADE_BY: &str = "fx 2";
+pub const MADE_BY: &str = "fx 3";
 
 /// Where an effect is at one moment of a picture.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -61,6 +72,8 @@ pub struct Here {
     pub at: Vec<V3>,
     /// The same some time before, evenly from now back, of what leaves a trail.
     pub past: Vec<Vec<V3>>,
+    /// A flame with nothing it burns on: in a hand, in the air. Its foot is seen.
+    pub bare: bool,
 }
 
 /// What a kind has to go by to be made for one picture.
@@ -120,7 +133,15 @@ impl Now<'_> {
         if self.eye.flat { self.eye.back } else { let d = sub(self.eye.at, p); let l = dot(d, d).sqrt().max(1e-9); d.map(|x| x / l) }
     }
 
+    /// What it is made of when that is not light: the same faces at each of these times from the picture's middle.
+    pub fn solid(&self, offs: &[f32]) -> Option<flying::Solid> {
+        if self.ask.kind.flies() { flying::solid(self, offs) } else { water::solid(self, offs) }
+    }
+
     pub fn made(&self) -> Glow {
+        if flying::small(self.ask.kind) {
+            return Glow { lines: flying::flecks(self), open: self.open, ..Glow::default() };
+        }
         let mut g = match self.ask.kind {
             Kind::Orb => orb::made(self),
             Kind::Beam => beam::beam(self),
@@ -131,6 +152,8 @@ impl Now<'_> {
             Kind::Shield => ring::shield(self),
             Kind::Aura => aura::aura(self),
             Kind::Flame => flame::flame(self),
+            // Of faces, or flecks.
+            _ => Glow::default(),
         };
         let k = self.ask.glow / self.exposure;
         g.lines.iter_mut().flatten().for_each(|l| l.c = l.c.map(|c| c.map(|x| x * k)));

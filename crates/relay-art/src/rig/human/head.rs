@@ -4,6 +4,7 @@
 //! point between the eyes above the ears' openings: x to its left, y to its back, z up.
 
 use super::body::{Bones, Make};
+use super::cast::read;
 use super::build::HumanRecipe;
 use super::field::{Field, Limb, Part, Press, Ring, Shape, What};
 use super::skin::Skin;
@@ -36,6 +37,18 @@ pub struct Face {
     pub brow: Vec<V3>,
     /// Where the jaw turns.
     pub hinge: V3,
+    /// Where its lids and lips really run, on a head made from the cage.
+    pub lines: Option<std::sync::Arc<Lines>>,
+}
+
+/// Lines across a face as heights over places, in order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Lines {
+    /// The rims of the upper and lower lid, as [`Face::at_eye`] has them.
+    pub lids: [Vec<[f32; 2]>; 2],
+    /// Where the red of the upper and the lower lip ends, and the line between them, in the model.
+    pub red: [Vec<[f32; 2]>; 2],
+    pub line: Vec<[f32; 2]>,
 }
 
 impl Face {
@@ -64,6 +77,7 @@ impl Face {
 
     /// The rims of the upper and lower lid above a place across the eye.
     pub fn rims(&self, x: f32) -> [f32; 2] {
+        if let Some(l) = &self.lines { return [read(&l.lids[0], x), read(&l.lids[1], x)] }
         let t = (x / self.open[2]).clamp(-1., 1.);
         // Highest a little toward the nose, lowest a little away from it.
         let up = (1. - (t + 0.12 * (1. - t * t)).abs().powf(2.2)).max(0.);
@@ -84,6 +98,7 @@ impl Face {
 
     /// The height of the line between the lips over a place across the mouth, both from the head's middle.
     pub fn lips_at(&self, x: f32) -> f32 {
+        if let Some(l) = &self.lines { return read(&l.line, x.abs()) }
         let (mid, end) = (self.mouth[1], self.mouth[0]);
         let t = (x.abs() / end[0].max(1e-6)).min(1.6);
         // Low in the middle, up beside it, down to the corner.
@@ -93,6 +108,7 @@ impl Face {
 
     /// How high the red of the upper and lower lip is over a place across the mouth, in metres.
     pub fn lip_high(&self, x: f32) -> [f32; 2] {
+        if let Some(l) = &self.lines { let m = read(&l.line, x.abs()); return [(read(&l.red[0], x.abs()) - m).max(0.), (m - read(&l.red[1], x.abs())).max(0.)] }
         let t = (x.abs() / self.mouth[0][0].max(1e-6)).min(1.);
         let round = (1. - t * t).max(0.);
         // Two peaks with a dip between them above, one full curve below.
@@ -242,7 +258,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, m: &mut Make) -> Face {
 
     let mut face = Face {
         at, cm, eye, ball: ball * cm, lid: lid * cm, open: wide, tilt, mouth: [corner, p(0., my, mz)], lips, nose: tip, nose_wide: nw,
-        cheek: p(4.5, -7.6, z(-3.6)), ear, ear_size: es, chin, brow: Vec::new(), hinge: p(5.6, -0.6, -1.8),
+        cheek: p(4.5, -7.6, z(-3.6)), ear, ear_size: es, chin, brow: Vec::new(), hinge: p(5.6, -0.6, -1.8), lines: None,
     };
 
     // ---- what is raised and dented
@@ -539,24 +555,32 @@ fn mouth(s: &mut Skin, f: &Face, marks: &mut Marks) {
     marks.wet = (0..s.tris.len()).map(|t| t >= first).collect();
 }
 
+/// How far round the ball from its front the iris reaches, in radians.
+pub const IRIS: f32 = 0.50;
+
 /// A ball for the left eye, its pole ahead so that iris and pupil lie in rings; its hidden back is left out.
 pub fn eye(f: &Face) -> Skin {
-    ball(f.eye, f.ball)
+    // The clear front of the eye is a smaller ball that stands out of the white.
+    let out = |a: f32| 1. + 0.052 * (1. - (a / 0.60).powi(2)).max(0.).powf(1.35);
+    rings(f.eye, f.ball, 24, &[0.10, 0.21, 0.32, 0.42, 0.50, 0.58, 0.70, 0.92, 1.25, 1.7], &out)
 }
 
 /// An eyeball of half size `big` at `at`, its clear front toward -y.
 pub fn ball(at: V3, big: f32) -> Skin {
-    let (round, rows) = (20usize, [0.09f32, 0.2, 0.34, 0.5, 0.72, 1.0, 1.35, 1.75]);
-    let mut s = Skin { at: vec![add(at, [0., -big, 0.])], tris: Vec::new() };
+    // The clear front of the eye stands out a little.
+    rings(at, big, 20, &[0.09, 0.2, 0.34, 0.5, 0.72, 1.0, 1.35, 1.75], &|a| 1. + 0.035 * (1. - (a / 0.5).min(1.)).powf(0.7))
+}
+
+/// A ball in rings about its pole ahead, each so many radians round and as far out as `out` says of it.
+fn rings(at: V3, big: f32, round: usize, rows: &[f32], out: &dyn Fn(f32) -> f32) -> Skin {
+    let mut s = Skin { at: vec![add(at, [0., -big * out(0.), 0.])], tris: Vec::new() };
     for a in rows {
         for k in 0..round {
             let (sn, cs) = (k as f32 / round as f32 * std::f32::consts::TAU).sin_cos();
-            // The clear front of the eye stands out a little.
-            let r = big * (1. + 0.035 * (1. - (a / 0.5).min(1.)).powf(0.7));
+            let r = big * out(*a);
             s.at.push(add(at, [a.sin() * cs * r, -a.cos() * r, a.sin() * sn * r]));
         }
     }
-    s.at[0][1] = at[1] - big * 1.035;
     let n = round as u32;
     let v = |r: u32, k: u32| 1 + r * n + k % n;
     for k in 0..n {
@@ -792,7 +816,7 @@ pub fn moved(f: &Face, name: &str, p: V3, lip: i8, inside: Option<f32>, lid: Opt
         }
         "jaw_open" => {
             // Turned about the hinge by the ears, what is under the lips whole.
-            let turn = 0.26f32;
+            let turn = if f.lines.is_some() { super::bust::JAW } else { 0.26f32 };
             let l = f.cm_of(q);
             let (h, c) = (f.cm_of(f.hinge), f.cm_of(corner));
             // The line from the hinge to the mouth, and on from there level.

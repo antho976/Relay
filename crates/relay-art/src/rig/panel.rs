@@ -63,7 +63,8 @@ pub(super) fn laid(line: &[([f64; 6], bool)], tree: &Bvh, which: usize, outline:
     }
     if pts.len() < 4 { return Err("its outline finds nothing to lie on: its places should be on the body, and the degrees after @ the way out to the skin".into()) }
     let ends = |k: usize| line[0].0[k] - line[line.len() - 1].0[k];
-    let ring = (0..3).map(|k| ends(k) * ends(k)).sum::<f64>() < 1e-8 || (outline && len(sub(pts[0].0, pts[pts.len() - 1].0)) < 0.012);
+    // The way out counts as well: places round one bone all start from the same spot on it.
+    let ring = (0..6).map(|k| ends(k) * ends(k)).sum::<f64>() < 1e-8 || (outline && len(sub(pts[0].0, pts[pts.len() - 1].0)) < 0.012);
     if ring && pts.len() > 8 { pts.pop(); }
     let n = pts.len();
     // The creases under it are not its own.

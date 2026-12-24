@@ -26,6 +26,8 @@ pub mod graft;
 pub mod grip;
 pub mod grow;
 pub mod hand;
+pub mod harness;
+pub mod strap;
 pub mod helpers;
 pub mod holds;
 pub mod beast;
@@ -226,6 +228,9 @@ pub struct Figure {
     pub cloth: Vec<crate::cloth::Said>,
     /// Bones other bones move (`twist()`).
     pub driven: Vec<helpers::Driven>,
+    /// Bones of armour: lames that go with two bones by a share, and plates that hang (`armor()`).
+    pub slides: Vec<harness::Slide>,
+    pub hung: Vec<harness::Hung>,
     /// What was put on it, by its `part` layer: the material the recipe named, which a painted one no longer has.
     pub parts: Vec<String>,
     /// The materials the recipe gave a figure that is painted, by the `named` face layer.

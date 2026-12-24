@@ -66,6 +66,8 @@ pub struct Drawn {
     pub off: Vec<f32>,
     /// How high the line stands: 1 on the crest of a full one, 0 beside it.
     pub crest: Vec<f32>,
+    /// Metres inside of where the ground is cut down for it, less than 0 outside.
+    pub ground: Vec<f32>,
     pub reach: f32,
 }
 
@@ -75,11 +77,11 @@ type Bit = (P, P, f32, f32, bool);
 impl Drawn {
     pub fn new(lo: P, hi: P, cell: f32, reach: f32) -> Drawn {
         let n = [0, 1].map(|k| ((hi[k] - lo[k]) / cell).ceil().max(1.) as usize + 1);
-        Drawn { lo, cell, n, off: vec![reach; n[0] * n[1]], crest: vec![0.; n[0] * n[1]], reach }
+        Drawn { lo, cell, n, off: vec![reach; n[0] * n[1]], crest: vec![0.; n[0] * n[1]], ground: vec![-reach; n[0] * n[1]], reach }
     }
 
     pub fn bytes(&self) -> usize {
-        self.off.len() * 8
+        self.off.len() * 12
     }
 
     fn mix(&self, v: &[f32], p: P, out: f32) -> f32 {
@@ -96,6 +98,7 @@ impl Drawn {
 
     pub fn off(&self, p: P) -> f32 { self.mix(&self.off, p, self.reach) }
     pub fn crest(&self, p: P) -> f32 { self.mix(&self.crest, p, 0.) }
+    pub fn ground(&self, p: P) -> f32 { self.mix(&self.ground, p, -self.reach) }
 
     /// Draws strokes in their order. `full` is half the width of a line that stands to its full height.
     pub fn draw(&mut self, strokes: &[Stroke], full: f32, gap: f32) {

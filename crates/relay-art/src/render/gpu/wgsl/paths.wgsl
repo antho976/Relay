@@ -9,7 +9,7 @@ struct Sum {
     air: vec3f, veil: f32,
     clear: f32, subject: f32, shade: vec2f,
     shades: vec3f, n: u32,
-    dull: f32, rest: vec3u,
+    dull: f32, rest: array<u32, 3>,
 }
 @group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
 @group(1) @binding(1) var<storage, read_write> wants: array<u32>;

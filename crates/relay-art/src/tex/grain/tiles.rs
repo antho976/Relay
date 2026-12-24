@@ -293,6 +293,42 @@ pub fn knit(p: &mut Plot) {
     fuzz(p, 2600, 6., 1.6);
 }
 
+/// Mail: each ring through the four next to it, a row leaning one way and the next the other, each shut with a rivet.
+pub fn mail(p: &mut Plot) {
+    let (nx, ny) = (6i32, 8i32);
+    let seed = p.seed;
+    let (px, py) = (p.long / nx as f32, p.wide / ny as f32);
+    // Radius to the middle of the wire, half the wire, and how a ring leans: its cosine and sine.
+    let (big, wire, c, s) = (3.85 * MM, 0.90 * MM, 0.93f32, 0.367f32);
+    let got: Vec<[f32; 3]> = (0..super::SIDE * super::SIDE).map(|i| {
+        let n = super::SIDE;
+        let (x, y) = (((i % n) as f32 + 0.5) / n as f32 * p.long, ((i / n) as f32 + 0.5) / n as f32 * p.wide);
+        let (cx, cy) = ((x / px).floor() as i32, (y / py).floor() as i32);
+        let mut best = [-3.0 * MM, -0.30, 0.];
+        for row in cy - 1..=cy + 1 {
+            for col in cx - 1..=cx + 1 {
+                let k = crate::tex::noise::hash(col.rem_euclid(nx), row.rem_euclid(ny), 3, seed);
+                let r = |b: u32| ((k >> b) & 255) as f32 / 255. - 0.5;
+                let odd = row.rem_euclid(2) == 1;
+                let at = [(col as f32 + if odd { 1. } else { 0.5 } + 0.05 * r(0)) * px, (row as f32 + 0.5 + 0.05 * r(8)) * py];
+                let (dx, dy) = (x - at[0], y - at[1]);
+                let up = if odd { 1. } else { -1. };
+                let far = (dx * dx + (dy / c) * (dy / c)).sqrt();
+                // Flattened where its ends lap, with a rivet's head there.
+                let lap = { let (ax, ay) = (dx - big * 0.7 * if r(16) > 0. { 1. } else { -1. }, dy + big * 0.68 * c * up); ax * ax + ay * ay };
+                let w = wire * (1. + 0.45 * ease(1.5 * MM * MM * 1.6, 0., lap));
+                let q = (far - big) / w;
+                if q.abs() >= 1. { continue }
+                let head = 0.42 * MM * ease(0.36 * MM * MM, 0.10 * MM * MM, lap);
+                let h = up * s * dy / c + wire * dome(q) + head + 0.12 * MM * r(4);
+                if h > best[0] { best = [h, 0.10 + 0.20 * dome(q) - 0.10 * (1. - ease(-1.6 * MM, 1.2 * MM, h)) + 0.10 * r(20), 0.05 * r(12)] }
+            }
+        }
+        best
+    }).collect();
+    put!(p, |i| 0.8 * got[i][0], got[i][1], got[i][2]);
+}
+
 pub fn rope(p: &mut Plot) {
     let a = p.strokes(Strokes { bend: 0.05, ..lines(3000, [8., 34.], [0.06, 0.20], 0.10, 1) }, None);
     let b = p.cloud([24. * MM, 0.5 * MM], 3, 0.7, 0.1, 2);
@@ -514,4 +550,12 @@ pub fn dirt(p: &mut Plot) {
     let clots = p.pits(360, [0.18 * MM, 0.7 * MM], 4);
     put!(p, |i| 0.040 * MM * a[i] + 0.030 * MM * (1. - grain[i][0]) * grain[i][2] + 0.11 * MM * clots[i],
         0.080 * a[i] + 0.16 * (grain[i][2] - 0.5) + 0.07 * (0.5 - grain[i][0]) - 0.14 * clots[i] + 0.22 * lint[i], 0.02 * a[i]);
+}
+
+/// A ground matted with a round punch, blow by blow, as goldsmiths and etchers do round what is to stand out.
+pub fn matted(p: &mut Plot) {
+    let blow = p.cells([0.62 * MM, 0.62 * MM], None, 1);
+    let lumps = p.cloud([1.6 * MM, 1.6 * MM], 3, 0.6, 0.3, 2);
+    let bowl: Vec<f32> = blow.iter().map(|c| dome((c[0] * 1.25).min(1.))).collect();
+    put!(p, |i| 0.085 * MM * (0.45 - bowl[i]) * (0.75 + 0.5 * blow[i][2]) + 0.012 * MM * lumps[i], 0.10 * bowl[i] + 0.05 * lumps[i] - 0.04, 0.10 * (0.5 - bowl[i]) + 0.03 * lumps[i]);
 }

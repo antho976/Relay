@@ -88,6 +88,12 @@ impl Whole {
             }
         }
         m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(n)));
+        // Where each point of a face is on the usual one: its paint goes by that.
+        if self.human.parts.iter().all(|g| g.still.is_empty()) { return }
+        let still: Vec<[f32; 6]> = m.positions.iter().map(|p| self.of(*p).and_then(|(g, v)| g.still.get(v)).copied().unwrap_or([0., 0., -20., 3., 3., 0.])).collect();
+        for (k, name) in crate::tex::visage::LAYERS.iter().enumerate() {
+            m.set_layer(name, Domain::Point, Data::F32(Arc::new(still.iter().map(|s| s[k]).collect())));
+        }
     }
 
     pub fn morphs(&self, m: &Mesh, part: &[u32]) -> Vec<Morph> {
