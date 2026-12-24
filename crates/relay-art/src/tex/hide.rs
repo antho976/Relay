@@ -354,7 +354,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     };
     if let Some(m) = k.mane { c.mane = m; if kind == "horse" { c.tip = m } }
     let pattern = k.pattern.as_deref().unwrap_or(c.pattern);
-    let is = |i: HideIs| Field::Hide { of: of.clone(), is: i };
+    let is = |i: HideIs| Field::Pelt { of: of.clone(), is: i };
     let one = |c: Rgb| Some(Paint::One(c));
     let num = Field::Num;
     let n = |kind: Kind, size: f64, s: u32| Field::noise(kind, size, k.seed.wrapping_mul(97).wrapping_add(s));

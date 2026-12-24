@@ -3,6 +3,8 @@
 //! a bone or a fold shows. All are places in the model; a number below zero is inside.
 
 use super::super::grow::Form;
+use super::roll::Roll;
+use super::strand::Strand;
 use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 
@@ -82,6 +84,40 @@ impl Limb {
     fn bounds(&self) -> (V3, V3) {
         let e = [add(self.a, mul(self.dir, self.from)), add(self.a, mul(self.dir, self.to))];
         (std::array::from_fn(|k| e[0][k].min(e[1][k]) - self.most), std::array::from_fn(|k| e[0][k].max(e[1][k]) + self.most))
+    }
+}
+
+/// A shape alike on both sides, known by how far off it is at the points of a grid over its left half.
+#[derive(Debug, Clone)]
+pub struct Cast {
+    pub lo: V3,
+    pub cell: f32,
+    pub n: [usize; 3],
+    pub far: std::sync::Arc<Vec<f32>>,
+}
+
+impl Cast {
+    pub fn far(&self, p: V3) -> f32 {
+        let q = [p[0].abs(), p[1], p[2]];
+        let mut off = 0f32;
+        let (mut i, mut t) = ([0usize; 3], [0f32; 3]);
+        for k in 0..3 {
+            let x = (q[k] - self.lo[k]) / self.cell;
+            let c = x.clamp(0., (self.n[k] - 1) as f32 - 1e-3);
+            off += (x - c) * (x - c);
+            i[k] = c as usize;
+            t[k] = c - i[k] as f32;
+        }
+        let at = |x: usize, y: usize, z: usize| self.far[((i[2] + z) * self.n[1] + i[1] + y) * self.n[0] + i[0] + x];
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let row = |y: usize, z: usize| mix(at(0, y, z), at(1, y, z), t[0]);
+        let flat = |z: usize| mix(row(0, z), row(1, z), t[1]);
+        mix(flat(0), flat(1), t[2]) + off.sqrt() * self.cell
+    }
+
+    fn bounds(&self) -> (V3, V3) {
+        let hi: V3 = std::array::from_fn(|k| self.lo[k] + (self.n[k] - 1) as f32 * self.cell);
+        ([-hi[0], self.lo[1], self.lo[2]], hi)
     }
 }
 
@@ -211,7 +247,11 @@ fn round_off(p: f32, q: f32, w: f32, r: [f32; 3], n: f32) -> f32 {
 pub enum Shape {
     Lump(Form),
     Limb(Box<Limb>),
+    Cast(Cast),
+    Roll(Box<Roll>),
     Path(Box<Path>),
+    /// A muscle that lies on what is there: to be raised.
+    Strand(Box<Strand>),
 }
 
 #[derive(Debug, Clone)]
@@ -219,6 +259,8 @@ pub enum What {
     /// Melted into what there is, this far round where they meet; or out of it.
     Join(f32),
     Take(f32),
+    /// A roll of flesh, joined as softly as it says at each place on it.
+    Hang,
     /// The surface raised by so much in the middle of an egg, to nothing at its rim; less than 0 dents.
     Raise(f32),
     /// The surface raised inside the shape's box by what a function says of each place.
@@ -239,6 +281,8 @@ impl std::fmt::Debug for Press {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
     Trunk,
+    /// Flesh of the trunk that hangs over the legs.
+    Flesh,
     Head,
     Arm,
     Leg,
@@ -266,9 +310,12 @@ impl Piece {
         let (a, b) = match &shape {
             Shape::Lump(f) => f.bounds(),
             Shape::Limb(l) => l.bounds(),
+            Shape::Cast(c) => c.bounds(),
+            Shape::Roll(r) => r.bounds(),
             Shape::Path(l) => l.bounds(),
+            Shape::Strand(r) => r.bounds(),
         };
-        let m = match what { What::Join(m) | What::Take(m) => m, What::Raise(_) | What::Press(_) => 0. };
+        let m = match (&what, &shape) { (What::Join(m) | What::Take(m), _) => *m, (What::Hang, Shape::Roll(r)) => r.above.max(r.under), _ => 0. };
         Piece { shape, what, part, lo: a.map(|x| x - m), hi: b.map(|x| x + m) }
     }
 
@@ -276,8 +323,19 @@ impl Piece {
         match &self.shape {
             Shape::Lump(f) => f.far(p),
             Shape::Limb(l) => l.far(p),
+            Shape::Cast(c) => c.far(p),
+            Shape::Roll(r) => r.on(p).far,
             Shape::Path(l) => l.far(p),
+            Shape::Strand(_) => 1.,
         }
+    }
+
+    /// Whether it lies on the right alone.
+    pub fn left_out(&self) -> bool { self.lo[0] + self.hi[0] < 0. }
+
+    /// Whether it is flesh, not a dent or a fold in some.
+    fn solid(&self) -> bool {
+        matches!(self.what, What::Join(_) | What::Hang)
     }
 
     /// The same on the other side.
@@ -287,7 +345,10 @@ impl Piece {
             Shape::Lump(Form::Bar { a, b, ra, rb }) => Shape::Lump(Form::Bar { a: m(*a), b: m(*b), ra: *ra, rb: *rb }),
             Shape::Lump(Form::Egg { at, r, turn }) => Shape::Lump(Form::Egg { at: m(*at), r: *r, turn: turn.map(m) }),
             Shape::Limb(l) => Shape::Limb(Box::new(Limb { a: m(l.a), dir: m(l.dir), out: m(l.out), front: m(l.front), ..(**l).clone() })),
+            Shape::Cast(c) => Shape::Cast(c.clone()),
+            Shape::Roll(r) => Shape::Roll(Box::new(r.across())),
             Shape::Path(l) => Shape::Path(Box::new(l.over(&m))),
+            Shape::Strand(r) => Shape::Strand(Box::new(r.across())),
         };
         let what = match &self.what { What::Press(h) => { let h = h.0.clone(); What::Press(Press(std::sync::Arc::new(move |p| h([-p[0], p[1], p[2]])))) } w => w.clone() };
         Piece { shape, what, part: self.part, lo: [-self.hi[0], self.lo[1], self.lo[2]], hi: [-self.lo[0], self.hi[1], self.hi[2]] }
@@ -314,17 +375,25 @@ pub struct Field {
 impl Field {
     pub fn new(pieces: Vec<Piece>) -> Field {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in pieces.iter().filter(|p| matches!(p.what, What::Join(_))) {
+        for p in pieces.iter().filter(|p| p.solid()) {
             (0..3).for_each(|k| { lo[k] = lo[k].min(p.lo[k]); hi[k] = hi[k].max(p.hi[k]); });
         }
         let block = BLOCK * ((hi[2] - lo[2]) / 1.8).max(0.05);
         let lo = lo.map(|x| x - block);
         let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + block - lo[k]) / block).ceil() as usize);
+        // One is felt as far off as the widest melt of those that come after it by its side: cut off nearer, the skin
+        // has a step there.
+        let melts = |p: &Piece| match (&p.what, &p.shape) { (What::Join(k) | What::Take(k), Shape::Lump(_) | Shape::Limb(_)) => *k, _ => 0. };
+        let felt: Vec<(V3, V3)> = pieces.par_iter().enumerate().map(|(i, p)| {
+            if melts(p) <= 0. { return (p.lo, p.hi) }
+            let more = pieces[i + 1..].iter().map(|q| (melts(q) - melts(p), q)).filter(|(k, q)| *k > 0. && (0..3).all(|x| p.lo[x] < q.hi[x] && p.hi[x] > q.lo[x])).fold(0f32, |a, (k, _)| a.max(k));
+            (p.lo.map(|x| x - more), p.hi.map(|x| x + more))
+        }).collect();
         let near = (0..n[0] * n[1] * n[2]).into_par_iter().map(|i| {
             let c = [i % n[0], i / n[0] % n[1], i / n[0] / n[1]];
             let a: V3 = std::array::from_fn(|k| lo[k] + (c[k] as f32 - 0.6) * block);
             let b = a.map(|x| x + block * 2.2);
-            pieces.iter().enumerate().filter(|(_, p)| (0..3).all(|k| p.lo[k] < b[k] && p.hi[k] > a[k])).map(|(i, _)| i as u16).collect()
+            felt.iter().enumerate().filter(|(_, p)| (0..3).all(|k| p.0[k] < b[k] && p.1[k] > a[k])).map(|(i, _)| i as u16).collect()
         }).collect();
         Field { pieces, lo, n, near, block }
     }
@@ -335,7 +404,7 @@ impl Field {
 
     /// The box round the pieces of some parts.
     pub fn round(&self, is: impl Fn(Part) -> bool) -> (V3, V3) {
-        self.pieces.iter().filter(|p| is(p.part) && matches!(p.what, What::Join(_))).fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p.lo[k])), std::array::from_fn(|k| b[k].max(p.hi[k]))))
+        self.pieces.iter().filter(|p| is(p.part) && p.solid()).fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p.lo[k])), std::array::from_fn(|k| b[k].max(p.hi[k]))))
     }
 
     fn close(&self, p: V3) -> &[u16] {
@@ -348,14 +417,36 @@ impl Field {
 
     /// How far a place is from the skin, about; below zero inside. Far from it, only far.
     pub fn at(&self, p: V3) -> f32 {
+        self.of(p, self.close(p))
+    }
+
+    /// The same of some pieces only.
+    fn of(&self, p: V3, close: &[u16]) -> f32 {
         let mut d = 1f32;
-        for i in self.close(p) {
+        for (n, i) in close.iter().enumerate() {
             let q = &self.pieces[*i as usize];
             d = match &q.what {
                 What::Join(k) => melt(d, q.far(p), *k),
                 What::Take(k) => -melt(-d, q.far(p), *k),
+                What::Hang => {
+                    let Shape::Roll(r) = &q.shape else { continue };
+                    let on = r.on(p);
+                    let mut k = r.melt(on.up);
+                    // Between two walls that face each other nothing is seen, and a slit narrower than the skin's
+                    // triangles has them go through each other: there it is flesh. A crease that opens stays a line.
+                    let wide = if q.part == Part::Head { 0.5 } else { 1. } * self.block;
+                    let gap = d + on.far;
+                    if gap < wide * 1.2 && d > -0.15 * wide && on.far > -0.15 * wide {
+                        // Felt over some way: a jump in what it says would be a step in the skin.
+                        let e = 0.26 * wide;
+                        let facing = ((d - self.of(add(p, mul(on.out, e)), &close[..n])) / e).clamp(0., 1.);
+                        k = k.max(0.62 * wide * facing * (1. - gap.max(0.) / (1.2 * wide)));
+                    }
+                    melt(d, on.far, k)
+                }
                 What::Press(h) => if (0..3).all(|k| p[k] > q.lo[k] && p[k] < q.hi[k]) { d - h.0(p) } else { d },
                 What::Raise(h) => {
+                    if let Shape::Strand(r) = &q.shape { d -= h * r.at(p); continue }
                     let Shape::Lump(Form::Egg { at, r, turn }) = &q.shape else { continue };
                     let v = sub(p, *at);
                     let s: f32 = (0..3).map(|k| (dot(turn[k], v) / r[k]).powi(2)).sum();
@@ -387,9 +478,47 @@ impl Field {
         p
     }
 
+    /// How far a place on the skin is from a crease that a roll makes with what is under it, about; 1 with none near.
+    pub fn crease(&self, p: V3) -> f32 {
+        let (mut d, mut near) = (1f32, 1f32);
+        for i in self.close(p) {
+            let q = &self.pieces[*i as usize];
+            let (far, m) = match (&q.what, &q.shape) {
+                (What::Hang, Shape::Roll(r)) => { let on = r.on(p); if on.up < 0.55 { near = near.min((d - on.far).abs() + on.up * r.above * 0.5) } else { near = near.min((d - on.far).abs() + r.above) } (on.far, r.melt(on.up)) }
+                (What::Join(k), _) => (q.far(p), *k),
+                _ => continue,
+            };
+            // A later one over the crease hides it.
+            if far < d - m { near = 1. }
+            d = melt(d, far, m);
+        }
+        near
+    }
+
+    /// Where on the body what hangs at a place hangs from: the place itself where nothing does.
+    pub fn from_where(&self, p: V3) -> V3 {
+        let (mut d, mut best, mut out) = (1f32, 0f32, p);
+        for i in self.close(p) {
+            let q = &self.pieces[*i as usize];
+            if let (What::Hang, Shape::Roll(r)) = (&q.what, &q.shape) {
+                let on = r.on(p);
+                // Nothing at the crease, where it goes with the skin beside it, all of it at the tip.
+                let k = ((d - on.far) / (1.1 * on.r).max(1e-6)).clamp(0., 1.);
+                if k > best {
+                    best = k;
+                    out = add(p, mul(on.lift, (1. - on.up) * k));
+                }
+                d = d.min(on.far);
+            } else if q.solid() {
+                d = d.min(q.far(p));
+            }
+        }
+        out
+    }
+
     /// How far a place is from the shapes of some parts alone, not melted.
     pub fn from_part(&self, p: V3, is: impl Fn(Part) -> bool) -> f32 {
-        self.close(p).iter().map(|i| &self.pieces[*i as usize]).filter(|q| matches!(q.what, What::Join(_)) && is(q.part)).map(|q| q.far(p)).fold(1., f32::min)
+        self.close(p).iter().map(|i| &self.pieces[*i as usize]).filter(|q| q.solid() && is(q.part)).map(|q| q.far(p)).fold(1., f32::min)
     }
 }
 

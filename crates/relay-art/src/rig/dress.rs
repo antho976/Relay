@@ -20,10 +20,30 @@ const FAR: f32 = 0.09;
 /// The weights of the points of a garment `m`, by the sheet it fell as: both of its sides get
 /// the same. Then those of the sheet's own points.
 pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weights>, Vec<Weights>) {
+    if let Some(r) = &sewn.ride {
+        // Folds go along with the smooth sheet they stand on, and that hangs as a garment does.
+        let (few, own) = (Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: sewn.fabric, t: sewn.t, ..Default::default() }, |w: &[Weights]| -> Vec<super::Hang> { ridden(&r.with(), w).into_iter().map(|w| hang(most(w, 4))).collect() });
+        let sheet = tried(&few, self::sheet(&few, under, f), under, f);
+        let whole = Figure { mesh: Mesh::from_triangles(sewn.points.iter().map(|p| p.0).collect(), &sewn.tris), skin: own(&sheet), ..Default::default() };
+        return (sewn_on(m, &whole, sewn.t), sheet);
+    }
     let sheet = tried(sewn, sheet(sewn, under, f), under, f);
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let whole = Figure { mesh: Mesh::from_triangles(pts, &sewn.tris), skin: sheet.iter().cloned().map(hang).collect(), ..Default::default() };
     (sewn_on(m, &whole, sewn.t), sheet)
+}
+
+/// The weights of what goes along with a sheet of few points, each by a few of its points.
+pub(super) fn ridden(with: &[Vec<(u32, f32)>], w: &[Weights]) -> Vec<Weights> {
+    with.par_iter().with_min_len(512).map(|r| {
+        let mut out: Weights = Vec::with_capacity(8);
+        for (k, x) in r.iter().filter(|r| r.1 > 0.) {
+            for (b, y) in &w[*k as usize] {
+                match out.iter_mut().find(|o| o.0 == *b) { Some(o) => o.1 += x * y, None => out.push((*b, x * y)) }
+            }
+        }
+        out
+    }).collect()
 }
 
 /// The weights of a garment's points `m` by those of the sheet it was made from, `t` thick. Each point

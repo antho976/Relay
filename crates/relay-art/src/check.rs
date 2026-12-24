@@ -43,6 +43,9 @@ pub struct Rules {
     pub close: Option<bool>,
 }
 
+/// The most triangles of a cliff, a land or a great tree.
+const OUTDOORS: usize = 1_500_000;
+
 impl Default for Rules {
     fn default() -> Rules {
         Rules {
@@ -286,7 +289,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     let part = m.u32s("part");
     // An edge the light runs over as if it were round, whose corner stands out by more than half a
     // millimetre: at arm's length that is most of a pixel.
-    let (mut long, mut worst, mut at) = (0f32, 0f32, None);
+    let (mut long, mut worst, mut at, mut most) = (0f32, 0f32, None, 0f32);
     let mut side: Vec<u32> = (0..m.faces() as u32).collect();
     fn root(o: &mut [u32], mut x: u32) -> u32 {
         while o[x as usize] != x {
@@ -316,6 +319,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
         let out_by = wide / 2. * (turn / 4.).tan();
         if out_by > 5e-4 {
             long += l;
+            most = most.max(out_by);
             if turn > worst {
                 (worst, at) = (turn, Some(a as usize));
             }
@@ -323,7 +327,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     }
     if long > size {
         let sides = (std::f32::consts::TAU / worst).round();
-        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides: seen close, its corners show"), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
+        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, whose corners stand out by {:.1} mm: seen close, they show", most * 1000.), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
@@ -348,8 +352,11 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         let p = m.u32s("part")?[face] as usize;
         recipe?.parts.get(p).map(|p| p.span.clone())
     };
-    if r.triangles > rules.budget {
-        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, rules.budget, rules.name), "done(tris=) for what is sculpted, fewer seg on small lathes and tubes, bev=0 on boxes too small to see; or a larger budget for its class: Nanite takes 200,000 as easily".into(), None);
+    // What lies out of doors is as large as it is, and Nanite draws it.
+    let scenic = recipe.is_some_and(|r| r.scenic);
+    let budget = if scenic { rules.budget.max(OUTDOORS) } else { rules.budget };
+    if r.triangles > budget {
+        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, budget, rules.name), "done(tris=) for what is sculpted, fewer seg on small lathes and tubes, bev=0 on boxes too small to see; or a larger budget for its class: Nanite takes 200,000 as easily".into(), None);
     }
     if f.mats.len() > rules.max_materials {
         push("materials", Severity::Error, format!("{} material slots, most is {}", f.mats.len(), rules.max_materials), "merge materials that look alike".into(), None);
@@ -418,7 +425,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     // Size and pivot.
     let size: [f32; 3] = std::array::from_fn(|k| r.bbox_max[k] - r.bbox_min[k]);
     // Land is as large as it is, and a tree as tall.
-    let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.);
+    let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.) || scenic;
     for k in (0..3).filter(|_| !grown) {
         if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
             push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), "check the units: recipes are in metres".into(), None);
@@ -468,12 +475,15 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         push(l.check, Severity::Warning, l.message.clone(), l.fix.into(), l.face.and_then(part_span));
     }
     let sculpted = crate::sculpt::net::marked(m);
-    let close = rules.close.unwrap_or(sculpted || f.maps.is_some());
+    let close = rules.close.unwrap_or(!scenic && (sculpted || f.maps.is_some()));
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape)).collect();
         for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse") {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
+        }
+        if close {
+            for l in crate::forge::loose::loose(m, &r.parts) { push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span)) }
         }
         if close && f.maps.is_none() && f.worn.is_empty() {
             let (what, fix) = if sculpted { ("it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it", "a.texture({\"Mat\": tex.like(..)}) bakes them") } else { ("only repeating tiles are on it: seen close, nothing on it is its own", "a.texture({\"Mat\": tex.like(..)}) paints it") };

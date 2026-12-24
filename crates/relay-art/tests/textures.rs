@@ -217,9 +217,9 @@ fn the_file_holds_its_pictures_and_tangents() {
     let at = &doc["meshes"][0]["primitives"][0]["attributes"];
     assert!(at["TANGENT"].is_u64() && at["TEXCOORD_1"].is_u64() && at["COLOR_0"].is_null(), "{at}");
     let m = &doc["materials"][0];
-    assert_eq!((m["name"].as_str(), doc["materials"].as_array().unwrap().len(), doc["images"].as_array().unwrap().len()), (Some("M_T"), 1, 3));
+    assert_eq!((m["name"].as_str(), doc["materials"].as_array().unwrap().len(), doc["images"].as_array().unwrap().len()), (Some("M_T"), 1, 4), "colour, normal, shine and which fine tile lies where");
     assert_eq!(m["occlusionTexture"]["index"], m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]);
-    assert_eq!(relay_art::tex::check::sizes(glb).iter().map(|s| (s.1, s.2)).collect::<Vec<_>>(), [(128, 128); 3]);
+    assert_eq!(relay_art::tex::check::sizes(glb).iter().map(|s| (s.1, s.2)).collect::<Vec<_>>(), [(128, 128), (128, 128), (128, 128), (32, 32)]);
     assert_eq!(built(&PAINTED.replace("COLOR", "#8a6040")).glb, *glb, "same recipe, other bytes");
 }
 
@@ -368,7 +368,7 @@ fn a_figure_is_painted_and_keeps_its_bones() {
     assert_eq!(v["ok"], true, "{v}");
     let v = ask(&s, &d, json!({"op": "export", "dir": "out"}));
     let glb = std::fs::read(d.join("out/SK_T.glb")).unwrap_or_else(|e| panic!("{e}: {v}"));
-    assert_eq!(relay_art::tex::check::sizes(&glb).len(), 3);
+    assert_eq!(relay_art::tex::check::sizes(&glb).len(), 4);
     let back = relay_art::rig::Figure::read(&glb, "SK_T").unwrap();
     assert!(back.joints.len() > 20 && back.mesh.faces() > 100);
 }

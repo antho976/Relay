@@ -443,28 +443,39 @@ class Hold(object):
 
 # ---- materials and textures
 
-def texture_as(asset, role, new):
+def at_once(asset, values):
+    """Set together, for one build of the texture. Each on its own starts a build that cuts off the one before, and
+    now and then the engine is left with a texture that has no pixels, and says so in its log alone."""
+    N = unreal.PropertyAccessChangeNotifyMode
+    for n, (key, value) in enumerate(values, 1):
+        asset.set_editor_property(key, value, N.ALWAYS if n == len(values) else N.NEVER)
+
+
+def texture_as(asset, role, new, says=None):
     """The compression and colour space a picture's use asks for; what already fits stays."""
     if role is None:
         return
+    if role == "grain":
+        return grain_picture(asset, says)
     C = unreal.TextureCompressionSettings
     srgb, now = role in ("color", "glow"), asset.get_editor_property("compression_settings")
     want = {"normal": C.TC_NORMALMAP, "orm": C.TC_MASKS, "linear": C.TC_MASKS}.get(role)
-    changed = []
+    changed, values = [], []
     if role == "normal" and now != want or role in ("orm", "linear") and now in (C.TC_DEFAULT, C.TC_NORMALMAP):
-        asset.set_editor_property("compression_settings", want)
+        values.append(("compression_settings", want))
         changed.append("compression")
     elif srgb and now in (C.TC_NORMALMAP, C.TC_MASKS):
-        asset.set_editor_property("compression_settings", C.TC_DEFAULT)
+        values.append(("compression_settings", C.TC_DEFAULT))
         changed.append("compression")
     if bool(asset.get_editor_property("srgb")) != srgb:
-        asset.set_editor_property("srgb", srgb)
+        values.append(("srgb", srgb))
         changed.append("colour space")
     # A project that makes big pictures virtual gives a sampler of our parent one it cannot read.
     if new and asset.get_editor_property("virtual_texture_streaming"):
-        asset.set_editor_property("virtual_texture_streaming", False)
+        values.append(("virtual_texture_streaming", False))
         changed.append("streaming")
     if changed:
+        at_once(asset, values)
         touch(asset)
         if not new:
             say("notes", "%s: %s set for %s" % (short(package(asset)), " and ".join(changed), {"color": "a colour", "glow": "a colour", "normal": "a normal map"}.get(role, "numbers, not a colour")))
@@ -475,7 +486,10 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"Sheer": "2", "Glass": "2", "Leaf": "2", "Cloth": "2"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "2", "Coat": "2", "Cloth": "3"}  # raised when a graph changes, so that a game with an older one gets the new
+# What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
+# Cloth, as every version up to aae45cd94 drew them in 5.9.
+FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
 
 # Where on the screen the eye's ray meets what is behind a glass: bent as it goes in, `Thick` cm on, and bent again as
 # it comes out, as far as the thing is `Round` (a pane sends it on as it came, a ball turns what is behind it round).
@@ -521,13 +535,15 @@ def our_parent(way=""):
     """M_Art, or the one of ours for what one graph cannot be: `way` is Sheer, Glass, Leaf, Skin, Coat or Cloth."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass") and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
-        if drawn[0] == DRAWN.get(way, "") or way not in DRAWN or path in looked_over:
+        if make in (drawn[0], drawn[0].split("g")[0]) or way not in DRAWN or path in looked_over:
             return m
         looked_over.add(path)
-        if len(drawn) < 2 or drawn[1] != drawing(m):
+        stands = drawing(m)
+        if stands not in FIRST and (len(drawn) < 2 or drawn[1] != stands):
             say("notes", "%s is of an older make and %s, so it stays: rename or delete it, and bring a model again, for the new one" % (name, "was changed in Unreal" if len(drawn) > 1 else "does not say whether it was changed in Unreal"))
             return m
         # As we left it: drawn anew where it stands, so that what is made of it goes along.
@@ -587,16 +603,25 @@ def our_parent(way=""):
     elif way != "Glass":
         edit.connect_material_property(seen, "", P.MP_OPACITY)
     edit.connect_material_property(seen, "", P.MP_OPACITY_MASK)
-    edit.connect_material_property(picture("NormalMap", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL, -200), "RGB", P.MP_NORMAL)
+    normal = (picture("NormalMap", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL, -200), "RGB")
     orm = picture("ORMMap", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks", S.SAMPLERTYPE_MASKS, 100)
     # Without a picture of them the numbers stand alone: the engine has no white one of this kind.
     for pin, called, value, onto, y in (("G", "Roughness", 0.7, P.MP_ROUGHNESS, 350), ("B", "Metallic", 0.0, P.MP_METALLIC, 650), ("R", "Occlusion", 1.0, P.MP_AMBIENT_OCCLUSION, 950)):
         used = new(unreal.MaterialExpressionLinearInterpolate, -650, y, const_a=1.0)
         link(orm, pin, used, "B")
         link(number("Use%sMap" % called, 0.0, y + 150), "", used, "Alpha")
-        edit.connect_material_property(product(used, "", number(called, value, y), "", y), "", onto)
+        last = product(used, "", number(called, value, y), "", y)
+        if called == "Roughness":
+            rough = last
+        else:
+            edit.connect_material_property(last, "", onto)
     glow = new(unreal.MaterialExpressionVectorParameter, -900, 1500, parameter_name="Emissive", default_value=unreal.LinearColor(0, 0, 0, 1))
     edit.connect_material_property(product(picture("EmissiveMap", white, S.SAMPLERTYPE_COLOR, 1250), "RGB", glow, "", 1350), "", P.MP_EMISSIVE_COLOR)
+    # What is seen through is lit at each pixel by the engine's own rules, and shows no pores.
+    if way not in ("Sheer", "Glass"):
+        face, normal, rough = with_grain(new, link, number, tiled, face, normal, rough)
+    edit.connect_material_property(normal[0], normal[1], P.MP_NORMAL)
+    edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
     edit.connect_material_property(face, "", P.MP_BASE_COLOR)
     matte = special_ways(m, way, new, number, link, product, face)
     if matte is not face:
@@ -608,7 +633,7 @@ def our_parent(way=""):
     if way and bad:
         say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:300]))
     if way in DRAWN:
-        tag(m, "RelayDrawn", "%s %s" % (DRAWN[way], drawing(m)))
+        tag(m, "RelayDrawn", "%s %s" % (make, drawing(m)))
     touch(m)
     return m
 
@@ -779,6 +804,10 @@ def looks(material, folder):
         if name not in ("kind", "scatter_cm", "under"):
             values[name] = value + [1.0] if isinstance(value, list) else value
     maps = dict((SLOTS[as_what], at(name)) for as_what, name in pictures.items())
+    if not see_through(material):
+        numbers, lies_where = grain_of(material, beside, at)
+        values.update(numbers)
+        maps.update(lies_where)
     return values, maps
 
 
@@ -840,6 +869,8 @@ def instance(material, folder, body, path=None):
             unsure.add(path)
     if cut and asset_exists(cut):
         covers(load(cut, "texture"), material["cutoff"])
+    if named is None and ("GrainMap" in maps) != edit.get_material_instance_static_switch_parameter_value(mi, "Grain"):
+        edit.set_material_instance_static_switch_parameter_value(mi, "Grain", "GrainMap" in maps)
     over = mi.get_editor_property("base_property_overrides")
     blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
     for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),
@@ -1295,11 +1326,11 @@ for picture in pictures:
                 continue
             answer["renewed"].append(picture["name"])
             mark(load(at), picture["part"], picture["part"])
-        texture_as(load(at), picture["role"], False)
+        texture_as(load(at), picture["role"], False, picture.get("grain"))
         continue
     for asset in bring_new(picture["file"], into, plain_pipeline()):
         mark(asset, picture["part"], picture["part"])
-        texture_as(asset, picture["role"], True)
+        texture_as(asset, picture["role"], True, picture.get("grain"))
 for facts in models:
     why = model(facts, founds[facts["name"]])
     if why:

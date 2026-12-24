@@ -14,6 +14,7 @@ pub mod land;
 pub mod make;
 pub mod sheet;
 pub mod style;
+pub mod sway;
 
 use crate::rig::{Figure, Hang};
 use rayon::prelude::*;
@@ -47,6 +48,8 @@ pub struct GroomRecipe {
     pub wind: [f64; 3],
     /// As under water: no weight, slow turns.
     pub float: bool,
+    /// How far what hangs of it swings in clips, and on how many bones.
+    pub swing: Option<crate::recipe::Swing>,
     pub seed: u32,
     /// Triangles its game version is given, where that was said.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,8 +57,72 @@ pub struct GroomRecipe {
     /// A beast's own, that nobody asked for: what is asked for takes its place.
     #[serde(skip)]
     pub usual: bool,
+    /// Asked for by `hair()`: another call of it takes its place.
+    #[serde(skip)]
+    pub hair: bool,
     #[serde(skip)]
     pub span: crate::recipe::Span,
+}
+
+/// A figure read back from its file, with the hair no file has: bones and face shapes may stand in another order there.
+pub fn kept(mut f: Figure, was: &Figure, grooms: Vec<std::sync::Arc<Groom>>) -> Figure {
+    let bone: Vec<Option<u16>> = was.joints.iter().map(|j| f.joints.iter().position(|o| o.name == j.name).map(|k| k as u16)).collect();
+    let shape: Vec<Option<u32>> = was.morphs.iter().map(|m| f.morphs.iter().position(|o| o.name == m.name).map(|k| k as u32)).collect();
+    let same = bone.iter().enumerate().all(|(i, k)| *k == Some(i as u16)) && shape.iter().enumerate().all(|(i, k)| *k == Some(i as u32));
+    f.grooms = if same { grooms } else {
+        grooms.into_iter().map(|g| {
+            let mut g = (*g).clone();
+            g.hang.iter_mut().flatten().filter(|w| w.1 > 0.).for_each(|w| w.0 = bone[w.0 as usize].unwrap_or(0));
+            g.stir = g.stir.into_iter().filter_map(|(k, d)| Some((shape[k as usize]?, d))).collect();
+            std::sync::Arc::new(g)
+        }).collect()
+    };
+    f
+}
+
+impl GroomRecipe {
+    /// Its kind as it usually is.
+    pub fn usual(kind: &str) -> Option<GroomRecipe> {
+        Some(GroomRecipe {
+            kind: kind.into(), mat: if kind == "fur" { "Fur" } else { "Hair" }.into(), style: style::of(kind)?, metres: [None; 4], look: Look::default(), on: None, places: Vec::new(), lines: Vec::new(), reach: 0.025, way: [0.; 3], wind: [0.; 3],
+            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, usual: false, span: Default::default(),
+        })
+    }
+}
+
+/// All the hair of a figure: what was asked for, the brows, lashes and stubble its body has anyway, each in the colour
+/// its paint has for hair where none was said.
+pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
+    let mut all = r.grooms.clone();
+    let has = |k: &str| r.grooms.iter().any(|g| g.kind == k);
+    let more = |k: &str| GroomRecipe { span: r.span.clone(), ..GroomRecipe::usual(k).expect("a kind there is") };
+    let headed = r.human.as_deref().is_none_or(|h| h.has("head"));
+    if let Some(h) = r.human.as_deref().filter(|h| h.brows && headed) {
+        if h.bare_brow && !has("brows") { all.push(more("brows")) }
+        if h.bare_lid && !has("lashes") { all.push(more("lashes")) }
+    }
+    let (brows, stubble) = r.hairs.unwrap_or((None, 0.));
+    if stubble > 0. && headed && !has("stubble") {
+        let mut g = more("stubble");
+        g.style.strands = (g.style.strands as f64 * (0.35 + 0.65 * stubble)) as u32;
+        g.style.long *= 0.6 + 0.6 * stubble as f32;
+        all.push(g);
+    }
+    let to = |c: [f64; 3]| c.map(|x| x as f32);
+    let painted = |m: &str| r.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == m)).and_then(|m| m.1.tone()).map(to);
+    let own = all.iter().find(|g| g.look.said && g.style.is_scalp()).map(|g| g.look.color);
+    for g in all.iter_mut().filter(|g| !g.look.said) {
+        // Fur on a collar is of the collar's colour.
+        let hair = painted(&g.mat).or_else(|| match &g.on { Some(on) => painted(on), None => painted("Hair").or(own) });
+        let c = match g.kind.as_str() {
+            "lashes" => None,
+            // A little darker than fair hair.
+            "brows" => brows.map(to).or(hair.map(|c| { let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; mul(c, 1. - 0.5 * ease(l / 0.3)) })),
+            _ => hair,
+        };
+        if let Some(c) = c { g.look.color = c }
+    }
+    all
 }
 
 /// What it looks like, apart from its shape: changing it grows nothing anew.
@@ -63,7 +130,7 @@ pub struct GroomRecipe {
 pub struct Look {
     /// As it is seen in a white light, linear.
     pub color: V3,
-    /// The call said it; else what grows on a beast is of its paint's colour.
+    /// The call said it; else it is of the colour the paint has for hair, or on a beast the paint it grows on.
     pub said: bool,
     /// At the root and the tip, where another.
     pub root: Option<V3>,
@@ -126,6 +193,13 @@ impl Tint {
     pub fn of(self, own: Option<V3>) -> Tint { Tint { own, ..self } }
 }
 
+impl Tint {
+    /// Whether it is of a streak, whether it is white, and how bright it is.
+    pub fn parts(self) -> (bool, bool, f32) {
+        (self.streak, self.gray, self.bright)
+    }
+}
+
 impl Look {
     pub fn tint(&self, seed: u32, strand: u32, lock: u32) -> Tint {
         let v = self.vary * (0.75 * chance(seed, strand, 80) + 0.75 * chance(seed, lock, 81));
@@ -181,8 +255,6 @@ pub struct Groom {
     pub roof: Vec<f32>,
     /// What each point of a guide hangs on.
     pub hang: Vec<Hang>,
-    /// How far each shape of the face carries each guide: by the figure's morphs, then by guide.
-    pub shifts: Vec<Vec<V3>>,
     pub roots: Vec<Root>,
     pub locks: [Vec<Root>; 2],
     /// The share of each guide's length at which it is drawn together, and how far along its row it starts, metres; and
@@ -192,7 +264,15 @@ pub struct Groom {
     pub side: Vec<u32>,
     /// The skin a head's hair grows from.
     pub cap: Option<std::sync::Arc<cards::Cap>>,
+    /// How far each guide goes with each of the figure's face shapes, by the shape's place among them: lashes with a lid.
+    pub stir: Vec<(u32, Vec<V3>)>,
     pub tris: Option<u32>,
+    /// The share of each guide's length from which on it hangs free of the head, 1 where none does; how it swings then,
+    /// and what plays with it.
+    pub free: Vec<f32>,
+    pub swing: Option<crate::recipe::Swing>,
+    pub wind: V3,
+    pub float: bool,
     /// Its guides are not all as long: what is shorter waves and strays the less.
     pub varied: bool,
     /// Each strand's own colour, linear; none where all are of the look's.
@@ -261,14 +341,18 @@ pub fn drift(p: V3, seed: u32) -> V3 {
 }
 
 impl Groom {
-    /// The guides at rest, or as a face's shapes and then the bones' moves carry them, with as many points as a strand is to have.
-    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, face: &[f32], points: usize) -> Posed {
+    /// The guides at rest, or as the bones' moves carry them, with as many points as a strand is to have.
+    pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed { self.posed_with(moves, &[], points) }
+
+    /// The same with its face in so much of each of its shapes.
+    pub fn posed_with(&self, moves: Option<&[relay_mesh::math::Xf]>, amounts: &[f32], points: usize) -> Posed {
         let (n, many) = (self.n, self.guides.len() / self.n.max(1));
         let one = |g: usize| {
             let own = g * n..(g + 1) * n;
             let (mut at, mut ground) = (self.guides[own.clone()].to_vec(), self.ground[own.clone()].to_vec());
             let mut turn = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
-            for (d, a) in self.shifts.iter().zip(face).filter(|x| x.1.abs() > 1e-6) { at.iter_mut().for_each(|p| *p = add(*p, mul(d[g], *a))) }
+            let by = self.stir.iter().filter_map(|(m, d)| amounts.get(*m as usize).filter(|a| **a != 0.).map(|a| mul(d[g], *a))).fold([0.; 3], add);
+            if by != [0.; 3] { at.iter_mut().for_each(|p| *p = add(*p, by)) }
             if let Some(by) = moves {
                 for (k, h) in self.hang[own.clone()].iter().enumerate() {
                     let m = crate::rig::blend(by, h);
@@ -555,7 +639,7 @@ struct Lines {
 impl Figure {
     /// Its strands in a pose, each groom's own: about `share` of them.
     pub fn strands(&self, moves: Option<&[relay_mesh::math::Xf]>, of: usize) -> Vec<Strands> {
-        self.grooms.iter().map(|g| g.strands(&g.posed(moves, &[], g.points()), of)).collect()
+        self.grooms.iter().map(|g| g.strands(&g.posed(moves, g.points()), of)).collect()
     }
 }
 
@@ -579,13 +663,4 @@ pub fn shifts(f: &Figure, at: &[V3]) -> Vec<Vec<V3>> {
         for (v, d) in &m.moves { if let Some(x) = far.get_mut(*v as usize) { *x = *d } }
         on.iter().map(|o| o.map_or([0.; 3], |(t, w)| (0..3).fold([0.; 3], |a, k| add(a, mul(far[t[k] as usize], w[k]))))).collect()
     }).collect()
-}
-
-impl Groom {
-    /// The same hair on the same figure read back from a file, which has its bones and its shapes in an order of its own.
-    pub fn told(&self, was: &Figure, now: &Figure) -> Groom {
-        let bone: Vec<u16> = was.joints.iter().map(|j| now.joints.iter().position(|k| k.name == j.name).unwrap_or(0) as u16).collect();
-        let shifts = if self.shifts.is_empty() { Vec::new() } else { now.morphs.iter().map(|m| was.morphs.iter().position(|w| w.name == m.name).and_then(|k| self.shifts.get(k)).cloned().unwrap_or_else(|| vec![[0.; 3]; self.guides.len() / self.n.max(1)])).collect() };
-        Groom { hang: self.hang.iter().map(|h| h.map(|(j, w)| (bone.get(j as usize).copied().unwrap_or(0), w))).collect(), shifts, ..self.clone() }
-    }
 }

@@ -31,9 +31,15 @@ class Obj(object):
             raise Exception("%s: Failed to find property '%s'" % (type(self).__name__, key))
         return self.__dict__[key]
 
-    def set_editor_property(self, key, value):
+    def set_editor_property(self, key, value, notify_mode="DEFAULT"):
         self.get_editor_property(key)
         self.__dict__[key] = value
+        # A texture is built after every change that is told of; two at a time lose its pixels.
+        if notify_mode != "NEVER" and "compression_settings" in self.__dict__:
+            builds[id(self)] = builds.get(id(self), 0) + 1
+
+
+builds = {}  # how often each texture was built by a change of ours, in this run
 
 
 def V(x, y, z):
@@ -121,7 +127,13 @@ class LandscapeLayerInfoObject(Asset):
 
 class Texture2D(Asset):
     def __init__(self):
-        Asset.__init__(self, srgb=True, compression_settings="TC_DEFAULT", virtual_texture_streaming=False)
+        Asset.__init__(self, srgb=True, compression_settings="TC_DEFAULT", virtual_texture_streaming=False, mip_gen_settings="TMGS_FROM_TEXTURE_GROUP", never_stream=False,
+                       filter="TF_DEFAULT", lod_group="TEXTUREGROUP_WORLD")
+
+
+class Texture2DArray(Asset):
+    def __init__(self):
+        Asset.__init__(self, srgb=True, compression_settings="TC_DEFAULT", lod_group="TEXTUREGROUP_WORLD")
 
 
 class Material(Asset):
@@ -192,7 +204,7 @@ def clear_nodes(m):
     m.pins.clear()
 
 
-KINDS = dict((c.__name__, c) for c in (StaticMesh, SkeletalMesh, Skeleton, AnimSequence, PhysicsAsset, Texture2D, Material, MaterialInstanceConstant, SubsurfaceProfile))
+KINDS = dict((c.__name__, c) for c in (StaticMesh, SkeletalMesh, Skeleton, AnimSequence, PhysicsAsset, Texture2D, Texture2DArray, Material, MaterialInstanceConstant, SubsurfaceProfile))
 
 
 def keep(path, asset):
@@ -489,6 +501,10 @@ class InterchangePipelineStackOverride(Obj):
 
 def import_tasks(tasks):
     for t in tasks:
+        if t.options is None:  # a picture that comes from no model: a .dds of many layers is an array
+            keep("%s/%s" % (t.destination_path, t.destination_name), Texture2DArray() if t.filename.endswith(".dds") else Texture2D())
+            assert os.path.exists(t.filename)
+            continue
         interchange(t.destination_path, t.filename, t.replace_existing, t.automated, t.options.override_pipelines, name=t.destination_name)
 
 
@@ -656,9 +672,9 @@ fake.__dict__.update(
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
     MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
-    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT2"), SubsurfaceProfileFactory=Obj,
-    MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
-    TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
+    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
+    MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
+    TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
     MaterialEditingLibrary=Obj(
@@ -667,11 +683,14 @@ fake.__dict__.update(
         set_material_instance_parent=lambda mi, parent: setattr(mi, "parent", parent), update_material_instance=lambda mi: None,
         set_material_instance_vector_parameter_value=set_value, set_material_instance_scalar_parameter_value=set_value, set_material_instance_texture_parameter_value=set_value,
         get_material_instance_vector_parameter_value=lambda mi, name: mi.values[name], get_material_instance_scalar_parameter_value=lambda mi, name: mi.values[name], get_material_instance_texture_parameter_value=lambda mi, name: mi.values.get(name),
+        get_material_instance_static_switch_parameter_value=lambda mi, name: mi.values.get(name, False), set_material_instance_static_switch_parameter_value=set_value,
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
     **nodes(MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
             MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"),
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
-            MaterialExpressionConstant=("r",), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=()),
+            MaterialExpressionConstant=("r",), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
+            MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
+            MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
     LandscapeTargetLayerBlendMethod=names("NONE", "FINAL_WEIGHT_BLENDING"), LandscapeLayerBlendType=names("LB_WEIGHT_BLEND", "LB_ALPHA_BLEND"), LayerBlendInput=lambda: Obj(layer_name=None, blend_type=None, preview_weight=0., const_layer_input=None),
@@ -691,7 +710,8 @@ def run(step, **more):
         shutil.copyfile(own, source)
     plan.update(more)
     del saved[:]
-    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("import_art.py",))))
+    builds.clear()
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("art_grain.py",), ("import_art.py",))))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(compile(code, "import_art.py", "exec"), {})
@@ -853,6 +873,27 @@ for version in (8, 9):
     older = run("lamp")
     check(older["ok"] and older["renewed"] == ["M_Art_Glass"] and drawn("Glass")[0] == "2" and world[pane.path] is pane and ours("Glass").parent is pane and "MP_REFRACTION" in pane.pins and saved == [pane.path], older)
     check((dict(veil.pins), len(veil.nodes)) == was and len(world["/Game/Relay/M_Art_Leaf"].nodes) == leaf_was and sum("is of an older make" in note for note in older["notes"]) == 2, older)
+    # The last millimetre. Without relay-art it says so and all else comes in; with it the tiles come once a project, the
+    # parent is drawn anew with them behind a switch, and the thing that has the picture turns it on.
+    with_tiles = json.load(open(os.path.join(STEPS, "chest", "plan.json")))["grain"]
+    chest = run("chest", grain={"why": "relay-art is not installed"})
+    wood, mine = world["/Game/Chest/MI_Chest"], world["/Game/Chest/T_Chest_Grain"]
+    check(builds[id(mine)] == 1 and max(builds.values()) == 1, "a texture is built once for all that is set on it: %s" % builds)
+    plain = world[wood.parent.path]
+    drawn = lambda: tags[plain.path]["RelayDrawn"].split(" ")[0]
+    check(chest["ok"] and "relay-art is not installed" in chest["notes"] and not wood.values.get("Grain", False) and short(plain.path) == "M_Art" and drawn() == "2", [chest, tags[plain.path]])
+    chest = run("chest")
+    tiles = world.get("/Game/Relay/T_ArtGrain")
+    check(chest["ok"] and "wrong" not in chest and tiles is not None and type(tiles).__name__ == "Texture2DArray" and not tiles.srgb and tiles.compression_settings == "TC_BC7", chest)
+    check(wood.values["Grain"] is True and wood.values["GrainMap"] is mine and (wood.values["GrainMetres"], wood.values["GrainStrength"]) == (0.75, 1.5), wood.values)
+    check((mine.srgb, mine.compression_settings, mine.mip_gen_settings, mine.never_stream) == (False, "TC_VECTOR_DISPLACEMENTMAP", "TMGS_NO_MIPMAPS", True), "the picture that says which tile lies where is numbers: %s" % mine.__dict__)
+    check(drawn() == "2g1" and [n.cls.name for n in plain.nodes].count("MaterialExpressionStaticSwitchParameter") == 3, [tags[plain.path], [n.cls.name for n in plain.nodes]])
+    check("new" not in run("chest") and saved == [] and not builds, "and again changes nothing")
+    # Newer tiles take the older ones' place; and those that are in the game stay in use where relay-art is gone.
+    newer_tiles = run("chest", grain=dict(with_tiles, library=2))
+    check(newer_tiles["ok"] and "T_ArtGrain" in newer_tiles["renewed"] and tags["/Game/Relay/T_ArtGrain"]["RelayGrain"] == "2" and drawn() == "2g2", newer_tiles)
+    gone = run("chest", grain={"why": "relay-art is not installed"})
+    check(gone["ok"] and saved == [] and wood.values["Grain"] is True and drawn() == "2g2" and "relay-art is not installed" not in gone.get("notes", []), gone)
     # Without its parent an instance is made anew; a profile that somebody turned keeps what they gave it.
     wax.parent, wax.subsurface_profile.settings.mean_free_path_distance = None, 3.0
     alone = run("lamp")

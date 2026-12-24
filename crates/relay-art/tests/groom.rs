@@ -8,6 +8,8 @@ use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{dot, len, sub, V3};
 use std::sync::Arc;
 
+mod room;
+
 fn figures(text: &str) -> Vec<Arc<Figure>> {
     let e = Engine::default();
     let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}"));
@@ -24,7 +26,7 @@ fn head(what: &str) -> Arc<Figure> {
     figures(&format!("f = Figure(\"H\")\nf.human(tris=9000)\n{what}\nf.done()\n")).remove(0)
 }
 
-fn all(g: &Groom, of: usize) -> Strands { g.strands(&g.posed(None, &[], g.points()), of) }
+fn all(g: &Groom, of: usize) -> Strands { g.strands(&g.posed(None, g.points()), of) }
 
 /// The share of points of its strands, past their roots, that are deeper than a millimetre in the body.
 fn within(f: &Figure, g: &Groom) -> f32 {
@@ -119,7 +121,8 @@ fn faults_say_what_to_do() {
         ("f.groom(\"fur\")", "on="),
         ("f.groom(\"fur\", on=\"Coat\")", "has no such material"),
         ("f.groom(\"long\", knot=.1)", "tied"),
-        ("f.hair(\"long\")\nf.groom(\"long\")", "instead of"),
+        ("f.hair(\"long\", solid=True)\nf.groom(\"long\")", "instead of"),
+        ("f.hair(\"long\", long=9)", "length="),
     ] {
         let e = on(x);
         assert!(e.contains(says) && (e.contains("t.star:3") || e.contains("t.star:4")), "{x}: {e}");
@@ -166,4 +169,117 @@ fn a_game_has_it_as_strips_that_lie_where_the_strands_do() {
     let e = Engine::default();
     let r = e.recipe("t.star", text).unwrap();
     assert_eq!(relay_art::rig::glb::write(&e.figures(None, &r, &[]).unwrap()[0].figure), glb);
+}
+
+#[test]
+fn hair_by_its_old_name_is_strands_in_the_colour_of_the_paint() {
+    let of = |x: &str| figures(&format!("f = Figure(\"H\")\nf.human(tris=9000)\n{x}\nf.done()\n")).remove(0);
+    let kinds = |f: &Figure| f.grooms.iter().map(|g| g.kind.clone()).collect::<Vec<_>>();
+    let f = of("f.hair(\"short\", thick=.2, beard=.4)\nf.texture(tex.body(f, hair=\"#8a2a10\", stubble=.4), size=256)");
+    assert_eq!(kinds(&f), ["short", "beard", "brows", "lashes", "stubble"]);
+    let red = f.grooms[0].look.color;
+    assert!(red[0] > 0.2 && red[0] > 5. * red[1], "{red:?}");
+    assert_eq!(f.grooms[1].look.color, red);
+    assert_eq!(f.hairy, ["M_H_Hair"], "one material, one picture");
+    // Bald is no hair, and a face has its brows and lashes yet; the last hair() counts.
+    assert_eq!(kinds(&of("f.hair(\"short\", thick=.2)\nf.hair(\"bald\")")), ["brows", "lashes"]);
+    // Thick locks as plain mesh are there where they are asked for.
+    let f = of("f.hair(\"short\", solid=True)");
+    assert!(f.grooms.is_empty() && !of_mat(&f, "Hair").is_empty(), "{:?} {:?}", kinds(&f), f.mats);
+}
+
+#[test]
+fn what_hangs_of_it_swings_in_clips_and_stays_out_of_the_body() {
+    let of = |x: &str| head(&format!("f.hair({x}, thick=.2)\nf.clip(\"Run\", loop=True).walk(4)"));
+    let still = of("\"ponytail\", swing=False");
+    assert!(still.chains.is_empty());
+    for kind in ["ponytail", "long", "braids"] {
+        let f = of(&format!("\"{kind}\""));
+        assert!(!f.chains.is_empty() && f.joints.len() < still.joints.len() + 42, "{kind}: {} chains, {} joints", f.chains.len(), f.joints.len());
+        let c = f.clips.iter().find(|c| c.name == "Run").unwrap();
+        assert!(c.frames.iter().all(|p| p.len() == f.joints.len()));
+        let head = f.joints.iter().position(|j| j.name == "head").unwrap();
+        let (g, bare) = (&f.grooms[0], f.bare.as_ref().unwrap());
+        let under = Figure { joints: f.joints.clone(), ..(**bare).clone() };
+        let ends = |at: &[V3]| at.chunks_exact(g.points()).map(|p| p[g.points() - 1]).collect::<Vec<_>>();
+        let (mut most, mut through, mut n) = (0f32, 0, 0);
+        for pose in &c.frames {
+            let by = f.moves(pose);
+            let at = g.posed(Some(&by), g.points()).points().to_vec();
+            // Against where it would be were it stiff on the head.
+            let stiff: Vec<V3> = ends(g.posed(None, g.points()).points()).iter().map(|p| by[head].point(*p)).collect();
+            most = most.max(ends(&at).iter().zip(&stiff).map(|(a, b)| len(sub(*a, *b))).sum::<f32>() / stiff.len() as f32);
+            let skin = under.posed(pose, &[]);
+            let skin = Bvh::new(bare.mesh.tris().map(|t| t.map(|v| skin[v as usize])).collect());
+            for p in at.iter().step_by(7) {
+                n += 1;
+                if let Some((d, q, t)) = skin.nearest(*p, 0.05) {
+                    let [a, b, c] = skin.triangles()[t as usize];
+                    if d > 0.012 && dot(sub(*p, q), relay_mesh::math::cross(sub(b, a), sub(c, a))) < 0. { through += 1 }
+                }
+            }
+        }
+        assert!(most > 0.03, "{kind} goes {most} m");
+        assert!((through as f32) < n as f32 * 0.02, "{kind}: {through} of {n} points are over a cm in the body");
+    }
+}
+
+#[test]
+fn it_is_on_the_same_bones_when_the_figure_comes_from_its_file() {
+    let f = head("f.hair(\"ponytail\", thick=.2)\nf.clip(\"Run\", loop=True).walk(4)");
+    let read = relay_art::groom::kept(Figure::read(&relay_art::rig::glb::write(&f.in_strands()), "H").unwrap(), &f, f.grooms.clone());
+    let at = |f: &Figure| { let c = f.clips.iter().find(|c| c.name == "Run").unwrap(); f.strands(Some(&f.moves(&c.frames[5])), 200).remove(0).at };
+    let far = at(&f).iter().zip(&at(&read)).map(|(a, b)| len(sub(*a, *b))).fold(0., f32::max);
+    assert!(far < 1e-3, "{far}");
+}
+
+#[test]
+fn wind_plays_with_it_and_a_loop_ends_as_it_began() {
+    let f = head("f.hair(\"long\", thick=.2, wind=(5, 0, 0))\nf.clip(\"Stand\", seconds=2, loop=True).pose(0, {\"head\": (0, 0, 0)}).pose(2, {\"head\": (0, 0, 0)})");
+    let c = f.clips.iter().find(|c| c.name == "Stand").unwrap();
+    let g = &f.grooms[0];
+    let at = |k: usize| g.posed(Some(&f.moves(&c.frames[k])), g.points()).points().to_vec();
+    let far = |a: &[V3], b: &[V3]| a.iter().zip(b).map(|(a, b)| len(sub(*a, *b))).fold(0., f32::max);
+    let last = c.frames.len() - 1;
+    assert!(far(&at(0), &at(last / 4)).max(far(&at(0), &at(last / 2))) > 0.02);
+    assert!(far(&at(0), &at(last)) < 0.004, "{}", far(&at(0), &at(last)));
+}
+
+#[test]
+fn lashes_go_with_the_lid() {
+    let f = head("f.face(\"blink\")\nf.clip(\"Blink\", 1).face(\"blink\", [(0, 0), (.5, 1), (1, 1)])");
+    let c = f.clips.iter().find(|c| c.name == "Blink").unwrap();
+    let g = f.grooms.iter().find(|g| g.kind == "lashes").unwrap();
+    let last = c.frames.len() - 1;
+    let low = |k: usize| g.posed_with(Some(&f.moves(&c.frames[k])), &c.morphs[k], g.points()).points().iter().map(|p| p[2]).sum::<f32>() / (g.points() * g.free.len()) as f32;
+    assert!(low(0) - low(last) > 0.002, "{} {}", low(0), low(last));
+    // And the strips a game has of them: they are moved by the same shape.
+    let had = f.in_strands().mesh.vertices() as u32;
+    assert!(f.morphs.iter().any(|m| m.moves.iter().any(|(v, d)| *v >= had && len(*d) > 0.002)));
+}
+
+#[test]
+fn a_body_without_a_head_has_no_brows_and_is_refused_hair() {
+    let of = |x: &str| format!("f = Figure(\"H\")\nf.human(tris=9000, without=\"head\")\n{x}\nf.done()\n");
+    assert!(figures(&of("f.texture(tex.body(f, stubble=.5), size=256)"))[0].grooms.is_empty());
+    let e = fault(&of("f.hair(\"short\")"));
+    assert!(e.contains("t.star:3") && e.contains("without one"), "{e}");
+}
+
+/// Near, a picture has its strands; from afar, where none shows, the strips a game has, which the graphics card can draw.
+#[test]
+fn a_picture_shows_strands_where_it_is_near_enough() {
+    let s = relay_art::service::Service::new(Default::default());
+    let root = room::Room::new("far-hair");
+    std::fs::write(root.join("a.star"), "f = Figure(\"H\")\nf.human(tris=9000)\nf.hair(\"short\", thick=.2)\nf.done()\n").unwrap();
+    let strands = |of: serde_json::Value, camera: serde_json::Value| {
+        let v = s.handle(&serde_json::json!({"op": "render", "root": &*root, "path": "a.star", "of": of, "camera": camera, "size": 160, "samples": 1, "gpu": false}));
+        assert_eq!(v["ok"], true, "{v}");
+        v["strands"].as_u64()
+    };
+    let (near, front) = (serde_json::json!({"on": "head", "near": 0.12}), serde_json::json!("front"));
+    assert!(strands("H".into(), near.clone()).is_some_and(|n| n > 5000));
+    assert_eq!(strands("H".into(), front.clone()), None);
+    assert!(strands(serde_json::json!([{"of": "H", "cards": false}]), front).is_some());
+    assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
 }

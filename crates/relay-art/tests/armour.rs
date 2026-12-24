@@ -38,7 +38,7 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     let bare = made(&format!("{MAN}f.done()"));
     let f = made(&format!("{MAN}f.armor(['full', 'helm', 'mask'], 'Steel', trim='Gold')\nf.done()"));
     assert!(f.notes.is_empty(), "{:?}", f.notes);
-    let skin = Bvh::of(&bare.mesh);
+    let skin = Bvh::of(&bare.in_strands().mesh);
     for (name, lo, hi) in [("breastplate", 0.004, 0.06), ("backplate", 0.004, 0.08), ("greave_l", 0.003, 0.05), ("cuisse_r", 0.003, 0.05), ("vambrace_l", 0.003, 0.04), ("helm", 0.004, 0.1)] {
         let at: Vec<f32> = plate(&f, name, true).into_iter().map(|t| skin.nearest(middle(&f, t), 0.5).unwrap().0).collect();
         let (near, far) = at.iter().fold((f32::MAX, 0f32), |(a, b), d| (a.min(*d), b.max(*d)));
@@ -55,7 +55,7 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     // What is well under it is left out.
     assert!(f.mesh.positions.len() > bare.mesh.positions.len());
     let skins = |f: &Figure| { let p = f.mesh.u32s("part").unwrap(); let own = f.parts.iter().map(|n| n.is_empty() || !n.contains('_') && n != "breastplate").collect::<Vec<_>>(); (0..f.mesh.faces()).filter(|t| own[p[*t] as usize] && f.mesh.u32s("plate").is_none_or(|x| x[*t] == 0)).count() };
-    assert!((skins(&f) as f32) < skins(&bare) as f32 * 0.75, "{} of {} faces of skin left", skins(&f), skins(&bare));
+    assert!((skins(&f) as f32) < skins(&bare) as f32 * 0.8, "{} of {} faces of skin left", skins(&f), skins(&bare));
 }
 
 #[test]

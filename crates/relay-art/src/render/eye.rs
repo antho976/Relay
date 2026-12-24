@@ -202,6 +202,12 @@ impl Eye {
         Eye { half: [self.half[0] * (x1 - x0), self.half[1] * (y1 - y0)], off: [sx, sy], ..self.clone() }
     }
 
+    /// How wide one of `across` pixels is at the eye, and how much wider for each metre on.
+    pub fn pixels(&self, across: u32) -> [f32; 2] {
+        let one = 2. * self.half[0] / across as f32;
+        if self.flat { [one, 0.] } else { [0., one] }
+    }
+
     /// How wide one of `across` pixels is, in metres, where a point is.
     pub fn pixel(&self, p: V3, across: u32) -> f32 {
         2. * self.half[0] / across as f32 * if self.flat { 1. } else { (-dot(sub(p, self.at), self.back)).max(1e-6) }

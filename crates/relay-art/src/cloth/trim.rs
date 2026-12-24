@@ -62,16 +62,16 @@ impl Body {
 }
 
 /// Some of a garment's triangles, being cut to a shape and lifted off it.
-struct Patch {
-    at: Vec<V3>,
-    n: Vec<V3>,
+pub(super) struct Patch {
+    pub(super) at: Vec<V3>,
+    pub(super) n: Vec<V3>,
     /// How far out the garment's own side is here, and how far this is lifted off that.
-    base: Vec<f32>,
-    high: Vec<f32>,
+    pub(super) base: Vec<f32>,
+    pub(super) high: Vec<f32>,
     /// Whether it is on the garment's own edge.
-    rim: Vec<bool>,
-    tris: Vec<[u32; 3]>,
-    uv: Vec<[[f32; 2]; 3]>,
+    pub(super) rim: Vec<bool>,
+    pub(super) tris: Vec<[u32; 3]>,
+    pub(super) uv: Vec<[[f32; 2]; 3]>,
 }
 
 /// What a patch is cut by: how far within a line a corner is, below zero outside.
@@ -169,7 +169,7 @@ impl Patch {
     }
 
     /// Its outer side and the wall round it, down into the garment, or over the garment's own edge.
-    fn mesh(&self, t: f32) -> Mesh {
+    pub(super) fn mesh(&self, t: f32) -> Mesh {
         // An edge's ends, where they are on the flat cloth, and how many triangles have it.
         type Side = ([u32; 2], [[f32; 2]; 2], u32);
         let mut sides: HashMap<[u32; 2], Side> = HashMap::new();
@@ -709,6 +709,7 @@ pub fn extra(e: &Extra, trim: Option<&Trim>, l: &Laid, files: &Files) -> Result<
         Extra::Zip { w } => zip(&s, *w as f32),
         Extra::Belt { w, t } => belt(&s, &Body::of(l.wear, files)?, *w as f32, *t as f32, over),
         Extra::Buckle { w } => buckle(&s, &Body::of(l.wear, files)?, *w as f32, over),
+        Extra::Row(_) | Extra::Ribbon(_) => Err("this goes on by the cloth's own flat pattern".into()),
     }
 }
 

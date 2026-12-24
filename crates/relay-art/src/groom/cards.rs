@@ -34,6 +34,8 @@ pub struct Piece {
     pub uv: Vec<[f32; 2]>,
     pub hang: Vec<Hang>,
     pub tris: Vec<[u32; 3]>,
+    /// How far its points go with a face shape: which shape, which point.
+    pub stir: Vec<(u32, u32, V3)>,
 }
 
 /// All the hair of one material: a piece for the model and one for each of its sparser versions, and its pictures.
@@ -427,6 +429,11 @@ impl Piece {
                 self.hang.push(hang);
             }
         }
+        let r = &g.locks[1][l.mid as usize];
+        for (m, d) in &g.stir {
+            let by = r.by.iter().zip(r.w).fold([0.; 3], |a, (g, w)| add(a, mul(d[*g as usize], w)));
+            if by != [0.; 3] { self.stir.extend((from..self.at.len() as u32).map(|p| (*m, p, by))) }
+        }
         for k in 0..on.len() as u32 - 1 {
             let a = from + k * 2;
             // Its face is where its way out is.
@@ -508,7 +515,7 @@ impl Piece {
         m.set_layer("mat", Domain::Face, same(slot(&mut f.mats)));
         if f.mesh.u32s("mat").is_none() { let all = f.mesh.faces(); f.mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; all]))) }
         if f.mesh.u32s("named").is_some() { m.set_layer("named", Domain::Face, same(slot(&mut f.named))) }
-        let part = f.mesh.u32s("part").map(|p| p.iter().max().map_or(0, |x| x + 1));
+        let part = f.mesh.u32s("part").map(|p| p.iter().max().map_or(0, |x| x + 1).max(f.parts.len() as u32));
         if let Some(p) = part {
             m.set_layer("part", Domain::Face, same(p));
             f.parts.resize(p as usize, String::new());
@@ -516,10 +523,8 @@ impl Piece {
         }
         // Layers only one side has are filled up, and what the figure did not have it does not need.
         m.layers.retain(|l| f.mesh.layer(&l.name).is_some());
-        // What a face does, the strips on it do too.
-        let first = f.mesh.positions.len() as u32;
-        let shifts = super::shifts(f, &self.at);
-        for (m, d) in f.morphs.iter_mut().zip(shifts) { m.moves.extend(d.into_iter().enumerate().filter(|d| len(d.1) > 1e-5).map(|(i, d)| (first + i as u32, d))) }
+        let had = f.mesh.vertices() as u32;
+        for (k, p, by) in &self.stir { if let Some(m) = f.morphs.get_mut(*k as usize) { m.moves.push((p + had, *by)) } }
         f.mesh.append(&m);
         f.skin.extend(&self.hang);
     }
@@ -566,7 +571,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let made: Vec<Made> = grooms.par_iter().map(|g| {
         let mut out = Made { lods: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
         let s = &g.style;
-        let p = g.posed(None, &[], g.points());
+        let p = g.posed(None, g.points());
         let scalp = s.is_scalp() && g.cap.is_some();
         // ---- strips
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
@@ -625,7 +630,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let mut whole = Sheet::new((side, side));
     made.iter().flat_map(|m| &m.sheets).zip(&spots).for_each(|(s, at)| whole.put(s, at));
     let files = whole.pictures();
-    let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
+    let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, grain: None, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
     // ---- the mesh of each version
     let lods = shares.iter().enumerate().map(|(lod, share)| {
         let mut piece = Piece::default();
@@ -856,7 +861,26 @@ impl Figure {
         let off: Vec<bool> = self.mats.iter().map(|m| self.hairy.contains(m)).collect();
         let Some(mat) = self.mesh.u32s("mat").filter(|_| off.contains(&true)) else { return self.clone() };
         let mut f = self.with_faces(|t| !off[mat[t] as usize]);
-        f.maps = f.maps.map(|m| Arc::new(Maps { others: m.others.iter().filter(|o| !self.hairy.contains(&o.material)).cloned().collect(), ..(*m).clone() }));
+        f.maps = self.painted();
         f
+    }
+
+    /// The pictures its recipe painted it with, not those of its hair.
+    pub fn painted(&self) -> Option<Arc<Maps>> {
+        let all = self.maps.as_ref()?;
+        if self.hairy.is_empty() { return Some(all.clone()) }
+        let mut own = all.all().filter(|m| !self.hairy.contains(&m.material));
+        let first = own.next()?;
+        Some(Arc::new(Maps { others: own.map(|m| Arc::new(Maps { others: Vec::new(), ..m.clone() })).collect(), ..first.clone() }))
+    }
+
+    /// How much hair it has, a line each: of what kind, how many strands and what leads them; and the triangles of its strips.
+    pub fn hair_said(&self) -> Option<serde_json::Value> {
+        if self.grooms.is_empty() { return None }
+        let of: Vec<_> = self.grooms.iter().map(|g| serde_json::json!({"kind": g.kind, "strands": g.roots.len(), "guides": g.free.len()})).collect();
+        let slots = self.mesh.u32s("mat").unwrap_or_default();
+        let tris = slots.iter().filter(|m| self.mats.get(**m as usize).is_some_and(|m| self.hairy.contains(m))).count();
+        let mb: f32 = self.maps.iter().flat_map(|m| m.all()).filter(|m| self.hairy.contains(&m.material)).map(|m| m.said.memory_mb).sum();
+        Some(serde_json::json!({"of": of, "game_tris": tris, "memory_mb": (mb * 100.).round() / 100.}))
     }
 }

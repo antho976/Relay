@@ -32,7 +32,7 @@ const RULES: Rules = Rules { depth: 16, caustics: false, clamp: 1e6, world: fals
 fn film(things: &[(&Mesh, Material, Vec<Xf>)], lights: Vec<Light>, world: World, tilt: f32, samples: u32, clean: bool) -> Film {
     let mats: Vec<[Material; 1]> = things.iter().map(|t| [t.1.clone().ready()]).collect();
     let many = things.iter().map(|t| t.2.len()).max().unwrap();
-    let list: Vec<Vec<Thing>> = (0..many).map(|k| things.iter().zip(&mats).map(|(t, m)| Thing { mesh: t.0, mats: m, xf: t.2[k.min(t.2.len() - 1)], seen: true, subject: true }).collect()).collect();
+    let list: Vec<Vec<Thing>> = (0..many).map(|k| things.iter().zip(&mats).map(|(t, m)| Thing { mesh: t.0, mats: m, xf: t.2[k.min(t.2.len() - 1)], seen: true, subject: true, many: &[] }).collect()).collect();
     let scene = Scene::over(&list.iter().map(|l| &l[..]).collect::<Vec<_>>(), 1e-6, lights, world.into(), None);
     assert_eq!(scene.moves(), many > 1);
     let size = [SIZE as u32; 2];
@@ -260,4 +260,47 @@ fn a_film_is_blurred_too_and_a_thing_goes_through_it() {
     // Half of a tenth of a second, at 2 metres a second.
     assert!(a["ok"] == true && a["frames"] == 2 && a["blur_px"].as_f64().unwrap() > 5., "{a}");
     assert!(film(json!({}))["blur_px"].is_null());
+}
+
+/// Smoke and motes are drawn out as what is solid is, and nothing says that all of it stands still.
+#[test]
+fn what_floats_is_blurred_too() {
+    let t = Tree::new("floats");
+    // How much of it there is, and how much it changes from row to row: it rises.
+    let sharp = |b: &[u8]| -> (f64, f64) {
+        let p = there(b);
+        let w = 64;
+        let sum = p.iter().map(|x| *x as f64).sum::<f64>();
+        (sum, (w..w * w).map(|i| ((p[i] - p[i - w]) as f64).powi(2)).sum::<f64>())
+    };
+    let smoke = |shutter: f32| t.draw(json!({"of": [{"of": "SM_Arm", "at": [0, 0, 9]}], "camera": {"from": [0, -4, 0.7], "to": [0, 0, 0.7]}, "smoke": {"from": [0, 0, 0], "size": 1.2, "kind": "steam"}, "background": "clear", "shutter": shutter, "samples": 16}));
+    let ((_, shut), (said, open)) = (smoke(0.), smoke(4.));
+    let ((a, x), (b, y)) = (sharp(&shut), sharp(&open));
+    assert!(a > 20. && (b / a - 1.).abs() < 0.15, "as much of it: {a} {b}");
+    assert!(y < 0.97 * x, "less sharp: {x} {y}");
+    assert!(!said["notes"].to_string().contains("nothing goes about"), "{said}");
+    // Embers are streaks, as bright in all.
+    let motes = |shutter: f32| {
+        let (_, b) = t.draw(json!({"of": [{"of": "SM_Arm", "at": [0, 0, 9]}], "camera": {"from": [0, -4, 0.7], "to": [0, 0, 0.7]}, "motes": {"kind": "embers", "size": 2, "many": 40}, "light": "none", "lights": [], "background": "#000000", "bloom": 0, "shutter": shutter, "samples": 4, "size": 256}));
+        let mut r = png::Decoder::new(std::io::Cursor::new(&b[..])).read_info().unwrap();
+        let mut p = vec![0; r.output_buffer_size().unwrap()];
+        r.next_frame(&mut p).unwrap();
+        let n = p.len() / (256 * 256);
+        p.chunks(n).filter(|c| c[0] > 24).count()
+    };
+    let (shut, open) = (motes(0.), motes(4.));
+    assert!(shut > 10 && open as f32 > shut as f32 * 1.3, "{shut} {open}");
+}
+
+/// A thing that goes through smoke has it behind it in a still too, and what smokes as it goes leaves its smoke behind.
+#[test]
+fn smoke_stays_behind_what_carries_it() {
+    let t = Tree::new("behind");
+    // Where the middle of what is there is, from side to side.
+    let middle = |b: &[u8]| { let p = there(b); let sum: f32 = p.iter().sum(); assert!(sum > 5., "{sum}"); p.iter().enumerate().map(|(i, x)| x * (i % 64) as f32).sum::<f32>() / sum };
+    let shot = |clip: &str| middle(&t.draw(json!({"of": [{"of": "SK_Cart", "clip": clip, "time": 0.5}], "camera": {"from": [1.2, -7, 0.8], "to": [1.2, 0, 0.8]}, "smoke": {"from": "cart", "size": 1, "solid": false}, "background": "clear", "samples": 8})).1);
+    // At this moment of "Stop" it is where it is in "Go"; in "Once" it has stood at the other end all the time.
+    let (goes, stands) = (shot("Stop"), shot("Once"));
+    let left = 32. - goes;
+    assert!(left > 0.5, "its smoke trails: {goes}, and stood at {stands}");
 }

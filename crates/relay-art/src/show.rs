@@ -273,7 +273,7 @@ impl Service {
         let wanted = |n: &str| from.of.is_empty() || from.of.iter().any(|o| o == n);
         let mut things: Vec<Thing> = Vec::new();
         // A recipe that places things is shown as it places them.
-        let scene = from.of.is_empty() && !(recipe.placed.is_empty() && recipe.falls.is_empty());
+        let scene = from.of.is_empty() && !(recipe.placed.is_empty() && recipe.falls.is_empty() && recipe.place.is_none());
         if scene {
             let level = self.level(root, &recipe)?;
             for o in &out {
@@ -508,7 +508,8 @@ impl Thing {
             }
             Make::Body(r, f) => {
                 let worn = r.figures.iter().find(|x| x.name == f.name).map_or(&[][..], |x| &x.parts);
-                let own = f.parts.len().saturating_sub(worn.len());
+                // The strips of its hair come after what the recipe put on.
+                let own = f.parts.len().saturating_sub(worn.len() + f.hairy.len());
                 (0..f.parts.len()).map(|k| match worn.get(k.wrapping_sub(own)) {
                     Some(w) => put(Said { name: f.parts[k].clone(), from: line(r, &w.part.span) }),
                     None => put(Said { name: if f.parts[k].is_empty() { material_of(f, k as u32) } else { f.parts[k].clone() }, from: String::new() }),

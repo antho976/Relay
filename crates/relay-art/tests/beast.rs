@@ -24,6 +24,7 @@ fn closed(m: &relay_mesh::Mesh) -> Vec<(u32, f32)> {
     let mut of: Vec<u32> = (0..m.positions.len() as u32).collect();
     fn top(of: &mut [u32], mut v: u32) -> u32 { while of[v as usize] != v { of[v as usize] = of[of[v as usize] as usize]; v = of[v as usize] } v }
     for t in m.tris() { for v in &t[1..] { let (a, b) = (top(&mut of, t[0]), top(&mut of, *v)); of[a.max(b) as usize] = a.min(b) } }
+    // Its material, its room, and how often each of its edges is gone along one way more than the other.
     type Part = (u32, f32, std::collections::BTreeMap<(u32, u32), i32>);
     let mut parts: std::collections::BTreeMap<u32, Part> = Default::default();
     for (t, mat) in m.tris().zip(m.u32s("mat").unwrap()) {
@@ -226,16 +227,17 @@ fn its_coat_goes_with_it() {
     let c = f.clips.iter().find(|c| c.name == "Walk").unwrap();
     let pose = &c.frames[c.frames.len() / 3];
     let read = Figure::read(&relay_art::rig::glb::write(&f), "SK_A").unwrap_or_else(|e| panic!("{e}"));
-    let told = g.told(&f, &read);
+    let read = relay_art::groom::kept(read, &f, f.grooms.clone());
+    let told = &read.grooms[0];
     let by_name: Vec<_> = read.joints.iter().map(|j| pose[f.joints.iter().position(|k| k.name == j.name).unwrap()]).collect();
-    let (own, back) = (g.posed(Some(&f.moves(pose)), &[], g.n), told.posed(Some(&read.moves(&by_name)), &[], g.n));
+    let (own, back) = (g.posed(Some(&f.moves(pose)), g.n), told.posed(Some(&read.moves(&by_name)), g.n));
     let off = own.points().iter().zip(back.points()).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
     assert!(off < 0.002, "its fur is {off} m beside it once read back");
     let skin = relay_mesh::bvh::Bvh::of(&f.in_strands().posed_mesh(pose, &[]));
     let far = own.points().chunks(g.n).map(|p| skin.nearest(p[0], 1.).map_or(1., |h| len(sub(h.1, p[0])))).fold(0f32, f32::max);
     assert!(far < 0.012, "a hair's root is {far} m off its skin");
     // Its ears laid back take their fur along, as strands and as strips.
-    let (still, laid) = (g.posed(None, &[], g.n), g.posed(None, &[1.], g.n));
+    let (still, laid) = (g.posed(None, g.n), g.posed_with(None, &[1.], g.n));
     let most = still.points().iter().zip(laid.points()).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max);
     assert!(most > 0.03, "{most}");
     let slot = f.mats.iter().position(|m| f.hairy.contains(m)).unwrap() as u32;

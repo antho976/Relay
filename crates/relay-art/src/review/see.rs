@@ -276,7 +276,7 @@ pub fn photo(b: &Body, s: &Stand, cam: &Cam, [w, h]: [usize; 2], fine: usize, li
         // What a figure was given no paint for is neither worn nor dirty.
         // A painted one's own layer says wear and dirt, which its pictures already show.
         let tint = if m.tint && b.painted() { [1.; 3] } else if m.tint || m.wear.is_some() || m.dirt.is_some() { tint } else { [0.; 3] };
-        let r = m.read(at, tint, m.ior, 0.02);
+        let r = m.read(at, tint, m.ior, 0.02, f32::MAX);
         if let (Some(bump), Some(u)) = (r.bump, uv) {
             let (e1, e2) = (sub(tb, ta), sub(tc, ta));
             let (d1, d2) = ([u[k + 1][0] - u[k][0], u[k + 1][1] - u[k][1]], [u[k + 2][0] - u[k][0], u[k + 2][1] - u[k][1]]);

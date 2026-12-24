@@ -543,7 +543,7 @@ impl Over for Shoe {
     /// In to the leather's inner side, from a little over its edge on.
     fn pressed(&self, p: V3) -> V3 {
         let k = self.foot.k;
-        let Some(d) = self.below(p).filter(|d| self.slim && *d > -0.008 * k) else { return p };
+        let Some(d) = self.below(p).filter(|d| !self.open && *d > -0.008 * k) else { return p };
         let mut q = self.foot.local(p);
         let s = ease((d + 0.008 * k) / (0.009 * k));
         let over = self.last.f(q) + (self.thick + 0.0008 * k) * s;

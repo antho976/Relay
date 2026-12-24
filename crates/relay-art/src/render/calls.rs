@@ -2,9 +2,11 @@
 //! a recipe's assets and figures or of files. The same picture asked for again is not drawn again.
 
 use super::ask::{Ask, Floor, MatAsk, Sources, ThingAsk, Tiled, WorldAsk};
+use crate::fx::{FxAsk, Said};
 use super::draw::{draw, Given};
 use super::light::World;
-use super::material::{of_look, Material, Picture};
+use super::keep;
+use super::material::{Material, Picture};
 use super::shoot::Print;
 use crate::rig::calls::is_figure_file;
 use crate::finish::Finished;
@@ -22,7 +24,7 @@ use std::sync::Arc;
 type Answer = Result<Value, Value>;
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-const DRAWN_BY: &str = "render 2";
+const DRAWN_BY: &str = "render 5";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
 
@@ -33,6 +35,8 @@ struct Reader<'a> {
     rel: &'a str,
     seen: RefCell<blake3::Hasher>,
     pictures: RefCell<HashMap<String, Arc<Picture>>>,
+    /// The tiles of covers, each once.
+    laid: RefCell<HashMap<String, Arc<super::cover::Tile>>>,
     /// A draft: what is not painted yet is painted small.
     small: std::cell::Cell<bool>,
 }
@@ -81,14 +85,61 @@ impl Reader<'_> {
                 }
             });
         }
-        Ok((out, t.metres as f32))
+        let grain = m.grain.zip(m.get(Kind::Grain)).and_then(|([metres, strength], b)| crate::tex::grain::Laid::new(b, metres, strength)).map(Arc::new);
+        Ok((out, t.metres as f32, grain))
+    }
+
+    /// A tile as a cover or water reads it: small ones of it for what is far off.
+    fn wide_tile(&self, recipe: &crate::recipe::Recipe, rel: &str, name: &str, holes: bool) -> Result<Arc<super::cover::Tile>, String> {
+        let id = format!("{rel} {name}");
+        if let Some(t) = self.laid.borrow().get(&id) { return Ok(t.clone()) }
+        let t = recipe.tiles.iter().find(|t| t.name == name).ok_or("a cover without its tile")?;
+        self.seen.borrow_mut().update(serde_json::to_string(t).expect("tile").as_bytes());
+        let small = crate::tex::Tile { size: t.size.min(256), ..t.clone() };
+        let maps = self.service.engine.tile(if self.small.get() { &small } else { t }).0;
+        let read = |k: Kind| maps.get(k).map(|b| Picture::read(b)).transpose();
+        let of = Arc::new(super::cover::Tile::with(&read(Kind::Color)?.ok_or("a tile without colour")?, read(Kind::Normal)?.as_ref(), read(Kind::Orm)?.as_ref(), holes));
+        self.laid.borrow_mut().insert(id, of.clone());
+        Ok(of)
+    }
+
+    /// Lays a recipe's covers on the materials that have their names.
+    fn cover(&self, recipe: &crate::recipe::Recipe, rel: &str, mats: &mut [Material]) -> Result<(), String> {
+        for m in mats {
+            if let Some(w) = recipe.waters.iter().find(|w| w.name == m.name) {
+                self.seen.borrow_mut().update(serde_json::to_string(w).expect("water").as_bytes());
+                let tile = |name: &str| self.wide_tile(recipe, rel, name, w.falls && name == w.white);
+                m.water = Some(super::water::Water::new(w, tile(&w.ripples)?, tile(&w.white)?));
+                m.guessed = false;
+                if w.falls { (m.holes, m.over, m.color_map, m.normal_map, m.orm_map) = (super::material::Holes::Blend, 0.5, None, None, None) } else {
+                    m.tint_over(w.color.map(|c| c as f32), w.clear as f32);
+                }
+                continue
+            }
+            let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else {
+                // A tile called T_Bark is what Bark is of, here as in a game.
+                if let Some(t) = recipe.tiles.iter().find(|t| t.name.strip_prefix("T_") == Some(&m.name)).filter(|_| m.color_map.is_none() && m.glass <= 0.) {
+                    let ([color, normal, orm, _], metres, grain) = self.tile(Some(recipe), &t.name)?;
+                    let lay = |p: Option<Arc<Picture>>| p.map(|p| super::material::Laid::plain(p, 1. / metres.max(1e-6)));
+                    (m.color_map, m.normal_map, m.orm_map) = (lay(color), lay(normal).map(|l| (l, 1.)), lay(orm));
+                    (m.color, m.rough, m.metal, m.guessed) = ([1.; 3], 1., 1., false);
+                    m.grain = grain.map(|g| (g, 1. / metres.max(1e-6)));
+                }
+                continue
+            };
+            self.seen.borrow_mut().update(serde_json::to_string(c).expect("a cover").as_bytes());
+            let tiles = c.coats.iter().map(|k| self.wide_tile(recipe, rel, &k.tile, false)).collect::<Result<Vec<_>, _>>()?;
+            (m.cover, m.metal, m.guessed, m.color_map, m.normal_map, m.orm_map) = (Some(super::cover::Cover::new(c, tiles)), 0., false, None, None, None);
+        }
+        Ok(())
     }
 
     /// An asset or a figure by its name, or a file.
-    fn figure(&self, t: &ThingAsk) -> Result<Arc<Figure>, Value> {
+    /// The model asked for; and where it has hair as strands, the same with those.
+    fn figure(&self, t: &ThingAsk) -> Result<(Arc<Figure>, Option<Arc<Figure>>), Value> {
         if is_figure_file(&t.of) {
             self.bytes(&t.of).map_err(fail)?;
-            return self.service.figure(self.root, &t.of, None);
+            return self.service.figure(self.root, &t.of, None).map(|f| (f, None));
         }
         let (rel, name) = if t.of.ends_with(".star") {
             (t.of.as_str(), t.figure.as_deref().ok_or_else(|| fail(format!("{}: say which asset or figure of it with `figure`", t.of)))?)
@@ -102,11 +153,17 @@ impl Reader<'_> {
         if recipe.figures.iter().any(|f| f.name == name) {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
-            let (own, grooms) = if t.cards { ((*m.figure).clone(), Vec::new()) } else { (m.figure.in_strands(), m.figure.grooms.clone()) };
-            return match &own.maps {
-                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..own.clone() }), name).map(|f| { let grooms = grooms.iter().map(|g| Arc::new(g.told(&own, &f))).collect(); Arc::new(Figure { grooms, ..f }) }).map_err(fail),
-                None => Ok(Arc::new(Figure { grooms, ..own })),
+            // With the strips that stand for its hair in a game; and once more with the hair itself.
+            let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
+            let whole = if m.figure.maps.is_none() && m.figure.grooms.is_empty() { m.figure.clone() } else {
+                keep::figure(key(""), || match &m.figure.maps {
+                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { hairy: m.figure.hairy.clone(), ..f })),
+                    None => Ok(Arc::new(Figure { grooms: Vec::new(), ..(*m.figure).clone() })),
+                }).map_err(fail)?
             };
+            if m.figure.grooms.is_empty() || t.cards == Some(true) { return Ok((whole, None)) }
+            let combed = keep::figure(key(" by the strand"), || Ok::<_, String>(Arc::new(crate::groom::kept(whole.in_strands(), &m.figure, m.figure.grooms.clone())))).map_err(fail)?;
+            return Ok((whole, Some(combed)));
         }
         let Some(o) = out.iter().find(|o| o.name == name) else {
             let all: Vec<&str> = recipe.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).collect();
@@ -116,10 +173,46 @@ impl Reader<'_> {
             }));
         };
         self.seen.borrow_mut().update(&o.built.key);
-        let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
-        let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
-        Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
+        keep::figure(self.which(&o.built.key, name), || {
+            let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
+            let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
+            let mut f = Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name)?;
+            if let Some(a) = recipe.assets.iter().find(|a| a.name == name && a.texture.is_some()) {
+                named_again(&mut f, &o.built.finished.mesh, a);
+            }
+            Ok::<_, String>(Arc::new(f))
+        }).map(|f| (f, None)).map_err(fail)
     }
+
+    /// What was built, by which it is known once it is read.
+    fn which(&self, built: &[u8; 32], name: &str) -> [u8; 32] {
+        *blake3::Hasher::new().update(built).update(&[self.small.get() as u8]).update(name.as_bytes()).finalize().as_bytes()
+    }
+}
+
+/// Gives a painted asset's faces the names of what the recipe made them of: its file has but the one material they
+/// were painted on, and `at="Wick"` is still to be found.
+fn named_again(f: &mut Figure, own: &relay_mesh::Mesh, asset: &crate::recipe::AssetRecipe) {
+    let Some(part) = own.u32s("part").filter(|_| own.corner_verts.len() == own.faces() * 3) else { return };
+    let mid = |m: &relay_mesh::Mesh, t: &[u32; 3]| -> [i64; 3] { std::array::from_fn(|k| (t.iter().map(|v| m.positions[*v as usize][k] as f64).sum::<f64>() * 3e4).round() as i64) };
+    let by: std::collections::HashMap<[i64; 3], u32> = own.corner_verts.as_chunks::<3>().0.iter().zip(part).map(|(t, p)| (mid(own, t), *p)).collect();
+    let mats = crate::build::slots(asset);
+    let of: Vec<u32> = f.mesh.corner_verts.as_chunks::<3>().0.iter().map(|t| by.get(&mid(&f.mesh, t)).and_then(|p| asset.parts.get(*p as usize)).map_or(u32::MAX, |p| crate::build::slot_of(&mats, p)[0])).collect();
+    f.mesh.set_layer("named", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(of)));
+    f.named = mats;
+}
+
+/// An effect of a recipe by its name.
+fn fx_of(recipe: Option<&crate::recipe::Recipe>, rel: &str, name: &str) -> Result<FxAsk, String> {
+    let all: Vec<&str> = recipe.iter().flat_map(|r| &r.effects).map(|e| e.name.as_str()).collect();
+    let Some(e) = recipe.iter().flat_map(|r| &r.effects).find(|e| e.name == name) else {
+        return Err(match crate::starlib::nearest(name, &all) {
+            Some(n) => format!("{rel} has no effect {name:?}; did you mean {n:?}?"),
+            None if all.is_empty() => format!("{rel} has no effects; effect({name:?}, \"orb\", at=\"hand_r\") makes one"),
+            None => format!("{rel} has no effect {name:?}; it has {}", all.join(", ")),
+        });
+    };
+    FxAsk::read(&Value::Object(e.ask.clone()), name)
 }
 
 /// What a model was painted with, in its file whatever the recipe says of the game's.
@@ -158,7 +251,7 @@ fn shown(p: &Print, most: usize) -> (Vec<u8>, [usize; 2]) {
         (0..3).for_each(|k| c[k] += 0.18 * left);
         c[3] = 1.;
     });
-    (s.png(false), s.size)
+    (s.png_soon(false), s.size)
 }
 
 /// The same part of a picture from elsewhere as `part` is of this one, as large as `to`, and beside it what was drawn.
@@ -195,7 +288,7 @@ impl Service {
         for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
             own.remove(k);
         }
-        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), small: Default::default() };
+        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default() };
         let recipe = if is_figure_file(rel) { None } else {
             let (_, text) = Self::read_recipe(root, rel)?;
             Some(self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?)
@@ -233,12 +326,31 @@ impl Service {
             }
         }
         said.extend(own);
-        let ask = Ask::read(&Value::Object(said)).map_err(fail)?;
+        // The place's own sky, unless other light is said; one that is said has its sun by the place's eye too.
+        if let Some(p) = recipe.as_ref().and_then(|r| r.place.as_ref()) {
+            if !said.keys().any(|k| matches!(k.as_str(), "light" | "env" | "sky" | "mood")) {
+                if let Some(s) = p.sky.as_ref().filter(|_| !said.contains_key("of")) { said.insert("sky".into(), s.clone()); }
+            } else if let (Some(s), Some(e)) = (said.get_mut("sky"), &p.eye) {
+                if let Value::String(k) = s { *s = json!({"kind": k}); }
+                if let Some(o) = s.as_object_mut() { o.entry("ahead").or_insert(json!(e.ahead())); }
+            }
+        }
+        // A camera that is not told where to stand is the place's own eye.
+        let free = match said.get("camera") { None | Some(Value::Null) => true, Some(Value::Object(o)) => !o.keys().any(|k| matches!(k.as_str(), "from" | "to" | "on" | "near" | "turn" | "tilt" | "across" | "flat")), _ => false };
+        let lens = said.get("camera").is_none_or(|c| c.get("lens").is_none());
+        let mut ask = Ask::read(&Value::Object(said)).map_err(fail)?;
         reader.small.set(ask.draft);
 
         // What is in it.
         let mut things: Vec<(ThingAsk, Xf)> = Vec::new();
+        // And what of it is there in many copies.
+        let mut crowds: Vec<(ThingAsk, Arc<Vec<super::crowd::Twin>>)> = Vec::new();
+        let mut fx = ask.effects.iter().map(|e| match e { Said::Here(a) => Ok((**a).clone()), Said::Named(n) => fx_of(recipe.as_deref(), rel, n) }).collect::<Result<Vec<_>, _>>().map_err(fail)?;
         for t in &ask.of {
+            if recipe.iter().flat_map(|r| &r.effects).any(|e| e.name == t.of) {
+                fx.push(fx_of(recipe.as_deref(), rel, &t.of).map_err(fail)?);
+                continue;
+            }
             if !t.of.ends_with(".star") || t.figure.is_some() {
                 things.push((t.clone(), Xf::IDENTITY));
                 continue;
@@ -250,41 +362,66 @@ impl Service {
             let one = |name: &str| ThingAsk { figure: Some(name.to_string()), ..t.clone() };
             if !level.placed.is_empty() {
                 things.extend(level.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
+                crowds.extend(level.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
+                ask.spray.clone_from(&level.spray);
                 continue;
             }
             let all: Vec<&str> = other.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(other.figures.iter().map(|f| f.name.as_str())).collect();
             let [n] = all[..] else { return Err(fail(format!("{} puts nothing anywhere: say which of it, {{\"of\": {:?}, \"figure\": {:?}}}; it makes {}", t.of, t.of, all.first().unwrap_or(&"SM_X"), all.join(", ")))) };
             things.push((one(n), Xf::IDENTITY));
         }
-        if things.is_empty() {
+        if things.is_empty() && !(fx.len() > ask.effects.len()) {
             let one = |of: &str| ThingAsk::plain(of);
             let level = recipe.as_deref().map(|r| self.level(root, r)).transpose()?;
             match &recipe {
                 None => things.push((one(rel), Xf::IDENTITY)),
-                Some(_) if level.as_ref().is_some_and(|l| !l.placed.is_empty()) => things.extend(level.iter().flat_map(|l| &l.placed).map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot)))),
+                Some(_) if level.as_ref().is_some_and(|l| !l.placed.is_empty()) => {
+                    let l = level.as_ref().expect("a level");
+                    things.extend(l.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
+                    crowds.extend(l.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
+                    ask.spray.clone_from(&l.spray);
+                    if let Some((from, to, mm)) = l.eye.filter(|_| free) {
+                        (ask.camera.from, ask.camera.to) = (Some(from.map(|x| x as f32)), Some(to.map(|x| x as f32)));
+                        if lens { ask.camera.lens = mm as f32 }
+                    }
+                }
                 Some(r) => {
                     let all: Vec<&str> = r.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(r.figures.iter().map(|f| f.name.as_str())).collect();
-                    let [n] = all[..] else { return Err(fail(format!("say what of with `of`: {}", all.join(", ")))) };
-                    things.push((one(n), Xf::IDENTITY));
+                    match all[..] {
+                        [n] => things.push((one(n), Xf::IDENTITY)),
+                        // Effects said on the spot are something to see by themselves.
+                        _ if !fx.is_empty() => {}
+                        [] => return Err(fail("this recipe makes nothing to show yet: an Asset, a Figure or an effect(..)")),
+                        _ => return Err(fail(format!("say what of with `of`: {}", all.join(", ")))),
+                    }
                 }
             }
         }
-        let first = things[0].0.of.clone();
-        type Dressed = (Arc<Figure>, Vec<Material>);
-        let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
+        let first = things.first().map(|t| &t.0).or(ask.of.first()).map_or_else(|| "effects".to_string(), |t| t.of.clone());
+        type Dressed = (Arc<Figure>, Option<Arc<Figure>>, Vec<Material>);
+        let mut read: HashMap<(String, Option<String>, Option<bool>), Dressed> = HashMap::new();
         let mut notes: Vec<String> = Vec::new();
         let mut given: Vec<Given> = Vec::new();
         let (picture, tile) = (|p: &str| reader.picture(p), |t: &str| reader.tile(recipe.as_deref(), t));
         let from = Sources { picture: &picture, tile: &tile };
         let mut used = vec![false; ask.mats.len()];
-        for (t, put) in things {
-            let key = (t.of.clone(), t.figure.clone());
+        for (t, put, many) in things.into_iter().map(|(t, put)| (t, put, Arc::default())).chain(crowds.into_iter().map(|(t, many)| (t, Xf::IDENTITY, many))) {
+            let key = (t.of.clone(), t.figure.clone(), t.cards);
             if !read.contains_key(&key) {
-                let f = reader.figure(&t)?;
-                let m = of_look(&f.look, &f.mats, &mut notes);
-                read.insert(key.clone(), (f, m));
+                let (f, combed) = reader.figure(&t)?;
+                let (mut m, said) = keep::look(&f);
+                notes.extend(said);
+                if t.of.ends_with(".star") {
+                    let (_, text) = Self::read_recipe(root, &t.of)?;
+                    let other = self.engine.recipe(&t.of, &text).map_err(|e| json!({"ok": false, "error": e}))?;
+                    reader.cover(&other, &t.of, &mut m).map_err(fail)?;
+                } else if let Some(r) = recipe.as_deref().filter(|_| !is_figure_file(&t.of)) {
+                    reader.cover(r, rel, &mut m).map_err(fail)?;
+                }
+                // By the strand alone where that is asked for, or it has no strips.
+                read.insert(key.clone(), match combed { Some(c) if t.cards == Some(false) || f.hairy.is_empty() => (c, None, m), c => (f, c, m) });
             }
-            let (figure, mats) = &read[&key];
+            let (figure, combed, mats) = &read[&key];
             let mut mats = mats.clone();
             dress(&mut mats, &ask.mats, &from, &mut used).map_err(fail)?;
             let mut own = vec![false; t.mats.len()];
@@ -292,7 +429,7 @@ impl Service {
             if let Some(i) = own.iter().position(|u| !u) {
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
             }
-            given.push(Given { figure: figure.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put });
+            given.push(Given { figure: figure.clone(), combed: combed.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many });
         }
         if let Some(i) = used.iter().position(|u| !u) {
             return Err(fail(no_mat(&ask.mats[i].0, given.iter().flat_map(|g| &g.mats).map(|m| m.name.as_str()))));
@@ -326,22 +463,36 @@ impl Service {
         let out = ask.out.clone().unwrap_or_else(|| format!(".relay-art/renders/{name}.{}", if ask.video.is_some() { "mp4" } else { "png" }));
         inside(root, &out)?;
         let kept = format!(".relay-art/renders/{name}.last.json");
-        let key = {
+        // One the processor drew is as good as the card's: only one that was asked of it alone is not taken for the other.
+        let key = |by: &str| {
             let mut h = reader.seen.borrow().clone();
-            h.update(format!("{DRAWN_BY}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
+            if !fx.is_empty() {
+                h.update(format!("{}|{fx:?}", crate::fx::MADE_BY).as_bytes());
+            }
+            let ask = Ask { gpu: true, ..ask.clone() };
+            h.update(format!("{DRAWN_BY}|{by}|{out}|{ask:?}|{:?}", given.iter().map(|g| (&g.ask, g.put.0)).collect::<Vec<_>>()).as_bytes());
+            given.iter().for_each(|g| h_twins(&mut h, &g.many));
             crate::cache::hex(h.finalize().as_bytes())
         };
         if !fresh {
-            if let Some(v) = self.same(root, &kept, &key) {
+            let card = if ask.gpu { self.same(root, &kept, &key(super::gpu::CARD)) } else { None };
+            if let Some(v) = card.or_else(|| self.same(root, &kept, &key("processor"))) {
                 return Ok(v);
             }
         }
 
-        let d = draw(&given, &ask, world, floor).map_err(fail)?;
+        let d = draw(&given, &fx, &ask, world, floor).map_err(fail)?;
+        let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
         }
-        let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), d.print.png(ask.deep))];
+        let look = || -> Result<(Vec<u8>, [usize; 2]), Value> { match &with {
+            None => Ok(shown(&d.print, SHOWN)),
+            Some(b) => Ok(shown(&paired(b, ask.part, &d.print).map_err(|e| fail(format!("{}: {e}", ask.beside.as_deref().unwrap_or_default())))?, SHOWN * 7 / 4)),
+        } };
+        let (png, look) = rayon::join(|| if ask.draft { d.print.png_soon(ask.deep) } else { d.print.png(ask.deep) }, look);
+        let (small, size) = look?;
+        let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), png)];
         let mut v = json!({"name": name, "path": out, "width": d.print.size[0], "height": d.print.size[1]});
         if let Some(g) = &d.glow {
             files.push((beside(&out, ".glow.png"), g.png(ask.deep)));
@@ -375,10 +526,6 @@ impl Service {
             v["sheet"] = json!(files[files.len() - 1].0);
             v["cells"] = s;
         }
-        let (small, size) = match &with {
-            None => shown(&d.print, SHOWN),
-            Some(b) => shown(&paired(b, ask.part, &d.print).map_err(|e| fail(format!("{}: {e}", ask.beside.as_deref().unwrap_or_default())))?, SHOWN * 7 / 4),
-        };
         let see = format!(".relay-art/views/{name}.render.png");
         files.push((see.clone(), small));
         (v["preview"], v["tokens"]) = (json!(see), json!((size[0] * size[1]).div_ceil(750)));
@@ -447,6 +594,14 @@ impl Service {
         let mut v = k["answer"].clone();
         v["cached"] = json!(true);
         Some(v)
+    }
+}
+
+/// Every copy said to a key, as its numbers lie.
+fn h_twins(h: &mut blake3::Hasher, many: &[super::crowd::Twin]) {
+    for some in many.chunks(256) {
+        let b: Vec<u8> = some.iter().flat_map(|t| t.xf.iter().flatten().flat_map(|x| x.to_le_bytes()).chain(t.tint).collect::<Vec<u8>>()).collect();
+        h.update(&b);
     }
 }
 

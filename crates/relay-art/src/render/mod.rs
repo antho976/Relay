@@ -4,19 +4,27 @@
 
 pub mod ask;
 pub mod calls;
+pub mod cover;
+pub mod crowd;
+pub mod far;
+pub mod sky;
 pub mod draw;
 pub mod exr;
 pub mod eye;
 pub mod flame;
+pub mod gpu;
 pub mod hair;
+mod keep;
 pub mod light;
 pub mod material;
 pub mod pool;
 pub mod relief;
 pub mod sample;
+mod shaped;
 pub mod scene;
 pub mod shoot;
 pub mod surface;
 pub mod mood;
 pub mod trace;
 pub mod volume;
+mod water;
