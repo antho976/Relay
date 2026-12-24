@@ -32,12 +32,24 @@ machine with a half-optimised build, `convert` of the whole figure unless it say
    round a limb, 7 face paints, any SVG path, text in three fonts; tattoo, paint or raised brand. They bend
    with the skin, are mirrored by `both`, and shine by `glow`. Under a second each.
 
+8. **Bone that grows out of skin.** `f.crust(["shoulders", "forearms", "brow"], much=.6, spikes=.5)`: cracked plates, scutes
+   or knobs that run out into the skin, each stiff as the body bends; spikes grow out of the plates. Eight places with sixty
+   spikes: 1.5 s, about 19,000 triangles more; baked from a finer one from `size=2048` (adds 15 s there).
+   `f.horn()` takes `"brow"`, `"temples"`, `"crown"` on a head of any size, and its rings are baked on a `human()` too.
+9. **Mended on the way.** A square pit on the inner side of every thigh (the other leg's muscle line); dark slits by the
+   collar bones (the renderer's shadow rays started on the wrong side of a face: `render/trace.rs` and `walk.wgsl`);
+   ribs like a comb on folds of fat; bakes that caught the other leg (`tex/bake.rs`); feet through closed shoes; legs that
+   shared skin under the crotch; the balance check now counts a hand or knee that is down.
+
 ## Weaker than the target
 
 - Pores hardly show, and lines on the face look drawn on (the face is now `art-head`'s).
 - Hands: about 7 of 10 by my own eye. A fist seen from the thumb side leaves a hole; a grip does not
   flatten pads or whiten knuckles. Feet about 7: small jagged spots deep between toes.
 - Heavy bodies: creases are whole now, their deepest ends still end a little suddenly at the armpit.
+
+- A very muscular giant's groin comes through close trousers in a deep kneel; the check tells it.
+- Crust: plates are of one make all over; it does not know a muscle's line, and its spikes are plain up close.
 
 ## Not mine
 

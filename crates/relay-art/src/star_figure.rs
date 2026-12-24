@@ -332,6 +332,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Bone that grows out of the skin at a place or a list of them (a word, "shoulders", or "bone:share@degrees" with `reach` round it): `kind` "plates", "scutes" or "knobs", cracked, each stiff as the body bends, the skin sore and drawn round them. `much` of the place it covers, `size` metres across a plate, `thick`; `spikes` of the plates grow one, the longest `long`.
+    fn crust<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("crust", &["at", "kind", "much", "size", "thick", "spikes", "long", "reach", "color", "both", "seed", "mat"], 1, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| crate::star_flesh::crust(f, &b, heap, span))?;
+        Ok(this)
+    }
+
     /// What grows out of the skin and is hard: "horn", "spike", "claw", "tusk", "thorn", at a place or `many` of them in a row `to` another; claws and thorns `at="hands"` or `"feet"` are on every finger or toe. `long` and `thick` in metres; `bend` degrees it curves (330 is a ring), `turn` which way (0 up, 90 to its right, 180 down), `lean` how far it leans that way at its root.
     fn horn<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("horn", &["at", "kind", "long", "thick", "bend", "turn", "lean", "to", "many", "uneven", "both", "seed", "mat"], 1, &args.items, &kwargs)?;

@@ -5,7 +5,7 @@ use crate::tex::field::{Field, Kind, Pattern};
 use crate::tex::{Layer, Paint, Rgb};
 
 /// The kinds, with the material each is for.
-pub const KINDS: [(&str, &str); 4] = [("flesh", "Flesh"), ("fang", "Fang"), ("horn", "Horn"), ("eyeball", "Eyeball")];
+pub const KINDS: [(&str, &str); 5] = [("flesh", "Flesh"), ("fang", "Fang"), ("horn", "Horn"), ("eyeball", "Eyeball"), ("bone", "Bone")];
 
 /// The coats of one. `color`: its main colour.
 pub fn coats(kind: &str, color: Option<Rgb>, rough: Option<f64>, dirt: f64, seed: u32) -> Option<Vec<Layer>> {
@@ -60,6 +60,7 @@ pub fn coats(kind: &str, color: Option<Rgb>, rough: Option<f64>, dirt: f64, seed
                 Layer { color: one([0.07, 0.03, 0.02]), mask: Some(along().step(0.14, 0.02) * 0.6), ..Default::default() },
             ]
         }
+        "bone" => bone(own("#bdb29d"), rough, dirt, seed, along().step(0., 0.7) * 0.45 + num(0.34), None),
         "eyeball" => {
             let c = own("#b98a1f");
             let x = Field::mark("grown") * 2. - num(1.);
@@ -78,4 +79,41 @@ pub fn coats(kind: &str, color: Option<Rgb>, rough: Option<f64>, dirt: f64, seed
         }
         _ => return None,
     })
+}
+
+/// Old bone, `tone` from dark to pale over it, where `mask` says; all over without one.
+fn bone(c: Rgb, rough: Option<f64>, dirt: f64, seed: u32, tone: Field, mask: Option<Field>) -> Vec<Layer> {
+    let n = |kind: Kind, size: f64, s: u32| Field::Noise(Pattern { octaves: 5, seed: seed.wrapping_mul(131).wrapping_add(s), ..Pattern::new(kind, size) });
+    let num = Field::Num;
+    let by = |k: f64, r: f64, b: f64| [(c[0] * k).min(1.), (c[1] * k * r).min(1.), (c[2] * k * b).min(1.)];
+    let on = |f: Field| Some(match &mask { Some(m) => f * m.clone(), None => f });
+    let s = tone + (n(Kind::Fbm, 0.028, 41) - num(0.5)) * 0.75 + (n(Kind::Fbm, 0.006, 42) - num(0.5)) * 0.35;
+    vec![
+        Layer { color: Some(Paint::Ramp(s, vec![by(0.30, 0.80, 0.62), by(0.62, 0.92, 0.82), by(0.92, 1., 0.98), by(1.12, 1.02, 1.08)])), rough: Some(num(rough.unwrap_or(0.52)) + n(Kind::Fbm, 0.012, 43) * 0.26), metal: Some(num(0.)),
+            height: Some(n(Kind::Fbm, 0.003, 44) * 2.4e-4 + n(Kind::Cells, 0.0022, 45).step(0.45, 0.1) * n(Kind::Fbm, 0.02, 46).step(0.45, 0.6) * -2.8e-4), mask: mask.clone(), ..Default::default() },
+        // Hair cracks, dirt where it is low, and edges worn pale.
+        Layer { color: Some(Paint::One([0.075, 0.045, 0.03])), height: Some(num(-2.5e-4)), mask: on(n(Kind::Cracks, 0.016, 47).step(0.05, 0.) * n(Kind::Fbm, 0.03, 48).step(0.42, 0.6) * 0.8), ..Default::default() },
+        Layer { color: Some(Paint::One([0.085, 0.05, 0.035])), rough: Some(num(0.8)), mask: on(Field::Cavity(0.005) * (0.45 + 0.5 * dirt)), ..Default::default() },
+        Layer { color: Some(Paint::One(by(1.28, 1.02, 1.04))), rough: Some(num(0.42)), mask: on(Field::Edge(0.004) * 0.6), ..Default::default() },
+    ]
+}
+
+/// What a crust is on the skin it grows out of: bone where a plate is, and round it the skin sore and drawn.
+pub fn crusted(color: Option<Rgb>, seed: u32) -> Vec<Layer> {
+    let num = Field::Num;
+    let there = || Field::mark("crust");
+    let rough = Field::Noise(Pattern { octaves: 4, seed: seed.wrapping_add(91), ..Pattern::new(Kind::Fbm, 0.005) }) * 0.10 - num(0.05);
+    let mut v = vec![
+        Layer { color: Some(Paint::One([0.62, 0.36, 0.36])), multiply: true, mask: Some(there().step(0.06, 0.40) * 0.85), ..Default::default() },
+        Layer { rough: Some(num(0.34)), mask: Some(there().step(0.2, 0.42) * 0.6), ..Default::default() },
+    ];
+    let c = color.unwrap_or_else(|| crate::tex::mats::hex("#bdb29d").unwrap_or([0.5; 3]));
+    v.extend(bone(c, None, 0.6, seed, Field::mark("plate") * 0.40 + there().step(0.5, 1.) * 0.30 + num(0.08), Some((there() + rough).step(0.42, 0.52))));
+    // The cracks between plates go down into the dark.
+    v.push(Layer { color: Some(Paint::One([0.16, 0.085, 0.08])), rough: Some(num(0.62)), multiply: true, mask: Some(there().step(0.42, 0.5) * there().step(0.76, 0.60) * 0.92), ..Default::default() });
+    // Near its edge what is under it shows through, and all of it is stained in patches.
+    let patch = Field::Noise(Pattern { octaves: 5, seed: seed.wrapping_add(92), ..Pattern::new(Kind::Fbm, 0.05) });
+    v.push(Layer { color: Some(Paint::One([0.60, 0.44, 0.42])), multiply: true, mask: Some(there().step(0.40, 0.50) * there().step(0.86, 0.52) * 0.75), ..Default::default() });
+    v.push(Layer { color: Some(Paint::One([0.66, 0.58, 0.52])), multiply: true, mask: Some(there().step(0.42, 0.5) * patch.step(0.46, 0.72) * 0.7), ..Default::default() });
+    v
 }
