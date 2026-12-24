@@ -87,23 +87,45 @@ impl Reader<'_> {
         Ok((out, t.metres as f32))
     }
 
+    /// A tile as a cover or water reads it: small ones of it for what is far off.
+    fn wide_tile(&self, recipe: &crate::recipe::Recipe, rel: &str, name: &str, holes: bool) -> Result<Arc<super::cover::Tile>, String> {
+        let id = format!("{rel} {name}");
+        if let Some(t) = self.laid.borrow().get(&id) { return Ok(t.clone()) }
+        let t = recipe.tiles.iter().find(|t| t.name == name).ok_or("a cover without its tile")?;
+        self.seen.borrow_mut().update(serde_json::to_string(t).expect("tile").as_bytes());
+        let small = crate::tex::Tile { size: t.size.min(256), ..t.clone() };
+        let maps = self.service.engine.tile(if self.small.get() { &small } else { t }).0;
+        let read = |k: Kind| maps.get(k).map(|b| Picture::read(b)).transpose();
+        let of = Arc::new(super::cover::Tile::with(&read(Kind::Color)?.ok_or("a tile without colour")?, read(Kind::Normal)?.as_ref(), read(Kind::Orm)?.as_ref(), holes));
+        self.laid.borrow_mut().insert(id, of.clone());
+        Ok(of)
+    }
+
     /// Lays a recipe's covers on the materials that have their names.
     fn cover(&self, recipe: &crate::recipe::Recipe, rel: &str, mats: &mut [Material]) -> Result<(), String> {
         for m in mats {
-            let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else { continue };
+            if let Some(w) = recipe.waters.iter().find(|w| w.name == m.name) {
+                self.seen.borrow_mut().update(serde_json::to_string(w).expect("water").as_bytes());
+                let tile = |name: &str| self.wide_tile(recipe, rel, name, w.falls && name == w.white);
+                m.water = Some(super::water::Water::new(w, tile(&w.ripples)?, tile(&w.white)?));
+                m.guessed = false;
+                if w.falls { (m.holes, m.over, m.color_map, m.normal_map, m.orm_map) = (super::material::Holes::Blend, 0.5, None, None, None) } else {
+                    m.tint_over(w.color.map(|c| c as f32), w.clear as f32);
+                }
+                continue
+            }
+            let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else {
+                // A tile called T_Bark is what Bark is of, here as in a game.
+                if let Some(t) = recipe.tiles.iter().find(|t| t.name.strip_prefix("T_") == Some(&m.name)).filter(|_| m.color_map.is_none() && m.glass <= 0.) {
+                    let ([color, normal, orm, _], metres) = self.tile(Some(recipe), &t.name)?;
+                    let lay = |p: Option<Arc<Picture>>| p.map(|p| super::material::Laid::plain(p, 1. / metres.max(1e-6)));
+                    (m.color_map, m.normal_map, m.orm_map) = (lay(color), lay(normal).map(|l| (l, 1.)), lay(orm));
+                    (m.color, m.rough, m.metal, m.guessed) = ([1.; 3], 1., 1., false);
+                }
+                continue
+            };
             self.seen.borrow_mut().update(serde_json::to_string(c).expect("a cover").as_bytes());
-            let tiles = c.coats.iter().map(|k| {
-                let id = format!("{rel} {}", k.tile);
-                if let Some(t) = self.laid.borrow().get(&id) { return Ok(t.clone()) }
-                let t = recipe.tiles.iter().find(|t| t.name == k.tile).ok_or("a cover without its tile")?;
-                self.seen.borrow_mut().update(serde_json::to_string(t).expect("tile").as_bytes());
-                let small = crate::tex::Tile { size: t.size.min(256), ..t.clone() };
-                let maps = self.service.engine.tile(if self.small.get() { &small } else { t }).0;
-                let read = |k: Kind| maps.get(k).map(|b| Picture::read(b)).transpose();
-                let of = Arc::new(super::cover::Tile::new(&read(Kind::Color)?.ok_or("a tile without colour")?, read(Kind::Normal)?.as_ref(), read(Kind::Orm)?.as_ref()));
-                self.laid.borrow_mut().insert(id, of.clone());
-                Ok::<_, String>(of)
-            }).collect::<Result<Vec<_>, _>>()?;
+            let tiles = c.coats.iter().map(|k| self.wide_tile(recipe, rel, &k.tile, false)).collect::<Result<Vec<_>, _>>()?;
             (m.cover, m.metal, m.guessed, m.color_map, m.normal_map, m.orm_map) = (Some(super::cover::Cover::new(c, tiles)), 0., false, None, None, None);
         }
         Ok(())
@@ -307,6 +329,7 @@ impl Service {
             if !level.placed.is_empty() {
                 things.extend(level.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
                 crowds.extend(level.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
+                ask.spray.clone_from(&level.spray);
                 continue;
             }
             let all: Vec<&str> = other.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(other.figures.iter().map(|f| f.name.as_str())).collect();
@@ -322,6 +345,7 @@ impl Service {
                     let l = level.as_ref().expect("a level");
                     things.extend(l.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
                     crowds.extend(l.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
+                    ask.spray.clone_from(&l.spray);
                     if let Some((from, to, mm)) = l.eye.filter(|_| free) {
                         (ask.camera.from, ask.camera.to) = (Some(from.map(|x| x as f32)), Some(to.map(|x| x as f32)));
                         if lens { ask.camera.lens = mm as f32 }

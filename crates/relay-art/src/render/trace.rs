@@ -74,6 +74,13 @@ fn weigh(a: f32, b: f32) -> f32 {
     if a + b > 0. { a / (a + b) } else { 0. }
 }
 
+/// What the mesh's colour says at a place.
+#[inline]
+fn marks(f: &super::scene::Face, m: &Met) -> V3 {
+    let w = 1. - m.u - m.v;
+    std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.)
+}
+
 /// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
 fn off(p: V3, n: V3) -> V3 {
     std::array::from_fn(|k| {
@@ -228,7 +235,7 @@ impl Scene {
                 return true;
             }
             // Its own chance for each face, so two sheets of leaves do not fail together.
-            let a = mat.there_from(uv(f.uv, m), || self.slant(m, d, when));
+            let a = mat.there_on(uv(f.uv, m), || marks(f, m), m.t * self.fine, || self.slant(m, d, when));
             // The eye sees thin cloth and what is behind it: nothing is left to chance.
             if camera && mat.over > 0. {
                 return a > 0.;
@@ -291,7 +298,7 @@ impl Scene {
                     (0..3).for_each(|k| in_glass[k] += mat.absorb[k] * if c < 0. { -m.t } else { m.t });
                 }
             }
-            let a = mat.there_from(uv(f.uv, m), || self.slant(m, d, when));
+            let a = mat.there_on(uv(f.uv, m), || marks(f, m), 0.02, || self.slant(m, d, when));
             (0..3).for_each(|k| left[k] *= 1. - a + a * lets[k]);
             most(left) > 1e-4
         });
@@ -327,6 +334,15 @@ impl Scene {
         if let Some(t) = self.tint(m) {
             read.surface.color = by(read.surface.color, t);
         }
+        if let Some(w) = &mat.water {
+            let top = w.top(uv, color, foot.max(0.) * 0.6);
+            read.bump = Some(unit([top.lean[0], top.lean[1], 1.]));
+            // Some of it is white and the rest clear: which, where a ray meets it, is left to where that is.
+            let pick = ((at[0].to_bits() ^ at[1].to_bits().rotate_left(11) ^ at[2].to_bits().rotate_left(19)).wrapping_mul(0x9e37_79b9) >> 8) as f32 / 16_777_216.;
+            if w.falls || pick < top.white {
+                read.surface = Surface { over: if w.falls { 0.5 } else { 0. }, alpha: 0.5f32.max(least), ..Surface::matte(top.color) };
+            }
+        }
         let mut ns = if f.flat { face } else { unit(std::array::from_fn(|k| normal[0][k] * w + normal[1][k] * m.u + normal[2][k] * m.v)) };
         if let Some(n) = read.bump {
             // The way the picture's u goes along the surface, square to its normal.
@@ -343,7 +359,19 @@ impl Scene {
         }
         let (ng, mut ns) = (mul(face, side), mul(ns, side));
         if let Some(c) = &mat.cover {
-            let l = c.lies(at, ns, [color[0], color[1]], foot.max(0.), foot < 0.);
+            let own = if c.follows() {
+                let (e1, e2) = (sub(b, a), sub(third, a));
+                let (d1, d2) = ([f.uv[1][0] - f.uv[0][0], f.uv[1][1] - f.uv[0][1]], [f.uv[2][0] - f.uv[0][0], f.uv[2][1] - f.uv[0][1]]);
+                let det = d1[0] * d2[1] - d2[0] * d1[1];
+                let s = det.signum();
+                let t: V3 = std::array::from_fn(|k| (e1[k] * d2[1] - e2[k] * d1[1]) * s);
+                let t = unit(sub(t, mul(ns, dot(t, ns))));
+                (det.abs() > 1e-20).then(|| (uv, [t, mul(cross(ns, t), s)]))
+            } else { None };
+            // A land with water or paths says so in its B and A; anything else has a full A.
+            let a = (f.color[0][3] as f32 * w + f.color[1][3] as f32 * m.u + f.color[2][3] as f32 * m.v) / 255.;
+            let land = if f.color.iter().all(|c| c[3] < 140) { [color[2], (a * 2.).min(1.)] } else { [0.; 2] };
+            let l = c.lies(at, ns, [color[0], color[1], land[0], land[1]], foot.max(0.), foot < 0., own);
             (read.surface.color, ns) = (l.color, l.ns);
             if let Some(t) = self.tint(m) { read.surface.color = by(read.surface.color, t) }
             read.surface.alpha = (l.rough * l.rough).max(least);
@@ -599,6 +627,26 @@ impl Scene {
             let (o, d) = (t.o, t.d);
             let hit = self.hit(o, d, t.eye, r);
             let far = hit.map_or(f32::MAX, |h| h.t);
+            if let Some((color, per, m)) = t.inside.last().and_then(|m| { let m = &self.mats[m as usize]; m.water.as_ref().and_then(|w| w.murk).map(|(c, p)| (c, p, m)) }) {
+                let go = -(1. - r.one()).max(1e-7).ln() / per;
+                if go < far {
+                    // Met by what is in the water: as a matte thing that lies there, open to above.
+                    t.keep = std::array::from_fn(|k| t.keep[k] * (-m.absorb[k] * go).exp() * color[k]);
+                    let up = [0., 0., 1.];
+                    let p = add(o, mul(d, go));
+                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p };
+                    if !t.told { t.told = true; out.color = t.keep; out.normal = up }
+                    let odds = self.lights.odds(p, Some(up));
+                    t.bounced += 1;
+                    let l = by(t.keep, self.aimed(&pt, pt.near(mul(d, -1.)), &odds, rules, r));
+                    out.light = add(out.light, dimmed(l, rules.clamp));
+                    let w = cosine(r.two());
+                    (t.o, t.d) = (p, pt.world(w));
+                    t.last = Some((p, odds, w[2] * std::f32::consts::FRAC_1_PI));
+                    (t.eye, t.past, t.through, t.least, t.parting) = (false, false, false, 0.25, 1.);
+                    continue;
+                }
+            }
             // Glass takes its colour from how far light went in it.
             if let Some(m) = t.inside.last().map(|m| &self.mats[m as usize]) {
                 if far < f32::MAX && m.absorb != [0.; 3] {
@@ -736,7 +784,7 @@ impl Scene {
             // How much of what the eye meets here is this.
             let mut shows = 1.;
             if t.eye && self.mats[face.mat as usize].over > 0. {
-                let a = self.mats[face.mat as usize].there_from(uv(face.uv, &h), || self.slant(&h, d, r.when));
+                let a = self.mats[face.mat as usize].there_on(uv(face.uv, &h), || marks(face, &h), h.t * self.fine, || self.slant(&h, d, r.when));
                 if a < 1. {
                     let mut s = Box::new(Seen::default());
                     self.go(Way { o: p.start(d), keep: mul(t.keep, 1. - a), ..t.clone() }, &mut s, rules, &mut r.aside(2), places);

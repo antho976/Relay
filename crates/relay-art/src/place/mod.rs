@@ -22,8 +22,10 @@ p = world.place(land, eye=(0, -90), look=(20, 300), up=2, lens=28)   land: an as
 p.put(tower, at=(30, 320))         stands on the ground there, on its lowest side; sink= metres into it, yaw= or rot=
 p.put(slab, x=.8, far=14)          where it is in the picture: x 0 left to 1 right, far metres from the eye
   z= an exact height   on=asset: stands on that   lean=0..1 with the ground's slope   more names (as put()): kind=, props
+  same=tower: exactly where that stands, turned as it is (falls down it)      p.put(water): a land's own water lies where the land does
+p.mist((x, y), r=12, much=.6)      mist that hangs there; falls have their own spray
 p.strew({pine: 3, bush: 1}, n=900) over the ground: an asset, a list, or shares. n= how many, or per_m2=
-  slope=(0, 35) degrees   height=(5, 60) metres   near={tower: 20} within so many metres   off= the same, kept out of
+  slope=(0, 35) degrees   height=(5, 60) metres   near={tower: 20} or ("water", 3) within so many metres   off= the same, kept out of
   clump=0..1 in groups, patch= how wide in metres   keep= metres between two   scale=(.8, 1.2)   tilt=0..1 with the ground   sink=
   far=(0, 60) only what the eye sees, so far off   thin=20 past so many metres fewer and larger   on=[asset] grows on those too
   tint=.15 how much one differs from the next   tumble=True lies any way up   seed=
@@ -88,6 +90,8 @@ pub enum High {
     /// On what is there, and so far into it.
     On { sink: f64, on: Vec<String> },
     At(f64),
+    /// Where another thing was put, turned as it is.
+    Same(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -137,6 +141,16 @@ pub struct Strew {
 pub enum Item {
     Put(Put),
     Strew(Strew),
+    Mist(Mist),
+}
+
+/// Mist that hangs at a place: over the ground there, or at a height of its own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mist {
+    pub at: [f64; 2],
+    pub z: Option<f64>,
+    pub r: f64,
+    pub much: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -167,6 +181,8 @@ pub struct Laid {
     pub eye: Option<([f64; 3], [f64; 3], f64)>,
     /// What came of each strewing.
     pub said: Vec<Value>,
+    /// Where water throws up spray, and mist that was put: the middle, how far round, how much.
+    pub spray: Vec<(V3, f32, f32)>,
 }
 
 /// The most copies one place holds.
@@ -178,6 +194,7 @@ pub fn asks(p: &Place) -> impl Iterator<Item = &String> {
         match i {
             Item::Put(p) => Box::new(std::iter::once(&p.mesh)),
             Item::Strew(s) => Box::new(s.things.iter().map(|t| &t.0)),
+            Item::Mist(_) => Box::new(std::iter::empty()),
         }
     }))
 }
@@ -190,10 +207,13 @@ struct Stood {
 }
 
 impl Stood {
-    fn new(mesh: &str, b: &Built, xf: &Xf) -> Stood {
+    fn new(mesh: &str, b: &Built, xf: &Xf, wet: &[String]) -> Stood {
         let m = &b.finished.mesh;
         let p: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
-        let tris: Vec<[V3; 3]> = m.corner_verts.par_chunks_exact(3).map(|t| [p[t[0] as usize], p[t[1] as usize], p[t[2] as usize]]).collect();
+        // Nothing stands on water or in a fall.
+        let slots = m.u32s("mat").filter(|_| wet.iter().any(|w| b.finished.mats.contains(w)));
+        let dry = |t: usize| slots.is_none_or(|s| b.finished.mats.get(s[t] as usize).is_none_or(|n| !wet.contains(n)));
+        let tris: Vec<[V3; 3]> = m.corner_verts.par_chunks_exact(3).enumerate().filter(|(i, _)| dry(*i)).map(|(_, t)| [p[t[0] as usize], p[t[1] as usize], p[t[2] as usize]]).collect();
         Stood { mesh: mesh.into(), tree: Bvh::new(tris.clone()).wide(), tris }
     }
 
@@ -242,7 +262,8 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
     let bad = |at: &Span, message: String, fix: &str| RecipeError { at: at.clone(), message, fix: Some(fix.into()) };
     let need = |n: &str, at: &Span| built(n).ok_or_else(|| bad(at, format!("the place has {n:?}, which the recipe does not finish"), "end it with .done()"));
     let mut out = Laid::default();
-    let mut there = vec![Stood::new(&place.land, &*need(&place.land, &place.span)?, &Xf::IDENTITY)];
+    let wet: Vec<String> = recipe.waters.iter().map(|w| w.name.clone()).collect();
+    let mut there = vec![Stood::new(&place.land, &*need(&place.land, &place.span)?, &Xf::IDENTITY, &wet)];
     out.placed.push(Placed { mesh: place.land.clone(), at: [0.; 3], rot: [0.; 3], kind: "Static".into(), props: Default::default(), span: place.span.clone() });
     let round = |x: f64| (x * 1e4).round() / 1e4;
     let waters = waters(recipe, &place.land);
@@ -257,8 +278,15 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
             Item::Put(p) => {
                 let b = need(&p.mesh, &p.span)?;
                 let mut rot = p.rot;
+                let mut p = p.clone();
                 let z = match &p.high {
                     High::At(z) => *z,
+                    High::Same(of) => {
+                        let Some(o) = out.placed.iter().rfind(|o| o.mesh == *of) else { return Err(bad(&p.span, format!("put() of {} same={of}, which is not there yet", p.mesh), "put() that first")) };
+                        // What was moved from there is moved so far.
+                        (p.at, rot) = ([p.at[0] + o.at[0], p.at[1] + o.at[1]], std::array::from_fn(|k| rot[k] + o.rot[k]));
+                        o.at[2]
+                    }
                     High::On { sink, on } => {
                         let floor: Vec<&Stood> = there.iter().filter(|s| if on.is_empty() { s.mesh == place.land } else { on.contains(&s.mesh) }).collect();
                         if floor.is_empty() {
@@ -286,15 +314,20 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                         let from = if own { lo.max(0.) } else { lo };
                         let foot: Vec<&V3> = points.iter().filter(|q| q[2] <= from + (hi - from) * 0.06).collect();
                         let step = foot.len().div_ceil(400).max(1);
-                        let least = foot.par_iter().step_by(step).filter_map(|q| top(q[0] as f64, q[1] as f64).map(|t| t.0 - if own { q[2].max(0.) } else { q[2] })).reduce(|| f32::MAX, f32::min);
+                        let least = foot.par_iter().step_by(step).filter_map(|q| top(q[0] as f64, q[1] as f64).map(|t| t.0 - if own { 0. } else { q[2] })).reduce(|| f32::MAX, f32::min);
                         // One wider than the slope it stands on would go under: half its height at most.
                         let least = if least == f32::MAX { mid.0 } else { least.max(mid.0 - from - (hi - lo) * 0.5) };
                         round(least as f64 - sink)
                     }
                 };
                 let at = [round(p.at[0]), round(p.at[1]), z];
-                there.push(Stood::new(&p.mesh, &b, &Xf::at_rot(at, rot)));
+                there.push(Stood::new(&p.mesh, &b, &Xf::at_rot(at, rot), &wet));
+                out.spray.extend(thrown(recipe, &p.mesh, &Xf::at_rot(at, rot)).map_err(|m| bad(&p.span, m, "see art_spec(\"water\")"))?);
                 out.placed.push(Placed { mesh: p.mesh.clone(), at, rot: rot.map(round), kind: p.kind.clone(), props: p.props.clone(), span: p.span.clone() });
+            }
+            Item::Mist(m) => {
+                let z = m.z.unwrap_or_else(|| there.iter().filter_map(|s| s.top(m.at[0], m.at[1])).map(|t| t.0 as f64).fold(f64::MIN, f64::max));
+                if z > f64::MIN { out.spray.push(([m.at[0] as f32, m.at[1] as f32, z as f32 + m.r as f32 * 0.25], m.r as f32, m.much as f32)) }
             }
             Item::Strew(s) => {
                 let sizes = s.things.iter().map(|(n, _)| need(n, &s.span).map(|b| { let (a, z) = (b.report.bbox_min, b.report.bbox_max); ((z[0] - a[0]).max(z[1] - a[1]), z[2] - a[2]) })).collect::<Result<Vec<_>, _>>()?;
@@ -328,16 +361,53 @@ fn angles(r: [V3; 3]) -> [f64; 3] {
 }
 
 /// The land's own water and ways, when it has any: how far off they are at a place.
-struct Waters;
+struct Waters {
+    n: usize,
+    step: f32,
+    /// Where the land's middle is.
+    at: [f32; 2],
+    water: Vec<f32>,
+    path: Vec<f32>,
+}
 
-fn waters(_recipe: &Recipe, _land: &str) -> Option<Waters> {
-    None
+fn grown(recipe: &Recipe, asset: &str) -> Vec<(Xf, crate::world::Kind)> {
+    recipe.assets.iter().find(|a| a.name == asset).map(|a| a.parts.iter().filter_map(|p| crate::world::grown(&p.shape).map(|g| (p.xf, g.what.clone()))).collect()).unwrap_or_default()
+}
+
+fn waters(recipe: &Recipe, land: &str) -> Option<Waters> {
+    grown(recipe, land).into_iter().find_map(|(xf, k)| {
+        let crate::world::Kind::Land(l) = k else { return None };
+        if l.marks.none() { return None }
+        let m = crate::world::land::map(&l).ok()?;
+        let off = |v: &[f32]| crate::world::course::off(v, m.n, m.step);
+        let at = xf.point([0.; 3]);
+        Some(Waters { n: m.n, step: m.step, at: [at[0], at[1]], water: off(&m.wet), path: off(&m.way) })
+    })
 }
 
 impl Waters {
-    fn off(&self, _what: &str, _p: V3) -> Option<f64> {
-        None
+    fn off(&self, what: &str, p: V3) -> Option<f64> {
+        let half = self.step * (self.n - 1) as f32 / 2.;
+        let cell = |k: usize| { let x = (p[k] - self.at[k] + half) / self.step; (x > -1. && x < self.n as f32).then(|| (x.round().max(0.) as usize).min(self.n - 1)) };
+        let d = if what == "water" { &self.water } else { &self.path }[cell(1)? * self.n + cell(0)?];
+        (d < 1e8).then_some(d as f64)
     }
+}
+
+/// Where an asset's own water throws up spray, put there.
+fn thrown(recipe: &Recipe, asset: &str, put: &Xf) -> Result<Vec<(V3, f32, f32)>, String> {
+    use crate::world::water::Water;
+    let mut out = Vec::new();
+    for (own, k) in grown(recipe, asset) {
+        let crate::world::Kind::Water(w) = k else { continue };
+        let feet: Vec<(V3, f32, f32)> = match &*w {
+            Water::Falls(f) => crate::world::water::feet(f)?,
+            Water::Of(l) => crate::world::land::map(l)?.laid.feet.iter().map(|(p, high, half)| (*p, half * 1.1 + high * 0.55, (high * 0.22).min(0.8))).collect(),
+            Water::Terraces(_) => Vec::new(),
+        };
+        out.extend(feet.into_iter().map(|(p, r, much)| (put.point(own.point(p)), r, much)));
+    }
+    Ok(out)
 }
 
 type Wrong = (String, String);
@@ -353,7 +423,7 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], waters: Option<&Waters>, siz
         list.iter().map(|(n, d)| {
             if matches!(n.as_str(), "water" | "path") {
                 if waters.is_none() {
-                    return Err((format!("strew() {word} {n:?}, and the land has none"), if n == "water" { "world.terrain(stream=.., pools=..) makes some; or name an asset that was put".into() } else { "world.terrain(path=[(x, y), ..]) makes one; or name an asset that was put".into() }));
+                    return Err((format!("strew() {word} {n:?}, and the land has none"), if n == "water" { "world.terrain(streams=[(x, y)], pools=[(x, y, r)]) makes some; or name an asset that was put".into() } else { "world.terrain(paths=[[(x, y), (x, y)]]) makes one; or name an asset that was put".into() }));
                 }
                 return Ok((Vec::new(), Some(n.clone()), *d));
             }

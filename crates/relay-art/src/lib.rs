@@ -116,8 +116,25 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     for c in &recipe.covers {
         if stuffs.iter().any(|s| s.name == c.name) { continue }
         let (color, rough) = c.plain();
-        stuffs.push(tex::stuff::Stuff { name: c.name.clone(), color: Some(color), rough: Some(rough), metal: Some(0.), span: c.span.clone(), ..Default::default() });
+        stuffs.push(tex::stuff::Stuff { name: c.name.clone(), color: Some(color), rough: Some(rough), metal: Some(0.), marks: true, span: c.span.clone(), ..Default::default() });
     }
+    // Water nothing is said of is a stream's, and what falls is white.
+    for w in std::mem::take(&mut recipe.waters) { tex::water::settle(&mut recipe, w, &mut stuffs) }
+    let wet: Vec<(String, bool, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::watery(&p.shape).map(|f| (p.mat.clone(), f, p.span.clone())))).collect();
+    for (name, falls, span) in wet {
+        if recipe.waters.iter().any(|w| w.name == name) || stuffs.iter().any(|s| s.name == name) { continue }
+        tex::water::settle(&mut recipe, tex::water::plain(&name, falls, span), &mut stuffs);
+    }
+    // Leaves nothing is said of are leaves all the same.
+    for a in &recipe.assets {
+        for p in a.parts.iter().filter(|p| !a.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))) {
+            let Some(like) = world::leafy(&p.shape) else { continue };
+            if stuffs.iter().any(|s| s.name == p.mat) || recipe.tiles.iter().any(|t| t.name.ends_with(&p.mat)) { continue }
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
+        }
+    }
+    let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).collect();
+    for a in &mut recipe.assets { a.scenic = a.parts.iter().any(|p| covered.contains(&p.mat) || world::large(&p.shape)) }
     tex::stuff::settle(&mut recipe, stuffs).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {

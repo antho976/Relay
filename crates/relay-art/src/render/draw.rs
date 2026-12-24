@@ -705,8 +705,8 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("it has hair as strands".into())
             } else if weather.is_some() {
                 Err("it has a sky".into())
-            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some())) {
-                Err("it has covers".into())
+            } else if given.iter().any(|g| g.mats.iter().any(|m| m.cover.is_some() || m.water.is_some())) {
+                Err("it has covers or water".into())
             } else if given.iter().any(|g| !g.many.is_empty()) {
                 Err("it has things in many copies".into())
             } else {
@@ -730,7 +730,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                     scene.fine = eye.pixel(sub(eye.at, eye.back), ask.size[0]);
                     if let Some(w) = &weather {
                         scene.plate = Some(w.plate(eye, ask.size));
-                        scene.wide = w.ask.air.as_ref().map(|a| super::far::Far::new(&scene, w, a, eye, ask.size, lo[2], span, if ask.draft { 0.5 } else { 1. }));
+                        scene.wide = w.ask.air.as_ref().map(|a| super::far::Far::new(&scene, w, a, eye, ask.size, lo[2], span, if ask.draft { 0.5 } else { 1. }, &ask.spray));
                     }
                     if !ask.exact {
                         super::pool::fill(&mut scene, eye, &shot, mid, r);

@@ -410,6 +410,8 @@ pub struct Ask {
     pub env: Option<WorldAsk>,
     /// A sky with weather, in place of all three.
     pub sky: Option<super::sky::SkyAsk>,
+    /// Spray and mist that hang in the place looked at: where, how far round, how much.
+    pub spray: Vec<([f32; 3], f32, f32)>,
     pub camera: View,
     pub size: [u32; 2],
     /// The picture that is asked for a part of, in pixels, and where the part is in it; all of it when not said.
@@ -708,7 +710,7 @@ impl Ask {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
         Ok(Ask {
-            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
+            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,

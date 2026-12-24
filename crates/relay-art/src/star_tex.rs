@@ -818,7 +818,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 /// `material("Veil", like="veil", sheer=.6)`, read.
 pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<crate::tex::stuff::Stuff> {
     use crate::tex::stuff::{Stuff, KINDS};
-    let b = bind("material", &["name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit"], 1, args, kwargs)?;
+    let b = bind("material", &["name", "like", "color", "rough", "metal", "glow", "power", "sheer", "glass", "ior", "depth", "soft", "coat", "coat_rough", "sheen", "sheen_color", "cut", "two_sided", "emit", "through", "other"], 1, args, kwargs)?;
     let heap = eval.heap();
     let name = b.string("name", "")?;
     if name.is_empty() {
@@ -843,11 +843,13 @@ pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Ev
     s.color = paint("color")?.or(s.color);
     s.glow = paint("glow")?.or(paint("emit")?).or(s.glow);
     s.sheen_color = paint("sheen_color")?.or(s.sheen_color);
+    // One colour said of leaves: the others are its own, a little lighter and yellower.
+    s.other = paint("other")?.or(if b.get("color").is_some() && s.other.is_some() { s.color.map(|c| [c[0] * 1.45 + 0.012, c[1] * 1.18 + 0.006, c[2] * 1.02].map(|x| x.min(0.95))) } else { s.other });
     for (k, hi, to) in [("rough", 1., &mut s.rough), ("metal", 1., &mut s.metal), ("power", 1e4, &mut s.power), ("coat_rough", 1., &mut s.coat_rough), ("cut", 1., &mut s.cut)] {
         *to = part(k, 0., hi)?.or(*to);
     }
     (s.ior, s.depth) = (part("ior", 1., 4.)?.or(s.ior), part("depth", 1e-6, 1e5)?.or(s.depth));
-    for (k, hi, to) in [("sheer", 1., &mut s.sheer), ("glass", 1., &mut s.glass), ("soft", 1., &mut s.soft), ("coat", 1., &mut s.coat), ("sheen", 1., &mut s.sheen)] {
+    for (k, hi, to) in [("sheer", 1., &mut s.sheer), ("glass", 1., &mut s.glass), ("soft", 1., &mut s.soft), ("coat", 1., &mut s.coat), ("sheen", 1., &mut s.sheen), ("through", 1., &mut s.through)] {
         *to = part(k, 0., hi)?.unwrap_or(*to);
     }
     if b.get("two_sided").is_some() {

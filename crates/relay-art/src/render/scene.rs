@@ -179,7 +179,7 @@ impl Scene {
             }
             for (k, m) in mats.iter_mut().enumerate().skip(first) {
                 let mine = |f: &&Face| f.mat == k as u32;
-                if m.glass > 0. && !m.thin && !closed(&tris[start..], &faces[start..], k as u32) {
+                if m.glass > 0. && !m.thin && m.water.is_none() && !closed(&tris[start..], &faces[start..], k as u32) {
                     notes.push(format!("{} is glass on a surface that does not close, so it is drawn as a thin pane; close it, or say thin=True", m.name));
                     m.thin = true;
                     m.table = None;
