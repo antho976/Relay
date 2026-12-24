@@ -684,6 +684,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
+    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ask.floor_z.unwrap_or(lo[2]), r * 0.02) };
     // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
     let near: Vec<bool> = given.iter().zip(&clips).map(|(g, clip)| g.combed.is_some() && (ask.exact || cells.iter().any(|c| g.shows_hair(*clip, c, &goes.as_ref().map_or_else(|| eye.clone(), |g| eye.gone(g, c.time)), ask.size[0])))).collect();
     let combed: Vec<Given> = if near.contains(&true) { given.iter().zip(&near).map(|(g, near)| match &g.combed { Some(f) if *near => Given { figure: f.clone(), combed: None, ..g.clone() }, _ => g.clone() }).collect() } else { Vec::new() };
@@ -792,6 +793,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("it has leaves of two colours".into())
             } else if given.iter().any(|g| !g.many.is_empty()) {
                 Err("it has things in many copies".into())
+            } else if !solids.is_empty() {
+                Err("it has effects of solid things".into())
+            } else if open > 0. && !ask.mood.motes.is_empty() {
+                Err("it has motes blurred by the shutter".into())
             } else {
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();
                 gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), lights: &lights, world: &world, catch, eye, shot: &shot, pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })

@@ -106,6 +106,17 @@ fn the_same_second_is_the_same_picture_and_a_loop_meets_itself() {
     }
 }
 
+/// The graphics card draws none of them yet: it says which it was, and the processor draws them.
+#[test]
+fn the_card_leaves_them_to_the_processor_and_says_so() {
+    let r = Set::new("card");
+    for (kind, why) in [("orb", "it has effects"), ("leaves", "it has effects of solid things"), ("water", "it has effects of solid things")] {
+        let mut v = one(kind);
+        v["out"] = json!("a.png");
+        assert_eq!(r.ask(v)["drawn_by"], format!("processor: {why}"), "{kind}");
+    }
+}
+
 /// One in the dark is what is seen of the floor under it, more with more light and not at all with none.
 #[test]
 fn it_lights_what_is_near() {

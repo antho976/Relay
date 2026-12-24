@@ -435,6 +435,24 @@ fn files_are_sorted_and_what_cannot_come_is_said() {
     let raw: Vec<u8> = (0..64u32).flat_map(|y| (0..64u32).flat_map(move |x| ((x * 700 + y * 150 + if x > 40 { 9000 } else { 0 }) as u16).to_le_bytes())).collect();
     assert!(plan(&[own.join("Field_Height.png")], "/Game/A", &json!({})).unwrap()["models"].as_array().is_some_and(Vec::is_empty));
     assert_eq!(land["lands"][0]["raw"], md5::Md5::new_with_prefix(raw).finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    // Nor are an effect's: those that are of all effects do not bring the others.
+    let own = dir.path().join("glows");
+    std::fs::create_dir(&own).unwrap();
+    for name in ["Flow", "Wisps", "Skin"] { std::fs::write(own.join(format!("T_FX_{name}.png")), Draw::man(&[]).png(1)).unwrap(); }
+    let made = |name: &str, kind: &str, of: &[&str]| json!({"effect": name, "kind": kind, "size_m": 0.24, "pictures": of.iter().map(|one| (one.to_string(), json!(format!("T_FX_{one}.png")))).collect::<serde_json::Map<_, _>>()});
+    std::fs::write(own.join("manifest.json"), json!({"effects": [made("Orb", "orb", &["Skin", "Wisps", "Flow"]), made("Flame", "aura", &["Wisps", "Flow"])]}).to_string()).unwrap();
+    let all = written(&own, &[]).unwrap();
+    assert_eq!(all.len(), 3);
+    let two = plan(&all, "/Game/A", &json!({})).unwrap();
+    assert_eq!((two["pictures"].as_array().unwrap().len(), two["effects"].as_array().unwrap().len()), (0, 2));
+    let one = plan(&written(&own, &["Orb".into()]).unwrap(), "/Game/A", &json!({"assets": ["Orb"]})).unwrap();
+    assert_eq!((one["effects"].as_array().unwrap().len(), &one["effects"][0]["effect"], &one["effects"][0]["pictures"]["Skin"]), (1, &json!("Orb"), &json!(own.join("T_FX_Skin.png"))));
+    // One that has no picture at all comes when it is asked for, or all are, and not with a picture that lies beside it.
+    std::fs::write(own.join("manifest.json"), json!({"effects": [made("Orb", "orb", &["Skin"]), made("Snow", "snow", &[])]}).to_string()).unwrap();
+    let names = |files: &[PathBuf], args: Value| plan(files, "/Game/A", &args).unwrap()["effects"].as_array().unwrap().iter().map(|one| one["effect"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&written(&own, &[]).unwrap(), json!({})), ["Orb", "Snow"]);
+    assert_eq!(names(&written(&own, &["Snow".into()]).unwrap(), json!({"assets": ["Snow"]})), ["Snow"]);
+    assert_eq!(names(&[own.join("T_FX_Skin.png")], json!({})), ["Orb"]);
     // A figure's ragdoll comes from the manifest beside its file, and a file alone has none.
     let doll = steps_at.join("dolls/SK_Doll.glb");
     assert_eq!(facts(&doll, &[]).unwrap()["ragdoll"]["constraints"][1]["on"], "spine_01");
@@ -451,6 +469,15 @@ fn a_file_comes_in_whole_and_again_without_losing_what_holds_it() {
     let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_art.py");
     let Ok(output) = Command::new("python3").arg("-B").arg(&runner).arg(dir.path()).output() else { eprintln!("python3 not found; skipping"); return };
     assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+}
+
+/// Effects made with the editor's Niagara tools, against a stand-in that answers as those do.
+#[test]
+fn effects_become_systems_and_what_was_changed_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unreal_py/tests/run_fx.py");
+    let done = std::process::Command::new("python3").arg("-B").arg(runner).arg(dir.path()).output().unwrap();
+    assert!(done.status.success(), "{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
 }
 
 /// The same in a real editor, in a project of its own (`unreal_py/tests/real_import.py`):

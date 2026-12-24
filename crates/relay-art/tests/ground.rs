@@ -209,7 +209,7 @@ f.clip("Flap", loop=True).fly("flap")
 fn a_hand_beside_its_rung_and_a_foot_in_a_step_are_found() {
     let f = made(&format!("{BODY}{}", r#"
 c = f.clip("Beside", loop=True)
-c.climb("ladder").key(.6, "upperarm_r", rot=(0, 0, -25))
+c.climb("ladder").key(.6, "upperarm_r", rot=(0, 0, 40))
 s = f.clip("Through")
 s.stairs(4).keys("thigh_l", [(1.2, (0, 0, 0)), (1.6, (-25, 0, 0)), (2, (0, 0, 0))], add=True)
 "#));
