@@ -13,6 +13,7 @@ pub mod light;
 pub mod loft;
 pub mod loose;
 pub mod sheet;
+pub mod tie;
 pub mod told;
 
 use crate::recipe::{Shape, Solid};
@@ -96,8 +97,18 @@ fn forged(s: &Shape) -> Option<&Forged> {
     }
 }
 
+/// A wire or a strap fastened to something.
+pub fn tied(s: &Shape) -> Option<&tie::Tie> {
+    let Shape::Solid(s) = s else { return None };
+    match &**s {
+        Solid::Model(o) => match &**o { crate::model::Op::Tied(t) => Some(t), _ => None },
+        Solid::Moved { of, .. } => tied(of),
+        _ => None,
+    }
+}
+
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
-    let f = forged(s)?;
-    Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Feather" => "feather", _ => "leather" })
+    let name = match forged(s) { Some(f) => f.what.mats().iter().find(|m| m.0 == f.part)?.1, None => { let t = tied(s)?; t.what.mats().get(t.part as usize)? } };
+    Some(match name { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Feather" => "feather", _ => "leather" })
 }

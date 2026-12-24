@@ -29,7 +29,7 @@ impl Lash {
     pub fn long(&self) -> f64 { self.pts.windows(2).map(|w| (0..3).map(|k| (w[1][k] - w[0][k]).powi(2)).sum::<f64>().sqrt()).sum() }
 
     /// The way out all along it.
-    fn ways(&self, p: &[V3]) -> Vec<V3> {
+    pub fn ways(&self, p: &[V3]) -> Vec<V3> {
         let n = p.len();
         let chord = sub(p[n - 1], p[0]);
         let mid = mul(add(p[n - 1], p[0]), 0.5);

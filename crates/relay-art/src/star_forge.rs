@@ -6,6 +6,7 @@ use crate::forge::fasten::{self, Fasten};
 use crate::forge::fit::{self, Fitting};
 use crate::forge::gauge::{self, Gauge, Scale};
 use crate::forge::lash::{self, Lash};
+use crate::forge::tie::{self, Line, Tie};
 use crate::forge::{Forged, Thing};
 use crate::model::{solid as made, Op};
 use crate::star_solid::SolidValue;
@@ -24,6 +25,22 @@ type Kw<'v> = SmallMap<String, Value<'v>>;
 pub(crate) fn kit(what: Thing) -> KitValue {
     let plumb = what.hangs();
     KitValue { parts: what.mats().into_iter().map(|(i, n)| (n.to_string(), made(Op::Forged(Forged { what: what.clone(), part: i })))).collect(), plumb }
+}
+
+/// What something is fastened to: a solid, a kit, or an asset as far as it is made.
+fn stuff(v: Value, what: &str, eval: &Evaluator) -> anyhow::Result<crate::recipe::Shape> {
+    let as_one = |of: Vec<crate::recipe::Shape>, xf: Vec<relay_mesh::math::Xf>| made(Op::Copies { at: xf.into_iter().enumerate().map(|(i, x)| (i as u32, x)).collect(), of });
+    if let Some(k) = v.downcast_ref::<KitValue>() { return Ok(as_one(k.parts.iter().map(|p| p.1.clone()).collect(), vec![relay_mesh::math::Xf::IDENTITY; k.parts.len()])) }
+    if let Some(a) = v.downcast_ref::<AssetHandle>() {
+        let r = store(eval)?.recipe.borrow();
+        let own = r.assets.iter().find(|x| x.name == a.name).map(|x| &x.parts).filter(|p| !p.is_empty()).ok_or_else(|| anyhow::anyhow!("{what}: there is nothing in {} yet: add what holds it first", a.name))?;
+        return Ok(as_one(own.iter().map(|p| p.shape.clone()).collect(), own.iter().map(|p| p.xf).collect()));
+    }
+    crate::star_solid::shape_of(v, what)
+}
+
+fn tied(what: Line, on: crate::recipe::Shape) -> KitValue {
+    KitValue { parts: what.mats().iter().enumerate().map(|(i, n)| (n.to_string(), made(Op::Tied(Tie { what: what.clone(), on: on.clone(), part: i as u8 })))).collect(), plumb: None }
 }
 
 fn one_of(b: &Bound, name: &str, usual: &str, all: &[&str]) -> anyhow::Result<String> {
@@ -210,8 +227,9 @@ pub fn forges(builder: &mut GlobalsBuilder) {
     }
 
     /// A strap along a line of points, a kit of Strap, Brass and Thread: over a radio, on a rifle, round a bundle. `ends`: "loops" (folded round a ring whose middle is where the line ends, and sewn), "rivets" (riveted down) or "plain". `buckle`: how far along it one is, 0 to 1. Its flat side looks away from what its line goes round, or `out`.
-    fn strap<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("strap", &["pts", "wide", "thick", "ends", "ring", "buckle", "out", "sewn"], 1, &args.items, &kwargs)?;
+    fn strap<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
+        let heap = eval.heap();
+        let b = bind("strap", &["pts", "on", "wide", "thick", "ends", "ring", "buckle", "out", "sewn", "sag"], 1, &args.items, &kwargs)?;
         let pts = points3(b.get("pts").unwrap_or(Value::new_none()), heap, &b.what("pts"))?;
         let wide = within(&b, "wide", 0.03, 0.004, 0.5)?;
         let l = Lash {
@@ -224,7 +242,27 @@ pub fn forges(builder: &mut GlobalsBuilder) {
         if l.pts.windows(2).any(|w| (0..3).map(|k| (w[1][k] - w[0][k]).powi(2)).sum::<f64>() < 1e-12) { anyhow::bail!("{} has the same point twice, one after the other", b.what("pts")) }
         if l.out.is_some_and(|o| o.iter().map(|x| x * x).sum::<f64>() < 1e-12) { anyhow::bail!("{} is a direction, not (0, 0, 0)", b.what("out")) }
         if l.long() < wide * 3. || l.long() > 40. { anyhow::bail!("a strap {:.3} m wide is {:.3} to 40 m long, not {:.3}", wide, wide * 3., l.long()) }
-        Ok(kit(Thing::Strap(Box::new(l))))
+        let l = match b.get("sag") { None => l, Some(_) => { let sag = within(&b, "sag", 0., 0., 5.)?; Lash { pts: tie::hung(&l.pts, sag), ..l } } };
+        let Some(on) = b.get("on") else { return Ok(kit(Thing::Strap(Box::new(l)))) };
+        if b.get("ends").is_some() && l.ends != "loops" { anyhow::bail!("strap(on=) makes a staple at each end and folds the strap round it: leave ends={:?} out, or on=", l.ends) }
+        if l.long() < wide * 4.5 { anyhow::bail!("a strap {:.3} m wide with a staple at each end is {:.3} m long or more, not {:.3}", wide, wide * 4.5, l.long()) }
+        let on = stuff(on, &b.what("on"), eval)?;
+        Ok(tied(Line::Strap(Box::new(Lash { ends: "loops".into(), ..l })), on))
+    }
+
+    /// A wire along a line of points, a kit of Iron, its two ends fastened to `on` (a solid, a kit, or the asset as far as it is made): a bail, a guard, a rail. `ends`: "eyes" (an eye is riveted on and the wire hooked through it), "collars" (it goes into a turned collar), "solder" (into a drop of solder) or "plain" (straight in). Each end is brought to the surface, from up to 0.1 m off.
+    fn wire<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
+        let heap = eval.heap();
+        let b = bind("wire", &["pts", "on", "r", "ends", "sag"], 2, &args.items, &kwargs)?;
+        let pts = points3(b.get("pts").unwrap_or(Value::new_none()), heap, &b.what("pts"))?;
+        if !(2..=2000).contains(&pts.len()) { anyhow::bail!("{} is 2 to 2000 points, from its one end to the other, not {}", b.what("pts"), pts.len()) }
+        let long: f64 = pts.windows(2).map(|w| (0..3).map(|k| (w[1][k] - w[0][k]).powi(2)).sum::<f64>().sqrt()).sum();
+        let r = within(&b, "r", (long * 0.006).clamp(0.0008, 0.006), 0.0003, 0.1)?;
+        let ends = one_of(&b, "ends", "eyes", tie::ENDS)?;
+        if long < r * 40. || long > 60. { anyhow::bail!("a wire {:.4} m in radius is {:.3} to 60 m long, not {long:.3}", r, r * 40.) }
+        let pts = if b.get("sag").is_some() { tie::hung(&pts, within(&b, "sag", 0., 0., 5.)?) } else { pts };
+        let on = stuff(b.get("on").ok_or_else(|| anyhow::anyhow!("wire(pts, on): on= is what its ends are fastened to, a solid or the asset so far"))?, &b.what("on"), eval)?;
+        Ok(tied(Line::Wire { pts, r, ends }, on))
     }
 
     /// Holds one solid to another it lies on, both where they are: "rivets", "nails" (hammered square), "screws" (slotted), "bolts", "roses", "studs", "stitches" or a "weld" along its foot. One in each corner of every face of `a` that lies on `b`, a little in from its edge, the rest evenly between them, `every` metres; a narrow band gets one row down its middle, and what would hold nothing is left out. `at`: only at these places. An error if the two do not touch.

@@ -6,7 +6,7 @@ use crate::check::Look;
 use crate::model::Op;
 use crate::recipe::{Part, Shape, Solid};
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 
 /// Whether it is there to hold others, or comes with what holds it.
@@ -15,7 +15,7 @@ fn holds(s: &Shape) -> bool {
     let Shape::Solid(s) = s else { return false };
     match s.as_ref() {
         Solid::Moved { of, .. } => holds(of),
-        Solid::Model(o) => match o.as_ref() { Op::Fasten(_) | Op::Studs(_) => true, Op::Copies { of, .. } => of.iter().any(holds), _ => false },
+        Solid::Model(o) => match o.as_ref() { Op::Fasten(_) | Op::Studs(_) | Op::Tied(_) => true, Op::Copies { of, .. } => of.iter().any(holds), _ => false },
         _ => false,
     }
 }
@@ -45,7 +45,7 @@ pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
         Some(One { lo, hi, long: len(sub(hi, lo)), thick: 2. * vol.abs() / area.max(1e-9) })
     }).collect();
     let meets = |a: &One, b: &One, by: f32| (0..3).all(|k| a.lo[k] - by <= b.hi[k] && b.lo[k] - by <= a.hi[k]);
-    let mut out = Vec::new();
+    let mut out = ends(m, parts, &faces);
     let (mut first, mut many) = (None, 0usize);
     for (i, p) in parts.iter().enumerate() {
         let Some(a) = &all[i] else { continue };
@@ -81,4 +81,80 @@ pub fn loose(m: &Mesh, parts: &[Part]) -> Vec<Look> {
         out.push(Look { check: "unfastened", message: format!("a piece of {} lies on the {} with nothing that holds it{more}", parts[i].mat, parts[j].mat), fix: "a.add(forge.fasten(it, what_it_is_on, \"rivets\"), mat): nails, screws, bolts, stitches or a weld, art_spec(\"forge\")", face: faces[i].first().copied() });
     }
     out
+}
+
+/// A line something was drawn along: its points, half its thickness at each end, and whether it is a flat band.
+struct Drawn { pts: Vec<V3>, half: [f32; 2], flat: bool }
+
+fn drawn(s: &Shape, xf: &Xf, out: &mut Vec<Drawn>) {
+    let put = |p: &[[f64; 3]]| -> Vec<V3> { p.iter().map(|p| xf.point(p.map(|x| x as f32))).collect() };
+    let k = len(sub(xf.point([1., 0., 0.]), xf.point([0.; 3])));
+    match s {
+        Shape::Tube { pts, radii, closed: false, .. } if pts.len() > 1 && !radii.is_empty() => out.push(Drawn { pts: put(pts), half: [radii[0], radii[radii.len() - 1]].map(|r| r as f32 * k), flat: false }),
+        Shape::Solid(s) => match s.as_ref() {
+            Solid::Moved { of, xf: inner } => drawn(of, &xf.then_after(inner), out),
+            Solid::Model(o) => match o.as_ref() {
+                Op::Sweep(w) if !w.closed && w.path.len() > 1 && !w.sections.is_empty() => {
+                    let size = |sec: &Vec<[f64; 2]>, sc: Option<&[f64; 2]>| -> [f32; 2] { std::array::from_fn(|a| { let (lo, hi) = sec.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[a]), h.max(p[a]))); ((hi - lo) / 2. * sc.map_or(1., |s| s[a])) as f32 * k }) };
+                    let (a, b) = (size(&w.sections[0], w.scale.first()), size(&w.sections[w.sections.len() - 1], w.scale.last()));
+                    out.push(Drawn { pts: put(&w.path), half: [a[0].min(a[1]), b[0].min(b[1])], flat: a[0].max(a[1]) > 4. * a[0].min(a[1]) });
+                }
+                Op::Copies { of, at } if at.len() <= 64 => at.iter().for_each(|(i, x)| if let Some(s) = of.get(*i as usize) { drawn(s, &xf.then_after(x), out) }),
+                _ => {}
+            },
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+/// Ends that miss what they were drawn to: a bail that stops beside its hole, a strap laid against a lug. One that ends far from all is an
+/// aerial, a hook or a tassel, and right.
+fn ends(m: &Mesh, parts: &[Part], faces: &[Vec<usize>]) -> Vec<Look> {
+    let mut all: Vec<(usize, Drawn)> = Vec::new();
+    for (i, p) in parts.iter().enumerate() {
+        let mut l = Vec::new();
+        drawn(&p.shape, &p.xf, &mut l);
+        all.extend(l.into_iter().map(|d| (i, d)));
+    }
+    // Hair, straw and leaves are not held one by one.
+    if all.is_empty() || all.len() > 200 { return Vec::new() }
+    let (mut first, mut many): (Option<(usize, String, V3)>, usize) = (None, 0);
+    let tris = |l: &[usize]| -> Vec<[V3; 3]> { l.iter().flat_map(|f| { let v = m.face_verts(*f); (1..v.len().saturating_sub(1)).map(|k| [v[0], v[k], v[k + 1]].map(|i| m.positions[i as usize])).collect::<Vec<_>>() }).collect() };
+    let trees: Vec<Option<Bvh>> = faces.iter().map(|l| (!l.is_empty()).then(|| Bvh::new(tris(l)))).collect();
+    for (i, d) in &all {
+        let long: f32 = d.pts.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+        for (e, half) in [false, true].into_iter().zip(d.half) {
+            if long < half * 16. || half < 2e-4 { continue }
+            let l: Vec<V3> = if e { d.pts.iter().rev().copied().collect() } else { d.pts.clone() };
+            // Its last stretch, as long as it is thick four times over: what that goes into or lies against.
+            let near = (half * 8.).clamp(0.006, 0.03);
+            let mut some = vec![l[0]];
+            let mut gone = 0f32;
+            for w in l.windows(2) { let n = len(sub(w[1], w[0])); if gone > half * 5. || n < 1e-7 { break } for k in 1..=4 { let t = n * k as f32 / 4.; if gone + t < half * 5. { some.push(add(w[0], mul(sub(w[1], w[0]), t / n))) } } gone += n }
+            let mut best: Option<(f32, usize)> = None;
+            let mut held = false;
+            for (j, t) in trees.iter().enumerate().filter(|(j, _)| j != i) {
+                let Some(t) = t else { continue };
+                for p in &some {
+                    let Some((x, _, _)) = t.nearest(*p, near + half) else { continue };
+                    let inside = t.ray(*p, unit([0.31, 0.27, 0.91]), 10.).is_some_and(|h| { let [a, b, c] = t.triangles()[h.tri as usize]; dot(cross(sub(b, a), sub(c, a)), [0.31, 0.27, 0.91]) > 0. });
+                    // A bar holds where it goes in or lies on; a band only where it goes in, or where there is something to hold it.
+                    if inside && (!d.flat || x > half * 2.) || !d.flat && x < half * 1.25 || x < half * 2.5 && holds(&parts[j].shape) { held = true }
+                    if best.is_none_or(|b| x < b.0) { best = Some((x, j)) }
+                }
+                if held { break }
+            }
+            let Some((x, j)) = best.filter(|_| !held) else { continue };
+            many += 1;
+            if first.is_none() {
+                let gap = (x - half).max(0.) * 1000.;
+                let said = if gap < 0.8 { format!("lies against the {} with nothing that holds it", parts[j].mat) } else { format!("stops {gap:.0} mm from the {}", parts[j].mat) };
+                first = Some((*i, said, l[0]));
+            }
+        }
+    }
+    let Some((i, said, p)) = first else { return Vec::new() };
+    let more = if many > 1 { format!(" ({many} such)") } else { String::new() };
+    vec![Look { check: "loose_end", message: format!("an end of the {} at ({:.3}, {:.3}, {:.3}) {said}{more}", parts[i].mat, p[0], p[1], p[2]), fix: "forge.wire(pts, on=a) makes the eye and the hook at each end, forge.strap(pts, on=a) a staple and the sewn loop; or draw the line on into what holds it", face: faces[i].first().copied() }]
 }

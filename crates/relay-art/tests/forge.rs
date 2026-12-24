@@ -590,3 +590,50 @@ fn a_forged_thing_is_whole() {
         assert_eq!((r.flipped_edges, r.non_manifold_edges), (0, 0), "{call}");
     }
 }
+
+/// A guard is ridged between hollows, and rounded over at its ends: a flat face lights up all at once, and a sawn end is a white tile.
+#[test]
+fn a_guard_has_no_flat_face() {
+    for kind in ["longsword", "arming"] {
+        let m = thing(&format!("a.add(forge.sword('{kind}'))"));
+        let steel = |c: V3| c[2] < 0.012 && c[2] > -0.024 && c[0].abs() > 0.045;
+        let all: Vec<(V3, f32, V3)> = (0..m.faces()).map(|t| { let v = m.face_verts(t); let c = mul(v.iter().fold([0.; 3], |s, v| add(s, m.positions[*v as usize])), 1. / v.len() as f32); (c, m.face_area(t), m.face_normal(t)) }).filter(|x| steel(x.0)).collect();
+        let whole: f32 = all.iter().map(|x| x.1).sum();
+        // Of what looks to one side, how much looks the very same way; and how much looks straight out at its ends.
+        let front: Vec<&(V3, f32, V3)> = all.iter().filter(|x| x.2[1] > 0.5).collect();
+        let most = front.iter().map(|a| front.iter().filter(|b| dot(a.2, b.2) > 0.9995).map(|b| b.1).sum::<f32>()).fold(0f32, f32::max) / front.iter().map(|x| x.1).sum::<f32>();
+        let ends = all.iter().filter(|x| x.2[0].abs() > 0.98).map(|x| x.1).sum::<f32>();
+        assert!(whole > 1e-3 && most < 0.2, "{kind}: {:.0}% of its face looks one way", most * 100.);
+        assert!(ends < 6e-5, "{kind}: {:.0} mm2 look straight out at its ends", ends * 1e6);
+    }
+}
+
+/// A wire and a strap make the joints at their ends: they come from wherever they were drawn to the surface, and go through or round what is there.
+#[test]
+fn a_wire_and_a_strap_are_fastened_where_they_end() {
+    let can = "can = solid.cyl(.05, .1, at=(0, 0, .05), seg=64)\na.add(can, 'Tin')\n";
+    let bow = "path.spline([(-.062, 0, .07), (-.075, 0, .14), (0, 0, .2), (.075, 0, .14), (.062, 0, .07)])";
+    let plain = {
+        let r = format!("a = Asset('SM_X')\n{can}a.tube({bow}, .0025, 'Wire')\na.done(ao=0, collide='none')\n");
+        let (r, out, _) = Engine::default().build("t.star", &r, &[]).unwrap();
+        let c = relay_art::check::Config::parse("[defaults]\nclose = true\n").unwrap();
+        relay_art::check::check(&out[0].built, r.assets.first(), c.rules_for("SM_X")).findings.iter().filter(|f| f.check == "loose_end").map(|f| f.message.clone()).collect::<Vec<_>>()
+    };
+    assert!(plain.len() == 1 && plain[0].contains("mm from the Tin") && plain[0].contains("2 such"), "{plain:?}");
+    for ends in ["eyes", "collars", "solder", "plain"] {
+        let m = thing(&format!("{can}a.add(forge.wire({bow}, a, r=.0025, ends='{ends}'), mats={{'Iron': 'Wire'}})"));
+        let k = m.u32s("mat").unwrap();
+        let tin = m.u32s("mat").unwrap()[0];
+        let wire: Vec<V3> = (0..m.faces()).filter(|f| k[*f] != tin).flat_map(|f| m.face_verts(f).to_vec()).map(|v| m.positions[v as usize]).collect();
+        // It touches the can on both its sides, at the height it was drawn to, and its bow is where it was.
+        for s in [-1f32, 1.] { assert!(wire.iter().any(|p| (p[0] * s - 0.05).abs() < 0.0012 && (p[2] - 0.07).abs() < 0.02), "{ends}: nothing at the can's {s} side") }
+        assert!(wire.iter().any(|p| p[2] > 0.195), "{ends}: its bow is gone");
+        assert!(wire.iter().all(|p| p[0].hypot(p[1]) > 0.04), "{ends}: it is not in the can");
+    }
+    let m = thing("a.add(solid.box((.3, .1, .1), at=(0, 0, .05)), 'Tin')\na.add(forge.strap(path.spline([(-.16, 0, .06), (-.14, 0, .15), (0, 0, .2), (.14, 0, .15), (.16, 0, .06)]), wide=.03, on=a))");
+    let lowest = m.positions.iter().filter(|p| p[0].abs() > 0.151).map(|p| p[2]).fold(f32::MAX, f32::min);
+    assert!(lowest > 0.02 && lowest < 0.07, "the staples and the loops are where it ended, {lowest}");
+    assert!(m.positions.iter().all(|p| p[0].abs() < 0.151 || p[0].abs() < 0.19), "and close to the box");
+    let said = fault("a.add(solid.box((.1, .1, .1)), 'Tin')\na.add(forge.wire([(0, 0, .4), (0, 0, .9)], a))");
+    assert!(said.contains("comes nowhere near"), "{said}");
+}

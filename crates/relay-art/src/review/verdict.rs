@@ -36,7 +36,7 @@ fn worth(check: &str, error: bool) -> f32 {
     let w = match check {
         "inside_out" | "flipped" | "poke" | "torn" | "clip" | "held" | "hinge" | "facing" => 85.,
         "cloth" | "jump" | "slide" | "ground" | "floats" | "open" | "loop" | "expect" | "stretch" => 65.,
-        "balance" | "coarse" | "untouched" | "unfastened" => 35.,
+        "balance" | "coarse" | "untouched" | "unfastened" | "loose_end" => 35.,
         "uv_overlap" | "uv_stretch" | "black" | "white" | "weights" | "weight" | "lifeless" | "bake_miss" | "size" => 30.,
         "unbaked" | "texel" | "materials" | "pivot" => 14.,
         "name" | "collision" | "hull" | "budget" => 12.,
