@@ -152,10 +152,19 @@ impl Reader<'_> {
         if recipe.figures.iter().any(|f| f.name == name) {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
-            return match &m.figure.maps {
-                Some(maps) => keep::figure(self.which(&m.key, name), || Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { grooms: m.figure.grooms.clone(), ..f }))).map_err(fail),
-                None => Ok(m.figure),
-            };
+            if m.figure.maps.is_none() && m.figure.grooms.is_empty() {
+                return Ok(m.figure);
+            }
+            // Hair as strands, or as the strips a game has: two models.
+            let strands = !t.cards && !m.figure.grooms.is_empty();
+            let which = self.which(&m.key, &if strands { format!("{name} in strands") } else { name.to_string() });
+            return keep::figure(which, || {
+                let (own, grooms) = if strands { (m.figure.in_strands(), m.figure.grooms.clone()) } else { ((*m.figure).clone(), Vec::new()) };
+                match &own.maps {
+                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..own.clone() }), name).map(|f| Arc::new(Figure { grooms, ..f })),
+                    None => Ok(Arc::new(Figure { grooms, ..own })),
+                }
+            }).map_err(fail);
         }
         let Some(o) = out.iter().find(|o| o.name == name) else {
             let all: Vec<&str> = recipe.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).collect();

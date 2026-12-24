@@ -9,8 +9,8 @@ use relay_mesh::math::V3;
 use starlark::values::{Heap, Value};
 
 pub const N: &[&str] = &[
-    "kind", "color", "tip", "root", "streaks", "gray", "glow", "wet", "shine", "vary", "length", "thick", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "stand", "knot", "tied", "under",
-    "where", "on", "lines", "reach", "way", "wind", "float", "mat", "seed",
+    "kind", "color", "tip", "root", "streaks", "gray", "glow", "wet", "shine", "vary", "length", "thick", "high", "part", "back", "wave", "curl", "clump", "frizz", "layers", "cut", "fringe", "wisps", "stand", "knot", "tied", "under",
+    "where", "on", "lines", "reach", "way", "wind", "float", "mat", "seed", "tris",
 ];
 
 /// The heights a cut may be asked for by, in the head's centimetres.
@@ -57,10 +57,11 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span) -> anyhow::Result<Gr
     }
     if let Some(x) = share("back")? { s.back = x * 1.4 }
     if let Some(w) = share("wave")? { s.wave = [1.5 * w, if s.wave[0] > 0. { s.wave[1].min(12.) } else { 8. }] }
-    if let Some(c) = share("curl")? { s.curl = if c > 0. { [1.0 - 0.72 * c, 3.7 - 2.7 * c] } else { [0., 3.] }; if c > 0. { s.untidy = s.untidy.max(0.8) } }
+    if let Some(c) = share("curl")? { s.curl = if c > 0. { [1.35 - 1.07 * c, 4.6 - 3.6 * c] } else { [0., 3.] }; if c > 0. { s.untidy = s.untidy.max(0.8) } }
     if let Some(c) = share("clump")? { s.clump = [c * 0.95, (0.3 + 0.7 * c) * c.min(0.2) * 5.] }
     if let Some(f) = share("frizz")? { (s.frizz, s.fly, s.stray) = (0.28 * f, 0.16 * f, s.stray.max(0.5 + f)) }
     if let Some(x) = share("layers")? { s.layers = x * 0.8 }
+    if let Some(x) = share("wisps")? { s.wisps = x * 0.4 }
     if let Some(x) = share("stand")? { s.stand = x }
     if let Some(x) = share("under")? { s.under = x }
     if let Some(x) = share("tied")? { s.tied = x }
@@ -116,5 +117,5 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span) -> anyhow::Result<Gr
     let reach = within("reach", 0.001, 1., "how far round a drawn line hair goes by it, metres")?.unwrap_or(0.025) as f64;
     let wind = b.v3("wind", [0.; 3], heap)?;
     if wind.iter().map(|x| x * x).sum::<f64>().sqrt() > 60. { anyhow::bail!("groom() `wind` is metres a second, (3, 0, 0) a breeze and 15 a gale: {wind:?} is more than any") }
-    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way: b.v3("way", [0.; 3], heap)?, wind, float: b.bool("float", false)?, seed: b.uint("seed", 1, 0)?, span })
+    Ok(GroomRecipe { mat: b.string("mat", if OTHER.contains(&kind.as_str()) { match kind.as_str() { "brows" => "Brows", "lashes" => "Lashes", "fur" => "Fur", _ => "Beard" } } else { "Hair" })?, kind, style: s, metres, look, on, places, lines, reach, way: b.v3("way", [0.; 3], heap)?, wind, float: b.bool("float", false)?, seed: b.uint("seed", 1, 0)?, tris: within("tris", 50., 200_000., "triangles of its strips in a game")?.map(|t| t as u32), span })
 }
