@@ -78,7 +78,8 @@ pub(super) fn here(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all
         let c = if k * 2 + 1 == many { *cell } else { cell.at(open * (k as f32 / (many - 1) as f32 - 0.5)) };
         let back = match a.kind { Kind::Trail => 28, Kind::Flame if clips.iter().any(Option::is_some) || given.iter().any(Given::goes) => 8, _ => 0 };
         let past = if back > 0 { (0..=back).map(|i| places(a, given, clips, &c.at(c.off() - a.seconds * i as f32 / back as f32), all)).collect::<Result<_, _>>()? } else { Vec::new() };
-        Ok(Here { at: places(a, given, clips, &c, all)?, past })
+        let bare = a.kind == Kind::Flame && a.like.sunk > 0.2 && match &a.at { Some(Spot::Of(n, _)) => given.iter().any(|g| g.figure.joint(n).is_some()), Some(Spot::At(_)) => true, None => !all.things };
+        Ok(Here { at: places(a, given, clips, &c, all)?, past, bare })
     }).collect::<Result<Vec<Here>, String>>().map(|mut here| {
         // Of the two ends of a thing, the one that goes farther is the far one: a sword is held by the other.
         let gone = |k: usize| here.iter().flat_map(|h| h.past.windows(2)).map(|w| len(sub(w[1][k], w[0][k]))).sum::<f32>();

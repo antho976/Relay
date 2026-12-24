@@ -553,7 +553,7 @@ mod tests {
     fn seen(more: serde_json::Value, time: f32, offs: &[f32]) -> Vec<Vec<One>> {
         let ask = FxAsk::read(&more, "").unwrap();
         let eye = eye();
-        some(&Now { ask: &ask, time, open: 0., here: vec![Here { at: vec![[0., 0., 1.]], past: Vec::new() }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. }, offs)
+        some(&Now { ask: &ask, time, open: 0., here: vec![Here { at: vec![[0., 0., 1.]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. }, offs)
     }
 
     #[test]

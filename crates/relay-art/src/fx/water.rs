@@ -9,6 +9,7 @@ use super::flying::Solid;
 use super::noise::{luck, step, Noise};
 use super::Now;
 use crate::render::material::Material;
+use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use relay_mesh::Mesh;
 use std::f32::consts::{PI, TAU};
@@ -332,6 +333,88 @@ pub fn solid(n: &Now, offs: &[f32]) -> Option<Solid> {
     (!made[0].tris.is_empty()).then(|| Solid { meshes: made.into_iter().map(Skin::mesh).collect(), mats: vec![water(n, if a.kind == Kind::Splash { a.size * 0.12 } else { a.size * 1.6 })] })
 }
 
+// ------------------------------------------------------------------ for a game
+
+/// Its film: so many pictures a side, each so many pixels a side.
+pub const FILM: (usize, usize) = (8, 256);
+/// What a picture of it holds, in its size: how wide it is, how high, and how much of that is under its foot.
+pub const CARD: [f32; 3] = [1.8, 1.8, 0.45];
+/// From how far above it is seen, in radians.
+const ABOVE: f32 = 0.24;
+
+/// The crown and the jet of a splash from its start to its end, seen from a little above: the way its surface faces
+/// (right, up; half is none), how much water there is behind a pixel, and how much of the pixel it covers.
+pub fn film(a: &super::FxAsk) -> Vec<u8> {
+    const FINE: usize = 2;
+    let (many, one) = FILM;
+    let big = one * FINE;
+    let g = Goes::of(a.size);
+    let (sn, cs) = ABOVE.sin_cos();
+    let cells: Vec<Vec<u8>> = (0..many * many).into_par_iter().map(|i| {
+        let t = (i as f32 + 0.5) / (many * many) as f32 * lasts(a.size);
+        let mut s = Skin::default();
+        crown(&mut s, [0.; 3], a.size, [t, t], &g, a.seed);
+        jet(&mut s, [0.; 3], a.size, [t, t], &g, a.seed);
+        // To the right, up, and toward the eye, in its size.
+        let turned = |p: V3| -> V3 { [p[0], p[2] * cs + p[1] * sn, p[2] * sn - p[1] * cs] };
+        let at: Vec<V3> = s.at.iter().map(|p| mul(turned(*p), 1. / a.size)).collect();
+        let mut face = vec![[0f32; 3]; at.len()];
+        for t in &s.tris { let [a, b, c] = t.map(|i| at[i as usize]); let w = cross(sub(b, a), sub(c, a)); t.iter().for_each(|i| face[*i as usize] = add(face[*i as usize], w)) }
+        // Of each pixel: the nearest that looks this way, the farthest that does, and how much is between front and back.
+        let mut fine = vec![([0f32; 3], f32::MIN, [0f32; 3], f32::MAX, 0f32); big * big];
+        let k = big as f32 / CARD[0];
+        let put = |p: V3| [(p[0] + CARD[0] / 2.) * k, (CARD[1] - CARD[2] - p[1]) * k];
+        for t in &s.tris {
+            let [p, q, r] = t.map(|i| put(at[i as usize]));
+            let turn = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let all = turn(p, q, r);
+            if all.abs() < 1e-9 { continue }
+            let span = |k: usize| (p[k].min(q[k]).min(r[k]).max(0.) as usize, (p[k].max(q[k]).max(r[k]).ceil().max(0.) as usize).min(big));
+            for y in span(1).0..span(1).1 {
+                for x in span(0).0..span(0).1 {
+                    let c = [x as f32 + 0.5, y as f32 + 0.5];
+                    let w = [turn(q, r, c) / all, turn(r, p, c) / all, turn(p, q, c) / all];
+                    if w.iter().any(|w| *w < 0.) { continue }
+                    let deep: f32 = (0..3).map(|i| w[i] * at[t[i] as usize][2]).sum();
+                    let f = &mut fine[y * big + x];
+                    // Down the picture is down: what turns the other way round looks this way.
+                    if all < 0. {
+                        let way: V3 = std::array::from_fn(|k| (0..3).map(|i| w[i] * unit(face[t[i] as usize])[k]).sum());
+                        if deep > f.1 { (f.0, f.1) = (way, deep) }
+                        if deep < f.3 { (f.2, f.3) = (way, deep) }
+                        f.4 += deep;
+                    } else { f.4 -= deep }
+                }
+            }
+        }
+        (0..one * one).flat_map(|i| {
+            let mut sum = [0f32; 4];
+            for j in 0..FINE * FINE {
+                let f = &fine[(i / one * FINE + j / FINE) * big + i % one * FINE + j % FINE];
+                if f.1 == f32::MIN { continue }
+                // The far wall is seen through the near one.
+                let w = add(f.0, mul(f.2, if f.3 < f.1 - 0.05 { 0.5 } else { 0. }));
+                let l = len(w).max(1e-6);
+                sum = [sum[0] + w[0] / l, sum[1] + w[1] / l, sum[2] + (f.4.max(0.) * 14.).min(1.), sum[3] + 1.];
+            }
+            let n = sum[3].max(1.);
+            [0.5 + sum[0] / n * 0.5, 0.5 + sum[1] / n * 0.5, sum[2] / n, sum[3] / (FINE * FINE) as f32].map(|x| (x.clamp(0., 1.) * 255. + 0.5) as u8)
+        }).collect()
+    }).collect();
+    let mut out = Vec::with_capacity(many * many * one * one * 4);
+    for y in 0..many * one {
+        for x in 0..many { out.extend_from_slice(&cells[y / one * many + x][y % one * one * 4..][..one * 4]) }
+    }
+    out
+}
+
+/// What a game needs to know to have a splash go alike: seconds, metres a second.
+pub fn told(a: &super::FxAsk) -> serde_json::Value {
+    let (g, k) = (Goes::of(a.size), a.speed.max(1e-3));
+    let r = |x: f32| ((x as f64) * 1e4).round() / 1e4;
+    serde_json::json!({"lasts_s": r(lasts(a.size) / k), "up_ms": r(g.up * k), "out_ms": r(g.out * k), "card": CARD.map(r), "film": [FILM.0, r(lasts(a.size) / k)], "rings": a.rings})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,7 +426,7 @@ mod tests {
         let a = FxAsk::read(&more, "").unwrap();
         let eye = Eye { at: [0., -4., 1.], right: [1., 0., 0.], up: [0., 0., 1.], back: [0., -1., 0.], half: [0.4, 0.4], off: [0.; 2], flat: false, lens: 0., focus: 4., goes: None };
         let at = if a.kind == Kind::Splash { vec![[0.; 3]] } else { vec![[-1., 0., 1.], [0., 0.2, 1.4], [1., 0., 0.8]] };
-        let n = Now { ask: &a, time: 0., open: 0., here: vec![Here { at: at.clone(), past: Vec::new() }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. };
+        let n = Now { ask: &a, time: 0., open: 0., here: vec![Here { at: at.clone(), past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. };
         if a.kind == Kind::Splash { splash(&n, t, t) } else { ribbon(&n, t, t, &at) }
     }
 
@@ -371,6 +454,23 @@ mod tests {
         closed(&skin(json!({"kind": "splash", "size": size}), prime(size)));
         // One twice as large takes longer, as it does.
         assert!((lasts(2. * size) / lasts(size) - 2f32.sqrt()).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_splashs_film_has_it_all_and_faces_right() {
+        let a = FxAsk::read(&json!({"kind": "splash", "size": 0.4}), "").unwrap();
+        let (f, (many, one)) = (film(&a), FILM);
+        let side = many * one;
+        assert_eq!(f.len(), side * side * 4);
+        let at = |c: usize, x: usize, y: usize| -> &[u8] { let i = ((c / many * one + y) * side + c % many * one + x) * 4; &f[i..i + 4] };
+        let much = |c: usize| (0..one * one).filter(|i| at(c, i % one, i / one)[3] > 127).count() as f32 / (one * one) as f32;
+        assert!(much(0) < 0.05 && much(14) > 0.08 && much(63) < 0.01, "{} {} {}", much(0), much(14), much(63));
+        // None is cut off at a picture's side, or runs into the next.
+        for c in 0..many * many { for i in 0..one { for (x, y) in [(0, i), (one - 1, i), (i, 0), (i, one - 1)] { assert_eq!(at(c, x, y)[3], 0, "picture {c} at {x} {y}") } } }
+        // Its right side looks to the right.
+        let (mut l, mut r) = ([0f32; 2], [0f32; 2]);
+        for i in 0..one * one { let (x, y) = (i % one, i / one); let p = at(14, x, y); if p[3] > 127 { let s = if x < one / 3 { &mut l } else if x > one * 2 / 3 { &mut r } else { continue }; s[0] += p[0] as f32; s[1] += 1. } }
+        assert!(l[0] / l[1] < 110. && r[0] / r[1] > 145., "{} {}", l[0] / l[1], r[0] / r[1]);
     }
 
     #[test]

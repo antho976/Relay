@@ -11,6 +11,7 @@ mod curve;
 pub mod flame;
 pub mod flying;
 pub mod glow;
+pub mod look;
 pub mod maps;
 pub mod noise;
 mod orb;
@@ -28,6 +29,7 @@ pub const SPEC: &str = r##"Effects with a shape: one line each, in every picture
 `loop` seconds, light what is near, are seen in mirrors, and blur with shutter and lens.
 effect("Orb", "orb")                                  then render(..., effects="Orb") or a list; alone: render(..., of="Orb")
 render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, no line in the recipe
+Quick looks, a second or two: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
 orb        a burning ball: boiling skin, ragged rims, sparks, wisps. at= (else over the higher hand)  wisps= rings=3
 beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
 lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
@@ -70,6 +72,8 @@ pub struct Here {
     pub at: Vec<V3>,
     /// The same some time before, evenly from now back, of what leaves a trail.
     pub past: Vec<Vec<V3>>,
+    /// A flame with nothing it burns on: in a hand, in the air. Its foot is seen.
+    pub bare: bool,
 }
 
 /// What a kind has to go by to be made for one picture.

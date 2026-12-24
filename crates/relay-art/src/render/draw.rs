@@ -514,6 +514,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         let turn = v.turn.unwrap_or(if still { 360. } else { 0. });
         Ok((0..n).map(|i| Cell { turn: turn * i as f32 / n as f32, frame: i as u32, time: i as f32 / v.fps, rate: turn / n as f32 * v.fps, off: 0. }).collect())
     }).transpose()?;
+    let film_long = film.as_ref().zip(ask.video.as_ref()).map_or(0., |(c, v)| c.len() as f32 / v.fps);
     // How long a picture is there for: between two of a film or a clip, else as in the cinema.
     let mut frame = ask.video.as_ref().map_or(1. / 24., |v| 1. / v.fps);
     let cells: Vec<Cell> = match &ask.sheet {
@@ -525,17 +526,24 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 let has: Vec<&str> = given.iter().flat_map(|g| &g.figure.clips).map(|c| c.name.as_str()).collect();
                 return Err(if has.is_empty() { format!("sheet has clip {c:?}, and nothing in the picture has clips") } else { format!("no clip named {c}; there are {}", has.join(", ")) });
             }
-            if s.frames > 1 && lead.is_none() {
-                return Err("sheet has frames, and nothing in the picture has a clip".into());
+            if s.frames > 1 && lead.is_none() && fx.is_empty() {
+                return Err("sheet has frames, and nothing in the picture has a clip or is an effect".into());
             }
             // The last frame of one that goes round is its first: it is not drawn twice.
-            let (long, parts) = lead.map_or((0., 1.), |c| (c.length(), if c.round_again() { s.frames as f32 } else { (s.frames - 1).max(1) as f32 }));
+            let (long, parts) = lead.map_or((shaped::round(fx).unwrap_or(0.), s.frames as f32), |c| (c.length(), if c.round_again() { s.frames as f32 } else { (s.frames - 1).max(1) as f32 }));
             if s.frames > 1 && long > 0. {
                 frame = long / parts;
             }
             s.turns.iter().flat_map(|t| (0..s.frames).map(move |f| Cell { turn: *t, frame: f, time: long * f as f32 / parts, rate: 0., off: 0. })).collect()
         }
     };
+
+    // Where it comes round, a clip that goes round is met by what goes with it, or jumps.
+    let again = lead.filter(|c| c.round_again() && c.length() > 0. && cells.len() > 1 && ask.video.as_ref().is_none_or(|v| v.seconds.is_none())).map(|c| if film_long > 0. { film_long } else { c.length() });
+    let jumps: Vec<String> = again.into_iter().flat_map(|long| fx.iter().filter_map(move |a| {
+        let times = (long / a.round).round().max(1.);
+        ((long / a.round - times).abs() > 0.02).then(|| format!("effect {} comes round every {} s and the clip every {} s, so it jumps where the clip starts again: loop={}", if a.name.is_empty() { crate::fx::ask::KINDS.iter().find(|k| k.1 == a.kind).map_or(String::new(), |k| k.0.to_string()) } else { format!("{:?}", a.name) }, round(a.round, 100.), round(long, 100.), round(long / times, 1000.)))
+    })).collect();
 
     // Everything that is ever in the picture fits it, and all of a sheet is drawn at one scale.
     let points: Vec<V3> = cells.par_iter().flat_map_iter(|c| {
@@ -604,7 +612,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     let tall = hi[2] - lo[2];
     // A quick look has its air found coarsely.
     let fine = if ask.draft { 0.45 } else { 1. };
-    let (mut notes, mut blur): (Vec<String>, f32) = (Vec::new(), 0.);
+    let (mut notes, mut blur): (Vec<String>, f32) = (jumps, 0.);
     // Of each smoke, what it is like in each picture.
     let clouds = ask.mood.smoke.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask.shutter * frame, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
 
@@ -783,6 +791,8 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         if c.length() > 0. && parts > 0 {
             v["fps"] = json!(round(parts as f32 / c.length(), 100.));
         }
+    } else if let Some(long) = shaped::round(fx).filter(|_| s.frames > 1) {
+        (v["loop"], v["fps"]) = (json!(true), json!(round(s.frames as f32 / long, 100.)));
     }
     Ok(Drawn { print: sheet, glow: glows, relief: reliefs, sheet: Some(v), film: Vec::new(), report })
 }

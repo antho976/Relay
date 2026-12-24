@@ -303,3 +303,25 @@ fn what_the_spec_shows_works() {
         assert!(text.contains(name), "the topic says nothing of {name}");
     }
 }
+
+/// An effect is looked at by its name in the calls that look at things and at clips; what a clip's end cuts off is said.
+#[test]
+fn a_quick_look_and_what_does_not_meet() {
+    let s = Set::new("look");
+    let call = |more: Value| {
+        let mut v = json!({"root": &*s.0 as &Path, "path": "a.star", "recipe": "a.star"});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        s.1.handle(&v)
+    };
+    let a = call(json!({"op": "view", "asset": "Orb", "size": 128}));
+    assert!(a["ok"] == true && a["cells"]["frames"] == 4 && a["cells"]["loop"] == true && a["loop_s"] == 4. && a["in_a_game"]["particles"].as_f64().unwrap() > 50., "{a}");
+    let a = call(json!({"op": "film", "figure": "Orb", "size": 64, "frames": 6}));
+    assert!(a["ok"] == true && a["cells"]["frames"] == 6 && a["cells"]["fps"] == 1.5, "{a}");
+    // Its clip is a second long, so it meets no four of the orb's.
+    std::fs::write(s.0.join("b.star"), RECIPE.replace("f.clip(\"Swing\", 1)", "f.clip(\"Swing\", 1, loop=True)").replace("(1, (0, 80, 0), \"linear\")", "(1, (0, -80, 0), \"linear\")") + "effect(\"Much\", \"orb\", at=[0, 0, 1], wisps=4)\n").unwrap();
+    let sheet = |fx: Value| { let a = call(json!({"op": "render", "path": "b.star", "recipe": "b.star", "of": "SK_Arm", "size": 32, "samples": 1, "sheet": {"frames": 2, "clip": "Swing"}, "effects": [fx], "fresh": true})); assert_eq!(a["ok"], true, "{a}"); a["notes"].to_string() };
+    assert!(sheet(json!({"kind": "orb", "at": [0, 0, 1]})).contains("loop=1"), "{}", sheet(json!({"kind": "orb", "at": [0, 0, 1]})));
+    assert!(!sheet(json!({"kind": "orb", "at": [0, 0, 1], "loop": 0.5})).contains("comes round"));
+    let a = call(json!({"op": "check", "path": "b.star", "recipe": "b.star"}));
+    assert!(a["effects"].to_string().contains("fx_overdraw") && a["effects"].to_string().contains("Much") && !a["effects"].to_string().contains("\"Orb\""), "{a}");
+}
