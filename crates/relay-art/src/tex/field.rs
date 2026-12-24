@@ -613,6 +613,11 @@ impl Field {
                     out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = (0..3).map(|j| get(v[j]) * w[j]).sum());
                     return;
                 }
+                if !m.charts.is_empty() || *is == Is::Drawn {
+                    let far = |v: &[u32; 3], w: &[f32; 3]| m.charts.iter().map(|c| (c, c.within(v, w))).max_by(|a, b| a.1.total_cmp(&b.1));
+                    out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = match (far(v, w), is) { (Some((_, d)), Is::Drawn) => d, (Some((c, d)), Is::Ink) => c.cover(d, b.px), (None, Is::Drawn) => -1., _ => 0. });
+                    return;
+                }
                 let mut had = b.hide.borrow_mut();
                 let at = std::sync::Arc::as_ptr(m);
                 let i = had.iter().position(|h| h.0 == at).unwrap_or_else(|| {

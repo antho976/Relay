@@ -4,6 +4,7 @@
 
 use super::super::grow::Form;
 use super::roll::Roll;
+use super::strand::Strand;
 use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 
@@ -214,6 +215,8 @@ pub enum Shape {
     Limb(Box<Limb>),
     Roll(Box<Roll>),
     Path(Box<Path>),
+    /// A muscle that lies on what is there: to be raised.
+    Strand(Box<Strand>),
 }
 
 #[derive(Debug, Clone)]
@@ -274,6 +277,7 @@ impl Piece {
             Shape::Limb(l) => l.bounds(),
             Shape::Roll(r) => r.bounds(),
             Shape::Path(l) => l.bounds(),
+            Shape::Strand(r) => r.bounds(),
         };
         let m = match (&what, &shape) { (What::Join(m) | What::Take(m), _) => *m, (What::Hang, Shape::Roll(r)) => r.above.max(r.under), _ => 0. };
         Piece { shape, what, part, lo: a.map(|x| x - m), hi: b.map(|x| x + m) }
@@ -285,8 +289,12 @@ impl Piece {
             Shape::Limb(l) => l.far(p),
             Shape::Roll(r) => r.on(p).far,
             Shape::Path(l) => l.far(p),
+            Shape::Strand(_) => 1.,
         }
     }
+
+    /// Whether it lies on the right alone.
+    pub fn left_out(&self) -> bool { self.lo[0] + self.hi[0] < 0. }
 
     /// Whether it is flesh, not a dent or a fold in some.
     fn solid(&self) -> bool {
@@ -302,6 +310,7 @@ impl Piece {
             Shape::Limb(l) => Shape::Limb(Box::new(Limb { a: m(l.a), dir: m(l.dir), out: m(l.out), front: m(l.front), ..(**l).clone() })),
             Shape::Roll(r) => Shape::Roll(Box::new(r.across())),
             Shape::Path(l) => Shape::Path(Box::new(l.over(&m))),
+            Shape::Strand(r) => Shape::Strand(Box::new(r.across())),
         };
         let what = match &self.what { What::Press(h) => { let h = h.0.clone(); What::Press(Press(std::sync::Arc::new(move |p| h([-p[0], p[1], p[2]])))) } w => w.clone() };
         Piece { shape, what, part: self.part, lo: [-self.hi[0], self.lo[1], self.lo[2]], hi: [-self.lo[0], self.hi[1], self.hi[2]] }
@@ -362,8 +371,13 @@ impl Field {
 
     /// How far a place is from the skin, about; below zero inside. Far from it, only far.
     pub fn at(&self, p: V3) -> f32 {
+        self.of(p, self.close(p))
+    }
+
+    /// The same of some pieces only.
+    fn of(&self, p: V3, close: &[u16]) -> f32 {
         let mut d = 1f32;
-        for i in self.close(p) {
+        for (n, i) in close.iter().enumerate() {
             let q = &self.pieces[*i as usize];
             d = match &q.what {
                 What::Join(k) => melt(d, q.far(p), *k),
@@ -371,10 +385,22 @@ impl Field {
                 What::Hang => {
                     let Shape::Roll(r) = &q.shape else { continue };
                     let on = r.on(p);
-                    melt(d, on.far, r.melt(on.up))
+                    let mut k = r.melt(on.up);
+                    // Between two walls that face each other nothing is seen, and a slit narrower than the skin's
+                    // triangles has them go through each other: there it is flesh. A crease that opens stays a line.
+                    let wide = if q.part == Part::Head { 0.5 } else { 1. } * self.block;
+                    let gap = d + on.far;
+                    if gap < wide * 1.2 && d > -0.15 * wide && on.far > -0.15 * wide {
+                        // Felt over some way: a jump in what it says would be a step in the skin.
+                        let e = 0.26 * wide;
+                        let facing = ((d - self.of(add(p, mul(on.out, e)), &close[..n])) / e).clamp(0., 1.);
+                        k = k.max(0.62 * wide * facing * (1. - gap.max(0.) / (1.2 * wide)));
+                    }
+                    melt(d, on.far, k)
                 }
                 What::Press(h) => if (0..3).all(|k| p[k] > q.lo[k] && p[k] < q.hi[k]) { d - h.0(p) } else { d },
                 What::Raise(h) => {
+                    if let Shape::Strand(r) = &q.shape { d -= h * r.at(p); continue }
                     let Shape::Lump(Form::Egg { at, r, turn }) = &q.shape else { continue };
                     let v = sub(p, *at);
                     let s: f32 = (0..3).map(|k| (dot(turn[k], v) / r[k]).powi(2)).sum();

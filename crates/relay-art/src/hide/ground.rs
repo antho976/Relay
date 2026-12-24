@@ -78,6 +78,11 @@ impl<'a> Ground<'a> {
         Ground { mesh, tree: Bvh::new(tris), faces, normals, sums, bones, names: f.joints.iter().map(|j| j.name.clone()).collect(), hangs, face, s }
     }
 
+    /// The corners of each face of skin.
+    pub fn tris(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+        self.faces.iter().map(|f| self.corners(*f).map(|v| v as u32))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.faces.is_empty()
     }

@@ -196,6 +196,20 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
   `human()` alone, and the same on both sides.
+- **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
+  lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
+  in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
+  (`hide/marks.rs`). The bones say what holds each point (`hand::Holds`), evened out over the mesh, so a web
+  stretches in a fist. Both have twice the pixels a metre of the rest (`uv::CLOSER`), and a body asked for
+  under 22,000 triangles spends fewer on them.
+- **What shows through the skin** (`human/muscle.rs`, `human/strand.rs`): muscles, tendons and bones as strands,
+  each a row of places along and round a limb or the trunk with a width and how proud it stands, laid on the skin
+  of the body as it is, so they fit any frame. `muscle` and little `weight` bring them out. They are finer than the
+  triangles of a body for a game, so from `size=2048` a `human()` is made a second time at 200,000 and baked into
+  its normals (`person` in `engine.rs`); `light=False` leaves that out.
+- **Drawings on skin** (`f.ink`, `hide/ink.rs`, `hide/motifs.rs`): the skin about a place is laid flat by walking
+  over it, each point placed by those before it, or unrolled round a limb, where a band is stretched to close. The
+  drawing is a field of distances, sharp at any size of picture; `Is::Drawn` reads it by a face's corners.
 - **What a skin has on it.** `skin()` puts lines, pores, veins, scars, warts and more on any figure
   (`src/hide/`). They are found on the finished mesh, by its bones and, on a head, its face: a crease is
   walked over the surface across the limb or round the feature it belongs to, and drawn a pixel at a

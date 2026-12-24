@@ -5,7 +5,7 @@
 use super::field::{Field, Kind, Pattern};
 use super::mats::{hex, made, Look};
 use super::{Layer, Mat, Paint, Rgb};
-use crate::rig::human::body::{nails, Bones};
+use crate::rig::human::body::Bones;
 use crate::rig::human::build::HumanRecipe;
 use crate::rig::human::head::Face;
 use relay_mesh::math::{add, dot, len, mul, sub, V3};
@@ -218,13 +218,25 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let joints = |names: &[&str], off: V3| -> Vec<V3> { names.iter().flat_map(|n| both(add(b.at(n), mul(off, crate::rig::human::body::scale(&b))))).collect() };
     let knuckles: Vec<V3> = ["thumb", "index", "middle", "ring", "pinky"].iter().flat_map(|n| (1..=3).flat_map(|i| both(b.at(&format!("{n}_0{i}_l")))).collect::<Vec<_>>()).collect();
     let hand = len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855;
-    let tips = nails(r, &b);
     let mut trunk = skin.clone();
     trunk.push(tint(near(knuckles, 0.017 * hand), 0.34));
     trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30));
     trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22));
-    trunk.push(tint(near(joints(&["ball_l"], [0., -0.04, 0.]), 0.06 * hand), 0.25));
-    trunk.push(tiled("none", Layer { color: one(to(to(c, [0.85, 0.6, 0.52], 0.4), blood, 0.12)), rough: Some(Field::Num(0.28)), mask: Some(near(tips.into_iter().flat_map(both).collect(), 0.0088 * hand).step(0.18, 0.4)), ..Default::default() }));
+    // Hands and feet are worked and stood on: tips, mounds and the lines of a palm, toes, heel and the foot's edge.
+    let ends: Vec<V3> = crate::rig::human::hand::digits(r, &b).iter().flat_map(|d| both(d.at[3])).collect();
+    trunk.push(tint(near(ends, 0.022 * hand), 0.22));
+    let toes = crate::rig::human::foot::Frame::new(r, &b, crate::rig::human::body::scale(&b));
+    let foot = |p: V3| both(toes.at(p));
+    trunk.push(tint(near(toes.toes().flat_map(|t| [t[1], t[3]]).flat_map(both).collect(), 0.017 * hand), 0.36));
+    trunk.push(tint(near([foot([0.001, 0.080, 0.022]), foot([-0.036, -0.100, 0.014]), foot([0.042, -0.070, 0.012])].concat(), 0.036 * hand) * (n(Kind::Fbm, 0.014, 83) * 0.6 + Field::Num(0.6)), 0.46));
+    let sole = Field::Facing([0., 0., -1.]).step(0.35, 0.8) * Field::Axis(2).step(0.03 * hand, 0.012 * hand);
+    trunk.push(Layer { color: one(to(to(c, [0.85, 0.62, 0.50], 0.4), blood, 0.12)), rough: Some(Field::Num(0.72)), mask: Some(sole * (n(Kind::Fbm, 0.018, 84) * 0.6 + Field::Num(0.4)) * 0.75), ..Default::default() });
+    // Nails: the bed seen through them, paler at the root and white past it.
+    let nail = |is: crate::hide::marks::Is| Field::Hide { of: None, is };
+    use crate::hide::marks::Is::{Nail, Quick};
+    let bed = to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22);
+    trunk.push(tiled("none", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.004, 82), vec![bed.map(|x| x * 0.92), bed.map(|x| x * 1.06)])), rough: Some(Field::Num(0.27)), mask: Some(nail(Nail) * 0.92), ..Default::default() }));
+    trunk.push(tiled("none", Layer { color: one([0.70, 0.62, 0.50]), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
 
     // ---- what it wears under whatever is put on it; legs under something else are no body to dress
     if r.without.iter().all(|w| w != "trunk") {
