@@ -625,9 +625,19 @@ tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
 seven metals and rust, paint, leather, cloth, clay, glazed ceramic, wax, bone, plastic, rubber. Each has tone, shine and height at three
 scales or more, and the years laid over it by its shape: `wear` on edges, `dirt` where nothing rubs, `age` in stains, streaks and patina,
 `moss` in some of the damp places. `tex.age(...)` is those years alone, for a material of the recipe's own.
-A tool that works a shape marks its points (mesh layers `mark:broken`, `mark:edge`, `mark:low`, `mark:run`, 0 to 1); `tex.mark(name)` reads them, 0
+A tool that works a shape marks its points (mesh layers `mark:broken`, `mark:edge`, `mark:low`, `mark:run`, `mark:use`, `mark:beaten`, 0 to 1); `tex.mark(name)` reads them, 0
 on a shape with none, and the ready materials use them: a fresh break is paler, rougher and has a grain of its own. A 2K tile of
-limestone takes 1.6 s on 8 threads, a 1 m block's 2K set 0.8 s to paint; `skin` and `tex.body` are as they were.
+limestone takes 1.6 s on 8 threads, a 1 m block's 2K set 0.8 s to paint.
+
+What holds for all of them (`tex/mats/`): broad calm places and small crisp marks, with little of middling size between, which reads
+as camouflage; wear follows edges, bends and handled places through a ragged mask, never a line along the edge and never a cloud on an
+open face; a spot is right through or not there, since half metal and half dirt shines brighter than either (pits are dark a little
+wider than they are dull). **Metals** are one recipe (`metal.rs`): rubbed streaks, a skin of its own, pits in swarms, scratches,
+polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `steel` shows the hammer's flats there and nowhere else;
+`tex.like("steel", "plate")` has them all over, `"brushed"` the lines of a machine, `"black"` its fire skin. The streaks are
+`tex.noise("strokes")`, which lie along the surface whichever way it faces, so no seam cuts them. A little `rust` stays where water
+does; above .4 it takes the open sides. **Skin**'s red, yellow and freckles are fractions of its own colour, so any tone is one hue.
+**Cloth** fades thread by thread; `weave=` also knows `wool` and `canvas`. A tree's name is its wood: `tex.like("oak")`.
 
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the

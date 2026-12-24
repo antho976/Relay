@@ -206,6 +206,51 @@ fn ready_materials_use_the_marks_of_the_shape() {
     assert!(run.1 < plain.1 - 3., "wax that ran is smooth: {plain:?} {run:?}");
 }
 
+/// A plate of armour was beaten to its shape, so its steel shows the hammer with nothing said; a machined block does not.
+#[test]
+fn steel_that_was_beaten_shows_the_hammer() {
+    let leans = |mat: &str, mark: bool| -> f64 {
+        use relay_mesh::{Data, Domain};
+        let r = relay_art::eval("t.star", &format!("a = Asset('SM_T')\na.box((.3, .3, .3), mat='A', bev=0)\na.texture(mats={{'A': {mat}}}, size=512).done()")).unwrap();
+        let mut f = relay_art::build_asset(&relay_art::recipe::AssetRecipe { texture: None, ..r.assets[0].clone() });
+        if mark { let n = f.mesh.vertices(); f.mesh.set_layer("mark:beaten", Domain::Point, Data::F32(Arc::new(vec![1.; n]))) }
+        relay_art::tex::apply(&mut f, None, 1, r.assets[0].texture.as_ref().unwrap(), 0.1, &Default::default()).unwrap();
+        let p = pixels(f.maps.as_ref().unwrap().get(Kind::Normal).unwrap()).unwrap().1;
+        (p.iter().map(|p| (p[0] as f64 / 127.5 - 1.).powi(2) + (p[1] as f64 / 127.5 - 1.).powi(2)).sum::<f64>() / p.len() as f64).sqrt().to_degrees()
+    };
+    let (block, plate, said) = (leans("'steel'", false), leans("'steel'", true), leans("tex.like('steel', 'plate')", false));
+    assert!(plate > block * 2. && plate > 0.9, "it leans {plate} degrees beaten and {block} not");
+    assert!((plate - said).abs() < 0.05, "marked {plate}, said {said}");
+}
+
+/// A little rust is where water stays, not strewn over the open sides.
+#[test]
+fn a_little_rust_is_in_the_corners() {
+    let r = relay_art::eval("t.star", "a = Asset('SM_T')\na.add(solid.box((.4, .4, .03), at=(0, 0, .015)).add(solid.box((.4, .03, .2), at=(0, .185, .1))), 'A')\na.texture(mats={'A': tex.like('steel', wear=0, dirt=0, age=0, rust=.12)}, size=512).done()").unwrap();
+    let mut f = relay_art::build_asset(&relay_art::recipe::AssetRecipe { texture: None, ..r.assets[0].clone() });
+    relay_art::tex::apply(&mut f, None, 1, r.assets[0].texture.as_ref().unwrap(), 0.1, &Default::default()).unwrap();
+    let (n, px) = pixels(f.maps.as_ref().unwrap().get(Kind::Orm).unwrap()).unwrap();
+    let uv = f.mesh.v2s("uv").unwrap();
+    // How much of the floor is no metal any more, near the wall and far from it.
+    let (mut near, mut far) = ((0., 0.), (0., 0.));
+    for t in 0..f.mesh.faces() {
+        let v = f.mesh.face_verts(t);
+        let p = [0, 1, 2].map(|c| f.mesh.positions[v[c] as usize]);
+        if p.iter().any(|p| (p[2] - 0.03).abs() > 1e-4) { continue }
+        for i in 0..60 { for j in 0..60 - i {
+            let h = [(i as f32 + 0.3) / 60., (j as f32 + 0.3) / 60.];
+            let h = [h[0], h[1], 1. - h[0] - h[1]];
+            let at = |k: usize| (0..3).map(|c| uv[t * 3 + c][k] * h[c]).sum::<f32>();
+            let y = (0..3).map(|c| p[c][1] * h[c]).sum::<f32>();
+            let rust = 1. - px[((1. - at(1)) * n as f32) as usize * n + (at(0) * n as f32) as usize][2] as f64 / 255.;
+            let to = if y > 0.15 { &mut near } else if y < 0.05 { &mut far } else { continue };
+            *to = (to.0 + rust, to.1 + 1.);
+        } }
+    }
+    let (near, far) = (near.0 / near.1, far.0 / far.1);
+    assert!(near > 0.01 && near > far * 4., "rusted near the wall {near}, in the open {far}");
+}
+
 const PAINTED: &str = "a = Asset('SM_T')\na.box((.4, .3, .2), mat='Wood', bev=.01)\na.lathe([(.05, 0), (.05, .3), (0, .3)], 'Steel', at=(0, 0, .1))\na.texture(mats={'Wood': tex.like('wood', color='COLOR'), 'Steel': 'steel'}, size=128, out='both', lightmap=True).done()";
 
 #[test]
@@ -288,7 +333,8 @@ fn what_is_wrong_is_said() {
         ("tex.stamp((0, 0, 0), .1, 'sheild')", "did you mean \"shield\""),
         ("1 - tex.edge()", "field"),
         ("tex.like('stone', kind='granit')", "granite"),
-        ("tex.like('steel', kind='oak')", "stone and wood"),
+        ("tex.like('steel', kind='oak')", "polished, plate"),
+        ("tex.like('brass', kind='oak')", "stone and wood"),
         ("tex.noise('fbm', .1, rough=2)", ".75 stone"),
         ("Asset('SM_A').texture(mats={'A': 'steel'}, size=1000)", "512 or 1024"),
     ] {

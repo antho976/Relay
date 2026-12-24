@@ -58,6 +58,19 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     assert!((skins(&f) as f32) < skins(&bare) as f32 * 0.8, "{} of {} faces of skin left", skins(&f), skins(&bare));
 }
 
+/// A plate says it was beaten to its shape, and the body in it does not: its steel shows the hammer by itself.
+#[test]
+fn plates_are_marked_as_beaten() {
+    let f = made("f = Figure('SK_Man')\nf.human(tris=6000)\nf.plate('pauldron', 'Steel', lames=2)\nf.done()");
+    let on = f.mesh.f32s("mark:beaten").expect("no mark on the figure");
+    let part = f.mesh.u32s("part").unwrap();
+    let steel: std::collections::HashSet<usize> = (0..f.mesh.faces()).filter(|t| f.parts[part[*t] as usize].contains("pauldron")).flat_map(|t| f.mesh.face_verts(t).iter().map(|v| *v as usize).collect::<Vec<_>>()).collect();
+    // Its rivets and straps were not beaten; the skin never was.
+    let beaten = steel.iter().filter(|v| on[**v] == 1.).count();
+    let skin = (0..on.len()).filter(|v| !steel.contains(v) && on[*v] != 0.).count();
+    assert!(beaten * 2 > steel.len() && skin == 0, "{beaten} of {} points of plate, {skin} points of skin", steel.len());
+}
+
 #[test]
 fn a_plate_of_ones_own_takes_the_shape_it_is_told() {
     let f = made(&format!("{MAN}f.plate('Guard_l', 'Steel', along=['lowerarm_l', 'hand_l'], over='lowerarm_l', hold='lowerarm_l', face=(.7, 0, .7), arc=120, reach=(.2, .8), lames=3, rivets=2, out=.01, both=True)\nf.done()"));
