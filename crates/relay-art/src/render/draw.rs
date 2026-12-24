@@ -727,7 +727,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     let catch = matches!(ask.floor, Floor::Shadow(_)).then_some(Catch { z: ground - r * 1e-4, color: 0.3 });
     let paper = match (&ask.floor, floor) {
         // One that is gone round has no back to curve up at.
-        (Floor::Solid { curve, .. }, Some(m)) => Some((paper(ground - r * 1e-4, mid, r, eye.back, *curve && orbit.is_none_or(|g| (g.spin * cells[cells.len() - 1].time).abs() < 1.)), [m])),
+        (Floor::Solid { curve, .. }, Some(m)) => Some((paper(ground - r * 1e-4, mid, r, eye.back, *curve && orbit.is_none_or(|g| (g.spin * cells[cells.len() - 1].time).abs() < 1.)), backed(m))),
         _ => None,
     };
     // What a place is shown lighter by is found on the first of its pictures.
@@ -1014,6 +1014,15 @@ fn drawn_by(by_hand: &[String], all: usize) -> String {
     format!("{part}processor{}", if why.is_empty() { String::new() } else { format!(": {why}") })
 }
 
+/// What the floor is of, and what stands behind it. Boards and stones do not bend up a wall: where a floor with a
+/// picture ends, a plain sheet of its own tone goes on.
+fn backed(m: Material) -> Vec<Material> {
+    let Some(c) = &m.color_map else { return vec![m.clone(), m] };
+    let mean = c.mean();
+    let wall = Material { name: format!("{}, behind it", m.name), color: std::array::from_fn(|k| m.color[k] * mean[k]), rough: 0.95, ..Default::default() };
+    vec![m, wall]
+}
+
 /// A sheet of paper as a studio has it: flat under the subject, curving up behind it, too wide to see the end of.
 fn paper(z: f32, mid: V3, r: f32, back: V3, curve: bool) -> Mesh {
     let flat = back[0].hypot(back[1]);
@@ -1046,6 +1055,7 @@ fn paper(z: f32, mid: V3, r: f32, back: V3, curve: bool) -> Mesh {
         [if i.is_multiple_of(2) { -wide * r } else { wide * r }, along * r]
     }).collect();
     m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    m.set_layer("mat", Domain::Face, Data::U32(Arc::new((0..tris.len()).map(|f| u32::from(curve && f >= 2)).collect())));
     m
 }
 

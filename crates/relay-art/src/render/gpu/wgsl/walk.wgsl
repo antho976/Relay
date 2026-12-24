@@ -305,7 +305,8 @@ struct Point {
     ng: vec3f, mat: u32,
     ns: vec3f, inst: u32,
     a: vec3f, face: u32,
-    b: vec3f, pad: u32,
+    /// `soft`: how far light wanders under it, in metres.
+    b: vec3f, soft: f32,
     lift: vec3f, emit: vec3f,
     /// The way its smooth side faces before a picture bends it; the flat one's of what is flat, clear, thin, or met from within;
     /// `wide` is nothing for those, and the longest side of the flat of all others.
@@ -521,6 +522,7 @@ var<private> under_keep: vec3f;
 var<private> under_color: vec3f;
 var<private> under_back: vec3f;
 var<private> under_mat: u32;
+var<private> under_soft: f32;
 var<private> under_step: u32;
 /// Which of the shadow floor's lights is looked for.
 var<private> shade_of: u32;
@@ -609,7 +611,7 @@ fn step() {
     if what == WANDER {
         // One colour chooses how far; the others are weighed against it.
         let c = under_color;
-        reach = mats[under_mat].soft * (0.25 + 0.75 * c) / (1.9 - c + 3.5 * (c - 0.8) * (c - 0.8));
+        reach = under_soft * (0.25 + 0.75 * c) / (1.9 - c + 3.5 * (c - 0.8) * (c - 0.8));
         let u = two();
         var pick = one() * (under_keep.x + under_keep.y + under_keep.z);
         pick_k = 2u;
@@ -801,7 +803,7 @@ fn step() {
                 out.dull += sqrt(s.alpha) * t.tells;
             }
             sh = shares(s, max(v.z, 1e-4));
-            let soft = mats[p.mat].soft;
+            let soft = p.soft;
             // What falls on its matte part is known already, from others that came here: only its shine goes on.
             if !is(EYE) && p.front && soft <= 0. && mats[p.mat].over <= 0. && most(sh.matte) > 0. {
                 let l = known();
@@ -1028,6 +1030,7 @@ fn step() {
                 under_back = under_part / often / max(s.color, vec3f(1e-4));
                 under_keep = vec3f(1.);
                 under_mat = p.mat;
+                under_soft = p.soft;
                 under_step = 0u;
                 t.d = wide(-cosine(two()));
                 t.o = off(p.at, -p.ng);

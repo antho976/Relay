@@ -439,6 +439,11 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
     assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", "", "Hair"], &json!([6., 1.5, 0.])));
+    // Skin that shares its set with clothes says which fine tile it is; wax is soft all over.
+    assert_eq!(lamp["materials"][2]["special"]["SkinTile"], json!(0.));
+    let own = json!({"extras": {"relay": {"soft": 0.004, "soft_on": 40, "under": [0.5, 0.3, 0.2]}}, "pbrMetallicRoughness": {}});
+    let body = special(&own, || None, || 0.).unwrap();
+    assert_eq!((&body["kind"], &body["SkinTile"], &body["scatter_cm"]), (&json!("Skin"), &json!(40.), &json!(0.4)));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
     // tint as deep. One that says no thickness is a sheet, and bends nothing.
     let glass = |more: Value| {

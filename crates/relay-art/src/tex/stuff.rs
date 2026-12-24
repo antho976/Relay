@@ -41,6 +41,9 @@ pub struct Stuff {
     /// How far light wanders under the surface, in metres.
     #[serde(skip_serializing_if = "no")]
     pub soft: f64,
+    /// Only where this fine tile lies ([`super::grain::number`]): the skin of a body whose set has its clothes too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soft_on: Option<u8>,
     #[serde(skip_serializing_if = "no")]
     pub coat: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -82,6 +85,8 @@ sheer     0..1 seen through straight on, less from the side; light behind it sho
 glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
 color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
+skin that is painted (tex.body, tex.like("skin")) has light in it by itself, in one set with the clothes; like="skin" gives it a set of its own.
+Any word of tex.like() works here too (material("Rug", like="wool")): its colour, roughness and metal.
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
 Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has an alpha.
 In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
@@ -105,7 +110,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -148,6 +153,7 @@ impl Stuff {
             "wood" => Stuff { color: c(0.30, 0.17, 0.08), rough: Some(0.6), ..s },
             "feather" => Stuff { color: c(0.55, 0.51, 0.44), rough: Some(0.8), through: 0.2, two_sided: Some(true), ..s },
             "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
+            "lava" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.24, 0.02), power: Some(7.), ..s },
             "neon" => Stuff { color: c(0.05, 0.05, 0.05), rough: Some(0.3), glow: c(0.1, 0.7, 1.), power: Some(14.), ..s },
             "lamp" => Stuff { color: c(0.8, 0.8, 0.8), rough: Some(0.6), glow: c(1., 0.72, 0.42), power: Some(10.), ..s },
             _ => return None,
@@ -156,7 +162,7 @@ impl Stuff {
 
     /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
     fn apart(&self) -> bool {
-        self.sheer > 0. || self.glass > 0. || self.soft > 0. || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.through > 0. || self.other.is_some() || self.two_sided.is_some()
+        self.sheer > 0. || self.glass > 0. || self.soft > 0. && self.soft_on.is_none() || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.through > 0. || self.other.is_some() || self.two_sided.is_some()
     }
 
     pub fn two_sided(&self) -> bool {
@@ -250,6 +256,7 @@ impl Stuff {
         }
         if self.soft > 0. {
             own.insert("soft".into(), json!(r(self.soft)));
+            if let Some(t) = self.soft_on.filter(|_| painted) { own.insert("soft_on".into(), json!(t)); }
             // The colour light takes on under it: a picture of the face says it too late.
             own.insert("under".into(), json!(three(self.guess().0)));
         }
@@ -280,6 +287,7 @@ impl Stuff {
         let kind = if self.sheer > 0. { "sheer" } else if self.glass > 0. { "glass" } else if self.through > 0. { "foliage" } else if self.soft > 0. { "subsurface" } else if self.coat > 0. { "clear_coat" } else if self.sheen > 0. { "cloth" } else { "lit" };
         say("shading", json!(kind));
         if self.soft > 0. { say("scatter_cm", json!(r(self.soft * 100.))); }
+        if let Some(t) = self.soft_on { say("scatter_on_tile", json!(t)); }
         if self.through > 0. { say("through", json!(r(self.through))); }
         if let Some(o) = self.other { say("other_color", json!(o.map(r))); }
         if self.coat > 0. { say("coat", json!([r(self.coat), r(self.coat_rough.unwrap_or(0.04))])); }
@@ -311,8 +319,10 @@ pub fn worn(model: &str, texture: Option<&Texture>, all: &[Stuff]) -> Vec<Stuff>
             [one] if mats.len() == 1 => out.push(one.as_worn(name)),
             _ => {
                 let power = of.iter().filter_map(|s| s.power.or(s.glow.map(|_| 1.))).reduce(f64::max);
-                if power.is_some() {
-                    out.push(Stuff { name, power, ..Default::default() });
+                // Light goes under the skin where the skin is, whatever else is in its set.
+                let skin = of.iter().find(|s| s.soft > 0. && s.soft_on.is_some());
+                if power.is_some() || skin.is_some() {
+                    out.push(Stuff { name, power, color: skin.and_then(|s| s.color), soft: skin.map_or(0., |s| s.soft), soft_on: skin.and_then(|s| s.soft_on), ..Default::default() });
                 }
             }
         }
@@ -369,7 +379,7 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
 }
 
 /// A painted material as one colour, one roughness and one metal: what most of it is.
-fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
+pub(super) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
     let mut s = Stuff { name: name.to_string(), ..Default::default() };
     for l in m.layers.iter().filter(|l| !l.multiply && l.alpha.is_none()) {
         let much = l.mask.as_ref().map_or(1., |m| usual(m).clamp(0., 1.));

@@ -28,12 +28,42 @@ pub enum Is {
     /// How coarse its pores are at each point of the mesh, and how much the small fields between its furrows show.
     Pore,
     Grain,
+    /// Its zones: thick and dark where it is worn, fair where nothing touches it, red where blood is near, wet.
+    Worn,
+    Fair,
+    Flush,
+    Wet,
+    /// The net of folds that a thick hide lies in, and the fine one within it: they run as the skin is drawn. 0 to 1, by how much is there.
+    Folded,
+    Netted,
+    /// How deep both of those are, in metres.
+    Sunk,
     /// Metres within the lines of a drawing (`ink()`).
     Drawn,
 }
 
-/// How many numbers a place has: one for each of [`Is`] but the last three.
+/// How many numbers a place has: one for each of [`Is`] up to `Quick`.
 pub const SAYS: usize = 10;
+
+/// What the skin is at a point of the mesh: [`Is::Pore`] and those after it, up to `Netted`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Here {
+    pub is: [f32; 8],
+    /// Which way its creases run.
+    pub way: V3,
+}
+
+impl Is {
+    /// Which of [`Here`]'s it is.
+    pub fn here(self) -> Option<usize> {
+        [Is::Pore, Is::Grain, Is::Worn, Is::Fair, Is::Flush, Is::Wet, Is::Folded, Is::Netted].iter().position(|x| *x == self)
+    }
+
+    /// For a net: how far apart its lines are in metres on a body of 1.8 m, how many times as long, how much of the skin they take.
+    pub fn net(self) -> Option<[f32; 3]> {
+        match self { Is::Folded => Some([0.0105, 3.0, 0.34]), Is::Netted => Some([0.0038, 2.2, 0.36]), _ => None }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
@@ -123,8 +153,9 @@ pub struct Marks {
     /// Boxes with something in them, in order: where their list begins in `held`.
     boxes: Vec<(u64, u32, u32)>,
     held: Vec<u32>,
-    /// Pores and grain at each point of the mesh.
-    pub skin: Vec<[f32; 2]>,
+    /// What it is at each point of the mesh, and how large the body is beside a man of 1.8 m.
+    pub skin: Vec<Here>,
+    pub s: f32,
     /// Drawings laid on it, each side's its own.
     pub charts: Vec<super::ink::Chart>,
 }
@@ -166,7 +197,7 @@ pub fn chance(seed: u32, k: u32) -> f32 {
 }
 
 /// Smooth noise along a line, -1 to 1.
-fn wave(x: f32, seed: u32) -> f32 {
+pub fn wave(x: f32, seed: u32) -> f32 {
     let i = x.floor();
     let t = ease(x - i);
     let g = |k: i32| chance(seed, k as u32) * 2. - 1.;
@@ -214,7 +245,7 @@ impl Marks {
         for (i, (b, _)) in all.iter().enumerate() {
             match boxes.last_mut() { Some(l) if l.0 == *b => l.2 = i as u32 + 1, _ => boxes.push((*b, i as u32, i as u32 + 1)) }
         }
-        Marks { key, bits, dots, side, boxes, held: all.into_iter().map(|x| x.1).collect(), skin: Vec::new(), charts: Vec::new() }
+        Marks { key, bits, dots, side, boxes, held: all.into_iter().map(|x| x.1).collect(), skin: Vec::new(), s: 1., charts: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -274,7 +305,7 @@ impl Bit {
     /// How far from its middle line it changes anything.
     fn reach(&self) -> f32 {
         let w = self.wide[0].max(self.wide[1]).max(1.5e-4);
-        w * match self.line { Line::Crease => 4.2, Line::Fold => 3.4, Line::Vein | Line::Cord => 1.7, Line::Scar => 2.2, Line::Cut => 5., Line::Thread | Line::Run | Line::Streak | Line::Ink => 1.3 }
+        w * match self.line { Line::Crease => 4.2, Line::Fold => 3.4, Line::Vein => 2.8, Line::Cord => 1.7, Line::Scar => 2.2, Line::Cut => 5., Line::Thread | Line::Run | Line::Streak | Line::Ink => 1.3 }
     }
 }
 
@@ -300,10 +331,12 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
             say(Is::Tall, deep * (0.25 * puff * puff - cut));
             say(Is::Dark, 0.35 * cut * (deep / 6e-4).min(1.));
         }
-        Line::Vein | Line::Cord => {
-            let up = (1. - (x / 1.7).powi(2)).max(0.).powf(1.6);
-            say(Is::Tall, deep * up);
-            if b.line == Line::Vein { say(Is::Blue, up * (deep / 2.5e-4).min(1.)) }
+        Line::Cord => say(Is::Tall, deep * (1. - (x / 1.7).powi(2)).max(0.).powf(1.6)),
+        Line::Vein => {
+            // Skin drawn over it: no edge where it begins. Its colour shows wider than it stands, and where it does not stand at all.
+            say(Is::Tall, deep * (1. - (x / 2.4).powi(2)).max(0.).powf(2.4));
+            let ends = ease(along.min(b.long - along) / (b.long * 0.22).max(1e-6));
+            say(Is::Blue, (1. - (x / 2.8).powi(2)).max(0.).powi(2) * ends * (0.22 + 0.78 * (deep / 8e-4).min(1.)));
         }
         Line::Scar => {
             let x = x + 0.22 * wave(along / wide / 1.4, b.seed) + 0.10 * wave(along / wide / 0.45, b.seed + 1);

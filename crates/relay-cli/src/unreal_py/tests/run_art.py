@@ -675,7 +675,7 @@ fake.__dict__.update(
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
     MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
-    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
+    MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
     MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
@@ -919,6 +919,10 @@ for version in (8, 9):
     wax.parent, wax.subsurface_profile.settings.mean_free_path_distance = None, 3.0
     alone = run("lamp")
     check(alone["renewed"] == ["MI_Wax"] and short(wax.parent.path) == "M_Art_Skin" and wax.subsurface_profile.settings.mean_free_path_distance == 3.0 and "SSP_Wax" in " ".join(alone["kept"]), alone)
+    # Light goes under the skin of a set and not under the clothes in it: the tile that is skin says where.
+    run("lamp", grain=dict(with_tiles, library=2))
+    under = wax.parent.pins.get("MP_OPACITY", (None, ""))[0]
+    check(under is not None and [getattr(n, "parameter_name", None) for n in wax.parent.nodes].count("SkinTile") == 1, [tags[wax.parent.path], sorted(wax.parent.pins)])
     # A veil that is said to be glass later, and one that is only a colour again.
     other = run("other_lamp")
     check(other["ok"] and short(ours("Veil").parent.path) == "M_Art_Glass" and short(ours("Glass").parent.path) == "M_Art", other)

@@ -657,7 +657,16 @@ polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `st
 `tex.like("steel", "plate")` has them all over, `"brushed"` the lines of a machine, `"black"` its fire skin. The streaks are
 `tex.noise("strokes")`, which lie along the surface whichever way it faces, so no seam cuts them. A little `rust` stays where water
 does; above .4 it takes the open sides. **Skin**'s red, yellow and freckles are fractions of its own colour, so any tone is one hue.
-**Cloth** fades thread by thread; `weave=` also knows `wool` and `canvas`. A tree's name is its wood: `tex.like("oak")`.
+**Cloth** fades thread by thread; `weave=` also knows `wool`, `canvas`, `cotton`, `felt` and `velvet`. A tree's name is its wood: `tex.like("oak")`.
+
+**Wood** has the size it has in a yard, not that of the thing (`tex/planks.rs`): each loose piece has its own grain, along its longest
+way; a flat piece wider than two boards is of boards `.16` m wide, or as wide as the grooves cut into it, each from a tree of its own,
+with its joint, dirt and worn edge; year rings show only where a piece is sawn off. `boards=.1` says the width, `boards=0` one piece.
+
+**One word** (`tex/words.rs`) does wherever a stuff is said: `tex.like("wool")`, `material("Rug", like="wool")`, `fabric="wool"`,
+`tex.layer(grain="wool")`, `tex.like("cloth", weave="wool")`. A colour may be a word too: `color="brown"`. `tex.like("glass")` and
+`("velvet")` are what they are in the light as well, with no `material()`; one said goes before it. What `shoes()` and `gloves()` bring of
+themselves (thread, rubber, buckles) is painted with a figure's `texture()` unless the recipe names it.
 
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
@@ -795,6 +804,19 @@ Sparser versions and broken pieces wear the same pictures as the whole: their fi
 What it does not do: (no UDIMs), no compressed pictures for phones
 (ASTC), no separate position or id maps, no text on decals.
 
+### Hide and skin near by
+
+A body's hide is laid by zones (`hide/mod.rs zones`): thick, brown and creased where sun, rubbing and bending are (back, shoulders,
+knuckles, elbows), pale and thin on belly, throat and palms, red where blood is near (nose, ears, lips, joints), wet at lips, nose
+and eyes. Folds and the fine net between them are drawn along the way the skin is folded there, at least a pixel and a half wide, with
+a depth of their own size; veins branch and sink away along their length. All of it is by the size of the body: an ogre's pores are
+an ogre's. `f.skin(age=, pores=, wrinkles=, veins=)` says more or less of it.
+
+**Light goes under painted skin by itself.** A set says `extras.relay.soft` and `soft_on`, the number of the fine tile that is skin, so
+a body and its clothes stay one set and one draw; the renderer looks that number up in the set's grain picture, and in Unreal
+`M_Art_Skin` puts it in the pin that says how much a subsurface profile does (`SkinTile`). Godot has no such place and leaves it out:
+say `material("Skin", like="skin")` there, which gives the skin a set of its own.
+
 ### What no picture says
 
 `material("Veil", like="veil")`, anywhere in a recipe, says what a slot is beyond colour, shine and metal: seen through,
@@ -805,7 +827,7 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 | --- | --- | --- | --- |
 | `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage, denser from the side as the eye here has it | alpha (over half dense: also in the depth picture and in shadow), two-sided, backlight |
 | `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint by its depth, and what is behind it bent by how thick and how round the mesh is | alpha and refraction by `ior`; its colour is laid on so that white behind it has it |
-| `soft` | `extras.relay` (`soft`, `under`) | `M_Art_Skin` and a profile `SSP_<name>` in true size | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
+| `soft` | `extras.relay` (`soft`, `under`; `soft_on` where only one fine tile of the set is skin) | `M_Art_Skin` and a profile `SSP_<name>` in true size | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
 | `coat` | `clearcoat` | `M_Art_Coat`: clear coat | clear coat |
 | `sheen` | `sheen` | `M_Art_Cloth`: a plain surface with the sheen laid over its colour, not the engine's cloth, which has no shine | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
 | `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | alpha scissor, two-sided |

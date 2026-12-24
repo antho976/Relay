@@ -33,6 +33,13 @@ BRANCH if (Much > 0)
     Out = float4(Lean.x * C - Lean.y * S, Lean.x * S + Lean.y * C, 1 + Is.b / 128, Is.a / 256);
 }
 return Out;"""
+# Where one tile lies: light goes under the skin of a set, and not under the clothes in it.
+ONLY = """float Side, High;
+Map.GetDimensions(Side, High);
+int4 Said = int4(Map.Load(int3(frac(UV) * Side, 0)) * 255 + 0.5);
+float Over = saturate((255 - 255 * Map.SampleLevel(MapSampler, UV, 0).a) / 254);
+int Is = int(Tile + 0.5);
+return Is == 0 ? 1 : (1 - Over) * ((Said.r & 63) == Is ? 1 : 0) + Over * ((Said.g & 63) == Is ? 1 : 0);"""
 LEANT = "return normalize(float3(Normal.xy + Fine.xy, Normal.z * sqrt(max(0.05, 1 - dot(Fine.xy, Fine.xy)))));"
 
 
@@ -103,6 +110,21 @@ def grain_of(material, beside, at):
     if not asset_exists(GRAIN) or said["library"] > int(tag(load(GRAIN), "RelayGrain") or 0):
         return {}, {}
     return {"GrainMetres": said["metres"], "GrainStrength": said["strength"]}, {"GrainMap": at(said["picture"])}
+
+
+def where_tile(new, link, number, uv):
+    """1 where the tile the instance names lies (`SkinTile`), all over for none. None without the tiles."""
+    if grain_library() is None:
+        return None
+    pins = []
+    for name in ("UV", "Map", "Tile"):
+        pins.append(unreal.CustomInput())
+        pins[-1].set_editor_property("input_name", name)
+    only = new(unreal.MaterialExpressionCustom, -500, 3400, code=ONLY, inputs=pins, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description="Where it is skin")
+    link(uv, "", only, "UV")
+    link(new(unreal.MaterialExpressionTextureObjectParameter, -1500, 3400, parameter_name="GrainMap", texture=load(GRAIN + "_None", "texture"), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), "", only, "Map")
+    link(number("SkinTile", 0.0, 3550), "", only, "Tile")
+    return only
 
 
 def with_grain(new, link, number, uv, face, normal, rough):

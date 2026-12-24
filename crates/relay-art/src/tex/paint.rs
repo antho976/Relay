@@ -111,7 +111,7 @@ pub(crate) fn frames(m: &Mesh) -> Vec<Frame> {
 }
 
 /// The three ways of a symmetric matrix, the greatest first (Jacobi's turns).
-fn ways(mut a: [[f64; 3]; 3]) -> [V3; 3] {
+pub(super) fn ways(mut a: [[f64; 3]; 3]) -> [V3; 3] {
     let mut v = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     for _ in 0..12 {
         for (p, q) in [(0, 1), (0, 2), (1, 2)] {
@@ -184,6 +184,8 @@ struct Ctx<'a> {
     sheets: Option<orn::Sheets>,
     /// Where the cloth of the light mesh was sewn, when a coat asks.
     seams: Option<&'a super::sewn::Seams>,
+    /// What each face of the light mesh is of, where it is wood.
+    planks: std::sync::Arc<super::planks::Planks>,
 }
 
 impl Ctx<'_> {
@@ -233,6 +235,7 @@ impl Ctx<'_> {
                 let (_, k) = a.model.points(face, side, x as f32 + 0.5, y as f32 + 0.5);
                 b.sewn.push(l.place(face as usize, k));
             }
+            if let Some(w) = self.planks.of.get(face as usize) { b.wood.push(*w) }
             if self.marked {
                 b.of.push(match a.high.zip(a.hits.get(y * side + x).filter(|u| u.face != NONE)) {
                     Some((h, u)) => h.points(u.face, s.p),
@@ -362,6 +365,13 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // Everything the coats name that has to be found on the model once.
     let mut scene = Scene { probes, tile: ask.tile, frames: frames(body), worked: ask.worked.clone(), ..Default::default() };
     let coats: Vec<&Layer> = ask.layers.iter().flatten().flatten().chain(&ask.over).copied().collect();
+    if ask.tile.is_none() {
+        let wood = |l: &Layer| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Noise(p) if p.boards > 0.)); any });
+        let over = ask.over.iter().any(|l| wood(l));
+        let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| over || l.iter().any(|l| wood(l)))).collect();
+        let slot = mesh.u32s("mat");
+        if uses.contains(&true) { scene.planks = super::planks::Planks::new(mesh, |f| uses.get(slot.map_or(0, |s| s[f] as usize)).copied().unwrap_or(false)).into() }
+    }
     let mut named: Vec<&Field> = Vec::new();
     for l in &coats {
         for f in l.fields() {
@@ -443,7 +453,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // Heights.
     let sews = coats.iter().any(|l| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Sewn { .. })); any }));
     scene.seams = sews.then(|| super::sewn::Seams::new(mesh)).flatten();
-    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets, seams: scene.seams.as_ref() };
+    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets, seams: scene.seams.as_ref(), planks: scene.planks.clone() };
     let tall = coats.iter().any(|l| l.height.is_some());
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {
@@ -627,7 +637,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let sum = sums.iter().fold([0f64; 4], |a, b| std::array::from_fn(|k| a[k] + b.0[k]));
     let fine_tiles = grain.map(|density| {
         let marks: Vec<Mark> = sums.into_iter().flat_map(|s| s.1).collect();
-        let runs = grain::runs(mesh, layout, &frames(mesh), density, &ctx.metres);
+        let runs = grain::runs(mesh, layout, &frames(mesh), &ctx.planks, density, &ctx.metres);
         // Of the light mesh; the detailed one's materials go by the same numbers.
         let slot = mesh.u32s("mat");
         let large: Vec<f32> = ask.layers.iter().map(|l| l.iter().flatten().find_map(|l| l.grain).map_or(1., |g| g.1 as f32)).collect();

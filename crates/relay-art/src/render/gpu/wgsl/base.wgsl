@@ -87,7 +87,8 @@ struct Mat {
     table: u32, table_ior: f32, grain: u32, grain_by: f32,
     /// The other colour of its leaves; and where a cover on it is said, and water (cover.wgsl).
     other: vec3f, cover: u32,
-    water: u32, pad0: u32, pad1: u32, pad2: u32,
+    /// `soft_on`: light goes under it only where this fine tile lies; 0 for all of it.
+    water: u32, soft_on: u32, pad1: u32, pad2: u32,
 }
 const HOLES_CUT = 1u;
 const HOLES_BLEND = 2u;

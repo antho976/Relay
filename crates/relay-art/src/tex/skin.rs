@@ -160,6 +160,8 @@ pub struct Under {
     arm: V3,
     /// From a third down the upper arm to the elbow, the wrist and the fingers.
     limb: [V3; 4],
+    /// The thumb, which stands off that line: a giant's reaches as far as the hem of its shorts.
+    thumb: [V3; 2],
     /// How large the body is beside a grown one.
     s: f32,
     /// How much thicker its hips are than its hands: so much farther from its own bones is skin still theirs.
@@ -177,7 +179,7 @@ impl Under {
     fn new(b: &Bones, weight: f64, top: bool) -> Under {
         let arm = b.at("upperarm_l");
         let s = crate::rig::human::body::scale(b);
-        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], s, thick: s * (0.02 + 0.075 * weight as f32), top }
+        Under { hip: b.at("thigh_l"), knee: b.at("calf_l"), waist: b.at("spine_01")[2].max(b.at("pelvis")[2]), neck: b.at("neck_01"), arm, limb: [add(arm, mul(sub(b.at("lowerarm_l"), arm), 0.33)), b.at("lowerarm_l"), b.at("hand_l"), b.at("middle_03_l")], thumb: [b.at("thumb_01_l"), add(b.at("thumb_03_l"), sub(b.at("thumb_03_l"), b.at("thumb_02_l")))], s, thick: s * (0.02 + 0.075 * weight as f32), top }
     }
 
     pub fn at(&self, p: V3) -> f32 {
@@ -185,7 +187,7 @@ impl Under {
         let q = [p[0].abs() * self.hip[0].signum(), p[1], p[2]];
         let leg = sub(self.knee, self.hip);
         // A hand hangs beside the hips and is not of them.
-        let arm = self.limb.windows(2).map(|w| off(q, w[0], w[1])).fold(f32::MAX, f32::min);
+        let arm = self.limb.windows(2).map(|w| off(q, w[0], w[1])).fold(off(q, self.thumb[0], self.thumb[1]), f32::min);
         let own = off(q, self.hip, self.knee).min(off(q, [0., self.hip[1], self.hip[2]], [0., self.hip[1], self.neck[2]]));
         if arm < own - self.thick {
             return -1.;
@@ -262,9 +264,13 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let blood = if red { to([c[0] * 0.92, c[1] * 0.42, c[2] * 0.42], c, 0.12) } else { [c[0] * 0.95, c[1] * 0.55, c[2] * 0.6] };
     let tiled = |tile: &str, l: Layer| Layer { grain: super::grain::number(tile).map(|n| (n, 1.)), ..l };
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
-    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: if crate::rig::human::brute::of(&r.kind).is_some() { 0.45 } else { 0.12 }, rough: Some(k.rough), seed: k.seed, ..Look::default() }).ok_or("no skin")?.layers;
+    let brute = crate::rig::human::brute::of(&r.kind).is_some();
+    // Its pores are as much larger as its hands are, and coarser than a man's.
+    let coarse = if brute { 1.35 * (len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855).max(0.8) } else { 1. };
+    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: if brute { 0.45 } else { 0.12 }, rough: Some(k.rough), seed: k.seed, scale: coarse, ..Look::default() }).ok_or("no skin")?.layers;
     // What its age and `skin()` put on it, known once its body is made.
-    skin.extend(crate::hide::coats::coats(k.seed));
+    skin.extend(crate::hide::coats::coats(k.seed, coarse));
+    if brute { skin.push(crate::hide::coats::leathery(coarse)) }
 
     // ---- the body: redder where bone and blood are near, nails
     let joints = |names: &[&str], off: V3| -> Vec<V3> { names.iter().flat_map(|n| both(add(b.at(n), mul(off, crate::rig::human::body::scale(&b))))).collect() };
@@ -286,7 +292,6 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Nails: the bed seen through them, paler at the root and white past it.
     let nail = |is: crate::hide::marks::Is| Field::Hide { of: None, is };
     use crate::hide::marks::Is::{Nail, Quick};
-    let brute = crate::rig::human::brute::of(&r.kind).is_some();
     let bed = if brute { [0.115, 0.080, 0.045] } else { to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22) };
     trunk.push(tiled("none", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.004, 82), vec![bed.map(|x| x * 0.92), bed.map(|x| x * 1.06)])), rough: Some(Field::Num(0.27)), mask: Some(nail(Nail) * 0.92), ..Default::default() }));
     trunk.push(tiled("none", Layer { color: one(if brute { [0.20, 0.155, 0.095] } else { [0.70, 0.62, 0.50] }), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
@@ -424,3 +429,21 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
 
 /// More pixels where one looks: for the materials [`body`] paints.
 pub const DENSE: [(&str, f64); 5] = [("Head", 3.6), ("Eye", 5.), ("Hair", 1.2), ("Teeth", 0.8), ("Mouth", 0.5)];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_finger_wears_the_shorts() {
+        for (kind, height, weight) in [("human", 1.8, 0.5), ("child", 1.2, 0.5), ("human", 1.65, 0.9), ("ogre", 2.6, 0.75), ("troll", 3., 0.4), ("orc", 2.1, 0.6)] {
+            let r = HumanRecipe { height, weight, ..HumanRecipe::of(kind).unwrap() };
+            let bones = r.bones().unwrap();
+            let b = Bones(&bones);
+            let worn = Under::new(&b, weight, true);
+            for d in crate::rig::human::hand::digits(&r, &b) {
+                for p in d.at { assert!(worn.at(p) < 0., "{kind}: {p:?} is under its shorts") }
+            }
+        }
+    }
+}

@@ -204,6 +204,8 @@ struct Point {
     /// longest side of the flat of all others.
     nv: V3,
     wide: f32,
+    /// How far light wanders under it, in metres: 0 for what is only a surface.
+    soft: f32,
 }
 
 impl Point {
@@ -418,7 +420,7 @@ impl Scene {
             let most = 0.1 * len(sub(b, a)).max(len(sub(third, a))).max(len(sub(third, b)));
             add(at, mul(up, (most / len(up).max(1e-9)).min(1.)))
         };
-        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift, nv, wide: flat }
+        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift, nv, wide: flat, soft: read.soft }
     }
 
     /// A light aimed for, where it is at a moment.
@@ -610,7 +612,7 @@ impl Scene {
 
     /// The light that falls on a matte place, by one path from it: as bright as a white thing looks there.
     pub fn falls(&self, p: &Place, rules: &Rules, r: &mut Sampler) -> V3 {
-        let pt = Point { at: p.at, ng: p.n, ns: p.n, across: frame(p.n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p.lift, nv: p.n, wide: 0. };
+        let pt = Point { at: p.at, ng: p.n, ns: p.n, across: frame(p.n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p.lift, nv: p.n, wide: 0., soft: 0. };
         let odds = self.lights.odds(p.at, Some(p.n));
         let aimed = self.aimed(&pt, [0., 0., 1.], &odds, rules, r);
         let w = cosine(r.two());
@@ -673,7 +675,7 @@ impl Scene {
                     t.keep = std::array::from_fn(|k| t.keep[k] * (-m.absorb[k] * go).exp() * color[k]);
                     let up = [0., 0., 1.];
                     let p = add(o, mul(d, go));
-                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: up, wide: 0. };
+                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: up, wide: 0., soft: 0. };
                     if !t.told { t.told = true; out.color = t.keep; out.normal = up }
                     let odds = self.lights.odds(p, Some(up));
                     t.bounced += 1;
@@ -780,7 +782,7 @@ impl Scene {
                     return;
                 }
                 // To the rest it is a grey floor.
-                let mut pt = Point { at: p, ng: [0., 0., 1.], ns: [0., 0., 1.], across: [[1., 0., 0.], [0., 1., 0.]], s: Surface::matte([c.color; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: [0., 0., 1.], wide: 0. };
+                let mut pt = Point { at: p, ng: [0., 0., 1.], ns: [0., 0., 1.], across: [[1., 0., 0.], [0., 1., 0.]], s: Surface::matte([c.color; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: [0., 0., 1.], wide: 0., soft: 0. };
                 pt.s.alpha = 1.;
                 if let Some(l) = self.known(&pt, &t, r, places) {
                     out.light = add(out.light, mul(by(t.keep, l), c.color));
@@ -863,7 +865,7 @@ impl Scene {
             }
             let mat = &self.mats[p.mat as usize];
             // What falls on its matte part is known already, from others that came here: only its shine goes on.
-            if !t.eye && p.front && mat.soft <= 0. && mat.over <= 0. {
+            if !t.eye && p.front && p.soft <= 0. && mat.over <= 0. {
                 let (matte, rest) = p.s.halves(v[2]);
                 if most(matte) > 0. {
                     if let Some(l) = self.known(&p, &t, r, places) {
@@ -899,7 +901,7 @@ impl Scene {
                 }
             }
             // Under a soft surface light wanders before it comes out again: its matte part is lit where that is, and only its shine here.
-            let under = (mat.soft > 0. && p.s.glass <= 0.).then(|| p.s.halves(v[2])).filter(|(matte, _)| most(*matte) > 0.).map(|(matte, rest)| {
+            let under = (p.soft > 0. && p.s.glass <= 0.).then(|| p.s.halves(v[2])).filter(|(matte, _)| most(*matte) > 0.).map(|(matte, rest)| {
                 p.s.bare = true;
                 (matte, if rest > 0. { (most(matte) / (most(matte) + rest)).clamp(0.1, 0.9) } else { 1. })
             });
@@ -981,11 +983,11 @@ impl Scene {
     /// Sends a path on under a soft surface, from where it comes out again; false when it does not. `matte`: what
     /// its matte part gives back.
     fn under(&self, t: &mut Way, p: &Point, matte: V3, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
-        let Some((q, n, k)) = self.wander(p, p.s.color, self.mats[p.mat as usize].soft, r) else { return false };
+        let Some((q, n, k)) = self.wander(p, p.s.color, p.soft, r) else { return false };
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep = std::array::from_fn(|i| t.keep[i] * matte[i] / p.s.color[i].max(1e-4) * k[i]);
         t.past = false;
-        let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q, nv: n, wide: 0. };
+        let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q, nv: n, wide: 0., soft: 0. };
         let odds = self.lights.odds(q, Some(n));
         out.light = add(out.light, by(t.keep, self.aimed(&pt, [0., 0., 1.], &odds, rules, r)));
         let w = cosine(r.two());

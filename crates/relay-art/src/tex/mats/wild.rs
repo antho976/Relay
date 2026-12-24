@@ -16,6 +16,11 @@ fn furrows(f: Field, wide: f64) -> Field {
     f.curve(&[[0.5 - wide, 1.], [0.5 - wide * 0.45, 0.72], [0.5, 0.], [0.5 + wide * 0.45, 0.72], [0.5 + wide, 1.]])
 }
 
+/// Longer the way the piece goes that it is on, a bough or a club, not the way the room lies.
+fn along(f: Field) -> Field {
+    match f { Field::Noise(p) => Field::Noise(Pattern { boards: crate::tex::planks::WHOLE, ..p }), f => f }
+}
+
 fn bark(o: &Of, kind: &str) -> Vec<Layer> {
     let l = o.0;
     let moss = l.moss.unwrap_or(match kind { "oak" => 0.35, "pine" | "palm" => 0.05, _ => 0.12 });
@@ -38,9 +43,9 @@ fn bark(o: &Of, kind: &str) -> Vec<Layer> {
         "pine" => {
             let c = own("#7d5038");
             // Plates that flake off in sheets, a darker crack round each.
-            let plates = Field::Noise(Pattern { stretch: [2.4, 1., 1.], warp: 0.45, ..o.pattern(Kind::Cracks, 0.075, 611) });
+            let plates = along(Field::Noise(Pattern { stretch: [2.4, 1., 1.], warp: 0.45, ..o.pattern(Kind::Cracks, 0.075, 611) }));
             let ridge = plates.clone().step(0., 0.34);
-            let sheets = o.long(0.05, [2., 1., 1.], 0.55, 0.4, 612);
+            let sheets = along(o.long(0.05, [2., 1., 1.], 0.55, 0.4, 612));
             let steps = Field::Op { how: How::Add, of: [0.4, 0.5, 0.6].map(|x| sheets.clone().step(x, x + 0.025)).to_vec() };
             vec![
                 o.on("bark", Layer { color: Some(Paint::Ramp(sum(vec![(steps.clone() * 0.33, 0.7), (o.cloud(0.02, 0.72, 0.2, 613), 0.5), (o.cloud(0.4, 0.5, 0.3, 614), 0.4)]), vec![shade(c, 0.5, 0.15), shade(c, 0.8, 0.1), c, to(shade(c, 1.4, 0.), h("#a08c7a"), 0.35), h("#a39787")])), rough: Some(Field::Num(o.rough(0.88))), metal: Some(Field::Num(0.)), height: Some(ridge.clone() * 9e-3 + steps * 1.4e-3 + o.cloud(0.008, 0.7, 0., 615) * 9e-4), ..Default::default() }),
@@ -72,11 +77,11 @@ fn bark(o: &Of, kind: &str) -> Vec<Layer> {
         _ => {
             let c = own("#63523f");
             // Long plates side by side, flat on top and cracked themselves, a deep dark cleft round each.
-            let plates = |size: f64, long: f64, warp: f64, k: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], warp, ..o.pattern(Kind::Cracks, size, k) });
+            let plates = |size: f64, long: f64, warp: f64, k: u32| along(Field::Noise(Pattern { stretch: [long, 1., 1.], warp, ..o.pattern(Kind::Cracks, size, k) }));
             let big = plates(0.055, 7., 0.4, 631);
             let small = plates(0.025, 5., 0.52, 632);
-            let rough = o.long(0.016, [3.5, 1., 1.], 0.8, 0., 633);
-            let body = big.clone().step(0., 0.28) * (small.step(0., 0.16) * 0.30 + Field::Num(0.70)) * (o.long(0.05, [2.5, 1., 1.], 0.7, 0.5, 636) * 0.5 + Field::Num(0.75));
+            let rough = along(o.long(0.016, [3.5, 1., 1.], 0.8, 0., 633));
+            let body = big.clone().step(0., 0.28) * (small.step(0., 0.16) * 0.30 + Field::Num(0.70)) * (along(o.long(0.05, [2.5, 1., 1.], 0.7, 0.5, 636)) * 0.5 + Field::Num(0.75));
             let tone = body.clone() * 0.62 + rough.clone() * 0.55 + o.cloud(0.35, 0.6, 0., 635) * 0.30 + grain.clone() * 0.10 + Field::Num(-0.42);
             vec![
                 o.on("bark", Layer { color: Some(Paint::Ramp(tone, vec![shade(c, 0.12, 0.1), shade(c, 0.32, 0.05), shade(c, 0.78, 0.), shade(c, 1.2, 0.05), to(shade(c, 1.75, 0.3), h("#a29480"), 0.5)])), rough: Some(body.clone() * -0.10 + Field::Num(o.rough(0.95))), metal: Some(Field::Num(0.)), height: Some(body * 1.6e-2 + rough * 4e-3 + grain * 1.2e-3), ..Default::default() }),
