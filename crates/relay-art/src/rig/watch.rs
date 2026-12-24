@@ -190,7 +190,8 @@ pub fn events(f: &Figure, c: &Clip) -> Vec<Event> {
             let round = s.runs.first().is_some_and(|r| r.0 == 0) && s.runs.last().is_some_and(|r| r.1 + 1 >= n);
             for (a, _) in &s.runs {
                 if *a == 0 && (!c.looped || round) { continue }
-                let t = *a as f32 / c.fps;
+                // Down in its last pictures, it lands as the loop begins.
+                let t = if c.looped && round && a + 3 >= n { 0. } else { *a as f32 / c.fps };
                 if c.is_tossed(*a) || out.iter().any(|e| e.name == "footstep" && e.bone.as_ref() == Some(name) && (e.t - t).abs() < 0.2) { continue }
                 out.push(Event { name: "footstep".into(), t, long: None, bone: Some(name.clone()) });
             }

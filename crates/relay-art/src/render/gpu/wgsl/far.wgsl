@@ -186,14 +186,16 @@ fn far_down(@builtin(global_invocation_id) id: vec3u) {
         let t0 = far_deep(f32(z));
         let t1 = far_deep(f32(z) + 1.);
         let u = 0.15 + 0.7 * fract(f32(at.x) * 0.7548777 + f32(at.y) * 0.5698403 + f32(z) * 0.618034);
-        let on = (t0 + (t1 - t0) * u) * slant_;
         let go = (t1 - t0) * slant_;
-        let q = from_ + d * on;
         if rays > 0. {
+            // Light is looked for anywhere in a step, or shafts would have steps; what hangs there is taken in its middle, or it would be in dots.
+            let looks = from_ + d * ((t0 + (t1 - t0) * u) * slant_);
             // One look a place is rough: what was found before it counts too.
-            lit_ = lit_ * 0.45 + select(0., 0.55, way.z > 0. && all_free(q, way));
-            open_ = open_ * 0.75 + far_up(q, at, f32(z)) * 0.25;
+            lit_ = lit_ * 0.45 + select(0., 0.55, way.z > 0. && all_free(looks, way));
+            open_ = open_ * 0.75 + far_up(looks, at, f32(z)) * 0.25;
         }
+        let on = (t0 + t1) / 2. * slant_;
+        let q = from_ + d * on;
         let sky_ = 1. - rays * (1. - open_);
         let sun = 1. - rays * (1. - lit_);
         // Clean air is thinner higher up, as slowly as hills are high.

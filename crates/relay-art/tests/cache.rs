@@ -70,13 +70,15 @@ fn the_disk_folder_is_kept_under_its_cap() {
 }
 
 #[test]
-fn a_build_writes_nothing_to_disk() {
+fn a_build_leaves_nothing_on_disk_but_what_is_read_back() {
     let dir = std::env::temp_dir().join(format!("relay-art-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let e = Engine::new(relay_art::cache::Cache::new(1 << 28, Some(dir.clone())));
     let (_, out, _) = e.build("home.star", HOME, &["SM_Knob".into()]).unwrap();
     assert_eq!(out.len(), 1);
-    assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0, "finished files are kept in memory only");
+    // What took long is kept to be read again (`shelf.rs`), and on a busy machine anything may take long; a finished file never is.
+    let left: Vec<String> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+    assert!(left.iter().all(|f| ["grown", "whole", "tiles", "cloth"].contains(&f.as_str())), "finished files are kept in memory only: {left:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

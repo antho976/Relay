@@ -197,7 +197,7 @@ f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears
   Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait of walk() works
   on it, and idle look strike("bite", "pounce", "claw") hurt fall gesture("roar", "howl", "sit", "lie", "sniff", "shake_off"); wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Whisker Fur (long coat) Hair
   (mane, tail); tex.body(f) paints them all, and once painted its coat grows as strands coloured
-  as the paint, strips of them in a game where it is long, in the skin's own picture where it is short: f.groom("fur", length=, thick=, tris=) says how; f.groom("mane") the mane and tail alone. hair="solid" keeps locks of mesh. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
+  as the paint, strips along them in a game where it is long (at most 50000 triangles, tris= says fewer), in the skin's own picture where it is short: f.groom("fur", length=, thick=, tris=) says how; f.groom("mane") the mane and tail alone. hair="solid" keeps locks of mesh. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
 f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
 f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
   count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
@@ -372,7 +372,9 @@ c.face("blink", [(0, 0), (.1, 1), (.2, 0)])
 Blows, idles, jumps, falls, gestures, faces, hands that take things, polish (overlap, arcs, hit-stop) are one line each: art_spec("acting"). Stairs, ladders, ledges, swimming, flying: art_spec("moving").
 c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crouch=0, legs={foot: when}, travel=False)
   walk or run on two or four legs at metres a second: the rest suits the body. Feet are planned first and never slide.
-  A man's walk has lift=.05 (metres a foot rises) bob=.02 sway=.025 (metres), twist=5 swing=20 lean=2 (degrees); a run .2 .045 .012, 8 38 9.
+  A person's hips drop and turn, the chest goes against them, hands hang half open; from a jog up it leans from the ankles, elbows bent square,
+  fists loose, and flies: more of it all the faster. Nothing has to be said. lift= bob= sway= (metres), twist= swing= lean= (degrees) say otherwise.
+  style="old": how it carries itself, and the same word in idle() and every act (art_spec("acting"), Styles). Two of them mix: .blend("Walk", "Drunk", .5)
   On the spot for a game that moves the body at that speed; travel=True goes over the ground.
   turn=60: round a curve, degrees to its left in the whole clip, leaning into it; the game turns it by turn_rate too.
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
@@ -385,8 +387,8 @@ c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
   (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
-  "lie" (back=True: on its back), "stand". The weight goes over what carries it first, hands help (hands=False: they hang), a giant
-  takes its time. seconds=, hold= (how long it then stays, breathing), knee="r" (down first, up last), start="Idle". After a walk
+  "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand".
+  The weight goes over what carries it first, hands help (hands=False: they hang), a giant takes its time. seconds=, hold= (how long it then stays, breathing), knee="r" (down first, up last), start="Idle". After a walk
   that stops it goes on from there: w.walk(1.2, path=[(0, -2)], start=True, stop=True); w.go("kneel")
 c.scene({"altar": solid.box(...), "bench": "art/bench.glb"}, floor=0)     what stands round it in this clip, where it stands in the
   figure's space: reached over, touched, never passed through, seen in art_film, left out of files. Say it first
@@ -641,6 +643,7 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   skirt dress coat and long hems from the hips down; cape tabard veil hang from their top; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
+  A stiff thing that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:
   how near where a limb would show), and clothes that a deep pose still comes through get shapes of their own, fold_01 ..,
   morph targets that the clip plays by itself: leave them to it.

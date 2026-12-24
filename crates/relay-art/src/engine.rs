@@ -705,7 +705,8 @@ impl Engine {
         }
         let t = lain.as_ref().unwrap_or(t);
         let mut f = of(&figure);
-        crate::rig::close(&figure, &mut f.mesh);
+        let coat = r.beast.as_ref().filter(|b| b.strands && b.furred()).and_then(|b| crate::rig::beast::coat::Hide::new(b).ok());
+        crate::rig::close(&figure, &mut f.mesh, coat.as_ref());
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
         f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
         let was = std::mem::take(&mut figure.look.materials);

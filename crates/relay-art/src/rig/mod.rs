@@ -13,6 +13,7 @@ pub mod crease;
 pub mod dress;
 pub mod fbx;
 pub mod feet;
+mod elbow;
 pub mod film;
 pub mod fit;
 pub mod face;
@@ -32,7 +33,10 @@ pub mod helpers;
 pub mod holds;
 pub mod beast;
 pub mod human;
+pub mod loose;
+pub mod lap;
 pub mod make;
+pub mod manner;
 pub mod mend;
 pub mod math;
 pub mod moved;
@@ -55,6 +59,7 @@ pub mod fitted;
 pub mod glove;
 pub mod shoe;
 pub mod skeleton;
+pub mod stride;
 pub mod turning;
 pub mod swing;
 pub mod watch;
@@ -268,8 +273,9 @@ pub struct Figure {
     pub girth: Option<std::sync::Arc<girth::Girth>>,
 }
 
-/// Marks a body's hands and feet on its mesh as what is looked at closest: more of the pictures goes to them.
-pub fn close(f: &Figure, m: &mut Mesh) {
+/// Marks a body's hands and feet on its mesh as what is looked at closest: more of the pictures goes to them, and less to
+/// what a beast's long hair hides.
+pub fn close(f: &Figure, m: &mut Mesh, coat: Option<&beast::coat::Hide>) {
     let near: Vec<bool> = f.joints.iter().map(|j| {
         let n = moved::plain(&j.name);
         ["hand", "foot", "ball"].iter().chain(&hand::DIGITS).any(|w| n.strip_prefix(w).is_some_and(|r| r.starts_with('_')))
@@ -277,7 +283,13 @@ pub fn close(f: &Figure, m: &mut Mesh) {
     if !near.contains(&true) || f.skin.len() != m.vertices() { return }
     let part = m.u32s("part").unwrap_or_default();
     let held: Vec<bool> = f.skin.iter().map(|w| w.iter().map(|(j, w)| if near[*j as usize] { *w } else { 0. }).sum::<f32>() > 0.5).collect();
-    let on = (0..m.faces()).map(|t| u32::from(part.get(t).is_none_or(|p| *p == 0) && m.face_verts(t).iter().all(|v| held[*v as usize]))).collect();
+    let on = (0..m.faces()).map(|t| {
+        let v = m.face_verts(t);
+        if part.get(t).is_some_and(|p| *p != 0) { return 0 }
+        if v.iter().all(|v| held[*v as usize]) { return 1 }
+        let Some(h) = coat else { return 0 };
+        if v.iter().all(|v| h.long(m.positions[*v as usize]) > 0.045 * h.size) { 2 } else { u32::from(v.iter().all(|v| m.positions[*v as usize][2] < 0.52 * h.size)) * 3 }
+    }).collect();
     m.set_layer(crate::tex::uv::CLOSE, relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(on)));
 }
 

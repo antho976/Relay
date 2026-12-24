@@ -259,7 +259,8 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     };
     // Below the neck nothing of the face moves.
     let on_head: Vec<V3> = skin.at.iter().map(|p| if c.at_neck(*p) > -0.02 { *p } else { [0., 1e3, 0.] }).collect();
-    let skin_moves = moves(&on_head, &|v| marks.lid[of(v)], &|v| goes[v], true);
+    let mut skin_moves = moves(&on_head, &|v| marks.lid[of(v)], &|v| goes[v], true);
+    skin_moves.iter_mut().filter(|m| m.0 == "jaw_open").for_each(|m| crate::rig::human::unfold::unfold(&skin.at, &skin.tris, |t| mats[t] != "Mouth", &mut m.1));
     let mirrored = |v: usize, p: V3| if v >= n { [-p[0], p[1], p[2]] } else { p };
     let up: Vec<V3> = (0..skin.at.len()).map(|v| { let k = of(v); if marks.lip[k] != 0 || marks.inside[k].is_some() || marks.lid[k].is_some() { [0.; 3] } else { mirrored(v, up[k]) } }).collect();
     let mut out = Human { parts: vec![Group { at: skin.at, tris: skin.tris, mats, hang, moves: skin_moves, up, still: Vec::new() }], names: names.clone() };
