@@ -242,7 +242,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
             back(s, &of, t);
         }
         "stone" => {
-            for r in &of { s.board("Mortar", [r[0], 0.026, r[2]], [r[1], t - 0.02, r[3]]) }
+            for r in &of { let past = |x: f64, e: f64| if x < 1e-6 || (x - l).abs() < 1e-6 { x + e } else { x }; s.board("Mortar", [past(r[0], -0.03), 0.026, r[2]], [past(r[1], 0.03), t - 0.02, r[3]]) }
             stones(s, l, &of, h, 0., 0.10, true);
             // The sides of its hole are stones too, laid through.
             if let Some([a, b, z0, z1]) = o {
@@ -403,7 +403,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
     let c = s.cut;
     match made {
         "flagstone" => {
-            s.board("Mortar", [0., 0., -t], [w, d, -0.012]);
+            s.board("Mortar", [-0.06, -0.06, -t], [w + 0.06, d + 0.06, -0.012 - 0.0004 * f64::from(sd % 5)]);
             let n = (d / 0.42).round().max(1.) as usize;
             for i in 0..n {
                 let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64);
@@ -423,7 +423,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
         "tile" => s.board("Tile", [0., 0., -t], [w, d, 0.]),
         "concrete" => s.sheet_flat("Concrete", w, d, 0.25, &|x, y| n2(x, y, 0.7, 3 + sd) * 0.003),
         "deck" => {
-            s.board("Dark", [0., 0., -t], [w, d, -0.030]);
+            s.board("Dark", [-0.05, -0.05, -t], [w + 0.05, d + 0.05, -0.030 - 0.0004 * f64::from(sd % 5)]);
             // Plates a metre square, one in some of them a grille.
             for i in 0..w.round() as usize { for j in 0..d.round() as usize {
                 let (x, y) = (i as f64, j as f64);
@@ -447,7 +447,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
             let new = p.style == "modern";
             let wide = if new { 0.16 } else if p.style == "medieval" { 0.22 } else { 0.14 };
             let n = (d / wide).round().max(1.) as usize;
-            s.board("Dark", [0., 0., -t], [w, d, -0.030]);
+            s.board("Dark", [-0.05, -0.05, -t], [w + 0.05, d + 0.05, -0.030 - 0.0004 * f64::from(sd % 5)]);
             let past_of = |i: usize| [0., 0.62, 0.30, 0.86][i % 4] * if w > 1.2 { 1. } else { 0.3 };
             for i in 0..n {
                 let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64);
@@ -496,7 +496,7 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
             s.board("Dark", [0., 0., 0.03], [w, d, t]);
         }
         "stone" => {
-            s.board("Mortar", [0., 0., 0.024], [w, d, t]);
+            s.board("Mortar", [-0.06, -0.06, 0.024 + 0.0004 * f64::from(sd % 5)], [w + 0.06, d + 0.06, t]);
             let c = s.cut;
             let n = (d / 0.5).round().max(1.) as usize;
             for i in 0..n { let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64); let mut x = 0.; while x < w - 1e-6 { let mut e = x + s.w.d.from(0.6, 1.1); if w - e < 0.35 { e = w } let q = s.w.d.from(-0.01, 0.012); s.block("Rock", [x + 0.004, a + 0.004, q], [e - 0.004, b - 0.004, 0.06], &c); x = e } }

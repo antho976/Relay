@@ -497,7 +497,8 @@ pub fn rooms(builder: &mut GlobalsBuilder) {
         let name = if name.starts_with("SM_") { name } else { format!("SM_{name}") };
         let v = b.get("piece").expect("required");
         let p = v.downcast_ref::<PieceValue>().ok_or_else(|| anyhow::anyhow!("{} is made by room.chair(), room.table() and the like, not {v}", b.what("piece")))?;
-        let size = b.uint("size", 2048, 1)?;
+        // What is longer than a man is tall is painted on a larger picture.
+        let size = b.uint("size", if p.piece.what == "kitchen" && p.piece.size[0] > 1.9 { 4096 } else { 2048 }, 1)?;
         if ![256, 512, 1024, 2048, 4096].contains(&size) { anyhow::bail!("{} is the side of its pictures, 256, 512, 1024, 2048 or 4096, not {size}", b.what("size")) }
         let f = Finish { size, lods: b.bool("lods", true)?, movers: b.bool("parts", true)?, collide: Collide::Convex(within(&b, "hulls", 8., 1., 32.)? as u8) };
         let at = match b.get("at") { Some(v) if v.is_none() => Vec::new(), Some(v) => places(v, eval.heap())?, None => vec![[0.; 4]] };

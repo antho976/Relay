@@ -53,7 +53,10 @@ fn staves(s: &mut Shop, r: f64, mid: f64, h: f64, n: usize, t: f64) {
     }
 }
 
-fn band(s: &mut Shop, r0: f64, r1: f64, z: f64, w: f64) {
+fn band(s: &mut Shop, r0: f64, r1: f64, z: f64, w: f64, n: usize) {
+    // Round the corners of the staves.
+    let over = 1. / (std::f64::consts::PI / n as f64).cos();
+    let (r0, r1) = (r0 * over, r1 * over);
     let seg = s.seg(40);
     let line = |r: f64, z: f64| -> Vec<D3> { disc(r, seg).into_iter().map(|p| [p[0], p[1], z]).collect() };
     s.tube_of("Iron", &[line(r0 + 0.0025, z), line(r1 + 0.0025, z + w), line(r1 - 0.004, z + w), line(r0 - 0.004, z)]);
@@ -167,13 +170,13 @@ pub fn things(s: &mut Shop, p: &Piece) {
             let r = w / 2.;
             if p.kind == "barrel" {
                 staves(s, r * 0.82, r, h, 18, 0.022);
-                for (z, wide) in [(0.03, 0.034), (0.19, 0.030), (0.77, 0.030), (0.93, 0.034)] { let f = |u: f64| r * 0.82 + r * 0.18 * (1. - (2. * u - 1.).powi(2)); let z0 = h * z; band(s, f(z), f(z + wide / h), z0.min(h - wide - 0.004), wide) }
+                for (z, wide) in [(0.03, 0.034), (0.19, 0.030), (0.77, 0.030), (0.93, 0.034)] { let f = |u: f64| r * 0.82 + r * 0.18 * (1. - (2. * u - 1.).powi(2)); let z0 = h * z; band(s, f(z), f(z + wide / h), z0.min(h - wide - 0.004), wide, 18) }
                 for z in [0.030, h - 0.048] { let q = r * 0.82 - 0.010; for k in 0..5 { let (a, b) = (-q + 2. * q * k as f64 / 5. + 0.001, -q + 2. * q * (k + 1) as f64 / 5. - 0.001); let cut = |x: f64| (q * q - x * x).max(0.).sqrt(); let mut o: Vec<[f64; 2]> = (0..=5).map(|i| { let x = a + (b - a) * i as f64 / 5.; [x, -cut(x).max(0.004)] }).collect(); o.extend((0..=5).rev().map(|i| { let x = a + (b - a) * i as f64 / 5.; [x, cut(x).max(0.004)] })); s.plate("Wood", &o, z, z + 0.018, 0.002, 0.) } }
                 s.on(turned([0., -r + 0.004, h * 0.5], [90., 0., 0.]), |s| s.turned("Trim", &[[0.022, 0.], [0.020, 0.012], [0., 0.013]], 16));
             } else {
                 staves(s, r, r * 0.80, h * 0.92, 14, 0.015);
                 let f = |u: f64| r * (0.80 + 0.20 * u);
-                for z in [0.10, 0.74] { band(s, f(z), f(z + 0.09), h * 0.92 * z, h * 0.083) }
+                for z in [0.10, 0.74] { band(s, f(z), f(z + 0.09), h * 0.92 * z, h * 0.083, 14) }
                 s.plate("Wood", &disc(r * 0.79, 24), 0.018, 0.034, 0.001, 0.);
                 s.plate("Water", &disc(r * 0.90, 28), h * 0.50, h * 0.502, 0., 0.);
                 for e in [-1., 1.] { s.board("Iron", [e * (r - 0.001) - 0.003, -0.014, h * 0.70], [e * (r - 0.001) + 0.003, 0.014, h * 0.965]) }
@@ -255,7 +258,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
             { let line = |r: f64, z: f64| -> Vec<D3> { disc(r, 44).into_iter().map(|q| [q[0], q[1], z]).collect() }; let (a, b) = (z0 + 0.044, z1 - 0.044); s.tube_of("Glass", &[line(g, a), line(g, b), line(g - 0.012, b), line(g - 0.012, a)]) }
             s.on(at([0., 0., z0]), |s| s.turned("Liquid", &[[g - 0.014, 0.047], [g - 0.014, (z1 - z0) * 0.88], [0., (z1 - z0) * 0.88]], 44));
             // What is in it: a crystal grown on a stem, and what bubbles up.
-            for k in 0..7 { let a = k as f64 * 2.399; let l = if k == 0 { 0.62 } else { s.w.d.from(0.22, 0.44) }; let lean = if k == 0 { 0.04 } else { 0.42 }; let t = if k == 0 { 0.10 } else { s.w.d.from(0.040, 0.062) }; let b = [a.cos() * 0.04, a.sin() * 0.04, z0 + 0.05]; let e = [b[0] + l * lean * a.cos(), b[1] + l * lean * a.sin(), b[2] + l]; let m = |u: f64| -> D3 { std::array::from_fn(|q| b[q] + (e[q] - b[q]) * u) }; s.taper("Glow", &[b, m(0.4), m(0.78), e], &|u| t * if u < 0.78 { 0.72 + 0.36 * u } else { (1. - (u - 0.78) / 0.22).max(0.03) }, 6) }
+            for k in 0..7 { let a = k as f64 * 2.399; let l = if k == 0 { 0.62 } else { s.w.d.from(0.22, 0.44) }; let lean = if k == 0 { 0.04 } else { 0.42 }; let t = if k == 0 { 0.10 } else { s.w.d.from(0.040, 0.062) }; let b = [a.cos() * 0.04, a.sin() * 0.04, z0 + 0.05]; let e = [b[0] + l * lean * a.cos(), b[1] + l * lean * a.sin(), b[2] + l]; let m = |u: f64| -> D3 { std::array::from_fn(|q| b[q] + (e[q] - b[q]) * u) }; s.taper("Crystal", &[b, m(0.4), m(0.78), e], &|u| t * if u < 0.78 { 0.72 + 0.36 * u } else { (1. - (u - 0.78) / 0.22).max(0.03) }, 6) }
             for _ in 0..26 { let (a, q) = (s.w.d.from(0., TAU), g * 0.86 * s.w.d.next().sqrt()); let z = s.w.d.from(z0 + 0.10, z0 + (z1 - z0) * 0.86); let r = s.w.d.from(0.003, 0.010); s.on(at([q * a.cos(), q * a.sin(), z]), |s| s.turned("Bubble", &[[0., -r], [r * 0.7, -r * 0.7], [r, 0.], [r * 0.7, r * 0.7], [0., r]], 10)) }
             s.plate("Lacquer", &o(r), z1, z1 + 0.05, 0.010, 0.010);
             s.plate("Panel", &o(r * 0.93), z1 + 0.05, h - 0.05, 0.004, 0.004);

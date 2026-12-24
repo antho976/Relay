@@ -197,7 +197,7 @@ fn cooker(s: &mut Shop, p: &Piece, k: usize, w: f64, top: f64) {
     let m = Mover { name: format!("Oven{}", k + 1), at: [0., f + 0.02, 0.165], axis: [1., 0., 0.], slides: false, most: 88. };
     s.moves(m, |s| {
         let (z0, z1) = (0.165, top - 0.125);
-        s.on(turned([0., f + 0.022, (z0 + z1) / 2.], [90., 0., 0.]), |s| { let o = if sci { cut8(w - 0.008, z1 - z0, 0.025) } else { rr(w - 0.008, z1 - z0, 0.004, 2) }; s.plate(body, &o, -0.010, 0.022, 0.003, 0.001); let o = if sci { cut8(w - 0.11, z1 - z0 - 0.17, 0.02) } else { rr(w - 0.10, z1 - z0 - 0.17, 0.012, 4) }; s.on(at([0., -0.022, 0.]), |s| s.plate("Screen", &o, 0.020, 0.0232, 0.001, 0.)) });
+        s.on(turned([0., f + 0.022, (z0 + z1) / 2.], [90., 0., 0.]), |s| { let o = if sci { cut8(w - 0.008, z1 - z0, 0.025) } else { rr(w - 0.008, z1 - z0, 0.004, 2) }; s.plate(body, &o, -0.010, 0.022, 0.003, 0.001); let o = if sci { cut8(w - 0.11, z1 - z0 - 0.17, 0.02) } else { rr(w - 0.10, z1 - z0 - 0.17, 0.012, 4) }; s.on(at([0., -0.022, 0.]), |s| s.plate("Gloss", &o, 0.020, 0.0232, 0.001, 0.)) });
         let z = z1 - 0.052;
         s.bar(if sci { "Dark" } else { "Steel" }, &[[-0.225, f - 0.042, z], [0., f - 0.042, z], [0.225, f - 0.042, z]], 0.0095, 18);
         for sx in [-1., 1.] { s.on(turned([sx * 0.19, f, z], [90., 0., 0.]), |s| s.turned("Steel", &[[0.012, 0.], [0.008, 0.004], [0.0075, 0.042]], 16)) }
@@ -263,7 +263,14 @@ fn hearth(s: &mut Shop, w: f64) {
     for (a, b, r) in [([-w * 0.27, 0.05, z + 0.115], [w * 0.26, 0.02, z + 0.125], 0.044), ([-w * 0.25, -0.055, z + 0.112], [w * 0.28, -0.05, z + 0.108], 0.037), ([-w * 0.20, -0.02, z + 0.185], [w * 0.22, 0.03, z + 0.195], 0.038)] { let d = s.w.d.from(0., 3.); s.taper("Charred", &(0..=14).map(|i| { let t = i as f64 / 14.; std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. }) }).collect::<Vec<D3>>(), &|t| r * (1. + 0.10 * (t * 11. + d).sin()), 14) }
     for _ in 0..46 { let (u, v) = (s.w.d.from(-0.24, 0.24) * w / 1.2, s.w.d.from(-0.12, 0.14)); let r = s.w.d.from(0.010, 0.026); let up = z + r * 0.5 + 0.03 * (1. - (u.abs() / (0.24 * w / 1.2)).powi(2)) * s.w.d.next(); let hot = s.w.d.next() < 0.55; s.block(if hot { "Ember" } else { "Charred" }, [u - r, v - r * 0.8, up - r * 0.6], [u + r, v + r * 0.8, up + r * 0.6], &Cut { bevel: r * 0.35, rough: r * 0.3, bulge: 0., grain: 0, knock: 0.4 }) }
     s.shines([0., -0.02, z + 0.24], 220., true);
-    for (a, b, k) in [(-0.12, 0.02, 0.95), (0.05, -0.02, 1.2), (0.16, 0.03, 0.8), (-0.02, 0.06, 1.0), (-0.20, -0.02, 0.6)] { let lean = [s.w.d.from(-7., 7.), s.w.d.from(-9., 9.), 0.]; s.on(turned([a * w / 1.2, b, z + 0.15], lean), |s| s.turned("Flame", &[[0.020 * k, 0.], [0.046 * k, 0.03 * k], [0.054 * k, 0.07 * k], [0.044 * k, 0.12 * k], [0.026 * k, 0.17 * k], [0.010 * k, 0.215 * k], [0., 0.25 * k]], 14)) }
+    // Tongues of fire that wander as they rise, tall in the middle.
+    for k in 0..11 {
+        let u = (k as f64 / 10. - 0.5) * 2.;
+        let (h, r) = (s.w.d.from(0.20, 0.34) * (1. - 0.55 * u * u), s.w.d.from(0.026, 0.042) * (1. - 0.3 * u.abs()));
+        let (bx, by, q) = (u * 0.21 * w / 1.2, s.w.d.from(-0.045, 0.055), s.w.d.from(0., TAU));
+        let line: Vec<D3> = (0..=9).map(|i| { let t = i as f64 / 9.; let sway = 0.034 * t * (t * 4.2 + q).sin(); [bx * (1. - 0.35 * t) + sway, by + 0.6 * sway * (q * 3.).cos(), z + 0.10 + h * t] }).collect();
+        s.taper("Fire", &line, &move |t| r * ((0.45 + 2.3 * t) * (1. - t).powf(0.85) * 1.15).clamp(0.02, 1.15), 12);
+    }
     // A crane with a pot on its hook.
     let u = -x + 0.16;
     s.bar("Iron", &[[u, 0.20, z + 0.02], [u, 0.20, 1.1], [u, 0.20, 1.36]], 0.012, 12);

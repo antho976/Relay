@@ -27,13 +27,16 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
     let of = |s: Stuff| Some(Stuff { name: name.into(), ..s });
     let sci = l.style == "scifi";
     match name {
-        "Glass" => of(Stuff { color: Some([0.90, 0.97, 0.94]), rough: Some(0.02), glass: 1., ior: Some(1.5), depth: Some(0.), ..Default::default() }),
+        "Glass" => of(Stuff { color: Some([0.965, 0.985, 0.975]), rough: Some(0.02), glass: 1., ior: Some(1.5), depth: Some(0.), ..Default::default() }),
         "Liquid" => { let c = l.glow.unwrap_or([0.16, 0.85, 0.55]); of(Stuff { color: Some(c.map(|v| 0.25 + 0.75 * v)), rough: Some(0.02), glass: 1., ior: Some(1.33), depth: Some(if l.kind == "tank" { 0.9 } else { 0.05 }), ..Default::default() }) }
+        "Straw" => of(Stuff { color: Some([0.40, 0.29, 0.12]), rough: Some(0.8), metal: Some(0.), ..Default::default() }),
+        "Crystal" => { let c = l.glow.unwrap_or([0.16, 0.85, 0.72]); of(Stuff { color: Some(c.map(|v| 0.10 + 0.75 * v)), rough: Some(0.12), soft: 0.05, coat: 0.6, coat_rough: Some(0.05), glow: Some(c), power: Some(1.3), ..Default::default() }) }
         "Bubble" => of(Stuff { color: Some([1.; 3]), rough: Some(0.), glass: 1., ior: Some(1.02), ..Default::default() }),
         "Bottle" => of(Stuff { color: Some([[0.30, 0.42, 0.18], [0.42, 0.25, 0.10], [0.24, 0.36, 0.30]][l.seed as usize % 3]), rough: Some(0.05), glass: 1., ior: Some(1.5), depth: Some(0.012), ..Default::default() }),
         "Water" => of(Stuff { color: Some([0.30, 0.34, 0.30]), rough: Some(0.03), metal: Some(0.), ..Default::default() }),
         "Wax" => of(Stuff { color: Some([0.72, 0.62, 0.44]), ..Stuff::like("wax")? }),
         "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(22.), ..Default::default() }),
+        "Fire" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.36, 0.07]), power: Some(7.), ..Default::default() }),
         "Bulb" => of(Stuff { color: Some([1.; 3]), rough: Some(0.4), glow: Some([1., 0.72, 0.42]), power: Some(26.), ..Default::default() }),
         "Ember" => of(Stuff { power: Some(4.5), ..Stuff::like("ember")? }),
         "Frosted" => of(Stuff { color: Some([0.86, 0.88, 0.82]), rough: Some(0.38), glass: 1., ior: Some(1.45), depth: Some(0.), ..Default::default() }),
@@ -81,8 +84,10 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
         "Enamel" => made("paint", &Look { color: Some(h("#d8d2c2")), under: "iron".into(), rough: Some(0.22), rust: Some(0.4), ..look(0.34, 0.35, 0.30) }),
         "Dark" => made("plastic", &Look { color: Some(h("#1b1d20")), rough: Some(0.48), ..look(0.22, 0.20, 0.05) }),
+        "Gloss" => made("plastic", &Look { color: Some(h("#0d0e10")), rough: Some(0.07), ..look(0., 0.05, 0.) }),
         "Rubber" => made("rubber", &look(0.3, 0.3, 0.1)),
         "Iron" => made("iron", &Look { color: Some(h(if style == "medieval" { "#3a3633" } else { "#45423f" })), rust: Some(if style == "worn" { 0.42 } else { 0.10 }), ..look(0.45, 0.45, 0.3) }),
+        "Steel" if style == "modern" || style == "scifi" => Some(brushed(h("#a9abad"), 0.30)),
         "Steel" => made("steel", &Look { rough: Some(if style == "worn" { 0.42 } else { 0.30 }), rust: Some(if style == "worn" { 0.25 } else { 0. }), ..look(0.15, 0.15, 0.05) }),
         "Brass" => made("brass", &Look { rust: Some(if style == "modern" { 0. } else { 0.18 }), rough: Some(if style == "modern" { 0.26 } else { 0.36 }), ..look(0.3, if style == "modern" { 0.05 } else { 0.4 }, if style == "modern" { 0. } else { 0.4 }) }),
         "Pewter" => made("steel", &Look { color: Some(h("#8e8f8c")), rough: Some(0.40), ..look(0.4, 0.4, 0.4) }),
@@ -99,12 +104,12 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Sacking" => made("cloth", &Look { color: Some(h("#8a7248")), scale: 2.2, ..look(0.3, 0.45, 0.4) }),
         "Ticking" => made("cloth", &Look { color: Some(h("#b7ab93")), ..look(0.1, 0.35, 0.4) }).map(|mut m| {
             // Its stripes run to the head.
-            let w = |p: f64, lo: f64| Field::Wave { of: Box::new(Field::Axis(0)), period: p }.step(lo, lo + 0.04);
-            m.layers.push(Layer { color: one(h("#3d4552")), mask: Some((w(0.036, 0.93)).max(w(0.072, 0.985)) * cloud(0.02, 0.6, 5).step(0.2, 0.5) * 0.85), ..Default::default() });
+            let w = |p: f64, off: f64, lo: f64| Field::Wave { of: Box::new(Field::Axis(0) + Field::Num(off)), period: p }.step(lo, lo + 0.02);
+            m.layers.push(Layer { color: one(h("#46505f")), mask: Some(w(0.060, 0., 0.90).max(w(0.060, 0.013, 0.988)).max(w(0.060, -0.013, 0.988)) * 0.82), ..Default::default() });
             m
         }),
         "Blanket" => {
-            let c = match style { "medieval" => "#4a3a26", "modern" => "#7d8578", "worn" => "#5a5f6b", _ => "#b8bcc0" };
+            let c = match style { "medieval" => "#4a3a26", "modern" => "#9a5f3c", "worn" => "#5a5f6b", _ => "#b8bcc0" };
             let mut m = made("cloth", &Look { color: weave(c), weave: if style == "modern" { "knit" } else { "twill" }.into(), scale: if style == "medieval" { 1.6 } else { 1. }, ..look(0.1, 0.2, 0.2) })?;
             if style == "worn" || style == "medieval" {
                 // Bands woven in near its ends.
@@ -118,10 +123,10 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Shade" => made("cloth", &Look { color: Some(l.cloth.unwrap_or_else(|| h(if style == "worn" { "#a8916a" } else { "#cbbfa6" }))), ..look(0.05, if style == "worn" { 0.5 } else { 0.03 }, if style == "worn" { 0.6 } else { 0. }) }),
         "Foam" => made("rubber", &Look { color: Some(h("#a5864c")), rough: Some(0.95), ..look(0.5, 0.6, 0.6) }),
         "Stone" => made(if style == "scifi" { "slate" } else { "marble" }, &Look { color: Some(h("#cfcac0")), rough: Some(0.22), ..look(0.05, 0.03, 0.) }),
-        "Rock" => made("limestone", &Look { color: Some(l.color.unwrap_or_else(|| h("#7d7260"))), moss: Some(0.), ..look(0.45, 0.5, 0.4) }).map(toned),
+        "Rock" => made("limestone", &Look { color: Some(l.color.unwrap_or_else(|| h("#7d7260"))), moss: Some(0.), ..look(0.45, 0.5, 0.4) }).map(toned).map(|m| if l.kind == "wall" { damp(m, a, l.seed) } else { m }),
         "Mortar" => made("plaster", &Look { color: Some(h("#6f6554")), ..look(0.3, 0.7, 0.5) }),
         "Plaster" => match style {
-            "medieval" => made("plaster", &Look { color: Some(l.color.unwrap_or_else(|| h("#b8a888"))), ..look(0.3, 0.5, 0.45) }),
+            "medieval" => made("plaster", &Look { color: Some(l.color.unwrap_or_else(|| h("#b8a888"))), ..look(0.25, 0.22, 0.30) }),
             "worn" => {
                 let mut m = made("plaster", &Look { color: Some(l.color.unwrap_or_else(|| h("#a9a58c"))), rough: Some(0.80), ..look(0.35, 0.45, 0.35) })?;
                 if l.kind == "wall" {
@@ -136,7 +141,16 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
                 m.layers.push(Layer { color: one([0.52, 0.42, 0.28]), mask: Some(Field::Noise(Pattern { stretch: [1., 1., 9.], rough: 0.6, ..pat(Kind::Fbm, 0.16, 65 + l.seed) }).step(0.52, 0.80) * cloud(0.8, 0.5, 66 + l.seed).step(0.45, 0.65) * (0.5 * a + 0.1)), multiply: true, ..Default::default() });
                 Some(m)
             }
-            _ => made("plaster", &Look { color: Some(l.color.unwrap_or_else(|| h("#c4bfb4"))), rough: Some(0.86), ..look(0.02, 0.02, 0.) }),
+            // Rolled on in two coats: next to nothing to see but the nap of the roller.
+            _ => {
+                let c = l.color.unwrap_or_else(|| h("#c4bfb4"));
+                let tone = cloud(1.3, 0.5, 71 + l.seed);
+                let nap = cloud(0.004, 0.6, 72);
+                Some(Mat { layers: vec![
+                    Layer { color: Some(Paint::Ramp(tone, vec![c.map(|v| v * 0.94), c, c.map(|v| (v * 1.04).min(1.))])), rough: Some(nap.clone() * 0.10 + Field::Num(0.72)), metal: Some(Field::Num(0.)), height: Some(nap * 0.00022), ..Default::default() },
+                    Layer { color: one([0.80, 0.78, 0.75]), mask: Some(Field::Cavity(0.05).step(0.35, 1.) * 0.35), multiply: true, ..Default::default() },
+                ] })
+            }
         },
         "Flag" => made("slate", &Look { color: Some(h("#6a6358")), rough: Some(0.62), moss: Some(0.), ..look(0.5, 0.55, 0.4) }).map(toned),
         "Brick" => made("clay", &Look { color: Some(h("#7d4632")), rough: Some(0.88), ..look(0.35, 0.45, 0.4) }).map(toned),
@@ -158,7 +172,6 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Charred" => made("wood", &Look { kind: kind("oak"), color: Some(h("#1d1613")), rough: Some(0.9), ..look(0.3, 0.4, 0.6) }).map(|mut m| { m.layers.push(Layer { color: one(h("#6e6862")), rough: Some(Field::Num(0.97)), mask: Some(cloud(0.03, 0.7, 4).step(0.55, 0.75) * Field::Facing([0., 0., 1.]).step(-0.2, 0.8) * 0.8), ..Default::default() }); m }),
         "Ash" => made("earth", &Look { color: Some(h("#77716a")), ..look(0., 0.1, 0.) }),
         "Broth" => made("ceramic", &Look { color: Some(h("#5a3a1a")), rough: Some(0.12), ..look(0., 0., 0.) }),
-        "Straw" => made("rope", &Look { color: Some(h("#a98b4e")), ..look(0., 0.1, 0.) }),
         "Wick" => made("cloth", &Look { color: Some(h("#120e0c")), ..look(0., 0., 0.) }),
         "Fringe" => made("rope", &Look { color: Some(h("#b7a685")), scale: 0.5, ..look(0., if style == "worn" { 0.5 } else { 0.2 }, 0.2) }),
         "Screen" => Some(screen(l)),
@@ -206,6 +219,28 @@ fn canvas(l: &Looks) -> Mat {
     m
 }
 
+/// Steel rubbed one way with grit, wiped every day.
+fn brushed(c: Rgb, rough: f64) -> Mat {
+    let hair = Field::Noise(Pattern { stretch: [60., 1., 1.], rough: 0.7, ..pat(Kind::Fbm, 0.0035, 421) });
+    let hand = cloud(0.16, 0.6, 422);
+    Mat { layers: vec![
+        Layer { color: Some(Paint::Ramp(hair.clone(), vec![c.map(|v| v * 0.82), c, c.map(|v| (v * 1.12).min(1.))])), rough: Some(hair.clone() * 0.12 + hand * 0.08 + Field::Num(rough - 0.10)), metal: Some(Field::Num(1.)), height: Some(hair * 0.00003), ..Default::default() },
+        Layer { color: one([0.45, 0.43, 0.41]), rough: Some(Field::Num(0.6)), mask: Some(Field::Cavity(0.02).step(0.4, 1.) * 0.45), multiply: true, ..Default::default() },
+    ] }
+}
+
+/// Stone that water stands behind: dark and green low down, runs of lime from the joints, soot high up.
+fn damp(mut m: Mat, a: f64, seed: u32) -> Mat {
+    let z = Field::Axis(2);
+    let low = (z.clone() * -1. + cloud(0.7, 0.6, 401 + seed) * 1.9).step(0.15, 1.05);
+    m.layers.push(Layer { color: one([0.46, 0.45, 0.40]), rough: Some(cloud(0.2, 0.6, 402) * 0.3 + Field::Num(0.42)), mask: Some(low.clone() * (0.55 + 0.35 * a)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: Some(Paint::Ramp(cloud(0.012, 0.75, 403), vec![h("#23291a"), h("#3b4527"), h("#5a6236")])), rough: Some(Field::Num(0.95)), height: Some(cloud(0.006, 0.7, 404) * 0.0012), mask: Some((cloud(0.16, 0.72, 405 + seed) + Field::Cavity(0.04) * 0.18 + low * 0.16).step(0.72, 0.84) * 0.85), ..Default::default() });
+    let run = Field::Noise(Pattern { stretch: [1., 1., 14.], rough: 0.65, warp: 0.2, ..pat(Kind::Fbm, 0.07, 406 + seed) }).step(0.60, 0.80) * cloud(0.9, 0.5, 407 + seed).step(0.48, 0.70);
+    m.layers.push(Layer { color: one(h("#a9a596")), rough: Some(Field::Num(0.8)), mask: Some(run * 0.42), ..Default::default() });
+    m.layers.push(Layer { color: one([0.60, 0.57, 0.53]), mask: Some(cloud(1.1, 0.55, 408 + seed).step(0.45, 0.75) * 0.6), multiply: true, ..Default::default() });
+    m
+}
+
 /// What a tree leaves in its boards: dark lines along them, no two boards of one tone, their edges rubbed pale and dirt
 /// where nobody wipes.
 fn sawn(mut m: Mat, much: f64, seed: u32) -> Mat {
@@ -223,9 +258,9 @@ fn sawn(mut m: Mat, much: f64, seed: u32) -> Mat {
 /// Old paint: off in flakes down to grey wood at its edges and low down, a second coat under the first, grime round what is held.
 fn flaked(mut m: Mat, a: f64, seed: u32) -> Mat {
     let chips = cloud(0.055, 0.72, 311 + seed) + cloud(0.010, 0.7, 312) * 0.16;
-    let where_ = Field::Edge(0.022).step(0.1, 0.95) * 0.20 + cloud(0.55, 0.5, 313 + seed).step(0.45, 0.75) * 0.11;
+    let where_ = Field::Edge(0.018).step(0.15, 0.95) * 0.24 + cloud(0.55, 0.5, 313 + seed).step(0.45, 0.75) * 0.11;
     let off = chips.clone() + where_;
-    let cut = 0.86 - 0.12 * a;
+    let cut = 0.93 - 0.08 * a;
     let grain = Field::Noise(Pattern { stretch: [22., 1., 1.], warp: 0.3, rough: 0.65, ..pat(Kind::Fbm, 0.006, 314) });
     m.layers.push(Layer { color: Some(Paint::Ramp(cloud(0.02, 0.7, 315), vec![h("#b9b49c"), h("#cfc9b2")])), rough: Some(Field::Num(0.62)), height: Some(Field::Num(-0.0002)), mask: Some(off.clone().step(cut - 0.050, cut - 0.042)), ..Default::default() });
     m.layers.push(Layer { color: Some(Paint::Ramp(grain.clone(), vec![h("#3b2c20"), h("#6b5139"), h("#8f7456"), h("#a48c6f")])), rough: Some(Field::Num(0.85)), height: Some(grain * 0.0003 + Field::Num(-0.0006)), mask: Some(off.step(cut, cut + 0.008)), ..Default::default() });
@@ -263,21 +298,37 @@ fn books(l: &Looks, style: &str) -> Mat {
 }
 
 
-/// Dark glass with rows of figures, a graph and a frame that shine.
+/// Dark glass with fields of writing, graphs and tables in a grid, a line round each.
 fn screen(l: &Looks) -> Mat {
     let c = l.glow.unwrap_or([0.30, 0.82, 1.]);
     let (x, y) = (Field::Flat(0), Field::Flat(1));
-    let wave = |f: &Field, p: f64, lo: f64| Field::Wave { of: Box::new(f.clone()), period: p }.step(lo, lo + 0.03);
-    // Rows of words: broken lines of one height.
-    let rows = wave(&y, 0.0135, 0.62) * Field::Noise(Pattern { octaves: 2, rough: 0.6, stretch: [1., 1., 1.], ..pat(Kind::Fbm, 0.012, 11 + l.seed) }).step(0.47, 0.50);
-    let places = Field::Noise(Pattern { octaves: 1, ..pat(Kind::Smooth, 0.16, 21 + l.seed) });
-    let words = rows * places.clone().step(0.54, 0.56);
-    let grid = wave(&x, 0.040, 0.988).max(wave(&y, 0.040, 0.988)) * places.step(0.46, 0.44) * 0.30;
-    let show = words * 0.9;
+    let high = 0.085;
+    let cell = |k: Kind| Field::Noise(Pattern { stretch: [1.75, 1., 1.], shift: 0.5, seed: 7 + l.seed, ..Pattern::new(k, high) });
+    let (inside, id) = (cell(Kind::Bricks), cell(Kind::Brick));
+    let is = |a: f64, b: f64| id.clone().step(a - 0.001, a + 0.001) * id.clone().step(b + 0.001, b - 0.001);
+    let wave = |f: Field, p: f64, lo: f64, hi: f64| Field::Wave { of: Box::new(f), period: p }.step(lo, hi);
+    let within = inside.clone().step(0.0075, 0.0080);
+    // Writing: rows of words of many lengths.
+    let row = wave(y.clone(), 0.0098, 0.60, 0.68);
+    let word = Field::Noise(Pattern { octaves: 2, rough: 0.5, stretch: [2., 0.6, 1.], ..pat(Kind::Fbm, 0.009, 11 + l.seed) }).step(0.455, 0.475);
+    let text = row.clone() * word;
+    // A graph: a line that wanders, and what is under it.
+    let level = Field::Noise(Pattern { octaves: 3, rough: 0.6, stretch: [1., 400., 400.], ..pat(Kind::Fbm, 0.035, 21 + l.seed) });
+    let local = Field::Wave { of: Box::new(y.clone()), period: high * 2. };
+    let over = local - level * 0.9 + Field::Num(-0.05);
+    let graph = over.clone().curve(&[[-0.020, 0.], [-0.008, 1.], [0.008, 1.], [0.020, 0.]]).max(over.step(0., -0.02) * wave(x.clone(), 0.0042, 0.4, 0.6) * 0.22);
+    // A table of cells, some lit.
+    let small = |k: Kind| Field::Noise(Pattern { stretch: [2.2, 1., 1.], seed: 31 + l.seed, ..Pattern::new(k, 0.0115) });
+    let table = small(Kind::Bricks).step(0.0011, 0.0014) * small(Kind::Brick).curve(&[[0., 0.06], [0.60, 0.10], [0.62, 0.45], [0.85, 0.50], [0.87, 1.]]);
+    let edge = inside.curve(&[[0.0028, 0.], [0.0032, 1.], [0.0040, 1.], [0.0044, 0.]]);
+    let show = (text * is(0., 0.42) * 0.85).max(graph * is(0.42, 0.68)).max(table * is(0.68, 1.) * 0.8) * within;
     Mat { layers: vec![
         Layer { color: one([0.006, 0.010, 0.014]), rough: Some(cloud(0.09, 0.6, 3) * 0.08 + Field::Num(0.10)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
-        Layer { glow: one(c.map(|v| v * 0.055)), mask: Some(Field::Num(1.)), ..Default::default() },
-        Layer { glow: one(c), mask: Some(show.max(grid)), ..Default::default() },
+        Layer { glow: one(c.map(|v| v * 0.035)), mask: Some(Field::Num(1.)), ..Default::default() },
+        Layer { glow: one(c.map(|v| v * 0.40)), mask: Some(edge), ..Default::default() },
+        Layer { glow: one(c.map(|v| (v * 1.1).min(1.))), mask: Some(show.clone()), ..Default::default() },
+        // One field in a colour that warns.
+        Layer { glow: one([1., 0.46, 0.12]), mask: Some(show * is(0.36, 0.45)), ..Default::default() },
     ] }
 }
 

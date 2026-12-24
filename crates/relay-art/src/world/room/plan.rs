@@ -150,7 +150,6 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
     match kind {
         "tavern" => {
             let mut p = Plan::new("medieval", size, seed);
-            let wn = (w / 2.) as usize;
             p.shell(["timber", "flagstone", "beams"], &[(Side::W, 1, "leaded"), (Side::S, 0, "plank"), (Side::E, 0, "leaded")], None);
             let hearth = Piece { with: vec!["stove".into(), "stove".into()], size: super::cook::size(&["stove".into(), "stove".into()], "medieval"), fill: 0.6, ..plain("kitchen", "run", "medieval") };
             p.stand("Hearth", hearth, Side::N, 2.6, 0., 2048);
@@ -194,7 +193,6 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.lit(1.5, 1., 10);
             p.sky(Side::W, 1, "leaded", 90., [0.42, 0.60, 1.]);
             p.sky(Side::E, 0, "leaded", 60., [0.42, 0.60, 1.]);
-            let _ = wn;
             let all = json!({"env": night, "tone": "agx", "exposure": 0.5, "bloom": 0.35, "size": [1600, 1000], "haze": 0.012});
             p.done(vec![
                 ("Tavern", cam([0.55, 0.45, 1.62], [w * 0.60, d * 0.72, 1.02], 19.)),
@@ -235,7 +233,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.put("Papers", book, &[[a[0], a[1], ch[2], 78.]], 1024);
             p.lit(1., 0.55, 6);
             p.sky(Side::E, 0, "casement", 420., [0.92, 0.95, 1.]);
-            let all = json!({"env": day, "tone": "agx", "exposure": 0.55, "bloom": 0.25, "size": [1600, 1000]});
+            let all = json!({"env": day, "tone": "agx", "exposure": 0.15, "bloom": 0.25, "size": [1600, 1000]});
             p.done(vec![
                 ("Bedroom", cam([0.75, 0.35, 1.50], [w * 0.56, d * 0.80, 0.86], 20.)),
                 ("Bedroom_Bed", cam([c - 1.9, d - 2.7, 1.35], [c + 0.1, d - 0.7, 0.68], 32.)),
@@ -254,8 +252,6 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.hang("Chains", chains, &[(Side::N, w - 1.15), (Side::W, 1.0)], 0.98, 1024);
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w - 1.35, d - 1.35, 0., 20.]], 1024);
-            let bowl = Piece { n: 1, size: [0.30, 0.20, 0.30], ..p.piece("things", "supper") };
-            let _ = bowl;
             let straw = Piece { size: [2.2, 2.0, 0.05], ..p.piece("things", "straw") };
             p.put("Straw", straw, &[[1.35, d - 1.5, 0., 0.]], 512);
             let lantern = p.piece("lamp", "lantern");
@@ -273,11 +269,9 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let mut p = Plan::new("scifi", size, seed);
             p.shell(["panel", "deck", "deck"], &[(Side::W, 1, "slide"), (Side::E, 1, "slit")], None);
             let desk = p.piece("desk", "work");
-            let (dw, dd, dh) = (desk.size[0], desk.size[1], desk.size[2]);
+            let (dw, dd) = (desk.size[0], desk.size[1]);
             let us = [1.4, 1.4 + dw + 0.25];
             p.put("Desk", desk, &us.map(|u| p_by(d, u, dd)), 2048);
-            let screen = p.piece("things", "monitor");
-            p.put("Monitor", screen, &us.map(|u| { let mut a = p_by(d, u - 0.1, dd); a[2] = dh; a }), 1024);
             let chair = p.piece("seat", "office");
             p.put("Chair", chair, &[[us[0] - 0.1, d - 1.30, 0., 165.], [us[1] + 0.1, d - 1.40, 0., 205.]], 2048);
             let tank = p.piece("things", "tank");
@@ -295,8 +289,8 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.stand("Rack", rack, Side::E, d - 1.1, 0.06, 2048);
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w / 2. - 0.2, d / 2. - 1.15, 0., 10.], [w / 2. + 1.05, d / 2. + 0.42, 0., 190.]], 1024);
-            p.lit(1., 0.9, 14);
-            let all = json!({"env": night, "tone": "agx", "exposure": 0.35, "bloom": 0.40, "size": [1600, 1000], "haze": 0.008});
+            p.lit(1., 0.62, 14);
+            let all = json!({"env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000], "haze": 0.008});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),

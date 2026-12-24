@@ -201,7 +201,7 @@ pub fn door(s: &mut Shop, name: String, mat: &'static str, x: [f64; 2], z: [f64;
         "old" => {
             let r = (w * 0.17).clamp(0.045, 0.085);
             let t = 0.026;
-            s.framed(mat, x, z, y, t, r);
+            s.framed(mat, [x[0], z[0]], [x[1], z[1]], y, t, r);
             let n = if h > 1.3 { 2 } else { 1 };
             if n == 2 { let zz = z[0] + h * 0.46; s.board(mat, [x[0] + r, y + 0.001, zz - r / 2.], [x[1] - r, y + t - 0.001, zz + r / 2.]); fielded(s, mat, [x[0] + r, z[0] + r], [x[1] - r, zz - r / 2.], y + 0.010, 0.010); fielded(s, mat, [x[0] + r, zz + r / 2.], [x[1] - r, z[1] - r], y + 0.010, 0.010) } else { fielded(s, mat, [x[0] + r, z[0] + r], [x[1] - r, z[1] - r], y + 0.010, 0.010) }
             // Straps of iron with a point at their end, nailed on.
@@ -218,7 +218,7 @@ pub fn door(s: &mut Shop, name: String, mat: &'static str, x: [f64; 2], z: [f64;
         }
         "worn" => {
             let r = 0.060;
-            s.framed(mat, x, z, y, 0.020, r);
+            s.framed(mat, [x[0], z[0]], [x[1], z[1]], y, 0.020, r);
             s.board(mat, [x[0] + r - 0.002, y + 0.009, z[0] + r - 0.002], [x[1] - r + 0.002, y + 0.016, z[1] - r + 0.002]);
             s.on(turned([far + toward * 0.030, y, zc], [90., 0., 0.]), |s| s.turned("Iron", &[[0.009, 0.], [0.0065, 0.004], [0.0065, 0.012], [0.015, 0.018], [0.0165, 0.024], [0.012, 0.029], [0., 0.031]], 18));
             for zz in [z[0] + 0.09, z[1] - 0.09] { s.on(at([hinge, y - 0.002, zz - 0.03]), |s| s.turned("Iron", &[[0.0045, 0.], [0.005, 0.002], [0.005, 0.058], [0.0045, 0.060]], 10)) }
