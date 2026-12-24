@@ -194,7 +194,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 
 - **People ready made.** `human()` gives skeleton and skin in one call: ten kinds (human, child, elf,
   dwarf, goblin, giant, orc, ogre, troll, toon; the three brutes have a skull, a stoop, arms and a hide of their own,
-  `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
+  gums and a tongue that fills the maw, and great hands that hang half closed, `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
@@ -263,10 +263,14 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). Once painted, a beast with hair grows its coat from it
   as strands, unasked (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand
   of the colour the paint has at its root (`tex/tone.rs`). `f.groom("fur", ...)` says otherwise how it is to be, and `f.beast(hair="solid")`
-  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.8 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), grown by the
+  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.4 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), each as fine as the picture is there (`uv.rs::FINER`: skin under long hair is laid half as fine as the rest, legs half as fine again, feet twice), grown by the
   same `Hide::hair` as the strands, so that no place is bare. Strands and strips go
   with the bones and with the shapes of the face (`Groom.stir`). A coat is drawn by the strand while a pixel is under 6 mm, which is a whole
-  animal in a picture; farther off, and in a game, as strips, each a sheet of five small locks with points of their own (`groom/cards.rs`).
+  animal in a picture; farther off, and in a game, as strips (`groom/lay.rs`). A strip is cut along the
+  lie: from a root through strand after strand that lies in line, until it is some ten times as long as wide, and then the next is begun from a hair none
+  covers yet, so that they lie like tiles; as narrow as 50,000 triangles allow. Its picture has the locks of those strands in rows, each lock with a
+  width and a shade of its own, so that a copy of it 8 pixels wide still reads as hair; it is made as light as the skin's paint is there, its roots ragged,
+  so that no line shows where strips begin. Over the edge of a furred ear hair grows outward; in its hollow none is long enough for a strip. The material says `coat`: it lies on a body, so Unreal lets no light through it.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
   for a roar or a leap; and `fly()` on its own wings. `Kind.stands` says whether what is before its hind legs is two more of them, arms
@@ -594,11 +598,24 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Walks and runs** (`walk(speed)`) plan the feet on the ground first and carry the body over them.
   The sole's own skin rolls over the floor from heel to toe, so nothing slides or sinks. Two legs,
   four, or any set with its own beats.
+  What is above a person's legs is `rig/stride.rs`: every size in it goes by the speed for those legs (v / sqrt(g l)), so a child, a
+  man and a giant go alike. The free hip drops and goes ahead with its leg, the chest turns against the hips, the head corrects for
+  both, the weight goes over the foot that stands. A run leans from the ankles (7 degrees at a jog, 19 at a sprint) with elbows about
+  square and loose fists, stands 42% of its cycle at a jog, a third at a run and a fifth at a sprint, and the foot in the air goes where thigh and knee take it
+  instead of along an arch.
+- **Manner** (`rig/manner.rs`, `style=`): eighteen words (proud, tired, old, sneaking, drunk, heavy, elegant, wounded, pushing, wading, balancing ...) each a row of one table: how it leans,
+  sinks, lifts its feet, opens its arms, carries its head, how uneven its steps are. The same row bends walks, runs, stands, idles and the guard an act starts from.
+  `walk(kg=30)` adds what kilograms do to that row: before it (`stance="carry"`) the body leans back from them, on a shoulder or its back it goes
+  under them; steps get shorter and quicker, knees give, feet stay low and wide, arms hang on to it. A load counts by the size of who carries it.
+- **Hands at rest** (`rig/loose.rs`, `rig/lap.rs`): a free hand has a relaxed curl, tighter the faster it runs, and its fingers follow the wrist
+  a beat late. One that comes to lie on a thigh is brought down until its palm is on what is worn there, and each finger bent until it touches.
 - **Turning** (`rig/turning.rs`): `walk(turn=60)` goes round a curve, `walk(path=[...])` along a line,
   `start=` and `stop=` lead from and to a standing pose, `turn(90)` steps round on the spot. The way
   is planned first, each foot is put down on it as it goes at the middle of its stand, and the root's
   heading follows it. The body leans by as much as its speed on that curve asks (the turn's pull against
   gravity), the head looks ahead round it, and a body that starts or turns shifts over the foot that stays.
+  Who gets going leans into it; who stops brakes, leant back on knees that give, more the faster it went, then
+  swings once past how it stands and settles: after a run the clip goes on for most of a second.
 - **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
   slows down instead of snapping straight; what it cannot reach is a finding with the distance.
   With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too
@@ -642,7 +659,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
 - **Acting** (`rig/acting/`, `idle()`, `strike()`, `block()`, `dodge()`, `jump()`, `hurt()`, `fall()`, `gesture()`): an act is a
   handful of key poses in the body's own terms (hips in lengths of its leg, arms by where the hand is from the shoulder), each part of the body
   arriving a little before or after the next, hips first and hands last. A blow is wound up the other way; one told `at=` a place is solved to
-  hit it, and what the arm lacks the feet step. A jump's way in the air is what gravity makes it. The time of all goes with the root of
+  hit it, and what the arm lacks the feet step. Every blow, hit taken and longer gesture is a table of poses in words (`acting/blows.txt`,
+  `acting/scores.txt`) and not code: on its way up, wound up, half way, at the hit, past it, still creeping while it is held, on its way
+  home. The hips leave the top of a blow some 0.07 s before the hand. A jump's way in the air is what gravity makes it. The time of all goes with the root of
   size. Blows in a row lead into each other. The hands and what they hold are kept out of the body afterwards.
 - **Where the floor is not flat, or not there** (`rig/roam/`; `art_spec("moving")`): `walk(slope=)` turns the flat plan of the feet to the
   slope and lets steps, lean and knees follow it; `walk(over=)` puts each planned step on what `scene()` has there, moved a few centimetres to
@@ -660,11 +679,11 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   Weak: a pull up and a shimmy are one way of doing it, always the same foot first; a child's head comes 1.6 cm into the ledge as it goes along
   one; a quick walk (1.6 m/s) over a thin curb of .30 m has a knee some 3 cm in it; acting and `go("sit")` know the floor and not what stands on
   it, so one who sits down at the foot of stairs sits into them; the water is a level and not a thing (no splash, no drag on cloth); wings are
-  beaten by turning their bones, so feathers do not spread. Not there: a rope, a cliff with holds, wading, going along with something heavy that
-  is pushed, a beam, a body on the shoulder, crawling flat on the belly.
+  beaten by turning their bones, so feathers do not spread. Not there: getting on and off a rope or a cliff, and holds put where a game has them (a cliff's are its own; `seed=` moves them). `wading` parts no water and slows nothing.
 - **Faces** (`rig/face.rs`): expressions over time, a line of text or its sounds as mouth shapes, eyes that lead the head, and blinks that come by themselves.
 - **Polish** (`rig/polish.rs`): `overlap()`, `arcs()`, `exaggerate()`, `alive()`, `beat()`, `ease()`, `copy()`, `blend()` with the feet in step and
-  `then()`, which steps a foot that must stand elsewhere. They work on any clip, brought-in ones too, and move its events along.
+  `then()`, which steps a foot that must stand elsewhere. Before a loop that stays on its spot (an idle, a guard) `then()` only leads into it and
+  ends at its first frame, so the game's own idle goes on from there; `whole=True` plays it. They work on any clip, brought-in ones too, and move its events along.
 - **A set for a game** (`rig/set.rs`, `locomotion()`): idle, walk and run each eight ways, starts, stops, turns and the three parts of
   a jump, all in step. `manifest.json` has `blend_spaces`: each clip's speed and direction. Clips carry `events` (footsteps, hits, cues) that the Unreal
   importer makes sync markers and curves of. `real_import.py` in relay-cli holds that to a real Unreal editor (5.9), run by hand.

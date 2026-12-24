@@ -220,7 +220,7 @@ impl Set {
 }
 
 /// When each part of a body comes to a pose, in seconds from it: the hips first, the hands last.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Lag {
     pub hips: f64,
     pub pelvis: f64,
@@ -232,6 +232,8 @@ pub struct Lag {
 }
 
 pub const TOGETHER: Lag = Lag { hips: 0., pelvis: 0., chest: 0., head: 0., shoulder: 0., arm: [0.; 2], wrist: [0.; 2] };
+/// Thrown: the hips first, then the chest, the hand last.
+pub const WHIP: Lag = Lag { hips: -0.075, pelvis: -0.06, chest: -0.032, head: -0.02, shoulder: -0.02, arm: [0., 0.], wrist: [0.03, 0.012] };
 /// As a body at its ease does it.
 pub const EASILY: Lag = Lag { hips: -0.07, pelvis: -0.05, chest: 0., head: -0.03, shoulder: 0.03, arm: [0.05, 0.07], wrist: [0.12, 0.14] };
 
@@ -344,6 +346,28 @@ impl Doll<'_> {
         for &j in &self.neck { o[j] = o[j].mix(&curled[j], tucked) }
         for k in 0..2 { self.arm(&mut o, k, s, &if tumble != 0. { qmul(yaw, x([1., 0., 0.], tumble)) } else { yaw }) }
         o
+    }
+
+    /// All of a pose but its legs, over whatever carries it.
+    pub fn over(&self, o: &mut [Trs], s: &Set, b: &Base) {
+        self.trunk(o, s, b, 0.);
+        self.look(o, s, &b.q());
+        for k in 0..2 { self.arm(o, k, s, &b.q()) }
+    }
+
+    /// An arm told by its joints and not by where its hand is: the upper arm so far ahead of hanging and out from it,
+    /// the elbow folded, the forearm turned in from straight ahead. `round`: how it is all turned.
+    pub fn swung(&self, o: &mut [Trs], k: usize, [ahead, out, fold, in_]: [f32; 4], wrist: [f32; 3], round: &Q) {
+        let Some(arm) = self.arms[k] else { return };
+        let from = globals(&self.f.joints, o)[arm[0]].t;
+        let q = qmul(*round, qmul(x([1., 0., 0.], -ahead), x([0., 1., 0.], -out * SIGN[k])));
+        let upper = turn(q, [0., 0., -1.]);
+        let fore = turn(qmul(q, qmul(x([0., 0., 1.], -in_ * SIGN[k]), x([1., 0., 0.], -fold.max(4.)))), [0., 0., -1.]);
+        let (a, b) = (len(sub(self.rest[arm[1]].t, self.rest[arm[0]].t)), len(sub(self.rest[arm[2]].t, self.rest[arm[1]].t)));
+        let hand = add(mul(upper, a), mul(fore, b));
+        let line = unit(hand);
+        let to = unit(sub(mul(upper, a), mul(line, a * dot(upper, line))));
+        self.reach(o, k, add(from, hand), to, |ahead| self.wrist(k, ahead, to, wrist));
     }
 
     fn trunk(&self, o: &mut [Trs], s: &Set, b: &Base, tumble: f32) {

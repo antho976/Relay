@@ -106,6 +106,8 @@ else
     R.Tile(BaseBC, BaseN, BaseORM, S, BaseMetres, BaseDry, BaseMean, Color, RO, Lean);
 }
 float Rough0 = RO.x, Age = 0;
+// Less of the sky's light gets down into a cleft than onto a ridge.
+Color *= 0.30 + 0.82 * RO.y;
 BRANCH if (BaseDry + Over1Dry + Over2Dry + Over3Dry > 0)
 {
     Age = 0.45 * R.Smooth(P / (Wide * 47.0), Dice + 4u) + 0.40 * D + 0.28 * B + 0.10 * A;

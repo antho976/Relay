@@ -10,7 +10,7 @@ use super::way::{Ground, Laid, Way};
 use super::{Kind, Layer, Paint, Rgb};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{cross, len, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, len, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
@@ -385,11 +385,20 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let mut strewn: Vec<(&super::hide::Beast, u8)> = Vec::new();
     let asked = |l: &'_ Layer, each: &mut dyn FnMut(&super::hide::Beast, u8)| l.fields().for_each(|f| f.each(&mut |x| if let Field::Pelt { of, is } = x { if let Some(r) = is.strewn() { each(of, r) } }));
     coats.iter().flat_map(|l| l.fields()).for_each(|f| f.each(&mut |x| if let Field::Pelt { of, is } = x { if let Some(r) = is.strewn() { if !strewn.contains(&(of, r)) { strewn.push((of, r)) } } }));
+    // How wide a pixel is on a face of what the pictures are made from: as on the face of the model that lies there.
+    let fine = |tris: &[[u32; 3]]| -> Vec<f32> {
+        let laid: Vec<usize> = (0..mesh.faces()).filter(|f| layout.piece[*f] != NONE).collect();
+        let near = Bvh::new(laid.iter().map(|f| [0, 1, 2].map(|k| mesh.positions[mesh.face_verts(*f)[k] as usize])).collect());
+        tris.par_iter().map(|t| {
+            let mid = mul(t.iter().fold([0.; 3], |s, v| add(s, body.positions[*v as usize])), 1. / 3.);
+            near.nearest(mid, 0.1).map_or(px, |h| metres[laid[h.2 as usize]].clamp(0.2 * px, 5. * px))
+        }).collect()
+    };
     for (of, r) in strewn {
         let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| l.iter().any(|l| { let mut any = false; asked(l, &mut |o, k| any |= k == r && o == of); any }))).collect();
         let slot = body.u32s("mat");
         let tris: Vec<[u32; 3]> = (0..body.faces()).filter(|f| slot.is_none_or(|s| uses.get(s[*f] as usize).copied().unwrap_or(false))).flat_map(|f| { let v = body.face_verts(f); (1..v.len().max(2) - 1).map(|k| [v[0], v[k], v[k + 1]]).collect::<Vec<_>>() }).collect();
-        if r == super::hide::NAP { scene.naps.push((of.clone(), of.nap(&body.positions, &tris, px))) } else { scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris))) }
+        if r == super::hide::NAP { scene.naps.push((of.clone(), of.nap(&body.positions, &tris, &fine(&tris)))) } else { scene.strewn.push((of.clone(), r, of.strew(r, &body.positions, &tris))) }
     }
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.

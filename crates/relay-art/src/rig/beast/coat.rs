@@ -181,12 +181,22 @@ impl Hide {
     pub fn way(&self, q: V3, n: V3) -> V3 {
         let own = self.lie(q, n).0;
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
+        let (rim, over) = self.rim(q);
+        let own = if rim > 0. { unit(add(mul(own, 1. - rim), mul(over, rim))) } else { own };
         if ear <= 0. { return own }
         let ([along, across, _], side) = (self.head.ear_axes(), if q[0] < 0. { -1. } else { 1. });
         let d = sub([q[0].abs(), q[1], q[2]], self.head.ear_root());
         // From either edge toward the middle and up.
         let to = sub(along, mul(across, 0.7 * (dot(d, across) / 0.03).clamp(-1., 1.)));
+        let ear = ear * (1. - rim);
         unit(add(mul(own, 1. - ear), mul([to[0] * side, to[1], to[2]], ear)))
+    }
+
+    /// On the edge of a furred ear hair grows out over it, or it would be cut out of tin: how much, and which way.
+    fn rim(&self, q: V3) -> (f32, V3) {
+        if !matches!(self.plan.foot, Foot::Paw { .. }) || self.plan.skull.fang < 0.01 { return (0., [0.; 3]) }
+        let (rim, over) = self.head.ear_rim(q);
+        (rim * self.plan.fur.min(1.), over)
     }
 
     fn thick(&self, q: V3) -> f32 { self.plan.coat_at(q, self.head.of_place(q)) }
@@ -198,9 +208,9 @@ impl Hide {
         let paw = self.plan.foot.toes().map_or(1., |[_, toe, _]| 0.42 + 0.58 * ease((q[2] - 1.8 * toe) / (3. * toe)));
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.022 * self.head.in_ear(q) * self.plan.fur.min(1.) } else { 0. };
         let long = ((self.thick(q) * 1.9 + 0.012 * self.plan.fur.min(1.) + ear) * paw).max(0.004);
-        // In the hollow of an ear it is no longer than what is baked: strips there would be holes with hair round them.
-        let hollow = if ear > 0. { ease((self.head.in_ear(q) - 0.25) / 0.3) } else { 0. };
-        (long + (long.min(0.033) - long) * hollow) * self.size
+        // In the hollow of an ear and round its rim it is no longer than what is baked: strips there would be holes with hair round them.
+        let hollow = ease((self.head.in_ear(q) - 0.03) / 0.15);
+        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0) * self.size
     }
 
     /// Between two toes of a paw: 1 in the furrow there, at a place in heights.

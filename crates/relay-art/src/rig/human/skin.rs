@@ -548,9 +548,12 @@ impl Skin {
             let right = |s: &Skin, t: [u32; 3]| dot(unit(s.normal(t)), unit(t.iter().fold([0.; 3], |a, v| add(a, up[*v as usize]))));
             let bad: Vec<u32> = (0..self.tris.len() as u32).into_par_iter().filter(|t| right(self, self.tris[*t as usize]) < 0.25).collect();
             if bad.is_empty() { break }
+            // Where two sheets touch, as between two toes, an edge has four faces: no two of them are turned, for they may
+            // be of different sheets.
+            const MANY: u32 = u32::MAX - 1;
             let mut by: HashMap<(u32, u32), [u32; 2]> = HashMap::with_capacity(self.tris.len() * 2);
             for (t, v) in self.tris.iter().enumerate() {
-                for k in 0..3 { by.entry(edge(v[k], v[(k + 1) % 3])).and_modify(|x| x[1] = t as u32).or_insert([t as u32, u32::MAX]); }
+                for k in 0..3 { by.entry(edge(v[k], v[(k + 1) % 3])).and_modify(|x| x[1] = if x[1] == u32::MAX { t as u32 } else { MANY }).or_insert([t as u32, u32::MAX]); }
             }
             let mut hot = std::collections::HashSet::new();
             let mut did = false;
@@ -562,7 +565,7 @@ impl Skin {
                 sides.sort_by(|a, b| long(*b).total_cmp(&long(*a)));
                 for k in sides {
                     let (x, y, c) = (v[k], v[(k + 1) % 3], v[(k + 2) % 3]);
-                    let u = match by[&edge(x, y)] { [_, u32::MAX] => continue, [p, q] => if p == t { q } else { p } };
+                    let u = match by[&edge(x, y)] { [_, u32::MAX | MANY] => continue, [p, q] => if p == t { q } else { p } };
                     let Some(d) = self.tris[u as usize].into_iter().find(|w| *w != x && *w != y) else { continue };
                     if hot.contains(&u) || c == d || by.contains_key(&edge(c, d)) || fixed(self.at[x as usize], self.at[y as usize]) { continue }
                     let (p, q) = ([c, x, d], [d, y, c]);

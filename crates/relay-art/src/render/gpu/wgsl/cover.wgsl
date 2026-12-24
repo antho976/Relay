@@ -152,6 +152,8 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
     var rough = it.rough;
     var lean = it.lean;
     let open_ = it.open;
+    // Less of the sky's light gets down into a cleft than onto a ridge.
+    color *= 0.30 + 0.82 * open_;
     // Where it is dry and where it is lush, in patches of ten metres and of a hundred.
     var dry = 0.;
     for (var i = 0u; i < coats; i++) { dry = max(dry, f(coat_of(c, i) + 18u)); }

@@ -1,6 +1,6 @@
 //! How water is seen ([`crate::tex::water`]): its top leans with ripples that go down its UVs, is white
 //! where the mesh says it breaks, and sends some light back from within. The same is in the Unreal
-//! material the importer builds (`unreal_py/art_water.py`).
+//! material the importer builds (`unreal_py/art_grown.py`).
 
 use super::cover::Tile;
 use crate::sculpt::grid::smoothstep;
