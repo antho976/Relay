@@ -20,7 +20,7 @@ fn fault(text: &str) -> String {
     e.recipe("t.star", text).and_then(|r| e.figures(None, &r, &[])).err().unwrap_or_else(|| panic!("should fail: {text}")).to_string()
 }
 fn moving(kind: &str) -> Arc<Figure> {
-    figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris=24000, size=256)\nf.done()\n{}", ACTS.map(|a| format!("f.clip('{a}').robot('{a}')\n")).concat()))
+    figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris=26000, size=256)\nf.done()\n{}", ACTS.map(|a| format!("f.clip('{a}').robot('{a}')\n")).concat()))
 }
 fn robot(kind: &str, tris: u32) -> Robot { Robot { kind: kind.into(), height: mech::kind(kind).unwrap().height, tris, number: "07".into(), legs: 8 } }
 
