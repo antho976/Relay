@@ -4,6 +4,7 @@ use super::draw::{ends_of, part_of, placed, points_of, Cell, Given};
 use super::eye::Eye;
 use super::light::Light;
 use super::mood::Spot;
+use crate::fx::flying::Solid;
 use crate::fx::{FxAsk, Glows, Here, Kind, Now};
 use relay_mesh::math::{add, len, mul, sub, V3};
 
@@ -50,6 +51,14 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
         // On a wick, when there is one; else on top.
         Kind::Flame if all.things => vec![given.iter().flat_map(|g| g.mats.iter().map(|m| m.name.as_str()).chain(g.figure.named.iter().map(String::as_str))).find(|n| n.to_lowercase().contains("wick")).and_then(|n| placed(&Spot::Of(n.into(), [0.; 3]), given, clips, cell).ok()).map_or(top, |p| p.0)],
         Kind::Flame => vec![[0.; 3]],
+        Kind::Splash => vec![if all.things { [mid[0], mid[1], all.lo[2]] } else { [0.; 3] }],
+        // Winds up round what is there.
+        Kind::Water => {
+            let (foot, r) = if all.things { ([mid[0], mid[1], all.lo[2]], (all.hi[0] - all.lo[0]).max(all.hi[1] - all.lo[1]).max(tall * 0.35) * 0.62) } else { ([0.; 3], 0.45) };
+            let tall = if all.things { tall } else { 1.4 };
+            (0..=14).map(|i| { let x = i as f32 / 14.; let (s, c) = (x * 9.2 + 2.4).sin_cos(); let r = r * (1.08 - 0.25 * x); add(foot, [r * c, r * s, tall * (0.12 + 0.8 * x)]) }).collect()
+        }
+        k if k.flies() => vec![if all.things { mid } else { [0., 0., 1.] }],
         Kind::Shield | Kind::Aura => vec![if all.things { mid } else { [0., 0., a.size * 0.5] }],
         Kind::Trail => match &a.on {
             Some(n) => {
@@ -58,6 +67,7 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
             }
             None => return Err(format!("effect {:?}: a trail is behind what moves: say on=\"Steel\", what a blade is made of, or the near and far end of it, at=\"hand_r\", to=\"middle_03_r\"", a.name)),
         },
+        _ => vec![mid],
     })
 }
 
@@ -68,7 +78,8 @@ pub(super) fn here(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all
         let c = if k * 2 + 1 == many { *cell } else { cell.at(open * (k as f32 / (many - 1) as f32 - 0.5)) };
         let back = match a.kind { Kind::Trail => 28, Kind::Flame if clips.iter().any(Option::is_some) || given.iter().any(Given::goes) => 8, _ => 0 };
         let past = if back > 0 { (0..=back).map(|i| places(a, given, clips, &c.at(c.off() - a.seconds * i as f32 / back as f32), all)).collect::<Result<_, _>>()? } else { Vec::new() };
-        Ok(Here { at: places(a, given, clips, &c, all)?, past })
+        let bare = a.kind == Kind::Flame && a.like.sunk > 0.2 && match &a.at { Some(Spot::Of(n, _)) => given.iter().any(|g| g.figure.joint(n).is_some()), Some(Spot::At(_)) => true, None => !all.things };
+        Ok(Here { at: places(a, given, clips, &c, all)?, past, bare })
     }).collect::<Result<Vec<Here>, String>>().map(|mut here| {
         // Of the two ends of a thing, the one that goes farther is the far one: a sword is held by the other.
         let gone = |k: usize| here.iter().flat_map(|h| h.past.windows(2)).map(|w| len(sub(w[1][k], w[0][k]))).sum::<f32>();
@@ -86,10 +97,17 @@ pub(super) fn reach(a: &FxAsk, h: &Here, alone: bool) -> Vec<V3> {
         Kind::Ring | Kind::Shield => a.size * 0.57,
         Kind::Trail => 0.02,
         Kind::Aura => 0.,
+        // All round: a picture of nothing else shows a room of them.
+        k if k.flies() && !alone => return Vec::new(),
+        k if k.flies() => if a.at.is_some() { a.wide } else { 0.8 },
         // They may come from far out of the picture.
         Kind::Beam | Kind::Lightning | Kind::Stream if !alone => return Vec::new(),
         _ => a.size,
     };
+    if a.kind == Kind::Splash {
+        let r = a.size * 0.8;
+        return h.at.iter().flat_map(|p| [[r, 0., 0.], [-r, 0., 0.], [0., r, 0.], [0., -r, 0.], [0., 0., a.size * 0.72]].map(|o| add(*p, o))).collect();
+    }
     if a.kind == Kind::Flame {
         // It stands on its place.
         let (r, z) = ((a.like.base + a.like.slim) * a.wide * a.size * 1.2, a.size * if a.smoke > 0. && alone { 2.6 } else { 1.12 });
@@ -117,15 +135,32 @@ fn body(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, least: f32) -> Re
     }).collect())
 }
 
+/// The second it is. A thing shown at a time of its clip has its effects as they are then.
+fn clock(given: &[Given], cell: &Cell) -> f32 {
+    cell.now() + given.iter().map(|g| g.ask.time).fold(0f32, f32::max)
+}
+
+/// Those that are things and no light, at each of so many moments of a picture. `eye` sees all of it, `across` pixels wide.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn solids(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, many: usize, eye: &Eye, across: u32) -> Result<Vec<Solid>, String> {
+    let fx: Vec<FxAsk> = fx.iter().filter(|a| a.kind.solid()).cloned().collect();
+    let offs: Vec<f32> = (0..many).map(|k| if many < 2 { 0. } else { open * (k as f32 / (many - 1) as f32 - 0.5) }).collect();
+    Ok(fx.iter().zip(here(&fx, given, clips, cell, all, open)?).filter_map(|(ask, here)| Now { ask, time: clock(given, cell), open, here, body: Vec::new(), eye, across, exposure: 1. }.solid(&offs)).collect())
+}
+
 /// All of them as light in the air, for one picture.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn glows(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, eye: &Eye, across: u32, exposure: f32, lights: &mut Vec<Light>) -> Result<Option<Box<Glows>>, String> {
+pub(super) fn glows(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, eye: &Eye, across: u32, whole: (&Eye, u32), exposure: f32, lights: &mut Vec<Light>) -> Result<Option<Box<Glows>>, String> {
+    let fx: Vec<FxAsk> = fx.iter().filter(|a| !a.kind.solid()).cloned().collect();
     if fx.is_empty() {
         return Ok(None);
     }
-    // A thing shown at a time of its clip has its effects as they are then.
-    let time = cell.now() + given.iter().map(|g| g.ask.time).fold(0f32, f32::max);
-    let made = fx.iter().zip(here(fx, given, clips, cell, all, open)?).map(|(ask, here)| Ok(Now { ask, time, open, here, body: body(ask, given, clips, cell, ask.size / 8.)?, eye, across, exposure }.made())).collect::<Result<_, String>>()?;
+    let time = clock(given, cell);
+    let made = fx.iter().zip(here(&fx, given, clips, cell, all, open)?).map(|(ask, here)| {
+        // How many there are in the air goes by all of the picture, whatever part of it is drawn.
+        let (eye, across) = if ask.kind.flies() { whole } else { (eye, across) };
+        Ok(Now { ask, time, open, here, body: body(ask, given, clips, cell, ask.size / 8.)?, eye, across, exposure }.made())
+    }).collect::<Result<_, String>>()?;
     Ok(Some(Box::new(Glows::new(made, eye, across, lights, 30))))
 }
 

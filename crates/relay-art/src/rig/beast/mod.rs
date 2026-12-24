@@ -99,6 +99,8 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let f = Field::new(m.pieces);
     // ---- each part of the left half in its own grid
     let c = Cuts::new(&p);
+    // A long tail hangs past the cut behind its legs: all of it is the trunk's.
+    let at_foot = |q: V3, fore: bool| if !fore && f.from_part(q, |x| x == Part::Tail) < f.from_part(q, |x| x == Part::Leg) { -1. } else { c.at_foot(q, fore) };
     let (lo, hi) = f.bounds();
     let (cell, hc, nc) = (0.0058f32, 0.0062 * h.long, 0.0026);
     let std = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
@@ -110,7 +112,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         room([0., at[1] - long * 1.9, -0.01], [at[0] + 0.13, at[1] + back + long * 1.3, top + 4. * nc], nc)
     };
     let rooms = [
-        room([0., lo[1], c.fore.min(c.hind) - 4. * cell], hi, cell),
+        room([0., lo[1], c.fore.min(c.hind).min(f.round(|x| x == Part::Tail).0[2]).max(0.) - 4. * cell], hi, cell),
         room([0., hlo[1] - 2. * hc, (c.neck[2] - 0.30).min(hlo[2])], [hhi[0].max(0.) + 3. * hc, c.neck[1] + 0.30, hhi[2] + 3. * hc], hc),
         foot(&p.fore[4], &p.fore[5], c.fore, 0.),
         foot(&p.hind[3], &p.hind[4], c.hind, if p.flat() { p.hind[3][0] - p.hind[2][0] } else { 0. }),
@@ -122,7 +124,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     rayon::join(|| {
         skin.keep(&|p| p[0], cell * 0.3);
         skin.keep(&|p| -c.at_neck(p) - cell * 0.6, cell * 0.25);
-        skin.keep(&|p| -c.at_foot(p, true).max(c.at_foot(p, false)) - cell * 0.5, cell * 0.25);
+        skin.keep(&|p| -at_foot(p, true).max(at_foot(p, false)) - cell * 0.5, cell * 0.25);
         largest(&mut skin, p.at("spine_02"));
     }, || {
         rayon::join(|| {
@@ -131,14 +133,14 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
             largest(&mut top, h.p(0., 1., 0.));
         }, || for (x, is) in [(&mut fore, true), (&mut hind, false)] {
             x.keep(&|p| p[0], nc * 0.3);
-            x.keep(&|p| c.at_foot(p, is) - nc * 0.6, nc * 0.25);
+            x.keep(&|p| at_foot(p, is) - nc * 0.6, nc * 0.25);
             let j = if is { p.fore[4] } else { p.hind[3] };
             largest(x, place(j[0], j[1], j[2]));
         });
     });
     skin.sew(&top, &|p| c.at_neck(p), cell * 1.5).map_err(|e| format!("neck: {e}"))?;
-    skin.sew(&fore, &|p| c.at_foot(p, true), cell * 1.5).map_err(|e| format!("foreleg: {e}"))?;
-    skin.sew(&hind, &|p| c.at_foot(p, false), cell * 1.5).map_err(|e| format!("hind leg: {e}"))?;
+    skin.sew(&fore, &|p| at_foot(p, true), cell * 1.5).map_err(|e| format!("foreleg: {e}"))?;
+    skin.sew(&hind, &|p| at_foot(p, false), cell * 1.5).map_err(|e| format!("hind leg: {e}"))?;
     // ---- even triangles, as many as were asked for
     let l = h.long;
     let mut spots: Vec<(V3, f32, f32)> = vec![(h.eye(), h.ball() * 1.15, 0.0095 * l), (h.p(0.02, h.of.nose[0], h.of.nose[1]), 0.05 * l, 0.014 * l), (h.p(0., 0.45, 0.), 0.45 * l, 0.050 * l)];

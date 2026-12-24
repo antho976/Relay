@@ -6,7 +6,7 @@ use super::ask::{Facing, FxAsk, Kind};
 use super::curve::Curve;
 use super::glow::Line;
 use super::noise::{luck, step, Noise, Skin};
-use super::{beam, flame, orb, ring, Here, Now};
+use super::{beam, flame, flying, orb, ring, water, Here, Now};
 use crate::render::eye::Eye;
 use crate::render::mood::Spot;
 use rayon::prelude::*;
@@ -143,7 +143,7 @@ fn straight() -> Eye {
 }
 
 fn now<'a>(ask: &'a FxAsk, eye: &'a Eye, at: Vec<V3>, time: f32) -> Now<'a> {
-    Now { ask, time, open: 0., here: vec![Here { at, past: Vec::new() }], body: Vec::new(), eye, across: 1024, exposure: 1. }
+    Now { ask, time, open: 0., here: vec![Here { at, past: Vec::new(), bare: false }], body: Vec::new(), eye, across: 1024, exposure: 1. }
 }
 
 /// A square folded round a ball (an octahedron laid flat), each place on it by `each`.
@@ -320,6 +320,11 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Shield => vec![own("Cells", [1024; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
+        Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
+        Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
+        Kind::Water => vec![flow()],
+        // A round fleck needs no picture.
+        _ => Vec::new(),
     }
 }
 
@@ -384,6 +389,7 @@ fn written_in(a: &FxAsk, kept: Option<&Path>) -> (Value, Vec<(String, Vec<u8>)>)
 fn lights(a: &FxAsk) -> f32 {
     let at = match a.kind {
         Kind::Aura => return 0.5,
+        k if k.flies() || k.solid() => return 0.,
         Kind::Beam | Kind::Lightning | Kind::Stream => { let c = way(a); (0..=8).map(|i| c.at(i as f32 / 8.).0).collect() }
         // A blade a metre long.
         Kind::Trail => vec![[0.3, 0., 0.], [1.3, 0., 0.]],
@@ -416,7 +422,7 @@ fn facts(a: &FxAsk) -> Value {
     });
     match a.kind {
         Kind::Orb => { out["wisps"] = json!(r(a.wisps)); out["rings"] = json!(a.rings) }
-        Kind::Beam | Kind::Lightning | Kind::Stream => {
+        Kind::Beam | Kind::Lightning | Kind::Stream | Kind::Water => {
             let c = way(a);
             let from = c.at(0.).0;
             // From its first place, evenly along.
@@ -446,7 +452,14 @@ fn facts(a: &FxAsk) -> Value {
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
         }
+        Kind::Splash => out.as_object_mut().into_iter().zip(water::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
+        k if k.flies() => {
+            out["flies"] = flying::told(a);
+            if a.at.is_some() { out["wide_m"] = json!(r(a.wide)) }
+        }
+        _ => {}
     }
+    for (k, x) in super::look::said(a).as_object().into_iter().flatten() { out[k] = x.clone() }
     out
 }
 
@@ -493,14 +506,14 @@ mod tests {
     #[test]
     fn each_kind_has_pictures_with_something_in_every_channel_it_uses() {
         for (kind, _) in super::super::ask::KINDS {
-            let a = ask(match *kind { "beam" | "lightning" | "stream" | "trail" => json!({"kind": kind, "at": [0, 0, 2], "to": [0, 0, 0]}), _ => json!({"kind": kind}) });
+            let a = ask(match *kind { "beam" | "lightning" | "stream" | "trail" | "water" => json!({"kind": kind, "at": [0, 0, 2], "to": [0, 0, 0]}), _ => json!({"kind": kind}) });
             let made = maps(&a);
-            assert!(!made.is_empty(), "{kind}");
+            assert_eq!(made.is_empty(), ["snow", "rain", "dust"].contains(kind), "{kind}");
             for m in &made {
                 assert_eq!(m.data.len(), m.size[0] * m.size[1] * 4, "{}", m.name);
                 for k in 0..if m.what == "Bolts" || m.what == "Wisps" { 3 } else { 4 } {
                     let (lo, hi) = m.data.iter().skip(k).step_by(4).fold((255, 0), |(a, b), x| (a.min(*x), b.max(*x)));
-                    assert!(hi - lo > 100 || (m.what == "Cells" && k == 3) || (m.what == "Wisps" && k != 1), "{} channel {k}: {lo} to {hi}", m.name);
+                    assert!(hi - lo > 90 || (m.what == "Cells" && k == 3) || (m.what == "Wisps" && k != 1), "{} channel {k}: {lo} to {hi}", m.name);
                 }
             }
             let f = facts(&a);

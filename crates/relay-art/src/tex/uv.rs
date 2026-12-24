@@ -878,8 +878,8 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     let flats: Vec<Flat> = grow(m, &all, ROUND).into_par_iter().flat_map_iter(|g| settle(m, &twin, g, ROUND)).collect();
     let mut flats = join(m, &twin, flats);
     flats.extend(known);
-    let close = m.u32s(CLOSE);
     // A piece is of one material, and its faces all as fine.
+    let close = m.u32s(CLOSE);
     let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * if close.is_some_and(|c| c[f.piece.faces[0] as usize] > 0) { CLOSER } else { 1. };
     let mut packed;
     let mut tries = 0;

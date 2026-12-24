@@ -398,6 +398,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let on = |m: &Mesh, u: &Figure| Figure { skin: grow::copied(&m.positions, u, &everyone).into_iter().map(|w| hang_on(w, 4)).collect(), mesh: m.clone(), ..Default::default() };
         // The whole skin, what is hidden of it too: a plate over a hidden chest is as far out as over a bare one.
         let mut below: Vec<Figure> = Vec::new();
+        let mut lent: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
         if let Some(u) = &under {
             below.extend(meshes.iter().zip(&holders).filter(|(_, h)| matches!(h, Holder::Body | Holder::Fitted(_))).map(|(m, _)| on(&m.triangulate(), u)));
         }
@@ -424,10 +425,31 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let [x, y, z] = made.through.1;
                 f.notes.push(format!("{}: what is under it comes {:.1} mm through it at ({x:.2}, {y:.2}, {z:.2}): a larger out= or a higher stiff=", p.name, made.through.0 * 1000.));
             }
+            if let Some(s) = &p.straps {
+                let on = super::wear::bones(&f, &p.over).map_err(say)?;
+                let of = |u: &Figure, v: u32| u.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && on[x.0 as usize].is_some());
+                let near: Vec<[V3; 3]> = skins.iter().flat_map(|u| u.mesh.tris().filter(|t| t.iter().all(|v| of(u, *v))).map(|t| t.map(|v| u.mesh.positions[v as usize])).collect::<Vec<_>>()).collect();
+                let before: Vec<(&str, &super::plate::Made)> = plates.iter().map(|(i, m)| (r.plates[*i].name.as_str(), m)).collect();
+                let mats = [slot(&s.mat), trim];
+                if let Some(mut s) = super::strap::make(p, &made, &before, near, crate::star_plate::size(r) as f32, mats) {
+                    s.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; s.mesh.faces()])));
+                    made.mesh.append(&s.mesh);
+                    lent.push((plates.len(), s.other));
+                }
+            }
             holders.push(Holder::Lames(plates.len()));
             meshes.push(std::mem::take(&mut made.mesh));
             plates.push((plates.len(), made));
         }
+        // Then the bones that carry them; what hangs on the edge of another hangs from it.
+        let mut last: Vec<(String, usize)> = Vec::new();
+        for (p, (_, made)) in r.plates.iter().zip(&mut plates) {
+            let from = if p.hang { last.iter().rev().find(|(n, _)| p.above.contains(n)).map(|x| x.1) } else { None };
+            made.lames = super::harness::add_to(&mut f, &p.name, &made.lames, &made.frames, p.hang, from);
+            if p.hang { last.push((p.name.clone(), f.joints.len() - 1)) }
+        }
+        // A strap that begins on another plate goes with that one there.
+        for (p, on) in lent { for (q, l) in on { let h = plates[q].1.lames[l].clone(); plates[p].1.lames.push(h) } }
     }
     // Garments that fell, each with where its edges are: they move as the skin under them does.
     let first = meshes.len();
@@ -441,6 +463,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let of = falls(k).filter(|_| crate::cloth::is_cord(&r.parts[k].part.shape))?;
         r.parts.iter().enumerate().find(|(i, w)| w.swing.is_some() && falls(*i) == Some(of)).and_then(|(_, w)| w.swing)
     })).collect();
+    let mut stood: Option<super::mount::Ground> = None;
+    let mut plumbs: Vec<(usize, usize, usize, V3, V3)> = Vec::new();
     for (i, w) in r.parts.iter().enumerate() {
         let p = &w.part;
         let say = |e: String| fault(&p.span, e);
@@ -455,6 +479,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             p.xf = Xf::at_rot(at.map(|x| x as f64), turned).then_after(&p.xf);
         }
         let mounted = match mount {
+            Some(Spot::On(_)) if w.with => stood.clone(),
             Some(Spot::On(s)) => {
                 if ground.as_ref().is_none_or(|g| g.0 != meshes.len()) {
                     let tris = std::iter::once(&f.mesh).chain(&meshes).flat_map(|m| { let m = m.triangulate(); (0..m.faces()).map(|t| { let v = m.face_verts(t); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }).collect::<Vec<_>>() }).collect();
@@ -462,11 +487,20 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 }
                 let on = &ground.as_ref().expect("just made").1;
                 let at = super::mount::point(&super::mount::bones(&f, &g), on, s).map_err(say)?;
-                let own = crate::shapes::part_mesh(&p, &r.name, 0, own, inner, files).map_err(say)?;
-                Some(super::mount::Ground::new(on, at, super::mount::half(&own), w.bend, w.sink as f32))
+                Some(if w.plumb.is_some() { super::mount::Ground::plumb(at, w.sink as f32) } else {
+                    let own = crate::shapes::part_mesh(&p, &r.name, 0, own, inner, files).map_err(say)?;
+                    super::mount::Ground::new(on, at, super::mount::half(&own), w.bend, w.sink as f32)
+                })
             }
             _ => None,
         };
+        stood = mounted.clone();
+        if let Some(name) = w.plumb.as_ref().filter(|_| !w.with) {
+            // It turns where it hangs, on a bone of its own: put in now, told what it is when all of it is there.
+            let up = bone(&f, w.bone.as_deref().unwrap_or("pelvis")).map_err(say)?;
+            f.joints.push(super::Joint { name: name.clone(), parent: Some(up), rest: super::math::Trs::HERE });
+            plumbs.push((f.joints.len() - 1, up, meshes.len(), stood.as_ref().map_or([0.; 3], |m| m.xf().point([0.; 3])), stood.as_ref().map_or([1., 0., 0.], |m| m.along())));
+        }
         p_xf.push(mounted.as_ref().map_or(p.xf, |m| m.xf().then_after(&p.xf)));
         let k = meshes.len() as u32;
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
@@ -480,11 +514,17 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         crate::cloth::said(&p.shape, files, &mut f.cloth);
         worn.push(crate::cloth::worn(&p.shape).then(|| crate::cloth::sewn(&p.shape, files)));
         holders.push(match w.bone.as_deref() {
+            _ if w.plumb.is_some() => Holder::Bone(plumbs.last().map_or(0, |p| p.0 as u16)),
             None | Some("body") if under.is_some() => Holder::Body,
             None | Some("auto") => Holder::Nearest,
             Some("body") => return Err(say("bone=\"body\" needs a body: grown muscles or a base()".into())),
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
+    }
+    for (i, (joint, up, from, at, side)) in plumbs.iter().enumerate() {
+        let to = plumbs.get(i + 1).map_or(meshes.len(), |p| p.2);
+        let pts: Vec<V3> = meshes[*from..to].iter().flat_map(|m| m.positions.iter().copied()).collect();
+        f.hung.push(super::harness::plumb(&mut f.joints, *joint, *up, *at, *side, &pts));
     }
     if let Some(b) = f.bare.as_mut().filter(|b| b.mats.is_empty()) { Arc::make_mut(b).mats = mats.clone() }
     if !meshes.is_empty() {
@@ -510,6 +550,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
             None => None,
         };
+        // The armour's own bones, put in since, hold what they were made for and nothing else.
+        let not: Vec<bool> = (0..f.joints.len()).map(|j| not.get(j).copied().unwrap_or(true)).collect();
         let lines = f.lines(&not);
         let mut skin = vec![hang(Vec::new()); m.vertices()];
         // One part alone, its points numbered from its first.
@@ -647,7 +689,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut m = m;
         for (i, one) in fits.iter().enumerate() {
             let at = f.mesh.faces();
-            // The skin in a thin shoe gives way to it.
+            // The skin in a shoe gives way to it, where the foot is fuller than the last.
             let bare: Vec<bool> = { let mut s = vec![false; m.positions.len()]; (0..m.faces()).filter(|t| (part[*t] as usize) < shod).for_each(|t| m.face_verts(t).iter().for_each(|v| s[*v as usize] = true)); s };
             for (mesh, skin, own) in [(&mut f.mesh, &mut f.skin, None), (&mut m, &mut skin, Some(&bare))] {
                 skin.par_iter_mut().zip(&mesh.positions[..]).enumerate().filter(|(v, _)| own.is_none_or(|o| o[*v])).for_each(|(_, (h, p))| if let Some((w, much)) = one.on.holds(*p) {

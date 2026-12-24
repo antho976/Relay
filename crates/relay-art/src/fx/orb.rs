@@ -134,7 +134,7 @@ fn sparks(n: &Now, mid: V3, r: f32, off: f32, noise: &Noise, out: &mut Vec<Line>
         let from = way(own, i, 3);
         let swarm = step(-0.35, 0.5, noise.at(mul(from, 1.7)));
         if !(0. ..1.).contains(&age) || u(11) > 0.25 + swarm {
-            out.push(Line { at: [mid; 2], r: [r * 0.01; 2], c: [[0.; 3]; 2], dot: true });
+            out.push(Line { at: [mid; 2], r: [r * 0.01; 2], c: [[0.; 3]; 2], dot: true, hides: 0. });
             continue;
         }
         let (s, t) = square(from);
@@ -154,7 +154,7 @@ fn sparks(n: &Now, mid: V3, r: f32, off: f32, noise: &Noise, out: &mut Vec<Line>
         let k = step(0., 0.08, age) * (1. - age).powf(1.2) * (0.5 + 0.5 * (TAU * (2. * age * lives + u(9))).sin());
         let c = mul(heat(&a.ramp, 0.4 + 0.6 * u(10).powi(2)), 3. * k);
         let p = add(mid, mul(p, r));
-        out.push(Line { at: [p, add(p, mul(tail, r))], r: [big; 2], c: [c, mul(c, 0.4)], dot: len(tail) < 0.02 });
+        out.push(Line { at: [p, add(p, mul(tail, r))], r: [big; 2], c: [c, mul(c, 0.4)], dot: len(tail) < 0.02, hides: 0. });
     }
 }
 
@@ -188,7 +188,7 @@ pub(super) fn wisp(a: &FxAsk, i: u32, from: V3, (mid, r): (V3, f32), along: f32,
             let c = mul(heat(&a.ramp, 0.42 * (1. - x) + 0.16), 0.8 * k);
             let there = add(mid, mul(p, r));
             if let Some((o, oc)) = was {
-                out.push(Line { at: [o, there], r: [r * (0.006 + 0.01 * x); 2], c: [oc, c], dot: false });
+                out.push(Line { at: [o, there], r: [r * (0.006 + 0.01 * x); 2], c: [oc, c], dot: false, hides: 0. });
             }
             was = Some((there, c));
             // Round, out and up, with the air's own turns.

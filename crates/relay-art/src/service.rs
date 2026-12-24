@@ -134,7 +134,7 @@ fn told(m: &crate::tex::Maps) -> Value {
 
 /// What is said of a painted figure's pictures, beside what is said of the figure.
 fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
-    if let Some(x) = &m.figure.maps {
+    if let Some(x) = &m.figure.painted() {
         v["texture"] = told(x);
         let found = crate::tex::check::check(x, rules, false);
         if !found.is_empty() {
@@ -416,6 +416,13 @@ impl Service {
         if !tiles.is_empty() {
             v["tiles"] = json!(tiles);
         }
+        let effects: Vec<Value> = recipe.effects.iter().filter(|e| only.is_empty() || only.contains(&e.name)).filter_map(|e| {
+            let ask = crate::fx::FxAsk::read(&Value::Object(e.ask.clone()), &e.name).ok()?;
+            Some(crate::fx::look::findings(&ask)).filter(|f| !f.is_empty()).map(|f| json!({"effect": e.name, "findings": f}))
+        }).collect();
+        if !effects.is_empty() {
+            v["effects"] = json!(effects);
+        }
         if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
             let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
             if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
@@ -470,6 +477,9 @@ impl Service {
         }
         if !m.figure.swung.is_empty() {
             v["swing"] = json!(m.figure.swung);
+        }
+        if let Some(h) = m.figure.hair_said() {
+            v["hair"] = h;
         }
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);
@@ -632,6 +642,9 @@ impl Service {
     fn op_view(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "recipe").ok_or_else(|| fail("view needs recipe"))?;
         let name = s(req, "asset").ok_or_else(|| fail("view needs asset"))?;
+        if let Some(fx) = self.effect_named(root, rel, Some(name))? {
+            return self.effect_look(root, rel, &fx, req, false);
+        }
         let said = req.get("overlay").cloned().unwrap_or(Value::Null);
         let show: Option<Show> = serde_json::from_value(said.clone()).ok();
         let overlay: Overlay = if show.is_some() || said.is_null() { Overlay::Materials } else { serde_json::from_value(said.clone()).map_err(|_| fail(format!("overlay is materials, wear, dirt or parts; of what texture() paints also {}", crate::tex::shot::SHOWS)))? };
@@ -955,6 +968,8 @@ impl Service {
         }
         if !effects.is_empty() {
             v["effects"] = json!(effects.iter().map(|e| &e["effect"]).collect::<Vec<_>>());
+            let slow: Vec<Value> = effects.iter().filter(|e| e["findings"].is_array()).map(|e| json!({"effect": e["effect"], "findings": e["findings"]})).collect();
+            if !slow.is_empty() { v["effects_findings"] = json!(slow) }
         } else if godot && !recipe.effects.is_empty() {
             v["effects"] = json!("made in the game for Unreal alone; for Godot, art_effect writes a flipbook of fire, smoke or water");
         }

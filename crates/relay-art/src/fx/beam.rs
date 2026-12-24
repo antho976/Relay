@@ -15,19 +15,19 @@ fn strand(out: &mut Vec<Line>, r: impl Fn(f32) -> f32, n: usize, at: impl Fn(f32
         let s = i as f32 / n as f32;
         let ((p, c), w) = (at(s), r(s));
         if let Some((o, oc, ow)) = was {
-            out.push(Line { at: [o, p], r: [ow, w], c: [oc, c], dot: false });
+            out.push(Line { at: [o, p], r: [ow, w], c: [oc, c], dot: false, hides: 0. });
         }
         was = Some((p, c, w));
     }
 }
 
 fn spark(out: &mut Vec<Line>, p: V3, tail: V3, r: f32, c: V3) {
-    out.push(Line { at: [p, add(p, tail)], r: [r; 2], c: [c, mul(c, 0.35)], dot: true });
+    out.push(Line { at: [p, add(p, tail)], r: [r; 2], c: [c, mul(c, 0.35)], dot: true, hides: 0. });
 }
 
 /// Something that never shows, for one that has no part in this picture: each moment has as many lines as the next.
 fn none(out: &mut Vec<Line>, p: V3) {
-    out.push(Line { at: [p; 2], r: [1e-3; 2], c: [[0.; 3]; 2], dot: true });
+    out.push(Line { at: [p; 2], r: [1e-3; 2], c: [[0.; 3]; 2], dot: true, hides: 0. });
 }
 
 /// The way out of whatever a beam strikes: up, where it comes from above; else back along it.
@@ -47,7 +47,7 @@ fn star(n: &Now, at: V3, w: f32, k: f32, seed: u32, out: &mut Vec<Line>) {
         let d = add(mul(x, co), mul(y, s));
         let p = add(at, mul(d, w * 0.1));
         for (from, to, c0, c1) in [(0., 0.3, 1., 0.3), (0.3, 1., 0.3, 0.)] {
-            out.push(Line { at: [add(p, mul(d, long * from)), add(p, mul(d, long * to))], r: [thin * (1. - 0.6 * from), thin * (1. - 0.6 * to)], c: [mul(c, c0), mul(c, c1)], dot: false });
+            out.push(Line { at: [add(p, mul(d, long * from)), add(p, mul(d, long * to))], r: [thin * (1. - 0.6 * from), thin * (1. - 0.6 * to)], c: [mul(c, c0), mul(c, c1)], dot: false, hides: 0. });
         }
     };
     let beat = Noise::new(seed ^ 0x3a, n.phase(), n.times(1.5));
@@ -87,7 +87,7 @@ fn strike(n: &Now, at: V3, up: V3, w: f32, k: f32, seed: u32, off: f32, out: &mu
         let d = unit(add(d, mul(up, 0.9 - dot(d, up).min(0.) * 1.2)));
         let long = w * (0.7 + 2.2 * luck(own, i, 5)) * step(0., 0.3, age);
         let c = mul(heat(&a.ramp, 0.8), 1.6 * k * (1. - age).powi(2));
-        out.push(Line { at: [add(p, mul(d, w * 0.1)), add(p, mul(d, long))], r: [w * 0.035, w * 0.008], c: [c, [0.; 3]], dot: false });
+        out.push(Line { at: [add(p, mul(d, w * 0.1)), add(p, mul(d, long))], r: [w * 0.035, w * 0.008], c: [c, [0.; 3]], dot: false, hides: 0. });
     }
     for i in 0..(70. * a.sparks) as u32 {
         let u = |k: u32| luck(seed ^ 0x55, i, k);
@@ -302,13 +302,13 @@ fn draw(out: &mut Vec<Line>, p: &[V3], w: f32, lit: f32, part: f32, ramp: [V3; 3
     let k = |i: usize| lit * part * (1. - fades * (i as f32 / n as f32)).max(0.).powf(0.8);
     let thin = |i: usize| w * (0.12 + 0.42 * part) * (1. - 0.6 * fades * i as f32 / n as f32);
     for i in 0..n {
-        out.push(Line { at: [p[i], p[i + 1]], r: [thin(i) * 0.5, thin(i + 1) * 0.5], c: [mul(ramp[0], 9. * k(i)), mul(ramp[0], 9. * k(i + 1))], dot: false });
+        out.push(Line { at: [p[i], p[i + 1]], r: [thin(i) * 0.5, thin(i + 1) * 0.5], c: [mul(ramp[0], 9. * k(i)), mul(ramp[0], 9. * k(i + 1))], dot: false, hides: 0. });
     }
     // What is wide is drawn along fewer places.
     for (by, r, c) in [(4, 1.2, mul(ramp[1], 0.95)), (8, 6., mul(ramp[2], 0.32))] {
         for i in (0..n).step_by(by) {
             let j = (i + by).min(n);
-            out.push(Line { at: [p[i], p[j]], r: [w * r * (0.4 + 0.6 * part); 2], c: [mul(c, k(i)), mul(c, k(j))], dot: false });
+            out.push(Line { at: [p[i], p[j]], r: [w * r * (0.4 + 0.6 * part); 2], c: [mul(c, k(i)), mul(c, k(j))], dot: false, hides: 0. });
         }
     }
 }

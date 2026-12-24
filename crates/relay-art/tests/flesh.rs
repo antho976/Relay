@@ -33,7 +33,8 @@ fn stretch(f: &Figure, clip: usize, at: usize) -> f32 {
     by[by.len() - by.len() / 1000 - 1]
 }
 
-const FAT: &str = "f = Figure('SK_A')\nf.human(height=1.8, masc=1, tris=14000)\nf.fat('all', much=1, sag=.6)\nf.done()\nf.clip('Walk').walk(1)\nb = f.clip('Bend', 1)\nb.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])\nb.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])\n";
+// Its face the same on both sides, which one is not by itself.
+const FAT: &str = "f = Figure('SK_A')\nf.human(height=1.8, masc=1, tris=14000, face={'uneven': -1})\nf.fat('all', much=1, sag=.6)\nf.done()\nf.clip('Walk').walk(1)\nb = f.clip('Bend', 1)\nb.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])\nb.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])\n";
 
 #[test]
 fn fat_hangs_in_folds_and_holds_together() {
@@ -101,7 +102,8 @@ fn skin_has_lines_by_age_and_what_a_call_puts_on_it() {
     let scar = apart(&of("f.skin('scar', at='spine_04:.5@0', long=.12, size=.008)\n")[0], &young[0]);
     assert!(scar > 1e-4 && scar < 0.01, "{scar}");
     let warts = apart(&of("f.skin('warts', at='back', much=1)\n")[1], &young[1]);
-    assert!(warts > 0.0012, "{warts}");
+    // The head is laid out finer and has the most of the picture: the back is a small part of it.
+    assert!(warts > 0.0006, "{warts}");
 }
 
 #[test]
@@ -202,7 +204,8 @@ fn blood_and_dirt_lie_where_they_are_put() {
     // The dead are grey all over, and mud lies on the feet alone.
     assert!(apart(&of("f.stain('dead', much=1)\n")[0], &bare[0]) > 0.2);
     let mud = apart(&of("f.stain('mud')\n")[0], &bare[0]);
-    assert!(mud > 0.005 && mud < 0.12, "{mud}");
+    // Feet are laid out twice as fine as the rest, so they have a good part of the picture.
+    assert!(mud > 0.05 && mud < 0.32, "{mud}");
     let e = |t: &str| fault(&format!("{body}{t}\nf.texture(tex.body(f), size=256)"));
     assert!(e("f.stain('blod', at='chest')").contains("did you mean \"blood\""));
     assert!(e("f.stain('blood')").contains("needs a place"));
