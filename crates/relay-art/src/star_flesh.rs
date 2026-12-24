@@ -105,6 +105,56 @@ pub(crate) fn skin<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span
     Ok(())
 }
 
+/// `f.ink(...)`.
+pub(crate) fn ink<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    use crate::hide::{ink::{InkRecipe, What, KINDS}, motifs::{BANDS, FACES, FLAT}, places::WORDS};
+    let words = || FLAT.iter().chain(&BANDS).chain(&FACES).copied().filter(|w| *w != "runes").collect::<Vec<_>>();
+    let what = match (b.get("what"), b.get("text")) {
+        (Some(_), Some(_)) => anyhow::bail!("ink() draws a word, an SVG path or text=, not two of them in one call"),
+        (None, None) => anyhow::bail!("ink() needs what to draw: one of {}, an SVG path, or text=\"...\"", words().join(", ")),
+        (None, Some(_)) => {
+            let (text, font) = (b.string("text", "")?, b.string("font", "serif")?);
+            if text.chars().count() > 400 { anyhow::bail!("ink() `text` has {} letters; no skin takes more than 400 in one drawing", text.chars().count()) }
+            if !crate::model::text::FONTS.contains(&font.as_str()) { anyhow::bail!("ink() has no font {font:?}; there are {}", crate::model::text::FONTS.join(", ")) }
+            What::Text { text, font }
+        }
+        (Some(_), None) => {
+            let w = b.string("what", "")?;
+            if w.starts_with(['M', 'm']) && w.contains(|c: char| c.is_ascii_digit()) {
+                if w.len() > 200_000 { anyhow::bail!("ink() is given an SVG path of {} characters; 200000 is the most: draw it plainer", w.len()) }
+                What::Path(w)
+            } else if words().contains(&w.as_str()) { What::Named(w) }
+            else { match nearest(&w, &words()) {
+                Some(n) => anyhow::bail!("ink() has no drawing {w:?}; did you mean {n:?}?"),
+                None => anyhow::bail!("ink() has no drawing {w:?}; there are {}, an SVG path (\"M0 0 L...\") and text=\"...\"", words().join(", ")),
+            } }
+        }
+    };
+    let name = match &what { What::Named(n) => n.as_str(), _ => "" };
+    let (band, on_face) = (BANDS.contains(&name), FACES.contains(&name));
+    let kind = b.string("kind", if on_face { "paint" } else { "tattoo" })?;
+    if !KINDS.contains(&kind.as_str()) { anyhow::bail!("ink() has no kind {kind:?}; there are {}", KINDS.join(", ")) }
+    let at = if b.get("at").is_some() || on_face { b.string("at", "face")? } else { String::new() };
+    if at.is_empty() { anyhow::bail!("ink({name:?}) needs a place: at=\"upperarm_l:.4@90\", a bone, how far along it and how far round, or a word such as \"back\"") }
+    if on_face && at != "face" { anyhow::bail!("ink({name:?}) is laid by the features of a face: leave at= out") }
+    if !WORDS.contains(&at.as_str()) && !at.contains([':', '@', '+']) && !f.bones.iter().any(|b| b.name == at) && (f.human.is_some() || !f.bones.is_empty()) {
+        match nearest(&at, &WORDS) {
+            Some(n) => anyhow::bail!("ink() has no place {at:?}; did you mean {n:?}?"),
+            None => anyhow::bail!("ink() has no place {at:?}; there are {}, and any place on a bone, \"spine_03:.5@70\"", WORDS.join(", ")),
+        }
+    }
+    let size = b.get("size").map(|_| b.f64("size", 0.)).transpose()?;
+    if let Some(s) = size.filter(|s| !(0.004..=3.).contains(s)) { anyhow::bail!("ink() `size` is in metres along its longer side, 0.004 to 3, not {s}") }
+    let turn = b.f64("turn", 0.)?;
+    if !(-360. ..=360.).contains(&turn) { anyhow::bail!("ink() `turn` is in degrees, -360 to 360, not {turn}") }
+    let color = match b.get("color") { Some(v) => Some(crate::star_tex::color(v, heap, "ink() `color`")?), None => None };
+    let round = b.bool("round", band)?;
+    if band && !round { anyhow::bail!("ink({name:?}) is a band and goes round the limb: round=False is for the others") }
+    let on = if b.get("on").is_some() { names(b, "on", "", heap)? } else { Vec::new() };
+    f.inks.push(InkRecipe { what, at, kind, size, turn, round, color, much: share(b, "much", 1., 1.)?, worn: share(b, "worn", 0.25, 1.)?, glow: share(b, "glow", 0., 5.)?, both: b.bool("both", false)?, seed: b.uint("seed", 1, 0)?, on, span });
+    Ok(())
+}
+
 /// `f.stain(...)`.
 pub(crate) fn stain<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
     use crate::hide::{places::WORDS, stain::{usual_place, StainRecipe, KINDS}};
@@ -139,7 +189,7 @@ pub(crate) fn stain<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, spa
 fn placed(f: &FigureRecipe, b: &Bound) -> anyhow::Result<String> {
     let at = b.string("at", "")?;
     if f.human.is_none() && f.lumps.is_empty() && f.base.is_none() { anyhow::bail!("{}() needs a body: call it after human(), cap() and egg(), or base()", b.fname) }
-    if !crate::rig::graft::placed(&at) { anyhow::bail!("{}() `at` is a place on the skin, \"spine_03:.5@30\": a bone, how far along it, and the degrees round it (0 its front, 90 its outer side), not {at:?}", b.fname) }
+    if !crate::rig::graft::placed(&at) { anyhow::bail!("{}() `at` is a place on the skin, \"spine_03:.5@30\": a bone, how far along it, and the degrees round it (0 its front, 90 its outer side){}, not {at:?}", b.fname, if b.fname == "horn" { ", or \"brow\", \"temples\", \"crown\", \"hands\", \"feet\"" } else { "" }) }
     // With its own bones a name that is none is told here, where the recipe says it.
     if f.base.is_none() { crate::star_lines::look(&f.bones, &at)?; }
     Ok(at)
@@ -188,6 +238,42 @@ pub(crate) fn eye(f: &mut FigureRecipe, b: &Bound, span: crate::recipe::Span) ->
     Ok(())
 }
 
+pub(crate) fn crust<'v>(f: &mut FigureRecipe, b: &Bound<'v>, heap: Heap<'v>, span: crate::recipe::Span) -> anyhow::Result<()> {
+    use crate::hide::places::WORDS;
+    use crate::rig::graft::{crust::{kind, Crust, KINDS}, Graft, What};
+    if f.human.is_none() && f.lumps.is_empty() && f.base.is_none() { anyhow::bail!("crust() needs a body: call it after human(), cap() and egg(), or base()") }
+    let k = b.string("kind", "plates")?;
+    let all = KINDS.map(|k| k.name);
+    let Some(usual) = kind(&k) else {
+        match nearest(&k, &all) { Some(n) => anyhow::bail!("crust() has no kind {k:?}; did you mean {n:?}?"), None => anyhow::bail!("crust() has no kind {k:?}; there are {}", all.join(", ")) }
+    };
+    if b.get("at").is_none() { anyhow::bail!("crust() needs a place or a list of them: at=[\"shoulders\", \"elbows\", \"head:.6@0\"]") }
+    let tall = f.human.as_ref().map_or(1., |h| h.height / 1.8);
+    let or = |v: f64, d: f64| if v > 0. { v } else { d };
+    let size = or(metres(b, "size", 0.5)?, usual.size * tall);
+    if size < 0.004 * tall { anyhow::bail!("crust() `size` is metres across a plate: {size} is as fine as sand; bumps that small are f.skin(\"warts\")") }
+    let thick = or(metres(b, "thick", 0.2)?, usual.thick * size / usual.size);
+    if thick > size { anyhow::bail!("crust() `thick` is {thick:.3} m on plates {size:.3} m across: up to as thick as they are wide; for what stands out further say spikes= and long=") }
+    let c = Crust {
+        kind: k, much: share(b, "much", 0.5, 1.)?, size, thick, spikes: share(b, "spikes", if usual.name == "plates" { 0.3 } else { 0. }, 1.)?, long: or(metres(b, "long", 1.)?, 0.085 * tall),
+        reach: or(metres(b, "reach", 3.)?, 0.10 * tall), color: match b.get("color") { Some(v) => Some(crate::star_tex::color(v, heap, "crust() `color`")?), None => None }, mat: b.string("mat", "Bone")?,
+    };
+    let (both, seed) = (b.bool("both", false)?, b.uint("seed", 1, 0)?);
+    for at in names(b, "at", "", heap)? {
+        if !WORDS.contains(&at.as_str()) {
+            if !crate::rig::graft::placed(&at) {
+                match nearest(&at, &WORDS) {
+                    Some(n) => anyhow::bail!("crust() has no place {at:?}; did you mean {n:?}?"),
+                    None => anyhow::bail!("crust() has no place {at:?}; there are {}, and any place on a bone, \"spine_03:.5@70\"", WORDS.join(", ")),
+                }
+            }
+            if f.base.is_none() { crate::star_lines::look(&f.bones, &at)?; }
+        }
+        f.grafts.push(Graft { at, both, seed, what: What::Crust(c.clone()), span: span.clone() });
+    }
+    Ok(())
+}
+
 pub(crate) fn horn(f: &mut FigureRecipe, b: &Bound, span: crate::recipe::Span) -> anyhow::Result<()> {
     use crate::rig::graft::{horn::{kind, Horn, KINDS}, Graft, What};
     let k = b.string("kind", "horn")?;
@@ -196,7 +282,8 @@ pub(crate) fn horn(f: &mut FigureRecipe, b: &Bound, span: crate::recipe::Span) -
         match nearest(&k, &all) { Some(n) => anyhow::bail!("horn() has no kind {k:?}; did you mean {n:?}?"), None => anyhow::bail!("horn() has no kind {k:?}; there are {}", all.join(", ")) }
     };
     let tips = matches!(b.string("at", "")?.as_str(), "hands" | "feet");
-    let at = if tips { b.string("at", "")? } else { placed(f, b)? };
+    let head = crate::rig::graft::horn::on_head(&b.string("at", "")?);
+    let at = if tips || head { b.string("at", "")? } else { placed(f, b)? };
     let tall = f.human.as_ref().map_or(1., |h| h.height / 1.8);
     let or = |v: f64, d: f64| if v > 0. { v } else { d * tall };
     let long = or(metres(b, "long", 5.)?, long);
@@ -208,6 +295,6 @@ pub(crate) fn horn(f: &mut FigureRecipe, b: &Bound, span: crate::recipe::Span) -
     if many > 1 && to.is_none() && !tips { anyhow::bail!("horn() `many` stand in a row from `at` to another place: say that too, to=\"spine_05:.5@180\"") }
     if let Some(t) = &to { if !crate::rig::graft::placed(t) { anyhow::bail!("horn() `to` is a place on the skin as `at` is, \"spine_05:.5@180\", not {t:?}") } }
     let h = Horn { long, thick, bend: degrees(b, "bend", bend, 700.)?, turn: degrees(b, "turn", if tips { 180. } else { 0. }, 360.)?, lean: degrees(b, "lean", if tips { 0. } else { lean }, 85.)?, to, many, uneven: share(b, "uneven", if many > 1 { 0.35 } else { 0. }, 1.)?, mat: b.string("mat", "Horn")?, kind: k };
-    f.grafts.push(Graft { at, both: b.bool("both", tips)?, seed: b.uint("seed", 1, 0)?, what: What::Horn(h), span });
+    f.grafts.push(Graft { at, both: b.bool("both", tips || head)?, seed: b.uint("seed", 1, 0)?, what: What::Horn(h), span });
     Ok(())
 }

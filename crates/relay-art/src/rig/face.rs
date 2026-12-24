@@ -143,7 +143,7 @@ pub fn seconds(text: &str) -> f64 { spell(text).iter().map(|s| s.1 as f64).sum::
 fn quick(x: f32) -> f32 { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) }
 
 /// A shape by its name, or its two sides.
-fn shapes(f: &Figure, name: &str) -> Vec<usize> {
+pub(super) fn shapes(f: &Figure, name: &str) -> Vec<usize> {
     let at = |n: &str| f.morphs.iter().position(|m| m.name == n);
     at(name).map(|i| vec![i]).unwrap_or_else(|| ["_l", "_r"].iter().filter_map(|s| at(&format!("{name}{s}"))).collect())
 }
@@ -153,7 +153,7 @@ fn none(f: &Figure, want: &str) -> String {
     format!("the face has no shape for {want}{}: f.eyes() gives a human() all of them, and f.face(\"jaw_open\", pulls) makes one on another body", if has.is_empty() { String::new() } else { format!(" (it has {})", has.join(", ")) })
 }
 
-fn raise(c: &mut Clip, i: usize, shape: usize, much: f32) {
+pub(super) fn raise(c: &mut Clip, i: usize, shape: usize, much: f32) {
     if let Some(m) = c.morphs.get_mut(i).and_then(|m| m.get_mut(shape)) { *m = m.max(much.clamp(0., 1.)) }
 }
 

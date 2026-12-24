@@ -56,10 +56,15 @@ pub struct Plume {
     pub burns: bool,
     pub open: bool,
     pub seed: u32,
+    /// How many steps a picture of it takes: what moves is drawn out by so much.
+    pub shutter: f32,
 }
 
 /// The kinds there are, for those who ask.
 pub const KINDS: &[&str] = &["incense", "smoke", "steam", "chimney", "dust", "fire", "torch", "explosion", "magic"];
+
+/// Triangles that are made when they are asked for.
+pub type Tris<'a> = Box<dyn Fn() -> Vec<[V3; 3]> + Sync + 'a>;
 
 /// What stands in the smoke's way from one of its steps on, until the next that is said: known by its key, and
 /// only asked for when the smoke has come so far. Whole things, by where a cloud has them (its source at the
@@ -67,7 +72,11 @@ pub const KINDS: &[&str] = &["incense", "smoke", "steam", "chimney", "dust", "fi
 pub struct Stand<'a> {
     pub from: usize,
     pub key: [u8; 32],
-    pub tris: Box<dyn Fn() -> Vec<[V3; 3]> + Sync + 'a>,
+    pub tris: Tris<'a>,
+    /// The same triangles so many steps before, when they go about.
+    pub was: Option<(f32, Tris<'a>)>,
+    /// How far what the smoke comes from goes in a step, from here on.
+    pub drift: V3,
 }
 
 /// How many times wider, a step of [`WIDER`] cells at a time, a box may get under a ceiling, and by how much more
@@ -78,7 +87,7 @@ const MORE: f32 = 1.3;
 
 impl Plume {
     /// So many steps wider.
-    fn wider(&self, steps: usize) -> Plume {
+    pub fn wider(&self, steps: usize) -> Plume {
         Plume { n: [self.n[0] + steps * WIDER, self.n[1] + steps * WIDER, self.n[2]], ..self.clone() }
     }
 
@@ -137,7 +146,7 @@ impl Plume {
     pub fn named(kind: &str) -> Option<Plume> {
         let wisp = Plume {
             n: [48, 48, 128], short: 0, fine: 3, from: 0.8, tall: 0.3, rim: 0.85, heat: 1., rise: 0.10, curl: 0.014, cool: 0.006, drag: 0.004, gust: 0.06, gusts: 30., stir: 0.10, stirs: 9., calm: 40.,
-            stray: 0.012, thins: [150., 110.], points: 1_600_000, burst: 0, blast: 0., swells: 0., swirl: 0., arms: 0, tongues: 0., wind: [0.; 3], full: 225, burns: false, open: true, seed: 1,
+            stray: 0.012, thins: [150., 110.], points: 1_600_000, burst: 0, blast: 0., swells: 0., swirl: 0., arms: 0, tongues: 0., wind: [0.; 3], full: 225, burns: false, open: true, seed: 1, shutter: 0.,
         };
         Some(match kind {
             // A thread that stands straight, then sways, then folds.
@@ -165,6 +174,11 @@ impl Plume {
         } else { self.from * self.tall + 2.5 }]
     }
 
+    /// How many cells 1 is to a [`Cloud`].
+    pub fn tall(&self) -> f32 {
+        self.high()
+    }
+
     /// How high its box is above what it comes from, in cells: what 1 is to a [`Cloud`].
     fn high(&self) -> f32 {
         self.tall_in() - self.source()[2]
@@ -184,10 +198,12 @@ impl Plume {
         // It is what stood there up to its step that made it so.
         let key = |s: usize| {
             let mut h = blake3::Hasher::new();
-            h.update(format!("plume 1|{own}|{s}").as_bytes());
+            h.update(format!("plume 2|{own}|{s}").as_bytes());
             for w in stands.iter().filter(|w| w.from <= s) {
                 h.update(&(w.from as u64).to_le_bytes());
                 h.update(&w.key);
+                w.drift.iter().for_each(|x| { h.update(&x.to_le_bytes()); });
+                h.update(&w.was.as_ref().map_or(0., |w| w.0).to_le_bytes());
             }
             *h.finalize().as_bytes()
         };
@@ -221,11 +237,21 @@ impl Plume {
         let (mut told, mut lost) = (0, false);
         for s in 0..=last {
             if let Some(stand) = stands.iter().find(|w| w.from == s) {
-                let (w, within) = self.walls((stand.tris)());
+                let tris = (stand.tris)();
+                let (from, k) = (self.source(), self.high());
+                flow.drift = mul(stand.drift, k);
+                let was = stand.was.as_ref().filter(|_| !tris.is_empty()).map(|(steps, was)| (*steps, was())).filter(|w| w.1.len() == tris.len());
+                let moved = was.map(|(steps, was)| { let put = |t: &[[V3; 3]]| -> Vec<[V3; 3]> { t.iter().map(|t| t.map(|p| add(from, mul(p, k)))).collect() }; (steps, put(&was), put(&tris)) });
+                let (w, within) = self.walls(tris);
                 let from = w.as_ref().and_then(|w| self.starts(w));
                 lost |= within || w.is_some() && from.is_none();
                 src = from.unwrap_or(self.source());
                 flow.walls = w.filter(|_| from.is_some()).map(Arc::new);
+                // How it goes is told from the box; the air's own speed is told from the room.
+                flow.dragged = match (&flow.walls, moved) {
+                    (Some(w), Some((steps, was, now))) => w.dragged(&was, &now, steps).into_iter().map(|(i, v, much)| (i, add(v, flow.drift), much)).collect(),
+                    _ => Vec::new(),
+                };
                 if let Some(w) = &flow.walls {
                     points.par_iter_mut().for_each(|p| p.at = w.out(p.at));
                 }
@@ -263,7 +289,7 @@ impl Plume {
                     points[first..].par_iter_mut().for_each(|p| p.at = w.along(src, p.at));
                 }
             }
-            let (look, high) = (Look::new(&flow.v, n), src[2]);
+            let (look, high, drift) = (Look::new(&flow.v, n), src[2], flow.drift);
             points.par_chunks_mut(8192).for_each(|part| for p in part {
                 let at = F4::of(&[p.at[0], p.at[1], p.at[2], 0.]);
                 // One let go within this step has only the rest of it to go: or they rise in beads.
@@ -271,7 +297,7 @@ impl Plume {
                 let cell = walls.map_or(0, |w| w.cell(p.at));
                 let m = match walls {
                     Some(w) if w.beside(cell) => w.look(&flow.v, p.at),
-                    _ => look.at4(at.add(look.at4(at).mul(F4::all(0.5 * part)))).to(),
+                    _ => look.at4(at.add(look.at4(at).sub(F4::of(&[drift[0], drift[1], drift[2], 0.])).mul(F4::all(0.5 * part)))).to(),
                 };
                 // Finer whirls come in with height, and are as strong as the air there is fast.
                 let up = ((p.at[2] - high - self.calm) / (self.calm + 12.)).clamp(0., 1.);
@@ -297,14 +323,16 @@ impl Plume {
                     go[1] += q[0] * round + q[1] * draw;
                     go[2] += self.swirl * (0.55 + 0.3 * up);
                 }
-                if let Some(w) = walls.filter(|w| w.meets(cell, w.aside(cell, p.at), &[go[0], go[1], go[2], 0.])) {
-                    let to = w.along(p.at, std::array::from_fn(|i| p.at[i] + go[i] * part));
-                    (p.went, p.at) = (std::array::from_fn(|i| (to[i] - p.at[i]) / part.max(1e-3)), to);
+                // Told from the box, which goes with what it comes from.
+                let on = sub(go, drift);
+                if let Some(w) = walls.filter(|w| w.meets(cell, w.aside(cell, p.at), &[on[0], on[1], on[2], 0.])) {
+                    let to = w.along(p.at, std::array::from_fn(|i| p.at[i] + on[i] * part));
+                    (p.went, p.at) = (std::array::from_fn(|i| (to[i] - p.at[i]) / part.max(1e-3) + drift[i]), to);
                     continue;
                 }
                 p.went = go;
                 for i in 0..3 {
-                    p.at[i] += go[i] * part;
+                    p.at[i] += on[i] * part;
                 }
             });
             // Each strays by as much as its time, always the same way, so it blurs and never flickers.
@@ -379,12 +407,18 @@ impl Plume {
                 if let Some(w) = walls.filter(|w| { let c = w.cell(p.at); w.meets(c, w.aside(c, p.at), &[p.off[0] * far, p.off[1] * far, p.off[2] * far, 0.]) }) {
                     at = w.until(p.at, at);
                 }
-                let q: [f32; 3] = at.map(|x| x * k - 0.5);
-                if (0..3).any(|i| !(q[i] >= 0. && q[i] < n[i] as f32 - 1.)) {
-                    continue;
+                // While the lens is open it goes on: laid along its way, a place of the grid at a time.
+                let way = mul(p.went, self.shutter);
+                let many = if self.shutter > 0. { ((way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt() * k).ceil().clamp(1., 12.) } else { 1. };
+                for j in 0..many as usize {
+                    let on = (j as f32 + 0.5) / many - 0.5;
+                    let q: [f32; 3] = std::array::from_fn(|i| (at[i] + way[i] * on) * k - 0.5);
+                    if (0..3).any(|i| !(q[i] >= 0. && q[i] < n[i] as f32 - 1.)) {
+                        continue;
+                    }
+                    let i = q.map(|x| x as usize);
+                    out[i[2] / DEEP].push(Drop { at: (i[0] + n[0] * i[1] + slab * (i[2] % DEEP)) as u32, f: std::array::from_fn(|k| q[k] - i[k] as f32), much: [w / many, w * h / many] });
                 }
-                let i = q.map(|x| x as usize);
-                out[i[2] / DEEP].push(Drop { at: (i[0] + n[0] * i[1] + slab * (i[2] % DEEP)) as u32, f: std::array::from_fn(|k| q[k] - i[k] as f32), much: [w, w * h] });
             }
             out
         }).collect();
@@ -530,7 +564,7 @@ mod tests {
     }
 
     fn there(from: usize, tris: Vec<[V3; 3]>) -> Stand<'static> {
-        Stand { from, key: *blake3::hash(format!("{tris:?}").as_bytes()).as_bytes(), tris: Box::new(move || tris.clone()) }
+        Stand { from, key: *blake3::hash(format!("{tris:?}").as_bytes()).as_bytes(), tris: Box::new(move || tris.clone()), was: None, drift: [0.; 3] }
     }
 
     /// How much of it is where, by its places' middles.
@@ -562,6 +596,39 @@ mod tests {
         let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| { let mut out = None; low.blow(&[160], &[there(0, tris.clone())], |_, c, _| out = Some(c)); out.unwrap() });
         assert_eq!(alone.thick, shut.thick);
         assert!(Arc::ptr_eq(&shut, &low.at(&[160], &[there(0, tris)])[0]));
+    }
+
+    #[test]
+    fn what_goes_through_smoke_takes_it_along_and_smoke_stays_behind_what_it_comes_from() {
+        let p = small();
+        // How far aside it is, on the whole, in a band of heights.
+        let aside = |c: &Cloud, k: usize, lo: f32, hi: f32| {
+            let mut sum = [0f32; 2];
+            for (i, t) in c.thick.iter().enumerate() {
+                let q: V3 = std::array::from_fn(|k| c.lo[k] + ([i % c.n[0], i / c.n[0] % c.n[1], i / (c.n[0] * c.n[1])][k] as f32 + 0.5) * c.step);
+                if q[2] > lo && q[2] < hi { sum = [sum[0] + t * q[k], sum[1] + t] }
+            }
+            sum[0] / sum[1].max(1e-9)
+        };
+        // A paddle that sweeps across, a cell or so a step.
+        let at = |s: usize| block([-0.30 + 0.018 * (s as f32 - 120.), -0.12, 0.25], [-0.26 + 0.018 * (s as f32 - 120.), 0.12, 0.45]);
+        let sweep = |pulls: bool| -> Vec<Stand<'static>> { (120..150).step_by(2).map(|s| Stand { was: pulls.then(|| (2., Box::new(move || at(s - 2)) as Tris<'static>)), ..there(s, at(s)) }).collect() };
+        let (with, only) = (p.at(&[150], &sweep(true)).remove(0), p.at(&[150], &sweep(false)).remove(0));
+        let (a, b) = (aside(&with, 0, 0.2, 0.5), aside(&only, 0, 0.2, 0.5));
+        assert!(a > b + 0.01, "dragged to {a}, and only parted to {b}");
+        assert!(with.thick.iter().all(|x| x.is_finite()));
+        // Its source goes to one side: what it let go is on the other.
+        let stood = |drift: V3| p.at(&[150], &[Stand { drift, ..there(60, Vec::new()) }]).remove(0);
+        let (still, left) = (stood([0.; 3]), stood([0.002, 0., 0.]));
+        assert!(still.thick == p.at(&[150], &[]).remove(0).thick);
+        assert!(aside(&left, 0, 0.3, 0.8) < aside(&still, 0, 0.3, 0.8) - 0.04, "{} {}", aside(&left, 0, 0.3, 0.8), aside(&still, 0, 0.3, 0.8));
+        // While the lens is open it goes up: as much of it, less sharp.
+        let open = Plume { shutter: 6., ..p.clone() }.at(&[150], &[]).remove(0);
+        let shut = p.at(&[150], &[]).remove(0);
+        let all = |c: &Cloud| c.thick.iter().sum::<f32>();
+        assert!((all(&open) / all(&shut) - 1.).abs() < 0.05, "{} {}", all(&open), all(&shut));
+        let sharp = |c: &Cloud| c.thick.iter().map(|x| x * x).sum::<f32>();
+        assert!(sharp(&open) < 0.97 * sharp(&shut), "{} {}", sharp(&open), sharp(&shut));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! meet end to end are one line, with no knots where they join. All of it lights what is round it: what it gives is
 //! put into a few boxes ([`Cast`]) that paths aim for, as they do for fire ([`crate::render::flame`]).
 
-use super::noise::step;
+use super::noise::{step, Noise, Skin};
 use crate::render::eye::Eye;
 use crate::render::flame::{Flame, PARTS};
 use crate::render::light::{Light, Odds};
@@ -22,12 +22,15 @@ pub struct Line {
     pub r: [f32; 2],
     pub c: [V3; 2],
     pub dot: bool,
+    /// How much of what is behind it its middle hides. One that hides something is no light but a thing in it: its
+    /// `c` is how much of the light there it gives back ([`Glows::lit`]).
+    pub hides: f32,
 }
 
 impl Line {
     fn mix(&self, b: &Line, t: f32) -> Line {
         let m = |a: V3, b: V3| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
-        Line { at: [m(self.at[0], b.at[0]), m(self.at[1], b.at[1])], r: [self.r[0] + (b.r[0] - self.r[0]) * t, self.r[1] + (b.r[1] - self.r[1]) * t], c: [m(self.c[0], b.c[0]), m(self.c[1], b.c[1])], dot: self.dot }
+        Line { at: [m(self.at[0], b.at[0]), m(self.at[1], b.at[1])], r: [self.r[0] + (b.r[0] - self.r[0]) * t, self.r[1] + (b.r[1] - self.r[1]) * t], c: [m(self.c[0], b.c[0]), m(self.c[1], b.c[1])], dot: self.dot, hides: self.hides + (b.hides - self.hides) * t }
     }
 }
 
@@ -63,6 +66,24 @@ impl Pass {
 /// What a ball shows a ray: light, and how much of what is behind it it hides.
 pub type Paint = Arc<dyn Fn(&Pass) -> [f32; 4] + Send + Sync>;
 
+/// What a ball's paint is made of, for the graphics card, which has the same two paints (gpu/wgsl/glow.wgsl): a change to
+/// one is a change to the other, and `tests/gpu.rs` holds them to each other.
+#[derive(Clone)]
+pub struct Own {
+    /// A shield; else an orb.
+    pub shield: bool,
+    pub ramp: [V3; 3],
+    /// How wide a pixel is on it, how wild it is, how far it has boiled up, how many rims it has.
+    pub px: f32,
+    pub wild: f32,
+    pub rise: f32,
+    pub rims: u32,
+    /// What all its light is times.
+    pub by: f32,
+    pub skins: Vec<Arc<Skin>>,
+    pub noises: Vec<Arc<Noise>>,
+}
+
 #[derive(Clone)]
 pub struct Ball {
     pub at: V3,
@@ -72,6 +93,9 @@ pub struct Ball {
     /// How far out of it there is anything to see, in its radius.
     pub reach: f32,
     pub paint: Paint,
+    pub own: Option<Own>,
+    /// Where in it its light comes from, when that is not all over it.
+    pub glows: Vec<V3>,
 }
 
 /// Glowing mist: how hot each place of a box is, and what heat looks like.
@@ -94,6 +118,9 @@ pub struct Glow {
     pub mists: Vec<Mist>,
     /// How much of what it gives falls on what is round it: 1 as it is.
     pub cast: f32,
+    /// How much whiter that is than what is seen of it, and how near (metres) it grows no brighter any more.
+    pub white: f32,
+    pub soft: f32,
     /// Seconds from its first moment to its last.
     pub open: f32,
 }
@@ -116,9 +143,9 @@ const ROOT_PI: f32 = 1.772_453_9;
 /// How far from its middle a line is looked for, in its radius.
 const REACH: f32 = 2.7;
 
-/// What a ray sees of a line, and how far off that is.
+/// What a ray sees of a line, how far off that is, and how much of what is behind it it hides.
 #[inline]
-fn stroke(l: &Line, o: V3, d: V3, far: f32) -> Option<(V3, f32)> {
+fn stroke(l: &Line, o: V3, d: V3, far: f32) -> Option<(V3, f32, f32)> {
     let (va, vb) = (sub(l.at[0], o), sub(l.at[1], o));
     let (za, zb) = (dot(va, d), dot(vb, d));
     let (pa, e) = (sub(va, mul(d, za)), sub(sub(vb, va), mul(d, zb - za)));
@@ -148,7 +175,7 @@ fn stroke(l: &Line, o: V3, d: V3, far: f32) -> Option<(V3, f32)> {
     };
     // Soft where it goes into something, and right before the eye.
     let k = k * step(-r, r, far - z) * step(0., 6. * r, z);
-    (k > 1e-5).then(|| (std::array::from_fn(|i| (l.c[0][i] + (l.c[1][i] - l.c[0][i]) * sc) * k), z))
+    (k > 1e-5).then(|| (std::array::from_fn(|i| (l.c[0][i] + (l.c[1][i] - l.c[0][i]) * sc) * k), z, (l.hides * k).min(1.)))
 }
 
 /// A box in a tree of boxes: two more, the first right after it, or `many` lines from `from` on.
@@ -267,7 +294,7 @@ impl Cast {
             if to > t && b != [0.; 3] {
                 let m = (t + to) / 2.;
                 let (a, c) = (odds[self.light] * self.flame.chance(&picks, add(o, mul(d, m))) * m * m, pdf / self.flame.deep);
-                out = add(out, mul(b, (to - t) * c * c / (a * a + c * c).max(1e-30)));
+                out = add(out, mul(b, self.flame.counts(m) * (to - t) * c * c / (a * a + c * c).max(1e-30)));
             }
             t = to;
             i[k] += by[k];
@@ -297,6 +324,25 @@ pub struct Glows {
     /// All of it is in here.
     lo: V3,
     hi: V3,
+}
+
+/// Of a cast its light, its flame, and its places: from where, how wide, how many and what each gives.
+#[cfg(feature = "gpu")]
+pub(crate) type Thrown<'a> = (usize, &'a Flame, V3, f32, [usize; 3], &'a [V3]);
+
+/// All of it as it lies, for the graphics card.
+#[cfg(feature = "gpu")]
+pub(crate) struct Parts<'a> {
+    pub lines: &'a [Line],
+    pub many: usize,
+    pub moments: usize,
+    /// Each box of the tree over the lines: its ends, the second below it or its first line, and how many it holds.
+    pub nodes: Vec<(V3, V3, u32, u32)>,
+    pub order: &'a [u32],
+    pub balls: &'a [(Ball, V3)],
+    pub mists: &'a [Mist],
+    pub casts: Vec<Thrown<'a>>,
+    pub ends: [V3; 2],
 }
 
 /// How much of the light a metre's way through the air there lets through, by how far it is.
@@ -342,6 +388,7 @@ impl Glows {
                 let k = if l.dot { (r / wide) * (r / wide) } else { r / wide };
                 l.r[e] = wide;
                 l.c[e] = mul(l.c[e], k);
+                l.hides *= k.sqrt();
             }
             if l.dot {
                 l.at = [sub(l.at[0], mul(by[0], 0.5)), add(l.at[1], mul(by[1], 0.5))];
@@ -369,8 +416,27 @@ impl Glows {
         out
     }
 
+    #[cfg(feature = "gpu")]
+    pub(crate) fn parts(&self) -> Parts<'_> {
+        Parts {
+            lines: &self.lines, many: self.many, moments: self.moments, nodes: self.tree.nodes.iter().map(|n| (n.lo, n.hi, n.from, n.many)).collect(), order: &self.tree.order, balls: &self.balls, mists: &self.mists,
+            casts: self.casts.iter().map(|c| (c.light, &*c.flame, c.lo, c.wide, c.n, &c.burns[..])).collect(), ends: [self.lo, self.hi],
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.many == 0 && self.balls.is_empty() && self.mists.is_empty()
+    }
+
+    /// Lights what is a thing and no light, each by what gets to it half way through the picture.
+    pub fn lit(&mut self, light: impl Fn(V3) -> V3 + Sync) {
+        let mid = self.moments / 2 * self.many;
+        let some: Vec<(usize, V3)> = (0..self.many).into_par_iter().filter(|i| self.lines[mid + i].hides > 0.).map(|i| { let l = &self.lines[mid + i]; (i, light(mul(add(l.at[0], l.at[1]), 0.5))) }).collect();
+        for (i, l) in some {
+            for k in 0..self.moments {
+                self.lines[k * self.many + i].c.iter_mut().for_each(|c| (0..3).for_each(|j| c[j] *= l[j]));
+            }
+        }
     }
 
     pub fn moves(&self) -> bool {
@@ -433,9 +499,10 @@ impl Glows {
             let a = &self.lines[k * self.many + i as usize];
             let now;
             let l = if self.moments > 1 { now = a.mix(&self.lines[(k + 1) * self.many + i as usize], t); &now } else { a };
-            if let Some((c, z)) = stroke(l, po, pd, pfar) {
+            if let Some((c, z, h)) = stroke(l, po, pd, pfar) {
                 let k = seen(z) * hides.iter().take(self.balls.len()).filter(|h| z > h.0).map(|h| h.1).product::<f32>();
-                light = add(light, mul(c, k));
+                light = add(mul(light, 1. - h), mul(c, k));
+                lets *= 1. - h;
             }
         });
         (light, lets)
@@ -513,12 +580,8 @@ pub fn heat(ramp: &[V3; 3], h: f32) -> V3 {
 }
 
 impl Glow {
-    /// What it gives, put in boxes: one lot of them, or a few along something long and thin.
-    fn casts(&self) -> Vec<Cast> {
-        if self.cast <= 0. {
-            return Vec::new();
-        }
-        // Places, and what each gives every way.
+    /// Places in it, and what each gives every way.
+    fn gives(&self) -> Vec<(V3, V3)> {
         let mut some: Vec<(V3, V3)> = Vec::new();
         for l in self.lines.get(self.lines.len() / 2).into_iter().flatten() {
             let long = len(sub(l.at[1], l.at[0]));
@@ -547,6 +610,10 @@ impl Glow {
             }
             let k = (2. * b.reach.min(1.3) * b.r).powi(2) / (3 * N * N) as f32;
             const M: usize = 400;
+            if !b.glows.is_empty() {
+                some.extend(b.glows.iter().map(|p| (*p, mul(all, k / b.glows.len() as f32))));
+                continue;
+            }
             let give = mul(all, k / M as f32);
             some.extend((0..M).map(|i| {
                 let z = 1. - 2. * (i as f32 + 0.5) / M as f32;
@@ -563,6 +630,21 @@ impl Glow {
             }
         }
         some.retain(|s| lum(s.1) > 0. && s.0.iter().chain(&s.1).all(|x| x.is_finite()));
+        some.iter_mut().for_each(|(_, c)| { let l = lum(*c); *c = c.map(|x| x + (l - x) * self.white) });
+        some
+    }
+
+    /// All it lights what is near with, every way: over the metres to a place squared, it is the light there.
+    pub fn lights(&self) -> V3 {
+        self.gives().iter().fold([0.; 3], |a, s| add(a, mul(s.1, self.cast)))
+    }
+
+    /// What it gives, put in boxes: one lot of them, or a few along something long and thin.
+    fn casts(&self) -> Vec<Cast> {
+        if self.cast <= 0. {
+            return Vec::new();
+        }
+        let some = self.gives();
         let all: f64 = some.iter().map(|s| lum(s.1) as f64).sum();
         if all <= 0. {
             return Vec::new();
@@ -578,17 +660,30 @@ impl Glow {
         let size = ends.map(|e| (e[1] - e[0]).max(1e-4));
         let long = size[0].max(size[1]).max(size[2]);
         let wide = long / 22.;
-        let n = size.map(|s| (s / wide).ceil().clamp(1., 24.) as usize + 2);
+        let n = size.map(|s| (s / wide).ceil().clamp(1., 24.) as usize + 4);
         let lo: V3 = std::array::from_fn(|k| (ends[k][0] + ends[k][1]) / 2. - n[k] as f32 * wide / 2.);
         let mut burns = vec![[0f32; 3]; n[0] * n[1] * n[2]];
         let k = self.cast / (wide * wide * wide);
         for (p, c) in &some {
-            let i: [usize; 3] = std::array::from_fn(|a| (((p[a] - lo[a]) / wide).max(0.) as usize).min(n[a] - 1));
-            let b = &mut burns[i[0] + n[0] * (i[1] + n[1] * i[2])];
-            *b = add(*b, mul(*c, k));
+            // Over the boxes round it, smoothly: what stands right in it would show each.
+            let q: V3 = std::array::from_fn(|a| ((p[a] - lo[a]) / wide).clamp(1., n[a] as f32 - 1.001));
+            let w: [[f32; 3]; 3] = q.map(|x| { let f = x.fract(); [(1. - f) * (1. - f) / 2., 0.75 - (f - 0.5) * (f - 0.5), f * f / 2.] });
+            for j in 0..27 {
+                let d = [j % 3, j / 3 % 3, j / 9];
+                let i: [usize; 3] = std::array::from_fn(|a| q[a] as usize + d[a] - 1);
+                let b = &mut burns[i[0] + n[0] * (i[1] + n[1] * i[2])];
+                *b = add(*b, mul(*c, k * w[0][d[0]] * w[1][d[1]] * w[2][d[2]]));
+            }
+        }
+        for step in [1, n[0], n[0] * n[1]] {
+            let was = burns.clone();
+            for i in step..burns.len() - step {
+                burns[i] = add(mul(was[i], 0.5), mul(add(was[i - step], was[i + step]), 0.25));
+            }
         }
         // What the flame leaves out no path may count either.
-        Flame::new(lo, wide, n, &burns).map(|f| {
+        Flame::new(lo, wide, n, &burns).map(|mut f| {
+            f.soft = self.soft * self.soft;
             let picks = [1f32; PARTS];
             for (i, b) in burns.iter_mut().enumerate() {
                 let q = [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])];
@@ -596,5 +691,28 @@ impl Glow {
             }
             Cast { light: 0, flame: Arc::new(f), lo, wide, n, burns }
         }).into_iter().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_stands_in_a_flame_is_lit_smoothly_and_not_as_a_lamp_would() {
+        let glows: Vec<V3> = (0..120).map(|i| { let u = i as f32 * 0.618; [0.1 * u.fract(), 0.1 * (u * 7.3).fract(), 0.4 * (u * 3.1).fract()] }).collect();
+        let ball = Ball { at: [0.05, 0.05, 0.2], speed: [0.; 3], r: 0.25, reach: 1., paint: Arc::new(|_| [2., 1., 0.2, 0.]), own: None, glows };
+        let c = Glow { balls: vec![ball], cast: 30., white: 0.3, soft: 0.1, ..Default::default() }.casts().remove(0);
+        let at = |i: usize| lum(c.burns[i]);
+        let most = (0..c.burns.len()).map(at).fold(0., f32::max);
+        // No box of it is much brighter than those beside it.
+        let on = [1, c.n[0], c.n[0] * c.n[1]];
+        for i in (on[2]..c.burns.len() - on[2]).filter(|i| at(*i) > 0.5 * most) {
+            let beside = on.iter().map(|o| at(i - o) + at(i + o)).sum::<f32>() / 6.;
+            assert!(beside > 0.55 * at(i), "{} beside {beside}", at(i));
+        }
+        assert!(c.flame.counts(0.02) < 0.1 && c.flame.counts(1.) > 0.98);
+        let [r, _, b] = c.flame.glow;
+        assert!(b > 0.2 * r && b < 0.5 * r, "{:?}", c.flame.glow);
     }
 }

@@ -21,13 +21,18 @@ pub enum Is {
     Raw,
     /// Thread, or ink.
     Ink,
+    /// A nail's plate, and what of it is pale: past the bed, and the half moon at its root.
+    Nail,
+    Quick,
     /// How coarse its pores are at each point of the mesh, and how much the small fields between its furrows show.
     Pore,
     Grain,
+    /// Metres within the lines of a drawing (`ink()`).
+    Drawn,
 }
 
-/// How many numbers a place has: one for each of [`Is`] but the last two.
-pub const SAYS: usize = 8;
+/// How many numbers a place has: one for each of [`Is`] but the last three.
+pub const SAYS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
@@ -65,6 +70,8 @@ pub enum Spot {
     Bruise,
     /// A drop that lies on it.
     Drop,
+    /// A nail, `long` along the finger, in its fold.
+    Nail,
 }
 
 /// A line over the surface: where it passes, and how wide (to one side) and tall it is there.
@@ -117,6 +124,8 @@ pub struct Marks {
     held: Vec<u32>,
     /// Pores and grain at each point of the mesh.
     pub skin: Vec<[f32; 2]>,
+    /// Drawings laid on it, each side's its own.
+    pub charts: Vec<super::ink::Chart>,
 }
 
 impl PartialEq for Marks {
@@ -205,7 +214,7 @@ impl Marks {
         for (i, (b, _)) in all.iter().enumerate() {
             match boxes.last_mut() { Some(l) if l.0 == *b => l.2 = i as u32 + 1, _ => boxes.push((*b, i as u32, i as u32 + 1)) }
         }
-        Marks { key, bits, dots, side, boxes, held: all.into_iter().map(|x| x.1).collect(), skin: Vec::new() }
+        Marks { key, bits, dots, side, boxes, held: all.into_iter().map(|x| x.1).collect(), skin: Vec::new(), charts: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -292,7 +301,7 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
             say(Is::Dark, 0.35 * cut * (deep / 6e-4).min(1.));
         }
         Line::Vein | Line::Cord => {
-            let up = (1. - (x / 1.6).powi(2)).max(0.).powi(2);
+            let up = (1. - (x / 1.7).powi(2)).max(0.).powf(1.6);
             say(Is::Tall, deep * up);
             if b.line == Line::Vein { say(Is::Blue, up * (deep / 2.5e-4).min(1.)) }
         }
@@ -343,7 +352,7 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
 
 impl Dot {
     fn reach(&self) -> f32 {
-        self.r * self.long.max(1.) * match self.spot { Spot::Wart | Spot::Pit => 1.7, Spot::Boil | Spot::Sore => 2.7, Spot::Blotch | Spot::Bruise | Spot::Pale => 1.6, _ => 1.4 }
+        self.r * self.long.max(1.) * match self.spot { Spot::Wart | Spot::Pit => 1.7, Spot::Boil | Spot::Sore => 2.7, Spot::Nail => 1.75, Spot::Blotch | Spot::Bruise | Spot::Pale => 1.6, _ => 1.4 }
     }
 
     fn draw(&self, p: V3, n: V3, px: f32, out: &mut [f32; SAYS]) {
@@ -413,6 +422,26 @@ impl Dot {
                     // Old blood in the middle, yellow brown where it goes.
                     _ => { say(Is::Blue, on * ease((1.0 - q) / 0.7)); say(Is::Red, on * 0.5); say(Is::Brown, 0.45 * on * ease(q / 0.8)) }
                 }
+            }
+            Spot::Nail => {
+                // Round at its root, nearly straight at its edge.
+                let (u, w) = (a / shown, (b / shown).abs());
+                let q = if u < 0. { (u.abs().powf(2.4) + w.powf(2.8)).powf(1. / 2.6) } else { (u.powf(4.5) + w.powf(3.2)).powf(1. / 3.6) };
+                let plate = ease((1. - q) / 0.09);
+                // The fold round its root and sides, none at its edge, and the groove between.
+                let face = ease((dot(n, self.up) - 0.30) / 0.30);
+                let mut say = |i: Is, v: f32| say(i, v * face);
+                let round = ease((0.92 - u) / 0.35);
+                let fold = (1. - ((q - 1.17) / 0.24).powi(2)).max(0.) * round;
+                let groove = (1. - ((q - 1.0) / 0.07).powi(2)).max(0.);
+                let ribs = 0.5 + 0.5 * wave(b / shown * 9., self.seed);
+                say(Is::Tall, self.tall * (0.9 * fold - 0.8 * groove * round + plate * (0.25 + 0.03 * ribs)));
+                say(Is::Dark, 0.55 * groove * (0.4 + 0.6 * round));
+                say(Is::Red, 0.35 * fold);
+                say(Is::Nail, plate);
+                let moon = ease((0.42 - ((u + 1.02).powi(2) + (w * 0.62).powi(2)).sqrt()) / 0.10) * 0.45;
+                let edge = ease((u - 0.80 + 0.10 * w * w) / 0.07);
+                say(Is::Quick, plate * edge.max(moon));
             }
             Spot::Drop => {
                 let q = q / edge(turn, self.seed, 0.1 + 0.25 * chance(self.seed, 7));

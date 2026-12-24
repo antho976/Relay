@@ -191,8 +191,9 @@ impl<'a> Model<'a> {
     /// The surface under the pixel at `x`, `y` of a square `side` wide. `on`: never past its face's edge.
     pub fn spot(&self, face: u32, side: usize, x: f32, y: f32, on: bool) -> (Spot, V3) {
         let h = nearest(&self.layout.uv, face, side as f32, x, y);
-        // Past the edge the surface goes on as it was, but no further than three times the face.
-        let s = if on { h } else {
+        // On its very edge a ray could as well meet the wall below it: a hair further in it is this face's own. Past the
+        // edge the surface goes on as it was, but no further than three times the face.
+        let s = if on { if h.contains(&0.) { h.map(|x| x * (1. - 2e-4) + 2e-4 / 3.) } else { h } } else {
             let s = shares(&self.layout.uv, face, side as f32, x, y);
             let t = (3. / (0..3).map(|k| (s[k] - h[k]).abs()).fold(0., f32::max).max(1e-12)).min(1.);
             std::array::from_fn(|k| h[k] + (s[k] - h[k]) * t)
@@ -302,7 +303,21 @@ impl High {
     pub fn hit(&self, s: &Spot, out: V3) -> Option<(f32, Hit)> {
         let (from, way) = (add(s.p, mul(out, self.cage)), mul(out, -1.));
         let hit = |t: &Tree| t.wide.ray(from, way, self.cage * 2.).map(|h| (h.t, t.face[h.tri as usize]));
-        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(hit))?;
+        // A ray that starts within something of the same part, as one from a thigh does in the other, leaves that
+        // first: what it finds after is what it is of, if there is anything.
+        let own = |t: &Tree| {
+            let first = t.wide.ray(from, way, self.cage * 2.)?;
+            let mut h = first;
+            let mut on = first.t;
+            for _ in 0..4 {
+                if dot(t.way[h.tri as usize], out) >= 0. { return Some((on, t.face[h.tri as usize])) }
+                let step = on + self.cage * 1e-3 + 1e-6;
+                let Some(next) = t.wide.ray(add(from, mul(way, step)), way, self.cage * 2. - step) else { break };
+                (h, on) = (next, step + next.t);
+            }
+            Some((first.t, t.face[first.tri as usize]))
+        };
+        let (t, face) = self.more.as_ref().and_then(hit).or_else(|| self.parts.get(s.part as usize).and_then(own))?;
         Some((t, self.on(face, add(from, mul(way, t)))))
     }
 

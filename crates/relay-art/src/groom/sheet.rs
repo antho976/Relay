@@ -1,0 +1,197 @@
+//! The picture hair cards share: hairs drawn as lines on it, each pixel with its colour, how much is there, how much
+//! light gets to it, whose hair it is and which way it leans.
+
+use super::mix;
+use crate::tex::Kind;
+use relay_mesh::math::{unit, V3};
+use std::sync::Arc;
+
+/// What a hair is drawn with.
+pub struct Ink {
+    pub color: V3,
+    pub glow: V3,
+    pub light: f32,
+    pub id: f32,
+    pub rough: f32,
+    /// Which way its lock is round there, -1 to 1 across.
+    pub lean: f32,
+}
+
+pub struct Sheet {
+    pub size: (usize, usize),
+    color: Vec<V3>,
+    there: Vec<f32>,
+    /// Light, hair, roughness, and the way out to the side.
+    more: Vec<[f32; 4]>,
+    /// The light it gives itself; empty where none does.
+    glow: Vec<V3>,
+}
+
+/// Where one picture lies in the whole.
+#[derive(Debug, Clone, Copy)]
+pub struct Spot {
+    at: (usize, usize),
+    size: (usize, usize),
+    side: usize,
+}
+
+impl Spot {
+    /// A place on it as a mesh says it: `x` across, `v` down from its top.
+    pub fn uv(&self, x: f32, v: f32) -> [f32; 2] {
+        let of = |a: usize, n: usize, t: f32| (a as f32 + 1. + t.clamp(0., 1.) * (n as f32 - 2.)) / self.side as f32;
+        [of(self.at.0, self.size.0, x), 1. - of(self.at.1, self.size.1, v)]
+    }
+}
+
+pub struct Room;
+
+impl Room {
+    /// The smallest square that holds all of them, and where each lies.
+    pub fn fit(sizes: &[(usize, usize)]) -> (usize, Vec<Spot>) {
+        let mut order: Vec<usize> = (0..sizes.len()).collect();
+        order.sort_by(|a, b| (sizes[*b].1, sizes[*b].0).cmp(&(sizes[*a].1, sizes[*a].0)).then(a.cmp(b)));
+        let mut side = 256;
+        loop {
+            // Rows of the tallest first, each filled before the next is begun.
+            let (mut rows, mut spots, mut top): (Vec<(usize, usize, usize)>, _, _) = (Vec::new(), vec![(0, 0); sizes.len()], 0);
+            let fits = order.iter().all(|i| {
+                let (w, h) = sizes[*i];
+                if w > side { return false }
+                let row = match rows.iter_mut().find(|r| r.1 >= h && side - r.2 >= w) {
+                    Some(r) => r,
+                    None => { if top + h > side { return false } rows.push((top, h, 0)); top += h; rows.last_mut().expect("just put") }
+                };
+                spots[*i] = (row.2, row.0);
+                row.2 += w;
+                true
+            });
+            if fits { return (side, spots.into_iter().zip(sizes).map(|(at, size)| Spot { at, size: *size, side }).collect()) }
+            side *= 2;
+        }
+    }
+}
+
+impl Sheet {
+    pub fn new(size: (usize, usize)) -> Sheet {
+        let n = size.0 * size.1;
+        Sheet { size, color: vec![[0.; 3]; n], there: vec![0.; n], more: vec![[1., 0.5, 0.5, 0.]; n], glow: Vec::new() }
+    }
+
+    /// Full of one colour before any hair is drawn.
+    pub fn ground(&mut self, color: V3, light: f32) {
+        self.color.fill(color);
+        self.there.fill(1.);
+        self.more.fill([light, 0.5, 0.6, 0.]);
+    }
+
+    /// A piece of hair from `a` to `b`, `half` as wide as it is, over what is there; `much`: how much of what is behind it hides.
+    pub fn line(&mut self, a: [f32; 2], b: [f32; 2], half: f32, much: f32, ink: &Ink) {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let down = d[1].abs() >= d[0].abs();
+        let (k, o) = if down { (1, 0) } else { (0, 1) };
+        let (a, b) = if a[k] <= b[k] { (a, b) } else { (b, a) };
+        let size = [self.size.0 as i32, self.size.1 as i32];
+        let long = b[k] - a[k];
+        let slope = if long > 1e-6 { (b[o] - a[o]) / long } else { 0. };
+        // Wider along a row where it runs aslant.
+        let half = half * (1. + slope * slope).sqrt();
+        if self.glow.is_empty() && ink.glow != [0.; 3] { self.glow = vec![[0.; 3]; self.color.len()] }
+        for i in (a[k].floor() as i32).max(0)..=(b[k].floor() as i32).min(size[k] - 1) {
+            // The share of this row it is in: pieces that meet within one do not count twice.
+            let part = (b[k].min(i as f32 + 1.) - a[k].max(i as f32)).clamp(0., 1.);
+            if part <= 0. { continue }
+            let mid = a[o] + slope * ((i as f32 + 0.5).clamp(a[k], b[k]) - a[k]);
+            for j in ((mid - half - 0.5).floor() as i32).max(0)..=((mid + half + 0.5).floor() as i32).min(size[o] - 1) {
+                let off = j as f32 + 0.5 - mid;
+                let c = ((half + 0.5 - off.abs()).clamp(0., 1.).min(2. * half)) * part * much;
+                if c <= 0. { continue }
+                let at = if down { (i * size[0] + j) as usize } else { (j * size[0] + i) as usize };
+                let had = self.there[at];
+                self.there[at] = had + (1. - had) * c;
+                let c = c / self.there[at].max(1e-6);
+                (0..3).for_each(|x| self.color[at][x] = mix(self.color[at][x], ink.color[x], c));
+                if !self.glow.is_empty() { (0..3).for_each(|x| self.glow[at][x] = mix(self.glow[at][x], ink.glow[x], c)) }
+                let m = &mut self.more[at];
+                let lean = if down { ink.lean + 0.5 * (off / half.max(0.5)).clamp(-1., 1.) } else { ink.lean };
+                *m = [mix(m[0], ink.light, c), mix(m[1], ink.id, c), mix(m[2], ink.rough, c), mix(m[3], lean, c)];
+            }
+        }
+    }
+
+    /// The colour of hair beside each gap, in it: what a smaller copy of the picture mixes in is hair too.
+    pub fn fill(&mut self) {
+        let (w, h) = self.size;
+        let mut all = ([0f32; 3], [0f32; 4], 0f32);
+        let mut rows = Vec::with_capacity(h);
+        for y in 0..h {
+            let mut r = ([0f32; 3], [0f32; 4], 0f32);
+            for i in y * w..(y + 1) * w {
+                let t = self.there[i];
+                (0..3).for_each(|k| r.0[k] += self.color[i][k] * t);
+                (0..4).for_each(|k| r.1[k] += self.more[i][k] * t);
+                r.2 += t;
+            }
+            (0..3).for_each(|k| all.0[k] += r.0[k]);
+            (0..4).for_each(|k| all.1[k] += r.1[k]);
+            all.2 += r.2;
+            rows.push(r);
+        }
+        if all.2 <= 0. { return }
+        for (y, r) in rows.iter().enumerate() {
+            // A row with little on it goes by the whole.
+            let t = (r.2 / (0.05 * w as f32)).min(1.);
+            let of = |a: f32, b: f32| mix(b / all.2, if r.2 > 0. { a / r.2 } else { 0. }, t);
+            let c: V3 = std::array::from_fn(|k| of(r.0[k], all.0[k]));
+            let m: [f32; 4] = std::array::from_fn(|k| if k == 3 { 0. } else { of(r.1[k], all.1[k]) });
+            for i in y * w..(y + 1) * w {
+                let s = self.there[i].min(1.);
+                (0..3).for_each(|k| self.color[i][k] = mix(c[k], self.color[i][k], s));
+                (0..4).for_each(|k| self.more[i][k] = mix(m[k], self.more[i][k], s));
+            }
+        }
+    }
+
+    /// How strong the brightest of its own light is.
+    pub fn power(&self) -> Option<f32> { self.glow.iter().flatten().copied().reduce(f32::max).filter(|p| *p > 0.) }
+
+    pub fn put(&mut self, s: &Sheet, at: &Spot) {
+        if !s.glow.is_empty() && self.glow.is_empty() { self.glow = vec![[0.; 3]; self.color.len()] }
+        for y in 0..s.size.1 {
+            let (to, from) = ((at.at.1 + y) * self.size.0 + at.at.0, y * s.size.0);
+            self.color[to..to + s.size.0].copy_from_slice(&s.color[from..from + s.size.0]);
+            self.there[to..to + s.size.0].copy_from_slice(&s.there[from..from + s.size.0]);
+            self.more[to..to + s.size.0].copy_from_slice(&s.more[from..from + s.size.0]);
+            if !s.glow.is_empty() { self.glow[to..to + s.size.0].copy_from_slice(&s.glow[from..from + s.size.0]) }
+        }
+    }
+
+    /// Colour with its holes; the way out; and light, roughness and whose hair it is.
+    pub fn pictures(&self) -> Vec<(Kind, Arc<Vec<u8>>)> {
+        use rayon::prelude::*;
+        let side = self.size.0;
+        let b = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u8;
+        let made = |k: usize| -> (Kind, Arc<Vec<u8>>) {
+            let n = side * side;
+            match k {
+                0 => {
+                    let px: Vec<u8> = (0..n).flat_map(|i| { let c = self.color[i].map(|x| b(crate::render::material::to_srgb(x))); [c[0], c[1], c[2], b(self.there[i])] }).collect();
+                    (Kind::Color, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgba)))
+                }
+                1 => {
+                    let px: Vec<u8> = (0..n).flat_map(|i| { let x = (self.more[i][3] * 0.8).clamp(-0.85, 0.85); unit([x, 0., (1. - x * x).sqrt()]).map(|x| b(x * 0.5 + 0.5)) }).collect();
+                    (Kind::Normal, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgb)))
+                }
+                3 => {
+                    let most = self.power().unwrap_or(1.);
+                    let px: Vec<u8> = self.glow.iter().flat_map(|c| c.map(|x| b(crate::render::material::to_srgb(x / most)))).collect();
+                    (Kind::Glow, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgb)))
+                }
+                _ => {
+                    let px: Vec<u8> = (0..n).flat_map(|i| { let m = self.more[i]; [b(m[0]), b(m[2]), b(m[1])] }).collect();
+                    (Kind::Orm, Arc::new(crate::tex::paint::png(&px, side, png::ColorType::Rgb)))
+                }
+            }
+        };
+        (0..if self.glow.is_empty() { 3 } else { 4usize }).into_par_iter().map(made).collect()
+    }
+}

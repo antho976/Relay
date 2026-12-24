@@ -183,12 +183,26 @@ Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported file
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
 - **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
-  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 24 parts of the face, `hair()`
+  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
   tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
   own. Weights come from where a point is along each joint, not from the nearest bone.
+- **Heads.** A head (all kinds but `toon`, `human/head.cage`) is a sculpted control cage, not melted shapes: 690
+  points and 640 faces for the left half, rings of edges round eye, mouth, nostril and ear, smoothed three times by
+  Catmull and Clark's rule and solved so that the smooth surface goes through the written points (`cage.rs`). Sliders push regions of it
+  (`bust.rs`), and a face's shapes push the same cage, so every shape is smooth and exact at each level of detail; a lid turns
+  about the ball. `cast.rs` lays the neck's rim on the body, where the neck is slender, and spends triangles where
+  the smooth surface is missed most, lids, lips and nostrils first; below 2,400 the cage itself loses points where they are missed least.
+  `tris=` is the whole figure: eyes, teeth, brows and lashes are paid out of it first, with fewer in a small one, then the head, and the body has the rest. The base is written by hand for this tool
+  and is of no person. `face="old, gaunt, broken nose"` (`words.rs`) and `seed=` move the same
+  sliders, so what they give can be worked on; the two sides always differ by a millimetre or so (`uneven.rs`). Horns and snouts
+  melted in are meshed where they stand out of the head and lie on it (`lump.rs`).
+- **A face's paint** (`tex/visage.rs`) goes by where a place is on the usual head, kept on the mesh as point layers, so
+  red cheeks, brows and folds lie right on whoever's face it is: zones of red, yellow and blue, blotches, pores by zone, folds by age,
+  moles, oil; brows, stubble and scalp drawn hair by hair along `growth.rs`, which strands may ask the same. A head
+  gets 3.6 times the body's pixels a metre.
 - **Flesh that hangs.** `fat()`, and `human(weight=)` past 1, lay rolls on the body before it is meshed
   (`human/fat.rs`): each is a strip of flesh that hangs from a line on the skin to a lower one, with a
   crease under it where skin meets skin (`human/roll.rs`), marched outward over what is there already, so
@@ -196,6 +210,20 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   crease, so folds close when the body bends and are not torn; the belly rides on the thighs, a slit
   keeps the legs apart, and upper arms stand off a wide trunk in every clip (`rig/girth.rs`). It is of
   `human()` alone, and the same on both sides.
+- **Hands and feet** (`human/hand.rs`, `human/foot.rs`) are built from their bones out: a finger is three
+  lengths with joints wider than what is between them, a pad under each and a web to the next; a foot falls
+  in one line down five rays into toes that stand apart. Nails are laid by the skin marks, a plate in a fold
+  (`hide/marks.rs`). The bones say what holds each point (`hand::Holds`), evened out over the mesh, so a web
+  stretches in a fist. Both have twice the pixels a metre of the rest (`uv::CLOSER`), and a body asked for
+  under 22,000 triangles spends fewer on them.
+- **What shows through the skin** (`human/muscle.rs`, `human/strand.rs`): muscles, tendons and bones as strands,
+  each a row of places along and round a limb or the trunk with a width and how proud it stands, laid on the skin
+  of the body as it is, so they fit any frame. `muscle` and little `weight` bring them out. They are finer than the
+  triangles of a body for a game, so from `size=2048` a `human()` is made a second time at 200,000 and baked into
+  its normals (`person` in `engine.rs`); `light=False` leaves that out.
+- **Drawings on skin** (`f.ink`, `hide/ink.rs`, `hide/motifs.rs`): the skin about a place is laid flat by walking
+  over it, each point placed by those before it, or unrolled round a limb, where a band is stretched to close. The
+  drawing is a field of distances, sharp at any size of picture; `Is::Drawn` reads it by a face's corners.
 - **What a skin has on it.** `skin()` puts lines, pores, veins, scars, warts and more on any figure
   (`src/hide/`). They are found on the finished mesh, by its bones and, on a head, its face: a crease is
   walked over the surface across the limb or round the feature it belongs to, and drawn a pixel at a
@@ -212,6 +240,25 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
   bones. A clip that needs what is not there (a hand to wave) says so.
+- **Hair is strands** (below), but where a recipe says `solid=True` or the kind is toon: there each lock is a piece of mesh.
+- **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"dragon"` (`rig/beast/`) is the same for four legs: bones, skin over an
+  anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
+  the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
+  skull; `build.rs` the sliders over them. The flesh goes through the same field, mesher, evening and mirror as a person's
+  (`human/field.rs`, `human/skin.rs`). What stands clear of the skin is a mesh of its own: claws, horns, a crest, wings (arm, four fingers,
+  membrane held at the flank), and hair long enough to have a shape: locks over a long coat (`Fur`), mane, forelock and tail (`Hair`).
+  `coat.rs` says of any place which way hair or scales lie there, how long and how thick; paint, locks and anything that draws strands
+  read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). `f.groom("fur")` grows strands from it in place of the
+  locks (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand of the colour
+  the paint has at its root (`tex/tone.rs`). A game gets strips of it only where the coat is long; short hair is the skin's own picture.
+  `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
+  fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
+  for a roar or a leap; and `fly()` on its own wings. A hoofed animal's back bends less in the gallop than a dog's.
+- **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
+  (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
+  same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
+  and stays stiff, the cracks take up the bend. What is bone and what is sore skin is painted on the skin's
+  own material from marks the mesh carries, so the edge is sharp at any count of triangles.
 - **Joints that keep their shape.** `twist()` adds helper bones under the limbs (`lowerarm_twist_01_l`,
   `calf_half_l`), hands them part of the skin and writes their motion into every clip, so a game needs
   no rig code for them. A pose a game makes itself (its own IK, a ragdoll) does not move them; there
@@ -236,6 +283,40 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 - **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
   are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
   the floor, and which way it faces.
+
+### Hair
+
+```python
+f.hair("tousled", "#5b3a1e", beard=.4)                 # a cut, its colour; brows, lashes are there anyway
+f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", wind=(4, 2, 0))
+f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, moustache, goatee, stubble, on any head
+```
+
+`groom/` grows it (`relay-art spec hair` lists what a call takes).
+
+- **Kept as guides.** `comb.rs` walks some hundred guides from the scalp, a step at a time: combed along the head by the cut, then
+  falling, or going with the wind, out of what lies under them (skin, clothes) and below what presses on them (a hat). A head of
+  90,000 strands is those guides and 40 bytes a strand: which three guides it goes by, its large and its small lock. Its points
+  are made when they are asked for, from the guides as they stand in a pose. All luck is from a strand's own number, so
+  the same words give the same hair on any number of threads.
+- **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
+  the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
+- **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
+  is Marschner's, as Chiang has it; what goes through many hairs is reckoned from how dense the hair is (Zinke's dual scattering)
+  and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
+  of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
+  the strips of a game are drawn instead: there they look the same, and the graphics card, which knows no strands, can draw them.
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
+  the most triangles. One picture a material holds real strands drawn flat: colour with alpha, normal, and (occlusion, roughness, which hair).
+  Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the same strands. Strips are in the
+  mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+- **Moved** (`groom/sway.rs`): what hangs free of the head is gathered to at most 8 lines of 2 to 5 bones, and those swing in each clip as a
+  rope does (below, "Cloth that swings"), out of the body. Wind and water add waves with whole turns in the clip, so a loop still closes.
+- **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
+  through. The colour picture keeps its share of alpha in its smaller copies, or hair thins out from afar.
+
+Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
+stubble is only painted in a game, as fine as the skin's picture allows.
 
 ## Shoes and gloves
 
@@ -327,15 +408,24 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
 - **How a plate is made.** It stands round a line through some bones (or a point, as a helm does). Rays from outside find the skin, the
   clothes and the plates under it, all round and all along; a sheet is drawn taut over what they find, as stiff as `stiff` says, and put `out`
   metres off it, more where the skin slopes. So it spans hollows, as metal does. It gets an inner side, a rolled rim, rivets, a keel, flutes, lames.
-- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Skin and clothes well
-  under it are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
+- **What it hangs on.** Each lame moves whole, by its own share between the bones of the first and the last: nothing bends. Lames that slide get a
+  bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
+  hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it. All of this is
+  written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates.
+- **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
+  taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
+- **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck
+  lames, each with its thickness, a turned edge and the shadow between them. The visor is on a bone "visor", so a clip opens it.
 
 Ornament is drawn, not tiled (`ornament/`, `tex/orn.rs`): `tex.engrave(...)` finds the panels of its material by itself, a plate by what its
 corners say of it, a flat face by its plane, a cloth by its piece, and draws for each: bands follow its edge, a medallion takes its roomiest place, and
 filigree grows into the rest as circles that touch, the largest first, each turning the other way from the one it grew from, with leaves and buds in the
-gaps. A panel that is the same on both sides gets a pattern that is. `solid.openwork(...)` is the same design as wires, joined into one piece.
+gaps. A panel that is the same on both sides gets a pattern that is. With no `fill=` it draws in ranks (`ornament/rank.rs`): a plate that has a
+good share of its material's surface and room for it gets one main motif in a field of its own (a drop, an ogee, a lozenge), the plates after it a
+small one, the rest only their borders, and between them stays plain metal. All of it is of one `family`, so a suit reads as one hand's work. `how=`
+says how it is done: etched and gilt on a dark ground, raised, cut, inlaid or pierced. `solid.openwork(...)` is the same design as wires, joined into one piece.
 
 Mounting (`rig/mount.rs`): `f.add(medal, "Gold", at="spine_04:.5@0")`, a place with degrees round its bone, puts a thing on the outermost of what is
 worn there. A grid of 25 by 25 looks down on the ground under it: the thing is turned to that ground's mean slope and stands on its highest point, or
@@ -349,6 +439,28 @@ thirty by name; `f.line(["spine_05@50", "pelvis@10"])` and `f.ring("calf_l:.3")`
 point is a place inside the body and the way out from it, so the same line is right on a thin body and a stout one. It is looked for on the material
 that asks for it and lies there under a cape or a plate; a ray that goes three times as far as the line's others has met something else, a chest
 from an arm, and the line is broken there. A line mostly without its material under it is said in the build's notes.
+
+## Hard things: blades, fittings, fasteners
+
+`forge.*` (`src/forge/`, `star_forge.rs`; `relay-art spec forge` is the whole API) makes what a smith makes the way it is made: by drawing sections
+along lines, with every corner of it laid out flat as it is drawn, so ornament and wear know where they are.
+
+- **Swords** (`blade.rs`). A blade is a section (diamond, fuller, hollow, lens, single) taken along its length, narrower and thinner as it goes, with a
+  ground facet that ends in an edge of a few tenths of a millimetre and a point where the facets meet. Guard, grip and pommel are separate: a wire
+  wrap starts and ends in a ferrule, leather is wound over cord, the tang is peened over the pommel.
+- **Scabbards** are made from the sword they are for, so it fits. On a figure one hangs from the belt by its own bone and is kept plumb in every clip.
+- **Fittings** (`fit.rs`). Hinges turn on a pin through knuckles that take turns; a hasp comes down over a staple, which a lock goes through.
+- **`forge.fasten(a, b, kind)`** (`fasten.rs`) holds one part to another. It finds the faces of `a` whose other side lies on `b` (rays through `a`), walks
+  round each outline a little in from its edge, puts one in every corner and shares the rest out evenly between, and drops those with nothing under
+  them. A face that lies on `b` in less than half of itself is a lath across others: it gets one in the middle of each place where they
+  meet, or two from corner to corner where there is room. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
+  If the two do not touch, the error says how far apart they are.
+- **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
+- **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
+  The print stands clear of the knob, whose size it is laid out by.
+- **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
+- **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
+  first; an edge in the shelter of something else wears last.
 
 ## Animation
 
@@ -523,6 +635,11 @@ measures the body was made from, so they stay in place whatever its sliders say.
 It wears plain shorts and a top, painted on, under whatever is put over them; `top=False` leaves a grown body
 its shorts alone.
 
+A beast is painted by `tex.body(f, coat=..., pattern=..., marks=...)` (`tex/hide.rs`): the colours of a kind's coat laid by where a place is on
+the body (over or under, how far down a leg, along the head), a pattern on them, then hair or scales. Locks and scales are strewn over the
+finished mesh (`rig/beast/strewn.rs`), each its own size from the next, so they run over the seams of the texture; strands run together to
+each lock's point, as many as the picture can show.
+
 What happens, in order (`tex/mod.rs`, `apply`):
 
 1. **UVs** (`uv.rs`, `pack.rs`). Faces are joined into pieces as long as their directions stay near
@@ -600,9 +717,9 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
 drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
 
-- **49 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+- **51 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
   when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
-  as much over its middle as under it. All models share them. All 49 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+  as much over its middle as under it. All models share them. All 51 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
 - **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
@@ -712,7 +829,7 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
-- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 49 fine tiles for the whole game, made the first time a painted
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 51 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
   `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 16.1 MB, a 2K set's picture 1 MB; the
@@ -813,7 +930,7 @@ B44, DWA, several parts and deep pictures are refused with what to save instead.
 Weak: haze, smoke and motes are not blurred by `shutter` (they are drawn as in the middle of it), and a way is
 made of 32 straight pieces at most: what goes all the way round in one frame, 500 px across, is about a pixel off its circle.
 
-Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
 ### On the graphics card
@@ -825,17 +942,27 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 
 - **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
   clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
-  know: more than 8 smokes, 8 layers of haze or 65,535 things.
+  know: more than 8 smokes, 8 layers of haze, 65,534 materials or 16 million things, light that parts more ways
+  through glass and cloth than are kept, strands of hair with `exact=True`, where each is to be met, and of the effects
+  flames, shields, solid things and what the scene lights (snow, rain, dust); also motes while the shutter is open.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights.
-- **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
+  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last two figures as they were put together, and
+  the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
+- **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
+  driver; then they are read from `~/.cache/relay-art/gpu/`.
+- **Air, motion, hair, a sky and effects have shaders of their own:** a picture without them pays for none. The light in haze and smoke is found on
   the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
   they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
+
+A pixel's light is the same however the work was cut, for what it adds up is added in the order of its samples; so a busy card, a
+small one and a picture in bands give the same bytes. Another card or driver may differ in the last digits, as another
+processor does. To teach it a new material, thing or volume, begin at the head of `src/render/gpu/mod.rs`. Until that is done
+relay-art does not compile with a new field of a material, a light or the air: `named` in `gpu/load.rs` asks what to do with it.
 
 ## Atmosphere
 
@@ -881,7 +1008,7 @@ frame, and what to type into Unreal and Godot. It looks straight through the smo
 **Films** (`video=True`, or an `out` ending in `.mp4` or `.webm`): a picture that goes round its subject or plays its clip, and
 `art_film` with `video=true`. ffmpeg on PATH writes it (H.264 at a quality that hides its own work); without it an animated .png is written and a note says so.
 
-Weak: what moves through smoke parts it but does not drag it along; a floor that is only `floor=` is not in smoke's way;
+Weak: a floor that is only `floor=` is not in smoke's way;
 haze takes on its far colour for the eye by depth and does not dim red and blue differently, as real air does.
 Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`, and for motion blur, solids and firelight `docs/perf/ART-LIGHT-AND-AIR-2026-12-23.md`.
 
@@ -917,6 +1044,13 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
   `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
   `COLOR_0` over the colour.
+- **Gothic stonework** (`world/gothic.rs`) is lines on a wall's face with a moulding led along them (`Draw::led`): an arch is struck from two
+  middles, every step round it is the same line farther out, tracery halves a window again and again and finds by bisection the ring that
+  fits over each two. Whatever is drawn is a closed body, right side out, or `ruin` could not cut it. Paving is `world/paving.rs`.
+- **Ruins** (`world/ruin.rs`). `Kind::Ruin` holds the shapes of all its parts and breaks them by one surface: a height for each stone's
+  place on the plan, no steeper than a wall comes down, searched until `gone` of it is gone. Each body wholly over it goes, each it crosses
+  is cut by manifold (`solid::Shop`), one with no width to speak of snaps at one height. Fallen pieces are cut out of what went; rubble is dropped stone by
+  stone on a map of heights. All parts are made at once and the last few kept, since each part is asked for on its own.
 - **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 
@@ -930,7 +1064,8 @@ render("Priest", of={"of": "SK_Priest", "clip": "Offer"}, effects="Orb")        
 render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "to": [2, 0, 1]}])
 ```
 
-Eight kinds: `orb beam lightning stream ring trail aura shield`. Each stands where it makes sense when it is told nothing, follows the
+Shapes of light: `orb beam lightning stream ring trail aura shield flame`. In the air: `leaves petals feathers ash snow rain dust`.
+Water: `splash water`. Each stands where it makes sense when it is told nothing, follows the
 bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
 
 - **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
@@ -944,9 +1079,56 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
 - **A trail** finds the two ends of what is made of a material (`on="Steel"`) and looks back along the clip by itself, for as long as `seconds` says.
 - **An aura** is flame round where the posed body is: how far each place is from the skin, nearer upward, times folds of noise that rise.
 - **Alone**, `render(of="Orb")` fits the picture to it, a film of it is one loop, and the answer says when it is too bright to read.
+- **A quick look** (`fx/look.rs`): `art_view` with an effect's name shows four moments of its loop, `art_film` eight, or with `video` one loop as
+  a film; light in the dark, things in studio light. The answer has `in_a_game`: how many particles there are at once and how many times over a pixel of
+  it is drawn. `art_check`, `art_view` and `art_export` warn of what is slow in a game (`fx_many` over 5000 at once, `fx_overdraw` over 6 times), and a
+  clip whose effect is not where it was when the clip starts again is told so.
+- **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
+  through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
+  wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
+  rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
+  was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
+- **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over
+  and over, and the camera only chooses which are made. So a leaf is where it should be in the next picture of a film, each goes
+  whole cubes and whole turns in a loop, and it ends as it began. Each kind sinks as fast as the real thing (a leaf 1 m/s, a
+  feather 0.3, rain 8), swings from side to side, some turn over and over; `wind` carries them. Leaves, petals, feathers and ash are
+  faces, cut (maple, oak, oval), curled and coloured each by its own number, and light comes through them; snow, rain and dust
+  are flecks drawn over the picture as lit as the air there is. Some are always near the lens, and where no `fstop` is told
+  it is opened so that those are soft and the subject is not.
+- **Water** (`fx/water.rs`) is glass of 1.33 that is as deep a colour as asked for. A splash is thrown: each height of its crown left
+  the water at its own moment and flies as thrown things do, so a wide one takes longer; then fingers, drops, a jet, rings. A still shows its best moment.
+  `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
+- **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
+  eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
+  smoke and motes along their way; haze stands still, and only what the camera does blurs it.
 
-Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9.
-Weak: they do not hide what is behind them (light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3.
+Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
+
+**What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the
+hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
+`manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
+told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
+Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
+
+**In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
+emitter, with materials that are the render's own formulas (`M_FX_*`, an instance for each effect with pictures of its own), and a light.
+
+- **What a person can set** on the component is in its User parameters: `Color`, `Core`, `Edge`, `Size`, `Glow`, `Light`, and `To` for what goes from one
+  place to another; what flies has `Wind`. Sizes go by the component's scale too.
+- It needs the plugin **Niagara Toolsets** (experimental, off as Unreal comes; Edit, Plugins). Without it the pictures and materials come and
+  a note says what is missing: Unreal's Python has no other way into Niagara.
+- Brought in again, an effect that did not change is left alone, one that did is made again in place, so what refers to it still does, and one that
+  somebody changed by hand is kept unless `all: true`. The same goes for its materials. A material that was deleted is made again and worn again.
+- Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
+- **Water** bends what is behind it by a lens of its own: the engine's refraction pass tears thin things apart. It is lit for each pixel, which costs:
+  about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
+- **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
+  where light falls through the dark, and hardly in the open, as in a render.
+- **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
+- **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
+- **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay
+  Material by hand. A trail follows the socket or component it is attached to, not a clip looked back along. Lamps cast no shadows, as Niagara's never do.
 
 ## Showing it
 

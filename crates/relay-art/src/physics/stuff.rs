@@ -33,7 +33,7 @@ const WORDS: [(&str, &[&str]); 35] = [
     ("crystal", &["crystal", "gem", "ruby", "emerald", "sapphire", "diamond", "amethyst", "quartz", "jewel", "pearl"]), ("stone", &["stone", "rock", "granite", "marble", "slate", "concrete", "plaster", "basalt", "obsidian", "rubble", "cement"]),
     ("bone", &["bone", "skull", "ivory", "horn", "antler", "tooth", "teeth", "skeleton"]), ("leather", &["leather", "hide", "strap", "belt"]), ("rope", &["rope", "cord", "twine", "string"]),
     ("paper", &["paper", "book", "page", "parchment", "card", "scroll"]), ("straw", &["straw", "hay", "thatch", "wicker"]), ("wood", &["wood", "oak", "pine", "walnut", "mahogany", "plank", "timber", "bark", "birch", "ebony", "log"]),
-    ("cloth", &["cloth", "fabric", "linen", "velvet", "silk", "wool", "cotton", "felt", "canvas", "carpet", "curtain", "veil", "robe", "satin", "burlap"]), ("hair", &["hair", "fur", "feather"]),
+    ("cloth", &["cloth", "fabric", "linen", "velvet", "silk", "wool", "cotton", "felt", "canvas", "carpet", "curtain", "veil", "robe", "satin", "burlap"]), ("hair", &["hair", "fur", "mane", "feather"]),
     ("flesh", &["flesh", "skin", "meat", "fish", "body"]), ("fruit", &["fruit", "apple", "orange", "pumpkin", "melon", "potato", "vegetable"]), ("bread", &["bread", "cheese", "cake"]), ("wax", &["wax", "candle", "soap"]),
     ("ice", &["ice"]), ("snow", &["snow"]), ("coal", &["coal", "ember", "ash"]), ("leaf", &["leaf", "leaves", "grass", "petal", "flower"]), ("earth", &["earth", "soil", "dirt", "mud", "sand", "gravel", "clod"]),
 ];

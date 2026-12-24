@@ -32,7 +32,7 @@ pub const FAR: f32 = 9.;
 /// Names of what hair neither lies on nor is pressed by.
 pub fn is_hairy(mat: &str) -> bool {
     let m = mat.to_lowercase();
-    ["hair", "lash", "brow", "beard", "fur", "eye", "teeth", "tongue", "mouth", "cornea"].iter().any(|n| m.contains(n))
+    ["hair", "lash", "brow", "beard", "fur", "mane", "eye", "teeth", "tongue", "mouth", "cornea"].iter().any(|n| m.contains(n))
 }
 
 impl Land {

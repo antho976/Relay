@@ -384,9 +384,7 @@ fn a_call_brings_the_same_by_the_card() {
         for file in ["path", "glow", "normal", "depth"].into_iter().filter(|f| !hand[f].is_null()) {
             let ((_, _, a), (_, _, b)) = (open(&t.read(&card[file])), open(&t.read(&hand[file])));
             let (off, most) = a.iter().zip(&b).fold((0u64, 0), |(s, m), (a, b)| (s + a.abs_diff(*b) as u64, m.max(a.abs_diff(*b))));
-            // The card's cleaner does not know fine work yet (`Film::graven`): 0.1 for it too once it does.
-            let may = if clean { 0.8 } else { 0.1 };
-            assert!(a.len() == b.len() && off as f64 <= a.len() as f64 * may, "{what}, cleaned {clean}, {file}: {} of 255 off, {most} at most", off as f64 / a.len() as f64);
+            assert!(a.len() == b.len() && off as f64 <= a.len() as f64 * 0.1, "{what}, cleaned {clean}, {file}: {} of 255 off, {most} at most", off as f64 / a.len() as f64);
         }
     }
 }
@@ -438,13 +436,17 @@ fn a_tile_of_the_recipe_is_what_a_thing_is_made_of() {
         let (_, _, n) = open(&t.read(&v["normal"]));
         let i = (0..48 * 48).filter(|i| c[i * 4 + 3] == 255 && i % 48 < 24).collect::<Vec<_>>();
         let mean = |k: usize| i.iter().map(|i| c[i * 4 + k] as f32).sum::<f32>() / i.len() as f32;
-        ([mean(0), mean(2)], i.iter().filter(|i| n[**i * 4 + 2] < 250).count() as f32 / i.len() as f32)
+        ([mean(0), mean(2)], i.iter().map(|i| (*i, [0, 1, 2].map(|k| n[*i * 4 + k] as i32))).collect::<std::collections::HashMap<usize, [i32; 3]>>())
     };
     let (_, flat) = ask(json!({"color": "#808080"}));
+    // How many of the places both show face another way than those of the plain one.
+    let turned = |n: std::collections::HashMap<usize, [i32; 3]>| { let both: Vec<bool> = n.iter().filter_map(|(i, n)| flat.get(i).map(|f| (0..3).any(|k| (n[k] - f[k]).abs() > 6))).collect(); both.iter().filter(|x| **x).count() as f32 / both.len() as f32 };
     let ([r, b], rough) = ask(json!({"tile": "T_Bumps"}));
-    assert!(b > r * 1.5 && rough > flat * 2., "blue and bumpy: {r} {b}, {rough} against {flat}");
+    let rough = turned(rough);
+    assert!(b > r * 1.5 && rough > 0.2, "blue and bumpy: {r} {b}, {rough}");
     let ([r, b], rough) = ask(json!({"tile": "T_Bumps", "color": "#c02020"}));
-    assert!(r > b * 1.5 && rough > flat * 2., "a colour of its own on the same bumps: {r} {b}, {rough}");
+    let rough = turned(rough);
+    assert!(r > b * 1.5 && rough > 0.2, "a colour of its own on the same bumps: {r} {b}, {rough}");
     let v = t.call(&s, json!({"of": "SM_Cup", "mats": {"Gold": {"tile": "T_Bump"}}}));
     assert!(v["error"]["message"].as_str().unwrap().contains("did you mean \"T_Bumps\""), "{v}");
 }

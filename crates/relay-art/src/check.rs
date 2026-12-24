@@ -289,7 +289,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     let part = m.u32s("part");
     // An edge the light runs over as if it were round, whose corner stands out by more than half a
     // millimetre: at arm's length that is most of a pixel.
-    let (mut long, mut worst, mut at) = (0f32, 0f32, None);
+    let (mut long, mut worst, mut at, mut most) = (0f32, 0f32, None, 0f32);
     let mut side: Vec<u32> = (0..m.faces() as u32).collect();
     fn root(o: &mut [u32], mut x: u32) -> u32 {
         while o[x as usize] != x {
@@ -319,6 +319,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
         let out_by = wide / 2. * (turn / 4.).tan();
         if out_by > 5e-4 {
             long += l;
+            most = most.max(out_by);
             if turn > worst {
                 (worst, at) = (turn, Some(a as usize));
             }
@@ -326,7 +327,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     }
     if long > size {
         let sides = (std::f32::consts::TAU / worst).round();
-        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides: seen close, its corners show"), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
+        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, whose corners stand out by {:.1} mm: seen close, they show", most * 1000.), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
@@ -480,6 +481,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape)).collect();
         for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse") {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
+        }
+        if close {
+            for l in crate::forge::loose::loose(m, &r.parts) { push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span)) }
         }
         if close && f.maps.is_none() && f.worn.is_empty() {
             let (what, fix) = if sculpted { ("it is sculpted but not painted: its pits, grain and marks are lost, and a tile repeats over it", "a.texture({\"Mat\": tex.like(..)}) bakes them") } else { ("only repeating tiles are on it: seen close, nothing on it is its own", "a.texture({\"Mat\": tex.like(..)}) paints it") };

@@ -28,8 +28,8 @@ enum Of {
 impl Of {
     fn parts(self) -> &'static [&'static str] {
         match self {
-            Of::Paths => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("stuff"), part!("lights"), part!("air"), part!("pool"), part!("walk"), part!("paths")],
-            Of::Before => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("stuff"), part!("lights"), part!("air"), part!("pool"), part!("walk"), part!("paths"), part!("mist"), part!("goes"), part!("asks")],
+            Of::Paths => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("far"), part!("glow"), part!("pool"), part!("walk"), part!("paths")],
+            Of::Before => &["enable wgpu_ray_query;\n", part!("base"), part!("surface"), part!("grain"), part!("cover"), part!("stuff"), part!("lights"), part!("hair"), part!("air"), part!("far"), part!("glow"), part!("pool"), part!("walk"), part!("paths"), part!("mist"), part!("goes"), part!("asks")],
             Of::Tiles => &["enable wgpu_ray_query;\n", part!("base"), part!("tiles")],
             Of::Clean => &["enable wgpu_ray_query;\n", part!("base"), part!("clean")],
         }
@@ -40,6 +40,8 @@ impl Of {
 pub(super) enum Pipe {
     Paths,
     Scouts,
+    Parted,
+    Joined,
     Kept,
     Wanting,
     Telling,
@@ -48,6 +50,8 @@ pub(super) enum Pipe {
     Ready,
     Over,
     Spread,
+    Graven,
+    Apart,
     Near,
     Level,
     Out,
@@ -57,6 +61,8 @@ pub(super) enum Pipe {
     MistDown,
     MistEven,
     GoesBoxes,
+    HairBoxes,
+    FarDown,
     Motes,
     Relief,
 }
@@ -66,13 +72,16 @@ pub(super) enum Pipe {
 pub(super) struct With {
     pub air: bool,
     pub going: bool,
+    pub hair: bool,
+    pub sky: bool,
+    pub glows: bool,
 }
 
-const ALL: [(Pipe, Of, &str); 21] = [
-    (Pipe::Paths, Of::Paths, "paths"), (Pipe::Scouts, Of::Paths, "scouting"), (Pipe::Kept, Of::Paths, "kept"), (Pipe::Wanting, Of::Tiles, "wanting"), (Pipe::Telling, Of::Tiles, "telling"),
+const ALL: [(Pipe, Of, &str); 27] = [
+    (Pipe::Paths, Of::Paths, "paths"), (Pipe::Scouts, Of::Paths, "scouting"), (Pipe::Parted, Of::Paths, "parted"), (Pipe::Joined, Of::Paths, "joined"), (Pipe::Kept, Of::Paths, "kept"), (Pipe::Wanting, Of::Tiles, "wanting"), (Pipe::Telling, Of::Tiles, "telling"),
     (Pipe::Resolve, Of::Clean, "resolve"), (Pipe::Settle, Of::Clean, "settle"), (Pipe::Ready, Of::Clean, "ready"), (Pipe::Over, Of::Clean, "over"),
-    (Pipe::Spread, Of::Clean, "spread"), (Pipe::Near, Of::Clean, "near"), (Pipe::Level, Of::Clean, "level"), (Pipe::Out, Of::Clean, "given"),
-    (Pipe::MistAround, Of::Before, "mist_around"), (Pipe::MistOn, Of::Before, "mist_on"), (Pipe::MistEye, Of::Before, "mist_eye"), (Pipe::MistDown, Of::Before, "mist_down"), (Pipe::MistEven, Of::Before, "mist_even"), (Pipe::GoesBoxes, Of::Before, "goes_boxes"),
+    (Pipe::Spread, Of::Clean, "spread"), (Pipe::Graven, Of::Clean, "graven"), (Pipe::Apart, Of::Clean, "apart_from"), (Pipe::Near, Of::Clean, "near"), (Pipe::Level, Of::Clean, "level"), (Pipe::Out, Of::Clean, "given"),
+    (Pipe::MistAround, Of::Before, "mist_around"), (Pipe::MistOn, Of::Before, "mist_on"), (Pipe::MistEye, Of::Before, "mist_eye"), (Pipe::MistDown, Of::Before, "mist_down"), (Pipe::MistEven, Of::Before, "mist_even"), (Pipe::GoesBoxes, Of::Before, "goes_boxes"), (Pipe::HairBoxes, Of::Before, "hair_boxes"), (Pipe::FarDown, Of::Before, "far_down"),
     (Pipe::Motes, Of::Before, "motes"), (Pipe::Relief, Of::Before, "relief"),
 ];
 
@@ -95,6 +104,7 @@ impl Pipe {
             Pipe::MistAround | Pipe::MistOn => (8, 5.),
             Pipe::MistEye => (16, 200.),
             Pipe::Motes => (8, 200.),
+            Pipe::FarDown => (64, 1000.),
             Pipe::Paths => (64, 50_000.),
             _ => (64, 2000.),
         }
@@ -171,9 +181,13 @@ impl Pipes {
     /// What asks nothing of the air is the same shader whether there is some or not, and the cleaning asks nothing at all.
     fn alike(pipe: Pipe, with: With) -> With {
         match pipe {
-            Pipe::Relief | Pipe::GoesBoxes => With { air: false, ..with },
-            Pipe::MistDown => With { going: false, ..with },
-            _ if matches!(pipe.of().1, Of::Paths | Of::Before) && pipe != Pipe::Kept && pipe != Pipe::MistEven => with,
+            Pipe::Relief => With { air: false, sky: false, glows: false, ..with },
+            Pipe::FarDown => With { going: with.going, ..With::default() },
+            // Only an eye sees the sky as finely as its picture is.
+            Pipe::MistAround | Pipe::MistOn | Pipe::MistEye | Pipe::Motes => With { sky: false, ..with },
+            Pipe::GoesBoxes => With { going: true, ..With::default() },
+            Pipe::MistDown => With { air: with.air, ..With::default() },
+            _ if matches!(pipe.of().1, Of::Paths | Of::Before) && !matches!(pipe, Pipe::Kept | Pipe::Parted | Pipe::Joined | Pipe::MistEven | Pipe::HairBoxes) => with,
             _ => With::default(),
         }
     }
@@ -204,7 +218,7 @@ impl Pipes {
         // SAFETY: what is checked otherwise is that no list is read past its end and no loop goes on for ever: the
         // lists are this module's own, every loop counts, and the driver keeps reads within a buffer besides.
         let module = unsafe { self.device.create_shader_module_trusted(wgpu::ShaderModuleDescriptor { label: Some(entry), source }, wgpu::ShaderRuntimeChecks::unchecked()) };
-        let constants = [("AIRY", with.air as u32 as f64), ("GOING", with.going as u32 as f64)];
+        let constants = [("AIRY", with.air as u32 as f64), ("GOING", with.going as u32 as f64), ("HAIRY", with.hair as u32 as f64), ("WIDE", with.sky as u32 as f64), ("GLOWS", with.glows as u32 as f64)];
         let made = Arc::new(self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(entry),
             layout: Some(if of == Of::Clean { &self.clean } else { &self.paths }),
@@ -237,6 +251,12 @@ mod tests {
             let source = of.parts().concat();
             let module = wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{of:?}: {}", e.emit_to_string(&source)));
             Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{of:?}: {}", e.emit_to_string(&source)));
+            // A place among the sums is as large as is put aside for it: a vec3u at its end once made it larger, and the last
+            // places lay outside the list.
+            if let Some((_, t)) = module.types.iter().find(|t| t.1.name.as_deref() == Some("Sum")) {
+                let wgpu::naga::TypeInner::Struct { span, .. } = t.inner else { panic!("a sum of many things") };
+                assert_eq!(span as u64, super::super::shoot::SUM, "{of:?}");
+            };
         }
     }
 }

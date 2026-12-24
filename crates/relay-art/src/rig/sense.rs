@@ -172,11 +172,14 @@ fn balance(s: &Seen, middle: &[V3], say: &mut Say) {
     let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
     // Knees, hands or a seat that carry it do so as feet do.
     let more = super::touch::carriers(s.f, s.c, near);
+    let soon = (0.12 * scale.max(1.).sqrt() * s.c.fps).round() as usize;
     let off: Vec<Option<(f32, [f32; 2])>> = s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
         if s.c.is_tossed(i) || s.c.leans(i) || s.c.borne(i).is_some() { return None }
         let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
-        if let Some(more) = more.get(i).filter(|m| !m.is_empty()) {
-            return Some(outside(&[down.concat(), more.clone()].concat(), [m[0], m[1]]));
+        if let Some(own) = more.get(i).filter(|m| !m.is_empty()) {
+            // A body lets itself fall the last of the way onto a hand or a knee: what is down in a moment has it already.
+            let next = more.get((i + soon).min(more.len() - 1)).cloned().unwrap_or_default();
+            return Some(outside(&[down.concat(), own.clone(), next].concat(), [m[0], m[1]]));
         }
         // Only with every foot down: on one, a body that steps is meant to be falling to the next.
         down.iter().all(|d| !d.is_empty()).then(|| outside(&down.concat(), [m[0], m[1]]))

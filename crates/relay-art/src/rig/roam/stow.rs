@@ -17,6 +17,10 @@ pub struct Stowed {
     long: V3,
     /// How far behind the body it goes, at rest.
     rear: f32,
+    /// The way from the hand to its tip as the body stands at rest.
+    tip: V3,
+    /// The head's bone, its middle from there and how much room it needs, what it wears too.
+    head: Option<(usize, V3, f32)>,
 }
 
 /// A pose, and how much the hand has let go of the thing in it.
@@ -73,7 +77,31 @@ impl Stowed {
         let back = on_it.map_or(back + 0.03 * size, |o| o.rear.max(back + 0.03 * size) + 0.005 * size);
         let place = Trs { t: add(grip, [0., back - front, 0.]), r, s: [1.; 3] };
         let rear = back - front + at.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
-        Some(Stowed { bone, on, at: place.from(&Trs { s: [1.; 3], ..d.rest[on] }), long: turn(inv(d.rest[on].r), down), rear })
+        let head = f.joint("head").and_then(|j| {
+            let of: Vec<V3> = f.skin.iter().zip(f.mesh.positions.iter()).filter(|(h, _)| h[0].0 as usize == j).map(|(_, p)| turn(inv(d.rest[j].r), sub(*p, d.rest[j].t))).collect();
+            let (a, b) = of.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k]))));
+            // Half as large as it is, and half as wide as a blade.
+            let half = (0..3).map(|k| (b[k] - a[k]) * 0.5).fold(0., f32::max);
+            (!of.is_empty()).then(|| (j, mul(add(a, b), 0.5), (half + 0.03 * size).min(0.2 * size)))
+        });
+        Some(Stowed { bone, on, at: place.from(&Trs { s: [1.; 3], ..d.rest[on] }), long: turn(inv(d.rest[on].r), down), rear, tip: turn(d.rest[bone].r, far), head })
+    }
+
+    /// A hand's turn that takes the thing's long way through the head, less so that it goes by it on the side `over`, always
+    /// that one: by the nearest it would leap across. `v`: the head's middle from the hand.
+    fn past(&self, q: Q, v: V3, room: f32, over: V3) -> Q {
+        let (way, to) = (unit(turn(q, self.tip)), unit(v));
+        let along = dot(way, to);
+        if along <= 0. { return q }
+        let side = unit(sub(over, mul(to, dot(over, to))));
+        let (off, near) = (sub(way, mul(to, along)), (room / len(v)).min(0.95));
+        let by = dot(off, side);
+        let aside = len(sub(off, mul(side, by)));
+        let least = (near * near - aside * aside).max(0.).sqrt();
+        if aside >= near || by >= least { return q }
+        let off = add(off, mul(side, least - by));
+        let new = add(off, mul(to, (1. - dot(off, off)).max(0.).sqrt()));
+        norm(qmul(between(way, unit(new)), q))
     }
 
     /// Put there in a pose.
@@ -129,7 +157,7 @@ impl Stowed {
             // Off it a little up and out before it comes down.
             let clear = add(shoulder, turn(chest, mul([m * 0.21, -0.05, 0.19], size)));
             // Up and down it goes before the shoulder and out from it, never close by it, where an arm has no side to bend to.
-            let [rising, sinking] = [[0.24, -0.20, -0.02], [0.24, -0.18, -0.08]].map(|p| add(shoulder, turn(chest, mul([m * p[0], p[1], p[2]], size))));
+            let [rising, sinking] = [[0.29, -0.20, -0.02], [0.24, -0.18, -0.08]].map(|p| add(shoulder, turn(chest, mul([m * p[0], p[1], p[2]], size))));
             let mut way: Keys<3> = Vec::new();
             for (t, p) in [(0., from.t), (0.55 * UP, rising), (UP, over), (ON, last.t), (OFF, last.t), (CLEAR, clear), (CLEAR + 0.45 * (1. - CLEAR), sinking), (1., to.t)] { key(&mut way, f64::from(t), p) }
             way.iter_mut().filter(|k| k.0 == 0. || k.0 == 1.).for_each(|k| k.2 = Ease::Stop);
@@ -147,11 +175,15 @@ impl Stowed {
             let out = unit(sub(out, mul(along, dot(out, along))));
             let fore = forearm(d, k, along, far, out).1;
             let of = |r: Q| norm(qmul(r, inv(d.rest[arm[2]].r)));
-            d.reach_by(&mut o, k, add(shoulder, mul(along, far)), [out, fore], |to_it| {
+            let hand = add(shoulder, mul(along, far));
+            let head = self.head.map(|(j, c, room)| (sub(g[j].then(&Trs::at(c)).t, hand), room));
+            d.reach_by(&mut o, k, hand, [out, fore], |to_it| {
                 // Between the two the hand goes with its forearm: the short way round, however it hung.
                 let own = d.wrist(k, to_it, fore, [8., 0., 14.]);
-                if u < UP { slerp(slerp(of(from.r), own, ease(u / UP / 0.6)), of(hangs), ease((u / UP - 0.25) / 0.75)) } else if u < OFF { slerp(of(hangs), of(last.r), ease((u - UP) / (ON - UP))) }
-                else if u < CLEAR { slerp(of(last.r), own, ease((u - OFF) / (CLEAR - OFF))) } else { slerp(own, of(to.r), ease((u - CLEAR) / (1. - CLEAR))) }
+                let q = if u < UP { slerp(slerp(of(from.r), own, ease(u / UP / 0.6)), of(hangs), ease((u / UP - 0.25) / 0.75)) } else if u < OFF { slerp(of(hangs), of(last.r), ease((u - UP) / (ON - UP))) }
+                else if u < CLEAR { slerp(of(last.r), own, ease((u - OFF) / (CLEAR - OFF))) } else { slerp(own, of(to.r), ease((u - CLEAR) / (1. - CLEAR))) };
+                // Up there it hangs behind, as it has to; and from the back the hand comes with nothing in it.
+                match head { Some((v, room)) if u < UP => slerp(q, self.past(q, v, room, turn(chest, [m * 0.5, 0., 1.])), ease((UP - u) / (0.3 * UP))), _ => q }
             });
             let gone = ease((u - ON) / (OFF - ON));
             // Where the hand does not quite get it there, it is slid the rest.
