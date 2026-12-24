@@ -363,11 +363,13 @@ pub fn feel(b: &Base, h: &Head, name: &str) -> Vec<V3> {
                 match of {
                     Of::Lip(r, _) => { let own = 0.5 + 0.5 * lip; w = own + (w - own) * [0., 0., 0., 0.05, 0.2, 0.45][*r as usize] }
                     Of::Bag(r, _) => w = 0.5 + 0.5 * lip * [1., 1., 0.9, 0.7][*r as usize],
-                    Of::Neck(n) => w *= 1. - ease(*n / 0.55),
+                    Of::Neck(n) => w *= 1. - ease(*n / 0.92),
                     Of::Ear(..) => w = 0.,
                     _ => {}
                 }
                 w *= 1. - ease((q[1] - HINGE[1] + 1.6) / 3.2);
+                // The floor of the mouth gives from the chin back to the throat, not all in the crease there: a short neck has that in a finger's breadth.
+                w *= 1. - 0.45 * ease((q[1] + 7.8) / 3.2) * ease((-10.4 - q[2]) / 2.);
                 let hinge = add(HINGE, sub(h.eye.at, EYE));
                 let v = sub(*p, hinge);
                 let (s, c) = (JAW * w).sin_cos();

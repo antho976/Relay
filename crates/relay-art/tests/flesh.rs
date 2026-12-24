@@ -33,7 +33,8 @@ fn stretch(f: &Figure, clip: usize, at: usize) -> f32 {
     by[by.len() - by.len() / 1000 - 1]
 }
 
-const FAT: &str = "f = Figure('SK_A')\nf.human(height=1.8, masc=1, tris=14000)\nf.fat('all', much=1, sag=.6)\nf.done()\nf.clip('Walk').walk(1)\nb = f.clip('Bend', 1)\nb.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])\nb.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])\n";
+// Its face the same on both sides, which one is not by itself.
+const FAT: &str = "f = Figure('SK_A')\nf.human(height=1.8, masc=1, tris=14000, face={'uneven': -1})\nf.fat('all', much=1, sag=.6)\nf.done()\nf.clip('Walk').walk(1)\nb = f.clip('Bend', 1)\nb.keys('spine_02', [(0, (0, 0, 0)), (1, (30, 0, 0))])\nb.keys('thigh_l', [(0, (0, 0, 0)), (1, (-60, 0, 0))])\n";
 
 #[test]
 fn fat_hangs_in_folds_and_holds_together() {
@@ -48,8 +49,10 @@ fn fat_hangs_in_folds_and_holds_together() {
     let step = out.windows(4).map(|w| w[3] - w[0]).fold(0., f32::max);
     assert!(step > 0.08, "no shelf under the belly: {out:?}");
     // Left and right are one another's mirror, and nothing stretches to strings as it walks or bends.
-    let n = f.mesh.positions.iter().filter(|p| p[0] > 1e-4).count();
-    assert_eq!(n, f.mesh.positions.iter().filter(|p| p[0] < -1e-4).count());
+    // Its brows and lashes are strips of hair, which grow as they like.
+    let own = f.in_strands();
+    let n = own.mesh.positions.iter().filter(|p| p[0] > 1e-4).count();
+    assert_eq!(n, own.mesh.positions.iter().filter(|p| p[0] < -1e-4).count());
     for (clip, at, most) in [(0, 8, 2.6), (1, 29, 4.)] {
         let s = stretch(&f, clip, at);
         assert!(s < most, "clip {clip}: {s}");
@@ -101,7 +104,8 @@ fn skin_has_lines_by_age_and_what_a_call_puts_on_it() {
     let scar = apart(&of("f.skin('scar', at='spine_04:.5@0', long=.12, size=.008)\n")[0], &young[0]);
     assert!(scar > 1e-4 && scar < 0.01, "{scar}");
     let warts = apart(&of("f.skin('warts', at='back', much=1)\n")[1], &young[1]);
-    assert!(warts > 0.0012, "{warts}");
+    // The head is laid out finer and has the most of the picture: the back is a small part of it.
+    assert!(warts > 0.0006, "{warts}");
 }
 
 #[test]

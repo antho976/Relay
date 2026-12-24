@@ -214,3 +214,22 @@ fn what_is_wrong_is_said() {
         assert!(e.contains(says), "{e}\nwanted: {says}");
     }
 }
+
+/// How many of its triangles hang on a hand or on a foot, both sides.
+fn at_ends(f: &Figure, is: &[&str]) -> usize {
+    let on: Vec<bool> = f.skin.iter().map(|w| { let most = w.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap(); is.iter().any(|n| f.joints[most.0 as usize].name.starts_with(n)) }).collect();
+    f.mesh.tris().filter(|t| t.iter().all(|v| on[*v as usize])).count()
+}
+
+/// Eyes, teeth, lashes and the head are paid for out of the number that was asked for, and what is small keeps hands that close.
+#[test]
+fn a_figure_keeps_to_its_triangles_and_a_small_one_has_hands() {
+    for (tris, hands, feet) in [(6000, 700, 650), (7000, 850, 780), (9000, 1100, 1000), (40000, 7000, 5800)] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human(height=1.8, masc=.8, tris={tris})\n")).remove(0);
+        let all = f.mesh.tris().count();
+        let (h, t) = (at_ends(&f, &["hand_", "thumb", "index", "middle", "ring", "pinky"]), at_ends(&f, &["foot_", "ball_"]));
+        eprintln!("{tris}: {all}, hands {h}, feet {t}");
+        assert!(all <= tris + tris / 40 && all >= tris - tris / 12, "{tris}: {all}");
+        assert!(h >= hands && t >= feet, "{tris}: hands {h}, feet {t}");
+    }
+}
