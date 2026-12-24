@@ -177,7 +177,7 @@ fn the_examples_an_agent_reads_build() {
         let e = Engine::default();
         let r = e.recipe("t.star", &code.replace("size=2048", "size=128")).unwrap_or_else(|e| panic!("{code}: {e}"));
         if code.contains("Figure") { e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{code}: {e}")); } else {
-            let (_, a) = Engine::default().build("t.star", &code.replace("size=2048", "size=128"), &[]).unwrap_or_else(|e| panic!("{code}: {e}"));
+            let (_, a, _) = Engine::default().build("t.star", &code.replace("size=2048", "size=128"), &[]).unwrap_or_else(|e| panic!("{code}: {e}"));
             assert!(a[0].built.finished.mesh.faces() > 1000);
         }
     }

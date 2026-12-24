@@ -62,7 +62,7 @@ fn make(a: &Arm, o: &mut Make) {
     let (x, up) = ([1f32, 0., 0.], [0f32, 0., 1.]);
     for (d, way) in [(0f32, -1f32), (thick, 1.)] {
         let rows: Vec<Vec<V3>> = ks.iter().map(|k| (0..n).map(|i| front(*k, i, d)).collect()).collect();
-        let b = o.of(if way > 0. && !steel { "Wood" } else { face });
+        let b = o.of(if way > 0. && !steel { "Back" } else { face });
         let ways = [mul(x, -way), up];
         b.patch(&rows, true, Kind::Soft(1), if way < 0. { Lay::Panel(ways[0], ways[1]) } else { Lay::Flat(ways[0], ways[1]) }, &|_| [0., way, 0.]);
         b.cap(&rows[0], [0., way, 0.], Kind::Soft(1));

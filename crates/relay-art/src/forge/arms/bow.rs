@@ -291,7 +291,7 @@ fn bow(a: &Arm, o: &mut Make) {
             let (t, sum) = turned((p + q) / 2.);
             let way = sub([x, 0., 0.], t);
             // From hanging straight down to the nock, about the axis across; the limb has turned it already.
-            (sum, (-way[0]).atan2(-way[2]).to_degrees() - sum)
+            (sum, way[0].atan2(-way[2]).to_degrees() - sum)
         };
         let key = |list: &mut Vec<super::Turn>, t: f64, d: f32, shake: f32| {
             let (m, s) = if d > 0. { pose(d) } else { (shake, -shake) };

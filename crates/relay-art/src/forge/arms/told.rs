@@ -25,7 +25,7 @@ forge.crossbow(kind)  hunting heavy (a windlass) hand   long span (tip to tip) c
 forge.staff(kind)     gnarled crook orb crystal crescent quarter   long thick stone (its radius)   haft= wrap=
 forge.shield(kind)    round heater kite tower buckler   wide tall bow (how far its edge lies behind) thick boss   face= wood steel   rim= iron leather none
                       its middle at the origin, its face to -Y, straps or a bar behind
-Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth; a shield: Face Wood Strap.
+Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth; a shield: Face Back Wood Strap.
 
 forge.paint(kit, wear=, dirt=, age=, trim=, wood=, leather=, ...)   all of them painted by its kind and dress: a dict for texture(), so | {"Grip": ...} goes over it.
   trim= brass gold silver bronze copper iron steel   wood= oak pine walnut ash mahogany weathered or "#hex"   leather="#hex"   seed=

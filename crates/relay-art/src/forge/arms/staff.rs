@@ -3,7 +3,7 @@
 use super::body::{ease, mix, oval, steps, Body, Kind, Lay, Plate, Side, V2};
 use super::haft::{band, Haft, STUFFS, WRAPS};
 use super::{Arm, Make, Motion, Sort, Table, ROOT};
-use relay_mesh::math::{add, cross, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, len, mul, sub, unit, V3};
 use std::f32::consts::{PI, TAU};
 
 pub static STAFF: Table = Table {
@@ -113,17 +113,23 @@ fn make(a: &Arm, o: &mut Make) {
                 let hand = crate::forge::loft::curve(&[l[l.len() - 1], add(c, add(mul(d, q * 0.98), add(mul(e, 0.005 * w), [0., 0., -stone * 0.95]))), add(c, add(mul(d, q * 1.16), add(mul(e, 0.012), [0., 0., -stone * 0.05]))), add(c, add(mul(d, q * 0.98), add(mul(e, 0.019), [0., 0., stone * (0.90 + 0.2 * w)]))), add(c, add(mul(d, q * (0.52 + 0.2 * w.abs())), add(mul(e, 0.018), [0., 0., stone * (1.62 + 0.4 * w)]))), add(c, add(mul(d, q * (0.42 + 0.45 * w.abs())), add(mul(e, 0.004), [0., 0., stone * (2.2 + 0.7 * w)])))], a.many(7, 3));
                 let before = climb / (climb + 0.18);
                 l.extend(hand.into_iter().skip(1));
-                root(o.of("Wood"), &l, &|k| r0 * if k < before { mix(0.10, 0.55, ease(k / before * 1.15)) } else { let x = (k - before) / (1. - before); mix(0.55, 0.035, x.powf(1.0)) * (1. + 0.10 * (x * 21. + i as f32).sin()) }, a.many(12, 6), 9.);
+                let thick = |k: f32| r0 * if k < before { mix(0.10, 0.55, ease(k / before * 1.15)) } else { let x = (k - before) / (1. - before); mix(0.55, 0.035, x) * (1. + 0.10 * (x * 21. + i as f32).sin()) };
+                if fine > 0 {
+                    // Shod in metal to their tips.
+                    let from = l.len() - (l.len() / 5).max(3);
+                    let far: Vec<f32> = std::iter::once(0.).chain(l.windows(2).scan(0f32, |s, w| { *s += len(sub(w[1], w[0])); Some(*s) })).collect();
+                    let from_k = far[from] / far[far.len() - 1];
+                    let t = &l[from..];
+                    o.of("Brass").bar(t, &|k| { let k = mix(from_k, 1., k); thick(k) * 1.10 + 0.0007 }, a.many(12, 6));
+                    let w = unit(sub(t[1], t[0]));
+                    o.of("Brass").bar(&[sub(t[0], mul(w, 0.0015)), add(t[0], mul(w, 0.0035))], &|_| thick(from_k) * 1.25 + 0.0010, a.many(14, 7));
+                }
+                root(o.of("Wood"), &l, &thick, a.many(12, 6), 9.);
             }
             // The heart of the wood between them.
             o.of("Wood").turned(add(top, [0., 0., -0.004]), up, [1., 0., 0.], &[[r0 * 0.65, -0.001], [r0 * 0.62, 0.006], [r0 * 0.46, 0.014], [r0 * 0.24, 0.019], [0., 0.021]], n, 1., Kind::Soft(0));
             gem = Some(c);
             // Bands that hold the split.
-            if fine > 0 {
-                // Gold wire laid round the climb of them, three turns apart.
-                let l: Vec<V3> = (0..=a.many(150, 30)).map(|i| { let k = i as f32 / a.many(150, 30) as f32; let z = high - 0.30 + 0.27 * k; let g = -k * TAU * 5.; let [x, y] = mid(z); let q = 1.27 - 0.05 * (g * 3.).cos(); [x + h.rx * swell(z) * q * g.cos(), y + h.ry * swell(z) * q * g.sin(), z] }).collect();
-                if fine == 2 { o.of("Brass").bar(&l, &|_| 0.0015, 7) }
-            }
         }
         "crook" => {
             // One turn and a half, thinner to its end.
@@ -209,8 +215,8 @@ fn make(a: &Arm, o: &mut Make) {
             let c = add(top, [0., 0., 0.030 + rr]);
             // Two arcs that meet in points: thick at its foot.
             let arc = |r: f32, dz: f32, g: f32| -> V2 { [r * g.sin(), c[2] + dz - r * g.cos()] };
-            let gap = 2.52f32;
-            let at = |u: f32, v: f32| -> V2 { let g = (u * 2. - 1.) * gap; let (p, q) = (arc(rr, 0., g), arc(rr * 0.80, rr * 0.13, g * 1.045)); super::body::mix2(q, p, v) };
+            let gap = 2.66f32;
+            let at = |u: f32, v: f32| -> V2 { let g = (u * 2. - 1.) * gap; let (p, q) = (arc(rr, 0., g), arc(rr * 0.80, rr * 0.13, g * 1.045)); let tip = ease(((u * 2. - 1.).abs() - 0.30) / 0.70) * 0.96; super::body::mix2(super::body::mix2(q, p, tip), p, v) };
             Plate { at: &at, half: &|u, _| mix(0.0058, 0.0016, (u * 2. - 1.).abs().powf(1.6)), us: steps(0., 1., a.many(56, 16)), vs: steps(0., 1., a.many(4, 2)), sides: [Some(Side::eased(0.0004)), Some(Side::eased(0.0004)), Some(Side::eased(0.0018)), Some(Side::sharp(0.0085))], room: (fine == 2).then_some([0.12, 0.88]), kin: 0 }.draw(o.of("Steel"), &|p| p);
             gem = Some(add(c, [0., 0., rr * 0.10]));
         }

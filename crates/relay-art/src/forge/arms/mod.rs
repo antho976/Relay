@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 /// Every stuff a weapon may be of, in the order its parts are numbered, and the ready look each has.
 pub const MATS: &[(&str, &str)] = &[
     ("Blade", "steel"), ("Edge", "steel"), ("Steel", "steel"), ("Iron", "iron"), ("Wood", "wood"), ("Grip", "leather"), ("Brass", "brass"), ("Wire", "brass"), ("Thread", "linen"), ("String", "linen"),
-    ("Feather", "feather"), ("Horn", "bakelite"), ("Gem", "gem"), ("Cloth", "linen"), ("Face", "wood"), ("Strap", "leather"),
+    ("Feather", "feather"), ("Horn", "bakelite"), ("Gem", "gem"), ("Cloth", "linen"), ("Face", "wood"), ("Strap", "leather"), ("Back", "wood"),
 ];
 
 pub const DRESS: &[&str] = &["plain", "fine", "ornate"];
