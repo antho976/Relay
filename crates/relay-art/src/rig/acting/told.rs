@@ -22,8 +22,10 @@ ACTS   all take seconds= hold= power= stance= style= seed= start="Idle" (how tha
   c.block("high")  high right left low arms shield     c.dodge("roll", way="left", far=2)  hop step roll duck slip
   c.jump(high=.5, far=2)     real gravity; part="start" | "loop" | "land"     c.hurt("left", power=1)  below .7 a flinch, 2 thrown back; kind="head"
   c.fall("back")  back front side knees
-  c.gesture("wave")     wave point bow nod shake shrug cheer clap beckon salute pray talk think laugh cast throw pick place push pull drink
+  c.gesture("wave")     wave point bow nod shake shrug cheer clap beckon salute pray talk think laugh cast throw pick place lift set_down push pull drink
     stretch taunt shoot reload loose (an arrow, stance="bow"). at=, hand=, count=, hold=
+    "lift": something wide off the floor with both hands (power= how heavy, 1 a full crate), ends in stance="carry"; c.walk(stance="carry", kg=) goes on
+    with it; "set_down" begins there. at= its middle. Events grab and release, one a hand
   Stances: relaxed attention sword two_handed shield fists aim hips crossed carry crouch bow shoulder (a sack or a body over it).  Styles, for a stand, a walk, a run, any act:
     sneak limp tired heavy proud scared drunk old elegant wounded cocky wary angry happy sad
     and of work: pushing (hands on what is before it at its chest) wading (thigh-deep) balancing (along a beam, one foot before the other)

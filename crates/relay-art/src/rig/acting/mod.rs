@@ -119,6 +119,8 @@ pub struct Show<'a> {
     pub breath: Keys<1>,
     /// How much it drifts as it stands.
     pub drift: Keys<1>,
+    /// Hands that have hold of a place in the world, from when to when.
+    pub held: Vec<(f64, f64, usize, V3)>,
     /// Whether the body is put down on the floor by its skin, and not by its feet.
     pub lying: Keys<1>,
     pub after: Option<Rest>,
@@ -261,6 +263,13 @@ impl Show<'_> {
         (far - 0.985).max(0.) * self.d.long(kk)
     }
 
+    /// Where that hand is in a pose.
+    pub fn hand_of(&self, k: usize, s: &Set) -> V3 {
+        let kk = self.side(k);
+        let [az, el, reach, _] = s.arm[k];
+        add(self.d.shoulder(kk, &self.own(s), &self.base), turn(self.base.q(), mul(doll::way(kk, az, el), reach * self.d.long(kk))))
+    }
+
     /// Goes to the pose it stands in, in so long.
     pub fn home(&mut self, long: f64) {
         let t = self.now;
@@ -287,6 +296,18 @@ impl Show<'_> {
     pub fn close(&mut self, t: f64) {
         let f = self.stance.fingers;
         for (k, pose) in f.iter().enumerate() { self.fingers(k, t, pose, 1.) }
+    }
+}
+
+/// The hands that have hold of a place are there, whatever the body does, its breath and its sway with it.
+fn keep_hold(held: &[(f64, f64, usize, V3)], d: &Doll, t: f64, s: &mut Set, b: &Base) {
+    let soft = 0.12 * d.slow;
+    for &(from, to, k, p) in held {
+        let w = quick((1. + ((t - from).min(to - t) / soft).min(0.)).max(0.) as f32);
+        if w <= 0. { continue }
+        let v = turn(inv(b.q()), sub(p, d.shoulder(k, s, b)));
+        let [az, el] = told(k, v);
+        for (a, z) in s.arm[k].iter_mut().zip([az, el, (len(v) / d.long(k)).min(0.985)]) { *a += (z - *a) * w }
     }
 }
 
@@ -353,7 +374,7 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     let other = one.side == Some(0) && matches!(one.what, What::Strike | What::Block) && !["jab", "kick"].contains(&one.kind.as_str()) || d.two == Some(0);
     let style = plays.iter().find_map(|p| p.style.clone()).unwrap_or_default();
     let st = stance::of(&named, &d, &style);
-    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), along: None, d };
+    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], held: Vec::new(), lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), along: None, d };
     let mut ready = false;
     // In its guard already, it stands where that has its feet, its hips turned as they are in it: not half a step over.
     if let Some(g) = &g0 {
@@ -514,10 +535,12 @@ impl Show<'_> {
         let skin = lying::Floor::new(f, d);
         let lay: Vec<f32> = (0..n).map(|i| super::act::along(&self.lying, i as f64 / fps, None)[0]).collect();
         let floor = self.base.at[2];
+        let held = &self.held[..];
         let mut frames: Vec<Vec<Trs>> = raw.par_iter().enumerate().map(|(i, (set, base, feet, tumble, _))| {
             let mut set = *set;
             set.hips[2] -= down[i] / d.leg;
             let base = Base { at: [base.at[0], base.at[1], floor], ..*base };
+            keep_hold(held, d, i as f64 / fps, &mut set, &base);
             // Its feet too are up where it has climbed to.
             let feet = &feet.map(|mut f| { f[2] += self.up; f });
             let mut p = d.pose(&set, &base, feet, *tumble);
@@ -572,7 +595,9 @@ impl Show<'_> {
                 for (i, p) in own.frames.iter_mut().enumerate().take(lead) { let x = quick(i as f32 / lead as f32); digits.iter().for_each(|j| p[*j] = a[*j].mix(&p[*j], x)) }
             }
         }
-        let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().map(|w| quick(((w[0] - t).max(t - w[1]) / (0.08 * self.d.slow)) as f32)).fold(1., f32::min) }).collect();
+        // A blow begins and ends as its guard is, which other clips blend with: none of its own way round goes into that.
+        let ends = |t: f64| if self.looped || self.blows.is_empty() { 1. } else { quick((t.min((n - 1) as f64 / fps - t) / (0.13 * self.d.slow)) as f32) };
+        let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().map(|w| quick(((w[0] - t).max(t - w[1]) / (0.08 * self.d.slow)) as f32)).fold(ends(t), f32::min) }).collect();
         let armed = [0, 1].map(|k| f.holds.iter().any(|h| h.hand.side == k && h.on.is_some()));
         clear::hands(f, &mut own.frames, own.fps, own.looped, [self.d.two.is_some(); 2], |k, i| if armed[k] { much[i] } else { 1. });
         super::feet::helpers(f, &mut own);

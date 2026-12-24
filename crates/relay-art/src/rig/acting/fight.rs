@@ -382,6 +382,12 @@ impl Show<'_> {
             let m = lerp([s[0], s[1], 0.], [down[0], down[1], 0.], 0.06);
             let v = self.d.air(kk, [m[0], m[1], ankle + 0.25 * d_leg], 34., s[2] + (yaw - s[2]) * 0.3, 0.7);
             self.s.step(kk, t[0] + 0.10 * pace + (t[1] - t[0]) * 0.34, v, Ease::Smooth);
+        } else {
+            // From where it stands it comes up before it goes on: one that goes as it rises drags its toes.
+            // Its ankle is over its toes by then: taken back over where the heel stood it would pull them along the floor.
+            let ahead = turn(axis([0., 0., 1.], s[2].to_radians()), [0., -0.08 * d_leg, 0.]);
+            let v = self.d.air(kk, [s[0] + ahead[0], s[1] + ahead[1], ankle + 0.12 * d_leg], 40., s[2], 0.8);
+            self.s.step(kk, t[0] + 0.10 * pace + (t[1] - t[0]) * 0.20, v, Ease::Smooth);
         }
         let s = down;
         self.spot[kk] = down;
@@ -654,7 +660,7 @@ impl Show<'_> {
         a.hips = [0., 0., 0.];
         a.pelvis = [6., 0., 0.]; a.chest = [2., 4., 0.]; a.head = [4., 0., 0.];
         a.shoulder = [[8., 2.], [8., 2.]];
-        if !self.armed() { a.arm = [[52., 6., 0.80, 22.], [58., -4., 0.78, 26.]]; a.wrist = [[-8., 0., 20.]; 2] } else { a.arm[0] = [56., 2., 0.80, 22.]; a.arm[1][0] += 20.; a.arm[1][1] += 26. }
+        if !self.armed() { a.arm = [[70., -16., 0.72, 24.], [56., 4., 0.78, 26.]]; a.wrist = [[-8., 0., 20.]; 2] } else { a.arm[0] = [56., 2., 0.80, 22.]; a.arm[1][0] += 20.; a.arm[1][1] += 26. }
         a
     }
 
@@ -674,7 +680,7 @@ impl Show<'_> {
         let deep = (0.20 + 0.12 * (high as f32 / leg)).min(0.36);
         let (part, whole) = (p.kind.as_str(), p.kind.is_empty());
         // The further it goes, the less its two sides do the same.
-        let odd = (ahead.abs() * 0.6).min(1.);
+        let odd = (0.25 + ahead.abs() * 0.5).min(1.);
         let mut off = t;
         let mut left = None;
         let ankle = [0, 1].map(|k| self.d.rest[self.d.legs[k][2]].t[2]);
@@ -764,8 +770,11 @@ impl Show<'_> {
         l.hips = [0., 0.04, -(deep * 0.9 + 0.03)]; l.pelvis = [20., 0., 0.]; l.chest = [18., 4. + 3. * odd, 0.]; l.pelvis[1] = -4. * odd; l.head = [2., 0., 0.];
         l.arm[0] = [34., -48., 0.86, 14.]; if !self.stance.aims[1] { l.arm[1] = [38., -50., 0.86, 14.] } else { l.arm[1][1] -= 10. }
         self.key(down + 0.17 * pace, &l, &Lag { hips: 0., pelvis: 0.02, chest: 0.03, head: 0.05, shoulder: 0.03, arm: [0.03, 0.04], wrist: [0.07; 2] }, Ease::Smooth);
-        self.key(down + 0.46 * pace, &l.mix(&g, 1.05), &EASILY, Ease::Smooth);
-        self.now = down + 0.66 * pace;
+        // Up again as weight comes up, slower the further it fell; a little past how it stands, and back.
+        let after = pace * (1. + 0.18 * (high / f64::from(leg)).min(1.5));
+        self.key(down + 0.36 * after, &l.mix(&g, 0.50), &EASILY, Ease::Smooth);
+        self.key(down + 0.62 * after, &l.mix(&g, 1.09), &EASILY, Ease::Smooth);
+        self.now = down + 0.96 * after;
         self.key(self.now, &g, &EASILY, Ease::Stop);
         for k in 0..2 { self.plant(k, self.now) }
         self.puff(t, self.now, 0.2);
@@ -957,7 +966,7 @@ man("Two", True)
             let f = &made.figure;
             let d = Doll::new(f).unwrap();
             let st = stance::of(if d.two.is_some() { "two_handed" } else { "sword" }, &d, "");
-            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], looped: false, tossed: Vec::new(), along: None, d };
+            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], held: Vec::new(), looped: false, tossed: Vec::new(), along: None, d };
             for n in ["slash", "backhand", "overhead", "thrust", "rising"] {
                 let mut b = blows::of(n, &show.stance.set, show.d.two.is_some());
                 for (w, s) in b.all().map(|s| *s).enumerate() {

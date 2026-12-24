@@ -81,8 +81,8 @@ loose 2.75
 
 cast 1.5
 @.24 hips=-.02,.06,-.07 pelvis=4,-20,-1 chest=5,-14,-3 head=5,10,0 arm0=30,-26,.72,22 arm1=76,-34,.70,26 wrist0=-6,0,30 wrist1=-6,0,-20 fingers0=claw:.6 fingers1=claw:.6
-@.52 hips=-.04,.14,-.15 pelvis=2,-42,-2 chest=3,-26,-8 head=2,14,3 arm0=-56,-38,.62,34 arm1=88,-48,.52,24 wrist0=-6,0,60 wrist1=-6,0,-60 fingers0=claw fingers1=claw
-@.66 hips=-.045,.16,-.17 chest=2,-32,-9 arm0=-60,-38,.62,34 arm1=92,-48,.52,24
+@.52 hips=-.04,.09,-.13 pelvis=2,-42,-2 chest=3,-26,-8 head=2,14,3 arm0=-56,-38,.62,34 arm1=88,-48,.52,24 wrist0=-6,0,60 wrist1=-6,0,-60 fingers0=claw fingers1=claw
+@.66 hips=-.045,.10,-.15 chest=2,-32,-9 arm0=-60,-38,.62,34 arm1=92,-48,.52,24
 @.82 hips=.01,-.27,-.23 pelvis=14,4,0 chest=13,8,0 head=4,-4,0 sh0=3,17 sh1=3,17 arm0=-6,4,.955,12 arm1=-6,2,.955,12 aim0=.95,0,.3,-.2,-.45,.88 aim1=.95,0,.3,-.2,-.45,.88 step0=1.0,.60,0:.26:.09 heel1=40 fingers0=spread fingers1=spread event=cast lag=whip
 @.92 hips=.01,-.235,-.245 pelvis=10,4,0 chest=3,8,0 head=6,-4,0 sh0=5,8 sh1=5,8 arm0=-3,10,.85,14 arm1=-3,8,.85,14 lag=together
 @1.18 hips=.01,-.255,-.235 chest=8,6,0 head=4,-3,0 arm0=-5,5,.92,14 arm1=-5,3,.92,14 heel1=40 hold
@@ -94,8 +94,8 @@ throw 1.32
 @.42 hips=-.04,.13,-.09 pelvis=-4,-58,-2 chest=-10,-28,-10 head=2,8,4 sh1=6,-8 arm1=116,10,.74,20 wrist1=-34,0,10 arm0=-4,16,.90,14
 @.56 hips=0,-.05,-.13 pelvis=2,-18,0 chest=-14,-20,-8 arm1=84,30,.56,34 wrist1=-44,0,10 arm0=26,0,.76,16 step0=1.0,.52,0:.26:.10
 @.66 hips=.02,-.23,-.18 pelvis=12,12,1 chest=12,16,5 head=4,0,0 sh1=6,14 arm1=14,34,.95,16 wrist1=6,0,40 arm0=70,-34,.62,20 heel1=42 event=release fingers1=open lag=whip
-@.80 hips=.02,-.27,-.20 pelvis=19,28,2 chest=28,34,6 head=10,-6,0 arm1=-36,-36,.90,10 wrist1=38,0,40 arm0=100,-46,.72,14
-@.98 hips=.02,-.26,-.205 chest=31,37,7 arm1=-44,-48,.84,12 heel1=46
+@.80 hips=-.02,-.27,-.20 pelvis=19,28,2 chest=28,34,6 head=10,-6,0 arm1=-36,-36,.90,10 wrist1=38,0,40 arm0=100,-46,.72,14
+@.98 hips=-.02,-.26,-.205 chest=31,37,7 arm1=-44,-48,.84,12 heel1=46
 @1.30 hips=0,-.09,-.08 pelvis=8,0,0 chest=10,6,2 head=4,0,0 sh1=0,2 arm1=4,-60,.80,14 wrist1=8,0,20 arm0=40,-64,.80,14 step0=home:.30:.07 heel1=0 fingers1=relaxed
 
 # Hits taken at a power of 1: struck, thrown, caught. Here hips, pelvis, chest, head and sh are laid on how it stands; an arm goes where it says.

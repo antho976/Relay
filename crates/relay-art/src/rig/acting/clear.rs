@@ -2,7 +2,7 @@
 //! head, the hand goes round it, eased in and out, so one that means to rest there rests on the skin.
 
 use super::super::act::{bend, limb, turned_to};
-use super::super::math::Trs;
+use super::super::math::{between, norm, qmul, Trs};
 use super::super::moved::plain;
 use super::super::{globals, motion, Clip, Figure};
 use rayon::prelude::*;
@@ -44,6 +44,20 @@ fn deepest(tree: &Bvh, of: impl Iterator<Item = V3>, scale: f32) -> Option<(f32,
     deep.into_iter().find(|d| motion::around(tree.triangles(), d.2) > 0.5)
 }
 
+/// The bone of a trunk or a leg that a point is nearest to: at a groin or an armpit the skin about it is as much another's.
+fn within(f: &Figure, pose: &[Trs], p: V3) -> Option<usize> {
+    let g = globals(&f.joints, pose);
+    let kind = |j: usize| { let n = plain(&f.joints[j].name); ["pelvis", "spine", "neck", "head", "thigh", "calf", "foot"].iter().position(|k| n.starts_with(k)).filter(|_| !n.contains("twist")) };
+    (0..g.len()).filter_map(|j| {
+        let k = kind(j)?;
+        // Down to the next of its line: the hips end where a thigh begins.
+        let end = (0..g.len()).find(|c| f.joints[*c].parent == Some(j) && kind(*c).is_some_and(|n| n >= k && !(k == 0 && n == 4))).map_or(g[j].t, |c| g[c].t);
+        let line = sub(end, g[j].t);
+        let along = (dot(sub(p, g[j].t), line) / dot(line, line).max(1e-9)).clamp(0., 1.);
+        Some((len(sub(p, add(g[j].t, mul(line, along)))), j))
+    }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+}
+
 /// What hangs at a hand, looked at against all of the body but that arm: how deep it goes at most, when, and into which bone.
 pub fn sunk(f: &Figure, frames: &[Vec<Trs>], hand: usize) -> Option<(f32, usize, usize)> {
     let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
@@ -61,13 +75,19 @@ pub fn sunk(f: &Figure, frames: &[Vec<Trs>], hand: usize) -> Option<(f32, usize,
     let all: Vec<Option<(f32, usize, usize)>> = (0..frames.len()).into_par_iter().step_by(step).map(|i| {
         let at = f.posed(&frames[i], &[]);
         let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
-        deepest(&tree, pts.iter().map(|d| put(&at, d)), scale).map(|(d, .., k)| (d, i, owner[faces[k as usize][0] as usize]))
+        deepest(&tree, pts.iter().map(|d| put(&at, d)), scale).map(|(d, _, p, k)| (d, i, within(f, &frames[i], p).unwrap_or(owner[faces[k as usize][0] as usize])))
     }).collect();
     all.into_iter().flatten().max_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 > 0.01 * scale)
 }
 
 /// Of `frames`; `busy` hands are left as they are, the others moved by `much` of a side at a frame. What a hand holds, a blade or a staff, is kept out too.
-pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool; 2], much: impl Fn(usize, usize) -> f32 + Sync) {
+pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool; 2], much: impl Fn(usize, usize) -> f32 + Sync) { off(f, frames, fps, looped, busy, false, much) }
+
+/// The same for arms that swing as it walks: all of the arm goes out to its side from the shoulder, as folded as it was, so that a
+/// hand by a thigh is never sent round it by whichever way is the nearest just then.
+pub fn swinging(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool; 2], much: impl Fn(usize, usize) -> f32 + Sync) { off(f, frames, fps, looped, busy, true, much) }
+
+fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool; 2], swings: bool, much: impl Fn(usize, usize) -> f32 + Sync) {
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name).to_string()).collect();
     let trunk: Vec<bool> = names.iter().map(|n| ["pelvis", "spine", "neck", "head", "thigh", "calf"].iter().any(|k| n.starts_with(k))).collect();
     let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
@@ -93,6 +113,8 @@ pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: 
         Some(([up, mid, j], pts, long, h.2))
     }).collect();
     if arms.is_empty() { return }
+    let find = |n: &str| names.iter().position(|x| x == n);
+    let shoulders = find("upperarm_l").zip(find("upperarm_r")).map(|(l, r)| [l, r]);
     let n = frames.len();
     let r = ((0.16 * scale.sqrt() * fps).round() as i64).max(1);
     let mut look: Vec<bool> = (0..n).map(|i| i % 2 == 0 || i + 1 == n).collect();
@@ -102,17 +124,24 @@ pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: 
             if !look { return vec![[0.; 3]; arms.len()] }
             let at = f.posed(p, &[]);
             let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
-            let g = if arms.iter().any(|a| !a.2.is_empty()) { globals(&f.joints, p) } else { Vec::new() };
+            let g = if swings || arms.iter().any(|a| !a.2.is_empty()) { globals(&f.joints, p) } else { Vec::new() };
             arms.iter().map(|(line, pts, long, k)| {
                 if much(*k, i) <= 0. { return [0.; 3] }
                 let all = pts.iter().map(|d| put(&at, d)).chain(long.iter().map(|p| g[line[2]].point(*p)));
-                deepest(&tree, all, scale).map_or([0.; 3], |(d, q, p, _)| mul(unit(sub(q, p)), d))
+                deepest(&tree, all, scale).map_or([0.; 3], |(d, q, p, _)| {
+                    let out = unit(sub(q, p));
+                    let (Some([l, r]), true) = (shoulders, swings) else { return mul(out, d) };
+                    let side = mul(unit(sub(g[l].t, g[r].t)), if *k == 0 { 1. } else { -1. });
+                    let more = ((dot(out, side) + 0.2) / 0.5).clamp(0., 1.);
+                    let way = unit(add(out, mul(side, 1.5 * more * more * (3. - 2. * more))));
+                    mul(way, d / dot(out, way).max(0.35))
+                })
             }).collect()
         }).collect();
         if need.iter().flatten().all(|v| len(*v) == 0.) { break }
         let index = |i: i64| if looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
         let mut next = vec![false; n];
-        for (a, (line, .., side)) in arms.iter().enumerate() {
+        for (a, (line, _, long, side)) in arms.iter().enumerate() {
             // As much as it needs at the most near a time, eased, along the ways out about it.
             let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| len(need[index(i + j)][a])).fold(0., f32::max)).collect();
             let ways: Vec<V3> = (0..n as i64).map(|i| {
@@ -130,9 +159,16 @@ pub fn hands(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: 
             }).collect();
             for (i, p) in frames.iter_mut().enumerate().filter(|(i, _)| len(by[*i]) > 2e-4) {
                 let j = line[2];
-                let g = globals(&f.joints, p)[j];
-                bend(f, p, *line, add(g.t, by[i]), None, 1., 0.);
-                turned_to(f, p, j, g.r, 1.);
+                let g = globals(&f.joints, p);
+                if swings {
+                    let from = g[line[0]].t;
+                    turned_to(f, p, line[0], norm(qmul(between(sub(g[j].t, from), sub(add(g[j].t, by[i]), from)), g[line[0]].r)), 1.);
+                    // A blade hangs on as it hung; a bare hand goes with its arm.
+                    if !long.is_empty() { turned_to(f, p, j, g[j].r, 1.) }
+                } else {
+                    bend(f, p, *line, add(g[j].t, by[i]), None, 1., 0.);
+                    turned_to(f, p, j, g[j].r, 1.);
+                }
                 next[i] = true;
             }
         }

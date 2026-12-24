@@ -7,7 +7,7 @@ use super::{toward, Play, Show};
 use crate::recipe::Ease;
 use relay_mesh::math::{add, lerp, sub, V3};
 
-pub const GESTURES: [&str; 26] = ["wave", "point", "bow", "nod", "shake", "shrug", "cheer", "clap", "beckon", "salute", "pray", "talk", "think", "laugh", "cast", "throw", "pick", "place", "push", "pull", "drink", "stretch", "taunt", "shoot", "reload", "loose"];
+pub const GESTURES: [&str; 28] = ["wave", "point", "bow", "nod", "shake", "shrug", "cheer", "clap", "beckon", "salute", "pray", "talk", "think", "laugh", "cast", "throw", "pick", "place", "lift", "set_down", "push", "pull", "drink", "stretch", "taunt", "shoot", "reload", "loose"];
 
 const FRONT: V3 = [0., -1., 0.];
 const TOP: V3 = [0., 0., 1.];
@@ -174,7 +174,7 @@ impl Show<'_> {
         if left && !self.other && self.now == 0. && !self.stance.aims[1] { self.other = true }
         let r = 1usize;
         let much = p.power.clamp(0.2, 2.) as f32;
-        let usual = match kind { "nod" | "shake" => 0.9, "point" | "salute" => 0.9, "bow" => 1.6, "cast" => 1.5, "throw" => 1.2, "pick" | "place" => 1.7, "cheer" | "wave" | "clap" | "talk" => 1.8, "shoot" => 0.6, _ => 1.4 };
+        let usual = match kind { "nod" | "shake" => 0.9, "point" | "salute" => 0.9, "bow" => 1.6, "cast" => 1.5, "throw" => 1.2, "pick" | "place" => 1.7, "lift" => 2.3, "set_down" => 2.1, "cheer" | "wave" | "clap" | "talk" => 1.8, "shoot" => 0.6, _ => 1.4 };
         let pace = p.seconds.map_or(self.d.slow, |s| ((s - p.hold) / usual).max(0.15));
         let at = |x: f64| t + x * pace;
         let hold = p.hold;
@@ -207,7 +207,11 @@ impl Show<'_> {
                 let to = p.at.as_ref().map(|a| self.place(a, "gesture() `at`")).transpose()?;
                 let own = |s: &Self, v: V3| { let q = s.base.own(v); let m = if s.other { -1. } else { 1. }; [q[0] * m, q[1], q[2]] };
                 let mut s = g;
-                s.shoulder[r] = [6., 12.]; s.chest[1] += 10.; s.hips[1] -= 0.02; s.hips[0] -= 0.01;
+                // From the feet: it gathers a little, goes over the other leg and turns that shoulder after what it means.
+                s.shoulder[r] = [6., 12.]; s.pelvis[1] += 7.; s.chest[0] += 3.; s.chest[1] += 12.; s.chest[2] += 2.; s.hips[1] -= 0.030; s.hips[0] += 0.026; s.hips[2] -= 0.004;
+                if !(self.stance.aims[0] || self.d.armed(self.side(0))) { s.arm[0][0] += 10.; s.arm[0][1] += 9.; s.arm[0][2] *= 0.93; s.arm[0][3] += 8. }
+                let mut a = g; a.hips[2] -= 0.012; a.hips[0] -= 0.010; a.chest[0] += 2.; a.chest[1] -= 6.; a.shoulder[r][0] -= 3.; a.arm[r][2] *= 0.92; a.head[0] += 3.;
+                self.key(at(0.09), &a, &TOGETHER, Ease::Smooth);
                 let from = { let q = self.d.shoulder(self.side(r), &self.own(&s), &self.base); own(self, q) };
                 let v = to.map_or_else(|| { let w = (p.way.unwrap_or(0.) as f32).to_radians(); [w.sin(), -w.cos(), (p.high.unwrap_or(0.) as f32).to_radians().sin()] }, |t| sub(own(self, t), from));
                 let [az, el] = told(1, v);
@@ -218,7 +222,7 @@ impl Show<'_> {
                 let mut b = g.mix(&s, 0.42); b.arm[r] = [az * 0.6 + 12., el * 0.5 - 24., 0.58, 18.]; b.head = s.head; b.aim[r] = s.aim[r]; b.aim[r][4] = 0.4;
                 self.fingers(r, at(0.08), "relaxed", 1.); self.fingers(r, at(0.30), "point", 1.);
                 self.key(at(0.20), &b, &Lag { head: -0.08, ..quiet }, Ease::Smooth);
-                let mut o = s; o.arm[r][1] += 3.; o.shoulder[r][1] += 2.;
+                let mut o = s; o.arm[r][1] += 3.; o.shoulder[r][1] += 2.; o.chest[0] += 2.; o.chest[1] += 3.; o.hips[1] -= 0.008;
                 self.key(at(0.38), &o, &quiet, Ease::Smooth);
                 self.key(at(0.52), &s, &quiet, Ease::Smooth);
                 end = 0.95; last = s;
@@ -244,16 +248,19 @@ impl Show<'_> {
             }
             "salute" => {
                 let mut s = g;
-                s.hips[2] = 0.; s.pelvis = [0.; 3]; s.chest = [-3., 0., 0.]; s.head = [0.; 3]; s.shoulder[r] = [8., 4.];
-                let brow = |sh: &Self, s: &mut Set| { let h = sh.d.neck.last().map_or([0., 0., 0.2], |h| { let a = sh.d.arms[1].map_or([0.; 3], |a| sh.d.rest[a[0]].t); let q = sh.d.rest[*h].t; [0., 0., (q[2] - a[2]) / sh.d.arm] }); sh.reach(s, r, [-0.26, 0.20, h[2] + 0.14]) };
+                s.hips = [0., -0.012, 0.004]; s.pelvis = [0.; 3]; s.chest = [-6., 0., 0.]; s.head = [2., 0., 0.]; s.shoulder[r] = [8., 4.]; s.shoulder[0] = [0., -8.];
+                if !(self.stance.aims[0] || self.d.armed(self.side(0))) { s.arm[0] = [14., -86., 0.985, 4.]; self.fingers(0, at(0.12), "salute", 1.) }
+                let brow = |sh: &Self, s: &mut Set| { let h = sh.d.neck.last().map_or([0., 0., 0.2], |h| { let a = sh.d.arms[1].map_or([0.; 3], |a| sh.d.rest[a[0]].t); let q = sh.d.rest[*h].t; [0., 0., (q[2] - a[2]) / sh.d.arm] }); sh.reach(s, r, [-0.40, 0.18, h[2] + 0.14]) };
                 s.arm[r][3] = 50.;
                 s.aim(r, [0.10, -0.52, -0.84], [0.80, -0.10, 0.58]);
                 brow(self, &mut s);
-                let mut b = g.mix(&s, 0.4); b.arm[r] = [58., -20., 0.70, 40.];
+                let mut b = g.mix(&s, 0.4); b.arm[r] = [58., -20., 0.70, 40.]; b.hips[2] -= 0.010; b.chest[0] += 4.; b.head[0] += 3.;
                 self.fingers(r, at(0.12), "salute", 1.);
                 self.key(at(0.16), &b, &quiet, Ease::Smooth);
-                self.key(at(0.34), &s, &Lag { wrist: [0.02, 0.01], ..quiet }, Ease::Smooth);
-                self.key(at(0.42), &s, &TOGETHER, Ease::Smooth);
+                // It snaps up to the brow, a little too far, and all of it is drawn up under it.
+                let mut o = s; o.chest[0] -= 2.5; o.head[0] -= 2.; o.hips[2] += 0.004; brow(self, &mut o); o.arm[r][1] += 2.; o.shoulder[r][0] += 3.;
+                self.key(at(0.31), &o, &Lag { wrist: [0.02, 0.01], ..quiet }, Ease::Smooth);
+                self.key(at(0.44), &s, &TOGETHER, Ease::Smooth);
                 end = 1.05; last = s;
             }
             "pray" => {
@@ -303,6 +310,84 @@ impl Show<'_> {
                 self.key(at(1.3), &o, &quiet, Ease::Smooth);
                 end = 1.9; last = o;
             }
+            "lift" | "set_down" => {
+                // Something wide with both hands, from the floor to before its chest and back: `carry` is how it stands with it.
+                let up = kind == "lift";
+                let carry = super::stance::of("carry", &self.d, &self.style);
+                if !up && self.stance.name != "carry" { self.stance = carry.clone(); if t > 0. { self.home(0.5 * self.d.slow) } }
+                let t = self.now;
+                let at = |x: f64| t + x * pace;
+                let c = carry.set;
+                let v = p.at.as_ref().map(|a| self.place(a, "gesture() `at`")).transpose()?.unwrap_or_else(|| self.base.point([0., -0.50 * self.d.leg, 0.13 * self.d.size]));
+                let o = self.base.own(v);
+                if o[1] > -0.02 { return Err(format!("gesture(\"{kind}\"): `at` is behind it: turn() to it first")) }
+                // As far apart as it has its hands when it carries.
+                let half = { let h = [0, 1].map(|k| self.hand_of(k, &c)); 0.5 * (h[0][0] - h[1][0]).hypot(h[0][1] - h[1][1]) };
+                let side = |s: &Self, p: V3, more: f32| [0, 1].map(|k| { let kk = s.side(k); add(p, turn(s.base.q(), [(half + more * s.d.size) * SIGN[kk], 0., 0.])) });
+                // How heavy it is: what `power` says, one a full crate.
+                let much = much.min(1.6);
+                let down = ((1.0 * self.d.leg - o[2]) / self.d.leg).clamp(0., 1.);
+                let mut low = c;
+                low.hips = [0., 0.17 * down, -0.46 * down]; low.pelvis = [36. * down, 0., 0.]; low.chest = [24. * down, 0., 0.]; low.head = [16. * down, 0., 0.];
+                low.shoulder = [[-3., 9.]; 2];
+                let mut short = 0f32;
+                for k in 0..=10 {
+                    let k = k as f32 / 10.;
+                    if k > 0. { low.hips = [0., 0.17 * down - 0.08 * k, (-0.46 - 0.14 * k) * down]; low.pelvis[0] = (36. + 20. * k) * down; low.chest[0] = (24. + 20. * k) * down }
+                    let to = side(self, v, 0.);
+                    short = (0..2).map(|k| self.hand_at(k, &mut low, to[k])).fold(0., f32::max);
+                    if short <= 0.01 * self.d.size { break }
+                }
+                if short > 0.02 * self.d.size { self.notes.push(format!("gesture(\"{kind}\") stays {:.0} cm short of `at`: stand it nearer", short * 100.)) }
+                let mut wide = low;
+                let to = side(self, v, 0.05);
+                for k in 0..2 { self.hand_at(k, &mut wide, to[k]); }
+                // Under the load: the legs drive while the back stays as it is, and it comes up close to the shins.
+                let mut half_way = low.mix(&c, 0.5);
+                half_way.hips = [0., 0.13, -0.24]; half_way.pelvis = [27. * down, 0., 0.]; half_way.chest = [15. * down, 0., 0.]; half_way.head = [-4., 0., 0.]; half_way.shoulder = [[-5., 7.]; 2];
+                let to = side(self, self.base.point([0., -0.34 * self.d.leg, 0.5 * self.d.leg.max(o[2] * 2.)]), 0.);
+                for k in 0..2 { self.hand_at(k, &mut half_way, to[k]); }
+                // Leant back from it until it is over its feet.
+                let mut over = c;
+                over.hips = [0., -0.045 * much, 0.004]; over.pelvis[0] -= 4. * much; over.chest[0] -= 6. * much; over.head = [2., 0., 0.];
+                for k in 0..2 { over.arm[k][1] += 3.; over.shoulder[k][0] += 3. }
+                let hands = [0, 1].map(|k| self.d.arms[self.side(k)].map(|a| a[2]));
+                if up {
+                    let feet = [0, 1].map(|k| self.stood(self.side(k), carry.feet[k]));
+                    for (k, a) in [(1, 0.04), (0, 0.20)] { let kk = self.side(k); if (feet[k][0] - self.spot[kk][0]).hypot(feet[k][1] - self.spot[kk][1]) > 0.02 * self.d.leg { self.step(kk, at(a), at(a + 0.20), feet[k], 0.05) } }
+                    let mut b = g.mix(&wide, 0.5); for a in &mut b.arm { a[2] = 0.70 } b.head = [22., 0., 0.];
+                    self.key(at(0.34), &b, &Lag { head: -0.12, ..quiet }, Ease::Smooth);
+                    self.key(at(0.66), &wide, &quiet, Ease::Smooth);
+                    self.key(at(0.80) + hold, &low, &TOGETHER, Ease::Smooth);
+                    for k in 0..2 { self.fingers(k, at(0.30), "open", 1.); self.fingers(k, at(0.80) + hold, "cup", 1.); self.event("grab", at(0.80) + hold, None, hands[k]) }
+                    // It takes the weight before that leaves the floor: arms long, shoulders drawn down.
+                    let mut taut = low; taut.hips[2] += 0.035; taut.hips[1] += 0.02; taut.chest[0] -= 5.; taut.head[0] = -2.;
+                    let to = side(self, v, 0.);
+                    for k in 0..2 { taut.shoulder[k][0] -= 4.; self.hand_at(k, &mut taut, to[k]); }
+                    let z = |x: f64| at(x * (1. + 0.10 * (f64::from(much) - 1.))) + hold;
+                    self.key(z(1.00), &taut, &TOGETHER, Ease::Smooth);
+                    self.key(z(1.32), &half_way, &Lag { chest: 0.04, head: -0.04, arm: [0.02; 2], ..TOGETHER }, Ease::Smooth);
+                    self.key(z(1.66), &over, &Lag { chest: 0.03, arm: [0.03; 2], ..TOGETHER }, Ease::Smooth);
+                    self.puff(t, z(1.7), 0.35 * much);
+                    self.stance = carry;
+                    self.end_of(z(1.70), &over, pace, 0.);
+                } else {
+                    self.key(at(0.20), &over, &quiet, Ease::Smooth);
+                    self.key(at(0.58), &half_way, &Lag { head: -0.08, ..TOGETHER }, Ease::Smooth);
+                    self.key(at(0.98), &low, &TOGETHER, Ease::Smooth);
+                    self.key(at(1.08) + hold, &low, &TOGETHER, Ease::Smooth);
+                    self.key(at(1.24) + hold, &wide, &quiet, Ease::Smooth);
+                    for k in 0..2 { self.fingers(k, at(1.08) + hold, "cup", 1.); self.fingers(k, at(1.24) + hold, "open", 1.); self.event("release", at(1.08) + hold, None, hands[k]) }
+                    self.stance = super::stance::of("relaxed", &self.d, &self.style);
+                    let mut b = wide.mix(&self.stance.set, 0.55); for a in &mut b.arm { a[2] = 0.74 } b.head = [4., 0., 0.];
+                    self.key(at(1.56) + hold, &b, &quiet, Ease::Smooth);
+                    self.puff(t, at(1.2), 0.25 * much);
+                    self.now = at(1.56) + hold;
+                    self.home(0.62 * self.d.slow);
+                    self.close(at(1.6) + hold);
+                }
+                return Ok(());
+            }
             "pick" | "place" => {
                 let v = p.at.as_ref().map(|a| self.place(a, "gesture() `at`")).transpose()?.unwrap_or_else(|| self.base.point([-0.10 * self.d.arm, -0.42 * self.d.leg, 0.06 * self.d.size]));
                 let o = self.base.own(v);
@@ -341,7 +426,7 @@ impl Show<'_> {
                 let push = kind == "push";
                 let mut s = g;
                 s.hips = [0., if push { -0.12 } else { 0.24 }, -0.16]; s.pelvis = [if push { 26. } else { -20. }, 0., 0.]; s.chest = [if push { 8. } else { 10. }, 0., 0.]; s.head = [if push { 6. } else { 10. }, 0., 0.];
-                s.shoulder = [[4., if push { 14. } else { 12. }]; 2]; s.arm = [[2., if push { 2. } else { -14. }, if push { 0.84 } else { 0.96 }, 14.]; 2];
+                s.shoulder = [[4., if push { 14. } else { 12. }]; 2]; s.arm = [[2., if push { 2. } else { -14. }, if push { 0.84 } else { 0.92 }, 14.]; 2];
                 if push { for k in 0..2 { s.aim(k, [0.95, 0., 0.3], [-0.2, -0.3, 0.93]); self.d.ease(k, &mut s) } self.fingers(0, at(0.2), "flat", 1.); self.fingers(1, at(0.2), "flat", 1.) } else { self.fingers(0, at(0.3), "fist", 1.); self.fingers(1, at(0.3), "fist", 1.) }
                 let k = self.side(1);
                 let v = self.spot[k];
@@ -349,11 +434,34 @@ impl Show<'_> {
                 self.step(k, at(0.10), at(0.36), [a[0], a[1], self.base.yaw + 18. * SIGN[k]], 0.07);
                 let mut b = g.mix(&s, 0.6); for a in &mut b.arm { a[2] = 0.58 }
                 self.key(at(0.28), &b, &quiet, Ease::Smooth);
-                self.key(at(0.52), &s, &quiet, Ease::Smooth);
-                // It strains: slow, uneven, never still.
-                let long = hold.max(1.2 * pace);
-                let n = (long / 0.45).ceil() as usize;
-                for i in 1..=n { let mut v = s; let x = self.dice.within(-1., 1.) * much; v.hips[1] += if push { -0.03 } else { 0.03 } * (i % 2) as f32 * much; v.hips[2] -= 0.012 * (i % 2) as f32; v.chest[0] += 2.5 * x; v.chest[1] += 2. * x; v.head[0] += 3. * (i % 2) as f32; for a in &mut v.arm { a[2] += 0.015 * x } self.key(at(0.52) + long * i as f64 / n as f64, &v, &quiet, Ease::Smooth) }
+                self.key(at(0.52), &s, &TOGETHER, Ease::Smooth);
+                // It heaves: gathers itself, throws its weight into it, strains until that is spent. No two alike; its hands stay where they have hold.
+                let long = hold.max(1.3 * pace);
+                let n = (long / (0.66 * pace)).round().max(2.) as usize;
+                let on = [0, 1].map(|k| self.hand_of(k, &s));
+                let mut z = at(0.52);
+                for i in 0..n {
+                    let one = long / n as f64;
+                    let p = much.min(1.5) * self.dice.within(0.75, 1.1);
+                    let lean = SIGN[i % 2] * 2.5 * p;
+                    let (mut a, mut b) = (s, s);
+                    if push {
+                        a.hips[1] += 0.045 * p; a.hips[2] -= 0.025 * p; a.pelvis[0] -= 3. * p; a.chest[0] -= 2. * p; a.head[0] -= 5. * p;
+                        b.hips[1] -= 0.045 * p; b.hips[2] += 0.012 * p; b.pelvis[0] += 2. * p; b.chest[0] += 4. * p; b.head[0] += 9. * p;
+                    } else {
+                        a.hips[1] -= 0.055 * p; a.hips[2] += 0.015 * p; a.pelvis[0] += 6. * p; a.chest[0] += 5. * p; a.head[0] += 3. * p;
+                        b.hips[1] += 0.012 * p; b.hips[2] -= 0.015 * p; b.pelvis[0] -= 1.5 * p; b.chest[0] -= 3. * p; b.head[0] -= 9. * p;
+                    }
+                    b.chest[1] += lean; b.chest[2] += lean * 0.6; b.head[1] -= lean * 0.6;
+                    // What is left of it at its end.
+                    let mut c = s.mix(&b, 0.55);
+                    for v in [&mut a, &mut b, &mut c] { for (k, on) in on.iter().enumerate() { self.hand_at(k, v, *on); } }
+                    self.key(z + 0.40 * one, &a, &TOGETHER, Ease::Smooth);
+                    self.key(z + 0.64 * one, &b, &Lag { head: 0.05, ..TOGETHER }, Ease::Smooth);
+                    z += one;
+                    self.key(z, if i + 1 == n { &s } else { &c }, &TOGETHER, Ease::Smooth);
+                }
+                for (k, on) in on.iter().enumerate() { let k = self.side(k); self.held.push((at(0.52), at(0.52) + long, k, *on)) }
                 self.event(kind, at(0.52), Some(long), None);
                 self.puff(t, at(0.52) + long, 0.4);
                 let z = at(0.52) + long;
@@ -362,13 +470,19 @@ impl Show<'_> {
                 return Ok(());
             }
             "drink" => {
-                let mut s = g; s.shoulder[r] = [6., 6.]; s.head = [-6., 0., 0.]; s.chest[0] -= 2.; s.arm[r][3] = 26.;
+                let mut s = g; s.shoulder[r] = [6., 6.]; s.head = [2., -4., 0.]; s.chest[0] -= 1.; s.chest[1] += 5.; s.hips[0] += 0.022; s.hips[1] -= 0.006; s.pelvis[2] += 2.; s.chest[2] -= 2.; s.arm[r][3] = 26.;
                 self.reach(&mut s, r, [-0.10, 0.32, 0.12]);
                 s.wrist[r] = [0., 0., 24.];
-                let mut d = s; d.head = [-26., 0., 0.]; d.chest[0] -= 7.; self.reach(&mut d, r, [-0.10, 0.30, 0.22]); d.wrist[r] = [22., 0., 30.]; d.arm[r][3] = 58.;
+                let mut d = s; d.head = [-24., 0., 0.]; d.chest[0] -= 9.; d.hips[1] -= 0.022; d.hips[0] += 0.008; d.shoulder[r][0] += 4.; self.reach(&mut d, r, [-0.10, 0.30, 0.22]); d.wrist[r] = [22., 0., 30.]; d.arm[r][3] = 58.;
                 self.key(at(0.40), &s, &quiet, Ease::Smooth);
                 self.key(at(0.62), &d, &quiet, Ease::Smooth);
-                self.key(at(1.05) + hold, &d, &quiet, Ease::Smooth);
+                // Drunk in draughts, the head a little further back with each.
+                for i in 0..(((0.43 * pace + hold) / (0.34 * pace)) as i32).max(1) {
+                    let mut e = d; e.head[0] -= 2. + 1.5 * f32::from(i.min(3) as i16); e.chest[0] -= 1.; e.hips[2] += 0.002; self.reach(&mut e, r, [-0.10, 0.30, 0.225]); e.wrist[r] = d.wrist[r]; e.arm[r][3] = d.arm[r][3];
+                    let z = at(0.62) + 0.34 * pace * f64::from(i);
+                    self.key(z + 0.12 * pace, &e, &quiet, Ease::Smooth);
+                    self.key(z + 0.24 * pace, &d.mix(&e, 0.4), &quiet, Ease::Smooth);
+                }
                 self.key(at(1.25) + hold, &s, &quiet, Ease::Smooth);
                 self.end_of(at(1.3) + hold, &s, pace, 0.);
                 return Ok(());

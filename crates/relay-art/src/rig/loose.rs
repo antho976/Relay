@@ -24,31 +24,45 @@ pub fn lay(f: &Figure, c: &mut Clip, rest: &[Trs], fist: f32, late: bool) {
         let own: Vec<usize> = (0..f.joints.len()).filter(|j| *j != h.joint && super::motion::under(f, *j, h.joint)).collect();
         let moved = c.frames.iter().any(|p| own.iter().any(|j| p[*j].r.iter().zip(local[*j].r).any(|(a, b)| (a - b).abs() > 1e-4)));
         let told = c.free.iter().any(|x| x.0 == side);
-        // Taken from the clip it starts from or ends in, and nobody's in between: there they are ours.
-        let bare = |p: &[Trs]| own.iter().all(|j| p[*j].r.iter().zip(local[*j].r).all(|(a, b)| (a - b).abs() < 1e-4));
-        let ends = [c.frames.first(), c.frames.last()].map(|p| p.is_some_and(|p| bare(p)));
-        let part = moved && !told && (ends[0] != ends[1] || c.frames.iter().filter(|p| bare(p)).count() > 2);
+        // How much of a frame's fingers is what the clip it came from had, and the longest run of frames with none of it: taken from the
+        // clip it starts from or ends in, and nobody's in between, there they are ours. A walk's own come by there for a frame or two.
+        let far = |p: &[Trs]| own.iter().map(|j| degrees(qmul(inv(local[*j].r), p[*j].r))).fold(0f32, f32::max);
+        let n = c.frames.len();
+        let mut theirs: Vec<f32> = if moved && !told { c.frames.iter().map(|p| far(p)).collect() } else { vec![0.; n] };
+        let (mut head, mut tail, mut from) = (n, 0, 0);
+        for i in 0..=n { if theirs.get(i).is_none_or(|x| *x >= 0.02) { if i > from && (tail <= head || i - from > tail - head) { (head, tail) = (from, i) } from = i + 1 } }
+        let part = moved && !told && tail > head + 2;
+        if !part { theirs.fill(0.) }
         if !moved && !told || part {
             // Bodies made with hands that hang already keep them so.
             let hangs: Digits = if h.straight() { ready("relaxed").unwrap_or_default() } else { std::array::from_fn(|k| h.digits[k].as_ref().map_or([0.; 5], |d| d.rest)) };
             let shut = ready("fist").unwrap_or_default();
             if h.straight() || fist != 0. {
                 let d = if fist < 0. { mix(&hangs, &ready("flat").unwrap_or_default(), -fist) } else { mix(&hangs, &shut, fist) };
-                // How much of a frame's fingers is what the clip it came from had.
-                let far = |p: &[Trs]| own.iter().map(|j| degrees(qmul(inv(local[*j].r), p[*j].r))).fold(0f32, f32::max);
-                let theirs: Vec<f32> = if part { c.frames.iter().map(|p| far(p)).collect() } else { vec![0.; c.frames.len()] };
-                let n = theirs.len();
-                let (head, tail) = (theirs.iter().position(|x| *x < 0.02).unwrap_or(n), theirs.iter().rposition(|x| *x < 0.02).map_or(0, |i| i + 1));
+                // A clip that goes on from another is that one's to its last frame, and its fingers go over into these; one that fades from it has less and less of them.
+                let most = |v: &[f32]| v.iter().copied().fold(0f32, f32::max);
+                let cut = part && head > 0 && head < n && most(&theirs[head.saturating_sub(3)..head]) > 0.4 * most(&theirs[..head]);
+                let own_end = part && tail < n && most(&theirs[tail..n.min(tail + 3)]) > 0.4 * most(&theirs[tail..]);
+                let kept = [cut.then(|| c.frames[head - 1].clone()), own_end.then(|| c.frames[tail].clone())];
+                let soft = 0.15 * c.fps;
+                // Until a body falls it is all that clip's; from there they let go.
+                let fell = c.physics.from.map(|x| (x[0] * c.fps).round() as usize).filter(|i| *i < head).unwrap_or(0);
                 for (i, p) in c.frames.iter_mut().enumerate() {
-                    let whole = if i < head { theirs[..head].iter().copied().fold(0f32, f32::max) } else if i >= tail { theirs[tail..].iter().copied().fold(0f32, f32::max) } else if theirs[i] < 0.02 { 1. } else { theirs[i] };
+                    if cut && i < head || own_end && i >= tail || i < fell { continue }
+                    let whole = if i < head { theirs[fell..head].iter().copied().fold(0f32, f32::max) } else if i >= tail { theirs[tail..].iter().copied().fold(0f32, f32::max) } else if theirs[i] < 0.02 { 1. } else { theirs[i] };
                     let was = p.clone();
                     h.onto(f, rest, p, &d, |_| 1.);
                     let x = theirs[i] / whole.max(0.02);
                     if x > 1e-3 { for j in &own { p[*j].r = slerp(p[*j].r, was[*j].r, x.min(1.)) } }
+                    for (k, far) in kept.iter().zip([(i + 1) as f32 - head as f32, tail as f32 - i as f32]) {
+                        let Some(k) = k else { continue };
+                        let u = (1. - far / soft).clamp(0., 1.);
+                        if u > 0. { for j in &own { p[*j].r = slerp(p[*j].r, k[*j].r, u * u * (3. - 2. * u)) } }
+                    }
                 }
             }
         }
-        if late && (!moved || told || part) { follow(f, c, rest, &h) }
+        if late && (!moved || told || part) { follow(f, c, rest, &h, if part { head..tail } else { 0..n }) }
         press(f, c, rest, &h);
     }
 }
@@ -75,8 +89,10 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
             // As little as takes it out, or as much as brings it furthest.
             (1..=14).map(|i| i as f32 / 7.).find(|x| by(*x) > -0.001 * h.k).unwrap_or(2.)
         }).collect();
-        if need.iter().all(|x| *x == 0.) { continue }
-        let r = ((0.12 * c.fps).round() as i64).max(1);
+        let far = need.iter().copied().fold(0f32, f32::max);
+        if far == 0. { continue }
+        // One bent right back takes longer to it than one that is only flat.
+        let r = ((0.12 * far.max(1.) * c.fps).round() as i64).max(1);
         let at = |i: i64| if c.looped { i.rem_euclid(n as i64 - 1) as usize } else { i.clamp(0, n as i64 - 1) as usize };
         let most: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|j| need[at(i + j)]).fold(0., f32::max)).collect();
         for (i, p) in c.frames.iter_mut().enumerate() {
@@ -108,7 +124,7 @@ fn press(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
 }
 
 /// The fingers thrown by how the hand goes, each on a spring.
-fn follow(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
+fn follow(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand, ours: std::ops::Range<usize>) {
     let n = c.frames.len();
     if n < 4 { return }
     let fps = c.fps;
@@ -143,7 +159,11 @@ fn follow(f: &Figure, c: &mut Clip, rest: &[Trs], h: &Hand) {
         }
         // A loop begins and one that is played once ends as the clip has it: what leads from the one to the other meets.
         if c.looped { let z = out[0]; out[n - 1] = z; out.iter_mut().for_each(|x| *x -= z) } else { for (i, x) in out.iter_mut().enumerate() { let u = ((n - 1 - i) as f32 / fps / 0.25).min(1.); *x *= u * u * (3. - 2. * u) } }
-        for (p, x) in c.frames.iter_mut().zip(&out) {
+        // What came from another clip has had this done to it, and stays as it is.
+        let soft = |i: usize| if ours.len() == n { 1. } else if ours.contains(&i) { let u = (if ours.start == 0 { 1. } else { (i - ours.start) as f32 / fps / 0.15 }).min(if ours.end == n { 1. } else { (ours.end - 1 - i) as f32 / fps / 0.15 }).min(1.); u * u * (3. - 2. * u) } else { 0. };
+        for (i, (p, x)) in c.frames.iter_mut().zip(&out).enumerate() {
+            let x = x * soft(i);
+            if x == 0. { continue }
             for (i, j) in d.joints.iter().enumerate() {
                 if d.joints[..i].contains(j) { continue }
                 // How far it is bent already: a shut hand does not flap, a straight finger goes back but little.
