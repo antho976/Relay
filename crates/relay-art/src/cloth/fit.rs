@@ -26,10 +26,10 @@ pub struct Fit {
 
 pub const FITS: &[(&str, Fit)] = &[
     ("tight", Fit { ease: 0.004, straight: 0., cuff: 0.002, hem: 0.002, wide: 1., long: 1., spare: 0.2 }),
-    ("slim", Fit { ease: 0.007, straight: 0.45, cuff: 0.008, hem: 0.010, wide: 1.03, long: 1.05, spare: 0.65 }),
-    ("regular", Fit { ease: 0.011, straight: 0.85, cuff: 0.012, hem: 0.026, wide: 1.04, long: 1.075, spare: 1.0 }),
-    ("loose", Fit { ease: 0.020, straight: 1., cuff: 0.021, hem: 0.040, wide: 1.05, long: 1.10, spare: 1.1 }),
-    ("baggy", Fit { ease: 0.030, straight: 1., cuff: 0.034, hem: 0.062, wide: 1.06, long: 1.14, spare: 1.25 }),
+    ("slim", Fit { ease: 0.007, straight: 0.45, cuff: 0.008, hem: 0.016, wide: 1.03, long: 1.05, spare: 0.65 }),
+    ("regular", Fit { ease: 0.011, straight: 0.85, cuff: 0.012, hem: 0.036, wide: 1.04, long: 1.075, spare: 1.0 }),
+    ("loose", Fit { ease: 0.020, straight: 1., cuff: 0.021, hem: 0.052, wide: 1.05, long: 1.10, spare: 1.1 }),
+    ("baggy", Fit { ease: 0.030, straight: 1., cuff: 0.034, hem: 0.074, wide: 1.06, long: 1.14, spare: 1.25 }),
 ];
 
 pub fn named(n: &str) -> Option<Fit> {
@@ -147,6 +147,12 @@ impl Between {
     /// A body its legs moved apart by a little, for cloth to go between.
     pub fn clear(&self, at: &mut [[f32; 3]]) {
         for p in at { let k = self.within(wide(*p), 0., FREE); if k > 0. { p[0] += (k * (p[0] as f64 - self.x).signum()) as f32 } }
+    }
+
+    /// Whether a face goes from the one leg to the other under the body: the tail of a shirt, which goes with each of them in trousers.
+    pub fn across(&self, t: [[f32; 3]; 3]) -> bool {
+        let side = t.map(|p| p[0] as f64 > self.x);
+        (side[0] != side[1] || side[1] != side[2]) && t.iter().all(|p| (p[2] as f64) < self.top - 0.004)
     }
 
     /// Kept on the side it is on.

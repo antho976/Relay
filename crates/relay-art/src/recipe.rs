@@ -161,6 +161,9 @@ pub struct Cloth {
     /// Its triangles below a height are no longer than so much, for what folds as it swings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fine: Option<[f64; 2]>,
+    /// Where its points lie under what is worn over it, when that is not where they fell. A figure says it as it is dressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub under: Option<std::sync::Arc<Vec<[f32; 3]>>>,
 }
 
 /// What is sewn on a garment: how wide, in metres, 0 for none ([`crate::cloth::trim`]).
@@ -180,6 +183,13 @@ pub struct Trim {
     /// Lapels folded back from an open front, this wide at the top.
     #[serde(skip_serializing_if = "none")]
     pub lapels: f64,
+    /// Of trousers: the flap over the zip, a seam across the back, and loops for a belt.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fly: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub yoke: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub loops: bool,
     /// Something else is to lie on it: its edges are ramps and not steps.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub under: bool,

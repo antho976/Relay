@@ -61,6 +61,11 @@ pub struct Moves {
 }
 
 impl Moves {
+    /// A garment that stays as it lies.
+    pub fn still(l: &Layer) -> Moves {
+        Moves { tree: Bvh::new(l.tris.iter().map(|t| t.map(|v| l.at[v as usize])).collect()), tris: l.tris.clone(), by: vec![[0.; 3]; l.at.len()], up: smooth_normals(&Mesh::from_triangles(l.at.to_vec(), &l.tris)), arm: l.arm.clone(), from: l.from, over: Vec::new() }
+    }
+
     /// Keeps it under this too.
     pub fn within(&mut self, o: std::sync::Arc<Over>) { self.over.push(o) }
 
@@ -176,21 +181,40 @@ pub fn faces_in(m: &Mesh, part: &[u32], side: &[u32], which: u32, over: &[std::s
     (at != *m.positions).then(|| Moves::along(&m.positions, &at, tris))
 }
 
-/// For each garment, from the innermost out, how it is to move; None for the outermost.
-pub fn tucked(all: &[Layer], skin: &Bvh) -> Vec<Option<Moves>> {
+/// Lets a garment, by its number, fall again where it comes out from under another: its points as pressed, and which are under.
+pub type Loosen<'a> = &'a dyn Fn(usize, &[V3], &[bool]) -> Option<Vec<V3>>;
+
+/// Lays each garment, from the innermost out, within those over it.
+pub fn tucked(all: &mut [Layer], skin: &Bvh, loosen: Loosen) {
     let mut now: Vec<Vec<V3>> = all.iter().map(|l| l.at.clone()).collect();
     for i in (0..all.len().saturating_sub(1)).rev() {
         for j in (i + 1..all.len()).rev() {
             let (inner, outer) = now.split_at_mut(j);
             under(&mut inner[i], &all[i], &outer[0], &all[j], skin);
         }
+        let (inner, outer) = now.split_at_mut(i + 1);
+        let covered: Vec<bool> = beneath(&inner[i], &all[i], &outer.iter().zip(&all[i + 1..]).collect::<Vec<_>>());
+        if let Some(at) = loosen(i, &inner[i], &covered) { inner[i] = at }
     }
-    let sheet = |at: &[V3], tris: &[[u32; 3]]| Mesh::from_triangles(at.to_vec(), tris);
-    all.iter().enumerate().map(|(i, l)| {
-        if i + 1 == all.len() { return None }
-        let by: Vec<V3> = now[i].iter().zip(&l.at).map(|(a, b)| sub(*a, *b)).collect();
-        Some(Moves { tree: Bvh::new(l.tris.iter().map(|t| t.map(|v| l.at[v as usize])).collect()), tris: l.tris.clone(), by, up: smooth_normals(&sheet(&now[i], &l.tris)), arm: l.arm.clone(), from: l.from, over: Vec::new() })
-    }).collect()
+    all.iter_mut().zip(now).for_each(|(l, at)| l.at = at);
+}
+
+/// Which points of a garment lie under one of those over it, or are drawn in by its edge.
+fn beneath(at: &[V3], l: &Layer, over: &[(&Vec<V3>, &Layer)]) -> Vec<bool> {
+    let n = smooth_normals(&Mesh::from_triangles(at.to_vec(), &l.tris));
+    let mut out = vec![false; at.len()];
+    for (o, by) in over {
+        let up = smooth_normals(&Mesh::from_triangles(o.to_vec(), &by.tris));
+        let tree = Bvh::new(by.tris.iter().map(|t| t.map(|v| o[v as usize])).collect());
+        out.par_iter_mut().enumerate().with_min_len(256).filter(|(v, u)| !**u && at[*v][2] > l.from).for_each(|(v, u)| {
+            let Some((_, q, t)) = tree.nearest(at[v], 0.11) else { return };
+            let way = unit(by.tris[t as usize].iter().fold([0.; 3], |s, v| add(s, up[*v as usize])));
+            let (d, same) = (sub(at[v], q), by.arm[by.tris[t as usize][0] as usize] == l.arm[v]);
+            let deep = dot(d, way);
+            *u = deep < 0. && (same || dot(way, n[v]) > 0.2) && len(sub(d, mul(way, deep))) < CINCH * 0.75;
+        });
+    }
+    out
 }
 
 /// `at`, of the garment `l`, moved to lie within `over`, of `o`.
@@ -259,12 +283,11 @@ mod tests {
         let skin = tube(|_| 0.04, 0..30);
         let skin = Bvh::new(skin.tris.iter().map(|t| t.map(|v| skin.at[v as usize])).collect());
         let bulge = |z: f32| 0.05 + 0.012 * (-((z - 0.12) / 0.03).powi(2)).exp();
-        let all = [tube(bulge, 0..30), tube(|_| 0.055, 5..30)];
-        let got = tucked(&all, &skin);
-        assert!(got[1].is_none() && got[0].is_some());
-        let m = got[0].as_ref().unwrap();
-        for p in &all[0].at {
-            let q = m.at(*p);
+        let was = tube(bulge, 0..30);
+        let mut all = [tube(bulge, 0..30), tube(|_| 0.055, 5..30)];
+        tucked(&mut all, &skin, &|_, _, _| None);
+        for (p, q) in was.at.iter().zip(&all[0].at) {
+            let q = *q;
             let r = |p: V3| p[0].hypot(p[1]);
             if p[2] > 0.06 { assert!(r(q) < 0.0545, "{} at {}", r(q), p[2]) }
             if p[2] < 0.005 { assert!((r(q) - r(*p)).abs() < 1e-4) }

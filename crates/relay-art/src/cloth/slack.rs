@@ -71,8 +71,8 @@ impl Slack {
                     let far = sub(p, fork);
                     ways[0] = (axis, 0.02);
                     ways[1] = (unit(cross(sub(p, q), far)), 0.40 * bump(len(far), 0.06, 0.12) * more(1));
-                    ways[2] = (slant(38. * lean(0.09, 2)), 0.24 * bump(t, knee + 0.01, 0.08) * more(3));
-                    ways[3] = (slant(24. * lean(0.10, 4)), 0.27 * bump(t, 0.97, 0.13) * more(5));
+                    ways[2] = (slant(38. * lean(0.09, 2)), 0.21 * bump(t, knee + 0.01, 0.08) * more(3));
+                    ways[3] = (slant(24. * lean(0.10, 4)), 0.09 * bump(t, 0.90, 0.10) * more(5));
                     ways[4] = (slant(-55. * mirror), 0.18 * bump(t, 0.28, 0.16) * more(6));
                 } else {
                     ways[0] = (axis, 0.03);

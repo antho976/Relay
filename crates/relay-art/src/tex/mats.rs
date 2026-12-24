@@ -715,7 +715,7 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
                 stain([0.78, 0.765, 0.745], o.cloud(0.16, 0.62, 0.6, 93).step(0.42, 0.9) * (0.2 + 0.6 * age)),
                 stain(h("#b09c7e"), (o.cloud(0.14, 0.60, 0.4, 98) + (o.cloud(0.008, 0.7, 0., 99) + Field::Num(-0.5)) * 0.3).step(0.80 - 0.25 * dirt, 1.05 - 0.2 * dirt) * (0.7 * dirt) * super::sewn::handled()),
                 // Washed and rubbed pale on what stands out.
-                Layer { color: one(to(shade(c, 1.35, 0.25), h("#a9a59c"), 0.15)), rough: Some(Field::Num(r + 0.06)), mask: Some(((o.worn(0.012, 0.02) * 0.6 + o.cloud(0.13, 0.6, 0.4, 94).step(0.56, 0.86) * (0.35 * wear)) * super::sewn::loose()).max(Field::Raised { wide: 0.012, by: 5e-4 } * (0.55 * wear))), ..Default::default() },
+                Layer { color: one(to(shade(c, 1.35, 0.25), h("#a9a59c"), 0.15)), rough: Some(Field::Num(r + 0.06)), mask: Some(((o.worn(0.012, 0.02) * 0.6 + o.cloud(0.13, 0.6, 0.4, 94).step(0.56, 0.86) * (0.35 * wear)) * super::sewn::loose()).max(Field::Raised { wide: 0.012, by: 5e-4 } * (0.55 * wear) * super::sewn::handled().step(0.3, 1.))), ..Default::default() },
                 stain(h("#6d6353"), o.hidden(0.035) * 0.85),
             ];
             v.extend(super::sewn::coats(&work, [0.42, 0.42, 0.44]));

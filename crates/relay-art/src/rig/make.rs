@@ -440,6 +440,20 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let of = falls(k).filter(|_| crate::cloth::is_cord(&r.parts[k].part.shape))?;
         r.parts.iter().enumerate().find(|(i, w)| w.swing.is_some() && falls(*i) == Some(of)).and_then(|(_, w)| w.swing)
     })).collect();
+    // Each garment within those over it, before it is thinned and anything is sewn on it: by its part, the innermost first.
+    let bare = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).chain(meshes[..shod].iter().flat_map(|m| { let m = m.triangulate(); let t: Vec<_> = m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect(); t })).collect();
+    let skin_under = relay_mesh::bvh::Bvh::new(bare);
+    let layers: Vec<(usize, super::press::Layer)> = {
+        let held = |w: &crate::recipe::Worn| w.on.is_none() && w.part.xf == Xf::IDENTITY && matches!(w.bone.as_deref(), None | Some("body" | "auto"));
+        let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)).collect();
+        let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(|k| {
+            let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
+            super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
+        }).collect() };
+        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        own.into_iter().zip(all).collect()
+    };
+    let lies: Vec<Arc<Vec<V3>>> = layers.iter().map(|l| Arc::new(l.1.at.clone())).collect();
     for (i, w) in r.parts.iter().enumerate() {
         let p = &w.part;
         let say = |e: String| fault(&p.span, e);
@@ -467,6 +481,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             _ => None,
         };
         p_xf.push(mounted.as_ref().map_or(p.xf, |m| m.xf().then_after(&p.xf)));
+        if let Some(n) = (0..layers.len().saturating_sub(1)).find(|n| falls(layers[*n].0) == falls(i)) { crate::cloth::laid_under(&mut p.shape, &lies[n]) }
         let k = meshes.len() as u32;
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
             let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
@@ -485,7 +500,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
     }
-    let mut pressed: Vec<(Option<&crate::recipe::Fall>, super::press::Moves)> = Vec::new();
+    let mut pressed: Vec<(usize, Vec<super::press::Moves>)> = Vec::new();
     if let Some(b) = f.bare.as_mut().filter(|b| b.mats.is_empty()) { Arc::make_mut(b).mats = mats.clone() }
     if !meshes.is_empty() {
         let done = r.done.clone().unwrap_or(Finish { ao: 0.1, sharp: 60., lods: Vec::new() });
@@ -501,30 +516,22 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         // ---- each garment within those over it
         let was = m.positions.clone();
         {
-            let own: Vec<usize> = (first..holders.len()).filter(|k| p_xf[k - first] == Xf::IDENTITY && !matches!(holders[*k], Holder::Bone(_)) && matches!(falls(k - first).map(|f| &f.cut), Some(Cut::Wear(_))) && worn[*k].is_some() && !crate::cloth::is_cord(&r.parts[k - first].part.shape)).collect();
-            if own.len() > 1 {
-                let all: Vec<super::press::Layer> = own.iter().filter_map(|k| worn[*k].as_ref().map(|s| super::press::Layer { at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris.clone(), thick: s.t, from: swing_of[k - first].map_or(f32::MIN, |_| super::swing::hips(s, &f).0) })).collect();
-                let bare = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).chain(m.tris().zip(&part).filter(|(_, p)| (**p as usize) < shod).map(|(t, _)| t.map(|v| m.positions[v as usize]))).collect();
-                let skin = relay_mesh::bvh::Bvh::new(bare);
-                let moves = super::press::tucked(&all, &skin);
-                // From the outermost in, each within those over it as they are then.
-                let mut over: Vec<Arc<super::press::Over>> = Vec::new();
-                for ((k, l), moves) in own.iter().zip(&all).zip(moves).rev() {
-                    if let Some(mut moves) = moves {
-                        over.iter().for_each(|o| moves.within(o.clone()));
-                        // What is sewn on it goes with it.
-                        for o in (first..holders.len()).filter(|o| falls(o - first) == falls(k - first)) {
-                            super::press::pressed(&mut m, &part, o as u32, if o == *k { l.thick } else { 0. }, &moves);
-                        }
-                        if let Some(by) = super::press::faces_in(&m, &part, &side, *k as u32, &over, &skin) {
-                            for o in (first..holders.len()).filter(|o| falls(o - first) == falls(k - first)) { super::press::pressed(&mut m, &part, o as u32, 0., &by) }
-                        }
-                        // Its finer self goes as this does, so that what it is baked from lies as near it as it did.
-                        let of: Vec<[u32; 3]> = m.tris().zip(&part).filter(|(_, p)| **p as usize == *k).map(|(t, _)| t).collect();
-                        pressed.push((falls(k - first), super::press::Moves::along(&was, &m.positions, of)));
+            // From the outermost in: what is sewn on one stands further out than its sheet, and a face between points that lie under.
+            let mut over: Vec<Arc<super::press::Over>> = Vec::new();
+            for (i, l) in layers.iter().rev() {
+                let k = first + i;
+                if !over.is_empty() {
+                    let mut goes = vec![super::press::Moves::still(l)];
+                    over.iter().for_each(|o| goes[0].within(o.clone()));
+                    let with: Vec<u32> = (first..holders.len()).filter(|o| falls(o - first) == falls(*i)).map(|o| o as u32).collect();
+                    for o in &with { super::press::pressed(&mut m, &part, *o, if *o as usize == k { l.thick } else { 0. }, &goes[0]) }
+                    if let Some(by) = super::press::faces_in(&m, &part, &side, k as u32, &over, &skin_under) {
+                        for o in &with { super::press::pressed(&mut m, &part, *o, 0., &by) }
+                        goes.push(by);
                     }
-                    over.extend(super::press::Over::of(&m, &part, &side, *k as u32, l).map(Arc::new));
+                    pressed.push((*i, goes));
                 }
+                over.extend(super::press::Over::of(&m, &part, &side, k as u32, l).map(Arc::new));
             }
         }
         let m = m;
@@ -787,8 +794,13 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     }
     if r.texture.is_some() {
         for (i, w) in r.parts.iter().enumerate().filter(|(_, w)| w.part.xf == Xf::IDENTITY) {
-            if let Some(mut m) = crate::cloth::detailed(&w.part.shape, files).map_err(|e| fault(&w.part.span, e))? {
-                if let Some((_, by)) = pressed.iter().find(|p| p.0 == falls(i)) { m.positions = Arc::new(m.positions.iter().map(|p| by.at(*p)).collect()) }
+            let mut shape = w.part.shape.clone();
+            if let Some(n) = layers.iter().position(|l| l.0 == i) { crate::cloth::laid_under(&mut shape, &lies[n]) }
+            if let Some(mut m) = crate::cloth::detailed(&shape, files).map_err(|e| fault(&w.part.span, e))? {
+                if let Some((_, goes)) = pressed.iter().find(|p| p.0 == i) {
+                    let all = vec![0; m.faces()];
+                    goes.iter().enumerate().for_each(|(i, by)| super::press::pressed(&mut m, &all, 0, if i == 0 { worn[first + i].as_ref().map_or(0., |s| s.t) } else { 0. }, by));
+                }
                 fine.push(((first + i) as u32, w.part.mat.clone(), m))
             }
         }

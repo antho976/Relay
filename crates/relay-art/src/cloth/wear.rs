@@ -420,6 +420,7 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     if let Some((c, arms)) = cutting.as_ref().filter(|_| w.sleeve > 0.1) { gaps.arms = c.armholes(arms, &|p| wall.look(p, 0.1).map_or(0.1, |l| l.0)) }
     let cutting = cutting.map(|c| c.0);
     let mut s = round(wall, &plan, w, ease, step, cutting.as_ref(), &gaps)?;
+    if w.kind == "shirt" && w.fit.is_some() { s.tails = 0.06 * plan.broad / 0.36 }
     for c in &plan.cuts {
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
@@ -510,10 +511,18 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     let mut p = Pattern { at: s.at, tris: s.tris, flat, sides: Some(sides), woven: true, lines: edges, arms, slack, ..Default::default() };
     for h in &w.hold {
         let l: Vec<u32> = p.lines.iter().filter(|l| l.0 == h.as_str()).flat_map(|l| l.1.clone()).collect();
+        // What is buttoned round a wrist lies flat round it, and the sleeve gathers above.
+        if h == "cuff" && w.fit.is_some() && w.sleeve > 0.8 && !plan.legs {
+            let deep = (CUFF * plan.broad / 0.36).max(step);
+            p.held.extend(p.arms.iter().filter(|v| l.iter().any(|q| len(sub(p.at[**v as usize], p.at[*q as usize])) < deep)));
+        }
         p.held.extend(l);
     }
     Ok(p)
 }
+
+/// How deep a cuff is on a grown person, metres.
+const CUFF: f64 = 0.052;
 
 /// How long each side of a garment's triangles is cut.
 pub fn sides(at: &[V], tris: &[[u32; 3]], flat: &[[[f64; 2]; 3]], w: &Wear, least: f64, slack: Option<(&super::slack::Slack, &[u32])>) -> Vec<[f64; 3]> {
@@ -581,6 +590,8 @@ struct Shell {
     at: Vec<V>,
     tris: Vec<[u32; 3]>,
     rim: Vec<Option<&'static str>>,
+    /// How much higher its hem is at the sides than before and behind, as a shirt's is.
+    tails: f64,
 }
 
 /// How far `p` is from a loop, below zero inside it.
@@ -696,7 +707,9 @@ pub fn legs_of(w: &Wear, files: &Files) -> Result<Option<super::fit::Between>, S
     let Some(f) = figure(&w.on, files)? else { return Ok(None) };
     let g = globals(&f.joints, &f.rest());
     let hip = |s: &str| f.joints.iter().position(|j| plain(&j.name) == s).map(|i| wide(g[i].t));
-    Ok(hip("thigh_l").zip(hip("thigh_r")).and_then(|(l, r)| super::fit::Between::new([l, r], f.mesh.tris().map(|t| t.map(|v| wide(f.mesh.positions[v as usize]))))))
+    // A shirt that hangs down there is not the body.
+    let worn = f.mesh.u32s("worn");
+    Ok(hip("thigh_l").zip(hip("thigh_r")).and_then(|(l, r)| super::fit::Between::new([l, r], f.mesh.tris().enumerate().filter(|(t, _)| worn.is_none_or(|w| w[*t] == 0)).map(|(_, t)| t).map(|t| t.map(|v| wide(f.mesh.positions[v as usize]))))))
 }
 
 /// How a garment is cut, measured on the body it is for; None where it has no arms and legs to go by.
@@ -774,7 +787,7 @@ fn round(wall: &Wall, plan: &Plan, w: &Wear, ease: f64, step: f64, cut: Option<&
         let d = |a: usize, b: usize| len(sub(at[q[a] as usize], at[q[b] as usize]));
         if d(0, 2) <= d(1, 3) { [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] } else { [[q[0], q[1], q[3]], [q[1], q[2], q[3]]] }
     }).collect();
-    let mut s = Shell { rim: vec![None; at.len()], at, tris };
+    let mut s = Shell { rim: vec![None; at.len()], at, tris, tails: 0. };
     // Cloth does not go into every hollow: smooth over about a hand's width, and never into the body.
     let times = ((0.05 / step).powi(2) * 0.8).clamp(6., 60.) as usize;
     s.relax(wall, ease * 0.8, times, &[], gaps);
@@ -946,7 +959,8 @@ impl Shell {
     /// Split at the plane of a ring; for each triangle whether it is past it, all the way on, and
     /// for each point whether it is on the ring. `piece` follows the triangles.
     fn past(&mut self, c: &Ring, piece: &mut Vec<u8>) -> Result<(Vec<bool>, Vec<bool>), String> {
-        let of: Vec<f64> = self.at.iter().map(|p| dot(sub(*p, c.at), c.way)).collect();
+        let tail = |p: V| if c.name == "hem" && self.tails > 0. { let (x, y) = (p[0] - c.at[0], (p[1] - c.at[1]) * 1.4); self.tails * ((x / x.hypot(y).max(1e-6)).powi(4) - 0.4) } else { 0. };
+        let of: Vec<f64> = self.at.iter().map(|p| dot(sub(*p, c.at), c.way) + tail(*p)).collect();
         let say = || format!("({:.2}, {:.2}, {:.2})", c.at[0], c.at[1], c.at[2]);
         let ring = self.ring(&of, c.at).ok_or_else(|| {
             let (lo, hi) = self.at.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
@@ -1069,7 +1083,7 @@ impl Shell {
                 let Some((round, _)) = self.way_round(&r) else { continue };
                 let long = round + out as f64 * 0.03;
                 if best.as_ref().is_none_or(|b| long < b.0) {
-                    let mut trial = Shell { at: self.at.clone(), tris: self.tris.clone(), rim: self.rim.clone() };
+                    let mut trial = Shell { at: self.at.clone(), tris: self.tris.clone(), rim: self.rim.clone(), tails: 0. };
                     let Ok((past, _)) = trial.past(&r, &mut vec![0; self.tris.len()]) else { continue };
                     let near = (0..trial.tris.len()).min_by(|a, b| len(sub(trial.centre(*a), arm)).total_cmp(&len(sub(trial.centre(*b), arm))));
                     if near.is_some_and(|t| past[t]) && past.iter().filter(|p| **p).count() * 2 < past.len() {
