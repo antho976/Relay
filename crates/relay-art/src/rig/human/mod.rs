@@ -86,6 +86,8 @@ pub fn face(h: &HumanRecipe) -> Result<Face, String> {
 /// How long an edge of the skin should be at a place, before it is made to suit a number of triangles.
 struct Sizes {
     s: f32,
+    /// The size away from all of them.
+    most: f32,
     /// A middle, how far round it, and the size there; larger further off.
     spots: Vec<(V3, f32, f32)>,
     /// It has rolls of flesh, with creases between them.
@@ -95,7 +97,7 @@ struct Sizes {
 impl Sizes {
     fn at(&self, f: &Field, p: V3) -> f32 {
         let q = [p[0].abs(), p[1], p[2]];
-        let mut h = 0.021 * self.s;
+        let mut h = self.most * self.s;
         for (at, r, size) in &self.spots {
             h = h.min(size + 0.22 * (len(sub(q, *at)) - r).max(0.));
         }
@@ -185,7 +187,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let hand_at = add(wrist, mul(long, -0.014 * k));
     let foot_z = ankle[2] + 0.012 * s;
     let (lo, hi) = f.bounds();
-    let cell = 0.0052 * s;
+    let cell = if h.tris > 120_000 { 0.0043 } else { 0.0052 } * s;
     let std = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     let room = |lo: V3, hi: V3, cell: f32| Room { at: [-2. * cell, lo[1], lo[2]], axes: std, size: [hi[0] + 2. * cell, hi[1] - lo[1], hi[2] - lo[2]], cell };
     let (hlo, hhi) = f.round(|p| p == Part::Head || matches!(p, Part::Own(_)));
@@ -284,7 +286,9 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let far = (22_000. / h.tris as f32).sqrt().clamp(1., 1.3);
     let (wrist, ankle) = (b.at("hand_l"), b.at("foot_l"));
     for x in spots.iter_mut().filter(|x| x.0[2] < ankle[2] + 0.03 * s || h.has("arms") && x.0[0] > wrist[0] - 0.04 * s) { x.2 *= far }
-    let sizes = Sizes { s, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
+    // One of very many is made to be baked: the muscles of its back are to be in it, and its fingers have enough.
+    let fine = ((h.tris as f32 - 60_000.) / 140_000.).clamp(0., 1.);
+    let sizes = Sizes { s, most: 0.021 - 0.0135 * fine, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)) };
     // Eyes, teeth and lashes have their own triangles, whatever the skin is asked for.
     let aside = 1500.;
     let want = (h.tris as f32 - aside).max(2500.) / 2.;
@@ -293,6 +297,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     skin.even(&f, &size, 9);
     // Head and body part along edges.
     if headed { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
+    skin.unfold(&f, 0.0006 * s, &|a, b| headed && a[0] < 0.13 * s && b[0] < 0.13 * s && at_neck(a).abs() < 1e-4 && at_neck(b).abs() < 1e-4);
+    skin.compact();
     // The sole lies on the floor.
     skin.at.iter_mut().for_each(|p| if p[2] < 0.0015 * s { p[2] = p[2].max(0.) });
     let marks = if headed { head::open(&mut skin, &face) } else { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: vec![false; skin.tris.len()] } };

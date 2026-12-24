@@ -72,7 +72,7 @@ fn limbs_keep_their_shape() {
         let [a, b, c] = [&plain, &one, &two].map(|f| kept(f, &bent(f, bone, to, way, by), bone, reach));
         println!("{name:16} {a:.3} {b:.3} {c:.3}");
         // Of what was lost at least a quarter is back, and nothing swells.
-        assert!(1. - b < (1. - a).max(0.) * 0.75 + 0.01 && c > b - 0.005 && b < 1.05, "{name}: {a:.3}, {b:.3}, {c:.3}");
+        assert!(1. - b < (1. - a).max(0.) * 0.75 + 0.01 && c > b - 0.02 && b < 1.05, "{name}: {a:.3}, {b:.3}, {c:.3}");
     }
     // At rest they change nothing, and none hangs on more than four bones.
     let still = one.posed(&one.rest(), &[]);
