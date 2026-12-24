@@ -42,6 +42,8 @@ pub struct Seen {
     pub normal: V3,
     /// And how dull it is: its roughness.
     pub dull: f32,
+    /// Of a hair the way it goes, as long as it shows there.
+    pub hair: V3,
     /// Light the surface itself gives, no brighter than white.
     pub glow: V3,
     /// Light the air sends the eye itself, and how much of what is clear gets through it.
@@ -195,6 +197,11 @@ struct Point {
     mat: u32,
     /// Where shadows are looked for from: lifted off a coarse mesh's flats to where its smooth side would be.
     lift: V3,
+    /// The way that smooth side faces, before a picture bends it: light stops where it does, not flat by flat with
+    /// teeth. The flat one's of what is flat, clear, thin, or met from within; `wide` is nothing for those, and the
+    /// longest side of the flat of all others.
+    nv: V3,
+    wide: f32,
 }
 
 impl Point {
@@ -368,6 +375,9 @@ impl Scene {
             }
         }
         let (ng, mut ns) = (mul(face, side), mul(ns, side));
+        let round = !f.flat && front && read.surface.glass <= 0. && read.surface.over <= 0.;
+        let nv = if round { unit(std::array::from_fn(|k| normal[0][k] * w + normal[1][k] * m.u + normal[2][k] * m.v)) } else { ng };
+        let flat = if round { len(sub(b, a)).max(len(sub(third, a))).max(len(sub(third, b))) } else { 0. };
         if let Some(c) = &mat.cover {
             let own = if c.follows() {
                 let (e1, e2) = (sub(b, a), sub(third, a));
@@ -401,9 +411,12 @@ impl Scene {
                 sub(at, mul(n, t))
             };
             let q: [V3; 3] = [up(a, normal[0]), up(b, normal[1]), up(third, normal[2])];
-            std::array::from_fn(|k| q[0][k] * w + q[1][k] * m.u + q[2][k] * m.v)
+            let up = sub(std::array::from_fn(|k| q[0][k] * w + q[1][k] * m.u + q[2][k] * m.v), at);
+            // No further than a round thing's side is from its flat: at a sharp corner it would be in what is beside it.
+            let most = 0.1 * len(sub(b, a)).max(len(sub(third, a))).max(len(sub(third, b)));
+            add(at, mul(up, (most / len(up).max(1e-9)).min(1.)))
         };
-        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift }
+        Point { at, ng, ns, across: frame(ns), s: read.surface, emit: read.emit, front, mat: f.mat, lift, nv, wide: flat }
     }
 
     /// A light aimed for, where it is at a moment.
@@ -436,7 +449,7 @@ impl Scene {
             }
             let first = !t.told;
             if first {
-                (t.told, out.color, out.normal) = (true, by(t.keep, s.color), s.facing());
+                (t.told, out.color, out.normal, out.hair) = (true, by(t.keep, s.color), s.facing(), m.way);
             }
             let far_on = t.bounced > 0;
             let put = |out: &mut Seen, l: V3| out.light = add(out.light, if far_on { dimmed(l, rules.clamp) } else { l });
@@ -502,8 +515,9 @@ impl Scene {
         let Some(f) = self.aim(p.at, odds, pick, u, r.when) else { return [0.; 3] };
         let way = f.aim.way;
         let l = p.near(way);
-        // Light must be on the same side of the flat face as of the smooth one.
-        if l[2] * dot(way, p.ng) <= 0. {
+        // Light must be on the side the thing itself is, whatever its picture says.
+        let side = dot(way, p.nv);
+        if l[2] * side <= 0. {
             return [0.; 3];
         }
         // What comes through rough glass comes from so few ways that aiming all but never finds them:
@@ -516,7 +530,11 @@ impl Scene {
             return [0.; 3];
         }
         let glow = self.glows(&f);
-        let start = if dot(way, p.ng) > 0. { off(p.lift, p.ng) } else { off(p.at, mul(p.ng, -1.)) };
+        // What a picture turns to it goes out with the thing's own last light, not at a line.
+        let answer = mul(answer, (2. * side / l[2]).min(1.));
+        // Light that comes in under its flat has it out of the way.
+        let clear = |o: V3| add(o, mul(p.ng, p.wide * (-dot(way, p.ng)).max(0.)));
+        let start = if side > 0. { off(clear(p.lift), p.ng) } else { off(p.at, mul(p.ng, -1.)) };
         let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
         let (open, glass) = self.open(start, way, far, rules.caustics, r.when);
         // What a path finds past glass is not counted, so this has no other to share with.
@@ -584,7 +602,7 @@ impl Scene {
 
     /// The light that falls on a matte place, by one path from it: as bright as a white thing looks there.
     pub fn falls(&self, p: &Place, rules: &Rules, r: &mut Sampler) -> V3 {
-        let pt = Point { at: p.at, ng: p.n, ns: p.n, across: frame(p.n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p.lift };
+        let pt = Point { at: p.at, ng: p.n, ns: p.n, across: frame(p.n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p.lift, nv: p.n, wide: 0. };
         let odds = self.lights.odds(p.at, Some(p.n));
         let aimed = self.aimed(&pt, [0., 0., 1.], &odds, rules, r);
         let w = cosine(r.two());
@@ -602,6 +620,7 @@ impl Scene {
             (out.light, out.air, out.color, out.glow) = (add(out.light, s.light), add(out.air, s.air), add(out.color, s.color), add(out.glow, s.glow));
             out.normal = add(mul(out.normal, a), mul(s.normal, 1. - a));
             out.dull = out.dull * a + s.dull * (1. - a);
+            out.hair = if len(s.hair) > 0. { mul(s.hair, 1. - a) } else { mul(out.hair, a) };
             (out.clear, out.veil, out.shade) = (out.clear + s.clear, out.veil + s.veil, [out.shade[0] + s.shade[0], out.shade[1] + s.shade[1]]);
         }
     }
@@ -645,7 +664,7 @@ impl Scene {
                     t.keep = std::array::from_fn(|k| t.keep[k] * (-m.absorb[k] * go).exp() * color[k]);
                     let up = [0., 0., 1.];
                     let p = add(o, mul(d, go));
-                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p };
+                    let pt = Point { at: p, ng: up, ns: up, across: frame(up), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: up, wide: 0. };
                     if !t.told { t.told = true; out.color = t.keep; out.normal = up }
                     let odds = self.lights.odds(p, Some(up));
                     t.bounced += 1;
@@ -752,7 +771,7 @@ impl Scene {
                     return;
                 }
                 // To the rest it is a grey floor.
-                let mut pt = Point { at: p, ng: [0., 0., 1.], ns: [0., 0., 1.], across: [[1., 0., 0.], [0., 1., 0.]], s: Surface::matte([c.color; 3]), emit: [0.; 3], front: true, mat: 0, lift: p };
+                let mut pt = Point { at: p, ng: [0., 0., 1.], ns: [0., 0., 1.], across: [[1., 0., 0.], [0., 1., 0.]], s: Surface::matte([c.color; 3]), emit: [0.; 3], front: true, mat: 0, lift: p, nv: [0., 0., 1.], wide: 0. };
                 pt.s.alpha = 1.;
                 if let Some(l) = self.known(&pt, &t, r, places) {
                     out.light = add(out.light, mul(by(t.keep, l), c.color));
@@ -876,7 +895,7 @@ impl Scene {
             });
             // Nor from inside glass, where every light is through a border that bends its way.
             let aims = !p.s.is_mirror() && !((clear || !p.front) && p.s.glass >= 1.);
-            let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. || p.s.over > 0. { None } else { Some(p.ng) }));
+            let odds = aims.then(|| self.lights.odds(p.at, if p.s.glass > 0. || p.s.over > 0. { None } else { Some(p.nv) }));
             if let Some(o) = &odds {
                 let l = by(t.keep, self.aimed(&p, v, o, rules, r));
                 out.light = add(out.light, if t.bounced > 0 { dimmed(l, rules.clamp) } else { l });
@@ -918,9 +937,12 @@ impl Scene {
         let slant = dot(way, p.ng);
         let on = b.way[2] > 0.;
         let mut pdf = b.pdf;
+        // On what is smooth over its flats, lights are found by aiming alone where the two do not agree.
+        let round = on && p.wide > 0.;
+        if round && (slant <= 0. || dot(way, p.nv) <= 0.) { pdf = pdf.min(1e-6) }
         if on != (slant > 0.) {
             way = unit(sub(way, mul(p.ng, 2. * slant)));
-            pdf = 0.;
+            if !round { pdf = 0. }
         }
         t.keep = by(t.keep, b.keep);
         t.past &= b.glass && !on;
@@ -951,7 +973,7 @@ impl Scene {
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep = std::array::from_fn(|i| t.keep[i] * matte[i] / p.s.color[i].max(1e-4) * k[i]);
         t.past = false;
-        let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q };
+        let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q, nv: n, wide: 0. };
         let odds = self.lights.odds(q, Some(n));
         out.light = add(out.light, by(t.keep, self.aimed(&pt, [0., 0., 1.], &odds, rules, r)));
         let w = cosine(r.two());

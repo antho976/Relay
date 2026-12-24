@@ -35,11 +35,11 @@ const ARM: [(Line, f32); 17] = [
     (&[[1.00, 238., 9., 0.], [1.20, 232., 19., 1.], [1.45, 232., 15., 0.7], [1.78, 236., 8., 0.]], 4.8),
     // The elbow's hollow in front, and the line of the bone at its back down to the little finger.
     (&[[0.93, -2., 14., 0.], [1.02, -8., 19., 1.], [1.12, -4., 13., 0.]], -4.4),
-    (&[[1.06, 178., 8., 0.], [1.24, 176., 8., 1.], [1.62, 170., 7., 0.8], [1.92, 166., 6., 0.]], -2.4),
+    (&[[1.06, 178., 10., 0.], [1.24, 176., 12., 1.], [1.62, 170., 10., 0.8], [1.92, 166., 7., 0.]], -2.2),
 ];
 
 /// Thigh and shin.
-const LEG: [(Line, f32); 26] = [
+const LEG: [(Line, f32); 27] = [
     // The four headed one of the thigh: middle, outer, inner with its drop over the knee.
     (&[[0.04, 16., 13., 0.], [0.24, 7., 30., 0.9], [0.48, 4., 34., 1.], [0.72, 3., 23., 0.6], [0.92, 2., 13., 0.]], 7.4),
     (&[[0.06, 82., 20., 0.], [0.28, 63., 39., 1.], [0.52, 52., 37., 1.], [0.74, 43., 26., 0.8], [0.90, 34., 11., 0.]], 7.2),
@@ -50,8 +50,8 @@ const LEG: [(Line, f32); 26] = [
     // The band down the outside.
     (&[[0.10, 100., 12., 0.], [0.35, 97., 14., 1.], [0.68, 90., 13., 1.], [0.96, 82., 9., 0.]], -3.8),
     // At the back: two that part above the knee and make the sides of its hollow.
-    (&[[0.16, 158., 15., 0.], [0.42, 151., 30., 1.], [0.68, 141., 27., 0.9], [0.90, 127., 13., 0.6], [1.04, 116., 8., 0.]], 6.8),
-    (&[[0.16, 196., 15., 0.], [0.42, 204., 30., 1.], [0.68, 212., 27., 0.9], [0.90, 226., 14., 0.6], [1.06, 240., 8., 0.]], 6.8),
+    (&[[0.20, 172., 22., 0.], [0.44, 162., 36., 0.8], [0.68, 146., 29., 1.], [0.90, 127., 14., 0.7], [1.04, 116., 8., 0.]], 6.),
+    (&[[0.20, 188., 22., 0.], [0.44, 198., 36., 0.8], [0.68, 213., 29., 1.], [0.90, 228., 14., 0.7], [1.06, 240., 8., 0.]], 6.),
     (&[[0.84, 180., 12., 0.], [0.99, 180., 25., 1.], [1.09, 180., 14., 0.]], -5.2),
     // The knee: cap, its band down to the shin's knob, the soft either side, the thigh bone's two ends.
     (&[[0.91, 0., 14., 0.], [0.965, 0., 24., 1.], [1.005, 0., 23., 1.], [1.04, 0., 12., 0.2]], 5.),
@@ -75,6 +75,8 @@ const LEG: [(Line, f32); 26] = [
     (&[[1.58, -146., 8., 0.], [1.78, -146., 12., 1.], [1.96, -142., 10., 0.6]], -3.2),
     // The hollow of the groin, under the hip's point.
     (&[[-0.03, 14., 14., 0.], [0.05, -4., 18., 1.], [0.14, -22., 13., 0.]], -2.6),
+    // The fold under the seat, deepest within.
+    (&[[0.275, 236., 12., 0.3], [0.268, 212., 17., 1.], [0.252, 184., 18., 0.8], [0.225, 158., 16., 0.3], [0.20, 138., 14., 0.]], -5.),
 ];
 
 /// The trunk, metres down from the root of the neck, every one but the last few of muscle.
@@ -93,12 +95,12 @@ const TRUNK: [(Line, f32); 18] = [
     // The broad one of the back, from the armpit down into the small of it.
     (&[[0.085, 112., 22., 0.3], [0.16, 112., 40., 1.], [0.24, 118., 40., 1.], [0.33, 138., 28., 0.6], [0.43, 160., 14., 0.]], 9.),
     // The hood muscle: from the neck out over the blade and in to the spine again.
-    (&[[-0.02, 164., 16., 0.4], [0.05, 158., 30., 1.], [0.13, 164., 27., 0.8], [0.24, 176., 11., 0.]], 1.8),
+    (&[[-0.02, 160., 20., 0.4], [0.05, 152., 38., 1.], [0.13, 158., 32., 0.8], [0.26, 170., 16., 0.]], 2.6),
     // On the blade: the two that turn the arm.
     (&[[0.115, 156., 14., 0.], [0.105, 144., 25., 1.], [0.088, 130., 22., 1.], [0.070, 116., 12., 0.]], 4.2),
     (&[[0.165, 146., 11., 0.], [0.140, 134., 17., 1.], [0.112, 120., 13., 0.5], [0.096, 110., 8., 0.]], 3.),
     // The two cords down the small of the back.
-    (&[[0.20, 166., 14., 0.], [0.29, 163., 23., 0.8], [0.38, 162., 25., 1.], [0.46, 164., 18., 0.6], [0.51, 168., 10., 0.]], 6.4),
+    (&[[0.17, 158., 18., 0.], [0.27, 157., 34., 0.7], [0.375, 155., 38., 1.], [0.45, 158., 28., 0.6], [0.51, 164., 14., 0.]], 6.),
     // Over the hip, outside.
     (&[[0.465, 66., 16., 0.], [0.50, 92., 30., 1.], [0.52, 120., 28., 0.8], [0.53, 142., 13., 0.]], 5.),
     // The ribs' fingers under the arm.
@@ -109,17 +111,19 @@ const TRUNK: [(Line, f32); 18] = [
 ];
 
 /// Bones of the trunk that lie under the skin alone.
-const BONES: [(Line, f32); 6] = [
+const BONES: [(Line, f32); 7] = [
     // The blade: its ridge, and the furrow within its edge.
-    (&[[0.066, 158., 8., 0.], [0.052, 146., 11., 1.], [0.030, 128., 11., 1.], [0.012, 112., 8., 0.]], 2.8),
-    (&[[0.050, 162., 9., 0.], [0.090, 161., 13., 1.], [0.140, 157., 13., 1.], [0.175, 150., 9., 0.]], -1.3),
-    (&[[0.150, 152., 10., 0.], [0.172, 145., 14., 1.], [0.180, 134., 9., 0.]], 2.),
+    (&[[0.068, 158., 12., 0.], [0.054, 146., 17., 1.], [0.034, 130., 17., 1.], [0.014, 112., 11., 0.]], 3.),
+    (&[[0.050, 160., 14., 0.], [0.090, 159., 22., 1.], [0.140, 155., 22., 1.], [0.185, 147., 14., 0.]], -1.4),
+    (&[[0.140, 154., 14., 0.], [0.170, 146., 22., 1.], [0.182, 130., 14., 0.]], 2.4),
     // The arch of the ribs over the belly.
     (&[[0.212, 10., 9., 0.], [0.240, 24., 12., 0.8], [0.286, 42., 13., 1.], [0.320, 62., 10., 0.]], 3.),
     // The pan of the hip: its point in front, its edge round to the back.
     (&[[0.452, 40., 9., 0.], [0.448, 54., 14., 1.], [0.432, 76., 12., 0.7], [0.428, 100., 10., 0.5], [0.44, 130., 8., 0.]], 3.6),
+    // The furrow down the spine, deepest in the small of the back.
+    (&[[0.03, 180., 20., 0.], [0.16, 180., 30., 0.3], [0.29, 180., 30., 0.65], [0.41, 180., 32., 1.], [0.49, 180., 28., 0.8], [0.545, 180., 18., 0.]], -3.8),
     // The two dimples behind.
-    (&[[0.475, 160., 7., 0.], [0.49, 160., 12., 1.], [0.505, 160., 7., 0.]], -3.4),
+    (&[[0.458, 163., 14., 0.], [0.485, 161., 22., 1.], [0.512, 164., 14., 0.]], -2.6),
 ];
 
 /// What a build makes of them.
@@ -153,13 +157,22 @@ impl Axis {
     }
 }
 
+/// A place of a line on the skin: where, the way out, how wide and high it is there, and how deep the bone lies.
+type Knot = (V3, V3, f32, f32, f32);
+
 /// How far along the way out the skin is.
 fn skin(f: &Field, from: V3, way: V3, most: f32) -> Option<f32> {
-    let mut far = 0f32;
+    let (mut far, mut last) = (0f32, 0f32);
     while far < most {
         let d = f.at(add(from, mul(way, far)));
-        if d >= 0. { return Some(far) }
-        far += (-d * 0.8).max(0.0008);
+        if d >= 0. {
+            // The field says too much inside, where what is raised on the skin is felt: a step can go past it.
+            let (mut a, mut b) = (last, far);
+            for _ in 0..12 { let m = (a + b) / 2.; if f.at(add(from, mul(way, m))) < 0. { a = m } else { b = m } }
+            return Some(b);
+        }
+        last = far;
+        far += (-d * 0.6).max(0.0008);
     }
     None
 }
@@ -174,16 +187,30 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
     let mut put = |line: Line, high: f32, part: Part, place: &dyn Fn(f32, f32) -> (V3, V3, f32), most: f32| {
         if high.abs() < 2e-4 { return }
         const N: usize = 13;
-        let knots: Vec<(V3, V3, f32, f32, f32)> = (0..N).filter_map(|i| {
+        let knots: [Option<Knot>; N] = std::array::from_fn(|i| {
             let [t, round, wide, proud] = curve(line, i as f32 / (N - 1) as f32);
             let (from, way, size) = place(t, round);
             let deep = skin(&f, from, way, most)?;
             // On the left half only: the other is its mirror.
             let at = add(from, mul(way, deep));
             (at[0] > -0.002 * s).then_some((at, way, wide * 0.00114 * size, high * proud.clamp(0., 1.15), deep))
+        });
+        // One that found the skin of something else on its way out is left out: its neighbours say about how far that is.
+        let deep = |i: usize, by: usize| knots.get(i.wrapping_add(by)).copied().flatten().map(|k| k.4);
+        let fits = |i: usize| -> bool {
+            let Some(own) = deep(i, 0) else { return false };
+            let (a, b) = (deep(i, usize::MAX), deep(i, 1));
+            let say = match (a, b) { (Some(a), Some(b)) => (a + b) / 2., (Some(a), None) => a, (None, Some(b)) => b, _ => return false };
+            (own - say).abs() < 0.012 * s + 0.12 * say
+        };
+        let good: Vec<bool> = (0..N).map(fits).collect();
+        // Where some of it is missing it runs out before that, as it does at its own ends.
+        let knots: Vec<_> = (0..N).filter(|i| good[*i]).filter_map(|i| {
+            let mut k = knots[i]?;
+            let gap = (0..N).filter(|j| !good[*j]).map(|j| i.abs_diff(j)).min().unwrap_or(N);
+            k.3 *= match gap { 1 => 0., 2 => 0.65, _ => 1. };
+            Some(k)
         }).collect();
-        // One that found the skin of something else on its way out is left out.
-        let knots: Vec<_> = (0..knots.len()).filter(|i| { let near = |j: usize| knots.get(j).map_or(knots[*i].4, |k| k.4); (knots[*i].4 - 0.5 * (near(i.wrapping_sub(1)) + near(i + 1))).abs() < 0.012 * s }).map(|i| knots[i]).collect();
         if knots.len() > 3 { laid.push((Strand::new(&knots, soft), part)) }
     };
     let muscle = |mm: f32| mm * 0.001 * s * k.cut;
@@ -197,7 +224,7 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
     let size = [len(sub(ax.b, ax.a)) / 0.42 * 0.3 + s * 0.7, len(sub(ax.c, ax.b)) / 0.42 * 0.3 + s * 0.7];
     for (i, (line, high)) in LEG.into_iter().enumerate() {
         // The knee's are bone.
-        let high = if (9..16).contains(&i) { bone(high) } else { muscle(high) };
+        let high = match i { 9..16 => bone(high), 26 => high * 0.001 * s * (0.7 + 0.5 * k.heavy), _ => muscle(high) };
         put(line, high, Part::Leg, &|t, r| (ax.at(t), ax.way(t, r), size[usize::from(t > 1.)]), 0.17 * s)
     }
     if h.without.iter().all(|w| w != "trunk") {
@@ -207,7 +234,11 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
             let high = muscle(high) * if i < 3 { (1. - k.breast * 0.8).max(0.) } else { 1. };
             put(line, high, Part::Trunk, &place, 0.30 * s)
         }
-        for (line, high) in BONES { put(line, bone(high), Part::Trunk, &place, 0.30 * s) }
+        for (i, (line, high)) in BONES.into_iter().enumerate() {
+            // The furrow is there on anyone, deeper by what lies beside it.
+            let high = if i == 5 { high * 0.001 * s * (0.55 + 0.45 * k.cut) } else { bone(high) };
+            put(line, high, Part::Trunk, &place, 0.30 * s)
+        }
     }
     for (r, part) in laid {
         m.part = part;

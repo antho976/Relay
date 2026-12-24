@@ -54,9 +54,9 @@ fn each_kind_grows_on_a_head_and_not_through_it() {
         assert!(s.at.iter().flatten().all(|x| x.is_finite()), "{kind}");
         let bad = within(&f, g);
         assert!(bad < 0.02, "{kind}: {bad} of it is in the body");
-        // Kept as guides it is smaller than its lines, and long hair many times so.
+        // Kept as guides it is smaller than its lines, and long hair many times so; what is cut to the skin is all roots.
         let share = s.at.len() as f32 * 12. / g.bytes() as f32;
-        assert!(share > if g.style.long > 25. { 2.5 } else { 0.9 }, "{kind}: {share}");
+        assert!(share > if g.style.long > 25. { 2.5 } else if kind == "buzz" { 0.9 } else { 1. }, "{kind}: {share}");
     }
 }
 
@@ -92,10 +92,10 @@ fn wind_takes_it_along() {
 
 #[test]
 fn a_hat_presses_on_it() {
-    let hat = "f.add(solid.ball(.115).cut(solid.box((.4, .4, .2), at=(0, 0, -.1))).cut(solid.ball(.111)), \"Felt\", at=\"head+0,-.005,.03\", bone=\"head\")";
+    let hat = "f.add(solid.ball(.115).cut(solid.box((.4, .4, .2), at=(0, 0, -.1))).cut(solid.ball(.111)), \"Felt\", at=\"head+0,-.02,.145\", bone=\"head\")";
     let high = |f: &Figure| { let s = all(&f.grooms[0], 10); s.at.iter().map(|p| p[2]).fold(f32::MIN, f32::max) };
     let (bare, under) = (head("f.groom(\"bob\", thick=.3)"), head(&format!("f.groom(\"bob\", thick=.3)\n{hat}")));
-    assert!(high(&under) < high(&bare) + 0.001);
+    assert!(high(&under) < high(&bare) + 0.001, "{} {}", high(&under), high(&bare));
     assert!(under.grooms[0].roof.iter().any(|r| *r < 0.03), "it knows of no hat");
 }
 
@@ -277,9 +277,29 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
         assert_eq!(v["ok"], true, "{v}");
         v["strands"].as_u64()
     };
-    let (near, front) = (serde_json::json!({"on": "head", "near": 0.12}), serde_json::json!("front"));
+    let (near, front) = (serde_json::json!({"on": "head", "near": 0.08}), serde_json::json!("front"));
     assert!(strands("H".into(), near.clone()).is_some_and(|n| n > 5000));
     assert_eq!(strands("H".into(), front.clone()), None);
     assert!(strands(serde_json::json!([{"of": "H", "cards": false}]), front).is_some());
     assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
+}
+
+#[test]
+fn a_colour_may_be_a_word_for_hair() {
+    let color = |c: &str| head(&format!("f.groom(\"bob\", {c}, thick=.1)")).grooms.iter().find(|g| g.kind == "bob").unwrap().look.color;
+    assert_eq!(color("\"dark blonde\""), color("\"#8c6c4c\""));
+    assert_eq!(color("\"Dark-Blond\""), color("\"dark blonde\""));
+    assert!(color("\"platinum\"")[1] > color("\"brown\"")[1]);
+    let said = fault("f = Figure(\"H\")\nf.human()\nf.groom(\"bob\", \"mustard\")\nf.done()\n");
+    assert!(said.contains("strawberry") && said.contains("mustard"), "{said}");
+}
+
+#[test]
+fn hair_that_hangs_in_the_face_ends_in_few() {
+    let f = head("f.hair(\"ponytail\", thick=.5, wisps=.2)");
+    let g = f.grooms.iter().find(|g| g.kind == "ponytail").unwrap();
+    let long: Vec<f32> = g.roots.iter().filter(|r| g.side[r.by[0] as usize] >= relay_art::groom::comb::WISP).map(|r| r.long).collect();
+    assert!(long.len() > 40, "{}", long.len());
+    let (lo, hi) = long.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
+    assert!(lo < 0.55 * hi, "{lo} {hi}");
 }

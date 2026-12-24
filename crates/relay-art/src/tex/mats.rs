@@ -142,7 +142,9 @@ impl Of<'_> {
     /// lengths of an edge are touched all day and others hardly, and it goes over into the flat by degrees.
     fn worn(&self, wide: f64, patch: f64) -> Field {
         let w = self.0.wear.clamp(0., 1.);
-        let edge = Field::Edge(wide * (0.8 + 1.1 * w)).max(Field::mark("edge") * 0.9);
+        // Nothing rubs an edge that lies in shelter; what is held, dragged or lifted by says so itself (`mark:use`).
+        let reached = Field::Ao(0.05).step(0.42, 0.90) * 0.75 + Field::Num(0.25);
+        let edge = (Field::Edge(wide * (0.8 + 1.1 * w)).max(Field::mark("edge") * 0.9) * reached).max(Field::mark("use") * 0.95);
         let touched = self.cloud(0.10, 0.52, 0.2, 73).step(0.34, 0.62) * 0.5 + Field::Num(0.55);
         (edge * touched + (self.cloud(patch, 0.70, 0.3, 71) + Field::Num(-0.5)) * 1.2).step(0.74 - 0.52 * w, 1.30 - 0.52 * w) * (w * 3.).min(1.)
     }
@@ -991,7 +993,7 @@ mod tests {
             // Between charcoal and fresh snow, as everything measured is.
             assert!((0.008..0.86).contains(&tone), "{n}: {tone}");
             assert!((0.06..=0.98).contains(&rough), "{n}: {rough}");
-            let is = ["steel", "iron", "brass", "bronze", "copper", "gold"].contains(&n);
+            let is = ["steel", "iron", "brass", "bronze", "copper", "gold", "mail"].contains(&n);
             assert!(if is { metal > 0.7 } else { metal < 0.12 }, "{n}: metal {metal}");
             // Silk is even as snow is: what shows in it is the light.
             if !["hair", "skin", "snow", "snowfield", "silk", "satin"].contains(&n) {

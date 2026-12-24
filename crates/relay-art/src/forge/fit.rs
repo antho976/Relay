@@ -4,7 +4,7 @@
 
 use super::join::{rivet, wire};
 use super::loft::{curve, Edge, Skin};
-use relay_mesh::math::{add, cross, len, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, mul, sub, unit, V3};
 use serde::Serialize;
 use std::f32::consts::{PI, TAU};
 
@@ -76,7 +76,7 @@ pub fn plate(m: &mut Skin, w: &Way, outline: &[P], holes: &[Vec<P>], thick: f32,
 pub fn round(at: P, r: f32, n: usize) -> Vec<P> { (0..n).map(|i| { let (s, c) = (i as f32 / n as f32 * TAU).sin_cos(); [at[0] + c * r, at[1] + s * r] }).collect() }
 
 /// How many sides a round line of this radius has to look round from near: none stands 0.03 mm off it.
-fn steps(r: f32) -> usize { ((r / 0.00003).sqrt() * 2.2).clamp(24., 220.) as usize }
+pub fn steps(r: f32) -> usize { ((r / 0.00003).sqrt() * 2.2).clamp(24., 220.) as usize }
 
 /// A rectangle with round corners.
 pub fn slab(w: f32, h: f32, r: f32) -> Vec<P> {
@@ -253,6 +253,7 @@ pub fn staple(m: &mut Skin, at: V3, x: V3, out: V3, wide: f32, high: f32, r: f32
     m.bar(&curve(&l.iter().map(|p| add(*p, at)).collect::<Vec<_>>(), 3), |_| r, 12);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn hasp(m: &mut Skin, pin: &mut Skin, long: f32, wide: f32, thick: f32, open: f32, lock: &str, nail: &str) {
     // Its hinge lies above, over a leaf of its own; its tongue comes down over the staple at the origin.
     let up = Way { at: [0., 0., long], ..Way::WALL };
@@ -284,7 +285,9 @@ fn hasp(m: &mut Skin, pin: &mut Skin, long: f32, wide: f32, thick: f32, open: f3
     let slot: Vec<P> = slab(bar * 3.4, wide * 0.34 + bar * 3.6, bar * 1.7).iter().map(|p| [p[0], p[1] + long]).collect();
     plate(m, &w, &both(&right), &[slot], thick, thick * 0.35, |_| 0.);
     // A lip to lift it by.
+    m.touched(0.9);
     m.bar(&curve(&[w.put([-half * 0.26, l - wide * 0.05], thick * 0.7), w.put([0., l + wide * 0.015], thick * 1.5), w.put([half * 0.26, l - wide * 0.05], thick * 0.7)], 8), |_| bar * 0.8, 10);
+    m.touched(0.);
     let n = 5usize;
     let gap = wide * 0.01;
     let each = (wide - gap * (n - 1) as f32) / n as f32;
@@ -336,7 +339,9 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
         "bar" => {
             // A bow fixed at both ends.
             let l = curve(&[[-w, 0., 0.], [-w, -bar * 3.4, 0.], [-w * 0.72, -bar * 5.0, 0.], [0., -bar * 5.4, 0.], [w * 0.72, -bar * 5.0, 0.], [w, -bar * 3.4, 0.], [w, 0., 0.]], 14);
+            m.touched(0.85);
             m.bar(&l, |k| bar * (0.86 + 0.24 * (PI * k).sin()), 22);
+            m.touched(0.);
             for x in [-w, w] {
                 plate(m, &Way::WALL, &round([x, 0.], bar * 2.6, 40), &[], bar * 0.34, bar * 0.14, |_| 0.);
                 trim.turned([x, 0., 0.], [0., -1., 0.], [1., 0., 0.], &[[bar * 1.5, bar * 0.3], [bar * 1.5, bar * 0.7], [bar * 1.25, bar * 1.0], [bar * 0.9, bar * 1.1]], 24, 1., Edge::Plain);
@@ -350,7 +355,9 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
             let at: V3 = [0., -stand, 0.];
             let r = w - bar;
             let line: Vec<V3> = (0..steps(r)).map(|i| { let a = i as f32 / steps(r) as f32 * TAU; add(at, add([a.sin() * r, 0., 0.], mul(y, r - a.cos() * r))) }).collect();
+            m.touched(0.85);
             m.hoop(&line, cross([1., 0., 0.], y), &wire(bar * 0.92, 22), Edge::Smooth);
+            m.touched(0.);
             pin(trim, 0., bar, stand);
         }
         _ => {
@@ -363,7 +370,9 @@ fn handle(m: &mut Skin, trim: &mut Skin, kind: &str, wide: f32, bar: f32, open: 
             let deep = if bail { wide * 0.62 } else { wide * 0.36 };
             let p = |x: f32, d: f32| add(at, add([x, 0., 0.], mul(y, d)));
             let l = if bail { curve(&[p(-w, 0.), p(-w, deep * 0.35), p(-w * 0.88, deep * 0.72), p(-w * 0.45, deep * 0.96), p(0., deep), p(w * 0.45, deep * 0.96), p(w * 0.88, deep * 0.72), p(w, deep * 0.35), p(w, 0.)], 14) } else { curve(&[p(-w, 0.), p(-w * 1.03, deep * 0.38), p(-w * 0.86, deep * 0.80), p(-w * 0.40, deep * 0.98), p(0., deep), p(w * 0.40, deep * 0.98), p(w * 0.86, deep * 0.80), p(w * 1.03, deep * 0.38), p(w, 0.)], 14) };
+            m.touched(0.85);
             m.bar(&l, |k| bar * (0.80 + 0.32 * (PI * k).sin().powi(2)), 22);
+            m.touched(0.);
             // Beads where the hand takes it.
             let mid = p(0., deep);
             for x in [-1f32, 1.] { trim.turned(add(mid, [x * w * 0.30, 0., 0.]), [1., 0., 0.], y, &[[bar * 1.0, -bar * 0.7], [bar * 1.42, -bar * 0.42], [bar * 1.55, 0.], [bar * 1.42, bar * 0.42], [bar * 1.0, bar * 0.7]], 20, 1., Edge::Plain) }
@@ -400,12 +409,4 @@ impl Fitting {
         }
         o
     }
-
-    /// Whether anything of it is of the second stuff.
-    pub fn two(&self) -> bool { !matches!(self, Fitting::Hasp { lock, .. } if lock == "never") }
-
-    pub fn size(&self) -> f64 { match self { Fitting::Hinge { long, wide, .. } | Fitting::Hasp { long, wide, .. } => long.max(*wide), Fitting::Handle { wide, .. } => *wide, Fitting::Keyhole { tall, .. } => *tall } }
 }
-
-/// Kept so that a line's length is asked in one place.
-pub fn length(l: &[V3]) -> f32 { l.windows(2).map(|w| len(sub(w[1], w[0]))).sum() }

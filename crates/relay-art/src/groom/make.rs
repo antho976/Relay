@@ -103,7 +103,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let of = |p: V3| -> Option<u32> {
         // Of a lash the lid it stands on says it.
         if lash { return near.nearest::<1>(p, &at, |_| true).first().map(|x| groups[x.1 as usize]) }
-        if s.is_scalp() { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
+        if s.is_scalp() || matches!(s.comb, Comb::Brow) { let g = combing.group(head.l(p)); let near = near.nearest::<1>(p, &at, |i| if matches!(s.comb, Comb::Rows) { groups[i as usize] == g } else { groups[i as usize] % 10 == g % 10 }); near.first().map(|x| groups[x.1 as usize]) } else { None }
     };
     let count = |per: f32| ((s.locks[0] as f32 * per) as f64 * if s.is_scalp() { (area / full).min(1.3) } else { 1. }) as usize;
     let large = if s.locks[0] == 0 { ((area / ((s.long * 0.45 * cm) as f64).powi(2)) as usize).clamp(4, 60_000) } else { count(1.).max(1) };
@@ -143,6 +143,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let sides: Vec<Option<u32>> = own.par_iter().enumerate().map(|(i, x)| own_of(i, x.at)).collect();
     let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
     let blunt = s.cut < 50.;
+    let drawn = s.is_scalp() && matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows);
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;
@@ -159,8 +160,15 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         o.long = 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6));
         if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
-        // Thinner at the edge of where it grows.
-        o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * ease(x.much * 1.2));
+        // One that hangs in the face by itself ends in a few hairs, not in a brush.
+        if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) { o.long *= 1. - 0.6 * luck(r.seed, i, 67) }
+        // Thinner at the edge of where it grows; and where the rest is drawn back, some there are too short to go with it.
+        let inner = ease(x.much * 1.2);
+        o.wide = (1. + 0.22 * chance(r.seed, i, 63)).max(0.4) * (0.55 + 0.45 * inner);
+        if drawn && luck(r.seed, i, 68) < 0.55 * (1. - inner) {
+            (o.long, o.loose) = ((1.2 + 3. * luck(r.seed, i, 69)) / s.long.max(8.), true);
+            o.wide *= 0.75;
+        }
         o
     }).collect();
     // ---- in the order of its locks, so that what is near is near in memory too

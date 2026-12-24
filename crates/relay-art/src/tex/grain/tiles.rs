@@ -299,12 +299,12 @@ pub fn mail(p: &mut Plot) {
     let seed = p.seed;
     let (px, py) = (p.long / nx as f32, p.wide / ny as f32);
     // Radius to the middle of the wire, half the wire, and how a ring leans: its cosine and sine.
-    let (big, wire, c, s) = (3.95 * MM, 0.72 * MM, 0.93f32, 0.367f32);
+    let (big, wire, c, s) = (3.85 * MM, 0.90 * MM, 0.93f32, 0.367f32);
     let got: Vec<[f32; 3]> = (0..super::SIDE * super::SIDE).map(|i| {
         let n = super::SIDE;
         let (x, y) = (((i % n) as f32 + 0.5) / n as f32 * p.long, ((i / n) as f32 + 0.5) / n as f32 * p.wide);
         let (cx, cy) = ((x / px).floor() as i32, (y / py).floor() as i32);
-        let mut best = [-3.2 * MM, -0.42, 0.];
+        let mut best = [-3.0 * MM, -0.30, 0.];
         for row in cy - 1..=cy + 1 {
             for col in cx - 1..=cx + 1 {
                 let k = crate::tex::noise::hash(col.rem_euclid(nx), row.rem_euclid(ny), 3, seed);
@@ -550,4 +550,12 @@ pub fn dirt(p: &mut Plot) {
     let clots = p.pits(360, [0.18 * MM, 0.7 * MM], 4);
     put!(p, |i| 0.040 * MM * a[i] + 0.030 * MM * (1. - grain[i][0]) * grain[i][2] + 0.11 * MM * clots[i],
         0.080 * a[i] + 0.16 * (grain[i][2] - 0.5) + 0.07 * (0.5 - grain[i][0]) - 0.14 * clots[i] + 0.22 * lint[i], 0.02 * a[i]);
+}
+
+/// A ground matted with a round punch, blow by blow, as goldsmiths and etchers do round what is to stand out.
+pub fn matted(p: &mut Plot) {
+    let blow = p.cells([0.62 * MM, 0.62 * MM], None, 1);
+    let lumps = p.cloud([1.6 * MM, 1.6 * MM], 3, 0.6, 0.3, 2);
+    let bowl: Vec<f32> = blow.iter().map(|c| dome((c[0] * 1.25).min(1.))).collect();
+    put!(p, |i| 0.085 * MM * (0.45 - bowl[i]) * (0.75 + 0.5 * blow[i][2]) + 0.012 * MM * lumps[i], 0.10 * bowl[i] + 0.05 * lumps[i] - 0.04, 0.10 * (0.5 - bowl[i]) + 0.03 * lumps[i]);
 }

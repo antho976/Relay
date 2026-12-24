@@ -26,16 +26,76 @@ pub struct Far {
 }
 
 /// How uneven mist is, and what it is made of.
-struct Mist<'a> {
-    ask: &'a AirAsk,
+struct Mist {
+    ask: AirAsk,
     level: f32,
     billows: f32,
     stir: Stir,
     /// Spray and mist that hang at a place: where, how far round, how much.
-    spray: &'a [(V3, f32, f32)],
+    spray: Vec<(V3, f32, f32)>,
 }
 
-impl Mist<'_> {
+/// What a net is worked out from: here, or by the graphics card, which does the same with its numbers.
+pub struct Net {
+    n: [usize; 3],
+    near: f32,
+    far: f32,
+    /// The lowest ground there is.
+    low: f32,
+    mist: Mist,
+    /// The sky's sun, which way it is, and the light of all the rest.
+    sun: V3,
+    way: V3,
+    shade: V3,
+    /// Of each column the sky's own edge that way, and the blue of what air is before it.
+    skies: Vec<[V3; 2]>,
+}
+
+impl Net {
+    #[allow(clippy::too_many_arguments)]
+    /// `low` the lowest ground there is, `near` and `far` how far off the first and the last thing is.
+    pub fn new(w: &Weather, ask: &AirAsk, eye: &Eye, size: [u32; 2], low: f32, [near, far]: [f32; 2], fine: f32, spray: &[(V3, f32, f32)]) -> Net {
+        let across = ((size[0].min(1920) as f32 / 9.) * fine).clamp(24., 214.) as usize;
+        let n = [across, (across as f32 * size[1] as f32 / size[0] as f32).ceil().clamp(12., 214.) as usize, (84. * fine).max(30.) as usize];
+        let far = far.max(10.);
+        let near = near.clamp(far * 1e-3, far * 0.2);
+        let mist = Mist { ask: ask.clone(), level: ask.level.unwrap_or(low), billows: ask.billows.unwrap_or(ask.mist.max(4.) * 5.), stir: Stir::new(w.ask.seed ^ 0x6d69_7374), spray: spray.to_vec() };
+        let skies = (0..n[0] * n[1]).into_par_iter().with_min_len(64).map(|c| {
+            let d = down(eye, n, c).0;
+            [w.edge(d), w.open(unit([d[0], d[1], 0.45]))]
+        }).collect();
+        Net { n, near, far, low, mist, sun: w.sun, way: w.way, shade: w.shade, skies }
+    }
+
+    /// Its numbers as gpu/wgsl/far.wgsl reads them, but for where its lists lie; and the lists: the whirls of its
+    /// mist, its spray, and the skies of its columns.
+    #[cfg(feature = "gpu")]
+    #[allow(clippy::type_complexity)]
+    pub(super) fn parts(&self) -> ([usize; 3], [u32; 32], &[[f32; 4]], Vec<[f32; 5]>, &[[V3; 2]]) {
+        let (m, a) = (&self.mist, &self.mist.ask);
+        let mut o = [0u32; 32];
+        (0..3).for_each(|k| o[k] = self.n[k] as u32);
+        for (o, x) in o[4..].iter_mut().zip([self.near, self.far, 1. / a.far, self.low, a.rays, a.mist, m.level, a.uneven, a.flat, a.thick, m.billows]) {
+            *o = x.to_bits();
+        }
+        o[19] = m.spray.len() as u32;
+        for (at, v) in [(16, self.way), (20, self.sun), (24, self.shade), (28, a.color.unwrap_or([1.; 3]))] {
+            (0..3).for_each(|k| o[at + k] = v[k].to_bits());
+        }
+        (self.n, o, m.stir.cells(), m.spray.iter().map(|(c, r, much)| [c[0], c[1], c[2], *r, *much]).collect(), &self.skies)
+    }
+}
+
+/// Which way a column of a net goes and how much farther it is along it than along the view, and how far aside it is for
+/// a flat eye.
+fn down(eye: &Eye, n: [usize; 3], c: usize) -> (V3, f32, [f32; 2]) {
+    let (sx, sy) = eye.slope(((c % n[0]) as f32 + 0.5) / n[0] as f32, ((c / n[0]) as f32 + 0.5) / n[1] as f32);
+    let slant = if eye.flat { 1. } else { (1. + sx * sx + sy * sy).sqrt() };
+    let d = if eye.flat { mul(eye.back, -1.) } else { unit(add(mul(eye.back, -1.), add(mul(eye.right, sx), mul(eye.up, sy)))) };
+    (d, slant, [sx, sy])
+}
+
+impl Mist {
     /// What a metre of it stops at a place.
     fn at(&self, p: V3) -> f32 {
         self.low(p) + self.spray(p)
@@ -43,7 +103,7 @@ impl Mist<'_> {
 
     fn spray(&self, p: V3) -> f32 {
         let mut sum = 0.;
-        for (c, r, much) in self.spray {
+        for (c, r, much) in &self.spray {
             let d = sub(p, *c);
             // It rises: higher than it goes down, and thinner there.
             let e = [d[0], d[1], if d[2] > 0. { d[2] * 0.8 } else { d[2] * 1.6 }];
@@ -83,23 +143,16 @@ impl Far {
     #[allow(clippy::too_many_arguments)]
     /// `low` the lowest ground there is, `near` and `far` how far off the first and the last thing is.
     pub fn new(scene: &Scene, w: &Weather, ask: &AirAsk, eye: &Eye, size: [u32; 2], low: f32, [near, far]: [f32; 2], fine: f32, spray: &[(V3, f32, f32)]) -> Far {
-        let across = ((size[0].min(1920) as f32 / 9.) * fine).clamp(24., 214.) as usize;
-        let n = [across, (across as f32 * size[1] as f32 / size[0] as f32).ceil().clamp(12., 214.) as usize, (84. * fine).max(30.) as usize];
-        let far = far.max(10.);
-        let near = near.clamp(far * 1e-3, far * 0.2);
-        let mist = Mist { ask, level: ask.level.unwrap_or(low), billows: ask.billows.unwrap_or(ask.mist.max(4.) * 5.), stir: Stir::new(w.ask.seed ^ 0x6d69_7374), spray };
+        let Net { n, near, far, mist, skies, .. } = Net::new(w, ask, eye, size, low, [near, far], fine, spray);
         let mut f = Far { eye: eye.clone(), n, near, far, all: Vec::new(), mist: Vec::new() };
         let clean = 1. / ask.far;
         let tint = ask.color.unwrap_or([1.; 3]);
         type Row = Vec<[f32; 4]>;
         let cols: Vec<(Row, Row)> = (0..n[0] * n[1]).into_par_iter().with_min_len(8).map(|c| {
-            let (sx, sy) = eye.slope(((c % n[0]) as f32 + 0.5) / n[0] as f32, ((c / n[0]) as f32 + 0.5) / n[1] as f32);
-            let slant = if eye.flat { 1. } else { (1. + sx * sx + sy * sy).sqrt() };
-            let d = if eye.flat { mul(eye.back, -1.) } else { unit(add(mul(eye.back, -1.), add(mul(eye.right, sx), mul(eye.up, sy)))) };
+            let (d, slant, [sx, sy]) = down(eye, n, c);
             let from = if eye.flat { add(eye.at, add(mul(eye.right, sx), mul(eye.up, sy))) } else { eye.at };
             let cos = dot(d, w.way);
-            let edge = w.edge(d);
-            let blue = w.open(unit([d[0], d[1], 0.45]));
+            let [edge, blue] = skies[c];
             // Mist throws most of what comes on ahead, and is seen by light from every side besides.
             let ahead = 0.55 * hg(0.72, cos) + 0.45 * hg(0.0, cos);
             let (mut a, mut b) = (Vec::with_capacity(n[2] + 1), Vec::with_capacity(n[2] + 1));

@@ -216,6 +216,28 @@ fn eased(r: &mut Vec<f32>, n: usize, low: Option<&[f32]>) {
     }
 }
 
+/// How far out a skin drawn tight round these places is at each of them: no place of it lies inside a line between two others.
+/// `a`: the angles they are at, rising.
+fn tight(a: &[f32], r: &[f32]) -> Vec<f32> {
+    let at = |i: usize, r: f32| [a[i].cos() * r, a[i].sin() * r];
+    let mut hull: Vec<(usize, [f32; 2])> = Vec::new();
+    for (i, r) in r.iter().enumerate() {
+        let p = at(i, *r);
+        while let [.., (_, a), (_, b)] = hull[..] {
+            if (b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0]) > 0. { break }
+            hull.pop();
+        }
+        hull.push((i, p));
+    }
+    (0..r.len()).map(|i| {
+        let k = hull.partition_point(|h| h.0 <= i).clamp(1, hull.len() - 1);
+        let (a, b, d) = (hull[k - 1].1, hull[k].1, at(i, 1.));
+        let e = [b[0] - a[0], b[1] - a[1]];
+        let x = d[0] * e[1] - d[1] * e[0];
+        if x.abs() < 1e-6 { r[i] } else { ((a[0] * e[1] - a[1] * e[0]) / x).clamp(r[i], r[i] * 1.6) }
+    }).collect()
+}
+
 /// `x` eased from 0 to 1.
 fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
@@ -237,6 +259,23 @@ fn read(l: &[f64], x: f32) -> f32 {
             (b + 0.5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a)))).clamp(b.min(c), b.max(c))
         }
     }
+}
+
+/// What hangs on the other limb of the two, where this plate goes over one: the right thigh for the left one's.
+fn twin(p: &PlateRecipe, f: &Figure, under: &[&Figure]) -> Option<Bvh> {
+    let names: Vec<String> = p.over.iter().filter_map(|n| {
+        let (name, part) = n.split_once(':').map_or((n.as_str(), None), |(a, b)| (a, Some(b)));
+        let name = if let Some(x) = name.strip_suffix("_l") { format!("{x}_r") } else { format!("{}_l", name.strip_suffix("_r")?) };
+        Some(part.map_or(name.clone(), |b| format!("{name}:{b}")))
+    }).collect();
+    if names.is_empty() { return None }
+    let on = super::wear::bones(f, &names).ok()?;
+    let mut tris: Vec<[V3; 3]> = Vec::new();
+    for u in under {
+        let of = |v: u32| u.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && on[x.0 as usize].is_some());
+        tris.extend(u.mesh.tris().filter(|t| t.iter().all(|v| of(*v))).map(|t| t.map(|v| u.mesh.positions[v as usize])));
+    }
+    (!tris.is_empty()).then(|| Bvh::new(tris))
 }
 
 /// Makes one plate over a body. `mat` and `trim`: the slots of its materials.
@@ -300,7 +339,6 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             } else if whole < 0.5 { edges.ends[0][i] = edges.ends[0][i].max(t + clear) } else { edges.ends[1][i] = edges.ends[1][i].min(t - clear) }
         }
     }
-    edges.even(from, to);
     let found = raw.iter().filter(|r| r.is_finite()).count();
     if found * 12 < raw.len() {
         return Err(format!("it finds hardly any of {} round {}: its line should run inside the limb, and face= should be the way it looks out", p.over.join(", "), p.along.join(" > ")));
@@ -318,8 +356,34 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         }
     }
     let skin = whole.clone();
-    // Taut over what is there: as stiff as asked.
+    // A sheet is beaten hollow, never dented: round the limb no part of it lies in. What hangs is straight down its length too.
     let mut r = whole;
+    let k = ((p.stiff as f32 - 0.35) / 0.35).clamp(0., 1.);
+    if k > 0. {
+        for row in r.chunks_mut(ROUND) {
+            let a = |i: i32| (i as f32 / (ROUND - 1) as f32 * 2. - 1.) * half;
+            let new = if closed {
+                // Round and round, so that it has no beginning.
+                let n = ROUND as i32 - 1;
+                let l = tight(&(-n / 2..n + n / 2).map(a).collect::<Vec<_>>(), &(-n / 2..n + n / 2).map(|i| row[i.rem_euclid(n) as usize]).collect::<Vec<_>>());
+                (0..=n).map(|i| l[((i % n) + n / 2) as usize]).collect()
+            } else { tight(&(0..ROUND as i32).map(a).collect::<Vec<_>>(), row) };
+            row.iter_mut().zip(new).for_each(|(r, n)| *r += (n - *r) * k);
+        }
+        if p.hang {
+            let on = |j: usize| { let t = span[0] + (span[1] - span[0]) * step(j, LONG); t >= from - 0.03 && t <= to + 0.03 };
+            for i in 0..ROUND {
+                let mut hull: Vec<(f32, f32)> = Vec::new();
+                for j in (0..LONG).filter(|j| on(*j)) {
+                    let q = (j as f32, r[j * ROUND + i]);
+                    while let [.., a, b] = hull[..] { if (b.1 - a.1) * (q.0 - b.0) > (q.1 - b.1) * (b.0 - a.0) { break } hull.pop(); }
+                    hull.push(q);
+                }
+                for w in hull.windows(2) { for j in w[0].0 as usize..=w[1].0 as usize { let x = (j as f32 - w[0].0) / (w[1].0 - w[0].0); let y = &mut r[j * ROUND + i]; *y = y.max(w[0].1 + (w[1].1 - w[0].1) * x) } }
+            }
+        }
+    }
+    // Taut over what is there: as stiff as asked.
     eased(&mut r, 2, None);
     let low = r.clone();
     eased(&mut r, (p.stiff.clamp(0., 1.).powi(2) * 500.) as usize, Some(&low));
@@ -342,6 +406,21 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         r.iter_mut().zip(&lack).for_each(|(r, l)| *r += l);
     }
     let field = Field { r, half, span };
+    // A limb's plate ends where the other limb leaves it no room: a thigh's is open inside, high up, as it is worn. The other
+    // may have one too, so each keeps to its half.
+    if let Some(other) = (!closed).then(|| twin(p, f, under)).flatten() {
+        let far = (p.out + p.thick + p.rim) as f32;
+        for k in 0..ROUND * LONG {
+            let (i, j) = (k % ROUND, k / ROUND);
+            let (s, t) = (step(i, ROUND) * 2. - 1., span[0] + (span[1] - span[0]) * step(j, LONG));
+            if s.abs() <= 0.3 { continue }
+            let (o, d) = axis.ray(face, s * half, t);
+            if other.nearest(add(o, mul(d, field.at(s * half, t) + far)), far + 0.003).is_none() { continue }
+            let x = &mut edges.sides[usize::from(s > 0.)][j];
+            *x = x.min((s.abs() - 1. / ROUND as f32) * half);
+        }
+    }
+    edges.even(from, to);
     // ---- its lames
     let lames = (p.lames as usize).max(1);
     let (thick, out, bead) = (p.thick as f32, p.out as f32, p.rim as f32);
@@ -366,8 +445,18 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
         let half0 = half * mean;
         // One with a wing is waisted between its cop and that, and each half of it keeps its border.
-        let fan = |s: f32| if away != 0. { ease((s * away - 0.40) / 0.5) } else { 0. };
-        let tall_at = |s: f32| if away != 0. { size * (1. - 0.34 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
+        let fan = |s: f32| if away != 0. { ease((s * away - 0.34) / 0.58) } else { 0. };
+        // The plane that leaf lies in: how far out its middle is, how that changes down it, and where that is.
+        let at_leaf = away * (0.80 * half).min(1.5);
+        let leaf = if away == 0. { [0f32; 3] } else {
+            let (mid, d) = (from + (to - from) * (v0 + v1) / 2., (to - from) * (v1 - v0) * 0.42);
+            let r = [-1f32, -0.5, 0., 0.5, 1.].map(|k| field.at(at_leaf, mid + d * k));
+            let slope = (2. * (r[4] - r[0]) + r[3] - r[1]) / (5. * d);
+            let c = r.iter().sum::<f32>() / 5.;
+            // Clear of all of them.
+            [c + r.iter().zip([-1f32, -0.5, 0., 0.5, 1.]).map(|(r, k)| r - c - slope * d * k).fold(0., f32::max), slope, mid]
+        };
+        let tall_at = |s: f32| if away != 0. { size * (1. - 0.22 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
         let surface = |s: f32, v: f32| -> (V3, f32) {
             let high = tall_at(s);
             let v = if away != 0. { let d = v * size; (if v < 0.5 { keep(d, size / 2., high / 2.) } else { high - keep(size - d, size / 2., high / 2.) }) / high } else { v };
@@ -376,9 +465,10 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let t0 = from + (to - from) * whole;
             // Its corners rounded off.
             let wing = fan(s);
+            let wide = wide + (1. - wide).max(0.) * wing;
             let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
             let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
-            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.55 * (-((v - 0.5) / 0.13).powi(2)).exp() } else { 0. } };
+            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
             let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
             let most = ((half - shut) * wide - cut / mean.max(0.02)).max(half * 0.05);
             // How far in from its side, metres, and round it.
@@ -403,18 +493,22 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // Out at its lower edge, over the next one.
             if lames > 1 { r += v * thick * 1.8 }
             // Its ends turned out.
-            let edge = 0.3f32;
-            r += p.flare[0] as f32 * (1. - whole / edge).max(0.).powi(2) + p.flare[1] as f32 * ((whole - 1. + edge) / edge).max(0.).powi(2);
+            // Over a length that lets it: a cuff opens as a bell does, not as a dish.
+            let open = |by: f64, x: f32| -> f32 { let e = (by.abs() as f32 * 3.4 / long).clamp(0.3, 1.); by as f32 * (1. - x / e).max(0.).powi(2) };
+            r += open(p.flare[0], whole) + open(p.flare[1], 1. - whole);
+            // Round as a ball about a joint, towards that end.
+            for (by, x) in [(p.dome[0], whole), (p.dome[1], 1. - whole)] { r += by as f32 * (1. - (x / 0.55).powi(2)).max(0.) * (1. - 0.7 * ease(s.abs())) }
             // A swell, fullest in its middle.
             r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
             r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
             if p.flutes > 0 { r += p.flute as f32 * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) }
             if wing > 0. {
-                // It leaves the limb straight on, stands off it, and has a crease that runs out to where its two lobes meet.
-                let a0 = away * (0.40 * half).min(1.1);
-                let on = r / (a - a0).abs().min(0.9).cos();
-                r += (on - r) * 0.7 * wing + stand * wing - tall * 0.38 * wing * (1. - (v - 0.5).abs() / 0.30).max(0.);
+                // It leaves the limb as a flat leaf of its own, whatever the limb does under it, stands off it, and has a crease that
+                // runs out to where its two lobes meet.
+                let swell = p.bulge as f32 * 0.5 * (std::f32::consts::PI * v).sin().max(0.);
+                let on = (leaf[0] + leaf[1] * (t - leaf[2]) + out + thick + swell) / (a - at_leaf).abs().min(0.95).cos();
+                r += (on - r) * ease((s * away - 0.36) / 0.44) + stand * wing - tall * 0.20 * wing * (1. - (v - 0.5).abs() / 0.5).max(0.).powf(1.6);
             }
             if band > 0. {
                 let mut d = side;
@@ -432,11 +526,14 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let pole = ball && from <= 1e-3 && l == 0;
         // Closer together at the ends, where its corners are, and with a line at each side of a border's step.
         let c = (p.round as f32).min(size * 0.5);
-        let corner = [0.1, 0.25, 0.45, 0.7, 1.].map(|k| k * c);
+        let corner = [0.04, 0.11, 0.21, 0.34, 0.5, 0.72, 1.].map(|k| k * c);
         let steps = if band > 0. { vec![band, band + SLOPE * 0.5, band + SLOPE] } else { Vec::new() };
         let sides = |long: f32, ends: [bool; 2]| -> Vec<f32> {
             let mut m = Vec::new();
-            for x in steps.iter().chain(&corner) { if ends[0] { m.push(*x) } if ends[1] { m.push(long - x) } }
+            for x in steps.iter().chain(&corner) {
+                if ends[0] { m.push(*x) }
+                if ends[1] { m.push(long - x) }
+            }
             if away != 0. { m.push(long / 2.) }
             m
         };

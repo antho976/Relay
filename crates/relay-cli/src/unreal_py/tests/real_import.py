@@ -34,7 +34,7 @@ def run(step, **more):
     for own, source in plan["step"]:
         shutil.copyfile(own, source)
     plan.update(more)
-    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("art_grain.py",), ("import_art.py",))))
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("art_grain.py",), ("art_fx_looks.py",), ("art_fx.py",), ("import_art.py",))))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(compile(code, "import_art.py", "exec"), words)

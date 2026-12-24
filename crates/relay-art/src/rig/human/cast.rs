@@ -24,7 +24,8 @@ pub fn caged(h: &HumanRecipe) -> bool {
 /// The cage of this person's head, still in its centimetres.
 pub fn blocked(h: &HumanRecipe) -> Head {
     // Weight past the usual hangs on it, laid by `fat`.
-    let heavy = (h.weight.min(1.) as f32 - 0.5) * 2.;
+    let cheeks = h.fat.iter().filter(|f| matches!(f.at.as_str(), "cheeks" | "all")).map(|f| f.much).fold((h.weight - 1.).max(0.), f64::max) as f32;
+    let heavy = (h.weight.min(1.) as f32 - 0.5) * 2. + 0.6 * cheeks.min(1.);
     head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) })
 }
 
@@ -139,11 +140,16 @@ pub fn parting(b: &Bones, body: &Field, cm: f32) -> f32 {
     all.iter().find(|x| x.1 < 1.16 * least).map_or(0.60, |x| x.0)
 }
 
-pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut) -> Cast {
+/// `fleshy`: flesh lies round the neck in folds.
+pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) -> Cast {
     let (c, mut made) = (base(), blocked(h));
     let (at, cm) = place(h, b);
     let p = |q: V3| add(at, mul(q, cm));
-    let on_neck = |q: V3| { let mut q = q; for _ in 0..3 { q = body.onto(q, cm * 0.1, 2. * cm) } q };
+    let on_neck = |q: V3| {
+        if fleshy { return leaves(b, body, &|p| p[2] - q[2], q, cm) }
+        let mut q = q; for _ in 0..3 { q = body.onto(q, cm * 0.1, 2. * cm) }
+        q
+    };
     // ---- the neck's rows are brought to where the body begins, and on to its skin
     let mut on: Vec<V3> = made.on.iter().zip(&c.of).map(|(q, of)| {
         let mut m = p(*q);
@@ -227,30 +233,34 @@ impl Cast {
         self.far.far(p)
     }
 
-    /// Its skin carried out over the flesh that lies on it: `f`, the body with this head and that flesh. Lids, lips and ears stay clear of it.
-    pub fn bear(&mut self, f: &Field, cut: Cut) {
+    /// Its skin carried out over the flesh that lies on it: `f`, the body with that flesh, this head not in it. Lids, lips and ears stay clear of it.
+    pub fn bear(&mut self, bones: &Bones, f: &Field, cut: Cut) {
         let (b, cm) = (base(), self.cm);
         let tris: Vec<[u32; 3]> = b.nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
-        let free: Vec<f32> = b.over.iter().zip(&self.is).map(|(o, k)| if k[2] > 0.02 { 0. } else { ease((o[1] - 0.2) / 0.6) * ease((o[0] - 0.15) / 0.6) * (1. - o[2]) * (1. - ease((k[1] - 0.8) / 0.2)) }).collect();
-        let mut by: Vec<V3> = (0..self.at.len()).into_par_iter().map(|v| {
-            let (p, n) = (self.at[v], self.up[v]);
+        let free: Vec<f32> = b.over.iter().zip(&self.is).map(|(o, k)| {
+            let lid = if o[1] >= 5. { o[1] - 10. } else { o[1] };
+            if k[2] > 0.02 { 0. } else { ease((lid - 1.2) / 1.6) * ease((o[0] - 1.1) / 1.7) * (1. - o[2]) * (1. - ease((k[1] - 0.8) / 0.2)) }
+        }).collect();
+        // Straight out from the middle of the neck, each at its own height, so that no two cross.
+        let way = |p: V3| { let m = within_neck(bones, p[2]); let d = [p[0], p[1] - m[1], 0.]; if len(d) < 0.3 * cm { [0.; 3] } else { unit(d) } };
+        let mut by: Vec<f32> = (0..self.at.len()).into_par_iter().map(|v| {
+            let (p, n) = (self.at[v], way(self.at[v]));
             let mut far = 0f32;
-            while free[v] > 0. && far < 9. * cm {
+            while free[v] > 0. && n != [0.; 3] && far < 12. * cm {
                 let d = f.at(add(p, mul(n, far)));
                 if d > -0.02 * cm { break }
                 far += (-d * 0.8).max(0.05 * cm);
             }
-            mul(n, far * free[v])
+            far * free[v]
         }).collect();
-        // Neighbours go nearly the same way, or the skin would cross itself in a crease.
-        for _ in 0..4 {
-            let mut sum = vec![([0f32; 3], 0f32); by.len()];
-            for t in &tris { for k in 0..3 { let (a, c) = (t[k] as usize, by[t[(k + 1) % 3] as usize]); sum[a] = (add(sum[a].0, c), sum[a].1 + 1.) } }
-            by.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(d, s)| *d = lerp(*d, mul(s.0, 1. / s.1), 0.5));
+        // No step where it meets what stays.
+        for _ in 0..6 {
+            let mut sum = vec![(0f32, 0f32); by.len()];
+            for t in &tris { for k in 0..3 { let (a, c) = (t[k] as usize, by[t[(k + 1) % 3] as usize]); sum[a] = (sum[a].0 + c, sum[a].1 + 1.) } }
+            by.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(d, s)| *d = 0.5 * (*d + s.0 / s.1));
         }
-        self.at.par_iter_mut().zip(&by).zip(&free).filter(|((_, d), w)| len(**d) > 0.02 * cm && **w > 0.).for_each(|((p, d), w)| {
-            let mut q = add(*p, *d);
-            for _ in 0..3 { q = lerp(q, f.onto(q, 0.08 * cm, 0.4 * cm), *w) }
+        self.at.par_iter_mut().zip(&by).for_each(|(p, d)| {
+            let q = add(*p, mul(way(*p), *d));
             *p = [if p[0] == 0. { 0. } else { q[0].max(1e-5) }, q[1], q[2]];
         });
         self.up = normals(&self.at, &tris);
@@ -292,13 +302,56 @@ impl Cast {
         let heed: Vec<f32> = heed.iter().enumerate().map(|(i, h)| if self.borne.get(i) == Some(&true) { h * 8. } else { *h }).collect();
         let level = |f: usize, may: f32| (0..miss.len()).find(|l| miss[*l][f] * heed[f] < may).unwrap_or(miss.len());
         let count = |may: f32| (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may) { 0 => n - 2, l => (n * 2) << (2 * (l - 1)) } }).sum::<usize>();
-        let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);
-        for _ in 0..30 {
-            let m = (lo * hi).sqrt();
-            if count(m) > want { lo = m } else { hi = m }
+        let of = |ask: usize| {
+            let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);
+            for _ in 0..30 {
+                let m = (lo * hi).sqrt();
+                if count(m) > ask { lo = m } else { hi = m }
+            }
+            b.nets.tris(&self.at, &|f| level(f, hi))
+        };
+        // Where a finer face meets a coarser one there are more than each has by itself: asked for so much less.
+        let (mut ask, mut all) = (want, of(want));
+        for _ in 0..4 {
+            if all.len() * 100 <= want * 102 { break }
+            ask = ask * want / all.len();
+            all = of(ask);
         }
         let bag = |f: u32| b.nets.0[0].faces[f as usize].iter().any(|v| matches!(b.of[*v as usize], Of::Bag(..)));
-        b.nets.tris(&self.at, &|f| level(f, hi)).into_iter().map(|(t, f)| (t, bag(f))).collect()
+        let all: Vec<([u32; 3], bool)> = all.into_iter().map(|(t, f)| (t, bag(f))).collect();
+        if all.len() * 100 > want * 104 { self.fewer(all, want) } else { all }
+    }
+
+    /// Fewer than the cage itself has: points fall away where they are missed least. What is open stays as it is, for the
+    /// body, the eyes and the lashes meet it there, and so does the line where the mouth's inside begins.
+    fn fewer(&self, all: Vec<([u32; 3], bool)>, want: usize) -> Vec<([u32; 3], bool)> {
+        let mut of: Vec<u32> = all.iter().flat_map(|t| t.0).collect();
+        of.sort_unstable();
+        of.dedup();
+        let to = |v: u32| of.binary_search(&v).unwrap_or(0);
+        let mut sides: HashMap<(u32, u32), [u32; 2]> = HashMap::new();
+        for (t, wet) in &all {
+            for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); sides.entry((a.min(b), a.max(b))).or_default()[*wet as usize] += 1 }
+        }
+        let mut stay = vec![false; of.len()];
+        for ((a, b), n) in &sides {
+            // The middle of a half head is open too, and may lose points along itself.
+            let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
+            if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
+        }
+        let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
+        let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
+        let bags = all.iter().filter(|t| t.1).count();
+        // It is dark in there.
+        let few = bags * 2 / 5;
+        [false, true].into_iter().flat_map(|wet| {
+            let index: Vec<u32> = all.iter().filter(|t| t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
+            let most = if wet { few } else { want.saturating_sub(few) };
+            // How it is turned counts beside where it is: a face is read by its shading.
+            let tilt = 0.35 * self.cm;
+            let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), &stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
+            kept.as_chunks::<3>().0.iter().map(|t| (t.map(|v| of[v as usize]), wet)).collect::<Vec<_>>()
+        }).collect()
     }
 
     /// The rims of the upper and the lower lid, from the inner corner.
@@ -412,6 +465,7 @@ impl Top {
 
     /// The body's half skin sewn to its rim, without the head itself. Gives where its points are, which are to stay.
     pub fn sew(&self, s: &mut Skin, cut: Cut, near: f32) -> Result<HashSet<[u32; 3]>, String> {
+        s.cap_loose(cut, near);
         let own = s.tris.len();
         s.sew(&self.skin, cut, near)?;
         s.tris.drain(own..own + self.skin.tris.len());

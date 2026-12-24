@@ -27,4 +27,4 @@ pub mod surface;
 pub mod mood;
 pub mod trace;
 pub mod volume;
-mod water;
+pub mod water;

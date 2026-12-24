@@ -159,7 +159,9 @@ impl Groom {
         let locks = self.lines(p);
         let n = p.n;
         let all = self.locks[1].len();
-        let many = many.clamp(1, all.max(1));
+        // Each brow has its own, and each lid.
+        let apart = matches!(self.style.comb, Comb::Brow | Comb::Lash);
+        let many = many.max(if apart { 8 } else { 1 }).min(all.max(1));
         if self.varied && all > 5_000 { return self.beside(many) }
         if (self.style.curl[0] > 0. || self.style.wave[0] > 0.5) && self.locks[0].len() * 3 <= many * 2 {
             // What goes its own way round and round has strips of its own: of a curl one behind the other, else side by side.
@@ -187,6 +189,7 @@ impl Groom {
                 let q = locks.lie[i * n + (u * (n - 1) as f32) as usize];
                 (0..3).for_each(|c| o[k * 3 + c] = q[c] / self.cm * w);
             }
+            if apart { o[0] += 100. * self.side[self.locks[1][i].by[0] as usize] as f32 }
             o
         }).collect();
         let far = |a: &[f32; 12], b: &[f32; 12]| a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum::<f32>();
@@ -291,6 +294,16 @@ impl Groom {
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
             Lock { line, side, up, wide, end, streak, tone, dense: count[k] as f32 / mean, mid: mid[k].0 }
         }).collect()
+    }
+
+    /// How far to each side a strip may go: that of a brow or a lash stays on its side of the nose.
+    fn own_side(&self, r: &super::Root) -> [f32; 2] {
+        if !matches!(self.style.comb, Comb::Brow | Comb::Lash) { return [f32::MIN, f32::MAX] }
+        let right = |g: usize| self.side[g] % 2 == 1;
+        let (a, b) = self.guides.chunks_exact(self.n).enumerate().fold((f32::MIN, f32::MAX), |(a, b), (g, p)| if right(g) { (a.max(p[0][0]), b) } else { (a, b.min(p[0][0])) });
+        if a >= b || a == f32::MIN || b == f32::MAX { return [f32::MIN, f32::MAX] }
+        let (mid, room) = ((a + b) / 2., 0.05 * (b - a));
+        if right(r.by[0] as usize) { [f32::MIN, mid - room] } else { [mid + room, f32::MAX] }
     }
 
     /// What a place on a guide hangs on.
@@ -408,7 +421,8 @@ impl Piece {
 
     fn strip(&mut self, g: &Groom, l: &Lock, spot: &Spot, flip: bool, off: f32, most: usize) {
         let n = l.line.len();
-        let edge = |j: usize| [sub(l.line[j], mul(l.side[j], l.wide[j])), add(l.line[j], mul(l.side[j], l.wide[j]))];
+        let [lo, hi] = g.own_side(&g.locks[1][l.mid as usize]);
+        let edge = |j: usize| [sub(l.line[j], mul(l.side[j], l.wide[j])), add(l.line[j], mul(l.side[j], l.wide[j]))].map(|p| [p[0].clamp(lo, hi), p[1], p[2]]);
         let on = fewest(&edge, n, off, most);
         let from = self.at.len() as u32;
         for j in &on {
@@ -639,7 +653,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         for (g, m) in grooms.iter().zip(&made) {
             let spot = |k: usize| &spots[first + k];
             let coarse = (1. / share.max(0.02)).sqrt() as f32;
-            let off = 0.09 * g.cm * coarse * if g.style.is_scalp() || g.varied { 1. } else { 0.35 };
+            // Brows and lashes with fewer triangles than they usually have are of fewer strips, and each of those is plainer too.
+            let plain = if matches!(g.kind.as_str(), "brows" | "lashes") { g.tris.map_or(1., |t| (budget(g) as f32 / t.max(1) as f32).max(1.)) } else { 1. };
+            let off = 0.09 * g.cm * coarse * plain * if g.style.is_scalp() || g.varied { 1. } else { 0.35 };
             if let Some(locks) = m.lods.get(lod) {
                 let tiles = m.rope_first.max(if m.ropes.is_empty() { m.sheets.len() - m.cap.is_some() as usize } else { 0 });
                 let streaks = locks.iter().any(|l| l.streak) && locks.iter().any(|l| !l.streak) && tiles >= 8;
@@ -650,7 +666,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                 for (i, l) in locks.iter().enumerate() {
                     let (from, many) = if !streaks { (0, tiles) } else if l.streak { (tiles * 3 / 4, tiles / 4) } else { (0, tiles * 3 / 4) };
                     let i32s = if !g.tones.is_empty() { like(l.tone, &m.tones, luck(g.seed, i as u32, 91)) } else { (rank[i] as f32 / locks.len() as f32 * many as f32 + 1.6 * (luck(g.seed, i as u32, 91) - 0.5)).clamp(0., many as f32 - 1.) as usize };
-                    piece.strip(g, l, spot(from + i32s), luck(g.seed, i as u32, 92) < 0.5, off, if g.varied && g.kind == "fur" { 4 } else if lod == 0 { 12 + (14. * g.turns()) as usize } else { 8 + (8. * g.turns()) as usize });
+                    piece.strip(g, l, spot(from + i32s), luck(g.seed, i as u32, 92) < 0.5, off, if g.varied && g.kind == "fur" { 4 } else if plain > 1. { ((12. / plain) as usize).max(3) } else if lod == 0 { 12 + (14. * g.turns()) as usize } else { 8 + (8. * g.turns()) as usize });
                 }
             }
             for ropes in &m.ropes {

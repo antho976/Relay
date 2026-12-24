@@ -34,7 +34,8 @@ impl Usually {
         let (mut tris, mut of) = (Vec::new(), Vec::new());
         for t in f.mesh.tris().filter(|t| t.iter().all(|v| l[2][*v as usize] > -19.)) {
             tris.push(t.map(|v| f.mesh.positions[v as usize]));
-            of.push(t.map(|v| std::array::from_fn(|k| l[k][v as usize])));
+            // Of a coarse face a side may go over the middle: left is told from right, as the marks do not.
+            of.push(t.map(|v| std::array::from_fn(|k| if k == 0 { l[0][v as usize].abs().copysign(f.mesh.positions[v as usize][0]) } else { l[k][v as usize] })));
         }
         (!tris.is_empty()).then(|| Usually { tree: Bvh::new(tris), of })
     }
@@ -47,7 +48,7 @@ impl Usually {
         let (v, w) = (dot(cross(sub(q, a), sub(c, a)), n) / all, dot(cross(sub(b, a), sub(q, a)), n) / all);
         let m = &self.of[t as usize];
         let x: [f32; 6] = std::array::from_fn(|k| m[0][k] * (1. - v - w) + m[1][k] * v + m[2][k] * w);
-        Some(Usual { at: [x[0], x[1], x[2]], lip: x[3], lid: x[4], ear: x[5] })
+        Some(Usual { at: [x[0].abs(), x[1], x[2]], lip: x[3], lid: x[4], ear: x[5] })
     }
 
     /// Where the lashes stand on one lid of the eye at `eye`, from its inner corner to the outer: the front of its rim.

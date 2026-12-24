@@ -125,7 +125,9 @@ fn a_face_is_painted_where_its_parts_are() {
     let cheek = mean(&|q| (q[0].abs() - 4.5).abs() < 1.2 && (q[2] + 4.5).abs() < 1.2 && q[1] < -5.);
     let brow = mean(&|q| (q[0].abs() - 3.).abs() < 0.9 && (q[2] - 1.95).abs() < 0.16 && q[1] < -7.);
     assert!(lip[0] - lip[1] > cheek[0] - cheek[1] + 0.1, "lips {lip:?}, cheek {cheek:?}");
-    assert!(brow[0] < cheek[0] * 0.75, "brow {brow:?}, cheek {cheek:?}");
+    // The skin is shaded under a brow, and its hairs are strands of their own, rooted there.
+    assert!(brow[0] < cheek[0] * 0.97, "brow {brow:?}, cheek {cheek:?}");
+    assert!(f.grooms.iter().any(|g| g.kind == "brows" && g.roots.len() > 100), "it has brows");
 }
 
 /// The same recipe is the same head, to the last bit.
@@ -178,4 +180,26 @@ fn a_face_by_words_and_by_number() {
     let said = wrong("face='gaunnt'");
     assert!(said.contains("did you mean \"gaunt\"") && said.contains("t.star:2"), "{said}");
     assert!(wrong("face=3").contains("a few words"));
+}
+
+/// A lash stands on its own lid, as a hair and in the strips of a game, in a large figure and in a small one.
+#[test]
+fn lashes_stay_at_their_own_eye() {
+    for (kind, tris) in [("human", 40000), ("human", 6000), ("dwarf", 12000), ("child", 9000)] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris={tris}, masc=1)\nf.done()\n"));
+        let g = f.grooms.iter().find(|g| g.kind == "lashes").expect("it has lashes");
+        let s = g.strands(&g.posed(None, g.points()), 1);
+        assert!(s.which.len() > 300, "{kind} {tris}: {}", s.which.len());
+        let out = s.at.chunks_exact(s.n).map(|p| p.iter().map(|q| len(sub(*q, p[0]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
+        assert!(out < 1.6, "{kind} {tris}: a lash goes {out} cm from where it grows");
+        assert!(s.at.chunks_exact(s.n).all(|p| p.iter().all(|q| (q[0] > 0.) == (p[0][0] > 0.))), "{kind} {tris}: a lash goes over to the other eye");
+        // Its strips and those of its brows.
+        let hair = f.mats.iter().position(|m| m.starts_with("M_") && m.ends_with("_Hair")).expect("strips") as u32;
+        let of = f.mesh.u32s("mat").unwrap();
+        let strips: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| of[*t] == hair).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
+        assert!(strips.len() > 100, "{kind} {tris}: {}", strips.len());
+        let long = strips.iter().map(|t| (0..3).map(|k| len(sub(t[k], t[(k + 1) % 3]))).fold(0f32, f32::max) / g.cm).fold(0f32, f32::max);
+        assert!(long < 2., "{kind} {tris}: a strip of brow or lash is {long} cm long");
+        assert!(strips.iter().all(|t| t.iter().all(|p| p[0] > 0.) || t.iter().all(|p| p[0] < 0.)), "{kind} {tris}: a strip goes over the nose");
+    }
 }

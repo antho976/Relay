@@ -146,16 +146,16 @@ pub const OTHER: [&str; 8] = ["brows", "lashes", "beard", "moustache", "goatee",
 /// The usual of a kind.
 pub fn of(kind: &str) -> Option<Style> {
     let long = Style {
-        comb: Comb::Part, long: 46., fade: 1., cut: 99., high: 1.25, stiff: 2.2, lift: 0.35, cling: 0.25, wave: [0.35, 13.], curl: [0., 3.], clump: [0.45, 0.6], from: 0.15, spike: 0.25, wisps: 0.05,
-        loose: 0.5, untidy: 0.5, frizz: 0.10, fly: 0.03, stray: 1.2, under: 0., layers: 0.35, part: 0.8, back: 0.5, fringe: 0., stand: 0., knot: 0., tied: 1., rope: 0., plait: 0., curls: 0., band: 0.4, strands: 90_000, wide: 45., locks: [420, 9], points: 32, apart: 0.75,
+        comb: Comb::Part, long: 46., fade: 1., cut: 99., high: 1.25, stiff: 2.2, lift: 0.35, cling: 0.25, wave: [0.5, 12.], curl: [0., 3.], clump: [0.55, 0.6], from: 0.15, spike: 0.25, wisps: 0.05,
+        loose: 0.7, untidy: 0.7, frizz: 0.10, fly: 0.045, stray: 1.2, under: 0., layers: 0.35, part: 0.8, back: 0.5, fringe: 0., stand: 0., knot: 0., tied: 1., rope: 0., plait: 0., curls: 0., band: 0.4, strands: 90_000, wide: 45., locks: [300, 14], points: 32, apart: 0.75,
     };
     let bob = Style { wisps: 0., long: 30., cut: -9.0, high: 1.55, wave: [0., 9.], clump: [0.22, 0.4], from: 0.3, loose: 0.12, untidy: 0.2, frizz: 0.035, fly: 0.015, stray: 0.6, under: 0.8, layers: 0.05, back: 0.3, part: 1.4, points: 28, ..long };
-    let short = Style { comb: Comb::Crown, frizz: 0.06, fly: 0.02, stray: 0.7, spike: 0.7, wisps: 0., long: 5.5, fade: 0.5, high: 1.0, stiff: 3.5, lift: 0.45, cling: 0.15, wave: [0.12, 5.], clump: [0.55, 0.5], from: 0.1, loose: 0.35, layers: 0.4, strands: 70_000, locks: [600, 6], points: 14, apart: 0.8, ..long };
+    let short = Style { comb: Comb::Crown, frizz: 0.06, fly: 0.05, stray: 0.7, spike: 0.5, wisps: 0., long: 5.5, fade: 0.5, high: 1.0, stiff: 3.5, lift: 0.45, cling: 0.15, wave: [0.12, 5.], clump: [0.35, 0.6], from: 0.1, loose: 0.35, layers: 0.4, strands: 85_000, locks: [700, 9], points: 14, apart: 0.8, ..long };
     let tail = Style { comb: Comb::Knot(Knot::Tail), wisps: 0.03, long: 40., high: 0.55, stiff: 1.2, lift: 0.1, cling: 0.6, wave: [0.25, 14.], clump: [0.35, 0.5], from: 0.4, loose: 0.35, layers: 0.25, fly: 0.02, stray: 0.7, points: 40, ..long };
     let fur = Style { comb: Comb::Down, spike: 0.6, wisps: 0., long: 2.2, fade: 1., high: 1., stiff: 1.6, lift: 0.4, cling: 0.1, wave: [0.05, 2.5], clump: [0.5, 0.6], from: 0.15, loose: 0.12, frizz: 0.03, fly: 0.05, stray: 0.25, layers: 0.45, strands: 0, wide: 40., locks: [0, 5], points: 8, apart: 0.9, part: 0., ..long };
     Some(match kind {
         "long" => long,
-        "wavy" => Style { wisps: 0.07, wave: [1.05, 9.5], clump: [0.6, 0.65], loose: 0.9, untidy: 0.75, frizz: 0.16, high: 1.6, fly: 0.05, ..long },
+        "wavy" => Style { wisps: 0.05, wave: [1.35, 9.5], clump: [0.8, 0.7], locks: [130, 30], loose: 1., untidy: 0.6, frizz: 0.08, high: 1.6, fly: 0.05, ..long },
         "shoulder" => Style { long: 31., layers: 0.25, high: 1.4, ..long },
         "ringlets" => Style { long: 33., layers: 0.22, high: 1.8, wisps: 0.07, curl: [1.15, 3.6], curls: 0.42, band: 0.3, wave: [0.15, 9.], clump: [0.9, 0.8], from: 0.22, loose: 1.6, untidy: 0.9, frizz: 0.05, fly: 0.04, stray: 1.3, locks: [60, 36], part: 1.6, back: 0.4, ..long },
         "bob" => bob,
@@ -166,7 +166,7 @@ pub fn of(kind: &str) -> Option<Style> {
         "tousled" => Style { long: 6.8, fade: 0.32, stand: 1., spike: 1., high: 1.3, lift: 0.55, stiff: 3.4, wave: [0.3, 6.], clump: [0.78, 0.6], from: 0.12, loose: 0.85, untidy: 1., layers: 0.45, frizz: 0.07, fly: 0.05, stray: 0.7, locks: [430, 8], points: 16, ..short },
         "swept" => Style { long: 11., fade: 0.45, part: 3.2, comb: Comb::Part, back: 0.75, stiff: 3.2, high: 1.9, lift: 0.55, layers: 0.3, points: 18, ..short },
         "slick" => Style { comb: Comb::Back, long: 15., fade: 0.6, high: 2.1, stand: 0.45, stiff: 2.2, lift: 0.55, cling: 0.3, wave: [0.16, 8.], clump: [0.68, 0.62], loose: 0.3, frizz: 0.03, fly: 0.015, stray: 0.5, points: 22, ..short },
-        "curly" => Style { spike: 0., long: 9., fade: 0.75, high: 3.4, lift: 0.7, stiff: 3.2, cling: 0., wave: [0., 5.], curl: [0.62, 2.7], clump: [0.75, 0.6], from: 0.05, loose: 0.8, untidy: 1., frizz: 0.12, fly: 0.05, stray: 0.8, strands: 60_000, locks: [520, 5], points: 16, ..short },
+        "curly" => Style { spike: 0., long: 9., fade: 0.75, high: 3.4, lift: 0.7, stiff: 3.2, cling: 0., wave: [0., 5.], curl: [0.66, 2.5], clump: [0.88, 0.78], band: 0.32, from: 0.05, loose: 0.8, untidy: 1., frizz: 0.07, fly: 0.07, stray: 0.8, strands: 70_000, locks: [340, 12], points: 16, ..short },
         "afro" => Style { spike: 0., long: 8., fade: 0.85, high: 7., lift: 1., stiff: 30., cling: 0., wave: [0., 5.], curl: [0.28, 0.95], clump: [0.45, 0.5], from: 0., loose: 0.5, untidy: 1., frizz: 0.22, fly: 0.05, stray: 0.5, layers: 0.2, strands: 90_000, locks: [2600, 3], points: 12, ..short },
         "mohawk" => Style { comb: Comb::Up, long: 11., fade: 1., high: 9., lift: 1., stiff: 40., cling: 0., wave: [0.05, 6.], clump: [0.7, 0.6], from: 0.2, loose: 0.3, strands: 26_000, locks: [90, 8], points: 14, apart: 0.5, ..short },
         "ponytail" => tail,

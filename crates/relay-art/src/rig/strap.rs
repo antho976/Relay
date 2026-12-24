@@ -28,6 +28,8 @@ struct Way {
     hang: [On; 2],
     /// Where along it the second begins.
     split: f32,
+    /// How much farther out than its ends it may go.
+    room: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -37,9 +39,14 @@ pub enum On { Own(usize), Other(usize, usize) }
 pub struct Straps { pub mesh: Mesh, pub other: Vec<(usize, usize)> }
 
 /// A line drawn tight over what is there, and the way out all along it.
-fn taut(tree: &Bvh, w: &Way) -> Option<(Vec<V3>, Vec<V3>)> {
+fn taut(tris: &[[V3; 3]], w: &Way) -> Option<(Vec<V3>, Vec<V3>)> {
     let n = unit(w.along);
     let flat = |p: V3| { let d = sub(p, w.mid); sub(d, mul(n, dot(d, n))) };
+    // Of this limb alone: a chest beside an arm, the other thigh, are none of what it goes round.
+    let far = (w.ends.iter().map(|e| len(flat(*e))).fold(0., f32::max) * w.room + 0.02).min(FAR);
+    let near: Vec<[V3; 3]> = tris.iter().filter(|t| t.iter().all(|p| dot(sub(*p, w.mid), n).abs() < w.wide * 1.5 + 0.02 && len(flat(*p)) < far)).copied().collect();
+    if near.is_empty() { return None }
+    let tree = Bvh::new(near);
     let e1 = unit(flat(w.ends[0]));
     let mut e2 = cross(n, e1);
     let turn = |p: V3, e2: V3| -> f32 { let d = flat(p); let a = dot(d, e2).atan2(dot(d, e1)); if a < 0. { a + std::f32::consts::TAU } else { a } };
@@ -52,7 +59,7 @@ fn taut(tree: &Bvh, w: &Way) -> Option<(Vec<V3>, Vec<V3>)> {
         let got: Vec<Option<f32>> = (0..=steps).map(|i| {
             let (s, o) = (whole * i as f32 / steps as f32).sin_cos();
             let d = add(mul(e1, o), mul(e2, s));
-            tree.ray(add(c, mul(d, FAR)), mul(d, -1.), FAR).map(|h| FAR - h.t)
+            tree.ray(add(c, mul(d, far)), mul(d, -1.), far).map(|h| far - h.t)
         }).collect();
         // Tight: no place of it is inside a line between two others.
         let at = |i: usize, r: f32| { let (s, o) = (whole * i as f32 / steps as f32).sin_cos(); [o * r, s * r] };
@@ -78,15 +85,18 @@ fn taut(tree: &Bvh, w: &Way) -> Option<(Vec<V3>, Vec<V3>)> {
             if x.abs() < 1e-6 { a[0].hypot(a[1]) } else { ((a[0] * e[1] - a[1] * e[0]) / x).clamp(0., FAR) }
         }).collect())
     };
-    let h = w.wide * 0.42;
-    let (a, m, b) = (row(-h)?, row(0.)?, row(h)?);
+    let h = w.wide * 0.46;
+    let rows = [-1f32, -0.5, 0., 0.5, 1.].map(|k| (h * k, row(h * k)));
+    let [a, b] = [0usize, 4].map(|k| rows[k].1.clone());
+    let (a, b) = (a?, b?);
     let at = |i: usize, r: f32, off: f32| { let (s, o) = (whole * i as f32 / steps as f32).sin_cos(); add(add(w.mid, mul(n, off)), mul(add(mul(e1, o), mul(e2, s)), r)) };
     let ease = |v: Vec<f32>| -> Vec<f32> { let mut v = v; for _ in 0..3 { let was = v.clone(); for i in 1..v.len() - 1 { v[i] = was[i].max((was[i - 1] + 2. * was[i] + was[i + 1]) / 4.) } } v };
-    let mid = ease((0..=steps).map(|i| m[i].max((a[i] + b[i]) / 2.)).collect());
+    // It lies tilted as the ground under its two edges is, and over all there is between them.
+    let mid = ease((0..=steps).map(|i| { let tilt = (b[i] - a[i]) / (2. * h); rows.iter().filter_map(|(o, r)| Some(r.as_ref()?[i] - tilt * o)).fold(0., f32::max) }).collect());
     let line: Vec<V3> = (0..=steps).map(|i| at(i, mid[i], 0.)).collect();
     let up = (0..=steps).map(|i| {
         let along = sub(line[(i + 1).min(steps)], line[i.saturating_sub(1)]);
-        let over = sub(at(i, b[i], h), at(i, a[i], -h));
+        let over = sub(at(i, mid[i] + (b[i] - a[i]) / 2., h), at(i, mid[i] - (b[i] - a[i]) / 2., -h));
         let u = unit(cross(along, over));
         if dot(u, sub(line[i], w.mid)) < 0. { mul(u, -1.) } else { u }
     }).collect();
@@ -107,7 +117,7 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], k: f32) -> Vec<W
     let round = |lame: usize, v: f32, w: f32| -> Way {
         let f = &made.frames[lame];
         let ([c, l, m, r], [a, ..], [b, ..]) = (row(f, v), row(f, v - 0.12), row(f, v + 0.12));
-        Way { mid: c, along: sub(b, a), ends: [l, r], not: Some(m), wide: wide(w), buckle: Some(0.24), hang: [On::Own(lame); 2], split: 1. }
+        Way { mid: c, along: sub(b, a), ends: [l, r], not: Some(m), wide: wide(w), buckle: Some(0.24), hang: [On::Own(lame); 2], split: 1., room: 1.35 }
     };
     let base = p.name.strip_suffix("_l").or(p.name.strip_suffix("_r")).unwrap_or(&p.name);
     let last = made.frames.len() - 1;
@@ -118,17 +128,16 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], k: f32) -> Vec<W
             let mut out = Vec::new();
             for s in [1usize, 3] {
                 // At its side, under the arm: the left edge of the one is at the right of the other.
-                for v in [0.70f32] {
-                    let (a, b) = (row(front, v), row(back, v));
-                    let (e, q) = (a[s], b[4 - s]);
-                    let on = |x: V3, m: V3, t: f32| lerp(x, m, t);
-                    out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: 1. });
-                }
-                // Over its shoulder.
+                let (a, b) = (row(front, 0.70), row(back, 0.70));
+                let (e, q) = (a[s], b[4 - s]);
+                let on = |x: V3, m: V3, t: f32| lerp(x, m, t);
+                out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: 1., room: 1.35 });
+                // Over its shoulder; a gorget lies over them there.
+                if of("gorget").is_some() { continue }
                 let (a, b) = (row(front, 0.07), row(back, 0.05));
                 let (e, q) = (lerp(a[2], a[s], 0.86), lerp(b[2], b[4 - s], 0.86));
                 let mid = add(mul(add(e, q), 0.5), [0., 0., -0.05 * k]);
-                out.push(Way { mid, along: cross(sub(e, mid), sub(q, mid)), ends: [e, q], not: None, wide: wide(0.026), buckle: Some(0.3), hang: [On::Own(0); 2], split: 1. });
+                out.push(Way { mid, along: cross(sub(e, mid), sub(q, mid)), ends: [e, q], not: None, wide: wide(0.026), buckle: Some(0.3), hang: [On::Own(0); 2], split: 1., room: 2.2 });
             }
             out
         }
@@ -147,7 +156,7 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], k: f32) -> Vec<W
                 let out = { let d = sub(at, c); unit([d[0], d[1], 0.]) };
                 let mid = sub(at, mul(out, 0.22));
                 let up = |h: f32| add(at, [0., 0., h * k]);
-                Way { mid, along: cross(out, [0., 0., 1.]), ends: [up(0.066), up(-0.034)], not: None, wide: wide(0.019), buckle: Some(0.42), hang: [On::Other(on, f.frames.len() - 1), On::Own(0)], split: 0.68 }
+                Way { mid, along: cross(out, [0., 0., 1.]), ends: [up(0.036), up(-0.032)], not: None, wide: wide(0.019), buckle: Some(0.42), hang: [On::Other(on, f.frames.len() - 1), On::Own(0)], split: 0.55, room: 1.35 }
             }).collect()
         }
         _ if p.lames <= 1 => { let n = p.straps.as_ref().map_or(0, |s| s.many) as usize; (0..n).map(|i| round(0, (i as f32 + 0.6) / (n as f32 + 0.2), 0.02)).collect() }
@@ -162,13 +171,12 @@ pub fn make(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], under: Vec<[
     let mut tris = under;
     tris.extend(made.outer.iter());
     // What it is buckled to, and what it lies on.
-    for (n, m) in plates { if p.above.iter().any(|a| a == n) || p.name == "backplate" && matches!(*n, "breastplate" | "gorget") || p.name.starts_with("tasset") && n.starts_with("fauld") { tris.extend(m.outer.iter()) } }
-    let tree = Bvh::new(tris);
+    for (n, m) in plates { if p.above.iter().any(|a| a == n) || p.name == "backplate" && *n == "breastplate" || p.name.starts_with("tasset") && n.starts_with("fauld") { tris.extend(m.outer.iter()) } }
     let own = made.frames.len();
     let mut other: Vec<(usize, usize)> = Vec::new();
     let mut mesh = Mesh::default();
     for w in &ways {
-        let Some((line, up)) = taut(&tree, w) else { continue };
+        let Some((line, up)) = taut(&tris, w) else { continue };
         let (mut hide, mut metal, mut thread) = (Skin::default(), Skin::default(), Skin::default());
         join::strap(&join::Strap { line: &line, up: &up, wide: w.wide, thick: (0.0024 * k).min(w.wide * 0.14), buckle: w.buckle, rivets: true, sewn: false }, &mut hide, &mut metal, &mut thread);
         let mut number = |on: On| -> f32 { match on { On::Own(l) => l as f32 + 1., On::Other(a, l) => { let i = other.iter().position(|o| *o == (a, l)).unwrap_or_else(|| { other.push((a, l)); other.len() - 1 }); (own + i) as f32 + 1. } } };
