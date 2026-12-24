@@ -80,7 +80,7 @@ fn get_design(conn: &Connection, id: Id) -> Result<Design, BusError> {
 
 /// A project's `most` newest designs, those tied to `session` first.
 fn newest(conn: &Connection, project_id: Id, session: &str, most: usize) -> Result<Vec<Design>, BusError> {
-    conn.prepare_cached(design_select!("WHERE project_id = ?1 AND deleted_at IS NULL ORDER BY (session IS ?2) DESC, updated_at DESC, id DESC LIMIT ?3")).bus()?
+    conn.prepare_cached(design_select!("WHERE project_id = ?1 AND deleted_at IS NULL ORDER BY (session IS ?2) DESC, updated_at DESC, id DESC LIMIT ?3+0")).bus()?
         .query_map(params![project_id, session, most as i64], design_row).bus()?
         .collect::<rusqlite::Result<_>>().bus()
 }
