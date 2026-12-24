@@ -5,6 +5,12 @@
 //! pose a frame: every op on one is then a plain loop, and what a file keyed in its own way comes
 //! out the same whoever wrote it.
 
+/// What stands after the `^` of a place such as `hand_r^0,0,.15`: how far off, in the world's axes.
+pub fn upright(off: &str) -> Option<relay_mesh::math::V3> {
+    let v: Vec<f32> = off.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+    v.try_into().ok()
+}
+
 pub mod advice;
 pub mod act;
 pub mod calls;
@@ -44,7 +50,9 @@ pub mod math;
 pub mod moved;
 pub mod panel;
 pub mod plate;
+pub mod palm;
 pub mod parts;
+pub mod pieces;
 pub mod set;
 pub mod settle;
 pub mod stage;
@@ -356,6 +364,11 @@ impl Figure {
     pub fn moves(&self, pose: &[Trs]) -> Vec<Xf> {
         let rest = globals(&self.joints, &self.rest());
         globals(&self.joints, pose).iter().zip(&rest).map(|(g, r)| g.xf().then_after(&math::invert(&r.xf()))).collect()
+    }
+
+    /// Where one point of the skin is in a pose: where an eye or a camera finds it then.
+    pub fn there(&self, pose: &[Trs], v: usize) -> V3 {
+        blend(&self.moves(pose), &self.skin[v]).point(self.mesh.positions[v])
     }
 
     /// Where the skin's points are in a pose, with the morphs at `amounts`.

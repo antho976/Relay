@@ -986,6 +986,9 @@ pub struct Finish {
     pub ao: f64,
     pub sharp: f64,
     pub lods: Vec<f64>,
+    /// The most triangles it may have, all it wears with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1037,7 +1040,7 @@ pub enum Act {
     Key { bone: String, keys: Vec<KeyAt>, add: bool },
     Face { name: String, keys: Vec<(f64, f64)> },
     /// `body`: the rest of the body helps where the limb alone is too short.
-    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32, body: bool },
+    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, held: Option<crate::rig::palm::Held>, chain: u32, body: bool },
     Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
     /// No bones: every stand found.
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },

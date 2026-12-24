@@ -24,7 +24,7 @@ pub struct Tear {
     pub cm2: f32,
     pub time: f32,
     pub bone: String,
-    /// Where on the body at rest.
+    /// Where it is then, for a camera.
     pub at: V3,
 }
 
@@ -70,7 +70,7 @@ pub fn tears(f: &Figure, c: &Clip) -> Vec<Tear> {
         let (_, mm, v) = seen.iter().map(|(_, w)| w[g]).max_by(|a, b| a.1.total_cmp(&b.1))?;
         let t = cloth.iter().find(|(t, _)| worn[*t] as usize / 2 == g)?.0;
         let name = part.and_then(|p| f.parts.get(p[t] as usize)).filter(|n| !n.is_empty()).or(mats.and_then(|m| f.mats.get(m[t] as usize))).cloned().unwrap_or_default();
-        Some(Tear { garment: name, mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v as usize][0].0 as usize].name.clone(), at: rest[v as usize].map(|x| (x * 100.).round() / 100.) })
+        Some(Tear { garment: name, mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v as usize][0].0 as usize].name.clone(), at: f.there(&c.frames[i], v as usize).map(|x| (x * 100.).round() / 100.) })
     }).collect();
     out.sort_by(|a, b| b.cm2.total_cmp(&a.cm2));
     out

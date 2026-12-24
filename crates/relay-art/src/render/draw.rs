@@ -715,7 +715,17 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
-    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ask.floor_z.unwrap_or(lo[2]), r * 0.02) };
+    // The floor is under all of it, unless one goes into the ground where the others stand on it: a tree by its roots, a post.
+    let mut sunk = None;
+    let ground = ask.floor_z.unwrap_or_else(|| {
+        if matches!(ask.floor, Floor::None) || given.len() < 2 || lo[2] > -0.02 { return lo[2] }
+        let low = |i: usize| { let (g, clip) = (&given[i], &clips[i]); let (m, xf) = (g.mesh(*clip, &cells[0]), g.place(&cells[0])); m.corner_verts.iter().map(|v| xf.point(m.positions[*v as usize])[2]).fold(f32::MAX, f32::min) };
+        let lows: Vec<f32> = (0..given.len()).map(|i| if given[i].many.is_empty() && !given[i].beside { low(i) } else { f32::NAN }).collect();
+        if !lows.iter().any(|z| z.abs() < 0.01) { return lo[2] }
+        sunk = (0..given.len()).filter(|i| lows[*i] < -0.02).min_by(|a, b| lows[*a].total_cmp(&lows[*b])).map(|i| (given[i].figure.name.clone(), lows[i]));
+        if sunk.is_some() { 0. } else { lo[2] }
+    });
+    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ground, r * 0.02) };
     // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
     let near: Vec<bool> = given.iter().zip(&clips).map(|(g, clip)| g.combed.is_some() && (ask.exact || cells.iter().any(|c| g.shows_hair(*clip, c, &goes.as_ref().map_or_else(|| eye.clone(), |g| eye.gone(g, c.time)), ask.size[0])))).collect();
     let combed: Vec<Given> = if near.contains(&true) { given.iter().zip(&near).map(|(g, near)| match &g.combed { Some(f) if *near => Given { figure: f.clone(), combed: None, ..g.clone() }, _ => g.clone() }).collect() } else { Vec::new() };
@@ -732,6 +742,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     // A quick look has its air found coarsely.
     let fine = if ask.draft { 0.45 } else { 1. };
     let (mut notes, mut blur): (Vec<String>, f32) = (jumps, 0.);
+    if let Some((name, z)) = sunk { notes.push(format!("the floor is at z 0, where the others stand; {name} goes {:.2} m under it. floor={{\"z\": {:.2}}} lies under all of it", -z, (z * 100.).floor() / 100.)) }
     // Of each smoke, what it is like in each picture; and of what blows up, whose cloud is one.
     let under = if around.things { [(around.lo[0] + around.hi[0]) / 2., (around.lo[1] + around.hi[1]) / 2., around.lo[2]] } else { [0.; 3] };
     let smokes: Vec<mood::SmokeAsk> = ask.mood.smoke.iter().cloned().chain(fx.iter().filter(|a| a.kind == Kind::Explosion && a.smoke > 0.).map(|a| crate::fx::blast::cloud(a, under))).collect();
@@ -746,7 +757,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     lights.extend(ask.lights.iter().map(|l| l.light(mid)));
     lights.extend(ask.mood.rays.iter().map(|x| x.light(mid, r, eye.back)));
     let world = world.map_or(set, Arc::new);
-    let ground = ask.floor_z.unwrap_or(lo[2]);
     let catch = matches!(ask.floor, Floor::Shadow(_)).then_some(Catch { z: ground - r * 1e-4, color: 0.3 });
     let paper = match (&ask.floor, floor) {
         // One that is gone round has no back to curve up at.
@@ -1180,7 +1190,7 @@ impl Said {
         } else {
             // What is looked at closely is not all of the subject; and under a sky the ground goes on past the picture on
             // every side: that is a view, not a thing cut off.
-            let view = ask.camera.on.is_some() || cut.len() == 4 || ask.sky.is_some() && cut.len() > 2;
+            let view = ask.camera.on.is_some() || cut.len() > 2 || self.cut[0] && self.cut[2] || self.cut[1] && self.cut[3];
             if !cut.is_empty() && !view && !(self.alone && part(self.blown) > 25.) {
                 find.push(format!("the subject is cut by the {} of the picture: a smaller camera fill, or leave out from, to and across", cut.join(" and ")));
             } else if coverage < 4. && !self.effect {

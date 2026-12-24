@@ -162,7 +162,8 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()), slow: Mutex::new(Vec::new()) }
+        let disk = cache.disk.clone();
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), laid: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -561,6 +562,7 @@ impl Engine {
             std::iter::once(&mut figure).chain(&mut lods).for_each(|f| swayed.onto(f));
             hair.insert(0, key);
         }
+        let mut strips: Option<Arc<Vec<crate::groom::cards::Cards>>> = None;
         if !figure.grooms.is_empty() {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
@@ -573,8 +575,18 @@ impl Engine {
                 keep(&self.cards, key, c.clone(), BODIES_KEPT);
                 c
             });
-            cards.iter().for_each(|c| c.onto(&mut figure, &mut lods));
+            strips = Some(cards);
         }
+        // No more triangles than were asked for, its hair's strips counted: last of all, as its pictures are baked from all of
+        // it and what swings and folds was worked out on all of it.
+        let hairs = strips.iter().flat_map(|c| c.iter()).filter_map(|c| c.lods.first()).map(|p| p.tris.len()).sum::<usize>();
+        if let Some(most) = r.done.as_ref().and_then(|d| d.tris).map(|n| (n as usize).saturating_sub(hairs).max(100)).filter(|n| figure.mesh.faces() > *n) {
+            let _now = crate::now::doing(&r.span.file, format!("{}: thinned to {} triangles", r.name, most + hairs));
+            let fewer = |f: &Figure, n: usize| f.fewer(n.max(4)).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None });
+            figure = fewer(&figure, most)?;
+            for (l, s) in lods.iter_mut().zip(r.done.iter().flat_map(|d| &d.lods)) { *l = fewer(l, (most as f64 * s) as usize)? }
+        }
+        if let Some(c) = strips { c.iter().for_each(|c| c.onto(&mut figure, &mut lods)) }
         let mut worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
         // Cloth with a lining shows that from inside, and its one side from outside.
         worn.iter_mut().filter(|s| s.two_sided == Some(true) && crate::rig::lining::lined(&figure, &s.name)).for_each(|s| s.two_sided = Some(false));

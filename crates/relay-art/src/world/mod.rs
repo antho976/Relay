@@ -9,7 +9,7 @@
 pub const GENERATORS: &str = r##"One call each, seeded: the same seed is the same thing, the next seed its brother. All stand on z = 0. A thing of several
 materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}) adds every part under its material's name; kit.solid("Wood") is one part.
 
-world.rock(size, kind="crag", seed, rough=.5)   boulder crag layered slab pebble cliff; size its longest side or (x, y, z). Paint it:
+world.rock(size, kind="crag", seed, rough=.5)   boulder crag layered slab pebble cliff; size its longest side or (x, y, z). a.add(it, "Rock"), then
   a.texture({"Rock": tex.like("limestone", moss=.3)}) bakes the fine stone into its 6,000 triangles
 world.rock(200, "tower")   as large as a hill, a number its height: tower pillar (karst) spire wall butte arch columns (basalt) splinters plateau
   mount (buttresses and gullies in steps, ledges for trees: what a castle stands on)

@@ -28,7 +28,7 @@ pub mod pool;
 pub mod relief;
 pub mod sample;
 mod shaped;
-mod stand;
+pub(crate) mod stand;
 pub mod scene;
 pub mod shoot;
 pub mod surface;

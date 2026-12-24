@@ -1,5 +1,5 @@
 //! What took long to make, kept on disk for the next time this program starts: rock, trees and castles as they grew,
-//! and the pictures of covers, and assets as they were finished. A file is known by the same key as in memory and by the build of this program that made
+//! the pictures of covers, assets as they were finished, and how cloth and hair swung. A file is known by the same key as in memory and by the build of this program that made
 //! it, so a changed engine never reads what an earlier one left. One that is cut short or changed is not read.
 
 use crate::cache::{hex, Key};
@@ -174,6 +174,20 @@ pub fn put_built(dir: &Path, b: &Built) {
     let v: Vec<V3> = [r.bbox_min, r.bbox_max].into_iter().chain(r.first_leak).collect();
     o.f(v.len(), v.iter().flatten());
     write(&at(dir, "whole", &b.key), o.0)
+}
+
+/// Lists of numbers to the last bit, of what a call worked out for long.
+pub fn words(dir: &Path, kind: &str, key: &Key) -> Option<Vec<Vec<u32>>> {
+    let b = read(&at(dir, kind, key))?;
+    let mut i = In(&b);
+    (0..i.n()?).map(|_| i.u()).collect()
+}
+
+pub fn put_words(dir: &Path, kind: &str, key: &Key, all: &[Vec<u32>]) {
+    let mut o = Out(Vec::with_capacity(all.iter().map(|x| x.len() * 4 + 4).sum::<usize>() + 36));
+    o.n(all.len());
+    all.iter().for_each(|x| o.u(x));
+    write(&at(dir, kind, key), o.0)
 }
 
 const KINDS: [Kind; 7] = [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Height, Kind::Edge, Kind::Grain];

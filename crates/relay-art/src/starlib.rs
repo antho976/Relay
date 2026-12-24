@@ -759,7 +759,14 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             parts.iter_mut().for_each(|p| crate::sculpt::shared(&mut p.shape, fine));
         }
         if d.tris.is_some() && fine == 0 {
-            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: "use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))".into() });
+            let grown = !parts.is_empty() && parts.iter().all(|p| crate::world::grown(&p.shape).is_some());
+            let tree = parts.iter().any(|p| crate::world::leafy(&p.shape).is_some());
+            let fix = match (grown, tree) {
+                (true, true) => "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away",
+                (true, false) => "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part",
+                _ => "use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))",
+            };
+            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: fix.into() });
         }
         r.assets[h.index].done = Some(d);
         Ok(this)
@@ -952,7 +959,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
             };
             map.insert(k.clone(), json);
         }
-        crate::render::ask::Ask::read(&serde_json::Value::Object(map.clone())).map_err(|e| anyhow::anyhow!("{e}"))?;
+        crate::render::ask::Ask::read(&serde_json::Value::Object(crate::render::stand::as_if(&map))).map_err(|e| anyhow::anyhow!("{e}"))?;
         let s = store(eval)?;
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();

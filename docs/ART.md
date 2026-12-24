@@ -73,7 +73,11 @@ What keeps a call safe to make:
 - **Options.** One that was given and that the call never looked at is an error at its place in the recipe, with what to write instead
   (`unread.rs`: `starlib::Bound` marks what is read, the next statement stops on what was not); so is a key of a call that nothing
   reads (`asked.rs`, by what the tool's own schema lists). What Python has and Starlark has not (`**`, `while`, `raise=` as a name) is
-  answered with what to write (`words.rs`).
+  answered with what to write (`words.rs`). A kind or a cloth asked of `tex.like` by its own name ("oak", "linen") is answered with the call that
+  paints it.
+- **Places.** `"hand_r+x,y,z"` is off a bone in the bone's own axes, `"hand_r^x,y,z"` in the world's, which is what a halo over a head or a
+  seat behind a hip wants. `f.bone(at=)` counts from the origin, `f.socket(at=)` from its bone. A camera may stand on the ground:
+  `{"from": (x, y), "to": (x, y), "up": 1.7}`, in a call and in a recipe's `render()`.
 - **Early.** What the recipe's text can tell is said before anything is built: a name a picture asks for that is not there
   (`render/early.rs`), an open lathe that is cut, and, from the bare body alone, a clip shorter than its moves (`act::soon`). A thing
   worn that is larger both ways than its body, or a lattice that pulls further than what it pulls is long, is refused as metres mistaken.
@@ -551,6 +555,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   on its front each hand steps ahead to where the ribs will lie.
 - **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
   (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
+- **A hand's turn in words** (`rig/palm.rs`): `reach(.., palm="up", fingers="front")` turns the hand so that its palm looks and its fingers
+  point there in the model's axes, whichever hand it is and however the arm brought it; `fingers=` gives way where both cannot be. `rot=` with
+  either is refused: each says the whole turn.
 - **Another body's clip** (`use`) pairs bones by plain name (Unreal, Mixamo, Blender and plain ones;
   `map=` for the rest), tells left from right by where they are when a file names them the wrong way
   round, turns each bone as the other's turned, scales its way over the ground by leg length, and
@@ -614,12 +621,17 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   blended out of step (`step`). `art_rig` with `timing` says in a dozen lines when each part starts, peaks and stops. Each
   is one finding at most, with its time and how far. Arms that move as one piece are not said:
   `reach()` and `walk()` make them so. Models are told of a part that floats clear of the rest
-  (`floats`). Sides that mirror but for one place are not: the Home kit's own were all meant, and
+  (`floats`), a figure of what was put on it and touches neither it nor anything that does (`rig/pieces.rs`; plate stands off skin, so less than
+  1.5 % of its size is none). Sides that mirror but for one place are not: the Home kit's own were all meant, and
   the look cost a tree a model.
 - **In the game.** A walk made without `travel` stays on the spot: move the body at the `ground_speed`
   that `art_rig` gives, and turn it by the `turn_rate` (degrees a second to its left) of one that goes
   round a curve. With `travel=True` and `root_motion()` the root bone goes over the ground, and with
   `path=`, `turn=` or `root_motion(turn=True)` it turns with the body.
+
+- **Triangles.** A figure is held to the budget of its class in `art.toml` as an asset is, all it wears counted: over it is a warning
+  that names the three things that have most, as Nanite draws a skinned model of a million too. `f.done(tris=60000)` thins the whole of it
+  where that is missed least, after its pictures were baked from all of it; `lods=` are shares of what is left.
 
 Not built: a muscle that bulges as it bends.
 
@@ -1444,8 +1456,8 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
   spring-bone or cloth-bone solver takes these; the clips' own keys on those bones are then not played.
-- **Kept.** Each clip of each thing that swings is kept in the daemon by its own cloth, what is under it, the poses and the wind: an edit
-  elsewhere, or of another clip, does not work it out again. Parts put on the body out of its reach are no part of what is under it.
+- **Kept.** Each clip of each thing that swings is kept, in the daemon and, if it took long, on disk (`swings/`), by its own cloth, what is under it, the poses and
+  the wind: an edit elsewhere, or of another clip, does not work it out again, nor does the next call with `--local`. The bones fitted to it are kept with it. Parts put on the body out of its reach are no part of what is under it.
 - **Layers.** What swings lies on what swung before it as that swung, its outer side 1 cm out past
   its thickness: a coat over a skirt that both swing. Put the inner one on first.
 - Clips added in the engine do not have it. A clip that puts a leg out at the side of a tight skirt
@@ -1515,11 +1527,13 @@ furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pi
 - **shows**: a face that a garment or plate lies over at rest, well in from its edge, seen in the middle of that garment and as near as
   it: what lies deeper is seen past an edge, as through a slit. The lames of one plate count as one. A plate that slides out over
   another with its own edge in sight is no hole in it. A `poke` of the same two is then left out.
+- **crossed**: a swinging cloth's own inside, seen because its fold went through the next one: a warning, as it is seen for a moment, unless it is
+  large.
 - **loose**: a piece in sight with nothing within a centimetre, or what is named a strap or belt and ends in the air: an error with
   both ends, a warning with one.
 
-From 5 cm2 on it is an error, which a person sees at two metres; from 2 a warning. What is seen only from above counts 0.4, only from below
-0.08: nobody who stands looks up a skirt. Each says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
+From 5 cm2 on it is an error, which a person sees at two metres; from 3 a warning. What is seen only from above counts 0.4, only from below
+0.08: nobody who stands looks up a skirt. Each says where (the place in that pose, so a camera set on it finds it), at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
 kept with what else is measured of it. Not seen: two sheets that cross without either showing, and what is wrong at rest and stays the same size.
 
 ## Godot
