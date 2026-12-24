@@ -53,6 +53,7 @@ mod star_forge;
 mod star_hat;
 mod star_horned;
 mod star_suit;
+mod star_gun;
 mod star_beast;
 mod star_groom;
 mod star_human;
@@ -101,7 +102,7 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b); star_suit::suits(b) })
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
-        .with_namespace("forge", |b| { star_forge::forges(b); star_horned::horned(b) })
+        .with_namespace("forge", |b| { star_forge::forges(b); star_horned::horned(b); star_gun::guns(b) })
         .build()
 }
 
