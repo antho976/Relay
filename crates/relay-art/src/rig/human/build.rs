@@ -6,9 +6,10 @@ use relay_mesh::math::{sub, V3};
 use serde::Serialize;
 
 /// Every slider of a face: 0 is the kind's usual, -1 and 1 as far as it stays believable.
-pub const FACE: [&str; 27] = [
+pub const FACE: [&str; 29] = [
     "skull", "forehead", "brow", "eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "lids", "nose_long", "nose_wide", "nose_bridge", "nose_tip", "cheekbones", "cheeks", "mouth_wide", "lips", "mouth_out",
     "jaw_wide", "jaw_long", "chin", "ears", "ears_out", "ears_point", "eye_fold", "nose_bend", "uneven",
+    "face_wide", "profile",
 ];
 
 pub const KINDS: [&str; 7] = ["human", "child", "elf", "dwarf", "goblin", "giant", "toon"];
