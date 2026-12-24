@@ -104,7 +104,7 @@ fn a_suit_is_light_and_dark_where_it_is_said_and_the_same_on_both_sides() {
         let out = |t: usize| mid(t)[1] * if back { 1. } else { -1. };
         let t = (0..f.mesh.faces()).filter(|t| { let m = mid(*t); (m[0] - x * k).hypot(m[2] - z * k) < 0.02 }).max_by(|a, b| out(*a).total_cmp(&out(*b))).expect("it is there");
         let at: [f32; 2] = std::array::from_fn(|i| (0..3).map(|c| uv[t * 3 + c][i]).sum::<f32>() / 3.);
-        let i = (((1. - at[1]) * wide as f32) as usize).min(wide as usize - 1) * wide as usize + ((at[0] * wide as f32) as usize).min(wide as usize - 1);
+        let i = (((1. - at[1]) * wide as f32) as usize).min(wide - 1) * wide + ((at[0] * wide as f32) as usize).min(wide - 1);
         png[i][1]
     };
     for (what, x, z, back, light) in [("the breastbone", 0., 1.3, false, true), ("the belly", 0., 1.1, false, true), ("a thigh", 0.1, 0.75, false, false), ("a shin", 0.115, 0.3, false, true), ("behind a thigh", 0.1, 0.72, true, false), ("between the shoulders", 0., 1.36, true, true)] {

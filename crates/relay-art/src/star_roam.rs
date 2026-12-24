@@ -65,20 +65,21 @@ pub fn clip_roams(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// Up what no foot walks, once, from standing to standing. "ladder": `rungs`, `rung` metres apart, off at the top onto what it leans on; `way="down"`. "mantle": onto a ledge `high` metres up, with a jump if it needs one. In its pieces: "hang" (jump up and hang, `seconds` in all), "pull_up" (from hanging onto it), "drop" (from hanging to the floor). "vault": at a run over a wall `high` and `deep`, from a run's first frame to its first frame. In a loop, on the spot: "ladder", "hang", "shimmy" (`way="left"` or "right").
+    /// Up what no foot walks, once, from standing to standing. "ladder": `rungs`, `rung` metres apart, off at the top onto what it leans on; `way="down"`. "mantle": onto a ledge `high` metres up, with a jump if it needs one. In its pieces: "hang" (jump up and hang, `seconds` in all), "pull_up" (from hanging onto it), "drop" (from hanging to the floor). "vault": at a run over a wall `high` and `deep`, from a run's first frame to its first frame. In a loop, on the spot: "ladder", "hang", "shimmy" (`way="left"` or "right"), "rope" and "cliff" (`way="down"`; `seed`: other holds).
     fn climb<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("climb", &["what", "way", "high", "deep", "rungs", "rung", "speed", "seconds", "wide", "start", "stop", "travel"], 1, &args.items, &kwargs)?;
+        let b = bind("climb", &["what", "way", "high", "deep", "rungs", "rung", "speed", "seconds", "wide", "start", "stop", "travel", "seed"], 1, &args.items, &kwargs)?;
         let what = b.string("what", "")?;
-        word(&what, &["ladder", "mantle", "hang", "pull_up", "shimmy", "drop", "vault"], "climb()")?;
-        let how = match what.as_str() { "ladder" => How::Ladder, "mantle" => How::Mantle, "hang" => How::Hang, "pull_up" => How::PullUp, "shimmy" => How::Shimmy, "vault" => How::Vault, _ => How::Drop };
-        let own: &[&str] = match how { How::Ladder => &["way", "rungs", "rung", "speed"], How::Shimmy => &["way", "high", "speed", "wide"], How::Hang => &["high", "seconds", "wide"], How::Vault => &["high", "deep", "speed", "wide"], _ => &["high", "wide"] };
-        only(&b, "climb", &what, &["way", "high", "deep", "rungs", "rung", "speed", "seconds", "wide"], own)?;
+        word(&what, &["ladder", "mantle", "hang", "pull_up", "shimmy", "drop", "vault", "rope", "cliff"], "climb()")?;
+        let how = match what.as_str() { "ladder" => How::Ladder, "mantle" => How::Mantle, "hang" => How::Hang, "pull_up" => How::PullUp, "shimmy" => How::Shimmy, "vault" => How::Vault, "rope" => How::Rope, "cliff" => How::Cliff, _ => How::Drop };
+        let own: &[&str] = match how { How::Ladder => &["way", "rungs", "rung", "speed"], How::Shimmy => &["way", "high", "speed", "wide"], How::Rope => &["way", "speed"], How::Cliff => &["way", "speed", "seed"], How::Hang => &["high", "seconds", "wide"], How::Vault => &["high", "deep", "speed", "wide"], _ => &["high", "wide"] };
+        only(&b, "climb", &what, &["way", "high", "deep", "rungs", "rung", "speed", "seconds", "wide", "seed"], own)?;
         let mut r = told(&b, how)?;
         let metres = |n: &str| -> anyhow::Result<Option<f64>> { let v = b.get(n).map(|_| b.f64(n, 0.)).transpose()?; if v.is_some_and(|v| v <= 0.02) { anyhow::bail!("climb() `{n}` is metres above zero") } Ok(v) };
         (r.wide, r.deep) = (metres("wide")?, metres("deep")?);
         if how == How::Ladder { (r.count, r.high) = (b.uint("rungs", 10, 1)?.min(400), metres("rung")?) } else { r.high = metres("high")? }
+        if how == How::Cliff { r.count = b.uint("seed", 0, 0)?.min(9999) }
         if own.contains(&"way") {
-            let ways: [&str; 2] = if how == How::Ladder { ["up", "down"] } else { ["left", "right"] };
+            let ways: [&str; 2] = if matches!(how, How::Ladder | How::Rope | How::Cliff) { ["up", "down"] } else { ["left", "right"] };
             r.way = b.string("way", ways[0])?;
             word(&r.way, &ways, &format!("climb({what:?}) `way`"))?;
         }

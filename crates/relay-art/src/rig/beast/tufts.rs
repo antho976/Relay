@@ -67,14 +67,14 @@ fn blade(line: &[V3], over: &[V3], wide: f32, high: f32, ends: [f32; 3]) -> (Ski
             up.push(unit(add(o, mul(side, 0.22 * k))));
         }
     }
-    s.tris.extend([[0, 1, 4], [0, 4, 3], [1, 5, 4], [1, 2, 5], [2, 6, 5]]);
+    s.tris.extend([[0, 4, 1], [0, 3, 4], [1, 4, 5], [1, 5, 2], [2, 5, 6]]);
     for (i, e) in ends.iter().enumerate() {
         let (p, o, along) = at(*e);
         let side = unit(cross(o, along));
         let k = i as f32 - 1.;
         s.at.push(add(p, mul(side, wide * (0.80 - 0.25 * e) * k)));
         up.push(unit(add(o, mul(side, 0.22 * k))));
-        s.tris.push([3 + i as u32, 4 + i as u32, 7 + i as u32]);
+        s.tris.push([4 + i as u32, 3 + i as u32, 7 + i as u32]);
     }
     (s, up)
 }

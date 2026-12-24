@@ -116,6 +116,8 @@ pub(super) struct Hanging {
     was: [[u32; 2]; MOST + 1],
     /// How many columns the net of a wide view's air has.
     columns: u32,
+    /// Where that net begins and how many places it has, when it is to be evened out.
+    net: Option<(u32, u32)>,
 }
 
 /// Puts it there. What the shader does not know how to draw is an error in words.
@@ -186,7 +188,7 @@ pub(super) fn hang(card: &mut Card, job: &Job, s: &mut Setup) -> Result<Hanging,
             eye: room(h.eye, take(n)?), lamps, rest, pad: [0; 2],
         };
     }
-    let mut columns = 0;
+    let (mut columns, mut net) = (0, None);
     s.far = NONE;
     if let Some((plate, far)) = job.sky {
         let (n, px) = plate.parts();
@@ -196,7 +198,12 @@ pub(super) fn hang(card: &mut Card, job: &Job, s: &mut Setup) -> Result<Hanging,
         if let Some(far) = far {
             let (n, mut words, stir, spray, skies) = far.parts();
             columns = (n[0] * n[1]) as u32;
-            words[3] = take(n[0] * n[1] * (n[2] + 1) * 2)?;
+            let many = n[0] * n[1] * (n[2] + 1);
+            words[3] = take(many * 2)?;
+            if far.shafts() {
+                largest = largest.max(many);
+                net = Some((words[3], many as u32));
+            }
             words[15] = store.list(&device, &queue, bytemuck::cast_slice(stir))?.0;
             words[23] = if spray.is_empty() { NONE } else { store.own(&device, &queue, bytemuck::cast_slice(&spray))? };
             words[27] = store.own(&device, &queue, bytemuck::cast_slice(skies))?;
@@ -213,7 +220,7 @@ pub(super) fn hang(card: &mut Card, job: &Job, s: &mut Setup) -> Result<Hanging,
         s.flags |= on::HAZE;
     }
     let about = card.filled("air", bytemuck::bytes_of(&o));
-    Ok(Hanging { air: o, about, places, rounds: if job.air.is_empty() { 0 } else { job.air.rounds() }, was, columns })
+    Ok(Hanging { air: o, about, places, rounds: if job.air.is_empty() { 0 } else { job.air.rounds() }, was, columns, net })
 }
 
 impl Hanging {
@@ -237,7 +244,12 @@ impl Hanging {
 
     /// Goes down all columns of the net of a wide view's air.
     pub fn far(&self, run: &mut Run) -> Result<(), String> {
-        run.follow(Pipe::FarDown, self.columns, 1, [0; 3], None).map(|_| ())
+        run.follow(Pipe::FarDown, self.columns, 1, [0; 3], None)?;
+        let Some((first, many)) = self.net else { return Ok(()) };
+        // What luck there was in one column's looks goes: twice with those beside it both ways, all the air's and then the mist's.
+        let even = |from: u32, op: u32, to: u32| (Pipe::MistEven, [from, op | 255 << 4, to, many], many.div_ceil(64));
+        let all: Vec<_> = [first, first + many].into_iter().flat_map(|at| [even(at, 1, self.air.new), even(self.air.new, 2, at), even(at, 1, self.air.new), even(self.air.new, 2, at)]).collect();
+        run.steps(&all)
     }
 
     /// Finds the light in it ([`crate::render::scene::Scene::light_air`]), and what is to be said to the shader so that paths meet it from here on.

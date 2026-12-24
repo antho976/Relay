@@ -19,9 +19,11 @@ pub fn coats(seed: u32) -> Vec<Layer> {
     let small = n(Kind::Cells, 0.00062, 303).step(0.55, 0.12);
     // Small fields between fine furrows, as on the back of a hand.
     let field = n(Kind::Cracks, 0.0014, 304).step(0.0, 0.34) + n(Kind::Cracks, 0.0007, 305).step(0., 0.4) * 0.35;
+    // A nail has neither.
+    let bare = Field::Num(1.) - say(Is::Nail);
     let mut v = vec![
-        Layer { height: Some(pore.clone() * say(Is::Pore) * -2.1e-4 + small * say(Is::Pore) * -6e-5 + field * say(Is::Grain) * 6.5e-5 + n(Kind::Fbm, 0.0045, 306) * say(Is::Pore) * 1.3e-4 + say(Is::Tall)), ..Default::default() },
-        stain([0.80, 0.62, 0.55], pore * say(Is::Pore) * 0.55),
+        Layer { height: Some((pore.clone() * say(Is::Pore) * -2.1e-4 + small * say(Is::Pore) * -6e-5 + field * say(Is::Grain) * 6.5e-5 + n(Kind::Fbm, 0.0045, 306) * say(Is::Pore) * 1.3e-4) * bare.clone() + say(Is::Tall)), ..Default::default() },
+        stain([0.80, 0.62, 0.55], pore * say(Is::Pore) * bare * 0.55),
         stain([0.95, 0.60, 0.55], say(Is::Red) * 0.75),
         stain([0.50, 0.30, 0.26], say(Is::Dark) * 0.62),
         stain([0.66, 0.80, 0.92], say(Is::Blue) * 0.55),

@@ -1,9 +1,10 @@
 //! How a body stands ready: weight, feet, hands. All told of one whose right hand is the stronger.
 
+use super::super::manner::Manner;
 use super::doll::*;
 
-pub const STANCES: [&str; 11] = ["relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch"];
-pub const STYLES: [&str; 7] = ["", "sneak", "limp", "tired", "heavy", "proud", "scared"];
+pub const STANCES: [&str; 13] = ["relaxed", "attention", "sword", "two_handed", "shield", "fists", "aim", "hips", "crossed", "carry", "crouch", "bow", "shoulder"];
+pub use super::super::manner::STYLES;
 
 #[derive(Clone)]
 pub struct Stance {
@@ -122,6 +123,29 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
             feet = [[1.15, 0.03, 8.], [1.15, -0.03, 8.]];
             fingers = ["cup", "cup"];
         }
+        "shoulder" => {
+            // A sack or a body over its right shoulder: under it, leant from it, a hand holds it, the other arm is out for the balance.
+            s.hips = [0.028, 0.015, -0.035];
+            s.pelvis = [7., 0., 3.];
+            s.chest = [9., 3., 9.];
+            s.head = [2., 6., 6.];
+            s.shoulder = [[2., 2.], [15., 4.]];
+            s.arm = [[56., -52., 0.86, 14.], [12., -22., 0.52, 30.]];
+            s.wrist = [[8., 0., 30.], [18., 0., 60.]];
+            feet = [[1.25, 0.05, 12.], [1.25, -0.04, 12.]];
+            fingers = ["relaxed", "cup"];
+        }
+        "bow" => {
+            // Side on, the bow low before it, the eyes along it.
+            s.hips = [0., 0.01, -0.035];
+            s.pelvis = [2., -50., 0.];
+            s.chest = [4., -10., 0.];
+            s.head = [4., 54., 0.];
+            s.arm = [[4., -58., 0.90, 14.], [52., -62., 0.72, 22.]];
+            s.wrist = [[0., 0., 0.], [6., 0., 24.]];
+            s.aim(0, [0.42, -0.62, 0.66], [0.1, -0.66, -0.70]);
+            feet = [[0.7, 0.26, -28.], [0.9, -0.26, 68.]];
+        }
         "crouch" => {
             s.hips = [0., 0.10, -0.34];
             s.pelvis = [24., -16., 0.];
@@ -132,13 +156,16 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
         }
         _ => {
             // Its weight on one leg, that hip up, the shoulders tipped against it.
-            s.hips = [-0.060, 0.004, -0.022];
-            s.pelvis = [0., 5., 4.];
-            s.chest = [2., -6., -6.5];
-            s.head = [2., 1., 2.];
-            feet = [[1.55, 0.07, 16.], [1.12, -0.03, 8.]];
-            s.arm = [[22., -80., 0.955, 8.], [16., -79., 0.965, 6.]];
-            s.wrist = [[10., 0., 18.], [7., 0., 12.]];
+            // That leg is straight, the hips ahead over it.
+            s.hips = [-0.080, -0.014, 0.010];
+            s.pelvis = [-3., 8., 6.5];
+            s.chest = [1., -11., -11.];
+            s.head = [3., 3., 4.];
+            feet = [[1.60, 0.12, 24.], [1.02, -0.04, 9.]];
+            s.shoulder = [[0., 1.], [1.5, -1.]];
+            // The free leg stands out, so the hand by it does.
+            s.arm = [[d.beside[0] + 30., -79.5, 0.965, 9.], [26., -79., 0.952, 10.]];
+            s.wrist = [[11., 0., 20.], [8., 0., 10.]];
         }
     }
     if d.two.is_some() && s.aim[1][4] <= 0. {
@@ -151,12 +178,17 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
     let aims = [0, 1].map(|k| s.aim[k][4] > 0. && name != "hips");
     // What hangs at its sides is off its hips, however wide they are; a blade there hangs down and away from the leg.
     for k in 0..2 {
-        if s.aim[k][4] <= 0. && s.arm[k][1] < -70. && d.hands[k].long.is_some_and(|l| l[0] > 0.25 * d.size) {
-            s.arm[k][0] = s.arm[k][0].max(d.beside[k]) + 14.;
-            s.arm[k][1] = s.arm[k][1].max(-75.);
-            s.arm[k][2] = s.arm[k][2].min(0.93);
-            s.aim(k, [-0.34, -0.70, -0.63], [-0.16, 0.70, -0.70]);
-            s.aim[k][4] = 0.8;
+        if let Some([long, _]) = d.hands[k].long.filter(|l| l[0] > 0.12 * d.size && s.aim[k][4] <= 0. && s.arm[k][1] < -70.) {
+            // It pulls the arm straight and hangs from the fist, as steep as leaves its end off the floor.
+            s.arm[k][0] = s.arm[k][0].max(d.beside[k]) + 10.;
+            s.arm[k][1] = s.arm[k][1].max(-78.);
+            s.arm[k][2] = 0.955;
+            s.shoulder[k][0] -= 2.5;
+            let high = d.arms[k].map_or(0.8 * d.leg, |a| d.rest[a[0]].t[2]) - 0.93 * d.long(k) + s.hips[2] * d.leg;
+            let down = ((high - 0.10 * d.size) / long).clamp(0.35, 0.86);
+            let level = (1. - down * down).sqrt();
+            s.aim(k, [-0.30 * level, -0.95 * level, -down], [-0.10, 0.95 * down, -level]);
+            s.aim[k][4] = 0.9;
         }
         if s.aim[k][4] <= 0. && s.arm[k][1] < -70. && d.hands[k].broad { s.arm[k] = [15., -62., 0.76, 16.]; s.wrist[k] = [4., 0., 34.] }
         if s.aim[k][4] <= 0. && s.arm[k][1] < -70. { s.arm[k][0] = s.arm[k][0].max(d.beside[k]); }
@@ -165,15 +197,55 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
     Stance { name: name.into(), set: s, feet, fingers, aims }
 }
 
-/// How a style bends a pose.
+/// How a style bends a pose: what its word makes of any step, laid on a stand, and what of it is a stand's own.
 pub fn manner(s: &mut Set, feet: &mut [[f32; 3]; 2], style: &str) {
+    if style.is_empty() { return }
+    let m = Manner::of(Some(style));
+    let v = |x: f64| x as f32;
+    // Only hands that hang or are held ready go with it; one on a hip or on the other arm stays there.
+    let hangs = [0, 1].map(|k| s.arm[k][1] < -70.);
+    s.hips[2] -= v(m.crouch) * 0.9;
+    // Leant from the hips, which go back under it.
+    s.pelvis[0] += v(m.lean) * 0.6; s.hips[1] += v(m.lean).max(0.) * 0.0035;
+    s.chest[0] += v(m.hunch); s.chest[2] += v(m.tilt);
+    s.head[0] += v(m.nod);
+    for (k, f) in feet.iter_mut().enumerate() {
+        s.shoulder[k][0] += v(m.up); s.shoulder[k][1] += v(m.fore);
+        if let Some(n) = m.narrow { f[0] *= 1. + (v(n) - 0.8) * 0.45 }
+        f[2] += v(m.toes);
+        if hangs[k] {
+            s.arm[k][0] += v(m.out) * 1.2;
+            s.arm[k][1] += v(m.out) * 0.55;
+            // Folded: the hand comes ahead and up as it does.
+            s.arm[k][1] += v(m.fold).max(0.) * 0.30;
+            s.arm[k][2] -= v(m.fold).max(0.) * 0.0032;
+            s.arm[k][3] += v(m.out) * 0.5;
+            s.wrist[k][0] += v(m.wrist);
+        }
+    }
+    if let Some(a) = m.arms { for k in 0..2 { if hangs[k] && s.aim[k][4] <= 0. { s.arm[k] = a[k]; s.wrist[k] = [-6., 0., 30.]; if m.palms { s.aim(k, [0.95, 0., 0.3], [-0.2, -0.45, 0.88]) } } } }
     match style {
-        "sneak" => { s.hips[2] -= 0.12; s.pelvis[0] += 14.; s.chest[0] += 16.; s.head[0] -= 6.; s.hips[1] += 0.05; for k in 0..2 { s.arm[k] = [s.arm[k][0] + 6., s.arm[k][1] + 18., s.arm[k][2] * 0.86, s.arm[k][3] + 12.] } }
-        "tired" => { s.hips[2] -= 0.03; s.pelvis[0] += 4.; s.chest[0] += 17.; s.head[0] += 18.; for k in 0..2 { s.shoulder[k] = [s.shoulder[k][0] - 4., s.shoulder[k][1] + 7.]; s.arm[k][0] -= 8. } }
-        "heavy" => { s.hips[2] -= 0.02; s.chest[0] -= 4.; for (k, f) in feet.iter_mut().enumerate() { f[0] *= 1.4; f[2] += 8.; s.arm[k][0] += 26.; s.arm[k][1] += 9.; s.arm[k][3] += 14. } }
-        "proud" => { s.chest[0] -= 9.; s.pelvis[0] -= 1.; s.head[0] -= 5.; for k in 0..2 { s.shoulder[k] = [s.shoulder[k][0] - 2., s.shoulder[k][1] - 7.]; s.arm[k][0] += 10. } }
-        "limp" => { s.hips[0] -= 0.03; s.pelvis[2] += 4.; s.chest[2] -= 7.; s.chest[0] += 7.; s.head[0] += 4.; }
-        "scared" => { s.hips[2] -= 0.05; s.chest[0] += 14.; s.head[0] -= 4.; for k in 0..2 { s.shoulder[k] = [s.shoulder[k][0] + 9., s.shoulder[k][1] + 8.]; if s.aim[k][4] <= 0. { s.arm[k] = [-14., -18., 0.44, 6.]; s.wrist[k] = [10., 0., 20.] } } }
+        // Its weight on what it pushes, one foot far behind.
+        "pushing" => { s.hips = [0., -0.10, s.hips[2] - 0.03]; s.pelvis = [s.pelvis[0] + 6., 0., 0.]; s.chest[1] = 0.; s.chest[2] = 0.; feet[0] = [1.1, 0.06, 4.]; feet[1] = [1.2, -0.42, 14.] }
+        "wading" => { s.hips[0] *= 0.3; s.pelvis[2] *= 0.3; s.chest[2] *= 0.3; feet[0][0] *= 1.1; feet[1][0] *= 1.2 }
+        // One foot before the other on one line.
+        "balancing" => { s.hips = [0., 0., s.hips[2] - 0.01]; s.pelvis = [0.; 3]; s.chest = [3., 0., 0.]; feet[0] = [0.05, 0.17, 0.]; feet[1] = [0.05, -0.17, 3.] }
+        // Square on both feet, chest out, the hands a little behind it.
+        "proud" => { s.hips[0] *= 0.35; s.pelvis[2] *= 0.35; s.chest[2] *= 0.35; for k in 0..2 { if hangs[k] { s.arm[k][0] += 12. } } }
+        "heavy" => { s.hips[0] *= 0.6; s.pelvis[2] *= 0.6; s.chest[2] *= 0.6 }
+        // Its weight all on one leg, the hip right out, the chin up and the head on one side.
+        "cocky" => { s.hips[0] *= 1.35; s.pelvis[2] *= 1.3; s.chest[2] *= 1.3; s.chest[1] -= 6.; s.head[2] += 5.; feet[0][1] += 0.05 }
+        "elegant" => { s.hips[0] *= 1.15; s.pelvis[2] *= 1.25; s.chest[2] *= 1.1; feet[0][0] *= 0.7; feet[0][1] += 0.07; s.head[2] += 2. }
+        "limp" => { s.hips[0] -= 0.02; s.pelvis[2] += 3.; s.chest[2] -= 5. }
+        "scared" => for k in 0..2 { if hangs[k] && s.aim[k][4] <= 0. { s.arm[k] = [-14., -18., 0.44, 6.]; s.wrist[k] = [10., 0., 20.] } },
+        // A hand on where it hurts.
+        "wounded" => { s.chest[1] += 5.; if hangs[1] && s.aim[1][4] <= 0. { s.arm[1] = [-44., -58., 0.60, 34.]; s.wrist[1] = [10., 0., 30.] } }
+        // Side on, a foot back to go from.
+        "wary" => { s.hips[0] *= 0.3; s.pelvis[2] *= 0.3; s.chest[2] *= 0.3; if hangs[0] && hangs[1] { s.pelvis[1] -= 16.; feet[0][1] += 0.10; feet[1][1] -= 0.14; feet[1][2] += 14. } }
+        "angry" => { s.hips[0] *= 0.4; s.pelvis[2] *= 0.4; s.chest[2] *= 0.4; feet[0][0] *= 1.12; feet[1][0] *= 1.12 }
+        // Open and light on its feet, the head on one side.
+        "happy" => { s.chest[2] *= 1.3; s.head[2] += 5.; feet[0][1] += 0.05; for k in 0..2 { if hangs[k] { s.arm[k][0] += 14.; s.arm[k][1] += 7.; s.arm[k][2] -= 0.03 } } }
+        "old" => { s.hips[0] *= 0.6; s.pelvis[2] *= 0.6; s.chest[2] *= 0.6; s.head[0] -= 14. }
         _ => {}
     }
 }
