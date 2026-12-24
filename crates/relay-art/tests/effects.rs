@@ -67,6 +67,7 @@ fn one(kind: &str) -> Value {
         "aura" => json!({"on": "SK_Arm"}),
         "flame" => json!({"at": [0, 0, 0], "size": 0.8}),
         "splash" => json!({"at": [0, 0, 0], "size": 1, "loop": 2}),
+        "explosion" => json!({"at": [0, 0, 0], "size": 1, "loop": 4, "sparks": 0.3, "many": 0.3}),
         "water" => json!({"path": [[-0.4, 0, 0.9], [0, 0, 0.5], [0.3, 0, 0]]}),
         "leaves" | "petals" | "feathers" | "ash" | "snow" | "rain" | "dust" => json!({"loop": 4, "many": 3}),
         k => panic!("say how {k} is shown"),
@@ -253,6 +254,41 @@ fn a_trail_goes_with_the_blade() {
     let (a, b) = (half(&moves, false), half(&moves, true));
     assert!(a.max(b) > 20. * a.min(b).max(0.05), "{a} and {b}: behind it and not before");
     assert!(half(&long, a < b) > a.max(b) * 1.2, "longer when it is to last longer");
+}
+
+/// A blade that is painted is found as well: its file has but one material for all of the figure.
+#[test]
+fn a_painted_blade_has_its_name() {
+    let r = Set::new("painted");
+    std::fs::write(r.0.join("a.star"), RECIPE.replace("f.done()\n", "f.texture({'Dark': tex.like('iron'), 'Steel': tex.like('steel')}, size=256)\nf.done()\n")).unwrap();
+    let p = r.pixels("t.png", json!({"of": {"of": "SK_Arm", "clip": "Swing", "time": 0.5}, "light": "none", "background": "#000000", "camera": {"from": [0, -4, 0.4], "to": [0, 0, 0.4], "lens": 102}, "effects": [{"kind": "trail", "on": "Steel"}]}));
+    assert!(bright(&p) > 0.004, "{}", bright(&p));
+}
+
+/// An explosion lights what is near, burns before it smokes, and is over.
+#[test]
+fn an_explosion_burns_smokes_and_is_over() {
+    let r = Set::new("blast");
+    let at = |time: f32| {
+        // A still begins at its best moment.
+        let v = json!({"of": "SK_Arm", "light": "none", "background": "#000000", "floor": {"mat": "#808080"}, "tone": "plain", "bloom": 0, "effects": [{"kind": "explosion", "at": [0, 1.5, 0], "size": 1.5, "loop": 6, "time": time}], "camera": {"from": [0, -5, 1], "to": [0, 1, 0.6], "lens": 50}});
+        let p = r.pixels("b.png", v);
+        [0, 2].map(|k| p.iter().map(|p| p[k]).sum::<f32>() / p.len() as f32)
+    };
+    let (best, late, over) = (at(0.), at(1.2), at(4.));
+    assert!(best[0] > 0.05 && best[0] > best[1] * 1.6, "it burns: {best:?}");
+    assert!(best[0] > late[0] * 2. && over[0] < 0.004, "{best:?}, {late:?}, {over:?}");
+    let a = r.ask(json!({"of": "SK_Arm", "effects": [{"kind": "explosion", "light": 2}]}));
+    assert!(a["error"]["message"].as_str().is_some_and(|m| m.contains("light") && m.contains("glow")), "{a}");
+}
+
+/// A picture of an effect beside a thing is not told that the thing is not in it.
+#[test]
+fn a_picture_may_be_of_the_effect() {
+    let r = Set::new("of");
+    let of = |fx: Value| r.ask(json!({"of": "SK_Arm", "effects": fx, "out": "o.png", "camera": {"from": [3, -2, 0.7], "to": [3, 0, 0.5], "lens": 60}}))["findings"].to_string();
+    assert!(of(json!([])).contains("not in the picture"));
+    assert!(!of(json!([{"kind": "orb", "at": [3, 0, 0.5]}])).contains("not in the picture"));
 }
 
 /// What goes by while the lens is open is drawn out along its way, and no brighter or dimmer as a whole.

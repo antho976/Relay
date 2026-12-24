@@ -6,7 +6,7 @@ use super::ask::{Facing, FxAsk, Kind};
 use super::curve::Curve;
 use super::glow::Line;
 use super::noise::{luck, step, Noise, Skin};
-use super::{beam, flame, flying, orb, ring, water, Here, Now};
+use super::{beam, blast, flame, flying, orb, ring, water, Here, Now};
 use crate::render::eye::Eye;
 use crate::render::mood::Spot;
 use rayon::prelude::*;
@@ -323,6 +323,7 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
+        Kind::Explosion => vec![own("Film", [blast::FILM.0 * blast::FILM.1; 2], blast::film(a)), flow()],
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
         _ => Vec::new(),
@@ -398,7 +399,9 @@ fn lights(a: &FxAsk) -> f32 {
     };
     let ask = FxAsk { light: 1., wind: [0.; 3], bend: 0., time: 0., off: 0., ..a.clone() };
     let eye = straight();
-    let times: &[f32] = if a.kind == Kind::Lightning { &[1e-3] } else { &[0.13, 0.41, 0.67, 0.89] };
+    // An explosion by its flash.
+    let flash = [blast::when(&ask, 0.04) / ask.round];
+    let times: &[f32] = if a.kind == Kind::Lightning { &[1e-3] } else if a.kind == Kind::Explosion { &flash } else { &[0.13, 0.41, 0.67, 0.89] };
     times.iter().map(|t| {
         let mut n = now(&ask, &eye, at.clone(), t * ask.round);
         if a.kind == Kind::Trail {
@@ -455,6 +458,7 @@ fn facts(a: &FxAsk) -> Value {
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
         }
         Kind::Splash => out.as_object_mut().into_iter().zip(water::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
+        Kind::Explosion => out.as_object_mut().into_iter().zip(blast::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
         k if k.flies() => {
             out["flies"] = flying::told(a);
             if a.at.is_some() { out["wide_m"] = json!(r(a.wide)) }

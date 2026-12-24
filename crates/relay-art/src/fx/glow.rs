@@ -116,6 +116,8 @@ pub struct Glow {
     pub lines: Vec<Vec<Line>>,
     pub balls: Vec<Ball>,
     pub mists: Vec<Mist>,
+    /// Places that light what is near and are seen by other means, as a cloud's fire is: where, and how much each gives.
+    pub fires: Vec<(V3, V3)>,
     /// How much of what it gives falls on what is round it: 1 as it is.
     pub cast: f32,
     /// How much whiter that is than what is seen of it, and how near (metres) it grows no brighter any more.
@@ -629,6 +631,7 @@ impl Glow {
                 some.push((std::array::from_fn(|k| m.lo[k] + (q[k] as f32 + 0.5) * m.step), mul(m.gives(*h), room)));
             }
         }
+        some.extend(&self.fires);
         some.retain(|s| lum(s.1) > 0. && s.0.iter().chain(&s.1).all(|x| x.is_finite()));
         some.iter_mut().for_each(|(_, c)| { let l = lum(*c); *c = c.map(|x| x + (l - x) * self.white) });
         some

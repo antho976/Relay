@@ -96,6 +96,9 @@ pub struct SmokeAsk {
     pub seed: u32,
     /// It goes round what stands in its way.
     pub solid: bool,
+    /// Seconds after which it begins again, of one that goes off once; and how fast its time goes, times the usual.
+    pub round: Option<f32>,
+    pub pace: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,7 +243,7 @@ fn haze(v: &Value, what: &str, low: bool) -> Res<Option<HazeAsk>> {
 
 fn smoke(v: &Value, i: usize) -> Res<SmokeAsk> {
     let what = format!("smoke[{i}]");
-    let plain = |from: Spot| SmokeAsk { from, kind: "incense".into(), size: None, much: 1., color: None, fire: None, glow: 1., wind: [0.; 2], time: None, seed: 1 + i as u32, solid: true };
+    let plain = |from: Spot| SmokeAsk { from, kind: "incense".into(), size: None, much: 1., color: None, fire: None, glow: 1., wind: [0.; 2], time: None, seed: 1 + i as u32, solid: true, round: None, pace: 1. };
     if v.is_string() || v.is_array() {
         return Ok(plain(spot(v, &what)?));
     }
@@ -398,8 +401,16 @@ impl SmokeAsk {
     pub fn step(&self, on: f32) -> usize {
         let (p, u) = (Plume::named(&self.kind).expect("looked up when it was read"), crate::effect::usual(&self.kind));
         // What goes off once is seen a little after; what goes on is seen when it has settled.
+        if let Some(round) = self.round {
+            return ((on + self.time.unwrap_or(0.)).rem_euclid(round) * 30. * u.pace * self.pace).round().clamp(1., 2400.) as usize;
+        }
         let start = if u.looped { p.full as f32 + self.time.unwrap_or(0.) * 30. * u.pace } else { self.time.unwrap_or(0.7) * 30. * u.pace };
         (start + on * 30. * u.pace).round().clamp(1., 2400.) as usize
+    }
+
+    /// Which time round it is in, `on` seconds into the clip: each is a smoke of its own.
+    pub fn lap(&self, on: f32) -> i32 {
+        self.round.map_or(0, |r| ((on + self.time.unwrap_or(0.)) / r).floor() as i32)
     }
 
     /// How high it goes in metres, from something that reaches `r` from its middle.

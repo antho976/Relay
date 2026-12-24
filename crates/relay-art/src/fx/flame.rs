@@ -32,14 +32,16 @@ pub struct Like {
     pub embers: f32,
     /// How much of its height is below the top of what it burns on: a wick stands in it, and it licks round a rag.
     pub sunk: f32,
+    /// How much more it lights than it is drawn: one that stands before a wall would else be drawn on white.
+    pub casts: f32,
 }
 
 pub const LIKES: &[Like] = &[
-    Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17 },
-    Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15 },
-    Like { name: "torch", size: 0.42, base: 0.14, slim: 0.12, tongues: 11, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.3 },
-    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1 },
-    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1 },
+    Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17, casts: 40. },
+    Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15, casts: 40. },
+    Like { name: "torch", size: 0.42, base: 0.14, slim: 0.12, tongues: 11, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.3, casts: 20. },
+    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1, casts: 32. },
+    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 32. },
 ];
 
 /// Its blue foot, whatever the flame's own colours are of: only fire has one.
@@ -263,7 +265,8 @@ fn burns(ramp: &[V3; 3], blue: V3, much_blue: f32, [d, u, thread]: Deep, torn: b
         let k = (0.35 * sheet + full * (0.08 + 1.6 * thread * thread)) * (0.4 + 0.6 * up) * step(-0.02, 0.16, u) * (1. - 0.5 * foot * full);
         let c = heat(ramp, hot);
         (0..3).for_each(|i| out[i] = c[i] * k);
-        0.5 * k
+        // Full of soot: before a wall that it lights itself it keeps its colour.
+        2.2 * k
     } else {
         let s = (1. - d).max(0.);
         let in_ = (1. - s * s).max(0.);
