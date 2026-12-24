@@ -190,6 +190,20 @@ impl Sheets {
                 let o = t as usize / 3;
                 t != u32::MAX && !faces.contains(&o) && dot(way[o], way[f]) > 0.8 && mesh.face_area(o) > area * 0.2
             });
+            // Nor are a few faces of a light helmet that happen to lie level, with others as large bending away all round them.
+            let bends = bends || {
+                let mut round = std::collections::BTreeSet::new();
+                let (mut soft, mut whole) = (0f32, 0f32);
+                for f in &faces { for k in 0..3 {
+                    let t = twin[f * 3 + k];
+                    let o = t as usize / 3;
+                    if t != u32::MAX && out.id[o] == next { continue }
+                    let l = relay_mesh::math::len(sub(mesh.positions[mesh.face_verts(*f)[(k + 1) % 3] as usize], mesh.positions[mesh.face_verts(*f)[k] as usize]));
+                    whole += l;
+                    if t != u32::MAX && dot(way[o], way[*f]) > 0.8 { soft += l; round.insert(o); }
+                } }
+                soft > whole * 0.6 && round.iter().map(|o| mesh.face_area(*o)).sum::<f32>() > area * 0.4
+            };
             if area < long * long * 0.02 || bends {
                 faces.iter().for_each(|f| out.id[*f] = u32::MAX - 1);
                 continue;

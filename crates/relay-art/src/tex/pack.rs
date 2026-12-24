@@ -111,6 +111,8 @@ fn hull(at: &[V2]) -> Vec<V2> {
 
 /// A piece on the grid: the cells it touches, and those with the gap round it.
 struct Mask {
+    /// How long a free run each of its rows needs at least.
+    need: Vec<u16>,
     /// First and last cell of each run of a row with the gap, and the cells themselves without.
     wide: Vec<Vec<(u16, u16)>>,
     own: Vec<Row>,
@@ -124,6 +126,24 @@ fn set(row: &mut Row, from: usize, to: usize) {
     for i in from..=to {
         row[i / 64] |= 1 << (i % 64);
     }
+}
+
+/// The longest run of free places in a row.
+fn open(row: &Row, cells: usize) -> u16 {
+    let (mut most, mut i) = (0, 0);
+    while i < cells {
+        // Over what is taken, then over what is free, a word at a time.
+        let taken = (!(row[i / 64] >> (i % 64))).trailing_zeros() as usize;
+        if taken > 0 { i += taken.min(64 - i % 64); continue }
+        let from = i;
+        while i < cells {
+            let run = ((row[i / 64] >> (i % 64)).trailing_zeros() as usize).min(64 - i % 64);
+            i += run;
+            if run == 0 || i % 64 != 0 { break }
+        }
+        most = most.max(i.min(cells) - from);
+    }
+    most as u16
 }
 
 /// Every place across moved down by `by`: what is at `x + by` comes to `x`.
@@ -183,15 +203,17 @@ impl Mask {
                 }
             }
             runs
-        }).collect();
-        Some(Mask { wide, own, w, h, middle })
+        }).collect::<Vec<Vec<(u16, u16)>>>();
+        let need = wide.iter().map(|r| r.iter().map(|(a, b)| b - a + 1).max().unwrap_or(0)).collect();
+        Some(Mask { need, wide, own, w, h, middle })
     }
 
-    /// The lowest place it fits, then the leftmost.
-    fn find(&self, square: &[Row], cells: usize, under: usize) -> Option<(usize, usize)> {
+    /// The lowest place it fits, then the leftmost. `free_run`: the longest free run of each row of the square.
+    fn find(&self, square: &[Row], free_run: &[u16], cells: usize, under: usize) -> Option<(usize, usize)> {
         let mut all = [0u64; WORDS];
         set(&mut all, 0, cells - self.w);
         for y in 0..=(cells - self.h).min(under.saturating_sub(self.h)) {
+            if self.need.iter().zip(&free_run[y..]).any(|(n, f)| n > f) { continue }
             let mut free = all;
             for (r, runs) in self.wide.iter().enumerate() {
                 let row = &square[y + r];
@@ -227,13 +249,14 @@ impl Mask {
 /// Every piece put at this scale (cells a metre), or `None` when one does not fit.
 fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: usize) -> Option<Vec<(usize, V2)>> {
     let mut square = vec![[0u64; WORDS]; cells];
+    let mut free = vec![cells as u16; cells];
     let mut out = vec![(0, [0.; 2]); shapes.len()];
     for &i in order {
         let mut best: Option<(usize, usize, usize, usize, Mask)> = None;
         for q in 0..4 {
             let Some(m) = Mask::new(&shapes[i], q, scale, gap, cells) else { continue };
             let under = best.as_ref().map_or(cells, |b| b.0);
-            if let Some((x, y)) = m.find(&square, cells, under) {
+            if let Some((x, y)) = m.find(&square, &free, cells, under) {
                 if best.as_ref().is_none_or(|b| (y + m.h, y, x) < (b.0, b.1, b.2)) {
                     best = Some((y + m.h, y, x, q, m));
                 }
@@ -247,6 +270,7 @@ fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: us
                 let v = row[k - w] << b | if b > 0 && k > w { row[k - w - 1] >> (64 - b) } else { 0 };
                 square[y + r][k] |= v;
             }
+            free[y + r] = open(&square[y + r], cells);
         }
         out[i] = (q, [x as f32 + m.middle[0], y as f32 + m.middle[1]]);
     }
@@ -295,4 +319,27 @@ pub fn pack(shapes: &[Shape], size: u32, margin: u32) -> Packed {
     }).collect();
     let scale = scale / cells as f32;
     Packed { puts, scale, fill: area * scale * scale }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_that_cannot_take_a_piece_is_passed_over_and_nothing_else() {
+        let mut n = 9u64;
+        let mut roll = move || { n ^= n << 13; n ^= n >> 7; n ^= n << 17; n };
+        for cells in [200, 512] {
+            // Rows with fewer and fewer free places.
+            let square: Vec<Row> = (0..cells).map(|y| { let mut r = [0u64; WORDS]; for _ in 0..(cells - y) / 9 { let a = roll() as usize % cells; set(&mut r, a, (a + roll() as usize % 40).min(cells - 1)) } r }).collect();
+            let slow = |r: &Row| (0..cells).fold((0u16, 0u16), |(most, run), x| { let run = if r[x / 64] >> (x % 64) & 1 == 0 { run + 1 } else { 0 }; (most.max(run), run) }).0;
+            let free: Vec<u16> = square.iter().map(|r| open(r, cells)).collect();
+            assert_eq!(free, square.iter().map(slow).collect::<Vec<_>>());
+            for _ in 0..40 {
+                let [w, h] = [0, 1].map(|_| 3. + (roll() % 60) as f32);
+                let m = Mask::new(&Shape::new(&[[0., 0.], [w, 0.], [w * 0.4, h]], 1.), 0, 1., 1, cells).unwrap();
+                assert_eq!(m.find(&square, &free, cells, cells), m.find(&square, &vec![cells as u16; cells], cells, cells));
+            }
+        }
+    }
 }
