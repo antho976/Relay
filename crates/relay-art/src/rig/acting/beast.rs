@@ -340,7 +340,8 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
         p.neck[0] += -0.8 * breath * k + 1.6 * waves[0].at(u) * k;
         p.at[2] += 0.004 * breath * k;
         p.neck[1] += 1.8 * waves[3].at(u) * k;
-        p.tail[1] += 13. * waves[1].at(u) * k;
+        // On two legs it is the tail that keeps the balance: it goes further.
+        p.tail[1] += if b.two { 22. } else { 13. } * waves[1].at(u) * k;
         p.tail[0] += 5. * waves[2].at(u) * k;
         p
     };
