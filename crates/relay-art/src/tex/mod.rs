@@ -666,7 +666,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         mean: round(done.mean, 1e3),
         dark: round(done.dark, 1e3),
         light: round(done.light, 1e3),
-        memory_mb: memory(t.size, done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count()),
+        memory_mb: memory(t.size, done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count(), done.files.iter().any(|f| f.0 == Kind::Grain)),
         uv_ms,
         bake_ms: round(bake_ms, 10.),
         paint_ms: ms(at),
@@ -676,9 +676,10 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     Ok(Laid { on, baked, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files: done.files, said, grain, others: Vec::new() } })
 }
 
-/// Megabytes on the card: a byte a pixel each (BC7 and BC5), and a third more for the smaller copies.
-fn memory(size: u32, maps: usize) -> f32 {
-    round((size as f32).powi(2) * maps as f32 * 4. / 3. / (1 << 20) as f32, 10.)
+/// Megabytes on the card: a byte a pixel each (BC7 and BC5), and a third more for the smaller copies. The picture that
+/// says which fine tile lies where has a quarter of the side, four bytes a pixel and no copies.
+fn memory(size: u32, maps: usize, grain: bool) -> f32 {
+    round((size as f32).powi(2) * (maps as f32 * 4. / 3. + if grain { 0.25 } else { 0. }) / (1 << 20) as f32, 10.)
 }
 
 fn round(x: f32, by: f32) -> f32 {
@@ -713,7 +714,7 @@ pub fn tile(t: &Tile) -> Maps {
     let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
-    let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps), paint_ms: ms(at), notes: done.notes, ..Default::default() };
+    let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps, done.files.iter().any(|f| f.0 == Kind::Grain)), paint_ms: ms(at), notes: done.notes, ..Default::default() };
     let grain = done.files.iter().any(|f| f.0 == Kind::Grain).then_some([m, 1.]);
     Maps { size: t.size, material: t.name.clone(), green: t.green, out: t.out, files: done.files, said, grain, others: Vec::new() }
 }
