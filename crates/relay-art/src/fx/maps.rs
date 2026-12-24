@@ -148,14 +148,14 @@ fn folded(n: usize, each: impl Fn(V3) -> [f32; 4] + Sync) -> Vec<u8> {
     s.values().iter().flat_map(|v| v.map(byte)).collect()
 }
 
-/// The skin of a burning ball: how thick its fire is, its pits, the net between them, and where it is hottest.
+/// The skin of a burning ball: how thick its fire is, the gaps in it, the threads on it, and how its tongues are parted.
 fn skin() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
     crate::threads::once_wide(&MADE, || {
         let (slow, fast) = (Noise::new(7919, 0., 1.), Noise::new(7919 ^ 0x5a5a, 0., 2.));
         let data = folded(1024, |q| {
-            let [cloud, pit, net, hot] = orb::boil(&slow, &fast, [q[0] + 3., q[1], q[2]], 3., 1., 2. / 700.);
-            [about(cloud), pit, light(net), about(hot)]
+            let [cloud, gap, net, parts] = orb::boil(&slow, &fast, q, 3., 0., 1.);
+            [about(cloud), gap, light(net), parts.max(0.)]
         });
         Map { name: "T_FX_Skin".into(), what: "Skin", size: [1024; 2], data: Arc::new(data) }
     }).clone()
@@ -302,7 +302,7 @@ fn film_s(a: &FxAsk) -> f32 {
 
 /// The most a flame's film holds of its core, main and edge colours and of how blue it is. There is far less of the last
 /// three than of the first: with one measure for all, the edge had 60 of the 255 steps a picture has.
-const FILM_FULL: [f32; 4] = [FULL, 2.5, 0.5, 0.8];
+const FILM_FULL: [f32; 4] = [5., 3., 0.6, 0.8];
 
 /// A flame that goes on and on, upright in still air: the game leans it.
 fn film(a: &FxAsk) -> Vec<u8> {

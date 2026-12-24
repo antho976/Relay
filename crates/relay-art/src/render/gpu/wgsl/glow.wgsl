@@ -154,11 +154,46 @@ fn by_shows(q: By, x: f32, soft: f32) -> f32 { if x <= 0. { return 0.; } return 
 
 // A ball: its middle (3), its radius, how far it goes while the lens is open (3), how far out of it there is anything (in
 // its radius), which kind it is, how wide a pixel is on it, how wild it is, how far it has boiled up, its rims, what all of
-// it is times, then its colours (9), its skins (2 each, three) and its noises (2 each, two).
+// it is times, then its colours (9), its skins (2 each, three) and its noises (2 each, two); of an orb, how often its
+// tongues have gone up and how high they get.
 const BALL_WORDS = 40u;
-const ORB_SKIN = array<u32, 5>(0u, 1u, 2u, 1u, 0u);
-const ORB_SIZE = array<f32, 3>(0.97, 0.84, 0.6);
-const ORB_MUCH = array<f32, 5>(0.85, 0.7, 0.7, 0.2, 0.3);
+const ORB_SKIN = array<u32, 4>(0u, 1u, 2u, 0u);
+const ORB_SIZE = array<f32, 3>(0.97, 0.8, 0.58);
+const ORB_MUCH = array<f32, 4>(0.9, 0.7, 0.7, 0.35);
+const ORB_FROM = 0.93;
+const ORB_TALL = 0.66;
+const ORB_LOOKS = 20u;
+
+/// How much of an orb's tongues there is at a place, and how far up them that is.
+fn orb_tongues(slow: vec2u, fast: vec2u, q: vec3f, rise: f32, climbs: f32, licks: f32) -> vec2f {
+    let r = length(q);
+    let h = r - ORB_FROM;
+    if h <= 0. { return vec2f(0.); }
+    let d = q / r;
+    let s_ = sin(-1.5 * h);
+    let c_ = cos(-1.5 * h);
+    let sn = sin(0.5 * h);
+    let cs = cos(0.5 * h);
+    var e = vec3f(d.x * c_ - d.y * s_, d.x * s_ + d.y * c_, d.z);
+    e = vec3f(e.x, e.y * cs - e.z * sn, e.y * sn + e.z * cs - 0.55 * h);
+    let lump = fx_noise(slow, e * 1.7 + vec3f(2., 5., -rise));
+    let tall = (0.004 + ORB_TALL * pow(eased(-0.18, 0.85, lump + 0.28 * d.z), 1.4)) * licks;
+    let x = h / max(tall, 1e-4);
+    if x >= 1.45 { return vec2f(0.); }
+    let p = q * 2.3 + vec3f(1., 2., 3. - rise);
+    e += vec3f(fx_noise(slow, p), fx_noise(slow, p.yzx + vec3f(5.31, 1.7, 8.23)), fx_noise(slow, p.zxy + vec3f(2.77, 11.13, 6.41))) * (0.42 * h);
+    var sum = 0.;
+    var all_ = 0.;
+    for (var i = 0u; i < 2u; i++) {
+        let s2 = 3.3 + 3.5 * f32(i);
+        let c = fract(climbs + 0.5 * f32(i));
+        let w = eased(0., 1., 1. - abs(2. * c - 1.));
+        sum += w * (1. - abs(fx_noise(fast, e * (4.4 + h * 1.1 - c * 0.9) + vec3f(s2, 0., 0.)) * 1.15 + 0.42 * fx_noise(fast, e * (9.5 + h * 2. - c * 1.6) + vec3f(0., s2, 0.))));
+        all_ += w;
+    }
+    let from_ = 0.4 + 0.52 * x;
+    return vec2f(eased(from_, from_ + 0.26, sum / all_) * (1. - eased(0.8, 1.45, x)), x);
+}
 
 /// A burning ball (src/fx/orb.rs): what it shows a ray, and how much of what is behind it it hides.
 fn paint_orb(b: u32, q: By) -> vec4f {
@@ -168,11 +203,13 @@ fn paint_orb(b: u32, q: By) -> vec4f {
     let ramp = b + 14u;
     let slow = u2_at(b + 29u);
     let fast = u2_at(b + 31u);
+    let climbs = f(b + 33u);
+    let licks = f(b + 34u);
     var o = vec3f(0.);
     let deep = sqrt(max(1. - q.off * q.off, 0.));
     var hides = 0.;
     // From the nearest to the farthest: what burns in front covers what is behind, so that dark stays dark.
-    for (var j = 0u; j < 5u; j++) {
+    for (var j = 0u; j < 4u; j++) {
         let k = ORB_SKIN[j];
         let back = j >= 3u;
         let size = ORB_SIZE[k];
@@ -182,44 +219,72 @@ fn paint_orb(b: u32, q: By) -> vec4f {
         let shows = by_shows(q, x, 0.05);
         let on = shows * ORB_MUCH[j] * (1. - hides);
         if on <= 0. { continue; }
-        // The clouds of it, its pits, the net between them, and where it is hottest.
+        // The clouds of it, the gaps in it, and the threads on it.
         let c = fx_skin(u2_at(b + 23u + k * 2u), (q.o + q.d * x) / size);
-        let base = eased(-0.8, 1.05, c.x * 1.15 + 0.75 * deep - 0.42);
-        let h = (0.08 + base * 0.5 + c.z * (0.05 + 0.26 * base)) * (1. - c.y * (1. - 0.4 * base * base));
+        let base = eased(-0.35, 1.05, c.x * 1.25 + 0.35 * deep - 0.3);
+        let h = (0.03 + 0.3 * base + c.z * (0.2 + 0.62 * base)) * (1. - 0.85 * c.y);
         o += heat_of(ramp, h) * on;
-        let hot = c.w + (deep * deep - 1.) * 2.6 + f32(k) * 0.06;
-        o += (f3(ramp + 3u) * 0.8 + f3(ramp) * 0.4) * (on * eased(0.15, 0.2, hot) * (1. - 0.7 * c.y));
-        o += f3(ramp) * (on * eased(0.3, 0.36, hot) * (1. - 0.8 * c.y) * 9.);
-        hides = 1. - (1. - hides) * (1. - shows * select(0.8, 0.4, back) * eased(0.1, 0.55, h));
+        hides = 1. - (1. - hides) * (1. - shows * select(0.75, 0.3, back) * eased(0.05, 0.5, h) * (1. - 0.7 * pow(deep, 6.)));
     }
-    // Rims: hoops just off each other, ragged and not whole.
+    let by_ = q.o + q.d * q.near;
+    // What is white hot in its middle, ragged, through what is before it.
+    if q.off < 0.95 && q.near > 0. {
+        let rag = q.off * (1. + 0.45 * fx_noise(fast, by_ * 5. + vec3f(0., 2., 0.)) + 0.3 * fx_noise(slow, by_ * 3.));
+        let k = by_shows(q, q.near, 0.3) * (1. - 0.6 * hides);
+        o += f3(ramp) * (k * (5. * exp(-(rag / 0.17) * (rag / 0.17)) + 0.6 * exp(-(rag / 0.33) * (rag / 0.33))));
+        o += f3(ramp + 3u) * (k * 0.8 * exp(-(q.off / 0.45) * (q.off / 0.45)));
+    }
     if q.near > 0. && q.far > q.near && abs(q.off - 1.) < 0.3 {
-        let at = (q.o + q.d * q.near) / q.off;
-        for (var i = 0u; i < heap[b + 12u]; i++) {
+        let at = by_ / q.off;
+        let shows = by_shows(q, q.near, 0.1);
+        // Its skin seen along, here and there brighter.
+        let lit_ = eased(-0.45, 0.6, fx_noise(slow, at * 2.1 + vec3f(2., rise, 0.)) + 0.4 * fx_noise(fast, at * 5.5));
+        let rim = 0.955 + 0.015 * fx_noise(slow, at * 1.4 + vec3f(0., 0., -rise));
+        let y = (q.off - rim) / max(0.018, px * 0.8);
+        let k = select(exp(-y * y), exp(-(rim - q.off) / 0.06), q.off < rim);
+        o += heat_of(ramp, 0.5) * (k * (0.1 + 0.75 * lit_) * shows);
+        // Hoops that came off it, ragged and not whole.
+        for (var i = 1u; i < heap[b + 12u]; i++) {
             let j = f32(i);
             let s_ = j * 4.7;
             var line_ = 0.985 + 0.032 * j;
             if abs(q.off - line_) > (0.03 + 0.09 * j) * max(wild, 1.) { continue; }
             let rough = fx_noise(slow, at * (1.1 + 0.2 * j) + vec3f(s_, 0., -rise)) * (0.012 + 0.05 * j) + fx_noise(fast, at * 5. + vec3f(s_, rise, 0.)) * (0.006 + 0.012 * j) + fx_noise(fast, at * 13. + vec3f(0., s_, 0.)) * 0.005 * (1. + j);
             line_ += rough * min(wild, 1.4);
-            let thin = select(0.0075, 0.005, i > 0u);
-            let wide_ = max(thin, px * 0.6);
-            let y = (q.off - line_) / wide_;
-            var lit_: f32;
-            if i == 0u { lit_ = 0.4 + 0.6 * eased(-0.3, 0.4, fx_noise(slow, at * 1.7 + vec3f(2., rise, 0.))); }
-            else { lit_ = eased(-0.05, 0.4, fx_noise(slow, at * 1.4 + vec3f(s_ + 2., 0., rise))) * (0.6 + 0.4 * fx_noise(fast, at * 9.)); }
-            // Inside the first a glow that ends at the line.
-            var within_ = 0.;
-            if i == 0u && q.off < line_ { within_ = exp(-(line_ - q.off) / 0.045) * 0.28; }
-            let k = lit_ * by_shows(q, q.near, 0.1) / (1. + 0.5 * j);
-            o += heat_of(ramp, 0.66) * (exp(-y * y) * thin / wide_ * 1.7 * k) + f3(ramp + 3u) * (within_ * k);
+            let wide_ = max(0.005, px * 0.6);
+            let z = (q.off - line_) / wide_;
+            let on = eased(-0.05, 0.4, fx_noise(slow, at * 1.4 + vec3f(s_ + 2., 0., rise))) * (0.6 + 0.4 * fx_noise(fast, at * 9.));
+            o += heat_of(ramp, 0.6) * (exp(-z * z) * 0.005 / wide_ * on * shows / (1. + 0.5 * j));
         }
+    }
+    // Its tongues, all through the air it has them in.
+    let reach = min(ORB_FROM + ORB_TALL * 1.45 * licks, 2.15);
+    let r2 = reach * reach - q.off * q.off;
+    if licks > 0.01 && r2 > 0. {
+        let from_ = max(q.near - sqrt(r2), 0.);
+        let in_ = ORB_FROM * ORB_FROM - q.off * q.off;
+        let to_ = min(q.near + select(sqrt(r2), -sqrt(max(in_, 0.)), in_ > 0.), q.far);
+        let go = (to_ - from_) / f32(ORB_LOOKS);
+        var sum = vec3f(0.);
+        var lets = 1.;
+        for (var i = 0u; i < ORB_LOOKS && go > 0.; i++) {
+            let x = from_ + (f32(i) + 0.5) * go;
+            let t = orb_tongues(slow, fast, q.o + q.d * x, rise, climbs, licks);
+            if t.x <= 0. { continue; }
+            // Looked at from above there is little of one.
+            let k = t.x * go * (1. - 0.8 * deep * deep) * by_shows(q, x, 0.1);
+            let up = 1. - t.y / 1.5;
+            sum += heat_of(ramp, 0.3 + 0.42 * up * up) * (k * lets * 3.4);
+            lets *= exp(-3.2 * k);
+        }
+        o = o * lets + sum;
+        hides = 1. - (1. - hides) * lets;
     }
     // What the air round it catches, uneven as smoke is.
     if q.off > 0.9 && q.near > 0. && q.off < 2.2 {
-        let c = fx_cloudy(slow, (q.o + q.d * q.near) * 2.6 + vec3f(0., 7., -rise * 2.), 3u);
-        let k = exp(-(q.off - 0.95) / 0.33) * (1. - eased(1.6, 2.2, q.off)) * eased(0.9, 1., q.off);
-        o += f3(ramp + 6u) * (k * (0.14 + 0.3 * eased(-0.2, 0.9, c)) * by_shows(q, q.near, 0.6));
+        let c = fx_cloudy(slow, by_ * 2. + vec3f(0., 7., -rise * 2.), 3u);
+        let k = exp(-max(q.off - 0.95, 0.) / 0.36) * (1. - eased(1.6, 2.2, q.off)) * eased(0.9, 1., q.off);
+        o += f3(ramp + 6u) * (k * (0.12 + 0.32 * eased(-0.2, 0.9, c)) * by_shows(q, q.near, 0.6) * (1. - hides));
     }
     return vec4f(o * f(b + 13u), min(hides, 0.95));
 }

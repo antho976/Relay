@@ -67,6 +67,8 @@ pub(super) fn shine(store: &mut Store, card: Card, g: &Glows) -> Result<Shining,
         }
         if let Some(t) = &o.cells {
             words.extend([own(t.near.as_flattened())?, t.side as u32, own(bytemuck::cast_slice(&t.cells))?]);
+        } else {
+            words.extend(bits(&o.licks));
         }
         words.resize(40, 0);
         balls.extend(words);

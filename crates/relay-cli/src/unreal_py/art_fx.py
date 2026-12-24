@@ -279,9 +279,9 @@ class Effect(object):
         ball.frame(("Particles.Position", "place", FX_OWNER), ("Particles.SpriteSize", "two", "float2(1, 1) * 4.4 * " + r), *(FX_COLORS + [fx_edge(round(f["seed"] * 0.618 % 1, 3)), fx_more(r, f["wild"], f["speed"], f["rings"])]))
         ball.draw("Sprite", Material=self.looks["Orb"], FacingMode="FaceCameraPosition", Alignment="Unaligned")
         if f["wisps"] > 0:
-            wisps = self.emitter("Wisps").rate(7 * f["wisps"])
+            wisps = self.emitter("Wisps").rate(4 * f["wisps"])
             wisps.born(FX_LUCK, ("Particles.Way", "three", "normalize(rand(float3(1, 1, 1)) * 2 - 1 + float3(0, 0, 0.35))"), ("Particles.Lifetime", "float", "lerp(1.3, 2.6, rand(1.0)) / %g" % max(f["speed"], 0.05)), ("Particles.Long", "float", "lerp(1.2, 2.0, rand(1.0))"))
-            wisps.frame(("Particles.Position", "place", FX_OWNER + " + Particles.Way * %s * (0.93 + Particles.Long * 0.5)" % r), ("Particles.SpriteAlignment", "three", "Particles.Way"),
+            wisps.frame(("Particles.Position", "place", FX_OWNER + " + Particles.Way * %s * (0.8 + Particles.Long * 0.5)" % r), ("Particles.SpriteAlignment", "three", "Particles.Way"),
                         ("Particles.SpriteSize", "two", "float2(1, 1) * Particles.Long * " + r), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", 0, 0, 0)]))
             wisps.draw("Sprite", Material=self.looks["Wisp"], FacingMode="FaceCamera", Alignment="CustomAlignment")
         self.sparks("Sparks", 130, [[("Particles.Position", "place", FX_OWNER + " + Particles.Way * " + r), ("Particles.Lifetime", "float", "lerp(0.7, 2.2, rand(1.0)) / %g" % max(f["speed"], 0.05)),

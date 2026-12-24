@@ -19,8 +19,9 @@ const FLAKES: f32 = 5000.;
 pub fn cost(a: &FxAsk) -> (f32, f32) {
     let slow = a.speed.max(0.05);
     let (many, layers) = match a.kind {
-        // Its ball is on a card 4.4 of its half width a side; wisps lie over that.
-        Kind::Orb => (1. + 13.7 * a.wisps / slow + 190. * a.sparks / slow, 1. + 1.9 * a.wisps / slow),
+        // Its ball is on a card 4.4 of its half width a side, whose tongues a pixel looks for in 14 steps: as dear as two
+        // cards more. Wisps lie over that.
+        Kind::Orb => (1. + 7.8 * a.wisps / slow + 190. * a.sparks / slow, 3. + 1.1 * a.wisps / slow),
         Kind::Beam => (20. + (90. * a.sparks) / slow + 48. * a.strike as u32 as f32, 1.2),
         Kind::Stream => (35. + (170. * a.sparks) / slow + 20. * a.strike as u32 as f32, 1.2),
         Kind::Lightning => (4. + 0.45 * a.rate * slow + 40. * a.strike as u32 as f32, 1. + 0.45 * a.rate * slow),

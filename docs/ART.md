@@ -1102,6 +1102,8 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   a film; light in the dark, things in studio light. The answer has `in_a_game`: how many particles there are at once and how many times over a pixel of
   it is drawn. `art_check`, `art_view` and `art_export` warn of what is slow in a game (`fx_many` over 5000 at once, `fx_overdraw` over 6 times), and a
   clip whose effect is not where it was when the clip starts again is told so.
+- **An orb** (`fx/orb.rs`) is three skins of dark fire, one in another, with bright threads wound round them, and what is white hot in its middle seen through their gaps.
+  Its tongues are no ribbons but a shell of fire a ray looks all through: they begin at the skin, are whipped round as it turns and blown up, before it and behind it.
 - **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
   through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of

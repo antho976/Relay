@@ -31,7 +31,8 @@ pub const SPEC: &str = r##"Effects with a shape: one line each, in every picture
 effect("Orb", "orb")                                  then render(..., effects="Orb") or a list; alone: render(..., of="Orb")
 render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, no line in the recipe
 Quick looks, a second or two: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
-orb        a burning ball: boiling skin, ragged rims, sparks, wisps. at= (else over the higher hand)  wisps= rings=3
+orb        a burning ball: white hot in its middle, threads wound round its skin, tongues that leave it, sparks, wisps.
+           at= (else over the higher hand)  wisps= (0: no tongues either)  rings=3 (hoops off its rim)
 beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
 lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
 stream     along path=[p, q, ..] or at= to=: threads, drops and motes that flow; falls onto something: rings  twist= many= strike= source=

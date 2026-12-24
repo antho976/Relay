@@ -360,7 +360,7 @@ pub fn shield(n: &Now) -> Glow {
     }));
     let told = (times > 0).then(|| Arc::new(Told { side: NEAR, near: cells.near.clone(), cells: cells.points.iter().zip(&own).map(|(p, o)| [p[0], p[1], p[2], *o]).collect() }));
     // Of what an orb has its `wild` is how wide a wall is, its `rims` how many cells there are along a side.
-    let made_of = Own { shield: true, ramp, px, wild: thin, rise: 0., rims: times, by: 1., skins: vec![skin.clone()], noises: Vec::new(), fire: None, cells: told };
+    let made_of = Own { shield: true, ramp, px, wild: thin, rise: 0., rims: times, by: 1., skins: vec![skin.clone()], noises: Vec::new(), fire: None, cells: told, licks: [0.; 2] };
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);

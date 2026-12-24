@@ -43,13 +43,13 @@ FX_ORB = """float3 W = normalize(Eye), p = P / More.x, side = p - dot(p, W) * W;
 float off = length(side), px = max(fwidth(off), 1e-4), wild = More.y, t = Clock * More.z;
 float lod = log2(max(px * 260, 1)), deep = sqrt(saturate(1 - off * off)), hides = 0;
 float3 sum = 0;
-static const float3 Size = float3(0.97, 0.84, 0.6), Front = float3(0.85, 0.7, 0.7), Spin = float3(1, -1, 1.6);
+static const float3 Size = float3(0.97, 0.8, 0.58), Front = float3(0.9, 0.7, 0.7), Spin = float3(1, -1, 1.6);
 [loop] for (int i = 0; i < 4; i++) {
   int k = i == 3 ? 0 : i; bool back = i == 3;
   float s = Size[k];
   if (off >= s) continue;
   float z = sqrt(s * s - off * off) * (back ? -1 : 1);
-  float on = (back ? 0.3 : Front[k]) * (1 - hides) * saturate((Behind - (Ahead - z * More.x)) / (0.05 * More.x) + 1);
+  float shows = saturate((Behind - (Ahead - z * More.x)) / (0.05 * More.x) + 1), on = (back ? 0.35 : Front[k]) * (1 - hides) * shows;
   if (on <= 0) continue;
   float3 q = X.Turn((side + W * z) / s, t * 0.9 * Spin[k] + k * 2.1 + Luck * 6.28, k);
   // It boils: pushed on by the air, and before it is drawn out too far another like it has taken its place.
@@ -58,30 +58,56 @@ static const float3 Size = float3(0.97, 0.84, 0.6), Front = float3(0.85, 0.7, 0.
   float4 one = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(normalize(q + air * (a - 0.5) * 1.1 * wild)), lod);
   float4 two = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(normalize(q.yzx + air.yzx * (b - 0.5) * 1.1 * wild)), lod);
   float4 v = lerp(one, two, X.S(0.25, 0.75, w));
-  float cloud = X.Of(v.r), pit = saturate(v.g * 1.25), net = X.Lit(v.b) * 1.25, hot = X.Of(v.a) * 1.2;
-  float base = X.S(-0.8, 1.05, cloud * 1.15 + 0.75 * deep - 0.42);
-  float h = (0.08 + base * 0.5 + net * (0.05 + 0.26 * base)) * (1 - pit * (1 - 0.4 * base * base));
+  float base = X.S(-0.35, 1.05, X.Of(v.r) * 1.25 + 0.35 * deep - 0.3);
+  float h = (0.03 + 0.3 * base + X.Lit(v.b) * 1.2 * (0.2 + 0.62 * base)) * (1 - 0.85 * saturate(v.g * 1.2));
   sum += X.Heat(h) * on;
-  hot += (deep * deep - 1) * 2.6 + 0.06 * k;
-  sum += (X.M * 0.8 + X.C * 0.4) * on * X.S(0.15, 0.2, hot) * (1 - 0.7 * pit) + X.C * on * X.S(0.3, 0.36, hot) * (1 - 0.8 * pit) * 9;
-  hides = 1 - (1 - hides) * (1 - (back ? 0.4 : 0.8) * X.S(0.1, 0.55, h));
+  hides = 1 - (1 - hides) * (1 - shows * (back ? 0.3 : 0.75) * X.S(0.05, 0.5, h) * (1 - 0.7 * pow(deep, 6)));
 }
 float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5);
 float3 q = side / max(off, 1e-3);
 float2 flat = (UV - 0.5) * 4.4;
-// Its rims: hoops just off each other, ragged and not whole.
-[loop] for (int j = 0; j < min(int(More.w), 4); j++) {
+// What is white hot in its middle, ragged, through what is before it.
+if (off < 0.95) {
+  float rag = off * (1 + 0.45 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.31 + float2(Luck, t * 0.05), 1).g) + 0.3 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.19 - float2(t * 0.04, Luck), 1).r));
+  float k = saturate((Behind - Ahead) / (0.3 * More.x) + 0.5) * (1 - 0.6 * hides);
+  sum += X.C * k * (5 * exp(-pow(rag / 0.17, 2)) + 0.6 * exp(-pow(rag / 0.33, 2))) + X.M * k * 0.8 * exp(-pow(off / 0.45, 2));
+}
+// Its skin seen along, here and there brighter, and hoops that came off it, ragged and not whole.
+float lit = X.S(-0.45, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.13 + q.yy * 0.05 + float2(Luck, t * 0.02), 1).b * 1.4 - 0.2));
+float y = (off - 0.955) / max(0.018, px * 0.8);
+sum += X.Heat(0.5) * (y < 0 ? exp((off - 0.955) / 0.06) : exp(-y * y)) * (0.1 + 0.75 * lit) * there;
+[loop] for (int j = 1; j < min(int(More.w), 4); j++) {
   float2 o = float2(j * 0.293 + Luck, t * 0.012);
   float rough = X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * (0.07 + 0.012 * j) + q.yy * 0.03 + o, 1).r) * (0.012 + 0.05 * j) + X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.zx * 0.31 + q.yy * 0.13 - o, 1).g) * (0.006 + 0.012 * j);
-  float at = 0.985 + 0.032 * j + rough * min(wild, 1.4), thin = j ? 0.005 : 0.0075, wide = max(thin, px * 0.7);
-  float lit = X.S(j ? -0.05 : -0.6, 0.5, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.1 + q.yy * 0.04 + o * 1.7, 2).b * 1.4 - 0.25)) * (j ? 1 : 0.6) + (j ? 0 : 0.4);
-  float d = (off - at) / wide;
-  sum += (X.Heat(0.66) * exp(-d * d) * thin / wide * 1.7 + (j == 0 && off < at ? X.M * exp((off - at) / 0.045) * 0.28 : 0)) * lit * there / (1 + 0.5 * j);
+  float at = 0.985 + 0.032 * j + rough * min(wild, 1.4), wide = max(0.005, px * 0.7), d = (off - at) / wide;
+  sum += X.Heat(0.6) * exp(-d * d) * 0.005 / wide * X.S(-0.05, 0.5, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.1 + q.yy * 0.04 + o * 1.7, 2).b * 1.4 - 0.25)) * there / (1 + 0.5 * j);
 }
+// Tongues that leave it, are whipped round as it turns and blown up, all through the air it has them in.
+float licks = sqrt(wild), far = 0.93 + 0.957 * licks; far = sqrt(max(min(far * far, 4.6) - off * off, 0));
+float stop = off < 0.93 ? sqrt(0.8649 - off * off) : -far, go = (far - stop) / 14, lets = 1;
+float3 fire = 0;
+[loop] for (int m = 0; m < 14; m++) {
+  float z = far - (m + 0.5) * go;
+  float3 v = side + W * z; float r = length(v), h = r - 0.93;
+  if (h <= 0 || go <= 0) continue;
+  float3 d = v / r, e = X.Turn(X.Turn(d, -1.5 * h, 0), 0.5 * h, 1) - float3(0, 0, 0.55 * h);
+  float lump = X.Of(Texture2DSampleLevel(Flow, FlowSampler, e.xz * 0.106 + e.yy * 0.061 + float2(Luck, -t * 0.02), 1).r);
+  float x = h / ((0.004 + 0.66 * pow(X.S(-0.18, 0.85, lump + 0.28 * d.z), 1.4)) * licks);
+  if (x >= 1.45) continue;
+  e += (float3(Texture2DSampleLevel(Flow, FlowSampler, v.xz * 0.144 + v.yy * 0.07 - float2(0, t * 0.03), 0).rg, Texture2DSampleLevel(Flow, FlowSampler, v.zy * 0.144 + v.xx * 0.07, 0).r) - 0.5) * 1.2 * h;
+  // Out along them all the time: before one has gone too far another has taken its place.
+  float c = frac(t * 0.9 + Luck), g = frac(c + 0.5), w = X.S(0, 1, 1 - abs(2 * c - 1)), u = X.S(0, 1, 1 - abs(2 * g - 1));
+  float one = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(X.Turn(e, 0.25 * h - 0.2 * c, 1)), lod).a, two = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(X.Turn(e.yzx, 0.25 * h - 0.2 * g, 1)), lod).a;
+  float much = X.S(0.4 + 0.52 * x, 0.66 + 0.52 * x, (one * w + two * u) / (w + u)) * (1 - X.S(0.8, 1.45, x));
+  float k = much * go * (1 - 0.8 * deep * deep) * saturate((Behind - Ahead + z * More.x) / (0.1 * More.x));
+  fire += X.Heat(0.3 + 0.42 * pow(1 - x / 1.5, 2)) * k * lets * 3.4;
+  lets *= exp(-3.2 * k);
+}
+sum = sum * lets + fire; hides = 1 - (1 - hides) * lets;
 // What the air round it catches, uneven as smoke is.
 if (off > 0.9) {
   float c = X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.13 + float2(Luck, t * 0.03), 0).r);
-  sum += X.E * exp(-(off - 0.95) / 0.33) * (1 - X.S(1.5, 2.15, off)) * X.S(0.9, 1, off) * (0.14 + 0.3 * X.S(-0.2, 0.9, c)) * there;
+  sum += X.E * exp(-max(off - 0.95, 0) / 0.36) * (1 - X.S(1.5, 2.15, off)) * X.S(0.9, 1, off) * (0.12 + 0.32 * X.S(-0.2, 0.9, c)) * there * (1 - hides);
 }
 return float4(sum * Glow, saturate(hides * 0.95) * saturate(Main.a));"""
 
@@ -224,7 +250,7 @@ if (x <= 0 || x >= 1) return 0;
 float at = frac(More.x) * 64, one = floor(at), two = fmod(one + 1, 64);
 float2 q = clamp(float2(x, UV.y), 0.006, 0.994);
 float4 a = Texture2DSample(Film, FilmSampler, (q + float2(fmod(one, 8), floor(one / 8))) / 8), b = Texture2DSample(Film, FilmSampler, (q + float2(fmod(two, 8), floor(two / 8))) / 8);
-float4 k = lerp(a * a, b * b, at - one) * float4(4, 2.5, 0.5, 0.8);  // the film_full of its facts
+float4 k = lerp(a * a, b * b, at - one) * float4(5, 3, 0.6, 0.8);  // the film_full of its facts
 float3 blue = More.w > 0.5 ? float3(0.05, 0.2, 1) : X.E * 1.3;
 float soft = saturate((Behind - Ahead) / max(length(across) * 0.03, 0.2));
 return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1 - exp(-0.8 * (k.r * 0.3 + k.g + k.b))) * soft);"""

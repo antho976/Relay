@@ -34,14 +34,16 @@ pub struct Like {
     pub sunk: f32,
     /// How much more it lights than it is drawn: one that stands before a wall would else be drawn on white.
     pub casts: f32,
+    /// How bright it is drawn, all through its middle: more, and it is no yellow any more but pale.
+    pub gives: f32,
 }
 
 pub const LIKES: &[Like] = &[
-    Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17, casts: 40. },
-    Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15, casts: 40. },
-    Like { name: "torch", size: 0.42, base: 0.14, slim: 0.12, tongues: 11, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.3, casts: 20. },
-    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1, casts: 32. },
-    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 32. },
+    Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17, casts: 40., gives: 2.1 },
+    Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15, casts: 40., gives: 2.1 },
+    Like { name: "torch", size: 0.56, base: 0.13, slim: 0.125, tongues: 12, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.24, casts: 33., gives: 2.2 },
+    Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.115, tongues: 22, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.1, casts: 32., gives: 1.8 },
+    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 32., gives: 1.8 },
 ];
 
 /// Its blue foot, whatever the flame's own colours are of: only fire has one.
@@ -146,7 +148,7 @@ pub struct Fire {
 
 /// What the card is told of one: all but the fire is an orb's.
 fn told(ramp: [V3; 3], fire: Fire) -> Option<Own> {
-    Some(Own { shield: false, ramp, px: 0., wild: 0., rise: 0., rims: 0, by: 1., skins: Vec::new(), noises: Vec::new(), fire: Some(fire), cells: None })
+    Some(Own { shield: false, ramp, px: 0., wild: 0., rise: 0., rims: 0, by: 1., skins: Vec::new(), noises: Vec::new(), fire: Some(fire), cells: None, licks: [0.; 2] })
 }
 
 impl Boxes {
@@ -332,7 +334,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
     let beat = |k: f32, s: f32| (TAU * (n.phase() * n.times(k) + s)).sin();
     let now = 1. + like.flicker * a.wild * (0.5 * beat(2.3, 0.1) + 0.35 * beat(5.1, 0.4) + 0.3 * beat(8.3, 0.7) * beat(0.7, 0.2));
     // As bright, the thicker it is: a metre of it gives as much less.
-    let gain = now * if is_torn { 1.8 / (like.slim + like.base * 0.7) } else { 2.1 / like.slim } / a.wide;
+    let gain = now * if is_torn { like.gives / (like.slim + like.base * 0.7) } else { like.gives / like.slim } / a.wide;
     let much_blue = like.blue;
     let glows = lights(boxes.as_deref(), axis, |p| add(foot, mul(p, h)));
     let (own, held) = (axis.clone(), boxes.clone());
@@ -382,7 +384,7 @@ pub fn flame(n: &Now) -> Glow {
     let (ball, foot) = burning(n, &shape, if a.fiery { BLUE } else { mul(a.ramp[2], 1.3) });
     // What it lights it lights as if it were many times as bright as it is shown, and whiter: a screen has no more. Logs in
     // it are not lit so, and are seen dark before it.
-    let mut g = Glow { balls: vec![ball], white: if a.fiery { 0.3 } else { 0.1 }, soft: a.size * 0.28, ..Default::default() };
+    let mut g = Glow { balls: vec![ball], white: if !a.fiery { 0.1 } else if a.like.churn > 0. { 0.17 } else { 0.3 }, soft: a.size * 0.28, ..Default::default() };
     if a.smoke > 0. {
         g.balls.push(smoke(n, &shape.0, foot));
     }
