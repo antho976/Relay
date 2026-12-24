@@ -20,6 +20,7 @@ pub mod groom;
 pub mod hollows;
 pub mod hull;
 pub mod jobs;
+pub mod keep;
 pub mod mcp;
 pub mod ornament;
 pub mod model;

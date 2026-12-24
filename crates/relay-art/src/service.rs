@@ -366,6 +366,8 @@ impl Service {
         json!({
             "uptime_s": self.started.elapsed().as_secs(),
             "memory_mb": crate::daemon::resident() >> 20,
+            // Of all that is kept, and what calls are at work with: the rest of the memory goes back in some seconds of quiet.
+            "kept": {"things": crate::keep::many(), "in_use_mb": crate::keep::live().map(|n| n >> 20)},
             "calls": crate::jobs::all(),
             "parts": {"entries": p.len(), "bytes": p.held(), "hits": p.hits, "misses": p.misses},
             "assets": {"entries": a.len(), "bytes": a.held(), "hits": a.hits, "misses": a.misses},

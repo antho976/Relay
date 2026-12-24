@@ -45,7 +45,6 @@ impl Room {
 }
 
 /// One that grew, by what it is asked to be, the bare body and its bones; and by what was in its room.
-#[derive(Clone)]
 pub struct Grown { of: Key, near: Key, pub groom: Arc<Groom> }
 
 /// What of a groom does not hang on what is worn; none for one that asks more of a figure than what is near it.
@@ -101,7 +100,7 @@ fn within(f: &Figure, room: &[V3; 2]) -> Key {
 }
 
 /// One of `kept`, all of what is asked for, that would grow just so on this figure, and something to know it by.
-pub fn again(kept: &[Grown], f: &Figure) -> Option<(Key, Arc<Groom>)> {
+pub fn again(kept: &[Arc<Grown>], f: &Figure) -> Option<(Key, Arc<Groom>)> {
     kept.iter().find(|k| k.groom.room.is_some_and(|r| within(f, &r) == k.near)).map(|k| (k.name(), k.groom.clone()))
 }
 

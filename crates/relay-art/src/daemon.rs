@@ -61,13 +61,16 @@ fn detached(command: &mut std::process::Command) {
 pub struct Options {
     pub socket: PathBuf,
     pub idle: Duration,
+    /// The most that stays in memory between calls, all together, but for what is worked on (`keep.rs`).
+    pub keep_bytes: usize,
+    /// The most that parts and assets take of it: what is worked on may be large.
     pub cache_bytes: usize,
     pub disk_cache: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: crate::shelf::room(1 << 30, 8), disk_cache: true }
+        Options { socket: socket_path(), idle: Duration::from_secs(600), keep_bytes: 1 << 30, cache_bytes: crate::shelf::room(1 << 30, 8), disk_cache: true }
     }
 }
 
@@ -122,6 +125,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         let program = std::env::current_exe().ok().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).map(PathBuf::from);
         let stamp = program.as_deref().and_then(program_stamp);
         let mut given = 0;
+        let mut late = 0;
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(2).min(idle));
             if stamp.is_some() && program.as_deref().and_then(program_stamp) != stamp {
@@ -130,9 +134,11 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
             let quiet = started.elapsed().as_secs().saturating_sub(last.load(Ordering::Relaxed));
             // Done for now: what the last calls used goes back to the machine, once.
             let at = last.load(Ordering::Relaxed);
-            if busy.load(Ordering::Relaxed) == 0 && quiet >= 3 && at != given {
+            // And once more after what pictures are made of went too, 90 s after the last one (`render/keep.rs`).
+            if busy.load(Ordering::Relaxed) == 0 && (quiet >= 3 && at != given || quiet >= 100 && at != late) {
                 give_back();
                 given = at;
+                if quiet >= 100 { late = at }
             }
             // Or it works for nobody, and does not come to where it would see that.
             if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) || crate::jobs::stuck() {
@@ -141,9 +147,21 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
             }
         });
     }
+    let calls = Arc::new(std::sync::Mutex::new(crate::keep::Calls::default()));
+    // What is let go of after a call goes on a thread of its own, so that nobody waits for it. What calls are at
+    // work with counts too, so while others are at work the limit is a larger one.
+    let (done, after) = std::sync::mpsc::channel::<(bool, Vec<u64>)>();
+    {
+        let (most, all) = (opts.keep_bytes, opts.cache_bytes.max(opts.keep_bytes));
+        std::thread::spawn(move || while let Ok(mut last) = after.recv() {
+            while let Ok(next) = after.try_recv() { last = next }
+            let (others, steps) = last;
+            crate::keep::within(if others { all } else { most }, &steps);
+        });
+    }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let (service, last, busy, socket) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone());
+        let (service, last, busy, socket, calls, done) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone(), calls.clone(), done.clone());
         last.store(started.elapsed().as_secs(), Ordering::Relaxed);
         std::thread::spawn(move || {
             let Ok(write) = stream.try_clone() else { return };
@@ -155,6 +173,8 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                     continue;
                 }
                 busy.fetch_add(1, Ordering::Relaxed);
+                let from = crate::keep::next();
+                let mut on = String::new();
                 let answer = match serde_json::from_str::<Value>(&line) {
                     Err(e) => fail(format!("not JSON: {e}")),
                     Ok(req) if req["op"] == "shutdown" => {
@@ -164,11 +184,21 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                         let _ = write.flush();
                         crate::jobs::quit();
                     }
-                    Ok(req) => service.handle(&req),
+                    Ok(req) => {
+                        // What it is about: a recipe or a file, in its worktree.
+                        if let Some(of) = req["recipe"].as_str().or(req["path"].as_str()) { on = format!("{}/{of}", req["root"].as_str().unwrap_or("")) }
+                        service.handle(&req)
+                    }
                 };
-                busy.fetch_sub(1, Ordering::Relaxed);
+                let others = busy.fetch_sub(1, Ordering::Relaxed) > 1;
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
-                if writeln!(write, "{answer}").and_then(|_| write.flush()).is_err() {
+                let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();
+                drop(answer);
+                let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                let hand = calls.after(&on, from);
+                let _ = done.send((others, calls.steps(hand)));
+                drop(calls);
+                if gone {
                     break;
                 }
             }
