@@ -67,7 +67,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: 1 << 30, disk_cache: true }
+        Options { socket: socket_path(), idle: Duration::from_secs(600), cache_bytes: crate::shelf::room(1 << 30, 8), disk_cache: true }
     }
 }
 

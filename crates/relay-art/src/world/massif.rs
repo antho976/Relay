@@ -339,7 +339,9 @@ pub fn massif(s: &Massif, level: u8) -> Result<Mesh, String> {
         } }
     });
     let mut g = Grid::filled(n, lo, cell, d);
-    let net = g.net(true);
+    let mut net = g.net(true);
+    // Hollows shut up inside it nobody sees, and a game would draw them.
+    net.drop_hollows(1.);
     if net.tris.is_empty() { return Err("the rock came to nothing; make it larger or give it another seed".into()) }
     // Where it stands out and where it lies low, at the size of its blocks and of its chips.
     let bend: Vec<[f32; 2]> = net.p.par_iter().map(|p| {

@@ -165,11 +165,12 @@ fn main() -> ExitCode {
         if req["op"] == "shutdown" {
             json!({"ok": true})
         } else {
-            // What fell and was painted once need not be again for a call that has no daemon.
-            relay_art::cache::Cache::default_disk().into_iter().for_each(|d| { relay_art::fx::maps::keep_in(d.clone()); relay_art::cloth::keep_in(d) });
-            relay_art::tex::shelf::keep_in(relay_art::cache::Cache::default_disk(), relay_art::tex::shelf::WORTH_MS);
+            // What fell, grew and was painted once need not be again for a call that has no daemon.
+            let disk = relay_art::cache::Cache::default_disk();
+            disk.iter().for_each(|d| { relay_art::fx::maps::keep_in(d.clone()); relay_art::cloth::keep_in(d.clone()) });
+            relay_art::tex::shelf::keep_in(disk.clone(), relay_art::tex::shelf::WORTH_MS);
             let _now = relay_art::now::Local::start(&root, &req);
-            Service::new(Default::default()).handle(&req)
+            Service::new(relay_art::engine::Engine::new(relay_art::cache::Cache::new(relay_art::shelf::room(1 << 30, 8), disk))).handle(&req)
         }
     } else {
         // A daemon that stopped between the connect and the call (idle, or replaced by a new build)

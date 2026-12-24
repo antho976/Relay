@@ -6,7 +6,8 @@
 //!
 //! Results live in memory under a byte cap, oldest use dropped first. The disk folder
 //! (`~/.cache/relay-art`) keeps only what is slow to make again and is read back: cloth that fell
-//! (`cloth/`), painted pictures (`maps/`, `tex::shelf`) and what effects take to a game (`fx/`). It is held under a byte cap of its own ([`trim_disk`]).
+//! (`cloth/`), what grew and its covers ([`crate::shelf`]), painted models (`maps/`, `tex::shelf`) and what effects take to
+//! a game (`fx/`). It is held under a byte cap of its own ([`trim_disk`]).
 
 use crate::recipe::{AssetRecipe, Part};
 use std::collections::HashMap;

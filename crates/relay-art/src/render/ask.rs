@@ -625,7 +625,7 @@ impl Ask {
         };
         let o = Opts::of(v, "render()", TOP)?;
         let draft = o.flag("draft", false)?;
-        let mood = super::mood::Mood::read(&o)?;
+        let mut mood = super::mood::Mood::read(&o)?;
         let of = match o.get("of") {
             None => Vec::new(),
             Some(Value::Array(a)) => a.iter().enumerate().map(|(i, v)| thing(v, i)).collect::<Res<_>>()?,
@@ -681,12 +681,16 @@ impl Ask {
             Some(v) => Back::Color(color(v, "background (or \"clear\", \"env\", \"glow\", \"clouds\", \"cavern\", \"hall\")")?),
         };
         let tone = match o.text("tone")? {
+            // A sky holds more than a screen does.
+            None if sky.is_some() => Tone::Aces,
             None | Some("neutral") => Tone::Neutral,
             Some("agx") => Tone::Agx,
             Some("aces") => Tone::Aces,
             Some("plain") => Tone::Plain,
             Some(t) => return Err(format!("tone is neutral (colours as given), agx (film), aces (more contrast) or plain, not {t:?}")),
         };
+        // Out of doors shade is light too: a film's hard shadows are opened a little, unless a look was asked for.
+        if sky.is_some() && o.get("tone").is_none() && mood.grade.is_none() { mood.grade = Some(super::mood::Grade::OPEN) }
         let sizes = match o.get("sizes") {
             None => Vec::new(),
             Some(v) => v.as_array().and_then(|a| a.iter().map(|x| x.as_u64().filter(|x| (8..=8192).contains(x)).map(|x| x as u32)).collect::<Option<Vec<_>>>()).ok_or_else(|| format!("sizes is a list of pixels across, not {v}"))?,

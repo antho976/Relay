@@ -113,15 +113,30 @@ fn a_thigh_that_bulges_through_a_plate_is_seen() {
     assert!(t.severity == Severity::Error && t.message.starts_with("Skin shows through Plate"), "{t:?}");
 }
 
-/// The same place as two plates: told of, and no error.
+/// The same with a plate for a thigh. One that slides out whole lies over the other with its own edge, and is no hole in it.
 #[test]
-fn a_plate_that_goes_into_another_is_no_hole_in_it() {
+fn a_plate_that_bulges_through_another_is_seen_and_one_that_lies_over_it_is_not() {
+    let through = |on: &dyn Fn(V3) -> Vec<(u16, f32)>| {
+        let mut m = body();
+        m.block([0.05, -0.07, 0.62], [0.15, -0.066, 0.74], 24, 2, 0, on);
+        m.block([0.03, -0.085, 0.58], [0.17, -0.075, 0.78], 20, 1, 0, &one(1));
+        told(&m.figure(&["Skin", "Plate", "Plate2"], &[(2, [0., -0.02, 0.])])).1
+    };
+    let bulge = through(&|p| vec![(if (p[0] - 0.1).abs() < 0.025 && (p[2] - 0.68).abs() < 0.035 { 2 } else { 1 }, 1.)]);
+    let t = of(&bulge, "shows");
+    assert!(t.severity == Severity::Error && t.message.starts_with("Plate2 shows through Plate"), "{t:?}");
+    let over = through(&one(2));
+    assert!(over.iter().all(|f| f.check != "shows"), "{over:?}");
+}
+
+/// Between two halves of a plate one looks past an edge at what is covered straight ahead.
+#[test]
+fn what_is_seen_through_a_slit_comes_through_nothing() {
     let mut m = body();
-    m.block([0.07, -0.07, 0.64], [0.13, -0.066, 0.72], 6, 2, 0, &one(2));
-    m.block([0.03, -0.085, 0.6], [0.17, -0.075, 0.76], 10, 1, 0, &one(1));
-    let (_, moving) = told(&m.figure(&["Skin", "Plate", "Plate2"], &[(2, [0., -0.02, 0.])]));
-    let t = of(&moving, "shows");
-    assert!(t.severity == Severity::Warning && t.message.starts_with("Plate2 shows through Plate"), "{t:?}");
+    m.block([0.0, -0.105, 0.5], [0.09, -0.095, 0.8], 20, 1, 0, &one(2));
+    m.block([0.11, -0.105, 0.5], [0.2, -0.095, 0.8], 20, 1, 0, &one(2));
+    let (still, moving) = told(&m.figure(&["Skin", "Plate"], &[(2, [0., 0., 0.])]));
+    assert!(still.iter().chain(&moving).all(|f| f.check != "shows"), "{still:?} {moving:?}");
 }
 
 /// A tuft two millimetres wide is ten times that where its root spreads, and as long as it was; one held at both ends is torn out.
