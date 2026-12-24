@@ -6,11 +6,14 @@ use relay_art::render::eye::{Eye, View};
 use relay_art::render::gpu;
 use relay_art::render::light::{Gobo, Light, Sky, Window, World};
 use relay_art::render::material::{Holes, Laid, Material, Picture};
+use relay_art::render::mood::{Hangs, Mote};
 use relay_art::render::pool;
+use relay_art::render::relief::Relief;
 use relay_art::render::scene::{Catch, Scene, Thing};
-use relay_art::render::shoot::{develop, Film, Shot};
+use relay_art::render::shoot::{develop, Film, Print, Shot};
 use relay_art::render::trace::Rules;
-use relay_art::render::volume::Air;
+use relay_art::fluid::Cloud;
+use relay_art::render::volume::{Air, Haze, Layer, Puff};
 use relay_mesh::math::{Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
@@ -65,7 +68,9 @@ fn picture(f: impl Fn(f32, f32) -> [f32; 4]) -> Arc<Picture> {
 
 /// Something to draw both ways.
 struct Set<'a> {
-    things: Vec<Thing<'a>>,
+    /// The same things at an odd number of moments.
+    moments: Vec<Vec<Thing<'a>>>,
+    air: fn() -> Air,
     lights: Vec<Light>,
     world: World,
     catch: Option<Catch>,
@@ -78,13 +83,26 @@ fn shot(size: [u32; 2], samples: u32) -> Shot {
     Shot { size, samples, noise: 0., until: None, seed: 3, rules: Rules { depth: 24, caustics: false, clamp: 6., world: true, behind: [0.5; 3] }, exposure: 1., clean: false }
 }
 
-fn both(set: Set) -> (Film, Film) {
+fn no_air() -> Air {
+    Air::new(None, Vec::new(), 1.)
+}
+
+fn both(mut set: Set) -> (Film, Film) {
+    let moments: Vec<&[Thing]> = set.moments.iter().map(|m| &m[..]).collect();
+    let mut air = (set.air)();
+    air.lamps(&mut set.lights, 26);
     let world = Arc::new(set.world);
     let pool = set.pool.then_some(([0.; 3], 1.5));
-    let drawn = || gpu::film(&gpu::Job { moments: &[&set.things], least: 0., air: &Air::new(None, Vec::new(), 1.), lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
+    let motes = hanging(&set.eye);
+    let span = [set.eye.focus - 1.5, set.eye.focus + 1.5];
+    let drawn = || gpu::film(&gpu::Job { moments: &moments, least: 1e-5, air: &air, lights: &set.lights, world: &world, catch: set.catch, eye: &set.eye, shot: &set.shot, pool, glow: true, motes: &motes, relief: Some(span), most: None }).unwrap_or_else(|e| panic!("the card did not draw it: {e}"));
     let (card, again) = (drawn(), drawn());
     assert!(card.film.light == again.film.light && card.film.clear == again.film.clear, "the card drew it otherwise the second time");
-    let mut scene = Scene::new(&set.things, set.lights, world, set.catch);
+    let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
+    if !air.is_empty() {
+        scene.air = Some(Box::new(air));
+        scene.light_air(&set.eye, set.shot.size, &set.shot.rules, set.shot.seed);
+    }
     if let Some((mid, reach)) = pool {
         pool::fill(&mut scene, &set.eye, &set.shot, mid, reach);
     }
@@ -92,7 +110,38 @@ fn both(set: Set) -> (Film, Film) {
     a.0.sort();
     a.1.sort();
     assert_eq!(a.0, a.1);
+    asked(&motes.iter().map(|m| scene.mote(m)).collect::<Vec<_>>(), &card.motes);
+    shaped(&Relief::of(&scene, &set.eye, set.shot.size, set.shot.seed, span), &card.relief.expect("it was asked for"));
     (develop(&scene, &set.eye, &set.shot, true), card.film)
+}
+
+/// Places in the air all over the picture, nearer and farther, each other one lit by what lamps there are.
+fn hanging(eye: &Eye) -> Vec<Hangs> {
+    (0..300u32).map(|i| {
+        let (from, way) = eye.ray((i % 20) as f32 / 19., (i / 20) as f32 / 14., || [0.5; 2]);
+        let far = eye.focus * (0.5 + 0.1 * (i % 11) as f32);
+        let at: V3 = std::array::from_fn(|k| from[k] + way[k] * far);
+        Hangs { at, far, from, way, to: way.map(|x| -x), which: i, seed: 9, lit: i % 2 == 0 }
+    }).collect()
+}
+
+/// The same motes are hidden, and those that are not hang in the same light.
+fn asked(a: &[Option<Mote>], b: &[Option<Mote>]) {
+    assert!(a.len() == b.len() && a.iter().any(|m| m.is_some()) && a.iter().any(|m| m.is_none()), "some are seen, and some are not");
+    let other = a.iter().zip(b).filter(|(a, b)| a.is_some() != b.is_some()).count();
+    let (mut all, mut off) = (1e-6, 0.);
+    for (a, b) in a.iter().zip(b).filter_map(|(a, b)| Some(((*a)?, (*b)?))) {
+        all += a.lets + a.light.iter().sum::<f32>();
+        off += (a.lets - b.lets).abs() + (0..3).map(|k| (a.light[k] - b.light[k]).abs()).sum::<f32>();
+    }
+    assert!(other <= 3 && off / all < 0.003, "{other} motes are hidden by one alone, the rest is {off} of {all} off");
+}
+
+/// The same shape, looked up and not guessed: but where a ray grazes an edge there is nothing to tell them apart by.
+fn shaped(a: &Relief, b: &Relief) {
+    let off = |a: &Print, b: &Print| a.px.iter().zip(&b.px).flat_map(|(a, b)| (0..4).map(move |k| (a[k] - b[k]).abs())).sum::<f32>() / a.px.len() as f32;
+    let (n, d) = (off(&a.normal, &b.normal), off(&a.depth, &b.depth));
+    assert!(a.normal.px.iter().any(|p| p[3] > 0.) && n < 1e-3 && d < 1e-3, "its ways are {n} off and how near it is {d}");
 }
 
 fn none() -> bool {
@@ -153,11 +202,128 @@ fn a_whole_picture_is_the_same() {
         let mut shot = Shot { clean, noise: 0.02, ..shot([200, 150], 256) };
         shot.rules.world = !clear;
         let things = if clear { things().split_off(1) } else { things() };
-        let (a, b) = both(Set { things, lights: vec![soft_box(), Light::ball([-3., -2., 2.], 0.05, [60.; 3])], world: sky(), catch: clear.then_some(Catch { z: -1., color: 0.3 }), eye: eye.part(part), shot, pool: true });
+        let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box(), Light::ball([-3., -2., 2.], 0.05, [60.; 3])], world: sky(), catch: clear.then_some(Catch { z: -1., color: 0.3 }), eye: eye.part(part), shot, pool: true });
         let [mean, each, rest] = apart(what, &a, &b);
         println!("samples {} {}, noise {} {}, worst {:?} {:?}", a.mean, b.mean, a.noise, b.noise, a.worst, b.worst);
         assert!(mean < 0.002 && each < 0.02 && rest < 0.004 && (a.mean / b.mean - 1.).abs() < 0.01 && (a.noise / b.noise - 1.).abs() < 0.01, "{what}");
     }
+}
+
+/// Haze that lies unevenly and turns to its colour far off, with fog on the floor.
+fn hazy() -> Air {
+    let layer = |thick: f32, low: Option<[f32; 2]>, uneven: f32| Layer { thick, color: [0.8, 0.9, 1.], far: low.is_none().then_some([1., 0.6, 0.3]), low, uneven, billows: 1.5, seed: 5 };
+    Air::new(Some(Haze { mid: [0.; 3], reach: 4., ahead: 0.5, layers: vec![layer(0.08, None, 0.6), layer(0.3, Some([-1., 0.3]), 0.)], turns: ([0.; 3], [0., 1., 0.], 3.) }), Vec::new(), 0.4)
+}
+
+/// A ragged ball of smoke, that burns within or does not.
+fn cloud(glow: f32) -> Puff {
+    let n = [40usize, 36, 44];
+    let step = 1.6 / 44.;
+    let lo = [-0.5 * n[0] as f32 * step, -0.5 * n[1] as f32 * step, 0.];
+    let at = |i: usize| -> [f32; 3] { [i % n[0], i / n[0] % n[1], i / (n[0] * n[1])].map(|x| x as f32 + 0.5) };
+    let full = |i: usize| {
+        let q = at(i);
+        let p: [f32; 3] = std::array::from_fn(|k| lo[k] + q[k] * step - [0., 0., 0.75][k]);
+        let r = p.iter().map(|x| x * x).sum::<f32>().sqrt() / 0.6;
+        ((1. - r) * 3. + (p[0] * 23.).sin() * (p[1] * 19.).cos() * (p[2] * 17.).sin() * 0.8).clamp(0., 1.)
+    };
+    let all = n[0] * n[1] * n[2];
+    let thick: Vec<f32> = (0..all).map(full).collect();
+    let heat = if glow > 0. { thick.iter().enumerate().map(|(i, t)| (t * (1.2 - at(i)[2] / 44.)).clamp(0., 1.)).collect() } else { Vec::new() };
+    let c = Cloud { n, lo, step, thick, heat, blocks: Vec::new(), wide: [0; 3], lost: false }.blocked();
+    Puff { cloud: Arc::new(c), at: [0.9, -0.2, -0.9], size: 1.2, thick: 4., color: [0.9, 0.85, 0.8], ahead: 0.4, fire: [[1., 0.6, 0.2], [1., 0.2, 0.03]], glow }
+}
+
+fn smoky() -> Air {
+    Air::new(None, vec![cloud(0.)], 0.4)
+}
+fn burning() -> Air {
+    Air::new(None, vec![cloud(6.)], 0.4)
+}
+fn all_air() -> Air {
+    let h = Haze { mid: [0.; 3], reach: 4., ahead: 0.5, layers: vec![Layer { thick: 0.1, color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 1.) };
+    Air::new(Some(h), vec![cloud(0.), Puff { at: [-1.2, 0.3, -0.9], ..cloud(8.) }], 0.4)
+}
+
+/// Haze, fog, smoke and fire round a ball: light found in them, what they let through, and fire as a lamp.
+#[test]
+fn the_air_is_the_same() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(6., -1.), ball([-0.3, 0., -0.3], 0.7));
+    let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { color: [0.8, 0.25, 0.15], rough: 0.4, ..Default::default() }.ready()], [Material { glass: 1., rough: 0., color: [1.; 3], ..Default::default() }.ready()]];
+    for (what, air, flat, floor, lamps, of) in [("haze", hazy as fn() -> Air, false, true, true, 1), ("smoke", smoky, false, true, true, 1), ("fire alone", burning, false, true, false, 1), ("all of it", all_air, false, true, true, 2), ("on nothing", all_air, false, false, true, 1), ("flat", all_air, true, true, true, 1)] {
+        let mut things = vec![Thing { mesh: &b, mats: &mats[of], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
+        if floor {
+            things.insert(0, Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] });
+        }
+        let eye = View { tilt: 12., flat, ..Default::default() }.fit([96, 72], b.positions.iter().map(|p| p.map(|x| x * 2.)), [0.; 3], 1.5);
+        let mut shot = shot([96, 72], 64);
+        shot.rules.world = floor;
+        let lights = if lamps { vec![soft_box(), Light::spot([2., 2.5, 3.], [0.; 3], 0.03, 30., 0.4, [600.; 3])] } else { Vec::new() };
+        let world = if lamps { sky() } else { World::even([0.; 3]) };
+        let (a, b) = both(Set { moments: vec![things], air, lights, world, catch: (!floor).then_some(Catch { z: -1., color: 0.3 }), eye, shot, pool: true });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.002 && each < 0.01 && rest < 0.002, "{what}");
+    }
+}
+
+/// A ball that goes by and one that turns, lit by a plate that goes about, seen by an eye that does.
+#[test]
+fn what_goes_about_is_the_same() {
+    if none() {
+        return;
+    }
+    let dots = picture(|u, v| [0.9, 0.5 + 0.5 * (u * 30.).sin(), 0.3, if (v * 6.).fract() < 0.6 { 1. } else { 0. }]);
+    let (paper, b, plate) = (slab(6., -1.), ball([0.; 3], 0.7), slab(0.5, 0.));
+    let mats = [
+        [Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()],
+        [Material { color: [0.8, 0.25, 0.15], rough: 0.3, ..Default::default() }.ready()],
+        [Material { color: [1.; 3], color_map: Some(Laid::plain(dots, 1.)), holes: Holes::Cut(0.5), ..Default::default() }.ready()],
+        [Material { emit: [12., 9., 6.], ..Default::default() }.ready()],
+        [Material { glass: 1., rough: 0., color: [0.9, 1., 0.9], ..Default::default() }.ready()],
+        [Material { soft: 0.04, color: [0.9, 0.6, 0.5], ..Default::default() }.ready()],
+    ];
+    for (what, second, gone) in [("one goes by", 1, false), ("cut out", 2, false), ("glass", 4, false), ("skin", 5, false), ("the eye too", 1, true)] {
+        let then = |t: f64| vec![
+            Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] },
+            Thing { mesh: &b, mats: &mats[1], xf: Xf::translate([-0.9 + 0.3 * t, 0., 0.1 * t]), seen: true, subject: true, many: &[] },
+            Thing { mesh: &b, mats: &mats[second], xf: Xf::translate([0.7, 0., 0.]).then_after(&Xf::rotate(0, 40. * t)).then_after(&Xf::scale([1., 0.6, 1.])), seen: true, subject: true, many: &[] },
+            Thing { mesh: &plate, mats: &mats[3], xf: Xf::translate([0.4 * t, 0.3, 1.6]).then_after(&Xf::rotate(0, 180.)), seen: true, subject: false, many: &[] },
+        ];
+        let mut eye = View { tilt: 20., ..Default::default() }.fit([96, 72], b.positions.iter().map(|p| [p[0] * 2., p[1], p[2]]), [0.; 3], 1.5);
+        if gone {
+            eye.goes = Some(relay_art::render::eye::Goes { about: [0.; 3], spin: 0.2, pan: [0.05, -0.03], shift: [0.1, 0., 0.05] });
+        }
+        let (a, b) = both(Set { moments: [-1., -0.5, 0., 0.5, 1.].map(then).into(), air: if gone { all_air } else { no_air }, lights: vec![soft_box()], world: sky(), catch: None, eye, shot: shot([96, 72], 64), pool: true });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.004 && each < 0.05 && rest < 0.004, "{what}");
+    }
+}
+
+/// With little memory a picture is drawn in bands, and is the same; with too little it is not drawn, and why is said.
+#[test]
+fn little_memory_is_enough_or_said_to_be_too_little() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
+    let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { metal: 1., rough: 0.2, color: [0.9, 0.7, 0.3], ..Default::default() }.ready()]];
+    let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
+    let (world, air) = (Arc::new(sky()), no_air());
+    let size = [300, 500];
+    let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
+    let shot = Shot { clean: true, noise: 0.03, ..shot(size, 64) };
+    let draw = |most: Option<u64>| gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: true, motes: &[], relief: None, most }).map(|d| (d.film, d.bytes));
+    let (whole, bytes) = draw(None).unwrap();
+    let (some, less) = draw(Some(72 << 20)).unwrap();
+    assert!(less < bytes && less <= 72 << 20, "{less} bytes of {bytes}");
+    let off = whole.light.iter().zip(&some.light).filter(|(a, b)| a != b).count();
+    assert!(off == 0 && whole.clear == some.clear && whole.worst == some.worst, "{off} pixels are otherwise in bands");
+    let why = draw(Some(20 << 20)).err().unwrap();
+    assert!(why.contains("MB"), "{why}");
+    assert!(draw(None).unwrap().0.light == whole.light, "and then it is drawn as before");
 }
 
 /// Neither what was drawn before nor how large it was shows in a picture.
@@ -174,7 +340,7 @@ fn the_same_picture_is_the_same_whatever_came_before() {
         let things = [Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[k], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
         let eye = View { tilt: 20., ..Default::default() }.fit(size, b.positions.iter().copied(), [0.; 3], 1.);
         let shot = Shot { clean, noise: 0.02, ..shot(size, 128) };
-        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2 }).unwrap_or_else(|e| panic!("{e}")).film
+        gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, lights: &[soft_box()], world: &world, catch: None, eye: &eye, shot: &shot, pool: Some(([0.; 3], 1.5)), glow: k == 2, motes: &[], relief: None, most: None }).unwrap_or_else(|e| panic!("{e}")).film
     };
     for clean in [true, false] {
         let first = draw(1, [96, 64], clean);
@@ -228,7 +394,7 @@ fn each_surface_is_the_same() {
         let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [m.ready()]];
         let things = vec![Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
         let eye = View { tilt: 20., fstop: None, ..Default::default() }.fit([64, 64], b.positions.iter().copied(), [0.; 3], 1.);
-        let (a, b) = both(Set { things, lights: vec![soft_box()], world: sky(), catch: None, eye, shot: shot([64, 64], 64), pool: false });
+        let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world: sky(), catch: None, eye, shot: shot([64, 64], 64), pool: false });
         let [mean, each, rest] = apart(what, &a, &b);
         assert!(mean < 0.0005 && each < 0.002 && rest < 0.001, "{what}");
     }
@@ -270,7 +436,7 @@ fn each_light_is_the_same() {
             let eye = View { tilt: 25., ..Default::default() }.fit([64, 64], b.positions.iter().copied(), [0.; 3], 1.);
             let mut shot = shot([64, 64], 64);
             shot.rules.world = floor;
-            let (a, b) = both(Set { things, lights: lights.clone(), world: world(), catch: (!floor).then_some(Catch { z: -1., color: 0.3 }), eye, shot, pool: false });
+            let (a, b) = both(Set { moments: vec![things], air: no_air, lights: lights.clone(), world: world(), catch: (!floor).then_some(Catch { z: -1., color: 0.3 }), eye, shot, pool: false });
             let [mean, each, rest] = apart(&name, &a, &b);
             assert!(mean < 0.0005 && each < 0.002 && rest < 0.001, "{name}");
         }

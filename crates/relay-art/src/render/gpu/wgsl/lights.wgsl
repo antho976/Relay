@@ -274,6 +274,9 @@ fn weigh_lights(p: vec3f, n: vec4f) {
     }
 }
 
+/// What hangs in the air is lit by what glows as if all of its picture were its mean.
+var<private> by_mean: bool;
+
 /// One of the lights by `odds`, and a place on it.
 fn aim_at(p: vec3f, pick0: f32, u: vec2f) -> Aim {
     let lamps_ = count();
@@ -326,12 +329,16 @@ fn aim_at(p: vec3f, pick0: f32, u: vec2f) -> Aim {
     o.on = true;
     o.glow = f3(g);
     let mat = mat_of(inst, insts[inst].id.x, face);
-    if mats[mat].pics.w != NONE { o.glow = emits(mat, uv_at(Met(true, 0., b, c, inst, face, mat))); }
+    if mats[mat].pics.w != NONE && !by_mean { o.glow = emits(mat, uv_at(Met(true, 0., b, c, inst, face, mat))); }
     return o;
 }
 
 /// How large a triangle was in the middle of the picture's time over how large it is now.
-fn shrunk(inst: u32, face: u32, now: Tri) -> f32 { return 1.; }
+fn shrunk(inst: u32, face: u32, now: Tri) -> f32 {
+    if !GOING || (insts[inst].id.w >> 8u) == 0u { return 1.; }
+    let was = tri_of(inst, face, corners_of(inst, face));
+    return length(cross(was.b - was.a, was.c - was.a)) / max(length(cross(now.b - now.a, now.c - now.a)), 1e-20);
+}
 
 /// The chance of having been aimed at a triangle of group `g`, met `far` along a way slanted `cos_` to it.
 fn group_chance(g: u32, far: f32, cos_: f32) -> f32 {

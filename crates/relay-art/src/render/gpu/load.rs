@@ -1,10 +1,12 @@
 //! A picture's things, materials and lights put on the card, as `wgsl/base.wgsl` has them.
 
+use super::air::{hang, Hanging};
 use super::card::Card;
+use super::goes::{goes, Goer, Going};
 use super::{shoot::Job, store::Store};
 use crate::render::light::{Gobo, Group, Light, Lit, Shape, World, MOST};
 use crate::render::material::{Holes, Laid, Material};
-use crate::render::scene::closes;
+use crate::render::scene::{closes, Thing};
 use bytemuck::{Pod, Zeroable};
 use relay_mesh::math::{cross, len, sub, unit, V3};
 use relay_mesh::{Data, Mesh};
@@ -53,15 +55,15 @@ pub(super) struct Setup {
     pub table: u32,
     pub pool_mask: u32,
     pub samples: u32,
-    pub clouds: u32,
+    pub pad: u32,
     pub noise: f32,
-    pub haze_layers: u32,
+    pub goes_wide: f32,
     pub band_top: u32,
     pub band_rows: u32,
-    pub pad: u32,
-    pub moments: u32,
-    pub going: u32,
-    pub going_first: u32,
+    pub goes_lo: V3,
+    pub steps: u32,
+    pub goes_hi: V3,
+    pub movers: u32,
 }
 
 /// Bits of [`Setup::flags`].
@@ -72,6 +74,12 @@ pub(super) mod on {
     pub const EVEN: u32 = 8;
     pub const CATCH: u32 = 16;
     pub const POOL: u32 = 32;
+    pub const MOVES: u32 = 64;
+    pub const TRIS_GO: u32 = 512;
+    pub const HAZE: u32 = 1024;
+    pub const AIR_READY: u32 = 2048;
+    pub const EYE_GOES: u32 = 4096;
+    pub const NET: u32 = 8192;
     pub const LIT_SEEN: u32 = 128;
     pub const CLEANS: u32 = 256;
 }
@@ -154,6 +162,10 @@ pub(super) struct Loaded {
     pub geos: wgpu::Buffer,
     pub mats: wgpu::Buffer,
     pub lamps: wgpu::Buffer,
+    pub air: Hanging,
+    pub going: Going,
+    /// What stands still, as the tree over all has it: more comes to it once what goes about has its trees.
+    pub still: usize,
     pub notes: Vec<String>,
 }
 
@@ -167,8 +179,9 @@ struct Plan {
     first: u32,
 }
 
-/// Something that glows: which material, its light, and its faces with the thing they are of.
-type Glow = (usize, V3, Vec<Lit>, Vec<[u32; 2]>);
+/// Something that glows: which material, its light, its faces with the thing they are of, and
+/// each place a corner of one that goes about comes by.
+type Glow = (usize, V3, Vec<Lit>, Vec<[u32; 2]>, Vec<V3>);
 
 fn key(parts: &[&[u8]]) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
@@ -177,7 +190,7 @@ fn key(parts: &[&[u8]]) -> [u8; 32] {
 }
 
 /// How a light lies on the card.
-fn lamp(l: &Light) -> Result<Lamp, String> {
+fn lamp(l: &Light) -> Lamp {
     use std::f32::consts::PI;
     let mut o = Lamp { at: l.at, glow: l.glow, flags: l.seen as u32 | (l.ghost as u32) << 1, ..Default::default() };
     match &l.shape {
@@ -192,9 +205,10 @@ fn lamp(l: &Light) -> Result<Lamp, String> {
             o.gobo = match gobo { Gobo::None => 0, Gobo::Window => 1, Gobo::Slats => 2, Gobo::Leaves => 3, Gobo::Rays => 4 };
         }
         Shape::Sun { edge } => (o.kind, o.wide) = (4, 1. - edge),
-        Shape::Fire(_) => return Err("it has fire".into()),
+        // Which cloud burns there is said once those are on the card.
+        Shape::Fire(_) => o.kind = 5,
     }
-    Ok(o)
+    o
 }
 
 /// How a picture lies on the card, laid as its material lays it.
@@ -239,8 +253,38 @@ fn world(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), w: &Arc<World>,
     Ok(())
 }
 
+/// Names all there is to a picture. This is here so that it no longer compiles when there is more to one than the shader
+/// knows: teach it that (gpu/mod.rs says where), or have [`load`] refuse a picture that has it, and only then name it here.
+fn named(job: &Job) {
+    use crate::render::{eye::{Eye, Goes}, scene::Catch, shoot::Shot, trace::Rules, volume::{Haze, Layer, Puff}};
+    for t in job.moments.iter().flat_map(|m| m.iter()) {
+        let Thing { mesh: _, mats, xf: _, seen: _, subject: _, many: _ } = t; // `many`: refused in draw.rs
+        for m in mats.iter() {
+            let Material {
+                name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
+                thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
+                other: _, cover: _, water: _, // refused in draw.rs
+            } = m;
+        }
+    }
+    for l in job.lights {
+        let Light { shape: _, at: _, glow: _, seen: _, ghost: _ } = l;
+    }
+    if let Some(Catch { z: _, color: _ }) = job.catch {}
+    let Eye { at: _, right: _, up: _, back: _, half: _, off: _, flat: _, lens: _, focus: _, goes } = job.eye;
+    if let Some(Goes { about: _, spin: _, pan: _, shift: _ }) = goes {}
+    let Shot { size: _, samples: _, noise: _, until: _, seed: _, rules, exposure: _, clean: _ } = job.shot;
+    let Rules { depth: _, caustics: _, clamp: _, world: _, behind: _ } = rules;
+    if let Some((h, _)) = job.air.haze() {
+        let Haze { mid: _, reach: _, ahead: _, layers, turns: _ } = h;
+        layers.iter().for_each(|Layer { thick: _, color: _, far: _, low: _, uneven: _, billows: _, seed: _ }| {});
+    }
+    job.air.clouds().for_each(|c| { let Puff { cloud: _, at: _, size: _, thick: _, color: _, ahead: _, fire: _, glow: _ } = c.puff; });
+}
+
 /// Puts the things of a picture on the card. What the shader does not know how to draw is an error in words.
 pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
+    named(job);
     let (device, queue) = (card.device.clone(), card.queue.clone());
     let gpu = (&device, &queue);
     let store = &mut card.store;
@@ -251,16 +295,19 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mut notes = Vec::new();
     let (mut insts, mut geos, mut mats): (Vec<Inst>, Vec<Geo>, Vec<Mat>) = Default::default();
     let mut plans: Vec<Plan> = Vec::new();
-    let mut trees: Vec<([u8; 32], u8)> = Vec::new();
+    let mut trees: Vec<([u8; 32], u32, u8)> = Vec::new();
     let mut glows: Vec<Glow> = Vec::new();
     let mut asks = false;
     let mut tri = 0u32;
-    for t in job.moments[job.moments.len() / 2] {
+    let mut going = Going::new(job.moments.len());
+    for (i, t) in job.moments[job.moments.len() / 2].iter().enumerate() {
         let m = t.mesh;
         let faces = m.corners() / 3;
         if faces == 0 {
             continue;
         }
+        let all: Vec<&Thing> = job.moments.iter().map(|m| &m[i]).collect();
+        let goer = if goes(&all, job.least) { going.add(store, gpu, &all, Goer { inst: insts.len() as u32, faces: faces as u32, seen: t.seen })? } else { 0 };
         let first = mats.len();
         let mut own: Vec<Material> = if t.mats.is_empty() { vec![Material::default()] } else { t.mats.to_vec() };
         let flip = t.xf.determinant() < 0.;
@@ -296,9 +343,10 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
             }
             let glow = o.mean_emit();
             if glow.iter().any(|g| *g > 0.) {
-                let (lit, at): (Vec<Lit>, Vec<[u32; 2]>) = (0..faces).filter(|f| of(*f) == k).map(|f| (f, corners(f))).filter(|(_, c)| size(c) > 0.).map(|(f, c)| (Lit { tri: 0, corners: c, area: size(&c) / 2. }, [insts.len() as u32, f as u32])).unzip();
+                let (lit, at): (Vec<Lit>, Vec<[u32; 2]>) = (0..faces).filter(|f| of(*f) == k).map(|f| (f, corners(f))).filter(|(_, c)| size(c) > 0.).enumerate().map(|(i, (f, c))| (Lit { tri: i as u32, corners: c, area: size(&c) / 2. }, [insts.len() as u32, f as u32])).unzip();
                 if !lit.is_empty() {
-                    glows.push((first + k, glow, lit, at));
+                    let far = if goer > 0 { all.iter().flat_map(|t| at.iter().flat_map(|a| (0..3).map(|k| t.xf.point(t.mesh.positions[t.mesh.corner_verts[a[1] as usize * 3 + k] as usize])))).collect() } else { Vec::new() };
+                    glows.push((first + k, glow, lit, at, far));
                 }
             }
         }
@@ -329,7 +377,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         asks |= !t.seen || asked.iter().any(|a| *a);
         let (mut order, mut solid, mut index) = (NONE, faces as u32, vert.0);
         let mask: Vec<u8> = asked.iter().map(|a| *a as u8).collect();
-        let shape = if asked.iter().any(|a| *a) {
+        let shape = if goer > 0 { [0; 32] } else if asked.iter().any(|a| *a) {
             let k = key(&[b"order", &vert.1, &mat.map_or([0; 32], |m| m.1), &mask]);
             let made = || -> Vec<u32> {
                 let (a, b): (Vec<u32>, Vec<u32>) = (0..faces as u32).partition(|f| !asked[of(*f as usize)]);
@@ -353,15 +401,20 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         } else {
             key(&[&pos.1, &vert.1])
         };
-        if !store.grown(&shape) && !plans.iter().any(|p| p.key == shape) {
+        if goer == 0 && !store.grown(&shape) && !plans.iter().any(|p| p.key == shape) {
             plans.push(Plan { key: shape, points: m.positions.len() as u32, pos: pos.0, index, faces: faces as u32, first: solid });
         }
         let row = |r: usize| std::array::from_fn(|c| t.xf.0[r][c] as f32);
-        insts.push(Inst { rows: [row(0), row(1), row(2)], id: [geos.len() as u32, first as u32, tri, flip as u32 | (t.seen as u32) << 1 | (t.subject as u32) << 2] });
+        insts.push(Inst { rows: [row(0), row(1), row(2)], id: [geos.len() as u32, first as u32, tri, flip as u32 | (t.seen as u32) << 1 | (t.subject as u32) << 2 | goer << 8] });
         let at = |l: Option<(u32, [u8; 32])>| l.map_or(NONE, |l| l.0);
         geos.push(Geo { pos: pos.0, vert: vert.0, normal: at(normal), uv: at(uv), color: at(color), mat: at(mat), order, first: solid, mats: many as u32, pad: [0; 3] });
-        trees.push((shape, 1 | (t.seen as u8) << 1));
+        if goer == 0 {
+            trees.push((shape, insts.len() as u32 - 1, 1 | (t.seen as u8) << 1));
+        }
         tri = tri.checked_add(faces as u32).ok_or("it has more triangles than can be counted")?;
+    }
+    if insts.len() >> 24 > 0 {
+        return Err(format!("it has {} things", insts.len()));
     }
     if mats.len() > 65_534 {
         return Err(format!("it has {} materials", mats.len()));
@@ -371,7 +424,13 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     }
 
     // The brightest are aimed for one by one; past the room there is, a path finds the rest itself.
-    let mut groups: Vec<(usize, Group, Vec<[u32; 2]>)> = glows.into_iter().map(|(k, g, l, at)| (k, Group::new(g, l), at)).collect();
+    let mut groups: Vec<(usize, Group, Vec<[u32; 2]>)> = glows.into_iter().map(|(k, g, l, at, far)| {
+        let mut g = Group::new(g, l);
+        if !far.is_empty() {
+            g.reaches(|l| if l.tri == 0 { far.clone() } else { Vec::new() });
+        }
+        (k, g, at)
+    }).collect();
     groups.sort_by(|a, b| b.1.power().total_cmp(&a.1.power()));
     groups.truncate(MOST.saturating_sub(job.lights.len() + 1));
     let mut words: Vec<u32> = Vec::new();
@@ -384,7 +443,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         words.extend([at.len() as u32, tris, sums, 0]);
     }
     s.groups = store.own(gpu.0, gpu.1, &words)?;
-    let lamps = job.lights.iter().map(lamp).collect::<Result<Vec<_>, _>>()?;
+    let mut lamps: Vec<Lamp> = job.lights.iter().map(lamp).collect();
     s.lights = lamps.len() as u32 | (groups.len() as u32) << 16;
     if job.lights.iter().any(|l| l.seen) {
         s.flags |= on::LIT_SEEN;
@@ -401,11 +460,11 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     for (p, s) in plans.iter().zip(&sizes) {
         store.plant(p.key, p.faces as u64, || device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build }, wgpu::BlasGeometrySizeDescriptors::Triangles { descriptors: s.clone() }))?;
     }
-    let mut tlas = device.create_tlas(&wgpu::CreateTlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build, max_instances: insts.len().max(1) as u32 });
-    for (i, (k, mask)) in trees.iter().enumerate() {
-        let rows: [f32; 12] = std::array::from_fn(|n| insts[i].rows[n / 4][n % 4]);
+    let mut tlas = device.create_tlas(&wgpu::CreateTlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: U::Build, max_instances: (trees.len() + going.all.len() * going.steps as usize).max(1) as u32 });
+    for (i, (k, of, mask)) in trees.iter().enumerate() {
+        let rows: [f32; 12] = std::array::from_fn(|n| insts[*of as usize].rows[n / 4][n % 4]);
         if let Some(slot) = tlas.get_mut_single(i) {
-            *slot = Some(wgpu::TlasInstance::new(&store.trees[k].blas, rows, 0, *mask, 0, wgpu::AccelerationStructureInstanceFlags::empty()));
+            *slot = Some(wgpu::TlasInstance::new(&store.trees[k].blas, rows, *of, *mask, 0, wgpu::AccelerationStructureInstanceFlags::empty()));
         }
     }
     let heap = store.heap.clone();
@@ -422,10 +481,18 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     drop(entries);
     queue.submit([enc.finish()]);
 
+    going.told(store, gpu, &mut s)?;
+    if !going.all.is_empty() {
+        s.flags |= on::TRIS_GO | on::MOVES;
+    }
+    let air = hang(card, job, &mut s)?;
+    for (light, flame) in air.fires() {
+        lamps[light].fire = flame;
+    }
     let insts = card.filled("insts", bytemuck::cast_slice(&insts));
     let geos = card.filled("geos", bytemuck::cast_slice(&geos));
     let mats = card.filled("mats", bytemuck::cast_slice(&mats));
     let lamps = card.filled("lamps", bytemuck::cast_slice(&lamps));
     card.well()?;
-    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, notes })
+    Ok(Loaded { setup: s, tlas, insts, geos, mats, lamps, air, going, still: trees.len(), notes })
 }

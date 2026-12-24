@@ -63,6 +63,7 @@ const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
 const TILES_KEPT: usize = 12;
+const WHOLE_KEPT: usize = 2;
 /// Pixels of painted assets built at once: three 2048 px pictures (textures.star: 0.9 GB one by
 /// one, 1.15 GB together).
 const PAINTED_AT_ONCE: u64 = 3 * 2048 * 2048;
@@ -80,6 +81,8 @@ pub struct Engine {
     swung: Mutex<Vec<(Key, Arc<crate::rig::swing::Swung>)>>,
     /// Each clip of what swings, by all it was worked out from.
     pub swings: crate::rig::swing::Kept,
+    /// The last figures as they were put together: of a large one that takes longer than its picture.
+    whole: Mutex<Vec<Whole>>,
     /// The shapes clothes need in deep poses.
     mended: Mutex<Vec<(Key, Arc<crate::rig::mend::Mended>)>>,
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
@@ -111,6 +114,27 @@ pub struct Made {
     pub ms: f64,
 }
 
+/// A figure put together, with all it was made from. It is known again by being the same and not by a text of it: what
+/// is written of a recipe leaves out its clips and what hangs on it.
+struct Whole {
+    recipe: FigureRecipe,
+    hung: Vec<AssetRecipe>,
+    files: Vec<(String, Key)>,
+    made: Made,
+}
+
+impl Whole {
+    fn is_of(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> bool {
+        self.files.len() == files.len() && self.files.iter().zip(files).all(|(a, (n, (k, _)))| a.0 == *n && a.1 == *k) && self.recipe == *r && self.hung.iter().eq(hung_of(recipe, r))
+    }
+}
+
+/// The assets that hang on a figure.
+fn hung_of<'a>(recipe: &'a Recipe, r: &FigureRecipe) -> impl Iterator<Item = &'a AssetRecipe> {
+    let names: Vec<String> = crate::physics::hang::asks(&r.hung).into_iter().cloned().collect();
+    recipe.assets.iter().filter(move |a| names.contains(&a.name))
+}
+
 struct Read {
     stamp: (std::path::PathBuf, u64, Option<std::time::SystemTime>),
     key: Key,
@@ -125,7 +149,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -302,6 +326,9 @@ impl Engine {
 
     fn figure(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
         let t = Instant::now();
+        if let Some(made) = self.whole.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|w| w.is_of(recipe, r, files)).map(|w| w.made.clone()) {
+            return Ok(Made { cached: true, ms: ms(t), ..made });
+        }
         let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
             let mut h = blake3::Hasher::new();
             h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes());
@@ -480,7 +507,12 @@ impl Engine {
         }
         let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
-        Ok(Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) })
+        let made = Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) };
+        let mut kept = self.whole.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|w| w.made.key != made.key);
+        kept.insert(0, Whole { recipe: r.clone(), hung: hung_of(recipe, r).cloned().collect(), files: files.iter().map(|(n, (k, _))| (n.clone(), *k)).collect(), made: made.clone() });
+        kept.truncate(WHOLE_KEPT);
+        Ok(made)
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
