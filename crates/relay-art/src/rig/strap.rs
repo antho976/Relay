@@ -128,12 +128,10 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], k: f32) -> Vec<W
             let mut out = Vec::new();
             for s in [1usize, 3] {
                 // At its side, under the arm: the left edge of the one is at the right of the other.
-                for v in [0.70f32] {
-                    let (a, b) = (row(front, v), row(back, v));
-                    let (e, q) = (a[s], b[4 - s]);
-                    let on = |x: V3, m: V3, t: f32| lerp(x, m, t);
-                    out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: 1., room: 1.35 });
-                }
+                let (a, b) = (row(front, 0.70), row(back, 0.70));
+                let (e, q) = (a[s], b[4 - s]);
+                let on = |x: V3, m: V3, t: f32| lerp(x, m, t);
+                out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: 1., room: 1.35 });
                 // Over its shoulder; a gorget lies over them there.
                 if of("gorget").is_some() { continue }
                 let (a, b) = (row(front, 0.07), row(back, 0.05));

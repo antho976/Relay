@@ -381,11 +381,19 @@ impl Field {
         let block = BLOCK * ((hi[2] - lo[2]) / 1.8).max(0.05);
         let lo = lo.map(|x| x - block);
         let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + block - lo[k]) / block).ceil() as usize);
+        // One is felt as far off as the widest melt of those that come after it by its side: cut off nearer, the skin
+        // has a step there.
+        let melts = |p: &Piece| match (&p.what, &p.shape) { (What::Join(k) | What::Take(k), Shape::Lump(_) | Shape::Limb(_)) => *k, _ => 0. };
+        let felt: Vec<(V3, V3)> = pieces.par_iter().enumerate().map(|(i, p)| {
+            if melts(p) <= 0. { return (p.lo, p.hi) }
+            let more = pieces[i + 1..].iter().map(|q| (melts(q) - melts(p), q)).filter(|(k, q)| *k > 0. && (0..3).all(|x| p.lo[x] < q.hi[x] && p.hi[x] > q.lo[x])).fold(0f32, |a, (k, _)| a.max(k));
+            (p.lo.map(|x| x - more), p.hi.map(|x| x + more))
+        }).collect();
         let near = (0..n[0] * n[1] * n[2]).into_par_iter().map(|i| {
             let c = [i % n[0], i / n[0] % n[1], i / n[0] / n[1]];
             let a: V3 = std::array::from_fn(|k| lo[k] + (c[k] as f32 - 0.6) * block);
             let b = a.map(|x| x + block * 2.2);
-            pieces.iter().enumerate().filter(|(_, p)| (0..3).all(|k| p.lo[k] < b[k] && p.hi[k] > a[k])).map(|(i, _)| i as u16).collect()
+            felt.iter().enumerate().filter(|(_, p)| (0..3).all(|k| p.0[k] < b[k] && p.1[k] > a[k])).map(|(i, _)| i as u16).collect()
         }).collect();
         Field { pieces, lo, n, near, block }
     }

@@ -73,6 +73,7 @@ impl Flap<'_> {
 }
 
 /// A loop from a thing's back up before the belt, over it and down behind.
+#[allow(clippy::too_many_arguments)]
 fn over(hide: &mut Skin, metal: &mut Skin, thread: &mut Skin, x: f32, low: f32, belt: f32, wide: f32, y: f32) {
     let t = 0.0026f32;
     let path = curve(&[[x, y, low], [x, y - 0.0005, low * 0.4 - belt * 0.3], [x, -0.0012, 0.], [x, -0.0010, belt / 2. - 0.001], [x, 0.0028, belt / 2. + 0.0036], [x, 0.0072, belt / 2. - 0.001], [x, 0.0074, 0.], [x, 0.0074, -belt / 2. - 0.012]], 8);

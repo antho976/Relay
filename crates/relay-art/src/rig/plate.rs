@@ -497,7 +497,10 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let steps = if band > 0. { vec![band, band + SLOPE * 0.5, band + SLOPE] } else { Vec::new() };
         let sides = |long: f32, ends: [bool; 2]| -> Vec<f32> {
             let mut m = Vec::new();
-            for x in steps.iter().chain(&corner) { if ends[0] { m.push(*x) } if ends[1] { m.push(long - x) } }
+            for x in steps.iter().chain(&corner) {
+                if ends[0] { m.push(*x) }
+                if ends[1] { m.push(long - x) }
+            }
             if away != 0. { m.push(long / 2.) }
             m
         };
