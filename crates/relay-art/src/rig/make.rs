@@ -728,7 +728,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             w.finish(&mut m, &part);
             f.morphs = w.morphs(&m, &of);
         }
-        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP) || crate::ornament::LAID.contains(&l.name.as_str()));
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()));
         if worn.iter().any(Option::is_some) || !fits.is_empty() {
             // Which garment each face is of, from 1, twice, and one more on its inner side: see [`super::poke`].
             let mut n = 0;

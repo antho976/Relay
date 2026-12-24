@@ -301,9 +301,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual. What cap() and egg() add melts into it.
+    /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual, or a few words ("old, gaunt, broken nose"), and each `seed` is somebody else. What cap() and egg() add melts into it.
     fn human<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "tris", "brows", "without"];
+        const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "seed", "tris", "brows", "without"];
         let b = bind("human", N, 0, &args.items, &kwargs)?;
         let mut h = crate::star_human::human(&b)?;
         h.without = crate::star_flesh::without(&b, eval.heap())?;

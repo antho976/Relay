@@ -87,6 +87,40 @@ impl Limb {
     }
 }
 
+/// A shape alike on both sides, known by how far off it is at the points of a grid over its left half.
+#[derive(Debug, Clone)]
+pub struct Cast {
+    pub lo: V3,
+    pub cell: f32,
+    pub n: [usize; 3],
+    pub far: std::sync::Arc<Vec<f32>>,
+}
+
+impl Cast {
+    pub fn far(&self, p: V3) -> f32 {
+        let q = [p[0].abs(), p[1], p[2]];
+        let mut off = 0f32;
+        let (mut i, mut t) = ([0usize; 3], [0f32; 3]);
+        for k in 0..3 {
+            let x = (q[k] - self.lo[k]) / self.cell;
+            let c = x.clamp(0., (self.n[k] - 1) as f32 - 1e-3);
+            off += (x - c) * (x - c);
+            i[k] = c as usize;
+            t[k] = c - i[k] as f32;
+        }
+        let at = |x: usize, y: usize, z: usize| self.far[((i[2] + z) * self.n[1] + i[1] + y) * self.n[0] + i[0] + x];
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let row = |y: usize, z: usize| mix(at(0, y, z), at(1, y, z), t[0]);
+        let flat = |z: usize| mix(row(0, z), row(1, z), t[1]);
+        mix(flat(0), flat(1), t[2]) + off.sqrt() * self.cell
+    }
+
+    fn bounds(&self) -> (V3, V3) {
+        let hi: V3 = std::array::from_fn(|k| self.lo[k] + (self.n[k] - 1) as f32 * self.cell);
+        ([-hi[0], self.lo[1], self.lo[2]], hi)
+    }
+}
+
 /// How wide a [`Path`] is at one of its places: outward, inward, over and under its line, and how square.
 #[derive(Debug, Clone, Copy)]
 pub struct Node {
@@ -213,6 +247,7 @@ fn round_off(p: f32, q: f32, w: f32, r: [f32; 3], n: f32) -> f32 {
 pub enum Shape {
     Lump(Form),
     Limb(Box<Limb>),
+    Cast(Cast),
     Roll(Box<Roll>),
     Path(Box<Path>),
     /// A muscle that lies on what is there: to be raised.
@@ -275,6 +310,7 @@ impl Piece {
         let (a, b) = match &shape {
             Shape::Lump(f) => f.bounds(),
             Shape::Limb(l) => l.bounds(),
+            Shape::Cast(c) => c.bounds(),
             Shape::Roll(r) => r.bounds(),
             Shape::Path(l) => l.bounds(),
             Shape::Strand(r) => r.bounds(),
@@ -287,6 +323,7 @@ impl Piece {
         match &self.shape {
             Shape::Lump(f) => f.far(p),
             Shape::Limb(l) => l.far(p),
+            Shape::Cast(c) => c.far(p),
             Shape::Roll(r) => r.on(p).far,
             Shape::Path(l) => l.far(p),
             Shape::Strand(_) => 1.,
@@ -308,6 +345,7 @@ impl Piece {
             Shape::Lump(Form::Bar { a, b, ra, rb }) => Shape::Lump(Form::Bar { a: m(*a), b: m(*b), ra: *ra, rb: *rb }),
             Shape::Lump(Form::Egg { at, r, turn }) => Shape::Lump(Form::Egg { at: m(*at), r: *r, turn: turn.map(m) }),
             Shape::Limb(l) => Shape::Limb(Box::new(Limb { a: m(l.a), dir: m(l.dir), out: m(l.out), front: m(l.front), ..(**l).clone() })),
+            Shape::Cast(c) => Shape::Cast(c.clone()),
             Shape::Roll(r) => Shape::Roll(Box::new(r.across())),
             Shape::Path(l) => Shape::Path(Box::new(l.over(&m))),
             Shape::Strand(r) => Shape::Strand(Box::new(r.across())),

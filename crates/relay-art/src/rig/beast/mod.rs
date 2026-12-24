@@ -173,7 +173,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let hard = if p.horns > 0. { p.kind.horns.iter().map(|x| 280. * fine * fine * (1. + 0.4 * x.tines.len() as f32) * if x.root[2] < 1e-4 { 1. } else { 2. }).sum::<f32>() + p.kind.crest.map_or(0., |c| c.many as f32 * 60.) } else { 0. } + if p.wing.is_some() { 7300. * fine * fine } else { 0. };
     let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - 2400. - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
     let by = (skin.count(&sizes) / want).sqrt();
-    skin.even(&f, &|p| sizes(p) * by, 9);
+    skin.even(&f, &|p| sizes(p) * by, 9, &Default::default());
     skin.score(&|p| if p[2] > c.neck[2] * 0.5 { c.at_neck(p) } else { f32::NAN }, 0.35 * sizes(c.neck) * by);
     // The horn of a hoof parts from the hair along an edge that falls to its heel.
     let rim = |q: V3| -> f32 {
@@ -230,7 +230,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let skin_moves = moves(&on_head, &|v| marks.lid[of(v)], &|v| goes[v], true);
     let mirrored = |v: usize, p: V3| if v >= n { [-p[0], p[1], p[2]] } else { p };
     let up: Vec<V3> = (0..skin.at.len()).map(|v| { let k = of(v); if marks.lip[k] != 0 || marks.inside[k].is_some() || marks.lid[k].is_some() { [0.; 3] } else { mirrored(v, up[k]) } }).collect();
-    let mut out = Human { parts: vec![Group { at: skin.at, tris: skin.tris, mats, hang, moves: skin_moves, up }], names: names.clone() };
+    let mut out = Human { parts: vec![Group { at: skin.at, tris: skin.tris, mats, hang, moves: skin_moves, up, still: Vec::new() }], names: names.clone() };
     // ---- what is not skin
     let mut aside = |s: Skin, mat: &str, both: bool, on: &[(u16, f32)], jaw: f32| {
         let mut s = s;
@@ -240,7 +240,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         let other = |b: u16| names[b as usize].strip_suffix("_l").and_then(|x| names.iter().position(|n| *n == format!("{x}_r"))).map_or(b, |i| i as u16);
         let hang = (0..s.at.len()).map(|v| on.iter().map(|(b, w)| (if v < k { *b } else { other(*b) }, *w)).collect()).collect();
         let moves = r.shapes.iter().map(|n| (n.clone(), s.at.iter().map(|p| if n == "jaw_open" && jaw > 0. { head::moved(&h, n, *p, None, jaw, 0.) } else { [0.; 3] }).collect())).collect();
-        out.parts.push(Group { mats: vec![mat.into(); s.tris.len()], hang, moves, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris });
+        out.parts.push(Group { mats: vec![mat.into(); s.tris.len()], hang, moves, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
     };
     aside(eyeball(&h), "Eye", true, &[(skull, 1.)], 0.);
     let (upper, lower, tongue) = mouth::teeth(&h, &gums);
@@ -296,7 +296,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
             let on: Vec<V3> = l.skin.at.iter().map(|p| if c.at_neck(*p) > -0.02 { *p } else { [0., 1e3, 0.] }).collect();
             let jaw = |v: usize| { let on = c.at_neck(l.skin.at[v]); if on > 0. { h.of_jaw(l.skin.at[v]) * ease(on / 0.03) } else { 0. } };
             let moves = moves(&on, &|_| None, &jaw, true);
-            out.parts.push(Group { mats: vec![mat.into(); l.skin.tris.len()], hang: l.hang, moves, up: l.up, at: l.skin.at, tris: l.skin.tris });
+            out.parts.push(Group { mats: vec![mat.into(); l.skin.tris.len()], hang: l.hang, moves, up: l.up, at: l.skin.at, tris: l.skin.tris, still: Vec::new() });
         }
     }
     // What hangs as the skin beside it does, or on bones by name.
@@ -309,7 +309,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
             hang.extend(hang.clone().into_iter().map(|w| w.into_iter().map(|(b, x)| (other[b as usize], x)).collect()));
         }
         let moves = r.shapes.iter().map(|n| (n.clone(), vec![[0.; 3]; s.at.len()])).collect();
-        out.parts.push(Group { mats: vec![mat.into(); s.tris.len()], hang, moves, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris });
+        out.parts.push(Group { mats: vec![mat.into(); s.tris.len()], hang, moves, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
     };
     if let Some(c) = p.kind.crest.filter(|_| p.horns > 0.) {
         let on = body::top_line(&p);
