@@ -268,3 +268,48 @@ fn a_clip_too_short_for_its_moves_is_said_first() {
     let r = e.recipe("t.star", &t.replace(", .4)", ")")).unwrap();
     assert!(relay_art::rig::act::soon(&r.figures[0], &files).is_ok());
 }
+
+/// A skirt hung on the legs' own bones tears in the first step, and nobody wants that: six rounds went on "more ease=".
+#[test]
+fn a_skirt_swings_unless_it_is_told_not_to() {
+    let swings = |line: &str| {
+        let r = relay_art::eval("t.star", &format!("f = Figure('SK_A')\nf.human(tris=8000)\nc = cloth.wear({line}\nf.done()\n")).unwrap_or_else(|e| panic!("{e}"));
+        r.figures[0].parts.iter().map(|p| p.swing.is_some()).collect::<Vec<_>>()
+    };
+    for kind in ["skirt", "dress", "coat"] { assert_eq!(swings(&format!("'{kind}', on=f)\nf.add(c, 'Wool')")), [true], "{kind}") }
+    assert_eq!(swings("'dress', on=f)\nf.add(c, 'Wool', swing=False)"), [false]);
+    // Its buttons are on it, and trousers are two legs.
+    assert_eq!(swings("'coat', on=f)\nf.add(c, 'Wool'); f.add(c.buttons(4), 'Brass')"), [true, false]);
+    assert_eq!(swings("'trousers', on=f)\nf.add(c, 'Wool')"), [false]);
+}
+
+/// The advice has the word that thing takes: a plate has no ease=, and more ease= mends no skirt.
+#[test]
+fn the_advice_is_of_the_thing_it_is_about() {
+    use relay_art::rig::advice::{how, room, torn, How};
+    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.wear('Mail', ['spine', 'upperarm'], out=.004)\nf.armor('breastplate', 'Plate')\nf.add(cloth.wear('skirt', on=f, step=.03), 'Wool', swing=False)\nf.add(cloth.wear('shorts', on=f, step=.03), 'Linen')\nf.done()\n");
+    assert_eq!(["Mail", "breastplate", "Wool", "Linen", "nothing"].map(|n| how(&f, n)), [How::Skin, How::Plate, How::Skirt, How::Cloth, How::Other]);
+    let plate = room(How::Plate, "breastplate");
+    assert!(plate.contains("out=") && plate.contains("breastplate") && !plate.contains("ease="), "{plate}");
+    assert!(torn(How::Skirt, false).contains("swing=True") && !torn(How::Skirt, false).contains("ease="));
+    // Nor is what the recipe has done already asked of it.
+    assert!(torn(How::Skin, false).contains("twist") && !torn(How::Skin, true).contains("twist"));
+}
+
+/// Lames are bones of the tool's own: that those of a closed hand are not where the open one's are is no fault of the recipe.
+#[test]
+fn armour_on_a_hand_that_holds_something_is_no_crooked_body() {
+    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.armor(['gauntlet', 'fingers'], 'Plate')\nf.socket('grip_r', 'hand_r')\nf.add(solid.cyl(.014, .3), 'Wood', at='grip_r')\nf.grip('hand_r')\nf.done()\n");
+    let said: Vec<_> = relay_art::rig::check::check(&f).into_iter().filter(|x| x.check == "sides").map(|x| x.message).collect();
+    assert!(said.is_empty(), "{said:?}");
+}
+
+/// The nearest letters are not the nearest sense.
+#[test]
+fn a_word_others_use_is_answered_with_ours() {
+    let t = "a = Asset('SM_A')\na.box((1, 1, 1), at=(0, 0, .5), mat='Wood')\na.done()\n";
+    let e = told(&format!("{t}render('x', of={{'of': 'SM_A', 't': .8}})\n"));
+    assert!(e.contains("`time`") && !e.contains("did you mean `at`"), "{e}");
+    let e = told("f = Figure('SK_W')\nf.beast('wolf')\nf.texture(tex.body(f) | {'Fur': tex.like('fur')})\nf.done()\n");
+    assert!(e.contains("tex.body(f)") && e.contains("groom"), "{e}");
+}

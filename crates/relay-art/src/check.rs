@@ -45,6 +45,8 @@ pub struct Rules {
 
 /// The most triangles of a cliff, a land or a great tree.
 const OUTDOORS: usize = 1_500_000;
+/// Those of a tree or a plant that world.* grew.
+const GROWN: usize = 400_000;
 
 impl Default for Rules {
     fn default() -> Rules {
@@ -396,7 +398,8 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     };
     // What lies out of doors is as large as it is, and Nanite draws it.
     let scenic = recipe.is_some_and(|r| r.scenic);
-    let budget = if scenic { rules.budget.max(OUTDOORS) } else { rules.budget };
+    // A tree is as many leaves as it has, and is given coarser ones to be far away.
+    let budget = rules.budget.max(if scenic { OUTDOORS } else if recipe.is_some_and(|r| !r.parts.is_empty() && r.parts.iter().all(|p| crate::world::grown(&p.shape).is_some())) { GROWN } else { 0 });
     if r.triangles > budget {
         push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, budget, rules.name), heavy(m, recipe, budget), None);
     }

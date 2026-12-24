@@ -176,9 +176,16 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// What others call an option, where the nearest letters would name another: `t` is not `at`.
+const SAME: &[(&str, &str)] = &[
+    ("t", "time"), ("frame", "time"), ("seconds", "time"), ("pos", "at"), ("position", "at"), ("rotation", "rot"), ("angle", "turn"), ("bg", "background"), ("fov", "lens"), ("zoom", "near"),
+    ("anim", "clip"), ("animation", "clip"), ("thickness", "thick"), ("diameter", "r"), ("radius", "r"), ("segments", "seg"), ("material", "mat"), ("name", "kind"), ("length", "long"), ("resolution", "size"),
+];
+
 /// The valid name nearest `name`, if any is close: a slip in a short word, two or more in a long one,
 /// or the one word begun or gone on from (`metallic` for `metal`). `ease` is not nearly `face`.
 pub fn nearest<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
+    if let Some(n) = SAME.iter().filter(|s| s.0 == name).find_map(|s| names.iter().find(|n| **n == s.1)) { return Some(n) }
     let (low, all) = (name.to_lowercase(), names.iter().map(|n| (n.to_lowercase(), *n)));
     all.filter_map(|(l, n)| {
         let short = l.chars().count().min(low.chars().count());

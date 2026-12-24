@@ -33,9 +33,11 @@ render("stool", of="SM_Stool", light="product", floor="#7d7a75")
 Then: relay-art build x.star    each line of the answer is an asset or a clip; an error says line, column and what to write
       relay-art render x.star name=mara draft=true    small and quick; without draft the finished one
       relay-art film x.star clip=Idle    the move in clay, before anything is painted
-What costs first-timers a round: metres everywhere (a lock of hair is .01, not 1); clothes in the order they are put on, armour
-plates before the shirt that goes over them; hands close by the glove, so f.gloves(..) before f.grip(..); a face or a hand is
-judged close, camera={"on": "head", "near": .2}, not in the whole figure; texture size 1024 while you work, 4096 at the end."##;
+A beast: f.beast("wolf") in place of human() and clothes; tex.body(f) paints its Fur too.
+What costs first-timers a round: metres everywhere (a lock of hair is .01, not 1); clothes in the order they are put on; a cape
+or a sash hangs with f.add(.., swing=True), a skirt does so by itself; f.gloves(..) before f.grip(..); a face or a hand is judged
+close, camera={"on": "head", "near": .2}; texture size 1024 while you work, 4096 at the end.
+check before export, which writes nothing while a check fails: each finding ends in the word to write."##;
 
 /// Each topic, what it is for, in the order one needs them.
 const FOR: &[(&str, &str)] = &[

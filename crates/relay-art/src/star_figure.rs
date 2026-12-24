@@ -612,7 +612,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
         let both = b.bool("both", false)?;
         let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape) && !crate::cloth::sew::is(&part.shape))?;
+        // Round both legs on the legs' own bones, a skirt tears in the first step.
         let swing = match b.get("swing").map(|v| v.unpack_bool()) {
+            None if crate::cloth::hangs(&part.shape) => 1.,
             None | Some(Some(false)) => 0.,
             Some(Some(true)) => 1.,
             Some(None) => b.f64("swing", 1.)?,

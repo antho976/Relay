@@ -5,6 +5,7 @@
 //! pose a frame: every op on one is then a plain loop, and what a file keyed in its own way comes
 //! out the same whoever wrote it.
 
+pub mod advice;
 pub mod act;
 pub mod calls;
 pub mod broken;

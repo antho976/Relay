@@ -1144,7 +1144,7 @@ impl Said {
             }
             let bright = self.bright / self.seen;
             if !self.alone && bright < 0.16 && part(self.dark) <= 50. && !DARK.contains(&ask.light.preset.as_str()) {
-                find.push(format!("it is dark (brightness {bright:.2} of 1): exposure +0.7, unless what it is made of is"));
+                find.push(format!("it is dark (brightness {bright:.2} of 1): exposure +0.7, unless it is made of dark things"));
             }
             if !self.alone && part(self.dark) > 50. && !DARK.contains(&ask.light.preset.as_str()) {
                 find.push(format!("{}% of the subject is black: exposure +0.7, or a light nearer the camera", part(self.dark)));

@@ -456,6 +456,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
 
     // ---- joints that jump, bend the wrong way, or stretch
     let swings = super::swing::added(f);
+    let lames = super::harness::lames(f);
     let mut move_of = vec![0f32; f.joints.len()];
     let mut jumps: Vec<(f32, String, usize)> = Vec::new();
     // A blow's own whip is over in a frame or two.
@@ -473,7 +474,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
                 jumps.push((steps[i], joint.name.clone(), i + 1));
             }
         }
-        if !swings[j] && joint.parent.is_some_and(|p| f.joints[p].parent.is_some()) {
+        if !swings[j] && !lames[j] && joint.parent.is_some_and(|p| f.joints[p].parent.is_some()) {
             let long = len(joint.rest.t).max(0.02);
             let off = c.frames.iter().map(|p| (len(p[j].t) - len(joint.rest.t)).abs()).fold(0f32, f32::max);
             // What is put away on the back goes there with its bone.
@@ -528,7 +529,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         pokes = super::poke::pokes(f, c);
         pokes.retain(|p| p.mm >= 2. * scale.min(1.));
         for p in &pokes {
-            say("poke", if p.cm2 > 3. * scale * scale && p.mm >= 3. { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), "give the outer one more room (ease=), or a clip that bends the body less there");
+            say("poke", if p.cm2 > 3. * scale * scale && p.mm >= 3. { Error } else { Warning }, format!("{} comes through {} by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", p.through, p.garment, p.mm, p.time, p.cm2, p.bone, p.at[0], p.at[1], p.at[2]), &super::advice::room(super::advice::how(f, &p.garment), &p.garment));
         }
     }
 
@@ -539,7 +540,7 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
         for t in &tears {
             // In a fist a glove folds in on itself, and what it shows between the fingers is no hole.
             let small = ["thumb", "index", "middle", "ring", "pinky", "hand", "ball"].iter().any(|s| super::moved::plain(&t.bone).starts_with(s));
-            say("torn", if t.cm2 > if small { 25. } else { 6. } * scale * scale { Error } else { Warning }, format!("{} is torn by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", t.garment, t.mm, t.time, t.cm2, t.bone, t.at[0], t.at[1], t.at[2]), "more triangles there (tris=), more room (ease=), or a clip that bends the body less there");
+            say("torn", if t.cm2 > if small { 25. } else { 6. } * scale * scale { Error } else { Warning }, format!("{} is torn by {} mm at {} s, one sees {} cm2 of it, near {} at ({:.2}, {:.2}, {:.2})", t.garment, t.mm, t.time, t.cm2, t.bone, t.at[0], t.at[1], t.at[2]), &super::advice::torn(super::advice::how(f, &t.garment), !f.driven.is_empty()));
         }
     }
 

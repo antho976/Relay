@@ -3,6 +3,7 @@
 //! nor does how deep one thing is in another, so it is looked at: the body is drawn from round it, a face's number a
 //! pixel, in the poses of a clip that differ, and what is counted is the area those pictures show.
 
+use super::advice::{self, How};
 use super::{Clip, Figure};
 use crate::check::{Finding, Severity};
 use rayon::prelude::*;
@@ -58,6 +59,8 @@ pub struct Whole<'a> {
     garments: u32,
     /// Faces of a plate at its own edge.
     hem: Vec<bool>,
+    /// How each part was put on.
+    hows: Vec<How>,
     /// Of each lock or tuft by its first face: its points, the first where it is measured from, and how long it is at rest.
     locks: Vec<(u32, Vec<u32>, f32)>,
 }
@@ -140,7 +143,7 @@ impl<'a> Whole<'a> {
         let sliver: Vec<bool> = tris.iter().map(|t| { let n = len(normal(t, at)); (0..3).any(|i| { let e = sub(at[t[(i + 1) % 3] as usize], at[t[i] as usize]); n < 0.12 * dot(e, e) }) }).collect();
         let level = sides.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| [w[0].1, w[1].1]).filter(|p| p.iter().all(|t| !sliver[*t as usize])).filter(|[a, b]| dot(unit(normal(&tris[*a as usize], at)), unit(normal(&tris[*b as usize], at))) > 0.5).collect();
         let Joined { piece, leafy, seams } = joined(&tris, &sides, at, k);
-        let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, thin: Vec::new(), shown: Vec::new(), seams, garments: most, hem: Vec::new(), locks: Vec::new() };
+        let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, thin: Vec::new(), shown: Vec::new(), seams, garments: most, hem: Vec::new(), locks: Vec::new(), hows: advice::hows(f) };
         (w.over, w.hem) = w.covered(&worn, &plate, most + plates.len() as u32);
         (w.shown, w.thin) = w.thin();
         // Within a lock of hair is hair.
@@ -442,7 +445,9 @@ pub fn still(w: &Whole) -> Vec<Spot> {
     let mut own: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
     (0..w.tris.len()).for_each(|t| own.entry(w.piece[t]).or_default().push(t));
     if own.len() < 2 { return out }
-    let found: Vec<Spot> = own.par_iter().filter(|(_, ts)| ts.len() * 2 < w.tris.len() && !w.leafy[ts[0]]).flat_map_iter(|(_, ts)| {
+    // A hand out of a wide sleeve is on its arm, though that was left out under the cloth.
+    let body = |t: usize| w.garments > 0 && w.part[t] == 0 && w.layer[t] == 0 && f.parts.first().is_none_or(|n| n.is_empty());
+    let found: Vec<Spot> = own.par_iter().filter(|(_, ts)| ts.len() * 2 < w.tris.len() && !w.leafy[ts[0]] && !body(ts[0])).flat_map_iter(|(_, ts)| {
         let mut out = Vec::new();
         let mut points: Vec<u32> = ts.iter().flat_map(|t| w.tris[*t]).collect();
         points.sort_unstable();
@@ -563,18 +568,24 @@ impl Whole<'_> {
         let from = s.view.map_or(String::new(), |v| format!(", seen from {}", FROM[v].0));
         let cm2 = format!("{:.0} cm2", s.cm2 / s.view.map_or(1., |v| FROM[v].1));
         let skin = self.layer[s.face] == 0;
+        let (how, twisted) = (self.hows.get(self.part[s.face] as usize).copied().unwrap_or(How::Other), !f.driven.is_empty());
+        let wide = self.layer.iter().position(|l| s.layer > 0 && *l == s.layer).and_then(|t| self.hows.get(self.part[t] as usize)).copied().unwrap_or(How::Other);
         let hand = ["hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|w| bone.starts_with(w));
-        let (what, fix): (String, &str) = match s.kind {
-            Kind::Through => (format!("{name} shows through {}, {cm2} of it", over.as_deref().unwrap_or("what is over it")), "more room in what is over it (ease=, out=), less in what is under, or leave out what no one sees there (hide=True, tuck=)"),
-            Kind::Drawn if self.both(s.face) => (format!("{name} is one web from one side of the body to the other, drawn out {:.0} times, {cm2}", s.times), "the two legs or arms are one piece there: more room between them (legs further apart, plates that stand out less, a narrower wide=), then see it again"),
-            Kind::Drawn if hand => (format!("{name} is torn out in shards, {:.0} times its length, {cm2}", s.times), "the hand is bent further than its skin goes: a thicker or thinner thing to hold, roll= or seat= of the grip, or fingers less closed"),
-            Kind::Drawn => (format!("{name} is drawn out to {:.0} times its length, {cm2}", s.times), if skin { "a joint is bent further than the skin follows: f.twist() before done(), or bend it less" } else { "it is held by bones that part there: f.twist() before it is made, a finer one (tris=), or swing= for what should hang" }),
-            Kind::Folded => (format!("{name} lies folded in blades, {cm2}"), if skin { "a joint is bent further than the skin follows: f.twist() before done(), more tris=, or bend it less" } else { "the cloth lies crumpled into itself: less wide= or long=, fewer things under it, or a smaller step=" }),
-            Kind::Back => (format!("one sees into {name}, its wrong side out or a hole in it, {cm2}"), if skin { "what covers it left out more of it than it hides: hide=False on that one, or a longer one" } else { "it is turned inside out there or crosses itself: more ease=, less in its way, or bend that joint less" }),
-            Kind::Open => (format!("a seam of {name} has come open, {cm2} of gap"), "its two edges hang on different bones: weld them (mend()), or make it one piece"),
-            Kind::Loose => (format!("a piece of {name} hangs in the air, a centimetre or more from anything"), "sink it into what holds it, or add what it hangs by; one meant to float is an asset of its own, or accept it"),
-            Kind::End => (if s.cm2 > MUCH { format!("both ends of {name} stop in the air") } else { format!("an end of {name} stops in the air") }, "carry its last point into what it is fixed to: a buckle, a seam, a belt, or join both ends to a ring"),
-            Kind::Limb => (format!("{name} hangs on a bone of the other limb, {cm2} of it"), "bone= on that part, or more room between the limbs where it is made"),
+        let (what, fix): (String, String) = match s.kind {
+            Kind::Through => (format!("{name} shows through {}, {cm2} of it", over.as_deref().unwrap_or("what is over it")), advice::room(wide, over.as_deref().unwrap_or(""))),
+            Kind::Drawn if self.both(s.face) => (format!("{name} is one web from one side of the body to the other, drawn out {:.0} times, {cm2}", s.times), if how == How::Skirt { advice::torn(how, twisted) } else { "the two legs or arms are one piece there: more room between them (legs further apart, plates that stand out less, a narrower wide=), then see it again".into() }),
+            Kind::Drawn if hand => (format!("{name} is torn out in shards, {:.0} times its length, {cm2}", s.times), "the hand is bent further than its skin goes: a thicker or thinner thing to hold, roll= or seat= of the grip, or fingers less closed".into()),
+            Kind::Drawn => (format!("{name} is drawn out to {:.0} times its length, {cm2}", s.times), if skin { advice::skin(twisted, "") } else { advice::torn(how, twisted) }),
+            Kind::Folded => (format!("{name} lies folded in blades, {cm2}"), if skin { advice::skin(twisted, "more tris=, ") } else { "the cloth lies crumpled into itself: less wide= or long=, fewer things under it, or a smaller step=".into() }),
+            Kind::Back => (format!("one sees into {name}, its wrong side out or a hole in it, {cm2}"), match how {
+                _ if skin => "what covers it left out more of it than it hides: hide=False on that one, or a longer one".into(),
+                How::Skirt | How::Swings => advice::torn(how, twisted),
+                _ => "it is turned inside out there or crosses itself: more ease=, less in its way, or bend that joint less".into(),
+            }),
+            Kind::Open => (format!("a seam of {name} has come open, {cm2} of gap"), "its two edges hang on different bones: weld them (mend()), or make it one piece".into()),
+            Kind::Loose => (format!("a piece of {name} hangs in the air, a centimetre or more from anything"), "sink it into what holds it, or add what it hangs by; one meant to float is an asset of its own, or accept it".into()),
+            Kind::End => (if s.cm2 > MUCH { format!("both ends of {name} stop in the air") } else { format!("an end of {name} stops in the air") }, "carry its last point into what it is fixed to: a buckle, a seam, a belt, or join both ends to a ring".into()),
+            Kind::Limb => (format!("{name} hangs on a bone of the other limb, {cm2} of it"), "bone= on that part, or more room between the limbs where it is made".into()),
         };
         let still = matches!(s.kind, Kind::Loose | Kind::End | Kind::Limb);
         let message = if still { format!("{what}, {place}") } else { format!("{what}, {place}, {when}{often}{from}") };
@@ -582,7 +593,7 @@ impl Whole<'_> {
         let check = match s.kind { Kind::Through => "shows", Kind::Loose | Kind::End => "loose", _ => "torn" };
         let mut of: Vec<String> = over.into_iter().chain([name, bone]).filter(|n| !n.is_empty()).collect();
         of.dedup();
-        Finding { check, severity: if bad { Severity::Error } else { Severity::Warning }, message, fix: fix.into(), of, at: None }
+        Finding { check, severity: if bad { Severity::Error } else { Severity::Warning }, message, fix, of, at: None }
     }
 }
 

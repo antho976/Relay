@@ -558,7 +558,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
 
 /// Cloth already fine enough is not mended by more points, which only take longer.
 fn by_step(f: &Fall) -> String {
-    if f.step > 0.006 { format!("use a smaller step than {}", f.step) } else { "lay it higher or with more room".into() }
+    if f.step > 0.006 { format!("step={} (how far its threads are apart; now {})", (f.step * 700.).round() / 1e3, f.step) } else { "lay it higher or with more room".into() }
 }
 
 /// How often `fair` goes over a cloth: what is four of its points wide goes, what is eight wide stays.
@@ -1301,6 +1301,17 @@ pub fn worn(s: &Shape) -> bool {
             crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => worn(of),
             _ => false,
         },
+        _ => false,
+    }
+}
+
+/// Whether it is a garment that hangs from the hips round both legs: a skirt, a dress, a coat.
+pub fn hangs(s: &Shape) -> bool {
+    use crate::recipe::Solid::{Cloth, Fewer, Moved, Smooth};
+    let Shape::Solid(s) = s else { return false };
+    match s.as_ref() {
+        Cloth(c) => c.cord.is_none() && c.extra.is_none() && matches!(&c.fall.cut, Cut::Wear(w) if w.skirt.is_some()),
+        Moved { of, .. } | Smooth { of, .. } | Fewer { of, .. } => hangs(of),
         _ => false,
     }
 }

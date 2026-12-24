@@ -582,7 +582,8 @@ cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the nec
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
-  sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
+  sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)   skirt: one tube round both legs, wider by
+      this a metre down (dress .3, skirt .35, coat .12)   open: gap of an open front, m
   fit="regular"|tight slim loose baggy   how it is cut; ease (room round the body, m), wide, long (slack, 1.1 = 10%) come with it
   folds=1   cloth to spare where arms and legs bend, for folds at elbow, armpit, knee, hem; 0 new and pressed, 2 rumpled
   hold: edges that stay ("neck", "waist")
@@ -610,8 +611,8 @@ Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=
   t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather"); f.add(t.buckle(), "Brass")   # shirt in the trousers
 Clothes go on inside out, shoes first: a later one lies on those before it and presses them flat, what comes out from under it falls
 loose. Skin under them is left out (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round an edge finer than step.
-f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
-  skirt dress coat and long hems from the hips down; cape tabard veil hang from their top; a solid from its bone out.
+f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones of its own, in any engine:
+  skirt dress coat from the hips down, without being told (swing=False: not); cape tabard veil hang from their top; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones; on_limbs_mm: how
@@ -640,9 +641,13 @@ Sewn on, for any of these and cloth.wear; add each beside its cloth, in its own 
      or a solid (a stud, a bead, a tassel): its z out of the cloth, its y up it
   c.ribbon("hem", w=.012, up=.006)   c.cord("hem", .003) piping   edges: hem band (a skirt's) neck cuff waist front
 ```
+f = Figure("SK_Dancer")
+f.human(masc=.1, tris=30000)
+f.add(cloth.wear("shirt", on=f, sleeve=0), "White")
 s = cloth.skirt(.42, on=f)
 f.add(s, "Red", swing=1); f.add(s.row("star4", size=.04, up=.03), "White"); f.add(s.ribbon(w=.006), "White")
 f.add(cloth.puff(on=f), "Satin"); f.add(cloth.frill("upperarm:.62", h=.04, on=f, band=.02), "Red")
+f.done()
 ```"#;
 
 pub fn topic(name: &str) -> Option<&'static str> {
