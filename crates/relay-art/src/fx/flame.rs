@@ -454,7 +454,7 @@ fn embers(n: &Now, k: usize, out: &mut Vec<Line>) {
         let own = i * 64 + life.floor() as u32 % lives as u32;
         let w = |k: u32| luck(seed ^ 0x77, own, k);
         if !(0. ..1.).contains(&age) {
-            out.push(Line { at: [foot; 2], r: [h * 1e-3; 2], c: [[0.; 3]; 2], dot: true });
+            out.push(Line { at: [foot; 2], r: [h * 1e-3; 2], c: [[0.; 3]; 2], dot: true, hides: 0. });
             continue;
         }
         let (s, c) = (TAU * w(0)).sin_cos();
@@ -473,7 +473,7 @@ fn embers(n: &Now, k: usize, out: &mut Vec<Line>) {
         let big = h.powf(0.35) * 0.0011 * (0.5 + 1.1 * w(6).powi(2));
         let k = step(0., 0.05, age) * (1. - age).powf(0.8) * (0.55 + 0.45 * (TAU * (age * 9. * w(7) + w(8))).sin());
         let c = mul(heat(&a.ramp, 0.45 + 0.5 * (1. - age) * w(9)), 3.4 * k);
-        out.push(Line { at: [add(foot, mul(p, h)), add(foot, mul(q, h))], r: [big, big * 0.7], c: [c, mul(c, 0.3)], dot: len(sub(p, q)) < 0.004 });
+        out.push(Line { at: [add(foot, mul(p, h)), add(foot, mul(q, h))], r: [big, big * 0.7], c: [c, mul(c, 0.3)], dot: len(sub(p, q)) < 0.004, hides: 0. });
     }
 }
 

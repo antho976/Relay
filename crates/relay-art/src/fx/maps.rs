@@ -6,7 +6,7 @@ use super::ask::{Facing, FxAsk, Kind};
 use super::curve::Curve;
 use super::glow::Line;
 use super::noise::{luck, step, Noise, Skin};
-use super::{beam, flame, orb, ring, Here, Now};
+use super::{beam, flame, flying, orb, ring, Here, Now};
 use crate::render::eye::Eye;
 use crate::render::mood::Spot;
 use rayon::prelude::*;
@@ -320,6 +320,9 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Shield => vec![own("Cells", [1024; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
+        Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
+        // A round fleck needs no picture; water is not told yet.
+        _ => Vec::new(),
     }
 }
 
@@ -384,6 +387,7 @@ fn written_in(a: &FxAsk, kept: Option<&Path>) -> (Value, Vec<(String, Vec<u8>)>)
 fn lights(a: &FxAsk) -> f32 {
     let at = match a.kind {
         Kind::Aura => return 0.5,
+        k if k.flies() || k.solid() => return 0.,
         Kind::Beam | Kind::Lightning | Kind::Stream => { let c = way(a); (0..=8).map(|i| c.at(i as f32 / 8.).0).collect() }
         // A blade a metre long.
         Kind::Trail => vec![[0.3, 0., 0.], [1.3, 0., 0.]],
@@ -446,6 +450,11 @@ fn facts(a: &FxAsk) -> Value {
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
         }
+        k if k.flies() => {
+            out["flies"] = flying::told(a);
+            if a.at.is_some() { out["wide_m"] = json!(r(a.wide)) }
+        }
+        _ => {}
     }
     out
 }
@@ -493,9 +502,9 @@ mod tests {
     #[test]
     fn each_kind_has_pictures_with_something_in_every_channel_it_uses() {
         for (kind, _) in super::super::ask::KINDS {
-            let a = ask(match *kind { "beam" | "lightning" | "stream" | "trail" => json!({"kind": kind, "at": [0, 0, 2], "to": [0, 0, 0]}), _ => json!({"kind": kind}) });
+            let a = ask(match *kind { "beam" | "lightning" | "stream" | "trail" | "water" => json!({"kind": kind, "at": [0, 0, 2], "to": [0, 0, 0]}), _ => json!({"kind": kind}) });
             let made = maps(&a);
-            assert!(!made.is_empty(), "{kind}");
+            assert_eq!(made.is_empty(), ["snow", "rain", "dust", "splash", "water"].contains(kind), "{kind}");
             for m in &made {
                 assert_eq!(m.data.len(), m.size[0] * m.size[1] * 4, "{}", m.name);
                 for k in 0..if m.what == "Bolts" || m.what == "Wisps" { 3 } else { 4 } {

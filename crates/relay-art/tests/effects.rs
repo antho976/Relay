@@ -65,10 +65,17 @@ fn one(kind: &str) -> Value {
         "trail" => json!({"on": "Steel"}),
         "aura" => json!({"on": "SK_Arm"}),
         "flame" => json!({"at": [0, 0, 0], "size": 0.8}),
+        "splash" => json!({"at": [0, 0, 0], "size": 1, "loop": 2}),
+        "water" => json!({"path": [[-0.4, 0, 0.9], [0, 0, 0.5], [0.3, 0, 0]]}),
+        "leaves" | "petals" | "feathers" | "ash" | "snow" | "rain" | "dust" => json!({"loop": 4, "many": 3}),
         k => panic!("say how {k} is shown"),
     };
     e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     let mut v = json!({"light": "none", "background": "#000000", "effects": [e]});
+    if ["leaves", "petals", "feathers", "ash", "snow", "rain", "dust", "splash", "water"].contains(&kind) {
+        // They are lit and give no light.
+        v["light"] = json!("studio");
+    }
     if matches!(kind, "trail" | "aura") {
         v["of"] = json!({"of": "SK_Arm", "clip": "Swing", "time": 0.5});
     }

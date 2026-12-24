@@ -547,6 +547,11 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
+    // With things in the air the lens is open enough for near ones to be soft, unless it is told how open.
+    let eye = match fx.iter().filter(|a| a.kind.flies()).map(|a| crate::fx::flying::lens(a, &eye, whole[0])).reduce(f32::max) {
+        Some(lens) if ask.camera.fstop.is_none() && !eye.flat => Eye { lens, ..eye },
+        _ => eye,
+    };
     // How far off along the view it begins and ends, for its depth.
     let span = points.iter().map(|p| dot(sub(eye.at, *p), eye.back)).fold([f32::MAX, f32::MIN], |a, z| [a[0].min(z), a[1].max(z)]);
     drop(points);
@@ -592,7 +597,8 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             // What is drawn may be a part of what it sees.
             let (all, eye) = (&eye, &if ask.part == super::ask::ALL { eye.clone() } else { eye.part(ask.part) });
             let there = Moments::of(given, &clips, c, open, eye, ask.size[0], 12_000_000 / once);
-            let many = there.many();
+            let many = if open > 0. && fx.iter().any(|a| a.kind.solid()) { there.many().max(3) } else { there.many() };
+            let solids = shaped::solids(fx, given, &clips, c, &around, open, many, all, whole[0])?;
             let rings = (0..many).map(|k| ask.mood.halo.as_ref().map(|h| {
                 let c = if k * 2 + 1 == many { *c } else { c.at(open * (k as f32 / (many - 1) as f32 - 0.5)) };
                 halo_place(h, given, &clips, &c, tall).map(|(at, r)| { let (m, mat) = mood::halo(h, at, r); (m, [mat], at) })
@@ -606,6 +612,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 if let Some((m, mats, _)) = &rings[k] {
                     things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
                 }
+                things.extend(solids.iter().map(|s| Thing { mesh: &s.meshes[k], mats: &s.mats, xf: Xf::IDENTITY, seen: true, subject: given.is_empty() }));
                 things
             }).collect();
             let mut lights = lights.clone();
@@ -616,7 +623,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let unseen: Vec<String> = puffs.iter().enumerate().filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
             let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
             air.lamps(&mut lights, 26);
-            let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], exposure, &mut lights)?;
+            let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), exposure, &mut lights)?;
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
             let mut scene = Scene::over(&moments.iter().map(|m| &m[..]).collect::<Vec<_>>(), least, lights, world.clone(), catch);
             scene.glows = glows;
@@ -628,6 +635,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             if !air.is_empty() {
                 scene.air = Some(Box::new(air));
                 scene.light_air(eye, ask.size, &rules, ask.seed);
+            }
+            if let Some(mut g) = scene.glows.take() {
+                g.lit(|p| scene.floating(p, Some((unit(sub(eye.at, p)), 0.4)), ask.seed, 24));
+                scene.glows = Some(g);
             }
             if !ask.exact {
                 super::pool::fill(&mut scene, eye, &shot, mid, r);
