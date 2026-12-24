@@ -18,6 +18,7 @@ pub mod noise;
 pub mod orn;
 pub mod pack;
 pub mod paint;
+pub mod shingle;
 pub mod shot;
 pub mod sewn;
 pub mod skin;
