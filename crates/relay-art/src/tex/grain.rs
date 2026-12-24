@@ -132,7 +132,7 @@ static DRAWN: [OnceLock<Drawn>; TILES.len()] = [const { OnceLock::new() }; TILES
 /// A tile by its number, drawn when it is first asked for.
 pub fn drawn(number: u8) -> Option<&'static Drawn> {
     let i = (number as usize).checked_sub(1).filter(|i| *i < TILES.len())?;
-    Some(DRAWN[i].get_or_init(|| draw(i)))
+    Some(crate::threads::once(&DRAWN[i], || draw(i)))
 }
 
 /// Draws those that are not yet, side by side.
