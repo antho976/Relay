@@ -416,6 +416,14 @@ impl<'a> Wall<'a> {
         self.tree.nearest(p, most).map(|n| n.0)
     }
 
+    /// Whether a place is between two parts of it that close on it: the lap of one who sits and bends over.
+    pub fn pinched(&self, p: [f32; 3]) -> bool {
+        let Some((_, q, t)) = self.tree.nearest(p, CLEAR) else { return false };
+        let [a, b, c] = self.tree.triangles()[t as usize].map(wide);
+        let n = unit(cross(sub(b, a), sub(c, a)));
+        self.tree.ray(narrow(add(wide(q), mul(n, 0.002))), narrow(n), FOLD / 2.).is_some()
+    }
+
     /// Points moved out of it, `gap` clear of it; one with a gap below zero stays. The same points each time.
     pub fn clear(&mut self, x: &[V], gap: &(dyn Fn(usize) -> f64 + Sync)) -> Vec<V> {
         self.was.resize(x.len(), ([0.; 3], f64::MIN, None));
