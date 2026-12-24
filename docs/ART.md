@@ -953,8 +953,7 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 - **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
   clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
   know: more than 8 smokes, 8 layers of haze, 65,534 materials or 16 million things, light that parts more ways
-  through glass and cloth than are kept, strands of hair with `exact=True`, where each is to be met, and of the effects
-  flames, shields, solid things and what the scene lights (snow, rain, dust); also motes while the shutter is open.
+  through glass and cloth than are kept, and strands of hair with `exact=True`, where each is to be met.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
   `RELAY_ART_GPU=any` takes a driver that runs on the processor too (Mesa's lavapipe): slow, but the tests of `tests/gpu.rs` then run where there is no card.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no

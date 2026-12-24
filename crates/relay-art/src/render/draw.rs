@@ -783,10 +783,6 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             // The card draws it where it can; where not, the processor all of it.
             let by_card = if !ask.gpu { Err(String::new()) } else if strands > 0 && ask.exact {
                 Err("each of its hairs is to be met".into())
-            } else if !solids.is_empty() {
-                Err("it has effects of solid things".into())
-            } else if open > 0. && !ask.mood.motes.is_empty() {
-                Err("it has motes blurred by the shutter".into())
             } else {
                 let net = weather.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, eye, ask.size, lo[2], span, fair, &ask.spray)));
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();

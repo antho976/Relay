@@ -5,6 +5,7 @@ use super::shoot::{Job, Run};
 use crate::render::mood::{Hangs, Mote};
 use crate::render::relief::Relief;
 use crate::render::shoot::Print;
+use relay_mesh::math::{sub, unit, V3};
 
 /// Pixels of a relief that are asked for at once.
 const ONCE: u32 = 1 << 20;
@@ -22,6 +23,17 @@ pub(super) fn motes(run: &mut Run, job: &Job) -> Result<Vec<Option<Mote>>, Strin
     run.asks(&rooms, |run| run.follow(Pipe::Motes, n as u32, 7, [0, 0, n as u32], None))?;
     let got = run.card.read("read", &[(&rooms, n as u64 * 64, n as u64 * 16)])?;
     Ok(bytemuck::cast_slice::<u8, [f32; 4]>(&got).iter().map(|m| (m[3] >= 0.).then_some(Mote { lets: m[3], light: [m[0], m[1], m[2]] })).collect())
+}
+
+/// The light that gets to each place and goes on to the eye, as [`crate::render::scene::Scene::floating`] has it.
+pub(super) fn flecks(run: &mut Run, job: &Job, of: &[(usize, V3)]) -> Result<Vec<(usize, V3)>, String> {
+    let n = of.len();
+    let mut words: Vec<[f32; 4]> = of.iter().flat_map(|(_, p)| { let to = unit(sub(job.eye.at, *p)); [[p[0], p[1], p[2], 0.], [0.; 4], [0., 0., 0., f32::from_bits(job.shot.seed)], [to[0], to[1], to[2], 2.]] }).collect();
+    words.resize(n * 5, [0.; 4]);
+    let rooms = run.card.filled("asks", bytemuck::cast_slice(&words));
+    run.asks(&rooms, |run| run.follow(Pipe::Motes, n as u32, 24, [0, 0, n as u32], None))?;
+    let got = run.card.read("read", &[(&rooms, n as u64 * 64, n as u64 * 16)])?;
+    Ok(of.iter().zip(bytemuck::cast_slice::<u8, [f32; 4]>(&got)).map(|((i, _), l)| (*i, [l[0], l[1], l[2]])).collect())
 }
 
 /// The way each pixel's surface faces, and how near it is ([`Relief::of`]).

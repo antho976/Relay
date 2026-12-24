@@ -23,7 +23,7 @@ use relay_art::fluid::Cloud;
 use relay_art::tex::grain;
 use relay_art::render::volume::{Air, Haze, Layer, Puff};
 use relay_art::render::water::Water;
-use relay_mesh::math::{Xf, V3};
+use relay_mesh::math::{sub, unit, Xf, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
@@ -133,6 +133,10 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     if !air.is_empty() {
         scene.air = Some(Box::new(air));
         scene.light_air(&set.eye, set.shot.size, &set.shot.rules, set.shot.seed);
+    }
+    if let Some(mut g) = scene.glows.take() {
+        g.lit(|p| scene.floating(p, Some((unit(sub(set.eye.at, p)), 0.4)), set.shot.seed, 24));
+        scene.glows = Some(g);
     }
     if let Some(w) = &weather {
         scene.wide = w.ask.air.as_ref().map(|a| Far::new(&scene, w, a, &set.eye, set.shot.size, -1., deep, 1., &spray));
@@ -336,6 +340,7 @@ fn effects_are_the_same() {
     let near = [-0.9, -0.5, 0.1];
     let orb = || (fx(serde_json::json!({"kind": "orb", "size": 0.7, "color": "blood"})), stands(&[near]), Vec::new());
     let beam = || (fx(serde_json::json!({"kind": "beam", "size": 0.12, "color": "arcane"})), stands(&[[-1.2, -0.4, 0.9], [1.1, -0.5, -0.9]]), Vec::new());
+    let flame = |v: serde_json::Value| (fx(v), stands(&[[-0.9, -0.5, -0.9]]), Vec::new());
     let skin: Vec<V3> = b.positions.iter().map(|p| p.map(|x| x * 1.02)).collect();
     let haze = || Air::new(Some(Haze { mid: [0.; 3], reach: 4., ahead: 0.5, layers: vec![Layer { thick: 0.15, color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 1.) }), Vec::new(), 0.4);
     let glossy = Material { color: [0.8, 0.45, 0.35], rough: 0.25, ..Default::default() };
@@ -348,6 +353,15 @@ fn effects_are_the_same() {
         ("a ring in haze", vec![(fx(serde_json::json!({"kind": "ring", "size": 2.})), stands(&[[0., 0., -0.9]]), Vec::new()), orb()], haze, mirror.clone(), None, true, false),
         ("out of focus", vec![orb(), beam()], no_air, mirror.clone(), Some(0.7), true, false),
         ("effects that go", vec![(fx(serde_json::json!({"kind": "orb", "size": 0.6})), goes(&[near], [0.5, 0., 0.2]), Vec::new()), (fx(serde_json::json!({"kind": "beam"})), goes(&[[-1.2, -0.4, 0.9], [1.1, -0.5, -0.9]], [0., 0., 0.3]), Vec::new())], haze, glossy.clone(), None, true, false),
+        ("a shield", vec![(fx(serde_json::json!({"kind": "shield", "size": 1.8})), stands(&[[0.; 3]]), Vec::new())], no_air, glossy.clone(), None, true, false),
+        ("a smooth shield", vec![(fx(serde_json::json!({"kind": "shield", "size": 1.8, "cells": 0})), stands(&[[0.; 3]]), Vec::new())], no_air, glossy.clone(), None, true, false),
+        ("a candle's flame", vec![flame(serde_json::json!({"kind": "flame", "like": "candle", "size": 1.1, "smoke": 1}))], no_air, glossy.clone(), None, true, false),
+        ("a torch, and a beam behind it", vec![flame(serde_json::json!({"kind": "flame", "like": "torch", "size": 1.2, "smoke": 1, "wind": [0.4, 0, 0]})), beam()], no_air, mirror.clone(), None, true, false),
+        ("a torch in haze, cleaned", vec![flame(serde_json::json!({"kind": "flame", "like": "torch", "size": 0.9}))], haze, glossy.clone(), None, true, true),
+        ("a flame that goes", vec![(fx(serde_json::json!({"kind": "flame", "like": "torch", "size": 0.9})), goes(&[[-0.9, -0.5, -0.9]], [0.4, 0., 0.1]), Vec::new())], no_air, glossy.clone(), None, true, false),
+        ("snow", vec![(fx(serde_json::json!({"kind": "snow", "glow": 12})), stands(&[[0.; 3]]), Vec::new())], no_air, mirror.clone(), None, true, false),
+        ("rain, and an orb in it", vec![(fx(serde_json::json!({"kind": "rain"})), stands(&[[0.; 3]]), Vec::new()), orb()], haze, glossy.clone(), None, true, false),
+        ("dust that goes", vec![(fx(serde_json::json!({"kind": "dust", "glow": 12, "many": 3})), goes(&[[0.; 3]], [0.; 3]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("behind glass", vec![orb(), beam()], no_air, Material { glass: 1., rough: 0., color: [1.; 3], ..Default::default() }, None, true, false),
         ("effects on nothing", vec![orb(), beam()], no_air, glossy, None, false, false),
     ] {

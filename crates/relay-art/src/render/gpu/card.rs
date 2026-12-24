@@ -79,6 +79,32 @@ impl Drop for Hold {
     }
 }
 
+/// Has the card closed before the program ends. The driver goes on with new shaders in threads of its own, and what one of
+/// them works with was taken from under it when a program ended soon after: it fell with all its work done. Asked for anew
+/// each time shaders were made, for what is asked for last is done first: the driver loads its compiler only when it needs
+/// one, and that would end before a card closed for shaders made earlier.
+pub(super) fn close_at_end() {
+    extern "C" {
+        fn atexit(f: extern "C" fn()) -> i32;
+    }
+    extern "C" fn close() {
+        // By another thread: what this one had of its own is gone by now.
+        let _ = std::panic::catch_unwind(|| std::thread::Builder::new().name("gpu-close".into()).spawn(|| {
+            // A picture that is still being drawn is not waited for long.
+            for _ in 0..100 {
+                if let Ok(mut s) = SLOT.try_lock() {
+                    if let Slot::Open(mut c, _) = std::mem::replace(&mut *s, Slot::None("the program ends".into())) {
+                        c.free();
+                    }
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }).map(|t| t.join()));
+    }
+    unsafe { atexit(close) };
+}
+
 /// One thread looks after the card's memory while there is any to look after.
 fn sweep() {
     static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
