@@ -537,6 +537,34 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     /// A solid worn or held. At a place such as "spine_04:.5@0" (a bone, how far along it, degrees round it) it is mounted on the outermost of what is there: its z is out of the surface, its y up; `bend`: bent to it, `sink`: so many metres in. At a bone it is held by that bone (at a socket, in the socket's axes); at a point as the body's skin under it is; `bone` says which (a name, "body", or "auto": the bones nearest each part). `hide`: skin a garment covers is left out, as it is unless you say not; with True so is what is inside a closed solid, the head in a helmet. `swing`: True, or how much (0 to 2): it hangs free and swings in every clip, on at most `bones` bones put in for it.
     fn add<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["shape", "mat", "at", "rot", "bone", "inside", "uv", "uvscale", "wear_all", "both", "hide", "swing", "bones", "bend", "sink"];
+        // A kit: each of its parts in its own stuff, all in one place.
+        if let Some(k) = args.items.first().copied().or_else(|| kwargs.get("shape").copied()).and_then(|v| v.downcast_ref::<crate::star_world::KitValue>()) {
+            let b = bind("add", &["shape", "mats", "at", "rot", "bone", "uvscale", "wear_all", "both", "sink"], 1, &args.items, &kwargs)?;
+            let (heap, names) = (eval.heap(), k.named(&b)?);
+            let at = b.get("at").map(|v| spot(v, heap, "add() `at`")).transpose()?;
+            let bone = match b.get("bone").map(|_| b.string("bone", "")).transpose()? {
+                None => match &at { Some(Spot::On(s)) => Some(s.split(['+', ':', '@']).next().unwrap_or(s).to_string()), _ => None },
+                b => b,
+            };
+            let mounted = at.as_ref().is_some_and(crate::rig::mount::is);
+            if k.plumb.is_some() && !mounted { anyhow::bail!("add(): this hangs from what is worn: at= a place on it with degrees round its bone, such as \"pelvis@95\" (0 the front, 90 the left side)") }
+            let (rot, both, sink) = (b.v3("rot", [0.; 3], heap)?, b.bool("both", false)?, b.f64("sink", 0.)?);
+            let (uvscale, wear_all) = (b.f64("uvscale", 1.)?, b.f64("wear_all", 0.)?);
+            let name = k.plumb;
+            on(this, eval, |f, span| {
+                for right in [false, true].into_iter().take(1 + both as usize) {
+                    for (i, ((_, shape), mat)) in k.parts.iter().zip(&names).enumerate() {
+                        let part = Part { shape: shape.clone(), mat: mat.clone(), inside: None, xf: Xf::at_rot([0.; 3], rot), grain: 0, uv: crate::model::uv_of(shape), uvscale, wear_all, offset: false, span: span.clone() };
+                        let flip = Xf::scale([-1., 1., 1.]);
+                        let part = if right { Part { shape: Shape::Solid(Box::new(Solid::Moved { of: part.shape.clone(), xf: flip })), xf: flip.then_after(&part.xf).then_after(&flip), ..part } } else { part };
+                        let side = |s: &Spot| if right { across(s) } else { s.clone() };
+                        f.parts.push(Worn { part, on: at.as_ref().map(side), bone: if right { bone.as_deref().map(other) } else { bone.clone() }, hide: false, swing: None, bend: false, sink, with: i > 0, plumb: name.map(|n| if both { format!("{n}_{}", if right { "r" } else { "l" }) } else { n.to_string() }) });
+                    }
+                }
+                Ok(())
+            })?;
+            return Ok(this);
+        }
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let shape = shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
@@ -569,11 +597,11 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             anyhow::bail!("bones= is how many swing=True may put in");
         }
         on(this, eval, |f, span| {
-            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing, bend, sink };
+            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing, bend, sink, with: false, plumb: None };
             if both {
                 let flip = Xf::scale([-1., 1., 1.]);
                 let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
-                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing, bend, sink });
+                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing, bend, sink, with: false, plumb: None });
             }
             f.parts.push(one);
             Ok(())
@@ -621,13 +649,21 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A plate of armour that fits the body as it is so far: a ready piece ("breastplate", "pauldron_l"), or one of your own by `along` (the places its line goes through, upper end first), `over` (the bones whose skin it covers) and `hold` (what it hangs on). docs/ART.md, "Armour".
     fn plate<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "lames", "lap", "rivets", "holes", "fine", "hide"];
+        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "cusp", "wing", "hang", "straps", "strap", "under"];
         let b = bind("plate", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let (name, both) = (b.string("name", "")?, b.bool("both", false)?);
         let own = b.get("along").is_some();
         let which = if own { Vec::new() } else { crate::star_plate::named(std::slice::from_ref(&name))? };
-        on(this, eval, |f, span| { let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A helmet made on this head, a skull with its comb and what belongs to it: "armet" (bevor and visor), "bascinet" (a pointed one with a snouted visor), "sallet" (a tail behind and a short visor), "barbute" (one piece, open in a T) or "great". `open`: degrees its visor is turned up; the bone "visor" turns it in a clip.
+    fn helmet<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("helmet", &["kind", "mat", "trim", "open", "thick", "rim", "roped", "border", "step", "rivets", "head", "fine", "hide"], 2, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); Ok(()) })?;
         Ok(this)
     }
 
@@ -647,12 +683,12 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Several ready pieces at once, put on in their order: a set ("full", "torso", "arms", "legs", "light"), pieces, or both. What else is said goes for all of them.
     fn armor<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out"];
+        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "cusp", "straps", "strap", "under"];
         let b = bind("armor", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let without = crate::star_plate::named(&texts(&b, "without", heap)?)?;
         let which: Vec<String> = crate::star_plate::named(&texts(&b, "pieces", heap)?)?.into_iter().filter(|n| !without.contains(n)).collect();
-        on(this, eval, |f, span| { let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); Ok(()) })?;
         Ok(this)
     }
 
