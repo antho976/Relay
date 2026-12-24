@@ -5,13 +5,15 @@
 # Unreal's Python has no way into Niagara but one: the plugin NiagaraToolsets (5.9, experimental, off unless switched
 # on), whose tools ToolsetRegistry calls by name with JSON. They make a system from a template, add emitters, modules
 # and renderers, and set any input to a number, a link or a line of HLSL, which is all that is used here. Without the
-# plugin the pictures and materials come, and a note says what is missing. Five things of the engine, found by trying:
+# plugin the pictures and materials come, and a note says what is missing. Six things of the engine, found by trying:
 # - the tools do not wait for the system to compile, and what they are told meanwhile is left out of it: the emitters said
 #   last are white squares, though every line of them is right. A line said again, changed, has it compiled whole (fx_again);
 # - a system they made or were asked about, if only to read it, does not start any more, though it compiles without a fault,
 #   until an emitter came and went and it was saved and loaded again (effects_awake). So what may be somebody's work is
 #   never asked about: a copy of it is (fx_changed);
 # - particles that the processor moves know no remainder of whole numbers (%): fmod of floats;
+# - and to them the frac of what is under nought is under nought too, so what falls would leave its cube of air by the
+#   floor and not come back: fx_round;
 # - a value of a renderer whose switch is off is refused: switches are said first, by themselves (Emitter.draw);
 # - a system cannot be made over one that is there. It is emptied and filled again, and keeps who refers to it.
 
@@ -137,6 +139,11 @@ def fx_more(*numbers):
     return ("Particles.DynamicMaterialParameter2", "four", "float4(%s)" % ", ".join(str(n) for n in numbers))
 
 
+def fx_round(x):
+    """`frac`, over nought for what is under it as well."""
+    return "frac(frac(%s) + 1)" % x
+
+
 def fx_soft(a, b, x):
     """`smoothstep`: with it in a line, 5.9 leaves out all that the script sets and says nothing."""
     t = "saturate(((%s) - %s) / %s)" % (x, a, round(b - a, 6))
@@ -238,12 +245,16 @@ class Effect(object):
             return "(User.To * (%s))" % along
         if len(f["way"]) and f.get("bend"):
             return "(User.To * ({0}) - float3(0, 0, 1) * length(User.To) * {1} * 4 * ({0}) * (1 - ({0})))".format(along, round(f["bend"] * 0.25, 4))
+        # Round through its places, not from corner to corner.
         spots = [ue_cm(p) for p in f["way"]]
         n = len(spots) - 1
-        word = lambda p: "float3(%g, %g, %g)" % tuple(p)
-        out = word(spots[-1])
+        word = lambda *p: "float3(%s)" % ", ".join("%.4g" % x for x in p)
+        goes = [[(b - a) / (2.0 if 0 < i < n else 1.0) for a, b in zip(spots[max(i - 1, 0)], spots[min(i + 1, n)])] for i in range(n + 1)]
+        out = word(*spots[-1])
         for i in reversed(range(n)):
-            out = "(({0}) < {1} ? lerp({2}, {3}, ({0}) * {4} - {5}) : {6})".format(along, round((i + 1.0) / n, 5), word(spots[i]), word(spots[i + 1]), n, i, out)
+            a, b, m, k, u = spots[i], spots[i + 1], goes[i], goes[i + 1], "((%s) * %d - %d)" % (along, n, i)
+            two, three = [[3 * (q - p) - 2 * v - w for p, q, v, w in zip(a, b, m, k)], [2 * (p - q) + v + w for p, q, v, w in zip(a, b, m, k)]]
+            out = "((%s) < %.5g ? %s + %s * (%s + %s * (%s + %s * %s)) : %s)" % (along, (i + 1.0) / n, word(*a), u, word(*m), u, word(*two), u, word(*three), out)
         return out
 
     def on_way(self, along, aside=None):
@@ -397,7 +408,7 @@ class Effect(object):
         goes(e)
         e.born(("Particles.Lifetime", "float", "%g" % f["seconds"]), FX_LUCK, ("Particles.Near", "three", fx_out("lerp(User.To, User.From, saturate(User.Size))")), ("Particles.Far", "three", fx_out("User.To")),
                ("Particles.There", "float", there))
-        e.born(("Particles.Position", "place", FX_OWNER + " + (Particles.Near + Particles.Far) * 0.5"), ("Particles.RibbonFacing", "three", "normalize(Particles.Far - Particles.Near)"), ("Particles.RibbonWidth", "float", "length(Particles.Far - Particles.Near)"))
+        e.born(("Particles.Position", "place", FX_OWNER + " + (Particles.Near + Particles.Far) * 0.5"), ("Particles.RibbonFacing", "three", "normalize(Particles.Near - Particles.Far)"), ("Particles.RibbonWidth", "float", "length(Particles.Far - Particles.Near)"))
         e.frame(*(FX_COLORS + [fx_edge(round(f["seed"] * 0.618 % 1, 3)), fx_more("Particles.NormalizedAge", "Particles.There", f["many"], 0)]))
         e.draw("Ribbon", Material=self.looks["Trail"], FacingMode="CustomSideVector")
         self.lamp("Lamp", [], [[("Particles.Position", "place", FX_OWNER + " + " + fx_out("(User.From * 0.35 + User.To * 0.65)"))]], self.lit("length(User.To - User.From) * length(User.To - User.From)", 10000.0), flicker=there, first=goes)
@@ -434,7 +445,7 @@ class Effect(object):
         card.set(card.UPDATE, ("Emitter.Lean", "three", "lerp(Emitter.Lean, (User.Wind - Engine.Owner.Velocity) * %g, saturate(Engine.DeltaTime / %g))" % (climbs, climbs)))
         more = 2.0
         card.frame(("Particles.Position", "place", FX_OWNER), ("Particles.SpriteSize", "two", "float2(%g, %g) * %s" % (wide * more, high, size)), ("Particles.DynamicMaterialParameter3", "four", "float4(Emitter.Lean * min(1, 1.4 * %s / max(length(Emitter.Lean), 0.01)), 0)" % size),
-                   *(FX_COLORS + [fx_edge(), fx_more("frac(Engine.Time * %g + Particles.Luck)" % (f["speed"] / f["film"][1]), more, round(low / high, 4), 1 if f["fiery"] else 0)]))
+                   *(FX_COLORS + [fx_edge(), fx_more(fx_round("Engine.Time * %g + Particles.Luck" % (f["speed"] / f["film"][1])), more, round(low / high, 4), 1 if f["fiery"] else 0)]))
         card.draw("Sprite", Material=self.looks["Flame"], FacingMode="FaceCamera", Alignment="Unaligned", PivotInUVSpace={"x": 0.5, "y": round(1 - low / high, 4)})
         if f["embers"] * f["sparks"] > 0:
             self.sparks("Embers", 45 * f["embers"], [[("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, 0.15) * %s" % (f["base"] * f["wide"] + f["slim"] * 0.6, size)), ("Particles.Lifetime", "float", "lerp(0.5, 2.0, Particles.Other) / %g" % max(f["speed"], 0.05)),
@@ -471,7 +482,7 @@ class Effect(object):
                 # Some turn over and over, the rest lean as they swing.
                 ("Particles.Lean", "float", "Particles.Other.z < %g ? Engine.Time * (4 + 5 * Particles.Luck) + Particles.Other.y * 6.28318 : Particles.Swing * %g" % (w["tumbles"], w["leans"])),
                 ("Particles.Off", "three", "Particles.First * User.Room + Emitter.Blown * (0.8 + 0.4 * Particles.Other.x) - float3(0, 0, 1) * Engine.Time * (%s) + float3(sin(Engine.Time * 0.9 + Particles.Luck * 40), sin(Engine.Time * 0.7 + Particles.Other.x * 40), 0.4 * sin(Engine.Time * 1.1 + Particles.Other.z * 40)) * %g" % (falls, w["stirs"] * 100)))
-        e.frame(("Particles.Cube", "three", "frac((Particles.Off + Particles.Aside * Particles.Swing * Particles.Long * %g - Engine.Owner.Position) / User.Room) - 0.5" % w["aside"]))
+        e.frame(("Particles.Cube", "three", fx_round("(Particles.Off + Particles.Aside * Particles.Swing * Particles.Long * %g - Engine.Owner.Position) / User.Room" % w["aside"]) + " - 0.5"))
         # Out of nothing at the cube's sides.
         e.frame(("Particles.Position", "place", FX_OWNER + " + Particles.Cube * User.Room"), ("Particles.There", "float", "saturate((0.5 - max(max(abs(Particles.Cube.x), abs(Particles.Cube.y)), abs(Particles.Cube.z))) * 10)"))
         if turns:
@@ -481,7 +492,7 @@ class Effect(object):
         else:
             e.frame(("Particles.Velocity", "three", "User.Wind - float3(0, 0, 1) * (%s)" % falls),
                     ("Particles.SpriteSize", "two", "float2(Particles.Long, Particles.Long %s)" % ("+ length(Particles.Velocity) * 0.012" if f["kind"] == "rain" else "")),
-                    ("Particles.Color", "color", "float4(User.Color.rgb, Particles.There * %g)" % {"snow": 0.95, "rain": 0.3, "dust": 0.35}[f["kind"]]), FX_COLORS[1], fx_edge())
+                    ("Particles.Color", "color", "float4(User.Color.rgb, Particles.There * %g)" % {"snow": 1, "rain": 0.7, "dust": 1}[f["kind"]]), FX_COLORS[1], fx_edge(), fx_more("Particles.Long", int(f["kind"] == "rain"), 0, 0))
             e.draw("Sprite", Material=self.looks[look], FacingMode="FaceCamera", Alignment="VelocityAligned" if f["kind"] == "rain" else "Unaligned")
 
     def leaves(self):
@@ -521,7 +532,7 @@ class Effect(object):
 
     def water(self):
         f, long_ = self.f, self.goes()
-        self.body("Flow", 65, 1.7, ("%s / max(User.Size * 0.5, 0.01)" % long_, f["wild"], f["speed"], 0))
+        self.body("Flow", 129, 2.6, ("%s / max(User.Size * 0.5, 0.01)" % long_, f["wild"], f["speed"], 0))
         if f["sparks"] > 0:
             e = self.emitter("Drops").rate(30 * f["sparks"])
             e.born(FX_LUCK, ("Particles.Other", "float", "rand(1.0)"), ("Particles.Way", "three", FX_ANY), ("Particles.Lifetime", "float", "lerp(0.7, 1.6, rand(1.0)) / %g" % max(f["speed"], 0.05)), ("Particles.From", "float", "rand(1.0) * 0.85"))
@@ -533,7 +544,7 @@ class Effect(object):
 
 FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Shapes")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "1"  # raised when what a system is made of changes
+FX_VERSION = "8"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):
@@ -576,21 +587,28 @@ def fx_changed(path):
     if unreal.EditorAssetLibrary.duplicate_asset(path, spare) is None:
         return True
     try:
-        return tag(load(path), "RelayDrawn") != fx_digest("%s.%s" % (spare, short(spare)))
+        had, now = tag(load(path), "RelayDrawn").split(" "), fx_digest("%s.%s" % (spare, short(spare))).split(" ")
+        # One whose material was deleted has a hole where it was: that is to be mended, and is not what somebody made of it.
+        return had[0] != now[0] and not (now[2] == "hole" and had[1:2] == now[1:2])
     finally:
         unreal.EditorAssetLibrary.delete_asset(spare)
 
 
 def fx_digest(system):
-    """What stands in a system, as a word."""
-    me = at_(system)
+    """What stands in a system, as a word; the same but for its materials; and whether one of those is gone."""
+    me, wears = at_(system), []
     said = [fx_call("GetUserVariables", system=me)]
     for one in fx_call("GetSystemSummary", system=me)["returnValue"]["emitters"]:
         of = {"system": me, "emitterName": one["emitterName"]}
-        said += [one, fx_call("GetEmitterInputValues", emitterRef=of), fx_call("GetRendererData", rendererRef=dict(of, rendererIndex=0))]
+        looks = fx_call("GetRendererData", rendererRef=dict(of, rendererIndex=0))["returnValue"]
+        looks = json.loads(looks["propertyValues"]) if "propertyValues" in looks else dict(looks)
+        if "Material" in looks:
+            wears.append((looks.pop("Material") or {}).get("refPath"))
+        said += [one, fx_call("GetEmitterInputValues", emitterRef=of), looks]
     # The engine gives each module it makes a number of its own, each struct in memory its place, and says what a
     # renderer finds only once it has compiled.
-    return hashlib.md5(re.sub(r"SetVariables_[0-9A-F]+|0x[0-9a-f]+|bBindingExistsOnSource\W+(true|false)", "", json.dumps(said, sort_keys=True).replace(system, "")).encode()).hexdigest()
+    word = lambda x: hashlib.md5(re.sub(r"SetVariables_[0-9A-F]+|0x[0-9a-f]+|bBindingExistsOnSource\W+(true|false)", "", json.dumps(x, sort_keys=True).replace(system, "")).encode()).hexdigest()
+    return "%s %s %s" % (word([said, wears]), word(said), "whole" if all(wears) else "hole")
 
 
 def fx_lost(system):
@@ -622,7 +640,7 @@ def effect(facts):
         say("notes", "NS_%s was not made, only its materials (%s): %s" % (facts["effect"], ", ".join(sorted("M_FX_" + look for look in FX_WEARS[kind_])), why))
         return None
     path = "%s/NS_%s" % (into, facts["effect"])
-    said = hashlib.md5(json.dumps([FX_VERSION, dict((k, v) for k, v in facts.items() if k != "pictures"), sorted(package(m) for m in looks_.values())], sort_keys=True).encode()).hexdigest()
+    said = hashlib.md5(json.dumps([FX_VERSION, dict((k, v) for k, v in facts.items() if k != "pictures"), sorted(package(m) + tag(m, "RelayBorn") for m in looks_.values())], sort_keys=True).encode()).hexdigest()
     system = "%s.NS_%s" % (path, facts["effect"])
     if asset_exists(path):
         had = load(path)
@@ -672,10 +690,10 @@ def fx_instance(facts, look, parent, pictures):
     said = json.dumps([package(parent), values], sort_keys=True)
     if asset_exists(path):
         mi = load(path)
-        if tag(mi, "RelaySays") == said:
+        if tag(mi, "RelaySays") == said and mi.get_editor_property("parent") is not None:
             answer["unchanged"].append(short(path))
             return mi
-        if not tag(mi, "RelaySays") or json.loads(tag(mi, "RelayLooks")) != shown_by(mi, json.loads(tag(mi, "RelayLooks"))):
+        if mi.get_editor_property("parent") is not None and (not tag(mi, "RelaySays") or json.loads(tag(mi, "RelayLooks")) != shown_by(mi, json.loads(tag(mi, "RelayLooks")))):
             say("kept", "%s, which was changed in Unreal" % short(path))
             return mi
         answer["renewed"].append(short(path))
