@@ -170,7 +170,10 @@ impl Reader<'_> {
             let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
             let whole = if m.figure.maps.is_none() && m.figure.grooms.is_empty() { m.figure.clone() } else {
                 keep::figure(key(""), || match &m.figure.maps {
-                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { hairy: m.figure.hairy.clone(), ..f })),
+                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|mut f| {
+                        if let Some(of) = m.figure.mesh.u32s("named") { named_as(&mut f, &m.figure.mesh, of, m.figure.named.clone()) }
+                        Arc::new(Figure { hairy: m.figure.hairy.clone(), ..f })
+                    }),
                     None => Ok(Arc::new(Figure { grooms: Vec::new(), ..(*m.figure).clone() })),
                 }).map_err(fail)?
             };
@@ -206,13 +209,20 @@ impl Reader<'_> {
 /// Gives a painted asset's faces the names of what the recipe made them of: its file has but the one material they
 /// were painted on, and `at="Wick"` is still to be found.
 fn named_again(f: &mut Figure, own: &relay_mesh::Mesh, asset: &crate::recipe::AssetRecipe) {
-    let Some(part) = own.u32s("part").filter(|_| own.corner_verts.len() == own.faces() * 3) else { return };
-    let mid = |m: &relay_mesh::Mesh, t: &[u32; 3]| -> [i64; 3] { std::array::from_fn(|k| (t.iter().map(|v| m.positions[*v as usize][k] as f64).sum::<f64>() * 3e4).round() as i64) };
-    let by: std::collections::HashMap<[i64; 3], u32> = own.corner_verts.as_chunks::<3>().0.iter().zip(part).map(|(t, p)| (mid(own, t), *p)).collect();
+    let Some(part) = own.u32s("part") else { return };
     let mats = crate::build::slots(asset);
-    let of: Vec<u32> = f.mesh.corner_verts.as_chunks::<3>().0.iter().map(|t| by.get(&mid(&f.mesh, t)).and_then(|p| asset.parts.get(*p as usize)).map_or(u32::MAX, |p| crate::build::slot_of(&mats, p)[0])).collect();
+    let of: Vec<u32> = part.iter().map(|p| asset.parts.get(*p as usize).map_or(u32::MAX, |p| crate::build::slot_of(&mats, p)[0])).collect();
+    named_as(f, own, &of, mats);
+}
+
+/// The same for anything: each face of `f` has the name that the face in its place has in `own`, `of` its number in `names`.
+fn named_as(f: &mut Figure, own: &relay_mesh::Mesh, of: &[u32], names: Vec<String>) {
+    if own.corner_verts.len() != own.faces() * 3 || names.is_empty() { return }
+    let mid = |m: &relay_mesh::Mesh, t: &[u32; 3]| -> [i64; 3] { std::array::from_fn(|k| (t.iter().map(|v| m.positions[*v as usize][k] as f64).sum::<f64>() * 3e4).round() as i64) };
+    let by: std::collections::HashMap<[i64; 3], u32> = own.corner_verts.as_chunks::<3>().0.iter().zip(of).map(|(t, p)| (mid(own, t), *p)).collect();
+    let of: Vec<u32> = f.mesh.corner_verts.as_chunks::<3>().0.iter().map(|t| by.get(&mid(&f.mesh, t)).copied().unwrap_or(u32::MAX)).collect();
     f.mesh.set_layer("named", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(of)));
-    f.named = mats;
+    f.named = names;
 }
 
 /// An effect of a recipe by its name.

@@ -1097,7 +1097,7 @@ render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "t
 ```
 
 Shapes of light: `orb beam lightning stream ring trail aura shield flame`. In the air: `leaves petals feathers ash snow rain dust`.
-Water: `splash water`. Each stands where it makes sense when it is told nothing, follows the
+Water: `splash water`. And `explosion`. Each stands where it makes sense when it is told nothing, follows the
 bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
 
 - **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
@@ -1129,18 +1129,25 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   it is opened so that those are soft and the subject is not.
 - **Water** (`fx/water.rs`) is glass of 1.33 that is as deep a colour as asked for. A splash is thrown: each height of its crown left
   the water at its own moment and flies as thrown things do, so a wide one takes longer; then fingers, drops, a jet, rings. A still shows its best moment.
+  Its sheet is torn and no two of its fingers are alike; they run out into threads that bead and break, with white spray, mist at its foot and foam on the water: the
+  spray and the mist are lit flecks in the air, so `sparks` says how many there are.
   `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
+- **An explosion** (`fx/blast.rs`) is a cloud by the simulation smoke is made with (`crate::fluid`), let go in nine steps from a ball that is torn by large
+  eddies with small ones in them. It cools at its rim before its middle, so what burns is seen through what smokes. Out of it fly a flash, sparks, pieces that each
+  draw an arm of smoke (`many`), and what it blows off the ground (`dust`, 0 for one in the air). All go by one clock, which is slower the larger it is, by the root of its size,
+  as real ones are. A still shows it at 0.42 of that clock's seconds; `time` goes on from there.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.
 
-Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3.
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3. An explosion works its cloud out first: 20 to 30 s for a picture, and about a minute for its film when it is exported, each once.
 Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
 
 **What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the
 hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
 told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
+The cloud of an explosion has one too: how lit it is, its own light hot and warm, how much of it there is; quick at first and slower later.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 **In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
@@ -1157,6 +1164,8 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
   about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
+- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, and what burns gives its own light. Sparks, pieces,
+  arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. Start it again for another: the pieces fly another way.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay
