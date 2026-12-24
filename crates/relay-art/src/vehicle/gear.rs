@@ -256,7 +256,7 @@ pub fn screen(b: &mut Rig, bone: &str, f: &Frame, w: f64, h: f64) {
 
 /// A steering wheel on a bone of its own that it turns about: its face looks along a frame's z.
 pub fn steering(b: &mut Rig, bone: &str, f: &Frame, r: f64) {
-    let (n, k) = (b.sides(30, 6), b.sides(8, 2));
+    let (n, k) = (b.sides(56, 8), b.sides(10, 2));
     let s = b.on(bone, M::Seat);
     s.hoop(f, &(0..=k).map(|i| { let a = TAU * i as f64 / k as f64 - 1.; [r + 0.0145 * a.cos(), 0.0165 * a.sin()] }).collect::<Vec<_>>(), n);
     let c = b.on(bone, M::Cabin);

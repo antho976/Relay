@@ -191,6 +191,16 @@ fn door(b: &mut Rig, body: &Body, n: &str, skin: &[Q], frame: &[Q], win: &[Q], y
     b.on(n, M::Paint).panel(&hull, skin, &[], l);
     b.on(n, M::Trim).panel(&house, frame, std::slice::from_ref(&win.to_vec()), lf);
     glaze(b, n, &house, win, 0.012, 0.16);
+    // Inside: a card over the metal, a rest for the arm with a cloth pad over it, the handle, a speaker.
+    let within = |y: f64, z: f64, o: f64| { let q = body.side(y, z); mad(hull(q), way(&hull, q), -o) };
+    b.on(n, M::Cabin).panel(&hull, skin, &[], &Lay { gap: 0.022, r: 0.004, deep: 0.020, out: 0.056, flip: true, back: false, ..*l });
+    let along = |from: f64, to: f64, z: f64, o: f64| -> Vec<P> { (0..=6).map(|i| { let t = i as f64 / 6.; within(mix(y[0] - from, y[0] - to, t), z, o - 0.030 * (2. * t - 1.0f64).abs().powi(6)) }).collect() };
+    b.on(n, M::Cabin).swept(&along(0.56, 0.08, z - 0.150, 0.092), &|_| boxed(-0.032, -0.030, 0.032, 0.030, 0.012), [0., 0., 1.], false);
+    b.on(n, M::Seat).swept(&along(0.54, 0.10, z - 0.060, 0.064), &|_| boxed(-0.012, -0.036, 0.012, 0.036, 0.010), [0., 0., 1.], false);
+    b.on(n, M::Metal).swept(&along(0.44, 0.33, z - 0.012, 0.080), &|_| boxed(-0.005, -0.009, 0.005, 0.009, 0.003), [0., 0., 1.], false);
+    let (o, w) = { let q = body.side(y[0] - 0.46, z - 0.36); (within(y[0] - 0.46, z - 0.36, 0.058), mul(way(&hull, q), -1.)) };
+    let f = Frame::along(o, w, [0., 1., 0.]);
+    b.on(n, M::Trim).turned(&f, &[[0.082, 0.], [0.080, 0.007], [0.072, 0.008], [0.066, 0.003], [0.030, 0.002], [0., 0.004]], 20);
     let (p, q) = (body.side(y[0] - 0.075, z), body.side(y[1], z + 0.003));
     let at = |t: f64, o: f64| { let q = [mix(p[0], q[0], t), mix(p[1], q[1], t)]; mad(hull(q), way(&hull, q), o) };
     b.on(n, M::Trim).panel(&hull, &boxed(p[0] - 0.012, p[1] - 0.017, q[0] + 0.012, q[1] + 0.013, 0.012), &[], &Lay { gap: 0., r: 0.001, deep: 0.001, out: 0.0012, back: false, ..*l });
@@ -521,7 +531,7 @@ pub fn under(b: &mut Rig, z: f64, y: &[f64; 2], w: f64) {
 
 /// The top of the dash, on to the foot of the screen (`foot`, from side to side as -1 to 1).
 fn shelf(b: &mut Rig, foot: &dyn Fn(f64) -> P, y: f64, z: f64) {
-    let at = |u: f64, v: f64| { let p = foot(1. - 2. * u); lerp([p[0] * 0.99, p[1] - 0.01, p[2] - 0.012], [p[0] * 0.98, y + 0.03, z - 0.040], v) };
+    let at = |u: f64, v: f64| { let p = foot(1. - 2. * u); lerp([p[0] * 0.99, p[1] - 0.01, p[2] - 0.012], [p[0] * 0.98, y + 0.09, z - 0.046], v) };
     let n = b.sides(16, 6);
     b.on("chassis", M::Cabin).grid(&at, n, 2, true);
 }
