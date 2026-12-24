@@ -57,7 +57,7 @@ fn fewer_triangles_are_fewer() {
 /// A door that opens takes nothing of the body with it: every triangle hangs on one bone.
 #[test]
 fn no_triangle_is_held_by_two_bones() {
-    for (kind, tris) in KINDS.iter().map(|k| (k.0, 20_000)).chain([("car", 110_000)]) {
+    for (kind, tris) in KINDS.iter().map(|k| (k.0, 20_000)).chain([("car", 130_000)]) {
         let f = made(&format!("f = Figure('SK_A')\nf.vehicle('{kind}', tris={tris}, texture=False)\n"));
         let on = |v: u32| f.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|h| h.0);
         let torn = f.mesh.tris().filter(|t| t.iter().any(|v| on(*v) != on(t[0]))).count();
