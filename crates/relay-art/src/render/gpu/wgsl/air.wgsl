@@ -106,17 +106,18 @@ fn layer_color(l: u32, p: vec3f) -> vec3f {
     return lerp3(c, air.layer[l].far, t * t * (3. - 2. * t));
 }
 
-fn stirred(p: vec3f) -> vec3f {
+fn stirred(p: vec3f) -> vec3f { return stir_at(air.stir, p); }
+fn stir_at(at: u32, p: vec3f) -> vec3f {
     let q = max(p + 4096., vec3f(0.));
     let i = vec3u(q);
     let t = q - vec3f(i);
     let a = i & vec3u(31u);
     let b = (i + 1u) & vec3u(31u);
-    let near_ = lerp3(lerp3(stir_of(a.x, a.y, a.z), stir_of(b.x, a.y, a.z), t.x), lerp3(stir_of(a.x, b.y, a.z), stir_of(b.x, b.y, a.z), t.x), t.y);
-    let far = lerp3(lerp3(stir_of(a.x, a.y, b.z), stir_of(b.x, a.y, b.z), t.x), lerp3(stir_of(a.x, b.y, b.z), stir_of(b.x, b.y, b.z), t.x), t.y);
+    let near_ = lerp3(lerp3(stir_of(at, a.x, a.y, a.z), stir_of(at, b.x, a.y, a.z), t.x), lerp3(stir_of(at, a.x, b.y, a.z), stir_of(at, b.x, b.y, a.z), t.x), t.y);
+    let far = lerp3(lerp3(stir_of(at, a.x, a.y, b.z), stir_of(at, b.x, a.y, b.z), t.x), lerp3(stir_of(at, a.x, b.y, b.z), stir_of(at, b.x, b.y, b.z), t.x), t.y);
     return lerp3(near_, far, t.z);
 }
-fn stir_of(x: u32, y: u32, z: u32) -> vec3f { return f3(air.stir + (x + 32u * (y + 32u * z)) * 4u); }
+fn stir_of(at: u32, x: u32, y: u32, z: u32) -> vec3f { return f3(at + (x + 32u * (y + 32u * z)) * 4u); }
 
 /// Folded over itself: drifts and not spots.
 fn billow(l: u32, p: vec3f) -> f32 {
@@ -390,6 +391,8 @@ fn air_met(far: f32) {
 const PART = 12u;
 const PART_WORDS = 8u;
 fn fire_deep(at: u32) -> f32 { return f(at + 7u); }
+/// How much of what a place so far off gives counts: a flame shown darker than it lights is soft near by.
+fn fire_counts(at: u32, far: f32) -> f32 { let soft = f(at + 11u); return select(1., far * far / (far * far + soft), soft > 0.); }
 
 fn fire_worth(at: u32, p: vec3f, n: vec4f) -> f32 {
     var sum = 0.;
@@ -455,6 +458,7 @@ fn fire_aim(at: u32, p: vec3f, u: vec2f) -> Aim {
     o.way = to / max(o.far, 1e-12);
     o.glow = f3(s_ + 3u);
     o.pdf = odds_[k] * lum(o.glow) / max(f(a + 4u), 1e-30) * o.far * o.far;
+    o.glow *= fire_counts(at, o.far);
     o.deep = fire_deep(at);
     return o;
 }

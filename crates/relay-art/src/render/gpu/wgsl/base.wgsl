@@ -25,9 +25,12 @@ struct Setup {
     /// The box of all that goes about, how many parts its time has, and where in `heap` its moments lie.
     goes_lo: vec3f, steps: u32,
     goes_hi: vec3f, movers: u32,
-    /// How wide a point of the picture is at the eye, and how much wider for each metre on.
-    /// Where the lists of its hair are said (hair.wgsl).
-    pixel: vec2f, hair: u32, pad: u32,
+    /// How wide a point of the picture is at the eye, and how much wider for each metre on; where in `heap` the lists of
+    /// its hair are said (hair.wgsl), and the sky an eye sees; and where the air of a wide view (far.wgsl).
+    pixel: vec2f, hair: u32, plate: u32,
+    far: u32,
+    /// Where the light with a shape is said (glow.wgsl).
+    glows: u32, pad0: u32, pad1: u32,
 }
 
 /// Whether there is air in the picture, whether things go about in it and whether there is hair: one without has a shader
@@ -35,6 +38,10 @@ struct Setup {
 override AIRY: bool = true;
 override GOING: bool = true;
 override HAIRY: bool = true;
+/// Whether it has a sky of its own behind it.
+override WIDE: bool = true;
+/// Whether light with a shape hangs in it.
+override GLOWS: bool = true;
 
 const CAUSTICS = 1u;
 const SEE_WORLD = 2u;
@@ -50,14 +57,16 @@ const HAZE = 1024u;
 const AIR_READY = 2048u;
 const EYE_GOES = 4096u;
 const NET = 8192u;
+/// Light with a shape goes about.
+const GLOWS_GO = 16384u;
 
 /// A mesh put somewhere: three rows of its place, and `geo`, first material, first of all triangles, and flags; from the
 /// ninth bit of these on, one more than which of what goes about it is.
-struct Inst { m0: vec4f, m1: vec4f, m2: vec4f, id: vec4u }
+/// Of one of many copies, what its colours are times and what sets its luck apart from the others'.
+struct Inst { m0: vec4f, m1: vec4f, m2: vec4f, id: vec4u, twin: vec4u }
 const FLIPPED = 1u;
 const SEEN = 2u;
 const SUBJECT = 4u;
-const FACE_MAT = 8u;
 
 /// Where in `heap` what a mesh is made of begins, `NONE` where it has none of it.
 struct Geo { pos: u32, vert: u32, normal: u32, uv: u32, color: u32, mat: u32, order: u32, first: u32, mats: u32, pad0: u32, pad1: u32, pad2: u32 }
@@ -76,6 +85,9 @@ struct Mat {
     pics: vec4u,
     /// Where its fine tiles are said (grain.wgsl), and how many times these go over one of its UVs.
     table: u32, table_ior: f32, grain: u32, grain_by: f32,
+    /// The other colour of its leaves; and where a cover on it is said, and water (cover.wgsl).
+    other: vec3f, cover: u32,
+    water: u32, pad0: u32, pad1: u32, pad2: u32,
 }
 const HOLES_CUT = 1u;
 const HOLES_BLEND = 2u;
@@ -84,6 +96,9 @@ const THIN = 4u;
 const TINT = 8u;
 const WEAR = 16u;
 const DIRT = 32u;
+const OTHER = 64u;
+/// Water that falls: how much of it is there goes by what the mesh says.
+const FALLS = 128u;
 
 @group(0) @binding(0) var<storage, read> S: Setup;
 @group(0) @binding(1) var tlas: acceleration_structure;
@@ -237,6 +252,10 @@ fn turned(v: vec3f, axis: vec3f, a: f32) -> vec3f {
     return v * c + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1. - c));
 }
 
+/// The ray from the middle of the lens to what the eye's own is to show, until that has met something.
+var<private> pin: Ray;
+var<private> pinned: bool;
+
 /// Through a place of the picture, 0 to 1 across and down.
 fn eye_ray(q: vec2f) -> Ray {
     var at = S.at;
@@ -253,10 +272,15 @@ fn eye_ray(q: vec2f) -> Ray {
         up = turned(turned(turned(up, own_right, S.pan_y * by), own_up, -S.pan_x * by), z, S.spin * by);
         back = turned(turned(turned(back, own_right, S.pan_y * by), own_up, -S.pan_x * by), z, S.spin * by);
     }
+    pinned = false;
     let across = right * ((q.x * 2. - 1.) * S.sees.x + S.off.x) + up * ((1. - q.y * 2.) * S.sees.y + S.off.y);
     if S.flat_ != 0u { return Ray(at + across, -back); }
     let d = across - back;
     if S.lens <= 0. { return Ray(at, normalize(d)); }
+    if GLOWS {
+        pin = Ray(at, normalize(d));
+        pinned = true;
+    }
     let l = disc(two());
     let o = at + right * (l.x * S.lens) + up * (l.y * S.lens);
     return Ray(o, normalize(at + d * S.focus - o));

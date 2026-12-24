@@ -160,10 +160,11 @@ impl Now<'_> {
         g.balls.iter_mut().for_each(|b| {
             let paint = b.paint.clone();
             b.paint = std::sync::Arc::new(move |p| { let c = paint(p); [c[0] * k, c[1] * k, c[2] * k, c[3]] });
+            if let Some(o) = &mut b.own { o.by *= k }
         });
         g.mists.iter_mut().for_each(|m| m.glow *= k);
         // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.
-        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => 30., _ => 2. }, self.open);
+        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => 40., _ => 2. }, self.open);
         g
     }
 }

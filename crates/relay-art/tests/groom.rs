@@ -54,9 +54,9 @@ fn each_kind_grows_on_a_head_and_not_through_it() {
         assert!(s.at.iter().flatten().all(|x| x.is_finite()), "{kind}");
         let bad = within(&f, g);
         assert!(bad < 0.02, "{kind}: {bad} of it is in the body");
-        // Kept as guides it is smaller than its lines, and long hair many times so.
+        // Kept as guides it is smaller than its lines, and long hair many times so; what is cut to the skin is all roots.
         let share = s.at.len() as f32 * 12. / g.bytes() as f32;
-        assert!(share > if g.style.long > 25. { 2.5 } else { 1. }, "{kind}: {share}");
+        assert!(share > if g.style.long > 25. { 2.5 } else if kind == "buzz" { 0.9 } else { 1. }, "{kind}: {share}");
     }
 }
 
@@ -92,10 +92,10 @@ fn wind_takes_it_along() {
 
 #[test]
 fn a_hat_presses_on_it() {
-    let hat = "f.add(solid.ball(.115).cut(solid.box((.4, .4, .2), at=(0, 0, -.1))).cut(solid.ball(.111)), \"Felt\", at=\"head+0,-.005,.03\", bone=\"head\")";
+    let hat = "f.add(solid.ball(.115).cut(solid.box((.4, .4, .2), at=(0, 0, -.1))).cut(solid.ball(.111)), \"Felt\", at=\"head+0,-.02,.145\", bone=\"head\")";
     let high = |f: &Figure| { let s = all(&f.grooms[0], 10); s.at.iter().map(|p| p[2]).fold(f32::MIN, f32::max) };
     let (bare, under) = (head("f.groom(\"bob\", thick=.3)"), head(&format!("f.groom(\"bob\", thick=.3)\n{hat}")));
-    assert!(high(&under) < high(&bare) + 0.001);
+    assert!(high(&under) < high(&bare) + 0.001, "{} {}", high(&under), high(&bare));
     assert!(under.grooms[0].roof.iter().any(|r| *r < 0.03), "it knows of no hat");
 }
 
@@ -277,7 +277,7 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
         assert_eq!(v["ok"], true, "{v}");
         v["strands"].as_u64()
     };
-    let (near, front) = (serde_json::json!({"on": "head", "near": 0.12}), serde_json::json!("front"));
+    let (near, front) = (serde_json::json!({"on": "head", "near": 0.08}), serde_json::json!("front"));
     assert!(strands("H".into(), near.clone()).is_some_and(|n| n > 5000));
     assert_eq!(strands("H".into(), front.clone()), None);
     assert!(strands(serde_json::json!([{"of": "H", "cards": false}]), front).is_some());

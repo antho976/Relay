@@ -13,7 +13,7 @@ use super::*;
 use md5::Digest;
 use std::collections::{BTreeMap, HashSet};
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -430,6 +430,7 @@ fn sort(files: &[PathBuf]) -> Result<Sorted> {
                 _ => { models.insert(file.clone(), Vec::new()); }
             },
             "png" | "jpg" | "jpeg" | "tga" | "exr" => pictures.push(file.clone()),
+            _ if file.ends_with("manifest.json") => {}
             _ => bail!("{} is neither a .glb nor a picture. An .fbx: art_convert makes a .glb of it, or blender_to_unreal brings it", file.display()),
         }
     }
@@ -450,6 +451,13 @@ fn written(folder: &Path, only: &[String]) -> Result<Vec<PathBuf>> {
         if only.is_empty() || only.contains(name) || only.iter().any(|one| made["material"].as_str().is_some_and(|of| plain(of) == plain(one))) {
             out.extend(made["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|file| folder.join(file)));
         }
+    }
+    for made in manifest["effects"].as_array().into_iter().flatten().filter(|made| only.is_empty() || only.iter().any(|one| made["effect"] == **one)) {
+        // Some are of all effects.
+        for file in made["pictures"].as_object().into_iter().flatten().filter_map(|(_, file)| file.as_str()).map(|file| folder.join(file)) { if !out.contains(&file) { out.push(file); } }
+        // Flakes and drops have no picture: what they are is in the manifest alone.
+        let list = folder.join("manifest.json");
+        if made["pictures"].as_object().is_none_or(|pictures| pictures.is_empty()) && !out.contains(&list) { out.push(list); }
     }
     Ok(out)
 }
@@ -479,6 +487,25 @@ fn lands(files: &[PathBuf]) -> Result<Vec<Value>> {
             }).collect::<Result<Vec<_>>>()?;
             out.push(json!({"name": sane(land["landscape"].as_str().unwrap_or_default()), "file": file, "raw": raw, "points": heights.width(), "masks": masks,
                 "size_m": land["size_m"], "high_m": land["height_m"], "scale": land["unreal"]["scale"], "at": land["unreal"]["location"]}));
+        }
+    }
+    Ok(out)
+}
+
+/// The effects whose pictures are among these files, as the manifest beside them says each; `only` those named, if any is.
+fn effects(files: &[PathBuf], only: &[String]) -> Result<Vec<Value>> {
+    let folders: std::collections::BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
+    let mut out = Vec::new();
+    for folder in folders {
+        let manifest: Value = std::fs::read(folder.join("manifest.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null);
+        for made in manifest["effects"].as_array().into_iter().flatten().filter(|made| only.is_empty() || only.iter().any(|one| made["effect"] == **one)) {
+            let pictures: serde_json::Map<String, Value> = made["pictures"].as_object().into_iter().flatten().map(|(what, file)| (what.clone(), json!(folder.join(file.as_str().unwrap_or_default())))).collect();
+            if !pictures.values().all(|picture| files.iter().any(|file| json!(file) == *picture)) || pictures.is_empty() && !files.contains(&folder.join("manifest.json")) { continue; }
+            for file in files.iter().filter(|file| pictures.values().any(|picture| json!(file) == *picture)) { if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); } }
+            let mut one = made.clone();
+            one["effect"] = json!(sane(made["effect"].as_str().unwrap_or_default()));
+            one["pictures"] = Value::Object(pictures);
+            out.push(one);
         }
     }
     Ok(out)
@@ -543,7 +570,10 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     let lands = lands(files)?;
     // Heights and masks are a Landscape's and no textures.
     pictures.retain(|picture| !lands.iter().any(|land| land["file"] == json!(picture) || land["masks"].as_array().into_iter().flatten().any(|mask| mask["file"] == json!(picture))));
-    anyhow::ensure!(!models.is_empty() || !pictures.is_empty() || !lands.is_empty(), "there is nothing to bring: no .glb and no picture");
+    // Nor are those an effect is drawn from: its system brings them, each with what it holds.
+    let effects = effects(files, &texts(&args["assets"]))?;
+    pictures.retain(|picture| !effects.iter().any(|effect| effect["pictures"].as_object().into_iter().flatten().any(|(_, file)| *file == json!(picture))));
+    anyhow::ensure!(!models.is_empty() || !pictures.is_empty() || !lands.is_empty() || !effects.is_empty(), "there is nothing to bring: no .glb and no picture");
     let models = models.iter().map(|(file, lods)| facts(file, lods)).collect::<Result<Vec<_>>>()?;
     let pictures = pictures.iter().map(|file| {
         if let Some(why) = crate::unreal_sources::half(file) { bail!("{why}. Nothing was imported"); }
@@ -556,7 +586,7 @@ fn plan(files: &[PathBuf], into: &str, args: &Value) -> Result<Value> {
     }).collect::<Result<Vec<_>>>()?;
     let mut names = HashSet::new();
     for one in models.iter().chain(&pictures) { if !names.insert(one["name"].as_str().unwrap_or_default().to_string()) { bail!("two files are called {}: both would become one asset", one["name"]); } }
-    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
+    Ok(json!({"into": into, "models": models, "pictures": pictures, "lands": lands, "effects": effects, "landscape": args["landscape"], "skeleton": args["skeleton"], "material": args["material"], "materials": args["materials"], "nanite": args["nanite"], "all": args["all"] == true, "save_anyway": args["save_anyway"] == true}))
 }
 
 pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
@@ -585,7 +615,7 @@ pub(super) fn bring(project: &Project, args: &Value) -> Result<Value> {
         let mut files = Vec::new();
         for path in &paths {
             if !path.is_dir() { files.push(path.clone()); continue; }
-            files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|kind| ["glb", "png", "jpg", "tga", "exr"].iter().any(|one| kind.eq_ignore_ascii_case(one)))));
+            files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|kind| ["glb", "png", "jpg", "tga", "exr"].iter().any(|one| kind.eq_ignore_ascii_case(one))) || path.ends_with("manifest.json")));
         }
         files.sort();
         (files, Value::Null)

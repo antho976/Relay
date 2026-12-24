@@ -16,7 +16,7 @@ fn floating(p: vec3f, to: vec4f, g: f32, seed: u32, many: u32) -> vec3f {
     by_mean = true;
     for (var i = 0u; i < many; i++) {
         r = sampler_at(seed, 0x61697221u, 7u, i);
-        if has(TRIS_GO) { timed(); }
+        if has(TRIS_GO | GLOWS_GO) { timed(); }
         let u = two();
         // Lamps are taken in turn, each as often as it is worth.
         let pick = min((f32(i) + one()) / f32(many), 0.999999);
@@ -82,7 +82,7 @@ fn work_room(w: u32) -> Room { if w == 0u { return air.lamps; } return air.cloud
 /// Which way a place looked with its `k`th ray, `s` being its own number.
 fn ray_way(s: u32, k: u32) -> vec3f {
     r = sampler_at(s, 11u, 3u, k);
-    if has(TRIS_GO) { timed(); }
+    if has(TRIS_GO | GLOWS_GO) { timed(); }
     return ball(two());
 }
 fn seed_of(i: u32, id: u32) -> u32 { return hash(S.seed ^ hash(i ^ id)); }

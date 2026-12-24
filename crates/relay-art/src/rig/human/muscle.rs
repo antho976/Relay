@@ -157,6 +157,9 @@ impl Axis {
     }
 }
 
+/// A place of a line on the skin: where, the way out, how wide and high it is there, and how deep the bone lies.
+type Knot = (V3, V3, f32, f32, f32);
+
 /// How far along the way out the skin is.
 fn skin(f: &Field, from: V3, way: V3, most: f32) -> Option<f32> {
     let (mut far, mut last) = (0f32, 0f32);
@@ -184,16 +187,30 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
     let mut put = |line: Line, high: f32, part: Part, place: &dyn Fn(f32, f32) -> (V3, V3, f32), most: f32| {
         if high.abs() < 2e-4 { return }
         const N: usize = 13;
-        let knots: Vec<(V3, V3, f32, f32, f32)> = (0..N).filter_map(|i| {
+        let knots: [Option<Knot>; N] = std::array::from_fn(|i| {
             let [t, round, wide, proud] = curve(line, i as f32 / (N - 1) as f32);
             let (from, way, size) = place(t, round);
             let deep = skin(&f, from, way, most)?;
             // On the left half only: the other is its mirror.
             let at = add(from, mul(way, deep));
             (at[0] > -0.002 * s).then_some((at, way, wide * 0.00114 * size, high * proud.clamp(0., 1.15), deep))
+        });
+        // One that found the skin of something else on its way out is left out: its neighbours say about how far that is.
+        let deep = |i: usize, by: usize| knots.get(i.wrapping_add(by)).copied().flatten().map(|k| k.4);
+        let fits = |i: usize| -> bool {
+            let Some(own) = deep(i, 0) else { return false };
+            let (a, b) = (deep(i, usize::MAX), deep(i, 1));
+            let say = match (a, b) { (Some(a), Some(b)) => (a + b) / 2., (Some(a), None) => a, (None, Some(b)) => b, _ => return false };
+            (own - say).abs() < 0.012 * s + 0.12 * say
+        };
+        let good: Vec<bool> = (0..N).map(fits).collect();
+        // Where some of it is missing it runs out before that, as it does at its own ends.
+        let knots: Vec<_> = (0..N).filter(|i| good[*i]).filter_map(|i| {
+            let mut k = knots[i]?;
+            let gap = (0..N).filter(|j| !good[*j]).map(|j| i.abs_diff(j)).min().unwrap_or(N);
+            k.3 *= match gap { 1 => 0., 2 => 0.65, _ => 1. };
+            Some(k)
         }).collect();
-        // One that found the skin of something else on its way out is left out.
-        let knots: Vec<_> = (0..knots.len()).filter(|i| { let near = |j: usize| knots.get(j).map_or(knots[*i].4, |k| k.4); (knots[*i].4 - 0.5 * (near(i.wrapping_sub(1)) + near(i + 1))).abs() < 0.012 * s }).map(|i| knots[i]).collect();
         if knots.len() > 3 { laid.push((Strand::new(&knots, soft), part)) }
     };
     let muscle = |mm: f32| mm * 0.001 * s * k.cut;

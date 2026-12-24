@@ -302,13 +302,56 @@ impl Cast {
         let heed: Vec<f32> = heed.iter().enumerate().map(|(i, h)| if self.borne.get(i) == Some(&true) { h * 8. } else { *h }).collect();
         let level = |f: usize, may: f32| (0..miss.len()).find(|l| miss[*l][f] * heed[f] < may).unwrap_or(miss.len());
         let count = |may: f32| (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may) { 0 => n - 2, l => (n * 2) << (2 * (l - 1)) } }).sum::<usize>();
-        let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);
-        for _ in 0..30 {
-            let m = (lo * hi).sqrt();
-            if count(m) > want { lo = m } else { hi = m }
+        let of = |ask: usize| {
+            let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);
+            for _ in 0..30 {
+                let m = (lo * hi).sqrt();
+                if count(m) > ask { lo = m } else { hi = m }
+            }
+            b.nets.tris(&self.at, &|f| level(f, hi))
+        };
+        // Where a finer face meets a coarser one there are more than each has by itself: asked for so much less.
+        let (mut ask, mut all) = (want, of(want));
+        for _ in 0..4 {
+            if all.len() * 100 <= want * 102 { break }
+            ask = ask * want / all.len();
+            all = of(ask);
         }
         let bag = |f: u32| b.nets.0[0].faces[f as usize].iter().any(|v| matches!(b.of[*v as usize], Of::Bag(..)));
-        b.nets.tris(&self.at, &|f| level(f, hi)).into_iter().map(|(t, f)| (t, bag(f))).collect()
+        let all: Vec<([u32; 3], bool)> = all.into_iter().map(|(t, f)| (t, bag(f))).collect();
+        if all.len() * 100 > want * 104 { self.fewer(all, want) } else { all }
+    }
+
+    /// Fewer than the cage itself has: points fall away where they are missed least. What is open stays as it is, for the
+    /// body, the eyes and the lashes meet it there, and so does the line where the mouth's inside begins.
+    fn fewer(&self, all: Vec<([u32; 3], bool)>, want: usize) -> Vec<([u32; 3], bool)> {
+        let mut of: Vec<u32> = all.iter().flat_map(|t| t.0).collect();
+        of.sort_unstable();
+        of.dedup();
+        let to = |v: u32| of.binary_search(&v).unwrap_or(0);
+        let mut sides: HashMap<(u32, u32), [u32; 2]> = HashMap::new();
+        for (t, wet) in &all {
+            for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); sides.entry((a.min(b), a.max(b))).or_default()[*wet as usize] += 1 }
+        }
+        let mut stay = vec![false; of.len()];
+        for ((a, b), n) in &sides {
+            // The middle of a half head is open too, and may lose points along itself.
+            let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
+            if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
+        }
+        let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
+        let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
+        let bags = all.iter().filter(|t| t.1).count();
+        // It is dark in there.
+        let few = bags * 2 / 5;
+        [false, true].into_iter().flat_map(|wet| {
+            let index: Vec<u32> = all.iter().filter(|t| t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
+            let most = if wet { few } else { want.saturating_sub(few) };
+            // How it is turned counts beside where it is: a face is read by its shading.
+            let tilt = 0.35 * self.cm;
+            let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), &stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
+            kept.as_chunks::<3>().0.iter().map(|t| (t.map(|v| of[v as usize]), wet)).collect::<Vec<_>>()
+        }).collect()
     }
 
     /// The rims of the upper and the lower lid, from the inner corner.

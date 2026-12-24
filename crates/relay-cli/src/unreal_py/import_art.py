@@ -8,7 +8,7 @@
 #   is put before them, and then two parts fit;
 # - so a pipeline of ours runs last and leaves only the wanted part switched on. It is a Python class,
 #   which no asset can hold, so it is taken out of the import data afterwards.
-import hashlib, os, time
+import hashlib, os, re, time
 
 started = time.time()
 if unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).is_in_play_in_editor():
@@ -1336,6 +1336,7 @@ for facts in models:
     if why:
         say("failed", "%s: %s" % (facts["name"], why))
 lands()
+effects()
 finish_compiling()
 hold.look()
 beside(hold)
@@ -1348,6 +1349,7 @@ if unsaved:
     answer["not_saved"] = unsaved
     say("notes", "Not saved, because of what is wrong or lost: on the disk they are as they were before. Look; then save_anyway: true, or quit the editor without saving (ue_editor quit, save: false) to have the old ones back" if not fine
         else "The engine could not save these: they are changed in the open editor alone")
+effects_awake(saved)
 answer["ok"] = not (answer["lost"] or answer["wrong"] or answer["failed"] or unsaved)
 answer.update(into=into, checked=checked, saved=len(saved), editor_s=round(time.time() - started, 1),
               show=[{"class": kind(a), "path": p} for p, a in sorted(touched.items()) if kind(a) in ("StaticMesh", "SkeletalMesh")])

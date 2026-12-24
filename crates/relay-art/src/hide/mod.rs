@@ -139,7 +139,7 @@ struct Work<'a> {
 /// What the skin of a figure is made of, or whose place in the recipe is wrong and why. `is` says
 /// which faces of `mesh` are skin.
 pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>, all: &[HideRecipe], key: [u8; 32], is: impl Fn(usize) -> bool) -> Result<Marks, (Span, String)> {
-    let face = match human { Some(h) => crate::rig::human::face(h).ok(), None => guessed(f) };
+    let face = face(f, human);
     let g = Ground::new(f, mesh, hangs, face, is);
     if g.is_empty() { return Ok(Marks::new(key, &[], Vec::new())) }
     let mut w = Work { g: &g, bones: said(f), strokes: Vec::new(), dots: Vec::new(), pores: vec![1.; mesh.positions.len()] };
@@ -190,6 +190,11 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     }
     let Work { strokes, dots, pores, .. } = w;
     Ok(Marks::new(key, &strokes, dots).with(&g, pores))
+}
+
+/// Where the face of a figure is, if it has one.
+pub fn face(f: &Figure, human: Option<&HumanRecipe>) -> Option<crate::rig::human::head::Face> {
+    match human { Some(h) => crate::rig::human::face(h).ok(), None => guessed(f) }
 }
 
 /// Where a face is on a head nobody made here: by its bone, and how high it stands over that.
