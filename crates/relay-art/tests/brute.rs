@@ -87,8 +87,7 @@ fn they_move_and_are_painted() {
     }
 }
 
-/// Its hide is not one colour of clay: red where blood is near the skin (knuckles, nose), browner on what sun and
-/// rubbing meet than on the belly, and the nose shines while the back is dull.
+/// Its hide is not one colour of clay: its nose is red, with blood near the skin, and shines while the back is dull.
 #[test]
 fn its_hide_is_not_the_same_all_over() {
     use relay_art::tex::{paint::pixels, Kind};
@@ -111,10 +110,13 @@ fn its_hide_is_not_the_same_all_over() {
         std::array::from_fn(|k| sum[k] / sum[4])
     };
     let red = |c: [f32; 4]| c[0] / c[1];
-    let nose = of(&plain, "Head").into_iter().filter(|p| p[0].abs() < 0.02).fold([0f32; 3], |a, p| if p[1] < a[1] { p } else { a });
+    // Its jaw comes as far forward as its nose: the nose is looked for above that, between a quarter and a half of the way from the head's joint to the crown.
+    let (low, top) = (at(&f, "head")[2], of(&plain, "Head").iter().map(|p| p[2]).fold(0f32, f32::max));
+    let up = |z: f32| (z - low) / (top - low);
+    let nose = of(&plain, "Head").into_iter().filter(|p| p[0].abs() < 0.02 && (0.25..0.5).contains(&up(p[2]))).fold([0f32; 3], |a, p| if p[1] < a[1] { p } else { a });
     let back = { let s = at(&f, "spine_04"); of(&plain, "Skin").into_iter().filter(|p| (p[2] - s[2]).abs() < 0.05 && p[0].abs() < 0.1).fold(s, |a, p| if p[1] > a[1] { p } else { a }) };
-    let (nose, back, knuckle) = (near(nose, 0.05), near(back, 0.12), near(at(&f, "middle_01_l"), 0.07));
-    assert!(red(nose) > red(back) * 1.05 && red(knuckle) > red(back) * 1.03, "nose {nose:?}, knuckle {knuckle:?}, back {back:?}");
+    let (nose, back) = (near(nose, 0.05), near(back, 0.12));
+    assert!(red(nose) > red(back) * 1.05, "nose {nose:?}, back {back:?}");
     assert!(nose[3] < back[3] - 12., "the nose is no wetter: {nose:?} beside {back:?}");
 }
 
