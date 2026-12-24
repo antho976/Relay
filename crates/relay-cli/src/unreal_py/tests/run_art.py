@@ -671,7 +671,7 @@ fake.__dict__.update(
     EditorLoadingAndSavingUtils=Obj(get_dirty_map_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["dirty"]], get_dirty_content_packages=lambda: [Obj(get_name=lambda p=p: p) for p in state["unsaved"]]),
     LevelEditorSubsystem="level", StaticMeshEditorSubsystem="meshes", EditorActorSubsystem="actors", UnrealEditorSubsystem="editor", get_editor_subsystem=SUBSYSTEMS.__getitem__,
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
-    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
+    MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
     MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
     MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
@@ -688,7 +688,7 @@ fake.__dict__.update(
     **nodes(MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
             MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"),
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
-            MaterialExpressionConstant=("r",), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
+            MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
             MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
@@ -735,7 +735,7 @@ def begin(version):
         fake.__dict__.pop(name, None)
         if version >= 9:
             fake.__dict__[name] = key
-    fake.MaterialProperty = names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_MATERIAL_ATTRIBUTES", "MP_REFRACTION",
+    fake.MaterialProperty = names("MP_BASE_COLOR", "MP_OPACITY", "MP_OPACITY_MASK", "MP_NORMAL", "MP_ROUGHNESS", "MP_METALLIC", "MP_SPECULAR", "MP_AMBIENT_OCCLUSION", "MP_EMISSIVE_COLOR", "MP_SUBSURFACE_COLOR", "MP_MATERIAL_ATTRIBUTES", "MP_REFRACTION",
                                   *(("MP_CUSTOM_DATA0", "MP_CUSTOM_DATA1") if version >= 9 else ()))
     SUBSYSTEMS["land"] = newer.LandscapeEditorSubsystem(keep, LandscapeLayerInfoObject)
     for path in [p for p in world if not p.startswith("/Engine/")]:
@@ -852,12 +852,16 @@ for version in (8, 9):
     # What is more than a surface gets a parent that is shaded so, its numbers, and no Nanite where it is seen through.
     lamp = run("lamp")
     ours, short = lambda slot: world["/Game/Lamp/MI_" + slot], lambda path: path.rsplit("/", 1)[-1]
-    check(lamp["ok"] and "wrong" not in lamp and [short(ours(slot).parent.path) for slot in ("Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember")] == ["M_Art_Sheer", "M_Art_Glass", "M_Art_Skin", "M_Art_Coat", "M_Art_Cloth", "M_Art_Leaf", "M_Art"], lamp)
+    check(lamp["ok"] and "wrong" not in lamp and [short(ours(slot).parent.path) for slot in ("Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair")] == ["M_Art_Sheer", "M_Art_Glass", "M_Art_Skin", "M_Art_Coat", "M_Art_Cloth", "M_Art_Leaf", "M_Art", "M_Art_Hair"], lamp)
     veil, pane = world["/Game/Relay/M_Art_Sheer"], world["/Game/Relay/M_Art_Glass"]
     check((veil.blend_mode, veil.translucency_lighting_mode, veil.two_sided, pane.shading_model) == ("BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", True, "MSM_THIN_TRANSLUCENT") and "MP_REFRACTION" in pane.pins and "MP_SUBSURFACE_COLOR" in veil.pins, "how the light is worked out")
     # Glass keeps what it mirrors after the lens and bends by its own thickness; cloth has its shine, which the engine's cloth model has not.
     check((pane.translucency_pass, veil.translucency_pass, pane.refraction_method, world["/Game/Relay/M_Art_Cloth"].shading_model) == ("MTP_AFTER_DOF", "MTP_BEFORE_DOF", "RM_2D_OFFSET", "MSM_DEFAULT_LIT") and sorted(pane.pins["MP_REFRACTION"][0].fed) == ["Behind", "IOR", "Round", "Thick"], "a glass's own way")
     check(ours("Ember").values["Emissive"].r == 6.0 and ours("Veil").values["Color"].a == 0.38 and ours("Glass").values["IOR"] == 1.33 and ours("Glass").values["Tint"].g < 1.0 and ours("Glass").values["Thick"] > 1.0 and [ours("Leaf").values[k] for k in ("Through", "Front")] == [0.5, 1.0] and ours("Lacquer").values["CoatRoughness"] == 0.03, "the numbers")
+    # Of hair the normal is which way it runs, tipped by which hair it is; wet, it shines more and lets less through.
+    hair, runs = world["/Game/Relay/M_Art_Hair"], None
+    runs = hair.pins["MP_NORMAL"][0] if version >= 9 else hair.pins["MP_MATERIAL_ATTRIBUTES"][0].fed["Normal"]
+    check((hair.shading_model, hair.two_sided, sorted(runs.fed)) == ("MSM_HAIR", True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through")], [0.65, 0.425]), "hair is shaded as hair: %s" % ours("Hair").values)
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
     bundle = coat.get("MP_MATERIAL_ATTRIBUTES", (None,))[0]

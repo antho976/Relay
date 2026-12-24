@@ -38,7 +38,8 @@ impl Draw {
             one("Velvet", [0.3, 0., 0.1, 1.], said("KHR_materials_sheen", json!({"sheenColorFactor": [0.6, 0.4, 0.4]})), json!({})),
             one("Leaf", [0.2, 0.4, 0.1, 1.], json!({"alphaMode": "MASK", "alphaCutoff": 0.5, "doubleSided": true}), json!({"soft": 0.001, "under": [0.2, 0.4, 0.1]})),
             one("Ember", [0.03, 0.02, 0.02, 1.], json!({"emissiveFactor": [1., 0.25, 0.], "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": 6.}}}), json!({})),
-        ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember"], ..Draw::door() }
+            one("Hair", [0.2, 0.1, 0.05, 1.], json!({"alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true}), json!({"hair": {"wet": 0.5, "shine": 1.}})),
+        ], slots: vec!["Veil", "Glass", "Wax", "Lacquer", "Velvet", "Leaf", "Ember", "Hair"], ..Draw::door() }
     }
 
     fn png(&self, role: u8) -> Vec<u8> {
@@ -380,7 +381,7 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     std::fs::write(dir.path().join("SM_Lamp.glb"), Draw::lamp().glb()).unwrap();
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
-    assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", ""], &json!([6., 1.5, 0.])));
+    assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", "", "Hair"], &json!([6., 1.5, 0.])));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
     // tint as deep. One that says no thickness is a sheet, and bends nothing.
     let glass = |more: Value| {
