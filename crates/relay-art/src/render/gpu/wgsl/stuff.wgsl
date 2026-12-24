@@ -20,7 +20,7 @@ fn mat_of(inst: u32, geo: u32, face: u32) -> u32 {
 }
 
 /// Said by every kind of ray to tell one triangle from the next.
-fn tri_id(inst: u32, face: u32) -> u32 { return insts[inst].id.z + face; }
+fn tri_id(inst: u32, face: u32) -> u32 { return (insts[inst].id.z + face) ^ insts[inst].twin.y; }
 
 fn placed(i: u32, p: vec3f) -> vec3f {
     let q = vec4f(p, 1.);

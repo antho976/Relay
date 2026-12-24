@@ -354,6 +354,7 @@ fn meet(m: Met, broad: f32) {
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
     let got = made_of(m.mat, uv, vertex, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
+    if insts[m.inst].twin.x != NONE { s.color *= unpack4x8unorm(insts[m.inst].twin.x).xyz; }
     p.emit = emits(m.mat, uv);
 
     // One that faces the other way than its triangle is a broken file's: the triangle's is taken.

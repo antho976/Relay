@@ -2,6 +2,7 @@
 //! light. Both follow the same paths by the same numbers, so they part only where a last digit sends one elsewhere.
 //! Without a card that follows rays there is nothing to hold, and each test says so and passes.
 
+use relay_art::render::crowd::Twin;
 use relay_art::render::eye::{Eye, View};
 use relay_art::groom::{Look, Strands};
 use relay_art::render::gpu;
@@ -300,6 +301,48 @@ fn hair_is_the_same() {
         let [mean, each, rest] = apart(what, &a, &b);
         assert!(mean < 0.003 && each < 0.03 && rest < 0.004, "{what}");
     }
+}
+
+/// One thing in ninety places, turned, stretched, leaning and tinted: solid, cut full of holes, and
+/// clear; by its side one that is there once.
+#[test]
+fn copies_are_the_same() {
+    if none() {
+        return;
+    }
+    let dots = picture(|u, v| [0.9, 0.5 + 0.5 * (u * 30.).sin(), 0.3, if (v * 6.).fract() < 0.6 { 1. } else { 0. }]);
+    let bump = picture(|u, v| [0.5 + 0.2 * (u * 40.).sin(), 0.5 + 0.2 * (v * 30.).cos(), 0.95, 1.]);
+    let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
+    let red = Material { color: [0.8, 0.45, 0.35], rough: 0.4, ..Default::default() };
+    let twins: Vec<Twin> = (0..90).map(|i| {
+        let u = |k: f64| ((i as f64 + 0.5) * k).fract();
+        let size = [0.1 + 0.1 * u(0.31), 0.1 + 0.1 * u(0.17), 0.16];
+        let xf = Xf::at_rot([(u(0.754_877) - 0.5) * 3.4, (u(0.569_84) - 0.5) * 3., -0.8 + 1.2 * u(0.41)], [u(0.71) * 90., 0., u(0.618) * 360.]).then_after(&Xf::scale(size));
+        let tint = [255, 160 + (i % 90) as u8, (120 + i) as u8, 255];
+        if i % 3 == 0 { Twin::of(&xf) } else { Twin { tint, ..Twin::of(&xf) } }
+    }).collect();
+    for (what, m, clean) in [
+        ("copies", Material { normal_map: Some((Laid::plain(bump, 1.), 1.)), ..red.clone() }, false), ("copies, cleaned", red.clone(), true), ("copies with holes", Material { color_map: Some(Laid::plain(dots.clone(), 1.)), holes: Holes::Cut(0.5), ..red.clone() }, false),
+        ("sheer copies", Material { color_map: Some(Laid::plain(dots, 1.)), holes: Holes::Blend, ..red.clone() }, false), ("glass copies", Material { glass: 1., rough: 0., color: [0.9, 1., 0.9], ..Default::default() }, false), ("copies of a mirror", Material { metal: 1., rough: 0.05, ..red }, false),
+    ] {
+        let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [m.ready()], [Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() }.ready()]];
+        let things = vec![
+            Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] },
+            Thing { mesh: &b, mats: &mats[1], xf: Xf::IDENTITY, seen: true, subject: true, many: &twins },
+            Thing { mesh: &b, mats: &mats[2], xf: Xf::translate([0., 1.2, 0.]), seen: true, subject: true, many: &[] },
+        ];
+        let eye = View { tilt: 20., ..Default::default() }.fit([120, 90], b.positions.iter().map(|p| [p[0] * 1.6, p[1] * 1.4, p[2]]), [0.; 3], 1.6);
+        let shot = Shot { clean, ..shot([120, 90], 64) };
+        let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world: sky(), catch: None, eye, shot, pool: true });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.002 && each < 0.02 && rest < 0.004, "{what}");
+    }
+    // One that is mirrored is said to be the processor's, not drawn otherwise.
+    let (mats, turned, air) = ([Material::default().ready()], [Twin::of(&Xf::scale([-0.2, 0.2, 0.2]))], no_air());
+    let things = [Thing { mesh: &b, mats: &mats, xf: Xf::IDENTITY, seen: true, subject: true, many: &turned }];
+    let eye = View::default().fit([40, 30], b.positions.iter().copied(), [0.; 3], 1.);
+    let why = gpu::film(&gpu::Job { moments: &[&things], least: 0., air: &air, hair: None, lights: &[soft_box()], world: &Arc::new(sky()), catch: None, eye: &eye, shot: &shot([40, 30], 4), pool: None, glow: false, motes: &[], relief: None, most: None }).err().unwrap();
+    assert!(why.contains("mirrored"), "{why}");
 }
 
 /// Haze that lies unevenly and turns to its colour far off, with fog on the floor.

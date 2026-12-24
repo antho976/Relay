@@ -53,11 +53,11 @@ const NET = 8192u;
 
 /// A mesh put somewhere: three rows of its place, and `geo`, first material, first of all triangles, and flags; from the
 /// ninth bit of these on, one more than which of what goes about it is.
-struct Inst { m0: vec4f, m1: vec4f, m2: vec4f, id: vec4u }
+/// Of one of many copies, what its colours are times and what sets its luck apart from the others'.
+struct Inst { m0: vec4f, m1: vec4f, m2: vec4f, id: vec4u, twin: vec4u }
 const FLIPPED = 1u;
 const SEEN = 2u;
 const SUBJECT = 4u;
-const FACE_MAT = 8u;
 
 /// Where in `heap` what a mesh is made of begins, `NONE` where it has none of it.
 struct Geo { pos: u32, vert: u32, normal: u32, uv: u32, color: u32, mat: u32, order: u32, first: u32, mats: u32, pad0: u32, pad1: u32, pad2: u32 }
