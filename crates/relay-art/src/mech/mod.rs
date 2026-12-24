@@ -3,6 +3,7 @@
 
 pub mod android;
 pub mod drone;
+pub mod hold;
 pub mod kit;
 pub mod moves;
 pub mod paint;
@@ -13,9 +14,8 @@ pub mod walker;
 
 pub use robot::{kind, Built, Kind, Robot, KINDS};
 use crate::recipe::{Shape, Solid};
-use crate::rig::math::{between, norm, qmul, turn, Trs};
 use crate::rig::{globals, Clip, Figure};
-use relay_mesh::math::{len, mul, sub, unit};
+use relay_mesh::math::{len, mul, sub};
 use relay_mesh::Mesh;
 use serde::Serialize;
 
@@ -47,7 +47,7 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
 }
 
 /// The fewest triangles a kind can be built with.
-pub fn least(kind: &str) -> u32 { match kind { "drone" => 8_000, "spider" => 25_000, "humanoid" => 20_000, _ => 23_000 } }
+pub fn least(kind: &str) -> u32 { match kind { "drone" => 13_000, "spider" => 31_000, "humanoid" => 23_000, _ => 27_000 } }
 
 /// The robot a part of a figure is of.
 pub fn of(s: &Shape) -> Option<&Robot> {
@@ -56,32 +56,13 @@ pub fn of(s: &Shape) -> Option<&Robot> {
     match &**o { crate::model::Op::Forged(f) => match &f.what { crate::forge::Thing::Robot(p) => Some(&p.robot), _ => None }, _ => None }
 }
 
-/// Every ram brought into line in a finished clip: of two bones named `piston_<what>_a` and `piston_<what>_b` (and a side),
-/// each is turned to where the other is, as a cylinder and its rod are, whatever moved what they hang on.
+/// Every ram and every hose of a finished clip laid as its two ends have it ([`hold::Held`]), whatever moved what they hang on.
 pub fn rams(f: &Figure, c: &mut Clip) {
-    let pairs: Vec<(usize, usize)> = f.joints.iter().enumerate().filter_map(|(i, j)| {
-        let n = j.name.strip_prefix("piston_")?;
-        let other = if let Some(x) = n.strip_suffix("_a") { format!("piston_{x}_b") } else { let k = n.rfind("_a_")?; format!("piston_{}_b_{}", &n[..k], &n[k + 3..]) };
-        Some((i, f.joint(&other)?))
-    }).collect();
     if !f.joints.iter().any(|j| j.name.starts_with("light_")) { return }
-    // What slides on purpose, a barrel or a light drawn in, is not a bone pulled off its length.
-    c.roam.away.extend(f.joints.iter().enumerate().filter(|(_, j)| j.name.starts_with("light_") || j.name.starts_with("barrel")).map(|j| j.0));
-    let rest = globals(&f.joints, &f.rest());
-    for p in &mut c.frames {
-        let g = globals(&f.joints, p);
-        for (a, b) in &pairs {
-            for (i, j) in [(*a, *b), (*b, *a)] {
-                let (was, now) = (sub(rest[j].t, rest[i].t), sub(g[j].t, g[i].t));
-                let Some(up) = f.joints[i].parent.filter(|_| len(was) > 1e-6 && len(now) > 1e-6) else { continue };
-                // As it would stand with its bone, then the shortest way round to the other end.
-                let own = g[up].then(&f.joints[i].rest);
-                let carried = norm(qmul(own.r, crate::rig::math::inv(rest[i].r)));
-                let r = norm(qmul(between(unit(turn(carried, was)), unit(now)), own.r));
-                p[i] = Trs { r, ..own }.from(&g[up]);
-            }
-        }
-    }
+    // What slides on purpose, a barrel, a hose or a light drawn in, is not a bone pulled off its length.
+    c.roam.away.extend(f.joints.iter().enumerate().filter(|(_, j)| ["light_", "barrel", "hose_", "missile_"].iter().any(|w| j.name.starts_with(w))).map(|j| j.0));
+    let held = hold::Held::of(&f.joints.iter().map(|j| (j.name.as_str(), j.parent, j.rest)).collect::<Vec<_>>());
+    for p in &mut c.frames { held.lay(p) }
 }
 
 /// For a manifest: a box round what hangs on each bone that has much of it, in the bone's own axes, for the engine's own
@@ -92,7 +73,7 @@ pub fn boxes(f: &Figure) -> Vec<(String, [f32; 3], [f32; 3])> {
     for (p, h) in f.mesh.positions.iter().zip(&f.skin).filter(|x| x.1[0].1 > 0.99) {
         // A ram, a light: what they hang on has them in its own.
         let mut j = h[0].0 as usize;
-        while ["piston_", "light_", "aerial_"].iter().any(|w| f.joints[j].name.starts_with(w)) { match f.joints[j].parent { Some(k) if !f.joints[j].name.starts_with("piston_") => j = k, _ => { j = usize::MAX; break } } }
+        while ["piston_", "light_", "aerial_", "hose_", "missile_"].iter().any(|w| f.joints[j].name.starts_with(w)) { match f.joints[j].parent { Some(k) if !f.joints[j].name.starts_with("piston_") => j = k, _ => { j = usize::MAX; break } } }
         let Some((lo, hi)) = all.get_mut(j) else { continue };
         for k in 0..3 { let x = p[k] - rest[j].t[k]; lo[k] = lo[k].min(x); hi[k] = hi[k].max(x) }
     }

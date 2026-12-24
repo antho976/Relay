@@ -127,7 +127,7 @@ pub fn clip_robots(builder: &mut MethodsBuilder) {
 
 #[starlark_module]
 pub fn robot_kits(builder: &mut GlobalsBuilder) {
-    /// A robot standing still, a kit for an Asset: a.add(forge.robot("mech")), for one that is scrap or scenery. Materials: Armor, Trim, Frame, Steel, Rubber, Dark, Mark, Lens, Glow. For one that moves: Figure(..).robot(..).
+    /// A robot standing still, a kit for an Asset: a.add(forge.robot("mech")), for one that is scrap or scenery. Materials: Armor, Trim, Frame, Steel, Rubber, Dark, Mark, Lens, Glass, Glow. For one that moves: Figure(..).robot(..).
     fn robot<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
         let r = robot(&bind("robot", &["kind", "height", "number", "legs", "tris"], 1, &args.items, &kwargs)?)?;
         let there = r.built();

@@ -477,16 +477,19 @@ with its own bones, paint and clips, in some eight lines. `crates/relay-art/reci
 
 - **How they are built** (`kit.rs`, then a file for each). Every part sits on one bone and never bends: plates with a groove round them, drums and
   forks at the joints, bolts, slots, a hatch. A plate that is said for the left is made for the right too, the lettering the right way round.
-- **Rams** have a bone at each end. After a clip is settled, each end is turned to look at the other (`mech::rams`), so they reach and never bend,
-  also in a clip written by hand. Hoses are skinned to the two parts they join.
+  A bolt or a letter is set down on the plate that is under it, also on a round one. A test holds every piece to its own bone's others.
+- **Rams and hoses** (`hold.rs`) are laid after a clip is settled, also one written by hand. A ram has a bone at each end, and each is turned to
+  look at the other. A hose has five bones between its two nuts: it leaves both the way it is screwed in, and hangs with the length it has.
 - **Triangles** (`tris=`). The robot is made anew at a lower level of detail until it fits: round things get fewer sides, small work is left out.
   `done(lods=[.5, .2])` thins the result further.
 - **Clips** (`moves.rs`). Each frame puts the feet first, where the walk's plan has them, then bends the legs to reach. A foot that carries stays
   where it is, and the body leans and sinks over it. A spider has two sets of legs that take turns. `speed` changes the length of a step and how
   many there are.
-- **Paint** (`paint.rs`) is the ready paint, steel and rubber (Textures), chipped at the edges to `wear=`, dirty to `dirt=`.
+- **Paint** (`paint.rs`) goes at the edges first, over a primer that shows round what is bare: `wear=`. `dirt=` is dust, runs, dark corners and
+  mud as high as the robot wades; guns and outlets are black with soot. How large a chip is goes with the size of the robot.
 - **In the game.** `manifest.json` has a box for each bone with much on it (`figures[].collision`), for simple collision, and an event for each shot,
-  blow and step. What glows has bones of its own, so shutting down can put it out.
+  blow and step. What glows has bones of its own, so shutting down can put it out. A mech's missiles have theirs: in the attack they leave their
+  tubes, and are back behind the lids once those are shut.
 - `forge.robot(kind)` is the same thing standing still, as parts for an `Asset`.
 
 ## Animation

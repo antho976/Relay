@@ -14,7 +14,7 @@ pub fn build(m: &mut Works, number: &str) {
     m.bone("root", "", [0.; 3]);
     m.bone("pelvis", "root", [0., 0.15, 4.10]);
     m.bone("torso", "pelvis", [0., 0.10, 4.66]);
-    m.bone("cockpit", "torso", [0., -0.86, 6.36]);
+    m.bone("cockpit", "torso", [0., -0.66, 6.42]);
     m.bone("turret", "torso", [0., -1.62, 4.92]);
     m.both(|m| {
         m.bone("thigh_*", "pelvis", [0.92, 0.18, 4.08]);
@@ -28,7 +28,8 @@ pub fn build(m: &mut Works, number: &str) {
         m.bone("gun_*", "arm_*", [2.06, 0.30, 4.98]);
         m.bone("barrel_*", "gun_*", [2.06, -1.18, 4.92]);
         m.bone("pod_*", "torso", [1.06, 0.62, 6.72]);
-        m.bone("hatch_*", "pod_*", [1.06, -0.08, 7.50]);
+        m.bone("hatch_*", "pod_*", [1.06, -0.10, 7.50]);
+        for i in 0..6 { let [x, z] = tube(i); m.bone(&format!("missile_{}_*", i + 1), "pod_*", [1.06 + x, 0.02, 7.16 + z]) }
     });
     hips(m);
     hull(m, number);
@@ -37,8 +38,10 @@ pub fn build(m: &mut Works, number: &str) {
     m.both(|m| { leg(m); foot(m); arm(m, number); if m.right() { rotary(m) } else { cannon(m) } pod(m) });
 }
 
+/// Where the tubes of a pod are about its middle: three across, two up.
+fn tube(i: usize) -> [f32; 2] { [((i % 3) as f32 - 1.) * 0.222, (0.5 - (i / 3) as f32) * 0.262] }
+
 fn hips(m: &mut Works) {
-    let p = m.of("pelvis");
     m.on("pelvis").of_stuff(Frame);
     let f = Fr::face([0., 0.72, 4.06], AHEAD, UP);
     m.lined(&f, &[(0., sect(0.42, 0.22, 0.26, 0.10, 2)), (0.20, sect(0.60, 0.30, 0.36, 0.14, 2)), (0.95, sect(0.60, 0.30, 0.36, 0.14, 2)), (1.18, sect(0.40, 0.20, 0.26, 0.10, 2))], 0.04, &[0.34, 0.80], 0.03);
@@ -48,7 +51,7 @@ fn hips(m: &mut Works) {
     if m.small() { for i in 0..16 { let (s, c) = (i as f32 / 16. * std::f32::consts::TAU).sin_cos(); m.bolt(&Fr::face([0.72 * c, 0.10 + 0.72 * s, 4.385], [c, s, 0.], UP), 0.026) } }
     let front = Fr::face([0., -0.44, 4.03], unit([0., -1., -0.10]), UP);
     m.of_stuff(Armor).panel(&front, &[[-0.20, -0.46], [0.20, -0.46], [0.40, -0.12], [0.44, 0.22], [-0.44, 0.22], [-0.40, -0.12]], 0.13, 0.035, 0.085, 0.012);
-    m.stripes(&front.go([0., 0.085, 0.142]), 0.46, 0.10, 5);
+    m.stripes(&front.go([0., 0.066, 0.142]), 0.44, 0.085, 5);
     m.bolts(&front.go([0., 0., 0.13]), &[[-0.385, 0.175], [0.385, 0.175], [-0.165, -0.415], [0.165, -0.415]], 0.024);
     let back = Fr::face([0., 0.70, 4.04], unit([0., 1., -0.06]), UP);
     m.of_stuff(Armor).panel(&back, &cut(0.72, 0.56, 0.12), 0.11, 0.03, 0.08, -0.012);
@@ -57,8 +60,7 @@ fn hips(m: &mut Works) {
         m.on("pelvis");
         let s = Fr::face([0.46, 0.15, 4.36], unit([0.55, 0., 1.]), AHEAD);
         m.of_stuff(Armor).panel(&s.go([0.06, 0., -0.04]), &corners(0.34, 0.86, [0.10, 0.10, 0.04, 0.04]), 0.07, 0.022, 0.05, 0.);
-        m.hose(&[[0.30, 0.72, 4.16], [0.46, 0.96, 4.36], [0.42, 0.98, 4.72], [0.34, 0.92, 5.02]], 0.040);
-        let _ = p;
+        m.hose(("pelvis", [0.34, 0.80, 4.16], [0.35, 1., 0.1]), ("torso", [0.30, 1.02, 4.98], [0.5, 0.6, -1.]), 0.20, 0.040);
     });
 }
 
@@ -69,8 +71,20 @@ fn hull(m: &mut Works, number: &str) {
     let f = Fr::face([0., 1.24, 5.66], AHEAD, UP);
     let s = |w, t, b, c| sect(w, t, b, c, 2);
     let form = [(0.0f32, 0.62f32, 0.44f32, 0.46f32, 0.16f32), (0.22, 0.86, 0.72, 0.70, 0.22), (0.80, 0.98, 0.86, 0.78, 0.26), (1.60, 0.98, 0.86, 0.80, 0.26), (2.10, 0.86, 0.72, 0.80, 0.24), (2.70, 0.62, 0.34, 0.74, 0.18), (3.16, 0.42, 0.04, 0.64, 0.12), (3.34, 0.32, -0.08, 0.54, 0.09)];
-let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.)), b * 0.95, c)));
-    m.shell(&f, &core, 0.03);
+    let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.)), b * 0.95, c)));
+    // Cut out for the seat: its walls stand upright, its floor is level.
+    let holed = |z: f32, on: bool| -> (f32, Vec<P2>) {
+        let mut o = Works::across(&core, z);
+        let (h, top) = (WELL.0 - (z - WELL.2) * 0.05, o[2][1]);
+        let low = if on { WELL.1 } else { top };
+        for (i, p) in [[h, top], [h - 0.02, low], [0.02 - h, low], [-h, top]].into_iter().enumerate() { o.insert(3 + i, p) }
+        (z, o)
+    };
+    let mut all: Vec<(f32, Vec<P2>)> = core.iter().filter(|c| c.0 < WELL.2 || c.0 > WELL.3).map(|c| holed(c.0, false)).collect();
+    all.extend([(WELL.2 - 0.003, false), (WELL.2, true), (2.10, true), (2.70, true), (WELL.3, true), (WELL.3 + 0.003, false)].map(|(z, on)| holed(z, on)));
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    m.shell(&f, &all, 0.03);
+    seat(m, &f);
     // Laid over it: sheets over the haunch, the flank and down the nose, each with something let into it.
     if m.small() {
         for l in [-1f32, 1.] {
@@ -78,9 +92,9 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
             m.of_stuff(Armor);
             let c = m.clad(&f, &core, (0.26, 0.98), turn(24., 62.), 0.045, 0.015);
             m.slots(&c.go([0., 0.10, 0.002]), 0.30, 0.13, 6);
-            m.bolts(&c, &[[-0.12, -0.28], [0.12, -0.28]], 0.024);
-            let c = m.of_stuff(Armor).clad(&f, &core, (1.06, 1.66), turn(22., 60.), 0.045, 0.015);
-            m.bolts(&c, &[[-0.08, -0.22], [0.08, -0.22], [-0.08, 0.22], [0.08, 0.22]], 0.024);
+            m.studs(&[[0.08, 0.2], [0.08, 0.8], [0.92, 0.2], [0.92, 0.8]], 0.024);
+            m.of_stuff(Armor).clad(&f, &core, (1.06, 1.66), turn(22., 60.), 0.045, 0.015);
+            m.studs(&[[0.10, 0.2], [0.10, 0.8], [0.90, 0.2], [0.90, 0.8]], 0.024);
             m.of_stuff(Armor).clad(&f, &core, (2.42, 3.02), turn(-6., 30.), 0.040, 0.014);
             m.of_stuff(Trim).clad(&f, &core, (2.30, 2.38), turn(-20., 60.), 0.030, 0.010);
         }
@@ -91,13 +105,15 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
         // Cheeks: from the shoulder down to the nose.
         let a = Fr::face([0.79, -1.00, 5.42], unit([1., -0.40, 0.04]), UP);
         m.of_stuff(Armor).panel(&a, &[[-0.78, -0.40], [0.30, -0.56], [0.52, -0.40], [0.54, 0.34], [0.36, 0.52], [-0.20, 0.36], [-0.80, -0.04]], 0.11, 0.035, 0.08, 0.012);
-        m.of_stuff(Trim).panel(&a.go([0.10, -0.06, 0.10]), &corners(0.50, 0.42, [0.05, 0.12, 0.05, 0.12]), 0.045, 0.014, 0.05, -0.012);
+        m.of_stuff(Trim).panel(&a.go([0.10, -0.06, 0.10]), &corners(0.50, 0.42, [0.05, 0.08, 0.05, 0.08]), 0.045, 0.014, 0.05, -0.012);
         m.bolts(&a.go([0., 0., 0.11]), &[[-0.70, -0.34], [0.26, -0.49], [0.46, 0.28], [0.32, 0.43]], 0.026);
-        if m.right() { m.stripes(&a.go([-0.42, -0.24, 0.123]), 0.36, 0.12, 4) }
-        m.letters(&a.go([0.10, -0.06, 0.134]), number, 0.26);
+        if m.right() { m.stripes(&a.go([-0.06, -0.37, 0.123]), 0.34, 0.085, 5) }
+        m.letters(&a.go([0.10, -0.06, 0.134]), number, 0.195);
         m.seams(&a.go([0., 0., 0.123]), &[&[[-0.20, 0.27], [-0.20, -0.10], [-0.30, -0.20], [-0.30, -0.36]], &[[0.40, -0.30], [0.40, 0.33]]], 0.012);
-        m.print(&a.go([-0.52, 0.02, 0.123]), "UNIT 4", 0.044);
+        m.print(&a.go([-0.35, 0.01, 0.123]), "UNIT 4", 0.040);
         m.hatch(&a.go([-0.54, -0.18, 0.121]), 0.20, 0.18);
+        m.print(&a.go([0.26, -0.40, 0.123]), "HYD 2", 0.032);
+        m.grab(&a.go([0.10, 0.27, 0.115]), 0.22, 0.06, 0.012);
         // Behind the arm: an intake, and what lies over it.
         let q = Fr::face([0.955, 0.66, 5.62], unit([1., 0.12, 0.]), UP);
         m.of_stuff(Armor).panel(&q, &corners(0.86, 1.02, [0.16, 0.20, 0.10, 0.16]), 0.10, 0.03, 0.075, 0.);
@@ -110,6 +126,8 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
         m.hatch(&t.go([-0.04, 0.18, 0.121]), 0.34, 0.32);
         m.slots(&t.go([-0.04, -0.38, 0.123]), 0.34, 0.14, 7);
         m.grab(&t.go([0.20, 0.42, 0.10]).turn(2, 90.), 0.24, 0.07, 0.013);
+        m.seams(&t.go([0., 0., 0.123]), &[&[[-0.29, 0.42], [0.10, 0.42]], &[[0.10, 0.55], [0.10, 0.02], [0.20, -0.02]]], 0.010);
+        m.print(&t.go([-0.12, 0.49, 0.123]), "LIFT HERE", 0.034);
         // Brow plates beside the canopy.
         let b = Fr::face([0.60, -0.98, 6.17], unit([0.62, -0.42, 1.]), AHEAD);
         m.of_stuff(Armor).panel(&b, &[[-0.12, -0.44], [0.22, -0.44], [0.24, 0.10], [0.02, 0.62], [-0.10, 0.62]], 0.08, 0.024, 0.055, 0.008);
@@ -123,14 +141,12 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
         // Outlets behind, one over the other.
         for (z, r) in [(6.16f32, 0.150f32), (5.74, 0.120)] {
             let e = Fr::face([0.42, 1.24, z], unit([0.10, 1., 0.34]), UP);
-            m.of_stuff(Steel).turned(&e, &[[r * 0.94, -0.16], [r * 1.06, -0.12], [r * 1.06, 0.02], [r * 0.90, 0.04], [r * 0.90, 0.20], [r * 1.02, 0.22], [r * 1.02, 0.30], [r * 0.84, 0.30], [r * 0.80, 0.10]]);
+            m.of_stuff(Steel).turned(&e, &[[r * 0.94, -0.16], [r * 1.06, -0.12], [r * 1.06, 0.02], [r * 0.90, 0.04], [r * 0.90, 0.20], [r * 1.02, 0.22], [r * 1.02, 0.30], [r * 0.84, 0.30], [r * 0.80, 0.02]]);
+            m.sooty(e.p([0., 0., 0.26]), 0.42);
         }
         m.of_stuff(Trim).panel(&Fr::face([0.42, 1.21, 5.32], unit([0.12, 1., -0.05]), UP), &cut(0.44, 0.40, 0.08), 0.06, 0.02, 0.05, -0.01);
         // Rungs up its side, for whoever drives it: they say how large it is.
-        for i in 0..5 {
-            let z = 4.98 + 0.21 * i as f32;
-            m.of_stuff(Steel).tube(&crate::forge::loft::curve(&[[0.78, -0.10, z], [1.00, -0.10, z], [1.00, 0.20, z], [0.78, 0.20, z]], 3), |_| 0.013, 6);
-        }
+        for i in 0..5 { m.grab(&Fr::face([0.905, 0.045, 5.20 + 0.17 * i as f32], OUT, UP), 0.28, 0.085, 0.013) }
     });
     m.on("torso");
     // Its spine, with cables on it.
@@ -150,24 +166,92 @@ let core = form.map(|(z, w, t, b, c)| (z, s(w * 0.94, t - 0.05 * (0.4 + t.max(0.
     }
 }
 
+/// The well for the seat in the hull's own frame: half as wide as this, how high its floor, and from where to where it goes.
+const WELL: (f32, f32, f32, f32) = (0.355, -0.34, 1.92, 3.02);
+
+/// What is in the well: a seat with its straps, a panel with its screens, levers, and boxes down either wall.
+fn seat(m: &mut Works, f: &Fr) {
+    if !m.small() { return }
+    m.on("torso");
+    let at = |x: f32, y: f32, z: f32| f.go([x, y, z]);
+    let low = WELL.1;
+    m.of_stuff(Frame).block(&at(0., low + 0.06, 2.24), [0.26, 0.14, 0.30], 0.02);
+    m.of_stuff(Rubber).block(&at(0., low + 0.17, 2.24).turn(0, -6.), [0.36, 0.09, 0.46], 0.03);
+    let rest = at(0., low + 0.48, 2.035).turn(0, 10.);
+    m.of_stuff(Trim).block(&rest, [0.40, 0.66, 0.05], 0.02);
+    m.of_stuff(Rubber).block(&rest.go([0., -0.02, 0.040]), [0.32, 0.54, 0.07], 0.03);
+    m.of_stuff(Frame).block(&rest.go([0., 0.34, 0.010]), [0.10, 0.10, 0.03], 0.006);
+    m.of_stuff(Rubber).block(&rest.go([0., 0.40, 0.030]), [0.22, 0.14, 0.09], 0.03);
+    m.of_stuff(Steel).block(&rest.go([0., -0.14, 0.078]), [0.21, 0.035, 0.014], 0.004);
+    for x in [-0.085f32, 0.085] {
+        m.of_stuff(Mark).block(&rest.go([x, -0.01, 0.074]), [0.045, 0.50, 0.010], 0.003);
+        m.of_stuff(Rubber).block(&at(x * 2.5, low + 0.30, 2.30), [0.055, 0.045, 0.34], 0.014);
+        m.of_stuff(Frame).block(&at(x * 2.15, low + 0.21, 2.16), [0.05, 0.18, 0.05], 0.01);
+        // A lever at the end of either arm.
+        m.of_stuff(Steel).tube(&[f.p([x * 2.5, low + 0.31, 2.44]), f.p([x * 2.5, low + 0.44, 2.47])], |_| 0.010, 8);
+        m.of_stuff(Dark).drum(&Fr::face(f.p([x * 2.5, low + 0.42, 2.465]), f.v([0., 1., 0.2]), f.v([0., 0., 1.])), 0.022, 0.085, 0.006);
+    }
+    // The panel under the glass.
+    let p = Fr::face(f.p([0., low + 0.47, 2.80]), f.v([0., 0.55, -1.]), f.v([0., 1., 0.]));
+    m.of_stuff(Frame).block(&p.go([0., -0.06, -0.10]), [0.56, 0.34, 0.20], 0.03);
+    m.of_stuff(Dark).block(&p.go([0., 0.115, 0.02]), [0.60, 0.035, 0.10], 0.012);
+    for (x, w, h) in [(-0.17f32, 0.15f32, 0.12f32), (0., 0.14, 0.16), (0.17, 0.15, 0.12)] {
+        m.of_stuff(Dark).block(&p.go([x, 0.005, 0.004]), [w + 0.018, h + 0.018, 0.014], 0.004);
+        m.glow(mul(p.z, -0.05)).block(&p.go([x, 0.005, 0.009]), [w * 0.86, h * 0.10, 0.008], 0.002);
+        m.glow(mul(p.z, -0.05)).block(&p.go([x, 0.045, 0.009]), [w * 0.5, h * 0.08, 0.008], 0.002);
+        m.glow(mul(p.z, -0.05)).block(&p.go([x, -0.035, 0.009]), [w * 0.7, h * 0.08, 0.008], 0.002);
+    }
+    for i in 0..7 { m.of_stuff(Steel).block(&p.go([-0.21 + 0.07 * i as f32, -0.13, 0.006]), [0.026, 0.020, 0.024], 0.004) }
+    m.both(|m| {
+        m.on("torso");
+        let x = WELL.0 - 0.055;
+        m.of_stuff(Frame).block(&at(x - 0.005, low + 0.10, 2.36), [0.09, 0.22, 0.72], 0.018);
+        let w = Fr::face(f.p([x - 0.005, low + 0.21, 2.36]), f.v([0., 1., 0.]), f.v([0., 0., 1.]));
+        for i in 0..6 { m.of_stuff(if i % 3 == 1 { Mark } else { Steel }).block(&w.go([0., -0.28 + 0.11 * i as f32, 0.008]), [0.045, 0.045, 0.022], 0.006) }
+        m.cable(&[f.p([x + 0.02, low + 0.30, 2.0]), f.p([x + 0.005, low + 0.34, 2.3]), f.p([x - 0.005, low + 0.28, 2.6]), f.p([x - 0.03, low + 0.30, 2.80])], 0.012);
+        for y in [0.42f32, 0.56] { m.of_stuff(Frame).block(&at(x + 0.035, low + y, 2.22), [0.02, 0.09, 0.42], 0.006) }
+    });
+}
+
 fn cockpit(m: &mut Works) {
     // Glass in a frame, over the slope of the nose; it opens on the hinge behind it.
     m.on("cockpit");
     let f = Fr::face([0., -0.62, 5.66], AHEAD, UP);
-    let s = |w: f32, t: f32| sect(w, t, -(t - 0.30).max(0.05).min(t - 0.02), 0.13, 2);
-    let form = [(0.10f32, 0.40f32, 0.79f32), (0.36, 0.42, 0.79), (0.78, 0.38, 0.50), (1.24, 0.29, 0.17)];
-    m.of_stuff(Lens).shell(&f, &form.map(|(z, w, t)| (z, s(w, t))), 0.02);
-    m.of_stuff(Trim);
-    let over = |z0: f32, z1: f32| -> Vec<(f32, Vec<P2>)> {
-        let at = |z: f32| { let k = form.partition_point(|x| x.0 <= z).clamp(1, 3); let (a, b) = (form[k - 1], form[k]); let t = (z - a.0) / (b.0 - a.0); s(a.1 + (b.1 - a.1) * t + 0.028, a.2 + (b.2 - a.2) * t + 0.028) };
-        vec![(z0, at(z0)), (z1, at(z1))]
+    // How far along, how wide, how high, and where it meets the hull.
+    let form = [(0.05f32, 0.42f32, 0.88f32, 0.68f32), (0.36, 0.44, 0.91, 0.55), (0.78, 0.40, 0.66, 0.30), (1.24, 0.31, 0.24, 0.02)];
+    let at = |z: f32| { let k = form.partition_point(|x| x.0 <= z).clamp(1, 3); let (a, b) = (form[k - 1], form[k]); let t = (z - a.0) / (b.0 - a.0); let l = |x: f32, y: f32| x + (y - x) * t; (l(a.1, b.1), l(a.2, b.2), l(a.3, b.3)) };
+    // An arch: up one side, over and down the other, `t` thick and standing `off` the glass.
+    let arch = |z: f32, off: f32, t: f32| -> (f32, Vec<P2>) {
+        let (w, h, low) = at(z);
+        let line = |o: f32| -> Vec<P2> { let mut l = vec![[w + o, low]]; l.extend(sect(w + o, h + o, -low, 0.15, 5).into_iter().take(12)); l.push([-w - o, low]); l };
+        let mut o = line(off);
+        o.extend(line(off - t).into_iter().rev());
+        (z, o)
     };
-    for (a, b) in [(0.02f32, 0.14f32), (0.35, 0.42), (0.76, 0.83), (1.18, 1.28)] { m.shell(&f, &over(a, b), 0.012) }
+    let zs = [0.05f32, 0.20, 0.36, 0.57, 0.78, 1.01, 1.24];
+    let glass: Vec<(f32, Vec<P2>)> = zs.iter().map(|z| arch(*z, 0., 0.016)).collect();
+    let raw = |m: &mut Works, l: &[(f32, Vec<P2>)]| { let r: Vec<Vec<V3>> = l.iter().map(|(z, o)| o.iter().map(|p| f.p([p[0], p[1], *z])).collect()).collect(); m.rings(&r, [true, true]) };
+    m.of_stuff(Glass);
+    raw(m, &glass);
+    m.of_stuff(Trim);
+    for (a, b) in [(0.02f32, 0.13f32), (0.36, 0.43), (0.77, 0.84)] { raw(m, &[arch(a, 0.018, 0.045), arch(a + 0.010, 0.030, 0.060), arch(b - 0.010, 0.030, 0.060), arch(b, 0.018, 0.045)]) }
+    // Its foot: a pane across, and a sill along either side.
+    let end = |z: f32, o: f32| { let (w, h, low) = at(z.min(1.24)); (z, sect(w + o, h + o, -low + 0.02, 0.10, 3)) };
+    m.of_stuff(Armor);
+    m.shell(&f, &[end(1.20, 0.028), end(1.29, 0.020)], 0.012);
+    m.both(|m| {
+        m.on("cockpit").of_stuff(Trim);
+        let l: Vec<Vec<V3>> = zs.iter().map(|z| { let (w, _, low) = at(*z); [[w + 0.040, low - 0.03], [w + 0.040, low + 0.045], [w + 0.026, low + 0.060], [w - 0.030, low + 0.060], [w - 0.030, low - 0.03]].iter().map(|p| f.p([p[0], p[1], *z])).collect() }).collect();
+        m.rings(&l, [true, true]);
+        // A hinge, and a handle to shut it by.
+        m.of_stuff(Steel).drum(&Fr::face([0.16, -0.668, 6.475], OUT, UP), 0.042, 0.20, 0.008);
+        m.on("torso").of_stuff(Frame).block(&Fr::at([0.26, -0.630, 6.43]), [0.06, 0.12, 0.12], 0.014);
+    });
     // And a bar down its middle.
-    let line = [[0., 0.10, 0.80], [0., 0.38, 0.80], [0., 0.80, 0.51], [0., 1.24, 0.18]].map(|[_, z, y]: [f32; 3]| f.p([0., y + 0.004, z]));
-    let rings: Vec<Vec<V3>> = line.iter().map(|p| [[0.034, -0.03], [0.034, 0.012], [0.020, 0.026], [-0.020, 0.026], [-0.034, 0.012], [-0.034, -0.03]].iter().map(|[x, z]: &P2| add(*p, add(mul(f.x, *x), [0., 0., *z]))).collect()).collect();
+    m.on("cockpit").of_stuff(Trim);
+    let line: Vec<V3> = zs.iter().map(|z| f.p([0., at(*z).1, *z])).collect();
+    let rings: Vec<Vec<V3>> = line.iter().map(|p| [[0.034, -0.035], [0.034, 0.012], [0.020, 0.026], [-0.020, 0.026], [-0.034, 0.012], [-0.034, -0.035]].iter().map(|[x, z]: &P2| add(*p, add(mul(f.x, *x), [0., 0., *z]))).collect()).collect();
     m.rings(&rings, [true, true]);
-    m.of_stuff(Steel).drum(&Fr::face([-0.22, -0.70, 6.46], OUT, UP), 0.040, 0.44, 0.008);
 }
 
 fn turret(m: &mut Works) {
@@ -217,15 +301,22 @@ fn leg(m: &mut Works) {
     if m.small() {
         let c = m.of_stuff(Armor).clad(&g, &sh, (n * 0.40, n * 0.74), (56., 124.), 0.045, 0.015);
         m.slots(&c.go([0., 0.04, 0.002]), 0.26, 0.12, 6);
-        m.bolts(&c, &[[-0.15, -0.13], [0.15, -0.13]], 0.024);
+        m.studs(&[[0.12, 0.12], [0.12, 0.88], [0.88, 0.12], [0.88, 0.88]], 0.024);
         m.of_stuff(Armor).clad(&g, &sh, (n * 0.22, n * 0.72), (152., 208.), 0.04, 0.014);
         let c = m.of_stuff(Frame).clad(&g, &sh, (n * 0.26, n * 0.70), (232., 308.), 0.04, 0.014);
         m.of_stuff(Frame).louvres(&c, 0.30, 0.44, 5, 0.05);
     }
+    // Cheeks that run on over the hock, so that it is covered however far it opens.
+    for s in [-1f32, 1.] {
+        let q = Fr { x: g.y, y: mul(g.z, -s), z: mul(g.x, s), o: g.p([s * 0.302, 0.0, n * 0.80]) };
+        m.of_stuff(Armor).panel(&q, &corners(0.25, 0.86, [0.10, 0.07, 0.07, 0.10]), 0.065, 0.02, 0.045, 0.008);
+        m.bolts(&q.go([0., 0., 0.065]), &[[0., -0.35], [0., 0.35]], 0.024);
+    }
     let cap = Fr::face(add(k, [0., -0.24, 0.04]), unit([0., -1., 0.16]), UP);
     m.of_stuff(Armor).panel(&cap, &[[-0.16, -0.42], [0.16, -0.42], [0.31, -0.20], [0.33, 0.16], [0.20, 0.38], [-0.20, 0.38], [-0.33, 0.16], [-0.31, -0.20]], 0.14, 0.045, 0.08, 0.014);
     m.bolts(&cap.go([0., 0., 0.14]), &[[-0.24, 0.12], [0.24, 0.12], [0., -0.34]], 0.028);
-    let o = g.side([1., 0., 0.], [0.322, 0.02, n * 0.46]);
+    // The calf's own x looks inward: its outer side is the other.
+    let o = g.side([-1., 0., 0.], [-0.322, -0.03, n * 0.50]);
     m.of_stuff(Trim).panel(&o, &corners(0.36, 0.78, [0.08, 0.10, 0.10, 0.08]), 0.06, 0.02, 0.055, -0.012);
     m.of_stuff(Frame).louvres(&o.go([0., 0.06, 0.044]), 0.20, 0.42, 6, 0.05);
     // ---- hock to ankle
@@ -237,13 +328,13 @@ fn leg(m: &mut Works) {
     m.of_stuff(Armor).lined(&q, &sh, 0.028, &[u * 0.46], 0.024);
     if m.small() {
         for a in [(-22f32, 48f32), (132., 202.)] {
-            let c = m.of_stuff(Armor).clad(&q, &sh, (0.36, u * 0.74), a, 0.035, 0.012);
-            m.bolts(&c, &[[0., -0.20], [0., 0.20]], 0.022);
+            m.of_stuff(Armor).clad(&q, &sh, (0.36, u * 0.74), a, 0.035, 0.012);
+            m.studs(&[[0.10, 0.5], [0.90, 0.5]], 0.022);
         }
     }
     let z = q.side([0., 1., 0.], [0., 0.315, u * 0.40]);
     m.of_stuff(Trim).panel(&z, &corners(0.28, 0.44, [0.06, 0.09, 0.09, 0.06]), 0.06, 0.02, 0.05, -0.012);
-    m.stripes(&z.go([0., -0.02, 0.05]), 0.17, 0.09, 3);
+    m.stripes(&z.go([-0.012, -0.02, 0.05]), 0.125, 0.075, 3);
     // ---- what moves them
     for (i, x) in [-0.20f32, 0.20].into_iter().enumerate() {
         let i = ["in", "out"][i];
@@ -251,8 +342,14 @@ fn leg(m: &mut Works) {
         m.ram(&format!("piston_hock_{i}_*"), ("calf_*", g.p([x * 0.72, -0.24, n * 0.08])), ("shank_*", q.p([x * 0.72, 0.20, u * 0.14])), 0.070);
     }
     m.ram("piston_ankle_*", ("shank_*", q.p([0., -0.13, u * 0.36])), ("foot_*", add(a, [0., 0.27, 0.02])), 0.070);
-    m.on("calf_*").hose(&[f.p([0.20, -0.26, l * 0.58]), f.p([0.40, -0.34, l * 0.90]), g.p([0.42, 0.26, 0.16]), g.p([0.27, 0.28, 0.44])], 0.040);
-    m.on("shank_*").hose(&[g.p([0.18, -0.16, n * 0.74]), g.p([0.32, -0.30, n * 0.96]), q.p([0.32, -0.20, 0.16]), q.p([0.18, -0.14, 0.46])], 0.034);
+    // Its lines go through the middle of the knee, by a union there: one end of them stays with the thigh, one with the calf.
+    let mid = add(k, [0.385, 0., 0.]);
+    for (d, r) in [(0f32, 0.034f32), (0.075, 0.026)] {
+        m.on("thigh_*").cable(&[f.p([0.29, -0.235 + d * 0.5, l * 0.50]), f.p([0.40, -0.255 + d, l * 0.72]), add(mid, [0.075, 0.165 - d, 0.17 - d * 0.6]), add(mid, [0.070, 0.055 - d * 0.6, 0.050]), add(mid, [0.02, 0.02 - d * 0.5, 0.012])], r);
+        m.on("calf_*").cable(&[add(mid, [0.02, 0.03 - d * 0.5, -0.02]), add(mid, [0.080, 0.11 - d * 0.6, -0.075]), g.p([-0.42, 0.165 - d, 0.40]), g.p([-0.315, 0.185 - d, 0.60])], r);
+    }
+    m.on("thigh_*").of_stuff(Steel).drum(&Fr::face(sub(mid, [0.03, 0., 0.]), OUT, UP), 0.085, 0.075, 0.012);
+    m.hose(("calf_*", g.p([-0.165, -0.20, n * 0.66]), g.v([-0.7, -1., 0.7])), ("shank_*", q.p([0.185, 0.02, u * 0.40]), q.v([1., -0.5, -0.8])), 0.42, 0.032);
 }
 
 fn foot(m: &mut Works) {
@@ -297,7 +394,7 @@ fn arm(m: &mut Works, number: &str) {
     m.of_stuff(Armor).panel(&t, &corners(0.56, 1.00, [0.14, 0.14, 0.06, 0.06]), 0.10, 0.03, 0.07, 0.);
     m.of_stuff(Armor).lined(&f, &[(l * 0.40, k(0.22, 0.26, 0.24, 0.08)), (l * 0.56, k(0.25, 0.29, 0.27, 0.09)), (l * 0.80, k(0.21, 0.24, 0.23, 0.07))], 0.024, &[l * 0.68], 0.02);
     m.ram("piston_arm_*", ("arm_*", f.p([0., -0.28, l * 0.34])), ("gun_*", add(e, [0., 0.44, -0.02])), 0.062);
-    m.on("arm_*").hose(&[f.p([-0.10, 0.20, l * 0.30]), f.p([-0.22, 0.38, l * 0.72]), add(e, [-0.24, -0.34, 0.24]), add(e, [-0.16, -0.52, 0.12])], 0.036);
+    m.hose(("arm_*", f.p([-0.10, 0.235, l * 0.34]), f.v([-0.4, 1., 0.3])), ("gun_*", add(e, [-0.12, -0.34, 0.17]), [-0.3, -0.1, 1.]), 0.33, 0.036);
     // What is behind the barrel on either.
     m.on("gun_*").of_stuff(Frame).hub(&Fr::face(e, OUT, UP), 0.25, 0.66);
     let b = Fr::face([e[0], e[1] + 0.52, e[2] - 0.06], AHEAD, UP);
@@ -309,6 +406,7 @@ fn arm(m: &mut Works, number: &str) {
         m.hatch(&c, 0.24, 0.26);
         let c = m.of_stuff(Armor).clad(&b, &sh, (1.23, 1.50), (40., 140.), 0.030, 0.010);
         m.slots(&c, 0.30, 0.10, 6);
+        m.studs(&[[0.5, 0.06], [0.5, 0.94]], 0.018);
     }
     let o = b.side([1., 0., 0.], [0.335, 0.04, 1.08]);
     m.of_stuff(Trim).panel(&Fr { x: mul(o.y, -1.), y: o.x, ..o }.go([0., 0., 0.]), &corners(0.40, 0.30, [0.05, 0.08, 0.08, 0.05]), 0.05, 0.016, 0.045, -0.01);
@@ -318,9 +416,14 @@ fn arm(m: &mut Works, number: &str) {
 fn rotary(m: &mut Works) {
     let b = m.of("barrel_*");
     let f = Fr::face(b, AHEAD, UP);
-    m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.17, -0.16], [0.17, 0.], [0.20, 0.], [0.24, 0.03], [0.24, 0.16], [0.20, 0.19]]);
+    m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.17, -0.28], [0.17, 0.], [0.20, 0.], [0.24, 0.03], [0.24, 0.16], [0.20, 0.19]]);
     m.of_stuff(Trim).turned(&Fr::face(add(b, [0.05, 1.50, -0.44]), OUT, UP).go([0., 0., -0.24]), &[[0.27, 0.], [0.30, 0.03], [0.30, 0.13], [0.28, 0.14], [0.28, 0.32], [0.30, 0.33], [0.30, 0.43], [0.27, 0.46]]);
-    m.on("gun_*").hose(&[add(b, [-0.10, 1.36, -0.66]), add(b, [-0.12, 0.96, -0.72]), add(b, [-0.06, 0.50, -0.52]), add(b, [0., 0.28, -0.22])], 0.062);
+    // A chute feeds it, link by link.
+    let line = crate::forge::loft::curve(&[add(b, [-0.02, 1.24, -0.52]), add(b, [-0.06, 1.00, -0.62]), add(b, [-0.05, 0.62, -0.52]), add(b, [0., 0.34, -0.26])], 6);
+    let n = if m.small() { 15 } else { 8 };
+    let at = crate::forge::loft::even(&line, n);
+    for i in 0..n { let (p, q) = (at[i.saturating_sub(1)], at[(i + 1).min(n - 1)]); m.of_stuff(if i % 2 == 0 { Frame } else { Steel }).block(&Fr::face(at[i], sub(q, p), OUT), [0.075, if i % 2 == 0 { 0.17 } else { 0.15 }, 0.075], 0.012) }
+    m.sooty(f.p([0., 0., 1.74]), 0.34);
     m.on("barrel_*").of_stuff(Steel);
     m.drum(&f, 0.055, 1.30, 0.01);
     for i in 0..6 {
@@ -337,6 +440,7 @@ fn cannon(m: &mut Works) {
     let f = Fr::face(b, AHEAD, UP);
     m.on("gun_*").of_stuff(Frame).turned(&f.go([0., 0., -0.10]), &[[0.17, -0.26], [0.17, 0.], [0.20, 0.], [0.25, 0.04], [0.25, 0.34], [0.21, 0.38]]);
     m.of_stuff(Armor).lined(&Fr::face(add(b, [0., 1.30, -0.40]), AHEAD, UP), &[(0., sect(0.20, 0.16, 0.14, 0.05, 2)), (0.08, sect(0.24, 0.19, 0.17, 0.06, 2)), (0.62, sect(0.24, 0.19, 0.17, 0.06, 2)), (0.72, sect(0.18, 0.14, 0.13, 0.05, 2))], 0.022, &[0.24, 0.46], 0.02);
+    m.sooty(f.p([0., 0., 1.96]), 0.40);
     // Its recoil is taken by two of these.
     for x in [-0.17f32, 0.17] { m.of_stuff(Steel).turned(&f.go([x, 0.17, -0.30]), &[[0.050, 0.], [0.056, 0.01], [0.056, 0.62], [0.050, 0.63], [0.030, 0.63], [0.030, 0.84], [0.044, 0.85], [0.044, 0.92], [0.034, 0.94]]) }
     m.on("barrel_*").of_stuff(Frame).turned(&f.go([0., 0., 0.]), &[[0.150, 0.], [0.170, 0.02], [0.170, 0.62], [0.150, 0.66], [0.128, 0.68]]);
@@ -352,15 +456,16 @@ fn pod(m: &mut Works) {
     m.on("pod_*").of_stuff(Frame).hub(&Fr::face([p[0], p[1], p[2] + 0.10], OUT, UP), 0.17, 0.74);
     let f = Fr::face([p[0], 1.10, 7.16], AHEAD, UP);
     let k = |w, t, b, c| sect(w, t, b, c, 2);
-    m.of_stuff(Frame).shell(&f, &[(0., k(0.27, 0.22, 0.22, 0.08)), (0.10, k(0.34, 0.29, 0.29, 0.10)), (1.12, k(0.34, 0.29, 0.29, 0.07))], 0.024);
-    let sh = vec![(0.14, k(0.38, 0.33, 0.33, 0.12)), (0.24, k(0.41, 0.36, 0.36, 0.13)), (1.02, k(0.41, 0.36, 0.36, 0.11)), (1.18, k(0.39, 0.34, 0.34, 0.09))];
-    m.of_stuff(Armor).lined(&f, &sh, 0.026, &[0.46, 0.86], 0.024);
+    m.of_stuff(Frame).shell(&f, &[(0., k(0.27, 0.22, 0.22, 0.08)), (0.10, k(0.34, 0.29, 0.29, 0.10)), (0.62, k(0.34, 0.29, 0.29, 0.07))], 0.024);
+    let sh = vec![(0.14, k(0.38, 0.33, 0.33, 0.12)), (0.24, k(0.41, 0.36, 0.36, 0.13)), (1.02, k(0.41, 0.36, 0.36, 0.11)), (1.18, k(0.40, 0.35, 0.35, 0.09))];
+    // Open before: a wall all round, and what holds the tubes some way in.
+    m.of_stuff(Armor).tub(&f, &sh, 0.026, 0.045, 0.40);
     if m.small() {
         // Sheets on its roof and its flank, a hatch to load it by, and a grille behind.
         let c = m.of_stuff(Armor).clad(&f, &sh, (0.28, 0.80), (52., 128.), 0.030, 0.010);
         m.hatch(&c, 0.30, 0.26);
-        let c = m.of_stuff(Armor).clad(&f, &sh, (0.92, 1.12), (46., 134.), 0.026, 0.009);
-        m.bolts(&c, &[[-0.24, 0.], [0.24, 0.]], 0.022);
+        m.of_stuff(Armor).clad(&f, &sh, (0.88, 1.08), (46., 134.), 0.026, 0.009);
+        m.studs(&[[0.5, 0.10], [0.5, 0.90]], 0.022);
         m.of_stuff(Frame).clad(&f, &sh, (0.28, 1.06), (228., 312.), 0.026, 0.009);
         m.of_stuff(Frame).louvres(&Fr::face(f.p([0., 0., 0.004]), f.v([0., 0., -1.]), UP), 0.30, 0.24, 4, 0.045);
     }
@@ -368,17 +473,30 @@ fn pod(m: &mut Works) {
     let o = Fr { x: mul(o.y, -1.), y: o.x, ..o };
     m.of_stuff(Trim).panel(&o, &corners(0.32, 0.36, [0.05, 0.05, 0.05, 0.05]), 0.045, 0.015, 0.04, -0.01);
     m.stripes(&o.go([0., 0., 0.036]), 0.20, 0.12, 3);
-    // Three by three: a lip, the dark, and a nose in it.
-    for i in 0..9 {
-        let (x, y) = ((i % 3) as f32 - 1., (i / 3) as f32 - 1.);
-        let t = f.go([x * 0.195, y * 0.180, 1.115]);
-        m.of_stuff(Steel).turned(&t, &[[0.084, 0.], [0.084, 0.044], [0.078, 0.052], [0.070, 0.050], [0.068, 0.008]]);
-        m.of_stuff(Dark).turned(&t, &[[0.066, 0.006], [0.066, 0.010]]);
-        m.of_stuff(Mark).turned(&t, &[[0.046, 0.009], [0.043, 0.024], [0.032, 0.040], [0.016, 0.051], [0., 0.054]]);
+    // Three across and two up: a plate, a tube through it with its lip, the dark at its end, and what stands in it.
+    m.of_stuff(Frame).plate(&f.go([0., 0., 0.90]), &cut(0.70, 0.60, 0.06), 0.05, 0.012);
+    for i in 0..6 {
+        m.on("pod_*");
+        let [x, y] = tube(i);
+        let t = f.go([x, y, 0.]);
+        m.of_stuff(Steel).pipe(&t.go([0., 0., 0.79]), 0.104, 0.090, 0.29, 0.007);
+        m.of_stuff(Dark).drum(&t.go([0., 0., 0.955]), 0.092, 0.005, 0.001);
+        m.of_stuff(Dark).turned(&t, &[[0.0895, 0.96], [0.0895, 1.06]]);
+        m.on(&format!("missile_{}_*", i + 1));
+        // Its body, a band, and its nose; behind it a nozzle and fins that fold.
+        m.of_stuff(Mark).turned(&t, &[[0.058, 0.44], [0.066, 0.46], [0.066, 0.985], [0.060, 0.998]]);
+        m.of_stuff(Trim).turned(&t, &[[0.0665, 0.985], [0.0675, 0.990], [0.0675, 1.015], [0.062, 1.045], [0.046, 1.085], [0.022, 1.118], [0., 1.128]]);
+        m.of_stuff(Frame).turned(&t, &[[0.036, 0.40], [0.050, 0.41], [0.040, 0.45]]);
+        if m.small() { for q in 0..4 { let w = t.turn(2, 45. + 90. * q as f32); m.of_stuff(Frame).block(&w.go([0.072, 0., 0.51]), [0.030, 0.006, 0.09], 0.002) } }
     }
     m.on("hatch_*").of_stuff(Armor);
     let g = Fr::face([h[0], h[1] - 0.005, 7.16], AHEAD, UP);
-    m.panel(&g.go([0., 0., 0.066]), &cut(0.70, 0.62, 0.08), 0.055, 0.018, 0.06, 0.008);
-    m.of_stuff(Trim).panel(&g.go([0., 0., 0.12]), &cut(0.36, 0.26, 0.05), 0.022, 0.008, 0.035, -0.006);
-    m.of_stuff(Steel).drum(&Fr::face([h[0] - 0.26, h[1] - 0.05, h[2] + 0.005], OUT, UP), 0.034, 0.52, 0.006);
+    m.panel(&g.go([0., 0., -0.014]), &cut(0.70, 0.62, 0.08), 0.055, 0.018, 0.06, 0.008);
+    m.of_stuff(Trim).panel(&g.go([0., 0., 0.040]), &cut(0.36, 0.26, 0.05), 0.022, 0.008, 0.035, -0.006);
+    m.stripes(&g.go([0., -0.215, 0.049]), 0.40, 0.06, 6);
+    // Ribs on its inner side.
+    for y in [-0.16f32, 0.16] { m.of_stuff(Frame).block(&g.go([0., y, -0.026]), [0.52, 0.05, 0.03], 0.008) }
+    m.of_stuff(Steel).drum(&Fr::face([h[0] - 0.26, h[1] - 0.010, h[2] - 0.004], OUT, UP), 0.034, 0.52, 0.006);
+    m.on("pod_*");
+    for x in [-0.15f32, 0.15] { m.of_stuff(Frame).block(&Fr::at([h[0] + x, h[1] + 0.028, h[2] + 0.004]), [0.09, 0.10, 0.074], 0.012) }
 }
