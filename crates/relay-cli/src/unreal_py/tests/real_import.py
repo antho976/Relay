@@ -28,13 +28,22 @@ def check(cond, what):
     write()
 
 
+def parts():
+    """What the tool sends, in its own order, as unreal_art.rs has it: a part added there is tried here too."""
+    with open(os.path.join(SRC, "..", "unreal_art.rs")) as rust:
+        line = next(l for l in rust if l.startswith("const PY_IMPORT_ART"))
+    own = [(piece.split("/")[-1],) for piece in line.split('"') if piece.endswith(".py")]
+    assert len(own) > 5 and own[-1] == ("import_art.py",), own
+    return [("common.py",), ("..", "rig_frame.py")] + own
+
+
 def run(step, **more):
     with open(os.path.join(STEPS, step, "plan.json")) as plan:
         plan = json.load(plan)
     for own, source in plan["step"]:
         shutil.copyfile(own, source)
     plan.update(more)
-    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in (("common.py",), ("..", "rig_frame.py"), ("art_body.py",), ("art_land.py",), ("art_grain.py",), ("art_fx_looks.py",), ("art_fx.py",), ("import_art.py",))))
+    code = "ARGS_JSON = %r\n%s" % (json.dumps(plan), "\n".join(open(os.path.join(SRC, *at)).read() for at in parts()))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         exec(compile(code, "import_art.py", "exec"), words)
