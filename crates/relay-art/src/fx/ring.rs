@@ -383,7 +383,7 @@ pub fn shield(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], 0.]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), glows: vec![] }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: None, glows: vec![] }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();

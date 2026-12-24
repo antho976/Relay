@@ -116,7 +116,7 @@ impl Flame {
         let mut o = f(&[self.lo[0], self.lo[1], self.lo[2], self.wide]);
         o.extend(self.n.map(|n| n as u32));
         let odds = 12 + 8 * self.parts.len() as u32;
-        o.extend([self.deep.to_bits(), self.parts.len() as u32, odds, odds + 2 * self.odds.len() as u32, 0]);
+        o.extend([self.deep.to_bits(), self.parts.len() as u32, odds, odds + 2 * self.odds.len() as u32, self.soft.to_bits()]);
         for p in &self.parts {
             o.extend(f(&[p.at[0], p.at[1], p.at[2], p.r2, p.gives]));
             o.extend([p.from as u32, p.to as u32, 0]);

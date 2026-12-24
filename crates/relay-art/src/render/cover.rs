@@ -17,6 +17,12 @@ pub struct Tile {
 }
 
 impl Tile {
+    /// It and each half as large, the largest first: its side, and its points.
+    #[cfg(feature = "gpu")]
+    pub(super) fn levels(&self) -> &[(usize, Vec<[u8; 8]>)] {
+        &self.levels
+    }
+
     pub fn new(color: &Picture, normal: Option<&Picture>, orm: Option<&Picture>) -> Tile {
         Tile::with(color, normal, orm, false)
     }
@@ -152,6 +158,12 @@ impl Cover {
         let mean = &self.of.coats[0].mean;
         let color = std::array::from_fn(|c| near[c] * (0.6 + 0.4 * (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5)));
         (color, near[5], near[6], add(mul(t, near[3]), mul(b, near[4])))
+    }
+
+    /// What it is of, its tiles, how open each lies, and how wide the first is.
+    #[cfg(feature = "gpu")]
+    pub(super) fn parts(&self) -> (&said::Cover, &[Arc<Tile>], &[f32], f32) {
+        (&self.of, &self.tiles, &self.open, self.wide)
     }
 
     pub fn follows(&self) -> bool {

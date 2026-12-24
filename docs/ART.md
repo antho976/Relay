@@ -935,17 +935,19 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 
 - **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
   clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
-  know: more than 8 smokes, 8 layers of haze or 65,535 things, and strands of hair with `exact=True`, where each is to be met.
+  know: more than 8 smokes, 8 layers of haze, 65,534 materials or 16 million things, light that parts more ways
+  through glass and cloth than are kept, strands of hair with `exact=True`, where each is to be met, and of the effects
+  flames, shields, solid things and what the scene lights (snow, rain, dust); also motes while the shutter is open.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights. The processor keeps its side too: the last two figures as they were put together, and
+  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last two figures as they were put together, and
   the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
 - **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
   driver; then they are read from `~/.cache/relay-art/gpu/`.
-- **Air and motion have shaders of their own:** a clear, still picture pays for neither. The light in haze and smoke is found on
+- **Air, motion, hair, a sky and effects have shaders of their own:** a picture without them pays for none. The light in haze and smoke is found on
   the card before the picture is drawn. What goes about has its boxes per moment on the card, and its triangles are met where
   they are at each path's moment.
 - **Built without it** (`--no-default-features`), relay-art has the processor alone and none of wgpu.
