@@ -239,6 +239,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
   bones. A clip that needs what is not there (a hand to wave) says so.
+- **Hair is strands** (below), but where a recipe says `solid=True` or the kind is toon: there each lock is a piece of mesh.
 - **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"dragon"` (`rig/beast/`) is the same for four legs: bones, skin over an
   anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
   the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
@@ -276,6 +277,40 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 - **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
   are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
   the floor, and which way it faces.
+
+### Hair
+
+```python
+f.hair("tousled", "#5b3a1e", beard=.4)                 # a cut, its colour; brows, lashes are there anyway
+f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", wind=(4, 2, 0))
+f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, moustache, goatee, stubble, on any head
+```
+
+`groom/` grows it (`relay-art spec hair` lists what a call takes).
+
+- **Kept as guides.** `comb.rs` walks some hundred guides from the scalp, a step at a time: combed along the head by the cut, then
+  falling, or going with the wind, out of what lies under them (skin, clothes) and below what presses on them (a hat). A head of
+  90,000 strands is those guides and 40 bytes a strand: which three guides it goes by, its large and its small lock. Its points
+  are made when they are asked for, from the guides as they stand in a pose. All luck is from a strand's own number, so
+  the same words give the same hair on any number of threads.
+- **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
+  the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
+- **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
+  is Marschner's, as Chiang has it; what goes through many hairs is reckoned from how dense the hair is (Zinke's dual scattering)
+  and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
+  of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
+  the strips of a game are drawn instead: there they look the same, and the graphics card, which knows no strands, can draw them.
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
+  the most triangles. One picture a material holds real strands drawn flat: colour with alpha, normal, and (occlusion, roughness, which hair).
+  Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the same strands. Strips are in the
+  mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+- **Moved** (`groom/sway.rs`): what hangs free of the head is gathered to at most 8 lines of 2 to 5 bones, and those swing in each clip as a
+  rope does (below, "Cloth that swings"), out of the body. Wind and water add waves with whole turns in the clip, so a loop still closes.
+- **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
+  through. The colour picture keeps its share of alpha in its smaller copies, or hair thins out from afar.
+
+Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
+stubble is only painted in a game, as fine as the skin's picture allows.
 
 ## Shoes and gloves
 
@@ -858,7 +893,7 @@ B44, DWA, several parts and deep pictures are refused with what to save instead.
 Weak: haze, smoke and motes are not blurred by `shutter` (they are drawn as in the middle of it), and a way is
 made of 32 straight pieces at most: what goes all the way round in one frame, 500 px across, is about a pixel off its circle.
 
-Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
 ### On the graphics card

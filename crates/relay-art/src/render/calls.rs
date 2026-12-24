@@ -135,10 +135,11 @@ impl Reader<'_> {
     }
 
     /// An asset or a figure by its name, or a file.
-    fn figure(&self, t: &ThingAsk) -> Result<Arc<Figure>, Value> {
+    /// The model asked for; and where it has hair as strands, the same with those.
+    fn figure(&self, t: &ThingAsk) -> Result<(Arc<Figure>, Option<Arc<Figure>>), Value> {
         if is_figure_file(&t.of) {
             self.bytes(&t.of).map_err(fail)?;
-            return self.service.figure(self.root, &t.of, None);
+            return self.service.figure(self.root, &t.of, None).map(|f| (f, None));
         }
         let (rel, name) = if t.of.ends_with(".star") {
             (t.of.as_str(), t.figure.as_deref().ok_or_else(|| fail(format!("{}: say which asset or figure of it with `figure`", t.of)))?)
@@ -152,19 +153,17 @@ impl Reader<'_> {
         if recipe.figures.iter().any(|f| f.name == name) {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
-            if m.figure.maps.is_none() && m.figure.grooms.is_empty() {
-                return Ok(m.figure);
-            }
-            // Hair as strands, or as the strips a game has: two models.
-            let strands = !t.cards && !m.figure.grooms.is_empty();
-            let which = self.which(&m.key, &if strands { format!("{name} in strands") } else { name.to_string() });
-            return keep::figure(which, || {
-                let (own, grooms) = if strands { (m.figure.in_strands(), m.figure.grooms.clone()) } else { ((*m.figure).clone(), Vec::new()) };
-                match &own.maps {
-                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..own.clone() }), name).map(|f| Arc::new(Figure { grooms, ..f })),
-                    None => Ok(Arc::new(Figure { grooms, ..own })),
-                }
-            }).map_err(fail);
+            // With the strips that stand for its hair in a game; and once more with the hair itself.
+            let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
+            let whole = if m.figure.maps.is_none() && m.figure.grooms.is_empty() { m.figure.clone() } else {
+                keep::figure(key(""), || match &m.figure.maps {
+                    Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { hairy: m.figure.hairy.clone(), ..f })),
+                    None => Ok(Arc::new(Figure { grooms: Vec::new(), ..(*m.figure).clone() })),
+                }).map_err(fail)?
+            };
+            if m.figure.grooms.is_empty() || t.cards == Some(true) { return Ok((whole, None)) }
+            let combed = keep::figure(key(" by the strand"), || Ok::<_, String>(Arc::new(crate::groom::kept(whole.in_strands(), &m.figure, m.figure.grooms.clone())))).map_err(fail)?;
+            return Ok((whole, Some(combed)));
         }
         let Some(o) = out.iter().find(|o| o.name == name) else {
             let all: Vec<&str> = recipe.assets.iter().filter(|a| a.done.is_some()).map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).collect();
@@ -182,7 +181,7 @@ impl Reader<'_> {
                 named_again(&mut f, &o.built.finished.mesh, a);
             }
             Ok::<_, String>(Arc::new(f))
-        }).map_err(fail)
+        }).map(|f| (f, None)).map_err(fail)
     }
 
     /// What was built, by which it is known once it is read.
@@ -399,17 +398,17 @@ impl Service {
             }
         }
         let first = things.first().map(|t| &t.0).or(ask.of.first()).map_or_else(|| "effects".to_string(), |t| t.of.clone());
-        type Dressed = (Arc<Figure>, Vec<Material>);
-        let mut read: HashMap<(String, Option<String>), Dressed> = HashMap::new();
+        type Dressed = (Arc<Figure>, Option<Arc<Figure>>, Vec<Material>);
+        let mut read: HashMap<(String, Option<String>, Option<bool>), Dressed> = HashMap::new();
         let mut notes: Vec<String> = Vec::new();
         let mut given: Vec<Given> = Vec::new();
         let (picture, tile) = (|p: &str| reader.picture(p), |t: &str| reader.tile(recipe.as_deref(), t));
         let from = Sources { picture: &picture, tile: &tile };
         let mut used = vec![false; ask.mats.len()];
         for (t, put, many) in things.into_iter().map(|(t, put)| (t, put, Arc::default())).chain(crowds.into_iter().map(|(t, many)| (t, Xf::IDENTITY, many))) {
-            let key = (t.of.clone(), t.figure.clone());
+            let key = (t.of.clone(), t.figure.clone(), t.cards);
             if !read.contains_key(&key) {
-                let f = reader.figure(&t)?;
+                let (f, combed) = reader.figure(&t)?;
                 let (mut m, said) = keep::look(&f);
                 notes.extend(said);
                 if t.of.ends_with(".star") {
@@ -419,9 +418,10 @@ impl Service {
                 } else if let Some(r) = recipe.as_deref().filter(|_| !is_figure_file(&t.of)) {
                     reader.cover(r, rel, &mut m).map_err(fail)?;
                 }
-                read.insert(key.clone(), (f, m));
+                // By the strand alone where that is asked for, or it has no strips.
+                read.insert(key.clone(), match combed { Some(c) if t.cards == Some(false) || f.hairy.is_empty() => (c, None, m), c => (f, c, m) });
             }
-            let (figure, mats) = &read[&key];
+            let (figure, combed, mats) = &read[&key];
             let mut mats = mats.clone();
             dress(&mut mats, &ask.mats, &from, &mut used).map_err(fail)?;
             let mut own = vec![false; t.mats.len()];
@@ -429,7 +429,7 @@ impl Service {
             if let Some(i) = own.iter().position(|u| !u) {
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
             }
-            given.push(Given { figure: figure.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many });
+            given.push(Given { figure: figure.clone(), combed: combed.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many });
         }
         if let Some(i) = used.iter().position(|u| !u) {
             return Err(fail(no_mat(&ask.mats[i].0, given.iter().flat_map(|g| &g.mats).map(|m| m.name.as_str()))));

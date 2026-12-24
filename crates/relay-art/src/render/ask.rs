@@ -89,8 +89,8 @@ pub struct ThingAsk {
     pub time: f32,
     pub mats: Vec<(String, MatAsk)>,
     pub seen: bool,
-    /// Its hair as a game has it, strips with pictures on them, not strands.
-    pub cards: bool,
+    /// Its hair as a game has it, strips with pictures on them, or never so; unsaid, so where a picture is too far off to show a strand.
+    pub cards: Option<bool>,
     pub figure: Option<String>,
     /// Metres a second, and degrees a second about its own X, Y and Z: gone about through a film, and blurred
     /// by a shutter that is open.
@@ -101,7 +101,7 @@ pub struct ThingAsk {
 impl ThingAsk {
     /// It alone, as it is.
     pub fn plain(of: &str) -> ThingAsk {
-        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, cards: false, figure: None, speed: [0.; 3], spin: [0.; 3] }
+        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, cards: None, figure: None, speed: [0.; 3], spin: [0.; 3] }
     }
 }
 
@@ -481,7 +481,7 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
     let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: an asset, a figure or a file"))?;
     Ok(ThingAsk {
         at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0., 0., o.num("yaw", 0.)?]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
-        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, cards: o.flag("cards", false)?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
+        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, cards: o.get("cards").map(|_| o.flag("cards", false)).transpose()?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
     })
 }
 

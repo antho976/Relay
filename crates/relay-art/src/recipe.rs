@@ -576,6 +576,9 @@ pub struct FigureRecipe {
     /// Hair as strands (`groom()`): grown on what is made, so nothing of it is in the body.
     #[serde(skip)]
     pub grooms: Vec<crate::groom::GroomRecipe>,
+    /// What `tex.body()` says of its hair: the colour of its brows, and how much stubble it has.
+    #[serde(skip)]
+    pub hairs: Option<(Option<[f64; 3]>, f64)>,
     pub faces: Vec<FaceShape>,
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,

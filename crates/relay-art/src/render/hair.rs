@@ -59,6 +59,7 @@ struct Own {
 /// What a groom's strands are like.
 pub struct Kind {
     look: Look,
+    thin: f32,
     lobes: Lobes,
     /// How a hair spreads and keeps light, by how dark it is and how slanted it is met.
     table: Vec<Spread>,
@@ -83,6 +84,8 @@ pub struct Tress<'a> {
     pub seed: u32,
     /// The large lock each strand is of, for streaks.
     pub lock: &'a [u32],
+    /// How much it is by itself, 0 for a full head of hair and 1 for a brow.
+    pub thin: f32,
 }
 
 /// How dense hair is, a cell each: the shade a metre of it throws, and the way it goes there.
@@ -299,24 +302,26 @@ impl Lobes {
 
 /// How dark a hair is within for a mass of such hair to be seen in a colour (Chiang 2016). A head's hair is no mass:
 /// light comes through it and shines on it, and a colour picked from a picture has that in it. So dark hair is darker.
-fn darkness(c: V3, uneven: f32) -> V3 {
+/// `thin`: hair with few others behind it, a brow or a beard, has to be as dark by itself.
+fn darkness(c: V3, uneven: f32, thin: f32) -> V3 {
     let c = mul(c, 0.5 + 0.5 * lum(c));
-    let k = darkens(uneven);
+    let k = darkens(uneven, thin);
     c.map(|c| (c.clamp(0.002, 0.985).ln() / k).powi(2))
 }
 
-fn darkens(b: f32) -> f32 {
-    5.969 - 0.215 * b + 2.532 * b * b - 10.73 * b.powi(3) + 5.574 * b.powi(4) + 0.245 * b.powi(5)
+/// What that is reckoned by for hair like it: the card has it in its list.
+fn darkens(b: f32, thin: f32) -> f32 {
+    (5.969 - 0.215 * b + 2.532 * b * b - 10.73 * b.powi(3) + 5.574 * b.powi(4) + 0.245 * b.powi(5)) / mix(1., 2.8, thin).sqrt()
 }
 
 impl Kind {
-    fn new(look: &Look) -> Kind {
+    fn new(look: &Look, thin: f32) -> Kind {
         let shine = look.shine.max(0.05);
         let rough = (0.23 / shine.powf(0.6) * (1. - 0.45 * look.wet)).clamp(0.08, 0.7);
         let uneven = (0.32 * (1. - 0.45 * look.wet)).clamp(0.12, 0.6);
         let mut lobes = Lobes::new(rough, uneven);
         lobes.round = uneven;
-        Kind { table: lobes.table(), lobes, look: look.clone() }
+        Kind { table: lobes.table(), lobes, look: look.clone(), thin }
     }
 
     fn at(&self, dark: f32, sin: f32) -> Spread {
@@ -526,7 +531,7 @@ impl Comb {
             }).collect();
             parts.reserve(made.iter().map(Vec::len).sum());
             made.into_iter().for_each(|m| parts.extend(m));
-            kinds.push(Kind::new(l));
+            kinds.push(Kind::new(l, t.thin));
         }
         parts.retain(|p| p.a.iter().chain(&p.b).all(|x| x.is_finite()) && p.a != p.b);
         Some(Comb { parts, own, kinds, grid: Grid::of(tresses) })
@@ -549,7 +554,7 @@ impl Comb {
             let has = l.root.is_some() as u32 | (l.tip.is_some() as u32) << 1 | (l.streak.is_some() as u32) << 2 | (l.glow.is_some() as u32) << 3;
             let (root, tip, streak, glow) = (l.root.unwrap_or_default(), l.tip.unwrap_or_default(), l.streak.map_or([0.; 3], |s| s.0), l.glow.unwrap_or_default());
             let mut out = [0f32; 24];
-            for (at, c, x) in [(0, l.color, has as f32), (4, root, 1. - 0.55 * l.wet), (8, tip, k.lobes.s), (12, streak, darkens(k.lobes.round)), (16, glow.0, glow.1)] {
+            for (at, c, x) in [(0, l.color, has as f32), (4, root, 1. - 0.55 * l.wet), (8, tip, k.lobes.s), (12, streak, darkens(k.lobes.round, k.thin)), (16, glow.0, glow.1)] {
                 out[at..at + 3].copy_from_slice(&c);
                 out[at + 3] = x;
             }
@@ -652,7 +657,7 @@ impl Hair {
             if n <= 0. { return left }
             if n > 7. {
                 let kind = &self.kinds[0];
-                let dark = darkness(kind.look.color, kind.lobes.round);
+                let dark = darkness(kind.look.color, kind.lobes.round, kind.thin);
                 return dark.map(|k| (-n * (1. - kind.at(k, 0.2).on * 0.92)).exp());
             }
         }
@@ -666,7 +671,7 @@ impl Hair {
                     let own = &self.own[id as usize];
                     let kind = &self.kinds[own.groom as usize];
                     let c = kind.look.at(own.tint, (p.id[l] & ((1 << ALONG) - 1)) as f32 / 4095.).0;
-                    let dark = darkness(c, kind.lobes.round);
+                    let dark = darkness(c, kind.lobes.round, kind.thin);
                     (0..3).for_each(|k| left[k] *= kind.at(dark[k], 0.2).on * 0.92);
                 }
             }
@@ -689,7 +694,7 @@ impl Hair {
         let side = if len(side) < 0.5 { unit(cross(m.way, [0.31, 0.7, 0.64])) } else { side };
         let axes = [m.way, side, cross(m.way, side)];
         let v = [dot(o, axes[0]), dot(o, axes[1]), dot(o, axes[2])];
-        Strand { kind, dark: darkness(color, kind.lobes.round), color, glow, axes, v, h: m.h, open: self.grid.openness(at) }
+        Strand { kind, dark: darkness(color, kind.lobes.round, kind.thin), color, glow, axes, v, h: m.h, open: self.grid.openness(at) }
     }
 }
 
@@ -891,7 +896,7 @@ mod tests {
     /// How bright the middle of the curtain is, seen from the front, by a lamp round it or under an even sky.
     fn seen(s: &Strands, l: &Look, lamp: Option<f32>, exact: bool, rays: u32) -> V3 {
         let lock = vec![0; s.wide.len()];
-        let hair = Hair::new(&[Tress { strands: s, look: l, tones: &[], seed: 1, lock: &lock }], exact);
+        let hair = Hair::new(&[Tress { strands: s, look: l, tones: &[], seed: 1, lock: &lock, thin: 0. }], exact);
         let list = lamp.map(|a| { let a = a.to_radians(); Light::area([2. * a.sin(), -2. * a.cos(), 0.7], [0.; 3], [0.5; 2], true, [60.; 3]) }).into_iter().collect();
         let mut scene = Scene::new(&[], list, std::sync::Arc::new(World::even(if lamp.is_some() { [0.; 3] } else { [1.; 3] })), None);
         scene.hair = hair.map(Box::new);
@@ -944,7 +949,7 @@ mod tests {
     fn a_ray_meets_the_strand_that_is_nearest() {
         let s = curtain(2., 0.02);
         let lock = vec![0; s.wide.len()];
-        let hair = Hair::new(&[Tress { strands: &s, look: &look([0.5; 3]), tones: &[], seed: 1, lock: &lock }], true).unwrap();
+        let hair = Hair::new(&[Tress { strands: &s, look: &look([0.5; 3]), tones: &[], seed: 1, lock: &lock, thin: 0. }], true).unwrap();
         for i in 0..400 {
             let (o, to) = ([(luck(8, i, 0) - 0.5) * 0.05, -0.3, (luck(8, i, 1) - 0.5) * 0.05], [(luck(8, i, 2) - 0.5) * 0.05, 0., (luck(8, i, 3) - 0.5) * 0.05]);
             let d = unit(sub(to, o));

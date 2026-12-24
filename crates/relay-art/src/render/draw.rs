@@ -28,8 +28,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Something to draw, read and made of what it is made of.
+#[derive(Clone)]
 pub struct Given {
     pub figure: Arc<Figure>,
+    /// The same with its hair by the strand, for a picture near enough to show one: `figure` has the strips of a game.
+    pub combed: Option<Arc<Figure>>,
     pub mats: Vec<Material>,
     pub ask: ThingAsk,
     /// Where a recipe puts it, before the ask's own place.
@@ -121,8 +124,17 @@ impl Given {
         if self.figure.grooms.is_empty() {
             return Vec::new();
         }
-        let moves = clip.map(|c| self.figure.moves(&self.pose(Some(c), cell).0));
-        self.figure.grooms.iter().map(|g| (&**g, g.posed(moves.as_deref(), g.points()))).collect()
+        let (moves, amounts) = clip.map(|c| self.pose(Some(c), cell)).map_or((None, Vec::new()), |(p, a)| (Some(self.figure.moves(&p)), a));
+        self.figure.grooms.iter().map(|g| (&**g, g.posed_with(moves.as_deref(), &amounts, g.points()))).collect()
+    }
+
+    /// Whether a picture is so near that it shows its hair by the strand: a pixel of it is no wider than a small lock.
+    fn shows_hair(&self, clip: Option<&crate::rig::Clip>, cell: &Cell, eye: &Eye, across: u32) -> bool {
+        let Some(f) = &self.combed else { return false };
+        let xf = self.place(cell);
+        let size = xf.determinant().abs().cbrt() as f32;
+        let own = Given { figure: f.clone(), combed: None, ..self.clone() };
+        own.guides(clip, cell).iter().any(|(g, posed)| posed.points().iter().step_by(23).any(|p| eye.pixel(xf.point(*p), across) < HAIR_SHOWS * size * g.cm / 0.01))
     }
 
     /// Whether it goes about by itself, as a whole.
@@ -165,9 +177,12 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock }).collect();
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
     Comb::new(&tresses)
 }
+
+/// Metres of a pixel from which on the strips of a game show all there is to see of hair.
+const HAIR_SHOWS: f32 = 0.0012;
 
 /// How much of a pixel a strand is to be half as thick as, at least.
 const FINEST: f32 = 0.2;
@@ -669,6 +684,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
+    // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
+    let near: Vec<bool> = given.iter().zip(&clips).map(|(g, clip)| g.combed.is_some() && (ask.exact || cells.iter().any(|c| g.shows_hair(*clip, c, &goes.as_ref().map_or_else(|| eye.clone(), |g| eye.gone(g, c.time)), ask.size[0])))).collect();
+    let combed: Vec<Given> = if near.contains(&true) { given.iter().zip(&near).map(|(g, near)| match &g.combed { Some(f) if *near => Given { figure: f.clone(), combed: None, ..g.clone() }, _ => g.clone() }).collect() } else { Vec::new() };
+    let (given, clips) = if combed.is_empty() { (given, clips) } else { (&combed[..], combed.iter().map(|g| g.clip(ask)).collect::<Result<Vec<_>, _>>()?) };
     // With things in the air the lens is open enough for near ones to be soft, unless it is told how open.
     let eye = match fx.iter().filter(|a| a.kind.flies()).map(|a| crate::fx::flying::lens(a, &eye, whole[0])).reduce(f32::max) {
         Some(lens) if ask.camera.fstop.is_none() && !eye.flat => Eye { lens, ..eye },

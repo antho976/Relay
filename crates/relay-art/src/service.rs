@@ -134,7 +134,7 @@ fn told(m: &crate::tex::Maps) -> Value {
 
 /// What is said of a painted figure's pictures, beside what is said of the figure.
 fn painted(v: &mut Value, m: &Made, rules: &crate::check::Rules) {
-    if let Some(x) = &m.figure.maps {
+    if let Some(x) = &m.figure.painted() {
         v["texture"] = told(x);
         let found = crate::tex::check::check(x, rules, false);
         if !found.is_empty() {
@@ -477,6 +477,9 @@ impl Service {
         }
         if !m.figure.swung.is_empty() {
             v["swing"] = json!(m.figure.swung);
+        }
+        if let Some(h) = m.figure.hair_said() {
+            v["hair"] = h;
         }
         if !m.figure.notes.is_empty() {
             v["notes"] = json!(m.figure.notes);

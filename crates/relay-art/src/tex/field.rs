@@ -123,6 +123,8 @@ pub enum Field {
     Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// Stubble on such a face, each hair for itself: how much of a pixel is hair.
+    Hairs { of: Box<crate::rig::human::head::Face>, much: f64, long: f64, seed: u32 },
     /// And of one made from the cage, by where a place is on the usual head.
     Visage(Box<super::visage::Visage>),
     /// What a figure's skin has at a place (`hide::Marks`), once it is made; nothing before.
@@ -607,6 +609,7 @@ impl Field {
             }
             Field::Visage(v) => v.run(b, s, out),
             Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
+            Field::Hairs { of, much, long, seed } => (0..n).for_each(|i| out[i] = super::skin::stubble(of, *much as f32, *long as f32, *seed, b.p[i], b.n[i], b.px)),
             Field::Hide { of, is } => {
                 use crate::hide::marks::{Is, SAYS};
                 let Some(m) = of else { out.fill(0.); return };

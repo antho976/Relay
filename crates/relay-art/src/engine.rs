@@ -96,6 +96,7 @@ pub struct Engine {
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
     grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
     cards: Mutex<Vec<(Key, Arc<Vec<crate::groom::cards::Cards>>)>>,
+    swayed: Mutex<Vec<(Key, Arc<crate::groom::sway::Swayed>)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -152,7 +153,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()), cards: Mutex::new(Vec::new()), swayed: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -483,7 +484,8 @@ impl Engine {
         });
         mended.onto(&mut figure, &mut lods);
         // Hair last of all: it grows on what is there, and nothing there asks after it.
-        for g in &r.grooms {
+        let mut hair: Vec<Key> = Vec::new();
+        for g in &crate::groom::all_of(r) {
             // On a beast it is of the colour its paint has where it grows, unless the call says another.
             let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
                 let name = if g.kind == "mane" { "Hair" } else { "Skin" };
@@ -513,12 +515,26 @@ impl Engine {
                 }
             };
             keys.push(key);
+            hair.push(key);
             figure.grooms.push(grown);
+        }
+        if !figure.clips.is_empty() && figure.grooms.iter().any(|g| g.swings()) {
+            // What hangs of it goes by bones of its own in every clip.
+            let key = hash(&serde_json::json!("hair swings"), &[], &[&[body_key], &keys[..]].concat());
+            let kept = self.swayed.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, s)| s.clone());
+            cached &= kept.is_some();
+            let swayed = kept.unwrap_or_else(|| {
+                let s = Arc::new(crate::groom::sway::swayed(&figure, &self.swings));
+                keep(&self.swayed, key, s.clone(), BODIES_KEPT);
+                s
+            });
+            std::iter::once(&mut figure).chain(&mut lods).for_each(|f| swayed.onto(f));
+            hair.insert(0, key);
         }
         if !figure.grooms.is_empty() {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
-            let key = hash(&serde_json::json!(["cards", shares]), &[], &keys[keys.len() - figure.grooms.len()..]);
+            let key = hash(&serde_json::json!(["cards", shares]), &[], &hair);
             let kept = self.cards.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone());
             cached &= kept.is_some();
             let cards = kept.unwrap_or_else(|| {
