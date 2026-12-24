@@ -49,8 +49,10 @@ fn fat_hangs_in_folds_and_holds_together() {
     let step = out.windows(4).map(|w| w[3] - w[0]).fold(0., f32::max);
     assert!(step > 0.08, "no shelf under the belly: {out:?}");
     // Left and right are one another's mirror, and nothing stretches to strings as it walks or bends.
-    let n = f.mesh.positions.iter().filter(|p| p[0] > 1e-4).count();
-    assert_eq!(n, f.mesh.positions.iter().filter(|p| p[0] < -1e-4).count());
+    // Its brows and lashes are strips of hair, which grow as they like.
+    let own = f.in_strands();
+    let n = own.mesh.positions.iter().filter(|p| p[0] > 1e-4).count();
+    assert_eq!(n, own.mesh.positions.iter().filter(|p| p[0] < -1e-4).count());
     for (clip, at, most) in [(0, 8, 2.6), (1, 29, 4.)] {
         let s = stretch(&f, clip, at);
         assert!(s < most, "clip {clip}: {s}");

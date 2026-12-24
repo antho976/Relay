@@ -125,7 +125,9 @@ fn a_face_is_painted_where_its_parts_are() {
     let cheek = mean(&|q| (q[0].abs() - 4.5).abs() < 1.2 && (q[2] + 4.5).abs() < 1.2 && q[1] < -5.);
     let brow = mean(&|q| (q[0].abs() - 3.).abs() < 0.9 && (q[2] - 1.95).abs() < 0.16 && q[1] < -7.);
     assert!(lip[0] - lip[1] > cheek[0] - cheek[1] + 0.1, "lips {lip:?}, cheek {cheek:?}");
-    assert!(brow[0] < cheek[0] * 0.75, "brow {brow:?}, cheek {cheek:?}");
+    // The skin is shaded under a brow, and its hairs are strands of their own, rooted there.
+    assert!(brow[0] < cheek[0] * 0.97, "brow {brow:?}, cheek {cheek:?}");
+    assert!(f.grooms.iter().any(|g| g.kind == "brows" && g.roots.len() > 100), "it has brows");
 }
 
 /// The same recipe is the same head, to the last bit.
