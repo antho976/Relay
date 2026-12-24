@@ -46,14 +46,20 @@ impl Skin {
             let mut out = vec![0f32; n[0] * n[1] * B];
             for by in 0..n[1] / B {
                 for bx in 0..n[0] / B {
-                    let half = (B as f32 - 1.) / 2. * r.cell;
-                    let d = f.at(add(place([bx * B, by * B, bz * B]), sub(to([half; 3]), r.at)));
-                    // No skin can be in a block whose middle is this far from it.
-                    let far = d.abs() > r.cell * B as f32 * 1.7;
-                    for z in 0..B {
-                        for y in 0..B {
-                            for x in 0..B {
-                                out[(z * n[1] + by * B + y) * n[0] + bx * B + x] = if far { d } else { f.at(place([bx * B + x, by * B + y, bz * B + z])) };
+                    let mut some = vec![([0usize; 3], B)];
+                    while let Some((c, b)) = some.pop() {
+                        let half = (b as f32 - 1.) / 2. * r.cell;
+                        let d = f.at(add(place([bx * B + c[0], by * B + c[1], bz * B + c[2]]), sub(to([half; 3]), r.at)));
+                        // No skin can be in a block whose middle is this far from it; one nearer is looked at by its halves.
+                        if b > 1 && d.abs() <= r.cell * b as f32 * 1.7 {
+                            let h = b / 2;
+                            some.extend((0..8).map(|k| ([c[0] + (k & 1) * h, c[1] + (k >> 1 & 1) * h, c[2] + (k >> 2) * h], h)));
+                            continue;
+                        }
+                        for z in c[2]..c[2] + b {
+                            for y in c[1]..c[1] + b {
+                                let row = (z * n[1] + by * B + y) * n[0] + bx * B;
+                                out[row + c[0]..row + c[0] + b].fill(d);
                             }
                         }
                     }
@@ -274,7 +280,7 @@ impl Skin {
 
     /// Triangles made even: long edges split, short ones closed up, turned so that six meet at a
     /// point, and slid along the skin. Points at x = 0 stay there, and those that lie at the very places of `held` where they are.
-    pub fn even(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), rounds: usize, held: &std::collections::HashSet<[u32; 3]>) {
+    pub fn even(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), rounds: usize, held: &std::collections::HashSet<[u32; 3]>, quick: bool) {
         for i in 0..rounds {
             let want: Vec<f32> = self.at.par_iter().map(|p| size(*p)).collect();
             let is_held = |s: &Skin| -> Vec<bool> { s.at.iter().map(|p| !held.is_empty() && held.contains(&p.map(f32::to_bits))).collect() };
@@ -285,7 +291,7 @@ impl Skin {
                 if !self.close(&want, &mut stay) { break }
             }
             self.turn(i + 2 >= rounds);
-            self.relax(f, size, &stay);
+            self.relax(f, size, &stay, quick.then_some((&want[..], i + 2 < rounds)));
             if i < 3 {
                 self.compact();
             }
@@ -482,8 +488,13 @@ impl Skin {
     }
 
     /// Each point slid toward the middle of its triangles, along the skin.
-    fn relax(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), stay: &[bool]) {
+    /// `quick`: by the sizes its points already have, and set on the skin roughly where there is another round.
+    fn relax(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), stay: &[bool], quick: Option<(&[f32], bool)>) {
         let (from, of) = self.fans();
+        let mids: Vec<(V3, f32)> = self.tris.par_iter().map(|t| {
+            let c = mul(t.iter().fold([0.; 3], |s, w| add(s, self.at[*w as usize])), 1. / 3.);
+            (c, match quick { Some((want, _)) => t.iter().map(|v| want[*v as usize]).sum::<f32>() / 3., None => size(c) })
+        }).collect();
         self.at = self.at.par_iter().enumerate().map(|(v, p)| {
             let fan = &of[from[v] as usize..from[v + 1] as usize];
             if fan.is_empty() || stay[v] {
@@ -491,8 +502,8 @@ impl Skin {
             }
             let mid = self.mid_line(v as u32);
             let (mut sum, mut all, mut up) = ([0f32; 3], 0f32, [0f32; 3]);
-            for t in fan {
-                let t = self.tris[*t as usize];
+            for i in fan {
+                let t = self.tris[*i as usize];
                 let n = self.normal(t);
                 up = add(up, n);
                 if mid {
@@ -502,9 +513,8 @@ impl Skin {
                         all += 1.;
                     }
                 } else {
-                    let c = mul(t.iter().fold([0.; 3], |s, w| add(s, self.at[*w as usize])), 1. / 3.);
                     // The larger a triangle is for its place, the more it draws.
-                    let h = size(c);
+                    let (c, h) = mids[*i as usize];
                     let w = len(n) / (h * h) + 1e-6;
                     sum = add(sum, mul(c, w));
                     all += w;
@@ -516,8 +526,8 @@ impl Skin {
             let up = unit(up);
             let d = mul(sub(mul(sum, 1. / all), *p), if mid { 0.4 } else { 0.7 });
             let d = sub(d, mul(up, dot(d, up)));
-            let h = size(*p);
-            let mut q = f.onto(add(*p, d), h * 0.08, h * 0.5);
+            let h = match quick { Some((want, _)) => want[v], None => size(*p) };
+            let mut q = f.steps(add(*p, d), h * 0.08, h * 0.5, if quick.is_some_and(|x| x.1) { 1 } else { 3 });
             if mid { q[0] = 0. }
             q
         }).collect();
@@ -684,7 +694,7 @@ mod tests {
         high.keep(&|p| p[2] - 0.028, 0.002);
         low.sew(&high, &|p| p[2] - 0.024, 0.008).unwrap();
         let size = |p: V3| if p[2] > 0.05 { 0.008 } else { 0.016 };
-        low.even(&f, &size, 6, &Default::default());
+        low.even(&f, &size, 6, &Default::default(), false);
         low.mirror();
         let m = relay_mesh::Mesh::from_triangles(low.at.clone(), &low.tris);
         let r = m.report();
