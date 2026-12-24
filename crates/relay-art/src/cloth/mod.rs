@@ -16,6 +16,7 @@ pub mod wear;
 pub mod slack;
 pub mod tuck;
 pub mod untangle;
+mod vee;
 
 use crate::cache::Key;
 use crate::rig::Figure;
@@ -530,6 +531,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     let (inside, deep) = b.tris.par_iter().with_min_len(256).map(|t| LOOKED.iter().map(|g| spot(&x, t, g)).chain(t.iter().map(|v| x[*v as usize])).map(|q| (-skin(q), q)).fold((0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a })).reduce(|| (0., [0.; 3]), |a, b| if b.0 > a.0 { b } else { a });
     let crossings = crossings(&x, &b.tris, f.step);
     p.at = x;
+    if matches!(&f.cut, Cut::Wear(w) if w.vee) { vee::vee(&mut p) }
     let r = |x: f64, k: f64| (x * k).round() / k;
     let mut said = Said { points: p.at.len(), seconds: r(fell.seconds, 100.), ms: r(t.elapsed().as_secs_f64() * 1e3, 1.), settled: fell.speed[1] < 0.03, speed_mm: r(fell.speed[1] * 1e3, 10.), stretch: r(stretch, 10.), inside_mm: r(inside * 1e3, 10.), crossings, findings: Vec::new() };
     let mut say = |bad: bool, message: String, fix: String| said.findings.push(Finding { message, fix, bad });
@@ -845,6 +847,7 @@ fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
             border = b;
         }
         m.layers.retain(|l| l.name == "uv");
+        if matches!(c.fall.cut, Cut::Wear(_)) { for _ in 0..2 { (m, border) = rims(&m, border, 0.006) } }
     }
     if let Some([edge, under]) = c.fine {
         // On the sheet, so that both of its sides are cut alike.
@@ -901,6 +904,55 @@ fn rounded(m: &Mesh) -> Mesh {
     let mut o = Mesh::from_triangles(to, &tris);
     o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(flat)));
     o
+}
+
+/// A thinned sheet with the long sides of its border cut in two and brought onto the round line that goes through its points: a
+/// cuff is looked at from near, and its corners show there before any others.
+fn rims(m: &Mesh, border: Vec<f32>, long: f32) -> (Mesh, Vec<f32>) {
+    use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit};
+    let e = relay_mesh::Edges::new(m);
+    let at = &m.positions;
+    let open: Vec<usize> = (0..e.len()).filter(|i| e.kind(m, *i) == relay_mesh::EdgeKind::Open).collect();
+    let mut round: Vec<([u32; 2], usize)> = vec![([0; 2], 0); m.vertices()];
+    for i in &open { let [a, b] = e.verts[*i]; for (a, b) in [(a, b), (b, a)] { let r = &mut round[a as usize]; if r.1 < 2 { r.0[r.1] = b } r.1 += 1 } }
+    let mut to = at.to_vec();
+    let mut border = border;
+    let mut mid = vec![u32::MAX; e.len()];
+    for i in open {
+        let [a, b] = e.verts[i];
+        let (p, q) = (at[a as usize], at[b as usize]);
+        if len(sub(p, q)) < long { continue }
+        // The next one along on either side, but past a corner.
+        let next = |v: u32, from: u32| { let r = round[v as usize]; (r.1 == 2).then(|| at[r.0[usize::from(r.0[0] == from)] as usize]).filter(|n| dot(unit(sub(at[v as usize], at[from as usize])), unit(sub(*n, at[v as usize]))) > 0.6) };
+        let one = match (next(a, b), next(b, a)) {
+            (Some(s), Some(t)) => sub(mul(add(p, q), 9. / 16.), mul(add(s, t), 1. / 16.)),
+            (Some(s), None) => sub(add(mul(p, 0.75), mul(q, 0.375)), mul(s, 0.125)),
+            (None, Some(t)) => sub(add(mul(q, 0.75), mul(p, 0.375)), mul(t, 0.125)),
+            _ => lerp(p, q, 0.5),
+        };
+        mid[i] = to.len() as u32;
+        to.push(one);
+        if !border.is_empty() { border.push(border[a as usize].min(border[b as usize])) }
+    }
+    let uv = m.v2s("uv").unwrap_or_default();
+    let (mut tris, mut flat) = (Vec::with_capacity(m.faces()), Vec::with_capacity(m.corners()));
+    for f in 0..m.faces() {
+        // Its corners and the new points on its sides, in order round it: cut into a fan from a new one.
+        let v = m.face_verts(f);
+        let mut ring: Vec<(u32, [f32; 2], bool)> = Vec::with_capacity(6);
+        for k in 0..3 {
+            let (u, w) = (uv[f * 3 + k], uv[f * 3 + (k + 1) % 3]);
+            ring.push((v[k], u, false));
+            let n = mid[e.corner_edge[f * 3 + k] as usize];
+            if n != u32::MAX { ring.push((n, [(u[0] + w[0]) / 2., (u[1] + w[1]) / 2.], true)) }
+        }
+        let k = ring.iter().position(|x| x.2).unwrap_or(0);
+        ring.rotate_left(k);
+        for i in 1..ring.len() - 1 { let t = [ring[0], ring[i], ring[i + 1]]; tris.push(t.map(|x| x.0)); flat.extend(t.map(|x| x.1)) }
+    }
+    let mut o = Mesh::from_triangles(to, &tris);
+    o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(flat)));
+    (o, border)
 }
 
 /// How far in from the border each point is, along the cloth, up to a little past `hem`; 1 at

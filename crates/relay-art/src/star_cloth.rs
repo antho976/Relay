@@ -406,6 +406,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             long: fault("cloth.wear() `long`", b.f64("long", long)?, 0.7, 2.)?,
             skirt: some("skirt", k.skirt.filter(|_| known.is_some()))?,
             open,
+            vee: trim.lapels > 0.,
             cuts,
             hold,
             hood: hood == "up",
