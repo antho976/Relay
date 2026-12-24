@@ -107,6 +107,6 @@ fn forged(s: &Shape) -> Option<&Forged> {
 /// What a part of one is like when its recipe says nothing of its stuff.
 pub fn like(s: &Shape) -> Option<&'static str> {
     let f = forged(s)?;
-    if let Thing::Gun(_) = f.what { return Some(gun::like(gun::MATS.get(f.part as usize)?)) }
+    if let Thing::Gun(g) = &f.what { return Some(gun::like(g, gun::MATS.get(f.part as usize)?)) }
     Some(match f.what.mats().iter().find(|m| m.0 == f.part)?.1 { "Blade" | "Steel" => "steel", "Iron" => "iron", "Brass" | "Wire" => "brass", "Thread" => "linen", "Case" | "Knob" => "bakelite", "Face" | "White" => "enamel", "Ink" | "Needle" => "ink", "Glass" => "glass", "Wood" => "wood", "Feather" => "feather", _ => "leather" })
 }

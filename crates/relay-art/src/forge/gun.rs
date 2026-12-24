@@ -24,10 +24,7 @@ pub use super::gun_fit::takes as fits;
 
 pub const DETAILS: &[&str] = &["low", "game", "high"];
 /// All it can be made of.
-pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivory", "Brass", "Glass", "Mark", "Dot", "Glow", "Dark", "Shell", "Strap"];
-
-/// Where the hand closes on it, which is painted with something to hold by.
-pub const HELD: &str = "held";
+pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivory", "Brass", "Glass", "Mark", "Dot", "Glow", "Dark", "Shell", "Strap", "Grip", "Barrel", "Gear"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Gun {
@@ -83,6 +80,8 @@ impl Gun {
         };
         super::gun_fit::points(&m, &mut b);
         super::gun_fit::fit(self, &m, &mut b);
+        // Where the hand closes on it is of its own, painted with something to hold by.
+        for p in b.pieces.iter_mut().filter(|p| p.used >= 0.8 && p.mat == self.hand()) { p.mat = "Grip" }
         let from = m.hold;
         b.joints[0].at = from;
         (b, from)
@@ -98,10 +97,9 @@ pub fn make(g: &Gun, mat: &str) -> Result<Mesh, String> {
     let made = mine.par_iter().map(|p| {
         let mut m = shape_mesh(&p.shape, &Default::default()).map_err(|e| format!("a {} part of a {}: {e}", p.mat, g.kind))?.weld(1e-7).triangulate();
         m.transform(&to);
-        let n = m.vertices();
-        let held = p.used >= 0.8 && p.mat == g.hand();
         // On every piece, since joined ones keep only what all have.
-        for (name, v) in [(super::loft::USED.to_string(), p.used), (format!("mark:{HELD}"), f32::from(u8::from(held)))] { m.set_layer(&name, Domain::Point, Data::F32(Arc::new(vec![v; n]))) }
+        let n = m.vertices();
+        m.set_layer(super::loft::USED, Domain::Point, Data::F32(Arc::new(vec![p.used; n])));
         m.layers.retain(|l| l.name != "inner");
         Ok(m)
     }).collect::<Result<Vec<Mesh>, String>>()?;
@@ -112,6 +110,6 @@ pub fn make(g: &Gun, mat: &str) -> Result<Mesh, String> {
 
 
 /// What each of its stuffs is like with no picture of its own.
-pub fn like(mat: &str) -> &'static str {
-    match mat { "Steel" | "Bright" => "steel", "Wood" => "wood", "Rubber" | "Dark" => "ink", "Ivory" | "Mark" => "enamel", "Brass" => "brass", "Glass" => "glass", "Dot" => "ember", "Glow" => "neon", "Strap" => "linen", "Shell" => "leather", _ => "bakelite" }
+pub fn like(g: &Gun, mat: &str) -> &'static str {
+    match if mat == "Grip" { g.hand() } else { mat } { "Steel" | "Bright" | "Barrel" => "steel", "Wood" => "wood", "Rubber" | "Dark" | "Gear" => "ink", "Ivory" | "Mark" => "enamel", "Brass" => "brass", "Glass" => "glass", "Dot" => "ember", "Glow" => "neon", "Strap" => "linen", "Shell" => "leather", _ => "bakelite" }
 }

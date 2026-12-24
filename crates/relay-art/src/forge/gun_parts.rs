@@ -40,7 +40,7 @@ impl Bench {
             }
             _ => body,
         };
-        self.add(bone, "Steel", body);
+        self.add(bone, "Barrel", body);
         // What is at the bottom of it is dark.
         let dark = self.turned(&[[0., to - deep - 0.4], [bore * 0.99, to - deep - 0.4], [bore * 0.99, to - deep + 0.3], [0., to - deep + 0.3]], at, To::Ahead);
         self.add(bone, "Dark", dark);
@@ -50,7 +50,7 @@ impl Bench {
             for i in 0..n {
                 let x = from + (to - from) * 0.12 + i as f64 * step;
                 let s = self.turned(&[[r * 0.9, x], [r * 1.42, x + 0.5], [r * 1.42, x + 2.2], [r * 0.9, x + 2.7], [r * 0.9, x]], at, To::Ahead);
-                self.add(bone, "Steel", s);
+                self.add(bone, "Barrel", s);
             }
         }
     }
