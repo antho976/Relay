@@ -400,8 +400,8 @@ impl Service {
             let (f, r) = (&o.built.finished, &o.built.report);
             let size = (0..3).map(|k| r.bbox_max[k] - r.bbox_min[k]).fold(0f32, f32::max);
             o.at.is_none() && f.maps.is_none() && f.worn.is_empty() && !crate::sculpt::net::marked(&f.mesh) && (0.05..4.).contains(&size) && cfg.rules_for(&o.name).close != Some(false)
-                // Nobody sculpts grass, or water.
-                && !recipe.assets.iter().any(|a| a.name == o.name && a.parts.iter().all(|p| crate::world::grown(&p.shape).is_some()))
+                // Nobody sculpts grass, or water, or what came by itself.
+                && !o.name.starts_with(crate::place::near::NAME) && !recipe.assets.iter().any(|a| a.name == o.name && a.parts.iter().all(|p| crate::world::grown(&p.shape).is_some()))
         }).map(|o| o.name.as_str()).collect();
         if !bare.is_empty() {
             let more = if bare.len() > 3 { format!(" and {} more", bare.len() - 3) } else { String::new() };

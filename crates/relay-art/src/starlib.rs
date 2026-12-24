@@ -759,7 +759,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             parts.iter_mut().for_each(|p| crate::sculpt::shared(&mut p.shape, fine));
         }
         if d.tris.is_some() && fine == 0 {
-            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: "use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))".into() });
+            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: "say it to world.terrain(tris=) or world.tree(tris=) itself, use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))".into() });
         }
         r.assets[h.index].done = Some(d);
         Ok(this)

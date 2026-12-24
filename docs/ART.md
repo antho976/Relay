@@ -1117,7 +1117,9 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **What comes by itself** (`place/near.rs`). A short recipe is a bare one, so a place is given what a careful hand would add, in the words a
   recipe has: they are run as a recipe of their own and its assets (`SM_Near...`) and lines join the place's. Turf before an eye has a sward,
   stones and fallen leaves; a ruin has blocks, crumbs and moss at its foot; two rows of houses have a street between them, which ends at houses.
-  Bark, stone and carving nobody painted get a ready cover (`world::bare`). `wild=0` leaves the first three out.
+  Bark, stone, carving, mortar and plaster nobody painted get a ready cover (`world::bare`). `wild=0` leaves the first three out.
+  The checks say nothing of how the tool made these or a house of one line: no recipe could mend it.
+- **Whole places to copy from**: `crates/relay-art/recipes/` `valley`, `dusk`, `dawn`, `street`, `brook`, `wood` (`.star`).
 - **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
   even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
   deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
