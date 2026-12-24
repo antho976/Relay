@@ -333,9 +333,9 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mut going = Going::new(job.moments.len());
     let mut tiles = 0u64;
     // What is there many times comes after all that is there once, as in [`crate::render::scene`]: its own triangles are where
-    // they are in the thing itself, and nothing of it is a light or goes about.
+    // they are in the thing itself, and a few lamps on it are left to luck, and nothing of it goes about.
     let mid = job.moments[job.moments.len() / 2];
-    let mut twins = 0u32;
+    let (mut twins, mut lamps) = (0u32, 0);
     for (i, t) in [true, false].iter().flat_map(|once| mid.iter().enumerate().filter(move |t| t.1.many.is_empty() == *once)) {
         let once = t.many.is_empty();
         let xf = if once { t.xf } else { Xf::IDENTITY };
@@ -380,6 +380,14 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 notes.push(format!("{} has a picture and its mesh no UVs: one point of it colours all", o.name));
             }
             let glow = o.mean_emit();
+            if !once && glow.iter().any(|g| *g > 0.) {
+                // The processor aims for each lamp of each of them ([`crate::render::lamps`]); here they would be met by luck, and leave specks.
+                let lit = (0..faces).filter(|f| of(*f) == k).map(corners).map(|c| Lit { tri: 0, corners: c, area: size(&c) / 2. }).filter(|l| l.area > 0.).collect();
+                lamps += crate::render::lamps::apart(lit, 256).len() * t.many.len();
+                if lamps > 8 {
+                    return Err(format!("it has {lamps} lamps and more on things that are there many times"));
+                }
+            }
             if once && glow.iter().any(|g| *g > 0.) {
                 let (lit, at): (Vec<Lit>, Vec<[u32; 2]>) = (0..faces).filter(|f| of(*f) == k).map(|f| (f, corners(f))).filter(|(_, c)| size(c) > 0.).enumerate().map(|(i, (f, c))| (Lit { tri: i as u32, corners: c, area: size(&c) / 2. }, [insts.len() as u32, f as u32])).unzip();
                 if !lit.is_empty() {
@@ -482,7 +490,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
         s.flags |= on::ASKS;
     }
 
-    // The brightest are aimed for one by one; past the room there is, a path finds the rest itself.
+    // What glows is aimed for by its material, the brightest first; past the room there is, a path finds the rest itself.
     let mut groups: Vec<(usize, Group, Vec<[u32; 2]>)> = glows.into_iter().map(|(k, g, l, at, far)| {
         let mut g = Group::new(g, l);
         if !far.is_empty() {

@@ -322,7 +322,7 @@ impl Plan<'_> {
         let side = move |k: usize, much: f32| stand[0] + (spots[k][0] - stand[0]) * much;
         // Over one knee, with the other leg off the floor: the more that leg weighs on its own side, the further the rest goes over.
         let wide = (s.pull / PULL).clamp(1., 1.3);
-        let (over_d, over_f) = (side(d, 1.25 * wide), side(f, 0.62));
+        let (over_d, over_f) = (side(d, 1.4 * wide), side(f, 0.62));
         match (self.at, to) {
             (At::Stand, At::Knee) => {
                 // The weight goes over the foot that stays, then the other steps back.

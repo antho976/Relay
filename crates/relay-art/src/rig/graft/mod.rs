@@ -226,7 +226,7 @@ fn crusted(f: &Figure, s: &mut Soup, g: &Graft, c: &crust::Crust, l: Lay) -> Res
             if x < 0. && (!g.both || look[0].abs() < 1e-4 && look[3].abs() < 1e-3) { continue }
             let (from, way) = ([look[0] * x, look[1], look[2]], [look[3] * x, look[4], look[5]]);
             let foot = ground.out(from, way, 0.8 * l.size).or_else(|| ground.near(from, 0.3 * l.size)).ok_or_else(|| format!("crust() at {:?}: there is no skin there", g.at))?;
-            of.push(Where::Round { at: foot.at, up: foot.up, r: c.reach as f32 });
+            of.push(Where::Round { at: foot.at, up: foot.up, r: c.reach as f32, rim: 0. });
         }
     }
     let mut site = Site { s, frame: Frame::new([0.; 3], [0., -1., 0.], 0.), seed: g.seed, fine: l.fine, mats: l.mats, part: l.part, size: l.size };

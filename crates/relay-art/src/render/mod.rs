@@ -18,6 +18,8 @@ pub mod flame;
 pub mod gpu;
 pub mod hair;
 mod keep;
+mod lamps;
+mod meter;
 pub mod light;
 mod local;
 pub mod material;

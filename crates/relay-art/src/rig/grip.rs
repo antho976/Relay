@@ -59,6 +59,8 @@ impl Thing {
         let d = self.wall.look(p.map(f64::from), most)?.0 as f32;
         // Off the edge of a sliver the side is a matter of rounding: what is said to be deep is asked again.
         if d < -0.0015 && !self.holds(p) { return Some(-d) }
+        // And so is what is said to be clear of it, where it could be in it: a fingertip went into a handle by such an edge.
+        if d > 0.0015 && self.wall.closed && (0..3).all(|k| p[k] > self.lo[k] && p[k] < self.hi[k]) && self.holds(p) { return Some(-d) }
         Some(d)
     }
 

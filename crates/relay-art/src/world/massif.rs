@@ -85,7 +85,7 @@ fn habit(kind: &str) -> Habit {
         "splinters" => Habit { square: 2.6, wander: 0.08, swell: 0.40, rib: 0.26, out: 0.26, crack: 0.09, broken: 0.62, slant: 2.4, block: 0.15, tall: 9., block_out: 0.06, chip: 0.03, beds: 0.02, many: 8., flutes: 0., dome: 0.12, even: true },
         "plateau" => Habit { square: 3., wander: 0.02, swell: 0.5, rib: 0.24, out: 0.16, crack: 0.08, broken: 0.05, slant: 0.05, block: 0.10, tall: 2.4, block_out: 0.05, chip: 0.02, beds: 0.07, many: 6., flutes: 0.01, dome: 0.02, ..tower },
         // What a castle stands on: buttresses with gullies between them, in steps with ledges trees can stand on.
-        "mount" => Habit { square: 2.1, wander: 0.10, swell: 0.34, rib: 0.30, out: 0.17, crack: 0.12, broken: 0.10, slant: 0.5, block: 0.13, tall: 3., block_out: 0.065, chip: 0.032, beds: 0.05, many: 17., flutes: 0.03, dome: 0.05, ..tower },
+        "mount" => Habit { square: 2.1, wander: 0.10, swell: 0.34, rib: 0.30, out: 0.17, crack: 0.12, broken: 0.10, slant: 0.5, block: 0.15, tall: 2.6, block_out: 0.10, chip: 0.055, beds: 0.05, many: 17., flutes: 0.03, dome: 0.05, ..tower },
         _ => tower,
     }
 }
