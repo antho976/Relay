@@ -183,7 +183,7 @@ impl Of<'_> {
             M::Glow => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
         // Mud does not stay on what a wiper goes over or what is within.
-        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0.2 } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
+        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
         if takes > 0. { self.weather(&mut v, takes) }
         v
     }
