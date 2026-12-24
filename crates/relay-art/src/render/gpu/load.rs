@@ -70,7 +70,9 @@ pub(super) struct Setup {
     pub movers: u32,
     pub pixel: [f32; 2],
     pub hair: u32,
-    pub pad: u32,
+    pub plate: u32,
+    pub far: u32,
+    pub pad: [u32; 3],
 }
 
 /// Bits of [`Setup::flags`].

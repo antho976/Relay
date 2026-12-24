@@ -25,9 +25,10 @@ struct Setup {
     /// The box of all that goes about, how many parts its time has, and where in `heap` its moments lie.
     goes_lo: vec3f, steps: u32,
     goes_hi: vec3f, movers: u32,
-    /// How wide a point of the picture is at the eye, and how much wider for each metre on.
-    /// Where the lists of its hair are said (hair.wgsl).
-    pixel: vec2f, hair: u32, pad: u32,
+    /// How wide a point of the picture is at the eye, and how much wider for each metre on; where in `heap` the lists of
+    /// its hair are said (hair.wgsl), and the sky an eye sees; and where the air of a wide view (far.wgsl).
+    pixel: vec2f, hair: u32, plate: u32,
+    far: u32, pad0: u32, pad1: u32, pad2: u32,
 }
 
 /// Whether there is air in the picture, whether things go about in it and whether there is hair: one without has a shader
@@ -35,6 +36,8 @@ struct Setup {
 override AIRY: bool = true;
 override GOING: bool = true;
 override HAIRY: bool = true;
+/// Whether it has a sky of its own behind it.
+override WIDE: bool = true;
 
 const CAUSTICS = 1u;
 const SEE_WORLD = 2u;

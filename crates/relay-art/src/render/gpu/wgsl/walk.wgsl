@@ -13,6 +13,7 @@ const MASK_ALL = 1u;
 const MASK_SEEN = 2u;
 const MASK_GOES = 4u;
 const MASK_GOES_SEEN = 8u;
+const SOLID = 1u;
 const NO_OPAQUE = 2u;
 const FIRST_IS_ENOUGH = 4u;
 
@@ -493,7 +494,7 @@ fn lamps_met(far: f32) {
 
 /// The eye's ray that met nothing: what is behind shows, stained by any glass on the way.
 fn behind() {
-    if has(SEE_WORLD) { out.light += t.keep * see_world(t.d); } else {
+    if has(SEE_WORLD) { out.light += t.keep * see_behind(t.d); } else {
         let least = min(t.keep.x, min(t.keep.y, t.keep.z));
         out.clear += least / max(t.veil, 1e-4);
         out.veil += least;
@@ -657,6 +658,12 @@ fn step() {
         if !murky {
             t.apart += t.parting * min(gone, 1e30);
             t.gone += min(gone, 1e30);
+        }
+        if WIDE && S.far != NONE && is(EYE) && in_ == 0u {
+            let w = far_along(o, d, gone);
+            out.air += t.keep * w.xyz;
+            t.keep *= w.w;
+            t.veil *= w.w;
         }
         if AIRY && has(AIR_READY) && in_ == 0u { air_met(gone); }
         if !murky { lamps_met(gone); }

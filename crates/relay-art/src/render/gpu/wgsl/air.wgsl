@@ -106,17 +106,18 @@ fn layer_color(l: u32, p: vec3f) -> vec3f {
     return lerp3(c, air.layer[l].far, t * t * (3. - 2. * t));
 }
 
-fn stirred(p: vec3f) -> vec3f {
+fn stirred(p: vec3f) -> vec3f { return stir_at(air.stir, p); }
+fn stir_at(at: u32, p: vec3f) -> vec3f {
     let q = max(p + 4096., vec3f(0.));
     let i = vec3u(q);
     let t = q - vec3f(i);
     let a = i & vec3u(31u);
     let b = (i + 1u) & vec3u(31u);
-    let near_ = lerp3(lerp3(stir_of(a.x, a.y, a.z), stir_of(b.x, a.y, a.z), t.x), lerp3(stir_of(a.x, b.y, a.z), stir_of(b.x, b.y, a.z), t.x), t.y);
-    let far = lerp3(lerp3(stir_of(a.x, a.y, b.z), stir_of(b.x, a.y, b.z), t.x), lerp3(stir_of(a.x, b.y, b.z), stir_of(b.x, b.y, b.z), t.x), t.y);
+    let near_ = lerp3(lerp3(stir_of(at, a.x, a.y, a.z), stir_of(at, b.x, a.y, a.z), t.x), lerp3(stir_of(at, a.x, b.y, a.z), stir_of(at, b.x, b.y, a.z), t.x), t.y);
+    let far = lerp3(lerp3(stir_of(at, a.x, a.y, b.z), stir_of(at, b.x, a.y, b.z), t.x), lerp3(stir_of(at, a.x, b.y, b.z), stir_of(at, b.x, b.y, b.z), t.x), t.y);
     return lerp3(near_, far, t.z);
 }
-fn stir_of(x: u32, y: u32, z: u32) -> vec3f { return f3(air.stir + (x + 32u * (y + 32u * z)) * 4u); }
+fn stir_of(at: u32, x: u32, y: u32, z: u32) -> vec3f { return f3(at + (x + 32u * (y + 32u * z)) * 4u); }
 
 /// Folded over itself: drifts and not spots.
 fn billow(l: u32, p: vec3f) -> f32 {
