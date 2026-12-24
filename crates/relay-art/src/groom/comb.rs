@@ -285,6 +285,8 @@ impl<'a> Combing<'a> {
         let mut most = 0;
         // Off a parting it stands up at once, and falls from there.
         let rises = if s.comb == Comb::Part { 3.4 } else { 4.5 };
+        // Of a parting at the side the lesser part lies lower, and the greater goes up beside it: both up is a notch in the head.
+        let low = if s.comb == Comb::Part && (group == 2) == (s.part > 0.) { mix(1., 0.5, ease((s.part.abs() - 1.) / 2.2)) } else { 1. };
         if knot { long = 60. * cm }
         if wisp {
             group += WISP * (i + 1);
@@ -348,7 +350,7 @@ impl<'a> Combing<'a> {
             let mut q = add(p, mul(d, h));
             let v = self.land.under(q);
             let done = gone + h;
-            let mut gap = s.high * cm * layer * (1. - (-done / (rises * cm)).exp()) * if fringe || wisp { 0.5 } else { 1. };
+            let mut gap = s.high * cm * layer * low * (1. - (-done / (rises * cm)).exp()) * if fringe || wisp { 0.5 } else { 1. };
             // What is cut short at the sides lies close there.
             if s.is_scalp() && s.fade < 0.8 { gap *= mix(s.fade.max(0.35), 1., ease((r[2] - 2.5) / 6.)) }
             if s.comb == Comb::Up || lift > 0.9 { gap = 0.05 * cm }
