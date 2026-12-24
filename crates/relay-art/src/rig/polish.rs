@@ -448,6 +448,11 @@ fn then(f: &Figure, c: &mut Clip, p: &Polish, next: Clip) -> Result<(), String> 
     let next = if (next.fps - c.fps).abs() > 0.01 { let mut m = next; let l = m.length() as f64; m.fps = c.fps; let old = Clip { fps: c.fps, ..m.clone() }; let k = (old.frames.len() - 1) as f64 / l.max(1e-6) / c.fps as f64; let mut r = old; again(&mut r, l, |t| t * k); r } else { next };
     let rest = globals(&f.joints, &f.rest());
     let size = motion::scale_of(&rest).max(0.05);
+    // One that goes round goes on in the game by itself: here only its end, long enough to be led over to it.
+    let mut next = next;
+    let (whole, end) = (next.length() as f64, if next.looped { p.fade.max(0.62 * (size as f64).sqrt()) + 0.25 } else { f64::MAX });
+    let long = if p.seconds > 0. { p.seconds } else { end };
+    if long < whole - if p.seconds > 0. { 1e-3 } else { 1. } { let from = if next.looped { whole - long } else { 0. }; again(&mut next, long, |t| t + from) }
     let last = c.frames.last().cloned().ok_or("then() follows a clip that has something in it")?;
     let before = c.frames.get(c.frames.len().wrapping_sub(2)).cloned().unwrap_or_else(|| last.clone());
     let hips = (0..f.joints.len()).find(|&j| is(f, j, &["pelvis", "hips"])).unwrap_or(0);

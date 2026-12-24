@@ -35,7 +35,8 @@ POLISH   on the clip so far, or start=, end=, fade=, bones=[..]; on brought-in a
   c.overlap(1)     nothing arrives at once      c.exaggerate(1.3)     c.arcs()   kinks out of a hand's way    c.alive()   a hold never dead
   c.beat(stop=.07)     hit-stop at its hit       c.ease("in", 0, .4)   slow start in the same time    c.cue("whoosh", .3)   told to the game
   c.copy("Guard", at=0, bones=["spine_01"], start, end)     a pose of an earlier clip (a pose library is a clip, or a file's by use())
-  f.clip("Jog", loop=True).blend("Walk", "Run", .5)     feet in step       c.then("Idle")   led over; a foot that must stand elsewhere steps
+  f.clip("Jog", loop=True).blend("Walk", "Run", .5)     feet in step       c.then("Idle")   led over; a foot that must stand elsewhere steps;
+    of a loop only its end, up to where it begins again; long= seconds of it
 A SET   f.locomotion(walk=1.4, run=4, ways=8, stance=, style=, name="Sword_", root=False)     Idle, Walk and Run and _FL _L _BL _B _BR _R _FR
   in step, _Start _Stop, Turn_L90 .. R180, Jump_Start _Loop _Land; manifest.json `blend_spaces` has each one's speed and direction
 IN THE GAME   manifest.json and the .glb have each clip's `events`: footstep (with its bone), hit, takeoff, land, hold_<thing>, your cues;

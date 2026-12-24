@@ -333,12 +333,14 @@ pub fn clip_acts(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// An earlier clip after this one: put down where this one ends and facing as it does, led over in `fade` seconds; a foot that must stand elsewhere steps there.
+    /// An earlier clip after this one: put down where this one ends and facing as it does, led over in `fade` seconds; a foot that must stand elsewhere steps there. Of one that goes round only its end is put on, up to where the game has it begin again; `long`: so many seconds of it.
     fn then<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("then", &["clip", "fade"], 1, &args.items, &kwargs)?;
+        let b = bind("then", &["clip", "fade", "long"], 1, &args.items, &kwargs)?;
         let (name, fade) = (b.string("clip", "")?, b.f64("fade", 0.3)?);
         if !(0. ..=10.).contains(&fade) { anyhow::bail!("then() `fade` is 0 to 10 seconds") }
-        act(this, eval, Act::Polish(Box::new(Polish { how: How::Then, names: vec![name], fade, ..Polish::default() })))?;
+        let long = b.f64("long", 0.)?;
+        if b.get("long").is_some() && !(0.05..=600.).contains(&long) { anyhow::bail!("then() `long` is how many seconds of it are put on, 0.05 to 600, not {long}") }
+        act(this, eval, Act::Polish(Box::new(Polish { how: How::Then, names: vec![name], fade, seconds: long, ..Polish::default() })))?;
         Ok(this)
     }
 
