@@ -3,7 +3,7 @@
 
 use crate::recipe::*;
 use crate::rig::human::build::{Hair, HumanRecipe, BODY, FACE, KINDS};
-use crate::rig::human::hair::STYLES;
+use crate::rig::human::{hair::STYLES, words};
 use crate::starlib::*;
 use starlark::values::dict::DictRef;
 
@@ -14,7 +14,19 @@ pub fn human<'v>(b: &Bound<'v>) -> anyhow::Result<HumanRecipe> {
         Some(n) => anyhow::anyhow!("human() has no kind {kind:?}; did you mean {n:?}?"),
         None => anyhow::anyhow!("human() has no kind {kind:?}; there are {}", KINDS.join(", ")),
     })?;
-    let ages = b.get("age").is_some();
+    // ---- somebody, then what is said of them in words, then the numbers, which have the last say
+    let seed = b.uint("seed", 0, 0)? as u32;
+    if seed > 0 { words::someone(&mut h, seed) }
+    let mut ages = b.get("age").is_some();
+    let face = b.get("face");
+    if let Some(v) = face {
+        let said = match (v.unpack_str(), DictRef::from_value(v)) {
+            (Some(s), _) => Some(s),
+            (_, Some(d)) => d.get_str("words").map(|w| w.unpack_str().ok_or_else(|| anyhow::anyhow!("human() `face` \"words\" is a text: {{\"words\": \"old, gaunt\", \"nose_long\": .5}}"))).transpose()?,
+            _ => anyhow::bail!("human() `face` is a few words (\"old, gaunt, broken nose\"), or sliders: {{\"nose_long\": .5}}"),
+        };
+        if let Some(s) = said { ages |= words::say(&mut h, s).map_err(|e| anyhow::anyhow!(e))? }
+    }
     for (n, lo, hi) in BODY {
         if b.get(n).is_none() { continue }
         let v = b.f64(n, 0.)?;
@@ -40,10 +52,10 @@ pub fn human<'v>(b: &Bound<'v>) -> anyhow::Result<HumanRecipe> {
         anyhow::bail!("human() `tris` is 4000 at least: a face and ten fingers need them. For fewer, done(lods=[.3]) thins the whole");
     }
     h.brows = b.bool("brows", true)?;
-    if let Some(v) = b.get("face") {
-        let d = DictRef::from_value(v).ok_or_else(|| anyhow::anyhow!("human() `face` is sliders: {{\"nose_long\": .5}}"))?;
+    if let Some(d) = face.and_then(DictRef::from_value) {
         for (k, v) in d.iter() {
             let k = k.unpack_str().unwrap_or("");
+            if k == "words" { continue }
             let i = FACE.iter().position(|f| *f == k).ok_or_else(|| match nearest(k, &FACE) {
                 // `nose` begins four of them, none more likely than another.
                 _ if k.len() > 2 && FACE.iter().filter(|f| f.starts_with(k)).count() > 1 => anyhow::anyhow!("human() `face` has no slider {k:?}; did you mean one of {}?", FACE.iter().filter(|f| f.starts_with(k)).copied().collect::<Vec<_>>().join(", ")),

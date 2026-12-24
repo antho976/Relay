@@ -115,6 +115,8 @@ pub enum Field {
     Stitch { points: Way, long: f64, gap: f64, wide: f64, off: f64 },
     /// Something of a face that was made by `human()`.
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
+    /// And of one made from the cage, by where a place is on the usual head.
+    Visage(Box<super::visage::Visage>),
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -546,6 +548,7 @@ impl Field {
                 let (at, r) = (v3(at), v3(r));
                 (0..n).for_each(|i| out[i] = len(std::array::from_fn(|k| (b.p[i][k] - at[k]) / r[k])));
             }
+            Field::Visage(v) => v.run(b, s, out),
             Field::Face { of, is } => (0..n).for_each(|i| out[i] = is.at(of, b.p[i])),
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {

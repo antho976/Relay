@@ -360,7 +360,15 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         }
     }
     // What the shape was marked with, off the mesh the pictures are made from.
-    let marks: Vec<&String> = { let mut all = Vec::new(); coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| if let Field::Mark(n) = x { if !all.contains(&n) { all.push(n) } })); all };
+    let marks: Vec<&str> = {
+        let mut all: Vec<&str> = Vec::new();
+        coats.iter().flat_map(|l| l.fields()).chain(&ask.shade).for_each(|f| f.each(&mut |x| match x {
+            Field::Mark(n) => if !all.contains(&n.as_str()) { all.push(n) },
+            Field::Visage(_) => if !all.contains(&super::visage::MARKS[0]) { all.extend(super::visage::MARKS) },
+            _ => {}
+        }));
+        all
+    };
     scene.marks = marks.iter().filter_map(|n| match body.layer(&format!("mark:{n}")).filter(|l| l.domain == Domain::Point).map(|l| &l.data) { Some(Data::F32(v)) => Some((n.to_string(), v.to_vec())), _ => None }).collect();
     let mut notes = Vec::new();
     // Which faces wear a line: those whose material's coats ask for it.

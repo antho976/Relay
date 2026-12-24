@@ -892,7 +892,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
     let sets = b.get("sets").map_or(Ok(Vec::new()), |v| sets_of(v, heap, &mats, size, margin))?;
     if b.get("dense").is_none() {
         // A face is looked at closest: what tex.body() painted has more pixels there by itself.
-        let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. })); is });
+        let face = |m: &Mat| m.layers.iter().flat_map(|l| l.fields()).any(|f| { let mut is = false; f.each(&mut |x| is |= matches!(x, Field::Face { .. } | Field::Visage(_))); is });
         if mats.iter().any(|m| face(&m.1)) {
             dense = crate::tex::skin::DENSE.iter().filter(|d| mats.iter().any(|m| m.0 == d.0)).map(|d| (d.0.to_string(), d.1)).collect();
         }

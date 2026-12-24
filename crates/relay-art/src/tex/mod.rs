@@ -15,6 +15,7 @@ pub mod pack;
 pub mod paint;
 pub mod shot;
 pub mod skin;
+pub mod visage;
 pub mod uv;
 pub mod way;
 

@@ -5,12 +5,19 @@
 
 pub mod body;
 pub mod build;
+pub mod bust;
+pub mod cage;
+pub mod cast;
 pub mod field;
 pub mod figure;
+pub mod growth;
 pub mod hair;
 pub mod hang;
 pub mod head;
+pub mod lump;
 pub mod skin;
+pub mod uneven;
+pub mod words;
 
 use body::{Bones, Make};
 use build::HumanRecipe;
@@ -53,6 +60,8 @@ pub struct Group {
     pub moves: Vec<(String, Vec<V3>)>,
     /// How each point faces, off the skin before it was made of few triangles.
     pub up: Vec<V3>,
+    /// On a head made from the cage, what each point is on the usual one, as [`crate::tex::visage::MARKS`] has them; empty for the rest.
+    pub still: Vec<[f32; 6]>,
 }
 
 /// The last few made: clothes ask for the same body again and again.
@@ -74,6 +83,7 @@ pub fn human(h: &HumanRecipe, more: &[More]) -> Result<Arc<Human>, String> {
 /// Where the parts of a face are, without making the body.
 pub fn face(h: &HumanRecipe) -> Result<Face, String> {
     let bones = h.bones()?;
+    if cast::caged(h) { return Ok(cast::face(h, &Bones(&bones))) }
     Ok(head::pieces(h, &Bones(&bones), &mut Make { pieces: Vec::new(), part: Part::Head }))
 }
 
@@ -127,7 +137,17 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let s = body::scale(&b);
     let mut names: Vec<String> = bones.iter().map(|b| b.0.clone()).collect();
     let mut m = Make { pieces: body::pieces(h, &b), part: Part::Head };
-    let face = head::pieces(h, &b, &mut m);
+    // A head from the cage takes the neck's upper half with it: its rim runs round it nearly level, clear of the shoulders.
+    let caged = cast::caged(h);
+    let neck_z = b.at("neck_01")[2] + (b.at("head")[2] - b.at("neck_01")[2]) * if caged { cast::parting(&b, &Field::new(m.pieces.clone()), cast::place(h, &b).1) } else { 0.42 };
+    // One made of the field is cut lower. That cut rises away from the neck, so that a neck's slope down to the shoulder is the body's however thick it is.
+    let (slope_from, neck_y) = (0.05 * s, b.at("neck_02")[1]);
+    let at_neck = |p: V3| p[2] - neck_z - if caged { 0.2 * (p[1] - neck_y) } else { 1.1 * (p[0].abs() - slope_from).max(0.) };
+    let mut cast = caged.then(|| cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck));
+    let face = match &cast {
+        Some(c) => { m.pieces.push(Piece::new(c.shape(), What::Join(0.001 * s), Part::Head)); cast::face(h, &b) }
+        None => head::pieces(h, &b, &mut m),
+    };
     // The legs stand apart however heavy they are.
     let thigh = b.at("thigh_l");
     m.part = Part::Leg;
@@ -152,12 +172,16 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         return Err("what is added to a human body has to be on both sides (both=True), or in the middle at x = 0: the skin is made of one half and its mirror. Add one-sided things as solids, f.add(...)".into());
     }
     let f = Field::new(m.pieces);
+    if let Some(c) = cast.as_mut().filter(|_| !more.is_empty()) { c.sink(&f) }
+    let cast = cast;
+    // The body's skin is made without the head on it, whose cut end would stand out all round the neck.
+    let bare = cast.as_ref().map(|_| Field::new(f.pieces.iter().filter(|p| !matches!(p.shape, Shape::Cast(_))).cloned().collect()));
+    let bare = bare.as_ref().unwrap_or(&f);
     // ---- each part of the left half in its own grid
     let cm = face.cm;
     let (wrist, elbow, ankle) = (b.at("hand_l"), b.at("lowerarm_l"), b.at("foot_l"));
     let long = unit(sub(wrist, elbow));
     let k = len(sub(b.at("middle_01_l"), wrist)) / 0.0855;
-    let neck_z = b.at("neck_01")[2] + (b.at("head")[2] - b.at("neck_01")[2]) * 0.42;
     let hand_at = add(wrist, mul(long, -0.014 * k));
     let foot_z = ankle[2] + 0.012 * s;
     let (lo, hi) = f.bounds();
@@ -176,11 +200,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         room([0., ankle[1] - 0.26 * s * h.feet as f32, -0.01 * s], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
     ];
     use rayon::prelude::*;
-    let mut skins: Vec<Skin> = rooms.par_iter().map(|r| Skin::of(&f, r)).collect();
+    let mut skins: Vec<Skin> = rooms.par_iter().enumerate().map(|(i, r)| if i == 1 && cast.is_some() { Skin::default() } else { Skin::of(bare, r) }).collect();
     let arm = |p: V3| f.from_part(p, |x| matches!(x, Part::Arm | Part::Finger(_))) < f.from_part(p, |x| !matches!(x, Part::Arm | Part::Finger(_)));
-    // It rises away from the neck, so that a neck's slope down to the shoulder is the body's however thick it is.
-    let slope_from = 0.05 * s;
-    let at_neck = |p: V3| p[2] - neck_z - 1.1 * (p[0].abs() - slope_from).max(0.);
     let at_hand = |p: V3| dot(sub(p, hand_at), long);
     let at_foot = |p: V3| foot_z - p[2];
     let (body_cut, others) = skins.split_at_mut(1);
@@ -213,7 +234,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     });
     let mut skin = std::mem::take(body);
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
-    skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))?;
+    if cast.is_none() { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| format!("neck: {e}"))?; }
     skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))?;
     skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
     // ---- even triangles, as many as were asked for
@@ -242,21 +263,41 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     }
     let sizes = Sizes { s, spots };
     // Eyes, teeth and lashes have their own triangles, whatever the skin is asked for.
-    let aside = 1500.;
+    let aside = if caged { 2400. } else { 1500. };
     let want = (h.tris as f32 - aside).max(2500.) / 2.;
+    // A head of its own has its triangles before the body has: what is left is the body's.
+    let top = cast.as_ref().map(|c| cast::Top::of(c, (want * (0.34 + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.))) as usize));
+    let want = top.as_ref().map_or(want, |t| (want - t.count() as f32).max(want * 0.5));
     let by = (skin.count(&|p| sizes.at(&f, p)) / want).sqrt();
     let size = |p: V3| sizes.at(&f, p) * by;
-    skin.even(&f, &size, 9);
+    let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| format!("neck: {e}"))?, None => Default::default() };
+    skin.even(bare, &size, 9, &stay);
     // Head and body part along edges.
-    skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z]));
+    if cast.is_none() { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
     // The sole lies on the floor.
     skin.at.iter_mut().for_each(|p| if p[2] < 0.0015 * s { p[2] = p[2].max(0.) });
-    let marks = head::open(&mut skin, &face);
+    let (mut own, mut is) = top.as_ref().map(|t| t.put(&mut skin)).unwrap_or_default();
+    // What the recipe melts into the head stands on it.
+    let lumps = skin.at.len();
+    if let Some(c) = cast.as_ref().filter(|_| !more.is_empty()) {
+        let x = lump::out(&f, &|p| c.off(p), &at_neck, cm, &size);
+        own.resize(lumps + x.at.len(), None);
+        is.resize(is.len() + x.tris.len(), cast::Side::Head);
+        skin.at.extend(x.at);
+        skin.tris.extend(x.tris.iter().map(|t| t.map(|v| v + lumps as u32)));
+    }
+    let marks = if cast.is_some() { let n = skin.at.len(); head::Marks { lip: vec![0; n], lid: vec![None; n], inside: vec![None; n], wet: is.iter().map(|i| *i == cast::Side::Mouth).collect() } } else { head::open(&mut skin, &face) };
     // ---- what it hangs on, how it faces, and what moves it
-    let up: Vec<V3> = skin.at.par_iter().map(|p| unit(f.slope(*p, 0.0006 * s))).collect();
+    let up: Vec<V3> = skin.at.par_iter().enumerate().map(|(v, p)| {
+        let own = cast.as_ref().zip(own.get(v).copied().flatten()).map(|(c, k)| (c.up[k as usize], c.is[k as usize][1]));
+        let slope = || unit(if v < lumps { bare } else { &f }.slope(*p, 0.0006 * s));
+        match own { Some((u, neck)) if neck < 0.02 => u, Some((u, neck)) => unit(relay_mesh::math::lerp(u, slope(), bust::ease(neck))), None => slope() }
+    }).collect();
     let mut marks = marks;
     let rim: Vec<V3> = marks.lid.iter().flatten().copied().collect();
+    let near = cast.as_ref().map(|c| cast::Near::new(c, &h.shapes));
     let half = skin.tris.len();
+    let on_lump: Vec<_> = near.as_ref().map(|x| skin.at[lumps..].iter().map(|p| x.within(*p, 100. * cm)).collect()).unwrap_or_default();
     let wet = std::mem::take(&mut marks.wet);
     let twin = skin.mirror();
     let hang_at: Vec<V3> = skin.at.clone();
@@ -265,7 +306,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let n = marks.lip.len();
     let of = |v: usize| if v < n { v } else { twin[v] as usize };
     for (v, w) in hang.iter_mut().enumerate() {
-        if marks.inside[of(v)].is_some() || marks.lid[of(v)].is_some() {
+        let dark = cast.as_ref().zip(own.get(of(v)).copied().flatten()).is_some_and(|(c, k)| c.is[k as usize][2] > 0.02);
+        if marks.inside[of(v)].is_some() || marks.lid[of(v)].is_some() || dark {
             *w = vec![(head_bone, 1.)];
         }
     }
@@ -277,18 +319,56 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if let Some((d, mat)) = own.filter(|(d, _)| *d < 0.004 * s) {
             if d < f.from_part(p, |x| !matches!(x, Part::Own(_))).abs() { return mat.clone() }
         }
-        if at_neck(p) > 0. { "Head".into() } else { "Skin".into() }
+        let head = if is.is_empty() { at_neck(p) > 0. } else { is[t % half] == cast::Side::Head };
+        if head { "Head".into() } else { "Skin".into() }
     }).collect();
     let moves = |at: &[V3], lip: &dyn Fn(usize) -> i8, inside: &dyn Fn(usize) -> Option<f32>, lid: &dyn Fn(usize) -> Option<V3>| -> Vec<(String, Vec<V3>)> {
         h.shapes.iter().map(|n| (n.clone(), at.iter().enumerate().map(|(v, p)| head::moved(&face, n, *p, lip(v), inside(v), lid(v))).collect())).collect()
     };
     let mirrored = |v: usize, p: V3| if v >= n { [-p[0], p[1], p[2]] } else { p };
     let on_head: Vec<V3> = skin.at.iter().map(|p| if p[2] > neck_z - 0.06 * s { *p } else { [0., 1e3, 0.] }).collect();
-    let skin_moves = moves(&on_head, &|v| marks.lip[of(v)], &|v| marks.inside[of(v)], &|v| marks.lid[of(v)].map(|l| mirrored(v, l)));
+    let skin_moves = match &near {
+        Some(x) => h.shapes.iter().map(|name| {
+            let by = x.of(name);
+            let one = |(v, p): (usize, &V3)| -> V3 {
+                if of(v) >= lumps { return x.moved(name, &on_lump[of(v) - lumps], p[0]) }
+                let Some(d) = own.get(of(v)).copied().flatten().and_then(|k| by.get(k as usize)) else { return [0.; 3] };
+                let d = mul(if v >= n { [-d[0], d[1], d[2]] } else { *d }, cast::sided(name, p[0], cm));
+                if len(d) < 2e-6 { [0.; 3] } else { d }
+            };
+            (name.clone(), skin.at.iter().enumerate().map(one).collect())
+        }).collect(),
+        None => moves(&on_head, &|v| marks.lip[of(v)], &|v| marks.inside[of(v)], &|v| marks.lid[of(v)].map(|l| mirrored(v, l))),
+    };
     let up: Vec<V3> = (0..skin.at.len()).map(|v| { let u = up[of(v)]; if marks.lip[of(v)] != 0 || marks.inside[of(v)].is_some() || marks.lid[of(v)].is_some() { [0.; 3] } else { mirrored(v, u) } }).collect();
     mats.shrink_to_fit();
-    let scalp = if h.hair.is_some() { let mut s = Skin { at: skin.at.clone(), tris: skin.tris.iter().zip(&mats).filter(|(_, m)| *m == "Head").map(|(t, _)| *t).collect() }; s.compact(); s } else { Skin::default() };
-    let mut out = Human { parts: vec![Group { at: skin.at, tris: skin.tris, mats, hang, moves: skin_moves, up }], names: names.clone() };
+    let on_ear = |v: usize| own.get(of(v)).copied().flatten().is_some_and(|k| bust::base().over[k as usize][2] > 0.5);
+    let scalp = if h.hair.is_some() { let mut s = Skin { at: skin.at.clone(), tris: skin.tris.iter().zip(&mats).filter(|(t, m)| *m == "Head" && !t.iter().any(|v| on_ear(*v as usize))).map(|(t, _)| *t).collect() }; s.compact(); s } else { Skin::default() };
+    let usual = bust::base();
+    let still: Vec<[f32; 6]> = match &cast {
+        None => Vec::new(),
+        Some(c) => (0..skin.at.len()).map(|v| {
+            let w = of(v);
+            let mut q = if let Some(k) = own.get(w).copied().flatten() {
+                let (p, o) = (usual.still[k as usize], usual.over[k as usize]);
+                [p[0], p[1], p[2], o[0], o[1], o[2]]
+            } else if let Some((at, by)) = w.checked_sub(lumps).and_then(|w| on_lump[w]) {
+                // Painted as the skin it grows from, but for lips and lids.
+                let mix = |l: &[V3], k: usize| (0..3).map(|i| l[at[i] as usize][k] * by[i]).sum::<f32>();
+                let off = bust::ease((c.off(skin.at[w]) / cm - 0.05) / 0.4);
+                let bare = |x: f32| x + (3. - x) * off;
+                [mix(&usual.still, 0), mix(&usual.still, 1), mix(&usual.still, 2), bare(mix(&usual.over, 0)), bare(mix(&usual.over, 1)), mix(&usual.over, 2) * (1. - off)]
+            } else { [0., 0., -20., 3., 3., 0.] };
+            if v >= n { q[0] = -q[0] }
+            q
+        }).collect(),
+    };
+    // The two sides of a face are not quite alike.
+    let uneven = cast.as_ref().and_then(|_| uneven::Uneven::of(h, &face));
+    let nudge = |at: &mut Vec<V3>| if let Some(u) = &uneven { at.par_iter_mut().for_each(|p| *p = u.on(*p)) };
+    let up: Vec<V3> = match &uneven { Some(u) => up.par_iter().zip(&skin.at).map(|(n, p)| u.up(*p, *n)).collect(), None => up };
+    nudge(&mut skin.at);
+    let mut out = Human { parts: vec![Group { at: skin.at, tris: skin.tris, mats, hang, moves: skin_moves, up, still }], names: names.clone() };
     // ---- what is not skin
     let mut aside = |s: Skin, mat: &str, both: bool, down: Option<f32>, with: Option<Vec<V3>>| {
         let mut s = s;
@@ -296,30 +376,57 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         let twin = if both { mirror_apart(&mut s) } else { s.mirror() };
         let of = |v: usize| if v < n { v } else { twin[v] as usize };
         let lid = |v: usize| with.as_ref().map(|w| { let l = w[of(v)]; if v >= n { [-l[0], l[1], l[2]] } else { l } });
-        let moves = moves(&s.at, &|_| 0, &|_| down, &lid);
-        
+        let moves = match &near {
+            // What lies on the skin goes with it, a lash with the lid it grows from, turned as the lid turns.
+            Some(x) if mat == "Hair" || mat == "Mouth" && down.is_none() => {
+                let held: Vec<_> = s.at.iter().enumerate().map(|(v, p)| x.held(lid(v).unwrap_or(*p))).collect();
+                h.shapes.iter().map(|name| (name.clone(), s.at.iter().enumerate().map(|(v, p)| {
+                    let d = x.moved(name, &held[v], p[0]);
+                    let Some(l) = lid(v).filter(|_| matches!(cast::whole(name), "blink" | "squint")) else { return d };
+                    let (sn, cs) = (-(d[2] / face.lid).clamp(-1.2, 1.2)).sin_cos();
+                    let o = sub(*p, l);
+                    add(d, sub([o[0], o[1] * cs + o[2] * sn, o[2] * cs - o[1] * sn], o))
+                }).collect())).collect()
+            }
+            _ => moves(&s.at, &|_| 0, &|_| down, &lid),
+        };
+        if s.tris.is_empty() { return }
+        if mat != "Eye" { nudge(&mut s.at) }
         out.parts.push(Group { mats: vec![mat.into(); s.tris.len()], hang: vec![vec![(head_bone, 1.)]; s.at.len()], moves: moves.into_iter().map(|(n, m)| { let l = m.len(); // Eyes stay; teeth and tongue go with the jaw alone.
             let still = mat == "Eye" || down.is_some() && n != "jaw_open";
-            (n, if still { vec![[0.; 3]; l] } else { m }) }).collect(), up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris });
+            (n, if still { vec![[0.; 3]; l] } else { m }) }).collect(), up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
     };
     aside(head::eye(&face), "Eye", true, None, None);
     let (upper, lower, tongue) = head::teeth(&face);
     aside(upper, "Teeth", false, Some(0.), None);
     aside(lower, "Teeth", false, Some(1.), None);
     aside(tongue, "Mouth", false, Some(0.85), None);
-    let (brow, lash, with) = head::brow_and_lash(&face, &f, h.masc as f32, &rim);
+    // The brows of a head from the cage are drawn on it, hair by hair; one made of the field wears them.
+    let (brow, lash, with) = match &cast {
+        Some(c) => {
+            aside(growth::caruncle(c.corner(), face.eye, cm), "Mouth", true, None, None);
+            let [up, low] = c.lids();
+            let (s, with) = growth::lashes(&up, &low, face.eye, cm, h.masc as f32, h.seed + 5);
+            (None, s, with)
+        }
+        None => { let (a, b, c) = head::brow_and_lash(&face, &f, h.masc as f32, &rim); (Some(a), b, c) }
+    };
     if h.brows {
-        aside(brow, "Hair", true, None, None);
+        if let Some(brow) = brow { aside(brow, "Hair", true, None, None) }
         aside(lash, "Hair", true, None, Some(with));
     }
     if let Some(x) = &h.hair {
         let on = ["head", "neck_02", "neck_01", "spine_05"];
         let (at, ids) = (on.map(|n| b.at(n)), on.map(|n| names.iter().position(|x| x == n).unwrap_or(0) as u16));
         // Each lock a group of its own: its grain is then painted along it.
-        for (s, face_too) in hair::hair(x, &face, &f, &scalp) {
-            let own = if face_too { moves(&s.at, &|_| 0, &|_| None, &|_| None) } else { h.shapes.iter().map(|n| (n.clone(), vec![[0.; 3]; s.at.len()])).collect() };
+        for (mut s, face_too) in hair::hair(x, &face, &f, &scalp) {
+            let own = if let (true, Some(x)) = (face_too, &near) {
+                let held: Vec<_> = s.at.iter().map(|p| x.held(*p)).collect();
+                h.shapes.iter().map(|n| (n.clone(), s.at.iter().zip(&held).map(|(p, k)| x.moved(n, k, p[0])).collect())).collect()
+            } else if face_too { moves(&s.at, &|_| 0, &|_| None, &|_| None) } else { h.shapes.iter().map(|n| (n.clone(), vec![[0.; 3]; s.at.len()])).collect() };
             let hang = s.at.iter().map(|p| hair::hang(*p, at).iter().zip(ids).filter(|w| *w.0 > 0.).map(|(w, b)| (b, *w)).collect()).collect();
-            out.parts.push(Group { mats: vec![x.mat.clone(); s.tris.len()], hang, moves: own, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris });
+            nudge(&mut s.at);
+            out.parts.push(Group { mats: vec![x.mat.clone(); s.tris.len()], hang, moves: own, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
         }
     }
     Ok(out)

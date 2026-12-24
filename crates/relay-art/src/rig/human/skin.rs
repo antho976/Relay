@@ -172,7 +172,9 @@ impl Skin {
     /// from that plane a point is; `near`: how near the rims are.
     pub fn sew(&mut self, o: &Skin, s: &(dyn Fn(V3) -> f32 + Sync), near: f32) -> Result<(), String> {
         let rim = |k: &Skin| -> Vec<u32> {
-            let on: Vec<(u32, u32)> = k.rims().into_iter().filter(|(a, b)| s(k.at[*a as usize]).abs() < near && s(k.at[*b as usize]).abs() < near).collect();
+            // The middle of a half skin is open too, and is not of the rim.
+            let mid = |v: u32| k.at[v as usize][0].abs() < 1e-7;
+            let on: Vec<(u32, u32)> = k.rims().into_iter().filter(|(a, b)| !(mid(*a) && mid(*b)) && s(k.at[*a as usize]).abs() < near && s(k.at[*b as usize]).abs() < near).collect();
             let next: HashMap<u32, u32> = on.iter().copied().collect();
             let ends: std::collections::HashSet<u32> = on.iter().map(|e| e.1).collect();
             // An open one starts where nothing leads to; a closed one anywhere, the same each time.
@@ -227,17 +229,19 @@ impl Skin {
     }
 
     /// Triangles made even: long edges split, short ones closed up, turned so that six meet at a
-    /// point, and slid along the skin. Points at x = 0 stay there.
-    pub fn even(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), rounds: usize) {
+    /// point, and slid along the skin. Points at x = 0 stay there, and those that lie at the very places of `held` where they are.
+    pub fn even(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), rounds: usize, held: &std::collections::HashSet<[u32; 3]>) {
         for i in 0..rounds {
             let want: Vec<f32> = self.at.par_iter().map(|p| size(*p)).collect();
+            let is_held = |s: &Skin| -> Vec<bool> { s.at.iter().map(|p| !held.is_empty() && held.contains(&p.map(f32::to_bits))).collect() };
             // While it is much too fine there is nothing to split.
-            let want = if i > 1 { self.split(want) } else { want };
+            let want = if i > 1 { let k = is_held(self); self.split(want, &k) } else { want };
+            let mut stay = is_held(self);
             for _ in 0..if i < 2 { 6 } else { 2 } {
-                if !self.close(&want) { break }
+                if !self.close(&want, &mut stay) { break }
             }
             self.turn(i + 2 >= rounds);
-            self.relax(f, size);
+            self.relax(f, size, &stay);
             if i < 3 {
                 self.compact();
             }
@@ -249,10 +253,10 @@ impl Skin {
         self.at[v as usize][0].abs() < 1e-7
     }
 
-    fn split(&mut self, mut want: Vec<f32>) -> Vec<f32> {
+    fn split(&mut self, mut want: Vec<f32>, stay: &[bool]) -> Vec<f32> {
         let mut made: HashMap<(u32, u32), u32> = HashMap::new();
         let long: Vec<(u32, u32)> = {
-            let mut l: Vec<(u32, u32)> = self.tris.par_iter().flat_map_iter(|t| (0..3).map(|k| edge(t[k], t[(k + 1) % 3]))).filter(|(a, b)| len(sub(self.at[*a as usize], self.at[*b as usize])) > 1.4 * want[*a as usize].min(want[*b as usize])).collect();
+            let mut l: Vec<(u32, u32)> = self.tris.par_iter().flat_map_iter(|t| (0..3).map(|k| edge(t[k], t[(k + 1) % 3]))).filter(|(a, b)| !(stay[*a as usize] && stay[*b as usize]) && len(sub(self.at[*a as usize], self.at[*b as usize])) > 1.4 * want[*a as usize].min(want[*b as usize])).collect();
             l.par_sort_unstable();
             l.dedup();
             l
@@ -312,7 +316,7 @@ impl Skin {
     }
 
     /// Closes edges much shorter than wanted, the shortest first. Says whether it did many.
-    fn close(&mut self, want: &[f32]) -> bool {
+    fn close(&mut self, want: &[f32], stay: &mut [bool]) -> bool {
         let (from, of) = self.fans();
         let mut fans: Vec<Vec<u32>> = (0..self.at.len()).map(|v| of[from[v] as usize..from[v + 1] as usize].to_vec()).collect();
         let far = |s: &Skin, a: u32, b: u32| len(sub(s.at[a as usize], s.at[b as usize])) / want[a as usize].min(want[b as usize]);
@@ -337,7 +341,11 @@ impl Skin {
             if ra.iter().filter(|x| rb.contains(x)).count() != both.len() {
                 continue;
             }
-            let to = if sa == sb { lerp(self.at[a as usize], self.at[b as usize], 0.5) } else { self.at[if sa { a } else { b } as usize] };
+            let (ha, hb) = (stay[a as usize], stay[b as usize]);
+            if ha && hb || (ha || hb) && sa != sb && if ha { sb } else { sa } {
+                continue;
+            }
+            let to = if ha || hb { self.at[if ha { a } else { b } as usize] } else if sa == sb { lerp(self.at[a as usize], self.at[b as usize], 0.5) } else { self.at[if sa { a } else { b } as usize] };
             let most = want[a as usize].min(want[b as usize]);
             if ra.iter().chain(&rb).any(|v| *v != a && *v != b && len(sub(self.at[*v as usize], to)) > 1.36 * most.min(want[*v as usize])) {
                 continue;
@@ -352,6 +360,7 @@ impl Skin {
                 continue;
             }
             self.at[a as usize] = to;
+            stay[a as usize] = ha || hb;
             let moved = std::mem::take(&mut fans[b as usize]);
             for t in &moved {
                 self.tris[*t as usize].iter_mut().filter(|v| **v == b).for_each(|v| *v = a);
@@ -429,11 +438,11 @@ impl Skin {
     }
 
     /// Each point slid toward the middle of its triangles, along the skin.
-    fn relax(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync)) {
+    fn relax(&mut self, f: &Field, size: &(dyn Fn(V3) -> f32 + Sync), stay: &[bool]) {
         let (from, of) = self.fans();
         self.at = self.at.par_iter().enumerate().map(|(v, p)| {
             let fan = &of[from[v] as usize..from[v + 1] as usize];
-            if fan.is_empty() {
+            if fan.is_empty() || stay[v] {
                 return *p;
             }
             let mid = self.mid_line(v as u32);
@@ -513,7 +522,7 @@ mod tests {
         high.keep(&|p| p[2] - 0.028, 0.002);
         low.sew(&high, &|p| p[2] - 0.024, 0.008).unwrap();
         let size = |p: V3| if p[2] > 0.05 { 0.008 } else { 0.016 };
-        low.even(&f, &size, 6);
+        low.even(&f, &size, 6, &Default::default());
         low.mirror();
         let m = relay_mesh::Mesh::from_triangles(low.at.clone(), &low.tris);
         let r = m.report();

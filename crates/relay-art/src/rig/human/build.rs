@@ -6,9 +6,9 @@ use relay_mesh::math::{add, mul, sub, unit, V3};
 use serde::Serialize;
 
 /// Every slider of a face: 0 is the kind's usual, -1 and 1 as far as it stays believable.
-pub const FACE: [&str; 24] = [
+pub const FACE: [&str; 27] = [
     "skull", "forehead", "brow", "eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "lids", "nose_long", "nose_wide", "nose_bridge", "nose_tip", "cheekbones", "cheeks", "mouth_wide", "lips", "mouth_out",
-    "jaw_wide", "jaw_long", "chin", "ears", "ears_out", "ears_point",
+    "jaw_wide", "jaw_long", "chin", "ears", "ears_out", "ears_point", "eye_fold", "nose_bend", "uneven",
 ];
 
 pub const KINDS: [&str; 7] = ["human", "child", "elf", "dwarf", "goblin", "giant", "toon"];
@@ -40,6 +40,8 @@ pub struct HumanRecipe {
     pub face: Vec<f64>,
     /// Lashes and eyebrows as hair, not only paint.
     pub brows: bool,
+    /// Another person of the same kind for each number.
+    pub seed: u32,
     pub hair: Option<Hair>,
     /// Face shapes ready made, by name.
     pub shapes: Vec<String>,
@@ -60,7 +62,7 @@ pub struct Hair {
 impl HumanRecipe {
     /// A kind's usual body.
     pub fn of(kind: &str) -> Option<HumanRecipe> {
-        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 24_000, face: vec![0.; FACE.len()], brows: true, hair: None, shapes: Vec::new() };
+        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 24_000, face: vec![0.; FACE.len()], brows: true, seed: 0, hair: None, shapes: Vec::new() };
         let mut face = |v: &[(&str, f64)]| v.iter().for_each(|(n, x)| if let Some(i) = FACE.iter().position(|f| f == n) { h.face[i] = *x });
         match kind {
             "human" => {}

@@ -865,7 +865,7 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
     out
 }
 
-/// Lays the faces `on` out in one square. `dense`: how many times finer each material slot is laid.
+/// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     let twin = twins(m, on);
     let mut taken = vec![false; m.faces()];
@@ -874,8 +874,8 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     let flats: Vec<Flat> = grow(m, &all, ROUND).into_par_iter().flat_map_iter(|g| settle(m, &twin, g, ROUND)).collect();
     let mut flats = join(m, &twin, flats);
     flats.extend(known);
-    let mat = m.u32s("mat");
-    let times = |f: &Flat| mat.and_then(|x| dense.get(x[f.piece.faces[0] as usize] as usize)).copied().unwrap_or(1.);
+    // A piece is of one material, and its faces all as fine.
+    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.);
     let mut packed;
     let mut tries = 0;
     loop {
