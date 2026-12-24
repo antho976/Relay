@@ -53,8 +53,8 @@ impl Plan<'_> {
             self.hip(t + 0.12 * half, [hip[0] + 0.012 * s.whole * side, gone(i as f64 + 0.03), s.front + 0.004 * s.whole]);
             self.hip(t + 0.62 * half, [hip[0] - 0.012 * s.whole * side, gone(i as f64 + 0.70), s.front + 0.009 * s.whole]);
             // The hip of the knee that is drawn up comes off the floor and goes ahead, the chest over the arm that pulls.
-            self.trunk.push((t + 0.05 * half, [87., -11. * side, 9. * side, -13.], ON));
-            self.trunk.push((t + 0.62 * half, [87., 2. * side, 1. * side, -15.], ON));
+            self.trunk.push((t + 0.05 * half, [87., -11. * side, 9. * side, -13., 0.], ON));
+            self.trunk.push((t + 0.62 * half, [87., 2. * side, 1. * side, -15., 0.], ON));
             self.see(t + 0.3 * half, 22.);
             let (arm, other) = (1 - k, k);
             // What pushes holds where it was put; what does not goes ahead meanwhile.

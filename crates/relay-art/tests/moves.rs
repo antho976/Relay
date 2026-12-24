@@ -120,3 +120,20 @@ fn hands_lie_flat_on_the_floor_and_off_a_wide_body() {
         }
     }
 }
+
+#[test]
+fn nobody_sits_down_with_two_sides_alike() {
+    let f = one("masc=.8", "f.clip('Sit').go('sit', hold=.4).go('stand')\nc = f.clip('Chair')\nc.scene({'bench': solid.box((1.2, .42, .45), at=(0, .46, .225))})\nc.go('sit', hold=.4).go('stand')\n");
+    for n in ["Sit", "Chair"] {
+        assert!(errors(&f, n).is_empty(), "{n}: {:?}", errors(&f, n));
+        let c = clip(&f, n);
+        // One hand is well ahead of the other on its way, both down and up again.
+        let odd: Vec<f32> = c.frames.iter().map(|p| { let hips = at(&f, p, "pelvis"); (len(sub(at(&f, p, "hand_l"), hips)) - len(sub(at(&f, p, "hand_r"), hips))).abs() }).collect();
+        let half = odd.len() / 2;
+        let most = |v: &[f32]| v.iter().copied().fold(0f32, f32::max);
+        assert!(most(&odd[..half]) > 0.05 && most(&odd[half..]) > 0.05, "{n}: its hands are twins, {} and {} m at most", most(&odd[..half]), most(&odd[half..]));
+        // Its weight goes over one leg, and it does not stop dead where it has come down.
+        let side = most(&c.frames.iter().map(|p| (at(&f, p, "pelvis")[0]).abs()).collect::<Vec<_>>());
+        assert!(side > 0.015, "{n}: its hips go straight down, {side} m aside at most");
+    }
+}
