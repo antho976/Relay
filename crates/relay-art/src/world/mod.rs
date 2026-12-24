@@ -35,6 +35,7 @@ world.arch(width, height, thick)   world.column(kind="doric"|"tuscan"|"square"|"
 world.stairs(kind="stone"|"wood"|"spiral", height, width, run, steps)   up along +y
 world.roof(kind="slate"|"shingle"|"clay", length, span, height)   its ridge along x over y = 0
 world.floor(kind="flagstone"|"cobble"|"planks", length, width)   world.fence(kind="picket"|"rail"|"iron", length, height, end=True)
+world.portal .window .temple .paving, and world.ruin(any kit or solid): art_spec("buildings")
 world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder; bottle style wine potion flask jug;
   pot style jar amphora bowl vase urn
 
@@ -57,12 +58,15 @@ A valley, trees, painted rocks, a cottage, a ruin: crates/relay-art/recipes/worl
 
 pub mod bed;
 pub mod course;
+pub mod gothic;
 pub mod kit;
 pub mod land;
 pub mod massif;
+pub mod paving;
 pub mod plant;
 pub mod prop;
 pub mod rock;
+pub mod ruin;
 pub mod tree;
 pub mod water;
 
@@ -77,6 +81,9 @@ pub enum Kind {
     Tree(tree::Tree),
     Plant(plant::Plant),
     Kit(kit::Kit),
+    Gothic(gothic::Gothic),
+    Paving(paving::Paving),
+    Ruin(ruin::Ruin),
     Prop(prop::Prop),
     Water(Box<water::Water>),
 }
@@ -131,7 +138,7 @@ pub fn watery(s: &crate::recipe::Shape) -> Option<bool> {
 
 /// Whether a part is as large as the outdoors is.
 pub fn large(s: &crate::recipe::Shape) -> bool {
-    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.))
+    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.) || matches!(&g.what, Kind::Gothic(k) if k.size[2] > 20.) || matches!(&g.what, Kind::Ruin(r) if r.of.iter().any(large)))
 }
 
 /// How high a rock was asked to be.
@@ -167,6 +174,9 @@ pub fn grow(g: &Grown) -> Result<Mesh, String> {
         Kind::Tree(t) => tree::tree(t, g.part, g.level),
         Kind::Plant(p) => plant::plant(p, g.part, g.level),
         Kind::Kit(k) => kit::kit(k, g.part, g.level),
+        Kind::Gothic(k) => gothic::gothic(k, g.part, g.level),
+        Kind::Paving(k) => paving::paving(k, g.part, g.level),
+        Kind::Ruin(r) => ruin::ruin(r, g.part, g.level),
         Kind::Prop(p) => prop::prop(p, g.part, g.level),
         Kind::Water(w) => water::water(w, g.part, g.level),
     }

@@ -158,10 +158,10 @@ impl Cover {
         self.of.along
     }
 
-    /// `p` and `n` in the world, `n` on the side looked at; `marks`: how worn and how dirty the mesh is there, how wet a land is and how much of a path; `foot`: how
+    /// `p` and `n` in the world, `n` on the side looked at; `marks`: how worn and how dirty the mesh is there, how wet a land is and how much of a path, and the number of its piece; `foot`: how
     /// many metres one look at it covers. `far`: only its colours on the whole, for light that comes by.
     /// `own`: the mesh's UVs there and the ways they go, for one that goes along it.
-    pub fn lies(&self, p: V3, n: V3, marks: [f32; 4], foot: f32, far: bool, own: Option<([f32; 2], [V3; 2])>) -> Lies {
+    pub fn lies(&self, p: V3, n: V3, marks: [f32; 5], foot: f32, far: bool, own: Option<([f32; 2], [V3; 2])>) -> Lies {
         let c = &*self.of;
         let seed = c.seed;
         let wave = |wide: f32, k: u32| noise::smooth(mul(p, 1. / wide), seed.wrapping_add(k), [0; 3]);
@@ -182,7 +182,9 @@ impl Cover {
             let warm = c.bands as f32 * noise::smooth([0.9, 0.2, q * 0.6], seed.wrapping_add(13), [0; 3]) * 0.35;
             color = [color[0] * k * (1. + warm), color[1] * k, color[2] * k * (1. - warm)];
         }
-        let k = 1. + c.uneven as f32 * (0.18 * a + 0.38 * b + 0.42 * d);
+        // Each stone of a building is of its own shade.
+        let own = if marks[2] + marks[3] > 0. { 0. } else { marks[4] - 0.5 };
+        let k = 1. + c.uneven as f32 * (0.18 * a + 0.38 * b + 0.42 * d + 0.9 * own);
         color = mul(color, k.max(0.15));
         // What water left: long marks down what is steep, in some places and not in others.
         if c.streaks > 0. {
@@ -215,8 +217,11 @@ impl Cover {
             }
             if k.share < 1. {
                 let q = noise::smooth(mul(p, 1. / k.patch as f32), seed.wrapping_add(31 + i as u32), [0; 3]) + 0.5 * noise::smooth(mul(p, 3.1 / k.patch as f32), seed.wrapping_add(41 + i as u32), [0; 3]);
+                // Its edge is as ragged as what grows: clumps by the hand, not one line drawn round it.
+                let fine = |by: f32, l: u32| noise::smooth(mul(p, by / k.patch as f32), seed.wrapping_add(l + i as u32), [0; 3]);
+                let q = q + 0.42 * fine(9.7, 51) + 0.30 * fine(29., 61);
                 let cut = (0.5 - k.share as f32) * 1.3;
-                t *= step(cut - 0.14, cut + 0.14, q);
+                t *= step(cut - 0.30, cut + 0.30, q);
             }
             for (k, m) in [(k.bed, marks[2]), (k.path, marks[3])] {
                 if k > 0. && m > 0. { t = t.max(k as f32 * step(0.30, 0.62, m + 0.22 * a + 0.14 * b)) }

@@ -927,6 +927,13 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
   `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
   `COLOR_0` over the colour.
+- **Gothic stonework** (`world/gothic.rs`) is lines on a wall's face with a moulding led along them (`Draw::led`): an arch is struck from two
+  middles, every step round it is the same line farther out, tracery halves a window again and again and finds by bisection the ring that
+  fits over each two. Whatever is drawn is a closed body, right side out, or `ruin` could not cut it. Paving is `world/paving.rs`.
+- **Ruins** (`world/ruin.rs`). `Kind::Ruin` holds the shapes of all its parts and breaks them by one surface: a height for each stone's
+  place on the plan, no steeper than a wall comes down, searched until `gone` of it is gone. Each body wholly over it goes, each it crosses
+  is cut by manifold (`solid::Shop`), one with no width to speak of snaps at one height. Fallen pieces are cut out of what went; rubble is dropped stone by
+  stone on a map of heights. All parts are made at once and the last few kept, since each part is asked for on its own.
 - **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 
