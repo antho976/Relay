@@ -227,7 +227,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                     beam(s, [b[0], 0., rail], [b[1], 0., rail + 0.12]);
                     if w > 0.5 {
                         // A brace leans to the post.
-                        let flip = (i + sd as usize) % 2 == 0;
+                        let flip = (i + sd as usize).is_multiple_of(2);
                         let (x0, x1) = if flip { (b[0], b[1]) } else { (b[1], b[0]) };
                         let lean = (x1 - x0) * 0.86;
                         s.limb("Wood", &[[x0 + lean, 0.052, b[2] - 0.02], [x0 + lean * 0.42, 0.052, (b[2] + rail) * 0.55], [x0 - lean * 0.02, 0.052, rail + 0.02]], &[[0.13, 0.125]; 3], 0.10, [0., 1., 0.]);
@@ -258,12 +258,11 @@ pub fn wall(s: &mut Shop, p: &Piece) {
         "brick" => {
             // Bricks where the plaster fell off them.
             let gone = {
-                let o = o;
                 move |x: f64, z: f64| {
                     let edge = [x, l - x, h - z, z + 0.10].into_iter().chain(o.map(|o| ((o[0] - x).max(x - o[1]).max(o[2] - z).max(z - o[3])) - 0.02)).fold(9f64, f64::min);
                     let low = (1. - z / 1.3).clamp(0., 1.) * 0.10;
                     let v = n2(x, z, 0.62, 31 + sd) * 1.35 + n2(x, z, 0.21, 32 + sd) * 0.50 + n2(x, z, 0.07, 33 + sd) * 0.20 + low * 1.6;
-                    (0.33 - 0.27 * age) - v + ((0.16 - edge) * 2.5).max(0.)
+                    (0.27 - 0.27 * age) - v + ((0.16 - edge) * 2.5).max(0.)
                 }
             };
             let (rh, bl) = (0.075, 0.25);
@@ -351,8 +350,10 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
     let foot = [[0., 0.], [0.055, 0.], [0.055, 0.045], [0.030, 0.26], [0.012, 0.275], [0., 0.275]];
     let line = 1.98;
     for (k, c) in cols.iter().enumerate() {
-        s.mould("Dark", c[0], c[1], 0., &foot);
-        for z in [0.075, 0.115] { s.board("Rubber", [c[0] + 0.02, -0.056, z], [c[1] - 0.02, -0.02, z + 0.014]) }
+        let clear = |x: f64, e: f64| match o { Some(o) if o[2] < 0.01 && (x - o[usize::from(e > 0.)]).abs() < 0.02 => x + e * 0.115, _ => x };
+        let (f0, f1) = (clear(c[0], 1.), clear(c[1], -1.));
+        s.mould("Dark", f0, f1, 0., &foot);
+        for z in [0.075, 0.115] { s.board("Rubber", [f0 + 0.02, -0.056, z], [f1 - 0.02, -0.02, z + 0.014]) }
         let w = c[1] - c[0];
         let which = (sd as usize + k) % 3;
         if w < 0.30 { plate(s, "Panel", [c[0], 0.300], [c[1], line - 0.02], 0.); plate(s, "Panel", [c[0], line + 0.055], [c[1], h - 0.02], 0.); continue }
@@ -472,6 +473,7 @@ impl Shop {
     }
 
     /// The same seen from under it, gone where `on` is under 0.
+    #[allow(clippy::too_many_arguments)]
     pub fn sheet_under(&mut self, mat: &'static str, w: f64, d: f64, step: f64, z: &dyn Fn(f64, f64) -> f64, t: f64, on: Option<&dyn Fn(f64, f64) -> f64>) {
         self.on(turned([0., d, 0.], [90., 0., 0.]), |s| s.sheet(mat, [0., w, 0., d], step, t, z, on));
     }

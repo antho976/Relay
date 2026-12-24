@@ -159,9 +159,9 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Brick" => made("clay", &Look { color: Some(h("#7d4632")), rough: Some(0.88), ..look(0.35, 0.45, 0.4) }).map(toned),
         "Lead" => made("steel", &Look { color: Some(h("#4c4e50")), rough: Some(0.55), ..look(0.2, 0.5, 0.5) }),
         "Floor" => match style {
-            "modern" => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#a98a66"))), rough: Some(0.42), ..look(0.05, 0.04, 0.) }),
-            "worn" => made("wood", &Look { kind: kind("pine"), color: Some(l.color.unwrap_or_else(|| h("#6a4a2f"))), rough: Some(0.55), ..look(0.75, 0.60, 0.40) }),
-            _ => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#5f452f"))), rough: Some(0.62), ..look(0.60, 0.55, 0.35) }),
+            "modern" => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#a98a66"))), rough: Some(0.42), ..look(0.05, 0.04, 0.) }).map(|m| sawn(m, 0.45, l.seed)),
+            "worn" => made("wood", &Look { kind: kind("pine"), color: Some(l.color.unwrap_or_else(|| h("#6a4a2f"))), rough: Some(0.55), ..look(0.35, 0.40, 0.30) }).map(|m| sawn(m, 1.1, l.seed)),
+            _ => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#5f452f"))), rough: Some(0.62), ..look(0.35, 0.40, 0.30) }).map(|m| sawn(m, 1.0, l.seed)),
         },
         "Concrete" => made("concrete", &Look { rough: Some(0.6), ..look(0.3, 0.5, 0.3) }),
         "Panelfloor" => made("paint", &Look { color: Some(h("#4a4f54")), under: "steel".into(), rough: Some(0.46), ..look(0.45, 0.30, 0.05) }),
@@ -249,10 +249,12 @@ fn damp(mut m: Mat, a: f64, seed: u32) -> Mat {
 /// where nobody wipes.
 fn sawn(mut m: Mat, much: f64, seed: u32) -> Mat {
     let along = |size: f64, long: f64, s: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], warp: 0.35, rough: 0.62, ..pat(Kind::Fbm, size, s + seed) });
-    let line = along(0.0055, 26., 301).step(0.50, 0.80);
+    let line = along(0.0060, 26., 301).step(0.52, 0.68);
+    let pore = along(0.0030, 30., 304).step(0.54, 0.68);
     let broad = along(0.032, 9., 302);
     m.layers.push(Layer { color: Some(Paint::Ramp(Field::Part, vec![[0.70, 0.68, 0.66], [1., 0.98, 0.95], [0.82, 0.76, 0.70], [1.12, 1.06, 0.98], [0.86, 0.86, 0.86]])), mask: Some(Field::Num(0.9)), multiply: true, ..Default::default() });
-    m.layers.push(Layer { color: one([0.42, 0.36, 0.32]), mask: Some(line * broad.clone().step(0.35, 0.65) * (0.62 * much)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.42, 0.36, 0.32]), height: Some(Field::Num(-0.00025)), mask: Some(line * broad.clone().step(0.35, 0.65) * (0.70 * much)), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: one([0.58, 0.52, 0.47]), mask: Some(pore * (0.60 * much)), multiply: true, ..Default::default() });
     m.layers.push(Layer { color: one([0.62, 0.57, 0.53]), mask: Some(broad.step(0.52, 0.78) * (0.55 * much)), multiply: true, ..Default::default() });
     m.layers.push(Layer { color: one([1.55, 1.48, 1.38]), mask: Some(Field::Edge(0.007).step(0.25, 0.8) * cloud(0.03, 0.66, 303 + seed).step(0.30, 0.62) * (0.62 * much)), multiply: true, ..Default::default() });
     m.layers.push(Layer { color: one([0.34, 0.29, 0.25]), rough: Some(Field::Num(0.85)), mask: Some(Field::Cavity(0.03).step(0.25, 0.9) * (0.75 * much).min(0.9)), multiply: true, ..Default::default() });

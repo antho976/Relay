@@ -218,7 +218,7 @@ fn range(s: &mut Shop, w: f64, top: f64, k: usize) {
     // A back with a shelf for plates.
     s.soft_box("Enamel", [-x, 0.268, top], [x, 0.296, top + 0.34], 0.004, 0.006);
     s.soft_box("Enamel", [-x, 0.15, top + 0.32], [x, 0.296, top + 0.342], 0.010, 0.006);
-    for sx in [-1., 1.] { s.taper("Iron", &crate::model::curve::spline(&[[sx * (x - 0.04), 0.268, top + 0.20], [sx * (x - 0.04), 0.225, top + 0.24], [sx * (x - 0.04), 0.175, top + 0.318]], false, 6), &|_| 0.006, 8) }
+    for sx in [-1., 1.] { s.taper("Iron", &crate::model::curve::spline(&[[sx * (x - 0.04), 0.268, top + 0.20], [sx * (x - 0.04), 0.225, top + 0.24], [sx * (x - 0.04), 0.175, top + 0.320]], false, 6), &|_| 0.006, 8) }
     // Its pipe.
     s.bar("Iron", &[[0.15, 0.225, top], [0.15, 0.225, 1.6], [0.15, 0.225, 2.4]], 0.052, 26);
     for z in [top + 0.40, 1.95] { s.on(at([0.15, 0.225, z]), |s| s.turned("Iron", &[[0.0525, 0.], [0.0565, 0.004], [0.0565, 0.028], [0.0525, 0.032]], 28)) }

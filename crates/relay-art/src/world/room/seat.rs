@@ -58,6 +58,7 @@ fn rail(s: &mut Shop, mat: &'static str, lo: D3, hi: D3, along: usize, face: D3)
 }
 
 /// A board standing over x with an edge cut to a line: `edge(t)` is how high its upper or lower side is.
+#[allow(clippy::too_many_arguments)]
 pub fn shaped(s: &mut Shop, mat: &'static str, x0: f64, x1: f64, y: f64, t: f64, low: &dyn Fn(f64) -> f64, high: &dyn Fn(f64) -> f64) {
     let n = s.seg(24).max(8);
     let mut o: Vec<[f64; 2]> = (0..=n).map(|i| { let q = i as f64 / n as f64; [x0 + (x1 - x0) * q, low(q)] }).collect();

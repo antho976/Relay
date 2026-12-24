@@ -205,6 +205,7 @@ impl Shop {
     }
 
     /// A row of boards side by side along `across`, `n` of them, some shorter than others by up to `off`.
+    #[allow(clippy::too_many_arguments)]
     pub fn boards(&mut self, mat: &'static str, lo: D3, hi: D3, across: usize, n: usize, gap: f64, off: f64) {
         let along = (0..3).filter(|k| *k != across).max_by(|a, b| (hi[*a] - lo[*a]).total_cmp(&(hi[*b] - lo[*b]))).unwrap_or(0);
         // No two of one width.
@@ -262,6 +263,7 @@ impl Shop {
     }
 
     /// A panel that stands: a rounded outline over x and z, `t` thick, its front at `y`.
+    #[allow(clippy::too_many_arguments)]
     pub fn front(&mut self, mat: &'static str, lo: [f64; 2], hi: [f64; 2], y: f64, t: f64, corner: f64, r: f64) {
         let n = self.seg(if corner < 0.012 { 2 } else { 5 });
         let o = rr(hi[0] - lo[0], hi[1] - lo[1], corner, n);
@@ -582,6 +584,7 @@ impl Shop {
     }
 
     /// Books that stand on a shelf from `x0` to `x1`, their backs to -y at `y`, no taller than `most`.
+    #[allow(clippy::too_many_arguments)]
     pub fn books(&mut self, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, full: f64) {
         if self.w.level > 2 { return }
         let mut x = x0;

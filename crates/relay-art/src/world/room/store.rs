@@ -58,6 +58,7 @@ fn things(s: &mut Shop, x: f64, y: f64, z: f64, most: f64, style: &str) {
 }
 
 /// Fills a shelf: runs of books with a gap or a thing here and there.
+#[allow(clippy::too_many_arguments)]
 fn fill(s: &mut Shop, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, p: &Piece) {
     if p.fill <= 0. { return }
     let books = p.style != "scifi" && p.kind != "rack";
@@ -119,7 +120,7 @@ fn bookcase(s: &mut Shop, p: &Piece) {
                 let up = (h - 0.12) / n as f64;
                 let down = k == n - 2 && n > 2;
                 let tip = if down { 7.5 } else { 0. };
-                s.on(turned([-x + t, 0., z], [0., tip, 0.]), |s| { s.board(m, [0.001, -y + 0.004, 0.], [w - 2. * t - 0.001 - if down { 0.012 } else { 0. }, y - 0.012, 0.020]); if down { return } });
+                s.on(turned([-x + t, 0., z], [0., tip, 0.]), |s| { s.board(m, [0.001, -y + 0.004, 0.], [w - 2. * t - 0.001 - if down { 0.012 } else { 0. }, y - 0.012, 0.020]) });
                 for sx in [-1., 1.] { if !(down && sx > 0.) { let u = sx * (x - t - 0.009); s.board(m, [u - 0.009, -y + 0.02, z - 0.020], [u + 0.009, y - 0.02, z - 0.0005]) } }
                 if !down { fill(s, -x + t + 0.004, x - t - 0.004, -y + 0.05, z + 0.020, up - if k + 2 == n { 0.19 } else { 0.05 }, d - 0.09, p) }
             }
@@ -360,8 +361,8 @@ fn drawers(s: &mut Shop, p: &Piece) {
     let share: Vec<f64> = (0..n).map(|k| 1.25 - 0.5 * k as f64 / n.max(2) as f64).collect();
     let all: f64 = share.iter().sum();
     let (mut z, whole) = (z0 + t, h - t - if p.style == "medieval" { 0.010 } else { 0. } - z0 - t);
-    for k in 0..n {
-        let up = whole * share[k] / all;
+    for (k, part) in share.iter().enumerate() {
+        let up = whole * part / all;
         if k > 0 { s.board(m, [-x + t, -y + 0.010, z - 0.006], [x - t, y - 0.012, z + 0.006]) }
         let v = [z + if k > 0 { 0.007 } else { 0.001 }, z + up - if k + 1 < n { 0.007 } else { 0.001 }];
         let worn_out = p.style == "worn" && k == n - 2 && n > 2;
