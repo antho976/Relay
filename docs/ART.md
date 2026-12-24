@@ -791,7 +791,7 @@ frame, and what to type into Unreal and Godot. It looks straight through the smo
 **Films** (`video=True`, or an `out` ending in `.mp4` or `.webm`): a picture that goes round its subject or plays its clip, and
 `art_film` with `video=true`. ffmpeg on PATH writes it (H.264 at a quality that hides its own work); without it an animated .png is written and a note says so.
 
-Weak: what moves through smoke parts it but does not drag it along; a floor that is only `floor=` is not in smoke's way;
+Weak: a floor that is only `floor=` is not in smoke's way;
 haze takes on its far colour for the eye by depth and does not dim red and blue differently, as real air does.
 Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`, and for motion blur, solids and firelight `docs/perf/ART-LIGHT-AND-AIR-2026-12-23.md`.
 
@@ -835,6 +835,9 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
 - **Water** (`fx/water.rs`) is glass of 1.33 that is as deep a colour as asked for. A splash is thrown: each height of its crown left
   the water at its own moment and flies as thrown things do, so a wide one takes longer; then fingers, drops, a jet, rings. A still shows its best moment.
   `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
+- **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
+  eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
+  smoke and motes along their way; haze stands still, and only what the camera does blurs it.
 
 Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3.
 Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.

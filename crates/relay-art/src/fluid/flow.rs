@@ -11,6 +11,9 @@ use super::walls::{Gate, Walls};
 use rayon::prelude::*;
 use std::sync::Arc;
 
+/// How much of what a thing pushes away in a step the air's cells are told of: they are coarse beside a hand.
+const SHOVES: f32 = 0.5;
+
 /// Speed in cells a step, and heat.
 pub type Cell = [f32; 4];
 
@@ -27,6 +30,10 @@ pub struct Flow {
     pub swells: Option<([f32; 3], f32, f32)>,
     /// What stands in its way. With none, all goes as if there were no such thing, to the bit.
     pub walls: Option<Arc<Walls>>,
+    /// Which cells are against something that goes about, how fast that goes, and how much of its speed they take in a step.
+    pub(super) dragged: Vec<(u32, [f32; 3], f32)>,
+    /// How far the box itself goes in a step, with what the smoke comes from: the air in it stays behind.
+    pub drift: [f32; 3],
 }
 
 /// One grid of the pressure's: what is pushed together there, and the pressure that parts it.
@@ -114,7 +121,7 @@ impl Flow {
             }
             m = m.map(|x| x / 2);
         }
-        Flow { n, v: vec![[0.; 4]; all], open, other: vec![[0.; 4]; all], third: vec![[0.; 4]; all], from: vec![[0.; 4]; all], levels, swells: None, walls: None }
+        Flow { n, v: vec![[0.; 4]; all], open, other: vec![[0.; 4]; all], third: vec![[0.; 4]; all], from: vec![[0.; 4]; all], levels, swells: None, walls: None, dragged: Vec::new(), drift: [0.; 3] }
     }
 
     /// Changes cells by their middles, a layer at a time on all threads.
@@ -129,6 +136,11 @@ impl Flow {
 
     pub fn step(&mut self, push: &Push) {
         self.pushed(push);
+        // A hand goes through the air and takes some along.
+        for (i, by, much) in &self.dragged {
+            let c = &mut self.v[*i as usize];
+            (0..3).for_each(|k| c[k] += (by[k] - c[k]) * much);
+        }
         match self.walls.clone() {
             None => self.parted(1),
             Some(w) => self.parted_by(&w),
@@ -257,6 +269,11 @@ impl Flow {
                 }
             }
         });
+        // What comes at the air through a side that is shut parts it, and leaves room behind.
+        for (i, by, _) in self.dragged.iter().filter(|d| g.air[d.0 as usize]) {
+            let i = *i as usize;
+            self.levels[0].b[i] += (0..3).map(|k| by[k] * (g.side[k * 2][i] - g.side[k * 2 + 1][i])).sum::<f32>() * SHOVES;
+        }
         self.levels[0].p.par_iter_mut().for_each(|p| *p = 0.);
         // One round is as good as three: what is left is what cells that hold speeds in their middles always leave.
         cycle_by(&mut self.levels, gates);
@@ -287,20 +304,24 @@ impl Flow {
         let look = Look::new(v, n);
         let mid = |i: usize, z: usize| F4::of(&[(i % w) as f32 + 0.5, (i / w) as f32 + 0.5, z as f32 + 0.5, 0.]);
         let walls = self.walls.as_deref();
+        // Told from the box, the air goes the other way when that goes about.
+        let by = self.drift;
+        let drift = F4::of(&[by[0], by[1], by[2], 0.]);
+        let past = |v: &Cell| -> Cell { [v[0] - by[0], v[1] - by[1], v[2] - by[2], v[3]] };
         // Half a step by its own speed, then the whole by the speed there.
         self.other.par_chunks_mut(w * h).zip(self.from.par_chunks_mut(w * h)).enumerate().for_each(|(z, (out, from))| {
             for (i, (c, q)) in out.iter_mut().zip(from).enumerate() {
                 let p = mid(i, z);
                 // Near what stands there it comes from no further than that, and from this side of it.
-                if let Some(s) = walls.filter(|s| s.meets(z * w * h + i, 0., &v[z * w * h + i])) {
+                if let Some(s) = walls.filter(|s| s.meets(z * w * h + i, 0., &past(&v[z * w * h + i]))) {
                     let (p, own) = (p.to(), &v[z * w * h + i]);
                     let p = [p[0], p[1], p[2]];
-                    let back = |by: &Cell, much: f32| s.until(p, std::array::from_fn(|k| p[k] - by[k] * much));
+                    let back = |by: &Cell, much: f32| { let by = past(by); s.until(p, std::array::from_fn(|k| p[k] - by[k] * much)) };
                     let at = if s.solid(z * w * h + i) { p } else { back(&s.look(v, back(own, 0.5)), 1.) };
                     (*c, *q) = (if s.solid(z * w * h + i) { [0.; 4] } else { s.look(v, at) }, [at[0], at[1], at[2], 0.]);
                     continue;
                 }
-                let at = p.sub(look.at4(p.sub(F4::of(&v[z * w * h + i]).mul(F4::all(0.5)))));
+                let at = p.sub(look.at4(p.sub(F4::of(&v[z * w * h + i]).sub(drift).mul(F4::all(0.5))))).add(drift);
                 (*c, *q) = (look.at4(at).to(), at.to());
             }
         });
@@ -310,7 +331,7 @@ impl Flow {
         self.third.par_chunks_mut(w * h).enumerate().for_each(|(z, out)| {
             for (i, c) in out.iter_mut().enumerate() {
                 let (p, k) = (mid(i, z), z * w * h + i);
-                if walls.is_some_and(|s| s.meets(k, 0., &v[k])) {
+                if walls.is_some_and(|s| s.meets(k, 0., &past(&v[k]))) {
                     *c = there[k];
                     if (0..3).any(|a| from[k][a] < 0. || from[k][a] > top[a]) {
                         c[3] = 0.;
@@ -318,7 +339,7 @@ impl Flow {
                     continue;
                 }
                 let own = F4::of(&v[k]);
-                let back = again.at4(p.add(look.at4(p.add(own.mul(F4::all(0.5))))));
+                let back = again.at4(p.add(look.at4(p.add(own.sub(drift).mul(F4::all(0.5))))).sub(drift));
                 let q = &from[k];
                 let (lo, hi) = look.range(F4::of(q));
                 *c = F4::of(&there[k]).add(own.sub(back).mul(F4::all(0.5))).max(lo).min(hi).to();

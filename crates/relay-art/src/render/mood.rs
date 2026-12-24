@@ -558,8 +558,11 @@ impl Behind {
 impl MotesAsk {
     /// Drawn over the finished light: each where it is in the air, hidden by what is before it, soft
     /// where the lens would have it so. `t` is seconds into the clip.
-    /// `eye` sees all of the picture, `part` of which is drawn.
-    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, part: [f32; 4], r: f32, t: f32) {
+    /// `eye` sees all of the picture, `part` of which is drawn; `open` is how many seconds the lens is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, part: [f32; 4], r: f32, t: f32, open: f32) {
+        // Where the eye is as the lens opens and as it shuts.
+        let ends = eye.goes.as_ref().filter(|_| open > 0.).map(|g| [eye.gone(g, -0.5), eye.gone(g, 0.5)]);
         let [w, h] = f.size;
         let whole = [w as f32 / (part[2] - part[0]), h as f32 / (part[3] - part[1])];
         let corner = [part[0] * whole[0], part[1] * whole[1]];
@@ -628,7 +631,22 @@ impl MotesAsk {
             // Out of focus it is a disc, however it moves.
             let long = if blur > own { 0. } else { long };
             let q = eye.see(p);
-            Some(Dot { at: [q[0] * whole[0] - corner[0], q[1] * whole[1] - corner[1]], way: way.map(|x| x / speed), long, r: wide, light: mul(light, part * lets) })
+            let (mut way, mut long, mut light): ([f32; 2], f32, V3) = (way.map(|x| x / speed), long, mul(light, part * lets));
+            if open > 0. {
+                // While the lens is open it goes on, and what looks at it does: a streak with as much light in it.
+                let half = mul(v, open / 2.);
+                let [a, b] = match &ends { Some([a, b]) => [a.see(sub(p, half)), b.see(add(p, half))], None => [eye.see(sub(p, half)), eye.see(add(p, half))] };
+                let gone = [(b[0] - a[0]) * whole[0] / 2., (b[1] - a[1]) * whole[1] / 2.];
+                let far = gone[0].hypot(gone[1]);
+                if far > 0.1 && far.is_finite() {
+                    light = mul(light, (wide + long) / (wide + long + far * 1.13));
+                    let on = if way[0] * gone[0] + way[1] * gone[1] >= 0. { 1. } else { -1. };
+                    let both = [way[0] * long + gone[0] * on, way[1] * long + gone[1] * on];
+                    long = both[0].hypot(both[1]).max(1e-6);
+                    way = both.map(|x| x / long);
+                }
+            }
+            Some(Dot { at: [q[0] * whole[0] - corner[0], q[1] * whole[1] - corner[1]], way, long, r: wide, light })
         }).collect();
         for m in &dots {
             // Its tail grows faint by as much as it is one: a disc that hardly moves has no line across it.
