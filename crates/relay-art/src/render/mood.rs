@@ -23,7 +23,7 @@ use std::sync::Arc;
 type Res<T> = Result<T, String>;
 
 /// `art_spec("atmosphere")`.
-pub const SPEC: &str = r##"Air, mood and effects. All are options of render()/art_render (art_spec("render")) and go with every other one.
+pub const SPEC: &str = r##"Air and mood. Orbs, beams, lightning, auras, trails: art_spec("effects"). All are options of render()/art_render (art_spec("render")) and go with every other one.
 mood      a whole look in one word, and anything said besides goes over it: saint (warm backlight, gold halo, embers, cavern)
           hero (warm rim) forge moonlit crypt battle. Each sets light, haze, motes, background, bloom, vignette, tone, grade.
 haze      .3: hides so much of what is far behind; lamps make shafts in it. {much, color, ahead 0..0.9 (glows towards a

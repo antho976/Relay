@@ -194,6 +194,38 @@ pub enum Extra {
     Zip { w: f64 },
     Belt { w: f64, t: f64 },
     Buckle { w: f64 },
+    /// Things sewn on in a row along an edge.
+    Row(Box<Row>),
+    /// A ribbon along an edge.
+    Ribbon(Edging),
+}
+
+/// A row of flat shapes or of solids along an edge of a cloth.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Row {
+    /// A flat shape's outline, from -1 to 1; or a solid, its z out of the cloth and its y up it.
+    pub outline: Vec<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solid: Option<Shape>,
+    pub along: String,
+    /// How large, how many in all, how far apart: one for each pleat when neither is said, and side by side with room between where there are none.
+    pub size: f64,
+    pub n: u32,
+    pub every: f64,
+    /// From the edge to its foot, and how many degrees it is turned.
+    pub up: f64,
+    pub turn: f64,
+    /// As thick as the cloth when 0.
+    pub t: f64,
+}
+
+/// A ribbon `w` wide, `up` from the edge.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Edging {
+    pub along: String,
+    pub w: f64,
+    pub up: f64,
+    pub t: f64,
 }
 
 /// Everything the simulation depends on, and so its key.
@@ -239,6 +271,52 @@ pub enum Cut {
     Wear(Box<Wear>),
     Hang(Box<Hang>),
     Scarf(Box<Scarf>),
+    Sewn(Box<Sewing>),
+}
+
+/// Cloth sewn in folds along a line of a body or an edge of a garment ([`crate::cloth::sew`]). Lengths are in metres.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sewing {
+    /// A seam's name ("waist"), one place it goes round ("thigh_l:.3"), two or more that a line goes through, or the
+    /// name of an edge of `edge`.
+    pub along: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Shape>,
+    /// Where its other end is held as well: a puff.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// One of [`crate::cloth::sew::FOLDS`].
+    pub folds: String,
+    /// How long it is, how far it goes on past its line the other way, and how wide a flat band over its seam is.
+    pub h: f64,
+    pub head: f64,
+    pub band: f64,
+    /// How much cloth there is to its line's length; how wide a fold is, 0 as the cloth would; how far down pleats are sewn.
+    pub full: f64,
+    pub wide: f64,
+    pub sewn: f64,
+    /// How much wider it gets each metre down, how many degrees it stands off its line at first, how far a puff stands off the arm.
+    pub flare: f64,
+    pub stand: f64,
+    pub bulge: f64,
+    /// It goes up from its line.
+    pub up: bool,
+    /// `straight`, `points` or `scallops`, how many, and how deep they are cut.
+    pub hem: String,
+    pub points: u32,
+    pub deep: f64,
+    /// Rows of it one over the other, and what share of each the one above covers.
+    pub tiers: u32,
+    pub lap: f64,
+    /// How much longer it is behind, and at its one side than at its other.
+    pub train: f64,
+    pub slant: f64,
+    /// How far off what is under it.
+    pub out: f64,
+    /// How unlike each other its folds are, 0 to 1.
+    pub uneven: f64,
+    /// The flare was not asked for: less of it where the cloth would have none left for folds.
+    pub free: bool,
 }
 
 /// Cloth hung from a line of places on a body, the first of what it falls on.
@@ -439,6 +517,9 @@ pub struct AssetRecipe {
     /// What `material()` says of those it is made of.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stuffs: Vec<crate::tex::stuff::Stuff>,
+    /// Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
+    #[serde(skip)]
+    pub scenic: bool,
     pub span: Span,
 }
 
@@ -489,12 +570,24 @@ pub struct FigureRecipe {
     /// Gloves made on its hands (`gloves()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gloves: Vec<GlovesRecipe>,
+    /// Hair as strands (`groom()`): grown on what is made, so nothing of it is in the body.
+    #[serde(skip)]
+    pub grooms: Vec<crate::groom::GroomRecipe>,
     pub faces: Vec<FaceShape>,
     /// A body whose weights the skin takes; its own bones' nearness when left out.
     pub weights: Option<String>,
     pub done: Option<Finish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<crate::tex::Texture>,
+    /// What its skin has: lines, pores, scars (`skin()`); painted, so its body does not ask.
+    #[serde(skip)]
+    pub hides: Vec<crate::hide::HideRecipe>,
+    /// What lies on it, skin and clothes: blood, wet, dirt (`stain()`); painted too.
+    #[serde(skip)]
+    pub stains: Vec<crate::hide::stain::StainRecipe>,
+    /// What is cut into its skin or grows out of it (`maw()`, `eye()`, `horn()`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grafts: Vec<crate::rig::graft::Graft>,
     /// Things simulated (`physics.sim()`): its bones are what moves in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sim: Option<Box<crate::physics::bake::Sim>>,
@@ -996,23 +1089,43 @@ pub struct RenderRecipe {
     pub span: Span,
 }
 
+/// An effect a recipe makes: what `fx/ask.rs` reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EffectRecipe {
+    pub name: String,
+    pub ask: serde_json::Map<String, serde_json::Value>,
+    pub span: Span,
+}
+
 /// Everything a recipe file said.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Recipe {
     pub assets: Vec<AssetRecipe>,
     pub figures: Vec<FigureRecipe>,
     pub placed: Vec<Placed>,
+    /// A whole place (`world.place`): it stands before all that `placed` and `falls` put in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Box<crate::place::Place>>,
     /// Things let go of in the level (`physics.pile()`), left where they come to rest.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub falls: Vec<crate::physics::place::Fall>,
     /// Pictures that repeat (`tex.tile`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<crate::tex::Tile>,
+    /// Materials laid on by how a surface faces (`tex.cover`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<crate::tex::cover::Cover>,
+    /// How its water looks (`tex.water`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waters: Vec<crate::tex::water::Water>,
     /// Land that is written for an engine's own terrain too (`world.terrain(name=)`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lands: Vec<(String, crate::world::land::Land)>,
     /// Pictures it asks for (`render`), drawn only when asked for by name.
     pub renders: Vec<RenderRecipe>,
+    /// Orbs, beams and the rest (`effect`), for its pictures and for the game.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<EffectRecipe>,
     /// Files the recipe reads (`solid.file`), with where it first says so.
     pub files: Vec<(String, Span)>,
     /// What `print()` wrote.

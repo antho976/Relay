@@ -258,11 +258,12 @@ fn world(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), w: &Arc<World>,
 fn named(job: &Job) {
     use crate::render::{eye::{Eye, Goes}, scene::Catch, shoot::Shot, trace::Rules, volume::{Haze, Layer, Puff}};
     for t in job.moments.iter().flat_map(|m| m.iter()) {
-        let Thing { mesh: _, mats, xf: _, seen: _, subject: _ } = t;
+        let Thing { mesh: _, mats, xf: _, seen: _, subject: _, many: _ } = t; // `many`: refused in draw.rs
         for m in mats.iter() {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
                 thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
+                other: _, cover: _, water: _, grain: _, // refused in draw.rs
             } = m;
         }
     }

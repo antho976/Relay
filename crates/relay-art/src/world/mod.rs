@@ -11,12 +11,21 @@ materials is a kit: a.add(kit, at, rot, mats={"Bark": "OakBark"}) adds every par
 
 world.rock(size, kind="crag", seed, rough=.5)   boulder crag layered slab pebble cliff; size its longest side or (x, y, z). Paint it:
   a.texture({"Rock": tex.like("limestone", moss=.3)}) bakes the fine stone into its 6,000 triangles
+world.rock(200, "tower")   as large as a hill, a number its height: tower pillar (karst) spire wall butte arch columns (basalt) splinters plateau
+  rough, beds=1 how far its layers stand out, bed= metres each, scree=0..1 how high what fell lies, fine=260 places along its longest side (900 most)
+  hollow={"face": 0, "floor": 0, "width": 14, "height": 24, "depth": 12} a room to build in, face degrees round from -y; a list for several.
+  It goes on under z = 0, to stand on a slope. 160,000 triangles, for Nanite: done(tris=) says other. Paint it with tex.cover(): art_spec("covers")
 world.terrain(size, height, kind="mountains", seed, erode=1, plan, pads=[(x, y, r)], name)   mountains hills valley canyon island volcano
-  dunes, cut by its own rivers. pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
+  dunes, cut by its own rivers. streams= pools= lake= paths= falls and terraces: art_spec("water"). pads: level places to build on. plan: lambda u, v: 0 to 1, or rows, where it should be high.
   name="Vale": export also writes Vale_Height.png (16 bits) and masks Rock Soil Flow Grass for Unreal's Landscape, whose scale and
   place are in the answer; ue_model {art, landscape: true} makes it one. Paint the mesh with tex.like("land", kind="temperate"|"alpine"|"desert"|"coast"|"volcanic", snow=0)
 world.tree(kind="oak", height, width, seed, leaves=1, lean)   oak birch maple poplar willow pine spruce palm dead bush: Bark, Leaves
+  umbrella (twisted trunk, one flat dome of needles) cloud (pads of needles) giant (bare forks, 300 m). Any of them otherwise:
+  crown= round umbrella cone layers column weeping spread   leaf= oval maple narrow needles none   clear=0..1 bare trunk, of its height
+  twist= turns it winds   roots=0..1.5 how far they run over the ground   gnarl= thick= times its own.
+  Paint: tex.cover("Bark", "bark"); material("Leaves", like="foliage"|"needles", color="#a3180f"), and mats={"Leaves": "Red"} in a.add()
 world.plant(kind="grass", height, width, n, seed)   grass reed fern: Grass or Leaves; roots stump: Bark; mushroom crystal
+  flowers (a bed: Leaves, Petals) moss (a cushion: Moss); over an edge along x, down its face to -y: vines (Bark, Leaves) rootfall (dead roots: Bark)
 world.ivy(on, height, width, n, seed, at)   climbs a solid
   How much the wind moves a point is in the vertex colour's alpha, 0 where it is rooted; 1 on what no wind moves in other assets.
 Kit pieces run from x = 0 to their length, so the next stands at x = length; age 0 new, .5 worn, .8 a ruin with its stones at its foot.
@@ -46,12 +55,16 @@ gate.done(collide="mesh")
 ```
 A valley, trees, painted rocks, a cottage, a ruin: crates/relay-art/recipes/world.star."##;
 
+pub mod bed;
+pub mod course;
 pub mod kit;
 pub mod land;
+pub mod massif;
 pub mod plant;
 pub mod prop;
 pub mod rock;
 pub mod tree;
+pub mod water;
 
 use relay_mesh::Mesh;
 use serde::Serialize;
@@ -59,11 +72,13 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum Kind {
     Rock(rock::Rock),
+    Massif(massif::Massif),
     Land(land::Land),
     Tree(tree::Tree),
     Plant(plant::Plant),
     Kit(kit::Kit),
     Prop(prop::Prop),
+    Water(Box<water::Water>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -77,28 +92,82 @@ pub struct Grown {
 
 impl Grown {
     pub fn keeps_uv(&self) -> bool {
-        !matches!(self.what, Kind::Rock(_))
+        !matches!(self.what, Kind::Rock(_) | Kind::Massif(_))
     }
 
     /// How many triangles are enough for a stone of its kind.
     pub fn tris(&self) -> Option<u32> {
+        // A tower is seen from its foot too, and no picture is painted over all of it: it keeps what it is made of.
+        if matches!(self.what, Kind::Massif(_)) { return Some(160_000) }
         let Kind::Rock(r) = &self.what else { return None };
         Some(match r.kind.as_str() { "pebble" => 1200, "cliff" => 18000, "layered" => 8000, _ => 6000 })
     }
 
     /// Whether it is made far finer than a game wants, to be thinned and to have its pictures painted from.
     pub fn fine(&self) -> bool {
-        matches!(self.what, Kind::Rock(_))
+        matches!(self.what, Kind::Rock(_) | Kind::Massif(_))
+    }
+}
+
+/// What the leaves are of which a recipe says nothing: a stuff light comes through.
+pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
+    let crate::recipe::Shape::Solid(s) = s else { return None };
+    match &**s {
+        crate::recipe::Solid::Model(o) => match &**o {
+            crate::model::Op::Grown(Grown { what: Kind::Tree(t), part: 1, .. }) => Some(if t.needles() { "needles" } else { "foliage" }),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed" | "fern" | "moss") || p.kind == "flowers" && *part == 0 || matches!(p.kind.as_str(), "ivy" | "vines") && *part == 1 => Some("foliage"),
+            crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
+            _ => None,
+        },
+        crate::recipe::Solid::Moved { of, .. } => leafy(of),
+        _ => None,
+    }
+}
+
+/// Whether a part is water, and whether that falls.
+pub fn watery(s: &crate::recipe::Shape) -> Option<bool> {
+    grown(s).and_then(|g| match &g.what { Kind::Water(w) => w.stuff(g.part).map(|k| k == "falls"), _ => None })
+}
+
+/// Whether a part is as large as the outdoors is.
+pub fn large(s: &crate::recipe::Shape) -> bool {
+    grown(s).is_some_and(|g| matches!(g.what, Kind::Land(_) | Kind::Water(_) | Kind::Massif(_)) || matches!(&g.what, Kind::Tree(t) if t.high > 20.))
+}
+
+/// How high a rock was asked to be.
+pub fn high(s: &crate::recipe::Shape) -> Option<f64> {
+    match &grown(s)?.what { Kind::Massif(m) => Some(m.size[2]), Kind::Rock(r) => Some(r.size[2]), _ => None }
+}
+
+/// What a shape was grown as, however it was moved since.
+pub fn grown(s: &crate::recipe::Shape) -> Option<&Grown> {
+    let crate::recipe::Shape::Solid(s) = s else { return None };
+    match &**s {
+        crate::recipe::Solid::Model(o) => match &**o { crate::model::Op::Grown(g) => Some(g), _ => None },
+        crate::recipe::Solid::Moved { of, .. } => grown(of),
+        _ => None,
+    }
+}
+
+/// How far what lies near darkens it, in metres, where a few centimetres would not show: rock as large as a hill.
+pub fn shade(s: &crate::recipe::Shape) -> f64 {
+    let crate::recipe::Shape::Solid(s) = s else { return 0. };
+    match &**s {
+        crate::recipe::Solid::Model(o) => match &**o { crate::model::Op::Grown(Grown { what: Kind::Massif(m), .. }) => m.size[0].min(m.size[1]).min(m.size[2]) * 0.12, _ => 0. },
+        crate::recipe::Solid::Moved { of, .. } => shade(of),
+        _ => 0.,
     }
 }
 
 pub fn grow(g: &Grown) -> Result<Mesh, String> {
     match &g.what {
         Kind::Rock(r) => rock::rock(r),
+        Kind::Massif(m) => massif::massif(m, g.level),
         Kind::Land(l) => land::mesh(l, g.level),
         Kind::Tree(t) => tree::tree(t, g.part, g.level),
         Kind::Plant(p) => plant::plant(p, g.part, g.level),
         Kind::Kit(k) => kit::kit(k, g.part, g.level),
         Kind::Prop(p) => prop::prop(p, g.part, g.level),
+        Kind::Water(w) => water::water(w, g.part, g.level),
     }
 }
