@@ -434,14 +434,17 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         }
         "paint" => {
             let c = own("#5b6b4a");
-            let mut v = made(if l.under == "paint" { "steel" } else { &l.under }, &Look { kind: None, color: None, wear: 0.4, dirt: 0.2, rough: None, ..l.clone() })?.layers;
+            // Knocked bare not long ago: what is under it shines.
+            let mut v = made(if l.under == "paint" { "steel" } else { &l.under }, &Look { kind: None, color: None, wear: 0.4, dirt: 0.1, age: l.age.min(0.25), rough: Some(0.27), ..l.clone() })?.layers;
             // Gone at the edges and in chips with torn rims; its primer looks out all round them.
             let cut = 0.92 - 0.55 * wear;
             let rag = (o.cloud(0.02, 0.68, 0.4, 51) + Field::Num(-0.5)) * 1.3;
             let chips = (o.holes(0.024, 0.32, 52) + (o.cloud(0.009, 0.72, 0., 69) + Field::Num(-0.5)) * 1.1).step(0.15, 0.95) * o.cloud(0.10, 0.55, 0.3, 53).step(0.62 - 0.3 * wear, 0.72 - 0.3 * wear);
             let gone = (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) + rag + Field::Num(0.02)).max(chips * (cut + 0.12)).max(Field::mark("broken") * 1.2);
             let r = o.rough(0.42);
-            v.push(o.on("plaster", Layer { color: one(to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6)), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(gone.clone().step(cut + 0.055, cut + 0.035)), fill: 0.6, ..Default::default() }));
+            // Red lead on what rusts.
+            let rusts = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust");
+            v.push(o.on("plaster", Layer { color: one(if rusts { to(shade(c, 0.7, 0.4), h("#7c4a35"), 0.75) } else { to(shade(c, 0.9, 0.7), h("#8b7f74"), 0.6) }), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(6e-5)), mask: Some(gone.clone().step(cut + 0.095, cut + 0.065)), fill: 0.6, ..Default::default() }));
             // Metal and plastic are sprayed; wood and walls get a brush, whose hairs show.
             let sprayed = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust" | "brass" | "bronze" | "copper" | "gold" | "plastic");
             v.push(o.on(if sprayed { "sprayed" } else { "paint" }, Layer {

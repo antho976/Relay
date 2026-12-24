@@ -340,6 +340,7 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
     let ranked = if b.knows("family") { one_of(b, "family", usual.family.as_deref(), &crate::ornament::rank::names())? } else { None };
     if ranked.is_some() && b.get("family").is_some() && b.get("fill").or(b.get("centre")).is_some_and(|v| !v.is_none()) { anyhow::bail!("{} says what each panel gets by its size: leave out fill= and centre=, or family=", b.what("family")) }
     let family = ranked.filter(|_| b.get("fill").is_none() && b.get("centre").is_none());
+    if let Some(n) = b.get("fill").and_then(|v| v.unpack_str()).filter(|n| crate::ornament::rank::family(n).is_some() && !motif::FILLS.contains(n)) { anyhow::bail!("{} {n:?} is a family, all of whose parts go together: family={n:?} and no fill=", b.what("fill")) }
     let d = Design {
         fill: one_of(b, "fill", usual.fill.as_deref().filter(|_| family.is_none()), &motif::FILLS)?.filter(|f| f != "plain"),
         family,
@@ -368,7 +369,8 @@ fn metal<'v>(b: &Bound<'v>, what: &str, usual: Option<&str>, heap: Heap<'v>) -> 
         Some("bronze") => ("#a9743f", 1., 0.34),
         Some("copper") => ("#c9774f", 1., 0.3),
         Some("iron") => ("#6d6a66", 1., 0.45),
-        Some(n) if !n.starts_with('#') => anyhow::bail!("{what}() `metal` is gold, silver, bronze, copper, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
+        Some("steel") => ("#c3c3c4", 1., 0.26),
+        Some(n) if !n.starts_with('#') => anyhow::bail!("{what}() `metal` is gold, silver, bronze, copper, iron, steel, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
         _ => return Ok((Some(color(said.expect("said"), heap, &format!("{what}() `metal`"))?), 0., 0.5)),
     };
     Ok((mats::hex(tone), metal, rough))
@@ -685,6 +687,17 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         out.push(Layer { color: Some(Paint::One([1. - shade; 3])), mask: Some(is(orn::Is::Off).step(line * 0.9, -line * 0.1)), multiply: true, ..Default::default() });
         let crest = is(orn::Is::Crest);
         let grain = Field::noise(Kind::Fbm, line * 6., 31);
+        // Cut and no metal said: the thing's own, bright at the lips the graver left and black where the wax stays.
+        if sunk && b.get("metal").is_none() {
+            out.push(Layer {
+                color: Some(Paint::Ramp(crest.clone().step(0.05, 0.70), vec![[1.15; 3], [0.34; 3], [0.10; 3], [0.055; 3]])),
+                rough: Some(crest.clone().step(0.1, 0.8) * 0.45 + grain * 0.10 + Field::Num(0.22)),
+                height: Some(crest * -raise), mask: Some(is(orn::Is::Mask)), fill: 0., multiply: true,
+                glow: b.get("glow").map(|v| color(v, heap, "engrave() `glow`").map(Paint::One)).transpose()?,
+                ..Default::default()
+            });
+            return Ok(LayerValue(out));
+        }
         out.push(Layer {
             // In a groove the light is at its lips and the dirt at its bottom.
             color: Some(if sunk { Paint::Ramp(crest.clone().step(0.15, 0.95), vec![tone, tone.map(|x| x * 0.80), dark.map(|x| x * 0.35)]) } else { Paint::Ramp(crest.clone().step(0., if how == "raised" { 0.75 } else { 0.35 }), vec![dark, tone]) }),

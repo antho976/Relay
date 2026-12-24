@@ -343,8 +343,8 @@ tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() o
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
   Of armour in lames the great plate and the outermost lame have a border, and one has the medallion; every=True: a border on all.
   A blade, and all that is long and draws in to one end, has a field by its guard that runs out to a point.
-  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron "#hex"
-  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
+  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron steel "#hex"
+  how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
     inlaid (flush) pierced (through: the material is a mask)
 tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, raise=.0006, rough, shade, glow)
   the same on every panel: what is said here goes over all of it, but on a blade it keeps to the field by the guard (every=True: end to end)
