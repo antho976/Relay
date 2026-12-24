@@ -4,6 +4,7 @@
 use super::build::HumanRecipe;
 use super::{found, human, Group, Human, More};
 use crate::recipe::FigureRecipe;
+use crate::rig::beast::build::BeastRecipe;
 use crate::rig::grow::{Form, Lump};
 use crate::rig::{hang_on, Figure, Hang, Morph};
 use relay_mesh::math::V3;
@@ -26,7 +27,21 @@ pub fn groups(h: &HumanRecipe, r: &FigureRecipe, f: &Figure, lumps: &[Lump], slo
         // grow(tris=0) is the skin as fine as it can be, for what is baked from it.
         h.tris = if g.tris == 0 { 160_000 } else { g.tris };
     }
-    let more: Vec<More> = lumps.iter().zip(&r.lumps).map(|(l, said)| {
+    whole(human(&h, &mores(r, f, lumps))?, f, slot)
+}
+
+/// The same of a beast.
+pub fn beast(b: &BeastRecipe, r: &FigureRecipe, f: &Figure, lumps: &[Lump], slot: &mut dyn FnMut(&str) -> u32) -> Result<Whole, String> {
+    let mut b = b.clone();
+    if let Some(g) = &r.grow {
+        b.tris = if g.tris == 0 { 160_000 } else { g.tris };
+    }
+    whole(crate::rig::beast::beast(&b, &mores(r, f, lumps))?, f, slot)
+}
+
+/// What cap() and egg() add to a body.
+fn mores(r: &FigureRecipe, f: &Figure, lumps: &[Lump]) -> Vec<More> {
+    lumps.iter().zip(&r.lumps).map(|(l, said)| {
         let bone = f.joints[l.bone as usize].name.clone();
         let mat = said.mat.clone();
         let of = |bar, at, r, turn| More { bar, at, r, turn, bone, melt: l.melt, mat, hollow: l.hollow };
@@ -34,8 +49,10 @@ pub fn groups(h: &HumanRecipe, r: &FigureRecipe, f: &Figure, lumps: &[Lump], slo
             Form::Bar { a, b, ra, rb } => of(Some([*a, *b]), *a, [*ra, *rb, 0.], [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]),
             Form::Egg { at, r, turn } => of(None, *at, *r, *turn),
         }
-    }).collect();
-    let made = human(&h, &more)?;
+    }).collect()
+}
+
+fn whole(made: Arc<Human>, f: &Figure, slot: &mut dyn FnMut(&str) -> u32) -> Result<Whole, String> {
     let bones = made.names.iter().map(|n| f.joint(n).map(|j| j as u16).ok_or_else(|| format!("the body needs its bone {n}"))).collect::<Result<_, _>>()?;
     let meshes = made.parts.iter().map(|g: &Group| {
         let mut m = Mesh::from_triangles(g.at.clone(), &g.tris);

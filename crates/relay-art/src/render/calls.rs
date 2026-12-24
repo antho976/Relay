@@ -181,7 +181,7 @@ impl Reader<'_> {
             if let Some(a) = recipe.assets.iter().find(|a| a.name == name && a.texture.is_some()) {
                 named_again(&mut f, &o.built.finished.mesh, a);
             }
-            Ok(Arc::new(f))
+            Ok::<_, String>(Arc::new(f))
         }).map_err(fail)
     }
 

@@ -1,5 +1,6 @@
 //! One groom made on a figure as it stands: roots spread, guides combed, strands told which they go by.
 
+use super::coat::Coat;
 use super::comb::{round, Combing, Guide, ROW, WISP};
 use super::head::{Head, Near, Seed, Skin};
 use super::land::{is_hairy, Land};
@@ -11,10 +12,12 @@ use rayon::prelude::*;
 use relay_mesh::math::{add, len, mul, sub, V3};
 
 /// `bare`: its skin whole, with what clothes hide.
-pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::rig::human::build::HumanRecipe>) -> Result<Groom, String> {
+pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::rig::human::build::HumanRecipe>, beast: Option<&crate::rig::beast::build::BeastRecipe>) -> Result<Groom, String> {
+    let coat = Coat::of(r, beast, f)?;
     let names = if f.named.is_empty() { &f.mats } else { &f.named };
     let slots = f.mesh.u32s("named").or_else(|| f.mesh.u32s("mat")).unwrap_or_default();
     let head = match Head::of(f, bare, human) {
+        _ if coat.is_some() => Head::none([0.; 3], coat.as_ref().map_or(0.01, Coat::cm)),
         Ok(h) => h,
         Err(_) if r.on.is_some() || !r.lines.is_empty() => {
             let (lo, hi) = f.mesh.bounds().unwrap_or(([0.; 3], [1.; 3]));
@@ -24,9 +27,14 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     };
     let cm = head.size;
     let s = r.style(cm);
+    let s = coat.as_ref().map_or(s, |c| c.style(s));
     let first: Vec<V3> = r.lines.iter().map(|l| l[0]).collect();
     // ---- where it grows
-    let skin = if let Some(on) = &r.on {
+    let skin = if let Some(c) = &coat {
+        let mat = bare.mesh.u32s("mat").unwrap_or_default();
+        let furry: Vec<bool> = bare.mats.iter().map(|m| matches!(m.as_str(), "Skin" | "Head")).collect();
+        Skin::new(bare, |t| mat.get(t).is_some_and(|m| furry.get(*m as usize) == Some(&true)), |p| c.much(p))
+    } else if let Some(on) = &r.on {
         let k = names.iter().position(|n| n == on).ok_or_else(|| format!("on={on:?}: it has no such material; it has {}", names.join(", ")))? as u32;
         Skin::new(f, |t| slots.get(t) == Some(&k), |_| 1.)
     } else {
@@ -63,7 +71,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let tried: Vec<(V3, V3)> = seeds.iter().step_by((seeds.len() / 300).max(1)).map(|s| (s.at, s.up)).collect();
     let land = Land::new(f, bare, if s.is_scalp() { &tried } else { &[] }, cm);
     let combing = Combing::new(r, s, &head, &land);
-    let mut guides = combing.all(&seeds);
+    let mut guides = coat.as_ref().map_or_else(|| combing.all(&seeds), |c| c.all(&combing, &seeds));
     if !r.lines.is_empty() { drawn(r, &seeds, &mut guides, &combing) }
     let n = s.points;
     // ---- strands, and the locks they are of
@@ -157,13 +165,14 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let hang: Vec<Hang> = guides.par_iter().zip(&seeds).flat_map_iter(|(g, seed)| {
         let own = if lash { hang_on(bones.first().map(|b| vec![(b.0, 1.)]).unwrap_or_default(), 4) } else { skin.hang(seed) };
         let scalp = s.is_scalp();
+        if let Some(c) = &coat { return g.at.iter().map(|p| c.hang(*p, seed.at, own)).collect::<Vec<_>>() }
         g.at.iter().map(|p| if scalp && !bones.is_empty() { hung(*p, &bones) } else { own }).collect::<Vec<_>>()
     }).collect();
     let mut g = Groom {
         kind: r.kind.clone(), mat: r.mat.clone(), style: s, look: r.look.clone(), seed: r.seed, cm, n,
         tie: guides.iter().map(|g| [g.tie, g.row, g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()]).collect(),
         guides: Vec::with_capacity(guides.len() * n), ground: Vec::with_capacity(guides.len() * n), roof: Vec::with_capacity(guides.len() * n), hang, roots, locks: [big, little],
-        side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris,
+        side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris, varied: coat.is_some(), tones: Vec::new(),
     };
     for x in guides { g.guides.extend(x.at); g.ground.extend(x.ground); g.roof.extend(x.roof) }
     if blunt { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm) }

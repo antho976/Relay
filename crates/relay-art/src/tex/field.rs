@@ -127,6 +127,8 @@ pub enum Field {
     Visage(Box<super::visage::Visage>),
     /// What a figure's skin has at a place (`hide::Marks`), once it is made; nothing before.
     Hide { of: Option<std::sync::Arc<crate::hide::marks::Marks>>, is: crate::hide::marks::Is },
+    /// Something of a beast that was made by `beast()`.
+    Pelt { of: super::hide::Beast, is: super::hide::HideIs },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -325,6 +327,8 @@ pub struct Scene {
     pub stamps: Vec<(Field, V3, [V3; 3])>,
     /// Ornament drawn for this model.
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
+    /// A beast's locks and scales, by which of the two it is.
+    pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
@@ -361,6 +365,8 @@ pub struct Batch {
     lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
     /// And what the skin has at each: all its coats ask.
     hide: std::cell::RefCell<Vec<Hidden>>,
+    /// Where on a beast they are, and the locks and scales there.
+    pub(super) hides: std::cell::RefCell<Vec<(u8, Vec<[f32; 4]>)>>,
 }
 
 impl Batch {
@@ -376,6 +382,7 @@ impl Batch {
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
         self.hide.get_mut().clear();
+        self.hides.get_mut().clear();
     }
 }
 
@@ -619,6 +626,7 @@ impl Field {
                 });
                 out.iter_mut().zip(&had[i].1).for_each(|(o, v)| *o = v[*is as usize]);
             }
+            Field::Pelt { of, is } => is.run(of, b, s, out),
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {
                 let by = 1. / (*r * *r) as f32;

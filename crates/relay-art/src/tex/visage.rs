@@ -359,8 +359,8 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
         put(hair(drawn(What::Scalp, (0.35 + 0.65 * k.scalp).min(1.), 0.12 + 0.20 * k.scalp, 213) * (0.9 * k.scalp).min(0.9), k.hair));
     }
     let brown = k.brows.unwrap_or(k.hair);
-    put(shade(to([1.; 3], brown, 0.60), on(Visage::Brow(thick)) * 0.45));
-    put(hair(drawn(What::Brow, 1. - 0.25 * old.min(1.), 1., 214) * 0.94, brown.map(|x| x * 0.85)));
+    put(shade(to([1.; 3], brown, 0.60), on(Visage::Brow(thick)) * if k.fine_brows { 0.30 } else { 0.45 }));
+    if !k.fine_brows { put(hair(drawn(What::Brow, 1. - 0.25 * old.min(1.), 1., 214) * 0.94, brown.map(|x| x * 0.85))) }
 
     // ---- lips: a soft edge, a pale line over it, creases down them, dark between
     let lips = k.lips.unwrap_or_else(|| if red { [c[0] * 0.84, c[1] * (0.55 - 0.10 * pale), c[2] * (0.62 - 0.08 * pale)] } else { [c[0] * 0.80, c[1] * 0.58, c[2] * 0.62] });

@@ -15,7 +15,7 @@ pub fn human<'v>(b: &Bound<'v>) -> anyhow::Result<HumanRecipe> {
         None => anyhow::anyhow!("human() has no kind {kind:?}; there are {}", KINDS.join(", ")),
     })?;
     // ---- somebody, then what is said of them in words, then the numbers, which have the last say
-    let seed = b.uint("seed", 0, 0)? as u32;
+    let seed = b.uint("seed", 0, 0)?;
     if seed > 0 { words::someone(&mut h, seed) }
     let mut ages = b.get("age").is_some();
     let face = b.get("face");

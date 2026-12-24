@@ -34,8 +34,8 @@ fn the_cage_is_whole() {
 /// Head and body are one skin: no edge round the neck is one triangle's alone.
 #[test]
 fn head_and_body_are_one_skin() {
-    for kind in ["human", "dwarf", "goblin", "giant", "elf", "child"] {
-        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=12000)\n"));
+    for (kind, more, flesh) in [("human", "", ""), ("dwarf", "", ""), ("goblin", "", ""), ("giant", "", ""), ("elf", "", ""), ("child", "", ""), ("human", ", weight=1.6, age=50", ""), ("human", ", masc=.1", "f.fat(['chins', 'jowls', 'neck'], much=.8)\n")] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=12000{more})\n{flesh}"));
         let (head, skin) = (mat(&f, "Head"), mat(&f, "Skin"));
         // Points that lie at the same place are one, whatever the pictures cut apart.
         let mut at: HashMap<[u32; 3], u32> = HashMap::new();
@@ -54,7 +54,7 @@ fn head_and_body_are_one_skin() {
         let chin = face(&HumanRecipe::of(kind).unwrap()).unwrap().chin[2];
         let mut open: Vec<V3> = edges.values().filter(|(n, p)| *n == 1 && p[2] > neck - 0.05 && p[2] < chin).map(|e| e.1).collect();
         open.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        assert!(open.is_empty(), "{kind}: the neck has {} open edges, neck {neck}, chin {chin}: {:?}", open.len(), &open[..open.len().min(12)]);
+        assert!(open.is_empty(), "{kind}{more}: the neck has {} open edges, neck {neck}, chin {chin}: {:?}", open.len(), &open[..open.len().min(12)]);
     }
 }
 

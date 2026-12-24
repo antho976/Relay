@@ -317,3 +317,56 @@ fn a_place_strews_by_its_water_and_has_spray_at_its_falls() {
     let near = &l.strewn[0].twins;
     assert!(near.len() > 60, "{}", near.len());
 }
+
+/// The bodies of a mesh that are closed and right side out, and those that are not.
+fn sound(m: &Mesh) -> (usize, usize) {
+    let r = m.report();
+    (r.open_edges, r.triangles)
+}
+
+#[test]
+fn carved_stone_is_closed_whatever_its_size_and_the_same_each_time() {
+    let src = "a = Asset('SM_P')\na.add(world.portal(30), mats = {'Light': 'Lamp'})\na.done(ao = 0, collide = 'none')\nw = Asset('SM_W')\nw.add(world.window(6, lights = 6, wall = 1))\nw.done(ao = 0, collide = 'none')\nt = Asset('SM_T')\nt.add(world.temple(9, roof = True))\nt.done(ao = 0, collide = 'none')\nf = Asset('SM_F')\nf.add(world.paving(9, 7, kind = 'squares', drains = 2))\nf.done(ao = 0, collide = 'none')\n";
+    let make = || Engine::default().build("s.star", src, &[]).unwrap().1;
+    let all = make();
+    for o in &all {
+        let (open, n) = sound(&o.built.finished.mesh);
+        assert_eq!(open, 0, "{} has open edges", o.name);
+        assert!(n < 200_000, "{} has {n}", o.name);
+    }
+    let size = |i: usize| { let r = &all[i].built.report; (r.bbox_max[0] - r.bbox_min[0], r.bbox_max[2] - r.bbox_min[2]) };
+    assert!((size(0).1 - 30.).abs() < 2.5 && size(0).0 < 30., "{:?}", size(0));
+    assert!((size(1).1 - 7.).abs() < 0.6, "six metres of window and one of wall: {:?}", size(1));
+    let again = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(make);
+    assert!(all.iter().zip(&again).all(|(a, b)| a.built.glb == b.built.glb), "the same bytes on one thread as on all");
+}
+
+#[test]
+fn a_ruin_has_lost_its_top_and_what_fell_lies_about_it() {
+    let src = |gone: f64, more: &str| format!("a = Asset('SM_R')\na.add(world.ruin(world.kit({{'Stone': solid.box((10, 2, 12), at = (0, 0, 6)), 'Trim': solid.box((10.4, 2.4, .5), at = (0, 0, 11.8))}}), gone = {gone}{more}))\na.done(ao = 0, collide = 'none')\n");
+    let make = |s: &str| { let mut o = Engine::default().build("s.star", s, &[]).unwrap().1; o.remove(0).built };
+    let (some, most) = (make(&src(0.3, "")), make(&src(0.7, "")));
+    // How much stands over a height, as area.
+    let over = |b: &relay_art::engine::Built, z: f32| { let m = &b.finished.mesh; (0..m.faces()).filter(|f| m.face_verts(*f).iter().all(|v| m.positions[*v as usize][2] > z)).map(|f| { let p: Vec<V3> = m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect(); relay_mesh::math::len(relay_mesh::math::cross(relay_mesh::math::sub(p[1], p[0]), relay_mesh::math::sub(p[2], p[0]))) / 2. }).sum::<f32>() };
+    assert!(over(&some, 6.) > over(&most, 6.) * 1.5 + 1., "{} {}", over(&some, 6.), over(&most, 6.));
+    // Rubble beside it, on the ground, and none where none is asked for.
+    let beside = |b: &relay_art::engine::Built| b.finished.mesh.positions.iter().filter(|p| p[1].abs() > 1.8 && p[2] < 2.).count();
+    assert!(beside(&most) > 200, "{}", beside(&most));
+    let bare = make(&src(0.7, ", rubble = 0"));
+    assert!(beside(&bare) == 0, "{}", beside(&bare));
+    // Nothing gone: it only leans and sinks.
+    let whole = make(&src(0., ", tilt = 10, sunk = 2, bites = 0"));
+    let (lo, hi) = whole.finished.mesh.bounds().unwrap();
+    assert!(lo[2] < -2. && hi[2] > 9. && hi[2] < 11., "{lo:?} {hi:?}");
+    assert_eq!(whole.report.triangles, 24);
+    assert!(make(&src(0.3, "")).glb == some.glb, "the same ruin each time");
+}
+
+#[test]
+fn stonework_that_cannot_be_is_refused_in_words() {
+    let one = |x: &str| fault(&format!("a = Asset('SM_A')\na.add({x})\na.done()\n"));
+    assert!(one("world.portal(10, width = 100)").contains("times"), "{}", one("world.portal(10, width = 100)"));
+    assert!(one("world.paving(900, slab = .2)").contains("at most 60000"), "{}", one("world.paving(900, slab = .2)"));
+    assert!(one("world.ruin(3)").contains("solid"), "{}", one("world.ruin(3)"));
+    assert!(one("world.ruin(world.arch(2, 3), gone = 1.5)").contains("gone"), "{}", one("world.ruin(world.arch(2, 3), gone = 1.5)"));
+}

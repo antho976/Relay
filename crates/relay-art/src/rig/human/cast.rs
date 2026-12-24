@@ -291,7 +291,7 @@ impl Cast {
         let heed: Vec<f32> = heed.iter().zip(&b.nets.0[0].faces).map(|(h, f)| if f.iter().filter(|v| rims.contains(v)).count() > 1 { h * 2. } else { *h }).collect();
         let heed: Vec<f32> = heed.iter().enumerate().map(|(i, h)| if self.borne.get(i) == Some(&true) { h * 8. } else { *h }).collect();
         let level = |f: usize, may: f32| (0..miss.len()).find(|l| miss[*l][f] * heed[f] < may).unwrap_or(miss.len());
-        let count = |may: f32| (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may) { 0 => n - 2, l => n * 2 << (2 * (l - 1)) } }).sum::<usize>();
+        let count = |may: f32| (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may) { 0 => n - 2, l => (n * 2) << (2 * (l - 1)) } }).sum::<usize>();
         let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);
         for _ in 0..30 {
             let m = (lo * hi).sqrt();
