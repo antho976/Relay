@@ -82,6 +82,17 @@ fn ways(n: usize) -> impl Iterator<Item = V> {
     })
 }
 
+/// Of each triangle, how many hang together with it.
+fn pieces(m: &relay_mesh::Mesh) -> Vec<usize> {
+    let mut of: Vec<u32> = (0..m.positions.len() as u32).collect();
+    let root = |of: &mut Vec<u32>, mut v: u32| { while of[v as usize] != v { of[v as usize] = of[of[v as usize] as usize]; v = of[v as usize] } v };
+    for t in m.tris() { let a = root(&mut of, t[0]); for v in &t[1..] { let b = root(&mut of, *v); of[b as usize] = a } }
+    let on: Vec<u32> = m.tris().map(|t| root(&mut of, t[0])).collect();
+    let mut many = vec![0; of.len()];
+    on.iter().for_each(|r| many[*r as usize] += 1);
+    on.iter().map(|r| many[*r as usize]).collect()
+}
+
 /// The bodies of a figure, the ones that others hang on first. `rest`: its bones at rest.
 pub fn limbs(f: &Figure) -> Vec<Limb> {
     let n = f.joints.len();
@@ -187,6 +198,13 @@ pub fn limbs(f: &Figure) -> Vec<Limb> {
         // Half as a body's usually is, half as this one is made.
         let made: f64 = mass.iter().sum();
         for (m, s) in mass.iter_mut().zip(&share) { *m = all * (0.6 * s / sum + 0.4 * *m / made) }
+    } else {
+        // A hull rounds out every hollow of what it is round: all of them together weigh what its skin holds.
+        // What is small lies on it and holds nothing: a lock is a sheet, open under it.
+        let small = pieces(&f.mesh);
+        let holds: f64 = f.mesh.tris().zip(small).filter(|t| t.1 >= 64).map(|(t, _)| { let [a, b, c] = t.map(|v| wide(f.mesh.positions[v as usize])); dot(a, cross(b, c)) / 6. }).sum();
+        let by = (holds.abs() * 1000. / mass.iter().sum::<f64>().max(1e-9)).clamp(0.2, 1.);
+        mass.iter_mut().for_each(|m| *m *= by);
     }
     for (l, m) in out.iter_mut().zip(mass) {
         let (v, at, i) = solid(&l.shape);

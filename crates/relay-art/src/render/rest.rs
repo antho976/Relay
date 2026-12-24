@@ -1,7 +1,7 @@
 //! A thing put down: on which of its sides it lies still, and whether as it was placed it would fall over. A sword drawn level hangs on the
 //! tip of its guard, with its shadow beside it; put down it lies on that, its pommel and its blade.
 
-use crate::hull::convex_hull;
+use crate::hull::sound_hull;
 use relay_mesh::math::{add, cross, dot, len, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 
@@ -43,7 +43,7 @@ fn placed(m: &Mesh, put: &Xf, rot: V3) -> (Vec<V3>, Xf) {
 /// the place where that was.
 pub fn down(m: &Mesh, put: &Xf, rot: V3) -> Option<Xf> {
     let (at, to) = placed(m, put, rot);
-    let (hull, tris) = convex_hull(&at)?;
+    let (hull, tris) = sound_hull(&at)?;
     let heart = heart(m, &at);
     let size = hull.iter().map(|p| len(sub(*p, heart))).fold(0f32, f32::max);
     let mut best: Option<(f32, V3)> = None;
@@ -70,7 +70,7 @@ pub fn wrong(m: &Mesh, put: &Xf, rot: V3, scale: f32, up: Option<f32>) -> Option
     let (at, _) = placed(m, put, rot);
     let low = up.map_or(0., |up| at.iter().map(|p| p[2]).fold(f32::MAX, f32::min) * scale + up);
     if low > 0.003 { return Some(format!("hangs {:.0} mm over the floor", low * 1000.)) }
-    let (hull, _) = convex_hull(&at)?;
+    let (hull, _) = sound_hull(&at)?;
     let size = hull.iter().map(|p| len(sub(*p, hull[0]))).fold(0f32, f32::max);
     if low < -0.02 * size * scale { return None }
     (holds(&hull, heart(m, &at), [0., 0., -1.], size * 0.004) < 0.).then(|| "touches the floor at one side only, and would fall over".into())

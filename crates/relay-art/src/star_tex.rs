@@ -205,6 +205,7 @@ fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
     mats::made(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &mats::NAMES) {
         // Not a picture, but how light goes through it or lies on it.
         _ if crate::tex::stuff::KINDS.contains(&name) => anyhow::anyhow!("{name:?} is not painted: material(\"<its material>\", like={name:?}) makes it so (art_spec materials); a pattern on it is tex.like() of another, or none"),
+        _ if name == "fur" => anyhow::anyhow!("\"fur\" is hair, not a picture: tex.body(f) paints a beast's Fur with the rest of it, and f.groom(\"fur\", color, on=\"<its material>\") grows it on anything else"),
         Some(n) => anyhow::anyhow!("no ready material {name:?}; did you mean {n:?}?"),
         None => anyhow::anyhow!("no ready material {name:?}; there are {}", mats::NAMES.join(", ")),
     })
@@ -582,11 +583,11 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// Metal let into the surface along lines, as a bead that stands out of it; sunk=True: a groove. double=: two lines side by side, that far apart.
     fn inlay<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        let b = bind("inlay", &["lines", "wide", "metal", "raise", "sunk", "rough", "shade", "double", "glow"], 1, &args.items, &kwargs)?;
+        let b = bind("inlay", &["lines", "wide", "metal", "rise", "sunk", "rough", "shade", "double", "glow"], 1, &args.items, &kwargs)?;
         let way = lines(b.get("lines").expect("required"), heap, "inlay() `lines`")?;
         let wide = above(b.f64("wide", 0.0035)?, "inlay() `wide`")?;
         let half = wide / 2.;
-        let raise = b.f64("raise", wide * 0.35)?.max(0.);
+        let raise = b.f64("rise", wide * 0.35)?.max(0.);
         let sunk = b.bool("sunk", false)?;
         let shade = b.f64("shade", 0.5)?.clamp(0., 1.);
         let (tone, metal, rough) = metal(&b, "inlay", if sunk { None } else { Some("gold") }, heap)?;
@@ -653,17 +654,17 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// The same ornament as layers. `how`: "etched" (its bands and field sunk and matted, what is drawn left at the plate's own height), "raised" on what is under it, "cut" in as grooves, "inlaid" flush, or "pierced" through. With no fill= and centre= it goes by rank: a `family` of motifs, the great panels with a field and a medallion, long ones with a band, small ones a border, and plain metal between.
     fn engrave<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "raise", "sunk", "rough", "shade", "glow", "family", "how", "deep", "every"];
+        const N: &[&str] = &["fill", "border", "centre", "line", "size", "wide", "gap", "round", "high", "seed", "at", "across", "up", "dir", "along", "metal", "rise", "sunk", "rough", "shade", "glow", "family", "how", "deep", "every"];
         let b = bind("engrave", N, 0, &args.items, &kwargs)?;
         let of = Box::new(set(&b, heap)?);
         let is = |is| Field::Ornament { of: of.clone(), is };
         let line = of.design.line;
         const HOW: [&str; 5] = ["etched", "raised", "cut", "inlaid", "pierced"];
-        // raise= and sunk= say how it is done too.
-        let usual = if b.bool("sunk", false)? { "cut" } else if b.get("raise").is_some() || of.design.family.is_none() { "raised" } else { "etched" };
+        // rise= and sunk= say how it is done too.
+        let usual = if b.bool("sunk", false)? { "cut" } else if b.get("rise").is_some() || of.design.family.is_none() { "raised" } else { "etched" };
         let how = one_of(&b, "how", Some(usual), &HOW)?.expect("one of them when nothing is said");
         let sunk = how == "cut";
-        let raise = if how == "inlaid" { 0. } else { above(b.f64("raise", line * match how.as_str() { "etched" => 0.10, "cut" => 0.32, _ => 0.4 })?, "engrave() `raise`")? };
+        let raise = if how == "inlaid" { 0. } else { above(b.f64("rise", line * match how.as_str() { "etched" => 0.10, "cut" => 0.32, _ => 0.4 })?, "engrave() `rise`")? };
         let deep = above(b.f64("deep", (line * 0.16).clamp(0.00015, 0.0008))?, "engrave() `deep`")?;
         let shade = b.f64("shade", match how.as_str() { "raised" => 0.55, "etched" => 0.35, _ => 0.25 })?.clamp(0., 1.);
         let (tone, metal, rough) = metal(&b, "engrave", Some("gold"), heap)?;
@@ -836,8 +837,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         let tone = |n: &str| b.get(n).map(|v| crate::star_groom::tone(v, heap, &format!("body() `{n}`"))).transpose();
         let own = |n: &str, d: &str| col(n).map(|c| c.unwrap_or_else(|| mats::hex(d).unwrap_or([0.5; 3])));
         let brute = crate::rig::human::brute::colours(&r.kind);
-        // An ogre has breeches of hide and no more.
-        let top = b.bool("top", brute.is_none())?;
+        // Said or not, one is painted on a body that is not grown, whatever is over it. An ogre has breeches of hide and no more.
+        let top = if b.get("top").is_some() { b.bool("top", true)? } else { r.age < 18. || brute.is_none() && !crate::star_figure::shirted(b.get("on").expect("required"), eval)? };
         if !top && r.age < 18. {
             anyhow::bail!("body() `top` is always there on a body younger than 18: leave it out");
         }

@@ -360,6 +360,18 @@ pub fn ready(name: &str) -> Option<Digits> {
     })
 }
 
+/// How the hands of a figure hang with nothing in them: a person's a little bent, and great heavy ones half closed.
+pub fn resting(f: &Figure) -> Option<Digits> {
+    let usual = ready("relaxed")?;
+    let g = super::globals(&f.joints, &f.rest());
+    let at = |n: &str| f.joint(n).map(|j| g[j].t);
+    let (Some(wrist), Some(middle), Some(head)) = (at("hand_l"), at("middle_01_l"), at("head")) else { return Some(usual) };
+    // The palm beside a person's of that height.
+    let great = len(sub(middle, wrist)) / (0.0525 * head[2].abs().max(1e-3));
+    let heavy: Digits = [[30., 14., 24., 18., 20.], [30., 0., 44., 24., 0.], [35., 0., 48., 26., 0.], [41., -1., 52., 28., 0.], [47., -3., 55., 30., 0.]];
+    Some(mix(&usual, &heavy, ((great - 1.2) / 0.3).clamp(0., 1.)))
+}
+
 pub fn mix(a: &Digits, b: &Digits, x: f32) -> Digits {
     std::array::from_fn(|d| std::array::from_fn(|k| a[d][k] + (b[d][k] - a[d][k]) * x))
 }

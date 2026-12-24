@@ -336,8 +336,15 @@ fn a_gauntlet_closes_on_the_sword_and_not_on_itself() {
     let (a, b) = (half(false), half(true));
     let x = dot(sub(wrist, a), sub(b, a)) / dot(sub(b, a), sub(b, a));
     assert!((0.2..0.8).contains(&x) && len(sub(add(a, mul(sub(b, a), x)), wrist)) < 0.11, "it is beside the hand");
+    // A place past its end is taken for its end, and held there.
     let far = of(", at=(0, 0, .6)");
-    let said = wrong(&far);
+    assert!(far.holds[0].on.as_ref().unwrap().grip.missed(1.).is_none(), "{:?}", wrong(&far).iter().map(|w| &w.message).collect::<Vec<_>>());
+    // What no digit comes near is not held, and that is an error.
+    let mut off = relay_art::rig::Figure::clone(&f);
+    let mut hold = relay_art::rig::holds::Hold::clone(&off.holds[0]);
+    hold.on.as_mut().unwrap().grip.off.iter_mut().for_each(|o| *o = Some([0.03, 0.]));
+    off.holds[0] = std::sync::Arc::new(hold);
+    let said = wrong(&off);
     assert!(said.iter().any(|w| w.message.contains("holds nothing") && matches!(w.severity, relay_art::check::Severity::Error)), "{:?}", said.iter().map(|w| &w.message).collect::<Vec<_>>());
 }
 

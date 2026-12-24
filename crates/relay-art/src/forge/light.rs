@@ -32,27 +32,46 @@ pub fn fewer(m: &Mesh, off: f32) -> Mesh {
 }
 
 /// Each corner lit from the side its face looks to. Where an edge came down to a line, a face of the one side ends in a point that looked
-/// as the other does: it takes the way of the faces round it that look as it does.
+/// as the other does: it takes the way of the faces round it that look as it does, in a point of its own if the ways are kept by points.
 fn lit(mut m: Mesh) -> Mesh {
-    let Some(mut way) = m.layer("normal").filter(|l| l.domain == relay_mesh::Domain::Corner).and_then(|_| m.v3s("normal")).map(<[V3]>::to_vec) else { return m };
+    use relay_mesh::Domain;
+    let (Some(by), Some(way)) = (m.layer("normal").map(|l| l.domain), m.v3s("normal").map(<[V3]>::to_vec)) else { return m };
+    if by == Domain::Face { return m }
     let at = |f: usize| -> Vec<V3> { m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect() };
     let flat: Vec<V3> = (0..m.faces()).map(|f| { let v = at(f); (1..v.len() - 1).fold([0f32; 3], |s, k| add(s, cross(sub(v[k], v[0]), sub(v[k + 1], v[0])))) }).collect();
     let mut round: Vec<Vec<u32>> = vec![Vec::new(); m.vertices()];
     (0..m.faces()).for_each(|f| m.face_verts(f).iter().for_each(|v| round[*v as usize].push(f as u32)));
+    // Which corners look wrong, and where each should.
+    let mut wrong: Vec<(usize, V3)> = Vec::new();
     let mut c = 0;
-    let mut any = false;
-    for f in 0..m.faces() {
-        let n = flat[f];
+    for (f, n) in flat.iter().enumerate() {
         for v in m.face_verts(f) {
-            if dot(way[c], n) < 0.1 * len(n) && len(n) > 1e-12 {
-                let sum = round[*v as usize].iter().map(|k| flat[*k as usize]).filter(|k| dot(*k, n) > 0.6 * len(*k) * len(n)).fold([0f32; 3], add);
-                way[c] = mul(sum, 1. / len(sum).max(1e-20));
-                any = true;
+            let w = way[if by == Domain::Point { *v as usize } else { c }];
+            if dot(w, *n) < 0.1 * len(*n) && len(*n) > 1e-12 {
+                let sum = round[*v as usize].iter().map(|k| flat[*k as usize]).filter(|k| dot(*k, *n) > 0.6 * len(*k) * len(*n)).fold([0f32; 3], add);
+                wrong.push((c, mul(sum, 1. / len(sum).max(1e-20))));
             }
             c += 1;
         }
     }
-    if any { m.set_layer("normal", relay_mesh::Domain::Corner, relay_mesh::Data::V3(std::sync::Arc::new(way))) }
+    if wrong.is_empty() { return m }
+    let mut way = way;
+    if by == Domain::Corner {
+        wrong.iter().for_each(|(c, w)| way[*c] = *w);
+        m.set_layer("normal", by, relay_mesh::Data::V3(std::sync::Arc::new(way)));
+        return m;
+    }
+    let mut from: Vec<u32> = (0..m.vertices() as u32).collect();
+    let mut verts = m.corner_verts.to_vec();
+    let mut known: std::collections::HashMap<(u32, [i32; 3]), u32> = std::collections::HashMap::new();
+    for (c, w) in wrong {
+        let v = verts[c];
+        verts[c] = *known.entry((v, w.map(|x| (x * 64.).round() as i32))).or_insert_with(|| { from.push(v); way.push(w); from.len() as u32 - 1 });
+    }
+    m.positions = std::sync::Arc::new(from.iter().map(|v| m.positions[*v as usize]).collect());
+    m.corner_verts = std::sync::Arc::new(verts);
+    m.layers.iter_mut().filter(|l| l.domain == Domain::Point).for_each(|l| l.data = l.data.gather(&from));
+    m.set_layer("normal", by, relay_mesh::Data::V3(std::sync::Arc::new(way)));
     m
 }
 

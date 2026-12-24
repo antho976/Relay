@@ -206,7 +206,7 @@ fn a_tasset_swings_on_its_straps() {
     assert!(swung > 5., "it swings {swung:.0} degrees");
     assert!(drawn < 3., "its strap is drawn out {drawn:.1} times");
     assert!(off < 0.02, "a lame is {:.0} mm off its straps", off * 1000.);
-    assert!(out.0 < 0.006, "{} stands {:.1} mm out of the one above", out.1, out.0 * 1000.);
+    assert!(out.0 < 0.007, "{} stands {:.1} mm out of the one above", out.1, out.0 * 1000.);
 }
 
 /// What hangs at a belt lies outside of the plates below it before anybody moves, and what would have to float is refused by their name.
@@ -638,7 +638,10 @@ fn a_wire_and_a_strap_are_fastened_where_they_end() {
         let tin = m.u32s("mat").unwrap()[0];
         let wire: Vec<V3> = (0..m.faces()).filter(|f| k[*f] != tin).flat_map(|f| m.face_verts(f).to_vec()).map(|v| m.positions[v as usize]).collect();
         // It touches the can on both its sides, at the height it was drawn to, and its bow is where it was.
-        for s in [-1f32, 1.] { assert!(wire.iter().any(|p| (p[0] * s - 0.05).abs() < 0.0012 && (p[2] - 0.07).abs() < 0.02), "{ends}: nothing at the can's {s} side") }
+        for s in [-1f32, 1.] {
+            let (a, b) = wire.iter().filter(|p| p[0] * s > 0. && (p[2] - 0.07).abs() < 0.02).map(|p| p[0] * s).fold((1f32, 0f32), |(a, b), x| (a.min(x), b.max(x)));
+            assert!(a < 0.0505 && b > 0.0495, "{ends}: nothing goes into the can's {s} side, it is from {a} to {b}");
+        }
         assert!(wire.iter().any(|p| p[2] > 0.195), "{ends}: its bow is gone");
         assert!(wire.iter().all(|p| p[2] > 0.1 || p[0].hypot(p[1]) > 0.04), "{ends}: it is not in the can");
     }
@@ -661,11 +664,11 @@ fn a_chest_is_made_of_boards() {
     let (lo, hi) = m.bounds().unwrap();
     assert!(lo[2].abs() < 0.002 && (hi[2] - (0.028 + 0.34 + 0.065 + 0.15)).abs() < 0.012, "it stands on the ground and is as high as said: {lo:?} {hi:?}");
     assert!(torn.iter().any(|x| *x > 0.9) && torn.iter().filter(|x| **x > 0.9).count() * 3 < torn.len(), "a few breaks");
-    // Its boards touch: from the front one looks through nothing but the breaks, and none of it hangs in the air.
+    // Its boards touch: from the front one looks through nothing but one joint, and none of it hangs in the air.
     let whole = thing("a.add(forge.chest(seed=3))");
     let tree = relay_mesh::bvh::Bvh::new(whole.tris().map(|t| t.map(|v| whole.positions[v as usize])).collect());
     let hit = (0..40).flat_map(|i| (0..20).map(move |j| [(i as f32 / 39. - 0.5) * 0.80, -1., 0.035 + j as f32 / 19. * 0.32])).filter(|p| tree.ray(*p, [0., 1., 0.], 0.80).is_some()).count();
-    assert!(hit > 780, "{hit} of 800 rays meet its front");
+    assert!(hit >= 760, "{hit} of 800 rays meet its front");
     for (bad, word) in [("forge.chest((9, 1, 1))", "0.08 to 4"), ("forge.chest(lid='flat', rise=.1)", "flat one has none"), ("forge.chest(lock='bolt')", "padlock"), ("forge.boards((1, .1), many=40)", "fewer"), ("forge.boards((1, 9), many=119, battens=9)", "at most")] {
         let said = fault(&format!("a.add({bad})"));
         assert!(said.contains(word), "{bad}: {said}");

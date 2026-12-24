@@ -680,57 +680,25 @@ pub fn brow_and_lash(f: &Face, field: &Field, masc: f32, rim: &[V3]) -> (Skin, S
     (brow, s, with)
 }
 
-/// The left halves of both rows of teeth, and of the tongue. Lower ones go with the jaw.
-pub fn teeth(f: &Face, fine: f32) -> (Skin, Skin, Skin) {
-    let row = |low: bool| -> Skin {
-        let n = 6 + (6. * fine) as usize;
-        let (mut line, mut up, mut out, mut wide, mut thick) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let half = f.mouth[0][0] / f.cm * 0.92;
-        for i in 0..=n {
-            // An arch, from the middle back to the last tooth.
-            let a = i as f32 / n as f32 * 1.45;
-            let (s, c) = a.sin_cos();
-            let mid = f.mouth[1];
-            let y = mid[1] + (if low { 1.1 } else { 0.95 } + 3.0 * (1. - c)) * f.cm;
-            line.push([s * half * f.cm, y, mid[2] + if low { -0.60 } else { 0.10 } * f.cm]);
-            up.push([0., 0., 1.]);
-            out.push(unit([s, -c * 0.9, 0.]));
-            wide.push(0.42 * f.cm);
-            thick.push(0.20 * f.cm);
-        }
-        // Flat rather than a lens: teeth have edges.
-        let mut s = Skin::default();
-        for i in 0..=n {
-            let (p, u, o) = (line[i], mul(up[i], wide[i]), mul(out[i], thick[i]));
-            s.at.extend([add(add(p, u), mul(o, 0.6)), add(sub(p, u), mul(o, if low { 0.6 } else { 0.9 })), sub(sub(p, u), mul(o, 0.4)), sub(add(p, u), mul(o, 0.8))]);
-        }
-        for i in 0..n as u32 {
-            for k in 0..4 {
-                let (a, b, c, d) = (i * 4 + k, i * 4 + (k + 1) % 4, i * 4 + 4 + (k + 1) % 4, i * 4 + 4 + k);
-                s.tris.extend([[a, b, c], [a, c, d]]);
-            }
-        }
-        let e = n as u32 * 4;
-        s.tris.extend([[e, e + 1, e + 2], [e, e + 2, e + 3]]);
-        let p = |v: u32| s.at[v as usize];
-        // The front of the middle faces ahead.
-        let t = s.tris[0];
-        if cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])))[1] > 0. {
-            s.tris.iter_mut().for_each(|t| t.swap(1, 2));
-        }
-        s
-    };
+/// The left halves of both rows of teeth, and of the tongue. Lower ones go with the jaw. `maw`: a great mouth's, whose
+/// lower teeth stand up out of the lip and whose tongue fills it.
+pub fn teeth(f: &Face, fine: f32, maw: bool) -> (Skin, Skin, Skin) {
+    let lower = if maw { -0.34 } else { -0.60 };
+    let row = |low: bool| arch(f, fine, low, if low { lower } else { 0.10 }, [0.42, 0.20], 0.);
     // The tongue: a flat half egg.
     let mut t = Skin::default();
     let (n, m) = if fine < 0.5 { (4u32, 4u32) } else { (6, 8) };
-    let mid = add(f.mouth[1], [0., 3.5 * f.cm, -0.95 * f.cm]);
+    let (mid, big) = if maw { ([3.2, -0.52], [(f.mouth[0][0] / f.cm * 0.56).max(1.35), 2.0, 0.92]) } else { ([3.5, -0.95], [1.35, 2.0, 0.45]) };
+    let mid = add(f.mouth[1], [0., mid[0] * f.cm, mid[1] * f.cm]);
     for i in 0..=n {
         let a = i as f32 / n as f32 * std::f32::consts::PI;
         for j in 0..=m {
             let b = j as f32 / m as f32 * std::f32::consts::PI;
             // Rings from its tip to its root, each half way round.
             let r = a.sin();
-            t.at.push(add(mid, [b.sin() * r * 1.35 * f.cm, -a.cos() * 2.0 * f.cm, b.cos() * r * 0.45 * f.cm]));
+            // A groove down the middle of a thick one.
+            let dip = if maw && j == 0 { 0.16 * r } else { 0. };
+            t.at.push(add(mid, [b.sin() * r * big[0] * f.cm, -a.cos() * big[1] * f.cm, (b.cos() * r * big[2] - dip) * f.cm]));
         }
     }
     for i in 0..n {
@@ -746,6 +714,53 @@ pub fn teeth(f: &Face, fine: f32) -> (Skin, Skin, Skin) {
         t.tris.iter_mut().for_each(|t| t.swap(1, 2));
     }
     (row(false), row(true), t)
+}
+
+/// The left halves of the gums over the upper teeth and under the lower ones of a great mouth.
+pub fn gums(f: &Face, fine: f32) -> (Skin, Skin) {
+    // Behind the teeth's own faces at their roots: a lip that draws in over them would be pierced.
+    (arch(f, fine, false, 0.66, [0.30, 0.32], 0.12), arch(f, fine, true, -0.94, [0.32, 0.36], 0.05))
+}
+
+/// The left half of a band that goes round inside the lips, `high` over the line between them: half as wide up and
+/// down, and thick, and so far further back than teeth stand, all in centimetres.
+fn arch(f: &Face, fine: f32, low: bool, high: f32, [tall, deep]: [f32; 2], back: f32) -> Skin {
+    let n = 6 + (6. * fine) as usize;
+    let (mut line, mut up, mut out, mut wide, mut thick) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let half = f.mouth[0][0] / f.cm * 0.92;
+    for i in 0..=n {
+        // An arch, from the middle back to the last tooth.
+        let a = i as f32 / n as f32 * 1.45;
+        let (s, c) = a.sin_cos();
+        let mid = f.mouth[1];
+        let y = mid[1] + (if low { 1.1 } else { 0.95 } + back + 3.0 * (1. - c)) * f.cm;
+        line.push([s * half * f.cm, y, mid[2] + high * f.cm]);
+        up.push([0., 0., 1.]);
+        out.push(unit([s, -c * 0.9, 0.]));
+        wide.push(tall * f.cm);
+        thick.push(deep * f.cm);
+    }
+    // Flat rather than a lens: teeth have edges.
+    let mut s = Skin::default();
+    for i in 0..=n {
+        let (p, u, o) = (line[i], mul(up[i], wide[i]), mul(out[i], thick[i]));
+        s.at.extend([add(add(p, u), mul(o, 0.6)), add(sub(p, u), mul(o, if low { 0.6 } else { 0.9 })), sub(sub(p, u), mul(o, 0.4)), sub(add(p, u), mul(o, 0.8))]);
+    }
+    for i in 0..n as u32 {
+        for k in 0..4 {
+            let (a, b, c, d) = (i * 4 + k, i * 4 + (k + 1) % 4, i * 4 + 4 + (k + 1) % 4, i * 4 + 4 + k);
+            s.tris.extend([[a, b, c], [a, c, d]]);
+        }
+    }
+    let e = n as u32 * 4;
+    s.tris.extend([[e, e + 1, e + 2], [e, e + 2, e + 3]]);
+    let p = |v: u32| s.at[v as usize];
+    // The front of the middle faces ahead.
+    let t = s.tris[0];
+    if cross(sub(p(t[1]), p(t[0])), sub(p(t[2]), p(t[0])))[1] > 0. {
+        s.tris.iter_mut().for_each(|t| t.swap(1, 2));
+    }
+    s
 }
 
 // ------------------------------------------------------------------ the shapes a face makes

@@ -262,8 +262,21 @@ pub fn frames(p: &[D3], closed: bool, up: Option<D3>) -> Vec<Frame> {
             (f.x, f.y) = (turned(f.x, f.t, a), turned(f.y, f.t, a));
         });
     }
+    // A line that starts straight up says nothing of what is up along it: a strap over a box stood on its edge for
+    // the hair by which its first step leaned. Up is then up where the line runs most level.
+    if up.is_none() && out[0].t[2].abs() > STEEP {
+        let level = out.iter().min_by(|a, b| (a.t[2].abs() + a.run * 1e-9).total_cmp(&(b.t[2].abs() + b.run * 1e-9))).expect("two points");
+        if level.t[2].abs() < STEEP {
+            let y = square([0., 0., 1.], level.t);
+            let off = inner(outer(level.y, y), level.t).atan2(inner(level.y, y));
+            out.iter_mut().for_each(|f| (f.x, f.y) = (turned(f.x, f.t, off), turned(f.y, f.t, off)));
+        }
+    }
     out
 }
+
+/// How near straight up a way is, by its z, for it not to say what is up beside it.
+const STEEP: f64 = 0.8;
 
 // ------------------------------------------------------------------ sections
 

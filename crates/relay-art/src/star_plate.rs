@@ -93,7 +93,7 @@ pub fn ready(name: &str, k: f64) -> Vec<PlateRecipe> {
         "couter" => joint(name, &["upperarm_l", "lowerarm_l"], &["vambrace", "rerebrace"], PlateRecipe { face: [0.45, 0.75, 0.45], arc: 230., out: 0.007, wide: vec![0.55, 0.86, 1., 0.86, 0.55], bulge: 0.009, wing: [0.017, 0.016, 0.005], ..blank() }),
         "vambrace" => vec![PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.09, 0.92], out: 0.006, stiff: 0.6, flare: [0.005, 0.004], round: 0.006, border: 0.007, top: vec![0.012, 0.004, 0.], ..one(&["lowerarm_l", "hand_l"], &["lowerarm_l"], &[("lowerarm_l", 1.)]) }],
         "gauntlet" => vec![
-            PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.0, 0.96], out: 0.005, stiff: 0.8, flare: [0.026, 0.], round: 0.006, border: 0.006, top: vec![0.03, 0.008, 0.], above: s(&["vambrace"]), ..one(&["lowerarm_l:0.58", "hand_l+0,0,-.0"], &["lowerarm_l", "hand_l"], &[("hand_l", 0.7), ("lowerarm_l", 0.3)]) },
+            PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.0, 0.96], out: 0.005, stiff: 0.8, flare: [0.026, 0.], round: 0.006, border: 0.006, top: vec![0.03, 0.008, 0.], above: s(&["vambrace"]), ..one(&["lowerarm_l:0.58", "hand_l+0,0,-.0"], &["lowerarm_l", "hand_l"], &[("hand_l", 0.35), ("lowerarm_l", 0.65)]) },
             PlateRecipe { name: format!("{name}_back"), face: [0.7, 0.05, 0.7], arc: 165., reach: [0.02, 1.02], out: 0.0035, thick: 0.0016, rim: 0.0014, stiff: 0.55, lames: 4, low: vec![0., -0.002, -0.008, -0.018], round: 0.008, fine: 0.006, above: s(&[]), ..one(&["hand_l", "middle_01_l"], &["hand_l", "index_01_l", "middle_01_l", "ring_01_l", "pinky_01_l"], &[("hand_l", 1.)]) },
         ],
         "fingers" => {
@@ -246,7 +246,8 @@ pub fn told<'v>(p: &mut PlateRecipe, b: &Bound<'v>, heap: Heap<'v>, what: &str) 
     if p.hang { p.hide = false }
     if given(b, "hide").is_some() { p.hide = b.bool("hide", true)? }
     if p.along.is_empty() || p.over.is_empty() || p.hold[0].is_empty() {
-        anyhow::bail!("{what}: a plate of your own needs along= (the places its line goes through, such as [\"lowerarm_l\", \"hand_l\"]), over= (the bones whose skin it covers) and hold= (the bone it hangs on). Ready ones: {}", PIECES.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
+        let left: Vec<&str> = [(p.along.is_empty(), "along= (the places its line goes through, such as [\"lowerarm_l\", \"hand_l\"])"), (p.over.is_empty(), "over= (the bones whose skin it covers)"), (p.hold[0].is_empty(), "hold= (the bone it hangs on)")].into_iter().filter(|x| x.0).map(|x| x.1).collect();
+        anyhow::bail!("{what}: a plate of your own lacks {}. Ready ones, which need none of it: {}", left.join(" and "), PIECES.iter().map(|p| p.0).collect::<Vec<_>>().join(", "));
     }
     if p.reach[1] <= p.reach[0] { anyhow::bail!("{what} `reach` goes from its upper end to its lower: {} is not below {}", p.reach[1], p.reach[0]) }
     if p.face == [0.; 3] { anyhow::bail!("{what} `face` is the way its middle looks, such as (0, -1, 0) for the front") }

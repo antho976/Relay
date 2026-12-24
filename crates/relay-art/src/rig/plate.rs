@@ -412,24 +412,6 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 if !r.is_finite() || REACH - h.t > *r { edges.ends[1][i] = edges.ends[1][i].min(t - (span[1] - span[0]) / LONG as f32) }
             }
         }
-        // A collar comes down from a neck onto shoulders, and ends short of where the arms begin.
-        let (far, wing) = ((p.out + p.thick + p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
-        for (i, at) in (0..ROUND).flat_map(|i| arms.iter().map(move |a| (i, *a))) {
-            let mut neck = None;
-            for j in 0..LONG {
-                let t = span[0] + (span[1] - span[0]) * step(j, LONG);
-                let r = raw[j * ROUND + i];
-                if t < from || t > to || !r.is_finite() { continue }
-                let neck = *neck.get_or_insert(r);
-                let (o, d) = axis.ray(face, (step(i, ROUND) * 2. - 1.) * half, t);
-                let way = unit(sub(axis.ray(face, 0., (t + wing).min(span[1])).0, axis.ray(face, 0., (t - wing).max(span[0])).0));
-                let u = sub(at, o);
-                let u = sub(u, mul(way, dot(u, way)));
-                if neck > len(u) * 0.6 || dot(d, unit(u)) * (r + far) < len(u) - 0.012 { continue }
-                edges.ends[1][i] = edges.ends[1][i].min(t - wing);
-                break;
-            }
-        }
         let found = raw.iter().filter(|r| r.is_finite()).count();
         if found * 12 < raw.len() {
             return Err(format!("it finds hardly any of {} round {}: its line should run inside the limb, and face= should be the way it looks out", p.over.join(", "), p.along.join(" > ")));
@@ -526,6 +508,25 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             if dot(sub(add(o, mul(d, field.at(s * half, t) + far)), mid), side) > 0.002 { continue }
             let x = &mut edges.sides[usize::from(s > 0.)][j];
             *x = x.min((s.abs() - 1. / ROUND as f32) * half);
+        }
+    }
+    // A collar comes down from a neck onto shoulders, and ends short of where the arms begin, by the sheet as it is in the end.
+    let (far, wing) = ((p.out + p.thick + p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
+    for (i, at) in (0..ROUND).flat_map(|i| arms.iter().map(move |a| (i, *a))) {
+        let a = (step(i, ROUND) * 2. - 1.) * half;
+        let mut neck = None;
+        for j in 0..LONG {
+            let t = span[0] + (span[1] - span[0]) * step(j, LONG);
+            if t < from || t > to { continue }
+            let r = field.at(a, t);
+            let neck = *neck.get_or_insert(r);
+            let (o, d) = axis.ray(face, a, t);
+            let way = unit(sub(axis.ray(face, 0., (t + wing).min(span[1])).0, axis.ray(face, 0., (t - wing).max(span[0])).0));
+            let u = sub(at, o);
+            let u = sub(u, mul(way, dot(u, way)));
+            if neck > len(u) * 0.6 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
+            edges.ends[1][i] = edges.ends[1][i].min(t - wing);
+            break;
         }
     }
     edges.even(from, to);

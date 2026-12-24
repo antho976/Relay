@@ -149,6 +149,11 @@ pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<(crate::rig::human
     })
 }
 
+/// Whether it has a closed garment over its chest already: a painted top would only show at its collar.
+pub fn shirted(v: Value, eval: &Evaluator) -> anyhow::Result<bool> {
+    on(v, eval, |f, _| Ok(f.parts.iter().filter_map(|p| crate::cloth::fall_of(&p.part.shape)).any(|f| matches!(&f.cut, crate::recipe::Cut::Wear(w) if w.open.is_none() && ["shirt", "tshirt", "dress"].contains(&w.kind.as_str())))))
+}
+
 /// What the paint of a body says of its hair; the first that is made is what it is painted with.
 pub fn hairs(v: Value, eval: &Evaluator, brows: Option<[f64; 3]>, stubble: f64) -> anyhow::Result<()> {
     on(v, eval, |f, _| { f.hairs.get_or_insert((brows, stubble)); Ok(()) })
@@ -608,7 +613,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
         let both = b.bool("both", false)?;
         let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape) && !crate::cloth::sew::is(&part.shape))?;
+        // Round both legs on the legs' own bones, a skirt tears in the first step.
         let swing = match b.get("swing").map(|v| v.unpack_bool()) {
+            None if crate::cloth::hangs(&part.shape) => 1.,
             None | Some(Some(false)) => 0.,
             Some(Some(true)) => 1.,
             Some(None) => b.f64("swing", 1.)?,

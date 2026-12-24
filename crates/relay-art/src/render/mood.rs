@@ -23,7 +23,7 @@ use std::sync::Arc;
 type Res<T> = Result<T, String>;
 
 /// `art_spec("atmosphere")`.
-pub const SPEC: &str = r##"Air and mood. Orbs, beams, lightning, auras, trails: art_spec("effects"). All are options of render()/art_render (art_spec("render")) and go with every other one.
+pub const SPEC: &str = r##"Air and mood: options of render()/art_render that go with every other one. Orbs, beams, lightning, auras, trails: art_spec("effects").
 mood      a whole look in one word, and anything said besides goes over it: saint (warm backlight, gold halo, embers, cavern)
           hero (warm rim) forge moonlit crypt battle. Each sets light, haze, motes, background, bloom, vignette, tone, grade.
 haze      .3: hides so much of what is far behind; lamps make shafts in it. {much, color, ahead 0..0.9 (glows towards a
@@ -33,7 +33,7 @@ smoke     "SM_Censer" | "MaterialName" | "bone" | [x, y, z] | {from, off, kind, 
           time s, seed, solid}, or a list of up to 8. From a name it leaves the top of that thing. size: metres it rises.
           It goes round the picture's things and figures and spreads under a ceiling; solid=False: through them, a little sooner made.
           kind: incense (a thread that sways, then folds) smoke steam chimney dust fire torch explosion magic. The last
-          five move by time; fire, torch, explosion and magic give light. It is a real simulation, lit, and casts shadow.
+          five move by time; fire, torch, explosion and magic give light.
 rays      True | "window" "slats" "leaves" | {from, to, angle, gobo, color, power}: a beam from high behind, cut into shafts.
           Any {"spot": ...} light takes gobo="window"|"slats"|"leaves"|"rays" too.
 motes     embers sparks dust ash snow | {kind, many, size, glow, blur: each times the usual, 1; color} | a list. Near ones are large and soft.
@@ -55,7 +55,7 @@ f = Figure("SK_Saint")
 f.human(masc=.3)
 f.wear("GoldPlate", ["head", "hand"], out=.01)
 c = Asset("SM_Censer")
-c.lathe([(0, 0), (.05, 0), (.03, .04), (.1, .09), (.11, .15), (.1, .15), (.09, .1), (0, .09)], "Gold", seg=40)
+c.lathe([(0, 0), (.05, 0), (.1, .09), (.11, .15), (0, .12)], "Gold")
 c.done()
 render("Saint", of=["SK_Saint", {"of": "SM_Censer", "at": [.5, -.3, .8]}], mood="saint", smoke="SM_Censer", size=[720, 1024])
 ```

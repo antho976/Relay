@@ -33,7 +33,7 @@ Parts. solid.bolt(r, l, head="hex"|"square"|"round"|"socket"|"eye") .nut(r) .thr
 Faces. s.inset(by, deep, side="top")  s.extrude(by, side, inset)   side: top bottom front back left right sides all, or a direction
   s.grooves(every | at=[..], axis="z", w, deep)   s.greeble(size, side, share, seed)   machine parts: only the parts
 Form. a.blend(b, c, r=.05)   melted together, edges kept elsewhere      s.offset(by)   s.follow(path)   bent along it
-  s.lattice(lambda x, y, z: (dx, dy, dz), n=4)   s.wrap(on, offset=.002, way=(0, 0, -1))   laid on another's skin
+  s.lattice(lambda x, y, z: (dx, dy, dz), n=4)   x y z 0 to 1 across it, dx dy dz metres   s.wrap(on, offset=.002, way=(0, 0, -1))   laid on another's skin
 Mesh. s.remesh(edge)   even triangles, sharp edges kept    s.remesh(voxel=.01)   one closed skin over anything
   s.mend(loose=.01)   a file's holes, turned faces and loose bits put right
   s.fit(height=1.8, pivot="base", up="y")   its size, pivot and up      s.trim(v0, v1)   UVs in a band of a trim sheet

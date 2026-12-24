@@ -5,7 +5,7 @@
 //! the part, when one part is to blame) and what to change.
 
 use crate::engine::Built;
-use crate::recipe::{AssetRecipe, Span};
+use crate::recipe::{AssetRecipe, Shape, Span};
 use serde::{Deserialize, Serialize};
 
 /// Rules for one class of asset. Every field may be left out of art.toml.
@@ -45,6 +45,8 @@ pub struct Rules {
 
 /// The most triangles of a cliff, a land or a great tree.
 const OUTDOORS: usize = 1_500_000;
+/// Those of a tree or a plant that world.* grew.
+const GROWN: usize = 400_000;
 
 impl Default for Rules {
     fn default() -> Rules {
@@ -273,6 +275,24 @@ pub fn looks(m: &relay_mesh::Mesh) -> Vec<Look> {
     out
 }
 
+/// A lathe with sides enough and a profile that goes round in no half turn of a few steps: the corners it has are meant.
+fn turned(s: &Shape) -> bool {
+    match s {
+        Shape::Lathe { prof, seg, .. } => {
+            let ways: Vec<f64> = prof.windows(2).filter(|w| w[0] != w[1]).map(|w| (w[1][1] - w[0][1]).atan2(w[1][0] - w[0][0])).collect();
+            let (mut run, mut most) = (0f64, 0f64);
+            for w in ways.windows(2) {
+                let turn = (w[1] - w[0] + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                run = if !(0.26..1.).contains(&turn.abs()) { 0. } else if run * turn >= 0. { run + turn } else { turn };
+                most = most.max(run.abs());
+            }
+            *seg >= 32 && most < 2.97
+        }
+        Shape::Solid(s) => match &**s { crate::recipe::Solid::Moved { of, .. } => turned(of), _ => false },
+        _ => false,
+    }
+}
+
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched.
 /// `pixel`: how large one of its pictures is on it, metres, where it has some.
 fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<f32>) -> Vec<Look> {
@@ -330,7 +350,8 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<
     }
     if long > size * if pixel.is_some() { 0.25 } else { 1. } {
         let sides = (std::f32::consts::TAU / worst).round();
-        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, whose corners stand out by {:.1} mm: seen close, they show", (most * 1000.).max(0.1)), fix: "seg=48 to 96 on the lathe, tube or cylinder it is", face: at });
+        let place = at.map_or([0.; 3], |t| { let c = m.face_verts(t); std::array::from_fn(|k| c.iter().map(|v| m.positions[*v as usize][k]).sum::<f32>() / c.len() as f32) });
+        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, at ({:.2}, {:.2}, {:.2}), whose corners stand out by {:.1} mm: seen close, they show", place[0], place[1], place[2], (most * 1000.).max(0.1)), fix: "seg=48 to 96 on the lathe, tube or cylinder it is", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
@@ -345,6 +366,29 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<
     out
 }
 
+/// What to do about too many triangles: which parts have most of them, and what makes each of those fewer.
+fn heavy(m: &relay_mesh::Mesh, recipe: Option<&AssetRecipe>, budget: usize) -> String {
+    let mut sum: std::collections::BTreeMap<u32, usize> = Default::default();
+    for p in m.u32s("part").into_iter().flatten() { *sum.entry(*p).or_default() += 1 }
+    let mut most: Vec<(u32, usize)> = sum.into_iter().collect();
+    most.sort_by_key(|(p, n)| (std::cmp::Reverse(*n), *p));
+    let parts = recipe.map_or(&[][..], |r| &r.parts);
+    let sculpted = parts.iter().any(|p| crate::sculpt::fine(&p.shape).is_some());
+    let named: Vec<String> = most.iter().take(3).filter_map(|(p, n)| {
+        let part = parts.get(*p as usize)?;
+        let how = match &part.shape {
+            s if crate::sculpt::fine(s).is_some() => "done(tris=)".to_string(),
+            Shape::Lathe { seg, .. } => format!("seg={}, not {seg}", (seg / 2).max(8)),
+            Shape::Tube { .. } => "smaller n=, or fewer points".into(),
+            Shape::Box { .. } | Shape::Sheet { .. } => "bev=0".into(),
+            _ => format!(".fewer(tris={})", (n * budget / m.faces().max(1)).max(100)),
+        };
+        Some(format!("{} at line {}, {n} ({how})", part.shape.name(), part.span.line))
+    }).collect();
+    let first = if named.is_empty() { String::new() } else { format!("most are in: {}; ", named.join("; ")) };
+    format!("{first}{}or a larger budget for its class in art.toml: Nanite takes 200,000 as easily", if sculpted { "" } else { "nothing here is sculpted, so done(tris=) has no say; " })
+}
+
 pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> AssetCheck {
     let f = &built.finished;
     let m = &f.mesh;
@@ -357,12 +401,15 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     };
     // What lies out of doors is as large as it is, and Nanite draws it.
     let scenic = recipe.is_some_and(|r| r.scenic);
-    let budget = if scenic { rules.budget.max(OUTDOORS) } else { rules.budget };
+    // A tree is as many leaves as it has, and is given coarser ones to be far away.
+    let budget = rules.budget.max(if scenic { OUTDOORS } else if recipe.is_some_and(|r| !r.parts.is_empty() && r.parts.iter().all(|p| crate::world::grown(&p.shape).is_some())) { GROWN } else { 0 });
     if r.triangles > budget {
-        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, budget, rules.name), "done(tris=) for what is sculpted, fewer seg on small lathes and tubes, bev=0 on boxes too small to see; or a larger budget for its class: Nanite takes 200,000 as easily".into(), None);
+        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, budget, rules.name), heavy(m, recipe, budget), None);
     }
-    if f.mats.len() > rules.max_materials {
-        push("materials", Severity::Error, format!("{} material slots, most is {}", f.mats.len(), rules.max_materials), "merge materials that look alike".into(), None);
+    // A house has its walls, its roof, its panes, and what is behind them.
+    let most = if scenic { rules.max_materials.max(16) } else { rules.max_materials };
+    if f.mats.len() > most {
+        push("materials", Severity::Error, format!("{} material slots, most is {most}", f.mats.len()), "merge materials that look alike".into(), None);
     }
     if f.mats.iter().any(String::is_empty) {
         push("materials", Severity::Warning, "a part has no material name".into(), "give every shape a mat".into(), None);
@@ -392,7 +439,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         // What is painted has its own picture, and is measured in pixels.
         let painted = |s: usize| f.mats.get(s).is_some_and(|m| f.worn.contains(m) || f.maps.as_ref().is_some_and(|x| x.of(m).is_some()));
         // Water's places are metres of the way it runs, and seconds of its fall.
-        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && crate::world::watery(&p.shape).is_some()));
+        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && (crate::world::watery(&p.shape).is_some() || crate::world::stony(&p.shape).is_some())));
         for (s, (ua, wa)) in per.iter().enumerate() {
             if *wa > 1e-6 && !painted(s) && !runs(s) {
                 let density = (ua / wa).sqrt() as f32;
@@ -434,7 +481,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.) || scenic;
     for k in (0..3).filter(|_| !grown) {
         if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
-            push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), "check the units: recipes are in metres".into(), None);
+            push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), if size[k] > rules.size_max[k] { "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks" } else { "check the units: recipes are in metres" }.into(), None);
             break;
         }
     }
@@ -484,8 +531,8 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     let close = rules.close.unwrap_or(!scenic && (sculpted || f.maps.is_some()));
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
-        let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape)).collect();
-        for l in unfinished(m, sculpted, &own, f.maps.as_ref().map(|x| 1. / x.said.px_per_m.max(1.))).into_iter().filter(|l| close || l.check == "coarse") {
+        let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape) || turned(&p.shape)).collect();
+        for l in unfinished(m, sculpted, &own, f.maps.as_ref().map(|x| 1. / x.said.px_per_m.max(1.))).into_iter().filter(|l| close || l.check == "coarse" && !scenic) {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
         }
         if close {
@@ -500,7 +547,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         push("collision", Severity::Warning, note.clone(), "use collide=\"boxes\" or \"mesh\"".into(), None);
     }
     if let Some(maps) = &f.maps {
-        out.extend(crate::tex::check::check(maps, rules, false));
+        out.extend(crate::tex::check::check(maps, rules, false, &|n| built.stuffs.iter().any(|t| t.name == n)));
     }
     let ok = !out.iter().any(|f| f.severity == Severity::Error);
     crate::accept::sort(&mut out);

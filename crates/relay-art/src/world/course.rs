@@ -19,6 +19,9 @@ pub struct Stream {
     /// How many falls it goes down in; its own number when nothing is said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub falls: Option<u32>,
+    /// How many stones it has: 1 is a usual lot.
+    #[serde(skip_serializing_if = "crate::world::spill::usual")]
+    pub stones: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -68,6 +71,19 @@ pub struct Line {
     /// How far its lips run up and down stream from side to side.
     ragged: f32,
     seed: u32,
+    /// Where it leaps, how high its first stretch lies and how much a stretch goes down a metre: what it is made of.
+    pub leaps: Vec<Leap>,
+    first: f32,
+    gentle: f32,
+    pub width: f32,
+}
+
+/// One leap of a stream: how far down it, over how many metres its rock goes down there, and how high it is.
+#[derive(Debug, Clone, Copy)]
+pub struct Leap {
+    pub at: f32,
+    pub run: f32,
+    pub high: f32,
 }
 
 impl Line {
@@ -106,10 +122,46 @@ impl Line {
 
     /// The water's height at a place `s` metres down it: a lip is no straight line across.
     pub fn level(&self, p: [f32; 2], s: f32) -> f32 {
-        if self.ragged <= 0. { return self.high(s) }
+        self.high(s + self.shift(p))
+    }
+
+    /// How much farther down than it is a place counts, so that no lip is straight.
+    pub fn shift(&self, p: [f32; 2]) -> f32 {
+        if self.ragged <= 0. { return 0. }
         let k = 1. / (self.ragged * 1.6);
-        let n = noise::smooth([p[0] * k, p[1] * k, 0.4], self.seed, [0; 3]) + 0.5 * noise::smooth([p[0] * k * 2.7, p[1] * k * 2.7, 0.9], self.seed ^ 5, [0; 3]);
-        self.high(s + self.ragged * n)
+        self.ragged * (noise::smooth([p[0] * k, p[1] * k, 0.4], self.seed, [0; 3]) + 0.5 * noise::smooth([p[0] * k * 2.7, p[1] * k * 2.7, 0.9], self.seed ^ 5, [0; 3]))
+    }
+
+    pub fn ragged(&self) -> f32 {
+        self.ragged
+    }
+
+    /// The place `x` metres to the left of it, `s` metres down.
+    pub fn across(&self, s: f32, x: f32) -> [f32; 2] {
+        let (c, d) = (self.place(s), self.way(s));
+        [c[0] - d[1] * x, c[1] + d[0] * x]
+    }
+
+    /// How far past its shore its top goes, times how wide it is.
+    pub fn over(&self) -> f32 {
+        1.16
+    }
+
+    /// How many leaps are behind a place.
+    pub fn after(&self, s: f32) -> usize {
+        self.leaps.iter().filter(|l| s > l.at + l.run * 0.5).count()
+    }
+
+    /// How high its water is in the stretch after `k` leaps, as if that went on for ever.
+    pub fn flat(&self, s: f32, k: usize) -> f32 {
+        if self.leaps.is_empty() { return self.high(s) }
+        self.first - self.gentle * s - self.leaps[..k].iter().map(|l| l.high).sum::<f32>()
+    }
+
+    /// Times its depth: next to nothing over a lip, and a hollow where it lands.
+    fn deep(&self, s: f32) -> f32 {
+        let (less, more) = self.leaps.iter().map(|l| { let x = (s - l.at) / self.width; if x < 0. { -0.88 * (-(x * 2.4).powi(2)).exp() } else if s < l.at + l.run * 0.6 { -0.88 } else { 0.5 * (-((x - 0.35) * 2.6).powi(2)).exp() } }).fold((0f32, 0f32), |a, b| (a.0.min(b), a.1.max(b)));
+        1. + if less < -0.02 { less } else { more }
     }
 }
 
@@ -136,6 +188,7 @@ pub struct Laid {
     pub lake: Option<f32>,
     /// Where water falls to, and how far it fell.
     pub feet: Vec<(V3, f32, f32)>,
+    pub stones: Vec<super::spill::Stone>,
 }
 
 /// The heights that only go down and are nowhere over the ground: water cuts through what rises in its way, it is never dammed up.
@@ -219,14 +272,17 @@ fn nearest(m: &Map, line: &Line, reach: f32) -> Vec<(u32, f32, f32)> {
     out
 }
 
+/// The water's height at each step, its level stretches, its falls, and where it begins and ends.
+type Levels = (Vec<f32>, Vec<(f32, f32)>, Vec<Leap>, [f32; 2]);
+
 /// How high the water is down its course: level stretches with falls between them.
-fn stepped(z: &[f32], step: f32, width: f32, falls: Option<u32>, seed: u32) -> (Vec<f32>, Vec<(f32, f32)>) {
+fn stepped(z: &[f32], step: f32, width: f32, falls: Option<u32>, seed: u32) -> Levels {
     let n = z.len();
     let long = step * (n - 1) as f32;
     let drop = z[0] - z[n - 1];
     let most = (long / (width * 2.4)).floor();
     let ask = falls.map_or_else(|| if drop / long < 0.012 { 0. } else { (drop / (width * 0.34)).round().min(most * 2.) }, |f| (f as f32).min(most * 2.)) as usize;
-    if ask == 0 || drop < width * 0.05 { return (z.to_vec(), Vec::new()) }
+    if ask == 0 || drop < width * 0.05 { return (z.to_vec(), Vec::new(), Vec::new(), [z[0], 0.]) }
     let luck = |k: usize, s: i32| noise::unit(noise::hash(k as i32, s, 7, seed));
     // Where the ground has gone down by so much, so they stand where it is steep; those that would stand in one another are one.
     let mut at: Vec<f32> = Vec::new();
@@ -247,23 +303,27 @@ fn stepped(z: &[f32], step: f32, width: f32, falls: Option<u32>, seed: u32) -> (
     let mut fell = 0f32;
     let mut k = 0;
     let steps: Vec<(f32, f32)> = (0..many).map(|k| (at[k], (mid[k] - mid[k + 1]).max(0.))).collect();
+    // Often in two leaps with a ledge between.
+    let two = |k: usize, high: f32| (luck(k, 2) < 0.55 && high > width * 0.25).then(|| (0.35 + 0.3 * luck(k, 3), width * (0.15 + 0.25 * luck(k, 4))));
+    let leaps = steps.iter().enumerate().flat_map(|(k, (at, high))| {
+        let run = 0.10 * high + 0.12;
+        match two(k, *high) { Some((share, on)) => vec![Leap { at: *at, run, high: share * high }, Leap { at: at + run + on, run, high: (1. - share) * high }], None => vec![Leap { at: *at, run, high: *high }] }
+    }).filter(|l| l.high > 1e-4).collect();
     for (i, o) in out.iter_mut().enumerate() {
         let s = i as f32 * step;
         while k < many && s > steps[k].0 + steps[k].1 * 0.6 + width { fell += steps[k].1; k += 1 }
         let mut z = mid[0] - gentle * s - fell;
         if k < many {
             let (from, high) = steps[k];
-            // Often in two leaps with a ledge between.
-            let two = luck(k, 2) < 0.55 && high > width * 0.25;
             let run = 0.10 * high + 0.12;
             let leap = |a: f32| smoothstep(a, a + run, s);
-            let part = if two { let share = 0.35 + 0.3 * luck(k, 3); share * leap(from) + (1. - share) * leap(from + run + width * (0.15 + 0.25 * luck(k, 4))) } else { leap(from) };
+            let part = if let Some((share, on)) = two(k, high) { share * leap(from) + (1. - share) * leap(from + run + on) } else { leap(from) };
             z -= high * part;
         }
         *o = z;
     }
     for (s, h) in steps { if h > width * 0.08 { feet.push((s + 0.12 * h + 0.2, h)) } }
-    (out, feet)
+    (out, feet, leaps, [mid[0], gentle])
 }
 
 /// Lays all of it on the land. Says why not in words.
@@ -332,7 +392,7 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
             [-1f32, 0., 1.].iter().map(|k| m.at((p[i][0] + side[0] * k) as f64, (p[i][1] + side[1] * k) as f64)).fold(f32::MAX, f32::min)
         }).collect();
         let even = downward(&smoothed(&raw, (width * 0.8 / step) as usize));
-        let (z, feet) = stepped(&even, step, width, w.falls, s);
+        let (z, feet, leaps, [first, gentle]) = stepped(&even, step, width, w.falls, s);
         let long = step * (p.len() - 1) as f32;
         let wide: Vec<f32> = (0..p.len()).map(|i| {
             let d = i as f32 * step;
@@ -341,7 +401,7 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
             let end = (d / (width * 1.5)).min(1.).sqrt().max(0.25);
             width / 2. * end * (1. + 0.35 * noise::smooth([d / (width * 1.7), 3.3, 0.6], s ^ 3, [0; 3]) + near).clamp(0.45, 2.)
         }).collect();
-        let line = Line { p, z, half: wide, step, ragged: width * 0.28, seed: s ^ 9 };
+        let line = Line { p, z, half: wide, step, ragged: width * 0.28, seed: s ^ 9, leaps, first, gentle, width };
         let depth = w.depth as f32;
         for (i, d, at) in nearest(m, &line, width * 4.5) {
             let i = i as usize;
@@ -351,7 +411,7 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
             let e = line.half(at);
             let level = line.level(q, at);
             let z = m.h[i];
-            let bed = level - depth * (1. - (d / e).powi(2)).max(0.).powf(0.7) * (0.75 + 0.5 * noise::smooth([q[0] / width * 3., q[1] / width * 3., 0.6], s ^ 23, [0; 3]).abs());
+            let bed = level - depth * line.deep(at + line.shift(q)) * (1. - (d / e).powi(2)).max(0.).powf(0.7) * (0.75 + 0.5 * noise::smooth([q[0] / width * 3., q[1] / width * 3., 0.6], s ^ 23, [0; 3]).abs());
             let still = out.stills.iter().any(|p| { let v = [q[0] - p.at[0], q[1] - p.at[1]]; v[0].hypot(v[1]) < p.out(v[1].atan2(v[0])) });
             m.h[i] = if d < e { if still { z.min(bed) } else { bed } } else if still { z } else {
                 // A shore that rises out of the water, and what a flood left of the bank behind it.
@@ -367,6 +427,7 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
             out.feet.push(([q[0], q[1], line.high(*f + 0.3 * h + 0.3)], *h, line.half(*f)));
         }
         debug_assert!(long > 0.);
+        if w.stones > 0. { let more = super::spill::stones(&line, m, w.stones as f32, s ^ 31); out.stones.extend(more) }
         out.lines.push(line);
     }
     // ---- a lake
@@ -383,7 +444,7 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
         let mut p = drawn(&w.at.iter().map(|p| p.map(|x| x as f32)).collect::<Vec<_>>(), step);
         for (i, p) in p.iter_mut().enumerate() { let d = i as f32 * step; for (q, x) in p.iter_mut().enumerate() { *x = (*x + width * 0.45 * noise::smooth([d / (width * 5.), q as f32 * 7.4, 0.2], s, [0; 3])).clamp(-half, half) } }
         let z = smoothed(&p.iter().map(|p| m.at(p[0] as f64, p[1] as f64)).collect::<Vec<_>>(), (width * 1.2 / step) as usize);
-        let line = Line { half: vec![width / 2.; p.len()], p, z, step, ragged: 0., seed: s };
+        let line = Line { half: vec![width / 2.; p.len()], p, z, step, ragged: 0., seed: s, leaps: Vec::new(), first: 0., gentle: 0., width };
         for (i, d, at) in nearest(m, &line, width * 2.) {
             let i = i as usize;
             let dry = 1. - wet[i];
