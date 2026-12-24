@@ -78,6 +78,8 @@ pub struct Scene {
     pub pool: Option<super::pool::Pool>,
     /// Haze and smoke, once [`Scene::light_air`] has found the light in it.
     pub air: Option<Box<super::volume::Air>>,
+    /// Hair as strands, where any is.
+    pub hair: Option<Box<super::hair::Hair>>,
 }
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
@@ -198,7 +200,7 @@ impl Scene {
         }
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..goes.as_ref().map_or(tris.len(), |g| g.first as usize)].to_vec()).wide();
-        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None }
+        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, hair: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
@@ -249,11 +251,11 @@ impl Scene {
 
     /// All its triangles are let go of, once nothing more is looked for.
     pub(super) fn done(&mut self) {
-        (self.tris, self.goes) = (Vec::new(), None);
+        (self.tris, self.goes, self.hair) = (Vec::new(), None, None);
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes())
+        self.tree.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.hair.as_ref().map_or(0, |h| h.bytes())
     }
 }
 
@@ -286,7 +288,7 @@ fn goes(at: &[&Thing], mid: &[V3], least: f32, tris: &[[usize; 3]]) -> Vec<Going
 }
 
 /// A way in 32 bits, folded onto a square: within a hundredth of a degree.
-fn packed(n: V3) -> u32 {
+pub(super) fn packed(n: V3) -> u32 {
     let k = 1. / (n[0].abs() + n[1].abs() + n[2].abs()).max(1e-20);
     let (x, y) = (n[0] * k, n[1] * k);
     let (x, y) = if n[2] >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
@@ -294,7 +296,7 @@ fn packed(n: V3) -> u32 {
     q(x) << 16 | q(y)
 }
 
-fn unpacked(p: u32) -> V3 {
+pub(super) fn unpacked(p: u32) -> V3 {
     let q = |x: u32| (x as i32 - 32768) as f32 / 32767.;
     let (x, y) = (q(p >> 16), q(p & 0xffff));
     let z = 1. - x.abs() - y.abs();
