@@ -33,6 +33,9 @@ pub enum Kind {
     /// Bricks, planks, tiles: how far in from the joint in metres, and a number for each.
     Bricks,
     Brick,
+    /// Leaves that lie over one another: how high, 0 where there is none; and a number for each.
+    Leaves,
+    Leaf,
     /// Grains of many sizes and tones: 0.5 where there is none, less in a dark one, more in a light.
     Grit,
     /// Crystals grown together: a tone for each.
@@ -527,6 +530,10 @@ impl Pattern {
                 let wide = (self.wide as f32).max(b.px * 1.2);
                 let dim = (self.wide as f32 / wide).sqrt();
                 (0..n).for_each(|i| out[i] = dim * noise::scratches([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], wide * by[0], self.share as f32, seed, wrap));
+            }
+            Kind::Leaves | Kind::Leaf => {
+                let tone = self.kind == Kind::Leaf;
+                (0..n).for_each(|i| { let (h, id) = noise::fallen([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], self.wide as f32, self.share as f32, seed, wrap); out[i] = if tone { id } else { h } });
             }
             Kind::Weave | Kind::Warp => {
                 let (k, over) = (shown(size), self.octaves.max(1) as i32);

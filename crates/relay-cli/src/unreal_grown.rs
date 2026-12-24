@@ -21,7 +21,7 @@ pub(super) fn laid(manifest: &Value, name: &str) -> Option<Value> {
         let mut out = json!({
             "kind": "Cover", "Along": f64::from(u8::from(cover["along"] == true)), "Bands": near(&cover["bands"], 0.), "Band": near(&cover["band"], 6.), "Streaks": near(&cover["streaks"], 0.), "Stain": color(&cover["stain"]),
             "Uneven": near(&cover["uneven"], 0.), "Wear": near(&cover["wear"], 0.), "Dirt": near(&cover["dirt"], 0.), "Wet": near(&cover["wet"], 0.), "WetOn": f64::from(u8::from(cover["wet"].is_number())),
-            "Seed": near(&cover["seed"], 1.),
+            "Seed": near(&cover["seed"], 1.), "Rain": near(&cover["rain"], 0.),
         });
         let mut maps = serde_json::Map::new();
         for (at, name) in ["Base", "Over1", "Over2", "Over3"].iter().enumerate() {
