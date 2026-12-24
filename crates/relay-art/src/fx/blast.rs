@@ -76,13 +76,16 @@ fn fire(a: &FxAsk) -> [V3; 2] {
     if a.fiery { [[1., 0.8, 0.3], [1., 0.38, 0.03]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
 }
 
+/// Its smoke, darker than others': what burns beside it lights it, and would make milk of it.
+const SOOT: V3 = [0.085, 0.07, 0.06];
+
 /// Its cloud, for the picture's air. `under`: where it is when it is told no place.
 pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
     let up = [0., 0., a.size * OVER];
     let from = match &a.at { Some(Spot::At(p)) => Spot::At(add(*p, up)), Some(Spot::Of(n, p)) => Spot::Of(n.clone(), add(*p, up)), None => Spot::At(add(under, up)) };
     let size = a.size / WIDE;
     SmokeAsk {
-        from, kind: "explosion".into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow,
+        from, kind: "explosion".into(), size: Some(size), much: a.smoke, color: Some(SOOT), fire: Some(fire(a)), glow: a.glow,
         // Its air is told in its own cells and steps.
         wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 4.6 / size).clamp(-1., 1.)),
         time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a),
