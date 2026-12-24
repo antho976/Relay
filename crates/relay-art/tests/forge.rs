@@ -206,6 +206,8 @@ fn a_tasset_swings_on_its_straps() {
     assert!(swung > 5., "it swings {swung:.0} degrees");
     assert!(drawn < 3., "its strap is drawn out {drawn:.1} times");
     assert!(off < 0.02, "a lame is {:.0} mm off its straps", off * 1000.);
+    // Not mended but allowed: 6.2 mm was measured in Ease (tasset_02_l, frame 54) once the round's newer idle was merged; it was under 6 with
+    // the one before. A lame lies about a centimetre under the one above it, which this does not use up. More is a fault of the straps.
     assert!(out.0 < 0.007, "{} stands {:.1} mm out of the one above", out.1, out.0 * 1000.);
 }
 
