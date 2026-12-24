@@ -6,6 +6,9 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
+/// How much each point is held, dragged or rubbed.
+pub const USED: &str = "mark:use";
+
 /// Triangles of one stuff.
 #[derive(Default, Clone)]
 pub struct Skin {
@@ -19,6 +22,8 @@ pub struct Skin {
     panel: f32,
     /// How worn what is made next is, 0 to 1.
     pub rub: f32,
+    /// From which point on it is held, dragged or rubbed, and how much.
+    used: Vec<(u32, f32)>,
 }
 
 /// How a skin turns from face to face.
@@ -83,8 +88,8 @@ impl Skin {
         let x = unit(sub(ring[n / 2], ring[0]));
         let y = cross(out, x);
         let q = |i: usize| [dot(sub(ring[i], ring[0]), x), dot(sub(ring[i], ring[0]), y), number];
+        let turn = (1..n - 1).map(|i| dot(cross(sub(ring[i], ring[0]), sub(ring[i + 1], ring[0])), out)).sum::<f32>() < 0.;
         for i in 1..n - 1 {
-            let turn = dot(cross(sub(ring[i], ring[0]), sub(ring[i + 1], ring[0])), out) < 0.;
             let t = if turn { [0, i + 1, i] } else { [0, i, i + 1] };
             self.tri(t.map(|i| first + i as u32), t.map(q), edge);
         }
@@ -184,9 +189,18 @@ impl Skin {
         self.cap(&rings[m - 1], unit(sub(line[m - 1], line[m - 2])), Edge::Plain);
     }
 
+    /// What is made from here on is gripped, dragged or rubbed so much, 0 to 1: it goes bright there, or dark, as its stuff does.
+    pub fn touched(&mut self, how: f32) { self.used.push((self.pts.len() as u32, how)) }
+
     /// All of another's, its points put where `to` says; the ways out of its faces stay if `to` turns nothing over.
     pub fn add(&mut self, o: &Skin, to: impl Fn(V3) -> V3) {
         let first = self.pts.len() as u32;
+        if !o.used.is_empty() {
+            let now = self.used.last().map_or(0., |u| u.1);
+            self.used.push((first, 0.));
+            self.used.extend(o.used.iter().map(|(i, u)| (i + first, *u)));
+            self.used.push((first + o.pts.len() as u32, now));
+        }
         self.pts.extend(o.pts.iter().map(|p| to(*p)));
         self.tris.extend(o.tris.iter().map(|t| t.map(|v| v + first)));
         self.say.extend(o.say.iter().map(|s| [s[0], s[1], if s[2] > 0. { s[2] + self.strip } else { s[2] - self.panel }]));
@@ -199,7 +213,13 @@ impl Skin {
     pub fn is_empty(&self) -> bool { self.tris.is_empty() }
 
     pub fn mesh(self) -> Mesh {
+        let n = self.pts.len();
         let mut m = Mesh::from_triangles(self.pts, &self.tris);
+        if self.used.iter().any(|u| u.1 > 0.) {
+            let mut on = vec![0f32; n];
+            for (k, (from, how)) in self.used.iter().enumerate() { let to = self.used.get(k + 1).map_or(n, |u| u.0 as usize); on[*from as usize..to.max(*from as usize)].fill(*how) }
+            m.set_layer(USED, Domain::Point, Data::F32(Arc::new(on)));
+        }
         m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(self.say.iter().map(|s| [s[0], s[1]]).collect())));
         m.set_layer(STRIP, Domain::Corner, Data::V3(Arc::new(self.say)));
         m.set_layer("wear", Domain::Face, Data::F32(Arc::new(self.wear)));

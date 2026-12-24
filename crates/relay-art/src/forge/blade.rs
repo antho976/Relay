@@ -160,7 +160,12 @@ impl Sword {
         z.extend((1..=22).map(|i| { let x = i as f32 / 22.; body + point * (1. - (1. - x).powf(1.6)) * 0.9992 }));
         z.sort_by(f32::total_cmp);
         z.dedup_by(|a, b| (*a - *b).abs() < 0.0006);
-        let sections: Vec<Vec<[f32; 2]>> = z.iter().map(|z| self.section(z.max(0.))).collect();
+        let mut sections: Vec<Vec<[f32; 2]>> = z.iter().map(|z| self.section(z.max(0.))).collect();
+        // All of it runs to one point.
+        let end = sections[0].len();
+        let last = sections[sections.len() - 1].iter().fold(0., |s, q| s + q[0]) / end as f32;
+        z.push(long);
+        sections.push(vec![[last, 0.]; end]);
         let place = |z: f32, x: f32, y: f32| -> V3 { [x + self.bow(z.max(0.)), y, z] };
         // Two flats an ornament may fit, each turned the way it looks.
         for side in [-1f32, 1.] {
@@ -178,9 +183,6 @@ impl Sword {
             out.rings(&rings, false, false, Edge::Hard);
             out.rub = 0.;
         }
-        let last = sections.len() - 1;
-        let tip: Vec<V3> = sections[last].iter().map(|q| place(z[last], q[0], -q[1])).chain(sections[last].iter().rev().map(|q| place(z[last], q[0], q[1]))).collect();
-        out.cap(&tip, [0., 0., 1.], Edge::Hard);
     }
 
     /// The size of its section, for what holds it: halves across and through, evened to an oval.
@@ -195,6 +197,7 @@ impl Sword {
         let [blade, steel, grip, wire, trim] = &mut o;
         self.blade(blade, 0.004);
         let (w, t) = (self.wide as f32 / 2., self.thick as f32 / 2.);
+        [&mut *steel, &mut *trim].into_iter().for_each(|k| k.touched(0.35));
         // ---- its guard
         let deep = match self.guard.as_str() { "none" => 0.010, "disc" => 0.007, _ => 0.0155f32 };
         let q = self.across as f32 / 2.;
@@ -253,6 +256,7 @@ impl Sword {
                 steel.hoop(&lip, [0., 0., 1.], &[[-0.0014, -0.0010], [0.0012, -0.0010], [0.0010, 0.0004], [0.0002, 0.0011], [-0.0008, 0.0010]], Edge::Smooth);
             }
         }
+        [&mut *steel, &mut *trim, &mut *grip, &mut *wire].into_iter().for_each(|k| k.touched(0.8));
         // ---- its grip: an oval, fuller toward its middle, thinner to the pommel
         let (g, long) = (self.grip as f32, self.grip as f32 > 0.15);
         let top = -deep;
@@ -281,10 +285,10 @@ impl Sword {
                     let (r0, r1) = (0.00062f32, 0.00036f32);
                     let pitch = (r0 + r1) * 2.02;
                     let turns = ((b - a) * g / pitch).floor();
-                    let per = 30;
+                    let per = 20;
                     let n = (turns * per as f32) as usize;
                     for (r, off, twist) in [(r0, 0f32, 0.24f32), (r1, (r0 + r1) * 1.01, 0.)] {
-                        let sides = if twist > 0. { 6 } else { 5 };
+                        let sides = if twist > 0. { 4 } else { 2 };
                         let rings: Vec<Vec<V3>> = (0..=n).map(|i| {
                             let u = i as f32 / per as f32 * TAU;
                             let z = top - g * a - r0 - off - pitch * i as f32 / per as f32;
@@ -293,7 +297,7 @@ impl Sword {
                             let (s, c) = u.sin_cos();
                             let way = unit([c * ay, s * ax, 0.]);
                             // Only its outer half is ever seen.
-                            let turn = i as f32 * 1.35;
+                            let turn = i as f32 * 0.9;
                             (0..=sides).map(|j| {
                                 let q = -0.35 + (PI + 0.7) * j as f32 / sides as f32;
                                 let rr = r * (1. + twist * (q * 2. + turn).cos() * 0.5);
@@ -339,6 +343,7 @@ impl Sword {
                 }
             }
         }
+        [&mut *steel, &mut *trim].into_iter().for_each(|k| k.touched(0.6));
         // ---- its pommel, with the blade's end peened over it
         let (r, low) = (self.knob as f32, top - g);
         let up = [0., 0., -1.];
@@ -457,16 +462,18 @@ impl Scabbard {
         // Its seam runs down the back, a raised line with stitches.
         let back: Vec<V3> = zs(0.05, long * 0.86, 0.02).into_iter().map(|z| { let [_, b, x] = self.oval(z, 0.); [x, b + 0.0001, z] }).collect();
         leather.bar(&back, |_| 0.0011, 8);
+        metal.touched(0.45);
         // The throat, whose lip the guard rests on.
         self.sleeve(&mut metal, 0.0006, 0.058, [0.0009, 0.0008], 0.0011, &|p| p);
         let lip: Vec<V3> = self.ring(0.0006, 0.0002);
         let inner: Vec<V3> = { let [a, b, x] = self.oval(0., 0.); lip.iter().map(|p| [x + (p[0] - x) * (1. - 0.0026 / a), p[1] * (1. - 0.0026 / b), 0.0006]).collect() };
         let deep: Vec<V3> = inner.iter().map(|p| [p[0], p[1], 0.02]).collect();
         metal.rings(&[deep, inner, lip], true, false, Edge::Plain);
+        metal.touched(0.85);
         // The chape, closed at its foot in a knob.
         let foot = (long * 0.16).clamp(0.06, 0.15);
         self.sleeve(&mut metal, end - foot, end - 0.016, [0.0009, 0.], 0.0011, &|p| p);
-        let mut tip: Vec<Vec<V3>> = (0..=10).map(|i| { let u = i as f32 / 10.; let z = end - 0.016 + 0.022 * u; let r = self.ring(end - 0.016 + 0.012 * u, 0.0011); let [_, _, x] = self.oval(z, 0.); let k = (1. - u.powf(2.4)).max(0.02).powf(0.6); r.into_iter().map(|p| [x + (p[0] - x) * k, p[1] * (0.35 + 0.65 * k), z]).collect() }).collect();
+        let mut tip: Vec<Vec<V3>> = (0..=10).map(|i| { let u = i as f32 / 10.; let z = end - 0.016 + 0.022 * u - if i == 0 { 0.0008 } else { 0. }; let r = self.ring(end - 0.016 + 0.012 * u, if i == 0 { 0.0007 } else { 0.0011 }); let [_, _, x] = self.oval(z, 0.); let k = (1. - u.powf(2.4)).max(0.02).powf(0.6); r.into_iter().map(|p| [x + (p[0] - x) * k, p[1] * (0.35 + 0.65 * k), z]).collect() }).collect();
         tip.dedup();
         metal.rings(&tip, true, false, Edge::Smooth);
         let [_, _, x] = self.oval(end, 0.);
