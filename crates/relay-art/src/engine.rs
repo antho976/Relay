@@ -745,7 +745,8 @@ impl Engine {
             let marked = !skins.is_empty() || !r.inks.is_empty() || !r.stains.is_empty();
             let paint = crate::tex::Paints { t: &named, real: if marked { Some(&mut real) } else { None } };
             let mut f = of(&figure);
-            crate::rig::close(&figure, &mut f.mesh);
+            let coat = r.beast.as_ref().filter(|b| b.strands && b.furred()).and_then(|b| crate::rig::beast::coat::Hide::new(b).ok());
+            crate::rig::close(&figure, &mut f.mesh, coat.as_ref());
             crate::tex::applied(&mut f, has.then_some(crate::tex::High::Later(from, &mut later)), own, paint, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked)?;
             f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
             Ok(f)
@@ -891,7 +892,11 @@ impl Engine {
             self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
             return Ok(Outcome { name: asset.name.clone(), built: b, cached: true, parts_built: 0, parts_cached: asset.parts.len(), ms: ms(t), at: None });
         }
-        let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| crate::sculpt::fine(&p.shape)).collect();
+        let fine: Vec<Option<(crate::recipe::Shape, Option<u32>)>> = asset.parts.iter().map(|p| {
+            let (of, tris) = crate::sculpt::fine(&p.shape)?;
+            // What a stone has by itself gives way to what done() says.
+            Some((of, tris.filter(|_| asset.done.as_ref().is_none_or(|d| d.tris.is_none()) || crate::sculpt::said(&p.shape))))
+        }).collect();
         let mut parts: Vec<Option<Arc<Mesh>>> = {
             let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
             keys.iter().map(|k| lru.get(k)).collect()

@@ -2,6 +2,7 @@
 //! foot or the hand to be seen through them however it moves.
 
 use relay_art::engine::Engine;
+use relay_art::rig::math::{axis, inv, norm, qmul};
 use relay_art::rig::motion::measure;
 use relay_art::rig::{globals, Clip, Figure};
 use relay_mesh::bvh::Bvh;
@@ -485,6 +486,12 @@ fn what_comes_through_is_told_by_the_size_of_the_body() {
         let hips = bone(&f, "pelvis") as u16;
         let own: Vec<u32> = part(&f, "Denim").into_iter().flatten().collect();
         own.iter().for_each(|v| f.skin[*v as usize] = relay_art::rig::hang(vec![(hips, 1.)]));
+        // Its legs go out of them a degree a frame, one ahead and one behind: of a walk's frames the few that are looked at may miss it.
+        let g = globals(&f.joints, &f.rest());
+        let legs = [("thigh_l", -1f32), ("thigh_r", 1.)].map(|(n, s)| (bone(&f, n), s));
+        let swung = |i: usize| { let mut p = f.rest(); for (j, s) in legs { p[j].r = norm(qmul(inv(g[f.joints[j].parent.unwrap()].r), qmul(axis([1., 0., 0.], (s * i as f32).to_radians()), g[j].r))) } p };
+        let frames = (0..=30).map(swung).collect();
+        f.clips[0].frames = frames;
         let (all, k) = (pokes(&f, &f.clips[0]), tall / 1.8);
         assert!(all.first().is_some_and(|p| p.garment == "Denim" && p.mm > 20. * k && p.cm2 > 20. * k * k), "{tall}: {all:?}");
         assert!(!told(&f, &["poke"]).is_empty(), "{tall}");

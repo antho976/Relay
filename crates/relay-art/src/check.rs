@@ -403,8 +403,10 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if r.triangles > budget {
         push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, budget, rules.name), heavy(m, recipe, budget), None);
     }
-    if f.mats.len() > rules.max_materials {
-        push("materials", Severity::Error, format!("{} material slots, most is {}", f.mats.len(), rules.max_materials), "merge materials that look alike".into(), None);
+    // A house has its walls, its roof, its panes, and what is behind them.
+    let most = if scenic { rules.max_materials.max(16) } else { rules.max_materials };
+    if f.mats.len() > most {
+        push("materials", Severity::Error, format!("{} material slots, most is {most}", f.mats.len()), "merge materials that look alike".into(), None);
     }
     if f.mats.iter().any(String::is_empty) {
         push("materials", Severity::Warning, "a part has no material name".into(), "give every shape a mat".into(), None);
@@ -434,7 +436,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         // What is painted has its own picture, and is measured in pixels.
         let painted = |s: usize| f.mats.get(s).is_some_and(|m| f.worn.contains(m) || f.maps.as_ref().is_some_and(|x| x.of(m).is_some()));
         // Water's places are metres of the way it runs, and seconds of its fall.
-        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && crate::world::watery(&p.shape).is_some()));
+        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && (crate::world::watery(&p.shape).is_some() || crate::world::stony(&p.shape).is_some())));
         for (s, (ua, wa)) in per.iter().enumerate() {
             if *wa > 1e-6 && !painted(s) && !runs(s) {
                 let density = (ua / wa).sqrt() as f32;
@@ -476,7 +478,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.) || scenic;
     for k in (0..3).filter(|_| !grown) {
         if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
-            push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), "check the units: recipes are in metres".into(), None);
+            push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), if size[k] > rules.size_max[k] { "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks" } else { "check the units: recipes are in metres" }.into(), None);
             break;
         }
     }
@@ -527,7 +529,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape) || turned(&p.shape)).collect();
-        for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse") {
+        for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse" && !scenic) {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
         }
         if close {

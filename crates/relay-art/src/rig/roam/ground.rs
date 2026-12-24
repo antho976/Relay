@@ -41,8 +41,17 @@ pub fn shorter(w: &Walk) -> f64 {
     ((if g > 0. { 1. - 0.006 * g } else { 1. + 0.010 * g }) * (1. - 0.004 * across)).max(0.55)
 }
 
-/// What a slope changes in a walk's numbers `o`, where the recipe `w` gave none. `long`: how long its legs are.
-pub fn suits(mut o: Walk, w: &Walk, long: f64) -> Walk {
+/// What a slope makes of a person's trunk and arms: leant further, arms so many times as wide, the hips turned further.
+pub fn bent(w: &Walk) -> [f64; 3] {
+    if w.slope == [0.; 2] { return [0., 1., 0.] }
+    let g = grade(w);
+    let (up, down) = (g.max(0.), (-g).max(0.));
+    // It leans to where its weight is over its feet: into the hill, and hardly back on the way down. Backwards, up the hill is behind it.
+    [if w.way.abs() > 100. { -0.3 * up + 0.5 * down } else { 0.8 * up - 0.28 * down }, (1. + 0.018 * up - 0.012 * down).clamp(0.6, 1.4), 0.10 * up]
+}
+
+/// What a slope changes in a walk's numbers `o`, where the recipe `w` gave none. `long`: how long its legs are; `trunk`: [`bent`] sees to its trunk.
+pub fn suits(mut o: Walk, w: &Walk, long: f64, trunk: bool) -> Walk {
     if w.slope == [0.; 2] { return o }
     let g = grade(w);
     let run = w.stand.map_or(w.speed * w.speed / (9.81 * long) > 0.5, |s| s < 0.5);
@@ -52,10 +61,12 @@ pub fn suits(mut o: Walk, w: &Walk, long: f64) -> Walk {
     let back = w.way.abs() > 100.;
     let more = |to: &mut Option<f64>, told: Option<f64>, plain: f64, by: f64, plus: f64| if told.is_none() { *to = Some(to.unwrap_or(plain) * by + plus) };
     // It leans to where its weight is over its feet: into the hill, and hardly back on the way down.
-    more(&mut o.lean, w.lean, if run { 9. } else { 2. }, 1., if back { -0.3 * up + 0.5 * down } else { 0.8 * up - 0.28 * down });
-    more(&mut o.swing, w.swing, if run { 38. } else { 20. }, (1. + 0.018 * up - 0.012 * down).clamp(0.6, 1.4), 0.);
+    if !trunk {
+        more(&mut o.lean, w.lean, if run { 9. } else { 2. }, 1., if back { -0.3 * up + 0.5 * down } else { 0.8 * up - 0.28 * down });
+        more(&mut o.swing, w.swing, if run { 38. } else { 20. }, (1. + 0.018 * up - 0.012 * down).clamp(0.6, 1.4), 0.);
+        more(&mut o.twist, w.twist, if run { 8. } else { 5. }, 1., 0.10 * up);
+    }
     more(&mut o.bob, w.bob, (if run { 0.045 } else { 0.022 }) * long, (1. + 0.02 * up - 0.01 * down).clamp(0.6, 1.5), 0.);
-    more(&mut o.twist, w.twist, if run { 8. } else { 5. }, 1., 0.10 * up);
     // Down a hill the knees give; along one the legs are further apart.
     if w.crouch == 0. { o.crouch += long * (0.0016 * down + 0.0004 * across) }
     if w.narrow == 0.75 { o.narrow += 0.018 * across.min(20.) + 0.008 * down.min(20.) }
@@ -135,7 +146,7 @@ impl Ground {
                 let q = add(to, turn(yaw, [0., if way < 0. { toe - d } else { heel + d }, 0.]));
                 let plane = lay.at[2] - (up[0] * (q[0] - lay.at[0]) + up[1] * (q[1] - lay.at[1])) / up[2];
                 let over = self.high(q[0], q[1], near + 0.75 * size).map_or(0., |h| h - plane);
-                if over < 0.10 * size { 0. } else { (1. - d / (if way < 0. { 0.4 } else { 0.7 } * over)).max(0.) }
+                if over < 0.10 * size { 0. } else { (1. - d / (if way < 0. { 0.52 } else { 0.7 } * over)).max(0.) }
             }).fold(0f32, f32::max) };
             // As flat, as whole and as near to where the step was to go as can be.
             Some((1.5 * by as f32 + 16. * shut * shut + rough / (0.012 * size) + (steep / 24.).powi(2) + (dx.hypot(dy) / (0.10 * size)).powi(2), lay))

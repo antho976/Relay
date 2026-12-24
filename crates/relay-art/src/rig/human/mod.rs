@@ -25,6 +25,7 @@ pub mod strand;
 pub mod muscle;
 pub mod skin;
 pub mod uneven;
+pub mod unfold;
 pub mod words;
 
 use body::{Bones, Make};
@@ -212,7 +213,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if caged {
             m.pieces.retain(|p| !matches!(p.shape, Shape::Cast(_)));
             // Low, so that there is a neck for its chins and rolls, and up at the sides, clear of its shoulders.
-            at_neck = cut(up_neck(0.42), true, 0.);
+            // One whose head hangs before its shoulders keeps the slanting parting it has.
+            if brute.is_none() { at_neck = cut(up_neck(0.42), true, 0.) }
             cast = Some(cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, &fat::heavy(h)));
         }
     }
@@ -271,11 +273,13 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let side = [0., -1., 0.];
     let side = unit(sub(side, mul(long, dot(side, long))));
     let ahead = relay_mesh::math::cross(long, side);
+    // As far under the floor as the feet go: great ones melt deeper than a person's. By whole cells, so that his are as they were.
+    let under = -0.01 * s - ((-0.01 * s - lo[2]) / nc + 3.).ceil().clamp(0., 60.) * nc;
     let rooms = [
         room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
         room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
         Room { at: add(hand_at, add(mul(long, -4. * fc), add(mul(side, -0.075 * k), mul(ahead, -0.05 * k)))), axes: [long, side, ahead], size: [0.25 * k, 0.17 * k, 0.12 * k], cell: fc },
-        room([0., ankle[1] - 0.26 * s * h.feet as f32, -0.01 * s], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
+        room([0., ankle[1] - 0.26 * s * h.feet as f32, under], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
     ];
     use rayon::prelude::*;
     let there = [true, headed && !caged, armed, true];
@@ -345,7 +349,11 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k)) }
     let toes = foot::Frame::new(h, &b, s);
     for (i, t) in toes.toes().enumerate() {
-        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { 0.0052 } else { 0.0040 } * toes.k())) }
+        for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { if h.tris > 60_000 { 0.0044 } else { 0.0052 } } else { 0.0040 } * toes.k())) }
+    }
+    // The two sides of the ball, which are its outline from above; and in a body made to be baked, the cords on its back.
+    for (p, r, size, fine) in [([-0.040, -0.094, 0.018], 0.014, 0.0068, false), ([0.042, -0.068, 0.014], 0.012, 0.0068, false), ([0.001, 0.074, 0.026], 0.018, 0.0105, false), ([0.002, -0.052, 0.045], 0.045, 0.0055, true), ([0.001, 0.080, 0.028], 0.022, 0.0075, true)] {
+        if !fine || h.tris > 60_000 { spots.push((toes.at(p), r * toes.k(), size * toes.k())) }
     }
     let ends: Vec<[V3; 4]> = toes.toes().collect();
     for w in ends.windows(2) {
@@ -360,7 +368,9 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let mut sizes = Sizes { s, most: 0.021 - 0.0135 * baked, spots, folds: f.pieces.iter().any(|p| matches!(p.what, What::Hang)), rim: 0. };
     // Eyes, teeth and lashes have their own triangles, fewer in a small figure, and the skin has what they leave.
     let fine = plenty(h.tris);
-    let (eye, (upper, lower, tongue)) = (head::eye(&face, fine), head::teeth(&face, fine));
+    let maw = brute.is_some();
+    let (eye, (upper, lower, tongue)) = (head::eye(&face, fine), head::teeth(&face, fine, maw));
+    let gums = if maw { let (a, b) = head::gums(&face, fine); [a, b] } else { Default::default() };
     let grown = cast.as_ref().map(|c| {
         let [up, low] = c.lids();
         (growth::caruncle(c.corner(), face.eye, cm, fine), growth::lashes(&up, &low, face.eye, cm, h.masc as f32, h.seed + 5, fine))
@@ -369,7 +379,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         // Brows and lashes that are strips lie on it later, and are paid for here: one of the two on each half.
         let strips = [h.bare_brow, h.bare_lid].into_iter().filter(|x| *x && h.brows).count() * fringe(h.tris) as usize / 2;
         let lashed = h.brows && !h.bare_lid;
-        [&eye, &upper, &lower, &tongue].iter().map(|s| s.tris.len()).sum::<usize>() + strips + grown.as_ref().map_or(if lashed { FIELD_BROWS } else { 0 }, |(c, l)| c.tris.len() + if lashed { l.0.tris.len() } else { 0 })
+        [&eye, &upper, &lower, &tongue, &gums[0], &gums[1]].iter().map(|s| s.tris.len()).sum::<usize>() + strips + grown.as_ref().map_or(if lashed { FIELD_BROWS } else { 0 }, |(c, l)| c.tris.len() + if lashed { l.0.tris.len() } else { 0 })
     };
     let want = (h.tris as f32 / 2. - aside as f32).max(1250.);
     // A head of its own has its triangles before the body has: what is left is the body's.
@@ -450,7 +460,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     };
     let mirrored = |v: usize, p: V3| if v >= n { [-p[0], p[1], p[2]] } else { p };
     let on_head: Vec<V3> = skin.at.iter().map(|p| if p[2] > neck_z - 0.06 * s { *p } else { [0., 1e3, 0.] }).collect();
-    let skin_moves = match &near {
+    let mut skin_moves: Vec<(String, Vec<V3>)> = match &near {
         Some(x) => h.shapes.iter().map(|name| {
             let by = x.of(name);
             let one = |(v, p): (usize, &V3)| -> V3 {
@@ -463,6 +473,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         }).collect(),
         None => moves(&on_head, &|v| marks.lip[of(v)], &|v| marks.inside[of(v)], &|v| marks.lid[of(v)].map(|l| mirrored(v, l))),
     };
+    skin_moves.iter_mut().filter(|m| m.0 == "jaw_open").for_each(|m| unfold::unfold(&skin.at, &skin.tris, |t| mats[t] != "Mouth", &mut m.1));
     let up: Vec<V3> = (0..skin.at.len()).map(|v| { let u = up[of(v)]; if marks.lip[of(v)] != 0 || marks.inside[of(v)].is_some() || marks.lid[of(v)].is_some() { [0.; 3] } else { mirrored(v, u) } }).collect();
     mats.shrink_to_fit();
     let on_ear = |v: usize| own.get(of(v)).copied().flatten().is_some_and(|k| bust::base().over[k as usize][2] > 0.5);
@@ -527,6 +538,11 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     aside(upper, "Teeth", false, Some(0.), None);
     aside(lower, "Teeth", false, Some(1.), None);
     aside(tongue, "Mouth", false, Some(0.85), None);
+    let [over, under] = gums;
+    if maw {
+        aside(over, "Mouth", false, Some(0.), None);
+        aside(under, "Mouth", false, Some(1.), None);
+    }
     if let Some(t) = cast.as_ref().and_then(|c| brute::tusk(h, c, cm)) { aside(t, "Tusk", true, Some(1.), None) }
     // The brows of a head from the cage are drawn on it, hair by hair; one made of the field wears them.
     let (brow, lash, with) = match grown {

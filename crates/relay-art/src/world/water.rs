@@ -56,7 +56,7 @@ pub enum Water {
 
 impl Water {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Water::Of(_) => &["Water"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
+        match self { Water::Of(l) if l.marks.streams.is_empty() => &["Water"], Water::Of(_) => &["Water", "Falls", "Stone"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
     }
 
     /// The stuff one of its parts is of, where a recipe says nothing.
@@ -67,8 +67,8 @@ impl Water {
 
 /// Points in rows, joined; each with what its colour says.
 #[derive(Default)]
-struct Sheet {
-    p: Vec<V3>,
+pub(super) struct Sheet {
+    pub(super) p: Vec<V3>,
     uv: Vec<[f32; 2]>,
     white: Vec<f32>,
     fast: Vec<f32>,
@@ -76,7 +76,7 @@ struct Sheet {
 }
 
 impl Sheet {
-    fn put(&mut self, p: V3, uv: [f32; 2], white: f32, fast: f32) -> u32 {
+    pub(super) fn put(&mut self, p: V3, uv: [f32; 2], white: f32, fast: f32) -> u32 {
         self.p.push(p);
         self.uv.push(uv);
         self.white.push(white.clamp(0., 1.));
@@ -85,7 +85,7 @@ impl Sheet {
     }
 
     /// Rows of as many points each, a row under the one before and its first point on the left, on the side it is seen from.
-    fn rows(&mut self, first: u32, rows: usize, across: usize) {
+    pub(super) fn rows(&mut self, first: u32, rows: usize, across: usize) {
         for i in 0..rows - 1 {
             for j in 0..across - 1 {
                 let a = first + (i * across + j) as u32;
@@ -136,63 +136,86 @@ fn still(s: &mut Sheet, w: &Still, over: f32, cell: f32) {
     }
 }
 
-fn of_land(l: &Land, level: u8) -> Result<Mesh, String> {
+/// How white it is about the stones that stand out of the water there.
+fn about(p: V3, way: [f32; 2], near: &[&super::spill::Stone], wide: f32) -> f32 {
+    near.iter().filter(|s| s.at[2] + s.half[2] > p[2]).map(|s| {
+        let (x, y) = (p[0] - s.at[0], p[1] - s.at[1]);
+        let r = s.half[0].max(s.half[1]) * 0.9;
+        // A ring before it, and a tail that goes off with the water.
+        let along = x * way[0] + y * way[1];
+        let d = if along > 0. { ((along * 0.32).powi(2) + (x * way[1] - y * way[0]).powi(2)).sqrt() } else { x.hypot(y) };
+        0.44 * (-(((d - r).max(0.)) / (0.13 * wide.min(4.) * (0.3 + r / wide * 4.).min(1.))).powi(2)).exp()
+    }).fold(0., f32::max)
+}
+
+fn of_land(l: &Land, part: u8, level: u8) -> Result<Mesh, String> {
     let m = land::map(l)?;
+    if part == 2 { return super::spill::pile(&m.laid.stones, level) }
     let less = 1.8f32.powi(level.min(4) as i32);
     let mut s = Sheet::default();
-    for w in &m.laid.stills { still(&mut s, w, 1.12, (w.rim[0] / 14.).clamp(0.15, 3.) * less) }
+    if part == 0 { for w in &m.laid.stills { still(&mut s, w, 1.12, (w.rim[0] / 14.).clamp(0.15, 3.) * less) } }
     for (k, line) in m.laid.lines.iter().enumerate() {
         let long = line.long();
         let wide = line.half.iter().copied().fold(0., f32::max) * 2.;
-        let across = ((13. / less) as usize).max(5) | 1;
+        let across = ((25. / less) as usize).max(5) | 1;
+        let xs: Vec<f32> = (0..across).map(|j| 2. * j as f32 / (across - 1) as f32 - 1.).collect();
         let seed = l.seed as u32 ^ (k as u32 * 977) ^ 0x3a7e;
-        // Places down it, nearer together where it falls.
-        let ds = (wide / 13.).clamp(0.08, 4.) * less;
-        let mut spots = vec![0f32];
-        let mut at = 0.;
-        while at < long {
-            let steep = (line.high(at) - line.high(at + 0.1 * ds)).abs() / (0.1 * ds);
-            let steep = steep.max((line.high(at) - line.high(at + ds)).abs() / ds);
-            at += ds / (1. + steep * steep).sqrt().min(14.);
-            spots.push(at.min(long));
-            if spots.len() > 60_000 { return Err("a stream this long and narrow would be millions of triangles: make it wider or shorter".into()) }
-        }
+        let ds = (wide / 19.).clamp(0.08, 4.) * less;
+        if long / ds > 60_000. { return Err("a stream this long and narrow would be millions of triangles: make it wider or shorter".into()) }
+        // It is laid from the right of the way it runs to its left, a stretch and a leap in turn: each thread leaves a lip where the lip is on its side.
+        let mut from = vec![0f32; across];
+        let mut run = vec![0f32; across];
+        let mut fell = vec![0f32; across];
         let first = s.p.len() as u32;
-        let (mut run, mut white) = (0f32, vec![0f32; across]);
-        let mut last: Vec<V3> = Vec::new();
-        for (i, at) in spots.iter().enumerate() {
-            let (c, d, h) = (line.place(*at), line.way(*at), line.half(*at) * 1.16);
-            let side = [d[1], -d[0]];
-            let mut row = Vec::with_capacity(across);
-            for j in 0..across {
-                let x = 2. * j as f32 / (across - 1) as f32 - 1.;
-                // From the right of the way it runs to its left.
-                let q = [c[0] - side[0] * x * h, c[1] - side[1] * x * h];
-                row.push([q[0], q[1], line.level(q, *at)]);
+        let mut rows = 0;
+        for i in 0..=line.leaps.len() {
+            let leap = (i < line.leaps.len()).then(|| super::spill::spill(line, &m, &m.laid.stones, i, &xs, &from, seed));
+            let to: Vec<f32> = leap.as_ref().map_or(vec![long; across], |l| l.from.clone());
+            if let (1, Some(leap)) = (part, &leap) { leap.white(&mut s, 2. * line.half(line.leaps[i].at) * line.over(), less) }
+            if part == 0 {
+                let n = (to.iter().zip(&from).map(|(a, b)| a - b).fold(0., f32::max) / ds).ceil().max(1.) as usize;
+                for r in 0..=n {
+                    let u = r as f32 / n as f32;
+                    if r == 0 && i > 0 { continue }
+                    let near: Vec<&super::spill::Stone> = { let q = line.place(from[across / 2] + (to[across / 2] - from[across / 2]) * u); m.laid.stones.iter().filter(|s| s.kind < 6 && (s.at[0] - q[0]).hypot(s.at[1] - q[1]) < wide * 1.4 + s.half[0] * 3.).collect() };
+                    for (j, x) in xs.iter().enumerate() {
+                        let at = from[j] + (to[j] - from[j]) * u;
+                        let h = line.half(at) * line.over();
+                        let q = line.across(at, x * h);
+                        let mut p = [q[0], q[1], line.flat(at, i)];
+                        let since = at - from[j];
+                        // White where it fell in, for some way after; and it goes faster to the next lip.
+                        let foam = fell[j] * (-since / (wide * 0.30)).exp();
+                        let lump = noise::smooth([p[0] / wide * 9., p[1] / wide * 9., since / wide * 3.], seed, [0; 3]);
+                        p[2] += wide * 0.014 * foam * lump;
+                        let pull = leap.as_ref().map_or(0., |l| l.wet[j] * (-(to[j] - at) / (wide * 0.16)).exp());
+                        let shore = 0.24 * smoothstep(0.70, 0.90, x.abs()) * (0.6 + 0.8 * noise::smooth([at / wide * 2.6, x.signum(), 0.7], seed ^ 3, [0; 3])).max(0.);
+                        run[j] += if r == 0 { 0. } else { (to[j] - from[j]) / n as f32 };
+                        let steep = if line.leaps.is_empty() { smoothstep(0.02, 0.25, (line.high(at) - line.high(at + ds)) / ds) } else { 0. };
+                        let white = (foam * 0.95).max(shore).max(about(p, line.way(at), &near, wide)).max(steep * 0.35).max(pull * 0.10);
+                        s.put(p, [x * h, run[j]], white, (0.24 + 0.30 * foam + 0.32 * pull + 0.3 * steep).min(1.));
+                    }
+                    rows += 1;
+                }
+                if let Some(l) = &leap {
+                    let n = ((line.leaps[i].high / (ds * 0.6)).ceil() as usize).clamp(4, 24);
+                    for r in 1..=n {
+                        let u = r as f32 / n as f32;
+                        for (j, x) in xs.iter().enumerate() {
+                            let (p, white) = l.clear(j, u);
+                            run[j] += line.leaps[i].high / n as f32;
+                            let h = line.half(l.from[j]) * line.over();
+                            s.put(p, [x * h, run[j]], white, 0.56 + 0.44 * smoothstep(0., 0.4, u));
+                        }
+                        rows += 1;
+                    }
+                }
             }
-            let gone = if i == 0 { 0. } else { let a = row[across / 2]; let b = last[across / 2]; (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]) };
-            run += gone;
-            for j in 0..across {
-                let x = 2. * j as f32 / (across - 1) as f32 - 1.;
-                let mut p = row[j];
-                let steep = if i == 0 { 0. } else { let b = last[j]; (b[2] - p[2]) / (b[0] - p[0]).hypot(b[1] - p[1]).max(1e-4) };
-                let falls = smoothstep(0.22, 1.1, steep);
-                // White where it falls, and for some way after.
-                white[j] = falls.max(white[j] * (-gone / (wide * 0.55)).exp());
-                let lump = noise::smooth([p[0] / wide * 7., p[1] / wide * 7., run / wide * 4.], seed, [0; 3]);
-                // Off the rock, which the land has only as fine as its heights are.
-                let out = falls * (wide * (0.05 + 0.04 * lump) + m.step * 1.5);
-                last_push(&mut p, d, out);
-                p[2] += wide * 0.012 * white[j] * lump + falls * m.step * 0.25;
-                let rapid = smoothstep(0.02, 0.25, steep) * 0.35;
-                let shore = 0.28 * smoothstep(0.72, 0.92, x.abs());
-                s.put(p, [x * h, run], white[j].max(rapid).max(shore), (0.22 + 1.6 * steep).max(white[j] * 0.8));
-            }
-            last = row;
+            if let Some(l) = leap { fell = l.wet; from = l.to }
         }
-        s.rows(first, spots.len(), across);
+        if part == 0 { s.rows(first, rows, across) }
     }
-    if let Some(z) = m.laid.lake {
+    if let (0, Some(z)) = (part, m.laid.lake) {
         let h = l.size as f32 / 2.;
         let n = 24usize;
         let first = s.p.len() as u32;
@@ -202,13 +225,8 @@ fn of_land(l: &Land, level: u8) -> Result<Mesh, String> {
         } }
         s.rows(first, n, n);
     }
-    if s.tris.is_empty() { return Err("world.water(land): the land has none; world.terrain(streams=[(x, y)], pools=[(x, y, r)], lake=z) makes some".into()) }
+    if part == 0 && s.tris.is_empty() { return Err("world.water(land): the land has none; world.terrain(streams=[(x, y)], pools=[(x, y, r)], lake=z) makes some".into()) }
     Ok(s.mesh())
-}
-
-fn last_push(p: &mut V3, d: [f32; 2], by: f32) {
-    p[0] += d[0] * by;
-    p[1] += d[1] * by;
 }
 
 /// How one thread of water came down: where it was, how long it had been under way, and how hard it had just been met.
@@ -311,6 +329,17 @@ fn fall(f: &Falls) -> Result<Fell, String> {
                 }
                 // On a ledge it runs to the edge of it.
                 if next[2] > p[2] - ds * 0.12 { v = plus(times(v, 0.7), times(out, 1.3)); if inner(v, out) < 0.8 { v = plus(v, times(out, 1.)) } }
+            }
+            // It is never behind the face of the rock, whatever it slid into: seen from before it, it is before it.
+            if let Some((tree, (lo, hi), _)) = &tree {
+                let mid = [(lo[0] + hi[0]) as f64 / 2., (lo[1] + hi[1]) as f64 / 2., next[2]];
+                let far = (0..2).map(|k| (hi[k] - lo[k]) as f64).sum::<f64>() + f.wide;
+                let from = minus(next, mid);
+                let o = plus(mid, plus(times(out, far), times(side, inner(from, side))));
+                if let Some(face) = tree.first(small(o), small(times(out, -1.)), 2. * far as f32, |_| true).map(|m| far - m.t as f64) {
+                    let deep = face + gap * 0.5 - inner(from, out);
+                    if deep > 0. { next = plus(next, times(out, deep + gap * 0.5)); if inner(v, out) < 0.4 { v = plus(v, times(out, 0.4)) } }
+                }
             }
             p = next;
             line.push((p, t, hard));
@@ -525,7 +554,7 @@ fn terraces(t: &Terraces, part: u8, level: u8) -> Result<Mesh, String> {
 
 pub fn water(w: &Water, part: u8, level: u8) -> Result<Mesh, String> {
     match w {
-        Water::Of(l) => of_land(l, level),
+        Water::Of(l) => of_land(l, part, level),
         Water::Falls(f) => falls(f, level),
         Water::Terraces(t) => terraces(t, part, level),
     }

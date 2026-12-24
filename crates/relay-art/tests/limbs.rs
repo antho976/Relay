@@ -87,6 +87,32 @@ fn toes_are_apart_and_have_nails() {
     assert!(hand > shin * 1.7 && foot > shin * 1.7, "{hand} {foot} {shin}");
 }
 
+/// Measured as feet are: breadth of ball, waist and heel against its length, and an arch that a finger goes under. And the largest
+/// on the shortest leg has its whole heel.
+#[test]
+fn a_foot_has_the_measures_of_one_and_no_hole() {
+    for who in ["", "masc=0.1, height=1.66, ", "'goblin', ", "'dwarf', "] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human({who}tris=16000)\nf.done()\n")).remove(0);
+        let g = relay_art::rig::globals(&f.joints, &f.rest());
+        let (ankle, ball) = (g[f.joint("foot_l").unwrap()].t, g[f.joint("ball_l").unwrap()].t);
+        let on: Vec<usize> = (0..f.mesh.faces()).filter(|t| f.mesh.face_verts(*t).iter().all(|v| { let p = f.mesh.positions[*v as usize]; p[0] > 0. && p[2] < ankle[2] })).collect();
+        let mut edges = std::collections::BTreeMap::new();
+        for t in &on { let v = f.mesh.face_verts(*t); for k in 0..3 { let (a, b) = (v[k], v[(k + 1) % 3]); *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1 } }
+        let low = |v: u32| f.mesh.positions[v as usize][2] < 0.6 * ankle[2];
+        assert!(!edges.iter().any(|((a, b), n)| *n == 1 && low(*a) && low(*b)), "{who}: a hole");
+        if who.contains('\'') { continue }
+        let points: Vec<V3> = on.iter().flat_map(|t| f.mesh.face_verts(*t).to_vec()).map(|v| f.mesh.positions[v as usize]).collect();
+        let (toe, heel) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+        let long = heel - toe;
+        let wide = |share: f32| { let (a, b) = points.iter().filter(|p| ((heel - p[1]) / long - share).abs() < 0.05).fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0]))); (b - a) / long };
+        let (at_ball, at_heel) = ([0.62, 0.67, 0.72].map(wide).into_iter().fold(0., f32::max), wide(0.14));
+        assert!((0.35..0.42).contains(&at_ball) && (0.23..0.30).contains(&at_heel), "{who}: ball {at_ball}, heel {at_heel}");
+        // Under the inner side, between heel and ball.
+        let arch = points.iter().filter(|p| ((heel - p[1]) / long - 0.42).abs() < 0.04 && p[0] < ball[0] - 0.02).map(|p| p[2]).fold(f32::MAX, f32::min);
+        assert!(arch > 0.007, "{who}: {arch}");
+    }
+}
+
 /// Where a limb meets the trunk its skin runs over from the one to the other: no face between the two takes the whole of a swing.
 #[test]
 fn an_armpit_and_a_groin_are_not_drawn_out() {

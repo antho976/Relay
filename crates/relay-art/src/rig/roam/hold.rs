@@ -16,6 +16,8 @@ pub enum Lay {
     Over,
     /// From before it, the palm away from the body, the fingers over the top of it.
     Away,
+    /// From beside one that hangs, the palm to the inside, the fingers round its far side, the thumb up.
+    Up,
 }
 
 /// Where a hand is against the middle of what it holds.
@@ -41,6 +43,7 @@ fn ways(k: usize, along: V3, lay: Lay) -> (V3, V3) {
     match lay {
         // Fingers across it: to the inside when it is ahead, and down over it.
         Lay::Over => { let out: V3 = [SIGN[k], 0., 0.]; let up = unit(cross(cross(along, UP), along)); let f = unit(add(mul(out, 0.75), mul(up, -0.65))); (f, unit(add(mul(out, -0.65), mul(up, -0.75)))) }
+        Lay::Up => (unit([-0.42 * SIGN[k], -0.78, 0.46]), unit([-0.86 * SIGN[k], 0.50, 0.06])),
         Lay::Away => (unit([0., -0.25, 0.97]), unit([0., -0.97, -0.25])),
     }
 }

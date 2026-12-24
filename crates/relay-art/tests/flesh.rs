@@ -275,3 +275,18 @@ fn a_crust_says_what_does_not_fit() {
     assert!(of("'shoulders', size=.03, thick=.1").contains("spikes="));
     assert!(of("").contains("`at`"), "{}", of(""));
 }
+
+/// The two nets of a head and its body lie on each other all round, with no flap drawn in to where they meet, whatever hangs there.
+#[test]
+fn a_head_and_its_body_meet_whatever_hangs_there() {
+    use relay_art::rig::neck::{seam, wrong};
+    let all = [("'ogre', height=2.6, weight=.75, muscle=.8, tris=60000", "['belly', 'chest'], much=.6, sag=.5"), ("'ogre'", "['chins', 'jowls', 'neck']"), ("'ogre', masc=0", "'chins', much=.4"), ("'troll'", "'jowls'"), ("'orc', weight=1.5", "['shoulders', 'neck']"),
+        ("masc=1", "['chins', 'jowls', 'neck'], much=1.8, sag=1"), ("masc=0, weight=1.4", "'chins'"), ("age=8, height=1.3", "['jowls', 'neck']"), ("'goblin'", "'chins'"), ("'dwarf', weight=1.7", "'neck'")];
+    for (who, fat) in all {
+        let tris = if who.contains("tris") { "" } else { ", tris=20000" };
+        let f = made(&format!("f = Figure('SK_A')\nf.human({who}{tris})\nf.fat({fat})\nf.done()\n")).remove(0);
+        let s = seam(&f, "Head", "Skin").unwrap();
+        assert!(s.long > 0.2 && s.apart.0 == 0., "{who} {fat}: {s:?}");
+        assert!(wrong(&f).is_none(), "{who} {fat}: {:?}", wrong(&f));
+    }
+}

@@ -783,8 +783,16 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
             for k in (first..holders.len()).filter(|k| worn[*k].is_some() && k - first < one.after) {
                 let t = worn[k].as_ref().map_or(0., |w| w.t);
-                if one.tucks { super::fitted::moved(&mut m, &part, k as u32, t, &|p| one.on.tucked(p)); continue }
-                super::fitted::moved(&mut m, &part, k as u32, t, &|p| one.on.cleared(p));
+                let (side, high) = m.tris().enumerate().filter(|(t, _)| part[*t] as usize == shod + i).flat_map(|(_, v)| v).map(|v| m.positions[v as usize]).fold((0f32, f32::MIN), |(s, h), p| (s + p[0], h.max(p[2])));
+                let of = super::fitted::sides(&m, &part, k as u32, high + 0.12);
+                let to = |v: usize, p: V3| -> V3 {
+                    if of[v] * side < 0. { return p }
+                    let own = if of[v] != 0. && p[0] * of[v] < 0.002 { [0.002 * of[v], p[1], p[2]] } else { p };
+                    let q = if one.tucks { one.on.tucked(own) } else { one.on.cleared(own) };
+                    if q == own { p } else { q }
+                };
+                super::fitted::moved(&mut m, &part, k as u32, t, &to);
+                if one.tucks { continue }
                 if !r.parts[k - first].hide { continue }
                 let over = relay_mesh::bvh::Bvh::new(m.tris().enumerate().filter(|(t, _)| part[*t] == k as u32).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect());
                 (0..m.faces()).filter(|t| part[*t] as usize == shod + i && m.face_verts(*t).iter().all(|v| one.on.under(m.positions[*v as usize], &over))).for_each(|t| covered[at + t] = true);

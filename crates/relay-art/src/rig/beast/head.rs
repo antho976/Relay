@@ -176,6 +176,21 @@ impl Head {
         ((r - x) / 0.5).min((1. - a) / 0.30).min((a - 0.08) / 0.20).clamp(0., 1.)
     }
 
+    /// How near the edge of an ear a place is, 1 on it, and the way out over that edge, a little ahead.
+    pub fn ear_rim(&self, p: V3) -> (f32, V3) {
+        if self.ear_long() <= 0. { return (0., [0.; 3]) }
+        let [along, across, face] = self.ear_axes();
+        let wide = self.of.ear_size[1] * self.long * self.ears.sqrt();
+        let d = sub([p[0].abs(), p[1], p[2]], self.ear_root());
+        let (a, x, f) = (dot(d, along) / self.ear_long(), dot(d, across) / wide, dot(d, face) / wide);
+        if !(0.08..1.3).contains(&a) || x.abs() > 1.5 || f.abs() > 0.8 { return (0., [0.; 3]) }
+        let k = self.of.ear_shape.windows(2).find(|w| a <= w[1][0]).unwrap_or(&self.of.ear_shape[self.of.ear_shape.len() - 2..]);
+        let r = k[0][1] + (k[1][1] - k[0][1]) * ((a.min(1.) - k[0][0]) / (k[1][0] - k[0][0]).max(1e-6)).clamp(0., 1.);
+        let edge = ((r - x.abs()) / 0.5).min((1. - a) / 0.30);
+        let out = unit(add(add(mul(across, x / r.max(0.2)), mul(along, 0.30 + a)), mul(face, 0.35)));
+        (ease(1.2 - edge.abs() / 0.20) * ease((a - 0.10) / 0.18) * ease((0.8 - f.abs()) / 0.3), [if p[0] < 0. { -out[0] } else { out[0] }, out[1], out[2]])
+    }
+
     pub fn ear_long(&self) -> f32 {
         self.of.ear_size[0] * self.long * self.ears
     }
@@ -235,8 +250,10 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     // One that hunts looks from under its brow.
     let fierce = (k.fang / 0.075).min(1.2);
     m.put(Shape::Lump(Form::Egg { at: add(eye, mul(axes[2], r * 0.6)), r: [r * 2.3, r * 1.7, r * 1.6], turn: axes }), What::Raise(-(0.18 + 0.12 * fierce) * r), true);
-    m.put(Shape::Lump(Form::Egg { at: eye, r: [r * 1.16; 3], turn: axes }), What::Join(0.5 * r), true);
-    m.put(Shape::Lump(Form::Egg { at: add(eye, add(mul(axes[1], r * 1.15), mul(axes[2], r * 0.5))), r: [r * 1.9, r * 0.7, r * 1.2], turn: axes }), What::Raise((0.20 + 0.20 * fierce) * r), true);
+    m.put(Shape::Lump(Form::Egg { at: eye, r: [r * 1.14; 3], turn: axes }), What::Join(0.8 * r), true);
+    m.put(Shape::Lump(Form::Egg { at: add(eye, add(mul(axes[1], r * 1.15), mul(axes[2], r * 0.5))), r: [r * 2.7, r * 1.15, r * 1.6], turn: axes }), What::Raise((0.08 + 0.09 * fierce) * r), true);
+    // Between the brows of a dog's kind the skull is filled: seen aslant the far eye is no knob beside a hollow.
+    if k.fang > 0.01 && k.fang <= 0.09 { m.put(Shape::Lump(Form::Egg { at: add([0., eye[1], eye[2]], mul(h.up, 0.75 * r)), r: [eye[0].abs() * 1.05, r * 2.6, r * 1.5], turn }), What::Raise(0.38 * r), false) }
     // ---- the nose
     let [nt, nu, nw, nh] = k.nose;
     m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.032 * l, nh * l], turn }), What::Join(0.012 * l), false);
@@ -260,7 +277,8 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     }));
     // The lower jaw ends a little behind the upper, its chin round.
     let of = h.clone();
-    let back = if k.fang > 0.01 { 0.050 } else { 0.018 };
+    // A great cat's chin is as far ahead as its lip, a wolf's is not.
+    let back = if k.fang > 0.09 { 0.020 } else if k.fang > 0.01 { 0.050 } else { 0.018 };
     let chin = Press(std::sync::Arc::new(move |p| {
         let q = of.of_place(p);
         let under = of.lips_at(q[1].min(1.)) - q[2];
@@ -346,7 +364,9 @@ pub fn moved(h: &Head, name: &str, p: V3, lid: Option<V3>, jaw: f32, ear: f32) -
             let over = u - m;
             let lip = if over > -0.006 && jaw < 0.45 { ease((t - h.corner()) / 0.15) * ease(1. - over / 0.075) * ease(s[0] / 0.035) } else { 0. };
             let nose = ease((t - 0.60) / 0.25) * ease((u + 0.03) / 0.05);
-            let fold = (t * 95.).sin() * ease((t - 0.52) / 0.08) * ease((0.86 - t) / 0.08) * ease((u - 0.0) / 0.04) * if name == "snarl" { 0.006 } else { 0.002 };
+            // A few folds, no two alike, that run down from the bridge of the nose and ahead.
+            let w = 64. * (t + 0.55 * s[0].abs() - 0.20 * u);
+            let fold = (0.75 * w.sin() + 0.35 * (1.7 * w + 1.).sin()) * ease((t - 0.52) / 0.08) * ease((0.86 - t) / 0.08) * ease((u - 0.0) / 0.04) * if name == "snarl" { 0.006 } else { 0.002 };
             let d = h.way(0.010 * lip * lift, -0.012 * nose * lift, 0.052 * lip * lift + 0.010 * nose * lift + fold);
             // The brows come down over the eye.
             let e = h.at_eye(q);

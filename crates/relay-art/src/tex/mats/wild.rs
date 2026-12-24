@@ -70,7 +70,7 @@ fn bark(o: &Of, kind: &str) -> Vec<Layer> {
             ]
         }
         _ => {
-            let c = own("#63523f");
+            let c = own("#80705c");
             // Long plates side by side, flat on top and cracked themselves, a deep dark cleft round each.
             let plates = |size: f64, long: f64, warp: f64, k: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], warp, ..o.pattern(Kind::Cracks, size, k) });
             let big = plates(0.055, 7., 0.4, 631);
