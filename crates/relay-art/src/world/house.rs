@@ -11,7 +11,7 @@ use serde::Serialize;
 pub const KINDS: [&str; 4] = ["timber", "stone", "brick", "plaster"];
 pub const FRONTS: [&str; 2] = ["gable", "eaves"];
 /// What is made here, in the order of its parts.
-pub const MATS: [&str; 8] = ["Beams", "Glass", "Light", "Iron", "Clay", "Stone", "Room", "Curtain"];
+pub const MATS: [&str; 8] = ["Beams", "Glass", "Lamp", "Iron", "Clay", "Stone", "Room", "Curtain"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct House {

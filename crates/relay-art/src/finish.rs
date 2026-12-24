@@ -87,6 +87,7 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
     };
     // Faces in one plane are one face to a normal, however a cut left them split.
     let mut facet: Vec<u32> = (0..mesh.faces() as u32).collect();
+    let mut bent: Vec<[usize; 4]> = Vec::new();
     for e in 0..edges.len() {
         let k = edges.kind(&mesh, e);
         if !matches!(k, EdgeKind::Manifold | EdgeKind::Flipped) {
@@ -101,6 +102,8 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         }
         if dot(n0, n1) > 0.999_999 && f0 != f1 {
             join(&mut facet, f0 as u32, f1 as u32);
+        } else if k == EdgeKind::Manifold && !(is_soft(f0) && is_soft(f1)) {
+            bent.push([c0, next(c0, f0), f0, f1]);
         }
         if k == EdgeKind::Manifold {
             join(&mut parent, c0 as u32, next(c1, f1) as u32);
@@ -144,6 +147,10 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
         fan_normal[r as usize] = unit(sum);
         i = j;
     }
+    let lines = bent.iter().filter(|b| facet[b[2]] != facet[b[3]]).map(|b| crate::round::Line {
+        fans: [fans[b[0]], fans[b[1]]], at: [b[0], b[1]].map(|c| mesh.positions[mesh.corner_verts[c] as usize]), facets: [facet[b[2]], facet[b[3]]],
+    }).collect();
+    crate::round::mend(&mut fan_normal, &by_fan, lines, |g| unit(face_n[g as usize]), |f| mesh.positions[mesh.corner_verts[f as usize] as usize]);
     let mut corner_normal: Vec<V3> = fans.iter().map(|&r| fan_normal[r as usize]).collect();
     // What came with its own (the skin it was thinned from, a leaf's round crown) keeps them where it is soft.
     if let Some(own) = mesh.layer("normal").filter(|l| l.domain == Domain::Point).and(mesh.v3s("normal")) {
@@ -151,6 +158,20 @@ pub fn finish(name: &str, asm: Assembled, done: &Done, boxes: &[HullBox]) -> Fin
             let o = own[mesh.corner_verts[c] as usize];
             if is_soft(edges.corner_face[c] as usize) && dot(o, o) > 0.5 { *n = o }
         });
+    }
+    // A sliver a cut left has no direction of its own, and shares one with nobody: any that its point has.
+    if corner_normal.iter().any(|n| dot(*n, *n) < 0.5) {
+        let mut any = vec![[0f32; 3]; mesh.vertices()];
+        for (c, n) in corner_normal.iter().enumerate() {
+            let a = &mut any[mesh.corner_verts[c] as usize];
+            if dot(*a, *a) < 0.5 { *a = *n }
+        }
+        for c in 0..corner_normal.len() {
+            if dot(corner_normal[c], corner_normal[c]) < 0.5 {
+                let own = any[mesh.corner_verts[c] as usize];
+                corner_normal[c] = if dot(own, own) < 0.5 { [0., 0., 1.] } else { own };
+            }
+        }
     }
     // Vertex normals for the occlusion rays: every face at the vertex, by area.
     let mut vn = vec![[0f32; 3]; mesh.vertices()];

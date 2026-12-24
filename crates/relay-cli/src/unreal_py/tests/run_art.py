@@ -910,6 +910,11 @@ for version in (8, 9):
     check(newer_tiles["ok"] and "T_ArtGrain" in newer_tiles["renewed"] and tags["/Game/Relay/T_ArtGrain"]["RelayGrain"] == "2" and drawn() == "2g2", newer_tiles)
     gone = run("chest", grain={"why": "relay-art is not installed"})
     check(gone["ok"] and saved == [] and wood.values["Grain"] is True and drawn() == "2g2" and "relay-art is not installed" not in gone.get("notes", []), gone)
+    # Tiles that somebody deleted are made again, and the parent that stood on them is drawn anew: without them it does not compile.
+    del world["/Game/Relay/T_ArtGrain"], tags["/Game/Relay/T_ArtGrain"]
+    back = run("chest", grain=dict(with_tiles, library=2))
+    check(back["ok"] and "T_ArtGrain" in back["new"] and "M_Art" in back.get("renewed", []) and drawn() == "2g2", back)
+    check("new" not in run("chest", grain=dict(with_tiles, library=2)) and saved == [], "and only once")
     # Without its parent an instance is made anew; a profile that somebody turned keeps what they gave it.
     wax.parent, wax.subsurface_profile.settings.mean_free_path_distance = None, 3.0
     alone = run("lamp")
@@ -960,12 +965,13 @@ again = run("doll")
 check(again["ok"] and "renewed" not in again and "kept" not in again and saved == [], again)
 # What a person changed stays until the figure's own changes there; what the figure has no more goes, and nothing else.
 by.set_body_mass_override(flesh, 0, 33.0)
+flesh.bodies[1].inertia = (1.5, 1.5, 1.5)
 by.set_constraint_angular_limits(flesh, [j.bone for j in flesh.joints].index("hand_r"), 9.0, 9.0, 9.0)
 flesh.bodies.append(newer.Body("root"))
 kept = run("doll")
 check(kept["ok"] and kept["kept"] == ["SK_Doll_PhysicsAsset: hand_r's joint, pelvis, changed in Unreal. all: true puts the figure's own back"] and saved == [], kept)
 heavier = run("heavier_doll")
-check(heavier["ok"] and "SK_Doll_PhysicsAsset" in heavier["renewed"] and [b.kg for b in flesh.bodies] == [33.0, 25.0, 1.0, 0.0] and "pelvis" in heavier["kept"][0] and saved == ["/Game/Doll/SK_Doll_PhysicsAsset"], heavier)
+check(heavier["ok"] and "SK_Doll_PhysicsAsset" in heavier["renewed"] and [b.kg for b in flesh.bodies] == [33.0, 25.0, 1.0, 0.0] and [b.inertia[0] for b in flesh.bodies] == [3.0, 1.5, 3.0, 1.0] and "pelvis" in heavier["kept"][0] and saved == ["/Game/Doll/SK_Doll_PhysicsAsset"], heavier)
 check("kept" in run("heavier_doll") and by.get_body_mass_override(flesh, 0) == 33.0, "and is still a person's the time after")
 check(run("armless_doll")["ok"] and by.get_all_body_names(flesh) == ["pelvis", "spine_01", "root"] and len(flesh.joints) == 1, "a body the figure has no more")
 check(run("doll", all=True)["ok"] and by.get_body_mass_override(flesh, 0) == 20.0 and "hand_r" in by.get_all_body_names(flesh) and "kept" not in run("doll"), "all of the figure's own again")

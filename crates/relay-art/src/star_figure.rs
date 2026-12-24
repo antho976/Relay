@@ -574,6 +574,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
             let (rot, both, sink) = (b.v3("rot", [0.; 3], heap)?, b.bool("both", false)?, b.f64("sink", 0.)?);
             let (uvscale, wear_all) = (b.f64("uvscale", 1.)?, b.f64("wear_all", 0.)?);
             let name = k.plumb;
+            let rides = mounted && name.is_none() && b.get("bone").is_none();
             on(this, eval, |f, span| {
                 for right in [false, true].into_iter().take(1 + both as usize) {
                     for (i, ((_, shape), mat)) in k.parts.iter().zip(&names).enumerate() {
@@ -581,7 +582,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
                         let flip = Xf::scale([-1., 1., 1.]);
                         let part = if right { Part { shape: Shape::Solid(Box::new(Solid::Moved { of: part.shape.clone(), xf: flip })), xf: flip.then_after(&part.xf).then_after(&flip), ..part } } else { part };
                         let side = |s: &Spot| if right { across(s) } else { s.clone() };
-                        f.parts.push(Worn { part, on: at.as_ref().map(side), bone: if right { bone.as_deref().map(other) } else { bone.clone() }, hide: false, swing: None, bend: false, sink, with: i > 0, plumb: name.map(|n| if both { format!("{n}_{}", if right { "r" } else { "l" }) } else { n.to_string() }) });
+                        f.parts.push(Worn { part, on: at.as_ref().map(side), bone: if right { bone.as_deref().map(other) } else { bone.clone() }, hide: false, swing: None, bend: false, sink, with: i > 0, rides, plumb: name.map(|n| if both { format!("{n}_{}", if right { "r" } else { "l" }) } else { n.to_string() }) });
                     }
                 }
                 Ok(())
@@ -619,12 +620,13 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         if swing.is_none() && b.get("bones").is_some() {
             anyhow::bail!("bones= is how many swing=True may put in");
         }
+        let rides = mounted && swing.is_none() && b.get("bone").is_none();
         on(this, eval, |f, span| {
-            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing, bend, sink, with: false, plumb: None };
+            let one = Worn { part: Part { span, ..part }, on: at, bone, hide, swing, bend, sink, with: false, rides, plumb: None };
             if both {
                 let flip = Xf::scale([-1., 1., 1.]);
                 let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
-                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing, bend, sink, with: false, plumb: None });
+                f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing, bend, sink, with: false, rides, plumb: None });
             }
             f.parts.push(one);
             Ok(())
@@ -687,6 +689,22 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let b = bind("helmet", &["kind", "mat", "trim", "open", "thick", "rim", "roped", "border", "step", "rivets", "head", "fine", "hide"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A hat made on this head: "toque" (tall and round), "fez", "top", "brimmed", "witch", "beret", "beanie", "cap", "boater", "crown" or "circlet". `tall`, `brim`, `band` metres; `tilt` degrees it sits back and `lean` to its left; `swags` strings of beads round it; `points` of a crown; `gems`. `trim` is its band, cords and edges, `beads` and `gem` theirs.
+    fn hat<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("hat", crate::star_hat::WORDS, 2, &args.items, &kwargs)?;
+        let on_it = body_of(this, eval)?;
+        on(this, eval, |f, span| { let p = crate::star_hat::hat(&b, on_it, &f.name, &span)?; f.parts.extend(p); Ok(()) })?;
+        Ok(this)
+    }
+
+    /// A strap `w` wide round what is worn: `along` a place it goes round ("thigh:.3" on both legs, "upperarm_l:.5", "neck", "waist") or places it goes through; with a buckle `turn` degrees round from the front, its free end, keeper, holes and stitches. `metal` and `thread` are theirs.
+    fn strap<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("strap", crate::star_sew::STRAP, 2, &args.items, &kwargs)?;
+        let (l, body) = (crate::star_sew::along(&b, "", eval)?, body_of(this, eval)?);
+        on(this, eval, |f, span| { let p = crate::star_sew::strap(&b, l, f, body, &span)?; f.parts.extend(p); Ok(()) })?;
         Ok(this)
     }
 

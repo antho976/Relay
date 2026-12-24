@@ -16,8 +16,8 @@ relay-solid, the drawing the v5 window already uses.
 | Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
-| Finishing | `finish.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth), within `RELAY_ART_DISK_MB` (2 GB) |
+| Finishing | `finish.rs`, `round.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
+| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth; what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
@@ -409,6 +409,14 @@ f.cord("Gold", SEAMS, wide=.004)
   surface is cut along the lines where that number is what the edge needs (its foot, its crown, where it meets the panel), so an edge is as smooth
   as the outline and there is nothing to line up. It is raised over whatever is worn there, spans hollows by `stiff`, and bends with the body, which
   a plate does not. Each lies on what was put on before it. `on="Helm"` lays one on a solid that a bone holds instead of on the body.
+- **Suits of two tones** (`star_suit.rs`, `tex.suit(f)`). A pattern is closed curves through places of the body, so it lies the same on any `human()`; the
+  body's are drawn as their left half and mirrored, a limb's are drawn on the left and mirrored. Which side of the nearest curve a place is says its
+  tone, and how far off it where a rib, a stud or a stitch goes, so one garment carries the whole pattern over its seams with no shell a patch.
+  Arms go by their own curves: hanging, an arm is nearer to the side than to its own cut. A place past a thorn's point is as near to both of its
+  sides; the one it lies more squarely beside decides (`tex/way.rs`).
+- **Hats** (`forge/hat.rs`, `f.hat(..)`). Every kind is a profile taken round a ring measured on the head: its brow, its width and depth, how far back it goes. The
+  ring is as wide as the head there wants, so a hat sits on a child and on a giant. A circlet lies on the skin itself. What goes on it, a crest, tassels,
+  is a kit put at its front or sides by the same measure. It is held by the head's bone.
 
 ## Armour and ornament
 
@@ -475,6 +483,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   them. A face that lies on `b` in less than half of itself is a lath across others: it gets one in the middle of each place where they
   meet, or two from corner to corner where there is room. A weld follows the line where the surface of `a` leaves `b`: where the signed distance to `b` goes through nought over the triangles of `a`.
   If the two do not touch, the error says how far apart they are.
+- **Blades in the round** (`horned.rs`: `forge.blade`, `forge.ornament`, `forge.wing`). An outline laid along a spine that may turn, bend and lift; across it a
+  section with an edge, a bevel and a ridge, tapering to the point. A cluster is blades by their place round a stone in its setting, a wing is
+  rows of feathers with a quill and split vanes, each a little over the next. They stand up out of what they are put on (`at=`, `sink=`).
+- **Hung things** (`charm.rs`: `forge.tassel`, `forge.medallion`) hang plumb from the belt as a scabbard does, or sit at the side of a hat.
 - **What a belt carries** (`carry.rs`). A pouch, a flask and a quiver have loops that go over the belt, and hang from it as a scabbard does.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by.
@@ -645,9 +657,19 @@ tex.tile("T_Brick", tex.like("stone"), size=1024, metres=1.0)
 seven metals and rust, paint, leather, cloth, clay, glazed ceramic, wax, bone, plastic, rubber. Each has tone, shine and height at three
 scales or more, and the years laid over it by its shape: `wear` on edges, `dirt` where nothing rubs, `age` in stains, streaks and patina,
 `moss` in some of the damp places. `tex.age(...)` is those years alone, for a material of the recipe's own.
-A tool that works a shape marks its points (mesh layers `mark:broken`, `mark:edge`, `mark:low`, `mark:run`, 0 to 1); `tex.mark(name)` reads them, 0
+A tool that works a shape marks its points (mesh layers `mark:broken`, `mark:edge`, `mark:low`, `mark:run`, `mark:use`, `mark:beaten`, 0 to 1); `tex.mark(name)` reads them, 0
 on a shape with none, and the ready materials use them: a fresh break is paler, rougher and has a grain of its own. A 2K tile of
-limestone takes 1.6 s on 8 threads, a 1 m block's 2K set 0.8 s to paint; `skin` and `tex.body` are as they were.
+limestone takes 1.6 s on 8 threads, a 1 m block's 2K set 0.8 s to paint.
+
+What holds for all of them (`tex/mats/`): broad calm places and small crisp marks, with little of middling size between, which reads
+as camouflage; wear follows edges, bends and handled places through a ragged mask, never a line along the edge and never a cloud on an
+open face; a spot is right through or not there, since half metal and half dirt shines brighter than either (pits are dark a little
+wider than they are dull). **Metals** are one recipe (`metal.rs`): rubbed streaks, a skin of its own, pits in swarms, scratches,
+polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `steel` shows the hammer's flats there and nowhere else;
+`tex.like("steel", "plate")` has them all over, `"brushed"` the lines of a machine, `"black"` its fire skin. The streaks are
+`tex.noise("strokes")`, which lie along the surface whichever way it faces, so no seam cuts them. A little `rust` stays where water
+does; above .4 it takes the open sides. **Skin**'s red, yellow and freckles are fractions of its own colour, so any tone is one hue.
+**Cloth** fades thread by thread; `weave=` also knows `wool` and `canvas`. A tree's name is its wood: `tex.like("oak")`.
 
 A body from `human()` is painted by `tex.body(f, skin=..., eyes=...)` (`tex/skin.rs`): one material each for
 body, head, eyes, teeth, mouth and hair, whose lips, cheeks, brows, stubble, knuckles and nails are laid by the
@@ -737,9 +759,9 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
 drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
 
-- **48 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+- **51 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
   when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
-  as much over its middle as under it. All models share them. All 48 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+  as much over its middle as under it. All models share them. All 51 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
 - **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
@@ -849,18 +871,19 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
-- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 48 fine tiles for the whole game, made the first time a painted
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 51 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
-  game stay in use). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
-  `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 16.1 MB, a 2K set's picture 1 MB; the
+  game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
+  `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 17.1 MB, a 2K set's picture 1 MB; the
   pixel shader has 696 instructions with it and 566 without; the same file again changes nothing. Seen from 2 m (1.35 mm a pixel) brightness
   is the same within 0.25 of 255. Lumen follows no reflection over a roughness of 0.4, so on metal near that a tile shows stronger than here.
 - **The ragdoll** as the mesh's Physics Asset (`art_body.py`): the manifest's bodies on its bones instead of the capsules the engine
   guesses, their masses, a joint each with its own axes, and what passes through what. Unreal's limits are the same to both sides, so a
   knee's -3 to 145 degrees is 74 to either side of a middle that is turned into the parent's frame. A body or joint a person changes stays until the
-  figure's own changes there; `all: true` puts the figure's back. **Measured** on a man in boots, 18 bodies and 60.2 kg, dropped 15 times: he
-  lies still after at most 10 s, his knees bend back and not forward, and no joint rests more than 2.3 degrees past its limit. In the blow a hand or
-  foot goes up to 18 past it for some frames: the engine's solver gives. Its joints have no friction, so he falls limper than
+  figure's own changes there; `all: true` puts the figure's back. **Measured** on a man in boots, 18 bodies and 60.2 kg, dropped 18 times on
+  his feet, sides, back, face and head: he lies still at the end, his knees bend back and not forward, no hand or foot is thrown about, and no
+  joint rests more than 0.7 degrees past its limit (2.1 in some 300 other falls). In the blow one goes up to 10 past it for some frames: the engine's
+  solver gives. For that a body is made three times as hard to turn as its weight makes it, unless a person gave it a scale of its own. Its joints have no friction, so he falls limper than
   `c.ragdoll` does, and may end sitting. No muscles, no `fade`, no `back`: those are in the clip.
 - **Land** as a Landscape in the open level (`art_land.py`), when `landscape` is true or names a material: heights and the four masks
   value for value, scale, place, and a layer each in `M_ArtLand`, plain colours to see them by. It goes into the lowest edit layer. What a person
@@ -953,7 +976,11 @@ all under 270 MB. A large picture is drawn and cleaned in bands, so its size cos
 
 `draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by. What is not painted yet is painted at 1024 px for it, whatever `size` the
 texture has, so a colour or a wear tried out is seen in a second; the whole pictures are made when a render, a build or an export wants them.
-A recipe's own `size` is made small for it, keeping its shape.
+A recipe's own `size` is made small for it, keeping its shape. A place under a sky has 8 samples a pixel and light that is thrown on twice: valleys,
+streets and woods of millions of triangles are looked at in seconds once their things are made.
+
+An answer that took five seconds or more says in `time` what they went on: making things (and which), setting up, light and air, metering, drawing (and
+which things the eye met where it took longest) and cleaning. Things made are kept, on disk too, so they cost nothing the next time.
 
 `.exr` is read by our own code (`render/exr.rs`): one part, lines or tiles, half, float or whole numbers, plain, RLE, ZIP, PIZ or PXR24;
 B44, DWA, several parts and deep pictures are refused with what to save instead.
@@ -1097,6 +1124,10 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Trees from words** (`world/tree.rs`). Every kind is the same growth (places that want light, each joined to the nearest wood)
   with other numbers; `crown=` says where those places are and `leaf=` what hangs on them. A flat crown gets a few great limbs first, or
   it would be a broom. A trunk that winds is drawn as strands and has three rings where others have one.
+  It is stretched to the height it was asked, as growth itself ends a little otherwise from one machine's sines to another's. By itself a tree has no more than
+  110,000 triangles, plainer and larger leaves for it, and as many as it grows where it is outdoors (`AssetRecipe::scenic`: over 20 m, or under a cover); `tris=` says otherwise.
+  Needles of a flat crown lie in pads, shoots all round a twig's end. The trunk's foot runs out into its roots (`splay`).
+  A broad crown's leaves stand in clumps (`Wood::clumps`), each lit as a dome of its own, with sky between them; a taller tree has more leaves, hardly larger ones.
 - **Leaves** nobody painted are `foliage`, `needles` or `petals` (`tex/stuff.rs`): each lies between two colours by the B of its
   vertex colour, and light comes through (`KHR_materials_diffuse_transmission`, two-sided foliage in Unreal).
 - **Water** (`world/course.rs`, `world/water.rs`, `tex/water.rs`, `render/water.rs`). A land's streams, pools and paths are laid into its
@@ -1118,11 +1149,16 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   the last few kept, since each part is asked for on its own.
 - **Castles** (`world/castle.rs`): a tower is a ring of storeys with a roof, a castle is a plan of them round halls with buttresses that
   run down (`root=`) into the rock it is put `on=`, an aqueduct is piers and rows of arches with one end broken. They take the same `Stone`, `Carved` and `Slate` covers.
-- **What took long is kept on disk** (`shelf.rs`): a part's mesh or a cover's tile that took more than a quarter of a second, by its key
-  and the build of the program that made it, under the cache's cap. A large place opens again in seconds after a restart.
-- **Beds** (`world/bed.rs`): flowers, moss, fallen leaves and a fallen trunk that lie, vines and dead roots that come over an edge along x.
+- **What took long is kept on disk** (`shelf.rs`): a part's mesh, a cover's tile, a sky's weather and plate, or a whole finished
+  asset that took more than a quarter of a second, by its key and the build of the program that made it, under the cache's cap. A finished one is kept
+  whole only when nothing painted, shattered or sewn is in it. A large place opens again in seconds after a restart.
+- **Beds** (`world/bed.rs`): flowers, moss, fallen leaves, a fallen trunk and a broken one that stands (`snag`), vines and dead roots that come over an edge along x.
+  A `meadow` (`world/meadow.rs`) is blades, flat leaves and dry stalks in one tuft, two materials.
+- **A mount** (`massif.rs`, `Body::steps`) goes up in buttresses, each with ledges at heights of its own and gullies between, so that a castle put `on=` it runs down
+  into it and trees strewn `on=` it with `slope=(0, 34)` find where to stand.
 - **Town houses** (`world/house.rs`): walls floor by floor, a roof, doors and shutters are `kit.rs` pieces moved into place; sashes, jetties, lamps and
-  chimney pots are its own. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
+  chimney pots are its own. Behind a window is a room (`Room`, a lamp in it when lit) and the glass is a pane with `depth=0`, so its light falls on the street.
+  What stands before a wall is `world/yard.rs`: `world.goods()` heaps the props of `world/prop.rs` so that none is in another. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
 - **By what was strewn.** `on=`, `near=` and `off=` of a strewing may name copies too (`Many`): each is drawn as one and then a place on it, and what is
   near is found by squares of the map. Things that stand are held by their own triangles and a turn, once for all of one asset.
 - **What the ground hides** (`place::behind`): a thing that was put and that the eye does not see for the land is said, with the `up=` that sees it.
@@ -1130,6 +1166,13 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   strewn stands in the eye or round it (`CLEAR`).
 - **Rain** (`Cover::rain`, set for all by `p.rain`): wet by how a surface faces, then water in what lies deep in the stuff, then puddles by a noise. The same lines are
   in `render/cover.rs`, `gpu/wgsl/cover.wgsl` and `unreal_py/art_grown.py`. What is no cover is only darker and smoother, in renders; in Unreal it stays dry.
+- **Many lamps** (`render/lamps.rs`): what glows is taken apart where it lies apart, each lantern and window a lamp of its own, on copies too (131,072 at most). A place
+  looks at 14 branches of a tree over them, the near ones opened, and goes down the one it picked by how much each side gives there; the way back up says how likely a
+  lamp met by a bounce was. A street of 200 lamps has no specks at the samples a day has. The graphics card aims by material and hands a picture with more than 8 lamps on copies to the processor.
+- **How light a place is shown** (`render/meter.rs`): measured on a picture 96 wide of the whole view, whatever part or size is drawn, and gone .42 of the way to a
+  day's at a low sun and .78 at a high one (`"meter": 0..1`, 0 off; `"exposure"` goes on top). The answer says it as `metered`, in stops. A film keeps what its first picture found.
+  What is there counts five times what sky does, so half a picture of sky does not leave a gorge black; it never opens so far that the sky turns white,
+  and what is still too dark then is left to the local exposure (`local.rs`), which is raised for it unless `grade` says how much.
 - **Local exposure** (`render/local.rs`): means of light among what is near in the picture and in brightness, brought toward the middle grey. On under a sky, as
   Unreal has it on.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
@@ -1305,6 +1348,9 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   j = cloth.wear("jacket", on=f, lapels=True)                    # lapels fold back from an open front
   f.add(j, "Wool"); f.add(j.zip(), "Brass")                      # a zip: open down an open front, done up on a closed one
   ```
+- **Straps** (`f.strap(..)`; `cloth/row.rs`, `forge/join.rs`). A flat strip is drawn tight round all that is worn there, the hull of it, and a strap is made
+  along its middle in the round: its buckle with a tongue through a hole, the free end through a keeper, eyelets, stitches. A place on a limb goes
+  round it, both sides at once when no side is named; a list of places goes from one to the next and is riveted at its ends. It takes the weights of the strip.
 - **Pieces drawn by hand.** `pieces={"front": outline, "back": outline, "sleeve": .., "hood": ..}` gives
   pieces their shape: outlines in metres as each lies flat, up the body or down the arm. Each piece the
   garment is cut into takes the shape of its drawing, row by row up it: its width there and its whole

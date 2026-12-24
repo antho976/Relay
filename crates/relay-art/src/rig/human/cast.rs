@@ -150,8 +150,8 @@ pub fn parting(b: &Bones, body: &Field, cm: f32) -> f32 {
     all.iter().find(|x| x.1 < 1.16 * least).map_or(0.60, |x| x.0)
 }
 
-/// `fleshy`: flesh lies round the neck in folds.
-pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) -> Cast {
+/// `heavy`: what hangs from it.
+pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::chins::Heavy) -> Cast {
     let (c, mut made) = (base(), blocked(h));
     let (at, cm) = place(h, b);
     let p = |q: V3| add(at, mul(q, cm));
@@ -162,7 +162,6 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) ->
             let by = sub(body.onto(body.onto(q, cm * 0.1, 1.2 * cm), cm * 0.1, 1.2 * cm), q);
             return add(q, mul(by, (1.2 * cm / len(by).max(1e-9)).min(1.)));
         }
-        if fleshy { return leaves(b, body, &|p| p[2] - q[2], q, cm) }
         let mut q = q; for _ in 0..3 { q = body.onto(q, cm * 0.1, 2. * cm) }
         q
     };
@@ -204,21 +203,38 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, fleshy: bool) ->
     };
     let is = c.nets.smooth(&c.of.iter().map(part).collect::<Vec<_>>());
     let mut fine = c.nets.smooth(&c.nets.through(&on, 6));
+    // How far the rim still is from the plane, by its way round the neck: the rows over it move with it, and keep apart.
+    let round = |q: &V3| q[0].atan2(at[1] + 1.2 * cm - q[1]);
+    let mut rim: Vec<(f32, f32)> = fine.iter().zip(&is).filter(|(_, k)| k[1] > 0.999).map(|(q, _)| (round(q), cut(*q))).collect();
+    rim.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let above = |q: &V3| -> f32 {
+        let a = round(q);
+        let i = rim.partition_point(|x| x.0 < a);
+        match (i.checked_sub(1).and_then(|i| rim.get(i)), rim.get(i)) {
+            (Some(l), Some(r)) => l.1 + (r.1 - l.1) * ((a - l.0) / (r.0 - l.0).max(1e-6)),
+            (Some(x), None) | (None, Some(x)) => x.1,
+            _ => 0.,
+        }
+    };
     // The neck's cords and what else the body has there, finer than the cage could say it.
     fine.par_iter_mut().zip(&is).filter(|(_, k)| k[1] > 0.02).for_each(|(q, k)| {
-        let mut to = lerp(*q, on_neck(*q), ease(k[1] / 0.7));
-        let last = ease((k[1] - 0.8) / 0.2);
-        if last > 0. { to = lerp(to, leaves(b, body, cut, to, cm), last) }
+        let mut to = *q;
+        to[2] -= above(q) * ease((k[1] - 0.4) / 0.6);
+        // What it lies on is found at its own height, so that a sloping shoulder brings no row down on the next.
+        let on = on_neck(to);
+        to = lerp(to, [on[0], on[1], to[2]], ease(k[1] / 0.7));
+        if k[1] > 0.999 { to = leaves(b, body, cut, to, cm) }
         *q = [if q[0] == 0. { 0. } else { to[0].max(1e-5) }, to[1], to[2]];
     });
+    std::mem::swap(&mut made.on, &mut on);
+    // Kept in centimetres: what a face does is said in them.
+    made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
+    if heavy.any() { fine = super::chins::fatten(&fine, body, (at, cm), heavy) }
     let all = c.nets.tris(&fine, &|_| super::bust::LEVELS);
     let tris: Vec<[u32; 3]> = all.iter().map(|t| t.0).collect();
     let mut up = normals(&fine, &tris);
     up.iter_mut().zip(&fine).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
     let far = off(&fine, &up, &is, cut, cm);
-    std::mem::swap(&mut made.on, &mut on);
-    // Kept in centimetres: what a face does is said in them.
-    made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
     Cast { at: fine, up, still: &c.still, is, head: made, cm, far, borne: Vec::new() }
 }
 
@@ -261,41 +277,6 @@ impl Cast {
     /// How far a place is from the head, below zero inside.
     pub fn off(&self, p: V3) -> f32 {
         self.far.far(p)
-    }
-
-    /// Its skin carried out over the flesh that lies on it: `f`, the body with that flesh, this head not in it. Lids, lips and ears stay clear of it.
-    pub fn bear(&mut self, bones: &Bones, f: &Field, cut: Cut) {
-        let (b, cm) = (base(), self.cm);
-        let tris: Vec<[u32; 3]> = b.nets.tris(&self.at, &|_| super::bust::LEVELS).iter().map(|t| t.0).collect();
-        let free: Vec<f32> = b.over.iter().zip(&self.is).map(|(o, k)| {
-            let lid = if o[1] >= 5. { o[1] - 10. } else { o[1] };
-            if k[2] > 0.02 { 0. } else { ease((lid - 1.2) / 1.6) * ease((o[0] - 1.1) / 1.7) * (1. - o[2]) * (1. - ease((k[1] - 0.8) / 0.2)) }
-        }).collect();
-        // Straight out from the middle of the neck, each at its own height, so that no two cross.
-        let way = |p: V3| { let m = within_neck(bones, p[2]); let d = [p[0], p[1] - m[1], 0.]; if len(d) < 0.3 * cm { [0.; 3] } else { unit(d) } };
-        let mut by: Vec<f32> = (0..self.at.len()).into_par_iter().map(|v| {
-            let (p, n) = (self.at[v], way(self.at[v]));
-            let mut far = 0f32;
-            while free[v] > 0. && n != [0.; 3] && far < 12. * cm {
-                let d = f.at(add(p, mul(n, far)));
-                if d > -0.02 * cm { break }
-                far += (-d * 0.8).max(0.05 * cm);
-            }
-            far * free[v]
-        }).collect();
-        // No step where it meets what stays.
-        for _ in 0..6 {
-            let mut sum = vec![(0f32, 0f32); by.len()];
-            for t in &tris { for k in 0..3 { let (a, c) = (t[k] as usize, by[t[(k + 1) % 3] as usize]); sum[a] = (sum[a].0 + c, sum[a].1 + 1.) } }
-            by.iter_mut().zip(&sum).filter(|(_, s)| s.1 > 0.).for_each(|(d, s)| *d = 0.5 * (*d + s.0 / s.1));
-        }
-        self.at.par_iter_mut().zip(&by).for_each(|(p, d)| {
-            let q = add(*p, mul(way(*p), *d));
-            *p = [if p[0] == 0. { 0. } else { q[0].max(1e-5) }, q[1], q[2]];
-        });
-        self.up = normals(&self.at, &tris);
-        self.up.iter_mut().zip(&self.at).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
-        self.far = off(&self.at, &self.up, &self.is, cut, cm);
     }
 
     /// Its skin sunk into what the recipe takes out of it, and closer where the recipe adds to it.
@@ -493,6 +474,15 @@ impl Top {
 
     pub fn count(&self) -> usize {
         self.skin.tris.len()
+    }
+
+    /// How far apart the points of its rim are.
+    pub fn apart(&self, cut: Cut) -> f32 {
+        let mut rim: Vec<V3> = self.skin.at.iter().filter(|p| cut(**p).abs() < 1e-5).copied().collect();
+        if rim.len() < 3 { return 0. }
+        let mid = rim.iter().map(|p| p[1]).sum::<f32>() / rim.len() as f32;
+        rim.sort_by(|a, b| a[0].atan2(mid - a[1]).total_cmp(&b[0].atan2(mid - b[1])));
+        rim.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>() / (rim.len() - 1) as f32
     }
 
     /// The body's half skin sewn to its rim, without the head itself. Gives where its points are, which are to stay.

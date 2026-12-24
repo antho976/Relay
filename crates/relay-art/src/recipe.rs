@@ -208,6 +208,19 @@ pub enum Extra {
     Row(Box<Row>),
     /// A ribbon along an edge.
     Ribbon(Edging),
+    /// A strap down its middle, instead of the cloth itself.
+    Strap(Girth),
+}
+
+/// One stuff of a strap: 0 what it is of, 1 its buckle and rivets, 2 its thread.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Girth {
+    pub part: u8,
+    pub w: f64,
+    pub thick: f64,
+    /// Where round it its buckle is, degrees from the front to its left; none has none.
+    pub buckle: Option<f64>,
+    pub sewn: bool,
 }
 
 /// A row of flat shapes or of solids along an edge of a cloth.
@@ -946,6 +959,9 @@ pub struct Worn {
     pub sink: f64,
     /// One more part of the same thing as the one before it, and mounted where that is.
     pub with: bool,
+    /// No bone was named for what is mounted: it goes with what it sits on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rides: bool,
     /// It hangs plumb from its place and turns there, on a bone of this name put in for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plumb: Option<String>,

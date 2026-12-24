@@ -116,24 +116,24 @@ fn laid(w: &mut Work, h: &StainRecipe, at: &Where, seed: u32) {
     let mm = 1e-3 * s * size;
     let per = 1. / (s * s * size * size);
     let clear = matches!(h.kind.as_str(), "wet" | "sweat");
-    let (middle, reach) = match at { Where::Round { at, r, .. } => (Some(*at), *r), _ => (None, 0.) };
+    let (middle, reach, rim) = match at { Where::Round { at, r, rim, .. } => (Some(*at), *r, *rim), _ => (None, 0., 0.) };
     let here = |i: u32, salt: u32| -> Option<(Foot, f32)> {
         let own = |j: u32| chance(seed ^ salt, i * 8 + j);
         let f = match at {
             Where::Word(_) => g.any(seed ^ salt, i),
-            Where::Round { at, up, r } => {
+            Where::Round { at, up, r, .. } => {
                 // Thick in the middle and thrown past the edge a little.
-                let (t, off) = (own(0) * std::f32::consts::TAU, own(1).powf(0.75) * r * 1.15);
+                let (t, off) = (own(0) * std::f32::consts::TAU, rim + own(1).powf(0.75) * r * 1.15);
                 let a = way(*up, 0.);
-                g.near(on(on(*at, a, off * t.cos()), cross(*up, a), off * t.sin()), r * 0.8)?
+                g.near(on(on(*at, a, off * t.cos()), cross(*up, a), off * t.sin()), (r + rim) * 0.8)?
             }
         };
-        let on = match at { Where::Word(_) => at.on(g, &f, &g.hang(&f)), Where::Round { r, up, .. } => if dot(f.up, *up) < -0.35 { 0. } else { (1.15 - len(sub(f.at, middle?)) / r).clamp(0., 1.).powf(0.7) } };
+        let on = match at { Where::Word(_) => at.on(g, &f, &g.hang(&f)), Where::Round { r, up, .. } => if dot(f.up, *up) < -0.35 { 0. } else { (1.15 - (len(sub(f.at, middle?)) - rim).max(0.) / r).clamp(0., 1.).powf(0.7) } };
         let c = clump(f.at, 0.045 * s, seed ^ 0xb1);
         let on = on * (1. - k.patchy + k.patchy * ease((c - 0.42) / 0.22) * 1.6);
         (own(2) < on).then_some((f, on))
     };
-    let area = match at { Where::Word(_) => g.area(), Where::Round { r, .. } => std::f32::consts::PI * r * r * 1.3 };
+    let area = match at { Where::Word(_) => g.area(), Where::Round { r, .. } => std::f32::consts::PI * r * (r + 2. * rim) * 1.3 };
     let many = |n: f32| (n * per * much * 2. * area).clamp(0., 250_000.).round() as u32;
     // Which way a drop at a place flew: as said, or out from the middle.
     let flew = |f: &Foot, own: f32| match (h.turn, middle) {
@@ -146,7 +146,7 @@ fn laid(w: &mut Work, h: &StainRecipe, at: &Where, seed: u32) {
         let own = |j: u32| chance(seed ^ 0x3c, i * 8 + j);
         // Mist, many small, a few large.
         let r = mm * k.wide[0] * (k.wide[1] / k.wide[0]).powf(own(0).powf(2.6));
-        let far = middle.map_or(0.5, |m| (len(sub(f.at, m)) / reach).min(1.2));
+        let far = middle.map_or(0.5, |m| ((len(sub(f.at, m)) - rim) / reach).clamp(0., 1.2));
         let long = 1. + k.long * own(1) * own(1) * (0.4 + far);
         Some(Dot { spot: Spot::Drop, at: f.at, up: f.up, way: flew(&f, own(2)), long, r: r / long.sqrt(), tall: (r * k.tall).min(0.55e-3 * s.max(1.)) * if clear { 1. } else { 0.5 + 0.5 * own(3) }, seed: seed ^ i.wrapping_mul(2_654_435_761) })
     }).collect();
@@ -166,7 +166,7 @@ fn laid(w: &mut Work, h: &StainRecipe, at: &Where, seed: u32) {
     let runs: Vec<(Stroke, Option<Dot>)> = (0..many(k.runs)).into_par_iter().filter_map(|i| {
         let (f, _) = here(i, 0x33)?;
         let own = |j: u32| chance(seed ^ 0x57, i * 64 + j);
-        let wide = mm * (0.7 + 2.0 * own(0) * own(0)) * if clear { 1.2 } else { 1. };
+        let wide = mm * (0.7 + 2.0 * own(0) * own(0)) * if clear { 1.2 } else if h.kind == "runs" { 1.9 } else { 1.3 };
         let long = (0.02 + 0.16 * own(1) * own(1)) * s * (0.5 + much) * if h.kind == "runs" { 1.7 } else { 1. };
         run(g, &f, wide, long, seed ^ i.wrapping_mul(40_503), if clear { 0.35 } else { 0.16 })
     }).collect();
@@ -215,10 +215,11 @@ fn run(g: &Ground, from: &Foot, wide: f32, long: f32, seed: u32, tall: f32) -> O
     for k in 0..(long / step) as u32 {
         side = side * 0.75 + (chance(seed, k) - 0.5) * 0.55;
         let down = sub([0., 0., -1.], mul(at.up, -at.up[2]));
-        // On a flat top it stands, under an edge it hangs.
-        if len(down) < 0.12 || at.up[2] < -0.75 { break }
+        // On a flat top it stands; it clings on under an edge, until that is a ceiling.
+        if len(down) < 0.12 || at.up[2] < -0.94 { break }
         d = unit(add(mul(d, 0.35), add(unit(down), mul(cross(at.up, unit(down)), side))));
-        let Some(n) = g.step(&at, d, step) else { break };
+        // Over the lip of a fold it goes on below it.
+        let Some(n) = g.step(&at, d, step).or_else(|| g.near(add(on(at.at, d, step), [0., 0., -step]), 1.6 * step).filter(|n| n.at[2] < at.at[2] - 0.3 * step && dot(n.up, at.up) > -0.5)) else { break };
         at = n;
         p.push(at.at);
     }
@@ -371,5 +372,6 @@ pub fn filled(t: &Texture, h: &StainRecipe, m: Arc<Marks>, skins: &[String]) -> 
 pub fn on_it(h: &StainRecipe, name: &str, skins: &[String]) -> bool {
     if !h.on.is_empty() { return h.on.iter().any(|o| o == name) }
     if h.kind == "dead" { return skins.iter().any(|s| s == name) }
-    takes(name) && !(matches!(h.kind.as_str(), "wet" | "sweat" | "grime" | "dust") && matches!(name, "Flesh" | "Mouth" | "Teeth"))
+    // A maw's own flesh is wet and red as it is; what lies round a maw is on the skin round it.
+    takes(name) && name != "Flesh" && !(matches!(h.kind.as_str(), "wet" | "sweat" | "grime" | "dust") && matches!(name, "Mouth" | "Teeth"))
 }

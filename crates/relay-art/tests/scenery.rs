@@ -29,9 +29,11 @@ fn places(n: usize) -> Vec<Xf> {
     }).collect()
 }
 
-fn taken(scene: &Scene, points: &[V3]) -> Film {
+fn taken(scene: &Scene, points: &[V3]) -> Film { looked(scene, points, 32) }
+
+fn looked(scene: &Scene, points: &[V3], samples: u32) -> Film {
     let eye = View { tilt: 25., ..Default::default() }.fit([64, 48], points.iter().copied(), [0.; 3], 6.);
-    shoot(scene, &eye, &Shot { size: [64, 48], samples: 32, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
+    shoot(scene, &eye, &Shot { size: [64, 48], samples, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
 }
 
 #[test]
@@ -57,6 +59,39 @@ fn copies_look_as_the_same_things_put_one_by_one() {
     // And on one thread as on all of them.
     let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| taken(&many, &points));
     assert!(alone.light == b.light, "the same picture whatever draws it");
+}
+
+#[test]
+fn a_street_of_lamps_on_copies_gives_the_light_of_all_of_them_and_no_specks() {
+    let (m, floor) = (lump(), Mesh::from_triangles(vec![[-9., -9., 0.], [9., -9., 0.], [9., 9., 0.], [-9., 9., 0.]], &[[0, 1, 2], [0, 2, 3]]));
+    let ground = [Material { color: [0.4; 3], rough: 1., shine: 0., ..Default::default() }.ready()];
+    let lit = [Material { color: [0.; 3], shine: 0., emit: [60., 40., 20.], ..Default::default() }.ready()];
+    let out = [Material { color: [0.; 3], shine: 0., ..Default::default() }.ready()];
+    let twins: Vec<Twin> = (0..60).map(|i| Twin::of(&Xf::at_rot([(i % 10) as f64 * 1.6 - 7.2, (i / 10) as f64 * 2.4 - 6., 0.8], [0.; 3]).then_after(&Xf::scale([0.08; 3])))).collect();
+    let base = || Thing { mesh: &floor, mats: &ground, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] };
+    let points: Vec<V3> = vec![[-8., -8., 0.], [8., 8., 1.]];
+    let many = Scene::new(&[base(), Thing { mesh: &m, mats: &lit, xf: Xf::IDENTITY, seen: true, subject: true, many: &twins }], Vec::new(), World::even([0.; 3]).into(), None);
+    // A dozen at a time, the rest out: so few are each looked at from everywhere. Light adds up, so the five are the sixty.
+    let some: Vec<Scene> = (0..5).map(|some| {
+        let mut things = vec![base()];
+        things.extend(twins.iter().enumerate().map(|(i, t)| Thing { mesh: &m, mats: if i / 12 == some { &lit } else { &out }, xf: t.place(), seen: true, subject: true, many: &[] }));
+        Scene::new(&things, Vec::new(), World::even([0.; 3]).into(), None)
+    }).collect();
+    let both = |samples: u32| -> Vec<(f32, f32)> {
+        let all = looked(&many, &points, samples);
+        let mut sum = vec![0f32; all.light.len()];
+        for s in &some { sum.iter_mut().zip(&looked(s, &points, samples).light).for_each(|(s, l)| *s += l[0]) }
+        // What is of the floor; a lamp itself is bright, and its edge falls elsewhere in every picture.
+        all.light.iter().map(|a| a[0]).zip(sum).filter(|x| x.0.max(x.1) > 0. && x.1 < 2.).collect()
+    };
+    let far = |f: &[(f32, f32)]| { let (a, b) = f.iter().fold((0., 0.), |s, x| (s.0 + x.0, s.1 + x.1)); a / b - 1. };
+    let quick = both(32);
+    let specks = quick.iter().filter(|x| x.0 > x.1 * 2. + 0.05).count();
+    assert!(quick.len() > 800 && specks < 8, "{specks} specks on {} points", quick.len());
+    // Were light missing or there twice, more samples would not bring the two together.
+    let sure = both(1024);
+    println!("off by {:.4} with 32 samples, {:.4} with 1024", far(&quick), far(&sure));
+    assert!(far(&quick).abs() < 0.03 && far(&sure).abs() < 0.004, "{} off by 32 samples and {} by 1024", far(&quick), far(&sure));
 }
 
 #[test]
@@ -189,6 +224,26 @@ fn a_place_has_what_was_strewn_by_its_rules_under_its_sky() {
     let red = l.strewn.iter().find(|s| s.mesh == "SM_B").unwrap();
     assert!((200..=400).contains(&red.twins.len()), "{}", red.twins.len());
     for x in red.twins.iter() { let p = x.xf.map(|r| r[3]); assert!((p[0].abs().max(p[1].abs())) > 6. && p[2].abs() < 0.01, "{p:?}") }
+}
+
+#[test]
+fn the_eye_opens_where_little_light_is() {
+    let (room, s) = (Room::new("meter"), Service::new(Default::default()));
+    // The same grey floor in the open, under a roof with one side open, and in the shade between two cliffs under half a picture of sky.
+    let of = |more: &str| format!("a = Asset('SM_L')\na.box((60, 60, 1), at = (0, 0, -.5), mat = 'Grey')\na.done()\nmaterial('Grey', color = '#5a5a5a')\np = world.place(a, eye = (0, -10), look = (0, 20))\np.sky('clear', sun = (80, 35), air = False)\n{more}");
+    // It stands apart from the ground, or the eye would stand on it.
+    let roof = "b = Asset('SM_R')\nb.box((40, 40, 1), at = (0, 0, 5), mat = 'Grey')\nb.box((1, 40, 5), at = (-15, 0, 2.5), mat = 'Grey')\nb.box((1, 40, 5), at = (15, 0, 2.5), mat = 'Grey')\nb.done()\np.put(b, at = (0, 0), z = 0)\n";
+    let gorge = "b = Asset('SM_R')\nb.box((2, 60, 13), at = (9, 0, 6.5), mat = 'Grey')\nb.box((2, 60, 5), at = (-14, 0, 2.5), mat = 'Grey')\nb.done()\np.put(b, at = (0, 0), z = 0)\n";
+    let look = |more: &str, meter: f32| {
+        let (px, a) = picture(&room, &s, &of(more), json!({"meter": meter}));
+        (mean(&px, [0.4, 0.75, 0.6, 1.])[1], mean(&px, [0.4, 0., 0.5, 0.15])[1], a["metered"].as_f64())
+    };
+    let ((open, _, a), (under, _, b), (shade, sky, c)) = (look("", 1.), look(roof, 1.), look(gorge, 0.7));
+    let ((still, _, none), (dark, _, _)) = (look(roof, 0.), look(gorge, 0.));
+    println!("the floor {open} {a:?} in the open; {under} {b:?} under the roof, {still} with an eye that does not open; {shade} {c:?} between cliffs, {dark}, their sky {sky}");
+    assert!(none.is_none() && b.unwrap() > a.unwrap() + 1., "{a:?} in the open, {b:?} under the roof, {none:?}");
+    assert!(under > still * 1.25 && under < open * 1.6, "{open} in the open, {under} under the roof, {still} with an eye that does not open");
+    assert!(shade > dark * 1.25 && shade > open * 0.45 && sky < 247., "{shade} between cliffs, {dark} as it was, {open} in the open; its sky {sky}");
 }
 
 #[test]

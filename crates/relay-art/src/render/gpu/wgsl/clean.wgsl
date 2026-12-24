@@ -223,6 +223,7 @@ fn graven_at(a: At) -> vec3f {
     if ways[i].w > 0.01 || any(strand_of(i) != vec2f(0.)) { return vec3f(0.); }
     let own = leans(i);
     let bright_ = light[i].xyz;
+    let dim_ = lum(bright_) + 1e-6;
     var all_ = 1.;
     var luck = dim[i].x;
     var f_ = vec4f(0.);
@@ -233,8 +234,11 @@ fn graven_at(a: At) -> vec3f {
         let j = beside(a.q, ROUND[n]);
         if j == NONE { continue; }
         if ways[j].w > 0.01 { continue; }
-        let k = exp(-apart(i, j));
+        var k = exp(-apart(i, j));
         if k < 0.01 { continue; }
+        // A lamp mirrored near by is no measure of how a place leans: what is far brighter than it has little to say.
+        let much = lum(light[j].xyz) / max(4. * dim_, 1e-9);
+        if much > 1. { k /= much * much; }
         let g = leans(j) - own;
         let q = light[j].xyz - bright_;
         all_ += k;

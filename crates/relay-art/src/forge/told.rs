@@ -12,6 +12,14 @@ forge.scabbard(sword, hang="hanger")   wood and leather to that sword's own shap
   hang= hanger (two straps to the belt) frog none   tilt=40 degrees (a frog 22)   belt=.045 the belt's height it goes round   drop=.075 m below it
   f.add(forge.scabbard(s), at="pelvis@95") hangs it from the belt there: plumb in every clip, on a bone of its own
 forge.pouch(wide, tall, shut="buckle"|"button")   forge.flask(r)   forge.quiver(arrows=12)   leather, hung over the belt the same way (Leather Brass Thread; Wood Feather)
+Ornament in the round, bevelled, keeled, sharp at its edge (Metal, Gem): x right, y up, z out, so f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn there
+forge.ornament(kind, size=.14)   blades round a stone: crest (tall: a hat's front) wings wing horns pauldron (sweeps one way: at="upperarm_l:.05@60", both=True)
+  clasp (a long point down: belt, belly) thorns flames star crescent   gem= oval round drop kite none   many= blades a side   lift= degrees its tips stand out more
+forge.wing(long, many=11, rows=3, open=1, of="feather"|"sickle", pair=False)   feather by feather, x out, its root at the origin; open=0 folded: a staff, a back, a helm
+forge.blade(kind, long)   one of them: horn thorn leaf flame sickle feather crescent spike   wide= high= m   turn= where it starts, 0 up, 90 right   bend= degrees it turns
+  on its way   lift=(root, tip) degrees out   twist=   barbs= thorns on it   mirror=True its other half too   Your own: outline=[(x, y), ..], spine=[(x, y, z), ..], or both
+forge.medallion(size=.06, chains=3, drop=, crescent=True, gem)   a star in a disc, a crescent under it, chains with stars at their ends: at="pelvis@75" hangs it (Metal Gem)
+forge.tassel(size=.08)   under its bead; hangs the same way, or f.hat(sides=forge.tassel()) (Thread Bead)
 forge.hinge(kind)     strap (a long leaf with a spade end) butt leaf; long= wide= thick= open=60 degrees knuckles=5. The pin along X at z=0.
 forge.hasp(long)      its tongue from a hinge at z=long down over a staple at the origin; lock= padlock pin none; open=40 lifts it
 forge.handle(kind)    drop ring bail (stands up: a lantern, a pail) bar (fixed); wide= from eye to eye, bar= its radius, open= degrees

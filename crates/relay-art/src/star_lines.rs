@@ -203,6 +203,7 @@ const SEAMS: &[(&str, &[Seam])] = &[
     ("hips", &[Line(&[("pelvis", 0., 92., 0.06), ("pelvis", 0., 48., 0.), ("pelvis", 0., 14., -0.07)])]),
     ("neck", &[Ring("neck_01", 0., 0.042, -0.03, 0.)]),
     ("collar", &[Ring("neck_01", 0., 0.018, -0.038, 0.)]),
+    ("throat", &[Ring("neck_01", 0., 0.072, -0.022, 0.)]),
     ("armhole", &[Ring("upperarm_l", 0.27, 0., 0.045, -90.)]),
     ("sleeve", &[Line(&[("upperarm_l", 0.12, 75., 0.), ("upperarm_l", 0.6, 70., 0.), ("lowerarm_l", 0., 62., 0.), ("lowerarm_l", 0.5, 66., 0.), ("lowerarm_l", 0.94, 78., 0.)])]),
     ("forearm", &[Line(&[("lowerarm_l", 0.08, -20., 0.), ("lowerarm_l", 0.45, 18., 0.), ("lowerarm_l", 0.92, 56., 0.)]), Line(&[("lowerarm_l", 0.08, 150., 0.), ("lowerarm_l", 0.45, 122., 0.), ("lowerarm_l", 0.92, 96., 0.)])]),

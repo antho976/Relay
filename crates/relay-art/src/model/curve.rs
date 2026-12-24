@@ -87,6 +87,40 @@ pub fn spline(p: &[D3], closed: bool, each: usize) -> Vec<D3> {
     out
 }
 
+/// A line through points whose bend runs on through them as well as its way (a cubic in each step, by the length of the
+/// steps): what shines shows a corner wherever the bend jumps, though its outline has none.
+pub fn fair(p: &[D3], closed: bool, each: usize) -> Vec<D3> {
+    let mut p = clean(p);
+    if closed && p.len() > 2 && long(minus(p[0], p[p.len() - 1])) <= 1e-7 { p.pop(); }
+    let n = p.len();
+    if n < 3 || each < 2 { return p }
+    // A closed one is a long one that goes round and round: far from its ends no end is felt.
+    let past = if closed { 16 } else { 0 };
+    let q: Vec<D3> = if closed { (0..n + 2 * past + 1).map(|i| p[(i + past * n - past) % n]).collect() } else { p.clone() };
+    let m = q.len();
+    let h: Vec<f64> = q.windows(2).map(|w| long(minus(w[1], w[0]))).collect();
+    // The second derivative at each point, none at the ends: three to a row, solved down and up again.
+    let (mut over, mut bend) = (vec![0f64; m], vec![[0f64; 3]; m]);
+    for i in 1..m - 1 {
+        let want = times(minus(times(minus(q[i + 1], q[i]), 1. / h[i]), times(minus(q[i], q[i - 1]), 1. / h[i - 1])), 6.);
+        let d = 2. * (h[i - 1] + h[i]) - h[i - 1] * over[i - 1];
+        over[i] = h[i] / d;
+        bend[i] = times(minus(want, times(bend[i - 1], h[i - 1])), 1. / d);
+    }
+    for i in (1..m - 1).rev() { bend[i] = minus(bend[i], times(bend[i + 1], over[i])) }
+    let mut out = Vec::with_capacity(n * each + 1);
+    for i in past..past + if closed { n } else { n - 1 } {
+        for j in 0..each {
+            let b = j as f64 / each as f64;
+            let a = 1. - b;
+            let k = h[i] * h[i] / 6.;
+            out.push(plus(between(q[i], q[i + 1], b), plus(times(bend[i], (a * a * a - a) * k), times(bend[i + 1], (b * b * b - b) * k))));
+        }
+    }
+    if !closed { out.push(p[n - 1]) }
+    out
+}
+
 /// What hangs between two points, `slack` longer than the way straight across, in `n` steps.
 pub fn hang(a: D3, b: D3, slack: f64, n: usize) -> Vec<D3> {
     let d = minus(b, a);
@@ -562,6 +596,28 @@ pub fn thread(s: &Thread) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fair_line_bends_on_through_its_points() {
+        // How much more it bends in one short step than in the one before, at worst.
+        let jump = |p: &[D3], round: bool| {
+            let p = even(p, 400, round);
+            let step: Vec<D3> = p.windows(2).map(|w| minus(w[1], w[0])).collect();
+            let bend: Vec<f64> = step.windows(2).map(|w| { let c = w[0][0] * w[1][2] - w[0][2] * w[1][0]; c / long(w[0]).powi(3) }).collect();
+            // Over a few steps, as straight pieces lie unevenly under even ones.
+            let soft: Vec<f64> = bend.as_chunks::<8>().0.iter().map(|b| b.iter().sum::<f64>() / 8.).collect();
+            soft.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f64::max)
+        };
+        let glass: Vec<D3> = [(0.041, 0.084), (0.043, 0.090), (0.052, 0.112), (0.0575, 0.140), (0.056, 0.165), (0.047, 0.195), (0.040, 0.212), (0.039, 0.222)].map(|(r, z)| [r, 0., z]).to_vec();
+        let (as_ever, fair_one) = (jump(&spline(&glass, false, 64), false), jump(&fair(&glass, false, 64), false));
+        assert!(fair_one < as_ever * 0.5, "{fair_one} and {as_ever}");
+        // It goes through every point, and a closed one through a circle's is the circle, all the way round.
+        let f = fair(&glass, false, 64);
+        assert!(glass.iter().enumerate().all(|(i, g)| long(minus(f[i * 64], *g)) < 1e-9));
+        let ring: Vec<D3> = (0..12).map(|i| { let a = TAU * i as f64 / 12.; [a.cos(), 0., a.sin()] }).collect();
+        let round = fair(&ring, true, 16);
+        assert!(round.len() == 12 * 16 && round.iter().all(|p| (long(*p) - 1.).abs() < 1e-3), "{:?}", round.iter().map(|p| (long(*p) - 1.).abs()).fold(0., f64::max));
+    }
 
     #[test]
     fn what_hangs_is_as_long_as_it_should_be() {

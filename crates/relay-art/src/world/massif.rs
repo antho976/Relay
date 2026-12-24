@@ -6,6 +6,7 @@
 use crate::sculpt::grid::{cell_for, melt, smoothstep, Grid};
 use crate::sculpt::net::MARK;
 use crate::tex::noise;
+use super::sparse;
 use rayon::prelude::*;
 use relay_mesh::math::V3;
 use relay_mesh::{Data, Domain, Mesh};
@@ -85,7 +86,7 @@ fn habit(kind: &str) -> Habit {
         "splinters" => Habit { square: 2.6, wander: 0.08, swell: 0.40, rib: 0.26, out: 0.26, crack: 0.09, broken: 0.62, slant: 2.4, block: 0.15, tall: 9., block_out: 0.06, chip: 0.03, beds: 0.02, many: 8., flutes: 0., dome: 0.12, even: true },
         "plateau" => Habit { square: 3., wander: 0.02, swell: 0.5, rib: 0.24, out: 0.16, crack: 0.08, broken: 0.05, slant: 0.05, block: 0.10, tall: 2.4, block_out: 0.05, chip: 0.02, beds: 0.07, many: 6., flutes: 0.01, dome: 0.02, ..tower },
         // What a castle stands on: buttresses with gullies between them, in steps with ledges trees can stand on.
-        "mount" => Habit { square: 2.1, wander: 0.10, swell: 0.34, rib: 0.30, out: 0.17, crack: 0.12, broken: 0.10, slant: 0.5, block: 0.13, tall: 3., block_out: 0.065, chip: 0.032, beds: 0.05, many: 17., flutes: 0.03, dome: 0.05, ..tower },
+        "mount" => Habit { square: 2.1, wander: 0.10, swell: 0.34, rib: 0.30, out: 0.17, crack: 0.12, broken: 0.10, slant: 0.5, block: 0.15, tall: 2.6, block_out: 0.10, chip: 0.055, beds: 0.05, many: 17., flutes: 0.03, dome: 0.05, ..tower },
         _ => tower,
     }
 }
@@ -331,33 +332,13 @@ pub fn massif(s: &Massif, level: u8) -> Result<Mesh, String> {
     }
     let pad = cell * 3.5;
     let lo: V3 = std::array::from_fn(|k| lo[k] - pad - cell * [0.137, 0.211, 0.173][k]);
-    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] + pad - lo[k]) / cell).ceil() as usize + 1);
-    let mut d = vec![0f32; n[0] * n[1] * n[2]];
-    const B: usize = 8;
-    let foot: Vec<f32> = (0..n[0] * n[1]).into_par_iter().map(|i| b.plain([lo[0] + (i % n[0]) as f32 * cell, lo[1] + (i / n[0]) as f32 * cell, b.scree * 0.3]).0).collect();
-    d.par_chunks_mut(n[0] * n[1] * B).enumerate().for_each(|(kb, slab)| {
-        let layers = slab.len() / (n[0] * n[1]);
-        let at = |i: usize, j: usize, k: usize| -> V3 { [lo[0] + i as f32 * cell, lo[1] + j as f32 * cell, lo[2] + k as f32 * cell] };
-        for j0 in (0..n[1]).step_by(B) { for i0 in (0..n[0]).step_by(B) {
-            let mid = at(i0 + B / 2, j0 + B / 2, kb * B + B / 2);
-            let far = b.plain(mid).0;
-            let size = cell * B as f32;
-            // A block well off its skin is filled with one number.
-            let ground = b.scree <= 0. || mid[2] > b.scree * 1.9 + size;
-            let out = far > reach + size * 1.6 && ground;
-            let within = far < -reach - size * 1.6 && mid[2] < high * (1. - k.broken * wild.min(1.2) - k.dome) - size * 2. - b.w * 0.1 && b.rooms.is_empty() && s.kind != "arch";
-            for k in 0..layers { for j in j0..(j0 + B).min(n[1]) { for i in i0..(i0 + B).min(n[0]) {
-                let to = (k * n[1] + j) * n[0] + i;
-                let p = at(i, j, kb * B + k);
-                let floor = -p[2] - deep;
-                if out || within { slab[to] = far.clamp(-size, size).max(floor); continue }
-                let plain = b.plain(p);
-                let r = if plain.0 > reach + cell * 6. || p[2] > high * 1.1 { plain.0.max(cell * 4.) } else { b.at(p, plain) };
-                let r = r.min(b.fallen(p, foot[j * n[0] + i]));
-                let r = b.cut(p, r, (r - plain.0).clamp(-b.w * 0.1, b.w * 0.1));
-                slab[to] = r.max(floor);
-            } } }
-        } }
+    let n = sparse::whole(std::array::from_fn(|k| ((hi[k] + pad - lo[k]) / cell).ceil() as usize + 1));
+    let foot: Vec<f32> = if b.scree <= 0. { Vec::new() } else { (0..n[0] * n[1]).into_par_iter().map(|i| b.plain([lo[0] + (i % n[0]) as f32 * cell, lo[1] + (i / n[0]) as f32 * cell, b.scree * 0.3]).0).collect() };
+    let d = sparse::field(n, lo, cell, |p, [i, j, _]| {
+        let plain = b.plain(p);
+        let r = if plain.0 > reach + cell * 6. || p[2] > high * 1.1 { plain.0.max(cell * 4.) } else { b.at(p, plain) };
+        let r = if foot.is_empty() { r } else { r.min(b.fallen(p, foot[j * n[0] + i])) };
+        b.cut(p, r, (r - plain.0).clamp(-b.w * 0.1, b.w * 0.1)).max(-p[2] - deep)
     });
     let mut g = Grid::filled(n, lo, cell, d);
     let mut net = g.net(true);

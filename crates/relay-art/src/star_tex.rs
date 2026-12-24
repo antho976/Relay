@@ -40,7 +40,7 @@ pub struct LayerValue(#[allocative(skip)] Vec<Layer>);
 starlark_simple_value!(LayerValue);
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative, StarlarkPagablePanic)]
-pub struct MatValue(#[allocative(skip)] Mat);
+pub struct MatValue(#[allocative(skip)] pub(crate) Mat);
 starlark_simple_value!(MatValue);
 
 macro_rules! shown {
@@ -239,10 +239,10 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-const KINDS: [(&str, Kind); 24] = [
+const KINDS: [(&str, Kind); 25] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("leaves", Kind::Leaves), ("leaf", Kind::Leaf), ("grain", Kind::Fibres),
-    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End), ("veins", Kind::Veins),
+    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End), ("veins", Kind::Veins), ("strokes", Kind::Strokes),
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
@@ -702,11 +702,11 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(FieldValue(Field::Part))
     }
 
-    /// What the shape was marked with where it was worked, 0 to 1: "broken", "edge", "low" (pits, cracks, tool marks), "run" (melted); on land "rock", "soil", "flow" (water) and "high". 0 where it has no such mark.
+    /// What the shape was marked with where it was worked, 0 to 1: "broken", "edge", "low" (pits, cracks, tool marks), "run" (melted), "use" (where hands go on grips), "beaten" (plates of armour); on land "rock", "soil", "flow" (water) and "high". 0 where it has no such mark.
     fn mark(name: &str) -> anyhow::Result<FieldValue> {
-        const ALL: [&str; 9] = ["broken", "edge", "low", "run", "rock", "soil", "flow", "high", "wind"];
-        if !ALL.contains(&name) {
-            anyhow::bail!("mark() is one of {}, not {name:?}", ALL.join(", "));
+        const LAND: [&str; 5] = ["rock", "soil", "flow", "high", "wind"];
+        if !mats::MARKS.contains(&name) && !LAND.contains(&name) {
+            anyhow::bail!("mark() is one of {}, {}, not {name:?}", mats::MARKS.join(", "), LAND.join(", "));
         }
         Ok(FieldValue(Field::mark(name)))
     }
@@ -756,8 +756,8 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         let b = bind("like", &["name", "kind", "color", "wear", "dirt", "age", "moss", "damp", "rough", "scale", "seed", "rust", "heat", "weave", "under", "snow"], 1, &args.items, &kwargs)?;
         let share = |n: &str, d: f64| b.f64(n, d).and_then(|v| if (0. ..=1.).contains(&v) { Ok(v) } else { anyhow::bail!("{} is from 0 to 1, not {v}", b.what(n)) });
         let weave = b.string("weave", "plain")?;
-        if !["plain", "twill", "denim", "knit"].contains(&weave.as_str()) {
-            anyhow::bail!("like() `weave` is \"plain\", \"twill\", \"denim\" or \"knit\", not {weave:?}");
+        if !mats::WEAVES.contains(&weave.as_str()) {
+            anyhow::bail!("like() `weave` is one of {}, not {weave:?}", mats::WEAVES.join(", "));
         }
         let name = b.string("name", "")?;
         let kind = b.get("kind").map(|_| b.string("kind", "")).transpose()?;
@@ -881,7 +881,7 @@ pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Ev
     s.glow = paint("glow")?.or(paint("emit")?).or(s.glow);
     s.sheen_color = paint("sheen_color")?.or(s.sheen_color);
     // One colour said of leaves: the others are its own, a little lighter and yellower.
-    s.other = paint("other")?.or(if b.get("color").is_some() && s.other.is_some() { s.color.map(|c| if c[0] > 0.62 && c[2] < c[0] * 0.5 { [c[0] * 0.80, c[1] * 0.70, c[2] * 0.55] } else { [c[0] * 1.45 + 0.012, c[1] * 1.18 + 0.006, c[2] * 1.02].map(|x| x.min(0.95)) }) } else { s.other });
+    s.other = paint("other")?.or(if b.get("color").is_some() && s.other.is_some() { s.color.map(|c| if c[0] > 0.62 && c[2] < c[0] * 0.5 { [c[0] * 0.92, c[1] * 0.88, c[2] * 0.70] } else { [c[0] * 1.45 + 0.012, c[1] * 1.18 + 0.006, c[2] * 1.02].map(|x| x.min(0.95)) }) } else { s.other });
     for (k, hi, to) in [("rough", 1., &mut s.rough), ("metal", 1., &mut s.metal), ("power", 1e4, &mut s.power), ("coat_rough", 1., &mut s.coat_rough), ("cut", 1., &mut s.cut)] {
         *to = part(k, 0., hi)?.or(*to);
     }

@@ -756,7 +756,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
         use crate::recipe::Extra;
         let half = |v| half(c.t as f32, &border, v);
         let on = row::On { pattern: p, sheet: &m, half: &half, t: c.t as f32 };
-        match e { Extra::Row(r) => return row::row(r, &on, files), Extra::Ribbon(r) => return row::edging(r, &on), _ => {} }
+        match e { Extra::Row(r) => return row::row(r, &on, files), Extra::Ribbon(r) => return row::edging(r, &on), Extra::Strap(g) => return row::strap(g, &on), _ => {} }
         return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &half)?, files);
     }
     if c.t > 0. && p.air.is_none() {
@@ -1180,6 +1180,8 @@ pub struct Sewn {
     pub t: f32,
     /// What it goes along with as it moves, when it was sewn in folds.
     pub ride: Option<Arc<sew::Ride>>,
+    /// It is a strap: it goes just as what it is drawn tight on does.
+    pub strap: bool,
 }
 
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
@@ -1189,7 +1191,7 @@ pub fn sewn(s: &Shape, files: &Files) -> Sewn {
             let p = &f.pattern;
             let mut points: Vec<_> = p.at.iter().map(|q| (narrow(*q), false)).collect();
             p.arms.iter().for_each(|v| points[*v as usize].1 = true);
-            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone(), held: p.held.clone(), fabric: Some(c.fall.fabric), t: c.t as f32, ride: p.ride.clone() }
+            Sewn { edges: p.lines.iter().flat_map(|l| &l.1).map(|v| narrow(p.at[*v as usize])).collect(), points, tris: p.tris.clone(), held: p.held.clone(), fabric: Some(c.fall.fabric), t: c.t as f32, ride: p.ride.clone(), strap: is_strap(&Shape::Solid(s.clone())) }
         }),
         crate::recipe::Solid::Moved { of, xf } => {
             let mut s = sewn(of, files);
@@ -1227,7 +1229,7 @@ pub fn lain_on(s: &mut Shape) -> bool {
         match b.as_mut() {
             Solid::Cloth(c) => {
                 if let Some(t) = &mut c.trim { t.under = true }
-                return !matches!(c.extra, Some(Extra::Buttons { .. }));
+                return !matches!(&c.extra, Some(Extra::Buttons { .. })) && !matches!(&c.extra, Some(Extra::Strap(g)) if g.part > 0);
             }
             Solid::Moved { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => return lain_on(of),
             _ => {}
@@ -1249,6 +1251,11 @@ pub fn fall_of(s: &Shape) -> Option<&Fall> {
 /// Whether it is only a cord along a cloth's edge, or its buttons or belt.
 pub fn is_cord(s: &Shape) -> bool {
     matches!(s, Shape::Solid(s) if matches!(s.as_ref(), crate::recipe::Solid::Cloth(c) if c.cord.is_some() || c.extra.is_some()))
+}
+
+/// Whether it is a strap, or its buckle or thread.
+pub fn is_strap(s: &Shape) -> bool {
+    matches!(s, Shape::Solid(s) if matches!(s.as_ref(), crate::recipe::Solid::Cloth(c) if matches!(c.extra, Some(crate::recipe::Extra::Strap(_)))))
 }
 
 /// The same shape with the triangles of its cloth below `under` no longer than `edge`.

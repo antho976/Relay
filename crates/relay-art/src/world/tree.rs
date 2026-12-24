@@ -31,7 +31,13 @@ pub struct Tree {
     /// What was said of it besides; nothing: as its kind is.
     #[serde(skip_serializing_if = "Own::none")]
     pub own: Own,
+    /// How many triangles it has at most, its wood and its leaves together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
 }
+
+/// What a tree has at most when no word is said of it and it is not one of the outdoors: what the checks let pass by themselves.
+pub const MODEST: u32 = 110_000;
 
 impl Tree {
     pub fn needles(&self) -> bool { self.kind == "spruce" || habit(self).leaf == Leaf::Tuft }
@@ -50,6 +56,9 @@ pub struct Own {
     pub roots: Option<f64>,
     pub gnarl: Option<f64>,
     pub thick: Option<f64>,
+    /// How wide its trunk is split, with something in the split.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heart: Option<f64>,
 }
 
 impl Own {
@@ -105,8 +114,8 @@ fn kind_of(kind: &str) -> Habit {
         "dead" => Habit { clear: 0.22, leader: 0.6, thick: 0.034, rises: 0.16, tall: 1.2, gnarl: 0.55, points: 900, leaf: Leaf::None, count: 0., clumps: 0, ..oak },
         "bush" => Habit { clear: 0.02, leader: 0.12, belly: 0.40, full: 0.45, thick: 0.014, pipe: 2.3, rises: 0.3, tall: 1.3, gnarl: 0.3, points: 600, stems: 6, size: 0.078, count: 9000., each: 9, shoot: 0.10, hangs: 0.1, clumps: 0, ..oak },
         // A twisted trunk that forks low, and one flat dome of needles on top of all its limbs.
-        "umbrella" => Habit { clear: 0.72, leader: 0.30, belly: 0.10, full: 0.5, thick: 0.036, pipe: 2.2, rises: 0.05, gnarl: 0.8, points: 2600, leaf: Leaf::Tuft, size: 0.25, count: 22000., each: 4, shoot: 0.022, hangs: -0.3, crown: Crown::Umbrella, twist: 1.2, roots: 0.22, ..oak },
-        "cloud" => Habit { clear: 0.22, leader: 0.80, thick: 0.030, rises: 0.02, gnarl: 0.8, points: 1300, leaf: Leaf::Tuft, size: 0.21, count: 9000., each: 4, shoot: 0.018, hangs: -0.3, crown: Crown::Layers, twist: 0.7, roots: 0.12, ..oak },
+        "umbrella" => Habit { clear: 0.72, leader: 0.30, belly: 0.10, full: 0.5, thick: 0.036, pipe: 2.2, rises: 0.05, gnarl: 0.8, points: 2600, leaf: Leaf::Tuft, size: 0.185, count: 26000., each: 7, shoot: 0.062, hangs: -0.5, crown: Crown::Umbrella, twist: 1.2, roots: 0.22, ..oak },
+        "cloud" => Habit { clear: 0.22, leader: 0.80, thick: 0.030, rises: 0.02, gnarl: 0.8, points: 1300, leaf: Leaf::Tuft, size: 0.17, count: 13000., each: 7, shoot: 0.055, hangs: -0.5, crown: Crown::Layers, twist: 0.7, roots: 0.12, ..oak },
         // Bare forks over half the sky.
         "giant" => Habit { clear: 0.52, leader: 0.36, thick: 0.052, pipe: 1.95, rises: 0.03, gnarl: 0.62, points: 2600, leaf: Leaf::None, count: 0., crown: Crown::Spread, twist: 1.1, roots: 0.30, ..oak },
         _ => oak,
@@ -196,7 +205,8 @@ fn wood(s: &Tree, h: &Habit) -> Wood {
             let p = [p[0] + c[0], p[1] + c[1], p[2]];
             let out = within(p);
             let own_r = r * (0.66 + 0.80 * much * much);
-            // Its skin first, then what room is left inside it.
+            // None over its top. Its skin first, then what room is left inside it.
+            if p[2] + own_r * 0.62 > high { continue }
             if out > 1. - own_r * 0.45 / wide || out < if turn < h.clumps * 70 { 0.62 } else { 0.25 } { continue }
             if clumps.iter().all(|(q, l, _)| long([(p[0] - q[0]), p[1] - q[1], (p[2] - q[2]) * 1.35]) > (own_r + l) * 0.72) { clumps.push((p, own_r, own)) }
         }
@@ -329,8 +339,12 @@ fn wood(s: &Tree, h: &Habit) -> Wood {
             w.p[i] = plus(times(old[i], 0.5), times(plus(a, b), 0.25));
         }
     }
-    w.p.iter_mut().for_each(|p| p[2] *= h.tall);
-    w.clumps.iter_mut().for_each(|c| c.0[2] *= h.tall);
+    // It is as high as it was asked, leaves and all: how far growth gets is luck, and other luck where sines are rounded otherwise.
+    let over = if h.leaf == Leaf::None { 0. } else { h.size * (s.high / 9.).powf(0.45).min(1.4) * 0.6 + s.high * h.shoot.min(0.08) * 0.4 };
+    let top = w.p.iter().map(|p| p[2]).fold(step, f64::max);
+    let tall = ((s.high - over).max(s.high * 0.7) / top).clamp(h.tall * 0.7, h.tall * 1.45);
+    w.p.iter_mut().for_each(|p| p[2] *= tall);
+    w.clumps.iter_mut().for_each(|c| c.0[2] *= tall);
     w.carries = vec![0.; w.p.len()];
     for i in (0..w.p.len()).rev() {
         if kids[i].is_empty() { w.carries[i] = 1. }
@@ -385,20 +399,22 @@ fn roots(s: &Tree, h: &Habit) -> Vec<Limb> {
     let reach = s.high * h.roots / (1. + 1.6 * h.roots);
     for i in 0..n {
         let a = turn + TAU * i as f64 / n as f64 + d.from(-0.3, 0.3);
-        let (long_, thick) = (reach * d.from(0.6, 1.25), foot * d.from(0.30, 0.46));
-        let mut grow = |from: D3, a: f64, long_: f64, thick: f64, d: &mut Dice| -> Vec<(D3, f64)> {
-            let steps = 14;
-            let (mut p, mut a, mut l) = (from, a, Limb { p: Vec::new(), r: Vec::new(), trunk: false });
+        let (long_, thick) = (reach * d.from(0.6, 1.25), foot * d.from(0.26, 0.42));
+        let mut grow = |from: D3, a: f64, long_: f64, thick: f64, first: bool, d: &mut Dice| -> Vec<(D3, f64)> {
+            let steps = 22;
+            let (mut p, mut a, mut l) = (from, a, Limb { p: Vec::new(), r: Vec::new(), trunk: first });
             let (w1, w2) = (d.from(0., TAU), d.from(0., TAU));
             for j in 0..=steps {
                 let t = j as f64 / steps as f64;
-                let r = thick * (1. - t).powf(0.75) + thick * 0.06;
+                // Thick where it leaves the trunk and soon thin; knobbed, as what has grown round stones is.
+                let knob = 1. + 0.30 * noise::smooth([(t * 11.) as f32, (w1 * 3.) as f32, 0.5], s.seed as u32 ^ 0x4007, [0; 3]) as f64;
+                let r = thick * (0.58 * (1. - t).powi(5) + 0.42 * (1. - t).powf(0.8)) * knob + thick * 0.05;
                 l.p.push(p);
                 l.r.push(r);
-                a += 0.34 * h.gnarl.min(1.2) * (t * 9. + w1).sin();
+                a += (0.24 * (t * 9. + w1).sin() + 0.14 * (t * 23. + w2).sin()) * h.gnarl.min(1.2);
                 p = plus(p, [a.cos() * long_ / steps as f64, a.sin() * long_ / steps as f64, 0.]);
                 // Half out of the ground, now more and now less; its end goes in.
-                p[2] = (from[2] * (1. - t * 2.5).max(0.).powi(2)).max(0.) + r * (0.35 + 0.8 * (t * 13. + w2).sin()) - thick * 1.6 * t.powi(3)
+                p[2] = (from[2] * (1. - t * 3.6).max(0.).powi(2)).max(0.) + r * (0.15 + 0.75 * (t * 13. + w2).sin()) - thick * 1.6 * t.powi(3)
                     // And always a little down: on a slope a level one would stand out into the air.
                     - long_ * 0.17 * t.powf(1.5);
             }
@@ -406,11 +422,11 @@ fn roots(s: &Tree, h: &Habit) -> Vec<Limb> {
             out.push(l);
             kept
         };
-        let main = grow([a.cos() * foot * 0.55, a.sin() * foot * 0.55, foot * d.from(0.5, 1.1)], a, long_, thick, &mut d);
-        for (at, side) in [(4, 1.), (7, -1.)] {
+        let main = grow([a.cos() * foot * 0.55, a.sin() * foot * 0.55, foot * d.from(0.35, 0.8)], a, long_, thick, true, &mut d);
+        for (at, side) in [(4, 1.), (7, -1.), (11, 1.)] {
             if d.next() < 0.25 { continue }
             let (p, r) = main[at];
-            grow(p, a + side * d.from(0.45, 0.9), long_ * d.from(0.35, 0.6), r * 0.7, &mut d);
+            grow(p, a + side * d.from(0.45, 0.9), long_ * d.from(0.35, 0.6), r * 0.8, false, &mut d);
         }
     }
     out
@@ -437,10 +453,33 @@ pub fn ribs([x, y]: [f64; 2], along: f64, r: f64, seed: u32) -> f64 {
 }
 
 /// The wood as a skin, in fewer sides and shorter of twigs the farther it is seen from.
-fn bark(s: &Tree, limbs: &[Limb], foot: f64, flare: f64, twist: f64, level: u8, k: &mut Skin) {
+/// The split down a trunk at `t` of the way along it: which way it looks and half how wide it is, as angles.
+fn gape(s: &Tree, li: usize, trunk: bool, t: f64) -> (f64, f64) {
+    let wide = s.own.heart.unwrap_or(0.);
+    let n = |x: f64, k: f32| noise::smooth([x as f32, k + li as f32 * 3.1, 0.3], s.seed as u32 ^ 0x6A9, [0; 3]) as f64;
+    let e = |a: f64, b: f64, x: f64| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+    // It opens over the roots and closes before the forks; in a bough it starts at the fork.
+    let there = if trunk { e(0.02, 0.10, t) * (1. - e(0.66, 0.92, t)) } else { 1. - e(0.15, 0.55, t) };
+    let half = (0.07 + 0.30 * wide) * there * (1. + 0.8 * n(t * 11., 0.5) + 0.5 * n(t * 29., 7.5)).clamp(0.25, 1.7);
+    (-TAU / 4. + 1.3 * n(t * 2.6, 3.5) + 0.35 * n(t * 9., 5.5), half)
+}
+
+/// How deep the split is there, 0 to 1 of its depth.
+fn deep(a: f64, (mid, half): (f64, f64)) -> f64 {
+    if half < 0.004 { return 0. }
+    let x = ((a - mid + TAU / 2.).rem_euclid(TAU) - TAU / 2.).abs() / half;
+    (1. - x * x).max(0.).powf(0.4) * (half / 0.05).min(1.)
+}
+
+/// How deep it goes, as a share of how thick the trunk is there.
+const SPLIT: f64 = 0.40;
+
+#[allow(clippy::too_many_arguments)]
+fn bark(s: &Tree, limbs: &[Limb], foot: f64, (flare, splay): (f64, &[f64]), twist: f64, level: u8, heart: bool, k: &mut Skin) {
     let least = foot * [0., 0.09, 0.22, 0.6][level.min(3) as usize];
     let fold = [1., 0.6, 0.4, 0.3][level.min(3) as usize];
     k.soft = true;
+    let coarse = if s.tris.is_some_and(|n| n < 200_000) { 1.35 } else { 1. };
     for (li, l) in limbs.iter().enumerate() {
         if l.r[0] < least && !l.trunk { continue }
         // Only as many places as its bends need.
@@ -481,12 +520,12 @@ fn bark(s: &Tree, limbs: &[Limb], foot: f64, flare: f64, twist: f64, level: u8, 
             }
         }
         // A thick stem near the ground is seen from an arm's length: its bark is ribs with deep clefts between them.
-        let split = if level > 0 || r[0] < 0.17 || p[0][2] > 5. || twist > 0. { 0. } else { cleft(&s.kind) * (0.010 + 0.028 * r[0].min(1.)) };
+        let split = if level > 0 || r[0] < 0.17 || p[0][2] > 5. || twist > 0. { 0. } else { cleft(&s.kind) * (0.012 + 0.036 * r[0].min(1.)) };
         if split > 0. {
             let (mut q, mut t) = (vec![p[0]], vec![r[0]]);
             for i in 1..p.len() {
                 let l = long(minus(p[i], p[i - 1]));
-                let step = (0.075 + 0.035 * (p[i][2] - 2.5).max(0.)).min(1.5);
+                let step = ((0.075 + 0.035 * (p[i][2] - 2.5).max(0.)) * coarse).min(1.5);
                 let n = (l / step).ceil().clamp(1., 400.) as usize;
                 for j in 1..=n { let f = j as f64 / n as f64; q.push(plus(times(p[i - 1], 1. - f), times(p[i], f))); t.push(r[i - 1] + (r[i] - r[i - 1]) * f) }
             }
@@ -494,18 +533,21 @@ fn bark(s: &Tree, limbs: &[Limb], foot: f64, flare: f64, twist: f64, level: u8, 
         }
         let line = crate::model::curve::frames(&p, false, None);
         if line.len() != p.len() || p.len() < 2 { continue }
+        // Round the stem ways are measured from the side its first ring has.
+        let splay: Vec<f64> = splay.iter().map(|b| { let w = [b.cos(), b.sin(), 0.]; inner(w, line[0].y).atan2(inner(w, line[0].x)) }).collect();
         let seg = (((4. + if l.trunk { 24. } else { 12. } * (r[0] / foot).sqrt()) * fold).round() as usize).clamp(3, 28);
         // What winds round itself is made of strands, and shows them.
         let wound = twist > 0. && level < 2 && r[0] > foot * 0.30;
-        let seg = if wound && level == 0 { seg.max(30) } else if split > 0. { ((TAU * r[0] / 0.030).round() as usize).clamp(seg, 220) } else { seg };
+        let seg = if s.own.heart.is_some() && level < 2 && (l.trunk || r[0] > foot * 0.3) { seg.max(if level == 0 { 84 } else { 44 }) } else if wound && level == 0 { seg.max(30) } else if split > 0. { ((TAU * r[0] / 0.030 / coarse).round() as usize).clamp(seg, 220) } else { seg };
         let mut vs = vec![0f32];
         let around = TAU * r[0];
         for j in 1..=seg { vs.push((around * j as f64 / seg as f64) as f32) }
         let us: Vec<f32> = line.iter().map(|f| f.run as f32 + li as f32 * 0.37).collect();
         let first = k.p.len();
-        let rings: Vec<Vec<V3>> = line.iter().zip(&r).map(|(f, r)| (0..seg).map(|j| {
-            let a = TAU * j as f64 / seg as f64;
-            let mut r = *r;
+        let whole = line[line.len() - 1].run.max(1e-9);
+        let holds = s.own.heart.is_some_and(|h| l.trunk || h > 0.35 && r[0] > foot * 0.3);
+        let far_out = |f: &crate::model::curve::Frame, r: f64, a: f64| -> f64 {
+            let mut r = r;
             if wound {
                 let far = f.at[2] / s.high * twist * TAU * 1.6 + li as f64;
                 let strand = |n: f64, turn: f64| (0.5 + 0.5 * ((a + turn) * n).cos()).powf(0.7);
@@ -514,15 +556,44 @@ fn bark(s: &Tree, limbs: &[Limb], foot: f64, flare: f64, twist: f64, level: u8, 
             if l.trunk {
                 let z = (f.at[2] - l.p[0][2]) / foot;
                 // Its roots run out from its foot.
-                let lobe = (0.5 + 0.5 * (a * 5. + s.seed as f64 * 0.7 + 0.8 * (a * 2.).sin()).cos()).powf(1.6);
+                let lobe = if splay.is_empty() { (0.5 + 0.5 * (a * 5. + s.seed as f64 * 0.7 + 0.8 * (a * 2.).sin()).cos()).powf(1.6) } else {
+                    splay.iter().map(|b| { let off = (a - b + PI).rem_euclid(TAU) - PI; (-(off / 0.34).powi(2)).exp() }).fold(0., f64::max)
+                };
                 r *= 1. + flare * ((-z * 0.9).exp() * (0.15 + 1.5 * lobe) + (-z * 0.28).exp() * 0.22 * (0.4 + lobe)) + 0.09 * noise::smooth([(a.cos() * 1.6) as f32, (a.sin() * 1.6) as f32, z as f32 * 0.35], s.seed as u32 ^ 5, [0; 3]) as f64;
             }
             let (sn, cs) = a.sin_cos();
             if split > 0. {
                 r += split * ribs([cs * r, sn * r], f.run, r, s.seed as u32) * (r / 0.2).min(1.);
             }
-            small(plus(f.at, plus(times(f.x, cs * r), times(f.y, sn * r))))
-        }).collect()).collect();
+            r
+        };
+        let out_at = |f: &crate::model::curve::Frame, r: f64, a: f64| { let (sn, cs) = a.sin_cos(); small(plus(f.at, plus(times(f.x, cs * r), times(f.y, sn * r)))) };
+        if heart {
+            // What is in the split: it fills the bottom of it, smooth, and goes with it.
+            if !holds { continue }
+            let mut last: Option<(Vec<u32>, f32)> = None;
+            for (f, r) in line.iter().zip(&r) {
+                let g = gape(s, li, l.trunk, f.run / whole);
+                if g.1 < 0.012 { last = None; continue }
+                let row: Vec<u32> = (0..9).map(|j| {
+                    let a = g.0 + g.1 * 0.94 * (j as f64 / 4. - 1.);
+                    let r = far_out(f, *r, a);
+                    k.blown(out_at(f, r * (1. - SPLIT * 0.74 * deep(a, g)), a), swayed(s, f.at, r, foot))
+                }).collect();
+                let v = (f.run / foot) as f32;
+                if let Some((was, v0)) = &last { for j in 0..8 { let (x, y) = (j as f32 / 8., (j + 1) as f32 / 8.); k.quad([was[j], was[j + 1], row[j + 1], row[j]], [[x, *v0], [y, *v0], [y, v], [x, v]]) } }
+                last = Some((row, v));
+            }
+            continue;
+        }
+        let rings: Vec<Vec<V3>> = line.iter().zip(&r).map(|(f, r)| {
+            let g = if holds { gape(s, li, l.trunk, f.run / whole) } else { (0., 0.) };
+            (0..seg).map(|j| {
+                let a = TAU * j as f64 / seg as f64;
+                let r = far_out(f, *r, a);
+                out_at(f, if holds { r * (1. - SPLIT * deep(a, g)) } else { r }, a)
+            }).collect()
+        }).collect();
         k.rings(&rings, &us, &vs, false);
         k.wind.resize(first, 0.);
         for (f, r) in line.iter().zip(&r) { let w = swayed(s, f.at, *r, foot); k.wind.extend(std::iter::repeat_n(w, seg)) }
@@ -612,11 +683,13 @@ impl Leaves {
 /// How many of the leaves are left from afar, and how much larger each is.
 const FEWER: [(f64, f64); 4] = [(1., 1.), (0.42, 1.42), (0.15, 2.2), (0.045, 3.9)];
 
-fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
+/// `fit`: how many of them are made and how much larger each is, and whether each is as plain as can be.
+fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8, fit: (f64, f64, bool)) -> Leaves {
     let mut d = Dice::new(s.seed, 0x1EAF);
     let mut out = Leaves::default();
     if h.leaf == Leaf::None { return out }
     let (share, larger) = FEWER[level.min(3) as usize];
+    let (share, larger, full) = (share * fit.0, larger * fit.1, level == 0 && !fit.2);
     let foot = s.high * h.thick;
     // Twigs' ends first, then the thin wood behind them.
     let mut spots: Vec<(usize, f64)> = Vec::new();
@@ -630,7 +703,7 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
     let base = s.high * h.clear;
     let broad = !w.clumps.is_empty();
     // A tall tree has more leaves, not leaves like plates; past what a model should hold they grow to fill it all the same.
-    let (scale, more) = if broad && s.high > 9. { let l = (s.high / 9.).powf(0.22); (l, (s.high / 14.).powf(1.55)) } else { ((s.high / if s.kind == "bush" { 1.4 } else { 9. }).powf(0.45), if broad { 0.5 } else { 1. }) };
+    let (scale, more) = if broad && s.high > 9. { let l = (s.high / 9.).powf(0.22); (l, (s.high / 14.).powf(1.55)) } else { ((s.high / if s.kind == "bush" { 1.4 } else { 9. }).powf(0.45), if broad { 0.5 * (s.high / 9.).powf(1.1) } else { 1. }) };
     let most = 3.2_f64;
     let (scale, more) = if more > most { (scale * (more / most).sqrt(), most) } else { (scale, more) };
     let shoots = (h.count * more * s.leaves / h.each as f64).max(1.) as usize;
@@ -642,6 +715,8 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
     }
     let mine: Vec<(D3, f64, f64)> = mine.into_iter().flatten().collect();
     if spots.is_empty() { return out }
+    // Needles of a flat crown lie in pads: shoots go out level all round a twig's end and turn up, and the wood under them is bare.
+    let pads = h.leaf == Leaf::Tuft && matches!(h.crown, Crown::Umbrella | Crown::Layers);
     for q in 0..shoots {
         // Every spot in turn, so that none is bare while another is full; the same ones from afar, less of them.
         let (i, end) = spots[(q * 7919) % spots.len()];
@@ -655,6 +730,7 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
         let out_way = clump.map_or(out_way, |c| way(plus(times(way(minus(p, [c.0[0], c.0[1], c.0[2] - c.1 * 0.45])), 0.8), times(out_way, 0.45))));
         let any = way([d.from(-1., 1.), d.from(-1., 1.), d.from(-0.7, 1.)]);
         let mut dir = way(plus(plus(times(own, 0.5 + end), times(out_way, 0.45)), plus(times(any, 1.15 - end * 0.7), [0., 0., 0.12])));
+        if pads { dir = way(plus(plus(times([any[0], any[1], 0.], 1.3), times(own, 0.35)), [0., 0., 0.10 + 0.25 * any[2].max(0.)])) }
         let shoot = s.high * h.shoot * d.from(0.6, 1.15);
         let start = plus(p, times(any, s.high * 0.004));
         let keep = d.next() < share;
@@ -672,7 +748,7 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
         if at[2] < s.high * 0.03 && h.hangs > 2. { continue }
         let bits: Vec<[f64; 6]> = (0..n).map(|_| std::array::from_fn(|_| d.next())).collect();
         if !keep { continue }
-        if level == 0 && h.leaf != Leaf::Tuft {
+        if level == 0 && (h.leaf != Leaf::Tuft || pads) {
             let r = s.high * 0.0006 + 0.0015;
             let f: Vec<(D3, D3, D3)> = [0, seg].iter().map(|j| { let y = upright(ways_[*j]); (spine[*j], outer(ways_[*j], y), y) }).collect();
             let was = out.k.tris.len();
@@ -699,10 +775,10 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8) -> Leaves {
             let wind = [sway, (sway + 0.35).min(1.)];
             let own = (phase * 0.6 + b[5] as f32 * 0.4).clamp(0., 1.);
             match h.leaf {
-                Leaf::Lobed => out.leaf(p, lie, up, [l, l * 0.95], 0.12 + 0.2 * b[1], level == 0, out_way, wind, own, level > 0),
+                Leaf::Lobed => out.leaf(p, lie, up, [l, l * 0.95], 0.12 + 0.2 * b[1], full, out_way, wind, own, !full),
                 Leaf::Narrow => out.leaf(p, way(plus(lie, [0., 0., -0.6])), up, [l, l * 0.19], 0.25, false, out_way, wind, own, true),
-                Leaf::Tuft => out.needles(p, way(plus(lie, [0., 0., 0.5])), up, l, if level == 0 { 20 } else { 9 }, false, l * if level == 0 { 0.075 } else { 0.15 }, out_way, wind, own, a),
-                _ => out.leaf(p, lie, up, [l, l * 0.64], 0.12 + 0.2 * b[1], false, out_way, wind, own, level > 0),
+                Leaf::Tuft => out.needles(p, way(plus(lie, [0., 0., 0.5])), up, l, if full { 20 } else { 9 }, false, l * if full { 0.075 } else { 0.15 }, out_way, wind, own, a),
+                _ => out.leaf(p, lie, up, [l, l * 0.64], 0.12 + 0.2 * b[1], false, out_way, wind, own, !full),
             }
         }
     }
@@ -788,7 +864,7 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
         }
     }
     let mut k = Skin::default();
-    if part == 0 { bark(s, &all, foot, 0.55, 0., level, &mut k) }
+    if part == 0 { bark(s, &all, foot, (0.55, &[]), 0., level, false, &mut k) }
     (k, out)
 }
 
@@ -805,7 +881,7 @@ fn palm(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
     let mut k = Skin::default();
     if part == 0 {
         let stem = Limb { p: (0..=n).map(|i| at(i as f64 / n as f64)).collect(), r: (0..=n).map(|i| { let t = i as f64 / n as f64; foot * (0.62 + 0.38 * (1. - t).powi(2) + if i % 2 == 0 { 0.05 } else { 0. } + if t > 0.94 { 0.22 } else { 0. }) }).collect(), trunk: true };
-        bark(s, &[stem], foot, 0.5, 0., level, &mut k);
+        bark(s, &[stem], foot, (0.5, &[]), 0., level, false, &mut k);
         return (k, out);
     }
     let head = at(1.);
@@ -824,12 +900,16 @@ fn palm(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
 /// A rib that rises and falls over, with narrow leaves down both its sides.
 #[allow(clippy::too_many_arguments)]
 pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, n: usize, reach: f64, phase: f64, high: f64) {
-    let side = [-a.sin(), a.cos(), 0.];
+    // None hangs straight out: each turns a little aside on its way, and its own leaves are not all alike.
+    let own = |k: f64| ((phase * 97.3 + k) * 0.618_034).fract() - 0.5;
+    let turn = |t: f64| a + own(1.) * 0.9 * t * t;
+    let sides: Vec<D3> = (0..=14).map(|i| { let a = turn(i as f64 / 14.); [-a.sin(), a.cos(), 0.] }).collect();
     let mut p = vec![from];
     let mut e = rise;
     let steps = 14;
     let mut ways_ = Vec::new();
     for i in 0..steps {
+        let a = turn(i as f64 / steps as f64);
         let dir = [a.cos() * e.cos(), a.sin() * e.cos(), e.sin()];
         ways_.push(dir);
         p.push(plus(p[i], times(dir, l / steps as f64)));
@@ -839,7 +919,7 @@ pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, 
     let wind = |t: f64| 0.3 + 0.6 * t as f32;
     let was = out.k.tris.len();
     let r = l * 0.0085;
-    let f: Vec<(D3, D3, D3)> = (0..=steps).step_by(2).map(|i| (p[i], side, way(outer(ways_[i], side)))).map(|(p, x, y)| (p, x, times(y, -1.))).collect();
+    let f: Vec<(D3, D3, D3)> = (0..=steps).step_by(2).map(|i| (p[i], sides[i], way(outer(ways_[i], sides[i])))).map(|(p, x, y)| (p, x, times(y, -1.))).collect();
     let f: Vec<(D3, D3, D3)> = f.into_iter().map(|(p, x, y)| (p, times(x, -1.), y)).collect();
     let m = f.len();
     crate::model::curve::bar(&mut out.k, &f, &(0..m).map(|i| r * (1.05 - i as f64 / m as f64)).collect::<Vec<_>>(), 3, &(0..m).map(|i| 0.5 + 0.001 * i as f32).collect::<Vec<_>>(), 0.49, false, false);
@@ -849,14 +929,16 @@ pub fn frond(out: &mut Leaves, from: D3, a: f64, rise: f64, l: f64, falls: f64, 
         let t = 0.14 + 0.86 * (i as f64 + 0.5) / n as f64;
         let x = t * steps as f64;
         let k = (x as usize).min(steps - 1);
-        let (at, along) = (between(p[k], p[k + 1], x - k as f64), ways_[k]);
+        let (at, along, side) = (between(p[k], p[k + 1], x - k as f64), ways_[k], sides[k]);
         let up = way(outer(along, side));
         let up = if up[2] < 0. { times(up, -1.) } else { up };
         // Longest a third of the way out.
         let long_ = l * reach * (0.35 + 0.65 * (PI * t.powf(0.75)).sin()) * (1. - 0.35 * t);
         let w = (l * 0.86 / n as f64) * 1.05;
         for sd in [1., -1.] {
-            let dir = way(plus(plus(times(along, 0.55 + 0.5 * t), times(side, sd)), times(up, 0.28)));
+            let (u, v) = (own(i as f64 * 2. + sd + 5.), own(i as f64 * 3.7 + sd * 2. + 9.));
+            let long_ = long_ * (1. + 0.34 * u);
+            let dir = way(plus(plus(times(along, 0.55 + 0.5 * t + 0.25 * v), times(side, sd)), times(up, 0.20 + 0.45 * u)));
             let lit = way(plus(plus(times(up, 1.), times(side, sd * 0.35)), [0., 0., 0.4]));
             out.leaf(at, dir, up, [long_, w], 0.38, false, lit, [wind(t), (wind(t) + 0.1).min(1.)], phase as f32, true);
         }
@@ -873,15 +955,43 @@ pub fn tree(s: &Tree, part: u8, level: u8) -> Result<Mesh, String> {
             let h = habit(s);
             let w = wood(s, &h);
             let mut k = Skin::default();
-            if part == 0 {
-                let mut all = limbs(s, &h, &w);
-                all.extend(roots(s, &h));
-                bark(s, &all, s.high * h.thick, if s.kind == "bush" { 0. } else { 0.6 }, h.twist, level, &mut k);
+            let under = roots(s, &h);
+            // Those that come out of the trunk itself: its foot runs out into each.
+            let splay: Vec<f64> = under.iter().filter(|l| l.trunk).map(|l| l.p[0][1].atan2(l.p[0][0])).collect();
+            let flare = (if s.kind == "bush" { 0. } else { 0.6 }, &splay[..]);
+            // Asked for in few triangles, a third or so are its wood's.
+            let most = s.tris.map(|n| (n as f64 * [1., 0.45, 0.18, 0.06][level.min(3) as usize]) as usize);
+            let wood_most = most.map_or(usize::MAX, |n| if h.leaf == Leaf::None { n } else { n * 2 / 5 });
+            if part == 2 {
+                bark(s, &limbs(s, &h, &w), s.high * h.thick, flare, h.twist, level, true, &mut k);
                 (k, Leaves::default())
-            } else { (k, leaves(s, &h, &w, level)) }
+            } else if part == 0 {
+                let mut all = limbs(s, &h, &w);
+                all.extend(under.into_iter().map(|l| Limb { trunk: false, ..l }));
+                for level in level..level.max(3) + 1 {
+                    k = Skin::default();
+                    bark(s, &all, s.high * h.thick, flare, h.twist, level, false, &mut k);
+                    if k.tris.len() <= wood_most { break }
+                }
+                (k, Leaves::default())
+            } else {
+                let mut l = leaves(s, &h, &w, level, (1., 1., false));
+                let room = most.map_or(usize::MAX, |n| n * 3 / 5);
+                if l.k.tris.len() > room && room > 0 {
+                    // Plain ones first, and of these as many as there is room for, each so much larger that they hide as much.
+                    l = leaves(s, &h, &w, level, (1., 1., true));
+                    let mut share = 1.;
+                    for _ in 0..4 {
+                        if l.k.tris.len() <= room { break }
+                        share *= room as f64 / l.k.tris.len() as f64 * 0.98;
+                        l = leaves(s, &h, &w, level, (share, f64::powf(share, -0.45), true));
+                    }
+                }
+                (k, l)
+            }
         }
     };
-    let m = if part == 0 { k.mesh() } else { l.mesh() };
+    let m = if part != 1 { k.mesh() } else { l.mesh() };
     if m.faces() == 0 { return Err(format!("the {} came to nothing; give it another seed", s.kind)) }
     Ok(m)
 }
