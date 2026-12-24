@@ -129,7 +129,7 @@ impl Stowed {
             // Off it a little up and out before it comes down.
             let clear = add(shoulder, turn(chest, mul([m * 0.21, -0.05, 0.19], size)));
             // Up and down it goes before the shoulder and out from it, never close by it, where an arm has no side to bend to.
-            let [rising, sinking] = [[0.24, -0.20, -0.02], [0.24, -0.18, -0.08]].map(|p| add(shoulder, turn(chest, mul([m * p[0], p[1], p[2]], size))));
+            let [rising, sinking] = [[0.29, -0.20, -0.02], [0.24, -0.18, -0.08]].map(|p| add(shoulder, turn(chest, mul([m * p[0], p[1], p[2]], size))));
             let mut way: Keys<3> = Vec::new();
             for (t, p) in [(0., from.t), (0.55 * UP, rising), (UP, over), (ON, last.t), (OFF, last.t), (CLEAR, clear), (CLEAR + 0.45 * (1. - CLEAR), sinking), (1., to.t)] { key(&mut way, f64::from(t), p) }
             way.iter_mut().filter(|k| k.0 == 0. || k.0 == 1.).for_each(|k| k.2 = Ease::Stop);
