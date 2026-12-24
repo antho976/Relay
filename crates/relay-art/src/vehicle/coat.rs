@@ -167,6 +167,7 @@ impl Of<'_> {
             M::Lamp => vec![one([0.92, 0.94, 1.], 0.2, 0., num(1.))],
             M::Red => vec![one(c("#8c0a08"), 0.16, 0., num(1.))],
             M::Amber => vec![one(c("#c8620a"), 0.16, 0., num(1.))],
+            M::Plate => vec![one(c("#dcdcd4"), 0.42, 0., num(1.))],
             M::Glow => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
         // Mud does not stay on what a wiper goes over or what is within.
@@ -187,7 +188,7 @@ impl Of<'_> {
             stain(c("#c9bb9e"), across(2, 3.1).step(0.985, 0.995) * 0.6),
         ];
         v.push(stain(c("#8d7c5c"), runs(0.35, s + 64).step(0.52, 0.85) * self.pick([0.25, 0.65, 0.85])));
-        if self.state != State::Clean { v.push(stain(c("#5b5442"), cloud(1.1, 0.66, 0.6, s + 65).step(0.52, 0.80) * self.pick([0., 0.55, 0.85]))) }
+        if self.state != State::Clean { v.push(stain(c("#5b5442"), cloud(2.6, 0.62, 0.6, s + 65).step(0.40, 0.85) * self.pick([0., 0.55, 0.75]))) }
         if self.state == State::Wrecked { v.extend(self.burnt(0.8)) }
         v
     }
@@ -216,7 +217,7 @@ pub fn stuffs(mats: &[String], all: &mut Vec<Stuff>, span: &Span) {
             "RedLamp" | "AmberLamp" => Stuff { coat: 1., coat_rough: Some(0.02), ..s },
             "Pane" => Stuff { color: Some([0.66, 0.74, 0.72]), rough: Some(0.), metal: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..s },
             "BrokenPane" => Stuff { color: Some([0.62, 0.70, 0.67]), rough: Some(0.12), metal: Some(0.), glass: 0.9, ior: Some(1.5), depth: Some(0.), ..s },
-            "DustyPane" => Stuff { color: Some([0.52, 0.49, 0.41]), rough: Some(0.22), metal: Some(0.), glass: 0.82, ior: Some(1.5), depth: Some(0.), ..s },
+            "DustyPane" => Stuff { color: Some([0.56, 0.54, 0.47]), rough: Some(0.09), metal: Some(0.), glass: 0.88, ior: Some(1.5), depth: Some(0.), ..s },
             "Lamp" => Stuff { color: Some([0.9, 0.92, 1.]), rough: Some(0.2), metal: Some(0.), glow: Some([1., 0.97, 0.90]), power: Some(1.6), ..s },
             "DeadLamp" => Stuff { color: Some([0.35, 0.34, 0.30]), rough: Some(0.5), metal: Some(0.), ..s },
             "Glow" => Stuff { color: Some([0.01, 0.03, 0.06]), rough: Some(0.12), metal: Some(0.), glow: Some([0.16, 0.55, 1.]), power: Some(1.1), ..s },
@@ -256,7 +257,7 @@ pub fn settle(r: &mut Recipe, all: &mut Vec<Stuff>) {
         let state = of.look.state;
         let (paint, second, ..) = look(&of.kind);
         for m in rig.parts.iter().map(|p| p.1) {
-            let (color, rough, metal) = match m { M::Paint => (of.look.paint.unwrap_or(paint), 0.4, 0.), M::Second => (of.look.second.unwrap_or(second), 0.5, 0.), M::Trim | M::Cabin => (c("#1b1c1e"), 0.6, 0.), M::Metal => (c("#c3c5c8"), 0.3, 1.), M::Steel => (c("#56575a"), 0.5, 1.), M::Rubber => (c("#1c1c1d"), 0.85, 0.), M::Seat => (c("#2c2724"), 0.7, 0.), M::Wood => (c("#6f4526"), 0.55, 0.), M::Deck => (c("#a27b4c"), 0.65, 0.), M::Sail => (c("#d8ccb0"), 0.92, 0.), M::Rope => (c("#8a744f"), 0.95, 0.), M::Red => (c("#8c0a08"), 0.16, 0.), M::Amber => (c("#c8620a"), 0.16, 0.), M::Glass | M::Lamp | M::Glow => ([1.; 3], 0.1, 0.) };
+            let (color, rough, metal) = match m { M::Paint => (of.look.paint.unwrap_or(paint), 0.4, 0.), M::Second => (of.look.second.unwrap_or(second), 0.5, 0.), M::Trim | M::Cabin => (c("#1b1c1e"), 0.6, 0.), M::Metal => (c("#c3c5c8"), 0.3, 1.), M::Steel => (c("#56575a"), 0.5, 1.), M::Rubber => (c("#1c1c1d"), 0.85, 0.), M::Seat => (c("#2c2724"), 0.7, 0.), M::Wood => (c("#6f4526"), 0.55, 0.), M::Deck => (c("#a27b4c"), 0.65, 0.), M::Sail => (c("#d8ccb0"), 0.92, 0.), M::Rope => (c("#8a744f"), 0.95, 0.), M::Red => (c("#8c0a08"), 0.16, 0.), M::Amber => (c("#c8620a"), 0.16, 0.), M::Plate => (c("#dcdcd4"), 0.42, 0.), M::Glass | M::Lamp | M::Glow => ([1.; 3], 0.1, 0.) };
             let n = name(&of.kind, state, m);
             if !names.iter().any(|x| x.0 == n) { names.push((n, color, rough, metal, span.clone())) }
         }

@@ -38,7 +38,7 @@ fn each_kind_is_its_own_size() {
         let s = spec(kind, false, 1, vehicle::usual(kind));
         let is = size(&s);
         for k in 0..3 { assert!((is[k] / want[k] - 1.).abs() < 0.18, "{kind} is {is:?} m, not {want:?}") }
-        let n = vehicle::built(&s).tris() as f64;
+        let n = vehicle::built(&s).count() as f64;
         assert!((n / f64::from(s.tris) - 1.).abs() < 0.30, "{kind} has {n} triangles of {} asked for", s.tris);
         size(&spec(kind, true, 1, vehicle::usual(kind)));
     }
@@ -48,9 +48,9 @@ fn each_kind_is_its_own_size() {
 #[test]
 fn fewer_triangles_are_fewer() {
     for (kind, ..) in KINDS {
-        let n = |t: u32| vehicle::built(&spec(kind, false, 1, t)).tris();
+        let n = |t: u32| vehicle::built(&spec(kind, false, 1, t)).count();
         let (few, usual) = (n(30_000), n(vehicle::usual(kind)));
-        assert!(few < 60_000 && few * 10 < usual * 9, "{kind}: {few} of 30000 asked for, {usual} as it comes");
+        assert!(few < 36_000 && few * 10 < usual * 9, "{kind}: {few} of 30000 asked for, {usual} as it comes");
     }
 }
 
@@ -70,7 +70,7 @@ fn the_same_words_give_the_same_vehicle() {
 
 #[test]
 fn the_file_is_the_same_each_time() {
-    let one = || { let e = Engine::default(); let r = e.recipe("t.star", "f = Figure('SK_A')\nf.vehicle('rowboat', tris=12000, texture=256)\n").unwrap(); e.figures(None, &r, &[]).unwrap()[0].glb.clone() };
+    let one = || { let e = Engine::default(); let r = e.recipe("t.star", "f = Figure('SK_A')\nf.vehicle('rowboat', tris=12000, texture=256)\n").unwrap(); relay_art::rig::glb::write(&e.figures(None, &r, &[]).unwrap()[0].figure) };
     assert!(one() == one());
 }
 
@@ -139,7 +139,7 @@ fn unknown_words_are_named_with_the_right_ones() {
 /// Standing still it is an asset like any other, with something simple to run into.
 #[test]
 fn one_can_be_parked() {
-    let (_, a) = Engine::default().build("t.star", "a = Asset('SM_Car')\na.add(forge.vehicle('car', tris=12000, texture=False))\na.done(ao=0, collide='hull')\n", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, a, _) = Engine::default().build("t.star", "a = Asset('SM_Car')\na.add(forge.vehicle('car', tris=12000, texture=False))\na.done(ao=0, collide='hull')\n", &[]).unwrap_or_else(|e| panic!("{e}"));
     let b = &a[0].built;
     assert!(b.finished.mesh.faces() > 5_000);
     assert!(b.glb.windows(4).any(|w| w == b"UCX_"), "nothing to run into");

@@ -142,7 +142,7 @@ impl Wreck<'_> {
             let rubber = *m == M::Rubber && w.is_some();
             s.bent(&|p| {
                 let z = p[2] - drop(p);
-                if !rubber || z > 0.05 { return [p[0], p[1], z] }
+                if !rubber || z > 0.05 { return [p[0], p[1], if z < 0.004 && p[2] > -0.001 { 0.004 } else { z }] }
                 let press = 0.05 - z;
                 let c = w.expect("a wheel")[0];
                 [p[0] + (p[0] - c) * press * 5.5, p[1] + (p[1] - w.expect("a wheel")[1]) * press * 0.6, (0.05 - press * 0.45).max(0.002)]
@@ -248,7 +248,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
         "ship" => {
             super::ship::liner(w.b);
             let skin = [M::Paint, M::Second, M::Wood, M::Trim];
-            for (y, z, r) in [(-5.4, 4.9, 0.85), (1.6, 2.6, 0.70), (6.6, 5.6, 0.60), (-1.4, 6.3, 0.55)] { let h = super::ship::hull(); let x = h.reach(y, z); w.hole(&skin, [x, y, z], r); w.hole(&skin, [-h.reach(y + 1.3, z - 0.5), y + 1.3, z - 0.5], r * 0.8) }
+            for (y, z, r) in [(-5.4, 4.7, 1.25), (1.6, 2.6, 0.95), (6.6, 5.4, 0.80), (-1.4, 6.2, 0.65)] { let h = super::ship::hull(); let x = h.reach(y, z); w.hole(&skin, [x, y, z], r); w.hole(&skin, [-h.reach(y + 1.3, z - 0.5), y + 1.3, z - 0.5], r * 0.8) }
             // The mainmast is gone above its first yard's head, and with it all that hung there.
             let seed = w.seed;
             for (n, m, s) in &mut w.b.parts {

@@ -60,10 +60,9 @@ impl Spec { fn shape(&self) -> (&str, bool, u64, u32) { (&self.kind, self.wrecke
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Piece { pub of: Spec, pub part: u16 }
 
-fn build(s: &Spec) -> Rig {
-    let usual = KINDS.iter().find(|k| k.0 == s.kind).map_or(60_000, |k| k.1);
-    let mut b = Rig::new((usual as f64 / s.tris.max(1) as f64).sqrt().max(0.5));
-    match s.kind.as_str() {
+fn drawn(kind: &str, coarse: f64) -> Rig {
+    let mut b = Rig::new(coarse);
+    match kind {
         "pickup" => car::pickup(&mut b),
         "truck" => truck::lorry(&mut b),
         "motorbike" => bike::motorbike(&mut b),
@@ -74,7 +73,18 @@ fn build(s: &Spec) -> Rig {
         "spaceship" => space::spaceship(&mut b),
         _ => car::hatchback(&mut b),
     }
+    b
+}
+
+fn build(s: &Spec) -> Rig {
+    let meant = KINDS.iter().find(|k| k.0 == s.kind).map_or(60_000, |k| k.1) as f64;
+    let want = f64::from(s.tris.max(1));
+    let mut coarse = (meant / want).sqrt().clamp(0.5, 2.2);
+    let mut b = drawn(&s.kind, coarse);
+    // Drawn with its points wider apart first, which keeps every line where it was meant; what is still too much is thinned after.
+    while b.tris() as f64 > want * 1.12 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
     if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) }
+    b.share = (want * 1.05 / b.tris().max(1) as f64).min(1.);
     b
 }
 
@@ -95,7 +105,10 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     let b = built(&p.of);
     let part = b.parts.get(p.part as usize).ok_or("no such part")?;
     if part.2.t.is_empty() { return Err("there is nothing of it in that stuff".into()) }
-    Ok(part.2.mesh())
+    let m = part.2.mesh();
+    let n = part.2.t.len();
+    if b.share > 0.97 || n < 40 { return Ok(m) }
+    crate::solid::fewer(&m, ((n as f64 * b.share) as usize).max(24), 0.)
 }
 
 /// What a shape is a part of, when it is one of a vehicle.

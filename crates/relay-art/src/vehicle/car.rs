@@ -379,7 +379,7 @@ pub fn hatchback(b: &mut Rig) {
     // ---- under it, in it, and what it rolls on
     cabin(b, &Room { front: -0.92, wide: 0.70, floor: 0.27, dash: 0.905, seats: vec![(0.36, -0.02, true), (0.36, 0.84, false)], bench: true, back: 1.55, drive: 0.36 });
     under(b, 0.21, &[-2.0, 2.0], 0.62);
-    motor(b, [-1.93, -1.02], [0.36, 0.76], 0.52);
+    motor(b, [-1.93, -1.02], [0.34, 0.70], 0.52);
     let w = Wheel { r: HATCH_R, wide: 0.215, rim: 0.225, tread: Tread::Road, kind: Rim::Alloy, disc: 0.152 };
     axles(b, &w, 0.775, [yf, yr]);
 }
@@ -388,9 +388,20 @@ fn b_lay(step: f64, l: Lay) -> Lay { Lay { step: step * l.step / 0.075, ..l } }
 
 /// A number plate with nothing on it, in its frame.
 pub fn plate(b: &mut Rig, bone: &str, at: P, out: P) {
-    let f = Frame::along(at, out, [1., 0., 0.]);
+    let f = Frame::along(at, out, cross([0., 0., 1.], out));
     b.on(bone, M::Trim).block(&f, [-0.265, -0.062, -0.01], [0.265, 0.062, 0.006], 0.004);
-    b.on(bone, M::Lamp).block(&f, [-0.255, -0.052, 0.004], [0.255, 0.052, 0.0085], 0.001);
+    b.on(bone, M::Plate).block(&f, [-0.255, -0.052, 0.004], [0.255, 0.052, 0.0085], 0.001);
+    // Its letters stand up a little, as pressed ones do: rows of five, three wide.
+    let glyphs = [[0b110u8, 0b101, 0b110, 0b101, 0b101], [0b100, 0b100, 0b100, 0b100, 0b111], [0b101, 0b101, 0b010, 0b010, 0b010], [0; 5], [0b110, 0b001, 0b010, 0b100, 0b111], [0b111, 0b101, 0b101, 0b101, 0b111], [0b101, 0b101, 0b111, 0b001, 0b001]];
+    let (w, h) = (0.0172, 0.0150);
+    let s = b.on(bone, M::Trim);
+    for (i, g) in glyphs.iter().enumerate() {
+        let x0 = (i as f64 * 4. - (glyphs.len() as f64 * 4. - 1.) / 2.) * w;
+        let bit = |r: usize, c: usize| r < 5 && g[r] >> (2 - c) & 1 == 1;
+        // A stroke down where two lie over one another, and one across what is left.
+        for c in 0..3 { let mut r = 0; while r < 5 { let mut e = r; while bit(e, c) { e += 1 } if e > r + 1 || (e == r + 1 && !(c > 0 && bit(r, c - 1)) && !(c < 2 && bit(r, c + 1))) { s.block(&f, [x0 + c as f64 * w, (2.5 - e as f64) * h, 0.008], [x0 + (c + 1) as f64 * w, (2.5 - r as f64) * h, 0.0098], 0.) } r = e.max(r + 1) } }
+        for r in 0..5 { let mut c = 0; while c < 3 { let mut e = c; while e < 3 && bit(r, e) { e += 1 } if e > c + 1 { s.block(&f, [x0 + c as f64 * w, (1.5 - r as f64) * h, 0.008], [x0 + e as f64 * w, (2.5 - r as f64) * h, 0.00985], 0.) } c = e.max(c + 1) } }
+    }
 }
 
 /// What is inside a cabin.

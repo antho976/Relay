@@ -28,14 +28,15 @@ fn spec<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Spec> {
     let said = b.string("state", "clean")?;
     let names = vehicle::STATES.map(|s| s.0);
     let Some(state) = vehicle::STATES.iter().find(|s| s.0 == said).map(|s| s.1) else { anyhow::bail!("{} is one of {}, not {said:?}{}", b.what("state"), names.join(", "), nearest(&said, &names).map(|n| format!("; did you mean {n:?}?")).unwrap_or_default()) };
-    let tris = b.uint("tris", vehicle::usual(k.0), 1)?;
+    let whole = |n: &str, usual: u32| -> anyhow::Result<u32> { let v = b.f64(n, usual.into())?; if v.fract() == 0. && (0. ..=1e9).contains(&v) { Ok(v as u32) } else { anyhow::bail!("{} is a whole number, not {v}", b.what(n)) } };
+    let tris = whole("tris", vehicle::usual(k.0))?;
     if !(4_000..=400_000).contains(&tris) { anyhow::bail!("{} is about how many triangles it gets, 4000 to 400000, not {tris}", b.what("tris")) }
     let color = |n: &str| b.get(n).filter(|v| !v.is_none()).map(|v| crate::star_tex::color(v, heap, &b.what(n))).transpose();
     // `texture=2048` is its pictures' size and `texture=False` leaves it in plain colours.
-    let pixels = match b.get("texture") { Some(v) if v.unpack_bool().is_some() => if v.unpack_bool() == Some(true) { 2048 } else { 0 }, _ => b.uint("texture", 2048, 1)? };
+    let pixels = match b.get("texture") { Some(v) if v.unpack_bool().is_some() => if v.unpack_bool() == Some(true) { 2048 } else { 0 }, _ => whole("texture", 2048)? };
     if pixels != 0 && !(256..=8192).contains(&pixels) || pixels != 0 && !pixels.is_power_of_two() { anyhow::bail!("{} is the size of its pictures, 256, 512, 1024, 2048, 4096 or 8192, or False for none; not {pixels}", b.what("texture")) }
     let look = Painted { state, paint: color("color")?, second: color("second")?, pixels };
-    Ok(Spec { kind: k.0.into(), wrecked: state == State::Wrecked, seed: b.uint("seed", 1, 0)?.into(), tris, look })
+    Ok(Spec { kind: k.0.into(), wrecked: state == State::Wrecked, seed: whole("seed", 1)?.into(), tris, look })
 }
 
 fn shape(s: &Spec, i: usize) -> Shape { made(Op::Vehicle(Piece { of: s.clone(), part: i as u16 })) }

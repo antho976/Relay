@@ -5,9 +5,9 @@ use super::shell::{Frame, Lay, Shell, P};
 
 /// What its parts are of.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum M { Paint, Trim, Second, Metal, Steel, Rubber, Cabin, Seat, Glass, Lamp, Red, Amber, Wood, Deck, Sail, Rope, Glow }
+pub enum M { Paint, Trim, Second, Metal, Steel, Rubber, Cabin, Seat, Glass, Lamp, Red, Amber, Wood, Deck, Sail, Rope, Glow, Plate }
 
-pub const NAMES: [(M, &str); 17] = [(M::Paint, "Paint"), (M::Trim, "Trim"), (M::Second, "Second"), (M::Metal, "Metal"), (M::Steel, "Steel"), (M::Rubber, "Rubber"), (M::Cabin, "Cabin"), (M::Seat, "Seat"), (M::Glass, "Pane"), (M::Lamp, "Lamp"), (M::Red, "RedLamp"), (M::Amber, "AmberLamp"), (M::Wood, "Wood"), (M::Deck, "Deck"), (M::Sail, "Sail"), (M::Rope, "Rope"), (M::Glow, "Glow")];
+pub const NAMES: [(M, &str); 18] = [(M::Paint, "Paint"), (M::Trim, "Trim"), (M::Second, "Second"), (M::Metal, "Metal"), (M::Steel, "Steel"), (M::Rubber, "Rubber"), (M::Cabin, "Cabin"), (M::Seat, "Seat"), (M::Glass, "Pane"), (M::Lamp, "Lamp"), (M::Red, "RedLamp"), (M::Amber, "AmberLamp"), (M::Wood, "Wood"), (M::Deck, "Deck"), (M::Sail, "Sail"), (M::Rope, "Rope"), (M::Glow, "Glow"), (M::Plate, "Plate")];
 
 impl M { pub fn name(self) -> &'static str { NAMES.iter().find(|n| n.0 == self).expect("named").1 } }
 
@@ -25,12 +25,14 @@ pub struct Rig {
     pub points: Vec<Point>,
     /// How coarse it is made: 1 as it is meant, 2 with points twice as far apart.
     pub coarse: f64,
+    /// Which share of its triangles is kept in the end.
+    pub share: f64,
 }
 
 fn right(n: &str) -> String { n.strip_suffix("_l").map_or_else(|| n.to_string(), |s| format!("{s}_r")) }
 
 impl Rig {
-    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse } }
+    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, share: 1. } }
     pub fn bone(&mut self, name: &str, parent: &str, at: P, about: P) { self.bones.push(Bone { name: name.into(), parent: parent.into(), at, about }) }
     pub fn point(&mut self, name: &str, bone: &str, at: P, rot: P) { self.points.push(Point { name: name.into(), bone: bone.into(), at, rot }) }
     pub fn on(&mut self, bone: &str, m: M) -> &mut Shell {
@@ -58,4 +60,6 @@ impl Rig {
     }
     pub fn at(&self, bone: &str) -> P { self.bones.iter().find(|b| b.name == bone).map_or([0.; 3], |b| b.at) }
     pub fn tris(&self) -> usize { self.parts.iter().map(|p| p.2.t.len()).sum() }
+    /// How many it has in the end.
+    pub fn count(&self) -> usize { (self.tris() as f64 * self.share) as usize }
 }
