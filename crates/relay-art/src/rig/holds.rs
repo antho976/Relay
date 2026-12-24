@@ -248,7 +248,7 @@ fn easy(f: &Figure, c: &mut Clip, rest: &[Trs]) {
         let local = f.rest();
         let own: Vec<usize> = (0..f.joints.len()).filter(|j| *j != h.joint && super::motion::under(f, *j, h.joint)).collect();
         if c.frames.iter().any(|p| own.iter().any(|j| p[*j].r.iter().zip(local[*j].r).any(|(a, b)| (a - b).abs() > 1e-4))) { continue }
-        let Some(d) = ready("relaxed") else { continue };
+        let Some(d) = super::hand::resting(f) else { continue };
         c.frames.iter_mut().for_each(|p| h.onto(f, rest, p, &d, |_| 1.));
     }
 }
