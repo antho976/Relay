@@ -106,7 +106,41 @@ fn slant(inst: u32, face: u32, d: vec3f) -> f32 {
 }
 
 /// Where a triangle is at the path's moment.
-fn tri_now(inst: u32, face: u32) -> Tri { return tri_of(inst, face, corners_of(inst, face)); }
+
+// What goes about while the lens is open (scene.rs, `Goes`): the same mesh at an odd number of moments, straight on
+// from each to the next. In `heap` a moment of it is three rows of its place, its points, its corners' ways, and two of
+// nothing.
+const MOMENT = 16u;
+
+fn moment_of(goer: u32, k: u32) -> u32 { return S.movers + ((goer - 1u) * (S.steps + 1u) + k) * MOMENT; }
+
+/// The moment before now, and how far on to the next it is.
+fn moment_now() -> vec2f {
+    let x = clamp(r.when, 0., 1.) * f32(S.steps);
+    let k = min(floor(x), f32(S.steps) - 1.);
+    return vec2f(k, x - k);
+}
+
+fn point_then(at: u32, v: u32) -> vec3f {
+    let q = vec4f(heap3(heap[at + 12u] + v * 3u), 1.);
+    return vec3f(dot(vec4f(heap3(at), f(at + 3u)), q), dot(vec4f(heap3(at + 4u), f(at + 7u)), q), dot(vec4f(heap3(at + 8u), f(at + 11u)), q));
+}
+
+fn tri_then(inst: u32, k: vec3u, moment: u32) -> Tri {
+    let at = moment_of(insts[inst].id.w >> 8u, moment);
+    let vert = geos[insts[inst].id.x].vert;
+    return Tri(point_then(at, heap[vert + k.x]), point_then(at, heap[vert + k.y]), point_then(at, heap[vert + k.z]));
+}
+
+fn between(a: Tri, b: Tri, x: f32) -> Tri { return Tri(a.a + (b.a - a.a) * x, a.b + (b.b - a.b) * x, a.c + (b.c - a.c) * x); }
+
+/// Where a triangle is at the path's moment.
+fn tri_now(inst: u32, face: u32) -> Tri {
+    let k = corners_of(inst, face);
+    if !GOING || (insts[inst].id.w >> 8u) == 0u { return tri_of(inst, face, k); }
+    let m = moment_now();
+    return between(tri_then(inst, k, u32(m.x)), tri_then(inst, k, u32(m.x) + 1u), m.y);
+}
 
 fn emits(m: u32, uv: vec2f) -> vec3f {
     let e = mats[m].emit;
@@ -116,8 +150,9 @@ fn emits(m: u32, uv: vec2f) -> vec3f {
 
 struct Read { s: Surface, bump: vec3f, bumped: bool }
 
-/// `ior` is ahead over behind, for glass; `least0` the roughness (squared) it is taken to have at least.
-fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32) -> Read {
+/// `ior` is ahead over behind, for glass; `least0` the roughness (squared) it is taken to have at least; `wide` how many
+/// metres of it are seen at once.
+fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32, wide: f32) -> Read {
     let m = mats[i];
     var o: Read;
     var color = m.color;
@@ -137,9 +172,21 @@ fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32) -> Read {
             metal *= 1. - vertex.y;
         }
     }
+    var fine: Fine;
+    if m.grain != NONE { fine = grain_at(m.grain, vec2f(uv.x, 1. - uv.y) * m.grain_by, wide); }
+    if fine.ok {
+        color *= fine.tone;
+        rough = max(rough + fine.rough, 0.03);
+    }
     if m.pics.z != NONE {
         let c = pic(m.pics.z, uv, false).xyz * 2. - 1.;
         o.bump = unit(vec3f(c.xy * m.bumpy, max(c.z, 0.05)));
+        o.bumped = true;
+    }
+    if fine.ok {
+        // Both slopes one after the other.
+        let b = select(vec3f(0., 0., 1.), o.bump, o.bumped);
+        o.bump = unit(vec3f(b.xy + fine.lean, b.z * sqrt(max(1. - dot(fine.lean, fine.lean), 0.05))));
         o.bumped = true;
     }
     let k = (m.ior - 1.) / (m.ior + 1.);

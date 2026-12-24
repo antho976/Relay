@@ -59,6 +59,10 @@ fn one_or_more<'v>(b: &Bound<'v>, name: &str, heap: Heap<'v>) -> anyhow::Result<
 /// What it is near to or kept off, each within so many metres: `"water"`, an asset, a list of them, or a dict with the metres.
 fn reaches<'v>(b: &Bound<'v>, name: &str, heap: Heap<'v>, usual: f64) -> anyhow::Result<Vec<(String, f64)>> {
     let Some(v) = b.get(name) else { return Ok(Vec::new()) };
+    // One and its metres: ("water", 3).
+    if let Some([k, m]) = starlark::values::tuple::TupleRef::from_value(v).and_then(|t| <[Value; 2]>::try_from(t.content()).ok()).filter(|p| num(p[1], "").is_ok()) {
+        return Ok(vec![(asset(k, &b.what(name))?, within(num(m, &b.what(name))?, 0., 1e4, b, name, "metres, by what they are from")?)]);
+    }
     let Some(d) = DictRef::from_value(v) else { return Ok(one_or_more(b, name, heap)?.into_iter().map(|n| (n, usual)).collect()) };
     d.iter().map(|(k, m)| Ok((asset(k, &b.what(name))?, within(num(m, &b.what(name))?, 0., 1e4, b, name, "metres, by what they are from")?))).collect()
 }
@@ -68,7 +72,7 @@ fn place_methods(builder: &mut MethodsBuilder) {
     /// Stands something on the ground: `at` on the map, or `x` across the picture (0 left, 1 right) and `far` metres off.
     fn put<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
-        const OWN: &[&str] = &["mesh", "at", "x", "far", "z", "on", "sink", "yaw", "rot", "lean", "kind"];
+        const OWN: &[&str] = &["mesh", "at", "x", "far", "z", "on", "sink", "yaw", "rot", "lean", "kind", "same"];
         // Anything else is for the game, as put() has it.
         let (own, props): (Vec<_>, Vec<_>) = kwargs.iter().map(|(k, v)| (k.clone(), *v)).partition(|(k, _)| OWN.contains(&k.as_str()));
         if let Some((k, near)) = props.iter().find_map(|(k, _)| nearest(k, &["sink", "lean", "yaw", "far", "scale"]).map(|n| (k, n))) {
@@ -81,7 +85,8 @@ fn place_methods(builder: &mut MethodsBuilder) {
         let s = store(eval)?;
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();
-        let place = r.place.as_mut().expect("a place there is a value of");
+        let crate::recipe::Recipe { place, assets, .. } = &mut *r;
+        let place = place.as_mut().expect("a place there is a value of");
         let at = match (b.get("at"), b.get("x").is_some() || b.get("far").is_some()) {
             (Some(_), true) => anyhow::bail!("p.put() takes at=(x, y) on the map, or x= and far= in the picture, not both"),
             (Some(v), false) => vecn::<2>(v, heap, "p.put() `at`, (x, y) on the map (its height is the ground's; z= says another),")?,
@@ -91,8 +96,14 @@ fn place_methods(builder: &mut MethodsBuilder) {
             }
             (None, false) => [0.; 2],
         };
+        let same = b.get("same").map(|v| asset(v, "p.put() `same`")).transpose()?;
+        if same.is_some() && ["x", "far", "z", "on", "sink", "lean"].iter().any(|k| b.get(k).is_some()) { anyhow::bail!("p.put() same= is where another stands, turned as it is; besides it only at= (so many metres from there) and yaw=") }
+        // Water that is a land's lies where the land does.
+        let own = b.get("at").is_none() && b.get("x").is_none() && b.get("far").is_none() && b.get("z").is_none() && same.is_none() && assets.iter().find(|a| a.name == mesh).is_some_and(|a| a.parts.iter().any(|p| matches!(crate::world::grown(&p.shape).map(|g| &g.what), Some(crate::world::Kind::Water(w)) if matches!(&**w, crate::world::water::Water::Of(_)))));
         if at.iter().any(|x| !x.is_finite() || x.abs() > 1e5) { anyhow::bail!("p.put() `at` {at:?} is no place") }
         let high = match b.get("z") {
+            _ if own => High::At(0.),
+            _ if same.is_some() => High::Same(same.unwrap_or_default()),
             Some(v) => {
                 if b.get("sink").is_some() || b.get("on").is_some() { anyhow::bail!("p.put() z= is an exact height; leave out sink= and on=") }
                 High::At(within(num(v, "p.put() `z`")?, -1e5, 1e5, &b, "z", "a height in metres")?)
@@ -111,6 +122,16 @@ fn place_methods(builder: &mut MethodsBuilder) {
         }
         let p = Put { mesh, at, high, rot, lean: within(b.f64("lean", 0.)?, 0., 1., &b, "lean", "how much it leans as the ground does")?, kind: b.string("kind", "Static")?, props: map, span };
         place.items.push(Item::Put(p));
+        Ok(NoneType)
+    }
+
+    /// Mist that hangs at a place, `r` metres round: at the foot of a fall, in a hollow. Falls of water have their own.
+    fn mist<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+        let _ = this;
+        let b = bind("p.mist", &["at", "r", "much", "z"], 2, &args.items, &kwargs)?;
+        let at = vecn::<2>(b.get("at").unwrap_or(Value::new_none()), eval.heap(), "p.mist() `at`, (x, y) on the map,")?;
+        let m = crate::place::Mist { at, r: within(b.f64("r", 10.)?, 0.1, 1e4, &b, "r", "metres round")?, much: within(b.f64("much", 0.6)?, 0., 5., &b, "much", "how thick, .3 a breath, 1 a wall")?, z: b.get("z").map(|v| num(v, "p.mist() `z`")).transpose()? };
+        store(eval)?.recipe.borrow_mut().place.as_mut().expect("a place there is a value of").items.push(Item::Mist(m));
         Ok(NoneType)
     }
 

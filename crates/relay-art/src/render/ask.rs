@@ -89,6 +89,8 @@ pub struct ThingAsk {
     pub time: f32,
     pub mats: Vec<(String, MatAsk)>,
     pub seen: bool,
+    /// Its hair as a game has it, strips with pictures on them, not strands.
+    pub cards: bool,
     pub figure: Option<String>,
     /// Metres a second, and degrees a second about its own X, Y and Z: gone about through a film, and blurred
     /// by a shutter that is open.
@@ -101,7 +103,7 @@ pub struct ThingAsk {
 impl ThingAsk {
     /// It alone, as it is.
     pub fn plain(of: &str) -> ThingAsk {
-        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, figure: None, speed: [0.; 3], spin: [0.; 3], scene: true }
+        ThingAsk { of: of.into(), at: [0.; 3], rot: [0.; 3], scale: 1., clip: None, time: 0., mats: Vec::new(), seen: true, cards: false, figure: None, speed: [0.; 3], spin: [0.; 3], scene: true }
     }
 }
 
@@ -141,11 +143,12 @@ const MAT: &[&str] = &["like", "color", "rough", "metal", "coat", "coat_rough", 
 pub struct Sources<'a> {
     /// One of the worktree, by its path.
     pub picture: &'a dyn Fn(&str) -> Res<Arc<Picture>>,
-    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], and its side in metres.
+    /// A tile of the recipe, by its name: its pictures in the order of [`MatAsk::maps`], its side in metres,
+    /// and the fine tiles over it.
     pub tile: &'a dyn Fn(&str) -> Res<Tiled>,
 }
 
-pub type Tiled = ([Option<Arc<Picture>>; 4], f32);
+pub type Tiled = ([Option<Arc<Picture>>; 4], f32, Option<Arc<crate::tex::grain::Laid>>);
 
 impl MatAsk {
     fn read(v: &Value, what: &str) -> Res<MatAsk> {
@@ -232,12 +235,13 @@ impl MatAsk {
         let scale = self.uvscale.unwrap_or(1.);
         if let Some(t) = &self.tile {
             // What is said goes over it: a colour or a roughness of one's own, on its bumps.
-            let ([color, normal, orm, emit], metres) = (from.tile)(t)?;
+            let ([color, normal, orm, emit], metres, grain) = (from.tile)(t)?;
             let lay = |p: Option<Arc<Picture>>| p.map(|p| Laid::plain(p, scale / metres.max(1e-6)));
             if !new_look {
                 (o.color_map, o.color) = (lay(color), [1.; 3]);
             }
             o.normal_map = lay(normal).map(|l| (l, 1.));
+            o.grain = grain.map(|g| (g, scale / metres.max(1e-6)));
             if self.rough.is_none() && self.metal.is_none() && self.like.is_none() {
                 (o.orm_map, o.rough, o.metal) = (lay(orm), 1., 1.);
             }
@@ -417,6 +421,8 @@ pub struct Ask {
     pub env: Option<WorldAsk>,
     /// A sky with weather, in place of all three.
     pub sky: Option<super::sky::SkyAsk>,
+    /// Spray and mist that hang in the place looked at: where, how far round, how much.
+    pub spray: Vec<([f32; 3], f32, f32)>,
     pub camera: View,
     /// Several of one scene, each with its name: a picture of each.
     pub cameras: Vec<(String, View)>,
@@ -479,12 +485,12 @@ fn thing(v: &Value, i: usize) -> Res<ThingAsk> {
         return Ok(ThingAsk::plain(s));
     }
     let what = format!("of[{i}]");
-    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "figure", "speed", "spin", "scene"])?;
+    let o = Opts::of(v, &what, &["of", "at", "rot", "yaw", "scale", "clip", "time", "mats", "seen", "cards", "figure", "speed", "spin", "scene"])?;
     if o.get("yaw").is_some() && o.get("rot").is_some() { return Err(format!("{what} has both `yaw` and `rot`: yaw=30 is rot=[0, 0, 30]")) }
     let of = o.text("of")?.ok_or_else(|| format!("{what} needs `of`: the name of an asset or a figure of the recipe, or a file's path{}", if o.get("figure").is_some() { " (`figure` only says which one of a file that holds several)" } else { "" }))?;
     Ok(ThingAsk {
         at: o.v3("at")?.unwrap_or([0.; 3]), rot: o.v3("rot")?.unwrap_or([0., 0., o.num("yaw", 0.)?]), scale: o.part("scale", 1., 1e-6, 1e6)?, clip: o.text("clip")?.map(str::to_string), time: o.num("time", 0.)?,
-        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, scene: o.flag("scene", true)?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
+        mats: mats(o.get("mats"), &format!("{what} `mats`"))?, seen: o.flag("seen", true)?, scene: o.flag("scene", true)?, cards: o.flag("cards", false)?, figure: o.text("figure")?.map(str::to_string), speed: o.v3("speed")?.unwrap_or([0.; 3]), spin: o.v3("spin")?.unwrap_or([0.; 3]), ..ThingAsk::plain(of)
     })
 }
 
@@ -749,7 +755,7 @@ impl Ask {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
         Ok(Ask {
-            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, env: o.get("env").map(world).transpose()?, camera: cameras.first().map_or_else(|| view(o.get("camera").unwrap_or(&Value::Null)), |c| Ok(c.1.clone()))?, cameras, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
+            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: cameras.first().map_or_else(|| view(o.get("camera").unwrap_or(&Value::Null)), |c| Ok(c.1.clone()))?, cameras, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,

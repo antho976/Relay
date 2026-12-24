@@ -20,6 +20,7 @@ WATER   c.swim("tread" | "crawl" | "breast" | "under", speed=)     loops; the su
 AIR   c.fly("hover")  c.fly("forward", speed=, bank=20, arms="back" | "ahead")  c.fly("glide")  "fall" (flailing; power=)  "skydive"  "parachute"     loops
   c.fly("flap")     for a body with bones wing_01_l, wing_02_l .. and _r: they beat, the tip after the root, the body rising on each
   c.fly("take_off", high=1.2) and c.fly("land", high=1.2)     once, from standing into "hover" and out of it. After take_off, land needs no `high`
+  On four legs with wings (beast("dragon")): hover flap glide(bank=20) loops, take_off and land once; its feet are drawn up in them.
 ALSO   on hands and knees c.go("crawl"); quiet c.walk(1, style="sneak"); arms full stance="carry"; c.gesture("push" | "pull")
 EVENTS   footstep and grab (with the bone), jump, splash, flap.  art_rig's `did`: when a hand has hold, how high, how fast
 JUDGE   `touch` says a foot or a knee in a step, a hand or a foot beside what it holds. A body that hangs, swims or flies is asked for no balance.

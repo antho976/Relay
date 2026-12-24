@@ -104,7 +104,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         let _ = std::fs::set_permissions(&opts.socket, std::fs::Permissions::from_mode(0o600));
     }
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
-    disk.iter().for_each(|d| crate::cloth::keep_in(d.clone()));
+    disk.iter().for_each(|d| { crate::cloth::keep_in(d.clone()); crate::fx::maps::keep_in(d.clone()) });
     crate::tex::shelf::keep_in(disk.clone(), crate::tex::shelf::WORTH_MS);
     // The disk folder kept under its cap: now, and every ten minutes while serving.
     if let Some(d) = disk.clone() {

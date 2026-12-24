@@ -43,6 +43,9 @@ pub struct Rules {
     pub close: Option<bool>,
 }
 
+/// The most triangles of a cliff, a land or a great tree.
+const OUTDOORS: usize = 1_500_000;
+
 impl Default for Rules {
     fn default() -> Rules {
         Rules {
@@ -358,7 +361,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
 }
 
 /// What to do about too many triangles: which parts have most of them, and what makes each of those fewer.
-fn heavy(m: &relay_mesh::Mesh, recipe: Option<&AssetRecipe>, rules: &Rules) -> String {
+fn heavy(m: &relay_mesh::Mesh, recipe: Option<&AssetRecipe>, budget: usize) -> String {
     let mut sum: std::collections::BTreeMap<u32, usize> = Default::default();
     for p in m.u32s("part").into_iter().flatten() { *sum.entry(*p).or_default() += 1 }
     let mut most: Vec<(u32, usize)> = sum.into_iter().collect();
@@ -372,7 +375,7 @@ fn heavy(m: &relay_mesh::Mesh, recipe: Option<&AssetRecipe>, rules: &Rules) -> S
             Shape::Lathe { seg, .. } => format!("seg={}, not {seg}", (seg / 2).max(8)),
             Shape::Tube { .. } => "smaller n=, or fewer points".into(),
             Shape::Box { .. } | Shape::Sheet { .. } => "bev=0".into(),
-            _ => format!(".fewer(tris={})", (n * rules.budget / m.faces().max(1)).max(100)),
+            _ => format!(".fewer(tris={})", (n * budget / m.faces().max(1)).max(100)),
         };
         Some(format!("{} at line {}, {n} ({how})", part.shape.name(), part.span.line))
     }).collect();
@@ -390,8 +393,11 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         let p = m.u32s("part")?[face] as usize;
         recipe?.parts.get(p).map(|p| p.span.clone())
     };
-    if r.triangles > rules.budget {
-        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, rules.budget, rules.name), heavy(m, recipe, rules), None);
+    // What lies out of doors is as large as it is, and Nanite draws it.
+    let scenic = recipe.is_some_and(|r| r.scenic);
+    let budget = if scenic { rules.budget.max(OUTDOORS) } else { rules.budget };
+    if r.triangles > budget {
+        push("budget", Severity::Error, format!("{} triangles, over the {} budget of class {}", r.triangles, budget, rules.name), heavy(m, recipe, budget), None);
     }
     if f.mats.len() > rules.max_materials {
         push("materials", Severity::Error, format!("{} material slots, most is {}", f.mats.len(), rules.max_materials), "merge materials that look alike".into(), None);
@@ -460,7 +466,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     // Size and pivot.
     let size: [f32; 3] = std::array::from_fn(|k| r.bbox_max[k] - r.bbox_min[k]);
     // Land is as large as it is, and a tree as tall.
-    let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.);
+    let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.) || scenic;
     for k in (0..3).filter(|_| !grown) {
         if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
             push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), "check the units: recipes are in metres".into(), None);
@@ -510,7 +516,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         push(l.check, Severity::Warning, l.message.clone(), l.fix.into(), l.face.and_then(part_span));
     }
     let sculpted = crate::sculpt::net::marked(m);
-    let close = rules.close.unwrap_or(sculpted || f.maps.is_some());
+    let close = rules.close.unwrap_or(!scenic && (sculpted || f.maps.is_some()));
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape) || turned(&p.shape)).collect();

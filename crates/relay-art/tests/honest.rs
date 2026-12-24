@@ -45,6 +45,19 @@ fn message(v: &Value) -> String { format!("{} {}", v["error"]["message"].as_str(
 
 // ---- options
 
+/// What is right is not refused: each recipe of ours is taken by its text.
+#[test]
+fn no_recipe_of_ours_is_refused() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes");
+    let mut n = 0;
+    for f in std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "star")) {
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        if let Err(e) = relay_art::eval(&name, &std::fs::read_to_string(&f).unwrap()) { panic!("{e}") }
+        n += 1;
+    }
+    assert!(n > 5);
+}
+
 #[test]
 fn an_option_that_does_nothing_is_an_error_where_it_stands() {
     let e = told("sq = [(0, 0), (1, 0), (1, 1), (0, 1)]\na = Asset('SM_A')\na.add(solid.sweep(sq, [(0, 0, 0), (0, 0, 1)],\n    size=.01), 'Oak')\n");

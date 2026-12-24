@@ -44,6 +44,9 @@ pub enum Kind {
     Knots,
     /// 1 where a part is cut across its longest way.
     End,
+    /// Veins of a stone that was folded while soft: sheets that wander, thicken, thin out and run
+    /// into each other. 1 in the middle of one, 0 half way to the next.
+    Veins,
 }
 
 /// A pattern. What each number does is the kind's own; `size` is always its largest feature's.
@@ -64,6 +67,9 @@ pub struct Pattern {
     pub share: f64,
     pub wide: f64,
     pub shift: f64,
+    /// Drawn by a fine tile ([`super::grain`]), so here only its middle.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fine: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -119,6 +125,8 @@ pub enum Field {
     Face { of: Box<crate::rig::human::head::Face>, is: super::skin::FaceIs },
     /// What a figure's skin has at a place (`hide::Marks`), once it is made; nothing before.
     Hide { of: Option<std::sync::Arc<crate::hide::marks::Marks>>, is: crate::hide::marks::Is },
+    /// Something of a beast that was made by `beast()`.
+    Pelt { of: super::hide::Beast, is: super::hide::HideIs },
     /// Metres in from the edge of the underwear of a body made by `human()`, less than 0 off it.
     Under { of: Box<super::skin::Under> },
     /// 1 at any of these points, falling to 0 at `r` metres.
@@ -171,7 +179,7 @@ impl std::ops::Mul<f64> for Field {
 
 impl Pattern {
     pub fn new(kind: Kind, size: f64) -> Pattern {
-        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0. }
+        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0., fine: false }
     }
 }
 
@@ -201,8 +209,23 @@ impl Field {
         Field::Op { how: How::Max, of: vec![self, o] }
     }
 
+    /// No more than that.
+    pub fn most(self, x: f64) -> Field {
+        Field::Op { how: How::Min, of: vec![self, Field::Num(x)] }
+    }
+
     pub fn turned(self) -> Field {
         Field::Num(1.) - self
+    }
+
+    /// Every pattern in it, to be changed.
+    pub fn patterns(&mut self, f: &mut dyn FnMut(&mut Pattern)) {
+        match self {
+            Field::Noise(p) => f(p),
+            Field::Op { of, .. } => of.iter_mut().for_each(|x| x.patterns(f)),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.patterns(f),
+            _ => {}
+        }
     }
 
     /// Every field in it, itself too.
@@ -302,10 +325,14 @@ pub struct Scene {
     pub stamps: Vec<(Field, V3, [V3; 3])>,
     /// Ornament drawn for this model.
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
+    /// A beast's locks and scales, by which of the two it is.
+    pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
     /// The shape's marks: each point's number, by name.
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
     pub relief: Vec<(f64, Vec<f32>)>,
+    /// How a mason would lay each part, when a coat has bricks.
+    pub courses: Vec<super::courses::Courses>,
     /// A tile's side in metres, when the picture is to repeat.
     pub tile: Option<f32>,
 }
@@ -336,6 +363,8 @@ pub struct Batch {
     lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
     /// And what the skin has at each: all its coats ask.
     hide: std::cell::RefCell<Vec<Hidden>>,
+    /// Where on a beast they are, and the locks and scales there.
+    pub(super) hides: std::cell::RefCell<Vec<(u8, Vec<[f32; 4]>)>>,
 }
 
 impl Batch {
@@ -351,6 +380,7 @@ impl Batch {
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
         self.hide.get_mut().clear();
+        self.hides.get_mut().clear();
     }
 }
 
@@ -402,6 +432,10 @@ impl Pattern {
 
     #[inline(always)]
     fn work(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
+        if self.fine {
+            let over = self.octaves.max(1) as f32;
+            return out.fill(match self.kind { Kind::Weave => 0.6, Kind::Warp => over / (over + 1.), Kind::Knit | Kind::Cells => 0.55, Kind::Cracks => 0.25, _ => 0.5 });
+        }
         let size = self.size as f32;
         let seed = self.seed;
         // A pattern finer than the picture can show is its own middle: anything else would shimmer.
@@ -499,11 +533,23 @@ impl Pattern {
                 }
             }
             Kind::Knit => { let k = shown(size); (0..n).for_each(|i| out[i] = 0.55 + (noise::knit([b.flat[i][0] * by[0], b.flat[i][1] * by[1]]) - 0.55) * k) }
+            Kind::Veins => {
+                // On a tile all of it repeats with the cells, so there the slower noises go as fast as they.
+                let (slow, slower) = if tile.is_some() { (1., 1.) } else { (0.6, 0.38) };
+                // Where it is among the sheets, how far off them it was pushed, and how thick they are there.
+                let mut push = vec![0f32; n];
+                noise::rich(|i| place(i).map(|x| x * slower), noise::Rich { warp: 0.25, px: rich.px * slower, ..rich }, wrap, &mut push);
+                let mut thick = vec![0f32; n];
+                noise::rich(|i| place(i).map(|x| x * slow), noise::Rich { octaves: 3, gain: 0.5, warp: 0., seed: seed ^ 0x51, px: rich.px * slow }, wrap, &mut thick);
+                let wild = (self.warp as f32).max(0.15);
+                (0..n).for_each(|i| out[i] = noise::veins(place(i), push[i] * wild, thick[i], seed, tile.is_some()));
+            }
             Kind::Bricks | Kind::Brick => {
                 // `size` is a row's height; `stretch` x how many of those a brick is long.
                 let ((down, rows), (along, _)) = (fit(size, 1.), fit(size, st[0]));
                 let cols = if tile.is_some() { fit(size, st[0]).1 } else { 0 };
-                for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
+                for (i, o) in out.iter_mut().enumerate() {
+                    let flat = match s.courses.get(b.part[i] as usize).filter(|_| tile.is_none()) { Some(c) => c.at(b.p[i], b.n[i], 1. / along, 1. / down), None => b.flat[i] };
                     let (d, id) = noise::bricks([flat[0] * down, flat[1] * down], down / along, self.shift as f32, seed, [cols, rows, 0]);
                     *o = if self.kind == Kind::Bricks { d / down } else { noise::unit(id) };
                 }
@@ -567,6 +613,11 @@ impl Field {
                     out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = (0..3).map(|j| get(v[j]) * w[j]).sum());
                     return;
                 }
+                if !m.charts.is_empty() || *is == Is::Drawn {
+                    let far = |v: &[u32; 3], w: &[f32; 3]| m.charts.iter().map(|c| (c, c.within(v, w))).max_by(|a, b| a.1.total_cmp(&b.1));
+                    out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = match (far(v, w), is) { (Some((_, d)), Is::Drawn) => d, (Some((c, d)), Is::Ink) => c.cover(d, b.px), (None, Is::Drawn) => -1., _ => 0. });
+                    return;
+                }
                 let mut had = b.hide.borrow_mut();
                 let at = std::sync::Arc::as_ptr(m);
                 let i = had.iter().position(|h| h.0 == at).unwrap_or_else(|| {
@@ -577,6 +628,7 @@ impl Field {
                 });
                 out.iter_mut().zip(&had[i].1).for_each(|(o, v)| *o = v[*is as usize]);
             }
+            Field::Pelt { of, is } => is.run(of, b, s, out),
             Field::Under { of } => (0..n).for_each(|i| out[i] = of.at(b.p[i])),
             Field::Near { points, r } => {
                 let by = 1. / (*r * *r) as f32;

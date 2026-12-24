@@ -42,7 +42,7 @@ tokens: {topics}.
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, start, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -121,7 +121,7 @@ A place is a point, a bone's name, or a bone and how far from it along the model
 
 A person ready made, skeleton and skin; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
-  face={}, tris=24000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  face={}, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
   face: sliders -1 to 1: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
@@ -135,6 +135,14 @@ f.skin(age=62)     what a skin has on it, painted by texture(): human() has pore
   boils sores bumps blotches pale bruises wrinkles veins sag stretchmarks cords pores. One at a place: scar cut stitches (long=.07,
   turn=degrees from across), drawn (skin pulled tight round a hole size= wide). size, reach, long in metres. at: a word (hands knees brow
   cheeks neck back belly ... all) or "bone:share@degrees" with reach=. Any body does: on a file's, on=["its skin material"].
+f.stain("blood", at=["face", "chest"], much=.6)     what lies on it, skin and clothes, one call over another: blood spatter runs smear soaked
+  wet sweat mud grime dust; dead: the skin itself grey, marbled and waxy. Places as skin()'s, reach= round one on a bone. dry=.35 from 0 fresh
+  to 1, turn: the way it flew or was wiped, degrees from up; size 1; color= is any other liquid; on=["Shirt"] these materials alone.
+f.ink("skull", at="spine_05:.4@25", size=.13)     a drawing laid on the skin at a place, going with it. sun moon star eye skull serpent blades
+  spiral wings flames tree cross; round the limb, size= its height: rings band zigzag wave thorns knot; an SVG path ("M0 0L..." filled), or
+  text="...", font="serif" sans runes; round=True takes any of them round. kind="tattoo", or "brand" (raised scar), "paint". Face paint, by
+  its features, no at=: half eyes stripes tears hand brow bone. turn= degrees as a clock's hand, color, much, worn=.25 (0 fresh 1 old),
+  glow=, both=True, on="Shirt" on that instead. Fine lines want size=4096
 Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": legs alone, spine_01 to 03 kept to hold what cap() and egg()
   put on them. On any skin, sewn into it or rising from it, painted by themselves (or name the material in texture(): Flesh Fang Eyeball Horn):
   f.maw("spine_03:.35@0", teeth=26)   a mouth cut there with lip, gums, throat; as wide high deep as fits, or metres; a slit by high=,
@@ -143,6 +151,13 @@ Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": l
   f.horn("head:.6@40", "horn", long, thick, bend=75, turn=0, lean, both=True)     horn spike claw tusk thorn; bend 300 is a ring; turn: where
     it curves to, 0 up 180 down; to="spine_05:.5@180", many=9 a row; at="hands" or "feet" one on every finger or toe
 f.hair("short", long=1, thick=1, beard=0, seed=1)     crop short swept curly bob long bun ponytail mohawk bald
+f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, tris=36000, seed=1)
+  an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) horse deer boar bear dragon. height: at the withers, in metres.
+  bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
+  Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait and act for four legs
+  works on it; wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Fur (long coat) Hair
+  (mane, tail); tex.body(f) paints them all. f.groom("fur") after it grows the whole coat as strands in place of those locks, mane and tail with it,
+  coloured as its paint (length=, thick=, tris= of its strips in a game); f.groom("mane") a horse's mane and tail alone. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
 f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
 f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
   count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
@@ -363,11 +378,12 @@ art_rig(path, figure, clip, bones, times) says where bones are; contacts=[{"a": 
 /// Pictures on a model, by code.
 const TEXTURES: &str = r##"Textures by code. No UVs to lay, no picture to draw: say what each material is.
 
-a.texture(mats, size=2048, light=False, over=[], high=[], ...)   # before .done(); f.texture(...) on a Figure
+a.texture(mats, size=2048, light=False, over=[], high=[], grain=1, ...)   # before .done(); f.texture(...) on a Figure
   mats: {"Name used in mat=": material}. A material is a ready one, a tex.layer, or a list of them.
   Every painted material becomes one, M_<Asset>, with one set of pictures. Those not named stay as they were.
-  size 256 to 4096; a sculpted prop's is found by itself, and what is sculpted is baked. light=True: bevels are baked, not in the
-  mesh (a figure: the skin before it was thinned). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
+  size 256 to 4096; left out, a sculpted prop's is chosen by how much of it there is. What is sculpted is baked by itself. light=True:
+  bevels are baked, not in the mesh (a figure: the skin before it was thinned; human() from size=2048 bakes its muscles by itself,
+  light=False does not). high=[solid | (solid, "Mat")]: detail baked on and not kept. cage: metres rays start out.
   over: layers over all of it. dense={"Mat": 2}: more pixels there. uv="keep": the file's own UVs.
   out="glb" (inside) | "png" (T_<Asset>_BC/_N/_ORM.png beside it) | "both" | "png16" (beside, normals in 16 bits)
   | "dds" (beside: BC7 and BC5 with smaller copies, for Godot); green="unreal" (down) | "godot" (up)
@@ -381,9 +397,11 @@ tex.like(name, color="#8a6b4f", kind, wear=.4, dirt=.4, age=.4, moss, damp=0, ro
   steel iron brass bronze copper gold rust paint(under="steel") wood leather cloth silk satin clay ceramic porcelain lacquer wax bone plastic rubber
   limestone sandstone granite marble slate concrete plaster brick earth skin hair   (stone is limestone)
   bark leaf grass moss snow crystal rope land: for what art_spec("generators") grows
-  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick is a wall's: use it in a tex.tile.
+  Kinds: wood oak|pine|walnut|ash|mahogany|weathered; weave plain|twill|denim|knit. brick lies in level rows round
+  corners, towers and domes, 7.5 cm a row (scale=.5 on something small).
   Each has tone, shine and height from the block down to the grain, and finds by itself what is rubbed (wear), hidden (dirt),
-  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone, rust on
+  old (age: stains, streaks, patina, cracks) and what the shape was marked with (tex.mark). moss 0 to 1 on stone; damp 0 to 1 on
+  anything: darker where it soaks in, level shining water in the hollows, runs and drops (glass and paint only get the water); rust on
   iron and as patina on copper, heat colours steel. .add(layer, ...) puts coats over it: small broken masks, a wide soft one
   buries the grain. seed= for each of several alike.
 tex.age(age=.5, wear=.4, dirt=.5, moss=0, damp=0, color): those years alone, as layers over a material of your own.
@@ -391,18 +409,32 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
   freckles=0, scalp, rough=.5, seed=1, under="#6b7078", top=True) | {"Boot": tex.like("leather")}): pores, lips, cheeks, brows, knuckles, nails, eyes and
   teeth where that body has them, more pixels on the head and eyes. It wears plain shorts and a top of colour `under`, no top
   under a shirt or dress put on before; top=False: a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
-Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha)   alpha: 0 cuts a hole
+A beast(): f.texture(tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1), size=2048).
+  coat: wolf grey black white tan; horse bay chestnut black grey palomino dun white; bear brown black grizzled white; dog fawn black brindle brown
+  white; cat lion tiger leopard panther snow; boar brown black red; deer red grey spotted white; dragon red green black
+  blue gold white; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks
+  mask ridge. Hair lies the way it grows, scales are small round the joints; light shows through a wing (material("Membrane", ..) says otherwise).
+Close up: each ready material lays a fine tile of its own over its pictures (scratches, pores, threads in true size, along the
+  grain, each coat its own), here and in Unreal, gone from some 5 m off. So a thing seen at arm's length needs no more than some
+  1000 to 2000 pixels a metre. grain= on a.texture: 0 or False none, up to 3 stronger. A coat of yours leaves the one under it, or names its own:
+  tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"). They are
+  oak finewood pine weathered endgrain bark brushed polished forged cast tarnish rust verdigris leather suede
+  linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
+  granite marble slate concrete plaster brick earth clay snow paint plastic rubber wax glaze dirt
+Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole
   glow is a colour too; in patches, hot coals: tex.layer(glow="#ff6a1a", mask=n("cells", .03, seed=2).step(.5, .8)), or a tex.ramp
   color "#hex" or tex.ramp(field, [colours]); the rest numbers or fields; height is metres (grain .00003, plank gap -.002);
-  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was.
+  mask 0 to 1; fill=1 buries the height under it. What is not named stays as it was. level=.014: what is under it lies as even as
+  what is 14 mm round it, hollows filled: water, wax, thick varnish (with grain="none" and rough=.05).
 Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.invert() is 1 - field):
   tex.noise(kind, size, rough, warp=0, stretch=1, octaves, seed=1, share=.5)  0 to 1, size in metres of its largest feature
-    smooth fbm ridge cells cracks spots grit crystals | fibres wood rings knots (run along each part's grain) end (its sawn
+    smooth fbm ridge cells cracks spots grit crystals veins | fibres wood rings knots (run along each part's grain) end (its sawn
     ends) | scratches weave warp knit |
-    bricks (metres in from the joint; stretch = length, shift = row offset, -1 random) brick (a number for each)
-    rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8) fbm and ridge go down to the pixels, half of
-    it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
-    grit: .step(.58, .85) its light grains, .step(.42, .18) the dark.
+    bricks (metres in from the joint; level rows round the part; stretch = length, shift = row offset, -1 random) brick (a number for each); veins are 1 in
+    their middle: .step(.9, .98) is a thin line, warp= folds them
+    rough=.5 cloud, .65 to .8 stone, rust, dirt: with it (or warp= .2 to .8) fbm and ridge go down to the
+    pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
+    grit: .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
@@ -467,7 +499,7 @@ floor     "shadow" (only what falls on it) | colour or mat (paper curving up beh
 background "clear" (default, real alpha, glass too) | colour | "env"
 tone      neutral (colours as given) | agx (film) | aces | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
-effects   orb beam lightning stream ring trail aura shield, lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
+effects   orb beam lightning stream ring trail aura shield flame (candle lantern torch campfire brazier), lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed".
@@ -617,6 +649,8 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "review" => crate::review::topic::REVIEW,
         "materials" | "material" | "look" | "looks" => crate::tex::stuff::SPEC,
         "covers" | "cover" => crate::tex::cover::SPEC,
+        "water" | "falls" | "streams" => crate::tex::water::SPEC,
+        "buildings" | "building" | "ruins" | "gothic" => crate::world::gothic::SPEC,
         "places" | "place" | "scene" | "scenery" => crate::place::SPEC,
         "sky" | "skies" | "air" | "clouds" => crate::render::sky::SPEC,
         "atmosphere" | "smoke" | "fire" => crate::render::mood::SPEC,

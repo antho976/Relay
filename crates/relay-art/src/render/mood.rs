@@ -555,11 +555,54 @@ impl Behind {
 
 // ------------------------------------------------------------------ motes
 
+/// A mote as it is asked about: where it is and how far off, from where and which way it is looked for, which one of them
+/// it is, the way on to the eye, and whether light falls on it.
+#[derive(Debug, Clone, Copy)]
+pub struct Hangs {
+    pub at: V3,
+    pub far: f32,
+    pub from: V3,
+    pub way: V3,
+    pub to: V3,
+    pub which: u32,
+    pub seed: u32,
+    pub lit: bool,
+}
+
+/// One that the eye sees: how much the air lets through of its light, and what light falls on it.
+#[derive(Debug, Clone, Copy)]
+pub struct Mote {
+    pub lets: f32,
+    pub light: V3,
+}
+
+impl Scene {
+    pub fn mote(&self, m: &Hangs) -> Option<Mote> {
+        let mut s = super::sample::Sampler::new(m.which, 77, m.seed, 0);
+        if self.front_of_all(m.from, m.way, &mut s).is_some_and(|t| t < m.far) {
+            return None;
+        }
+        let lets = self.air.as_ref().map_or(1., |a| a.lets(m.from, m.way, m.far));
+        Some(Mote { lets, light: if m.lit { self.floating(m.at, Some((m.to, 0.72)), hash(m.which ^ m.seed), 6) } else { [0.; 3] } })
+    }
+}
+
 impl MotesAsk {
+    /// What [`MotesAsk::over`] will ask, one after another.
+    pub fn asks(&self, size: [usize; 2], eye: &Eye, part: [f32; 4], r: f32, t: f32) -> Vec<Hangs> {
+        let all = std::sync::Mutex::new(Vec::new());
+        let mut none = Film::default();
+        none.size = size;
+        self.over(&mut none, &|m| { all.lock().unwrap_or_else(|e| e.into_inner()).push(*m); None }, eye, part, r, t);
+        let mut all = all.into_inner().unwrap_or_else(|e| e.into_inner());
+        all.sort_unstable_by_key(|m| m.which);
+        all
+    }
+
     /// Drawn over the finished light: each where it is in the air, hidden by what is before it, soft
     /// where the lens would have it so. `t` is seconds into the clip.
-    /// `eye` sees all of the picture, `part` of which is drawn.
-    pub fn over(&self, f: &mut Film, scene: &Scene, eye: &Eye, part: [f32; 4], r: f32, t: f32) {
+    /// `eye` sees all of the picture, `part` of which is drawn; `sees` tells of each what light it hangs in.
+    pub fn over(&self, f: &mut Film, sees: &(dyn Fn(&Hangs) -> Option<Mote> + Sync), eye: &Eye, part: [f32; 4], r: f32, t: f32) {
         let [w, h] = f.size;
         let whole = [w as f32 / (part[2] - part[0]), h as f32 / (part[3] - part[1])];
         let corner = [part[0] * whole[0], part[1] * whole[1]];
@@ -597,11 +640,7 @@ impl MotesAsk {
             }
             let to = sub(p, eye.at);
             let (o, d, far) = if eye.flat { (add(p, mul(eye.back, z)), mul(eye.back, -1.), z) } else { (eye.at, unit(to), len(to)) };
-            let mut s = super::sample::Sampler::new(i, 77, self.seed, 0);
-            if scene.front_of_all(o, d, &mut s).is_some_and(|m| m < far) {
-                return None;
-            }
-            let lets = scene.air.as_ref().map_or(1., |a| a.lets(o, d, far));
+            let Mote { lets, light: l } = sees(&Hangs { at: p, far, from: o, way: d, to: unit(sub(eye.at, p)), which: i, seed: self.seed, lit: !gives })?;
             let grow = u(5) * u(5);
             let size = self.size * r * match kind { "embers" => 0.0016 + 0.0050 * grow, "sparks" => 0.0014 + 0.0022 * grow, "dust" => 0.0010 + 0.0020 * grow, "ash" => 0.0022 + 0.0060 * grow, _ => 0.0030 + 0.0050 * grow };
             let near = depth / z.max(1e-6);
@@ -616,7 +655,6 @@ impl MotesAsk {
                 mul(c, hot * self.glow * if kind == "sparks" { 14. } else { 7. })
             } else {
                 // Lit as it hangs: brightest against the light.
-                let l = scene.floating(p, Some((unit(sub(eye.at, p)), 0.72)), hash(i ^ self.seed), 6);
                 let c = self.color.unwrap_or(match kind { "ash" => [0.42, 0.40, 0.38], _ => [1., 0.98, 0.95] });
                 std::array::from_fn(|k| (l[k] * 9. + if kind == "snow" { 0.16 } else { 0.02 }) * c[k] * self.glow)
             };

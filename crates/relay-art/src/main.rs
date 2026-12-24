@@ -11,6 +11,7 @@
 //!   relay-art render <recipe|file> [more ..]    finished pictures (relay-art spec render)
 //!   relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> [more ..]
 //!   relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)
+//!   relay-art grain <dir> [--pictures]          the fine tiles of the ready materials for an engine: one array of textures
 //!   relay-art effect <kind> [more ..]           smoke, fire, a blast: a sheet of frames for a game (relay-art spec atmosphere)
 //!   relay-art spec [topic]                      relay-art stats | stop
 //!   relay-art serve [--idle-secs N]             relay-art mcp
@@ -54,7 +55,7 @@ fn main() -> ExitCode {
             None => false,
         }
     };
-    let (local, pretty, picture, force) = (flag("--local"), flag("--pretty"), flag("--picture"), flag("--force"));
+    let (local, pretty, picture, force, pictures) = (flag("--local"), flag("--pretty"), flag("--picture"), flag("--force"), flag("--pictures"));
     let engine = if flag("--godot") { "godot" } else { "unreal" };
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
@@ -149,6 +150,7 @@ fn main() -> ExitCode {
             }
             r
         }
+        "grain" if rest.len() == 1 => json!({"op": "grain", "dir": rest[0], "pictures": pictures}),
         "diff" if rest.len() == 2 => json!({"op": "diff", "a": rest[0], "b": rest[1], "picture": picture}),
         "export" if rest.len() >= 2 => json!({"op": "export", "recipe": rest[0], "dir": rest[1], "assets": rest[2..], "accept": accept, "force": force, "engine": engine}),
         _ => return usage(),
@@ -164,7 +166,7 @@ fn main() -> ExitCode {
             json!({"ok": true})
         } else {
             // What fell and was painted once need not be again for a call that has no daemon.
-            relay_art::cache::Cache::default_disk().into_iter().for_each(relay_art::cloth::keep_in);
+            relay_art::cache::Cache::default_disk().into_iter().for_each(|d| { relay_art::fx::maps::keep_in(d.clone()); relay_art::cloth::keep_in(d) });
             relay_art::tex::shelf::keep_in(relay_art::cache::Cache::default_disk(), relay_art::tex::shelf::WORTH_MS);
             let _now = relay_art::now::Local::start(&root, &req);
             Service::new(Default::default()).handle(&req)

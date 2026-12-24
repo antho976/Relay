@@ -79,3 +79,22 @@ fn a_build_writes_nothing_to_disk() {
     assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0, "finished files are kept in memory only");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A figure is kept as it was put together, and known by all that was said of it: its clips and what hangs on it too.
+#[test]
+fn a_figure_that_was_kept_is_not_given_for_another() {
+    let e = Engine::default();
+    let said = |lamp: f64, long: f64, turn: f64, light: &str| format!("l = Asset('SM_Lamp')\nl.box((.1, .1, {lamp}), at=(0, 0, .08), mat='Iron')\nl.done()\nf = Figure('SK_Man')\nf.human(tris=4000)\nf.done()\nf.chain('hand_l', holds=l, long={long}, name='lamp')\nc = f.clip('Turn', 1)\nc.keys('upperarm_r', [(0, (0, 0, 0)), (1, (0, {turn}, 0))])\nrender('A', of='SK_Man', light='{light}')\n");
+    let made = |e: &Engine, text: &str| { let r = e.recipe("t.star", text).unwrap_or_else(|e| panic!("{e}")); e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).remove(0) };
+    let bytes = |m: &relay_art::engine::Made| relay_art::rig::glb::write(&m.figure);
+    let first = said(0.16, 0.3, 40., "soft");
+    let a = made(&e, &first);
+    let again = made(&e, &said(0.16, 0.3, 40., "icon"));
+    assert!(again.cached && std::sync::Arc::ptr_eq(&a.figure, &again.figure), "a lamp changed puts it together again");
+    for text in [said(0.16, 0.3, 50., "soft"), said(0.16, 0.4, 40., "soft"), said(0.2, 0.3, 40., "soft")] {
+        let (kept, anew) = (made(&e, &text), made(&Engine::default(), &text));
+        assert!(kept.key == anew.key && bytes(&kept) == bytes(&anew), "{text}");
+        assert!(kept.key != a.key && bytes(&kept) != bytes(&a), "{text}");
+    }
+    assert!(bytes(&made(&e, &first)) == bytes(&a));
+}

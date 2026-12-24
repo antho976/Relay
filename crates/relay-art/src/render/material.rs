@@ -115,6 +115,10 @@ impl Laid {
     }
 
     /// Its picture, and the two rows it is laid by.
+    pub(super) fn picture(&self) -> &Arc<Picture> {
+        &self.of
+    }
+
     #[cfg(feature = "gpu")]
     pub(super) fn parts(&self) -> (&Arc<Picture>, &[[f32; 3]; 2]) {
         (&self.of, &self.by)
@@ -152,6 +156,8 @@ pub struct Material {
     /// Roughness in green, metal in blue.
     pub orm_map: Option<Laid>,
     pub normal_map: Option<(Laid, f32)>,
+    /// The fine tiles over its pictures ([`crate::tex::grain`]), and how many times these go over one of its UVs.
+    pub grain: Option<(Arc<crate::tex::grain::Laid>, f32)>,
     /// Light it gives, as bright as white paper in full light at 1.
     pub emit: V3,
     pub emit_map: Option<Laid>,
@@ -170,6 +176,8 @@ pub struct Material {
     /// Thin cloth: how much of the light it stops goes on through it. Looked at from the side, more of it is in the way.
     pub over: f32,
     pub sheen: V3,
+    /// Each leaf is of its colour or so much of another, by a number of its own in the vertex colour.
+    pub other: Option<V3>,
     /// What worn edges and dirt show, painted by relay-art in the vertex colour.
     pub wear: Option<V3>,
     pub dirt: Option<V3>,
@@ -180,14 +188,16 @@ pub struct Material {
     pub table: Option<Arc<GlassTable>>,
     /// Laid on by how it faces, in the world's metres.
     pub cover: Option<super::cover::Cover>,
+    /// Water: its ripples, its foam, what it sends back from within.
+    pub water: Option<super::water::Water>,
 }
 
 impl Default for Material {
     fn default() -> Material {
         Material {
-            name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None,
+            name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None, grain: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
-            wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None,
+            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None,
         }
     }
 }
@@ -201,6 +211,11 @@ pub struct Read {
 }
 
 impl Material {
+    /// The pictures laid on it.
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &Arc<Picture>> {
+        [self.color_map.as_ref(), self.orm_map.as_ref(), self.normal_map.as_ref().map(|n| &n.0), self.emit_map.as_ref()].into_iter().flatten().map(Laid::picture)
+    }
+
     /// How much of the surface is there.
     #[inline]
     pub fn there(&self, uv: [f32; 2]) -> f32 {
@@ -222,12 +237,25 @@ impl Material {
         1. - (1. - a).powf(1. / cos().abs().max(0.08))
     }
 
-    /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least.
-    pub fn read(&self, uv: [f32; 2], vertex: [f32; 3], ior: f32, least: f32) -> Read {
+    /// The same where water falls: what the mesh's colour says and how much a look covers count too.
+    #[inline]
+    pub fn there_on(&self, uv: [f32; 2], marks: impl FnOnce() -> V3, foot: f32, cos: impl FnOnce() -> f32) -> f32 {
+        match &self.water {
+            Some(w) if w.falls => w.there(uv, marks(), foot),
+            _ => self.there_from(uv, cos),
+        }
+    }
+
+    /// `ior` is ahead over behind, for glass; `least` the roughness (squared) it is taken to have at least;
+    /// `wide` how many metres of it are seen at once.
+    pub fn read(&self, uv: [f32; 2], vertex: [f32; 3], ior: f32, least: f32, wide: f32) -> Read {
         let mut color = self.color;
         if let Some(m) = &self.color_map {
             let c = m.at(uv, true);
             (0..3).for_each(|k| color[k] *= c[k]);
+        }
+        if let Some(o) = self.other {
+            (0..3).for_each(|k| color[k] *= 1. + (o[k] / self.color[k].max(1e-3) - 1.) * vertex[2]);
         }
         let (mut rough, mut metal) = (self.rough, self.metal);
         if let Some(m) = &self.orm_map {
@@ -248,15 +276,25 @@ impl Material {
                 metal *= 1. - a;
             }
         }
+        let fine = self.grain.as_ref().and_then(|(g, by)| g.at([uv[0] * by, (1. - uv[1]) * by], wide));
+        if let Some(f) = &fine {
+            (0..3).for_each(|k| color[k] *= f.tone);
+            rough = (rough + f.rough).max(0.03);
+        }
         let mut emit = self.emit;
         if let Some(m) = &self.emit_map {
             let c = m.at(uv, true);
             (0..3).for_each(|k| emit[k] *= c[k]);
         }
-        let bump = self.normal_map.as_ref().map(|(m, s)| {
+        let mut bump = self.normal_map.as_ref().map(|(m, s)| {
             let c = m.at(uv, false);
             relay_mesh::math::unit([(c[0] * 2. - 1.) * s, (c[1] * 2. - 1.) * s, (c[2] * 2. - 1.).max(0.05)])
         });
+        if let Some(f) = &fine {
+            // Both slopes one after the other.
+            let b = bump.unwrap_or([0., 0., 1.]);
+            bump = Some(relay_mesh::math::unit([b[0] + f.lean[0], b[1] + f.lean[1], b[2] * (1. - f.lean[0] * f.lean[0] - f.lean[1] * f.lean[1]).max(0.05).sqrt()]));
+        }
         let f0 = ((self.ior - 1.) / (self.ior + 1.)).powi(2);
         let glass = self.glass;
         // Clear glass stays clear however the light got there: what is behind it is not guessed.
@@ -288,7 +326,7 @@ impl Material {
     }
 
     pub fn needs_uv(&self) -> bool {
-        self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
+        self.water.is_some() || self.cover.as_ref().is_some_and(|c| c.follows()) || self.color_map.is_some() || self.orm_map.is_some() || self.normal_map.is_some() || self.emit_map.is_some()
     }
 
     /// Light coloured `c` after `depth` metres inside.
@@ -349,6 +387,11 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.rough = n(&p["roughnessFactor"], 1.);
         o.orm_map = pic(&p["metallicRoughnessTexture"]);
         o.normal_map = pic(&m["normalTexture"]).map(|l| (l, n(&m["normalTexture"]["scale"], 1.)));
+        let g = &m["extras"]["relay_grain"];
+        if g["library"].as_u64().is_some_and(|l| l <= crate::tex::grain::LIBRARY as u64) {
+            let at = g["texture"].as_u64().and_then(|t| look.textures.get(t as usize)).and_then(|t| look.images.get(t["source"].as_u64()? as usize));
+            o.grain = at.and_then(|i| crate::tex::grain::Laid::new(&i.2, n(&g["metres"], 0.), n(&g["strength"], 1.))).map(|g| (Arc::new(g), 1.));
+        }
         o.emit = three(&m["emissiveFactor"], [0.; 3]).map(|e| e * n(&x["KHR_materials_emissive_strength"]["emissiveStrength"], 1.));
         o.emit_map = pic(&m["emissiveTexture"]);
         o.holes = match m["alphaMode"].as_str() {
@@ -369,6 +412,7 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.over = n(&x["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.).clamp(0., 1.);
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
+        if m["extras"]["relay"]["other"].is_array() { o.other = Some(three(&m["extras"]["relay"]["other"], [1.; 3])) }
         out.push(o);
     }
     out

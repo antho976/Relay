@@ -26,15 +26,25 @@ pub struct Coat {
     pub ragged: f64,
     /// How much it likes hollows and corners, whichever way they face.
     pub low: f64,
+    /// How much of it lies where a land's water runs, and on its paths, whichever way they face.
+    #[serde(skip_serializing_if = "nought")]
+    pub bed: f64,
+    #[serde(skip_serializing_if = "nought")]
+    pub path: f64,
     /// Its colour and roughness on the whole.
     pub mean: [f64; 4],
 }
+
+fn nought(x: &f64) -> bool { *x == 0. }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Cover {
     /// The material it is: a part's `mat`.
     pub name: String,
     pub coats: Vec<Coat>,
+    /// The first is laid along the mesh's own UVs, as bark goes along a limb; the others lie on it from outside.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub along: bool,
     /// Beds of lighter and darker stone: how much, and how thick one is.
     pub bands: f64,
     pub band: f64,
@@ -67,7 +77,7 @@ pub struct Stuffed {
 }
 
 pub fn coat(metres: f64, up: [f64; 2]) -> Coat {
-    Coat { tile: String::new(), metres, up, height: None, share: 1., patch: 6., ragged: 0.5, low: 0., mean: [0.; 4] }
+    Coat { tile: String::new(), metres, up, height: None, share: 1., patch: 6., ragged: 0.5, low: 0., bed: 0., path: 0., mean: [0.; 4] }
 }
 
 /// A ready one: its stuffs, by the names `tex.like()` has, and its numbers.
@@ -87,13 +97,15 @@ pub struct Over {
     pub share: f64,
     pub patch: f64,
     pub low: f64,
+    pub bed: f64,
+    pub path: f64,
 }
 
-const TURF: Over = Over { of: "turf", color: None, metres: 2.2, up: [0.62, 0.86], share: 1., patch: 7., low: 0. };
-const MOSS: Over = Over { of: "moss", color: Some("#4d5a22"), metres: 1.3, up: [0.10, 0.62], share: 0.6, patch: 5., low: 0.6 };
-const SCREE: Over = Over { of: "scree", color: None, metres: 2.6, up: [0.92, 0.78], share: 1., patch: 9., low: 0. };
+const TURF: Over = Over { of: "turf", color: None, metres: 2.2, up: [0.62, 0.86], share: 1., patch: 7., low: 0., bed: 0., path: 0. };
+const MOSS: Over = Over { of: "moss", color: Some("#4d5a22"), metres: 1.3, up: [0.10, 0.62], share: 0.6, patch: 5., low: 0.6, bed: 0., path: 0. };
+const SCREE: Over = Over { of: "scree", color: None, metres: 2.6, up: [0.92, 0.78], share: 1., patch: 9., low: 0., bed: 0., path: 0. };
 
-pub const KINDS: [&str; 10] = ["cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "valley", "alpine"];
+pub const KINDS: [&str; 18] = ["cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"];
 
 pub fn ready(kind: &str) -> Option<Ready> {
     const DARK: &str = "#4a453d";
@@ -101,15 +113,28 @@ pub fn ready(kind: &str) -> Option<Ready> {
         "cliff" => Ready { base: ("crag", None, 3.2), over: &[Over { up: [0.80, 0.95], share: 0.75, ..SCREE }], by: [0.30, 5., 0.45, 0.6, 0.5, 0.6], stain: DARK },
         "mossy cliff" => Ready { base: ("crag", Some("#7a7468"), 3.2), over: &[MOSS, Over { up: [0.50, 0.76], ..TURF }], by: [0.25, 6., 0.55, 0.6, 0.45, 0.65], stain: DARK },
         "karst" => Ready { base: ("crag", Some("#99958a"), 3.4), over: &[Over { share: 0.42, up: [0.0, 0.5], ..MOSS }, Over { up: [0.42, 0.70], ..TURF }], by: [0.18, 9., 0.85, 0.65, 0.4, 0.6], stain: "#4b4a45" },
-        "red cliff" => Ready { base: ("crag", Some("#a4694a"), 3.2), over: &[Over { of: "sand", color: Some("#b98760"), metres: 2.4, up: [0.72, 0.92], share: 1., patch: 8., low: 0.2 }], by: [0.75, 3.5, 0.35, 0.5, 0.45, 0.5], stain: "#4a2e22" },
-        "snowy cliff" => Ready { base: ("crag", Some("#5f6165"), 3.2), over: &[Over { of: "snowfield", color: None, metres: 3., up: [0.42, 0.66], share: 1., patch: 6., low: 0.25 }], by: [0.25, 6., 0.3, 0.6, 0.45, 0.6], stain: "#33363a" },
+        "red cliff" => Ready { base: ("crag", Some("#a4694a"), 3.2), over: &[Over { of: "sand", color: Some("#b98760"), metres: 2.4, up: [0.72, 0.92], share: 1., patch: 8., low: 0.2, bed: 0., path: 0. }], by: [0.75, 3.5, 0.35, 0.5, 0.45, 0.5], stain: "#4a2e22" },
+        "snowy cliff" => Ready { base: ("crag", Some("#5f6165"), 3.2), over: &[Over { of: "snowfield", color: None, metres: 3., up: [0.42, 0.66], share: 1., patch: 6., low: 0.25, bed: 0., path: 0. }], by: [0.25, 6., 0.3, 0.6, 0.45, 0.6], stain: "#33363a" },
         "dark cliff" => Ready { base: ("crag", Some("#4f4d4b"), 3.2), over: &[Over { share: 0.5, ..MOSS }], by: [0.2, 6., 0.5, 0.6, 0.45, 0.6], stain: "#2c2a28" },
         "ruin" => Ready { base: ("limestone", Some("#978d7c"), 2.0), over: &[Over { up: [0.55, 0.9], share: 0.55, patch: 2.5, ..MOSS }], by: [0., 5., 0.7, 0.5, 0.6, 0.85], stain: DARK },
-        "mossy ruin" => Ready { base: ("limestone", Some("#8b8272"), 2.0), over: &[Over { patch: 2.2, share: 0.55, low: 0.9, ..MOSS }, Over { up: [0.72, 0.92], patch: 3., ..TURF }], by: [0., 5., 0.85, 0.55, 0.55, 0.9], stain: DARK },
-        "valley" => Ready { base: ("turf", None, 2.2), over: &[Over { of: "mud", color: Some("#564730"), metres: 2., up: [0.90, 0.80], share: 0.4, patch: 6., low: 0. }, SCREE, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
-        "alpine" => Ready { base: ("turf", Some("#6c6a3c"), 2.2), over: &[Over { up: [0.93, 0.80], share: 1., ..SCREE }, Over { of: "crag", color: Some("#6f6c69"), metres: 3.2, up: [0.80, 0.62], share: 1., patch: 8., low: 0. }], by: [0., 6., 0.2, 0.6, 0.1, 0.4], stain: DARK },
+        "mossy ruin" => Ready { base: ("limestone", Some("#8b8272"), 2.0), over: &[Over { patch: 2.2, share: 0.62, low: 0.5, ..MOSS }, Over { up: [0.72, 0.92], share: 0.45, patch: 4., ..TURF }], by: [0., 5., 0.85, 0.55, 0.55, 0.9], stain: DARK },
+        "carved" => Ready { base: ("limestone", Some("#9c9280"), 1.6), over: &[Over { up: [0.72, 0.95], share: 0.4, patch: 3., low: 0.15, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.6, 0.9], stain: DARK },
+        "dark carved" => Ready { base: ("limestone", Some("#736d64"), 1.6), over: &[Over { up: [0.62, 0.92], share: 0.5, patch: 3., low: 0.3, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.7, 0.95], stain: "#2b2926" },
+        "masonry" => Ready { base: ("masonry", None, 4.), over: &[Over { up: [0.72, 0.95], share: 0.4, patch: 4., low: 0.15, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.45, 0.8], stain: DARK },
+        "dark masonry" => Ready { base: ("masonry", Some("#736d64"), 4.), over: &[Over { up: [0.62, 0.92], share: 0.5, patch: 4., low: 0.3, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.6, 0.85], stain: "#2b2926" },
+        "mossy masonry" => Ready { base: ("masonry", Some("#847b6a"), 4.), over: &[Over { up: [0.35, 0.85], share: 0.62, patch: 3.5, low: 0.4, ..MOSS }, Over { up: [0.80, 0.95], patch: 4., ..TURF }], by: [0., 5., 0.9, 0.55, 0.5, 0.95], stain: DARK },
+        "valley" => Ready { base: ("turf", None, 2.2), over: &[Over { of: "mud", color: Some("#564730"), metres: 2., up: [0.90, 0.80], share: 0.4, patch: 6., low: 0., bed: 0., path: 1. }, Over { bed: 1., ..SCREE }, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
+        "alpine" => Ready { base: ("turf", Some("#6c6a3c"), 2.2), over: &[Over { up: [0.93, 0.80], share: 1., bed: 1., path: 0.9, ..SCREE }, Over { of: "crag", color: Some("#6f6c69"), metres: 3.2, up: [0.80, 0.62], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.6, 0.1, 0.4], stain: DARK },
+        "bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.35, 0.85], share: 0.35, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.35, 0.8], stain: DARK },
+        "mossy bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.05, 0.6], share: 0.7, patch: 1.5, low: 0.7, ..MOSS }], by: [0., 5., 0., 0.4, 0.3, 0.85], stain: DARK },
+        "dark bark" => Ready { base: ("bark", Some("#3f3833"), 1.), over: &[Over { up: [0.3, 0.9], share: 0.3, patch: 2., low: 0.3, ..MOSS }], by: [0., 5., 0., 0.4, 0.4, 0.8], stain: DARK },
         _ => return None,
     })
+}
+
+/// Whether a ready one goes along what it is on.
+pub fn along(kind: &str) -> bool {
+    kind.ends_with("bark")
 }
 
 /// How a stuff looks on the whole: its colour and how rough it is, from a small one of it.
@@ -169,17 +194,18 @@ pub fn known(name: &str) -> bool {
 pub const SPEC: &str = r##"A material laid on by how a surface faces and where it is, in the world's own metres: no UVs, no texture(), as sharp on a cliff
 of 300 m as on a stone, and the same across everything that has it. For cliffs, land, boulders, ruins: all that is large.
 tex.cover("Cliff", "mossy cliff")            # "Cliff" is the mat= of the parts; that line is all
-  ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, ruin, mossy ruin; land: valley, alpine
-tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, seed=1, size=1024)
+  ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, ruin, mossy ruin; built of blocks: masonry, dark masonry, mossy masonry, and what is cut out of one: carved, dark carved; land: valley, alpine
+         bark, mossy bark, dark bark: these go along a trunk and its limbs, their moss on what faces up. along=True: any other so, by the mesh's UVs
+tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, along=, seed=1, size=1024)
   like     a ready one, or a stuff of your own: tex.like("crag", color="#8a7f70"), a list of layers. color= colours its rock
   over     what lies on it by a rule, first the lowest; 3 at most; given, it takes the place of the ready one's:
-           tex.over("turf", up=(.5, .8), height=(from, to), share=1, patch=7, ragged=.5, low=0, metres=2.2)
+           tex.over("turf", up=(.5, .8), height=(from, to), share=1, patch=7, ragged=.5, low=0, bed=0, path=0, metres=2.2)
            up: how a surface faces, 1 up, 0 a wall, -1 a ceiling: none at the first, all at the second. (.8, .6) is what is steep.
-           low 0..1: hollows and corners too. share: of what it may lie on, in patches of `patch` metres
+           bed, path 0..1: also where the land's own streams= and paths= are. low 0..1: hollows and corners too. share: of what it may lie on, in patches of `patch` metres
   bands 0..1 beds of lighter and darker stone, band metres thick   streaks 0..1 what water left on steep sides, in stain=
   uneven 0..1 light and dark over tens of metres    wear pale edges, dirt dark hollows (from the mesh)   wet= height it is wet under
   green=   0..1: how much of the ready one's moss and turf there is
-Stuffs for out of doors, in tex.like() too: crag turf scree sand mud snowfield.
+Stuffs for out of doors, in tex.like() too: crag turf scree sand mud snowfield masonry.
 Renders lay it. A plain .glb holds only its mean colour. Small things in the hand want texture() and pictures of their own.
 "##;
 

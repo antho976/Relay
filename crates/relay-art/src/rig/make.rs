@@ -221,9 +221,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mat = l.mat.as_deref().or(rest.filter(|_| !l.hollow)).map_or(u32::MAX, &mut slot);
         lumps.push(Lump { form, bone: j as u16, mat, melt: l.melt as f32, hollow: l.hollow });
     }
-    let person = match &r.human {
-        Some(h) => Some(super::human::figure::groups(h, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
-        None => None,
+    let person = match (&r.human, &r.beast) {
+        (Some(h), _) => Some(super::human::figure::groups(h, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
+        (_, Some(b)) => Some(super::human::figure::beast(b, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
+        _ => None,
     };
     if let Some(w) = &person {
         for (k, m) in w.meshes.iter().enumerate() {

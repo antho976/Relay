@@ -14,6 +14,10 @@ var<immediate> C: Chunk;
 const LOST = 4u;
 const PATCHES = 5u;
 const DROPPED = 6u;
+/// Pixels that want more after a pass.
+const MORE = 3u;
+/// Runs that lie in spare places (paths.wgsl).
+const SPARE = 7u;
 
 const POOL_PATCH = 0.06;
 const TRIES = 192u;

@@ -127,11 +127,17 @@ impl<'a> Whole<'a> {
         // ---- which faces meet
         let mut sides: Vec<([u32; 2], u32)> = tris.iter().enumerate().flat_map(|(n, t)| (0..3).map(move |i| (side(t, i), n as u32))).collect();
         sides.par_sort_unstable();
-        let level = sides.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| [w[0].1, w[1].1]).filter(|[a, b]| dot(unit(normal(&tris[*a as usize], at)), unit(normal(&tris[*b as usize], at))) > 0.5).collect();
+        // A splinter of a face, as a thinned body has them, turns with the least move of a corner, and no one sees it.
+        let sliver: Vec<bool> = tris.iter().map(|t| { let n = len(normal(t, at)); (0..3).any(|i| { let e = sub(at[t[(i + 1) % 3] as usize], at[t[i] as usize]); n < 0.12 * dot(e, e) }) }).collect();
+        let level = sides.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| [w[0].1, w[1].1]).filter(|p| p.iter().all(|t| !sliver[*t as usize])).filter(|[a, b]| dot(unit(normal(&tris[*a as usize], at)), unit(normal(&tris[*b as usize], at))) > 0.5).collect();
         let Joined { piece, leafy, seams } = joined(&tris, &sides, at, k);
         let mut w = Whole { f, k, px, tris, part, layer, over: Vec::new(), flat, level, leafy, piece, thin: Vec::new(), shown: Vec::new(), seams };
         w.over = w.covered(&worn, &plate, most + plates.len() as u32);
         (w.shown, w.thin) = w.thin();
+        // Within a lock of hair is hair.
+        let hair: Vec<u32> = (0..w.tris.len()).filter(|t| w.piece[*t] == *t as u32 && hairy(&w.name(*t))).map(|t| t as u32).collect();
+        w.thin.extend(hair);
+        w.thin.sort_unstable();
         w
     }
 
@@ -428,6 +434,8 @@ pub fn still(w: &Whole) -> Vec<Spot> {
     out.extend(found);
     out
 }
+
+fn hairy(name: &str) -> bool { let n = name.to_lowercase(); ["hair", "beard", "mane", "fur", "brow", "lash", "moustache"].iter().any(|w| n.contains(w)) }
 
 /// By its name it holds something, so both its ends are on something.
 fn strap(name: &str) -> bool { let n = name.to_lowercase(); ["strap", "belt", "sling", "harness", "thong", "suspender", "brace", "tether"].iter().any(|w| n.contains(w)) }

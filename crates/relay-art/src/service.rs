@@ -172,7 +172,7 @@ impl Drop for Staged {
 }
 
 /// The lists of a manifest, and what names an entry of each; what is put somewhere has no name.
-const LISTS: [(&str, &str); 4] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("placed", "")];
+const LISTS: [(&str, &str); 5] = [("assets", "asset"), ("figures", "figure"), ("landscapes", "landscape"), ("effects", "effect"), ("placed", "")];
 
 /// Every file a manifest says its export made.
 fn made_files(m: &Value) -> Vec<String> {
@@ -189,6 +189,9 @@ fn made_files(m: &Value) -> Vec<String> {
     for t in m["textures"].as_object().into_iter().flat_map(|o| o.values()) {
         out.extend(t["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)));
     }
+    for e in m["effects"].as_array().into_iter().flatten() {
+        out.extend(e["pictures"].as_object().into_iter().flat_map(|o| o.values()).filter_map(|f| f.as_str().map(str::to_string)));
+    }
     out
 }
 
@@ -201,7 +204,7 @@ fn plain_file(name: &str) -> bool {
 /// lists what it has, for a name that builds nothing must not answer ok.
 fn unknown(recipe: &Recipe, only: &[String]) -> Result<(), Value> {
     let piece = |n: &str, of: &str| n.strip_prefix(of).and_then(|r| r.strip_prefix("_S")).is_some_and(|d| d.len() >= 2 && d.bytes().all(|b| b.is_ascii_digit()));
-    let known = |n: &str| recipe.assets.iter().any(|a| a.name == n || piece(n, &a.name)) || recipe.figures.iter().any(|f| f.name == n) || recipe.tiles.iter().any(|t| t.name == n);
+    let known = |n: &str| recipe.assets.iter().any(|a| a.name == n || piece(n, &a.name)) || recipe.figures.iter().any(|f| f.name == n) || recipe.tiles.iter().any(|t| t.name == n) || recipe.effects.iter().any(|e| e.name == n);
     let missing: Vec<&String> = only.iter().filter(|n| !known(n)).collect();
     if missing.is_empty() {
         if let Some(a) = recipe.assets.iter().find(|a| a.done.is_none() && only.contains(&a.name)) {
@@ -209,7 +212,7 @@ fn unknown(recipe: &Recipe, only: &[String]) -> Result<(), Value> {
         }
         return Ok(());
     }
-    let have: Vec<&str> = recipe.assets.iter().map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).chain(recipe.tiles.iter().map(|t| t.name.as_str())).collect();
+    let have: Vec<&str> = recipe.assets.iter().map(|a| a.name.as_str()).chain(recipe.figures.iter().map(|f| f.name.as_str())).chain(recipe.tiles.iter().map(|t| t.name.as_str())).chain(recipe.effects.iter().map(|e| e.name.as_str())).collect();
     let near = missing.iter().find_map(|n| crate::nearest(n, &have).map(|m| format!("; did you mean {m:?}?")));
     Err(fail(format!("the recipe has nothing named {}{}; it has {}", missing.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", "), near.unwrap_or_default(), if have.is_empty() { "nothing".to_string() } else { have.join(", ") })))
 }
@@ -320,13 +323,14 @@ impl Service {
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
                         "effect" => self.op_effect(&root, req),
+                        "grain" => Self::op_grain(&root, req),
                         "match" => self.op_match(&root, req),
                         "trace" => self.op_trace(&root, req),
                         "review" => self.op_review(&root, req),
                         "brief" => self.op_brief(&root, req),
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, stats"))),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats"))),
                     } }
                 }
             },
@@ -815,6 +819,17 @@ impl Service {
             for (file, bytes) in files { stage(&file, &bytes)? }
             lands.push(said);
         }
+        // Effects: the pictures they are made of, and in numbers what the game's particles are to be.
+        let mut effects = Vec::new();
+        if !godot {
+            let mut had = std::collections::HashSet::new();
+            for e in recipe.effects.iter().filter(|e| only.is_empty() || only.contains(&e.name)) {
+                let ask = crate::fx::FxAsk::read(&Value::Object(e.ask.clone()), &e.name).map_err(fail)?;
+                let (v, pictures) = crate::fx::maps::written(&ask);
+                for (file, bytes) in pictures { if had.insert(file.clone()) { stage(&file, &bytes)? } }
+                effects.push(v);
+            }
+        }
         let source_hash = blake3::hash(Self::read_recipe(root, rel)?.1.as_bytes()).to_hex().to_string();
         let mut manifest = json!({
             "recipe": rel,
@@ -882,6 +897,9 @@ impl Service {
         if !lands.is_empty() {
             manifest["landscapes"] = json!(lands);
         }
+        if !effects.is_empty() {
+            manifest["effects"] = json!(effects);
+        }
         let level = self.level(root, &recipe)?;
         if !level.placed.is_empty() {
             manifest["placed"] = json!(level.placed.iter().map(|p| json!({"asset": p.mesh, "at": p.at, "rot": p.rot, "kind": p.kind, "props": p.props})).collect::<Vec<_>>());
@@ -944,6 +962,11 @@ impl Service {
         let mut v = json!({"dir": dir, "written": out.len() + bodies.len(), "pictures": pictures, "assets": out.iter().map(|o| &o.name).chain(bodies.iter().map(|m| &m.figure.name)).collect::<Vec<_>>()});
         if !lands.is_empty() {
             v["landscapes"] = json!(lands);
+        }
+        if !effects.is_empty() {
+            v["effects"] = json!(effects.iter().map(|e| &e["effect"]).collect::<Vec<_>>());
+        } else if godot && !recipe.effects.is_empty() {
+            v["effects"] = json!("made in the game for Unreal alone; for Godot, art_effect writes a flipbook of fire, smoke or water");
         }
         if !removed.is_empty() {
             v["removed"] = json!(removed);

@@ -269,7 +269,7 @@ fn flat(b: &Body, s: &Stand, r: &Round) -> Vec<Found> {
     for (t, px) in r.px.iter().enumerate().filter(|x| *x.1 > 0) {
         let Some(m) = mats.get(slot.get(t).copied().unwrap_or(0) as usize) else { continue };
         let at = std::array::from_fn(|k| (uv[t * 3][k] + uv[t * 3 + 1][k] + uv[t * 3 + 2][k]) / 3.);
-        let l = m.read(at, [1.; 3], m.ior, 0.02);
+        let l = m.read(at, [1.; 3], m.ior, 0.02, f32::MAX);
         let rough = l.surface.alpha.sqrt();
         let light = l.surface.color.iter().sum::<f32>() / 3.;
         let w = *px as f32;
@@ -306,7 +306,7 @@ fn buried(b: &Body, s: &Stand, r: &Round) -> Vec<Found> {
     if b.figure.is_none() { return Vec::new() }
     let k = (b.height() / 1.75).clamp(0.05, 50.);
     // Hair hangs over what it likes.
-    let over = |p: usize| b.parts[p].kind != Kind::Solid && !["hair", "lash", "brow", "beard", "fur"].iter().any(|w| b.parts[p].mat.to_lowercase().contains(w));
+    let over = |p: usize| b.parts[p].kind != Kind::Solid && !["hair", "lash", "brow", "beard", "fur", "mane"].iter().any(|w| b.parts[p].mat.to_lowercase().contains(w));
     let cover: Vec<u32> = (0..b.parts.len()).filter(|p| over(*p)).flat_map(|p| b.parts[p].tris.iter().copied()).collect();
     if cover.is_empty() { return Vec::new() }
     let tree = Bvh::new(s.tris(&cover));

@@ -55,7 +55,9 @@ impl Lines<'_> {
     /// Several arcs over a joint, at places along the bone in millimetres.
     fn over(&self, out: &mut Vec<Stroke>, bone: &str, front: V3, at: &[f32], half: f32, [size, deep, bow]: [f32; 3]) {
         let Some(b) = self.g.bone(bone) else { return };
-        let front = flat(front, b.axis);
+        // An ankle's lie between the ways of the shin and of the foot.
+        let axis = match bone.strip_prefix("foot").and_then(|s| self.g.bone(&format!("calf{s}"))) { Some(c) => unit(add(b.axis, mul(c.axis, 1.6))), None => b.axis };
+        let front = flat(front, axis);
         let mid = (at.first().unwrap_or(&0.) + at.last().unwrap_or(&0.)) / 2.;
         for (i, o) in at.iter().enumerate() {
             let j = |k: u32| chance(self.seed ^ bone.len() as u32, k + i as u32 * 7) - 0.5;
@@ -63,8 +65,8 @@ impl Lines<'_> {
             let off = ((o - mid) / (at[at.len() - 1] - at[0]).abs().max(1.)).abs();
             let half = half * (1. - 0.5 * off) * (1. + 0.3 * j(1));
             let turn = (half * 0.2 * j(2)).to_radians();
-            let f = add(mul(front, turn.cos()), mul(cross(b.axis, front), turn.sin()));
-            let line = self.arc(on(b.at, b.axis, o * MM * self.g.s), b.axis, f, half, (o - mid).signum() * bow * MM * self.g.s * (0.6 + off));
+            let f = add(mul(front, turn.cos()), mul(cross(axis, front), turn.sin()));
+            let line = self.arc(on(b.at, axis, o * MM * self.g.s), axis, f, half, (o - mid).signum() * bow * MM * self.g.s * (0.6 + off));
             self.put(out, Line::Crease, line, size * (1. + 0.4 * j(3)), deep * (1. - 0.5 * off));
         }
     }

@@ -21,13 +21,18 @@ pub enum Is {
     Raw,
     /// Thread, or ink.
     Ink,
+    /// A nail's plate, and what of it is pale: past the bed, and the half moon at its root.
+    Nail,
+    Quick,
     /// How coarse its pores are at each point of the mesh, and how much the small fields between its furrows show.
     Pore,
     Grain,
+    /// Metres within the lines of a drawing (`ink()`).
+    Drawn,
 }
 
-/// How many numbers a place has: one for each of [`Is`] but the last two.
-pub const SAYS: usize = 8;
+/// How many numbers a place has: one for each of [`Is`] but the last three.
+pub const SAYS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
@@ -43,8 +48,9 @@ pub enum Line {
     Thread,
     /// Raised along its whole length, like a cord under the skin.
     Cord,
-    /// Something wet or dry that lies on it.
+    /// Something wet or dry that ran down it, and that was wiped over it.
     Run,
+    Streak,
     /// Drawn on it, with nothing to feel.
     Ink,
 }
@@ -64,6 +70,8 @@ pub enum Spot {
     Bruise,
     /// A drop that lies on it.
     Drop,
+    /// A nail, `long` along the finger, in its fold.
+    Nail,
 }
 
 /// A line over the surface: where it passes, and how wide (to one side) and tall it is there.
@@ -116,6 +124,8 @@ pub struct Marks {
     held: Vec<u32>,
     /// Pores and grain at each point of the mesh.
     pub skin: Vec<[f32; 2]>,
+    /// Drawings laid on it, each side's its own.
+    pub charts: Vec<super::ink::Chart>,
 }
 
 impl PartialEq for Marks {
@@ -207,7 +217,7 @@ impl Marks {
         for (i, (b, _)) in all.iter().enumerate() {
             match boxes.last_mut() { Some(l) if l.0 == *b => l.2 = i as u32 + 1, _ => boxes.push((*b, i as u32, i as u32 + 1)) }
         }
-        Marks { key, bits, dots, side, boxes, held: all.into_iter().map(|x| x.1).collect(), skin: Vec::new() }
+        Marks { key, bits, dots, side, boxes, held: all.into_iter().map(|x| x.1).collect(), skin: Vec::new(), charts: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -267,7 +277,7 @@ impl Bit {
     /// How far from its middle line it changes anything.
     fn reach(&self) -> f32 {
         let w = self.wide[0].max(self.wide[1]).max(1.5e-4);
-        w * match self.line { Line::Crease => 4.2, Line::Fold => 3.4, Line::Vein | Line::Cord => 1.7, Line::Scar => 2.2, Line::Cut => 5., Line::Thread | Line::Run | Line::Ink => 1.3 }
+        w * match self.line { Line::Crease => 4.2, Line::Fold => 3.4, Line::Vein | Line::Cord => 1.7, Line::Scar => 2.2, Line::Cut => 5., Line::Thread | Line::Run | Line::Streak | Line::Ink => 1.3 }
     }
 }
 
@@ -294,7 +304,7 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
             say(Is::Dark, 0.35 * cut * (deep / 6e-4).min(1.));
         }
         Line::Vein | Line::Cord => {
-            let up = (1. - (x / 1.6).powi(2)).max(0.).powi(2);
+            let up = (1. - (x / 1.7).powi(2)).max(0.).powf(1.6);
             say(Is::Tall, deep * up);
             if b.line == Line::Vein { say(Is::Blue, up * (deep / 2.5e-4).min(1.)) }
         }
@@ -322,18 +332,30 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
             say(Is::Tall, deep * up * ply);
             say(Is::Ink, ease((1.1 - x) / 0.25) * faint);
         }
-        Line::Run | Line::Ink => {
-            let end = ((b.long - along) / wide.max(1e-6)).min(1.);
-            let on = ease((1.05 - x) / 0.3) * faint;
-            say(Is::Tall, deep * (1. - x * x).max(0.).sqrt() * (0.6 + 0.4 * end));
-            say(Is::Ink, on);
+        Line::Run => {
+            let x = x + 0.14 * wave(along / wide / 2.2, b.seed);
+            let t = along / b.long.max(1e-6);
+            say(Is::Tall, deep * (1. - x * x).max(0.).sqrt());
+            // Thin where most of it has gone by.
+            say(Is::Ink, ease((1.05 - x) / 0.3) * faint * (0.72 + 0.28 * wave(along / wide / 5., b.seed + 3).abs().max(t)));
+            say(Is::Red, (1. - x * x).max(0.) * (0.35 + 0.5 * t) * faint);
+            say(Is::Dark, (1. - ((x - 0.86) / 0.2).powi(2)).max(0.) * faint);
         }
+        Line::Streak => {
+            // It breaks up as it runs out: `deep` says how much of it is left.
+            let left = deep.clamp(0., 1.) + 0.42 * wave(along / wide / 3., b.seed) + 0.25 * wave(along / wide / 0.9, b.seed + 1);
+            let on = ease((1.05 - x) / 0.6) * ease((left - 0.16) / 0.45) * faint;
+            say(Is::Tall, 4e-5 * on);
+            say(Is::Ink, on * (0.35 + 0.6 * deep.clamp(0., 1.)));
+            say(Is::Red, on * deep.clamp(0., 1.) * 0.5);
+        }
+        Line::Ink => say(Is::Ink, ease((1.05 - x) / 0.3) * faint),
     }
 }
 
 impl Dot {
     fn reach(&self) -> f32 {
-        self.r * self.long.max(1.) * match self.spot { Spot::Wart | Spot::Pit => 1.7, Spot::Boil | Spot::Sore => 2.7, Spot::Blotch | Spot::Bruise | Spot::Pale => 1.6, _ => 1.4 }
+        self.r * self.long.max(1.) * match self.spot { Spot::Wart | Spot::Pit => 1.7, Spot::Boil | Spot::Sore => 2.7, Spot::Nail => 1.75, Spot::Blotch | Spot::Bruise | Spot::Pale => 1.6, _ => 1.4 }
     }
 
     fn draw(&self, p: V3, n: V3, px: f32, out: &mut [f32; SAYS]) {
@@ -404,10 +426,33 @@ impl Dot {
                     _ => { say(Is::Blue, on * ease((1.0 - q) / 0.7)); say(Is::Red, on * 0.5); say(Is::Brown, 0.45 * on * ease(q / 0.8)) }
                 }
             }
+            Spot::Nail => {
+                // Round at its root, nearly straight at its edge.
+                let (u, w) = (a / shown, (b / shown).abs());
+                let q = if u < 0. { (u.abs().powf(2.4) + w.powf(2.8)).powf(1. / 2.6) } else { (u.powf(4.5) + w.powf(3.2)).powf(1. / 3.6) };
+                let plate = ease((1. - q) / 0.09);
+                // The fold round its root and sides, none at its edge, and the groove between.
+                let face = ease((dot(n, self.up) - 0.30) / 0.30);
+                let mut say = |i: Is, v: f32| say(i, v * face);
+                let round = ease((0.92 - u) / 0.35);
+                let fold = (1. - ((q - 1.17) / 0.24).powi(2)).max(0.) * round;
+                let groove = (1. - ((q - 1.0) / 0.07).powi(2)).max(0.);
+                let ribs = 0.5 + 0.5 * wave(b / shown * 9., self.seed);
+                say(Is::Tall, self.tall * (0.9 * fold - 0.8 * groove * round + plate * (0.25 + 0.03 * ribs)));
+                say(Is::Dark, 0.55 * groove * (0.4 + 0.6 * round));
+                say(Is::Red, 0.35 * fold);
+                say(Is::Nail, plate);
+                let moon = ease((0.42 - ((u + 1.02).powi(2) + (w * 0.62).powi(2)).sqrt()) / 0.10) * 0.45;
+                let edge = ease((u - 0.80 + 0.10 * w * w) / 0.07);
+                say(Is::Quick, plate * edge.max(moon));
+            }
             Spot::Drop => {
                 let q = q / edge(turn, self.seed, 0.1 + 0.25 * chance(self.seed, 7));
                 say(Is::Tall, self.tall * dome(q).sqrt());
                 say(Is::Ink, ease((1.06 - q) / 0.2));
+                // Large ones stand thick in the middle, and what dries gathers at the rim.
+                say(Is::Red, dome(q) * (0.25 + 0.75 * ease(self.r / 0.0045)));
+                say(Is::Dark, (1. - ((q - 0.88) / 0.16).powi(2)).max(0.) * ease(self.r / 0.0012));
             }
         }
     }

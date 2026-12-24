@@ -40,10 +40,10 @@ judged close, camera={"on": "head", "near": .2}, not in the whole figure; textur
 /// Each topic, what it is for, in the order one needs them.
 const FOR: &[(&str, &str)] = &[
     ("start", "a first person or prop, whole"), ("solids", "cuts, bevels, bends, files, fewer triangles, broken pieces"), ("modelling", "rope, chain, sweeps, copies, bolts, gears, text"),
-    ("sculpt", "any prop seen close: worn, chipped, cracked"), ("generators", "rocks, land, trees, walls, roofs, barrels"), ("figures", "characters and anything with bones"),
+    ("sculpt", "any prop seen close: worn, chipped, cracked"), ("generators", "rocks, land, trees, walls, roofs, barrels"), ("buildings", "portals, tracery, temples, ruins"), ("figures", "people, beasts, anything with bones"),
     ("cloth", "clothes, blankets, curtains, pillows"), ("sewing", "pleats, ruffles, puffed sleeves, trims"), ("armour", "plates that fit a body, ornament on anything"), ("textures", "painted maps"), ("materials", "glass, silk, skin, glow"),
     ("clips", "animation and looking at it"), ("acting", "grips, fights, idles, faces, walk sets"), ("moving", "slopes, stairs, climbing, water, air"), ("physics", "heaps, falls, breaking, chains, ragdolls"),
-    ("render", "finished pictures"), ("atmosphere", "haze, smoke, fire"), ("effects", "orbs, beams, lightning, trails"), ("sky", "weather, clouds, sun"), ("places", "forests, fields: copies without number"), ("covers", "moss, snow, grass on what is there"), ("review", "is it like the picture, is it done"), ("show", "in front of the person"), ("checks", "art.toml, accepting a finding"), ("layout", "a level's things"), ("perf", "what costs time"),
+    ("render", "finished pictures"), ("atmosphere", "haze, smoke, fire"), ("effects", "orbs, beams, lightning, trails"), ("sky", "weather, clouds, sun"), ("places", "forests, fields: copies without number"), ("covers", "moss, snow, grass on what is there"), ("water", "streams, falls, pools, the sea"), ("review", "is it like the picture, is it done"), ("show", "in front of the person"), ("checks", "art.toml, accepting a finding"), ("layout", "a level's things"), ("perf", "what costs time"),
 ];
 
 /// A topic's tokens, about: code-like English has under four characters to one.

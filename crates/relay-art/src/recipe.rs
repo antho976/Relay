@@ -517,6 +517,9 @@ pub struct AssetRecipe {
     /// What `material()` says of those it is made of.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub stuffs: Vec<crate::tex::stuff::Stuff>,
+    /// Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
+    #[serde(skip)]
+    pub scenic: bool,
     pub span: Span,
 }
 
@@ -548,6 +551,9 @@ pub struct FigureRecipe {
     /// A body made whole (`human()`); `lumps` then melt into it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub human: Option<Box<crate::rig::human::build::HumanRecipe>>,
+    /// The same for an animal or a monster (`beast()`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beast: Option<Box<crate::rig::beast::build::BeastRecipe>>,
     /// Bones that keep its limbs' shape as they bend (`twist()`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub twist: Option<TwistRecipe>,
@@ -579,6 +585,12 @@ pub struct FigureRecipe {
     /// What its skin has: lines, pores, scars (`skin()`); painted, so its body does not ask.
     #[serde(skip)]
     pub hides: Vec<crate::hide::HideRecipe>,
+    /// What lies on it, skin and clothes: blood, wet, dirt (`stain()`); painted too.
+    #[serde(skip)]
+    pub stains: Vec<crate::hide::stain::StainRecipe>,
+    /// Drawings on its skin (`ink()`), painted.
+    #[serde(skip)]
+    pub inks: Vec<crate::hide::ink::InkRecipe>,
     /// What is cut into its skin or grows out of it (`maw()`, `eye()`, `horn()`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub grafts: Vec<crate::rig::graft::Graft>,
@@ -1109,6 +1121,9 @@ pub struct Recipe {
     /// Materials laid on by how a surface faces (`tex.cover`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub covers: Vec<crate::tex::cover::Cover>,
+    /// How its water looks (`tex.water`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waters: Vec<crate::tex::water::Water>,
     /// Land that is written for an engine's own terrain too (`world.terrain(name=)`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lands: Vec<(String, crate::world::land::Land)>,

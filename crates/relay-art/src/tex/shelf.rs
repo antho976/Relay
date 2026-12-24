@@ -11,8 +11,8 @@ static DISK: Mutex<Option<(PathBuf, f32)>> = Mutex::new(None);
 
 /// What took less than this is as soon painted again as read.
 pub const WORTH_MS: f32 = 300.;
-const HEAD: &[u8; 8] = b"artmaps1";
-const KINDS: [Kind; 6] = [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Height, Kind::Edge];
+const HEAD: &[u8; 8] = b"artmaps2";
+const KINDS: [Kind; 7] = [Kind::Color, Kind::Normal, Kind::Orm, Kind::Glow, Kind::Height, Kind::Edge, Kind::Grain];
 
 /// Where pictures that took `worth` ms or more are kept from here on; none: nowhere.
 pub fn keep_in(dir: Option<PathBuf>, worth: f32) {
@@ -94,7 +94,7 @@ pub(super) fn write(key: &Key, uv: &[[f32; 2]], tangent: &[[f32; 4]], maps: &Map
     let s = &maps.said;
     let Some((dir, _)) = folder().filter(|d| s.uv_ms + s.bake_ms + s.paint_ms >= d.1) else { return };
     let files: Vec<(usize, usize)> = maps.files.iter().map(|(k, b)| (KINDS.iter().position(|x| x == k).unwrap_or(0), b.len())).collect();
-    let head = serde_json::json!({"corners": uv.len(), "files": files, "said": Said { uv_ms: 0., bake_ms: 0., paint_ms: 0., ..s.clone() }}).to_string();
+    let head = serde_json::json!({"corners": uv.len(), "files": files, "grain": maps.grain.map(|g| g.map(f32::to_bits)), "said": Said { uv_ms: 0., bake_ms: 0., paint_ms: 0., ..s.clone() }}).to_string();
     let mut o = Vec::with_capacity(maps.bytes() + uv.len() * 24 + head.len() + 16);
     o.extend(HEAD);
     o.extend((head.len() as u32).to_le_bytes());
@@ -143,5 +143,6 @@ pub(super) fn read(key: &Key, t: &Texture, corners: usize) -> Option<Painted> {
     }
     crate::cache::used(&file);
     let said: Said = serde_json::from_value(head["said"].clone()).ok()?;
-    Some(Painted { uv, tangent, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files, said, others: Vec::new() } })
+    let grain: Option<[u32; 2]> = serde_json::from_value(head["grain"].clone()).ok()?;
+    Some(Painted { uv, tangent, maps: Maps { size: t.size, material: String::new(), green: t.green, out: t.out, files, said, grain: grain.map(|g| g.map(f32::from_bits)), others: Vec::new() } })
 }
