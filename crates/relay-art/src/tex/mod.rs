@@ -19,6 +19,7 @@ pub mod orn;
 pub mod pack;
 pub mod paint;
 pub mod shot;
+pub mod sewn;
 pub mod skin;
 pub mod visage;
 pub mod tone;
@@ -296,7 +297,8 @@ impl Maps {
 }
 
 /// What an agent is told of a texture.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Said {
     pub size: u32,
     pub pieces: usize,

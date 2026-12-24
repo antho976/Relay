@@ -116,7 +116,7 @@ impl Given {
             return self.figure.mesh.clone();
         }
         let (pose, amounts) = self.pose(clip, cell);
-        self.figure.posed_mesh(&pose, &amounts)
+        crate::rig::lining::posed(&self.figure, &pose, &amounts)
     }
 
     /// The guides of its hair in the world, in a pose; for each of its grooms.
@@ -1085,7 +1085,9 @@ impl Said {
         if self.seen <= 0. {
             find.push("the subject is not in the picture: leave out camera from and to, and it is fitted".into());
         } else {
-            if !cut.is_empty() && !(self.alone && part(self.blown) > 25.) {
+            // Under a sky the ground goes on past the picture on every side: that is a view, not a thing cut off.
+            let view = ask.sky.is_some() && cut.len() > 2;
+            if !cut.is_empty() && !view && !(self.alone && part(self.blown) > 25.) {
                 find.push(format!("the subject is cut by the {} of the picture: a smaller camera fill, or leave out from, to and across", cut.join(" and ")));
             } else if coverage < 4. {
                 find.push(format!("the subject is {coverage:.1}% of the picture: a longer lens, a larger fill, or a size nearer its shape"));

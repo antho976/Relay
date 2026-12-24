@@ -217,6 +217,8 @@ struct Tree {
     face: Vec<u32>,
     /// Which way each of its triangles faces.
     way: Vec<V3>,
+    /// It is cloth in folds: a ray may meet the back or the next fold of it before the one it is for.
+    folds: bool,
 }
 
 impl Tree {
@@ -224,7 +226,22 @@ impl Tree {
         let face: Vec<u32> = (0..m.faces() as u32).filter(|f| keep(*f as usize)).collect();
         let tris = face.iter().map(|f| { let v = m.face_verts(*f as usize); [0, 1, 2].map(|k| m.positions[v[k] as usize]) }).collect();
         let way = face.iter().map(|f| m.face_normal(*f as usize)).collect();
-        Tree { wide: Bvh::new(tris).wide(), face, way }
+        let folds = m.f32s(super::sewn::SEWN).is_some_and(|s| face.first().is_some_and(|f| s[*f as usize] >= super::sewn::SHEET));
+        Tree { wide: Bvh::new(tris).wide(), face, way, folds }
+    }
+
+    /// How far down a ray it is met, and by which of its triangles: first of all, or of cloth what faces the ray and lies nearest to `at` along it.
+    fn met(&self, from: V3, way: V3, at: f32) -> Option<(f32, u32)> {
+        if !self.folds { return self.wide.ray(from, way, at * 2.).map(|h| (h.t, h.tri)) }
+        let (mut gone, mut best) = (0., None::<(f32, u32)>);
+        for _ in 0..8 {
+            let Some(h) = self.wide.ray(add(from, mul(way, gone)), way, at * 2. - gone) else { break };
+            let t = gone + h.t;
+            if dot(self.way[h.tri as usize], way) < -0.17 && best.is_none_or(|b| (t - at).abs() < (b.0 - at).abs()) { best = Some((t, h.tri)) }
+            if t >= at { break }
+            gone = t + 2e-5;
+        }
+        best
     }
 }
 
@@ -275,10 +292,11 @@ impl High {
     /// What of it is over or under a place of the light surface, and how far down from the cage.
     pub fn hit(&self, s: &Spot, out: V3) -> Option<(f32, Hit)> {
         let (from, way) = (add(s.p, mul(out, self.cage)), mul(out, -1.));
-        let hit = |t: &Tree| t.wide.ray(from, way, self.cage * 2.).map(|h| (h.t, t.face[h.tri as usize]));
+        let hit = |t: &Tree| t.met(from, way, self.cage).map(|h| (h.0, t.face[h.1 as usize]));
         // A ray that starts within something of the same part, as one from a thigh does in the other, leaves that
         // first: what it finds after is what it is of, if there is anything.
         let own = |t: &Tree| {
+            if t.folds { return hit(t) }
             let first = t.wide.ray(from, way, self.cage * 2.)?;
             let mut h = first;
             let mut on = first.t;

@@ -30,6 +30,7 @@ pub mod review;
 pub mod rig;
 pub mod sculpt;
 pub mod service;
+pub mod shelf;
 pub mod shapes;
 pub mod show;
 pub mod solid;

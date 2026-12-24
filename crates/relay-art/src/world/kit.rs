@@ -282,7 +282,10 @@ impl Works {
         self.settle(part, from, [most * 0.1, 0., prof[0][1]], at);
     }
 
-    pub fn mesh(mut self, part: usize) -> Mesh {
+    pub fn mesh(mut self, part: usize) -> Mesh { self.lent(part) }
+
+    /// The mesh of a part, which is empty after.
+    pub fn lent(&mut self, part: usize) -> Mesh {
         let k = std::mem::take(&mut self.parts[part]);
         let mut own = std::mem::take(&mut self.own[part]);
         own.resize(k.tris.len(), 0.5);

@@ -196,6 +196,41 @@ fn shells(m: &Mesh) -> Vec<(Mesh, V3, V3)> {
     }).collect()
 }
 
+/// Which of these bodies stand: on the ground, or on or against one that does.
+fn reached(of: &[(V3, V3)], ground: f32, near: f32) -> Vec<bool> {
+    let mut by: Vec<u32> = (0..of.len() as u32).collect();
+    by.sort_by(|a, b| of[*a as usize].0[0].total_cmp(&of[*b as usize].0[0]).then(a.cmp(b)));
+    let mut next: Vec<Vec<u32>> = vec![Vec::new(); of.len()];
+    let mut open: Vec<u32> = Vec::new();
+    for i in by {
+        let (a, b) = of[i as usize];
+        open.retain(|j| of[*j as usize].1[0] >= a[0] - near);
+        for j in &open {
+            let (c, d) = of[*j as usize];
+            if (1..3).all(|k| a[k] <= d[k] + near && c[k] <= b[k] + near) { next[i as usize].push(*j); next[*j as usize].push(i) }
+        }
+        open.push(i);
+    }
+    let mut got: Vec<bool> = of.iter().map(|b| b.0[2] <= ground + near).collect();
+    let mut go: Vec<u32> = (0..of.len() as u32).filter(|i| got[*i as usize]).collect();
+    while let Some(i) = go.pop() {
+        for j in &next[i as usize] { if !got[*j as usize] { got[*j as usize] = true; go.push(*j) } }
+    }
+    got
+}
+
+/// What nothing holds up any more falls too. A thing that hung there whole hangs there still.
+fn held(stands: &mut [Vec<Mesh>], whole: &[Vec<(Mesh, V3, V3)>], high: f64) {
+    let near = (high * 0.002).clamp(0.004, 0.05) as f32;
+    let was: Vec<(V3, V3)> = whole.iter().flatten().map(|x| (x.1, x.2)).collect();
+    let ground = was.iter().map(|b| b.0[2]).fold(f32::MAX, f32::min);
+    let hung: Vec<(V3, V3)> = was.iter().zip(reached(&was, ground, near)).filter(|x| !x.1).map(|x| *x.0).collect();
+    let bodies: Vec<Vec<(Mesh, V3, V3)>> = stands.par_iter().map(|p| p.par_iter().flat_map_iter(shells).collect()).collect();
+    let all: Vec<(V3, V3)> = bodies.iter().flatten().map(|x| (x.1, x.2)).collect();
+    let mut got = reached(&all, ground, near).into_iter();
+    for (s, b) in stands.iter_mut().zip(bodies) { *s = b.into_iter().filter(|x| got.next() == Some(true) || hung.iter().any(|h| (0..3).all(|k| h.0[k] <= x.1[k] + near && h.1[k] >= x.2[k] - near))).map(|x| x.0).collect() }
+}
+
 /// Whether it is a line of carving and holds nothing up.
 fn slender(a: &V3, b: &V3) -> bool {
     let mut e: [f32; 3] = std::array::from_fn(|k| b[k] - a[k]);
@@ -243,7 +278,7 @@ fn broken(r: &Ruin, level: u8) -> Result<Vec<Mesh>, String> {
     let wider: Vec<Mesh> = bites.iter().map(|m| { let (a, b) = m.bounds().unwrap_or_default(); let c: D3 = std::array::from_fn(|k| (a[k] + b[k]) as f64 / 2.); let mut m = m.clone(); m.transform(&Xf::translate(c).then_after(&Xf::scale([1.16; 3])).then_after(&Xf::translate(c.map(|x| -x)))); m }).collect();
     let boxes: Vec<(V3, V3)> = wider.iter().map(|m| m.bounds().unwrap_or_default()).collect();
     let small = r.stone * 0.9;
-    let stands: Vec<Vec<Mesh>> = parts.par_iter().enumerate().map(|(pi, own)| own.par_iter().enumerate().filter_map(|(si, (m, a, b))| {
+    let mut stands: Vec<Vec<Mesh>> = parts.par_iter().enumerate().map(|(pi, own)| own.par_iter().enumerate().filter_map(|(si, (m, a, b))| {
         let mid = [0, 1].map(|k| ((a[k] + b[k]) / 2.) as f64);
         let far = (0..3).map(|k| (b[k] - a[k]) as f64).fold(0., f64::max);
         if r.brittle[pi] {
@@ -285,6 +320,7 @@ fn broken(r: &Ruin, level: u8) -> Result<Vec<Mesh>, String> {
         }
         Some(now)
     }).collect()).collect();
+    held(&mut stands, &parts, size[2]);
     // What fell in one piece: cut out of what is gone, and laid down.
     let mut fell: Vec<Vec<Mesh>> = vec![Vec::new(); ms.len()];
     let many = if r.gone <= 0. || level > 2 { 0. } else { (r.rubble * (2. + 9. * r.gone)).min(24.) } as usize;
@@ -378,10 +414,21 @@ fn layered(mut m: Mesh) -> Mesh {
 mod tests {
     #[test]
     fn every_body_of_a_portal_is_closed() {
-        let g = crate::world::gothic::Gothic { what: "portal".into(), size: [18.6, 4., 30.], seed: 1, orders: 5, lights: 2, petals: 12, point: 1., ring: true, gable: true, piers: true, wall: 0. };
+        let g = crate::world::gothic::Gothic { what: "portal".into(), size: [18.6, 4., 30.], seed: 1, orders: 5, lights: 2, petals: 12, point: 1., ring: true, gable: true, open: false, piers: true, wall: 0. };
         for part in 0..3 { for level in 0..3 {
             let m = crate::world::gothic::gothic(&g, part, level).unwrap();
             for (i, (s, lo, hi)) in super::shells(&m).iter().enumerate() { let r = s.report(); assert!(r.open_edges == 0, "part {part} at {level}: body {i} of {} triangles, {lo:?} to {hi:?}, has {} open edges", r.triangles, r.open_edges) }
         } }
+    }
+
+    #[test]
+    fn what_nothing_holds_up_any_more_falls_and_what_hung_before_hangs() {
+        let b = |lo: [f32; 3], hi: [f32; 3]| (lo, hi);
+        // A shaft, its capital, a beam over to another shaft; and a lamp that always hung.
+        let (foot, cap, beam, other, lamp) = (b([0.; 3], [1., 1., 5.]), b([0., 0., 5.], [1., 1., 6.]), b([0., 0., 6.], [9., 1., 7.]), b([8., 0., 0.], [9., 1., 6.]), b([4., 0., 3.], [5., 1., 4.]));
+        assert_eq!(super::reached(&[foot, cap, beam, other, lamp], 0., 0.01), [true, true, true, true, false]);
+        assert_eq!(super::reached(&[cap, beam, lamp], 0., 0.01), [false; 3]);
+        // The beam holds on to the shaft that is left.
+        assert_eq!(super::reached(&[cap, beam, other], 0., 0.01), [true; 3]);
     }
 }

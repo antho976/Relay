@@ -847,6 +847,16 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
   sculpts in a layer above stays over whatever land comes next; sculpted in the lowest, that layer is theirs. Another `res` is another
   Landscape, and is made only with `all: true`. The level is left for the person to save. 1,009 places a side take 11 s, and 0.2 s when
   nothing changed. No grass, trees, or paint from `tex.like("land")`: those are the mesh's.
+- **A place** (`p = world.place(..)`) as a level (`art_place.py`), with `place: "/Game/Maps/Vale"`: a level of its own, made or opened, and
+  saved. `place: true` stands it in the open level, which is left unsaved, and where that has a sun, a sky or a fog, none of the place's
+  comes beside it. What is put is an actor each; what is strewn is one actor a kind with an instanced component, its tint in two custom numbers a
+  copy; small things have no collision and are not drawn from far. The sky is the render's own, a picture of 4,096 by 2,048 on a sphere, with the sun as a
+  directional light in lux and the air as height fog with a second layer for mist, both worked out so that the same metres hide the same. Spray is
+  local fog, the eye a camera. Tags hold what was set: what a person moved, or erased of the copies, stays theirs; what the recipe has no more goes.
+- **Covers, leaves, water and falls** get a parent each (`art_grown.py`: `M_Art_Cover`, `M_Art_Plant`, `M_Art_Water`, `M_Art_Falls`) with the same
+  arithmetic as `render/cover.rs` and `render/water.rs`, so they lie there as they do here. A change to one is a change to the other:
+  `cargo test -p relay-cli unreal_art` compiles the HLSL when `glslangValidator` is installed. Water is Unreal's single layer water, which flows
+  down its UVs; leaves move by the marks in their file. **Not yet seen in a real editor.**
 - **Shoes and gloves** need nothing of their own there. The engine's own skinned man in boots and gloves, 24 moments a clip: his lowest
   point is 0 to 1 mm under the floor walking, creeping and standing, and 5.5 mm at most running, between flights of 43 mm.
   A woman in pumps walks there as here: her lowest point stays within 0.6 mm of the floor, her ankle 11.9 cm over the ball of the foot while the shoe is flat.
@@ -945,6 +955,7 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   know: more than 8 smokes, 8 layers of haze, 65,534 materials or 16 million things, light that parts more ways
   through glass and cloth than are kept, and strands of hair with `exact=True`, where each is to be met.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
+  `RELAY_ART_GPU=any` takes a driver that runs on the processor too (Mesa's lavapipe): slow, but the tests of `tests/gpu.rs` then run where there is no card.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
@@ -1020,12 +1031,16 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   `bvh/boxes.rs`), so 100,000 copies take under 20 MB. A copy is a turn, a size and a tint. `tests/scenery.rs` holds them to the same
   picture as the things put one by one.
 - **The place** (`place/mod.rs`, `star_place.rs`) is worked out in `Engine::level`, after its assets are built and before what falls.
-  Each strewing draws its places from its own dice, so another line above it moves nothing.
+  Each strewing draws its places from its own dice, so another line above it moves nothing. `into=` puts a thing in the room
+  `world.rock(hollow=)` cut, by the numbers the rock's own shape holds (`massif::Hollow`), a step before its back wall. A picture from
+  another eye than the place's own (`render/stand.rs`) is lifted over the ground, and what is strewn by distance (`far=`, `thin=`) is
+  drawn again from there (`Place::seen`): the same recipe is thick with grass wherever it is looked at. The file that goes out has the place's own eye's.
 - **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
   even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
   deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
 - **Covers** (`tex/cover.rs`, `render/cover.rs`): a stuff and up to three over it, laid by how a surface faces, tiled in the world's
   metres from three sides. Marks come from the mesh's colours (R pale edges, G dark hollows). The stuffs of nature are `tex/nature.rs`.
+  What grows is straw in one place and deep green in another (`dry=`, `cover::dry_at`), and copies of grass and fern strewn there take the same tint.
 - **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
   joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
   which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
@@ -1041,15 +1056,20 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   times 6 where it falls, so that a panner speeds up on its way down).
 - **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
   (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
-  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it is called `_MARKS`: a viewer would lay
-  `COLOR_0` over the colour.
+  `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it goes as `TEXCOORD_1` (R, G) and `TEXCOORD_2` (B, A), the same bytes: a viewer would lay
+  `COLOR_0` over the colour, and Unreal keeps a mesh's colours as sRGB.
 - **Gothic stonework** (`world/gothic.rs`) is lines on a wall's face with a moulding led along them (`Draw::led`): an arch is struck from two
   middles, every step round it is the same line farther out, tracery halves a window again and again and finds by bisection the ring that
   fits over each two. Whatever is drawn is a closed body, right side out, or `ruin` could not cut it. Paving is `world/paving.rs`.
 - **Ruins** (`world/ruin.rs`). `Kind::Ruin` holds the shapes of all its parts and breaks them by one surface: a height for each stone's
   place on the plan, no steeper than a wall comes down, searched until `gone` of it is gone. Each body wholly over it goes, each it crosses
   is cut by manifold (`solid::Shop`), one with no width to speak of snaps at one height. Fallen pieces are cut out of what went; rubble is dropped stone by
-  stone on a map of heights. All parts are made at once and the last few kept, since each part is asked for on its own.
+  stone on a map of heights. What no longer touches anything that comes down to the ground falls as well (`held`). All parts are made at once and
+  the last few kept, since each part is asked for on its own.
+- **Castles** (`world/castle.rs`): a tower is a ring of storeys with a roof, a castle is a plan of them round halls with buttresses that
+  run down (`root=`) into the rock it is put `on=`, an aqueduct is piers and rows of arches with one end broken. They take the same `Stone`, `Carved` and `Slate` covers.
+- **What took long is kept on disk** (`shelf.rs`): a part's mesh or a cover's tile that took more than a quarter of a second, by its key
+  and the build of the program that made it, under the cache's cap. A large place opens again in seconds after a restart.
 - **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 
@@ -1175,20 +1195,44 @@ f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
   lengths times `wide` and `long`: that slack is where its folds come from. Its body is one outer
   skin made for it, so a figure of overlapping parts, or a read model, can be dressed.
   Garments go on in order: each lies on those added before it.
+- **How it is cut.** `fit="tight" | "slim" | "regular" | "loose" | "baggy"` (the usual one per kind: a shirt is regular, a
+  dress slim). Each measures the body it is for, clothes and all: a sleeve is as wide at the cuff as the word says and hangs
+  from the arm, a trouser leg from the thigh, a shirt from the chest and not into the waist; the armhole is set in where a
+  tailor sets it, and two legs in trousers keep a finger free between them.
+- **Folds nobody asked for.** Where an arm or a leg bends, and where cloth is drawn from the armpit and the fork, a garment is
+  cut with cloth to spare (`cloth/slack.rs`), a sleeve falls along its arm, and the fall makes the folds: heaped at the ankle
+  and the wrist, slanting from armpit and fork, across at elbow and knee. `folds=1` is worn, 0 new, 2 rumpled.
+- **How it is sewn** is worked into the cloth and leather materials by themselves, from the garment's own cut (`tex/sewn.rs`):
+  a hem turned in with its row of stitches, seams sunk with a stitched side, edges of pockets, cuffs and collars, two rows of
+  orange thread on denim. Wear and dirt go where hands and the ground are: hems, cuffs, pockets.
+- **What is sewn on by itself** (`cloth/trim.rs`, `USUAL`). A shirt has a collar, cuffs and a placket; a jacket a band as well; a
+  coat rolled lapels and flapped hip pockets; trousers and shorts a waistband, curved front pockets, patch pockets behind, a fly,
+  a yoke and belt loops that stand over a belt. `fly=False` leaves one out, `plain=True` all but what is asked for. Trouser legs hang
+  from the waist and break on the shoe, so shoes go on first; `cuffs=True` holds them at the ankle.
+- **Layers.** A garment lies within those worn over it: before it is thinned and trimmed it is pressed onto what is under it, a few
+  millimetres thin, wherever another covers it. Where it comes out from under an edge it falls once more (`cloth/tuck.rs`), so a
+  shirt in trousers hangs over the band in folds of its own and a sleeve comes out of a jacket's cuff loose. A shirt goes into trousers by itself.
+- **Through itself.** Cloth is held off itself while it falls. What yet went through is taken apart after (`cloth/untangle.rs`):
+  edges and faces that cut each other go the way that makes the line between them shorter, until there is none. What hangs from a
+  line over plates starts from one nowhere steeper than cloth shears, so no two threads start in one place (`cloth/hang.rs`).
 - **On a figure** a garment takes the weights of the skin under it, sleeves from the arm only, and the
   skin it hides is left out (`f.add(..., hide=False)` keeps it). It moves with the body as skin
   does, unless it swings (below). Where a pose would bring what is under it through, its weights are
-  put right over a range of poses, and the check `poke` says what still comes through, by how much,
-  when and near which bone.
+  put right over a range of poses. With clips, each is then looked at from ten sides in 24 poses
+  (`rig/look.rs`): what never shows of the body, a lining or a garment under another is cut away (`rig/hide.rs`,
+  with the triangles it cost), and what still comes through gets shapes `fold_NN` that hold the cloth off it.
+  The check `poke` says what one then sees of one garment through another: how many cm², how deep, when and near
+  which bone. What nobody can see is no finding. The check `torn` says where one sees cloth drawn out to three times its
+  length, as a sleeve that parts from its armhole is.
 - **Details** are sewn on what has fallen, so to change them lets nothing fall again (`hood="up"` does: it is
   cut and falls with the rest). Buttons, a belt and its buckle are solids of their own, for a material of
   their own, and go where their garment goes, swinging too:
 
   ```python
-  c = cloth.wear("coat", on=f, collar=True, cuffs=True, placket=True, pockets=["chest", "hip"], flaps=True)
+  c = cloth.wear("coat", on=f, pockets=["chest", "hip"])         # collar, lapels, cuffs and flaps come with it
   f.add(c, "Wool", swing=True); f.add(c.buttons(5), "Brass"); f.add(c.belt(), "Leather"); f.add(c.buckle(), "Brass")
   f.add(cloth.wear("jacket", on=f, hood="down"), "Fleece")      # or "up"
-  j = cloth.wear("jacket", on=f, collar=True, lapels=True)       # lapels fold back from an open front
+  j = cloth.wear("jacket", on=f, lapels=True)                    # lapels fold back from an open front
   f.add(j, "Wool"); f.add(j.zip(), "Brass")                      # a zip: open down an open front, done up on a closed one
   ```
 - **Pieces drawn by hand.** `pieces={"front": outline, "back": outline, "sleeve": .., "hood": ..}` gives

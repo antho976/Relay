@@ -3,6 +3,7 @@
 //! `cloth.*` becomes; what fell is kept by everything it depended on, in memory and on disk, so
 //! the simulation runs once however often the recipe is built.
 
+pub mod fit;
 pub mod hang;
 pub mod hit;
 pub mod pattern;
@@ -12,6 +13,9 @@ pub mod solve;
 pub mod sway;
 pub mod trim;
 pub mod wear;
+pub mod slack;
+pub mod tuck;
+pub mod untangle;
 
 use crate::cache::Key;
 use crate::rig::Figure;
@@ -175,6 +179,13 @@ fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<
         }
         Ok(made)
     }).clone()
+}
+
+/// The cloth where it is made: as it fell, or as it lies under what is worn over it.
+fn lies(c: &Cloth, files: &Files) -> Result<Arc<Fallen>, String> {
+    let f = fallen(&c.fall, files)?;
+    let Some(at) = c.under.as_ref().filter(|a| a.len() == f.pattern.at.len()) else { return Ok(f) };
+    Ok(Arc::new(Fallen { pattern: Pattern { at: at.iter().map(|p| wide(*p)).collect(), ..f.pattern.clone() }, said: f.said.clone() }))
 }
 
 /// The pattern cut and laid.
@@ -346,7 +357,8 @@ fn coarse(f: &Fall, files: &Files, walls: &[Wall], fine: &Pattern) -> Option<Vec
     let was = flat(&p);
     fall(&mut b, &r).ok()?;
     // What passes through itself would go on doing so.
-    if crossings(&b.at, &b.tris, g.step) > p.tris.len() / 200 { return None }
+    let through = crossings(&b.at, &b.tris, g.step);
+    if through > 0 && r.apart > 0. && untangle::untangle(&mut b, &r, through) > p.tris.len() / 200 || through > p.tris.len() / 200 && r.apart == 0. { return None }
     let tree = relay_mesh::bvh::Bvh::new(p.tris.iter().map(|t| t.map(|v| narrow(was[v as usize]))).collect());
     use rayon::prelude::*;
     own.par_iter().with_min_len(256).map(|q| {
@@ -372,7 +384,7 @@ fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
     }
     o.held = p.held.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect();
     o.held.sort_unstable();
-    if let Cut::Wear(w) = cut { o.sides = Some(wear::sides(&o.at, &o.tris, &o.flat, w, 0.002)) }
+    if let Cut::Wear(w) = cut { o.slack = p.slack.clone(); o.arms = p.arms.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect(); o.sides = Some(wear::sides(&o.at, &o.tris, &o.flat, w, 0.002, p.slack.as_deref().map(|s| (s, &o.arms[..])))) }
     o
 }
 
@@ -440,14 +452,17 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     let t = std::time::Instant::now();
     // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
     // plates over each other, which cloth could get between: one skin round all of it.
-    let mut on: Vec<Mesh> = f.on.iter().zip(on).map(|(s, m)| armoured(s).map_or(Ok(m.clone()), |plates| wear::wrapped(m, if plates { POCKET } else { 0. }, within))).collect::<Result<_, _>>()?;
+    let between = if let Cut::Wear(w) = &f.cut { wear::legs_of(w, files)? } else { None };
+    let clear = |m: &Mesh| { let mut m = m.clone(); if let Some(b) = between { let of: Vec<bool> = m.tris().map(|t| !b.across(t.map(|v| m.positions[v as usize]))).collect(); if of.contains(&false) { m = m.select_faces(|t| of[t]) }  let mut at = m.positions.to_vec(); b.clear(&mut at); m.positions = at.into() } m };
+    let on: Vec<Mesh> = on.iter().map(clear).collect();
+    let mut on: Vec<Mesh> = f.on.iter().zip(&on).map(|(s, m)| armoured(s).map_or(Ok(m.clone()), |plates| wear::wrapped(m, if plates { POCKET } else { 0. }, within))).collect::<Result<_, _>>()?;
     let mut ends = Vec::new();
     if let Cut::Wear(w) = &f.cut {
         let (body, open) = wear::ended(wear::on(w, files)?);
         if body.faces() == 0 {
             return Err("what it is worn on has no skin".into());
         }
-        on.push(wear::wrapped(&body, 0., None)?);
+        on.push(wear::wrapped(&clear(&body), 0., None)?);
         ends = open;
     }
     let mut walls: Vec<Wall> = on.iter().enumerate().map(|(i, m)| match (all.get(i), f.on.get(i)) {
@@ -490,6 +505,25 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
         }
     }
     out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+    // ---- through itself nowhere, whatever it fell from
+    if p.air.is_none() && f.layers {
+        for turn in 0..3 {
+            let through = crossings(&b.at, &b.tris, f.step);
+            if through == 0 { break }
+            let was = b.at.clone();
+            let left = untangle::untangle(&mut b, &rules, through);
+            if left < through / 4 && turn < 2 {
+                // Then it hangs a moment more, each layer on the side it is on now.
+                let mut r = self::rules(f, &walls);
+                (r.from, r.time) = (1., 1.4);
+                if fall(&mut b, &r).is_err() { b.at.clone_from(&was) }
+                let mut layers = Layers::new(&b.at, &b.tris, rules.apart, f.step);
+                fair(&mut b.at, &p, &b.held, FAIR / 2, Some(&mut layers));
+            }
+            out_of(&mut b, &walls, f.floor, f.gap - 0.0005, f.least - 0.0003);
+            if crossings(&b.at, &b.tris, f.step) >= through { b.at = was; break }
+        }
+    }
     let x = std::mem::take(&mut b.at);
     use rayon::prelude::*;
     let skin = |q: V| walls.iter().filter_map(|w| w.look(q, 0.1)).map(|l| l.0).chain(f.floor.map(|z| q[2] - z)).fold(f64::MAX, f64::min);
@@ -709,7 +743,7 @@ pub fn crossed(x: &[V], tris: &[[u32; 3]], step: f64) -> Vec<V> {
 
 /// The mesh of a cloth: a sheet with a thickness and a hem, or a cord along one of its lines.
 pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
-    let f = fallen(&c.fall, files)?;
+    let f = lies(c, files)?;
     let p = &f.pattern;
     if let Some((line, r)) = &c.cord {
         return cord(p, line, *r);
@@ -723,7 +757,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
         return trim::extra(e, c.trim.as_deref(), &laid(c, p, &m, &half)?, files);
     }
     if c.t > 0. && p.air.is_none() {
-        let mut o = thick(&m, c.t as f32, &border, matches!(c.fall.cut, Cut::Wear(_)));
+        let mut o = thick(&m, c.t as f32, &border, matches!(c.fall.cut, Cut::Wear(_)), c.hem as f32);
         if matches!(c.fall.cut, Cut::Wear(_) | Cut::Sewn(_)) {
             // Which side of it a face is on, for what is worn over and under it.
             let (n, front) = (o.faces(), m.faces());
@@ -736,6 +770,35 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
     } else { let mut m = m; let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
 }
 
+/// A garment as it fell, before it was thinned, for a normal map to be baked from: the outer side made smooth and fine, the rest
+/// of it as it is. None of what is no garment cut to a body.
+pub fn detailed(s: &Shape, files: &Files) -> Result<Option<Mesh>, String> {
+    let Shape::Solid(s) = s else { return Ok(None) };
+    let crate::recipe::Solid::Cloth(c) = s.as_ref() else { return Ok(None) };
+    if c.cord.is_some() || c.extra.is_some() || c.t <= 0. || !matches!(&c.fall.cut, Cut::Wear(w) if w.fit.is_some()) { return Ok(None) }
+    let f = lies(c, files)?;
+    let front = sheet(c, &f.pattern)?.0.faces();
+    let sheet = rounded(&whole(&f.pattern));
+    let n = crate::rig::smooth_normals(&sheet);
+    let half = c.t as f32 * 0.5;
+    let tris: Vec<[u32; 3]> = sheet.tris().collect();
+    let mut o = Mesh::from_triangles(sheet.positions.iter().zip(&n).map(|(p, n)| relay_mesh::math::add(*p, relay_mesh::math::mul(*n, half))).collect(), &tris);
+    o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(sheet.v2s("uv").unwrap_or_default().to_vec())));
+    o.set_layer("normal", Domain::Corner, Data::V3(Arc::new(o.corner_verts.iter().map(|v| n[*v as usize]).collect())));
+    o.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new(vec![crate::tex::sewn::SHEET; tris.len()])));
+    let mut rest = make(c, files)?.select_faces(|t| t >= front);
+    rest.layers.retain(|l| matches!(l.name.as_str(), "uv" | "soft"));
+    rest = rest.compact();
+    let own = crate::rig::smooth_normals(&rest);
+    let soft = rest.f32s("soft").map(<[f32]>::to_vec);
+    let normal = (0..rest.corners()).map(|c| if soft.as_ref().is_some_and(|s| s[c / 3] == 1.) { own[rest.corner_verts[c] as usize] } else { rest.face_normal(c / 3) }).collect();
+    rest.set_layer("normal", Domain::Corner, Data::V3(Arc::new(normal)));
+    rest.layers.retain(|l| l.name != "soft");
+    rest.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new(vec![crate::tex::sewn::PATCH; rest.faces()])));
+    o.append(&rest);
+    Ok(Some(o))
+}
+
 /// How far each side is from the sheet at a point: more where it is folded over.
 fn half(t: f32, border: &[f32], v: usize) -> f32 {
     t * 0.5 * (1. + 0.8 * border.get(v).copied().unwrap_or(0.))
@@ -746,11 +809,16 @@ fn laid<'a>(c: &'a Cloth, p: &'a Pattern, m: &'a Mesh, half: &'a dyn Fn(usize) -
     Ok(trim::Laid { wear, pattern: p, sheet: m, half, t: c.t as f32 })
 }
 
+/// All of a cloth as it fell, and where each corner of it is on the flat cloth.
+fn whole(p: &Pattern) -> Mesh {
+    let mut m = Mesh::from_triangles(p.at.iter().map(|q| narrow(*q)).collect(), &p.tris);
+    m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(p.flat.iter().flatten().map(|q| q.map(|x| x as f32)).collect())));
+    m
+}
+
 /// The one sheet a cloth is made from, thinned, and which of its points are where it is folded over.
 fn sheet(c: &Cloth, p: &Pattern) -> Result<(Mesh, Vec<f32>), String> {
-    let x: Vec<[f32; 3]> = p.at.iter().map(|q| narrow(*q)).collect();
-    let mut m = Mesh::from_triangles(x, &p.tris);
-    m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(p.flat.iter().flatten().map(|q| q.map(|x| x as f32)).collect())));
+    let mut m = whole(p);
     // A sheet fell in triangles as wide as its narrowest folds: rounded off, it has the same number where it bends.
     let mut most = c.tris as usize;
     if !matches!(c.fall.cut, Cut::Wear(_)) && p.air.is_none() {
@@ -853,7 +921,7 @@ fn from_border(m: &Mesh, hem: f32) -> Vec<f32> {
 }
 
 /// Both sides of a sheet, `t` apart, twice that where it is folded over, and its rim.
-fn thick(m: &Mesh, t: f32, border: &[f32], sewn: bool) -> Mesh {
+fn thick(m: &Mesh, t: f32, border: &[f32], sewn: bool, hem: f32) -> Mesh {
     use relay_mesh::math::{add, mul};
     let n = crate::rig::smooth_normals(m);
     let half = |v: usize| half(t, border, v);
@@ -890,6 +958,9 @@ fn thick(m: &Mesh, t: f32, border: &[f32], sewn: bool) -> Mesh {
     o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(u)));
     o.set_layer("wear", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= back { 1. } else { 0. }).collect())));
     o.set_layer("inner", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f >= front && f < back { 1. } else { 0. }).collect())));
+    // A hem is stitched near its inner edge; what has none, close to where it was turned in.
+    let deep = if hem > 0. { (hem * 0.85).min(0.045) } else { 0.005 };
+    o.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f < back { crate::tex::sewn::SHEET + deep } else { 0. }).collect())));
     // A fold is round where two of its triangles meet sharply too, and a sheet lies in one piece for its paint; the rim has its edge.
     o.set_layer("soft", Domain::Face, Data::F32(Arc::new((0..faces).map(|f| if f < back { 1. } else { 2. }).collect())));
     o
@@ -1111,7 +1182,7 @@ pub struct Sewn {
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
     let Shape::Solid(s) = s else { return Sewn::default() };
     match s.as_ref() {
-        crate::recipe::Solid::Cloth(c) => fallen(&c.fall, files).map_or(Sewn::default(), |f| {
+        crate::recipe::Solid::Cloth(c) => lies(c, files).map_or(Sewn::default(), |f| {
             let p = &f.pattern;
             let mut points: Vec<_> = p.at.iter().map(|q| (narrow(*q), false)).collect();
             p.arms.iter().for_each(|v| points[*v as usize].1 = true);
@@ -1186,6 +1257,17 @@ pub fn finer(s: &Shape, edge: f64, under: f64) -> Shape {
         Solid::Moved { of, xf } => Solid::Moved { of: finer(of, edge, under), xf: *xf },
         _ => return s.clone(),
     }))
+}
+
+/// The same garment, or what is sewn on it, where it lies under what is worn over it.
+pub fn laid_under(s: &mut Shape, at: &Arc<Vec<[f32; 3]>>) {
+    use crate::recipe::Solid;
+    let Shape::Solid(b) = s else { return };
+    match b.as_mut() {
+        Solid::Cloth(c) => c.under = Some(at.clone()),
+        Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => laid_under(of, at),
+        _ => {}
+    }
 }
 
 /// What kind of garment it is, when it is one.
