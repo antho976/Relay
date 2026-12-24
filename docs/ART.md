@@ -841,8 +841,8 @@ materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) get
 
 - **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 51 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
-  game stay in use). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
-  `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 16.1 MB, a 2K set's picture 1 MB; the
+  game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
+  `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 17.1 MB, a 2K set's picture 1 MB; the
   pixel shader has 696 instructions with it and 566 without; the same file again changes nothing. Seen from 2 m (1.35 mm a pixel) brightness
   is the same within 0.25 of 255. Lumen follows no reflection over a roughness of 0.4, so on metal near that a tile shows stronger than here.
 - **The ragdoll** as the mesh's Physics Asset (`art_body.py`): the manifest's bodies on its bones instead of the capsules the engine

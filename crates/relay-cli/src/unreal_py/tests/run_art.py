@@ -910,6 +910,11 @@ for version in (8, 9):
     check(newer_tiles["ok"] and "T_ArtGrain" in newer_tiles["renewed"] and tags["/Game/Relay/T_ArtGrain"]["RelayGrain"] == "2" and drawn() == "2g2", newer_tiles)
     gone = run("chest", grain={"why": "relay-art is not installed"})
     check(gone["ok"] and saved == [] and wood.values["Grain"] is True and drawn() == "2g2" and "relay-art is not installed" not in gone.get("notes", []), gone)
+    # Tiles that somebody deleted are made again, and the parent that stood on them is drawn anew: without them it does not compile.
+    del world["/Game/Relay/T_ArtGrain"], tags["/Game/Relay/T_ArtGrain"]
+    back = run("chest", grain=dict(with_tiles, library=2))
+    check(back["ok"] and "T_ArtGrain" in back["new"] and "M_Art" in back.get("renewed", []) and drawn() == "2g2", back)
+    check("new" not in run("chest", grain=dict(with_tiles, library=2)) and saved == [], "and only once")
     # Without its parent an instance is made anew; a profile that somebody turned keeps what they gave it.
     wax.parent, wax.subsurface_profile.settings.mean_free_path_distance = None, 3.0
     alone = run("lamp")

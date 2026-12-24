@@ -547,7 +547,8 @@ def our_parent(way=""):
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
-        if make in (drawn[0], drawn[0].split("g")[0]) or way not in DRAWN or path in looked_over:
+        lost = bool(tiles_new) and "g" in drawn[0]  # its tiles were deleted: it does not compile until it has the new ones
+        if make in (drawn[0], drawn[0].split("g")[0]) and not lost or way not in DRAWN or path in looked_over:
             return m
         looked_over.add(path)
         stands = drawing(m)
