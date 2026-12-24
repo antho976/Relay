@@ -1,7 +1,4 @@
-// The kernel all light is followed by: samples of pixels for the film, and scouts for the pool.
-
-const FILM = 0u;
-const FILL = 1u;
+// The kernels light is followed by: samples of pixels for the film, and scouts for the pool.
 
 /// What the samples of a pixel brought.
 struct Sum {
@@ -15,7 +12,7 @@ struct Sum {
 }
 @group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
 @group(1) @binding(1) var<storage, read_write> wants: array<u32>;
-/// The pixels that want more, one after another.
+/// The pixels that want more, one after another; in its other half those that still do when a pass over them is done.
 @group(1) @binding(2) var<storage, read_write> list: array<u32>;
 
 fn add(sum: ptr<function, Sum>) {
@@ -41,18 +38,20 @@ fn add(sum: ptr<function, Sum>) {
 
 fn nothing() -> Seen { var o: Seen; return o; }
 
-fn film(px: u32) {
+/// Samples a pixel until it has what it wants, or is out of steps: a piece of work in which one goes on for long would
+/// leave the card waiting for that one. Says whether there is more to do.
+fn film(px: u32, most_: u32) -> bool {
     let at = vec2u(px % S.size.x, px / S.size.x + S.band_top);
     var sum = sums[px];
     var k = sum.n;
-    let want = min(wants[px], k + C.most);
-    if k >= want { return; }
+    let want = wants[px];
+    var steps = 0u;
     var begun = false;
     loop {
         if what == REST {
             if laters > 0u { take_up(); } else {
                 if begun { add(&sum); }
-                if k >= want { break; }
+                if k >= want || steps >= most_ { break; }
                 r = sampler_at(at.x, at.y, S.seed, k);
                 if has(MOVES) { timed(); }
                 let q = (vec2f(at) + 0.5 + tent(two())) / vec2f(S.size);
@@ -64,9 +63,11 @@ fn film(px: u32) {
             }
         }
         step();
+        steps += 1u;
     }
-    sum.n = want;
+    sum.n = k;
     sums[px] = sum;
+    return k < want;
 }
 
 /// Four by four pixels, in an order that is spread out however soon it is left off.
@@ -111,15 +112,21 @@ fn fill(block: vec2u, k: u32) {
     }
 }
 
+/// The `round` pixels of the half `mode` of the list, `most` steps each.
 @compute @workgroup_size(64)
 fn paths(@builtin(global_invocation_id) id: vec3u) {
     let i = C.first + id.x;
-    if C.mode == FILM {
-        if i < atomicLoad(&counts[0]) { film(list[i]); }
-    } else {
-        let blocks = (S.size + 3u) / 4u;
-        let all = blocks.x * blocks.y;
-        // Each of a round's scouts has its own turn through the picture; `most` is how many all of them are.
-        if i < C.most { fill(vec2u(i % all % blocks.x, i % all / blocks.x), C.round + i / all); }
-    }
+    if i >= C.round { return; }
+    let half_ = S.size.x * S.band_rows;
+    let px = list[i + C.mode * half_];
+    if film(px, C.most) { list[atomicAdd(&counts[MORE], 1u) + (1u - C.mode) * half_] = px; }
+}
+
+/// Each of a round's scouts has its own turn through the picture; `most` is how many all of them are.
+@compute @workgroup_size(64)
+fn scouting(@builtin(global_invocation_id) id: vec3u) {
+    let i = C.first + id.x;
+    let blocks = (S.size + 3u) / 4u;
+    let all = blocks.x * blocks.y;
+    if i < C.most { fill(vec2u(i % all % blocks.x, i % all / blocks.x), C.round + i / all); }
 }

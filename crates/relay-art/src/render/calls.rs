@@ -5,7 +5,8 @@ use super::ask::{Ask, Floor, MatAsk, Sources, ThingAsk, Tiled, WorldAsk};
 use crate::fx::{FxAsk, Said};
 use super::draw::{draw, Given};
 use super::light::World;
-use super::material::{of_look, Material, Picture};
+use super::keep;
+use super::material::{Material, Picture};
 use super::shoot::Print;
 use crate::rig::calls::is_figure_file;
 use crate::finish::Finished;
@@ -23,7 +24,7 @@ use std::sync::Arc;
 type Answer = Result<Value, Value>;
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-const DRAWN_BY: &str = "render 3";
+const DRAWN_BY: &str = "render 4";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
 
@@ -84,7 +85,8 @@ impl Reader<'_> {
                 }
             });
         }
-        Ok((out, t.metres as f32))
+        let grain = m.grain.zip(m.get(Kind::Grain)).and_then(|([metres, strength], b)| crate::tex::grain::Laid::new(b, metres, strength)).map(Arc::new);
+        Ok((out, t.metres as f32, grain))
     }
 
     /// A tile as a cover or water reads it: small ones of it for what is far off.
@@ -117,10 +119,11 @@ impl Reader<'_> {
             let Some(c) = recipe.covers.iter().find(|c| c.name == m.name) else {
                 // A tile called T_Bark is what Bark is of, here as in a game.
                 if let Some(t) = recipe.tiles.iter().find(|t| t.name.strip_prefix("T_") == Some(&m.name)).filter(|_| m.color_map.is_none() && m.glass <= 0.) {
-                    let ([color, normal, orm, _], metres) = self.tile(Some(recipe), &t.name)?;
+                    let ([color, normal, orm, _], metres, grain) = self.tile(Some(recipe), &t.name)?;
                     let lay = |p: Option<Arc<Picture>>| p.map(|p| super::material::Laid::plain(p, 1. / metres.max(1e-6)));
                     (m.color_map, m.normal_map, m.orm_map) = (lay(color), lay(normal).map(|l| (l, 1.)), lay(orm));
                     (m.color, m.rough, m.metal, m.guessed) = ([1.; 3], 1., 1., false);
+                    m.grain = grain.map(|g| (g, 1. / metres.max(1e-6)));
                 }
                 continue
             };
@@ -150,7 +153,7 @@ impl Reader<'_> {
             let m = self.service.bodies(self.root, &recipe, &[name.to_string()])?.remove(0);
             self.seen.borrow_mut().update(&m.key);
             return match &m.figure.maps {
-                Some(maps) => Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { grooms: m.figure.grooms.clone(), ..f })).map_err(fail),
+                Some(maps) => keep::figure(self.which(&m.key, name), || Figure::read(&crate::rig::glb::write(&Figure { maps: Some(within(maps)), ..(*m.figure).clone() }), name).map(|f| Arc::new(Figure { grooms: m.figure.grooms.clone(), ..f }))).map_err(fail),
                 None => Ok(m.figure),
             };
         }
@@ -162,9 +165,16 @@ impl Reader<'_> {
             }));
         };
         self.seen.borrow_mut().update(&o.built.key);
-        let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
-        let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
-        Ok(Arc::new(Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map_err(fail)?))
+        keep::figure(self.which(&o.built.key, name), || {
+            let beside = o.built.finished.maps.as_ref().filter(|m| !m.out.within());
+            let whole = beside.map(|m| crate::tex::stuff::dressed(crate::gltf::write_glb(&Finished { maps: Some(within(m)), ..o.built.finished.clone() }), &o.built.stuffs));
+            Figure::read(whole.as_ref().unwrap_or(&o.built.glb), name).map(Arc::new)
+        }).map_err(fail)
+    }
+
+    /// What was built, by which it is known once it is read.
+    fn which(&self, built: &[u8; 32], name: &str) -> [u8; 32] {
+        *blake3::Hasher::new().update(built).update(&[self.small.get() as u8]).update(name.as_bytes()).finalize().as_bytes()
     }
 }
 
@@ -217,7 +227,7 @@ fn shown(p: &Print, most: usize) -> (Vec<u8>, [usize; 2]) {
         (0..3).for_each(|k| c[k] += 0.18 * left);
         c[3] = 1.;
     });
-    (s.png(false), s.size)
+    (s.png_soon(false), s.size)
 }
 
 /// The same part of a picture from elsewhere as `part` is of this one, as large as `to`, and beside it what was drawn.
@@ -370,7 +380,8 @@ impl Service {
             let key = (t.of.clone(), t.figure.clone());
             if !read.contains_key(&key) {
                 let f = reader.figure(&t)?;
-                let mut m = of_look(&f.look, &f.mats, &mut notes);
+                let (mut m, said) = keep::look(&f);
+                notes.extend(said);
                 if t.of.ends_with(".star") {
                     let (_, text) = Self::read_recipe(root, &t.of)?;
                     let other = self.engine.recipe(&t.of, &text).map_err(|e| json!({"ok": false, "error": e}))?;
@@ -445,7 +456,13 @@ impl Service {
         if let Some(film) = &ask.video {
             return self.filmed(root, &d, film, &ask, (&name, &out, &kept, &key), notes);
         }
-        let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), d.print.png(ask.deep))];
+        let look = || -> Result<(Vec<u8>, [usize; 2]), Value> { match &with {
+            None => Ok(shown(&d.print, SHOWN)),
+            Some(b) => Ok(shown(&paired(b, ask.part, &d.print).map_err(|e| fail(format!("{}: {e}", ask.beside.as_deref().unwrap_or_default())))?, SHOWN * 7 / 4)),
+        } };
+        let (png, look) = rayon::join(|| if ask.draft { d.print.png_soon(ask.deep) } else { d.print.png(ask.deep) }, look);
+        let (small, size) = look?;
+        let mut files: Vec<(String, Vec<u8>)> = vec![(out.clone(), png)];
         let mut v = json!({"name": name, "path": out, "width": d.print.size[0], "height": d.print.size[1]});
         if let Some(g) = &d.glow {
             files.push((beside(&out, ".glow.png"), g.png(ask.deep)));
@@ -479,10 +496,6 @@ impl Service {
             v["sheet"] = json!(files[files.len() - 1].0);
             v["cells"] = s;
         }
-        let (small, size) = match &with {
-            None => shown(&d.print, SHOWN),
-            Some(b) => shown(&paired(b, ask.part, &d.print).map_err(|e| fail(format!("{}: {e}", ask.beside.as_deref().unwrap_or_default())))?, SHOWN * 7 / 4),
-        };
         let see = format!(".relay-art/views/{name}.render.png");
         files.push((see.clone(), small));
         (v["preview"], v["tokens"]) = (json!(see), json!((size[0] * size[1]).div_ceil(750)));

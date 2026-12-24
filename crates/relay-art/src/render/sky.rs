@@ -107,7 +107,7 @@ fn air(s: &str) -> AirAsk {
     match s {
         "soft" => AirAsk { far: 3200., ..k },
         "misty" => AirAsk { far: 700., mist: 60., thick: 420., ..k },
-        "valley" => AirAsk { far: 2600., mist: 34., thick: 170., uneven: 0.8, ..k },
+        "valley" => AirAsk { far: 2600., mist: 26., thick: 520., uneven: 0.8, ..k },
         "sea" => AirAsk { far: 3600., mist: 30., thick: 14., flat: 1., uneven: 0.5, ..k },
         _ => k,
     }

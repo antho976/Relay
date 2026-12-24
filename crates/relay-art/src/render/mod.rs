@@ -15,6 +15,7 @@ pub mod eye;
 pub mod flame;
 pub mod gpu;
 pub mod hair;
+mod keep;
 pub mod light;
 pub mod material;
 pub mod pool;

@@ -40,6 +40,8 @@ pub struct Seen {
     /// For the cleaning: the surface's colour and the way it faces.
     pub color: V3,
     pub normal: V3,
+    /// And how dull it is: its roughness.
+    pub dull: f32,
     /// Light the surface itself gives, no brighter than white.
     pub glow: V3,
     /// Light the air sends the eye itself, and how much of what is clear gets through it.
@@ -147,13 +149,13 @@ struct Way {
     /// read of the light others found is no finer than that.
     apart: f32,
     parting: f32,
+    /// How far it has come from the eye.
+    gone: f32,
     depth: u32,
     /// How often it may still go two ways at clear glass.
     splits: u32,
     /// How much the air has let through so far.
     veil: f32,
-    /// Metres from the eye.
-    gone: f32,
     /// It comes from a strand of hair, past others: what each of them leaves of it, as a power. What the world lights
     /// it by is counted.
     combed: Option<V3>,
@@ -235,7 +237,7 @@ impl Scene {
                 return true;
             }
             // Its own chance for each face, so two sheets of leaves do not fail together.
-            let a = mat.there_on(uv(f.uv, m), || marks(f, m), m.t * self.fine, || self.slant(m, d, when));
+            let a = mat.there_on(uv(f.uv, m), || marks(f, m), self.breadth(m.t), || self.slant(m, d, when));
             // The eye sees thin cloth and what is behind it: nothing is left to chance.
             if camera && mat.over > 0. {
                 return a > 0.;
@@ -251,7 +253,7 @@ impl Scene {
             return Some((h.met(&s, add(o, mul(d, s.t)), d).facing(), s.t));
         }
         let m = m.filter(|m| self.faces[m.tri as usize].subject)?;
-        Some((self.point(d, &m, &Inside::default(), 0., r.when, m.t * self.fine).ns, m.t))
+        Some((self.point(d, &m, &Inside::default(), 0., r.when, self.breadth(m.t), false).ns, m.t))
     }
 
     /// How far off the first thing on a camera's ray is.
@@ -292,7 +294,7 @@ impl Scene {
                 let c = dot(unit(cross(sub(b, a), sub(c, a))), d);
                 let once = fresnel(c, mat.ior);
                 let once = if mat.thin { 2. * once / (1. + once) } else { once };
-                let color = if mat.color_map.is_some() { mat.read(uv(f.uv, m), [1.; 3], 1.5, 0.).surface.color } else { mat.color };
+                let color = if mat.color_map.is_some() { mat.read(uv(f.uv, m), [1.; 3], 1.5, 0., f32::MAX).surface.color } else { mat.color };
                 lets = color.map(|c| (if mat.thin { c } else { c.sqrt() }) * (1. - once) * mat.glass);
                 if !mat.thin {
                     (0..3).for_each(|k| in_glass[k] += mat.absorb[k] * if c < 0. { -m.t } else { m.t });
@@ -308,8 +310,15 @@ impl Scene {
         (std::array::from_fn(|k| left[k] * (-in_glass[k].max(0.)).exp()), glass)
     }
 
-    /// `foot`: how many metres one look at it covers; less than 0 where only its colours on the whole matter.
-    fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32, when: f32, foot: f32) -> Point {
+    /// How wide a point of the picture is so many metres on.
+    #[inline]
+    fn breadth(&self, on: f32) -> f32 {
+        self.pixel[0] + self.pixel[1] * on
+    }
+
+    /// `wide`: how many metres across is what is seen of it at once, looked at straight; `whole`: only a cover's colours on the whole matter.
+    #[allow(clippy::too_many_arguments)]
+    fn point(&self, d: V3, m: &Met, inside: &Inside, least: f32, when: f32, wide: f32, whole: bool) -> Point {
         let f = &self.faces[m.tri as usize];
         let [a, b, third] = self.corners_of(m, when);
         let normal = self.ways_of(m, when);
@@ -330,12 +339,13 @@ impl Scene {
         };
         let uv = uv(f.uv, m);
         let color = std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.);
-        let mut read = mat.read(uv, color, ior, least);
+        // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
+        let mut read = mat.read(uv, color, ior, least, 0.6 * wide / dot(face, d).abs().max(0.05).sqrt());
         if let Some(t) = self.tint(m) {
             read.surface.color = by(read.surface.color, t);
         }
         if let Some(w) = &mat.water {
-            let top = w.top(uv, color, foot.max(0.) * 0.6);
+            let top = w.top(uv, color, wide * 0.6);
             read.bump = Some(unit([top.lean[0], top.lean[1], 1.]));
             // Some of it is white and the rest clear: which, where a ray meets it, is left to where that is.
             let pick = ((at[0].to_bits() ^ at[1].to_bits().rotate_left(11) ^ at[2].to_bits().rotate_left(19)).wrapping_mul(0x9e37_79b9) >> 8) as f32 / 16_777_216.;
@@ -371,7 +381,7 @@ impl Scene {
             // A land with water or paths says so in its B and A; anything else has a full A.
             let a = (f.color[0][3] as f32 * w + f.color[1][3] as f32 * m.u + f.color[2][3] as f32 * m.v) / 255.;
             let land = if f.color.iter().all(|c| c[3] < 140) { [color[2], (a * 2.).min(1.)] } else { [0.; 2] };
-            let l = c.lies(at, ns, [color[0], color[1], land[0], land[1], color[2]], foot.max(0.), foot < 0., own);
+            let l = c.lies(at, ns, [color[0], color[1], land[0], land[1], color[2]], wide, whole, own);
             (read.surface.color, ns) = (l.color, l.ns);
             if let Some(t) = self.tint(m) { read.surface.color = by(read.surface.color, t) }
             read.surface.alpha = (l.rough * l.rough).max(least);
@@ -408,7 +418,7 @@ impl Scene {
             let f = &self.faces[tri as usize];
             let m = &self.mats[f.mat as usize];
             if m.emit_map.is_some() {
-                return m.read(uv(f.uv, &Met { t: 0., u: b, v: c, tri, of: ONCE }), [1.; 3], 1.5, 0.).emit;
+                return m.read(uv(f.uv, &Met { t: 0., u: b, v: c, tri, of: ONCE }), [1.; 3], 1.5, 0., f32::MAX).emit;
             }
         }
         f.aim.glow
@@ -591,6 +601,7 @@ impl Scene {
             let s: Box<Seen> = s;
             (out.light, out.air, out.color, out.glow) = (add(out.light, s.light), add(out.air, s.air), add(out.color, s.color), add(out.glow, s.glow));
             out.normal = add(mul(out.normal, a), mul(s.normal, 1. - a));
+            out.dull = out.dull * a + s.dull * (1. - a);
             (out.clear, out.veil, out.shade) = (out.clear + s.clear, out.veil + s.veil, [out.shade[0] + s.shade[0], out.shade[1] + s.shade[1]]);
         }
     }
@@ -668,6 +679,7 @@ impl Scene {
             let far = strand.as_ref().map_or(far, |s| s.1.t);
             let floor = floor.filter(|_| strand.is_none());
             t.apart += t.parting * far;
+            t.gone += far;
             if let Some(w) = self.wide.as_ref().filter(|_| t.eye && t.inside.n == 0) {
                 let (lets, light) = w.along(o, d, far);
                 out.air = add(out.air, by(t.keep, light));
@@ -773,9 +785,7 @@ impl Scene {
                 }
                 return;
             };
-            t.gone += h.t;
-            let foot = if t.bounced > 0 { -1. } else { t.gone * self.fine };
-            let mut p = self.point(d, &h, &t.inside, t.least, r.when, foot);
+            let mut p = self.point(d, &h, &t.inside, t.least, r.when, self.breadth(t.gone) + t.apart, t.bounced > 0);
             let face = &self.faces[h.tri as usize];
             if t.first {
                 out.subject = face.subject as u32 as f32;
@@ -784,7 +794,7 @@ impl Scene {
             // How much of what the eye meets here is this.
             let mut shows = 1.;
             if t.eye && self.mats[face.mat as usize].over > 0. {
-                let a = self.mats[face.mat as usize].there_on(uv(face.uv, &h), || marks(face, &h), h.t * self.fine, || self.slant(&h, d, r.when));
+                let a = self.mats[face.mat as usize].there_on(uv(face.uv, &h), || marks(face, &h), self.breadth(h.t), || self.slant(&h, d, r.when));
                 if a < 1. {
                     let mut s = Box::new(Seen::default());
                     self.go(Way { o: p.start(d), keep: mul(t.keep, 1. - a), ..t.clone() }, &mut s, rules, &mut r.aside(2), places);
@@ -820,7 +830,7 @@ impl Scene {
                 t.told = true;
                 let c = if most(p.emit) > 0. { p.emit.map(|e| e.min(1.)) } else { add(mul(p.s.color, 1. - p.s.coat * 0.04), [p.s.shine; 3]).map(|c| c.min(1.)) };
                 out.color = by(t.keep, c);
-                out.normal = p.ns;
+                (out.normal, out.dull) = (p.ns, p.s.alpha.sqrt());
             }
             let mat = &self.mats[p.mat as usize];
             // What falls on its matte part is known already, from others that came here: only its shine goes on.

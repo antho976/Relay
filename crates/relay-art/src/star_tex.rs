@@ -239,10 +239,10 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-const KINDS: [(&str, Kind); 21] = [
+const KINDS: [(&str, Kind); 22] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
-    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End),
+    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End), ("veins", Kind::Veins),
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.
@@ -453,6 +453,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             share: b.f64("share", 0.5)?.clamp(0., 1.),
             wide: b.f64("wide", if matches!(kind, Kind::Rings | Kind::Knots) { 0.4 } else { size * 0.02 })?.max(1e-6),
             shift: b.f64("shift", 0.5)?,
+            fine: false,
         })))
     }
 
@@ -704,12 +705,12 @@ pub fn tex(builder: &mut GlobalsBuilder) {
 
     /// One coat. What it does not name stays as it was under it.
     fn layer<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, heap: Heap<'v>) -> anyhow::Result<LayerValue> {
-        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha"], 0, &args.items, &kwargs)?;
+        let b = bind("layer", &["color", "rough", "metal", "height", "mask", "fill", "glow", "multiply", "alpha", "grain", "level"], 0, &args.items, &kwargs)?;
         let f = |n: &str| b.get(n).map(|v| field(v, &b.what(n))).transpose();
         let paint = |n: &str| b.get(n).map(|v| colors(v, heap, &b.what(n))).transpose();
-        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")? };
-        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.fill == 0. {
-            anyhow::bail!("layer() says nothing: give it color, rough, metal, height, glow or alpha");
+        let l = Layer { color: paint("color")?, rough: f("rough")?, metal: f("metal")?, height: f("height")?, mask: f("mask")?, fill: b.f64("fill", 0.)?.clamp(0., 1.), glow: paint("glow")?, multiply: b.bool("multiply", false)?, alpha: f("alpha")?, grain: b.get("grain").map(|v| grain_of(v, heap)).transpose()?, level: b.f64("level", 0.)?.clamp(0., 1.) };
+        if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.height.is_none() && l.glow.is_none() && l.alpha.is_none() && l.grain.is_none() && l.fill == 0. && l.level == 0. {
+            anyhow::bail!("layer() says nothing: give it color, rough, metal, height, glow, alpha or grain");
         }
         if let Some(Field::Num(h)) = &l.height {
             if h.abs() > 0.05 {
@@ -864,9 +865,19 @@ pub(crate) fn stuff_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Ev
     Ok(s)
 }
 
+/// `grain="oak"`, or ("oak", 1.5) for one half as large again: the fine tile of a coat.
+fn grain_of<'v>(v: Value<'v>, heap: Heap<'v>) -> anyhow::Result<(u8, f64)> {
+    let pair = if v.unpack_str().is_some() { Vec::new() } else { list(v, heap, "layer() `grain`")? };
+    let (name, large) = match pair[..] { [n, k] => (n, num(k, "layer() `grain` size")?), _ => (v, 1.) };
+    let name = name.unpack_str().ok_or_else(|| anyhow::anyhow!("layer() `grain` is the name of a fine tile, \"none\", or (name, times its size), not {}", v.get_type()))?;
+    if !(0.25..=4.).contains(&large) { anyhow::bail!("layer() `grain` size is .25 to 4 times its own, not {large}") }
+    let name = known(name, "layer() `grain`", &crate::tex::grain::names())?;
+    Ok((crate::tex::grain::number(&name).expect("known"), large))
+}
+
 /// `texture(...)` of an asset or a figure, read; its material names are looked at later.
 pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Texture> {
-    let b = bind("texture", &["mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets"], 1, args, kwargs)?;
+    let b = bind("texture", &["mats", "size", "margin", "light", "high", "cage", "over", "dense", "uv", "green", "out", "lightmap", "sets", "grain"], 1, args, kwargs)?;
     let heap = eval.heap();
     let s = store(eval)?;
     let span = here(eval, &s.file);
@@ -918,6 +929,14 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         Some(v) if v.downcast_ref::<SolidValue>().is_some() => vec![part(v)?],
         Some(v) => list(v, heap, "texture() `high`")?.into_iter().map(part).collect::<anyhow::Result<_>>()?,
     };
+    let grain = match b.get("grain") {
+        Some(v) if v.unpack_bool().is_some() => f64::from(v.unpack_bool() == Some(true)),
+        _ => { let g = b.f64("grain", 1.)?; if (0. ..=3.).contains(&g) { g } else { anyhow::bail!("texture() `grain` is how strong the fine tiles of the materials are, 0 (none) to 3, not {g}") } }
+    };
+    let mut over = b.get("over").map_or(Ok(Vec::new()), |v| layers(v, heap, "texture() `over`"))?;
+    if grain == 0. {
+        mats.iter_mut().flat_map(|m| &mut m.1.layers).chain(&mut over).for_each(Layer::whole);
+    }
     Ok(Texture {
         size,
         auto: b.get("size").is_none(),
@@ -927,7 +946,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         light: b.bool("light", false)?,
         high,
         cage: b.get("cage").map(|_| above(b.f64("cage", 0.)?, "texture() `cage`")).transpose()?,
-        over: b.get("over").map_or(Ok(Vec::new()), |v| layers(v, heap, "texture() `over`"))?,
+        over,
         dense,
         keep: match b.string("uv", "auto")?.as_str() {
             "auto" => false,
@@ -937,6 +956,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         green: green(&b)?,
         out: out(&b, "glb", &[("glb", Out::Glb, "in the file"), ("png", Out::Png, "beside it"), ("both", Out::Both, "in it and beside it"), ("png16", Out::Png16, "beside it, normals in 16 bits"), ("dds", Out::Dds, "beside it, packed for the graphics card")])?,
         lightmap: b.bool("lightmap", false)?,
+        grain,
         mats,
         span,
     })

@@ -3,8 +3,27 @@
 //! cannot do, or not now, is drawn by the processor instead, and the answer says why.
 //!
 //! `card` finds the card and keeps it, `store` what stays on it between pictures, `load` puts a picture's things there,
-//! `pipes` readies the shaders of `wgsl/`, and `shoot` runs them.
+//! `air` what hangs in its air and `goes` what goes about, `pipes` readies the shaders of `wgsl/`, and `shoot` runs them;
+//! `asks` is what else is asked of the scene then.
+//!
+//! Something new the processor's tracer can draw comes over like this; until it has, [`load::load`] says no to it in
+//! words, so that the processor draws the picture and none is wrong in silence:
+//!
+//! - **What a material does with light:** its numbers in `Mat` (load.rs, base.wgsl), read in `made_of` (stuff.wgsl) into
+//!   `Surface`, and answered for in `shares`, `answer` and `bounce` (surface.wgsl), each the twin of one in surface.rs.
+//! - **A kind of thing to meet that is no triangle** (strands of hair, a sprite): boxes in a tree of their own, as `goes.rs`
+//!   grows them, met in `met` and `unblocked` (walk.wgsl) by a mask of their own, and a `Point` made of it in `meet`.
+//! - **Many of one thing:** they are so already. A mesh lies on the card once, by what is in it, and each place it is put
+//!   in is an `Inst` and a place in the tree over all.
+//! - **What hangs in the air:** `air.rs` lays it down, `softly` and `along` (air.wgsl) go through it, and mist.wgsl finds the
+//!   light in it beforehand. A picture without air has a shader without any of it (`With`).
+//! - **Numbers are drawn in the processor's order:** then each path is the same path, and `tests/gpu.rs` finds what is
+//!   wrong to a hundredth of a percent, not to the noise. Add the new thing to its lists first.
 
+#[cfg(feature = "gpu")]
+mod air;
+#[cfg(feature = "gpu")]
+mod asks;
 #[cfg(feature = "gpu")]
 mod card;
 #[cfg(feature = "gpu")]
@@ -20,6 +39,8 @@ mod store;
 
 use super::eye::Eye;
 use super::light::{Light, World};
+use super::mood::{Hangs, Mote};
+use super::relief::Relief;
 use super::scene::{Catch, Thing};
 use super::shoot::{Film, Shot};
 use super::volume::Air;
@@ -45,6 +66,12 @@ pub struct Job<'a> {
     pub pool: Option<(V3, f32)>,
     /// With what gives light by itself.
     pub glow: bool,
+    /// Motes that are asked about once it is drawn.
+    pub motes: &'a [Hangs],
+    /// With its relief: how far off the nearest and the farthest of the subject are.
+    pub relief: Option<[f32; 2]>,
+    /// The most bytes it may take on the card; without, a share of what is free.
+    pub most: Option<u64>,
 }
 
 /// What came of it.
@@ -55,22 +82,20 @@ pub struct Done {
     pub moves: bool,
     /// Held on the card for it.
     pub bytes: usize,
+    /// Of each mote asked about, what light it hangs in; none for one that is hidden.
+    pub motes: Vec<Option<Mote>>,
+    pub relief: Option<Relief>,
 }
 
 /// Draws it on the card; or says why that cannot be, and then nothing is lost but a moment.
 #[cfg(feature = "gpu")]
 pub fn film(job: &Job) -> Result<Done, String> {
-    let goes = |i: usize| goes::goes(&job.moments.iter().map(|m| &m[i]).collect::<Vec<_>>(), job.least);
-    if job.eye.goes.is_some() || (0..job.moments[0].len()).any(goes) {
-        return Err("it is blurred by what goes about".into());
-    }
-    if !job.air.is_empty() {
-        return Err("it has haze, fog or smoke".into());
-    }
     let mut card = card::hold()?;
     let done = shoot::film(&mut card, job);
     if card.well().is_err() {
         card.lost();
+    } else {
+        card.pipes.keep();
     }
     done
 }

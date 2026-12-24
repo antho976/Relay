@@ -71,7 +71,7 @@ fn what_the_spec_shows_comes_out_as_said() {
     assert!(wax["extras"]["relay"]["soft"] == 0.014 && wax["pbrMetallicRoughness"]["baseColorTexture"].is_object(), "{wax}");
     assert!(lace["alphaMode"] == "MASK" && lace["doubleSided"] == true && lace["pbrMetallicRoughness"]["baseColorTexture"].is_object(), "{lace}");
     assert_eq!(flame["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"], json!(14.));
-    assert!(of("M_Shrine").get("extras").is_none() && d["extensionsUsed"].as_array().unwrap().contains(&json!("KHR_materials_emissive_strength")));
+    assert!(of("M_Shrine").pointer("/extras/relay").is_none() && d["extensionsUsed"].as_array().unwrap().contains(&json!("KHR_materials_emissive_strength")));
     // The stone beside the lace has no holes of its own; and the file passes the check that reads it back.
     assert!(of("M_Shrine").get("alphaMode").is_none());
     let c = r.ask("check", json!({"path": "out/SM_Shrine.glb"}));

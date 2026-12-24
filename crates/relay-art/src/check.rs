@@ -387,8 +387,10 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         }
         // What is painted has its own picture, and is measured in pixels.
         let painted = |s: usize| f.mats.get(s).is_some_and(|m| f.worn.contains(m) || f.maps.as_ref().is_some_and(|x| x.of(m).is_some()));
+        // Water's places are metres of the way it runs, and seconds of its fall.
+        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && crate::world::watery(&p.shape).is_some()));
         for (s, (ua, wa)) in per.iter().enumerate() {
-            if *wa > 1e-6 && !painted(s) {
+            if *wa > 1e-6 && !painted(s) && !runs(s) {
                 let density = (ua / wa).sqrt() as f32;
                 if density > rules.texel * 2. || density < rules.texel / 2. {
                     push("texel", Severity::Warning, format!("{} has {:.2} UV metres per metre, the class wants about {}", f.mats.get(s).map_or("?", |s| s.as_str()), density, rules.texel), "set uvscale on its parts".into(), None);
@@ -407,7 +409,8 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if let Some(t) = (0..m.faces()).find(|&t| m.face_area(t) < 1e-10) {
         let n = (0..m.faces()).filter(|&t| m.face_area(t) < 1e-10).count();
         let v = p[m.corner_verts[t * 3] as usize];
-        push("degenerate", Severity::Warning, format!("{n} triangles have no area, the first at {:?}", v.map(round)), "look for a lathe point on the axis repeated, or a zero-length span".into(), part_span(t));
+        // Two among a hundred thousand of a portal's are no fault of a line, and cost nothing.
+        if !scenic || n * 1000 > m.faces() { push("degenerate", Severity::Warning, format!("{n} triangles have no area, the first at {:?}", v.map(round)), "look for a lathe point on the axis repeated, or a zero-length span".into(), part_span(t)); }
     }
     if r.flipped_edges > 0 {
         push("flipped", Severity::Error, format!("{} edges have faces turned over against each other", r.flipped_edges), "a shape is mirrored or a loft runs backwards; check its rot and point order".into(), None);

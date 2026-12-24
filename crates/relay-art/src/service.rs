@@ -322,13 +322,14 @@ impl Service {
                         "convert" => self.op_convert(&root, req),
                         "render" => self.op_render(&root, req),
                         "effect" => self.op_effect(&root, req),
+                        "grain" => Self::op_grain(&root, req),
                         "match" => self.op_match(&root, req),
                         "trace" => self.op_trace(&root, req),
                         "review" => self.op_review(&root, req),
                         "brief" => self.op_brief(&root, req),
                         "snap" => self.op_snap(&root, req),
                         "show" => self.op_show(&root, req),
-                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, stats"))),
+                        other => Err(fail(format!("no call named {other:?}; calls are spec, build, check, query, where, view, diff, export, rig, film, convert, render, effect, match, trace, review, brief, snap, show, grain, stats"))),
                     }
                 }
             },
@@ -394,6 +395,8 @@ impl Service {
             let (f, r) = (&o.built.finished, &o.built.report);
             let size = (0..3).map(|k| r.bbox_max[k] - r.bbox_min[k]).fold(0f32, f32::max);
             o.at.is_none() && f.maps.is_none() && f.worn.is_empty() && !crate::sculpt::net::marked(&f.mesh) && (0.05..4.).contains(&size) && cfg.rules_for(&o.name).close != Some(false)
+                // Nobody sculpts grass, or water.
+                && !recipe.assets.iter().any(|a| a.name == o.name && a.parts.iter().all(|p| crate::world::grown(&p.shape).is_some()))
         }).map(|o| o.name.as_str()).collect();
         if !bare.is_empty() {
             let more = if bare.len() > 3 { format!(" and {} more", bare.len() - 3) } else { String::new() };

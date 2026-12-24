@@ -30,7 +30,7 @@ pub struct Shot {
 }
 
 /// What the paths brought, a pixel each, before it is cleaned.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Film {
     pub size: [usize; 2],
     pub light: Vec<V3>,
@@ -43,6 +43,7 @@ pub struct Film {
     pub doubt: Vec<f32>,
     pub color: Vec<V3>,
     pub normal: Vec<V3>,
+    pub dull: Vec<f32>,
     pub glow: Vec<V3>,
     /// How unsure the colour, the way and how much is clear are: glass shows many things at one pixel.
     pub unsure: Vec<[f32; 3]>,
@@ -71,6 +72,7 @@ struct Sum {
     shade: [f32; 2],
     color: V3,
     normal: V3,
+    dull: f32,
     glow: V3,
     air: V3,
     veil: f32,
@@ -93,6 +95,11 @@ struct Tile {
 #[inline]
 fn lum(c: V3) -> f32 {
     c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
+}
+
+#[inline]
+fn dot4(a: [f32; 4], b: [f32; 4]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
 }
 
 /// How much a screen changes for a change in light, at this light.
@@ -123,9 +130,9 @@ const AIM: f32 = 0.85;
 /// Fewest pixels sampled together, and rows; a picture of no more than [`WHOLE`] is one band.
 const BAND: usize = 250_000;
 const WHOLE: usize = 1 << 20;
-/// How many rows off a pixel the cleaning looks: 7 to settle colours, 4 for specks, 2 + 4 + 8 + 16 + 32
-/// going wider and one more each time for the noise there.
-const MARGIN: usize = 80;
+/// How many rows off a pixel the cleaning looks: 7 to settle colours, 4 for specks, 9 for fine work,
+/// 2 + 4 + 8 + 16 + 32 going wider and one more each time for the noise there.
+const MARGIN: usize = 90;
 
 impl Tile {
     /// Every pixel gets the samples it still wants, a while at a time; then what each wants is guessed anew.
@@ -195,6 +202,7 @@ impl Sum {
             self.glow[k] += got.glow[k];
             self.air[k] += got.air[k];
         }
+        self.dull += got.dull;
         self.square += l * l;
         self.squares = [self.squares[0] + dot(got.color, got.color), self.squares[1] + dot(got.normal, got.normal), self.squares[2] + got.clear * got.clear];
         self.clear += got.clear;
@@ -328,7 +336,7 @@ impl Film {
 
     fn empty(wide: usize) -> Film {
         Film {
-            size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
+            size: [wide, 0], light: Vec::new(), spread: Vec::new(), clear: Vec::new(), subject: Vec::new(), shade: Vec::new(), doubt: Vec::new(), color: Vec::new(), normal: Vec::new(), dull: Vec::new(), glow: Vec::new(), unsure: Vec::new(), air: Vec::new(), veil: Vec::new(),
             mean: 0., top: 0, noise: 0., worst: (0., [0, 0]), done: true, late: false, sums: [0.; 3],
         }
     }
@@ -344,6 +352,7 @@ impl Film {
         self.doubt.drain(..n);
         self.color.drain(..n);
         self.normal.drain(..n);
+        self.dull.drain(..n);
         self.glow.drain(..n);
         self.unsure.drain(..n);
         self.air.drain(..n);
@@ -386,6 +395,7 @@ impl Film {
         self.doubt.resize(old + n, 0.);
         self.color.resize(old + n, [0.; 3]);
         self.normal.resize(old + n, [0.; 3]);
+        self.dull.resize(old + n, 0.);
         self.glow.resize(old + n, [0.; 3]);
         self.unsure.resize(old + n, [0.; 3]);
         self.air.resize(old + n, [0.; 3]);
@@ -405,6 +415,7 @@ impl Film {
                 self.doubt[at] = s.doubt();
                 self.color[at] = mul(s.color, k);
                 self.normal[at] = mul(s.normal, k);
+                self.dull[at] = s.dull * k;
                 self.glow[at] = mul(s.glow, k);
                 self.air[at] = mul(s.air, k);
                 self.veil[at] = if s.clear > 0. { s.veil / s.clear } else { 1. };
@@ -507,6 +518,8 @@ impl Film {
             });
             out
         }).collect();
+        let work = self.graven(&sure, &light);
+        light.par_iter_mut().zip(&work).for_each(|(l, w)| (0..3).for_each(|c| l[c] -= w[c]));
         // How much of the floor's light gets there, and the noise of that.
         let mut shade: Vec<[f32; 2]> = self.shade.iter().zip(&self.doubt).map(|(s, d)| if s[1] > 0. { [(s[0] / s[1]).clamp(0., 1.), *d] } else { [1., 0.] }).collect();
         for level in 0..5 {
@@ -534,7 +547,7 @@ impl Film {
                     // An edge looks as noise does, but only where it is: what is sure of itself on both
                     // sides of it is left out of it.
                     let noise = near[i][0].min(near[j][0] * 2.);
-                    let l = (lp - bright(&q, base[i])).abs() / (2.5 * noise.sqrt() + 1e-4 + lp * 0.004);
+                    let l = (lp - bright(&q, base[i])).abs() / (2.5 * noise.sqrt() + 1e-4 + lp.abs() * 0.004);
                     let k = k * (-(sure.apart(i, j) + l)).exp();
                     (0..4).for_each(|c| sum[c] += q[c] * k);
                     sum[4] += q[4] * k * k;
@@ -547,9 +560,74 @@ impl Film {
                 shade[i] = s;
             }
         }
-        let lit = light.par_iter().zip(&base).map(|(l, b)| [l[0] * b[0], l[1] * b[1], l[2] * b[2]]).collect();
+        let lit = light.par_iter().zip(&base).zip(&work).map(|((l, b), w)| std::array::from_fn(|c| (l[c] + w[c]).max(0.) * b[c])).collect();
         let shade = shade.iter().zip(&self.shade).map(|(d, s)| if s[1] > 0. { [d[0] * s[1], s[1]] } else { *s }).collect();
         (lit, light.iter().map(|l| l[3]).collect(), shade)
+    }
+
+    /// What of the light goes with fine work: scratches, pores, threads and brushed lines a pixel or a few
+    /// wide, whose light no single pixel can tell from noise. How light changes with the way a place leans
+    /// and how dull it is, is the same for those round it: it is found from them all at once (a line through
+    /// their light, as in Bitterli 2016), taken off before the cleaning and put back after it.
+    fn graven(&self, sure: &Sure, light: &[[f32; 5]]) -> Vec<V3> {
+        // Sixty places in a round of nine pixels, on no lattice that threads could fall in step with.
+        let near: Vec<(i32, i32)> = (1..=60).map(|k| {
+            let (far, turn) = (9. * (k as f32 / 60.).sqrt(), k as f32 * 2.399_963);
+            ((far * turn.cos()).round() as i32, (far * turn.sin()).round() as i32)
+        }).collect();
+        let [w, h] = self.size.map(|s| s as i32);
+        let leans = |i: usize| { let n = self.normal[i]; [n[0], n[1], n[2], self.dull[i] * 0.5] };
+        (0..light.len()).into_par_iter().map(|i| {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let (own, bright) = (leans(i), light[i]);
+            // Not on an edge against nothing: how much light is there goes by how much of the thing is.
+            if self.clear[i] > 0.01 { return [0.; 3] }
+            // Everything from the pixel's own, so that small differences keep their digits.
+            let (mut all, mut luck) = (1f32, bright[4]);
+            let (mut f, mut l, mut ff, mut fl) = ([0f32; 4], [0f32; 3], [[0f32; 4]; 4], [[0f32; 3]; 4]);
+            for (dx, dy) in &near {
+                let (qx, qy) = (x + dx, y + dy);
+                if qx < 0 || qy < 0 || qx >= w || qy >= h { continue }
+                let j = (qy * w + qx) as usize;
+                if self.clear[j] > 0.01 { continue }
+                let k = (-sure.apart(i, j)).exp();
+                if k < 0.01 { continue }
+                let (g, q, q4) = (leans(j), light[j], light[j][4]);
+                let (g, q): ([f32; 4], [f32; 3]) = (std::array::from_fn(|c| g[c] - own[c]), std::array::from_fn(|c| q[c] - bright[c]));
+                (all, luck) = (all + k, luck + q4 * k);
+                (0..3).for_each(|c| l[c] += q[c] * k);
+                for a in 0..4 {
+                    f[a] += g[a] * k;
+                    (0..=a).for_each(|b| ff[a][b] += g[a] * g[b] * k);
+                    (0..3).for_each(|c| fl[a][c] += g[a] * q[c] * k);
+                }
+            }
+            let (f, l) = (f.map(|x| x / all), l.map(|x| x / all));
+            // Nothing leans here, or too few are like it to say.
+            if all < 12. || dot4(f, f) < 1e-8 { return [0.; 3] }
+            for a in 0..4 {
+                (0..=a).for_each(|b| ff[a][b] = ff[a][b] / all - f[a] * f[b]);
+                (0..3).for_each(|c| fl[a][c] = fl[a][c] / all - f[a] * l[c]);
+                // Leaning by less than this is no work of anybody's.
+                ff[a][a] += 1.6e-5;
+            }
+            // Square root of a square, then down it and up again.
+            for a in 0..4 {
+                for b in 0..=a {
+                    let s = ff[a][b] - (0..b).map(|k| ff[a][k] * ff[b][k]).sum::<f32>();
+                    ff[a][b] = if a == b { s.max(1e-9).sqrt() } else { s / ff[b][b] };
+                }
+            }
+            // What one pixel says of its luck is luck too: those round it have their say.
+            let luck = 3. * bright[4].max(luck / all).sqrt();
+            std::array::from_fn(|c| {
+                let mut s = [0f32; 4];
+                for a in 0..4 { s[a] = (fl[a][c] - (0..a).map(|k| ff[a][k] * s[k]).sum::<f32>()) / ff[a][a]; }
+                for a in (0..4).rev() { s[a] = (s[a] - (a + 1..4).map(|k| ff[k][a] * s[k]).sum::<f32>()) / ff[a][a]; }
+                // No more than the pixel itself may have by luck and what it has.
+                (-dot4(s, f)).clamp(-l[c] - luck, -l[c] + luck)
+            })
+        }).collect()
     }
 
     /// The pixels round one, `reach` each way and `step` apart, each with its part of a bell.
@@ -629,19 +707,32 @@ impl Film {
 
 /// Each point the mean of those within `r`, both ways; past the edge is dark.
 fn boxed(px: &[V3], w: usize, h: usize, r: usize) -> Vec<V3> {
-    // Rows blurred and laid down as columns: twice over, both ways are done and it stands as it did.
+    // Rows blurred and laid down as columns: twice over, both ways are done and it stands as it did. Some rows at once, so
+    // that what is written beside each other is read beside each other.
+    const SOME: usize = 16;
     let pass = |px: &[V3], w: usize, h: usize| -> Vec<V3> {
-        let rows: Vec<Vec<V3>> = (0..h).into_par_iter().map(|y| {
-            let row = &px[y * w..(y + 1) * w];
-            let mut sum = [0f64; 3];
-            (0..r.min(w)).for_each(|x| (0..3).for_each(|k| sum[k] += row[x][k] as f64));
-            (0..w).map(|x| {
-                if x + r < w { (0..3).for_each(|k| sum[k] += row[x + r][k] as f64); }
-                if x > r { (0..3).for_each(|k| sum[k] -= row[x - r - 1][k] as f64); }
-                sum.map(|s| (s / (2 * r + 1) as f64) as f32)
-            }).collect()
+        let rows: Vec<Vec<V3>> = px.par_chunks(w * SOME).map(|some| {
+            let n = some.len() / w;
+            let mut out = vec![[0f32; 3]; some.len()];
+            for (y, row) in some.chunks_exact(w).enumerate().filter(|(_, row)| row.iter().any(|p| *p != [0.; 3])) {
+                let mut sum = [0f64; 3];
+                (0..r.min(w)).for_each(|x| (0..3).for_each(|k| sum[k] += row[x][k] as f64));
+                for (x, to) in out.iter_mut().skip(y).step_by(n).enumerate() {
+                    if x + r < w { (0..3).for_each(|k| sum[k] += row[x + r][k] as f64); }
+                    if x > r { (0..3).for_each(|k| sum[k] -= row[x - r - 1][k] as f64); }
+                    *to = sum.map(|s| (s / (2 * r + 1) as f64) as f32);
+                }
+            }
+            out
         }).collect();
-        (0..w * h).into_par_iter().map(|i| rows[i % h][i / h]).collect()
+        let mut out = vec![[0f32; 3]; w * h];
+        out.par_chunks_mut(h).enumerate().for_each(|(x, col)| {
+            for (to, from) in col.chunks_mut(SOME).zip(&rows) {
+                let n = to.len();
+                to.copy_from_slice(&from[x * n..(x + 1) * n]);
+            }
+        });
+        out
     };
     pass(&pass(px, w, h), h, w)
 }
@@ -800,6 +891,15 @@ impl Print {
     }
 
     pub fn png(&self, deep: bool) -> Vec<u8> {
+        self.png_by(deep, png::Compression::Balanced)
+    }
+
+    /// One to be looked at now and not kept: some larger, and there several times as soon.
+    pub fn png_soon(&self, deep: bool) -> Vec<u8> {
+        self.png_by(deep, png::Compression::Fast)
+    }
+
+    fn png_by(&self, deep: bool, how: png::Compression) -> Vec<u8> {
         let mut out = Vec::new();
         let data: Vec<u8> = if deep { self.values(65535.).flat_map_iter(|v| v.map(|x| x as u16).into_iter().flat_map(u16::to_be_bytes)).collect() } else { self.rgba8() };
         // With nothing clear in it, no fourth channel to load.
@@ -810,7 +910,7 @@ impl Print {
         e.set_color(if solid { png::ColorType::Rgb } else { png::ColorType::Rgba });
         e.set_depth(if deep { png::BitDepth::Sixteen } else { png::BitDepth::Eight });
         e.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        e.set_compression(png::Compression::Balanced);
+        e.set_compression(how);
         e.write_header().and_then(|mut w| w.write_image_data(&data)).expect("a picture written to memory");
         out
     }
@@ -819,6 +919,22 @@ impl Print {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blur_is_the_mean_of_what_is_near() {
+        let (w, h) = (37usize, 21usize);
+        let px: Vec<V3> = (0..w * h).map(|i| if i / w == 4 || i % 7 == 3 { [i as f32 * 0.01, 1., (i % 5) as f32] } else { [0.; 3] }).collect();
+        for r in [1usize, 5, 30] {
+            let got = boxed(&px, w, h, r);
+            for (i, g) in got.iter().enumerate() {
+                let (x, y) = (i % w, i / w);
+                let near = |c: usize, n: usize| c.saturating_sub(r)..(c + r + 1).min(n);
+                let sum = near(y, h).flat_map(|v| near(x, w).map(move |u| v * w + u)).fold([0f64; 3], |a, j| std::array::from_fn(|k| a[k] + px[j][k] as f64));
+                let want = sum.map(|s| (s / ((2 * r + 1) * (2 * r + 1)) as f64) as f32);
+                assert!((0..3).all(|k| (g[k] - want[k]).abs() < 1e-5), "{g:?} is not {want:?} at {x}, {y} with {r}");
+            }
+        }
+    }
 
     #[test]
     fn a_smaller_picture_has_the_same_light() {

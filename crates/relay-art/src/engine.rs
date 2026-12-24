@@ -63,6 +63,7 @@ const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
 const TILES_KEPT: usize = 12;
+const WHOLE_KEPT: usize = 2;
 /// Pixels of painted assets built at once: three 2048 px pictures (textures.star: 0.9 GB one by
 /// one, 1.15 GB together).
 const PAINTED_AT_ONCE: u64 = 3 * 2048 * 2048;
@@ -80,6 +81,8 @@ pub struct Engine {
     swung: Mutex<Vec<(Key, Arc<crate::rig::swing::Swung>)>>,
     /// Each clip of what swings, by all it was worked out from.
     pub swings: crate::rig::swing::Kept,
+    /// The last figures as they were put together: of a large one that takes longer than its picture.
+    whole: Mutex<Vec<Whole>>,
     /// The shapes clothes need in deep poses.
     mended: Mutex<Vec<(Key, Arc<crate::rig::mend::Mended>)>>,
     /// Layouts and bakes, so a change of colour alone paints again and does nothing else.
@@ -111,6 +114,27 @@ pub struct Made {
     pub ms: f64,
 }
 
+/// A figure put together, with all it was made from. It is known again by being the same and not by a text of it: what
+/// is written of a recipe leaves out its clips and what hangs on it.
+struct Whole {
+    recipe: FigureRecipe,
+    hung: Vec<AssetRecipe>,
+    files: Vec<(String, Key)>,
+    made: Made,
+}
+
+impl Whole {
+    fn is_of(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> bool {
+        self.files.len() == files.len() && self.files.iter().zip(files).all(|(a, (n, (k, _)))| a.0 == *n && a.1 == *k) && self.recipe == *r && self.hung.iter().eq(hung_of(recipe, r))
+    }
+}
+
+/// The assets that hang on a figure.
+fn hung_of<'a>(recipe: &'a Recipe, r: &FigureRecipe) -> impl Iterator<Item = &'a AssetRecipe> {
+    let names: Vec<String> = crate::physics::hang::asks(&r.hung).into_iter().cloned().collect();
+    recipe.assets.iter().filter(move |a| names.contains(&a.name))
+}
+
 struct Read {
     stamp: (std::path::PathBuf, u64, Option<std::time::SystemTime>),
     key: Key,
@@ -125,7 +149,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -302,6 +326,9 @@ impl Engine {
 
     fn figure(&self, recipe: &Recipe, r: &FigureRecipe, files: &Files) -> Result<Made, RecipeError> {
         let t = Instant::now();
+        if let Some(made) = self.whole.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|w| w.is_of(recipe, r, files)).map(|w| w.made.clone()) {
+            return Ok(Made { cached: true, ms: ms(t), ..made });
+        }
         let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
             let mut h = blake3::Hasher::new();
             h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes());
@@ -338,7 +365,7 @@ impl Engine {
                 let mut reads = Vec::new();
                 t.high.iter().for_each(|p| crate::solid::files_of(&p.shape, &mut reads));
                 let find = |key: &Key| self.bodies.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k == key).map(|(_, b)| b.clone());
-                let skins = if r.hides.is_empty() { None } else { Some(&r.hides) };
+                let skins = if r.hides.is_empty() && r.stains.is_empty() { None } else { Some((&r.hides, &r.stains)) };
                 let of = |t: &crate::tex::Texture| hash(&match skins { Some(h) => serde_json::json!([crate::cache::texture_text(t), h]), None => serde_json::json!(crate::cache::texture_text(t)) }, &reads, &[body_key]);
                 let mut key = of(t);
                 let mut kept = find(&key);
@@ -480,7 +507,12 @@ impl Engine {
         }
         let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
-        Ok(Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) })
+        let made = Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) };
+        let mut kept = self.whole.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|w| w.made.key != made.key);
+        kept.insert(0, Whole { recipe: r.clone(), hung: hung_of(recipe, r).cloned().collect(), files: files.iter().map(|(n, (k, _))| (n.clone(), *k)).collect(), made: made.clone() });
+        kept.truncate(WHOLE_KEPT);
+        Ok(made)
     }
 
     /// A figure's body with its pictures. `light`: the skin as it was grown is baked onto the one
@@ -553,6 +585,25 @@ impl Engine {
         // What grew on it or was cut into it has paint of its own, if the recipe gives it none.
         let more = crate::rig::graft::painted(r, t);
         let t = more.as_ref().unwrap_or(t);
+        // Then what lies on all of it, in the recipe's order.
+        let mut lain = None;
+        for h in &r.stains {
+            let (mesh, mats) = high.as_ref().map_or((&figure.mesh, &figure.mats), |h| (&h.0, &h.1));
+            let key = *blake3::Hasher::new().update(serde_json::json!(["stain", h, skins, t.light]).to_string().as_bytes()).update(&body_key).finalize().as_bytes();
+            let kept = self.hides.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, m)| m.clone());
+            let m = match kept {
+                Some(m) => m,
+                None => {
+                    let slot = mesh.u32s("mat").unwrap_or_default();
+                    let is = |i: usize| slot.get(i).and_then(|s| mats.get(*s as usize)).is_some_and(|m| crate::hide::stain::on_it(h, m, &skins));
+                    let m = Arc::new(crate::hide::stain::made(&figure, mesh, hangs.as_deref().unwrap_or(&figure.skin), r.human.as_deref(), h, key, is).map_err(|(at, message)| RecipeError { at, message, fix: None })?);
+                    keep(&self.hides, key, m.clone(), BODIES_KEPT);
+                    m
+                }
+            };
+            lain = Some(crate::hide::stain::filled(lain.as_ref().unwrap_or(t), h, m, &skins));
+        }
+        let t = lain.as_ref().unwrap_or(t);
         let mut f = of(&figure);
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
         let was = std::mem::take(&mut figure.look.materials);
@@ -773,14 +824,29 @@ fn detailed(name: &str, parts: &[Arc<Mesh>], mats: &[String], t: &crate::tex::Te
     Ok((out, mats))
 }
 
-/// How many triangles each sculpted part is thinned to: more for a larger skin, and never all for one.
+/// How many triangles each sculpted part is thinned to: more for a larger skin, more for one that needs
+/// them to keep its shape (a keyhole in a plate, a ring), and never all for one.
 fn shares(parts: &[Arc<Mesh>], fine: &[Option<(crate::recipe::Shape, Option<u32>)>], most: Option<u32>) -> Vec<u32> {
     let areas: Vec<f64> = parts.par_iter().zip(fine).map(|(p, f)| if f.is_some() { crate::sculpt::net::Net::bare(p).area() as f64 } else { 0. }).collect();
     let all: f64 = areas.iter().sum();
-    let sum: f64 = areas.iter().map(|a| a.powf(0.6)).sum();
+    let sum: f64 = areas.iter().map(|a| a.powf(0.6)).sum::<f64>().max(1e-12);
     // Forty thousand hold a prop's outline close up; what is larger than a man gets more.
     let most = most.map_or(40_000. * (all / 2.2).powf(0.4).clamp(1., 3.), f64::from);
-    areas.iter().zip(fine).map(|(a, f)| f.as_ref().and_then(|f| f.1).unwrap_or(((most * a.powf(0.6) / sum.max(1e-12)) as u32).max((most / 200.).clamp(60., 400.) as u32))).collect()
+    // What each takes to keep within a hair, a wider one, and so on: a hair of the whole's size and of its
+    // own, as a small thing is looked at from nearer.
+    let size = |p: &Mesh| p.bounds().map_or(0., |(lo, hi)| relay_mesh::math::len(relay_mesh::math::sub(hi, lo)));
+    let whole = parts.iter().map(|p| size(p)).fold(0., f32::max);
+    let needs: Vec<[usize; 6]> = parts.par_iter().zip(fine).map(|(p, f)| if f.is_some() && fine.len() > 1 { crate::sculpt::net::needs(p, (whole * size(p)).sqrt() * 1.5e-4) } else { [0; 6] }).collect();
+    // As wide a hair for all as two thirds of the triangles reach for; the last third goes by size.
+    let at = |n: &[usize; 6], wide: f64| { let k = (wide as usize).min(4); n[k] as f64 + (n[k + 1] as f64 - n[k] as f64) * (wide - k as f64) };
+    let (mut lo, mut hi) = (0., 5.);
+    for _ in 0..12 {
+        let mid = (lo + hi) / 2.;
+        if needs.iter().map(|n| at(n, mid)).sum::<f64>() > most * 0.65 { lo = mid } else { hi = mid }
+    }
+    let need = needs.iter().map(|n| at(n, hi)).sum::<f64>();
+    let share = |a: f64, n: &[usize; 6]| if need > 0. { 0.35 * a.powf(0.6) / sum + 0.65 * at(n, hi) / need } else { a.powf(0.6) / sum };
+    areas.iter().zip(&needs).zip(fine).map(|((a, n), f)| f.as_ref().and_then(|f| f.1).unwrap_or(((most * share(*a, n)) as u32).max((most / 200.).clamp(60., 400.) as u32))).collect()
 }
 
 /// The clips of the same figure that an act takes from.
