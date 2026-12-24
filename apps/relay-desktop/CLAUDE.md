@@ -157,7 +157,8 @@ builds on one machine, `V5_WINDOW=<the other build>` in the environment of `stag
 What each everyday action takes, from the press to the picture that answers it: `V5_TIMES=1` in the
 stage's environment, `stage.py up … --repo <a repository>`, `scripts/dress.py` once (designs and notes to
 open), then `scripts/actions.py` (about 100 s, or only the actions named). It reads the lines
-`src/times.rs` writes; readings in `docs/perf/V5-ACTIONS-2026-12-21.md`.
+`src/times.rs` writes; readings in `docs/perf/V5-ACTIONS-2026-12-21.md`. `scripts/design.py` (about a
+minute; `--plain`) is the same for Design: opening, moving, an agent's change, a change that needs no agent, at rest.
 Do not time anything while the owner plays (`machine.turns` says `playing`).
 
 Five things that cost a bar, or would, so they do not come back:

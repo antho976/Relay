@@ -25,8 +25,11 @@ Design work joined).
 |---|---:|---:|---:|---:|---:|---:|---:|
 | A plain change of what is picked ("make it green") | 29.7 s | none needed | 29.8 s | **0.03 s** | about 1,000x | 2 → 0 | 65 → 0 |
 | A change to a picked layer | 29.7 s | 2.4 s | 29.8 s | **2.5 s** | 12x | 2 → 1 | 65 → 55 |
-| A new screen | 29.8 s | 2.4 s | 32.7 s | **3.6 s** | 9x | 2 → 1 | 548 → 232 |
+| A new screen | 29.7 s | 2.4 s | 32.6 s | **3.6 s** | 9x | 2 → 1 | 548 → 232 |
 | A flow of four screens | 29.7 s | 2.4 s | 41.3 s | **6.9 s** | 6x | 2 → 1 | 2,018 → 788 |
+
+**A piece of work**, one new screen and then five changes: 182 s of waiting before. After, 8.7 s when three
+of the five are plain ones (21x), 16 s when none is (11x).
 
 A drawing shows while it is written, so the first line is when something is seen.
 
@@ -51,9 +54,13 @@ A drawing shows while it is written, so the first line is when something is seen
 
 | | Before | After |
 |---|---:|---:|
-| New screen: message to agent, draw, picture | 149 ms | 75 ms |
-| Change to a picked layer | 12 ms | 6 ms |
-| Flow of four | 251 ms | 195 ms |
+| New screen: message to agent, draw, picture | 78 ms | 78 ms |
+| Change to a picked layer | 8 ms | 7 ms |
+| Flow of four | 198 ms | 190 ms |
+| Processor time for the four journeys | 220 ms | 210 ms |
+| Memory the engine holds | 60 MiB | 60 MiB |
+
+It was small already and is as it was.
 
 The window, release build, lavapipe (a software driver: compare the columns, not with other pages);
 `apps/relay-desktop/scripts/design.py`:
@@ -81,6 +88,14 @@ blurred row and a chart) are the same bytes from both engines.
 - **Relay's own part, under 0.2 s**, and the window's, under 0.1 s: a cut there is not seen.
 - **Claude Code's start, 0.12 s** to its first answer here with nothing of a person's own loaded, so no agent
   is started ahead of the message.
+
+## Checks
+
+Every test of the default members (4,253 passed), the window's (162) and both Clippy runs. Five tests fail on
+this machine for its git (2.43, and wrapped so that it runs no hook or filter a repository names) and nothing
+they test was touched: `git init --ref-format` in `concluding_a_pick…`, the hook or filter in
+`a_large_rewrite_asks…`, `a_rewrite_judged…`, `two_drafts_from…` and `repeated_status…`. Clippy 1.99 also
+flags four loops of `relay-solid` that were there before.
 
 ## Not read here
 
