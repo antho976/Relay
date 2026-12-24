@@ -110,8 +110,8 @@ pub struct Plan<'a> {
     pub ground: Ground,
 }
 
-/// How long after its last step a body that stops takes to come to rest, as a share of a cycle.
-const SETTLE: f64 = 0.35;
+/// How long after its last step a body that stops takes to come to rest, as a share of a cycle: the faster it came, the longer.
+fn settles(w: &Walk) -> f64 { 0.35 + 0.5 * (w.speed / 4.).clamp(0., 1.) }
 /// And how long one that starts takes to get over the foot that stays, before it moves the other.
 const LEAD: f64 = 0.2;
 
@@ -124,7 +124,7 @@ impl Plan<'_> {
 
 /// How many cycles a clip is long, with its coming to rest.
 pub fn beats(w: &Walk) -> f64 {
-    w.cycles as f64 + if w.start.is_some() { LEAD } else { 0. } + if w.stop.is_some() { SETTLE } else { 0. }
+    w.cycles as f64 + if w.start.is_some() { LEAD } else { 0. } + if w.stop.is_some() { settles(w) } else { 0. }
 }
 
 /// How long a path is, for how long it takes.
@@ -187,8 +187,8 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         // The foot on the side it turns to goes first.
         steps.legs.iter_mut().for_each(|l| l.phase = (l.phase + 0.5).fract());
     }
-    // One cycle of the plain walk, finely, for how the body goes.
-    let fine = 48;
+    // One cycle of the plain walk for how the body goes, frame by frame what the walk's own loop is: one leads into the other.
+    let fine = ((cycle * f64::from(c.fps)).round() as usize).max(12);
     let mut stride = Clip { fps: (fine as f64 / cycle) as f32, looped: true, frames: vec![f.rest(); fine + 1], ..Clip::default() };
     walk(f, &mut stride, &steady)?;
 
@@ -333,6 +333,30 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         ((level(t + d) - level(t - d)) / (gone(t + d) - gone(t - d)).max(0.15 * steps.long)).atan().to_degrees().clamp(-35., 35.)
     };
 
+    // Getting going its weight is ahead of its feet, stopping it is behind them; there it swings past the middle and back before it is still.
+    let hold = |t: f64, much: f64, most: f64| -> f64 { let x = (t / ramp).clamp(0., 1.); most * (0.65 * w.speed * much * 6. * x * (1. - x) / ramp / 9.81 / most).tanh() };
+    let falls = person && !on_spot && w.speed > 0.;
+    let brakes: Vec<f64> = if falls && plan.stop.is_some() {
+        let (dt, slow) = (0.005, (steps.long / 0.95).max(0.1).sqrt());
+        let (stiff, damp) = (std::f64::consts::TAU / (0.66 * slow), 0.34);
+        let (mut x, mut v) = (0f64, 0f64);
+        (0..((whole - end + ramp) / dt).ceil() as usize + 1).map(|i| {
+            // It feels it a little before it does it.
+            let t = end - ramp + i as f64 * dt;
+            let to = hold(end - t - 0.10 * slow, 1., 0.34);
+            v += (stiff * stiff * (to - x) - 2. * damp * stiff * v) * dt;
+            x += v * dt;
+            x * ease(((whole - 0.05 * cycle - t) / (0.24 * slow)).clamp(0., 1.))
+        }).collect()
+    } else { Vec::new() };
+    // How far it leans ahead for that, in radians.
+    let braced = |t: f64| -> f64 {
+        if !falls { return 0. }
+        let a = if plan.start.is_some() { hold(t + 0.05 * cycle, 1., 0.38) * ease(((t - begin) / (0.15 * cycle)).clamp(0., 1.)) } else { 0. };
+        let i = ((t - end + ramp) / 0.005).max(0.) as usize;
+        a - brakes.get(i).copied().unwrap_or(0.)
+    };
+
     // ---- the body, frame by frame
     let find = |n: &str| f.joints.iter().position(|j| plain(&j.name) == n);
     let pelvis = find("pelvis").ok_or("walk() needs a pelvis")?;
@@ -394,6 +418,10 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         }).sum::<f64>() * 0.45 * (1. - much) * (1. - still(t));
         let g = globals(&f.joints, &pose);
         let mut q = g[pelvis];
+        let brace = braced(t);
+        q.r = norm(qmul(axis([1., 0., 0.], brace as f32 * 0.4), q.r));
+        // Its hips go that way too, and its knees give when it has to be held.
+        q.t = add(q.t, [0., -(brace.sin() * 0.28) as f32 * hip[2], -((-brace).max(0.).sin() * 0.24) as f32 * hip[2]]);
         let round = if person || on_spot { 0. } else { turning(t) / speed.max(0.1) };
         q.r = norm(qmul(axis([0., 1., 0.], lean as f32 * 0.85), qmul(yaw(-round * f64::from(hip[1])), q.r)));
         q.t = add(q.t, [(lean.sin() * f64::from(hip[2]) + over + round * f64::from(hip[1] * hip[1]) / 2.) as f32, 0., -((1. - lean.cos()) * f64::from(hip[2])) as f32]);
@@ -402,10 +430,13 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
         for &j in &spine {
             // The back bends round the curve, straightens a little out of the lean, and leads the turn.
             let a = (if person { ahead * 0.3 } else { round * f64::from(back) }) as f32;
-            give(&rest, &mut pose, j, qmul(axis(UP, a * share(spine.len())), axis([0., 1., 0.], -lean as f32 * 0.2 * share(spine.len()))));
+            let turned = qmul(axis(UP, a * share(spine.len())), axis([0., 1., 0.], -lean as f32 * 0.2 * share(spine.len())));
+            give(&rest, &mut pose, j, qmul(axis([1., 0., 0.], brace as f32 * 0.6 * share(spine.len())), turned));
         }
         for &j in &head {
-            give(&rest, &mut pose, j, qmul(axis(UP, ahead as f32 * 0.45 * share(head.len())), axis([0., 1., 0.], -lean as f32 * 0.5 * share(head.len()))));
+            let turned = qmul(axis(UP, ahead as f32 * 0.45 * share(head.len())), axis([0., 1., 0.], -lean as f32 * 0.5 * share(head.len())));
+            // Its eyes stay on where it goes.
+            give(&rest, &mut pose, j, qmul(axis([1., 0., 0.], -brace as f32 * 0.65 * share(head.len())), turned));
         }
         // Up a hill it is bent into it from the hips, and its hips are behind its feet; down it, it stays upright.
         let hill = steep(t) * much;
@@ -491,7 +522,9 @@ pub fn go(f: &Figure, c: &mut Clip, plan: &Plan) -> Result<(), String> {
     }
     if steps.person {
         let two = f.holds.iter().any(|h| h.on.as_ref().is_some_and(|o| o.follows));
-        super::acting::clear::hands(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, _| 1.);
+        // The arms of the walk itself are off its body already: where it leads into that they are just as they are in there.
+        let near = |i: usize, open: usize| if open > 0 { super::fitted::ease((i as f32 / more.max(1) as f32).min(1.)) } else { 1. };
+        super::acting::clear::swinging(f, &mut c.frames[..], c.fps, c.looped, [two; 2], |_, i| near(i.saturating_sub(past[0]), past[0]) * near((past[0] + own - 1).saturating_sub(i), past[1]));
     }
     c.frames.drain(..past[0]);
     c.frames.truncate(own);
@@ -572,10 +605,12 @@ fn flown(s: &Steps, l: &Leg, p: &Print, n: &Print, much: f64, x: f64) -> (f32, f
     let (tip, with) = s.swung(x, n.strike * much, p.push * much);
     let part = pace(s, p, much);
     let Some(air) = &l.air else { return (ease(x) as f32, tip, with, s.lift as f32 * part * 4.55 * (x as f32).powf(1.2) * (1. - x as f32)) };
-    // As thigh and knee take it, by as much as it is a whole step.
+    // As thigh and knee take it, by as much as it is a whole step: one that only closes up is not thrown up behind.
+    // A first step is slower, and no lower for that: its toes would scrape along.
+    let part = part * much as f32;
     let [_, z, t, w] = air.on_the_spot(x);
     let plain = ease(x) as f32;
-    (plain + (air.gone(x) - plain) * part, tip + (f64::from(t) - s.swung(x, s.strike, s.push).0) * f64::from(part), f64::from(w), (z - l.sole.clear(t.into(), w.into())) * part)
+    (plain + (air.gone(x) - plain) * part, tip + (f64::from(t) - s.swung(x, s.strike, s.push).0) * f64::from(part), f64::from(w), (z - l.sole.clear(t.into(), w.into())) * part.max(0.9 * (much * much) as f32))
 }
 
 /// How a foot in the air gets over what lies on its way.

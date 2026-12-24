@@ -50,7 +50,7 @@ pub fn suits(w: &Walk, long: f64, heels: f64, person: bool) -> Walk {
     let mut o = w.clone();
     let p = super::stride::pace(w.speed, long);
     let run = w.stand.map_or(p * p > 0.5, |s| s < 0.5);
-    let (n, m) = (super::stride::plain(p, run), super::manner::Manner::of(w.style.as_deref()));
+    let (n, m) = (super::stride::plain(p, run), super::manner::Manner::by(w, long));
     let side = (Way::new(w.way).feet as f64).to_radians().sin().abs();
     // On a small base the hips do what the ankles no longer can: they go over each foot, turn into the
     // step and drop, and one foot is put down before the other.

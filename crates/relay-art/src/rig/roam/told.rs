@@ -23,7 +23,7 @@ AIR   c.fly("hover")  c.fly("forward", speed=, bank=20, arms="back" | "ahead")  
   c.fly("flap")     for a body with bones wing_01_l, wing_02_l .. and _r: they beat, the tip after the root, the body rising on each
   c.fly("take_off", high=1.2) and c.fly("land", high=1.2)     once, from standing into "hover" and out of it. After take_off, land needs no `high`
   On four legs with wings (beast("dragon")): hover flap glide(bank=20) loops, take_off and land once; its feet are drawn up in them.
-ALSO   on hands and knees c.go("crawl"); quiet c.walk(1, style="sneak"); arms full stance="carry", a body over the shoulder stance="shoulder"; c.gesture("push" | "pull")
+ALSO   on hands and knees c.go("crawl"); quiet c.walk(1, style="sneak"); arms full stance="carry", a body over the shoulder stance="shoulder", kg= how heavy that is (without a stance: a pack on its back); c.gesture("push" | "pull")
   along with something heavy c.walk(.7, style="pushing"); through water to its thighs style="wading"; along a beam style="balancing"
 EVENTS   footstep and grab (with the bone), jump, splash, flap.  art_rig's `did`: when a hand has hold, how high, how fast
 JUDGE   `touch` says a foot or a knee in a step, a hand or a foot beside what it holds. A body that hangs, swims or flies is asked for no balance.

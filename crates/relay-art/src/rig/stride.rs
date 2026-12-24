@@ -22,7 +22,7 @@ pub fn stride(p: f64, run: bool) -> f64 {
 }
 
 /// The share of a running cycle a foot stands: a jog hardly leaves the ground, a sprint hardly touches it.
-pub fn stands(p: f64) -> f64 { 0.205 + 0.235 * (-(p - 0.7).max(0.) * 1.45).exp() }
+pub fn stands(p: f64) -> f64 { (0.545 - 0.163 * p).clamp(0.20, 0.44) }
 
 /// What a walk or a run is where nothing is said: the share of the cycle a foot stands; how high it is lifted, how far the hips go up and down and from side to side, in legs.
 pub struct Plain { pub stand: f64, pub lift: f64, pub bob: f64, pub sway: f64 }
@@ -30,7 +30,7 @@ pub struct Plain { pub stand: f64, pub lift: f64, pub bob: f64, pub sway: f64 }
 pub fn plain(p: f64, run: bool) -> Plain {
     if run { return Plain { stand: stands(p), lift: 0.2, bob: mix(0.045, 0.032, fast(p)), sway: 0.012 } }
     let u = p / 0.48;
-    Plain { stand: (0.70 - 0.08 * u).clamp(0.58, 0.68), lift: 0.05, bob: 0.0277 * u.powf(0.9).min(1.35), sway: 0.029 }
+    Plain { stand: (0.70 - 0.08 * u).clamp(0.58, 0.68), lift: 0.05, bob: 0.0236 * u.powf(0.9).min(1.35), sway: 0.029 }
 }
 
 /// From a jog to a sprint, 0 to 1.
@@ -40,18 +40,19 @@ fn mix(a: f64, b: f64, x: f64) -> f64 { a + (b - a) * x }
 
 /// How a foot lands and leaves: heel first in a walk, flat in a run, on its ball in a sprint.
 pub fn tips(p: f64, run: bool) -> (f64, f64) {
-    if run { (mix(-11., 5., fast(p)), mix(50., 62., (fast(p) * 1.6).min(1.))) } else { (-(9. + 24. * p).min(22.), (45. + 44. * p).min(68.)) }
+    if run { (mix(-8.2, 10., ((fast(p) - 0.1) * 1.8).clamp(0., 1.)), mix(57., 65., (fast(p) * 1.6).min(1.))) } else { (-(9. + 24. * p).min(22.), (45. + 44. * p).min(68.)) }
 }
 
 /// How far shut its hands are, from hanging to a fist: loosely in a run, and tighter the faster.
 pub fn fist(w: &Walk, run: bool, long: f64) -> f32 {
-    let own = Manner::of(w.style.as_deref()).fist;
+    let own = Manner::by(w, long).fist;
     if own < 0. { return own as f32 }
     (if run { mix(0.5, 0.62, fast(pace(w.speed, long))) } else { 0. }).max(own * 0.95) as f32
 }
 
 /// How far behind its hips the middle of a stand is, as a share of how far that goes: it lands near under them and is left far behind.
-pub fn behind(run: bool) -> f64 { if run { 0.155 } else { 0.075 } }
+/// The most at a run between a jog and a sprint: its body comes down the fastest, and a leg all but straight would give all at once.
+pub fn behind(p: f64, run: bool) -> f64 { if run { mix(0.135, 0.158, (fast(p) * 1.5).min(1.)) + 0.007 * (-((fast(p) - 0.55) / 0.12).powi(2)).exp() } else { 0.075 } }
 
 /// A foot in the air over one swing: where its ankle is behind its hip's own place, how high over the ground, how it is tipped, and how much of that its toes are.
 #[derive(Clone)]
@@ -68,28 +69,30 @@ impl Air {
         let (thigh, knee) = if s.run {
             let f = fast(p);
             let (up, fold) = (mix(27., 69., f.powf(0.8)), mix(72., 128., f.powf(0.62)));
-            (vec![k(0., -22. - 4. * f), k(0.12, -21. - 5. * f), k(0.27, -10.), k(0.42, up * 0.30), k(0.57, up * 0.78), k(0.72, up), k(0.86, up * 0.87), k(1., mix(22., 27., f))],
-             vec![k(0., 18.), k(0.12, fold * 0.42), k(0.27, fold * 0.82), k(0.42, fold), k(0.57, fold * 0.90), k(0.72, fold * 0.60), k(0.86, fold * 0.24), k(0.95, 12.), k(1., 13.)])
+            (vec![k(0., -22. - 4. * f), k(0.12, -21. - 5. * f), k(0.27, -10.), k(0.42, up * 0.30), k(0.57, up * 0.78), k(0.72, up), k(0.86, up * 0.80), k(1., mix(22., 27., f))],
+             vec![k(0., 18.), k(0.12, fold * 0.42), k(0.27, fold * 0.82), k(0.42, fold), k(0.57, fold * 0.90), k(0.72, fold * 0.60), k(0.86, fold * 0.36), k(0.95, 17.), k(1., 14.)])
         } else {
             let u = (p / 0.48).min(1.25);
             let (up, fold) = (mix(13., 26., u.min(1.1)), mix(42., 62., u.min(1.1)));
             (vec![k(0., -8.), k(0.26, up * 0.30), k(0.5, up * 0.80), k(0.75, up), k(1., up * 0.86)],
-             vec![k(0., fold * 0.62), k(0.26, fold), k(0.5, fold * 0.72), k(0.75, fold * 0.24), k(0.92, 3.), k(1., 4.)])
+             vec![k(0., fold * 0.62), k(0.24, fold), k(0.40, fold * 0.88), k(0.56, fold * 0.62), k(0.72, fold * 0.33), k(0.88, fold * 0.10), k(1., 4.)])
         };
         let (thigh_long, shin) = { let a = l.thigh as f64; (a, l.long as f64 - a) };
-        let high = l.hip[2] as f64 - if s.run { 0.065 } else { 0.03 } * s.long;
         // The ankle and the shin's own tip by those alone.
+        let on = |tip: f64, y: f64| { let [back, up] = l.sole.roll(tip); [l.home[1] as f64 + (back * l.toes.cos()) as f64 + y, up as f64, tip] };
+        let half = |p: f64| on(s.tip(p, s.strike, s.push), s.step * (p - 0.5 + s.behind));
+        let (a, b) = (half(1.), half(0.));
+        // Where its hip is meanwhile: walking, as low as a straight leg has it where the foot lands, and up over the other in between.
+        let lands = b[1] + ((0.995 * s.long).powi(2) - (b[0] - l.hip[1] as f64).powi(2)).max(0.).sqrt();
+        let high = |x: f64| if s.run { l.hip[2] as f64 - 0.065 * s.long } else { lands.min(l.hip[2] as f64 - 0.004 * s.long) + 1.5 * s.bob * (std::f64::consts::PI * x).sin().max(0.).powf(1.6) };
         let own = |x: f64| -> [f64; 3] {
             let (a, b) = (along(&thigh, x, None)[0] as f64, along(&knee, x, None)[0] as f64);
             let (t, c) = (a.to_radians(), (a - b).to_radians());
-            [l.hip[1] as f64 - thigh_long * t.sin() - shin * c.sin(), high - thigh_long * t.cos() - shin * c.cos(), b - a]
+            [l.hip[1] as f64 - thigh_long * t.sin() - shin * c.sin(), high(x) - thigh_long * t.cos() - shin * c.cos(), b - a]
         };
         // Turned down from the shin as it leaves, square to it as it goes by.
         let point = |x: f64| { let q = mix(16., 22., fast(p)); q * (1. - ease((x / 0.42).min(1.))) + 4. * ease(((x - 0.30) / 0.25).clamp(0., 1.)) * (1. - ease(((x - 0.62) / 0.3).clamp(0., 1.))) };
         let raw = |x: f64| { let [y, z, c] = own(x); [y, z, c + point(x)] };
-        let on = |tip: f64, y: f64| { let [back, up] = l.sole.roll(tip); [l.home[1] as f64 + (back * l.toes.cos()) as f64 + y, up as f64, tip] };
-        let half = |p: f64| on(s.tip(p, s.strike, s.push), s.step * (p - 0.5 + s.behind));
-        let (a, b) = (half(1.), half(0.));
         // How fast each goes as it leaves and as it lands: on with the ground.
         let per = (1. - s.stand) / s.stand;
         let e = 0.02;
@@ -104,18 +107,22 @@ impl Air {
             let r = raw(x);
             let mut v: [f64; 3] = std::array::from_fn(|k| r[k] + (a[k] - r0[k]) * lead(x, 0.6) + (b[k] - r1[k]) * lead(1. - x, 0.55) + (va[k] - d0[k]) * slope(x, 0.2) - (vb[k] - d1[k]) * slope(1. - x, 0.3));
             // Never further from the hip than the leg is long, however fast it is left behind.
-            let hip = [l.hip[1] as f64, high];
+            let hip = [l.hip[1] as f64, high(x)];
             let far = (v[0] - hip[0]).hypot(v[1] - hip[1]);
-            let most = { let end = |p: [f64; 3]| (p[0] - hip[0]).hypot(p[1] - hip[1]).max(0.93 * l.long as f64); if x < 0.5 { mix(end(a), 0.93 * l.long as f64, ease((x / 0.25).min(1.))) } else { mix(end(b), 0.95 * l.long as f64, ease(((1. - x) / 0.25).min(1.))) } };
-            if far > most { for k in 0..2 { v[k] = hip[k] + (v[k] - hip[k]) * most / far } }
+            let most = { let end = |p: [f64; 3], at: f64| (p[0] - hip[0]).hypot(p[1] - high(at)).max(0.93 * l.long as f64); if x < 0.5 { mix(end(a, 0.).max(0.99 * l.long as f64), 0.93 * l.long as f64, ease((x / 0.25).min(1.))) } else { mix(end(b, 1.), if s.run { 0.95 } else { 0.92 } * l.long as f64, ease(((1. - x) / if s.run { 0.25 } else { 0.45 }).min(1.))) } };
+            // Drawn in over a while and not from one moment to the next: a knee would snap.
+            let give = 0.08 * s.long * (4. * x * (1. - x));
+            let near = { let d = most - far; if d >= give { far } else if d <= -give { most } else { far - (give - d).powi(2) / (4. * give) } };
+            for k in 0..2 { v[k] = hip[k] + (v[k] - hip[k]) * near / far.max(1e-6) }
             // Toes hang on as it leaves and come along; put down on them, they are flat first.
-            let with = ease((x / 0.35).min(1.)) * if s.strike > 0. { 1. - ease(((x - 0.75) / 0.25).clamp(0., 1.)) } else { 1. };
+            let with = ease((x / if s.run { 0.42 } else { 0.35 }).min(1.)) * (1. - ease(((x - 0.75) / 0.25).clamp(0., 1.)) * (s.strike / 4.).clamp(0., 1.));
             // Off the ground by a finger's breadth at least.
             let clear = l.sole.clear(v[2], with) as f64;
             let over = v[1] - clear;
-            let least = 0.034 * s.long * (4. * x * (1. - x)).powf(0.55);
-            let soft = 0.008 * s.long * (4. * x * (1. - x));
-            let over = { let d = over - least; least + if d > soft { d } else if soft > 1e-9 { soft * 0.5 * (1. + (d / soft).max(-1.)).powi(2) * 0.5 + (d.max(0.)) * 0.5 } else { 0. } };
+            // The heel skims in: lower as it comes to land.
+            let least = 0.034 * s.long * (4. * x * (1. - x)).powf(0.55) * if s.run { 1. } else { mix(1., 0.6, ease(((x - 0.55) / 0.3).clamp(0., 1.))) } * ease((x / 0.2).min(1.));
+            let soft = 0.040 * s.long * (4. * x * (1. - x));
+            let over = least + { let d = over - least; if d >= soft { d } else if d <= -soft { 0. } else { (d + soft).powi(2) / (4. * soft) } };
             // Lifted much higher it goes up and comes down as a bell does, not from one frame to the next.
             v[1] = clear + if x > 0. && x < 1. { over * lift.min(1.6) + (lift - 1.6).max(0.) * 0.036 * s.long * (4. * x * (1. - x)).powf(1.4) } else { over };
             [v[0] as f32, v[1] as f32, v[2] as f32, with as f32]
@@ -129,7 +136,7 @@ impl Air {
         let (a, b, c, d) = (self.at[i.saturating_sub(1)], self.at[i], self.at[i + 1], self.at[(i + 2).min(N)]);
         let u = t - i as f32;
         // Through its neighbours: no corner at any of them.
-        std::array::from_fn(|k| { let (m, n) = ((c[k] - a[k]) / 2., (d[k] - b[k]) / 2.); let (u2, u3) = (u * u, u * u * u); (2. * u3 - 3. * u2 + 1.) * b[k] + (u3 - 2. * u2 + u) * m + (3. * u2 - 2. * u3) * c[k] + (u3 - u2) * n })
+        std::array::from_fn(|k| { let (m, n) = (if i == 0 { c[k] - b[k] } else { (c[k] - a[k]) / 2. }, if i == N - 1 { c[k] - b[k] } else { (d[k] - b[k]) / 2. }); let (u2, u3) = (u * u, u * u * u); (2. * u3 - 3. * u2 + 1.) * b[k] + (u3 - 2. * u2 + u) * m + (3. * u2 - 2. * u3) * c[k] + (u3 - u2) * n })
     }
 
     /// Seen from the body: back from it, over the ground, tipped, the toes with it.
@@ -169,7 +176,7 @@ impl<'a> Stride<'a> {
     pub(crate) fn new(f: &'a Figure, w: &'a Walk, s: &Steps) -> Option<Stride<'a>> {
         let d = Doll::new(f).ok()?;
         let p = pace(w.speed, s.long);
-        let m = Manner::of(w.style.as_deref());
+        let m = Manner::by(w, s.long);
         let stance = w.stance.as_ref().map(|n| stance::of(n, &d, ""));
         let easy = stance::of("relaxed", &d, "");
         Some(Stride { hill: super::roam::ground::bent(w), heels: f.heels(), m, run: s.run, fast: fast(p), much: (p / 0.48).clamp(0., 1.35), stand: s.stand, bob: s.bob, sway: s.sway, long: s.long, stance, easy, d, w })
@@ -287,11 +294,20 @@ impl<'a> Stride<'a> {
             let g = &st.set;
             let hips = s.pelvis;
             for i in 0..3 { s.chest[i] = g.pelvis[i] + g.chest[i] - hips[i] }
+            // Under a load it leans the other way, or in under it, and each step shakes all of that.
+            let heavy = self.m.load as f32;
+            s.chest[0] += (self.m.lean + self.m.hunch) as f32 + 1.6 * heavy * two(1.1);
+            s.chest[2] += 1.8 * heavy * (b - 0.4).cos() as f32;
             s.chest[0] += 1.2 * two(0.9); s.chest[1] += 1.5 * b.cos() as f32;
-            s.head = g.head; s.head[0] += 0.8 * two(1.6);
+            s.head = g.head; s.head[0] += self.m.nod as f32 + 0.8 * two(1.6);
             (s.arm, s.wrist, s.aim, s.shoulder) = (g.arm, g.wrist, g.aim, g.shoulder);
             // What it carries is heavy: it comes down after each step.
-            for k in 0..2 { s.arm[k][1] -= 1.8 * two(1.3 + 0.3 * k as f64); arms[k] = None }
+            for k in 0..2 {
+                s.shoulder[k][0] += self.m.up as f32 - 1.5 * heavy * two(1.2);
+                s.shoulder[k][1] += self.m.fore as f32;
+                s.arm[k][1] -= (1.8 + 1.6 * heavy) * two(1.3 + 0.3 * k as f64) + if self.m.before { 5. * heavy } else { 0. };
+                arms[k] = None;
+            }
             return;
         }
         if let Some(a) = self.m.arms {

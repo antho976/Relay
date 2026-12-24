@@ -493,10 +493,12 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   What is above a person's legs is `rig/stride.rs`: every size in it goes by the speed for those legs (v / sqrt(g l)), so a child, a
   man and a giant go alike. The free hip drops and goes ahead with its leg, the chest turns against the hips, the head corrects for
   both, the weight goes over the foot that stands. A run leans from the ankles (7 degrees at a jog, 19 at a sprint) with elbows about
-  square and loose fists, stands 44% of its cycle at a jog and 22% at a sprint, and the foot in the air goes where thigh and knee take it
+  square and loose fists, stands 42% of its cycle at a jog, a third at a run and a fifth at a sprint, and the foot in the air goes where thigh and knee take it
   instead of along an arch.
 - **Manner** (`rig/manner.rs`, `style=`): eighteen words (proud, tired, old, sneaking, drunk, heavy, elegant, wounded, pushing, wading, balancing ...) each a row of one table: how it leans,
   sinks, lifts its feet, opens its arms, carries its head, how uneven its steps are. The same row bends walks, runs, stands, idles and the guard an act starts from.
+  `walk(kg=30)` adds what kilograms do to that row: before it (`stance="carry"`) the body leans back from them, on a shoulder or its back it goes
+  under them; steps get shorter and quicker, knees give, feet stay low and wide, arms hang on to it. A load counts by the size of who carries it.
 - **Hands at rest** (`rig/loose.rs`, `rig/lap.rs`): a free hand has a relaxed curl, tighter the faster it runs, and its fingers follow the wrist
   a beat late. One that comes to lie on a thigh is brought down until its palm is on what is worn there, and each finger bent until it touches.
 - **Turning** (`rig/turning.rs`): `walk(turn=60)` goes round a curve, `walk(path=[...])` along a line,
@@ -504,6 +506,8 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   is planned first, each foot is put down on it as it goes at the middle of its stand, and the root's
   heading follows it. The body leans by as much as its speed on that curve asks (the turn's pull against
   gravity), the head looks ahead round it, and a body that starts or turns shifts over the foot that stays.
+  Who gets going leans into it; who stops brakes, leant back on knees that give, more the faster it went, then
+  swings once past how it stands and settles: after a run the clip goes on for most of a second.
 - **Reaching** (`reach`, `aim`) solves two bones exactly and longer chains by turns. Near full stretch it
   slows down instead of snapping straight; what it cannot reach is a finding with the distance.
   With `body=True` (`rig/whole.rs`) hips, back, heels and shoulders help where the limb alone is too

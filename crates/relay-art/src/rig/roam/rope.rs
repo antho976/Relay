@@ -19,8 +19,8 @@ pub fn rope(s: &Scene, r: &Roam) -> Result<Made, String> {
     if !(0.8 * d.slow..=5. * d.slow).contains(&beat) { return Err(format!("climb(\"rope\") `speed` is {:.2} to {:.2} m/s for this body", f64::from(gap) / (5. * d.slow), f64::from(gap) / (0.8 * d.slow))) }
     let thick = 0.017 * size.min(1.4);
     // The rope hangs so far ahead of its hips, close to the chest.
-    let plane = d.mid[1] - 0.20 * size;
-    let grips = [0, 1].map(|k| hold::round(s, k, UP, thick, hold::Lay::Up));
+    let plane = d.mid[1] - 0.215 * size;
+    let grips = [0, 1].map(|k| hold::round(s, k, UP, 1.2 * thick, hold::Lay::Up));
     // Where the hips are over the floor of the clip as it hangs with its knees drawn up.
     let low = d.leg * 1.35;
     let shoulder = d.arms.iter().flatten().map(|a| d.rest[a[0]].t[2]).fold(0f32, f32::max) - d.mid[2];
@@ -35,7 +35,7 @@ pub fn rope(s: &Scene, r: &Roam) -> Result<Made, String> {
     let foot = |k: usize, z: f32, from: f64, to: f64| -> Hold {
         let q = super::super::math::norm(super::super::math::qmul(deg(UP, 16. * SIGN[k]), super::super::math::qmul(deg([0., 1., 0.], 26. * SIGN[k]), deg(LEFT, 34.))));
         let sole = [0., -0.07 * size, -d.soles[k].clear(0., 0.) * 0.8];
-        let at = relay_mesh::math::sub([0.030 * SIGN[k] * size, plane + if k == 0 { 0.025 } else { -0.025 } * size, z], super::super::math::turn(q, sole));
+        let at = relay_mesh::math::sub([0.035 * SIGN[k] * size, plane + if k == 0 { 0.025 } else { -0.025 } * size, z], super::super::math::turn(q, sole));
         Hold { over: [0.05 * SIGN[k] * size, 0.09 * size, 0.], ..Hold::new(from, to, Trs { t: at, r: q, s: [1.; 3] }, [0.75 * SIGN[k], -0.72, 0.12]) }
     };
     let mut p = Part::new(beat);

@@ -158,7 +158,7 @@ fn slip(f: &Figure, c: &Clip, speed: f32, rate: f32, edge: usize) -> (f32, f32) 
         for w in down.windows(2 * edge + 1).filter(|w| w.iter().all(Option::is_some)) {
             worst = worst.max(w[edge].unwrap_or(0.));
         }
-        assert!(down.iter().flatten().count() * 6 > down.len(), "{} hardly stands", c.name);
+        assert!(down.iter().flatten().count() * 4 > down.len(), "{} hardly stands", c.name);
     }
     (worst, low)
 }
@@ -321,11 +321,11 @@ f.clip("Run").walk(4, cycles = 3, travel = True)
         clean(&f, &mut c, &how).unwrap();
         let ((was, _), (all, worst)) = (miss(&f, &spoiled, truth), miss(&f, &c, truth));
         // Two of the three centimetres it wandered are still there: nothing says it did not.
-        assert!(all < was * 0.62 && worst < 0.08, "{name}: {was} to {all}, {worst} at worst");
+        assert!(all < was * 0.62 && worst < 0.07, "{name}: {was} to {all}, {worst} at worst");
         assert!(!measure(&f, &spoiled).ok && measure(&f, &c).ok, "{name}: {:?}", measure(&f, &c).findings);
         let did = &c.did.last().unwrap()["clean"];
         assert_eq!((did["pops"]["mended"].as_u64(), did["pops"]["turned_back"].as_u64()), (Some(2), Some(1)), "{name}: {did}");
-        assert!(did["jitter"]["shake_mm"][1].as_f64() < did["jitter"]["shake_mm"][0].as_f64().map(|x| x * 0.66), "{name}: {did}");
+        assert!(did["jitter"]["shake_mm"][1].as_f64() < did["jitter"]["shake_mm"][0].as_f64().map(|x| x * 0.6), "{name}: {did}");
         let (slips, low) = slip(&f, &c, 0., 0., 3);
         assert!(slips < 2e-3 && low > -3e-3, "{name}: slips {slips}, {low}");
         if name == "Hit" {

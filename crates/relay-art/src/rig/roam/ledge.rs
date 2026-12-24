@@ -41,7 +41,7 @@ impl Edge<'_> {
         let size = self.s.d.size;
         let p = [SIGN[k] * (APART + 0.02) * size, self.plane - 0.12 * size, self.top];
         let at = self.flat[k].map_or(Trs { t: p, r: super::super::math::STILL, s: [1.; 3] }, |h| h.at.at(p));
-        Hold { bent: 1., over: [0., 0., 0.06 * size], fingers: self.flat[k].map(|h| (h.shut, h.open)), ..Hold::new(from, to, at, [0.30 * SIGN[k], 0.90, 0.25]) }
+        Hold { bent: 1., over: [0., 0., 0.06 * size], fingers: self.flat[k].map(|h| (h.shut, h.open)), ..Hold::new(from, to, at, [0.30 * SIGN[k], 0.90, 0.38]) }
     }
 
     /// A foot against the face, so far under the hips.
@@ -382,7 +382,7 @@ pub fn ledge(s: &Scene, r: &Roam) -> Result<Made, String> {
             end = over + 0.62 * w;
             p.holds[3].push(Hold::new(up, up + 0.16 * w, there(1), [-0.7, -0.6, 0.8]));
             p.holds[3].push(Hold::new(up + 0.45 * w, end + 1., there(1), [-0.25, -1., 0.]));
-            p.holds[2].push(Hold { near: 0.32 * w, over: [0.02 * size, 0.06 * size, 0.14 * size], ..Hold::new(over, end + 1., there(0), [0.25, -1., 0.]) });
+            p.holds[2].push(Hold { near: 0.32 * w, over: [0.02 * size, 0.06 * size, 0.175 * size], ..Hold::new(over, end + 1., there(0), [0.25, -1., 0.]) });
             say("footstep", up, feet(1));
             say("footstep", over, feet(0));
             for k in 0..2 {

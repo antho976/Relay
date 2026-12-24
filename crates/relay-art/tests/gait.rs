@@ -74,6 +74,26 @@ fn a_run_leans_bends_its_elbows_and_flies() {
 }
 
 #[test]
+fn a_walking_leg_swings_open_before_it_lands() {
+    let f = one("f.clip('Slow', loop=True).walk(.9)\nf.clip('Walk', loop=True).walk(1.35)\nf.clip('Quick', loop=True).walk(1.8)\n");
+    for n in ["Slow", "Walk", "Quick"] {
+        let s = seen(&f, clip(&f, n));
+        let b = |n: &str| bone(&f, n);
+        for k in ["_l", "_r"] {
+            let long = s.at.len() - 1;
+            let knee: Vec<f32> = s.at.iter().map(|g| bend(g[b(&format!("thigh{k}"))], g[b(&format!("calf{k}"))], g[b(&format!("foot{k}"))])).collect();
+            // From where it is folded the most it opens, and does not fold again until the foot is down.
+            let top = (0..long).max_by(|a, b| knee[*a].total_cmp(&knee[*b])).unwrap();
+            let on = |i: usize| knee[(top + i) % long];
+            let low = (1..long / 3).min_by(|a, b| on(*a).total_cmp(&on(*b))).unwrap();
+            assert!(on(low) < 15., "{n}{k}: it lands on a knee bent {} degrees", on(low));
+            for i in 0..low { assert!(on(i + 1) < on(i) + 2.5, "{n}{k}: its knee folds again as the leg swings in: {knee:?}") }
+            assert!((1..=low).map(|i| on(i - 1) - on(i)).fold(0f32, f32::max) * clip(&f, n).fps < 620., "{n}{k}: its shin is thrown: {knee:?}");
+        }
+    }
+}
+
+#[test]
 fn hips_drop_and_turn_and_the_chest_goes_against_them() {
     let f = one("f.clip('Walk', loop=True).walk(1.4)\nf.clip('Run', loop=True).walk(4.2)\n");
     for (n, hips, chest) in [("Walk", 9., 8.), ("Run", 11., 12.)] {
@@ -169,5 +189,64 @@ fn a_word_says_how_it_walks_runs_and_stands() {
             let most = ["head", "hand_l", "hand_r", "foot_l", "foot_r"].map(far).into_iter().fold(0f32, f32::max);
             assert!(most > 0.05, "{k}{w} is as it is without: {most} m");
         }
+    }
+}
+
+#[test]
+fn a_load_is_felt_all_through_the_body() {
+    let f = one("f.clip('None', loop=True).walk(1.2, stance='carry', kg=0)\nf.clip('Crate', loop=True).walk(1.2, stance='carry', kg=30)\nf.clip('Pack', loop=True).walk(1.2, kg=40)\nf.clip('Bare', loop=True).walk(1.2)\n");
+    // How far its chest is ahead of its hips, and how high those go, on the whole.
+    let of = |n: &str| { let s = seen(&f, clip(&f, n)); let (c, h) = (bone(&f, "spine_03"), bone(&f, "pelvis")); [mean(&s.at.iter().map(|g| g[h][1] - g[c][1]).collect::<Vec<_>>()), mean(&s.at.iter().map(|g| g[h][2]).collect::<Vec<_>>())] };
+    let (none, held, pack, bare) = (of("None"), of("Crate"), of("Pack"), of("Bare"));
+    assert!(held[0] < none[0] - 0.02, "it does not lean back from what is before it: {held:?} and {none:?}");
+    assert!(pack[0] > bare[0] + 0.03, "it does not lean under what is on its back: {pack:?} and {bare:?}");
+    assert!(held[1] < none[1] - 0.004 && pack[1] < bare[1] - 0.004, "its knees do not give: {held:?} {none:?} {pack:?} {bare:?}");
+    // It takes shorter, quicker steps.
+    assert!(clip(&f, "Crate").length() < clip(&f, "None").length() - 0.02);
+    for n in ["None", "Crate", "Pack"] { let bad: Vec<_> = measure(&f, clip(&f, n)).findings.into_iter().filter(|x| x.severity == Severity::Error).collect(); assert!(bad.is_empty(), "{n}: {bad:?}") }
+    let e = Engine::default().recipe("t.star", &format!("{BODY}f.clip('W').walk(1, kg=900)\n")).map(|_| ()).unwrap_err().to_string();
+    assert!(e.contains("`kg`") && e.contains("300"), "{e}");
+}
+
+#[test]
+fn who_gets_going_leans_into_it_and_who_stops_leans_back_and_settles() {
+    let f = one("f.clip('Idle', loop=True).idle(2)\nf.clip('Walk').walk(1.4, cycles=3, start='Idle', stop='Idle')\nf.clip('Run').walk(4.2, cycles=3, start='Idle', stop='Idle')\nf.clip('Loop', loop=True).walk(4.2)\n");
+    // How far ahead of its hips its neck is, in degrees from how it stands.
+    let of = |n: &str| -> Vec<f32> { let s = seen(&f, clip(&f, n)); s.at.iter().map(|g| { let v = sub(g[bone(&f, "neck_01")], g[bone(&f, "pelvis")]); (-v[1]).atan2(v[2]).to_degrees() }).collect() };
+    let running = mean(&of("Loop"));
+    for (n, into, back, long) in [("Walk", 4., 3., 0.4), ("Run", 6., 6., 0.5)] {
+        let c = clip(&f, n);
+        let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).collect();
+        assert!(bad.is_empty(), "{n}: {bad:?}");
+        let v = of(n);
+        let (stands, half) = (v[v.len() - 1], v.len() / 2);
+        let goes = if n == "Run" { running } else { stands + 2. };
+        let most = v[..half].iter().copied().fold(f32::MIN, f32::max);
+        assert!(most > goes + into, "{n}: it gets going leant {most} degrees, and goes on at {goes}");
+        let low = (half..v.len()).min_by(|a, b| v[*a].total_cmp(&v[*b])).unwrap();
+        assert!(v[low] < stands - back, "{n}: it stops leant {} degrees, and stands at {stands}", v[low]);
+        // Past the middle, back to it, and still at the end.
+        let past = v[low..].iter().copied().fold(f32::MIN, f32::max);
+        assert!(past > stands + 0.4, "{n}: it does not swing past how it stands: {:?}", &v[low..]);
+        let feet = seen(&f, c);
+        let lands = (1..v.len()).rev().find(|i| ["foot_l", "foot_r"].iter().any(|k| len(sub(feet.at[*i][bone(&f, k)], feet.at[*i - 1][bone(&f, k)])) > 0.01)).unwrap();
+        assert!((v.len() - 1 - lands) as f32 / c.fps > long * 0.6, "{n}: it ends {} s after its last step", (v.len() - 1 - lands) as f32 / c.fps);
+        assert!((v[v.len() - 1] - v[v.len() - 2]).abs() < 0.3, "{n}: it is cut off while it moves");
+    }
+}
+
+#[test]
+fn a_running_knee_gives_as_it_lands_and_never_snaps() {
+    let f = one("f.clip('Run', loop=True, fps=120).walk(4)\nf.clip('Sprint', loop=True, fps=120).walk(7)\n");
+    for (n, most) in [("Run", 600.), ("Sprint", 1000.)] {
+        let s = seen(&f, clip(&f, n));
+        let b = |n: &str| bone(&f, n);
+        let knee: Vec<f32> = s.at.iter().map(|g| bend(g[b("thigh_l")], g[b("calf_l")], g[b("foot_l")])).collect();
+        let deep = knee[..knee.len() / 4].iter().copied().fold(0f32, f32::max);
+        assert!(knee[0] < 32. && deep < 64. && deep > knee[0] + 15., "{n}: it lands on a knee bent {} and gives to {deep}", knee[0]);
+        // How much faster or slower it turns from one hundred-and-twentieth of a second to the next, degrees a second.
+        let goes: Vec<f32> = knee.windows(2).map(|w| (w[1] - w[0]) * 120.).collect();
+        let snap = goes.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+        assert!(snap < most, "{n}: its knee snaps by {snap} degrees a second");
     }
 }

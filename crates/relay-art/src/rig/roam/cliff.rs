@@ -49,7 +49,7 @@ pub fn cliff(s: &Scene, r: &Roam) -> Result<Made, String> {
         lump(x[0], z[0], 0.055, 0.05);
         lump(x[1], z[1], 0.065, 0.045);
         let there = hold::ball(s, foot, [x[0], front + 0.006 * size, z[0]], -5., 16.);
-        p.holds[2 + foot].push(Hold { over: [0.02 * SIGN[foot] * size, 0.11 * size, 0.], past: 0.03 * size, ..Hold::new(t + 0.78 * beat, t + 4.08 * beat, there, [0.85 * SIGN[foot], -0.52, 0.1]) });
+        p.holds[2 + foot].push(Hold { over: [0.02 * SIGN[foot] * size, 0.13 * size, 0.], past: 0.055 * size, ..Hold::new(t + 0.78 * beat, t + 4.08 * beat, there, [0.85 * SIGN[foot], -0.52, 0.1]) });
         let at = hooks[hand].map_or(Trs { t: [x[1], front + 0.03 * size, z[1] - 0.06 * size], r: super::super::math::STILL, s: [1.; 3] }, |h| h.at.at([x[1], front, z[1]]));
         p.holds[hand].push(Hold { bent: 1., over: [0.02 * SIGN[hand] * size, 0.09 * size, 0.], past: 0.05 * size, near: 0.4 * beat, fingers: hooks[hand].map(|h| (h.shut, h.open)), ..Hold::new(t + 1.74 * beat, t + 5.18 * beat, at, elbow(hand)) });
         events.push(Event { name: "footstep".into(), t: (t + 0.78 * beat) as f32, long: None, bone: Some(d.f.joints[d.legs[foot][2]].name.clone()) });

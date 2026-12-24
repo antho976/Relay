@@ -245,7 +245,7 @@ impl Made {
             for h in self.part.holds[l].iter().filter(|h| h.to > 0. && (h.to as f32) < z - 1e-3) { self.events.push(Event { name: if l < 2 { "grab" } else { "footstep" }.into(), t: z - h.to as f32, long: None, bone: Some(d.f.joints[j].name.clone()) }) }
         }
         self.events.sort_by(|a, b| a.t.total_cmp(&b.t));
-        self.roam.borne.iter_mut().for_each(|(w, _)| *w = [(z - w[1]).max(0.), z - w[0]]);
+        self.roam.borne.iter_mut().for_each(|(w, _)| *w = [if z - w[1] < 0.6 / own.fps { 0. } else { z - w[1] }, z - w[0]]);
         self.roam.grips.iter_mut().for_each(|(_, w)| *w = [(z - w[1]).max(0.), z - w[0]]);
         let first = own.frames.first().map_or([0.; 3], |p| relay_mesh::math::sub(p[0].t, d.f.rest()[0].t));
         own.frames.iter_mut().for_each(|p| p[0].t = relay_mesh::math::sub(p[0].t, first));
