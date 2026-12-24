@@ -1070,6 +1070,10 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
 - **A trail** finds the two ends of what is made of a material (`on="Steel"`) and looks back along the clip by itself, for as long as `seconds` says.
 - **An aura** is flame round where the posed body is: how far each place is from the skin, nearer upward, times folds of noise that rise.
 - **Alone**, `render(of="Orb")` fits the picture to it, a film of it is one loop, and the answer says when it is too bright to read.
+- **A quick look** (`fx/look.rs`): `art_view` with an effect's name shows four moments of its loop, `art_film` eight, or with `video` one loop as
+  a film; light in the dark, things in studio light. The answer has `in_a_game`: how many particles there are at once and how many times over a pixel of
+  it is drawn. `art_check`, `art_view` and `art_export` warn of what is slow in a game (`fx_many` over 5000 at once, `fx_overdraw` over 6 times), and a
+  clip whose effect is not where it was when the clip starts again is told so.
 - **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
   through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
@@ -1097,6 +1101,19 @@ hand that draws the render, four numbers in each (`T_FX_*.png`), for a material 
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
 told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
+
+**In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
+emitter, with materials that are the render's own formulas (`M_FX_*`, an instance for each effect with pictures of its own), and a light.
+
+- **What a person can set** on the component is in its User parameters: `Color`, `Core`, `Edge`, `Size`, `Glow`, `Light`, and `To` for what goes from one
+  place to another; what flies has `Wind`. Sizes go by the component's scale too.
+- It needs the plugin **Niagara Toolsets** (experimental, off as Unreal comes; Edit, Plugins). Without it the pictures and materials come and
+  a note says what is missing: Unreal's Python has no other way into Niagara.
+- Brought in again, an effect that did not change is left alone, one that did is made again in place, so what refers to it still does, and one that
+  somebody changed by hand is kept unless `all: true`.
+- Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
+- **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay
+  Material by hand. A trail follows the socket or component it is attached to, not a clip looked back along. Lamps cast no shadows, as Niagara's never do.
 
 ## Showing it
 
