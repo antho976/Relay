@@ -577,6 +577,7 @@ impl Air {
                 }
             }
             first = 1.;
+            // Never less than a number so far out can tell from none, or a ray that only just touches it stands still for good.
             let go = go.min(end - t).max(1e-7).max(t * 2.4e-7);
             let p = add(o, mul(d, t + go * 0.5));
             t += go;
@@ -864,5 +865,25 @@ impl Air {
     pub(super) fn rounds(&self) -> usize {
         let haze = self.haze.as_ref().map_or(0., |h| -h.lets(sub(h.mid, [h.reach, 0., 0.]), [1., 0., 0.], f32::MAX).max(1e-9).ln());
         (3. + 2. * self.hung.iter().fold(haze, |a, h| a.max(h.puff.thick * h.puff.cloud.step * h.puff.size * 40.))).min(28.) as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ray that ends a hair's breadth into the haze, some metres out: a step as short as that is none at all in a number
+    /// so large, and the march stood still there for good; on the card it took the whole picture with it.
+    #[test]
+    fn a_ray_that_only_touches_the_haze_gets_through_it() {
+        let layer = Layer { thick: 0.15, color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 };
+        for out in [3f32, 5., 9., 30.] {
+            let air = Air::new(Some(Haze { mid: [out + 4., 0., 0.], reach: 4., ahead: 0.5, layers: vec![layer.clone()], turns: ([0.; 3], [0., 1., 0.], 1.) }), Vec::new(), 0.4).unlit();
+            for k in 1..8 {
+                let far = f32::from_bits(out.to_bits() + k);
+                let w = air.along([0.; 3], [1., 0., 0.], far, Who::Path(Fire::All), 1.);
+                assert!(w.lets > 0.999 && w.lets <= 1., "{out} {k}: {}", w.lets);
+            }
+        }
     }
 }

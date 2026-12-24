@@ -15,8 +15,8 @@ use std::f32::consts::TAU;
 const USUAL: f32 = 3.;
 /// When it is at its best: what a still shows.
 const PRIME: f32 = 0.42;
-/// How wide the cloud gets in its own height, and how high over its place it goes off.
-const WIDE: f32 = 0.78;
+/// How many cells of the air its width is, and how high over its place it goes off.
+const CELLS: f32 = 50.;
 const OVER: f32 = 0.13;
 /// What falls has fallen so much of its size after a second.
 const FALLS: f32 = 0.5 * 9.81 / USUAL;
@@ -36,12 +36,23 @@ pub const FILM: (usize, usize) = (8, 256);
 /// They go by quickly at first: how far along its time a picture is, to this power, is where in the film it is.
 const LATER: f32 = 1.4;
 
+/// Which smoke it is: by the ground, off which it blows dust, or in the air.
+fn kind(a: &FxAsk) -> &'static str {
+    if a.dust > 0. { "blast" } else { "explosion" }
+}
+
+/// How high its cloud's room is, in its size.
+fn high(a: &FxAsk) -> f32 {
+    crate::fluid::plume::Plume::named(kind(a)).expect("one of its kinds").tall() / CELLS
+}
+
 fn sheet(a: &FxAsk) -> crate::effect::Ask {
-    let ask = crate::effect::Ask::read(&serde_json::json!({"kind": "explosion"})).expect("one of its kinds");
+    let ask = crate::effect::Ask::read(&serde_json::json!({"kind": kind(a)})).expect("one of its kinds");
     crate::effect::Ask { seed: a.seed, thick: ask.thick * a.smoke.max(0.05), ..ask }
 }
 
-pub fn film(a: &FxAsk) -> Vec<u8> {
+/// That film, and the light that gets to it from each side, half as large.
+pub fn film(a: &FxAsk) -> [Vec<u8>; 2] {
     let ask = sheet(a);
     let n = FILM.0 * FILM.0;
     // One of the usual size: the game plays that of a larger one slower.
@@ -59,7 +70,7 @@ pub fn film(a: &FxAsk) -> Vec<u8> {
 pub fn told(a: &FxAsk) -> serde_json::Value {
     let r = |x: f32| ((x as f64) * 1e4).round() / 1e4;
     let all = lasts(a.size) / a.speed.max(0.05);
-    let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x / WIDE)), "film": [FILM.0, r(all), r(LATER)]});
+    let mut v = serde_json::json!({"lasts_s": r(all), "second_s": r(slow(a)), "over": r(OVER), "falls": r(FALLS), "card": crate::effect::sheet::card(&sheet(a)).map(|x| r(x * high(a))), "film": [FILM.0, r(all), r(LATER)]});
     for (k, x) in [("many", a.many), ("smoke", a.smoke), ("dust", a.dust)] { v[k] = serde_json::json!(r(x)) }
     v["wind"] = serde_json::json!(a.wind.map(r));
     v
@@ -73,25 +84,25 @@ pub fn when(a: &FxAsk, t: f32) -> f32 {
 /// What its cloud burns with, hot and less so. Of fire's own colours, no paler: a picture makes pink of a bright red.
 fn fire(a: &FxAsk) -> [V3; 2] {
     let mix = |a: V3, b: V3, t: f32| -> V3 { std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t) };
-    if a.fiery { [[1., 0.8, 0.3], [1., 0.38, 0.03]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
+    if a.fiery { [[1., 0.78, 0.28], [1., 0.34, 0.025]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
 }
 
 /// What colour its smoke is at a step of the air: soot while it burns, or the fire beside it would make milk of it, and
 /// greyer as it thins out.
 pub(crate) fn smoke(at: usize) -> V3 {
     let k = step(0.4, 1.1, at as f32 / (30. * crate::effect::usual("explosion").pace));
-    std::array::from_fn(|i| [0.085, 0.07, 0.06][i] * (1. - k) + [0.50, 0.48, 0.46][i] * k)
+    std::array::from_fn(|i| [0.085, 0.07, 0.06][i] * (1. - k) + [0.44, 0.42, 0.40][i] * k)
 }
 
 /// Its cloud, for the picture's air. `under`: where it is when it is told no place.
 pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
     let up = [0., 0., a.size * OVER];
     let from = match &a.at { Some(Spot::At(p)) => Spot::At(add(*p, up)), Some(Spot::Of(n, p)) => Spot::Of(n.clone(), add(*p, up)), None => Spot::At(add(under, up)) };
-    let size = a.size / WIDE;
+    let size = a.size * high(a);
     SmokeAsk {
-        from, kind: "explosion".into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow,
+        from, kind: kind(a).into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow * 1.3,
         // Its air is told in its own cells and steps.
-        wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 4.6 / size).clamp(-1., 1.)),
+        wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 3.17 / a.size).clamp(-1., 1.)),
         time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a),
     }
 }
@@ -190,7 +201,7 @@ fn pieces(a: &FxAsk, t: f32, mid: f32, put: &impl Fn(V3) -> V3, gone: &impl Fn(&
             let wide = |e: f32| a.size * (0.009 + 0.062 * (t - e.max(0.)).max(0.).powf(0.7)) * (0.7 + 0.6 * luck(seed ^ 0x55, i, j as u32));
             let hides = (0.62 * a.smoke.min(1.5) * 0.5 * (there(e0) + there(e1))).clamp(0., 0.95);
             // What hides little gives little back.
-            let grey = 0.34 * hides * (0.8 + 0.4 * luck(seed ^ 0x56, i, j as u32));
+            let grey = 0.6 * hides * (0.8 + 0.4 * luck(seed ^ 0x56, i, j as u32));
             out.push(Line { at: [put(at(e0)), put(at(e1))], r: [wide(e0), wide(e1)], c: [[grey, grey * 0.96, grey * 0.92]; 2], dot: false, hides });
         }
         let p = at(t);
@@ -208,19 +219,31 @@ fn sub3(a: V3, b: V3) -> V3 {
     add(a, mul(b, -1.))
 }
 
-/// What it blows off the ground, out to all sides and hardly up.
+/// How far its ring of dust is after `t`, in its size.
+fn front(t: f32) -> f32 {
+    0.16 + 0.92 * (1. - (-2.7 * t).exp())
+}
+
+/// What it blows off the ground: a ring that runs out along it and rolls over itself, and what that leaves behind.
 fn dust(a: &FxAsk, t: f32, foot: V3, out: &mut Vec<Line>) {
     let seed = a.seed ^ 0x6475_7374;
-    for i in 0..(260. * a.dust).round() as u32 {
+    let many = (420. * a.dust).round() as u32;
+    for i in 0..many {
         let u = |k: u32| luck(seed, i, k);
-        let (s, c) = (TAU * u(1)).sin_cos();
-        let front = 0.10 + (0.30 + 0.55 * u(2).sqrt()) * (1. - (-3.4 * t).exp());
-        let r = a.size * (0.010 + 0.042 * u(3) * u(3)) * (0.7 + 1.1 * t).min(2.2);
-        let z = a.size * (0.012 + 0.10 * u(4) * u(4) * (0.4 + t).min(1.6)) + r * 0.35;
-        let there = step(0.02, 0.14, t) * (-1.15 * t).exp() * (0.5 + 0.7 * u(5));
-        let hides = (0.5 * there).min(0.9);
-        let shade = (0.75 + 0.5 * u(6)) * hides;
-        out.push(Line { at: [add(foot, [front * c * a.size, front * s * a.size, z]); 2], r: [r; 2], c: [[0.62 * shade, 0.52 * shade, 0.42 * shade]; 2], dot: true, hides });
+        let turn = TAU * (i as f32 * 0.618_034 + 0.3 * u(1) / many as f32).fract();
+        let (s, c) = turn.sin_cos();
+        // It gets further some ways than others.
+        let far = 1. + 0.13 * (turn * 3. + luck(seed, 1, 90) * TAU).sin() + 0.09 * (turn * 7. + luck(seed, 1, 91) * TAU).sin() + 0.05 * (u(7) - 0.5);
+        let ring = i % 3 != 0;
+        let tube = 0.022 + 0.055 * (1. - (-2.2 * t).exp());
+        let roll = TAU * u(2) + 5. * (1. - (-1.6 * t).exp());
+        let (r, z) = if ring { (front(t) * far + tube * roll.cos() * u(9).sqrt(), tube * (0.9 + roll.sin() * u(9).sqrt())) } else { (front(t) * far * (0.25 + 0.75 * u(2).sqrt()), 0.012 + 0.07 * u(4) * u(4) * (0.4 + t).min(1.6)) };
+        let wide = a.size * (0.012 + 0.036 * u(3) * u(3)) * (0.65 + 1.2 * t).min(2.3);
+        let there = step(0.02, 0.12, t) * (-t * if ring { 1.25 } else { 1.0 }).exp() * (0.55 + 0.6 * u(5));
+        let hides = (there * if ring { 0.62 } else { 0.42 }).min(0.9);
+        // Its upper side is lit, and what is under that is not.
+        let shade = (0.62 + 0.45 * u(6) + if ring { 0.22 * roll.sin() } else { 0. }) * hides;
+        out.push(Line { at: [add(foot, [r * c * a.size, r * s * a.size, z * a.size + wide * 0.3]); 2], r: [wide; 2], c: [[1.9 * shade, 1.6 * shade, 1.28 * shade]; 2], dot: true, hides });
     }
 }
 
@@ -237,7 +260,7 @@ mod tests {
         let at = |size: f32, t: f32| {
             let a = FxAsk::read(&json!({"kind": "explosion", "size": size}), "").unwrap();
             // The clock begins where a still shows it best.
-            let n = Now { ask: &a, time: t - PRIME * slow(&a) + a.round, open: 0., here: vec![Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. };
+            let n = Now { ask: &a, time: t - PRIME * slow(&a) + a.round, open: 0., here: vec![Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1., film: false };
             blast(&n).lines.remove(0)
         };
         let seen = |l: &[Line]| l.iter().filter(|l| l.hides > 0.02 || l.c[0][0] > 0.02 && l.hides == 0.).count();
@@ -246,7 +269,7 @@ mod tests {
         assert!(far(&early) < far(&best) && seen(&best) > 200 && seen(&late) < 12, "{} {} {} {}", far(&early), far(&best), seen(&best), seen(&late));
         assert!(early.iter().chain(&best).chain(&late).all(|l| l.at.iter().flatten().chain(&l.r).all(|x| x.is_finite()) && l.r[0] > 0.));
         let pace = 30. * crate::effect::usual("explosion").pace;
-        assert!(smoke((0.3 * pace) as usize)[0] < 0.1 && smoke((1.3 * pace) as usize)[0] > 0.45);
+        assert!(smoke((0.3 * pace) as usize)[0] < 0.1 && smoke((1.3 * pace) as usize)[0] > 0.4);
         // Four times as large, it takes twice as long to be as far.
         let (a, b) = (far(&at(3., 0.3)) / 3., far(&at(12., 0.6)) / 12.);
         assert!((a - b).abs() < 0.01 && (lasts(12.) / lasts(3.) - 2.).abs() < 1e-3, "{a} {b}");

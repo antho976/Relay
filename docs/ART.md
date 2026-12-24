@@ -1233,11 +1233,19 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   a film; light in the dark, things in studio light. The answer has `in_a_game`: how many particles there are at once and how many times over a pixel of
   it is drawn. `art_check`, `art_view` and `art_export` warn of what is slow in a game (`fx_many` over 5000 at once, `fx_overdraw` over 6 times), and a
   clip whose effect is not where it was when the clip starts again is told so.
+- **An orb** (`fx/orb.rs`) is three skins of dark fire, one in another, with bright threads wound round them, and what is white hot in its middle seen through their gaps.
+  Its tongues are no ribbons but a shell of fire a ray looks all through: they begin at the skin, are whipped round as it turns and blown up, before it and behind it.
 - **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
   through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
   rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
   was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
+- **What a wood fire does to what is near** (`fx/bed.rs`) comes with the word `campfire`, `brazier` or `torch`: it is painted on what a ray
+  meets round the fire's foot, so logs of any material are charred and glow in cracks, stones beside it are black with soot, and a bed of coals
+  lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that models its own. A flame in a
+  hand and a wick have none. In Unreal the coals and the
+  soot round them are a decal on the ground (`M_FX_Coals`); what stands in the fire is not charred there.
+- **Film makes fire pale**: `tone="agx"` turns yellow to cream, so under it a fire's own colours are redder (`Now::film`).
 - **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over
   and over, and the camera only chooses which are made. So a leaf is where it should be in the next picture of a film, each goes
   whole cubes and whole turns in a loop, and it ends as it began. Each kind sinks as fast as the real thing (a leaf 1 m/s, a
@@ -1250,9 +1258,10 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   Its sheet is torn and no two of its fingers are alike; they run out into threads that bead and break, with white spray, mist at its foot and foam on the water: the
   spray and the mist are lit flecks in the air, so `sparks` says how many there are.
   `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
-- **An explosion** (`fx/blast.rs`) is a cloud by the simulation smoke is made with (`crate::fluid`), let go in nine steps from a ball that is torn by large
-  eddies with small ones in them. It cools at its rim before its middle, so what burns is seen through what smokes. Out of it fly a flash, sparks, pieces that each
-  draw an arm of smoke (`many`), and what it blows off the ground (`dust`, 0 for one in the air). All go by one clock, which is slower the larger it is, by the root of its size,
+- **An explosion** (`fx/blast.rs`) is a cloud by the simulation smoke is made with (`crate::fluid`): two dozen bursts of different size, one after another, each thrown its
+  own way out of the middle and torn by large eddies with small ones in them, over a floor they spread along. It cools at its rim before its middle, so what burns is
+  seen through what smokes. The smoke rises, leans, and falls apart in clumps, its thinnest threads first. Out of it fly a flash, sparks, pieces that each
+  draw an arm of smoke (`many`), and a ring of dust that runs out along the ground and rolls over itself (`dust`, 0 for one in the air, which then has no floor). All go by one clock, which is slower the larger it is, by the root of its size,
   as real ones are. A still shows it at 0.42 of that clock's seconds; `time` goes on from there.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
@@ -1265,7 +1274,8 @@ Weak: only an orb and a flame hide what is behind them (of the rest light is add
 hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
 told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
-The cloud of an explosion has one too: how lit it is, its own light hot and warm, how much of it there is; quick at first and slower later.
+The cloud of an explosion has one too: how much light from the eye gets to it, its own light hot and warm, how much of it there is; quick at first and slower later.
+Beside it, half as large, how much light gets to it from the right, from above, from the left and from behind.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 **In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
@@ -1282,7 +1292,8 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
   about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
-- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, and what burns gives its own light. Sparks, pieces,
+- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, which has a lit and a shaded
+  side by where the level's sun stands (the first atmosphere light), and what burns gives its own light. Sparks, pieces,
   arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. Start it again for another: the pieces fly another way.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.

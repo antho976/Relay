@@ -395,7 +395,7 @@ pub fn thin(m: &Mood, mid: V3, r: f32, ground: f32, eye: &Eye) -> Option<Haze> {
 
 /// How a kind of smoke is in a picture: how high it goes when the subject reaches 1.
 fn high(kind: &str) -> f32 {
-    match kind { "incense" => 1.15, "smoke" => 1.5, "steam" => 0.6, "chimney" => 2.2, "dust" => 1.2, "fire" => 0.9, "torch" => 0.55, "explosion" => 2.2, _ => 1.3 }
+    match kind { "incense" => 1.15, "smoke" => 1.5, "steam" => 0.6, "chimney" => 2.2, "dust" => 1.2, "fire" => 0.9, "torch" => 0.55, "explosion" | "blast" => 2.2, _ => 1.3 }
 }
 
 impl SmokeAsk {

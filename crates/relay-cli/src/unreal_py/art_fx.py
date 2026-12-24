@@ -105,7 +105,9 @@ class Emitter(object):
 
     def draw(self, how, **have):
         """Its renderer. The one it came with draws sprites."""
-        if self.stays:
+        if self.stays and how == "Decal":
+            self.frame(("Particles.DecalFade", "float", "saturate(Particles.Lifetime - Particles.Age)"))
+        elif self.stays:
             self.frame(("Particles.Color", "color", "Particles.Color * float4(%s, saturate(Particles.Lifetime - Particles.Age))" % ("(saturate(Particles.Lifetime - Particles.Age)).xxx" if how == "Light" else "1, 1, 1")))
         if how != "Sprite":
             fx_call("RemoveRenderer", rendererRef=dict(self.me, rendererIndex=0))
@@ -279,9 +281,9 @@ class Effect(object):
         ball.frame(("Particles.Position", "place", FX_OWNER), ("Particles.SpriteSize", "two", "float2(1, 1) * 4.4 * " + r), *(FX_COLORS + [fx_edge(round(f["seed"] * 0.618 % 1, 3)), fx_more(r, f["wild"], f["speed"], f["rings"])]))
         ball.draw("Sprite", Material=self.looks["Orb"], FacingMode="FaceCameraPosition", Alignment="Unaligned")
         if f["wisps"] > 0:
-            wisps = self.emitter("Wisps").rate(7 * f["wisps"])
+            wisps = self.emitter("Wisps").rate(4 * f["wisps"])
             wisps.born(FX_LUCK, ("Particles.Way", "three", "normalize(rand(float3(1, 1, 1)) * 2 - 1 + float3(0, 0, 0.35))"), ("Particles.Lifetime", "float", "lerp(1.3, 2.6, rand(1.0)) / %g" % max(f["speed"], 0.05)), ("Particles.Long", "float", "lerp(1.2, 2.0, rand(1.0))"))
-            wisps.frame(("Particles.Position", "place", FX_OWNER + " + Particles.Way * %s * (0.93 + Particles.Long * 0.5)" % r), ("Particles.SpriteAlignment", "three", "Particles.Way"),
+            wisps.frame(("Particles.Position", "place", FX_OWNER + " + Particles.Way * %s * (0.8 + Particles.Long * 0.5)" % r), ("Particles.SpriteAlignment", "three", "Particles.Way"),
                         ("Particles.SpriteSize", "two", "float2(1, 1) * Particles.Long * " + r), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", 0, 0, 0)]))
             wisps.draw("Sprite", Material=self.looks["Wisp"], FacingMode="FaceCamera", Alignment="CustomAlignment")
         self.sparks("Sparks", 130, [[("Particles.Position", "place", FX_OWNER + " + Particles.Way * " + r), ("Particles.Lifetime", "float", "lerp(0.7, 2.2, rand(1.0)) / %g" % max(f["speed"], 0.05)),
@@ -450,6 +452,13 @@ class Effect(object):
         card.frame(("Particles.Position", "place", FX_OWNER), ("Particles.SpriteSize", "two", "float2(%g, %g) * %s" % (wide * more, high, size)), ("Particles.DynamicMaterialParameter3", "four", "float4(Emitter.Lean * min(1, 1.4 * %s / max(length(Emitter.Lean), 0.01)), 0)" % size),
                    *(FX_COLORS + [fx_edge(), fx_more(fx_round("Engine.Time * %g + Particles.Luck" % (f["speed"] / f["film"][1])), more, round(low / high, 4), 1 if f["fiery"] else 0)]))
         card.draw("Sprite", Material=self.looks["Flame"], FacingMode="FaceCamera", Alignment="Unaligned", PivotInUVSpace={"x": 0.5, "y": round(1 - low / high, 4)})
+        if f.get("coals"):
+            # On what is under it and stands in it: a decal from above, whose colour carries how far out it goes.
+            round_ = "(%g * %s)" % (f["coals"], size)
+            coals = self.emitter("Coals").all_at_once(1)
+            coals.frame(("Particles.Position", "place", FX_OWNER + " - float3(0, 0, %g) * %s" % (f["sunk"], size)), ("Particles.DecalSize", "three", "float3(2, 2, 2) * %s" % round_),
+                        ("Particles.Color", "color", "float4(User.Color.rgb * User.Glow, %s)" % round_))
+            coals.draw("Decal", Material=self.looks["Coals"])
         if f["embers"] * f["sparks"] > 0:
             self.sparks("Embers", 45 * f["embers"], [[("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, 0.15) * %s" % (f["base"] * f["wide"] + f["slim"] * 0.6, size)), ("Particles.Lifetime", "float", "lerp(0.5, 2.0, Particles.Other) / %g" % max(f["speed"], 0.05)),
                                                       ("Particles.Velocity", "three", "float3(Particles.Way.xy * 0.35, lerp(1.4, 3.2, Particles.Luck)) * %s / %g * 0.3" % (size, climbs))]],
@@ -587,12 +596,15 @@ class Effect(object):
                             ("Particles.Color", "color", "float4(lerp(User.Color.rgb, User.Edge.rgb, Particles.NormalizedAge), 1.2 * (1 - Particles.NormalizedAge))"), FX_COLORS[1], fx_edge())
                     e.draw("Sprite", Material=self.looks["Spark"], FacingMode="FaceCamera", Alignment="VelocityAligned")
         if f["dust"] > 0:
-            # What it blows off the ground, out to all sides and hardly up.
-            e = self.emitter("Dust").at_once(int(max(1, round(90 * f["dust"]))))
-            e.born(FX_LUCK, ("Particles.Other", "float", "rand(1.0)"), ("Particles.Turn", "float", "rand(1.0) * 6.28318"), ("Particles.Far", "float", "0.30 + 0.55 * sqrt(rand(1.0))"), ("Particles.Lifetime", "float", "%g * lerp(0.6, 1.0, rand(1.0))" % f["lasts_s"]))
-            e.frame(("Particles.Wide", "float", "%s * (0.05 + 0.16 * Particles.Luck * Particles.Luck) * min(0.7 + 1.1 * %s, 2.4)" % (size, clock)))
-            e.frame(("Particles.Position", "place", "%s + float3(cos(Particles.Turn), sin(Particles.Turn), 0) * %s * (0.1 + Particles.Far * (1 - exp(-3.4 * %s))) + float3(0, 0, 1) * (%s * 0.1 * Particles.Other * Particles.Other * min(0.4 + %s, 1.6) + Particles.Wide * 0.2) + User.Wind * Particles.Age * 0.5" % (FX_OWNER, size, clock, size, clock)),
-                    ("Particles.SpriteSize", "two", "float2(1.25, 0.85) * Particles.Wide"), ("Particles.Color", "color", "float4(0.6, 0.5, 0.39, 0.5 * %s * exp(-1.15 * %s) * saturate((1 - Particles.NormalizedAge) * 4))" % (fx_soft(0.02, 0.14, clock), clock)), FX_COLORS[1], fx_edge(), fx_more("Particles.NormalizedAge", 0, 0, 0))
+            # What it blows off the ground: a ring that runs out along it and rolls over itself, further some ways than
+            # others, and what that leaves behind.
+            e = self.emitter("Dust").at_once(int(max(1, round(130 * f["dust"]))))
+            e.born(FX_LUCK, ("Particles.Other", "float", "rand(1.0)"), ("Particles.Turn", "float", "rand(1.0) * 6.28318"), ("Particles.Roll", "float", "rand(1.0) * 6.28318"), ("Particles.Ring", "float", "step(rand(1.0), 0.67)"), ("Particles.Lifetime", "float", "%g * lerp(0.6, 1.0, rand(1.0))" % f["lasts_s"]))
+            e.born(("Particles.Far", "float", "(1 + 0.13 * sin(Particles.Turn * 3 + %g) + 0.09 * sin(Particles.Turn * 7 + %g)) * lerp(0.25 + 0.75 * sqrt(rand(1.0)), 1, Particles.Ring)" % (f["seed"] * 1.7 % 6.28, f["seed"] * 2.9 % 6.28)))
+            e.frame(("Particles.Wide", "float", "%s * (0.055 + 0.13 * Particles.Luck * Particles.Luck) * min(0.65 + 1.2 * %s, 2.4)" % (size, clock)), ("Particles.Tube", "float", "0.022 + 0.055 * (1 - exp(-2.2 * %s))" % clock), ("Particles.Goes", "float", "Particles.Roll + 5 * (1 - exp(-1.6 * %s))" % clock))
+            e.frame(("Particles.Out", "float", "(0.16 + 0.92 * (1 - exp(-2.7 * %s))) * Particles.Far + Particles.Tube * cos(Particles.Goes) * Particles.Ring" % clock), ("Particles.Over", "float", "lerp(0.02 + 0.07 * Particles.Other * Particles.Other, Particles.Tube * (0.9 + sin(Particles.Goes) * sqrt(Particles.Other)), Particles.Ring)"))
+            e.frame(("Particles.Position", "place", "%s + float3(cos(Particles.Turn) * Particles.Out, sin(Particles.Turn) * Particles.Out, Particles.Over) * %s + float3(0, 0, 0.2) * Particles.Wide + User.Wind * Particles.Age * 0.5" % (FX_OWNER, size)),
+                    ("Particles.SpriteSize", "two", "float2(1.25, 0.9) * Particles.Wide"), ("Particles.Color", "color", "float4(float3(0.6, 0.5, 0.39) * (1 + 0.25 * sin(Particles.Goes) * Particles.Ring), 0.55 * %s * exp(-1.15 * %s) * saturate((1 - Particles.NormalizedAge) * 4))" % (fx_soft(0.02, 0.12, clock), clock)), FX_COLORS[1], fx_edge(), fx_more("Particles.NormalizedAge", 0, 0, 0))
             e.draw("Sprite", Material=self.looks["Puff"], FacingMode="FaceCamera", Alignment="Unaligned")
         self.lamp("Lamp", [], [[("Particles.Position", "place", middle + " + float3(0, 0, 0.15) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2),
                   flicker="pow(saturate(1 - %s / 0.16), 2) + 0.5 * pow(saturate(1 - %s / 1.1), 2)" % (clock, clock), once="%g" % (1.1 * second))
@@ -609,9 +621,9 @@ class Effect(object):
             e.draw("Sprite", Material=self.looks["Drop"], FacingMode="FaceCamera", Alignment="Unaligned")
 
 
-FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
-FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Shapes")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "8"  # raised when what a system is made of changes
+FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
+FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Sides", "Shapes")  # pictures of one effect alone; the rest are the same for all
+FX_VERSION = "10"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):

@@ -113,7 +113,7 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     let moments: Vec<&[Thing]> = set.moments.iter().map(|m| &m[..]).collect();
     let mut air = (set.air)();
     air.lamps(&mut set.lights, 26);
-    let made: Vec<_> = also.glows.iter().map(|(ask, here, body)| Now { ask, time: 0.7, open: if here.len() > 1 { 0.05 } else { 0. }, here: here.clone(), body: body.clone(), eye: &set.eye, across: set.shot.size[0], exposure: 1. }.made()).collect();
+    let made: Vec<_> = also.glows.iter().map(|(ask, here, body)| Now { ask, film: ask.like.name == "campfire", time: 0.7, open: if here.len() > 1 { 0.05 } else { 0. }, here: here.clone(), body: body.clone(), eye: &set.eye, across: set.shot.size[0], exposure: 1. }.made()).collect();
     let glows = (!made.is_empty()).then(|| Glows::new(made, &set.eye, set.shot.size[0], &mut set.lights, 26));
     let world = Arc::new(set.world);
     let pool = set.pool.then_some(([0.; 3], 1.5));
@@ -358,6 +358,7 @@ fn effects_are_the_same() {
         ("a candle's flame", vec![flame(serde_json::json!({"kind": "flame", "like": "candle", "size": 1.1, "smoke": 1}))], no_air, glossy.clone(), None, true, false),
         ("a torch, and a beam behind it", vec![flame(serde_json::json!({"kind": "flame", "like": "torch", "size": 1.2, "smoke": 1, "wind": [0.4, 0, 0]})), beam()], no_air, mirror.clone(), None, true, false),
         ("a torch in haze, cleaned", vec![flame(serde_json::json!({"kind": "flame", "like": "torch", "size": 0.9}))], haze, glossy.clone(), None, true, true),
+        ("a campfire on its coals", vec![(fx(serde_json::json!({"kind": "flame", "like": "campfire", "size": 1.2})), stands(&[[-0.2, -0.2, -1.]]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("a flame that goes", vec![(fx(serde_json::json!({"kind": "flame", "like": "torch", "size": 0.9})), goes(&[[-0.9, -0.5, -0.9]], [0.4, 0., 0.1]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("snow", vec![(fx(serde_json::json!({"kind": "snow", "glow": 12})), stands(&[[0.; 3]]), Vec::new())], no_air, mirror.clone(), None, true, false),
         ("rain, and an orb in it", vec![(fx(serde_json::json!({"kind": "rain"})), stands(&[[0.; 3]]), Vec::new()), orb()], haze, glossy.clone(), None, true, false),

@@ -194,10 +194,10 @@ fn cloud_lets(h: u32, o: vec3f, d: vec3f, far: f32) -> f32 {
     let most_ = 9. / max(much, 1e-9);
     var x = s.x;
     var sum = 0.;
-    while x < s.y && sum < most_ {
+    for (var turns = 0u; turns < 8192u && x < s.y && sum < most_; turns++) {
         let on = empty(h, o + d * (x + step_ * 0.01), per);
         if on >= 0. { x += on; continue; }
-        let go = min(step_, s.y - x);
+        let go = max(min(step_, s.y - x), x * 2.4e-7);
         sum += softly(h, o + d * (x + go * 0.5)) * go;
         x += go;
     }
@@ -294,7 +294,7 @@ fn along(o: vec3f, d: vec3f, far: f32, who: u32, u: f32) -> Along {
     var first = u;
     // How much the clouds alone let through: what the net knows has the haze's own part in it.
     var clouds = 1.;
-    while x < end && out_.lets > 2e-3 {
+    for (var turns = 0u; turns < 8192u && x < end && out_.lets > 2e-3; turns++) {
         var go = long * select(1., max(first, 0.05), first < 1. && !net);
         var inside_ = 0u;
         for (var h = 0u; h < air.hung; h++) {
@@ -311,6 +311,8 @@ fn along(o: vec3f, d: vec3f, far: f32, who: u32, u: f32) -> Along {
             }
         }
         first = 1.;
+        // Never less than a number so far out can tell from none: a ray that only just touched the haze stood still here for
+        // good, and the card with it.
         go = max(min(go, end - x), max(1e-7, x * 2.4e-7));
         let p_ = o + d * (x + go * 0.5);
         x += go;
