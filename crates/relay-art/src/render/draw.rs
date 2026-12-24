@@ -2,6 +2,7 @@
 //! their places, the camera fitted to them, lamps set round them, and one picture or a sheet drawn.
 
 use super::ask::{Ask, Back, Floor, ThingAsk};
+use super::crowd::Twin;
 use super::eye::Eye;
 use super::light::World;
 use super::material::{to_srgb, Material};
@@ -28,6 +29,8 @@ pub struct Given {
     pub ask: ThingAsk,
     /// Where a recipe puts it, before the ask's own place.
     pub put: Xf,
+    /// Where it is many times, each before the ask's own place; empty: once.
+    pub many: Arc<Vec<Twin>>,
 }
 
 /// One picture of a sheet: how the subject is turned and the time of its clips.
@@ -184,6 +187,26 @@ impl Moments {
     fn many(&self) -> usize {
         self.places.iter().map(Vec::len).max().unwrap_or(1)
     }
+}
+
+/// Points that reach as far as many copies of a thing do, whichever way one looks: the corners of their
+/// boxes that lie farthest each of many ways.
+fn spread(m: &Mesh, xf: &Xf, many: &[Twin]) -> Vec<V3> {
+    let (lo, hi) = m.positions.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |a, p| (std::array::from_fn(|k| a.0[k].min(p[k])), std::array::from_fn(|k| a.1[k].max(p[k]))));
+    const WAYS: usize = 96;
+    let ways: Vec<V3> = (0..WAYS).map(|i| { let z = 1. - (i as f32 + 0.5) / WAYS as f32 * 2.; let (s, c) = (i as f32 * 2.399_963).sin_cos(); let r = (1. - z * z).sqrt(); [r * c, r * s, z] }).collect();
+    let none = || vec![(f32::MIN, [0f32; 3]); WAYS];
+    many.par_chunks(4096).map(|some| {
+        let mut best = none();
+        for t in some {
+            let to = xf.then_after(&t.place());
+            for c in 0..8 {
+                let p = to.point(std::array::from_fn(|k| if c >> k & 1 == 0 { lo[k] } else { hi[k] }));
+                for (b, w) in best.iter_mut().zip(&ways) { let d = dot(p, *w); if d > b.0 { *b = (d, p) } }
+            }
+        }
+        best
+    }).reduce(none, |a, b| a.into_iter().zip(b).map(|(a, b)| if b.0 > a.0 { b } else { a }).collect()).into_iter().map(|b| b.1).collect()
 }
 
 /// The top of something, given its triangles' corners, and how far it reaches. Seen from above: what is
@@ -444,6 +467,7 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let points: Vec<V3> = cells.par_iter().flat_map_iter(|c| {
         given.iter().zip(&clips).filter(|(g, _)| g.ask.seen).flat_map(|(g, clip)| {
             let (m, xf) = (g.mesh(*clip, c), g.place(c));
+            if !g.many.is_empty() { return spread(&m, &xf, &g.many) }
             // Only what faces are made of: a stray point is not seen.
             let mut used = vec![false; m.positions.len()];
             m.corner_verts.iter().for_each(|v| used[*v as usize] = true);
@@ -495,7 +519,12 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     // Of each smoke, what it is like in each picture.
     let clouds = ask.mood.smoke.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
 
-    let (mut lights, set) = ask.light.lights(mid, r, eye.back);
+    let weather = ask.sky.as_ref().map(super::sky::Weather::new);
+    let (mut lights, set) = match &weather {
+        // Light needs no more of the sky than its large shapes.
+        Some(w) => (vec![w.light()], w.world(if ask.draft { 128 } else { 256 })),
+        None => ask.light.lights(mid, r, eye.back),
+    };
     lights.extend(ask.lights.iter().map(|l| l.light(mid)));
     lights.extend(ask.mood.rays.iter().map(|x| x.light(mid, r, eye.back)));
     let world = Arc::new(world.unwrap_or(set));
@@ -537,12 +566,12 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             }).transpose()).collect::<Result<Vec<_>, String>>()?;
             let ring = &rings[many / 2];
             let moments: Vec<Vec<Thing>> = (0..many).map(|k| {
-                let mut things: Vec<Thing> = given.iter().zip(there.meshes.iter().zip(&there.places)).map(|(g, (m, p))| Thing { mesh: &m[k.min(m.len() - 1)], mats: &g.mats, xf: p[k.min(p.len() - 1)], seen: g.ask.seen, subject: true }).collect();
+                let mut things: Vec<Thing> = given.iter().zip(there.meshes.iter().zip(&there.places)).map(|(g, (m, p))| Thing { mesh: &m[k.min(m.len() - 1)], mats: &g.mats, xf: p[k.min(p.len() - 1)], seen: g.ask.seen, subject: true, many: &g.many }).collect();
                 if let Some((m, mats)) = &paper {
-                    things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
+                    things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false, many: &[] });
                 }
                 if let Some((m, mats, _)) = &rings[k] {
-                    things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false });
+                    things.push(Thing { mesh: m, mats, xf: Xf::IDENTITY, seen: true, subject: false, many: &[] });
                 }
                 things
             }).collect();
@@ -564,6 +593,11 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             if !air.is_empty() {
                 scene.air = Some(Box::new(air));
                 scene.light_air(eye, ask.size, &rules, ask.seed);
+            }
+            scene.fine = eye.pixel(sub(eye.at, eye.back), ask.size[0]);
+            if let Some(w) = &weather {
+                scene.plate = Some(w.plate(eye, ask.size));
+                scene.wide = w.ask.air.as_ref().map(|a| super::far::Far::new(&scene, w, a, eye, ask.size, lo[2], span, if ask.draft { 0.5 } else { 1. }));
             }
             if !ask.exact {
                 super::pool::fill(&mut scene, eye, &shot, mid, r);

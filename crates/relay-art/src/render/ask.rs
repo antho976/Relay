@@ -173,6 +173,7 @@ impl MatAsk {
         if new_look && self.maps[0].is_none() {
             o.color_map = None;
         }
+        if new_look || self.tile.is_some() || self.maps[0].is_some() { o.cover = None }
         o.guessed = o.guessed && !(new_look || self.glass.is_some() || self.emit.is_some() || self.maps[0].is_some() || self.tile.is_some());
         let set = |t: &mut f32, v: Option<f32>| if let Some(v) = v { *t = v };
         if let Some(c) = self.color {
@@ -407,6 +408,8 @@ pub struct Ask {
     pub light: Rig,
     pub lights: Vec<LightAsk>,
     pub env: Option<WorldAsk>,
+    /// A sky with weather, in place of all three.
+    pub sky: Option<super::sky::SkyAsk>,
     pub camera: View,
     pub size: [u32; 2],
     /// The picture that is asked for a part of, in pixels, and where the part is in it; all of it when not said.
@@ -447,7 +450,7 @@ pub struct Ask {
     pub shutter: f32,
 }
 
-const TOP: &[&str] = &[
+const TOP: &[&str] = &["sky", 
     "of", "mats", "light", "lights", "env", "camera", "size", "sizes", "crop", "zoom", "beside", "floor", "background", "exposure", "tone", "bloom", "samples", "noise", "seconds", "seed", "denoise", "caustics", "depth", "exact", "glow", "relief", "bits", "sheet", "video", "out",
     "mood", "haze", "fog", "smoke", "motes", "halo", "rays", "vignette", "grade", "draft", "shutter",
 ];
@@ -592,7 +595,13 @@ impl Ask {
             Some(Value::Array(a)) => a.iter().enumerate().map(|(i, v)| thing(v, i)).collect::<Res<_>>()?,
             Some(v) => vec![thing(v, 0)?],
         };
-        let mut light = Rig { preset: if o.get("lights").is_some() || o.get("env").is_some() { "none" } else { "studio" }.into(), power: 1., turn: 0. };
+        let sky = o.get("sky").filter(|v| **v != Value::Bool(false)).map(super::sky::SkyAsk::read).transpose()?;
+        if sky.is_some() && (o.get("env").is_some() || o.get("light").is_some()) {
+            return Err("sky is all the light there is outside: leave out light and env (lights= may stand in it)".into());
+        }
+        // Out of doors most of the light comes straight from the sky.
+        let wide = sky.is_some();
+        let mut light = Rig { preset: if o.get("lights").is_some() || o.get("env").is_some() || sky.is_some() { "none" } else { "studio" }.into(), power: 1., turn: 0. };
         match o.get("light") {
             None => {}
             Some(Value::String(s)) => light.preset = s.clone(),
@@ -627,6 +636,7 @@ impl Ask {
             }
         };
         let back = match o.get("background") {
+            None if sky.is_some() => Back::World,
             None => Back::Clear,
             Some(Value::String(s)) if s == "clear" => Back::Clear,
             Some(Value::String(s)) if s == "env" => Back::World,
@@ -694,10 +704,10 @@ impl Ask {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
         Ok(Ask {
-            of, mats: mats(o.get("mats"), "mats")?, light, lights, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
-            exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
+            of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, env: o.get("env").map(world).transpose()?, camera: view(o.get("camera").unwrap_or(&Value::Null))?, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
+            exposure: o.part("exposure", 0., -20., 20.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
-            depth: o.part("depth", 32., 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
+            depth: o.part("depth", if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, glow: o.flag("glow", false)?,
             relief: match o.get("relief") {
                 None | Some(Value::Bool(false)) => None,
                 Some(Value::Bool(true)) => Some(crate::tex::Green::Godot),

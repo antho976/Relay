@@ -4,6 +4,8 @@
 //! and metal. No Blender and no painting program.
 
 pub mod stuff;
+pub mod cover;
+pub mod nature;
 pub mod bake;
 pub mod bc;
 pub mod check;

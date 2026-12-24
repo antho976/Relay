@@ -4,6 +4,10 @@
 
 pub mod ask;
 pub mod calls;
+pub mod cover;
+pub mod crowd;
+pub mod far;
+pub mod sky;
 pub mod draw;
 pub mod exr;
 pub mod eye;

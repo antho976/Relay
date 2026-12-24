@@ -173,7 +173,7 @@ fn field_methods(builder: &mut MethodsBuilder) {
     }
 }
 
-fn layers<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Layer>> {
+pub(crate) fn layers<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Vec<Layer>> {
     if let Some(l) = v.downcast_ref::<LayerValue>() {
         return Ok(l.0.clone());
     }
@@ -210,7 +210,7 @@ fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
     })
 }
 
-fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
+pub(crate) fn color<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Rgb> {
     if let Some(s) = v.unpack_str() {
         return mats::hex(s).ok_or_else(|| anyhow::anyhow!("{what} should be a colour such as \"#8a6b4f\", not {s:?}"));
     }
@@ -239,10 +239,10 @@ fn above(v: f64, what: &str) -> anyhow::Result<f64> {
     if v > 0. { Ok(v) } else { anyhow::bail!("{what} should be above zero, is {v}") }
 }
 
-const KINDS: [(&str, Kind); 20] = [
+const KINDS: [(&str, Kind); 21] = [
     ("smooth", Kind::Smooth), ("fbm", Kind::Fbm), ("ridge", Kind::Ridge), ("cells", Kind::Cells), ("cracks", Kind::Cracks), ("spots", Kind::Spots), ("fibres", Kind::Fibres), ("wood", Kind::Wood),
     ("scratches", Kind::Scratches), ("weave", Kind::Weave), ("warp", Kind::Warp), ("knit", Kind::Knit), ("bricks", Kind::Bricks), ("brick", Kind::Brick), ("grain", Kind::Fibres),
-    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End),
+    ("grit", Kind::Grit), ("crystals", Kind::Crystals), ("facets", Kind::Facets), ("rings", Kind::Rings), ("knots", Kind::Knots), ("end", Kind::End),
 ];
 
 /// Flat shapes to stamp, in a square from -1 to 1.

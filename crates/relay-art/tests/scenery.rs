@@ -1,0 +1,206 @@
+//! Whole places: copies without number, a view put together from parts, what grows by rule, rock as
+//! large as a hill, stuffs laid on by how a surface faces, a sky with weather.
+
+use relay_art::engine::Engine;
+use relay_art::render::crowd::Twin;
+use relay_art::render::eye::View;
+use relay_art::render::light::{Light, World};
+use relay_art::render::material::Material;
+use relay_art::render::scene::{Scene, Thing};
+use relay_art::render::shoot::{shoot, Film, Shot};
+use relay_art::render::trace::Rules;
+use relay_art::service::Service;
+use relay_mesh::math::{Xf, V3};
+use relay_mesh::Mesh;
+use room::Room;
+use serde_json::json;
+
+mod room;
+
+/// A rough lump with a leaning top, so that no side of it is like another.
+fn lump() -> Mesh {
+    Mesh::from_triangles(vec![[-0.5, -0.5, 0.], [0.5, -0.4, 0.], [0.45, 0.5, 0.], [-0.4, 0.5, 0.], [0.3, 0.1, 1.2]], &[[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]])
+}
+
+fn places(n: usize) -> Vec<Xf> {
+    (0..n).map(|i| {
+        let u = |k: f64| ((i as f64 + 0.5) * k).fract();
+        Xf::at_rot([(u(0.754_877) - 0.5) * 9., (u(0.569_84) - 0.5) * 9., 0.], [u(0.31) * 20., 0., u(0.618) * 360.]).then_after(&Xf::scale([0.5 + u(0.17); 3]))
+    }).collect()
+}
+
+fn taken(scene: &Scene, points: &[V3]) -> Film {
+    let eye = View { tilt: 25., ..Default::default() }.fit([64, 48], points.iter().copied(), [0.; 3], 6.);
+    shoot(scene, &eye, &Shot { size: [64, 48], samples: 32, noise: 0., until: None, seed: 1, rules: Rules { depth: 6, caustics: false, clamp: 1e6, world: true, behind: [0.5; 3] }, exposure: 1., clean: false })
+}
+
+#[test]
+fn copies_look_as_the_same_things_put_one_by_one() {
+    let (m, floor) = (lump(), Mesh::from_triangles(vec![[-9., -9., 0.], [9., -9., 0.], [9., 9., 0.], [-9., 9., 0.]], &[[0, 1, 2], [0, 2, 3]]));
+    let mats = [Material { color: [0.7, 0.4, 0.2], rough: 0.7, ..Default::default() }.ready()];
+    let ground = [Material { color: [0.4; 3], rough: 1., ..Default::default() }.ready()];
+    let at = places(60);
+    let light = || vec![Light::sun([0.5, -1., 0.8], 3., [3.; 3])];
+    let base = Thing { mesh: &floor, mats: &ground, xf: Xf::IDENTITY, seen: true, subject: false, many: &[] };
+    let put = |xf: Xf, many: &'static [Twin]| Thing { mesh: &m, mats: &mats, xf, seen: true, subject: true, many };
+    let mut apart = vec![base];
+    apart.extend(at.iter().map(|x| put(*x, &[])));
+    let one = Scene::new(&apart, light(), World::even([0.4; 3]).into(), None);
+    let twins: &'static [Twin] = Box::leak(at.iter().map(Twin::of).collect::<Vec<_>>().into_boxed_slice());
+    let base = Thing { mesh: &floor, mats: &ground, xf: Xf::IDENTITY, seen: true, subject: false, many: &[] };
+    let many = Scene::new(&[base, put(Xf::IDENTITY, twins)], light(), World::even([0.4; 3]).into(), None);
+    let points: Vec<V3> = at.iter().flat_map(|x| m.positions.iter().map(|p| x.point(*p))).collect();
+    let (a, b) = (taken(&one, &points), taken(&many, &points));
+    let far = a.light.iter().zip(&b.light).map(|(a, b)| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0., f32::max)).collect::<Vec<_>>();
+    assert!(far.iter().sum::<f32>() / (far.len() as f32) < 0.004, "{} off on the whole", far.iter().sum::<f32>() / far.len() as f32);
+    assert!(a.subject.iter().sum::<f32>() > 300. && (a.subject.iter().sum::<f32>() - b.subject.iter().sum::<f32>()).abs() < 2.);
+    // And on one thread as on all of them.
+    let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| taken(&many, &points));
+    assert!(alone.light == b.light, "the same picture whatever draws it");
+}
+
+#[test]
+fn a_hundred_thousand_take_little_more_room_than_one() {
+    let (m, mats) = (lump(), [Material::default().ready()]);
+    let twins: Vec<Twin> = places(100_000).iter().map(Twin::of).collect();
+    let scene = Scene::new(&[Thing { mesh: &m, mats: &mats, xf: Xf::IDENTITY, seen: true, subject: true, many: &twins }], Vec::new(), World::even([1.; 3]).into(), None);
+    assert!(scene.bytes() < 100_000 * 200, "{}", scene.bytes());
+}
+
+#[test]
+fn a_copy_has_its_own_tint() {
+    let (m, mats) = (lump(), [Material { color: [0.5; 3], shine: 0., ..Default::default() }.ready()]);
+    let two = [Twin { tint: [255, 0, 0, 255], ..Twin::of(&Xf::translate([-1.2, 0., 0.])) }, Twin { tint: [0, 0, 255, 255], ..Twin::of(&Xf::translate([1.2, 0., 0.])) }];
+    let scene = Scene::new(&[Thing { mesh: &m, mats: &mats, xf: Xf::IDENTITY, seen: true, subject: true, many: &two }], Vec::new(), World::even([1.; 3]).into(), None);
+    let f = taken(&scene, &[[-2., -1., 0.], [2., 1., 1.4]]);
+    let of = |left: bool| (0..f.light.len()).filter(|i| f.subject[*i] > 0.99 && (i % 64 < 32) == left).map(|i| f.color[i]).fold([0.; 3], |a, c| [a[0] + c[0], a[1] + c[1], a[2] + c[2]]);
+    let (red, blue) = (of(true), of(false));
+    assert!(red[0] > 1. && red[2] < 0.2 * red[0] && blue[2] > 1. && blue[0] < 0.2 * blue[2], "{red:?} {blue:?}");
+}
+
+fn massif(call: &str) -> std::sync::Arc<relay_art::engine::Built> {
+    let src = format!("a = Asset('SM_X')\na.add(world.rock({call}), 'Rock')\na.done(ao = 0, collide = 'none')\n");
+    Engine::default().build("s.star", &src, &[]).unwrap_or_else(|e| panic!("{call}: {e}")).1[0].built.clone()
+}
+
+fn fault(src: &str) -> String {
+    Engine::default().build("s.star", src, &[]).err().unwrap_or_else(|| panic!("{src} should fail")).to_string()
+}
+
+#[test]
+fn rock_as_large_as_a_hill_is_sound_and_the_same_each_time() {
+    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"] {
+        let b = massif(&format!("60, '{k}', seed = 2, fine = 48"));
+        let r = &b.report;
+        assert!(r.flipped_edges == 0 && r.open_edges == 0, "{k}: {r:?}");
+        assert!((40. ..70.).contains(&r.bbox_max[2]) && r.bbox_min[2] < -0.5, "{k} is as high as it was told and goes on under the ground: {:?} {:?}", r.bbox_min, r.bbox_max);
+    }
+    let of = || massif("60, 'tower', seed = 5, fine = 40").glb.clone();
+    assert!(rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(of) == of(), "the same bytes on one thread as on all");
+}
+
+/// How much of a mesh's skin leans out over what is under it, as a share of its steep sides.
+fn hangs(m: &Mesh) -> f64 {
+    let (mut over, mut side) = (0., 0.);
+    for f in 0..m.faces() {
+        let n = m.face_normal_raw(f);
+        let a = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() as f64;
+        if a > 0. && m.positions[m.face_verts(f)[0] as usize][2] > 4. && n[2].abs() as f64 / a < 0.9 { side += a; if (n[2] as f64) / a < -0.25 { over += a } }
+    }
+    over / side
+}
+
+#[test]
+fn a_tower_overhangs_stands_in_what_fell_and_takes_a_room() {
+    let b = massif("60, 'tower', seed = 1, fine = 80");
+    assert!(hangs(&b.finished.mesh) > 0.04, "{}", hangs(&b.finished.mesh));
+    let wide = |m: &Mesh, from: f32, to: f32| m.positions.iter().filter(|p| (from..to).contains(&p[2])).map(|p| p[0].abs()).fold(0., f32::max);
+    let (heap, none) = (massif("60, 'tower', seed = 1, fine = 60, scree = .3"), massif("60, 'tower', seed = 1, fine = 60, scree = 0"));
+    assert!(wide(&heap.finished.mesh, 0., 1.5) > wide(&none.finished.mesh, 0., 1.5) * 1.3);
+    // A room of 8 by 12 by 6 m at its front: nothing of the rock is left where it was cut.
+    let cut = massif("60, 'tower', seed = 1, fine = 80, hollow = {'width': 8, 'height': 12, 'depth': 6}");
+    let floor = |b: &relay_art::engine::Built| b.finished.mesh.positions.iter().filter(|p| p[0].abs() < 3. && (-0.6..0.6).contains(&p[2])).count();
+    assert!(floor(&cut) > floor(&b) + 20, "it has a level floor: {} against {}", floor(&cut), floor(&b));
+}
+
+#[test]
+fn what_cannot_be_is_refused_in_words() {
+    let rock = |call: &str| fault(&format!("a = Asset('SM_X')\na.add(world.rock({call}), 'Rock')\na.done()\n"));
+    assert!(rock("90000, 'tower'").contains("3000 metres"), "{}", rock("90000, 'tower'"));
+    assert!(rock("60, 'towr'").contains("did you mean \"tower\""), "{}", rock("60, 'towr'"));
+    assert!(rock("2, 'crag', beds = 1").contains("large as a hill"), "{}", rock("2, 'crag', beds = 1"));
+    assert!(rock("60, 'tower', hollow = {'wide': 3}").contains("width"), "{}", rock("60, 'tower', hollow = {'wide': 3}"));
+    assert!(fault("tex.cover('Rock', 'mosy cliff')").contains("mossy cliff"), "{}", fault("tex.cover('Rock', 'mosy cliff')"));
+    let place = |line: &str| fault(&format!("a = Asset('SM_L')\na.box((40, 40, 1), at = (0, 0, -.5), mat = 'Land')\na.done()\np = world.place(a, eye = (0, -9), look = (0, 0))\n{line}\n"));
+    assert!(place("p.strew(a, n = 1e9)").contains("million"), "{}", place("p.strew(a, n = 1e9)"));
+    assert!(place("p.sky('cumulos')").contains("cumulus"), "{}", place("p.sky('cumulos')"));
+}
+
+/// One picture of a recipe, as its bytes four a pixel, with what was said of it.
+fn picture(room: &std::path::Path, s: &Service, src: &str, more: serde_json::Value) -> (Vec<u8>, serde_json::Value) {
+    std::fs::write(room.join("p.star"), src).unwrap();
+    let mut v = json!({"op": "render", "root": room, "path": "p.star", "size": [96, 54], "samples": 6});
+    more.as_object().unwrap().iter().for_each(|(k, x)| v[k] = x.clone());
+    let a = s.handle(&v);
+    assert_eq!(a["ok"], true, "{a}");
+    let mut r = png::Decoder::new(std::io::Cursor::new(std::fs::read(room.join(a["path"].as_str().unwrap())).unwrap())).read_info().unwrap();
+    let mut b = vec![0; r.output_buffer_size().unwrap()];
+    let i = r.next_frame(&mut b).unwrap();
+    (b.chunks(i.color_type.samples()).flat_map(|c| [c[0], c[1], c[2], *c.get(3).unwrap_or(&255)]).collect(), a)
+}
+
+/// The mean colour of part of a picture, its corners as shares.
+fn mean(px: &[u8], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 3] {
+    let (mut s, mut n) = ([0f32; 3], 0f32);
+    for y in (y0 * 54.) as usize..(y1 * 54.) as usize { for x in (x0 * 96.) as usize..(x1 * 96.) as usize { for k in 0..3 { s[k] += px[(y * 96 + x) * 4 + k] as f32 } n += 1. } }
+    s.map(|v| v / n)
+}
+
+#[test]
+fn a_cover_lies_by_how_a_surface_faces() {
+    let (room, s) = (Room::new("cover"), Service::new(Default::default()));
+    // A block seen from above its front: its top is green, its front is rock; the same line with no green is rock all over.
+    let of = |cover: &str| format!("tex.cover('Rock', 'mossy cliff'{cover}, size = 256)\na = Asset('SM_B')\na.box((6, 6, 6), at = (0, 0, 3), mat = 'Rock')\na.done()\n");
+    let look = json!({"camera": {"turn": 0, "tilt": 45}, "light": "none", "env": "#ffffff"});
+    let (px, _) = picture(&room, &s, &of(""), look.clone());
+    let green = |c: [f32; 3]| c[1] / (c[0] + c[2]).max(1.) * 2.;
+    let (top, front) = (green(mean(&px, [0.42, 0.22, 0.58, 0.38])), green(mean(&px, [0.42, 0.62, 0.58, 0.78])));
+    assert!(top > front + 0.15, "the top is green, {top}, the front is not, {front}");
+    let (px, _) = picture(&room, &s, &of(", green = 0"), look);
+    let bare = green(mean(&px, [0.42, 0.22, 0.58, 0.38]));
+    assert!((bare - front).abs() < 0.12, "{bare} {front}");
+}
+
+#[test]
+fn a_place_has_what_was_strewn_by_its_rules_under_its_sky() {
+    let (room, s) = (Room::new("place"), Service::new(Default::default()));
+    let src = "a = Asset('SM_L')\na.box((90, 90, 1), at = (0, 0, -.5), mat = 'Land')\na.done()\nb = Asset('SM_B')\nb.box((.4, .4, 1), at = (0, 0, .5), mat = 'Red')\nb.done()\nmaterial('Red', color = '#ff2010')\nt = Asset('SM_T')\nt.box((8, 8, 9), at = (0, 0, 4.5), mat = 'Grey')\nt.done()\np = world.place(a, eye = (0, -40), look = (0, 0), up = 6, lens = 24)\np.put(t, at = (0, 0))\np.strew(b, n = 400, off = {t: 6})\np.sky('fair', sun = (120, 40), air = 'clear')\n";
+    let (px, _) = picture(&room, &s, src, json!({}));
+    let (again, _) = picture(&room, &Service::new(Default::default()), src, json!({}));
+    assert!(px == again, "the same place is the same picture");
+    let (top, low) = (mean(&px, [0., 0., 1., 0.12]), mean(&px, [0., 0.75, 1., 1.]));
+    assert!(top[2] > top[0] + 12., "the sky is blue: {top:?}, over {low:?}");
+    // Every copy stands off the block by what was asked.
+    let e = Engine::default();
+    let (r, _, _) = e.build("p.star", src, &[]).unwrap();
+    let l = e.level(None, &r).unwrap();
+    let red = l.strewn.iter().find(|s| s.mesh == "SM_B").unwrap();
+    assert!((200..=400).contains(&red.twins.len()), "{}", red.twins.len());
+    for x in red.twins.iter() { let p = x.xf.map(|r| r[3]); assert!((p[0].abs().max(p[1].abs())) > 6. && p[2].abs() < 0.01, "{p:?}") }
+}
+
+#[test]
+fn a_sky_has_its_sun_where_it_was_told_and_clouds_with_a_lit_side() {
+    use relay_art::render::sky::{SkyAsk, Weather};
+    let at = |v: serde_json::Value| Weather::new(&SkyAsk::read(&v).unwrap());
+    let sum = |c: V3| c[0] + c[1] + c[2];
+    let w = at(json!({"kind": "clear", "sun": [30, 20]}));
+    let way = SkyAsk::read(&json!({"kind": "clear", "sun": [30, 20]})).unwrap().way();
+    assert!(sum(w.open(way)) > 2. * sum(w.open([-way[0], -way[1], way[2]])), "it is brightest near the sun");
+    for k in relay_art::render::sky::KINDS {
+        let map = at(json!({"kind": k})).round(48, false);
+        assert!(map.iter().flatten().all(|x| x.is_finite() && *x >= 0.) && map.iter().any(|c| sum(*c) > 0.), "{k}");
+        let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap().install(|| at(json!({"kind": k})).round(48, false));
+        assert!(one == map, "{k} is the same on one thread");
+    }
+}

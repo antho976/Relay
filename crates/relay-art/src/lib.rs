@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod ornament;
 pub mod model;
 pub mod physics;
+pub mod place;
 pub mod query;
 pub mod recipe;
 pub mod render;
@@ -46,6 +47,8 @@ mod star_flesh;
 mod star_human;
 mod star_lines;
 mod star_physics;
+mod star_place;
+mod star_cover;
 mod star_tex;
 mod star_world;
 mod starlib;
@@ -83,8 +86,8 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("vec", starlib::vec)
         .with_namespace("solid", |b| { star_solid::solid(b); star_model::solids(b) })
         .with_namespace("path", star_model::paths)
-        .with_namespace("world", star_world::worlds)
-        .with_namespace("tex", star_tex::tex)
+        .with_namespace("world", |b| { star_world::worlds(b); star_place::places(b) })
+        .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b) })
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
         .build()
@@ -105,7 +108,14 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     });
     result.map_err(|e| error(file, e))?;
     let mut recipe = store.recipe.into_inner();
-    tex::stuff::settle(&mut recipe, store.stuffs.into_inner()).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
+    // A file that lays no cover has it as one plain colour.
+    let mut stuffs = store.stuffs.into_inner();
+    for c in &recipe.covers {
+        if stuffs.iter().any(|s| s.name == c.name) { continue }
+        let (color, rough) = c.plain();
+        stuffs.push(tex::stuff::Stuff { name: c.name.clone(), color: Some(color), rough: Some(rough), metal: Some(0.), span: c.span.clone(), ..Default::default() });
+    }
+    tex::stuff::settle(&mut recipe, stuffs).map_err(|(at, message)| RecipeError { at, message, fix: None })?;
     for a in &recipe.assets {
         if a.done.is_none() {
             recipe.warnings.push(recipe::Warning { at: a.span.clone(), message: format!("{} was started but never done(), so it is not built", a.name), fix: "end it with .done()".to_string() });

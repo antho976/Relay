@@ -46,7 +46,7 @@ art_spec("clips") animation, and looking at it; art_spec("acting") hands that gr
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, render, atmosphere, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, solids, modelling, generators, sculpt, figures, armour, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, places, sky, render, atmosphere, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -624,6 +624,9 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "render" => RENDER,
         "review" => crate::review::topic::REVIEW,
         "materials" | "material" => crate::tex::stuff::SPEC,
+        "covers" | "cover" => crate::tex::cover::SPEC,
+        "places" | "place" | "scene" | "scenery" => crate::place::SPEC,
+        "sky" | "skies" | "air" | "clouds" => crate::render::sky::SPEC,
         "atmosphere" | "effects" | "effect" => crate::render::mood::SPEC,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
 comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and

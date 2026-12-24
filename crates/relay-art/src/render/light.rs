@@ -325,7 +325,7 @@ impl Sky {
     }
 }
 
-fn way_of(u: f32, v: f32) -> V3 {
+pub(super) fn way_of(u: f32, v: f32) -> V3 {
     let ((sp, cp), (st, ct)) = ((u * TAU).sin_cos(), (v * PI).sin_cos());
     [-sp * st, -cp * st, ct]
 }

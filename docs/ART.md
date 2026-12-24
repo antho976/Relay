@@ -814,6 +814,25 @@ Weak: what moves through smoke parts it but does not drag it along; a floor that
 haze takes on its far colour for the eye by depth and does not dim red and blue differently, as real air does.
 Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`, and for motion blur, solids and firelight `docs/perf/ART-LIGHT-AND-AIR-2026-12-23.md`.
 
+## Scenery
+
+A place is a ground, an eye, things put on it and others strewn over it by rule, under a sky. `relay-art spec places`,
+`sky`, `covers` and `generators` are the calls; what a maintainer needs beside those:
+
+- **Copies** (`render/crowd.rs`). What is strewn is held once with a tree of boxes over its places (`relay-mesh`'s
+  `bvh/boxes.rs`), so 100,000 copies take under 20 MB. A copy is a turn, a size and a tint. `tests/scenery.rs` holds them to the same
+  picture as the things put one by one.
+- **The place** (`place/mod.rs`, `star_place.rs`) is worked out in `Engine::level`, after its assets are built and before what falls.
+  Each strewing draws its places from its own dice, so another line above it moves nothing.
+- **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
+  even map all round for light, the sun, and a sharp plate for what the eye sees. **The air** (`render/far.rs`) is a grid of froxels,
+  deeper the farther off, with the sun's shadows in it; low mist lies in it at a level.
+- **Covers** (`tex/cover.rs`, `render/cover.rs`): a stuff and up to three over it, laid by how a surface faces, tiled in the world's
+  metres from three sides. Marks come from the mesh's colours (R pale edges, G dark hollows). The stuffs of nature are `tex/nature.rs`.
+- **Rock as large as a hill** (`world/massif.rs`) is a distance on a grid like a sculpted body, so it overhangs: ribs between upright
+  joints, each with a top of its own, tall blocks, chips, beds, and what fell at its foot. Places far from its skin are not worked out,
+  which is most of them. `tex/noise.rs`'s `facets` is chipped stone: flat faces that break off at an edge.
+
 ## Showing it
 
 `art_show` (`src/show.rs`, `relay-art spec show`) puts a model before the person, in the Viewport tab
