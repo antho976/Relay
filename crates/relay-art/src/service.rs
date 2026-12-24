@@ -881,6 +881,7 @@ impl Service {
                 if !m.lods.is_empty() {
                     v["lods"] = json!(m.lods.iter().enumerate().map(|(i, l)| json!({"file": format!("{}_LOD{}.glb", f.name, i + 1), "tris": l.mesh.faces()})).collect::<Vec<_>>());
                 }
+                if let Some(c) = crate::mech::collision(f) { v["collision"] = c }
                 needed(&mut v, &m.stuffs, &f.mats);
                 if let Some(w) = wears.get(&f.name) { v["wears"] = w.clone() }
                 if !f.blend.is_empty() {

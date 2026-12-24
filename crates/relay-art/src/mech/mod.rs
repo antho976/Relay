@@ -6,6 +6,7 @@ pub mod drone;
 pub mod kit;
 pub mod moves;
 pub mod paint;
+pub mod told;
 pub mod robot;
 pub mod spider;
 pub mod walker;
@@ -63,7 +64,9 @@ pub fn rams(f: &Figure, c: &mut Clip) {
         let other = if let Some(x) = n.strip_suffix("_a") { format!("piston_{x}_b") } else { let k = n.rfind("_a_")?; format!("piston_{}_b_{}", &n[..k], &n[k + 3..]) };
         Some((i, f.joint(&other)?))
     }).collect();
-    if pairs.is_empty() { return }
+    if !f.joints.iter().any(|j| j.name.starts_with("light_")) { return }
+    // What slides on purpose, a barrel or a light drawn in, is not a bone pulled off its length.
+    c.roam.away.extend(f.joints.iter().enumerate().filter(|(_, j)| j.name.starts_with("light_") || j.name.starts_with("barrel")).map(|j| j.0));
     let rest = globals(&f.joints, &f.rest());
     for p in &mut c.frames {
         let g = globals(&f.joints, p);
@@ -95,4 +98,9 @@ pub fn boxes(f: &Figure) -> Vec<(String, [f32; 3], [f32; 3])> {
     }
     let size = f.mesh.bounds().map_or(1., |(a, b)| len(sub(b, a)));
     all.into_iter().zip(&f.joints).filter(|((lo, hi), _)| lo[0] < hi[0] && len(sub(*hi, *lo)) > size * 0.035).map(|((lo, hi), j)| (j.name.clone(), mul(relay_mesh::math::add(lo, hi), 0.5), mul(sub(hi, lo), 0.5))).collect()
+}
+
+/// The same for a manifest, for a figure that robot() made; nothing of any other.
+pub fn collision(f: &Figure) -> Option<serde_json::Value> {
+    f.joints.iter().any(|j| j.name.starts_with("light_")).then(|| serde_json::json!(boxes(f).into_iter().map(|(b, at, half)| serde_json::json!({"bone": b, "at": at, "half": half})).collect::<Vec<_>>()))
 }

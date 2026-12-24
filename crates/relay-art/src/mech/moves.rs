@@ -276,7 +276,7 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         "idle" => {
             lean = [1.6 * wave(u, 1., 2., 0.), 2.0 * wave(u, 1., 3., 0.4), 2.2 * wave(u, 1., 2., 0.7)];
             high += 0.022 * k * wave(u, 1., 2., 0.2);
-            p.shift("body", [0.014 * k * wave(u, 1., 2., 0.6), 0.012 * k * wave(u, 1., 3., 0.1), 0.]);
+            p.shift("hull", [0.014 * k * wave(u, 1., 2., 0.6), 0.012 * k * wave(u, 1., 3., 0.1), 0.]);
             // It looks: to one side, to the other, down and back.
             let look = snap(u, 0.12, 0.20) - snap(u, 0.38, 0.47) * 1.9 + snap(u, 0.68, 0.77) * 0.9;
             p.turn("gimbal", [0., 0., 34. * look * c.much]);
@@ -286,7 +286,7 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let w = (c.speed / (5. * k.sqrt())).clamp(0., 1.6) * c.much;
             lean = [13. * w + 1.0 * wave(u, 1., 2., 0.), 2.4 * wave(u, 1., 2., 0.3), 1.6 * wave(u, 1., 2., 0.6)];
             high += 0.020 * k * wave(u, 1., 2., 0.1);
-            p.shift("body", [0.020 * k * wave(u, 1., 2., 0.4), 0., 0.]);
+            p.shift("hull", [0.020 * k * wave(u, 1., 2., 0.4), 0., 0.]);
             for s in sides { p.turn(&format!("duct_{s}"), [17. * w, 0., 0.]) }
             p.turn("eye", [-11. * w, 0., 0.]);
             p.turn("gimbal", [0., 0., 6. * wave(u, 1., 2., 0.5)]);
@@ -295,14 +295,14 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         "attack" => {
             let on = hold(u, 0.20, 0.72, 0.12);
             lean = [9. * on * c.much, 1.2 * wave(u, 2., 3., 0.) * on, 0.];
-            p.shift("body", [0., 0.05 * k * on, 0.]);
-            p.turn("gimbal", [0., 0., -26. * (snap(u, 0.04, 0.10) - snap(u, 0.13, 0.20))]);
+            p.shift("hull", [0., 0.05 * k * on, 0.]);
+            p.turn("gimbal", [0., 0., -26. * (go(u, 0.02, 0.12) - go(u, 0.16, 0.28))]);
             p.turn("eye", [-8. * on, 0., 0.]);
             for s in SHOTS {
                 let j = kick(u, s, 0.05);
                 p.shift("barrel", [0., 0.030 * k * j, 0.]);
                 lean[0] -= 3.4 * j * c.much;
-                p.shift("body", [0., 0.020 * k * kick(u, s, 0.09), 0.006 * k * j]);
+                p.shift("hull", [0., 0.020 * k * kick(u, s, 0.09), 0.006 * k * j]);
             }
             p.turn("gun", [-3. * on, 0., 0.]);
         }
@@ -320,13 +320,13 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             for s in sides { p.turn(&format!("duct_{s}"), [0., if s.ends_with('l') { 11. } else { -11. } * snap(u, 0.70, 0.86), 0.]) }
             p.turn("eye", [58. * snap(u, 0.66, 0.82), 0., 0.]);
             for s in ["l", "r"] { p.turn(&format!("aerial_{s}"), [-34. * snap(u, 0.72, 0.88), 0., 0.]) }
-            dark(p, off * k, &[("light_body", [0., 0.02, -0.012]), ("light_eye", [0., 0.012, 0.004])]);
+            dark(p, off * k, &[("light_hull", [0., 0.02, -0.012]), ("light_eye", [0., 0.012, 0.004])]);
             for s in sides { dark(p, off * k, &[(&format!("light_duct_{s}"), [if s.ends_with('l') { -0.006 } else { 0.006 }, if s.starts_with("front") { 0.005 } else { -0.005 }, 0.])]) }
         }
     }
     // The light over an eye sits in its barrel, which looks along -Y.
-    p.shift("body", [0., 0., high]);
-    p.turn("body", lean);
+    p.shift("hull", [0., 0., high]);
+    p.turn("hull", lean);
     for (i, s) in sides.iter().enumerate() {
         let way = if i % 3 == 0 { 1. } else { -1. };
         p.turn(&format!("rotor_{s}"), [0., 0., way * (spun.rem_euclid(1.)) * 360.]);
@@ -383,7 +383,7 @@ fn spider(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             body = [0.012 * k * wave(u, 5., 7., 0.) * rear, k * (0.10 * rear - 0.24 * hit * m), k * (0.10 * rear - 0.13 * hit * m + 0.02 * jolt)];
             lean = [-19. * rear * m + 9. * hit * m, 0., 0.];
             p.turn("head", [6. * rear - 10. * hit, 0., 2.5 * wave(u, 6., 9., 0.3) * rear]);
-            let open = go(u, 0.10, 0.22) * (1. - go(u, 0.405, 0.43)) + 0.7 * hold(u, 0.50, 0.52, 0.03);
+            let open = go(u, 0.10, 0.22) * (1. - go(u, 0.385, 0.445)) + 0.7 * hold(u, 0.50, 0.52, 0.03);
             for (s, d) in [("l", 1.), ("r", -1.)] { p.turn(&format!("jaw_{s}"), [0., 0., d * (40. * open - 14. * hit)]) }
             p.turn("abdomen", [15. * rear * m + 13. * hit * m - 6. * jolt, 0., 0.]);
             each(&mut |i, s, d| {
@@ -420,8 +420,8 @@ fn spider(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             });
         }
     }
-    p.shift("body", body);
-    p.turn("body", lean);
+    p.shift("hull", body);
+    p.turn("hull", lean);
     for (n, by, tip) in feet {
         let [cx, fe, ti, fo] = ["coxa", "femur", "tibia", "foot"].map(|b| format!("{b}_{n}"));
         let r = p.rig;
@@ -621,7 +621,10 @@ fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
                 // In the swing it folds up behind; standing it leans over its foot as the hull goes by.
                 shank[i] = if s.stands { -9. * s.along * reach } else { let e = (PI * s.t).sin(); -9. * s.along * reach + 34. * e * c.much.min(1.3) };
                 b.feet[i].1 = if s.stands { 0. } else { 24. * (PI * (s.t * 1.25).min(1.)).sin() - 9. * hold(s.t, 0.80, 0.88, 0.08) };
-                toes[i] = if s.stands { 0. } else { 26. * (PI * s.t).sin() };
+                toes[i] = if s.stands { 0. } else { 20. * (PI * s.t).sin() };
+                // As much higher as its toes, or its spur, hang under the ankle.
+                let hang = b.feet[i].1 + toes[i];
+                b.feet[i].0[2] = 0.46 * k * c.much * s.high + if hang > 0. { 1.18 * k * hang.to_radians().sin() } else { 0.82 * k * (-hang).to_radians().sin() };
             }
             let (w, w2) = (u * TAU, u * 2. * TAU);
             // Down as each foot takes the weight, up over it.

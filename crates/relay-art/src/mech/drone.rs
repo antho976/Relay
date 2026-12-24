@@ -13,18 +13,18 @@ pub const HIGH: f32 = 0.215;
 
 pub fn build(m: &mut Works, number: &str) {
     m.bone("root", "", [0.; 3]);
-    m.bone("body", "root", [0., 0., HIGH]);
-    m.bone("gimbal", "body", [0., -0.205, HIGH - 0.052]);
+    m.bone("hull", "root", [0., 0., HIGH]);
+    m.bone("gimbal", "hull", [0., -0.205, HIGH - 0.052]);
     m.bone("eye", "gimbal", [0., -0.205, HIGH - 0.092]);
-    m.bone("gun", "body", [0., 0.010, HIGH - 0.072]);
+    m.bone("gun", "hull", [0., 0.010, HIGH - 0.072]);
     m.bone("barrel", "gun", [0., -0.060, HIGH - 0.098]);
     m.both(|m| {
         for (n, y) in [("front", -0.205), ("rear", 0.215)] {
-            m.bone(&format!("duct_{n}_*"), "body", [0.170, y * 0.86, HIGH + 0.012]);
+            m.bone(&format!("duct_{n}_*"), "hull", [0.170, y * 0.86, HIGH + 0.012]);
             m.bone(&format!("rotor_{n}_*"), &format!("duct_{n}_*"), [0.300, y, HIGH + 0.020]);
-            m.bone(&format!("gear_{n}_*"), "body", [0.074, y * 0.52, HIGH - 0.052]);
+            m.bone(&format!("gear_{n}_*"), "hull", [0.074, y * 0.52, HIGH - 0.052]);
         }
-        m.bone("aerial_*", "body", [0.046, 0.190, HIGH + 0.050]);
+        m.bone("aerial_*", "hull", [0.046, 0.190, HIGH + 0.050]);
     });
     hull(m, number);
     eye(m);
@@ -33,7 +33,7 @@ pub fn build(m: &mut Works, number: &str) {
 }
 
 fn hull(m: &mut Works, number: &str) {
-    m.on("body");
+    m.on("hull");
     let f = Fr::face([0., 0.265, HIGH], AHEAD, UP);
     let s = |w, t, b, c| sect(w, t, b, c, 4);
     m.of_stuff(Frame).shell(&f, &[(0., s(0.050, 0.026, 0.030, 0.022)), (0.05, s(0.082, 0.040, 0.044, 0.03)), (0.24, s(0.096, 0.046, 0.050, 0.035)), (0.42, s(0.082, 0.038, 0.046, 0.03)), (0.52, s(0.048, 0.018, 0.034, 0.018))], 0.006);
@@ -57,11 +57,14 @@ fn hull(m: &mut Works, number: &str) {
     m.of_stuff(Armor).panel(&Fr::face([0., 0.150, HIGH - 0.043], [0., 0., -1.], AHEAD), &cut(0.110, 0.150, 0.026), 0.012, 0.003, 0.010, 0.001);
     m.of_stuff(Frame).block(&Fr::at([0., -0.180, HIGH - 0.038]), [0.080, 0.086, 0.022], 0.008);
     m.both(|m| {
-        m.on("body");
+        m.on("hull");
         let q = Fr::face([0.1015, 0.020, HIGH - 0.018], unit([1., 0., -0.35]), UP);
         m.of_stuff(Armor).panel(&q, &corners(0.150, 0.036, [0.012, 0.008, 0.008, 0.012]), 0.009, 0.0025, 0.007, 0.001);
         m.bolts(&q.go([0., 0., 0.009]), &[[-0.060, 0.], [0.060, 0.]], 0.0028);
         m.stripes(&q.go([0., 0., 0.0095]), 0.060, 0.012, 5);
+        m.grab(&Fr::face([0.086, 0.150, HIGH + 0.046], unit([0.8, 0., 0.7]), [0., 0., 1.]).turn(2, 0.), 0.040, 0.011, 0.0018);
+        let c = Fr::face([0.052, -0.150, HIGH + 0.0565], unit([0.16, -0.10, 1.]), AHEAD);
+        m.hatch(&c, 0.030, 0.040);
         // Lamps at its nose.
         let l = Fr::face([0.052, -0.246, HIGH + 0.004], unit([0.45, -1., 0.1]), UP);
         m.of_stuff(Frame).steps(&l, &cut(0.034, 0.016, 0.005), &[[0.001, 0.], [0., 0.001], [0., 0.008], [0.002, 0.010], [0.003, 0.006]]);
@@ -107,7 +110,7 @@ fn gun(m: &mut Works) {
 fn duct(m: &mut Works, n: &str) {
     let (d, r) = (m.of(&format!("duct_{n}_*")), m.of(&format!("rotor_{n}_*")));
     let out = unit([r[0] - d[0], r[1] - d[1], 0.]);
-    m.on("body").of_stuff(Frame);
+    m.on("hull").of_stuff(Frame);
     // Out from the hull to where it tilts.
     let from = [0.070, d[1] * 0.92, HIGH + 0.006];
     m.shell(&Fr::along(from, d, UP), &[(0., sect(0.024, 0.014, 0.016, 0.006, 2)), (0.050, sect(0.020, 0.012, 0.013, 0.005, 2)), (0.098, sect(0.015, 0.011, 0.012, 0.005, 2))], 0.003);
@@ -120,7 +123,17 @@ fn duct(m: &mut Works, n: &str) {
     wall(m, Armor, &[[rin + 0.003, -0.002], [rout - 0.004, -0.002], [rout, 0.002], [rout, 0.012], [rout - 0.0015, 0.0135], [rout - 0.0015, 0.0165], [rout, 0.018], [rout + 0.001, 0.044], [rout - 0.001, 0.051], [rout - 0.006, 0.055], [rin + 0.004, 0.055], [rin + 0.001, 0.052]]);
     wall(m, Dark, &[[rin + 0.001, 0.052], [rin, 0.044], [rin, 0.004], [rin + 0.003, -0.002]]);
     m.of_stuff(Trim).plate(&Fr::face(add([r[0], r[1], r[2] - 0.002], mul(out, -rout + 0.004)), mul(out, -1.), UP), &corners(0.062, 0.040, [0.010, 0.006, 0.006, 0.010]), 0.012, 0.003);
-    // Vanes that hold the motor, and a guard over the top.
+    // Screws round its lip, and what it is, in small print.
+    if m.small() {
+        for i in 0..8 { let a = (i as f32 + 0.5) / 8. * std::f32::consts::TAU; m.of_stuff(Steel).bolt(&Fr::face([r[0] + a.cos() * (rout - 0.0062), r[1] + a.sin() * (rout - 0.0062), r[2] + 0.0265], UP, AHEAD), 0.0024) }
+        for i in 0..3 {
+            let a = out[1].atan2(out[0]) + (i as f32 - 1.) * 0.9;
+            let w = [a.cos(), a.sin(), 0.];
+            m.of_stuff(Frame).block(&Fr::face(add([r[0], r[1], r[2] - 0.004], mul(w, rout + 0.0015)), w, UP), [0.020, 0.046, 0.006], 0.0018);
+            m.bolts(&Fr::face(add([r[0], r[1], r[2] - 0.004], mul(w, rout + 0.0045)), w, UP), &[[0., -0.017], [0., 0.017]], 0.0022);
+        }
+    }
+    // Vanes that hold the motor.
     m.of_stuff(Frame);
     for i in 0..5 {
         let a = (i as f32 / 5.) * std::f32::consts::TAU + 0.3;

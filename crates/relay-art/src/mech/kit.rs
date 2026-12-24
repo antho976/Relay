@@ -209,7 +209,7 @@ impl Works {
 
     /// How many sides something round of that radius has.
     pub fn seg(&self, r: f32) -> usize {
-        let n = (14. + 44. * (r * self.scale).sqrt()) * self.fine;
+        let n = (13. + 26. * (r * self.scale).sqrt()) * self.fine;
         ((n / 4.).round() as usize * 4).clamp(8, 64)
     }
 
@@ -338,7 +338,7 @@ impl Works {
         if !self.small() { return }
         let was = self.stuff;
         self.of_stuff(Stuff::Steel);
-        self.turned_by(fr, &[[r * 1.35, 0.], [r * 1.35, r * 0.16], [r * 1.0, r * 0.18], [r * 1.0, r * 0.72], [r * 0.82, r * 0.9]], 6);
+        self.turned_by(fr, &[[r * 1.12, 0.], [r * 1.05, r * 0.66], [r * 0.84, r * 0.88]], 6);
         self.of_stuff(was);
     }
 
@@ -359,12 +359,7 @@ impl Works {
     /// The same with a line cut round it at each of `at`, `w` wide.
     pub fn lined(&mut self, fr: &Fr, sec: &[(f32, Vec<P2>)], b: f32, at: &[f32], w: f32) {
         if self.fine < 0.45 { return self.shell(fr, sec, b) }
-        let between = |z: f32| -> Vec<P2> {
-            let k = sec.partition_point(|s| s.0 <= z).clamp(1, sec.len() - 1);
-            let ((za, a), (zb, c)) = (&sec[k - 1], &sec[k]);
-            let t = (z - za) / (zb - za);
-            a.iter().zip(c).map(|(p, q)| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]).collect()
-        };
+        let between = |z: f32| Works::across(sec, z);
         let mut all = sec.to_vec();
         for z in at {
             all.retain(|s| (s.0 - z).abs() > w * 0.7);
@@ -372,6 +367,69 @@ impl Works {
         }
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         self.shell(fr, &all, b);
+    }
+
+    /// The section of a shell at `z`, between those it is given by.
+    fn across(sec: &[(f32, Vec<P2>)], z: f32) -> Vec<P2> {
+        let k = sec.partition_point(|s| s.0 <= z).clamp(1, sec.len() - 1);
+        let ((za, a), (zb, c)) = (&sec[k - 1], &sec[k]);
+        let t = (z - za) / (zb - za);
+        a.iter().zip(c).map(|(p, q)| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]).collect()
+    }
+
+    /// A plate laid round part of a shell: from `z.0` to `z.1` along it, over the angles `a.0` to `a.1` (degrees: 90 is its
+    /// front, 0 its x), `t` thick. Gives the frame of the plate's middle, up its length, to put things on.
+    pub fn clad(&mut self, fr: &Fr, sec: &[(f32, Vec<P2>)], z: (f32, f32), a: (f32, f32), t: f32, b: f32) -> Fr {
+        let c = { let m = Works::across(sec, (z.0 + z.1) / 2.); let n = m.len() as f32; m.iter().fold([0f32; 2], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n]) };
+        // Where a line out from the middle at so many degrees leaves an outline.
+        let out = |o: &[P2], deg: f32| -> P2 {
+            let (s, k) = deg.to_radians().sin_cos();
+            let mut best = [c[0] + k * 1e-3, c[1] + s * 1e-3];
+            for i in 0..o.len() {
+                let (p, q) = (o[i], o[(i + 1) % o.len()]);
+                let (u, v) = ([p[0] - c[0], p[1] - c[1]], [q[0] - c[0], q[1] - c[1]]);
+                let (x, y) = (u[1] * k - u[0] * s, v[1] * k - v[0] * s);
+                if (x <= 0. && y > 0.) || (x > 0. && y <= 0.) {
+                    let f = x / (x - y);
+                    let w = [u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f];
+                    if w[0] * k + w[1] * s > 0. { best = [c[0] + w[0], c[1] + w[1]] }
+                }
+            }
+            best
+        };
+        let turns: Vec<f32> = {
+            let mut v: Vec<f32> = Works::across(sec, (z.0 + z.1) / 2.).iter().map(|p| { let mut d = (p[1] - c[1]).atan2(p[0] - c[0]).to_degrees(); while d < a.0 { d += 360. } d }).filter(|d| *d > a.0 + 4. && *d < a.1 - 4.).collect();
+            v.sort_by(f32::total_cmp);
+            std::iter::once(a.0).chain(v).chain([a.1]).collect()
+        };
+        let ringed = |z: f32, less: f32| -> Vec<V3> {
+            let o = Works::across(sec, z);
+            let (over, under) = (inset(&o, -t), inset(&o, t * 0.6));
+            let mut l: Vec<P2> = Vec::new();
+            let n = turns.len();
+            let (e0, e1) = (out(&inset(&o, -t + b), a.0), out(&inset(&o, -t + b), a.1));
+            l.push(e0);
+            for (i, d) in turns.iter().enumerate() {
+                let p = out(&over, *d);
+                // Its two ends are ground off.
+                let q = if i == 0 { out(&over, turns[1]) } else { out(&over, turns[n - 2]) };
+                if i == 0 || i == n - 1 { let v = [q[0] - p[0], q[1] - p[1]]; let k = b / v[0].hypot(v[1]).max(b * 2.); l.push([p[0] + v[0] * k, p[1] + v[1] * k]) } else { l.push(p) }
+            }
+            l.push(e1);
+            for d in turns.iter().rev() { l.push(out(&under, *d)) }
+            let l = if less > 0. { inset(&l, less) } else { l };
+            l.into_iter().map(|[x, y]| fr.p([x, y, z])).collect()
+        };
+        let mut r = vec![ringed(z.0, b), ringed(z.0 + b, 0.)];
+        for (at, _) in sec { if *at > z.0 + b * 2. && *at < z.1 - b * 2. { r.push(ringed(*at, 0.)) } }
+        r.push(ringed(z.1 - b, 0.));
+        r.push(ringed(z.1, b));
+        self.rings(&r, [true, true]);
+        let (mid, deg) = ((z.0 + z.1) / 2., (a.0 + a.1) / 2.);
+        let at = |z: f32, d: f32| { let p = out(&inset(&Works::across(sec, z), -t), d); fr.p([p[0], p[1], z]) };
+        let e = (z.1 - z.0) * 0.2;
+        let (up, over) = (sub(at(mid + e, deg), at(mid - e, deg)), sub(at(mid, deg + 6.), at(mid, deg - 6.)));
+        Fr::face(at(mid, deg), cross(over, up), up)
     }
 
     // ---- lines
@@ -444,14 +502,14 @@ impl Works {
         self.on(&one);
         self.of_stuff(Stuff::Frame);
         self.eye(&fa, r);
-        let c = l * 0.56;
+        let c = l * 0.60;
         self.turned(&fa, &[[r * 0.7, r * 0.9], [r * 0.95, r * 1.15], [r * 0.95, r * 1.7], [r * 1.0, r * 1.8]]);
         self.of_stuff(Stuff::Trim).turned(&fa, &[[r * 0.86, r * 1.6], [r, r * 1.8], [r, c - r * 0.9], [r * 0.86, c - r * 0.75]]);
         self.of_stuff(Stuff::Steel).turned(&fa, &[[r * 0.9, c - r * 0.95], [r * 1.16, c - r * 0.8], [r * 1.16, c - r * 0.15], [r * 0.98, c], [r * 0.62, c]]);
         self.on(&two);
         self.of_stuff(Stuff::Steel).eye(&fb, r * 0.86);
         self.rub = 0.8;
-        self.of_stuff(Stuff::Steel).turned(&fb, &[[r * 0.56, r * 0.6], [r * 0.56, l * 0.60], [r * 0.5, l * 0.605]]);
+        self.of_stuff(Stuff::Steel).turned(&fb, &[[r * 0.56, r * 0.6], [r * 0.56, l * 0.655], [r * 0.5, l * 0.66]]);
         self.rub = 0.;
         (self.on, self.stuff) = (on, stuff);
     }
@@ -502,9 +560,11 @@ impl Works {
 
     fn over(&self) -> f32 { (0.0009 * self.scale.powf(0.6)) / self.scale }
 
-    fn sticker(&mut self, fr: &Fr, outline: &[P2], holes: &[Vec<P2>]) {
+    fn sticker(&mut self, fr: &Fr, outline: &[P2], holes: &[Vec<P2>]) { self.laid(Stuff::Mark, fr, outline, holes) }
+
+    fn laid(&mut self, s: Stuff, fr: &Fr, outline: &[P2], holes: &[Vec<P2>]) {
         let was = self.stuff;
-        self.of_stuff(Stuff::Mark);
+        self.of_stuff(s);
         let pts: Vec<P2> = outline.iter().chain(holes.iter().flatten()).copied().collect();
         let (mut starts, mut n) = (Vec::new(), outline.len());
         for h in holes { starts.push(n); n += h.len() }
@@ -539,6 +599,60 @@ impl Works {
     }
 
     pub fn bar(&mut self, fr: &Fr, outline: &[P2]) { self.sticker(fr, outline, &[]) }
+
+    /// Small print on a face, from its left end: what a maker writes beside a hatch. Only where the small work is.
+    pub fn print(&mut self, fr: &Fr, what: &str, high: f32) { if self.fine >= 0.8 { self.letters(fr, what, high) } }
+
+    /// Dark lines drawn on a flat face, where one sheet meets the next.
+    pub fn seams(&mut self, fr: &Fr, lines: &[&[P2]], w: f32) {
+        if !self.small() { return }
+        for l in lines {
+            for p in l.windows(2) {
+                let d = [p[1][0] - p[0][0], p[1][1] - p[0][1]];
+                let k = w / 2. / d[0].hypot(d[1]).max(1e-9);
+                let (n, e) = ([-d[1] * k, d[0] * k], [d[0] * k, d[1] * k]);
+                self.laid(Stuff::Dark, fr, &[[p[0][0] - e[0] - n[0], p[0][1] - e[1] - n[1]], [p[1][0] + e[0] - n[0], p[1][1] + e[1] - n[1]], [p[1][0] + e[0] + n[0], p[1][1] + e[1] + n[1]], [p[0][0] - e[0] + n[0], p[0][1] - e[1] + n[1]]], &[]);
+            }
+        }
+    }
+
+    /// A row of slots: a dark bed with bars across it, let into a face.
+    pub fn slots(&mut self, fr: &Fr, w: f32, h: f32, n: usize) {
+        if !self.small() { return }
+        let step = w / n as f32;
+        for i in 0..n { let o: Vec<P2> = cut(step * 0.55, h, step * 0.2).into_iter().map(|p| [p[0] - w / 2. + step * (i as f32 + 0.5), p[1]]).collect(); self.laid(Stuff::Dark, fr, &o, &[]) }
+    }
+
+    /// A small door in a face: its lid, two latches and a hinge.
+    pub fn hatch(&mut self, fr: &Fr, w: f32, h: f32) {
+        let was = self.stuff;
+        let e = w.min(h);
+        self.plate(fr, &cut(w, h, e * 0.16), e * 0.055, e * 0.022);
+        if self.small() {
+            self.seams(fr, &[&[[-w * 0.54, -h * 0.54], [w * 0.54, -h * 0.54], [w * 0.54, h * 0.54], [-w * 0.54, h * 0.54], [-w * 0.54, -h * 0.54]]], e * 0.03);
+            self.of_stuff(Stuff::Steel);
+            for y in [-h * 0.24, h * 0.24] { self.block(&fr.go([w * 0.40, y, e * 0.07]), [e * 0.09, e * 0.17, e * 0.05], e * 0.012) }
+            self.turned_by(&Fr::face(fr.p([-w * 0.5, -h * 0.32, e * 0.02]), fr.y, fr.z), &[[e * 0.035, 0.], [e * 0.035, h * 0.64]], 6);
+        }
+        self.of_stuff(was);
+    }
+
+    /// A bar to hold on by, standing off a face.
+    pub fn grab(&mut self, fr: &Fr, w: f32, off: f32, r: f32) {
+        let was = self.stuff;
+        let l = crate::forge::loft::curve(&[fr.p([-w / 2., 0., 0.]), fr.p([-w / 2., 0., off * 0.8]), fr.p([-w / 2. + off * 0.3, 0., off]), fr.p([w / 2. - off * 0.3, 0., off]), fr.p([w / 2., 0., off * 0.8]), fr.p([w / 2., 0., 0.])], if self.fine >= 0.8 { 3 } else { 1 });
+        let n = if self.fine >= 0.8 { 8 } else { 5 };
+        self.of_stuff(Stuff::Steel).tube(&l, |_| r, n);
+        self.of_stuff(was);
+    }
+
+    /// The frame of a side given by its four corners, to the left seen from outside, and its outline in it, `gap` in all round.
+    pub fn quad(p: [V3; 4], up: V3, gap: f32) -> (Fr, Vec<P2>) {
+        let c = mul(p.iter().fold([0.; 3], |a, b| add(a, *b)), 0.25);
+        let f = Fr::face(c, cross(sub(p[2], p[0]), sub(p[3], p[1])), up);
+        let o: Vec<P2> = p.iter().map(|q| { let d = sub(*q, c); [dot(d, f.x), dot(d, f.y)] }).collect();
+        (f, inset(&o, gap))
+    }
 
     pub fn faces(&self) -> usize { self.parts.values().map(|p| p.tris.len()).sum() }
 }

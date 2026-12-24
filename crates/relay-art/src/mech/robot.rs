@@ -14,10 +14,10 @@ pub struct Kind {
 }
 
 pub const KINDS: [Kind; 4] = [
-    Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 26_000 },
-    Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 60_000 },
-    Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 42_000 },
-    Kind { name: "mech", also: &["walker"], height: 8., tris: 60_000 },
+    Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 30_000 },
+    Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 90_000 },
+    Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 60_000 },
+    Kind { name: "mech", also: &["walker"], height: 8., tris: 90_000 },
 ];
 
 pub fn kind(name: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.name == name || k.also.contains(&name)) }
@@ -58,7 +58,7 @@ impl Robot {
         static HELD: Mutex<Held> = Mutex::new(Vec::new());
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, b)) = held.iter().find(|h| h.0 == *self) { return b.clone() }
-        const FINE: [f32; 9] = [1.5, 1.25, 1., 0.8, 0.6, 0.55, 0.44, 0.36, 0.28];
+        const FINE: [f32; 11] = [1.5, 1.25, 1., 0.9, 0.8, 0.7, 0.6, 0.55, 0.44, 0.36, 0.28];
         let w = FINE.iter().map(|f| self.works(*f)).find(|w| w.faces() <= self.tris as usize).unwrap_or_else(|| self.works(0.22));
         let k = w.scale;
         let b = Arc::new(Built {
