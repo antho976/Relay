@@ -1114,8 +1114,14 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
 - It needs the plugin **Niagara Toolsets** (experimental, off as Unreal comes; Edit, Plugins). Without it the pictures and materials come and
   a note says what is missing: Unreal's Python has no other way into Niagara.
 - Brought in again, an effect that did not change is left alone, one that did is made again in place, so what refers to it still does, and one that
-  somebody changed by hand is kept unless `all: true`.
+  somebody changed by hand is kept unless `all: true`. The same goes for its materials. A material that was deleted is made again and worn again.
 - Each system is started once before the answer. One that the engine would not start or left something out of is under `wrong`.
+- **Water** bends what is behind it by a lens of its own: the engine's refraction pass tears thin things apart. It is lit for each pixel, which costs:
+  about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
+- **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
+  where light falls through the dark, and hardly in the open, as in a render.
+- **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
+- **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay
   Material by hand. A trail follows the socket or component it is attached to, not a clip looked back along. Lamps cast no shadows, as Niagara's never do.
 
