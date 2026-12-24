@@ -236,15 +236,25 @@ float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.16 + o + float2(0, Cloc
 float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10) * saturate((1 - r) * 4);
 return float4((0.11 + X.M * 0.3 * pow(1 - age, 6)) * a, a);"""
 
-# The cloud of an explosion, a film of 64 pictures that go by quickly at first: how lit it is, its own light hot and warm,
-# and how much of it is there. The game lights its smoke, and what burns in it gives its own light. More: how far along it
-# is, the power its pictures go by, and within how many cm of the ground it goes, which would cut it on a line.
-FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at); float2 c = clamp(UV, 0.004, 0.996);
-float4 A = Texture2DSample(Film, FilmSampler, (float2(fmod(k, 8), floor(k / 8)) + c) / 8), B = Texture2DSample(Film, FilmSampler, (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8), T = lerp(A, B, at - k);
+# The cloud of an explosion, a film of 64 pictures that go by quickly at first: how much light from the eye gets to it, its
+# own light hot and warm, and how much of it is there; and how much light gets to it from the right, from above, from the
+# left and from behind. The game lights its smoke, which shades itself by where the sun stands, and what burns in it gives
+# its own light. More: how far along it is, the power its pictures go by, and within how many cm of the ground it goes,
+# which would cut it on a line.
+FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at); float2 c = clamp(UV, 0.004, 0.996), one = (float2(fmod(k, 8), floor(k / 8)) + c) / 8, two = (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8;
+float4 T = lerp(Texture2DSample(Film, FilmSampler, one), Texture2DSample(Film, FilmSampler, two), at - k);
 float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5 * Glow;
 """
 FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));
-return float4(float3(0.17, 0.15, 0.14) * 3.0 * T.r, max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
+float4 S = lerp(Texture2DSample(Sides, SidesSampler, one), Texture2DSample(Sides, SidesSampler, two), at - k);
+// The game's sun or moon as this card sees it: to the right, up, and away. With none, light comes from all round.
+float3 sun = mul(float4(ResolvedView.AtmosphereLightDirection[0].xyz, 0), ResolvedView.TranslatedWorldToView).xyz;
+float there = any(ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb > 0) ? 1 : 0;
+float3 to = sun * sun;
+float round_ = S.g * 0.45 + (S.r + S.b) * 0.18 + T.r * 0.14 + S.a * 0.05, straight = to.x * (sun.x > 0 ? S.r : S.b) + to.y * (sun.y > 0 ? S.g : S.r * 0.3) + to.z * (sun.z > 0 ? S.a : T.r);
+// Soot while it burns, and greyer as it thins out.
+float3 soot = lerp(float3(0.13, 0.11, 0.10), float3(0.50, 0.48, 0.46), X.S(0.11, 0.31, More.x));
+return float4(saturate(soot * 1.7 * lerp(round_, straight * 1.15 + round_ * 0.2, there * 0.8)), max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
 FX_BLAST_FIRE = FX_BOOM + "return fire;"
 # Smoke or dust that something draws behind it or throws up: a soft card, torn at its edge, that the game lights. More: how
 # old it is.
@@ -308,7 +318,7 @@ FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite 
             "Orb": ("sprite over through", ["Skin", "Flow"], FX_ORB), "Shield": ("sprite through hit", ["Cells", "Flow"], FX_SHIELD), "Beam": ("ribbon", ["Threads", "Flow"], FX_BEAM), "Stream": ("ribbon", ["Threads", "Flow"], FX_STREAM),
             "Trail": ("ribbon", ["Threads"], FX_TRAIL), "Bolt": ("sprite", ["Bolts"], FX_BOLT), "Ring": ("sprite", ["Signs", "Flow"], FX_RING), "Curtain": ("ribbon", ["Flow"], FX_CURTAIN), "Star": ("sprite", ["Flow"], FX_STAR),
             "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Smoke": ("sprite over", ["Flow"], FX_SMOKE),
-            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF)}
+            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film", "Sides"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF)}
 
 
 # How far off a look of water takes what is behind it, in the height of its card.

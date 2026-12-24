@@ -45,8 +45,9 @@ In the air, lit by the picture's light: they fill it, near ones soft, and fall a
            at= wide=2.5: only so far round a place   color= autumn green blossom rose white crow grey or "#rrggbb"   loop=8
 leaves petals feathers ash snow rain dust
 splash     a crown of water that rises, falls, a jet, drops, rings: at= (else at the feet)  size=.5: the crown's width  rings=3 (0: none)
-explosion  a fireball that turns to smoke, a flash, sparks, pieces that trail smoke, dust off the ground: at= (else on the ground)
-           size=3: how wide it gets  many= (pieces) sparks= dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
+explosion  several bursts that turn to smoke, which rises, leans and falls apart, a flash, sparks, pieces that trail smoke, a
+           ring of dust along the ground: at= (else on the ground)  size=3: how wide it gets  many= (pieces) sparks=
+           dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
 water      a ribbon of water along path=[p, q, ..] or at= to=: (else winds round what is there)  size=.07: how thick  twist= sparks= (drops)
 All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
   material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=

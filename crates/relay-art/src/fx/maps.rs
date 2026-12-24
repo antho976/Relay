@@ -323,7 +323,10 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
-        Kind::Explosion => vec![own("Film", [blast::FILM.0 * blast::FILM.1; 2], blast::film(a)), flow()],
+        Kind::Explosion => {
+            let ([film, sides], wide) = (blast::film(a), blast::FILM.0 * blast::FILM.1);
+            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), flow()]
+        }
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
         _ => Vec::new(),

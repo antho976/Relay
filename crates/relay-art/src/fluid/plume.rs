@@ -45,6 +45,17 @@ pub struct Plume {
     /// Thrown out in all ways at first, and turned round the middle.
     pub blast: f32,
     pub swells: f32,
+    /// In so many bursts of different size, one after another, thrown out from the middle this fast; one ball when 0.
+    pub bursts: u32,
+    pub throws: f32,
+    /// How many cells over a floor it goes off, along which it spreads; in the air when 0.
+    pub ground: f32,
+    /// How fast the air goes aside at the top of its box: what rises leans.
+    pub lean: f32,
+    /// What is left of it falls apart in clumps so wide, told off after so many steps; and how much of what is thin is
+    /// gone by the end.
+    pub clumps: [f32; 2],
+    pub frays: f32,
     pub swirl: f32,
     /// Let go in so many threads round the rim, which turn; from all of it when 0.
     pub arms: u32,
@@ -148,7 +159,7 @@ impl Plume {
     pub fn named(kind: &str) -> Option<Plume> {
         let wisp = Plume {
             n: [48, 48, 128], short: 0, fine: 3, from: 0.8, tall: 0.3, rim: 0.85, heat: 1., rise: 0.10, curl: 0.014, cool: 0.006, drag: 0.004, gust: 0.06, gusts: 30., stir: 0.10, stirs: 9., calm: 40.,
-            stray: 0.012, thins: [150., 110.], points: 1_600_000, burst: 0, blast: 0., swells: 0., swirl: 0., arms: 0, tongues: 0., wind: [0.; 3], full: 225, burns: false, cools: 0., open: true, seed: 1, shutter: 0.,
+            stray: 0.012, thins: [150., 110.], points: 1_600_000, burst: 0, blast: 0., swells: 0., bursts: 0, throws: 0., ground: 0., lean: 0., clumps: [0.; 2], frays: 0., swirl: 0., arms: 0, tongues: 0., wind: [0.; 3], full: 225, burns: false, cools: 0., open: true, seed: 1, shutter: 0.,
         };
         Some(match kind {
             // A thread that stands straight, then sways, then folds.
@@ -159,7 +170,9 @@ impl Plume {
             "dust" => Plume { n: [96, 80, 56], from: 7., tall: 0.4, rim: 0.2, heat: 0.7, rise: 0.02, curl: 0.05, cool: 0.03, drag: 0.03, stir: 0.55, stirs: 6., calm: -8., gust: 0.10, gusts: 14., stray: 0.09, thins: [26., 26.], points: 1_800_000, burst: 10, blast: 0.95, full: 90, tongues: 0.9, open: false, ..wisp },
             "fire" => Plume { n: [64, 64, 96], from: 9.5, tall: 0.32, rim: 0.1, heat: 1., rise: 0.13, curl: 0.055, cool: 0.04, drag: 0.02, stir: 0.50, stirs: 6., calm: -2., gust: 0.16, gusts: 14., stray: 0.03, thins: [16., 6.], points: 1_600_000, full: 100, tongues: 1.1, burns: true, open: false, ..wisp },
             "torch" => Plume { n: [48, 48, 96], from: 5., tall: 0.4, rim: 0.1, heat: 1., rise: 0.17, curl: 0.045, cool: 0.045, drag: 0.02, stir: 0.42, stirs: 5., calm: 1., gust: 0.10, gusts: 12., stray: 0.02, thins: [14., 5.], points: 1_200_000, full: 90, tongues: 0.8, burns: true, ..wisp },
-            "explosion" => Plume { n: [96, 96, 112], from: 9., tall: 1., rim: 0.1, heat: 1.6, rise: 0.05, curl: 0.05, cool: 0.03, drag: 0.02, stir: 0.75, stirs: 9., calm: 0., gust: 0.06, gusts: 12., stray: 0.03, thins: [62., 30.], points: 2_400_000, burst: 9, blast: 2.6, swells: 2.2, full: 64, tongues: 1.5, burns: true, cools: 36., open: false, ..wisp },
+            "explosion" => Plume { n: [96, 96, 104], from: 8., tall: 1., rim: 0.1, heat: 1.6, rise: 0.08, curl: 0.05, cool: 0.016, drag: 0.02, stir: 0.8, stirs: 9., calm: 0., gust: 0.08, gusts: 14., stray: 0.03, thins: [66., 26.], points: 2_400_000, burst: 12, blast: 1.7, swells: 0.7, bursts: 24, throws: 6., lean: 1., clumps: [17., 40.], frays: 0.10, full: 64, tongues: 1.5, burns: true, cools: 34., open: false, ..wisp },
+            // The same by the ground.
+            "blast" => Plume { ground: 6.5, ..Plume::named("explosion")? },
             "magic" => Plume { n: [64, 64, 96], from: 17., tall: 0.05, rim: 1., heat: 0.1, rise: 0.02, curl: 0.01, cool: 0.05, drag: 0.02, stir: 0.75, stirs: 12., calm: -4., gust: 0.1, stray: 0.06, thins: [46., 22.], points: 1_600_000, swirl: 1.3, arms: 3, full: 130, burns: true, ..wisp },
             _ => return None,
         })
@@ -170,7 +183,7 @@ impl Plume {
         let [w, h, d] = self.n.map(|n| n as f32);
         // What is blown aside starts by the side the wind comes from.
         let lean = |k: usize, n: f32| (n / 2. - (self.wind[k] * 8.).clamp(-0.32, 0.32) * n).clamp(self.from + 2., n - self.from - 2.);
-        [lean(0, w), lean(1, h), if self.blast > 1. { (d * 0.35).max(self.from + 1.) } else if self.burns && !self.open {
+        [lean(0, w), lean(1, h), if self.ground > 0. { self.ground } else if self.blast > 1. { (d * 0.35).max(self.from + 1.) } else if self.burns && !self.open {
             // Air comes to a fire from under it too, or it spreads along the floor.
             self.from * self.tall + 9.
         } else { self.from * self.tall + 2.5 }]
@@ -222,6 +235,27 @@ impl Plume {
         out
     }
 
+    /// The bursts it goes off in: the first and widest in the middle, the others thrown out of it, each a little later.
+    fn bursts(&self) -> Vec<Burst> {
+        let r = |i: u32, k: u32| hash(i ^ hash(self.seed ^ k.wrapping_mul(0x9e37_79b9))) as f32 / u32::MAX as f32;
+        (0..self.bursts).map(|i| {
+            if i == 0 {
+                return Burst { off: [0.; 3], wide: self.from * 0.62, on: [0, self.burst / 3], way: [0.; 3] };
+            }
+            // Shared out round it, or two go the same way; by a floor none goes down: every third runs along it, and
+            // every third straight up and faster.
+            let turn = (i as f32 + 0.7 * r(i, 41)) * 2.399_963;
+            let z = if self.ground > 0. { [0.62 + 0.36 * r(i, 42), 0.03 + 0.15 * r(i, 42), 0.28 + 0.34 * r(i, 42)][i as usize % 3] } else { r(i, 42) * 1.7 - 0.8 };
+            let flat = (1. - z * z).max(0.).sqrt();
+            let d = [flat * turn.cos(), flat * turn.sin(), z];
+            let wide = self.from * (0.24 + 0.30 * r(i, 43));
+            let late = (r(i, 44) * self.burst as f32 * 0.45) as usize;
+            let mut off = mul(d, self.from * (0.45 + 0.75 * r(i, 45)));
+            if self.ground > 0. { off[2] = off[2].max(wide * 0.5 - self.ground) }
+            Burst { off, wide, on: [late, (late + self.burst * 2 / 5).min(self.burst)], way: mul(d, self.throws * (0.45 + 1.3 * r(i, 46).powi(2)) * (1.3 - 0.8 * (wide / self.from - 0.24) / 0.30) * if self.ground > 0. { [1.25, 0.95, 1.15][i as usize % 3] } else { 1. }) }
+        }).collect()
+    }
+
     /// Lets it rise, and hands over the smoke at each of `steps` (rising numbers), with how fast its points went.
     pub fn blow(&self, steps: &[usize], stands: &[Stand], mut each: impl FnMut(usize, Cloud, &Moved)) {
         let n = self.n;
@@ -237,6 +271,9 @@ impl Plume {
         let mut points: Vec<Point> = Vec::with_capacity(a_step * alive.min(last + 1));
         let push = Push { rise: self.rise, curl: self.curl, cool: self.cool, drag: self.drag, wind: self.wind };
         let (mut told, mut lost) = (0, false);
+        let bursts = self.bursts();
+        let rooms = |b: &[&Burst]| b.iter().map(|b| b.room()).sum::<f32>();
+        let all_rooms = bursts.iter().map(|b| b.room() * (b.on[1] - b.on[0]) as f32).sum::<f32>().max(1e-6);
         for s in 0..=last {
             if let Some(stand) = stands.iter().find(|w| w.from == s) {
                 let tris = (stand.tris)();
@@ -264,14 +301,29 @@ impl Plume {
             let (k, r2) = (1. / self.gusts.max(1.), self.from.max(1.6));
             // It is as fast as said from the first, and kept so against what slows it.
             let part = if s == 0 { 1. } else { self.drag };
+            let going: Vec<&Burst> = bursts.iter().filter(|b| b.on[0] <= s && s < b.on[1]).collect();
             flow.each(|p, c| {
                 let g = gust.at([p[0] * k * 4. + t * 0.011, p[1] * k * 4. - t * 0.007, p[2] * k * 4. - t * 0.05]);
                 for i in 0..3 {
                     c[i] += (g[i] * self.gust + if s == 0 { self.wind[i] } else { 0. }) * part;
                 }
+                if self.lean > 0. {
+                    c[0] += self.lean * ((p[2] - src[2]) / n[2] as f32).max(0.) * part;
+                }
+                for b in &going {
+                    let q: V3 = std::array::from_fn(|i| p[i] - src[i] - b.off[i]);
+                    let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
+                    let near = (1.4 - l / b.wide).clamp(0., 1.);
+                    if near > 0. {
+                        c[3] += (self.heat - c[3]).max(0.) * near;
+                        // A small one is thrown on, not blown apart.
+                        let out = self.blast * (b.wide / self.from).sqrt() / l.max(0.5);
+                        (0..3).for_each(|i| c[i] += (q[i] * out + b.way[i]) * near);
+                    }
+                }
                 let q = [p[0] - src[0], p[1] - src[1], p[2] - src[2]];
                 let near = (1.4 - ((q[0] * q[0] + q[1] * q[1]) / (r2 * r2) + (q[2] / (r2 * self.tall.max(0.25) + 0.8)).powi(2)).sqrt()).clamp(0., 1.);
-                if on && near > 0. {
+                if on && near > 0. && bursts.is_empty() {
                     c[3] += (self.heat - c[3]).max(0.) * near;
                     if self.blast > 0. {
                         let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt().max(0.5);
@@ -281,12 +333,18 @@ impl Plume {
                     }
                 }
             });
-            flow.swells = (on && self.swells > 0.).then_some((src, self.from, self.swells));
+            flow.swells.clear();
+            if self.swells > 0. && bursts.is_empty() && on {
+                flow.swells.push((src, self.from, self.swells));
+            }
+            flow.swells.extend(going.iter().map(|b| (add(src, b.off), b.wide, self.swells)));
             flow.step(&push);
             let walls = flow.walls.as_deref();
             if on {
                 let first = points.len();
-                points.extend((0..a_step).map(|i| self.let_go(src, (first + i) as u32, s, &stir)));
+                // As many as there is room for in what goes off now, or its last small ones would have a great part of all.
+                let now = if bursts.is_empty() { a_step } else { (rooms(&going) / all_rooms * (a_step * self.burst) as f32) as usize };
+                points.extend((0..now).map(|i| self.let_go(src, (first + i) as u32, s, &stir, &going)));
                 if let Some(w) = walls {
                     points[first..].par_iter_mut().for_each(|p| p.at = w.along(src, p.at));
                 }
@@ -336,7 +394,18 @@ impl Plume {
                 for i in 0..3 {
                     p.at[i] += on[i] * part;
                 }
+                if self.ground > 0. {
+                    p.at[2] = p.at[2].abs();
+                }
             });
+            // What it has thrown out by now hangs together in clumps, some of which are gone long before others.
+            if self.clumps[0] > 0. && s == self.clumps[1] as usize {
+                let k = 4. / self.clumps[0];
+                points.par_iter_mut().for_each(|p| {
+                    let (a, b) = (stir.at([p.at[0] * k + 3.1, p.at[1] * k, p.at[2] * k]), stir.at([p.at[0] * k * 2.2, p.at[1] * k * 2.2 + 5.7, p.at[2] * k * 2.2]));
+                    p.lives = (1.3 + 0.8 * a[0] + 0.35 * b[1]).clamp(0.5, 2.4);
+                });
+            }
             // Each strays by as much as its time, always the same way, so it blurs and never flickers.
             while told < steps.len() && steps[told] == s {
                 each(told, Cloud { lost, ..self.laid(&points, s, walls) }, &Moved { of: self, points: &points, step: s });
@@ -349,7 +418,7 @@ impl Plume {
         }
     }
 
-    fn let_go(&self, src: [f32; 3], id: u32, step: usize, stir: &Stir) -> Point {
+    fn let_go(&self, src: [f32; 3], id: u32, step: usize, stir: &Stir, going: &[&Burst]) -> Point {
         let r = |k: u32| hash(id ^ hash(self.seed ^ (step as u32).wrapping_mul(0x85eb_ca6b) ^ k.wrapping_mul(0x9e37_79b9))) as f32 / u32::MAX as f32;
         let turn = if self.arms > 0 {
             let some = (r(1) * self.arms as f32).floor() + (r(20) + r(21) + r(22) - 1.5) * 0.09;
@@ -365,7 +434,20 @@ impl Plume {
         } else { (out, up) };
         // Straying is as a bell: the sum of a few even ones.
         let bell = |k: u32| (r(k) + r(k + 1) + r(k + 2)) * 2. - 3.;
-        let at = [src[0] + out * turn.cos(), src[1] + out * turn.sin(), src[2] + up];
+        let mut at = [src[0] + out * turn.cos(), src[1] + out * turn.sin(), src[2] + up];
+        if self.bursts > 0 {
+            // From one of those that go off now, a large one more often; from all of its ball alike.
+            let mut lot = r(17) * going.iter().map(|b| b.room()).sum::<f32>();
+            let b = going.iter().find(|b| { lot -= b.room(); lot <= 0. }).or(going.last());
+            let (z, far) = (r(4) * 2. - 1., r(3).cbrt());
+            let flat = (1. - z * z).max(0.).sqrt() * far;
+            if let Some(b) = b {
+                at = std::array::from_fn(|i| src[i] + b.off[i] + b.wide * [flat * turn.cos(), flat * turn.sin(), z * far][i]);
+            }
+        }
+        if self.ground > 0. {
+            at[2] = at[2].abs();
+        }
         // Fuel comes in patches that wander: the more there is, the longer it burns.
         let long = if self.tongues > 0. {
             let k = 5.5 / self.from;
@@ -378,14 +460,15 @@ impl Plume {
             // And there is less of it by the rim.
             (1. + self.tongues * (g[0] * 0.75 + g[1] * 0.3)).clamp(0.18, 2.4) * if self.burst == 0 { 1. - 0.7 * (out / self.from).min(1.).powi(2) } else if self.cools > 0. { 1.35 - 0.8 * (out * out + up * up).sqrt().min(self.from) / self.from } else { 1. }
         } else { 1. };
-        Point { at, born: step as f32 + r(5), went: [0.; 3], off: [bell(6), bell(9), bell(12)], long }
+        Point { at, born: step as f32 + r(5), went: [0.; 3], off: [bell(6), bell(9), bell(12)], long, lives: 1. }
     }
 
     /// How much of a point is left, and how hot it is.
     fn left(&self, p: &Point, step: usize) -> [f32; 2] {
-        let age = (step as f32 + 1. - p.born).max(0.) / p.long;
+        let been = (step as f32 + 1. - p.born).max(0.);
+        let age = been / p.long;
         // A little is lost by each at its own time, so nothing goes out all at once.
-        let old = (age - self.thins[0] * (0.7 + 0.15 * (p.off[0] + 2.).clamp(0., 4.))).max(0.) / self.thins[1].max(1.);
+        let old = (if self.clumps[0] > 0. { been / p.lives } else { age } - self.thins[0] * (0.7 + 0.15 * (p.off[0] + 2.).clamp(0., 4.))).max(0.) / self.thins[1].max(1.);
         // A flame comes up out of nothing.
         let new = if self.burns && self.burst == 0 { let a = (age / (self.thins[0] * 0.3)).min(1.); 0.1 + 0.9 * a * a } else { 1. };
         [(-old * 0.7).exp() * new, if self.cools > 0. { (1. - age / self.cools).clamp(0., 1.) } else if self.burns { (1. - age / (self.thins[0] * 1.25 + self.thins[1] * 1.6)).clamp(0., 1.) } else { 0. }]
@@ -489,16 +572,24 @@ impl Plume {
         let (ex, ey): (Vec<f32>, Vec<f32>) = ((0..m[0]).map(|x| edge(x, 0)).collect(), (0..m[1]).map(|y| edge(y, 1)).collect());
         // A point let go each step from a source this wide: as thick as the source's own column is 1.
         let one = self.full_thick();
+        // Its thinnest threads are gone first, or it ends as a ball of hairs.
+        let frays = self.frays * ((step as f32 - self.cools * 0.7) / 60.).clamp(0., 1.);
+        let torn = Stir::new(self.seed ^ 0x746f_726e);
         thick.par_chunks_mut(m[0] * m[1]).enumerate().for_each(|(z, layer)| {
             let ez = edge(z, 2) / one;
             for (i, t) in layer.iter_mut().enumerate() {
                 *t *= ex[i % m[0]] * ey[i / m[0]] * ez;
-                // What bursts comes near all of them at once, and shows a box: it is eaten away as a ball, its thin places first.
-                if self.cools > 0. {
+                // What bursts comes near all of them at once, and shows a box: it is eaten away from outside, more in some
+                // places than in others, its thin places first.
+                if self.cools > 0. && *t > 0. {
                     let part = |i: usize, k: usize, from: f32, to: f32| ((i + lo[k]) as f32 - from).max(0.) / (to - from).max(1.) + (from - (i + lo[k]) as f32).max(0.) / if k == 2 { f32::MAX } else { from.max(1.) };
                     let away = [part(i % m[0], 0, src[0] * k, n[0] as f32), part(i / m[0], 1, src[1] * k, n[1] as f32), part(z, 2, src[2] * k, self.tall_in() * k)];
-                    let left = 1. - ((away.iter().map(|a| a * a).sum::<f32>().sqrt() - 0.62) / 0.36).clamp(0., 1.);
+                    let u = 0.16 / k;
+                    let far = away.iter().map(|a| a * a).sum::<f32>().sqrt() * (1. + 0.42 * torn.at([(i % m[0] + lo[0]) as f32 * u, (i / m[0] + lo[1]) as f32 * u, (z + lo[2]) as f32 * u - step as f32 * 0.01])[0]);
+                    let left = 1. - ((far - 0.6) / 0.36).clamp(0., 1.);
                     *t = (*t - 0.4 * (1. - left)).max(0.) * left;
+                    // By how thin it is and not from some edge on, which would show as one.
+                    *t *= *t / (*t + frays).max(1e-6);
                 }
             }
         });
@@ -529,6 +620,22 @@ fn softened(v: Vec<f32>, n: [usize; 3]) -> Vec<f32> {
     pass(&v, w * h, &|i| (i / (w * h) == 0, i / (w * h) + 1 == d))
 }
 
+/// One of the bursts something goes off in: where from the middle, how wide, and how fast it is thrown.
+struct Burst {
+    off: V3,
+    wide: f32,
+    /// From which step on, and until which.
+    on: [usize; 2],
+    way: V3,
+}
+
+impl Burst {
+    /// How much of all it has: a large one more, and the one in the middle less, which has nowhere to go.
+    fn room(&self) -> f32 {
+        self.wide.powf(2.2) * if self.way == [0.; 3] { 0.4 } else { 1. }
+    }
+}
+
 /// A point of smoke: where it is, when it was let go, how it last went, and which way it strays.
 #[derive(Debug, Clone, Copy)]
 pub struct Point {
@@ -538,6 +645,8 @@ pub struct Point {
     pub off: [f32; 3],
     /// How long it lasts, over the usual.
     pub long: f32,
+    /// How long what it is in a clump with lasts, over the usual.
+    pub lives: f32,
 }
 
 /// The points at one step, for what wants to know how they move.
@@ -660,6 +769,27 @@ mod tests {
         // From within something that goes up out of the box, it goes as if nothing were there.
         let lost = p.at(&[60], &[there(0, block([-0.2, -0.2, -0.5], [0.2, 0.2, 3.]))]).remove(0);
         assert!(lost.lost && lost.thick == p.at(&[60], &[])[0].thick);
+    }
+
+    #[test]
+    fn what_goes_off_by_the_ground_is_uneven_and_stays_over_it() {
+        let p = Plume { n: [48, 48, 56], fine: 1, points: 90_000, from: 4.5, ground: 3.6, ..Plume::named("blast").unwrap() };
+        let floor = -p.ground / p.tall();
+        let c = p.at(&[8], &[]).remove(0);
+        assert!((0..c.n[2]).all(|z| c.lo[2] + (z as f32 + 1.) * c.step > floor || c.thick[z * c.n[0] * c.n[1]..(z + 1) * c.n[0] * c.n[1]].iter().all(|t| *t == 0.)), "some of it is in the ground");
+        // How far it reaches to each side in its first moment: no dome, which reaches as far everywhere.
+        let mut far = [0f32; 12];
+        for i in (0..c.thick.len()).filter(|i| c.thick[*i] > 0.05) {
+            let q: V3 = std::array::from_fn(|k| c.lo[k] + ([i % c.n[0], i / c.n[0] % c.n[1], i / (c.n[0] * c.n[1])][k] as f32 + 0.5) * c.step);
+            let a = (q[1].atan2(q[0]) / std::f32::consts::TAU + 0.5).clamp(0., 0.999);
+            far[(a * 12.) as usize] = far[(a * 12.) as usize].max(q[0].hypot(q[1]));
+        }
+        let (least, most) = (far.iter().fold(f32::MAX, |a, b| a.min(*b)), far.iter().fold(0f32, |a, b| a.max(*b)));
+        assert!(most > 0. && least < most * 0.8, "{far:?}");
+        // It rises, and leans as it does.
+        let mid = |p: &Plume, s: usize| { let c = p.at(&[s], &[]).remove(0); let all: f32 = c.thick.iter().sum(); [0, 2].map(|k| c.thick.iter().enumerate().map(|(i, t)| t * (c.lo[k] + [i % c.n[0], 0, i / (c.n[0] * c.n[1])][k] as f32 * c.step)).sum::<f32>() / all.max(1e-6)) };
+        let (early, late, still) = (mid(&p, 8), mid(&p, 40), mid(&Plume { lean: 0., ..p.clone() }, 40));
+        assert!(late[1] > early[1] + 0.04 && late[0] > still[0] + 0.01, "{early:?} {late:?} {still:?}");
     }
 
     #[test]

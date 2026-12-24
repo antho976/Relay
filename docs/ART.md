@@ -1119,9 +1119,10 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   Its sheet is torn and no two of its fingers are alike; they run out into threads that bead and break, with white spray, mist at its foot and foam on the water: the
   spray and the mist are lit flecks in the air, so `sparks` says how many there are.
   `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
-- **An explosion** (`fx/blast.rs`) is a cloud by the simulation smoke is made with (`crate::fluid`), let go in nine steps from a ball that is torn by large
-  eddies with small ones in them. It cools at its rim before its middle, so what burns is seen through what smokes. Out of it fly a flash, sparks, pieces that each
-  draw an arm of smoke (`many`), and what it blows off the ground (`dust`, 0 for one in the air). All go by one clock, which is slower the larger it is, by the root of its size,
+- **An explosion** (`fx/blast.rs`) is a cloud by the simulation smoke is made with (`crate::fluid`): two dozen bursts of different size, one after another, each thrown its
+  own way out of the middle and torn by large eddies with small ones in them, over a floor they spread along. It cools at its rim before its middle, so what burns is
+  seen through what smokes. The smoke rises, leans, and falls apart in clumps, its thinnest threads first. Out of it fly a flash, sparks, pieces that each
+  draw an arm of smoke (`many`), and a ring of dust that runs out along the ground and rolls over itself (`dust`, 0 for one in the air, which then has no floor). All go by one clock, which is slower the larger it is, by the root of its size,
   as real ones are. A still shows it at 0.42 of that clock's seconds; `time` goes on from there.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
@@ -1134,7 +1135,8 @@ Weak: only an orb and a flame hide what is behind them (of the rest light is add
 hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
 told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
-The cloud of an explosion has one too: how lit it is, its own light hot and warm, how much of it there is; quick at first and slower later.
+The cloud of an explosion has one too: how much light from the eye gets to it, its own light hot and warm, how much of it there is; quick at first and slower later.
+Beside it, half as large, how much light gets to it from the right, from above, from the left and from behind.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 **In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
@@ -1151,7 +1153,8 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
   about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
-- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, and what burns gives its own light. Sparks, pieces,
+- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, which has a lit and a shaded
+  side by where the level's sun stands (the first atmosphere light), and what burns gives its own light. Sparks, pieces,
   arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. Start it again for another: the pieces fly another way.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
