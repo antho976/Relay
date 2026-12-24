@@ -22,6 +22,8 @@ const BEHIND: f32 = 0.12;
 const SEEN: [f32; 2] = [0.8, 1.6];
 /// Poses of a clip that are looked at.
 const TIMES: usize = 16;
+/// What came through a plate this near its edge looks like what one sees beside it.
+const BESIDE: f32 = 0.035;
 /// Marks a material as one of [`Figure::named`], not of `mats`.
 const NAMED: u32 = 1 << 31;
 
@@ -38,7 +40,12 @@ pub struct Poke {
     pub bone: String,
     /// Where on the body at rest.
     pub at: V3,
+    /// How much of that was by the edge of a plate, past which one sees more of it: one takes it for a shorter plate.
+    #[serde(skip_serializing_if = "none")]
+    pub edge: f32,
 }
+
+fn none(x: &f32) -> bool { *x <= 0. }
 
 /// How large a body is to what comes through on it: on one of half a metre its other leg is nearer than a
 /// person's skin is to a wide sleeve. What a shoe adds to its height is not it. A little over a person's it is as that.
@@ -264,7 +271,7 @@ pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
         let v = f.mesh.face_verts(t as usize)[0] as usize;
         let k = size(f);
         if area * 1e4 < SEEN[usize::from(worn[t as usize] == 0)] * k * k { continue }
-        out.push(Poke { garment: w.first(p.0).map(|t| name(of(t))).unwrap_or_default(), through: name(p.1), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: f.mesh.positions[v].map(|x| (x * 100.).round() / 100.) });
+        out.push(Poke { garment: w.first(p.0).map(|t| name(of(t))).unwrap_or_default(), through: name(p.1), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: f.mesh.positions[v].map(|x| (x * 100.).round() / 100.), edge: 0. });
     }
     out.sort_by(|a, b| b.cm2.total_cmp(&a.cm2));
     out
@@ -286,6 +293,7 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     own.iter().for_each(|t| (0..3).for_each(|i| *sides.entry(pair(&tris[*t], i)).or_default() += 1));
     let mut edge = vec![false; at.len()];
     sides.iter().filter(|(_, n)| **n == 1).for_each(|(e, _)| e.iter().for_each(|v| edge[*v as usize] = true));
+    let hems = Bvh::new(sides.iter().filter(|(_, n)| **n == 1).map(|(e, _)| { let [a, b] = e.map(|v| at[v as usize]); [a, b, b] }).collect());
     let normal = smooth_normals(&f.mesh);
     let named = f.mesh.u32s("named").filter(|_| !f.named.is_empty());
     let of = |t: usize| (part.map_or(0, |p| p[t]), named.map_or(mats[t], |n| n[t] | NAMED));
@@ -303,6 +311,7 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     }).collect();
     if under.is_empty() || c.frames.is_empty() { return Vec::new() }
     let (covered, over): (Vec<Covered>, Vec<usize>) = under.into_iter().unzip();
+    let beside: Vec<bool> = covered.iter().map(|c| hems.nearest(c.over, BESIDE * k).is_some()).collect();
     let all = Outer { worn: 0, tris: Vec::new(), rim: Vec::new(), swings: false, covered };
     let frame = |p: [V3; 3]| { let x = unit(sub(p[1], p[0])); let z = unit(cross(x, sub(p[2], p[0]))); (p[0], x, cross(z, x), z) };
     let step = c.frames.len().div_ceil(TIMES).max(1);
@@ -329,15 +338,16 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     let mut worst: std::collections::BTreeMap<Pair, Poke> = std::collections::BTreeMap::new();
     let name = |(part, mat): (u32, u32)| f.parts.get(part as usize).filter(|n| !n.is_empty()).or(if mat & NAMED != 0 { f.named.get((mat & !NAMED) as usize) } else { f.mats.get(mat as usize) }).cloned().unwrap_or_default();
     for (i, d) in &deep {
-        let mut here: std::collections::BTreeMap<Pair, (f32, f32, usize)> = std::collections::BTreeMap::new();
+        let mut here: std::collections::BTreeMap<Pair, (f32, f32, usize, f32)> = std::collections::BTreeMap::new();
         for (j, x) in d.iter().enumerate().filter(|x| *x.1 > 0.) {
             let e = here.entry((of(over[j]).0, all.covered[j].mat)).or_default();
             e.0 += all.covered[j].area;
+            if beside[j] { e.3 += all.covered[j].area }
             if *x > e.1 { (e.1, e.2) = (*x, j) }
         }
-        for ((p, m), (area, mm, j)) in here {
+        for ((p, m), (area, mm, j, edge)) in here {
             let v = all.covered[j].v[0] as usize;
-            let one = Poke { garment: name(of(over[j])), through: name(m), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (*i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: at[v] };
+            let one = Poke { garment: name(of(over[j])), through: name(m), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (*i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: at[v], edge: (edge * 1e5).round() / 10. };
             worst.entry((p, m)).and_modify(|o| if one.cm2 > o.cm2 { *o = one.clone() }).or_insert(one);
         }
     }

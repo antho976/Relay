@@ -31,6 +31,9 @@ pub struct Fat {
     /// For a place of its own: inside the body, the way out of it, how wide and how far down it hangs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lobe: Option<Lobe>,
+    /// Where the recipe says it: for an error's words, and no part of what is made.
+    #[serde(skip)]
+    pub span: crate::recipe::Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -476,7 +479,7 @@ fn said(h: &HumanRecipe) -> Vec<Fat> {
     let mut all: Vec<Fat> = Vec::new();
     let over = (h.weight - 1.).max(0.);
     if over > 1e-6 {
-        all.push(Fat { at: "all".into(), much: over, sag: 0.35 + 0.3 * h.old() as f64, folds: None, lobe: None });
+        all.push(Fat { at: "all".into(), much: over, sag: 0.35 + 0.3 * h.old() as f64, folds: None, lobe: None, span: Default::default() });
     }
     all.extend(h.fat.iter().cloned());
     let mut said: Vec<Fat> = Vec::new();

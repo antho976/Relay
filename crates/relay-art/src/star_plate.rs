@@ -333,7 +333,7 @@ pub fn made<'v>(r: &FigureRecipe, b: &Bound<'v>, which: &[String], own: Option<(
     let backed = out.iter().chain(&r.plates).any(|p| p.name == "backplate");
     for p in &mut out {
         if many.unwrap_or(strapped(&p.name) as u32) > 0 && (own.is_some() || strapped(&p.name)) { p.straps = Some(Strapped { mat: strap.clone(), many: many.unwrap_or(2), alone: !backed }) }
-        if r.plates.iter().any(|o| o.name == p.name) { anyhow::bail!("{what}: {} has a plate named {} already", r.name, p.name) }
+        if r.plates.iter().any(|o| o.name == p.name) { anyhow::bail!("{what}: {} has a plate named {} already: leave it out of armor(), without=[{:?}], and make it here", r.name, p.name, p.name) }
         (p.mat, p.trim, p.after, p.span) = (mat.clone(), trim.clone(), r.parts.len(), span.clone());
     }
     Ok(out)

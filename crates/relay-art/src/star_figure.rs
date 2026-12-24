@@ -122,6 +122,8 @@ pub(crate) fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
 pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
     match v.unpack_str() {
         Some(s) => {
+            let (s, up) = s.split_once('^').map_or((s, None), |(a, b)| (a, Some(b)));
+            if up.is_some_and(|o| crate::rig::upright(o).is_none()) { anyhow::bail!("{what}: after ^ go three numbers, metres in the world's axes, such as \"hand_r^0,0,.15\"") }
             let (s, round) = s.split_once('@').map_or((s, None), |(a, b)| (a, Some(b)));
             if round.is_some_and(|r| r.trim().parse::<f64>().is_err()) {
                 anyhow::bail!("{what}: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind: \"spine_04:.5@0\"");
@@ -202,10 +204,18 @@ fn other(name: &str) -> String {
     twin(name).unwrap_or_else(|| name.to_string())
 }
 
+fn s_of(s: &str) -> Spot { Spot::On(s.to_string()) }
+
 /// The same place on the other side: `upperarm_l:.4+.1,0,0@30`.
 fn across(s: &Spot) -> Spot {
     match s {
         Spot::At([x, y, z]) => Spot::At([-x, *y, *z]),
+        Spot::On(s) if s.contains('^') => {
+            let (on, off) = s.split_once('^').expect("it has one");
+            let Spot::On(on) = across(&Spot::On(on.to_string())) else { return s_of(s) };
+            let [x, y, z] = crate::rig::upright(off).unwrap_or_default();
+            Spot::On(format!("{on}^{},{y},{z}", -x))
+        }
         Spot::On(s) => {
             let (at, round) = s.split_once('@').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
             let (at, off) = at.split_once('+').map_or((at, None), |(a, b)| (a, Some(b)));
@@ -337,7 +347,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     fn fat<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("fat", &["at", "much", "sag", "folds", "wide", "drop", "both"], 0, &args.items, &kwargs)?;
         let heap = eval.heap();
-        on(this, eval, |f, _| crate::star_flesh::fat(f, &b, heap))?;
+        on(this, eval, |f, span| crate::star_flesh::fat(f, &b, heap, &span))?;
         Ok(this)
     }
 
@@ -816,12 +826,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// How it is finished: as an asset is, `lods` shares of the triangles.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("done", &["ao", "sharp", "lods"], 0, &args.items, &kwargs)?;
+        let b = bind("done", &["ao", "sharp", "lods", "tris"], 0, &args.items, &kwargs)?;
         let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
         if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
-        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods };
+        let tris = b.get("tris").map(|v| num(v, "done() `tris`")).transpose()?;
+        if let Some(n) = tris.filter(|n| !(200. ..=5e6).contains(n)) { anyhow::bail!("done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not {n}") }
+        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, tris: tris.map(|n| n as u32) };
         on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
         Ok(this)
     }

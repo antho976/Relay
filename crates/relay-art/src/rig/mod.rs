@@ -5,6 +5,12 @@
 //! pose a frame: every op on one is then a plain loop, and what a file keyed in its own way comes
 //! out the same whoever wrote it.
 
+/// What stands after the `^` of a place such as `hand_r^0,0,.15`: how far off, in the world's axes.
+pub fn upright(off: &str) -> Option<relay_mesh::math::V3> {
+    let v: Vec<f32> = off.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+    v.try_into().ok()
+}
+
 pub mod advice;
 pub mod act;
 pub mod calls;
@@ -40,7 +46,9 @@ pub mod math;
 pub mod moved;
 pub mod panel;
 pub mod plate;
+pub mod palm;
 pub mod parts;
+pub mod pieces;
 pub mod set;
 pub mod settle;
 pub mod stage;
@@ -265,6 +273,8 @@ pub struct Figure {
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
     pub dress: u32,
+    /// How many there are of both: they are cut from the skin, and what comes after them is not.
+    pub cut: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
 }
@@ -273,8 +283,6 @@ pub struct Figure {
 pub fn close(f: &Figure, m: &mut Mesh) {
     let near: Vec<bool> = f.joints.iter().map(|j| {
         let n = moved::plain(&j.name);
-    /// How many there are of both: they are cut from the skin, and what comes after them is not.
-    pub cut: u32,
         ["hand", "foot", "ball"].iter().chain(&hand::DIGITS).any(|w| n.strip_prefix(w).is_some_and(|r| r.starts_with('_')))
     }).collect();
     if !near.contains(&true) || f.skin.len() != m.vertices() { return }

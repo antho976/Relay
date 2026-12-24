@@ -261,7 +261,10 @@ fn eye([turn, tilt]: [f32; 2]) -> (V3, V3) {
     ([ts * uc, -tc * uc, us], [tc, ts, 0.])
 }
 
-pub fn picture(tris: &[[u32; 3]], at: &[V3], view: [f32; 2], px: f32) -> Picture {
+pub fn picture(tris: &[[u32; 3]], at: &[V3], view: [f32; 2], px: f32) -> Picture { picture_of(tris, at, view, px, |_, _| true) }
+
+/// The same with only the faces that `keep` says, by which one it is and whether its back is seen; pixel for pixel as with all.
+fn picture_of(tris: &[[u32; 3]], at: &[V3], view: [f32; 2], px: f32, keep: impl Fn(usize, bool) -> bool) -> Picture {
     // Where the eye is, to its right, and up.
     let (eye, right) = eye(view);
     let up = cross(eye, right);
@@ -273,7 +276,7 @@ pub fn picture(tris: &[[u32; 3]], at: &[V3], view: [f32; 2], px: f32) -> Picture
     for (n, t) in tris.iter().enumerate() {
         let [a, b, c] = t.map(|v| { let p = q[v as usize]; [p[0] - lo[0] + 1., p[1] - lo[1] + 1., p[2]] });
         let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        if area.abs() < 1e-9 { continue }
+        if area.abs() < 1e-9 || !keep(n, area < 0.) { continue }
         let one = 1. / area;
         let range = |k: usize, m: usize| { let (l, h) = (a[k].min(b[k]).min(c[k]), a[k].max(b[k]).max(c[k])); ((l - 0.5).ceil().max(0.) as usize, ((h - 0.5).floor().max(-1.) + 1.) as usize).min((m, m)) };
         let ((x0, x1), (y0, y1)) = (range(0, w), range(1, h));
@@ -326,9 +329,12 @@ impl Picture {
     }
 }
 
+/// How near behind a fold's inside its own outside lies when the two went through each other, in metres.
+const FOLD: f32 = 0.05;
+
 /// What is wrong with what is seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Kind { Through, Drawn, Folded, Back, Open, Loose, End, Limb }
+pub enum Kind { Through, Drawn, Folded, Back, Crossed, Open, Loose, End, Limb }
 
 /// One thing seen: how much of it, square centimetres on a person, the face in the middle of it, and where from.
 #[derive(Debug, Clone, Copy)]
@@ -385,7 +391,13 @@ pub fn seen(w: &Whole, at: &[V3], frame: usize) -> Vec<Spot> {
             let rough = || h.iter().filter(|i| { let t = face(**i); marks[t] & 1 > 0 && (marks[t] & 8 > 0 && drawn[t] > 1.25 * DRAWN || drawn[t] > 2. * DRAWN || w.both(t)) }).count() * 4 >= many[1];
             let many_faces = || { let mut f: Vec<usize> = h.iter().map(|i| face(*i)).filter(|t| marks[*t] & 2 > 0).collect(); f.sort_unstable(); f.dedup(); f.len() >= CRUMPLED };
             if match most { 1 => !rough(), 2 => !many_faces(), _ => false } { continue }
-            out.push(Spot { times: far[far.len() * 9 / 10], ..spot(&h, [Kind::Back, Kind::Drawn, Kind::Folded][most], 0) });
+            // The inside of a cloth that swings, with its own outside close behind: a fold went through the next one, and there is no hole.
+            let part = w.part[face(h[h.len() / 2])];
+            let crossed = most == 0 && matches!(w.hows.get(part as usize), Some(How::Skirt | How::Swings)) && {
+                let own = picture_of(&w.tris, at, *v, px, |t, back| !back && w.part[t] == part);
+                h.iter().filter(|i| own.id[**i] > 0 && p.z[**i] - own.z[**i] < FOLD * w.k).count() * 3 >= h.len() * 2
+            };
+            out.push(Spot { times: far[far.len() * 9 / 10], ..spot(&h, if crossed { Kind::Crossed } else { [Kind::Back, Kind::Drawn, Kind::Folded][most] }, 0) });
         }
         out
     }).collect();
@@ -547,7 +559,7 @@ impl Whole<'_> {
 
     /// Whether a person sees it at two metres; what no picture was needed for is as wrong as one finds it.
     fn bad(&self, s: &Spot) -> bool {
-        match s.kind { Kind::Loose => false, Kind::Limb => s.cm2 >= 4. * MUCH, Kind::Drawn if self.both(s.face) => s.cm2 >= MUCH && s.times > 2. * DRAWN, _ => s.cm2 >= MUCH }
+        match s.kind { Kind::Loose => false, Kind::Crossed => s.cm2 >= 40. * MUCH, Kind::Limb => s.cm2 >= 4. * MUCH, Kind::Drawn if self.both(s.face) => s.cm2 >= MUCH && s.times > 2. * DRAWN, _ => s.cm2 >= MUCH }
     }
 
     /// The bones a face hangs on are of both sides of the body.
@@ -582,6 +594,7 @@ impl Whole<'_> {
                 How::Skirt | How::Swings => advice::torn(how, twisted),
                 _ => "it is turned inside out there or crosses itself: more ease=, less in its way, or bend that joint less".into(),
             }),
+            Kind::Crossed => (format!("a fold of {name} goes through the next one, {cm2} of its inside seen"), advice::torn(how, twisted)),
             Kind::Open => (format!("a seam of {name} has come open, {cm2} of gap"), "its two edges hang on different bones: weld them (mend()), or make it one piece".into()),
             Kind::Loose => (format!("a piece of {name} hangs in the air, a centimetre or more from anything"), "sink it into what holds it, or add what it hangs by; one meant to float is an asset of its own, or accept it".into()),
             Kind::End => (if s.cm2 > MUCH { format!("both ends of {name} stop in the air") } else { format!("an end of {name} stops in the air") }, "carry its last point into what it is fixed to: a buckle, a seam, a belt, or join both ends to a ring".into()),

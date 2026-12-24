@@ -313,3 +313,167 @@ fn a_word_others_use_is_answered_with_ours() {
     let e = told("f = Figure('SK_W')\nf.beast('wolf')\nf.texture(tex.body(f) | {'Fur': tex.like('fur')})\nf.done()\n");
     assert!(e.contains("tex.body(f)") && e.contains("groom"), "{e}");
 }
+
+// ---- what the second maker met
+
+#[test]
+fn a_name_of_a_kind_or_a_cloth_is_answered_with_what_paints_it() {
+    let birch = told("tex.like('birch')\n");
+    assert!(birch.contains("tex.like(\"bark\", kind=\"birch\")"), "{birch}");
+    let linen = told("tex.like('linen')\n");
+    assert!(linen.contains("tex.like(\"cloth\""), "{linen}");
+    let fill = told("tex.engrave(fill='acanthus')\n");
+    assert!(fill.contains("family=\"acanthus\"") && fill.contains("filigree"), "{fill}");
+    for ok in ["tex.engrave(metal='steel')\n", "world.house(age=.3)\n"] { relay_art::eval("t.star", ok).unwrap_or_else(|e| panic!("{ok}: {e}")); }
+}
+
+/// The very words the spec has for a place, in a recipe's own render().
+#[test]
+fn a_recipe_may_say_a_camera_that_stands_on_the_ground() {
+    let t = |camera: &str| format!("render('x', camera={camera})\n");
+    for ok in ["{'from': (10, -330), 'to': (0, 0), 'up': 1.7}", "[{'from': (10, -330), 'to': (0, 0), 'up': 1.7, 'name': 'a'}, 'front']"] {
+        relay_art::eval("t.star", &t(ok)).unwrap_or_else(|e| panic!("{ok}: {e}"));
+    }
+    // What is wrong beside it is still said, and so is a place without a ground.
+    assert!(told(&t("{'from': (10, -330), 'lens': 'long'}")).contains("lens"));
+    let (s, room) = (Service::new(Default::default()), Room::new("honest-ground"));
+    std::fs::write(room.join("a.star"), "a = Asset('SM_A')\na.box((1, 1, 1), at=(0, 0, .5), mat='Oak')\na.done()\n").unwrap();
+    let e = message(&call(&s, &room, json!({"op": "render", "path": "a.star", "camera": {"from": [3, -3], "to": [0, 0]}, "size": 64})));
+    assert!(e.contains("stands on the ground of a place()"), "{e}");
+}
+
+/// Over an open palm is over it, whichever way the hand is turned.
+#[test]
+fn a_place_off_a_bone_can_be_upright() {
+    use relay_art::rig::{globals, motion::place};
+    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.done()\nc = f.clip('Up', .5)\nc.keys('lowerarm_l', [(0, (0, 0, 80))])\nc.keys('hand_l', [(0, (90, 40, 0))])\n");
+    let (rest, now) = (globals(&f.joints, &f.rest()), globals(&f.joints, &f.clips[0].at(0.)));
+    let at = |s: &str| place(&f, &now, &rest, s).unwrap();
+    let (hand, turned, up) = (at("hand_l"), at("hand_l+0,0,.15"), at("hand_l^0,0,.15"));
+    assert!((up[2] - hand[2] - 0.15).abs() < 1e-5 && (up[0] - hand[0]).abs() < 1e-5, "{hand:?} {up:?}");
+    assert!((turned[2] - hand[2] - 0.15).abs() > 0.02, "{hand:?} {turned:?}");
+    let e = told("f = Figure('SK_A')\nf.human(tris=8000)\nf.add(solid.ball(.02), 'Gold', at='hand_l^0,0,.1')\nf.done()\nf.clip('A', 1).reach('hand_r', 'hand_l^0,.1')\n");
+    assert!(e.contains("after ^ go three numbers"), "{e}");
+}
+
+/// A question that finds nothing says why, and one of a wide land is not stopped at 100 metres.
+#[test]
+fn a_question_with_no_answer_says_why() {
+    let (s, room) = (Service::new(Default::default()), Room::new("honest-ask"));
+    std::fs::write(room.join("a.star"), "a = Asset('SM_Hill')\na.add(solid.box((900, 900, 40), at=(0, 0, 20)), 'Rock')\na.done()\n").unwrap();
+    std::fs::write(room.join("b.star"), "f = Figure('SK_B')\nf.human(tris=8000)\nf.done()\n").unwrap();
+    let ask = |r: &str, q: Value| call(&s, &room, json!({"op": "query", "recipe": r, "q": q}));
+    assert_eq!(ask("a.star", json!({"ray": {"from": [5, 5, 1000], "dir": [0, 0, -1]}}))["ray"]["point"][2], 40.0);
+    assert_eq!(ask("a.star", json!({"height": [100, -300]}))["height"], 40.0);
+    let v = ask("a.star", json!({"height": [1000, 0]}));
+    assert!(v["height"].is_null() && v["why"].as_str().unwrap().contains("450"), "{v}");
+    let v = ask("a.star", json!({"at": [0, 0, 43]}));
+    assert!(v["at"].is_null() && v["why"].as_str().unwrap().contains("3.0 metres off") || v["why"].as_str().unwrap().contains("3 metres off"), "{v}");
+    let v = call(&s, &room, json!({"op": "where", "recipe": "b.star", "point": [0, 0, 1]}));
+    assert!(v["where"].is_null() && v["why"].as_str().unwrap().contains("SK_B is a figure"), "{v}");
+}
+
+/// Jowls on an ogre stopped the whole body with a word about rims, at the line above.
+#[test]
+fn a_heavy_ogre_has_a_neck() {
+    let f = figure("f = Figure('SK_O')\nf.human('ogre', weight=.75, tris=20000)\nf.fat(['belly', 'chins', 'jowls'], much=.8)\nf.done()\n");
+    assert!(f.mesh.faces() > 10_000);
+}
+
+/// What is looked at closely was asked for, and is not "cut"; a tree's roots do not lift the rest off the floor.
+#[test]
+fn a_picture_says_only_what_is_wrong_with_it() {
+    let (s, room) = (Service::new(Default::default()), Room::new("honest-look"));
+    std::fs::write(room.join("a.star"), "a = Asset('SM_Crate')\na.box((1, 1, 1), at=(0, 0, .5), mat='Oak')\na.done()\nb = Asset('SM_Post')\nb.box((.1, .1, 2), at=(0, 0, .6), mat='Oak')\nb.done()\n").unwrap();
+    let draw = |more: Value| { let mut v = json!({"op": "render", "path": "a.star", "of": ["SM_Crate"], "size": 96, "samples": 4}); more.as_object().unwrap().iter().for_each(|(k, x)| v[k] = x.clone()); let v = call(&s, &room, v); assert_eq!(v["ok"], true, "{v}"); v };
+    let cut = |v: &Value| v["findings"].to_string().contains("is cut by");
+    assert!(!cut(&draw(json!({"camera": {"from": [0, -2, 0.5], "to": [0, 0, 0.5], "across": 0.4}}))));
+    assert!(cut(&draw(json!({"camera": {"from": [0, -5, 0.5], "to": [0.9, 0, 0.5], "lens": 60}}))));
+    let v = draw(json!({"of": [{"of": "SM_Crate"}, {"of": "SM_Post", "at": [1.5, 0, 0]}], "floor": "shadow"}));
+    assert!(v["notes"].to_string().contains("SM_Post goes 0.40 m under it"), "{v}");
+}
+
+/// It lay now on one side of the blade and now on the other, and nobody said so.
+#[test]
+fn a_band_that_runs_inside_a_blade_is_told() {
+    let notes = |y: f64| {
+        let t = format!("a = Asset('SM_A')\na.add(forge.sword('arming').solid('Blade'), 'Blade')\na.texture({{'Blade': tex.like('steel').add(tex.engrave(along=[(-.004, {y}, .08), (-.003, {y}, .54)], border=['vine'], wide=.02))}}, size=256)\na.done()\n");
+        let e = Engine::default();
+        let r = e.recipe("t.star", &t).unwrap();
+        serde_json::to_string(&e.make(None, &r, &[]).unwrap()[0].built.finished.maps.as_ref().unwrap().said).unwrap()
+    };
+    assert!(!notes(-0.01).contains("runs through the inside"));
+    let v = notes(0.);
+    assert!(v.contains("runs through the inside"), "{v}");
+}
+
+/// Palm up is up, on either hand and from however the arm brought it.
+#[test]
+fn a_palm_looks_where_it_is_told() {
+    use relay_art::rig::{globals, math::{inv, qmul, turn}, palm::{held, way, Held, FINGERS, PALMS}, parts::palm};
+    use relay_mesh::math::dot;
+    let f = figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.done()\nc = f.clip('Up', .5)\nc.keys('lowerarm_l', [(0, (0, 30, 80))], both=True)\n");
+    let (rest, now) = (globals(&f.joints, &f.rest()), globals(&f.joints, &f.clips[0].at(0.)));
+    for (hand, left) in [("hand_l", true), ("hand_r", false)] {
+        let j = f.joint(hand).unwrap();
+        let tip = f.joint(&hand.replace("hand", "middle_03")).unwrap();
+        let (out, ahead) = (palm(&f, &rest, j).unwrap(), relay_mesh::math::unit(relay_mesh::math::sub(rest[tip].t, rest[j].t)));
+        for p in PALMS {
+            let to = way(p, &PALMS, left).unwrap();
+            let look = |q| turn(qmul(q, inv(rest[j].r)), out);
+            let q = held(&f, &rest, &now[j], j, &Held { palm: Some(to), fingers: None }).unwrap();
+            assert!(dot(look(q), to.map(|x| x as f32)) > 0.999, "{hand} {p}");
+            for w in FINGERS {
+                let at = way(w, &FINGERS, left).unwrap();
+                let q = held(&f, &rest, &now[j], j, &Held { palm: Some(to), fingers: Some(at) });
+                if at.iter().zip(to).map(|(a, b)| a * b).sum::<f64>().abs() > 0.5 { assert!(q.unwrap_err().contains("cannot point"), "{p} {w}"); continue }
+                let q = q.unwrap();
+                assert!(dot(look(q), to.map(|x| x as f32)) > 0.999, "{hand} {p} {w}");
+                assert!(dot(turn(qmul(q, inv(rest[j].r)), ahead), at.map(|x| x as f32)) > 0.8, "{hand} {p} {w}");
+            }
+        }
+    }
+    let foot = f.joint("foot_l").unwrap();
+    assert!(held(&f, &rest, &now[foot], foot, &Held { palm: Some([0., 0., 1.]), fingers: None }).unwrap_err().contains("rot="));
+}
+
+// ---- what a figure is put together from
+
+/// A character's triangles are counted as a prop's are, and one word makes them fewer: painted or not, far versions with it.
+#[test]
+fn a_figure_is_held_to_its_triangles() {
+    let room = Room::new("honest-count");
+    let s = Service::new(Engine::default());
+    std::fs::write(room.join("art.toml"), "[[class]]\nname = \"people\"\nmatch = [\"SK_*\"]\nbudget = 9000\n").unwrap();
+    let recipe = |done: &str| format!("f = Figure('SK_A')\nf.human(tris=8000)\nf.add(solid.ball(.05, seg=48), 'Iron', at=(0, -.15, 1.2), bone='spine_03')\nf.texture({{'Skin': tex.like('skin')}}, size=256)\nf.done({done})\n");
+    let build = |done: &str| {
+        std::fs::write(room.join("a.star"), recipe(done)).unwrap();
+        call(&s, &room, json!({"op": "build", "recipe": "a.star"}))["figures"][0].clone()
+    };
+    let v = build("");
+    let n = v["tris"].as_u64().unwrap_or_else(|| panic!("{v}"));
+    let f = v["findings"].as_array().unwrap().iter().find(|f| f["check"] == "budget").unwrap_or_else(|| panic!("no word on {n} triangles: {v}"));
+    assert!(n > 9000 && f["severity"] == "warning" && f["message"].as_str().unwrap().contains("Iron") && f["fix"].as_str().unwrap().contains("tris=9000"), "{f}");
+    let v = build("tris=6000, lods=[.5]");
+    let n = v["tris"].as_u64().unwrap();
+    assert!((4000..=6000).contains(&n) && v["texture"].is_object(), "{v}");
+    assert!((n / 3..=n / 2 + n / 50).contains(&v["lods"][0].as_u64().unwrap()), "{v}");
+    assert!(!v["findings"].to_string().contains("budget"), "{v}");
+    assert!(told("f = Figure('SK_A')\nf.human()\nf.done(tris=3)\n").contains("such as 60000"));
+}
+
+/// A part beside a body is told as one beside a prop is; what rests on it, runs through it or lies in it is not.
+#[test]
+fn a_part_that_touches_nothing_is_told() {
+    let floats = |parts: &str| {
+        let f = figure(&format!("f = Figure('SK_F')\nf.bone('root')\nf.egg((0, 0, .3), .3, bone='root')\nf.grow(.05)\n{parts}f.done()\n"));
+        relay_art::rig::check::check(&f).into_iter().filter(|f| f.check == "floats").map(|f| f.message).collect::<Vec<_>>()
+    };
+    let far = floats("f.add(solid.box((.2, .2, .2), at=(2, 0, 2)), 'Iron', bone='root')\n");
+    assert!(far.len() == 1 && far[0].starts_with("Iron floats 2"), "{far:?}");
+    // Two that hold each other and nothing else are two that float.
+    assert_eq!(floats("f.add(solid.box((.2, .2, .2), at=(2, 0, 2)), 'Iron', bone='root')\nf.add(solid.box((.2, .2, .2), at=(2, 0, 2.2)), 'Gold', bone='root')\n").len(), 2);
+    let sound = "f.add(solid.box((.2, .2, .2), at=(0, 0, .69)), 'Iron', bone='root')\nf.add(solid.box((.1, .1, 1), at=(0, 0, 1.2)), 'Wood', bone='root')\n\
+        f.add(solid.box((3, .02, .02), at=(0, 0, .3)), 'Steel', bone='root')\nf.add(solid.ball(.02, at=(0, 0, .3)), 'Core', bone='root')\n";
+    assert_eq!(floats(sound), Vec::<String>::new());
+}

@@ -203,6 +203,9 @@ fn mat_methods(builder: &mut MethodsBuilder) {
 
 fn ready(name: &str, l: &mats::Look) -> anyhow::Result<Vec<Layer>> {
     mats::made(name, l).map(|m| m.layers).ok_or_else(|| match nearest(name, &mats::NAMES) {
+        // A kind of one: "oak" is a wood.
+        _ if mats::KINDS.iter().any(|m| m.1.contains(&name)) => { let of = mats::KINDS.iter().find(|m| m.1.contains(&name)).map_or("", |m| m.0); anyhow::anyhow!("{name:?} is a kind of {of}: tex.like({of:?}, kind={name:?})") }
+        _ if ["linen", "wool", "canvas", "cotton", "burlap", "lace", "velvet", "gauze", "veil"].contains(&name) => anyhow::anyhow!("{name:?} is painted as tex.like(\"cloth\", color=.., weave=\"plain\"), its threads; how light lies on it is material(\"<its material>\", like=\"linen\"|\"wool\"|\"velvet\"..) (art_spec materials)"),
         // Not a picture, but how light goes through it or lies on it.
         _ if crate::tex::stuff::KINDS.contains(&name) => anyhow::anyhow!("{name:?} is not painted: material(\"<its material>\", like={name:?}) makes it so (art_spec materials); a pattern on it is tex.like() of another, or none"),
         _ if name == "fur" => anyhow::anyhow!("\"fur\" is hair, not a picture: tex.body(f) paints a beast's Fur with the rest of it, and f.groom(\"fur\", color, on=\"<its material>\") grows it on anything else"),
@@ -341,6 +344,9 @@ pub(crate) fn design<'v>(b: &Bound<'v>, heap: Heap<'v>, usual: Design) -> anyhow
     let ranked = if b.knows("family") { one_of(b, "family", usual.family.as_deref(), &crate::ornament::rank::names())? } else { None };
     if ranked.is_some() && b.get("family").is_some() && b.get("fill").or(b.get("centre")).is_some_and(|v| !v.is_none()) { anyhow::bail!("{} says what each panel gets by its size: leave out fill= and centre=, or family=", b.what("family")) }
     let family = ranked.filter(|_| b.get("fill").is_none() && b.get("centre").is_none());
+    if let Some(n) = b.get("fill").and_then(|v| v.unpack_str()).filter(|n| !motif::FILLS.contains(n) && crate::ornament::rank::names().contains(n)) {
+        anyhow::bail!("{} is one pattern all over, {}; {n:?} is a family, which gives each panel what suits its size: family={n:?} in place of fill=", b.what("fill"), motif::FILLS.join(" "))
+    }
     let d = Design {
         fill: one_of(b, "fill", usual.fill.as_deref().filter(|_| family.is_none()), &motif::FILLS)?.filter(|f| f != "plain"),
         family,
@@ -368,7 +374,9 @@ fn metal<'v>(b: &Bound<'v>, what: &str, usual: Option<&str>, heap: Heap<'v>) -> 
         Some("bronze") => ("#a9743f", 1., 0.34),
         Some("copper") => ("#c9774f", 1., 0.3),
         Some("iron") => ("#6d6a66", 1., 0.45),
-        Some(n) if !n.starts_with('#') => anyhow::bail!("{what}() `metal` is gold, silver, bronze, copper, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
+        Some("steel") => ("#b4b6b8", 1., 0.28),
+        Some("brass") => ("#c9a24e", 1., 0.28),
+        Some(n) if !n.starts_with('#') => anyhow::bail!("{what}() `metal` is gold, silver, bronze, brass, copper, steel, iron, or a colour of paint such as \"#7a1f1f\", not {n:?}"),
         _ => return Ok((Some(color(said.expect("said"), heap, &format!("{what}() `metal`"))?), 0., 0.5)),
     };
     Ok((mats::hex(tone), metal, rough))

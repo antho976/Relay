@@ -52,16 +52,18 @@ pub(super) fn big(f: &Figure) -> f32 {
 }
 
 /// What swung, each clip of each thing, by all it was worked out from: an edit simulates again only
-/// what it touches.
-pub struct Kept(std::sync::Mutex<Lru<Run>>, std::sync::Mutex<Lru<Fit>>);
+/// what it touches. The runs are on disk too, where there is a folder for it: they are what takes long.
+pub struct Kept(std::sync::Mutex<Lru<Run>>, std::sync::Mutex<Lru<Fit>>, Option<std::path::PathBuf>, std::sync::atomic::AtomicU64);
 
 impl Default for Kept {
-    fn default() -> Kept { Kept(std::sync::Mutex::new(Lru::new(384 << 20)), std::sync::Mutex::new(Lru::new(96 << 20))) }
+    fn default() -> Kept { Kept::on(None) }
 }
 
 impl Kept {
+    pub fn on(disk: Option<std::path::PathBuf>) -> Kept { Kept(std::sync::Mutex::new(Lru::new(384 << 20)), std::sync::Mutex::new(Lru::new(96 << 20)), disk, Default::default()) }
+
     /// How many times a clip of something that swings was simulated.
-    pub fn made(&self) -> u64 { self.0.lock().unwrap_or_else(|e| e.into_inner()).misses }
+    pub fn made(&self) -> u64 { self.3.load(std::sync::atomic::Ordering::Relaxed) }
 }
 
 /// The bones fitted to one thing in every clip, and what is said and asked of how it swung.
@@ -733,9 +735,17 @@ fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> 
         let fit = held(&all).unwrap_or_else(|| {
             let runs: Vec<Arc<Run>> = (0..clips.len()).into_par_iter().map(|c| {
                 if let Some(r) = kept.0.lock().unwrap_or_else(|e| e.into_inner()).get(&keys[c]) { return r }
+                if let Some(r) = kept.2.as_deref().and_then(|d| crate::shelf::words(d, "swings", &keys[c])).and_then(|w| Run::again(&w, clips[c].frames.iter().map(|p| f.moves(p)).collect())) {
+                    let r = Arc::new(r);
+                    kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(keys[c], r.clone(), r.bytes());
+                    return r;
+                }
+                let from = std::time::Instant::now();
                 let over: Vec<Over> = done.iter().map(|d| Over { rest: &d.rest, tris: &d.tris, at: &d.fit.at[c], lift: d.lift }).collect();
                 let r = Arc::new(run(f, s, &clips[c], &over, winds[c], k, care));
                 kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(keys[c], r.clone(), r.bytes());
+                kept.3.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if let Some(d) = kept.2.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_words(d, "swings", &keys[c], &r.words()) }
                 r
             }).collect();
             let made = match &s.kind {
@@ -878,6 +888,32 @@ struct Run {
 
 impl Run {
     fn counts(&self, i: usize) -> &[f32] { self.counts.get(i).map_or(&[], |c| c) }
+
+    /// All of it to the last bit, but the body's bones: those its clip has.
+    fn words(&self) -> Vec<Vec<u32>> {
+        let two = |x: f64| { let b = x.to_bits(); [b as u32, (b >> 32) as u32] };
+        let places = |all: &[Vec<V3>]| [all.iter().map(|x| x.len() as u32).collect(), all.iter().flatten().flatten().map(|x| x.to_bits()).collect()];
+        let ([a, b], [c, d]) = (places(&self.at), places(&self.wall));
+        let [lo, hi] = two(self.floor.unwrap_or(0.));
+        vec![a, b, c, d, self.near.iter().flat_map(|x| two(*x)).collect(), self.counts.iter().map(|x| x.len() as u32).collect(), self.counts.iter().flatten().map(|x| x.to_bits()).collect(),
+            vec![self.floor.is_some() as u32, lo, hi, self.looped as u32, self.care as u32, self.gap.to_bits(), self.swings.to_bits()]]
+    }
+
+    fn again(w: &[Vec<u32>], by: Vec<Vec<Xf>>) -> Option<Run> {
+        let [a, b, c, d, near, many, counts, rest] = w else { return None };
+        let f = |x: &u32| f32::from_bits(*x);
+        let two = |lo: u32, hi: u32| f64::from_bits(lo as u64 | (hi as u64) << 32);
+        let places = |many: &[u32], all: &[u32]| -> Option<Vec<Vec<V3>>> {
+            let mut all = all.as_chunks::<3>().0;
+            many.iter().map(|n| { let (x, more) = all.split_at_checked(*n as usize)?; all = more; Some(x.iter().map(|p| [f(&p[0]), f(&p[1]), f(&p[2])]).collect()) }).collect()
+        };
+        let mut left = &counts[..];
+        let counts = many.iter().map(|n| { let (x, more) = left.split_at_checked(*n as usize)?; left = more; Some(x.iter().map(f).collect()) }).collect::<Option<Vec<Vec<f32>>>>()?;
+        let [has, lo, hi, looped, care, gap, swings] = rest[..] else { return None };
+        let at = places(a, b)?;
+        if at.len() != by.len() { return None }
+        Some(Run { at: Arc::new(at), by, wall: places(c, d)?, near: near.as_chunks::<2>().0.iter().map(|x| two(x[0], x[1])).collect(), counts, floor: (has > 0).then(|| two(lo, hi)), looped: looped > 0, care: care > 0, gap: f(&gap), swings: f(&swings) })
+    }
 
     fn bytes(&self) -> usize {
         (self.at.iter().chain(&self.wall).map(Vec::len).sum::<usize>()) * 12 + self.by.iter().map(Vec::len).sum::<usize>() * size_of::<Xf>() + self.counts.iter().map(Vec::len).sum::<usize>() * 4

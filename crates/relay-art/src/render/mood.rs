@@ -222,6 +222,9 @@ pub fn bundle(name: &str) -> Res<Map<String, Value>> {
 
 /// A place in the picture: `[x, y, z]`, or a name as `draw::find` knows them.
 pub fn spot(v: &Value, what: &str) -> Res<Spot> {
+    if let Some((n, off)) = v.as_str().and_then(|s| s.split_once('^')) {
+        return crate::rig::upright(off).map(|off| Spot::Of(n.into(), off)).ok_or_else(|| format!("{what} is {v}: after ^ go three numbers, metres in the world's axes, such as \"hand_r^0,0,.15\""));
+    }
     v.as_str().map(|s| Spot::Of(s.into(), [0.; 3])).or_else(|| nums::<3>(v).filter(|p| p.iter().all(|x| x.is_finite())).map(Spot::At)).ok_or_else(|| format!("{what} is a place [x, y, z], or the name of a thing, a material or a bone in the picture, not {v}"))
 }
 

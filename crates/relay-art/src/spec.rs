@@ -27,7 +27,7 @@ art_build(recipe, assets?)   builds through the cache; one line per asset: ok, t
 art_check(path)              the same checks on a recipe or any .glb
 art_query(recipe, q)         numbers instead of pictures, q one of:
   {"bbox": "SM_X"} {"clearance": ["SM_A", "SM_B"]} {"section": ["SM_X", z]}
-  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"layout": true} {"physics": asset}
+  {"ray": {"from": [x,y,z], "dir": [x,y,z]}} {"at": [x,y,z]} {"height": [x,y]} {"layout": true} {"physics": asset}
 art_where(recipe, point)     which recipe line made the surface nearest a point
 art_view(recipe, asset, overlay="materials"|"wear"|"dirt"|"parts"|"textured", views="sheet"|"front"|"side"|"top"|"solid", size=768)
 art_diff(a, b)               two recipe files: what changed per asset, numbers first; picture=true adds a compare sheet
@@ -140,10 +140,11 @@ f.skeleton("biped"|"giant"|"quadruped", height=1.8, legs=1, arms=1, width=1, hea
   clavicle_l upperarm_l lowerarm_l hand_l thumb|index|middle|ring|pinky_01..03_l thigh_l calf_l foot_l ball_l, and _r.
   Quadruped: root pelvis spine_01..03 neck_01 neck_02 head jaw scapula_l foreleg_upper_l foreleg_lower_l forefoot_l
   foretoe_l thigh_l calf_l foot_l ball_l tail_01... (art_rig with tree=true gives every bone's place)
-f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin
+f.bone(name, parent, at, rot)      any bone: doors, levers, lids, ears; the first is the root, at the origin. at is from the origin too; "arm+0,0,.3" is from a bone
 f.socket("grip_r", "hand_r", at=(x, y, z) from the bone, rot)   where a game hangs things
 f.base("art/in/body.glb", drop=["Hat"], clips=True, turn=0, scale=1)   start from a .glb or .fbx instead of a skeleton
-A place is a point, a bone's name, or a bone and how far from it along the model's axes: "head+0,-0.1,0.05".
+A place is a point, a bone's name, or a bone and how far from it as the body stands: "head+0,-0.1,0.05" goes and turns with the bone.
+  In clips, pictures and effects "middle_01_l^0,0,.15" is that far off in the world's axes however the hand turns: over an open palm.
 
 A person ready made, skeleton and skin; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
@@ -243,7 +244,7 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
-f.done(ao=.1, sharp=60, lods=[.4])
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too
 ```
 f = Figure("SK_Guard")
 f.skeleton("biped", height=1.8, fingers=False)
@@ -326,7 +327,7 @@ tex.suit(f, light="#e4dccb", dark="#232327", light_on="usual", thorns=1, ribs=1,
 Ornament. It finds each panel by itself (a plate, a cloth's piece, a flat face), mirrors it left to right, borders it.
 tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() on any material. In ranks: the greatest panels get a field with a
   medallion and two bands, long ones a band down their ridge, small ones a border, and the metal between stays plain.
-  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze copper iron "#hex"
+  family: acanthus sun lily rose knot star moon cross   metal: gold silver bronze brass copper steel iron "#hex"
   how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves, dark in the bottom)
     inlaid (flush) pierced (through: the material is a mask)
 tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, rise=.0006, rough, shade, glow)

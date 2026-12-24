@@ -986,6 +986,9 @@ pub struct Finish {
     pub ao: f64,
     pub sharp: f64,
     pub lods: Vec<f64>,
+    /// The most triangles it may have, all it wears with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

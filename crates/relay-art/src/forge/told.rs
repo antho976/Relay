@@ -4,7 +4,8 @@ pub const SPEC: &str = r#"Swords, scabbards, hinges, hasps, handles, keyhole pla
 or f.add(kit, at=...) puts in all its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it whole. What you do not
 paint looks like its stuff (steel, iron, brass, leather, linen). Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the
 other side, rot=(-90,0,0) for one lying on top.
-forge.sword(kind)     arming longsword greatsword falchion sabre rapier dagger seax. Origin where the blade leaves the guard, point up +Z.
+forge.sword(kind)     arming longsword greatsword falchion sabre rapier dagger seax. Origin where the blade leaves the guard, point up +Z,
+  edges to +X and -X, its flats to -Y and +Y: a line engraved on one is along=[(0, -.01, .08), (0, -.01, .5)] on "Blade".
   long wide thick m   section= diamond fuller hollow lens single   fuller=.6 how far up it goes   taper=.62 its width at the point   point=.085 m
   ground=.004 the edge's facet   curve=.04 (sabres)   guard= cross flared ring disc none, across= lean=   grip= m   wrap= wire leather cord wood
   pommel= wheel pear ball disc lobed cap, knob= its radius   (Blade Steel Grip Wire Brass)

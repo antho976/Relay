@@ -688,6 +688,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         hits: &baked.hits,
         side: t.size as usize,
         margin: t.margin.max(4) as usize,
+        names: names.iter().map(|n| n.to_string()).collect(),
         layers: names.iter().map(|n| mat_of(n).map(|m| m.layers.iter().collect())).collect(),
         over: t.over.iter().collect(),
         shade: Some(shade),
@@ -767,7 +768,7 @@ pub fn tile(t: &Tile) -> Maps {
     let fine = m / t.size as f32 > 4e-4;
     if !fine { layers.iter_mut().for_each(Layer::whole) }
     let worked = twice(&layers).into_iter().map(|p| (p, Arc::new(field::Worked::new(t.size as usize)))).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, names: vec![t.name.clone()], layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps, done.files.iter().any(|f| f.0 == Kind::Grain)), paint_ms: ms(at), notes: done.notes, ..Default::default() };

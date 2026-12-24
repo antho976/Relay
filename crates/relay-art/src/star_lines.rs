@@ -57,6 +57,7 @@ pub struct Read {
 
 /// `calf_l:.3+0,-.02,0@45`: a bone, how far along it, how far from there, and how far round it from the front to the outside, in degrees.
 pub fn place(r: &[BoneRecipe], s: &str, deep: u32) -> anyhow::Result<Read> {
+    if s.contains('^') { anyhow::bail!("{s:?}: ^ is how far off in the world's axes while a bone moves: in a clip, a picture or an effect. On the body as it stands say +") }
     let (rest, round) = match s.split_once('@') {
         Some((a, b)) => (a, Some(b.trim().parse::<f64>().map_err(|_| anyhow::anyhow!("{s:?}: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind"))?)),
         None => (s, None),
