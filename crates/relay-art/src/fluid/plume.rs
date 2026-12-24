@@ -54,6 +54,8 @@ pub struct Plume {
     /// Steps until it stands as it will.
     pub full: usize,
     pub burns: bool,
+    /// In how many steps what burns has cooled, its rim before its middle; when 0, it is hot as long as it is there.
+    pub cools: f32,
     pub open: bool,
     pub seed: u32,
     /// How many steps a picture of it takes: what moves is drawn out by so much.
@@ -146,18 +148,18 @@ impl Plume {
     pub fn named(kind: &str) -> Option<Plume> {
         let wisp = Plume {
             n: [48, 48, 128], short: 0, fine: 3, from: 0.8, tall: 0.3, rim: 0.85, heat: 1., rise: 0.10, curl: 0.014, cool: 0.006, drag: 0.004, gust: 0.06, gusts: 30., stir: 0.10, stirs: 9., calm: 40.,
-            stray: 0.012, thins: [150., 110.], points: 1_600_000, burst: 0, blast: 0., swells: 0., swirl: 0., arms: 0, tongues: 0., wind: [0.; 3], full: 225, burns: false, open: true, seed: 1, shutter: 0.,
+            stray: 0.012, thins: [150., 110.], points: 1_600_000, burst: 0, blast: 0., swells: 0., swirl: 0., arms: 0, tongues: 0., wind: [0.; 3], full: 225, burns: false, cools: 0., open: true, seed: 1, shutter: 0.,
         };
         Some(match kind {
             // A thread that stands straight, then sways, then folds.
             "incense" => wisp,
-            "smoke" => Plume { n: [64, 64, 128], from: 5., tall: 0.7, rim: 0.1, rise: 0.035, curl: 0.028, stir: 0.30, stirs: 6., calm: -4., gust: 0.06, stray: 0.05, thins: [50., 70.], points: 2_200_000, full: 200, ..wisp },
+            "smoke" => Plume { n: [64, 64, 128], from: 5., tall: 0.7, rim: 0.1, rise: 0.035, curl: 0.034, stir: 0.60, stirs: 7., calm: -4., gust: 0.12, stray: 0.08, thins: [50., 70.], points: 2_200_000, full: 200, ..wisp },
             "steam" => Plume { n: [64, 64, 96], from: 6., tall: 0.5, rim: 0.1, rise: 0.024, curl: 0.030, cool: 0.02, stir: 0.32, stirs: 6., calm: -5., gust: 0.05, stray: 0.09, thins: [45., 40.], points: 1_600_000, full: 160, ..wisp },
             "chimney" => Plume { n: [80, 64, 128], from: 5.5, tall: 0.4, rim: 0.1, rise: 0.055, curl: 0.035, stir: 0.30, stirs: 6., calm: 0., gust: 0.05, stray: 0.05, thins: [200., 200.], points: 2_600_000, full: 190, ..wisp },
             "dust" => Plume { n: [96, 80, 56], from: 7., tall: 0.4, rim: 0.2, heat: 0.7, rise: 0.02, curl: 0.05, cool: 0.03, drag: 0.03, stir: 0.55, stirs: 6., calm: -8., gust: 0.10, gusts: 14., stray: 0.09, thins: [26., 26.], points: 1_800_000, burst: 10, blast: 0.95, full: 90, tongues: 0.9, open: false, ..wisp },
             "fire" => Plume { n: [64, 64, 96], from: 9.5, tall: 0.32, rim: 0.1, heat: 1., rise: 0.13, curl: 0.055, cool: 0.04, drag: 0.02, stir: 0.50, stirs: 6., calm: -2., gust: 0.16, gusts: 14., stray: 0.03, thins: [16., 6.], points: 1_600_000, full: 100, tongues: 1.1, burns: true, open: false, ..wisp },
             "torch" => Plume { n: [48, 48, 96], from: 5., tall: 0.4, rim: 0.1, heat: 1., rise: 0.17, curl: 0.045, cool: 0.045, drag: 0.02, stir: 0.42, stirs: 5., calm: 1., gust: 0.10, gusts: 12., stray: 0.02, thins: [14., 5.], points: 1_200_000, full: 90, tongues: 0.8, burns: true, ..wisp },
-            "explosion" => Plume { n: [96, 96, 96], from: 6., tall: 1., rim: 0.1, heat: 1.6, rise: 0.05, curl: 0.05, cool: 0.03, drag: 0.02, stir: 0.75, stirs: 9., calm: 0., gust: 0.06, gusts: 12., stray: 0.03, thins: [46., 22.], points: 2_400_000, burst: 7, blast: 1.6, swells: 0.8, full: 64, tongues: 0.9, burns: true, open: false, ..wisp },
+            "explosion" => Plume { n: [96, 96, 112], from: 9., tall: 1., rim: 0.1, heat: 1.6, rise: 0.05, curl: 0.05, cool: 0.03, drag: 0.02, stir: 0.75, stirs: 9., calm: 0., gust: 0.06, gusts: 12., stray: 0.03, thins: [62., 30.], points: 2_400_000, burst: 9, blast: 2.6, swells: 2.2, full: 64, tongues: 1.5, burns: true, cools: 36., open: false, ..wisp },
             "magic" => Plume { n: [64, 64, 96], from: 17., tall: 0.05, rim: 1., heat: 0.1, rise: 0.02, curl: 0.01, cool: 0.05, drag: 0.02, stir: 0.75, stirs: 12., calm: -4., gust: 0.1, stray: 0.06, thins: [46., 22.], points: 1_600_000, swirl: 1.3, arms: 3, full: 130, burns: true, ..wisp },
             _ => return None,
         })
@@ -168,7 +170,7 @@ impl Plume {
         let [w, h, d] = self.n.map(|n| n as f32);
         // What is blown aside starts by the side the wind comes from.
         let lean = |k: usize, n: f32| (n / 2. - (self.wind[k] * 8.).clamp(-0.32, 0.32) * n).clamp(self.from + 2., n - self.from - 2.);
-        [lean(0, w), lean(1, h), if self.blast > 1. { (d * 0.24).max(self.from + 1.) } else if self.burns && !self.open {
+        [lean(0, w), lean(1, h), if self.blast > 1. { (d * 0.35).max(self.from + 1.) } else if self.burns && !self.open {
             // Air comes to a fire from under it too, or it spreads along the floor.
             self.from * self.tall + 9.
         } else { self.from * self.tall + 2.5 }]
@@ -367,9 +369,14 @@ impl Plume {
         // Fuel comes in patches that wander: the more there is, the longer it burns.
         let long = if self.tongues > 0. {
             let k = 5.5 / self.from;
-            let g = stir.at([at[0] * k, at[1] * k, at[2] * k + (step as f32 + r(5)) * 0.09]);
+            let mut g = stir.at([at[0] * k, at[1] * k, at[2] * k + (step as f32 + r(5)) * 0.09]);
+            if self.cools > 0. {
+                // Large ones with small ones in them: what bursts is torn finer than what burns.
+                let fine = stir.at([at[0] * k * 2.7 + 9., at[1] * k * 2.7, at[2] * k * 2.7]);
+                g = std::array::from_fn(|i| g[i] * 0.8 + fine[i] * 0.55);
+            }
             // And there is less of it by the rim.
-            (1. + self.tongues * (g[0] * 0.75 + g[1] * 0.3)).clamp(0.18, 2.4) * if self.burst == 0 { 1. - 0.7 * (out / self.from).min(1.).powi(2) } else { 1. }
+            (1. + self.tongues * (g[0] * 0.75 + g[1] * 0.3)).clamp(0.18, 2.4) * if self.burst == 0 { 1. - 0.7 * (out / self.from).min(1.).powi(2) } else if self.cools > 0. { 1.35 - 0.8 * (out * out + up * up).sqrt().min(self.from) / self.from } else { 1. }
         } else { 1. };
         Point { at, born: step as f32 + r(5), went: [0.; 3], off: [bell(6), bell(9), bell(12)], long }
     }
@@ -381,7 +388,7 @@ impl Plume {
         let old = (age - self.thins[0] * (0.7 + 0.15 * (p.off[0] + 2.).clamp(0., 4.))).max(0.) / self.thins[1].max(1.);
         // A flame comes up out of nothing.
         let new = if self.burns && self.burst == 0 { let a = (age / (self.thins[0] * 0.3)).min(1.); 0.1 + 0.9 * a * a } else { 1. };
-        [(-old * 0.7).exp() * new, if self.burns { (1. - age / (self.thins[0] * 1.25 + self.thins[1] * 1.6)).clamp(0., 1.) } else { 0. }]
+        [(-old * 0.7).exp() * new, if self.cools > 0. { (1. - age / self.cools).clamp(0., 1.) } else if self.burns { (1. - age / (self.thins[0] * 1.25 + self.thins[1] * 1.6)).clamp(0., 1.) } else { 0. }]
     }
 
     /// Each point laid between the eight places it is near. The points are first put in heaps by height,
@@ -486,6 +493,13 @@ impl Plume {
             let ez = edge(z, 2) / one;
             for (i, t) in layer.iter_mut().enumerate() {
                 *t *= ex[i % m[0]] * ey[i / m[0]] * ez;
+                // What bursts comes near all of them at once, and shows a box: it is eaten away as a ball, its thin places first.
+                if self.cools > 0. {
+                    let part = |i: usize, k: usize, from: f32, to: f32| ((i + lo[k]) as f32 - from).max(0.) / (to - from).max(1.) + (from - (i + lo[k]) as f32).max(0.) / if k == 2 { f32::MAX } else { from.max(1.) };
+                    let away = [part(i % m[0], 0, src[0] * k, n[0] as f32), part(i / m[0], 1, src[1] * k, n[1] as f32), part(z, 2, src[2] * k, self.tall_in() * k)];
+                    let left = 1. - ((away.iter().map(|a| a * a).sum::<f32>().sqrt() - 0.62) / 0.36).clamp(0., 1.);
+                    *t = (*t - 0.4 * (1. - left)).max(0.) * left;
+                }
             }
         });
         Cloud { n: m, lo: std::array::from_fn(|i| (lo[i] as f32 - src[i] * k) * cell), step: cell, thick, heat, ..Default::default() }.blocked()
@@ -646,5 +660,16 @@ mod tests {
         // From within something that goes up out of the box, it goes as if nothing were there.
         let lost = p.at(&[60], &[there(0, block([-0.2, -0.2, -0.5], [0.2, 0.2, 3.]))]).remove(0);
         assert!(lost.lost && lost.thick == p.at(&[60], &[])[0].thick);
+    }
+
+    #[test]
+    fn what_bursts_shows_no_box() {
+        let p = Plume { n: [48, 48, 56], fine: 1, points: 90_000, from: 4.5, ..Plume::named("explosion").unwrap() };
+        for step in [60, 110] {
+            let c = p.at(&[step], &[]).remove(0);
+            let wide: Vec<usize> = (0..c.n[2]).map(|z| (0..c.n[0]).filter(|x| (0..c.n[1]).any(|y| c.thick[(z * c.n[1] + y) * c.n[0] + x] > 0.02)).count()).collect();
+            let (most, top) = (*wide.iter().max().unwrap(), wide.iter().rposition(|w| *w > 0).unwrap());
+            assert!(most > 8 && wide[top] * 5 < most * 3, "after {step} its top is {} wide, and it {most}", wide[top]);
+        }
     }
 }

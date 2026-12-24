@@ -198,8 +198,9 @@ Once built, a changed colour paints again in under a second at 2048; the sculpte
 Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
-- **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
-  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
+- **People ready made.** `human()` gives skeleton and skin in one call: ten kinds (human, child, elf,
+  dwarf, goblin, giant, orc, ogre, troll, toon; the three brutes have a skull, a stoop, arms and a hide of their own,
+  `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
@@ -257,19 +258,26 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
   bones. A clip that needs what is not there (a hand to wave) says so.
 - **Hair is strands** (below), but where a recipe says `solid=True` or the kind is toon: there each lock is a piece of mesh.
-- **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"dragon"` (`rig/beast/`) is the same for four legs: bones, skin over an
+- **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"lion"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"rat"`, `"dragon"`, and on two legs
+  `"raptor"` and `"wyvern"` (`rig/beast/`), is the same for beasts: bones, skin over an
   anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
   the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
   skull; `build.rs` the sliders over them. The flesh goes through the same field, mesher, evening and mirror as a person's
-  (`human/field.rs`, `human/skin.rs`). What stands clear of the skin is a mesh of its own: claws, horns, a crest, wings (arm, four fingers,
+  (`human/field.rs`, `human/skin.rs`). What stands clear of the skin is a mesh of its own: claws, horns, a crest, whiskers, wings (arm, four fingers,
   membrane held at the flank), and hair long enough to have a shape: locks over a long coat (`Fur`), mane, forelock and tail (`Hair`).
   `coat.rs` says of any place which way hair or scales lie there, how long and how thick; paint, locks and anything that draws strands
-  read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). `f.groom("fur")` grows strands from it in place of the
-  locks (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand of the colour
-  the paint has at its root (`tex/tone.rs`). A game gets strips of it only where the coat is long; short hair is the skin's own picture.
+  read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). Once painted, a beast with hair grows its coat from it
+  as strands, unasked (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand
+  of the colour the paint has at its root (`tex/tone.rs`). `f.groom("fur", ...)` says otherwise how it is to be, and `f.beast(hair="solid")`
+  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.8 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), grown by the
+  same `Hide::hair` as the strands, so that no place is bare. Strands and strips go
+  with the bones and with the shapes of the face (`Groom.stir`). A coat is drawn by the strand while a pixel is under 6 mm, which is a whole
+  animal in a picture; farther off, and in a game, as strips, each a sheet of five small locks with points of their own (`groom/cards.rs`).
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
-  for a roar or a leap; and `fly()` on its own wings. A hoofed animal's back bends less in the gallop than a dog's.
+  for a roar or a leap; and `fly()` on its own wings. `Kind.stands` says whether what is before its hind legs is two more of them, arms
+  with a person's bone names (a raptor) or wings alone (a wyvern): on two legs it strides as a bird does, on its toes, hips over the foot
+  that bears it and the tail against its head, and its arms are the first two of the same four limbs, that never stand. A hoofed animal's back bends less in the gallop than a dog's.
 - **Bone that grows out of skin.** `crust()` strews plates in space and brings them down onto the skin
   (`src/rig/graft/crust.rs`), so a body of few triangles and the fine one its pictures are made of have the
   same. The skin itself is made finer there and moved out; each plate hangs on the bone that has most of it
@@ -1051,6 +1059,8 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
 - **Copies** (`render/crowd.rs`). What is strewn is held once with a tree of boxes over its places (`relay-mesh`'s
   `bvh/boxes.rs`), so 100,000 copies take under 20 MB. A copy is a turn, a size and a tint. `tests/scenery.rs` holds them to the same
   picture as the things put one by one.
+  The greatest of them are put in as their boughs (`apart`, up to 131,072 boxes more): where great trees stand in each other's boxes a ray need not
+  look into each. A wood of 130 oaks with 16,600 small things on its floor, 480 x 270 on four cores: 38 s before, 27 s after, the same bytes.
 - **The place** (`place/mod.rs`, `star_place.rs`) is worked out in `Engine::level`, after its assets are built and before what falls.
   Each strewing draws its places from its own dice, so another line above it moves nothing. `into=` puts a thing in the room
   `world.rock(hollow=)` cut, by the numbers the rock's own shape holds (`massif::Hollow`), a step before its back wall. A picture from
@@ -1091,7 +1101,18 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   run down (`root=`) into the rock it is put `on=`, an aqueduct is piers and rows of arches with one end broken. They take the same `Stone`, `Carved` and `Slate` covers.
 - **What took long is kept on disk** (`shelf.rs`): a part's mesh or a cover's tile that took more than a quarter of a second, by its key
   and the build of the program that made it, under the cache's cap. A large place opens again in seconds after a restart.
-- **Beds** (`world/bed.rs`): flowers and moss that lie, vines and dead roots that come over an edge along x.
+- **Beds** (`world/bed.rs`): flowers, moss, fallen leaves and a fallen trunk that lie, vines and dead roots that come over an edge along x.
+- **Town houses** (`world/house.rs`): walls floor by floor, a roof, doors and shutters are `kit.rs` pieces moved into place; sashes, jetties, lamps and
+  chimney pots are its own. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
+- **By what was strewn.** `on=`, `near=` and `off=` of a strewing may name copies too (`Many`): each is drawn as one and then a place on it, and what is
+  near is found by squares of the map. Things that stand are held by their own triangles and a turn, once for all of one asset.
+- **What the ground hides** (`place::behind`): a thing that was put and that the eye does not see for the land is said, with the `up=` that sees it.
+- **What the eye goes on seeing.** `sight=tower` on a strewing leaves out all that would stand before it (by its angle from the eye and its height), and nothing
+  strewn stands in the eye or round it (`CLEAR`).
+- **Rain** (`Cover::rain`, set for all by `p.rain`): wet by how a surface faces, then water in what lies deep in the stuff, then puddles by a noise. The same lines are
+  in `render/cover.rs`, `gpu/wgsl/cover.wgsl` and `unreal_py/art_grown.py`. What is no cover is only darker and smoother, in renders; in Unreal it stays dry.
+- **Local exposure** (`render/local.rs`): means of light among what is near in the picture and in brightness, brought toward the middle grey. On under a sky, as
+  Unreal has it on.
 - A tile named `T_Bark` lies on the material `Bark` in a render when nothing else is said of it, as it does in a game.
 
 ## Effects
@@ -1105,7 +1126,7 @@ render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "t
 ```
 
 Shapes of light: `orb beam lightning stream ring trail aura shield flame`. In the air: `leaves petals feathers ash snow rain dust`.
-Water: `splash water`. Each stands where it makes sense when it is told nothing, follows the
+Water: `splash water`. And `explosion`. Each stands where it makes sense when it is told nothing, follows the
 bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
 
 - **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
@@ -1137,18 +1158,25 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   it is opened so that those are soft and the subject is not.
 - **Water** (`fx/water.rs`) is glass of 1.33 that is as deep a colour as asked for. A splash is thrown: each height of its crown left
   the water at its own moment and flies as thrown things do, so a wide one takes longer; then fingers, drops, a jet, rings. A still shows its best moment.
+  Its sheet is torn and no two of its fingers are alike; they run out into threads that bead and break, with white spray, mist at its foot and foam on the water: the
+  spray and the mist are lit flecks in the air, so `sparks` says how many there are.
   `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
+- **An explosion** (`fx/blast.rs`) is a cloud by the simulation smoke is made with (`crate::fluid`), let go in nine steps from a ball that is torn by large
+  eddies with small ones in them. It cools at its rim before its middle, so what burns is seen through what smokes. Out of it fly a flash, sparks, pieces that each
+  draw an arm of smoke (`many`), and what it blows off the ground (`dust`, 0 for one in the air). All go by one clock, which is slower the larger it is, by the root of its size,
+  as real ones are. A still shows it at 0.42 of that clock's seconds; `time` goes on from there.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.
 
-Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3.
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3. An explosion works its cloud out first: 20 to 30 s for a picture, and about a minute for its film when it is exported, each once.
 Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
 
 **What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the
 hand that draws the render, four numbers in each (`T_FX_*.png`), for a material to move, bend and colour at any size and from every side; and in
 `manifest.json` under `effects` what each was asked for in metres and seconds, its colours, its way, and `lights_cd`, how much it lights. A flame is
 told by what the air does to it, which no small picture holds, so it has a film of 64 cells: core, main and edge of its colours and how blue it is, one loop.
+The cloud of an explosion has one too: how lit it is, its own light hot and warm, how much of it there is; quick at first and slower later.
 Pictures that are the same for every effect are made once; what was made stays in the disk cache (`fx/`).
 
 **In Unreal 5.9** (`crates/relay-cli/src/unreal_py/art_fx.py`, `art_fx_looks.py`) `ue_model` makes of each a Niagara system `NS_<name>`, emitter by
@@ -1165,6 +1193,8 @@ emitter, with materials that are the render's own formulas (`M_FX_*`, an instanc
   about 4,400 shader instructions, a leaf 2,700, a fleck 830, and 240 to 600 for flame, beam, shield and orb. Few and large, not many.
 - **Snow, rain and dust** are never drawn thinner than 2.4 pixels; what would be thinner is dimmer instead, so that it does not flicker. Dust is seen
   where light falls through the dark, and hardly in the open, as in a render.
+- **An explosion** goes off once and is over. Its cloud is the film on one card: the game lights its smoke, and what burns gives its own light. Sparks, pieces,
+  arms and dust are particles whose places are worked out from their age, so one of any size goes as the render's does. Start it again for another: the pieces fly another way.
 - **A trail** shows only while what it is on moves: `From` and `To` are its two ends, in cm from the socket.
 - **Times** in the editor, PC busy: all 20 kinds at once 100 s, one kind 5 to 12 s, nothing changed 3 s.
 - **What it cannot do**: an aura is flame over the skin, and which mesh wears it is not known at the import: set `MI_FX_<name>` as the mesh's Overlay

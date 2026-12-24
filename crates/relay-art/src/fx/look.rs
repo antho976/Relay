@@ -35,6 +35,8 @@ pub fn cost(a: &FxAsk) -> (f32, f32) {
             (2. + puffs + 56. * a.like.embers * a.sparks / slow, if a.smoke > 0. { if torn { 5.4 } else { 4. } } else { 1. })
         }
         Kind::Splash => (4. + 77. * a.sparks, 1.8),
+        // Its cloud on one card; the arms of its pieces and its dust lie over that.
+        Kind::Explosion => (2. + 190. * a.sparks + 195. * a.many + 90. * a.dust, 1.4 + 1.2 * a.many + 1.5 * a.dust),
         Kind::Water => (66. + 35. * a.sparks / slow, 1.1),
         k if k.flies() => (flying::told(a)["many"].as_f64().unwrap_or(0.) as f32 * 4., 1.),
         _ => (1., 1.),

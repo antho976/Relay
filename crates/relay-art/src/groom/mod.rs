@@ -55,6 +55,9 @@ pub struct GroomRecipe {
     /// Triangles its game version is given, where that was said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tris: Option<u32>,
+    /// A beast's own, that nobody asked for: what is asked for takes its place.
+    #[serde(skip)]
+    pub usual: bool,
     /// Asked for by `hair()`: another call of it takes its place.
     #[serde(skip)]
     pub hair: bool,
@@ -83,7 +86,7 @@ impl GroomRecipe {
     pub fn usual(kind: &str) -> Option<GroomRecipe> {
         Some(GroomRecipe {
             kind: kind.into(), mat: if kind == "fur" { "Fur" } else { "Hair" }.into(), style: style::of(kind)?, metres: [None; 4], look: Look::default(), on: None, places: Vec::new(), lines: Vec::new(), reach: 0.025, way: [0.; 3], wind: [0.; 3],
-            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, span: Default::default(),
+            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, usual: false, span: Default::default(),
         })
     }
 }
@@ -664,4 +667,26 @@ impl Figure {
     pub fn strands(&self, moves: Option<&[relay_mesh::math::Xf]>, of: usize) -> Vec<Strands> {
         self.grooms.iter().map(|g| g.strands(&g.posed(moves, g.points()), of)).collect()
     }
+}
+
+/// How far each shape of a figure's face carries places on its skin or close to it: by its morphs, then by place.
+pub fn shifts(f: &Figure, at: &[V3]) -> Vec<Vec<V3>> {
+    if f.morphs.is_empty() || at.is_empty() { return Vec::new() }
+    let near = relay_mesh::bvh::Bvh::of(&f.mesh);
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let on: Vec<Option<([u32; 3], V3)>> = at.par_iter().map(|p| {
+        let (_, q, t) = near.nearest(*p, f32::MAX)?;
+        let t = tris[t as usize];
+        let [a, b, c] = t.map(|v| f.mesh.positions[v as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        let all = dot(n, n).max(1e-24);
+        let share = |x: V3, y: V3| dot(cross(sub(x, q), sub(y, q)), n) / all;
+        let (u, v) = (share(b, c).clamp(0., 1.), share(c, a).clamp(0., 1.));
+        Some((t, [u, v, (1. - u - v).max(0.)]))
+    }).collect();
+    f.morphs.iter().map(|m| {
+        let mut far = vec![[0f32; 3]; f.mesh.positions.len()];
+        for (v, d) in &m.moves { if let Some(x) = far.get_mut(*v as usize) { *x = *d } }
+        on.iter().map(|o| o.map_or([0.; 3], |(t, w)| (0..3).fold([0.; 3], |a, k| add(a, mul(far[t[k] as usize], w[k]))))).collect()
+    }).collect()
 }

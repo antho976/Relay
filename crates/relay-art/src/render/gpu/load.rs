@@ -409,7 +409,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
             mats.push(Mat {
                 color: o.color, alpha: o.alpha, emit: o.emit, metal: o.metal, absorb: o.absorb, rough: o.rough, sheen: o.sheen, soft: o.soft,
                 wear: o.wear.unwrap_or_default(), coat: o.coat, dirt: o.dirt.unwrap_or_default(), coat_rough: o.coat_rough, glass: o.glass, ior: o.ior, shine: o.shine, over: o.over,
-                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128),
+                flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128) | bit(o.pane(), 256),
                 cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, pad: [0; 3],
             });
         }

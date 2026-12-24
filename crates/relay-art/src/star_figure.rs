@@ -314,7 +314,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual, or a few words ("old, gaunt, broken nose"), and each `seed` is somebody else. What cap() and egg() add melts into it.
+    /// A body made whole, skeleton and skin: "human", "child", "elf", "dwarf", "goblin", "orc", "ogre", "troll", "giant" or "toon". The rest of its build are shares or 0 to 1; `face` has sliders, 0 the usual, or a few words ("old, gaunt, broken nose"), and each `seed` is somebody else. What cap() and egg() add melts into it.
     fn human<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["kind", "height", "masc", "muscle", "weight", "age", "legs", "arms", "shoulders", "hips", "head", "neck", "hands", "feet", "face", "seed", "tris", "brows", "without"];
         let b = bind("human", N, 0, &args.items, &kwargs)?;
@@ -432,12 +432,9 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let heap = eval.heap();
         on(this, eval, |f, span| {
             let g = crate::star_groom::groom(&b, heap, span, None, f.beast.is_some())?;
-            if let Some(b) = f.beast.as_mut().filter(|_| g.on.is_none() && g.lines.is_empty() && matches!(g.kind.as_str(), "fur" | "mane")) {
-                // In place of its locks of solid mesh; and its mane with its coat, unless that is asked for by itself.
-                b.strands = true;
-                if g.kind == "fur" && b.has_mane() && !f.grooms.iter().any(|x| x.kind == "mane") {
-                    f.grooms.push(crate::groom::GroomRecipe { kind: "mane".into(), mat: "Mane".into(), metres: [None; 4], ..g.clone() });
-                } else if g.kind == "mane" { f.grooms.retain(|x| x.kind != "mane") }
+            if f.beast.is_some() && g.on.is_none() && g.lines.is_empty() && matches!(g.kind.as_str(), "fur" | "mane") {
+                crate::star_groom::coat(f, g);
+                return Ok(());
             }
             if f.human.as_ref().is_some_and(|h| h.hair.is_some()) && g.style.is_scalp() && g.on.is_none() { anyhow::bail!("{} has hair(solid=True) already, thick locks as plain mesh: groom() is instead of it", f.name) }
             if let Some(h) = &mut f.human { h.bare_brow |= g.kind == "brows"; h.bare_lid |= g.kind == "lashes"; }
@@ -788,7 +785,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     /// Paints it: what each material looks like, by code (docs/ART.md, "Textures").
     fn texture<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
-        on(this, eval, |f, _| { f.texture = Some(t); Ok(()) })?;
+        on(this, eval, |f, _| { f.texture = Some(t); crate::star_groom::usual(f); Ok(()) })?;
         Ok(this)
     }
 

@@ -12,7 +12,7 @@ use relay_mesh::{Data, Domain, Mesh};
 use serde::Serialize;
 use std::sync::Arc;
 
-pub const KINDS: [&str; 9] = ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"];
+pub const KINDS: [&str; 10] = ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau", "mount"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Massif {
@@ -66,11 +66,11 @@ struct Habit {
 
 /// How large one of a kind is that was not told: across, deep, high.
 pub fn usual(kind: &str) -> [f64; 3] {
-    match kind { "pillar" => [42., 38., 120.], "spire" => [55., 50., 180.], "wall" => [200., 60., 110.], "butte" => [170., 130., 120.], "arch" => [60., 20., 40.], "columns" => [60., 50., 45.], "splinters" => [80., 60., 110.], "plateau" => [120., 90., 26.], _ => [80., 65., 200.] }
+    match kind { "pillar" => [42., 38., 120.], "spire" => [55., 50., 180.], "wall" => [200., 60., 110.], "butte" => [170., 130., 120.], "arch" => [60., 20., 40.], "columns" => [60., 50., 45.], "splinters" => [80., 60., 110.], "plateau" => [120., 90., 26.], "mount" => [200., 170., 170.], _ => [80., 65., 200.] }
 }
 
 pub fn scree(kind: &str) -> f64 {
-    match kind { "butte" => 0.30, "tower" | "wall" => 0.10, "plateau" => 0.18, "columns" | "splinters" => 0.12, "spire" => 0.08, _ => 0.05 }
+    match kind { "butte" => 0.30, "tower" | "wall" => 0.10, "plateau" => 0.18, "mount" => 0.14, "columns" | "splinters" => 0.12, "spire" => 0.08, _ => 0.05 }
 }
 
 fn habit(kind: &str) -> Habit {
@@ -84,9 +84,14 @@ fn habit(kind: &str) -> Habit {
         "columns" => Habit { square: 2.2, wander: 0.04, swell: 0.26, rib: 0.15, out: 0.05, crack: 0.035, broken: 0.30, slant: 0.10, block: 0.12, tall: 7., block_out: 0.012, chip: 0.012, beds: 0.012, many: 24., flutes: 0., dome: 0.35, even: true },
         "splinters" => Habit { square: 2.6, wander: 0.08, swell: 0.40, rib: 0.26, out: 0.26, crack: 0.09, broken: 0.62, slant: 2.4, block: 0.15, tall: 9., block_out: 0.06, chip: 0.03, beds: 0.02, many: 8., flutes: 0., dome: 0.12, even: true },
         "plateau" => Habit { square: 3., wander: 0.02, swell: 0.5, rib: 0.24, out: 0.16, crack: 0.08, broken: 0.05, slant: 0.05, block: 0.10, tall: 2.4, block_out: 0.05, chip: 0.02, beds: 0.07, many: 6., flutes: 0.01, dome: 0.02, ..tower },
+        // What a castle stands on: buttresses with gullies between them, in steps with ledges trees can stand on.
+        "mount" => Habit { square: 2.1, wander: 0.10, swell: 0.34, rib: 0.30, out: 0.17, crack: 0.12, broken: 0.10, slant: 0.5, block: 0.13, tall: 3., block_out: 0.065, chip: 0.032, beds: 0.05, many: 17., flutes: 0.03, dome: 0.05, ..tower },
         _ => tower,
     }
 }
+
+/// How far a mount's steps are deep, as a share of its narrower half width.
+const STEP: f32 = 0.16;
 
 /// How wide it is at a share `t` of its height, 1 being its own width.
 fn waist(kind: &str, t: f32) -> f32 {
@@ -95,6 +100,7 @@ fn waist(kind: &str, t: f32) -> f32 {
         "pillar" => 0.92 + 0.08 * (std::f32::consts::PI * t).sin() + 0.16 * (1. - t).powi(4) - 0.14 * smoothstep(0.06, 0., t),
         "spire" => 0.10 + 0.90 * (1. - t).powf(1.25),
         "wall" => 0.88 + 0.12 * (1. - t),
+        "mount" => 0.36 + 0.64 * (1. - t).powf(1.15),
         "butte" | "plateau" => 0.90 + 0.10 * (1. - t),
         "arch" => 0.90 + 0.10 * (1. - t),
         "columns" => 0.84 + 0.16 * (1. - t),
@@ -164,16 +170,31 @@ impl Body<'_> {
         let far = q[0].hypot(q[1]);
         let wide = 1.6 / (self.h[0] + self.h[1]);
         let swell = k.swell * (0.75 * self.n([q[0] * wide, q[1] * wide, p[2] * wide * 0.45], 1) + 0.35 * self.n([q[0] * wide * 2.3, q[1] * wide * 2.3, p[2] * wide], 2));
-        let to = waist(&self.s.kind, t) * (1. + swell);
+        let to = if self.s.kind == "mount" { self.steps(q, t) } else { waist(&self.s.kind, t) } * (1. + swell);
         // Metres along the way out from its middle.
         let d = if r < 0.05 { -self.w * to } else { (r - to) * (far / r).min(self.h[0].max(self.h[1])) };
         let d = if k.square > 3. { d.min((u[1].abs() - to).max(u[0].abs() - to) * self.w + self.w * 0.2) } else { d };
         (d, q)
     }
 
+    /// How wide a mount is there: it goes up in steps, each buttress with ledges at heights of its own, gullies in between.
+    fn steps(&self, q: [f32; 2], t: f32) -> f32 {
+        let l = q[0].hypot(q[1]).max(1e-3);
+        let (x, y) = (q[0] / l, q[1] / l);
+        let n = 4.6;
+        // One buttress and the next: far apart in height, and each keeps its own.
+        let own = 1.5 * self.n([x * 1.7, y * 1.7, 0.4], 31) + 0.5 * self.n([x * 4.1, y * 4.1, 0.8], 32);
+        let at = t * n + own;
+        let (i, f) = (at.floor(), at - at.floor());
+        let up = (i + 0.30 * f + 0.70 * smoothstep(0.76, 1., f) - own) / n;
+        let gully = (1. - (self.n([x * 2.3, y * 2.3, t * 0.5], 33).abs() * 4.5).min(1.)).powi(2);
+        waist("mount", up) * (1. + 0.16 * self.n([x * 2.3, y * 2.3, t * 0.7], 34) * (1.3 - t)) - 0.13 * gully * (1.15 - t)
+    }
+
     /// The most the rest adds to that, either way.
     fn reach(&self) -> f32 {
-        self.w * (self.k.out + self.k.crack + self.k.block_out * 1.6 + self.k.chip * 2. + self.k.flutes) * self.wild + self.beds * 1.6
+        let steps = if self.s.kind == "mount" { self.w * STEP } else { 0. };
+        steps + self.w * (self.k.out + self.k.crack + self.k.block_out * 1.6 + self.k.chip * 2. + self.k.flutes) * self.wild + self.beds * 1.6
     }
 
     /// As it is: less than 0 in the rock.

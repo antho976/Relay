@@ -42,7 +42,52 @@ struct Put {
 pub struct Crowd {
     kinds: Vec<Kind>,
     put: Vec<Put>,
+    /// What the tree's boxes hold: one of them, and from which node of its own tree on.
+    parts: Vec<[u32; 2]>,
     tree: Boxes,
+}
+
+/// How many more boxes than things the tree may have. Where great trees stand in each other's boxes a ray looks into every one of them: the
+/// greatest are therefore put in as their boughs.
+const MORE: usize = 1 << 17;
+
+/// A box round a box that was put somewhere, a hair wide: numbers are cut off on the way in and out.
+#[inline]
+fn round(out: &[[f32; 4]; 3], (lo, hi): (V3, V3)) -> (V3, V3) {
+    let mid: V3 = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+    let half: V3 = std::array::from_fn(|k| (hi[k] - lo[k]) * 0.5);
+    let c = point(out, mid);
+    let h: V3 = std::array::from_fn(|r| (0..3).map(|k| out[r][k].abs() * half[k]).sum::<f32>() * 1.0001 + c[r].abs() * 1e-6);
+    (std::array::from_fn(|k| c[k] - h[k]), std::array::from_fn(|k| c[k] + h[k]))
+}
+
+/// How much of one a ray may meet.
+fn area((lo, hi): &(V3, V3)) -> f32 {
+    let d: V3 = std::array::from_fn(|k| hi[k] - lo[k]);
+    d[0] * d[1] + d[1] * d[2] + d[2] * d[0]
+}
+
+/// The greatest are taken apart, and of their parts the greatest again.
+fn apart(kinds: &[Kind], put: &[Put], parts: &mut Vec<[u32; 2]>, boxes: &mut Vec<(V3, V3)>, more: usize) {
+    use std::collections::BinaryHeap;
+    if parts.len() < 2 { return }
+    // Bits of a number over 0 are in the order of the numbers.
+    let key = |b: &(V3, V3)| area(b).to_bits();
+    let least = { let mut all: Vec<u32> = boxes.par_iter().map(key).collect(); let k = more.min(all.len() - 1); let n = all.len(); *all.select_nth_unstable(n - 1 - k).1 };
+    let mut greatest: BinaryHeap<(u32, u32)> = boxes.iter().enumerate().map(|(i, b)| (key(b), i as u32)).filter(|e| e.0 >= least).collect();
+    let most = parts.len() + more;
+    while let Some((_, i)) = greatest.pop() {
+        if parts.len() + 3 > most { break }
+        let [p, node] = parts[i as usize];
+        let one = &put[p as usize];
+        let Some(under) = kinds[one.kind as usize].tree.under(node) else { continue };
+        for (k, (node, b)) in under.enumerate() {
+            let b = round(&one.out, b);
+            let at = if k == 0 { i as usize } else { parts.push([p, node]); boxes.push(b); parts.len() - 1 };
+            (parts[at], boxes[at]) = ([p, node], b);
+            greatest.push((key(&b), at as u32));
+        }
+    }
 }
 
 #[inline(always)]
@@ -73,28 +118,35 @@ pub type Many<'a> = (&'a [[V3; 3]], u32, Vec<(Xf, [u8; 4])>);
 
 impl Crowd {
     pub fn new(of: Vec<Many>) -> Crowd {
+        Crowd::with(of, MORE)
+    }
+
+    fn with(of: Vec<Many>, more: usize) -> Crowd {
         let (mut kinds, mut put, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
         for (tris, first, places) in of {
             let tree = Bvh::new(tris.to_vec()).wide();
-            let Some((lo, hi)) = tree.bounds() else { continue };
+            let Some(whole) = tree.bounds() else { continue };
+            let mut parts = vec![(0, whole)];
+            for _ in 0..2 { parts = parts.into_iter().flat_map(|p: (u32, (V3, V3))| tree.under(p.0).map_or_else(|| vec![p], |u| u.collect())).collect() }
+            let parts: Vec<(V3, V3)> = parts.into_iter().map(|p| p.1).collect();
             let kind = kinds.len() as u32;
             kinds.push(Kind { tree, first });
             let made: Vec<(Put, (V3, V3))> = places.into_par_iter().filter_map(|(xf, tint)| {
                 let to = |x: &Xf| std::array::from_fn(|r| std::array::from_fn(|c| x.0[r][c] as f32));
                 let (out, back): ([[f32; 4]; 3], _) = (to(&xf), to(&back(&xf)?));
-                // A box round its box, a hair wide: numbers are cut off on the way in and out.
-                let mid: V3 = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
-                let half: V3 = std::array::from_fn(|k| (hi[k] - lo[k]) * 0.5);
-                let c = point(&out, mid);
-                let h: V3 = std::array::from_fn(|r| (0..3).map(|k| out[r][k].abs() * half[k]).sum::<f32>() * 1.0001 + c[r].abs() * 1e-6);
-                Some((Put { out, back, kind, tint }, (std::array::from_fn(|k| c[k] - h[k]), std::array::from_fn(|k| c[k] + h[k]))))
+                // Round its parts where it is turned, which is closer than round it all.
+                let all = parts.iter().map(|b| round(&out, *b)).reduce(|a, b| (std::array::from_fn(|k| a.0[k].min(b.0[k])), std::array::from_fn(|k| a.1[k].max(b.1[k]))))?;
+                Some((Put { out, back, kind, tint }, all))
             }).collect();
             for (p, b) in made {
                 put.push(p);
                 boxes.push(b);
             }
         }
-        Crowd { kinds, tree: Boxes::new(&boxes), put }
+        let mut parts: Vec<[u32; 2]> = (0..put.len() as u32).map(|i| [i, 0]).collect();
+        apart(&kinds, &put, &mut parts, &mut boxes, more);
+        let tree = Boxes::new(&boxes);
+        Crowd { kinds, tree, put, parts }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -103,19 +155,20 @@ impl Crowd {
 
     /// Asks each thing on a ray's way for what of it the ray meets.
     #[inline(always)]
-    fn walk(&self, o: V3, d: V3, tmax: f32, mut look: impl FnMut(&Wide, V3, V3, f32, &dyn Fn(&relay_mesh::bvh::Met) -> Met) -> f32) {
+    fn walk(&self, o: V3, d: V3, tmax: f32, mut look: impl FnMut((&Wide, u32), V3, V3, f32, &dyn Fn(&relay_mesh::bvh::Met) -> Met) -> f32) {
         self.tree.walk(o, d, tmax, |i, limit| {
+            let [i, node] = self.parts[i as usize];
             let p = &self.put[i as usize];
             let k = &self.kinds[p.kind as usize];
             let on = |m: &relay_mesh::bvh::Met| Met { t: m.t, u: m.u, v: m.v, tri: m.tri + k.first, of: i };
-            look(&k.tree, point(&p.back, o), way(&p.back, d), limit, &on)
+            look((&k.tree, node), point(&p.back, o), way(&p.back, d), limit, &on)
         });
     }
 
     #[inline]
     pub fn first(&self, o: V3, d: V3, tmax: f32, mut sees: impl FnMut(&Met) -> bool) -> Option<Met> {
         let mut best = None;
-        self.walk(o, d, tmax, |tree, o, d, limit, on| match tree.first(o, d, limit, |m| sees(&on(m))) {
+        self.walk(o, d, tmax, |(tree, node), o, d, limit, on| match tree.first_under(node, o, d, limit, |m| sees(&on(m))) {
             Some(m) => {
                 best = Some(on(&m));
                 m.t
@@ -128,8 +181,8 @@ impl Crowd {
     #[inline]
     pub fn passes(&self, o: V3, d: V3, tmax: f32, mut lets: impl FnMut(&Met) -> bool) -> bool {
         let mut free = true;
-        self.walk(o, d, tmax, |tree, o, d, limit, on| {
-            free = tree.passes(o, d, limit, |m| lets(&on(m)));
+        self.walk(o, d, tmax, |(tree, node), o, d, limit, on| {
+            free = tree.passes_under(node, o, d, limit, |m| lets(&on(m)));
             if free { f32::MAX } else { -1. }
         });
         free
@@ -155,13 +208,36 @@ impl Crowd {
     }
 
     pub fn bytes(&self) -> usize {
-        self.kinds.iter().map(|k| k.tree.bytes()).sum::<usize>() + self.put.len() * std::mem::size_of::<Put>() + self.tree.bytes()
+        self.kinds.iter().map(|k| k.tree.bytes()).sum::<usize>() + self.put.len() * std::mem::size_of::<Put>() + self.parts.len() * 8 + self.tree.bytes()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ray_meets_the_same_whether_great_ones_are_taken_apart_or_not() {
+        let mut seed = 5u32;
+        let mut r = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let tris: Vec<[V3; 3]> = (0..900).map(|_| { let p = [r() * 8. - 4., r() * 8. - 4., r() * 9.]; std::array::from_fn(|_| std::array::from_fn(|k| p[k] + r() * 0.6)) }).collect();
+        let places: Vec<(Xf, [u8; 4])> = (0..40).map(|_| (Xf::at_rot([(r() * 30.) as f64, (r() * 30.) as f64, 0.], [0., 0., (r() * 360.) as f64]).then_after(&Xf::scale([0.5 + r() as f64; 3])), [255; 4])).collect();
+        let (whole, apart) = (Crowd::with(vec![(&tris, 7, places.clone())], 0), Crowd::with(vec![(&tris, 7, places)], 500));
+        assert!(whole.parts.len() == 40 && (300..=540).contains(&apart.parts.len()), "{} {}", whole.parts.len(), apart.parts.len());
+        let mut met = 0;
+        for _ in 0..600 {
+            let (o, d) = ([r() * 30., r() * 30., r() * 9.], unit([r() - 0.5, r() - 0.5, r() - 0.5]));
+            let (a, b) = (whole.first(o, d, 40., |_| true), apart.first(o, d, 40., |_| true));
+            assert_eq!(a.map(|m| (m.t, m.tri, m.of)), b.map(|m| (m.t, m.tri, m.of)));
+            let count = |c: &Crowd| { let mut n = 0; assert!(c.passes(o, d, 40., |_| { n += 1; true })); n };
+            assert_eq!(count(&whole), count(&apart), "none is met twice");
+            met += a.is_some() as u32;
+        }
+        assert!(met > 200, "{met}");
+    }
 
     #[test]
     fn a_place_and_its_way_back_undo_each_other() {

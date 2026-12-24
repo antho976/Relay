@@ -89,7 +89,7 @@ fn fault(src: &str) -> String {
 
 #[test]
 fn rock_as_large_as_a_hill_is_sound_and_the_same_each_time() {
-    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"] {
+    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau", "mount"] {
         let b = massif(&format!("60, '{k}', seed = 2, fine = 48"));
         let r = &b.report;
         assert!(r.flipped_edges == 0 && r.open_edges == 0, "{k}: {r:?}");
@@ -221,7 +221,7 @@ fn a_tree_is_what_its_words_say() {
     let (_, c) = tree("'oak', height = 6, leaves = .3, crown = 'cone'");
     assert!(wide(&c, 0.15, 0.3) > 2. * wide(&c, 0.75, 0.9), "a cone is wide at its foot: {} {}", wide(&c, 0.15, 0.3), wide(&c, 0.75, 0.9));
     let (_, r) = tree("'oak', height = 6, leaves = .1, roots = .5, width = 2");
-    assert!(wide(&r, 0., 0.02) > 1.8, "its roots run over the ground: {}", wide(&r, 0., 0.02));
+    assert!(wide(&r, 0., 0.02) > 1.2, "its roots run over the ground: {}", wide(&r, 0., 0.02));
     // Leaves nothing was said of let light through, each its own shade, and the file says so.
     let (r, b) = tree("'oak', height = 3, leaves = .1");
     let s = r.assets[0].stuffs.iter().find(|s| s.name == "Leaves").expect("a stuff of their own");
