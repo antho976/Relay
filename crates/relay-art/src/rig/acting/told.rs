@@ -26,7 +26,7 @@ ACTS   all take seconds= hold= power= stance= style= seed= start="Idle" (how tha
     stretch taunt shoot reload. at=, hand=, count=, hold=
   Stances: relaxed attention sword two_handed shield fists aim hips crossed carry crouch.  Styles: sneak limp tired heavy proud scared
   c.walk(1.4, way="left", style="tired", stance="sword")     way: front_left left back_left back .. or degrees: feet that way, face ahead
-  On four legs: idle look hurt fall, strike("bite" | "pounce" | "claw"), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff");
+  On four legs: idle look hurt fall, strike("bite" | "claw"), strike("pounce", far=, high=), gesture("howl" | "roar" | "sit" | "lie" | "shake_off" | "sniff");
     walk() trots, and gallops above about 1.6 * sqrt(9.81 * leg) m/s
 FACE   f.eyes()  before done(): eye bones, and all face shapes on a human(). Then acts blink, wince and look by themselves
   c.express("anger", start, end, much=1)     joy smile smirk sad anger fear surprise disgust pain effort doubt tired

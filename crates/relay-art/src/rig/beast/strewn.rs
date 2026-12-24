@@ -124,8 +124,9 @@ pub fn scale(s: &Strewn, p: V3, n: V3) -> [f32; 4] {
         let far = (along / 1.22).hypot(across) / o.size;
         if far < a { (b, a, own, back) = (a, far, o.own, along / o.size) } else if far < b { b = far }
     });
-    let e = ((b - a) / 0.42).clamp(0., 1.);
-    [e * (2. - e) * (0.72 + 0.28 * (back + 0.5).clamp(0., 1.)), own, back.clamp(-1., 1.), b - a]
+    // Each lies over the next behind it: low where it comes out from under one, high at its free edge, a ridge along it.
+    let e = ((b - a) / 0.26).clamp(0., 1.);
+    [e * (2. - e) * (0.42 + 0.58 * (0.5 + 0.55 * back).clamp(0., 1.)), own, back.clamp(-1., 1.), b - a]
 }
 
 #[cfg(test)]

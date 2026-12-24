@@ -77,6 +77,8 @@ pub struct Body {
     /// A point, a held one, and how far apart they may be: what hangs does not stretch, however
     /// long it is, without the many steps it takes a pull to get from one end to the other.
     pub tethers: Vec<(u32, u32, f64)>,
+    /// Which way each point falls, of length 1; all of them down when empty.
+    pub pull: Vec<V>,
     /// The length between points, about.
     pub step: f64,
 }
@@ -417,7 +419,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             if w[i] == 0. {
                 continue;
             }
-            v[i][2] -= r.gravity * dt;
+            match b.pull.get(i) { Some(way) => v[i] = add(v[i], mul(*way, r.gravity * dt)), None => v[i][2] -= r.gravity * dt }
             let mut m = mul(v[i], slow);
             let l = len(m);
             if l > fastest {
@@ -638,7 +640,8 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             if speeds.iter().any(|s| !s.is_finite()) {
                 return Err(format!("the cloth came apart after {t:.2} s: {ROOM}"));
             }
-            let torn = b.ties.iter().map(|t| (len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest, t.v[0])).max_by(|a, b| a.0.total_cmp(&b.0));
+            // A side much shorter than the rest may be pulled to nearly their length for a moment: that is no tear.
+            let torn = b.ties.iter().map(|t| (len(sub(x[t.v[0] as usize], x[t.v[1] as usize])) / t.rest.max(b.step * 0.4), t.v[0])).max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((by, v)) = torn.filter(|t| t.0 > 4. && b.seams.is_empty()) {
                 let p = x[v as usize];
                 return Err(format!("the cloth came apart after {t:.2} s: stretched {by:.1} times its length at ({:.3}, {:.3}, {:.3}). {ROOM}", p[0], p[1], p[2]));

@@ -15,7 +15,7 @@ use super::shoot::{develop, Film, Print, Shot};
 use super::trace::Rules;
 use super::shaped::{self, Round};
 use super::volume::Air;
-use crate::fx::FxAsk;
+use crate::fx::{FxAsk, Kind};
 use crate::fluid::plume::{Stand, WIDTHS};
 use crate::fluid::Cloud;
 use crate::rig::{math::Trs, Figure};
@@ -116,7 +116,7 @@ impl Given {
             return self.figure.mesh.clone();
         }
         let (pose, amounts) = self.pose(clip, cell);
-        self.figure.posed_mesh(&pose, &amounts)
+        crate::rig::lining::posed(&self.figure, &pose, &amounts)
     }
 
     /// The guides of its hair in the world, in a pose; for each of its grooms.
@@ -134,7 +134,7 @@ impl Given {
         let xf = self.place(cell);
         let size = xf.determinant().abs().cbrt() as f32;
         let own = Given { figure: f.clone(), combed: None, ..self.clone() };
-        own.guides(clip, cell).iter().any(|(g, posed)| posed.points().iter().step_by(23).any(|p| eye.pixel(xf.point(*p), across) < HAIR_SHOWS * size * g.cm / 0.01))
+        own.guides(clip, cell).iter().any(|(g, posed)| { let shows = if g.varied { COAT_SHOWS } else { HAIR_SHOWS }; posed.points().iter().step_by(23).any(|p| eye.pixel(xf.point(*p), across) < shows * size * g.cm / 0.01) })
     }
 
     /// Whether it goes about by itself, as a whole.
@@ -177,12 +177,17 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: 1. - crate::groom::ease((g.style.long - 2.) / 18.) }).collect();
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: if g.varied && g.kind == "fur" { SKIN_DEEP } else { 1. - crate::groom::ease((g.style.long - 2.) / 18.) } }).collect();
     Comb::new(&tresses)
 }
 
 /// Metres of a pixel from which on the strips of a game show all there is to see of hair.
 const HAIR_SHOWS: f32 = 0.0012;
+/// The same for a coat all over a body, which is nearly all there is to see of a beast.
+const COAT_SHOWS: f32 = 0.006;
+/// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a
+/// head's, so each has to be darker than even a brow's for the whole to be seen in the colour it was painted.
+const SKIN_DEEP: f32 = 2.4;
 
 /// How much of a pixel a strand is to be half as thick as, at least.
 const FINEST: f32 = 0.2;
@@ -387,10 +392,10 @@ fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::
     // A film is one smoke from its first picture to its last; of a sheet each way round is one of its own.
     let mut left: Vec<usize> = (0..cells.len()).collect();
     while let Some(&first) = left.first() {
-        let (some, rest) = left.iter().partition::<Vec<usize>, _>(|c| ask.video.is_some() || cells[**c].turn == cells[first].turn);
+        let (some, rest) = left.iter().partition::<Vec<usize>, _>(|c| (ask.video.is_some() || cells[**c].turn == cells[first].turn) && s.lap(cells[**c].time) == s.lap(cells[first].time));
         left = rest;
         let mut plume = s.plume(if ask.draft { 0.5 } else { 1. });
-        plume.shutter = open * (s.step(10.) - s.step(0.)) as f32 / 10.;
+        plume.shutter = open * if s.round.is_some() { 30. * crate::effect::usual(&s.kind).pace * s.pace } else { (s.step(10.) - s.step(0.)) as f32 / 10. };
         // The moments it is told where all is: each picture's, and where anything goes about, moments between them that
         // are farther apart, and those of nearly a second before: what went through it then is seen in it now.
         // As often as the smoke itself is worked out: a hand that skips a place leaves smoke standing there.
@@ -701,8 +706,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     // A quick look has its air found coarsely.
     let fine = if ask.draft { 0.45 } else { 1. };
     let (mut notes, mut blur): (Vec<String>, f32) = (jumps, 0.);
-    // Of each smoke, what it is like in each picture.
-    let clouds = ask.mood.smoke.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask.shutter * frame, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
+    // Of each smoke, what it is like in each picture; and of what blows up, whose cloud is one.
+    let under = if around.things { [(around.lo[0] + around.hi[0]) / 2., (around.lo[1] + around.hi[1]) / 2., around.lo[2]] } else { [0.; 3] };
+    let smokes: Vec<mood::SmokeAsk> = ask.mood.smoke.iter().cloned().chain(fx.iter().filter(|a| a.kind == Kind::Explosion && a.smoke > 0.).map(|a| crate::fx::blast::cloud(a, under))).collect();
+    let clouds = smokes.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask.shutter * frame, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
 
     let weather = ask.sky.as_ref().map(super::sky::Weather::new);
     let (mut lights, set) = match &weather {
@@ -766,11 +773,14 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 things
             }).collect();
             let mut lights = lights.clone();
-            let puffs = ask.mood.smoke.iter().enumerate().map(|(k, s)| {
+            let puffs = smokes.iter().enumerate().map(|(k, s)| {
                 let (at, own) = placed(&s.from, given, &clips, c)?;
-                Ok(s.puff(clouds[k][i * once + ci].clone(), at, own.map_or(r, |o| o.min(r))))
+                let mut p = s.puff(clouds[k][i * once + ci].clone(), at, own.map_or(r, |o| o.min(r)));
+                // An effect is as bright in any light.
+                if k >= ask.mood.smoke.len() { (p.glow, p.color) = (p.glow / exposure, crate::fx::blast::smoke(s.step(c.time))) }
+                Ok(p)
             }).collect::<Result<Vec<_>, String>>()?;
-            let unseen: Vec<String> = puffs.iter().enumerate().filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
+            let unseen: Vec<String> = puffs.iter().enumerate().take(ask.mood.smoke.len()).filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
             let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
             air.lamps(&mut lights, 26);
             let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), exposure, &mut lights)?;
@@ -819,7 +829,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             if open > 0. && moves && strands > 0 {
                 told.push("shutter: hair as strands is not blurred, it is drawn as it is half way through".into());
             }
-            if open > 0. && !moves && eye.goes.is_none() && ask.mood.smoke.is_empty() && ask.mood.motes.is_empty() {
+            if open > 0. && !moves && eye.goes.is_none() && smokes.is_empty() && ask.mood.motes.is_empty() {
                 told.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
             }
             told.extend(unseen);
@@ -836,11 +846,15 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             if ask.bloom > 0. {
                 film.bloom(ask.bloom, exposure, ask.whole[0].max(ask.whole[1]));
             }
+            if let Some(g) = ask.mood.grade.as_ref().filter(|g| g.local > 0.) {
+                super::local::even(&mut film, g.local, exposure, ask.whole[0].max(ask.whole[1]));
+            }
             let mut print = film.print(ask.tone, exposure, if let Back::Color(c) = ask.back { Some(c) } else { None }, shadow);
             if ask.mood.grade.is_some() || ask.mood.vignette > 0. {
                 mood::finish(&mut print, ask.mood.grade.as_ref(), ask.mood.vignette, ask.whole, ask.part);
             }
-            let said = Said::of(&film, &print, exposure, bytes, given.is_empty());
+            let mut said = Said::of(&film, &print, exposure, bytes, given.is_empty());
+            said.effect = !given.is_empty() && !fx.is_empty() && shaped::here(fx, given, &clips, c, &around, 0.)?.iter().zip(fx).any(|(h, a)| shaped::in_view(a, &h[0], eye));
             Ok((print, ask.glow.then(|| film.glow()), relief, said, told, there.blur, by))
         }).collect::<Result<_, String>>()?;
         for (p, g, r, s, n, b, by) in made {
@@ -1010,6 +1024,8 @@ struct Said {
     bytes: usize,
     /// It is an effect, or several, and nothing else.
     alone: bool,
+    /// There is one in it besides the subject: that may be what it is of.
+    effect: bool,
 }
 
 /// Sets that are dark because they are to be.
@@ -1071,6 +1087,7 @@ impl Said {
             (0..4).for_each(|k| (s.cut[k], s.shade[k]) = (s.cut[k] || x.cut[k], s.shade[k] || x.shade[k]));
             s.bytes = s.bytes.max(x.bytes);
             s.alone |= x.alone;
+            s.effect |= x.effect;
         }
         s.noise = s.noise.sqrt();
         s
@@ -1083,13 +1100,15 @@ impl Said {
         let mut find: Vec<String> = Vec::new();
         let cut = sides(&self.cut);
         if self.seen <= 0. {
-            find.push("the subject is not in the picture: leave out camera from and to, and it is fitted".into());
+            if !self.effect {
+                find.push("the subject is not in the picture: leave out camera from and to, and it is fitted".into());
+            }
         } else {
             // Under a sky the ground goes on past the picture on every side: that is a view, not a thing cut off.
             let view = ask.sky.is_some() && cut.len() > 2;
             if !cut.is_empty() && !view && !(self.alone && part(self.blown) > 25.) {
                 find.push(format!("the subject is cut by the {} of the picture: a smaller camera fill, or leave out from, to and across", cut.join(" and ")));
-            } else if coverage < 4. {
+            } else if coverage < 4. && !self.effect {
                 find.push(format!("the subject is {coverage:.1}% of the picture: a longer lens, a larger fill, or a size nearer its shape"));
             }
             if self.alone {

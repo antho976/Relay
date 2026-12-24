@@ -583,8 +583,11 @@ impl Engine {
             figure.bald = Some(Arc::new(crate::groom::cards::Bald::new(bald, &figure.mesh)));
         }
         if !names.fit(&figure) { return Ok(None) }
-        let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), stuffs);
-        std::iter::once(&mut figure).chain(&mut lods).for_each(|f| { names.onto(f); looked(f, &worn) });
+        std::iter::once(&mut figure).chain(&mut lods).for_each(|f| names.onto(f));
+        let mut worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), stuffs);
+        // Cloth with a lining shows that from inside, and its one side from outside.
+        worn.iter_mut().filter(|s| s.two_sided == Some(true) && crate::rig::lining::lined(&figure, &s.name)).for_each(|s| s.two_sided = Some(false));
+        std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         let key = hash(&serde_json::json!([stuffs, unmade]), &[], &[&[body_key, names.key()], &painted_key[..], &keys[..]].concat());
         Ok(Some(Made { key, figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, unmade, cached, ms: 0. }))
     }
@@ -595,7 +598,7 @@ impl Engine {
         let hash = |what: &serde_json::Value, more: &Key| -> Key { *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes()).update(more).finalize().as_bytes() };
         // On a beast it is of the colour its paint has where it grows, unless the call says another.
         let paint = r.beast.as_deref().filter(|_| !g.look.said && g.on.is_none()).and_then(|b| {
-            let name = if g.kind == "mane" { "Hair" } else { "Skin" };
+            let name = if g.kind == "mane" { "Hair" } else { "Head" };
             let own = r.texture.as_ref().and_then(|t| t.mats.iter().find(|m| m.0 == name).map(|m| m.1.clone()));
             own.or_else(|| crate::tex::hide::body(b, &Default::default()).ok()?.into_iter().find(|m| m.0 == name).map(|m| m.1))
         });

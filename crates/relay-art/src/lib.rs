@@ -120,6 +120,8 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     let mut recipe = store.recipe.into_inner();
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    // Rain on a place is on all that is laid there.
+    if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {
         if stuffs.iter().any(|s| s.name == c.name) { continue }
         let (color, rough) = c.plain();
@@ -139,6 +141,16 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             if stuffs.iter().any(|s| s.name == p.mat) || recipe.tiles.iter().any(|t| t.name.ends_with(&p.mat)) { continue }
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
         }
+    }
+    // The rooms behind a house's lit windows: a lamp as bright as one is, which lights the room, the
+    // curtains light comes through and the street before it; where a dim one was asked for, the walls glow a little themselves.
+    if let Some(at) = recipe.assets.iter().find(|a| a.parts.iter().any(|p| p.mat == "Room") && a.parts.iter().any(|p| p.mat == "Curtain")).map(|a| a.span.clone()) {
+        let plain = |name: &str| tex::stuff::Stuff { name: name.into(), span: at.clone(), ..Default::default() };
+        if !stuffs.iter().any(|s| s.name == "Glass") { stuffs.push(tex::stuff::Stuff { color: Some([0.90, 0.96, 0.93]), rough: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..plain("Glass") }) }
+        if !stuffs.iter().any(|s| s.name == "Light") { stuffs.push(tex::stuff::Stuff { glow: Some([1., 0.50, 0.17]), power: Some(260.), ..plain("Light") }) }
+        let (glow, power) = stuffs.iter().find(|s| s.name == "Light").map(|s| (s.glow.or(s.color).unwrap_or([1.; 3]), s.power.unwrap_or(1.))).expect("said above");
+        if !stuffs.iter().any(|s| s.name == "Room") { stuffs.push(tex::stuff::Stuff { color: Some([0.15, 0.10, 0.065]), rough: Some(0.9), metal: Some(0.), glow: Some([glow[0], glow[1] * 0.80, glow[2] * 0.62]), power: Some(if power < 30. { power * 0.10 } else { 0.06 }), ..plain("Room") }) }
+        if !stuffs.iter().any(|s| s.name == "Curtain") { stuffs.push(tex::stuff::Stuff { color: Some([0.44, 0.27, 0.14]), rough: Some(0.9), metal: Some(0.), through: 0.55, ..plain("Curtain") }) }
     }
     // So is what a scabbard or the straps of armour are of.
     for f in &recipe.figures {

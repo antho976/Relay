@@ -16,6 +16,7 @@ pub mod make;
 pub mod sheet;
 pub mod style;
 pub mod sway;
+pub mod words;
 
 use crate::rig::{Figure, Hang};
 use rayon::prelude::*;
@@ -55,6 +56,9 @@ pub struct GroomRecipe {
     /// Triangles its game version is given, where that was said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tris: Option<u32>,
+    /// A beast's own, that nobody asked for: what is asked for takes its place.
+    #[serde(skip)]
+    pub usual: bool,
     /// Asked for by `hair()`: another call of it takes its place.
     #[serde(skip)]
     pub hair: bool,
@@ -83,7 +87,7 @@ impl GroomRecipe {
     pub fn usual(kind: &str) -> Option<GroomRecipe> {
         Some(GroomRecipe {
             kind: kind.into(), mat: if kind == "fur" { "Fur" } else { "Hair" }.into(), style: style::of(kind)?, metres: [None; 4], look: Look::default(), on: None, places: Vec::new(), lines: Vec::new(), reach: 0.025, way: [0.; 3], wind: [0.; 3],
-            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, span: Default::default(),
+            float: false, swing: Some(crate::recipe::Swing { amount: 1., bones: 0 }), seed: 1, tris: None, hair: false, usual: false, span: Default::default(),
         })
     }
 }
@@ -264,8 +268,8 @@ pub struct Groom {
     pub side: Vec<u32>,
     /// The skin a head's hair grows from.
     pub cap: Option<std::sync::Arc<cards::Cap>>,
-    /// How far each guide goes with each of the figure's face shapes, by the shape's place among them: lashes with a lid.
-    pub stir: Vec<(u32, Vec<V3>)>,
+    /// How each guide goes with each of the figure's face shapes, by the shape's place among them: lashes with a lid.
+    pub stir: Vec<(u32, Vec<Stir>)>,
     pub tris: Option<u32>,
     /// The share of each guide's length from which on it hangs free of the head, 1 where none does; how it swings then,
     /// and what plays with it.
@@ -342,6 +346,26 @@ pub fn drift(p: V3, seed: u32) -> V3 {
     out
 }
 
+/// What a face shape at its full does to a hair: how far its root goes, and how the hair turns about it (the axis, as
+/// long as the angle).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stir {
+    pub go: V3,
+    pub turn: V3,
+}
+
+impl Stir {
+    /// How far a point of a hair goes: in a straight line, as a game's shapes do.
+    pub fn by(&self, root: V3, p: V3) -> V3 {
+        let much = len(self.turn);
+        if much < 1e-6 { return self.go }
+        let out = sub(p, root);
+        let (on, (s, c)) = (mul(self.turn, 1. / much), much.sin_cos());
+        let turned = add(add(mul(out, c), mul(cross(on, out), s)), mul(on, dot(on, out) * (1. - c)));
+        add(self.go, sub(turned, out))
+    }
+}
+
 impl Groom {
     /// The guides at rest, or as the bones' moves carry them, with as many points as a strand is to have.
     pub fn posed(&self, moves: Option<&[relay_mesh::math::Xf]>, points: usize) -> Posed { self.posed_with(moves, &[], points) }
@@ -353,8 +377,11 @@ impl Groom {
             let own = g * n..(g + 1) * n;
             let (mut at, mut ground) = (self.guides[own.clone()].to_vec(), self.ground[own.clone()].to_vec());
             let mut turn = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
-            let by = self.stir.iter().filter_map(|(m, d)| amounts.get(*m as usize).filter(|a| **a != 0.).map(|a| mul(d[g], *a))).fold([0.; 3], add);
-            if by != [0.; 3] { at.iter_mut().for_each(|p| *p = add(*p, by)) }
+            let root = at[0];
+            for (m, d) in &self.stir {
+                let much = amounts.get(*m as usize).copied().unwrap_or(0.);
+                if much != 0. { at.iter_mut().zip(&self.guides[own.clone()]).for_each(|(p, was)| *p = add(*p, mul(d[g].by(root, *was), much))) }
+            }
             if let Some(by) = moves {
                 for (k, h) in self.hang[own.clone()].iter().enumerate() {
                     let m = crate::rig::blend(by, h);
@@ -643,4 +670,26 @@ impl Figure {
     pub fn strands(&self, moves: Option<&[relay_mesh::math::Xf]>, of: usize) -> Vec<Strands> {
         self.grooms.iter().map(|g| g.strands(&g.posed(moves, g.points()), of)).collect()
     }
+}
+
+/// How far each shape of a figure's face carries places on its skin or close to it: by its morphs, then by place.
+pub fn shifts(f: &Figure, at: &[V3]) -> Vec<Vec<V3>> {
+    if f.morphs.is_empty() || at.is_empty() { return Vec::new() }
+    let near = relay_mesh::bvh::Bvh::of(&f.mesh);
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let on: Vec<Option<([u32; 3], V3)>> = at.par_iter().map(|p| {
+        let (_, q, t) = near.nearest(*p, f32::MAX)?;
+        let t = tris[t as usize];
+        let [a, b, c] = t.map(|v| f.mesh.positions[v as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        let all = dot(n, n).max(1e-24);
+        let share = |x: V3, y: V3| dot(cross(sub(x, q), sub(y, q)), n) / all;
+        let (u, v) = (share(b, c).clamp(0., 1.), share(c, a).clamp(0., 1.));
+        Some((t, [u, v, (1. - u - v).max(0.)]))
+    }).collect();
+    f.morphs.iter().map(|m| {
+        let mut far = vec![[0f32; 3]; f.mesh.positions.len()];
+        for (v, d) in &m.moves { if let Some(x) = far.get_mut(*v as usize) { *x = *d } }
+        on.iter().map(|o| o.map_or([0.; 3], |(t, w)| (0..3).fold([0.; 3], |a, k| add(a, mul(far[t[k] as usize], w[k]))))).collect()
+    }).collect()
 }

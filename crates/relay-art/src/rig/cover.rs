@@ -32,9 +32,9 @@ impl<'a> Faced<'a> {
 }
 
 /// The faces a garment covers for good: straight out from each of their points, and from those
-/// round them, there is cloth near, well in from its edges. `both` gives none for faces that
-/// are not under it, and whether it may be on either side of them, as it is of another garment's.
-pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], both: &(dyn Fn(usize) -> Option<bool> + Sync)) -> Vec<usize> {
+/// round them, there is cloth near, well in from its edges. `side` gives none for faces that
+/// are not under it, and which way out is from them: 1 the way they face, -1 behind the inner side of another garment.
+pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], side: &(dyn Fn(usize) -> Option<f32> + Sync)) -> Vec<usize> {
     let m = on.m;
     let rim = Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
     // From farther off than a tenth more than its own half width no cloth is all round a point: of the ways `closed` looks,
@@ -43,10 +43,10 @@ pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], both: &(dyn Fn(usize) -> Opt
     let (middle, wide) = (mul(relay_mesh::math::add(lo, hi), 0.5), len(sub(hi, lo)) * 0.55 + 0.002);
     let near = |p: V3| (0..3).all(|k| p[k] > lo[k] - DEEP - 0.002 && p[k] < hi[k] + DEEP + 0.002) || len(sub(p, middle)) < wide;
     let hits: Vec<u32> = m.positions.par_iter().enumerate().with_min_len(2048).filter(|(_, p)| near(**p)).filter_map(|(v, p)| {
-        let both = both(*on.round(v).last()? as usize)?;
+        let s = on.round(v).iter().filter_map(|t| side(*t as usize)).reduce(f32::max)?;
         let n = on.normal[v];
         let straight = |s: f32| cloth.ray(sub(*p, mul(n, s * 0.001)), mul(n, s), DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
-        (rim.nearest(*p, RIM).is_none() && [1f32, -1.].iter().take(1 + usize::from(both)).any(|s| straight(*s) || closed(cloth, *p, mul(n, *s), 1.))).then_some(v as u32)
+        (rim.nearest(*p, RIM).is_none() && (straight(s) || closed(cloth, *p, mul(n, s), 1.))).then_some(v as u32)
     }).collect();
     if hits.is_empty() { return Vec::new() }
     let mut hit = vec![false; m.vertices()];

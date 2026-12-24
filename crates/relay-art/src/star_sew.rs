@@ -125,7 +125,7 @@ pub fn sewn<'v>(b: &Bound<'v>, along: Vec<String>, edge: Option<Shape>, to: Opti
     let floor = Some(within(b, "floor", 0., -1e3, 1e3)?);
     let tris = within(b, "tris", 0., 0., 2e6)? as u32;
     let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: shapes, floor, pin: Vec::new(), slack: 0., rumple: 0., seed: b.uint("seed", 1, 0)? as u64, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0012, least: t / 2., layers: true };
-    let c = Cloth { fall, t, hem: within(b, "hem", 0., 0., 0.1)?, tris, cord: None, extra: None, trim: None, fine: None };
+    let c = Cloth { fall, t, hem: within(b, "hem", 0., 0., 0.1)?, tris, cord: None, extra: None, trim: None, fine: None, under: None };
     Ok(SolidValue { shape: Shape::Solid(Box::new(Solid::Cloth(Box::new(c)))) })
 }
 

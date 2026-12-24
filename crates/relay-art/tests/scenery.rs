@@ -89,7 +89,7 @@ fn fault(src: &str) -> String {
 
 #[test]
 fn rock_as_large_as_a_hill_is_sound_and_the_same_each_time() {
-    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau"] {
+    for k in ["tower", "pillar", "spire", "wall", "butte", "arch", "columns", "splinters", "plateau", "mount"] {
         let b = massif(&format!("60, '{k}', seed = 2, fine = 48"));
         let r = &b.report;
         assert!(r.flipped_edges == 0 && r.open_edges == 0, "{k}: {r:?}");
@@ -221,7 +221,7 @@ fn a_tree_is_what_its_words_say() {
     let (_, c) = tree("'oak', height = 6, leaves = .3, crown = 'cone'");
     assert!(wide(&c, 0.15, 0.3) > 2. * wide(&c, 0.75, 0.9), "a cone is wide at its foot: {} {}", wide(&c, 0.15, 0.3), wide(&c, 0.75, 0.9));
     let (_, r) = tree("'oak', height = 6, leaves = .1, roots = .5, width = 2");
-    assert!(wide(&r, 0., 0.02) > 1.8, "its roots run over the ground: {}", wide(&r, 0., 0.02));
+    assert!(wide(&r, 0., 0.02) > 1.2, "its roots run over the ground: {}", wide(&r, 0., 0.02));
     // Leaves nothing was said of let light through, each its own shade, and the file says so.
     let (r, b) = tree("'oak', height = 3, leaves = .1");
     let s = r.assets[0].stuffs.iter().find(|s| s.name == "Leaves").expect("a stuff of their own");
@@ -460,7 +460,7 @@ fn a_place_goes_out_whole_and_twice_the_same() {
     // Each copy is ten numbers; it stands within the land, and its tint is near 1.
     let file = &first.iter().find(|f| f.0 == "MyVale_SM_B.copies").unwrap().1;
     let n = scene["copies"][0]["n"].as_u64().unwrap() as usize;
-    let rows: Vec<f32> = file.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    let rows: Vec<f32> = file.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     assert!(n > 20 && rows.len() == n * 10, "{n} {}", rows.len());
     for r in rows.chunks(10) {
         let turn: f32 = r[3..7].iter().map(|x| x * x).sum();

@@ -117,7 +117,9 @@ colour or place, and for all that is no head of hair. Tens of thousands of stran
 near enough draws the strands; one from afar, a .glb and Unreal have strips cut from them, with a baked picture, a cap under them and lods.
 Cuts: buzz crop short tousled swept slick curly afro bob shoulder ringlets long wavy wet bun ponytail pigtails braid braids
   dreads cornrows mohawk (bald). Others, by groom(): brows lashes beard moustache goatee stubble fur (fur wants on="Collar").
-Colour: color, tip, root "#hex"; streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
+Colour: color, tip, root: "#hex", or a word, truer than a colour picked from a photo, which has the lamp's in it: black, dark brown,
+  brown, chestnut, light brown, dark blonde, blonde, light blonde, platinum, strawberry, ginger, red, auburn, dark grey, grey, silver,
+  white, salt and pepper (tex.body(hair=, brows=) too). streaks=("#hex", .2) that share of locks; gray 0 to 1; glow=("#hex", 1); vary=.25; wet, shine.
   With no color it has that of tex.body(f, hair=...); brows and beard follow. tex.body(f, stubble=.5) grows stubble too.
 Shape, over what the cut has: length metres, thick times; part -1 right to 1 left; back, wave, curl, clump, frizz, layers, wisps
   (locks in the face), stand (the front up), fringe, under (ends turned in) 0 to 1; cut="ear|jaw|chin|neck|shoulder|chest" or
@@ -130,7 +132,7 @@ swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and w
 In a game: tris=N for its strips (long 24000, short 16000, beard 5000, brows 600), done(lods=[.4, .15]) thins them. render of
   {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
-f.hair("ringlets", "#a5743c", root="#6e4722")
+f.hair("ringlets", "dark blonde", root="brown")
 f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
 f.groom("cornrows", "#2c1a10", where="left"); f.groom("wavy", "#8a5a34", where=["right", "top"], tip="#d8b98a")
 f.groom("fur", "#6b5a48", on="Collar", length=.03)"##;
@@ -150,7 +152,7 @@ A place is a point, a bone's name, or a bone and how far from it along the model
 
 A person ready made, skeleton and skin, in place of skeleton() and muscles; then dress, paint and move it:
 f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms, shoulders, hips, head, neck, hands, feet,
-  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin giant toon, each with its own usual
+  face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin orc ogre troll giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
   tris is all of it with eyes, teeth, brows and lashes, 4000 at least; the hair of its head has its own.
   face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt rugged delicate stern tired,
@@ -159,7 +161,7 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   seed=1, 2, 3 ...: somebody else each time, words and sliders on top.
   Or sliders -1 to 1, {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
-  eye_fold (no crease in the lid) nose_bend uneven (0 as people are, -1 both sides alike)
+  eye_fold (no crease in the lid) nose_bend face_wide profile (1 comes forward in the middle, -1 at brow and chin) uneven (0 as people are, -1 both sides alike)
   Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
   cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
   weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with
@@ -190,13 +192,13 @@ Bodies that are no men: f.human(without=["head", "arms"]), or without="trunk": l
     (the longest spike), color. From size=2048 on it is seen as it should
 f.hair("short", "#4a3020", beard=.6)     thousands of strands, and light strips of them for a game: art_spec("hair") has 22 cuts,
   curls, wind, brows, lashes, beards, stubble, fur. Every person has brows and lashes.
-f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, tris=36000, seed=1)
-  an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) horse deer boar bear dragon. height: at the withers, in metres.
+f.beast(kind, height, bulk=.5, muscle=.5, age=.4, legs, neck, head, muzzle, ears, tail, claws, fur, horns, wings, hair="strands", tris=36000, seed=1)
+  an animal or a monster ready made, in place of skeleton() and muscles: wolf dog cat (a great one) lion horse deer boar bear rat dragon; on two legs raptor wyvern. height: at the withers, in metres.
   bulk muscle age 0 to 1 (age 0 a young one); the rest shares of the kind's usual, 0 leaves out claws, fur, horns, wings.
-  Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait and act for four legs
-  works on it; wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Fur (long coat) Hair
-  (mane, tail); tex.body(f) paints them all. f.groom("fur") after it grows the whole coat as strands in place of those locks, mane and tail with it,
-  coloured as its paint (length=, thick=, tris= of its strips in a game); f.groom("mane") a horse's mane and tail alone. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
+  Bones as the quadruped's, with ear_l; a dragon's wing_01_l wing_02_l and fingers wing_a1_l .. wing_d2_l. Every gait of walk() works
+  on it, and idle look strike("bite", "pounce", "claw") hurt fall gesture("roar", "howl", "sit", "lie", "sniff", "shake_off"); wings lie folded in them. Materials Skin Head Mouth Eye Teeth, and what it has of Claw Hoof Horn Membrane Whisker Fur (long coat) Hair
+  (mane, tail); tex.body(f) paints them all, and once painted its coat grows as strands coloured
+  as the paint, strips of them in a game where it is long, in the skin's own picture where it is short: f.groom("fur", length=, thick=, tris=) says how; f.groom("mane") the mane and tail alone. hair="solid" keeps locks of mesh. f.face("snarl"): blink jaw_open snarl ears_back sniff, blink_l. cap() and egg() melt more into it.
 f.face("smile")     ready on it, no pulls: blink smile frown jaw_open pucker brow_up brow_down squint sneer; blink_l smile_r ...
 f.twist(count=1, bend=True)     on any body with arms or legs: bones that keep them in shape, moved by the others in each clip.
   count in every forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l); bend adds one at each elbow, knee,
@@ -475,8 +477,8 @@ A human() body: f.texture(tex.body(f, skin="#c68a6b", eyes="#5d6b3f", hair="#3a2
   a grown one's shorts alone. Any "#hex" skin does; 2048 for a face seen close.
 A beast(): f.texture(tex.body(f, coat="bay", pattern, eyes, nose, mane, horn, marks=["blaze", "socks"], rough, seed=1), size=2048).
   coat: wolf grey black white tan; horse bay chestnut black grey palomino dun white; bear brown black grizzled white; dog fawn black brindle brown
-  white; cat lion tiger leopard panther snow; boar brown black red; deer red grey spotted white; dragon red green black
-  blue gold white; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks
+  white; cat tawny tiger leopard panther snow; lion tawny white; boar brown black red; deer red grey spotted white; dragon wyvern red green black
+  blue gold white; rat brown black grey white; raptor green sand grey red; or a "#hex" the rest is made from. pattern: plain stripes spots rosettes dapples patches brindle. marks: star blaze socks
   mask ridge. Hair lies the way it grows, scales are small round the joints; light shows through a wing (material("Membrane", ..) says otherwise).
 Close up: each ready material lays a fine tile of its own over its pictures (scratches, pores, threads in true size, along the
   grain, each coat its own), here and in Unreal, gone from some 5 m off. So a thing seen at arm's length needs no more than some
@@ -598,12 +600,16 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1   skirt: one tube round both legs, wider by this a metre down   open: gap of an open front, m
-  ease: room round the body, m   wide long: slack round and along (1.1 = 10%)   hold: edges that stay ("neck", "waist")
+  fit="regular"|tight slim loose baggy   how it is cut; ease (room round the body, m), wide, long (slack, 1.1 = 10%) come with it
+  folds=1   cloth to spare where arms and legs bend, for folds at elbow, armpit, knee, hem; 0 new and pressed, 2 rumpled
+  hold: edges that stay ("neck", "waist")
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
   a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
+  sewn on by itself: shirt collar cuffs placket; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
+    band, front and back pockets, fly, yoke, belt loops. One of them =False leaves it out, plain=True all but what is said
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
-  hood="up"|"down"   pockets="chest" or [chest hip back cargo]   flaps=True on them   lapels=True on an open front
+  hood="up"|"down"   pockets="chest" or [chest hip front back cargo]   flaps=True on them   lapels=True on an open front   fly yoke loops=True
   pieces={"front": [(x, y), ..], "back", "sleeve", "hood"}   a piece's shape drawn, m, as it lies flat: up the body, down the arm
 c.buttons(n=6, r=.0075)  c.belt(w=.036, t=.0035)  c.buckle(w=.036)  c.zip(w=.006)   of a garment c, added beside it; they move and swing with it
 All take: fabric=cotton linen wool silk satin (smooth, heavy folds) denim canvas leather, stiff=1 heavy=1 (times that), t (thickness),
@@ -617,9 +623,9 @@ Lines of a rect: bottom right top left. UVs are the flat cloth in metres. sharp=
   bed = solid.box((1.2, 2, .42), at=(0, 0, .25), bev=.05, seg=4)
   a.add(cloth.rect(1.7, 1.5, fabric="wool", rumple=1.2, at=(0, -.25, .47), on=[bed], floor=0), "Wool")
   a.add(cloth.rect(1.6, 1.2, fabric="canvas", pin="corners", slack=.08, at=(0, 0, 2)), "Tarp")
-  f.add(cloth.wear("trousers", on=f), "Denim"); f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")
-  s = cloth.wear("shirt", on=f, collar=True, placket=True, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
-Clothes go on inside out: a later one lies on those before it. They get the body's weights; skin under them is left out
+  s = cloth.wear("shirt", on=f, pockets="chest"); f.add(s, "Linen"); f.add(s.buttons(), "Horn")
+  t = cloth.wear("trousers", on=f); f.add(t, "Denim"); f.add(t.belt(), "Leather"); f.add(t.buckle(), "Brass")   # shirt in the trousers, belt in its loops
+Clothes go on inside out, shoes first: a later one lies on those before it and presses them flat; what comes out from under it falls loose. They get the body's weights; skin under them is left out
 (hide=False keeps it). Bevel what cloth lies on (2 cm for a blanket): it cannot fold round a sharp edge finer than step.
 f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every clip, on bones put in for it, and plays in any engine:
   skirt dress coat and long hems from the hips down; cape tabard veil hang from their top; a solid from its bone out.
@@ -628,6 +634,9 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones, on_limbs_mm:
   how near where a limb would show), and clothes that a deep pose still comes through get shapes of their own, fold_01 ..,
   morph targets that the clip plays by itself: leave them to it.
+  With clips, what never shows under clothes is cut away: add them all before judging a build; hide=False on a garment keeps what is under it.
+The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;
+"torn", cloth drawn out to three times its length, mostly under an arm or at the fork: looser fit=, more tris=.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
 
 /// Cloth sewn in folds, and what is sewn on.

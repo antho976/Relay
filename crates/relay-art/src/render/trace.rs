@@ -42,6 +42,8 @@ pub struct Seen {
     pub normal: V3,
     /// And how dull it is: its roughness.
     pub dull: f32,
+    /// Of a hair the way it goes, as long as it shows there.
+    pub hair: V3,
     /// Light the surface itself gives, no brighter than white.
     pub glow: V3,
     /// Light the air sends the eye itself, and how much of what is clear gets through it.
@@ -267,7 +269,7 @@ impl Scene {
         self.hair.as_ref().and_then(|h| h.first(o, d, 0., far.unwrap_or(f32::MAX))).map(|m| m.t).or(far)
     }
 
-    /// What of a light gets from `o` along `d`, and whether glass was on the way.
+    /// What of a light gets from `o` along `d`, and whether glass was on the way that a path would not go straight through.
     pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool, when: f32) -> (V3, bool) {
         let (mut left, glass) = self.unblocked(o, d, far, caustics, when);
         if let Some(h) = self.hair.as_ref().filter(|_| most(left) > 0.) {
@@ -294,7 +296,7 @@ impl Scene {
             let mat = &self.mats[f.mat as usize];
             let mut lets = [0.; 3];
             if mat.glass > 0. && !caustics {
-                glass = true;
+                glass |= !mat.pane();
                 let [a, b, c] = self.corners_of(m, when);
                 let c = dot(unit(cross(sub(b, a), sub(c, a))), d);
                 let once = fresnel(c, mat.ior);
@@ -447,7 +449,7 @@ impl Scene {
             }
             let first = !t.told;
             if first {
-                (t.told, out.color, out.normal) = (true, by(t.keep, s.color), s.facing());
+                (t.told, out.color, out.normal, out.hair) = (true, by(t.keep, s.color), s.facing(), m.way);
             }
             let far_on = t.bounced > 0;
             let put = |out: &mut Seen, l: V3| out.light = add(out.light, if far_on { dimmed(l, rules.clamp) } else { l });
@@ -618,6 +620,7 @@ impl Scene {
             (out.light, out.air, out.color, out.glow) = (add(out.light, s.light), add(out.air, s.air), add(out.color, s.color), add(out.glow, s.glow));
             out.normal = add(mul(out.normal, a), mul(s.normal, 1. - a));
             out.dull = out.dull * a + s.dull * (1. - a);
+            out.hair = if len(s.hair) > 0. { mul(s.hair, 1. - a) } else { mul(out.hair, a) };
             (out.clear, out.veil, out.shade) = (out.clear + s.clear, out.veil + s.veil, [out.shade[0] + s.shade[0], out.shade[1] + s.shade[1]]);
         }
     }
@@ -947,8 +950,8 @@ impl Scene {
             if p.front { t.inside.put(p.mat) } else { t.inside.take(p.mat) }
         }
         if b.glass && clear {
-            // Still the same look, or the same aim, gone on through it.
-            t.through = t.last.is_some();
+            // Still the same look, or the same aim, gone on through it. Past a flat pane that finds what aiming does, and they share it.
+            if on || !self.mats[p.mat as usize].pane() { t.through = t.last.is_some() }
             t.eye &= !on;
         } else {
             (t.eye, t.through) = (false, false);

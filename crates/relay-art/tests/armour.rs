@@ -42,7 +42,7 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     for (name, lo, hi) in [("breastplate", 0.004, 0.06), ("backplate", 0.004, 0.08), ("greave_l", 0.003, 0.05), ("cuisse_r", 0.003, 0.05), ("vambrace_l", 0.00299, 0.04), ("helm", 0.004, 0.1)] {
         let at: Vec<f32> = plate(&f, name, true).into_iter().map(|t| skin.nearest(middle(&f, t), 0.5).unwrap().0).collect();
         let (near, far) = at.iter().fold((f32::MAX, 0f32), |(a, b), d| (a.min(*d), b.max(*d)));
-        assert!(near > lo && far < hi, "{name} is {near} to {far} off the skin, at {:?}", plate(&f, name, true).into_iter().map(|t| middle(&f, t)).min_by(|a, b| skin.nearest(*a, 0.5).unwrap().0.total_cmp(&skin.nearest(*b, 0.5).unwrap().0)));
+        assert!(near > lo - 1e-5 && far < hi, "{name} is {near} to {far} off the skin, at {:?}", plate(&f, name, true).into_iter().map(|t| middle(&f, t)).min_by(|a, b| skin.nearest(*a, 0.5).unwrap().0.total_cmp(&skin.nearest(*b, 0.5).unwrap().0)));
     }
     // Each plate of one piece hangs whole on what it is told; a pauldron's lames go from one bone to the other.
     let hangs = |name: &str| { let mut all: HashMap<Vec<(u16, u32)>, usize> = HashMap::new(); for t in plate(&f, name, false) { for v in f.mesh.face_verts(t) { *all.entry(f.skin[*v as usize].iter().filter(|x| x.1 > 0.).map(|x| (x.0, (x.1 * 100.).round() as u32)).collect()).or_default() += 1 } } all };

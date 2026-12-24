@@ -18,6 +18,7 @@ pub mod gpu;
 pub mod hair;
 mod keep;
 pub mod light;
+mod local;
 pub mod material;
 pub mod pool;
 pub mod relief;

@@ -9,8 +9,8 @@ use relay_mesh::math::{dot, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
-/// What a file has of a mesh's faces.
-const KEPT: [&str; 4] = ["mat", "uv", "normal", "color"];
+/// What a file has of a mesh's faces, and what they were made of before they were painted, to be found by.
+const KEPT: [&str; 5] = ["mat", "uv", "normal", "color", "named"];
 
 /// `f` painted with `maps`, as it is once it was written and read.
 pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> {
@@ -31,7 +31,7 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
     // What lies under its strands by itself, with the arrays it has.
     let bald = f.bald.as_ref().and_then(|b| b.of(&f.mesh)).map(|m| Arc::new(Bald::new(drawn(m, &keeps), &mesh)));
     Ok(Figure {
-        name: name.into(), joints: f.joints.clone(), skin: f.skin.clone(), mesh, morphs: f.morphs.clone(), mats: read.mats, look: read.look,
+        name: name.into(), named: f.named.clone(), joints: f.joints.clone(), skin: f.skin.clone(), mesh, morphs: f.morphs.clone(), mats: read.mats, look: read.look,
         // A file does not say which of its clips go round, nor what is round the body in them.
         clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), ..Default::default() }).collect(),
         hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, ..Default::default()
@@ -107,6 +107,12 @@ mod tests {
             let far = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
             assert!((0..3).all(|k| far(&a.2[k], &b.2[k]) < 1e-5 && far(&a.3[k], &b.3[k]) < 1e-6), "{a:?}\n{b:?}");
         }
+        // What a painted face was made of before is still told.
+        let mut told = (**f).clone();
+        told.named = vec!["Wick".into(), "Wax".into()];
+        told.mesh.set_layer("named", Domain::Face, Data::U32(Arc::new((0..told.mesh.faces() as u32).map(|t| t % 2).collect())));
+        let was = filed(&told, super::super::calls::within(f.maps.as_ref().unwrap()), "A").unwrap();
+        assert!(was.named == told.named && was.mesh.u32s("named") == told.mesh.u32s("named"));
         // Under its strands it is what is left without the strips, where it lay before they were put on it.
         let (kept, cut) = (short.in_strands(), Figure { bald: None, ..short.clone() }.in_strands());
         assert!(Arc::ptr_eq(&kept.mesh.positions, &e.figures(None, &r, &[]).unwrap()[0].figure.in_strands().mesh.positions));

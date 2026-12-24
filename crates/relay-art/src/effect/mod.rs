@@ -2,7 +2,7 @@
 //! frames, lit by itself or by the game, with how it moves between frames and what an engine needs to
 //! know of it beside it.
 
-mod sheet;
+pub(crate) mod sheet;
 
 use crate::fluid::plume::{Plume, KINDS};
 use crate::render::ask::Opts;
@@ -62,7 +62,7 @@ pub(crate) fn usual(kind: &str) -> Usual {
         "dust" => Usual { fills: [0.54, 0.46, 0.1], ..u([0.62, 0.52, 0.4], 1.2, false, 0.8, 0.) },
         "fire" => Usual { fills: [0.22, 1.0, 0.09], ..u([0.09, 0.08, 0.08], 1.6, true, 0.7, 7.) },
         "torch" => Usual { fills: [0.16, 0.92, 0.04], ..u([0.09, 0.08, 0.08], 1.6, true, 0.6, 6.) },
-        "explosion" => Usual { fills: [0.42, 0.8, 0.18], ..u([0.17, 0.15, 0.14], 1.5, false, 1.6, 9.) },
+        "explosion" => Usual { fills: [0.72, 0.96, 0.44], fire: [[1., 0.55, 0.2], [0.95, 0.2, 0.025]], ..u([0.17, 0.15, 0.14], 1.5, false, 1.6, 2.) },
         "magic" => Usual { fire: [[0.35, 0.75, 1.], [0.12, 0.1, 1.]], ..u([0.1, 0.1, 0.16], 2., true, 0.4, 4.) },
         _ => u([0.62, 0.62, 0.64], 2., true, 1.2, 0.),
     }

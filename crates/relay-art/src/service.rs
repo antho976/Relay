@@ -431,7 +431,7 @@ impl Service {
             v["effects"] = json!(effects);
         }
         if (!recipe.falls.is_empty() || recipe.place.is_some()) && only.is_empty() {
-            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some());
+            let (place, physics): (Vec<Value>, Vec<Value>) = self.level(root, &recipe)?.said.iter().cloned().partition(|s| s.get("strew").is_some() || s.get("put").is_some());
             if !recipe.falls.is_empty() { v["physics"] = json!(physics) }
             if !place.is_empty() { v["place"] = json!(place) }
         }
@@ -876,9 +876,10 @@ impl Service {
         if !bodies.is_empty() {
             manifest["figures"] = json!(bodies.iter().map(|m| {
                 let f = &m.figure;
+                let own = f.unhaired();
                 let mut v = json!({"figure": f.name, "file": format!("{}.glb", f.name), "key": crate::cache::hex(&m.key), "bones": f.joints.len(), "tris": f.mesh.faces(), "clips": f.clips.iter().map(|c| {
                     let mut v = json!({"name": c.name, "seconds": c.length(), "loop": c.looped});
-                    let m = crate::rig::motion::measure(f, c);
+                    let m = crate::rig::motion::measure(&own, c);
                     if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
                     if let Some(g) = m.goes { v["goes"] = json!(g); }
                     if let Some(g) = m.turn_rate { v["turn_rate"] = json!(g); }

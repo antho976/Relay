@@ -60,6 +60,11 @@ pub mod skeleton;
 pub mod turning;
 pub mod swing;
 pub mod watch;
+pub mod tear;
+pub mod hide;
+pub mod lining;
+pub mod look;
+pub mod press;
 pub mod wear;
 pub mod whole;
 
@@ -251,6 +256,8 @@ pub struct Figure {
     pub blend: Vec<(String, Vec<set::Sample>)>,
     /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
     pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
+    /// The garments, by their `worn` layer, that leave what is under them whole (`hide=False`).
+    pub keeps: Vec<u32>,
     /// Its hair, as strands (`groom()`).
     pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
     /// The materials of the strips that stand for them in a game: their faces are left out where strands are drawn.

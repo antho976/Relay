@@ -903,7 +903,7 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
         // One that lies on itself, as a strap does whose thickness few triangles go round, is laid out like anything else.
         let mut names: HashMap<[i64; 2], u32> = HashMap::new();
         let mut pts: Vec<V2> = Vec::new();
-        let own: Vec<[u32; 3]> = at.chunks_exact(3).map(|t| [0, 1, 2].map(|k| *names.entry(t[k].map(|x| (f64::from(x) / 2e-5).round() as i64)).or_insert_with(|| { pts.push(t[k]); pts.len() as u32 - 1 }))).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
+        let own: Vec<[u32; 3]> = at.as_chunks::<3>().0.iter().map(|t| [0, 1, 2].map(|k| *names.entry(t[k].map(|x| (f64::from(x) / 2e-5).round() as i64)).or_insert_with(|| { pts.push(t[k]); pts.len() as u32 - 1 }))).filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).collect();
         if folds(&own, &pts) { not.extend(faces); continue }
         let area = faces.iter().map(|f| m.face_area(*f as usize)).sum();
         out.push(Flat { piece: Piece::new(faces, twin), at, stretch: 1., area });

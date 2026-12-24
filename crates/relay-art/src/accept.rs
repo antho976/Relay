@@ -14,7 +14,7 @@ pub const RECORD: &str = ".relay-art/accepted.json";
 /// How soon somebody who looks at the model sees what a check found, 0 first.
 fn seen(check: &str) -> u8 {
     match check {
-        "poke" | "inside_out" | "flipped" | "clip" | "held" | "hinge" | "facing" | "brief" => 0,
+        "poke" | "torn" | "inside_out" | "flipped" | "clip" | "held" | "hinge" | "facing" | "brief" => 0,
         "cloth" | "jump" | "stretch" | "slide" | "ground" | "balance" | "floats" | "open" | "loop" | "expect" => 1,
         "weights" | "uv_overlap" | "uv_outside" | "uv_stretch" | "black" | "white" | "weight" | "lifeless" | "size" | "bake_miss" | "scale" | "reach" => 2,
         _ => 3,
