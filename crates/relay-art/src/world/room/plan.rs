@@ -123,10 +123,11 @@ impl Plan {
     /// Daylight or moonlight that comes in at a window `k` along a side.
     fn sky(&mut self, s: Side, k: usize, of: &str, power: f64, color: Rgb) {
         let [w, z0, z1] = shell::hole(of);
-        let a = self.by(s, 2. * k as f64 + 1., -0.045);
+        // It leans down into the room, and stays on this side of the glass.
+        let a = self.by(s, 2. * k as f64 + 1., 0.05 + 0.17 * (z1 - z0));
         let b = self.by(s, 2. * k as f64 + 1., 2.);
         let z = (z0 + z1) / 2.;
-        self.lights.push(json!({"area": [a[0], a[1], z], "to": [b[0], b[1], z - 0.7], "size": [w, z1 - z0], "power": power, "color": color}));
+        self.lights.push(json!({"area": [a[0], a[1], z], "to": [b[0], b[1], z - 0.7], "size": [w, z1 - z0], "power": power, "color": color, "seen": false}));
     }
 
     fn done(self, renders: Vec<(&str, Value)>, all: Value) -> Whole {
@@ -195,7 +196,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.lit(1.5, 1., 10);
             p.sky(Side::W, 1, "leaded", 90., [0.42, 0.60, 1.]);
             p.sky(Side::E, 0, "leaded", 60., [0.42, 0.60, 1.]);
-            let all = json!({"env": night, "tone": "agx", "exposure": 0.5, "bloom": 0.35, "size": [1600, 1000], "haze": 0.012});
+            let all = json!({"env": night, "tone": "agx", "exposure": 0.5, "bloom": 0.35, "size": [1600, 1000]});
             p.done(vec![
                 ("Tavern", cam([0.55, 0.45, 1.62], [w * 0.60, d * 0.72, 1.02], 19.)),
                 ("Tavern_Hearth", cam([4.5, d - 3.3, 1.45], [2.2, d - 0.3, 0.95], 27.)),
@@ -294,7 +295,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w / 2. - 0.2, d / 2. - 1.15, 0., 10.], [w / 2. + 1.05, d / 2. + 0.42, 0., 190.]], 1024);
             p.lit(1., 0.50, 14);
-            let all = json!({"env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000], "haze": 0.008});
+            let all = json!({"env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000]});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),

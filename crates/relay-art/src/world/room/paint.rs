@@ -35,14 +35,10 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
         "Bottle" => of(Stuff { color: Some([[0.30, 0.42, 0.18], [0.42, 0.25, 0.10], [0.24, 0.36, 0.30]][l.seed as usize % 3]), rough: Some(0.05), glass: 1., ior: Some(1.5), depth: Some(0.012), ..Default::default() }),
         "Water" => of(Stuff { color: Some([0.30, 0.34, 0.30]), rough: Some(0.03), metal: Some(0.), ..Default::default() }),
         "Wax" => of(Stuff { color: Some([0.72, 0.62, 0.44]), ..Stuff::like("wax")? }),
-        "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(22.), ..Default::default() }),
-        "Fire" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.24, 0.022]), power: Some(1.7), ..Default::default() }),
-        "Heat" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.10]), power: Some(2.6), ..Default::default() }),
-        "Lick" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.10, 0.006]), power: Some(0.8), ..Default::default() }),
-        "Bulb" => of(Stuff { color: Some([1.; 3]), rough: Some(0.4), glow: Some([1., 0.72, 0.42]), power: Some(26.), ..Default::default() }),
-        "Ember" => of(Stuff { color: Some([0.05, 0.02, 0.01]), rough: Some(0.9), glow: Some([1., 0.20, 0.025]), power: Some(2.2), ..Default::default() }),
+        "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(3.5), ..Default::default() }),
+        "Bulb" => of(Stuff { color: Some([1.; 3]), rough: Some(0.4), glow: Some([1., 0.72, 0.42]), power: Some(4.5), ..Default::default() }),
         "Frosted" => of(Stuff { color: Some([0.86, 0.88, 0.82]), rough: Some(0.38), glass: 1., ior: Some(1.45), depth: Some(0.), ..Default::default() }),
-        "Glow" => of(Stuff { color: Some([0.1; 3]), rough: Some(0.4), glow: Some(l.glow.unwrap_or(if sci { [0.30, 0.82, 1.] } else { [1., 0.78, 0.52] })), power: Some(9.), ..Default::default() }),
+        "Glow" => of(Stuff { color: Some([0.1; 3]), rough: Some(0.4), glow: Some(l.glow.unwrap_or(if sci { [0.30, 0.82, 1.] } else { [1., 0.78, 0.52] })), power: Some(4.5), ..Default::default() }),
         _ => None,
     }
 }
@@ -193,6 +189,22 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             m.layers = vec![Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { stretch: [0.25, 1., 1.], warp: 0.5, rough: 0.6, ..pat(Kind::Fbm, 0.05, 3) }), vec![h("#1f3d22"), h("#2f5a30"), h("#6d8a55")])), rough: Some(Field::Num(0.38)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() }, Layer { color: one(h("#b3b56a")), mask: Some(Field::Edge(0.006).step(0.35, 0.75) * 0.8), ..Default::default() }];
             m
         }),
+        // What burns shows its own colour: yellow at its root, red where it goes out, in streaks.
+        "Fire" => {
+            let streak = Field::Noise(Pattern { stretch: [1., 1., 4.], rough: 0.6, warp: 0.4, ..pat(Kind::Fbm, 0.030, 81) });
+            let up = (Field::Axis(2) + Field::Num(-0.60)) * 2.5 + (streak + Field::Num(-0.5)) * 0.95;
+            Some(Mat { layers: vec![
+                Layer { color: one([0.01, 0.004, 0.002]), rough: Some(Field::Num(1.)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp(up.curve(&[[0., 0.], [1., 1.]]), vec![[1., 0.80, 0.36], [1., 0.62, 0.15], [1., 0.40, 0.05], [0.95, 0.22, 0.018], [0.66, 0.09, 0.006], [0.30, 0.03, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
+            ] })
+        }
+        "Ember" => {
+            let hot = cloud(0.020, 0.68, 83);
+            Some(Mat { layers: vec![
+                Layer { color: Some(Paint::Ramp(hot.clone(), vec![h("#4a4440"), h("#15100e"), h("#120a06")])), rough: Some(Field::Num(0.95)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp(hot.curve(&[[0.36, 0.], [0.74, 1.]]), vec![[0., 0., 0.], [0.20, 0.018, 0.002], [0.75, 0.12, 0.008], [1., 0.34, 0.04], [1., 0.62, 0.18]])), mask: Some(Field::Num(1.)), ..Default::default() },
+            ] })
+        }
         "Soil" => made("earth", &Look { color: Some(h("#3a2c20")), ..look(0., 0.3, 0.) }),
         "Brassleaf" => made("gold", &Look { color: Some(h("#a8843f")), rough: Some(0.42), ..look(0.5, 0.6, 0.5) }),
         "Beige" => made("plastic", &Look { color: Some(h("#b3a88c")), rough: Some(0.5), ..look(0.3, 0.4, 0.4) }),
