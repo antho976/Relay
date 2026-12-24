@@ -4,6 +4,7 @@
 use super::ask::{Ask, Back, Floor, ThingAsk};
 use super::crowd::Twin;
 use super::eye::Eye;
+use super::hair::{Hair, Tress};
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
@@ -102,6 +103,15 @@ impl Given {
         self.figure.posed_mesh(&pose, &amounts)
     }
 
+    /// The guides of its hair in the world, in a pose; for each of its grooms.
+    fn guides(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> Vec<(&crate::groom::Groom, crate::groom::Posed)> {
+        if self.figure.grooms.is_empty() {
+            return Vec::new();
+        }
+        let moves = clip.map(|c| self.figure.moves(&self.pose(Some(c), cell).0));
+        self.figure.grooms.iter().map(|g| (&**g, g.posed(moves.as_deref(), g.points()))).collect()
+    }
+
     /// Whether it goes about by itself, as a whole.
     fn goes(&self) -> bool {
         self.ask.speed != [0.; 3] || self.ask.spin != [0.; 3]
@@ -117,6 +127,37 @@ impl Given {
         Xf::rotate(2, cell.turn as f64).then_after(&at).then_after(&Xf::scale([self.ask.scale as f64; 3])).then_after(&self.put)
     }
 }
+
+/// All the hair of a picture, as fine as a pixel shows: where strands are far thinner than that, fewer and thicker ones
+/// that cover as much, so that they do not glitter and cost less.
+fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: &Eye, across: u32, exact: bool) -> Option<Hair> {
+    let mut made: Vec<(crate::groom::Strands, &crate::groom::Groom, Vec<u32>)> = Vec::new();
+    for (g, clip) in given.iter().zip(clips).filter(|(g, _)| g.ask.seen) {
+        let xf = g.place(cell);
+        for (groom, posed) in g.guides(*clip, cell) {
+            let points: Vec<V3> = posed.points().iter().step_by(7).map(|p| xf.point(*p)).collect();
+            let mut pixels: Vec<f32> = points.iter().map(|p| eye.pixel(*p, across)).collect();
+            if pixels.is_empty() { continue }
+            pixels.sort_by(f32::total_cmp);
+            let scale = xf.determinant().abs().cbrt() as f32;
+            let own = groom.style.wide * 1e-6 * scale;
+            let all = groom.roots.len();
+            // As many as hold the look of a lock at least.
+            let of = (FINEST * pixels[pixels.len() / 10] / own).min(all as f32 / 2500.).max(1.);
+            let of = if exact { 1 } else { of.floor() as usize };
+            let mut s = groom.strands(&posed, of);
+            s.at.par_iter_mut().for_each(|p| *p = xf.point(*p));
+            s.wide.iter_mut().for_each(|w| *w *= of as f32 * scale);
+            let lock = s.which.iter().map(|i| groom.roots[*i as usize].lock[0]).collect();
+            made.push((s, groom, lock));
+        }
+    }
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, seed: g.seed, lock }).collect();
+    Hair::new(&tresses, exact)
+}
+
+/// How much of a pixel a strand is to be half as thick as, at least.
+const FINEST: f32 = 0.2;
 
 /// The things of a picture as they are at each of some moments of its time, evenly from when the lens opens to when
 /// it shuts: of each thing its meshes, one alone where only its place changes, and its places.
@@ -471,7 +512,8 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
             // Only what faces are made of: a stray point is not seen.
             let mut used = vec![false; m.positions.len()];
             m.corner_verts.iter().for_each(|v| used[*v as usize] = true);
-            m.positions.iter().zip(used).filter(|(_, u)| *u).map(|(p, _)| xf.point(*p)).collect::<Vec<_>>()
+            let hair = g.guides(*clip, c).into_iter().flat_map(|(_, p)| p.points().iter().step_by(3).map(|p| xf.point(*p)).collect::<Vec<_>>());
+            m.positions.iter().zip(used).filter(|(_, u)| *u).map(|(p, _)| xf.point(*p)).chain(hair).collect::<Vec<_>>()
         }).collect::<Vec<_>>()
     }).collect();
     if points.is_empty() {
@@ -544,9 +586,10 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let end = start + Duration::from_secs_f32(ask.seconds.unwrap_or(120.));
 
     let tris: usize = given.iter().map(|g| g.figure.mesh.faces()).sum();
+    let strands: usize = given.iter().flat_map(|g| &g.figure.grooms).map(|g| g.roots.len()).sum();
     // Small pictures are drawn many at once; as many as their triangles leave room for.
     let open = ask.shutter * frame;
-    let once = (256_000_000 / (tris * if open > 0. { 1300 } else { 260 } + ask.size[0] as usize * ask.size[1] as usize * 140 + 1)).clamp(1, rayon::current_num_threads());
+    let once = (256_000_000 / (strands * 1500 + tris * if open > 0. { 1300 } else { 260 } + ask.size[0] as usize * ask.size[1] as usize * 140 + 1)).clamp(1, rayon::current_num_threads());
     let mut drawn: Vec<(Print, Option<Print>, Option<Relief>, Said)> = Vec::with_capacity(cells.len());
     for (i, some) in cells.chunks(once).enumerate() {
         let left = cells.len().div_ceil(once) - i;
@@ -589,6 +632,12 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
                 scene.notes.push("shutter: nothing goes about in the picture, so nothing is blurred: say a clip and its time, a thing's `speed` or `spin`, or the camera's".into());
             }
             scene.notes.extend(unseen);
+            if strands > 0 {
+                scene.hair = hair(given, &clips, c, eye, ask.size[0], ask.exact).map(Box::new);
+                if open > 0. && scene.moves() {
+                    scene.notes.push("shutter: hair as strands is not blurred, it is drawn as it is half way through".into());
+                }
+            }
             let shot = Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules, exposure, clean: ask.denoise };
             if !air.is_empty() {
                 scene.air = Some(Box::new(air));
@@ -636,6 +685,9 @@ pub fn draw(given: &[Given], ask: &Ask, world: Option<World>, floor: Option<Mate
     let mut report = all.told(ask);
     report["render_ms"] = json!(round(start.elapsed().as_secs_f32() * 1e3, 10.));
     report["tris"] = json!(tris);
+    if strands > 0 {
+        report["strands"] = json!(strands);
+    }
     if !notes.is_empty() {
         report["notes"] = json!(notes);
     }

@@ -242,6 +242,10 @@ pub struct Figure {
     pub blend: Vec<(String, Vec<set::Sample>)>,
     /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
     pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
+    /// Its hair, as strands (`groom()`).
+    pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
+    /// Its skin whole, with what clothes hide of it, for hair to grow from: with its weights and materials alone.
+    pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
     pub dress: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
@@ -348,7 +352,7 @@ impl Figure {
     }
 }
 
-fn blend(by: &[Xf], h: &Hang) -> Xf {
+pub(crate) fn blend(by: &[Xf], h: &Hang) -> Xf {
     if h[0].1 > 0.9999 {
         return by[h[0].0 as usize];
     }

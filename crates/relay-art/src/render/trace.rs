@@ -7,6 +7,7 @@
 //! what is lost is light gathered by a lens (`caustics` finds it, slowly).
 
 use super::light::{Found, Odds};
+use super::hair::{Hair, Meets};
 use super::sample::{ball, cosine, Sampler};
 use super::scene::{Met, Scene, ONCE};
 use super::surface::{fresnel, frame, Bounce, Surface};
@@ -146,11 +147,14 @@ struct Way {
     veil: f32,
     /// Metres from the eye.
     gone: f32,
+    /// It comes from a strand of hair, past others: what each of them leaves of it, as a power. What the world lights
+    /// it by is counted.
+    combed: Option<V3>,
 }
 
 impl Way {
     fn eye(o: V3, d: V3) -> Way {
-        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, veil: 1., gone: 0. }
+        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, veil: 1., gone: 0., combed: None }
     }
 }
 
@@ -230,18 +234,26 @@ impl Scene {
 
     /// The first of the subject's surfaces a camera's ray meets, clear or not: the way it faces, and how far off.
     pub fn front(&self, o: V3, d: V3, r: &mut Sampler) -> Option<(V3, f32)> {
-        let m = self.hit(o, d, true, r).filter(|m| self.faces[m.tri as usize].subject)?;
+        let m = self.hit(o, d, true, r);
+        if let Some((h, s)) = self.hair.as_ref().and_then(|h| Some((h, h.first(o, d, 0., m.map_or(f32::MAX, |m| m.t))?))) {
+            return Some((h.met(&s, add(o, mul(d, s.t)), d).facing(), s.t));
+        }
+        let m = m.filter(|m| self.faces[m.tri as usize].subject)?;
         Some((self.point(d, &m, &Inside::default(), 0., r.when, m.t * self.fine).ns, m.t))
     }
 
     /// How far off the first thing on a camera's ray is.
     pub fn front_of_all(&self, o: V3, d: V3, r: &mut Sampler) -> Option<f32> {
-        self.hit(o, d, true, r).map(|m| m.t)
+        let far = self.hit(o, d, true, r).map(|m| m.t);
+        self.hair.as_ref().and_then(|h| h.first(o, d, 0., far.unwrap_or(f32::MAX))).map(|m| m.t).or(far)
     }
 
     /// What of a light gets from `o` along `d`, and whether glass was on the way.
     pub(super) fn open(&self, o: V3, d: V3, far: f32, caustics: bool, when: f32) -> (V3, bool) {
-        let (left, glass) = self.unblocked(o, d, far, caustics, when);
+        let (mut left, glass) = self.unblocked(o, d, far, caustics, when);
+        if let Some(h) = self.hair.as_ref().filter(|_| most(left) > 0.) {
+            left = by(left, h.shade(o, d, far));
+        }
         match &self.air {
             Some(a) if most(left) > 0. => (mul(left, a.lets(o, d, far)), glass),
             _ => (left, glass),
@@ -357,6 +369,90 @@ impl Scene {
         self.lights.aim_at(p, odds, pick, u, |l| { let now = self.corners(l.tri, when); self.shrunk(l.tri, &now).map(|k| (now, k)) })
     }
 
+    /// How bright what was aimed for is there.
+    fn glows(&self, f: &Found) -> V3 {
+        if let Some((_, tri, [b, c])) = f.on {
+            let f = &self.faces[tri as usize];
+            let m = &self.mats[f.mat as usize];
+            if m.emit_map.is_some() {
+                return m.read(uv(f.uv, &Met { t: 0., u: b, v: c, tri, of: ONCE }), [1.; 3], 1.5, 0.).emit;
+            }
+        }
+        f.aim.glow
+    }
+
+    /// A strand of hair met: the light it sends on, and the way the path goes on from it; false when it ends there.
+    /// Light that has been through others before it is reckoned, unless each is to be met.
+    fn strand(&self, hair: &Hair, m: &Meets, t: &mut Way, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
+        let mut m = *m;
+        for turn in 0..if hair.exact { 200 } else { 1 } {
+            let at = add(t.o, mul(t.d, m.t));
+            let s = hair.met(&m, at, t.d);
+            if t.first {
+                (out.subject, t.first) = (1., false);
+            }
+            let first = !t.told;
+            if first {
+                (t.told, out.color, out.normal) = (true, by(t.keep, s.color), s.facing());
+            }
+            let far_on = t.bounced > 0;
+            let put = |out: &mut Seen, l: V3| out.light = add(out.light, if far_on { dimmed(l, rules.clamp) } else { l });
+            if most(s.glow) > 0. {
+                put(out, by(t.keep, s.glow));
+                if t.eye {
+                    out.glow = add(out.glow, by(t.keep, mul(s.glow, 1. / most(s.glow).max(1.))));
+                    if first { out.color = add(out.color, by(t.keep, s.glow.map(|g| g.min(1.)))).map(|c| c.min(1.)) }
+                }
+            }
+            let odds = self.lights.odds(at, None);
+            let many = |way: V3, far: f32, u: f32| if hair.exact { 0. } else { hair.many(at, way, far, u, m.wide) };
+            let start = |way: V3| add(at, mul(way, 2. * m.wide));
+            for _ in 0..if t.eye { 2 } else { 1 } {
+                let (pick, u, side) = (r.one(), r.two(), r.two());
+                let Some(f) = self.aim(at, &odds, pick, u, r.when) else { continue };
+                let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
+                let answer = s.answer(f.aim.way, many(f.aim.way, far, side[0]), hair.exact, side[1]);
+                if most(answer) <= 1e-6 { continue }
+                let (mut open, _) = self.unblocked(start(f.aim.way), f.aim.way, far, rules.caustics, r.when);
+                if hair.exact && hair.first(at, f.aim.way, 2.5 * m.wide, far).is_some() { open = [0.; 3] }
+                if let Some(a) = self.air.as_ref().filter(|_| most(open) > 0.) { open = mul(open, a.lets(at, f.aim.way, far)) }
+                put(out, by(by(t.keep, answer), mul(by(self.glows(&f), open), if t.eye { 0.5 } else { 1. } / f.aim.pdf)));
+            }
+            // A world that is the same all round is aimed for by none.
+            if let Some(c) = self.lights.world.even.filter(|c| most(*c) > 0. && !hair.exact) {
+                let (u, side) = (r.two(), r.two());
+                let way = ball(u);
+                let answer = s.answer(way, many(way, f32::MAX, side[0]), false, side[1]);
+                let open = self.unblocked(start(way), way, f32::MAX, rules.caustics, r.when).0;
+                put(out, mul(by(by(t.keep, answer), by(c, open)), 4. * std::f32::consts::PI));
+            }
+            let far_hand = t.bounced > 0 && !hair.exact;
+            if far_hand { return false }
+            let (pick, u, w) = (r.one(), r.two(), r.one());
+            let (way, k) = s.bounce(pick, [u[0], u[1], w]);
+            t.keep = by(t.keep, k);
+            (t.eye, t.past, t.through) = (false, false, false);
+            t.last = Some((at, odds, 0.));
+            t.bounced += 1;
+            t.least = t.least.max(0.25);
+            t.parting = 1.;
+            (t.o, t.d) = (add(at, mul(way, 2.5 * m.wide)), way);
+            if !hair.exact {
+                t.combed = Some(s.leaves());
+                return most(t.keep) > 1e-3;
+            }
+            let go = most(t.keep).clamp(0.02, 0.98);
+            if turn > 3 {
+                if r.one() >= go { return false }
+                t.keep = mul(t.keep, 1. / go);
+            }
+            let far = self.hit(t.o, t.d, false, r).map_or(f32::MAX, |h| h.t);
+            let Some(next) = hair.first(t.o, t.d, 0., far) else { return true };
+            m = next;
+        }
+        false
+    }
+
     /// Light aimed for from a point: what of it goes on towards the eye.
     fn aimed(&self, p: &Point, v: V3, odds: &Odds, rules: &Rules, r: &mut Sampler) -> V3 {
         let (pick, u) = (r.one(), r.two());
@@ -376,14 +472,7 @@ impl Scene {
         if most(answer) <= 0. {
             return [0.; 3];
         }
-        let mut glow = f.aim.glow;
-        if let Some((_, tri, [b, c])) = f.on {
-            let f = &self.faces[tri as usize];
-            let m = &self.mats[f.mat as usize];
-            if m.emit_map.is_some() {
-                glow = m.read(uv(f.uv, &Met { t: 0., u: b, v: c, tri, of: ONCE }), [1.; 3], 1.5, 0.).emit;
-            }
-        }
+        let glow = self.glows(&f);
         let start = if dot(way, p.ng) > 0. { off(p.lift, p.ng) } else { off(p.at, mul(p.ng, -1.)) };
         let far = if f.aim.far == f32::MAX { f32::MAX } else { f.aim.far * 0.9998 };
         let (open, glass) = self.open(start, way, far, rules.caustics, r.when);
@@ -481,6 +570,18 @@ impl Scene {
             }
             let floor = self.catch.filter(|c| d[2] < 0. && o[2] > c.z && (c.z - o[2]) / d[2] < far);
             let far = floor.map_or(far, |c| (c.z - o[2]) / d[2]);
+            // Hair before all that. What comes from a hair goes past the others, with what they leave of it.
+            let strand = match (&self.hair, t.combed.take()) {
+                (Some(h), Some(k)) => {
+                    let n = h.many(o, d, far, r.one(), 0.);
+                    t.keep = std::array::from_fn(|i| t.keep[i] * (n * k[i]).exp());
+                    None
+                }
+                (Some(h), None) => h.first(o, d, 0., far).map(|m| (h, m)),
+                _ => None,
+            };
+            let far = strand.as_ref().map_or(far, |s| s.1.t);
+            let floor = floor.filter(|_| strand.is_none());
             t.apart += t.parting * far;
             if let Some(w) = self.wide.as_ref().filter(|_| t.eye && t.inside.n == 0) {
                 let (lets, light) = w.along(o, d, far);
@@ -531,6 +632,14 @@ impl Scene {
                 out.light = add(out.light, l);
             };
             lit(out, found);
+            if let Some((h, m)) = strand {
+                if !self.strand(h, &m, &mut t, out, rules, r) {
+                    return;
+                }
+                if h.exact { continue }
+                // What a dark hair gets by way of something bright beside it is little: one path in many with much of it is a speck.
+                return self.go(t, out, &Rules { clamp: rules.clamp * 0.1, ..*rules }, r, places);
+            }
             if let Some(c) = floor {
                 let p = add(o, mul(d, far));
                 if t.eye || (t.past && !rules.world) {
@@ -563,7 +672,9 @@ impl Scene {
                     self.behind(out, t.keep, t.veil, d, rules, !t.told);
                 } else {
                     let w = match &t.last {
-                        // An even world is aimed for by none, so all that find it bring it, past glass too.
+                        // An even world is aimed for by none, so all that find it bring it, past glass too, but
+                        // for hair, which has it already.
+                        Some((_, _, pdf)) if self.lights.world.even.is_some() && *pdf <= 0. && self.hair.as_ref().is_some_and(|h| !h.exact) => 0.,
                         Some(_) if self.lights.world.even.is_some() => 1.,
                         Some((_, odds, _)) if !t.through => share(self.lights.world_chance(odds, d)),
                         _ => share(0.),

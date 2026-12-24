@@ -58,6 +58,8 @@ pub struct Outcome {
 const RECIPES_KEPT: usize = 8;
 /// How many files recipes read an engine keeps.
 const FILES_KEPT: usize = 16;
+/// Brows, lashes and hair of some heads, each twice: as it grew and as it is coloured.
+const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
 const TILES_KEPT: usize = 12;
@@ -87,6 +89,7 @@ pub struct Engine {
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
     levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
+    grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -122,7 +125,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -449,6 +452,32 @@ impl Engine {
             m
         });
         mended.onto(&mut figure, &mut lods);
+        // Hair last of all: it grows on what is there, and nothing there asks after it.
+        for g in &r.grooms {
+            let key = hash(&serde_json::json!(["groom", g]), &[], &[body_key]);
+            let kept = self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, g)| g.clone());
+            cached &= kept.is_some();
+            // How it is coloured changes nothing of how it grows.
+            let plain = hash(&serde_json::json!(["grown", crate::groom::GroomRecipe { look: Default::default(), ..g.clone() }]), &[], &[body_key]);
+            let shape = || self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == plain).map(|(_, g)| g.clone());
+            let grown = match kept.or_else(|| {
+                let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape()?).clone() });
+                keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
+                Some(made)
+            }) {
+                Some(g) => g,
+                None => {
+                    let bare = figure.bare.clone().ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
+                    let made = crate::groom::make::grow(g, &figure, &bare, r.human.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
+                    let made = Arc::new(made);
+                    keep(&self.grooms, plain, made.clone(), GROOMS_KEPT);
+                    keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
+                    made
+                }
+            };
+            keys.push(key);
+            figure.grooms.push(grown);
+        }
         let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         Ok(Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) })

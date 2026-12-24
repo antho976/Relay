@@ -164,6 +164,8 @@ pub struct Looks {
     pub hair: Rgb,
     pub lips: Option<Rgb>,
     pub brows: Option<Rgb>,
+    /// Brows are there as strands: only their shade is painted.
+    pub fine_brows: bool,
     pub blush: f64,
     pub stubble: f64,
     pub freckles: f64,
@@ -269,7 +271,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         head.push(Layer { color: one(k.hair), rough: Some(Field::Num(0.6)), height: Some(hairs(0.0022, [1.; 3], 43) * 2e-4), mask: Some(on.clone() * (0.8 * k.scalp)), ..Default::default() });
         head.push(Layer { color: one([0.45; 3]), multiply: true, mask: Some(on * hairs(0.0022, [1.; 3], 44).step(0.45, 0.7) * (0.7 * k.scalp)), ..Default::default() });
     }
-    head.push(Layer { color: one(brown), rough: Some(Field::Num(0.55)), height: Some(Field::Num(1.5e-4)), mask: Some(is(FaceIs::Brow) * (hairs(0.0021, [4., 1., 1.], 45).step(0.3, 0.6) * 0.55 + Field::Num(0.35))), ..Default::default() });
+    head.push(Layer { color: one(brown), rough: Some(Field::Num(0.55)), height: Some(Field::Num(1.5e-4)), mask: Some(is(FaceIs::Brow) * if k.fine_brows { Field::Num(0.22) } else { hairs(0.0021, [4., 1., 1.], 45).step(0.3, 0.6) * 0.55 + Field::Num(0.35) }), ..Default::default() });
     // ---- lips: their own red, fine creases up and down, and the dark between them
     let lips = k.lips.unwrap_or_else(|| if red { to([c[0] * 0.90, c[1] * 0.46, c[2] * 0.48], h("#a8433f"), 0.18) } else { [c[0] * 0.75, c[1] * 0.5, c[2] * 0.55] });
     let creases = hairs(0.0024, [1., 5., 5.], 46);
