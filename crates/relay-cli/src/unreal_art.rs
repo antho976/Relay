@@ -255,7 +255,11 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
     let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
-    Some(if number(&glass["transmissionFactor"], 0.) > 0. {
+    Some(if own["hair"].is_object() {
+        // Wet hair throws more back and lets less through.
+        let (wet, shine) = (number(&own["hair"]["wet"], 0.), number(&own["hair"]["shine"], 1.));
+        json!({"kind": "Hair", "Shine": number(&json!((0.5 * shine + 0.3 * wet).clamp(0., 1.)), 0.5), "Through": number(&json!(0.6 - 0.35 * wet), 0.6)})
+    } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
         let inside = &more["KHR_materials_volume"];
         let said = number(&inside["thicknessFactor"], 0.) * 100.;

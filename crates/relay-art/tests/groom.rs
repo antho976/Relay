@@ -283,3 +283,23 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
     assert!(strands(serde_json::json!([{"of": "H", "cards": false}]), front).is_some());
     assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
 }
+
+#[test]
+fn a_colour_may_be_a_word_for_hair() {
+    let color = |c: &str| head(&format!("f.groom(\"bob\", {c}, thick=.1)")).grooms.iter().find(|g| g.kind == "bob").unwrap().look.color;
+    assert_eq!(color("\"dark blonde\""), color("\"#8c6c4c\""));
+    assert_eq!(color("\"Dark-Blond\""), color("\"dark blonde\""));
+    assert!(color("\"platinum\"")[1] > color("\"brown\"")[1]);
+    let said = fault("f = Figure(\"H\")\nf.human()\nf.groom(\"bob\", \"mustard\")\nf.done()\n");
+    assert!(said.contains("strawberry") && said.contains("mustard"), "{said}");
+}
+
+#[test]
+fn hair_that_hangs_in_the_face_ends_in_few() {
+    let f = head("f.hair(\"ponytail\", thick=.5, wisps=.2)");
+    let g = f.grooms.iter().find(|g| g.kind == "ponytail").unwrap();
+    let long: Vec<f32> = g.roots.iter().filter(|r| g.side[r.by[0] as usize] >= relay_art::groom::comb::WISP).map(|r| r.long).collect();
+    assert!(long.len() > 40, "{}", long.len());
+    let (lo, hi) = long.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
+    assert!(lo < 0.55 * hi, "{lo} {hi}");
+}
