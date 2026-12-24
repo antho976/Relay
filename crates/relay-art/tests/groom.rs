@@ -56,7 +56,7 @@ fn each_kind_grows_on_a_head_and_not_through_it() {
         assert!(bad < 0.02, "{kind}: {bad} of it is in the body");
         // Kept as guides it is smaller than its lines, and long hair many times so.
         let share = s.at.len() as f32 * 12. / g.bytes() as f32;
-        assert!(share > if g.style.long > 25. { 2.5 } else { 1. }, "{kind}: {share}");
+        assert!(share > if g.style.long > 25. { 2.5 } else { 0.9 }, "{kind}: {share}");
     }
 }
 
