@@ -253,6 +253,7 @@ pub fn staple(m: &mut Skin, at: V3, x: V3, out: V3, wide: f32, high: f32, r: f32
     m.bar(&curve(&l.iter().map(|p| add(*p, at)).collect::<Vec<_>>(), 3), |_| r, 12);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn hasp(m: &mut Skin, pin: &mut Skin, long: f32, wide: f32, thick: f32, open: f32, lock: &str, nail: &str) {
     // Its hinge lies above, over a leaf of its own; its tongue comes down over the staple at the origin.
     let up = Way { at: [0., 0., long], ..Way::WALL };
