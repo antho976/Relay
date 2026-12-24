@@ -92,7 +92,7 @@ fn they_move_and_are_painted() {
 #[test]
 fn its_hide_is_not_the_same_all_over() {
     use relay_art::tex::{paint::pixels, Kind};
-    let f = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\nf.texture(tex.body(f), size=1024)\n");
+    let f = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\nf.texture(tex.body(f, skin='#6a7048'), size=1024)\n");
     // Painted, all of it is of one set; unpainted it says which part is which.
     let plain = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\n");
     let maps = f.maps.as_ref().unwrap();

@@ -357,6 +357,7 @@ fn meet(m: Met, broad: f32) {
     // Looked at aslant more of it is seen at once, one way; the many rays of a pixel see to half of that.
     var got = made_of(m.mat, uv, marks.xyz, ior, t.least, 0.6 * broad / sqrt(max(abs(dot(face, t.d)), 0.05)));
     s = got.s;
+    p.soft = got.soft;
     if insts[m.inst].twin.x != NONE { s.color *= unpack4x8unorm(insts[m.inst].twin.x).xyz; }
     if mats[m.mat].water != NONE {
         let top = water_top(mats[m.mat].water, uv, marks.xyz, broad * 0.6);
