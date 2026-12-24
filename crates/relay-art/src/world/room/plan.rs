@@ -352,7 +352,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let all = json!({"background": "env", "env": {"top": "#8f9bb0", "horizon": "#ffd9a8", "ground": "#6b5c4c", "power": 1.3}, "tone": "agx", "exposure": 0.5, "bloom": 0.30, "size": [1600, 1000], "haze": 0.03});
             p.done(vec![
                 ("Office", cam([w - 0.40, 0.35, 1.60], [w * 0.36, d * 0.78, 0.94], 20.)),
-                ("Office_Desk", cam([x + 0.95, y + 1.35, 1.55], [x - 0.02, y - 0.05, 0.86], 27.)),
+                ("Office_Desk", { let mut m = cam([x + 0.95, y + 1.35, 1.55], [x - 0.02, y - 0.05, 0.86], 27.); m["exposure"] = json!(-0.75); m }),
                 ("Office_Sofa", cam([3.1, 0.55, 1.35], [0.4, 1.55, 0.66], 26.)),
             ], all)
         }
