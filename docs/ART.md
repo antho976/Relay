@@ -183,12 +183,25 @@ Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported file
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
 - **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
-  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 24 parts of the face, `hair()`
+  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
   tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
   own. Weights come from where a point is along each joint, not from the nearest bone.
+- **Heads.** A head (all kinds but `toon`, `human/head.cage`) is a sculpted control cage, not melted shapes: 690
+  points and 640 faces for the left half, rings of edges round eye, mouth, nostril and ear, smoothed three times by
+  Catmull and Clark's rule and solved so that the smooth surface goes through the written points (`cage.rs`). Sliders push regions of it
+  (`bust.rs`), and a face's shapes push the same cage, so every shape is smooth and exact at each level of detail; a lid turns
+  about the ball. `cast.rs` lays the neck's rim on the body, where the neck is slender, and spends triangles where
+  the smooth surface is missed most, lids, lips and nostrils first. The base is written by hand for this tool
+  and is of no person. `face="old, gaunt, broken nose"` (`words.rs`) and `seed=` move the same
+  sliders, so what they give can be worked on; the two sides always differ by a millimetre or so (`uneven.rs`). Horns and snouts
+  melted in are meshed where they stand out of the head and lie on it (`lump.rs`).
+- **A face's paint** (`tex/visage.rs`) goes by where a place is on the usual head, kept on the mesh as point layers, so
+  red cheeks, brows and folds lie right on whoever's face it is: zones of red, yellow and blue, blotches, pores by zone, folds by age,
+  moles, oil; brows, stubble and scalp drawn hair by hair along `growth.rs`, which strands may ask the same. A head
+  gets 3.6 times the body's pixels a metre.
 - **Flesh that hangs.** `fat()`, and `human(weight=)` past 1, lay rolls on the body before it is meshed
   (`human/fat.rs`): each is a strip of flesh that hangs from a line on the skin to a lower one, with a
   crease under it where skin meets skin (`human/roll.rs`), marched outward over what is there already, so
@@ -226,6 +239,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   large as the body faces out for, and rays keep its throat inside. Each tooth, horn and eyeball goes with
   one place of the skin, so it never bends. `human(without=)` leaves out head, arms or trunk with their
   bones. A clip that needs what is not there (a hand to wave) says so.
+- **Hair is strands** (below), but where a recipe says `solid=True` or the kind is toon: there each lock is a piece of mesh.
 - **Beasts ready made.** `f.beast("wolf")`, `"dog"`, `"cat"`, `"horse"`, `"deer"`, `"boar"`, `"bear"`, `"dragon"` (`rig/beast/`) is the same for four legs: bones, skin over an
   anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
   the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
@@ -263,6 +277,40 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 - **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
   are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
   the floor, and which way it faces.
+
+### Hair
+
+```python
+f.hair("tousled", "#5b3a1e", beard=.4)                 # a cut, its colour; brows, lashes are there anyway
+f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", wind=(4, 2, 0))
+f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, moustache, goatee, stubble, on any head
+```
+
+`groom/` grows it (`relay-art spec hair` lists what a call takes).
+
+- **Kept as guides.** `comb.rs` walks some hundred guides from the scalp, a step at a time: combed along the head by the cut, then
+  falling, or going with the wind, out of what lies under them (skin, clothes) and below what presses on them (a hat). A head of
+  90,000 strands is those guides and 40 bytes a strand: which three guides it goes by, its large and its small lock. Its points
+  are made when they are asked for, from the guides as they stand in a pose. All luck is from a strand's own number, so
+  the same words give the same hair on any number of threads.
+- **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
+  the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
+- **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
+  is Marschner's, as Chiang has it; what goes through many hairs is reckoned from how dense the hair is (Zinke's dual scattering)
+  and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
+  of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
+  the strips of a game are drawn instead: there they look the same, and the graphics card, which knows no strands, can draw them.
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
+  the most triangles. One picture a material holds real strands drawn flat: colour with alpha, normal, and (occlusion, roughness, which hair).
+  Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the same strands. Strips are in the
+  mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+- **Moved** (`groom/sway.rs`): what hangs free of the head is gathered to at most 8 lines of 2 to 5 bones, and those swing in each clip as a
+  rope does (below, "Cloth that swings"), out of the body. Wind and water add waves with whole turns in the clip, so a loop still closes.
+- **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
+  through. The colour picture keeps its share of alpha in its smaller copies, or hair thins out from afar.
+
+Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
+stubble is only painted in a game, as fine as the skin's picture allows.
 
 ## Shoes and gloves
 
@@ -875,7 +923,7 @@ B44, DWA, several parts and deep pictures are refused with what to save instead.
 Weak: haze, smoke and motes are not blurred by `shutter` (they are drawn as in the middle of it), and a way is
 made of 32 straight pieces at most: what goes all the way round in one frame, 500 px across, is about a pixel off its circle.
 
-Not done: hair, displacement, lamps seen through `caustics=False` glass as bright patterns, and an
+Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
 ### On the graphics card
@@ -887,7 +935,7 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 
 - **What the card cannot draw, or not now, the processor draws whole,** and `drawn_by` says why: `processor: it has more than 8
   clouds`. So for no card, one without ray query, too little free memory, one that was lost, and what the shader does not
-  know: more than 8 smokes, 8 layers of haze or 65,535 things.
+  know: more than 8 smokes, 8 layers of haze or 65,535 things, and strands of hair with `exact=True`, where each is to be met.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
 - **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
@@ -951,7 +999,7 @@ frame, and what to type into Unreal and Godot. It looks straight through the smo
 **Films** (`video=True`, or an `out` ending in `.mp4` or `.webm`): a picture that goes round its subject or plays its clip, and
 `art_film` with `video=true`. ffmpeg on PATH writes it (H.264 at a quality that hides its own work); without it an animated .png is written and a note says so.
 
-Weak: what moves through smoke parts it but does not drag it along; a floor that is only `floor=` is not in smoke's way;
+Weak: a floor that is only `floor=` is not in smoke's way;
 haze takes on its far colour for the eye by depth and does not dim red and blue differently, as real air does.
 Timings: `docs/perf/ART-ATMOSPHERE-2026-12-23.md`, and for motion blur, solids and firelight `docs/perf/ART-LIGHT-AND-AIR-2026-12-23.md`.
 
@@ -1007,7 +1055,8 @@ render("Priest", of={"of": "SK_Priest", "clip": "Offer"}, effects="Orb")        
 render("Duel", of=["SK_A", "SK_B"], effects=[{"kind": "beam", "at": "hand_r", "to": [2, 0, 1]}])
 ```
 
-Nine kinds: `orb beam lightning stream ring trail aura shield flame`. Each stands where it makes sense when it is told nothing, follows the
+Shapes of light: `orb beam lightning stream ring trail aura shield flame`. In the air: `leaves petals feathers ash snow rain dust`.
+Water: `splash water`. Each stands where it makes sense when it is told nothing, follows the
 bones it is put on, moves by the picture's clock and is as it was after `loop` seconds (4), to the byte.
 
 - **Worked out, not sampled** (`fx/glow.rs`). All of them are strokes, balls and glowing mist whose light along a ray has a formula: a stroke is what a
@@ -1026,8 +1075,21 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
   rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
   was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
+- **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over
+  and over, and the camera only chooses which are made. So a leaf is where it should be in the next picture of a film, each goes
+  whole cubes and whole turns in a loop, and it ends as it began. Each kind sinks as fast as the real thing (a leaf 1 m/s, a
+  feather 0.3, rain 8), swings from side to side, some turn over and over; `wind` carries them. Leaves, petals, feathers and ash are
+  faces, cut (maple, oak, oval), curled and coloured each by its own number, and light comes through them; snow, rain and dust
+  are flecks drawn over the picture as lit as the air there is. Some are always near the lens, and where no `fstop` is told
+  it is opened so that those are soft and the subject is not.
+- **Water** (`fx/water.rs`) is glass of 1.33 that is as deep a colour as asked for. A splash is thrown: each height of its crown left
+  the water at its own moment and flies as thrown things do, so a wide one takes longer; then fingers, drops, a jet, rings. A still shows its best moment.
+  `water` is a ribbon along a path, or wound round the figure when none is told; its waves run along it whole times in a loop.
+- **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
+  eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
+  smoke and motes along their way; haze stands still, and only what the camera does blurs it.
 
-Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6.
+Times at 900 x 900 with the PC busy, all of the render: beam 1.4 s, lightning 2.5, stream 2, orb 3.5, shield 2.4, ring 4.3; an aura on a figure 4 to 9. At 600 x 800, alone: candle 1.2 s, lantern 1.5, torch, campfire and brazier 5 to 6. Leaves, petals, feathers alone 0.5 to 1 s, in a scene 2 to 3.5, blown with a shutter 4.7; a splash 1.5 to 5, a ribbon of water 1 to 3.
 Weak: only an orb and a flame hide what is behind them (of the rest light is added), smoke does not catch their light by its shape, and a stream does not go round what stands in its way.
 
 **What `art_export` brings of them** (`fx/maps.rs`): no film of an orb or a beam but small tiling pictures of what they are made of, by the

@@ -196,6 +196,7 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
         Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h }
     }).collect();
     let air = Air::new(n, 0x1177);
+    let bare = n.mid().bare;
     let out = (like.base + like.slim) * a.wide + 0.2;
     let far = out;
     let mut lo = [-out, -out, -0.05f32];
@@ -224,9 +225,12 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
             let mut deep = [-1f32, 1., thread];
             let near = 1. - 0.62 * q[2].clamp(0., 1.).powf(0.8);
             for s in &some {
-                let u = q[2] / s.h;
+                // With nothing under it, it is gathered to a round foot.
+                let (from, drawn) = if bare { (0.12 * (s.at[0].hypot(s.at[1]) / like.base.max(1e-3)).powi(2), 0.2 + 0.8 * step(0., 0.36, q[2])) } else { (0., 1.) };
+                let u = (q[2] - from) / s.h;
                 if !(-0.1..1.).contains(&u) { continue }
-                let r = s.r * tongue(u);
+                let r = s.r * tongue(u) * drawn.sqrt();
+                let near = near * drawn;
                 let d = 1. - (q[0] - s.at[0] * near).hypot(q[1] - s.at[1] * near) / r.max(1e-4);
                 // Where two meet they are one.
                 let b = (0.5 + 0.5 * (d - deep[0]) / 0.12).clamp(0., 1.);
@@ -287,7 +291,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
     let a = n.ask;
     let (h, like, ramp) = (a.size, a.like, a.ramp);
     let is_torn = like.churn > 0.;
-    let foot = sub(n.mid().at[0], [0., 0., h * like.sunk]);
+    let foot = sub(n.mid().at[0], [0., 0., h * if n.mid().bare { 0.05 } else { like.sunk }]);
     // All of it, in its own height from its foot.
     let r = like.slim * a.wide;
     let (lo, hi) = match boxes {
@@ -454,7 +458,7 @@ fn embers(n: &Now, k: usize, out: &mut Vec<Line>) {
         let own = i * 64 + life.floor() as u32 % lives as u32;
         let w = |k: u32| luck(seed ^ 0x77, own, k);
         if !(0. ..1.).contains(&age) {
-            out.push(Line { at: [foot; 2], r: [h * 1e-3; 2], c: [[0.; 3]; 2], dot: true });
+            out.push(Line { at: [foot; 2], r: [h * 1e-3; 2], c: [[0.; 3]; 2], dot: true, hides: 0. });
             continue;
         }
         let (s, c) = (TAU * w(0)).sin_cos();
@@ -473,7 +477,7 @@ fn embers(n: &Now, k: usize, out: &mut Vec<Line>) {
         let big = h.powf(0.35) * 0.0011 * (0.5 + 1.1 * w(6).powi(2));
         let k = step(0., 0.05, age) * (1. - age).powf(0.8) * (0.55 + 0.45 * (TAU * (age * 9. * w(7) + w(8))).sin());
         let c = mul(heat(&a.ramp, 0.45 + 0.5 * (1. - age) * w(9)), 3.4 * k);
-        out.push(Line { at: [add(foot, mul(p, h)), add(foot, mul(q, h))], r: [big, big * 0.7], c: [c, mul(c, 0.3)], dot: len(sub(p, q)) < 0.004 });
+        out.push(Line { at: [add(foot, mul(p, h)), add(foot, mul(q, h))], r: [big, big * 0.7], c: [c, mul(c, 0.3)], dot: len(sub(p, q)) < 0.004, hides: 0. });
     }
 }
 
@@ -494,7 +498,7 @@ pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f3
     let dim = super::FxAsk { ramp: [[0.; 3]; 3], ..ask.clone() };
     for i in 0..side * side {
         let time = ask.round * i as f32 / (side * side) as f32;
-        let now = |ask| Now { ask, time, open: 0., here: vec![super::Here { at: vec![[0.; 3]], past: Vec::new() }], body: Vec::new(), eye: &eye, across: px as u32 / 2, exposure: 1. };
+        let now = |ask| Now { ask, time, open: 0., here: vec![super::Here { at: vec![[0.; 3]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: px as u32 / 2, exposure: 1. };
         let shape = shape(&now(ask));
         let (ball, foot) = burning(&now(ask), &shape, [0.; 3]);
         let (blue, _) = burning(&now(&dim), &shape, [1., 0., 0.]);

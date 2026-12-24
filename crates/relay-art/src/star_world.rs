@@ -77,7 +77,7 @@ fn kit_methods(builder: &mut MethodsBuilder) {
         let k = this.downcast_ref::<KitValue>().ok_or_else(|| anyhow::anyhow!("not a kit"))?;
         let b = bind("move", &["at", "rot", "scale", "m"], 0, &args.items, &kwargs)?;
         let s = match b.get("scale") { None => [1.; 3], Some(v) => match num(v, "") { Ok(n) => [n; 3], Err(_) => vecn::<3>(v, heap, "move() `scale`")? } };
-        if s.iter().any(|x| !(*x > 0.)) { anyhow::bail!("move() `scale` should be more than zero") }
+        if s.iter().any(|x| x.is_nan() || *x <= 0.) { anyhow::bail!("move() `scale` should be more than zero") }
         let xf = b.place(heap)?.then_after(&Xf::scale(s));
         Ok(KitValue { parts: k.parts.iter().map(|(n, s)| (n.clone(), Shape::Solid(Box::new(crate::recipe::Solid::Moved { of: s.clone(), xf })))).collect(), plumb: k.plumb })
     }

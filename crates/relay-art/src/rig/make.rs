@@ -689,7 +689,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut m = m;
         for (i, one) in fits.iter().enumerate() {
             let at = f.mesh.faces();
-            // The skin in a thin shoe gives way to it.
+            // The skin in a shoe gives way to it, where the foot is fuller than the last.
             let bare: Vec<bool> = { let mut s = vec![false; m.positions.len()]; (0..m.faces()).filter(|t| (part[*t] as usize) < shod).for_each(|t| m.face_verts(t).iter().for_each(|v| s[*v as usize] = true)); s };
             for (mesh, skin, own) in [(&mut f.mesh, &mut f.skin, None), (&mut m, &mut skin, Some(&bare))] {
                 skin.par_iter_mut().zip(&mesh.positions[..]).enumerate().filter(|(v, _)| own.is_none_or(|o| o[*v])).for_each(|(_, (h, p))| if let Some((w, much)) = one.on.holds(*p) {
@@ -728,7 +728,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             w.finish(&mut m, &part);
             f.morphs = w.morphs(&m, &of);
         }
-        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP) || crate::ornament::LAID.contains(&l.name.as_str()));
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()));
         if worn.iter().any(Option::is_some) || !fits.is_empty() {
             // Which garment each face is of, from 1, twice, and one more on its inner side: see [`super::poke`].
             let mut n = 0;

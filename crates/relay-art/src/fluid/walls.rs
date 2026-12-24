@@ -321,6 +321,50 @@ impl Walls {
         None
     }
 
+    /// Which cells are against what goes about: how fast that goes, in cells a step, and how much of its speed the air
+    /// there takes on. `was` and `now`: the same triangles, so many steps apart.
+    pub(super) fn dragged(&self, was: &[[V3; 3]], now: &[[V3; 3]], steps: f32) -> Vec<(u32, V3, f32)> {
+        let [w, h, d] = self.n;
+        // No faster than what the air may do in a step.
+        const FAST: f32 = 4.;
+        let mut all = vec![[0f32; 4]; w * h * d];
+        for (a, b) in was.iter().zip(now).filter(|t| near(self.n, t.1)) {
+            let by: [V3; 3] = std::array::from_fn(|k| { let v = mul(sub(b[k], a[k]), 1. / steps.max(1.)); let l = len(v); if l > FAST { mul(v, FAST / l) } else { v } });
+            let long = (0..3).map(|k| len(sub(b[k], b[(k + 1) % 3]))).fold(0f32, f32::max);
+            let n = ((long / 0.7).ceil() as usize).clamp(1, 96);
+            let much = len(cross(sub(b[1], b[0]), sub(b[2], b[0]))).max(1e-9) / (n * n) as f32;
+            for i in 0..n {
+                for j in 0..n - i {
+                    let (u, v) = ((i as f32 + 0.33) / n as f32, (j as f32 + 0.33) / n as f32);
+                    let mix = |c: &[V3; 3]| -> V3 { std::array::from_fn(|k| c[0][k] * (1. - u - v) + c[1][k] * u + c[2][k] * v) };
+                    let p = mix(b);
+                    if (0..3).any(|k| !(p[k] >= 0. && p[k] < self.n[k] as f32)) { continue }
+                    let v = mix(&by);
+                    let c = &mut all[self.cell(p)];
+                    (0..3).for_each(|k| c[k] += v[k] * much);
+                    c[3] += much;
+                }
+            }
+        }
+        let step = [1, w, w * h];
+        let own = |i: usize| (all[i][3] > 0.).then(|| -> V3 { std::array::from_fn(|k| all[i][k] / all[i][3]) });
+        (0..all.len()).filter_map(|i| {
+            if self.solid(i) { return None }
+            // What it touches it drags; what is beside that, less.
+            let (v, much) = match own(i) {
+                Some(v) => (v, 0.6),
+                None => {
+                    let q = [i % w, i / w % h, i / (w * h)];
+                    let mut some = (0..3).flat_map(|k| [(q[k] > 0).then(|| i - step[k]), (q[k] + 1 < self.n[k]).then(|| i + step[k])]).flatten().filter_map(own);
+                    let first = some.next()?;
+                    let (sum, n) = some.fold((first, 1.), |(a, n), v| (add(a, v), n + 1.));
+                    (mul(sum, 1. / n), 0.3)
+                }
+            };
+            (len(v) > 1e-3).then_some((i as u32, v, much))
+        }).collect()
+    }
+
     pub fn bytes(&self) -> usize {
         self.gates.iter().map(|g| g.over.len() * 30).sum::<usize>() + self.near.len() * 6 + self.wide.bytes() * 2 + self.inside.bytes()
     }

@@ -383,6 +383,8 @@ impl Body<'_> {
                 smooth(&mut cuts, false, 1);
                 self.hang(Roll { cuts, closed: false, above: 2.4 * c, under: 0.28 * c }, Part::Head, true);
             }
+            // A head from the cage has its cheeks full by itself.
+            "cheeks" if super::cast::caged(h) => {}
             "cheeks" => {
                 let c = self.face.cm;
                 let at = self.face.p(4.3 + 0.35 * g, -6.4 - 0.25 * g, -4.6);
