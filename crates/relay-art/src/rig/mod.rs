@@ -45,6 +45,7 @@ pub mod stage;
 pub mod touch;
 pub mod motion;
 pub mod mount;
+pub mod neck;
 pub mod sense;
 pub mod poke;
 pub mod polish;

@@ -203,7 +203,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if caged {
             m.pieces.retain(|p| !matches!(p.shape, Shape::Cast(_)));
             // Low, so that there is a neck for its chins and rolls, and up at the sides, clear of its shoulders.
-            at_neck = cut(up_neck(0.42), true, 0.);
+            // One whose head hangs before its shoulders keeps the slanting parting it has.
+            if brute.is_none() { at_neck = cut(up_neck(0.42), true, 0.) }
             cast = Some(cast::cast(h, &b, &Field::new(m.pieces.clone()), &at_neck, &fat::heavy(h)));
         }
     }
