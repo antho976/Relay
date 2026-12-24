@@ -42,7 +42,7 @@ impl std::fmt::Display for FigureHandle {
 #[starlark_value(type = "Figure")]
 impl<'v> StarlarkValue<'v> for FigureHandle {
     fn get_methods() -> Option<&'static Methods> {
-        static RES: MethodsStatic = MethodsStatic::new("figure_methods", |b| { figure_methods(b); crate::star_act::figure_acts(b); crate::star_gun::figure_guns(b); crate::star_mech::figure_robots(b) });
+        static RES: MethodsStatic = MethodsStatic::new("figure_methods", |b| { figure_methods(b); crate::star_act::figure_acts(b); crate::star_gun::figure_guns(b); crate::star_mech::figure_robots(b); crate::star_vehicle::figure_vehicle(b) });
         Some(RES.methods())
     }
 
