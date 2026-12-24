@@ -93,12 +93,13 @@ fn smooth_all(p: &[Lanes; 3], seed: u32, wrap: Wrap) -> Lanes {
     for (c, g) in g.iter_mut().enumerate() {
         let (i, j, k) = (c & 1, c >> 1 & 1, c >> 2);
         for l in 0..LANES {
-            let h = mix(ends[0][i][l] ^ ends[1][j][l] ^ ends[2][k][l] ^ seed) & 15;
+            let h = (mix(ends[0][i][l] ^ ends[1][j][l] ^ ends[2][k][l] ^ seed) & 15) as i32;
             let (x, y, z) = (t[0][l] - i as f32, t[1][l] - j as f32, t[2][l] - k as f32);
-            let a = if h < 8 { x } else { y };
-            let b = if h < 4 { y } else if h == 12 || h == 14 { x } else { z };
+            // Picked by bits and not by `if`: at a branch the compiler gives up the lanes and works them out one by one.
+            let a = pick((h - 8) >> 31, x, y);
+            let b = pick((h - 4) >> 31, y, f32::from_bits(pick(((h & 13 ^ 12) - 1) >> 31, x, z)));
             // The sign's own bit, from the hash's lowest two.
-            g[l] = f32::from_bits(a.to_bits() ^ (h & 1) << 31) + f32::from_bits(b.to_bits() ^ (h & 2) << 30);
+            g[l] = f32::from_bits(a ^ (h as u32 & 1) << 31) + f32::from_bits(b ^ (h as u32 & 2) << 30);
         }
     }
     let mut out = [0f32; LANES];
@@ -514,7 +515,7 @@ pub fn strokes(place: impl Fn(usize) -> (V3, V3), layers: &[f32], seed: u32, wra
     // The middles of the cells round the one a place is in, how each is rubbed and where its own streaks begin: neighbours in a picture are nearly always in the same.
     const ROUND: usize = 27;
     let (mut home, mut mid, mut rub) = (None, [[0f32; ROUND]; 3], [([0f32; 3], 0f32); ROUND]);
-    for i in 0..out.len() {
+    for (i, all) in all.iter_mut().enumerate() {
         let (p, n) = place(i);
         let ((xi, x), (yi, y), (zi, z)) = (floor(p[0]), floor(p[1]), floor(p[2]));
         if home != Some([xi, yi, zi]) {
@@ -536,7 +537,7 @@ pub fn strokes(place: impl Fn(usize) -> (V3, V3), layers: &[f32], seed: u32, wra
         for (cell, w) in near.iter().enumerate().filter(|(_, w)| **w > 0.) {
             let q = [x - mid[0][cell], y - mid[1][cell], z - mid[2][cell]];
             let w = w * w;
-            all[i] += w * w;
+            *all += w * w;
             let (way, own) = rub[cell];
             let t = [n[1] * way[2] - n[2] * way[1], n[2] * way[0] - n[0] * way[2], n[0] * way[1] - n[1] * way[0]];
             let l = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt().max(1e-3);

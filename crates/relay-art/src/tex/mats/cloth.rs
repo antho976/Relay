@@ -35,7 +35,7 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     // On a garment a sharp bend is a fold, and nothing wore it.
     let out = (Field::Edge(0.022) * 0.5 + Field::Edge(0.007) * 0.3) * sewn::loose() + Field::mark("edge").max(Field::mark("use")) * 0.45;
     let tones = |c: Rgb| vec![shade(c, 0.55, 0.), shade(c, 0.80, 0.), c, shade(c, 1.16, 0.03), shade(c, 1.42, 0.08)];
-    let tone = along * 0.45 + over * 0.45 + dye.clone() * 0.35 + fuzz.clone() * 0.15 + Field::Num(-0.2);
+    let tone = along * 0.36 + over * 0.36 + dye.clone() * 0.30 + fuzz.clone() * 0.15 + Field::Num(-0.085);
     let mut v = vec![
         o.on(tile, Layer {
             color: Some(Paint::Ramp(tone.clone(), tones(second))),
@@ -49,7 +49,7 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
         // Between the threads it is dark.
         stain([0.36, 0.36, 0.38], weave.step(0.62, 0.15) * 0.85),
         // Dye and grease lie deeper where nothing rubs.
-        Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.30, 1.) * (0.30 + 0.45 * age.max(dirt))), ..Default::default() },
+        Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt))), ..Default::default() },
     ];
     if wear > 0. {
         let fade = out + off(&thread, 1.7) + off(&o.cloud(0.045, 0.62, 0.3, 94), 1.5);
