@@ -59,6 +59,7 @@ pub mod swing;
 pub mod watch;
 pub mod tear;
 pub mod hide;
+pub mod lining;
 pub mod look;
 pub mod press;
 pub mod wear;

@@ -81,7 +81,8 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
     let weigh = |p: &Push| p.values().map(|d| (len(*d) / k - LEFT).max(0.).powi(2)).sum::<f32>();
     while shapes.len() < MOST {
         let Some((at, worst)) = left.iter().map(weigh).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
-        if worst < 40. * LEFT * LEFT { break }
+        // While there are few, a spot of a finger's breadth is worth one too.
+        if worst < if shapes.len() < 4 { 1.5 } else { 40. } * LEFT * LEFT { break }
         // The worst frame's push, and those of the frames by it, as one: each point as far as any wants it.
         let (c, i) = all[at];
         let near = (f.clips[c].fps * 0.12) as usize;

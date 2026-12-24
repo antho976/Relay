@@ -20,7 +20,7 @@ use std::sync::Arc;
 /// Points of the cloth are about this far apart while it swings: finer folds go along with them.
 const STEP: f32 = 0.03;
 /// Points this far apart fold with the bends between them this much stiffer than the cloth's own, or it would crumple.
-const STIFF: f64 = 300.;
+const STIFF: f64 = 1000.;
 /// This far above the thighs' own joints a raised thigh bulges: from there a garment gives way to
 /// it, and swings from just above them down.
 const ABOVE: f32 = 0.08;
@@ -870,6 +870,7 @@ struct Run {
     /// How high the floor is, for clips that go down to it.
     floor: Option<f64>,
     looped: bool,
+    care: bool,
     /// How far a loop's end was from its start, and how far it swung.
     gap: f32,
     swings: f32,
@@ -1027,7 +1028,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, care: bo
     let swings = at.iter().zip(own.iter().step_by(per)).flat_map(|(a, o)| a.iter().zip(&o.stiff).map(|(a, b)| len(sub(*a, *b)))).fold(0., f32::max);
     let (near, floor) = (loose.gap.to_vec(), loose.floor);
     let wall: Vec<Vec<V3>> = own.into_iter().step_by(per).map(|o| o.wall).collect();
-    let counts = if !care || rope { Vec::new() } else {
+    let counts = if rope { Vec::new() } else {
         at.par_chunks(24).zip(wall.par_chunks(24)).flat_map_iter(|(at, wall)| {
             let mut under = sway::Wall::new(&wall[0], &tris);
             at.iter().zip(wall).map(|(x, wall)| {
@@ -1036,7 +1037,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, care: bo
             }).collect::<Vec<_>>()
         }).collect()
     };
-    Run { at: Arc::new(at), by, wall, near, counts, floor, looped, gap, swings }
+    Run { at: Arc::new(at), by, wall, near, counts, floor, looped, care, gap, swings }
 }
 
 /// The bones of one thing that swings, their parents counted from the figure's own on.
@@ -1192,7 +1193,7 @@ impl Fitted {
 fn sheet(f: &Figure, s: &Sway, runs: &[Arc<Run>]) -> Boned {
     let Kind::Sheet { sheet, place, free, round, open, size, .. } = &s.kind else { unreachable!("only a sheet") };
     // Folded over knees and lying on a floor it takes more of them.
-    let care = runs.iter().any(|r| !r.counts.is_empty());
+    let care = runs.iter().any(|r| r.care);
     let most = if s.swing.bones > 0 { s.swing.bones as usize } else if care { DEEP_BONES } else { BONES };
     // Few bones first, then more until it is near enough.
     let rows = |step: f32| ((size[0] / step).round() as usize).clamp(1, 5);

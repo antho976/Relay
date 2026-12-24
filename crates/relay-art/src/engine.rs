@@ -544,7 +544,9 @@ impl Engine {
             });
             cards.iter().for_each(|c| c.onto(&mut figure, &mut lods));
         }
-        let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
+        let mut worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
+        // Cloth with a lining shows that from inside, and its one side from outside.
+        worn.iter_mut().filter(|s| s.two_sided == Some(true) && crate::rig::lining::lined(&figure, &s.name)).for_each(|s| s.two_sided = Some(false));
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         let made = Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) };
         let mut kept = self.whole.lock().unwrap_or_else(|e| e.into_inner());

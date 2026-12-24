@@ -120,6 +120,8 @@ pub(super) fn outers(f: &Figure) -> Vec<Outer> {
             // What is under it: the body and what was put on before, its outer side only.
             // A cape or a ponytail hangs over it whatever the order they were added in.
             if worn[t] / 2 >= k || worn[t] % 2 == 1 || (worn[t] == 0 && swing.is_some_and(|s| s[t] > 0)) { return None }
+            // What a hand holds is not under its glove.
+            if worn[t] == 0 && stiff.get(&of(t).0).is_some_and(|s| s.0.is_some_and(|b| super::moved::plain(&f.joints[b as usize].name).starts_with("grip"))) { return None }
             let v = tris[t];
             let [a, b, c] = v.map(|v| at[v as usize]);
             let n = cross(sub(b, a), sub(c, a));

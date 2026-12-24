@@ -355,8 +355,9 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             None if usual.is_empty() => Vec::new(),
             // Cut long for its folds, it slides down over the hand or the foot unless its cuffs stay where they are.
             None => {
-                // But for a leg wider than its ankle, with no band there: that falls on the shoe and breaks over it.
-                let falls = k.low && fit.is_some_and(|f| f.hem > 0.012) && b.get("cuffs").is_none_or(|v| v.unpack_bool() == Some(false));
+                // But for a leg wider than its ankle, with no band there, over shoes that are on already: that falls on them and breaks.
+                let shod = under(&b, eval).is_ok_and(|on| on.iter().any(|s| matches!(s, Shape::Solid(s) if matches!(&**s, Solid::Body(r) if !r.shoes.is_empty()))));
+                let falls = shod && k.low && fit.is_some_and(|f| f.hem > 0.012) && b.get("cuffs").is_none_or(|v| v.unpack_bool() == Some(false));
                 std::iter::once(usual).chain((fit.is_some() && ends > 0.8 && !falls).then_some("cuff")).map(str::to_string).collect()
             }
             Some(v) if v.unpack_str().is_some() => vec![b.string("hold", "")?],

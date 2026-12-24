@@ -533,7 +533,9 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
     // ---- cloth that comes apart
     if f.mesh.faces() > 0 && n > 0 {
         for t in super::tear::tears(f, c).iter().filter(|t| t.cm2 >= 1.5 * scale * scale) {
-            say("torn", if t.cm2 > 6. * scale * scale { Error } else { Warning }, format!("{} is torn by {} mm at {} s, one sees {} cm2 of it, near {} at ({}, {}, {})", t.garment, t.mm, t.time, t.cm2, t.bone, t.at[0], t.at[1], t.at[2]), "more triangles there (tris=), more room (ease=), or a clip that bends the body less there");
+            // In a fist a glove folds in on itself, and what it shows between the fingers is no hole.
+            let small = ["thumb", "index", "middle", "ring", "pinky", "hand", "ball"].iter().any(|s| super::moved::plain(&t.bone).starts_with(s));
+            say("torn", if t.cm2 > if small { 25. } else { 6. } * scale * scale { Error } else { Warning }, format!("{} is torn by {} mm at {} s, one sees {} cm2 of it, near {} at ({}, {}, {})", t.garment, t.mm, t.time, t.cm2, t.bone, t.at[0], t.at[1], t.at[2]), "more triangles there (tris=), more room (ease=), or a clip that bends the body less there");
         }
     }
 
