@@ -225,7 +225,7 @@ impl<'a> Combing<'a> {
         let Some((lo, hi)) = self.head.ears.filter(|_| matches!(self.s.comb, Comb::Knot(_) | Comb::Back) && !self.r.float) else { return 0. };
         if l[2] < lo[2] - 1. || l[0].abs() < lo[0] - 1.5 { return 0. }
         // Well over it: a hair goes beside its guides, and as much as they stand apart below one.
-        ease((hi[2] + 1.2 - l[2]) / 0.7) * ease((l[1] - lo[1] + 1.8) / 0.8) * ease((hi[1] + 0.5 - l[1]) / 0.7)
+        ease((hi[2] + 1.4 - l[2]) / 0.7) * ease((l[1] - lo[1] + 1.8) / 0.8) * ease((hi[1] + 0.5 - l[1]) / 0.7)
     }
 
     /// How far above the middle of the brow a place is, in its half width.
@@ -293,7 +293,7 @@ impl<'a> Combing<'a> {
         let mut at_tie = false;
         // Long hair falls down the back, but for what grows before the temples: that comes down in front of the shoulders.
         let falls = s.is_scalp() && self.r.on.is_none() && s.long > 18. && !tied && !matches!(s.comb, Comb::Rows | Comb::Up);
-        let fore = wisp || r[1] < -1.6 + 1.6 * drift(mul(r, 0.3), self.r.seed + 8)[0];
+        let fore = wisp || r[1] < -1.3 + 1.6 * drift(mul(r, 0.3), self.r.seed + 8)[0];
         while gone < long && most < 900 {
             most += 1;
             let l = self.head.l(p);

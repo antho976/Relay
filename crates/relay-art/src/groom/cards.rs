@@ -691,9 +691,9 @@ fn budget(g: &Groom) -> usize {
         "beard" => 8_000,
         "fur" => 30_000,
         "buzz" => 3_000,
-        _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 40_000,
-        _ if s.long > 20. => 30_000,
-        _ => 16_000,
+        _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 60_000,
+        _ if s.long > 20. => 48_000,
+        _ => 24_000,
     }
 }
 
@@ -715,7 +715,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
         if strips {
             let segs = (s.long / 3.2 + 8. * g.turns() + 3. * g.waves()).clamp(if g.varied { 3. } else { 2. }, 60.);
-            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2 as f64, 40), (Of::Loose, 0.35 as f64, 10), (Of::Short, 0.5 as f64, 14)] } else { vec![(Of::Mass, 1., 26)] };
+            // They share what triangles there are; a short one takes few.
+            let all = g.tris.unwrap_or(budget(g) as u32) as f64 / kinds.iter().map(|(k, part, _)| part * if *k == Of::Short { (4. / segs as f64).min(1.) } else { 1. }).sum::<f64>();
             let count = |share: f64| ((all * share / (2. * segs as f64)) as usize).clamp(8, g.locks[1].len().max(8)).min(g.locks[1].len());
             // Of the hairs that go beside the rest, and of the short ones it begins with, are some strips too: without them
             // its outline and its edge on the skin are those of a wig.
@@ -725,7 +727,6 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             };
             let count = |x: f64| if g.baked() { (count(x) / 2).max(1) } else { count(x) };
             let first = count(1.);
-            let kinds = if scalp { vec![(Of::Mass, 1., 26), (Of::Under, 0.2 as f64, 40), (Of::Loose, 0.35 as f64, 10), (Of::Short, 0.5 as f64, 14)] } else { vec![(Of::Mass, 1., 26)] };
             out.lods = shares.iter().map(|_| Vec::new()).collect();
             for (kind, part, each) in kinds {
                 let some = few(kind, (first as f64 * part) as usize * each);
