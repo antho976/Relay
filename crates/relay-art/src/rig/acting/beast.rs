@@ -462,6 +462,8 @@ fn one(b: &Beast, s: &mut Show, p: &Play, whole: Option<f64>) -> Result<(), Stri
                 let what = dice.roll();
                 if what < 0.62 { q.neck = [dice.within(-10., 4.), side * dice.within(12., 30.)]; q.head = [dice.within(-6., 6.), side * dice.within(6., 16.), side * dice.within(-6., 8.)]; q.back[1] = side * 4. }
                 else if what < 0.8 { q.neck = [dice.within(18., 34.), side * 8.]; q.head = [10., side * 6., 0.]; q.back[0] = 5. }
+                // The tail swings over to the other side; what stands on two legs has it as its balance, and it is heavier.
+                q.tail = [dice.within(-3., 7.), -side * if b.two { dice.within(12., 24.) } else { dice.within(5., 13.) }];
                 s.key(x + 0.4 * pace, &q, Ease::Smooth);
                 let hold = dice.within(0.5, 1.5) as f64 * pace;
                 let mut r = q; r.neck[1] *= 0.93; r.neck[0] += 1.5; r.at[0] *= 1.05;

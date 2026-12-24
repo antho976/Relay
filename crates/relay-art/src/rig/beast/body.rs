@@ -68,13 +68,15 @@ fn leg(m: &mut Make, joints: &[[f32; 3]], rings: &[[f32; 5]], first: f32, melt: 
     put(m, &low, AHEAD, [r[2].min(r[3]) * 0.8, 0.015], melt, true);
 }
 
-/// Toes in a fan before the knuckle, their pads and the large pad behind them. `claw`: where each claw starts.
 /// How far apart its toes are, in widths of the paw, so far along from their knuckles (0) to their ends (1).
 pub fn apart(on: f32) -> f32 { 0.44 + 0.19 * on.clamp(0., 1.) }
 
-fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, fore: bool, claws: &mut Vec<Claw>) {
+/// Toes in a fan before the knuckle, their pads and the large pad behind them. `claws`: where each claw starts.
+/// `furred`: hair and skin hold the toes together, and only their ends stand apart; else they are fingers.
+fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, [fore, furred]: [bool; 2], claws: &mut Vec<Claw>) {
     let long = (knuckle[1] - tip[1]).max(0.01);
-    m.egg(add(knuckle, [0., -0.22 * long, -knuckle[2] * 0.28]), [wide * 0.84, long * 0.46, knuckle[2] * 0.64], [0.; 3], toe * 0.8, true);
+    let (ahead, half, melt) = if furred { (-0.30, 0.56, [0.95, 0.36]) } else { (-0.22, 0.46, [0.40, 0.22]) };
+    m.egg(add(knuckle, [0., ahead * long, -knuckle[2] * 0.28]), [wide * if furred { 0.90 } else { 0.84 }, long * half, knuckle[2] * if furred { 0.70 } else { 0.64 }], [0.; 3], toe * 0.8, true);
     for (k, x) in [-1.5f32, -0.5, 0.5, 1.5].into_iter().enumerate() {
         let inner = x.abs() < 1.;
         let far = if inner { 1. } else { 0.76 };
@@ -83,8 +85,8 @@ fn paw(m: &mut Make, knuckle: V3, tip: V3, wide: f32, toe: f32, fore: bool, claw
         let to = [knuckle[0] + (tip[0] - knuckle[0]) + x * wide * apart(1.), knuckle[1] - long * far, r * 1.02];
         // Up over the toe's middle joint, then down to its end.
         let bend = [(from[0] + to[0]) / 2., from[1] + (to[1] - from[1]) * 0.52, r * 1.02 + (knuckle[2] - r) * 0.74];
-        m.bar(from, bend, r * 0.92, r * 0.98, toe * 0.40, true);
-        m.bar(bend, to, r * 0.98, r * 1.02, toe * 0.22, true);
+        m.bar(from, bend, r * 0.92, r * 0.98, toe * melt[0], true);
+        m.bar(bend, to, r * 0.98, r * if furred { 1.10 } else { 1.02 }, toe * melt[1], true);
         // Its pad.
         m.egg([to[0], to[1] + r * 0.35, r * 0.42], [r * 0.80, r * 1.25, r * 0.42], [0.; 3], toe * 0.15, true);
         let _ = k;
@@ -182,6 +184,7 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<Claw> {
     // ---- feet
     let (knuckle, tip) = (at(p.fore[4]), at(p.fore[5]));
     let (knuckle2, tip2) = (at(p.hind[3]), at(p.hind[4]));
+    let furred = p.skull.ear_size[0] > 0.;
     match p.foot {
         Foot::Paw { wide, toe, .. } => {
             if p.flat() {
@@ -193,12 +196,12 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<Claw> {
                 put(m, &nodes, UP, [0.022, 0.03], 0.035, true);
             }
             m.part = Part::Arm;
-            paw(m, knuckle, tip, wide, toe, true, &mut claws);
+            paw(m, knuckle, tip, wide, toe, [true, furred], &mut claws);
             // The dew claw and the pad behind the wrist.
             let wrist = at(p.fore[3]);
             m.egg(add(wrist, [0.004, p.fore_r[p.fore_r.len() - 3][4] * 0.92, -wide * 0.40]), [toe * 0.6, toe * 0.5, toe * 0.7], [0.; 3], toe * 0.6, true);
             m.part = Part::Leg;
-            paw(m, knuckle2, tip2, wide * 0.94, toe * 0.96, false, &mut claws);
+            paw(m, knuckle2, tip2, wide * 0.94, toe * 0.96, [false, furred], &mut claws);
         }
         Foot::Talon { wide, toe, .. } => {
             m.part = Part::Arm;

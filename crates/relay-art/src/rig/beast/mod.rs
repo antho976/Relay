@@ -55,13 +55,13 @@ struct Cuts {
 }
 
 impl Cuts {
-    /// The neck is cut that share of the way along its last bone.
-    fn new(p: &Plan, share: f32) -> Cuts {
+    /// The neck is cut that share of the way along its last bone, and what hangs before it lower than that share of its height is the breast's.
+    fn new(p: &Plan, [share, under]: [f32; 2]) -> Cuts {
         let neck = body::neck_line(p);
         let n = neck.len();
         let (a, b) = (neck[n - 2], neck[n - 1]);
         let low = |j: &[f32; 3], k: &[f32; 3]| k[1] + (j[1] - k[1]) * 0.35;
-        Cuts { neck: lerp(a, b, share), low: lerp(a, b, share)[2] * 0.5, ahead: unit(sub(b, a)), fore: if p.four() { low(&p.fore[3], &p.fore[4]) } else { 0. }, hind: if p.flat() { p.hind[2][1] + 0.05 } else { low(&p.hind[2], &p.hind[3]) } }
+        Cuts { neck: lerp(a, b, share), low: lerp(a, b, share)[2] * under, ahead: unit(sub(b, a)), fore: if p.four() { low(&p.fore[3], &p.fore[4]) } else { 0. }, hind: if p.flat() { p.hind[2][1] + 0.05 } else { low(&p.hind[2], &p.hind[3]) } }
     }
 
     /// How far a place is toward the head from the cut across the neck.
@@ -86,7 +86,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let claws = body::pieces(&p, &h, &mut m);
     head::skull(&h, &mut m);
     body::coat(&p, &h, &mut m);
-    head::pieces(&h, &mut m);
+    head::pieces(&h, p.kind.horns, p.horns, &mut m);
     let size = 1. / r.height as f32;
     let mut stuff: Vec<(usize, String)> = Vec::new();
     for x in more {
@@ -104,8 +104,10 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let f = Field::new(m.pieces);
     // ---- each part of the left half in its own grid
     let (cell, hc, nc) = (0.0058f32, 0.0062 * h.long, 0.0026);
-    let joined = |share: f32| -> Result<(Cuts, Skin), String> {
-        let mut c = Cuts::new(&p, share);
+    // Without a share its neck is not cut: head and body in one grid, fine enough for the head and slower for it.
+    let joined = |share: Option<[f32; 2]>| -> Result<(Cuts, Skin), String> {
+        let mut c = Cuts::new(&p, share.unwrap_or([0.35, 0.5]));
+        let cell = if share.is_some() { cell } else { (hc * 1.25).clamp(0.0032, 0.0045) };
         let (lo, hi) = f.bounds();
         let std = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
         let room = |lo: V3, hi: V3, cell: f32| Room { at: [-2. * cell, lo[1], lo[2]], axes: std, size: [hi[0] + 2. * cell, hi[1] - lo[1], hi[2] - lo[2]], cell };
@@ -129,7 +131,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         };
         let mut rooms = vec![
             room([0., lo[1], if c.fore > 0. { c.fore.min(c.hind) } else { c.hind }.min(p.tail.iter().map(|t| t[1] - 1.5 * t[2]).fold(f32::MAX, f32::min)) - 4. * cell], hi, cell),
-            over(0.),
+            if share.is_some() { over(0.) } else { room([0.; 3], [cell; 3], cell) },
             foot(&p.hind[3], &p.hind[4], c.hind, if p.flat() { p.hind[3][0] - p.hind[2][0] } else if p.four() { 0. } else { 0.10 }),
         ];
         if p.four() { rooms.push(foot(&p.fore[4], &p.fore[5], c.fore, 0.)) }
@@ -139,34 +141,33 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
         let (mut skin, mut top, mut hind, mut fore) = (next(), next(), next(), next());
         rayon::join(|| {
             skin.keep(&|p| p[0], cell * 0.3);
-            skin.keep(&|p| -c.at_neck(p) - cell * 0.6, cell * 0.25);
+            if share.is_some() { skin.keep(&|p| -c.at_neck(p) - cell * 0.6, cell * 0.25) }
             skin.keep(&|p| -at_foot(p, true).max(at_foot(p, false)) - cell * 0.5, cell * 0.25);
             largest(&mut skin, p.at("spine_02"));
         }, || {
-            rayon::join(|| crown(&mut top), || for (x, is) in [(&mut fore, true), (&mut hind, false)].into_iter().filter(|x| !x.1 || p.four()) {
+            rayon::join(|| if share.is_some() { crown(&mut top) }, || for (x, is) in [(&mut fore, true), (&mut hind, false)].into_iter().filter(|x| !x.1 || p.four()) {
                 x.keep(&|p| p[0], nc * 0.3);
                 x.keep(&|p| at_foot(p, is) - nc * 0.6, nc * 0.25);
                 let j = if is { p.fore[4] } else { p.hind[3] };
                 largest(x, place(j[0], j[1], j[2]));
             });
         });
-        if skin.sew(&top, &|p| c.at_neck(p), cell * 1.5).is_err() {
+        if share.is_some() && skin.sew(&top, &|p| c.at_neck(p), cell * 1.5).is_err() {
             top = Skin::of(&f, &over(0.30));
             crown(&mut top);
             skin.sew(&top, &|p| c.at_neck(p), cell * 1.5).map_err(|e| format!("neck: {e}"))?;
         }
         if p.four() { skin.sew(&fore, &|p| at_foot(p, true), cell * 1.5).map_err(|e| format!("foreleg: {e}"))? }
         skin.sew(&hind, &|p| at_foot(p, false), cell * 1.5).map_err(|e| format!("hind leg: {e}"))?;
+        // Whole but for the middle, where its other half goes on.
+        if let Some((a, _)) = skin.rims().into_iter().find(|(a, b)| skin.at[*a as usize][0].max(skin.at[*b as usize][0]) > cell * 0.1) {
+            let q = mul(skin.at[a as usize], 1. / size);
+            return Err(format!("its skin has a hole near ({:.2}, {:.2}, {:.2}): two parts run into each other. Bring legs=, neck=, head= or bulk= nearer to the kind's usual", q[0], q[1], q[2]));
+        }
         Ok((c, skin))
     };
-    // Where a head sits so that the rim of one part misses the other's, the neck is cut a little further on or back.
-    let near = |e: String, share: f32| if e.starts_with("neck") { joined(share).map_err(|_| "neck: head and body run into each other. Bring neck=, head= or bulk= nearer to the kind's usual".to_string()) } else { Err(e) };
-    let (c, mut skin) = joined(0.35).or_else(|e| near(e, 0.55)).or_else(|e| near(e, 0.20))?;
-    // Whole but for the middle, where its other half goes on.
-    if let Some((a, _)) = skin.rims().into_iter().find(|(a, b)| skin.at[*a as usize][0].max(skin.at[*b as usize][0]) > cell * 0.1) {
-        let q = mul(skin.at[a as usize], 1. / size);
-        return Err(format!("its skin has a hole near ({:.2}, {:.2}, {:.2}): two parts run into each other. Bring legs=, neck=, head= or bulk= nearer to the kind's usual", q[0], q[1], q[2]));
-    }
+    // Where a head hangs so that the rim of one part misses the other's, the neck is cut a little further on, and at last not at all.
+    let (c, mut skin) = joined(Some([0.35, 0.5])).or_else(|_| joined(Some([0.55, 0.5]))).or_else(|_| joined(None))?;
     // ---- even triangles, as many as were asked for
     let l = h.long;
     let mut spots: Vec<(V3, f32, f32)> = vec![(h.eye(), h.ball() * 1.15, 0.0095 * l), (h.p(0.02, h.of.nose[0], h.of.nose[1]), 0.05 * l, 0.014 * l), (h.p(0., 0.45, 0.), 0.45 * l, 0.050 * l)];
@@ -199,7 +200,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     let fine = (r.tris as f32 / 36_000.).sqrt().clamp(0.45, 1.5);
     let some = |n: f32, least: usize| ((n * fine).round() as usize).max(least);
     let hard = if p.horns > 0. { p.kind.horns.iter().map(|x| 280. * fine * fine * (1. + 0.4 * x.tines.len() as f32) * if x.root[2] < 1e-4 { 1. } else { 2. }).sum::<f32>() + p.kind.crest.map_or(0., |c| c.many as f32 * 60.) } else { 0. } + if p.wing.is_some() { 7300. * fine * fine } else { 0. };
-    let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - 2400. - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
+    let want = (r.tris as f32 * if hairy { 1. - FUR } else { 1. } - if matches!(p.foot, Foot::Paw { .. }) { 3600. } else { 2400. } - long - hard).max(0.3 * r.tris as f32).max(3000.) / 2.;
     let by = (skin.count(&sizes) / want).sqrt();
     skin.even(&f, &|p| sizes(p) * by, 9, &Default::default());
     skin.score(&|p| if p[2] > c.low { c.at_neck(p) } else { f32::NAN }, 0.35 * sizes(c.neck) * by);
@@ -277,7 +278,10 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     aside(upper, "Teeth", true, &[(skull, 1.)], 0.);
     aside(lower, "Teeth", true, &[(jaw, 1.)], 1.);
     aside(tongue, "Mouth", false, &[(jaw, 1.)], 1.);
+    let whiskers = bits::whiskers(&f, &h, r.seed, some(5., 3));
     if let Some([_, toe, claw]) = p.foot.toes().filter(|_| p.claws > 0.) {
+        // What draws its claws in shows no more than their points.
+        let toe = toe * (claw / 0.020).clamp(0.35, 1.);
         for (fore, bone) in [(true, if p.four() { "foretoe_l" } else { "middle_01_l" }), (false, "ball_l")] {
             let mut s = Skin::default();
             for x in claws.iter().filter(|x| x.fore == fore) {
@@ -285,7 +289,7 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
                 // Up and over, its point just off the floor.
                 let fall = -(way[2] + (x.at[2] - 0.004) / long).max(0.05);
                 let bend = if fore && !p.four() { [0., 0.45, -0.25] } else { [0., 0., if x.long > 1.2 { fall * 0.62 } else { fall }] };
-                bits::join(&mut s, bits::spike(x.at, way, bend, long, [toe * 0.36 * x.thick, toe * 0.52 * x.thick], 6, 7));
+                bits::join(&mut s, bits::spike(x.at, way, bend, long, [toe * 0.36 * x.thick, toe * 0.52 * x.thick], some(6., 4), some(7., 5)));
             }
             if !s.at.is_empty() { aside(s, "Claw", true, &[(id(bone), 1.)], 0.) }
         }
@@ -296,13 +300,10 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
     for x in p.kind.horns.iter().filter(|_| p.horns > 0.) {
         let r = [x.thick * l * p.horns.sqrt(); 2];
         let way = unit(h.way(x.way[0], x.way[1], x.way[2]));
-        // Where the skin is, whatever the head's shape, and in it as deep as its root is wide.
-        let mut at = f.onto(h.p(x.root[2], x.root[0], x.root[1]), 0.003, 0.05);
-        let n = unit(f.slope(at, 0.004));
+        // In the bone the head has for it.
+        let at = sub(h.p(x.root[2], x.root[0], x.root[1]), mul(way, 0.3 * r[0]));
         let (middle, chin) = (x.root[2] < 1e-4, (h.of_jaw(at) * 10.).round() / 10.);
         let k = horns.iter().position(|g| g.0 == middle && g.1 == chin).unwrap_or_else(|| { horns.push((middle, chin, Skin::default())); horns.len() - 1 });
-        let lean = dot(n, way).max(0.3);
-        at = sub(at, mul(way, r[0] * (0.35 + (1. - lean * lean).sqrt() / lean)));
         let s = bits::spike(at, way, h.way(x.bend[0], x.bend[1], x.bend[2]), x.long * l * p.horns, r, some(12., 5), some(10., 6));
         bits::join(&mut horns[k].2, s);
         let whole = x.long * l * p.horns;
@@ -328,6 +329,14 @@ fn make(r: &BeastRecipe, more: &[More]) -> Result<Human, String> {
             let moves = moves(&on, &|_| None, &jaw, true);
             out.parts.push(Group { mats: vec![mat.into(); l.skin.tris.len()], hang: l.hang, moves, up: l.up, at: l.skin.at, tris: l.skin.tris, still: Vec::new() });
         }
+    }
+    // Each whisker goes with the lip it stands in.
+    if !whiskers.0.at.is_empty() {
+        let (mut s, roots) = whiskers;
+        mirror_apart(&mut s);
+        let root: Vec<V3> = roots.iter().copied().chain(roots.iter().map(|q| [-q[0], q[1], q[2]])).collect();
+        let moves = r.shapes.iter().map(|n| (n.clone(), root.par_iter().map(|q| head::moved(&h, n, *q, None, h.of_jaw(*q), 0.)).collect())).collect();
+        out.parts.push(Group { mats: vec!["Whisker".into(); s.tris.len()], hang: root.iter().map(|q| part(h.of_jaw(*q))).collect(), moves, up: vec![[0.; 3]; s.at.len()], at: s.at, tris: s.tris, still: Vec::new() });
     }
     // What hangs as the skin beside it does, or on bones by name.
     let mut hung = |s: Skin, mat: &str, both: bool, hang: Vec<Vec<(u16, f32)>>| {

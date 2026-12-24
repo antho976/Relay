@@ -2,7 +2,7 @@
 //! shape of its face moves each place.
 
 use super::build::Plan;
-use super::kinds::Skull;
+use super::kinds::{Horn, Skull};
 use crate::rig::grow::Form;
 use crate::rig::human::body::Make;
 use crate::rig::human::field::{smooth, Node, Part, Path, Press, Shape, What};
@@ -225,7 +225,7 @@ pub fn skull(h: &Head, m: &mut Make) {
 }
 
 /// What its fur does not lie over: its eyes' hollows, nose, lips and ears.
-pub fn pieces(h: &Head, m: &mut Make) {
+pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     let (k, l) = (h.of, h.long);
     let turn = [[1., 0., 0.], h.ahead, h.up];
     m.part = Part::Head;
@@ -269,6 +269,12 @@ pub fn pieces(h: &Head, m: &mut Make) {
     m.put(Shape::Lump(Form::Egg { at: h.p(0., h.front() - 0.03, h.lips_at(1.) - 0.10), r: [0.25 * l, 0.16 * l, 0.16 * l], turn }), What::Press(chin), false);
     let half = (h.front() - h.corner()) * h.muzzle * 0.5 + 0.10;
     m.put(Shape::Lump(Form::Egg { at: mid, r: [0.25 * l, half * l, 0.12 * l], turn }), What::Press(press), false);
+    // ---- the bone a horn grows from, under the skin: it swells round the root
+    for x in horns.iter().filter(|_| much > 0.) {
+        let (at, r) = (h.p(x.root[2], x.root[0], x.root[1]), x.thick * l * much.sqrt());
+        let way = unit(h.way(x.way[0], x.way[1], x.way[2]));
+        m.put(Shape::Lump(Form::Bar { a: sub(at, mul(way, 0.8 * r)), b: add(at, mul(way, 0.75 * r)), ra: 1.42 * r, rb: 1.08 * r }), What::Join(0.8 * r), x.root[2] > 1e-4);
+    }
     if k.ear_size[0] <= 0. { return }
     // ---- ears: a leaf, hollow toward where it opens
     m.part = Part::Ear;
@@ -327,8 +333,9 @@ pub fn moved(h: &Head, name: &str, p: V3, lid: Option<V3>, jaw: f32, ear: f32) -
             let turn = |d: V3, axis: V3, a: f32| { let (s, c) = a.sin_cos(); add(add(mul(d, c), mul(cross(axis, d), s)), mul(axis, dot(axis, d) * (1. - c))) };
             let way = if cross(side, along)[1] > 0. { 1. } else { -1. };
             let _ = face;
-            let e = turn(turn(d, along, 0.9 * ear), side, 1.05 * way * ear);
-            back(sub(e, d))
+            let e = turn(turn(d, along, 0.72 * ear), side, 0.78 * way * ear);
+            // Drawn out of the head a little as it folds, or its back edge sinks into the skull.
+            back(add(sub(e, d), mul(along, 0.018 * l * ear)))
         }
         "snarl" | "sniff" => {
             let s = h.of_place(q);

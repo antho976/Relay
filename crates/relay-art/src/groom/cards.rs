@@ -52,10 +52,20 @@ pub struct Cards {
 const TILES: usize = 15;
 const TONED: usize = 32;
 /// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
-const TALL: f32 = 1.5;
+const TALL: f32 = 2.8;
 
-/// A strip of fur is a lock drawn to a point: how wide it is so far along, beside a plain one. Its picture grows solid from afar, and it must still look like hair then.
-fn point(v: f32) -> f32 { mix(0.55, 1., ease(v / 0.16)) * mix(1., 0.16, ease((v - 0.28) / 0.72)) }
+/// How wide a strip of fur is so far along, beside a plain one.
+fn point(v: f32) -> f32 { mix(0.80, 1.1, ease(v / 0.12)) * mix(1., 0.80, ease((v - 0.5) / 0.5)) }
+
+/// Small locks drawn on a strip of fur, each with a point of its own: one point to a strip is a feather.
+const POINTS: usize = 5;
+
+/// Where a hair that grows so far across a strip of fur ends, as a share of the strip, and the middle of the lock it goes to.
+fn tuft(seed: u32, mid: u32, root: f32) -> (f32, f32) {
+    let k = (((root * 0.5 + 0.5) * POINTS as f32) as usize).min(POINTS - 1) as u32;
+    let own = |i: u32| luck(seed, mid * POINTS as u32 + k, i);
+    (0.58 + 0.42 * own(96), (k as f32 + 0.5 + 0.5 * (own(97) - 0.5)) / POINTS as f32 * 2. - 1. + 0.25 * (own(98) - 0.5))
+}
 
 /// Hairs that go on one strip.
 struct Lock {
@@ -421,7 +431,8 @@ impl Piece {
             let hang = g.hold(&g.locks[1][l.mid as usize], v * l.end);
             for (k, p) in edge(*j).into_iter().enumerate() {
                 let x = if (k == 0) != flip { 0. } else { 1. };
-                self.at.push(p);
+                // A coat's strip that lies along the edge of a foot goes no lower than the floor the beast stands on.
+                self.at.push(if g.varied { [p[0], p[1], p[2].max(0.08 * g.cm)] } else { p });
                 // Round, as the lock is that it stands for.
                 self.up.push(unit(add(l.up[*j], mul(l.side[*j], if k == 0 { -0.45 } else { 0.45 }))));
                 self.side.push(if flip { mul(l.side[*j], -1.) } else { l.side[*j] });
@@ -551,7 +562,7 @@ fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 5_000,
-        "fur" => 24_000,
+        "fur" => 30_000,
         "buzz" => 3_000,
         _ if s.curl[0] > 0. && s.long > 20. => 30_000,
         _ if s.long > 20. => 24_000,
@@ -584,7 +595,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             let sorts: Vec<(usize, Vec<u32>)> = shares.iter().map(|x| { let of = g.sorted(&p, count(*x)); (of.iter().max().map_or(0, |m| *m as usize + 1), of) }).collect();
             out.lods = sorts.iter().map(|(n, of)| g.laid(&p, &few, of, *n)).collect();
             // ---- pictures of some of them, from the sparsest to the densest
-            let size = if scalp { (192, 1024) } else if s.long > 1.2 { (64, 256) } else { (64, 128) };
+            let size = if scalp { (192, 1024) } else if g.varied { (128, 256) } else if s.long > 1.2 { (64, 256) } else { (64, 128) };
             let locks = &out.lods[0];
             let mut order: Vec<usize> = (0..locks.len()).collect();
             order.sort_by(|a, b| locks[*a].streak.cmp(&locks[*b].streak).then(locks[*a].dense.total_cmp(&locks[*b].dense)).then(a.cmp(b)));
@@ -732,7 +743,9 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
         let deep = ((z - low) / (high - low).max(1e-9)).clamp(0., 1.);
         // A hair is finer than the picture is: as wide as it can show, and there as much as it covers.
         let real = 1.9 * s.wide[*k] / mean * w / 2.;
-        let least = if g.varied { 1.0 } else { 0.6 };
+        let least = if g.varied { 1.1 } else { 0.6 };
+        let across = |u: f32| { let j = ((u / l.end).min(1.) * (rows - 1) as f32) as usize; dot(sub(at(&s.at[*k * s.n..(*k + 1) * s.n], end, u), l.line[j]), l.side[j]) / l.wide[j] };
+        let own = g.varied.then(|| tuft(g.seed, l.mid, across(0.12 * end).clamp(-1., 1.)));
         let (half, there) = (real.max(least), (real / least).clamp(0.6, 1.));
         let steps = s.n * 2;
         let mut was: Option<[f32; 2]> = None;
@@ -745,13 +758,14 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
             let t = x - m as f32;
             let q = at(&s.at[*k * s.n..(*k + 1) * s.n], end, u);
             let off = dot(sub(q, lerp(l.line[m], l.line[m + 1], t)), lerp(l.side[m], l.side[m + 1], t)) / mix(l.wide[m], l.wide[m + 1], t);
-            let off = if g.varied { off * point(v) } else { off };
+            let (off, v) = match own { Some((e, mid)) => (mix(off, mid, 0.86 * ease(v * 1.05)), v * e * mix(0.84, 1., luck(g.seed, i, 99))), None => (off, v) };
             let now = [(0.5 + 0.47 * off) * w, v * h];
             if let Some(a) = was {
                 let (color, glow) = g.look.at(tint, u);
                 let thin = 1. - 0.45 * ease((u / end - 0.75) / 0.25);
                 // Deep in the lock, and at its roots, little light gets.
-                let light = mix(0.42, 1., deep.powf(0.7)) * mix(0.62, 1., ease(v * 6.)) * mix(0.72, 1., luck(g.seed, i, 95));
+                let low = if g.varied { [0.74, 0.80] } else { [0.42, 0.62] };
+                let light = mix(low[0], 1., deep.powf(0.7)) * mix(low[1], 1., ease(v * 6.)) * mix(0.72, 1., luck(g.seed, i, 95));
                 let color = mul(color, mix(1., light, 0.35));
                 out.line(a, now, half * thin, there, &super::sheet::Ink { color, glow, light, id: luck(g.seed, i, 93), rough: rough(g), lean: 0.35 * off });
             }

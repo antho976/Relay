@@ -150,7 +150,8 @@ impl Plan {
         let three = |p: &[f32; 3]| [p[0] * size, up(p[1]) * size, p[2] * size];
         let mut back: Vec<(&'static str, [f32; 2])> = k.back.iter().map(|(n, f, z)| (*n, two([*f, *z]))).collect();
         let base = back.iter().find(|b| b.0 == "neck_01").map_or([0.; 2], |b| b.1);
-        let neck = r.neck as f32 * (1. - 0.12 * young);
+        // A large head hangs clear of the chest only on a neck that is long enough.
+        let neck = (r.neck as f32 * (1. - 0.12 * young)).max(0.5 * r.head as f32 * (1. + 0.14 * young));
         for b in back.iter_mut().filter(|b| b.0.starts_with("neck") || b.0 == "head") {
             b.1 = std::array::from_fn(|i| base[i] + (b.1[i] - base[i]) * neck);
         }

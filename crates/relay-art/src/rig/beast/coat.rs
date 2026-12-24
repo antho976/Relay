@@ -172,7 +172,21 @@ impl Hide {
     /// The hair at a place of the body as it was made, in metres, whose skin faces `n`.
     pub fn hair(&self, p: V3, n: V3) -> Hair {
         let q = mul(p, 1. / self.size);
-        Hair { way: self.lie(q, n).0, long: self.long(p), thick: self.thick(q) * self.size }
+        // In an ear it stands up from the root and across the hollow, off the skin; round its edge it is a fringe.
+        let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
+        Hair { way: self.way(q, n), long: self.long(p), thick: (self.thick(q) + 0.011 * ear * self.plan.fur.min(1.)) * self.size }
+    }
+
+    /// Which way a hair goes from a place in heights whose skin faces `n`.
+    pub fn way(&self, q: V3, n: V3) -> V3 {
+        let own = self.lie(q, n).0;
+        let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
+        if ear <= 0. { return own }
+        let ([along, across, _], side) = (self.head.ear_axes(), if q[0] < 0. { -1. } else { 1. });
+        let d = sub([q[0].abs(), q[1], q[2]], self.head.ear_root());
+        // From either edge toward the middle and up.
+        let to = sub(along, mul(across, 0.7 * (dot(d, across) / 0.03).clamp(-1., 1.)));
+        unit(add(mul(own, 1. - ear), mul([to[0] * side, to[1], to[2]], ear)))
     }
 
     fn thick(&self, q: V3) -> f32 { self.plan.coat_at(q, self.head.of_place(q)) }
@@ -195,7 +209,7 @@ impl Hide {
             let (k, t) = (place(k[0], k[1], k[2]), place(t[0], t[1], t[2]));
             let on = (k[1] - q[1]) / (k[1] - t[1]).max(1e-4);
             let x = (q[0].abs() - k[0] - (t[0] - k[0]) * on.clamp(0., 1.)) / (wide * w * super::body::apart(on));
-            ease(1. - (x - x.round().clamp(-1., 1.)).abs() / 0.20) * ease((on - 0.28) / 0.25) * ease((1.35 - on) / 0.2)
+            ease(1. - (x - x.round().clamp(-1., 1.)).abs() / 0.20) * ease((on - if self.plan.skull.ear_size[0] > 0. { 0.50 } else { 0.28 }) / 0.25) * ease((1.35 - on) / 0.2)
         }).fold(0f32, f32::max)
     }
 
@@ -287,7 +301,9 @@ impl Hide {
         for t in &pl.tail { if len(sub(q, place(t[0], t[1], 0.))) < t[2] * 1.6 { s = s.min((t[2] / 0.10).clamp(0.25, 1.)) } }
         let h = self.head.of_place(q);
         s = s.min(0.34 + 0.66 * ease((0.05 - h[1]) / 0.55 + 0.2).max(if h[0] > 0.6 || h[2].abs() > 0.8 { 1. } else { 0. }));
-        s * 0.030 * self.size
+        // Broad plates down the middle of the back.
+        s *= 1. + 0.8 * ease(1. - q[0] / 0.055);
+        s * 0.0175 * self.size
     }
 }
 

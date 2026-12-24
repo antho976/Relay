@@ -182,8 +182,9 @@ Once built, a changed colour paints again in under a second at 2048; the sculpte
 Everything is in metres, +Z up, facing -Y, with the feet on z = 0; exported files are Y up as glTF
 asks. The two-legged templates carry the names of Unreal's mannequin.
 
-- **People ready made.** `human()` gives skeleton and skin in one call: seven kinds (human, child, elf,
-  dwarf, goblin, giant, toon), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
+- **People ready made.** `human()` gives skeleton and skin in one call: ten kinds (human, child, elf,
+  dwarf, goblin, giant, orc, ogre, troll, toon; the three brutes have a skull, a stoop, arms and a hide of their own,
+  `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
@@ -246,14 +247,15 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   anatomy, a head with lids, lips, teeth and tongue, weights, face shapes. `kinds.rs` holds each kind's own proportions, all in heights at
   the withers: where the blade, elbow, wrist, stifle and hock sit, trunk and neck as rings, each leg's outline, the muscles that show, the
   skull; `build.rs` the sliders over them. The flesh goes through the same field, mesher, evening and mirror as a person's
-  (`human/field.rs`, `human/skin.rs`). What stands clear of the skin is a mesh of its own: claws, horns, a crest, wings (arm, four fingers,
+  (`human/field.rs`, `human/skin.rs`). What stands clear of the skin is a mesh of its own: claws, horns, a crest, whiskers, wings (arm, four fingers,
   membrane held at the flank), and hair long enough to have a shape: locks over a long coat (`Fur`), mane, forelock and tail (`Hair`).
   `coat.rs` says of any place which way hair or scales lie there, how long and how thick; paint, locks and anything that draws strands
   read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). Once painted, a beast with hair grows its coat from it
   as strands, unasked (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand
   of the colour the paint has at its root (`tex/tone.rs`). `f.groom("fur", ...)` says otherwise how it is to be, and `f.beast(hair="solid")`
   keeps the locks of mesh. A game gets strips of it only where the coat is long; short hair is the skin's own picture. Strands and strips go
-  with the bones and with the shapes of the face (`Groom.stir`).
+  with the bones and with the shapes of the face (`Groom.stir`). A coat is drawn by the strand while a pixel is under 6 mm, which is a whole
+  animal in a picture; farther off, and in a game, as strips, each a sheet of five small locks with points of their own (`groom/cards.rs`).
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
   for a roar or a leap; and `fly()` on its own wings. `Kind.stands` says whether what is before its hind legs is two more of them, arms

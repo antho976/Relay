@@ -156,8 +156,9 @@ fn sliders_do_what_they_say() {
     assert!(bare.joint("wing_01_l").is_none());
     let (w, shorn) = (one("wolf", ""), one("wolf", ", fur=0"));
     assert!(has(&w, "Fur") && !has(&shorn, "Fur"));
-    // At both ends of every slider it is still whole.
-    for (kind, ends) in [("wolf", "bulk=0, muscle=1, legs=1.5, neck=1.6, head=.6, muzzle=1.5, ears=2, tail=2, fur=2"), ("bear", "bulk=1, muscle=0, age=0, legs=.6, neck=.6, head=1.6, muzzle=.6, ears=.4, tail=.3"), ("dragon", "bulk=1, age=1, legs=.6, neck=1.6, muzzle=1.5, horns=2.5, wings=2, tail=2, claws=2.5"), ("horse", "bulk=1, age=0, legs=1.5, neck=.6, head=1.6, ears=2, tail=.3")] {
+    assert!(has(&one("cat", ""), "Whisker") && !has(&d, "Whisker"));
+    // At both ends of every slider it is still whole, a fat throat that runs into a short jaw too.
+    for (kind, ends) in [("bear", "bulk=1, muzzle=.6"), ("wolf", "bulk=0, muscle=1, legs=1.5, neck=1.6, head=.6, muzzle=1.5, ears=2, tail=2, fur=2"), ("bear", "bulk=1, muscle=0, age=0, legs=.6, neck=.6, head=1.6, muzzle=.6, ears=.4, tail=.3"), ("dragon", "bulk=1, age=1, legs=.6, neck=1.6, muzzle=1.5, horns=2.5, wings=2, tail=2, claws=2.5"), ("horse", "bulk=1, age=0, legs=1.5, neck=.6, head=1.6, ears=2, tail=.3")] {
         let f = one(kind, &format!(", {ends}"));
         let found = check(&f);
         assert!(found.is_empty(), "{kind} {ends}: {found:?}");
@@ -244,6 +245,9 @@ fn its_coat_goes_with_it() {
     let mat = f.mesh.u32s("mat").unwrap();
     let strips: std::collections::HashSet<u32> = (0..f.mesh.faces()).filter(|t| mat[*t] == slot).flat_map(|t| f.mesh.face_verts(t).to_vec()).collect();
     assert!(f.morphs[0].moves.iter().any(|(v, d)| strips.contains(v) && len(*d) > 0.03), "strips that stay where the ear was");
+    // Long hair at the edge of a sole lies on the floor, not in it.
+    let bear = made("f = Figure('SK_A')\nf.beast('bear', tris=9000)\nf.clip('Idle', 1).idle()\nf.texture(tex.body(f), size=64)\nf.done()\n").remove(0);
+    assert!(check(&bear).is_empty(), "{:?}", check(&bear));
     // Painted, it has it unasked; as locks of mesh where that is said.
     let of = |x: &str| made(&format!("f = Figure('SK_A')\n{x}\nf.done()\n")).remove(0);
     assert!(of("f.beast('rat', tris=6000)\nf.texture(tex.body(f), size=64)").grooms.iter().any(|g| g.kind == "fur"));
