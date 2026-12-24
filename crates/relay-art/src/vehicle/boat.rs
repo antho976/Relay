@@ -171,7 +171,7 @@ fn oar(b: &mut Rig, bone: &str, f: &Frame) {
         (0..12).map(|k| { let a = std::f64::consts::TAU * k as f64 / 12.; let (x, y) = (a.cos(), a.sin()); let e = x.abs().powi(2); f.of([x * w, y * h * mix(1., 0.55, e) + spoon * e * 0.6, 1.18 + 0.56 * t]) }).collect()
     }).collect();
     s.loft(&rings, true, [true; 2]);
-    b.on(bone, M::Second).loft(&rings[m - 4..].iter().map(|r| { let c = mul(r.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / 12.); r.iter().map(|p| mad(c, sub(*p, c), 1.012)).collect::<Vec<P>>() }).collect::<Vec<_>>(), true, [true; 2]);
+    b.on(bone, M::Second).loft(&rings[m - 4..=m].iter().map(|r| { let c = mul(r.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / 12.); r.iter().map(|p| { let d = sub(*p, c); mad(*p, unit(d), 0.0012) }).collect::<Vec<P>>() }).collect::<Vec<_>>(), true, [true; 2]);
     let l = b.on(bone, M::Seat);
     l.hoop(f, &[[0.0240, -0.095], [0.0285, -0.090], [0.0290, 0.090], [0.0240, 0.095]], n);
     l.hoop(f, &[[0.028, -0.085], [0.040, -0.082], [0.041, -0.068], [0.028, -0.064]], n);
