@@ -925,7 +925,13 @@ async fn call_tool_as(instance: Instance, actor: &Actor, token: Option<&str>, na
             }
         }
         if name == relay_bus::ops::design::Render::NAME {
-            return Ok(render_success(value, mail.as_ref()));
+            let closer = closer_looks(&mut client, actor, token, &request.payload, &value).await;
+            let mut shown = render_success(value, None);
+            if let Some(content) = shown["content"].as_array_mut() {
+                content.extend(closer);
+                content.extend(mail_notice(mail.as_ref()));
+            }
+            return Ok(shown);
         }
         if apply {
             crate::design_calls::applied(value["design_id"].as_i64());
@@ -961,8 +967,11 @@ async fn apply_and_look(client: &mut Client, actor: &Actor, token: Option<&str>,
     match client.call(&request, |_| {}).await {
         Ok(response) if response.ok => {
             mail = response.mail.clone().or(mail);
-            let shown = render_success(response.result.unwrap_or_else(|| json!({})), None);
+            let value = response.result.unwrap_or_else(|| json!({}));
+            let closer = closer_looks(client, actor, token, &request.payload, &value).await;
+            let shown = render_success(value, None);
             content.extend(shown["content"].as_array().cloned().unwrap_or_default());
+            content.extend(closer);
         }
         Ok(response) => {
             mail = response.mail.clone().or(mail);
@@ -975,6 +984,44 @@ async fn apply_and_look(client: &mut Client, actor: &Actor, token: Option<&str>,
         content.push(notice);
     }
     json!({"content":content,"isError":false})
+}
+
+/// What follows a picture `shown` (design.render's answer to `asked`) whose words are too small
+/// to read: each screen in it on its own, up to [`CLOSER_MAX`], and the names of those that are
+/// not pictured. Only their names when the caller chose the picture's size. Nothing after a
+/// picture that reads, or when the page cannot be read.
+///
+/// [`CLOSER_MAX`]: crate::design_calls::CLOSER_MAX
+async fn closer_looks(client: &mut Client, actor: &Actor, token: Option<&str>, asked: &Value, shown: &Value) -> Vec<Value> {
+    use relay_bus::ops::design::{Get, Render};
+    let Some(closer) = crate::design_calls::Closer::of(asked, shown) else { return Vec::new() };
+    let page = json!({"design_id": asked["design_id"], "page": closer.page});
+    let Some(whole) = read(client, actor, token, Get::NAME, page.clone()).await else { return Vec::new() };
+    let changed = if asked["since_rev"].is_null() { None } else {
+        let mut since = page;
+        since["since_rev"] = asked["since_rev"].clone();
+        read(client, actor, token, Get::NAME, since).await
+            .map(|got| got["nodes"].as_array().into_iter().flatten().map(|n| n["id"].clone()).collect::<Vec<_>>())
+    };
+    let nodes = whole["nodes"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let screens = closer.screens(nodes, changed.as_deref());
+    let (mut content, mut rest) = (Vec::new(), Vec::new());
+    for (i, screen) in screens.into_iter().enumerate() {
+        let drawn = if closer.sized() || i >= crate::design_calls::CLOSER_MAX { None } else {
+            read(client, actor, token, Render::NAME, closer.one(&screen.0)).await
+        };
+        let picture = drawn.as_ref().and_then(|d| d.pointer("/png/path")).and_then(Value::as_str).and_then(|path| image_block(Path::new(path), &RENDERS));
+        match (picture, drawn) {
+            (Some(picture), Some(drawn)) => {
+                let name = screen.1.map(|name| format!(" ({name})")).unwrap_or_default();
+                content.push(json!({"type":"text","text":format!("{:?}{name} on its own, at scale {}:", screen.0, drawn["scale"])}));
+                content.push(picture);
+            }
+            _ => rest.push(screen),
+        }
+    }
+    content.extend(closer.rest(&rest).map(|text| json!({"type":"text","text":text})));
+    content
 }
 
 /// Arguments as models sometimes write them: an array or an object sent as the string of its

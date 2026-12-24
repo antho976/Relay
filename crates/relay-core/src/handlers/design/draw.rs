@@ -15,10 +15,10 @@ use super::get::{get, named_page, resolve_page};
 use super::{create, kind_of, live_design};
 use crate::engine::{Ctx, Engine, IntoBus, Unlocked};
 use crate::handlers::notes::assert_actor_project;
-use relay_bus::design::markup::{self, El, Part};
-use relay_bus::design::{explain, parts, NodeKind, NodeOp};
+use relay_bus::design::markup::{self, Edits, El, Part};
+use relay_bus::design::{explain, icons_for, parts, NodeKind, NodeOp};
 use relay_bus::error::BusError;
-use relay_bus::ops::design::{ApplyIn, Draw, DrawIn, DrawOut, GetIn, Read, ReadOut, Reply};
+use relay_bus::ops::design::{ApplyIn, ApplyOut, Draw, DrawIn, DrawOut, GetIn, Read, ReadIn, ReadOut, Reply};
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,6 +39,73 @@ fn lined(mut error: BusError, lines: &[u32]) -> BusError {
         }
     }
     error
+}
+
+/// How many edits of one draw are put right or left out before it is refused.
+const MENDS: usize = 12;
+
+/// `edits` run on `design`, all or none of them: the inner error is one of them refused, with
+/// nothing of the list written, so it can be put right and run again.
+fn run(ctx: &mut Ctx, design: i64, edits: &[Value], base_rev: Option<i64>) -> Result<Result<ApplyOut, BusError>, BusError> {
+    let mut ops = Vec::with_capacity(edits.len());
+    for (at, edit) in edits.iter().enumerate() {
+        match NodeOp::deserialize(edit) {
+            Ok(op) => ops.push(op),
+            Err(_) => {
+                let unread = explain(at, edit);
+                return Ok(Err(BusError::invalid("design.node_invalid", unread.message.clone()).with_details(unread.details())));
+            }
+        }
+    }
+    ctx.tx().execute_batch("SAVEPOINT drawn").bus()?;
+    let applied = apply(ctx, ApplyIn { design_id: design, ops, base_rev, lenient: None, reply: Some(Reply::Short), expect: None });
+    ctx.tx().execute_batch(if applied.is_ok() { "RELEASE drawn" } else { "ROLLBACK TO drawn; RELEASE drawn" }).bus()?;
+    Ok(applied)
+}
+
+/// Puts edit `at`, refused with `error`, right, and says how: an icon that is not there becomes the
+/// one its name most likely means, a field it cannot take goes, and failing that the edit does, with
+/// what was to stand in the node it adds.
+fn mend(edits: &mut Edits, at: usize, error: &BusError) -> Option<String> {
+    let why = error.message.as_str();
+    let field = error.details.as_ref().and_then(|details| details["field"].as_str()).map(|field| field.rsplit('.').next().unwrap_or(field).to_string());
+    let edit = &mut edits.ops[at];
+    let id = edit["node"]["id"].as_str().or_else(|| edit["id"].as_str()).unwrap_or_default().to_string();
+    let within = if edit["op"] == "add" { "node" } else { "set" };
+    if let (Some(field), Some(fields)) = (field, edit.get_mut(within).and_then(Value::as_object_mut)) {
+        if field == "icon" {
+            if let Some(name) = fields.get("icon").and_then(Value::as_str).map(str::to_string) {
+                let found = icons_for(&name).first().copied().filter(|found| *found != name);
+                fields.insert("icon".into(), json!(found.unwrap_or("circle")));
+                return Some(match found {
+                    Some(found) => format!("{id}: there is no icon {name:?}, so it is {found:?}; design.icon.list finds others"),
+                    None => format!("{id}: there is no icon {name:?} nor one like it, so a circle stands there; design.icon.list finds one by what it means"),
+                });
+            }
+        }
+        if !matches!(field.as_str(), "id" | "kind" | "parent") && fields.remove(&field).is_some() && (within == "node" || !fields.is_empty()) {
+            return Some(format!("{why} Drawn without its {field}."));
+        }
+    }
+    let gone = edits.ops.remove(at);
+    edits.lines.remove(at);
+    if gone["op"] == "add" {
+        // Whatever stood in it has nowhere to stand.
+        let mut lost = HashSet::from([id]);
+        let mut at = 0;
+        while at < edits.ops.len() {
+            let of = |key: &str| edits.ops[at]["node"][key].as_str().unwrap_or_default().to_string();
+            if edits.ops[at]["op"] == "add" && lost.contains(&of("parent")) {
+                lost.insert(of("id"));
+                edits.ops.remove(at);
+                edits.lines.remove(at);
+            } else {
+                at += 1;
+            }
+        }
+        edits.outer.retain(|id| !lost.contains(id));
+    }
+    Some(format!("{why} Left out; the rest is drawn."))
 }
 
 /// Every id the markup gives, so none made up for a tag without one takes it. Walked with a
@@ -89,16 +156,17 @@ fn kept(conn: &rusqlite::Connection, design: i64) -> rusqlite::Result<BTreeMap<S
     Ok(serde_json::from_str(&stored).unwrap_or_default())
 }
 
-/// The ready parts: what the Design plugin's `parts/relay.markup` names, placed in any design
-/// with no `<part>` of its own (Relay's window, sidebar, chat and panel; V5.md, step 7). A
+/// The ready parts: what the Design plugin's `parts/` name, placed in any design with no `<part>`
+/// of its own: Relay's window, sidebar, chat and panel (`relay.markup`; V5.md, step 7), and what
+/// nearly every screen of an app has (`screens.markup`). A
 /// part the design keeps under the same name comes first.
 pub(crate) fn ready() -> &'static BTreeMap<String, String> {
     static READY: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     READY.get_or_init(|| {
-        let Some(set) = crate::plugins::get("design").and_then(|plugin| plugin.file("parts/relay.markup")) else { return BTreeMap::new() };
-        parts::place(markup::read(set, false).els, &|_| None)
-            .map(|placed| placed.named.into_iter().filter_map(|(name, part)| Some((name, part?))).collect())
-            .unwrap_or_default()
+        let Some(plugin) = crate::plugins::get("design") else { return BTreeMap::new() };
+        ["parts/relay.markup", "parts/screens.markup"].into_iter().filter_map(|set| plugin.file(set))
+            .filter_map(|set| parts::place(markup::read(set, false).els, &|_| None).ok())
+            .flat_map(|placed| placed.named).filter_map(|(name, part)| Some((name, part?))).collect()
     })
 }
 
@@ -195,35 +263,49 @@ pub(super) fn register(e: &mut Engine) {
                 }).collect();
             markup::beside(&mut edits, on_page);
         }
-        let mut ops = Vec::with_capacity(edits.ops.len());
-        for (at, edit) in edits.ops.iter().enumerate() {
-            ops.push(NodeOp::deserialize(edit).map_err(|_| {
-                let unread = explain(at, edit);
-                lined(BusError::invalid("design.node_invalid", unread.message.clone()).with_details(unread.details()), &edits.lines)
-            })?);
-        }
+        ctx.tx().prepare_cached("UPDATE designs SET next_node = ?2 WHERE id = ?1").bus()?.execute(params![design.id, next_node]).bus()?;
+        // One edit that cannot run is put right or left out, and said: refused, a whole screen would be
+        // written again for it, which takes an agent longer than everything here.
+        let (mut mended, mut first) = (Vec::new(), None);
+        let applied = loop {
+            let error = match run(ctx, design.id, &edits.ops, p.base_rev)? {
+                Ok(applied) => break applied,
+                Err(error) => lined(error, &edits.lines),
+            };
+            let at = error.details.as_ref().and_then(|details| details["index"].as_u64()).map(|at| at as usize).filter(|at| *at < edits.ops.len());
+            let said = at.filter(|_| mended.len() < MENDS && !matches!(error.code.as_str(), "design.too_large" | "design.stale")).and_then(|at| mend(&mut edits, at, &error));
+            match said {
+                Some(said) if !edits.ops.is_empty() => {
+                    mended.push(said);
+                    first.get_or_insert(error);
+                }
+                // Nothing of it runs: refused by what was wrong first.
+                _ => return Err(first.unwrap_or(error)),
+            }
+        };
         let count = |op: &str| edits.ops.iter().filter(|edit| edit["op"] == op).count() as u32;
         let (added, changed) = (count("add"), count("update"));
-        ctx.tx().prepare_cached("UPDATE designs SET next_node = ?2 WHERE id = ?1").bus()?.execute(params![design.id, next_node]).bus()?;
-        let applied = apply(ctx, ApplyIn { design_id: design.id, ops, base_rev: p.base_rev, lenient: None, reply: Some(Reply::Short), expect: None })
-            .map_err(|error| lined(error, &edits.lines))?;
         if made {
             // Taking back the drawing of a design this call made takes the design with it.
             ctx.set_undo("design.delete", json!({"design_id": design.id}), None);
         }
         let mut warnings = read.warnings;
+        warnings.extend(mended);
         warnings.extend(edits.warnings);
         warnings.extend(applied.warnings);
         Ok(DrawOut { design_id: design.id, rev: applied.rev, prev_rev: applied.prev_rev, ids: edits.outer, added, changed, audit_id: applied.audit_id, parts: named, warnings })
     });
-    e.register_unlocked::<Read>(|ctx, p| {
-        let whole = p.nodes.is_none();
-        let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None, parts: None })?;
-        let parts = if whole { ctx.read(|conn| kept(conn, got.design.id).bus())? } else { BTreeMap::new() };
-        let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
-        let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
-        Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles, parts })
-    });
+    e.register_unlocked::<Read>(read);
+}
+
+/// `design.read`.
+pub(super) fn read(ctx: &mut Unlocked, p: ReadIn) -> Result<ReadOut, BusError> {
+    let whole = p.nodes.is_none();
+    let got = get(ctx, GetIn { design_id: p.design_id, page: p.page, pages_only: None, nodes: p.nodes, since_rev: None, parts: None })?;
+    let parts = if whole { ctx.read(|conn| kept(conn, got.design.id).bus())? } else { BTreeMap::new() };
+    let nodes = serde_json::to_value(&got).map_err(|why| BusError::internal(format!("design {}: its nodes do not write: {why}", p.design_id)))?;
+    let markup = markup::write(nodes["nodes"].as_array().map(Vec::as_slice).unwrap_or_default());
+    Ok(ReadOut { design_id: got.design.id, title: got.design.title, rev: got.design.rev, markup, colors: got.colors, styles: got.styles, parts })
 }
 
 #[cfg(test)]

@@ -2,14 +2,14 @@
 //! is what a click selects, its ancestors are the breadcrumb.
 
 use super::geom::{quads_overlap, segment_distance, Rect};
-use super::layout::{Placed, WALK};
+use super::layout::{Measure, Placed, WALK};
 use super::scene::Scene;
 use super::shapes;
 use relay_bus::design::{Node, NodeKind};
 
 /// Whether `(x, y)` is on `n`'s own shape (not its children), within `slop` page pixels for
 /// thin strokes: a box with its rounded corners, an ellipse's drawn slice, a polygon, a line's
-/// or path's stroke as it is drawn with its arrowheads.
+/// or path's stroke as it is drawn with its arrowheads and label.
 pub fn on_shape(scene: &Scene, placed: &Placed, n: &Node, rect: &Rect, x: f64, y: f64, slop: f64) -> bool {
     match n.kind {
         NodeKind::Polygon => shapes::inside(&shapes::node_polygon(n, rect), x, y) || {
@@ -22,6 +22,7 @@ pub fn on_shape(scene: &Scene, placed: &Placed, n: &Node, rect: &Rect, x: f64, y
             let pts = if curved { shapes::flatten_curve(&pts) } else { pts };
             let reach = n.stroke_width.unwrap_or(2.0) / 2.0 + slop;
             pts.windows(2).any(|w| segment_distance(x, y, w[0], w[1]) <= reach) || on_heads(scene, placed, n, rect, x, y, slop)
+                || on_label(scene, placed, n, rect, x, y)
         }
         NodeKind::Page | NodeKind::Group => false,
         // Only what is drawn: an arc's slice, not its missing part or its hole.
@@ -41,6 +42,7 @@ pub fn on_shape(scene: &Scene, placed: &Placed, n: &Node, rect: &Rect, x: f64, y
             (solid && shapes::inside(&outline, x, y))
                 || outline.windows(2).any(|w| segment_distance(x, y, w[0], w[1]) <= reach)
                 || on_heads(scene, placed, n, rect, x, y, slop)
+                || on_label(scene, placed, n, rect, x, y)
         }
         _ => {
             // Thin boxes keep a target of about twice the slop across; small ones a quarter of
@@ -55,7 +57,23 @@ pub fn on_shape(scene: &Scene, placed: &Placed, n: &Node, rect: &Rect, x: f64, y
 fn on_heads(scene: &Scene, placed: &Placed, n: &Node, rect: &Rect, x: f64, y: f64, slop: f64) -> bool {
     shapes::arrowheads(scene, placed, n, rect)
         .iter()
-        .any(|t| shapes::inside(t, x, y) || (0..3).any(|i| segment_distance(x, y, t[i], t[(i + 1) % 3]) <= slop))
+        .map(|head| &head.outline)
+        .any(|t| shapes::inside(t, x, y) || (0..t.len()).any(|i| segment_distance(x, y, t[i], t[(i + 1) % t.len()]) <= slop))
+}
+
+/// Whether `(x, y)` is on a line's words. Nothing here measures them, so their box is taken from
+/// how many letters they have: near enough to click on.
+fn on_label(scene: &Scene, placed: &Placed, n: &Node, rect: &Rect, x: f64, y: f64) -> bool {
+    struct Guess;
+    impl Measure for Guess {
+        fn measure(&self, n: &Node, _: Option<f64>) -> (f64, f64) {
+            let size = n.font_size.unwrap_or(16.0);
+            let words = n.text.as_deref().unwrap_or_default();
+            let (lines, longest) = words.split('\n').fold((0usize, 0usize), |(lines, longest), line| (lines + 1, longest.max(line.chars().count())));
+            (longest as f64 * size * 0.55, lines as f64 * size * n.line_height.unwrap_or(1.3))
+        }
+    }
+    shapes::line_label(scene, placed, n, rect, &Guess).is_some_and(|label| label.rect.contains(x, y))
 }
 
 /// The nodes under `(x, y)` on `page`, outermost first and deepest last: `[frame, card,

@@ -2,7 +2,7 @@ name: Relay v5 window
 
 # Relay v5's window (apps/relay-desktop: Rust on GPUI, docs/V5.md). Its Cargo workspace is apart
 # from the root one, so the root CI never builds it and the push check skips it
-# (.relay-check-skip). It builds on crates/relay-chat, relay-bus and relay-client through path
+# (.relay-check-skip). It builds on crates/relay-chat, relay-bus, relay-client and relay-draw through path
 # dependencies, so a change there runs here too.
 #
 # It lints and tests; it opens no window. What the window looks like, and the bars it must keep
@@ -19,6 +19,7 @@ on:
       - "crates/relay-bus/**"
       - "crates/relay-client/**"
       - "crates/relay-solid/**"
+      - "crates/relay-draw/**"
       - ".github/workflows/relay-desktop.yml"
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - "crates/relay-bus/**"
       - "crates/relay-client/**"
       - "crates/relay-solid/**"
+      - "crates/relay-draw/**"
       - ".github/workflows/relay-desktop.yml"
   workflow_dispatch:
 

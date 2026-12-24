@@ -1583,7 +1583,7 @@ impl Painter<'_> {
         }
         for head in shapes::arrowheads(&plan.scene, &plan.placed, n, r) {
             let mut hp = Pen::new(af);
-            hp.poly(&head, true);
+            hp.poly(&head.outline, true);
             self.fill_pen(&hp, Fill::NonZero, &paint, alpha);
         }
     }

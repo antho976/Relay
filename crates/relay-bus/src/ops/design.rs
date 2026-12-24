@@ -545,7 +545,7 @@ op!(IconSave, "design.icon.save", IconSaveIn => IconSaveOut,
         .undo(Undo::Inverse));
 
 payload!(#[schemars(rename = "DesignIconListIn")] IconListIn {
-    /// Only icons whose name or a keyword holds these words, any case.
+    /// Only icons these words name or mean, best first, any case.
     #[schemars(length(min = 1))]
     pub query: Option<String>,
 });
@@ -556,7 +556,7 @@ result!(#[schemars(rename = "DesignIconListOut")] IconListOut {
     pub saved: Vec<SavedIcon>,
 });
 op!(IconList, "design.icon.list", IconListIn => IconListOut,
-    OpMeta::query(Scope::Global, 12, "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name or keyword"));
+    OpMeta::query(Scope::Global, 12, "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name, by what they mean (query \"delete\" finds trash) or by keyword"));
 
 payload!(#[schemars(rename = "DesignIconDeleteIn")] IconDeleteIn {
     pub name: String,
@@ -700,7 +700,8 @@ result!(#[schemars(rename = "DesignRenderBoxes")] RenderBoxes {
     pub hidden: u32,
 });
 result!(#[schemars(rename = "DesignRenderIssue")] RenderIssue {
-    /// overflow, overlap, text_overlap, clipped or contrast.
+    /// overflow, overlap, text_overlap, words_cut, clipped, contrast, unseen, filler, crossing,
+    /// small_text, small_target or out_of_line, worst first.
     pub code: String,
     pub ids: Vec<String>,
     pub message: String,
@@ -713,7 +714,7 @@ result!(#[schemars(rename = "DesignRenderIssue")] RenderIssue {
 result!(#[schemars(rename = "DesignRenderTimings")] RenderTimings { pub read: f64, pub layout: f64, pub paint: f64, pub encode: f64 });
 
 op!(Render, "design.render", RenderIn => RenderOut,
-    OpMeta::query(Scope::Project, 12, "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; drawn by Relay's desktop app, which must be open")
+    OpMeta::query(Scope::Project, 12, "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; the engine draws it, so nothing has to be open")
         .doors(Doors::SocketOnly));
 
 payload!(#[schemars(rename = "DesignThumbIn")] ThumbIn {

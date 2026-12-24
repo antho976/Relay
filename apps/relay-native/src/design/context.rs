@@ -616,6 +616,7 @@ fn layout_key(mode: Layout) -> (&'static str, &'static str, &'static str) {
         Layout::Column => ("column", "Auto layout: column — switch to a row", "row"),
         Layout::Row => ("row", "Auto layout: row — switch to wrap", "wrap"),
         Layout::Wrap => ("wrap", "Auto layout: wrap — remove", "none"),
+        Layout::Grid => ("wrap", "Auto layout: grid — remove", "none"),
     }
 }
 

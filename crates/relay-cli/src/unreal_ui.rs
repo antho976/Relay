@@ -159,10 +159,10 @@ impl Maker<'_> {
                     let name = self.fresh(&format!("{}Size", made.name));
                     made = Widget { name, class: "SizeBox", set: size, children: vec![made], ..Widget::default() };
                 }
-                let (gap, items, line) = match at { In::Row { gap, items } => (*gap, *items, "VerticalAlignment"), In::Column { gap, items } => (*gap, *items, "HorizontalAlignment"), _ => return made };
+                let (gap, items, line) = match at { In::Row { gap, items } => (*gap, n.align_self.unwrap_or(*items), "VerticalAlignment"), In::Column { gap, items } => (*gap, n.align_self.unwrap_or(*items), "HorizontalAlignment"), _ => return made };
                 let letter = line.chars().next().unwrap_or('V');
                 let side = if across == Sizing::Fill || items == Items::Stretch && across != Sizing::Fixed { "Fill" } else {
-                    match (items, letter) { (Items::Center, _) => "Center", (Items::End, 'V') => "Bottom", (Items::End, _) => "Right", (_, 'V') => "Top", _ => "Left" }
+                    match (items, letter) { (Items::Center, _) => "Center", (Items::End | Items::Baseline, 'V') => "Bottom", (Items::End, _) => "Right", (_, 'V') => "Top", _ => "Left" }
                 };
                 made.slot.insert(line.into(), json!(format!("{letter}Align_{side}")));
                 if along == Sizing::Fill { made.slot.insert("Size".into(), json!({"SizeRule": "Fill", "Value": 1})); }
@@ -275,7 +275,9 @@ impl Maker<'_> {
         let mut content = None;
         if laid {
             let (gap, items) = (n.gap.unwrap_or(0.), n.items.unwrap_or(Items::Start));
-            let spread = n.justify == Some(Justify::SpaceBetween) && flow.len() > 1;
+            // The room left goes between them, and at the ends as `justify` has it.
+            let ends = match n.justify { Some(Justify::SpaceAround) => 0.5, Some(Justify::SpaceEvenly) => 1., _ => 0. };
+            let spread = ends > 0. && !flow.is_empty() || n.justify == Some(Justify::SpaceBetween) && flow.len() > 1;
             let (class, at) = match n.layout {
                 Some(Layout::Row) => ("HorizontalBox", In::Row { gap: if spread { 0. } else { gap }, items }),
                 Some(Layout::Column) => ("VerticalBox", In::Column { gap: if spread { 0. } else { gap }, items }),
@@ -283,13 +285,14 @@ impl Maker<'_> {
             };
             let mut panel = widget(String::new(), class);
             if class == "WrapBox" { panel.set = object(json!({"InnerSlotPadding": {"X": self.px(gap), "Y": self.px(n.row_gap.unwrap_or(gap))}, "bExplicitWrapSize": false})); }
-            for (i, child) in flow.iter().enumerate() {
-                if spread && i > 0 {
+            for i in 0..=flow.len() {
+                let share = if i == 0 || i == flow.len() { ends } else { 1. };
+                if spread && share > 0. {
                     let mut space = widget(self.fresh(&format!("{name}Space{i}")), "Spacer");
-                    space.slot = object(json!({"Size": {"SizeRule": "Fill", "Value": 1}}));
+                    space.slot = object(json!({"Size": {"SizeRule": "Fill", "Value": share}}));
                     panel.children.push(space);
                 }
-                panel.children.push(self.make(child, &at, i == 0));
+                if let Some(child) = flow.get(i) { panel.children.push(self.make(child, &at, i == 0)); }
             }
             content = Some(panel);
         }
@@ -314,7 +317,7 @@ impl Maker<'_> {
         if !shapes::effective_shadows(n).is_empty() { self.note(n, "its shadow is left out"); }
         let padding = if laid && !over { self.padding(n) } else { json!({"Left": 0, "Top": 0, "Right": 0, "Bottom": 0}) };
         let pads = padding.as_object().is_some_and(|sides| sides.values().any(|side| side.as_f64() != Some(0.)));
-        let start = matches!(n.justify, None | Some(Justify::Start | Justify::SpaceBetween));
+        let start = !matches!(n.justify, Some(Justify::Center | Justify::End));
         let grows = |along: fn(&Node) -> Sizing| flow.iter().any(|child| along(child) == Sizing::Fill);
         let place = |wanted: bool, fills: bool, sides: [&str; 2], letter: &str| {
             let side = if !wanted || start || fills || over { "Fill" } else if n.justify == Some(Justify::Center) { "Center" } else { sides[1] };
@@ -647,6 +650,23 @@ mod tests {
         assert_eq!((mark.class, &mark.slot["LayoutData"]["Anchors"]["Minimum"]["X"]), ("Image", &json!(1.)));
         assert!(plan.notes.is_empty(), "{:?}", plan.notes);
         assert!(!names(&plan.root).contains(&"Old".to_string()));
+    }
+
+    #[test]
+    fn a_rows_room_goes_where_justify_puts_it() {
+        let row = |justify: &str| {
+            let laid = laid(json!([
+                {"id": "bar", "parent": "page", "kind": "frame", "w": 600, "h": 40, "layout": "row", "justify": justify},
+                {"id": "a", "parent": "bar", "kind": "text", "text": "A", "align_self": "end"},
+                {"id": "b", "parent": "bar", "kind": "text", "text": "B"}
+            ]));
+            let plan = plan(&laid, "bar").unwrap();
+            fn holds(widget: &Widget) -> Option<&Widget> { if widget.class == "HorizontalBox" { Some(widget) } else { widget.children.iter().find_map(holds) } }
+            let line = holds(&plan.root).unwrap();
+            assert_eq!(line.children.iter().find(|w| w.name == "A").unwrap().slot["VerticalAlignment"], json!("VAlign_Bottom"));
+            line.children.iter().map(|w| if w.class == "Spacer" { w.slot["Size"]["Value"].as_f64().unwrap() } else { 0. }).collect::<Vec<_>>()
+        };
+        assert_eq!((row("space_between"), row("space_around"), row("space_evenly")), (vec![0., 1., 0.], vec![0.5, 0., 1., 0., 0.5], vec![1., 0., 1., 0., 1.]));
     }
 
     #[test]

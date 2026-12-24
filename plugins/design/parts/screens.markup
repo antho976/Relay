@@ -1,0 +1,72 @@
+<part name=phone title="" back="" icon="">
+  <col w=390 h=844 pad="60 20 28" gap=20 color=#141414 fill=#FFFFFF clip>
+    <row if={back} w=fill h=28 gap=6 items=center size=16 weight=500><icon icon=chevron-left size=20/><text>{back}</text></row>
+    <row if={title} w=fill gap=12 items=center><text w=fill size=30 weight=700 ls=-0.6 lh=1.2>{title}</text><icon if={icon} icon={icon} size=22/></row>
+    <slot/>
+  </col>
+</part>
+
+<part name=desktop title="" icon="">
+  <row w=1440 h=900 color=#141414 fill=#FFFFFF clip><slot/></row>
+</part>
+
+<part name=side-nav title="">
+  <col w=240 h=fill pad="24 12" gap=4 fill=#8080800F>
+    <row if={title} w=fill pad="0 12 16"><text size=17 weight=700 ls=-0.2>{title}</text></row>
+    <slot/>
+  </col>
+</part>
+
+<part name=nav-item icon="" label="" badge="">
+  <row w=fill h=36 pad="0 12" gap=10 items=center r=8 size=14 weight=500><icon if={icon} icon={icon} size=18/><text w=fill max_lines=1>{label}</text><text if={badge} size=12 opacity=0.72>{badge}</text></row>
+</part>
+
+<part name=main title="" sub="">
+  <col w=fill h=fill pad="32 40" gap=24>
+    <col if={title} w=fill gap=6><text size=28 weight=700 ls=-0.5 lh=1.2>{title}</text><text if={sub} w=fill size=15 opacity=0.72>{sub}</text></col>
+    <slot/>
+  </col>
+</part>
+
+<part name=section title="" action="">
+  <col w=fill gap=10>
+    <row if={title} w=fill items=center><text w=fill size=17 weight=600>{title}</text><text if={action} size=14 weight=500 opacity=0.72>{action}</text></row>
+    <slot/>
+  </col>
+</part>
+
+<part name=list-row icon="" title="" sub="" side="" next="">
+  <row w=fill pad="12 16" gap=12 items=center r=12 fill=#80808014>
+    <icon if={icon} icon={icon} size=20/>
+    <col w=fill gap=2><text w=fill size=15 weight=600 max_lines=1>{title}</text><text if={sub} w=fill size=13 opacity=0.72 max_lines=1>{sub}</text></col>
+    <text if={side} size=15 weight=600>{side}</text>
+    <icon if={next} icon=chevron-right size=16 opacity=0.6/>
+  </row>
+</part>
+
+<part name=stat label="" value="" sub="">
+  <col w=fill align_self=stretch pad=16 gap=6 r=12 fill=#80808014><text w=fill size=13 opacity=0.72 max_lines=1>{label}</text><text size=26 weight=700 ls=-0.5 lh=1.2>{value}</text><text if={sub} w=fill size=13 opacity=0.72 max_lines=1>{sub}</text></col>
+</part>
+
+<part name=action label="" icon="">
+  <row w=fill h=52 gap=8 justify=center items=center r=12 fill=#141414 color=#FFFFFF size=16 weight=600><icon if={icon} icon={icon} size=18/><text>{label}</text></row>
+</part>
+
+<part name=tab-bar>
+  <row w=fill pad="8 0 0" justify=space_around><slot/></row>
+</part>
+
+<part name=tab-item icon=home label="">
+  <col gap=4 items=center w=72 opacity=0.6><icon icon={icon} size=22/><text if={label} size=11 weight=500>{label}</text></col>
+</part>
+
+<part name=sheet title="" sub="">
+  <col w=320 pad=24 gap=16 r=16 fill=#FFFFFF color=#141414 shadow="0 12 40 #00000033">
+    <col if={title} w=fill gap=6><text w=fill size=18 weight=700>{title}</text><text if={sub} w=fill size=14 opacity=0.72 lh=1.45>{sub}</text></col>
+    <slot/>
+  </col>
+</part>
+
+<part name=empty icon=inbox title="" sub="">
+  <col w=fill h=fill gap=10 pad=24 justify=center items=center><icon icon={icon} size=32 opacity=0.6/><text size=17 weight=600>{title}</text><text if={sub} w=260 size=14 opacity=0.72 lh=1.45 align=center>{sub}</text></col>
+</part>

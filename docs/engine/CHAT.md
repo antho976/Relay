@@ -36,7 +36,7 @@ plan (`chat.plan`, below), and anyone may read one.
 | `chat.list` | Every Claude session not closed, as a chat: `working`, `idle`, `asleep` (no agent runs; a message starts one), `terminal` (it runs in a terminal) or `new`. With `pr`, what GitHub last said of its branch (below, "Its pull request"). |
 | `chat.get` | A page of events, newest that fit about 1 MiB (or `bytes`, when less); `before` pages back, `after` gives what came since a number. The window asks for 64 KiB first, draws the chat, and reads the rest after. |
 | `chat.tally` | What the chat took, counted from every event Relay holds of it (`relay_chat::Tally`): time in turns split between the model, calls and waiting for the person; tokens; calls, failed and refused; the slowest call; the helpers of the last turn. A turn under way counts up to now. The Monitor and Agents tabs read it. |
-| `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. With `about` (`label`, `told`), the words were written about something picked elsewhere, a layer of a design: the chat keeps the words with `label` over them (the `user` event's `about`), and the agent alone reads `told` after them, as Relay's own (`[Relay: …]`), which is where the ids its tools take go. With `pictures` (up to 8 files of this PC: PNG, JPEG, GIF or WebP, 20 MiB each), each is copied into the chat's own folder (`<chat-tmp>/<session>/pictures`, gone when the chat is closed), the `user` event keeps their paths there, and the agent is told, as Relay's own words after the person's, to look at them; `text` may then be empty, and a chat so begun is named "A picture". A model on this PC reads none: `chat.pictures`. |
+| `chat.write` | Stores the words and hands them to the agent, starting or resuming it first when none runs. This is start, write and carry on. With `about` (`label`, `told`), the words were written about something picked elsewhere, a layer of a design: the chat keeps the words with `label` over them (the `user` event's `about`), and the agent alone reads `told` after them, as Relay's own (`[Relay: …]`), which is where the ids its tools take go. `about.design` (`design_id`, `nodes`) says which layers they are, so the engine can hand them over (below, "A message that asks for a drawing"). With `pictures` (up to 8 files of this PC: PNG, JPEG, GIF or WebP, 20 MiB each), each is copied into the chat's own folder (`<chat-tmp>/<session>/pictures`, gone when the chat is closed), the `user` event keeps their paths there, and the agent is told, as Relay's own words after the person's, to look at them; `text` may then be empty, and a chat so begun is named "A picture". A model on this PC reads none: `chat.pictures`. |
 | `chat.stop` | Interrupts the turn, and writes a `note` of kind `stopped` once per turn, so its end reads as the person's act and not as a failure. The agent stays; one that has not stopped in 5 s is killed and its session reads `exited`. |
 | `chat.rename` | `{session, title}` → `{chat}`: the person names the chat, one line of at most 120 characters. Until then its first words name it (one with nothing said in it reads "New chat", one that only ran in a terminal its session's name until it is opened), and they never do again. `chat.changed` follows. A chat is closed as its session is (`session.close`). |
 | `chat.model` | `{session, model, effort}` → `{chat, after_turn}`: another model or effort (either left out is the person's own default) for a chat that may have started. The session keeps them; its agent leaves at once when idle, or when the turn under way ends (`after_turn`), and says nothing in the chat; the next message resumes the conversation on them (`--resume` with the new `--model` and `--effort`). A chat on a model of this PC stays on it (`chat.model_local`); a session live in a terminal is refused (`chat.in_terminal`). |
@@ -55,6 +55,26 @@ Its shell commands may run for 10 minutes, and for an hour when the agent asks
 (`BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`), where Claude Code's own default stops one at
 2 and allows 10: a cold game build is longer. Limits the person set themselves stay.
 
+**A message that asks for a drawing** (`handlers/design/ready.rs`). Of the wait from asking for a
+design to seeing it, about 30 s, Relay's own part was under 0.3 s; the rest was the agent
+finding out what Relay already knew and thinking about it (`docs/perf/DESIGN-JOURNEY-2026-12-24.md`).
+So a message to a chat with Design on that asks for something to be drawn, or changes what is
+picked on the canvas, goes with what drawing it takes:
+
+- **The skill's text**, once in a conversation (again after Claude Code compacts it), so its load
+  is not a call.
+- **The picked layers as markup** (`about.design`; 16 KB at most), with the design's colours and
+  styles by name, so `design.read` is not a call. With nothing picked, the project's newest designs
+  by id and title.
+- **A quick turn**: the agent is told `apply_flag_settings {"effortLevel": "low"}` before the
+  message and its own effort again when the turn ends (5 ms, no restart, `chat.rs`, `pace`).
+  Drawing a screen gains little from half a minute of thought before its first line, and the
+  person says what to change. Off with `design.quick: false` ("Draw at once" in the window's
+  Settings), and not done when the message asks for thought ("think hard", "take your
+  time", "ultrathink"…), or the chat runs a model of this PC.
+
+The chat shows the person's words alone. A message that is not about drawing goes as it always did.
+
 An agent started by `chat.write` is not given what a terminal's is (the role's text, the brief,
 one tool per op). `handlers/session.rs` prepares the same launch with four differences:
 
@@ -67,9 +87,9 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   standing for the ops it names (`chat.plan`; `session.peers` with `device.leases` and
   `machine.turns`; `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`,
   `guardrail.request`; `bus.wait`; `chat.show`; the reads of `chat_tools::DATA`; `mailbox.send`). The ops of the plugins on for the project come as they are
-  (`video.*`; of Design's, the nine a drawing takes: `design.draw` and `design.read` for the
-  markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`
-  and the two for pictures). `design.draw` answers with the picture of what it drew unless
+  (`video.*`; of Design's, the ten a drawing takes: `design.draw` and `design.read` for the
+  markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`,
+  `design.icon.save` and the two for pictures). `design.draw` answers with the picture of what it drew unless
   `look` is false. The eight, `design.draw` and `design.read` are marked as loaded with the
   chat (`_meta`'s `anthropic/alwaysLoad`, `chat_tools::AT_HAND`): Claude Code otherwise looks
   a tool up before its first call (`ToolSearch`), a round of the model more. Everything else

@@ -7,11 +7,12 @@ use super::geom::Rect;
 use super::layout::{wrap_width, Measure, Placed, STICKY_PAD};
 use super::scene::Scene;
 use super::shapes;
-use relay_bus::design::{Node, NodeKind, StrokeCap, StrokeJoin};
+use relay_bus::design::{Node, NodeKind, StrokeAlign, StrokeCap, StrokeJoin};
 
 /// Everything `id` paints, in its parent's coordinates (page coordinates under unturned
 /// parents): what it draws before its turn (its box; a line's or path's drawn points wherever
-/// its stored box is, with its stroke's reach and its arrowheads; a label's, text's or sticky's
+/// its stored box is, with its stroke's reach, its arrowheads and its label; a border as far as it
+/// lies outside its box; a label's, text's or sticky's
 /// words where they overflow the box), turned about its box's centre as paint turns it, then its
 /// outer shadows and a ring segment's capped ends; a group's or unclipped frame's children,
 /// turned with it, less those hidden or wholly clear; and its blur over all of it. `None` for
@@ -24,23 +25,26 @@ pub fn painted_bounds(scene: &Scene, placed: &Placed, measure: &dyn Measure, id:
         NodeKind::Page | NodeKind::Group => None,
         NodeKind::Line | NodeKind::Path => {
             let drawn = shapes::drawn_box(scene, placed, n)?.inflate(stroke_reach(n));
-            Some(shapes::arrowheads(scene, placed, n, &r).into_iter().filter_map(Rect::around).fold(drawn, |b, head| b.union(&head)))
+            let heads = shapes::arrowheads(scene, placed, n, &r).into_iter().filter_map(|head| Rect::around(head.outline));
+            let label = shapes::line_label(scene, placed, n, &r, measure).map(|label| label.rect);
+            Some(heads.chain(label).fold(drawn, |b, part| b.union(&part)))
         }
         NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon => {
-            Some(shapes::label_box(n, &r, measure).map_or(r, |label| r.union(&words(label.x, label.y, label.w, measure.measure(n, Some(label.w))))))
+            let edge = r.inflate(shapes::border_reach(n));
+            Some(shapes::label_box(n, &r, measure).map_or(edge, |label| edge.union(&words(label.x, label.y, label.w, measure.measure(n, Some(label.w))))))
         }
         NodeKind::Text => {
             let wrap = wrap_width(n, &r);
             let size = measure.measure(n, wrap);
-            Some(r.union(&words(r.x, r.y, wrap.unwrap_or(size.0), size)))
+            Some(r.union(&words(r.x, r.y, wrap.unwrap_or(size.0), size).inflate(shapes::border_reach(n))))
         }
         NodeKind::Sticky if n.text.as_deref().is_some_and(|t| !t.is_empty()) => {
             let wrap = wrap_width(n, &r).unwrap_or(1.0);
-            Some(r.union(&words(r.x + STICKY_PAD, r.y + STICKY_PAD, wrap, measure.measure(n, Some(wrap)))))
+            Some(r.inflate(shapes::border_reach(n)).union(&words(r.x + STICKY_PAD, r.y + STICKY_PAD, wrap, measure.measure(n, Some(wrap)))))
         }
         // An icon's stroke is drawn in its 24-unit grid, scaled to the box's shorter side.
         NodeKind::Icon => Some(r.inflate(n.stroke_width.unwrap_or(2.0).max(0.0) / 2.0 * r.w.min(r.h) / 24.0)),
-        NodeKind::Sticky | NodeKind::Frame | NodeKind::Image => Some(r),
+        NodeKind::Sticky | NodeKind::Frame | NodeKind::Image => Some(r.inflate(shapes::border_reach(n))),
     };
     let own = own.map(|o| shapes::rotated_bounds_about(&o, turn, r.cx(), r.cy()).inflate(shapes::shadow_reach(n) + shapes::cap_reach(n, &r)));
     // What overflows a group or an unclipped frame shows, so it is pictured too.
@@ -81,7 +85,8 @@ fn words(x: f64, y: f64, w: f64, (mw, mh): (f64, f64)) -> Rect {
 /// How far a line's or path's stroke reaches past its points: half its weight, a square cap's
 /// corner √2 times that, a mitred corner up to four times (the miter limit).
 fn stroke_reach(n: &Node) -> f64 {
-    let half = shapes::line_width(n) / 2.0;
+    // A closed shape's can lie wholly outside its edge.
+    let half = shapes::line_width(n) * if shapes::closed_shape(n) && n.stroke_align == Some(StrokeAlign::Outside) { 1.0 } else { 0.5 };
     if n.stroke_join == Some(StrokeJoin::Miter) {
         half * 4.0
     } else if n.stroke_cap == Some(StrokeCap::Square) {
