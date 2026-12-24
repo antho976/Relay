@@ -60,6 +60,8 @@ const RECIPES_KEPT: usize = 8;
 const FILES_KEPT: usize = 16;
 /// The triangles of a person whose muscles are baked.
 const FINE: u32 = 200_000;
+/// Brows, lashes and hair of some heads, each twice: as it grew and as it is coloured.
+const GROOMS_KEPT: usize = 24;
 const BODIES_KEPT: usize = 12;
 const CLIPS_KEPT: usize = 256;
 const TILES_KEPT: usize = 12;
@@ -89,6 +91,7 @@ pub struct Engine {
     tiles: Mutex<Vec<(Key, Arc<crate::tex::Maps>)>>,
     levels: Mutex<Vec<(Key, Arc<crate::physics::place::Level>)>>,
     hanged: Mutex<Vec<(Key, Arc<crate::physics::hang::Hanged>)>>,
+    grooms: Mutex<Vec<(Key, Arc<crate::groom::Groom>)>>,
 }
 
 /// A figure with no clips of the recipe's, and its sparser versions.
@@ -124,7 +127,7 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Mutex::new(Vec::new()), bodies: Mutex::new(Vec::new()), clips: Mutex::new(Vec::new()), swung: Mutex::new(Vec::new()), swings: Default::default(), mended: Mutex::new(Vec::new()), baked: Default::default(), hides: Mutex::new(Vec::new()), tiles: Mutex::new(Vec::new()), levels: Mutex::new(Vec::new()), hanged: Mutex::new(Vec::new()), grooms: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -271,20 +274,30 @@ impl Engine {
 
     /// Where everything of a recipe's level is once all that was let go of lies still.
     pub fn level(&self, root: Option<&Path>, recipe: &Recipe) -> Result<Arc<crate::physics::place::Level>, RecipeError> {
-        if recipe.falls.is_empty() {
-            return Ok(Arc::new(crate::physics::place::Level { placed: recipe.placed.clone(), said: Vec::new() }));
+        if recipe.falls.is_empty() && recipe.place.is_none() {
+            return Ok(Arc::new(crate::physics::place::Level { placed: recipe.placed.clone(), ..Default::default() }));
         }
         let files = self.files(root, recipe)?;
-        let names: Vec<&String> = recipe.placed.iter().map(|p| &p.mesh).chain(recipe.falls.iter().flat_map(crate::physics::place::asks)).collect();
+        let names: Vec<&String> = recipe.placed.iter().map(|p| &p.mesh).chain(recipe.falls.iter().flat_map(crate::physics::place::asks)).chain(recipe.place.iter().flat_map(|p| crate::place::asks(p))).collect();
         let built = self.assets_of(recipe, &names, &files)?;
         let mut h = blake3::Hasher::new();
-        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls)).expect("falls").as_bytes());
+        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls, &recipe.place)).expect("falls").as_bytes());
         names.iter().for_each(|n| { h.update(&built.get(*n).map_or([0; 32], |b| b.key)); });
         let key = *h.finalize().as_bytes();
         if let Some((_, l)) = self.levels.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
             return Ok(l.clone());
         }
-        let l = Arc::new(crate::physics::place::level(recipe, &|n| built.get(n).cloned())?);
+        let get = |n: &str| built.get(n).cloned();
+        let l = Arc::new(match &recipe.place {
+            None => crate::physics::place::level(recipe, &get)?,
+            Some(p) => {
+                // What is let go of falls on the place as it stands.
+                let laid = crate::place::lay(p, recipe, &get)?;
+                let whole = Recipe { placed: laid.placed.into_iter().chain(recipe.placed.iter().cloned()).collect(), ..recipe.clone() };
+                let l = if whole.falls.is_empty() { crate::physics::place::Level { placed: whole.placed, ..Default::default() } } else { crate::physics::place::level(&whole, &get)? };
+                crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, ..l }
+            }
+        });
         keep(&self.levels, key, l.clone(), 8);
         Ok(l)
     }
@@ -441,6 +454,32 @@ impl Engine {
             m
         });
         mended.onto(&mut figure, &mut lods);
+        // Hair last of all: it grows on what is there, and nothing there asks after it.
+        for g in &r.grooms {
+            let key = hash(&serde_json::json!(["groom", g]), &[], &[body_key]);
+            let kept = self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, g)| g.clone());
+            cached &= kept.is_some();
+            // How it is coloured changes nothing of how it grows.
+            let plain = hash(&serde_json::json!(["grown", crate::groom::GroomRecipe { look: Default::default(), ..g.clone() }]), &[], &[body_key]);
+            let shape = || self.grooms.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == plain).map(|(_, g)| g.clone());
+            let grown = match kept.or_else(|| {
+                let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape()?).clone() });
+                keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
+                Some(made)
+            }) {
+                Some(g) => g,
+                None => {
+                    let bare = figure.bare.clone().ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
+                    let made = crate::groom::make::grow(g, &figure, &bare, r.human.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
+                    let made = Arc::new(made);
+                    keep(&self.grooms, plain, made.clone(), GROOMS_KEPT);
+                    keep(&self.grooms, key, made.clone(), GROOMS_KEPT);
+                    made
+                }
+            };
+            keys.push(key);
+            figure.grooms.push(grown);
+        }
         let worn = crate::tex::stuff::worn(&r.name, r.texture.as_ref(), &r.stuffs);
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         Ok(Made { key: hash(&stuffs.unwrap_or_default(), &[], &[&[body_key], &painted_key[..], &keys[..]].concat()), figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, cached, ms: ms(t) })

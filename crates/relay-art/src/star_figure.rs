@@ -137,10 +137,12 @@ pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot
     }
 }
 
-/// The body human() made for a figure: what its paint is measured from.
-pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<crate::rig::human::build::HumanRecipe> {
+/// The body human() made for a figure: what its paint is measured from. And what hair it was given as strands: of
+/// which kind, its colour, and whether that is a head's.
+#[allow(clippy::type_complexity)]
+pub fn human_of(v: Value, eval: &Evaluator) -> anyhow::Result<(crate::rig::human::build::HumanRecipe, Vec<(String, relay_mesh::math::V3, bool)>)> {
     on(v, eval, |f, _| match &f.human {
-        Some(h) => Ok((**h).clone()),
+        Some(h) => Ok(((**h).clone(), f.grooms.iter().map(|g| (g.kind.clone(), g.look.color, g.style.is_scalp())).collect())),
         None => anyhow::bail!("body() paints a body that human() made: call it after {}.human(...). For another skin there is tex.like(\"skin\")", f.name),
     })
 }
@@ -168,7 +170,8 @@ pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     (r.name, r.faces, r.done, r.texture) = (String::new(), Vec::new(), None, None);
     r.clothes.iter_mut().for_each(|c| c.span = Span::default());
     // Cloth lies on the body, not on its hair.
-    r.human.iter_mut().for_each(|h| (h.hair, h.shapes) = (None, Vec::new()));
+    r.human.iter_mut().for_each(|h| (h.hair, h.shapes, h.bare_brow, h.bare_lid) = (None, Vec::new(), false, false));
+    r.grooms.clear();
     r.twist = None;
     r.bones.retain(|b| !b.socket || r.parts.iter().any(|p| matches!(&p.on, Some(Spot::On(s)) if s.split('+').next() == Some(b.name.as_str()))));
     Ok(Some(Shape::Solid(Box::new(Solid::Body(Box::new(r))))))
@@ -370,6 +373,20 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Hair as strands, thousands of them: a head's by a style ("long", "bob", "ringlets", "braid"), or "brows", "lashes", "beard", "fur" on a material. All else has its style's usual.
+    fn groom<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let b = bind("groom", crate::star_groom::N, 0, &args.items, &kwargs)?;
+        let heap = eval.heap();
+        on(this, eval, |f, span| {
+            let g = crate::star_groom::groom(&b, heap, span)?;
+            if f.human.as_ref().is_some_and(|h| h.hair.is_some()) && g.style.is_scalp() && g.on.is_none() { anyhow::bail!("{} has hair() already, thick locks as solid mesh: groom() is instead of it", f.name) }
+            if let Some(h) = &mut f.human { h.bare_brow |= g.kind == "brows"; h.bare_lid |= g.kind == "lashes"; }
+            f.grooms.push(g);
+            Ok(())
+        })?;
+        Ok(this)
+    }
+
     /// Bones that keep arms and legs in shape as they bend, moved by the others in every clip: `count` in each forearm, upper arm and thigh share out its roll (lowerarm_twist_01_l, as Unreal's), and with `bend` one at each elbow, knee, wrist, shoulder and hip turns half of what it does.
     fn twist<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("twist", &["count", "bend"], 0, &args.items, &kwargs)?;
@@ -509,7 +526,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let uv = match b.string("uv", if crate::model::uv_of(&shape) == Uv::Kept { "wrap" } else { "box" })?.as_str() { "box" => Uv::Box, "wrap" | "kept" => Uv::Kept, o => anyhow::bail!("uv should be \"box\" or \"wrap\", not {o:?}") };
         let part = Part { shape, mat: b.string("mat", "")?, inside: b.get("inside").map(|_| b.string("inside", "")).transpose()?, xf: Xf::at_rot([0.; 3], b.v3("rot", [0.; 3], heap)?), grain: 0, uv, uvscale: b.f64("uvscale", 1.)?, wear_all: b.f64("wear_all", 0.)?, offset: false, span: Span::default() };
         let both = b.bool("both", false)?;
-        let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape))?;
+        let hide = b.bool("hide", crate::cloth::worn(&part.shape) && !crate::cloth::is_cord(&part.shape) && !crate::cloth::sew::is(&part.shape))?;
         let swing = match b.get("swing").map(|v| v.unpack_bool()) {
             None | Some(Some(false)) => 0.,
             Some(Some(true)) => 1.,

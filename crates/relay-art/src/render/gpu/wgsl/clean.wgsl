@@ -1,0 +1,273 @@
+// Noise taken out by looking wider and wider round each pixel (shoot.rs, `Film::cleaned`), and what is given back.
+
+/// `mode`: how far apart the pixels looked at are, or for the last whether it was cleaned; `first`: the row begun at.
+struct Chunk { first: u32, mode: u32, round: u32, most: u32 }
+var<immediate> C: Chunk;
+struct Sum {
+    light: vec3f, square: f32,
+    color: vec3f, square_color: f32,
+    normal: vec3f, square_normal: f32,
+    glow: vec3f, square_clear: f32,
+    air: vec3f, veil: f32,
+    clear: f32, subject: f32, shade: vec2f,
+    shades: vec3f, n: u32,
+}
+@group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
+/// The way a pixel faces, and how much of it is clear.
+@group(1) @binding(1) var<storage, read_write> ways: array<vec4f>;
+/// How unsure its colour, its way and that are.
+@group(1) @binding(2) var<storage, read_write> unsure: array<vec4f>;
+/// Its colour, evened out: from, and to.
+@group(1) @binding(3) var<storage, read_write> tint: array<vec4f>;
+@group(1) @binding(4) var<storage, read_write> tint2: array<vec4f>;
+/// Light without the colour, and how much is clear.
+@group(1) @binding(5) var<storage, read_write> light: array<vec4f>;
+@group(1) @binding(6) var<storage, read_write> light2: array<vec4f>;
+/// Its noise, how much of the floor's light gets there, the noise of that, and whether the floor is there.
+@group(1) @binding(7) var<storage, read_write> dim: array<vec4f>;
+@group(1) @binding(8) var<storage, read_write> dim2: array<vec4f>;
+/// What each step says to the next; at the end what is given back.
+@group(1) @binding(9) var<storage, read_write> told: array<vec2f>;
+
+const BELL = array<f32, 3>(0.375, 0.25, 0.0625);
+
+struct At { px: u32, q: vec2i, there: bool }
+fn here(id: vec3u) -> At {
+    let q = vec2u(id.x, id.y + C.first);
+    return At(q.y * S.size.x + q.x, vec2i(q), q.x < S.size.x && q.y < S.band_rows);
+}
+/// A pixel that far off; `NONE` past the edge.
+fn beside(q: vec2i, d: vec2i) -> u32 {
+    let p = q + d;
+    if p.x < 0 || p.y < 0 || p.x >= i32(S.size.x) || p.y >= i32(S.band_rows) { return NONE; }
+    return u32(p.y) * S.size.x + u32(p.x);
+}
+
+fn variance(k: u32) -> vec3f {
+    let s = sums[k];
+    let n = f32(max(s.n, 1u));
+    let c = s.color / n;
+    let w = s.normal / n;
+    let a = s.clear / n;
+    return max(vec3f(s.square_color / n - dot(c, c), s.square_normal / n - dot(w, w), s.square_clear / n - a * a), vec3f(0.)) / f32(max(s.n, 2u) - 1u);
+}
+
+/// How unlike two pixels are in colour, the way they face and how much shows through; as much as
+/// they may differ by luck is no difference.
+fn apart(i: u32, j: u32) -> f32 {
+    let u = 4. * (unsure[i].xyz + unsure[j].xyz);
+    let w = ways[i] - ways[j];
+    let c = tint[i].xyz - tint[j].xyz;
+    let d = max(vec3f(dot(c, c), dot(w.xyz, w.xyz), w.w * w.w) - u, vec3f(0.));
+    return d.y * 24. + d.x * 60. + d.z * 60.;
+}
+
+fn base(i: u32) -> vec3f { return max(tint[i].xyz, vec3f(0.)) + 0.02; }
+/// How bright light is once the colour is back in it.
+fn bright(l: vec3f, b: vec3f) -> f32 { return lum(l * b) / lum(b); }
+
+@compute @workgroup_size(8, 8)
+fn resolve(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let k = 1. / f32(max(sums[a.px].n, 1u));
+    ways[a.px] = vec4f(sums[a.px].normal, sums[a.px].clear) * k;
+    tint[a.px] = vec4f(sums[a.px].color * k, 0.);
+    // A pixel that by luck never saw what those round it saw now and then is no surer than they
+    // are. More than a straight edge's three must say so, or a solid thing by glass would lose its edge.
+    var own: vec3f;
+    var sum = vec3f(0.);
+    var count = vec3f(0.);
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let j = beside(a.q, vec2i(x, y));
+            if j == NONE { continue; }
+            let v = variance(j);
+            if x == 0 && y == 0 { own = v; }
+            let on = v >= vec3f(1e-6);
+            sum += select(vec3f(0.), v, on);
+            count += select(vec3f(0.), vec3f(1.), on);
+        }
+    }
+    unsure[a.px] = vec4f(select(own, max(own, sum / max(count, vec3f(1.))), count >= vec3f(4.)), 0.);
+}
+
+/// In glass a pixel's colour is itself found by luck; it is evened out with those like it, or
+/// what is divided by it would keep its specks.
+@compute @workgroup_size(8, 8)
+fn settle(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    if unsure[a.px].x < 1e-6 { tint2[a.px] = tint[a.px]; return; }
+    var sum = vec3f(0.);
+    var all_ = 0.;
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let j = beside(a.q, vec2i(x, y) * i32(C.mode));
+            if j == NONE { continue; }
+            // What is sure of its colour is another thing beside it.
+            let k = BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)) * select(1., 0.02, unsure[j].x < 1e-6);
+            sum += tint[j].xyz * k;
+            all_ += k;
+        }
+    }
+    tint2[a.px] = vec4f(sum / all_, 0.);
+}
+
+@compute @workgroup_size(8, 8)
+fn ready(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let s = sums[a.px];
+    let n = f32(max(s.n, 1u));
+    let b = base(a.px);
+    let two = f32(max(s.n, 2u));
+    let m = lum(s.light) / two;
+    let spread = max(s.square / two - m * m, 0.) / (two - 1.);
+    light[a.px] = vec4f(s.light / n / b, s.clear / n);
+    var shade = vec3f(1., 0., 0.);
+    if s.shade.y > 0. {
+        let k = s.shade.x / s.shade.y;
+        shade = vec3f(clamp(k, 0., 1.), max((s.shades.x - 2. * k * s.shades.y + k * k * s.shades.z) / (s.shade.y * s.shade.y), 0.), 1.);
+    }
+    dim[a.px] = vec4f(spread / (lum(b) * lum(b)), shade);
+}
+
+/// One sample too bright in a hundred leaves a speck no filter believes: it is brought down to the brightest it
+/// stands by, where noise explains it, and what it had over that goes to those round it.
+@compute @workgroup_size(8, 8)
+fn over(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let b = base(a.px);
+    let l = bright(light[a.px].xyz, b);
+    var first = -1.;
+    var second = -1.;
+    var n = 0u;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let j = beside(a.q, vec2i(x, y));
+            if j == NONE || (x == 0 && y == 0) { continue; }
+            let q = bright(light[j].xyz, b);
+            if q > first { second = first; first = q; } else { second = max(second, q); }
+            n += 1u;
+        }
+    }
+    let top = select(l, second, n > 2u);
+    var o = vec2f(1., 0.);
+    if l > top * 1.2 && sqrt(dim[a.px].x) > l * 0.15 {
+        var all_ = 0.;
+        for (var y = -2; y <= 2; y++) {
+            for (var x = -2; x <= 2; x++) {
+                let j = beside(a.q, vec2i(x, y));
+                if j != NONE { all_ += BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)); }
+            }
+        }
+        o = vec2f(top / max(l, 1e-9), 1. / all_);
+    }
+    told[a.px] = o;
+}
+
+@compute @workgroup_size(8, 8)
+fn spread(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let s = told[a.px].x;
+    var l = vec4f(light[a.px].xyz * s, light[a.px].w);
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let j = beside(a.q, vec2i(x, y));
+            if j == NONE || told[j].y <= 0. { continue; }
+            l += vec4f(light[j].xyz * (BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)) * told[j].y * (1. - told[j].x)), 0.);
+        }
+    }
+    light2[a.px] = l;
+    dim2[a.px] = vec4f(dim[a.px].x * s * s, dim[a.px].yzw);
+}
+
+/// The noise said of one pixel is itself a guess: that of its neighbours with it.
+@compute @workgroup_size(8, 8)
+fn near(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    var sum = vec3f(0.);
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let j = beside(a.q, vec2i(x, y));
+            if j != NONE { sum += vec3f(dim[j].xz, 1.) * (BELL[abs(x)] * BELL[abs(y)]); }
+        }
+    }
+    told[a.px] = sum.xy / sum.z;
+}
+
+@compute @workgroup_size(8, 8)
+fn level(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let i = a.px;
+    let b = base(i);
+    let lp = bright(light[i].xyz, b);
+    let own = dim[i];
+    let mine = told[i];
+    var sum = vec4f(0.);
+    var noise = 0.;
+    var all_ = 0.;
+    var dark = vec2f(0.);
+    var darks = 0.;
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let j = beside(a.q, vec2i(x, y) * i32(C.mode));
+            if j == NONE { continue; }
+            let k0 = BELL[abs(x)] * BELL[abs(y)];
+            let o = dim[j];
+            let theirs = told[j];
+            if own.w > 0. && o.w > 0. {
+                let d = abs(own.y - o.y) / (3. * sqrt(min(mine.y, theirs.y * 4.)) + 0.003);
+                let s = k0 * exp(-d);
+                dark += vec2f(o.y * s, o.z * s * s);
+                darks += s;
+            }
+            let q = light[j];
+            // An edge looks as noise does, but only where it is: what is sure of itself on both
+            // sides of it is left out of it.
+            let l = abs(lp - bright(q.xyz, b)) / (2.5 * sqrt(min(mine.x, theirs.x * 2.)) + 1e-4 + lp * 0.004);
+            let k = k0 * exp(-(apart(i, j) + l));
+            sum += q * k;
+            noise += o.x * k * k;
+            all_ += k;
+        }
+    }
+    var d = own;
+    light2[i] = light[i];
+    if all_ > 0. { light2[i] = sum / all_; d.x = noise / (all_ * all_); }
+    if darks > 0. { d.y = dark.x / darks; d.z = dark.y / (darks * darks); }
+    dim2[i] = d;
+}
+
+/// What is given back of each pixel: light and how much is clear, the floor's light and how much is of the subject,
+/// and its own glow where that is asked for. `mode`: 1 it was cleaned, 2 with its glow.
+@compute @workgroup_size(8, 8)
+fn given(@builtin(global_invocation_id) id: vec3u) {
+    let a = here(id);
+    if !a.there { return; }
+    let s = sums[a.px];
+    let n = 1. / f32(max(s.n, 1u));
+    var l = vec4f(s.light, s.clear) * n;
+    var shade = s.shade * n;
+    if (C.mode & 1u) != 0u {
+        l = vec4f(light[a.px].xyz * base(a.px), light[a.px].w);
+        if shade.y > 0. { shade.x = dim[a.px].y * shade.y; }
+    }
+    // The air's part put back, once the rest is clean.
+    l = vec4f(l.xyz + s.air * n, l.w * select(1., s.veil / s.clear, s.clear > 0.));
+    let wide = select(4u, 6u, (C.mode & 2u) != 0u);
+    let at = a.px * wide;
+    told[at] = l.xy;
+    told[at + 1u] = l.zw;
+    told[at + 2u] = shade;
+    told[at + 3u] = vec2f(s.subject * n, 0.);
+    if wide == 6u {
+        told[at + 4u] = s.glow.xy * n;
+        told[at + 5u] = vec2f(s.glow.z * n, 0.);
+    }
+}

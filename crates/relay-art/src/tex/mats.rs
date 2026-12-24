@@ -44,11 +44,12 @@ impl Default for Look {
     }
 }
 
-pub const NAMES: [&str; 45] = [
+pub const NAMES: [&str; 51] = [
     "stone", "limestone", "sandstone", "granite", "marble", "slate", "concrete", "plaster", "brick", "wood", "steel", "iron", "brass", "bronze", "copper", "gold", "paint", "leather", "cloth", "silk", "satin",
     "clay", "ceramic", "porcelain", "lacquer", "wax", "bone", "plastic", "rubber", "skin", "hair", "rust", "earth",
     "bark", "leaf", "grass", "moss", "snow", "crystal", "rope", "land",
     "flesh", "fang", "horn", "eyeball",
+    "crag", "turf", "scree", "sand", "mud", "snowfield",
 ];
 
 /// What `kind=` may be, by material.
@@ -514,6 +515,7 @@ pub fn years(l: &Look) -> Vec<Layer> {
 
 /// The coats of a material by its name.
 pub fn made(name: &str, l: &Look) -> Option<Mat> {
+    if let Some(layers) = super::nature::layers(name, l) { return Some(Mat { layers }) }
     let o = Of(l);
     let own = |c: &str| l.color.unwrap_or_else(|| h(c));
     let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
@@ -888,7 +890,7 @@ mod tests {
             let is = ["steel", "iron", "brass", "bronze", "copper", "gold"].contains(&n);
             assert!(if is { metal > 0.7 } else { metal < 0.12 }, "{n}: metal {metal}");
             // Silk is even as snow is: what shows in it is the light.
-            if !["hair", "skin", "snow", "silk", "satin"].contains(&n) {
+            if !["hair", "skin", "snow", "snowfield", "silk", "satin"].contains(&n) {
                 assert!(varied / tone > 0.035 && unlike > 0.008, "{n}: one flat colour ({varied} round {tone}) or shine ({unlike})");
             }
         }

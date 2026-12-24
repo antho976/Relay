@@ -3,7 +3,8 @@
 use super::light::{Group, Light, Lights, Lit, World, MOST};
 use super::material::{Holes, Material};
 use rayon::prelude::*;
-use relay_mesh::bvh::{Bvh, Met, Moving, Wide};
+use super::crowd::{Crowd, Twin};
+use relay_mesh::bvh::{Bvh, Moving, Wide};
 use relay_mesh::math::{cross, dot, len, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 use std::collections::HashMap;
@@ -17,7 +18,22 @@ pub struct Thing<'a> {
     pub seen: bool,
     /// What the picture is of, and not what it stands on.
     pub subject: bool,
+    /// Where it is again and again in what `xf` places: held once however many there are. Empty: once, at `xf`.
+    pub many: &'a [Twin],
 }
+
+/// Where a ray met a triangle, and where on it: `u` towards its second corner, `v` its third.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Met {
+    pub t: f32,
+    pub u: f32,
+    pub v: f32,
+    pub tri: u32,
+    /// Which of the scene's copies it is on; [`ONCE`] for what is there once.
+    pub of: u32,
+}
+
+pub const ONCE: u32 = u32::MAX;
 
 /// What a triangle holds besides its corners.
 #[derive(Debug, Clone, Copy)]
@@ -65,6 +81,8 @@ pub struct Scene {
     /// What stands still. What does not is in `goes`, and nothing is where nothing moves.
     tree: Wide,
     goes: Option<Goes>,
+    /// What is there many times. Its triangles are the last ones, where they are in the thing itself.
+    crowd: Crowd,
     /// Where each triangle is; one that goes about, half way through the time the picture takes.
     pub tris: Vec<[V3; 3]>,
     pub faces: Vec<Face>,
@@ -78,6 +96,15 @@ pub struct Scene {
     pub pool: Option<super::pool::Pool>,
     /// Haze and smoke, once [`Scene::light_air`] has found the light in it.
     pub air: Option<Box<super::volume::Air>>,
+    /// The sky as the eye has it, and the air of a wide view.
+    pub plate: Option<super::sky::Plate>,
+    pub wide: Option<super::far::Far>,
+    /// How wide a point of the picture is, a metre off.
+    pub fine: f32,
+    /// Hair as strands, where any is.
+    pub hair: Option<Box<super::hair::Hair>>,
+    /// Orbs, beams and other light with a shape.
+    pub glows: Option<Box<crate::fx::Glows>>,
 }
 
 /// A triangle that goes about: where it is in the list, and its corners and their ways at each moment.
@@ -99,13 +126,17 @@ impl Scene {
         let count = things.iter().map(|t| t.mesh.corners() / 3).sum();
         let (mut tris, mut faces, mut mats): (Vec<[V3; 3]>, Vec<Face>, Vec<Material>) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::new());
         let mut glows: Vec<(usize, V3, Vec<Lit>)> = Vec::new();
-        for (ti, t) in things.iter().enumerate() {
+        // What is there many times comes after all that is there once, in its own space.
+        let mut kinds: Vec<(std::ops::Range<usize>, &Thing)> = Vec::new();
+        let one = |t: &(usize, &Thing)| t.1.many.is_empty();
+        for (ti, t) in things.iter().enumerate().filter(one).chain(things.iter().enumerate().filter(|t| !one(t))) {
             let first = mats.len();
             mats.extend(t.mats.iter().cloned());
             if t.mats.is_empty() {
                 mats.push(Material::default());
             }
-            let (m, xf) = (t.mesh, &t.xf);
+            let once = t.many.is_empty();
+            let (m, xf) = (t.mesh, if once { &t.xf } else { &Xf::IDENTITY });
             let points: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
             let way = turned(xf);
             let flip = xf.determinant() < 0.;
@@ -134,7 +165,7 @@ impl Scene {
                     flat: normal.iter().all(|n| dot(*n, ng) > 0.9999),
                 }, f))
             }).collect();
-            if moments.len() > 1 {
+            if moments.len() > 1 && once {
                 let all: Vec<&Thing> = moments.iter().map(|m| &m[ti]).collect();
                 going.extend(goes(&all, &points, least, &made.iter().map(|t| corners(t.2)).collect::<Vec<_>>()).into_iter().map(|(i, at, n)| (start as u32 + i, at, n)));
             }
@@ -158,12 +189,15 @@ impl Scene {
                     notes.push(format!("{} has a picture and its mesh no UVs: one point of it colours all", m.name));
                 }
                 let glow = m.mean_emit();
-                if glow.iter().any(|g| *g > 0.) {
+                if once && glow.iter().any(|g| *g > 0.) {
                     let lit: Vec<Lit> = (start..tris.len()).filter(|i| faces[*i].mat == k as u32).map(|i| Lit { tri: i as u32, corners: tris[i], area: len(cross(sub(tris[i][1], tris[i][0]), sub(tris[i][2], tris[i][0]))) / 2. }).collect();
                     if !lit.is_empty() {
                         glows.push((k, glow, lit));
                     }
                 }
+            }
+            if !once {
+                kinds.push((start..tris.len(), t));
             }
         }
         // What goes about is put last, in the order it has.
@@ -196,14 +230,17 @@ impl Scene {
                 g.reaches(|t| (0..=m.tree.steps()).filter(|_| t.tri >= m.first).flat_map(|k| m.tree.corners(t.tri - m.first, k as f32 / m.tree.steps() as f32)).collect());
             }
         }
+        // What goes about was moved past them.
+        let first = kinds.first().map_or(tris.len(), |k| k.0.start) - going.len();
+        let crowd = Crowd::new(kinds.iter().map(|(r, t)| (&tris[r.start - going.len()..r.end - going.len()], (r.start - going.len()) as u32, t.many.iter().map(|c| (t.xf.then_after(&c.place()), c.tint)).collect())).collect());
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
-        let tree = Bvh::new(tris[..goes.as_ref().map_or(tris.len(), |g| g.first as usize)].to_vec()).wide();
-        Scene { tree, goes, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None }
+        let tree = Bvh::new(tris[..first].to_vec()).wide();
+        Scene { tree, goes, crowd, tris, faces, mats, lights: Lights { list, groups, world }, catch, asks, notes, pool: None, air: None, plate: None, wide: None, fine: 1e-3, hair: None, glows: None }
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
     pub fn moves(&self) -> bool {
-        self.goes.is_some()
+        self.goes.is_some() || self.glows.as_ref().is_some_and(|g| g.moves())
     }
 
     /// Where a triangle is at a moment, 0 to 1 through the time the picture takes.
@@ -224,6 +261,27 @@ impl Scene {
         }
     }
 
+    /// [`Scene::corners`] of what a ray met, on the copy it met it on.
+    #[inline]
+    pub fn corners_of(&self, m: &Met, when: f32) -> [V3; 3] {
+        if m.of == ONCE { self.corners(m.tri, when) } else { self.crowd.corners(m.of, &self.tris[m.tri as usize]) }
+    }
+
+    #[inline]
+    pub(super) fn ways_of(&self, m: &Met, when: f32) -> [V3; 3] {
+        if m.of == ONCE { self.ways(m.tri, when) } else { self.crowd.ways(m.of, &self.faces[m.tri as usize].normal) }
+    }
+
+    /// What the colours there are times, for a copy that has a tint of its own.
+    #[inline]
+    pub(super) fn tint(&self, m: &Met) -> Option<V3> {
+        if m.of == ONCE {
+            return None;
+        }
+        let t = self.crowd.tint(m.of);
+        (t != [255; 4]).then(|| [t[0], t[1], t[2]].map(|x| x as f32 / 255.))
+    }
+
     /// How large it was in the middle over how large it is then; nothing where it does not go about.
     #[inline]
     pub(super) fn shrunk(&self, tri: u32, now: &[V3; 3]) -> Option<f32> {
@@ -235,25 +293,33 @@ impl Scene {
     /// The nearest triangle a ray meets at a moment, of those `sees` says yes to.
     #[inline]
     pub(super) fn first(&self, o: V3, d: V3, tmax: f32, when: f32, mut sees: impl FnMut(&Met) -> bool) -> Option<Met> {
-        let still = self.tree.first(o, d, tmax, &mut sees);
-        let Some(g) = &self.goes else { return still };
-        let on = |m: &Met| Met { tri: m.tri + g.first, ..*m };
-        g.tree.first(o, d, still.map_or(tmax, |m| m.t), when, |m| sees(&on(m))).map(|m| on(&m)).or(still)
+        let once = |m: &relay_mesh::bvh::Met, by: u32| Met { t: m.t, u: m.u, v: m.v, tri: m.tri + by, of: ONCE };
+        let mut best = self.tree.first(o, d, tmax, |m| sees(&once(m, 0))).map(|m| once(&m, 0));
+        if let Some(g) = &self.goes {
+            best = g.tree.first(o, d, best.map_or(tmax, |m| m.t), when, |m| sees(&once(m, g.first))).map(|m| once(&m, g.first)).or(best);
+        }
+        if !self.crowd.is_empty() {
+            best = self.crowd.first(o, d, best.map_or(tmax, |m| m.t), &mut sees).or(best);
+        }
+        best
     }
 
     /// Whether a ray gets through at a moment: `lets` is asked about each triangle on the way until it says no.
     #[inline]
     pub(super) fn passes(&self, o: V3, d: V3, tmax: f32, when: f32, mut lets: impl FnMut(&Met) -> bool) -> bool {
-        self.tree.passes(o, d, tmax, &mut lets) && self.goes.as_ref().is_none_or(|g| g.tree.passes(o, d, tmax, when, |m| lets(&Met { tri: m.tri + g.first, ..*m })))
+        let once = |m: &relay_mesh::bvh::Met, by: u32| Met { t: m.t, u: m.u, v: m.v, tri: m.tri + by, of: ONCE };
+        self.tree.passes(o, d, tmax, |m| lets(&once(m, 0)))
+            && self.goes.as_ref().is_none_or(|g| g.tree.passes(o, d, tmax, when, |m| lets(&once(m, g.first))))
+            && (self.crowd.is_empty() || self.crowd.passes(o, d, tmax, &mut lets))
     }
 
     /// All its triangles are let go of, once nothing more is looked for.
     pub(super) fn done(&mut self) {
-        (self.tris, self.goes) = (Vec::new(), None);
+        (self.tris, self.goes, self.crowd, self.hair) = (Vec::new(), None, Crowd::default(), None);
     }
 
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes())
+        self.tree.bytes() + self.crowd.bytes() + self.goes.as_ref().map_or(0, |g| g.tree.bytes() + g.normals.len() * 12) + self.tris.len() * 36 + self.faces.len() * std::mem::size_of::<Face>() + self.pool.as_ref().map_or(0, |p| p.bytes()) + self.air.as_ref().map_or(0, |a| a.bytes()) + self.plate.as_ref().map_or(0, |p| p.bytes()) + self.wide.as_ref().map_or(0, |w| w.bytes()) + self.hair.as_ref().map_or(0, |h| h.bytes()) + self.glows.as_ref().map_or(0, |g| g.bytes())
     }
 }
 
@@ -286,7 +352,7 @@ fn goes(at: &[&Thing], mid: &[V3], least: f32, tris: &[[usize; 3]]) -> Vec<Going
 }
 
 /// A way in 32 bits, folded onto a square: within a hundredth of a degree.
-fn packed(n: V3) -> u32 {
+pub(super) fn packed(n: V3) -> u32 {
     let k = 1. / (n[0].abs() + n[1].abs() + n[2].abs()).max(1e-20);
     let (x, y) = (n[0] * k, n[1] * k);
     let (x, y) = if n[2] >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
@@ -294,7 +360,7 @@ fn packed(n: V3) -> u32 {
     q(x) << 16 | q(y)
 }
 
-fn unpacked(p: u32) -> V3 {
+pub(super) fn unpacked(p: u32) -> V3 {
     let q = |x: u32| (x as i32 - 32768) as f32 / 32767.;
     let (x, y) = (q(p >> 16), q(p & 0xffff));
     let z = 1. - x.abs() - y.abs();
@@ -303,11 +369,16 @@ fn unpacked(p: u32) -> V3 {
 
 /// Whether the triangles of one material close round an inside: each edge met once each way.
 fn closed(tris: &[[V3; 3]], faces: &[Face], mat: u32) -> bool {
+    let reach = tris.iter().flatten().flatten().fold(0f32, |a, x| a.max(x.abs()));
+    closes(tris.iter().zip(faces).filter(|(_, f)| f.mat == mat).map(|(t, _)| *t), reach)
+}
+
+/// The same of triangles alone; `reach`: how far off nought any is.
+pub(super) fn closes(tris: impl Iterator<Item = [V3; 3]>, reach: f32) -> bool {
     let mut points: HashMap<[i64; 3], u32> = HashMap::new();
     let mut edges: HashMap<(u32, u32), i32> = HashMap::new();
-    let reach = tris.iter().flatten().flatten().fold(0f32, |a, x| a.max(x.abs())).max(1e-9);
-    let step = reach as f64 * 1e-6;
-    for (t, _) in tris.iter().zip(faces).filter(|(_, f)| f.mat == mat) {
+    let step = reach.max(1e-9) as f64 * 1e-6;
+    for t in tris {
         let id = t.map(|p| {
             let k = p.map(|x| (x as f64 / step).round() as i64);
             let next = points.len() as u32;

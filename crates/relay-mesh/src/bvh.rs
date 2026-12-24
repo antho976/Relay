@@ -8,7 +8,9 @@ use crate::math::{cross, dot, each, sub, V3};
 use rayon::prelude::*;
 use std::borrow::Borrow;
 
+mod boxes;
 mod moving;
+pub use boxes::Boxes;
 pub use moving::Moving;
 
 #[derive(Debug, Clone, Copy)]
@@ -682,12 +684,43 @@ mod four {
     }
 }
 
+/// Which of a node's boxes a ray comes into before its limit, the farthest first, and where it does.
+#[inline(always)]
+fn into_boxes(node: &Node4, o: V3, inv: V3, limit: f32) -> ([(u32, f32); 4], usize) {
+    let (mut t0, mut t1) = (four::all(0.), four::all(limit));
+    for k in 0..3 {
+        // Which side of the box comes first is the same for all four.
+        let (a, b) = if inv[k] < 0. { (&node.hi[k], &node.lo[k]) } else { (&node.lo[k], &node.hi[k]) };
+        let (from, per) = (four::all(o[k]), four::all(inv[k]));
+        t0 = four::most(four::along(a, from, per), t0);
+        t1 = four::least(four::along(b, from, per), t1);
+    }
+    // A hair wide, so a ray along an edge two boxes share misses neither.
+    let mut in_box = four::up_to(t0, four::times(t1, four::all(1.000_000_5)));
+    let t0 = four::lanes(t0);
+    let mut hits = [(0u32, 0f32); 4];
+    let mut n = 0;
+    while in_box != 0 {
+        let l = in_box.trailing_zeros() as usize;
+        in_box &= in_box - 1;
+        if node.child[l] != EMPTY {
+            let mut j = n;
+            while j > 0 && hits[j - 1].1 < t0[l] {
+                hits[j] = hits[j - 1];
+                j -= 1;
+            }
+            hits[j] = (node.child[l], t0[l]);
+            n += 1;
+        }
+    }
+    (hits, n)
+}
+
 /// The walk of a ray down a tree of fours, whichever way its nodes and leaves are come by: read as they
 /// lie ([`Wide`]), or made for one moment between two ([`Moving`]).
 #[inline(always)]
 fn walk<N: Borrow<Node4>, L: Borrow<Tri4>>(node: impl Fn(u32) -> N, leaf: impl Fn(u32) -> L, o: V3, d: V3, tmax: f32, mut met: impl FnMut(Met) -> f32) {
     let inv = each(d, |x| if x.abs() > 1e-20 { 1. / x } else { 1e20_f32.copysign(x) });
-    let (from, per, back) = (each(o, four::all), each(inv, four::all), each(inv, |x| x < 0.));
     let mut limit = tmax;
     let mut stack = [(0u32, 0f32); 192];
     let mut sp = 1;
@@ -697,33 +730,7 @@ fn walk<N: Borrow<Node4>, L: Borrow<Tri4>>(node: impl Fn(u32) -> N, leaf: impl F
         if near > limit {
             continue;
         }
-        let node = node(i);
-        let node: &Node4 = node.borrow();
-        let (mut t0, mut t1) = (four::all(0.), four::all(limit));
-        for k in 0..3 {
-            // Which side of the box comes first is the same for all four.
-            let (a, b) = if back[k] { (&node.hi[k], &node.lo[k]) } else { (&node.lo[k], &node.hi[k]) };
-            t0 = four::most(four::along(a, from[k], per[k]), t0);
-            t1 = four::least(four::along(b, from[k], per[k]), t1);
-        }
-        // A hair wide, so a ray along an edge two boxes share misses neither.
-        let mut in_box = four::up_to(t0, four::times(t1, four::all(1.000_000_5)));
-        let t0 = four::lanes(t0);
-        let mut hits = [(0u32, 0f32); 4];
-        let mut n = 0;
-        while in_box != 0 {
-            let l = in_box.trailing_zeros() as usize;
-            in_box &= in_box - 1;
-            if node.child[l] != EMPTY {
-                let mut j = n;
-                while j > 0 && hits[j - 1].1 < t0[l] {
-                    hits[j] = hits[j - 1];
-                    j -= 1;
-                }
-                hits[j] = (node.child[l], t0[l]);
-                n += 1;
-            }
-        }
+        let (hits, n) = into_boxes(node(i).borrow(), o, inv, limit);
         // Farthest first in `hits`: leaves are tried nearest first, the rest pushed as they lie.
         let mut leaves = false;
         for &(c, near) in hits[..n].iter().rev() {

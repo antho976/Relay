@@ -5,7 +5,7 @@ use crate::star_model::one_of;
 use crate::star_solid::{seed, share, SolidValue};
 use crate::starlib::*;
 use crate::recipe::Shape;
-use crate::world::{kit as pieces, land, plant, prop, rock, tree, Grown, Kind};
+use crate::world::{kit as pieces, land, massif, plant, prop, rock, tree, Grown, Kind};
 use allocative::Allocative;
 use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
@@ -119,13 +119,49 @@ fn size<'v>(b: &Bound<'v>, usual: [f64; 3], heap: Heap<'v>) -> anyhow::Result<[f
     Ok(v)
 }
 
+/// Rock as large as a hill: a number for its size is its height, and its foot is as wide as its kind is.
+fn large<'v>(b: &Bound<'v>, kind: String, seed: u64, heap: Heap<'v>) -> anyhow::Result<massif::Massif> {
+    let usual = massif::usual(&kind);
+    let size = match b.get("size") {
+        None => usual,
+        Some(v) => match num(v, "") { Ok(h) => usual.map(|x| x / usual[2] * h), Err(_) => vecn::<3>(v, heap, &b.what("size"))? },
+    };
+    if size.iter().any(|x| !(1. ..=3000.).contains(x)) { anyhow::bail!("{} is its height or (x, y, z), each 1 to 3000 metres, not {size:?}; a smaller stone is kind=\"crag\" or \"boulder\"", b.what("size")) }
+    let least = size[0].min(size[1]);
+    let mut hollows = Vec::new();
+    if let Some(v) = b.get("hollow") {
+        let many = if starlark::values::dict::DictRef::from_value(v).is_some() { vec![v] } else { list(v, heap, &b.what("hollow"))? };
+        const NAMES: [&str; 5] = ["face", "floor", "width", "height", "depth"];
+        for h in many {
+            let Some(d) = starlark::values::dict::DictRef::from_value(h) else { anyhow::bail!("{} is a room cut into it, or a list of them: {{\"face\": 0, \"width\": 12, \"height\": 20, \"depth\": 10}}", b.what("hollow")) };
+            let mut o = [0., 0., least * 0.3, least * 0.45, least * 0.35];
+            for (k, v) in d.iter() {
+                let Some(i) = k.unpack_str().and_then(|k| NAMES.iter().position(|n| *n == k)) else { anyhow::bail!("{} has {}: face (degrees round from -y), floor, width, height and depth in metres", b.what("hollow"), k) };
+                o[i] = num(v, &format!("{} {:?}", b.what("hollow"), NAMES[i]))?;
+            }
+            if o[2..].iter().any(|x| !(0.1..=2000.).contains(x)) || !o[0].is_finite() || !(0. ..=size[2]).contains(&o[1]) { anyhow::bail!("{}: width, height and depth are metres above zero and its floor is within the rock, not {o:?}", b.what("hollow")) }
+            hollows.push(o);
+        }
+    }
+    let beds = b.f64("beds", 1.)?;
+    if !(0. ..=4.).contains(&beds) { anyhow::bail!("{} is how much its layers stand out, 0 to 4, not {beds}", b.what("beds")) }
+    let bed = b.f64("bed", 0.)?;
+    if !(0. ..=size[2]).contains(&bed) { anyhow::bail!("{} is how thick one layer is in metres, less than its height, not {bed}", b.what("bed")) }
+    let scree = share(b, "scree", massif::scree(&kind))?;
+    Ok(massif::Massif { size, seed, rough: share(b, "rough", 0.5)?, beds, bed, scree, hollows, fine: b.uint("fine", 260, 24)?.min(900), kind })
+}
+
 #[starlark_module]
 pub fn worlds(builder: &mut GlobalsBuilder) {
     /// A stone standing on z = 0: `size` its longest side or (x, y, z); kind boulder, crag, layered, slab, pebble or cliff.
+    /// Or rock as large as a hill: tower, pillar, spire, wall, butte, arch, columns, splinters or plateau, a number being its height.
     fn rock<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
-        let b = bind("world.rock", &["size", "kind", "seed", "rough", "fine"], 0, &args.items, &kwargs)?;
-        let kind = one_of(&b, "kind", "crag", &rock::KINDS)?;
+        let b = bind("world.rock", &["size", "kind", "seed", "rough", "fine", "beds", "bed", "scree", "hollow"], 0, &args.items, &kwargs)?;
+        let all: Vec<&str> = rock::KINDS.into_iter().chain(massif::KINDS).collect();
+        let kind = one_of(&b, "kind", "crag", &all)?;
         let seed = seed(&b)? as u64;
+        if massif::KINDS.contains(&kind.as_str()) { return Ok(one(Kind::Massif(large(&b, kind, seed, heap)?))) }
+        if let Some(n) = ["beds", "bed", "scree", "hollow"].into_iter().find(|n| b.get(n).is_some()) { anyhow::bail!("{} is for rock as large as a hill: kind={}; a {kind} has none", b.what(n), massif::KINDS.map(|k| format!("{k:?}")).join(", ")) }
         let mut d = crate::model::Dice::new(seed, 0x51E);
         let wall = kind == "cliff";
         let usual = match kind.as_str() { "slab" => [1., d.from(0.6, 0.85), d.from(0.2, 0.3)], "layered" => [1., d.from(0.6, 0.9), d.from(0.4, 0.62)], "cliff" => [8., 3., 6.], "pebble" => [0.08, 0.06, 0.035], _ => [1., d.from(0.68, 0.95), d.from(0.55, 0.85)] };
