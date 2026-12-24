@@ -4376,15 +4376,15 @@ fn fit_area(w: f64, h: f64, left: Option<f64>, right: Option<f64>) -> Rect {
 /// The insertion bar, in page coordinates (`px` page units to a screen pixel), for a place in
 /// frame `pr` laid out `mode`: 2 screen px centred just before child `next` at that place, or
 /// just after the `last` laid out when there is none, or inside the empty frame's start. A row's
-/// and a wrap's bar stand upright, a wrap's at its child's height; a column's lies across.
+/// and a wrap's or a grid's bar stand upright, those two at their child's height; a column's lies across.
 fn insertion_bar(mode: Layout, pr: &Rect, next: Option<Rect>, last: Option<Rect>, px: f64) -> Rect {
-    let across = matches!(mode, Layout::Row | Layout::Wrap);
+    let across = matches!(mode, Layout::Row | Layout::Wrap | Layout::Grid);
     let at = match (next, last) {
         (Some(k), _) => if across { k.x - 2.0 } else { k.y - 2.0 },
         (None, Some(l)) => if across { l.right() + 2.0 } else { l.bottom() + 2.0 },
         (None, None) => if across { pr.x + 8.0 } else { pr.y + 8.0 },
     };
-    let beside = next.or(last).filter(|_| mode == Layout::Wrap);
+    let beside = next.or(last).filter(|_| matches!(mode, Layout::Wrap | Layout::Grid));
     match (across, beside) {
         (true, Some(k)) => Rect::new(at - px, k.y, 2.0 * px, k.h),
         (true, None) => Rect::new(at - px, pr.y + 4.0, 2.0 * px, pr.h - 8.0),

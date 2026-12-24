@@ -289,6 +289,8 @@ class DesignLookTest {
         assertEquals(listOf(4.0, 2.0), chip.dash)
         assertEquals("round", chip.strokeCap)
         assertNull(chip.strokeJoin)
+        // Hollow letters, whose outline the phone does not draw, are filled with it.
+        assertEquals("#1A1A1A", textColor(scene, scene.node("hollow")!!))
         // Named colours in a run and a gradient stop.
         assertEquals("#4AF0FF", scene.node("name")!!.runs!![1].color)
         assertEquals("#4AF0FF", scene.node("slide-1")!!.gradient!!.stops[0].color)

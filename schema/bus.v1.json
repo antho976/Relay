@@ -7680,7 +7680,7 @@
       }
     },
     "design.icon.list": {
-      "summary": "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name or keyword",
+      "summary": "The icons an icon node can name: Relay's own and those saved to its set (design.icon.save), found by name, by what they mean (query \"delete\" finds trash) or by keyword",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -7752,7 +7752,7 @@
       }
     },
     "design.render": {
-      "summary": "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; drawn by Relay's desktop app, which must be open",
+      "summary": "See a design: a PNG of a page or some of its nodes (shown to you as an image), at rest, at a time of its motion or as a contact sheet of frames, and every node's laid-out box in page px, hugged text measured, with layout issues; the engine draws it, so nothing has to be open",
       "kind": "query",
       "audit": "never",
       "undo": "none",
@@ -33129,7 +33129,7 @@
         "w": {
           "type": "number",
           "format": "double",
-          "description": "Width in px, 0 to 1000000 (`width` is read as `w`). A text with no `w` hugs its words; a\nrect, ellipse, polygon or frame added without one is 100 wide, an icon 24 (within\n`min_w`/`max_w`); an image needs the `w` `design.asset.add` answered; a line's follows its\npoints. In a laid-out frame `w_sizing` hug or fill replaces it.",
+          "description": "Width in px (`width` is read as `w`). A text with no `w` hugs its words; a\nrect, ellipse, polygon or frame added without one is 100 wide, an icon 24 (within\n`min_w`/`max_w`); an image needs the `w` `design.asset.add` answered; a line's follows its\npoints. In a laid-out frame `w_sizing` hug or fill replaces it.",
           "minimum": 0,
           "maximum": 1000000.0,
           "default": 0.0
@@ -33137,7 +33137,7 @@
         "h": {
           "type": "number",
           "format": "double",
-          "description": "Height in px, 0 to 1000000 (`height` is read as `h`). A text hugs its lines whatever `h`\nsays, unless `h_sizing` is fixed; a sticky grows past it to fit its words. A shape, frame\nor icon added without one gets a default as with `w`, and an image needs its `h`.",
+          "description": "Height in px (`height` is read as `h`). A text hugs its lines whatever `h` says, unless\n`h_sizing` is fixed; a sticky grows past it to fit its words. Without one, as `w`.",
           "minimum": 0,
           "maximum": 1000000.0,
           "default": 0.0
@@ -33154,7 +33154,7 @@
             "string",
             "null"
           ],
-          "description": "Outline colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`, or a `$name` colour. A box's border\n(frame, rect, sticky, image) and an ellipse's or polygon's outline are drawn only when set,\ninside the edge; a line or path defaults to `#8C8C8C`; an icon is drawn in it (default: its\n`color`, else dark on a light ground and light on a dark one)."
+          "description": "Outline colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`, or a `$name` colour. A box's border\n(frame, rect, sticky, image), an ellipse's or polygon's outline and one round a text's\nletters are drawn only when set (`stroke_align` says where); a line or path defaults to\n`#8C8C8C`; an icon is drawn in it (default: its `color`, else dark on a light ground and\nlight on a dark one)."
         },
         "stroke_width": {
           "type": [
@@ -33172,7 +33172,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Corner radius of a frame, rect, sticky or image, in px (default 0; `radii` sets each\ncorner).",
+          "description": "Corner radius of a frame, rect, sticky, image or polygon, in px (default 0; `radii` sets\neach corner of a box).",
           "minimum": 0,
           "maximum": 1000000.0
         },
@@ -33230,7 +33230,7 @@
             "string",
             "null"
           ],
-          "description": "The words of a text or sticky, or a centred label on a rect, ellipse or polygon; at most\n10000 characters. Newlines break lines.",
+          "description": "The words of a text or sticky, a centred label on a rect, ellipse or polygon, or the label\nin the middle of a line, which stops for it; at most 10000 characters. Newlines break\nlines.",
           "maxLength": 10000
         },
         "color": {
@@ -33330,7 +33330,7 @@
               "type": "null"
             }
           ],
-          "description": "Width rule (default `fixed`: its `w`; a text without a `w` hugs its words). `hug`\nshrinks a text or sticky to its words and a laid-out frame to its children (nothing else\nhugs); `fill` takes the room a laid-out parent leaves along its direction, or its inner\nwidth across it."
+          "description": "Width rule (default `fixed`: its `w`; a text without a `w` hugs its words). `hug`\nshrinks a text or sticky to its words and a laid-out frame to its children (nothing else\nhugs)."
         },
         "h_sizing": {
           "anyOf": [
@@ -33341,7 +33341,7 @@
               "type": "null"
             }
           ],
-          "description": "Height rule (default `fixed`; a text hugs its lines). A sticky's fixed `h` is a minimum\nthat grows to fit its words, and `hug` makes it exactly as tall as they are, as a text's\n(only a text, a sticky or a frame hugs).\n`fill` takes the room a laid-out parent leaves along its direction, or its inner height\nacross it."
+          "description": "Height rule (default `fixed`; a text hugs its lines). A sticky's fixed `h` is a minimum\nthat grows to fit its words, and `hug` makes it exactly as tall as they are."
         },
         "layout": {
           "anyOf": [
@@ -33352,7 +33352,7 @@
               "type": "null"
             }
           ],
-          "description": "A frame's auto layout: `row` or `column` places its children one after another, `gap`\napart inside `padding`, ignoring their `x`/`y` (an `absolute` child keeps its own); `wrap`\nis a row that starts a new line when the next child would pass the frame's width. Default\n`none`."
+          "description": "A frame's auto layout: places its children inside `padding`, ignoring their `x`/`y` (an\n`absolute` child keeps its own). Default `none`."
         },
         "gap": {
           "type": [
@@ -33360,7 +33360,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Space between laid-out children along a row, column or wrap line, in px, -10000 to 10000\n(default 0); negative overlaps them.",
+          "description": "Space between laid-out children (a grid's columns), in px (default 0); negative overlaps\nthem.",
           "minimum": -10000,
           "maximum": 10000
         },
@@ -33375,7 +33375,7 @@
             "minimum": 0,
             "maximum": 10000
           },
-          "description": "Inner space in px, each 0 to 10000, in CSS order: `[all]`, `[vertical, horizontal]` or\n`[top, right, bottom, left]`. A laid-out frame's around its children, a rect's,\nellipse's or polygon's around its label (default `[0, 12]`).",
+          "description": "Inner space in px, in CSS order: `[all]`, `[vertical, horizontal]` or\n`[top, right, bottom, left]`. A laid-out frame's around its children, a rect's,\nellipse's or polygon's around its label (default `[0, 12]`).",
           "minItems": 1,
           "maxItems": 4
         },
@@ -33388,7 +33388,7 @@
               "type": "null"
             }
           ],
-          "description": "Where a laid-out frame puts its children along its direction (default `start`)."
+          "description": "Where a laid-out frame puts its children along its direction (default `start`); in a grid,\nthe columns where they leave room, and each child across its cell."
         },
         "items": {
           "anyOf": [
@@ -33399,7 +33399,56 @@
               "type": "null"
             }
           ],
-          "description": "Where a laid-out frame puts its children across it (default `start`; `stretch` gives each\nthe frame's inner depth)."
+          "description": "Where a laid-out frame puts its children across it (default `start`; `stretch` gives each\nthe frame's inner depth); in a grid, down each cell (`stretch` fills it)."
+        },
+        "align_self": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignItems"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "This child's own `items`, over its frame's."
+        },
+        "columns": {
+          "type": [
+            "integer",
+            "array",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 100,
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "description": "A `grid`'s columns: how many (default 2), sharing its width evenly, or each one's width:\npx, a share of the rest or as wide as its widest child: `[240, \"1fr\", \"hug\"]`. A frame\nthat hugs its width makes shares as wide as what they hold."
+        },
+        "col_span": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many of its grid's columns this child spans, 1 to 100 (default 1)."
+        },
+        "aspect": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "Width over height (1.7778 for 16:9), 0.01 to 100: the height follows the width, whatever\ndecides that. Give no `h` with it.",
+          "minimum": 0.01,
+          "maximum": 100
         },
         "points": {
           "type": [
@@ -33421,18 +33470,52 @@
           "maxItems": 4000
         },
         "arrow_start": {
-          "type": [
-            "boolean",
-            "null"
+          "enum": [
+            true,
+            false,
+            "triangle",
+            "open",
+            "circle",
+            "diamond",
+            "bar",
+            null
           ],
-          "description": "A head at a line's or path's first point (default false)."
+          "description": "A head at a line's or path's first point: true (a filled triangle) or its shape."
         },
         "arrow_end": {
-          "type": [
-            "boolean",
-            "null"
+          "enum": [
+            true,
+            false,
+            "triangle",
+            "open",
+            "circle",
+            "diamond",
+            "bar",
+            null
           ],
-          "description": "A head at a line's or path's last point (default false)."
+          "description": "A head at its last point, as `arrow_start`."
+        },
+        "arrow_start_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignArrowHead"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The shape `arrow_start` was given."
+        },
+        "arrow_end_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignArrowHead"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The shape `arrow_end` was given."
         },
         "src": {
           "type": [
@@ -33451,6 +33534,32 @@
             }
           ],
           "description": "How an image fills its box (default `cover`)."
+        },
+        "position": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Which part of a cropped image shows (or where a `contain` one sits): `[x, y]`, each from 0\n(left, top) to 1 (default `[0.5, 0.5]`)."
+        },
+        "adjust": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignAdjust"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An image's tones: `brightness`, `contrast` and `saturation` 0 to 4 (1 as it is),\n`grayscale` 0 to 1."
         },
         "rotation": {
           "type": [
@@ -33491,7 +33600,7 @@
               "type": "null"
             }
           ],
-          "description": "A gradient painted instead of `fill`."
+          "description": "A gradient painted instead of `fill`; a text's is its letters', instead of `color`."
         },
         "radii": {
           "type": [
@@ -33722,7 +33831,57 @@
                 "columns",
                 "note",
                 "puzzle",
-                "pen-tool"
+                "pen-tool",
+                "arrow-up-right",
+                "arrow-down-left",
+                "chevrons-up-down",
+                "sort",
+                "move",
+                "circle",
+                "square",
+                "bold",
+                "italic",
+                "underline",
+                "align-left",
+                "align-center",
+                "align-right",
+                "clipboard",
+                "save",
+                "power",
+                "loader",
+                "bell-off",
+                "mic-off",
+                "video-off",
+                "volume-off",
+                "wifi-off",
+                "bluetooth",
+                "monitor",
+                "tablet",
+                "watch",
+                "bed",
+                "building",
+                "bike",
+                "train",
+                "ticket",
+                "trophy",
+                "crown",
+                "rocket",
+                "bug",
+                "rain",
+                "snowflake",
+                "wind",
+                "mountain",
+                "palette",
+                "crop",
+                "scan",
+                "qr-code",
+                "split",
+                "infinity",
+                "hourglass",
+                "bot",
+                "message-square",
+                "reply",
+                "pin"
               ]
             },
             {
@@ -33766,6 +33925,28 @@
           "maxLength": 64,
           "pattern": "^[A-Za-z0-9_.:-]+$"
         },
+        "from_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignSide"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The side of `from` it leaves by, at its middle (default: towards the other end). An `elbow`\ngiven either side goes round both nodes."
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignSide"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The side of `to` it arrives at, as `from_side`."
+        },
         "route": {
           "anyOf": [
             {
@@ -33796,7 +33977,7 @@
             "boolean",
             "null"
           ],
-          "description": "Mirrors a polygon, image or icon left to right. Other kinds ignore it: a line or path is\nflipped by its points, a box by where it sits; text is never mirrored, and a flipped\nframe's words still read left to right."
+          "description": "Mirrors a polygon, image or icon left to right. Other kinds ignore it (a line or path is\nflipped by its points)."
         },
         "flip_y": {
           "type": [
@@ -33847,7 +34028,7 @@
               "type": "null"
             }
           ],
-          "description": "How it follows its parent's width: `left` (the default), `right`, `left_right` (its width\nstretches), `center` or `scale`. Its `x`/`w` are where it sits while the parent is at its\nstored `w`; a parent resized, or drawn wider or narrower (fill, stretch, hug), carries it\nalong. Only a child free in a frame (one without auto layout, or `absolute`) is pinned. A\nstretching pin needs a fixed width (a text, a `w`); a line, path or group cannot stretch."
+          "description": "How it follows its parent's width; its `x`/`w` are where it sits while the parent is at its\nstored `w`. Only a child free in a frame (one without auto layout, or `absolute`) is\npinned. A stretching pin needs a fixed width; a line, path or group cannot stretch."
         },
         "pin_y": {
           "anyOf": [
@@ -33858,7 +34039,7 @@
               "type": "null"
             }
           ],
-          "description": "How it follows its parent's height: `top` (the default), `bottom`, `top_bottom` (its\nheight stretches), `center` or `scale`, as `pin_x` (a text needs `h_sizing: fixed` to\nstretch)."
+          "description": "The same for its height (a text needs `h_sizing: fixed` to stretch)."
         },
         "absolute": {
           "type": [
@@ -33873,7 +34054,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Smallest width in px, 0 to 1000000, whatever decides it (hug, fill, stretch, a pin). A\nfixed `w` must lie between `min_w` and `max_w`.",
+          "description": "Smallest width in px, whatever decides it (hug, fill, stretch, a pin). A fixed `w` must lie\nbetween `min_w` and `max_w`.",
           "minimum": 0,
           "maximum": 1000000.0
         },
@@ -33883,7 +34064,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Largest width in px, 0 to 1000000, whatever decides it; a hugging text wraps at it, and so\ndoes a hugging `wrap` frame.",
+          "description": "Largest width in px; a hugging text wraps at it, and so does a hugging `wrap` frame.",
           "minimum": 0,
           "maximum": 1000000.0
         },
@@ -33893,7 +34074,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Smallest height in px, 0 to 1000000, whatever decides it. A fixed `h` must lie between\n`min_h` and `max_h`.",
+          "description": "Smallest height in px, as `min_w`.",
           "minimum": 0,
           "maximum": 1000000.0
         },
@@ -33903,7 +34084,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Largest height in px, 0 to 1000000, whatever decides it.",
+          "description": "Largest height in px.",
           "minimum": 0,
           "maximum": 1000000.0
         },
@@ -33913,7 +34094,7 @@
             "null"
           ],
           "format": "double",
-          "description": "Space between the lines of a `wrap` layout, in px, -10000 to 10000 (default: `gap`).",
+          "description": "Space between a `wrap`'s lines or a `grid`'s rows, in px (default: `gap`).",
           "minimum": -10000,
           "maximum": 10000
         },
@@ -33926,7 +34107,7 @@
               "type": "null"
             }
           ],
-          "description": "A frame whose content scrolls that way (`x`, `y` or `both`): what overflows is clipped, a\nstill picture shows the start, and the canvas scrolls it with Alt+wheel. Children keep\ntheir sizes, so a row of fixed-width cards overflows into a carousel. The scrolling axis\nneeds a fixed or fill size."
+          "description": "A frame whose content scrolls that way: what overflows is clipped, a still picture shows\nthe start. A row of fixed-width cards overflows into a carousel. The scrolling axis needs a\nfixed or fill size."
         },
         "stroke_cap": {
           "anyOf": [
@@ -33949,6 +34130,17 @@
             }
           ],
           "description": "How the stroke of an ellipse, polygon, line or path turns its corners: `miter` (sharp),\n`round` (the default) or `bevel`."
+        },
+        "stroke_align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignStrokeAlign"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the stroke of a box, ellipse, polygon, closed line or text lies on the edge (default\n`inside`; a text's `outside`)."
         },
         "stroke_gradient": {
           "anyOf": [
@@ -34238,7 +34430,7 @@
         {
           "type": "string",
           "const": "fill",
-          "description": "Stretch to the room left in a laid-out parent (along its axis; in a `wrap` layout, the\nroom left in its line), or to its full depth (across it)."
+          "description": "Take the room left in a laid-out parent along its direction (in a `wrap`, in its line),\nits full depth across it, or a `grid`'s cell."
         }
       ],
       "description": "How a node's width or height is decided."
@@ -34263,7 +34455,12 @@
         {
           "type": "string",
           "const": "wrap",
-          "description": "Left to right like a row, starting a new line when the next child would pass the\nframe's inner width; `gap` apart along a line, `row_gap` between lines. A frame that hugs\nits width wraps only at `max_w`."
+          "description": "A row that starts a new line when the next child would pass the frame's inner width,\nlines `row_gap` apart. A frame that hugs its width wraps only at `max_w`."
+        },
+        {
+          "type": "string",
+          "const": "grid",
+          "description": "`columns` side by side, filled row by row, each row as tall as its tallest child; `gap`\napart, rows `row_gap` apart."
         }
       ],
       "description": "The direction a frame lays its children out in."
@@ -34282,19 +34479,49 @@
           "type": "string",
           "const": "space_between",
           "description": "The first at the start, the last at the end, the rest evenly between."
+        },
+        {
+          "type": "string",
+          "const": "space_around",
+          "description": "The room left shared evenly round each, half as much at the ends."
+        },
+        {
+          "type": "string",
+          "const": "space_evenly",
+          "description": "As much room at the ends as between."
         }
       ],
       "description": "Where a laid-out frame puts its children along its direction."
     },
     "DesignItems": {
-      "type": "string",
-      "enum": [
-        "start",
-        "center",
-        "end",
-        "stretch"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "stretch"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "baseline",
+          "description": "The first lines of words stand on one line; what holds none stands on it by its bottom\nedge. Not in a column."
+        }
       ],
       "description": "Where a laid-out frame puts its children across its direction."
+    },
+    "DesignArrowHead": {
+      "type": "string",
+      "enum": [
+        "triangle",
+        "open",
+        "circle",
+        "diamond",
+        "bar"
+      ],
+      "description": "The shape of an arrowhead."
     },
     "DesignImageFit": {
       "oneOf": [
@@ -34315,6 +34542,49 @@
         }
       ],
       "description": "How an image fills its box."
+    },
+    "DesignAdjust": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "brightness": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "contrast": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "saturation": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "grayscale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "description": "How an image is toned. Each leaves the picture as it is at 1, but for `grayscale`, at 0."
     },
     "DesignGradient": {
       "type": "object",
@@ -34410,6 +34680,16 @@
         "at",
         "color"
       ]
+    },
+    "DesignSide": {
+      "type": "string",
+      "enum": [
+        "top",
+        "right",
+        "bottom",
+        "left"
+      ],
+      "description": "A side of a node."
     },
     "DesignRoute": {
       "oneOf": [
@@ -34635,6 +34915,15 @@
       ],
       "description": "How a stroke turns its corners."
     },
+    "DesignStrokeAlign": {
+      "type": "string",
+      "enum": [
+        "inside",
+        "center",
+        "outside"
+      ],
+      "description": "Where a stroke lies on the edge it runs along."
+    },
     "DesignTextRun": {
       "type": "object",
       "additionalProperties": false,
@@ -34762,7 +35051,7 @@
             "boolean",
             "null"
           ],
-          "description": "Bars stacked, not side by side."
+          "description": "Bars stacked, not side by side; areas one on another."
         },
         "horizontal": {
           "type": [
@@ -34873,6 +35162,33 @@
           "description": "Words in a donut's hole.",
           "maxLength": 64
         },
+        "marks": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/DesignChartMark"
+          },
+          "description": "Lines across at a value (a target, a limit), at most 8; dashed.",
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "x_title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the labels are, written under them, and what the values are, over the axis.",
+          "maxLength": 64
+        },
+        "y_title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
         "gap": {
           "type": [
             "number",
@@ -34925,13 +35241,27 @@
       "description": "A chart a frame draws: `{\"kind\": \"bar\", \"labels\": [\"Jan\", \"Feb\"], \"series\": [{\"name\": \"Spent\", \"values\": [420, 380]}], \"prefix\": \"$\"}`."
     },
     "DesignChartKind": {
-      "type": "string",
-      "enum": [
-        "bar",
-        "line",
-        "area",
-        "donut",
-        "pie"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "bar",
+            "line",
+            "area",
+            "donut",
+            "pie"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "radar",
+          "description": "A web: a spoke per label, an outline per series."
+        },
+        {
+          "type": "string",
+          "const": "heatmap",
+          "description": "A square per value, a row per series, the stronger its colour the higher."
+        }
       ],
       "description": "What a chart draws."
     },
@@ -34947,12 +35277,26 @@
         "values": {
           "type": "array",
           "items": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "format": "double"
           },
-          "description": "One per label.",
+          "description": "One per label; `null` where there is none: a line breaks there, a bar is left out.",
           "minItems": 1,
           "maxItems": 100
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DesignChartKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "In a bar, line or area chart, how this series is drawn when not as the chart is: a\n`line` over bars."
         },
         "color": {
           "type": [
@@ -34981,6 +35325,35 @@
         "values"
       ],
       "description": "One series of a chart: a value per label."
+    },
+    "DesignChartMark": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "number",
+          "format": "double"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Words at its end.",
+          "maxLength": 64
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Default: the labels' colour, or a grey."
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "description": "A line across a chart at a value: a target, a limit, an average."
     },
     "DesignModel": {
       "type": "object",
@@ -35419,21 +35792,21 @@
             "string",
             "null"
           ],
-          "description": "Shown instead of its fill and gradient: `#RGB`, `#RRGGBB` or `#RRGGBBAA` (a key takes no\n`$name` colour)."
+          "description": "Shown instead of its fill and gradient: `#RGB`, `#RRGGBB`, `#RRGGBBAA` or a\n`$name` the design names."
         },
         "stroke": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Shown instead of its stroke colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`."
+          "description": "Shown instead of its stroke colour, as `fill` is written."
         },
         "color": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Shown instead of its text colour: `#RGB`, `#RRGGBB` or `#RRGGBBAA`."
+          "description": "Shown instead of its text colour, as `fill` is written."
         },
         "blur": {
           "type": [
@@ -35485,9 +35858,8 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "linear"
-          ]
+          "const": "linear",
+          "description": "Even speed: spinners, marquees."
         },
         {
           "type": "string",
@@ -35518,9 +35890,19 @@
           "type": "string",
           "const": "hold",
           "description": "Holds the key's values until the next key, then jumps: blinks, frame by frame."
+        },
+        {
+          "type": "string",
+          "const": "spring",
+          "description": "A spring that settles by the next key, swinging a little past: spring(0.3)."
+        },
+        {
+          "type": "string",
+          "pattern": "^(cubic-bezier|spring)\\(.+\\)$",
+          "description": "A curve of its own, as CSS writes it (\"cubic-bezier(0.2, 0, 0, 1)\", the x's 0 to 1), or a spring by its bounce, 0 to 0.8 (\"spring(0.5)\")."
         }
       ],
-      "description": "How a move speeds up and slows down between two keys, as CSS names them."
+      "description": "How a move speeds up and slows down between two keys: a name CSS gives, a cubic-bezier or a spring."
     },
     "DesignTimeline": {
       "type": "object",
@@ -36115,11 +36497,19 @@
                   "padding",
                   "justify",
                   "items",
+                  "align_self",
+                  "columns",
+                  "col_span",
+                  "aspect",
                   "points",
                   "arrow_start",
                   "arrow_end",
+                  "arrow_start_kind",
+                  "arrow_end_kind",
                   "src",
                   "fit",
+                  "position",
+                  "adjust",
                   "rotation",
                   "sides",
                   "star",
@@ -36133,6 +36523,8 @@
                   "icon_path",
                   "from",
                   "to",
+                  "from_side",
+                  "to_side",
                   "route",
                   "closed",
                   "smooth",
@@ -36152,6 +36544,7 @@
                   "scroll",
                   "stroke_cap",
                   "stroke_join",
+                  "stroke_align",
                   "stroke_gradient",
                   "shadows",
                   "runs",
@@ -36216,7 +36609,7 @@
                 "boolean",
                 "null"
               ],
-              "description": "Keep it where it is on the page: its `x`/`y` are rewritten for the new parent from the\nstored offsets up both parents' chains. Refused (`design.position`) when it or a parent\non either side is placed by auto layout, since that place is not stored. Default false:\n`x`/`y` stay as they are, relative to the new parent."
+              "description": "Keep it where it is on the page: its `x`/`y` are rewritten for the new parent. Refused\n(`design.position`) when it or a parent on either side is placed by auto layout, since\nthat place is not stored. Default false: `x`/`y` stay as they are."
             },
             "op": {
               "type": "string",
@@ -36962,7 +37355,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "description": "overflow, overlap, text_overlap, clipped or contrast."
+          "description": "overflow, overlap, text_overlap, words_cut, clipped, contrast, unseen, filler, crossing,\nsmall_text, small_target or out_of_line, worst first."
         },
         "ids": {
           "type": "array",
@@ -37550,7 +37943,7 @@
             "string",
             "null"
           ],
-          "description": "Only icons whose name or a keyword holds these words, any case.",
+          "description": "Only icons these words name or mean, best first, any case.",
           "minLength": 1
         }
       }

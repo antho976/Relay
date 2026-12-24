@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 /// the few a drawing takes (V5.md): the markup way in and out, finding, looking, and pictures.
 /// The others stay a shell command away, design.apply's edit lists among them.
 pub const PLUGIN_OPS: &[&str] = &[
-    "design.draw", "design.read", "design.find", "design.render", "design.list", "design.asset.add", "design.icon.list", "design.picture.search", "design.picture.add",
+    "design.draw", "design.read", "design.find", "design.render", "design.list", "design.asset.add", "design.icon.list", "design.icon.save", "design.picture.search", "design.picture.add",
     "video.*",
     // Any project's, a game's above all: no plugin brings them.
     "sound.*",

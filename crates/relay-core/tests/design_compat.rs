@@ -187,7 +187,7 @@ fn fields_a_kind_does_not_use_are_refused_but_undo_still_restores_them() {
     let id = create(&e);
     let refused = call(&e, "design.apply", json!({"design_id": id, "ops": [{"op": "add", "node": {"id": "e", "parent": "page-1", "kind": "ellipse", "radius": 4}}]}));
     assert_eq!(err(&refused).code, "design.node_invalid");
-    assert_eq!(err(&refused).message, r#"ops[0] add "e": radius: ellipse nodes do not use it (it is for frame, rect, sticky, image)"#);
+    assert_eq!(err(&refused).message, r#"ops[0] add "e": radius: ellipse nodes do not use it (it is for frame, rect, sticky, image, polygon)"#);
     let typo = call(&e, "design.apply", json!({"design_id": id, "ops": [{"op": "add", "node": {"parent": "page-1", "kind": "rect", "fil": "#fff"}}]}));
     assert!(err(&typo).message.starts_with("ops[0] add rect: fil: not a node field"), "{}", err(&typo).message);
     apply(&e, id, json!([
@@ -287,7 +287,7 @@ fn written_rules_hold_a_strict_list() {
         r#"ops[0] update "r": shadow.blur: 201 is outside 0 to 200"#);
     // TM-16: a nested object written as an array.
     assert!(refusal(json!([{"op": "update", "id": "r", "set": {"shadow": [0, 2, 6, 0, "#000"]}}]))
-        .starts_with(r#"ops[0] update "r": shadow: invalid type: sequence, expected an object"#));
+        .starts_with(r#"ops[0] update "r": shadow: give an object: {x, y,"#));
     // B99: a line turns by its points.
     assert!(refusal(json!([{"op": "update", "id": "ln", "set": {"rotation": 30}}])).starts_with(r#"ops[0] update "ln": rotation: a page does not turn, and a line turns by its points"#));
     assert_eq!(rev(&e, id), at, "nothing applied");

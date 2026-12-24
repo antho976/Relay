@@ -12,6 +12,9 @@ package com.quietsoftware.relay.core.design
  *   know holds, and nodes it could not read at all ([DesignGot.unreadable]).
  * - [deep]: nodes more than [DesignScene.MAX_DEPTH] below their page.
  * - [models]: frames with a 3D `model`, drawn as the frame alone (the PC draws the object).
+ * - [plain]: nodes drawn in a plainer form: a line without its words or with other arrowheads or
+ *   sides, words without their outline or gradient, a picture without its tones or position, a
+ *   polygon with sharp corners, a stroke inside its edge.
  * - [moving]: nodes with `motion`: the PC plays them, the phone shows them at rest.
  */
 data class Omissions(
@@ -22,6 +25,7 @@ data class Omissions(
     val deep: Int = 0,
     val moving: Int = 0,
     val models: Int = 0,
+    val plain: Int = 0,
 ) {
     /** Whether the phone draws the page as the PC does, at rest. */
     val none: Boolean get() = this == Omissions()
@@ -40,6 +44,7 @@ fun omissions(scene: DesignScene, page: String, unreadable: Int = 0): Omissions 
     var deep = 0
     var moving = 0
     var models = 0
+    var plain = 0
     // Each id with whether it is left out with what holds it (too deep, or under an unknown layout).
     val todo = ArrayDeque<Pair<String, Int>>()
     scene.children(page).forEach { todo.addLast(it to KEEP) }
@@ -57,6 +62,7 @@ fun omissions(scene: DesignScene, page: String, unreadable: Int = 0): Omissions 
                 if (n.kind == "image" && n.src.orEmpty().endsWith(".svg", ignoreCase = true)) svg++
                 if (n.motion != null) moving++
                 if (n.model != null) models++
+                if (plainer(n)) plain++
             }
         }
         val inner = when {
@@ -68,7 +74,19 @@ fun omissions(scene: DesignScene, page: String, unreadable: Int = 0): Omissions 
         }
         scene.children(id).forEach { todo.addLast(it to inner) }
     }
-    return Omissions(blur, glow, svg, unknown, deep, moving, models)
+    return Omissions(blur, glow, svg, unknown, deep, moving, models, plain)
+}
+
+/** Whether the phone draws [n] in a plainer form than the PC. */
+private fun plainer(n: DesignNode): Boolean {
+    val round = listOf(n.arrowStart to n.arrowStartKind, n.arrowEnd to n.arrowEndKind).any { (head, kind) -> head == true && kind != null && kind != "triangle" }
+    return when (n.kind) {
+        "line" -> !n.text.isNullOrEmpty() || round || n.fromSide != null || n.toSide != null
+        "text" -> n.stroke != null || n.gradient != null
+        "image" -> n.adjust != null || (n.position != null && n.fit != "stretch")
+        "polygon" -> (n.radius ?: 0.0) > 0.0
+        else -> false
+    } || (n.strokeAlign != null && n.strokeAlign != "inside" && (n.stroke != null || n.strokeGradient != null))
 }
 
 private const val KEEP = 0

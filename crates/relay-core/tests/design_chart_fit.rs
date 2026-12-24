@@ -153,3 +153,25 @@ fn a_style_that_moves_the_room_fits_the_chart_again() {
     apply(&e, id, json!([{"op": "update", "id": "t", "set": {"name": "Label"}}]));
     assert_eq!(w(&e, id, "c"), after, "it was fitted already");
 }
+
+/// A chart in a grid's cell that keeps an `aspect` is drawn as high as the width it is given
+/// makes it, and again when that width changes.
+#[test]
+fn a_chart_with_an_aspect_is_as_high_as_its_width_makes_it() {
+    let (e, _root) = project();
+    let id = ok(&e, "design.create", json!({"project_id": 1, "title": "Coach"}))["design"]["id"].as_i64().unwrap();
+    apply(&e, id, json!([
+        {"op": "add", "node": {"id": "desk", "parent": "page-1", "kind": "frame", "w": 620, "h_sizing": "hug", "layout": "grid", "columns": 2, "gap": 20}},
+        {"op": "add", "node": {"id": "week", "parent": "desk", "kind": "frame", "w_sizing": "fill", "aspect": 2,
+            "chart": {"kind": "bar", "labels": ["Mo", "Tu"], "series": [{"name": "Run", "values": [20, 15]}]}}},
+    ]));
+    let low = |e: &Engine| nodes(e, id).iter().filter(|n| n["parent"] == "week" && n["generated"] == true)
+        .map(|n| n["y"].as_f64().unwrap() + n["h"].as_f64().unwrap_or(0.0)).fold(0.0, f64::max);
+    let week = node(&e, id, "week");
+    assert_eq!((&week["w"], &week["aspect"], week["h"].as_f64()), (&json!(300.0), &json!(2.0), Some(0.0)));
+    let first = low(&e);
+    assert!(first > 100.0 && first <= 150.0, "{first}");
+    apply(&e, id, json!([{"op": "update", "id": "desk", "set": {"w": 1020}}]));
+    assert_eq!(w(&e, id, "week"), 500.0);
+    assert!(low(&e) > 200.0 && low(&e) <= 250.0, "{}", low(&e));
+}

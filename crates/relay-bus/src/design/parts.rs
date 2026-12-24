@@ -159,6 +159,7 @@ pub fn place(els: Vec<El>, stored: &dyn Fn(&str) -> Option<String>) -> Result<Pl
     for el in rest {
         out.els.push(placer.el(el, 0, 1)?);
     }
+    out.els = super::widgets::expand(std::mem::take(&mut out.els), &mut out.warnings);
     Ok(out)
 }
 

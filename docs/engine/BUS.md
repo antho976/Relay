@@ -457,10 +457,11 @@ a time, on a blocking thread, and nothing held between two. So `design.render` h
 with no window open, on a headless engine and for the phone; an app that offers is newer and is
 asked first, and `design.fonts` answers those three families until one does. Short of an app's
 picture: a picture of some nodes shows the page's area they cover with whatever else stands
-there, and `blur`, `blend`, `backdrop_blur` and inset shadows are not drawn. Motion is pictured
-as an app does it (`at_ms`, and `frames` as a contact sheet laid out by
-`relay_client::design::sheet`, each mover posed by the painter), short of a mover's blur and
-of a trimmed line's dashes and arrowheads. An engine built without it (the
+there, and words inside an SVG picture are not drawn. `blur`, `blend`, `backdrop_blur` and inner
+shadows are drawn as the canvas draws them, an SVG with `resvg` (which reads no file the SVG
+names) and an emoji from the machine's fonts; a letter no font here has and a weight the bundled
+faces lack are said in `warnings`. Motion is pictured as an app does it (`at_ms`, and `frames` as
+a contact sheet laid out by `relay_client::design::sheet`, each mover posed by the painter). An engine built without it (the
 tests' own, and the v4 smoke run through `RELAY_NO_OWN_RENDERER`) answers
 `design.render.no_renderer` as before.
 
@@ -1240,7 +1241,7 @@ warning rather than failing every guardrail read.
 
 A project's design canvases: pages of frames, shapes, text, stickies, pen paths and pictures, each
 design optionally tied to one terminal (`session`). The node model, its validation and limits are
-`relay_bus::design` (`DesignNode`, `DesignNodeOp` in the schema). Kinds: page, frame, group, rect, ellipse, polygon (`sides`, `star`), line (`points`, or attached `from`/`to` with a `route`), text, sticky, path, image, icon (one of `ICONS`, or one saved to Relay's icon set, its outline copied into the node's `icon_path`); any node may be turned (`rotation`), shapes take `gradient`, `radii`, `dash`, `blur` and a centred `text` label. Geometry is px, `x`/`y` relative
+`relay_bus::design` (`DesignNode`, `DesignNodeOp` in the schema). Kinds: page, frame, group, rect, ellipse, polygon (`sides`, `star`, `radius`), line (`points`, or attached `from`/`to` with a `route`, and the side it joins with `from_side`/`to_side`; a `text` in its middle), text, sticky, path, image, icon (one of `ICONS`, or one saved to Relay's icon set, its outline copied into the node's `icon_path`); any node may be turned (`rotation`), shapes take `gradient`, `radii`, `dash`, `stroke_align`, `blur` and a centred `text` label, a text's letters `gradient` and `stroke`, an image `position` and `adjust`. An arrowhead is given as `true` or its shape (`arrow_end: "open"`) and stored as `arrow_end: true` with `arrow_end_kind`, so a client that knows no shapes draws an arrow. Geometry is px, `x`/`y` relative
 to the parent; siblings paint in order, the last on top.
 
 | op | attrs | payload → result |
@@ -1257,13 +1258,13 @@ to the parent; siblings paint in order, the last on top.
 | `design.read` | query · unlocked | `{ design_id, page?, nodes? }` → `{ design_id, title, rev, markup, colors?, styles?, parts? }` — what `design.get` answers, as the markup `design.draw` takes, every tag with its id; `parts` (the design's, each as its `<part>`) with a whole design or a page |
 | `design.asset.add` | mutation · always | `{ design_id, path? \| bytes_b64? }` → `{ src, path, w, h }` — a PNG, JPEG, GIF, WebP or SVG, by its bytes (`invalid` / `design.asset` for anything else); an absolute `path` up to 20 MiB or `bytes_b64` up to 1 MiB. Stored once by content in `design-assets/` beside the store as `<32 hex of SHA-256>.<ext>`, the `src` an image node names; `w`/`h` its natural size (an SVG's `width`/`height` in px, else its `viewBox`, else 300×150). Staged: the file work runs unlocked. Emits no event: it changes no row a query shows (§3.3) |
 | `design.icon.save` | mutation · always · inverse | `{ name, path? \| svg?, keywords?, replace? }` → `{ icon: SavedIcon, replaced, warnings? }` — saves an outline icon to Relay's icon set (global, table `design_icons`, v31), for every project's designs: `path` is SVG path data on the 24-unit grid (at most 8,000 characters, 2,000 commands), stored in a plain form every painter reads; `svg` is an outline SVG whose path, line, polyline, polygon, circle, ellipse and rect shapes are joined and fitted from its viewBox onto the grid (a `transform`, `<use>` or text is refused; one with no stroke anywhere is saved with a warning that it looks filled). A built-in name is `invalid`; a saved one is `conflict` / `design.icon_exists` unless `replace`. The undo deletes it, or puts back the one it replaced |
-| `design.icon.list` | query · unlocked | `{ query? }` → `{ built_in: string[], saved: SavedIcon[] }` — Relay's own icons and the saved ones (`name`, `path`, `keywords`, `updated_by`, `updated_at`), by name or keyword |
+| `design.icon.list` | query · unlocked | `{ query? }` → `{ built_in: string[], saved: SavedIcon[] }` — Relay's own icons and the saved ones (`name`, `path`, `keywords`, `updated_by`, `updated_at`), by name, by what they mean (`design::icons_for`: "delete" finds `trash`), best first, or by a saved icon's keyword |
 | `design.icon.delete` | mutation · always · inverse | `{ name }` → `{ deleted }` — takes a saved icon out; icon nodes drawn with it keep their outline. Undone by saving it again |
 | `design.thumb` | query · user | `{ design_id, node?, w, h }` (16 to 2048) → `{ rev, png?: { path, w, h } }` — a design's small picture for a tile or a card: its first artboard (or `node`), fitted into `w` by `h`, drawn by the engine's own renderer on the thread that asked and kept in `design-thumbs/` beside the store until the design changes; no `png` when it draws nothing. Beside `design.render`, whose queue it never takes |
 | `design.find` | query | `{ design_id, page?, inside?, kind?, name?, text?, match?, fill?, stroke?, color?, any_color?, font?, with_nodes? }` → `{ ids, nodes?, cut? }` — the nodes that match every filter given, in paint order (`ids`); `kind` is any of its kinds, `name` and `text` a case-insensitive match of whole words (`match`: `word`, the default; `prefix`, at a word's start; `contains`, anywhere; `exact`, the whole of it), `font` a family, and colours compare as drawn (a `$name` or a style counts). `inside` (not the node itself) is `not_found` / `design.node_not_found` when unknown. `with_nodes` adds the first 200 matches as stored (512 KiB at most; `cut` when more) |
 | `design.fonts` | query · global | `{ name? }` → `{ families, complete }` — the families the newest connected desktop app can draw a design's text in, sorted, `name` a case-insensitive word match. With no app reporting, Geist, Geist Mono and Sora with `complete: false` |
 | `design.asset.get` | query · user | `{ design_id, src, offset? }` → `{ media_type, size, bytes_b64, next }` — an image node's picture, in pieces of at most 3 MiB decoded from `offset`; `next` is where the next piece starts, null on the last |
-| `design.render` | query · socket only | `{ design_id, page?, nodes?, png? = true, scale? = 1, max_side? = 1568, boxes_limit? = 200, base_rev?, timeout_ms? = 20000, at_ms?, frames? }` → `{ design_id, rev, page, area, scale, png?, issues, issue_count, warnings, boxes, timings_ms, times_ms? }` — the desktop app draws a page, or the outermost of up to 200 `nodes` on one page, and answers a PNG written beside the store (`png.path`, `w`, `h`; shown to an MCP caller as an image) and every visible node's laid-out box in page px, hugged text measured: `boxes.fields` is always `id, kind, parent, x, y, w, h, rx, ry, rot`, `rows` at most `boxes_limit` (0–500) of them, `total` and `hidden` counting the rest. `issues` (worst first, at most 100; `issue_count` counts all) are `overflow`, `overlap`, `text_overlap`, `clipped` and `contrast`, each with the ids it concerns; `contrast` reads what is painted under the words' centre (a ring's hole shows what is under it), and none names first a node with `skip_checks`. `scale` is 0.25–2 and is lowered to fit `max_side` (64–2560) and 4 megapixels; `area` is the page rectangle pictured. `at_ms` (0–600000) poses each node at that time of its motion, `frames` (2–24, not with `at_ms`) draws a contact sheet of that many frames over the longest timeline in scope, their times in `times_ms`; boxes stay at rest, and `issues` adds, after the still's, each problem the page posed at those times has that the still does not, once, with the first time it shows as `at_ms` (its message says at how many of the times). `base_rev` refuses `conflict` / `design.stale` unless the design is still at that rev. An agent may picture only its own project's designs. Waits for the app with no lock held; see §6.2 for the lease, the codes and the limits |
+| `design.render` | query · socket only | `{ design_id, page?, nodes?, png? = true, scale? = 1, max_side? = 1568, boxes_limit? = 200, base_rev?, timeout_ms? = 20000, at_ms?, frames? }` → `{ design_id, rev, page, area, scale, png?, issues, issue_count, warnings, boxes, timings_ms, times_ms? }` — the desktop app draws a page, or the outermost of up to 200 `nodes` on one page, and answers a PNG written beside the store (`png.path`, `w`, `h`; shown to an MCP caller as an image) and every visible node's laid-out box in page px, hugged text measured: `boxes.fields` is always `id, kind, parent, x, y, w, h, rx, ry, rot`, `rows` at most `boxes_limit` (0–500) of them, `total` and `hidden` counting the rest. `issues` (worst first, at most 100; `issue_count` counts all) are `overflow`, `overlap`, `text_overlap`, `words_cut`, `clipped`, `contrast`, `unseen`, `filler`, `crossing`, `small_text`, `small_target` and `out_of_line`, each with the ids it concerns and what to do; `contrast` reads what is painted under the words' centre (a ring's hole shows what is under it), and none names first a node with `skip_checks`. `scale` is 0.25–2 and is lowered to fit `max_side` (64–2560) and 4 megapixels; `area` is the page rectangle pictured. `at_ms` (0–600000) poses each node at that time of its motion, `frames` (2–24, not with `at_ms`) draws a contact sheet of that many frames over the longest timeline in scope, their times in `times_ms`; boxes stay at rest, and `issues` adds, after the still's, each problem the page posed at those times has that the still does not, once, with the first time it shows as `at_ms` (its message says at how many of the times). `base_rev` refuses `conflict` / `design.stale` unless the design is still at that rev. An agent may picture only its own project's designs. The MCP door (`relay-cli`, `design_calls::Closer`) follows a picture under scale 0.6 with one of each screen in it, up to 6, and names the others. Waits for the app with no lock held; see §6.2 for the lease, the codes and the limits |
 | `design.render.serve` | query · global · socket only · user_only | `{ fonts? }` → `{}` — the desktop app offers to draw on this connection until it closes (§6.2) |
 | `design.render.answer` | query · global · user_only | `{ render_id, drawn? \| error? }` → `{ accepted }` — the app's answer to one `design.render.request`, exactly one of `drawn` and `error`; `accepted` is whether a render still waited for it. Unlocked: it decodes and checks the picture without the store |
 | `design.picture.search` | query · plugin `pictures` | `{ design_id, query, source?, orientation?, page?, count? }` → `{ source, page, has_more, results }` — stock photos from Openverse (no key) or Pexels (the person's key); a hit's `id` goes to `thumb` and `add`. Agents may call it only in a project where the plugin is on |
@@ -1285,19 +1286,31 @@ tag holds is inside it.
 
 - **Tags:** the kinds (`frame`, `group`, `rect`, `ellipse`, `line`, `text`, `sticky`, `path`,
   `image`, `polygon`, `icon`, `page`), `row` and `col` for a frame laid out, and the names
-  `KIND_HINTS` knows (`div`, `button`, `circle`, `img`, `star`…). Any other is refused
-  (`design.markup`), by line. `<del id="a b">`, `<move id into index>`, `<copy id as dx dy
+  `KIND_HINTS` knows (`div`, `button`, `circle`, `img`, `star`…), some with looks of their own
+  (`h1` to `h4` a size, `button` and `chip` their words centred, a `div` or `card` whose children
+  say no place a column). A web page's tags a design has no kind for (`input`, `textarea`,
+  `select`, `hr`, `ul`, `ol`, `table`, `code`, `pre`, `svg`, `path` with a `d`) and shapes with
+  words in them (`parallelogram`, `database`, `cloud`, `speech`…: `widgets::SHAPES`) are written out as
+  the nodes that draw them, ids following from the tag's (`email.1`), once the parts are placed
+  (`design::widgets`). Any other tag is refused (`design.markup`), by line, when it is outermost;
+  inside a drawing it is read as a frame or a text, or left out when it holds nothing, with a
+  warning. `<del id="a b">`, `<move id into index>`, `<copy id as dx dy
   instance>`, `<color ink=#141414 card=#171717>` and `<style name=title size=30 bold>` are the
   edits of those names.
 - **Attributes** are the fields, with short forms (`r`, `pad`, `size`, `weight`, `sw`; `w=fill`,
   `w=hug`; a bare `clip`) and the names agents write from CSS (`background`, `border-radius`,
   `fontSize`, `align-items`…), which an edit list refuses. A value is a number, a word, numbers
   apart by blanks (`pad="72 24"`, `points="0,0 40,0"`), CSS's order for `shadow="0 4 16 #0000001F"`,
-  `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, or JSON for the rest
-  (`chart='{…}'`). A name that is no field, or one the kind does not take, is left out with a
-  warning that names its line; the values are judged by `design.apply`'s own rules, and its
-  refusals come back as `line 12: add "hero": fill: …` with `details.line`.
-- **Words** are what a text, a note or a shape's label holds, read as a web page shows them
+  `gradient="linear 135 #4C9DFF #A178FF"`, `arc="0 252 0.82 round"`, `position="left top"`,
+  `adjust="brightness 1.2 grayscale 1"`, or JSON for the rest
+  (`chart='{…}'`). A colour may be CSS's (`rgba()`, `hsl()`, `oklch()`, `oklab()`, a name,
+  `transparent`, `#RGBA`) and is stored as hex (`design::css`). `w=50%` is that share of what the
+  frame around it leaves inside, where the markup says how much that is, else `fill`. A name that is
+  no field, one the kind does not take and a value its field cannot hold are left out with a
+  warning that names the line, the node drawn without them; what only the design can judge (a
+  `$name` it lacks, an icon, a `src`) is `design.apply`'s to refuse, as `line 12: add "hero":
+  fill: …` with `details.line`.
+- **Words** are what a text, a note or a shape's or line's label holds, read as a web page shows them
   (blanks run together, `<br>` or a written `\n` breaks the line); `<b>`, `<i>`, `<u>`, `<s>` and
   `<span size= color=>` inside them are `runs`. Words straight in a frame are a text in it.
 - **What a mockup wants is the default:** a frame inside another has no fill; a laid-out frame
@@ -1380,8 +1393,9 @@ is new when the same ids were not flagged before. The audit row keeps the reply 
 design changed again before the read gets a warning instead.
 
 **Charts.** A frame (no `layout`, an id of at most 44 characters) may hold a `chart`
-(`DesignChart`: `kind` bar, line, area, donut or pie, `labels`, `series` of a value per label, and
-its options). Once a list's edits have run, and before the component sync, each chart frame an edit
+(`DesignChart`: `kind` bar, line, area, donut, pie, radar or heatmap, `labels`, `series` of a value
+per label (`null` where there is none), each with a `kind` of its own if it is drawn otherwise than
+the chart, `marks` across at a value, axis titles and its options). Once a list's edits have run, and before the component sync, each chart frame an edit
 added, or whose `chart`, `w`, `h` or `padding` an update set, has its parts drawn again
 (`relay_client::design::chart::parts`). They are written as its children marked `generated`, named
 `<frame>.<part>`. A part drawn as before is left alone, a changed one updated, a new one added and

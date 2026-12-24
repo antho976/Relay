@@ -13,14 +13,16 @@ design first, then say how it gets there. Any node but a page moves.
   **milliseconds** (half a second is 500; the last key must be at 50 or later, none past 600000).
 - **Moves**, from where layout puts it, so they work inside auto-layout frames: `dx`, `dy` (px),
   `rotate` (degrees added), `scale`, `scale_x`, `scale_y` (0 to 100), about `origin`. **Looks**,
-  shown instead of the node's own: `opacity`, `fill`, `stroke`, `color` (literal colours), `blur`,
+  shown instead of the node's own: `opacity`, `fill`, `stroke`, `color` (a `$name` too), `blur`,
   `sweep` (an ellipse's arc: a ring that fills), `angle` (a gradient's), `trim` (0 to 1 of a line or
   path drawn on).
 - Before its first key a property holds that key's value (that is how a delay is written), after
   its last it holds that one's. Between two keys it is eased.
 - `ease`, on the motion or on a key (the move that starts at that key): `linear`, `ease`
   (default), `ease_in` (departures), `ease_out` (arrivals), `ease_in_out`, `overshoot` (goes a
-  little past and settles: pops), `hold` (jumps at the next key: blinks).
+  little past and settles: pops), `hold` (jumps at the next key: blinks), `spring` (swings a little
+  and settles by the next key; `"spring(0.5)"` bounces more, 0 not at all, 0.8 most: give it 500 ms
+  or more), or a curve of your own, `"cubic-bezier(0.2, 0, 0, 1)"`.
 - `origin: [0.5, 1]` turns and scales about the bottom middle (fractions of the box; default the
   centre); `loop: true` plays the layer's keys again from 0 every last-key ms (spinners, pulses).
 - `timeline` `{"duration_ms": 3000, "loop": true}` on a frame or page is the clock for the motion

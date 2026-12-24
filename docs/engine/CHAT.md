@@ -67,9 +67,9 @@ one tool per op). `handlers/session.rs` prepares the same launch with four diffe
   standing for the ops it names (`chat.plan`; `session.peers` with `device.leases` and
   `machine.turns`; `ask.question`, `ask.pick`, `ask.review`; `guardrail.explain`,
   `guardrail.request`; `bus.wait`; `chat.show`; the reads of `chat_tools::DATA`; `mailbox.send`). The ops of the plugins on for the project come as they are
-  (`video.*`; of Design's, the nine a drawing takes: `design.draw` and `design.read` for the
-  markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`
-  and the two for pictures). `design.draw` answers with the picture of what it drew unless
+  (`video.*`; of Design's, the ten a drawing takes: `design.draw` and `design.read` for the
+  markup, `design.find`, `design.render`, `design.list`, `design.asset.add`, `design.icon.list`,
+  `design.icon.save` and the two for pictures). `design.draw` answers with the picture of what it drew unless
   `look` is false. The eight, `design.draw` and `design.read` are marked as loaded with the
   chat (`_meta`'s `anthropic/alwaysLoad`, `chat_tools::AT_HAND`): Claude Code otherwise looks
   a tool up before its first call (`ToolSearch`), a round of the model more. Everything else

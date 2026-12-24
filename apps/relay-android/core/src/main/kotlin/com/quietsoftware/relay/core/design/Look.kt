@@ -88,6 +88,8 @@ fun groundOf(n: DesignNode): String? {
  * opaque, else the canvas.
  */
 fun textColor(scene: DesignScene, n: DesignNode): String {
+    // Hollow letters show by their outline, which the phone does not draw: filled with its colour.
+    if (n.kind == "text" && n.stroke != null && n.color?.let(::parseColor)?.let(::alphaOf) == 0) return n.stroke
     n.color?.let { return it }
     val ground = if (n.kind in LABELLED) {
         n.gradient?.stops?.firstOrNull()?.color ?: fillOf(n).orEmpty()
@@ -356,7 +358,7 @@ val STYLE_FIELDS: List<String> = listOf(
 )
 
 private val ALL_BUT_PAGE = DesignValues.kinds - "page"
-private val TEXTUAL = setOf("text", "sticky", "rect", "ellipse", "polygon")
+private val TEXTUAL = setOf("text", "sticky", "rect", "ellipse", "polygon", "line")
 private val STROKED = setOf("frame", "rect", "ellipse", "polygon", "sticky", "image", "line", "path", "icon")
 private val CAPPED = setOf("frame", "rect", "ellipse", "polygon", "sticky", "image", "line", "path")
 
