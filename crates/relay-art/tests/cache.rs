@@ -74,9 +74,12 @@ fn a_build_writes_nothing_to_disk() {
     let dir = std::env::temp_dir().join(format!("relay-art-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let e = Engine::new(relay_art::cache::Cache::new(1 << 28, Some(dir.clone())));
+    let begun = std::time::Instant::now();
     let (_, out, _) = e.build("home.star", HOME, &["SM_Knob".into()]).unwrap();
     assert_eq!(out.len(), 1);
-    assert_eq!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0), 0, "finished files are kept in memory only");
+    // On a machine that is busy with other work even this one takes as long as what is worth keeping.
+    let quick = begun.elapsed() < relay_art::shelf::LONG;
+    assert!(!quick || std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) == 0, "what is soon made is kept in memory only");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -85,7 +85,7 @@ impl Combed {
         let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: self.parts, flags: wgpu::AccelerationStructureGeometryFlags::empty() };
         let geometry = wgpu::BlasGeometries::AabbGeometries(vec![wgpu::BlasAabbGeometry { size: &size, stride: BOX, aabb_buffer: &boxes.0, primitive_offset: 0 }]);
         enc.build_acceleration_structures(&[wgpu::BlasBuildEntry { blas: &run.card.store.trees[&self.key].blas, geometry }], [&*tlas]);
-        run.card.queue.submit([enc.finish()]);
+        run.card.sent(enc)?;
         run.card.well()?;
         self.grown = true;
         Ok(())

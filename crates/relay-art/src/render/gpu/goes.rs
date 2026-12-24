@@ -117,7 +117,7 @@ impl Going {
             blas, geometry: wgpu::BlasGeometries::AabbGeometries(vec![wgpu::BlasAabbGeometry { size, stride: BOX, aabb_buffer: &boxes.0, primitive_offset: at * BOX as u32 }]),
         }).collect();
         enc.build_acceleration_structures(&entries, [&*tlas]);
-        run.card.queue.submit([enc.finish()]);
+        run.card.sent(enc)?;
         run.card.well()
     }
 

@@ -290,7 +290,7 @@ impl Service {
             _ => crate::threads::run(|| self.answer(req)),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
-            if p.is::<crate::jobs::Gone>() { return fail("ended: nobody waited for it any more") }
+            if p.is::<crate::jobs::Gone>() { return fail(if crate::jobs::over() { "ended: the daemon was told to stop; ask again" } else { "ended: nobody waited for it any more" }) }
             let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
             let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe; the same call will fail the same way"));
             v["panic"] = json!(true);

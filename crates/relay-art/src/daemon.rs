@@ -102,6 +102,8 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let listener = UnixListener::bind(&opts.socket)?;
+    let socket = opts.socket.clone();
+    crate::jobs::heed(move || { let _ = std::fs::remove_file(socket); });
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&opts.socket, std::fs::Permissions::from_mode(0o600));
@@ -180,7 +182,9 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                     Ok(req) if req["op"] == "shutdown" => {
                         // Nobody finds it any more, and then it ends, whatever is still being made.
                         let _ = std::fs::remove_file(&socket);
-                        let _ = writeln!(write, "{}", json!({"ok": true, "stopping": true, "left": crate::jobs::all(), "id": req.get("id")}));
+                        let left = crate::jobs::all();
+                        let card = crate::jobs::wind_up();
+                        let _ = writeln!(write, "{}", json!({"ok": true, "stopping": true, "left": left, "card": card, "id": req.get("id")}));
                         let _ = write.flush();
                         crate::jobs::quit();
                     }

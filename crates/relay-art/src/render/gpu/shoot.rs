@@ -23,6 +23,8 @@ const STEPS: [u32; 2] = [16, 256];
 const WIDE: f64 = 65_536.;
 /// The least that is asked for at once, in groups: below it a piece takes as long as its longest path, however few they are.
 const GROUPS: u32 = 64;
+/// How fast the card was with the last picture says little of this one: it begins with so small a part of that.
+const BEGIN: f64 = 1. / 8.;
 /// Pieces on their way at once: one worked at, one waiting.
 const FLYING: usize = 3;
 /// How much more than the last piece the next may be.
@@ -81,15 +83,16 @@ impl Run<'_> {
     fn land(&mut self) -> Result<(), String> {
         let Some((sent, pipe, work, at)) = self.flying.pop_front() else { return Ok(()) };
         self.card.wait(sent)?;
-        self.learn(pipe, work, at);
-        Ok(())
+        self.learn(pipe, work, at, 1)
     }
 
-    /// What was sent at `at` is done now: so much work, or below nought so many steps where the card was not kept busy.
-    fn learn(&mut self, pipe: Pipe, work: f64, at: Instant) {
+    /// What was sent at `at` is done now, in so many pieces: so much work, or below nought so many steps where the card was
+    /// not kept busy.
+    fn learn(&mut self, pipe: Pipe, work: f64, at: Instant, pieces: usize) -> Result<(), String> {
         let now = Instant::now();
         let ms = (now - at.max(self.last)).as_secs_f64() * 1e3;
         self.last = now;
+        self.card.held.took(ms / pieces.max(1) as f64)?;
         if work > 0. {
             // Down at once and up by little: a piece of sky is done sooner than one of hair, and says nothing of it.
             let pace = &mut self.card.pace[pipe as usize];
@@ -98,6 +101,7 @@ impl Run<'_> {
             let step = &mut self.card.step;
             *step = (ms / -work).clamp(*step * 0.5, *step * 2.).clamp(1e-3, 0.3);
         }
+        Ok(())
     }
 
     /// Does something with another list in the place of what the light in the air lies in.
@@ -127,13 +131,18 @@ impl Run<'_> {
                 self.land()?;
             }
             let wide = pipe.starts().0;
-            let groups = ((self.card.pace[pipe as usize] * PIECE / each as f64) as u32).div_ceil(wide).clamp(GROUPS, 65_535).min((many - at).div_ceil(wide));
+            let groups = ((self.card.pace[pipe as usize] * PIECE / each as f64) as u32).div_ceil(wide).clamp(self.least(GROUPS), 65_535).min((many - at).div_ceil(wide));
             let now = Instant::now();
             let sent = self.send(pipe, None, [at, say[0], say[1], say[2]], [groups, 1, 1])?;
             self.flying.push_back((sent, pipe, (groups * wide).min(many - at) as f64 * each as f64, now));
             at += groups * wide;
         }
         Ok(true)
+    }
+
+    /// The least of something in one piece, as the card has shown itself here.
+    fn least(&self, of: u32) -> u32 {
+        ((of as f64 * self.card.held.least) as u32).max(1)
     }
 
     /// One pass over the `many` places of a list, as many steps each as leave the card busy all through a piece. False when
@@ -149,8 +158,8 @@ impl Run<'_> {
                 self.land()?;
             }
             let work = self.card.pace[Pipe::Paths as usize] * PIECE;
-            let steps = ((work / WIDE.min(many as f64)).min(PIECE / self.card.step) as u32).clamp(STEPS[0], STEPS[1]);
-            let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(GROUPS, 65_535).min((many - at).div_ceil(64));
+            let steps = ((work / WIDE.min(many as f64)).min(PIECE / self.card.step) as u32).clamp(self.least(STEPS[0]), STEPS[1]);
+            let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(self.least(GROUPS), 65_535).min((many - at).div_ceil(64));
             let now = Instant::now();
             let sent = self.send(Pipe::Paths, None, [at, list, many, steps], [groups, 1, 1])?;
             // How fast it is shows where the card has all it can do at once; elsewhere, how long a step is (below nought).
@@ -170,7 +179,7 @@ impl Run<'_> {
         if let Some((_, pipe, first, at)) = self.flying.front() {
             let (pipe, at) = (*pipe, *at);
             let alike = self.flying.iter().all(|f| f.1 == pipe && f.2 * first > 0.);
-            self.learn(pipe, if alike { self.flying.iter().map(|f| f.2).sum() } else { 0. }, at);
+            self.learn(pipe, if alike { self.flying.iter().map(|f| f.2).sum() } else { 0. }, at, self.flying.len())?;
             self.flying.clear();
         }
         self.last = Instant::now();
@@ -233,9 +242,11 @@ fn lists(card: &Card, films: &[wgpu::Buffer; 7], last: &wgpu::Buffer) -> wgpu::B
 
 pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
     let had = card.bytes();
+    card.pace.iter_mut().zip(super::pipes::paces()).for_each(|(p, first)| *p = p.min(p.max(first) * BEGIN));
+    card.held = super::card::Held::NEW;
     let done = match tried(card, job) {
         // What was kept from other pictures may be what there was no room beside.
-        Err(_) if had > 0 && card.well().is_ok() && !crate::jobs::left() => {
+        Err(_) if had > 0 && !card.held.is_too_long() && card.well().is_ok() && !crate::jobs::left() => {
             card.free();
             tried(card, job)
         }
@@ -245,7 +256,8 @@ pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
     if done.is_err() && card.well().is_ok() {
         card.free();
     }
-    done
+    // Why the card did not do it says more than what came of that.
+    done.map_err(|e| card.well().err().unwrap_or(e))
 }
 
 fn tried(card: &mut Card, job: &Job) -> Result<Done, String> {
@@ -390,7 +402,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         let mut enc = run.card.device.create_command_encoder(&Default::default());
         enc.clear_buffer(&pool_sums, 0, None);
         enc.clear_buffer(&pool_table, 0, None);
-        run.card.queue.submit([enc.finish()]);
+        run.card.sent(enc)?;
         let blocks = w.div_ceil(4) * h.div_ceil(4);
         let mut done = 0;
         for round in [1, 1, 2, 4, 8] {

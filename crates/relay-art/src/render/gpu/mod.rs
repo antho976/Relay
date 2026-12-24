@@ -124,6 +124,18 @@ pub fn film(_: &Job) -> Result<Done, String> {
     Err("this relay-art was built without it".into())
 }
 
+/// Lets no more work to the card, waits for what it is at and lets go of it: what the end of the program begins with
+/// ([`crate::jobs::wind_up`]). How it was left.
+#[cfg(feature = "gpu")]
+pub fn rest() -> &'static str {
+    card::rest()
+}
+
+#[cfg(not(feature = "gpu"))]
+pub fn rest() -> &'static str {
+    "not in use"
+}
+
 /// The card's name, or why there is none.
 #[cfg(feature = "gpu")]
 pub fn name() -> Result<String, String> {

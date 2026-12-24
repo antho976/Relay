@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -63,8 +63,14 @@ pub fn go_on() {
     if left() { std::panic::resume_unwind(Box::new(Gone)) }
 }
 
-/// Whether nobody waits for the call this thread works for.
-pub fn left() -> bool { MINE.with_borrow(|m| m.as_ref().is_some_and(|j| j.gone.get().is_some())) }
+/// The program ends: no call goes on.
+static OVER: AtomicBool = AtomicBool::new(false);
+
+/// Whether the calls end because the program does.
+pub fn over() -> bool { OVER.load(Ordering::Relaxed) }
+
+/// Whether nobody waits for the call this thread works for, or there will be nobody to answer it.
+pub fn left() -> bool { over() || MINE.with_borrow(|m| m.as_ref().is_some_and(|j| j.gone.get().is_some())) }
 
 /// What is said to be done while this is held.
 pub struct Doing(Option<(Arc<Job>, u64)>);
@@ -152,14 +158,49 @@ pub fn stuck() -> bool {
     !all.is_empty() && all.iter().all(|j| j.gone.get().is_some_and(|g| g.elapsed() > LEFT))
 }
 
-/// Ends the program where it is, whatever its other threads are in the middle of. The common way out has the graphics card's
-/// driver take itself apart first while a picture is still being drawn with it: it falls, and callers wait for as long as the
-/// machine writes down what was in memory, or it waits for that picture.
+/// What the end of the program begins with: every call ends where it next asks, no more work goes to the graphics card, what it
+/// is at is waited for (a shader whose code goes away while it runs is a fault of the whole card, the desktop's part of it
+/// too), and it is let go of. How it was left, in a word or two.
+pub fn wind_up() -> &'static str {
+    static CARD: OnceLock<&'static str> = OnceLock::new();
+    OVER.store(true, Ordering::Relaxed);
+    // Whoever comes second waits for the first.
+    CARD.get_or_init(crate::render::gpu::rest)
+}
+
+/// Ends the program, whatever its other threads are in the middle of. Not the common way out, which has the card's driver take
+/// itself apart while they may still call it.
 pub fn quit() -> ! {
     extern "C" { fn _exit(code: i32) -> !; }
+    wind_up();
     // SAFETY: it does not come back, and what is written is written whole and then put in its place.
     unsafe { _exit(0) }
 }
+
+/// A daemon the machine tells to end (SIGTERM) ends as one that `stop` tells to: `before` is done, then [`quit`]. To be
+/// asked before there are other threads, for they are to leave that word to the one that waits for it.
+#[cfg(target_os = "linux")]
+pub fn heed(before: impl FnOnce() + Send + 'static) {
+    extern "C" {
+        fn sigemptyset(set: *mut [u64; 16]) -> i32;
+        fn sigaddset(set: *mut [u64; 16], which: i32) -> i32;
+        fn pthread_sigmask(how: i32, set: *const [u64; 16], was: *mut [u64; 16]) -> i32;
+        fn sigwait(set: *const [u64; 16], which: *mut i32) -> i32;
+    }
+    const BLOCK: i32 = 0;
+    const TERM: i32 = 15;
+    let mut set = [0; 16];
+    // SAFETY: a set of signals is 1,024 bits here, and it lives as long as it is asked with.
+    if unsafe { sigemptyset(&mut set) | sigaddset(&mut set, TERM) | pthread_sigmask(BLOCK, &set, std::ptr::null_mut()) } != 0 { return }
+    let _ = std::thread::Builder::new().name("told-to-end".into()).spawn(move || {
+        let mut which = 0;
+        // SAFETY: as above.
+        if unsafe { sigwait(&set, &mut which) } == 0 { before(); quit() }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn heed(_: impl FnOnce() + Send + 'static) {}
 
 #[cfg(test)]
 mod tests {

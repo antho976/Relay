@@ -247,7 +247,7 @@ impl Hanging {
         }
         let mut enc = run.card.device.create_command_encoder(&Default::default());
         enc.clear_buffer(rooms, 0, None);
-        run.card.queue.submit([enc.finish()]);
+        run.card.sent(enc)?;
         // A room of `many` places evened out on its way from `new` to `to`.
         let even = |whose: u32, many: u32, new: u32, other: u32, to: u32| -> [(Pipe, [u32; 4], u32); 5] {
             [(new, other, 0), (other, new, 0), (new, other, 1), (other, new, 2), (new, to, 3)].map(|(a, b, op)| (Pipe::MistEven, [a, op | whose << 4, b, many], many.div_ceil(64)))

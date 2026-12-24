@@ -158,7 +158,7 @@ impl Store {
                 let new = heap(device, to);
                 let mut enc = device.create_command_encoder(&Default::default());
                 enc.copy_buffer_to_buffer(&self.heap, 0, &new, 0, old);
-                queue.submit([enc.finish()]);
+                super::card::send(queue, enc)?;
                 self.heap = new;
                 self.give((old / 4) as u32, ((to - old) / 4) as u32);
             } else if !self.forget() {

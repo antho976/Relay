@@ -85,7 +85,9 @@ What keeps a call safe to make:
   replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
 - **Calls that end** (`jobs.rs`). A call whose client went away ends at the next part, step, tile or sample it comes to, and what
   is finished by then is kept. One that comes to none for 10 s takes a daemon with it that works for nobody else. `stop` ends the
-  daemon at once and says which calls it `left`; those that still wait ask a new one by themselves. A call with no answer for 60 s
+  daemon within a second or two and says which calls it `left` and how the graphics card was (`card`): it takes no new work, what
+  it is at is waited for, and it is let go of, for a shader that still runs when its program ends is a fault of the whole card,
+  the desktop's part of it too. `kill` (SIGTERM) does the same; `kill -9` is for one that does not listen. A call with no answer for 60 s
   says on stderr what it does or waits for, and what is at work beside it (over MCP as progress); `stats` lists it as `calls`.
   What goes on for long asks `jobs::go_on()` now and then, and what others may wait for says so with `jobs::doing(..)`.
 - **Write roots.** `relay art` and `relay art-mcp` pass a Relay session's write roots
@@ -1040,7 +1042,9 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   through glass and cloth than are kept, and strands of hair with `exact=True`, where each is to be met.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
   `RELAY_ART_GPU=any` takes a driver that runs on the processor too (Mesa's lavapipe): slow, but the tests of `tests/gpu.rs` then run where there is no card.
-- **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
+- **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them. A picture begins
+  with small ones, a piece that held the card for 200 ms makes the next ones up to 64 times smaller, and where even those take
+  over a second the processor draws it; a card that was lost twice is left alone until the program is started again. A picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model

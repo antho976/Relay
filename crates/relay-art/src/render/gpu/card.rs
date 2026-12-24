@@ -14,6 +14,67 @@ const QUIET: Duration = Duration::from_secs(20);
 const SHARE: f64 = 0.6;
 /// How long one short piece of work may take before the card is thought to be lost.
 const STUCK: Duration = Duration::from_secs(20);
+/// How long the end of the program waits for what the card is at.
+const REST: Duration = Duration::from_secs(5);
+/// What a picture is told that was still being drawn then.
+const ENDS: &str = "the program ends";
+
+/// The one way for work to the card. Shut when the program ends: a shader whose code goes away while it runs is a fault of
+/// the whole card, the desktop's part of it too.
+struct Way {
+    shut: bool,
+    to: Option<wgpu::Device>,
+}
+
+static WAY: Mutex<Way> = Mutex::new(Way { shut: false, to: None });
+
+fn way() -> MutexGuard<'static, Way> {
+    WAY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Sends a piece of work.
+pub(super) fn send(queue: &wgpu::Queue, enc: wgpu::CommandEncoder) -> Result<wgpu::SubmissionIndex, String> {
+    let work = enc.finish();
+    let way = way();
+    if way.shut {
+        return Err(ENDS.into());
+    }
+    let sent = queue.submit([work]);
+    drop(way);
+    sent.ok_or_else(|| "the graphics card took no more work".into())
+}
+
+/// Shuts the way to the card, waits for what it is at and lets go of it; how it was left, in a word or two. The first thing
+/// at the end of a program, whatever way it ends by itself.
+pub(super) fn rest() -> &'static str {
+    let to = {
+        let mut way = way();
+        way.shut = true;
+        way.to.take()
+    };
+    let Some(device) = to else { return "not in use" };
+    let idle = !matches!(device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(REST) }), Err(wgpu::PollError::Timeout));
+    drop(device);
+    if !idle {
+        return "still at work after 5 s";
+    }
+    // Whose picture it was at comes to an end where it would send more, but not out of the middle of making a shader.
+    for _ in 0..400 {
+        let mut s = match SLOT.try_lock() {
+            Ok(s) => s,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+        };
+        if let Slot::Open(mut c, _) = std::mem::replace(&mut *s, Slot::None(ENDS.into())) {
+            c.free();
+        }
+        return "let go of";
+    }
+    "at rest"
+}
 
 pub(super) struct Card {
     pub device: wgpu::Device,
@@ -32,6 +93,45 @@ pub(super) struct Card {
     pub pace: [f64; super::pipes::KINDS],
     /// How long one step of a path takes, in milliseconds, where they are too few to keep the card busy.
     pub step: f64,
+    /// How long pieces of this picture's work hold it.
+    pub held: Held,
+}
+
+/// What a picture's pieces of work held the card for, and how small the next may be because of it. The driver takes the card
+/// away from who holds it for seconds, and until then the desktop stands still.
+pub struct Held {
+    /// Of the least that is asked for at once elsewhere, how much is here.
+    pub least: f64,
+    /// How many pieces after one another held it far too long though they were as small as they get.
+    slow: u32,
+}
+
+impl Held {
+    /// Milliseconds from where the next pieces are smaller, below what keeps the card busy too.
+    const LONG: f64 = 200.;
+    const LEAST: f64 = 1. / 64.;
+    /// So many of the smallest that took five times as long: the picture is not for the card.
+    const SLOW: u32 = 4;
+
+    pub const NEW: Held = Held { least: 1., slow: 0 };
+
+    /// A piece took so long.
+    pub fn took(&mut self, ms: f64) -> Result<(), String> {
+        if ms <= Held::LONG {
+            self.slow = 0;
+            if ms < Held::LONG / 10. {
+                self.least = (self.least * 1.25).min(1.);
+            }
+            return Ok(());
+        }
+        self.slow = if self.least <= Held::LEAST && ms > Held::LONG * 5. { self.slow + 1 } else { 0 };
+        self.least = (self.least / 4.).max(Held::LEAST);
+        if self.is_too_long() { Err(format!("even the smallest piece of its work holds the graphics card for {:.1} s", ms / 1e3)) } else { Ok(()) }
+    }
+
+    pub fn is_too_long(&self) -> bool {
+        self.slow >= Held::SLOW
+    }
 }
 
 enum Slot {
@@ -66,7 +166,10 @@ impl Hold {
         if let Slot::Open(c, _) = &*self.0 {
             c.device.destroy();
         }
-        *self.0 = Slot::New;
+        way().to = None;
+        // Twice is no accident of another program's any more, and each time the desktop feels it.
+        static LOST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        *self.0 = if LOST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { Slot::New } else { Slot::None("the graphics card was lost twice: it is left alone until the program is started again".into()) };
     }
 }
 
@@ -89,18 +192,7 @@ pub(super) fn close_at_end() {
     }
     extern "C" fn close() {
         // By another thread: what this one had of its own is gone by now.
-        let _ = std::panic::catch_unwind(|| std::thread::Builder::new().name("gpu-close".into()).spawn(|| {
-            // A picture that is still being drawn is not waited for long.
-            for _ in 0..100 {
-                if let Ok(mut s) = SLOT.try_lock() {
-                    if let Slot::Open(mut c, _) = std::mem::replace(&mut *s, Slot::None("the program ends".into())) {
-                        c.free();
-                    }
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }).map(|t| t.join()));
+        let _ = std::panic::catch_unwind(|| std::thread::Builder::new().name("gpu-close".into()).spawn(crate::jobs::wind_up).map(|t| t.join()));
     }
     unsafe { atexit(close) };
 }
@@ -212,9 +304,16 @@ impl Card {
             e => e.to_string(),
         })));
         device.set_device_lost_callback(move |why, s| if why != wgpu::DeviceLostReason::Destroyed { lost(format!("it was lost ({s})")) });
+        {
+            let mut way = way();
+            if way.shut {
+                return Err(ENDS.into());
+            }
+            way.to = Some(device.clone());
+        }
         let info = adapter.get_info();
         let pipes = super::pipes::Pipes::new(&device, &info);
-        let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces(), step: 0.03 };
+        let card = Card { store: Store::new(&device), name: info.name, device, queue, adapter, fault, rooms: HashMap::new(), pipes, pace: super::pipes::paces(), step: 0.03, held: Held::NEW };
         card.well()?;
         Ok(card)
     }
@@ -273,14 +372,19 @@ impl Card {
 
     /// Sends a piece of work.
     pub fn sent(&self, enc: wgpu::CommandEncoder) -> Result<wgpu::SubmissionIndex, String> {
-        self.queue.submit([enc.finish()]).ok_or_else(|| self.well().err().unwrap_or_else(|| "the graphics card took no more work".into()))
+        send(&self.queue, enc).map_err(|e| self.well().err().unwrap_or(e))
     }
 
     /// Waits until a piece of work is done.
     pub fn wait(&self, for_: wgpu::SubmissionIndex) -> Result<(), String> {
         let done = self.device.poll(wgpu::PollType::Wait { submission_index: Some(for_), timeout: Some(STUCK) });
         self.well()?;
-        done.map(|_| ()).map_err(|e| format!("the graphics card did not answer: {e}"))
+        done.map(|_| ()).map_err(|e| {
+            // Not to be waited for again, nor to be given more: it is as good as lost.
+            let why = format!("it did not answer: {e}");
+            self.fault.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(why.clone());
+            format!("the graphics card: {why}")
+        })
     }
 
     /// Bytes read back, from where each part begins and how long it is.
@@ -322,5 +426,26 @@ fn memory(adapter: &wgpu::Adapter) -> Option<(u64, u64)> {
     match now.heap_budget[own] {
         0 => Some((heaps.memory_heaps[own].size / 2, 0)),
         b => Some((b, now.heap_usage[own])),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Held;
+
+    #[test]
+    fn a_piece_that_holds_the_card_makes_the_next_smaller_and_one_that_ever_does_ends_it() {
+        let mut h = Held::NEW;
+        // One that waited behind a game's picture, and then goes on as before.
+        assert!(h.took(5.).is_ok() && h.took(400.).is_ok());
+        assert_eq!(h.least, 0.25);
+        (0..10).for_each(|_| assert!(h.took(5.).is_ok()));
+        assert_eq!(h.least, 1.);
+        // Work of which each part takes seconds.
+        let many = (0..20).take_while(|_| h.took(3000.).is_ok()).count();
+        assert!((4..=7).contains(&many) && h.is_too_long(), "{many}");
+        // One that is slow, but not so slow as to freeze the desktop.
+        let mut h = Held::NEW;
+        assert!((0..50).all(|_| h.took(600.).is_ok()));
     }
 }
