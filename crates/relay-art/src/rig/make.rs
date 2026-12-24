@@ -647,7 +647,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut m = m;
         for (i, one) in fits.iter().enumerate() {
             let at = f.mesh.faces();
-            // The skin in a thin shoe gives way to it.
+            // The skin in a shoe gives way to it, where the foot is fuller than the last.
             let bare: Vec<bool> = { let mut s = vec![false; m.positions.len()]; (0..m.faces()).filter(|t| (part[*t] as usize) < shod).for_each(|t| m.face_verts(t).iter().for_each(|v| s[*v as usize] = true)); s };
             for (mesh, skin, own) in [(&mut f.mesh, &mut f.skin, None), (&mut m, &mut skin, Some(&bare))] {
                 skin.par_iter_mut().zip(&mesh.positions[..]).enumerate().filter(|(v, _)| own.is_none_or(|o| o[*v])).for_each(|(_, (h, p))| if let Some((w, much)) = one.on.holds(*p) {
