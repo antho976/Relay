@@ -62,7 +62,7 @@ pub fn room(h: How, name: &str) -> String {
         How::Plate => format!("more out= on that plate (f.plate({name:?}, mat, out=..), 4 mm more at a time), a thinner thing under it, or a clip that bends the body less there"),
         How::Skin => "more out= on what is over it, less on what is under, or a clip that bends the body less there".into(),
         How::Skirt => HANG.into(),
-        How::Swings => "more ease= in it, or swing= below 1: it follows the body more closely then".into(),
+        How::Swings => "a wider cut (skirt=, ease=) or a heavier fabric= (\"wool\"): less swing= holds it to where the legs come through".into(),
         How::Cloth | How::Other => "give the outer one more room (ease=), or a clip that bends the body less there".into(),
     }
 }
@@ -74,7 +74,7 @@ pub fn torn(h: How, twisted: bool) -> String {
         How::Skirt => HANG.into(),
         How::Plate => "a strap or a lame of it goes from one plate to another that moves away: straps=False on that piece, or bend that joint less".into(),
         How::Skin => format!("it is cut from the skin and goes as that does: {twist}soft= higher, or bend that joint less"),
-        How::Swings => "it swings further than it was cut for: more ease= or skirt=, or swing= below 1".into(),
+        How::Swings => "it swings through itself or further than it was cut for: a heavier fabric= (\"wool\"), or a wider skirt= (.5)".into(),
         How::Cloth | How::Other => format!("it is held by bones that part there: {twist}more room (ease=), a finer one (tris=), or swing= for what should hang"),
     }
 }
