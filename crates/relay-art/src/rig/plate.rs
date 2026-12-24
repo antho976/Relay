@@ -363,6 +363,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         let main = |h: &super::Hang| h.iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && away[x.0 as usize]);
         Bvh::new(under.iter().flat_map(|u| u.mesh.tris().filter(|t| t.iter().all(|v| main(&u.skin[*v as usize]))).map(|t| t.map(|v| u.mesh.positions[v as usize]))).collect())
     }).filter(|t| !t.triangles().is_empty());
+    let arms: Vec<V3> = f.joints.iter().enumerate().filter(|(j, b)| closed && on[*j].is_none() && super::moved::plain(&b.name).strip_prefix("upperarm").is_some_and(|x| x.len() < 3)).map(|(j, _)| g[j].t).collect();
     let step = |i: usize, n: usize| i as f32 / (n - 1) as f32;
     let measured = |axis: &Axis| {
         use rayon::prelude::*;
@@ -409,6 +410,24 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 // Outermost there.
                 let Some(h) = limb.ray(add(o, mul(d, REACH)), mul(d, -1.), REACH) else { continue };
                 if !r.is_finite() || REACH - h.t > *r { edges.ends[1][i] = edges.ends[1][i].min(t - (span[1] - span[0]) / LONG as f32) }
+            }
+        }
+        // A collar comes down from a neck onto shoulders, and ends short of where the arms begin.
+        let (far, wing) = ((p.out + p.thick + p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
+        for (i, at) in (0..ROUND).flat_map(|i| arms.iter().map(move |a| (i, *a))) {
+            let mut neck = None;
+            for j in 0..LONG {
+                let t = span[0] + (span[1] - span[0]) * step(j, LONG);
+                let r = raw[j * ROUND + i];
+                if t < from || t > to || !r.is_finite() { continue }
+                let neck = *neck.get_or_insert(r);
+                let (o, d) = axis.ray(face, (step(i, ROUND) * 2. - 1.) * half, t);
+                let way = unit(sub(axis.ray(face, 0., (t + wing).min(span[1])).0, axis.ray(face, 0., (t - wing).max(span[0])).0));
+                let u = sub(at, o);
+                let u = sub(u, mul(way, dot(u, way)));
+                if neck > len(u) * 0.6 || dot(d, unit(u)) * (r + far) < len(u) - 0.012 { continue }
+                edges.ends[1][i] = edges.ends[1][i].min(t - wing);
+                break;
             }
         }
         let found = raw.iter().filter(|r| r.is_finite()).count();

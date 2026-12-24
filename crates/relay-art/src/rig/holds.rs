@@ -9,6 +9,7 @@ use super::hand::{ready, Digits, Hand, READY};
 use super::math::Trs;
 use super::moved::plain;
 use super::{globals, Clip, Figure};
+use crate::forge::loft::HELD;
 use crate::recipe::{HoldRecipe, RecipeError};
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use relay_mesh::Mesh;
@@ -68,7 +69,13 @@ fn faces(f: &Figure, keep: impl Fn(usize) -> bool) -> Mesh {
         let _ = t;
         tris.push(v.map(|v| { if to[v as usize] == u32::MAX { to[v as usize] = at.len() as u32; at.push(f.mesh.positions[v as usize]) } to[v as usize] }));
     }
-    Mesh::from_triangles(at, &tris)
+    let mut m = Mesh::from_triangles(at, &tris);
+    if let Some(relay_mesh::Data::F32(v)) = f.mesh.layer(HELD).filter(|l| l.domain == relay_mesh::Domain::Point).map(|l| &l.data) {
+        let mut on = vec![0f32; m.vertices()];
+        to.iter().zip(v.iter()).filter(|x| *x.0 != u32::MAX).for_each(|(i, v)| on[*i as usize] = *v);
+        m.set_layer(HELD, relay_mesh::Domain::Point, relay_mesh::Data::F32(Arc::new(on)));
+    }
+    m
 }
 
 pub fn add_to(f: &mut Figure, all: &[HoldRecipe]) -> Result<(), RecipeError> {
@@ -139,7 +146,7 @@ fn one(f: &mut Figure, r: &HoldRecipe) -> Result<Hold, String> {
         (Some(a), _) => base.point(v3(a)),
         // Beside the hand that holds it, away from its long end.
         (None, Some(o)) if follows => beside(&thing, o, &hand, None),
-        _ => base.t,
+        _ => thing.handle.map_or(base.t, |h| h.place(base.t, hand.wide)),
     };
     let now = Trs::at(mul(hand.rest.t, -1.));
     let wall = |held: &Trs| -> super::hand::Side {
@@ -194,6 +201,9 @@ pub fn beside(t: &Thing, o: &Hold, h: &Hand, near: Option<V3>) -> V3 {
     // How far it goes on past the hand each way.
     let ends = t.dots.iter().map(|p| dot(sub(*p, s.at), a)).fold([0f32, 0f32], |e, x| [e[0].min(x), e[1].max(x)]);
     let gap = (o.hand.wide + h.wide) * 0.56;
+    // On the handle, if that has room for another one.
+    let ends = t.handle.map(|k| { let (x, y) = (dot(sub(add(k.at, mul(k.way, k.ends[0])), s.at), a), dot(sub(add(k.at, mul(k.way, k.ends[1])), s.at), a)); [x.min(y).min(0.), x.max(y).max(0.)] })
+        .filter(|e| e[1].max(-e[0]) > gap + h.wide * 0.3).unwrap_or(ends);
     let short = if -ends[0] < ends[1] { -1. } else { 1. };
     // Where there is room both ways, the side of the arm that comes.
     let short = match near { Some(n) if ends[1].min(-ends[0]) > gap + h.wide * 0.5 => dot(sub(n, s.at), a).signum(), _ => short };

@@ -542,7 +542,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                         kit.extend_from_slice(&crate::shapes::part_mesh(&q.part, &r.name, 0, own, inner, files).map_err(say)?.positions);
                     }
                     let belt = plates.iter().find(|(k, _)| r.plates[*k].name == "belt").map_or(&[][..], |(_, m)| &m.outer[..]);
-                    super::mount::Ground::plumb(at, w.sink as f32).at_belt(belt, w.sink as f32).clear(on, &kit).map_err(|(t, deep)| {
+                    super::mount::Ground::plumb(at, w.sink as f32).at_belt(belt, w.sink as f32).clear(on, &kit, belt).map_err(|(t, deep)| {
                         // Which mesh of the ground that triangle is of.
                         let mut left = t;
                         let k = std::iter::once(&f.mesh).chain(&meshes).position(|m| { let n = m.triangulate().faces(); let own = left < n; left = left.saturating_sub(n); own });

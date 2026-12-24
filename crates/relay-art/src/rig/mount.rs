@@ -101,9 +101,9 @@ impl Ground {
     }
 
     /// The same, swung out about the line it hangs from until all of `kit`, in its own axes, is clear of what is worn below: it is hung at a
-    /// belt, and plates stand out further down. By the ground, the place and the kit alone. An error: the triangle it is not clear of,
+    /// belt, and plates stand out further down; the belt itself goes through its loops. By the ground, the place and the kit alone. An error: the triangle it is not clear of,
     /// and how far it would have to stand off there.
-    pub fn clear(mut self, on: &Bvh, kit: &[V3]) -> Result<Ground, (usize, f32)> {
+    pub fn clear(mut self, on: &Bvh, kit: &[V3], belt: &[[V3; 3]]) -> Result<Ground, (usize, f32)> {
         /// How near it lies, how far inside of what is there it may have been, how far it may lean, and from how far out one looks.
         const GAP: f32 = 0.002;
         const MOST: f32 = 0.06;
@@ -116,13 +116,17 @@ impl Ground {
         for p in kit.iter().filter(|p| p[2] < -0.012) {
             low.entry([p[0], p[2]].map(|c| (c / 0.004).floor() as i32)).and_modify(|q| if p[1] > q[1] { *q = *p }).or_insert(*p);
         }
+        // Which of the ground is that belt: told once for each of its triangles that is met.
+        let round = (!belt.is_empty()).then(|| Bvh::new(belt.to_vec()));
+        let known = std::cell::RefCell::new(std::collections::HashMap::new());
+        let of_belt = |t: u32| round.as_ref().is_some_and(|b| *known.borrow_mut().entry(t).or_insert_with(|| { let [p, q, r] = on.triangles()[t as usize]; b.nearest(mul(add(p, add(q, r)), 1. / 3.), 1e-4).is_some() }));
         let turned = |a: f32| { let (s, c) = a.sin_cos(); [x, sub(mul(y, c), mul(z, s)), add(mul(y, s), mul(z, c))] };
         // The worst place of it at a lean and so far off: how far it is inside of the outermost there, and of what.
         let worst = |a: f32, off: f32| -> (f32, usize) {
             let w = turned(a);
             low.values().filter_map(|p| {
                 let q = add(self.at, add(mul(out, off), add(mul(w[0], p[0]), add(mul(w[1], p[1]), mul(w[2], p[2])))));
-                let h = on.ray(add(q, mul(out, FROM)), mul(out, -1.), FROM + 0.04)?;
+                let h = on.ray(add(q, mul(out, FROM)), mul(out, -1.), FROM + 0.04).filter(|h| !of_belt(h.tri))?;
                 Some((FROM - h.t + GAP, h.tri as usize))
             }).fold((f32::MIN, 0), |m, x| if x.0 > m.0 { x } else { m })
         };
