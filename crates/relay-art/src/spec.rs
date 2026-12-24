@@ -477,7 +477,7 @@ Close up: each ready material lays a fine tile of its own over its pictures (scr
   grain, each coat its own), here and in Unreal, gone from some 5 m off. So a thing seen at arm's length needs no more than some
   1000 to 2000 pixels a metre. grain= on a.texture: 0 or False none, up to 3 stronger. A coat of yours leaves the one under it, or names its own:
   tex.layer(grain="brushed" | ("oak", 1.5), larger | "none"). They are
-  oak finewood pine weathered endgrain bark brushed polished forged cast tarnish rust verdigris leather suede
+  oak finewood pine weathered endgrain bark brushed polished matted forged cast tarnish rust verdigris mail leather suede
   linen cotton canvas twill denim wool felt satin velvet knit rope hair skin bone leaf moss limestone sandstone
   granite marble slate concrete plaster brick earth clay snow paint plastic rubber wax glaze dirt
 Coats: tex.layer(color, rough, metal, height, mask, fill=0, glow, multiply=False, alpha, grain, level=0)   alpha: 0 cuts a hole
