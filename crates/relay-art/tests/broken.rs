@@ -113,6 +113,21 @@ fn a_thigh_that_bulges_through_a_plate_is_seen() {
     assert!(t.severity == Severity::Error && t.message.starts_with("Skin shows through Plate"), "{t:?}");
 }
 
+/// A hole of a hand's breadth between the legs, open to the floor: told of, with its true size, and no error.
+#[test]
+fn what_only_the_floor_sees_is_a_warning() {
+    let mut m = body();
+    let keep: Vec<bool> = m.tris.iter().map(|t| !t.iter().all(|v| { let p = m.at[*v as usize]; p[2] == 0.93 && p[0].abs() < 0.031 })).collect();
+    let mut k = keep.iter(); m.tris.retain(|_| *k.next().unwrap());
+    m.mat.truncate(m.tris.len());
+    m.worn.truncate(m.tris.len());
+    let (still, _) = told(&m.figure(&["Skin"], &[]));
+    let t = of(&still, "torn");
+    assert!(keep.contains(&false) && t.severity == Severity::Warning && t.message.contains("seen from below"), "{t:?}");
+    let cm2: f32 = t.message.split(" cm2").next().unwrap().rsplit(' ').next().unwrap().parse().unwrap();
+    assert!(cm2 > 20., "{t:?}");
+}
+
 /// The same with a plate for a thigh. One that slides out whole lies over the other with its own edge, and is no hole in it.
 #[test]
 fn a_plate_that_bulges_through_another_is_seen_and_one_that_lies_over_it_is_not() {

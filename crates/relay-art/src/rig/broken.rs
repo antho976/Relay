@@ -14,8 +14,8 @@ const PIXEL: f32 = 0.004;
 /// From where it is looked at: degrees round it and down on it.
 pub const VIEWS: [[f32; 2]; 10] = [[0., 8.], [45., 25.], [90., 8.], [135., 25.], [180., 8.], [225., 25.], [270., 8.], [315., 25.], [20., 62.], [200., -20.]];
 
-/// What each is called, and how much of what is seen from there counts: few look from the ceiling or the floor.
-const FROM: [(&str, f32); 10] = [("the front", 1.), ("its front left", 1.), ("its left", 1.), ("its back left", 1.), ("behind", 1.), ("its back right", 1.), ("its right", 1.), ("its front right", 1.), ("above", 0.4), ("below", 0.4)];
+/// What each is called, and how much of what is seen from there counts: few look from the ceiling, and nobody who stands from the floor.
+const FROM: [(&str, f32); 10] = [("the front", 1.), ("its front left", 1.), ("its left", 1.), ("its back left", 1.), ("behind", 1.), ("its back right", 1.), ("its right", 1.), ("its front right", 1.), ("above", 0.4), ("below", 0.08)];
 
 /// Drawn out so many times its length a face is a smear or a web; a limb lifted high draws the skin beside it out to three.
 const DRAWN: f32 = 4.;
@@ -561,7 +561,7 @@ impl Whole<'_> {
         let when = c.map_or("standing".to_string(), |c| format!("at {:.2} s", s.frame as f32 / c.fps));
         let often = if poses > 1 && s.often * 2 >= poses { ", and most of the time" } else { "" };
         let from = s.view.map_or(String::new(), |v| format!(", seen from {}", FROM[v].0));
-        let cm2 = format!("{:.0} cm2", s.cm2);
+        let cm2 = format!("{:.0} cm2", s.cm2 / s.view.map_or(1., |v| FROM[v].1));
         let skin = self.layer[s.face] == 0;
         let hand = ["hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|w| bone.starts_with(w));
         let (what, fix): (String, &str) = match s.kind {

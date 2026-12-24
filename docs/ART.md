@@ -1411,8 +1411,8 @@ furthest, from ten sides, a face's number a 4 mm pixel. Counted is what those pi
 - **loose**: a piece in sight with nothing within a centimetre, or what is named a strap or belt and ends in the air: an error with
   both ends, a warning with one.
 
-From 5 cm2 on it is an error, which a person sees at two metres; from 2 a warning. What is seen only from above or below counts 0.4. Each
-says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
+From 5 cm2 on it is an error, which a person sees at two metres; from 2 a warning. What is seen only from above counts 0.4, only from below
+0.08: nobody who stands looks up a skirt. Each says where, at what second, from which side, why, and what to change. A figure of 150,000 triangles takes about 0.1 s and 0.5 s a clip,
 kept with what else is measured of it. Not seen: two sheets that cross without either showing, and what is wrong at rest and stays the same size.
 
 ## Godot
