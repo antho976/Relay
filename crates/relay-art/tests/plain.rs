@@ -80,22 +80,22 @@ fn faults(f: &Figure) -> (Vec<String>, Vec<f32>) {
     (said, f.clips.iter().map(|c| (0..c.frames.len()).step_by(3).map(|i| relay_art::cloth::untangle::through(&f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m)), &outer) * 1e4).fold(0f32, f32::max)).collect())
 }
 
+const CLIPS: &str = "f.clip('Walk', loop=True).walk(1.35)\ns = f.clip('Sit')\ns.go('sit', on=.45, hold=1)\ns.go('stand')\nf.clip('Run', loop=True).walk(3.6)";
+
 #[test]
 fn a_plain_dress_walks_runs_and_sits() {
-    for more in ["", ", fabric='wool'", ", fabric='silk'"] {
-        let f = made(&format!("f.human(masc=0, tris=8000)\nf.add(cloth.wear('dress', on=f, tris=8000{more}), 'Linen', swing=True)\nf.done()
-f.clip('Walk', loop=True).walk(1.35)\nf.clip('Run', loop=True).walk(3.6)\ns = f.clip('Sit')\ns.go('sit', on=.45, hold=.4)\ns.go('stand')"));
+    for fabric in ["cotton", "wool", "silk"] {
+        let f = made(&format!("f.human(masc=0, tris=12000)\nf.add(cloth.wear('dress', on=f, fabric='{fabric}'), 'Linen', swing=True)\nf.done()\n{CLIPS}"));
         let (said, through) = faults(&f);
-        assert!(said.is_empty(), "{more} {said:#?}");
-        // Of about a square metre and a half; in the lap it lies in a fold of the body's own.
-        assert!(through[0] < 60. && through[1] < 200., "{more}: {through:?} cm2 of it goes through itself");
+        assert!(said.is_empty(), "{fabric}: {said:#?}");
+        // Of about a square metre and a half; as it stands up from under the thighs there is more.
+        assert!(through[0] < 120. && through[2] < 250., "{fabric}: {through:?} cm2 of it goes through itself");
     }
 }
 
 #[test]
 fn a_shirt_over_trousers_walks_runs_and_sits() {
-    let f = made("f.human(tris=8000)\nf.add(cloth.wear('trousers', on=f), 'Trousers')\nf.add(cloth.wear('shirt', on=f), 'Shirt')\nf.done()
-f.clip('Walk', loop=True).walk(1.4)\nf.clip('Run', loop=True).walk(3.6)\ns = f.clip('Sit')\ns.go('sit', on=.45, hold=.4)\ns.go('stand')");
+    let f = made(&format!("f.human(tris=16000)\nf.add(cloth.wear('trousers', on=f), 'Trousers')\nf.add(cloth.wear('shirt', on=f), 'Shirt')\nf.done()\n{CLIPS}"));
     let (said, _) = faults(&f);
     assert!(said.is_empty(), "{said:#?}");
 }

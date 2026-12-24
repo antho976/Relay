@@ -422,7 +422,7 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     let mut s = round(wall, &plan, w, ease, step, cutting.as_ref(), &gaps)?;
     if w.kind == "shirt" && w.fit.is_some() { s.tails = 0.06 * plan.broad / 0.36 }
     // Where the sleeves are sewn on, told before they are cut off: the way round a short one that is shortest goes out by its hem.
-    let seams: Vec<Ring> = plan.shoulders.iter().map(|c| s.shoulder(c, c.past)).collect::<Result<_, _>>()?;
+    let seams: Vec<Option<Ring>> = plan.shoulders.iter().map(|c| s.shoulder(c, c.past).ok()).collect();
     for c in &plan.cuts {
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
@@ -435,7 +435,12 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     // ---- pieces: what a tailor cuts
     let mut piece = vec![0u8; s.tris.len()];
     for (i, c) in seams.iter().enumerate() {
-        let (past, _) = s.past(c, &mut piece)?;
+        // Of a body with no neck, or a cut of one's own, it may lie past what was cut off since: then as the garment is now.
+        let was = (Shell { at: s.at.clone(), tris: s.tris.clone(), rim: s.rim.clone(), tails: s.tails }, piece.clone());
+        let past = match c.as_ref().map(|c| s.past(c, &mut piece)) {
+            Some(Ok((past, _))) => past,
+            _ => { (s, piece) = was; let c = s.shoulder(&plan.shoulders[i], plan.shoulders[i].past)?; s.past(&c, &mut piece)?.0 }
+        };
         past.iter().enumerate().filter(|(_, p)| **p).for_each(|(t, _)| piece[t] = i as u8 + 1);
     }
     let sleeves = plan.shoulders.len() as u8;

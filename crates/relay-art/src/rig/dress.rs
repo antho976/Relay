@@ -363,7 +363,9 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
     let gap: Vec<f32> = pts.par_iter().map(|p| rest.off(*p, 0.05).map_or(CLEAR, |o| o.0.clamp(0.0005, CLEAR))).collect();
     let mut hot = vec![0f32; pts.len()];
     let back = back(f);
-    for turn in 0..TURNS {
+    // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
+    let sleeved = !arms.is_empty();
+    for turn in 0..if sleeved { TURNS } else { 6 } {
         w.iter_mut().for_each(|w| *w = few(std::mem::take(w), 4, &back));
         let next: Vec<Option<Weights>> = (0..pts.len()).into_par_iter().with_min_len(64).map(|v| {
             // Where each pose would have it.
@@ -400,7 +402,7 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
         }
         // What changed is evened out into what is round it, and held to by the rest: less each time, or a
         // sleeve's hem would come to rest between what its arm asks and what the side beside it has.
-        let own = (0.3 * 1.3f32.powi(turn as i32)).min(4.);
+        let own = if sleeved { (0.3 * 1.3f32.powi(turn as i32)).min(4.) } else { 0.3 };
         for _ in 0..3 { hot = (0..hot.len()).map(|v| near[v].iter().map(|i| hot[*i as usize] * 0.7).fold(hot[v], f32::max)).collect(); }
         let keep: Vec<f32> = hot.iter().map(|h| own + 3. * (1. - h)).collect();
         w = held(&near, w, &keep, 20);

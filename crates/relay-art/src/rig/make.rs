@@ -749,9 +749,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let kept = |m: &Mesh, t: usize| m.face_verts(t).iter().any(|v| !(low..high).contains(&m.positions[*v as usize][2]));
                 let of: Vec<[u32; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v).collect();
                 let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
+                let lining: Vec<bool> = m.u32s("worn").map_or_else(Vec::new, |w| w.iter().zip(&part).filter(|(_, p)| **p == k).map(|(w, _)| *w == 1).collect());
+                // Met on its lining, or on its outer side from within the cloth.
+                let inner = |t: u32, way: V3| lining.get(t as usize).is_none_or(|l| *l) || {
+                    let [a, b, c] = tree.triangles()[t as usize];
+                    relay_mesh::math::dot(relay_mesh::math::cross(sub(b, a), sub(c, a)), way) > 0.
+                };
                 let at = f.mesh.faces();
-                self::under(&f.mesh, &tree, &sewn.edges, &|_| Some(1.)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] |= !kept(&f.mesh, t));
-                self::under(&m, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] |= !kept(&m, t));
+                self::under(&f.mesh, (&tree, &inner), &sewn.edges, &|_| Some(1.)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] |= !kept(&f.mesh, t));
+                self::under(&m, (&tree, &inner), &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] |= !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.
@@ -820,8 +826,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let own = own.next().flatten().filter(|s| own.all(|o| o == Some(*s)));
             let other = |v: &[u32], skin: &[super::Hang]| own.is_some_and(|s| v.iter().any(|v| sides[skin[*v as usize][0].0 as usize] == Some(!s)));
             let below = |p: usize| !(base..first).contains(&p) && fit(p).is_none() && (p < base || worn[p].is_some() && swings(p).is_none() && on_top(k as usize, p));
-            self::under(&f.mesh, &tree, &made.rim, &|t| (!other(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = true);
-            self::under(&m, &tree, &made.rim, &|t| (below(part[t] as usize) && !other(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = true);
+            self::under(&f.mesh, (&tree, &|_, _| true), &made.rim, &|t| (!other(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[t] = true);
+            self::under(&m, (&tree, &|_, _| true), &made.rim, &|t| (below(part[t] as usize) && !other(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().enumerate().filter(|(_, c)| *c).for_each(|(t, _)| covered[at + t] = true);
         }
         if let Some(w) = &person {
             w.finish(&mut m, &part);
@@ -995,7 +1001,8 @@ pub(super) fn free(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3, k: f32) -> impl
 /// Which faces a garment covers for good: straight out from each of their points, and from those
 /// round them, there is cloth near, well in from its edges. `side` gives none for faces that
 /// are not under it, and which way out is from them: 1 the way they face, -1 behind the inner side of another garment.
-fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], side: &dyn Fn(usize) -> Option<f32>) -> Vec<bool> {
+/// `inner`: whether a face of the cloth, met going that way, is met from the side of the body.
+fn under(m: &Mesh, (cloth, inner): (&relay_mesh::bvh::Bvh, &(dyn Fn(u32, V3) -> bool + Sync)), edges: &[V3], side: &dyn Fn(usize) -> Option<f32>) -> Vec<bool> {
     use rayon::prelude::*;
     const DEEP: f32 = 0.05;
     const RIM: f32 = 0.03;
@@ -1009,10 +1016,13 @@ fn under(m: &Mesh, cloth: &relay_mesh::bvh::Bvh, edges: &[V3], side: &dyn Fn(usi
     let rim = relay_mesh::bvh::Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
     let hit: Vec<bool> = m.positions.par_iter().enumerate().with_min_len(256).map(|(v, p)| {
         let Some(s) = may[v] else { return false };
-        let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
+        let straight = |s: f32| cloth.ray(sub(*p, mul(normal[v], s * 0.001)), mul(normal[v], s), DEEP).is_some_and(|h| inner(h.tri, mul(normal[v], s)) && rim.nearest(*p, h.t * SEEN).is_none());
         // Down a collar that stands off the neck one sees the shoulder, with the shirt straight over it.
         let out = mul(normal[v], s);
-        rim.nearest(*p, RIM).is_none() && if straight(s) { free(cloth, *p, out, 1.).nth(PEEK).is_none() } else { closed(cloth, *p, out, 1.) }
+        rim.nearest(*p, RIM).is_none() && if straight(s) { free(cloth, *p, out, 1.).nth(PEEK).is_none() } else {
+            // A palm looks at nothing but a coat's side, and is not in it: what is nearest to it is the coat's outer side.
+            cloth.nearest(*p, 0.1).is_some_and(|n| inner(n.2, sub(n.1, *p))) && closed(cloth, *p, out, 1.)
+        }
     }).collect();
     // One ring of points in from where it ends.
     let mut well = hit.clone();
