@@ -886,6 +886,9 @@ fn gait(f: &Figure, w: &Walk) -> Result<(Beats, bool, f64), String> {
     let quick = w.stand.map_or(w.speed * w.speed / (9.81 * long) > 0.5, |s| s < 0.5);
     super::gaits::beats(w, &mut legs);
     if let (true, Some(a), Some(b)) = (w.legs.is_empty(), f.joint("forefoot_l"), f.joint("forefoot_r")) {
+        // On its toes, how long it strides goes by how high its hips are, long feet and all.
+        let long = rest[up].t[2] as f64;
+        let quick = w.stand.map_or(w.speed * w.speed / (9.81 * long) > 0.5, |s| s < 0.5);
         // A walk goes hind, fore, on one side and then the other; a trot in pairs across.
         legs.extend([(a, if quick { 0.5 } else { 0.25 }), (b, if quick { 0. } else { 0.75 })]);
         if gallops(w, long) {
@@ -893,6 +896,7 @@ fn gait(f: &Figure, w: &Walk) -> Result<(Beats, bool, f64), String> {
             legs[1].1 = 0.11;
             (legs[2].1, legs[3].1) = (0.5, 0.61);
         }
+        return Ok((legs, quick, long));
     }
     Ok((legs, quick, long))
 }
@@ -919,6 +923,11 @@ pub(crate) struct Leg {
     pub phase: f64,
     pub home: V3,
     pub sole: feet::Sole,
+    /// How far it folds back in the air, in degrees, on a body that goes on four.
+    pub fold: f64,
+    /// Of a leg that stands on its toes, as a dog's and a horse's: where they are from its wrist or
+    /// hock, and how far that leans back as it lands and ahead as it leaves, in degrees.
+    pub digit: Option<(V3, [f64; 2])>,
     pub long: f32,
     pub hip: V3,
 }
@@ -959,14 +968,40 @@ impl Steps {
         let person = legs.len() == 2;
         let or = |x: Option<f64>, slow: f64, fast: f64| x.unwrap_or(if run { fast } else { slow });
         let gallop = !person && gallops(w, long);
-        let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else if gallop { 0.27f64.min(0.92 * long / stride(f, w)?) } else { 0.45 });
+        let stand = or(w.stand, if person { 0.62 } else { 0.66 }, if person { 0.36 } else if gallop { 0.27 } else { 0.45 });
         let (lift, bob, sway) = (or(w.lift, 0.05 * long, 0.2 * long), or(w.bob, 0.022 * long, 0.045 * long), or(w.sway, 0.025 * long, 0.012 * long));
-        let legs: Vec<Leg> = legs.into_iter().map(|(j, phase)| {
+        let mut legs: Vec<Leg> = legs.into_iter().map(|(j, phase)| {
             let (up, mid) = limb(f, j).ok_or_else(|| format!("{} needs two bones above it", f.joints[j].name))?;
             let a = rest[j].t;
             let toe = (0..f.joints.len()).find(|&k| f.joints[k].parent == Some(j) && rest[k].t[2] < a[2]);
-            Ok(Leg { limb: [up, mid, j], toe, phase, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, rest, j, toe), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t })
+            let fore = moved::plain(&f.joints[j].name).starts_with("forefoot");
+            let fold = if person { 0. } else if gallop { if fore { 84. } else { 58. } } else if run { if fore { 74. } else { 44. } } else if fore { 46. } else { 22. };
+            // Only where toes have a skin of their own to stand on: else it rolls over the foot's end.
+            let soled = |t: usize| f.skin.is_empty() || f.skin.iter().any(|h| h[0].0 as usize == t && h[0].1 > 0.5);
+            let digit = toe.filter(|t| !person && soled(*t)).map(|t| sub(rest[t].t, a)).filter(|d| -d[2] > d[1].abs()).map(|d| (d, [0.; 2]));
+            Ok(Leg { limb: [up, mid, j], toe, phase, fold, digit, home: [a[0] * w.narrow as f32, a[1], 0.], sole: feet::Sole::new(f, rest, j, toe), long: len(sub(rest[up].t, rest[mid].t)) + len(sub(rest[mid].t, rest[j].t)), hip: rest[up].t })
         }).collect::<Result<_, String>>()?;
+        // No longer on the ground than its legs reach without its body coming down: a blade that rides, and a foot
+        // that leans with the leg, help them.
+        let stand = if person || w.stand.is_some() || !w.legs.is_empty() { stand } else {
+            let stride = w.speed * cycle;
+            let most = legs.iter().map(|l| {
+                let high = (l.hip[2] - rest[l.limb[2]].t[2] - 0.035 * long as f32).max(0.);
+                let flat = ((0.985 * l.long).powi(2) - high * high).max(0.).sqrt();
+                let blade = f.joints[l.limb[0]].parent.filter(|b| moved::plain(&f.joints[*b].name).starts_with("scapula")).map_or(0., |b| 0.2 * len(sub(rest[b].t, l.hip)));
+                2. * (flat + blade + l.digit.map_or(0., |d| -0.42 * d.0[2])) as f64
+            }).fold(f64::MAX, f64::min);
+            stand.min((most / stride.max(1e-6)).max(if run { 0.15 } else { 0.52 }))
+        };
+        let step = w.speed * cycle * stand;
+        for l in &mut legs {
+            if let Some((d, lean)) = &mut l.digit {
+                let half = step / 2. / (-d[2]).max(1e-3) as f64;
+                // Nor faster than an ankle turns, on the ground for a moment only.
+                let most = 340. * cycle * stand;
+                *lean = [-(0.30 * half).min(0.42).asin().to_degrees().min(most), (0.55 * half).min(0.70).asin().to_degrees().min(most)];
+            }
+        }
         let (strike, push) = if person { (-(12. + 6. * w.speed).min(24.), (24. + 14. * w.speed).min(52.)) } else { (0., 20.) };
         let way = super::gaits::Way::new(w.way);
         // Sideways a foot is put down nearly flat, and what sneaks comes down on its toes.
@@ -978,7 +1013,7 @@ impl Steps {
         let (strike, push) = (worn(strike), worn(push));
         // Up a steep hill an ankle is soon bent as far as it goes, and the heel comes up.
         let heel = 0.62 - 0.012 * (g - 6.).clamp(0., 24.);
-        Ok(Steps { heel, tilt: super::roam::ground::tilt(w.slope.map(|x| x as f32)), legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step: w.speed * cycle * stand, strike, push, way, gallop })
+        Ok(Steps { heel, tilt: super::roam::ground::tilt(w.slope.map(|x| x as f32)), legs, person, run, long, stand, lift, bob, sway, speed: w.speed, cycle, step, strike, push, way, gallop })
     }
 
     /// How far a foot that stands is tipped, `p` of the way through: on the heel, flat, then up over the ball.
@@ -997,29 +1032,39 @@ impl Steps {
         let s = self.stand;
         let at = self.way.when(at, s);
         // The foot rolls over its own sole, so what touches the ground goes back just as fast as it does.
+        let (strike, push) = l.digit.map_or((self.strike, self.push), |d| (d.1[0], d.1[1]));
+        // On its toes it turns about their joint, and they lie where they are.
+        let about = |d: V3, tip: f64| { let q = turn(axis([1., 0., 0.], (tip as f32).to_radians()), d); [d[1] - q[1], l.sole.roll(0.)[1] + d[2] - q[2]] };
         let on = |tip: f64, y: f64| -> V3 {
-            let [back, up] = l.sole.roll(tip);
+            let [back, up] = l.digit.map_or_else(|| l.sole.roll(tip), |d| about(d.0, tip));
             if self.way.is_ahead() { return [l.home[0], l.home[1] + back + y as f32, up] }
             let [x, y] = self.way.place(l.home, y as f32, back);
             [x, y, up]
         };
         if at < s {
             let p = at / s;
-            let tip = self.tip(p, self.strike, self.push);
+            let tip = if l.digit.is_none() { self.tip(p, strike, push) } else if p < 0.5 { strike * (1. - 2. * p).powf(1.25) } else { push * (2. * p - 1.).powf(1.25) };
             (on(tip, self.step * (p - 0.5)), tip, 0., true)
         } else {
             let p = (at - s) / (1. - s);
-            let (a, b) = (on(self.push, self.step / 2.), on(self.strike, -self.step / 2.));
+            let (a, b) = (on(push, self.step / 2.), on(strike, -self.step / 2.));
             // It leaves and lands going back as fast as the ground does.
             let v = (self.speed * self.cycle * (1. - s)) as f32;
+            // Four legs at speed are drawn in at once: they do not trail behind by half a stride.
+            let v = if self.person { v } else { v.min(1.5 * self.step as f32) };
             let x = p as f32;
             let (x2, x3) = (x * x, x * x * x);
             let mut q: V3 = std::array::from_fn(|k| (2. * x3 - 3. * x2 + 1.) * a[k] + (3. * x2 - 2. * x3) * b[k]);
             let v = (x3 - 2. * x2 + x) * v + (x3 - x2) * v;
             if self.way.is_ahead() { q[1] += v } else { let a = self.way.feet.to_radians(); q[0] -= v * a.sin(); q[1] += v * a.cos() }
             // It comes down on the ground, not along it: a foot low over the floor for long looks dragged.
-            let (tip, with) = self.swung(p, self.strike, self.push);
-            q[2] = l.sole.clear(tip, with) + (self.lift as f32) * 4.55 * x.powf(1.2) * (1. - x);
+            let (tip, with) = self.swung(p, strike, push);
+            // The toes of one on its toes are flat again before they are put down.
+            let with = if l.digit.is_some() { with * (1. - ease(((p - 0.55) / 0.45).clamp(0., 1.))) } else { with };
+            // Wrist and hock fold as the foot comes off, and open again before it lands.
+            let tip = tip + l.fold * ease((p / 0.42).min(1.)) * (1. - ease(((p - 0.42) / 0.50).clamp(0., 1.)));
+            let clear = match l.digit { Some(d) if tip <= 0. => about(d.0, tip)[1], _ => l.sole.clear(tip, with) };
+            q[2] = clear + (self.lift as f32) * 4.55 * x.powf(1.2) * (1. - x);
             (q, tip, with, false)
         }
     }
@@ -1042,6 +1087,8 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
     let find = |n: &str| f.joints.iter().position(|j| moved::plain(&j.name) == n);
     let spine: Vec<usize> = (1..=9).filter_map(|i| find(&format!("spine_{i:02}"))).collect();
     let up = f.joints[body].parent.map_or(STILL, |p| rest[p].r);
+    // What rides and follows by itself on four legs.
+    let gear = (!person).then(|| super::beast::motion::Gear::new(f));
     // Turned about the model's axes from rest, whatever it was.
     let give = |p: &mut [Trs], j: usize, q: Q| p[j].r = norm(qmul(f.joints[j].rest.r, qmul(inv(rest[j].r), qmul(q, rest[j].r))));
     let deg = |a: f64, v: V3| axis(v, (a as f32).to_radians());
@@ -1068,7 +1115,8 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
             // Bent into a hill its hips are behind its feet by as much as its head is ahead of them.
             if w.slope != [0.; 2] { p[body].t = add(p[body].t, turn(inv(up), [0., (0.0016 * hill.max(0.) * steps.long) as f32, 0.])) }
             // At a gallop the back bows as the legs gather and stretches as they part, and all of it rocks.
-            let (bow, rock) = if steps.gallop { (17. * (beat - TAU * 0.95).cos(), 5. * (beat - TAU * 0.4).sin()) } else { (0., 0.) };
+            let supple = if gear.as_ref().is_some_and(|g| g.stiff) { 0.38 } else { 1. };
+            let (bow, rock) = if steps.gallop { (17. * supple * (beat - TAU * 0.95).cos(), 5. * (beat - TAU * 0.4).sin()) } else { (0., 0.) };
             if steps.gallop { give(p, body, qmul(deg(yaw * 0.3, [0., 0., 1.]), deg(rock - bow * 0.4, [1., 0., 0.]))) }
             let n = spine.len().max(1) as f64;
             for (k, &j) in spine.iter().enumerate() {
@@ -1079,7 +1127,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
             }
             if let Some(j) = find("head") {
                 let turned = if person { yaw * 0.9 } else { 0. };
-                let nod = if person { -lean * 0.6 - bob * 60. * (2. * beat - 1.2).cos() } else if steps.gallop { -0.6 * (bow * 0.6 + rock) } else { bob * 60. * (2. * beat).cos() };
+                let nod = if person { -lean * 0.6 - bob * 60. * (2. * beat - 1.2).cos() } else if steps.gallop { if gear.is_some() { 0. } else { -0.6 * (bow * 0.6 + rock) } } else { bob * 60. * (2. * beat).cos() };
                 give(p, j, qmul(deg(turned, [0., 0., 1.]), deg(nod, [1., 0., 0.])));
             }
             for &(j, side) in arms.iter().filter(|_| person && swing > 0.) {
@@ -1101,6 +1149,15 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 }
             }
             if let Some(m) = &manner { m.lay(f, p, w, at, i as f64 / last) }
+            if let Some(g) = &gear {
+                g.follow(f, p, beat as f32, run, steps.gallop, (bow * 0.6 + rock) as f32);
+                let mut to = [[0.; 2]; 2];
+                for l in legs.iter().filter(|l| moved::plain(&f.joints[l.limb[2]].name).starts_with("forefoot")) {
+                    let foot = steps.foot(l, (at - l.phase).rem_euclid(1.)).0;
+                    to[usize::from(l.home[0] < 0.)] = [foot[1] - l.home[1], foot[2] - rest[l.limb[2]].t[2]];
+                }
+                g.ride(f, p, to);
+            }
             // On four legs all of it is as the hill is.
             if !person && w.slope != [0.; 2] { let g = globals(&f.joints, p); let to = Trs { t: turn(steps.tilt, g[body].t), r: norm(qmul(steps.tilt, g[body].r)), s: g[body].s }; p[body] = f.joints[body].parent.map_or(to, |u| to.from(&g[u])) }
             let g = globals(&f.joints, p);
@@ -1109,6 +1166,8 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 let to = if w.slope == [0.; 2] { to } else { turn(steps.tilt, to) };
                 if pass == 0 {
                     // How far the hip must come down for the leg to be there, bent a little.
+                    // One of four legs that is in the air reaches as far as it does, and no body comes down for it.
+                    if !person && !down { continue }
                     let hip = g[l.limb[0]].t;
                     let far = l.long * if down { 0.985 } else { 0.998 };
                     let flat = (hip[0] - to[0]).hypot(hip[1] - to[1]);
@@ -1120,6 +1179,14 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                     continue;
                 }
                 let toes = steps.way.toe_turn();
+                // Nor does it fold up past what its flesh lets it: a stifle never comes over the back.
+                let to = if person || down { to } else {
+                    let (hip, d) = (g[l.limb[0]].t, sub(to, g[l.limb[0]].t));
+                    // One that stands bent folds from there, and what it is let out by never puts it in the floor.
+                    let (far, least) = (len(d).max(1e-4), (0.66 * l.long).min(0.82 * len(sub(l.hip, rest[l.limb[2]].t))));
+                    let on = add(hip, mul(d, if far < least { least - (least - far) * 0.25 } else { far.min(0.985 * l.long) } / far));
+                    if w.slope == [0.; 2] { [on[0], on[1], on[2].max(to[2].min(l.sole.clear(tip, with) + 0.02 * l.long))] } else { on }
+                };
                 let knee = turn(toes, [0., if knee_back(l.limb, &rest) { 9. } else { -9. }, 0.]);
                 bend(f, p, l.limb, to, Some(add(l.hip, knee)), 1., 0.);
                 let toes = if w.slope == [0.; 2] { toes } else { qmul(steps.tilt, toes) };
@@ -1127,7 +1194,7 @@ pub(crate) fn walk(f: &Figure, c: &mut Clip, w: &Walk) -> Result<(), String> {
                 turned_to(f, p, l.limb[2], qmul(q, rest[l.limb[2]].r), 1.);
                 if let Some(t) = l.toe {
                     // The toes stay flat as the heel comes up, and catch up in the air.
-                    turned_to(f, p, t, qmul(toes, qmul(deg(if tip > 0. { tip * with } else { tip }, [1., 0., 0.]), rest[t].r)), 1.);
+                    turned_to(f, p, t, qmul(toes, qmul(deg(if tip > 0. || l.digit.is_some() { tip * with } else { tip }, [1., 0., 0.]), rest[t].r)), 1.);
                 }
             }
             if pass == 1 && w.travel {
