@@ -477,7 +477,7 @@ pub fn cabin(b: &mut Rig, r: &Room) {
     // Floor, tunnel, bulkhead.
     let s = b.on(c, M::Cabin);
     s.block(&Frame::HERE, [-w - 0.11, r.front + 0.12, r.floor - 0.03], [w + 0.11, r.back, r.floor], 0.005);
-    s.block(&Frame::HERE, [-w - 0.02, r.front - 0.04, r.floor], [w + 0.02, r.front + 0.13, r.dash - 0.08], 0.02);
+    s.block(&Frame::HERE, [-w - 0.09, r.front - 0.04, r.floor], [w + 0.09, r.front + 0.13, r.dash - 0.08], 0.02);
     s.block(&Frame::HERE, [-0.13, r.front + 0.2, r.floor], [0.13, r.front + 1.45, r.floor + 0.20], 0.03);
     // The dash: one long moulding, its hood over the dials, a screen, vents.
     let y = r.front;
