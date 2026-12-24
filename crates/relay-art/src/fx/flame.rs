@@ -112,6 +112,8 @@ struct Tongue {
     at: [f32; 2],
     r: f32,
     h: f32,
+    /// How high it begins: a foot that is one flat ring is no fire's.
+    from: f32,
 }
 
 /// Boxes with how deep and how far up it is in each, in its own height, from its foot.
@@ -193,7 +195,7 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
         let beat = n.times(0.9 + 1.1 * u(1));
         let leap = (TAU * (phase * beat + u(2))).sin();
         let h = (1. - 0.45 * far * far) * (0.45 + 0.6 * u(3)) * (1. + 0.3 * leap * a.wild.min(1.5));
-        Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h }
+        Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h, from: 0.14 * u(5) }
     }).collect();
     let air = Air::new(n, 0x1177);
     let bare = n.mid().bare;
@@ -226,11 +228,11 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
             let near = 1. - 0.62 * q[2].clamp(0., 1.).powf(0.8);
             for s in &some {
                 // With nothing under it, it is gathered to a round foot.
-                let (from, drawn) = if bare { (0.12 * (s.at[0].hypot(s.at[1]) / like.base.max(1e-3)).powi(2), 0.2 + 0.8 * step(0., 0.36, q[2])) } else { (0., 1.) };
+                let (from, drawn) = if bare { (0.12 * (s.at[0].hypot(s.at[1]) / like.base.max(1e-3)).powi(2), 0.2 + 0.8 * step(0., 0.36, q[2])) } else { (s.from, 0.4 + 0.6 * step(0., 0.2, q[2] - s.from)) };
                 let u = (q[2] - from) / s.h;
                 if !(-0.1..1.).contains(&u) { continue }
                 let r = s.r * tongue(u) * drawn.sqrt();
-                let near = near * drawn;
+                let near = if bare { near * drawn } else { near };
                 let d = 1. - (q[0] - s.at[0] * near).hypot(q[1] - s.at[1] * near) / r.max(1e-4);
                 // Where two meet they are one.
                 let b = (0.5 + 0.5 * (d - deep[0]) / 0.12).clamp(0., 1.);
@@ -351,7 +353,9 @@ pub fn flame(n: &Now) -> Glow {
     let a = n.ask;
     let shape = shape(n);
     let (ball, foot) = burning(n, &shape, if a.fiery { BLUE } else { mul(a.ramp[2], 1.3) });
-    let mut g = Glow { balls: vec![ball], ..Default::default() };
+    // What it lights it lights as if it were many times as bright as it is shown, and whiter: a screen has no more. Logs in
+    // it are not lit so, and are seen dark before it.
+    let mut g = Glow { balls: vec![ball], white: if a.fiery { 0.3 } else { 0.1 }, soft: a.size * 0.28, ..Default::default() };
     if a.smoke > 0. {
         g.balls.push(smoke(n, &shape.0, foot));
     }
@@ -490,7 +494,7 @@ pub fn card(like: &Like, wide: f32) -> [f32; 3] {
 }
 
 /// The film: how much core, main and edge there is in each place, and how blue it is.
-pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f32) -> u8 + Sync) -> Vec<u8> {
+pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(usize, f32) -> u8 + Sync) -> Vec<u8> {
     let (side, px) = FILM;
     let mut out = vec![0u8; (side * px).pow(2) * 4];
     let [w, h, low] = card(&ask.like, ask.wide);
@@ -511,7 +515,7 @@ pub fn film(ask: &super::FxAsk, eye: &crate::render::eye::Eye, light: impl Fn(f3
                 if off >= 1. { [0.; 4] } else { (b.paint)(&Pass { o, d: [0., 1., 0.], near: -o[1], off, far: f32::MAX }) }
             };
             let (c, b) = (see(&ball), see(&blue));
-            [light(c[0]), light(c[1]), light(c[2]), light(b[0])]
+            [light(0, c[0]), light(1, c[1]), light(2, c[2]), light(3, b[0])]
         }).collect()).collect();
         for (y, row) in rows.iter().enumerate() {
             let to = ((i / side * px + y) * side * px + i % side * px) * 4;

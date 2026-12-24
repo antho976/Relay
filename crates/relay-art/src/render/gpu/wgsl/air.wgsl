@@ -391,6 +391,8 @@ fn air_met(far: f32) {
 const PART = 12u;
 const PART_WORDS = 8u;
 fn fire_deep(at: u32) -> f32 { return f(at + 7u); }
+/// How much of what a place so far off gives counts: a flame shown darker than it lights is soft near by.
+fn fire_counts(at: u32, far: f32) -> f32 { let soft = f(at + 11u); return select(1., far * far / (far * far + soft), soft > 0.); }
 
 fn fire_worth(at: u32, p: vec3f, n: vec4f) -> f32 {
     var sum = 0.;
@@ -456,6 +458,7 @@ fn fire_aim(at: u32, p: vec3f, u: vec2f) -> Aim {
     o.way = to / max(o.far, 1e-12);
     o.glow = f3(s_ + 3u);
     o.pdf = odds_[k] * lum(o.glow) / max(f(a + 4u), 1e-30) * o.far * o.far;
+    o.glow *= fire_counts(at, o.far);
     o.deep = fire_deep(at);
     return o;
 }

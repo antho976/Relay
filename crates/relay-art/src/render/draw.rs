@@ -684,6 +684,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
+    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ask.floor_z.unwrap_or(lo[2]), r * 0.02) };
     // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
     let near: Vec<bool> = given.iter().zip(&clips).map(|(g, clip)| g.combed.is_some() && (ask.exact || cells.iter().any(|c| g.shows_hair(*clip, c, &goes.as_ref().map_or_else(|| eye.clone(), |g| eye.gone(g, c.time)), ask.size[0])))).collect();
     let combed: Vec<Given> = if near.contains(&true) { given.iter().zip(&near).map(|(g, near)| match &g.combed { Some(f) if *near => Given { figure: f.clone(), combed: None, ..g.clone() }, _ => g.clone() }).collect() } else { Vec::new() };
@@ -782,6 +783,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             // The card draws it where it can; where not, the processor all of it.
             let by_card = if !ask.gpu { Err(String::new()) } else if strands > 0 && ask.exact {
                 Err("each of its hairs is to be met".into())
+            } else if !solids.is_empty() {
+                Err("it has effects of solid things".into())
+            } else if open > 0. && !ask.mood.motes.is_empty() {
+                Err("it has motes blurred by the shutter".into())
             } else {
                 let net = weather.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, eye, ask.size, lo[2], span, fair, &ask.spray)));
                 let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();

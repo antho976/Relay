@@ -261,6 +261,23 @@ fn read(l: &[f64], x: f32) -> f32 {
     }
 }
 
+/// What hangs on the other limb of the two, where this plate goes over one: the right thigh for the left one's.
+fn twin(p: &PlateRecipe, f: &Figure, under: &[&Figure]) -> Option<Bvh> {
+    let names: Vec<String> = p.over.iter().filter_map(|n| {
+        let (name, part) = n.split_once(':').map_or((n.as_str(), None), |(a, b)| (a, Some(b)));
+        let name = if let Some(x) = name.strip_suffix("_l") { format!("{x}_r") } else { format!("{}_l", name.strip_suffix("_r")?) };
+        Some(part.map_or(name.clone(), |b| format!("{name}:{b}")))
+    }).collect();
+    if names.is_empty() { return None }
+    let on = super::wear::bones(f, &names).ok()?;
+    let mut tris: Vec<[V3; 3]> = Vec::new();
+    for u in under {
+        let of = |v: u32| u.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && on[x.0 as usize].is_some());
+        tris.extend(u.mesh.tris().filter(|t| t.iter().all(|v| of(*v))).map(|t| t.map(|v| u.mesh.positions[v as usize])));
+    }
+    (!tris.is_empty()).then(|| Bvh::new(tris))
+}
+
 /// Makes one plate over a body. `mat` and `trim`: the slots of its materials.
 pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[V3; 3]], mat: u32, trim: u32) -> Result<Made, String> {
     if let Some(h) = &p.helm { return helmet(p, h, f, g, under, mat, trim) }
@@ -322,7 +339,6 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             } else if whole < 0.5 { edges.ends[0][i] = edges.ends[0][i].max(t + clear) } else { edges.ends[1][i] = edges.ends[1][i].min(t - clear) }
         }
     }
-    edges.even(from, to);
     let found = raw.iter().filter(|r| r.is_finite()).count();
     if found * 12 < raw.len() {
         return Err(format!("it finds hardly any of {} round {}: its line should run inside the limb, and face= should be the way it looks out", p.over.join(", "), p.along.join(" > ")));
@@ -390,6 +406,21 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         r.iter_mut().zip(&lack).for_each(|(r, l)| *r += l);
     }
     let field = Field { r, half, span };
+    // A limb's plate ends where the other limb leaves it no room: a thigh's is open inside, high up, as it is worn. The other
+    // may have one too, so each keeps to its half.
+    if let Some(other) = (!closed).then(|| twin(p, f, under)).flatten() {
+        let far = (p.out + p.thick + p.rim) as f32;
+        for k in 0..ROUND * LONG {
+            let (i, j) = (k % ROUND, k / ROUND);
+            let (s, t) = (step(i, ROUND) * 2. - 1., span[0] + (span[1] - span[0]) * step(j, LONG));
+            if s.abs() <= 0.3 { continue }
+            let (o, d) = axis.ray(face, s * half, t);
+            if other.nearest(add(o, mul(d, field.at(s * half, t) + far)), far + 0.003).is_none() { continue }
+            let x = &mut edges.sides[usize::from(s > 0.)][j];
+            *x = x.min((s.abs() - 1. / ROUND as f32) * half);
+        }
+    }
+    edges.even(from, to);
     // ---- its lames
     let lames = (p.lames as usize).max(1);
     let (thick, out, bead) = (p.thick as f32, p.out as f32, p.rim as f32);

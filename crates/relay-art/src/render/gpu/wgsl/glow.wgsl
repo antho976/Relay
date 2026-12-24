@@ -395,7 +395,7 @@ fn glow_share(o: vec3f, d: vec3f, far: f32, dims: bool) -> vec3f {
                 let m = (x + to) / 2.;
                 let u = odds[heap[a]] * fire_chance(flame, 0u, o + d * m) * m * m;
                 let v = t.last_pdf / deep;
-                sum += b * ((to - x) * v * v / max(u * u + v * v, 1e-30));
+                sum += b * (fire_counts(flame, m) * (to - x) * v * v / max(u * u + v * v, 1e-30));
             }
             x = to;
             i[k] += select(-1, 1, up[k]);

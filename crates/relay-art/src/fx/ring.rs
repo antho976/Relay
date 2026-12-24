@@ -1,9 +1,10 @@
 //! Light on a flat place or round one: a ring with what is written in it, that turns; the trail behind what
 //! moves; and a shield.
 
-use super::glow::{heat, Ball, Glow, Line, Own, Pass};
+use super::glow::{heat, Ball, Glow, Line, Pass};
 use super::noise::{hash, luck, square, step, way, Noise, Skin};
 use super::{Facing, Now};
+use rayon::prelude::*;
 use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
@@ -260,16 +261,38 @@ pub(super) struct Cells {
     wide: f32,
     points: Vec<V3>,
     grid: HashMap<[i32; 3], Vec<u32>>,
+    /// The nearest three of each place of a square folded round the ball, `NEAR` a side.
+    near: Vec<[u32; 3]>,
 }
+
+/// So many places a side that no three cells meet between four of them that none of the four knows.
+const NEAR: usize = 320;
 
 impl Cells {
     pub fn new(many: f32) -> Cells {
         let times = ((9. * many).round() as u32).min(24);
-        let mut c = Cells { times, wide: 1.25 / times.max(1) as f32, points: if times > 0 { cells(times) } else { Vec::new() }, grid: HashMap::new() };
+        let mut c = Cells { times, wide: 1.25 / times.max(1) as f32, points: if times > 0 { cells(times) } else { Vec::new() }, grid: HashMap::new(), near: Vec::new() };
         for i in 0..c.points.len() {
             c.grid.entry(c.key(c.points[i])).or_default().push(i as u32);
         }
+        if times > 0 {
+            c.near = (0..NEAR * NEAR).into_par_iter().with_min_len(256).map(|i| c.nearest(Skin::way(NEAR, i))).collect();
+        }
         c
+    }
+
+    fn nearest(&self, q: V3) -> [u32; 3] {
+        let (k, mut best) = (self.key(q), [(-2f32, 0u32); 3]);
+        for d in 0..27 {
+            for i in self.grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
+                let c = dot(q, self.points[*i as usize]);
+                if let Some(at) = best.iter().position(|b| c > b.0) {
+                    best[at..].rotate_right(1);
+                    best[at] = (c, *i);
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 
     fn key(&self, q: V3) -> [i32; 3] {
@@ -280,11 +303,11 @@ impl Cells {
     pub fn at(&self, q: V3) -> (f32, u32) {
         let (mut best, mut next, mut who) = (-2f32, -2f32, 0u32);
         if self.times > 0 {
-            let k = self.key(q);
-            for d in 0..27 {
-                for i in self.grid.get(&[k[0] + d % 3 - 1, k[1] + d / 3 % 3 - 1, k[2] + d / 9 - 1]).into_iter().flatten() {
-                    let c = dot(q, self.points[*i as usize]);
-                    if c > best { (next, best, who) = (best, c, *i) } else if c > next { next = c }
+            let ([i, j], _) = Skin::place(NEAR, q);
+            for k in [0, 1, NEAR, NEAR + 1] {
+                for i in self.near[i + NEAR * j + k] {
+                    let c = dot(q, self.points[i as usize]);
+                    if c > best { (next, best, who) = (best, c, i) } else if c > next && i != who { next = c }
                 }
             }
         }
@@ -313,13 +336,12 @@ pub fn shield(n: &Now) -> Glow {
         let to = n.to_eye(at);
         (unit(add(add(d, mul(to, 0.6)), [0., 0., 0.4])), t.fract())
     }).collect();
-    let skin = Arc::new(Skin::of(1. / px, |q| {
-        let (edge, who) = cells.at(q);
-        let thin = 0.05f32.max(px * times as f32 * 0.55);
-        let line = if times > 0 { (-(edge / thin).powi(2)).exp() * 0.05 / thin + 0.16 * (-(edge / 0.22).powi(2)).exp() } else { 0. };
+    let thin = 0.05f32.max(px * times as f32 * 0.55);
+    // Some cells light up by themselves.
+    let own: Vec<f32> = (0..cells.points.len()).map(|i| step(0.45, 0.8, slow.at([i as f32 * 0.731, i as f32 * 0.417, 2.]))).collect();
+    // What has no edge is read off a table; the walls between the cells are worked out where they are looked at, sharp from anywhere.
+    let skin = Skin::of(0.5 / px, |q| {
         let cloud = slow.cloudy([q[0] * 1.7, q[1] * 1.7, q[2] * 1.7 - rise], 3);
-        // Some cells light up by themselves.
-        let own = if times > 0 { slow.at([who as f32 * 0.731, who as f32 * 0.417, 2.]) } else { 0. };
         let mut hit = 0f32;
         for (h, age) in &hits {
             let far = dot(q, *h).clamp(-1., 1.).acos();
@@ -327,9 +349,8 @@ pub fn shield(n: &Now) -> Glow {
             let k = (1. - age).powi(2);
             hit += k * ((-((far - front) / 0.06).powi(2)).exp() + 0.45 * (-((far - front * 0.8) / 0.12).powi(2)).exp() + 1.3 * (-far * far / 0.02 / (0.3 + age)).exp() * (1. - age) * (1. - age));
         }
-        [line, cloud, step(0.45, 0.8, own), hit]
-    }));
-    let made_of = Own { shield: true, ramp, px, wild: 1., rise, rims: 0, by: 1., skins: vec![skin.clone()], noises: Vec::new() };
+        [cloud, hit, 0., 0.]
+    });
     let paint = move |p: &Pass| -> [f32; 4] {
         let mut out = [0f32; 3];
         let put = |out: &mut V3, c: V3, k: f32| (0..3).for_each(|i| out[i] += c[i] * k);
@@ -339,7 +360,12 @@ pub fn shield(n: &Now) -> Glow {
             for (back, t) in ts.into_iter().enumerate() {
                 let on = p.shows(t, 0.004) * [1., 0.45][back];
                 if on <= 0. { continue }
-                let [line, cloud, cell, hit] = skin.at(p.at(t));
+                let q = p.at(t);
+                let [cloud, hit, ..] = skin.at(q);
+                let (line, cell) = if times > 0 {
+                    let (edge, who) = cells.at(q);
+                    ((-(edge / thin).powi(2)).exp() * 0.05 / thin + 0.16 * (-(edge / 0.22).powi(2)).exp(), own[who as usize])
+                } else { (0., 0.) };
                 let c = step(-0.7, 0.9, cloud);
                 let along = 1. / cos.max(0.22);
                 put(&mut out, ramp[1], on * (0.006 + 0.045 * c * c + 0.12 * cell * (0.3 + c)) * along.min(2.5));
@@ -357,7 +383,7 @@ pub fn shield(n: &Now) -> Glow {
         }
         [out[0], out[1], out[2], 0.]
     };
-    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: Some(made_of), glows: vec![] }], ..Default::default() };
+    let mut g = Glow { balls: vec![Ball { at, speed: n.speed(0), r, reach: 1.1, paint: Arc::new(paint), own: None, glows: vec![] }], ..Default::default() };
     for k in 0..n.here.len() {
         let (mid, off) = (n.here[k].at[0], n.off(k));
         let mut lines = Vec::new();
@@ -374,4 +400,26 @@ pub fn shield(n: &Now) -> Glow {
         g.lines.push(lines);
     }
     g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wall_between_two_cells_is_where_it_is() {
+        for many in [0.3, 1., 2.6] {
+            let c = Cells::new(many);
+            for i in 0..3000 {
+                let q = way(5, i, 0);
+                let mut all: Vec<f32> = c.points.iter().map(|p| dot(q, *p)).collect();
+                all.sort_by(|a, b| b.total_cmp(a));
+                let is = (all[1].clamp(-1., 1.).acos() - all[0].clamp(-1., 1.).acos()) * c.times as f32 * 0.9;
+                let (edge, who) = c.at(q);
+                // In the middle of a cell it does not matter which of the six round it is nearest.
+                assert!((edge - is).abs() < 1e-3 || edge > 0.7 && is > 0.7, "{many} {q:?}: {edge}, and it is {is}");
+                assert!((dot(q, c.points[who as usize]) - all[0]).abs() < 1e-6, "{many} {q:?}: {edge}, and it is {is}");
+            }
+        }
+    }
 }

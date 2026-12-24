@@ -183,12 +183,28 @@ impl Skin {
     /// So many places a side.
     pub fn sized(n: usize, each: impl Fn(V3) -> [f32; 4] + Sync) -> Skin {
         let v = (0..n * n).into_par_iter().with_min_len(256).map(|i| {
-            let [x, y] = [i % n, i / n].map(|k| k as f32 / (n - 1) as f32 * 2. - 1.);
-            let z = 1. - x.abs() - y.abs();
-            let (x, y) = if z >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
-            each(unit([x, y, z]))
+            each(Skin::way(n, i))
         }).collect();
         Skin { n, v }
+    }
+
+    /// The way out of place `i` of a square `n` a side.
+    pub fn way(n: usize, i: usize) -> V3 {
+        let [x, y] = [i % n, i / n].map(|k| k as f32 / (n - 1) as f32 * 2. - 1.);
+        let z = 1. - x.abs() - y.abs();
+        let (x, y) = if z >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
+        unit([x, y, z])
+    }
+
+    /// Between which four places of that square a way out is, and how far on between them.
+    #[inline]
+    pub fn place(n: usize, d: V3) -> ([usize; 2], [f32; 2]) {
+        let k = 1. / (d[0].abs() + d[1].abs() + d[2].abs()).max(1e-12);
+        let (x, y) = (d[0] * k, d[1] * k);
+        let (x, y) = if d[2] >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
+        let m = (n - 1) as f32;
+        let at = [x, y].map(|t| ((t + 1.) * 0.5 * m).clamp(0., m - 1e-3));
+        (at.map(|t| t as usize), at.map(|t| t.fract()))
     }
 
     pub fn values(&self) -> &[[f32; 4]] {
@@ -197,13 +213,7 @@ impl Skin {
 
     #[inline]
     pub fn at(&self, d: V3) -> [f32; 4] {
-        let k = 1. / (d[0].abs() + d[1].abs() + d[2].abs()).max(1e-12);
-        let (x, y) = (d[0] * k, d[1] * k);
-        let (x, y) = if d[2] >= 0. { (x, y) } else { ((1. - y.abs()) * 1f32.copysign(x), (1. - x.abs()) * 1f32.copysign(y)) };
-        let m = (self.n - 1) as f32;
-        let [x, y] = [x, y].map(|t| ((t + 1.) * 0.5 * m).clamp(0., m - 1e-3));
-        let (i, j) = (x as usize, y as usize);
-        let (f, g) = (x - i as f32, y - j as f32);
+        let ([i, j], [f, g]) = Skin::place(self.n, d);
         let (a, b) = (&self.v[i + self.n * j..], &self.v[i + self.n * (j + 1)..]);
         std::array::from_fn(|c| { let (p, q) = (a[0][c] + (a[1][c] - a[0][c]) * f, b[0][c] + (b[1][c] - b[0][c]) * f); p + (q - p) * g })
     }

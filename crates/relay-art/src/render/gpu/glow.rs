@@ -33,7 +33,7 @@ pub(super) fn shine(store: &mut Store, card: Card, g: &Glows) -> Result<Shining,
     let nodes: Vec<u32> = p.nodes.iter().flat_map(|(lo, hi, from, many)| lo.iter().chain(hi).map(|x| x.to_bits()).chain([*from, *many]).collect::<Vec<_>>()).collect();
     let mut balls = Vec::new();
     for (b, by) in p.balls {
-        let o = b.own.as_ref().ok_or("it has a flame with a shape of its own")?;
+        let o = b.own.as_ref().ok_or("it has a flame or a shield, which the shader has no paint for")?;
         let mut words = bits(&[b.at[0], b.at[1], b.at[2], b.r, by[0], by[1], by[2], b.reach]);
         words.push(o.shield as u32);
         words.extend(bits(&[o.px, o.wild, o.rise]));

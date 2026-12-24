@@ -78,6 +78,37 @@ fn faces(m: &Mesh, ways: &[V3]) -> Vec<Face> {
     }).collect()
 }
 
+/// How far apart two parts are where they are nearest, or no more than GAP: 0.3 mm near. By their faces, not their
+/// corners: a post through a wall and two laths across each other have no corner near the other.
+fn apart(a: &Part, b: &Part) -> f32 {
+    use std::{cmp::Reverse, collections::BinaryHeap};
+    let (la, lb) = (a.tree.bounds(), b.tree.bounds());
+    let all = (0..3).map(|k| (la.1[k].max(lb.1[k]) - la.0[k].min(lb.0[k])).powi(2)).sum::<f32>().sqrt() + 1.;
+    // Halved where they come nearest, until what is left of a face is too small to come nearer than what was found.
+    let (of, to) = if a.tris.len() <= b.tris.len() { (a, b) } else { (b, a) };
+    let mut best = all;
+    let mut todo: Vec<[V3; 3]> = of.tris.clone();
+    let mut next: BinaryHeap<(Reverse<u32>, Reverse<usize>)> = BinaryHeap::new();
+    let least = |t: &[V3; 3], best: &mut f32| -> Option<u32> {
+        let mid = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
+        let reach = t.iter().map(|p| len(sub(*p, mid))).fold(0., f32::max);
+        let d = to.tree.nearest(mid, *best + reach)?.0;
+        *best = best.min(d);
+        (d - reach < *best - 3e-4).then_some((d - reach).max(0.).to_bits())
+    };
+    for (i, t) in todo.iter().enumerate() { if let Some(l) = least(t, &mut best) { next.push((Reverse(l), Reverse(i))) } }
+    for _ in 0..200_000 {
+        let Some((Reverse(l), Reverse(i))) = next.pop() else { break };
+        if best <= GAP || f32::from_bits(l) >= best - 3e-4 { break }
+        let t = todo[i];
+        let long = (0..3).max_by(|x, y| len(sub(t[(x + 1) % 3], t[*x])).total_cmp(&len(sub(t[(y + 1) % 3], t[*y])))).unwrap_or(0);
+        let (p, q, c) = (t[long], t[(long + 1) % 3], t[(long + 2) % 3]);
+        let m = lerp(p, q, 0.5);
+        for t in [[p, m, c], [m, q, c]] { if let Some(l) = least(&t, &mut best) { next.push((Reverse(l), Reverse(todo.len()))); todo.push(t) } }
+    }
+    best
+}
+
 /// Nearest place of a lot of triangles, and the way out there.
 fn on(tree: &Bvh, ways: &[V3], p: V3, far: f32) -> Option<(V3, V3)> { tree.nearest(p, far).map(|(_, q, t)| (q, ways[t as usize])) }
 
@@ -87,8 +118,7 @@ pub fn make(f: &Fasten, a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
     if a.tris.is_empty() || b.tris.is_empty() { return Err("fasten(): one of the two is empty".into()) }
     let (lo, hi) = ma.bounds().unwrap_or_default();
     let size = len(sub(hi, lo));
-    let nearest = |of: &Part, to: &Part| of.tris.iter().step_by((of.tris.len() / 4000).max(1)).flatten().filter_map(|t| to.tree.nearest(*t, size + 1.).map(|x| x.0)).fold(f32::MAX, f32::min);
-    let near = nearest(&a, &b).min(nearest(&b, &a));
+    let near = apart(&a, &b);
     if near > GAP { return Err(format!("fasten(): the first part does not lie on the second: they are {:.1} mm apart where they are nearest", near * 1000.)) }
     if f.kind == "weld" { return weld(f, &a, &b, size) }
     // ---- the faces of the first that lie on the second

@@ -344,7 +344,6 @@ fn effects_are_the_same() {
         ("an orb", vec![orb()], no_air as fn() -> Air, glossy.clone(), None, true, false),
         ("an orb and a beam, cleaned", vec![orb(), beam()], no_air, glossy.clone(), None, true, true),
         ("a beam and a bolt", vec![beam(), (fx(serde_json::json!({"kind": "lightning"})), stands(&[[1.2, -0.3, 1.], [0.9, -0.6, -1.]]), Vec::new())], no_air, mirror.clone(), None, true, false),
-        ("a shield", vec![(fx(serde_json::json!({"kind": "shield", "size": 1.8})), stands(&[[0.; 3]]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("an aura", vec![(fx(serde_json::json!({"kind": "aura", "size": 0.25})), stands(&[[0.; 3]]), skin)], no_air, glossy.clone(), None, true, false),
         ("a ring in haze", vec![(fx(serde_json::json!({"kind": "ring", "size": 2.})), stands(&[[0., 0., -0.9]]), Vec::new()), orb()], haze, mirror.clone(), None, true, false),
         ("out of focus", vec![orb(), beam()], no_air, mirror.clone(), Some(0.7), true, false),
