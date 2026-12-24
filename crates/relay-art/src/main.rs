@@ -6,13 +6,13 @@
 //!                  [--turn DEG --tilt DEG] [--zoom N] [--at X,Y,Z]
 //!   relay-art diff <a> <b> [--picture]          relay-art export <recipe> <dir> [asset ...] [--godot]
 //!                  [--accept '[{"check", "of", "why"}]']
-//!   relay-art rig <file|recipe> ['<more as JSON>']   relay-art film <file|recipe> ['<more as JSON>']
-//!   relay-art convert <file|recipe> <out.glb> ['<more as JSON>']
-//!   relay-art render <recipe|file> ['<more as JSON>']   finished pictures (relay-art spec render)
-//!   relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> ['<more as JSON>']
-//!   relay-art show <recipe|file> ['<more as JSON>']     into the window's Viewport tab (relay-art spec show)
+//!   relay-art rig <file|recipe> [more ..]       relay-art film <file|recipe> [more ..]      more: clip=Walk size=400, or one JSON object
+//!   relay-art convert <file|recipe> <out.glb> [more ..]
+//!   relay-art render <recipe|file> [more ..]    finished pictures (relay-art spec render)
+//!   relay-art match <recipe|file> '{"reference": "x.png"}'   relay-art review|brief|snap <recipe> [more ..]
+//!   relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)
 //!   relay-art grain <dir> [--pictures]          the fine tiles of the ready materials for an engine: one array of textures
-//!   relay-art effect <kind> ['<more as JSON>']  smoke, fire, a blast: a sheet of frames for a game (relay-art spec atmosphere)
+//!   relay-art effect <kind> [more ..]           smoke, fire, a blast: a sheet of frames for a game (relay-art spec atmosphere)
 //!   relay-art spec [topic]                      relay-art stats | stop
 //!   relay-art serve [--idle-secs N]             relay-art mcp
 //!
@@ -25,6 +25,19 @@ use relay_art::service::Service;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+/// What more a call is told: `{"clip": "Walk"}`, or `clip=Walk size=400 times=[0,.5]`.
+fn more(words: &[String]) -> Option<Value> {
+    match words {
+        [one] if one.trim_start().starts_with('{') => serde_json::from_str::<Value>(one).ok().filter(Value::is_object),
+        all => all.iter().map(|w| {
+            let (k, v) = w.split_once('=').filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || c == '_'))?;
+            // A number may begin with its point, as in a recipe.
+            let v = serde_json::from_str(v).or_else(|_| v.parse::<f64>().map(|n| json!(n))).unwrap_or_else(|_| json!(v));
+            Some((k.to_string(), v))
+        }).collect::<Option<serde_json::Map<_, _>>>().map(Value::Object),
+    }
+}
 
 fn usage() -> ExitCode {
     eprintln!("{}", include_str!("main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| l.trim_start_matches("//!").trim_start_matches(' ')).collect::<Vec<_>>().join("\n"));
@@ -123,11 +136,10 @@ fn main() -> ExitCode {
         "rig" | "film" | "convert" | "render" | "effect" | "match" | "trace" | "review" | "brief" | "snap" | "show" if !rest.is_empty() => {
             // What more a call takes is the tool's own arguments, as one object.
             let at = if cmd == "convert" { 2 } else { 1 };
-            let mut r = match rest.get(at).map(|t| serde_json::from_str::<Value>(t)) {
-                None => json!({}),
-                Some(Ok(v)) if v.is_object() => v,
-                _ => {
-                    eprintln!("what follows is one JSON object, such as '{{\"clip\": \"Walk\"}}'");
+            let mut r = match more(rest.get(at..).unwrap_or_default()) {
+                Some(v) => v,
+                None => {
+                    eprintln!("what follows is words such as clip=Walk size=400 times=[0,.5], or one JSON object, such as '{{\"clip\": \"Walk\"}}'");
                     return ExitCode::from(2);
                 }
             };
@@ -153,20 +165,23 @@ fn main() -> ExitCode {
         if req["op"] == "shutdown" {
             json!({"ok": true})
         } else {
-            // What fell once need not fall again for a call that has no daemon.
+            // What fell, grew and was painted once need not be again for a call that has no daemon.
             let disk = relay_art::cache::Cache::default_disk();
             disk.iter().for_each(|d| { relay_art::fx::maps::keep_in(d.clone()); relay_art::cloth::keep_in(d.clone()) });
+            relay_art::tex::shelf::keep_in(disk.clone(), relay_art::tex::shelf::WORTH_MS);
+            let _now = relay_art::now::Local::start(&root, &req);
             Service::new(relay_art::engine::Engine::new(relay_art::cache::Cache::new(relay_art::shelf::room(1 << 30, 8), disk))).handle(&req)
         }
     } else {
         // A daemon that stopped between the connect and the call (idle, or replaced by a new build)
         // is started again once.
         let once = || Client::connect().and_then(|mut c| {
-            let mut a = c.call(req.clone())?;
+            let mut a = c.call_told(req.clone(), |now, secs| eprintln!("relay-art: {secs} s: {now}"))?;
             if req["op"] == "shutdown" { a["ended"] = json!(c.ended()) }
             Ok(a)
         });
-        match once().or_else(|_| once()) {
+        // One that was ended in the middle of its work would be again.
+        match once().or_else(|e| if e.kind() == std::io::ErrorKind::Interrupted { Err(e) } else { once() }) {
             Ok(a) => a,
             Err(e) => {
                 eprintln!("relay-art: {e}");

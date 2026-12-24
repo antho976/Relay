@@ -51,8 +51,10 @@ pub struct Cards {
 /// Different pictures of a lock; and of fur that is not all of one colour.
 const TILES: usize = 15;
 const TONED: usize = 32;
+/// Pictures of a coat's strips for each number of rows of locks on them.
+const PLAITED: usize = 14;
 /// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
-const TALL: f32 = 2.8;
+const TALL: f32 = 2.4;
 
 /// How wide a strip of fur is so far along, beside a plain one.
 fn point(v: f32) -> f32 { mix(0.80, 1.1, ease(v / 0.12)) * mix(1., 0.80, ease((v - 0.5) / 0.5)) }
@@ -105,7 +107,7 @@ fn at(s: &[V3], end: f32, u: f32) -> V3 {
 
 fn flat(v: V3, n: V3) -> V3 { sub(v, mul(n, dot(v, n))) }
 
-fn round_all(v: &mut [V3]) {
+pub(super) fn round_all(v: &mut [V3]) {
     for _ in 0..2 { super::comb::smooth(v, 1) }
 }
 
@@ -473,6 +475,35 @@ impl Piece {
         }
     }
 
+    /// A strip of a coat, each of its points going with the strand it follows there.
+    fn laid(&mut self, g: &Groom, s: &super::lay::Strip, spot: &Spot, flip: bool) {
+        let (n, from) = (s.line.len(), self.at.len() as u32);
+        for j in 0..n {
+            let (lock, u) = s.of[j];
+            let r = &g.locks[1][lock as usize];
+            let hang = g.hold(r, u);
+            for side in [-1f32, 1.] {
+                let p = add(s.line[j], mul(s.side[j], side * s.wide[j]));
+                // One that lies along the edge of a foot goes no lower than the floor the beast stands on.
+                self.at.push([p[0], p[1], p[2].max(0.08 * g.cm)]);
+                self.up.push(unit(add(s.up[j], mul(s.side[j], 0.35 * side))));
+                self.side.push(if flip { mul(s.side[j], -1.) } else { s.side[j] });
+                self.uv.push(spot.uv(if (side < 0.) != flip { 0. } else { 1. }, j as f32 / (n - 1) as f32));
+                self.hang.push(hang);
+            }
+            for (m, d) in &g.stir {
+                for p in from + j as u32 * 2..from + j as u32 * 2 + 2 {
+                    let by = r.by.iter().zip(r.w).fold([0.; 3], |a, (g, w)| add(a, mul(d[*g as usize].by(r.at, self.at[p as usize]), w)));
+                    if by != [0.; 3] { self.stir.push((*m, p, by)) }
+                }
+            }
+        }
+        for j in 0..n as u32 - 1 {
+            let (a, k) = (from + j * 2, j as usize);
+            if dot(cross(s.side[k], sub(s.line[k + 1], s.line[k])), s.up[k]) > 0. { self.quad(a, a + 1, a + 3, a + 2) } else { self.quad(a, a + 2, a + 3, a + 1) }
+        }
+    }
+
     fn tube(&mut self, g: &Groom, r: &Rope, spot: &Spot, off: f32, most: usize) {
         let n = r.line.len();
         let sides = r.round[0].len();
@@ -585,7 +616,7 @@ fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 5_000,
-        "fur" => 30_000,
+        "fur" => 50_000,
         "buzz" => 3_000,
         _ if s.curl[0] > 0. && s.long > 20. => 30_000,
         _ if s.long > 20. => 24_000,
@@ -601,15 +632,29 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
     let tall: Vec<Option<Groom>> = grooms.iter().map(|g| g.varied.then(|| g.tall(TALL))).collect();
     let grooms: Vec<&Groom> = grooms.iter().zip(&tall).map(|(g, t)| t.as_ref().unwrap_or(g)).collect();
-    struct Made { lods: Vec<Vec<Lock>>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
+    struct Made { lods: Vec<Vec<Lock>>, coat: Vec<Vec<super::lay::Strip>>, rows: Vec<(u32, usize, usize)>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
     let made: Vec<Made> = grooms.par_iter().map(|g| {
-        let mut out = Made { lods: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
+        let mut out = Made { lods: Vec::new(), coat: Vec::new(), rows: Vec::new(), ropes: Vec::new(), sheets: Vec::new(), places: Vec::new(), tones: Vec::new(), rope_first: 0, cap: None };
         let s = &g.style;
         let p = g.posed(None, g.points());
         let scalp = s.is_scalp() && g.cap.is_some();
         // ---- strips
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
-        if strips {
+        if strips && g.varied && g.kind == "fur" {
+            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            out.coat = shares.iter().map(|x| super::lay::strips(g, &p, (all * x) as usize)).collect();
+            // ---- pictures of them: for each number of rows some of every tone
+            let mut picked: Vec<usize> = Vec::new();
+            for rows in 1..=super::lay::ROWS {
+                let of: Vec<(usize, V3)> = out.coat[0].iter().enumerate().filter(|(_, s)| s.rows == rows).map(|(i, s)| (i, s.tone)).collect();
+                if of.is_empty() { continue }
+                let some = by_tone(&of, PLAITED.min(of.len()));
+                out.rows.push((rows, picked.len(), some.len()));
+                picked.extend(some);
+            }
+            out.tones = picked.iter().map(|k| out.coat[0][*k].tone).collect();
+            out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
+        } else if strips {
             let segs = (s.long / 3.2 + 8. * g.turns()).clamp(if g.varied { 3. } else { 2. }, 60.);
             let all = g.tris.unwrap_or(budget(g) as u32) as f64;
             let count = |share: f64| ((all * share / (2. * segs as f64)) as usize).clamp(8, g.locks[1].len().max(8)).min(g.locks[1].len());
@@ -688,6 +733,13 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                     piece.strip(g, l, spot(from + i32s), luck(g.seed, i as u32, 92) < 0.5, off, if g.varied && g.kind == "fur" { 4 } else if plain > 1. { ((12. / plain) as usize).max(3) } else if lod == 0 { 12 + (14. * g.turns()) as usize } else { 8 + (8. * g.turns()) as usize });
                 }
             }
+            if let Some(coat) = m.coat.get(lod) {
+                for (i, s) in coat.iter().enumerate() {
+                    let (_, from, many) = *m.rows.iter().min_by_key(|r| r.0.abs_diff(s.rows)).expect("a strip has a picture");
+                    let k = from + like(s.tone, &m.tones[from..from + many], luck(g.seed, i as u32, 91));
+                    piece.laid(g, s, spot(k), luck(g.seed, i as u32, 92) < 0.5);
+                }
+            }
             for ropes in &m.ropes {
                 let some = m.sheets.len() - m.rope_first - m.cap.is_some() as usize;
                 for (i, r) in ropes.iter().enumerate() { piece.tube(g, r, spot(m.rope_first + i % some), 0.12 * g.cm * coarse, if g.style.plait > 0. { 90 } else { 14 }) }
@@ -706,6 +758,8 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let look = &grooms.iter().find(|g| g.style.is_scalp()).unwrap_or(&grooms[0]).look;
     let r = |x: f32| (x as f64 * 1e3).round() / 1e3;
     let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine)}}}});
+    // A coat lies among short hair that is the skin's own picture: a game is to light both alike.
+    if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into() }
     if let Some(p) = whole.power() {
         said["emissiveFactor"] = serde_json::json!([1., 1., 1.]);
         said["extensions"] = serde_json::json!({"KHR_materials_emissive_strength": {"emissiveStrength": r(p)}});

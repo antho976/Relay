@@ -27,14 +27,98 @@ pub fn is(s: &Shape) -> bool { super::of(s).is_some() }
 
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
 pub fn fewer(m: &Mesh, off: f32) -> Mesh {
-    match crate::solid::fewer(m, 0, off) { Ok(l) if l.faces() > 0 => l.compact(), _ => m.clone() }
+    match crate::solid::fewer(m, 0, off) { Ok(l) if l.faces() > 0 => lit(l.compact()), _ => m.clone() }
+}
+
+/// Each corner lit from the side its face looks to. Where an edge came down to a line, a face of the one side ends in a point that looked
+/// as the other does: it takes the way of the faces round it that look as it does, in a point of its own if the ways are kept by points.
+fn lit(mut m: Mesh) -> Mesh {
+    use relay_mesh::Domain;
+    let (Some(by), Some(way)) = (m.layer("normal").map(|l| l.domain), m.v3s("normal").map(<[V3]>::to_vec)) else { return m };
+    if by == Domain::Face { return m }
+    let at = |f: usize| -> Vec<V3> { m.face_verts(f).iter().map(|v| m.positions[*v as usize]).collect() };
+    let flat: Vec<V3> = (0..m.faces()).map(|f| { let v = at(f); (1..v.len() - 1).fold([0f32; 3], |s, k| add(s, cross(sub(v[k], v[0]), sub(v[k + 1], v[0])))) }).collect();
+    let mut round: Vec<Vec<u32>> = vec![Vec::new(); m.vertices()];
+    (0..m.faces()).for_each(|f| m.face_verts(f).iter().for_each(|v| round[*v as usize].push(f as u32)));
+    // Which corners look wrong, and where each should.
+    let mut wrong: Vec<(usize, V3)> = Vec::new();
+    let mut c = 0;
+    for (f, n) in flat.iter().enumerate() {
+        for v in m.face_verts(f) {
+            let w = way[if by == Domain::Point { *v as usize } else { c }];
+            if dot(w, *n) < 0.1 * len(*n) && len(*n) > 1e-12 {
+                let sum = round[*v as usize].iter().map(|k| flat[*k as usize]).filter(|k| dot(*k, *n) > 0.6 * len(*k) * len(*n)).fold([0f32; 3], add);
+                wrong.push((c, mul(sum, 1. / len(sum).max(1e-20))));
+            }
+            c += 1;
+        }
+    }
+    if wrong.is_empty() { return m }
+    let mut way = way;
+    if by == Domain::Corner {
+        wrong.iter().for_each(|(c, w)| way[*c] = *w);
+        m.set_layer("normal", by, relay_mesh::Data::V3(std::sync::Arc::new(way)));
+        return m;
+    }
+    let mut from: Vec<u32> = (0..m.vertices() as u32).collect();
+    let mut verts = m.corner_verts.to_vec();
+    let mut known: std::collections::HashMap<(u32, [i32; 3]), u32> = std::collections::HashMap::new();
+    for (c, w) in wrong {
+        let v = verts[c];
+        verts[c] = *known.entry((v, w.map(|x| (x * 64.).round() as i32))).or_insert_with(|| { from.push(v); way.push(w); from.len() as u32 - 1 });
+    }
+    m.positions = std::sync::Arc::new(from.iter().map(|v| m.positions[*v as usize]).collect());
+    m.corner_verts = std::sync::Arc::new(verts);
+    m.layers.iter_mut().filter(|l| l.domain == Domain::Point).for_each(|l| l.data = l.data.gather(&from));
+    m.set_layer("normal", by, relay_mesh::Data::V3(std::sync::Arc::new(way)));
+    m
 }
 
 /// A sheet of metal by as few as stay within `off`; its inner side, which lies on what wears it, by fewer still, though never through.
 pub fn sheet(m: &Mesh, off: f32, thick: f32) -> Mesh {
     let m = fewer(m, off * 0.5);
     let Some(inner) = m.u32s("worn").map(<[u32]>::to_vec) else { return m };
-    crate::solid::fewer_of(&m, &|f| inner[f] == 1, off + thick * 0.6).unwrap_or(m)
+    let outer = relay_mesh::bvh::Bvh::new(faces(&m, &|f| inner[f] != 1));
+    let mut held = vec![false; m.faces()];
+    for round in 1..=5 {
+        let Ok(l) = crate::solid::fewer_of(&m, &|f| inner[f] == 1 && !held[f], off + thick * 0.6) else { return m };
+        let Some(own) = l.u32s("worn") else { return m };
+        let out = through(&faces(&l, &|f| own[f] == 1), &outer, thick);
+        if out.is_empty() { return lit(l) }
+        // Where it would come out it stays as fine as it was.
+        let near = (thick * 6. * round as f32).powi(2);
+        for f in (0..m.faces()).filter(|f| inner[*f] == 1) {
+            let v = m.face_verts(f);
+            let c = mul(v.iter().fold([0.; 3], |s, v| add(s, m.positions[*v as usize])), 1. / v.len() as f32);
+            held[f] = held[f] || out.iter().any(|p| { let d = sub(*p, c); dot(d, d) < near });
+        }
+    }
+    m
+}
+
+/// The triangles of those of its faces.
+fn faces(m: &Mesh, which: &dyn Fn(usize) -> bool) -> Vec<[V3; 3]> {
+    (0..m.faces()).filter(|f| which(*f)).flat_map(|f| { let v = m.face_verts(f); (1..v.len() - 1).map(|k| [v[0], v[k], v[k + 1]].map(|v| m.positions[v as usize])).collect::<Vec<_>>() }).collect()
+}
+
+/// Where an inner side is outside of the outer one: a place every few millimetres of it.
+fn through(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V3> {
+    let mut out = Vec::new();
+    for [a, b, c] in inner {
+        let (e, g) = (sub(*b, *a), sub(*c, *a));
+        let n = cross(e, g);
+        if len(n) < 1e-10 { continue }
+        let n = mul(n, 1. / len(n));
+        let k = ((len(e).max(len(g)).max(len(sub(*c, *b))) / 0.004).ceil() as usize).clamp(2, 24);
+        for i in 0..=k { for j in 0..=k - i {
+            // Its corners are places it had.
+            if [i, j, k - i - j].contains(&k) { continue }
+            let p = add(*a, add(mul(e, i as f32 / k as f32), mul(g, j as f32 / k as f32)));
+            // It looks inward: an outer side met that way, seen from behind, is under it.
+            if outer.ray(p, n, thick * 2.5).is_some_and(|h| { let [a, b, c] = outer.triangles()[h.tri as usize]; let o = cross(sub(b, a), sub(c, a)); dot(o, n) < -0.5 * len(o) }) { out.push(p) }
+        } }
+    }
+    out
 }
 
 /// Which faces of some parts are of small things that lie on the rest of them: a stitch, the wire round a grip, a tack. Those are as

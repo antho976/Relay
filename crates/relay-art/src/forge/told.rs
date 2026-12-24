@@ -38,6 +38,6 @@ band = solid.box((.05, .004, .4), at=(.25, -.227, .2), bev=.001)
 a = Asset("SM_Chest")
 a.add(wood, "Oak"); a.add(band, "Iron"); a.add(forge.fasten(band, wood, "nails", every=.07), "Iron")
 a.add(forge.hasp(.08).move(at=(0, -.225, .28)), mats={"Iron": "Iron"})
-a.texture({"Oak": tex.like("oak"), "Iron": tex.like("iron"), "Brass": tex.like("brass")})
+a.texture({"Oak": tex.like("wood"), "Iron": tex.like("iron"), "Brass": tex.like("brass")})
 a.done()
 ```"#;

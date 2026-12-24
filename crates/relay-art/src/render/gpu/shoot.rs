@@ -244,6 +244,10 @@ pub(super) fn film(card: &mut Card, job: &Job) -> Result<Done, String> {
     let had = card.bytes();
     card.pace.iter_mut().zip(super::pipes::paces()).for_each(|(p, first)| *p = p.min(p.max(first) * BEGIN));
     card.held = super::card::Held::NEW;
+    if job.pieces < 1. {
+        card.held.least = job.pieces.max(super::card::Held::LEAST);
+        card.pace.iter_mut().for_each(|p| *p *= job.pieces);
+    }
     let done = match tried(card, job) {
         // What was kept from other pictures may be what there was no room beside.
         Err(_) if had > 0 && !card.held.is_too_long() && card.well().is_ok() && !crate::jobs::left() => {

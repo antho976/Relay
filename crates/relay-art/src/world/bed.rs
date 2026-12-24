@@ -167,8 +167,9 @@ fn litter(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
     let (share, larger) = FEWER[level.min(3) as usize];
     for i in 0..s.n {
         let b: [f64; 10] = std::array::from_fn(|_| d.next());
-        let (r, a) = (b[0].powf(0.6) * s.wide / 2., TAU * b[1]);
-        let at = [a.cos() * r, a.sin() * r, s.high * (0.04 + 0.16 * b[2] * (1. - 2. * r / s.wide))];
+        // Most in the middle, fewer and fewer out to its rim: a patch has no edge.
+        let (r, a) = ((-(1. - 0.985 * b[0]).ln() / 4.2).sqrt() * s.wide / 2. * 1.15, TAU * b[1]);
+        let at = [a.cos() * r, a.sin() * r, s.high * (0.04 + 0.16 * b[2] * (1. - 2. * r / s.wide).max(0.))];
         if part == 0 && b[3] <= share {
             let e = TAU * b[4];
             let up = way([0.55 * (b[5] - 0.5), 0.55 * (b[6] - 0.5), 1.]);
@@ -234,8 +235,8 @@ fn log(s: &Plant, part: u8, level: u8) -> Skin {
             let t = (i as f64 + d.from(0.15, 0.85)) / s.n as f64 * 0.8 + 0.15;
             let a = d.from(0.1, 0.9) * if stands { TAU } else { TAU / 2. };
             let out = way([d.from(0.1, 0.7), a.cos(), a.sin()]);
-            // A stub that broke, crooked as it grew: most are short, thick where they left the trunk, and end in a splinter.
-            let reach = r0 * (0.35 + 1.9 * d.next().powi(3));
+            // A stub that broke, crooked as it grew: most are short, thick where they left the trunk, and blunt.
+            let reach = r0 * (0.30 + 1.4 * d.next().powi(3));
             let r = r0 * d.from(0.10, 0.24);
             let from = plus(mid(t), times(out, r0 * 0.6));
             let w = i as f64 * 3.7;
@@ -244,7 +245,7 @@ fn log(s: &Plant, part: u8, level: u8) -> Skin {
                 let bent = [0u32, 1, 2].map(|c| reach * q * 0.42 * n([q * 1.9 + w, 0.2 + c as f64, 0.6], 11));
                 up(plus(plus(plus(from, times(out, (r0 * 0.4 + reach) * q)), [0.25 * reach * q * q, 0., 0.15 * reach * q * q]), bent))
             }).collect();
-            stick(&mut k, &p, |t| r * (1.8 - 1.0 * (t * 2.2).min(1.)) * (1. + 0.25 * n([t * 6. + w, 0.5, 0.1], 12)) * (1. - ((t - 0.72) / 0.28).max(0.).powf(0.8) * 0.93), [11, 7, 5, 4][l_], |_| 0.);
+            stick(&mut k, &p, |t| r * (1.8 - 1.0 * (t * 2.2).min(1.)) * (1. + 0.25 * n([t * 6. + w, 0.5, 0.1], 12)) * (1. - ((t - 0.84) / 0.16).max(0.) * 0.45), [11, 7, 5, 4][l_], |_| 0.);
         }
     } else {
         // Inside, it is rotten out: a hollow behind a rim of splinters.
@@ -272,7 +273,9 @@ fn hangs(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
     let dead = s.kind == "rootfall";
     let mut todo: Vec<(D3, f64, f64, bool)> = (0..s.n).map(|i| {
         let x = ((i as f64 + 0.5) / s.n as f64 - 0.5 + d.from(-0.03, 0.03)) * s.wide;
-        ([x, s.wide * d.from(0.05, 0.22), 0.], s.high * d.from(0.35, 1.) * (1. - 0.4 * (2. * x / s.wide).powi(2)), if dead { s.high * d.from(0.005, 0.016) } else { s.high * 0.0022 }, true)
+        // They come over an edge in bunches, with the stone between.
+        let x = if dead { x } else { x + 0.10 * s.wide * noise::smooth([(x / s.wide * 5.) as f32, 0.3, 0.9], s.seed as u32 ^ 3, [0; 3]) as f64 * 1.6 };
+        ([x, s.wide * d.from(0.05, 0.22), 0.], s.high * d.from(0.35, 1.) * (1. - 0.4 * (2. * x / s.wide).powi(2)), if dead { s.high * d.from(0.005, 0.016) } else { s.high * d.from(0.0016, 0.0045) }, true)
     }).collect();
     while let Some((from, long, r, first)) = todo.pop() {
         let steps = if dead { 26 } else { 18 };
@@ -299,7 +302,9 @@ fn hangs(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
             if r > s.high * 0.004 { for _ in 0..2 { let i = head + 3 + (d.next() * 14.) as usize; todo.push((p[i], long * d.from(0.2, 0.5), r * d.from(0.35, 0.6), false)) } }
             continue;
         }
-        let count = (long / (s.high * 0.018).max(0.03)) as usize;
+        // Now and then one forks.
+        if first && d.next() < 0.7 { for _ in 0..1 + d.below(2) { let i = head + 2 + d.below(10); todo.push((p[i], long * d.from(0.2, 0.55), r * 0.6, false)) } }
+        let count = (long / (s.high * 0.013).max(0.022)) as usize;
         for i in 0..count {
             let b: [f64; 6] = std::array::from_fn(|_| d.next());
             if part == 0 || b[5] > share { continue }
@@ -311,8 +316,13 @@ fn hangs(s: &Plant, part: u8, level: u8) -> (Skin, Leaves) {
             // Out from the face, and down.
             let dir = way([a.cos() * 0.9, -0.55 - 0.4 * a.sin().abs(), -0.55 + 0.5 * b[2]]);
             let up = way(plus(outer(dir, outer([0., -0.3, 1.], dir)), [0., 0., 0.2]));
-            let size = (0.055 + 0.045 * b[3]) * (s.high / 3.).powf(0.35) * larger;
-            l.leaf(at, dir, up, [size, size * 0.72], 0.3, false, way([dir[0] * 0.4, -0.8, 0.5]), [0.4 + 0.5 * t as f32, 0.6 + 0.4 * t as f32], b[4] as f32, level > 0);
+            // Large where it is old, small and light at its young end.
+            let size = (0.045 + 0.085 * b[3] * b[3]) * (1.2 - 0.65 * t) * (s.high / 3.).powf(0.35) * larger;
+            let (lit, wind, own) = (way([dir[0] * 0.4, -0.8, 0.5]), [0.4 + 0.5 * t as f32, 0.6 + 0.4 * t as f32], (0.15 + 0.5 * b[4] + 0.35 * t) as f32);
+            // On a stalk, off the string they hang on.
+            let at = plus(at, times(dir, size * 0.45));
+            if level > 0 { l.leaf(at, dir, up, [size, size * 0.72], 0.3, false, lit, wind, own, true) }
+            else { super::leaf::Lies { at, dir, up, size: [size, size * 0.86], curl: [0.10 + 0.5 * b[1], 0.7 * (b[2] - 0.35), 0.8 * (b[0] - 0.5)], lit, wind, own }.broad(&mut l, super::leaf::HEART) }
         }
     }
     (k, l)

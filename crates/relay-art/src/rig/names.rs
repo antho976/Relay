@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_painted_one_has_the_body_it_had() {
-        let text = |mat: &str, trim: &str| format!("f = Figure('A')\nf.human(tris=6000)\nf.wear('Suit', ['spine'], out=.004)\nf.armor(['pauldron', 'gauntlet'], '{mat}', trim='{trim}')\nf.shoes('shoe', '{mat}')\nf.done()\nf.stain('blood', on='{mat}')\n\
+        let text = |mat: &str, trim: &str| format!("f = Figure('A')\nf.human(tris=6000)\nf.wear('Suit', ['spine'], out=.004)\nf.armor(['pauldron', 'gauntlet'], '{mat}', trim='{trim}')\nf.shoes('shoe', '{mat}')\nf.done()\nf.stain('blood', at='chest', on='{mat}')\n\
             f.texture(tex.body(f) | {{'Suit': tex.like('cloth'), 'Steel': tex.like('steel'), 'Gold': tex.like('gold'), 'Brass': tex.like('brass')}}, size=256)\n");
         let e = Engine::default();
         let first = made(&e, &text("Steel", "Brass"));

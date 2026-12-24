@@ -107,7 +107,8 @@ fn air(s: &str) -> AirAsk {
     match s {
         "soft" => AirAsk { far: 3200., ..k },
         "misty" => AirAsk { far: 700., mist: 60., thick: 420., ..k },
-        "valley" => AirAsk { far: 1500., mist: 26., thick: 300., uneven: 0.8, ..k },
+        // What is a kilometre off keeps its light and its shade; the mist lies in banks, and leaves ground between them.
+        "valley" => AirAsk { far: 2600., mist: 28., thick: 230., uneven: 1., billows: Some(210.), ..k },
         "sea" => AirAsk { far: 3600., mist: 30., thick: 14., flat: 1., uneven: 0.5, ..k },
         _ => k,
     }
@@ -978,7 +979,7 @@ impl Plate {
 fn stars(d: V3) -> f32 {
     let mut s = 0.;
     // Cells on the ball's own three axes: each may hold one.
-    for (n, share, power) in [(46f32, 0.10f32, 9f32), (120., 0.10, 3.)] {
+    for (n, share, power) in [(46f32, 0.07f32, 40f32), (120., 0.09, 12.), (210., 0.12, 5.)] {
         let q = d.map(|x| x * n);
         let c = q.map(|x| x.floor() as i32);
         let h = crate::tex::noise::hash(c[0], c[1], c[2], 0x57a2);
@@ -986,9 +987,11 @@ fn stars(d: V3) -> f32 {
         let o: V3 = each(|k| c[k] as f32 + 0.2 + 0.6 * crate::tex::noise::unit(hash(h ^ k as u32)));
         let way = unit(o);
         let off = len(sub(way, d));
-        let b = crate::tex::noise::unit(hash(h ^ 77)).powi(4);
-        let r = 0.00055 + 0.0006 * b;
-        s += (-(off / r).powi(2)).exp() * (0.12 + b) * power * 0.35;
+        // Many faint ones and few bright.
+        let b = crate::tex::noise::unit(hash(h ^ 77)).powi(9);
+        // A point: smaller than what any picture tells apart, and bright by its light alone.
+        let r = 0.00026 + 0.00016 * b;
+        s += (-(off / r).powi(2)).exp() * (0.025 + b) * power * 0.35;
     }
     s
 }

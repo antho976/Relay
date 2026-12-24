@@ -109,7 +109,7 @@ pub struct Held {
 impl Held {
     /// Milliseconds from where the next pieces are smaller, below what keeps the card busy too.
     const LONG: f64 = 200.;
-    const LEAST: f64 = 1. / 64.;
+    pub const LEAST: f64 = 1. / 64.;
     /// So many of the smallest that took five times as long: the picture is not for the card.
     const SLOW: u32 = 4;
 

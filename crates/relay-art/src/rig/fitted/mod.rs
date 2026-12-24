@@ -217,9 +217,25 @@ impl Limb {
     }
 }
 
+/// Which side the piece of a garment lies on that a point is of, below `high`: 1 the left, -1 the right, 0 for what goes round
+/// both. Wide legs touch in the middle, and a point of the one that is a hair over it is still none of the other's.
+pub fn sides(m: &Mesh, part: &[u32], which: u32, high: f32) -> Vec<f32> {
+    let mut up: Vec<u32> = (0..m.vertices() as u32).collect();
+    fn root(up: &mut [u32], mut x: u32) -> u32 { while up[x as usize] != x { up[x as usize] = up[up[x as usize] as usize]; x = up[x as usize] } x }
+    let mut own = vec![false; up.len()];
+    for t in (0..m.faces()).filter(|t| part[*t] == which) {
+        let v = m.face_verts(t);
+        if v.iter().any(|v| m.positions[*v as usize][2] > high) { continue }
+        for w in v { own[*w as usize] = true; let (a, b) = (root(&mut up, v[0]), root(&mut up, *w)); up[a.max(b) as usize] = a.min(b) }
+    }
+    let mut n = vec![[0u32; 2]; up.len()];
+    for v in (0..up.len()).filter(|v| own[*v]) { let r = root(&mut up, v as u32) as usize; n[r][usize::from(m.positions[v][0] > 0.)] += 1 }
+    (0..up.len()).map(|v| { let [r, l] = n[root(&mut up, v as u32) as usize]; if l > 4 * r { 1. } else if r > 4 * l { -1. } else { 0. } }).collect()
+}
+
 /// Moves the points of a garment `t` thick and turns its normals along. Both its sides go as the
 /// middle between them does, so that they stay as far apart.
-pub fn moved(m: &mut Mesh, part: &[u32], which: u32, t: f32, to: &dyn Fn(V3) -> V3) {
+pub fn moved(m: &mut Mesh, part: &[u32], which: u32, t: f32, to: &dyn Fn(usize, V3) -> V3) {
     let own: Vec<usize> = (0..m.faces()).filter(|t| part[*t] == which).collect();
     let mut at = m.positions.to_vec();
     let normals = |at: &[V3]| -> Vec<V3> {
@@ -228,7 +244,7 @@ pub fn moved(m: &mut Mesh, part: &[u32], which: u32, t: f32, to: &dyn Fn(V3) -> 
         n.into_iter().map(unit).collect()
     };
     let was = normals(&m.positions);
-    at.iter_mut().zip(&was).filter(|(_, n)| len(**n) > 0.5).for_each(|(p, n)| { let mid = sub(*p, mul(*n, t / 2.)); *p = add(to(mid), mul(*n, t / 2.)) });
+    at.iter_mut().zip(&was).enumerate().filter(|(_, (_, n))| len(**n) > 0.5).for_each(|(v, (p, n))| { let mid = sub(*p, mul(*n, t / 2.)); *p = add(to(v, mid), mul(*n, t / 2.)) });
     let now = normals(&at);
     if let Some(mut n) = m.v3s("normal").map(<[V3]>::to_vec) {
         for t in &own { for (k, v) in m.face_verts(*t).iter().enumerate() {

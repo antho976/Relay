@@ -6,7 +6,8 @@
 //!
 //! Results live in memory under a byte cap, oldest use dropped first. The disk folder
 //! (`~/.cache/relay-art`) keeps only what is slow to make again and is read back: cloth that fell
-//! (`cloth/`), what grew and was painted ([`crate::shelf`]) and what effects take to a game (`fx/`). It is held under a byte cap of its own ([`trim_disk`]).
+//! (`cloth/`), what grew and its covers ([`crate::shelf`]), painted models (`maps/`, `tex::shelf`) and what effects take to
+//! a game (`fx/`). It is held under a byte cap of its own ([`trim_disk`]).
 
 use crate::recipe::{AssetRecipe, Part};
 use std::collections::HashMap;
@@ -222,7 +223,7 @@ pub fn unlike() -> String {
     format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }
 
-/// Keeps the disk folder within `cap` bytes, the files written longest ago removed first, and
+/// Keeps the disk folder within `cap` bytes, the files written or read back longest ago removed first, and
 /// removes the finished `.glb` files earlier versions left at its top (they were never read
 /// back). Answers how many files went and how many bytes they held.
 pub fn trim_disk(dir: &std::path::Path, cap: u64) -> (usize, u64) {
@@ -267,6 +268,23 @@ pub fn trim_disk(dir: &std::path::Path, cap: u64) -> (usize, u64) {
         }
     }
     (gone, freed)
+}
+
+/// Marks a kept file as used now: those not asked for longest go first.
+pub fn used(file: &std::path::Path) {
+    let _ = std::fs::File::options().append(true).open(file).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+}
+
+/// Told of what was just written into the folder: every so much of it, the folder is trimmed again, daemon or none.
+pub fn wrote(dir: &std::path::Path, bytes: u64) {
+    static SINCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX / 2);
+    use std::sync::atomic::Ordering::Relaxed;
+    let cap = disk_cap();
+    // The first of a run always: a call with no daemon has no other time to.
+    if SINCE.fetch_add(bytes, Relaxed).saturating_add(bytes) > cap / 16 {
+        SINCE.store(0, Relaxed);
+        trim_disk(dir, cap);
+    }
 }
 
 /// The cap from `RELAY_ART_DISK_MB`, in bytes.

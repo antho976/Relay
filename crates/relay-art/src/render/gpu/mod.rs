@@ -88,6 +88,8 @@ pub struct Job<'a> {
     pub relief: Option<[f32; 2]>,
     /// The most bytes it may take on the card; without, a share of what is free.
     pub most: Option<u64>,
+    /// How large its first pieces are, of what they would be: a card that others keep busy gets small ones, and it does not show.
+    pub pieces: f64,
 }
 
 /// What came of it.

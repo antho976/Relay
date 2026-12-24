@@ -101,6 +101,8 @@ fn every_call_is_answered_however_often_the_recipe_is_saved() {
                 for k in 0..12 {
                     let a = d.call(match (i + k) % 3 {
                         0 => json!({"op": "build", "recipe": "art/a.star"}),
+                        // One that all of them ask for, and one that is this one's alone.
+                        1 => json!({"op": "render", "recipe": "art/a.star", "name": "One", "fresh": true}),
                         _ => json!({"op": "render", "recipe": "art/a.star", "name": format!("P{i}"), "fresh": true}),
                     });
                     assert_eq!(a["ok"], true, "{a}");

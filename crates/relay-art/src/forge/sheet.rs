@@ -92,6 +92,14 @@ pub fn slot(from: At, to: At, a: f32, b: f32, n: usize) -> Vec<At> {
     half(to, 0.).chain(half(from, std::f32::consts::PI)).collect()
 }
 
+/// Where two outlines cross, or one lies in the other.
+fn met(a: &[At], b: &[At]) -> Option<At> {
+    let side = |a: At, b: At, p: At| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    let edge = |l: &[At], i: usize| [l[i], l[(i + 1) % l.len()]];
+    let cross = |[p, q]: [At; 2]| (0..b.len()).map(|i| edge(b, i)).any(|[r, s]| side(p, q, r) * side(p, q, s) < 0. && side(r, s, p) * side(r, s, q) < 0.);
+    (0..a.len()).map(|i| edge(a, i)).find(|e| inside(b, e[0]) || cross(*e)).map(|e| e[0]).or_else(|| b.iter().copied().find(|p| inside(a, *p)))
+}
+
 fn inside(l: &[At], p: At) -> bool {
     let mut in_ = false;
     for (i, a) in l.iter().enumerate() {
@@ -233,6 +241,9 @@ impl Sheet<'_> {
         let mut gone = vec![false; w * h];
         if self.holes.is_empty() { return Ok((gone, Vec::new())) }
         let cell = |l: &[f32], x: f32| l.partition_point(|y| *y <= x).clamp(1, l.len() - 1) - 1;
+        for (n, a) in self.holes.iter().enumerate() {
+            if let Some(p) = self.holes[..n].iter().find_map(|b| met(a, b)) { return Err(format!("two of its holes= run into each other, by ({:.2}, {:.2}): further apart, or one larger hole for both", p[0], p[1])) }
+        }
         for l in &self.holes {
             if l.iter().any(|p| p[0] <= self.across[0] || p[0] >= self.across[w - 1] || p[1] <= self.down[0] || p[1] >= self.down[h - 1]) { return Err("a hole of it goes over its edge: holes are (across -1 to 1, down 0 to 1, half across, half down)".into()) }
             for (i, a) in l.iter().enumerate() {

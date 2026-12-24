@@ -1,12 +1,11 @@
-//! The calls that are being answered: what each does now, and whether anybody still waits for its answer. So a call that has
-//! been silent for long can say what it waits for, and one whose client went away ends at the next place that asks
-//! ([`go_on`]) instead of working for nobody while others wait.
+//! The calls that are being answered, and whether anybody still waits for the answer: one whose client went away ends at the
+//! next place that asks ([`go_on`]) instead of working for nobody while others wait. What each makes is said in [`crate::now`].
 
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -15,9 +14,9 @@ const LEFT: Duration = Duration::from_secs(10);
 
 pub struct Job {
     of: String,
+    /// The recipe it is of.
+    file: String,
     begun: Instant,
-    /// What it does now, the last begun last.
-    doing: Mutex<Vec<(u64, String, Instant)>>,
     /// Since when nobody waits for it.
     gone: OnceLock<Instant>,
     line: Option<Arc<OwnedFd>>,
@@ -38,8 +37,8 @@ pub struct Gone;
 /// A call from here on, until this is let go of.
 pub struct Begun(Arc<Job>);
 
-pub fn begin(of: String) -> Begun {
-    let job = Arc::new(Job { of, begun: Instant::now(), doing: Mutex::default(), gone: OnceLock::new(), line: LINE.with_borrow(Clone::clone) });
+pub fn begin(req: &Value) -> Begun {
+    let job = Arc::new(Job { of: called(req), file: crate::now::file_of(req).unwrap_or_default(), begun: Instant::now(), gone: OnceLock::new(), line: LINE.with_borrow(Clone::clone) });
     ALL.lock().unwrap_or_else(|e| e.into_inner()).push(job.clone());
     hand(Some(job.clone()));
     Begun(job)
@@ -72,23 +71,21 @@ pub fn over() -> bool { OVER.load(Ordering::Relaxed) }
 /// Whether nobody waits for the call this thread works for, or there will be nobody to answer it.
 pub fn left() -> bool { over() || MINE.with_borrow(|m| m.as_ref().is_some_and(|j| j.gone.get().is_some())) }
 
-/// What is said to be done while this is held.
-pub struct Doing(Option<(Arc<Job>, u64)>);
+/// Something to know the call by that this thread works for.
+pub fn call() -> Option<usize> { mine().map(|j| Arc::as_ptr(&j) as usize) }
 
-pub fn doing(what: impl FnOnce() -> String) -> Doing {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+/// [`crate::now::doing`] for the recipe of the call this thread works for; nothing is said where there is no call.
+pub fn doing(what: impl FnOnce() -> String) -> Option<crate::now::Said> {
     go_on();
-    Doing(mine().map(|j| {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        j.doing.lock().unwrap_or_else(|e| e.into_inner()).push((n, what(), Instant::now()));
-        (j, n)
-    }))
+    mine().map(|j| crate::now::doing(&j.file, what()))
 }
 
-impl Drop for Doing {
-    fn drop(&mut self) {
-        if let Some((j, n)) = &self.0 { j.doing.lock().unwrap_or_else(|e| e.into_inner()).retain(|d| d.0 != *n) }
-    }
+/// What is being made for a recipe, for a call that asks after it: if nothing says so, whether there is such a call at all.
+pub fn now(file: &str) -> Option<String> {
+    let said = crate::now::said(Some(file));
+    if said.is_some() || file.is_empty() { return said }
+    let known = ALL.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|j| j.file == file);
+    Some(if known { "at work" } else { "the daemon knows of no such call any more; if this goes on, stop it and ask again" }.into())
 }
 
 /// What a request is called: `render art/lamp.star`.
@@ -101,29 +98,13 @@ pub fn called(req: &Value) -> String {
 pub fn all() -> Value {
     let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
     json!(all.iter().map(|j| {
-        let d = j.doing.lock().unwrap_or_else(|e| e.into_inner());
+        let d = crate::now::of_call(Arc::as_ptr(j) as usize);
         let mut v = json!({"call": j.of, "seconds": j.begun.elapsed().as_secs()});
         // Of many things done side by side the two that took longest say most.
-        if !d.is_empty() { v["doing"] = json!(d.iter().rev().take(2).map(|d| format!("{} ({} s)", d.1, d.2.elapsed().as_secs())).collect::<Vec<_>>()) }
+        if !d.is_empty() { v["doing"] = json!(d[..d.len().min(2)]) }
         if j.gone.get().is_some() { v["nobody_waits"] = json!(true) }
         v
     }).collect::<Vec<_>>())
-}
-
-/// What a client says of its own call that has had no answer for so many seconds, from what [`all`] told it.
-pub fn silent(own: &str, seconds: u64, all: &Value) -> String {
-    let empty = Vec::new();
-    let all = all.as_array().unwrap_or(&empty);
-    let at = |v: &Value| v["seconds"].as_u64().unwrap_or(0);
-    let mine = all.iter().enumerate().filter(|(_, v)| v["call"] == own).min_by_key(|(_, v)| at(v).abs_diff(seconds)).map(|(i, _)| i);
-    let does = |v: &Value| v["doing"].as_array().filter(|d| !d.is_empty()).map(|d| d.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_else(|| "at work".into());
-    let mut said = match mine {
-        Some(i) => format!("{own}: no answer yet after {seconds} s; {}", does(&all[i])),
-        None => format!("{own}: no answer yet after {seconds} s, and the daemon knows of no such call: stop this one and ask again"),
-    };
-    let beside: Vec<String> = all.iter().enumerate().filter(|(i, _)| Some(*i) != mine).take(3).map(|(_, v)| format!("{} for {} s, {}", v["call"].as_str().unwrap_or("?"), at(v), does(v))).collect();
-    if !beside.is_empty() { said += &format!(". Beside it: {}", beside.join("; ")) }
-    said
 }
 
 /// The calls this thread answers from here on come over this connection: they end when it does.
@@ -165,7 +146,16 @@ pub fn wind_up() -> &'static str {
     static CARD: OnceLock<&'static str> = OnceLock::new();
     OVER.store(true, Ordering::Relaxed);
     // Whoever comes second waits for the first.
-    CARD.get_or_init(crate::render::gpu::rest)
+    CARD.get_or_init(|| {
+        let card = crate::render::gpu::rest();
+        // Those that still wait are told, if their calls come to an end soon.
+        for _ in 0..30 {
+            if ALL.lock().unwrap_or_else(|e| e.into_inner()).iter().all(|j| j.file.is_empty()) { break }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        card
+    })
 }
 
 /// Ends the program, whatever its other threads are in the middle of. Not the common way out, which has the card's driver take
@@ -211,7 +201,7 @@ mod tests {
         let (here, there) = UnixStream::pair().unwrap();
         let t = std::thread::spawn(move || {
             listen(&here);
-            let _job = begin("build a.star".into());
+            let _job = begin(&json!({"op": "build", "recipe": "a.star"}));
             let _now = doing(|| "counts for ever".into());
             let begun = Instant::now();
             let ended = std::panic::catch_unwind(|| crate::threads::run(|| {
@@ -224,17 +214,11 @@ mod tests {
         there.shutdown(std::net::Shutdown::Write).unwrap();
         std::thread::sleep(Duration::from_millis(1200));
         assert!(!t.is_finished(), "ended though its client waits");
-        let said = silent("build a.star", 1, &all());
-        assert!(said.contains("counts for ever (1 s)"), "{said}");
+        let said = all().to_string();
+        assert!(said.contains("build a.star") && said.contains("counts for ever (1 s)"), "{said}");
+        assert!(now("a.star").unwrap().starts_with("counts for ever (1 s)") && now("other.star").unwrap().contains("knows of no such call"));
         drop(there);
         assert!(t.join().unwrap(), "ended as a fault");
         assert!(!all().to_string().contains("a.star"));
-    }
-
-    #[test]
-    fn a_silent_call_says_what_it_waits_for() {
-        let all = json!([{"call": "build b.star", "seconds": 300, "doing": ["makes SM_Chest (299 s)"]}, {"call": "render a.star", "seconds": 61, "doing": ["waits for the graphics card (58 s)"]}]);
-        assert_eq!(silent("render a.star", 60, &all), "render a.star: no answer yet after 60 s; waits for the graphics card (58 s). Beside it: build b.star for 300 s, makes SM_Chest (299 s)");
-        assert!(silent("render c.star", 60, &all).contains("knows of no such call"));
     }
 }

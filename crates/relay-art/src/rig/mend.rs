@@ -38,6 +38,9 @@ pub struct Mended {
 }
 
 impl Mended {
+    /// Whether faces go.
+    pub fn takes(&self) -> bool { self.gone.iter().any(|g| !g.is_empty()) }
+
     /// Puts them on the figure they were made for.
     pub fn onto(&self, f: &mut Figure, lods: &mut [Figure]) {
         for (f, gone) in std::iter::once(&mut *f).chain(&mut *lods).zip(&self.gone).filter(|x| !x.1.is_empty()) { *f = f.with_faces(|t| gone.binary_search(&t).is_err()) }

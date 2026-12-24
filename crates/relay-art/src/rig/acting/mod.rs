@@ -7,6 +7,8 @@
 #![allow(clippy::needless_range_loop)]
 
 pub mod beast;
+mod blows;
+mod scores;
 pub mod clear;
 pub mod doll;
 mod fight;
@@ -20,7 +22,7 @@ use super::{globals, Clip, Figure};
 use crate::recipe::{Ease, Spot};
 use doll::*;
 use rayon::prelude::*;
-use relay_mesh::math::{add, len, sub, V3};
+use relay_mesh::math::{add, len, mul, sub, V3};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use stance::Stance;
@@ -117,6 +119,8 @@ pub struct Show<'a> {
     pub breath: Keys<1>,
     /// How much it drifts as it stands.
     pub drift: Keys<1>,
+    /// Hands that have hold of a place in the world, from when to when.
+    pub held: Vec<(f64, f64, usize, V3)>,
     /// Whether the body is put down on the floor by its skin, and not by its feet.
     pub lying: Keys<1>,
     pub after: Option<Rest>,
@@ -130,6 +134,36 @@ pub struct Show<'a> {
     /// While it strikes or wards off: a blade goes its own way.
     pub blows: Vec<[f64; 2]>,
     pub tossed: Vec<[f64; 2]>,
+    /// While hands say something: all of it goes along with them, from this pose.
+    pub along: Option<Set>,
+}
+
+/// A pose told by its arms, with what the rest of a body does as they go up: the weight to the other foot, the ribs open, the
+/// shoulders with them; and never both arms quite the same.
+fn along(g: &Set, s: &Set, lag: &Lag) -> (Set, Lag) {
+    let (mut o, mut lag) = (*s, *lag);
+    let up = [0, 1].map(|k| ((s.arm[k][1] - g.arm[k][1]) / 130.).clamp(-0.4, 1.));
+    let moved = (0..2).all(|k| (0..2).map(|i| (s.arm[k][i] - g.arm[k][i]).abs()).fold(0f32, f32::max) > 12.);
+    if moved && (0..2).all(|i| (s.arm[0][i] - s.arm[1][i]).abs() < 8.) {
+        o.arm[1] = [s.arm[1][0] + 5., s.arm[1][1] - 8., s.arm[1][2] - 0.035, s.arm[1][3] + 5.];
+        o.wrist[1][0] += 6.;
+        o.wrist[1][2] += 9.;
+        o.shoulder[1][0] -= 2.5;
+        o.chest[1] += 3.5;
+        o.chest[2] -= 1.5;
+        o.head[2] += 2.5;
+        o.hips[0] += 0.012;
+        lag.arm[1] += 0.045;
+        lag.wrist[1] += 0.03;
+    }
+    let (one, both) = (up[1] - up[0], up[0] + up[1]);
+    o.hips[0] += 0.030 * one;
+    o.pelvis[2] -= 2. * one;
+    o.chest[2] += 5. * one;
+    o.chest[0] -= 2.5 * both;
+    o.pelvis[1] += 3. * one;
+    for k in 0..2 { o.shoulder[k][0] += 5. * up[k].max(0.) }
+    (o, lag)
 }
 
 fn quick(x: f32) -> f32 { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) }
@@ -146,8 +180,9 @@ impl Show<'_> {
 
     /// A key pose at a time; told for a right-handed body.
     pub fn key(&mut self, t: f64, s: &Set, lag: &Lag, e: Ease) {
-        let own = self.own(s);
-        let lag = if self.other { Lag { arm: [lag.arm[1], lag.arm[0]], wrist: [lag.wrist[1], lag.wrist[0]], ..*lag } } else { *lag };
+        let (with, lag) = match &self.along { Some(g) => along(g, s, lag), None => (*s, *lag) };
+        let own = self.own(&with);
+        let lag = if self.other { Lag { arm: [lag.arm[1], lag.arm[0]], wrist: [lag.wrist[1], lag.wrist[0]], ..lag } } else { lag };
         let base = self.base;
         self.s.set(t, &own, &base, &self.d, &lag, e);
         self.set = *s;
@@ -206,7 +241,8 @@ impl Show<'_> {
 
     /// Its fingers, by a pose's name, on the side told of a right-handed body.
     pub fn fingers(&mut self, k: usize, t: f64, pose: &str, much: f32) {
-        if let Some(d) = ready(pose) { let k = self.side(k); self.s.finger(k, t, &d, much) }
+        let d = if pose == "relaxed" { super::hand::resting(self.d.f) } else { ready(pose) };
+        if let Some(d) = d { let k = self.side(k); self.s.finger(k, t, &d, much) }
     }
 
     pub fn event(&mut self, name: &str, t: f64, long: Option<f64>, bone: Option<usize>) {
@@ -226,6 +262,13 @@ impl Show<'_> {
         let [az, el] = told(kk, to);
         s.arm[k] = [az, el, far.min(0.985), s.arm[k][3]];
         (far - 0.985).max(0.) * self.d.long(kk)
+    }
+
+    /// Where that hand is in a pose.
+    pub fn hand_of(&self, k: usize, s: &Set) -> V3 {
+        let kk = self.side(k);
+        let [az, el, reach, _] = s.arm[k];
+        add(self.d.shoulder(kk, &self.own(s), &self.base), turn(self.base.q(), mul(doll::way(kk, az, el), reach * self.d.long(kk))))
     }
 
     /// Goes to the pose it stands in, in so long.
@@ -257,6 +300,18 @@ impl Show<'_> {
     }
 }
 
+/// The hands that have hold of a place are there, whatever the body does, its breath and its sway with it.
+fn keep_hold(held: &[(f64, f64, usize, V3)], d: &Doll, t: f64, s: &mut Set, b: &Base) {
+    let soft = 0.12 * d.slow;
+    for &(from, to, k, p) in held {
+        let w = quick((1. + ((t - from).min(to - t) / soft).min(0.)).max(0.) as f32);
+        if w <= 0. { continue }
+        let v = turn(inv(b.q()), sub(p, d.shoulder(k, s, b)));
+        let [az, el] = told(k, v);
+        for (a, z) in s.arm[k].iter_mut().zip([az, el, (len(v) / d.long(k)).min(0.985)]) { *a += (z - *a) * w }
+    }
+}
+
 /// Which stance an act is done from when none is said.
 fn suits(p: &Play, d: &Doll) -> &'static str {
     let armed = d.two.is_some() || d.armed(p.side.unwrap_or(1));
@@ -267,8 +322,30 @@ fn suits(p: &Play, d: &Doll) -> &'static str {
             _ if armed => "sword",
             _ => "fists",
         },
+        What::Gesture if matches!(p.kind.as_str(), "shoot" | "reload") => "aim",
+        What::Gesture if p.kind == "loose" => "bow",
         _ => "relaxed",
     }
+}
+
+/// How it already stands, if that is one of the stances it could be left in: where its hands, its elbows and its head are from its hips.
+fn stands(g: &[Trs], d: &Doll, base: &Base, style: &str) -> Option<&'static str> {
+    // Seen from the hips, the way they face: an elbow that is kept off its side says little.
+    let seen = |g: &[Trs]| -> Vec<V3> {
+        let to = inv(super::whole::yaw_of(qmul(g[d.pelvis].r, inv(d.rest[d.pelvis].r))));
+        let part = |j: usize, k: f32| mul(super::math::turn(to, sub(g[j].t, g[d.pelvis].t)), k);
+        d.arms.iter().flatten().flat_map(|a| [part(a[1], 0.5), part(a[2], 1.)]).chain(d.neck.last().map(|j| part(*j, 1.))).collect()
+    };
+    let now = seen(g);
+    let far = |name: &str| {
+        let st = stance::of(name, d, style);
+        [st.set, st.set.mirrored()].into_iter().take(if d.two == Some(0) { 2 } else { 1 }).map(|set| {
+            let mut o = d.f.rest();
+            d.over(&mut o, &d.resolved(&set), base);
+            seen(&globals(&d.f.joints, &o)).iter().zip(&now).map(|(a, b)| len(sub(*a, *b))).fold(0f32, f32::max)
+        }).fold(f32::MAX, f32::min)
+    };
+    stance::STANCES.into_iter().map(|n| (far(n), n)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 < 0.16 * d.leg).map(|x| x.1)
 }
 
 /// All of the acts one after another at the end of a clip, or as one of its own (`fresh`). `first`: the pose it begins from, when it goes on from something.
@@ -289,11 +366,16 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     });
     if let Some(q) = hill { floor = up_hill(q, base.at[0], base.at[1]); base.at[2] = floor }
     let one = &plays[0];
-    let named = one.stance.clone().or_else(|| (one.what == What::Stance).then(|| one.kind.clone())).unwrap_or_else(|| plays.iter().map(|p| suits(p, &d)).next().unwrap_or("relaxed").into());
+    let named = one.stance.clone().or_else(|| (one.what == What::Stance).then(|| one.kind.clone())).unwrap_or_else(|| {
+        // A blow or a guard has its own; all else is done from however it stands.
+        let own = matches!(one.what, What::Strike | What::Block) || one.what == What::Gesture && matches!(one.kind.as_str(), "shoot" | "reload" | "loose");
+        let as_is = g0.as_ref().filter(|_| !own).and_then(|g| stands(g, &d, &base, plays.iter().find_map(|p| p.style.as_deref()).unwrap_or("")));
+        as_is.unwrap_or_else(|| suits(one, &d)).into()
+    });
     let other = one.side == Some(0) && matches!(one.what, What::Strike | What::Block) && !["jab", "kick"].contains(&one.kind.as_str()) || d.two == Some(0);
     let style = plays.iter().find_map(|p| p.style.clone()).unwrap_or_default();
     let st = stance::of(&named, &d, &style);
-    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), d };
+    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], held: Vec::new(), lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), along: None, d };
     let mut ready = false;
     // In its guard already, it stands where that has its feet, its hips turned as they are in it: not half a step over.
     if let Some(g) = &g0 {
@@ -383,6 +465,7 @@ impl Show<'_> {
     fn one(&mut self, p: &Play) -> Result<(), String> {
         // Blows go on into each other; all else waits until it is over.
         if p.what != What::Strike { self.finish() }
+        self.along = None;
         let to = p.stance.clone().or_else(|| (p.what == What::Stance).then(|| p.kind.clone()));
         if let Some(n) = to.filter(|n| *n != self.stance.name) {
             self.finish();
@@ -453,10 +536,12 @@ impl Show<'_> {
         let skin = lying::Floor::new(f, d);
         let lay: Vec<f32> = (0..n).map(|i| super::act::along(&self.lying, i as f64 / fps, None)[0]).collect();
         let floor = self.base.at[2];
+        let held = &self.held[..];
         let mut frames: Vec<Vec<Trs>> = raw.par_iter().enumerate().map(|(i, (set, base, feet, tumble, _))| {
             let mut set = *set;
             set.hips[2] -= down[i] / d.leg;
             let base = Base { at: [base.at[0], base.at[1], floor], ..*base };
+            keep_hold(held, d, i as f64 / fps, &mut set, &base);
             // Its feet too are up where it has climbed to.
             let feet = &feet.map(|mut f| { f[2] += self.up; f });
             let mut p = d.pose(&set, &base, feet, *tumble);
@@ -511,7 +596,9 @@ impl Show<'_> {
                 for (i, p) in own.frames.iter_mut().enumerate().take(lead) { let x = quick(i as f32 / lead as f32); digits.iter().for_each(|j| p[*j] = a[*j].mix(&p[*j], x)) }
             }
         }
-        let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().map(|w| quick(((w[0] - t).max(t - w[1]) / (0.08 * self.d.slow)) as f32)).fold(1., f32::min) }).collect();
+        // A blow begins and ends as its guard is, which other clips blend with: none of its own way round goes into that.
+        let ends = |t: f64| if self.looped || self.blows.is_empty() { 1. } else { quick((t.min((n - 1) as f64 / fps - t) / (0.13 * self.d.slow)) as f32) };
+        let much: Vec<f32> = (0..n).map(|i| { let t = i as f64 / fps; self.blows.iter().map(|w| quick(((w[0] - t).max(t - w[1]) / (0.08 * self.d.slow)) as f32)).fold(ends(t), f32::min) }).collect();
         let armed = [0, 1].map(|k| f.holds.iter().any(|h| h.hand.side == k && h.on.is_some()));
         clear::hands(f, &mut own.frames, own.fps, own.looped, [self.d.two.is_some(); 2], |k, i| if armed[k] { much[i] } else { 1. });
         super::feet::helpers(f, &mut own);

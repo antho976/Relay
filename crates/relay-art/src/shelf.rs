@@ -50,7 +50,10 @@ fn write(path: &Path, mut b: Vec<u8>) {
     // Under another name first, so that nobody reads half of it.
     let half = dir.join(format!(".{}-{}", crate::cache::unlike(), name.to_string_lossy()));
     let done = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&half, &b)).and_then(|_| std::fs::rename(&half, path));
-    if done.is_err() { let _ = std::fs::remove_file(&half); }
+    match done {
+        Ok(()) => crate::cache::wrote(dir.parent().unwrap_or(dir), b.len() as u64),
+        Err(_) => { let _ = std::fs::remove_file(&half); }
+    }
 }
 
 struct Out(Vec<u8>);

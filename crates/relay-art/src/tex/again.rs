@@ -123,7 +123,7 @@ mod tests {
         let text = format!(
             "a = Asset('A')\na.add(solid.box((.4, .3, .2), bev=.01), 'Wood')\na.add(solid.box((.3, .3, .05), at=(0, 0, .13), bev=.01), 'Lid')\na.add(solid.ball(.05, at=(0, 0, .2)), 'Lamp')\n\
              a.texture({{'Wood': tex.like('oak'), 'Lid': [tex.layer(color='{lid}', rough=.5, height=tex.noise('fbm', .05) * .003), tex.layer(color='#222222', mask=tex.edge(.01) * {wear}), tex.layer(color='#403020', mask=tex.sunk(.02, .001))],\
-             'Lamp': [tex.layer(color='#101010', glow='{glow}')]}}, size=256)\n");
+             'Lamp': [tex.layer(color='#101010', glow='{glow}')]}}, size=256).done()\n");
         e.build("t.star", &text, &[]).unwrap_or_else(|e| panic!("{e}")).1[0].built.finished.maps.clone().unwrap()
     }
 

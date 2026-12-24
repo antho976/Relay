@@ -114,7 +114,9 @@ impl Service {
         let f = self.figure_for(root, rel, s(req, "figure"), want, left)?;
         if let Some(c) = s(req, "clip") {
             let c = f.need(Some(c)).map_err(fail)?;
-            let m = motion::measure(&f.unhaired(), c);
+            let mut m = motion::measure(&f.unhaired(), c);
+            super::broken::with(&mut m.findings, super::broken::one(&f, c));
+            m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = serde_json::to_value(&m).unwrap_or_default();
             let (bones, gaps) = (names(req.get("bones")), req.get("contacts").and_then(Value::as_array).cloned().unwrap_or_default());
             if !bones.is_empty() || !gaps.is_empty() {
@@ -140,11 +142,15 @@ impl Service {
     pub fn said(&self, f: &Figure, tree: bool) -> Value {
         use rayon::prelude::*;
         let r3 = |v: [f32; 3]| v.map(|x| (x * 1e3).round() / 1e3);
-        let findings = super::check::check(f);
+        let mut findings = super::check::check(f);
+        let (still, moving) = super::broken::all(f);
+        super::broken::with(&mut findings, still);
         // Strips of hair are open sheets beside the body: no hand is in it for being behind one.
         let own = f.unhaired();
-        let clips: Vec<Value> = f.clips.par_iter().map(|c| {
-            let m = motion::measure(&own, c);
+        let clips: Vec<Value> = f.clips.par_iter().zip(moving).map(|(c, seen)| {
+            let mut m = motion::measure(&own, c);
+            super::broken::with(&mut m.findings, seen);
+            m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = json!({"clip": m.clip, "seconds": m.seconds, "fps": m.fps, "ok": m.ok});
             if m.looped { v["looped"] = json!(true); }
             if let Some(g) = m.ground_speed { v["ground_speed"] = json!(g); }
@@ -181,7 +187,7 @@ impl Service {
 
     fn film(&self, root: &Path, req: &Value, want: &Want, left: &RefCell<Left>) -> Answer {
         let rel = s(req, "path").ok_or_else(|| fail("film needs path: a .glb, an .fbx or a recipe"))?;
-        if let Some(fx) = self.effect_named(root, rel, s(req, "figure").or(s(req, "asset")))? {
+        if let Some(fx) = self.effect_named(root, rel, s(req, "figure"))? {
             return self.effect_look(root, rel, &fx, req, true);
         }
         let f = self.figure_for(root, rel, s(req, "figure"), want, left)?;
@@ -268,9 +274,14 @@ impl Service {
         std::fs::create_dir_all(&room).map_err(|e| fail(format!("{}: {e}", room.display())))?;
         let e = crate::video::encode(&film, false, &room);
         let (small, size) = crate::video::strip(&film, 8, 1024);
-        let (path, see) = (format!("{stem}{}", if e.end == ".png" { ".film.png" } else { e.end }), format!("{stem}.png"));
+        let (mut path, see) = (format!("{stem}{}", if e.end == ".png" { ".film.png" } else { e.end }), format!("{stem}.png"));
         for (p, b) in [(&path, &e.bytes), (&see, &crate::video::png_rgb(&small, size))] {
             write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
+        }
+        if let Some(out) = s(req, "out") {
+            if !out.ends_with(&path[path.len() - 4..]) { return Err(fail(format!("out is a {} file here, not {out}{}", &path[path.len() - 4..], e.note.as_ref().map_or(String::new(), |n| format!(": {n}"))))) }
+            write_atomic(&inside(root, out)?, &e.bytes).map_err(|e| fail(format!("{out}: {e}")))?;
+            path = out.to_string();
         }
         let mut v = json!({"figure": f.name, "clip": what, "video": path, "path": see, "frames": n, "fps": (fps * 100.).round() / 100., "seconds": end, "width": size[0], "height": size[1], "tokens": (size[0] * size[1]).div_ceil(750)});
         if let Some(n) = e.note {
@@ -279,9 +290,13 @@ impl Service {
         Ok(v)
     }
 
-    fn shown(&self, root: &Path, name: &str, what: &str, sheet: &view::Sheet, _req: &Value) -> Answer {
+    fn shown(&self, root: &Path, name: &str, what: &str, sheet: &view::Sheet, req: &Value) -> Answer {
         let plain = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect::<String>();
-        let rel = format!(".relay-art/views/{}.{}.png", plain(name), plain(what));
+        let rel = match s(req, "out") {
+            Some(o) if !o.to_lowercase().ends_with(".png") => return Err(fail(format!("out is a .png inside the worktree, not {o}; an .mp4 with video=true"))),
+            Some(o) => o.to_string(),
+            None => format!(".relay-art/views/{}.{}.png", plain(name), plain(what)),
+        };
         write_atomic(&inside(root, &rel)?, &view::png(sheet)).map_err(|e| fail(format!("{rel}: {e}")))?;
         Ok(json!({"figure": name, "clip": what, "path": rel, "width": sheet.width, "height": sheet.height, "tokens": view::tokens(sheet)}))
     }

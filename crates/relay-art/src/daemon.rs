@@ -110,6 +110,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
     disk.iter().for_each(|d| { crate::cloth::keep_in(d.clone()); crate::fx::maps::keep_in(d.clone()) });
+    crate::tex::shelf::keep_in(disk.clone(), crate::tex::shelf::WORTH_MS);
     // The disk folder kept under its cap: now, and every ten minutes while serving.
     if let Some(d) = disk.clone() {
         std::thread::spawn(move || loop {
@@ -194,8 +195,6 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                         service.handle(&req)
                     }
                 };
-                // Cut short with the daemon: told nothing, it asks the next one by itself.
-                if crate::jobs::over() { break }
                 let others = busy.fetch_sub(1, Ordering::Relaxed) > 1;
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
                 let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();
@@ -212,9 +211,6 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     Ok(())
 }
-
-/// How long a call is silent before it says what it waits for, and between one such word and the next.
-pub const SILENT: Duration = Duration::from_secs(60);
 
 /// A connection to the daemon, starting one when none answers.
 pub struct Client {
@@ -250,44 +246,42 @@ impl Client {
         }
     }
 
-    pub fn call(&mut self, req: Value) -> std::io::Result<Value> { self.call_or_say(req, SILENT, &mut |s| eprintln!("relay-art: {s}")) }
+    /// The same, with word of what is being made while it lasts; and when the daemon is ended meanwhile, of what it was at.
+    pub fn call_told(&mut self, req: Value, each: impl Fn(&str, u64) + Send + 'static) -> std::io::Result<Value> {
+        let file = crate::now::file_of(&req);
+        let last = Arc::new(std::sync::Mutex::new(None::<(String, u64)>));
+        let (said, ask) = (last.clone(), json!({"op": "now", "recipe": file}));
+        let watch = crate::now::watch(move || {
+            // On a connection of its own, for this one waits for its answer; none is started for it.
+            let s = UnixStream::connect(socket_path()).ok()?;
+            s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+            let mut c = Client { stream: BufReader::new(s), next: 1 };
+            match c.call(ask.clone()) {
+                Ok(v) => v["now"].as_str().map(str::to_string),
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some("the daemon answers nothing, not even what it is at".into()),
+                Err(_) => None,
+            }
+        }, move |now, secs| { *said.lock().unwrap_or_else(|e| e.into_inner()) = Some((now.into(), secs)); each(now, secs) });
+        let answer = self.call(req.clone());
+        drop(watch);
+        let last = last.lock().unwrap_or_else(|e| e.into_inner()).take();
+        answer.map_err(|e| match last {
+            Some((now, secs)) => std::io::Error::new(std::io::ErrorKind::Interrupted, crate::now::ended(&json!({"op": req["op"], "of": file, "secs": secs, "now": now}))),
+            None => e,
+        })
+    }
 
-    /// Calls, and says what it waits for after every so long without an answer.
-    pub fn call_or_say(&mut self, mut req: Value, silent: Duration, say: &mut dyn FnMut(&str)) -> std::io::Result<Value> {
-        let (own, begun) = (crate::jobs::called(&req), Instant::now());
+    pub fn call(&mut self, mut req: Value) -> std::io::Result<Value> {
         req["id"] = json!(self.next);
         self.next += 1;
         let s = self.stream.get_mut();
         writeln!(s, "{req}")?;
         s.flush()?;
-        s.set_read_timeout(Some(silent))?;
-        let mut line = Vec::new();
-        // What came before the time was over stays in `line`.
-        while line.last() != Some(&b'\n') {
-            match self.stream.read_until(b'\n', &mut line) {
-                Ok(_) if line.last() == Some(&b'\n') => {}
-                Ok(_) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "relay-art closed the connection")),
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
-                    let long = begun.elapsed().as_secs();
-                    match Self::asked() {
-                        Some(all) => say(&crate::jobs::silent(&own, long, &all)),
-                        None => say(&format!("{own}: no answer yet after {long} s, and the daemon answers nothing else either")),
-                    }
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        serde_json::from_slice(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-    }
-
-    /// What the daemon is at, by a connection of its own.
-    fn asked() -> Option<Value> {
-        let mut s = UnixStream::connect(socket_path()).ok()?;
-        s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-        writeln!(s, "{}", json!({"op": "stats"})).ok()?;
         let mut line = String::new();
-        BufReader::new(s).read_line(&mut line).ok()?;
-        serde_json::from_str::<Value>(&line).ok()?.get_mut("calls").map(Value::take)
+        if self.stream.read_line(&mut line)? == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "relay-art closed the connection"));
+        }
+        serde_json::from_str(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
     /// Waits until the daemon has ended; whether it has.

@@ -241,7 +241,7 @@ pub fn places(builder: &mut GlobalsBuilder) {
     /// A place to put things in: `land` its ground, `eye` where it is looked at from and `look` towards what.
     #[starlark(as_type = PlaceValue)]
     fn place<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<PlaceValue> {
-        let b = bind("world.place", &["land", "eye", "look", "up", "lens"], 1, &args.items, &kwargs)?;
+        let b = bind("world.place", &["land", "eye", "look", "up", "lens", "wild"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
         let land = asset(b.get("land").unwrap_or(Value::new_none()), "world.place() `land`")?;
         let spot = |name: &str| -> anyhow::Result<Option<([f64; 2], Option<f64>)>> {
@@ -251,6 +251,7 @@ pub fn places(builder: &mut GlobalsBuilder) {
             Ok(Some(([l[0], l[1]], l.get(2).copied())))
         };
         let lens = within(b.f64("lens", 28.)?, 5., 1200., &b, "lens", "millimetres: 18 very wide, 28 a landscape, 85 from afar;")?;
+        let wild = within(b.f64("wild", 1.)?, 0., 5., &b, "wild", "how much grows and lies before the eye by itself: 0 none, 1 as it is in the wild")?;
         let up = within(b.f64("up", 1.8)?, 0., 1e4, &b, "up", "metres over the ground")?;
         let eye = match (spot("eye")?, spot("look")?) {
             (None, None) => None,
@@ -264,7 +265,7 @@ pub fn places(builder: &mut GlobalsBuilder) {
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();
         if let Some(p) = &r.place { anyhow::bail!("the recipe has a place already, at {}: one recipe makes one", p.span) }
-        r.place = Some(Box::new(Place { land, eye, seen: None, sky: None, rain: None, items: Vec::new(), span }));
+        r.place = Some(Box::new(Place { land, eye, seen: None, sky: None, wild, rain: None, items: Vec::new(), span }));
         Ok(PlaceValue)
     }
 }

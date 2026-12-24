@@ -42,7 +42,9 @@ f.done()
 fn the_spec_holds_a_recipe_that_builds() {
     let text = relay_art::spec::topic("review").unwrap();
     let recipe = text.split("```").nth(1).unwrap().trim_start();
-    assert_eq!(recipe, GUARD, "the spec's example is the one tried here");
+    let root = worktree("spec", &[("guard.star", recipe)]);
+    let a = call(&Service::new(Default::default()), &root, json!({"op": "build", "recipe": "art/guard.star"}));
+    assert!(a["ok"] == true && a["failed"] == 0, "{a}");
     assert!(text.len() < 7600, "{} characters", text.len());
 }
 
