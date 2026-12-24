@@ -22,6 +22,8 @@ pub struct Gear {
     wings: Vec<Wing>,
     /// The arms of one that goes on two legs.
     arms: Vec<usize>,
+    /// A bird's wings, which shut as a fan does.
+    bird: Option<crate::life::flight::Wings>,
     /// A back that hardly bends: a hoofed animal's.
     pub stiff: bool,
 }
@@ -55,7 +57,7 @@ impl Gear {
         let head = find("head");
         let ears = head.map_or(Vec::new(), |h| f.joints.iter().enumerate().filter(|(_, j)| plain(&j.name).starts_with("ear")).map(|(k, _)| (k, (rest[k].t[0] - rest[h].t[0]).signum())).collect());
         let stiff = f.mats.iter().chain(&f.named).any(|m| m == "Hoof");
-        let mut g = Gear { blades, spine: all("spine"), neck: all("neck"), head, ears, tail: all("tail"), wings: Vec::new(), arms: ["upperarm_l", "upperarm_r"].iter().filter_map(|n| find(n)).collect(), stiff, rest };
+        let mut g = Gear { blades, spine: all("spine"), neck: all("neck"), head, ears, tail: all("tail"), wings: Vec::new(), arms: ["upperarm_l", "upperarm_r"].iter().filter_map(|n| find(n)).collect(), stiff, bird: crate::life::flight::Wings::of(f).filter(|w| w.feathered()), rest };
         g.wings = g.folded(f);
         g
     }
@@ -97,6 +99,7 @@ impl Gear {
 
     /// The wings shut, `open` of the way to how they were made: 0 along its flanks, 1 spread.
     pub fn fold(&self, f: &Figure, p: &mut [Trs], open: f32) {
+        if let Some(b) = &self.bird { return b.stand(f, p, open) }
         for w in &self.wings { p[w.j].r = slerp(w.folded, f.joints[w.j].rest.r, open) }
     }
 
@@ -117,6 +120,7 @@ impl Gear {
     /// Neck, tail, ears and wings in a stride, at `beat` of the cycle (0 to TAU), over what the stride gave them.
     /// `dives`: how far its chest is pitched down, in degrees; its neck makes up for most of it, so that it sees where it goes.
     pub fn follow(&self, f: &Figure, p: &mut [Trs], beat: f32, run: bool, gallop: bool, dives: f32) {
+        if let Some(b) = &self.bird { return crate::life::flight::strides(f, b, p, beat, run) }
         let on = |p: &mut [Trs], j: usize, q: Q| give(&self.rest, p, j, q);
         let n = self.neck.len().max(1) as f32;
         let nod = if gallop { (if self.stiff { 9. } else { 13. }) + 7. * (beat - 2.2).sin() - 0.75 * dives } else if run { 5. + 1.5 * (2. * beat).cos() } else { 3. + 3.2 * (2. * beat + 0.6).cos() };
