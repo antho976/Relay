@@ -309,7 +309,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let stool = p.piece("seat", "stool");
             p.put("Stool", stool, &[[w / 2. - 0.2, d / 2. - 1.15, 0., 10.], [w / 2. + 1.05, d / 2. + 0.42, 0., 190.]], 1024);
             p.lit(1., 0.50, 14);
-            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.10, "bloom": 0.40, "size": [1600, 1000]});
+            let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.45, "bloom": 0.50, "size": [1600, 1000]});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),

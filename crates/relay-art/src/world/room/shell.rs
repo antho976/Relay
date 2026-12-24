@@ -516,7 +516,7 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
         }
         "tile" => {
             // Panels hung in a grid of metal, one of them a lamp.
-            s.board("Dark", [-0.2, -0.2, 0.10], [w + 0.2, d + 0.2, t.max(0.12)]);
+            s.board("Dark", [-0.2, -0.2, 0.030], [w + 0.2, d + 0.2, t.max(0.12)]);
             let (nx, ny) = ((w / 0.5).round() as usize, (d / 0.5).round() as usize);
             let (ux, uy) = (w / nx as f64, d / ny as f64);
             for i in 0..nx { s.board("Skirt", [i as f64 * ux - 0.012, 0., -0.004], [i as f64 * ux + 0.012, d, 0.004]) }
@@ -542,7 +542,7 @@ pub fn ceiling(s: &mut Shop, p: &Piece) {
             for y in [0.10, 0.155] { let r = 0.018; s.bar("Steel", &[[0., y, -0.024], [w / 2., y, -0.024], [w, y, -0.024]], r, 12); for i in 0..2 { let x = w * (i as f64 + 0.5) / 2.; s.board("Dark", [x - 0.012, y - 0.026, -0.030], [x + 0.012, y + 0.026, 0.004]) } }
         }
         _ => {
-            s.board("Dark", [-0.2, -0.2, 0.10], [w + 0.2, d + 0.2, t.max(0.12)]);
+            s.board("Dark", [-0.2, -0.2, 0.030], [w + 0.2, d + 0.2, t.max(0.12)]);
             if p.style == "worn" {
                 let age = p.age;
                 let on = move |x: f64, y: f64| { let e = x.min(w - x).min(y).min(d - y); 0.50 - 0.22 * age - (n2(x, y, 0.55, 51 + sd) + n2(x, y, 0.16, 52 + sd) * 0.45 + n2(x, y, 0.06, 53 + sd) * 0.2) + ((0.14 - e) * 3.).max(0.) };
