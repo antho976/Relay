@@ -117,7 +117,7 @@ fn flat_out(m: &mut Mesh) {
     let of = |t: [u32; 3]| { let [a, b, c] = t.map(|v| p[v as usize].map(f64::from)); let (u, w) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k])); [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]] };
     let long = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let thin = |t: [u32; 3]| long(of(t)) < 2.2e-10;
-    let mut t: Vec<[u32; 3]> = m.corner_verts.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let mut t: Vec<[u32; 3]> = m.corner_verts.as_chunks::<3>().0.to_vec();
     if !t.iter().any(|&x| thin(x)) { return }
     for _ in 0..4 {
         let mut turned = false;
