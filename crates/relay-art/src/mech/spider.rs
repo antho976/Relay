@@ -113,12 +113,15 @@ fn head(m: &mut Works) {
         m.of_stuff(Armor).shell(&g, &[(0.012, sect(0.015, 0.018, 0.018, 0.006, 2)), (0.040, sect(0.018, 0.020, 0.020, 0.007, 2)), (0.066, sect(0.012, 0.014, 0.014, 0.005, 2))], 0.003);
         m.of_stuff(Steel).drum(&Fr::face([a[0], a[1], a[2] - 0.019], UP, AHEAD), 0.0125, 0.038, 0.002);
         let hook: [V3; 6] = [[0., 0., 0.], [0.016, -0.036, -0.004], [0.010, -0.074, -0.010], [-0.014, -0.104, -0.016], [-0.036, -0.120, -0.020], [-0.050, -0.126, -0.022]];
-        let rings: Vec<Vec<V3>> = hook.iter().enumerate().map(|(i, p)| {
-            let t = i as f32 / 5.;
-            let w = unit(sub(hook[(i + 1).min(5)], hook[i.saturating_sub(1)]));
+        let line = crate::forge::loft::curve(&hook, if m.small() { 3 } else { 1 });
+        let (last, n) = (line.len() - 1, if m.small() { 10 } else { 6 });
+        let rings: Vec<Vec<V3>> = line.iter().enumerate().map(|(i, p)| {
+            let t = i as f32 / last as f32;
+            let w = unit(sub(line[(i + 1).min(last)], line[i.saturating_sub(1)]));
             let fr = Fr::face(add(a, *p), w, UP);
-            let (r, d) = (0.0125 * (1. - 0.80 * t), 0.0150 * (1. - 0.78 * t));
-            [[r, 0.], [r * 0.45, d], [-r * 0.45, d], [-r * 1.15, 0.], [-r * 0.45, -d], [r * 0.45, -d]].iter().map(|[x, y]| fr.p([*x, *y, 0.])).collect()
+            // Thick at its back, thin where it cuts.
+            let (r, d) = (0.0130 * (1. - 0.82 * t), 0.0150 * (1. - 0.80 * t));
+            ring(1., n).into_iter().map(|[x, y]| fr.p([x * r * if x < 0. { 1.25 } else { 0.95 }, y * d * if x < 0. { 1. + 0.55 * x } else { 1. }, 0.])).collect()
         }).collect();
         m.rub = 0.7;
         m.of_stuff(Steel).rings(&rings, [true, true]);
@@ -151,7 +154,7 @@ fn back(m: &mut Works, number: &str) {
     m.shell(&f, &form.map(|(z, w, t, b)| (z, sect(w * 0.80, t * 0.80, b, w * 0.40, 2))), 0.012);
     m.on("abdomen").of_stuff(Dark).shell(&f, &[(0.05, sect(0.10, 0.075, 0.08, 0.05, 2)), (0.06, sect(0.11, 0.08, 0.08, 0.05, 2))], 0.002);
     // Four rows of plates, each row a little over the next, with light in the gaps between them.
-    let rows = [(0.022f32, 0.150f32), (0.166, 0.302), (0.318, 0.442), (0.458, 0.566)];
+    let rows = [(0.022f32, 0.150f32), (0.166, 0.302), (0.319, 0.442), (0.458, 0.566)];
     for (i, (z0, z1)) in rows.into_iter().enumerate() {
         let (a, b) = (around(z0, 0.004), around(z1, 0.013));
         let back = f.v([0., 0., -1.]);

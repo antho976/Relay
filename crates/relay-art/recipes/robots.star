@@ -18,5 +18,5 @@ robot("SK_Mech", "mech", number="07")
 
 # One that no longer moves, for a yard.
 a = Asset("SM_Hulk")
-a.add(forge.robot("humanoid", tris=20000))
+a.add(forge.robot("humanoid", tris=24000))
 a.done("hull")

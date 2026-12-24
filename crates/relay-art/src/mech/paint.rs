@@ -39,7 +39,7 @@ pub fn texture(r: &Robot, c: &Coat, span: Span) -> Texture {
     let k = r.height / super::kind(&r.kind).map_or(1.8, |k| k.height);
     // A chip in the paint of something large is larger, though not by as much.
     let scale = match r.kind.as_str() { "drone" => 0.45, "spider" => 0.65, "humanoid" => 0.6, _ => 2.2 } * k.sqrt();
-    let look = |color: Option<[f64; 3]>, rough: f64, wear: f64, dirt: f64, n: u32| Look { color, rough: Some(rough), wear: (c.wear * wear).clamp(0., 1.), dirt: (c.dirt * dirt).clamp(0., 1.), age: (0.25 + 0.5 * c.dirt).min(1.), scale, seed: c.seed * 7 + n, rust: Some(0.10 * c.dirt), ..Look::default() };
+    let look = |color: Option<[f64; 3]>, rough: f64, wear: f64, dirt: f64, n: u32| Look { color, rough: Some(rough), wear: (c.wear * wear).clamp(0., 1.), dirt: (c.dirt * dirt).clamp(0., 1.), age: (0.25 + 0.5 * c.dirt).min(1.), scale, seed: c.seed * 7 + n, rust: Some(0.03 * c.dirt), ..Look::default() };
     let of = |name: &str, l: Look| made(name, &l).expect("a ready material");
     let shade = |c: [f64; 3], by: f64| c.map(|x| (x * by).clamp(0., 1.));
     let mats = vec![
@@ -74,13 +74,16 @@ pub fn texture(r: &Robot, c: &Coat, span: Span) -> Texture {
     }
 }
 
+/// What its lights are called: by their colour, for two robots of one recipe may have two.
+pub fn glow(c: &Coat) -> String { format!("Glow_{}", c.glow.map(|x| format!("{:02x}", (x.clamp(0., 1.) * 255.).round() as u8)).concat()) }
+
 /// What no picture says: glass that is dark, and light.
 pub fn stuffs(c: &Coat, span: &Span) -> Vec<Stuff> {
     vec![
         Stuff { name: "Lens".into(), color: Some([0.006, 0.008, 0.012]), rough: Some(0.04), metal: Some(0.), span: span.clone(), ..Default::default() },
-        Stuff { name: "Glow".into(), color: Some(c.glow.map(|x| 0.3 + 0.7 * x)), rough: Some(0.4), metal: Some(0.), glow: Some(c.glow), power: Some(9.), span: span.clone(), ..Default::default() },
+        Stuff { name: glow(c), color: Some(c.glow.map(|x| 0.3 + 0.7 * x)), rough: Some(0.4), metal: Some(0.), glow: Some(c.glow), power: Some(9.), span: span.clone(), ..Default::default() },
     ]
 }
 
 /// What each part of one is like when nothing paints it.
-pub fn plain(name: &str) -> &'static str { match name { "Steel" | "Frame" => "steel", "Rubber" | "Dark" | "Lens" => "bakelite", "Glow" => "neon", _ => "enamel" } }
+pub fn plain(name: &str) -> &'static str { match name { "Steel" | "Frame" => "steel", "Rubber" | "Dark" | "Lens" => "bakelite", n if n.starts_with("Glow") => "neon", _ => "enamel" } }

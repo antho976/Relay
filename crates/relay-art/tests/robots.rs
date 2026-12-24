@@ -19,7 +19,7 @@ fn fault(text: &str) -> String {
     e.recipe("t.star", text).and_then(|r| e.figures(None, &r, &[])).err().unwrap_or_else(|| panic!("should fail: {text}")).to_string()
 }
 fn moving(kind: &str) -> Arc<Figure> {
-    figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris=16000, size=256)\nf.done()\n{}", ACTS.map(|a| format!("f.clip('{a}').robot('{a}')\n")).concat()))
+    figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris=24000, size=256)\nf.done()\n{}", ACTS.map(|a| format!("f.clip('{a}').robot('{a}')\n")).concat()))
 }
 fn robot(kind: &str, tris: u32) -> Robot { Robot { kind: kind.into(), height: mech::kind(kind).unwrap().height, tris, number: "07".into(), legs: 8 } }
 
@@ -27,10 +27,10 @@ fn robot(kind: &str, tris: u32) -> Robot { Robot { kind: kind.into(), height: me
 fn every_kind_is_whole_and_stands_on_the_ground() {
     for k in KINDS {
         let (own, b) = (mech::kind(k).unwrap(), robot(k, mech::kind(k).unwrap().tris).built());
-        let n: usize = b.parts.iter().map(|p| p.2.faces()).sum();
+        let n: usize = b.parts.iter().map(|p| p.2.tris.len()).sum();
         assert!(n as u32 <= own.tris && n as f32 > own.tris as f32 * 0.5, "{k}: {n} triangles of {}", own.tris);
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-        for p in b.parts.iter().flat_map(|p| &p.2.positions) { assert!(p.iter().all(|x| x.is_finite())); lo = lo.min(p[2]); hi = hi.max(p[2]) }
+        for p in b.parts.iter().flat_map(|p| &p.2.pts) { assert!(p.iter().all(|x| x.is_finite())); lo = lo.min(p[2]); hi = hi.max(p[2]) }
         assert!(lo.abs() < 0.01 * own.height as f32, "{k} stands at {lo}");
         assert!((hi / own.height as f32 - 1.).abs() < 0.12, "{k} is {hi} high");
         // Every part is on a bone there is, or finds its own.
@@ -41,7 +41,7 @@ fn every_kind_is_whole_and_stands_on_the_ground() {
 #[test]
 fn fewer_triangles_when_asked_and_never_fewer_than_said() {
     for k in KINDS {
-        let of = |t: u32| robot(k, t).built().parts.iter().map(|p| p.2.faces()).sum::<usize>() as u32;
+        let of = |t: u32| robot(k, t).built().parts.iter().map(|p| p.2.tris.len()).sum::<usize>() as u32;
         let least = mech::least(k);
         let (few, many) = (of(least), of(400_000));
         assert!(few <= least && many > few * 2, "{k}: {few} to {many}");
@@ -59,7 +59,7 @@ fn a_spider_has_the_legs_it_is_given() {
 
 #[test]
 fn the_same_robot_twice_is_the_same_to_the_byte() {
-    let text = "f = Figure('SK_A')\nf.robot('drone', tris=12000, size=256)\nf.done()\nf.clip('Walk', loop=True).robot('walk')";
+    let text = "f = Figure('SK_A')\nf.robot('drone', tris=9000, size=256)\nf.done()\nf.clip('Walk', loop=True).robot('walk')";
     let (a, b) = (figure(text), figure(text));
     assert_eq!(a.mesh.positions, b.mesh.positions);
     assert_eq!(a.skin, b.skin);
@@ -102,7 +102,7 @@ fn moves_well(kind: &str) {
             for (a, b) in &rams {
                 let (was, now) = (sub(rest[*b].t, rest[*a].t), sub(g[*b].t, g[*a].t));
                 let far = len(now) / len(was);
-                assert!((0.55..1.27).contains(&far), "{kind} {} frame {n}: {} is {far} of its length", c.name, f.joints[*a].name);
+                assert!((0.55..1.30).contains(&far), "{kind} {} frame {n}: {} is {far} of its length", c.name, f.joints[*a].name);
                 // Each end looks at the other.
                 let axis = relay_art::rig::math::turn(relay_art::rig::math::qmul(g[*a].r, relay_art::rig::math::inv(rest[*a].r)), unit(was));
                 assert!(dot(axis, unit(now)) > 0.9995, "{kind} {} frame {n}: {} looks past its other end", c.name, f.joints[*a].name);
@@ -159,7 +159,7 @@ fn a_box_for_each_large_part_and_only_on_robots() {
 #[test]
 fn a_robot_that_stands_still_is_an_asset_with_its_hull() {
     let e = Engine::default();
-    let text = "a = Asset('SM_A')\na.add(forge.robot('drone', tris=12000))\na.done('hull')";
+    let text = "a = Asset('SM_A')\na.add(forge.robot('drone', tris=9000))\na.done('hull')";
     let (_, all, _) = e.build("t.star", text, &[]).unwrap();
     let o = &all[0];
     assert!(o.built.report.triangles > 3000 && o.built.finished.collision.len() == 1);

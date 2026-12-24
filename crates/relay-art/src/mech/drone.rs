@@ -63,8 +63,16 @@ fn hull(m: &mut Works, number: &str) {
         m.bolts(&q.go([0., 0., 0.009]), &[[-0.060, 0.], [0.060, 0.]], 0.0028);
         m.stripes(&q.go([0., 0., 0.0095]), 0.060, 0.012, 5);
         m.grab(&Fr::face([0.086, 0.150, HIGH + 0.046], unit([0.8, 0., 0.7]), [0., 0., 1.]).turn(2, 0.), 0.040, 0.011, 0.0018);
-        let c = Fr::face([0.052, -0.150, HIGH + 0.0565], unit([0.16, -0.10, 1.]), AHEAD);
-        m.hatch(&c, 0.030, 0.040);
+        m.hatch(&Fr::face([0.030, -0.150, HIGH + 0.0503], unit([0., -0.13, 1.]), AHEAD), 0.030, 0.036);
+        if m.small() {
+            // Thin sheets laid along its flank, one before the band and one behind it.
+            let nose = [(0.250, 0.108f32, 0.062f32), (0.330, 0.108, 0.060), (0.420, 0.096, 0.050), (0.490, 0.074, 0.034)].map(|(z, w, t)| (z, sect(w, t, -0.004, 0.042f32.min(w * 0.5), 5)));
+            let tail = [(0.040, 0.090f32, 0.050f32), (0.090, 0.102, 0.058), (0.155, 0.106, 0.0615)].map(|(z, w, t)| (z, sect(w, t, -0.004, 0.042, 5)));
+            let hull = Fr::face([0., 0.265, HIGH], AHEAD, UP);
+            let c = m.of_stuff(Armor).clad(&hull, &nose, (0.312, 0.432), (8., 34.), 0.0026, 0.0009);
+            m.bolts(&c, &[[0., -0.048], [0., 0.048]], 0.0020);
+            m.of_stuff(Armor).clad(&hull, &tail, (0.078, 0.146), (8., 30.), 0.0026, 0.0009);
+        }
         // Lamps at its nose.
         let l = Fr::face([0.052, -0.246, HIGH + 0.004], unit([0.45, -1., 0.1]), UP);
         m.of_stuff(Frame).steps(&l, &cut(0.034, 0.016, 0.005), &[[0.001, 0.], [0., 0.001], [0., 0.008], [0.002, 0.010], [0.003, 0.006]]);
@@ -173,9 +181,9 @@ fn gear(m: &mut Works, n: &str) {
     let foot = [g[0] + 0.062, g[1] + y * 0.030, 0.0];
     let k = mid(g, foot, 0.55);
     let k = [k[0] + 0.014, k[1], k[2] + 0.004];
-    m.of_stuff(Armor).shell(&Fr::along(g, k, AHEAD), &[(0.008, sect(0.007, 0.010, 0.010, 0.003, 2)), (0.040, sect(0.0085, 0.012, 0.012, 0.003, 2)), (0.082, sect(0.006, 0.008, 0.008, 0.002, 2))], 0.0015);
+    m.of_stuff(Armor).shell(&Fr::along(g, k, AHEAD), &[(0.008, sect(0.007, 0.010, 0.010, 0.003, 2)), (0.040, sect(0.0085, 0.012, 0.012, 0.003, 2)), (relay_mesh::math::len(relay_mesh::math::sub(k, g)) + 0.004, sect(0.006, 0.008, 0.008, 0.002, 2))], 0.0015);
     m.rub = 0.5;
-    m.of_stuff(Steel).tube(&[k, add(foot, [0., 0., 0.012])], |_| 0.0048, 8);
+    m.of_stuff(Steel).tube(&[mid(g, k, 0.86), k, add(foot, [0., 0., 0.012])], |_| 0.0048, 8);
     m.rub = 0.;
     m.of_stuff(Rubber).steps(&Fr::at(foot), &sect(0.011, 0.020, 0.020, 0.008, 2), &[[0.003, 0.], [0., 0.003], [0., 0.009], [0.004, 0.015]]);
 }

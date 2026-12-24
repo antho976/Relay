@@ -15,8 +15,8 @@ pub struct Kind {
 
 pub const KINDS: [Kind; 4] = [
     Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 30_000 },
-    Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 90_000 },
-    Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 60_000 },
+    Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 92_000 },
+    Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 65_000 },
     Kind { name: "mech", also: &["walker"], height: 8., tris: 90_000 },
 ];
 

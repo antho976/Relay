@@ -202,7 +202,7 @@ pub fn moved(r: &Robot, what: &str, ask: &Ask, fps: f64) -> Moved {
         let same = |a: &Option<[f64; 3]>, b: &Option<[f64; 3]>, e: f64| a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() < e);
         let (turns, goes) = (k.iter().any(|x| !same(&x.rot, &Some([0.; 3]), 1e-3)), k.iter().any(|x| !same(&x.at, &Some([0.; 3]), 1e-6)));
         if !turns && !goes { return None }
-        k.iter_mut().for_each(|x| { if !turns { x.rot = None } if !goes { x.at = None } });
+        k.iter_mut().for_each(|x| { if !turns { x.rot = None }; if !goes { x.at = None } });
         Some((b.name.clone(), k))
     }).collect();
     let c = |s: f32| f64::from(s) * seconds;
@@ -372,7 +372,7 @@ fn spider(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             body = [0.007 * k * (u * TAU).sin(), 0., 0.008 * k * (u * 2. * TAU).cos()];
             lean = [1.0 * (u * 2. * TAU + 0.6).sin(), 1.6 * (u * TAU + 0.4).sin(), 1.8 * (u * TAU).cos()];
             p.turn("abdomen", [2.4 * (u * 2. * TAU - 0.8).sin(), 0., -4.0 * (u * TAU - 0.7).cos()]);
-            p.turn("head", [-1.0 * (u * 2. * TAU + 0.2).sin(), 0., -2.4 * (u * TAU).cos()]);
+            p.turn("head", [-(u * 2. * TAU + 0.2).sin(), 0., -2.4 * (u * TAU).cos()]);
         }
         "attack" => {
             // It rears on its hind legs, forelegs up and jaws wide, holds, and is on its prey at once.
@@ -406,11 +406,11 @@ fn spider(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let sink = go(u, 0.16, 0.50);
             let b = 0.030 * kick(u, 0.505, 0.16) - 0.008 * kick(u, 0.62, 0.10);
             let shake = hold(u, 0.05, 0.12, 0.03) * wave(u, 26., 41., 0.);
-            body = [0.006 * k * shake, 0., k * (-0.438 * sink + b)];
+            body = [0.006 * k * shake, 0., k * (-0.428 * sink + b)];
             lean = [2.0 * go(u, 0.44, 0.56) - 1.5 * hold(u, 0.24, 0.38, 0.08), 3.0 * hold(u, 0.20, 0.40, 0.08), 1.2 * shake];
             p.turn("abdomen", [-3.5 * snap(u, 0.52, 0.66), 0., 0.]);
-            p.turn("head", [15. * snap(u, 0.48, 0.64), 0., 0.]);
-            for (s, d) in [("l", 1.), ("r", -1.)] { p.turn(&format!("jaw_{s}"), [0., 0., d * 24. * snap(u, 0.56, 0.72)]) }
+            p.turn("head", [-3. * snap(u, 0.48, 0.64), 0., 0.]);
+            for (s, d) in [("l", 1.), ("r", -1.)] { p.turn(&format!("jaw_{s}"), [-34. * go(u, 0.24, 0.46), 0., d * 24. * snap(u, 0.56, 0.72)]) }
             let off = go(u, 0.10, 0.16) * 0.55 + go(u, 0.20, 0.24) * 0.45;
             dark(p, off * k, &[("light_abdomen", [0., 0.03, -0.022]), ("light_head", [0., 0.022, 0.])]);
             each(&mut |i, s, d| {
@@ -466,7 +466,7 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let s = wave(u, 1., 2., 0.);
             b.hips = add(b.hips, [0.012 * k * s, 0.004 * k * wave(u, 1., 3., 0.4), 0.004 * k * wave(u, 2., 4., 0.1)]);
             b.lean = [0., 0.8 * s, 1.2 * wave(u, 1., 2., 0.3)];
-            back = [1.0 * wave(u, 2., 4., 0.15), -0.9 * s, -1.0 * wave(u, 1., 2., 0.3)];
+            back = [1.0 * wave(u, 2., 4., 0.15), -0.9 * s, -wave(u, 1., 2., 0.3)];
             let look = snap(u, 0.10, 0.15) - 1.9 * snap(u, 0.36, 0.43) + 0.9 * snap(u, 0.66, 0.73);
             head = [3. * hold(u, 0.46, 0.58, 0.04) - 2. * hold(u, 0.16, 0.30, 0.04), 0., 26. * look * c.much];
             // It tries a hand: open, shut, and round.
@@ -577,7 +577,7 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
                 let w = p.rig.at(&format!("{g}_02_{side}"));
                 let v = sub(w, p.rig.at(&format!("{g}_01_{side}")));
                 let ax = unit(cross(v, unit(cross([0., -1., 0.], v))));
-                if p.has(&name) { let j = p.rig.by[name.as_str()]; p.r[j] = axis(ax, (a * s * f).to_radians() * -1.) }
+                if p.has(&name) { let j = p.rig.by[name.as_str()]; p.r[j] = axis(ax, -(a * s * f).to_radians()) }
             }
         }
         for j in 1..=3 {

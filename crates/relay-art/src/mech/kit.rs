@@ -210,7 +210,7 @@ impl Works {
     /// How many sides something round of that radius has.
     pub fn seg(&self, r: f32) -> usize {
         let n = (13. + 26. * (r * self.scale).sqrt()) * self.fine;
-        ((n / 4.).round() as usize * 4).clamp(8, 64)
+        ((n / 2.).round() as usize * 2).clamp(if self.fine < 0.4 { 6 } else { 8 }, 64)
     }
 
     /// Whether the small work of a size is worth its triangles.
@@ -271,6 +271,7 @@ impl Works {
 
     /// A plate `t` thick with its upper edge ground off by `b`.
     pub fn plate(&mut self, fr: &Fr, outline: &[P2], t: f32, b: f32) {
+        if self.fine < 0.4 { return self.steps(fr, outline, &[[0., 0.], [0., t - b], [b, t]]) }
         let u = b * 0.35;
         self.steps(fr, outline, &[[u, 0.], [0., u], [0., t - b], [b * 0.3, t - b * 0.3], [b, t]]);
     }
@@ -298,11 +299,43 @@ impl Works {
     }
 
     pub fn turned_by(&mut self, fr: &Fr, prof: &[P2], n: usize) {
+        let few: Vec<P2> = self.fewer(prof, false).into_iter().map(|i| prof[i]).collect();
+        let prof = &few;
         let rings: Vec<Vec<V3>> = prof.iter().map(|[r, z]| ring(r.max(0.), n).into_iter().map(|[x, y]| fr.p([x, y, *z])).collect()).collect();
         self.rings(&rings, [prof[0][0] > 1e-6, prof[prof.len() - 1][0] > 1e-6]);
     }
 
     /// A drum from z = 0 to `h`.
+    /// Which points of a line, or of an outline, a coarse robot keeps: those that are off it by more than a share of its size.
+    fn fewer(&self, line: &[P2], round: bool) -> Vec<usize> {
+        let n = line.len();
+        if self.fine >= 0.6 || n < 4 { return (0..n).collect() }
+        let size = (0..2).map(|k| { let (a, b) = line.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[k]), b.max(p[k]))); b - a }).fold(0f32, f32::max);
+        let off = size * if self.fine >= 0.5 { 0.02 } else if self.fine >= 0.4 { 0.035 } else if self.fine >= 0.3 { 0.06 } else { 0.09 };
+        fn part(l: &[P2], a: usize, b: usize, off: f32, out: &mut Vec<usize>) {
+            let (d, e) = ([l[b][0] - l[a][0], l[b][1] - l[a][1]], l[a]);
+            let k = d[0].hypot(d[1]).max(1e-9);
+            let Some((i, far)) = (a + 1..b).map(|i| (i, ((l[i][0] - e[0]) * d[1] - (l[i][1] - e[1]) * d[0]).abs() / k)).max_by(|x, y| x.1.total_cmp(&y.1)) else { return };
+            if far > off { part(l, a, i, off, out); out.push(i); part(l, i, b, off, out) }
+        }
+        let mut out = vec![0];
+        // An outline goes from its first point to the one farthest from that, and back.
+        if round {
+            let j = (1..n).max_by(|a, b| { let d = |i: usize| (line[i][0] - line[0][0]).hypot(line[i][1] - line[0][1]); d(*a).total_cmp(&d(*b)) }).unwrap_or(n / 2);
+            part(line, 0, j, off, &mut out);
+            out.push(j);
+            let mut more: Vec<P2> = line[j..].to_vec();
+            more.push(line[0]);
+            let mut rest = Vec::new();
+            part(&more, 0, n - j, off, &mut rest);
+            out.extend(rest.into_iter().map(|i| i + j));
+        } else {
+            part(line, 0, n - 1, off, &mut out);
+            out.push(n - 1);
+        }
+        out
+    }
+
     pub fn drum(&mut self, fr: &Fr, r: f32, h: f32, b: f32) { self.turned(fr, &[[r - b, 0.], [r, b], [r, h - b], [r - b, h]]) }
 
     /// A pipe: open through its middle.
@@ -346,6 +379,12 @@ impl Works {
 
     /// A shell round a limb, section by section: how far along, and the outline there. Both ends ground off by `b`.
     pub fn shell(&mut self, fr: &Fr, sec: &[(f32, Vec<P2>)], b: f32) {
+        // Coarse, it keeps those corners that its largest section needs.
+        let wide = |o: &[P2]| o.iter().map(|p| p[0].hypot(p[1])).fold(0f32, f32::max);
+        let most = sec.iter().max_by(|a, b| wide(&a.1).total_cmp(&wide(&b.1))).expect("a section");
+        let keep = self.fewer(&most.1, true);
+        let few: Vec<(f32, Vec<P2>)> = if keep.len() < most.1.len() && sec.iter().all(|s| s.1.len() == most.1.len()) { sec.iter().map(|(z, o)| (*z, keep.iter().map(|i| o[*i]).collect())).collect() } else { sec.to_vec() };
+        let sec = &few;
         let n = sec.len();
         let at = |z: f32, o: &[P2]| -> Vec<V3> { o.iter().map(|[x, y]| fr.p([*x, *y, z])).collect() };
         let mut r = vec![at(sec[0].0, &inset(&sec[0].1, b))];
@@ -367,6 +406,25 @@ impl Works {
         }
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
         self.shell(fr, &all, b);
+    }
+
+    /// The same shell with more sections between, on a curve through those it has: for what is round and not of flat sheets.
+    pub fn rounder(&self, sec: &[(f32, Vec<P2>)]) -> Vec<(f32, Vec<P2>)> {
+        let k = if self.fine >= 0.8 { 3 } else if self.fine >= 0.6 { 2 } else { return sec.to_vec() };
+        let n = sec.len();
+        let mut all = Vec::new();
+        for i in 0..n - 1 {
+            let (a, b) = (&sec[i], &sec[i + 1]);
+            // How each point goes with z at a section: by those on either side of it.
+            let slope = |j: usize, q: usize, x: usize| { let (l, r) = (&sec[j.saturating_sub(1)], &sec[(j + 1).min(n - 1)]); (r.1[q][x] - l.1[q][x]) / (r.0 - l.0) };
+            for s in 0..k {
+                let t = s as f32 / k as f32;
+                let (h, d) = (t * t * (3. - 2. * t), b.0 - a.0);
+                all.push((a.0 + d * t, (0..a.1.len()).map(|q| std::array::from_fn(|x| a.1[q][x] * (1. - h) + b.1[q][x] * h + d * (slope(i, q, x) * t * (1. - t) * (1. - t) - slope(i + 1, q, x) * t * t * (1. - t)))).collect()));
+            }
+        }
+        all.push(sec[n - 1].clone());
+        all
     }
 
     /// The section of a shell at `z`, between those it is given by.
@@ -509,7 +567,7 @@ impl Works {
         self.on(&two);
         self.of_stuff(Stuff::Steel).eye(&fb, r * 0.86);
         self.rub = 0.8;
-        self.of_stuff(Stuff::Steel).turned(&fb, &[[r * 0.56, r * 0.6], [r * 0.56, l * 0.655], [r * 0.5, l * 0.66]]);
+        self.of_stuff(Stuff::Steel).turned(&fb, &[[r * 0.56, r * 0.6], [r * 0.56, l * 0.685], [r * 0.5, l * 0.69]]);
         self.rub = 0.;
         (self.on, self.stuff) = (on, stuff);
     }
@@ -549,10 +607,12 @@ impl Works {
     /// An eye: a barrel in steps, a ring that glows and a domed glass; it looks along z.
     pub fn lens(&mut self, fr: &Fr, r: f32, deep: f32) {
         let was = self.stuff;
-        self.of_stuff(Stuff::Frame).turned(fr, &[[r * 1.04, -deep], [r * 1.12, -deep * 0.9], [r * 1.12, -deep * 0.3], [r * 1.24, -deep * 0.2], [r * 1.24, r * 0.10], [r * 1.16, r * 0.18], [r * 1.02, r * 0.18], [r * 0.94, r * 0.02], [r * 0.90, -r * 0.10]]);
-        self.of_stuff(Stuff::Glow).turned(fr, &[[r * 0.93, -r * 0.16], [r * 0.93, -r * 0.05], [r * 0.80, -r * 0.03], [r * 0.80, -r * 0.16]]);
+        // An eye is looked at: rounder than its size alone would have it.
+        let n = self.seg(r).max(if self.fine >= 0.6 { 20 } else { 8 });
+        self.of_stuff(Stuff::Frame).turned_by(fr, &[[r * 1.04, -deep], [r * 1.12, -deep * 0.9], [r * 1.12, -deep * 0.3], [r * 1.24, -deep * 0.2], [r * 1.24, r * 0.10], [r * 1.16, r * 0.18], [r * 1.02, r * 0.18], [r * 0.94, r * 0.02], [r * 0.90, -r * 0.10]], n);
+        self.of_stuff(Stuff::Glow).turned_by(fr, &[[r * 0.93, -r * 0.16], [r * 0.93, -r * 0.05], [r * 0.80, -r * 0.03], [r * 0.80, -r * 0.16]], n);
         let dome: Vec<P2> = (0..=5).map(|i| { let a = i as f32 / 5. * TAU / 4.; [r * 0.80 * a.cos(), -r * 0.05 + r * 0.24 * a.sin()] }).collect();
-        self.of_stuff(Stuff::Lens).turned(fr, &std::iter::once([r * 0.80, -r * 0.14]).chain(dome).collect::<Vec<_>>());
+        self.of_stuff(Stuff::Lens).turned_by(fr, &std::iter::once([r * 0.80, -r * 0.14]).chain(dome).collect::<Vec<_>>(), n);
         self.of_stuff(was);
     }
 
