@@ -782,3 +782,18 @@ fn a_lamps_glass_stands_in_its_gallery() {
     let e = fault("a.add(forge.chimney('onoin'))");
     assert!(e.contains("onion"), "{e}");
 }
+
+/// Wire that is wound round a grip is in the grip's pictures and in none of the hand's that is shut on it; and a still shows that hand shut.
+#[test]
+fn a_grips_wire_is_not_painted_on_the_hand() {
+    let f = worn("f.socket('grip_r', 'hand_r')\nf.add(forge.sword('longsword'), at='grip_r')\nf.grip('hand_r')\nf.texture({m: tex.like('steel') for m in ['Blade', 'Steel', 'Grip', 'Wire', 'Brass']}, size=64)\nf.done()");
+    let laid: Vec<_> = f.fine.iter().filter(|x| x.0 == relay_art::forge::light::LAID).collect();
+    assert!(!laid.is_empty(), "the wire is still there as triangles");
+    for x in laid {
+        for p in x.2.u32s("part").unwrap() { assert_eq!(f.parts[*p as usize], "Grip") }
+    }
+    let shut = relay_art::rig::holds::standing(&f);
+    let (a, b) = (globals(&f.joints, &f.rest()), globals(&f.joints, &shut));
+    let tip = bone(&f, "middle_03_r");
+    assert!(len(sub(a[tip].t, b[tip].t)) > 0.03, "its fingers are where they were");
+}

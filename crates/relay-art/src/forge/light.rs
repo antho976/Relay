@@ -31,6 +31,19 @@ pub fn fewer(m: &Mesh, off: f32) -> Mesh {
     match crate::solid::fewer_turned(m, off) { Ok(l) if l.faces() > 0 => lit(l.compact()), _ => m.clone() }
 }
 
+/// Tells each face of what is laid on others which of them it lies on, by the part they are: a wire round a grip is in the grip's pictures,
+/// and in no hand's that is shut round it.
+pub fn lain(mut lies: Mesh, on: &[(u32, &Mesh)]) -> Mesh {
+    let on: Vec<(u32, relay_mesh::bvh::Bvh)> = on.iter().map(|(k, m)| (*k, relay_mesh::bvh::Bvh::new(faces(m, &|_| true)))).collect();
+    if on.is_empty() { return lies }
+    let part = faces(&lies, &|_| true).iter().map(|t| {
+        let c = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
+        on.iter().min_by(|a, b| { let d = |x: &relay_mesh::bvh::Bvh| x.nearest(c, 1.).map_or(f32::MAX, |n| n.0); d(&a.1).total_cmp(&d(&b.1)) }).expect("there is one").0
+    }).collect();
+    lies.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(part)));
+    lies
+}
+
 /// Each corner lit from the side its face looks to. Where an edge came down to a line, a face of the one side ends in a point that looked
 /// as the other does: it takes the way of the faces round it that look as it does, in a point of its own if the ways are kept by points.
 fn lit(mut m: Mesh) -> Mesh {

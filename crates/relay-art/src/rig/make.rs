@@ -622,13 +622,19 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         by
     } {
         let told = crate::forge::light::laid(&on.iter().map(|x| &whole[*x].1).collect::<Vec<_>>(), &on.iter().map(|x| &meshes[whole[*x].0 as usize]).collect::<Vec<_>>(), &vec![true; on.len()]);
-        for (x, [all, few]) in on.into_iter().zip(told) {
+        let mut laid = Vec::new();
+        for (x, [all, few]) in on.iter().copied().zip(told) {
             if !few.contains(&true) { continue }
             let k = whole[x].0;
             let lies = whole[x].1.select_faces(|t| all[t]);
             whole[x].1 = whole[x].1.select_faces(|t| !all[t]);
             meshes[k as usize] = meshes[k as usize].select_faces(|t| !few[t]);
-            whole.push((crate::forge::light::LAID, lies));
+            laid.push(lies);
+        }
+        for l in laid {
+            let under: Vec<(u32, &Mesh)> = on.iter().map(|x| (whole[*x].0, &whole[*x].1)).filter(|x| meshes[x.0 as usize].faces() > 0).collect();
+            let l = crate::forge::light::lain(l.triangulate(), &under);
+            whole.push((crate::forge::light::LAID, l));
         }
     }
     let mut pressed: Vec<(usize, Vec<super::press::Moves>)> = Vec::new();
@@ -997,7 +1003,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         all.into_iter().map(move |s| {
             let mut one = m.select_faces(|t| own[t] == s);
             let n = one.faces();
-            one.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n])));
+            // What is laid on others says itself on which.
+            if k != crate::forge::light::LAID { one.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n]))) }
             one.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![slots[s as usize]; n])));
             (k, slots[s as usize], Arc::new(one))
         }).collect::<Vec<_>>()

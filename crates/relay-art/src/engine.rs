@@ -652,12 +652,8 @@ impl Engine {
                 let kept = (0..mesh.faces()).filter(|f| stays(*f)).flat_map(|f| mesh.face_verts(f).to_vec()).filter(|v| !std::mem::replace(&mut met[*v as usize], true)).filter_map(|v| on.get(v as usize).cloned()).collect();
                 mesh = mesh.select_faces(stays);
                 hangs = Some(kept);
-                // What was laid on a part, and is in its pictures alone, is found by whatever it lies on.
-                light.fine.iter().for_each(|x| {
-                    let mut m = x.2.as_ref().clone();
-                    if x.0 == crate::forge::light::LAID { let n = m.faces(); m.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(vec![own; n]))) }
-                    mesh.append(&m);
-                });
+                // What was laid on a part, and is in its pictures alone, says itself which that is.
+                light.fine.iter().for_each(|x| mesh.append(&x.2));
                 high = Some((mesh, mats));
             }
             if !t.high.is_empty() {
