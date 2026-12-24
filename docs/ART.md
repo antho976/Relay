@@ -483,9 +483,9 @@ Nine lines make one that is ready for a game: the call, an asset, `texture(forge
   a carved haft, pearls and stones. Outline, reach and grip stay, so one set of clips and hit shapes does for all three.
 - **Paint** (`forge.paint`) is a dict for `texture()` by the weapon's kind and dress, so another stuff goes over any one of them with `|`. Wear starts at the
   edges; what a hand holds is polished; a shield's boards each have a tone of their own under its device. Its stones are no picture but a stuff light goes through.
-- **Where hands go.** The strong hand is always at the origin. `forge.grips` gives that and every other place by name (the other hand, nock, rest, tip,
+- **Where hands go.** The strong hand is always at the origin, and on what takes two it is the rear one, the other ahead of it. `forge.grips` gives that and every other place by name (the other hand, nock, rest, tip,
   strike, muzzle), and `forge.rig` makes a socket of each. `forge.hold(f, kit)` puts it in a figure's hand by its grip, not by its
-  middle, with the second hand where it takes two. Behind a shield's boss the boards are cut away, so a fist has room on the bar.
+  middle, with the second hand where it takes two; `both=False` takes a pole where it is in balance. Behind a shield's boss the boards are cut away, so a fist has room on the bar.
 - **What moves** is a part with its pivot where it turns: a bow's three bones a limb and the two halves of its string, a crossbow's limbs, nut, trigger and
   windlass, an arrow, a stone in a crescent. `forge.moving(kit, name)` is one of them alone, its pivot at the origin; `forge.rig(f, kit)` is all of it on a
   figure with its clips. A string keeps its length: the turn of the limbs is solved for each key so that its halves meet at the nock.

@@ -113,7 +113,7 @@ impl Make {
     pub fn joint(&mut self, name: &'static str, on: &'static str, at: V3) { self.joints.push(Joint { name, on, at }) }
     pub fn point(&mut self, name: &'static str, on: &'static str, at: V3, rot: V3) { self.points.push(Point { name, on, at, rot }) }
 
-    /// Every hand's place along a pole: the strong hand at the origin, the other at `z` if it takes two.
+    /// Every hand's place along a pole: one hand at the origin; if it takes two the other at `z` below, and [`Arm::made`] brings the origin there.
     pub fn hands(&mut self, other: Option<f32>) {
         self.point("grip_r", ROOT, [0.; 3], [0.; 3]);
         if let Some(z) = other { self.point("grip_l", ROOT, [0., 0., z], [0.; 3]) }
@@ -135,6 +135,15 @@ impl Arm {
         let keen: Vec<_> = o.parts.iter_mut().filter_map(|p| p.2.keen.take().map(|k| (p.0, "Edge", *k))).collect();
         o.parts.extend(keen);
         o.parts.retain(|p| !p.2.is_empty());
+        // Two hands on a pole: the strong one is behind and the other goes ahead of it, or the arms would cross.
+        if let Some(low) = o.points.iter().find(|p| p.name == "grip_l" && p.at[2] < 0. && p.at[0] == 0.).map(|p| p.at[2]) {
+            let up = |p: &mut V3| p[2] -= low;
+            o.parts.iter_mut().flat_map(|p| p.2.pts.iter_mut()).for_each(up);
+            o.joints.iter_mut().for_each(|j| up(&mut j.at));
+            o.lies.iter_mut().for_each(|l| up(&mut l.1));
+            for p in &mut o.points { match p.name { "grip_r" => p.at[2] = -low, "grip_l" => p.at[2] = 0., _ => up(&mut p.at) } }
+            for p in &mut o.points { p.name = match p.name { "grip_r" => "grip_l", "grip_l" => "grip_r", n => n } }
+        }
         o
     }
 

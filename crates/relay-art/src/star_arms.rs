@@ -357,9 +357,11 @@ pub fn arms(builder: &mut GlobalsBuilder) {
         let m = a.light();
         let shield = a.weapon == "shield";
         let left = one_of(&b, "hand", if shield || a.weapon == "bow" { "left" } else { "right" }, &["right", "left"])? == "left";
-        let own = m.points.iter().find(|p| p.name == if shield || a.weapon == "bow" { "grip_l" } else { "grip_r" }).expect("it has a grip");
-        let other = m.points.iter().find(|p| p.name == "grip_l").filter(|p| p.name != own.name);
+        let grip = |n: &str| m.points.iter().find(|p| p.name == n);
+        let other = grip("grip_l").filter(|_| !shield && a.weapon != "bow");
         let both = b.bool("both", other.is_some())?;
+        // One hand has a pole where it is in balance, which is where the other hand would be.
+        let own = grip("grip_r").filter(|_| both || a.weapon == "crossbow").or(grip("grip_l")).or(grip("grip_r")).expect("it has a grip");
         if both && other.is_none() { anyhow::bail!("hold(): {} is held in one hand", a.weapon) }
         let [hand, second, socket] = if left { ["hand_l", "hand_r", "grip_l"] } else { ["hand_r", "hand_l", "grip_r"] };
         let names = v.downcast_ref::<KitValue>().expect("it is one").named(&b)?;
@@ -389,7 +391,8 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             // A pistol's grip is found better than told.
             let (at, axis) = if kind == Some(crate::rig::grip::Kind::Pistol) { (None, None) } else { (Some([0.; 3]), Some(way(own))) };
             let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
-            r.holds.push(hold(hand, None, at, axis, kind));
+            // Said by name: a gauntlet's plates hang on a hand too.
+            r.holds.push(hold(hand, Some(socket.into()), at, axis, kind));
             if let (true, Some(p)) = (both, other) { r.holds.push(hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(way(p)), None)) }
             Ok(())
         })?;
