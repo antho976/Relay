@@ -985,7 +985,12 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     let mut did = Vec::new();
     let mut breaths: Vec<(f64, f64)> = Vec::new();
     let mut crept: Vec<[f64; 2]> = Vec::new();
-    for m in moves {
+    // A loop of crawling is only that: laid a cycle longer at either end, and cut out of the middle.
+    let mut round = None;
+    if c.looped && fresh && moves.last().is_some_and(|m| matches!(m.to, To::Crawl | To::Belly)) {
+        return Err("go(\"crawl\") and go(\"belly\") say themselves how long their loop is: give the clip no length, and `speed` and `cycles` here".into());
+    }
+    for (nth, m) in moves.iter().enumerate() {
         let begin = p.now;
         if p.at == At::Stand || p.at == At::Kneel { p.down = m.knee }
         p.help = m.hands;
@@ -1023,9 +1028,13 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
             let own = seconds(p.at, step);
             p.go(step, m.seconds.map_or(own * b.size.slow, |s| s * own / usual));
         }
-        if m.to == To::Crawl { p.crawl(m.speed as f32, m.cycles); }
-        if m.to == To::Belly { let from = p.now; p.belly(m.speed as f32, m.cycles); crept.push([from, p.now]) }
-        did.push(json!({"go": format!("{:?}", m.to).to_lowercase(), "from": round(begin), "to": round(p.now)}));
+        let creeps = matches!(m.to, To::Crawl | To::Belly);
+        let turns = creeps && c.looped && nth + 1 == moves.len();
+        let (from, cycles) = (p.now, m.cycles + if turns { 2 } else { 0 });
+        if m.to == To::Crawl { p.crawl(m.speed as f32, cycles); }
+        if m.to == To::Belly { p.belly(m.speed as f32, cycles); crept.push([from, p.now]) }
+        if turns { let one = (p.now - from) / cycles as f64; round = Some([from + one, one * m.cycles as f64]) }
+        did.push(json!({"go": format!("{:?}", m.to).to_lowercase(), "from": round_to(begin), "to": round_to(p.now)}));
         if m.hold > 0. {
             breaths.push((p.now, p.now + m.hold));
             p.stay(p.now + m.hold);
@@ -1105,6 +1114,14 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     let rests = [0, 1].map(|k| (0..n).map(|i| along(&p.hands[k], i as f64 / fps, None)[3].clamp(0., 1.)).collect::<Vec<f32>>());
     super::acting::clear::hands(f, &mut own.frames, own.fps, false, [false; 2], |k, i| ((1. - rests[k][i]) * 2.5).min(1.));
     super::lap::on_thighs(f, &b.rest, &mut own.frames, &b.arms, laid);
+    if let Some([from, long]) = round {
+        let (frames, goes) = rounded(f, &own.frames, b.pelvis, from * fps, long * fps);
+        (own.frames, c.roam.goes) = (frames, goes);
+        // From here on it is as long as that.
+        crept.iter_mut().for_each(|w| *w = [0., long]);
+        did = vec![json!({"go": format!("{:?}", moves[moves.len() - 1].to).to_lowercase(), "from": 0., "to": round_to(long)})];
+    }
+    let n = own.frames.len();
     super::feet::helpers(f, &mut own);
     c.frames.append(&mut own.frames);
     if !c.morphs.is_empty() {
@@ -1118,7 +1135,37 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     Ok(())
 }
 
-fn round(t: f64) -> f64 { (t * 100.).round() / 100. }
+fn round_to(t: f64) -> f64 { (t * 100.).round() / 100. }
+
+/// So many frames from one on as a loop on its spot, its hips over its root; and how far it goes in that.
+fn rounded(f: &Figure, frames: &[Vec<Trs>], pelvis: usize, from: f64, long: f64) -> (Vec<Vec<Trs>>, V3) {
+    let last = frames.len() - 1;
+    let n = (long.round() as usize).max(2);
+    let mut out: Vec<Vec<Trs>> = (0..=n).map(|i| {
+        let t = (from + long * i as f64 / n as f64).min(last as f64);
+        let k = (t as usize).min(last - 1);
+        frames[k].iter().zip(&frames[k + 1]).map(|(a, b)| a.mix(b, (t - k as f64) as f32)).collect()
+    }).collect();
+    let hips: Vec<V3> = out.iter().map(|p| globals(&f.joints, p)[pelvis].t).collect();
+    let d = sub(hips[n], hips[0]);
+    let goes = [d[0], d[1], 0.];
+    let on = |i: usize| mul(goes, i as f32 / n as f32);
+    let mid = mul((0..n).fold([0.; 3], |s, i| add(s, sub(hips[i], on(i)))), 1. / n as f32);
+    for (i, p) in out.iter_mut().enumerate() {
+        let g = globals(&f.joints, p);
+        let to = sub(sub(g[pelvis].t, on(i)), [mid[0] - g[0].t[0], mid[1] - g[0].t[1], 0.]);
+        let at = Trs { t: to, ..g[pelvis] };
+        p[pelvis] = f.joints[pelvis].parent.map_or(at, |u| at.from(&g[u]));
+    }
+    // What the floor made a little different goes over into how it begins.
+    let first = out[0].clone();
+    let soft = (n / 5).clamp(1, 8);
+    for (i, p) in out.iter_mut().enumerate().skip(n + 1 - soft) {
+        let x = (i + soft - n) as f32 / soft as f32;
+        *p = p.iter().zip(&first).map(|(a, b)| a.mix(b, x * x * (3. - 2. * x))).collect();
+    }
+    (out, goes)
+}
 
 /// The thing a part is nearest to in a frame.
 fn nearest(c: &Clip, f: &Figure, j: &Joints, part: &Part, i: usize) -> usize {
