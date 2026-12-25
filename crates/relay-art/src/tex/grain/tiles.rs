@@ -590,3 +590,14 @@ pub fn matted(p: &mut Plot) {
     let bowl: Vec<f32> = blow.iter().map(|c| dome((c[0] * 1.25).min(1.))).collect();
     put!(p, |i| 0.085 * MM * (0.45 - bowl[i]) * (0.75 + 0.5 * blow[i][2]) + 0.012 * MM * lumps[i], 0.10 * bowl[i] + 0.05 * lumps[i] - 0.04, 0.10 * (0.5 - bowl[i]) + 0.03 * lumps[i]);
 }
+
+pub fn ground(p: &mut Plot) {
+    // Metal that was milled, then gone over with a fine belt and carried since: lines closer than an eye parts them, which only
+    // draw the light out a little; a hairline now and then.
+    let lie = p.cloud([30. * MM, 0.10 * MM], 2, 0.6, 0., 1);
+    let cuts = p.strokes(lines(2600, [3., 18.], [0.05, 0.10], 0.010, 2), None);
+    let hair = hairs(p, 150, 6., 3);
+    let haze = p.cloud([3.4 * MM, 3.4 * MM], 4, 0.66, 0.4, 4);
+    put!(p, |i| 0.0009 * MM * lie[i] - 0.0016 * MM * cuts[i] - 0.004 * MM * hair[i],
+        0.006 * lie[i] - 0.012 * cuts[i] + 0.03 * hair[i], 0.010 * lie[i] + 0.022 * cuts[i] + 0.06 * hair[i] + 0.012 * haze[i]);
+}
