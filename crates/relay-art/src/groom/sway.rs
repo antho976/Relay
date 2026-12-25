@@ -112,6 +112,17 @@ pub fn swayed(f: &Figure, kept: &Kept) -> Swayed {
     let all: Vec<(V3, f32)> = grooms.iter().flat_map(|g| &g.0).flat_map(|l| { let mut s = 0.; l.nodes.iter().enumerate().map(move |(k, p)| { if k > 0 { s += len(sub(*p, l.nodes[k - 1])) } (*p, s * 1.5) }) }).collect();
     if all.is_empty() { return Swayed { hang: vec![None; f.grooms.len()], ..out } }
     let under = Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), joints: f.joints.clone(), ..Default::default() };
+    // A hat goes with the head and the hair under it: beside its brim a lock would be thrown out from under it.
+    let under = match (&f.bare, f.joints.iter().position(|j| crate::rig::moved::plain(&j.name) == "head")) {
+        (Some(bare), Some(head)) => {
+            let own: std::collections::HashSet<[u32; 3]> = bare.mesh.positions.iter().map(|p| p.map(f32::to_bits)).collect();
+            let hat = |v: u32| !own.contains(&under.mesh.positions[v as usize].map(f32::to_bits)) && under.skin[v as usize].iter().filter(|h| h.0 as usize == head).map(|h| h.1).sum::<f32>() > 0.99;
+            let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
+            let on: Vec<bool> = tris.iter().map(|t| !t.iter().all(|v| hat(*v))).collect();
+            if on.contains(&false) { under.with_faces(|t| on[t]) } else { under }
+        }
+        _ => under,
+    };
     let wall = crate::rig::swing::wall(&under, f, false, &all);
     for (g, (lines, by)) in f.grooms.iter().zip(grooms) {
         let mut firsts = Vec::new();

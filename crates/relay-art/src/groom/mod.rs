@@ -414,7 +414,8 @@ impl Groom {
                 let (u, v) = (ground[k], ground[k + 1]);
                 b.push(std::array::from_fn(|j| mix(u[j], v[j], t)));
                 let r = &self.roof[own.clone()];
-                c.push(mix(r[k], r[k + 1], t));
+                // By the edge of a hat it is under it still.
+                c.push(r[k].min(r[k + 1]));
             }
             (a, b, c, turn, at[0])
         };
@@ -595,7 +596,7 @@ impl Groom {
             let k = (x as usize).min(p.n - 2);
             let t = x - k as f32;
             let lies = |q: V3| {
-                let (mut up, mut over, mut roof) = ([0f32; 3], 0., 0.);
+                let (mut up, mut over, mut roof) = ([0f32; 3], 0., f32::MAX);
                 for (j, w) in r.w.iter().enumerate() {
                     if *w <= 0. { continue }
                     let g = r.by[j] as usize * p.n + k;
@@ -604,7 +605,7 @@ impl Groom {
                     (0..3).for_each(|c| up[c] += w * v[c]);
                     let high = dot(sub(q, lerp(p.at[g], p.at[g + 1], t)), [v[0], v[1], v[2]]);
                     over += w * (v[3] + high);
-                    roof += w * (mix(p.roof[g], p.roof[g + 1], t) - high);
+                    if *w > 0.12 { roof = roof.min(p.roof[g].min(p.roof[g + 1]) - high) }
                 }
                 (up, over, roof)
             };

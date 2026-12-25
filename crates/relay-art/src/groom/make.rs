@@ -247,7 +247,22 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     };
     for x in guides { g.guides.extend(x.at); g.ground.extend(x.ground); g.roof.extend(x.roof) }
     if blunt { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm) }
+    if land.has_hat() { g.under_hat(&land) }
     Ok(g)
+}
+
+impl Groom {
+    /// What would come out through a hat ends in it: it is pressed under there, and no one sees what becomes of it.
+    fn under_hat(&mut self, land: &Land) {
+        let points = self.points();
+        // A shorter one waves otherwise and may come through elsewhere: it is looked at again.
+        for _ in 0..5 {
+            let s = self.strands(&self.posed(None, points), 1);
+            let cut: Vec<Option<f32>> = s.at.par_chunks(s.n).map(|l| (1..s.n).find(|k| land.through(l[k - 1], l[*k])).map(|k| (k as f32 - 1.) / (s.n - 1) as f32)).collect();
+            if cut.iter().all(Option::is_none) { break }
+            for (i, c) in s.which.iter().zip(cut) { if let Some(c) = c { let r = &mut self.roots[*i as usize]; r.long = (r.long.min(1.) * c * 0.8).max(0.01) } }
+        }
+    }
 }
 
 fn near_cell(area: f64, many: usize) -> f32 { (area / many.max(1) as f64).sqrt() as f32 }
