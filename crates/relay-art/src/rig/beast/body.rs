@@ -152,7 +152,7 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<Claw> {
     let nodes: Vec<Node> = p.trunk.iter().map(|t| Node { at: place(t[0], t[1], 0.), r: [t[4], t[4], t[2], t[3]], square: t[5] }).collect();
     put(m, &nodes, UP, [0.035, 0.03], 0.01, false);
     let nodes: Vec<Node> = p.neck.iter().map(|n| Node { at: neck_at(p, n[0]), r: [n[3], n[3], n[1], n[2]], square: 2. }).collect();
-    put(m, &nodes, [0., 0.6, 1.], [0.05, 0.05], 0.07, false);
+    put(m, &nodes, [0., 0.6, 1.], [0.12, 0.05], 0.09, false);
     // The throat, from under the jaw to the neck's front.
     let before = nodes[nodes.len() - 2];
     let under = |n: &Node, over: V3| add(n.at, relay_mesh::math::mul(over, -0.45 * n.r[3]));
@@ -162,6 +162,13 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<Claw> {
     let over = if over[2] < 0. { relay_mesh::math::mul(over, -1.) } else { over };
     let [_, bottom, half] = h.outline(0.17);
     m.bar(h.p(0., 0.17, bottom * 0.52), under(&before, over), (half * 0.62).min(-bottom * 0.62) * h.long, before.r[3] * 0.60, 0.05, false);
+    // The two long muscles from the skull to the breast bone, which fill the angle between throat and chest.
+    if p.trunk.len() > 3 && p.four() {
+        let t = &p.trunk[p.trunk.len() - 3];
+        let end = place(t[0], t[1] - 0.45 * t[3], t[4] * 0.42);
+        let a = under(&nodes[1], over);
+        m.bar(add(a, [t[4] * 0.36, 0., 0.]), end, nodes[1].r[0] * 0.48, t[3] * 0.40, 0.09, true);
+    }
     // ---- legs
     m.part = Part::Arm;
     let fore: Vec<[f32; 3]> = p.fore[1..].to_vec();
