@@ -679,8 +679,9 @@ pub fn hull(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 /// The outermost surface where `far` (by the grid's row and the place) goes above zero, points
 /// `step` apart in the box. Outside is what can be reached from the box's sides: what is measured
 /// from may be open, or many bodies that go through each other. `cut`: some of it goes on past the
-/// sides, so only their corners are sure to be outside.
-fn outer(lo: V, hi: V, step: f64, cut: bool, far: &(dyn Fn(usize, V) -> f64 + Sync), then: &(dyn Fn(V, f64) -> f64 + Sync)) -> Result<(Vec<V>, Vec<[u32; 4]>), String> {
+/// sides, so only their corners are sure to be outside. `shut`: whether something stands between two neighbours, for one that
+/// is wrapped nearer than the grid is wide: the outside went through a shirt into the air under it.
+fn outer(lo: V, hi: V, step: f64, cut: bool, shut: &dyn Fn(V, V) -> bool, far: &(dyn Fn(usize, V) -> f64 + Sync), then: &(dyn Fn(V, f64) -> f64 + Sync)) -> Result<(Vec<V>, Vec<[u32; 4]>), String> {
     let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - lo[k]) / step).ceil() as usize + 1);
     if n.iter().product::<usize>() > 12_000_000 {
         return Err(format!("a step of {step} m is too small for a garment on something {:.1} m tall", hi[2] - lo[2]));
@@ -702,7 +703,8 @@ fn outer(lo: V, hi: V, step: f64, cut: bool, far: &(dyn Fn(usize, V) -> f64 + Sy
     }
     while let Some(i) = todo.pop() {
         let (x, y, z) = (i % n[0], i / n[0] % n[1], i / n[0] / n[1]);
-        let mut go = |j: usize| if !out[j] && grid[j] > 0. { out[j] = true; todo.push(j) };
+        let place = |i: usize| [lo[0] + (i % n[0]) as f64 * step, lo[1] + (i / n[0] % n[1]) as f64 * step, lo[2] + (i / n[0] / n[1]) as f64 * step];
+        let mut go = |j: usize| if !out[j] && grid[j] > 0. && !((grid[i] + grid[j]) < step as f32 && shut(place(i), place(j))) { out[j] = true; todo.push(j) };
         if x > 0 { go(i - 1) }
         if x + 1 < n[0] { go(i + 1) }
         if y > 0 { go(i - n[0]) }
@@ -754,7 +756,7 @@ fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, Str
             if b[k] < to[k] { (to[k], cut) = (b[k], true) }
         }
     }
-    let (at, quads) = outer(from, to, cell, cut, &|_, p| wall.look(p, far as f32).map_or(far, |l| l.0.abs()) - off, &|_, d| d)?;
+    let (at, quads) = outer(from, to, cell, cut, &|_, _| false, &|_, p| wall.look(p, far as f32).map_or(far, |l| l.0.abs()) - off, &|_, d| d)?;
     // Back to the skin, but not onto it: a thin plate keeps two sides a cloth can tell apart.
     let at = at.into_par_iter().map(|p| wall.look(p, far as f32 * 2.).map_or(p, |(_, q, _)| add(q, mul(unit(sub(p, q)), 0.0025)))).map(narrow).collect::<Vec<_>>();
     Ok(Mesh::from_faces(at, &quads.iter().map(|q| q.as_slice()).collect::<Vec<_>>()).triangulate())
@@ -830,7 +832,7 @@ fn round(wall: &Wall, plan: &Plan, w: &Wear, ease: f64, step: f64, cut: Option<&
             rounds[z] = have.clone();
         }
     }
-    let (at, quads) = outer(lo, hi, step, false, &|z, p| {
+    let (at, quads) = outer(lo, hi, step, false, &|a, b| wall.between(a, b), &|z, p| {
         // One that lies closer than the grid is wide is all of the body's skin and what is under it, or the grid would see through it.
         let near = room(p);
         let d = wall.look(p, reach as f32).map_or(reach, |l| if near < step { l.0 } else { l.0.abs() }) - near;

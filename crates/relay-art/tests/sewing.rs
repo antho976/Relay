@@ -136,3 +136,10 @@ fn stars_go_one_to_a_pleat_and_a_ribbon_follows_the_folds() {
     let e = fault(&text("f.add(s.row('star5'), 'White')\n"));
     assert!(e.contains("star4") || e.contains("did you mean"), "{e}");
 }
+
+/// On a grid wider than cloth hangs off the body, the outside went through a shirt into the air under it, and the skirt over it had no waist.
+#[test]
+fn a_skirt_goes_over_a_shirt_that_stands_off_the_belly() {
+    let f = made("f = Figure('SK_A')\nf.human(tris=4000, masc=.6, muscle=.5)\nf.twist()\nf.add(cloth.wear('tshirt', on=f, sleeve=.5, step=.03), 'Top')\nf.add(cloth.wear('skirt', on=f, step=.03), 'Wool')\nf.done()\n");
+    assert!(f.mats.iter().any(|m| m == "Wool"));
+}
