@@ -205,7 +205,7 @@ impl<'a> Stride<'a> {
         let twist = own * m.twist * much + self.hill[2];
         let list = if self.run { mix(5.5, 4.5, self.fast) } else { 5.6 * slow.powf(0.5) } * m.list * (1. - 0.4 * side) * told.abs() * (1. + 0.4 * self.heels);
         let turned = if self.run { mix(16., 21., self.fast) } else { 10. * slow.powf(0.7) } * m.turn * told * less;
-        let lean = w.lean.unwrap_or(if way.back { 2.5 } else if self.run { mix(8.5, 19., self.fast) } else { 1.5 + 1.8 * slow } + if side > 0.3 { 1.5 * side } else { 0. } - 1.5 * self.heels) + m.lean + self.hill[0];
+        let lean = w.lean.unwrap_or(if way.back { 2.5 } else if self.run { mix(11., 20., self.fast) } else { 2.4 + 2.2 * slow } + if side > 0.3 { 1.5 * side } else { 0. } - 1.5 * self.heels) + m.lean + self.hill[0];
         // How it wanders: whole waves in the clip, so a loop meets.
         let slowly = |k: f64, late: f64| (TAU * (k * through + late)).sin();
         let reel = m.wander * (slowly(1., 0.10) + 0.5 * slowly(2., 0.37));
@@ -218,13 +218,14 @@ impl<'a> Stride<'a> {
         // Hips: the side that goes ahead leads, the free side drops.
         let hips_turn = -twist * one(apart) * back;
         let over = if self.run { one(mid + 0.01) } else { one(0.17) };
-        let hips_tip = -list * over;
+        // No two sides of a body are alike: one hip drops a little further, that shoulder hangs a little lower and its arm swings less.
+        let hips_tip = -list * (over + 0.07 * over * over);
         s.pelvis = [(lean * if self.run { 0.55 } else { 0.45 } + if self.run { 2.2 * two(self.stand * 0.9) } else { 0.9 * two(0.12) }) as f32, hips_turn as f32, hips_tip as f32];
         // The chest goes against them, a little after; what is told is on top of the hips.
         let late = 0.03;
-        let chest_turn = turned * one(apart + late + if self.run { 0.02 } else { 0.04 }) * back;
+        let chest_turn = 0.05 * turned + turned * one(apart + late + if self.run { 0.02 } else { 0.04 }) * back;
         // The shoulder over the foot that stands is the lower one.
-        let chest_tip = (0.42 * list.abs().max(1.) * m.roll) * if self.run { one(mid + 0.05) } else { one(0.17 + 0.05) } + if self.run { 0.8 } else { 1.0 * slow } * one(mid + 0.02) * m.sway.min(2.) + m.tilt + 5. * reel;
+        let chest_tip = (0.42 * list.abs().max(1.) * m.roll) * if self.run { one(mid + 0.05) } else { one(0.17 + 0.05) } + if self.run { 0.8 } else { 1.0 * slow } * one(mid + 0.02) * m.sway.min(2.) + m.tilt + 5. * reel - 0.7;
         let bend = lean * if self.run { 0.45 } else { 0.55 } + m.hunch + if self.run { 2.6 * two(mid + 0.07) } else { 1.5 * slow * two(0.10) } + 4. * reel2;
         s.chest = [bend as f32, (chest_turn - hips_turn) as f32, (chest_tip - hips_tip) as f32];
         // Eyes ahead: it gives a little to each step, a beat after the chest, and a little more to the side it leads with.
@@ -259,7 +260,7 @@ impl<'a> Stride<'a> {
         for k in 0..2 {
             let half = 0.5 * k as f64;
             // Never quite the same on both sides.
-            let own = [1., 0.92][k];
+            let own = [1., 0.88][k];
             // 1 as far ahead as it goes.
             let fore = |late: f64| -one(apart + late + half) * back;
             let (mean, wide, fold, more, in_, out) = if self.run {

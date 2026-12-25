@@ -102,6 +102,19 @@ impl Show<'_> {
         // Its blade's way as it is told, before that is the wrist's.
         let told = b.hit.aim[k];
         for k in 0..2 { self.d.ease(k, &mut b.hit) }
+        // Out of one blow into another that is wound up far from where that ended, the hand goes up and round outside the shoulder with its
+        // blade away from the head: straight across, the blade would go through the neck and be thrust out from there with the arm.
+        if chained && !foot && b.ups.is_empty() && self.d.hands[kk].long.is_some_and(|l| l[0] > 0.25 * self.d.size) {
+            let (last, wind) = (self.set, b.wind);
+            if (wind.arm[k][0] - last.arm[k][0]).hypot(wind.arm[k][1] - last.arm[k][1]) > 60. {
+                let mut m = last.mix(&wind, 0.5);
+                m.arm[k][0] = m.arm[k][0].max(24.);
+                m.arm[k][1] = (m.arm[k][1] + 14.).max(6.);
+                m.arm[k][2] = m.arm[k][2].max(0.72);
+                m.aim(k, [-0.52, 0.22, 0.82], [-0.30, -0.93, 0.10]);
+                b.ups.push((m, 0.5));
+            }
+        }
         let force = p.power.clamp(0.3, 2.) as f32;
         let g = self.stance.set;
         b.long[0] *= 0.8 + 0.2 * force as f64;

@@ -3,7 +3,7 @@
 
 use super::act::{bend, turned_to};
 use super::hand::{held_in, mix, ready, Digits, Hand, Side};
-use super::math::{inv, qmul, turn, Trs};
+use super::math::{inv, qmul, slerp, turn, Trs};
 use super::moved::plain;
 use super::{globals, motion, Figure};
 use rayon::prelude::*;
@@ -23,21 +23,26 @@ pub fn flat(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3
     }
 }
 
-/// Hands of `frames` put on the thighs under them, each `much` of the way at a frame.
-pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3]], much: [Vec<f32>; 2]) {
+/// Hands of `frames` put on the thighs under them, each `much` of the way at a frame. `fell`: on cloth as it swung, which lies in flaps.
+pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3]], much: &[Vec<f32>; 2], fell: bool) {
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
     let find = |n: &str| names.iter().position(|x| x == n);
     let (Some(pelvis), Some(spine)) = (find("pelvis"), find("spine_01")) else { return };
     // All that is below the waist: thighs, and the coat or the skirt over them.
     let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
     let low: Vec<bool> = (0..names.len()).map(|j| j != pelvis && motion::under(f, j, pelvis) && !motion::under(f, j, spine)).collect();
+    // What swings from the waist too, but nothing of an arm or of the head.
+    let hung = super::swing::added(f);
+    let apart: Vec<bool> = names.iter().map(|n| n.starts_with("clavicle") || n.starts_with("neck")).collect();
+    let low: Vec<bool> = (0..names.len()).map(|j| low[j] || hung[j] && !(0..names.len()).any(|k| apart[k] && motion::under(f, j, k))).collect();
     let faces: Vec<[u32; 3]> = f.mesh.tris().filter(|t| t.iter().all(|v| owner.get(*v as usize).is_some_and(|o| low[*o]))).collect();
     if faces.len() < 20 { return }
-    for (arm, much) in arms.iter().zip(&much) {
+    for (arm, much) in arms.iter().zip(much) {
         let on: Vec<usize> = (0..frames.len()).filter(|i| much[*i] > 0.6).collect();
         if on.is_empty() { continue }
         let Ok(h) = Hand::of(f, &f.joints[arm[2]].name, &[]) else { continue };
         let size = h.k.max(0.05);
+        let off = |side: &Side, p: V3, down: V3| if fell { side.over(p, down, 0.05 * size, 0.25 * size) } else { side.far(p, 0.25 * size) };
         let step = on.len().div_ceil(12);
         let mut looks: Vec<usize> = on.iter().copied().step_by(step).collect();
         if let Some(l) = on.last().filter(|l| !looks.contains(l)) { looks.push(*l) }
@@ -58,7 +63,7 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
             let down = turn(to.r, h.palm);
             let mut all = 0f32;
             for _ in 0..4 {
-                let Some(gap) = palm.iter().filter_map(|p| side.far(to.point(*p), 0.25 * size)).min_by(f32::total_cmp) else { break };
+                let Some(gap) = palm.iter().filter_map(|p| off(&side, to.point(*p), down)).min_by(f32::total_cmp) else { break };
                 let by = (gap - NEAR * size).clamp(-0.12 * size, 0.12 * size);
                 all += by;
                 to.t = add(to.t, mul(down, by));
@@ -85,7 +90,7 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
                 for s in 0..=FINE {
                     let d = bent(s as f32 / FINE as f32);
                     let m = h.moves(&d);
-                    let gap = skin.iter().filter_map(|i| side.far(to.point(h.point(*i, &m)), 0.25 * size)).fold(f32::MAX, f32::min);
+                    let gap = skin.iter().filter_map(|i| off(side, to.point(h.point(*i, &m)), turn(to.r, h.palm))).fold(f32::MAX, f32::min);
                     if gap < NEAR * size { if s > 0 { best = bent((s as f32 - 0.5) / FINE as f32) } else { best = d } break }
                 }
                 laid[k] = best[k];
@@ -105,4 +110,53 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
             turned_to(f, p, arm[2], g.r, 1.);
         }
     }
+}
+
+/// Arms on their way turned no faster than `most` degrees a frame: what is over that is spread over the frames about it, by
+/// halves, until none is. `held`: how much a hand rests on something at a frame; one that does stays as it is.
+pub fn calm(frames: &mut [Vec<Trs>], arms: &[[usize; 3]], held: &[Vec<f32>; 2], most: f32) {
+    let n = frames.len();
+    for (arm, held) in arms.iter().zip(held) {
+        for j in arm {
+            for _ in 0..60 {
+                let goes: Vec<f32> = (1..n).map(|i| super::math::degrees(qmul(inv(frames[i - 1][*j].r), frames[i][*j].r))).collect();
+                if goes.iter().all(|a| *a <= most) { break }
+                let was: Vec<_> = frames.iter().map(|p| p[*j].r).collect();
+                let mut went = false;
+                for i in 1..n.saturating_sub(1) {
+                    if held[i] > 0.97 || goes[i - 1].max(goes[i]) <= most { continue }
+                    frames[i][*j].r = slerp(was[i], slerp(was[i - 1], was[i + 1], 0.5), 0.6);
+                    went = true;
+                }
+                if !went { break }
+            }
+        }
+    }
+}
+
+/// The clips of a figure whose hands lie on its thighs, with those laid where a coat or a skirt that swings came to rest: they were
+/// first laid on it as it hangs stiffly, and a coat that has fallen open leaves them in the air a hand's breadth over the knee.
+pub struct Laid(Vec<(usize, Vec<Vec<Trs>>)>);
+
+/// Whether any of that is to be done.
+pub fn lies(f: &Figure) -> bool { !f.chains.is_empty() && f.clips.iter().any(laps) }
+
+fn laps(c: &super::Clip) -> bool { c.lap.len() == c.frames.len() && c.lap.iter().flatten().any(|x| *x > 0.6) }
+
+pub fn swung(f: &Figure) -> Laid {
+    let rest = globals(&f.joints, &f.rest());
+    let find = |n: String| f.joints.iter().position(|j| plain(&j.name) == n);
+    let arms: Vec<[usize; 3]> = ["l", "r"].iter().filter_map(|s| Some([find(format!("upperarm_{s}"))?, find(format!("lowerarm_{s}"))?, find(format!("hand_{s}"))?])).collect();
+    if arms.len() < 2 { return Laid(Vec::new()) }
+    Laid(f.clips.iter().enumerate().filter(|(_, c)| laps(c)).map(|(i, c)| {
+        let mut own = super::Clip { fps: c.fps, frames: c.frames.clone(), ..Default::default() };
+        on_thighs(f, &rest, &mut own.frames, &arms, &[0, 1].map(|k| c.lap.iter().map(|x| x[k]).collect()), true);
+        super::helpers::drive(f, &mut own);
+        super::feet::helpers(f, &mut own);
+        (i, own.frames)
+    }).collect())
+}
+
+impl Laid {
+    pub fn onto(&self, f: &mut Figure) { for (i, frames) in &self.0 { f.clips[*i].frames.clone_from(frames) } }
 }

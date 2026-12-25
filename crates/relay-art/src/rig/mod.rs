@@ -86,6 +86,7 @@ pub mod hide;
 pub mod lining;
 pub mod look;
 pub mod press;
+pub mod veil;
 pub mod wear;
 pub mod whole;
 
@@ -140,6 +141,9 @@ pub struct Clip {
     pub physics: crate::physics::bake::Baked,
     /// How much each hand does something of the clip's own and lets go what the figure has it hold: a side, a frame.
     pub free: Vec<(usize, Vec<f32>)>,
+    /// How much each hand lies on a thigh, a side, a frame, for it to be laid there once more on the cloth as that fell ([`lap::swung`]).
+    /// Not as long as the clip where that was cut or stretched since: then it is left.
+    #[serde(default)] pub lap: Vec<[f32; 2]>,
     /// What of note happens in it, and when: feet that land, blows, cues.
     #[serde(with = "crate::shelf::as_json")] pub events: Vec<acting::Event>,
     /// Seconds from and to in which it is not on its feet by intent: it rolls, or falls.

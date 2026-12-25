@@ -15,6 +15,10 @@ type Dot = ([u32; 3], [f32; 3]);
 /// Shoulder, elbow and hand; points of the hand's skin and of what it holds; the line of that; which side.
 type Armed = ([usize; 3], Vec<Dot>, Vec<V3>, usize);
 
+/// How far out an arm goes as it is asked, of its length, and how far it goes at most to be out of the way of something.
+const SOFT: f32 = 0.88;
+const MOST: f32 = 0.965;
+
 fn put(at: &[V3], d: &Dot) -> V3 { (0..3).fold([0.; 3], |s, k| add(s, mul(at[d.0[k] as usize], d.1[k]))) }
 
 /// Points spread over what hangs at a hand and is not of it: a box has corners only, and goes in by its sides too.
@@ -198,7 +202,13 @@ fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool;
                     // A blade hangs on as it hung; a bare hand goes with its arm.
                     if !long.is_empty() { turned_to(f, p, j, g[j].r, 1.) }
                 } else {
-                    bend(f, p, *line, add(g[j].t, by[i]), None, 1., 0.);
+                    // No further than an arm goes that is still bent: one sent out past its length is pulled straight, and its elbow snaps as
+                    // it is let go of again.
+                    let from = g[line[0]].t;
+                    let (to, long) = (sub(add(g[j].t, by[i]), from), len(sub(g[line[1]].t, from)) + len(sub(g[j].t, g[line[1]].t)));
+                    let far = len(to);
+                    let most = if far > SOFT * long { long * (SOFT + (MOST - SOFT) * (1. - (-(far / long - SOFT) / (MOST - SOFT)).exp())) } else { far }.max(far.min(len(sub(g[j].t, from))));
+                    bend(f, p, *line, add(from, mul(to, most / far.max(1e-6))), None, 1., 0.);
                     turned_to(f, p, j, g[j].r, 1.);
                 }
                 next[i] = true;

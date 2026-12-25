@@ -495,3 +495,17 @@ fn a_hand_told_to_be_a_fist_is_one_as_it_stands() {
     let (open, fist) = (bends(""), bends("f.hand('hand_l', 'fist')\n"));
     assert!(fist < 0.75 * open, "{fist} of {open}");
 }
+
+/// One blow into another that is wound up on the other side of the head: the arm goes there, and is at no frame thrown there.
+#[test]
+fn no_arm_jumps_between_two_blows() {
+    let f = one(&format!("{SWORD}f.clip('BO').strike('backhand').strike('overhead')\nf.clip('OB').strike('overhead').strike('backhand')\nf.clip('SO').strike('slash').strike('overhead')\n"));
+    for n in ["BO", "OB", "SO"] {
+        let c = f.clip(n).unwrap();
+        for bone in ["lowerarm_r", "upperarm_r"] {
+            let j = f.joint(bone).unwrap();
+            let (worst, at) = c.frames.windows(2).enumerate().map(|(i, w)| (relay_art::rig::math::degrees(relay_art::rig::math::qmul(relay_art::rig::math::inv(w[0][j].r), w[1][j].r)) * c.fps / 30., i)).fold((0f32, 0), |m, x| if x.0 > m.0 { x } else { m });
+            assert!(worst < 36., "{n}: {bone} turns {worst} degrees in a thirtieth of a second at {} s", at as f32 / c.fps);
+        }
+    }
+}
