@@ -130,7 +130,7 @@ pub fn menu(s: &mut Shop, p: &Piece) {
 /// A pair of them, kicked off by the bed: a sole, and a vamp of felt over the toes.
 pub fn slippers(s: &mut Shop, p: &Piece) {
     let [w, d, h] = p.size;
-    for (e, a, y) in [(-1., 9., 0.), (1., -14., 0.018)] {
+    for (e, a, y) in [(-1., -22., 0.), (1., -9., 0.018)] {
         s.on(turned([e * w * 0.27, y, 0.], [0., 0., a]), |s| {
             // How wide it is from heel to toe.
             let wide = |u: f64| w * 0.19 * (0.80 + 0.20 * (u * 3.6 - 0.9).sin()) * (1. - (2. * u - 1.).abs().powf(5.)).max(0.02).sqrt();
@@ -140,13 +140,15 @@ pub fn slippers(s: &mut Shop, p: &Piece) {
             let o2: Vec<[f64; 2]> = o.iter().map(|q| [q[0] * 0.95, q[1] * 0.97]).collect();
             s.plate("Linen", &o2, 0.0075, 0.014, 0.003, 0.);
             // The vamp: from its open edge to the toe, an arch across that comes down.
-            let arch = |u: f64, grow: f64| -> Vec<D3> { let r = wide(u) + grow; let t = (u - 0.50) / 0.50; let top = (h - 0.014) * (1. - t * t * 0.80) + grow; (0..=12).map(|i| { let g = std::f64::consts::PI * i as f64 / 12.; [-r * g.cos(), at_y(u) - 0.010 * g.sin() * (1. - t), 0.006 + top * g.sin().powf(0.75)] }).collect() };
-            let mut l: Vec<Vec<D3>> = (0..=9).map(|i| arch(0.50 + 0.495 * i as f64 / 9., 0.002)).collect();
+            let arch = |u: f64, grow: f64| -> Vec<D3> { let r = wide(u) + grow; let t = ((u - 0.44) / 0.56).clamp(0., 1.); let top = (h - 0.014) * (1. - 0.52 * t) * (1. - t.powi(5)).sqrt() + grow; (0..=12).map(|i| { let g = std::f64::consts::PI * i as f64 / 12.; [-r * g.cos(), at_y(u) - 0.010 * g.sin() * (1. - t), 0.006 + top * g.sin().powf(0.75)] }).collect() };
+            // Closer together toward the toe, where it turns down.
+            let along = |i: usize| { let q = 1. - i as f64 / 12.; 1. - 0.56 * q.powf(1.7) };
+            let mut l: Vec<Vec<D3>> = (0..=12).map(|i| arch(along(i), 0.002)).collect();
             for v in &mut l { v.reverse() }
             s.sheet_of("Leather", &l);
-            let l: Vec<Vec<D3>> = (0..=9).map(|i| arch(0.50 + 0.495 * i as f64 / 9., -0.002)).collect();
+            let l: Vec<Vec<D3>> = (0..=12).map(|i| arch(along(i), -0.002)).collect();
             s.sheet_of("Linen", &l);
-            s.bar("Linen", &arch(0.50, 0.), 0.0040, 8);
+            s.bar("Linen", &arch(0.44, 0.), 0.0040, 8);
         });
     }
 }
