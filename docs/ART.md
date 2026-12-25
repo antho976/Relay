@@ -309,13 +309,17 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). Once painted, a beast with hair grows its coat from it
   as strands, unasked (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand
   of the colour the paint has at its root (`tex/tone.rs`). `f.groom("fur", ...)` says otherwise how it is to be, and `f.beast(hair="solid")`
-  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.4 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), each as fine as the picture is there (`uv.rs::FINER`: skin under long hair is laid half as fine as the rest, legs half as fine again, feet twice), grown by the
+  keeps the locks of mesh. A game gets it as layers and strips. The layers (`groom/pelt.rs`) are the skin's own surface twelve times over itself wherever hair
+  grows, face, ears and paws too, each farther out along the hair's lie, up to 3.4 of the groom's cm; one tiling picture of hairs says how high each reaches and a
+  layer's vertex colour how high it is, so they thin outward, and has the coat's colour as well. Strips lie over them only where the coat is longer than 3.6 cm (`TALL`). A coat has 126,000 triangles unasked, three
+  quarters of them its layers', and never more than half of what `done(tris=)` gives the figure; `f.groom("fur", tris=)` says another number. A sparser version has fewer and coarser layers, and under 12 % of
+  the triangles it is the painted skin alone. Unreal gets a material of its own for both, `M_Art_Fur` (`unreal_py/art_fur.py`), rough and plain as here: `"cards": True` in a picture's `of` shows what a game has. Under it all, on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), each as fine as the picture is there (`uv.rs::FINER`: skin under long hair is laid half as fine as the rest, legs half as fine again, feet twice), grown by the
   same `Hide::hair` as the strands, so that no place is bare. Strands and strips go
   with the bones and with the shapes of the face (`Groom.stir`). A coat is drawn by the strand while a pixel is under 6 mm, which is a whole
   animal in a picture; farther off, and in a game, as strips (`groom/lay.rs`). A strip is cut along the
-  lie: from a root through strand after strand that lies in line, until it is some ten times as long as wide, and then the next is begun from a hair none
-  covers yet, so that they lie like tiles; as narrow as 50,000 triangles allow. Its picture has the locks of those strands in rows, each lock with a
-  width and a shade of its own, so that a copy of it 8 pixels wide still reads as hair; it is made as light as the skin's paint is there, its roots ragged,
+  lie: from a root through strand after strand that lies in line, until it is some six times as long as wide, and then the next is begun from a hair none
+  covers yet, so that they lie like tiles; as narrow as its triangles allow. Its picture has the locks of those strands in rows, few hairs side by side, each with a
+  point, a width and a shade of its own: a lock that ran together into one point would be a leaf from farther off; it is made as light as the skin's paint is there, its roots ragged,
   so that no line shows where strips begin. Over the edge of a furred ear hair grows outward; in its hollow none is long enough for a strip. The material says `coat`: it lies on a body, so Unreal lets no light through it.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread

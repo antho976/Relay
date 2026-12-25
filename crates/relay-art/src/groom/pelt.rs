@@ -327,6 +327,10 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
     let tris = g.tris.map_or(TRIS as f64, |t| t as f64 * LAYERED);
     let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
     let mut top = 1e-3f32;
+    let names = if f.named.is_empty() { &f.mats } else { &f.named };
+    let slots = f.mesh.u32s("named").or_else(|| f.mesh.u32s("mat"))?;
+    let rims: Vec<[V3; 3]> = (0..f.mesh.faces()).filter(|t| names.get(slots[*t] as usize).is_some_and(|n| matches!(n.as_str(), "Eye" | "Nose"))).map(|t| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|k| f.mesh.positions[v[k] as usize]) }).collect();
+    let bare = (!rims.is_empty()).then(|| relay_mesh::bvh::Bvh::new(rims));
     let made: Vec<Piece> = shares.iter().map(|share| {
         if *share < BARE { return Piece::default() }
         // Half of what is left out is layers, half is triangles of each.
@@ -340,7 +344,9 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
             t.iter().for_each(|v| up[*v as usize] = add(up[*v as usize], n));
         }
         up.iter_mut().for_each(|n| *n = unit(*n));
-        let here = g.here(at, &up);
+        let mut here = g.here(at, &up);
+        // Round an eye and a nose there is a rim no hair grows on, narrower than a layer's triangles.
+        if let Some(b) = &bare { here.par_iter_mut().zip(at).for_each(|(h, p)| if let (Some(h), Some(n)) = (h, b.nearest(*p, 0.9 * g.cm)) { h.much *= ease((len(sub(n.1, *p)) / g.cm - 0.40) / 0.45) }) }
         let tris: Vec<[u32; 3]> = tris.into_iter().filter(|t| t.iter().any(|v| here[*v as usize].is_some_and(|h| h.much > 0.))).collect();
         let way: Vec<V3> = here.iter().map(|h| h.map_or([0., 1e-3, 0.], |h| h.way)).collect();
         // As long as half of a hair is seen of it, the rest under the next.
