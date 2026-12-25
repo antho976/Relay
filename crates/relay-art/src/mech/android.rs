@@ -246,7 +246,13 @@ fn arm(m: &mut Works, number: &str) {
     m.bolts(&o.go([0., 0., 0.012]), &[[-0.016, -0.036], [0.016, -0.036], [-0.013, 0.038], [0.013, 0.038]], 0.0030);
     m.of_stuff(Steel).pipe(&g.go([0., 0., k * 0.90]), 0.030, 0.018, 0.014, 0.003);
     m.ram("piston_elbow_*", ("upperarm_*", f.p([0., -0.050, l * 0.52])), ("lowerarm_*", g.p([0., -0.046, 0.052])), 0.0105);
-    m.hose(("upperarm_*", f.p([0.036, 0.012, l * 0.77]), f.v([1., 0.1, 0.8])), ("lowerarm_*", g.p([0.044, 0.014, k * 0.27]), g.v([1., 0.1, -0.8])), 0.20, 0.0068);
+    // Its leads go through the middle of the elbow, as those of the knee do.
+    for (d, r) in [(0f32, 0.0058f32), (0.015, 0.0046)] {
+        if d > 0. && !m.small() { continue }
+        m.on("upperarm_*").cable(&[f.p([0.034, 0.012 - d, l * 0.73]), f.p([0.050, 0.016 - d, l * 0.82]), f.p([0.060, 0.010 - d * 0.6, l - 0.024]), f.p([0.059, 0.003 - d * 0.3, l - 0.008]), f.p([0.053, 0., l - 0.001])], r);
+        m.on("lowerarm_*").cable(&[g.p([0.053, 0., 0.002]), g.p([0.060, 0.004 - d * 0.4, 0.011]), g.p([0.061, 0.012 - d, 0.030]), g.p([0.056, 0.015 - d, 0.050]), g.p([0.044, 0.014 - d, 0.070])], r);
+    }
+    m.on("upperarm_*").of_stuff(Steel).drum(&f.side([1., 0., 0.], [0.041, 0., l]), 0.0125, 0.014, 0.002);
 }
 
 fn hand(m: &mut Works) {
@@ -331,7 +337,14 @@ fn leg(m: &mut Works, number: &str) {
     m.ram("piston_knee_*", ("thigh_*", f.p([0., -0.066, l * 0.28])), ("calf_*", g.p([0., -0.068, 0.066])), 0.0125);
     m.rod = 0.685;
     m.ram("piston_ankle_*", ("calf_*", g.p([0., -0.060, n * 0.66])), ("foot_*", add(a, [0., 0.056, -0.022])), 0.0090);
-    m.hose(("thigh_*", f.p([0.050, -0.016, l * 0.80]), f.v([1., -0.3, 0.8])), ("calf_*", g.p([0.052, -0.022, 0.100]), g.v([1., -0.3, -0.8])), 0.12, 0.0075);
+    // Its lines go through the middle of the knee, by a union there: one end of them stays with the thigh, one with the calf.
+    let mid = add(k, mul(OUT, 0.066));
+    for (d, r) in [(0f32, 0.0068f32), (0.017, 0.0054)] {
+        if d > 0. && !m.small() { continue }
+        m.on("thigh_*").cable(&[f.p([0.046, -0.010 - d, l * 0.76]), f.p([0.064, -0.018 - d, l * 0.84]), add(mid, [0.012, 0.022 + d, 0.034]), add(mid, [0.010, 0.006 + d * 0.5, 0.010]), add(mid, [0.003, 0.003, 0.002])], r);
+        m.on("calf_*").cable(&[add(mid, [0.003, 0.003, -0.003]), add(mid, [0.012, 0.010 + d * 0.5, -0.013]), add(mid, [0.012, 0.024 + d, -0.040]), g.p([0.064, -0.022 - d, 0.086]), g.p([0.048, -0.016 - d, 0.125])], r);
+    }
+    m.on("thigh_*").of_stuff(Steel).drum(&Fr::face(sub(mid, mul(OUT, 0.008)), OUT, UP), 0.0145, 0.014, 0.002);
 }
 
 fn foot(m: &mut Works) {
