@@ -155,7 +155,8 @@ impl Ground {
     }
 
     /// Things in one picture where the other has nothing near, and the pixels of those of the
-    /// reference. What there has the colours of what it grows from is that thing being larger.
+    /// reference. What there has the colours of what it grows from, with no ground between the two,
+    /// is that thing being larger.
     pub fn only(&self, k: &Known, metre: f32) -> (Vec<Only>, Vec<bool>) {
         let (w, h) = (self.w, self.h);
         let high = self.high();
@@ -187,7 +188,13 @@ impl Ground {
                         let q = y * w + x;
                         if side.on[q] && self.mine.on[q] && to_mine[q] == 0. && (x + by >= l.b[0]) { round.push(side.lab[q]) }
                     } }
-                    if deep < high * 0.15 && !round.is_empty() && share_of(&round, &c) > 0.5 && apart(&main_colours(&round, 3)[0].0, &c) < 0.09 { continue }
+                    // A pale gold ring round a head may be as near to skin as skin is, and shows the ground inside it.
+                    let gap = |p: usize| {
+                        let (q, at) = (near_mine[p] as usize, |i: usize| [(i % w) as f32, (i / w) as f32]);
+                        q < w * h && (1..10).any(|k| { let (a, b, t) = (at(p), at(q), k as f32 / 10.); !side.on[(a[1] + (b[1] - a[1]) * t).round() as usize * w + (a[0] + (b[0] - a[0]) * t).round() as usize] })
+                    };
+                    let grown = || px.iter().filter(|p| gap(**p)).count() * 10 < px.len() * 3;
+                    if deep < high * 0.15 && grown() && !round.is_empty() && share_of(&round, &c) > 0.5 && apart(&main_colours(&round, 3)[0].0, &c) < 0.09 { continue }
                     px.iter().for_each(|p| apart_px[*p] = true);
                 }
                 out.push(Only { want, size: [(l.b[2] - l.b[0]) as f32 * metre, (l.b[3] - l.b[1]) as f32 * metre], share: l.n as f32 / all, at: [(mid % w) as f32, (mid / w) as f32], b: l.b, region: near(&k.region), part: near(&k.part), colour: called(c).into() });
