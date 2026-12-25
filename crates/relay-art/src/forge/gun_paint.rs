@@ -37,6 +37,9 @@ fn engraved(g: &Gun) -> Vec<Layer> {
 /// Lighter or darker by so many times.
 fn by(c: Rgb, k: f64) -> Rgb { c.map(|x| (x * k).min(1.)) }
 
+/// How far in from an edge it is still one, metres: one width for all coats, since each more is looked for on the whole gun.
+const EDGE: f64 = 0.0034;
+
 /// What all coats of one gun share: how used it is, noise of its own seed, and where it is handled.
 #[derive(Clone)]
 struct Hand { wear: f64, seed: u32, rub: Field }
@@ -56,14 +59,14 @@ impl Hand {
 
     /// Where a coat is gone. An edge goes first at its very crest, so what is rubbed little shows a hair's line there that
     /// fades out, and what is rubbed much a broad one.
-    fn bared(&self, wide: f64) -> Field {
-        let edge = Field::Edge(wide);
+    fn bared(&self) -> Field {
+        let edge = Field::Edge(EDGE) * 1.42 + Field::Num(-0.42);
         let grain = (self.along(0.0040, 2) + Field::Num(-0.5)) * 0.34 + (self.cloud(0.0100, 4) + Field::Num(-0.5)) * 0.30;
         (edge.clone().step(0.04, 1.) + grain + self.rubbed() * 1.25).step(0.98, 1.50) * edge.step(0.03, 0.30)
     }
 
     /// Where hands have polished it and it is still there: soft, and wider than what is bare.
-    fn polished(&self, wide: f64) -> Field { (Field::Edge(wide) * 0.75 + self.rub.clone() * 0.35 + (self.cloud(0.030, 11) + Field::Num(-0.5)) * 0.7).step(0.25, 1.15) * self.rubbed().step(0., 0.8) }
+    fn polished(&self) -> Field { (Field::Edge(EDGE) * 0.85 + self.rub.clone() * 0.35 + (self.cloud(0.030, 11) + Field::Num(-0.5)) * 0.7).step(0.25, 1.15) * self.rubbed().step(0., 0.8) }
 
     /// Long thin scratches, a few, where it is handled.
     fn scratches(&self, k: u32) -> Field {
@@ -88,8 +91,8 @@ impl Hand {
         let half = if metal > 0. { [0, 1, 2].map(|k| (c[k] * bare[k]).sqrt() * 0.9) } else { by(c, 1.3) };
         vec![
             self.coat(c, rough, metal, 10),
-            Layer { color: Some(Paint::One(half)), rough: Some(Field::Num((rough - 0.10).max(0.22))), metal: Some(Field::Num(if metal > 0. { metal.max(0.7) } else { 0.15 })), mask: Some(self.polished(0.0050) * 0.62), ..Layer::default() },
-            Layer { color: Some(Paint::Ramp(self.along(0.0030, 13), vec![by(bare, 0.72), bare])), rough: Some(Field::Num(0.38)), metal: Some(Field::Num(1.)), mask: Some((self.bared(0.0024) * 0.92).max(self.scratches(12) * 0.6)), ..Layer::default() },
+            Layer { color: Some(Paint::One(half)), rough: Some(Field::Num((rough - 0.10).max(0.22))), metal: Some(Field::Num(if metal > 0. { metal.max(0.7) } else { 0.15 })), mask: Some(self.polished() * 0.62), ..Layer::default() },
+            Layer { color: Some(Paint::Ramp(self.along(0.0030, 13), vec![by(bare, 0.72), bare])), rough: Some(Field::Num(0.38)), metal: Some(Field::Num(1.)), mask: Some((self.bared() * 0.92).max(self.scratches(12) * 0.6)), ..Layer::default() },
             self.grime(),
         ]
     }
@@ -105,7 +108,7 @@ impl Hand {
         vec![
             coat,
             Layer { color: Some(Paint::One(by(c, 0.70))), rough: Some(Field::Num(rough + 0.16)), metal: Some(Field::Num(1.)), mask: Some(old), ..Layer::default() },
-            Layer { color: Some(Paint::One(by(c, 1.12))), rough: Some(Field::Num((rough - 0.08).max(0.16))), metal: Some(Field::Num(1.)), mask: Some((self.polished(0.0036) * 0.8).max(self.scratches(24) * 0.45)), ..Layer::default() },
+            Layer { color: Some(Paint::One(by(c, 1.12))), rough: Some(Field::Num((rough - 0.08).max(0.16))), metal: Some(Field::Num(1.)), mask: Some((self.polished() * 0.8).max(self.scratches(24) * 0.45)), ..Layer::default() },
             self.grime(),
         ]
     }
@@ -116,7 +119,7 @@ impl Hand {
         coat.height = Some(Field::Noise(Pattern { octaves: 1, seed: 31, ..Pattern::new(Kind::Fbm, 0.0010) }) * 2.2e-5);
         vec![
             coat,
-            Layer { color: Some(Paint::One(by(c, 1.38))), rough: Some(Field::Num(rough - 0.20)), mask: Some(self.polished(0.0040) * 0.70), fill: 0.7, ..Layer::default() },
+            Layer { color: Some(Paint::One(by(c, 1.38))), rough: Some(Field::Num(rough - 0.20)), mask: Some(self.polished() * 0.70), fill: 0.7, ..Layer::default() },
             self.grime(),
         ]
     }

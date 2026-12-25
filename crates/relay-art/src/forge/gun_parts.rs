@@ -146,7 +146,7 @@ impl Bench {
             // Two hollows down each side.
             let line = |k: f64, w: f64, s: f64| -> Shape {
                 let l: Vec<Ring> = (1..n - 1).map(|i| { let r = rings[i]; let (sn, c) = r.lean.to_radians().sin_cos(); Ring { at: [r.at[0] + c * r.long * k, s * (r.wide + 1.0), r.at[2] + sn * r.long * k], long: w, wide: 1.7, square: 2., lean: r.lean, egg: 0. } }).collect();
-                Bench { fine: Fine { loft: if self.fine.seg > 1 { 12 } else { 8 }, ..self.fine }, ..Bench::new("game") }.loft(&l, [1., 1.])
+                Bench { fine: Fine { loft: if self.fine.seg > 1 { 12 } else { 8 }, ..self.fine }, ..Bench::new("game") }.loft(&l, [1., 0.])
             };
             cut(body, [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect())
         } else { body };
