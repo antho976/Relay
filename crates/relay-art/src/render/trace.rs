@@ -87,6 +87,15 @@ fn marks(f: &super::scene::Face, m: &Met) -> V3 {
     std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.)
 }
 
+/// Where light that wandered under a surface comes out: the smooth side's way there and the flat's, how wide that flat is, and what is left of the light.
+struct Out {
+    at: V3,
+    n: V3,
+    flat: V3,
+    wide: f32,
+    keep: V3,
+}
+
 /// A point moved off its surface, by as little as numbers can tell there (Wächter and Binder 2019).
 fn off(p: V3, n: V3) -> V3 {
     std::array::from_fn(|k| {
@@ -1013,7 +1022,7 @@ impl Scene {
     /// Sends a path on under a soft surface, from where it comes out again; false when it does not. `matte`: what
     /// its matte part gives back.
     fn under(&self, t: &mut Way, p: &Point, matte: V3, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
-        let Some((q, n, k)) = self.wander(p, p.s.color, p.soft, r) else { return false };
+        let Some(Out { at: q, n, flat, wide, keep: k }) = self.wander(p, p.s.color, p.soft, r) else { return false };
         // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there.
         // What went under does not come out square to the wall of a crease: less of a steep lean than of a slight one.
         let lean = sub(p.ns, p.nv);
@@ -1022,12 +1031,16 @@ impl Scene {
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep = std::array::from_fn(|i| t.keep[i] * matte[i] / p.s.color[i].max(1e-4) * k[i]);
         t.past = false;
-        let pt = Point { at: q, ng: n, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q, nv: n, wide: 0., soft: 0. };
+        // It starts off the face it came out of, by that one's own way: by a smooth side that leans it would start under it.
+        let pt = Point { at: q, ng: flat, ns: n, across: frame(n), s: Surface::matte([1.; 3]), emit: [0.; 3], front: true, mat: p.mat, lift: q, nv: n, wide, soft: 0. };
         let odds = self.lights.odds(q, Some(n));
         out.light = add(out.light, by(t.keep, self.aimed(&pt, [0., 0., 1.], &odds, rules, r)));
         let w = cosine(r.two());
-        (t.o, t.d) = (off(q, n), pt.world(w));
-        t.last = Some((q, odds, w[2] * std::f32::consts::FRAC_1_PI));
+        let way = pt.world(w);
+        let slant = dot(way, flat);
+        (t.o, t.d) = (off(q, flat), if slant > 0. { way } else { sub(way, mul(flat, 2. * slant)) });
+        // What smooth sides send into the flat finds lights by aiming alone, as in `sent`.
+        t.last = Some((q, odds, if slant > 0. { w[2] * std::f32::consts::FRAC_1_PI } else { 1e-6 }));
         (t.eye, t.through, t.least, t.bounced, t.parting) = (false, false, 0.25, t.bounced + 1, 1.);
         true
     }
@@ -1065,7 +1078,7 @@ impl Scene {
     /// Light under a surface: it goes in, is thrown about by what is there, and comes out somewhere
     /// near. How far it goes and how much is left are made so that an even light gives back `color`
     /// (Kulla and Conty 2017).
-    fn wander(&self, p: &Point, color: V3, soft: f32, r: &mut Sampler) -> Option<(V3, V3, V3)> {
+    fn wander(&self, p: &Point, color: V3, soft: f32, r: &mut Sampler) -> Option<Out> {
         let c = color.map(|c| c.clamp(0.002, 0.995));
         let left = c.map(|a| 1. - (-5.09406 * a + 2.61188 * a * a - 4.31805 * a * a * a).exp());
         // Red goes further than blue in skin and wax: each colour as far as it is bright.
@@ -1076,6 +1089,8 @@ impl Scene {
         let up = dot(d, p.ng);
         if up > 0. { d = sub(d, mul(p.ng, 2. * up)) }
         let mut o = off(p.at, mul(p.ng, -1.));
+        // How many more sheets of its own it is under than the one it came by.
+        let mut more = 0u32;
         for step in 0..96 {
             let u = r.two();
             // One colour chooses how far; the others are weighed against it.
@@ -1102,22 +1117,34 @@ impl Scene {
             if let Some(h) = hit {
                 let all: f32 = (0..3).map(|i| odds[i] * e[i]).sum();
                 keep = std::array::from_fn(|i| keep[i] * e[i] / all.max(1e-9));
+                let [a, b, c] = self.corners_of(&h, r.when);
+                let face = cross(sub(b, a), sub(c, a));
+                let at = add(a, add(mul(sub(b, a), h.u), mul(sub(c, a), h.v)));
                 let f = &self.faces[h.tri as usize];
+                // A bent arm's skin lies within itself: in through a second sheet, and out through it again, is not out of the arm.
+                let goes = (dot(face, d) > 0.) == p.front;
+                if f.mat == p.mat && (!goes || more > 0) {
+                    more = if goes { more - 1 } else { more + 1 };
+                    let on = unit(face);
+                    o = off(at, if dot(on, d) < 0. { mul(on, -1.) } else { on });
+                    continue;
+                }
                 if f.mat != p.mat {
                     // It has the color of where it comes out.
                     let m = &self.mats[f.mat as usize];
                     let own = if m.color_map.is_some() { m.read(uv(f.uv, &h), [1.; 3], 1.5, 0., f32::MAX).surface.color } else { m.color };
                     keep = std::array::from_fn(|i| keep[i] * (own[i] / color[i].clamp(0.002, 0.995)).min(8.));
                 }
-                let [a, b, c] = self.corners_of(&h, r.when);
                 let normal = self.ways_of(&h, r.when);
-                let at = add(a, add(mul(sub(b, a), h.u), mul(sub(c, a), h.v)));
                 let w = 1. - h.u - h.v;
                 let mut n = unit(std::array::from_fn(|i| normal[0][i] * w + normal[1][i] * h.u + normal[2][i] * h.v));
-                if dot(n, d) < 0. {
+                // Out is the way it goes through the face, whatever its smooth side leans to: a bent elbow's leans far.
+                if (dot(face, d) < 0.) != (dot(face, n) < 0.) {
                     n = mul(n, -1.);
                 }
-                return Some((at, n, keep));
+                let out = unit(face);
+                let wide = len(sub(b, a)).max(len(sub(c, a))).max(len(sub(c, b)));
+                return Some(Out { at, n, flat: if dot(out, d) < 0. { mul(out, -1.) } else { out }, wide, keep });
             }
             let all: f32 = (0..3).map(|i| odds[i] * e[i] / far[i]).sum();
             keep = std::array::from_fn(|i| keep[i] * left[i] * e[i] / far[i] / all.max(1e-9));
