@@ -404,7 +404,7 @@ pub struct Hit {
 
 /// What a pixel took from the detailed model: how far down its ray, which face, and the way that
 /// faces as the normal map holds it (along and up; out is what is left of one).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Under {
     pub t: f32,
     /// `u32::MAX`: the ray found nothing, so the light surface stands for itself.
@@ -412,7 +412,7 @@ pub struct Under {
     pub n: [f32; 2],
 }
 
-const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
+pub(super) const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
 
 /// Reads the detailed model onto each pixel, its direction from four rays; and the share of
 /// pixels on the model that found nothing.

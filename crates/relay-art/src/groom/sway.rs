@@ -15,12 +15,12 @@ const LINES: usize = 8;
 const PLACES: usize = 7;
 
 /// What the clips of a figure make of its hair: bones after those it had, their poses, and what the guides hang on.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Swayed {
     joints: Vec<Joint>,
     clips: Vec<Vec<Vec<Trs>>>,
     chains: Vec<Chain>,
-    said: Vec<Said>,
+    #[serde(with = "crate::shelf::as_json")] said: Vec<Said>,
     /// Of each groom, where its guides hang on other bones than before.
     hang: Vec<Option<Vec<Hang>>>,
 }

@@ -139,6 +139,7 @@ pub fn texture(r: &Robot, c: &Coat, span: Span) -> Texture {
         size,
         auto: false,
         quick: None,
+        shown: None,
         margin: (size / 512).max(2),
         light: false,
         plain: false,

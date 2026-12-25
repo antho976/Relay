@@ -33,7 +33,9 @@ toml = "1"
 # Pictures: relay-solid draws a finished asset as the v5 window does; png writes them.
 relay-solid = { path = "../relay-solid" }
 png = "0.18"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
+# What took long to make, on disk for the next call (`shelf.rs`): numbers to the last bit.
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Characters in: FBX is what Unreal, Mixamo and the shops hand out, and it has no text to parse.
 ufbx = "0.11"

@@ -18,7 +18,7 @@ relay-solid, the drawing the v5 window already uses.
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Vehicles | `star_vehicle.rs`, `vehicle/` | `f.vehicle()`, `forge.vehicle()`: `shell.rs` (surfaces unrolled to metres, panels cut out of them, sweeps), `rig.rs` (parts, bones, points), `gear.rs` (wheels, seats, steering), one file a kind, `wreck.rs`, `coat.rs` (paint, mud, rust), `moves.rs` (clips) |
 | Finishing | `finish.rs`, `round.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (2 GB) |
+| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (4 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
@@ -135,10 +135,20 @@ and assets have a cap of their own above that, an eighth of the machine's memory
 of (`render/keep.rs`) and the last bodies clothes were made on (`rig/make.rs`) are counted, but go only by their own rules. A new
 kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never in a list that goes by how many it has.
 
-Disk (`~/.cache/relay-art`, 2 GB, `RELAY_ART_DISK_MB`): what fell (`cloth/`), each set of painted pictures (`maps/`, `tex/shelf.rs`) and what
-was measured of a figure (`said/`), so that a call with `--local`, or a daemon started anew, makes the body and its clips again and
-paints only the set whose stuff changed. The keys hold the program itself: another build reads none of it. What was not asked for
-longest goes first; it is trimmed as it is written, by a call with no daemon too.
+Disk (`~/.cache/relay-art`, 4 GB, `RELAY_ART_DISK_MB`): every stage of a figure that took over 250 ms, each by all it came from and
+nothing else, so that a call with `--local`, or a daemon started anew, makes again what an edit changed and no more: what fell
+(`cloth/`), the weights of each garment (`dress/`), the body (`bodies/`), its clips, how its cloth swings (`swings/`, `swung/`), the shapes and hidden faces
+of its clothes (`mended/`), its hair (`hair/`, found by the room it grew in, `rooms/`) and the strips of that (`cards/`), the layout and
+rays under its pictures (`baked/`, `probes/`), the last painting (`painted/`: a new colour paints its own material's pixels over
+it), whole sets of pictures (`maps/`) and what was measured of it (`said/`). They are written by a thread of their own once the answer is out; `--local` ends when that is done
+(`shelf.rs`, `later`, `settled`). A stage is a type that says itself how it is written (serde, `postcard`), read by `Engine::had` and
+written by `Engine::keep`; `tests/disk.rs` edits one thing at a time and holds what is read back against one made anew, byte for byte. The keys hold the program itself: another build reads none of it.
+What was not asked for longest goes first; it is trimmed as it is written, by a call with no daemon too.
+
+What a call takes while it works (`mem.rs`): the C library gives large pieces back as they are freed; sets of pictures that would
+take over 1 GB together are painted one after the other; and before a painting begins it waits for those of other calls when both
+would not fit into what the machine, or the limit the program runs under, has left. While other calls are at work what is kept is held to 2.5 GB.
+A finished picture that shows all of one figure is painted no larger than it can show (`Texture::enough`), unless the whole of it is in hand, and its answer says so; files and nearer views have the size the recipe says.
 
 ## Solids
 

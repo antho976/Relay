@@ -122,7 +122,7 @@ impl Mat {
 
 /// Which way green points in the normal map written as a file: down for Unreal, up for Godot.
 /// Inside a `.glb` it is always up, as glTF has it; both engines read that right.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Green {
     Unreal,
@@ -130,7 +130,7 @@ pub enum Green {
 }
 
 /// Where the pictures go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Out {
     Glb,
@@ -171,6 +171,9 @@ pub struct Texture {
     /// For a draft: no larger than this, unless it is painted whole already.
     #[serde(skip)]
     pub quick: Option<u32>,
+    /// For a picture so many pixels long that shows all of it: no larger than can be seen there ([`Texture::enough`]).
+    #[serde(skip)]
+    pub shown: Option<u32>,
     pub margin: u32,
     /// The game's mesh is made without bevels and lumps, which are baked into the normal map.
     pub light: bool,
@@ -205,6 +208,31 @@ impl Texture {
     }
 }
 
+impl Texture {
+    /// The same on the smallest pictures that hold a pixel for each of a picture `shown` long with all of `m` in it; none
+    /// where that is no smaller. A pose may be more compact than it stands here, and a turn shows it from nearer: so a quarter more.
+    pub fn enough(&self, m: &Mesh, names: &[String]) -> Option<Texture> {
+        let (lo, hi) = m.bounds()?;
+        let long = (0..3).map(|k| hi[k] - lo[k]).fold(0f32, f32::max) as f64;
+        // What is laid finer (an eye, five times) takes room from the rest, which is what must still have its pixel; so must what
+        // is laid coarser, if there is enough of it to be seen.
+        let (close, mat) = (m.u32s(uv::CLOSE), m.u32s("mat"));
+        let (mut each, mut all) = (vec![0f64; names.len()], 0f64);
+        let times: Vec<f64> = names.iter().map(|n| self.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1)).collect();
+        for f in 0..m.faces() {
+            let (a, k) = (m.face_area(f) as f64, mat.map_or(0, |s| s[f] as usize));
+            let t = times.get(k).copied().unwrap_or(1.) * close.map_or(1., |c| uv::FINER[(c[f] as usize).min(3)] as f64);
+            if let Some(e) = each.get_mut(k) { *e += a }
+            all += a * t * t;
+        }
+        let some: f64 = each.iter().sum::<f64>() / 20.;
+        let least = each.iter().zip(&times).filter(|e| *e.0 > some).map(|e| *e.1).fold(1., f64::min);
+        let need = self.shown? as f64 * 1.25 / long.max(1e-6) * (all / 0.62).sqrt() / least;
+        let most = [1024u32, 2048].into_iter().find(|s| *s as f64 >= need).filter(|_| !self.auto)?;
+        Texture { quick: Some(most), shown: None, ..self.clone() }.small()
+    }
+}
+
 /// Some of a model's materials, painted on a picture of their own.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Set {
@@ -228,7 +256,7 @@ pub struct Tile {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Color,
     /// Green up.
@@ -245,14 +273,14 @@ pub enum Kind {
 }
 
 /// The pictures of one model, as PNG files, and what is said of them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Maps {
     pub size: u32,
     pub material: String,
     pub green: Green,
     pub out: Out,
     pub files: Vec<(Kind, Arc<Vec<u8>>)>,
-    pub said: Said,
+    #[serde(with = "crate::shelf::as_json")] pub said: Said,
     /// Metres the picture goes across, and how strong the fine tiles are, where it has them.
     pub grain: Option<[f32; 2]>,
     /// The model's other sets, each with its material; they have none here themselves.
@@ -355,28 +383,51 @@ pub struct Baked {
     pub layout: uv::Layout,
     pub tangent: Vec<[f32; 4]>,
     pub faces: Vec<u32>,
-    pub high: Option<Arc<bake::High>>,
+    /// How far off the detailed model was looked for, when there is one.
+    pub cage: Option<f32>,
     pub hits: Vec<bake::Under>,
     pub missed: f32,
     probes: Mutex<field::Probes>,
 }
 
+/// What of it lies on the disk: without the detailed mesh, which its faces are of, and with no more of its pixels than are on the model.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Lain {
+    layout: uv::Layout,
+    tangent: Vec<[f32; 4]>,
+    faces: Vec<u32>,
+    hits: Option<Vec<bake::Under>>,
+    missed: f32,
+    cage: Option<f32>,
+}
+
 impl Baked {
+    fn lain(&self) -> Lain {
+        let hits = self.cage.map(|_| self.hits.iter().zip(&self.faces).filter(|x| *x.1 != u32::MAX).map(|x| *x.0).collect());
+        Lain { layout: self.layout.clone(), tangent: self.tangent.clone(), faces: self.faces.clone(), hits, missed: self.missed, cage: self.cage }
+    }
+
+    fn of(l: Lain) -> Option<Baked> {
+        let mut some = l.hits.iter().flatten();
+        let hits = if l.hits.is_some() { l.faces.iter().map(|f| if *f == u32::MAX { Some(bake::MISS) } else { some.next().copied() }).collect::<Option<Vec<_>>>()? } else { Vec::new() };
+        Some(Baked { layout: l.layout, tangent: l.tangent, faces: l.faces, cage: l.cage, hits, missed: l.missed, probes: Mutex::default() })
+    }
+
     fn bytes(&self) -> usize {
-        self.faces.len() * 4 + self.hits.len() * std::mem::size_of::<bake::Under>() + self.layout.uv.len() * 36 + self.high.as_ref().map_or(0, |h| h.bytes()) + self.faces.len() * 4
+        self.faces.len() * 4 + self.hits.len() * std::mem::size_of::<bake::Under>() + self.layout.uv.len() * 36 + self.faces.len() * 4
     }
 }
 
 /// The last few bakes, by the shapes they were made from; and the noise their last paintings
 /// worked out (`field::Worked`), by bake and pattern, in a budget of its own: losing some costs
-/// only the time to work it out again, never a bake. And the last paintings, for the next to start from.
-pub struct Kept(Mutex<crate::cache::Lru<Baked>>, Mutex<crate::cache::Lru<field::Worked>>, Mutex<crate::cache::Lru<again::Painted>>);
+/// only the time to work it out again, never a bake. And the last paintings, for the next to start from; and the last detailed model.
+pub struct Kept(Mutex<crate::cache::Lru<Baked>>, Mutex<crate::cache::Lru<field::Worked>>, Mutex<crate::cache::Lru<again::Painted>>, Mutex<crate::cache::Lru<bake::High>>);
 
 impl Default for Kept {
     fn default() -> Kept {
         // 384 MB holds every pattern of three 2048 px models (textures.star); RELAY_ART_NOISE_MB sets it.
         let noise = std::env::var("RELAY_ART_NOISE_MB").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(384);
-        Kept(Mutex::new(crate::cache::Lru::new(300 << 20)), Mutex::new(crate::cache::Lru::new(noise << 20)), Mutex::new(crate::cache::Lru::new(192 << 20)))
+        Kept(Mutex::new(crate::cache::Lru::new(300 << 20)), Mutex::new(crate::cache::Lru::new(noise << 20)), Mutex::new(crate::cache::Lru::new(320 << 20)), Mutex::new(crate::cache::Lru::new(1)))
     }
 }
 
@@ -517,6 +568,11 @@ struct Laid {
     maps: Maps,
 }
 
+/// Bytes a pixel takes while it is painted: its face, its hit and heights, what was worked out of patterns, and its four pictures.
+const PIXEL: usize = 80;
+/// Sets that take more than this together are painted one after the other.
+const LARGE: usize = 1 << 30;
+
 /// Lays `f` out, bakes `high` onto it and paints it. `high`: the detailed mesh with the same parts
 /// first (`own` of them) and its material names; `f.mats` must be the first of those. `shade`: how
 /// far off a thing still darkens a place, in metres.
@@ -553,6 +609,10 @@ pub fn applied(f: &mut Finished, high: Option<High>, own: u32, Paints { t, real 
         (k, key, there)
     }).collect();
     if done.iter().any(|d| d.2.is_none()) {
+        // What painting them takes: one at a time where all at once would be too much, and after another call's where both would.
+        let takes: Vec<usize> = done.iter().filter(|d| d.2.is_none()).map(|d| { let s = ask(d.0, t).2.size as usize; s * s * PIXEL }).collect();
+        let (all, one_by_one) = (takes.iter().sum::<usize>(), detail.is_some() || takes.iter().sum::<usize>() > LARGE);
+        let _turn = crate::mem::turn(if one_by_one { takes.iter().copied().max().unwrap_or(0) } else { all });
         let real = real.map(|r| r()).transpose()?;
         let t = real.as_ref().unwrap_or(t);
         let one = |(k, key, there): (usize, Option<Key>, Option<Laid>), detail: &mut Option<Detail>| -> Result<_, String> {
@@ -563,7 +623,7 @@ pub fn applied(f: &mut Finished, high: Option<High>, own: u32, Paints { t, real 
             one.maps.material = name;
             Ok((k, key, Some(one)))
         };
-        done = if detail.is_some() { done.into_iter().map(|d| one(d, &mut detail)).collect::<Result<_, _>>()? } else { done.into_par_iter().map(|d| one(d, &mut None)).collect::<Result<_, _>>()? };
+        done = if one_by_one { done.into_iter().map(|d| one(d, &mut detail)).collect::<Result<_, _>>()? } else { done.into_par_iter().map(|d| one(d, &mut None)).collect::<Result<_, _>>()? };
     }
     let mut done: Vec<(usize, Laid)> = done.into_iter().filter_map(|(k, _, l)| Some((k, l?))).collect();
     done[0].1.maps.said.unpainted = f.mats.iter().zip(&whose).filter(|p| p.1.is_none()).map(|p| p.0.clone()).collect();
@@ -616,6 +676,7 @@ fn stands(slot: usize) -> String { format!("\u{2}{slot}\u{2}") }
 /// The faces `on` of a model laid out, baked and painted on one picture of the size `t` says.
 fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t: &Texture, shade: f64, kept: &Kept) -> Result<Laid, String> {
     let _now = crate::jobs::doing(|| format!("paints {} at {} px", f.name, t.size));
+    let mut clock = crate::now::clock("paint");
     let start = Instant::now();
     let names = match detail { Some(d) => d.made()?.1.clone(), None => f.mats.clone() };
     // What this picture is of: no rays and no patterns for the paint of what is in another set. A
@@ -631,19 +692,30 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     h.update(&on.iter().map(|b| *b as u8).collect::<Vec<_>>());
     hash_mesh(&mut h, &f.mesh);
     if let Some(d) = detail {
-        h.update(b"high");
+        h.update(b"high").update(&d.own.to_le_bytes());
         hash_mesh(&mut h, d.made()?.0);
     }
     let key = *h.finalize().as_bytes();
+    clock.at("the detailed mesh, keys");
     let found = kept.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key);
     let (mut uv_ms, mut bake_ms) = (0., 0.);
     let baked = match found {
         Some(b) => b,
-        None => {
+        None => 'baked: {
+            let had = shelf::disk().and_then(|d| crate::shelf::thing::<Lain>(&d, "baked", &key)).filter(|l| l.hits.is_some() == detail.is_some());
+            if let Some(l) = had {
+                clock.at("layout and hits read");
+                if let Some(b) = Baked::of(l) {
+                    let b = Arc::new(b);
+                    kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
+                    break 'baked b;
+                }
+            }
             let dense: Vec<f32> = slot.iter().map(|s| dense.get(*s as usize).copied().unwrap_or(1.)).collect();
             let mut layout = if t.keep { uv::kept(&f.mesh, &on, t.size)? } else { uv::unwrap(&f.mesh, &on, uv::Ask { size: t.size, margin: t.margin }, &dense) };
             let tangent = bake::tangents(&f.mesh, &layout.uv);
             uv_ms = ms(start);
+            clock.at("layout");
             let at = Instant::now();
             let (faces, twice) = bake::raster(&layout, t.size as usize, 2);
             layout.said.overlaps = twice;
@@ -654,15 +726,31 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
                 }
                 None => None,
             };
+            clock.at("the detailed mesh made ready");
             let (hits, missed) = match &high {
                 Some(h) => bake::under(&bake::Model::new(&f.mesh, &layout, &tangent), h, &faces, t.size as usize),
                 None => (Vec::new(), 0.),
             };
             bake_ms = ms(at);
-            let b = Arc::new(Baked { layout, tangent, faces, high, hits, missed, probes: Mutex::default() });
+            clock.at("hits");
+            let b = Arc::new(Baked { layout, tangent, faces, cage: high.as_ref().map(|h| h.cage), hits, missed, probes: Mutex::default() });
             kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(key, b.clone(), b.bytes());
+            if let Some(d) = shelf::disk().filter(|_| crate::shelf::long(start)) {
+                let b = b.clone();
+                crate::shelf::later(move || crate::shelf::put_thing(&d, "baked", &key, &b.lain()));
+            }
             b
         }
+    };
+    // It is as large as all the rest: kept for the last model alone, and made ready again for another.
+    let high = match detail {
+        Some(d) => {
+            if d.ready.is_none() { d.ready = kept.3.lock().unwrap_or_else(|e| e.into_inner()).get(&key) }
+            if d.ready.is_none() { d.ready = Some(Arc::new(bake::High::new(d.made()?.0.clone(), d.own, &f.mesh, baked.cage))) }
+            if let Some(h) = &d.ready { kept.3.lock().unwrap_or_else(|e| e.into_inner()).put(key, h.clone(), h.bytes()) }
+            d.ready.clone()
+        }
+        None => None,
     };
     let model = bake::Model::new(&f.mesh, &baked.layout, &baked.tangent);
     // What the paint asks of the shape, and how much sky each place sees, for the red of ORM.
@@ -676,15 +764,28 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     }
     let at = Instant::now();
     let have = std::mem::take(&mut *baked.probes.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut have = have;
+    // Each on the disk by itself: another paint may ask for one more, or for less.
+    let probe_key = |f: &Field| *blake3::Hasher::new().update(&key).update(serde_json::to_string(f).unwrap_or_default().as_bytes()).finalize().as_bytes();
+    if let Some(d) = shelf::disk() {
+        let more: Vec<_> = wanted.par_iter().filter(|w| !have.iter().any(|(f, _)| f == *w)).filter_map(|w| Some((w.clone(), crate::shelf::thing::<field::Small>(&d, "probes", &probe_key(w))?))).collect();
+        have.extend(more);
+    }
     let missing: Vec<Field> = wanted.iter().filter(|w| !have.iter().any(|(f, _)| f == *w)).cloned().collect();
     let mut probes = have;
-    probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) }));
+    let new = bake::probes(&model, high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) });
+    if let Some(d) = shelf::disk().filter(|_| crate::shelf::long(at)) {
+        let new = new.iter().map(|(f, s)| (probe_key(f), s.clone())).collect::<Vec<_>>();
+        crate::shelf::later(move || new.iter().for_each(|(k, s)| crate::shelf::put_thing(&d, "probes", k, s)));
+    }
+    probes.extend(new);
     probes.retain(|(f, _)| wanted.contains(f));
     bake_ms += ms(at);
+    clock.at("probes");
     // The patterns this painting runs, with what an earlier one worked out of them on this bake.
     let noise_key = |p: &field::Pattern| *blake3::Hasher::new().update(&key).update(serde_json::to_string(p).unwrap_or_default().as_bytes()).finalize().as_bytes();
     // Each is a number a pixel: of a 4096 px picture only the first ten are kept, or they would take more than all else.
-    let most = (640 << 20) / (t.size as usize * t.size as usize * 4).max(1);
+    let most = (640 << 20).min(crate::mem::left().unwrap_or(usize::MAX) / 6) / (t.size as usize * t.size as usize * 4).max(1);
     let mut worked: Vec<(field::Pattern, Arc<field::Worked>)> = Vec::new();
     {
         let mut noise = kept.1.lock().unwrap_or_else(|e| e.into_inner());
@@ -702,9 +803,11 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         }
     }
     let at = Instant::now();
+    let last = kept.2.lock().unwrap_or_else(|e| e.into_inner()).get(&key).or_else(|| again::Painted::read(&shelf::disk()?, &key, &baked.faces).map(Arc::new));
+    clock.at("the last painting");
     let ask = paint::Ask {
         model: &model,
-        high: baked.high.as_deref(),
+        high: high.as_deref(),
         faces: &baked.faces,
         hits: &baked.hits,
         side: t.size as usize,
@@ -718,12 +821,15 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         deep: t.out.deep(),
         worked,
         grain: (t.grain > 0.).then_some(baked.layout.said.density),
-        last: kept.2.lock().unwrap_or_else(|e| e.into_inner()).get(&key),
+        last,
     };
     let done = paint::paint(&ask, probes);
+    clock.at("the paint itself");
     if let Some(p) = done.painted {
         let bytes = p.bytes();
-        kept.2.lock().unwrap_or_else(|e| e.into_inner()).put(key, Arc::new(p), bytes);
+        let p = Arc::new(p);
+        kept.2.lock().unwrap_or_else(|e| e.into_inner()).put(key, p.clone(), bytes);
+        if let Some(d) = shelf::disk().filter(|_| crate::shelf::long(at)) { crate::shelf::later(move || p.write(&d, &key)) }
     }
     *baked.probes.lock().unwrap_or_else(|e| e.into_inner()) = done.probes;
     {
@@ -742,8 +848,8 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         worst_stretch: round(s.worst, 1e3),
         px_per_m: s.density.round(),
         overlaps: s.overlaps,
-        missed: baked.high.is_some().then(|| round(baked.missed, 1e4)),
-        cage: baked.high.as_ref().map(|h| round(h.cage, 1e5)),
+        missed: high.is_some().then(|| round(baked.missed, 1e4)),
+        cage: high.as_ref().map(|h| round(h.cage, 1e5)),
         outside: baked.layout.uv.iter().zip(baked.layout.piece.iter().flat_map(|p| [*p; 3])).filter(|(u, p)| *p != u32::MAX && u.iter().any(|x| !(-1e-4..=1.0001).contains(x))).count(),
         unpainted: Vec::new(),
         mean: round(done.mean, 1e3),

@@ -131,7 +131,7 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
 }
 
 /// What it looks like, apart from its shape: changing it grows nothing anew.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Look {
     /// As it is seen in a white light, linear.
     pub color: V3,
@@ -236,7 +236,7 @@ impl Look {
 }
 
 /// Where a strand grows and what leads it.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Root {
     pub at: V3,
     pub by: [u16; 3],
@@ -251,7 +251,7 @@ pub struct Root {
 }
 
 /// One groom on a figure as it stands at rest.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Groom {
     pub kind: String,
     pub mat: String,
@@ -358,7 +358,7 @@ pub fn drift(p: V3, seed: u32) -> V3 {
 
 /// What a face shape at its full does to a hair: how far its root goes, and how the hair turns about it (the axis, as
 /// long as the angle).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stir {
     pub go: V3,
     pub turn: V3,

@@ -286,12 +286,9 @@ impl Service {
     /// A fault inside a call (a panic) is answered as an error that says so, instead of closing
     /// the connection: the agent learns what broke, and the daemon goes on serving.
     pub fn handle(&self, req: &Value) -> Value {
-        let _job = (!matches!(s(req, "op"), Some("ping" | "spec" | "stats" | "now"))).then(|| crate::jobs::begin(req));
-        let run = || match s(req, "op") {
-            // Nothing to spread over threads: answered here, without the hop onto a pool.
-            Some("ping" | "spec" | "stats" | "now") => self.answer(req),
-            _ => crate::threads::run(|| self.answer(req)),
-        };
+        let _job = crate::jobs::is_work(req).then(|| crate::jobs::begin(req));
+        // Nothing to spread over threads: answered here, without the hop onto a pool.
+        let run = || if crate::jobs::is_work(req) { crate::threads::run(|| self.answer(req)) } else { self.answer(req) };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
             // Whatever became of the word on its way here: a call that was to end did not fail.
             if let Some(v) = crate::jobs::ended() { return v }

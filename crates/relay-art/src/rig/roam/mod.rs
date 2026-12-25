@@ -27,7 +27,7 @@ use relay_mesh::Mesh;
 use serde::{Deserialize, Serialize};
 
 /// What a clip says of where it goes, for its checks, its pictures and the game.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Roamed {
     pub under: Option<Under>,
     /// How far the game moves the body through a clip that stays on its spot.
@@ -110,7 +110,7 @@ fn keep_floor(f: &Figure, c: &mut Clip, base: &Trs, on: &[Vec<Trs>], pit: Option
 }
 
 /// What bears a body whose feet do not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Borne { Hands, Water, Air, Belly }
 

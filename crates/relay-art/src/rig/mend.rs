@@ -28,7 +28,7 @@ pub const NAME: &str = "fold_";
 type Push = HashMap<u32, V3>;
 
 /// The shapes, of the figure and of each sparser version, and how much of each every frame of every clip has.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Mended {
     shapes: Vec<Morph>,
     lods: Vec<Vec<Morph>>,
@@ -110,7 +110,8 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
     let mut left = need;
     let mut shapes: Vec<Morph> = Vec::new();
     let mut amounts: Vec<Vec<Vec<f32>>> = f.clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect();
-    let weigh = |p: &Push| p.values().map(|d| (len(*d) / k - LEFT).max(0.).powi(2)).sum::<f32>();
+    // In whole numbers: a map gives its points in another order each time, and a sum of fractions goes by that.
+    let weigh = |p: &Push| p.values().map(|d| ((len(*d) / k - LEFT).max(0.).powi(2) as f64 * 1e14) as u64).sum::<u64>() as f32 / 1e14;
     while shapes.len() < MOST {
         let Some((at, worst)) = left.iter().map(weigh).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
         // While there are not many, a spot of a finger's breadth is worth one too.

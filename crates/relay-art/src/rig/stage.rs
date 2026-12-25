@@ -17,7 +17,7 @@ pub struct Thing {
     hi: V3,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Stage {
     /// How high the floor is; none where there is none.
     pub floor: Option<f32>,
@@ -51,6 +51,21 @@ pub struct Off {
     pub out: V3,
     /// 0 for the floor, then the things from 1.
     pub of: usize,
+}
+
+/// Written as its name and its mesh; the rest is found on that.
+impl serde::Serialize for Thing {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { (&self.name, self.made, crate::shelf::Bytes(crate::shelf::packed(&self.mesh))).serialize(s) }
+}
+
+impl<'de> serde::Deserialize<'de> for Thing {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Thing, D::Error> {
+        let (name, made, b) = <(String, bool, crate::shelf::Bytes)>::deserialize(d)?;
+        let none = || serde::de::Error::custom("no mesh");
+        let mesh = crate::shelf::unpacked(&b.0).ok_or_else(none)?;
+        let (lo, hi) = mesh.bounds().ok_or_else(none)?;
+        Ok(Thing { name, wall: Wall::new(&mesh), mesh: Arc::new(mesh), made, lo, hi })
+    }
 }
 
 impl Thing {

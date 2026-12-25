@@ -172,7 +172,8 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     // work with counts too, so while others are at work the limit is a larger one.
     let (done, after) = std::sync::mpsc::channel::<(bool, Vec<u64>)>();
     {
-        let (most, all) = (opts.keep_bytes, opts.cache_bytes.max(opts.keep_bytes));
+        // No more than two and a half times as large: what goes is on the disk, and is there again in a moment.
+        let (most, all) = (opts.keep_bytes, opts.cache_bytes.clamp(opts.keep_bytes, opts.keep_bytes / 2 * 5));
         std::thread::spawn(move || while let Ok(mut last) = after.recv() {
             while let Ok(next) = after.try_recv() { last = next }
             let (others, steps) = last;
@@ -195,6 +196,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 busy.fetch_add(1, Ordering::Relaxed);
                 let from = crate::keep::next();
                 let mut on = String::new();
+                let mut work = false;
                 let answer = match serde_json::from_str::<Value>(&line) {
                     Err(e) => fail(format!("not JSON: {e}")),
                     Ok(req) if req["op"] == "shutdown" && req["force"] != true && !crate::jobs::others(req["root"].as_str().unwrap_or("")).is_empty() => {
@@ -218,13 +220,14 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                         let _ = write.flush();
                         crate::jobs::quit();
                     }
-                    Ok(req) if req["cache"].as_str().zip(keeps.as_deref()).is_some_and(|(a, b)| a != b) && !matches!(req["op"].as_str(), Some("ping" | "stats" | "now" | "spec")) => {
+                    Ok(req) if req["cache"].as_str().zip(keeps.as_deref()).is_some_and(|(a, b)| a != b) && crate::jobs::is_work(&req) => {
                         fail(format!("this daemon keeps what it makes in {}, and this call wants it in {}: two caches do not mix. Unset RELAY_ART_SOCKET, and each cache folder has a daemon of its own; or give each a socket of its own", keeps.as_deref().unwrap_or(""), req["cache"].as_str().unwrap_or("")))
                     }
                     Ok(mut req) => {
                         if let Some(o) = req.as_object_mut() { o.remove("cache"); }
                         // What it is about: a recipe or a file, in its worktree.
                         if let Some(of) = req["recipe"].as_str().or(req["path"].as_str()) { on = format!("{}/{of}", req["root"].as_str().unwrap_or("")) }
+                        work = crate::jobs::is_work(&req);
                         service.handle(&req)
                     }
                 };
@@ -232,10 +235,13 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 last.store(started.elapsed().as_secs(), Ordering::Relaxed);
                 let gone = writeln!(write, "{answer}").and_then(|_| write.flush()).is_err();
                 drop(answer);
-                let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
-                let hand = calls.after(&on, from);
-                let _ = done.send((others, calls.steps(hand)));
-                drop(calls);
+                // Whoever waits asks every few seconds what is being done. Were those taken for calls, three of them would be the last
+                // three, and all that the call they ask after used before would go while it is still at work.
+                if work {
+                    let mut calls = calls.lock().unwrap_or_else(|e| e.into_inner());
+                    let hand = calls.after(&on, from);
+                    let _ = done.send((others, calls.steps(hand)));
+                }
                 if gone {
                     break;
                 }

@@ -65,6 +65,9 @@ fn program() -> [u8; 32] {
     })
 }
 
+/// The folder what is kept lies in, each kind in one of its own.
+pub(crate) fn disk() -> Option<PathBuf> { folder()?.0.parent().map(|d| d.to_path_buf()) }
+
 /// Whether anything is kept at all.
 pub(super) fn on() -> bool { folder().is_some() }
 

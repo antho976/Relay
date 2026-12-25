@@ -6,6 +6,9 @@ use super::field::{Field, Scene};
 use super::orn::Sheets;
 use super::paint::Ask;
 use super::{Kind, Layer};
+use crate::cache::Key;
+use crate::shelf::Bytes;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// Of no material that is painted.
@@ -19,10 +22,11 @@ pub struct Painted {
     margin: usize,
     deep: bool,
     grain: Option<f32>,
-    layers: Vec<Option<Vec<Layer>>>,
-    over: Vec<Layer>,
-    shade: Option<Field>,
-    /// What was found on the model for it: none while another painting has it.
+    /// Each material's coats, by [`lies`].
+    coats: Vec<Option<[Key; 2]>>,
+    over: Key,
+    shade: Key,
+    /// What was found on the model for it: none while another painting has it, and in one off the disk.
     found: Mutex<Option<Found>>,
     /// Which material each pixel is of.
     pub kinds: Arc<Vec<u8>>,
@@ -38,7 +42,7 @@ pub struct Found { pub scene: Scene, pub sheets: Option<Sheets>, pub marked: boo
 
 /// Of one material: how many pixels, how bright they are together, how many are all but black and all but white. Whole
 /// numbers, so that it is the same in whatever order they are added up.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sum { all: u64, bright: u64, dark: u64, light: u64 }
 
 impl Sum {
@@ -66,41 +70,46 @@ fn found(f: &Field) -> bool {
     !matches!(f, Num(_) | Axis(_) | Flat(_) | Facing(_) | Toward(..) | Ball { .. } | Room(..) | Near { .. } | Part | Op { .. } | Step { .. } | Curve { .. } | Wave { .. } | Pow { .. })
 }
 
-/// Whether some coats lie as others do, and differ in no more than colour, gloss and what of metal they are.
-fn alike(a: &[Layer], b: &[&Layer]) -> bool {
+/// Some coats by all they are; and by how they lie, which is all that has to be the same for them to be painted over the
+/// last ones: these differ then in no more than colour, gloss and what of metal they are.
+fn lies<L: std::borrow::Borrow<Layer>>(coats: &[L]) -> [Key; 2] {
     let leaves = |l: &Layer| -> Vec<Field> { let mut out = Vec::new(); l.fields().for_each(|f| f.each(&mut |x| if found(x) { out.push(x.clone()) })); out };
     let shapes = |l: &Layer| l.height.is_some() || l.fill > 0. || l.level > 0. || l.alpha.is_some() || l.grain.is_some();
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| {
-        a.height == b.height && a.level == b.level && a.fill == b.fill && a.alpha == b.alpha && a.grain == b.grain && a.glow.is_some() == b.glow.is_some()
-            && (a.mask == b.mask || !shapes(a) && a.mask.is_some() == b.mask.is_some()) && leaves(a) == leaves(b)
-    })
+    let how: Vec<_> = coats.iter().map(|l| l.borrow()).map(|l| (&l.height, l.level, l.fill, &l.alpha, l.grain, l.glow.is_some(), l.mask.is_some(), l.mask.as_ref().filter(|_| shapes(l)), leaves(l))).collect();
+    [said(&coats.iter().map(|l| l.borrow()).collect::<Vec<_>>()), said(&how)]
 }
 
+fn said<T: serde::Serialize>(v: &T) -> Key { *blake3::hash(serde_json::to_string(v).expect("paint").as_bytes()).as_bytes() }
+
 impl Painted {
-    pub fn new(ask: &Ask, mut found: Found, kinds: Arc<Vec<u8>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
+    pub fn new(ask: &Ask, found: Found, kinds: Arc<Vec<u8>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
+        let mut found = found;
         if ask.side > TALL { found.scene.relief.clear() }
         Painted {
-            side: ask.side, margin: ask.margin, deep: ask.deep, grain: ask.grain, layers: ask.layers.iter().map(|l| l.as_ref().map(|l| l.iter().map(|l| (*l).clone()).collect())).collect(),
-            over: ask.over.iter().map(|l| (*l).clone()).collect(), shade: ask.shade.clone(), found: Mutex::new(Some(found)), kinds, from, sums, files, notes,
+            side: ask.side, margin: ask.margin, deep: ask.deep, grain: ask.grain, coats: ask.layers.iter().map(|l| l.as_ref().map(|l| lies(l))).collect(),
+            over: lies(&ask.over)[0], shade: said(&ask.shade), found: Mutex::new(Some(found)), kinds, from, sums, files, notes,
         }
     }
 
-    /// Which materials have to be painted again for what is asked now, and what was found on the model; none when it is
-    /// another painting altogether.
-    pub fn again(&self, ask: &Ask) -> Option<(Vec<bool>, Found)> {
-        let same = self.side == ask.side && self.margin == ask.margin && self.deep == ask.deep && self.grain == ask.grain && self.shade == ask.shade && self.layers.len() == ask.layers.len()
-            && self.over.len() == ask.over.len() && self.over.iter().zip(&ask.over).all(|(a, b)| a == *b);
+    /// Which materials have to be painted again for what is asked now, and what was found on the model if that is still
+    /// there; none when it is another painting altogether.
+    pub fn again(&self, ask: &Ask) -> Option<(Vec<bool>, Option<Found>)> {
+        let same = self.side == ask.side && self.margin == ask.margin && self.deep == ask.deep && self.grain == ask.grain && self.shade == said(&ask.shade) && self.coats.len() == ask.layers.len() && self.over == lies(&ask.over)[0];
         if !same { return None }
-        let some: Vec<bool> = self.layers.iter().zip(&ask.layers).map(|(a, b)| match (a, b) {
+        let some: Vec<bool> = self.coats.iter().zip(&ask.layers).map(|(a, b)| match (a, b.as_ref().map(|b| lies(b))) {
             (None, None) => Some(false),
-            (Some(a), Some(b)) if a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a == *b) => Some(false),
-            (Some(a), Some(b)) if alike(a, b) => Some(true),
+            (Some(a), Some(b)) if a[0] == b[0] => Some(false),
+            (Some(a), Some(b)) if a[1] == b[1] => Some(true),
             _ => None,
         }).collect::<Option<_>>()?;
+        let found = self.found.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|f| !f.scene.relief.is_empty() || !Painted::stands(ask, &some));
+        Some((some, found))
+    }
+
+    /// Whether any coat that is painted for `some` asks how high the paint stands.
+    pub fn stands(ask: &Ask, some: &[bool]) -> bool {
         let asks = |l: &Layer| l.fields().any(|f| { let mut any = false; f.each(&mut |x| any |= matches!(x, Field::Raised { .. } | Field::Sunk { .. })); any });
-        let relief = ask.layers.iter().zip(&some).filter(|(_, s)| **s).flat_map(|(l, _)| l.iter().flatten()).chain(&ask.over).any(|l| asks(l));
-        if relief && self.side > TALL { return None }
-        Some((some, self.found.lock().unwrap_or_else(|e| e.into_inner()).take()?))
+        some.contains(&true) && ask.layers.iter().zip(some).filter(|(_, s)| **s).flat_map(|(l, _)| l.iter().flatten()).chain(&ask.over).any(|l| asks(l))
     }
 
     pub fn file(&self, k: Kind) -> Option<&Arc<Vec<u8>>> { self.files.iter().find(|f| f.0 == k).map(|f| &f.1) }
@@ -109,6 +118,22 @@ impl Painted {
         let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
         let of = found.as_ref().map_or(0, |f| f.scene.relief.iter().map(|r| r.1.len() * 4).sum::<usize>() + f.scene.marks.iter().map(|m| m.1.len() * 4).sum::<usize>());
         self.kinds.len() + self.from.len() * 4 + self.files.iter().map(|f| f.1.len()).sum::<usize>() + of
+    }
+
+    /// For the next program: all of it but what was found on the model, which is found again.
+    pub fn write(&self, dir: &Path, key: &Key) {
+        let kinds = super::paint::png(&self.kinds, self.side, png::ColorType::Grayscale);
+        let files: Vec<(Kind, Bytes)> = self.files.iter().map(|f| (f.0, Bytes(f.1.to_vec()))).collect();
+        crate::shelf::put_thing(dir, "painted", key, &((self.side, self.margin, self.deep, self.grain, &self.coats, self.over, self.shade), Bytes(kinds), &self.sums, files, &self.notes));
+    }
+
+    /// One of a model whose pixels are of `faces`.
+    pub fn read(dir: &Path, key: &Key, faces: &[u32]) -> Option<Painted> {
+        type Head = (usize, usize, bool, Option<f32>, Vec<Option<[Key; 2]>>, Key, Key);
+        let ((side, margin, deep, grain, coats, over, shade), kinds, sums, files, notes): (Head, Bytes, Vec<Sum>, Vec<(Kind, Bytes)>, Vec<String>) = crate::shelf::thing(dir, "painted", key)?;
+        let (_, kinds) = super::paint::pixels(&kinds.0).ok().filter(|k| k.1.len() == faces.len())?;
+        let from = Arc::new(super::paint::spread(faces, side, margin));
+        Some(Painted { side, margin, deep, grain, coats, over, shade, found: Mutex::new(None), kinds: Arc::new(kinds.into_iter().map(|p| p[0]).collect()), from, sums, files: files.into_iter().map(|f| (f.0, Arc::new(f.1.0))).collect(), notes })
     }
 }
 

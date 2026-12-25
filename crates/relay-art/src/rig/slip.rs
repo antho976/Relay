@@ -17,7 +17,7 @@ const MOST: f32 = 0.05;
 /// Two lames, one under the other: the bones that carry them, the upper one's inner side and what of the lower is to stay below it, all
 /// at rest; and how much of what they lack each of them gives. A shoulder's give downward, its last one free; a gorget's are held at
 /// both its ends, and those between give half each; a foot's give upward, the shoe being under them, its first one free.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Lap { pub up: usize, pub low: usize, pub over: Vec<V3>, pub pts: Vec<V3>, pub give: [f32; 2] }
 
 /// The same, ready to ask.

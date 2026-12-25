@@ -16,8 +16,16 @@ use std::time::Duration;
 
 /// What takes less is as soon made again as read.
 pub const LONG: Duration = Duration::from_millis(250);
+static WORTH_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(LONG.as_millis() as u64);
+
+/// What took this long since `from` is worth writing down.
+pub fn long(from: std::time::Instant) -> bool { from.elapsed().as_millis() as u64 >= WORTH_MS.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// From here on what takes `ms` is: 0 for all there is, as a test wants it.
+pub fn worth(ms: u64) { WORTH_MS.store(ms, std::sync::atomic::Ordering::Relaxed) }
+
 /// The largest file that is kept.
-const MOST: usize = 256 << 20;
+const MOST: usize = 320 << 20;
 
 /// The build of this program: its file's size and the time it was written.
 fn build() -> &'static str {
@@ -81,7 +89,7 @@ impl<'a> In<'a> {
 
 const DOMAINS: [Domain; 3] = [Domain::Point, Domain::Face, Domain::Corner];
 
-fn packed(m: &Mesh) -> Vec<u8> {
+pub(crate) fn packed(m: &Mesh) -> Vec<u8> {
     let mut o = Out(Vec::with_capacity(m.bytes() + 256));
     o.f(m.positions.len(), m.positions.iter().flatten());
     o.u(&m.face_offsets);
@@ -101,7 +109,7 @@ fn packed(m: &Mesh) -> Vec<u8> {
     o.0
 }
 
-fn unpacked(b: &[u8]) -> Option<Mesh> {
+pub(crate) fn unpacked(b: &[u8]) -> Option<Mesh> {
     let mut i = In(b);
     let (positions, face_offsets, corner_verts) = (i.f::<3>()?, i.u()?, i.u()?);
     let layers = (0..i.n()?).map(|_| {
@@ -120,6 +128,96 @@ fn unpacked(b: &[u8]) -> Option<Mesh> {
     let mut m = Mesh::new();
     (m.positions, m.face_offsets, m.corner_verts, m.layers) = (Arc::new(positions), Arc::new(face_offsets), Arc::new(corner_verts), layers);
     Some(m)
+}
+
+/// What is written of a thing by its fields, for those that are said in JSON alone or hold a mesh.
+pub mod as_json {
+    use serde::{de::Error as _, ser::Error as _, Deserialize, Deserializer, Serializer};
+    pub fn serialize<T: serde::Serialize, S: Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> { s.serialize_str(&serde_json::to_string(v).map_err(S::Error::custom)?) }
+    pub fn deserialize<'de, T: serde::de::DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<T, D::Error> { serde_json::from_str(&String::deserialize(d)?).map_err(D::Error::custom) }
+}
+
+pub(crate) struct Bytes(pub Vec<u8>);
+
+impl<'de> serde::Deserialize<'de> for Bytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Bytes, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = Bytes;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("bytes") }
+            fn visit_bytes<E>(self, b: &[u8]) -> Result<Bytes, E> { Ok(Bytes(b.to_vec())) }
+        }
+        d.deserialize_bytes(V)
+    }
+}
+
+impl serde::Serialize for Bytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { s.serialize_bytes(&self.0) }
+}
+
+pub mod as_mesh {
+    use super::{packed, unpacked, Bytes, Mesh};
+    use serde::{de::Error as _, Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(m: &Mesh, s: S) -> Result<S::Ok, S::Error> { s.serialize_bytes(&packed(m)) }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Mesh, D::Error> { unpacked(&Bytes::deserialize(d)?.0).ok_or_else(|| D::Error::custom("no mesh")) }
+}
+
+pub mod as_meshes {
+    use super::{packed, unpacked, Arc, Bytes, Mesh};
+    use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
+    type All = Vec<(u32, u32, Arc<Mesh>)>;
+    pub fn serialize<S: Serializer>(v: &All, s: S) -> Result<S::Ok, S::Error> { v.iter().map(|x| (x.0, x.1, Bytes(packed(&x.2)))).collect::<Vec<_>>().serialize(s) }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<All, D::Error> {
+        Vec::<(u32, u32, Bytes)>::deserialize(d)?.into_iter().map(|x| Some((x.0, x.1, Arc::new(unpacked(&x.2.0)?)))).collect::<Option<_>>().ok_or_else(|| D::Error::custom("no mesh"))
+    }
+}
+
+/// Anything that says itself how it is written, by a key of all it was made from; none when it is not there, or not whole.
+pub fn thing<T: serde::de::DeserializeOwned>(dir: &Path, kind: &str, key: &Key) -> Option<T> {
+    let b = read(&at(dir, kind, key))?;
+    postcard::from_bytes(&b).ok()
+}
+
+/// How many things of each kind this program wrote down: what it made anew.
+pub fn puts() -> std::collections::BTreeMap<String, usize> { PUT.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+
+static PUT: std::sync::Mutex<std::collections::BTreeMap<String, usize>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+pub fn put_thing<T: serde::Serialize>(dir: &Path, kind: &str, key: &Key, v: &T) {
+    *PUT.lock().unwrap_or_else(|e| e.into_inner()).entry(kind.into()).or_default() += 1;
+    if let Ok(b) = postcard::to_allocvec(v) { if b.len() <= MOST { write(&at(dir, kind, key), b) } }
+}
+
+type Task = Box<dyn FnOnce() + Send>;
+
+/// The thread that writes, and how many tasks it has still to do.
+fn writer() -> &'static (std::sync::Mutex<std::sync::mpsc::Sender<Task>>, Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>) {
+    static W: OnceLock<(std::sync::Mutex<std::sync::mpsc::Sender<Task>>, Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>)> = OnceLock::new();
+    W.get_or_init(|| {
+        let (give, take) = std::sync::mpsc::channel::<Task>();
+        let left: Arc<(std::sync::Mutex<usize>, std::sync::Condvar)> = Arc::default();
+        let own = left.clone();
+        let _ = std::thread::Builder::new().name("art-shelf".into()).spawn(move || for t in take {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(t));
+            *own.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+            own.1.notify_all();
+        });
+        (std::sync::Mutex::new(give), left)
+    })
+}
+
+/// Writes it when there is time: whoever made it does not wait for the disk. [`settled`] does.
+pub fn later(task: impl FnOnce() + Send + 'static) {
+    let (give, left) = writer();
+    *left.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    if give.lock().unwrap_or_else(|e| e.into_inner()).send(Box::new(task)).is_err() { *left.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1 }
+}
+
+/// Waits until all is written, for a program that is about to end.
+pub fn settled() {
+    let left = &writer().1;
+    let mut n = left.0.lock().unwrap_or_else(|e| e.into_inner());
+    while *n > 0 { n = left.1.wait(n).unwrap_or_else(|e| e.into_inner()) }
 }
 
 /// A part's mesh as it was made.

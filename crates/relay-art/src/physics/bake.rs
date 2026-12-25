@@ -82,7 +82,7 @@ pub enum Force {
 }
 
 /// What struck what: for a sound, a spark, a puff of dust.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Struck {
     pub t: f64,
     pub at: V,
@@ -96,7 +96,7 @@ pub struct Struck {
 }
 
 /// What a clip has of physics: when it is moved by it, and what is heard.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Baked {
     /// From when until when bodies fall and lie as they do, and no eye for a performance applies.
     pub from: Option<[f32; 2]>,

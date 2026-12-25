@@ -137,6 +137,9 @@ pub fn over() -> bool { OVER.load(Ordering::Relaxed) }
 /// Whether nobody waits for the call this thread works for, or there will be nobody to answer it.
 pub fn left() -> bool { over() || MINE.with_borrow(|m| m.as_ref().is_some_and(|j| j.gone.get().is_some())) }
 
+/// Whether a request is work, and not only a question to the daemon.
+pub fn is_work(req: &Value) -> bool { !matches!(req["op"].as_str(), Some("ping" | "spec" | "stats" | "now")) }
+
 /// Something to know the call by that this thread works for.
 pub fn call() -> Option<usize> { mine().map(|j| Arc::as_ptr(&j) as usize) }
 

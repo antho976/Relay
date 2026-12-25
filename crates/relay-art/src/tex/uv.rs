@@ -25,7 +25,7 @@ pub struct Ask {
 }
 
 /// Every corner's place in the picture (0 to 1, v up) and in the piece it was cut into.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Layout {
     pub uv: Vec<V2>,
     /// The same unrolled, in metres, up the model as far as it can be: cloth is woven along it.
@@ -35,7 +35,7 @@ pub struct Layout {
     pub said: Said,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Said {
     pub pieces: usize,
     /// The share of the picture that is on the model.

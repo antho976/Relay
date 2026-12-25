@@ -45,6 +45,7 @@ fn usage() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    relay_art::mem::tidy();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |name: &str| -> bool {
         match args.iter().position(|a| a == name) {
@@ -209,6 +210,11 @@ fn main() -> ExitCode {
         println!("{text}");
     } else {
         println!("{answer}");
+    }
+    // Its answer is out: what is kept for the next call is written to the end.
+    if local {
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        relay_art::shelf::settled();
     }
     // A build in which a model failed its checks answers, and is still no build to go on with.
     if answer["ok"] == true && answer["failed"].as_u64().unwrap_or(0) == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }

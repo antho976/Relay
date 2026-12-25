@@ -24,6 +24,7 @@ pub mod jobs;
 pub mod keep;
 pub mod mcp;
 pub mod mech;
+pub mod mem;
 pub mod now;
 pub mod ornament;
 pub mod model;

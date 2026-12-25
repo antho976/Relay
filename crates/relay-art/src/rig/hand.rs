@@ -17,7 +17,7 @@ pub type Digits = [[f32; 5]; 5];
 pub const LEAST: Digits = [[-12., -28., -20., -12., -12.], [-22., -16., 0., 0., 0.], [-22., -10., 0., 0., 0.], [-22., -16., 0., 0., 0.], [-22., -24., 0., 0., 0.]];
 pub const MOST: Digits = [[56., 34., 62., 58., 76.], [92., 16., 108., 74., 0.], [92., 10., 108., 74., 0.], [92., 16., 108., 74., 0.], [92., 24., 108., 74., 0.]];
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Finger {
     /// Its bones from the knuckle out; the same again where a hand has fewer.
     pub joints: Vec<usize>,
@@ -36,14 +36,14 @@ pub struct Finger {
 }
 
 /// A point of the skin and what of the hand moves it: 0 the hand itself, then three to a digit.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Point {
     pub p: V3,
     pub out: V3,
     pub by: [(u8, f32); 4],
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Hand {
     /// 0 left, 1 right.
     pub side: usize,

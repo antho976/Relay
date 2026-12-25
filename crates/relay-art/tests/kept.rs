@@ -53,7 +53,8 @@ fn how_a_skirt_swung_is_read_back() {
     assert!(again.0 == first.0, "it swings to the last bit as it did");
     assert_eq!(again.1, 0, "and nothing was simulated");
     // One that was cut short on the disk is simulated again.
-    let files: Vec<_> = std::fs::read_dir(room.join("swings")).unwrap().map(|f| f.unwrap().path()).collect();
+    // So is what was made of it (`swung`, where that took long).
+    let files: Vec<_> = ["swings", "swung"].iter().flat_map(|k| std::fs::read_dir(room.join(k)).into_iter().flatten()).map(|f| f.unwrap().path()).collect();
     assert!(!files.is_empty());
     for f in files { let b = std::fs::read(&f).unwrap(); std::fs::write(&f, &b[..b.len() / 2]).unwrap(); }
     let hurt = made();
