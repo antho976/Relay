@@ -80,6 +80,15 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         },
         "Trim" => made("wood", &Look { kind: kind(if style == "modern" { "ash" } else { "pine" }), color: Some(h(if style == "medieval" { "#8a6238" } else { "#a88557" })), ..look(0.3, 0.3, 0.2) }).map(|m| sawn(m, 0.8, l)),
         "Painted" => made("paint", &Look { color: tint("#748a80"), under: "wood".into(), rough: Some(0.52), ..look(0.50, 0., 0.40) }).map(|m| flaked(m, a, l.seed)),
+        // Sprayed on in a shop: whole, a skin like an orange's in it, until years take chips out of it.
+        "Lacquer" if a < 0.3 => {
+            let c = tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }).unwrap_or([0.1; 3]);
+            Some(Mat { layers: vec![
+                Layer { color: Some(Paint::Ramp(cloud(0.5, 0.5, 95), vec![c.map(|v| v * 0.95), c, c.map(|v| (v * 1.05).min(1.))])), rough: Some(cloud(0.03, 0.6, 96) * 0.08 + cloud(0.25, 0.6, 97 + l.seed) * 0.10 + Field::Num(0.26)), metal: Some(Field::Num(0.)), height: Some(cloud(0.0035, 0.5, 98) * 0.00008), ..Default::default() },
+                Layer { color: one([1.35, 1.35, 1.32]), mask: Some(Field::Edge(0.0025).step(0.3, 0.9) * cloud(0.02, 0.6, 99).step(0.45, 0.7) * (0.35 + a)), multiply: true, ..Default::default() },
+                Layer { color: one([0.62, 0.60, 0.56]), rough: Some(Field::Num(0.55)), mask: Some(Field::Cavity(0.03).step(0.3, 1.) * (0.25 + a)), multiply: true, ..Default::default() },
+            ] })
+        }
         "Lacquer" => made("paint", &Look { color: tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }), under: "wood".into(), rough: Some(0.38), wear: (0.45 * a - 0.10).max(0.), age: (0.5 * a - 0.10).max(0.), ..look(0., 0.03, 0.) }),
         "Panel" => made("paint", &Look { color: tint("#b9bdc0"), under: "steel".into(), rough: Some(0.40), ..look(0.12, 0.08, 0.02) }),
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
