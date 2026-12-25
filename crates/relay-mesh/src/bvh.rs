@@ -180,6 +180,39 @@ impl Bvh {
         best
     }
 
+    /// Whether [`Bvh::ray`] meets anything at all: done at the first there is, however far the nearest.
+    pub fn meets(&self, o: V3, d: V3, tmax: f32) -> bool {
+        if self.tris.is_empty() {
+            return false;
+        }
+        let inv = d.map(|x| if x.abs() > 1e-30 { 1. / x } else { 1e30_f32.copysign(x) });
+        if slab(&self.nodes[0], o, inv) > tmax {
+            return false;
+        }
+        let mut stack = [0u32; 64];
+        let mut sp = 1;
+        while sp > 0 {
+            sp -= 1;
+            let node = self.nodes[stack[sp] as usize];
+            if node.count > 0 {
+                let own = &self.order[node.first as usize..(node.first + node.count) as usize];
+                if own.iter().any(|t| tri_ray(&self.tris[*t as usize], o, d).is_some_and(|h| h < tmax)) {
+                    return true;
+                }
+                continue;
+            }
+            let (a, b) = (node.first, node.right);
+            let (da, db) = (slab(&self.nodes[a as usize], o, inv), slab(&self.nodes[b as usize], o, inv));
+            for (i, d) in if da <= db { [(b, db), (a, da)] } else { [(a, da), (b, db)] } {
+                if d <= tmax {
+                    stack[sp] = i;
+                    sp += 1;
+                }
+            }
+        }
+        false
+    }
+
     /// Whether anything lies between `a` and `b`.
     pub fn segment_hits(&self, a: V3, b: V3) -> Option<Hit> {
         let d = sub(b, a);
@@ -1172,6 +1205,10 @@ mod tests {
             let o = [(i % 37) as f32 + 0.3, (i % 23) as f32 + 0.6, 1.];
             let h = b.ray(o, [0.01, -0.02, -1.], 5.).unwrap();
             assert!((h.t - 1.).abs() < 1e-3);
+            // Whether there is anything is the same question, asked faster.
+            for (d, far) in [([0.01, -0.02, -1.], 5.), ([0.01, -0.02, -1.], 0.9), ([0.4, 0.1, 0.2], 50.), ([(i as f32).sin(), (i as f32).cos(), -0.1], 9.)] {
+                assert_eq!(b.meets(o, d, far), b.ray(o, d, far).is_some(), "{o:?} {d:?} {far}");
+            }
         }
         let (d, q, _) = b.nearest([10.2, 10.7, 0.5], 1.).unwrap();
         assert!((d - 0.5).abs() < 1e-5 && (q[0] - 10.2).abs() < 1e-5);
