@@ -63,7 +63,7 @@ pub fn sheen(name: &str) -> Option<Stuff> {
         "Rug" | "Hide" => Stuff { sheen: 0.10, ..s },
         "Banner" => Stuff { sheen: 0.12, ..s },
         "Blanket" | "Accent" => Stuff { sheen: 0.35, ..s },
-        "Fire" => Stuff { power: Some(1.5), sheer: 0.02, two_sided: Some(true), ..s },
+        "Fire" => Stuff { power: Some(4.), sheer: 0.02, two_sided: Some(true), ..s },
         "Firetorch" => Stuff { power: Some(1.7), two_sided: Some(false), ..s },
         "Ember" => Stuff { power: Some(1.6), two_sided: Some(false), ..s },
         "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },

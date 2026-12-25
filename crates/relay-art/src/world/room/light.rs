@@ -63,7 +63,7 @@ pub fn fire(s: &mut Shop, at: D3, [wide, deep, high]: D3) {
     };
     let (x, y) = (wide / 2., deep / 2.);
     // One before the logs, one between them, the others behind.
-    for (k, v) in [-0.88, 0.02, 0.52, 0.90].into_iter().enumerate().skip(usize::from(few)).step_by(if few { 2 } else { 1 }) { sheet(s, [-x, v * y], [x, v * y], k as f64 * 2.1) }
+    for (k, v) in [-1.12, 0.02, 0.52, 0.90].into_iter().enumerate().skip(usize::from(few)).step_by(if few { 2 } else { 1 }) { sheet(s, [-x, v * y], [x, v * y], k as f64 * 2.1) }
     let m = if few { 1 } else { 4 };
     for k in 0..m { let u = if m == 1 { 0. } else { x * 0.62 * (2. * k as f64 / (m - 1) as f64 - 1.) }; sheet(s, [u - y * 0.10, 0.], [u + y * 0.35, y * 1.05], 1. + k as f64 * 1.7) }
 }

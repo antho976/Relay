@@ -340,7 +340,9 @@ fn holo(s: &mut Shop, p: &Piece) {
     for sy in [-1., 1.] { for k in 0..4 { let u = w * 0.10 * 0.62 * (2. * k as f64 / 3. - 1.); s.soft_box("Tube", [u - 0.004, sy * d * 0.09 - 0.002, z1 * if low { 0.35 } else { 0.22 }], [u + 0.004, sy * d * 0.09 + 0.002, z1 * 0.86], 0., 0.) } }
     s.plate("Dark", &cut8(w * 0.80, d * 0.72, c * 0.8), z1, z1 + 0.030, 0.004, 0.004);
     s.plate("Panel", &cut8(w, d, c), z1 + 0.030, h - 0.012, 0.016, 0.022);
-    s.plate("Glow", &cut8(w - 0.096, d - 0.096, c - 0.030), h - 0.012, h - 0.0095, 0., 0.);
+    // A dark seal keeps the line of light off the white of the rim.
+    s.plate("Dark", &cut8(w - 0.080, d - 0.080, c - 0.025), h - 0.0125, h - 0.0108, 0., 0.);
+    s.plate("Tube", &cut8(w - 0.096, d - 0.096, c - 0.030), h - 0.012, h - 0.0095, 0., 0.);
     s.plate("Map", &cut8(w - 0.110, d - 0.110, c - 0.034), h - 0.0095, h - 0.004, 0.002, 0.);
     for sx in [-1., 1.] { for sy in [-1., 1.] { s.on(at([sx * (w / 2. - 0.028), sy * (d / 2. - c - 0.02), h - 0.012]), |s| s.turned("Steel", &[[0.0085, 0.], [0.0085, 0.003], [0.007, 0.0045], [0.004, 0.0045], [0.004, 0.0015]], 6)) } }
 }

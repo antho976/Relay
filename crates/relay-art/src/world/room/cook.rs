@@ -279,8 +279,8 @@ fn hearth(s: &mut Shop, w: f64) {
         } }
     for _ in 0..46 { let (u, v) = (s.w.d.from(-0.24, 0.24) * w / 1.2, s.w.d.from(-0.12, 0.14)); let r = s.w.d.from(0.010, 0.026); let up = z + r * 0.5 + 0.03 * (1. - (u.abs() / (0.24 * w / 1.2)).powi(2)) * s.w.d.next(); let hot = s.w.d.next() < 0.55; s.block(if hot { "Ember" } else { "Charred" }, [u - r, v - r * 0.8, up - r * 0.6], [u + r, v + r * 0.8, up + r * 0.6], &Cut { bevel: r * 0.35, rough: r * 0.3, bulge: 0., grain: 0, knock: 0.4 }) }
     // Most of its light comes from before it, where it has room: so near to them it would bleach the logs.
-    s.shines([0., -0.17, z + 0.30], 26., true);
-    s.shines([0., -0.36, z + 0.36], 78., true);
+    s.shines([0., -0.20, z + 0.32], 9., true);
+    s.shines([0., -0.41, z + 0.50], 60., true);
     // It stands on the logs, not in front of them.
     fire(s, [0., 0.005, z + 0.085], [w * 0.52, 0.24, 0.40]);
     // A crane with a pot on its hook.

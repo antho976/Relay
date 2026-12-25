@@ -613,7 +613,11 @@ impl Shop {
                 let far = cx.hypot(cy);
                 let a = cy.atan2(cx);
                 let ray = (noise::smooth([(a * 5.5) as f32, (far * 6.) as f32, (u.signum() * 3. + v.signum()) as f32 + 0.5], seed, [0; 3]) as f64 - 0.5) * 2. * (-far / (0.45 * h[0].min(h[1])).max(0.05)).exp();
-                let e = cx.min(cy).min((h[2] - p[2].abs()).max(0.) + 0.01);
+                // How far in from the seam: from the round of a corner, not from where its two sides would have met. A cushion
+                // made with care has no fold at the seam itself, or its cord would step in and out on its way round.
+                let inside = if o.fine && cx < round && cy < round { (round - (round - cx).hypot(round - cy)).max(0.) } else { cx.min(cy) };
+                let ray = if o.fine { ray * (1. - (-inside / 0.012).exp()) } else { ray };
+                let e = inside.min((h[2] - p[2].abs()).max(0.) + 0.01);
                 // Measured on round a corner, or the folds of its two sides would meet there in a step.
                 let along = if o.fine { p[0] - p[1] * (u * v).signum() } else if cx < cy { p[1] } else { p[0] };
                 let short = (noise::smooth([(along * 38.) as f32, (e * 9.) as f32, 0.3 + (u.signum() + v.signum() * 2.) as f32], seed ^ 77, [0; 3]) as f64 - 0.5) * 2. * (-e / 0.035).exp() * (1. - (-e / 0.006).exp());
