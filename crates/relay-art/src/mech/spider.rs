@@ -168,8 +168,8 @@ fn back(m: &mut Works, number: &str) {
         m.on("abdomen").of_stuff(if i == 1 { Trim } else { Armor }).panel(&t, &o, 0.020, 0.006, 0.014, if i == 1 { -0.003 } else { 0.002 });
         match i {
             0 => m.slots(&t.go([0., 0., 0.022]), 0.030, 0.034, 3),
-            1 => m.letters(&t.go([0., 0.002, 0.017]), number, 0.046),
-            2 => m.stripes(&t.go([-0.004, 0., 0.022]), 0.050, 0.020, 3),
+            1 => m.letters(&t.go([0., 0.002, 0.017]), number, 0.031),
+            2 => m.stripes(&t.go([-0.004, 0., 0.022]), 0.034, 0.016, 3),
             _ => m.bolts(&t.go([0., 0., 0.022]), &[[0., -0.028], [0., 0.028]], 0.0046),
         }
         m.both(|m| {
