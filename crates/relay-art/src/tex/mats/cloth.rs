@@ -70,6 +70,11 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     // Sweat and dust, and what gathers in the folds.
     v.push(stain(h("#8c7a60"), (o.cloud(0.13, 0.62, 0.5, 99) + low.clone() * 0.25 + off(&fuzz, 0.35)).step(0.70 - 0.22 * dirt, 1.08 - 0.2 * dirt) * (0.65 * dirt) * sewn::handled()));
     v.push(coat(h("#2c241a"), 0.95, 0., (low + off(&o.cloud(0.03, 0.68, 0.3, 72), 0.8) + off(&thread, -0.4)).step(0.45, 1.1) * ((0.15 + 0.6 * dirt) * (dirt * 8.).min(1.))));
+    // What is worn trails near the ground: road dust from its hem up, thick there and gone at the knee, in uneven tongues, and a dark damp edge.
+    let up = Field::Axis(2) + off(&o.cloud(0.05, 0.72, 0.4, 97), 0.22) + off(&fuzz, 0.10);
+    let ground = Field::Sewn { kind: sewn::Kind::Hem, is: sewn::Is::Cloth } * (dirt * 6.).min(1.);
+    v.push(coat(h("#8a7a61"), 0.96, 0., up.clone().step(0.50, 0.06) * ground.clone() * (0.10 + 0.42 * dirt)));
+    v.push(stain(h("#4a3d2e"), up.step(0.27, 0.08) * sewn::handled() * ground * (0.20 + 0.60 * dirt)));
     v.extend(sewn::coats(&work, [0.42, 0.42, 0.44]));
     v
 }

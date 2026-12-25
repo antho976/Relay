@@ -509,13 +509,13 @@ fn edges(s: &Sheet) -> Vec<Vec<V3>> {
     all
 }
 
-/// The pockets of one name, both sides of the body.
-fn pocket(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool), high: f32, out: &mut Vec<Mesh>) -> Result<(), String> {
+/// Where a pocket is looked at from and which way, and how wide and tall it is, metres.
+fn place_of(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool)) -> Result<(V3, V3, f32, f32), String> {
     let size = body.size()?;
     let (hip, knee) = (body.bone("thigh_l")?, body.bone("calf_l")?);
     let legs = s.l.pattern.lines.iter().any(|l| l.0 == "waist");
     // Where to look at it from, and how wide and tall it is.
-    let (mut p, way, w, h) = match name {
+    let (p, way, w, h) = match name {
         "chest" => {
             let (neck, arm) = (body.bone("neck_01")?, body.bone("upperarm_l")?);
             ([(arm[0] - neck[0]) * if flaps { 0.66 } else { 0.58 } + neck[0], 0., neck[2] - (neck[2] - hip[2]) * 0.33], [0f32, 1., 0.], 0.105, 0.125)
@@ -526,7 +526,13 @@ fn pocket(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool), high:
         "back" => ([hip[0], 0., hip[2] - if yoke { 0.045 } else { 0.01 } * size], [0., -1., 0.], 0.13, 0.145),
         _ => ([hip[0], (hip[1] + knee[1]) / 2., (hip[2] * 0.55 + knee[2] * 0.45)], [-1., 0., 0.], 0.16, 0.18),
     };
-    let (w, h) = (w * size, h * size);
+    Ok((p, way, w * size, h * size))
+}
+
+/// The pockets of one name, both sides of the body.
+fn pocket(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool), high: f32, out: &mut Vec<Mesh>) -> Result<(), String> {
+    let size = body.size()?;
+    let (mut p, way, w, h) = place_of(s, body, name, (flaps, yoke))?;
     let middle = (body.bone("thigh_l")?[0] + body.bone("thigh_r")?[0]) / 2.;
     p = sub(p, mul(unit(way), 1.));
     // A chest has one, on the left, as a shirt does; with flaps it has two.
@@ -737,7 +743,7 @@ pub fn extra(e: &Extra, trim: Option<&Trim>, l: &Laid, files: &Files) -> Result<
     // Over a band at the waist, and a placket.
     let over = if trim.is_some_and(|t| t.placket > 0. || t.band > 0. && l.pattern.lines.iter().any(|l| l.0 == "waist")) { l.t.max(0.0016) * 1.1 } else { 0. };
     match e {
-        Extra::Buttons { n, r } => buttons(&s, trim, *n as usize, *r as f32),
+        Extra::Buttons { n, r } => rows(&s, trim, *n as usize, *r as f32, files),
         Extra::Zip { w } => zip(&s, *w as f32),
         Extra::Belt { w, t } => belt(&s, &Body::of(l.wear, files)?, *w as f32, *t as f32, over),
         Extra::Buckle { w } => buckle(&s, &Body::of(l.wear, files)?, *w as f32, over),
@@ -814,6 +820,64 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
     if at.is_empty() {
         return Err("there is no cloth down the front for buttons".into());
     }
+    sewn_on(s, at.into_iter().map(|p| (p, high)).collect(), r)
+}
+
+/// All the buttons a coat has when it has any: down its front, in two rows on one that is worn open and has many, down each cuff and
+/// one on each pocket's flap. Of any other garment the row down its front.
+fn rows(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32, files: &Files) -> Result<Mesh, String> {
+    let mut all = buttons(s, trim, n, r)?;
+    let Some(t) = trim.filter(|t| t.lapels > 0.) else { return Ok(all) };
+    let high = s.l.t.max(0.0016) * 1.1;
+    let mut at: Vec<(Place, f32)> = Vec::new();
+    if n >= 6 && s.l.wear.open.is_some_and(|x| x > 0.08) {
+        at.extend(down(s, trim, n, r * 1.8 + 0.028, true)?.into_iter().map(|p| (p, 0.)));
+    }
+    let mut small: Vec<(Place, f32)> = Vec::new();
+    let body = Body::of(s.l.wear, files)?;
+    if t.cuffs > 0.04 {
+        for line in lines(s.l.pattern, "cuff") {
+            let mid = mul(line.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / line.len().max(1) as f32);
+            let side = if mid[0] > body.bone("pelvis")?[0] { "l" } else { "r" };
+            let up = unit(sub(body.bone(&format!("lowerarm_{side}"))?, body.bone(&format!("hand_{side}"))?));
+            // Down the outer side of it, behind, where the seam is.
+            let out = unit(add(cross(up, [0., if side == "l" { 1. } else { -1. }, 0.]), [0., 0.9, 0.]));
+            let Some(p) = line.iter().max_by(|a, b| dot(sub(**a, mid), out).total_cmp(&dot(sub(**b, mid), out))) else { continue };
+            let many = ((t.cuffs as f32 - 0.02) / (r * 2.4)).floor().clamp(2., 3.) as usize;
+            for i in 0..many {
+                let q = add(*p, mul(up, t.cuffs as f32 * (i as f32 + 0.6) / many as f32));
+                small.extend(s.nearest(q).map(|p| (p, high)));
+            }
+        }
+    }
+    if t.flaps {
+        let size = body.size()?;
+        for name in t.pockets.iter().filter(|p| *p != "front") {
+            for side in [1f32, -1.] {
+                let Some((at, h)) = pouch(s, &body, name, (true, t.yoke), side)? else { continue };
+                let up = s.upright(&at);
+                let low = h / 2. + (0.012 - 0.055 + 0.018) * size;
+                small.extend(s.flat(s.piece[at.tri], [at.uv[0] + up[0] * low, at.uv[1] + up[1] * low]).map(|p| (p, high * 2.6 + 0.004 * size)));
+            }
+        }
+    }
+    if !at.is_empty() { all.append(&sewn_on(s, at, r)?) }
+    if !small.is_empty() { all.append(&sewn_on(s, small, (r * 0.78).max(0.0062))?) }
+    Ok(all)
+}
+
+/// Where the middle of a pocket is, and how tall it is; none on a side that has none.
+fn pouch(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool), side: f32) -> Result<Option<(Place, f32)>, String> {
+    if side < 0. && name == "chest" && !flaps { return Ok(None) }
+    let (p, way, _, h) = place_of(s, body, name, (flaps, yoke))?;
+    let middle = (body.bone("thigh_l")?[0] + body.bone("thigh_r")?[0]) / 2.;
+    let (p, d) = (sub(p, unit(way)), unit(way));
+    let (p, d) = if side > 0. { (p, d) } else { ([2. * middle - p[0], p[1], p[2]], [-d[0], d[1], d[2]]) };
+    Ok(s.hit(p, d).map(|at| (at, h)))
+}
+
+/// Buttons `r` in radius at places of the cloth, each so high above it.
+fn sewn_on(s: &Sheet, at: Vec<(Place, f32)>, r: f32) -> Result<Mesh, String> {
     let r = r as f64;
     // A dish with a rounded rim, and in its floor the four holes it is sewn on by.
     let prof = vec![[0., 0.], [r * 0.86, 0.], [r, r * 0.14], [r, r * 0.3], [r * 0.9, r * 0.42], [r * 0.74, r * 0.4], [r * 0.62, r * 0.28], [r * 0.6, r * 0.06], [0., r * 0.06]];
@@ -823,7 +887,7 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
     let holes = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]].map(|c| round([c[0] * r * 0.21, c[1] * r * 0.21], r * 0.12, 6)).to_vec();
     let floor = Shape::Sheet { outer: round([0.; 2], r * 0.63, 14), holes, t: r * 0.22, bev: 0., seg: 1 };
     let mut out: Option<Mesh> = None;
-    for p in at {
+    for (p, high) in at {
         let (z, half) = s.out(&p);
         let x = unit(cross([0., 0., 1.], z));
         let o = add(p.at, mul(z, half + high - 0.0004));

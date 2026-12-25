@@ -291,6 +291,8 @@ pub struct Figure {
     pub cut: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
+    /// How far a person is bent by age, 0 until fifty, 1 at eighty: a stand of its own shows it.
+    pub stoop: f32,
 }
 
 /// Marks a body's hands and feet on its mesh as what is looked at closest: more of the pictures goes to them, and less to

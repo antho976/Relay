@@ -199,6 +199,9 @@ fn laid<'v>(b: &Bound<'v>, usual: f64, flat: impl Fn(f64) -> anyhow::Result<crat
     }).collect::<anyhow::Result<Vec<_>>>().map(Some)
 }
 
+/// Other words people write for a garment, and the kind each is cut as.
+const SAME: &[(&str, &str)] = &[("waistcoat", "vest"), ("breeches", "trousers"), ("pants", "trousers"), ("jeans", "trousers"), ("blouse", "shirt"), ("gown", "dress"), ("greatcoat", "coat"), ("overcoat", "coat"), ("frock coat", "coat"), ("tee", "tshirt"), ("wrap", "shawl"), ("pinafore", "apron")];
+
 #[starlark_module]
 pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A piece `w` by `h`. `lay`: fn(u, v) -> (x, y, z), where the point u, v metres from its corner starts; flat over what it falls on when left out.
@@ -269,6 +272,14 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             "chest" => ("spine_05", 0.02, 1.15),
             o => anyhow::bail!("cloth.tabard() `top` is \"waist\" or \"chest\", not {o:?}"),
         };
+        // A long one of leather from the chest is what a smith wears: it is tied on and goes with who wears it. Hung from its top alone it is a board.
+        let (long, fabric) = (b.f64("h", h * k)?, b.string("fabric", "")?);
+        if bone == "spine_05" && y < 0. && long > 0.6 * k && ["leather", "suede"].contains(&fabric.as_str()) && ["flare", "face"].iter().all(|n| b.get(n).is_none()) {
+            let kind = KINDS.iter().find(|x| x.name == "apron").expect("a kind");
+            let cut = Wear { on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })), kind: kind.name.into(), sleeve: kind.sleeve, leg: ((long / k - 0.415) / 0.83).clamp(0.1, 0.92), neck: kind.neck, ease: kind.ease, wide: 1., long: 1., skirt: Some(0.10),
+                open: None, vee: false, cuts: Vec::new(), hold: Vec::new(), hood: false, pieces: Vec::new(), fit: None, torn: 0., folds: 0. };
+            return cloth(&b, Cut::Wear(Box::new(cut)), 0.016 * (k * 1.5).min(1.), "leather", 2., eval);
+        }
         let along = [-1., -0.5, 0., 0.5, 1.].iter().map(|x| by(bone, [x * w, y * 0.06, z], k)).collect();
         super::star_cloth::hang(&b, along, Some([0., y, 0.]), [0.32 * k, h * k, 0.], "linen", eval)
     }
@@ -319,6 +330,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
+        let kind = SAME.iter().find(|s| s.0 == kind).map_or(kind.clone(), |s| s.1.to_string());
         let known = KINDS.iter().find(|k| k.name == kind);
         if known.is_none() && !kind.is_empty() {
             let names: Vec<&str> = KINDS.iter().map(|k| k.name).collect();
@@ -381,7 +393,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         if let Some(p) = pockets.iter().find(|p| !crate::cloth::trim::POCKETS.contains(&p.as_str())) {
             anyhow::bail!("{}", crate::cloth::trim::no_pocket(p));
         }
-        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", 0.05, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", usual_has("flaps"))?, lapels: width("lapels", 0.08, 0.2)?, fly: b.bool("fly", usual_has("fly"))?, yoke: b.bool("yoke", usual_has("yoke"))?, loops: b.bool("loops", usual_has("loops"))?, under: false };
+        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", if kind == "coat" { 0.085 } else { 0.05 }, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", usual_has("flaps"))?, lapels: width("lapels", 0.08, 0.2)?, fly: b.bool("fly", usual_has("fly"))?, yoke: b.bool("yoke", usual_has("yoke"))?, loops: b.bool("loops", usual_has("loops"))?, under: false };
         let some = |n: &str, usual: Option<f64>| -> anyhow::Result<Option<f64>> { Ok(match b.get(n) { None => usual, Some(_) => Some(fault(&b.what(n), b.f64(n, 0.)?, 0., 1.)?).filter(|x| *x > 0.) }) };
         let open = some("open", k.open.filter(|_| known.is_some()))?;
         if trim.lapels > 0. && open.is_none() {

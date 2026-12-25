@@ -541,11 +541,21 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
         }).collect() };
+        // What an apron is tied by draws in what is under it, all round.
+        let own_size: Vec<[usize; 2]> = all.iter().map(|l| [l.at.len(), l.tris.len()]).collect();
+        for (l, k) in all.iter_mut().zip(&own) {
+            let Some((at, tris)) = crate::cloth::girt(&r.parts[*k].part.shape, files) else { continue };
+            let n = l.at.len() as u32;
+            l.arm.extend(at.iter().map(|_| false));
+            l.at.extend(at);
+            l.tris.extend(tris.iter().map(|t| t.map(|v| v + n)));
+        }
         super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| {
             // Only what goes into a waistband comes out over it: a shirt into trousers, and no trousers under a vest.
             let low = |k: usize| crate::cloth::kind(&r.parts[k].part.shape).is_some_and(|n| ["trousers", "shorts", "skirt", "kilt"].contains(&n.as_str()));
             !low(own[i]) && own[i + 1..].iter().any(|k| low(*k))
         }).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        all.iter_mut().zip(own_size).for_each(|(l, [at, tris])| { l.at.truncate(at); l.arm.truncate(at); l.tris.truncate(tris) });
         own.into_iter().zip(all).collect()
     };
     let lies: Vec<Arc<Vec<V3>>> = layers.iter().map(|l| Arc::new(l.1.at.clone())).collect();
@@ -1085,6 +1095,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         f.morphs.push(Morph { name: s.name.clone(), moves });
     }
+    if let Some(h) = &r.human { f.stoop = ((h.age - 50.) / 30.).clamp(0., 1.2) as f32 }
     if r.human.as_ref().is_some_and(|h| h.weight > 1. || !h.fat.is_empty()) { f.girth = super::girth::Girth::of(&f).map(Arc::new) }
     if let Some(m) = &r.eyes { super::face::add_eyes(&mut f, m).map_err(|e| fault(&r.span, e))? }
     super::holds::add_to(&mut f, &r.holds)?;

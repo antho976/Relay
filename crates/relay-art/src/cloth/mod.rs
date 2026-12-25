@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 33";
+const VERSION: &str = "cloth 34";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -1275,6 +1275,19 @@ pub struct Sewn {
     pub ride: Option<Arc<sew::Ride>>,
     /// It is a strap: it goes just as what it is drawn tight on does.
     pub strap: bool,
+}
+
+/// The points and triangles of a strip of cloth.
+pub type Strip = (Vec<[f32; 3]>, Vec<[u32; 3]>);
+
+/// The band an apron is tied round the waist by, as a strip; none of any other garment.
+pub fn girt(s: &Shape, files: &Files) -> Option<Strip> {
+    let Shape::Solid(s) = s else { return None };
+    match s.as_ref() {
+        crate::recipe::Solid::Cloth(c) => match &c.fall.cut { Cut::Wear(w) if w.kind == "apron" => worn::girt(w, &lies(c, files).ok()?.pattern, c.t, files), _ => None },
+        crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => girt(of, files),
+        _ => None,
+    }
 }
 
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
