@@ -67,7 +67,8 @@ fn fill(s: &mut Shop, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, p:
         let neat = p.style == "modern";
         let roll = s.w.d.next();
         if roll > p.fill { x += run * 0.6; continue }
-        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break } if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
+        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break; }
+                if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
     }
 }
 
@@ -433,7 +434,7 @@ fn kit_in(s: &mut Shop, k: usize, [a, b]: [f64; 2], [front, back]: [f64; 2], [lo
     if s.level() > 1 { return }
     for u in [-0.28, 0.28] { let u = c + u * (b - a); s.bar("Steel", &crate::model::curve::spline(&[[u, back - 0.012, shelf - 0.120], [u, back - 0.040, shelf - 0.132], [u, back - 0.052, shelf - 0.120], [u, back - 0.052, shelf - 0.104]], false, 5), 0.0045, 8) }
     let mid = (front + back) / 2.;
-    if k % 2 == 0 {
+    if k.is_multiple_of(2) {
         for (i, m) in ["Cloth", "Accent", "Cloth"].into_iter().enumerate() { let z = top - 0.001 + 0.044 * i as f64; let o = s.w.d.from(-0.008, 0.008); s.pad(m, [a + 0.05 + o, mid - 0.13, z], [b - 0.05 + o, mid + 0.13, z + 0.047], &Pad { r: 0.021, crown: 0.003, bulge: 0.002, folds: 0.002, ..Pad::default() }) }
         for (u, q) in [(-0.22, 1.15), (0.24, 0.95)] { s.on(at([c + u * (b - a), mid + 0.02, low - 0.001]), |s| case::canister(s, q)) }
     } else {
