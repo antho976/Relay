@@ -404,7 +404,7 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
                 if w > 0.55 && s.level() == 0 {
                     // Where one is, sprayed on; a line of colour under it; what may be done here, in small print.
                     // The same on every wall of one place, as a place has one name.
-                    if sd.is_multiple_of(3) || k > 0 { super::scene::stencil(s, "Panel2", "BAY 4", [c[0] + 0.085, 1.72], -0.0006, 0.085) }
+                    if sd.is_multiple_of(4) { super::scene::stencil(s, "Panel2", "BAY 4", [c[0] + 0.085, 1.72], -0.0006, 0.085) }
                     s.front("Lacquer", [c[0] + 0.085, 1.672], [c[0] + 0.30, 1.684], -0.0004, 0.0005, 0., 0.);
                     super::case::printed(s, "Panel2", "Panel", [c[1] - 0.25, 0.37], 0.042, -0.0004);
                 }

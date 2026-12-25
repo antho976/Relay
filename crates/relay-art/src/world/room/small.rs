@@ -508,7 +508,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 });
             }
             // Its light falls from its foot and its cap, where the glass does not mirror it.
-            for z in [0.24, h - 0.10] { s.shines([0., -r - 0.12, z], 15., false) }
+            for z in [0.20, h - 0.06] { s.shines([0., -r - 0.30, z], 15., false) }
         }
         "monitor" => {
             let (mw, mh) = (w * 0.76, h * 0.72);
