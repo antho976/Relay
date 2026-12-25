@@ -5,7 +5,7 @@
 //! plays the clip plays them. They come last, after everything else hung on the body.
 
 use super::math::{degrees, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
-use super::{globals, moved, Clip, Figure, Joint};
+use super::{globals, hang_on, moved, Clip, Figure, Joint};
 use crate::recipe::TwistRecipe;
 use rayon::prelude::*;
 use relay_mesh::math::{dot, len, mul, sub, unit, V3};
@@ -233,6 +233,7 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             return *h;
         }
         let mut w: Vec<(u16, f32)> = h.iter().copied().filter(|x| x.1 > 0.).collect();
+        let most = w.len().max(4);
         for s in &shared {
             let Some(i) = w.iter().position(|x| x.0 as usize == s.bone) else { continue };
             let all = w.swap_remove(i).1;
@@ -258,8 +259,18 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             }
             w.push((*half as u16, 2. * m));
         }
-        // All it is split into, five or six at the fork: cut to four, points beside each other lose other ones of them, and it tears.
-        super::hang(w)
+        // At the fork it is split into six: a thigh's two are made one again there. Cut to four, points beside each other would lose
+        // other ones of them, and it tears.
+        let fork = halves.iter().zip(&rival).any(|((_, h), o)| o.is_some_and(|o| [*h, halves[o].1].iter().all(|h| w.iter().any(|x| x.0 as usize == *h))));
+        if fork {
+            for s in &shared {
+                if w.len() <= most { break }
+                let mut own: Vec<usize> = (0..w.len()).filter(|i| s.nodes.iter().any(|n| n.1 == w[*i].0 as usize)).collect();
+                own.sort_by(|a, b| w[*b].1.total_cmp(&w[*a].1));
+                if let [first, second, ..] = own[..] { w[first].1 += w[second].1; w.swap_remove(second); }
+            }
+        }
+        hang_on(w, most)
     }).collect();
     f.skin = skin;
     let mut clips = std::mem::take(&mut f.clips);

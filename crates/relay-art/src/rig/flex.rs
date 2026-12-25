@@ -437,6 +437,7 @@ fn settled(f: &Figure, layers: &[Layer], swing: bool, at: &mut [V3], goes: &(dyn
         }
         let way = outs(&was, &l.tris);
         for ((x, w), (n, lid)) in x.iter_mut().zip(&was).zip(way.iter().zip(&l.lid)) { *x = sub(*x, mul(*n, dot(sub(*x, *w), *n).max(0.) * lid)) }
+        if swing { x.iter_mut().zip(&was).for_each(|(x, w)| { let (d, most) = (sub(*x, *w), 1.5 * SWUNG * k); if len(d) > most { *x = add(*w, mul(d, most / len(d))) } }) }
         // What is further off stays where its bones have it.
         x.iter_mut().zip(&was).zip(&free).filter(|x| *x.1 < 1.).for_each(|((x, w), k)| *x = add(*w, mul(sub(*x, *w), *k)));
         for (v, x) in l.points.iter().zip(&x) { at[*v as usize] = *x }
@@ -481,11 +482,11 @@ pub fn flexed(f: &Figure) -> (Vec<Morph>, Vec<Vec<Vec<f32>>>) {
     let layers = layers(f, k);
     if layers.is_empty() { return none() }
     // What the clothes go in a pose, from where its bones and these have them.
-    let lain = |pose: &[Trs], on: &HashMap<u32, V3>, swing: bool, goes: &(dyn Fn(V3) -> f32 + Sync)| -> Vec<(u32, V3)> {
+    let lain = |pose: &[Trs], on: &HashMap<u32, V3>, swing: bool, goes: &(dyn Fn(u32) -> f32 + Sync)| -> Vec<(u32, V3)> {
         let by: Vec<Xf> = f.moves(pose);
         let was: Vec<V3> = f.mesh.positions.iter().zip(&f.skin).enumerate().map(|(v, (p, h))| blend(&by, h).point(on.get(&(v as u32)).map_or(*p, |d| add(*p, *d)))).collect();
         let mut at = was.clone();
-        settled(f, &layers, swing, &mut at, &|v| goes(f.mesh.positions[v as usize]), k);
+        settled(f, &layers, swing, &mut at, goes, k);
         at.iter().zip(&was).enumerate().filter(|(_, (a, b))| a != b).filter_map(|(v, (a, b))| {
             let back = super::math::invert(&blend(&by, &f.skin[v]));
             // Between bones that part far a place at rest is next to nothing, and a move there no measure of one here.
@@ -499,11 +500,14 @@ pub fn flexed(f: &Figure) -> (Vec<Morph>, Vec<Vec<Vec<f32>>>) {
         for (o, m) in shapes { let a = o.much(b); if a > 1e-3 { for (v, d) in &m.moves { let e = on.entry(*v).or_insert([0.; 3]); *e = add(*e, mul(*d, a)) } } }
         on
     };
+    // A cuff or a glove that hangs beside a hip does not bend with it.
+    let arm = crate::cloth::wear::arm_bones(f, &f.joints.iter().map(|j| plain(&j.name)).collect::<Vec<_>>());
+    let on_arm: Vec<f32> = f.skin.iter().map(|h| h.iter().filter(|x| arm[x.0 as usize]).map(|x| x.1).sum()).collect();
     let name = |n: usize| format!("{}{:02}", super::mend::NAME, n + 1);
     let mut shapes: Vec<(Set, Morph)> = Vec::new();
     // Those out to a side are what is left once the thighs' own are on, and those of both sides what is left of that.
     let turn = |s: &Set| match s { Set::Hips(_) => 0, Set::Astride(_) => 2, _ => 1 };
-    let set = |shapes: &[(Set, Morph)], s: Set| { let pose = legs.pose(f, s); lain(&pose, &sum(shapes, &legs.bent(f, &pose)), false, &|p| s.goes(&legs, p, k)) };
+    let set = |shapes: &[(Set, Morph)], s: Set| { let pose = legs.pose(f, s); lain(&pose, &sum(shapes, &legs.bent(f, &pose)), false, &|v| s.goes(&legs, f.mesh.positions[v as usize], k) * (1. - on_arm[v as usize] / 0.3).max(0.)) };
     for now in 0..3 {
         let new: Vec<(Set, Morph)> = used.par_iter().filter(|(_, s)| turn(s) == now).map(|(n, s)| (*s, Morph { name: name(*n), moves: set(&shapes, *s) })).collect();
         shapes.extend(new);
