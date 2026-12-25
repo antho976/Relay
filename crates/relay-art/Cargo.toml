@@ -69,6 +69,11 @@ gpu = ["dep:wgpu", "dep:ash", "dep:bytemuck", "dep:pollster"]
 [dev-dependencies]
 rayon = "1"
 
+# Clippy 1.99, which the CI runs, reports `for k in 0..2` over two lists at once; 1.100 no longer does. Geometry is full of
+# them, and an enumerate() over one of the lists says less.
+[lints.clippy]
+needless_range_loop = "allow"
+
 # Dependencies optimized in a debug build too: the geometry and the interpreter are all loops.
 [profile.dev]
 opt-level = 1
