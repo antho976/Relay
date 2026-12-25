@@ -178,13 +178,15 @@ fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool;
                 mul(ways[i as usize], far / all)
             }).collect();
             // Where the way out goes over from one side of a hand to the other, by a hip now and in the skirt behind it then, it is as far off on
-            // both: the hand goes across from the one to the other, and is not there in a frame. Not in a blow, whose hand is elsewhere by then.
-            let at: Vec<V3> = frames.par_iter().map(|p| globals(&f.joints, p)[line[2]].t).collect();
+            // both: the hand goes across from the one to the other, and is not there in a frame. Only for one
+            // who stands and hardly moves it: in a blow it is elsewhere by then, and what lies on a lap or a floor is held there by more than the way out.
+            let (at, up): (Vec<V3>, Vec<bool>) = frames.par_iter().map(|p| { let g = globals(&f.joints, p); (g[line[2]].t, legs.iter().all(|l| unit(sub(g[l[1]].t, g[l[0]].t))[2] < -0.8)) }).unzip();
             let fast: Vec<f32> = (0..n as i64).map(|i| { let (a, b) = (index(i), index(i + 1)); if b == a || looped && b < a { 0. } else { len(sub(at[b], at[a])) * fps / scale } }).collect();
             let by: Vec<V3> = (0..n as i64).map(|i| {
                 let (mut to, mut all) = ([0f32; 3], 0f32);
                 for j in -r..=r { let w = (r + 1 - j.abs()) as f32; to = add(to, mul(by[index(i + j)], w)); all += w }
-                let still = 1. - (near(&fast, i, r) - 1.).clamp(0., 1.);
+                let turns = (-r..r).map(|j| (ways[index(i + j)], ways[index(i + j + 1)])).filter(|(a, b)| len(*a) > 0. && len(*b) > 0.).map(|(a, b)| dot(a, b)).fold(1f32, f32::min);
+                let still = if up[i as usize] { (1. - (near(&fast, i, r) - 1.).clamp(0., 1.)) * ((0.95 - turns) / 0.25).clamp(0., 1.) } else { 0. };
                 mul(add(mul(to, still / all), mul(by[i as usize], 1. - still)), much(*side, i as usize))
             }).collect();
             for (i, p) in frames.iter_mut().enumerate().filter(|(i, _)| len(by[*i]) > 2e-4) {
