@@ -225,3 +225,48 @@ fn the_examples_an_agent_reads_build() {
     // Every kind there is stands in it.
     for t in TABLES { for s in t.sorts { assert!(text.contains(s.name), "{} {} is not told", t.weapon, s.name) } }
 }
+
+/// How deep a string is in what it goes by, at rest and in every frame of a clip: its own points against the faces of the rest.
+/// Its last centimetres are not asked: there it lies in the tip's own groove and goes round it.
+fn sunk(f: &Figure, clip: &str, of: &str, near_tip: f32) -> f32 {
+    let own: Vec<bool> = f.skin.iter().map(|h| f.joints[h[0].0 as usize].name.starts_with(of)).collect();
+    let c = f.clips.iter().find(|c| c.name == clip).unwrap();
+    let mut worst = 0f32;
+    for pose in std::iter::once(&f.joints.iter().map(|j| j.rest).collect::<Vec<_>>()).chain(c.frames.iter().step_by(4)) {
+        let m = f.posed_mesh(pose, &[]);
+        let mut tris = Vec::new();
+        for k in 0..m.faces() {
+            let v = &m.corner_verts[m.face_offsets[k] as usize..m.face_offsets[k + 1] as usize];
+            if own[v[0] as usize] { continue }
+            for i in 1..v.len() - 1 { tris.push([v[0], v[i], v[i + 1]].map(|x| m.positions[x as usize])) }
+        }
+        let ends: Vec<f32> = (0..3).map(|k| m.positions.iter().zip(&own).filter(|x| *x.1).map(|x| x.0[k].abs()).fold(0f32, f32::max)).collect();
+        let long = if ends[2] > ends[1] { 2 } else { 1 };
+        let all = relay_mesh::bvh::Bvh::new(tris.clone());
+        for (p, _) in m.positions.iter().zip(&own).filter(|x| *x.1 && x.0[long].abs() < ends[long] - near_tip) {
+            let Some((d, at, t)) = all.nearest(*p, 0.02) else { continue };
+            let [a, b, c] = tris[t as usize];
+            let n = relay_mesh::math::cross(sub(b, a), sub(c, a));
+            if relay_mesh::math::dot(sub(*p, at), n) < 0. { worst = worst.max(d) }
+        }
+    }
+    worst
+}
+
+#[test]
+fn a_string_never_goes_through_its_bow() {
+    for kind in ["longbow", "flatbow", "recurve", "horse"] {
+        let f = figure(&format!("forge.rig(f, forge.bow('{kind}', dress='ornate', detail=.5))"));
+        for clip in ["Draw", "Loose"] { let d = sunk(&f, clip, "string_", 0.08); assert!(d < 0.0035, "{kind}, {clip}: the string is {d} m in it") }
+    }
+}
+
+/// It hooks behind the nut's claws and pushes the bolt's tail.
+#[test]
+fn a_bolt_lies_before_its_string() {
+    for kind in ["hunting", "heavy", "hand"] {
+        let f = figure(&format!("forge.rig(f, forge.crossbow('{kind}', detail=.5))"));
+        let d = sunk(&f, "Shoot", "string_", 0.05);
+        assert!(d < 0.004, "{kind}: the string is {d} m in the stock or the bolt");
+    }
+}

@@ -71,25 +71,57 @@ const FIELDS: &[&str] = &["plain", "halves", "quarters", "cross", "chevron", "ba
 fn hexed(c: &str) -> Rgb { mats::hex(c).expect("a colour of this file") }
 
 /// What is cut into steel with gold let in: its ground eaten away and dark, what is drawn left standing.
-fn etched(design: Design, tone: Rgb, rough: f64) -> Vec<Layer> {
+fn etched(design: Design, tone: Rgb, rough: f64, bare: bool) -> Vec<Layer> {
     let line = design.line;
     let of = Box::new(orn::Set { design, place: orn::Place::Panels });
     let is = |is| Field::Ornament { of: of.clone(), is };
-    vec![
-        Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![[0.030, 0.027, 0.024], tone.map(|x| x * 0.14)])), rough: Some(Field::Num(0.62)), metal: Some(Field::Num(0.55)), height: Some(Field::Num(-0.00028)), mask: Some(is(orn::Is::Ground) * is(orn::Is::Mask).turned()), ..Default::default() },
+    let ground = Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, line * 5., 47), vec![[0.030, 0.027, 0.024], tone.map(|x| x * 0.14)])), rough: Some(Field::Num(0.62)), metal: Some(Field::Num(0.55)), height: Some(Field::Num(-0.00028)), mask: Some(is(orn::Is::Ground) * is(orn::Is::Mask).turned()), ..Default::default() };
+    // Let into bright steel, or on a ground bitten dark.
+    let mut v = if bare { Vec::new() } else { vec![ground] };
+    v.extend([
         Layer { color: Some(Paint::One([0.62; 3])), mask: Some(is(orn::Is::Off).step(line * 0.9, -line * 0.1)), multiply: true, ..Default::default() },
         Layer { color: Some(Paint::Ramp(is(orn::Is::Crest).step(0., 0.35), vec![tone.map(|x| x * 0.42), tone])), rough: Some(Field::noise(Kind::Fbm, line * 6., 31) * 0.14 + Field::Num(rough)), metal: Some(Field::Num(1.)), height: Some(is(orn::Is::Crest) * (line * 0.12)), mask: Some(is(orn::Is::Mask)), ..Default::default() },
-    ]
+    ]);
+    v
 }
 
 /// Where on it a place is, in metres, however it is carried (`arms::Make::lies`).
 fn lies(which: &str) -> Field { (Field::mark(which) - Field::Num(0.5)) * f64::from(arms::LIES) }
 
-/// Boards that lie side by side: a dark gap every `wide` across x.
-fn boards(wide: f64) -> Vec<Layer> {
-    // How far a place is from the nearest gap, 0 to 1 of half a board.
-    let to = Field::Wave { of: Box::new(lies("lay.u")), period: wide }.step(0., 0.10);
-    vec![Layer { color: Some(Paint::One([0.16, 0.13, 0.10])), multiply: true, height: Some(Field::Num(-0.0011)), mask: Some(to.turned()), ..Default::default() }]
+/// Boards that lie side by side: a thin gap every `wide` across x, never quite straight, its edges broken; and what is left where paint came off beside it.
+fn boards(wide: f64, painted: bool) -> Vec<Layer> {
+    let x = lies("lay.u") + (Field::noise(Kind::Fbm, 0.09, 61) - Field::Num(0.5)) * 0.0024;
+    let gap = |a: f64, b: f64| Field::Wave { of: Box::new(x.clone()), period: wide }.step(a, b);
+    let mut v = Vec::new();
+    if painted {
+        let torn = Field::Noise(Pattern { octaves: 0, rough: 0.72, warp: 0.4, seed: 62, ..Pattern::new(Kind::Fbm, 0.060) });
+        // Broad where it has flaked, down to nothing along the seam.
+        let bare = (torn - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.95).step(0.545, 0.590);
+        v.push(Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.012, 63), vec![hexed("#4a3521"), hexed("#8a6844")])), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.00022)), mask: Some(bare), ..Default::default() });
+    }
+    v.push(Layer { color: Some(Paint::One([0.10, 0.08, 0.065])), multiply: true, height: Some(Field::Num(-0.0013)), mask: Some(gap(0.0150, 0.0060) * if painted { 0.72 } else { 0.92 }), ..Default::default() });
+    v
+}
+
+/// What swords have done to a shield: cuts across it, each a gouge with pale wood in it. In metres from its middle.
+fn cuts(w: f64, h: f64, seed: u32) -> Vec<Layer> {
+    let (x, z) = (lies("lay.u"), lies("lay.v"));
+    let odd = |i: u32, k: u32| f64::from((i * 73 + k * 151 + seed * 31) % 101) / 101.;
+    let one = |i: u32| -> Field {
+        let g = (odd(i, 1) * 1.5 + 0.35) * if i.is_multiple_of(2) { 1. } else { -1. };
+        let (s, c) = g.sin_cos();
+        // Nearer its rim than its middle, where blows land.
+        let t = std::f64::consts::TAU * (f64::from(i) * 0.618 + odd(1, 5));
+        let (px, pz) = (t.cos() * w * 0.5 * (0.50 + 0.36 * odd(i, 2)), t.sin() * h * 0.5 * (0.46 + 0.30 * odd(i, 3)));
+        let (dx, dz) = (x.clone() - Field::Num(px), z.clone() - Field::Num(pz));
+        let (on, off) = (dx.clone() * c + dz.clone() * s, dx * -s + dz * c);
+        let long = 0.030 + 0.045 * odd(i, 4);
+        // Broad in its middle, nothing at its ends.
+        let end = (on.clone().max(on * -1.) * (1. / long)).step(1., 0.2);
+        (off.clone().max(off * -1.) - end.clone() * 0.0016).step(0.0002, -0.0004) * end.step(0.02, 0.1)
+    };
+    let all = (1..7).fold(one(0), |f, i| f.max(one(i)));
+    vec![Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.006, 71), vec![hexed("#5b432b"), hexed("#a98a60")])), rough: Some(Field::Num(0.82)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.0011)), mask: Some(all), ..Default::default() }]
 }
 
 /// A tone of its own for each board, 0 to 1.
@@ -138,11 +170,13 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
         if matches!(a.weapon.as_str(), "dagger" | "spear") || matches!(a.kind.as_str(), "glaive" | "partisan") {
             let k = if a.weapon == "dagger" { 1. } else { 1.5 };
             let fill = match f.as_str() { "knot" => "knot", "star" => "lattice", "rose" | "moon" | "cross" => "vine", _ => "filigree" };
-            return etched(Design { family: None, fill: Some(fill.into()), line: 0.00062 * k, size: 0.0125 * k, gap: 0.0008 * k, border: vec!["line".into()], ..Design::default() }, tone, rough);
+            return etched(Design { family: None, fill: Some(fill.into()), line: 0.00072 * k, size: 0.0130 * k, gap: 0.0013 * k, border: vec!["line".into()], ..Design::default() }, tone, rough, true);
         }
+        // Horns that taper have no middle either.
+        if a.kind == "double" { return etched(Design { family: None, fill: Some("vine".into()), line: 0.00085, size: 0.022, gap: 0.0014, border: vec!["line".into()], ..Design::default() }, tone, rough, true) }
         // Round a boss there is no middle to put a rose in.
-        if a.kind == "buckler" { return etched(Design { family: None, fill: None, line: 0.0013, size: 0.030, wide: 0.0120, gap: 0.0020, border: vec!["line".into(), if f == "knot" { "knot" } else { "leaves" }.into(), "line".into()], ..Design::default() }, tone, rough) }
-        etched(Design { family: Some(f.clone()), line: 0.00095 * k, size: 0.030 * k, wide: 0.0050 * k, gap: 0.0014 * k, border: vec!["line".into()], ..Design::default() }, tone, rough)
+        if a.kind == "buckler" { return etched(Design { family: None, fill: None, line: 0.0013, size: 0.030, wide: 0.0120, gap: 0.0020, border: vec!["line".into(), if f == "knot" { "knot" } else { "leaves" }.into(), "line".into()], ..Design::default() }, tone, rough, false) }
+        etched(Design { family: Some(f.clone()), line: 0.00095 * k, size: 0.030 * k, wide: 0.0050 * k, gap: 0.0014 * k, border: vec!["line".into()], ..Design::default() }, tone, rough, false)
     };
     let cloth = |c: &str, more| ready("cloth", Look { color: Some(hexed(c)), ..look(more) });
     Some(match mat {
@@ -152,23 +186,34 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             if fine == 0 {
                 // Hammer marks, and scale left in them.
                 let marks = Field::Noise(Pattern { octaves: 1, ..Pattern::new(Kind::Cells, 0.0095) });
-                v.push(Layer { height: Some(marks * 0.00022), ..Default::default() });
+                v.push(Layer { color: Some(Paint::Ramp(marks.clone(), vec![[0.72, 0.71, 0.70], [1., 1., 1.], [1.12, 1.12, 1.12]])), multiply: true, height: Some(marks * 0.00005), mask: Some(Field::Num(0.8)), ..Default::default() });
                 v.push(Layer { color: Some(Paint::One([0.055, 0.050, 0.048])), rough: Some(Field::Num(0.62)), mask: Some(Field::Noise(Pattern { octaves: 0, rough: 0.68, warp: 0.3, seed: 11, ..Pattern::new(Kind::Fbm, 0.035) }).step(0.47, 0.66) * 0.72), ..Default::default() });
             }
             v.extend(engraved());
             v
         }
-        "Edge" => ready("steel", Look { color: Some(hexed("#c9ccd0")), rough: Some(0.20), wear: p.wear * 0.7, dirt: p.dirt * 0.4, age: p.age * 0.3, ..look(2) }),
-        "Steel" => { let mut v = ready("steel", Look { color: Some(hexed(["#6b6865", "#8d8c8b", "#a3a4a6"][fine])), rough: Some([0.42, 0.33, 0.28][fine]), ..look(3) }); if a.weapon == "shield" { v.extend(engraved()) } v }
+        "Edge" => ready("steel", Look { color: Some(hexed("#c9ccd0")), rough: Some(0.20), wear: p.wear * 0.25, dirt: p.dirt * 0.2, age: 0., rust: Some(0.), ..look(2) }),
+        "Steel" => {
+            let mut v = ready("steel", Look { color: Some(hexed(["#6b6865", "#8d8c8b", "#a3a4a6"][fine])), rough: Some([0.42, 0.33, 0.28][fine]), ..look(3) });
+            if fine == 0 && matches!(a.weapon.as_str(), "hammer" | "mace") {
+                // As it left the anvil, and what it has met since.
+                let marks = Field::Noise(Pattern { octaves: 1, ..Pattern::new(Kind::Cells, 0.015) });
+                let dents = Field::Noise(Pattern { octaves: 1, seed: 5, ..Pattern::new(Kind::Cells, 0.024) }).step(0.12, 0.02);
+                v.push(Layer { height: Some(marks * 0.00018 + dents.clone() * -0.00035), rough: Some(Field::Num(0.36)), mask: Some(Field::Num(0.9)), ..Default::default() });
+                v.push(Layer { color: Some(Paint::One([0.62, 0.60, 0.58])), multiply: true, mask: Some(dents * 0.7), ..Default::default() });
+            }
+            if a.weapon == "shield" { v.extend(engraved()) }
+            v
+        }
         "Iron" => ready("iron", look(4)),
-        "Wood" | "Face" | "Back" => {
+        "Wood" | "Block" | "Face" | "Back" => {
             let own = ["ash", "walnut", "mahogany"][if a.weapon == "bow" && fine == 0 { 0 } else { fine }];
             let kind = p.kind.clone().unwrap_or_else(|| match (a.weapon.as_str(), fine) { ("shield", 0) => "oak".into(), ("staff", 0) | ("crossbow", 0) => "oak".into(), ("arrow", _) => "pine".into(), _ => own.into() });
-            let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| p.kind.is_none().then_some(match (a.weapon.as_str(), fine) { ("arrow", _) => "#8c6d47", ("staff", 0) => "#6e5338", ("shield", _) => "#6b5138", ("bow", 0) => "#7f5c36", (_, 0) => "#785b3c", (_, 1) => "#5a3d2a", _ => "#43241a" }).map(hexed)), scale: if mat != "Wood" { 1.9 } else { 1. }, ..look(5) });
+            let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| p.kind.is_none().then_some(match (a.weapon.as_str(), fine) { ("arrow", 0) => "#8c6d47", ("arrow", 1) => "#5a3a24", ("arrow", _) => "#2b1d18", ("staff", 0) => "#6e5338", ("shield", _) => "#6b5138", ("bow", 0) => "#7f5c36", (_, 0) => "#785b3c", (_, 1) => "#5a3d2a", _ => "#43241a" }).map(hexed)), scale: if matches!(mat, "Face" | "Back") { 1.9 } else { 1. }, ..look(5) });
             if mat == "Back" {
                 // The same boards seen from behind, never painted.
                 v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, f64::from(a.n("wide"))) * 0.85), height: Some(planks(0.098, f64::from(a.n("wide"))) * -0.0004), ..Default::default() });
-                v.extend(boards(0.098));
+                v.extend(boards(0.098, false));
             }
             if mat == "Face" {
                 let (w, h) = (f64::from(a.n("wide")), f64::from(a.n("tall")));
@@ -182,8 +227,9 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
                     }
                 }
                 let bare = p.color.is_none();
-                v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, w) * if bare { 0.85 } else { 0.30 }), height: Some(planks(0.098, w) * -0.0004), ..Default::default() });
-                v.extend(boards(0.098));
+                v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, w) * if bare { 0.85 } else { 0.22 }), height: Some(planks(0.098, w) * -0.0004), ..Default::default() });
+                v.extend(boards(0.098, !bare));
+                v.extend(cuts(w, h, p.seed));
                 if p.color.is_some() || p.engrave.is_some() {
                     // Dirt that gathers under the rim and round the boss.
                     v.push(Layer { color: Some(Paint::One(hexed("#2a2119"))), rough: Some(Field::Num(0.85)), mask: Some((Field::Cavity(0.022) + Field::noise(Kind::Fbm, 0.05, 25) * 0.5 - Field::Num(0.25)).step(0.15, 0.8) * p.dirt), ..Default::default() });
@@ -193,26 +239,47 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
         }
         "Grip" | "Strap" => ready("leather", Look { color: p.leather.or_else(|| Some(hexed(["#5a3a22", "#4a2417", "#33201c"][fine]))), ..look(7) }),
         // Wire of another colour than the fittings it runs between.
+        // Dark between its turns.
+        "Wire" if a.weapon != "bow" && a.weapon != "arrow" => {
+            let c = if tone[0] > tone[2] * 1.4 { hexed("#9a978f") } else { tone.map(|x| x * 0.8) };
+            let mut v = ready(if tone[0] > tone[2] * 1.4 { "steel" } else { trim }, Look { color: Some(c), rough: Some(0.33), age: p.age * 0.8, ..look(8) });
+            v.push(Layer { color: Some(Paint::One([0.16, 0.14, 0.12])), multiply: true, rough: Some(Field::Num(0.7)), mask: Some(Field::Cavity(0.0016).step(0.18, 0.62) * 0.9), ..Default::default() });
+            v
+        }
         "Wire" if tone[0] > tone[2] * 1.4 => ready("steel", Look { color: Some(hexed("#b4b2ac")), rough: Some(0.27), age: p.age * 0.8, ..look(8) }),
         "Brass" | "Wire" => ready(trim, Look { color: Some(tone), rough: Some(rough), age: p.age * 0.8, ..look(8) }),
         "Thread" => cloth(["#6f5a3a", "#5e1f1b", "#5e1f1b"][fine], 9),
         "String" => cloth("#85755a", 10),
         "Horn" => ready("horn", look(11)),
-        "Cloth" => cloth(if a.weapon == "arrow" || a.weapon == "bow" { "#3b2b1e" } else { "#7d1c1a" }, 12),
+        "Cloth" => {
+            let rag = matches!(a.weapon.as_str(), "arrow" | "bow");
+            let mut v = cloth(if rag { "#33261b" } else { "#8a1f1c" }, 12);
+            if rag {
+                // Soaked in pitch and scorched: black and wet in patches.
+                v.push(Layer { color: Some(Paint::One([0.020, 0.016, 0.013])), rough: Some(Field::noise(Kind::Fbm, 0.004, 82) * 0.3 + Field::Num(0.20)), mask: Some(Field::Noise(Pattern { octaves: 0, rough: 0.66, warp: 0.5, seed: 81, ..Pattern::new(Kind::Fbm, 0.022) }).step(0.44, 0.60) * 0.9), ..Default::default() });
+            } else if matches!(a.weapon.as_str(), "spear" | "halberd") {
+                // A tassel: dark at its roots, faded at its ends, no two threads of one red.
+                let down = lies("lay.v");
+                v.push(Layer { color: Some(Paint::One([0.26, 0.22, 0.24])), multiply: true, mask: Some(down.clone().step(0.070, -0.004)), ..Default::default() });
+                v.push(Layer { color: Some(Paint::One(hexed("#b4513c"))), mask: Some(down.step(0.06, 0.17) * 0.35), ..Default::default() });
+                v.push(Layer { color: Some(Paint::One([0.50, 0.46, 0.48])), multiply: true, mask: Some(Field::noise(Kind::Fbm, 0.005, 83).step(0.46, 0.60) * 0.8), ..Default::default() });
+            }
+            v
+        }
         "Feather" => {
             let c = p.color.unwrap_or_else(|| hexed(["#8f887a", "#702a20", "#a9a294"][fine]));
             let shade = |k: f64| c.map(|x| (x * k).min(1.));
-            // Barbs side by side, some of them parted; and a goose's or a turkey's bars across, uneven.
+            // Barbs side by side, and a turkey's bars across, clean and a little bowed.
             let (up, out) = (lies("lay.v"), lies("lay.u"));
-            let lean = up.clone() + out * 0.55 + Field::noise(Kind::Fbm, 0.010, 5) * 0.0011;
-            let barb = Field::Wave { of: Box::new(lean.clone()), period: 0.0015 };
-            let split = Field::Wave { of: Box::new(lean), period: 0.0165 }.step(0.022, 0.008) * Field::noise(Kind::Fbm, 0.018, 9).step(0.50, 0.58);
-            let bars = Field::Wave { of: Box::new(up + Field::noise(Kind::Fbm, 0.016, 7) * 0.030), period: 0.026 };
+            let lean = up.clone() + out.clone() * 0.55 + Field::noise(Kind::Fbm, 0.012, 5) * 0.0007;
+            let barb = Field::Wave { of: Box::new(lean.clone()), period: 0.0013 };
+            let bars = Field::Wave { of: Box::new(lean + out.clone() * 0.5 + Field::noise(Kind::Fbm, 0.030, 7) * 0.004), period: 0.0125 };
             vec![
-                Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.02, 3), vec![shade(0.55), shade(0.85), c, shade(1.15)])), rough: Some(Field::Num(0.72)), metal: Some(Field::Num(0.)), ..Default::default() },
-                Layer { color: Some(Paint::One([0.30, 0.25, 0.21])), multiply: true, mask: Some(bars.step(0.50, 0.72) * [0.85, 0.6, 0.35][fine]), ..Default::default() },
-                Layer { color: Some(Paint::One([0.50, 0.46, 0.42])), multiply: true, height: Some(Field::Num(-0.00012)), mask: Some(barb.step(0.5, 0.) * 0.5), ..Default::default() },
-                Layer { color: Some(Paint::One([0.16, 0.14, 0.12])), multiply: true, height: Some(Field::Num(-0.0003)), mask: Some(split * 0.8), ..Default::default() },
+                Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.05, 3), vec![shade(0.80), c, shade(1.10)])), rough: Some(Field::Num(0.66)), metal: Some(Field::Num(0.)), ..Default::default() },
+                Layer { color: Some(Paint::One([0.24, 0.19, 0.16])), multiply: true, mask: Some(bars.step(0.66, 0.76) * [0.80, 0.55, 0.70][fine]), ..Default::default() },
+                Layer { color: Some(Paint::One([0.58, 0.54, 0.50])), multiply: true, height: Some(Field::Num(-0.00010)), mask: Some(barb.step(0.5, 0.) * 0.45), ..Default::default() },
+                // Darker down by the quill.
+                Layer { color: Some(Paint::One([0.55, 0.50, 0.46])), multiply: true, mask: Some(out.step(0.0085, 0.0045) * 0.7), ..Default::default() },
             ]
         }
         _ => return None,
@@ -297,7 +364,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             match v.unpack_str() { Some(s) if !s.starts_with('#') => { if !kinds.contains(&s) { anyhow::bail!("{} is one of {}, or a colour, not {s:?}", b.what("wood"), kinds.join(", ")) } kind = Some(s.to_string()) } _ => wood = hue("wood")? }
         }
         let engrave = match b.get("engrave") {
-            None => (a.fine() == 2).then(|| match a.weapon.as_str() { "axe" | "bow" => "knot", "shield" => "lily", "staff" => "moon", _ => "acanthus" }.to_string()),
+            None => (a.fine() == 2).then(|| match (a.weapon.as_str(), a.kind.as_str()) { ("axe", "hatchet" | "felling") => "acanthus", ("axe", "francisca") => "cross", ("axe", "broad") => "rose", ("halberd", "poleaxe") => "rose", ("halberd", "bill") => "acanthus", ("halberd", _) => "lily", ("axe" | "bow", _) => "knot", ("shield", _) => "lily", ("staff", _) => "moon", _ => "acanthus" }.to_string()),
             Some(v) if v.is_none() || v.unpack_bool() == Some(false) => None,
             Some(v) if v.unpack_bool() == Some(true) => Some("acanthus".into()),
             Some(_) => { let names = rank::names(); Some(one_of(&b, "engrave", "acanthus", &names)?) }
@@ -321,10 +388,12 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             let span = here(eval, &s.file);
             let mut all = s.stuffs.borrow_mut();
             let staff = a.weapon == "staff";
-            let glow = hue("glow")?;
+            // What a wizard has put in it shines a little.
+            let lit = staff && a.fine() > 0 && matches!(a.kind.as_str(), "orb" | "crescent");
+            let glow = hue("glow")?.or_else(|| lit.then(|| hexed("#1d6fae")));
             let tone = hue("gem")?.or_else(|| glow.map(|g| g.map(|x| (x * 0.9 + 0.05).min(1.)))).unwrap_or_else(|| hexed(if staff { "#58b4ec" } else { "#c4142c" }));
             let depth = match (staff, a.kind.as_str()) { (true, "orb") => 0.060, (true, "crystal") => 0.045, (true, _) => 0.034, _ => 0.022 };
-            let stuff = Stuff { name: "Gem".into(), color: Some(tone), depth: Some(depth), glow, power: glow.map(|_| b.f64("power", 2.5)).transpose()?, span, ..Stuff::like("gem").expect("a ready one") };
+            let stuff = Stuff { name: "Gem".into(), color: Some(tone), depth: Some(depth), glow, power: glow.map(|_| b.f64("power", if b.get("glow").is_some() { 2.5 } else { 0.7 })).transpose()?, span, ..Stuff::like("gem").expect("a ready one") };
             if !all.iter().any(|x| x.name == "Gem") { all.push(stuff) }
         }
         Ok(heap.alloc(AllocDict(mats)))
@@ -375,15 +444,19 @@ pub fn arms(builder: &mut GlobalsBuilder) {
         // knuckles do. A shield lies along the arm, the back of the hand to its boards. A stock lies in the fist.
         let side = if left { 1. } else { -1. };
         let turn = match (a.weapon.as_str(), a.kind.as_str()) {
-            // Its boards stand a little off the arm toward the elbow, or the arm would be in them.
-            ("shield", _) => Xf::at_rot([0.; 3], [90., 0., 0.]).then_after(&Xf::at_rot([0.; 3], [0., 0., if strapped { 126. } else { 119. * side }])).then_after(&Xf::at_rot([0.; 3], [0., f64::from(-own.rot[1]), 0.])),
+            // Its boards stand off the arm toward the elbow: a plate on an elbow is as broad as a hand.
+            ("shield", _) => Xf::at_rot([0.; 3], [90., 0., 0.]).then_after(&Xf::at_rot([0.; 3], [0., 0., if strapped { 117. } else { 107. * side }])).then_after(&Xf::at_rot([0.; 3], [0., f64::from(-own.rot[1]), 0.])),
             ("crossbow", "hunting" | "heavy") => Xf::at_rot([0.; 3], [0., 0., -90.]),
+            // Its string goes by the inside of the arm.
+            ("bow", _) => Xf::at_rot([0.; 3], [0., 0., -90. + 65. * side]),
             _ => Xf::at_rot([0.; 3], [0., 0., -90. + 45. * side]),
         };
-        let put = turn.then_after(&Xf::at_rot(own.at.map(|x| f64::from(-x)), [0.; 3]));
+        // A fist is not in a dagger's guard.
+        let up = if a.weapon == "dagger" { 0.005 } else { 0. };
+        let put = turn.then_after(&Xf::at_rot([0, 1, 2].map(|k| f64::from(-own.at[k]) + if k == 2 { up } else { 0. }), [0.; 3]));
         let way = |p: &arms::Point| -> [f64; 3] { let r = Xf::at_rot([0.; 3], p.rot.map(f64::from)); let z = relay_mesh::math::sub(turn.point(r.point([0., 0., 1.])), turn.point(r.point([0.; 3]))); z.map(f64::from) };
         // What is brought into the palm comes from its own side, and a shield is on the other: it is put where the palm is.
-        let place = if shield { [0.035 * side, -0.077] } else { [0.; 2] };
+        let place = if shield { [if strapped { 0.020 } else { 0.035 * side }, -0.077] } else { [0.; 2] };
         crate::star_figure::on(f, eval, |r, span| {
             r.bones.push(BoneRecipe { name: socket.into(), at: Spot::On(format!("{hand}+{},0,{}", place[0], place[1])), parent: Some(hand.into()), rot: [0.; 3], socket: true, span: span.clone() });
             for (i, ((_, shape), mat)) in parts.iter().zip(&names).enumerate() {
@@ -396,7 +469,11 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
             // Said by name: a gauntlet's plates hang on a hand too.
             r.holds.push(hold(hand, Some(socket.into()), at, axis, kind));
-            if let (true, Some(p)) = (both, other) { r.holds.push(hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(way(p)), None)) }
+            if let (true, Some(p)) = (both, other) {
+                // The other hand comes from behind a pole, its fingers round the front; under a stock it is the other way up, clear of the string.
+                let (roll, flip) = if a.weapon == "crossbow" { (-50. * side, true) } else { (-100. * side, false) };
+                r.holds.push(HoldRecipe { roll, flip, ..hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(way(p)), Some(crate::rig::grip::Kind::Power)) });
+            }
             Ok(())
         })?;
         Ok(f)

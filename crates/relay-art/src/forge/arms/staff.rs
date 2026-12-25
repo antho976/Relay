@@ -59,7 +59,7 @@ fn make(a: &Arm, o: &mut Make) {
     let under = |z: f32| swell(z) * if kind == "gnarled" { 1. - 0.34 * ease((z - high + 0.050) / 0.050) } else { 1. };
     let hold = if a.w("wrap") == "none" { vec![] } else { vec![[-0.10, 0.12]] };
     let h = Haft { mid: &mid, swell: &under, hold: hold.clone(), head: high - if fine == 2 { 0.07 } else { 0. }, ..Haft::new(a, low, high, thick) };
-    let n = a.many(28, 10);
+    let n = a.many(48, 10);
     let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
     if grown {
         // Knots and ridges that go round it as it grew.
@@ -72,7 +72,9 @@ fn make(a: &Arm, o: &mut Make) {
                 let ridge = (t * 3. + z * 9.).sin().abs().powf(0.7) - 0.6 + 0.5 * (t * 5. - z * 13.).sin();
                 // A few knots, each at its place.
                 let knot: f32 = (0..9).map(|i| { let (kz, kt) = (mix(low, high, (i as f32 * 0.618 + 0.21).fract()), i as f32 * 2.4); let (dz, dt) = ((z - kz) / 0.020, ((t - kt + PI).rem_euclid(TAU) - PI) / 0.55); let q = (dz * dz + dt * dt).sqrt(); (1. - ease(q / 1.6)) * 1.6 - (1. - ease(q / 0.55)) * 1.3 }).sum();
-                k * (deep * ridge + if kind == "gnarled" { 0.0030 } else { 0.0014 } * knot)
+                // Its top goes in under what grows over it.
+                let under = match kind { "gnarled" => h.rx * 0.62 * ease((z - high + 0.085) / 0.085), "crook" => h.rx * 0.40 * ease((z - high + 0.030) / 0.026), _ => 0. };
+                k * (deep * ridge + if kind == "gnarled" { 0.0030 } else { 0.0014 } * knot) - under
             });
             for q in &hold {
                 let g = o.of(if a.w("wrap") == "wire" { "Wire" } else { "Grip" });
@@ -127,7 +129,7 @@ fn make(a: &Arm, o: &mut Make) {
                 root(o.of("Wood"), &l, &thick, a.many(12, 6), 9.);
             }
             // The heart of the wood between them.
-            o.of("Wood").turned(add(top, [0., 0., -0.004]), up, [1., 0., 0.], &[[r0 * 0.65, -0.001], [r0 * 0.62, 0.006], [r0 * 0.46, 0.014], [r0 * 0.24, 0.019], [0., 0.021]], n, 1., Kind::Soft(0));
+            o.of("Wood").turned(add(top, [0., 0., -0.004]), up, [1., 0., 0.], &[[r0 * 0.30, -0.012], [r0 * 0.52, 0.004], [r0 * 0.46, 0.014], [r0 * 0.24, 0.019], [0., 0.021]], n, 1., Kind::Soft(0));
             gem = Some(c);
             // Bands that hold the split.
         }
@@ -140,7 +142,7 @@ fn make(a: &Arm, o: &mut Make) {
             for i in 0..=m { let k = i as f32 / m as f32; let t = PI * 1.10 - k * TAU * 1.42; let q = rr * mix(1., 0.24, k.powf(0.85)); p.push(add(c, [q * t.cos(), 0.004 * (k * 9.).sin(), q * t.sin()])) }
             let l = crate::forge::loft::curve(&p, a.many(4, 2));
             // Buds and a ridge down its back, as a fern uncurls.
-            root(o.of("Wood"), &l, &|k| r0 * mix(1.04, 0.24, ((k - 0.06) / 0.94).max(0.).powf(1.1)) * (1. + 0.035 * (k * 43.).sin() * (k * 17.).sin()), a.many(20, 8), 20.);
+            root(o.of("Wood"), &l, &|k| r0 * mix(1.04, 0.24, ((k - 0.06) / 0.94).max(0.).powf(1.1)) * mix(0.72, 1., ease(k / 0.035)) * (1. + 0.035 * (k * 43.).sin() * (k * 17.).sin()), a.many(20, 8), 20.);
             if fine > 0 {
                 // Leaves of metal along its outer side.
                 let many = if fine == 2 { 9 } else { 5 };
@@ -151,9 +153,9 @@ fn make(a: &Arm, o: &mut Make) {
                     let out = unit(sub(q, c));
                     let r = r0 * mix(1.04, 0.24, ((at - 0.06) / 0.94).powf(1.1));
                     let long = r * 2.6;
-                    let rows: Vec<Vec<V3>> = (0..=8).map(|n| { let x = n as f32 / 8.; let wide = r * 0.72 * (PI * (0.10 + 0.90 * x)).sin().max(0.02); let p = add(q, add(mul(w, long * x * 0.86), mul(out, r * (0.90 + 0.75 * x * x)))); (0..8).map(|i| { let g = i as f32 / 8. * TAU; add(p, add(mul(y, wide * g.cos()), mul(out, 0.0016 * g.sin() + 0.0016 * (1. - g.cos().abs())))) }).collect() }).collect();
+                    let rows: Vec<Vec<V3>> = (0..=8).map(|n| { let x = n as f32 / 8.; let wide = r * 0.72 * (PI * (0.06 + 0.94 * x.powf(1.25))).sin().max(0.02); let p = add(q, add(mul(w, long * x * 0.86), mul(out, r * (0.62 + 0.55 * x + 0.55 * x * x)))); (0..8).map(|i| { let g = i as f32 / 8. * TAU; add(p, add(mul(y, wide * g.cos()), mul(out, 0.0016 * g.sin() + 0.0016 * (1. - g.cos().abs())))) }).collect() }).collect();
                     let b = o.of("Brass");
-                    b.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| { let d = sub(p, q); let t = relay_mesh::math::dot(d, w) / (long * 0.86); let on = add(q, add(mul(w, relay_mesh::math::dot(d, w)), mul(out, r * (0.90 + 0.75 * t * t) + 0.0006))); let v = sub(p, on); if v[0].abs() + v[1].abs() + v[2].abs() < 1e-7 { out } else { v } });
+                    b.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| { let d = sub(p, q); let t = relay_mesh::math::dot(d, w) / (long * 0.86); let on = add(q, add(mul(w, relay_mesh::math::dot(d, w)), mul(out, r * (0.62 + 0.55 * t + 0.55 * t * t) + 0.0006))); let v = sub(p, on); if v[0].abs() + v[1].abs() + v[2].abs() < 1e-7 { out } else { v } });
                     b.cap(&rows[0], mul(w, -1.), Kind::Angle);
                     b.cap(&rows[8], w, Kind::Angle);
                 }
@@ -161,20 +163,20 @@ fn make(a: &Arm, o: &mut Make) {
             let e = l[l.len() - 1];
             o.of(trim).turned(e, unit(sub(e, l[l.len() - 3])), y, &[[r0 * 0.30, -0.010], [r0 * 0.36, -0.006], [r0 * 0.36, 0.002], [r0 * 0.18, 0.005]], a.many(16, 8), 1., Kind::Angle);
             gem = Some(add(e, [0., 0., -stone * 0.05]));
-            h.with(|s| { for z in [high - 0.047, high - 0.075] { band(o.of(trim), s, z, a, fine) } });
+            h.with(|s| { for z in [high - 0.062, high - 0.090] { band(o.of(trim), s, z, a, fine) } });
         }
         "orb" => {
             let c = add(top, [0., 0., 0.040 + stone]);
             let m = o.of(if fine == 0 { "Iron" } else { "Brass" });
             let q = r0;
-            m.turned(top, up, [1., 0., 0.], &[[q * 0.98, -0.034], [q * 1.16, -0.032], [q * 1.24, -0.026], [q * 1.10, -0.019], [q * 1.06, -0.006], [q * 1.30, 0.], [q * 1.34, 0.006], [q * 0.94, 0.014], [q * 0.80, 0.020], [q * 1.20, 0.030], [stone * 0.62, 0.0415], [stone * 0.60, 0.0445], [stone * 0.30, 0.040]], n, 1., Kind::Angle);
+            m.turned(top, up, [1., 0., 0.], &[[q * 0.98, -0.034], [q * 1.16, -0.032], [q * 1.24, -0.026], [q * 1.10, -0.019], [q * 1.06, -0.006], [q * 1.30, 0.], [q * 1.34, 0.006], [q * 0.94, 0.014], [q * 0.80, 0.020], [q * 1.20, 0.030], [stone * 0.50, 0.0385], [stone * 0.66, 0.0440], [stone * 0.68, 0.0465], [stone * 0.64, 0.0482], [stone * 0.30, 0.0430]], n, 1., Kind::Angle);
             // Claws that close over it.
             let many = if fine == 0 { 4 } else { 6 };
             for i in 0..many {
                 let t = (i as f32 + 0.5) / many as f32 * TAU;
                 let d = [t.cos(), t.sin(), 0.];
-                let l: Vec<V3> = (0..=a.many(16, 6)).map(|k| { let k = k as f32 / a.many(16, 6) as f32; let g = -1.12 + 1.86 * k; let q = stone * (1.045 + 0.10 * (1. - k).powi(4) + 0.22 * ((k - 0.80) / 0.20).max(0.).powi(2)); add(c, add(mul(d, q * g.cos()), [0., 0., q * g.sin()])) }).collect();
-                m.sweep(&l, cross(d, up), &|k| { let w = mix(0.0070, 0.0010, k.powf(1.4)) * (stone / 0.046).sqrt(); vec![[w, -w * 0.4], [w, w * 0.2], [0., w * 0.72], [-w, w * 0.2], [-w, -w * 0.4]] }, Kind::Soft(0), true);
+                let l: Vec<V3> = (0..=a.many(16, 6)).map(|k| { let k = k as f32 / a.many(16, 6) as f32; let g = -1.46 + 2.20 * k; let q = stone * (1.045 + 0.02 * (1. - k).powi(4) + 0.22 * ((k - 0.80) / 0.20).max(0.).powi(2)); add(c, add(mul(d, q * g.cos()), [0., 0., q * g.sin()])) }).collect();
+                m.sweep(&l, cross(d, up), &|k| { let w = mix(0.0074, 0.0012, k.powf(1.5)) * (0.45 + 0.55 * ease(k / 0.22)) * (stone / 0.046).sqrt(); vec![[w, -w * 0.4], [w, w * 0.2], [0., w * 0.72], [-w, w * 0.2], [-w, -w * 0.4]] }, Kind::Soft(0), true);
                 if fine == 2 { m.dome(l[l.len() - 1], unit(add(d, [0., 0., 0.8])), 0.0044, 0.0040, 8) }
             }
             if fine == 2 {
@@ -192,19 +194,26 @@ fn make(a: &Arm, o: &mut Make) {
             // Leaves of metal that open round the stones.
             let many = if fine == 0 { 3 } else { 4 };
             for i in 0..many {
-                let t = (i as f32 + 0.25) / many as f32 * TAU;
+                let t = (i as f32 + 0.5) / many as f32 * TAU;
                 let (s, c) = t.sin_cos();
                 let l = if fine == 0 { 0.085 } else { 0.110 };
-                let rows: Vec<Vec<V3>> = (0..=a.many(14, 6)).map(|j| { let k = j as f32 / a.many(14, 6) as f32; let w = 0.0120 * (0.75 + 0.5 * (PI * (k * 0.9 + 0.1)).sin()) * (1. - k.powf(3.)).max(0.03); let out = q * 1.30 + 0.020 * (PI * k * 0.75).sin() + 0.022 * k.powf(4.); let z = 0.008 + l * k;
+                let rows: Vec<Vec<V3>> = (0..=a.many(14, 6)).map(|j| { let k = j as f32 / a.many(14, 6) as f32; let w = 0.0120 * (0.75 + 0.5 * (PI * (k * 0.9 + 0.1)).sin()) * (1. - k.powf(3.)).max(0.03); let out = q * 1.06 + 0.026 * (PI * k * 0.75).sin() + 0.022 * k.powf(4.); let z = 0.004 + l * k;
                     [(-1f32, -0.0010f32), (-0.6, 0.0014), (0., 0.0030), (0.6, 0.0014), (1., -0.0010), (0.6, -0.0024), (0., -0.0012), (-0.6, -0.0024)].iter().map(|(x, d)| { let (r, e) = (out + d, x * w); add(top, [r * c - e * s, r * s + e * c, z]) }).collect() }).collect();
-                m.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| { let z = ((p[2] - top[2] - 0.008) / l).clamp(0., 1.); let out = q * 1.30 + 0.020 * (PI * z * 0.75).sin() + 0.022 * z.powf(4.); [p[0] - top[0] - out * c, p[1] - top[1] - out * s, 0.] });
+                m.patch(&rows, true, Kind::Angle, Lay::Strip, &|p| { let z = ((p[2] - top[2] - 0.004) / l).clamp(0., 1.); let out = q * 1.06 + 0.026 * (PI * z * 0.75).sin() + 0.022 * z.powf(4.); [p[0] - top[0] - out * c, p[1] - top[1] - out * s, 0.] });
                 m.cap(&rows[rows.len() - 1], up, Kind::Angle);
             }
             let g = o.on("stone", "Gem");
             let b = add(top, [0., 0., 0.010]);
             let r = stone;
             shard(g, b, [0.03, 0.02, 1.], r * 0.78, head * 0.94, 0.3);
-            for (x, yy, l, w, t) in [(0.42f32, 0.16f32, 0.62f32, 0.50f32, 0.8f32), (-0.36, 0.26, 0.54, 0.46, 0.1), (0.05, -0.46, 0.58, 0.48, 1.4), (-0.30, -0.34, 0.40, 0.38, 0.5), (0.30, 0.44, 0.38, 0.34, 2.0)] { shard(g, add(b, [x * r * 1.1, yy * r * 1.1, 0.]), [x, yy, 1.], r * w, head * l, t) }
+            // One between every two leaves, and a few small ones close to the great one.
+            for i in 0..many * 2 {
+                let t = i as f32 / (many * 2) as f32 * TAU;
+                if i % 2 == 1 { continue }
+                let odd = [0.62f32, 0.50, 0.57, 0.44][(i / 2) % 4];
+                let (s, c) = t.sin_cos();
+                shard(g, add(b, [c * r * 0.52, s * r * 0.52, 0.]), [c * 0.42, s * 0.42, 1.], r * mix(0.36, 0.50, (odd - 0.44) / 0.18), head * odd, i as f32 * 0.7);
+            }
             o.joint("stone", ROOT, b);
         }
         "crescent" => {
@@ -215,15 +224,24 @@ fn make(a: &Arm, o: &mut Make) {
             let c = add(top, [0., 0., 0.030 + rr]);
             // Two arcs that meet in points: thick at its foot.
             let arc = |r: f32, dz: f32, g: f32| -> V2 { [r * g.sin(), c[2] + dz - r * g.cos()] };
-            let gap = 2.66f32;
-            let at = |u: f32, v: f32| -> V2 { let g = (u * 2. - 1.) * gap; let (p, q) = (arc(rr, 0., g), arc(rr * 0.80, rr * 0.13, g * 1.045)); let tip = ease(((u * 2. - 1.).abs() - 0.30) / 0.70) * 0.96; super::body::mix2(super::body::mix2(q, p, tip), p, v) };
-            Plate { at: &at, half: &|u, _| mix(0.0058, 0.0016, (u * 2. - 1.).abs().powf(1.6)), us: steps(0., 1., a.many(56, 16)), vs: steps(0., 1., a.many(4, 2)), sides: [Some(Side::eased(0.0004)), Some(Side::eased(0.0004)), Some(Side::eased(0.0018)), Some(Side::sharp(0.0085))], room: (fine == 2).then_some([0.12, 0.88]), kin: 0 }.draw(o.of("Steel"), &|p| p);
-            gem = Some(add(c, [0., 0., rr * 0.10]));
+            let gap = 2.58f32;
+            let at = |u: f32, v: f32| -> V2 { let g = (u * 2. - 1.) * gap; let (p, q) = (arc(rr, 0., g), arc(rr * 0.80, rr * 0.13, g * 1.045)); let tip = ease(((u * 2. - 1.).abs() - 0.30) / 0.70) * 0.80; super::body::mix2(super::body::mix2(q, p, tip), p, v) };
+            Plate { at: &at, half: &|u, _| mix(0.0058, 0.0016, (u * 2. - 1.).abs().powf(1.6)), us: steps(0., 1., a.many(56, 16)), vs: steps(0., 1., a.many(4, 2)), sides: [Some(Side::eased(0.0008)), Some(Side::eased(0.0008)), Some(Side::eased(0.0018)), Some(Side::sharp(0.0085))], room: (fine > 0).then_some([0.16, 0.84]), leaf: 0., kin: 0 }.draw(o.of("Blade"), &|p| p);
+            let g = add(c, [0., 0., rr * 0.10]);
+            // Four thin claws come up from the foot of the moon and hold its stone.
+            let root = c[2] - rr * 0.68;
+            for i in 0..4 {
+                let (s, q) = ((i as f32 + 0.5) / 4. * TAU).sin_cos();
+                let l = crate::forge::loft::curve(&[[0.004 * q, 0.004 * s, root - 0.006], [0.005 * q, 0.005 * s, root + rr * 0.16], [stone * 0.55 * q, stone * 0.55 * s, g[2] - stone * 0.72], [stone * 0.80 * q, stone * 0.80 * s, g[2] - stone * 0.02], [stone * 0.52 * q, stone * 0.52 * s, g[2] + stone * 0.52]], a.many(5, 2));
+                o.of(mat).bar(&l, &|k| mix(0.0030, 0.0011, k), a.many(9, 5));
+            }
+            o.of(mat).turned([0., 0., root - 0.004], up, [1., 0., 0.], &[[0.0088, 0.], [0.0096, 0.003], [0.0070, 0.007], [0.0056, 0.010], [0.0072, 0.013], [0.0050, 0.017]], a.many(24, 10), 1., Kind::Soft(0));
+            gem = Some(g);
         }
         _ => {
             // A walker's: shod at both ends.
             h.with(|s| { let m = o.of(trim); s.sleeve(m, high - 0.034, high - 0.004, 0.0016, n); if fine == 2 { s.pearls(m, high - 0.019, 0.0019, a.many(18, 8)) } });
-            if fine > 0 { let q = r0 * 1.02; o.of(trim).turned([top[0], top[1], high - 0.004], up, [1., 0., 0.], &super::haft::knob(q, q * 2.6), n, 1., Kind::Angle); if fine == 2 { o.of("Gem").gem([top[0], top[1], high - 0.004 + q * 2.52], up, [q * 0.56; 2], q * 0.45, true) } }
+            if fine > 0 { let q = r0 * 1.02; o.of(trim).turned([top[0], top[1], high - 0.004], up, [1., 0., 0.], &super::haft::knob(q, q * 2.2), n, 1., Kind::Soft(0)); if fine == 2 { super::haft::set(o, a, [top[0], top[1], high - 0.004 + q * 2.17], up, q * 0.44, 0.003) } }
         }
     }
     if let Some(c) = gem {
