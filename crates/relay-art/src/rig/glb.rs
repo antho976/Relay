@@ -434,6 +434,8 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
         if second.is_some() {
             attrs["TEXCOORD_1"] = json!(buf.floats(&verts.iter().flat_map(|v| [v.4[4], 1. - v.4[5]]).collect::<Vec<_>>(), "VEC2", false));
         }
+        // Of hair how deep it lies in the rest goes along as one more pair of UVs, as what else a point says does.
+        let open = colors.filter(|_| f.look.materials.iter().any(|m| m["extras"]["relay"]["hair"]["open"] == true)).map(|_| buf.floats(&verts.iter().flat_map(|v| [v.3[0] as f32 / 255., 0.]).collect::<Vec<_>>(), "VEC2", false));
         let most = f.skin.iter().map(|h| h.iter().filter(|(_, w)| *w > 0.).count()).max().unwrap_or(1);
         for set in 0..most.div_ceil(4) {
             let joints: Vec<u8> = verts.iter().flat_map(|v| (0..4).flat_map(move |k| f.skin[v.0 as usize][set * 4 + k].0.to_le_bytes())).collect();
@@ -459,6 +461,7 @@ pub fn write_with(f: &Figure, skinned: bool) -> Vec<u8> {
             if f.maps.as_ref().zip(f.mats.get(s as usize)).and_then(|(x, m)| x.of(m)).is_some_and(|x| x.out.within()) {
                 attrs.as_object_mut().map(|a| a.remove("COLOR_0"));
             }
+            if let Some(o) = open.filter(|_| f.look.materials.get(s as usize).is_some_and(|m| m["extras"]["relay"]["hair"]["open"] == true)) { attrs["TEXCOORD_1"] = json!(o) }
             let mut p = json!({"attributes": attrs, "indices": buf.indices(&idx, verts.len()), "material": s});
             if !targets.is_empty() {
                 p["targets"] = json!(targets);

@@ -139,7 +139,7 @@ pub fn bed(n: &Now, foot: V3, ramp: [V3; 3]) -> Option<Ball> {
     let on = Arc::new(Skin::of(1. / px, |d| { let k = 2. / (d[0].abs() + d[1].abs() + d[2].abs()).max(1e-9); laid(&now, &still, d[0] * k, d[1] * k) }));
     let own = Own { shield: false, ramp, px, wild: 0., rise: 0., rims: heaped as u32, by: 1., skins: vec![on.clone()], noises: Vec::new(), fire: None, cells: None, licks: [0.; 2], bed: true };
     let glows = (0..24).map(|i| { let (s, c) = (i as f32 * 2.4).sin_cos(); let k = COALS * 0.8 * r * (i as f32 / 24.).sqrt(); add(foot, [c * k, s * k, HEAP * r]) }).collect();
-    Some(Ball { at: foot, speed: n.speed(0), r, reach: 1., paint: Arc::new(move |p: &Pass| paint(p, &on, &ramp, heaped)), own: Some(own), glows })
+    Some(Ball { at: foot, speed: n.speed(0), r, reach: 1., paint: Arc::new(move |p: &Pass| paint(p, &on, &ramp, heaped)), own: Some(own), glows, smoky: false })
 }
 
 #[cfg(test)]

@@ -737,7 +737,55 @@ fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
     if kept.is_empty() {
         return Err("nothing is left after taking triangles away".into());
     }
-    Ok(pick(&t, &from, &kept))
+    let mut o = pick(&t, &from, &kept);
+    if loose { on_one_piece(&t, &from, &index, &kept, &mut o) }
+    Ok(o)
+}
+
+/// Where a seam went, a triangle may have a corner on each of two pieces of the picture, and all that lies between them there is
+/// drawn on it: a bit of dress across a cheek. Such a one is laid on one of its pieces, each corner where that piece comes nearest to it.
+fn on_one_piece(t: &Mesh, from: &[u32], index: &[u32], kept: &[u32], o: &mut Mesh) {
+    let Some((Domain::Corner, Data::V2(uv))) = t.layer("uv").map(|l| (l.domain, &l.data)) else { return };
+    if o.corners() != kept.len() { return }
+    // The pieces: points that share a triangle, by their place and what they wear.
+    let mut of: Vec<u32> = (0..from.len() as u32).collect();
+    fn root(of: &mut [u32], mut i: u32) -> u32 {
+        while of[i as usize] != i {
+            of[i as usize] = of[of[i as usize] as usize];
+            i = of[i as usize];
+        }
+        i
+    }
+    // One place in the picture is one piece, whatever else tells its points apart there.
+    let mut there: HashMap<(u32, [u32; 2]), u32> = HashMap::new();
+    for (i, c) in from.iter().enumerate() {
+        let first = *there.entry((t.corner_verts[*c as usize], uv[*c as usize].map(f32::to_bits))).or_insert(i as u32);
+        let (a, b) = (root(&mut of, first), root(&mut of, i as u32));
+        of[b as usize] = a;
+    }
+    for f in index.as_chunks::<3>().0 {
+        for k in 1..3 {
+            let (a, b) = (root(&mut of, f[0]), root(&mut of, f[k]));
+            of[b as usize] = a;
+        }
+    }
+    let of: Vec<u32> = (0..from.len() as u32).map(|i| root(&mut of, i)).collect();
+    let torn: Vec<usize> = kept.as_chunks::<3>().0.iter().enumerate().filter(|(_, f)| of[f[0] as usize] != of[f[1] as usize] || of[f[0] as usize] != of[f[2] as usize]).map(|(i, _)| i).collect();
+    if torn.is_empty() { return }
+    let mut on: HashMap<u32, Vec<u32>> = torn.iter().flat_map(|f| [0, 1, 2].map(|k| (of[kept[f * 3 + k] as usize], Vec::new()))).collect();
+    (0..from.len() as u32).for_each(|i| if let Some(l) = on.get_mut(&of[i as usize]) { l.push(i) });
+    let at = |i: u32| t.positions[t.corner_verts[from[i as usize] as usize] as usize];
+    use rayon::prelude::*;
+    let laid: Vec<(usize, [[f32; 2]; 3])> = torn.par_iter().map(|f| {
+        let c: [u32; 3] = std::array::from_fn(|k| kept[f * 3 + k]);
+        let near = |i: u32, piece: u32| on[&piece].iter().map(|j| { let d = sub(at(*j), at(i)); (dot(d, d), *j) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0., i));
+        let best = c.map(|i| { let n = c.map(|j| near(j, of[i as usize])); (n.iter().map(|x| x.0).sum::<f32>(), n) }).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1).unwrap_or(c.map(|i| (0., i)));
+        (*f, best.map(|(_, i)| uv[from[i as usize] as usize]))
+    }).collect();
+    if let Some(Data::V2(uv)) = o.layer_mut("uv").map(|l| &mut l.data) {
+        let uv = Arc::make_mut(uv);
+        laid.into_iter().for_each(|(f, on)| uv[f * 3..f * 3 + 3].copy_from_slice(&on));
+    }
 }
 
 /// The triangles `kept` (three each) of points that were corners `from` of `t`, layers and all.
@@ -871,5 +919,27 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
             f.parts.iter().for_each(|p| files_of(&p.part.shape, out));
         }
         Solid::Model(o) => crate::model::each(o, &mut |s| files_of(s, out)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thinned_mesh_has_no_triangle_on_two_pieces_of_its_picture() {
+        // A wavy sheet whose picture lies in two pieces far apart: its left and its right half.
+        const N: u32 = 60;
+        let at = |i: u32, j: u32| { let (x, y) = (i as f32 / N as f32, j as f32 / N as f32); [x, y, 0.02 * (x * 9.).sin() * (y * 7.).cos()] };
+        let positions: Vec<V3> = (0..=N).flat_map(|j| (0..=N).map(move |i| at(i, j))).collect();
+        let tris: Vec<[u32; 3]> = (0..N * N).flat_map(|k| { let a = k / N * (N + 1) + k % N; [[a, a + 1, a + N + 2], [a, a + N + 2, a + N + 1]] }).collect();
+        let mut m = Mesh::from_triangles(positions, &tris);
+        let uv: Vec<[f32; 2]> = tris.iter().enumerate().flat_map(|(f, t)| { let right = f as u32 / 2 % N >= N / 2; let m = &m; t.map(|v| { let p = m.positions[v as usize]; [p[0] * 0.3 + if right { 0.6 } else { 0. }, p[1]] }) }).collect();
+        m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+        let far = fewer(&m, 60, 0.).unwrap();
+        assert!(far.faces() < 90, "{}", far.faces());
+        for u in far.v2s("uv").unwrap().as_chunks::<3>().0 {
+            assert!(u.iter().all(|u| u[0] < 0.3) || u.iter().all(|u| u[0] > 0.6), "{u:?}");
+        }
     }
 }

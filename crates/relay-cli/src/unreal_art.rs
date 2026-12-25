@@ -262,7 +262,12 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         let apart = number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2);
         // A coat lies on a body: nothing comes through it, and it is lit as the short hair in the skin's picture beside it.
         if own["hair"]["coat"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.1 * shine + 0.5 * wet).clamp(0., 1.)), 0.1), "Through": 0.03, "Strays": 0.95, "Deep": 0.3, "Apart": apart})) }
-        json!({"kind": "Hair", "Shine": number(&json!((0.5 * shine + 0.3 * wet).clamp(0., 1.)), 0.5), "Through": number(&json!(0.6 - 0.35 * wet), 0.6), "Apart": apart})
+        let open = own["hair"]["open"] == true;
+        // Tight curls send light on every way: they are soft, and never dark within as hair that lies is.
+        if own["hair"]["coils"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.08 * shine + 0.4 * wet).clamp(0., 1.)), 0.08), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 0.2 } else { 0. }, "Deep": 0.5, "Strays": 0.7})) }
+        // Fair hair goes grey in the engine's shading, more than dark.
+        let richer = 0.5 + 0.4 * ((number(&own["hair"]["fair"], 0.) - 0.1) / 0.3).clamp(0., 1.);
+        json!({"kind": "Hair", "Richer": number(&json!(richer), 0.5), "Shine": number(&json!((0.14 * shine + 0.4 * wet).clamp(0., 1.)), 0.14), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 1. } else { 0. }})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
         let inside = &more["KHR_materials_volume"];

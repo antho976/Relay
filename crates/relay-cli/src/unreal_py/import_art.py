@@ -493,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "3", "Coat": "2", "Cloth": "3", "Hair": "3", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "7", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -517,6 +517,9 @@ float2 From = A.xy / A.w * 0.5 + 0.5, To = abs(B.xy / B.w * 0.5 + 0.5);
 To = clamp(1 - abs(1 - To), 0.002, 0.998);
 float Wide = ResolvedView.ViewSizeAndInvSize.x * ResolvedView.ResolutionFractionAndInv.y;
 return Thick > 0 ? (To - From) / (0.00023 * Wide * ResolvedView.ViewToClip[0][0]) : 0;"""
+
+
+SPECKS = "return frac(sin(dot(floor(UV * 2048), float2(12.9898, 78.233))) * 43758.5453) < Casts ? Seen : 0;"
 
 
 def drawing(m):
@@ -654,6 +657,18 @@ def compiled(m, name, way, make):
     return m
 
 
+def custom(new, code, says, y, link, pins):
+    """A node of our own words that gives one number: `pins` are its names, each with the node and the pin it reads."""
+    names = []
+    for name, _, _ in pins:
+        names.append(unreal.CustomInput())
+        names[-1].set_editor_property("input_name", name)
+    node = new(unreal.MaterialExpressionCustom, -400, y, code=code, inputs=names, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1, description=says)
+    for name, from_, pin in pins:
+        link(from_, pin, node, name)
+    return node
+
+
 def custom_pins(m, new, link, *nodes):
     """Into the two pins that mean another thing in each shading model. Python has a name for them since 5.9
     (SceneTypes.h hides them before): in 5.8 everything goes in as one bundle of attributes, whose pins it can name."""
@@ -742,6 +757,11 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         only = where_tile(new, link, number, uv)
         if only is not None:
             edit.connect_material_property(only, "", P.MP_OPACITY)
+            # On a living body the red that went far comes out as well, which the engine's own way of spreading light leaves out.
+            red = new(unreal.MaterialExpressionLinearInterpolate, -300, 1750, const_a=1.0)
+            link(color("Flesh", [1.0] * 3, 1700), "", red, "B")
+            link(only, "", red, "Alpha")
+            return product(face, "", red, "", 1700)
     elif way == "Coat":
         m.set_editor_property("shading_model", M.MSM_CLEAR_COAT)
         custom_pins(m, new, link, number("Coat", 1.0, 1700), number("CoatRoughness", 0.04, 1850))
@@ -756,13 +776,40 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         # the frames makes thin hair of it. A hard edge would make ribbons with holes.
         m.set_editor_property("dither_opacity_mask", True)
         m.set_editor_property("opacity_mask_clip_value", 0.5)
-        full = new(unreal.MaterialExpressionSaturate, -250, -450)
-        link(product(edit.get_material_property_input_node(m, P.MP_OPACITY_MASK), "", number("Density", 1.3, -300), "", -450), "", full, "")
-        edit.connect_material_property(full, "", P.MP_OPACITY_MASK)
+        # Near by a hair in the picture is there or not, as where relay-art cuts it (`Cut`): else each is half gone, and brows
+        # and what lies at the hairline are a few pale dots. From afar, where many fall into one pixel, as many as cover it.
+        seen = edit.get_material_property_input_node(m, P.MP_OPACITY_MASK)
+        past, steep, half_in = [new(cls, x, -300, **have) for cls, x, have in ((unreal.MaterialExpressionSubtract, -700, {}), (unreal.MaterialExpressionMultiply, -600, {"const_b": 5.0}), (unreal.MaterialExpressionAdd, -500, {"const_b": 0.5}))]
+        most, full = new(unreal.MaterialExpressionMax, -350, -450), new(unreal.MaterialExpressionSaturate, -250, -450)
+        # Afar a small strip, one of a beard, is a pixel of its whole picture with the bare edges in it, and there is less and
+        # less hair: so more is made of what is left, the more texels fall into a pixel.
+        dx, dy = new(unreal.MaterialExpressionDDX, -900, -620), new(unreal.MaterialExpressionDDY, -900, -560)
+        for d in (dx, dy):
+            link(uv, "", d, "")
+        dense = custom(new, "return Seen * Density * (1 + 0.5 * clamp(0.5 * log2(max(dot(Dx, Dx), dot(Dy, Dy)) * 4194304 + 1e-6) - 1.7, 0, 4.5));", "Afar as much hair as near", -450, link,
+                       (("Seen", seen, ""), ("Density", number("Density", 1.4, -300), ""), ("Dx", dx, ""), ("Dy", dy, "")))
+        for a, b, onto in ((seen, past, "A"), (number("Cut", 0.36, -200), past, "B"), (past, steep, "A"), (steep, half_in, "A"), (dense, most, "A"), (half_in, most, "B"), (most, full, "")):
+            link(a, "", b, onto)
+        # A strip stands for hairs with air between them, and light gets through: whole, each would throw the shadow of a board on
+        # the next one and on the skin. So many of its specks throw one (`Casts`), the same in each frame.
+        # What is far rougher than any hair is the cap under the strips, the roots of all of it: no hair of its own, hardly a
+        # shine, and as much of it is there as its picture says. Cut like the others it is a dotted line along a parting.
+        matte = custom(new, "return 1 - saturate(Rough * Apart * 2.4 - 7.2);", "Hair or its cap", 2200, link, (("Rough", orm, "G"), ("Apart", number("Apart", 4.2, 1750), "")))
+        there = new(unreal.MaterialExpressionLinearInterpolate, -150, -450)
+        for a, onto in ((seen, "A"), (full, "B"), (matte, "Alpha")):
+            link(a, "", there, onto)
+        full = there
+        both = new(unreal.MaterialExpressionShadowReplace, 0, -450)
+        link(full, "", both, "Default")
+        link(custom(new, SPECKS, "As much shadow as hair throws", -300, link, (("Seen", full, ""), ("UV", uv, ""), ("Casts", number("Casts", 0.7, -100), ""))), "", both, "Shadow")
+        edit.connect_material_property(both, "", P.MP_OPACITY_MASK)
         # Which hair it is, told by how much rougher it is than the rest, tips it to and fro: so the shine breaks up from hair to hair.
-        half = new(unreal.MaterialExpressionSubtract, -700, 1700, const_b=2.5)
-        link(product(orm, "G", number("Apart", 4.2, 1750), "", 1750), "", half, "A")
-        tipped = product(half, "", number("Uneven", 0.7, 1850), "", 1700)
+        half = custom(new, "float H = Rough * Apart - 2.5; return H * saturate(3 - 3 * abs(H));", "Hair by its roughness", 1700, link, (("Rough", orm, "G"), ("Apart", number("Apart", 4.2, 1900), "")))
+        # How much light from round about gets to a place through the hair before it goes along with the mesh. The engine reckons
+        # shadows of lamps alone, and with the sky as bright deep in it as outside, hair is a bundle of flat ribbons.
+        second = new(unreal.MaterialExpressionTextureCoordinate, -900, 3300, coordinate_index=1)
+        open_ = custom(new, "return lerp(1, Second.x, Open);", "How open it lies", 3300, link, (("Second", second, ""), ("Open", number("Open", 0.0, 3400), "")))
+        tipped = product(half, "", number("Uneven", 1.1, 1850), "", 1700)
         # The third channel is how far across the picture it runs on its way down: round and round where there is a curl on it.
         twice = new(unreal.MaterialExpressionMultiply, -1300, 1550, const_b=-2.0)
         link(orm, "B", twice, "A")
@@ -781,23 +828,50 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         link(flat, "", runs, "A")
         link(tipped, "", runs, "B")
         edit.connect_material_property(runs, "", P.MP_NORMAL)
-        edit.connect_material_property(number("Strays", 0.6, 2000), "", P.MP_METALLIC)
-        edit.connect_material_property(number("Shine", 0.5, 2150), "", P.MP_SPECULAR)
-        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.6), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
+        # What goes to and fro between hairs the engine takes by the root of their colour: of dark hair that is far too much, and
+        # brown is straw where light falls along it. Less of it, the darker they are; `Strays` is for chestnut.
+        strays = custom(new, "return Strays * clamp(pow(max(Hue.r, max(Hue.g, Hue.b)) / 0.09, 0.7), 0.2, 3.0);", "What strays between hairs, by their colour", 2000, link, (("Strays", number("Strays", 0.2, 2000), ""), ("Hue", face, "")))
+        edit.connect_material_property(strays, "", P.MP_METALLIC)
+        edit.connect_material_property(product(product(matte, "", open_, "", 2150), "", number("Shine", 0.14, 2150), "", 2150), "", P.MP_SPECULAR)
+        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.42), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
         edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
+        # The engine takes the root of the colour for the light that goes about between hairs, and chestnut is grey-brown by it:
+        # what a colour has less of than its strongest part it has less of still, and grey and white stay as they are.
+        strongest, rather, share, richer = [new(cls, x, 2900, **have) for cls, x, have in ((unreal.MaterialExpressionMax, -900, {}), (unreal.MaterialExpressionMax, -750, {}), (unreal.MaterialExpressionDivide, -600, {}), (unreal.MaterialExpressionPower, -450, {}))]
+        parts = []
+        for n, one in enumerate("rgb"):
+            parts.append(new(unreal.MaterialExpressionComponentMask, -1050, 2900 + 80 * n, **dict(dict(r=False, g=False, b=False, a=False), **{one: True})))
+            link(face, "", parts[-1], "")
+        some = new(unreal.MaterialExpressionMax, -680, 3000, const_b=0.0001)
+        for a, b, onto in ((parts[0], strongest, "A"), (parts[1], strongest, "B"), (strongest, rather, "A"), (parts[2], rather, "B"), (rather, some, "A"), (face, share, "A"), (some, share, "B"), (share, richer, "Base"), (number("Richer", 0.5, 3100), richer, "Exp")):
+            link(a, "", b, onto)
+        face = product(face, "", richer, "", 2900)
         # What lies deep in the hair is darker, whichever way light comes from.
         deep = new(unreal.MaterialExpressionLinearInterpolate, -300, 2600, const_a=1.0)
         link(orm, "R", deep, "B")
-        link(number("Deep", 0.6, 2600), "", deep, "Alpha")
+        link(number("Deep", 0.95, 2600), "", deep, "Alpha")
         # And no two hairs are of quite one colour.
         vary = new(unreal.MaterialExpressionAdd, -300, 2750, const_b=1.0)
         link(product(half, "", number("Vary", 0.5, 2750), "", 2750), "", vary, "A")
+        # The cap lies under it all: as bright as the strips on it, it is a band with a torn edge along the parting.
+        below = new(unreal.MaterialExpressionLinearInterpolate, -300, 2850, const_a=0.6, const_b=1.0)
+        link(matte, "", below, "Alpha")
+        face = product(product(face, "", below, "", 2800), "", open_, "", 2850)
         edit.connect_material_property(product(product(face, "", deep, "", 2600), "", vary, "", 2700), "", P.MP_BASE_COLOR)
-        custom_pins(m, new, link, number("Through", 0.6, 2450))
+        custom_pins(m, new, link, product(number("Through", 0.5, 2450), "", matte, "", 2450))
     return face
 
 
-TRUE_SIZE = 0.1  # of a profile's World Unit Scale: it counts in tenths of a cm
+# Of a profile's World Unit Scale, which counts in tenths of a cm. At 0.1 the light goes as far as in relay-art on a smooth
+# ball, so wax and marble have that; on a face the engine blurs the light of each pore and wrinkle with it, and draws an
+# orange hem along each shadow.
+TRUE_SIZE, ON_A_FACE = 0.1, 0.04
+# Skin in the same light, relay-art's picture by the engine's: measured on three faces.
+FLESH = [1.15, 1.02, 1.0]
+# The two shines of a skin, by how rough each is against the picture, and how much of the second. As the engine has them
+# (0.75, 1.3, 0.85) nearly all is the dull one: no pore glints, and skin is wax.
+SHINES = {"roughness0": 0.75, "roughness1": 1.1, "lobe_mix": 0.5}
+THEIRS = {"roughness0": 0.75, "roughness1": 1.3, "lobe_mix": 0.85}
 
 
 def profile_for(mi, special):
@@ -811,13 +885,15 @@ def profile_for(mi, special):
     far = [special["scatter_cm"] * (0.25 + 0.75 * c) / (1.9 - c + 3.5 * (c - 0.8) ** 2) for c in skin]
     most = max(0.1, min(50.0, max(far)))  # less than a millimetre the engine takes only as a darker colour
     keys = ("surface_albedo", "mean_free_path_color", "mean_free_path_distance", "world_unit_scale")
-    shown = lambda: json.dumps([[round(x, 3) for x in (v.r, v.g, v.b)] if hasattr(v, "r") else round(v, 3) for v in map(s.get_editor_property, keys)])
+    shown = lambda more=tuple(SHINES): json.dumps([[round(x, 3) for x in (v.r, v.g, v.b)] if hasattr(v, "r") else round(v, 3) for v in map(s.get_editor_property, keys + more)])
+    # One from before its shines were ours to say has the engine's, and a word on the rest.
+    ours = lambda: tag(p, "RelayLooks") == shown() or tag(p, "RelayLooks") == shown(()) and [round(s.get_editor_property(key), 3) for key in SHINES] == list(THEIRS.values())
     # One of an older make has no word on it, but a scale nobody would give it.
-    if had and (tag(p, "RelayLooks") != shown() if tag(p, "RelayLooks") else round(s.get_editor_property("world_unit_scale"), 3) != 1.0):
+    if had and (not ours() if tag(p, "RelayLooks") else round(s.get_editor_property("world_unit_scale"), 3) != 1.0):
         say("kept", "%s, which was changed in Unreal" % short(path))
     else:
         for key, value in (("enable_burley", True), ("enable_mean_free_path", True), ("surface_albedo", unreal.LinearColor(*(skin + [1.0]))),
-                           ("mean_free_path_color", unreal.LinearColor(*([max(0.001, min(1.0, c / most)) for c in far] + [1.0]))), ("mean_free_path_distance", most), ("world_unit_scale", TRUE_SIZE)):
+                           ("mean_free_path_color", unreal.LinearColor(*([max(0.001, min(1.0, c / most)) for c in far] + [1.0]))), ("mean_free_path_distance", most), ("world_unit_scale", ON_A_FACE if special.get("SkinTile") else TRUE_SIZE)) + tuple((SHINES if special.get("SkinTile") else THEIRS).items()):
             s.set_editor_property(key, value)
         p.set_editor_property("settings", s)
         s = p.get_editor_property("settings")
@@ -871,6 +947,10 @@ def looks(material, folder):
     for name, value in (material.get("special") or {}).items():
         if name not in ("kind", "scatter_cm", "under", "maps"):
             values[name] = value + [1.0] if isinstance(value, list) else value
+    if (material.get("special") or {}).get("kind") == "Hair":
+        values["Cut"] = material["cutoff"]
+    if (material.get("special") or {}).get("SkinTile"):
+        values["Flesh"] = FLESH + [1.0]
     maps = dict((SLOTS[as_what], at(name)) for as_what, name in pictures.items())
     if (material.get("special") or {}).get("kind") in GROWS:
         # Theirs is another graph: what the file says of a plain surface is for a viewer that has no such thing.
@@ -906,7 +986,7 @@ def instance(material, folder, body, path=None):
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
             say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
-    said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
+    said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
         # Another model's material of the same name looks otherwise: each has its own.

@@ -876,10 +876,11 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         body_of(this, eval)?.map(|shape| crate::star_solid::SolidValue { shape }).ok_or_else(|| anyhow::anyhow!("not a Figure"))
     }
 
-    /// How it is finished: as an asset is, `lods` shares of the triangles.
+    /// How it is finished: as an asset is, `lods` shares of the triangles. A game needs sparser ones of whatever walks about in it,
+    /// so half and a fifth unless others are said, or none: `lods=[]`.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("done", &["ao", "sharp", "lods", "full", "tris"], 0, &args.items, &kwargs)?;
-        let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
+        let lods = b.get("lods").map(|v| list(v, eval.heap(), "done() `lods`")?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()).transpose()?.unwrap_or_else(|| vec![0.5, 0.2]);
         if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }

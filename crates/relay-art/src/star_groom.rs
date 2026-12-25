@@ -124,7 +124,11 @@ pub fn groom<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span, known: Option<&str>,
     }
     if let Some(x) = share("back")? { s.back = x * 1.4 }
     if let Some(w) = share("wave")? { s.wave = [1.5 * w, if s.wave[0] > 0. { s.wave[1].min(12.) } else { 8. }] }
-    if let Some(c) = share("curl")? { s.curl = if c > 0. { [1.35 - 1.07 * c, 4.6 - 3.6 * c] } else { [0., 3.] }; if c > 0. { s.untidy = s.untidy.max(0.8) } }
+    if let Some(c) = share("curl")? { s.curl = if c > 0. { [1.35 - 1.07 * c, 4.6 - 3.6 * c] } else { [0., 3.] }; if c > 0. {
+        s.untidy = s.untidy.max(0.8);
+        // The closer it curls the more it carries itself: it stands round the head and does not hang from it.
+        if matches!(s.comb, Comb::Crown) && s.lift < 0.9 { let t = ((c - 0.4) / 0.6).clamp(0., 1.); (s.stiff, s.high, s.lift) = (s.stiff * (1. + 0.7 * t), s.high * (1. + 0.35 * t), s.lift + (0.88 - s.lift).max(0.) * t) }
+    } }
     if let Some(c) = share("clump")? { s.clump = [c * 0.95, (0.3 + 0.7 * c) * c.min(0.2) * 5.] }
     if let Some(f) = share("frizz")? { (s.frizz, s.fly, s.stray) = (0.28 * f, 0.16 * f, s.stray.max(0.5 + f)) }
     // Out of a close curl a hair strays less than the curl is wide, or there is none to be seen.
