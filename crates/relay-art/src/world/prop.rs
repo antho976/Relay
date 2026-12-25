@@ -18,7 +18,7 @@ pub struct Prop {
     pub age: f64,
 }
 
-pub const ALL: [&str; 10] = ["barrel", "crate", "chest", "bucket", "book", "bottle", "pot", "ladder", "sack", "cart"];
+pub const ALL: [&str; 11] = ["barrel", "crate", "chest", "bucket", "book", "bottle", "pot", "ladder", "sack", "cart", "tent"];
 pub const BOTTLES: [&str; 4] = ["wine", "potion", "flask", "jug"];
 pub const POTS: [&str; 5] = ["jar", "amphora", "bowl", "vase", "urn"];
 
@@ -29,6 +29,7 @@ pub fn mats(what: &str) -> &'static [&'static str] {
         "pot" => &["Clay"],
         "ladder" => &["Wood"],
         "sack" => &["Sack", "Rope"],
+        "tent" => &["Canvas", "Rope", "Wood"],
         _ => &["Wood", "Iron"],
     }
 }
@@ -431,6 +432,7 @@ pub fn prop(s: &Prop, part: u8, level: u8) -> Result<Mesh, String> {
         "pot" => pot(&mut w, s),
         "sack" => super::yard::sack(&mut w, s),
         "cart" => super::yard::cart(&mut w, s),
+        "tent" => super::tent::tent(&mut w, s),
         _ => ladder(&mut w, s),
     }
     Ok(w.mesh(part as usize))
