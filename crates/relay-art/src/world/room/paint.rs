@@ -191,7 +191,10 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
                 if l.kind == "wall" {
                     // Oil paint up to the hand's height, a line over it, peeling where damp got behind.
                     let low = (Field::Axis(2) + (cloud(0.3, 0.5, 61) + Field::Num(-0.5)) * 0.004).step(1.302, 1.300);
-                    let left = (cloud(0.16, 0.66, 62 + l.seed) + Field::Edge(0.03) * -0.4).step(0.33, 0.36);
+                    // It goes in a few great patches and hardly at all between them.
+                    let off = cloud(0.12, 0.62, 62 + l.seed) * 0.44 + cloud(0.024, 0.6, 67 + l.seed) * 0.17 + cloud(0.80, 0.42, 68 + l.seed).step(0.46, 0.74) * 0.23 + Field::Axis(2).step(0.42, 0.10) * 0.06 + Field::Edge(0.03) * 0.12;
+                    let left = off.clone().step(0.520, 0.505);
+                    m.layers.push(Layer { color: one(h("#8f9a83")), rough: Some(Field::Num(0.6)), mask: Some(low.clone() * off.step(0.550, 0.535)), ..Default::default() });
                     m.layers.push(Layer { color: Some(Paint::Ramp(cloud(0.4, 0.6, 63), vec![h("#3f5247"), h("#4b6053")])), rough: Some(cloud(0.1, 0.6, 64) * 0.2 + Field::Num(0.34)), height: Some(Field::Num(0.0004)), mask: Some(low.clone() * left.clone()), ..Default::default() });
                     let z = Field::Axis(2);
                     m.layers.push(Layer { color: one(h("#2a2f2a")), rough: Some(Field::Num(0.45)), mask: Some(z.curve(&[[1.302, 0.], [1.304, 1.], [1.326, 1.], [1.328, 0.]]) * left), ..Default::default() });
