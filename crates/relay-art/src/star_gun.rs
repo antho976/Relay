@@ -4,7 +4,7 @@ use crate::forge::gun::{self, Gun};
 use crate::forge::gun_bench::place;
 use crate::forge::{gun_act, gun_paint, Forged, Thing};
 use crate::model::{solid as made, Op};
-use crate::recipe::{AssetRecipe, BoneRecipe, Collide, Done, Finish, HullBox, Part, Span, Spot, Worn};
+use crate::recipe::{AssetRecipe, BoneRecipe, Collide, Done, FigureRecipe, Finish, HoldRecipe, HullBox, Part, Span, Spot, Worn};
 use crate::star_figure::on;
 use crate::star_forge::kit;
 use crate::star_tex::MatValue;
@@ -53,9 +53,33 @@ fn words<'v>(b: &Bound<'v>, name: &str, usual: &[&str], all: &[&str], heap: Heap
 }
 
 /// The gun a kit was made as.
-fn gun_of(v: Value) -> Option<Gun> {
+pub(crate) fn gun_of(v: Value) -> Option<Gun> {
     let k = v.downcast_ref::<KitValue>()?;
     k.parts.iter().find_map(|p| match crate::forge::of(&p.1)? { Thing::Gun(g) => Some((**g).clone()), _ => None })
+}
+
+/// How a hand has a gun: the first on a figure its grip and trigger, another what is ahead of that.
+pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Result<()> {
+    let on = |p: &Worn| crate::forge::of(&p.part.shape).is_some_and(|t| matches!(t, Thing::Gun(x) if x.kind == g.kind));
+    let bone = f.parts.iter().find(|p| on(p)).and_then(|p| p.bone.clone()).ok_or_else(|| anyhow::anyhow!("grip(): {} has no {} yet: f.socket(\"grip_r\", \"hand_r\"), f.add(g, at=\"grip_r\"), then f.grip(\"hand_r\", g)", f.name, g.kind))?;
+    let (b, from) = g.bench();
+    let at = |n: &str| b.points.iter().find(|p| p.name == n).map(|p| place(p.at, from));
+    let (s, c) = b.lean.to_radians().sin_cos();
+    if !f.holds.iter().any(|o| o.trigger.is_some()) {
+        h.kind = Some(crate::rig::grip::Kind::Pistol);
+        h.axis = h.axis.or(Some([0., -s, c]));
+        h.trigger = h.trigger.or(at("finger"));
+        return Ok(());
+    }
+    h.what = Some(bone);
+    h.kind = h.kind.or(Some(crate::rig::grip::Kind::Power));
+    h.at = h.at.or(at("grip_off"));
+    // A handle that stands is taken from its side; what lies along the barrel from below.
+    let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
+    let side = if crate::rig::hand::side_of(&h.hand) == Some(0) { -1. } else { 1. };
+    h.axis = h.axis.or(Some(if stands { [0., 0., 1.] } else { [0., -1., 0.] }));
+    h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
+    Ok(())
 }
 
 fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {

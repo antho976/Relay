@@ -378,7 +378,8 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
     b.trigger("gun", [-12., -38.], 20., true);
     let second = swung(b.mill(&[[-39., -36., 1.], [-33., -36., 1.], [-34.4, -47., 8.], [-31.4, -56., 1.], [-34., -57.4, 1.], [-38.4, -48., 8.]], &[], [-2.4, 2.4], 0.7), [-36., 0., -38.], 1, 0.);
     b.rubbed("gun", "Bright", 0.8, second);
-    let hold = if wrist { [-104., 0., -22.] } else { [-64., 0., -74.] };
+    if wrist { b.lean = 80. }
+    let hold = if wrist { [-90., 0., -16.] } else { [-64., 0., -74.] };
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "barrel", [end * 0.62, 0., -26.]);
     b.point("muzzle", "barrel", [l, 0., 0.]);

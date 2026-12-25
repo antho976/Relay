@@ -42,14 +42,15 @@ fn kind_of(b: &Bound) -> anyhow::Result<Option<crate::rig::grip::Kind>> {
 
 #[starlark_module]
 pub fn figure_acts(builder: &mut MethodsBuilder) {
-    /// A hand closed on what it holds, in every clip: its skin on the thing's own surface, finger by finger. `what`: a socket or a material; left out, all that hangs at this hand, which is brought into the palm. On what another hand holds, this one goes along: two hands on a hilt. `at`, `axis`: where on it and which way its handle goes, in the socket's axes. `kind`: "power", "pistol", "hook", "pinch", "tripod", "ball" or "flat"; found by its size and shape. `roll`: turned about the handle; `flip`: the other way up; `seat=False`: it stays where it is.
+    /// A hand closed on what it holds, in every clip: its skin on the thing's own surface, finger by finger. `what`: a socket or a material; left out, all that hangs at this hand, which is brought into the palm. On what another hand holds, this one goes along: two hands on a hilt. `at`, `axis`: where on it and which way its handle goes, in the socket's axes. `kind`: "power", "pistol", "hook", "pinch", "tripod", "ball" or "flat"; found by its size and shape. `roll`: turned about the handle; `flip`: the other way up; `seat=False`: it stays where it is. `what` may be a gun of forge.gun(): the first hand has its trigger, the next its front. For other things, `trigger`: where the first finger's pad goes; `palm`: which way of it the palm looks.
     fn grip<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("grip", &["hand", "what", "at", "axis", "kind", "roll", "flip", "seat"], 0, &args.items, &kwargs)?;
+        let b = bind("grip", &["hand", "what", "at", "axis", "kind", "roll", "flip", "seat", "trigger", "palm"], 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let v3 = |n: &str| b.get(n).map(|_| b.v3(n, [0.; 3], heap)).transpose();
-        let h = HoldRecipe { hand: hand_named(&b, "hand")?, what: b.get("what").map(|_| b.string("what", "")).transpose()?, at: v3("at")?, axis: v3("axis")?, kind: kind_of(&b)?, roll: b.f64("roll", 0.)?, flip: b.bool("flip", false)?, seat: b.bool("seat", true)?, pose: None, span: Span::default() };
+        let gun = b.get("what").and_then(crate::star_gun::gun_of);
+        let mut h = HoldRecipe { hand: hand_named(&b, "hand")?, what: if gun.is_some() { None } else { b.get("what").map(|_| b.string("what", "")).transpose()? }, at: v3("at")?, axis: v3("axis")?, trigger: v3("trigger")?, palm: v3("palm")?, kind: kind_of(&b)?, roll: b.f64("roll", 0.)?, flip: b.bool("flip", false)?, seat: b.bool("seat", true)?, pose: None, span: Span::default() };
         if h.axis.is_some_and(|a| a.iter().map(|x| x * x).sum::<f64>() < 1e-12) { anyhow::bail!("grip() `axis` is a way, such as (0, 0, 1)") }
-        on(this, eval, |f, span| { f.holds.push(HoldRecipe { span, ..h }); Ok(()) })?;
+        on(this, eval, |f, span| { if let Some(g) = &gun { crate::star_gun::held(g, f, &mut h)? } f.holds.push(HoldRecipe { span, ..h }); Ok(()) })?;
         Ok(this)
     }
 
@@ -92,7 +93,7 @@ pub fn figure_acts(builder: &mut MethodsBuilder) {
         let mut all = vec![hand.clone()];
         if b.bool("both", false)? { all.extend(crate::rig::check::twin(&hand)) }
         on(this, eval, |f, span| {
-            f.holds.extend(all.into_iter().map(|hand| HoldRecipe { hand, what: None, at: None, axis: None, kind: None, roll: 0., flip: false, seat: true, pose: Some(pose.clone()), span: span.clone() }));
+            f.holds.extend(all.into_iter().map(|hand| HoldRecipe { hand, what: None, at: None, axis: None, trigger: None, palm: None, kind: None, roll: 0., flip: false, seat: true, pose: Some(pose.clone()), span: span.clone() }));
             Ok(())
         })?;
         Ok(this)

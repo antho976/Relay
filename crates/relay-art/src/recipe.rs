@@ -647,6 +647,12 @@ pub struct HoldRecipe {
     /// Where on it, from that bone, in its axes; and the way its handle goes.
     pub at: Option<[f64; 3]>,
     pub axis: Option<[f64; 3]>,
+    /// The front of its trigger, for the first finger.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<[f64; 3]>,
+    /// Which way of it the palm looks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub palm: Option<[f64; 3]>,
     pub kind: Option<crate::rig::grip::Kind>,
     pub roll: f64,
     pub flip: bool,

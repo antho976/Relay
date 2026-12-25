@@ -102,6 +102,8 @@ impl Bench {
         let w = if thin { 2.4 } else { 3.4 };
         let t = self.mill(&l, &[], [-w, w], 0.8 * k);
         self.rubbed("trigger", "Bright", 0.9, t);
+        // Where the first finger lies on it, in the hollow of its front.
+        self.point("finger", "trigger", [x + 2.2 * k, 0., z - 11. * k]);
     }
 
     /// The bow round a trigger: outline and hole, from the side.

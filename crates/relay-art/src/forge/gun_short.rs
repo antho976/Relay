@@ -285,6 +285,7 @@ pub fn flintlock(g: &Gun, b: &mut Bench) -> Mounts {
     let back = b.mill(&[[-16., -9.6, 4.], [-8., -15., 5.], [10., -12., 9.], [28., -15.4, 5.], [36., -9.6, 4.], [28., -4.6, 5.], [10., -8., 9.], [-8., -4.4, 5.]], &[], [12.4, 14.8], 0.8);
     b.rubbed("gun", "Brass", 0.4, back);
     for (x, t) in [(-6., 15.), (27., 70.)] { b.screw("gun", [x, 14.6, -9.8], To::Left, 2.8, false, t) }
+    b.lean = 50.;
     let hold = [-60., 0., -40.];
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "gun", [40., 10., -16.]);
