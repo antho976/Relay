@@ -265,7 +265,7 @@ pub(crate) fn rug(l: &Looks) -> Mat {
     m.layers.push(Layer { color: Some(Paint::One([0.82, 0.80, 0.78])), mask: Some(Field::Noise(Pattern { stretch: [30., 1., 1.], rough: 0.6, ..pat(Kind::Fbm, 0.05, 81) }).step(0.5, 0.72) * if l.style == "modern" { 0.15 } else { 0.5 }), multiply: true, ..Default::default() });
     if l.age > 0.4 || old {
         // Trodden down to its warp where feet went, and never beaten clean again.
-        m.layers.push(Layer { color: Some(Paint::One(h("#a89a7e"))), mask: Some((cloud(0.5, 0.62, 90 + l.seed) + (Field::Noise(Pattern { stretch: [5., 1., 1.], rough: 0.8, warp: 0.3, ..pat(Kind::Fbm, 0.006, 91) }) + Field::Num(-0.5)) * 0.35).step(0.56, 0.78) * 0.62), ..Default::default() });
+        m.layers.push(Layer { color: Some(Paint::One(h("#75624a"))), mask: Some((cloud(0.5, 0.62, 90 + l.seed) + (Field::Noise(Pattern { stretch: [5., 1., 1.], rough: 0.8, warp: 0.3, ..pat(Kind::Fbm, 0.006, 91) }) + Field::Num(-0.5)) * 0.60).step(0.54, 0.86) * 0.62), ..Default::default() });
         m.layers.push(Layer { color: Some(Paint::One([0.55, 0.49, 0.41])), mask: Some(cloud(0.35, 0.6, 92 + l.seed).step(0.55, 0.80) * 0.6), multiply: true, ..Default::default() });
     }
     m
