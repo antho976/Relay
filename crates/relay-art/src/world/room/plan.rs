@@ -125,7 +125,7 @@ impl Plan {
                     let q: D3 = super::shop::go(&x, *p).map(|v| (v * 1e3).round() / 1e3);
                     let w = watts * if *fire { flame } else if i.piece.kind == "tank" { 2.2 } else { lamp };
                     let c = if *fire { [1., 0.56, 0.24] } else if i.piece.kind == "tank" { [0.24, 1., 0.62] } else if self.style == "scifi" { [0.86, 0.95, 1.] } else { [1., 0.78, 0.54] };
-                    all.push((w, json!({"ball": q, "r": if *fire { 0.014 } else { 0.03 }, "power": (w * 100.).round() / 100., "color": c})));
+                    all.push((w, json!({"ball": q, "r": if *fire { if *watts > 20. { 0.10 } else { 0.014 } } else { 0.03 }, "power": (w * 100.).round() / 100., "color": c})));
                 }
             }
         }

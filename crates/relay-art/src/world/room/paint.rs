@@ -65,7 +65,7 @@ pub fn sheen(name: &str) -> Option<Stuff> {
         "Blanket" | "Accent" => Stuff { sheen: 0.35, ..s },
         "Fire" => Stuff { power: Some(4.), sheer: 0.02, two_sided: Some(true), ..s },
         "Firetorch" => Stuff { power: Some(1.7), two_sided: Some(false), ..s },
-        "Ember" => Stuff { power: Some(1.6), two_sided: Some(false), ..s },
+        "Ember" => Stuff { power: Some(3.), two_sided: Some(false), ..s },
         "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },
         "Lacquer" => Stuff { coat: 0.25, coat_rough: Some(0.22), ..s },
         _ => return None,
@@ -287,7 +287,8 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Clay" => made("clay", &Look { color: Some(h(match l.seed % 3 { 0 => "#8a5638", 1 => "#6f7568", _ => "#a08a68" })), ..look(0.3, 0.3, 0.3) }),
         "Ceramic" => made("ceramic", &Look { color: tint("#38564e"), rough: Some(0.18), ..look(0.05, 0.05, 0.) }),
         "Paper" => made("cloth", &Look { color: Some(h("#c3b290")), rough: Some(0.92), scale: 0.4, ..look(0.05, 0.2, 0.3) }),
-        "Charred" => made("wood", &Look { kind: kind("oak"), color: Some(h("#0e0a08")), rough: Some(0.95), ..look(0.05, 0., 0.) }).map(|mut m| { m.layers.push(Layer { color: one(h("#5a544f")), rough: Some(Field::Num(0.97)), mask: Some(cloud(0.022, 0.7, 4).step(0.60, 0.80) * Field::Facing([0., 0., 1.]).step(-0.2, 0.8) * 0.55), ..Default::default() }); m }),
+        // Char gives back next to nothing, not even the sheen any other surface has in a strong light.
+        "Charred" => made("wood", &Look { kind: kind("oak"), color: Some(h("#0e0a08")), rough: Some(0.95), ..look(0.05, 0., 0.) }).map(|mut m| { m.layers.push(Layer { metal: Some(Field::Num(0.88)), mask: Some(Field::Num(1.)), ..Default::default() }); m.layers.push(Layer { color: one(h("#4c4742")), rough: Some(Field::Num(0.97)), metal: Some(Field::Num(0.)), mask: Some(cloud(0.022, 0.7, 4).step(0.60, 0.80) * Field::Facing([0., 0., 1.]).step(-0.2, 0.8) * 0.55), ..Default::default() }); m }),
         "Ash" => made("earth", &Look { color: Some(h("#77716a")), ..look(0., 0.1, 0.) }),
         "Broth" => made("ceramic", &Look { color: Some(h("#5a3a1a")), rough: Some(0.12), ..look(0., 0., 0.) }),
         "Fringe" => made("rope", &Look { color: Some(h("#b7a685")), scale: 0.5, ..look(0., if style == "worn" { 0.5 } else { 0.2 }, 0.2) }),
@@ -344,7 +345,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Ember" => {
             let hot = cloud(0.020, 0.68, 83);
             Some(Mat { layers: vec![
-                Layer { color: Some(Paint::Ramp(hot.clone(), vec![h("#4a4440"), h("#15100e"), h("#120a06")])), rough: Some(Field::Num(0.95)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+                Layer { color: Some(Paint::Ramp(hot.clone(), vec![h("#4a4440"), h("#15100e"), h("#120a06")])), rough: Some(Field::Num(0.95)), metal: Some(Field::Num(0.88)), height: Some(Field::Num(0.)), ..Default::default() },
                 Layer { glow: Some(Paint::Ramp(hot.curve(&[[0.36, 0.], [0.74, 1.]]), vec![[0., 0., 0.], [0.20, 0.018, 0.002], [0.75, 0.12, 0.008], [1., 0.34, 0.04], [1., 0.62, 0.18]])), mask: Some(Field::Num(1.)), ..Default::default() },
             ] })
         }
