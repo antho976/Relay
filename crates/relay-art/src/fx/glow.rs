@@ -138,7 +138,7 @@ pub struct Glow {
     pub fires: Vec<(V3, V3)>,
     /// How much of what it gives falls on what is round it: 1 as it is.
     pub cast: f32,
-    /// How much whiter that is than what is seen of it, and how near (metres) it grows no brighter any more.
+    /// How much whiter that is than what is seen of it (under nought: deeper in colour), and how near (metres) it grows no brighter any more.
     pub white: f32,
     pub soft: f32,
     /// Seconds from its first moment to its last.
@@ -657,7 +657,7 @@ impl Glow {
         }
         some.extend(&self.fires);
         some.retain(|s| lum(s.1) > 0. && s.0.iter().chain(&s.1).all(|x| x.is_finite()));
-        some.iter_mut().for_each(|(_, c)| { let l = lum(*c); *c = c.map(|x| x + (l - x) * self.white) });
+        some.iter_mut().for_each(|(_, c)| { let l = lum(*c); *c = c.map(|x| (x + (l - x) * self.white).max(0.)) });
         some
     }
 

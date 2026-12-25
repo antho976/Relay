@@ -123,7 +123,7 @@ fn top(h: &Hang, body: &Figure, walls: &[Wall], n: usize, gap: f64, w: f64) -> R
 /// The cloth cut and put where it starts.
 pub fn hung(h: &Hang, body: Option<&Figure>, walls: &[Wall], step: f64, gap: f64) -> Result<Pattern, String> {
     use rayon::prelude::*;
-    let body = body.ok_or("cloth.hang() finds its places by bones: on= is a Figure, or a list with the Figure first")?;
+    let body = body.ok_or("cloth.hang() finds its places by bones: on= is a Figure, or a list with the Figure first (a tent is world.prop(\"tent\"))")?;
     let (_, _, line) = top(h, body, walls, 2, gap, h.w)?;
     let w = if h.w > 0. { h.w } else { line * 1.12 };
     let (mut p, [nx, ny]) = rect(w, h.h, step);

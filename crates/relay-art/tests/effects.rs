@@ -269,6 +269,19 @@ fn an_explosion_burns_smokes_and_is_over() {
     assert!(a["error"]["message"].as_str().is_some_and(|m| m.contains("light") && m.contains("glow")), "{a}");
 }
 
+/// A drum that blows up is no wall round its own fire, and a wall beside it still is one.
+#[test]
+fn what_it_goes_off_in_does_not_keep_it() {
+    let r = Set::new("drum");
+    std::fs::write(r.0.join("a.star"), "a = Asset('SM_Drum')\na.add(solid.cyl(.3, .9, at=(0, 0, .45)), 'Dark')\na.done()\n").unwrap();
+    // What is seen over the drum, where only its fire can be.
+    let p = r.pixels("d.png", json!({"of": "SM_Drum", "light": "none", "background": "#000000", "tone": "plain", "bloom": 0, "effects": [{"kind": "explosion", "at": [0, 0, 0.3], "size": 3, "sparks": 0, "many": 0, "dust": 0}],
+        "camera": {"from": [0, -9, 1.6], "to": [0, 0, 1.6], "lens": 40}}));
+    let over = &p[72 * 20..72 * 34];
+    let burns = over.iter().filter(|p| p[0] > 0.3).count();
+    assert!(burns > 150, "{burns} places of {} burn", over.len());
+}
+
 /// A picture of an effect beside a thing is not told that the thing is not in it.
 #[test]
 fn a_picture_may_be_of_the_effect() {
