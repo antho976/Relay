@@ -155,7 +155,7 @@ pub fn of(kind: &str) -> Option<Style> {
     let fur = Style { comb: Comb::Down, spike: 0.6, wisps: 0., long: 2.2, fade: 1., high: 1., stiff: 1.6, lift: 0.4, cling: 0.1, wave: [0.05, 2.5], clump: [0.5, 0.6], from: 0.15, loose: 0.12, frizz: 0.03, fly: 0.05, stray: 0.25, layers: 0.45, strands: 0, wide: 40., locks: [0, 5], points: 8, apart: 0.9, part: 0., ..long };
     Some(match kind {
         "long" => long,
-        "wavy" => Style { wisps: 0.05, wave: [1.25, 9.5], clump: [0.55, 0.7], locks: [240, 18], loose: 1., untidy: 0.9, frizz: 0.08, high: 1.6, fly: 0.05, ..long },
+        "wavy" => Style { wisps: 0.02, wave: [1.25, 9.5], clump: [0.55, 0.7], locks: [240, 18], loose: 1., untidy: 0.9, frizz: 0.08, high: 1.6, fly: 0.05, ..long },
         "shoulder" => Style { long: 31., layers: 0.25, high: 1.4, ..long },
         "ringlets" => Style { long: 33., layers: 0.22, high: 1.8, wisps: 0.07, curl: [1.15, 3.6], curls: 0.42, band: 0.3, wave: [0.15, 9.], clump: [0.9, 0.8], from: 0.22, loose: 1.6, untidy: 0.9, frizz: 0.05, fly: 0.04, stray: 1.3, locks: [60, 36], part: 1.6, back: 0.4, ..long },
         "bob" => bob,
