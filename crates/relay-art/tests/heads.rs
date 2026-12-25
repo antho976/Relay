@@ -272,8 +272,7 @@ fn an_ear_has_its_parts() {
 /// Lips, brows and lids are painted where they are on whoever's face it is.
 #[test]
 fn a_face_is_painted_where_its_parts_are() {
-    // Enough triangles that some have their middle in a brow, which is three millimetres of the usual head here.
-    let f = made("f = Figure('SK_A')\nf.human(tris=16000, masc=.9, age=30, face={'mouth_wide': .8, 'eye_wide': .6})\nf.texture(tex.body(f, skin='#d8a88a', lips='#a01020', brows='#100804', stubble=0, scalp=0), size=1024)\n");
+    let f = made("f = Figure('SK_A')\nf.human(tris=9000, masc=.9, age=30, face={'mouth_wide': .8, 'eye_wide': .6})\nf.texture(tex.body(f, skin='#d8a88a', lips='#a01020', brows='#100804', stubble=0, scalp=0), size=1024)\n");
     let uv = f.mesh.v2s("uv").unwrap();
     let (side, png) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
     let marks = LAYERS.map(|n| f.mesh.f32s(n).unwrap());

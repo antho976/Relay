@@ -109,7 +109,7 @@ fn load() -> Scan {
     let rim = |i: usize| is[i] & 4 > 0;
     let of: Vec<Of> = (0..n).map(|i| {
         let (e, m, t) = (lid[i], lip[i], read(&neck, i));
-        if rim(i) { Of::Neck(1.) } else if is[i] & 1 > 0 { Of::Bag(1, if upper[i] { 2 } else { 8 }) } else if is[i] & 2 > 0 || e < 2 { Of::Lid(0, 4) } else if e < 10 { Of::Lid(((e + 1) / 2).min(5), 4) }
+        if rim(i) { Of::Neck(1.) } else if is[i] & 1 > 0 { Of::Bag(1, if upper[i] { 2 } else { 8 }) } else if is[i] & 2 > 0 || e < 2 { Of::Lid(0, 4) } else if e < 10 { Of::Lid(e.div_ceil(2).min(5), 4) }
         else if m < 15 { Of::Lip((m / 4).min(3), if upper[i] { 2 } else { 8 }) } else if over[i][2] > 0.5 { Of::Ear(2, 0) } else if t > 0.02 { Of::Neck(t.min(0.98)) } else { Of::Skin }
     }).collect();
     let mut beside = vec![Vec::new(); n];
