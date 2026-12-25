@@ -61,8 +61,8 @@ pub fn make(r: &LifeRecipe, names: Vec<String>) -> Result<Human, String> {
     let j = Joints { k: r.size as f32 / 1.8, all };
     let mut b = Body::new(names);
     let thick = r.get("thick");
-    // Of 42,000 triangles, so many a part; fewer or more in the same shares.
-    let share = r.tris as f32 / 42_000.;
+    // Of 50,000 triangles, so many a part; fewer or more in the same shares.
+    let share = r.tris as f32 / 50_000.;
     head(&j, &mut b, share, r.seed);
     back(&j, &mut b, share);
     chest(&j, &mut b, share, thick);

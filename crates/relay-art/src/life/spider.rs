@@ -110,10 +110,10 @@ pub fn make(r: &LifeRecipe, names: Vec<String>) -> Result<Human, String> {
     let hair = r.get("hair");
     let budget = r.tris as f32;
     // As fine as is asked for.
-    let fine = (budget / 26_000.).sqrt().clamp(0.55, 1.7);
+    let fine = (budget / 32_000.).sqrt().clamp(0.55, 1.7);
     let some = |n: f32, least: usize| ((n * fine).round() as usize).max(least);
-    shell(&p, &mut b, 0.17 * budget);
-    hind(&p, &mut b, 0.11 * budget);
+    shell(&p, &mut b, 0.138 * budget);
+    hind(&p, &mut b, 0.09 * budget);
     head(&p, &mut b, &some);
     // ---- the legs, and the feelers as small ones
     let mut bits: Vec<Bit> = Vec::new();

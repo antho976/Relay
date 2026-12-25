@@ -366,14 +366,14 @@ fn fish(r: &LifeRecipe, k: &Looks) -> Coats {
     s.push(plate(to(flank, [1.; 3], 0.30), on.clone() * rim.clone() * side.clone().step(1., 0.4) * down.clone().step(0.1, 0.4) * match word { "koi" => 0.25, "reef" => 0.14, _ => 0.42 }));
     s.push(shade([0.55; 3], on.clone() * wave(far.clone(), 0.13).step(0.6, 1.) * 0.18));
     // The line along its side that feels the water.
-    let feel = on.clone() * ((round.clone() - num(0.455) + (along.clone() - num(0.55)).pow(2.) * 0.18).curve(&[[-0.016, 0.], [-0.007, 1.], [0.007, 1.], [0.016, 0.]]));
-    s.push(shade([0.30, 0.28, 0.26], feel.clone() * side.clone().step(0.55, 0.25) * 0.8));
+    let feel = on.clone() * ((round.clone() - num(0.455) + (along.clone() - num(0.55)).pow(2.) * 0.18).curve(&[[-0.030, 0.], [0., 1.], [0.030, 0.]]));
+    s.push(shade([0.30, 0.28, 0.26], feel * side.clone().step(0.50, 0.15) * far.clone().step(0.45, 0.75) * 0.75));
     // The head has no scales: plates, pores and a mottle.
     let bare = on.clone().turned();
     s.push(shade([0.60, 0.56, 0.52], bare.clone() * cloud(0.045, 9).step(0.45, 0.70) * if word == "koi" { 0.15 } else { 0.7 }));
     s.push(plate(to(belly, flank, 0.35), kind(&[4.]) * 0.55));
     s.push(shade([0.42, 0.37, 0.35], Field::Ao(0.05 * size).turned() * 0.80));
-    s.push(high((on.clone() * (far.clone() * 0.0052 - rim * 0.0016 - side.step(0.75, 1.) * 0.0014) + bare.clone() * (cloud(0.02, 10) * 0.0016 - n.of(Kind::Spots, 0.009 * size, 11) * 0.0004) - feel * 0.0010) * size));
+    s.push(high((on.clone() * (far.clone() * 0.0052 - rim * 0.0016 - side.step(0.75, 1.) * 0.0014) + bare.clone() * (cloud(0.02, 10) * 0.0016 - n.of(Kind::Spots, 0.009 * size, 11) * 0.0004)) * size));
     s.push(Layer { rough: Some(num(rough) + (cloud(0.05, 12) - num(0.5)) * 0.22 + on.clone().turned() * 0.08 + far.step(0.5, 0.3) * 0.2), metal: Some(on * down.step(0.15, 0.45) * if matches!(word, "koi" | "reef") { 0.10 } else { 0.38 }), ..Default::default() });
     // ---- fins: rays with joints, a thin web that is lighter toward its edge
     let (out, rays) = (told(ALONG), told(3));
