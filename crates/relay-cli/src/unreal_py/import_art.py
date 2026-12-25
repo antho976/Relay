@@ -493,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "6", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "7", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -781,7 +781,14 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         seen = edit.get_material_property_input_node(m, P.MP_OPACITY_MASK)
         past, steep, half_in = [new(cls, x, -300, **have) for cls, x, have in ((unreal.MaterialExpressionSubtract, -700, {}), (unreal.MaterialExpressionMultiply, -600, {"const_b": 5.0}), (unreal.MaterialExpressionAdd, -500, {"const_b": 0.5}))]
         most, full = new(unreal.MaterialExpressionMax, -350, -450), new(unreal.MaterialExpressionSaturate, -250, -450)
-        for a, b, onto in ((seen, past, "A"), (number("Cut", 0.42, -200), past, "B"), (past, steep, "A"), (steep, half_in, "A"), (product(seen, "", number("Density", 1.4, -300), "", -450), most, "A"), (half_in, most, "B"), (most, full, "")):
+        # Afar a small strip, one of a beard, is a pixel of its whole picture with the bare edges in it, and there is less and
+        # less hair: so more is made of what is left, the more texels fall into a pixel.
+        dx, dy = new(unreal.MaterialExpressionDDX, -900, -620), new(unreal.MaterialExpressionDDY, -900, -560)
+        for d in (dx, dy):
+            link(uv, "", d, "")
+        dense = custom(new, "return Seen * Density * (1 + 0.5 * clamp(0.5 * log2(max(dot(Dx, Dx), dot(Dy, Dy)) * 4194304 + 1e-6) - 1.7, 0, 4.5));", "Afar as much hair as near", -450, link,
+                       (("Seen", seen, ""), ("Density", number("Density", 1.4, -300), ""), ("Dx", dx, ""), ("Dy", dy, "")))
+        for a, b, onto in ((seen, past, "A"), (number("Cut", 0.36, -200), past, "B"), (past, steep, "A"), (steep, half_in, "A"), (dense, most, "A"), (half_in, most, "B"), (most, full, "")):
             link(a, "", b, onto)
         # A strip stands for hairs with air between them, and light gets through: whole, each would throw the shadow of a board on
         # the next one and on the skin. So many of its specks throw one (`Casts`), the same in each frame.

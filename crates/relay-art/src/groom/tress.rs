@@ -524,12 +524,21 @@ const PATCH: f32 = 0.42;
 pub(super) fn shaved(g: &Groom, p: &Posed, many: usize, of: Of) -> Vec<Lock> {
     let n = g.roots.len();
     let many = many.clamp(1, n);
-    let picked: Vec<u32> = (0..many).map(|k| (k * n / many) as u32).collect();
-    let s = g.some(p, &picked);
+    let mut picked: Vec<u32> = (0..many).map(|k| (k * n / many) as u32).collect();
     let size = PATCH * g.cm;
     let ats: Vec<V3> = g.roots.iter().map(|r| r.at).collect();
     let mut near = super::head::Near::new(size);
     ats.iter().enumerate().for_each(|(i, p)| near.put(*p, i as u32));
+    if of == Of::Under {
+        // Where a beard thins out a patch would lie alone, a dark blot: its own hairs do there.
+        let round: Vec<usize> = picked.par_iter().map(|i| near.nearest::<96>(ats[*i as usize], &ats, |_| true).iter().filter(|x| len(sub(ats[x.1 as usize], ats[*i as usize])) < size).count()).collect();
+        let mut usual = round.clone();
+        usual.sort_unstable();
+        let least = usual[usual.len() / 2] * 6 / 10;
+        let mut round = round.iter();
+        picked.retain(|_| round.next().is_some_and(|x| *x >= least));
+    }
+    let s = g.some(p, &picked);
     s.at.par_chunks_exact(s.n).enumerate().map(|(k, hair)| {
         let r = &g.roots[picked[k] as usize];
         let u = p.ground[r.by[0] as usize * p.n];
@@ -561,14 +570,15 @@ pub(super) fn shaven(g: &Groom, many: usize, of: Of) -> Vec<(Drawn, Sheet)> {
     let some: Vec<usize> = (0..64).map(|k| { let q = ats[k * ats.len() / 64]; near.nearest::<96>(q, &ats, |_| true).iter().filter(|x| len(sub(ats[x.1 as usize], q)) < size).count() }).collect();
     let grown = some.iter().sum::<usize>() as f32 / some.len() as f32 * 4. / std::f32::consts::PI;
     let over = many as f32 * grown / g.roots.len().max(1) as f32;
-    let hairs = (1.7 * grown / over.max(1.)).clamp(4., 90.) as u32;
+    let hairs = (if of == Of::Under { 1.1 } else { 1.7 } * grown / over.max(1.)).clamp(4., 90.) as u32;
     const PX: f32 = 128.;
     (0..5u32).map(|n| {
         let mut out = Sheet::new((PX as usize, PX as usize));
         for i in 0..hairs {
             let f = |k: u32| luck(g.seed + 7 * n, i, 140 + k);
             let long = g.style.long.min(0.45) / (2. * PATCH) * mix(0.35, 0.95, f(0)) * PX;
-            let a = [(0.04 + 0.92 * f(1)) * PX, f(2) * (PX - long - 2.) + 1.];
+            // Fewer toward its edges: patches lie over each other, and the last one is to have no border.
+            let a = [(0.04 + 0.46 * (f(1) + f(6))) * PX, 0.5 * (f(2) + f(7)) * (PX - long - 2.) + 1.];
             let lean = 0.5 * chance(g.seed + 7 * n, i, 150);
             let (color, glow) = g.look.at(g.look.tint(g.seed, i, n), 0.5);
             let ink = Ink { color, glow, light: mix(0.7, 1., f(3)), id: f(4), rough: rough(g), lean: 0. };

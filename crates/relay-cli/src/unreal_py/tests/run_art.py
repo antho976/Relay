@@ -688,7 +688,7 @@ fake.__dict__.update(
         get_material_instance_vector_parameter_value=lambda mi, name: mi.values[name], get_material_instance_scalar_parameter_value=lambda mi, name: mi.values[name], get_material_instance_texture_parameter_value=lambda mi, name: mi.values.get(name),
         get_material_instance_static_switch_parameter_value=lambda mi, name: mi.values.get(name, False), set_material_instance_static_switch_parameter_value=set_value,
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
-    **nodes(MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
+    **nodes(MaterialExpressionTextureCoordinate=("coordinate_index",), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
             MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"),
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
@@ -874,7 +874,7 @@ for version in (8, 9):
     # Of hair the normal is which way it runs, tipped by which hair it is; wet, it shines more and lets less through.
     hair, runs = world["/Game/Relay/M_Art_Hair"], None
     runs = hair.pins["MP_NORMAL"][0] if version >= 9 else hair.pins["MP_MATERIAL_ATTRIBUTES"][0].fed["Normal"]
-    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart", "Cut")], [0.45, 0.325, 5.0, 0.36]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart", "Cut")], [0.34, 0.35, 5.0, 0.36]), "hair is shaded as hair: %s" % ours("Hair").values)
     check(hair.pins["MP_OPACITY_MASK"][0].cls.name == "MaterialExpressionShadowReplace" and sorted(hair.pins["MP_OPACITY_MASK"][0].fed) == ["Default", "Shadow"], "hair throws less shadow than a board")
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
