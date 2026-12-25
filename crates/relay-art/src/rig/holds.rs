@@ -16,7 +16,7 @@ use relay_mesh::Mesh;
 use std::sync::Arc;
 
 /// One hand and what it does.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Hold {
     pub hand: Arc<Hand>,
     pub digits: Digits,
@@ -26,7 +26,7 @@ pub struct Hold {
 }
 
 /// What a hand is on.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct On {
     pub grip: Grip,
     /// The bone it hangs on.

@@ -434,7 +434,9 @@ fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::
             let (at, size) = place(c)?;
             Ok(given.iter().zip(clips).flat_map(|(g, clip)| {
                 let (m, xf) = (g.mesh(*clip, c), g.place(c));
-                let points: Vec<V3> = m.positions.iter().map(|p| mul(sub(xf.point(*p), at), 1. / size)).collect();
+                // Of a crowd the one that stands nearest, where it stands: its shape alone lies in the middle of the place, where nothing is.
+                let twin = g.many.iter().map(|t| t.place()).min_by(|a, b| { let far = |t: &Xf| len(sub(xf.point(t.point([0.; 3])), at)); far(a).total_cmp(&far(b)) });
+                let points: Vec<V3> = m.positions.iter().map(|p| mul(sub(xf.point(twin.as_ref().map_or(*p, |t| t.point(*p))), at), 1. / size)).collect();
                 m.corner_verts.as_chunks::<3>().0.iter().map(|t| t.map(|v| points[v as usize])).collect::<Vec<_>>()
             }).collect())
         };
@@ -497,7 +499,9 @@ fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::
     if lost {
         notes.push(format!("smoke[{i}] starts inside something with no air above it, so it goes through all that is there: `from` or `off` a place in the open"));
     }
-    Ok(out.into_iter().flatten().collect())
+    // What reached the sides of its box thins out before them, or the box would be seen.
+    let mut seen: HashMap<*const Cloud, Arc<Cloud>> = HashMap::new();
+    Ok(out.into_iter().flatten().map(|c| seen.entry(Arc::as_ptr(&c)).or_insert_with(|| c.clone().softened(s.comes)).clone()).collect())
 }
 
 /// What the camera is told to fill the picture with, of all that is in it.
@@ -747,6 +751,17 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     // Of each smoke, what it is like in each picture; and of what blows up, whose cloud is one.
     let under = if around.things { [(around.lo[0] + around.hi[0]) / 2., (around.lo[1] + around.hi[1]) / 2., around.lo[2]] } else { [0.; 3] };
     let smokes: Vec<mood::SmokeAsk> = ask.mood.smoke.iter().cloned().chain(fx.iter().filter(|a| a.kind == Kind::Explosion && a.smoke > 0.).map(|a| crate::fx::blast::cloud(a, under))).collect();
+    let mut smokes = smokes;
+    // Smoke over a fire begins in its flame, however high up a recipe said: it goes as high as it did.
+    let burns = cells.first().map(|c| shaped::fires(fx, given, &clips, c, &around)).transpose()?.unwrap_or_default();
+    for s in smokes.iter_mut().take(ask.mood.smoke.len()).filter(|s| crate::fluid::plume::Plume::named(&s.kind).is_some_and(|p| !p.burns)) {
+        let (p, own) = placed(&s.from, given, &clips, &cells[0])?;
+        let Some((foot, tall, _)) = burns.iter().find(|(f, tall, wide)| (p[0] - f[0]).hypot(p[1] - f[1]) < wide * 1.3 + 0.1 && p[2] > f[2] - 0.3 * tall && p[2] < f[2] + 2.2 * tall) else { continue };
+        let down = p[2] - (foot[2] + tall * 0.5);
+        let size = (s.high(own.map_or(r, |o| o.min(r))) + down).max(tall * 1.5);
+        s.from = match &s.from { Spot::At(q) => Spot::At([q[0], q[1], q[2] - down]), Spot::Of(n, q) => Spot::Of(n.clone(), [q[0], q[1], q[2] - down]) };
+        (s.size, s.comes) = (Some(size), (tall * 0.75 / size).min(0.5));
+    }
     let clouds = smokes.iter().enumerate().map(|(i, s)| risen(s, i, given, &clips, &cells, r, ask.shutter * frame, ask, &mut notes)).collect::<Result<Vec<_>, String>>()?;
 
     // Light needs no more of the sky than its large shapes.
@@ -815,6 +830,8 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 things
             }).collect();
             let mut lights = lights.clone();
+            let burn: Vec<(V3, f32)> = if ask.mood.motes.is_empty() { Vec::new() } else { shaped::fires(fx, given, &clips, c, &around)?.into_iter().map(|f| (f.0, f.1)).collect() };
+            let motes: Vec<mood::MotesAsk> = ask.mood.motes.iter().map(|m| mood::MotesAsk { fires: burn.clone(), ..m.clone() }).collect();
             // How light it will be printed, as far as that is known before the light is measured.
             let bright = (ask.exposure + metered.unwrap_or_default().stops).exp2();
             let puffs = smokes.iter().enumerate().map(|(k, s)| {
@@ -846,7 +863,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err("each of its hairs is to be met".into())
             } else {
                 let net = weather.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, eye, ask.size, lo[2], span, fair, &ask.spray)));
-                let asks: Vec<mood::Hangs> = ask.mood.motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();
+                let asks: Vec<mood::Hangs> = motes.iter().flat_map(|m| m.asks(ask.size.map(|s| s as usize), all, ask.part, r, c.time, open)).collect();
                 let more = match (from, &weather) {
                     (Some(m), _) => Ok(m),
                     (None, w) => {
@@ -916,7 +933,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 let on = ring.as_ref().map_or_else(|| add(mid, mul(eye.up, r * 0.3)), |r| r.2);
                 b.under(&mut film, all.see(on), ask.whole, ask.part);
             }
-            for m in &ask.mood.motes {
+            for m in &motes {
                 m.over(&mut film, &|m| sees.mote(m), all, ask.part, r, c.time, open);
             }
             if let Sees::Scene(mut s) = sees {

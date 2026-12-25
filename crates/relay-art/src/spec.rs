@@ -382,7 +382,7 @@ c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crou
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
   slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it.
 c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
-c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers=, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers= (as the forearm comes), chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
   body=True: where the arm is too short the rest helps (leans, crouches, turns), feet held
 c.aim("head", place, start, end, most=70)     its front turned at a place
@@ -612,8 +612,10 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl. On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
+    apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
+      leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
@@ -628,7 +630,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
   a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
-  sewn on by itself: shirt collar cuffs placket; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
+  sewn on by itself: shirt collar cuffs placket and six small buttons; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
     band, front and back pockets, fly, yoke, belt loops. One of them =False leaves it out, plain=True all but what is said
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
   hood="up"|"down"   pockets="chest" or [chest hip front back cargo]   flaps=True on them   lapels=True on an open front   fly yoke loops=True

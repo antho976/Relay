@@ -339,9 +339,11 @@ pub fn shield(n: &Now) -> Glow {
         let t = phase * n.times(0.45) + luck(seed, i, 0);
         let own = seed ^ (t.floor() as u32 % n.times(0.45) as u32) << 5;
         let d = way(own, i, 1);
-        // On the side one sees, and not from below.
+        // On the side one sees, but off to one side of what stands in it and not before its face.
         let to = n.to_eye(at);
-        (unit(add(add(d, mul(to, 0.6)), [0., 0., 0.4])), t.fract())
+        let over = sub(d, mul(to, dot(d, to)));
+        let aside = unit(add([over[0], over[1], over[2] * 0.45], mul(n.eye.right, 0.5 * (luck(own, i, 7) * 2. - 1.).signum())));
+        (unit(add(mul(to, 0.62), mul(aside, 0.85))), t.fract())
     }).collect();
     let thin = 0.05f32.max(px * times as f32 * 0.55);
     // Some cells light up by themselves.
@@ -385,15 +387,21 @@ pub fn shield(n: &Now) -> Glow {
                 } else { (0., 0.) };
                 let (c, flow) = (step(-0.7, 0.9, cloud), step(0.05, 0.6, flow));
                 // How much of its pattern is seen here.
-                let show = (step(0.35, 0.95, 1. - cos) * (0.3 + 0.7 * c) + 0.03 * flow * c + struck * struck * (0.3 + 0.7 * c)).min(1.2) * ends;
+                // It clears where one looks straight in, and before what stands in it: a face is seen, not a net over it.
+                let clear = step(0.08, 0.34, 1. - cos) * if back == 0 { 0.3 + 0.7 * step(0.95, 1.7, deep) } else { 1. };
+                let hit = hit * (0.06 + 0.94 * clear);
+                let show = (step(0.35, 0.95, 1. - cos) * (0.3 + 0.7 * c) + struck * struck * clear * (0.3 + 0.7 * c)).min(1.2) * ends;
+                // Light streams up and round in it, seen the more the more slantwise one looks.
+                let stream = step(0.16, 0.75, 1. - cos) * flow * (0.25 + 0.75 * c) * ends;
                 let along = (1. / cos.max(0.22)).min(2.5);
-                put(&mut out, ramp[1], on * (0.003 + 0.022 * c * flow + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along);
+                put(&mut out, ramp[2], on * stream * 0.30);
+                put(&mut out, ramp[1], on * (0.002 + 0.07 * stream + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along);
                 put(&mut out, heat(&ramp, 0.55), on * line * show * (0.55 + 0.7 * rim + 0.35 * cell));
                 put(&mut out, heat(&ramp, 0.5), on * rim * ends * (0.2 + 0.75 * c * c));
                 put(&mut out, heat(&ramp, 0.8), on * hit * (0.2 + 1.3 * line));
                 // Where it goes into what stands there it is brighter, in shreds.
                 if deep < 3. {
-                    put(&mut out, heat(&ramp, 0.7), [1., 0.4][back] * (0.9 * (-(deep / 0.016).powi(2)).exp() * c * c + 0.16 * (-(deep / 0.07).powi(2)).exp() * (0.3 + c)));
+                    put(&mut out, heat(&ramp, 0.7), [1., 0.4][back] * (1.3 * (-(deep / 0.014).powi(2)).exp() * c * c + 0.26 * (-(deep / 0.07).powi(2)).exp() * (0.2 + c * flow)));
                 }
             }
             // Its edge, there more and there less.

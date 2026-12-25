@@ -75,6 +75,9 @@ impl Land {
 
     pub fn has_hat(&self) -> bool { self.hat.is_some() }
 
+    /// Whether a hat is between two places.
+    pub fn through(&self, a: V3, b: V3) -> bool { self.hat.as_ref().is_some_and(|h| h.segment_hits(a, b).is_some()) }
+
     /// The nearest place of the skin: how far, where, and its way out.
     pub fn skin(&self, p: V3, most: f32) -> Option<(f32, V3, V3)> {
         let (d, q, t) = self.skin.nearest(p, most)?;

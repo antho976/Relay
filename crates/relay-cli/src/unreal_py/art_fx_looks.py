@@ -131,7 +131,10 @@ if (off < 1) {
     [loop] for (int i = 0; i < min(int(More.w), 4) + 1; i++) {
       // The first is what the game says; the rest come by themselves.
       float age = i ? frac(t * 0.42 + i * 0.317) : Hit.w / 1.1, n = floor(t * 0.42 + i * 0.317) + i * 7.3 + Luck * 31;
-      float3 h = i ? normalize(frac(sin(float3(n * 12.99, n * 78.23, n * 37.7)) * 43758.5) * 2 - 1 + W * 0.6 + float3(0, 0, 0.4)) : Hit.xyz;
+      // Off to one side of what stands in it and not before its face.
+      float3 a = frac(sin(float3(n * 12.99, n * 78.23, n * 37.7)) * 43758.5) * 2 - 1, right = normalize(cross(W, float3(0, 0, 1)) + 1e-4);
+      a -= W * dot(a, W); a = normalize(float3(a.xy, a.z * 0.45) + right * (frac(n * 0.377) < 0.5 ? -0.5 : 0.5));
+      float3 h = i ? normalize(W * 0.62 + a * 0.85) : Hit.xyz;
       if (age < 0 || age >= 1 || dot(h, h) < 0.5) continue;
       float far = acos(clamp(dot(q, normalize(h)), -1, 1)), front = 0.12 + 1.5 * pow(age, 0.7), k = pow(1 - age, 2) * (i ? 1 : 1.8);
       hurt += k * exp(-pow(far / (0.22 + 0.34 * sqrt(age)), 2));
@@ -142,10 +145,13 @@ if (off < 1) {
     float flow = X.S(0.05, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.yx * 0.06 + q.zz * 0.09 - float2(0, t * 0.02) + 0.37, 1).r));
     float deep = max(gap, 0) / More.x, ends = 0.2 + 0.8 * X.S(0, 0.16, deep), along = min(1 / max(z, 0.22), 2.5);
     hurt = min(hurt, 1);
-    float show = min(X.S(0.35, 0.95, 1 - z) * (0.3 + 0.7 * c) + 0.03 * flow * c + hurt * hurt * (0.3 + 0.7 * c), 1.2) * ends;
-    sum += X.M * on * (0.003 + 0.022 * c * flow + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * show * (0.55 + 0.7 * rim + 0.35 * cell)
+    // It clears where one looks straight in, and before what stands in it; light streams up and round in it at its sides.
+    float open_ = X.S(0.08, 0.34, 1 - z) * (back ? 1 : 0.3 + 0.7 * X.S(0.95, 1.7, deep)), stream = X.S(0.16, 0.75, 1 - z) * flow * (0.25 + 0.75 * c) * ends;
+    hit *= 0.06 + 0.94 * open_;
+    float show = min(X.S(0.35, 0.95, 1 - z) * (0.3 + 0.7 * c) + hurt * hurt * open_ * (0.3 + 0.7 * c), 1.2) * ends;
+    sum += X.E * on * stream * 0.3 + X.M * on * (0.002 + 0.07 * stream + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * show * (0.55 + 0.7 * rim + 0.35 * cell)
          + X.Heat(0.5) * on * rim * ends * (0.2 + 0.75 * c * c) + X.Heat(0.8) * on * hit * (0.2 + 1.3 * line_)
-         + X.Heat(0.7) * (back ? 0.4 : 1) * (0.9 * exp(-pow(deep / 0.016, 2)) * c * c + 0.16 * exp(-pow(deep / 0.07, 2)) * (0.3 + c));
+         + X.Heat(0.7) * (back ? 0.4 : 1) * (1.3 * exp(-pow(deep / 0.014, 2)) * c * c + 0.26 * exp(-pow(deep / 0.07, 2)) * (0.2 + c * flow));
   }
 }
 float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5), wide = max(0.0035, px * 0.7);

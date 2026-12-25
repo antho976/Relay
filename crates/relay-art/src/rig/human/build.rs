@@ -15,8 +15,8 @@ pub const FACE: [&str; 29] = [
 pub const KINDS: [&str; 10] = ["human", "child", "elf", "dwarf", "goblin", "orc", "ogre", "troll", "giant", "toon"];
 
 /// The rest of its sliders, with what each may be.
-pub const BODY: [(&str, f64, f64); 11] = [
-    ("masc", 0., 1.), ("muscle", 0., 1.), ("weight", 0., 2.), ("age", 5., 95.), ("legs", 0.4, 1.8), ("arms", 0.5, 1.8), ("shoulders", 0.6, 2.), ("hips", 0.6, 2.), ("head", 0.5, 2.5), ("neck", 0.3, 2.), ("hands", 0.5, 2.),
+pub const BODY: [(&str, f64, f64); 12] = [
+    ("masc", 0., 1.), ("muscle", 0., 1.), ("weight", 0., 2.), ("age", 5., 95.), ("legs", 0.4, 1.8), ("arms", 0.5, 1.8), ("shoulders", 0.6, 2.), ("hips", 0.6, 2.), ("head", 0.5, 2.5), ("neck", 0.3, 2.), ("hands", 0.5, 2.), ("hunch", 0., 1.),
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -37,6 +37,9 @@ pub struct HumanRecipe {
     pub neck: f64,
     pub hands: f64,
     pub feet: f64,
+    /// How far its back is bent: 0 upright, 1 with its head before its chest.
+    #[serde(skip_serializing_if = "straight")]
+    pub hunch: f64,
     pub tris: u32,
     pub face: Vec<f64>,
     /// Lashes and eyebrows as hair, not only paint.
@@ -76,10 +79,12 @@ pub struct Hair {
     pub tris: u32,
 }
 
+fn straight(x: &f64) -> bool { *x == 0. }
+
 impl HumanRecipe {
     /// A kind's usual body.
     pub fn of(kind: &str) -> Option<HumanRecipe> {
-        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., tris: 40_000, face: vec![0.; FACE.len()], brows: true, seed: 0, bare_brow: false, bare_lid: false, hair: None, shapes: Vec::new(), fat: Vec::new(), without: Vec::new() };
+        let mut h = HumanRecipe { kind: kind.into(), height: 1.75, masc: 0.5, muscle: 0.5, weight: 0.5, age: 30., legs: 1., arms: 1., shoulders: 1., hips: 1., head: 1., neck: 1., hands: 1., feet: 1., hunch: 0., tris: 40_000, face: vec![0.; FACE.len()], brows: true, seed: 0, bare_brow: false, bare_lid: false, hair: None, shapes: Vec::new(), fat: Vec::new(), without: Vec::new() };
         let mut face = |v: &[(&str, f64)]| v.iter().for_each(|(n, x)| if let Some(i) = FACE.iter().position(|f| f == n) { h.face[i] = *x });
         match kind {
             "human" => {}
@@ -104,15 +109,15 @@ impl HumanRecipe {
             // hard, the ogre wide, with a belly and a small head, the troll long, thin and stooped, its hands at its knees.
             "orc" => {
                 face(&[("brow", 1.), ("eye_size", -0.6), ("eye_deep", 0.8), ("eye_open", -0.2), ("eye_tilt", 0.5), ("jaw_wide", 1.), ("chin", 0.8), ("nose_wide", 1.), ("nose_long", -0.5), ("nose_bridge", -1.), ("nose_tip", 0.6), ("mouth_wide", 0.9), ("lips", 0.2), ("forehead", -1.), ("ears", 0.3), ("ears_out", 0.5), ("ears_point", 0.9), ("cheekbones", 1.), ("cheeks", -0.1)]);
-                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (1.98, 0.42, 1., 0.62, 0.92, 1., 1.02, 1.56, 1.12, 1.42, 1.30, 1.06, 38.);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age, h.hunch) = (1.98, 0.42, 1., 0.62, 0.92, 1., 1.02, 1.56, 1.12, 1.42, 1.30, 1.06, 38., 0.24);
             }
             "ogre" => {
                 face(&[("brow", 0.9), ("eye_size", -0.7), ("eye_deep", 0.8), ("eye_open", -0.2), ("lids", 0.3), ("eye_tilt", 0.5), ("jaw_wide", 1.), ("chin", 0.3), ("nose_wide", 1.), ("nose_long", -0.3), ("nose_bridge", -1.), ("nose_tip", 0.5), ("mouth_wide", 1.), ("lips", 0.3), ("forehead", -1.), ("ears", -0.5), ("ears_out", 0.4), ("cheekbones", 0.3), ("cheeks", 0.6)]);
-                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (2.7, 1.1, 0.85, 0.62, 0.78, 1., 0.82, 1.56, 1.24, 1.55, 1.50, 1.30, 48.);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age, h.hunch) = (2.7, 1.1, 0.85, 0.62, 0.78, 1., 1.10, 1.56, 1.24, 1.55, 1.50, 1.30, 48., 0.66);
             }
             "troll" => {
                 face(&[("brow", 1.), ("eye_size", -0.4), ("eye_deep", 1.), ("jaw_wide", 0.2), ("jaw_long", 0.8), ("chin", 1.), ("nose_wide", 0.5), ("nose_long", 1.), ("nose_bridge", 1.), ("nose_tip", -1.), ("mouth_wide", 1.), ("lips", -0.5), ("forehead", -1.), ("ears", 1.), ("ears_out", 0.8), ("ears_point", 1.), ("cheekbones", 1.), ("cheeks", -1.)]);
-                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (3.0, 0.12, 0.75, 1.12, 0.98, 1., 0.95, 1.10, 0.94, 1.52, 1.36, 1.42, 58.);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age, h.hunch) = (3.0, 0.12, 0.75, 1.12, 0.98, 1., 0.95, 1.10, 0.94, 1.52, 1.36, 1.42, 58., 0.78);
             }
             // Large head and eyes, small nose: a stylised game's friendly people.
             "toon" => {
@@ -169,9 +174,11 @@ impl HumanRecipe {
         })?;
         // The hips have a width of their own.
         let w = (self.hips * (1. - 0.08 * y) * (1.06 - 0.14 * self.masc) / (self.shoulders * (0.92 + 0.17 * self.masc))) as f32;
+        // One of great weight stands with them apart.
+        let brute = super::brute::of(&self.kind).is_some();
         for j in b.iter_mut().filter(|j| ["thigh_", "calf_", "foot_", "ball_"].iter().any(|n| j.0.starts_with(n))) {
             // Legs run in toward the feet, as they do under a pelvis.
-            j.2[0] *= w * match j.0.as_bytes()[0] { b't' => 1., b'c' => 0.92, _ => 0.84 };
+            j.2[0] *= w * match j.0.as_bytes()[0] { b't' => if brute { 1.10 } else { 1. }, b'c' => if brute { 1.24 } else { 0.92 }, _ => if brute { 1.30 } else { 0.84 } };
         }
         super::brute::bones(self, &mut b);
         let find = |b: &[Bone], n: &str| b.iter().position(|j| j.0 == n);

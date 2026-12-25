@@ -10,7 +10,7 @@ use relay_mesh::math::{add, len, mul, sub, unit, V3};
 use std::sync::Arc;
 
 /// What a clip's feet are on where that is no flat floor.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Under {
     /// How far it rises straight ahead and to its left, in degrees, through where it stands.
     Slope([f32; 2]),

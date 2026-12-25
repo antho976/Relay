@@ -13,7 +13,7 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 type Line = &'static [[f32; 4]];
 
 /// Upper arm and forearm.
-const ARM: [(Line, f32); 17] = [
+pub const ARM: [(Line, f32); 17] = [
     // The shoulder's three heads, to one point half way down the arm.
     (&[[-0.12, 28., 20., 0.3], [0.08, 40., 25., 1.], [0.26, 56., 20., 0.9], [0.45, 78., 8., 0.]], 6.2),
     (&[[-0.20, 92., 20., 0.4], [0.04, 92., 26., 1.], [0.24, 88., 21., 1.], [0.48, 80., 8., 0.]], 6.6),
@@ -39,7 +39,7 @@ const ARM: [(Line, f32); 17] = [
 ];
 
 /// Thigh and shin.
-const LEG: [(Line, f32); 27] = [
+pub const LEG: [(Line, f32); 27] = [
     // The four headed one of the thigh: middle, outer, inner with its drop over the knee.
     (&[[0.04, 16., 13., 0.], [0.24, 7., 30., 0.9], [0.48, 4., 34., 1.], [0.72, 3., 23., 0.6], [0.92, 2., 13., 0.]], 7.4),
     (&[[0.06, 82., 20., 0.], [0.28, 63., 39., 1.], [0.52, 52., 37., 1.], [0.74, 43., 26., 0.8], [0.90, 34., 11., 0.]], 7.2),
@@ -126,22 +126,6 @@ const BONES: [(Line, f32); 7] = [
     (&[[0.458, 163., 14., 0.], [0.485, 161., 22., 1.], [0.512, 164., 14., 0.]], -2.6),
 ];
 
-/// What a brute shows besides, whatever fat it carries: it hangs over these.
-const BRUTE: [(Line, f32); 8] = [
-    // The collar bone, from the notch out and up to the shoulder, and the hollows over and under it.
-    (&[[0.066, 5., 13., 0.7], [0.058, 20., 11., 1.], [0.044, 42., 11., 1.], [0.030, 66., 13., 0.8], [0.022, 84., 12., 0.]], 9.),
-    (&[[0.030, 16., 12., 0.], [0.022, 32., 19., 1.], [0.012, 52., 15., 0.]], -7.),
-    (&[[0.086, 26., 10., 0.], [0.074, 44., 15., 1.], [0.060, 64., 12., 0.]], -4.),
-    // The neck's two cords: from the notch, and from the bone, up to behind the ear.
-    (&[[0.052, 5., 9., 0.3], [0.020, 14., 12., 1.], [-0.020, 32., 14., 1.], [-0.062, 62., 13., 0.]], 8.),
-    (&[[0.036, 30., 9., 0.], [0.006, 38., 11., 1.], [-0.036, 56., 10., 0.]], 5.),
-    // The blade: its edge along the spine, its lower corner, the ridge across it out to the shoulder.
-    (&[[0.030, 162., 12., 0.], [0.080, 157., 17., 1.], [0.150, 150., 19., 1.], [0.200, 138., 15., 0.]], 9.),
-    (&[[0.062, 154., 13., 0.], [0.044, 138., 17., 1.], [0.024, 118., 16., 0.9], [0.010, 100., 12., 0.]], 8.),
-    // The spine's own points down between them.
-    (&[[-0.010, 180., 15., 0.4], [0.040, 180., 17., 1.], [0.110, 180., 15., 0.6], [0.180, 180., 12., 0.]], 7.),
-];
-
 /// What a build makes of them.
 pub struct Build {
     pub s: f32,
@@ -151,23 +135,21 @@ pub struct Build {
     pub lean: f32,
     pub young: f32,
     pub breast: f32,
-    /// One of a kind that is all bone and sinew: its fat hides less of them.
-    pub brute: bool,
 }
 
 /// The axis of a limb and how it is turned, a place at a time.
-struct Axis { a: V3, b: V3, c: V3, front: [V3; 2], out: [V3; 2] }
+pub struct Axis { a: V3, b: V3, c: V3, front: [V3; 2], out: [V3; 2] }
 
 impl Axis {
-    fn new(a: V3, b: V3, c: V3, out: V3) -> Axis {
+    pub fn new(a: V3, b: V3, c: V3, out: V3) -> Axis {
         let of = |a: V3, b: V3| { let d = unit(sub(b, a)); let o = unit(sub(out, mul(d, dot(out, d)))); (cross(d, o), o) };
         let ((f, o), (g, p)) = (of(a, b), of(b, c));
         Axis { a, b, c, front: [f, g], out: [o, p] }
     }
 
-    fn at(&self, t: f32) -> V3 { if t < 1. { add(self.a, mul(sub(self.b, self.a), t)) } else { lerp(self.b, self.c, t - 1.) } }
+    pub fn at(&self, t: f32) -> V3 { if t < 1. { add(self.a, mul(sub(self.b, self.a), t)) } else { lerp(self.b, self.c, t - 1.) } }
 
-    fn way(&self, t: f32, degrees: f32) -> V3 {
+    pub fn way(&self, t: f32, degrees: f32) -> V3 {
         // Turned over from one bone's way to the other's about the joint.
         let k = ((t - 0.9) / 0.2).clamp(0., 1.);
         let (s, c) = degrees.to_radians().sin_cos();
@@ -179,7 +161,7 @@ impl Axis {
 type Knot = (V3, V3, f32, f32, f32);
 
 /// How far along the way out the skin is.
-fn skin(f: &Field, from: V3, way: V3, most: f32) -> Option<f32> {
+pub fn skin(f: &Field, from: V3, way: V3, most: f32) -> Option<f32> {
     let (mut far, mut last) = (0f32, 0f32);
     while far < most {
         let d = f.at(add(from, mul(way, far)));
@@ -231,9 +213,8 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
         }).collect();
         if knots.len() > 3 { laid.push((Strand::new(&knots, soft), part)) }
     };
-    let (more, under) = if k.brute { (1.35, 0.30) } else { (1., 0.85) };
-    let muscle = |mm: f32| mm * 0.001 * s * k.cut * more;
-    let bone = |mm: f32| mm * 0.001 * s * (1. - under * k.heavy) * (1. - 0.45 * k.young) * (1. + 0.6 * k.lean);
+    let muscle = |mm: f32| mm * 0.001 * s * k.cut;
+    let bone = |mm: f32| mm * 0.001 * s * (1. - 0.85 * k.heavy) * (1. - 0.45 * k.young) * (1. + 0.6 * k.lean);
     if h.has("arms") {
         let ax = Axis::new(b.at("upperarm_l"), b.at("lowerarm_l"), b.at("hand_l"), [std::f32::consts::FRAC_1_SQRT_2, 0., std::f32::consts::FRAC_1_SQRT_2]);
         let size = [len(sub(ax.b, ax.a)) / 0.28 * 0.4 + s * 0.6, len(sub(ax.c, ax.b)) / 0.26 * 0.4 + s * 0.6];
@@ -258,7 +239,6 @@ pub fn lay(m: &mut Make, h: &HumanRecipe, b: &Bones, k: &Build) {
             let high = if i == 5 { high * 0.001 * s * (0.55 + 0.45 * k.cut) } else { bone(high) };
             put(line, high, Part::Trunk, &place, 0.30 * s)
         }
-        for (line, high) in BRUTE.into_iter().filter(|_| k.brute) { put(line, bone(high), Part::Trunk, &place, 0.36 * s) }
     }
     for (r, part) in laid {
         m.part = part;

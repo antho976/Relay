@@ -212,21 +212,22 @@ pub fn beam(n: &Now) -> Glow {
     g
 }
 
-/// A bolt from one place to another, as places along it: halved over and over, each half put aside by less.
+/// A bolt from one place to another, as places along it: parted over and over, not in the middle, each part put aside by less,
+/// and now and then by much more than the rest: it goes straight a way and turns sharply.
 fn bolt(a: V3, b: V3, rough: f32, seed: u32, times: u32) -> Vec<V3> {
     let mut p = vec![a, b];
     let (x, y) = square(unit(sub(b, a)));
-    let mut much = len(sub(b, a)) * rough;
     for step in 0..times {
         let mut next = Vec::with_capacity(p.len() * 2);
         for (i, w) in p.windows(2).enumerate() {
             let u = |k: u32| luck(seed ^ (step << 20), i as u32, k) * 2. - 1.;
-            let m = add(mul(add(w[0], w[1]), 0.5 + 0.12 * u(2) * 0.), add(mul(x, u(0) * much), mul(y, u(1) * much)));
-            next.extend([w[0], m]);
+            let (at, far) = (0.5 + 0.16 * u(2), len(sub(w[1], w[0])));
+            let leap = rough * far * (0.55 + 1.5 * u(3).abs().powi(4)) * (1. + 0.10 * step as f32);
+            let (sn, cs) = (TAU * u(0)).sin_cos();
+            next.extend([w[0], add(add(mul(w[0], 1. - at), mul(w[1], at)), add(mul(x, cs * leap), mul(y, sn * leap)))]);
         }
         next.push(p[p.len() - 1]);
         p = next;
-        much *= 0.58;
     }
     p
 }
@@ -248,7 +249,7 @@ pub fn lightning(n: &Now) -> Glow {
         let here = &n.here[k];
         let mut out = Vec::new();
         let c = Curve::new(&here.at, a.bend * 0.25);
-        let rough = 0.1 * a.wild.powf(0.6);
+        let rough = 0.17 * a.wild.powf(0.6);
         // Its stem, by way of a few places on the path it was given.
         let legs = here.at.len().saturating_sub(1).clamp(1, 8);
         let mut stem: Vec<V3> = Vec::new();
@@ -258,7 +259,22 @@ pub fn lightning(n: &Now) -> Glow {
         }
         let long = c.long;
         let (end, going) = (c.at(1.).0, unit(sub(c.at(1.).0, c.at(0.).0)));
-        draw(&mut out, &stem, w, lit, 1., a.ramp, 0.);
+        draw(&mut out, &stem, w, lit, 1., a.ramp, 0., seed);
+        // Thinner ones beside it that part from it and come back: it seeks more ways than one.
+        for i in 0..(3. * a.many).round() as u32 {
+            let u = |k: u32| luck(seed ^ 0x51, i, k);
+            let m = stem.len() - 1;
+            let (from, far) = (0.75 * u(0) * u(0).sqrt(), 0.18 + 0.5 * u(1));
+            let (i0, i1) = ((from * m as f32) as usize, ((from + far).min(1.) * m as f32) as usize);
+            let (p0, p1) = (stem[i0], stem[i1]);
+            let (x, y) = square(unit(sub(p1, p0)));
+            let (sn, cs) = (TAU * u(2)).sin_cos();
+            let off = len(sub(p1, p0)) * (0.06 + 0.16 * u(3)) * a.wild.sqrt();
+            let by = add(mul(add(p0, p1), 0.5), add(mul(x, cs * off), mul(y, sn * off)));
+            let mut way = bolt(p0, by, rough, seed ^ 0x7100 ^ i, 5);
+            way.extend_from_slice(&bolt(by, p1, rough, seed ^ 0x7200 ^ i, 5)[1..]);
+            draw(&mut out, &way, w * 0.8, lit * (0.35 + 0.65 * u(4)), 0.22 + 0.2 * u(5), a.ramp, 0., seed ^ i);
+        }
         // Arms, and arms of arms, that go on the way it goes and die away.
         let mut todo: Vec<(Vec<V3>, f32, f32, u32)> = vec![(stem, 1., long, 0)];
         let mut next = 0;
@@ -272,14 +288,14 @@ pub fn lightning(n: &Now) -> Glow {
                 let ahead = unit(sub(of[(j + 14).min(of.len() - 1)], of[j]));
                 let (x, y) = square(ahead);
                 let (sn, cs) = (TAU * u(1)).sin_cos();
-                let lean = 0.45 + 0.75 * u(2);
+                let lean = 0.35 + 0.6 * u(2);
                 let d = unit(add(ahead, add(mul(x, cs * lean), mul(y, sn * lean))));
-                let far = long * (0.05 + 0.36 * u(3).powi(3)) * if deep == 0 { 1. } else { 1.6 };
+                let far = long * (0.04 + 0.42 * u(3).powi(3)) * if deep == 0 { 1. } else { 1.6 };
                 // No arm goes on past what the bolt strikes.
                 let far = far.min(dot(sub(end, of[j]), going).max(0.) / dot(d, going).max(0.05) * 0.9);
                 let arm = bolt(of[j], add(of[j], mul(d, far)), rough * 1.25, seed ^ next.wrapping_mul(0x1f35), 6 - deep);
                 let part = part * (0.22 + 0.3 * u(4));
-                draw(&mut out, &arm, w * (0.75 - 0.2 * deep as f32), lit, part, a.ramp, 1.);
+                draw(&mut out, &arm, w * (0.85 - 0.2 * deep as f32), lit, part, a.ramp, 1., seed ^ next);
                 if deep < 2 {
                     todo.push((arm, part, far, deep + 1));
                 }
@@ -297,19 +313,27 @@ pub fn lightning(n: &Now) -> Glow {
     g
 }
 
-/// One bolt: a thread too bright to look at in a sheath of light, thinner and fainter to its end by `fades`.
-fn draw(out: &mut Vec<Line>, p: &[V3], w: f32, lit: f32, part: f32, ramp: [V3; 3], fades: f32) {
+/// One bolt: a thread too bright to look at, thin, here thicker and there thinner, in a close sheath of its colour; the air about
+/// it lights up faintly along where it goes and not round each of its corners. Thinner and fainter to its end by `fades`.
+#[allow(clippy::too_many_arguments)]
+fn draw(out: &mut Vec<Line>, p: &[V3], w: f32, lit: f32, part: f32, ramp: [V3; 3], fades: f32, seed: u32) {
     let n = p.len() - 1;
-    let k = |i: usize| lit * part * (1. - fades * (i as f32 / n as f32)).max(0.).powf(0.8);
-    let thin = |i: usize| w * (0.12 + 0.42 * part) * (1. - 0.6 * fades * i as f32 / n as f32);
+    // How strong it is along it: in stretches, no two alike.
+    let own = |i: usize| { let q = i as f32 / 9.; let (a, b) = (luck(seed, q as u32, 91), luck(seed, q as u32 + 1, 91)); 0.55 + 0.75 * (a + (b - a) * step(0., 1., q.fract())) };
+    let left = |i: usize| (1. - fades * (i as f32 / n as f32)).max(0.);
+    let k = |i: usize| lit * part.powf(0.7) * left(i).powf(0.7) * own(i);
+    let thin = |i: usize| w * (0.018 + 0.085 * part) * (0.35 + 0.65 * left(i)) * (0.6 + 0.5 * own(i));
     for i in 0..n {
-        out.push(Line { at: [p[i], p[i + 1]], r: [thin(i) * 0.5, thin(i + 1) * 0.5], c: [mul(ramp[0], 9. * k(i)), mul(ramp[0], 9. * k(i + 1))], dot: false, hides: 0. });
+        let (a, b) = (k(i), k(i + 1));
+        out.push(Line { at: [p[i], p[i + 1]], r: [thin(i), thin(i + 1)], c: [mul(ramp[0], 13. * a), mul(ramp[0], 13. * b)], dot: false, hides: 0. });
+        out.push(Line { at: [p[i], p[i + 1]], r: [thin(i) * 3.2, thin(i + 1) * 3.2], c: [mul(ramp[1], 1.15 * a), mul(ramp[1], 1.15 * b)], dot: false, hides: 0. });
     }
-    // What is wide is drawn along fewer places.
-    for (by, r, c) in [(4, 1.2, mul(ramp[1], 0.95)), (8, 3., mul(ramp[2], 0.24))] {
+    // What is wide is drawn along fewer places, each the middle of those round it.
+    let near = |i: usize, by: usize| { let (a, b) = (i.saturating_sub(by), (i + by).min(n)); mul(p[a..=b].iter().fold([0.; 3], |s, q| add(s, *q)), 1. / (b - a + 1) as f32) };
+    for (by, r, c) in [(4, 0.75, mul(ramp[1], 0.16)), (8, 2.6, mul(ramp[2], 0.15))] {
         for i in (0..n).step_by(by) {
             let j = (i + by).min(n);
-            out.push(Line { at: [p[i], p[j]], r: [w * r * (0.4 + 0.6 * part); 2], c: [mul(c, k(i)), mul(c, k(j))], dot: false, hides: 0. });
+            out.push(Line { at: [near(i, by / 2), near(j, by / 2)], r: [w * r * (0.25 + 0.75 * part) * (0.4 + 0.6 * left(i)), w * r * (0.25 + 0.75 * part) * (0.4 + 0.6 * left(j))], c: [mul(c, k(i)), mul(c, k(j))], dot: false, hides: 0. });
         }
     }
 }

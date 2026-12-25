@@ -103,7 +103,7 @@ pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
         from, kind: kind(a).into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow * 1.3,
         // Its air is told in its own cells and steps.
         wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 3.17 / a.size).clamp(-1., 1.)),
-        time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a),
+        time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a), comes: 0.,
     }
 }
 

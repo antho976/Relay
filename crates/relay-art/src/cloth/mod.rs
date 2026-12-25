@@ -13,6 +13,7 @@ pub mod solve;
 pub mod sway;
 pub mod trim;
 pub mod wear;
+pub mod worn;
 pub mod slack;
 pub mod tuck;
 pub mod untangle;
@@ -34,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 19";
+const VERSION: &str = "cloth 20";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -146,7 +147,11 @@ pub fn ahead(falls: &[&Fall], files: &Files) {
     let many = (crate::threads::allowed() / 3).clamp(1, falls.len().max(1));
     if falls.len() < 2 || many < 2 { return }
     let job = crate::jobs::mine();
-    std::thread::scope(|s| (0..many).for_each(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }); }));
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..many).map(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }) }).collect();
+        // With its own word, which tells a call that was ended from one that failed: a scope says of either that a thread panicked.
+        for t in all { if let Err(e) = t.join() { std::panic::resume_unwind(e) } }
+    });
 }
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.
@@ -223,6 +228,7 @@ fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result
         Cut::Pillow { w, h, fill, pucker } => pattern::pillow(*w, *h, f.step, *fill, *pucker),
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
+        Cut::Wear(w) if worn::known(&w.kind) => worn::laid(w, wear::laid(w, files)?.as_deref(), &walls[walls.len() - 1], f.step, f.gap, f.seed as u32)?,
         Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap, f.seed as u32)?,
         Cut::Hang(h) => hang::hung(h, body, walls, f.step, f.gap + 0.002)?,
         Cut::Scarf(s) => hang::round(s, body, walls, f.step, f.gap + 0.002, f.seed)?,
@@ -392,7 +398,7 @@ fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
     }
     o.held = p.held.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect();
     o.held.sort_unstable();
-    if let Cut::Wear(w) = cut { o.slack = p.slack.clone(); o.arms = p.arms.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect(); o.sides = Some(wear::sides(&o.at, &o.tris, &o.flat, w, 0.002, p.slack.as_deref().map(|s| (s, &o.arms[..])))) }
+    if let Cut::Wear(w) = cut { o.slack = p.slack.clone(); o.arms = p.arms.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect(); o.sides = Some(if worn::known(&w.kind) { worn::sides(&w.kind, &o) } else { wear::sides(&o.at, &o.tris, &o.flat, w, 0.002, p.slack.as_deref().map(|s| (s, &o.arms[..]))) }) }
     o
 }
 
@@ -771,6 +777,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
             // Which side of it a face is on, for what is worn over and under it.
             let (n, front) = (o.faces(), m.faces());
             o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
+            if let Cut::Wear(w) = &c.fall.cut { if w.kind == "apron" { o.append(&worn::tied(w, p, c.t, files)?) } }
             if let Some(t) = &c.trim {
                 if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
             }
@@ -1371,7 +1378,7 @@ pub fn hangs(s: &Shape) -> bool {
     use crate::recipe::Solid::{Cloth, Fewer, Moved, Smooth};
     let Shape::Solid(s) = s else { return false };
     match s.as_ref() {
-        Cloth(c) => c.cord.is_none() && c.extra.is_none() && matches!(&c.fall.cut, Cut::Wear(w) if w.skirt.is_some()),
+        Cloth(c) => c.cord.is_none() && c.extra.is_none() && matches!(&c.fall.cut, Cut::Wear(w) if w.skirt.is_some() && w.kind != "shawl"),
         Moved { of, .. } | Smooth { of, .. } | Fewer { of, .. } => hangs(of),
         _ => false,
     }

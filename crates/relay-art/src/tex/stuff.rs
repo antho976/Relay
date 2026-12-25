@@ -136,6 +136,8 @@ impl Stuff {
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
             "straw" => Stuff { color: c(0.360, 0.262, 0.110), other: c(0.520, 0.410, 0.215), rough: Some(0.7), through: 0.35, ..s },
             "hemp" => Stuff { color: c(0.235, 0.165, 0.085), rough: Some(0.95), sheen: 0.2, ..s },
+            // Heavy cloth with weather on it: a lamp behind it shows through.
+            "tent cloth" => Stuff { color: c(0.36, 0.30, 0.20), rough: Some(0.92), through: 0.18, two_sided: Some(true), ..s },
             "glass" => Stuff { color: c(1., 1., 1.), rough: Some(0.), glass: 1., ior: Some(1.5), ..s },
             "frosted" => Stuff { color: c(1., 1., 1.), rough: Some(0.4), glass: 1., ior: Some(1.5), ..s },
             "water" => Stuff { color: c(0.55, 0.80, 0.82), rough: Some(0.), glass: 1., ior: Some(1.33), depth: Some(1.5), ..s },

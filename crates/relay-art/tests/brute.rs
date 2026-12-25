@@ -232,3 +232,24 @@ fn each_has_an_outline_of_its_own() {
     assert!(troll[1] > orc[1] + 0.03 && ogre[1] > orc[1], "stoops: troll {troll:?}, ogre {ogre:?}, orc {orc:?}");
     assert!(troll[2] < 1.15 && orc[2] > troll[2] + 0.15, "hands: troll {troll:?}, orc {orc:?}");
 }
+
+/// Long arms, short legs and a back bent to the full are made; a bent back lowers it no less than its bones say, and a person's is not bent so.
+#[test]
+fn a_brute_may_be_long_armed_and_bent() {
+    for x in ["'ogre', arms=1.12", "'ogre', arms=1.2", "'ogre', legs=.88", "'troll', hunch=.2, age=70", "'ogre', hunch=1, weight=1.5"] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human({x}, tris=9000)\n"));
+        assert!(!of(&f, "Skin").is_empty(), "{x}");
+    }
+    let stoop = |k: f32| { let f = made(&format!("f = Figure('SK_A')\nf.human('ogre', height=2.6, hunch={k}, tris=9000)\n")); at(&f, "pelvis")[1] - at(&f, "head")[1] };
+    let (straight, bent) = (stoop(0.), stoop(1.));
+    assert!(bent > straight + 0.25, "its head is {straight} m ahead of its hips straight, {bent} bent");
+    let e = Engine::default().recipe("t.star", "f = Figure('SK_A')\nf.human('human', hunch=.5)\n").err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(e.contains("hunch"), "{e}");
+}
+
+/// In leather in rags, with a hump and a paunch: its kilt's slits once met this very body so that no cut went round it.
+#[test]
+fn an_ogre_wears_a_torn_kilt() {
+    let f = made("f = Figure('SK_Ogre')\nf.human('ogre', height=2.6, masc=1, muscle=.8, weight=.8, age=45, face={'words': 'heavy brow, broken nose, square jaw', 'mouth_out': .5}, seed=4, neck=.8)\nf.fat(['belly', 'neck'], much=.6)\nf.egg('spine_05+0,.16,.08', (.26, .16, .2), melt=.1)\nf.add(cloth.wear('kilt', on=f, fabric='leather', torn=.7, leg=.5), 'Hide')\n");
+    assert!(of(&f, "Hide").len() > 1000);
+}

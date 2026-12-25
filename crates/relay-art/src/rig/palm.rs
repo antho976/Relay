@@ -33,6 +33,19 @@ pub fn way(word: &str, all: &[&str], left: bool) -> Option<[f64; 3]> {
     })
 }
 
+/// A hand told only where its palm looks: its fingers go on the way the forearm (`arm`) comes, as a raised hand's do, and do not hang
+/// as they did at its side. Where the palm looks along the arm they stand up, as a hand's that pushes.
+pub fn eased(how: &Held, arm: V3) -> Held {
+    let (Some(look), None) = (how.palm, how.fingers) else { return *how };
+    let look = unit(look.map(|x| x as f32));
+    let flat = |v: V3| sub(v, mul(look, dot(v, look)));
+    let a = flat(unit(arm));
+    let up = flat([0., 0., 1.]);
+    let to: V3 = std::array::from_fn(|k| a[k] + up[k] * ((0.55 - len(a)) * 2.5).max(0.));
+    if len(to) < 0.15 { return *how }
+    Held { fingers: Some(to.map(|x| x as f64)), ..*how }
+}
+
 /// How the hand `j` stands when it is held so, from how it stands `now`: turned no further than it takes.
 pub fn held(f: &Figure, rest: &[Trs], now: &Trs, j: usize, how: &Held) -> Result<Q, String> {
     let name = &f.joints[j].name;

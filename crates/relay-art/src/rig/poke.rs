@@ -208,13 +208,15 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let k = size(f);
     let low = hips.iter().sum::<f32>() / hips.len() as f32 - 0.1 * k;
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
-    let over: Vec<[u32; 3]> = (0..tris.len()).filter(|t| swing[*t] > 0 && worn[*t] > 0 && worn[*t] % 2 == 0).map(|t| tris[t]).collect();
+    let (which, over): (Vec<u32>, Vec<[u32; 3]>) = (0..tris.len()).filter(|t| swing[*t] > 0 && worn[*t] > 0 && worn[*t] % 2 == 0).map(|t| (worn[t] / 2, tris[t])).unzip();
+    // What is put on after it, a shawl over a dress, is not under it however near it lies.
+    let outer = which.iter().copied().max().unwrap_or(0);
     let top = over.iter().flatten().map(|v| f.mesh.positions[*v as usize][2]).fold(f32::MIN, f32::max);
     // A hand on a hip goes into a coat's side for a moment, and is not under it.
     let mut hand = vec![false; f.joints.len()];
     for j in 0..hand.len() { hand[j] = super::moved::plain(&f.joints[j].name).starts_with("hand_") || f.joints[j].parent.is_some_and(|p| hand[p]) }
     let of_hand = |t: usize| tris[t].iter().any(|v| f.skin[*v as usize].iter().filter(|(b, _)| hand[*b as usize]).map(|x| x.1).sum::<f32>() > 0.5);
-    let mut left: Vec<(usize, bool)> = (0..tris.len()).filter(|t| swing[*t] == 0 && !of_hand(*t)).filter(|t| tris[*t].iter().all(|v| (low..top).contains(&f.mesh.positions[*v as usize][2]))).map(|t| (t, false)).collect();
+    let mut left: Vec<(usize, bool)> = (0..tris.len()).filter(|t| swing[*t] == 0 && worn[*t] / 2 < outer && !of_hand(*t)).filter(|t| tris[*t].iter().all(|v| (low..top).contains(&f.mesh.positions[*v as usize][2]))).map(|t| (t, false)).collect();
     for c in clips {
         for i in (0..c.frames.len()).step_by(c.frames.len().div_ceil(TIMES).max(1)) {
             if left.is_empty() { return Vec::new() }
@@ -227,7 +229,7 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
                 let mid = mul(add(add(a, b), e), 1. / 3.);
                 let mut through = false;
                 for p in [mid, mul(add(a, mid), 0.5), mul(add(b, mid), 0.5), mul(add(e, mid), 0.5)] {
-                    let same = |h: &relay_mesh::bvh::Hit| { let [a, b, e] = over[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0. };
+                    let same = |h: &relay_mesh::bvh::Hit| which[h.tri as usize] > worn[t] / 2 && { let [a, b, e] = over[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0. };
                     if tree.ray(add(p, mul(n, 1e-4 * k)), n, 0.15 * k).is_some_and(|h| same(&h)) { continue }
                     if tree.ray(p, mul(n, -1.), 0.05 * k).is_some_and(|h| same(&h)) { through = true } else { return None }
                 }

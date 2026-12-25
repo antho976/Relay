@@ -3,7 +3,7 @@
 
 use relay_art::render::eye::View;
 use relay_art::render::light::{Light, World};
-use relay_art::render::material::Material;
+use relay_art::render::material::{Laid, Material, Picture};
 use relay_art::render::scene::{Catch, Scene, Thing};
 use relay_art::render::pool;
 use relay_art::render::shoot::{by_bands, develop, shoot, Film, Shot, Tone};
@@ -125,6 +125,65 @@ fn what_light_wanders_in_is_no_brighter_than_stone() {
             assert!((soft / hard - 1.).abs() < 0.12, "{what} by {light}: {soft} against {hard}");
         }
     }
+}
+
+/// The wall of a wrinkle in skin's picture leans far over, and is no cut for it: as much light comes out there, of every colour.
+#[test]
+fn a_wrinkle_in_skin_is_no_wound() {
+    let mut b = ball();
+    let uv: Vec<[f32; 2]> = b.tris().flatten().map(|v| { let p = b.positions[v as usize]; [0.5 + 0.4 * p[0], 0.5 + 0.4 * p[2]] }).collect();
+    b.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    // Down a wall 78 degrees steep, as a picture has it.
+    let px: Vec<u8> = (0..64).flat_map(|_| [128u8, 3, 154, 255]).collect();
+    let mut png = Vec::new();
+    let mut e = png::Encoder::new(&mut png, 8, 8);
+    e.set_color(png::ColorType::Rgba);
+    e.write_header().unwrap().write_image_data(&px).unwrap();
+    let wall = Laid::plain(Arc::new(Picture::read(&png).unwrap()), 1.);
+    let skin = Material { color: [0.8, 0.6, 0.5], soft: 0.004, shine: 0., ..Default::default() };
+    let of = |m: Material| { let f = film(&[(&b, m)], Vec::new(), World::even([1.; 3]), None, &View { tilt: 0., ..Default::default() }, true, 256); mean(&f, |i| (i / 48).abs_diff(24) < 3 && (i % 48).abs_diff(24) < 3) };
+    let (plain, wall) = (of(skin.clone()), of(Material { normal_map: Some((wall, 1.)), ..skin }));
+    println!("in a wrinkle {wall:?}, beside it {plain:?}");
+    for k in 0..3 { assert!((wall[k] / plain[k] - 1.).abs() < 0.12, "in a wrinkle {wall:?}, beside it {plain:?}") }
+}
+
+/// Skin bent at an elbow has smooth sides that lean far off its faces: what comes out there still comes out.
+#[test]
+fn skin_whose_smooth_side_leans_is_as_bright() {
+    let b = ball();
+    let mut bent = b.clone();
+    let lean = |p: [f32; 3]| { let n = [p[0], p[1], p[2] + 3. * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()]; let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt(); n.map(|x| x / l) };
+    bent.set_layer("normal", Domain::Corner, Data::V3(Arc::new(b.tris().flatten().map(|v| lean(b.positions[v as usize])).collect())));
+    let skin = Material { color: [0.8, 0.6, 0.5], shine: 0., ..Default::default() };
+    let of = |m: &Mesh, soft: f32| { let f = film(&[(m, Material { soft, ..skin.clone() })], Vec::new(), World::even([1.; 3]), None, &View { tilt: 0., ..Default::default() }, true, 256); mean(&f, |i| (i / 48).abs_diff(24) < 3 && (i % 48).abs_diff(24) < 3) };
+    let (even, leant) = (of(&b, 0.06), of(&bent, 0.06));
+    println!("leaning {leant:?}, even {even:?}");
+    for k in 0..3 { assert!(leant[k] / even[k] > 0.85, "leaning {leant:?}, even {even:?}") }
+    // As small and as far from the middle of the world as an elbow: it is not in its own way there.
+    let there = |m: &Mesh| { let mut m = m.clone(); m.positions = m.positions.iter().map(|p| [p[0] * 0.05, 0.1 + p[1] * 0.05, 1.17 + p[2] * 0.05]).collect::<Vec<_>>().into(); m };
+    let (small, slight) = (of(&there(&b), 0.003), of(&there(&bent), 0.003));
+    println!("there leaning {slight:?}, even {small:?}");
+    for k in 0..3 { assert!(slight[k] / small[k] > 0.85, "there leaning {slight:?}, even {small:?}") }
+}
+
+/// Where a bent arm's skin lies within itself, light under the upper sheet comes out by that one, not into the flesh by the lower.
+#[test]
+fn skin_that_lies_within_itself_is_no_darker() {
+    let b = ball();
+    let n = b.positions.len() as u32;
+    let skin = Material { color: [0.8, 0.6, 0.5], soft: 0.06, shine: 0., ..Default::default() };
+    let of = |m: &Mesh| { let f = film(&[(m, skin.clone())], Vec::new(), World::even([1.; 3]), None, &View { tilt: 0., ..Default::default() }, true, 256); mean(&f, |i| (i / 48).abs_diff(24) < 3 && (i % 48).abs_diff(24) < 3) };
+    let two = |k: f32| {
+        let at: Vec<[f32; 3]> = b.positions.iter().copied().chain(b.positions.iter().map(|p| p.map(|x| x * k))).collect();
+        let tris: Vec<[u32; 3]> = b.tris().chain(b.tris().map(|t| t.map(|v| v + n))).collect();
+        let mut m = Mesh::from_triangles(at, &tris);
+        m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(tris.iter().flatten().map(|v| b.positions[(*v % n) as usize]).collect())));
+        m
+    };
+    // The lower one 2 mm under it, and one so small that it is out of the way.
+    let (near, far) = (of(&two(0.98)), of(&two(0.01)));
+    println!("over another {near:?}, alone {far:?}");
+    for k in 0..3 { assert!((near[k] / far[k] - 1.).abs() < 0.03, "over another {near:?}, alone {far:?}") }
 }
 
 /// One flesh in two materials, as a head and the body it sits on, is lit as one: no line runs where they meet.
@@ -339,6 +398,24 @@ fn a_look_at_a_figure_says_which_clips_it_did_not_make() {
     assert!(wrong["error"]["message"].as_str().is_some_and(|m| m.contains("Ease, Nod")), "{wrong}");
     let all = s.handle(&json!({"op": "build", "root": t.0, "recipe": "a.star"}));
     assert!(all["not_looked_at"].is_null() && all["figures"][0]["clips"].as_array().is_some_and(|c| c.len() == 2), "{all}");
+}
+
+/// A small picture of all of a figure waits for no larger paint than it can show; a near one and a build have all of it.
+#[test]
+fn a_figure_is_painted_no_larger_than_its_picture_shows() {
+    let t = Tree::new("enough", "f = Figure('SK_A')\nf.human(tris=4000)\nf.texture(tex.body(f), size=2048)\nf.done()\n");
+    let s = Service::new(Default::default());
+    let of = |more: Value| { let mut q = json!({"of": "SK_A", "samples": 1, "gpu": false, "light": "soft"}); q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); t.call(&s, q) };
+    let said = |v: &Value| { assert_eq!(v["ok"], true, "{v}"); v["notes"].to_string().contains("painted at 1024 px here") };
+    assert!(said(&of(json!({"size": 200}))));
+    // Nearer, larger, and in the file: all of it, though a smaller one is kept by now.
+    assert!(!said(&of(json!({"size": 200, "camera": {"on": "head"}}))));
+    assert!(!said(&of(json!({"size": 1400}))));
+    let built = s.handle(&json!({"op": "build", "root": t.0, "recipe": "a.star"}));
+    assert_eq!(built["figures"][0]["texture"]["size"], 2048, "{built}");
+    // Where the whole of it is in hand it is used, and nothing is said; a call that has not got it makes the small one.
+    assert!(!said(&of(json!({"size": 210}))));
+    assert!(said(&t.call(&Service::new(Default::default()), json!({"of": "SK_A", "samples": 1, "gpu": false, "light": "soft", "size": 210}))));
 }
 
 #[test]

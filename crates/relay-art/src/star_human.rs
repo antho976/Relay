@@ -35,8 +35,11 @@ pub fn human<'v>(b: &Bound<'v>) -> anyhow::Result<HumanRecipe> {
         }
         *match n {
             "masc" => &mut h.masc, "muscle" => &mut h.muscle, "weight" => &mut h.weight, "age" => &mut h.age, "legs" => &mut h.legs, "arms" => &mut h.arms,
-            "shoulders" => &mut h.shoulders, "hips" => &mut h.hips, "head" => &mut h.head, "neck" => &mut h.neck, _ => &mut h.hands,
+            "shoulders" => &mut h.shoulders, "hips" => &mut h.hips, "head" => &mut h.head, "neck" => &mut h.neck, "hunch" => &mut h.hunch, _ => &mut h.hands,
         } = v;
+    }
+    if h.hunch > 0. && crate::rig::human::brute::of(&h.kind).is_none() {
+        anyhow::bail!("human() `hunch` bends the back of an orc, an ogre or a troll, not of a {}: for a person who stands bent, pose(spine_03=(20, 0, 0), ...)", h.kind);
     }
     h.feet = b.f64("feet", h.feet)?.clamp(0.5, 2.);
     if ages && b.get("height").is_none() && h.age < 18. && ["human", "child", "toon"].contains(&kind.as_str()) {

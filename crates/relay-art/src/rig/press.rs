@@ -223,16 +223,26 @@ fn under(at: &mut [V3], l: &Layer, over: &[V3], o: &Layer, skin: &Bvh) {
     let up = smooth_normals(&sheet(over, &o.tris));
     let own = smooth_normals(&sheet(at, &l.tris));
     let tree = Bvh::new(o.tris.iter().map(|t| t.map(|v| over[v as usize])).collect());
+    // Its sleeves and its body by themselves: under an arm the shirt's sleeve is nearer to the coat's side than to the sleeve it is to lie in.
+    let kinds = [false, true].map(|arm| { let of: Vec<[u32; 3]> = o.tris.iter().filter(|t| o.arm[t[0] as usize] == arm).copied().collect(); (Bvh::new(of.iter().map(|t| t.map(|v| over[v as usize])).collect()), of) });
     let gap = (l.thick + o.thick) / 2. + 0.0012;
     // How far one is to go, and which way.
     let need = |p: V3, n: V3, arm: bool| -> V3 {
         if p[2] < l.from { return [0.; 3] }
-        let Some((_, q, t)) = tree.nearest(p, 0.11) else { return [0.; 3] };
-        let [a, b, c] = tree.triangles()[t as usize];
-        let part = [len(cross(sub(b, q), sub(c, q))), len(cross(sub(c, q), sub(a, q))), len(cross(sub(a, q), sub(b, q)))];
-        let way = unit(o.tris[t as usize].iter().zip(part).fold([0.; 3], |s, (v, k)| add(s, mul(up[*v as usize], k))));
-        let to = dot(way, n);
-        if to < 0.2 && o.arm[o.tris[t as usize][0] as usize] != arm { return [0.; 3] }
+        let look = |tree: &Bvh, tris: &[[u32; 3]]| {
+            let (_, q, t) = tree.nearest(p, 0.11)?;
+            let [a, b, c] = tree.triangles()[t as usize];
+            let part = [len(cross(sub(b, q), sub(c, q))), len(cross(sub(c, q), sub(a, q))), len(cross(sub(a, q), sub(b, q)))];
+            let way = unit(tris[t as usize].iter().zip(part).fold([0.; 3], |s, (v, k)| add(s, mul(up[*v as usize], k))));
+            Some((q, way, dot(way, n), o.arm[tris[t as usize][0] as usize]))
+        };
+        let Some(mut at) = look(&tree, &o.tris) else { return [0.; 3] };
+        if at.2 < 0.2 && at.3 != arm {
+            let (tree, tris) = &kinds[arm as usize];
+            let Some(own) = (!tris.is_empty()).then(|| look(tree, tris)).flatten() else { return [0.; 3] };
+            at = own;
+        }
+        let (q, way, to, _) = at;
         let out = dot(sub(p, q), way);
         // What is folded under lies under what folds it.
         let deep = out + gap + (1. - to) * 0.5 * (l.thick * 1.5 + 0.001);

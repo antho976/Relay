@@ -50,7 +50,8 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
     let (thigh, knee, ankle, ball) = (j("thigh_l"), j("calf_l"), j("foot_l"), j("ball_l"));
     let along = |a: V3, b: V3| unit(sub(b, a));
     let shoulder = gate(add(arm, mul([0.4, 0., 0.25], 0.004 * s)), [0.90, 0., -0.42], 0.095);
-    let bend = gate(elbow, add(along(arm, elbow), along(elbow, wrist)), 0.075);
+    // Over as much as an arm is thick and half as much again: over less, a bent one is a step.
+    let bend = gate(elbow, add(along(arm, elbow), along(elbow, wrist)), 0.125);
     let hand = gate(wrist, add(along(elbow, wrist), along(wrist, j("middle_01_l"))), 0.066 * hands.sqrt());
     let hip = gate(add(thigh, [0., 0., -0.012 * s]), [0.52, -0.06, -0.85], 0.135);
     let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);

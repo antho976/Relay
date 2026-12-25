@@ -263,6 +263,14 @@ impl Tree {
     /// How far down a ray it is met, and by which of its triangles: first of all, or of cloth what faces the ray and lies nearest to `at` along it.
     fn met(&self, from: V3, way: V3, at: f32) -> Option<(f32, u32)> {
         if !self.folds { return self.wide.ray(from, way, at * 2.).map(|h| (h.t, h.tri)) }
+        self.closest(from, way, at)
+    }
+
+    /// [`Tree::closest`], by its face.
+    fn nearest(&self, from: V3, way: V3, at: f32) -> Option<(f32, u32)> { self.closest(from, way, at).map(|h| (h.0, self.face[h.1 as usize])) }
+
+    /// Of all that faces a ray, what it meets nearest to `at` along it.
+    fn closest(&self, from: V3, way: V3, at: f32) -> Option<(f32, u32)> {
         let (mut gone, mut best) = (0., None::<(f32, u32)>);
         for _ in 0..8 {
             let Some(h) = self.wide.ray(add(from, mul(way, gone)), way, at * 2. - gone) else { break };
@@ -309,6 +317,8 @@ pub struct High {
     pub mesh: Mesh,
     parts: Kin,
     more: Option<Tree>,
+    /// The light mesh's own, to tell where one sheet of a part hangs over another.
+    light: Kin,
     /// How far out of the light surface rays start, and how far in they go.
     pub cage: f32,
     /// Its layers a hit reads, found once.
@@ -335,7 +345,7 @@ impl High {
         let v3 = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::V3(v)) => Some(v.clone()), _ => None };
         let u32s = |n: &str| match mesh.layer(n).map(|l| &l.data) { Some(Data::U32(v)) => Some(v.clone()), _ => None };
         let (normal, part, leaf, mat) = (v3("normal"), u32s("part"), u32s(LEAF), u32s("mat"));
-        High { parts: Kin::of(&mesh, own), more, mesh, cage, normal, part, leaf, mat }
+        High { parts: Kin::of(&mesh, own), light: Kin::of(low, own), more, mesh, cage, normal, part, leaf, mat }
     }
 
     /// What it holds: its mesh, and for each face a triangle, its way, its name and its share of the tree.
@@ -351,6 +361,11 @@ impl High {
         // first: what it finds after is what it is of, if there is anything.
         let own = |t: &Tree| {
             if t.folds { return hit(t) }
+            // Under a chin or between two fingers it starts within the other, whose far side, or the inside of a mouth in
+            // it, may face the ray too: there what lies nearest to the light surface is what it is of.
+            if self.light.get(s).is_some_and(|l| l.wide.ray(add(s.p, mul(out, self.cage * 1e-3 + 1e-6)), out, self.cage).is_some_and(|h| dot(l.way[h.tri as usize], out) < 0.)) {
+                if let Some(h) = t.nearest(from, way, self.cage) { return Some(h) }
+            }
             let first = t.wide.ray(from, way, self.cage * 2.)?;
             let mut h = first;
             let mut on = first.t;
@@ -404,7 +419,7 @@ pub struct Hit {
 
 /// What a pixel took from the detailed model: how far down its ray, which face, and the way that
 /// faces as the normal map holds it (along and up; out is what is left of one).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Under {
     pub t: f32,
     /// `u32::MAX`: the ray found nothing, so the light surface stands for itself.
@@ -412,7 +427,7 @@ pub struct Under {
     pub n: [f32; 2],
 }
 
-const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
+pub(super) const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
 
 /// Reads the detailed model onto each pixel, its direction from four rays; and the share of
 /// pixels on the model that found nothing.
@@ -649,5 +664,22 @@ mod tests {
         assert_eq!(proud([0.010, 0.011, 0.020], up), 0., "on the flat");
         assert!(proud([0., 0.0021, 0.020], up) < 0.1, "at the lip of a slot: {}", proud([0., 0.0021, 0.020], up));
         assert_eq!(proud([0., 0., 0.015], up), 0., "on the floor of it");
+    }
+
+    /// Rays for the skin of a throat start within the chin over it, over the mouth: what they are for is the throat.
+    #[test]
+    fn what_hangs_over_a_place_is_not_baked_on_it() {
+        let quad = |z: f32, up: bool| { let q = [[-1., -1., z], [1., -1., z], [1., 1., z], [-1., 1., z]]; if up { q } else { [q[3], q[2], q[1], q[0]] } };
+        let of = |sheets: &[(f32, bool)]| {
+            let tris: Vec<[u32; 3]> = (0..sheets.len() as u32).flat_map(|i| [[i * 4, i * 4 + 1, i * 4 + 2], [i * 4, i * 4 + 2, i * 4 + 3]]).collect();
+            Mesh::from_triangles(sheets.iter().flat_map(|s| quad(s.0, s.1)).collect(), &tris)
+        };
+        // The throat, the chin's two sides, and the mouth in it.
+        let whole = of(&[(0., true), (0.02, false), (0.06, true), (0.035, true), (0.045, false)]);
+        let high = High::new(whole.clone(), 1, &whole, Some(0.05));
+        let hit = |z: f32, up: f32| high.hit(&Spot { p: [0.1, 0.2, z], n: [0., 0., up], ..Spot::default() }, [0., 0., up]).map(|h| h.0);
+        assert!((hit(0., 1.).unwrap() - 0.05).abs() < 1e-4, "the throat: {:?}", hit(0., 1.));
+        assert!((hit(0.02, -1.).unwrap() - 0.05).abs() < 1e-4, "under the chin: {:?}", hit(0.02, -1.));
+        assert!((hit(0.06, 1.).unwrap() - 0.05).abs() < 1e-4, "on it: {:?}", hit(0.06, 1.));
     }
 }

@@ -3,12 +3,14 @@
 use super::make::{closed, free};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{len, mul, sub, V3};
+use relay_mesh::math::{cross, dot, len, mul, sub, V3};
 use relay_mesh::Mesh;
 
 /// How far off a point what is straight over it may be.
 const DEEP: f32 = 0.05;
 const RIM: f32 = 0.03;
+/// How far out of a garment what is worn under it is looked for.
+const OUT: f32 = 0.08;
 /// Under the edge of a plate that stands off the body one sees in further, the higher it stands: this many times as far.
 const SEEN: f32 = 1.8;
 /// Of 26 ways out of it so many may be free: down a wide sleeve, up a coat's skirt.
@@ -31,6 +33,19 @@ impl<'a> Faced<'a> {
     pub fn pair(f: &'a Mesh, m: &'a Mesh) -> [Faced<'a>; 2] { [Faced::new(f), Faced::new(m)] }
 
     fn round(&self, v: usize) -> &[u32] { &self.faces[self.from[v] as usize..self.from[v + 1] as usize] }
+}
+
+/// The faces of `m` that came out through the outer side of a garment they are worn under, well in from its edges.
+pub fn out(m: &Mesh, outer: &Bvh, edges: &[V3], of: &(dyn Fn(usize) -> bool + Sync)) -> Vec<usize> {
+    let rim = Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
+    let past = |p: V3| outer.nearest(p, OUT).is_some_and(|(d, q, t)| {
+        let [a, b, c] = outer.triangles()[t as usize];
+        d > 0.0002 && dot(sub(p, q), cross(sub(b, a), sub(c, a))) > 0. && rim.nearest(q, RIM).is_none()
+    });
+    let mut asked = vec![false; m.vertices()];
+    (0..m.faces()).filter(|t| of(*t)).for_each(|t| m.face_verts(t).iter().for_each(|v| asked[*v as usize] = true));
+    let came: Vec<bool> = m.positions.par_iter().zip(&asked).with_min_len(512).map(|(p, a)| *a && past(*p)).collect();
+    (0..m.faces()).filter(|t| of(*t) && m.face_verts(*t).iter().any(|v| came[*v as usize])).collect()
 }
 
 /// The faces a garment covers for good: straight out from each of their points, and from those

@@ -13,7 +13,7 @@ use relay_mesh::{Data, Domain, Mesh};
 use std::sync::Arc;
 
 /// Skin hair grows from, as [`super::make::grow`] had it: for the cap, how much grows at each point.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Cap {
     pub at: Vec<V3>,
     pub up: Vec<V3>,
@@ -25,7 +25,7 @@ pub struct Cap {
 }
 
 /// Strips, tubes and a cap as one piece of mesh.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Piece {
     pub at: Vec<V3>,
     pub up: Vec<V3>,
@@ -39,13 +39,13 @@ pub struct Piece {
 }
 
 /// All the hair of one material: a piece for the model and one for each of its sparser versions, and its pictures.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Cards {
     pub mat: String,
     pub lods: Vec<Piece>,
     pub maps: Arc<Maps>,
     /// Its material as a .glb says it, but for the pictures.
-    pub said: serde_json::Value,
+    #[serde(with = "crate::shelf::as_json")] pub said: serde_json::Value,
 }
 
 /// Different pictures of a lock; and of fur that is not all of one colour.

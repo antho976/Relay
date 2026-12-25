@@ -1906,6 +1906,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "pollster",
+ "postcard",
  "rayon",
  "relay-mesh",
  "relay-solid",
