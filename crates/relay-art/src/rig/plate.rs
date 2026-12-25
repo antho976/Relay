@@ -772,7 +772,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
             over: { let [w, h] = super::slip::OVER; (0..w * h).map(|k| { let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect() },
             under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| {
-                    let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55);
+                    let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32);
                     // Between two places a flute may stand higher than at either.
                     if p.flutes > 0 && l > 0 { add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), flute * 0.8)) } else { q }
                 })
