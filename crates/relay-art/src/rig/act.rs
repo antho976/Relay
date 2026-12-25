@@ -593,7 +593,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 if let Some(r) = rot {
                     turned_to(f, p, j, qmul(euler(*r), rest[j].r), by);
                 }
-                if let Some(h) = hand { let q = super::palm::held(f, &rest, &globals(&f.joints, p)[j], j, h)?; turned_to(f, p, j, q, by) }
+                if let Some(h) = hand { let g = globals(&f.joints, p); let h = super::palm::eased(h, sub(g[j].t, g[line[1]].t)); let q = super::palm::held(f, &rest, &g[j], j, &h)?; turned_to(f, p, j, q, by) }
                 let off = len(sub(globals(&f.joints, p)[j].t, at));
                 if by > 0.999 && off > short.0 {
                     short = (off, t);
