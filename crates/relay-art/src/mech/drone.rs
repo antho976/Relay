@@ -36,10 +36,11 @@ fn hull(m: &mut Works, number: &str) {
     m.on("hull");
     let f = Fr::face([0., 0.265, HIGH], AHEAD, UP);
     let s = |w, t, b, c| sect(w, t, b, c, 4);
-    m.of_stuff(Frame).shell(&f, &[(0., s(0.050, 0.026, 0.030, 0.022)), (0.05, s(0.082, 0.040, 0.044, 0.03)), (0.24, s(0.096, 0.046, 0.050, 0.035)), (0.42, s(0.082, 0.038, 0.046, 0.03)), (0.52, s(0.048, 0.018, 0.034, 0.018))], 0.006);
+    m.of_stuff(Frame).lined(&f, &[(0., s(0.050, 0.026, 0.030, 0.022)), (0.05, s(0.082, 0.040, 0.044, 0.03)), (0.24, s(0.096, 0.046, 0.050, 0.035)), (0.42, s(0.082, 0.038, 0.046, 0.03)), (0.52, s(0.048, 0.018, 0.034, 0.018))], 0.006, &[0.150, 0.330, 0.465], 0.003);
     // The upper shell in three, and the light at its seams.
-    let top = |k: &[(f32, f32, f32)]| -> Vec<(f32, Vec<P2>)> { k.iter().map(|(z, w, t)| (*z, sect(*w, *t, -0.004, 0.042f32.min(w * 0.5), 5))).collect() };
-    m.of_stuff(Armor).lined(&f, &top(&[(0.250, 0.108, 0.062), (0.330, 0.108, 0.060), (0.420, 0.096, 0.050), (0.490, 0.074, 0.034), (0.535, 0.050, 0.018)]), 0.005, &[0.300, 0.445], 0.0035);
+    let top = |k: &[(f32, f32, f32)]| -> Vec<(f32, Vec<P2>)> { k.iter().map(|(z, w, t)| (*z, sect(*w, *t, -0.004, 0.042f32.min(w * 0.5), 6))).collect() };
+    let nose = m.rounder(&top(&[(0.330, 0.108, 0.060), (0.420, 0.096, 0.050), (0.490, 0.074, 0.034), (0.535, 0.050, 0.018)]));
+    m.of_stuff(Armor).lined(&f, &[top(&[(0.250, 0.108, 0.0620)]), nose].concat(), 0.005, &[0.300, 0.445], 0.0035);
     m.of_stuff(Trim).shell(&f, &top(&[(0.165, 0.106, 0.060), (0.205, 0.107, 0.0605), (0.240, 0.107, 0.0605)]), 0.004);
     m.of_stuff(Armor).lined(&f, &top(&[(-0.006, 0.060, 0.034), (0.040, 0.090, 0.050), (0.090, 0.102, 0.058), (0.155, 0.106, 0.0615)]), 0.005, &[0.070], 0.0035);
     m.glow([0., -0.0125, 0.]).shell(&f, &top(&[(0.156, 0.1025, 0.0575), (0.164, 0.1025, 0.0575)]), 0.0006);
@@ -55,18 +56,45 @@ fn hull(m: &mut Works, number: &str) {
     m.letters(&t.go([0., -0.012, 0.0025]), number, 0.034);
     if m.small() {
         // The nose: a sheet of its own over it with what it warns of, and a spine that joins the two lids.
-        let q = Fr::face([0., -0.2130, HIGH + 0.0330], unit([0., -0.36, 1.]), AHEAD);
-        m.of_stuff(Armor).panel(&q, &corners(0.080, 0.048, [0.010, 0.016, 0.016, 0.010]), 0.0070, 0.0016, 0.006, -0.001);
-        m.stripes(&q.go([0.020, 0.0, 0.0062]), 0.022, 0.010, 3);
-        m.letters(&q.go([-0.012, 0.004, 0.0062]), "CAUTION", 0.0052);
-        m.letters(&q.go([-0.012, -0.006, 0.0062]), "ROTORS", 0.0052);
-        m.bolts(&q.go([0., 0., 0.0070]), &[[-0.0355, -0.0195], [0.0355, -0.0195], [-0.0290, 0.0200], [0.0290, 0.0200]], 0.0020);
+        let q = Fr::face([0., -0.2030, HIGH + 0.0381], unit([0., -0.20, 1.]), AHEAD);
+        m.of_stuff(Armor).panel(&q, &corners(0.070, 0.036, [0.008, 0.010, 0.010, 0.008]), 0.0072, 0.0012, 0.005, -0.001);
+        m.stripes(&q.go([-0.019, 0.0, 0.0064]), 0.018, 0.009, 3);
+        m.letters(&q.go([0.0095, -0.0040, 0.0064]).turn(2, 180.), "CAUTION", 0.0046);
+        m.letters(&q.go([0.0095, 0.0040, 0.0064]).turn(2, 180.), "ROTORS", 0.0046);
+        m.bolts(&q.go([0., 0., 0.0070]), &[[-0.0430, 0.], [0.0430, 0.]], 0.0020);
+        // Under it, between its lamps: a lid with a grille, and a screw to either side.
+        let e = Fr::face([0., -0.2540, HIGH - 0.0140], AHEAD, UP);
+        m.of_stuff(Frame).panel(&e, &cut(0.046, 0.022, 0.004), 0.0045, 0.0010, 0.0035, -0.0008);
+        m.slots(&e.go([0., 0., 0.0038]), 0.026, 0.0085, 7);
+        m.bolts(&e.go([0., 0., 0.0037]), &[[-0.0165, 0.], [0.0165, 0.]], 0.0016);
         let j = Fr::face([0., -0.150, HIGH + 0.0500], unit([0., -0.15, 1.]), AHEAD);
         m.of_stuff(Frame).block(&j, [0.010, 0.052, 0.006], 0.0014);
         m.bolts(&j.go([0., 0., 0.0030]), &[[0., -0.020], [0., 0.020]], 0.0017);
     }
     // Belly.
-    m.of_stuff(Armor).panel(&Fr::face([0., 0.150, HIGH - 0.043], [0., 0., -1.], AHEAD), &cut(0.110, 0.150, 0.026), 0.012, 0.003, 0.010, 0.001);
+    let rear = Fr::face([0., 0.150, HIGH - 0.043], [0., 0., -1.], AHEAD);
+    m.of_stuff(Armor).panel(&rear, &cut(0.110, 0.150, 0.026), 0.012, 0.003, 0.010, 0.001);
+    if m.small() {
+        // What one sees of it overhead: a grille and its number on the sheet behind, a hatch in the middle, a bay for its sensors.
+        m.bolts(&rear.go([0., 0., 0.0125]), &[[-0.034, -0.060], [0.034, -0.060], [-0.034, 0.060], [0.034, 0.060], [-0.0465, 0.], [0.0465, 0.]], 0.0026);
+        m.of_stuff(Frame).louvres(&rear.go([0., -0.034, 0.011]), 0.056, 0.030, 5, 0.007);
+        m.letters(&rear.go([0., 0.014, 0.0132]), number, 0.030);
+        m.stripes(&rear.go([0., 0.046, 0.0132]), 0.044, 0.010, 5);
+        let mid = Fr::face([0., 0.022, HIGH - 0.0475], [0., 0., -1.], AHEAD);
+        m.of_stuff(Armor).panel(&mid, &cut(0.086, 0.074, 0.012), 0.0085, 0.0016, 0.007, -0.0012);
+        m.hatch(&mid.go([-0.014, 0., 0.0070]), 0.036, 0.042);
+        m.slots(&mid.go([0.022, 0., 0.0075]), 0.016, 0.030, 3);
+        m.bolts(&mid.go([0., 0., 0.0085]), &[[-0.033, -0.030], [0.033, -0.030], [-0.033, 0.030], [0.033, 0.030]], 0.0022);
+        let bay = Fr::face([0., -0.066, HIGH - 0.0465], [0., 0., -1.], AHEAD);
+        m.of_stuff(Frame).panel(&bay, &cut(0.080, 0.062, 0.010), 0.0095, 0.0016, 0.006, -0.0016);
+        for x in [-0.021f32, 0.021] {
+            m.of_stuff(Steel).turned(&bay.go([x, 0.006, 0.0070]), &[[0.0125, 0.], [0.0125, 0.0040], [0.0112, 0.0052], [0.0092, 0.0052], [0.0092, 0.0020]]);
+            m.lens(&bay.go([x, 0.006, 0.0080]), 0.0090, 0.006);
+        }
+        m.of_stuff(Trim).block(&bay.go([0., 0.006, 0.0088]), [0.010, 0.022, 0.004], 0.0012);
+        m.bolts(&bay.go([0., 0., 0.0095]), &[[-0.031, -0.0225], [0.031, -0.0225]], 0.0022);
+        m.print(&bay.go([0., -0.019, 0.0082]), "RANGE", 0.0050);
+    }
     m.of_stuff(Frame).block(&Fr::at([0., -0.180, HIGH - 0.038]), [0.080, 0.086, 0.022], 0.008);
     m.both(|m| {
         m.on("hull");
@@ -76,13 +104,13 @@ fn hull(m: &mut Works, number: &str) {
         m.stripes(&q.go([0., 0., 0.0095]), 0.060, 0.012, 5);
         m.grab(&Fr::face([0.086, 0.150, HIGH + 0.046], unit([0.8, 0., 0.7]), [0., 0., 1.]).turn(2, 0.), 0.040, 0.011, 0.0018);
         // Two lids before its number, each on hinges that are half on the lid and half on the hull, with a latch at its other end.
-        let w = Fr::face([0.0325, -0.148, HIGH + 0.0470], unit([0.10, -0.15, 1.]), AHEAD);
-        m.of_stuff(Armor).panel(&w, &corners(0.046, 0.050, [0.006, 0.012, 0.006, 0.006]), 0.0062, 0.0014, 0.006, -0.001);
+        let w = Fr::face([0.0275, -0.146, HIGH + 0.0492], unit([0., -0.15, 1.]), AHEAD);
+        m.of_stuff(Armor).panel(&w, &corners(0.036, 0.046, [0.005, 0.009, 0.005, 0.005]), 0.0066, 0.0012, 0.005, -0.001);
         if m.small() {
-            for x in [-0.013f32, 0.013] { m.of_stuff(Steel).drum(&Fr::face(w.p([x - 0.005, -0.0262, 0.0050]), w.x, w.z), 0.0021, 0.010, 0.0005); m.of_stuff(Frame).block(&w.go([x, -0.0262, 0.0030]), [0.008, 0.012, 0.0050], 0.0008) }
-            m.of_stuff(Frame).block(&w.go([0., 0.0245, 0.0045]), [0.012, 0.009, 0.0050], 0.0010);
-            m.of_stuff(Steel).block(&w.go([0., 0.0225, 0.0074]), [0.007, 0.007, 0.0022], 0.0006);
-            m.slots(&w.go([0., 0.002, 0.0053]), 0.022, 0.014, 5);
+            for x in [-0.010f32, 0.010] { m.of_stuff(Steel).drum(&Fr::face(w.p([x - 0.004, -0.0240, 0.0054]), w.x, w.z), 0.0021, 0.008, 0.0005); m.of_stuff(Frame).block(&w.go([x, -0.0240, 0.0032]), [0.0065, 0.011, 0.0054], 0.0008) }
+            m.of_stuff(Frame).block(&w.go([0., 0.0225, 0.0045]), [0.012, 0.009, 0.0056], 0.0010);
+            m.of_stuff(Steel).block(&w.go([0., 0.0205, 0.0076]), [0.007, 0.007, 0.0022], 0.0006);
+            m.slots(&w.go([0., 0.000, 0.0057]), 0.018, 0.012, 4);
         }
         // What shuts the battery in: a latch over either end of it, and lines where its door is.
         let e = Fr::face([0.034, 0.2685, HIGH + 0.020], unit([0., 1., 0.3]), UP);
@@ -97,12 +125,12 @@ fn hull(m: &mut Works, number: &str) {
         if m.small() {
             // Thin sheets laid along its flank, one before the band and one behind it.
             let nose = [(0.250, 0.108f32, 0.062f32), (0.330, 0.108, 0.060), (0.420, 0.096, 0.050), (0.490, 0.074, 0.034)].map(|(z, w, t)| (z, sect(w, t, -0.004, 0.042f32.min(w * 0.5), 5)));
-            let tail = [(0.040, 0.090f32, 0.050f32), (0.090, 0.102, 0.058), (0.155, 0.106, 0.0615)].map(|(z, w, t)| (z, sect(w, t, -0.004, 0.042, 5)));
             let hull = Fr::face([0., 0.265, HIGH], AHEAD, UP);
-            m.of_stuff(Armor).clad(&hull, &nose, (0.312, 0.432), (6., 36.), 0.0042, 0.0014);
+            m.of_stuff(Armor).clad(&hull, &nose, (0.312, 0.432), (4., 24.), 0.0046, 0.0014);
             m.studs(&[[0.08, 0.5], [0.92, 0.5]], 0.0022);
-            m.of_stuff(Armor).clad(&hull, &tail, (0.012, 0.062), (10., 40.), 0.0040, 0.0014);
-            m.studs(&[[0.5, 0.18], [0.5, 0.82]], 0.0019);
+            let r = Fr::face([0.0215, 0.2365, HIGH + 0.0452], unit([0., 0.35, 1.]), AHEAD);
+            m.of_stuff(Armor).panel(&r, &corners(0.031, 0.034, [0.004, 0.004, 0.010, 0.004]), 0.0064, 0.0012, 0.0045, -0.001);
+            m.bolts(&r.go([0., 0., 0.0054]), &[[-0.0075, 0.0085], [0.0075, 0.0085]], 0.0016);
         }
         // Lamps at its nose.
         let l = Fr::face([0.050, -0.244, HIGH - 0.0095], unit([0.45, -1., -0.05]), UP);
@@ -207,14 +235,16 @@ fn duct(m: &mut Works, n: &str) {
         let g = Fr::along(c.p([w[0] * 0.018, w[1] * 0.018, 0.012]), c.p([w[0] * (rin + 0.004), w[1] * (rin + 0.004), 0.012]), UP);
         m.shell(&g, &[(0., sect(0.0022, 0.012, 0.009, 0.001, 1)), (rin - 0.016, sect(0.0022, 0.010, 0.006, 0.001, 1))], 0.0006);
     }
-    m.drum(&c.go([0., 0., 0.000]), 0.023, 0.026, 0.003);
+    let around = if m.fine >= 0.9 { 26 } else { m.seg(0.023) };
+    m.turned_by(&c, &[[0.0130, 0.0016], [0.0145, 0.], [0.020, 0.], [0.023, 0.003], [0.023, 0.023], [0.020, 0.026]], around);
     // Its light, in a housing on the rim.
     let l = Fr::face(add([r[0], r[1], r[2] + 0.004], mul(out, rout - 0.004)), out, UP);
     m.of_stuff(Frame).steps(&l, &cut(0.050, 0.018, 0.005), &[[0., 0.], [0., 0.009], [0.002, 0.011], [0.0045, 0.011], [0.0050, 0.0075]]);
     m.glow(mul(out, -0.009)).plate(&l.go([0., 0., 0.0070]), &cut(0.038, 0.0070, 0.002), 0.0022, 0.0006);
     m.on(&format!("rotor_{n}_*"));
     let h = Fr::at([r[0], r[1], r[2] + 0.001]);
-    m.of_stuff(Trim).turned(&h, &[[0.020, -0.004], [0.0215, -0.002], [0.0215, 0.012], [0.017, 0.019], [0.008, 0.023], [0., 0.024]]);
+    let round = if m.fine >= 0.9 { 30 } else { m.seg(0.0215) };
+    m.of_stuff(Trim).turned_by(&h, &[[0.020, -0.004], [0.0215, -0.002], [0.0215, 0.009], [0.0205, 0.0135], [0.0180, 0.0178], [0.0140, 0.0212], [0.0090, 0.0234], [0.0040, 0.0243], [0., 0.0245]], round);
     let blades = 5;
     // Blades that twist as they go out; the other way round on every second one.
     let turn = if (n == "front") == m.right() { 1. } else { -1. };

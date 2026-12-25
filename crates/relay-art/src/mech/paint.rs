@@ -49,7 +49,7 @@ fn size(r: &Robot) -> Size {
     let g = k.sqrt();
     match r.kind.as_str() {
         // A flier is kept clean, or does not fly.
-        "drone" => Size { grain: 0.45 * g, edge: 0.0016 * g, mud: 0., worn: 0.75, crisp: 0.8, chip: (1.7, 0.27) },
+        "drone" => Size { grain: 0.45 * g, edge: 0.0011 * g, mud: 0., worn: 0.75, crisp: 0.8, chip: (1.2, 0.12) },
         "spider" => Size { grain: 0.65 * g, edge: 0.0036 * g, mud: 0.10 * k, worn: 1., crisp: 0., chip: (0., 0.) },
         "humanoid" => Size { grain: 0.6 * g, edge: 0.0034 * g, mud: 0.10 * k, worn: 0.85, crisp: 2.5, chip: (4., 0.33) },
         _ => Size { grain: 2.6 * g, edge: 0.034 * g, mud: 1.05 * k, worn: 1., crisp: 1., chip: (1.7, 0.27) },
@@ -152,7 +152,7 @@ pub fn texture(r: &Robot, c: &Coat, span: Span) -> Texture {
         let near = Field::Near { points: vec![p.map(f64::from)], r: far } + ragged(far * 0.5, 3 + i as u32) * 0.55;
         over.push(Layer { color: hex("#0d0b0a").map(Paint::One), rough: Some(Field::Num(0.9)), metal: Some(Field::Num(0.)), mask: Some(near.step(0.10, 0.85) * (0.45 + c.dirt).min(0.92)), ..Default::default() });
     }
-    let size = c.size.unwrap_or(if r.kind == "drone" { 2048 } else { 4096 });
+    let size = c.size.unwrap_or(4096);
     Texture {
         mats,
         over,

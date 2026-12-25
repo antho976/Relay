@@ -498,6 +498,8 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     // Of its right hand, each finger's own share; and how far its arms hang straight down whatever its back does.
     let mut ripple = [0f32; 4];
     let mut hang = 0f32;
+    // How far out either knee points.
+    let mut knees = [0.10f32; 2];
     let (back, head): (V3, V3);
     match what {
         "idle" => {
@@ -552,7 +554,7 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let guard = go(u, 0.03, 0.15) * (1. - go(u, 0.74, 0.95));
             let wind = go(u, 0.14, 0.27) * (1. - go(u, 0.295, 0.370));
             let hit = go(u, 0.300, 0.375) * (1. - go(u, 0.405, 0.500));
-            let past = hold(u, 0.378, 0.384, 0.018);
+            let past = hold(u, 0.385, 0.415, 0.022);
             let jolt = kick(u, 0.375, 0.09);
             let stepped = go(u, 0.255, 0.345) * (1. - go(u, 0.70, 0.86));
             let up = hold(u, 0.290, 0.305, 0.036) + hold(u, 0.76, 0.80, 0.06);
@@ -560,19 +562,20 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let (one, two) = (go(u, 0.02, 0.12) * (1. - go(u, 0.70, 0.86)), go(u, 0.12, 0.22) * (1. - go(u, 0.86, 0.955)));
             let (lift1, lift2) = (hold(u, 0.066, 0.074, 0.050), hold(u, 0.166, 0.174, 0.050) + hold(u, 0.900, 0.912, 0.048));
             let drive = go(u, 0.300, 0.385) * (1. - go(u, 0.46, 0.66));
-            b.feet[0] = ([0.03 * k * one, k * (-0.10 * one - 0.27 * stepped), k * (0.060 * up + 0.045 * lift1)], -9. * hold(u, 0.315, 0.330, 0.02));
-            b.feet[1] = ([-0.03 * k * two, 0.11 * k * two, 0.045 * k * lift2], 46. * drive * m.min(1.2));
+            b.feet[0] = ([0.045 * k * one, k * (-0.10 * one - 0.27 * stepped), k * (0.060 * up + 0.045 * lift1)], -9. * hold(u, 0.315, 0.330, 0.02));
+            b.feet[1] = ([-0.085 * k * two, 0.16 * k * two, 0.045 * k * lift2], 46. * drive * m.min(1.2));
+            knees = [0.10 + 0.5 * guard, 0.10 + 1.5 * guard];
             // Out of reach again once it has struck, its weight on the foot behind.
             let sway = hold(u, 0.555, 0.610, 0.055);
-            b.hips = [k * (-0.030 * wind + 0.030 * hit - 0.045 * sway), k * (0.065 * wind - 0.170 * drive - 0.030 * past + 0.075 * sway), k * (-0.030 * sway - 0.055 * guard - 0.035 * wind - 0.030 * drive - 0.050 * stepped)];
-            b.lean = [3. * guard + 5. * hit, 0., -20. * wind * m + 38. * drive * m - 8. * guard];
-            back = [4. * guard - 3. * wind + 8. * hit * m + 3. * past - 11. * sway, 4. * hit - 7. * sway, -30. * wind * m + 32. * hit * m + 5. * past - 6. * jolt];
-            head = [9. * guard + 3. * hit + 4. * past - 5. * sway, -9. * hit, -(back[2] + b.lean[2]) * 0.92];
+            b.hips = [k * (-0.030 * wind + 0.030 * hit - 0.045 * sway), k * (0.065 * wind - 0.390 * drive - 0.030 * past + 0.075 * sway), k * (-0.030 * sway - 0.055 * guard - 0.035 * wind - 0.045 * drive - 0.040 * stepped)];
+            b.lean = [3. * guard + 15. * hit + 3. * past, 0., -20. * wind * m + 38. * drive * m - 8. * guard];
+            back = [4. * guard - 3. * wind + 13. * hit * m + 5. * past - 11. * sway, 4. * hit - 7. * sway, -30. * wind * m + 32. * hit * m + 7. * past - 6. * jolt];
+            head = [9. * guard - 15. * hit - 2. * past - 5. * sway, -9. * hit, -(back[2] + b.lean[2]) * 0.92];
             let mix = |a: V3, b: V3, t: f32| add(a, mul(sub(b, a), t));
             hands[0] = mix(rest(1.), [-0.105, -0.315, 0.070], guard);
             hands[1] = mix(rest(-1.), [0.110, -0.215, 0.060], guard);
             hands[1] = mix(hands[1], [0.045, -0.095, -0.050], wind * m.min(1.2));
-            hands[1] = mix(hands[1], [-0.415, -0.335, 0.160], hit);
+            hands[1] = mix(hands[1], [-0.415, -0.350, 0.300], hit);
             hands[1] = add(hands[1], [0., -0.030 * past + 0.025 * jolt, 0.]);
             hands[0] = mix(hands[0], [-0.060, -0.170, -0.010], hit);
             fists = [0.25 + 0.75 * guard; 2];
@@ -616,7 +619,7 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         let (heel, toe) = ([a[0], 0.096 * k, 0.], ball);
         let at = add(tipped(a, heel, toe, tip), by);
         let hip = p.place(&n("thigh"));
-        p.limb([&n("thigh"), &n("calf"), &n("foot")], at, add(hip, [0.10 * k * d, -4. * k, -0.4 * k]), X);
+        p.limb([&n("thigh"), &n("calf"), &n("foot")], at, add(hip, [knees[i] * k * d, -4. * k, -0.4 * k]), X);
         p.stand(&n("foot"), axis(X, tip.to_radians()));
         // Its toes stay on the floor as the heel comes up.
         if tip > 0. { p.turn(&n("ball"), [-tip * (1. - 0.5 * (by[2] / (0.05 * k)).clamp(0., 1.)), 0., 0.]) }

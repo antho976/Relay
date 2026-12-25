@@ -129,6 +129,8 @@ pub struct Works {
     pub rub: f32,
     /// How long a ram's rod is, of the way between its ends: less for one that is pressed far in.
     pub rod: f32,
+    /// Its hoses are ribbed, not smooth.
+    pub ribbed: bool,
     hoses: u32,
     sink: V3,
     /// The last plate laid round something, to set studs on.
@@ -190,7 +192,7 @@ pub fn ring(r: f32, n: usize) -> Vec<P2> { (0..n).map(|i| { let (s, c) = (i as f
 fn centre(o: &[P2]) -> P2 { let n = o.len() as f32; o.iter().fold([0f32; 2], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n]) }
 
 /// Where a line out from `c` at so many degrees leaves an outline.
-fn leaves(o: &[P2], c: P2, deg: f32) -> P2 {
+pub fn leaves(o: &[P2], c: P2, deg: f32) -> P2 {
     let (s, k) = deg.to_radians().sin_cos();
     let mut best = [c[0] + k * 1e-3, c[1] + s * 1e-3];
     for i in 0..o.len() {
@@ -229,7 +231,7 @@ pub fn bow(a: V3, da: V3, b: V3, db: V3, long: f32, n: usize) -> Vec<V3> {
 }
 
 impl Works {
-    pub fn new(fine: f32, scale: f32) -> Works { Works { bones: Vec::new(), parts: Default::default(), on: On::Bone("root".into()), stuff: Stuff::Frame, flip: false, fine, scale, tall: 1., rub: 0., rod: 0.685, hoses: 0, sink: [0.; 3], clad: None, soot: Vec::new() } }
+    pub fn new(fine: f32, scale: f32) -> Works { Works { bones: Vec::new(), parts: Default::default(), on: On::Bone("root".into()), stuff: Stuff::Frame, flip: false, fine, scale, tall: 1., rub: 0., rod: 0.685, ribbed: true, hoses: 0, sink: [0.; 3], clad: None, soot: Vec::new() } }
 
     // ---- bones and where one is
 
@@ -636,7 +638,7 @@ impl Works {
             self.put(&format!("hose_{k}_{}", i + 1), &up, *p, false);
         }
         let n = ((9. * self.fine).round() as usize).clamp(5, 12);
-        let ribs = if self.fine >= 0.8 { ((long / (r * 1.5)) as usize).clamp(4, 60) } else { 0 };
+        let ribs = if self.fine >= 0.8 && self.ribbed { ((long / (r * 1.5)) as usize).clamp(4, 60) } else { 0 };
         self.on = On::Free(k);
         self.stuff = Stuff::Rubber;
         if ribs == 0 {
