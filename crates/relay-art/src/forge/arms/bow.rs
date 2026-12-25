@@ -883,7 +883,8 @@ fn crossbow(a: &Arm, o: &mut Make) {
         o.joint("bolt", ROOT, [from, 0., t + lie]);
     }
     o.point("grip_r", ROOT, if hand { [-0.040, 0., -0.064] } else { [-0.030, 0., t - low(-0.03) * 0.55] }, if hand { [0., 28., 0.] } else { [0., 90., 0.] });
-    if !hand { let x = mix(nut, front, 0.46); o.point("grip_l", ROOT, [x, 0., t - low(x) * 0.6], [0., 90., 0.]) }
+    // Just before the nut: the fingers of a hand that is under it there end below the groove.
+    if !hand { let x = nut + 0.020; o.point("grip_l", ROOT, [x, 0., t - low(x) * 0.6], [0., 90., 0.]) }
     o.point("nock", "string_r", [nx, 0., t + 0.0044 * k], [0., 90., 0.]);
     o.point("muzzle", ROOT, [front, 0., t + lie], [0., 90., 0.]);
 }
