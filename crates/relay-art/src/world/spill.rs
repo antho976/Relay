@@ -107,7 +107,7 @@ pub fn stones(line: &Line, m: &Map, much: f32, seed: u32) -> Vec<Stone> {
         let luck = d.next() as f32;
         let (off, r) = (d.from(-0.10, 0.24) as f32 * (1. + bank.max(0.)), 0.025 + 0.11 * (d.next() as f32).powi(4));
         let q = line.across(s, side * (line.half(s) + off * w));
-        let (yaw, flat, wide) = (d.from(0., 6.28) as f32, d.from(0.45, 0.8) as f32, d.from(0.7, 1.) as f32);
+        let (yaw, flat, wide) = (d.from(0., std::f64::consts::TAU) as f32, d.from(0.45, 0.8) as f32, d.from(0.7, 1.) as f32);
         let kind = 6 + d.below(4) as u8;
         if luck > 0.42 + 0.75 * bank { continue }
         let level = line.flat(s, line.after(s));
@@ -142,7 +142,9 @@ pub fn pile(all: &[Stone], level: u8) -> Result<Mesh, String> {
         (s.kind, if s.kind >= 6 { if r > 0.06 && level == 0 { 16 } else { 12 } } else { ((if r > 0.7 { 34 } else if r > 0.3 { 24 } else { 15 }) >> level.min(1)).max(12) })
     };
     let all: Vec<&Stone> = all.iter().filter(|s| s.half[0] > [0., 0.07, 0.18, 0.4, 0.7][level.min(4) as usize]).collect();
-    let mut made: std::collections::BTreeMap<(u8, u32), (Vec<V3>, Vec<[u32; 3]>, Vec<V3>)> = Default::default();
+    // Each kind once at each fineness: its points, its triangles and how its points look.
+    type Made = (Vec<V3>, Vec<[u32; 3]>, Vec<V3>);
+    let mut made: std::collections::BTreeMap<(u8, u32), Made> = Default::default();
     for s in &all {
         if made.contains_key(&of(s)) { continue }
         let (p, t) = shape(of(s).0, of(s).1)?;
@@ -268,9 +270,10 @@ pub fn spill(line: &Line, m: &Map, all: &[Stone], k: usize, xs: &[f32], after: &
     for _ in 0..2 {
         let (t, w) = (o.threads.clone(), o.wet.clone());
         for j in 1..xs.len() - 1 {
-            for i in 0..DOWN {
-                for c in 0..3 { o.threads[j][i].p[c] = (t[j - 1][i].p[c] + 2. * t[j][i].p[c] + t[j + 1][i].p[c]) / 4. }
-                o.threads[j][i].t = (t[j - 1][i].t + 2. * t[j][i].t + t[j + 1][i].t) / 4.;
+            for (i, d) in o.threads[j].iter_mut().enumerate() {
+                let (a, b, c) = (&t[j - 1][i], &t[j][i], &t[j + 1][i]);
+                d.p = std::array::from_fn(|k| (a.p[k] + 2. * b.p[k] + c.p[k]) / 4.);
+                d.t = (a.t + 2. * b.t + c.t) / 4.;
             }
             o.wet[j] = (w[j - 1] + 2. * w[j] + w[j + 1]) / 4.;
         }

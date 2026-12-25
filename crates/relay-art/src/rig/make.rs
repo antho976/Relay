@@ -274,6 +274,19 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if grown.dropped > 0 {
             f.notes.push(format!("{} loose bits of skin were left out; shapes that should touch do not", grown.dropped));
         }
+        // A shape thinner than the grid is a gap in the skin, or not there at all.
+        if let Some((k, _)) = grown.lost.iter().find(|x| x.1 >= 1.) {
+            let more = grown.lost.iter().filter(|x| x.1 >= 1.).count() - 1;
+            let need = grown.lost.iter().map(|x| lumps[x.0].form.thin()).fold(f32::MAX, f32::min) * 1.3;
+            return Err(RecipeError { at: r.lumps[*k].span.clone(), message: format!("the shape on {} is {:.1} mm thick, too thin for a skin whose points are {:.1} mm apart: none of it is there{}", f.joints[lumps[*k].bone as usize].name, 2e3 * lumps[*k].form.thin(), 1e3 * cell, if more > 0 { format!(", nor of {more} others") } else { String::new() }),
+                fix: Some(format!("grow({:.4}), or make it thicker", need.max(0.0005))) });
+        }
+        if !grown.lost.is_empty() {
+            let mut names: Vec<&str> = grown.lost.iter().map(|x| f.joints[lumps[x.0].bone as usize].name.as_str()).collect();
+            names.dedup();
+            let need = grown.lost.iter().map(|x| lumps[x.0].form.thin()).fold(f32::MAX, f32::min) * 1.3;
+            f.notes.push(format!("the skin has gaps where shapes are thinner than its points are apart, on {}: grow({need:.4})", names.join(", ")));
+        }
         let mut m = grown.mesh;
         if gr.tris > 0 {
             m = crate::solid::fewer(&m, gr.tris as usize, 0.).map_err(|e| fault(at, e))?;
@@ -305,6 +318,11 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     f.bare = under.as_ref().map(|u| Arc::new(Figure { mesh: u.mesh.clone(), skin: u.skin.clone(), mats: f.mats.clone(), ..Default::default() }));
     let mut hidden: Vec<f32> = Vec::new();
     let mut fine: Vec<(u32, String, Mesh)> = Vec::new();
+    // Armour and fittings of several stuffs, whole: what a game gets of them is light.
+    let few = crate::forge::light::wanted(r);
+    let mut whole: Vec<(u32, Mesh)> = Vec::new();
+    // Folds under a suit of armour are seen in its gaps: its pictures hold them.
+    let under_plates = few && r.plates.len() > 8;
     for c in &r.clothes {
         let say = |e: String| fault(&c.span, e);
         let Some(u) = &under else { return Err(say("wear() needs a body: grown muscles or a base()".into())) };
@@ -315,12 +333,17 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let mut m = match &c.creases {
             None => wear::cut(&u, &s, c.out as f32, c.soft),
             Some(w) => {
-                let (light, whole, beside) = wear::creased(&u, &s, c.out as f32, c.soft, &f, &super::crease::Ask { folds: w.much as f32, wide: w.wide as f32, out: c.out as f32, fine: w.fine, seams: &w.seams, pulls: &w.pulls });
+                let (light, whole, beside) = wear::creased(&u, &s, c.out as f32, c.soft, &f, &super::crease::Ask { folds: w.much as f32, wide: w.wide as f32, out: c.out as f32, fine: if under_plates && w.fine == 1 { 0 } else { w.fine }, seams: &w.seams, pulls: &w.pulls });
                 fine.push((k, c.mat.clone(), whole));
                 if !beside.is_empty() { f.notes.push(format!("{}: beside it, so they do nothing: pulls= {}", c.mat, beside.iter().map(|k| format!("line {}", k + 1)).collect::<Vec<_>>().join(", "))) }
                 light
             }
         };
+        if let Some(l) = super::rings::wanted(c, r.plates.len()).then(|| super::rings::of(&m, c.out as f32)).flatten() {
+            m.append(&l);
+            // Its pictures are made with them.
+            if let Some(x) = fine.last_mut().filter(|x| x.0 == k) { x.2.append(&super::rings::lit(l)) }
+        }
         let n = m.faces();
         if n == 0 {
             return Err(say(format!("{} covers no skin: none hangs on {}", c.mat, c.bones.join(", "))));
@@ -429,7 +452,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let over: Vec<[V3; 3]> = plates.iter().filter(|(i, _)| p.above.contains(&r.plates[*i].name)).flat_map(|x| x.1.outer.iter().copied()).collect();
             let own = slot(&p.mat);
             let trim = p.trim.as_deref().map_or(own, &mut slot);
-            let mut made = super::plate::make(p, &f, &g, &skins, &over, own, trim).map_err(say)?;
+            let mut made = super::plate::make(p, &f, &g, &skins, &over, (own, trim), few).map_err(say)?;
             let k = meshes.len() as u32;
             let n = made.mesh.faces();
             crate::shapes::lay_box_uv(&mut made.mesh, 0, 1., (0., 0.));
@@ -447,11 +470,26 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 if let Some(mut s) = super::strap::make(p, &made, &before, near, crate::star_plate::size(r) as f32, mats) {
                     s.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; s.mesh.faces()])));
                     made.mesh.append(&s.mesh);
+                    if let Some(l) = &mut made.light {
+                        let less = crate::forge::light::fewer(&s.mesh, crate::forge::light::OFF);
+                        // Its rivets are the plate's own part: its pictures find them there.
+                        let [_, gone] = crate::forge::light::laid(&[&s.mesh], &[&less], &[true]).remove(0);
+                        l.append(&less.select_faces(|t| !gone[t]));
+                    }
                     lent.push((plates.len(), s.other));
                 }
             }
             holders.push(Holder::Lames(plates.len()));
-            meshes.push(std::mem::take(&mut made.mesh));
+            let own = std::mem::take(&mut made.mesh);
+            meshes.push(match made.light.take() {
+                Some(mut l) => {
+                    crate::shapes::lay_box_uv(&mut l, 0, 1., (0., 0.));
+                    l.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; l.faces()])));
+                    whole.push((k, own));
+                    l
+                }
+                None => own,
+            });
             plates.push((plates.len(), made));
         }
         // Then the bones that carry them; what hangs on the edge of another hangs from it.
@@ -526,7 +564,25 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     k.checked_sub(1).and_then(|k| worn.get(k).and_then(Option::as_ref)).is_some_and(|s| s.points.iter().min_by(|a, b| len(sub(a.0, p)).total_cmp(&len(sub(b.0, p)))).is_some_and(|q| !q.1))
                 };
                 let at = super::mount::point_on(&super::mount::bones(&f, &g), on, s, &cloth).map_err(say)?;
-                Some(if w.plumb.is_some() { super::mount::Ground::plumb(at, w.sink as f32) } else {
+                Some(if w.plumb.is_some() {
+                    // All that hangs with it, each piece in the kit's own axes.
+                    let mut kit: Vec<V3> = Vec::new();
+                    for q in r.parts[i..].iter().enumerate().take_while(|(k, q)| *k == 0 || q.with && q.plumb == w.plumb).map(|x| x.1) {
+                        kit.extend_from_slice(&crate::shapes::part_mesh(&q.part, &r.name, 0, own, inner, files).map_err(say)?.positions);
+                    }
+                    let belt = plates.iter().find(|(k, _)| r.plates[*k].name == "belt").map_or(&[][..], |(_, m)| &m.outer[..]);
+                    super::mount::Ground::plumb(at, w.sink as f32).at_belt(belt, w.sink as f32).clear(on, &kit, &{
+                        // All of the belt's own mesh, its buckle and its inner side too, as the ground has it.
+                        let k = holders.iter().position(|h| matches!(h, Holder::Lames(n) if r.plates[*n].name == "belt"));
+                        k.and_then(|k| Some(on.triangles()[starts[k]..*starts.get(k + 1)?].to_vec())).unwrap_or_default()
+                    }).map_err(|(t, deep)| {
+                        // Which mesh of the ground that triangle is of.
+                        let mut left = t;
+                        let k = std::iter::once(&f.mesh).chain(&meshes).position(|m| { let n = m.triangulate().faces(); let own = left < n; left = left.saturating_sub(n); own });
+                        let of = match k.and_then(|k| holders.get(k.checked_sub(1)?)) { Some(Holder::Lames(n)) => r.plates[*n].name.as_str(), _ => "what is worn there" };
+                        say(format!("{} would have to stand {:.0} mm off its belt to be clear of {of} below it: hang it further round (at=\"pelvis@..\"), or leave less room under {of} (out=)", w.plumb.as_deref().unwrap_or("it"), deep * 1000.))
+                    })?
+                } else {
                     let own = crate::shapes::part_mesh(&p, &r.name, 0, own, inner, files).map_err(say)?;
                     super::mount::Ground::new(on, at, super::mount::half(&own, w.bend), w.bend, w.sink as f32)
                 })
@@ -552,6 +608,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if let Some(e) = flesh.and_then(|b| vast(&made, b)) { return Err(say(e)) }
         let seat = mounted.as_ref().filter(|_| w.rides).map(|m| m.seat());
         if let Some(m) = mounted { m.lay(&mut made) }
+        if few && crate::forge::light::is(&p.shape) {
+            let l = crate::forge::light::fewer(&made, crate::forge::light::OFF);
+            whole.push((k, std::mem::replace(&mut made, l)));
+        }
         meshes.push(made);
         // A cape and a scarf too, not only what is sewn: how it fell, and what is wrong with it.
         crate::cloth::said(&p.shape, files, &mut f.cloth);
@@ -565,6 +625,31 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
     }
+    // What is laid on the rest of a kit, stitches and wire, is in the pictures of that and nowhere else.
+    for (_, on) in {
+        let mut by: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+        for (x, (k, _)) in whole.iter().enumerate().filter(|x| x.1.0 as usize >= first) {
+            let at = match &holders[*k as usize] { Holder::Bone(b) => *b as u32, Holder::Body => u32::MAX, _ => continue };
+            if swing_of[*k as usize - first].is_none() { by.entry(at).or_default().push(x) }
+        }
+        by
+    } {
+        let told = crate::forge::light::laid(&on.iter().map(|x| &whole[*x].1).collect::<Vec<_>>(), &on.iter().map(|x| &meshes[whole[*x].0 as usize]).collect::<Vec<_>>(), &vec![true; on.len()]);
+        let mut laid = Vec::new();
+        for (x, [all, few]) in on.iter().copied().zip(told) {
+            if !few.contains(&true) { continue }
+            let k = whole[x].0;
+            let lies = whole[x].1.select_faces(|t| all[t]);
+            whole[x].1 = whole[x].1.select_faces(|t| !all[t]);
+            meshes[k as usize] = meshes[k as usize].select_faces(|t| !few[t]);
+            laid.push(lies);
+        }
+        for l in laid {
+            let under: Vec<(u32, &Mesh)> = on.iter().map(|x| (whole[*x].0, &whole[*x].1)).filter(|x| meshes[x.0 as usize].faces() > 0).collect();
+            let l = crate::forge::light::lain(l.triangulate(), &under);
+            whole.push((crate::forge::light::LAID, l));
+        }
+    }
     let mut pressed: Vec<(usize, Vec<super::press::Moves>)> = Vec::new();
     for (i, (joint, up, from, at, side)) in plumbs.iter().enumerate() {
         let to = plumbs.get(i + 1).map_or(meshes.len(), |p| p.2);
@@ -572,9 +657,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         f.hung.push(super::harness::plumb(&mut f.joints, *joint, *up, *at, *side, &pts));
     }
     if let Some(b) = f.bare.as_mut().filter(|b| b.mats.is_empty()) { Arc::make_mut(b).mats = mats.clone() }
+    let names = mats.clone();
     if !meshes.is_empty() {
-        let done = r.done.clone().unwrap_or(Finish { ao: 0.1, sharp: 60., lods: Vec::new() });
-        let plain = Done { collide: Collide::No, ao: done.ao, sharp: done.sharp, lods: Vec::new(), shatter: None, tris: None };
+        let done = r.done.clone().unwrap_or(Finish { ao: 0.1, sharp: 60., lods: Vec::new(), full: false, tris: None });
+        let plain = Done { collide: Collide::No, ao: done.ao, sharp: done.sharp, lods: Vec::new(), shatter: None, tris: None, full: false };
         let whole = crate::finish::finish(&r.name, Assembled { mesh: crate::build::join(&meshes.iter().collect::<Vec<_>>()), mats: mats.clone() }, &plain, &[]);
         let mut m = whole.mesh;
         let part = m.u32s("part").map(<[u32]>::to_vec).unwrap_or_default();
@@ -822,7 +908,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             w.finish(&mut m, &part);
             f.morphs = w.morphs(&m, &of);
         }
-        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::ornament::STRIP | crate::tex::sewn::SEWN) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()) || l.name.strip_prefix("mark:").is_some_and(|n| crate::tex::mats::MARKS.contains(&n)));
+        m.layers.retain(|l| matches!(l.name.as_str(), "normal" | "uv" | "color" | "mat" | "part" | crate::tex::bake::LEAF | crate::ornament::STRIP | crate::tex::sewn::SEWN) || crate::ornament::LAID.contains(&l.name.as_str()) || crate::tex::visage::LAYERS.contains(&l.name.as_str()) || l.name.strip_prefix("mark:").is_some_and(|n| crate::tex::mats::MARKS.contains(&n)));
         if worn.iter().any(Option::is_some) || !fits.is_empty() {
             // Which garment each face is of, from 1, twice, and one more on its inner side: see [`super::poke`].
             let mut n = 0;
@@ -916,6 +1002,26 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         crate::shapes::lay_box_uv(&mut m, 0, 1., (0., 0.));
         Some((k, slot, Arc::new(m)))
     }).collect();
+    // Those with a make for their pictures alone, faced as they are when they are the model's own.
+    let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
+    let slots: Vec<u32> = names.iter().map(|n| f.mats.iter().position(|x| x == n).unwrap_or(0) as u32).collect();
+    f.fine.extend({ use rayon::prelude::*; whole.into_par_iter().flat_map_iter(|(k, m)| {
+        let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None, tris: None, full: false };
+        let m = crate::finish::finish("fine", Assembled { mesh: m, mats: names.clone() }, &done, &[]).mesh;
+        let own = m.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
+        let mut all = own.clone();
+        all.sort_unstable();
+        all.dedup();
+        let slots = &slots;
+        all.into_iter().map(move |s| {
+            let mut one = m.select_faces(|t| own[t] == s);
+            let n = one.faces();
+            // What is laid on others says itself on which.
+            if k != crate::forge::light::LAID { one.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n]))) }
+            one.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![slots[s as usize]; n])));
+            (k, slots[s as usize], Arc::new(one))
+        }).collect::<Vec<_>>()
+    }).collect::<Vec<_>>() });
     super::graft::add_to(&mut f, r)?;
     // ---- face shapes
     for s in &r.faces {

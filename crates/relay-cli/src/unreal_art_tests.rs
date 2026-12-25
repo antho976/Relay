@@ -439,6 +439,11 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let lamp = facts(&dir.path().join("SM_Lamp.glb"), &[]).unwrap();
     let ways: Vec<_> = lamp["materials"].as_array().unwrap().iter().map(|m| m["special"]["kind"].as_str().unwrap_or("")).collect();
     assert_eq!((ways, &lamp["materials"][6]["glows"]), (vec!["Sheer", "Glass", "Skin", "Coat", "Cloth", "Leaf", "", "Hair"], &json!([6., 1.5, 0.])));
+    // Skin that shares its set with clothes says which fine tile it is; wax is soft all over.
+    assert_eq!(lamp["materials"][2]["special"]["SkinTile"], json!(0.));
+    let own = json!({"extras": {"relay": {"soft": 0.004, "soft_on": 40, "under": [0.5, 0.3, 0.2]}}, "pbrMetallicRoughness": {}});
+    let body = special(&own, || None, || 0.).unwrap();
+    assert_eq!((&body["kind"], &body["SkinTile"], &body["scatter_cm"]), (&json!("Skin"), &json!(40.), &json!(0.4)));
     // A coat lies on a body: light comes through a person's hair, and not through it.
     let mut wolf = Draw::lamp();
     let hair = wolf.stuffs.iter().position(|m| m["name"] == "Hair").unwrap();

@@ -52,15 +52,15 @@ pub fn of(kind: &str) -> Option<Brute> {
     Some(match kind {
         "ogre" => Brute {
             skull: [0.66, 0.86, 0.94, 2.6], brow: [1.15, 0.55], frown: 0.75, jaw: [0.40, 0.40, 0.10], bite: [0.7, 1.2], mouth: 0.42, nose: [0.55, 0.1, 0.2, 0.9], eyes: [0.25, 0.1],
-            tusk: [3.3, 0.86, 0.62, 0.20], hunch: [0.105, 0.030], forearm: 1.12, arm: [1.42, 1.62], leg: [1.26, 1.34], neck: 1.28, hump: 0.062, gut: 0.095, slope: 0.,
+            tusk: [3.3, 0.86, 0.62, 0.20], hunch: [0.138, 0.044], forearm: 1.12, arm: [1.42, 1.62], leg: [1.46, 1.54], neck: 1.28, hump: 0.062, gut: 0.150, slope: 0.,
         },
         "troll" => Brute {
             skull: [0.70, 0.82, 0.96, 3.0], brow: [1.1, 0.5], frown: 0.55, jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], mouth: 0.30, nose: [0.25, 2.3, 2.6, -0.8], eyes: [0.15, 0.],
-            tusk: [2.4, 0.50, 0.70, 0.40], hunch: [0.165, 0.060], forearm: 1.30, arm: [1.08, 1.34], leg: [0.98, 1.12], neck: 1.02, hump: 0.080, gut: 0.040, slope: 0.,
+            tusk: [2.4, 0.50, 0.70, 0.40], hunch: [0.220, 0.082], forearm: 1.30, arm: [1.04, 1.26], leg: [1.04, 1.18], neck: 0.98, hump: 0.078, gut: 0.016, slope: 0.,
         },
         "orc" => Brute {
             skull: [0.62, 0.86, 0.98, 3.1], brow: [1.15, 0.50], frown: 0.85, jaw: [0.36, 0.38, 0.09], bite: [0.65, 1.1], mouth: 0.34, nose: [0.55, -0.3, -0.2, 0.9], eyes: [0.20, 0.05],
-            tusk: [2.9, 0.66, 0.62, 0.14], hunch: [0.120, 0.045], forearm: 1.16, arm: [1.28, 1.50], leg: [1.16, 1.22], neck: 1.62, hump: 0.050, gut: 0.012, slope: 0.050,
+            tusk: [2.9, 0.66, 0.62, 0.14], hunch: [0.058, 0.034], forearm: 1.16, arm: [1.28, 1.50], leg: [1.34, 1.42], neck: 1.62, hump: 0.024, gut: 0., slope: 0.056,
         },
         _ => return None,
     })
@@ -96,7 +96,7 @@ fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 impl Brute {
     /// Where a place of a person's head goes.
-    fn press(&self, p: V3) -> V3 {
+    pub fn press(&self, p: V3) -> V3 {
         let mut q = p;
         let ahead = ease((2. - p[1]) / 8.);
         // ---- over the brow

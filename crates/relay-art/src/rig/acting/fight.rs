@@ -748,7 +748,7 @@ impl Show<'_> {
             for k in 0..2 {
                 // Hung under it, drawn up a little at the top.
                 let tuck = 0.02 + (0.10 + 0.05 * (high as f32 / leg).min(1.5)) * e + (0.03 + 0.05 * odd) * e * [1., -1.][k];
-                if i < n || part == "start" { let v = self.hung(k, self.base.at, z + self.d.leg * b.hips[2] - z, tuck, ankle[k], stand); let mut v = v; v[2] += z; if part != "land" && i < 4 { let x = [0.25, 0.6, 0.9][i - 1]; v[6] *= x; v[4] = 0.15 + (v[4] - 0.15) * x } self.s.step(k, tt, v, Ease::Smooth) }
+                if i < n || part == "start" { let v = self.hung(k, self.base.at, self.d.leg * b.hips[2] - z, tuck, ankle[k], stand); let mut v = v; v[2] += z; if part != "land" && i < 4 { let x = [0.25, 0.6, 0.9][i - 1]; v[6] *= x; v[4] = 0.15 + (v[4] - 0.15) * x } self.s.step(k, tt, v, Ease::Smooth) }
             }
         }
         // One of its parts stays where it is, for a game that moves the body: its feet are nowhere meanwhile.

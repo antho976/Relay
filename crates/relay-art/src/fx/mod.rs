@@ -7,6 +7,7 @@
 pub mod ask;
 mod aura;
 mod beam;
+mod bed;
 mod curve;
 pub mod flame;
 pub mod flying;
@@ -31,22 +32,27 @@ pub const SPEC: &str = r##"Effects with a shape: one line each, in every picture
 effect("Orb", "orb")                                  then render(..., effects="Orb") or a list; alone: render(..., of="Orb")
 render(..., effects=[{"kind": "orb", "at": "hand_r"}])     or said on the spot, no line in the recipe
 Quick looks, a second or two: art_view(asset="Orb"): four moments of its loop; art_film(figure="Orb"): eight, video=true: all of it.
-orb        a burning ball: boiling skin, ragged rims, sparks, wisps. at= (else over the higher hand)  wisps= rings=3
+orb        a burning ball: white hot in its middle, threads wound round its skin, tongues that leave it, sparks, wisps.
+           at= (else over the higher hand)  wisps= (0: no tongues either)  rings=3 (hoops off its rim)
 beam       from at= to to=: hot core, threads wound round it, veils, sparks  twist= many= bend= (hangs) strike= source=
 lightning  from at= to to=: forks, flickers; rate=2 strikes a second, no two alike  many= (arms) bend= strike= source=
 stream     along path=[p, q, ..] or at= to=: threads, drops and motes that flow; falls onto something: rings  twist= many= strike= source=
 ring       a glyph that turns: hoops, signs, a star. at= (else round the feet)  facing="up" "front" "side" "eye" [x,y,z]  rings=3 runes= points=6
 trail      behind what moves in a clip: on="Steel" (what the blade is made of; its ends are found) or at="hand_r", to="middle_03_r"  seconds=.25 many=
 aura       flame that lies on a body and licks upward. on= (else the first thing)  rise= wisps=; size: how thick, m
-shield     a ball of cells round a place: bright at its rim and where it meets things; rings=3: how much strikes it  cells= (0: smooth)
+shield     a ball of cells round a place, clear in the middle: its pattern is seen at the rim and where it is struck; lights the floor
+           rings=3: how much strikes it  cells= (0: smooth)
 flame      like="candle" "lantern" "torch" "campfire" "brazier": see-through, blue at the wick, flickers, lights what is near, trails when carried.
-           at="Wick": stands on top of what is made of that (untold: on a wick, else on top)  size: how high  wide= wind=[x,y,z] m/s  smoke=0 (1: much)
+           at="Wick": stands on top of what is made of that (untold: on a wick, else on top; a campfire: down among its logs)  size: how high  wide= wind=[x,y,z] m/s  smoke=0 (1: much)
+           campfire, brazier: a bed of coals comes with it, wood in it is charred and glows, stones beside it are sooty, all by
+           itself; torch: what it burns on is charred  coals=0: none of that
 In the air, lit by the picture's light: they fill it, near ones soft, and fall and turn as what they are. wind=[x,y,z] m/s  many=
            at= wide=2.5: only so far round a place   color= autumn green blossom rose white crow grey or "#rrggbb"   loop=8
 leaves petals feathers ash snow rain dust
 splash     a crown of water that rises, falls, a jet, drops, rings: at= (else at the feet)  size=.5: the crown's width  rings=3 (0: none)
-explosion  a fireball that turns to smoke, a flash, sparks, pieces that trail smoke, dust off the ground: at= (else on the ground)
-           size=3: how wide it gets  many= (pieces) sparks= dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
+explosion  several bursts that turn to smoke, which rises, leans and falls apart, a flash, sparks, pieces that trail smoke, a
+           ring of dust along the ground: at= (else on the ground)  size=3: how wide it gets  many= (pieces) sparks=
+           dust= (0: in the air) smoke= wind=[x,y,z]  a still shows its best moment
 water      a ribbon of water along path=[p, q, ..] or at= to=: (else winds round what is there)  size=.07: how thick  twist= sparks= (drops)
 All: size= metres (orb, ring, shield: across; beam, stream: how wide; lightning: .04)   at=, to=: [x, y, z], a bone, "hand_r+0,0,.2", a
   material, a thing; off=[x, y, z] from there   mood= calm alive wild   speed= sparks= many= ..: times the usual   seed=
@@ -66,7 +72,7 @@ render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
 "##;
 
 /// Raised when what an effect looks like changes, so that kept pictures of it are drawn anew.
-pub const MADE_BY: &str = "fx 4";
+pub const MADE_BY: &str = "fx 5";
 
 /// Where an effect is at one moment of a picture.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -94,6 +100,8 @@ pub struct Now<'a> {
     pub across: u32,
     /// What light is made larger by before it is shown: a glow of 1 looks the same in any light.
     pub exposure: f32,
+    /// Shown as film shows it, which makes bright colours pale: what is to be orange has to be redder.
+    pub film: bool,
 }
 
 impl Now<'_> {
@@ -173,7 +181,7 @@ impl Now<'_> {
         g.mists.iter_mut().for_each(|m| m.glow *= k);
         g.fires.iter_mut().for_each(|f| f.1 = f.1.map(|x| x * k));
         // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.
-        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => self.ask.like.casts, Kind::Explosion => 18., _ => 2. }, self.open);
+        (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 6., Kind::Flame => self.ask.like.casts, Kind::Explosion => 18., Kind::Lightning => 11., Kind::Shield => 5., _ => 2. }, self.open);
         g
     }
 }

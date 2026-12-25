@@ -31,6 +31,9 @@ pub struct Fat {
     /// For a place of its own: inside the body, the way out of it, how wide and how far down it hangs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lobe: Option<Lobe>,
+    /// Where the recipe says it: for an error's words, and no part of what is made.
+    #[serde(skip)]
+    pub span: crate::recipe::Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -90,6 +93,12 @@ struct Body<'a> {
     /// How low the trunk goes before it is two legs.
     fork: f32,
     seed: u32,
+}
+
+/// A place of a person's face on this one, whose jaw and brow may be pressed into an ogre's.
+fn on(face: &Face, h: &HumanRecipe, p: V3) -> V3 {
+    let [x, y, z] = super::brute::of(&h.kind).map_or(p, |b| b.press(p));
+    face.p(x, y, z)
 }
 
 impl Body<'_> {
@@ -369,7 +378,8 @@ impl Body<'_> {
             }
             "jowls" => {
                 let c = self.face.cm;
-                let q = |x: f32, y: f32, z: f32| self.face.p(x, y, z);
+                let face = self.face;
+                let q = |x: f32, y: f32, z: f32| on(face, h, [x, y, z]);
                 let low = 1.5 * sag * fold + 0.7 * g;
                 self.egg(q(5.0 + 0.45 * g, -4.2, -5.8), [(1.4 + 0.7 * g) * c, (2.6 + 0.5 * g) * c, (2.8 + 0.4 * g) * c], [0.; 3], 0.022, Part::Head, true);
                 let r = (1.05 + 0.60 * g) * c;
@@ -387,7 +397,7 @@ impl Body<'_> {
             }
             "cheeks" => {
                 let c = self.face.cm;
-                let at = self.face.p(4.3 + 0.35 * g, -6.4 - 0.25 * g, -4.6);
+                let at = on(self.face, h, [4.3 + 0.35 * g, -6.4 - 0.25 * g, -4.6]);
                 self.egg(at, [(1.9 + 0.6 * g) * c, (1.9 + 0.5 * g) * c, (2.2 + 0.5 * g) * c], [0.; 3], 0.016, Part::Head, true);
             }
             "brow" => {
@@ -397,7 +407,7 @@ impl Body<'_> {
                     let x = -5.6 + 11.2 * t;
                     let y = -9.4 + 0.085 * x * x;
                     let k = along(&[0.4, 1., 0.9, 1., 0.4], t);
-                    Cut { a: self.face.p(x, y + 0.5, 3.4), b: self.face.p(x, y + 0.25 - 0.35 * g * k, 2.35 - 0.35 * sag * k), ra: 0.4 * c, rb: (0.45 + 0.42 * g) * k * c }
+                    Cut { a: on(self.face, h, [x, y + 0.5, 3.4]), b: on(self.face, h, [x, y + 0.25 - 0.35 * g * k, 2.35 - 0.35 * sag * k]), ra: 0.4 * c, rb: (0.45 + 0.42 * g) * k * c }
                 }).collect();
                 self.hang(Roll::new(cuts, false, 1.6 * c, 0.25 * c), Part::Head, false);
             }
@@ -476,7 +486,7 @@ fn said(h: &HumanRecipe) -> Vec<Fat> {
     let mut all: Vec<Fat> = Vec::new();
     let over = (h.weight - 1.).max(0.);
     if over > 1e-6 {
-        all.push(Fat { at: "all".into(), much: over, sag: 0.35 + 0.3 * h.old() as f64, folds: None, lobe: None });
+        all.push(Fat { at: "all".into(), much: over, sag: 0.35 + 0.3 * h.old() as f64, folds: None, lobe: None, span: Default::default() });
     }
     all.extend(h.fat.iter().cloned());
     let mut said: Vec<Fat> = Vec::new();

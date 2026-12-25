@@ -28,8 +28,14 @@ drawn again when that room changes, so a narrower screen never pushes it out of 
   "chart":{"kind":"bar","labels":["Jan","Feb","Mar","Apr"],"series":[{"name":"Spent","values":[420,380,515,610]}],"prefix":"$"}}}
 ```
 
-`kind` is `bar` (with `stacked` or `horizontal`), `line`, `area`, `donut` or `pie`; `series` holds a
-value per label (a donut or pie draws the first, a slice per label, `center` words in its hole).
+`kind` is `bar` (with `stacked` or `horizontal`), `line`, `area` (with `stacked`), `donut`, `pie`,
+`radar` (a spoke per label, 3 or more, nothing below 0) or `heatmap` (a row per series, a square per
+label, stronger the higher). `series` holds a value per label, `null` where there is none: a line
+breaks there and a bar is left out. A donut or pie draws the first series, a slice per label,
+`center` words in its hole. A series' own `kind` (`bar`, `line` or `area`, in an upright chart of one
+of those) puts a line over bars: `{"name":"Target","kind":"line","values":[400,400,450,450]}`.
+`marks` draws dashed lines across at a value, up to 8, on a chart with axes:
+`"marks":[{"value":500,"label":"Budget","color":"$accent"}]`. `x_title` and `y_title` name the axes.
 Options: `values` (each value written), `legend` (on by default with several series and for a ring),
 `min`/`max`, `ticks` (about how many steps, 0 for none), `grid`, `prefix`/`suffix`/`decimals`,
 `smooth` and `points` (lines), `inner` (a donut's hole), `gap` (bars), `color`, `grid_color`,
@@ -77,7 +83,7 @@ lacks is refused):
 
 - `color` `{name, value}` names a colour (`#RGB`, `#RRGGBB` or `#RRGGBBAA`); any colour field of a
   node or style takes it as `"$ink"`, including gradient stops, shadows and runs. Naming it again
-  changes it everywhere it is used. Motion keys take literal colours only.
+  changes it everywhere it is used. Motion keys take a `$name` like any field.
 - `style` `{name, set}` names a look: `set` takes the style fields (fill, gradient, stroke,
   stroke_width, dash, radius, radii, shadow, shadows, opacity, blur, blend, color, font, font_size,
   font_weight, italic, underline, strike, align, line_height, letter_spacing, text_case,

@@ -267,8 +267,8 @@ fn round_by(x: f32, s: f32) -> f32 {
 }
 fn wound(x0: f32) -> f32 {
     var x = x0;
-    while x > PI { x -= TAU; }
-    while x < -PI { x += TAU; }
+    for (var i = 0u; i < 8u && x > PI; i++) { x -= TAU; }
+    for (var i = 0u; i < 8u && x < -PI; i++) { x += TAU; }
     return x;
 }
 /// How far round a ray comes out that was turned back `p` times in it.

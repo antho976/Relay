@@ -457,7 +457,7 @@ pub fn solid(n: &Now, offs: &[f32]) -> Option<Solid> {
 pub fn flecks(n: &Now) -> Vec<Vec<Line>> {
     let a = n.ask;
     // Snow is white and thick; a drop of rain is a lens, and shows the sky; dust is seen where light is behind it.
-    let (hides, gives) = match a.kind { Kind::Snow => (0.92, 1.5), Kind::Rain => (0.10, 0.9), _ => (0.12, 5.) };
+    let (hides, gives) = match a.kind { Kind::Snow => (0.92, 2.6), Kind::Rain => (0.10, 0.9), _ => (0.12, 5.) };
     let offs: Vec<f32> = (0..n.here.len()).map(|k| n.off(k)).collect();
     some(n, &offs).into_iter().map(|some| some.into_iter().map(|o| {
         let u = luck(0x666c_6563, o.own, 1);
@@ -554,7 +554,7 @@ mod tests {
     fn seen(more: serde_json::Value, time: f32, offs: &[f32]) -> Vec<Vec<One>> {
         let ask = FxAsk::read(&more, "").unwrap();
         let eye = eye();
-        some(&Now { ask: &ask, time, open: 0., here: vec![Here { at: vec![[0., 0., 1.]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1. }, offs)
+        some(&Now { ask: &ask, time, open: 0., here: vec![Here { at: vec![[0., 0., 1.]], past: Vec::new(), bare: false }], body: Vec::new(), eye: &eye, across: 800, exposure: 1., film: false }, offs)
     }
 
     #[test]

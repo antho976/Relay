@@ -16,6 +16,7 @@ each half, and where the next audit should look first.
 | Native client | `scripts/perf/native-baseline.py` | every page against a disposable engine: CPU at startup and at rest, wakeups, RSS, `perf` profile per page, `GDK_DEBUG=frames` log |
 | Readings | `BASELINE-<date>.md`, `FIXES-<date>.md`, `runs/<date>/` | the format every new reading follows (see the plugin's `perf-audit` templates); `ATTRIBUTION-2026-10-14.md` is the first with CPU counts and sampled attribution: six leads, all fixed (two in part) |
 | Design rows and their ratchet | `perf.rs` rows `op.design.*` and `path.design.*`, `scripts/perf/ratchet.py` (ceilings in `ratchet.json`), `scripts/perf/design-scale.py` | the design engine and the canvas's scene at 500 to 5,000 nodes: instruction counts, a ceiling per row, the native client's CPU per edit (`DESIGN-2026-10-20-scale.md`) |
+| Asking for a design to seeing it | `scripts/perf/design-journey.py` (about 30 s), `apps/relay-desktop/scripts/design.py` for the window's half | the whole wait, the agent's part worked out from recorded turns: calls, tokens, Relay's own time; `DESIGN-JOURNEY-2026-12-24.md` |
 | In-process lock budget | `engine.rs`: a handler holding the store lock ≥ 16 ms logs "store lock over budget" | read the log after any scenario run |
 
 **Tools the full run wants** on the measuring machine: `valgrind` (callgrind pass; the 2026-10-07

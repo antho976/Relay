@@ -21,6 +21,8 @@ use relay_bus::ops::design::{RenderBoxes, RenderIssue, RenderRect, RENDER_BOXES_
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{json, Value};
 
+mod still;
+
 /// The columns of every box row, in order.
 pub const FIELDS: [&str; 10] = ["id", "kind", "parent", "x", "y", "w", "h", "rx", "ry", "rot"];
 /// Issues an answer lists; [`issues`] counts every one it finds.
@@ -104,11 +106,12 @@ pub fn boxes(scene: &Scene, placed: &Placed, page: &str, ids: &[String], limit: 
     RenderBoxes { fields: FIELDS.map(String::from).to_vec(), rows, total, hidden }
 }
 
-/// The warning an answer carries when `boxes` left rows out, saying how to see them.
+/// The warning an answer carries when `boxes` left rows out, saying how to see them. None when it
+/// holds no row at all: none were asked for (`boxes_limit: 0`).
 pub fn more_boxes(boxes: &RenderBoxes) -> Option<String> {
     let more = (boxes.total as usize).saturating_sub(boxes.rows.len());
     let what = if more == 1 { "box" } else { "boxes" };
-    (more > 0).then(|| format!("{more} more {what}: pass nodes: [...] to measure a part, or boxes_limit up to {RENDER_BOXES_MAX}"))
+    (more > 0 && !boxes.rows.is_empty()).then(|| format!("{more} more {what}: pass nodes: [...] to measure a part, or boxes_limit up to {RENDER_BOXES_MAX}"))
 }
 
 /// A row's number, to 0.01: a whole one as an integer, so a row reads as the design does.
@@ -163,8 +166,15 @@ enum Code {
     Overflow,
     Overlap,
     TextOverlap,
+    WordsCut,
     Clipped,
     Contrast,
+    Unseen,
+    Filler,
+    Crossing,
+    SmallText,
+    SmallTarget,
+    OutOfLine,
 }
 
 impl Code {
@@ -175,6 +185,13 @@ impl Code {
             Code::TextOverlap => "text_overlap",
             Code::Clipped => "clipped",
             Code::Contrast => "contrast",
+            Code::WordsCut => "words_cut",
+            Code::Unseen => "unseen",
+            Code::Filler => "filler",
+            Code::Crossing => "crossing",
+            Code::SmallText => "small_text",
+            Code::SmallTarget => "small_target",
+            Code::OutOfLine => "out_of_line",
         }
     }
 }
@@ -208,7 +225,7 @@ struct Paint<'a> {
     grounds: Grounds,
 }
 
-/// The nodes a text can sit on (not a text, line, path, icon or group; placed, and neither clear
+/// The nodes a text can sit on (not a text, icon or group, nor a line or path with no fill; placed, and neither clear
 /// nor inside a clear one), by where they are drawn on the page, so the ground under a text is
 /// looked for among those around its centre, not among everything painted before it.
 #[derive(Default)]
@@ -226,7 +243,12 @@ impl Grounds {
     fn new(scene: &Scene, placed: &Placed, order: &[String], turned: &[bool], seen: &[f64]) -> Grounds {
         let mut grounds = Grounds::default();
         for (i, id) in order.iter().enumerate().skip(1) {
-            if seen[i] <= 0.0 || scene.node(id).is_none_or(|n| matches!(n.kind, NodeKind::Text | NodeKind::Line | NodeKind::Path | NodeKind::Icon | NodeKind::Group)) {
+            let none = |n: &Node| match n.kind {
+                NodeKind::Text | NodeKind::Icon | NodeKind::Group => true,
+                NodeKind::Line | NodeKind::Path => !shapes::fillable_line(n) || ground_of(n).is_none(),
+                _ => false,
+            };
+            if seen[i] <= 0.0 || scene.node(id).is_none_or(none) {
                 continue;
             }
             let drawn = if turned[i] { shapes::visual(scene, placed, id).map(|(r, turn)| shapes::rotated_bounds(&r, turn)) } else { placed.rect(id) };
@@ -262,14 +284,14 @@ fn cell(v: f64) -> i64 {
 }
 
 /// The problems an agent should hear about among the visible nodes of [`scope`], worst kind
-/// first (overflow, overlap, text_overlap, clipped, contrast), then in paint order; at most
+/// first (in [`Code`]'s order), then in paint order; at most
 /// [`MAX_ISSUES`], with the count of all. Rotated boxes are not where they paint, so the box
 /// checks pass over a turned node.
 ///
 /// - `overflow`: a child an auto-layout frame lays out whose box passes the frame's padding
 ///   box by more than half a px, except along the axis the frame scrolls.
 /// - `overlap`: two children an auto-layout frame lays out that share more than half a px² of
-///   their boxes; a frame whose `gap` (or a wrap's `row_gap`) is negative stacks them on purpose.
+///   their boxes; a frame whose `gap` (or a wrap's or grid's `row_gap`) is negative stacks them on purpose.
 /// - `text_overlap`: two text or sticky siblings, under any parent, drawn over each other: a
 ///   text where its words are (and its box when it has a fill), a sticky its paper and words.
 /// - `clipped`: a free child of a clipping frame (any child of one without layout, an absolute
@@ -285,28 +307,34 @@ fn cell(v: f64) -> i64 {
 ///   a faded card fades its words and its fill alike. The ground the message names is the
 ///   nearest node whose shape is painted there (the text itself when it paints a ground: an
 ///   ellipse's drawn slice, not a ring's hole; a box within its round corners) that is not a
-///   text, line, path, icon or group and is at least half opaque beside the words, else the page. A
+///   text, icon, group or unfilled line or path and is at least half opaque beside the words, else the page. A
 ///   picture over that ground, or a colour over it that does not parse, leaves nothing to
 ///   check; under it, it is passed over. Nodes are read as drawn (`Scene::node`): a `$name`
 ///   is the colour it names, and one the design does not hold leaves the kind's default.
+/// - What is wrong at rest beyond that (`still`): `text_overlap` between frames, `words_cut`,
+///   `unseen`, `filler`, `crossing`, `small_text`, `small_target` and `out_of_line`.
 ///
 /// An issue names a node in scope first; the frame, the sibling or the ground it names next
 /// may lie outside. None names first a node that sets `skip_checks`.
 pub fn issues(scene: &Scene, placed: &Placed, measure: &dyn Measure, page: &str, ids: &[String]) -> (Vec<RenderIssue>, u32) {
-    let found = all_found(scene, placed, measure, page, ids);
+    let found = all_found(scene, placed, measure, page, ids, true);
     let count = u32::try_from(found.len()).unwrap_or(u32::MAX);
     let listed = found.into_iter().take(MAX_ISSUES).map(|f| RenderIssue { code: f.code.name().into(), ids: f.ids, message: f.message, at_ms: None });
     (listed.collect(), count)
 }
 
-/// Every issue of [`issues`], worst kind first, then in paint order.
-fn all_found(scene: &Scene, placed: &Placed, measure: &dyn Measure, page: &str, ids: &[String]) -> Vec<Found> {
+/// Every issue of [`issues`], worst kind first, then in paint order; `still`: with those only a
+/// design at rest has.
+fn all_found(scene: &Scene, placed: &Placed, measure: &dyn Measure, page: &str, ids: &[String], still: bool) -> Vec<Found> {
     let (paint, inside) = Paint::new(scene, placed, measure, page, ids);
-    let mut found = Vec::new();
+    let (mut found, mut texts) = (Vec::new(), Vec::new());
     for parent in &paint.order {
         if paint.scene.children(parent).iter().any(|c| paint.wanted.contains(c)) {
-            paint.under(parent, &mut found);
+            texts.extend(paint.under(parent, &mut found));
         }
+    }
+    if still {
+        paint.still(&inside, &texts, &mut found);
     }
     found.extend(inside.iter().filter_map(|id| paint.contrast(id)));
     found.retain(|f| f.ids.first().and_then(|id| scene.node(id)).is_none_or(|n| n.skip_checks != Some(true)));
@@ -333,13 +361,13 @@ pub fn motion_issues(scene: &Scene, placed: &Placed, measure: &dyn Measure, page
         return (Vec::new(), 0);
     }
     let key = |f: &Found| (f.code, f.ids.clone());
-    let still: FxHashSet<(Code, Vec<String>)> = all_found(scene, placed, measure, page, ids).iter().map(key).collect();
+    let still: FxHashSet<(Code, Vec<String>)> = all_found(scene, placed, measure, page, ids, false).iter().map(key).collect();
     // Each new problem: when it first shows, its first message, and at how many times it shows.
     let mut seen: FxHashMap<(Code, Vec<String>), usize> = FxHashMap::default();
     let mut moving: Vec<(f64, Found, usize)> = Vec::new();
     for &t in times {
         let (posed, moved) = posed_settled(scene, placed, clocks, t, held);
-        for f in all_found(&posed, &moved, measure, page, ids) {
+        for f in all_found(&posed, &moved, measure, page, ids, false) {
             let k = key(&f);
             if matches!(f.code, Code::Overflow | Code::Overlap) || still.contains(&k) {
                 continue;
@@ -438,10 +466,10 @@ impl Paint<'_> {
         o
     }
 
-    /// The issues among `parent`'s children.
-    fn under(&self, parent: &str, found: &mut Vec<Found>) {
+    /// The issues among `parent`'s children; answers with its texts, each where its words are.
+    fn under(&self, parent: &str, found: &mut Vec<Found>) -> Vec<(&Node, Rect)> {
         let (Some(p), Some(pr)) = (self.scene.node(parent), self.placed.rect(parent)) else {
-            return;
+            return Vec::new();
         };
         let kids = self.scene.children(parent);
         let mode = p.layout_mode();
@@ -457,10 +485,11 @@ impl Paint<'_> {
                 }
             }
             let gap = p.gap.unwrap_or(0.0);
-            if gap >= 0.0 && !(mode == Layout::Wrap && p.row_gap.unwrap_or(gap) < 0.0) {
+            if gap >= 0.0 && !(matches!(mode, Layout::Wrap | Layout::Grid) && p.row_gap.unwrap_or(gap) < 0.0) {
                 let name = match mode {
                     Layout::Row => "row",
                     Layout::Column => "column",
+                    Layout::Grid => "grid",
                     _ => "wrap",
                 };
                 for (a, b, shared) in self.pairs(&flow) {
@@ -506,6 +535,7 @@ impl Paint<'_> {
             let message = format!("{} and {} are drawn over each other ({} × {} px): text over text is hard to read", a.id, b.id, fmt(shared.w), fmt(shared.h));
             found.push(self.found(Code::TextOverlap, &a.id, &b.id, message));
         }
+        texts
     }
 
     fn found(&self, code: Code, first: &str, second: &str, message: String) -> Found {
@@ -534,8 +564,8 @@ impl Paint<'_> {
     }
 
     /// Where a text or sticky is drawn, in its parent's coordinates, for `text_overlap`: a
-    /// text's words (with its box when it paints a fill), a sticky's paper and words. `None`
-    /// for any other node and a text that draws nothing.
+    /// text's words (with its box when it paints a fill), a sticky's paper and words, a line's
+    /// label. `None` for any other node and a text that draws nothing.
     fn words_drawn(&self, n: &Node, r: &Rect) -> Option<Rect> {
         let has_words = n.text.as_deref().is_some_and(|t| !t.trim().is_empty());
         let words = |x: f64, y: f64| {
@@ -557,6 +587,7 @@ impl Paint<'_> {
             }
             NodeKind::Sticky if has_words => Some(r.union(&words(r.x + STICKY_PAD, r.y + STICKY_PAD))),
             NodeKind::Sticky => Some(*r),
+            NodeKind::Line if has_words => shapes::line_label(self.scene, self.placed, n, r, self.measure).map(|label| label.rect),
             _ => None,
         }
     }
@@ -566,35 +597,45 @@ impl Paint<'_> {
     fn contrast(&self, id: &str) -> Option<Found> {
         let n = self.scene.node(id)?;
         let words = n.text.as_deref().filter(|t| !t.trim().is_empty())?;
-        let labelled = matches!(n.kind, NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Sticky);
+        let labelled = matches!(n.kind, NodeKind::Rect | NodeKind::Ellipse | NodeKind::Polygon | NodeKind::Sticky | NodeKind::Line);
         if !(n.kind == NodeKind::Text || labelled) || self.clear(id) {
             return None;
         }
         let r = self.placed.rect(id)?;
+        // A line's words are where its label is.
+        let r = if n.kind == NodeKind::Line { shapes::line_label(self.scene, self.placed, n, &r, self.measure)?.rect } else { r };
         let (ground, under, mine) = self.under_words(n, &r)?;
         let ground = &self.order[ground];
         let bg = under.clone().color();
         let own = text_color(self.scene, n);
+        // Outlined letters are read by whichever stands out more, themselves or their outline.
+        let outline = n.stroke.as_ref().filter(|_| n.kind == NodeKind::Text && n.stroke_width != Some(0.0)).and_then(|c| parse_color(c));
         let (size, weight) = (n.font_size.unwrap_or(16.0), n.font_weight.unwrap_or(400));
         let fade = mine.last().map_or(1.0, |&i| self.seen[i]);
         let runs = n.runs.as_deref().unwrap_or(&[]);
         let len = words.chars().count() as u32;
         let covered: u32 = runs.iter().map(|run| run.end.min(len).saturating_sub(run.start.min(len))).sum();
         // The words in the text's own colour, when any are outside every run, then each run.
-        let plain = (covered < len).then_some((None, own.as_str(), size, weight));
+        // A text in a gradient is as faint as its faintest colour.
+        let inks: Vec<&str> = match n.gradient.as_ref().filter(|_| n.kind == NodeKind::Text) {
+            Some(g) => g.stops.iter().map(|stop| stop.color.as_str()).collect(),
+            None => vec![own.as_str()],
+        };
+        let plain = inks.into_iter().filter(|_| covered < len).map(|ink| (None, ink, size, weight));
         let parts = runs.iter().map(|run| {
             let color = run.color.as_deref().unwrap_or(&own);
             (Some((run.start, run.end)), color, run.font_size.unwrap_or(size), run.font_weight.unwrap_or(weight))
         });
         let worst = plain
-            .into_iter()
             .chain(parts)
             .filter_map(|(chars, color, size, weight)| {
-                let ink = parse_color(color)?;
-                let mut drawn = under.clone();
-                drawn.lay(&mine, &self.opacity, ink);
-                let fg = drawn.color();
-                let ratio = contrast(&hex(fg), &hex(bg));
+                let read = |ink: [u8; 4]| {
+                    let mut drawn = under.clone();
+                    drawn.lay(&mine, &self.opacity, ink);
+                    let fg = drawn.color();
+                    (contrast(&hex(fg), &hex(bg)), ink, fg)
+                };
+                let (ratio, ink, fg) = parse_color(color).into_iter().chain(outline).map(read).max_by(|a, b| a.0.total_cmp(&b.0))?;
                 let needs = if size >= 24.0 || (size >= 18.66 && weight >= 700) { LARGE_NEEDS } else { TEXT_NEEDS };
                 (ratio < needs).then_some((ratio / needs, chars, ink, fg, ratio, needs))
             })
@@ -613,7 +654,7 @@ impl Paint<'_> {
 
     /// What is drawn under the centre of `n` (placed at `r`) before its words, with the ground
     /// they are read on and `n`'s [`Paint::chain`], to lay its words down with. Every node
-    /// painted before it there that is not a text, line, path, icon or group (itself first, when
+    /// painted before it there that is not a text, icon, group or unfilled line or path (itself first, when
     /// it paints a ground of its own) is laid down, down to the first that hides what is under
     /// it, on the page's fill. The ground is the nearest of them whose colour is at least half
     /// opaque beside the words ([`Paint::apart`]), else the page. `None` when a picture, or a
@@ -997,6 +1038,7 @@ mod tests {
         let b = boxes(&s, &p, "p1", &[], 5);
         assert_eq!((b.rows.len(), b.total), (5, 7));
         assert_eq!(more_boxes(&b).as_deref(), Some("2 more boxes: pass nodes: [...] to measure a part, or boxes_limit up to 500"));
+        assert_eq!(more_boxes(&boxes(&s, &p, "p1", &[], 0)), None, "none were asked for");
         assert_eq!(more_boxes(&boxes(&s, &p, "p1", &[], 6)).as_deref(), Some("1 more box: pass nodes: [...] to measure a part, or boxes_limit up to 500"));
         let none = boxes(&s, &p, "p1", &[], 0);
         assert_eq!((none.rows.len(), none.total), (0, 7));
@@ -1149,7 +1191,7 @@ mod tests {
         let mut spill = text("spill", "p1", [0.0, 0.0, 80.0, 20.0], &"x".repeat(30));
         (spill.w_sizing, spill.h_sizing) = (Some(Sizing::Fixed), Some(Sizing::Fixed));
         let (s, p) = page(vec![spill.clone(), text("below", "p1", [0.0, 30.0, 0.0, 0.0], "Next")]);
-        assert_eq!(codes(&all_issues(&s, &p)), [("text_overlap", vec!["spill", "below"])]);
+        assert_eq!(codes(&all_issues(&s, &p)), [("text_overlap", vec!["spill", "below"]), ("words_cut", vec!["spill"])]);
         // A wide box with few words: the words are drawn at its left, and the box is empty.
         let mut wide = text("wide", "p1", [0.0, 0.0, 300.0, 20.0], "Hi");
         wide.w_sizing = Some(Sizing::Fixed);
@@ -1255,6 +1297,24 @@ mod tests {
     }
 
     #[test]
+    fn contrast_reads_outlined_and_gradient_words_and_a_closed_lines_label() {
+        let mut title = text("t", "email", [10.0, 10.0, 0.0, 0.0], "Title");
+        (title.color, title.stroke) = (Some("#FFD60A".into()), Some("#111111".into()));
+        let codes_of = |n: Node| { let (s, p) = on_ground("#FFFFFF", n); codes(&all_issues(&s, &p)).len() };
+        assert_eq!(codes_of(title.clone()), 0, "its outline reads");
+        title.stroke = None;
+        assert_eq!(codes_of(title.clone()), 1);
+        let sweep = |a: &str, b: &str| serde_json::from_value(serde_json::json!({"kind": "linear", "stops": [{"at": 0, "color": a}, {"at": 1, "color": b}]})).ok();
+        title.gradient = sweep("#101010", "#202080");
+        assert_eq!(codes_of(title.clone()), 0, "its gradient is not its ground");
+        title.gradient = sweep("#101010", "#F0F0F0");
+        assert_eq!(codes_of(title), 1, "read by its faintest colour");
+        let mut shape = node("l", Some("email"), K::Line, [0.0, 0.0, 100.0, 40.0]);
+        (shape.points, shape.closed, shape.fill, shape.text) = (Some(vec![[0.0, 0.0], [100.0, 0.0], [100.0, 40.0], [0.0, 40.0]]), Some(true), Some("#101010".into()), Some("In".into()));
+        assert_eq!(codes_of(shape), 0, "light words on its dark fill");
+    }
+
+    #[test]
     fn contrast_flags_grey_on_white_and_spares_large_text() {
         let mut hint = text("settings-hint", "email", [10.0, 10.0, 0.0, 0.0], "Your address");
         hint.color = Some("#9A9A9A".into());
@@ -1330,6 +1390,23 @@ mod tests {
 
     /// Words in a progress ring's hole are read on what shows through it, not on the ring; the
     /// ring's own label too. A box's round corner shows what is under it.
+    #[test]
+    fn contrast_reads_the_filled_path_under_the_text() {
+        let mut arrow = node("arrow", Some("p1"), K::Path, [0.0, 0.0, 200.0, 100.0]);
+        arrow.points = Some(vec![[0.0, 0.0], [200.0, 0.0], [200.0, 0.0], [200.0, 100.0], [200.0, 100.0], [0.0, 100.0]]);
+        arrow.closed = Some(true);
+        arrow.fill = Some("#111111".into());
+        let mut words = node("words", Some("p1"), K::Text, [60.0, 40.0, 80.0, 20.0]);
+        (words.text, words.color) = (Some("Next".into()), Some("#FFFFFF".into()));
+        let faint = |nodes: Vec<Node>| {
+            let (scene, placed) = filled_page(Some("#FFFFFF"), nodes);
+            contrast_issues(&scene, &placed, &Mono, "p1").len()
+        };
+        assert_eq!(faint(vec![arrow.clone(), words.clone()]), 0, "white reads on the arrow, whatever the page is");
+        arrow.fill = None;
+        assert_eq!(faint(vec![arrow, words]), 1, "an outline alone is no ground");
+    }
+
     #[test]
     fn contrast_reads_through_a_rings_hole_and_round_corners() {
         let mut dark = node("screen", Some("p1"), K::Frame, [0.0, 0.0, 300.0, 300.0]);
@@ -1512,7 +1589,7 @@ mod tests {
         assert!(found.0[0].message.starts_with("faded: #1A1A1A at 40% opacity (drawn #A3A3A3) on #FFFFFF (email) is 2.52:1"), "{:?}", found.0);
         faded.opacity = Some(0.0);
         let (s, p) = on_ground("#FFFFFF", faded.clone());
-        assert!(all_issues(&s, &p).0.is_empty(), "a clear text is not read");
+        assert_eq!(codes(&all_issues(&s, &p)), [("unseen", vec!["faded"])], "a clear text is not read");
         (faded.opacity, faded.color) = (None, Some("#00000080".into()));
         let (s, p) = on_ground("#FFFFFF", faded);
         assert!(all_issues(&s, &p).0[0].message.starts_with("faded: #00000080 (drawn #7F7F7F) on #FFFFFF (email)"), "{:?}", all_issues(&s, &p).0);
@@ -1559,7 +1636,7 @@ mod tests {
         // Nothing inside a clear frame is under anything.
         overlay.opacity = Some(0.0);
         let (s, p) = filled_page(white, vec![overlay, sheet("#000000"), ink("note", "p1", "#111111")]);
-        assert!(all_issues(&s, &p).0.is_empty(), "{:?}", all_issues(&s, &p).0);
+        assert_eq!(codes(&all_issues(&s, &p)), [("unseen", vec!["overlay"])]);
     }
 
     #[test]

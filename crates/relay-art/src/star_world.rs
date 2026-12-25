@@ -661,7 +661,8 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             lit: share(&b, "lit", 0.)?, shop: b.bool("shop", false)?, age: share(&b, "age", 0.2)?, seed: seed(&b)? as u64,
             size: [wide, deep, high], storeys, kind, front,
         };
-        if h.age > 0.29 { anyhow::bail!("{} is up to .29: a house that somebody lives in; world.ruin(world.house(..)) is what is left of one", b.what("age")) }
+        let h = House { age: if h.age <= 0.3 { h.age.min(0.29) } else { h.age }, ..h };
+        if h.age > 0.3 { anyhow::bail!("{} is up to .3: a house that somebody lives in; world.ruin(world.house(..)) is what is left of one", b.what("age")) }
         let mut all: Vec<(String, Vec<Shape>)> = Vec::new();
         let mut put = |n: &str, s: Shape| match all.iter_mut().find(|x| x.0 == n) { Some(x) => x.1.push(s), None => all.push((n.into(), vec![s])) };
         for (k, names, xf) in h.pieces() {

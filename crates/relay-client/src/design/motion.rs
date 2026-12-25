@@ -10,6 +10,7 @@
 use super::geom::Rect;
 use super::layout::Placed;
 use super::scene::Scene;
+use super::shapes;
 use relay_bus::design::{Ease, Key, Motion, Node, NodeKind, Pose};
 use std::collections::{HashMap, HashSet};
 
@@ -161,6 +162,66 @@ impl Clocks {
 /// check reads. Text keeps its measure: a scaled text is checked at its own size.
 pub fn posed_still(scene: &Scene, placed: &Placed, clocks: &Clocks, t_ms: f64) -> (Scene, Placed) {
     pose_still(scene, placed, clocks, t_ms, |_| true)
+}
+
+/// [`posed_still`] for a window that draws the page as it plays, with what only a picture shows
+/// too: each mover's blur and gradient angle, and a line or path drawn as far as its trim, a
+/// connector along the route it has at that moment. A line's own words stand in the middle of
+/// what is drawn of it, and slide to their place as it gets there.
+pub fn posed_picture(scene: &Scene, placed: &Placed, clocks: &Clocks, t_ms: f64) -> (Scene, Placed) {
+    let (mut posed, moved) = posed_still(scene, placed, clocks, t_ms);
+    let mut poses = HashMap::new();
+    clocks.poses(scene, t_ms, &mut poses);
+    for (id, pose) in &poses {
+        // A connector being drawn on: its route's points, from the corner its own are counted from.
+        let route = posed.node(id).filter(|n| shapes::routed(n) && pose.trim.is_some_and(|trim| trim < 1.0)).map(|n| {
+            let (points, curved) = shapes::line_points(&posed, &moved, n);
+            let points = if curved && points.len() == 4 { shapes::flatten_curve(&points) } else { points };
+            let r = moved.rect(id).unwrap_or_default();
+            points.into_iter().map(|(x, y)| [x - r.x, y - r.y]).collect::<Vec<_>>()
+        });
+        let Some(n) = posed.node_mut(id) else { continue };
+        if let Some(route) = route {
+            n.points = Some(route);
+            (n.from, n.to, n.route) = (None, None, None);
+        }
+        if pose.blur.is_some() {
+            n.blur = pose.blur;
+        }
+        if let (Some(angle), Some(gradient)) = (pose.angle, n.gradient.as_mut()) {
+            gradient.angle = Some(angle);
+        }
+        let Some(trim) = pose.trim.filter(|trim| *trim < 1.0) else { continue };
+        let closed = n.closed == Some(true);
+        let Some(points) = n.points.as_mut().filter(|points| points.len() > 1) else { continue };
+        if closed {
+            points.push(points[0]);
+        }
+        cut_line(points, trim);
+        (n.closed, n.arrow_end) = (None, None);
+        if points.len() < 2 {
+            n.hidden = Some(true);
+        }
+    }
+    (posed, moved)
+}
+
+/// Leaves the first `share` (0 to 1) of the way along `points`.
+fn cut_line(points: &mut Vec<[f64; 2]>, share: f64) {
+    let long = |w: &[[f64; 2]]| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+    let mut left = points.windows(2).map(long).sum::<f64>() * share.max(0.0);
+    if left <= 0.0 {
+        return points.truncate(1);
+    }
+    for i in 1..points.len() {
+        let piece = long(&points[i - 1..=i]);
+        if piece >= left {
+            let (from, to, part) = (points[i - 1], points[i], left / piece);
+            points[i] = [from[0] + (to[0] - from[0]) * part, from[1] + (to[1] - from[1]) * part];
+            return points.truncate(i + 1);
+        }
+        left -= piece;
+    }
 }
 
 /// [`posed_still`] as motion's checks read it (`boxes::motion_issues`): a mover whose clock still
@@ -439,6 +500,64 @@ mod tests {
             node(json!({"id": "d", "parent": "h", "kind": "rect", "w": 10, "h": 10, "motion": moving(9000)})),
             node(json!({"id": "s", "parent": "p", "kind": "rect", "w": 10, "h": 10})),
         ])
+    }
+
+    /// A window that plays a page shows what the engine's pictures do: a line as far as it is
+    /// drawn, a blur and a gradient on their way.
+    #[test]
+    fn a_page_as_it_plays_has_its_blur_its_angle_and_half_a_line() {
+        let keys = |from: Value, to: Value| {
+            let (mut from, mut to) = (from, to);
+            (from["at_ms"], to["at_ms"]) = (json!(0), json!(1000));
+            json!({"ease": "linear", "keys": [from, to]})
+        };
+        let scene = Scene::new(vec![
+            node(json!({"id": "p", "kind": "page"})),
+            node(json!({"id": "soft", "kind": "rect", "parent": "p", "w": 10, "h": 10, "motion": keys(json!({"blur": 0}), json!({"blur": 8}))})),
+            node(json!({"id": "sweep", "kind": "rect", "parent": "p", "w": 10, "h": 10, "motion": keys(json!({"angle": 0}), json!({"angle": 180})),
+                "gradient": {"kind": "linear", "stops": [{"at": 0, "color": "#000000"}, {"at": 1, "color": "#FFFFFF"}]}})),
+            node(json!({"id": "wire", "kind": "line", "parent": "p", "points": [[0, 0], [30, 0], [30, 50]], "arrow_end": true, "motion": keys(json!({"trim": 0}), json!({"trim": 1}))})),
+        ]);
+        let placed = Placed::default();
+        let clocks = Clocks::new(&scene, "p");
+        let at = |ms: f64| posed_picture(&scene, &placed, &clocks, ms).0;
+        let half = at(500.0);
+        assert_eq!(half.node("soft").unwrap().blur, Some(4.0));
+        assert_eq!(half.node("sweep").unwrap().gradient.as_ref().unwrap().angle, Some(90.0));
+        let wire = half.node("wire").unwrap();
+        assert_eq!((wire.points.clone().unwrap(), wire.arrow_end), (vec![[0.0, 0.0], [30.0, 0.0], [30.0, 10.0]], None));
+        assert!(at(0.0).node("wire").unwrap().is_hidden(), "nothing of it is drawn yet");
+        assert_eq!(at(1000.0).node("wire").unwrap().arrow_end, Some(true), "whole again, with its head");
+    }
+
+    #[test]
+    fn a_connector_is_drawn_on_along_its_route() {
+        let keys = |from: Value, to: Value| {
+            let (mut from, mut to) = (from, to);
+            (from["at_ms"], to["at_ms"]) = (json!(0), json!(1000));
+            json!({"ease": "linear", "keys": [from, to]})
+        };
+        let scene = Scene::new(vec![
+            node(json!({"id": "p", "kind": "page"})),
+            node(json!({"id": "a", "kind": "rect", "parent": "p"})),
+            node(json!({"id": "b", "kind": "rect", "parent": "p"})),
+            node(json!({"id": "wire", "kind": "line", "parent": "p", "from": "a", "to": "b", "route": "elbow", "arrow_end": true, "motion": keys(json!({"trim": 0}), json!({"trim": 1}))})),
+        ]);
+        let mut placed = Placed::default();
+        placed.rects.insert("a", Rect::new(0.0, 0.0, 40.0, 40.0));
+        placed.rects.insert("b", Rect::new(140.0, 200.0, 40.0, 40.0));
+        placed.rects.insert("wire", Rect::new(10.0, 10.0, 0.0, 0.0));
+        let clocks = Clocks::new(&scene, "p");
+        let long = |points: &[(f64, f64)]| points.windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum::<f64>();
+        let whole = shapes::line_points(&scene, &placed, scene.node("wire").unwrap()).0;
+        let (posed, moved) = posed_picture(&scene, &placed, &clocks, 500.0);
+        let wire = posed.node("wire").unwrap();
+        let half = shapes::line_points(&posed, &moved, wire).0;
+        assert_eq!((half[0], wire.arrow_end), (whole[0], None));
+        assert!((long(&half) - long(&whole) / 2.0).abs() < 1e-6, "{half:?} of {whole:?}");
+        assert!(posed_picture(&scene, &placed, &clocks, 0.0).0.node("wire").unwrap().is_hidden());
+        let done = posed_picture(&scene, &placed, &clocks, 1000.0).0;
+        assert_eq!((done.node("wire").unwrap().from.as_deref(), done.node("wire").unwrap().arrow_end), (Some("a"), Some(true)), "whole again, and a connector");
     }
 
     #[test]

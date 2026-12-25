@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 const CHILDREN: &str = "SELECT node_id, body FROM design_nodes WHERE design_id = ?1 AND parent_id = ?2 ORDER BY ord, node_id";
 
 /// What an update of a chart frame changes that its parts are drawn from.
-pub(super) const DRAWN_FROM: &[&str] = &["chart", "w", "h", "width", "height", "padding"];
+pub(super) const DRAWN_FROM: &[&str] = &["chart", "w", "h", "width", "height", "aspect", "padding"];
 
 /// Node `?2` and every node inside it as far as `?3` levels down, through the parent index and
 /// then the primary key (`CROSS JOIN` keeps `down` the outer loop of both, as `HEIGHT` in apply

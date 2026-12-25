@@ -150,32 +150,35 @@ pub fn head(b: &Base, like: &Like) -> Head {
     let mut pulls: Vec<Pull> = Vec::new();
     let mut pull = |at: V3, r: V3, by: V3| if len(by) > 1e-5 { pulls.push(Pull { at, r, by }) };
     // ---- forehead and brow
-    let fore = f("forehead") + 0.75 * young - if m > 0. { 0.12 } else { 0.10 } * m;
+    let fore = f("forehead") + 0.75 * young - if m > 0. { 0.12 } else { 0.50 } * m;
     // It leans from the brow up.
     pull([0., -8.6, 7.2], [8.5, 6., 6.4], [0., -0.72 * fore, 0.10 * fore]);
     // Hers is round, foremost in its middle.
-    pull([0., -9.2, 4.8], [7.5, 5., 4.4], [0., -0.14 * soft, 0.]);
     pull([0., -5.6, 9.6], [8.5, 6.0, 4.8], [0., -0.60 * soft, 0.34 * soft]);
-    let brow = f("brow") + if m > 0. { 0.36 } else { 0.22 } * m - 0.45 * young;
+    let brow = f("brow") + if m > 0. { 0.36 } else { 0.85 } * m - 0.45 * young;
     // A ridge stands out; where there is none the forehead runs straight down to the eyes.
     let (tall, far) = if brow > 0. { (2.0, 0.46) } else { (2.3, 0.26) };
     pull([2.5, -9.4, 2.1], [3.8, 3., tall], [0., -far * brow, -0.16 * brow]);
     pull([0., -9.6, 2.0], [2.6, 2.4, tall], [0., -0.55 * far * brow, 0.]);
     pull([4.9, -7.7, 1.7], [2.4, 2.8, tall], [0.10 * brow, -0.20 * brow, 0.]);
     // Her brow runs down into the nose nearly level, with no knob at its inner ends.
-    pull([0., -9.1, 0.7], [2.6, 1.8, 1.6], [0., -0.22 * soft, 0.]);
-    pull([0., -9.8, 2.2], [1.6, 1.8, 1.4], [0., 0.08 * soft, 0.]);
+    pull([0., -9.1, -0.1], [2.4, 1.8, 1.5], [0., -0.24 * soft, 0.]);
+    pull([0.66, -9.5, 1.9], [0.7, 1.6, 1.4], [0., -0.05 * soft, 0.]);
+    // It is arched, highest over the outer third.
+    pull([4.0, -8.8, 2.2], [2.6, 2.8, 1.9], [0., 0., 0.26 * soft]);
     // ---- nose
     let nl = f("nose_long") + if m > 0. { 0.30 } else { 0.16 } * m - 0.75 * young + 0.22 * old;
     // However short, it is still a nose.
     let nl = if nl < 0. { nl / (1. - 0.6 * nl) } else { nl };
-    let nw = 0.30 * f("nose_wide") + 0.06 * m - 0.05 * young + 0.05 * old + 0.06 * heavy;
-    let hump = f("nose_bridge") + 0.22 * m - 0.85 * young;
-    let up = f("nose_tip") - if m > 0. { 0.16 } else { 0.42 } * m + 0.55 * young - 0.30 * old;
+    let after = { let x = f("nose_long"); if x < 0. { x / (1. - 0.6 * x) } else { x } };
+    let nw = 0.30 * f("nose_wide") + 0.06 * m.max(0.) - 0.05 * young + 0.05 * old + 0.06 * heavy;
+    let hump = f("nose_bridge") + if m > 0. { 0.30 } else { -0.10 } * m - 0.85 * young;
+    let up = f("nose_tip") - if m > 0. { 0.55 } else { 0.24 } * m + 0.55 * young - 0.30 * old;
     pull([0., -10.2, -1.4], [3.0, 3.2, 3.2], [0., -0.38 * hump, 0.]);
     pull([0., -9.2, 0.3], [2.3, 2.0, 2.0], [0., -0.19 * hump, 0.]);
-    // Her bridge dips a little and her tip is rounder.
-    pull([0., -9.9, -1.7], [2.4, 2.8, 2.4], [0., 0.16 * soft, 0.]);
+    // Hers stands out as far for its length, and dips a little.
+    pull([0., -9.9, -1.7], [2.4, 2.8, 2.4], [0., -0.10 * soft, 0.]);
+    pull([0., -11.4, -4.0], [2.4, 2.6, 2.2], [0., -0.16 * soft, 0.]);
     pull([0., -11.6, -4.1], [1.6, 2.0, 1.6], [0., 0.10 * up, 0.42 * up]);
     // ---- cheeks
     let bones = f("cheekbones") + if m > 0. { 0.10 } else { 0.35 } * m + 0.25 * lean - 0.45 * young - 0.15 * heavy;
@@ -188,16 +191,22 @@ pub fn head(b: &Base, like: &Like) -> Head {
     pull([0., -6.4, -11.6], [4.6, 4.4, 2.6], [0., -0.25 * heavy, -1.5 * heavy + 0.30 * lean - 0.25 * old]);
     pull([6.6, -4.4, 2.2], [2.2, 3.4, 3.2], [-0.24 * lean - 0.22 * old + 0.12 * young, 0., 0.]);
     // ---- jaw and chin
-    let chin = f("chin") + if m > 0. { 0.18 } else { 0.40 } * m - 0.85 * young;
+    let chin = f("chin") + if m > 0. { 0.18 } else { 0.06 } * m - 0.85 * young;
     pull([0., -9.6, -10.3], [3.2, 2.8, 2.3], [0., -0.62 * chin, -0.32 * chin]);
-    pull([1.6, -9.0, -10.3], [2.6, 2.8, 2.4], [if m > 0. { 0.26 } else { 0.42 } * m, 0., 0.]);
+    pull([0., -9.2, -11.0], [4.2, 4.4, 2.6], [0., 0., 0.24 * soft]);
+    pull([1.6, -9.0, -10.3], [2.6, 2.8, 2.4], [if m > 0. { 0.26 } else { 0.20 } * m, 0., 0.]);
     // The jaw's corner under the ear: square on a man, drawn in and up on a woman.
     pull([5.3, -1.2, -7.6], [2.0, 3.4, 2.4], [if m > 0. { 0.16 } else { 0.10 } * m, 0., if m > 0. { -0.26 } else { -0.34 } * m]);
     // The hollow between cheekbone and jaw, filled on a woman.
     pull([4.5, -6.6, -5.4], [2.2, 2.8, 2.4], [-0.07 * m.max(0.), 0.10 * m.max(0.), 0.]);
     // Her cheek is one pad from under the eye to beside the mouth, its outline one curve down to the chin.
     pull([3.7, -8.0, -3.7], [3.0, 3.2, 3.0], [0.10 * soft, -0.40 * soft, 0.]);
-    pull([4.8, -6.2, -5.8], [3.4, 4.6, 4.8], [0.46 * soft, -0.44 * soft, 0.]);
+    // From the lid down to it runs one even slope.
+    pull([2.5, -8.6, -2.35], [1.9, 2.2, 1.1], [0., -0.12 * soft, 0.]);
+    pull([2.7, -8.4, -1.25], [1.7, 2.0, 0.7], [0., 0.10 * soft, 0.]);
+    pull([4.8, -6.2, -5.2], [3.4, 4.6, 4.8], [0.26 * soft, -0.40 * soft, 0.]);
+    // Beside the chin the jaw's body is as full.
+    pull([3.4, -7.6, -9.4], [2.4, 2.2, 1.9], [0.30 * soft, -0.04 * soft, 0.]); pull([2.6, -4.6, -11.9], [1.8, 2.6, 1.1], [-0.26 * soft, 0., 0.10 * soft]);
     pull([5.4, -3.6, -6.0], [2.8, 5.0, 4.8], [0.36 * soft, -0.05 * soft, 0.]);
     pull([4.4, -4.6, -8.6], [2.6, 4.2, 2.6], [0.24 * soft, -0.10 * soft, 0.]);
     // ---- the profile: one that comes forward in the middle, or one whose brow and chin do
@@ -207,7 +216,9 @@ pub fn head(b: &Base, like: &Like) -> Head {
     pull([0., -9.0, 5.6], [7.5, 5.0, 5.0], [0., 0.30 * round, 0.]);
     // ---- mouth
     let out = f("mouth_out") + 0.12 * young;
-    pull([0., -9.8, -7.1], [3.8, 3.2, 3.0], [0., -0.62 * out, 0.]);
+    // The teeth's whole arch goes, wide and to the chin, and the lips a little more: no ball under the nose.
+    pull([0., -9.4, -7.6], [5.4, 4.6, 4.2], [0., -0.42 * out, 0.]);
+    pull([0., -9.8, -7.1], [3.4, 2.4, 1.5], [0., -0.14 * out, 0.]);
     // ---- ageing: bags under the eyes, the brow sunk, the corners of the mouth drawn down
     pull([3.3, -8.4, -1.2], [1.8, 1.4, 0.9], [0., -0.28 * old, -0.12 * old]);
     // The cheek hangs over the line from the nose to the mouth, and the jaw's edge sags beside the chin.
@@ -218,21 +229,21 @@ pub fn head(b: &Base, like: &Like) -> Head {
     pull([2.7, -8.7, -7.2], [1.6, 2., 1.4], [0., 0.05 * old, -0.16 * old]);
 
     let long = 0.12 * f("jaw_long") + 0.006 * m - 0.13 * young + 0.03 * lean;
-    let wide = 0.13 * f("jaw_wide") + if m > 0. { 0.036 } else { 0.070 } * m - 0.09 * young + 0.05 * heavy - 0.02 * lean;
+    let wide = 0.13 * f("jaw_wide") + if m > 0. { 0.024 } else { 0.030 } * m - 0.09 * young + 0.05 * heavy - 0.02 * lean;
     let skull = 0.08 * f("skull") + 0.05 * young;
     let broad = 0.075 * f("face_wide") - 0.012 * lean;
-    let size = 1. + { let x = f("eye_size"); if x > 0. { 0.34 * x } else { 0.26 * x } } + 0.17 * young - if m > 0. { 0.025 } else { 0.05 } * m;
+    let size = 1. + { let x = f("eye_size"); if x > 0. { 0.34 * x } else { 0.26 * x } } + 0.17 * young - if m > 0. { 0.025 } else { 0.08 } * m;
     let sunk = 0.35 * f("eye_deep") + 0.07 * m - 0.10 * young + 0.10 * old;
     let aside = 0.40 * f("eye_wide") + 0.75 * (size - 1.).max(-0.2);
-    let tilt = 0.15 * f("eye_tilt") - 0.012 * m - 0.05 * old;
-    let open = 0.38 * f("eye_open") - 0.16 * old - 0.03 * m;
+    let tilt = 0.15 * f("eye_tilt") - if m > 0. { 0.012 } else { 0.035 } * m - 0.05 * old;
+    let open = 0.09 + 0.38 * f("eye_open") - 0.16 * old - 0.05 * m;
     let droop = f("lids") + 0.75 * old + 0.18 * m;
     let single = f("eye_fold");
-    let mouth_wide = 0.24 * f("mouth_wide") + if m > 0. { 0.03 } else { 0.07 } * m - 0.13 * young;
-    let lips = f("lips") - if m > 0. { 0.16 } else { 0.62 } * m - 0.42 * old + 0.10 * young;
+    let mouth_wide = 0.24 * f("mouth_wide") + 0.012 * m.max(0.) - 0.03 * m.min(0.) - 0.13 * young;
+    let lips = f("lips") - 0.14 * m - 0.42 * old + 0.10 * young;
     // Full lips are full, not a beak.
     let lips = if lips > 0. { lips / (1. + 0.38 * lips) } else { lips };
-    let ears = 0.90 + if f("ears") > 0. { 0.36 } else { 0.20 } * f("ears") + 0.08 * old + 0.03 * m + 0.05 * young;
+    let ears = 1.04 + if f("ears") > 0. { 0.36 } else { 0.20 } * f("ears") + 0.08 * old + 0.05 * young;
     let (ear_out, point) = (f("ears_out"), f("ears_point").max(0.));
 
     // The regions alone, at a place of the usual head.
@@ -244,12 +255,16 @@ pub fn head(b: &Base, like: &Like) -> Head {
         d = add(d, mul(sub(q, [0., 1., 1.]), skull * w));
         // The whole of it broader or narrower, its middle less so.
         d[0] += q[0] * broad * (0.45 + 0.55 * ease((q[0] - 1.) / 4.));
-        // The face below the nose's root, longer or shorter.
+        // The face below the nose's root, longer or shorter: the lip under the nose least of all, and the chin takes what that leaves.
         let front = ease((1.5 - q[1]) / 5.);
-        if q[2] < -1. { d[2] += (q[2] + 1.) * long * front }
+        if q[2] < -1. { d[2] += (q[2] + 1. + 1.5 * (ease((-4.6 - q[2]) / 2.0) - ease((-8.4 - q[2]) / 2.6))) * long * front }
+        // What is under the nose goes most of the way with it: the lip between them is neither an ape's nor none.
+        d[2] -= 0.30 * after * ease((-4.6 - q[2]) / 1.4) * front;
         // The jaw, from its corner to beside the chin.
         let low = ease((-0.8 - q[2]) / 7.0) * ease((q[0] - 1.6) / 2.6) * ease((3. - q[1]) / 3.);
         d[0] += q[0] * wide * low;
+        // Hers is an oval: under the mouth it draws in to a small round chin.
+        if soft > 0. && q[1] < -1. { d[0] -= q[0] * 0.135 * soft * ease((-5.0 - q[2]) / 5.4) * ease((q[2] + 14.4) / 3.4) * ease((-q[1] - 1.) / 3.) * (0.4 + 0.6 * ease((q[0] - 1.) / 2.2)) }
         // The nose as a whole, longer or shorter: what stands out most goes furthest, so its line stays a line.
         if q[1] < -8.6 && q[0] < 2.9 && q[2] < 1.2 && q[2] > -6.2 {
             let w = ease((2.9 - q[0]) / 1.3) * ease((q[2] + 6.2) / 1.3) * ease((1.2 - q[2]) / 1.6);
@@ -258,7 +273,7 @@ pub fn head(b: &Base, like: &Like) -> Head {
         }
         // Her bridge is as wide as it is round, and runs out into the cheeks.
         if soft > 0. && q[1] < -8.4 && q[0] < 2.2 {
-            d[0] += q[0] * 0.20 * soft * ease((0.8 - q[2]) / 1.2) * ease((q[2] + 4.6) / 1.2) * ease((2.2 - q[0]) / 1.0);
+            d[0] += q[0] * 0.04 * soft * ease((0.8 - q[2]) / 1.2) * ease((q[2] + 4.6) / 1.2) * ease((2.2 - q[0]) / 1.0);
         }
         // The nose's wings and its sides.
         if q[1] < -8.8 && q[2] < 0.6 && q[2] > -5.2 && q[0] < 2.6 {
@@ -295,6 +310,9 @@ pub fn head(b: &Base, like: &Like) -> Head {
                     let s = (1. - top * top * 0.6) * droop;
                     let (dy, dz) = [(0., 0.), (0., -0.05), (0., -0.05), (0., -0.06), (-0.03, -0.10), (-0.07, -0.17), (-0.03, -0.08), (0., 0.)][*r as usize];
                     t[1] += dy * s; t[2] += dz * s;
+                    // Her brow rounds off into the socket with no ledge over the lid.
+                    t[1] += [0., 0., 0., -0.02, -0.06, -0.12, 0.28, 0.06][*r as usize] * soft * (1. - 0.5 * top * top);
+                    t[2] += [0., 0., 0., 0., 0.02, 0.06, 0.12, 0.][*r as usize] * soft;
                 }
                 if single > 0. && (*k < 7 || *k == 15) {
                     // No crease: the fold is full and lies over the lid, down past the inner corner.
@@ -342,18 +360,19 @@ pub fn head(b: &Base, like: &Like) -> Head {
         }
         // ---- the ear about its root
         if let Of::Ear(r, _) = of {
-            let root = [6.95, -0.3, -1.2];
+            // It grows back from its front edge, which stays on the cheek.
+            let root = [6.95, -1.05, -1.2];
             let d = sub(*q, root);
             let w = [0.25, 0.7, 1., 1., 1., 1., 1., 1.][*r as usize];
             let mut t = mul(d, 1. + (ears - 1.) * w);
             // Out from the skull about the line of its root.
-            let a = (0.24 * ear_out - 0.10) * w;
+            let a = (0.24 * ear_out + 0.02) * w;
             let (s, c) = a.sin_cos();
-            let from = (t[1] + 0.6).max(0.);
+            let from = (t[1] + 0.15).max(0.);
             t = [t[0] + from * s, t[1] + from * (c - 1.) - t[0].max(0.) * s * 0.3, t[2]];
             // Drawn out to a point, back and up.
             let u = ((t[2] - 0.8) / 2.6).max(0.) * w;
-            let mid = d[1] - 0.6;
+            let mid = d[1] - 1.35;
             t[2] += 3.6 * point * u.powi(2) * (1. - 0.12 * mid * mid).max(0.3);
             t[1] += (1.9 * u.powi(2) - 0.45 * mid * u.min(1.6)) * point;
             t[0] += 0.5 * u * point;
@@ -364,7 +383,7 @@ pub fn head(b: &Base, like: &Like) -> Head {
     }).collect();
     // The rim of the ear's root lies in the head's own skin.
     for (p, (q, of)) in on.iter_mut().zip(b.on.iter().zip(&b.of)) {
-        if let Of::Ear(0, _) = of { *p = lerp(*p, add(*q, moved(*q)), 0.6) }
+        if let Of::Ear(r @ 0..=1, _) = of { *p = lerp(*p, add(*q, moved(*q)), [0.8, 0.45][*r as usize]) }
     }
     Head { on, eye }
 }

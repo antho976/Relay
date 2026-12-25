@@ -4,12 +4,14 @@ pub const SPEC: &str = r#"Swords, scabbards, hinges, hasps, handles, keyhole pla
 or f.add(kit, at=...) puts in all its materials; mats={"Iron": "Black"} renames them, kit.move(at=, rot=, scale=) moves it whole. What you do not
 paint looks like its stuff (steel, iron, brass, leather, linen). Fittings lie on a wall that looks to -Y, their back at y=0: .move(rot=(0,0,180)) for the
 other side, rot=(-90,0,0) for one lying on top.
-forge.sword(kind)     arming longsword greatsword falchion sabre rapier dagger seax. Origin where the blade leaves the guard, point up +Z.
+forge.sword(kind)     arming longsword greatsword falchion sabre rapier dagger seax. Origin where the blade leaves the guard, point up +Z,
+  edges to +X and -X, its flats to -Y and +Y: a line engraved on one is along=[(0, -.01, .08), (0, -.01, .5)] on "Blade".
+  f.add(sword, at="grip_r") and f.grip("hand_r"): a fist round its handle, under the guard; f.grip("hand_l", "grip_r") goes below that
   long wide thick m   section= diamond fuller hollow lens single   fuller=.6 how far up it goes   taper=.62 its width at the point   point=.085 m
   ground=.004 the edge's facet   curve=.04 (sabres)   guard= cross flared ring disc none, across= lean=   grip= m   wrap= wire leather cord wood
   pommel= wheel pear ball disc lobed cap, knob= its radius   (Blade Steel Grip Wire Brass)
 forge.scabbard(sword, hang="hanger")   wood and leather to that sword's own shape, throat and chape of metal, the sword in it (holds=False: empty; Scabbard Brass Strap Thread)
-  hang= hanger (two straps to the belt) frog none   tilt=22 degrees   belt=.045 the belt's height it goes round   drop=.075 m below it
+  hang= hanger (two straps to the belt) frog none   tilt=40 degrees (a frog 22)   belt=.045 the belt's height it goes round   drop=.075 m below it
   f.add(forge.scabbard(s), at="pelvis@95") hangs it from the belt there: plumb in every clip, on a bone of its own
 forge.pouch(wide, tall, shut="buckle"|"button")   forge.flask(r)   forge.quiver(arrows=12)   leather, hung over the belt the same way (Leather Brass Thread; Wood Feather)
 Ornament in the round, bevelled, keeled, sharp at its edge (Metal, Gem): x right, y up, z out, so f.add(it, "Bronze", at="spine_04@0", both=, sink=) sets it on what is worn there
@@ -28,6 +30,19 @@ forge.keyhole(wide)   (all fittings: Iron, and Brass for pins and trim) a shield
 forge.dial(r, name, scale=(0, 100, 10), reads=63)   strokes and numbers behind glass, a needle (Case Face Ink Needle Glass); minor=5 strokes between, sweep=270
 forge.knob(kind, r, name, scale=(0, 10, 1), reads=3)   fluted knurled pointer wing; its scale and name printed on the panel, clear of it (Knob White)
 forge.switch(name, up=True)   a toggle (Steel White)      dials, knobs and switches look to -Y from a panel at y=0
+forge.chimney("onion", r=.055, high=.13)   a lamp's glass (tube globe), its lips beads, in a gallery at z=0 with springs that lean on it and a ring over it
+  (Glass Brass)   prongs=4   cap=False without the ring   thick= m
+forge.nameplate(text, wide=.08)   a maker's plate, "\n" between its lines: printed clear of its rivets, no wear over what is to be read (Brass Ink)
+forge.strap(pts, wide=.03, ends="loops")   along a line of points (path.spline(..)): its ends folded round the rings whose middles the line ends in
+  (ring=.0025 their thickness) and sewn, or ends="rivets" plain; buckle=.5 how far along; out=(0,0,1) where its flat side looks (Strap Brass Thread)
+  of="webbing" woven cotton with a round selvedge, a radio's or a rifle's (Webbing Steel Thread): tex.like("webbing")
+  on=: what it is fastened to, a solid or the asset so far. A staple is riveted on at each end, the strap folded round it and sewn. sag=.03 it hangs
+forge.boards((w, h))  boards side by side, each a part with its own grain, end grain at its ends (Wood; Iron: nails): a door, a crate's side, a table's top
+  many=   along="x"|"z"   thick= m   gap=.0015   battens=2 nailed across the back   worn=.45   broken=.3 a share broken through, splintered   seed=
+forge.chest((w, d, h))  of such boards, bound in iron, on runners, its front to -Y (Wood Iron Brass)   lid= round flat   rise= m   bands=3   boards= high
+  lock= padlock pin key none   handles=   open= degrees   broken=   only="body" | "lid": the lid on a bone at (0, d/2, .028 + h)
+forge.wire(pts, on, r=.0025, ends="eyes")   a bail, a guard, a rail (Iron): its ends are brought to the surface of `on` and joined to it: an eye with
+  the wire hooked through, "collars", "solder" or "plain". on=a: the asset so far. Draw it roughly to there, within 0.1 m
 forge.fasten(a, b, kind)   the fasteners that hold solid a on solid b, both already where they are: one in each corner of a's face, a little in
   from its edge, the rest evenly between; one row down a narrow band; where a only crosses b (laths, a fence), there; none where it would hold nothing.
   kind= rivets nails screws bolts roses studs stitches, or weld: a bead all along where a stands on b or comes out of it

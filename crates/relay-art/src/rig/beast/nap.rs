@@ -120,13 +120,15 @@ impl Nap {
     /// it that is, its own number, and where across it, -1 to 1.
     pub fn on(&self, p: V3, n: V3) -> [f32; 4] {
         let b = bucket(p.map(|x| (x / self.cell).floor() as i32), self.from.len() - 1);
-        let (mut best, mut clear) = ([0., 0., 0.5, 0.], 0.6);
+        // Between the hairs of a coat their roots show softly; where none grows on this side there is nothing.
+        let (mut best, mut clear, mut coat) = ([0., 0., 0.5, 0.], 0.6, false);
         for i in &self.of[self.from[b] as usize..self.from[b + 1] as usize] {
             let h = &self.hairs[*i as usize];
             let d = sub(p, h.at);
             let long = len(h.to);
             let a = dot(d, h.to) / (long * long);
             if !(0. ..1.).contains(&a) || dot(n, h.n) < 0.25 || dot(d, h.n).abs() > 0.45 * long { continue }
+            coat = true;
             let w = h.wide * (0.55 + 0.45 * (a * 4.).min(1.)) * (1. - a * a * a);
             let k = (dot(d, h.side) - h.bow * a * a) / w.max(1e-7);
             if k.abs() >= 1. { continue }
@@ -134,6 +136,7 @@ impl Nap {
             let high = 0.18 + 0.44 * a + 0.38 * h.own - 0.16 * k * k;
             if high > best[0] { (best, clear) = ([high, a, h.own, k], h.clear) }
         }
+        if !coat { return best }
         let like = |x: f32, all: f32| all + (x - all) * clear;
         [like(best[0], 0.72), like(best[1], 0.7), like(best[2], 0.5), best[3]]
     }
@@ -150,7 +153,8 @@ mod tests {
         let s = nap(0.0005);
         let here = |i: usize| s.on([0.03 + 0.0007 * (i % 200) as f32, 0.03 + 0.0007 * (i / 200) as f32, 0.], [0., 0., 1.]);
         let all: Vec<[f32; 4]> = (0..40_000).map(here).collect();
-        let bare = all.iter().filter(|x| x[0] == 0.).count();
+        // Roots alone: less than the lowest of a hair gives.
+        let bare = all.iter().filter(|x| x[0] < 0.29).count();
         assert!(bare < 40_000 * 8 / 100, "{bare} of 40000 places have no hair on them");
         // It is hairs: a step across them another begins, a step along them the same goes on.
         let same = |by: [f32; 2]| (0..4000).filter(|i| { let p = [0.03 + 0.0017 * (i % 80) as f32, 0.03 + 0.0025 * (i / 80) as f32, 0.]; s.on(p, [0., 0., 1.])[2] == s.on([p[0] + by[0], p[1] + by[1], 0.], [0., 0., 1.])[2] }).count();

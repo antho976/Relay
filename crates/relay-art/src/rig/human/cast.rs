@@ -63,7 +63,7 @@ pub fn face(h: &HumanRecipe, b: &Bones) -> Face {
     };
     // The brow lies on the edge of the bone: between the socket's rim and the loop over it.
     let over = |k: usize, t: f32| lerp(named(&format!("Ef{k}")), named(&format!("Eg{k}")), t);
-    f.brow = super::growth::BROW.iter().map(|(k, t)| { let q = over(*k, *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
+    f.brow = super::growth::brow_lies(h.masc as f32 * (1. - 0.7 * h.young())).iter().map(|(k, t)| { let q = over(*k, *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
     let on = |v: &[u32]| -> Vec<V3> { c.nets.chain(v).iter().map(|v| p(fine[*v as usize])).collect() };
     let mut lids = [on(&row(c, "Ea", 0..9)), on(&row(c, "Ea", (8..16).chain([0])))].map(|l| l.iter().map(|q| { let e = f.at_eye(*q); [e[0], e[1]] }).collect::<Vec<_>>());
     let level = |mut l: Vec<[f32; 2]>| { l.sort_by(|a, b| a[0].total_cmp(&b[0])); l.dedup_by(|a, b| a[0] - b[0] < 1e-6); l };
@@ -312,14 +312,26 @@ impl Cast {
         let heed: Vec<f32> = heed.iter().zip(&b.nets.0[0].faces).map(|(h, f)| if f.iter().filter(|v| rims.contains(v)).count() > 1 { h * 2. } else { *h }).collect();
         let heed: Vec<f32> = heed.iter().enumerate().map(|(i, h)| if self.borne.get(i) == Some(&true) { h * 8. } else { *h }).collect();
         let level = |f: usize, may: f32| (0..miss.len()).find(|l| miss[*l][f] * heed[f] < may).unwrap_or(miss.len());
-        let count = |may: f32| (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may) { 0 => n - 2, l => (n * 2) << (2 * (l - 1)) } }).sum::<usize>();
+        // Round its open end no edge is long beside the rest: the body's skin has one size there, and would crowd against it.
+        let end: Vec<f32> = b.nets.0[0].faces.iter().map(|f| {
+            let last = |v: u32| matches!(b.of[v as usize], Of::Neck(t) if t >= 1.);
+            (0..f.len()).map(|k| (f[k], f[(k + 1) % f.len()])).filter(|e| last(e.0) && last(e.1)).map(|e| len(sub(self.at[e.0 as usize], self.at[e.1 as usize]))).fold(0., f32::max)
+        }).collect();
+        let least = |may: f32| {
+            let mut l: Vec<f32> = (0..end.len()).filter(|f| end[*f] > 0.).flat_map(|f| { let n = 1 << level(f, may); (0..n).map(move |_| (f, n)) }).map(|(f, n)| end[f] / n as f32).collect();
+            l.sort_by(f32::total_cmp);
+            2. * l.get(l.len() / 2).copied().unwrap_or(1.)
+        };
+        let level = |f: usize, may: f32, least: f32| (level(f, may)..miss.len()).find(|l| end[f] / (1 << l) as f32 <= least).unwrap_or(miss.len());
+        let count = |may: f32| { let l = least(may); (0..heed.len()).map(|f| { let n = b.nets.0[0].faces[f].len(); match level(f, may, l) { 0 => n - 2, l => (n * 2) << (2 * (l - 1)) } }).sum::<usize>() };
         let of = |ask: usize| {
             let (mut lo, mut hi) = (1e-6 * self.cm, self.cm);
             for _ in 0..30 {
                 let m = (lo * hi).sqrt();
                 if count(m) > ask { lo = m } else { hi = m }
             }
-            b.nets.tris(&self.at, &|f| level(f, hi))
+            let l = least(hi);
+            b.nets.tris(&self.at, &|f| level(f, hi, l))
         };
         // Where a finer face meets a coarser one there are more than each has by itself: asked for so much less.
         let (mut ask, mut all) = (want, of(want));
@@ -351,7 +363,7 @@ impl Cast {
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
             if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
-        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| super::growth::brow(self.still[*v as usize], 1.) > 0.)) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();

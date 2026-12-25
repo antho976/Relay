@@ -100,18 +100,19 @@ impl HumanRecipe {
                 face(&[("brow", 1.), ("eye_size", -0.5), ("eye_deep", 0.7), ("jaw_wide", 1.), ("jaw_long", 0.3), ("chin", 0.7), ("nose_wide", 0.9), ("nose_tip", -0.2), ("mouth_wide", 0.5), ("lips", -0.2), ("forehead", -0.8), ("skull", -0.4), ("ears", -0.2), ("cheekbones", 0.6)]);
                 (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms) = (3.4, 0.72, 0.9, 0.6, 0.88, 1., 1.0, 1.34, 1.3, 1.25, 1.2, 1.12);
             }
-            // These three are pressed further by `brute.rs`.
+            // These three are pressed further by `brute.rs`. Each is known by its black outline alone: the orc upright, broad and
+            // hard, the ogre wide, with a belly and a small head, the troll long, thin and stooped, its hands at its knees.
             "orc" => {
                 face(&[("brow", 1.), ("eye_size", -0.6), ("eye_deep", 0.8), ("eye_open", -0.2), ("eye_tilt", 0.5), ("jaw_wide", 1.), ("chin", 0.8), ("nose_wide", 1.), ("nose_long", -0.5), ("nose_bridge", -1.), ("nose_tip", 0.6), ("mouth_wide", 0.9), ("lips", 0.2), ("forehead", -1.), ("ears", 0.3), ("ears_out", 0.5), ("ears_point", 0.9), ("cheekbones", 1.), ("cheeks", -0.1)]);
-                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (1.98, 0.7, 0.95, 0.50, 0.74, 1., 1.14, 1.46, 1.20, 1.52, 1.36, 1.16, 38.);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (1.98, 0.42, 1., 0.62, 0.92, 1., 1.02, 1.56, 1.12, 1.42, 1.30, 1.06, 38.);
             }
             "ogre" => {
                 face(&[("brow", 0.9), ("eye_size", -0.7), ("eye_deep", 0.8), ("eye_open", -0.2), ("lids", 0.3), ("eye_tilt", 0.5), ("jaw_wide", 1.), ("chin", 0.3), ("nose_wide", 1.), ("nose_long", -0.3), ("nose_bridge", -1.), ("nose_tip", 0.5), ("mouth_wide", 1.), ("lips", 0.3), ("forehead", -1.), ("ears", -0.5), ("ears_out", 0.4), ("cheekbones", 0.3), ("cheeks", 0.6)]);
-                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (2.7, 0.9, 0.85, 0.62, 0.68, 1., 0.98, 1.52, 1.46, 1.62, 1.50, 1.12, 48.);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (2.7, 1.1, 0.85, 0.62, 0.78, 1., 0.82, 1.56, 1.24, 1.55, 1.50, 1.30, 48.);
             }
             "troll" => {
                 face(&[("brow", 1.), ("eye_size", -0.4), ("eye_deep", 1.), ("jaw_wide", 0.2), ("jaw_long", 0.8), ("chin", 1.), ("nose_wide", 0.5), ("nose_long", 1.), ("nose_bridge", 1.), ("nose_tip", -1.), ("mouth_wide", 1.), ("lips", -0.5), ("forehead", -1.), ("ears", 1.), ("ears_out", 0.8), ("ears_point", 1.), ("cheekbones", 1.), ("cheeks", -1.)]);
-                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (3.0, 0.3, 0.8, 0.95, 0.80, 1., 1.02, 1.24, 1.05, 1.60, 1.50, 1.22, 58.);
+                (h.height, h.weight, h.muscle, h.neck, h.legs, h.masc, h.head, h.shoulders, h.hips, h.hands, h.feet, h.arms, h.age) = (3.0, 0.12, 0.75, 1.12, 0.98, 1., 0.95, 1.10, 0.94, 1.52, 1.36, 1.42, 58.);
             }
             // Large head and eyes, small nose: a stylised game's friendly people.
             "toon" => {

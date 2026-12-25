@@ -153,7 +153,8 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let of_small = if ropes { Vec::new() } else { nearest(&little, &own.iter().zip(&sides).map(|(x, g)| (x.at, *g)).collect::<Vec<_>>()) };
     // Cut at one line; with layers asked for its ends are at many.
     let blunt = s.cut < 50. && s.layers < 0.2;
-    let drawn = matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || s.is_scalp() && !blunt && s.long > 12. && !ropes;
+    let drawn = s.is_scalp() && (matches!(s.comb, Comb::Knot(_) | Comb::Back | Comb::Rows) || !blunt && s.long > 12. && !ropes);
+    let lens: Vec<f32> = if coat.as_ref().is_some_and(|c| !c.long) { guides.iter().map(|g| g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()).collect() } else { Vec::new() };
     let mut roots: Vec<Root> = own.par_iter().enumerate().map(|(i, x)| {
         let g = sides[i];
         let i = i as u32;
@@ -170,6 +171,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         o.long = 1. - s.layers * (0.55 * lock.powf(1.4) + 0.45 * luck(r.seed, i, 61).powf(1.6));
         if !blunt && !ropes { o.long *= 1. - 0.42 * s.spike * luck(r.seed, i, 65).powf(1.3) }
         if o.loose && !blunt { o.long *= 0.55 + 0.45 * luck(r.seed, i, 62) }
+        // Where a coat is long it is two: dense wool, each hair for itself and half as high, and the long hairs in tufts over it.
+        if !lens.is_empty() && luck(r.seed, i, 70) < 0.55 * ease((lens[o.by[0] as usize] / cm - 2.4) / 2.6) {
+            (o.long, o.loose) = (o.long * (0.48 + 0.24 * luck(r.seed, i, 71)), true);
+        }
         // One that hangs in the face by itself ends in a few hairs, not in a brush.
         if g.is_some_and(|g| g >= WISP) && !matches!(s.comb, Comb::Rows) {
             o.long *= 1. - 0.6 * luck(r.seed, i, 67);

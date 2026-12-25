@@ -596,9 +596,11 @@ fn before_the_eye_the_ground_is_grown_over_by_itself() {
     assert!(fault(&LAWN.replace("WILD", ", wild = 9")).contains("wild"));
 }
 
+const STREET: &str = "l = Asset('SM_L')\nl.add(solid.box((90, 90, 1), at = (0, 0, -.5)), 'Ground')\nl.done()\nh = Asset('SM_H')\nh.add(world.house('plaster', seed = 1))\nh.done()\np = world.place(l, eye = (0, -4), look = (0, 30))\np.row([h], [(0, -10), (0, 22)], wide = 7)\n";
+
 #[test]
 fn a_street_of_houses_has_a_kerb_and_an_end() {
-    let text = "l = Asset('SM_L')\nl.add(solid.box((90, 90, 1), at = (0, 0, -.5)), 'Ground')\nl.done()\nh = Asset('SM_H')\nh.add(world.house('plaster', seed = 1))\nh.done()\np = world.place(l, eye = (0, -4), look = (0, 30))\np.row([h], [(0, -10), (0, 22)], wide = 7)\n";
+    let text = STREET;
     let count = |text: &str| { let r = relay_art::eval("p.star", text).unwrap_or_else(|e| panic!("{e}")); (r.assets.iter().filter(|a| a.name.starts_with("SM_NearKerb")).count(), r.place.unwrap().items.len()) };
     // The houses, kerbs on both sides, ropes over it, goods by the walls, and the houses across its end.
     assert_eq!(count(text), (5, 5));
@@ -611,4 +613,18 @@ fn a_rock_has_the_triangles_done_asks() {
     let faces = |done: &str| Engine::default().build("r.star", &format!("a = Asset('SM_R')\na.add(world.rock(2, 'crag'), 'Rock')\na.done({done})\n"), &[]).unwrap().1[0].built.finished.mesh.faces();
     let (own, few) = (faces(""), faces("tris = 1500"));
     assert!(own > 4000 && (1200..=1650).contains(&few), "{own} by itself, {few} of 1500 asked");
+}
+
+/// Nobody who wrote one line for a house, or none for a kerb, can mend how the tool made it: a finding there is noise.
+#[test]
+fn what_the_tool_built_itself_is_not_the_recipes_fault() {
+    let text = format!("{STREET}g = Asset('SM_Goods')\ng.add(world.goods(3, seed = 2))\ng.done()\n");
+    let (r, out, _) = Engine::default().build("p.star", &text, &[]).unwrap();
+    assert!(out.iter().any(|o| o.name.starts_with("SM_NearKerb")) && out.iter().any(|o| o.name == "SM_H"));
+    let cfg = relay_art::check::Config::default();
+    let told: Vec<String> = out.iter().filter(|o| o.name != "SM_L").flat_map(|o| {
+        let c = relay_art::check::check(&o.built, r.assets.iter().find(|a| a.name == o.name), cfg.rules_for(&o.name));
+        c.findings.iter().map(|f| format!("{}: {} {}", o.name, f.check, f.message)).collect::<Vec<_>>()
+    }).collect();
+    assert!(told.is_empty(), "{told:#?}");
 }

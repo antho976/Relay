@@ -172,11 +172,26 @@ data class DesignNode(
     val padding: List<Double>? = null,
     val justify: String? = null,
     val items: String? = null,
+    /** This child's own `items`, over its frame's. */
+    @SerialName("align_self") val alignSelf: String? = null,
+    /** A grid's columns, a count or a list of widths: read by [columnsOf]. */
+    val columns: JsonElement? = null,
+    /** How many of its grid's columns this child spans. */
+    @SerialName("col_span") val colSpan: Int? = null,
+    /** Width over height, while its height is not given ([keepsAspect]). */
+    val aspect: Double? = null,
     val points: List<List<Double>>? = null,
     @SerialName("arrow_start") val arrowStart: Boolean? = null,
     @SerialName("arrow_end") val arrowEnd: Boolean? = null,
+    /** The heads' shapes: the phone draws each as a triangle ([Omissions.plain]). */
+    @SerialName("arrow_start_kind") val arrowStartKind: String? = null,
+    @SerialName("arrow_end_kind") val arrowEndKind: String? = null,
     val src: String? = null,
     val fit: String? = null,
+    /** Which part of a cropped picture shows; the phone shows its middle ([Omissions.plain]). */
+    val position: List<Double>? = null,
+    /** A picture's tones; the phone draws it as it is ([Omissions.plain]). */
+    val adjust: JsonObject? = null,
     val rotation: Double? = null,
     val sides: Int? = null,
     val star: Double? = null,
@@ -194,6 +209,9 @@ data class DesignNode(
     val from: String? = null,
     val to: String? = null,
     val route: String? = null,
+    /** The side of a node a connector joins; the phone aims it at the node's middle ([Omissions.plain]). */
+    @SerialName("from_side") val fromSide: String? = null,
+    @SerialName("to_side") val toSide: String? = null,
     val closed: Boolean? = null,
     val smooth: Boolean? = null,
     @SerialName("flip_x") val flipX: Boolean? = null,
@@ -213,6 +231,8 @@ data class DesignNode(
     @SerialName("stroke_cap") val strokeCap: String? = null,
     @SerialName("stroke_join") val strokeJoin: String? = null,
     @SerialName("stroke_gradient") val strokeGradient: DesignGradient? = null,
+    /** Where the stroke lies on the edge; the phone draws it inside ([Omissions.plain]). */
+    @SerialName("stroke_align") val strokeAlign: String? = null,
     val shadows: List<DesignShadow>? = null,
     val runs: List<DesignTextRun>? = null,
     @SerialName("max_lines") val maxLines: Int? = null,
@@ -365,10 +385,10 @@ private fun <T> readWhatReads(element: JsonElement, serializer: KSerializer<T>, 
  */
 object DesignValues {
     val kinds = setOf("page", "frame", "group", "rect", "ellipse", "line", "text", "sticky", "path", "image", "polygon", "icon")
-    val layouts = setOf("none", "row", "column", "wrap")
+    val layouts = setOf("none", "row", "column", "wrap", "grid")
     val sizings = setOf("fixed", "hug", "fill")
-    val justify = setOf("start", "center", "end", "space_between")
-    val items = setOf("start", "center", "end", "stretch")
+    val justify = setOf("start", "center", "end", "space_between", "space_around", "space_evenly")
+    val items = setOf("start", "center", "end", "stretch", "baseline")
     val align = setOf("left", "center", "right")
     val fits = setOf("cover", "contain", "stretch")
     val routes = setOf("straight", "elbow", "curve")

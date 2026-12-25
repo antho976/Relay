@@ -83,7 +83,7 @@ use starlark::syntax::{AstModule, Dialect};
 /// Builds and finishes one asset of a recipe: parts, join, `done()`. An asset with no `done()`
 /// is finished with kit.py's defaults.
 pub fn build_asset(asset: &recipe::AssetRecipe) -> finish::Finished {
-    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None, tris: None });
+    let done = asset.done.clone().unwrap_or(recipe::Done { collide: recipe::Collide::Hull, ao: 0.10, sharp: 50., lods: Vec::new(), shatter: None, tris: None, full: false });
     finish::finish(&asset.name, build::assemble(asset).expect("a recipe that builds"), &done, &asset.hulls)
 }
 
@@ -190,6 +190,30 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         for (mat, like, span) in own {
             if told(mat) || stuffs.iter().any(|s| s.name == *mat) || recipe.tiles.iter().any(|t| t.name.ends_with(mat.as_str())) { continue }
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: mat.clone(), span: span.clone(), ..s }));
+        }
+    }
+    // Shoes and gloves bring thread, rubber and buckles that nobody named: painted with the rest, not left as draws of their own.
+    for f in recipe.figures.iter_mut().filter(|f| !(f.shoes.is_empty() && f.gloves.is_empty())) {
+        let Some(t) = &mut f.texture else { continue };
+        for (name, mat) in tex::words::stock() {
+            if !t.mats.iter().any(|m| m.0 == name) && !stuffs.iter().any(|s| s.name == name) { t.mats.push((name.into(), mat)) }
+        }
+    }
+    // Glass is glass and velvet has its sheen by the one word that painted it.
+    for t in recipe.assets.iter().filter_map(|a| a.texture.as_ref()).chain(recipe.figures.iter().filter_map(|f| f.texture.as_ref())) {
+        for (name, m) in &t.mats {
+            let Some(like) = m.layers.iter().find_map(|l| l.like.as_deref()) else { continue };
+            if stuffs.iter().any(|s| s.name == *name) { continue }
+            stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: name.clone(), span: t.span.clone(), color: None, rough: None, metal: None, ..s }));
+        }
+    }
+    // Light goes under skin wherever it is painted: ears and noses glow against it, and no line of a recipe says so. Not as far
+    // as like="skin" has it: the lines of a face are in its picture, and would be washed out.
+    let skin = tex::grain::number("skin");
+    for t in recipe.assets.iter().filter_map(|a| a.texture.as_ref()).chain(recipe.figures.iter().filter_map(|f| f.texture.as_ref())).filter(|t| t.grain > 0.) {
+        for (name, m) in &t.mats {
+            if stuffs.iter().any(|s| s.name == *name) || !m.layers.iter().any(|l| l.grain.is_some_and(|g| Some(g.0) == skin)) { continue }
+            stuffs.push(tex::stuff::Stuff { name: name.clone(), span: t.span.clone(), color: m.tone(), soft: 0.0025, soft_on: skin, ..Default::default() });
         }
     }
     let covered: Vec<String> = recipe.covers.iter().map(|c| c.name.clone()).filter(|n| !own.contains(n)).collect();

@@ -432,7 +432,12 @@ pub(crate) fn lathe_shape<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<S
     if prof.len() < 2 {
         anyhow::bail!("lathe() `prof` needs two points or more");
     }
-    Ok(Shape::Lathe { prof, seg: b.uint("seg", 40, 3)?, rim: b.ints("rim", heap)?, inside: b.bool("inside", false)? })
+    let rim = b.ints("rim", heap)?;
+    let sharp = b.f64("sharp", 40.)?;
+    if !(0. ..=90.).contains(&sharp) { anyhow::bail!("lathe() `sharp` is degrees, 0 to 90, not {sharp}: corners of its outline that turn by more stay corners") }
+    // `rim` counts the points as they were given.
+    let prof = if rim.is_empty() { crate::model::curve::eased(&prof, sharp) } else { prof };
+    Ok(Shape::Lathe { prof, seg: b.uint("seg", 40, 3)?, rim, inside: b.bool("inside", false)? })
 }
 
 /// The bar a tube call runs, its corners turned and its radii read.
@@ -550,7 +555,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["prof", "mat", "at", "rot", "seg", "rim", "uv", "inside", "grain", "wear_all", "offset", "uvscale"];
+        const N: &[&str] = &["prof", "mat", "at", "rot", "seg", "rim", "uv", "inside", "grain", "wear_all", "offset", "uvscale", "sharp"];
         let b = bind("lathe", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let shape = lathe_shape(&b, heap)?;
@@ -694,6 +699,31 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
+    /// Where it is handled: a grip, a rail, a step, where a strap rubs. `at` is a point, or points of a line it is held along; all within `r` metres of that wears first, as its stuff does: blueing and paint to the bare metal, wood dark and smooth. `much`: 1, less for what is seldom touched.
+    fn used<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let heap = eval.heap();
+        let b = bind("used", &["at", "r", "much"], 1, &args.items, &kwargs)?;
+        let v = b.get("at").expect("required");
+        let line = match vecn::<3>(v, heap, "used() `at`") { Ok(p) => vec![p], Err(_) => points3(v, heap, "used() `at`, a point or points of a line,")? };
+        let (r, much) = (b.f64("r", 0.04)?, b.f64("much", 1.)?);
+        if !(0.001..=2.).contains(&r) { anyhow::bail!("used() `r` is from 0.001 to 2 metres, not {r}") }
+        if !(0. ..=1.).contains(&much) { anyhow::bail!("used() `much` is from 0 to 1, not {much}") }
+        let Some(first) = line.first() else { anyhow::bail!("used() `at` is a point, or points of a line it is held along") };
+        // Near enough to one another that it is a line and no row of spots.
+        let mut points = vec![*first];
+        for w in line.windows(2) {
+            let n = ((0..3).map(|k| (w[1][k] - w[0][k]).powi(2)).sum::<f64>().sqrt() / (r * 0.4)).ceil().max(1.);
+            if points.len() as f64 + n > 2000. { anyhow::bail!("used(): a line so long with r={r} is more than 2000 spots: a larger r, or part of it") }
+            points.extend((1..=n as usize).map(|i| std::array::from_fn(|k| w[0][k] + (w[1][k] - w[0][k]) * i as f64 / n)));
+        }
+        let h = this.downcast_ref::<AssetHandle>().ok_or_else(|| anyhow::anyhow!("not an Asset"))?;
+        let mut rec = store(eval)?.recipe.borrow_mut();
+        let asset = &mut rec.assets[h.index];
+        if asset.done.is_some() { anyhow::bail!("{} is done(): call used() before it", asset.name) }
+        asset.used.push(crate::tex::field::Field::Near { points, r } * much);
+        Ok(this)
+    }
+
     /// Paints it: what each material looks like, by code (docs/ART.md, "Textures").
     fn texture<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let t = crate::star_tex::texture_of(&args.items, &kwargs, eval)?;
@@ -714,7 +744,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris", "hulls"];
+        const N: &[&str] = &["collide", "ao", "sharp", "lods", "shatter", "tris", "hulls", "full"];
         let b = bind("done", N, 0, &args.items, &kwargs)?;
         let told = b.get("collide").is_some();
         let collide = match b.string("collide", "hull")?.as_str() {
@@ -735,7 +765,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             None => None,
             Some(v) => Some(v.downcast_ref::<crate::star_solid::ShatterValue>().ok_or_else(|| anyhow::anyhow!("done() `shatter` should be made by shatter(n, ...)"))?.0.clone()),
         };
-        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter, tris: b.get("tris").map(|v| num(v, "done() `tris`").and_then(|n| if (100. ..=2e6).contains(&n) { Ok(n as u32) } else { anyhow::bail!("done() `tris` is from 100 to 2,000,000, not {n}") })).transpose()? };
+        let d = Done { collide, ao: b.f64("ao", 0.10)?.max(0.), sharp: b.f64("sharp", 50.)?, lods: lods.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<_>>()?, shatter, tris: b.get("tris").map(|v| num(v, "done() `tris`").and_then(|n| if (100. ..=2e6).contains(&n) { Ok(n as u32) } else { anyhow::bail!("done() `tris` is from 100 to 2,000,000, not {n}") })).transpose()?, full: b.bool("full", false)? };
         if d.lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
@@ -767,9 +797,20 @@ fn asset_methods(builder: &mut MethodsBuilder) {
             parts.iter_mut().for_each(|p| crate::sculpt::shared(&mut p.shape, fine));
         }
         if d.tris.is_some() && fine == 0 {
-            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: "use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))".into() });
+            let grown = !parts.is_empty() && parts.iter().all(|p| crate::world::grown(&p.shape).is_some());
+            let tree = parts.iter().any(|p| crate::world::leafy(&p.shape).is_some());
+            let fix = match (grown, tree) {
+                (true, true) => "world.tree(.., tris=N) grows it with so many, or done(lods=\"auto\") again with less on it for far away",
+                (true, false) => "done(lods=\"auto\") makes sparser ones for far away; of a kit, kit.solid(\"Wood\").fewer(tris=N) thins one part",
+                _ => "say it to world.terrain(tris=) itself, use .fewer(tris=) on a solid, or sculpt one (art_spec(\"solids\"))",
+            };
+            r.warnings.push(Warning { at: span, message: format!("{} has nothing sculpted for done(tris=) to thin", h.name), fix: fix.into() });
         }
-        r.assets[h.index].done = Some(d);
+        let asset = &mut r.assets[h.index];
+        if let (Some(by), Some(t)) = (asset.used.drain(..).reduce(|a, b| a.max(b)), &mut asset.texture) {
+            t.mats.iter_mut().flat_map(|m| &mut m.1.layers).chain(&mut t.over).for_each(|l| l.used(&by));
+        }
+        asset.done = Some(d);
         Ok(this)
     }
 }
@@ -845,7 +886,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             anyhow::bail!("an asset name is a file name: letters, digits and _ ({name:?})");
         }
-        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), scenic: false, span });
+        r.assets.push(AssetRecipe { name: name.to_string(), parts: Vec::new(), hulls: Vec::new(), done: None, texture: None, stuffs: Vec::new(), scenic: false, used: Vec::new(), span });
         Ok(AssetHandle { index: r.assets.len() - 1, name: name.to_string() })
     }
 
@@ -960,7 +1001,7 @@ pub fn globals(builder: &mut GlobalsBuilder) {
             };
             map.insert(k.clone(), json);
         }
-        crate::render::ask::Ask::read(&serde_json::Value::Object(map.clone())).map_err(|e| anyhow::anyhow!("{e}"))?;
+        crate::render::ask::Ask::read(&serde_json::Value::Object(crate::render::stand::as_if(&map))).map_err(|e| anyhow::anyhow!("{e}"))?;
         let s = store(eval)?;
         let span = here(eval, &s.file);
         let mut r = s.recipe.borrow_mut();

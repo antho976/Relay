@@ -48,6 +48,12 @@ pub const FABRICS: &[(&str, Fabric, f64)] = &[
     ("satin", Fabric { weight: 0.17, stretch: 3500., shear: 45., bend: 6e-6, air: 1.3 }, 0.0012),
     ("denim", Fabric { weight: 0.42, stretch: 6000., shear: 250., bend: 1.6e-4, air: 1. }, 0.0024),
     ("canvas", Fabric { weight: 0.5, stretch: 8000., shear: 400., bend: 4e-4, air: 1. }, 0.0026),
+    ("twill", Fabric { weight: 0.3, stretch: 5000., shear: 150., bend: 6e-5, air: 1.1 }, 0.002),
+    ("knit", Fabric { weight: 0.34, stretch: 500., shear: 30., bend: 3e-5, air: 1.2 }, 0.004),
+    ("velvet", Fabric { weight: 0.36, stretch: 3000., shear: 70., bend: 3.5e-5, air: 1.1 }, 0.003),
+    ("felt", Fabric { weight: 0.45, stretch: 3000., shear: 300., bend: 3e-4, air: 1. }, 0.004),
+    ("gauze", Fabric { weight: 0.05, stretch: 1800., shear: 15., bend: 1.5e-6, air: 2.4 }, 0.0006),
+    ("suede", Fabric { weight: 0.6, stretch: 5000., shear: 500., bend: 4.5e-4, air: 0.8 }, 0.002),
     ("leather", Fabric { weight: 0.85, stretch: 7000., shear: 900., bend: 1.1e-3, air: 0.8 }, 0.003),
 ];
 
@@ -220,7 +226,7 @@ fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result
         Cut::Pillow { w, h, fill, pucker } => pattern::pillow(*w, *h, f.step, *fill, *pucker),
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
-        Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap)?,
+        Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap, f.seed as u32)?,
         Cut::Hang(h) => hang::hung(h, body, walls, f.step, f.gap + 0.002)?,
         Cut::Scarf(s) => hang::round(s, body, walls, f.step, f.gap + 0.002, f.seed)?,
         Cut::Sewn(_) => return Err("cloth sewn in folds does not fall".into()),

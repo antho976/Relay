@@ -1,6 +1,6 @@
 # Edit lists: design.apply and the other design tools
 
-`design.draw` is one `design.apply` of the edits its markup stands for. This is the edit list itself and every other `design.*` tool, for a change markup does not say well (many layers by a filter, a list replayed, a fix to one refused edit) and for an agent in a terminal, which has them all as tools. A chat is offered only the few SKILL.md lists; the others are bus ops it can still call from a shell.
+`design.draw` is one `design.apply` of the edits its markup stands for. This is the edit list itself and every other `design.*` tool, for a change markup does not say well (many layers by a filter, a list replayed, a fix to one refused edit) and for an agent in a terminal, which has them all as tools. A chat is offered only those SKILL.md names; the others are bus ops it can still call from a shell.
 
 ## The tools
 
@@ -26,7 +26,7 @@ Every tool call is a turn of yours the person waits on. Spend them on the work, 
 - **Change and look in one call:** `"render": true` on the apply answers with design.render's
   picture and issues of what it changed (`since_rev`: its `prev_rev`), or pass render's options
   (`{"max_side": 900}`, `{"nodes": ["login"]}`, `{"frames": 6}`). Boxes come only when you give
-  `boxes_limit`. No desktop app: the edits still apply and the answer says why there is no picture.
+  `boxes_limit`. If the picture fails, the edits still apply and the answer says why.
 - **Many layers, one edit:** `{"op": "update_many", "where": {"fill": "#FF3B30"}, "set": {"fill":
   "$danger"}}` changes every node design.find would find with those filters (`page`, `inside`,
   `kind`, `name`, `text`, `match`, `fill`, `stroke`, `color`, `any_color`, `font`), and `"ids": […]`
@@ -96,6 +96,11 @@ it arrive piece by piece, each piece is one undo step, and the engine stays resp
   nothing changes nothing.
 
 ## Errors
+
+(In markup most of these cost a warning, not the drawing: a value no field can hold, a name that is
+no field and an unknown tag inside a drawing are left out or read as the nearest thing, and the
+answer's `warnings` say so by line. An unknown tag outermost, a `$name` the design lacks and an
+unknown icon are still refused.)
 
 A refusal names the edit and the field: `ops[3] update "hero": fill: "red" is not #RGB, #RRGGBB,
 #RRGGBBAA or a $name colour`. A misnamed field, id or page gets a suggestion (`"fil" is not a node

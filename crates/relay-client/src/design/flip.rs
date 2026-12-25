@@ -20,7 +20,7 @@ use super::scene::Scene;
 use super::shapes;
 use relay_bus::design::motion::{MAX_ORIGIN, MAX_TURN};
 use relay_bus::design::{
-    fit_written, follow_axis, takes, Arc, Gradient, GradientKind, Motion, Node, NodeKind, NodeOp, Pin, PinX, PinY, MAX_COORD,
+    fit_written, follow_axis, takes, Arc, Gradient, GradientKind, Motion, Node, NodeKind, NodeOp, Pin, PinX, PinY, Side, MAX_COORD,
 };
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
@@ -167,6 +167,18 @@ impl Flip<'_> {
             (NodeKind::Line, None) => (n.from.is_some(), n.to.is_some()),
             _ => (false, false),
         };
+        // The side of a node that turns over with it, or that it turns over about, is the other one.
+        for (field, side, end) in [("from_side", n.from_side, &n.from), ("to_side", n.to_side, &n.to)] {
+            let turns = !(ends.0 && ends.1) || end.as_ref().is_some_and(|end| self.flipping.contains(end));
+            let other = match side.filter(|_| turns) {
+                Some(Side::Left) if self.horizontal => "right",
+                Some(Side::Right) if self.horizontal => "left",
+                Some(Side::Top) if !self.horizontal => "bottom",
+                Some(Side::Bottom) if !self.horizontal => "top",
+                _ => continue,
+            };
+            set.insert(field.into(), json!(other));
+        }
         let points = n.points.as_deref().filter(|p| !p.is_empty() && matches!(n.kind, NodeKind::Line | NodeKind::Path));
         match (ends, points) {
             ((false, false), Some(points)) => self.free_line(n, points, &r, about, movable, within, pins, &mut set),
@@ -547,6 +559,8 @@ const PAINT_STYLE: &[&str] = &[
     "fill", "gradient", "stroke", "stroke_width", "dash", "radius", "radii", "shadow", "shadows", "stroke_cap", "stroke_join",
     "stroke_gradient", "stroke_widths", "backdrop_blur",
 ];
+/// Paint a `style` does not hold, copied with the rest of it.
+const OWN_PAINT: &[&str] = &["stroke_align"];
 /// The style fields every layer has, and the name of the style it takes.
 const LAYER_STYLE: &[&str] = &["opacity", "blur", "blend", "style"];
 
@@ -556,7 +570,7 @@ const LAYER_STYLE: &[&str] = &["opacity", "blur", "blend", "style"];
 /// layer.
 pub fn style_of(scene: &Scene, id: &str) -> Option<Map<String, Value>> {
     let all = serde_json::to_value(scene.stored(id)?).ok()?;
-    let keys = TEXT_STYLE.iter().chain(PAINT_STYLE).chain(LAYER_STYLE).chain(&["kind"]);
+    let keys = TEXT_STYLE.iter().chain(PAINT_STYLE).chain(OWN_PAINT).chain(LAYER_STYLE).chain(&["kind"]);
     Some(keys.map(|k| (k.to_string(), all.get(*k).cloned().unwrap_or(Value::Null))).collect())
 }
 
@@ -584,6 +598,7 @@ pub fn paste_style(scene: &Scene, ids: &[String], style: &Map<String, Value>) ->
             let paints = !matches!(n.kind, NodeKind::Page | NodeKind::Group);
             if paints && (n.kind == NodeKind::Text) == from_text {
                 keys.extend(PAINT_STYLE);
+                keys.extend(OWN_PAINT);
             }
             let set: Map<String, Value> =
                 keys.into_iter().filter(|k| takes(n.kind, k)).map(|k| (k.to_string(), style.get(k).cloned().unwrap_or(Value::Null))).collect();
@@ -658,6 +673,18 @@ mod tests {
         // Flipping twice is where it started.
         flipped(&mut s, &["a", "b"], true);
         assert_eq!((s.node("a").unwrap().x, s.node("b").unwrap().x), (0.0, 200.0));
+    }
+
+    #[test]
+    fn a_flip_turns_the_sides_a_connector_joins() {
+        let mut wire = node("w", Some("p1"), K::Line, [0.0; 4]);
+        (wire.from, wire.to, wire.from_side, wire.to_side) = (Some("a".into()), Some("b".into()), Some(Side::Right), Some(Side::Top));
+        let mut s = Scene::new(vec![page(), node("a", Some("p1"), K::Rect, [0.0, 0.0, 100.0, 50.0]), node("b", Some("p1"), K::Rect, [200.0, 100.0, 100.0, 50.0]), wire]);
+        let sides = |s: &Scene| (s.node("w").unwrap().from_side, s.node("w").unwrap().to_side);
+        flipped(&mut s, &["a", "b", "w"], true);
+        assert_eq!(sides(&s), (Some(Side::Left), Some(Side::Top)));
+        flipped(&mut s, &["a", "b", "w"], false);
+        assert_eq!(sides(&s), (Some(Side::Left), Some(Side::Bottom)));
     }
 
     #[test]

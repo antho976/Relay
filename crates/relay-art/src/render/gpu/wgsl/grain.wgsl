@@ -1,6 +1,9 @@
 // The last millimetre of what is painted: fine tiles laid over a set by true metres (tex/grain.rs).
 
-struct Fine { ok: bool, lean: vec2f, tone: f32, rough: f32 }
+struct Fine { ok: bool, lean: vec2f, tone: f32, rough: f32, one: u32, two_: u32, over: f32, near_: f32 }
+
+/// How much of a place is of one tile: less from so far off that no tile is seen.
+fn share_of(g: Fine, tile: u32) -> f32 { return g.near_ * ((1. - g.over) * f32(g.one == tile) + g.over * f32(g.two_ == tile)); }
 
 /// A pixel wider than this, in metres, sees nothing of any tile.
 const LOST_FINE = 0.006;
@@ -45,7 +48,8 @@ fn tile_at(number: u32, m: vec2f, wide: f32) -> vec4f {
 fn grain_at(at: u32, uv: vec2f, wide: f32) -> Fine {
     var o: Fine;
     // Fades where a pixel holds more than a tile can show.
-    let much = f(at + 3u) * clamp((LOST_FINE - wide) / (LOST_FINE * 0.5), 0., 1.);
+    let seen = clamp((LOST_FINE - wide) / (LOST_FINE * 0.5), 0., 1.);
+    let much = f(at + 3u) * seen;
     if much <= 0. { return o; }
     let px = heap[at];
     let side = heap[at + 1u];
@@ -78,5 +82,5 @@ fn grain_at(at: u32, uv: vec2f, wide: f32) -> Fine {
     if over_ > 0.004 { h = tile_at(two_, m, wide); }
     g = (g + (h - g) * over_) * much;
     // Back into the picture's frame; its rows go down, and green goes up.
-    return Fine(true, vec2f(g.x * cos_ - g.y * sin_, -(g.x * sin_ + g.y * cos_)), 1. + 2. * g.z, g.w);
+    return Fine(true, vec2f(g.x * cos_ - g.y * sin_, -(g.x * sin_ + g.y * cos_)), 1. + 2. * g.z, g.w, one, two_, over_, seen);
 }

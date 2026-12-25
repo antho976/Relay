@@ -362,7 +362,7 @@ pub fn strap(g: &Girth, on: &On) -> Result<Mesh, String> {
         }
         let (p, up): (Vec<V3>, Vec<V3>) = line.into_iter().unzip();
         let [hide, metal, thread] = &mut all;
-        join::strap(&join::Strap { line: &p, up: &up, wide: g.w as f32, thick: g.thick as f32, buckle: g.buckle.map(|_| at), rivets: !r.closed, sewn: g.sewn }, hide, metal, thread);
+        join::strap(&join::Strap { line: &p, up: &up, wide: g.w as f32, thick: g.thick as f32, buckle: g.buckle.map(|_| at), rivets: !r.closed, sewn: g.sewn, on: [&[], &[]] }, hide, metal, thread);
     }
     let one = std::mem::take(&mut all[g.part as usize % 3]);
     if one.is_empty() { return Err("the strap is too short for its width".into()) }

@@ -43,13 +43,13 @@ FX_ORB = """float3 W = normalize(Eye), p = P / More.x, side = p - dot(p, W) * W;
 float off = length(side), px = max(fwidth(off), 1e-4), wild = More.y, t = Clock * More.z;
 float lod = log2(max(px * 260, 1)), deep = sqrt(saturate(1 - off * off)), hides = 0;
 float3 sum = 0;
-static const float3 Size = float3(0.97, 0.84, 0.6), Front = float3(0.85, 0.7, 0.7), Spin = float3(1, -1, 1.6);
+static const float3 Size = float3(0.97, 0.8, 0.58), Front = float3(0.9, 0.7, 0.7), Spin = float3(1, -1, 1.6);
 [loop] for (int i = 0; i < 4; i++) {
   int k = i == 3 ? 0 : i; bool back = i == 3;
   float s = Size[k];
   if (off >= s) continue;
   float z = sqrt(s * s - off * off) * (back ? -1 : 1);
-  float on = (back ? 0.3 : Front[k]) * (1 - hides) * saturate((Behind - (Ahead - z * More.x)) / (0.05 * More.x) + 1);
+  float shows = saturate((Behind - (Ahead - z * More.x)) / (0.05 * More.x) + 1), on = (back ? 0.35 : Front[k]) * (1 - hides) * shows;
   if (on <= 0) continue;
   float3 q = X.Turn((side + W * z) / s, t * 0.9 * Spin[k] + k * 2.1 + Luck * 6.28, k);
   // It boils: pushed on by the air, and before it is drawn out too far another like it has taken its place.
@@ -58,30 +58,56 @@ static const float3 Size = float3(0.97, 0.84, 0.6), Front = float3(0.85, 0.7, 0.
   float4 one = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(normalize(q + air * (a - 0.5) * 1.1 * wild)), lod);
   float4 two = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(normalize(q.yzx + air.yzx * (b - 0.5) * 1.1 * wild)), lod);
   float4 v = lerp(one, two, X.S(0.25, 0.75, w));
-  float cloud = X.Of(v.r), pit = saturate(v.g * 1.25), net = X.Lit(v.b) * 1.25, hot = X.Of(v.a) * 1.2;
-  float base = X.S(-0.8, 1.05, cloud * 1.15 + 0.75 * deep - 0.42);
-  float h = (0.08 + base * 0.5 + net * (0.05 + 0.26 * base)) * (1 - pit * (1 - 0.4 * base * base));
+  float base = X.S(-0.35, 1.05, X.Of(v.r) * 1.25 + 0.35 * deep - 0.3);
+  float h = (0.03 + 0.3 * base + X.Lit(v.b) * 1.2 * (0.2 + 0.62 * base)) * (1 - 0.85 * saturate(v.g * 1.2));
   sum += X.Heat(h) * on;
-  hot += (deep * deep - 1) * 2.6 + 0.06 * k;
-  sum += (X.M * 0.8 + X.C * 0.4) * on * X.S(0.15, 0.2, hot) * (1 - 0.7 * pit) + X.C * on * X.S(0.3, 0.36, hot) * (1 - 0.8 * pit) * 9;
-  hides = 1 - (1 - hides) * (1 - (back ? 0.4 : 0.8) * X.S(0.1, 0.55, h));
+  hides = 1 - (1 - hides) * (1 - shows * (back ? 0.3 : 0.75) * X.S(0.05, 0.5, h) * (1 - 0.7 * pow(deep, 6)));
 }
 float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5);
 float3 q = side / max(off, 1e-3);
 float2 flat = (UV - 0.5) * 4.4;
-// Its rims: hoops just off each other, ragged and not whole.
-[loop] for (int j = 0; j < min(int(More.w), 4); j++) {
+// What is white hot in its middle, ragged, through what is before it.
+if (off < 0.95) {
+  float rag = off * (1 + 0.45 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.31 + float2(Luck, t * 0.05), 1).g) + 0.3 * X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.19 - float2(t * 0.04, Luck), 1).r));
+  float k = saturate((Behind - Ahead) / (0.3 * More.x) + 0.5) * (1 - 0.6 * hides);
+  sum += X.C * k * (5 * exp(-pow(rag / 0.17, 2)) + 0.6 * exp(-pow(rag / 0.33, 2))) + X.M * k * 0.8 * exp(-pow(off / 0.45, 2));
+}
+// Its skin seen along, here and there brighter, and hoops that came off it, ragged and not whole.
+float lit = X.S(-0.45, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.13 + q.yy * 0.05 + float2(Luck, t * 0.02), 1).b * 1.4 - 0.2));
+float y = (off - 0.955) / max(0.018, px * 0.8);
+sum += X.Heat(0.5) * (y < 0 ? exp((off - 0.955) / 0.06) : exp(-y * y)) * (0.1 + 0.75 * lit) * there;
+[loop] for (int j = 1; j < min(int(More.w), 4); j++) {
   float2 o = float2(j * 0.293 + Luck, t * 0.012);
   float rough = X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * (0.07 + 0.012 * j) + q.yy * 0.03 + o, 1).r) * (0.012 + 0.05 * j) + X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.zx * 0.31 + q.yy * 0.13 - o, 1).g) * (0.006 + 0.012 * j);
-  float at = 0.985 + 0.032 * j + rough * min(wild, 1.4), thin = j ? 0.005 : 0.0075, wide = max(thin, px * 0.7);
-  float lit = X.S(j ? -0.05 : -0.6, 0.5, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.1 + q.yy * 0.04 + o * 1.7, 2).b * 1.4 - 0.25)) * (j ? 1 : 0.6) + (j ? 0 : 0.4);
-  float d = (off - at) / wide;
-  sum += (X.Heat(0.66) * exp(-d * d) * thin / wide * 1.7 + (j == 0 && off < at ? X.M * exp((off - at) / 0.045) * 0.28 : 0)) * lit * there / (1 + 0.5 * j);
+  float at = 0.985 + 0.032 * j + rough * min(wild, 1.4), wide = max(0.005, px * 0.7), d = (off - at) / wide;
+  sum += X.Heat(0.6) * exp(-d * d) * 0.005 / wide * X.S(-0.05, 0.5, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.xz * 0.1 + q.yy * 0.04 + o * 1.7, 2).b * 1.4 - 0.25)) * there / (1 + 0.5 * j);
 }
+// Tongues that leave it, are whipped round as it turns and blown up, all through the air it has them in.
+float licks = sqrt(wild), far = 0.93 + 0.957 * licks; far = sqrt(max(min(far * far, 4.6) - off * off, 0));
+float stop = off < 0.93 ? sqrt(0.8649 - off * off) : -far, go = (far - stop) / 14, lets = 1;
+float3 fire = 0;
+[loop] for (int m = 0; m < 14; m++) {
+  float z = far - (m + 0.5) * go;
+  float3 v = side + W * z; float r = length(v), h = r - 0.93;
+  if (h <= 0 || go <= 0) continue;
+  float3 d = v / r, e = X.Turn(X.Turn(d, -1.5 * h, 0), 0.5 * h, 1) - float3(0, 0, 0.55 * h);
+  float lump = X.Of(Texture2DSampleLevel(Flow, FlowSampler, e.xz * 0.106 + e.yy * 0.061 + float2(Luck, -t * 0.02), 1).r);
+  float x = h / ((0.004 + 0.66 * pow(X.S(-0.18, 0.85, lump + 0.28 * d.z), 1.4)) * licks);
+  if (x >= 1.45) continue;
+  e += (float3(Texture2DSampleLevel(Flow, FlowSampler, v.xz * 0.144 + v.yy * 0.07 - float2(0, t * 0.03), 0).rg, Texture2DSampleLevel(Flow, FlowSampler, v.zy * 0.144 + v.xx * 0.07, 0).r) - 0.5) * 1.2 * h;
+  // Out along them all the time: before one has gone too far another has taken its place.
+  float c = frac(t * 0.9 + Luck), g = frac(c + 0.5), w = X.S(0, 1, 1 - abs(2 * c - 1)), u = X.S(0, 1, 1 - abs(2 * g - 1));
+  float one = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(X.Turn(e, 0.25 * h - 0.2 * c, 1)), lod).a, two = Texture2DSampleLevel(Skin, SkinSampler, X.Fold(X.Turn(e.yzx, 0.25 * h - 0.2 * g, 1)), lod).a;
+  float much = X.S(0.4 + 0.52 * x, 0.66 + 0.52 * x, (one * w + two * u) / (w + u)) * (1 - X.S(0.8, 1.45, x));
+  float k = much * go * (1 - 0.8 * deep * deep) * saturate((Behind - Ahead + z * More.x) / (0.1 * More.x));
+  fire += X.Heat(0.3 + 0.42 * pow(1 - x / 1.5, 2)) * k * lets * 3.4;
+  lets *= exp(-3.2 * k);
+}
+sum = sum * lets + fire; hides = 1 - (1 - hides) * lets;
 // What the air round it catches, uneven as smoke is.
 if (off > 0.9) {
   float c = X.Of(Texture2DSampleLevel(Flow, FlowSampler, flat * 0.13 + float2(Luck, t * 0.03), 0).r);
-  sum += X.E * exp(-(off - 0.95) / 0.33) * (1 - X.S(1.5, 2.15, off)) * X.S(0.9, 1, off) * (0.14 + 0.3 * X.S(-0.2, 0.9, c)) * there;
+  sum += X.E * exp(-max(off - 0.95, 0) / 0.36) * (1 - X.S(1.5, 2.15, off)) * X.S(0.9, 1, off) * (0.12 + 0.32 * X.S(-0.2, 0.9, c)) * there * (1 - hides);
 }
 return float4(sum * Glow, saturate(hides * 0.95) * saturate(Main.a));"""
 
@@ -101,19 +127,25 @@ if (off < 1) {
     float line_ = (exp(-pow(edge / thin, 2)) * 0.05 / thin + 0.16 * exp(-pow(edge / 0.22, 2))) * v.a;
     // Which of sixteen sorts a cell is, whatever the compression made of it; it lights up in its own time.
     float sort = floor(Texture2DSampleLevel(Cells, CellsSampler, X.Fold(q), 0).g * 16), cell = X.S(0.8, 0.97, 0.5 + 0.5 * sin(6.2832 * (frac(sort * 0.618) + t * (0.1 + 0.2 * frac(sort * 0.381))))) * v.a;
-    float hit = 0;
+    float hit = 0, hurt = 0;
     [loop] for (int i = 0; i < min(int(More.w), 4) + 1; i++) {
       // The first is what the game says; the rest come by themselves.
       float age = i ? frac(t * 0.42 + i * 0.317) : Hit.w / 1.1, n = floor(t * 0.42 + i * 0.317) + i * 7.3 + Luck * 31;
       float3 h = i ? normalize(frac(sin(float3(n * 12.99, n * 78.23, n * 37.7)) * 43758.5) * 2 - 1 + W * 0.6 + float3(0, 0, 0.4)) : Hit.xyz;
       if (age < 0 || age >= 1 || dot(h, h) < 0.5) continue;
       float far = acos(clamp(dot(q, normalize(h)), -1, 1)), front = 0.12 + 1.5 * pow(age, 0.7), k = pow(1 - age, 2) * (i ? 1 : 1.8);
+      hurt += k * exp(-pow(far / (0.22 + 0.34 * sqrt(age)), 2));
       hit += k * (exp(-pow((far - front) / 0.06, 2)) + 0.45 * exp(-pow((far - front * 0.8) / 0.12, 2)) + 1.3 * exp(-far * far / 0.02 / (0.3 + age)) * pow(1 - age, 2));
     }
-    float along = min(1 / max(z, 0.22), 2.5);
-    sum += X.M * on * (0.006 + 0.045 * c * c + 0.12 * cell * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * (0.05 + 0.5 * c * c + 0.9 * rim + 0.4 * cell) * 0.9
-         + X.Heat(0.5) * on * rim * (0.55 + 0.6 * c) + X.Heat(0.8) * on * hit * (0.18 + 1.3 * line_)
-         + X.Heat(0.85) * (back ? 0.7 : 1.5) * exp(-pow(gap / (0.012 * More.x), 2));
+    // All but clear where one looks straight through it: its pattern is seen at its rim and where it is struck. It thins
+    // out before what it goes into, and is brighter there in shreds, so that it ends nowhere in a line.
+    float flow = X.S(0.05, 0.6, X.Of(Texture2DSampleLevel(Flow, FlowSampler, q.yx * 0.06 + q.zz * 0.09 - float2(0, t * 0.02) + 0.37, 1).r));
+    float deep = max(gap, 0) / More.x, ends = 0.2 + 0.8 * X.S(0, 0.16, deep), along = min(1 / max(z, 0.22), 2.5);
+    hurt = min(hurt, 1);
+    float show = min(X.S(0.35, 0.95, 1 - z) * (0.3 + 0.7 * c) + 0.03 * flow * c + hurt * hurt * (0.3 + 0.7 * c), 1.2) * ends;
+    sum += X.M * on * (0.003 + 0.022 * c * flow + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along + X.Heat(0.55) * on * line_ * show * (0.55 + 0.7 * rim + 0.35 * cell)
+         + X.Heat(0.5) * on * rim * ends * (0.2 + 0.75 * c * c) + X.Heat(0.8) * on * hit * (0.2 + 1.3 * line_)
+         + X.Heat(0.7) * (back ? 0.4 : 1) * (0.9 * exp(-pow(deep / 0.016, 2)) * c * c + 0.16 * exp(-pow(deep / 0.07, 2)) * (0.3 + c));
   }
 }
 float there = saturate((Behind - Ahead) / (0.1 * More.x) + 0.5), wide = max(0.0035, px * 0.7);
@@ -171,7 +203,7 @@ return float4(sum * Glow * More.y * X.S(0, 0.015, UV.y) * saturate((Behind - Ahe
 FX_BOLT = """float n = floor(More.x * 15.99), k = fmod(n, 4);
 float2 q = float2(UV.y, UV.x); q.y = n >= 8 ? 1 - q.y : q.y; q = clamp(q, 0.002, 0.998);
 float3 c = X.Lit3(Texture2DSample(Bolts, BoltsSampler, (q + float2(fmod(k, 2), floor(k / 2))) * 0.5).rgb);
-return float4((X.C * c.r * 2.2 + X.M * c.g + X.E * c.b) * Glow * saturate((Behind - Ahead) / 12), 0);"""
+return float4((X.C * c.r * 2.2 + X.M * c.g + X.E * c.b / 3) * Glow * saturate((Behind - Ahead) / 12), 0);  // its edge is kept three times as bright"""
 
 # Seen from its front, UV (0, 0) its upper left. More: how wild, how fast.
 FX_RING = """float2 p = (UV - 0.5) * 2.12; float r = length(p), t = Clock * More.y, wild = More.x, turn = 0.38 * t, ang = atan2(p.y, p.x) / 6.28318;
@@ -224,7 +256,7 @@ if (x <= 0 || x >= 1) return 0;
 float at = frac(More.x) * 64, one = floor(at), two = fmod(one + 1, 64);
 float2 q = clamp(float2(x, UV.y), 0.006, 0.994);
 float4 a = Texture2DSample(Film, FilmSampler, (q + float2(fmod(one, 8), floor(one / 8))) / 8), b = Texture2DSample(Film, FilmSampler, (q + float2(fmod(two, 8), floor(two / 8))) / 8);
-float4 k = lerp(a * a, b * b, at - one) * float4(4, 2.5, 0.5, 0.8);  // the film_full of its facts
+float4 k = lerp(a * a, b * b, at - one) * float4(5, 3, 0.6, 0.8);  // the film_full of its facts
 float3 blue = More.w > 0.5 ? float3(0.05, 0.2, 1) : X.E * 1.3;
 float soft = saturate((Behind - Ahead) / max(length(across) * 0.03, 0.2));
 return float4((X.C * k.r + X.M * k.g + X.E * k.b + blue * k.a) * Glow * soft, (1 - exp(-0.8 * (k.r * 0.3 + k.g + k.b))) * soft);"""
@@ -236,15 +268,25 @@ float n = X.Of(Texture2DSample(Flow, FlowSampler, UV * 0.16 + o + float2(0, Cloc
 float a = saturate(1 - X.S(0.25, 1, r + 0.3 * n + 0.16 * m)) * X.S(0, 0.2, age) * pow(1 - age, 1.3) * saturate(More.y * 0.5) * saturate((Behind - Ahead) / 10) * saturate((1 - r) * 4);
 return float4((0.11 + X.M * 0.3 * pow(1 - age, 6)) * a, a);"""
 
-# The cloud of an explosion, a film of 64 pictures that go by quickly at first: how lit it is, its own light hot and warm,
-# and how much of it is there. The game lights its smoke, and what burns in it gives its own light. More: how far along it
-# is, the power its pictures go by, and within how many cm of the ground it goes, which would cut it on a line.
-FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at); float2 c = clamp(UV, 0.004, 0.996);
-float4 A = Texture2DSample(Film, FilmSampler, (float2(fmod(k, 8), floor(k / 8)) + c) / 8), B = Texture2DSample(Film, FilmSampler, (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8), T = lerp(A, B, at - k);
+# The cloud of an explosion, a film of 64 pictures that go by quickly at first: how much light from the eye gets to it, its
+# own light hot and warm, and how much of it is there; and how much light gets to it from the right, from above, from the
+# left and from behind. The game lights its smoke, which shades itself by where the sun stands, and what burns in it gives
+# its own light. More: how far along it is, the power its pictures go by, and within how many cm of the ground it goes,
+# which would cut it on a line.
+FX_BOOM = """float at = pow(saturate(More.x), 1 / More.y) * 63, k = floor(at); float2 c = clamp(UV, 0.004, 0.996), one = (float2(fmod(k, 8), floor(k / 8)) + c) / 8, two = (float2(fmod(min(k + 1, 63), 8), floor(min(k + 1, 63) / 8)) + c) / 8;
+float4 T = lerp(Texture2DSample(Film, FilmSampler, one), Texture2DSample(Film, FilmSampler, two), at - k);
 float3 fire = (X.C * T.g * T.g + X.M * T.b * T.b) * 2.5 * Glow;
 """
 FX_BLAST = FX_BOOM + """float glows = 1 - exp(-1.2 * max(fire.r, max(fire.g, fire.b)));
-return float4(float3(0.17, 0.15, 0.14) * 3.0 * T.r, max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
+float4 S = lerp(Texture2DSample(Sides, SidesSampler, one), Texture2DSample(Sides, SidesSampler, two), at - k);
+// The game's sun or moon as this card sees it: to the right, up, and away. With none, light comes from all round.
+float3 sun = mul(float4(ResolvedView.AtmosphereLightDirection[0].xyz, 0), ResolvedView.TranslatedWorldToView).xyz;
+float there = any(ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb > 0) ? 1 : 0;
+float3 to = sun * sun;
+float round_ = S.g * 0.45 + (S.r + S.b) * 0.18 + T.r * 0.14 + S.a * 0.05, straight = to.x * (sun.x > 0 ? S.r : S.b) + to.y * (sun.y > 0 ? S.g : S.r * 0.3) + to.z * (sun.z > 0 ? S.a : T.r);
+// Soot while it burns, and greyer as it thins out.
+float3 soot = lerp(float3(0.13, 0.11, 0.10), float3(0.50, 0.48, 0.46), X.S(0.11, 0.31, More.x));
+return float4(saturate(soot * 1.7 * lerp(round_, straight * 1.15 + round_ * 0.2, there * 0.8)), max(T.a, glows) * X.S(0, 1, (Behind - Ahead) / More.z));"""
 FX_BLAST_FIRE = FX_BOOM + "return fire;"
 # Smoke or dust that something draws behind it or throws up: a soft card, torn at its edge, that the game lights. More: how
 # old it is.
@@ -303,12 +345,36 @@ return float4(normalize(Along * n.x + Up * n.y + Out * sqrt(max(1 - dot(n, n), 0
 FX_RIPPLE = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = length(p), x = (r - 0.8) / 0.16, high = saturate(1 - x * x);
 return float4(normalize(float3(0, 0, 1) + (Along * p.x + Up * p.y) / max(r, 0.01) * x * high * 1.6 * Main.a) * max(high * 0.25, 0.05), high * saturate(Main.a * 1.5));"""
 
+# What a wood fire does to what is under it and round it, laid on whatever that is as a decal: coals that glow in the cracks
+# between them, wood that is charred, stones black with soot (src/fx/bed.rs). P is from its foot; Paint: its colour, and how
+# far out it goes, cm. Gives how hot, how charred, how sooty, how ashen.
+FX_COALS = """float R = max(Paint.a, 1), t = Clock; float3 q = P / R, W = float3(q.xy + float2(0.5, 0.8) * q.z, 0);
+#define FLOW(f, o) X.Of(Texture2DSample(Flow, FlowSampler, W.xy * (f) / 17 + (o)))
+float4 broad = FLOW(3.1, 0.24), mid_ = FLOW(6, 0.61), fine = FLOW(24, 0.1), now = FLOW(5.1, float2(0.36, t * 0.004)), breath = FLOW(4.3, float2(t * 0.005, 0.13));
+float2 bent = W.xy + mid_.xy * 0.05; float large = X.S(-0.25, 0.15, mid_.z + 0.3 * broad.x), wall[2];
+[loop] for (int k = 0; k < 2; k++) {
+  float2 g = bent / (k ? 0.046 : 0.088), c = floor(g); float a = 9, b = 9;
+  [loop] for (int i = 0; i < 9; i++) {
+    float2 n = c + float2(i % 3 - 1, i / 3 - 1), at = n + 0.5 + 0.42 * (frac(sin(float2(dot(n, float2(127.1, 311.7)), dot(n, float2(269.5, 183.3))) + k * 7) * 43758.5) * 2 - 1);
+    float d = length(at - g); b = d < a ? a : min(b, d); a = min(a, d);
+  }
+  wall[k] = b - a;
+}
+float lit = X.S(-0.35, 0.45, now.r + 0.35 * broad.x), crack = X.S(0.34, 0.02, wall[0]) * large + X.S(0.4, 0.03, wall[1]) * (1 - 0.55 * large);
+float crust = X.S(-0.1, 0.35, fine.r + 0.3 * fine.g), own = X.S(0, 0.5, mid_.w) * (1 - 0.8 * crust);
+float glow = saturate((crack * (0.65 + 0.35 * breath.r) + own * 0.8) * (0.25 + 0.85 * lit)), uneven = 0.5 + 0.5 * broad.y;
+float rho = length(q.xy) + 0.2 * (uneven - 0.5), up = q.z;
+float char_ = X.S(0.6, 0.36, rho) * X.S(0.95, 0.45, up), soot = X.S(1, 0.725, rho) * X.S(0.85, 0.2, up + 0.6 * (uneven - 0.5)) * min(0.75 + 0.4 * uneven, 1);
+return float4(glow * char_ * X.S(0.575, 0.2, rho) * X.S(0.6, 0.08, up), char_, soot, X.S(-0.1, 0.55, 0.8 * fine.r - 0.6 * lit + 0.55) * (1 - min(crack, 1)));"""
+FX_COALS_GLOW = """float3 M = Paint.rgb, deep = M * M * float3(1, 0.7, 0.5), white = lerp(M, 1, 0.45) * max(M.r, max(M.g, M.b)); float h = 0.3 + 0.62 * Coals.x;
+return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 2.6 * Coals.x * Coals.x;"""
+
 FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite lit fleck", [], FX_FLECK),
             "Flow": ("ribbon lit wet", ["Flow"], FX_FLOW), "Drop": ("sprite lit wet", [], FX_DROP), "Crown": ("sprite lit wet", ["Film"], FX_CROWN), "Ripple": ("sprite lit wet", [], FX_RIPPLE),
             "Orb": ("sprite over through", ["Skin", "Flow"], FX_ORB), "Shield": ("sprite through hit", ["Cells", "Flow"], FX_SHIELD), "Beam": ("ribbon", ["Threads", "Flow"], FX_BEAM), "Stream": ("ribbon", ["Threads", "Flow"], FX_STREAM),
             "Trail": ("ribbon", ["Threads"], FX_TRAIL), "Bolt": ("sprite", ["Bolts"], FX_BOLT), "Ring": ("sprite", ["Signs", "Flow"], FX_RING), "Curtain": ("ribbon", ["Flow"], FX_CURTAIN), "Star": ("sprite", ["Flow"], FX_STAR),
             "Wisp": ("sprite", ["Wisps", "Flow"], FX_WISP), "Spark": ("sprite", [], FX_SPARK), "Flame": ("sprite over lean", ["Film"], FX_FLAME), "Smoke": ("sprite over", ["Flow"], FX_SMOKE),
-            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF)}
+            "Aura": ("mesh", ["Flow"], FX_AURA), "Blast": ("sprite lit burns", ["Film", "Sides"], FX_BLAST, FX_BLAST_FIRE), "Puff": ("sprite lit puff", ["Flow"], FX_PUFF), "Coals": ("decal", ["Flow"], FX_COALS, FX_COALS_GLOW)}
 
 
 # How far off a look of water takes what is behind it, in the height of its card.
@@ -374,6 +440,41 @@ return float2(-side.x, side.y) * high * Much * ResolvedView.ViewSizeAndInvSize.z
 return Behind * pow(clamp(Tint, 0.004, 0.995), length(N) * Deep) * (1 - 0.5 * side * side);""", 700, N=rgb, Eye=given["Eye"], Tint=tint, Behind=behind, Deep=number("Deep", 1.0, 800)), "", P.MP_EMISSIVE_COLOR)
 
 
+def fx_laid(m, look, pictures, new, link):
+    """What is laid on what is there: it darkens that, and glows."""
+    P = unreal.MaterialProperty
+    away = new(unreal.MaterialExpressionSubtract, -900, 0)
+    link(new(unreal.MaterialExpressionWorldPosition, -1100, 0), "", away, "A")
+    link(new(unreal.MaterialExpressionObjectPositionWS, -1100, 100), "", away, "B")
+    paint, clock = new(unreal.MaterialExpressionDecalColor, -900, 200), new(unreal.MaterialExpressionTime, -900, 500)
+    flow = new(unreal.MaterialExpressionTextureObjectParameter, -900, 600, parameter_name="Flow", sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    flow.set_editor_property("texture", pictures["Flow"])
+    all_ = new(unreal.MaterialExpressionAppendVector, -700, 250)
+    link(paint, "", all_, "A"), link(paint, "A", all_, "B")
+
+    def said(called, code, y, kind, **into):
+        e = new(unreal.MaterialExpressionCustom, -450 if called == look else -100, y, code=code, output_type=kind, description=called)
+        pins = [unreal.CustomInput() for _ in into]
+        [pin.set_editor_property("input_name", key) for pin, key in zip(pins, into)]
+        e.set_editor_property("inputs", pins)
+        [link(node, "", e, key) for key, node in into.items()]
+        return e
+
+    one, three, four = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT4
+    # The words all looks share ask for a particle's three colours; a decal has the one.
+    lies = said("M_FX_" + look, "float4 Core = Paint, Main = Paint, Edge = Paint;\n" + FX_WORDS + FX_LOOKS[look][2], 0, four, P=away, Paint=all_, Clock=clock, Flow=flow)
+    eye = new(unreal.MaterialExpressionEyeAdaptationInverse, 100, 300)
+    link(said("Glows", FX_LOOKS[look][3], 300, three, Coals=lies, Paint=all_), "", eye, "LightValueInput")
+    link(new(unreal.MaterialExpressionScalarParameter, -100, 450, parameter_name="SameInAnyLight", default_value=1.0), "", eye, "AlphaInput")
+    edit.connect_material_property(said("Burnt", "return lerp(0.012, 0.09, Coals.w * Coals.y).xxx;", 0, three, Coals=lies), "", P.MP_BASE_COLOR)
+    edit.connect_material_property(new(unreal.MaterialExpressionConstant, 100, 150, r=0.95), "", P.MP_ROUGHNESS)
+    edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
+    fade = new(unreal.MaterialExpressionMultiply, 100, 600)
+    link(said("Covers", "return saturate(1 - (1 - 0.94 * Coals.y) * (1 - 0.9 * Coals.z));", 600, one, Coals=lies), "", fade, "A")
+    link(new(unreal.MaterialExpressionDecalLifetimeOpacity, -100, 750), "", fade, "B")
+    edit.connect_material_property(fade, "", P.MP_OPACITY)
+
+
 def fx_look(look, pictures):
     """M_FX_<look>: made, or drawn anew where it stands when it is of an older make and nobody changed it."""
     on, reads, code = FX_LOOKS[look][:3]
@@ -398,12 +499,12 @@ def fx_look(look, pictures):
         tag(m, "RelayBorn", os.urandom(6).hex())  # what wore one of this name that is gone is to wear this one
         say("new", name)
     P = unreal.MaterialProperty
-    mesh, lit = on == "mesh", "lit" in on
-    for key, value in (("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE if "leaf" in on else unreal.MaterialShadingModel.MSM_DEFAULT_LIT if lit else unreal.MaterialShadingModel.MSM_UNLIT),
-                       ("blend_mode", unreal.BlendMode.BLEND_MASKED if "leaf" in on else unreal.BlendMode.BLEND_TRANSLUCENT if lit else unreal.BlendMode.BLEND_ALPHA_COMPOSITE if "over" in on else unreal.BlendMode.BLEND_ADDITIVE),
+    mesh, lit, laid = on == "mesh", "lit" in on, on == "decal"
+    for key, value in (("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL if laid else unreal.MaterialDomain.MD_SURFACE), ("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE if "leaf" in on else unreal.MaterialShadingModel.MSM_DEFAULT_LIT if lit or laid else unreal.MaterialShadingModel.MSM_UNLIT),
+                       ("blend_mode", unreal.BlendMode.BLEND_MASKED if "leaf" in on else unreal.BlendMode.BLEND_TRANSLUCENT if lit or laid else unreal.BlendMode.BLEND_ALPHA_COMPOSITE if "over" in on else unreal.BlendMode.BLEND_ADDITIVE),
                        ("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING if "wet" in on else unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
-                       ("tangent_space_normal", "wet" not in on), ("two_sided", not mesh),
-                       ("disable_depth_test", "through" in on), ("enable_responsive_aa", "fleck" in on), ("used_with_niagara_sprites", not mesh), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
+                       ("tangent_space_normal", "wet" not in on), ("two_sided", not mesh and not laid),
+                       ("disable_depth_test", "through" in on), ("enable_responsive_aa", "fleck" in on), ("used_with_niagara_sprites", not mesh and not laid), ("used_with_niagara_ribbons", "ribbon" in on), ("used_with_skeletal_mesh", mesh), ("used_with_static_lighting", False)):
         if has(m, key):
             m.set_editor_property(key, value)
 
@@ -423,6 +524,17 @@ def fx_look(look, pictures):
         link(b, "", e, "B")
         return e
 
+    def finished():
+        bad = edit.recompile_material(m)
+        if bad:
+            say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:600]))
+        tag(m, "RelayDrawn", "%s %s" % (fx_mark(look), drawing(m)))
+        touch(m)
+        return m
+
+    if laid:
+        fx_laid(m, look, pictures, new, link)
+        return finished()
     into_, raw, y = [], {}, -900
     burn = new(unreal.MaterialExpressionCustom, -450, 0, code=FX_WORDS + code, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description=name)
 
@@ -507,9 +619,4 @@ def fx_look(look, pictures):
         edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
     if "over" in on:
         edit.connect_material_property(alpha, "", P.MP_OPACITY)
-    bad = edit.recompile_material(m)
-    if bad:
-        say("wrong", "%s does not compile: %s" % (name, "; ".join(str(b) for b in bad)[:600]))
-    tag(m, "RelayDrawn", "%s %s" % (fx_mark(look), drawing(m)))
-    touch(m)
-    return m
+    return finished()

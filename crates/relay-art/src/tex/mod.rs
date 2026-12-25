@@ -18,6 +18,7 @@ pub mod noise;
 pub mod orn;
 pub mod pack;
 pub mod paint;
+pub mod planks;
 pub mod shot;
 pub mod sewn;
 pub mod shelf;
@@ -27,6 +28,7 @@ pub mod tone;
 pub mod uv;
 pub mod water;
 pub mod way;
+pub mod words;
 
 use crate::cache::Key;
 use crate::finish::Finished;
@@ -73,6 +75,9 @@ pub struct Layer {
     /// The fine tile that is its last millimetre ([`grain::number`]), and how many times its true size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grain: Option<(u8, f64)>,
+    /// What the material is besides its paint, for one that is hardly a paint: glass, velvet ([`stuff::KINDS`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub like: Option<String>,
 }
 
 impl Layer {
@@ -83,14 +88,19 @@ impl Layer {
         [self.rough.as_ref(), self.metal.as_ref(), self.height.as_ref(), self.mask.as_ref(), of(&self.color), of(&self.glow), self.alpha.as_ref()].into_iter().flatten()
     }
 
+    fn fields_mut(&mut self) -> impl Iterator<Item = &mut Field> {
+        let of = [&mut self.color, &mut self.glow].into_iter().filter_map(|p| match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None });
+        [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of)
+    }
+
     /// Painted whole, with no tile to draw its finest part.
     pub fn whole(&mut self) {
         self.grain = None;
-        let of = [&mut self.color, &mut self.glow].into_iter().filter_map(|p| match p { Some(Paint::Ramp(f, _)) => Some(f), _ => None });
-        for f in [&mut self.rough, &mut self.metal, &mut self.height, &mut self.mask, &mut self.alpha].into_iter().flatten().chain(of) {
-            f.patterns(&mut |p| p.fine = false);
-        }
+        self.fields_mut().for_each(|f| f.patterns(&mut |p| p.fine = false));
     }
+
+    /// Rubbed where `by` says, as its stuff is ([`Field::used`]).
+    pub fn used(&mut self, by: &Field) { self.fields_mut().for_each(|f| f.used(by)) }
 }
 
 fn nought(x: &f64) -> bool {
@@ -688,6 +698,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
         hits: &baked.hits,
         side: t.size as usize,
         margin: t.margin.max(4) as usize,
+        names: names.iter().map(|n| n.to_string()).collect(),
         layers: names.iter().map(|n| mat_of(n).map(|m| m.layers.iter().collect())).collect(),
         over: t.over.iter().collect(),
         shade: Some(shade),
@@ -767,7 +778,7 @@ pub fn tile(t: &Tile) -> Maps {
     let fine = m / t.size as f32 > 4e-4;
     if !fine { layers.iter_mut().for_each(Layer::whole) }
     let worked = twice(&layers).into_iter().map(|p| (p, Arc::new(field::Worked::new(t.size as usize)))).collect();
-    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
+    let ask = paint::Ask { model: &model, high: None, faces: &faces, hits: &[], side: t.size as usize, margin: 0, names: vec![t.name.clone()], layers: vec![Some(layers.iter().collect())], over: Vec::new(), shade: None, tile: Some(m), deep: t.out.deep(), worked, grain: fine.then_some(t.size as f32 / m) };
     let done = paint::paint(&ask, Vec::new());
     let maps = done.files.iter().filter(|f| matches!(f.0, Kind::Color | Kind::Normal | Kind::Orm | Kind::Glow)).count();
     let said = Said { size: t.size, pieces: 1, coverage: 1., stretch: 1., worst_stretch: 1., px_per_m: (t.size as f32 / m).round(), mean: round(done.mean, 1e3), dark: round(done.dark, 1e3), light: round(done.light, 1e3), memory_mb: memory(t.size, maps, done.files.iter().any(|f| f.0 == Kind::Grain)), paint_ms: ms(at), notes: done.notes, ..Default::default() };

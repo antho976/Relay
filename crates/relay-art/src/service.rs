@@ -132,8 +132,9 @@ fn told(m: &crate::tex::Maps) -> Value {
     v
 }
 
-/// What is said of a painted figure's pictures, beside what is said of the figure.
+/// What the project's rules say of a figure and of its pictures, beside what is said of the figure itself.
 fn painted(v: &mut Value, m: &Made, recipe: &Recipe, rules: &crate::check::Rules) {
+    if let (Some(f), Some(all)) = (crate::rig::pieces::budget(&m.figure, rules), v["findings"].as_array_mut()) { all.push(json!(f)) }
     if let Some(x) = &m.figure.painted() {
         v["texture"] = told(x);
         let text = recipe.figures.iter().find(|f| f.name == m.figure.name).and_then(|f| serde_json::to_string(f).ok()).unwrap_or_default();
@@ -400,8 +401,8 @@ impl Service {
             let (f, r) = (&o.built.finished, &o.built.report);
             let size = (0..3).map(|k| r.bbox_max[k] - r.bbox_min[k]).fold(0f32, f32::max);
             o.at.is_none() && f.maps.is_none() && f.worn.is_empty() && !crate::sculpt::net::marked(&f.mesh) && (0.05..4.).contains(&size) && cfg.rules_for(&o.name).close != Some(false)
-                // Nobody sculpts grass, or water.
-                && !recipe.assets.iter().any(|a| a.name == o.name && a.parts.iter().all(|p| crate::world::grown(&p.shape).is_some()))
+                // Nobody sculpts grass, or water, or what came by itself.
+                && !o.name.starts_with(crate::place::near::NAME) && !recipe.assets.iter().any(|a| a.name == o.name && a.parts.iter().all(|p| crate::world::grown(&p.shape).is_some()))
         }).map(|o| o.name.as_str()).collect();
         if !bare.is_empty() {
             let more = if bare.len() > 3 { format!(" and {} more", bare.len() - 3) } else { String::new() };
@@ -596,12 +597,25 @@ impl Service {
         }
         if let Some(r) = q.get("ray") {
             let (from, dir) = (r.get("from").and_then(v3).ok_or_else(|| fail("ray needs from [x,y,z]"))?, r.get("dir").and_then(v3).ok_or_else(|| fail("ray needs dir [x,y,z]"))?);
-            let (_, items) = self.scene(root, rel)?;
-            return Ok(json!({"ray": query::ray(&items, from, dir, r.get("max").and_then(Value::as_f64).unwrap_or(100.) as f32)}));
+            let (recipe, items) = self.scene(root, rel)?;
+            let max = r.get("max").and_then(Value::as_f64).map(|m| m as f32);
+            return Ok(match query::ray(&items, from, dir, max.unwrap_or_else(|| query::across(&items, from))) {
+                Some(hit) => json!({"ray": hit}),
+                None => json!({"ray": null, "why": query::missed(&items, &recipe, max)}),
+            });
+        }
+        if let Some(v) = q.get("height") {
+            let Some([x, y]) = v.as_array().and_then(|a| Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32])) else { return Err(fail("height is [x, y]: how high the topmost thing there is")) };
+            let (recipe, items) = self.scene(root, rel)?;
+            let top = items.iter().map(|i| i.bounds().1[2]).fold(f32::MIN, f32::max);
+            return Ok(match query::ray(&items, [x, y, top + 1.], [0., 0., -1.], query::across(&items, [x, y, top + 1.])) {
+                Some(hit) => json!({"height": hit.point[2], "on": hit}),
+                None => json!({"height": null, "why": query::missed(&items, &recipe, None)}),
+            });
         }
         if let Some(p) = q.get("at").and_then(v3) {
-            let (_, items) = self.scene(root, rel)?;
-            return Ok(json!({"at": query::at(&items, p, q.get("max").and_then(Value::as_f64).unwrap_or(0.25) as f32)}));
+            let (recipe, items) = self.scene(root, rel)?;
+            return Ok(query::nearest(&items, &recipe, "at", p, q.get("max").and_then(Value::as_f64).map(|m| m as f32)));
         }
         if q.get("layout").is_some() {
             let cfg = Self::config(root)?;
@@ -651,8 +665,8 @@ impl Service {
     fn op_where(&self, root: &Path, req: &Value) -> Answer {
         let rel = s(req, "recipe").ok_or_else(|| fail("where needs recipe"))?;
         let p = req.get("point").and_then(v3).ok_or_else(|| fail("where needs point [x,y,z]"))?;
-        let (_, items) = self.scene(root, rel)?;
-        Ok(json!({"where": query::at(&items, p, req.get("max").and_then(Value::as_f64).unwrap_or(0.25) as f32)}))
+        let (recipe, items) = self.scene(root, rel)?;
+        Ok(query::nearest(&items, &recipe, "where", p, req.get("max").and_then(Value::as_f64).map(|m| m as f32)))
     }
 
     fn op_view(&self, root: &Path, req: &Value) -> Answer {

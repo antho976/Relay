@@ -127,6 +127,27 @@ fn what_light_wanders_in_is_no_brighter_than_stone() {
     }
 }
 
+/// One flesh in two materials, as a head and the body it sits on, is lit as one: no line runs where they meet.
+#[test]
+fn light_under_skin_goes_on_into_the_next_material() {
+    let b = ball();
+    let half = |up: bool| {
+        let tris: Vec<[u32; 3]> = b.tris().filter(|t| (t.iter().map(|v| b.positions[*v as usize][2]).sum::<f32>() > 0.) == up).collect();
+        let mut m = Mesh::from_triangles(b.positions.to_vec(), &tris);
+        m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(tris.iter().flatten().map(|v| b.positions[*v as usize]).collect())));
+        m
+    };
+    let (up, down) = (half(true), half(false));
+    let skin = Material { color: [0.8, 0.6, 0.5], soft: 0.06, shine: 0., ..Default::default() };
+    let of = |things: &[(&Mesh, Material)]| { let f = film(things, Vec::new(), World::even([1.; 3]), None, &View { tilt: 0., ..Default::default() }, true, 256); mean(&f, |i| (23..25).contains(&(i / 48)) && (i % 48).abs_diff(24) < 9) };
+    let (one, two) = (of(&[(&b, skin.clone())]), of(&[(&up, skin.clone()), (&down, skin.clone())]));
+    for k in 0..3 { assert!((two[k] / one[k] - 1.).abs() < 0.02, "where they meet {two:?}, {one:?} on one") }
+    // Two colors run into each other there, and neither side is darker than the darker of them.
+    let dark = Material { color: [0.4, 0.3, 0.25], ..skin.clone() };
+    let (pale, deep, both) = (of(&[(&b, skin.clone())]), of(&[(&b, dark.clone())]), of(&[(&up, skin), (&down, dark)]));
+    for k in 0..3 { assert!(both[k] > deep[k] * 1.1 && both[k] < pale[k] * 0.95, "between {pale:?} and {deep:?} is {both:?}") }
+}
+
 #[test]
 fn lamps_give_the_light_their_numbers_say() {
     let floor = slab(1., 0.);

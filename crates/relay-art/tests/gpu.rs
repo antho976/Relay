@@ -113,7 +113,7 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     let moments: Vec<&[Thing]> = set.moments.iter().map(|m| &m[..]).collect();
     let mut air = (set.air)();
     air.lamps(&mut set.lights, 26);
-    let made: Vec<_> = also.glows.iter().map(|(ask, here, body)| Now { ask, time: 0.7, open: if here.len() > 1 { 0.05 } else { 0. }, here: here.clone(), body: body.clone(), eye: &set.eye, across: set.shot.size[0], exposure: 1. }.made()).collect();
+    let made: Vec<_> = also.glows.iter().map(|(ask, here, body)| Now { ask, film: ask.like.name == "campfire", time: 0.7, open: if here.len() > 1 { 0.05 } else { 0. }, here: here.clone(), body: body.clone(), eye: &set.eye, across: set.shot.size[0], exposure: 1. }.made()).collect();
     let glows = (!made.is_empty()).then(|| Glows::new(made, &set.eye, set.shot.size[0], &mut set.lights, 26));
     let world = Arc::new(set.world);
     let pool = set.pool.then_some(([0.; 3], 1.5));
@@ -396,6 +396,7 @@ fn effects_are_the_same() {
         ("a candle's flame", vec![flame(serde_json::json!({"kind": "flame", "like": "candle", "size": 1.1, "smoke": 1}))], no_air, glossy.clone(), None, true, false),
         ("a torch, and a beam behind it", vec![flame(serde_json::json!({"kind": "flame", "like": "torch", "size": 1.2, "smoke": 1, "wind": [0.4, 0, 0]})), beam()], no_air, mirror.clone(), None, true, false),
         ("a torch in haze, cleaned", vec![flame(serde_json::json!({"kind": "flame", "like": "torch", "size": 0.9}))], haze, glossy.clone(), None, true, true),
+        ("a campfire on its coals", vec![(fx(serde_json::json!({"kind": "flame", "like": "campfire", "size": 1.2})), stands(&[[-0.2, -0.2, -1.]]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("a flame that goes", vec![(fx(serde_json::json!({"kind": "flame", "like": "torch", "size": 0.9})), goes(&[[-0.9, -0.5, -0.9]], [0.4, 0., 0.1]), Vec::new())], no_air, glossy.clone(), None, true, false),
         ("snow", vec![(fx(serde_json::json!({"kind": "snow", "glow": 12})), stands(&[[0.; 3]]), Vec::new())], no_air, mirror.clone(), None, true, false),
         ("rain, and an orb in it", vec![(fx(serde_json::json!({"kind": "rain"})), stands(&[[0.; 3]]), Vec::new()), orb()], haze, glossy.clone(), None, true, false),
@@ -753,6 +754,32 @@ fn each_surface_is_the_same() {
         let [mean, each, rest] = apart(what, &a, &b);
         assert!(mean < 0.0005 && each < 0.002 && rest < 0.001, "{what}");
     }
+}
+
+/// Light that goes on under skin from one material into the next.
+#[test]
+fn skin_in_two_materials_is_the_same() {
+    if none() {
+        return;
+    }
+    let (paper, b) = (slab(6., -1.), ball([0.; 3], 1.));
+    let half = |up: bool| {
+        let tris: Vec<[u32; 3]> = b.tris().filter(|t| (t.iter().map(|v| b.positions[*v as usize][2]).sum::<f32>() > 0.) == up).collect();
+        let mut m = Mesh::from_triangles(b.positions.to_vec(), &tris);
+        m.set_layer("normal", Domain::Corner, Data::V3(Arc::new(tris.iter().flatten().map(|v| b.positions[*v as usize]).collect())));
+        m
+    };
+    let (up, down) = (half(true), half(false));
+    let mats = [
+        [Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()],
+        [Material { soft: 0.08, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()],
+        [Material { soft: 0.08, color: [0.5, 0.4, 0.3], rough: 0.6, ..Default::default() }.ready()],
+    ];
+    let things = [&paper, &up, &down].into_iter().zip(&mats).enumerate().map(|(i, (m, k))| Thing { mesh: m, mats: k, xf: Xf::IDENTITY, seen: true, subject: i > 0, many: &[] }).collect();
+    let eye = View { tilt: 20., ..Default::default() }.fit([64, 64], b.positions.iter().copied(), [0.; 3], 1.);
+    let (a, b) = both(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world: sky(), catch: None, eye, shot: shot([64, 64], 64), pool: false });
+    let [mean, each, rest] = apart("skin in two materials", &a, &b);
+    assert!(mean < 0.0005 && each < 0.002 && rest < 0.001);
 }
 
 /// Each light on a ball and on nothing but its shadow.

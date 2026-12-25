@@ -158,7 +158,7 @@ fn pouch(w: f32, h: f32, d: f32, shut: &str, belt: f32) -> Vec<Skin> {
             let line: Vec<V3> = curve(&[f.at(0., 0.52, 0.0028).0, f.at(0., 0.70, 0.0030).0, f.at(0., 0.86, 0.0032).0, add(f.at(0., 1., 0.0032).0, [0., -0.0004, -0.002]), [0., front(top - h * 0.80) - 0.0022, top - h * 0.80], [0., front(low) - 0.0014, low]], 8);
             let up: Vec<V3> = (0..line.len()).map(|i| { let w = unit(sub(line[(i + 1).min(line.len() - 1)], line[i.saturating_sub(1)])); cross([-1., 0., 0.], w) }).collect();
             hide.touched(0.5);
-            strap(&Strap { line: &line, up: &up, wide: (w * 0.15).clamp(0.010, 0.024), thick: 0.0022, buckle: Some(0.62), rivets: true, sewn: false }, &mut hide, &mut brass, &mut thread);
+            strap(&Strap { line: &line, up: &up, wide: (w * 0.15).clamp(0.010, 0.024), thick: 0.0022, buckle: Some(0.62), rivets: true, sewn: false, on: [&[]; 2] }, &mut hide, &mut brass, &mut thread);
             hide.touched(0.);
         }
         "button" => { brass.touched(0.6); rivet(&mut brass, at, out, (w * 0.055).clamp(0.004, 0.009), true); brass.touched(0.) }
@@ -267,7 +267,7 @@ fn quiver(long: f32, r: f32, arrows: usize, tilt: f32, belt: f32, seed: u32) -> 
         let end: V3 = [p[0] * 0.6 + x * 0.6, -0.0014, belt / 2. - 0.001];
         let line = curve(&[p, add(mul(add(p, end), 0.5), [0., -0.004, 0.]), [end[0], -0.0022, 0.], end, [end[0], 0.0030, belt / 2. + 0.0040], [end[0], 0.0076, belt / 2. - 0.002], [end[0], 0.0076, -belt / 2. - 0.010]], 9);
         let up: Vec<V3> = (0..line.len()).map(|i| { let w = unit(sub(line[(i + 1).min(line.len() - 1)], line[i.saturating_sub(1)])); let s = unit(cross(w, [0., -1., 0.001])); let o = cross(s, w); if i * 2 < line.len() || o[1] < 0. { o } else { mul(o, 1.) } }).collect();
-        strap(&Strap { line: &line, up: &up, wide: 0.017, thick: 0.0024, buckle: None, rivets: true, sewn: false }, &mut hide, &mut brass, &mut thread);
+        strap(&Strap { line: &line, up: &up, wide: 0.017, thick: 0.0024, buckle: None, rivets: true, sewn: false, on: [&[]; 2] }, &mut hide, &mut brass, &mut thread);
         let k = line.len() / 4;
         buckle(&mut brass, add(line[k], mul(up[k], 0.0026)), unit(sub(line[k + 1], line[k])), up[k], 0.017);
     }

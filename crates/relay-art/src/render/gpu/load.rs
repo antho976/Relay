@@ -151,7 +151,8 @@ struct Mat {
     cover: u32,
     water: u32,
     strips: u32,
-    pad: [u32; 2],
+    soft_on: u32,
+    pad: [u32; 1],
 }
 
 #[repr(C)]
@@ -294,7 +295,7 @@ fn named(job: &Job) {
         for m in mats.iter() {
             let Material {
                 name: _, color: _, color_map: _, alpha: _, holes: _, metal: _, rough: _, orm_map: _, normal_map: _, emit: _, emit_map: _, coat: _, coat_rough: _, glass: _, ior: _, shine: _,
-                thin: _, absorb: _, soft: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
+                thin: _, absorb: _, dye: _, soft: _, soft_on: _, over: _, sheen: _, wear: _, dirt: _, tint: _, guessed: _, table: _,
                 grain: _, other: _, cover: _, water: _, strips: _,
             } = m;
         }
@@ -366,7 +367,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                     Some(y) => *y != 0,
                     None => {
                         let reach = m.corner_verts.iter().flat_map(|v| xf.point(m.positions[*v as usize])).fold(0f32, |a, x| a.max(x.abs()));
-                        let yes = closes((0..faces).filter(|f| of(*f) == k).map(corners).filter(|c| size(c) > 0.), reach);
+                        let yes = closes((0..faces).map(|f| (of(f) == k, corners(f))).filter(|c| size(&c.1) > 0.), reach);
                         store.facts.insert(k_, yes as u64);
                         yes
                     }
@@ -398,7 +399,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
             }
         }
         for k in thin {
-            (own[k].thin, own[k].table) = (true, None);
+            own[k].as_pane();
         }
         if color.is_none() {
             // Nothing painted: no stain, no wear.
@@ -420,7 +421,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
                 color: o.color, alpha: o.alpha, emit: o.emit, metal: o.metal, absorb: o.absorb, rough: o.rough, sheen: o.sheen, soft: o.soft,
                 wear: o.wear.unwrap_or_default(), coat: o.coat, dirt: o.dirt.unwrap_or_default(), coat_rough: o.coat_rough, glass: o.glass, ior: o.ior, shine: o.shine, over: o.over,
                 flags: match o.holes { Holes::None => 0, Holes::Cut(_) => 1, Holes::Blend => 2 } | bit(o.thin, 4) | bit(o.tint, 8) | bit(o.wear.is_some(), 16) | bit(o.dirt.is_some(), 32) | bit(o.other.is_some(), 64) | bit(o.water.as_ref().is_some_and(|w| w.falls), 128) | bit(o.pane(), 256),
-                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, strips: o.strips.and_then(|s| s.kind).unwrap_or(NONE), pad: [0; 2],
+                cut: if let Holes::Cut(at) = o.holes { at } else { 0. }, bumpy: o.normal_map.as_ref().map_or(0., |n| n.1), group: NONE, pics, table, table_ior, grain, grain_by, other: o.other.unwrap_or_default(), cover, water, strips: o.strips.and_then(|s| s.kind).unwrap_or(NONE), soft_on: o.soft_on as u32, pad: [0; 1],
             });
         }
         // Faces that rays have to ask about lie in a part of the tree of their own: the rest cost no questions.

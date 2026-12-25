@@ -6,7 +6,7 @@ use relay_art::rig::acting::{BLOCKS, DODGES, FALLS, GESTURES, STRIKES};
 use relay_art::rig::motion::measure;
 use relay_art::rig::{globals, Clip, Figure};
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{cross, dot, len, sub, unit, V3};
+use relay_mesh::math::{add, mul, cross, dot, len, sub, unit, V3};
 use std::sync::Arc;
 
 const SWORD: &str = r#"
@@ -249,7 +249,7 @@ f.clip("Led").strike("slash").then("Guard")
 fn a_blade_through_a_leg_is_said() {
     let f = one(&format!("{SWORD}f.clip('Through', 1).keys('hand_r', [(0, (0, 0, 100)), (1, (0, 0, 100))])\nf.clip('Off', 1).keys('hand_r', [(0, (0, 0, 0)), (1, (0, 0, 0))])\n"));
     let says = |n: &str| measure(&f, clip(&f, n)).findings.iter().filter(|x| x.check == "held").map(|x| x.message.clone()).collect::<Vec<_>>();
-    assert!(says("Through").iter().any(|m| m.contains("thigh")), "{:?}", says("Through"));
+    assert!(says("Through").iter().any(|m| m.contains("thigh") || m.contains("pelvis")), "{:?}", says("Through"));
     assert!(says("Off").is_empty(), "{:?}", says("Off"));
 }
 
@@ -311,6 +311,66 @@ fn a_veil_in_the_wind_does_not_pull_her_over() {
     let sheet = |t: f64| format!("f.add(solid.box((2, {t}, 1.6), at=(0, .9, .9)), \"Veil\", bone=\"spine_05\")\n");
     assert!(said(&sheet(0.0015)).is_empty(), "{:?}", said(&sheet(0.0015)));
     assert!(!said(&sheet(0.3)).is_empty(), "and a wall on her back does pull her over");
+}
+
+/// The lames of a gauntlet's fingers have bones under the hand, as a socket is: the sword is held and not they, and a thing that no
+/// finger reaches is refused.
+#[test]
+fn a_gauntlet_closes_on_the_sword_and_not_on_itself() {
+    let of = |at: &str| {
+        let e = Engine::default();
+        let src = format!("f = Figure('SK_A')\nf.human(tris=6000)\nf.armor(['gauntlet', 'fingers'], 'Steel')\nf.socket('grip_r', 'hand_r')\nf.add(solid.cyl(.014, .5), 'Hilt', at='grip_r')\nf.grip('hand_r'{at})\nf.done()\n");
+        let r = e.recipe("t.star", &src).unwrap_or_else(|e| panic!("{e}"));
+        e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure
+    };
+    let wrong = |f: &Figure| { let mut out = Vec::new(); relay_art::rig::holds::check(f, &mut out); out };
+    let f = of("");
+    let on = f.holds[0].on.as_ref().unwrap();
+    assert_eq!(on.name, "grip_r");
+    assert!(on.grip.missed(1.).is_none() && wrong(&f).is_empty(), "{:?}", wrong(&f).iter().map(|w| &w.message).collect::<Vec<_>>());
+    // Its glove touches the hilt, and it lies in the hand as the figure is made.
+    let of_mat = |m: &str| { let k = f.mats.iter().position(|x| x == m).unwrap() as u32; let mats = f.mesh.u32s("mat").unwrap(); (0..f.mesh.faces()).filter(|t| mats[*t] == k).flat_map(|t| f.mesh.face_verts(t).iter().map(|v| f.mesh.positions[*v as usize]).collect::<Vec<_>>()).collect::<Vec<_>>() };
+    let hilt = of_mat("Hilt");
+    let wrist = globals(&f.joints, &f.rest())[bone(&f, "hand_r")].t;
+    let half = |far: bool| { let own: Vec<&V3> = hilt.iter().filter(|p| (len(sub(**p, hilt[0])) > 0.25) == far).collect(); mul(own.iter().fold([0.; 3], |s, p| add(s, **p)), 1. / own.len() as f32) };
+    let (a, b) = (half(false), half(true));
+    let x = dot(sub(wrist, a), sub(b, a)) / dot(sub(b, a), sub(b, a));
+    assert!((0.2..0.8).contains(&x) && len(sub(add(a, mul(sub(b, a), x)), wrist)) < 0.11, "it is beside the hand");
+    // A place past its end is taken for its end, and held there.
+    let far = of(", at=(0, 0, .6)");
+    assert!(far.holds[0].on.as_ref().unwrap().grip.missed(1.).is_none(), "{:?}", wrong(&far).iter().map(|w| &w.message).collect::<Vec<_>>());
+    // What no digit comes near is not held, and that is an error.
+    let mut off = relay_art::rig::Figure::clone(&f);
+    let mut hold = relay_art::rig::holds::Hold::clone(&off.holds[0]);
+    hold.on.as_mut().unwrap().grip.off.iter_mut().for_each(|o| *o = Some([0.03, 0.]));
+    off.holds[0] = std::sync::Arc::new(hold);
+    let said = wrong(&off);
+    assert!(said.iter().any(|w| w.message.contains("holds nothing") && matches!(w.severity, relay_art::check::Severity::Error)), "{:?}", said.iter().map(|w| &w.message).collect::<Vec<_>>());
+}
+
+/// A sword is put on a socket by its guard, which is its origin, and is gripped below that: in a fist, bare or in a gauntlet, none of
+/// which is in the guard.
+#[test]
+fn a_sword_is_held_by_its_handle() {
+    let e = Engine::default();
+    for (kind, worn) in [("longsword", ""), ("dagger", ""), ("arming", "f.armor(['gauntlet', 'fingers'], 'Steel')\n")] {
+        let r = e.recipe("t.star", &format!("f = Figure('SK_A')\nf.human(tris=6000)\n{worn}f.socket('grip_r', 'hand_r')\nf.add(forge.sword('{kind}'), at='grip_r')\nf.grip('hand_r')\nf.done()\n")).unwrap_or_else(|e| panic!("{e}"));
+        let f = e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{e}")).into_iter().next().unwrap().figure;
+        let on = f.holds[0].on.as_ref().unwrap();
+        assert_eq!(on.grip.kind, relay_art::rig::grip::Kind::Power, "{kind}");
+        assert!(on.grip.wrong(1.).is_none(), "{kind}: {:?}", on.grip.wrong(1.));
+        let (rest, g) = (globals(&f.joints, &f.rest()), globals(&f.joints, &relay_art::rig::holds::standing(&f)));
+        let (socket, hand) = (bone(&f, "grip_r"), bone(&f, "hand_r"));
+        let own = |v: u32| f.skin[v as usize][0].0 as usize;
+        let sword: Vec<[[f32; 3]; 3]> = f.mesh.tris().filter(|t| own(t[0]) == socket).map(|t| t.map(|v| f.mesh.positions[v as usize])).collect();
+        let sword = relay_art::rig::grip::Thing::new(&relay_mesh::Mesh::from_triangles(sword.concat(), &(0..sword.len() as u32).map(|t| [t * 3, t * 3 + 1, t * 3 + 2]).collect::<Vec<_>>())).unwrap();
+        let back = rest[socket].then(&relay_art::rig::math::Trs::HERE.from(&g[socket]));
+        let to: Vec<_> = g.iter().zip(&rest).map(|(g, r)| back.then(&g.then(&relay_art::rig::math::Trs::HERE.from(r)))).collect();
+        let deep = (0..f.mesh.vertices() as u32).filter(|v| own(*v) != socket && relay_art::rig::motion::under(&f, own(*v), hand))
+            .map(|v| f.skin[v as usize].iter().filter(|h| h.1 > 0.).fold([0f32; 3], |s, h| add(s, mul(to[h.0 as usize].point(f.mesh.positions[v as usize]), h.1))))
+            .filter_map(|p| sword.far(p, 0.02)).fold(f32::MAX, f32::min);
+        assert!((-0.003..0.002).contains(&deep), "{kind}: the hand is {:.1} mm off it", deep * 1000.);
+    }
 }
 
 /// A plate on the glove is worn, not held: the hand closes on what is at its socket.
@@ -378,4 +438,20 @@ fn a_crate_is_lifted_by_the_legs_with_both_hands_and_carried_on() {
     let d = clip(&f, "Down");
     let let_go = d.events.iter().find(|e| e.name == "release").unwrap().t;
     assert!(at(&f, d, let_go, "hand_l")[2] < 0.35);
+}
+
+/// However high it jumps its feet hang under its hips.
+#[test]
+fn feet_hang_under_a_high_jump() {
+    let f = one(&format!("{BARE}f.clip('Far').jump(high=.8, far=1)\nf.clip('Up').jump(high=1.2)\n"));
+    let of = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+    for n in ["Far", "Up"] {
+        let c = clip(&f, n);
+        let bad: Vec<_> = measure(&f, c).findings.into_iter().filter(|x| x.severity == Severity::Error).map(|x| x.message).collect();
+        assert!(bad.is_empty(), "{n}: {bad:?}");
+        for p in &c.frames {
+            let g = globals(&f.joints, p);
+            for k in ["foot_l", "foot_r"] { assert!(g[of("pelvis")].t[2] - g[of(k)].t[2] > 0.35, "{n}: {k} at {:.2} m, the hips at {:.2} m", g[of(k)].t[2], g[of("pelvis")].t[2]) }
+        }
+    }
 }

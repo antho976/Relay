@@ -278,6 +278,10 @@ What it leaves out, said in a line under each page ("Not drawn on the phone: …
 - a layer's blur, frosted glass (`backdrop_blur`: what lies under the layer is drawn sharp through its
   fill), and the glow a text, line, path or icon casts as a shadow (other layers' shadows are drawn);
 - SVG pictures (the phone has no SVG decoder and does not read them), shown as a placeholder;
+- a line's words, its arrowheads other than a triangle and the sides a connector joins (it aims at each
+  node's middle), a text's outline and gradient (hollow letters are filled with their outline's colour),
+  a picture's `position` and `adjust`, a polygon's rounded corners, and a stroke's place: each layer is
+  drawn in its plain form;
 - a frame's 3D object (`model`): the frame is drawn, the object is the PC's to show;
 - motion: a layer that moves is drawn at rest, and the line says the PC plays it;
 - layers of a kind, and the contents of a frame with an auto layout, from a newer Relay, and layers

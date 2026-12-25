@@ -10,7 +10,7 @@
 use crate::engine::{Ctx, Engine, IntoBus};
 use crate::handlers::notes::actor_name;
 use relay_bus::design::path_data::{self, Segment};
-use relay_bus::design::{valid_id, ICONS};
+use relay_bus::design::{icons_for, valid_id, ICONS};
 use relay_bus::error::BusError;
 use relay_bus::ops::design::{
     IconDelete, IconDeleteIn, IconDeleteOut, IconList, IconListOut, IconSave, IconSaveIn, IconSaveOut, SavedIcon, ICON_KEYWORDS_MAX,
@@ -112,7 +112,10 @@ pub(super) fn register(e: &mut Engine) {
                 .collect::<rusqlite::Result<Vec<_>>>().bus()
         })?;
         Ok(IconListOut {
-            built_in: ICONS.iter().filter(|name| hit(name)).map(|name| name.to_string()).collect(),
+            built_in: match p.query.as_deref().map(str::trim).filter(|query| !query.is_empty()) {
+                Some(query) => icons_for(query),
+                None => ICONS.to_vec(),
+            }.into_iter().map(str::to_string).collect(),
             saved: saved.into_iter().filter(|icon| hit(&icon.name) || icon.keywords.iter().any(|k| hit(k))).collect(),
         })
     });

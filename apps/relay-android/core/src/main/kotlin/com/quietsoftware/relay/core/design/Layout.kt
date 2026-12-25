@@ -1,11 +1,14 @@
 package com.quietsoftware.relay.core.design
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /*
- * Where every node of a page lands: auto layout (row, column and wrap), hugging text, stickies
+ * Where every node of a page lands: auto layout (row, column, wrap and grid), hugging text, stickies
  * that grow to their words, groups as big as their children, pins, absolute children, min and
  * max sizes, and scrolling frames. A port, rule for rule and in the same order, of
  * crates/relay-client/src/design/layout.rs, so a page lays out on the phone where it lays out on
@@ -50,7 +53,7 @@ fun interface Measure {
 enum class Sizing { Fixed, Hug, Fill }
 
 /** How a frame places its children (design.rs `Layout`); [Unknown] is a layout this phone does not know. */
-enum class LayoutMode { None, Row, Column, Wrap, Unknown }
+enum class LayoutMode { None, Row, Column, Wrap, Grid, Unknown }
 
 /** One axis of a pin, either way round: [Start] is left or top (design/pins.rs `Pin`). */
 enum class Pin {
@@ -79,7 +82,49 @@ fun layoutMode(n: DesignNode): LayoutMode = if (n.kind != "frame") LayoutMode.No
     "row" -> LayoutMode.Row
     "column" -> LayoutMode.Column
     "wrap" -> LayoutMode.Wrap
+    "grid" -> LayoutMode.Grid
     else -> LayoutMode.Unknown
+}
+
+/** One column of a grid: [px] wide, [share] parts of the room the others leave, or with neither as wide as its widest child (design/columns.rs `Column`). */
+data class GridColumn(val px: Double? = null, val share: Double? = null) {
+    val hugs: Boolean get() = px == null && share == null
+}
+
+/** A grid's columns: a count of even ones, or each one's width; two when unset or not one of those (layout.rs `COLUMNS`). */
+fun columnsOf(n: DesignNode): List<GridColumn> {
+    val even = { count: Int -> List(count) { GridColumn(share = 1.0) } }
+    return when (val columns = n.columns) {
+        is JsonPrimitive -> columns.takeIf { !it.isString }?.doubleOrNull?.takeIf { it % 1.0 == 0.0 && it in 1.0..100.0 }?.let { even(it.toInt()) }
+        is JsonArray -> columns.map { each ->
+            val word = each as? JsonPrimitive ?: return even(2)
+            when {
+                !word.isString -> GridColumn(px = word.doubleOrNull ?: return even(2))
+                word.content == "hug" -> GridColumn()
+                else -> GridColumn(share = word.content.removeSuffix("fr").toDoubleOrNull()?.takeIf { it > 0.0 } ?: return even(2))
+            }
+        }.takeIf { it.isNotEmpty() }
+        else -> null
+    } ?: even(2)
+}
+
+/** Whether [n]'s height follows its width (`aspect`): it has no height of its own (design.rs `Node::keeps_aspect`). */
+fun keepsAspect(n: DesignNode): Boolean =
+    n.aspect != null && n.h == 0.0 && hSizing(n) == Sizing.Fixed && n.kind in setOf("frame", "rect", "ellipse", "polygon", "image", "icon")
+
+/** Half of what a face reaches above its baseline less what it reaches below, as a share of the letters' size (layout.rs `BASELINE_EM`). */
+private const val BASELINE_EM = 0.355
+
+/** How far below the top of a text's words its first line's baseline is: that of its largest letters (layout.rs `baseline`). */
+fun baseline(n: DesignNode): Double {
+    val size = n.fontSize ?: 16.0
+    val line = n.text.orEmpty().substringBefore('\n')
+    val first = line.codePointCount(0, line.length)
+    val runs = n.runs.orEmpty().filter { it.start < first }
+    val covered = runs.sumOf { min(it.end, first) - it.start }
+    val own = if (covered < first || first == 0) size else 0.0
+    val largest = runs.fold(own) { a, run -> max(a, run.fontSize ?: size) }
+    return size * (n.lineHeight ?: 1.3) / 2.0 + largest * BASELINE_EM
 }
 
 /** Out of its frame's auto layout (`absolute: true`). */
@@ -243,7 +288,9 @@ private fun limit(v: Double): Double = v.coerceIn(-PLACED_LIMIT, PLACED_LIMIT)
 private fun bounded(r: Rect): Rect =
     Rect(limit(r.x), limit(r.y), r.w.coerceIn(0.0, 2.0 * PLACED_LIMIT), r.h.coerceIn(0.0, 2.0 * PLACED_LIMIT))
 
-private fun itemsOf(n: DesignNode): String = n.items?.takeIf { it in DesignValues.items } ?: "start"
+/** Where [n] stands across the direction of [parent], which lays it out (design.rs `Node::stands`). */
+private fun stands(n: DesignNode, parent: DesignNode): String =
+    (n.alignSelf?.takeIf { it in DesignValues.items } ?: parent.items)?.takeIf { it in DesignValues.items } ?: "start"
 
 private fun justifyOf(n: DesignNode): String = n.justify?.takeIf { it in DesignValues.justify } ?: "start"
 
@@ -253,8 +300,59 @@ private data class Dims(val w: Double, val h: Double)
 /** How a frame is drawn against how it is stored, which its pinned children follow. */
 private class Fit(val storedW: Double, val storedH: Double, val placedW: Double, val placedH: Double)
 
-/** One child's place in a line of auto layout: its length along the line and depth across, whether it fills along it and whether it stretches across. */
-private class Slot(var main: Double, var cross: Double, val fill: Boolean, val stretch: Boolean)
+/**
+ * One child's place in a line of auto layout: its length along the line and depth across, whether
+ * it fills along it and whether it stretches across, where it stands across, and how far below
+ * its top the baseline is that it stands on.
+ */
+private class Slot(var main: Double, var cross: Double, val fill: Boolean, val stretch: Boolean, val place: String, var base: Double = 0.0) {
+    /** Whether it stands on its line's baseline (in a column nothing does). */
+    val onLine: Boolean get() = place == "baseline" && !stretch
+
+    /** How far into a line [depth] deep, its baseline [up] down, the child starts. */
+    fun across(depth: Double, up: Double): Double = when {
+        onLine -> up - base
+        place == "center" -> (depth - cross) / 2.0
+        place == "end" -> depth - cross
+        else -> 0.0
+    }
+}
+
+/** How far down a line its baseline is: the furthest any child that stands on it needs. */
+private fun upOf(slots: List<Slot>): Double = slots.fold(0.0) { a, s -> if (s.onLine) max(a, s.base) else a }
+
+/** How deep a line is: its deepest child, or more where those on its baseline reach further below it and above it than any one does. */
+private fun depthOf(slots: List<Slot>): Double {
+    val up = upOf(slots)
+    return slots.fold(0.0) { a, s -> max(a, if (s.onLine) up - s.base + s.cross else s.cross) }
+}
+
+/** How `justify` shares out [free] px beside [count] things in a line: before the first, and more between each two (layout.rs `spread`). */
+private fun spread(frame: DesignNode, free: Double, count: Int): Pair<Double, Double> {
+    // What does not fit overflows from the start when it is to be spread, as in CSS (B114).
+    val room = max(free, 0.0)
+    val n = max(count, 1).toDouble()
+    return when (justifyOf(frame)) {
+        "center" -> Pair(free / 2.0, 0.0)
+        "end" -> Pair(free, 0.0)
+        "space_between" -> Pair(0.0, if (count > 1) room / (n - 1.0) else 0.0)
+        "space_around" -> Pair(room / n / 2.0, room / n)
+        "space_evenly" -> Pair(room / (n + 1.0), room / (n + 1.0))
+        else -> Pair(0.0, 0.0)
+    }
+}
+
+/** Where a laid-out frame puts one child, and the width a hugging text was wrapped at because it was stretched. */
+private class Spot(val id: String, val rect: Rect, val wrap: Double?)
+
+/** A child in its cell: which, the column it starts in, the width of those it spans, whether it takes it all, and its size there. */
+private class GridCell(val child: Int, val start: Int, val room: Double, val wide: Boolean, val slot: Slot)
+
+/** One row of a grid and how deep it is. */
+private class GridRow(val cells: List<GridCell>, val depth: Double)
+
+/** A grid laid out: how wide each column is, and its rows. */
+private class Grid(val widths: List<Double>, val rows: List<GridRow>)
 
 /** One line of a wrap layout: which children, their slots, how long it is and how deep. */
 private class WrapLine(val range: IntRange, val slots: List<Slot>, val along: Double, val depth: Double)
@@ -329,7 +427,10 @@ private class LayoutPass(val scene: DesignScene, val measure: Measure) {
             // A filling width takes what is offered; nothing offers one outside a layout.
             else -> Dims(if (ws == Sizing.Fill) offered ?: n.w else n.w, n.h)
         }
-        return Dims(clampW(n, w).coerceIn(0.0, MAX_COORD), clampH(n, h).coerceIn(0.0, MAX_COORD))
+        val wide = clampW(n, w).coerceIn(0.0, MAX_COORD)
+        // A height that follows the width, whatever decided that.
+        val high = if (keepsAspect(n)) wide / n.aspect!! else h
+        return Dims(wide, clampH(n, high).coerceIn(0.0, MAX_COORD))
     }
 
     /** Whether [n] lays out its children (a frame with a layout this phone knows). */
@@ -416,12 +517,20 @@ private class LayoutPass(val scene: DesignScene, val measure: Measure) {
             for (l in lines) deep += l.depth
             return Dims(max(wide, 0.0), max(deep + rows, 0.0))
         }
+        if (layoutMode(n) == LayoutMode.Grid) {
+            val grid = grid(n, kids, room)
+            var wide = gap * (grid.widths.size - 1)
+            for (w in grid.widths) wide += w
+            var deep = (n.rowGap ?: gap) * max(grid.rows.size - 1, 0)
+            for (r in grid.rows) deep += r.depth
+            return Dims(max(wide, 0.0), max(deep, 0.0))
+        }
         val row = layoutMode(n) == LayoutMode.Row
-        val slots = lineSizes(kids, if (row) room else null, if (row) null else room, row, false, itemsOf(n), gap)
+        val slots = lineSizes(n, kids, if (row) room else null, if (row) null else room, row, false)
         var mains = 0.0
         for (s in slots) mains += s.main
         val along = max(mains + gap * max(slots.size - 1, 0), 0.0)
-        val across = slots.fold(0.0) { a, s -> max(a, s.cross) }
+        val across = depthOf(slots)
         return if (row) Dims(along, across) else Dims(across, along)
     }
 
@@ -433,21 +542,110 @@ private class LayoutPass(val scene: DesignScene, val measure: Measure) {
      */
     private fun wrapLines(n: DesignNode, kids: List<String>, room: Double?): List<WrapLine> {
         val gap = n.gap ?: 0.0
-        val items = itemsOf(n)
         val basis = kids.map { c ->
             val k = scene.node(c)
             if (k != null && k.kind != "group" && wSizing(k) == Sizing.Fill) clampW(k, k.w) else size(c, null).w
         }
         return breakLines(basis, room, gap).map { range ->
             val line = kids.subList(range.first, range.last + 1)
-            val slots = lineSizes(line, room, null, true, false, items, gap)
-            val depth = slots.fold(0.0) { a, s -> max(a, s.cross) }
+            val slots = lineSizes(n, line, room, null, true, false)
+            val depth = depthOf(slots)
             for ((i, s) in slots.withIndex()) {
                 if (s.stretch) s.cross = scene.node(line[i])?.let { clampH(it, depth) } ?: depth
             }
             var mains = 0.0
             for (s in slots) mains += s.main
             WrapLine(range, slots, mains + gap * (line.size - 1), depth)
+        }
+    }
+
+    /**
+     * A grid's columns and rows in [room] px of inner width (none while the frame hugs it).
+     * Children fill it row by row, one whose span passes the last column starting the next. A
+     * column of px is that; one that hugs is as wide as the widest child in it, within the room;
+     * shares divide what is left, or while the frame hugs are each as wide as the neediest of
+     * them asks for a share (layout.rs `Pass::grid`).
+     */
+    private fun grid(n: DesignNode, kids: List<String>, room: Double?): Grid {
+        val gap = n.gap ?: 0.0
+        val columns = columnsOf(n)
+        val lines = ArrayList<ArrayList<Pair<Int, IntRange>>>()
+        var at = columns.size
+        for ((i, c) in kids.withIndex()) {
+            val span = (scene.node(c)?.colSpan ?: 1).coerceIn(1, columns.size)
+            if (at + span > columns.size) {
+                lines += ArrayList<Pair<Int, IntRange>>()
+                at = 0
+            }
+            lines.last() += i to (at until at + span)
+            at += span
+        }
+        val widths = DoubleArray(columns.size) { columns[it].px ?: 0.0 }
+        fun share(c: Int): Double = columns[c].share ?: 0.0
+        fun asks(c: Int): Boolean = columns[c].hugs || (room == null && share(c) > 0.0)
+        if (columns.indices.any(::asks)) {
+            // Children of one column first, then those that span several, which share out what their columns are short of.
+            for ((i, span) in lines.flatten().sortedBy { it.second.count() }) {
+                val open = span.filter(::asks)
+                // Where a frame has its width, a share it spans takes what it needs.
+                if (open.isEmpty() || (room != null && span.any { share(it) > 0.0 })) continue
+                var has = gap * (span.count() - 1)
+                for (c in span) has += widths[c]
+                val short = sizeAs(kids[i], null, As(hugW = true, hugH = true)).w - has
+                if (short <= 0.0) continue
+                fun part(c: Int) = if (share(c) > 0.0) share(c) else 1.0
+                val parts = open.sumOf(::part)
+                for (c in open) widths[c] += short * part(c) / parts
+                // The shares of a frame that hugs stay in proportion.
+                val each = columns.indices.filter { share(it) > 0.0 }.fold(0.0) { a, c -> max(a, widths[c] / share(c)) }
+                for (c in columns.indices) if (share(c) > 0.0) widths[c] = min(each * share(c), MAX_COORD)
+            }
+        }
+        if (room != null) {
+            var left = room - gap * (columns.size - 1) - columns.sumOf { it.px ?: 0.0 }
+            for (c in columns.indices) if (columns[c].hugs) {
+                widths[c] = min(widths[c], max(left, 0.0))
+                left -= widths[c]
+            }
+            val all = columns.indices.sumOf(::share)
+            for (c in columns.indices) if (share(c) > 0.0) widths[c] = max(left, 0.0) / all * share(c)
+        }
+        val rows = lines.map { line ->
+            val cells = line.map { (i, span) ->
+                val k = scene.node(kids[i])!!
+                val place = stands(k, n)
+                val group = k.kind == "group"
+                var wide = gap * (span.count() - 1)
+                for (c in span) wide += widths[c]
+                val takesAll = !group && (place == "stretch" || wSizing(k) == Sizing.Fill)
+                val size = sizeAs(kids[i], if (takesAll) wide else null, As(stretch = takesAll, hugH = true))
+                val stretch = !group && (place == "stretch" || hSizing(k) == Sizing.Fill)
+                val base = if (place == "baseline" && !stretch) baseOf(kids[i], size.w, size.h) else 0.0
+                GridCell(i, span.first, wide, takesAll, Slot(size.w, size.h, false, stretch, place, base))
+            }
+            val depth = depthOf(cells.map { it.slot })
+            for (cell in cells) if (cell.slot.stretch) cell.slot.cross = scene.node(kids[cell.child])?.let { clampH(it, depth) } ?: depth
+            GridRow(cells, depth)
+        }
+        return Grid(widths.toList(), rows)
+    }
+
+    /** How far below its top the line a child [w] by [h] stands on is, where a line of layout stands on one baseline: the first words' in it, else its bottom edge. */
+    private fun baseOf(id: String, w: Double, h: Double): Double = wordsAt(id, w, h) ?: h
+
+    /** How far below the top of [id], [w] by [h] px, the baseline of the first words in it is: a text's, a note's, a label's, or those of the first child with any of a frame that lays its children out. */
+    private fun wordsAt(id: String, w: Double, h: Double): Double? {
+        val n = scene.node(id) ?: return null
+        return when {
+            n.kind == "text" -> baseline(n)
+            n.kind == "sticky" -> STICKY_PAD + baseline(n)
+            n.kind in setOf("rect", "ellipse", "polygon") && !n.text.isNullOrEmpty() -> {
+                val (top, right, bottom, left) = labelInset(n, w)
+                val tall = words(n, max(w - left - right, 1.0)).h
+                top + (h - top - bottom - tall) / 2.0 + baseline(n)
+            }
+            n.kind == "frame" && lays(n) -> spots(n, Rect(0.0, 0.0, w, h)).firstNotNullOfOrNull { s -> wordsAt(s.id, s.rect.w, s.rect.h)?.let { s.rect.y + it } }
+            else -> null
         }
     }
 
@@ -459,13 +657,23 @@ private class LayoutPass(val scene: DesignScene, val measure: Measure) {
      * [hugsMain]: the frame hugs along the line, so [main] is what its children take, and those
      * that fill keep what they measured unless a min or max gave it more or less room.
      */
-    private fun lineSizes(kids: List<String>, main: Double?, cross: Double?, row: Boolean, hugsMain: Boolean, items: String, gap: Double): List<Slot> {
+    private fun lineSizes(n: DesignNode, kids: List<String>, main: Double?, cross: Double?, row: Boolean, hugsMain: Boolean): List<Slot> {
+        val slots = lineLengths(n, kids, main, cross, row, hugsMain)
+        // How deep each stands is known once its size is.
+        for ((i, s) in slots.withIndex()) if (row && s.onLine) s.base = baseOf(kids[i], s.main, s.cross)
+        return slots
+    }
+
+    /** [lineSizes], but for the baselines. */
+    private fun lineLengths(n: DesignNode, kids: List<String>, main: Double?, cross: Double?, row: Boolean, hugsMain: Boolean): List<Slot> {
+        val gap = n.gap ?: 0.0
         val slots = kids.map { c ->
             val k = scene.node(c)!!
             val mainRule = if (row) wSizing(k) else hSizing(k)
             val crossRule = if (row) hSizing(k) else wSizing(k)
             val group = k.kind == "group"
-            val stretch = !group && (crossRule == Sizing.Fill || items == "stretch")
+            val place = stands(k, n)
+            val stretch = !group && (crossRule == Sizing.Fill || place == "stretch")
             // Along an axis the frame offers no room on, filling is hugging.
             val hugMain = main == null || hugsMain
             val hugCross = cross == null
@@ -477,7 +685,7 @@ private class LayoutPass(val scene: DesignScene, val measure: Measure) {
             }
             var across = if (row) h else w
             if (row && stretch && cross != null) across = clampH(k, cross)
-            Slot(if (row) w else h, across, !group && mainRule == Sizing.Fill, stretch)
+            Slot(if (row) w else h, across, !group && mainRule == Sizing.Fill, stretch, place)
         }
         val fills = slots.indices.filter { slots[it].fill }
         if (main == null || fills.isEmpty()) return slots
@@ -611,61 +819,93 @@ private class LayoutPass(val scene: DesignScene, val measure: Measure) {
         placed.scrollMap[n.id] = Rect(rect.x, rect.y, right - rect.x, bottom - rect.y)
     }
 
-    /** Auto layout: children one after another along the frame's direction, inside its padding. */
+    /** Auto layout: each child in its place inside the frame's padding. */
     private fun layOut(frame: DesignNode, rect: Rect) {
+        for (spot in spots(frame, rect)) {
+            if (spot.wrap != null) placed.wrapMap[spot.id] = spot.wrap
+            arrange(spot.id, spot.rect)
+        }
+    }
+
+    /** Where the children [frame] lays out stand while it is at [rect]. */
+    private fun spots(frame: DesignNode, rect: Rect): List<Spot> {
         val (pt, pr, pb, pl) = paddingEdges(frame)
         val inner = Rect(rect.x + pl, rect.y + pt, max(rect.w - pl - pr, 0.0), max(rect.h - pt - pb, 0.0))
         val kids = flow(frame.id)
-        if (layoutMode(frame) == LayoutMode.Wrap) {
-            // Lines from the top, row_gap apart (default gap), each placed as a row.
-            val rowGap = frame.rowGap ?: (frame.gap ?: 0.0)
-            var at = 0.0
-            for (line in wrapLines(frame, kids, inner.w)) {
+        val out = ArrayList<Spot>(kids.size)
+        val gap = frame.gap ?: 0.0
+        // Lines from the top, row_gap apart (default gap).
+        val rowGap = frame.rowGap ?: gap
+        var at = 0.0
+        when (val mode = layoutMode(frame)) {
+            LayoutMode.Wrap -> for (line in wrapLines(frame, kids, inner.w)) {
                 val band = Rect(inner.x, inner.y + at, inner.w, line.depth)
-                placeLine(frame, kids.subList(line.range.first, line.range.last + 1), line.slots, band, true)
+                placeLine(frame, kids.subList(line.range.first, line.range.last + 1), line.slots, band, true, out)
                 at += line.depth + rowGap
             }
-            return
+            LayoutMode.Grid -> {
+                fun left(grid: Grid): Double {
+                    var wide = gap * (grid.widths.size - 1)
+                    for (w in grid.widths) wide += w
+                    return inner.w - wide
+                }
+                // One that hugs its width took what its columns ask for: they keep it, rather than
+                // shares of it a rounding could make too narrow for their words.
+                val hugged = if (wSizing(frame) == Sizing.Hug) grid(frame, kids, null).takeIf { abs(left(it)) < 0.5 } else null
+                val grid = hugged ?: grid(frame, kids, inner.w)
+                // Columns with room left stand as `justify` puts a row's children.
+                val free = left(grid)
+                val (lead, between) = spread(frame, if (free > SLACK) free else 0.0, grid.widths.size)
+                for (row in grid.rows) {
+                    val up = upOf(row.cells.map { it.slot })
+                    for (cell in row.cells) {
+                        val s = cell.slot
+                        var x = lead + (gap + between) * cell.start
+                        for (c in 0 until cell.start) x += grid.widths[c]
+                        // Where a cell is wider than its child, `justify` places it there too.
+                        val over = cell.room - s.main
+                        val aside = when (justifyOf(frame)) {
+                            "center" -> over / 2.0
+                            "end" -> over
+                            else -> 0.0
+                        }
+                        val id = kids[cell.child]
+                        out += Spot(id, Rect(inner.x + x + aside, inner.y + at + s.across(row.depth, up), s.main, s.cross), s.main.takeIf { reflowed(id, cell.wide) })
+                    }
+                    at += row.depth + rowGap
+                }
+            }
+            else -> {
+                val row = mode == LayoutMode.Row
+                val hugsMain = (if (row) wSizing(frame) else hSizing(frame)) == Sizing.Hug
+                val slots = lineSizes(frame, kids, if (row) inner.w else inner.h, if (row) inner.h else inner.w, row, hugsMain)
+                placeLine(frame, kids, slots, inner, row, out)
+            }
         }
-        val row = layoutMode(frame) == LayoutMode.Row
-        val hugsMain = (if (row) wSizing(frame) else hSizing(frame)) == Sizing.Hug
-        val slots = lineSizes(kids, if (row) inner.w else inner.h, if (row) inner.h else inner.w, row, hugsMain, itemsOf(frame), frame.gap ?: 0.0)
-        placeLine(frame, kids, slots, inner, row)
+        return out
     }
 
+    /** Whether [id] is a hugging text laid at a width that is not its words' ([wide]): it was measured wrapped at it. */
+    private fun reflowed(id: String, wide: Boolean): Boolean = wide && scene.node(id)?.let { it.kind == "text" && wSizing(it) == Sizing.Hug } == true
+
     /** Places one line's children in [inner]: `justify` along it, `items` across. */
-    private fun placeLine(frame: DesignNode, kids: List<String>, slots: List<Slot>, inner: Rect, row: Boolean) {
+    private fun placeLine(frame: DesignNode, kids: List<String>, slots: List<Slot>, inner: Rect, row: Boolean, out: MutableList<Spot>) {
         val length = if (row) inner.w else inner.h
         val depth = if (row) inner.h else inner.w
-        var gap = frame.gap ?: 0.0
+        val gap = frame.gap ?: 0.0
         var mains = 0.0
         for (s in slots) mains += s.main
         val free = length - mains - gap * max(slots.size - 1, 0)
-        var at = when (justifyOf(frame)) {
-            "center" -> free / 2.0
-            "end" -> free
-            "space_between" -> {
-                // What does not fit overflows from the start, as in CSS, rather than overlapping (B114).
-                if (slots.size > 1 && slots.none { it.fill }) gap += max(free, 0.0) / (slots.size - 1)
-                0.0
-            }
-            else -> 0.0
-        }
-        val items = itemsOf(frame)
+        // Nothing is left between children that fill.
+        val (lead, between) = if (justifyOf(frame) == "space_between" && slots.any { it.fill }) Pair(0.0, 0.0) else spread(frame, free, slots.size)
+        val up = upOf(slots)
+        var at = lead
         for ((i, c) in kids.withIndex()) {
             val s = slots[i]
-            val offset = when (items) {
-                "center" -> (depth - s.cross) / 2.0
-                "end" -> depth - s.cross
-                else -> 0.0
-            }
+            val offset = s.across(depth, up)
             val r = if (row) Rect(inner.x + at, inner.y + offset, s.main, s.cross) else Rect(inner.x + offset, inner.y + at, s.cross, s.main)
-            if (!row && s.stretch && scene.node(c)?.let { it.kind == "text" && wSizing(it) == Sizing.Hug } == true) {
-                // A hugging text the column stretched was measured wrapped at its width.
-                placed.wrapMap[c] = s.cross
-            }
-            arrange(c, r)
-            at += s.main + gap
+            out += Spot(c, r, s.cross.takeIf { reflowed(c, !row && s.stretch) })
+            at += s.main + gap + between
         }
     }
 }

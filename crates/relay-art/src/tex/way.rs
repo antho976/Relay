@@ -87,6 +87,8 @@ pub struct Laid {
     segs: Vec<Seg>,
     /// How much of it found nothing to lie on, 0 to 1.
     pub lost: f32,
+    /// It runs through the inside of a thin thing, where the nearest of the surface is now one side of it, now the other.
+    pub inside: bool,
 }
 
 struct Seg {
@@ -103,7 +105,7 @@ impl Laid {
     pub fn new(way: &Way, on: &Ground) -> Laid {
         let step = (on.far() * 0.005).max(0.002);
         let narrow = |p: P3| p.map(|x| x as f32);
-        let (mut from, mut segs, mut all, mut lost) = (0f32, Vec::new(), 0usize, 0usize);
+        let (mut from, mut segs, mut all, mut lost, mut inside) = (0f32, Vec::new(), 0usize, 0usize, false);
         for strand in &way.0 {
             let mut at: Vec<Option<(V3, V3)>> = Vec::new();
             let put = |o: &On| match o { On::Near(p) => on.near(narrow(*p)), On::Out(p, d) => on.out(narrow(*p), unit(narrow(*d))).map(|(p, n, _)| (p, n)) };
@@ -135,6 +137,8 @@ impl Laid {
                 let usual = *reach.select_nth_unstable_by(k, f32::total_cmp).1;
                 looked.iter().filter(|l| l.1 > usual * 3.).for_each(|l| at[l.0] = None);
             }
+            let near = strand.iter().all(|o| matches!(o, On::Near(_)));
+            inside |= near && at.windows(2).any(|w| w[0].zip(w[1]).is_some_and(|(a, b)| dot(a.1, b.1) < -0.5 && len(sub(a.0, b.0)) > 1e-4));
             all += at.len();
             lost += at.iter().filter(|p| p.is_none()).count();
             // One that comes back to where it began is a ring.
@@ -172,7 +176,7 @@ impl Laid {
                 }));
             }
         }
-        Laid { way: way.clone(), segs, lost: if all == 0 { 1. } else { lost as f32 / all as f32 } }
+        Laid { way: way.clone(), segs, lost: if all == 0 { 1. } else { lost as f32 / all as f32 }, inside }
     }
 
     /// Metres from its start to its end.

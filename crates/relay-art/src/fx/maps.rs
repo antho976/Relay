@@ -139,7 +139,7 @@ fn straight() -> Eye {
 }
 
 fn now<'a>(ask: &'a FxAsk, eye: &'a Eye, at: Vec<V3>, time: f32) -> Now<'a> {
-    Now { ask, time, open: 0., here: vec![Here { at, past: Vec::new(), bare: false }], body: Vec::new(), eye, across: 1024, exposure: 1. }
+    Now { ask, time, open: 0., here: vec![Here { at, past: Vec::new(), bare: false }], body: Vec::new(), eye, across: 1024, exposure: 1., film: false }
 }
 
 /// A square folded round a ball (an octahedron laid flat), each place on it by `each`.
@@ -148,14 +148,14 @@ fn folded(n: usize, each: impl Fn(V3) -> [f32; 4] + Sync) -> Vec<u8> {
     s.values().iter().flat_map(|v| v.map(byte)).collect()
 }
 
-/// The skin of a burning ball: how thick its fire is, its pits, the net between them, and where it is hottest.
+/// The skin of a burning ball: how thick its fire is, the gaps in it, the threads on it, and how its tongues are parted.
 fn skin() -> Map {
     static MADE: OnceLock<Map> = OnceLock::new();
     crate::threads::once_wide(&MADE, || {
         let (slow, fast) = (Noise::new(7919, 0., 1.), Noise::new(7919 ^ 0x5a5a, 0., 2.));
         let data = folded(1024, |q| {
-            let [cloud, pit, net, hot] = orb::boil(&slow, &fast, [q[0] + 3., q[1], q[2]], 3., 1., 2. / 700.);
-            [about(cloud), pit, light(net), about(hot)]
+            let [cloud, gap, net, parts] = orb::boil(&slow, &fast, q, 3., 0., 1.);
+            [about(cloud), gap, light(net), parts.max(0.)]
         });
         Map { name: "T_FX_Skin".into(), what: "Skin", size: [1024; 2], data: Arc::new(data) }
     }).clone()
@@ -251,7 +251,8 @@ fn flow() -> Map {
     }).clone()
 }
 
-/// Four bolts, two and two, each from its left end to its right: core, main and edge.
+/// Four bolts, two and two, each from its left end to its right: core, main and edge, that three times as bright as it is,
+/// for it is faint and would have few of the picture's steps.
 fn bolts(a: &FxAsk, long: f32) -> Vec<u8> {
     let [w, h] = [1024usize, 512usize];
     let eye = straight();
@@ -260,7 +261,7 @@ fn bolts(a: &FxAsk, long: f32) -> Vec<u8> {
         let made = beam::lightning(&now(&own, &eye, vec![[0.; 3], [long, 0., 0.]], 1e-4));
         let mut f = Flat::new([w, h]);
         let scale = w as f32 / long;
-        f.lines(&made.lines[0], scale, |p| [p[0] * scale, h as f32 / 2. + p[2] * scale], |c| [c[0], c[1], c[2], 0.]);
+        f.lines(&made.lines[0], scale, |p| [p[0] * scale, h as f32 / 2. + p[2] * scale], |c| [c[0], c[1], c[2] * 3., 0.]);
         f
     }).collect();
     let mut data = vec![0; 2 * w * 2 * h * 4];
@@ -302,7 +303,7 @@ fn film_s(a: &FxAsk) -> f32 {
 
 /// The most a flame's film holds of its core, main and edge colours and of how blue it is. There is far less of the last
 /// three than of the first: with one measure for all, the edge had 60 of the 255 steps a picture has.
-const FILM_FULL: [f32; 4] = [FULL, 2.5, 0.5, 0.8];
+const FILM_FULL: [f32; 4] = [5., 3., 0.6, 0.8];
 
 /// A flame that goes on and on, upright in still air: the game leans it.
 fn film(a: &FxAsk) -> Vec<u8> {
@@ -323,7 +324,10 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
-        Kind::Explosion => vec![own("Film", [blast::FILM.0 * blast::FILM.1; 2], blast::film(a)), flow()],
+        Kind::Explosion => {
+            let ([film, sides], wide) = (blast::film(a), blast::FILM.0 * blast::FILM.1);
+            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), flow()]
+        }
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
         _ => Vec::new(),
@@ -457,6 +461,9 @@ fn facts(a: &FxAsk) -> Value {
             out["film_full"] = json!(FILM_FULL.map(r));
             out["card"] = json!(flame::card(&a.like, a.wide).map(r));
             out["climbs_s"] = json!(r(flame::climbs(a.size)));
+            // How far out its coals and its soot go, in its height, and how far under its place they lie; 0: it has none.
+            out["coals"] = json!(if a.coals > 0. && super::bed::heaped(&a.like) == Some(true) { r(super::bed::round(&a.like, a.wide)) } else { r(0.) });
+            out["sunk"] = json!(r(a.like.sunk));
         }
         Kind::Splash => out.as_object_mut().into_iter().zip(water::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),
         Kind::Explosion => out.as_object_mut().into_iter().zip(blast::told(a).as_object()).for_each(|(o, t)| o.extend(t.clone())),

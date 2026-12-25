@@ -282,7 +282,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     } else if through > 0. || soft > 0. && seen == "MASK" {
         json!({"kind": "Leaf", "Through": if through > 0. { through } else { 0.5 }, "Front": number(&json!(1. - through), 1.)})
     } else if soft > 0. {
-        json!({"kind": "Skin", "scatter_cm": number(&json!(soft * 100.), 0.), "under": color(if own["under"].is_array() { &own["under"] } else { &surface["baseColorFactor"] }, 1.)})
+        json!({"kind": "Skin", "scatter_cm": number(&json!(soft * 100.), 0.), "under": color(if own["under"].is_array() { &own["under"] } else { &surface["baseColorFactor"] }, 1.), "SkinTile": number(&own["soft_on"], 0.)})
     } else if number(&coat["clearcoatFactor"], 0.) > 0. {
         json!({"kind": "Coat", "Coat": number(&coat["clearcoatFactor"], 0.), "CoatRoughness": number(&coat["clearcoatRoughnessFactor"], 0.)})
     } else if color(&sheen["sheenColorFactor"], 0.).iter().any(|c| *c > 0.) {

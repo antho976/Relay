@@ -32,6 +32,18 @@ fn places(a: &FxAsk, given: &[Given], clips: Clips, cell: &Cell, all: &Round) ->
     if !a.path.is_empty() {
         return a.path.iter().map(find).collect();
     }
+    // A campfire burns among its logs and not on top of them, where they are no higher than it is.
+    if a.kind == Kind::Flame && a.like.name == "campfire" {
+        let of = |n: &str| given.iter().zip(clips).filter(|(g, _)| g.figure.joint(n).is_none()).find_map(|(g, clip)| part_of(n, g, *clip, cell));
+        let (lo, hi, off) = match &a.at {
+            Some(Spot::Of(n, off)) => of(n).map_or(([0.; 3], [f32::MAX; 3], *off), |p| p.iter().fold(([f32::MAX; 3], [f32::MIN; 3], *off), |(lo, hi, off), q| (std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k])), off))),
+            None if all.things => (all.lo, all.hi, [0.; 3]),
+            _ => ([0.; 3], [f32::MAX; 3], [0.; 3]),
+        };
+        if hi[2] - lo[2] < a.size * 1.2 {
+            return Ok(vec![add([(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2., lo[2] + a.size * a.like.sunk + 0.01], off)]);
+        }
+    }
     if let Some(at) = &a.at {
         return std::iter::once(at).chain(&a.to).map(find).collect();
     }
@@ -157,12 +169,12 @@ fn clock(given: &[Given], cell: &Cell) -> f32 {
 pub(super) fn solids(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, many: usize, eye: &Eye, across: u32) -> Result<Vec<Solid>, String> {
     let fx: Vec<FxAsk> = fx.iter().filter(|a| a.kind.solid()).cloned().collect();
     let offs: Vec<f32> = (0..many).map(|k| if many < 2 { 0. } else { open * (k as f32 / (many - 1) as f32 - 0.5) }).collect();
-    Ok(fx.iter().zip(here(&fx, given, clips, cell, all, open)?).filter_map(|(ask, here)| Now { ask, time: clock(given, cell), open, here, body: Vec::new(), eye, across, exposure: 1. }.solid(&offs)).collect())
+    Ok(fx.iter().zip(here(&fx, given, clips, cell, all, open)?).filter_map(|(ask, here)| Now { ask, time: clock(given, cell), open, here, body: Vec::new(), eye, across, exposure: 1., film: false }.solid(&offs)).collect())
 }
 
 /// All of them as light in the air, for one picture.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn glows(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, eye: &Eye, across: u32, whole: (&Eye, u32), exposure: f32, lights: &mut Vec<Light>) -> Result<Option<Box<Glows>>, String> {
+pub(super) fn glows(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round, open: f32, eye: &Eye, across: u32, whole: (&Eye, u32), exposure: f32, film: bool, lights: &mut Vec<Light>) -> Result<Option<Box<Glows>>, String> {
     // A splash is both: water, and what of it is torn so finely that it is white.
     let fx: Vec<FxAsk> = fx.iter().filter(|a| !a.kind.solid() || a.kind == Kind::Splash && (a.sparks > 0. || a.rings > 0)).cloned().collect();
     if fx.is_empty() {
@@ -172,7 +184,7 @@ pub(super) fn glows(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, al
     let made = fx.iter().zip(here(&fx, given, clips, cell, all, open)?).map(|(ask, here)| {
         // How many there are in the air goes by all of the picture, whatever part of it is drawn.
         let (eye, across) = if ask.kind.flies() { whole } else { (eye, across) };
-        Ok(Now { ask, time, open, here, body: body(ask, given, clips, cell, ask.size / 8.)?, eye, across, exposure }.made())
+        Ok(Now { ask, time, open, here, body: body(ask, given, clips, cell, ask.size / 8.)?, eye, across, exposure, film }.made())
     }).collect::<Result<_, String>>()?;
     Ok(Some(Box::new(Glows::new(made, eye, across, lights, 30))))
 }

@@ -517,7 +517,7 @@ pub fn solid(builder: &mut GlobalsBuilder) {
     }
 
     fn lathe<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = &["prof", "at", "rot", "seg", "rim", "inside", "m"];
+        const N: &[&str] = &["prof", "at", "rot", "seg", "rim", "inside", "m", "sharp"];
         let b = bind("solid.lathe", N, 1, &args.items, &kwargs)?;
         placed(lathe_shape(&b, heap)?, &b, heap)
     }

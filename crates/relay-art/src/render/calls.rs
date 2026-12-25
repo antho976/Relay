@@ -491,6 +491,16 @@ impl Service {
                 let (f, combed) = reader.figure(&t)?;
                 let (mut m, said) = keep::look(&f);
                 notes.extend(said);
+                // What the build says of joints and hands that hold nothing, one who only looks at pictures hears too.
+                let mut grips = Vec::new();
+                crate::rig::holds::check(&f, &mut grips);
+                notes.extend(grips.into_iter().filter(|g| matches!(g.severity, crate::check::Severity::Error)).map(|g| format!("{}. {}", g.message, g.fix)));
+                let name = t.figure.as_ref().unwrap_or(&t.of);
+                if let Some((r, a)) = recipe.as_deref().filter(|_| !t.of.contains('.')).and_then(|r| Some((r, r.assets.iter().find(|a| a.name == *name && !a.scenic && a.texture.is_some())?))) {
+                    if let Some(b) = self.engine.some(Some(root), r, &[name]).ok().and_then(|m| m.get(name).cloned()) {
+                        notes.extend(crate::forge::loose::loose(&b.finished.mesh, &a.parts).into_iter().map(|l| format!("{name}: {}. {}", l.message, l.fix)));
+                    }
+                }
                 if t.of.ends_with(".star") {
                     let (_, text) = Self::read_recipe(root, &t.of)?;
                     let other = self.engine.recipe(&t.of, &text).map_err(|e| json!({"ok": false, "error": e}))?;
@@ -508,6 +518,16 @@ impl Service {
             dress(&mut mats, &t.mats, &from, &mut own).map_err(fail)?;
             if let Some(i) = own.iter().position(|u| !u) {
                 return Err(fail(no_mat(&t.mats[i].0, mats.iter().map(|m| m.name.as_str()))));
+            }
+            let (mut t, mut put) = (t, put);
+            // What was made to stand, stands; what somebody turned over is asked whether it would stay so.
+            let thing = figure.skin.is_empty() || figure.joints.is_empty();
+            if t.rest {
+                if !thing { return Err(fail(format!("{}: rest is for an asset; a figure lies down by a clip", t.of))) }
+                put = super::rest::down(&figure.mesh, &put, t.rot).ok_or_else(|| fail(format!("{}: it has no side to lie on", t.of)))?;
+                t.rot = [0.; 3];
+            } else if thing && many.is_empty() && ask.floor != Floor::None && (t.rot[0] != 0. || t.rot[1] != 0.) {
+                if let Some(w) = super::rest::wrong(&figure.mesh, &put, t.rot, t.scale, ask.floor_z.map(|z| t.at[2] - z)) { notes.push(format!("{} {w}: \"rest\": true lays it down", t.figure.as_deref().unwrap_or(&t.of))) }
             }
             given.push(Given { figure: figure.clone(), combed: combed.clone(), mats: mats.into_iter().map(Material::ready).collect(), ask: t, put, many, beside: false, carried: None });
         }

@@ -317,10 +317,22 @@ fn what_is_wrong_is_said_with_what_would_be_right() {
 fn the_examples_an_agent_reads_build() {
     let s = Service::new(Default::default());
     let root = Room::new("spec");
-    for topic in ["start", "solids", "sculpt", "figures", "armour", "clips", "acting", "physics", "forge"] {
+    let shown = ["start", "solids", "sculpt", "figures", "armour", "clips", "acting", "physics", "forge"];
+    let (mut all, mut said_so) = (0, Vec::new());
+    for topic in relay_art::spec::TOPICS.replace(" or ", ", ").split(", ").map(str::trim) {
         let text = relay_art::spec::topic(topic).unwrap();
-        assert!(text.contains("```"), "{topic} has no example");
+        assert!(text.contains("```") || !shown.contains(&topic), "{topic} has no example");
+        // A material named in passing is copied as an example is.
+        for name in text.split("tex.like(\"").skip(1).filter_map(|t| t.split('"').next()) {
+            if let Err(e) = relay_art::eval("t.star", &format!("tex.like({name:?})\n")) { said_so.push(format!("{topic}: {e}")) }
+        }
         for code in text.split("```").skip(1).step_by(2) {
+            all += 1;
+            // A castle and a wood are minutes to build, and have tests of their own: of those the text is read.
+            if !shown.contains(&topic) {
+                if let Err(e) = relay_art::eval("t.star", code) { said_so.push(format!("{topic}: {e}")) }
+                continue;
+            }
             std::fs::write(root.join("a.star"), code).unwrap();
             let v = s.handle(&json!({"op": "build", "recipe": "a.star", "root": &*root}));
             assert_eq!(v["ok"], true, "{topic}: {v}");
@@ -328,5 +340,7 @@ fn the_examples_an_agent_reads_build() {
             assert!(!said.contains("\"severity\"") && !said.contains("\"failures\":[{"), "{topic}: {said}");
         }
     }
+    assert!(said_so.is_empty(), "{said_so:#?}");
+    assert!(all > 18, "{all}");
     assert!(relay_art::spec::TOPICS.replace(" or ", ", ").split(", ").all(|t| relay_art::spec::topic(t.trim()).is_some()));
 }

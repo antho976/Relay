@@ -46,6 +46,7 @@ pub const KINDS: &[Kind] = &[
     Kind { name: "trousers", fabric: "denim", leg: 0.96, ease: 0.009, wide: 1.1, long: 1.05, low: true, ..TOP },
     Kind { name: "shorts", leg: 0.42, ease: 0.012, wide: 1.12, long: 1., low: true, ..TOP },
     Kind { name: "skirt", leg: 0.45, skirt: Some(0.35), wide: 1.05, long: 1., low: true, fit: None, ..TOP },
+    Kind { name: "kilt", fabric: "leather", leg: 0.42, ease: 0.012, skirt: Some(0.2), wide: 1.05, long: 1., low: true, fit: None, ..TOP },
     Kind { name: "cowl", fabric: "wool", sleeve: 0.45, ease: 0.02, wide: 1.06, long: 1.02, over: true, fit: None, ..TOP },
 ];
 
@@ -400,7 +401,7 @@ pub fn on(w: &Wear, files: &Files) -> Result<Mesh, String> {
     Ok(Mesh::from_triangles(at, &tris))
 }
 
-pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Result<Pattern, String> {
+pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64, seed: u32) -> Result<Pattern, String> {
     let body = laid(w, files)?;
     let mut plan = plan(w, body.as_deref())?;
     // An arm with no hand on it, or a leg with no foot, may end before its cuff would: the cuff is there.
@@ -421,6 +422,7 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64) -> Resul
     let cutting = cutting.map(|c| c.0);
     let mut s = round(wall, &plan, w, ease, step, cutting.as_ref(), &gaps)?;
     if w.kind == "shirt" && w.fit.is_some() { s.tails = 0.06 * plan.broad / 0.36 }
+    s.torn = (w.torn, seed);
     for c in &plan.cuts {
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
@@ -592,6 +594,26 @@ struct Shell {
     rim: Vec<Option<&'static str>>,
     /// How much higher its hem is at the sides than before and behind, as a shirt's is.
     tails: f64,
+    /// How ragged its lower edges are, 0 to 1, and which rags of the many it might have.
+    torn: (f64, u32),
+}
+
+/// How much higher a ragged edge is `u` of the way round it: rags as wide as a hand, each its own length and torn slantwise, and
+/// here and there a slit far up between two.
+fn ragged(u: f64, round: f64, seed: u32) -> f64 {
+    let n = (round / 0.09).round().clamp(5., 48.);
+    let own = |k: f64, w: u32| crate::groom::luck(seed, k.rem_euclid(n) as u32, 700 + w) as f64;
+    // The rags are not all as wide.
+    let at = u.rem_euclid(1.) * n;
+    let edge = |k: f64| k + 0.55 * (own(k, 0) - 0.5);
+    let k = if at < edge(at.floor()) { at.floor() - 1. } else if at >= edge(at.floor() + 1.) { at.floor() + 1. } else { at.floor() };
+    let (a, b) = (edge(k), edge(k + 1.));
+    let t = ((at - a) / (b - a).max(1e-6)).clamp(0., 1.);
+    let slant = 0.45 * (own(k, 2) - 0.5) * (2. * t - 1.);
+    // How near the slit at either side of it is, in metres.
+    let wide = round / n;
+    let slit = |k: f64, off: f64| { let deep = own(k, 3).powi(2); deep * (1. - off * wide / 0.028).max(0.) };
+    0.75 * own(k, 1) + slant + 0.9 * slit(k, at - a) + 0.9 * slit(k + 1., b - at)
 }
 
 /// How far `p` is from a loop, below zero inside it.
@@ -787,7 +809,7 @@ fn round(wall: &Wall, plan: &Plan, w: &Wear, ease: f64, step: f64, cut: Option<&
         let d = |a: usize, b: usize| len(sub(at[q[a] as usize], at[q[b] as usize]));
         if d(0, 2) <= d(1, 3) { [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] } else { [[q[0], q[1], q[3]], [q[1], q[2], q[3]]] }
     }).collect();
-    let mut s = Shell { rim: vec![None; at.len()], at, tris, tails: 0. };
+    let mut s = Shell { rim: vec![None; at.len()], at, tris, tails: 0., torn: (0., 0) };
     // Cloth does not go into every hollow: smooth over about a hand's width, and never into the body.
     let times = ((0.05 / step).powi(2) * 0.8).clamp(6., 60.) as usize;
     s.relax(wall, ease * 0.8, times, &[], gaps);
@@ -960,7 +982,15 @@ impl Shell {
     /// for each point whether it is on the ring. `piece` follows the triangles.
     fn past(&mut self, c: &Ring, piece: &mut Vec<u8>) -> Result<(Vec<bool>, Vec<bool>), String> {
         let tail = |p: V| if c.name == "hem" && self.tails > 0. { let (x, y) = (p[0] - c.at[0], (p[1] - c.at[1]) * 1.4); self.tails * ((x / x.hypot(y).max(1e-6)).powi(4) - 0.4) } else { 0. };
-        let of: Vec<f64> = self.at.iter().map(|p| dot(sub(*p, c.at), c.way) + tail(*p)).collect();
+        // Torn no higher than leaves most of it: a third of the way to where it is held.
+        let low = self.torn.0 > 0. && matches!(c.name, "hem" | "cuff");
+        let round = if low { self.way_round(c) } else { None };
+        let rags = |p: V| round.map_or(0., |(round, mid)| {
+            let y = unit(cross(c.way, if unit(c.way)[0].abs() < 0.8 { [1., 0., 0.] } else { [0., 1., 0.] }));
+            let (x, d) = (unit(cross(y, c.way)), sub(p, mid));
+            self.torn.0 * (0.05 + 0.05 * round).min(0.16) * ragged(dot(d, y).atan2(dot(d, x)) / std::f64::consts::TAU, round, self.torn.1)
+        });
+        let of: Vec<f64> = self.at.iter().map(|p| dot(sub(*p, c.at), c.way) + tail(*p) + rags(*p)).collect();
         let say = || format!("({:.2}, {:.2}, {:.2})", c.at[0], c.at[1], c.at[2]);
         let ring = self.ring(&of, c.at).ok_or_else(|| {
             let (lo, hi) = self.at.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
@@ -1083,7 +1113,7 @@ impl Shell {
                 let Some((round, _)) = self.way_round(&r) else { continue };
                 let long = round + out as f64 * 0.03;
                 if best.as_ref().is_none_or(|b| long < b.0) {
-                    let mut trial = Shell { at: self.at.clone(), tris: self.tris.clone(), rim: self.rim.clone(), tails: 0. };
+                    let mut trial = Shell { at: self.at.clone(), tris: self.tris.clone(), rim: self.rim.clone(), tails: 0., torn: (0., 0) };
                     let Ok((past, _)) = trial.past(&r, &mut vec![0; self.tris.len()]) else { continue };
                     let near = (0..trial.tris.len()).min_by(|a, b| len(sub(trial.centre(*a), arm)).total_cmp(&len(sub(trial.centre(*b), arm))));
                     if near.is_some_and(|t| past[t]) && past.iter().filter(|p| **p).count() * 2 < past.len() {
