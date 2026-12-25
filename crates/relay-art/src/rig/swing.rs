@@ -28,6 +28,9 @@ const ABOVE: f32 = 0.08;
 const RATE: f32 = 120.;
 /// So far for its length, and twice as far as the others, a lock of hair is told of; and so far it is an error: it is level with its root.
 const WILD: [f32; 2] = [0.7, 1.];
+/// A lock that does so is let swing so much less, so many times at most; so does one whose loop's end is so far from its start, millimetres.
+const CLOSER: (f64, usize) = (0.5, 3);
+const UNMET: f32 = 12.;
 /// Bones are added until the cloth is this near to where it went, on average, or there are as many as may be.
 const NEAR: f32 = 0.003;
 /// How much a point's shares are held to those round it: as if it were so far off, squared, with others.
@@ -674,17 +677,24 @@ pub fn limbs(f: &Figure) -> Vec<Limb> {
     }).collect()
 }
 
+/// How far each line goes in a clip for its length, and as it is, the lines of one groom together and the stillest first; the last is which it was.
+fn locks(said: &[Said], clip: usize) -> std::collections::BTreeMap<&str, Vec<(f32, f32, usize)>> {
+    let mut of: std::collections::BTreeMap<&str, Vec<(f32, f32, usize)>> = Default::default();
+    for (i, s) in said.iter().enumerate() { if let Some((long, by)) = &s.line { if let Some(x) = by.get(clip) { of.entry(&s.of).or_default().push((x / long.max(1e-3), *x, i)) } } }
+    of.retain(|_, l| l.len() > 2);
+    of.values_mut().for_each(|l| l.sort_by(|a, b| a.0.total_cmp(&b.0)));
+    of
+}
+
+/// Whether one that goes so far for its length stands out from the usual one.
+fn apart(one: f32, usual: f32) -> bool { one >= WILD[0] && one >= 2. * usual }
+
 /// A lock that goes much further in a clip than the rest of the same hair: it stands up out of it like a wing.
 pub fn wild(f: &Figure, clip: usize) -> Vec<crate::check::Finding> {
     let mut out = Vec::new();
-    // How far each line goes for its length, the lines of one groom together.
-    let mut of: std::collections::BTreeMap<&str, Vec<(f32, f32)>> = Default::default();
-    for s in &f.swung { if let Some((long, by)) = &s.line { if let Some(x) = by.get(clip) { of.entry(&s.of).or_default().push((x / long.max(1e-3), *x)) } } }
-    for (name, mut lines) in of {
-        if lines.len() < 3 { continue }
-        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (name, lines) in locks(&f.swung, clip) {
         let (most, mid) = (lines[lines.len() - 1], lines[(lines.len() - 1) / 2]);
-        if most.0 < WILD[0] || most.0 < 2. * mid.0 { continue }
+        if !apart(most.0, mid.0) { continue }
         out.push(crate::check::Finding {
             check: "swing", severity: if most.0 > WILD[1] { crate::check::Severity::Error } else { crate::check::Severity::Warning },
             message: format!("a lock of the {name} swings {:.0} mm out of place, the others about {:.0}: it stands out of the hair by itself", most.1 * 1e3, mid.1 * 1e3),
@@ -717,6 +727,28 @@ pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip], kept: &Kept, quick: boo
     out.chains.iter_mut().for_each(|c| c.radius *= k);
     let mm = |x: f32| (x * k * 10.).round() / 10.;
     out.said.iter_mut().for_each(|s| { s.off_mm = s.off_mm.map(mm); s.on_limbs_mm = s.on_limbs_mm.map(|o| o.map(mm)); (s.swings_mm, s.loop_mm) = (mm(s.swings_mm), mm(s.loop_mm)); if let Some((l, by)) = &mut s.line { *l *= k; by.iter_mut().for_each(|x| *x *= k) } });
+    out
+}
+
+/// The same, and a lock that would leap out of its hair, caught on a collar as the head turns, or would never come back to where its loop
+/// began, is held closer than the rest: by itself, as one who looked at the clip would hold all of it.
+fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept, quick: bool) -> Swung {
+    let mut out = swung_so(f, sways, clips, k, kept, quick);
+    if quick { return out }
+    let mut held: Vec<Sway> = Vec::new();
+    for _ in 0..CLOSER.1 {
+        let mut some = std::collections::BTreeSet::new();
+        for c in 0..clips.len() {
+            for l in locks(&out.said, c).values() {
+                let mid = l[(l.len() - 1) / 2].0;
+                some.extend(l.iter().filter(|x| apart(x.0, mid) || out.said[x.2].loop_mm > UNMET).map(|x| x.2));
+            }
+        }
+        if some.is_empty() { break }
+        if held.is_empty() { held = sways.to_vec() }
+        some.iter().for_each(|i| held[*i].swing.amount *= CLOSER.0);
+        out = swung_so(f, &held, clips, k, kept, quick);
+    }
     out
 }
 
@@ -756,8 +788,8 @@ pub(super) fn deep(f: &Figure, c: &Clip) -> bool {
     })
 }
 
-/// The same for a body `k` times smaller than it is.
-fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept, quick: bool) -> Swung {
+/// The same for a body `k` times smaller than it is, all as it is told to.
+fn swung_so(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept, quick: bool) -> Swung {
     let mut clock = crate::now::clock("swing");
     let care = clips.iter().any(|c| deep(f, c));
     let mut out = Swung { clips: clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect(), ..Default::default() };

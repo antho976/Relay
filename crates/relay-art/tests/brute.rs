@@ -219,8 +219,9 @@ fn each_has_an_outline_of_its_own() {
         let tall = f.mesh.positions.iter().map(|p| p[2]).fold(0f32, f32::max);
         let arm: Vec<bool> = f.joints.iter().map(|j| ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|n| j.name.starts_with(n))).collect();
         let (hip, chest) = (at(&f, "pelvis")[2], at(&f, "spine_05")[2]);
-        // How wide it is between two heights, its arms aside.
-        let wide = |lo: f32, hi: f32| f.mesh.positions.iter().zip(&f.skin).filter(|(p, s)| p[2] > lo && p[2] < hi && !s.iter().any(|(b, k)| arm[*b as usize] && *k > 0.3)).map(|(p, _)| p[0]).fold(0f32, f32::max) / tall;
+        // How wide it is between two heights, its arms aside: from side to side, for no brute is the same on both.
+        let wide = |lo: f32, hi: f32| f.mesh.positions.iter().zip(&f.skin).filter(|(p, s)| p[2] > lo && p[2] < hi && !s.iter().any(|(b, k)| arm[*b as usize] && *k > 0.3)).map(|(p, _)| p[0]).fold((0f32, 0f32), |(l, h), x| (l.min(x), h.max(x)));
+        let wide = |lo: f32, hi: f32| { let (l, h) = wide(lo, hi); (h - l) / 2. / tall };
         let waist = (0..5).map(|k| { let z = hip + (chest - hip) * (0.25 + 0.1 * k as f32); wide(z, z + 0.02 * tall) }).fold(f32::MAX, f32::min);
         // Its arm and hand, hung down from the shoulder, end so high.
         let arms = ["upperarm_l", "lowerarm_l", "hand_l", "middle_03_l"].windows(2).map(|w| len(sub(at(&f, w[0]), at(&f, w[1])))).sum::<f32>();

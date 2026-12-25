@@ -175,7 +175,14 @@ fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool;
             let by: Vec<V3> = (0..n as i64).map(|i| {
                 let (mut far, mut all) = (0f32, 0f32);
                 for j in -r..=r { let (w, k) = ((r + 1 - j.abs()) as f32, index(i + j)); far += most[k] * more[k] * w; all += w }
-                mul(ways[i as usize], far / all * much(*side, i as usize))
+                mul(ways[i as usize], far / all)
+            }).collect();
+            // Where the way out goes over from one side of a hand to the other, by a hip now and in the skirt behind it then, it is as far off on
+            // both: the hand goes across from the one to the other, and is not there in a frame.
+            let by: Vec<V3> = (0..n as i64).map(|i| {
+                let (mut to, mut all) = ([0f32; 3], 0f32);
+                for j in -r..=r { let w = (r + 1 - j.abs()) as f32; to = add(to, mul(by[index(i + j)], w)); all += w }
+                mul(to, much(*side, i as usize) / all)
             }).collect();
             for (i, p) in frames.iter_mut().enumerate().filter(|(i, _)| len(by[*i]) > 2e-4) {
                 let j = line[2];
