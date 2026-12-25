@@ -305,6 +305,8 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
     past 0 or 1 too; on a ball degrees from the pole   out=.008 off the skin   thick=.0022   rim=.003 rolled edge (0 for none)
   border=.01 a band along its edges beaten down by step=.0012 (ornament keeps to it)   roped=.35 its rolled edge twisted
   cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
+  lames=4, lap=.25 of each under the one above   yoke=.5 the last of them so much of the whole: a collar's, that rests on the shoulders
+  cap=80 its upper end so many degrees of a ball about the first place of its line, under the plate before it (reach from below 0)
   hang=True on straps from its upper edge: plumb, and up as far as the leg under it needs   straps=2 close its open side   head="rose" rivets
   outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
   stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge=.02, full=.7 a swell and where

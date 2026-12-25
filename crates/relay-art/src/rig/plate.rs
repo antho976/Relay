@@ -520,6 +520,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     }
     // A collar comes down from a neck onto shoulders, and ends short of where the arms begin, by the sheet as it is in the end.
     let (off, far, wing) = ((p.out + p.thick) as f32, (p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
+    // The broad plate of one lies nearly flat there: what its lower edge is let down goes out to the side.
+    let short = if p.yoke > 0. { 0.020 } else { 0.015 };
     for (i, at) in (0..ROUND).flat_map(|i| arms.iter().map(move |a| (i, *a))) {
         let a = (step(i, ROUND) * 2. - 1.) * half;
         let mut neck = None;
@@ -537,7 +539,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let past = dot(u, way);
             let u = sub(u, mul(way, past));
             // A belt goes round far below them, and something as wide as the shoulders from its start is no collar.
-            if past.abs() > len(u) * 0.8 || neck > len(u) * 0.95 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
+            if past.abs() > len(u) * 0.8 || neck > len(u) * 0.95 || dot(d, unit(u)) * (r + far) < len(u) - short { continue }
             edges.ends[1][i] = edges.ends[1][i].min(t - wing);
             break;
         }
@@ -566,14 +568,27 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let away = match &axis { Axis::Line { .. } if tall > 0. => { let o = |a: f32| { let (o, d) = axis.ray(face, a, (from + to) / 2.); let v = add(o, d); v[0].abs() }; if o(1.2) >= o(-1.2) { 1. } else { -1. } } _ => 0. };
     // Lames that go all the way round, a gorget's, lap at the back and are pinned there: one end lies over the other.
     let lapped = closed && !ball && lames > 1;
+    let yoke = if lames > 1 { p.yoke as f32 } else { 0. };
+    let cap = if ball || from >= 0. { 0. } else { (p.cap as f32).to_radians() };
     for l in 0..lames {
         // Each reaches in under the one above it.
-        let (v0, v1) = ((l as f32 - if l > 0 { p.lap as f32 } else { 0. }) / lames as f32, (l + 1) as f32 / lames as f32);
+        let ends = |l: usize| if l == lames { 1. } else { l as f32 / if yoke > 0. { (lames - 1) as f32 / (1. - yoke) } else { lames as f32 } };
+        let (v0, v1) = (ends(l) - if l > 0 { p.lap as f32 * (ends(l) - ends(l - 1)) } else { 0. }, ends(l + 1));
+        // The share of it that is under there.
+        let lap = (ends(l) - v0) / (v1 - v0);
         let last = l + 1 == lames;
+        // As far round as it is itself: a collar's broad plate goes round twice what its narrow ones do, and what is drawn on it by the
+        // mean of them all would be twice as wide there as it is high.
+        let mean = match &axis { Axis::Line { .. } if lames > 1 => (0..32).map(|i| field.at((i as f32 / 31. * 2. - 1.) * half, from + (to - from) * (v0 + v1) / 2.)).sum::<f32>() / 32. + out, _ => mean };
         let size = match &axis { Axis::Line { .. } => (to - from) * (v1 - v0) * long, Axis::Ball { .. } => (to - from) * (v1 - v0) * mean };
         // What keeps to its edge keeps its breadth, whatever the width there: a border, corners.
         let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
         let half0 = half * mean;
+        // Where its two sides meet it is as near to its axis as it gets anywhere: a cuff's at its waist, where they would run into each other
+        // if they were kept apart by how wide it is as a whole.
+        let meet = if closed && !ball { (0..16).flat_map(|i| [-half, half].map(|a| (a, i))).map(|(a, i)| field.at(a, from + (to - from) * (v0 + (v1 - v0) * i as f32 / 15.)) + out).filter(|r| r.is_finite()).fold(mean, f32::min).max(mean * 0.4) } else { mean };
+        // No deeper than a fifth of how far apart they are: on a finger's scale they would be crumpled foil.
+        let flute = (p.flute as f32).min(half0 * 2. / p.flutes.max(1) as f32 * 0.2);
         // One with a wing is waisted between its cop and that, and each half of it keeps its border.
         let fan = |s: f32| if away != 0. { ease((s * away - 0.34) / 0.58) } else { 0. };
         // The plane that leaf lies in: how far out its middle is, how that changes down it, and where that is.
@@ -603,7 +618,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
                 let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
                 let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
-                let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
+                let shut = if closed { bead * 1.9 / meet.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
                 let shut = if !lapped { shut } else if s > 0. { -0.011 / mean.max(0.02) } else { shut * 0.4 };
                 let all = ((half - shut) * wide).max(half * 0.05);
                 let most = (all - cut / mean.max(0.02)).max(half * 0.05);
@@ -623,20 +638,35 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let (from, to) = edges.along(a.clamp(-half, half));
             // A collar cut short at a shoulder hangs down there by as much less.
             let left = if closed { ((to - from) / whole_way).clamp(0., 1.) } else { 1. };
+            // The broad plate of one lies flat there: a little further down is far out over the arm.
+            let left = if yoke > 0. { (1. - (1. - left) / (yoke * 0.6)).max(0.) } else { left };
             // The ends of the whole follow their outline; the joints between lames the mean of the two.
             let (top, low) = (read(&p.top, on) / if ball { mean } else { long }, read(&p.low, on) / if ball { mean } else { long });
             // A small point in the middle of each lame's lower edge, as a file leaves it.
             let cusp = if p.cusp > 0. { p.cusp as f32 * (1. - s.abs() * half0 / 0.035).max(0.).powf(1.5) / if ball { mean } else { long } * v * if last { 0. } else { 1. } } else { 0. };
             let fan = (v - 0.5) * (high - size) / long;
-            let t = from + (to - from) * whole - top * (1. - whole) + low * left * whole + cusp + fan;
+            // What a shoulder takes of a collar it takes of the broad plate that rests on it, and of the narrow ones above only what that lacks.
+            let (to, give) = if yoke > 0. {
+                let c = (whole_way - (to - from)).max(0.);
+                // As much of it as leaves it still going down all the way: more, and it would turn back up under itself.
+                let own = c.min((whole_way - c) * yoke / (1.5 - yoke));
+                let x = ((whole - (1. - yoke)) / yoke).clamp(0., 1.);
+                (from + whole_way - (c - own), own * x * x * (2. - x))
+            } else { (to, 0.) };
+            let t = from + (to - from) * whole - give - top * (1. - whole) + low * left * whole + cusp + fan;
             let a = if wing > 0. { a } else { a * edges.round(a, t) };
+            // Its upper end is of a ball about the joint there: how far round that this is.
+            let about = if cap > 0. && t < 0. { cap * (t / from).min(1.) } else { 0. };
+            let t = if cap > 0. { t.max(0.) } else { t };
+            // And narrower the further round, or its corners would stand out beside a finger that is bent.
+            let a = a * (1. - 0.38 * ease(about / cap.max(1e-6)));
             let (o, d) = axis.ray(face, a, t);
             let inner = a.clamp(-half, half);
             let mut r = field.at(inner, t);
             // Where the skin slopes, straight out is not as far off it.
             let e = 0.01;
             let (da, dt) = ((field.at(inner + e, t) - field.at(inner - e, t)) / (2. * e) / r.max(0.01), (field.at(inner, t + e) - field.at(inner, t - e)) / (2. * e) / if ball { r.max(0.01) } else { long });
-            r += (out + thick) * (1. + da * da + dt * dt).sqrt().min(2.2) + if p.flutes > 0 { p.flute as f32 } else { 0. };
+            r += (out + thick) * (1. + da * da + dt * dt).sqrt().min(2.2) + if p.flutes > 0 { flute } else { 0. };
             // Out at its lower edge, over the next one.
             if lames > 1 { r += v * thick * 1.8 }
             if lapped && s > 0. { r += (thick + bead * 1.4) * ease(((a - half) * mean + 0.022) / 0.013) }
@@ -650,7 +680,9 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.).powf(full)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
             r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
-            if p.flutes > 0 { r += p.flute as f32 * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) }
+            if p.flutes > 0 { r += flute * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) * ease((1. - v) * high / (band + 0.016)) }
+            // What is under the lame above lies as low as its flutes do, or they would come through that one's edge.
+            if p.flutes > 0 && l > 0 { r -= flute * 1.2 * (1. - ease((v - lap) * high / 0.014)) }
             if wing > 0. {
                 // It leaves the limb as a flat leaf of its own, whatever the limb does under it, stands off it, and has a crease that
                 // runs out to where its two lobes meet.
@@ -663,6 +695,10 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 if l == 0 && !(ball && from <= 1e-3) { d = d.min(v * high) }
                 if last || lames > 1 { d = d.min((1. - v) * high) }
                 r -= sunk * (1. - ease((d - band) / SLOPE));
+            }
+            if about > 0. {
+                let t = -r * about.sin() / long;
+                return (add(axis.ray(face, a, t).0, mul(d, r * about.cos())), t);
             }
             (add(o, mul(d, r)), t)
         };
@@ -693,6 +729,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         for y in &v { for x in s.iter().step_by(2) {
             let (p, t) = surface(*x, *y);
             if p.iter().any(|x| !x.is_finite()) { return Err("its shape cannot be worked out: check along=, face= and reach=".into()) }
+            // The ball of a joint is inside the limb on its other side.
+            if cap > 0. && t < 0. { continue }
             let d = unit(sub(p, axis.ray(face, 0., t).0));
             let Some(h) = tree.ray(p, d, 0.05) else { continue };
             let [a, b, c] = tree.triangles()[h.tri as usize];
@@ -705,7 +743,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let r = (bead * 1.15).clamp(0.0018, 0.0045).min(size * 0.12);
             let many = p.rivets as usize;
             let inset = if band > 0. { band * 0.5 } else { (bead * 2. + r * 2.).min(size * 0.3) };
-            let y = if l == 0 { inset / size } else { (p.lap as f32 / (1. + p.lap as f32) + inset / size).min(0.6) };
+            let y = if l == 0 { inset / size } else { (lap + inset / size).min(0.6) };
             let head = rivet(&p.head);
             for i in usize::from(lapped)..many {
                 let x = if many > 1 { i as f32 / (many - 1) as f32 * 2. - 1. } else { 0. };
@@ -726,13 +764,17 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             inner, skin,
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
             over: { let [w, h] = super::slip::OVER; (0..w * h).map(|k| { let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect() },
-            under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| on((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55))
+            under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| {
+                    let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55);
+                    // Between two places a flute may stand higher than at either.
+                    if p.flutes > 0 && l > 0 { add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), flute * 0.8)) } else { q }
+                })
                 // Its rivets too go under the one above as it swings.
                 .chain(rivets.iter().map(|([x, y], r, _)| { let (q, t) = surface(*x, *y); add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), r * 0.8)) })).collect() },
         });
         let ball_at = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
         let sheet = forge::Sheet {
-            surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) },
+            surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap,
             thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, edge: EDGE, rivets, plain: false, shown: !few, ways: Vec::new(),
         };
         let one = sheet.work(&mut strip, &mut rim)?;
@@ -750,11 +792,18 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let mut thin: Vec<Mesh> = Vec::new();
     for (m, off) in few_of.iter().rev() { let one = lighter::sheet(m, *off, thick, thin.last()); thin.push(one) }
     thin.iter().rev().for_each(|m| light.append(m));
+    // Where blows land: on what stands out of a body and looks up or ahead. A shoulder, a knee and a fist take them, a hollow and the back few.
+    let up = super::smooth_normals(&mesh);
+    let base = p.name.strip_suffix("_l").or(p.name.strip_suffix("_r")).unwrap_or(&p.name);
+    let takes = match base { "pauldron" | "poleyn" | "couter" | "gauntlet" | "besagew" => 1f32, "backplate" | "gorget_back" | "gorget_neck" => 0.3, _ => 0.6 };
+    mesh.set_layer("mark:struck", relay_mesh::Domain::Point, relay_mesh::Data::F32(std::sync::Arc::new(up.iter().map(|n| takes * ease((0.35 - n[1] * 0.5 + n[2] * 0.7).clamp(0., 1.))).collect())));
     // Of a piece in lames only the great one and the outermost have their edge of the other metal: where all have, none stands out.
     let great = (0..lames).max_by(|a, b| large[*a].total_cmp(&large[*b]).then(b.cmp(a))).unwrap_or(0);
+    // Of a collar that is its upper edge.
+    let seen = if lapped && yoke == 0. { 1 } else { lames };
     for m in [&mut mesh, &mut light] {
         let (Some(of), Some(l)) = (m.u32s("mat"), m.u32s(crate::tex::bake::LEAF)) else { continue };
-        let of: Vec<u32> = of.iter().zip(l).map(|(k, l)| if *k != EDGE { *k } else if p.every || *l as usize == great + 1 || *l as usize == lames { trim } else { mat }).collect();
+        let of: Vec<u32> = of.iter().zip(l).map(|(k, l)| if *k != EDGE { *k } else if p.every || *l as usize == great + 1 || *l as usize == seen { trim } else { mat }).collect();
         m.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(of)));
     }
     // ---- what it hangs on

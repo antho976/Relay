@@ -956,8 +956,9 @@ impl Engine {
             let mut f = of(&figure);
             let coat = r.beast.as_ref().filter(|b| b.strands && b.furred()).and_then(|b| crate::rig::beast::coat::Hide::new(b).ok());
             crate::rig::close(&figure, &mut f.mesh, coat.as_ref());
+            crate::rig::seen(&figure, &mut f.mesh);
             crate::tex::applied(&mut f, has.then_some(crate::tex::High::Later(from, &mut later)), own, paint, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked)?;
-            f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
+            f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE && l.name != crate::tex::uv::SEEN);
             Ok(f)
         });
         clock.at("applied");

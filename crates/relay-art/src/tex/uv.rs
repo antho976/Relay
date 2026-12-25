@@ -1012,6 +1012,8 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
 /// body's hands and feet; skin that long hair lies over; a beast's legs, whose hair is in the picture alone.
 pub const CLOSE: &str = "close";
 pub const FINER: [f32; 4] = [1., 2., 0.5, 1.5];
+/// How much of a face is ever seen, as how many times finer it is laid: a layer that cuts no piece, for each is laid by the mean of its own.
+pub const SEEN: &str = "seen";
 
 /// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
@@ -1030,7 +1032,9 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     flats.extend(known);
     let close = m.u32s(CLOSE);
     // A piece is of one material, and its faces all as fine.
-    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * close.map_or(1., |c| FINER[(c[f.piece.faces[0] as usize] as usize).min(3)]);
+    let seen = m.f32s(SEEN);
+    let shown = |f: &Flat| seen.map_or(1., |s| { let (a, b) = f.piece.faces.iter().fold((0f32, 0f32), |(a, b), t| { let w = m.face_area(*t as usize); (a + w * s[*t as usize], b + w) }); if b > 0. { a / b } else { 1. } });
+    let times = |f: &Flat| dense.get(f.piece.faces[0] as usize).copied().unwrap_or(1.) * close.map_or(1., |c| FINER[(c[f.piece.faces[0] as usize] as usize).min(3)]) * shown(f);
     let mut packed;
     let mut tries = 0;
     loop {

@@ -94,6 +94,58 @@ impl Moves {
     }
 }
 
+/// Cloth as what is strapped over it draws it in: no further off the skin than its folds take when they lie flat, a tenth of the rest for each
+/// fold that is left. A plate that stood off as far as a loose trouser leg does would be a bucket round it.
+pub fn drawn(at: &[V3], skin: &Bvh, flat: f32) -> Vec<V3> {
+    at.par_iter().map(|p| match skin.nearest(*p, 0.25) { Some((d, q, _)) if d > flat => add(q, mul(sub(*p, q), (flat + (d - flat) * 0.1) / d)), _ => *p }).collect()
+}
+
+/// How a garment goes in under the plates strapped over it, `thick` they and it together; the cloth beside them gives as much as it has to.
+/// None when none is over it.
+pub fn strapped(l: &Layer, plates: &Bvh, skin: &Bvh, thick: f32) -> Option<Moves> {
+    // How far in a place has to go.
+    let lack = |p: V3| -> V3 {
+        let Some((d, q, _)) = skin.nearest(p, 0.25).filter(|x| x.0 > 1e-4) else { return [0.; 3] };
+        let way = mul(sub(p, q), 1. / d);
+        // Through the sheet from the skin out, or a little short of it.
+        match plates.ray(q, way, d + thick) { Some(h) if h.t - thick < d => mul(way, (h.t - thick).max(d.min(0.0015)) - d), _ => [0.; 3] }
+    };
+    let mut beside: Vec<Vec<u32>> = vec![Vec::new(); l.at.len()];
+    for t in &l.tris { for k in 0..3 { beside[t[k] as usize].extend([t[(k + 1) % 3], t[(k + 2) % 3]]) } }
+    let mut by = vec![[0f32; 3]; l.at.len()];
+    // A few times over: where a point went in, what is nearest under it is another place. And between its points too: a face whose
+    // corners all miss the plate's edge can still lie across it.
+    for round in 0..4 {
+        let now: Vec<V3> = l.at.iter().zip(&by).map(|(a, b)| add(*a, *b)).collect();
+        let mut more: Vec<V3> = now.par_iter().map(|p| lack(*p)).collect();
+        let within: Vec<[V3; 4]> = l.tris.par_iter().map(|t| {
+            let c = t.map(|i| now[i as usize]);
+            let mid = |a: V3, b: V3| mul(add(a, b), 0.5);
+            [mid(c[0], c[1]), mid(c[1], c[2]), mid(c[2], c[0]), mul(add(add(c[0], c[1]), c[2]), 1. / 3.)].map(lack)
+        }).collect();
+        for (t, w) in l.tris.iter().zip(&within) { for (k, m) in w.iter().enumerate() { for c in 0..3 {
+            if k < 3 && c == (k + 2) % 3 { continue }
+            let own = &mut more[t[c] as usize];
+            if len(*m) > len(*own) { *own = *m }
+        } } }
+        if more.iter().all(|b| len(*b) < 2e-4) { if round == 0 { return None } break }
+        let least: Vec<V3> = by.iter().zip(&more).map(|(a, b)| add(*a, *b)).collect();
+        by = least.clone();
+        for _ in 0..16 {
+            let was = by.clone();
+            by.par_iter_mut().enumerate().for_each(|(i, b)| {
+                let n = beside[i].len();
+                if n == 0 { return }
+                let mean = mul(beside[i].iter().fold([0.; 3], |s, j| add(s, was[*j as usize])), 0.97 / n as f32);
+                // As far in as it must be at least.
+                *b = if len(mean) > len(least[i]) { mean } else { least[i] };
+            });
+        }
+    }
+    let now: Vec<V3> = l.at.iter().zip(&by).map(|(a, b)| add(*a, *b)).collect();
+    Some(Moves::along(&l.at, &now, l.tris.clone()))
+}
+
 /// Moves the points of the part `which` of a mesh along with the garment it is of, `t` thick or 0. Both of its sides go as the
 /// middle between them does and stand off that as they did, straight out from how it lies then.
 pub fn pressed(m: &mut Mesh, part: &[u32], which: u32, t: f32, by: &Moves) {

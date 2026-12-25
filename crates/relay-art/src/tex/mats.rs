@@ -22,7 +22,7 @@ mod wood;
 pub use cloth::WEAVES;
 
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
-pub const MARKS: [&str; 10] = ["broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat"];
+pub const MARKS: [&str; 11] = ["broken", "edge", "low", "run", "use", "beaten", "held", "ground", "bend", "sweat", "struck"];
 
 use metal::{metal, rust, steel, Kept};
 
