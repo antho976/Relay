@@ -231,6 +231,22 @@ fn one_can_be_parked() {
     assert!(b.glb.windows(4).any(|w| w == b"UCX_"), "nothing to run into");
 }
 
+/// As it comes, each passes what is checked of every asset: triangles enough and no more, none turned over against its neighbour.
+#[test]
+fn parked_ones_pass_their_own_check() {
+    for (kind, ..) in KINDS {
+        for state in ["clean", "wrecked"] {
+            let (_, a, _) = Engine::default().build("t.star", &format!("a = Asset('SM_A')\na.add(forge.vehicle('{kind}', state='{state}', texture=False))\na.done(ao=0)\n"), &[]).unwrap_or_else(|e| panic!("{e}"));
+            let r = a[0].built.finished.mesh.weld(1e-6).report();
+            println!("{kind} {state}: {} triangles, {} flipped, {} inside out", r.triangles, r.flipped_edges, r.inside_out_shells);
+            assert!(r.triangles <= 120_000, "{kind}, {state}: {} triangles", r.triangles);
+            assert!(r.flipped_edges == 0, "{kind}, {state}: {} flipped edges", r.flipped_edges);
+            let of = a[0].built.finished.mats.len();
+            assert!(of <= 12, "{kind}, {state}: {of} stuffs");
+        }
+    }
+}
+
 #[test]
 fn its_topic_is_told() {
     let t = relay_art::spec::topic("vehicles").expect("a topic");

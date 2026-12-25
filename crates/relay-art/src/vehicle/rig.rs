@@ -5,9 +5,9 @@ use super::shell::{Frame, Lay, Shell, P};
 
 /// What its parts are of.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum M { Paint, Trim, Second, Metal, Steel, Rubber, Cabin, Seat, Glass, Lamp, Red, Amber, Wood, Deck, Sail, Rope, Glow, Plate, /** Glass a wiper goes over. */ Clear }
+pub enum M { Paint, Trim, Second, Metal, Steel, Rubber, Cabin, Seat, Glass, Lamp, Red, Amber, Wood, Deck, Sail, Rope, Glow, Plate, /** Glass a wiper goes over. */ Clear, /** What is written on something: of another's stuff, but it keeps its shape. */ Ink }
 
-pub const NAMES: [(M, &str); 19] = [(M::Paint, "Paint"), (M::Trim, "Trim"), (M::Second, "Second"), (M::Metal, "Metal"), (M::Steel, "Steel"), (M::Rubber, "Rubber"), (M::Cabin, "Cabin"), (M::Seat, "Seat"), (M::Glass, "Pane"), (M::Lamp, "Lamp"), (M::Red, "RedLamp"), (M::Amber, "AmberLamp"), (M::Wood, "Wood"), (M::Deck, "Deck"), (M::Sail, "Sail"), (M::Rope, "Rope"), (M::Glow, "Glow"), (M::Plate, "Plate"), (M::Clear, "Wiped")];
+pub const NAMES: [(M, &str); 20] = [(M::Paint, "Paint"), (M::Trim, "Trim"), (M::Second, "Second"), (M::Metal, "Metal"), (M::Steel, "Steel"), (M::Rubber, "Rubber"), (M::Cabin, "Cabin"), (M::Seat, "Seat"), (M::Glass, "Pane"), (M::Lamp, "Lamp"), (M::Red, "RedLamp"), (M::Amber, "AmberLamp"), (M::Wood, "Wood"), (M::Deck, "Deck"), (M::Sail, "Sail"), (M::Rope, "Rope"), (M::Glow, "Glow"), (M::Plate, "Plate"), (M::Clear, "Wiped"), (M::Ink, "Ink")];
 
 impl M { pub fn name(self) -> &'static str { NAMES.iter().find(|n| n.0 == self).expect("named").1 } }
 
@@ -25,8 +25,10 @@ pub struct Rig {
     pub points: Vec<Point>,
     /// How coarse it is made: 1 as it is meant, 2 with points twice as far apart.
     pub coarse: f64,
-    /// Which share of its triangles is kept in the end.
-    pub share: f64,
+    /// How far, in metres, its surface may stand from what was drawn for triangles to go.
+    pub off: f64,
+    /// How many triangles that leaves.
+    pub left: usize,
     /// What each wiper goes over: whose it is, where it turns (x along the blade as it lies, z out of the glass), from and to how
     /// far from there, through how many degrees.
     pub wipes: Vec<(String, Frame, f64, f64, f64)>,
@@ -35,7 +37,7 @@ pub struct Rig {
 fn right(n: &str) -> String { n.strip_suffix("_l").map_or_else(|| n.to_string(), |s| format!("{s}_r")) }
 
 impl Rig {
-    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, share: 1., wipes: Vec::new() } }
+    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, off: 0., left: 0, wipes: Vec::new() } }
     pub fn bone(&mut self, name: &str, parent: &str, at: P, about: P) { self.bones.push(Bone { name: name.into(), parent: parent.into(), at, about }) }
     pub fn point(&mut self, name: &str, bone: &str, at: P, rot: P) { self.points.push(Point { name: name.into(), bone: bone.into(), at, rot }) }
     pub fn on(&mut self, bone: &str, m: M) -> &mut Shell {
@@ -62,15 +64,7 @@ impl Rig {
         for p in &one.points { self.points.push(p.clone()); self.points.push(Point { name: right(&p.name), bone: right(&p.bone), at: [-p.at[0], p.at[1], p.at[2]], rot: [p.rot[0], -p.rot[1], -p.rot[2]] }) }
     }
     pub fn at(&self, bone: &str) -> P { self.bones.iter().find(|b| b.name == bone).map_or([0.; 3], |b| b.at) }
-    pub fn tris(&self) -> usize { self.parts.iter().map(|p| p.2.t.len()).sum() }
     /// How many it has in the end.
-pub fn count(&self) -> usize { self.parts.iter().map(|p| p.2.t.len() as f64 * self.share_of(p.1)).sum::<f64>() as usize }
-    /// Of one stuff: light runs over painted panels, where every triangle that goes shows, so they lose theirs last.
-    pub fn share_of(&self, m: M) -> f64 {
-        let smooth = |m: M| matches!(m, M::Paint | M::Second | M::Glass | M::Clear);
-        let kept: usize = self.parts.iter().filter(|p| smooth(p.1)).map(|p| p.2.t.len()).sum();
-        let (kept, all) = (kept as f64, self.tris() as f64);
-        let rest = (all * self.share - kept) / (all - kept).max(1.);
-        if self.share > 0.97 || rest < 0.45 { self.share } else if smooth(m) { 1. } else { rest }
-    }
+    pub fn count(&self) -> usize { self.left }
+    pub fn tris(&self) -> usize { self.parts.iter().map(|p| p.2.t.len()).sum() }
 }

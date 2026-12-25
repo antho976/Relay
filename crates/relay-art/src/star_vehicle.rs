@@ -58,7 +58,7 @@ pub fn figure_vehicle(builder: &mut MethodsBuilder) {
             for (i, (on, m, k)) in rig.parts.iter().enumerate() {
                 if k.t.is_empty() { continue }
                 let grain = u8::from(matches!(m, M::Wood | M::Deck));
-                let part = Part { shape: shape(&s, i), mat: vehicle::coat::name(&s.kind, s.look.state, *m), inside: None, xf: Xf::IDENTITY, grain, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
+                let part = Part { shape: shape(&s, i), mat: vehicle::coat::given(&s, *m), inside: None, xf: Xf::IDENTITY, grain, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
                 f.parts.push(Worn { part, on: None, bone: Some(on.clone()), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
             }
             if clips { f.clips.extend(vehicle::moves::clips(&rig, &s.kind, span)) }
@@ -77,7 +77,7 @@ pub fn parked(builder: &mut GlobalsBuilder) {
         let b = bind("forge.vehicle", &WORDS[..7], 1, &args.items, &kwargs)?;
         let s = spec(&b, eval.heap())?;
         let rig = vehicle::built(&s);
-        let parts = rig.parts.iter().enumerate().filter(|p| !p.1.2.t.is_empty()).map(|(i, p)| (vehicle::coat::name(&s.kind, s.look.state, p.1), shape(&s, i))).collect();
+        let parts = rig.parts.iter().enumerate().filter(|p| !p.1.2.t.is_empty()).map(|(i, p)| (vehicle::coat::given(&s, p.1), shape(&s, i))).collect();
         Ok(KitValue { parts, plumb: None })
     }
 }

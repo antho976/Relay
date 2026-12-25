@@ -357,7 +357,7 @@ fn stern(b: &mut Rig, h: &Hull) {
     // The board with her name, and scrolls beside it.
     let y = top[1] - 0.22;
     b.on(c, M::Trim).slab(&f, &round(&[(-1.25, y - 0.17, 0.10), (1.25, y - 0.17, 0.10), (1.25, y + 0.17, 0.10), (-1.25, y + 0.17, 0.10)], 3), 0.05, 0.10, 0.015);
-    super::gear::letters(b.on(c, M::Metal), &Frame { o: f.of([0., y, 0.10]), ..f }, "RELAY", 0.27, 0.014);
+    super::gear::letters(b.on(c, M::Ink), &Frame { o: f.of([0., y, 0.10]), ..f }, "RELAY", 0.27, 0.014);
     for s in [-1., 1.] { b.on(c, M::Metal).tube(&(0..=26).map(|i| { let t = i as f64 / 26.; let a = t * 1.7 * TAU; let r = 0.30 * (1. - 0.85 * t); f.of([s * (1.75 - r * a.cos()), y + r * a.sin(), 0.075]) }).collect::<Vec<_>>(), &|t| 0.05 - 0.02 * t, 6) }
     // Lanterns.
     for x in [-1.35, 0., 1.35] {

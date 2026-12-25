@@ -8,7 +8,7 @@ f.vehicle("car", state="dirty", color="#23415f")
 f.vehicle(kind, state="clean", color=None, second=None, seed=1, tris=None, texture=2048, clips=True)   first on a Figure: it makes the bones
   kind: car, pickup, truck, motorbike, armoured, rowboat, ship, hovercraft, spaceship     state: clean, dirty, wrecked
   color: its paint; second: stripes, box, underwater body. seed: how it was wrecked, where the dirt lies
-  tris: about how many triangles, 4000 to 400000 (55000 to 180000 unless said)
+  tris: about how many triangles, 4000 to 400000 (55000 to 116000 unless said)
   texture: its pictures' size, or False for plain colours. f.texture(...) or material(...) after it say something else
   clips=False leaves the ready clips out; a wreck has none. f.done(lods=[.5, .25, .12]) is what it does by itself
 a.add(forge.vehicle("car", state="wrecked"))   the same standing still in an Asset, then a.done(collide="hull")

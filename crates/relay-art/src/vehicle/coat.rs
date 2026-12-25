@@ -227,7 +227,7 @@ impl Of<'_> {
         let mut v = match m {
             M::Paint => self.paint(paint, shines),
             M::Second => self.paint(second, false),
-            M::Trim => self.ready("plastic", if self.boat() { "#1c1a18" } else { "#1a1b1d" }, |l| { l.rough = Some(if self.boat() { 0.72 } else { 0.55 }); if big { l.scale = 4. } }),
+            M::Trim | M::Ink => self.ready("plastic", if self.boat() { "#1c1a18" } else { "#1a1b1d" }, |l| { l.rough = Some(if self.boat() { 0.72 } else { 0.55 }); if big { l.scale = 4. } }),
             M::Metal if big => self.ready("brass", "#b98b3a", |l| { l.age = self.pick([0.15, 0.5, 0.9]); l.scale = 3. }),
             M::Metal => { let mut v = self.ready("steel", "#c3c5c8", |l| { l.rough = Some(self.pick([0.24, 0.36, 0.55])); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.05, 0.62]))); v }
             M::Steel => { let mut v = self.ready("steel", "#56575a", |l| { l.rough = Some(0.5); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.32, 0.85]))); v }
@@ -281,9 +281,16 @@ impl Of<'_> {
     }
 }
 
+/// What a stuff of one is called. In plain colours those that look alike are one, for an asset may have twelve.
+pub fn given(s: &Spec, m: M) -> String {
+    let m = if s.look.pixels > 0 { m } else { match m { M::Clear => M::Glass, M::Seat | M::Cabin | M::Rubber => M::Trim, M::Steel => M::Metal, m => m } };
+    name(&s.kind, s.look.state, m)
+}
+
 /// What a stuff of a vehicle in some state is called: one that is clean shines, and has other names than one that is not.
 pub fn name(kind: &str, state: State, m: M) -> String {
     let shines = look(kind).2;
+    let m = if m != M::Ink { m } else if kind == "ship" { M::Metal } else { M::Trim };
     match (m, state) {
         (M::Paint, State::Clean) if shines => "Paint".into(),
         (M::Paint, _) => "OldPaint".into(),
@@ -316,7 +323,7 @@ pub fn stuffs(mats: &[String], all: &mut Vec<Stuff>, span: &Span) {
 }
 
 /// Which of a rig's stuffs a picture is painted for; the rest is said whole by [`stuffs`].
-fn painted(m: M) -> bool { !matches!(m, M::Glass | M::Lamp | M::Glow | M::Clear) }
+fn painted(m: M) -> bool { !matches!(m, M::Glass | M::Lamp | M::Glow | M::Clear | M::Ink) }
 
 pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     let (kind, state, size, colors) = (s.kind.as_str(), s.look.state, s.look.pixels, &s.look);
@@ -356,11 +363,10 @@ pub fn settle(r: &mut Recipe, all: &mut Vec<Stuff>) {
     let mut give = |shapes: Vec<(&Shape, &Span)>, texture: &mut Option<Texture>| {
         let Some((of, span)) = shapes.iter().find_map(|(s, at)| super::of(s).map(|p| (p.of.clone(), (*at).clone()))) else { return };
         let rig = super::built(&of);
-        let state = of.look.state;
         let (paint, second, ..) = look(&of.kind);
         for m in rig.parts.iter().map(|p| p.1) {
-            let (color, rough, metal) = match m { M::Paint => (of.look.paint.unwrap_or(paint), 0.4, 0.), M::Second => (of.look.second.unwrap_or(second), 0.5, 0.), M::Trim | M::Cabin | M::Clear => (c("#1b1c1e"), 0.6, 0.), M::Metal => (c("#c3c5c8"), 0.3, 1.), M::Steel => (c("#56575a"), 0.5, 1.), M::Rubber => (c("#1c1c1d"), 0.85, 0.), M::Seat => (c("#2c2724"), 0.7, 0.), M::Wood => (c("#6f4526"), 0.55, 0.), M::Deck => (c("#a27b4c"), 0.65, 0.), M::Sail => (c("#d8ccb0"), 0.92, 0.), M::Rope => (c("#8a744f"), 0.95, 0.), M::Red => (c("#8c0a08"), 0.16, 0.), M::Amber => (c("#c8620a"), 0.16, 0.), M::Plate => (c("#dcdcd4"), 0.42, 0.), M::Glass | M::Lamp | M::Glow => ([1.; 3], 0.1, 0.) };
-            let n = name(&of.kind, state, m);
+            let (color, rough, metal) = match m { M::Paint => (of.look.paint.unwrap_or(paint), 0.4, 0.), M::Second => (of.look.second.unwrap_or(second), 0.5, 0.), M::Trim | M::Cabin | M::Clear | M::Ink => (c("#1b1c1e"), 0.6, 0.), M::Metal => (c("#c3c5c8"), 0.3, 1.), M::Steel => (c("#56575a"), 0.5, 1.), M::Rubber => (c("#1c1c1d"), 0.85, 0.), M::Seat => (c("#2c2724"), 0.7, 0.), M::Wood => (c("#6f4526"), 0.55, 0.), M::Deck => (c("#a27b4c"), 0.65, 0.), M::Sail => (c("#d8ccb0"), 0.92, 0.), M::Rope => (c("#8a744f"), 0.95, 0.), M::Red => (c("#8c0a08"), 0.16, 0.), M::Amber => (c("#c8620a"), 0.16, 0.), M::Plate => (c("#dcdcd4"), 0.42, 0.), M::Glass | M::Lamp | M::Glow => ([1.; 3], 0.1, 0.) };
+            let n = given(&of, m);
             if !names.iter().any(|x| x.0 == n) { names.push((n, color, rough, metal, span.clone())) }
         }
         if texture.is_none() && of.look.pixels > 0 { *texture = Some(self::texture(&rig, &of, span)) }

@@ -540,7 +540,7 @@ pub fn plate(b: &mut Rig, bone: &str, at: P, out: P, k: f64) {
     b.on(bone, M::Trim).block(&f, [-0.265, -0.062, -0.01], [0.265, 0.062, 0.006], 0.004);
     b.on(bone, M::Plate).block(&f, [-0.255, -0.052, 0.004], [0.255, 0.052, 0.0085], 0.001);
     // Its letters stand up a little, as pressed ones do, between two screws.
-    letters(b.on(bone, M::Trim), &Frame { o: f.of([0., 0., 0.0082]), x: unit(f.x), y: unit(f.y), z: unit(f.z) }, "RLY 204", 0.074 * k, 0.0016 * k);
+    letters(b.on(bone, M::Ink), &Frame { o: f.of([0., 0., 0.0082]), x: unit(f.x), y: unit(f.y), z: unit(f.z) }, "RLY 204", 0.074 * k, 0.0016 * k);
     for x in [-0.232, 0.232] { b.on(bone, M::Steel).turned(&f.move_([x, 0., 0.0082]), &[[0.0062, 0.], [0.0055, 0.0018], [0., 0.0022]], 8) }
 }
 
