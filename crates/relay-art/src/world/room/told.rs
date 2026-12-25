@@ -8,6 +8,7 @@ A piece: room.<thing>(style, kind, ...)   style: medieval modern worn scifi
   room.bed       double single bunk pallet; its head at +y, a blanket that fell on it (fill=0: none)
   room.lamp      table floor ceiling wall candle lantern      room.rug      woven plain round hide
   room.kitchen(style, units=[..])   a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap
+    (medieval: a stove is a hearth, two side by side a wide one; a fridge is a larder, a hood a cupboard on the wall)
   room.things    banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw casks (n=1|3)
                  menu slippers bedside view: what stands about; a view is a sheet to stand 5 m outside a window (garden, street, night, stars)
 All take: size=(width, depth, height) m, n= seats, drawers, shelves, candles   open=0..1 doors and drawers   age=0..1 wear and dirt

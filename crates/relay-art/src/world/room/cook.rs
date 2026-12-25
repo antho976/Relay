@@ -73,6 +73,8 @@ fn worktop(s: &mut Shop, p: &Piece, x0: f64, x1: f64, top: f64, sinks: Vec<f64>)
 
 fn unit(s: &mut Shop, p: &Piece, kind: &str, k: usize, w: f64, top: f64) {
     let m = main_of(&p.style);
+    // Food keeps in a larder there, and what smoke there is goes up over the hearth.
+    let kind = match (p.style.as_str(), kind) { ("medieval", "fridge") => "tall", ("medieval", "hood") => "wall", _ => kind };
     let x = w / 2.;
     let how = if p.style == "medieval" { "old" } else { p.style.as_str() }.to_string();
     let (f, back) = (-0.31, 0.31);
