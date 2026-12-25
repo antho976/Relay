@@ -220,7 +220,7 @@ pub fn outside(l: &Looks) -> Mat {
         }
         _ => {
             lay(Paint::Ramp(z.clone().step(1.0, 4.4), vec![h("#3b5474"), h("#223a5c"), h("#12203c"), h("#0a1226")]), all);
-            lay(Paint::One([0.75, 0.82, 0.95]), cloud(0.022, 0.4, 7).step(0.735, 0.78) * z.clone().step(1.6, 3.));
+            lay(Paint::One([0.75, 0.82, 0.95]), cloud(0.030, 0.35, 7).step(0.845, 0.90) * z.clone().step(1.6, 3.) * 0.8);
             let moon = Field::Ball { at: [-0.9, 0., 2.95], r: [0.20, 60., 0.20] };
             lay(Paint::One([0.30, 0.38, 0.50]), moon.clone().curve(&[[1., 0.5], [2.6, 0.]]));
             lay(Paint::Ramp(cloud(0.10, 0.6, 8), vec![[0.62, 0.66, 0.70], [1., 0.98, 0.90]]), moon.step(1.03, 0.97));

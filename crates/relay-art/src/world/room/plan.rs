@@ -209,7 +209,8 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let full = Piece { n: 5, size: [0.62, 0.20, 0.30], ..p.piece("things", "bottles") };
             p.put("Flasks", full, &[[bx - 0.72, by + 0.10, bz, 0.]], 1024);
             let menu = p.piece("things", "menu");
-            p.hang("Menu", menu, &[(Side::E, 3.0)], 1.28, 1024);
+            // It hangs before the timbers, which stand out from the plaster.
+            for x in &mut p.hang("Menu", menu, &[(Side::E, 3.0)], 1.28, 1024).at { x[0] -= 0.036 }
             let shelf = p.piece("shelf", "wall");
             let sh = shelf.size;
             let top = 1.72 + sh[2] * 0.45 + 0.036;
@@ -319,7 +320,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.lit(6., 1., 6);
             p.outside(Side::N, 0);
             p.sun(Side::N, 0.55, 0.62, 5., [0.62, 0.76, 1.]);
-            p.sky(Side::N, 0, "barred", 40., [0.60, 0.74, 1.]);
+            p.sky(Side::N, 0, "barred", 22., [0.60, 0.74, 1.]);
             let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.8, "bloom": 0.35, "size": [1600, 1000]});
             p.done(vec![
                 ("Cell", cam([w - 0.35, 0.40, 1.55], [w * 0.36, d * 0.78, 0.92], 19.)),
