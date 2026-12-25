@@ -174,6 +174,8 @@ unreal.LinearColor = lambda *c: tuple(c)
 unreal.get_editor_subsystem = lambda kind: types.SimpleNamespace(get_editor_world=lambda: None)
 unreal.NiagaraFunctionLibrary = types.SimpleNamespace(spawn_system_at_location=spawn)
 unreal.EditorAssetLibrary = types.SimpleNamespace(save_asset=lambda p, only: True, duplicate_asset=duplicate, delete_asset=lambda p: (world.pop(p), asleep.discard(p)))
+engine = {"version": "5.9.0-1+++UE5+Release-5.9", "r.MegaLights.EnableForProject": 1, "r.RayTracing": 1}
+unreal.SystemLibrary = types.SimpleNamespace(get_engine_version=lambda: engine["version"], get_console_variable_int_value=lambda name: engine.get(name, 0))
 unreal.EditorLoadingAndSavingUtils = types.SimpleNamespace(reload_packages=reload_packages)
 unreal.load_package = lambda p: world[p]
 
@@ -363,4 +365,14 @@ a = run(files([wet]))
 check(sorted(a["new"]) == ["M_FX_Crown", "M_FX_Drop"] and "NS_" + wet["effect"] in a["renewed"] and "MI_FX_" + wet["effect"] in a["renewed"] and not a["kept"], a)
 check(all(r[0].get("Material", 1) for r in (e["renderers"] for e in world["/Game/A/NS_" + wet["effect"]].emitters.values())), "no hole is left")
 check(world["/Game/A/MI_FX_" + wet["effect"]].have["parent"] is world["/Game/Relay/M_FX_Crown"], "nor in its instance")
+# A fire's shadows want MegaLights: said once, and only where they are off.
+engine["r.MegaLights.EnableForProject"] = 0
+a = run(files([one for one in FACTS if one.get("lights_cd")][:2]), all=True)
+check(sum("MegaLights" in n for n in a["notes"]) == 1, a["notes"])
+engine["r.MegaLights.EnableForProject"] = 1
+check(not any("MegaLights" in n for n in run(files([one for one in FACTS if one.get("lights_cd")][:2]), all=True)["notes"]), "and not where they are on")
+# 5.8 has the plugin and asks for other words: only the materials are made there.
+engine["version"] = "5.8.2-1+++UE5+Release-5.8"
+a = run(files([one for one in FACTS if one.get("lights_cd")][:1]), all=True)
+check(not a["failed"] and any("Unreal 5.9" in n for n in a["notes"]), a)
 print("ok")

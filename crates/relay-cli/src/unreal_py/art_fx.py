@@ -31,7 +31,8 @@ def fx_call(tool, **args):
 
 def fx_ready():
     """Why Niagara cannot be reached, in words; None when it can."""
-    if not hasattr(unreal, "ToolsetRegistry") or not hasattr(unreal, "NiagaraToolset_System"):
+    # 5.8 has the plugin too, with other names for what its tools are told.
+    if not hasattr(unreal, "ToolsetRegistry") or not hasattr(unreal, "NiagaraToolset_System") or unreal.SystemLibrary.get_engine_version().startswith("5.8"):
         return "this editor's Python has no way into Niagara: it comes with the plugin NiagaraToolsets of Unreal 5.9 (Edit, Plugins, \"Niagara Toolsets\"; restart). Switch it on and bring the recipe again"
     if not unreal.ToolsetRegistry.is_available():
         return "the plugin NiagaraToolsets is on, and its tools do not answer yet; bring the recipe again"
