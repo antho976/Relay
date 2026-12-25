@@ -59,7 +59,9 @@ fn rest(h: &mut Head, who: &HumanRecipe) {
     let (b, masc, old) = (base_of(who), who.masc as f32, who.old());
     let die = |k: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, 3, 29, who.own()));
     let all = [("smile", 0.03 + 0.06 * die(1) - 0.02 * old), ("squint", if b.chains.is_some() { 0.06 * die(2) } else { 0.08 + 0.12 * die(2) }), ("brow_down", 0.10 * die(3) + 0.08 * masc)].map(|(n, by)| (felt(h, b, n), by));
-    for (i, p) in h.on.iter_mut().enumerate() { all.iter().for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
+    // People scanned look into lamps: awake, the upper lid stands higher.
+    let wake = if b.chains.is_some() { Some((felt(h, b, "blink"), -0.05)) } else { None };
+    for (i, p) in h.on.iter_mut().enumerate() { all.iter().chain(&wake).for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
 }
 
 /// Where a head's middle is on its body, and the length of its centimetre.
@@ -438,12 +440,16 @@ impl Cast {
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
             if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
+        // Lashes stand on the lids' front rims, and an eye is read by them.
+        for v in self.base.chains.iter().flat_map(|c| c.lid.iter().chain(&c.edge)).flatten() { if let Ok(i) = of.binary_search(v) { stay[i] = true } }
+        // The body is sewn to the neck's rim: a sliver folded over beside it would break the seam open.
+        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| self.is[*v as usize][1] > 0.999)) { t.iter().for_each(|v| stay[to(*v)] = true) }
         for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();
         // It is dark in there.
-        let few = (bags * 2 / 5).min(want / 12);
+        let few = (bags * 2 / 5).min(want / 9);
         [false, true].into_iter().flat_map(|wet| {
             let index: Vec<u32> = all.iter().filter(|t| t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
             let most = if wet { few } else { want.saturating_sub(few) };

@@ -112,44 +112,63 @@ fn load() -> Scan {
         if rim(i) { Of::Neck(1.) } else if is[i] & 1 > 0 { Of::Bag(1, if upper[i] { 2 } else { 8 }) } else if is[i] & 2 > 0 || e < 2 { Of::Lid(0, 4) } else if e < 10 { Of::Lid(((e + 1) / 2).min(5), 4) }
         else if m < 15 { Of::Lip((m / 4).min(3), if upper[i] { 2 } else { 8 }) } else if over[i][2] > 0.5 { Of::Ear(2, 0) } else if t > 0.02 { Of::Neck(t.min(0.98)) } else { Of::Skin }
     }).collect();
-    at.iter_mut().for_each(|p| if p[0].abs() < 1e-3 { p[0] = 0. });
-    let nets = Nets::new(Net::new(faces, at.iter().map(|p| p[0] == 0.).collect()), 1);
     let mut beside = vec![Vec::new(); n];
-    for f in &nets.0[0].faces { for k in 0..f.len() { let (a, b) = (f[k], f[(k + 1) % f.len()]); beside[a as usize].push(b); beside[b as usize].push(a) } }
+    for f in &faces { for k in 0..f.len() { let (a, b) = (f[k], f[(k + 1) % f.len()]); beside[a as usize].push(b); beside[b as usize].push(a) } }
     beside.iter_mut().for_each(|v| { v.sort_unstable(); v.dedup() });
     // Down the neck a scan already spreads into its shoulders, which are the body's to say: there it is the usual neck of the cage.
     at.iter_mut().zip(&of).zip(&still).for_each(|((p, o), q)| if let Of::Neck(t) = o { let w = ease(*t / 0.75); p[0] += (q[0] - p[0]) * w; p[1] += (q[1] - p[1]) * w });
+    // The mouth's lining keeps clear of the lips it lies behind, or it comes through them when they are drawn in.
+    let mut deep = vec![u32::MAX; n];
+    let mut now: std::collections::VecDeque<usize> = (0..n).filter(|i| is[*i] & 1 == 0).collect();
+    now.iter().for_each(|i| deep[*i] = 0);
+    while let Some(v) = now.pop_front() { for x in &beside[v] { if deep[*x as usize] == u32::MAX { deep[*x as usize] = deep[v] + 1; now.push_back(*x as usize) } } }
+    (0..n).filter(|i| is[*i] & 1 > 0).for_each(|i| at[i][1] += 0.35 * ease(deep[i] as f32 / 4.));
     let own: Vec<f32> = of.iter().map(|o| if let Of::Neck(t) = o { 1. - ease(*t / 0.5) } else { 1. }).collect();
-    // ---- lines along loops
-    let along = |on: &dyn Fn(usize) -> bool, from: usize, to: usize, high: Option<bool>| -> Vec<u32> {
-        // The one way of two that a loop goes from one of its points to another.
-        let line = |t: f32| at[from][2] + (at[to][2] - at[from][2]) * t;
-        let mut out = vec![from as u32];
-        let first = beside[from].iter().copied().filter(|v| on(*v as usize)).max_by(|a, b| { let z = |v: u32| { let p = at[v as usize]; (p[2] - line((p[0] - at[from][0]) / (at[to][0] - at[from][0]))) * if high == Some(false) { -1. } else { 1. } }; z(*a).total_cmp(&z(*b)) });
-        let mut v = first.unwrap_or(from as u32);
-        while v != to as u32 && out.len() < 200 {
-            let was = out[out.len() - 1];
-            out.push(v);
-            let Some(next) = beside[v as usize].iter().copied().find(|x| *x != was && on(*x as usize)) else { break };
-            v = next;
+    at.iter_mut().for_each(|p| if p[0].abs() < 1e-3 { p[0] = 0. });
+    let nets = Nets::new(Net::new(faces, at.iter().map(|p| p[0] == 0.).collect()), 1);
+    // ---- lines along loops: the cheapest way from one of its points to another. A loop is not whole everywhere, and then
+    // the way goes over the ones beside it.
+    let along = |cost: &dyn Fn(usize) -> u32, from: usize, to: usize| -> Vec<u32> {
+        let mut far = vec![(u32::MAX, from as u32); n];
+        far[from].0 = 0;
+        let mut now = std::collections::BinaryHeap::from([(std::cmp::Reverse(0), from as u32)]);
+        while let Some((std::cmp::Reverse(c), v)) = now.pop() {
+            if v == to as u32 { break }
+            if c > far[v as usize].0 { continue }
+            for x in &beside[v as usize] {
+                let c = c + if *x == to as u32 { 1 } else { cost(*x as usize) };
+                if c < far[*x as usize].0 { far[*x as usize] = (c, v); now.push((std::cmp::Reverse(c), *x)) }
+            }
         }
-        out.push(to as u32);
+        let mut out = vec![to as u32];
+        while out[out.len() - 1] != from as u32 { out.push(far[out[out.len() - 1] as usize].1) }
+        out.reverse();
         out
     };
+    // What a point costs that is so many loops off, and one that is on the wrong side or inside.
+    let cost = |loops: u8, k: u8, wrong: bool, inside: bool| match loops.abs_diff(k) { 0 => 1, 1 => 6, _ => 60 } + 30 * wrong as u32 + 60 * inside as u32;
     let most = |on: &dyn Fn(usize) -> bool, by: &dyn Fn(V3) -> f32| (0..n).filter(|i| on(*i)).max_by(|a, b| by(at[*a]).total_cmp(&by(at[*b]))).unwrap_or(0);
     let round = |k: u8| {
         let on = |i: usize| lid[i] == k && is[i] == 0;
         let (a, b) = (most(&on, &|p| -p[0]), most(&on, &|p| p[0]));
-        [true, false].map(|h| along(&on, a, b, Some(h)))
+        // Which side of the line between the corners a point is on.
+        let line = |p: V3| at[a][2] + (at[b][2] - at[a][2]) * (p[0] - at[a][0]) / (at[b][0] - at[a][0]);
+        [true, false].map(|h| along(&|i| cost(lid[i], k, (at[i][2] > line(at[i])) != h, is[i] != 0), a, b))
     };
     let across = |k: u8, up: bool| {
         let on = |i: usize| lip[i] == k && is[i] == 0;
         let corner = most(&on, &|p| p[0]);
         let mid = most(&|i| on(i) && at[i][0] == 0. && upper[i] == up, &|p| p[2]);
-        along(&on, mid, corner, None)
+        along(&|i| cost(lip[i], k, upper[i] != up, is[i] != 0), mid, corner)
     };
     let chains = Chains { lid: round(4), edge: round(2), line: [across(7, true), across(6, false)], red: [across(14, true), across(12, false)] };
-    let down = (0..n).map(|i| [0., if rim(i) { 1. } else { read(&down, i) }]).collect();
+    let down = (0..n).map(|i| [0., if rim(i) { 1. } else if is[i] & 3 > 0 { -0.6 } else { read(&down, i) }]).collect();
+    // A scan's brows grow nearer to its eyes than the cage's, their inner ends most of all.
+    let still: Vec<V3> = still.iter().map(|q| {
+        let w = ease((q[0].abs() - 0.2) / 0.8) * (1. - ease((q[0].abs() - 5.8) / 1.4)) * ease((q[2] - 0.75) / 0.9) * (1. - ease((q[2] - 2.4) / 3.)) * ease((-3. - q[1]) / 2.);
+        let q = [q[0], q[1], q[2] + w * (0.55 - 0.60 * ease((q[0].abs() - 1.) / 4.2))];
+        if w > 0. { super::growth::ground().onto(q) } else { q }
+    }).collect();
     let (still, over) = {
         // At the finest net's points too.
         let s = nets.smooth(&nets.through(&still, 6));
@@ -170,7 +189,7 @@ fn weights(s: &Scan, h: &HumanRecipe, like: &Like) -> Vec<f32> {
     if h.own() > 0 {
         // Three throws make a middling number likelier than an extreme one. None goes far along any way.
         let die = |i: usize| (0..3).map(|k| share(hash(i as i32, k, 71, h.own())) * 2. - 1.).sum::<f32>();
-        let mut own: Vec<f32> = (0..w.len()).map(|i| knob(0, 0.62) * die(i)).collect();
+        let mut own: Vec<f32> = (0..w.len()).map(|i| 0.80 * die(i)).collect();
         // How manly it is, is said by itself.
         let along: f32 = own.iter().zip(&masc).map(|(a, b)| a * b).sum();
         own.iter_mut().zip(&masc).for_each(|(a, b)| *a -= 0.85 * along * b);
@@ -178,7 +197,13 @@ fn weights(s: &Scan, h: &HumanRecipe, like: &Like) -> Vec<f32> {
     }
     let mut go = |n: &str, by: f32| if let Some(v) = way(n).filter(|_| by != 0.) { w.iter_mut().zip(v).for_each(|(w, v)| *w += v * by) };
     for n in FACE { go(n, FAR * asked(h, n)) }
-    go("masc", knob(1, 3.8) * (like.masc * 2. - 1.));
+    let y = like.young;
+    // Nobody under eighteen was scanned: a child is who has the most of what a child's face has, and the cage's child on top.
+    for (n, by) in [("eye_size", 2.2), ("nose_long", -2.6), ("nose_wide", -1.2), ("nose_bridge", -1.8), ("nose_tip", 1.2), ("brow", -1.8), ("cheeks", 1.8), ("cheekbones", -0.8), ("jaw_wide", -1.4), ("chin", -1.2), ("eye_deep", -1.6), ("mouth_wide", -1.)] { go(n, by * y) }
+    let man = (like.masc * 2. - 1.) * (1. - 0.7 * y);
+    go("masc", if man > 0. { 4.9 } else { 4.2 } * man);
+    go("lips", -0.8 * man);
+    go("nose_wide", 0.8 * man);
     go("heavy", 1.6 * like.heavy);
     go("lean", 1.6 * like.lean);
     // However much is asked for at once, it is still somebody.
@@ -196,7 +221,8 @@ fn beside(n: &str) -> f32 {
     match n {
         "ears_point" | "eye_fold" => 1.,
         "eye_size" | "lids" | "eye_open" | "ears_out" | "ears" | "mouth_curve" | "eye_tilt" | "eye_wide" => 0.65,
-        "mouth_wide" | "lips" | "nostrils" | "nose_ball" | "nose_tip" | "nose_long" | "nose_wide" | "chin" => 0.45,
+        "nose_long" | "nose_wide" | "chin" => 0.8,
+        "mouth_wide" | "lips" | "nostrils" | "nose_ball" | "nose_tip" => 0.5,
         "uneven" | "nose_bend" => 0.,
         _ => 0.3,
     }
@@ -210,7 +236,7 @@ pub fn head(h: &HumanRecipe, like: &Like) -> Head {
     let b = base();
     let on = |l: &Like| { let x = super::bust::head(b, l); (b.nets.smooth(&b.nets.through(&x.on, 4)), x.eye) };
     let (usual, u) = { static U: OnceLock<(Vec<V3>, Eye)> = OnceLock::new(); crate::threads::once(&U, || on(&Like { face: &|_| 0., masc: 0.5, old: 0., young: 0., heavy: 0., lean: 0. })) };
-    let (more, e) = on(&Like { face: &|n| asked(h, n) * beside(n), masc: 0.5, old: like.old * 0.9, young: like.young, heavy: 0.55 * like.heavy, lean: 0.45 * like.lean });
+    let (more, e) = on(&Like { face: &|n| asked(h, n) * beside(n), masc: 0.5, old: like.old * 1.35, young: like.young, heavy: 0.55 * like.heavy, lean: 0.45 * like.lean });
     let mut on: Vec<V3> = (0..s.base.on.len()).into_par_iter().map(|i| {
         let mut p = s.base.on[i];
         let k = s.own[i];
@@ -307,7 +333,7 @@ fn seal(s: &Scan, on: &mut [V3]) {
         let c = (x.max(0.) as usize).min(gap.len() - 2);
         let g = gap[c] + (gap[c + 1] - gap[c]) * (x - c as f32).clamp(0., 1.);
         let w = ease(k / 3.) * (1. - ease((k - 9.) / 8.));
-        on[i][2] -= 0.5 * (g - 0.004) * w * if s.upper[i] { 1. } else { -1. };
+        on[i][2] -= 0.5 * (g + 0.02) * w * if s.upper[i] { 1. } else { -1. };
     }
 }
 
@@ -315,7 +341,9 @@ fn seal(s: &Scan, on: &mut [V3]) {
 pub fn feel(h: &Head, name: &str) -> Vec<V3> {
     let s = scan();
     let Some((_, d)) = s.shapes.iter().find(|x| x.0 == name) else { return vec![[0.; 3]; h.on.len()] };
-    let mut d: Vec<V3> = d.iter().zip(&s.own).zip(&h.on).map(|((d, k), p)| { let d = mul(*d, *k); if p[0] == 0. { [0., d[1], d[2]] } else { d } }).collect();
+    // Two of them are faint in the model.
+    let by = match name { "brow_down" => 1.6, "squint" => 1.4, _ => 1. };
+    let mut d: Vec<V3> = d.iter().zip(&s.own).zip(&h.on).map(|((d, k), p)| { let d = mul(*d, *k * by); if p[0] == 0. { [0., d[1], d[2]] } else { d } }).collect();
     if name == "blink" || name == "squint" { shut(s, h, &mut d, name == "blink") }
     d
 }
@@ -333,20 +361,20 @@ fn shut(s: &Scan, h: &Head, by: &mut [V3], whole: bool) {
         let p = h.on[i];
         let mut d = by[i];
         let x = p[0];
-        let far = s.lid[i] as f32;
+        // The socket goes with the lid's innermost loop.
+        let far = if s.is[i] & 2 > 0 { 0. } else { s.lid[i] as f32 };
         if whole && turn(p) > (read(&up0, x) + read(&low0, x)) / 2. {
             let (went, has) = (read(&up0, x) - read(&up1, x), read(&up0, x) - read(&low1, x) + 0.012);
             if went > 0.05 { let k = (has / went).clamp(0.4, 1.8); d = mul(d, 1. + (k - 1.) * (1. - ease((far - 8.) / 12.))) }
         }
-        // At the end of its way, and half way too, it is as far from the ball's middle as it was.
-        let was = len(sub(p, mid));
-        let to = add(p, d);
-        let off = len(sub(to, mid));
+        // At the end of its way, and half way too, it is over the ball: its lining close on it, its outer skin a lid's thickness farther out.
+        let level = |q: V3| r * round((-q[1] / len(q).max(1e-6)).clamp(-1., 1.).acos()) * [1.004, 1.010, 1.018, 1.036, 1.066, 1.086][(far as usize).min(5)];
+        let to = sub(add(p, d), mid);
+        let half = sub(add(p, mul(d, 0.5)), mid);
+        let off = len(to).max(1e-6);
         let near = 1. - ease((far - 5.) / 8.);
-        let half = len(sub(add(p, mul(d, 0.5)), mid));
-        let least = r * round(0.) * (1. + 0.012 * far.min(5.));
-        let short = (least - half).max(0.).max((was.min(least * 1.02) - off).max(0.)) * near;
-        if short > 0. { d = add(d, mul(sub(to, mid), short * 1.25 / off.max(1e-6))) }
+        let by_ball = if far <= 2. { level(to) - off + 1.25 * (level(half) - len(half)).max(0.) * 0.3 } else { ((level(half) - len(half)).max(0.) * 1.25).max(level(to) - off).max(0.) * near };
+        if len(d) > 1e-4 { d = add(d, mul(to, by_ball / off)) }
         by[i] = d;
     }
 }
@@ -359,11 +387,13 @@ pub fn mouth(h: &HumanRecipe, like: &Like, put: &dyn Fn(V3) -> V3, many: [usize;
         let Some(x) = s.extra.iter().find(|x| x.name == name) else { return Skin::default() };
         // As the lips before them go, so do the teeth.
         let at: Vec<V3> = (0..x.at.len()).map(|i| w.iter().zip(&x.ids).fold(x.at[i], |p, (w, d)| add(p, mul(d[i], *w)))).collect();
+        // Lips and chin press on nothing when they are drawn in.
+        let back = if x.name == "gum" || x.name == "tongue" { 0.30 } else { 0.08 };
         let tris: Vec<[u32; 3]> = x.faces.iter().flat_map(|f| (2..f.len()).map(|k| [f[0], f[k - 1], f[k]])).collect();
         let index = tris.concat();
         let up: Vec<f32> = super::cage::normals(&at, &tris).concat();
         let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[0.12; 3], 12, &vec![false; at.len()], (many * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
-        let mut skin = Skin { at: at.iter().map(|p| put([p[0].max(0.), p[1], p[2]])).collect(), tris: kept.as_chunks::<3>().0.to_vec() };
+        let mut skin = Skin { at: at.iter().map(|p| put([p[0].max(0.) * 0.98, p[1] + back, p[2]])).collect(), tris: kept.as_chunks::<3>().0.to_vec() };
         skin.compact();
         skin
     };
@@ -389,5 +419,3 @@ pub fn there(on: &[V3], q: V3) -> V3 {
     let (v, w) = find(q);
     (0..3).fold([0.; 3], |s, k| add(s, mul(on[v[k] as usize], w[k])))
 }
-
-pub fn knob(i: usize, usual: f32) -> f32 { std::env::var(format!("RA_K{i}")).ok().and_then(|v| v.parse().ok()).unwrap_or(usual) }

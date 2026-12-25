@@ -120,6 +120,8 @@ take = lambda d: d[A] * (1 - T) + d[B] * T
 near_of = np.where(T[:, 0] < .5, A, B)
 Q = take(P)
 at_rim = np.abs(low(Q)) < 1e-6
+# The row over the rim keeps off it: a sliver there folds over when the neck is laid on a body.
+l = low(Q); near = ~at_rim & (l < .45) & (Q[:, 2] < -10); Q[near, 2] += .45 - l[near]
 N = len(Q)
 print(f'{N} points, {len(faces)} faces ({sum(len(f) != 4 for f in faces)} not of four sides), {at_rim.sum()} on the neck\'s rim')
 

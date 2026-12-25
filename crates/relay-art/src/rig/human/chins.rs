@@ -191,6 +191,8 @@ pub fn fatten(b: &Base, at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &
     // A roll at the nape needs a nape: one whose skull lies on its shoulders has no room for any, and what hangs there folds back over the seam.
     let room = |i: usize| ease((edge[i][1] - last[i][1] - 1.8) / 2.2);
     let share: Vec<f32> = (0..ROUND).map(|i| { let b = ease((deg(i) - 62.) / 50.); (if chin > 0. { (1. - b) * if heavy.short { room(i) } else { 1. } } else { 0. }) + if nape > 0. && !heavy.short { b * room(i) } else { 0. } }).collect();
+    // A scanned head has the full cheeks and throat of heavy people already: half as much is laid on it.
+    let share: Vec<f32> = share.iter().map(|x| if b.chains.is_some() { 0.5 * x } else { *x }).collect();
     let first: Vec<f32> = (0..ROUND).map(|i| 0.17 - 0.15 * ease((deg(i) - 18.) / 40.)).collect();
     let rows: Vec<Vec<P2>> = [0.02, 0.07, 0.12, 0.17].iter().map(|f| level(&at, &down, &tris, *f)).collect();
     let under: Vec<P2> = (0..ROUND).map(|i| { let x = (first[i] - 0.02) / 0.05; let a = (x as usize).min(2); [0, 1].map(|k| rows[a][i][k] + (rows[a + 1][i][k] - rows[a][i][k]) * (x - a as f32)) }).collect();

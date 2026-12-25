@@ -244,7 +244,13 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
   tongue, brows, lashes and each lock of hair are pieces of their own; the head has a material of its
   own. Weights come from where a point is along each joint, not from the nearest bone.
-- **Heads.** A head (all kinds but `toon`, `human/head.cage`) is a sculpted control cage, not melted shapes: 690
+- **Heads of people** (`human/scan.rs`: human, child, elf, dwarf, giant) come from scans of real heads: a mesh of 6,472 faces for the left half and sixty
+  ways people differ, each a standard deviation, from [ICT-FaceKit](https://github.com/ICT-VGL/ICT-FaceKit)'s light model (MIT, © 2020 USC
+  Institute for Creative Technologies; `assets/scan/LICENSE`). `seed=` throws how far somebody goes along each, `masc`, weight and each slider go the way
+  real faces do that have more of it, and the total is held to what people are. What nobody scanned has (a child, great age, a pointed ear) is the
+  cage's own change, carried over. Every point knows its place on the cage's usual head, so paint, hair, brows and hats lie as before. The ball is moved
+  up to the lids and they lie on it; blink, smile and the rest are the scans' own shapes. `assets/scan/make.py` writes `head.bin` from the model.
+- **Heads from the cage.** The head of a goblin, orc, ogre or troll (`human/head.cage`) is a sculpted control cage, not melted shapes: 690
   points and 640 faces for the left half, rings of edges round eye, mouth, nostril and ear, smoothed three times by
   Catmull and Clark's rule and solved so that the smooth surface goes through the written points (`cage.rs`). Sliders push regions of it
   (`bust.rs`), and a face's shapes push the same cage, so every shape is smooth and exact at each level of detail; a lid turns

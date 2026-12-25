@@ -330,7 +330,9 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     put(shade([0.62, 0.50, 0.48], eggs(&[[2.74, -9.0, -7.09, 0.62, 1.2, 0.36, 1.]]) * 0.75));
 
     // ---- the nostrils go dark inside
-    put(shade([0.10, 0.045, 0.04], eggs(&[[0.80, -10.15, -3.95, 0.62, 0.95, 0.78, 1.]]).step(0.12, 0.62) * 0.95));
+    // Scanned ones are real hollows, dark by themselves, and lie lower.
+    let hole = if crate::rig::human::scan::scanned(r) { [0.80, -9.7, -4.25, 0.5, 0.95, 0.5, 1.] } else { [0.80, -10.15, -3.95, 0.62, 0.95, 0.78, 1.] };
+    put(shade([0.10, 0.045, 0.04], eggs(&[hole]).step(0.12, 0.62) * 0.95));
 
     // ---- the lids: their wet edge, the line the lashes stand in, and the fold
     let lid = || on(Visage::Lid);

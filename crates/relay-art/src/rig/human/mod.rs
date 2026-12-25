@@ -547,7 +547,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         }).collect(),
         None => moves(&on_head, &|v| marks.lip[of(v)], &|v| marks.inside[of(v)], &|v| marks.lid[of(v)].map(|l| mirrored(v, l))),
     };
-    skin_moves.iter_mut().filter(|m| m.0 == "jaw_open").for_each(|m| unfold::unfold(&skin.at, &skin.tris, |t| mats[t] != "Mouth", &mut m.1));
+    if !scanned { skin_moves.iter_mut().filter(|m| m.0 == "jaw_open").for_each(|m| unfold::unfold(&skin.at, &skin.tris, |t| mats[t] != "Mouth", &mut m.1)); }
     let up: Vec<V3> = (0..skin.at.len()).map(|v| { let u = up[of(v)]; if marks.lip[of(v)] != 0 || marks.inside[of(v)].is_some() || marks.lid[of(v)].is_some() { [0.; 3] } else { mirrored(v, u) } }).collect();
     mats.shrink_to_fit();
     let on_ear = |v: usize| own.get(of(v)).copied().flatten().is_some_and(|k| scan::base_of(h).over[k as usize][2] > 0.5);

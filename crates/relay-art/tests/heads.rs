@@ -2,7 +2,7 @@
 //! sliders that do what they say, paint that lies where the face's parts are, the same each time.
 
 use relay_art::engine::Engine;
-use relay_art::rig::human::{build::HumanRecipe, bust, face};
+use relay_art::rig::human::{build::HumanRecipe, bust, face, scan};
 use relay_art::rig::Figure;
 use relay_art::tex::{paint::pixels, visage::LAYERS, Kind};
 use relay_mesh::math::{add, cross, dot, len, mul, sub, V3};
@@ -158,7 +158,7 @@ fn twelve_plain_lines_are_twelve_people() {
         relay_art::rig::human::words::say(&mut h, words).unwrap();
         relay_art::rig::human::cast::blocked(&h).on
     }).collect();
-    let b = bust::base();
+    let b = scan::base_of(&HumanRecipe::of("human").unwrap());
     // The face and the skull; the neck is the body's.
     let on: Vec<usize> = (0..b.on.len()).filter(|i| b.on[*i][2] > -12. && !matches!(b.of[*i], bust::Of::Bag(..) | bust::Of::Neck(_))).collect();
     for (i, x) in heads.iter().enumerate() {
@@ -375,6 +375,44 @@ fn lashes_stay_at_their_own_eye() {
         eprintln!("{kind} {tris}: brow {:.2} cm high, longest strip {long:.2}", (hi - lo) / b.cm);
         assert!(hi - lo < 4. * b.cm, "{kind} {tris}: its brows are strewn over {} cm", (hi - lo) / b.cm);
     }
+}
+
+/// A scanned head is whole: open round the neck and behind the lids alone, its lines run where they are named, its lips meet.
+#[test]
+fn a_scanned_head_is_whole() {
+    let b = &scan::scan().base;
+    assert!(b.on.len() > 5000 && b.on.len() == b.of.len() && b.still.len() == b.over.len());
+    assert!(b.nets.0.last().unwrap().mid.iter().zip(&b.still).all(|(m, p)| !m || p[0] == 0.));
+    let c = b.chains.as_ref().unwrap();
+    for l in c.lid.iter().chain(&c.edge).chain(&c.line).chain(&c.red) {
+        assert!((12..40).contains(&l.len()), "a line of {} points", l.len());
+        let far = l.windows(2).map(|w| len(sub(b.on[w[0] as usize], b.on[w[1] as usize]))).fold(0f32, f32::max);
+        assert!(far < 0.6, "a step of {far} cm in a line");
+    }
+    for (up, low) in [(&c.lid[0], &c.lid[1]), (&c.red[0], &c.red[1])] {
+        let mid = |l: &Vec<u32>| b.on[l[l.len() / 2] as usize][2];
+        assert!(mid(up) > mid(low) + 0.5, "{} over {}", mid(up), mid(low));
+    }
+    for seed in 0..20 {
+        let mut h = HumanRecipe::of("human").unwrap();
+        if seed > 0 { relay_art::rig::human::words::someone(&mut h, seed) }
+        let on = relay_art::rig::human::cast::blocked(&h).on;
+        let line = |l: &[u32]| l[..12].iter().map(|v| [on[*v as usize][0], on[*v as usize][2]]).collect::<Vec<_>>();
+        let low = line(&c.line[1]);
+        let gap = line(&c.line[0]).iter().map(|q| q[1] - relay_art::rig::human::cast::read(&low, q[0])).fold(f32::MIN, f32::max);
+        assert!(gap < 0.09, "seed {seed}: its lips are {gap} cm apart");
+    }
+}
+
+/// What tells men's heads from women's among those scanned, in cm of the template: his jaw and nose are larger, her lips fuller for her mouth.
+#[test]
+fn a_scanned_man_and_woman_are_told_apart() {
+    let of = |masc: f64| { let mut h = HumanRecipe::of("human").unwrap(); h.masc = masc; let f = face(&h).unwrap(); (f.lips[0] + f.lips[1], f.nose_wide, relay_art::rig::human::cast::blocked(&h)) };
+    let ((his, nose, he), (hers, small, she)) = (of(1.), of(0.));
+    assert!(his < hers && nose > small, "lips {his} and {hers}, nose {nose} and {small}");
+    let b = scan::base_of(&HumanRecipe::of("human").unwrap());
+    let wide = |on: &[V3]| b.on.iter().zip(on).filter(|(p, _)| (-10.5..-8.5).contains(&p[2]) && p[1] < 0.).map(|x| x.1[0]).fold(0f32, f32::max);
+    assert!(wide(&he.on) > wide(&she.on) + 0.25, "jaws {} and {}", wide(&he.on), wide(&she.on));
 }
 
 /// What `assets/scan/make.py` lays the scanned head by: the usual head of the cage, and how far each slider moves it.
