@@ -55,6 +55,8 @@ pub struct Level {
     pub eye: Option<([f64; 3], [f64; 3], f64)>,
     /// Where water throws up spray, and mist hangs: the middle, how far round, how much.
     pub spray: Vec<([f32; 3], f32, f32)>,
+    /// Where the sky's sun went, if it could not stay ([`crate::place::Laid`]).
+    pub sun: Option<[f32; 2]>,
 }
 
 struct Stood { p: Placed, built: Arc<Built>, level: bool }
