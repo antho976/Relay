@@ -88,7 +88,7 @@ impl Hand {
     fn bared(&self) -> Field {
         let ragged = (self.along(0.0060, 2) + Field::Num(-0.5)) * 0.50 + (self.cloud(0.0200, 4) + Field::Num(-0.5)) * 0.50 + (self.cloud(0.0011, 5) + Field::Num(-0.5)) * 0.16;
         // Half a millimetre wide where it is handled much, and one on an old one.
-        (Field::Crease(EDGE) + self.rubbed() * 0.66 + ragged).step(1.20, 1.25)
+        (Field::Crease(EDGE) + self.rubbed() * 0.66 + ragged).step(1.20, 1.25) * (Field::Crease(EDGE) + (self.cloud(0.0030, 6) + Field::Num(-0.5)) * 0.5).step(0.10, 0.30)
     }
 
     /// Where hands have polished it and it is still there: soft, and wider than what is bare.
