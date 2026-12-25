@@ -214,6 +214,29 @@ fn an_armoured_hand_closes_on_the_weapon() {
     }
 }
 
+/// The string of a bow in the hand goes by the arm and not through it.
+#[test]
+fn a_bows_string_is_clear_of_the_arm() {
+    for s in TABLES.iter().find(|t| t.weapon == "bow").unwrap().sorts {
+        let f = figure(&format!("f.human(tris=9000)\nforge.hold(f, forge.bow('{}'))\nf.clip('Hold', seconds=1)", s.name));
+        let m = &f.mesh;
+        let mat = m.u32s("mat").unwrap();
+        let at = f.posed(&f.clips[0].frames[0], &[]);
+        let of = |n: &str| -> Vec<V3> { (0..m.faces()).filter(|t| f.mats[mat[*t] as usize] == n).flat_map(|t| m.face_verts(t).iter().map(|v| at[*v as usize]).collect::<Vec<_>>()).collect() };
+        let bones = globals(&f.joints, &f.clips[0].frames[0]);
+        let (hand, wood) = (bones[bone(&f, "hand_l")].t, bones[bone(&f, "grip_l")]);
+        // The bow's own way up there, and the string's two places next to the hand's height.
+        let up = unit(sub(wood.point([0., 0., 1.]), wood.t));
+        let high = |p: V3| dot(sub(p, hand), up);
+        let string = of("String");
+        let near = |way: f32| string.iter().copied().filter(|p| high(*p) * way >= 0.).min_by(|a, b| high(*a).abs().total_cmp(&high(*b).abs())).unwrap();
+        let (a, b) = (near(-1.), near(1.));
+        let d = unit(sub(b, a));
+        let gap = of("Skin").into_iter().filter(|p| len(sub(*p, hand)) < 0.34 && high(*p).abs() < 0.2).map(|p| { let r = sub(p, a); len(cross(r, d)) }).fold(f32::MAX, f32::min);
+        assert!(gap > 0.02, "{}: its string is {gap} m from the arm", s.name);
+    }
+}
+
 /// A shield on straps lies along the arm that has it, bare or in plates: none of the arm comes through the boards when the
 /// elbow is bent.
 #[test]
