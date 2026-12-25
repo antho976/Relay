@@ -159,7 +159,7 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
             assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
             // The other hand's fingers are all on it, or on the first.
-            for (i, off) in f.holds[1].on.as_ref().unwrap().grip.off.iter().enumerate().skip(2).filter(|_| !matches!(k, "pistol" | "revolver" | "flintlock")) {
+            for (i, off) in f.holds[1].on.as_ref().unwrap().grip.off.iter().enumerate().skip(2).filter(|_| !matches!(*k, "pistol" | "revolver" | "flintlock")) {
                 assert!(off.is_none_or(|o| o[0] < 0.004 && o[1] < 0.002), "{k} {other}: finger {i} is {off:?} m off it");
             }
             // Ahead of the hand and a little across its palm, which is round the back of the handle; never away from it.

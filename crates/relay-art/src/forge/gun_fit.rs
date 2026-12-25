@@ -169,7 +169,7 @@ impl Bench {
 
     /// A short grip that stands under the fore-end on a piece of rail.
     fn foregrip(&mut self, g: &Gun, bone: &'static str, x: f64, z: f64) {
-        self.rail(bone, "Gear", [x - 34., x + 34.], [0., -z - 1.], To::Down);
+        self.rail(bone, "Gear", [x - 34., x + 34.], [0., z + 1.], To::Down);
         let z = z - 6.6;
         let shoe = self.mill(&[[x - 23., z + 4., 1.], [x + 23., z + 4., 1.], [x + 23., z - 7., 3.], [x + 14., z - 13., 6.], [x - 14., z - 13., 6.], [x - 23., z - 7., 3.]], &[], [-13.4, 13.4], 1.6);
         let slot = self.drawn(&[[-10.7, z + 0.6, 0.], [10.7, z + 0.6, 0.], [10.7, z + 9., 0.], [-10.7, z + 9., 0.]], &[], [x - 60., x + 60.], 0.);

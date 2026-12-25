@@ -254,9 +254,11 @@ const GIVES: f32 = 0.0005;
 /// Whether what is pinched is broad: a plate, a book, held by all the fingers' length.
 fn slab(s: &Shape, k: f32) -> bool { s.half[1] > 0.02 * k }
 
-/// Whether it lies on the hand from above, as a gun's fore end does: over the roots of the fingers, which come up its far side
-/// side by side, with the thumb up its near one, and not clasped in the palm.
+/// How far out along the palm, in its lengths, the middle of what lies on it is: over the roots of the fingers.
 const FAR: f32 = 1.22;
+
+/// Whether it lies on the hand from above, as a gun's fore end does, and is not clasped in the palm: the fingers then come up
+/// its far side side by side, and the thumb up its near one.
 fn laid(kind: Kind, ask: &Ask) -> bool {
     kind == Kind::Power && ask.up.zip(ask.palm).is_some_and(|(u, p)| dot(unit(u), unit(p)) > 0.7)
 }
@@ -879,7 +881,7 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
         if best.is_none_or(|b| now < b.0) { best = Some((now, x)) }
     }
     if let Some((_, x)) = best { d[0] = x; held_in(d) }
-    
+
     // What does not hold is folded a little more than what does.
     if matches!(kind, Kind::Pinch | Kind::Tripod) && !(kind == Kind::Pinch && slab(s, k)) {
         let from = if h.digits[2].is_some() { d[2] } else { d[1] };
