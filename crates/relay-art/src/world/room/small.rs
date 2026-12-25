@@ -472,7 +472,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
                     for z in [0.62, h - 0.52] { let x = e + 0.035 + q; s.on(at([x + 0.006, 0., z]), |s| s.turned("Steel", &[[0.0235, -0.014], [0.0245, -0.012], [0.0245, 0.012], [0.0235, 0.014]], 20)); s.board("Steel", [g + 0.030, -0.010, z - 0.006], [x - 0.016, 0.010, z + 0.006]) }
                 });
             }
-            for z in [z0 + 0.20, z1 - 0.20] { s.shines([0., -g - 0.10, z], 30., false) }
+            for z in [z0 + 0.20, z1 - 0.20] { s.shines([0., -g - 0.10, z], 15., false) }
         }
         "monitor" => {
             let (mw, mh) = (w * 0.76, h * 0.72);

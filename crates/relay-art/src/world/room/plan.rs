@@ -361,7 +361,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let all = json!({"background": "env", "env": night, "tone": "agx", "exposure": 0.45, "bloom": 0.50, "size": [1600, 1000]});
             p.done(vec![
                 ("Laboratory", cam([0.50, 0.45, 1.62], [w * 0.66, d * 0.76, 1.05], 19.)),
-                ("Laboratory_Other", cam([w - 0.5, d - 0.5, 1.62], [w * 0.36, d * 0.24, 1.00], 19.)),
+                ("Laboratory_Other", cam([w - 0.45, 0.45, 1.62], [w * 0.30, d * 0.70, 1.00], 19.)),
                 ("Laboratory_Bench", cam([w / 2. - 1.3, d / 2. - 1.6, 1.50], [w / 2. + 0.35, d / 2. - 0.3, 0.98], 30.)),
                 ("Laboratory_Tank", cam([w - 3.4, d - 2.9, 1.45], [w - 1.0, d - 0.9, 1.05], 27.)),
             ], all)
