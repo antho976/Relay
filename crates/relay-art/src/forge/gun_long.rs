@@ -472,7 +472,7 @@ pub fn sniper(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("bolt", "Bright", 0.7, arm);
     let r = 8.6;
     let knob = b.turned(&[[0., -r * 1.1], [r * 0.45, -r], [r * 0.82, -r * 0.62], [r, 0.], [r * 0.9, r * 0.5], [r * 0.6, r * 0.9], [r * 0.5, r * 1.4], [0., r * 1.4]], [0.; 3], To::Left);
-    b.rubbed("bolt", "Polymer", 0.9, shift(swung(knob, [0.; 3], 0, 40.), [56., -40.4, -27.6]));
+    b.rubbed("bolt", "Barrel", 0.9, shift(swung(knob, [0.; 3], 0, 40.), [56., -40.4, -27.6]));
     // ---- the barrel
     b.barrel("gun", &Barrel { from: 224., to: l, r: 11.6, bore: 4.4, y: 0., z: 0. }, &g.barrel);
     let e = if g.has("silencer") { l } else { b.muzzle("gun", l - 5., 0., 15., 4.4, true) };

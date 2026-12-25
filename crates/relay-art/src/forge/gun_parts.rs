@@ -104,9 +104,32 @@ impl Bench {
         self.rubbed("trigger", "Bright", 0.9, t);
     }
 
+    /// A bow bent in one sweep: each corner of radius 6 and up goes over into its sides by degrees, so none is seen in it.
+    pub fn bow(&self, l: &[Q]) -> Vec<Q> {
+        let n = l.len();
+        let mut out: Vec<Q> = Vec::new();
+        for i in 0..n {
+            let (a, b, c) = (l[(i + n - 1) % n], l[i], l[(i + 1) % n]);
+            if b[2] < 6. { out.push(b); continue }
+            // From how far off it begins to turn: no more than half way to the next one.
+            let to = |p: Q| { let d = [p[0] - b[0], p[1] - b[1]]; let k = d[0].hypot(d[1]); let back = (b[2] * 1.9).min(k * 0.5) / k; [b[0] + d[0] * back, b[1] + d[1] * back] };
+            let (from, end) = (to(a), to(c));
+            let (u, v) = ([b[0] - from[0], b[1] - from[1]], [end[0] - b[0], end[1] - b[1]]);
+            let turn = (u[0] * v[1] - u[1] * v[0]).atan2(dot(u, v)).abs().to_degrees();
+            let k = (turn / (self.fine.turn * 0.42)).ceil().max(2.) as usize;
+            for j in 0..=k {
+                let t = j as f64 / k as f64;
+                let p: P = std::array::from_fn(|x| from[x] * (1. - t) * (1. - t) + b[x] * 2. * t * (1. - t) + end[x] * t * t);
+                if out.last().is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 0.05) { out.push([p[0], p[1], 0.]) }
+            }
+        }
+        if out.len() > 1 && (out[0][0] - out[out.len() - 1][0]).hypot(out[0][1] - out[out.len() - 1][1]) < 0.05 { out.pop(); }
+        out
+    }
+
     /// The bow round a trigger: outline and hole, from the side.
     pub fn guard(&mut self, bone: &'static str, mat: &'static str, outer: &[Q], hole: &[Q], half: f64) {
-        let g = self.mill(outer, &[hole.to_vec()], [-half, half], (half * 0.42).min(1.5));
+        let g = self.mill(&self.bow(outer), &[self.bow(hole)], [-half, half], (half * 0.42).min(1.5));
         self.rubbed(bone, mat, 0.25, g);
     }
 

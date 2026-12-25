@@ -159,7 +159,8 @@ impl Bench {
             let turn = PI - open;
             // No finer than a round of that size needs, nor than its own turn does.
             let most = (turn / (2. * (1. - (self.fine.off / r).min(0.5)).acos())).ceil().max(1.);
-            let k = most.min((turn.to_degrees() / self.fine.turn).ceil()).max(1.) as usize;
+            // A large one is seen as a round, so its corners lie closer.
+            let k = most.min((turn.to_degrees() / (self.fine.turn * if r > 5. { 0.6 } else { 1. })).ceil()).max(1.) as usize;
             let way = if p[0] * q[1] - p[1] * q[0] > 0. { 1. } else { -1. };
             for j in 0..=k {
                 let (s, c) = (way * turn * j as f64 / k as f64).sin_cos();
@@ -252,7 +253,6 @@ impl Bench {
 
     pub fn joint(&mut self, name: &'static str, parent: &'static str, at: Q) { self.joints.push(Joint { name, parent, at }) }
     pub fn point(&mut self, name: &'static str, bone: &'static str, at: Q) { self.points.push(Point { name, bone, at, rot: [0.; 3] }) }
-    pub fn turned_point(&mut self, name: &'static str, bone: &'static str, at: Q, rot: Q) { self.points.push(Point { name, bone, at, rot }) }
     pub fn bump(&mut self, a: Q, b: Q, lean: f64) { self.boxes.push((std::array::from_fn(|k| (a[k] + b[k]) / 2.), std::array::from_fn(|k| (b[k] - a[k]).abs()), lean)) }
 }
 

@@ -148,3 +148,24 @@ fn it_is_painted_the_same_each_time_and_by_its_words() {
     assert!(a == b, "the same bytes each time");
     assert!(a != one("seed=2") && a != one("finish='gold'") && a != one("wear='old'"));
 }
+
+#[test]
+fn a_trigger_guard_is_one_sweep() {
+    use relay_art::forge::gun_bench::Bench;
+    let l = [[47., -36., 2.], [46., -56., 14.], [35., -69.5, 14.], [12., -69., 16.], [-9., -52., 6.], [-12., -38., 2.]];
+    let b = Bench::new("game").bow(&l);
+    assert!(b[0] == l[0] && b[b.len() - 1] == l[5], "its two feet are as they were said: {b:?}");
+    for w in b.windows(3) {
+        let (u, v) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [w[2][0] - w[1][0], w[2][1] - w[1][1]]);
+        let turn = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs().to_degrees();
+        assert!(turn < 16., "a corner of {turn} degrees at {:?}", w[1]);
+    }
+}
+
+#[test]
+fn a_bolts_knob_is_not_of_the_stock() {
+    let e = Engine::default();
+    let r = e.recipe("t.star", "f = Figure('SK_X')\nf.gun('sniper', grip='polymer', finish='olive')\n").unwrap_or_else(|e| panic!("{e}"));
+    let on: Vec<&str> = r.figures[0].parts.iter().filter(|p| p.bone.as_deref() == Some("bolt")).map(|p| p.part.mat.as_str()).collect();
+    assert!(on.contains(&"Barrel") && !on.iter().any(|m| matches!(*m, "Polymer" | "Grip")), "{on:?}");
+}
