@@ -7,7 +7,9 @@ use relay_mesh::{Data, Domain, Mesh};
 use serde::Serialize;
 use std::sync::Arc;
 
-pub const KINDS: &[&str] = &["pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi"];
+pub const KINDS: &[&str] = &["pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi", "western"];
+/// What else a kind is called.
+pub const CALLED: &[(&str, &str)] = &[("cowboy", "western"), ("sixshooter", "western"), ("six-shooter", "western"), ("single action", "western"), ("single-action", "western"), ("handgun", "pistol"), ("machine pistol", "smg"), ("musket pistol", "flintlock"), ("assault rifle", "rifle"), ("carbine", "rifle"), ("double barrel", "shotgun"), ("laser", "scifi"), ("blaster", "scifi")];
 pub const LENGTHS: &[&str] = &["short", "usual", "long"];
 pub const BARRELS: &[&str] = &["plain", "heavy", "fluted", "ribbed", "octagon"];
 pub const STOCKS: &[&str] = &["none", "fixed", "skeleton", "wire", "classic"];
@@ -18,8 +20,8 @@ pub const FITS: &[&str] = &["scope", "reddot", "silencer", "foregrip", "torch", 
 pub const WEARS: &[(&str, f64)] = &[("new", 0.06), ("used", 0.35), ("worn", 0.62), ("old", 0.9)];
 
 /// The barrels, stocks and attachments a kind takes.
-pub fn barrels(kind: &str) -> &'static [&'static str] { match kind { "pistol" => &["plain", "ribbed"], "flintlock" => &["plain", "octagon"], _ => BARRELS } }
-pub fn stocks(kind: &str) -> &'static [&'static str] { if matches!(kind, "pistol" | "revolver" | "flintlock") { &["none"] } else { STOCKS } }
+pub fn barrels(kind: &str) -> &'static [&'static str] { match kind { "pistol" => &["plain", "ribbed"], "flintlock" | "western" => &["plain", "octagon"], _ => BARRELS } }
+pub fn stocks(kind: &str) -> &'static [&'static str] { if matches!(kind, "pistol" | "revolver" | "western" | "flintlock") { &["none"] } else { STOCKS } }
 pub use super::gun_fit::takes as fits;
 
 pub const DETAILS: &[&str] = &["low", "game", "high"];
@@ -70,6 +72,7 @@ impl Gun {
         b.joint("gun", "", [0.; 3]);
         let m = match self.kind.as_str() {
             "revolver" => super::gun_short::revolver(self, &mut b),
+            "western" => super::gun_west::western(self, &mut b),
             "flintlock" => super::gun_short::flintlock(self, &mut b),
             "rifle" => super::gun_long::rifle(self, &mut b),
             "shotgun" => super::gun_long::shotgun(self, &mut b),
@@ -142,5 +145,5 @@ fn flat_out(m: &mut Mesh) {
 
 /// What each of its stuffs is like with no picture of its own.
 pub fn like(g: &Gun, mat: &str) -> &'static str {
-    match if mat == "Grip" { g.hand() } else { mat } { "Steel" | "Bright" | "Barrel" | "Alloy" => "steel", "Wood" => "wood", "Rubber" | "Dark" | "Gear" => "ink", "Ivory" | "Mark" => "enamel", "Brass" => "brass", "Glass" => "glass", "Dot" => "ember", "Glow" => "neon", "Strap" => "linen", "Shell" => "leather", _ => "bakelite" }
+    match if mat == "Grip" { g.hand() } else { mat } { "Steel" | "Bright" | "Barrel" | "Alloy" => "steel", "Wood" => "wood", "Rubber" | "Dark" | "Gear" => "ink", "Ivory" | "Mark" => "enamel", "Brass" => "brass", "Glass" => "optic", "Dot" => "ember", "Glow" => "neon", "Strap" => "linen", "Shell" => "leather", _ => "bakelite" }
 }

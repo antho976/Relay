@@ -41,7 +41,7 @@ fn every_kind_is_whole_light_and_the_same_each_time() {
         // Muzzle to -Y, the hand's place at the origin, as long as such a thing is.
         let (lo, hi) = m.bounds().unwrap();
         let long = hi[1] - lo[1];
-        let of = match *k { "pistol" | "revolver" => 0.15..0.32, "flintlock" => 0.25..0.5, "sniper" => 0.9..1.3, _ => 0.45..1.25 };
+        let of = match *k { "pistol" | "revolver" | "western" => 0.15..0.32, "flintlock" => 0.25..0.5, "sniper" => 0.9..1.3, _ => 0.45..1.25 };
         assert!(of.contains(&long) && lo[1] < -0.09 && lo[2] < 0. && hi[2] > 0.03 && hi[0] - lo[0] < 0.4, "{k}: {lo:?} to {hi:?}");
     }
 }
@@ -94,7 +94,7 @@ fn a_word_it_does_not_know_is_told() {
 fn its_parts_move_on_their_own_bones() {
     let want: &[(&str, &[&str])] = &[
         ("pistol", &["slide", "barrel", "trigger", "hammer", "magazine"]), ("revolver", &["crane", "cylinder", "shells", "trigger", "hammer"]), ("rifle", &["bolt", "trigger", "magazine"]), ("shotgun", &["barrel", "shells", "lever", "trigger"]),
-        ("smg", &["bolt", "trigger", "magazine"]), ("sniper", &["bolt", "trigger", "magazine"]), ("flintlock", &["hammer", "frizzen", "rod", "trigger"]), ("scifi", &["bolt", "vent", "trigger", "magazine"]),
+        ("smg", &["bolt", "trigger", "magazine"]), ("sniper", &["bolt", "trigger", "magazine"]), ("flintlock", &["hammer", "frizzen", "rod", "trigger"]), ("scifi", &["bolt", "vent", "trigger", "magazine"]), ("western", &["gate", "cylinder", "rod", "trigger", "hammer"]),
     ];
     for (k, parts) in want {
         let f = moves(&format!("'{k}'"));
@@ -168,4 +168,50 @@ fn a_bolts_knob_is_not_of_the_stock() {
     let r = e.recipe("t.star", "f = Figure('SK_X')\nf.gun('sniper', grip='polymer', finish='olive')\n").unwrap_or_else(|e| panic!("{e}"));
     let on: Vec<&str> = r.figures[0].parts.iter().filter(|p| p.bone.as_deref() == Some("bolt")).map(|p| p.part.mat.as_str()).collect();
     assert!(on.contains(&"Barrel") && !on.iter().any(|m| matches!(*m, "Polymer" | "Grip")), "{on:?}");
+}
+
+/// Each solid of one: what it is of, how much it is used, and its points on the bench, in millimetres.
+fn solids(says: relay_art::forge::gun::Gun) -> Vec<(&'static str, &'static str, Vec<[f32; 3]>)> {
+    let b = says.bench().0;
+    b.pieces.iter().map(|p| (p.bone, p.mat, relay_art::shapes::shape_mesh(&p.shape, &Default::default()).unwrap().positions.iter().map(|p| p.map(|x| x * 1000.)).collect())).collect()
+}
+
+fn plain(kind: &str, barrel: &str, fit: &[&str]) -> relay_art::forge::gun::Gun {
+    relay_art::forge::gun::Gun { kind: kind.into(), length: 1., barrel: barrel.into(), stock: if kind == "rifle" { "skeleton" } else { "none" }.into(), grip: if kind == "rifle" { "polymer" } else { "wood" }.into(), fit: fit.iter().map(|f| f.to_string()).collect(), detail: "game".into(), only: None, finish: "blued".into(), wear: 0.3, seed: 1 }
+}
+
+#[test]
+fn a_grip_ends_where_the_frame_begins() {
+    // The line both end at, as the two make it: no wood over it, wherever along the gun.
+    for (kind, seam) in [("revolver", [[-37., -37.5], [-22., -41.], [-7., -48.]]), ("western", [[-33., -27.5], [-20., -33.5], [-8., -44.5]])] {
+        let all = solids(plain(kind, "ribbed", &[]));
+        let wood: Vec<_> = all.iter().filter(|p| p.1 == "Grip" || p.1 == "Wood").collect();
+        assert_eq!(wood.len(), 2, "{kind}: a panel on each side");
+        for p in wood.iter().flat_map(|w| &w.2) {
+            let i = usize::from(p[0] > seam[1][0]);
+            let t = ((p[0] - seam[i][0]) / (seam[i + 1][0] - seam[i][0])).clamp(0., 1.);
+            assert!(p[2] < seam[i][1] + (seam[i + 1][1] - seam[i][1]) * t + 1.5, "{kind}: wood at {p:?} lies on the frame");
+            // And the straps show between the two, so none of it breaks through them.
+            assert!(p[1].abs() > 4., "{kind}: wood at {p:?} is where the strap is");
+        }
+    }
+}
+
+#[test]
+fn a_western_is_not_a_magnum() {
+    let low = |g| solids(g).iter().filter(|p| p.0 == "gun").flat_map(|p| p.2.clone()).filter(|p| p[0] > 135.).map(|p| p[2]).fold(f32::MAX, f32::min);
+    assert!(low(plain("western", "plain", &[])) > -14.5, "nothing heavy under its barrel");
+    assert!(low(plain("revolver", "plain", &[])) > -9. && low(plain("revolver", "ribbed", &[])) < -15., "a plain barrel has no lug, a ribbed one has");
+    let has = |g: relay_art::forge::gun::Gun, n: &str| g.bench().0.joints.iter().any(|j| j.name == n);
+    assert!(has(plain("western", "plain", &[]), "gate") && has(plain("western", "plain", &[]), "rod") && !has(plain("western", "plain", &[]), "crane"));
+    // And it is found by what people call it.
+    for w in ["cowboy", "single-action", "six-shooter"] { assert_eq!(shape(&format!("'{w}'")).faces(), shape("'western'").faces(), "{w}") }
+}
+
+#[test]
+fn a_grip_hung_under_a_rifle_hangs_on_it() {
+    let (with, bare) = (solids(plain("rifle", "plain", &["foregrip"])), solids(plain("rifle", "plain", &[])));
+    let low = bare.iter().flat_map(|p| p.2.iter()).filter(|p| (250. ..310.).contains(&p[0])).map(|p| p[2]).fold(f32::MAX, f32::min);
+    let new: Vec<_> = with[..].iter().filter(|p| p.1 == "Gear" && p.2.iter().all(|q| q[2] < 0.)).collect();
+    assert!(!new.is_empty() && new.iter().any(|p| p.2.iter().any(|q| q[2] > low - 0.1)), "its rail does not reach {low}");
 }

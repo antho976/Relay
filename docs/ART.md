@@ -580,10 +580,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   tassets under them, and stand off until what is over the belt is clear of the trunk (`Ground::clear`); more than 60 mm of that is an error that names the plate.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by; the name is over it, or far enough below that the knob does not hide it from above.
-- **Guns** (`gun*.rs`, `star_gun.rs`; `relay-art spec guns` is the whole API). Eight kinds for games: how they look outside and how they visibly
+- **Guns** (`gun*.rs`, `star_gun.rs`; `relay-art spec guns` is the whole API). Nine kinds for games (a western's single-action revolver is one, and `cowboy` or `six-shooter` finds it): how they look outside and how they visibly
   move, no brands and nothing inside. Each is put together on a bench in millimetres (`gun_bench.rs`): milled from an outline with holes, drawn along
   the barrel, turned, or skinned over rings, then eased and cut, every solid shut. The corners of an outline are laid out so that easing never turns one
-  inside out. `gun_parts.rs` has what several share (barrel, rail, screws, trigger, grip scales, magazine, sights), `gun_short.rs` and `gun_long.rs` the
+  inside out. `gun_parts.rs` has what several share (barrel, rail, screws, trigger, grip scales let in between straps along one line that the frame ends at too, magazine, sights), `gun_short.rs`, `gun_west.rs` and `gun_long.rs` the
   kinds, `gun_fit.rs` what goes on them and where. What a word changes is a number there, not another model.
 - **A gun that moves** is `figure.gun(..)`: each moving part has a bone where it turns or slides, hands, muzzle, ejection port and mounts are sockets,
   and `gun_act.rs` keys Fire, Reload and Inspect on those bones, by where the parts really go. The magazine leaves along its own well, the revolver's
@@ -1002,13 +1002,13 @@ A pattern alone reads as a pattern. Four things in the paint are there so that a
 A painted set has 1,000 to 4,000 pixels a metre, so from 0.3 m a pixel of it is as wide as three of the screen's: smooth paint, whatever is
 drawn on it. Games lay a second, repeating picture over the first for that, and so do these (`tex/grain.rs`, `tex/grain/tiles.rs`).
 
-- **51 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
+- **52 fine tiles**, one for each stuff or state of it (`oak`, `endgrain`, `brushed`, `ground`, `forged`, `rust`, `leather`, `twill`, `skin`, `granite` ...), drawn by code
   when first asked for: 512 pixels over 3 to 12 cm at true size, seamless, leaning (red, green), tone (blue) and roughness (alpha) in one picture, each
-  as much over its middle as under it. All models share them. All 51 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
+  as much over its middle as under it. All models share them. All 52 take 1.0 s to draw on 16 threads; one is 1.4 MB in memory.
 - **The set's own small picture**, a quarter of its side, says at each place which two tiles lie there, how much of each, which way the grain
   runs and how dense the pixels are (byte by byte in `Laid`, which reads it). Every coat of a ready material brings its tile, so rust over iron has rust's grain, a rubbed edge is
   polished, and dirt is dull. The way is one for a whole UV piece, from the long way of its part, so grain does not shear and planks run along themselves
-  however they were packed; ends sawn across get `endgrain`.
+  however they were packed; of machined metal (`brushed`, `ground`) from the long way of its own solid, for each was held in the vice by itself, and a small one lies as it was screwed in; ends sawn across get `endgrain`.
   Every piece begins its tiles anew: where a smooth side had to be cut, the long lines of wood and brushed metal fade out over one pixel of this
   picture, and what is painted goes on beneath; pores, cells and threads hide the cut by themselves.
 - **It fades** where a pixel is wider than 3 mm and is gone at 6 mm: some 3 to 6 m off at 1080p.
@@ -1127,7 +1127,7 @@ it knows by their drawing; one that somebody changed stays, with a note.
 `RELAY_UE_ENGINE=/path/to/UE_5.9.0 cargo test -p relay-cli --bin relay what_a_real_editor -- --ignored --nocapture`. Beside meshes, clips and
 materials, 5.9 (5.8.2 gives Python no way to either, and the import says so) gets:
 
-- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 51 fine tiles for the whole game, made the first time a painted
+- **The last millimetre** (`art_grain.py`): `/Game/Relay/T_ArtGrain`, one array of the 52 fine tiles for the whole game, made the first time a painted
   thing comes in and again when relay-art has drawn others (`relay-art grain`, run by the import; without relay-art it says so, and tiles that are in the
   game stay in use; deleted ones are made again, and the parents that stood on them drawn anew). Every parent but glass and veils reads them behind the switch `Grain` of the instance, on where the thing has its picture `GrainMap`;
   `GrainStrength` (1) can be turned, `GrainMetres` is the picture's size. **Measured** in 5.9: the array takes 17.1 MB, a 2K set's picture 1 MB; the

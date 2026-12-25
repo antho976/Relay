@@ -73,9 +73,10 @@ impl Bench {
         // The ring one turns to come closer, ridged.
         let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg > 1 { 36 } else { 18 }, 1.1), [a + 35.2, 0., up]);
         self.rubbed(bone, "Gear", 0.5, grip);
-        let back = self.turned(&[[0., a + 2.6], [8. * k, a + 3.], [15.5 * k, a + 4.6], [15.5 * k, a + 5.6], [0., a + 5.6]], at, To::Ahead);
+        let around = if self.fine.seg > 1 { 64 } else { 20 };
+        let back = self.turned_by(&[[0., a + 2.6], [8. * k, a + 3.], [15.5 * k, a + 4.6], [15.5 * k, a + 5.6], [0., a + 5.6]], at, To::Ahead, around);
         self.add(bone, "Glass", back);
-        let front = self.turned(&[[0., e - 10.4], [bell - 2.9, e - 10.4], [bell - 2.9, e - 8.], [bell * 0.5, e - 5.6], [0., e - 5.]], at, To::Ahead);
+        let front = self.turned_by(&[[0., e - 10.4], [bell - 2.9, e - 10.4], [bell - 2.9, e - 8.], [bell * 0.5, e - 5.6], [0., e - 5.]], at, To::Ahead, around);
         self.add(bone, "Glass", front);
         // Drums above and on the right, with their caps; one on the left for the depth.
         for (to, h) in [(To::Up, 17.), (To::Right, 15.), (To::Left, 11.)] {
@@ -96,6 +97,8 @@ impl Bench {
         let o = r + 3.4;
         let w = 8.;
         let band = [[-o, up, 3.], [-o * 0.72, up + o * 0.72, 5.], [0., up + o, 6.], [o * 0.72, up + o * 0.72, 5.], [o, up, 3.], [o * 0.8, up - o * 0.7, 5.], [10.6, z + 5., 2.], [12.6, z + 2., 1.], [12.6, z - 4.6, 1.], [9.4, z - 6.4, 1.], [9.4, z + 0.2, 0.], [-9.4, z + 0.2, 0.], [-9.4, z - 6.4, 1.], [-12.6, z - 4.6, 1.], [-12.6, z + 2., 1.], [-10.6, z + 5., 2.], [-o * 0.8, up - o * 0.7, 5.]];
+        // From afar its small corners are the easing alone.
+        let band = band.map(|[y, z, r]| [y, z, if self.fine.seg > 1 || r > 2. { r } else { 0. }]);
         let hold = self.drawn(&band, &[], [x - w, x + w], 0.8);
         let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.)).collect();
         let split = [1., -1.].iter().map(|s| self.block([x - 20., s * (r - 0.2), up - 0.4], [x + 20., s * 60., up + 0.4], 0.)).collect();
@@ -110,20 +113,37 @@ impl Bench {
     fn reddot(&mut self, bone: &'static str, x: P, z: f64, small: bool) {
         let mid = if small { x[0] + (x[1] - x[0]) * 0.36 } else { (x[0] + x[1]) / 2. };
         let (w, h, base, back) = if small { (13., 25., 5., 21.) } else { (17., 35., 9., 26.) };
-        let foot = self.mill(&[[mid - back, z - 0.6, 0.], [mid + 15., z - 0.6, 0.], [mid + 15., z + base, 2.], [mid - back + 3., z + base, 3.], [mid - back, z + base - 3., 1.]], &[], [-w, w], 1.2);
+        let foot = self.mill(&[[mid - back, z - 0.6, 0.], [mid + 17., z - 0.6, 0.], [mid + 17., z + base - 1., 2.], [mid + 14., z + base, 2.], [mid - back + 4., z + base, 2.4], [mid - back, z + base * 0.55, 0.8]], &[], [-w, w], 1.4);
         self.rubbed(bone, "Gear", 0.4, foot);
         let top = z + base + h;
-        let hood = self.drawn(&[[-w - 0.8, z + base - 3., 0.], [w + 0.8, z + base - 3., 0.], [w + 0.8, top - 7., 6.], [w * 0.55, top, 6.], [-w * 0.55, top, 6.], [-w - 0.8, top - 7., 6.]], &[vec![[-w + 1.8, z + base + 1.2, 1.5], [w - 1.8, z + base + 1.2, 1.5], [w - 1.8, top - 7.4, 5.], [w * 0.5, top - 2.8, 5.], [-w * 0.5, top - 2.8, 5.], [-w + 1.8, top - 7.4, 5.]]], [mid + 1., mid + if small { 11. } else { 16. }], 1.);
-        // Drawn back at its foot, so it leans into the blow.
-        let slant = self.mill(&[[mid - 1., z + base + 6., 0.], [mid + 5., top + 1., 0.], [mid - 1., top + 1., 0.]], &[], [-60., 60.], 0.);
-        self.rubbed(bone, "Gear", 0.5, cut(hood, vec![slant]));
-        let pane = self.drawn(&[[-w + 1.4, z + base + 0.8, 0.], [w - 1.4, z + base + 0.8, 0.], [w - 1.4, top - 7.2, 4.], [w * 0.5, top - 2.4, 4.], [-w * 0.5, top - 2.4, 4.], [-w + 1.4, top - 7.2, 4.]], &[], [mid + 6.2, mid + 7.4], 0.);
+        // The frame round the lens, an arch with thin walls; seen from the side it is drawn in from behind and undercut ahead.
+        let (a, e) = (mid - 2., mid + if small { 11. } else { 15. });
+        let wall = if small { 1.7 } else { 2.3 };
+        let arch = |o: f64, r: f64| vec![[-w + o, z + base - 3. + if o > 0. { 4.4 } else { 0. }, if o > 0. { 2. } else { 0. }], [w - o, z + base - 3. + if o > 0. { 4.4 } else { 0. }, if o > 0. { 2. } else { 0. }], [w - o, top - o, r], [-w + o, top - o, r]];
+        let hood = self.drawn(&arch(0., w * 0.62), &[arch(wall, w * 0.62 - wall)], [a, e], if small { 0.5 } else { 0.8 });
+        let behind = self.mill(&[[a - 2., z + base + h * 0.30, 0.], [a + 5., top + 2., 0.], [a - 2., top + 2., 0.]], &[], [-60., 60.], 0.);
+        let ahead = self.mill(&[[e + 2., z + base + 1., 0.], [e - 4., z + base + 3., 4.], [e + 2., top - h * 0.24, 0.]], &[], [-60., 60.], 0.);
+        self.rubbed(bone, "Gear", 0.5, cut(hood, vec![behind, ahead]));
+        // A wing each side carries it down to the foot.
+        for s in [1., -1.] {
+            let wing = self.mill(&[[a - 13., z + base - 2., 0.], [a + 4., z + base - 2., 0.], [a + 4., z + base + h * 0.62, 0.], [a + 1.6, z + base + h * 0.62, 1.], [a - 3., z + base + h * 0.22, 6.], [a - 13., z + base + 0.6, 3.]], &[], if s > 0. { [w - wall, w - 0.1] } else { [-w + 0.1, -w + wall] }, 0.5);
+            self.rubbed(bone, "Gear", 0.4, wing);
+        }
+        // The lens, tilted a little so that it throws the lamp's light back to the eye and nothing else.
+        let lens = arch(wall - 0.3, w * 0.62 - wall + 0.3);
+        let pane = self.drawn(&lens, &[], [mid + 5.6, mid + 7.4], 0.25);
         self.add(bone, "Glass", pane);
-        let eye = z + base + h * 0.46;
-        let dot_ = self.turned_by(&[[0., 0.], [0.75, 0.], [0.75, 0.3], [0., 0.3]], [mid + 6.1, 0., eye], To::Back, 12);
+        let eye = z + base + h * 0.50;
+        let dot_ = self.turned_by(&[[0., 0.], [0.75, 0.], [0.75, 0.3], [0., 0.3]], [mid + 5.5, 0., eye], To::Back, 12);
         self.add(bone, "Dot", dot_);
-        let lamp = self.block([mid - back + 5., -4., z + base - 0.6], [mid - back + 14., 4., z + base + 1.8], 0.8);
+        // What the light comes out of: a hump with a dark slot that looks at the lens.
+        let lamp = self.mill(&[[mid - back + 6., z + base - 1., 0.], [mid - back + 17., z + base - 1., 0.], [mid - back + 17., z + base + 3.4, 0.8], [mid - back + 13., z + base + 3.8, 1.6], [mid - back + 6., z + base + 0.8, 0.6]], &[], [-4.4, 4.4], 0.5);
         self.rubbed(bone, "Gear", 0.4, lamp);
+        let slot = self.block([mid - back + 16.6, -2.4, z + base + 0.6], [mid - back + 17.1, 2.4, z + base + 2.4], 0.);
+        self.add(bone, "Dark", slot);
+        // Where it is set: a slotted screw above, one on the right.
+        let screw = self.turned(&[[0., -0.5], [2.4, -0.5], [2.4, 0.2], [2., 0.5], [0., 0.5]], [mid - back + 10., w - 5., z + base], To::Up);
+        self.rubbed(bone, "Bright", 0.4, cut(screw, vec![self.block([mid - back + 6., w - 5.3, z + base + 0.1], [mid - back + 14., w - 4.7, z + base + 2.], 0.)]));
         for s in [1., -1.] {
             let key = self.turned(&[[0., 0.], [3.2, 0.], [3.2, 1.2], [2.6, 1.7], [0., 1.7]], [mid - back * 0.42, s * (w - 0.2), z + base * 0.5], if s > 0. { To::Left } else { To::Right });
             self.rubbed(bone, "Rubber", 0.6, key);
@@ -153,7 +173,7 @@ impl Bench {
 
     /// A short grip that stands under the fore-end on a piece of rail.
     fn foregrip(&mut self, g: &Gun, bone: &'static str, x: f64, z: f64) {
-        self.rail(bone, "Gear", [x - 34., x + 34.], [0., -z - 1.], To::Down);
+        self.rail(bone, "Gear", [x - 34., x + 34.], [0., z + 1.], To::Down);
         let z = z - 6.6;
         let shoe = self.mill(&[[x - 23., z + 4., 1.], [x + 23., z + 4., 1.], [x + 23., z - 7., 3.], [x + 14., z - 13., 6.], [x - 14., z - 13., 6.], [x - 23., z - 7., 3.]], &[], [-13.4, 13.4], 1.6);
         let slot = self.drawn(&[[-10.7, z + 0.6, 0.], [10.7, z + 0.6, 0.], [10.7, z + 9., 0.], [-10.7, z + 9., 0.]], &[], [x - 60., x + 60.], 0.);
