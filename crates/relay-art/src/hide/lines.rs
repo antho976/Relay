@@ -86,12 +86,17 @@ impl Lines<'_> {
                     self.over(out, &n(&format!("{f}_02")), back, &[-4.4 * k, -2.7 * k, -1.2 * k, 0.2, 1.6 * k, 3.2 * k], 74., [0.42 + 0.15 * o, 0.34 + 0.45 * o, 1.8]);
                     self.over(out, &n(&format!("{f}_03")), back, &[-1.7 * k, -0.4, 0.9 * k], 66., [0.34 + 0.1 * o, 0.24 + 0.3 * o, 1.]);
                     self.over(out, &n(&format!("{f}_01")), back, &[-3.5, 0., 3.5], 46., [0.7, 0.07 + 0.4 * o, 2.]);
-                    self.over(out, &n(&format!("{f}_02")), palm, &[-1.4 * k, 1.4 * k], 84., [0.36, 0.42, 0.6]);
-                    self.over(out, &n(&format!("{f}_03")), palm, &[0.2], 80., [0.34, 0.38, 0.4]);
+                    self.over(out, &n(&format!("{f}_02")), palm, &[-1.4 * k, 1.4 * k], 84., [0.50, 0.70, 0.6]);
+                    self.over(out, &n(&format!("{f}_03")), palm, &[0.2], 80., [0.50, 0.66, 0.4]);
+                    for (j, wide) in [("02", 1.25), ("03", 1.05)] {
+                        let Some(b) = self.g.bone(&n(&format!("{f}_{j}"))).copied() else { continue };
+                        let l = self.arc(b.at, b.axis, flat(palm, b.axis), 72., 0.);
+                        self.put(out, Line::Fold, l, wide * k, 0.55);
+                    }
                     if let Some(b) = self.g.bone(&n(&format!("{f}_01"))).copied() {
                         for t in [0.46, 0.56] {
                             let l = self.arc(along(&b, t), b.axis, flat(palm, b.axis), 74., 0.);
-                            self.put(out, Line::Crease, l, 0.36, 0.36);
+                            self.put(out, Line::Crease, l, 0.46, 0.56);
                         }
                     }
                 }
@@ -146,12 +151,14 @@ impl Lines<'_> {
         let (up, wide) = (sub(lerp2(i, p), h), sub(p, i));
         let at = |u: f32, v: f32| add(h, add(mul(up, u), mul(wide, v - 0.5)));
         for (line, wide, deep) in [
-            (&[(0.86f32, 1.26f32), (0.80, 0.95), (0.80, 0.6), (0.90, 0.28), (1.02, 0.08)][..], 0.55, 0.50),
-            (&[(0.80, -0.24), (0.72, 0.15), (0.62, 0.55), (0.48, 0.95)], 0.5, 0.45),
-            (&[(0.80, -0.24), (0.66, 0.02), (0.42, 0.22), (0.18, 0.30), (0.02, 0.28)], 0.6, 0.55),
+            (&[(0.86f32, 1.26f32), (0.80, 0.95), (0.80, 0.6), (0.90, 0.28), (1.02, 0.08)][..], 0.65, 0.78),
+            (&[(0.80, -0.24), (0.72, 0.15), (0.62, 0.55), (0.48, 0.95)], 0.60, 0.70),
+            (&[(0.80, -0.24), (0.66, 0.02), (0.42, 0.22), (0.18, 0.30), (0.02, 0.28)], 0.72, 0.85),
         ] {
             let l: Vec<V3> = line.iter().filter_map(|(u, v)| self.g.out(at(*u, *v), mul(back, -1.), 0.06 * self.g.s).map(|f| f.at)).collect();
             let l = self.g.lay(&smooth(&l, 4), 0.01 * self.g.s);
+            // Each lies in a valley of its own, which is what is seen of it from an arm's length.
+            self.put(out, Line::Fold, l.clone(), wide * 1.9, deep * 0.75);
             self.put(out, Line::Crease, l, wide, deep);
         }
     }

@@ -34,7 +34,7 @@ pub fn coats(seed: u32, size: f64) -> Vec<Layer> {
         stain([0.80, 0.62, 0.55], pore * say(Is::Pore) * bare * 0.55),
         stain([0.95, 0.60, 0.55], say(Is::Red) * 0.75),
         stain([0.50, 0.30, 0.26], say(Is::Dark) * 0.62),
-        stain([0.42, 0.56, 0.66], say(Is::Blue) * 0.62),
+        stain([0.42, 0.56, 0.66], say(Is::Blue) * 0.46),
         stain([0.52, 0.32, 0.20], say(Is::Brown) * 0.85),
         // A scar is paler than the skin and smoother.
         Layer { color: Some(Paint::One([1.22, 1.16, 1.14])), multiply: true, mask: Some(say(Is::Pale) * 0.8), ..Default::default() },

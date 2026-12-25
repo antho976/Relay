@@ -605,11 +605,11 @@ impl Show<'_> {
         Ok(own)
     }
 
-    /// The fingers of hands that hold nothing, never quite still.
+    /// The fingers of hands that hold nothing and that `f.hand()` gave no pose, never quite still.
     fn hands(&mut self, f: &Figure, c: &mut Clip, long: f64) {
         let fps = c.fps as f64;
         for k in 0..2 {
-            if self.s.fingers[k].is_empty() || f.holds.iter().any(|h| h.hand.side == k && h.on.is_some()) { continue }
+            if self.s.fingers[k].is_empty() || f.holds.iter().any(|h| h.hand.side == k) { continue }
             let name = ["hand_l", "hand_r"][k];
             let Ok(h) = Fingers::of(f, name, &[]) else { continue };
             if !h.has_fingers() { continue }
