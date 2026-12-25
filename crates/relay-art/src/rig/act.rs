@@ -12,9 +12,9 @@ use std::f64::consts::{PI, TAU};
 
 /// The clips of a recipe on its body, each said to be wrong at its own line.
 /// Whether the moves of clips with a length of their own fit in it, tried on the body alone: known before all it wears
-/// is made. Whatever else is wrong is said when they are made.
+/// is made; and whether one who is to sit has something there to sit on. Whatever else is wrong is said when they are made.
 pub fn soon(r: &crate::recipe::FigureRecipe, files: &Files) -> Result<(), RecipeError> {
-    let some: Vec<&ClipRecipe> = r.clips.iter().filter(|c| c.seconds.is_some() && c.acts.iter().any(|a| matches!(a.0, Act::Play(_) | Act::Go(_))) && !c.acts.iter().any(|a| matches!(a.0, Act::Use { .. }))).collect();
+    let some: Vec<&ClipRecipe> = r.clips.iter().filter(|c| (c.seconds.is_some() || c.acts.iter().any(|a| matches!(&a.0, Act::Go(g) if g.to == super::go::To::Sit)) && c.acts.iter().any(|a| matches!(a.0, Act::Scene { .. }))) && c.acts.iter().any(|a| matches!(a.0, Act::Play(_) | Act::Go(_))) && !c.acts.iter().any(|a| matches!(a.0, Act::Use { .. }))).collect();
     if some.is_empty() || r.parts.len() + r.plates.len() + r.clothes.len() == 0 { return Ok(()) }
     let bare = crate::recipe::FigureRecipe {
         parts: Vec::new(), clothes: Vec::new(), panels: Vec::new(), plates: Vec::new(), shoes: Vec::new(), gloves: Vec::new(), holds: Vec::new(), clips: Vec::new(), hung: Vec::new(), faces: Vec::new(),
@@ -22,7 +22,7 @@ pub fn soon(r: &crate::recipe::FigureRecipe, files: &Files) -> Result<(), Recipe
     };
     let Ok(f) = super::make::body(&bare, files) else { return Ok(()) };
     for c in some {
-        if let Err(e) = clip(&f, c, &[], files) { if e.message.starts_with("its acts take") { return Err(e) } }
+        if let Err(e) = clip(&f, c, &[], files) { if ["its acts take", "go(): its moves take", "go(\"sit\")"].iter().any(|m| e.message.starts_with(m)) { return Err(e) } }
     }
     Ok(())
 }
@@ -593,7 +593,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
                 if let Some(r) = rot {
                     turned_to(f, p, j, qmul(euler(*r), rest[j].r), by);
                 }
-                if let Some(h) = hand { let q = super::palm::held(f, &rest, &globals(&f.joints, p)[j], j, h)?; turned_to(f, p, j, q, by) }
+                if let Some(h) = hand { let g = globals(&f.joints, p); let h = super::palm::eased(h, sub(g[j].t, g[line[1]].t)); let q = super::palm::held(f, &rest, &g[j], j, &h)?; turned_to(f, p, j, q, by) }
                 let off = len(sub(globals(&f.joints, p)[j].t, at));
                 if by > 0.999 && off > short.0 {
                     short = (off, t);

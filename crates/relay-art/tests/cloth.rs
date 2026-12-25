@@ -563,3 +563,53 @@ fn a_cord_over_a_hole_is_said() {
     let bad = |line: &str| fault(&format!("cloth.sheet([(-.3, 0), (.3, 0), (.3, .6), (-.3, .6)], [[(-.1, .2), (.1, .2), (.1, .4), (-.1, .4)]], pin='top', step=.03, lay=lambda u, v: (u, 0, v)).cord({line}, .004)"));
     assert!(bad("[(-.25, .3), (.25, .3)]").contains("draw it in pieces"), "{}", bad("[(-.25, .3), (.25, .3)]"));
 }
+
+/// A line of three points that hangs down beside a wall, and how far any of them went from where it hangs.
+fn hangs(care: bool, wall: &[Vec<[f32; 3]>], tris: &[[u32; 3]], gap: f64) -> f64 {
+    use relay_art::cloth::{solve, sway};
+    let at = [[0f32, 0., 0.], [0., 0., -0.1], [0., 0., -0.2]];
+    let tie = |i: u32| solve::Tie { v: [i, i + 1], rest: 0.1, k: 1e6 };
+    let body = solve::Body { ties: vec![tie(0), tie(1)], mass: vec![0.05; 3], ..Default::default() };
+    let moments: Vec<sway::Moment> = wall.iter().map(|w| sway::Moment { stiff: at.to_vec(), wall: w.clone(), down: [0.; 3] }).collect();
+    let mut x: Vec<solve::V> = at.iter().map(|p| p.map(|x| x as f64)).collect();
+    let mut v = vec![[0.; 3]; 3];
+    let l = sway::Loose { body: &body, free: &[0., 0.15, 0.3], back: 0., spring: 40., gap: &[gap; 3], wall: tris, wind: [0.; 3], air: 1.5, blow: 1., floor: None, care, rate: 120., steps: 5 };
+    let went = sway::sway(&l, &mut x, &mut v, &moments.iter().collect::<Vec<_>>());
+    went.iter().flatten().zip(at.iter().cycle()).map(|(p, a)| solve::len(solve::sub(*p, a.map(|x| x as f64)))).fold(0., f64::max)
+}
+
+#[test]
+fn a_lock_that_was_in_a_jaw_is_put_outside_of_it_not_thrown_out() {
+    // A wall that stands still 13 mm past the lock's tip, as a jaw is once the tip went round its corner.
+    let at = |x: f32| vec![[x, -1., -0.25], [x, 1., -0.25], [x, 1., -0.15], [x, -1., -0.15]];
+    let wall: Vec<_> = (0..120).map(|_| at(0.013)).collect();
+    let far = hangs(false, &wall, &[[0, 1, 2], [0, 2, 3]], 0.002);
+    assert!(far > 0.012 && far < 0.03, "the lock went {:.0} mm for a wall 15 mm in", far * 1e3);
+}
+
+#[test]
+fn a_lock_off_the_corner_of_a_collar_is_outside_of_it() {
+    // An edge that points at the lock's middle from 23 mm off, a little to one side: it is under the plane of one of the two faces that
+    // meet there, and nearer to where they look together than its gap, but outside and further off than that.
+    let tris = [[0, 2, 1], [2, 3, 1], [0, 1, 4], [4, 1, 5], [2, 4, 5], [2, 5, 3], [0, 4, 2], [1, 3, 5]];
+    for (care, side) in [(false, 0.014), (true, 0.014), (true, -0.014)] {
+        let edge = vec![[-0.018, side, -0.16], [-0.018, side, -0.04], [-0.12, side + 0.02, -0.16], [-0.12, side + 0.02, -0.04], [-0.12, side - 0.02, -0.16], [-0.12, side - 0.02, -0.04]];
+        let far = hangs(care, &vec![edge; 120], &tris, 0.02);
+        assert!(far < 0.001, "care {care}: an edge that never came near sent the lock {:.0} mm", far * 1e3);
+    }
+}
+
+#[test]
+fn a_lock_that_swings_far_more_than_the_others_is_an_error() {
+    use relay_art::check::Severity;
+    let line = |by: [f32; 2]| relay_art::rig::swing::Said { of: "bob".into(), bones: 2, off_mm: [0.; 2], on_limbs_mm: None, swings_mm: 0., loop_mm: 0., line: Some((0.2, by.to_vec())), ms: 0. };
+    let f = |odd: f32| relay_art::rig::Figure { swung: vec![line([0.05, 0.2]), line([0.06, 0.22]), line([0.06, 0.21]), line([odd, 0.24])], ..Default::default() };
+    let told = relay_art::rig::swing::wild(&f(0.298), 0);
+    assert!(told.len() == 1 && told[0].severity == Severity::Error && told[0].message.contains("298 mm"), "{told:?}");
+    assert!(relay_art::rig::swing::wild(&f(0.15), 0)[0].severity == Severity::Warning);
+    // A run throws all of it: no lock is by itself there.
+    assert!(relay_art::rig::swing::wild(&f(0.298), 1).is_empty() && relay_art::rig::swing::wild(&f(0.08), 0).is_empty());
+    // One made by an earlier run comes off the disk, where what swung is kept as JSON: it is told of all the same.
+    let kept = relay_art::rig::Figure { swung: serde_json::from_str(&serde_json::to_string(&f(0.298).swung).unwrap()).unwrap(), ..Default::default() };
+    assert_eq!(relay_art::rig::swing::wild(&kept, 0).len(), 1);
+}

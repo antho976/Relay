@@ -12,6 +12,17 @@ use relay_mesh::math::{add, mul, V3};
 /// How near the skin of a palm that rests is to what it rests on, in metres on a grown body.
 const NEAR: f32 = 0.0015;
 
+/// Fingers of hands that lie on something flat, each `much` of the way at a frame: as they hang, their ends would be in it.
+pub fn flat(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3]], much: [Vec<f32>; 2]) {
+    let Some(lies) = ready("flat") else { return };
+    for (arm, much) in arms.iter().zip(&much) {
+        if much.iter().all(|x| *x <= 1e-3) { continue }
+        let Ok(h) = Hand::of(f, &f.joints[arm[2]].name, &[]) else { continue };
+        if !h.has_fingers() { continue }
+        for (p, x) in frames.iter_mut().zip(much).filter(|(_, x)| **x > 1e-3) { h.onto(f, rest, p, &lies, |_| *x) }
+    }
+}
+
 /// Hands of `frames` put on the thighs under them, each `much` of the way at a frame.
 pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usize; 3]], much: [Vec<f32>; 2]) {
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
@@ -89,7 +100,8 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
             };
             let g = globals(&f.joints, p)[arm[2]];
             let down = turn(qmul(g.r, inv(h.rest.r)), h.palm);
-            bend(f, p, *arm, add(g.t, mul(down, by * much[i])), None, 1., 0.);
+            // A thigh past its reach is reached for softly: held straight until it is not, the elbow would snap. By as much as it is there: an arm that hangs straight stays so.
+            bend(f, p, *arm, add(g.t, mul(down, by * much[i])), None, 1., 0.06 * much[i].clamp(0., 1.));
             turned_to(f, p, arm[2], g.r, 1.);
         }
     }

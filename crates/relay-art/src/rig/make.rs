@@ -133,7 +133,16 @@ pub fn stood(r: &FigureRecipe, files: &Files) -> Result<Arc<Figure>, RecipeError
     let held = || HELD.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(f) = { let mut h = held(); h.iter().position(|(k, _)| *k == key).map(|i| { let e = h.remove(i); h.push(e.clone()); e.1 }) } { return Ok(f) }
     // Made without holding the others up; two at once make it twice, which harms nothing.
-    let f = Arc::new(body(r, files)?);
+    let disk = crate::tex::shelf::disk().map(|d| (d, *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(&key).finalize().as_bytes()));
+    let f = match disk.as_ref().and_then(|(d, k)| crate::shelf::thing::<Figure>(d, "stood", k)) {
+        Some(f) => Arc::new(f),
+        None => {
+            let from = std::time::Instant::now();
+            let f = Arc::new(body(r, files)?);
+            if let Some((d, k)) = disk.filter(|_| crate::shelf::long(from) && f.whole_on_disk()) { let f = f.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "stood", &k, &*f)) }
+            f
+        }
+    };
     let mut h = held();
     if h.len() >= 6 { h.remove(0); }
     h.push((key, f.clone()));
@@ -149,6 +158,9 @@ fn vast(m: &Mesh, body: &Mesh) -> Option<String> {
 }
 
 pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
+    let mut clock = crate::now::clock("body");
+    // For a quick look what is under a garment is pressed under it, and not let fall there once more.
+    let quick = r.draft == crate::recipe::Draft::Is;
     let mut falls: Vec<&crate::recipe::Fall> = Vec::new();
     for f in r.parts.iter().filter_map(|w| crate::cloth::fall_of(&w.part.shape)) { if !falls.contains(&f) { falls.push(f) } }
     crate::cloth::ahead(&falls, files);
@@ -175,6 +187,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }
         None => Figure { name: r.name.clone(), ..Default::default() },
     };
+    clock.at("falls, base");
     // ---- bones
     for b in &r.bones {
         if f.joint(&b.name).is_some() {
@@ -195,6 +208,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let g = globals(&f.joints, &f.rest());
     let sockets: Vec<String> = r.bones.iter().filter(|b| b.socket).map(|b| b.name.clone()).collect();
     let not = bare(&f, &sockets);
+    clock.at("bones");
     // ---- what it is made of
     let mut mats: Vec<String> = Vec::new();
     let mut slot = |m: &str| -> u32 {
@@ -308,6 +322,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         holders.push(Holder::Grown);
     }
     let grown = !lumps.is_empty() || person.is_some();
+    clock.at("what it is made of");
     // ---- clothes, cut from the skin there is
     let under: Option<Figure> = if f.mesh.faces() > 0 {
         Some(Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), ..Default::default() })
@@ -362,6 +377,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     }
     f.dress = (meshes.len() - r.clothes.len()) as u32;
     f.cut = (r.clothes.len() + r.panels.len()) as u32;
+    clock.at("clothes");
     // ---- panels and cords, each over the clothes and those before it
     let clothes = meshes.len() - r.clothes.len();
     let mut solids: Vec<(String, Mesh, u16)> = Vec::new();
@@ -404,6 +420,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             *m = was.select_faces(|t| !was.face_verts(t).iter().all(|v| hidden[*v as usize] > 0.25));
         }
     }
+    clock.at("panels and cords");
     // ---- gloves, and shoes on the bare foot; a sole goes under it, and all is lifted by that at the very end
     let mut fits: Vec<super::fitted::Fitted> = Vec::new();
     for s in &r.shoes {
@@ -433,6 +450,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         meshes.push(std::mem::take(&mut one.mesh));
     }
     let shod = meshes.len() - fits.len();
+    clock.at("gloves");
     // ---- plates: over the skin, the clothes and what was worn before each
     let mut plates: Vec<(usize, super::plate::Made)> = Vec::new();
     if !r.plates.is_empty() {
@@ -534,9 +552,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
         }).collect() };
-        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
         own.into_iter().zip(all).collect()
     };
+    clock.at("garments tucked in");
     let lies: Vec<Arc<Vec<V3>>> = layers.iter().map(|l| Arc::new(l.1.at.clone())).collect();
     let mut stood: Option<super::mount::Ground> = None;
     let mut plumbs: Vec<(usize, usize, usize, V3, V3)> = Vec::new();
@@ -635,6 +654,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
     }
+    clock.at("its parts made");
     // What is laid on the rest of a kit, stitches and wire, is in the pictures of that and nowhere else.
     for (_, on) in {
         let mut by: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
@@ -679,6 +699,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         for (t, p) in part.iter().enumerate() {
             m.face_verts(t).iter().for_each(|v| of[*v as usize] = *p);
         }
+        clock.at("pieces of plates and parts");
         // ---- each garment within those over it
         let was = m.positions.clone();
         {
@@ -701,6 +722,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
         }
         let m = m;
+        clock.at("garments within");
         // ---- weights
         let from = match &r.weights {
             Some(p) => {
@@ -759,7 +781,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let still = below.as_ref().filter(|_| swings(k).is_some()).map(|_| bare_skin(&f, &m, &skin, (shod, base..first), &|t| side[t] == 0 && hung[part[t] as usize] && !on_top(part[t] as usize, k) && (worn[part[t] as usize].is_none() || part[t] < k as u32) && !(worn[part[t] as usize].is_some() && swings(part[t] as usize).is_some()))).unwrap_or_default();
             let weights = match (holder, &from, &under) {
                 _ if below.is_some() => below.map_or(Ok(Vec::new()), |(sewn, skin)| {
-                    let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f);
+                    let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f, quick);
                     if let (Some(s), Some(fabric)) = (swings(k), sewn.fabric) {
                         let p = &r.parts[k - first].part;
                         if let Some(o) = sheets.iter().find(|o| o.1 == sewn.points) {
@@ -825,6 +847,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
             hung[k] = true;
         }
+        clock.at("weights");
         // ---- what garments cover
         let mut covered = vec![false; f.mesh.faces() + m.faces()];
         // Which way the skin and what is on it face, the same for each that covers them.
@@ -846,6 +869,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let [skin_n, worn_n] = sewn_on.as_ref().expect("a garment that hides");
                 cover::under(skin_n, &tree, &sewn.edges, &|_| Some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
                 cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
+                let outer: Vec<[V3; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k && !sides[*t]).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect();
+                cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.
@@ -974,6 +1000,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             m.set_layer("swing", Domain::Face, Data::U32(Arc::new(part.iter().map(|p| sway_of[*p as usize]).collect())));
             f.sways = sways;
         }
+        clock.at("what is covered");
         // ---- onto what was there
         if f.mesh.faces() == 0 {
             // The body itself is of its own materials, unless it has one.
@@ -1043,6 +1070,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         }).collect::<Vec<_>>()
     }).collect::<Vec<_>>() });
     super::graft::add_to(&mut f, r)?;
+    clock.at("plates");
+    clock.at("onto what was there");
     // ---- face shapes
     for s in &r.faces {
         let mut moves = Vec::new();

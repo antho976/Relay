@@ -25,7 +25,7 @@ pub struct Ask {
 }
 
 /// Every corner's place in the picture (0 to 1, v up) and in the piece it was cut into.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Layout {
     pub uv: Vec<V2>,
     /// The same unrolled, in metres, up the model as far as it can be: cloth is woven along it.
@@ -35,7 +35,7 @@ pub struct Layout {
     pub said: Said,
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Said {
     pub pieces: usize,
     /// The share of the picture that is on the model.
@@ -1015,12 +1015,18 @@ pub const FINER: [f32; 4] = [1., 2., 0.5, 1.5];
 
 /// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.
 pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
+    let mut clock = crate::now::clock("layout");
     let twin = twins(m, on);
     let mut taken = vec![false; m.faces()];
     let known = known(m, on, &twin, &mut taken);
     let all = Piece::new((0..m.faces() as u32).filter(|f| on[*f as usize] && !taken[*f as usize]).collect(), &twin);
-    let flats: Vec<Flat> = grow(m, &all, ROUND).into_par_iter().flat_map_iter(|g| settle(m, &twin, g, ROUND)).collect();
+    clock.at("known");
+    let grown = grow(m, &all, ROUND);
+    clock.at("grown");
+    let flats: Vec<Flat> = grown.into_par_iter().flat_map_iter(|g| settle(m, &twin, g, ROUND)).collect();
+    clock.at("laid flat");
     let mut flats = join(m, &twin, flats);
+    clock.at("joined");
     flats.extend(known);
     let close = m.u32s(CLOSE);
     // A piece is of one material, and its faces all as fine.
@@ -1031,6 +1037,7 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
         flats.par_iter_mut().for_each(|f| stand(m, f));
         let shapes: Vec<pack::Shape> = flats.par_iter().map(|f| pack::Shape::new(&f.at, times(f))).collect();
         packed = pack::pack(&shapes, ask.size, ask.margin);
+        clock.at("packed");
         // One long piece in a square leaves most of it empty: shorter ones fill it.
         let longest = shapes.iter().map(|s| s.long()).fold(0., f32::max);
         if tries == 4 || packed.fill > 0.5 || longest * packed.scale < 0.8 {

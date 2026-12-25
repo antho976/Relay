@@ -395,8 +395,9 @@ impl Show<'_> {
                 // As far down as it must for the hand to be there: knees first, then the back.
                 let down = ((1.05 * self.d.leg - o[2]) / self.d.leg).clamp(0., 1.);
                 let mut s = g;
-                s.hips = [0., 0.16 * down, -0.42 * down]; s.pelvis = [40. * down, 0., 0.]; s.chest = [34. * down, 10., 0.]; s.head = [24. + 30. * down, 0., 0.];
-                s.arm[0] = [40., -40., 0.62, 24.]; s.wrist[r] = [10., 0., 60.];
+                s.hips = [0., 0.16 * down, -0.42 * down]; s.pelvis = [40. * down, 0., 0.]; s.chest = [34. * down, 10. + 12. * down, -7. * down]; s.head = [24. + 30. * down, 0., 0.];
+                // The arm that does not reach goes down by its own knee.
+                s.arm[0] = [40. - 18. * down, -40. - 28. * down, 0.62 + 0.08 * down, 24. - 10. * down]; s.wrist[r] = [10., 0., 60.];
                 let to = add(v, [0., 0., 0.09 * self.d.size]);
                 let mut short = self.hand_at(r, &mut s, to);
                 // Long arms are rare: down further, until it is there.

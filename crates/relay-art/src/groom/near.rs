@@ -99,12 +99,48 @@ fn within(f: &Figure, room: &[V3; 2]) -> Key {
     *h.finalize().as_bytes()
 }
 
+/// `what` on the whole of this figure: where all is and how its face moves it, and which of it is of one thing.
+pub fn on(what: &Key, f: &Figure) -> Key {
+    let mut h = blake3::Hasher::new();
+    h.update(what);
+    put(&mut h, floats(&f.mesh.positions).chain(f.mesh.corner_verts.iter().copied()));
+    for l in ["part", if f.mesh.u32s("named").is_some() { "named" } else { "mat" }] { put(&mut h, f.mesh.u32s(l).unwrap_or_default().iter().copied()) }
+    h.update(serde_json::to_string(if f.named.is_empty() { &f.mats } else { &f.named }).expect("names").as_bytes());
+    for m in &f.morphs { put(&mut h, m.moves.iter().flat_map(|(v, d)| [*v, d[0].to_bits(), d[1].to_bits(), d[2].to_bits()])) }
+    put(&mut h, f.skin.iter().flatten().flat_map(|(j, w)| [*j as u32, w.to_bits()]));
+    *h.finalize().as_bytes()
+}
+
 /// One of `kept`, all of what is asked for, that would grow just so on this figure, and something to know it by.
 pub fn again(kept: &[Arc<Grown>], f: &Figure) -> Option<(Key, Arc<Groom>)> {
     kept.iter().find(|k| k.groom.room.is_some_and(|r| within(f, &r) == k.near)).map(|k| (k.name(), k.groom.clone()))
 }
 
+/// The same of what an earlier program wrote down.
+pub fn read(dir: &std::path::Path, of: Key, f: &Figure) -> Option<Grown> {
+    crate::shelf::thing::<Rooms>(dir, "rooms", &of)?.into_iter().find(|(room, near)| within(f, room) == *near).and_then(|(_, near)| {
+        let groom = crate::shelf::thing::<Groom>(dir, "hair", &named(&of, &near))?;
+        Some(Grown { of, near, groom: Arc::new(groom) })
+    })
+}
+
+/// The rooms one groom grew in, and what was there: the last first.
+type Rooms = Vec<([V3; 2], Key)>;
+const ROOMS: usize = 6;
+
+fn named(of: &Key, near: &Key) -> Key { *blake3::Hasher::new().update(of).update(near).finalize().as_bytes() }
+
 impl Grown {
+    pub fn write(&self, dir: &std::path::Path) {
+        let Some(room) = self.groom.room else { return };
+        crate::shelf::put_thing(dir, "hair", &self.name(), &*self.groom);
+        let mut all: Rooms = crate::shelf::thing(dir, "rooms", &self.of).unwrap_or_default();
+        all.retain(|x| x.1 != self.near);
+        all.insert(0, (room, self.near));
+        all.truncate(ROOMS);
+        crate::shelf::put_thing(dir, "rooms", &self.of, &all);
+    }
+
     /// None when it does not say where it looked.
     pub fn new(of: Key, groom: Arc<Groom>, f: &Figure) -> Option<Grown> {
         Some(Grown { of, near: within(f, &groom.room?), groom })
@@ -113,7 +149,7 @@ impl Grown {
     /// Whether it is what was asked for, on that body.
     pub fn is(&self, of: Key) -> bool { self.of == of }
 
-    pub fn name(&self) -> Key { *blake3::Hasher::new().update(&self.of).update(&self.near).finalize().as_bytes() }
+    pub fn name(&self) -> Key { named(&self.of, &self.near) }
 }
 
 #[cfg(test)]

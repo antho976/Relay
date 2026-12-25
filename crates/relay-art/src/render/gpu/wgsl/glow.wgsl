@@ -347,17 +347,21 @@ fn paint_shield(b: u32, q: By) -> vec4f {
             let flow = eased(0.05, 0.6, on_it.z);
             let struck = on_it.w;
             // How much of its pattern is seen here.
-            let show = min(eased(0.35, 0.95, 1. - c_) * (0.3 + 0.7 * c) + 0.03 * flow * c + struck * struck * (0.3 + 0.7 * c), 1.2) * ends_;
+            let clear_ = eased(0.08, 0.34, 1. - c_) * select(0.3 + 0.7 * eased(0.95, 1.7, deep), 1., back == 1u);
+            let hit = on_it.y * (0.06 + 0.94 * clear_);
+            let show = min(eased(0.35, 0.95, 1. - c_) * (0.3 + 0.7 * c) + struck * struck * clear_ * (0.3 + 0.7 * c), 1.2) * ends_;
+            let stream = eased(0.16, 0.75, 1. - c_) * flow * (0.25 + 0.75 * c) * ends_;
             let along = min(1. / max(c_, 0.22), 2.5);
-            o += f3(ramp + 3u) * (on * (0.003 + 0.022 * c * flow + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along);
+            o += f3(ramp + 6u) * (on * stream * 0.30);
+            o += f3(ramp + 3u) * (on * (0.002 + 0.07 * stream + (0.03 + 0.1 * cell) * show * (0.3 + c)) * along);
             o += heat_of(ramp, 0.55) * (on * line_ * show * (0.55 + 0.7 * rim + 0.35 * cell));
             o += heat_of(ramp, 0.5) * (on * rim * ends_ * (0.2 + 0.75 * c * c));
-            o += heat_of(ramp, 0.8) * (on * on_it.y * (0.2 + 1.3 * line_));
+            o += heat_of(ramp, 0.8) * (on * hit * (0.2 + 1.3 * line_));
             // Where it goes into what stands there it is brighter, in shreds.
             if deep < 3. {
                 let y = deep / 0.016;
                 let z = deep / 0.07;
-                o += heat_of(ramp, 0.7) * (select(1., 0.4, back == 1u) * (0.9 * exp(-y * y) * c * c + 0.16 * exp(-z * z) * (0.3 + c)));
+                o += heat_of(ramp, 0.7) * (select(1., 0.4, back == 1u) * (1.3 * exp(-y * y) * c * c + 0.26 * exp(-z * z) * (0.2 + c * flow)));
             }
         }
         // Its edge, there more and there less.
@@ -396,38 +400,46 @@ fn fire_box(k: u32, p: vec3f) -> vec3f {
     let r1 = mix(mix(f3(at + up), f3(at + up + 3u), t_.x), mix(f3(at + up + on), f3(at + up + on + 3u), t_.x), t_.y);
     return mix(r0, r1, t_.z);
 }
-/// What a place of it gives, and how much it hides.
-fn fire_burns(ramp: u32, blue: vec3f, deep: vec3f, torn: bool) -> vec4f {
+/// What a place of one that is worked out gives, and how much it hides.
+fn fire_burns(ramp: u32, blue: vec3f, deep: vec3f) -> vec4f {
     let d = deep.x;
     let u = deep.y;
     if d <= -0.6 { return vec4f(0.); }
     let up = 1. - eased(0.42, 1., u);
     let foot = 1. - eased(0.02, 0.4, u);
-    var o: vec3f;
-    var hides: f32;
-    if torn {
-        // Thin sheets where it meets the air, and the glow they hold.
-        let y = (d - 0.14) / 0.1;
-        let sheet = exp(-y * y);
-        let full = eased(0., 0.5, d);
-        let hot = 0.18 + full * (0.3 + 0.5 * deep.z) * (0.25 + 0.75 * up) + 0.1 * sheet;
-        let k = (0.35 * sheet + full * (0.08 + 1.6 * deep.z * deep.z)) * (0.4 + 0.6 * up) * eased(-0.02, 0.16, u) * (1. - 0.5 * foot * full);
-        // Its heart, low and in the middle: so hot that it is nearly white, and little is seen through it.
-        let heart = eased(0.4, 1., d + 0.45 * (deep.z - 0.4)) * (1. - eased(0.12, 0.62, u)) * eased(0., 0.12, u);
-        o = heat_of(ramp, hot + 0.4 * heart) * (k + 0.5 * heart);
-        hides = 2.8 * k + 1.5 * heart;
-    } else {
-        let s_ = max(1. - d, 0.);
-        let in_ = max(1. - s_ * s_, 0.);
-        let k = in_ * sqrt(in_) * eased(0.1, 0.46, u + 0.26 * s_ * s_ - 0.02) * (0.16 + 0.84 * up);
-        o = heat_of(ramp, 0.3 + 0.62 * sqrt(in_) * (0.12 + 0.88 * up)) * (k * 1.25);
-        hides = 0.55 * k + 0.12 * in_ * foot;
-    }
+    let s_ = max(1. - d, 0.);
+    let in_ = max(1. - s_ * s_, 0.);
+    let k = in_ * sqrt(in_) * eased(0.1, 0.46, u + 0.26 * s_ * s_ - 0.02) * (0.16 + 0.84 * up);
+    let o = heat_of(ramp, 0.3 + 0.62 * sqrt(in_) * (0.12 + 0.88 * up)) * (k * 1.25);
+    let hides = 0.55 * k + 0.12 * in_ * foot;
     let v = min(d, 0.) / 0.22;
     let e = (d - 0.1) / 0.13;
     let veil = exp(-v * v) * (1. - eased(0.7, 1., u)) * eased(-0.05, 0.12, u) * 0.05;
     let edge = exp(-e * e) * foot * eased(-0.04, 0.03, u) + 0.35 * eased(0., 0.5, d) * (1. - eased(0.03, 0.2, u));
     return vec4f(o + f3(ramp + 6u) * veil + blue * (edge * 0.85), hides);
+}
+/// How much of a sheet at `at`, `w` thick, there is between two depths.
+fn fire_over(a: f32, b: f32, at: f32, w: f32) -> f32 {
+    let x = (a - at) / w;
+    let y = (b - at) / w;
+    let m = 0.5 * (x + y);
+    if abs(y - x) < 0.05 { return exp(-m * m); }
+    return 0.886227 * (erf(y) - erf(x)) / (y - x);
+}
+/// What a stretch of a torn one looks like, from one depth to the next, and how much of it there is to a metre.
+fn fire_soot(ramp: u32, before: f32, deep: vec3f) -> vec4f {
+    let d = deep.x;
+    if max(d, before) <= -0.05 { return vec4f(0.); }
+    let mid = 0.5 * (d + before);
+    let sheet = fire_over(before, d, 0.1, 0.06);
+    let inner = fire_over(before, d, 0.27, 0.11);
+    let full = eased(0., 0.3, mid);
+    let close = deep.z * deep.z;
+    let low = 1. - eased(0.3, 1.05, deep.y);
+    let much = (7. * sheet + 9. * inner * close + full * (0.4 + 5. * close * close)) * (0.4 + 0.6 * low) * eased(-0.02, 0.2, deep.y);
+    let hot = (0.1 + 0.22 * full + 0.5 * close * full + 0.22 * eased(0.3, 0.8, mid)) * (0.3 + 0.7 * low);
+    let c = mix(1.3 * f3(ramp + 6u), 2.4 * f3(ramp + 3u), eased(0.08, 0.5, hot));
+    return vec4f(mix(c, 5. * f3(ramp), eased(0.42, 1., hot)), much);
 }
 fn paint_flame(b: u32, q: By) -> vec4f {
     let k = heap[b + 9u];
@@ -442,23 +454,33 @@ fn paint_flame(b: u32, q: By) -> vec4f {
     let go = (s_.y - s_.x) / steps;
     var sum = vec3f(0.);
     var lets = 1.;
+    var was = -1.;
     for (var i = 0u; i < u32(steps); i++) {
         let x = s_.x + (f32(i) + 0.5) * go;
         let p_ = o + q.d * x;
-        var deep: vec3f;
-        if torn { deep = fire_box(k, p_); } else {
-            if p_.z < 0. { continue; }
-            let up = p_.z - fire_axis(k, p_.z).z;
-            if up > 1. { continue; }
-            let u = clamp(up, 0., 1.);
-            let wide_ = sqrt(min(u + 0.012, 1.)) * (1. - u) * 2.598;
-            deep = vec3f(1. - length(p_.xy - fire_axis(k, up).xy) / max(r_ * wide_, r_ * 0.02), up, 0.);
-        }
-        let c = fire_burns(b + 14u, blue, deep, torn);
         // Soft against what it touches.
-        let much = go * f(k + 7u);
-        sum += c.xyz * (much * lets * eased(0., 0.05, far - x));
-        lets *= exp(-c.w * much * 0.4);
+        let much = go * f(k + 7u) * eased(0., 0.05, far - x);
+        if torn {
+            let at = fire_box(k, p_);
+            let c = fire_soot(b + 14u, was, at);
+            was = at.x;
+            let kept = exp(-c.w * much);
+            let e = (at.x - 0.1) / 0.13;
+            let foot = exp(-e * e) * (1. - eased(0.02, 0.4, at.y)) * eased(-0.04, 0.03, at.y) * 0.85;
+            sum += lets * (c.xyz * (r_ * (1. - kept)) + blue * (foot * go * eased(0., 0.05, far - x)));
+            lets *= kept;
+            if lets < 0.01 { break; }
+            continue;
+        }
+        if p_.z < 0. { continue; }
+        let up = p_.z - fire_axis(k, p_.z).z;
+        if up > 1. { continue; }
+        let u = clamp(up, 0., 1.);
+        let wide_ = sqrt(min(u + 0.012, 1.)) * (1. - u) * 2.598;
+        let deep = vec3f(1. - length(p_.xy - fire_axis(k, up).xy) / max(r_ * wide_, r_ * 0.02), up, 0.);
+        let c = fire_burns(b + 14u, blue, deep);
+        sum += c.xyz * (much * lets);
+        lets *= exp(-c.w * go * f(k + 7u) * 0.4);
         if lets < 0.02 { break; }
     }
     return vec4f(sum * f(b + 13u), 1. - lets);
@@ -523,9 +545,9 @@ fn paint_bed(b: u32, q: By) -> vec4f {
             // Down a side the pattern goes on aslant, so that it is not drawn out.
             let on = bed_at(b, 1.3 * at.x + 0.5 * at.z, 1.3 * at.y + 0.8 * at.z);
             let rho = length(at.xy) + 0.2 * (on.w - 0.5);
-            let char_ = eased(BED_COALS * 1.2, BED_COALS * 0.72, rho) * eased(0.95, 0.45, at.z);
+            let char_ = eased(BED_COALS * 1.45, BED_COALS * 0.85, rho) * eased(1.05, 0.55, at.z + 0.3 * (on.w - 0.5));
             let soot = eased(1., BED_COALS * 1.45, rho) * eased(0.85, 0.2, at.z + 0.6 * (on.w - 0.5)) * min(0.75 + 0.4 * on.w, 1.);
-            let hot = on.y * char_ * eased(BED_COALS * 1.15, BED_COALS * 0.4, rho) * eased(0.6, 0.08, at.z);
+            let hot = on.y * char_ * eased(BED_COALS * 1.3, BED_COALS * 0.5, rho) * eased(0.85, 0.15, at.z);
             let grey = 0.07 * char_ * on.z;
             sum += lets * (heat_of(ramp, 0.3 + 0.55 * hot) * (2.2 * hot * hot) + grey * max(f3(ramp + 3u), 0.3 * f3(ramp)));
             lets *= (1. - 0.94 * char_) * (1. - 0.96 * soot);
@@ -725,6 +747,8 @@ fn glow_share(o: vec3f, d: vec3f, far: f32, dims: bool) -> vec3f {
 /// The chance of a way gone from which on a surface is as good as a mirror to light with a shape.
 const CLEAR = 60.;
 
+/// How much of a fire's own image in clear glass is shown (trace.rs).
+const GLANCED = 0.25;
 /// Adds what the light with a shape on a path's way gives it; how much of what is behind that lets through.
 fn glow_met(o: vec3f, d: vec3f, far: f32) -> f32 {
     let pins = pinned;
@@ -741,7 +765,8 @@ fn glow_met(o: vec3f, d: vec3f, far: f32) -> f32 {
         }
     }
     if whole { got = glow_along(o, d, far, pins && !is(LAST)); }
-    let l = t.keep * got.light;
+    var l = t.keep * got.light;
+    if is(GLANCE) && !is(LAST) { l *= GLANCED; }
     if is(EYE) { out.air += l; } else { out.light += select(l, dimmed(l, limit()), t.bounced > 1u || (t.bounced == 1u && is(THROUGH))); }
     return got.lets;
 }

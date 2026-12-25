@@ -419,7 +419,7 @@ pub struct Hit {
 
 /// What a pixel took from the detailed model: how far down its ray, which face, and the way that
 /// faces as the normal map holds it (along and up; out is what is left of one).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Under {
     pub t: f32,
     /// `u32::MAX`: the ray found nothing, so the light surface stands for itself.
@@ -427,7 +427,7 @@ pub struct Under {
     pub n: [f32; 2],
 }
 
-const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
+pub(super) const MISS: Under = Under { t: 0., face: NONE, n: [0., 0.] };
 
 /// Reads the detailed model onto each pixel, its direction from four rays; and the share of
 /// pixels on the model that found nothing.
@@ -495,6 +495,9 @@ pub struct Round<'a> {
     downs: [V3; DOWN],
 }
 
+/// Set on the points of what is printed.
+pub const PRINT: &str = "mark:print";
+
 impl<'a> Round<'a> {
     fn reach(f: &Field) -> f32 {
         match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) | Field::Proud(r) => *r as f32, _ => 0. }
@@ -511,7 +514,11 @@ impl<'a> Round<'a> {
             wanted,
             lift: len(sub(hi, lo)) * 3e-5 + 2e-5,
             far,
-            whole: (far[0] > 0.).then(|| Bvh::of(body).wide()),
+            whole: (far[0] > 0.).then(|| {
+                // What is printed on a thing is as thin as its ink: no dirt gathers under a letter.
+                let Some(ink) = body.f32s(PRINT).filter(|p| p.iter().any(|p| *p > 0.5)) else { return Bvh::of(body).wide() };
+                Bvh::new((0..body.faces()).map(|f| { let v = body.face_verts(f); if v.iter().all(|v| ink[*v as usize] > 0.5) { [body.positions[v[0] as usize]; 3] } else { [0, 1, 2].map(|k| body.positions[v[k] as usize]) } }).collect()).wide()
+            }),
             lames: body.u32s(LEAF).filter(|l| l.iter().any(|l| *l > 1)).map(|l| { let part = body.u32s("part"); l.iter().enumerate().map(|(f, l)| [part.map_or(0, |p| p[f]), *l]).collect() }),
             parts: (far[1] > 0.).then(|| Kin::of(body, u32::MAX)),
             // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge

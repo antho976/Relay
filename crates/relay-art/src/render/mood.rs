@@ -36,7 +36,7 @@ smoke     "SM_Censer" | "MaterialName" | "bone" | [x, y, z] | {from, off, kind, 
           five move by time; fire, torch, explosion and magic give light.
 rays      True | "window" "slats" "leaves" | {from, to, angle, gobo, color, power}: a beam from high behind, cut into shafts.
           Any {"spot": ...} light takes gobo="window"|"slats"|"leaves"|"rays" too.
-motes     embers sparks dust ash snow | {kind, many, size, glow, blur: each times the usual, 1; color} | a list. Near ones are large and soft.
+motes     embers sparks dust ash snow | {kind, many, size, glow, blur: each times the usual, 1; color} | a list. Near ones are large and soft; embers and sparks fly up out of a fire in effects=
 halo      True | "double" "rays" | {at: place or bone, r: metres, width: times the usual, color, power, style}: a thin ring of light behind the head.
 background "glow" "clouds" "cavern" "hall" | {mood, color, dark, power, at:[across, down]}: what is far behind, drawn, not modelled.
 light     also hero forge moon crypt: strong light from behind, little from before.
@@ -99,6 +99,8 @@ pub struct SmokeAsk {
     /// Seconds after which it begins again, of one that goes off once; and how fast its time goes, times the usual.
     pub round: Option<f32>,
     pub pace: f32,
+    /// How high up it comes in, a share of its height: what leaves a flame is seen only as that goes out.
+    pub comes: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -110,6 +112,8 @@ pub struct MotesAsk {
     pub glow: f32,
     pub blur: f32,
     pub seed: u32,
+    /// The fires in the picture they fly up from, each where its foot is and how high it burns: embers have one where there is any.
+    pub fires: Vec<(V3, f32)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -253,7 +257,7 @@ fn haze(v: &Value, what: &str, low: bool) -> Res<Option<HazeAsk>> {
 
 fn smoke(v: &Value, i: usize) -> Res<SmokeAsk> {
     let what = format!("smoke[{i}]");
-    let plain = |from: Spot| SmokeAsk { from, kind: "incense".into(), size: None, much: 1., color: None, fire: None, glow: 1., wind: [0.; 2], time: None, seed: 1 + i as u32, solid: true, round: None, pace: 1. };
+    let plain = |from: Spot| SmokeAsk { from, kind: "incense".into(), size: None, much: 1., color: None, fire: None, glow: 1., wind: [0.; 2], time: None, seed: 1 + i as u32, solid: true, round: None, pace: 1., comes: 0. };
     if v.is_string() || v.is_array() {
         return Ok(plain(spot(v, &what)?));
     }
@@ -287,7 +291,7 @@ fn motes(v: &Value, i: usize) -> Res<MotesAsk> {
     let kind = o.text("kind")?.unwrap_or("embers").to_string();
     one_of("motes", &kind, MOTES)?;
     let many = match kind.as_str() { "embers" => 110., "sparks" => 90., "dust" => 150., "ash" => 120., _ => 420. };
-    Ok(MotesAsk { many: o.part("many", many, 0., 20000.)? as u32, size: o.part("size", 1., 0.01, 100.)?, color: o.color("color")?, glow: o.part("glow", 1., 0., 100.)?, blur: o.part("blur", 1., 0., 20.)?, seed: o.part("seed", 1. + i as f32, 0., 1e6)? as u32, kind })
+    Ok(MotesAsk { many: o.part("many", many, 0., 20000.)? as u32, size: o.part("size", 1., 0.01, 100.)?, color: o.color("color")?, glow: o.part("glow", 1., 0., 100.)?, blur: o.part("blur", 1., 0., 20.)?, seed: o.part("seed", 1. + i as f32, 0., 1e6)? as u32, kind, fires: Vec::new() })
 }
 
 fn all<T>(v: Option<&Value>, each: impl Fn(&Value, usize) -> Res<T>) -> Res<Vec<T>> {
@@ -641,7 +645,10 @@ impl MotesAsk {
         // How wide a pixel is at the subject.
         let pixel = 2. * eye.half[0] * if eye.flat { 1. } else { depth } / whole[0];
         struct Dot { at: [f32; 2], way: [f32; 2], long: f32, r: f32, light: V3 }
-        let dots: Vec<Dot> = (0..self.many).into_par_iter().filter_map(|i| {
+        let fires: &[(V3, f32)] = if gives { &self.fires } else { &[] };
+        // From a fire come few of them, and each goes out on its way.
+        let many = if fires.is_empty() { self.many } else { (self.many as f32 * 0.36).ceil() as u32 };
+        let dots: Vec<Dot> = (0..many).into_par_iter().filter_map(|i| {
             let u = |k: u32| hash(i ^ hash(self.seed ^ k.wrapping_mul(0x9e37_79b9))) as f32 / u32::MAX as f32;
             // Evenly over the picture and through the air round the subject, not evenly in the world: near ones are few.
             let z = depth + r * (u(3) * 3.2 - if eye.flat { 1.6 } else { 1.9 });
@@ -663,11 +670,33 @@ impl MotesAsk {
                 let y = dot(sub(p, eye.at), eye.up) + far / 2.;
                 p = add(p, mul(eye.up, -(y / far).floor() * far * (gone != 0.) as u32 as f32));
             }
+            let (mut p, mut v, mut life, mut z) = (p, v, life, z);
+            if !fires.is_empty() {
+                let (foot, tall) = fires[i as usize % fires.len()];
+                // Born in the flame, carried up fast by what is hot and slower as that spreads, drawn hither and thither as it goes.
+                let lasts = 1.3 + 2.2 * u(11);
+                let round = t / lasts + u(9);
+                let own = |k: u32| hash(i ^ hash(self.seed ^ k.wrapping_mul(0x9e37_79b9) ^ (round.floor() as i32 as u32).wrapping_mul(0x85eb_ca6b))) as f32 / u32::MAX as f32;
+                life = round - round.floor();
+                let turn = own(12) * TAU;
+                let most = tall * (0.9 + 2.1 * own(13) * own(13));
+                let on = |x: f32| {
+                    let up = most * (1. - (1. - x).powf(1.7));
+                    let wide = tall * (0.06 + 0.10 * own(14) + 0.42 * own(15) * x.powf(1.3));
+                    let curl = tall * 0.15 * x;
+                    add(foot, [wide * turn.cos() + curl * (x * 9. + own(16) * TAU).sin(), wide * turn.sin() + curl * (x * 7.4 + own(17) * TAU).cos(), tall * 0.25 + up])
+                };
+                (p, v) = (on(life), mul(sub(on((life + 0.01).min(1.)), on((life - 0.01).max(0.))), 50. / lasts));
+                z = -dot(sub(p, eye.at), eye.back);
+                if z <= r * 0.05 { return None }
+                if !eye.flat { life = life.powf(1.4) }
+            }
             let to = sub(p, eye.at);
             let (o, d, far) = if eye.flat { (add(p, mul(eye.back, z)), mul(eye.back, -1.), z) } else { (eye.at, unit(to), len(to)) };
             let Mote { lets, light: l } = sees(&Hangs { at: p, far, from: o, way: d, to: unit(sub(eye.at, p)), which: i, seed: self.seed, lit: !gives })?;
             let grow = u(5) * u(5);
             let size = self.size * r * match kind { "embers" => 0.0016 + 0.0050 * grow, "sparks" => 0.0014 + 0.0022 * grow, "dust" => 0.0010 + 0.0020 * grow, "ash" => 0.0022 + 0.0060 * grow, _ => 0.0030 + 0.0050 * grow };
+            let size = if fires.is_empty() { size } else { fires[i as usize % fires.len()].1 * (0.0022 + 0.0034 * grow) * self.size * (1. - 0.6 * life) };
             let near = depth / z.max(1e-6);
             let near = if eye.flat { 1. } else { near };
             let own = (size / pixel * near).max(0.35);

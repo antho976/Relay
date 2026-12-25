@@ -124,7 +124,7 @@ pub fn sewn<'v>(b: &Bound<'v>, along: Vec<String>, edge: Option<Shape>, to: Opti
     };
     let floor = Some(within(b, "floor", 0., -1e3, 1e3)?);
     let tris = within(b, "tris", 0., 0., 2e6)? as u32;
-    let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: shapes, floor, pin: Vec::new(), slack: 0., rumple: 0., seed: b.uint("seed", 1, 0)? as u64, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0012, least: t / 2., layers: true };
+    let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: shapes, floor, pin: Vec::new(), slack: 0., rumple: 0., seed: b.uint("seed", 1, 0)? as u64, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0012, least: t / 2., layers: true, quick: false };
     let c = Cloth { fall, t, hem: within(b, "hem", 0., 0., 0.1)?, tris, cord: None, extra: None, trim: None, fine: None, under: None };
     Ok(SolidValue { shape: Shape::Solid(Box::new(Solid::Cloth(Box::new(c)))) })
 }
@@ -148,7 +148,7 @@ pub fn strap(b: &Bound, along: Vec<String>, f: &FigureRecipe, body: Option<Shape
     let s = Sewing { along, edge: None, to: None, h: w, head: 0., band: 0., full: 1., wide: 0., sewn: 0., flare: 0., free: false, stand: 0., bulge: 0., up: false, points: 0, deep: 0., hem: "straight".into(), tiers: 1, lap: 0., train: 0., slant: 0., out: 0., uneven: 0., folds: "flat".into() };
     let (_, fabric, _) = FABRICS.iter().find(|f| f.0 == "leather").expect("a fabric");
     let t = 0.001;
-    let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: vec![body], floor: None, pin: Vec::new(), slack: 0., rumple: 0., seed: 0, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0008, least: t / 2., layers: true };
+    let fall = Fall { cut: Cut::Sewn(Box::new(s)), fabric: *fabric, step: 0.01, at: None, on: vec![body], floor: None, pin: Vec::new(), slack: 0., rumple: 0., seed: 0, friction: 0., gravity: 1., wind: [0.; 3], time: 0., gap: t / 2. + 0.0008, least: t / 2., layers: true, quick: false };
     let c = Cloth { fall, t, hem: 0., tris: 0, cord: None, extra: None, trim: None, fine: None, under: None };
     let thread = b.string("thread", "Thread")?;
     let all = [(mat, true), (b.string("metal", "Metal")?, buckle.is_some() || rings.iter().any(|r| !r.1)), (thread, sewn)];

@@ -71,7 +71,7 @@ pub(super) fn granite(o: &Of) -> Vec<Layer> {
     let mut v = vec![
         // Grey quartz and pale feldspar, grown into each other.
         o.on("granite", Layer {
-            color: Some(Paint::Ramp(sum(vec![(big.clone(), 0.62), (small.clone(), 0.55), (o.cloud(0.25, 0.55, 0.4, 323), 0.3)]), vec![shade(c, 0.36, 0.), shade(c, 0.72, 0.), c, shade(c, 1.35, 0.1), shade(c, 1.85, 0.2)])),
+            color: Some(Paint::Ramp(sum(vec![(big.clone(), 0.62), (small.clone(), 0.55), (o.cloud(0.25, 0.55, 0.4, 323), 0.3)]), vec![shade(c, 0.46, 0.), shade(c, 0.76, 0.), c, shade(c, 1.28, 0.1), shade(c, 1.60, 0.2)])),
             rough: Some(sum(vec![(small.clone(), 0.2), (o.cloud(0.05, 0.68, 0.2, 328), 0.25)]) + Field::Num(r - 0.5)),
             metal: Some(Field::Num(0.)),
             // Split, not polished: it stands in steps.
@@ -80,7 +80,7 @@ pub(super) fn granite(o: &Of) -> Vec<Layer> {
         }),
         // The rosy feldspar, larger; and black mica, which shines.
         Layer { color: one(to(shade(c, 1.25, 0.), h("#a98a7c"), 0.45)), mask: Some(big.step(0.74, 0.78) * o.cloud(0.02, 0.6, 0., 325).step(0.35, 0.55) * 0.5), ..Default::default() },
-        Layer { color: Some(Paint::Ramp(o.cloud(0.0022, 0.7, 0., 329), vec![h("#1b1a1b"), h("#2d2b2b"), h("#4a4644")])), rough: Some(Field::Num(r - 0.25)), height: Some(Field::Num(-2e-4)), mask: Some(small.step(0.18, 0.12) * 0.85), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(o.cloud(0.0022, 0.7, 0., 329), vec![h("#1b1a1b"), h("#2d2b2b"), h("#4a4644")])), rough: Some(Field::Num(r - 0.25)), height: Some(Field::Num(-2e-4)), mask: Some((small + (o.cloud(0.0014, 0.7, 0., 330) + Field::Num(-0.5)) * 0.16).step(0.21, 0.09) * 0.8), ..Default::default() },
     ];
     v.extend(each_block());
     v.push(cracks(o, c, 388));

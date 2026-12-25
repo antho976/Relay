@@ -245,6 +245,7 @@ fn needed(v: &mut Value, stuffs: &[crate::tex::stuff::Stuff], mats: &[String]) {
 
 impl Service {
     pub fn new(engine: Engine) -> Service {
+        crate::jobs::heed_faults();
         Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default(), told: Default::default() }
     }
 
@@ -276,6 +277,7 @@ impl Service {
         let wrong = |e| json!({"ok": false, "error": e});
         let mut r = Recipe::clone(&*self.engine.recipe(rel, &text).map_err(wrong)?);
         r.assets.iter_mut().filter_map(|a| a.texture.as_mut()).chain(r.figures.iter_mut().filter_map(|f| f.texture.as_mut())).for_each(|t| t.quick = Some(1024));
+        r.figures.iter_mut().for_each(|f| f.draft = crate::recipe::Draft::May);
         let out = self.engine.make(Some(root), &r, only).map_err(wrong)?;
         unknown(&r, only)?;
         Ok((Arc::new(r), out))
@@ -285,16 +287,14 @@ impl Service {
     /// A fault inside a call (a panic) is answered as an error that says so, instead of closing
     /// the connection: the agent learns what broke, and the daemon goes on serving.
     pub fn handle(&self, req: &Value) -> Value {
-        let _job = (!matches!(s(req, "op"), Some("ping" | "spec" | "stats" | "now"))).then(|| crate::jobs::begin(req));
-        let run = || match s(req, "op") {
-            // Nothing to spread over threads: answered here, without the hop onto a pool.
-            Some("ping" | "spec" | "stats" | "now") => self.answer(req),
-            _ => crate::threads::run(|| self.answer(req)),
-        };
+        let _job = crate::jobs::is_work(req).then(|| crate::jobs::begin(req));
+        // Nothing to spread over threads: answered here, without the hop onto a pool.
+        let run = || if crate::jobs::is_work(req) { let _room = crate::mem::room(); crate::threads::run(|| self.answer(req)) } else { self.answer(req) };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
-            if p.is::<crate::jobs::Gone>() { return fail(if crate::jobs::over() { "ended: the daemon was told to stop; ask again" } else { "ended: nobody waited for it any more" }) }
-            let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
-            let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe; the same call will fail the same way"));
+            // Whatever became of the word on its way here: a call that was to end did not fail.
+            if let Some(v) = crate::jobs::ended() { return v }
+            let why = crate::jobs::fault().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
+            let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe. Ask once more: if it fails again, change what that part of the recipe asks for and report this line"));
             v["panic"] = json!(true);
             if let Some(id) = req.get("id") {
                 v["id"] = id.clone();
@@ -309,7 +309,7 @@ impl Service {
         let answer = match op {
             "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
-            "now" => Ok(json!({"now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }})),
+            "now" => Ok(json!({"gb": (crate::daemon::resident() as f64 / 1e8).round() / 10., "now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }})),
             #[cfg(test)]
             "panic" => panic!("asked to"),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "engine": crate::cache::ENGINE_VERSION, "stale": crate::daemon::stale()})),
@@ -502,7 +502,7 @@ impl Service {
             v["cloth"] = json!(m.figure.cloth.iter().map(|c| c.brief()).collect::<Vec<_>>());
         }
         if !m.figure.swung.is_empty() {
-            v["swing"] = json!(m.figure.swung);
+            v["swing"] = json!(m.figure.swung.iter().map(|s| crate::rig::swing::Said { line: None, ..s.clone() }).collect::<Vec<_>>());
         }
         if let Some(h) = m.figure.hair_said() {
             v["hair"] = h;

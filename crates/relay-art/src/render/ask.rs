@@ -768,7 +768,9 @@ impl Ask {
             return Err("a film's out ends in .mp4 or .webm".into());
         }
         // By day an eye opens nearly all the way under trees; at a low sun and by night it leaves some of the dark.
-        let eye = sky.as_ref().map_or(0., |s| if s.kind == "night" { 0.30 } else { 0.42 + 0.36 * ((s.way()[2] - 0.08) / 0.30).clamp(0., 1.) });
+        // By a fire it is the fire one sees by, and the dark round it stays dark.
+        let fires = o.get("effects").is_some_and(|e| { let e = e.to_string(); ["flame", "torch", "campfire", "brazier"].iter().any(|k| e.contains(k)) });
+        let eye = sky.as_ref().map_or(0., |s| if s.kind == "night" { if fires { 0.12 } else { 0.30 } } else { 0.42 + 0.36 * ((s.way()[2] - 0.08) / 0.30).clamp(0., 1.) });
         Ok(Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: cameras.first().map_or_else(|| view(o.get("camera").unwrap_or(&Value::Null)), |c| Ok(c.1.clone()))?, cameras, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
             exposure: o.part("exposure", 0., -20., 20.)?, meter: o.part("meter", eye, 0., 1.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft && wide { 8. } else if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,

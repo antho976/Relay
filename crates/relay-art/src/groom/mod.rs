@@ -134,7 +134,7 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
 }
 
 /// What it looks like, apart from its shape: changing it grows nothing anew.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Look {
     /// As it is seen in a white light, linear.
     pub color: V3,
@@ -246,7 +246,7 @@ impl Look {
 }
 
 /// Where a strand grows and what leads it.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Root {
     pub at: V3,
     pub by: [u16; 3],
@@ -261,7 +261,7 @@ pub struct Root {
 }
 
 /// One groom on a figure as it stands at rest.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Groom {
     pub kind: String,
     pub mat: String,
@@ -368,7 +368,7 @@ pub fn drift(p: V3, seed: u32) -> V3 {
 
 /// What a face shape at its full does to a hair: how far its root goes, and how the hair turns about it (the axis, as
 /// long as the angle).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stir {
     pub go: V3,
     pub turn: V3,
@@ -424,7 +424,8 @@ impl Groom {
                 let (u, v) = (ground[k], ground[k + 1]);
                 b.push(std::array::from_fn(|j| mix(u[j], v[j], t)));
                 let r = &self.roof[own.clone()];
-                c.push(mix(r[k], r[k + 1], t));
+                // By the edge of a hat it is under it still.
+                c.push(r[k].min(r[k + 1]));
             }
             (a, b, c, turn, at[0])
         };
@@ -605,7 +606,7 @@ impl Groom {
             let k = (x as usize).min(p.n - 2);
             let t = x - k as f32;
             let lies = |q: V3| {
-                let (mut up, mut over, mut roof) = ([0f32; 3], 0., 0.);
+                let (mut up, mut over, mut roof) = ([0f32; 3], 0., f32::MAX);
                 for (j, w) in r.w.iter().enumerate() {
                     if *w <= 0. { continue }
                     let g = r.by[j] as usize * p.n + k;
@@ -614,7 +615,7 @@ impl Groom {
                     (0..3).for_each(|c| up[c] += w * v[c]);
                     let high = dot(sub(q, lerp(p.at[g], p.at[g + 1], t)), [v[0], v[1], v[2]]);
                     over += w * (v[3] + high);
-                    roof += w * (mix(p.roof[g], p.roof[g + 1], t) - high);
+                    if *w > 0.12 { roof = roof.min(p.roof[g].min(p.roof[g + 1]) - high) }
                 }
                 (up, over, roof)
             };

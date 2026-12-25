@@ -456,6 +456,33 @@ fn feet_hang_under_a_high_jump() {
     }
 }
 
+/// A cut goes on past what it hits: hips, chest and hand one after the other, the point round to the far side and behind it, held
+/// there for a moment, and slower back than it went.
+#[test]
+fn a_cut_is_wound_up_goes_through_and_is_held() {
+    let f = one(&format!("{SWORD}f.clip('Cut').strike('slash')\nf.clip('Back').strike('backhand')\n"));
+    let point = |c: &Clip, t: f32| {
+        let p = c.at(t);
+        let tree = thing(&f, &p, "grip_r");
+        let hand = globals(&f.joints, &p)[bone(&f, "hand_r")].t;
+        tree.triangles().iter().flatten().copied().max_by(|a, b| len(sub(*a, hand)).total_cmp(&len(sub(*b, hand)))).unwrap()
+    };
+    for (n, side) in [("Cut", 1f32), ("Back", -1.)] {
+        let c = clip(&f, n);
+        let hit = hit(c);
+        let turned = |t: f32, on: &str| { let g = globals(&f.joints, &c.at(t)); let b = |x: &str| g[bone(&f, x)].t; let v = if on == "hips" { sub(b("thigh_l"), b("thigh_r")) } else { sub(b("upperarm_l"), b("upperarm_r")) }; v[1].atan2(v[0]).to_degrees() * side };
+        // The hips are nearer to where they go than the shoulders are, as the blow starts.
+        let share = |on: &str, t: f32| { let (a, z) = (turned(hit - 0.30, on), turned(hit + 0.15, on)); (turned(t, on) - a) / (z - a) };
+        assert!((turned(hit + 0.15, "chest") - turned(hit - 0.30, "chest")).abs() > 70., "{n}: its shoulders turn {} to {}", turned(hit - 0.30, "chest"), turned(hit + 0.15, "chest"));
+        assert!(share("hips", hit - 0.12) > share("chest", hit - 0.12), "{n}: hips {} and shoulders {}", share("hips", hit - 0.12), share("chest", hit - 0.12));
+        // The point is well round on the far side after, and still there a moment later.
+        for t in [hit + 0.20, hit + 0.40] { let p = point(c, t); assert!(p[0] * side > 0.65, "{n}: {:.2} s after the hit the point is at {p:?}", t - hit) }
+        let fast = |a: f32, b: f32| (0..8).map(|i| { let at = |k: i32| a + (b - a) * k as f32 / 8.; len(sub(point(c, at(i + 1)), point(c, at(i)))) }).sum::<f32>() / (b - a);
+        let (cut, held, back) = (fast(hit - 0.10, hit + 0.05), fast(hit + 0.22, hit + 0.38), fast(hit + 0.5, hit + 1.1));
+        assert!(held < cut * 0.25 && back < cut * 0.4, "{n}: the point goes {cut} m/s in the cut, {held} held and {back} on its way back");
+    }
+}
+
 /// A hand told how to be is so in what it acts: an act's own fingers were laid over it, and a fist stood open.
 #[test]
 fn a_hand_told_to_be_a_fist_is_one_as_it_stands() {

@@ -466,7 +466,7 @@ class Effect(object):
         if f["smoke"] > 0:
             e = self.emitter("Smoke").rate(5.0 if torn else 9.0)
             e.born(FX_LUCK, ("Particles.Way", "three", FX_ANY), ("Particles.Lifetime", "float", "lerp(2.0, 3.4, rand(1.0))"), ("Particles.Velocity", "three", "float3(Particles.Way.xy * 0.12, 1) * %s * 1.3" % size))
-            e.born(("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, %g) * %s" % (f["base"] * 0.4, 0.95 if torn else 1.0, size)))
+            e.born(("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, %g) * %s" % (f["base"] * 0.4, 0.6 if torn else 1.0, size)))
             e.frame(("Particles.Position", "place", "Particles.Position + (Particles.Velocity + User.Wind + float3(sin(Particles.Age * 1.7 + Particles.Luck * 40), cos(Particles.Age * 1.3 + Particles.Way.x * 9), 0) * %s * 0.25 * Particles.Age) * Engine.DeltaTime" % size),
                     ("Particles.SpriteSize", "two", "float2(1, 1) * %s * lerp(%g, %g, Particles.NormalizedAge)" % (size, 0.6 + f["base"] * 1.5 if torn else 0.16, 3.2 if torn else 1.6)), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", f["smoke"], 0, 0)]))
             e.draw("Sprite", Material=self.looks["Smoke"], FacingMode="FaceCamera", Alignment="Unaligned")

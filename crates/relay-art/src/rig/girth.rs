@@ -8,7 +8,7 @@ use relay_mesh::math::{add, sub, V3};
 const ROUND: usize = 24;
 
 /// How far out a trunk stands all round, at heights a step apart, at rest and seen from a bone of it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Barrel {
     bone: usize,
     low: f32,
@@ -19,7 +19,7 @@ struct Barrel {
 }
 
 /// The trunk's two halves, that of the hips and that of the chest.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Girth {
     halves: Vec<Barrel>,
     size: f32,

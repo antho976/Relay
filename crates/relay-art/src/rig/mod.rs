@@ -64,6 +64,7 @@ mod cover;
 pub mod mount;
 pub mod neck;
 pub mod sense;
+pub mod pend;
 pub mod poke;
 pub mod polish;
 pub mod range;
@@ -92,7 +93,7 @@ use relay_mesh::math::{add, Xf, V3};
 use relay_mesh::Mesh;
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Joint {
     pub name: String,
     /// Always before it in the list.
@@ -106,13 +107,13 @@ pub const HANGS: usize = 8;
 pub type Hang = [(u16, f32); HANGS];
 
 /// Points moved from where they are, by an amount a clip or the game sets: a smile, a blink.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Morph {
     pub name: String,
     pub moves: Vec<(u32, V3)>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Clip {
     pub name: String,
     pub fps: f32,
@@ -124,11 +125,11 @@ pub struct Clip {
     /// What did not come out as the recipe asked: a place a hand cannot reach.
     pub notes: Vec<String>,
     /// What was done to it that is worth a number: how far a body leaned to reach, what was cleaned.
-    pub did: Vec<Value>,
+    #[serde(with = "crate::shelf::as_json")] pub did: Vec<Value>,
     /// Its keys were thinned: a file leaves out those that lie on the line between their neighbours.
     pub thin: bool,
     /// What the recipe said must be true of it (`expect()`), checked when it is measured.
-    pub expects: Vec<crate::recipe::Expect>,
+    #[serde(with = "crate::shelf::as_json")] pub expects: Vec<crate::recipe::Expect>,
     /// What stands round the body in it (`scene()`); no file has it.
     pub stage: stage::Stage,
     /// When bodies with weight move it instead of keys, and what struck what.
@@ -136,7 +137,7 @@ pub struct Clip {
     /// How much each hand does something of the clip's own and lets go what the figure has it hold: a side, a frame.
     pub free: Vec<(usize, Vec<f32>)>,
     /// What of note happens in it, and when: feet that land, blows, cues.
-    pub events: Vec<acting::Event>,
+    #[serde(with = "crate::shelf::as_json")] pub events: Vec<acting::Event>,
     /// Seconds from and to in which it is not on its feet by intent: it rolls, or falls.
     pub tossed: Vec<[f32; 2]>,
     /// What its hands take, and where that is each frame (`grip()`).
@@ -219,26 +220,27 @@ impl Clip {
 }
 
 /// Materials and pictures as the file they came from has them, written back as they were.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Look {
-    pub materials: Vec<Value>,
-    pub textures: Vec<Value>,
-    pub samplers: Vec<Value>,
+    #[serde(with = "crate::shelf::as_json")] pub materials: Vec<Value>,
+    #[serde(with = "crate::shelf::as_json")] pub textures: Vec<Value>,
+    #[serde(with = "crate::shelf::as_json")] pub samplers: Vec<Value>,
     /// Kind, name, bytes.
     pub images: Vec<(String, String, Vec<u8>)>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Figure {
     pub name: String,
     pub joints: Vec<Joint>,
     /// Triangles, with corner `normal` and `uv`, and `color` where it has any; face `mat`.
-    pub mesh: Mesh,
+    #[serde(with = "crate::shelf::as_mesh")] pub mesh: Mesh,
     /// One a point of the mesh.
     pub skin: Vec<Hang>,
     pub mats: Vec<String>,
     pub morphs: Vec<Morph>,
-    pub clips: Vec<Clip>,
+    /// Not written down with it: see [`Figure::whole_on_disk`].
+    #[serde(skip)] pub clips: Vec<Clip>,
     pub look: Look,
     /// Points the file hung on no bone; they are held by the first.
     pub loose: usize,
@@ -247,7 +249,7 @@ pub struct Figure {
     /// Its pictures, when the recipe paints it.
     pub maps: Option<std::sync::Arc<crate::tex::Maps>>,
     /// How each of its garments fell.
-    pub cloth: Vec<crate::cloth::Said>,
+    #[serde(with = "crate::shelf::as_json")] pub cloth: Vec<crate::cloth::Said>,
     /// Bones other bones move (`twist()`).
     pub driven: Vec<helpers::Driven>,
     /// Bones of armour: lames that go with two bones by a share, and plates that hang (`armor()`).
@@ -260,7 +262,7 @@ pub struct Figure {
     /// What is worn that swings, before a clip moves it; then the bones put in for it.
     pub sways: Vec<swing::Sway>,
     pub chains: Vec<swing::Chain>,
-    pub swung: Vec<swing::Said>,
+    #[serde(with = "crate::shelf::as_json")] pub swung: Vec<swing::Said>,
     /// What its hands hold in every clip (`grip()`), those that go along with another's last.
     pub holds: Vec<std::sync::Arc<holds::Hold>>,
     /// How much higher than barefoot it stands in its shoes, once it is [`raised`](Figure::raised).
@@ -273,15 +275,15 @@ pub struct Figure {
     /// Where the clips of each `locomotion()` lie in a blend space.
     pub blend: Vec<(String, Vec<set::Sample>)>,
     /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
-    pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
+    #[serde(with = "crate::shelf::as_meshes")] pub fine: Vec<(u32, u32, std::sync::Arc<Mesh>)>,
     /// The garments, by their `worn` layer, that leave what is under them whole (`hide=False`).
     pub keeps: Vec<u32>,
     /// Its hair, as strands (`groom()`).
-    pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
+    #[serde(skip)] pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
     /// The materials of the strips that stand for them in a game: their faces are left out where strands are drawn.
     pub hairy: Vec<String>,
     /// Its mesh before those strips were put on it.
-    pub bald: Option<std::sync::Arc<crate::groom::cards::Bald>>,
+    #[serde(skip)] pub bald: Option<std::sync::Arc<crate::groom::cards::Bald>>,
     /// Its skin whole, with what clothes hide of it, for hair to grow from: with its weights and materials alone.
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.
@@ -290,6 +292,14 @@ pub struct Figure {
     pub cut: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
+}
+
+impl Figure {
+    /// Whether all of it is in what is written of it: its clips and its hair are kept by themselves.
+    pub fn whole_on_disk(&self) -> bool {
+        self.clips.is_empty() && self.grooms.is_empty() && self.bald.is_none() && self.bare.iter().all(|b| b.whole_on_disk())
+            && self.sways.iter().all(|s| s.wall.whole_on_disk() && match &s.kind { swing::Kind::Sheet { sheet, .. } => sheet.whole_on_disk(), _ => true })
+    }
 }
 
 /// Marks a body's hands and feet on its mesh as what is looked at closest: more of the pictures goes to them, and less to

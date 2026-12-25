@@ -15,12 +15,12 @@ const LINES: usize = 8;
 const PLACES: usize = 7;
 
 /// What the clips of a figure make of its hair: bones after those it had, their poses, and what the guides hang on.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Swayed {
     joints: Vec<Joint>,
     clips: Vec<Vec<Vec<Trs>>>,
     chains: Vec<Chain>,
-    said: Vec<Said>,
+    #[serde(with = "crate::shelf::as_json")] said: Vec<Said>,
     /// Of each groom, where its guides hang on other bones than before.
     hang: Vec<Option<Vec<Hang>>>,
 }
@@ -102,7 +102,7 @@ impl Groom {
 }
 
 /// The hair of a figure in each of its clips.
-pub fn swayed(f: &Figure, kept: &Kept) -> Swayed {
+pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
     let mut out = Swayed { clips: f.clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect(), ..Default::default() };
     let mut sways = Vec::new();
     // Of each line of each groom: its first bone among the new ones, and how many.
@@ -112,6 +112,17 @@ pub fn swayed(f: &Figure, kept: &Kept) -> Swayed {
     let all: Vec<(V3, f32)> = grooms.iter().flat_map(|g| &g.0).flat_map(|l| { let mut s = 0.; l.nodes.iter().enumerate().map(move |(k, p)| { if k > 0 { s += len(sub(*p, l.nodes[k - 1])) } (*p, s * 1.5) }) }).collect();
     if all.is_empty() { return Swayed { hang: vec![None; f.grooms.len()], ..out } }
     let under = Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), joints: f.joints.clone(), ..Default::default() };
+    // A hat goes with the head and the hair under it: beside its brim a lock would be thrown out from under it.
+    let under = match (&f.bare, f.joints.iter().position(|j| crate::rig::moved::plain(&j.name) == "head")) {
+        (Some(bare), Some(head)) => {
+            let own: std::collections::HashSet<[u32; 3]> = bare.mesh.positions.iter().map(|p| p.map(f32::to_bits)).collect();
+            let hat = |v: u32| !own.contains(&under.mesh.positions[v as usize].map(f32::to_bits)) && under.skin[v as usize].iter().filter(|h| h.0 as usize == head).map(|h| h.1).sum::<f32>() > 0.99;
+            let tris: Vec<[u32; 3]> = under.mesh.tris().collect();
+            let on: Vec<bool> = tris.iter().map(|t| !t.iter().all(|v| hat(*v))).collect();
+            if on.contains(&false) { under.with_faces(|t| on[t]) } else { under }
+        }
+        _ => under,
+    };
     let wall = crate::rig::swing::wall(&under, f, false, &all);
     for (g, (lines, by)) in f.grooms.iter().zip(grooms) {
         let mut firsts = Vec::new();
@@ -125,7 +136,7 @@ pub fn swayed(f: &Figure, kept: &Kept) -> Swayed {
         at.push((firsts, by));
     }
     let bare = Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), joints: f.joints.clone(), ..Default::default() };
-    let made = crate::rig::swing::swung(&bare, &sways, &f.clips, kept);
+    let made = crate::rig::swing::swung(&bare, &sways, &f.clips, kept, quick);
     (out.joints, out.clips, out.chains, out.said) = (made.joints, made.clips, made.chains, made.said);
     out.hang = f.grooms.iter().zip(&at).map(|(g, (firsts, by))| (!firsts.is_empty()).then(|| {
         by.par_iter().enumerate().flat_map_iter(|(i, by)| (0..g.n).map(move |k| {

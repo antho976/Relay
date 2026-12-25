@@ -13,6 +13,7 @@ pub mod solve;
 pub mod sway;
 pub mod trim;
 pub mod wear;
+pub mod worn;
 pub mod slack;
 pub mod tuck;
 pub mod untangle;
@@ -34,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 19";
+const VERSION: &str = "cloth 20";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -121,6 +122,10 @@ pub fn keep_in(dir: PathBuf) {
     }
 }
 
+/// Lets go of all that fell, but for what is on the disk: for a test of what is made anew.
+#[doc(hidden)]
+pub fn forget() { held().lock().unwrap_or_else(|e| e.into_inner()).0.clear() }
+
 fn key(f: &Fall, files: &Files) -> Key {
     let mut h = blake3::Hasher::new();
     h.update(VERSION.as_bytes()).update(serde_json::to_string(f).expect("cloth").as_bytes());
@@ -146,7 +151,11 @@ pub fn ahead(falls: &[&Fall], files: &Files) {
     let many = (crate::threads::allowed() / 3).clamp(1, falls.len().max(1));
     if falls.len() < 2 || many < 2 { return }
     let job = crate::jobs::mine();
-    std::thread::scope(|s| (0..many).for_each(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }); }));
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..many).map(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }) }).collect();
+        // With its own word, which tells a call that was ended from one that failed: a scope says of either that a thread panicked.
+        for t in all { if let Err(e) = t.join() { std::panic::resume_unwind(e) } }
+    });
 }
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.
@@ -223,6 +232,7 @@ fn cut(f: &Fall, files: &Files, body: Option<&Figure>, walls: &[Wall]) -> Result
         Cut::Pillow { w, h, fill, pucker } => pattern::pillow(*w, *h, f.step, *fill, *pucker),
         Cut::Cushion { w, d, h, r, fill, pucker } => pattern::cushion(*w, *d, *h, *r, f.step, *fill, *pucker)?,
         Cut::Curtain { w, h, span, folds } => pattern::curtain(*w, *h, *span, *folds, f.step, f.seed),
+        Cut::Wear(w) if worn::known(&w.kind) => worn::laid(w, wear::laid(w, files)?.as_deref(), &walls[walls.len() - 1], f.step, f.gap, f.seed as u32)?,
         Cut::Wear(w) => wear::shell(w, files, &walls[walls.len() - 1], f.step, f.gap, f.seed as u32)?,
         Cut::Hang(h) => hang::hung(h, body, walls, f.step, f.gap + 0.002)?,
         Cut::Scarf(s) => hang::round(s, body, walls, f.step, f.gap + 0.002, f.seed)?,
@@ -300,13 +310,13 @@ fn names(p: &Pattern) -> String {
 }
 
 fn rules<'a>(f: &Fall, walls: &'a [Wall]) -> Rules<'a> {
-    Rules { walls, floor: f.floor, gap: f.gap, least: f.least, apart: if f.layers { (f.gap * 1.3).min(f.step * 0.6) } else { 0. }, friction: f.friction, gravity: 9.81 * f.gravity, wind: f.wind, air: f.fabric.air, time: f.time, from: 0., rate: (24. / f.step).clamp(1000., 3000.) * if matches!(f.cut, Cut::Wear(_)) { 1.5 } else { 1. } }
+    Rules { walls, floor: f.floor, gap: f.gap, least: f.least, apart: if f.layers { (f.gap * 1.3).min(f.step * 0.6) } else { 0. }, friction: f.friction, gravity: 9.81 * f.gravity, wind: f.wind, air: f.fabric.air, time: f.time, from: 0., rate: (24. / f.step).clamp(1000., 3000.) * if matches!(f.cut, Cut::Wear(_)) { 1.5 } else { 1. }, easy: if f.quick { 5. } else { 1. } }
 }
 
 /// Only its end, with a little longer to come to rest: for a cloth that has fallen as a coarser one.
 fn settle(r: &mut Rules) {
     r.from = (r.time - 1.).max(r.time * 0.5);
-    r.time = r.from + 2.;
+    r.time = r.from + if r.easy > 1. { 0.8 } else { 2. };
 }
 
 /// Where each point of a cloth comes to lie by a fall of the same cloth of half as many threads each
@@ -392,7 +402,7 @@ fn thinner(p: &Pattern, cut: &Cut) -> Pattern {
     }
     o.held = p.held.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect();
     o.held.sort_unstable();
-    if let Cut::Wear(w) = cut { o.slack = p.slack.clone(); o.arms = p.arms.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect(); o.sides = Some(wear::sides(&o.at, &o.tris, &o.flat, w, 0.002, p.slack.as_deref().map(|s| (s, &o.arms[..])))) }
+    if let Cut::Wear(w) = cut { o.slack = p.slack.clone(); o.arms = p.arms.iter().map(|v| to[*v as usize]).filter(|v| *v != u32::MAX).collect(); o.sides = Some(if worn::known(&w.kind) { worn::sides(&w.kind, &o) } else { wear::sides(&o.at, &o.tris, &o.flat, w, 0.002, p.slack.as_deref().map(|s| (s, &o.arms[..]))) }) }
     o
 }
 
@@ -458,6 +468,7 @@ fn armoured(s: &Shape) -> Option<bool> {
 fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh], within: Option<[V; 2]>) -> Result<Fallen, String> {
     // What it lies on may be cloth that had to fall first: that is not its own time.
     let t = std::time::Instant::now();
+    let mut clock = crate::now::clock("cloth");
     // A body is several skins, one in the other where the head comes out of the neck, and armour many thin
     // plates over each other, which cloth could get between: one skin round all of it.
     let between = if let Cut::Wear(w) = &f.cut { wear::legs_of(w, files)? } else { None };
@@ -478,7 +489,9 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
         _ => Wall::new(m),
     }).collect();
     if let Some(w) = walls.last_mut() { w.ends = ends }
+    clock.at("what it falls on");
     let mut p = cut(f, files, body, &walls)?;
+    clock.at("cut");
     if p.at.len() > 60_000 {
         return Err(format!("{} points is more than cloth is worked with (60,000): use a larger step than {} m", p.at.len(), f.step));
     }
@@ -494,7 +507,9 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
         out_of(&mut b, &walls, f.floor, f.gap, f.least);
         settle(&mut rules);
     }
+    clock.at("falls as a coarser one");
     let fell = fall(&mut b, &rules)?;
+    clock.at("falls");
     // How far its threads are pulled, before the last touch: that slides the points of an uneven grid along the cloth.
     let mut long: Vec<f64> = b.ties.iter().filter(|t| t.k >= f.fabric.stretch * if p.woven { 0.8 } else { 0.4 }).map(|t| len(sub(b.at[t.v[0] as usize], b.at[t.v[1] as usize])) / t.rest - 1.).collect();
     long.sort_unstable_by(f64::total_cmp);
@@ -532,6 +547,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
             if crossings(&b.at, &b.tris, f.step) >= through { b.at = was; break }
         }
     }
+    clock.at("last touches");
     let x = std::mem::take(&mut b.at);
     use rayon::prelude::*;
     let skin = |q: V| walls.iter().filter_map(|w| w.look(q, 0.1)).map(|l| l.0).chain(f.floor.map(|z| q[2] - z)).fold(f64::MAX, f64::min);
@@ -542,7 +558,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     let r = |x: f64, k: f64| (x * k).round() / k;
     let mut said = Said { points: p.at.len(), seconds: r(fell.seconds, 100.), ms: r(t.elapsed().as_secs_f64() * 1e3, 1.), settled: fell.speed[1] < 0.03, speed_mm: r(fell.speed[1] * 1e3, 10.), stretch: r(stretch, 10.), inside_mm: r(inside * 1e3, 10.), crossings, findings: Vec::new() };
     let mut say = |bad: bool, message: String, fix: String| said.findings.push(Finding { message, fix, bad });
-    if fell.speed[1] >= 0.03 && f.wind == [0.; 3] {
+    if fell.speed[1] >= 0.03 && !f.quick && f.wind == [0.; 3] {
         say(false, format!("the cloth still moves at {:.0} mm a second after {:.1} s", fell.speed[1] * 1e3, fell.seconds), format!("give it more time: time={}", f.time * 2.));
     }
     // What is blown up is meant to be tight.
@@ -771,6 +787,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
             // Which side of it a face is on, for what is worn over and under it.
             let (n, front) = (o.faces(), m.faces());
             o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
+            if let Cut::Wear(w) = &c.fall.cut { if w.kind == "apron" { o.append(&worn::tied(w, p, c.t, files)?) } }
             if let Some(t) = &c.trim {
                 if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
             }
@@ -1325,6 +1342,52 @@ pub fn finer(s: &Shape, edge: f64, under: f64) -> Shape {
     }))
 }
 
+/// The same shape for a quick look: cloth in it that is not there yet is to fall as a sheet of half as many threads each
+/// way, an eighth of the work, and less of everything after it. What fell already is taken as it is, so only a changed
+/// garment and those over it fall. None where nothing changes.
+pub fn drafted(s: &Shape, files: &Files) -> Option<Shape> {
+    use crate::recipe::Solid;
+    let Shape::Solid(b) = s else { return None };
+    Some(Shape::Solid(Box::new(match b.as_ref() {
+        Solid::Cloth(c) => Solid::Cloth(Box::new(Cloth { fall: coarser(&c.fall, files)?, under: None, ..(**c).clone() })),
+        Solid::Body(f) => Solid::Body(Box::new(drafted_on(f, files)?)),
+        Solid::Moved { of, xf } => Solid::Moved { of: drafted(of, files)?, xf: *xf },
+        Solid::Smooth { of, steps, sharp } => Solid::Smooth { of: drafted(of, files)?, steps: *steps, sharp: *sharp },
+        Solid::Fewer { of, tris, error } => Solid::Fewer { of: drafted(of, files)?, tris: *tris, error: *error },
+        _ => return None,
+    })))
+}
+
+/// A figure with its cloth so; none where all of it is there.
+pub fn drafted_on(f: &crate::recipe::FigureRecipe, files: &Files) -> Option<crate::recipe::FigureRecipe> {
+    let mut f = f.clone();
+    let mut any = false;
+    for w in &mut f.parts {
+        if let Some(s) = drafted(&w.part.shape, files) { w.part.shape = s; any = true }
+    }
+    any.then_some(f)
+}
+
+fn coarser(f: &Fall, files: &Files) -> Option<Fall> {
+    if there(&key(f, files)) { return None }
+    let mut g = f.clone();
+    g.on.iter_mut().for_each(|s| if let Some(d) = drafted(s, files) { *s = d });
+    match &mut g.cut {
+        Cut::Wear(w) => if let Some(d) = drafted(&w.on, files) { w.on = d },
+        Cut::Sewn(s) => if let Some(d) = s.edge.as_ref().and_then(|e| drafted(e, files)) { s.edge = Some(d) },
+        _ => {}
+    }
+    let loose = match &g.cut { Cut::Wear(_) | Cut::Hang(_) => true, Cut::Scarf(s) => s.h / s.folds as f64 > f.step * 12., _ => false };
+    if loose { (g.step, g.quick) = (f.step * 2., true) }
+    (g != *f).then_some(g)
+}
+
+/// Whether a cloth fell already, here or for another process.
+fn there(key: &Key) -> bool {
+    if held().lock().unwrap_or_else(|e| e.into_inner()).0.get(key).is_some_and(|(s, _)| matches!(s.get(), Some(Ok(_)))) { return true }
+    DISK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|d| d.join(format!("{}.cloth", crate::cache::hex(key))).exists())
+}
+
 /// The same garment, or what is sewn on it, where it lies under what is worn over it.
 pub fn laid_under(s: &mut Shape, at: &Arc<Vec<[f32; 3]>>) {
     use crate::recipe::Solid;
@@ -1371,7 +1434,7 @@ pub fn hangs(s: &Shape) -> bool {
     use crate::recipe::Solid::{Cloth, Fewer, Moved, Smooth};
     let Shape::Solid(s) = s else { return false };
     match s.as_ref() {
-        Cloth(c) => c.cord.is_none() && c.extra.is_none() && matches!(&c.fall.cut, Cut::Wear(w) if w.skirt.is_some()),
+        Cloth(c) => c.cord.is_none() && c.extra.is_none() && matches!(&c.fall.cut, Cut::Wear(w) if w.skirt.is_some() && w.kind != "shawl"),
         Moved { of, .. } | Smooth { of, .. } | Fewer { of, .. } => hangs(of),
         _ => false,
     }

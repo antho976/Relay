@@ -32,8 +32,9 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
     let bald = f.bald.as_ref().and_then(|b| b.of(&f.mesh)).map(|m| Arc::new(Bald::new(drawn(m, &keeps), &mesh)));
     Ok(Figure {
         name: name.into(), named: f.named.clone(), joints: f.joints.clone(), skin: f.skin.clone(), mesh, morphs: f.morphs.clone(), mats: read.mats, look: read.look,
-        // A file does not say which of its clips go round, nor what is round the body in them.
-        clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), ..Default::default() }).collect(),
+        // A file does not say which of its clips go round. What is round the body in them no file has either, and a
+        // picture does: one who sits, sits on the bench.
+        clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), stage: c.stage.clone(), props: c.props.clone(), ..Default::default() }).collect(),
         hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, ..Default::default()
     })
 }
@@ -99,6 +100,10 @@ mod tests {
         let short = filed(f, maps, "A").unwrap();
         assert_eq!((&long.mats, long.look == short.look, long.joints.len(), long.clips.len()), (&short.mats, true, short.joints.len(), short.clips.len()));
         assert_eq!((&long.clips[0].name, long.clips[0].frames.len(), long.clips[0].looped), (&short.clips[0].name, short.clips[0].frames.len(), short.clips[0].looped));
+        // What it sits on is in no file, and in every picture.
+        let mut sits = (**f).clone();
+        sits.clips[0].stage.put("bench".into(), Mesh::from_triangles(vec![[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], &[[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]]));
+        assert_eq!(filed(&sits, super::super::calls::within(f.maps.as_ref().unwrap()), "A").unwrap().clips[0].stage.things.len(), 1);
         assert_eq!(long.morphs.iter().map(|m| &m.name).collect::<Vec<_>>(), short.morphs.iter().map(|m| &m.name).collect::<Vec<_>>());
         let (a, b) = (faces(&long), faces(&short));
         assert_eq!(a.len(), b.len());

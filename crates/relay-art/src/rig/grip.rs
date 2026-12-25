@@ -12,7 +12,7 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::bvh::Bvh;
 use relay_mesh::Mesh;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     /// All fingers round a handle, the thumb over them.
@@ -149,7 +149,7 @@ impl Thing {
 
 /// What a thing is like where it is taken: its middle there, the way it is longest, across that the
 /// wider and the thinner way, and half its size along each.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Shape {
     pub at: V3,
     pub ways: [V3; 3],
@@ -264,7 +264,7 @@ pub fn suits(s: &Shape, k: f32) -> Kind {
 pub type Held = Trs;
 
 /// A grip worked out.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Grip {
     pub kind: Kind,
     pub digits: Digits,

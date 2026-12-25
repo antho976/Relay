@@ -104,6 +104,8 @@ const ALONE: usize = 1024;
 const NEAR: f64 = 0.03;
 /// The furthest a push out of a limb may send cloth on its way, a step: no faster than limbs themselves go.
 const KICK: f64 = 0.002;
+/// From so far outside to inside, both together, no point of a line comes in one moment.
+const LEAP: f64 = 0.03;
 /// How much more easily a length is pushed together than pulled: cloth folds finer than its points show.
 const SOFT: f64 = 300.;
 
@@ -126,6 +128,8 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     let mut was = x.to_vec();
     let mut last: Vec<Option<u32>> = vec![None; n];
     let Some(first) = moments.first() else { return out };
+    // A line of hair, a strap: a few points far apart, that go round a jaw's corner into it between two moments.
+    let line = b.tris.is_empty();
     // One tree over the wall, which goes along with it: a moment's end is the next one's start.
     let mut wall = Bvh::new(l.wall.iter().map(|t| t.map(|v| first.wall[v as usize])).collect());
     let round = Round::new(l.wall, first.wall.len());
@@ -143,8 +147,8 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
         // What each point is near, for the whole of this moment: it then goes along with that.
         let tree = &wall;
         let mut touches: Vec<Touch> = near.iter().flatten().map(|n| n.0).collect();
-        // Half way along each thread the same.
-        let mut mids: Vec<Touch> = if !l.care { Vec::new() } else { b.ties.par_iter().enumerate().with_min_len(ALONE).filter(|(_, t)| w[t.v[0] as usize] + w[t.v[1] as usize] > 0.).filter_map(|(i, t)| touch(tree, &round, &from.wall, i as u32, mul(add(x[t.v[0] as usize], x[t.v[1] as usize]), 0.5), REACH / 2., near[t.v[0] as usize].map(|n| n.0.t)).map(|n| n.0)).collect() };
+        // Half way along each thread the same; not of a line, whose few points are so far apart that what is between them lies in a neck at rest.
+        let mut mids: Vec<Touch> = if !l.care || line { Vec::new() } else { b.ties.par_iter().enumerate().with_min_len(ALONE).filter(|(_, t)| w[t.v[0] as usize] + w[t.v[1] as usize] > 0.).filter_map(|(i, t)| touch(tree, &round, &from.wall, i as u32, mul(add(x[t.v[0] as usize], x[t.v[1] as usize]), 0.5), REACH / 2., near[t.v[0] as usize].map(|n| n.0.t)).map(|n| n.0)).collect() };
         if l.care {
             // The side each point was last on: a limb that went past it is behind it, not in front.
             touches.iter_mut().for_each(|h| {
@@ -153,7 +157,8 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let side = |t: u32| { let [a, b, c] = tree.triangles()[t as usize].map(wide); let q = wide(relay_mesh::bvh::closest_on_tri(narrow(p), &tree.triangles()[t as usize])); (q, dot(sub(p, q), unit(cross(sub(b, a), sub(c, a)))), len(sub(p, q))) };
                 let now = side(h.t);
                 match last[i] {
-                    Some(t) if now.1 < -0.006 => {
+                    // Beside a face, off its corner, a lock is under its plane and yet outside.
+                    Some(t) if now.1 < -0.006 && !(line && h.way.is_some()) => {
                         let was = side(t);
                         if was.2 < LAST {
                             if let Some(again) = share(tree, i as u32, t, was.0) { *h = again }
@@ -272,11 +277,12 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                     continue;
                 }
                 if deep > 0. && near <= l.gap[i] + if l.care { 0.12 } else { NEAR } {
+                    let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);
+                    let thrown = sub(x[i], was[i]);
                     x[i] = add(x[i], mul(n, deep));
                     // Brought out from deep in a limb it is put there, not thrown there.
-                    if l.care && deep > KICK { was[i] = add(was[i], mul(n, deep - KICK)) }
+                    if line { was[i] = add(was[i], unthrown(thrown, went, n, deep)) } else if l.care && deep > KICK { was[i] = add(was[i], mul(n, deep - KICK)) }
                     // What rubs goes along with what it rubs on, as much as the push is hard.
-                    let went = mul(part(&|v| sub(wide(to.wall[v]), wide(from.wall[v]))), 1. / l.steps as f64);
                     let d = sub(sub(x[i], was[i]), went);
                     let slide = sub(d, mul(n, dot(d, n)));
                     let far = len(slide);
@@ -328,6 +334,13 @@ fn face(h: &Touch, up: [V; 2]) -> V {
     unit(h.way.map_or(up[1], |way| add(way, sub(up[1], up[0]))))
 }
 
+/// How much of a push `deep` out of a wall along `n` is not to send a point on its way: all that would have it leave
+/// faster than the wall itself goes there, or than it did. `moved`, `went`: how far it and the wall went in this step.
+fn unthrown(moved: V, went: V, n: V, deep: f64) -> V {
+    let was = dot(moved, n);
+    mul(n, (was + deep - dot(went, n).max(was)).max(0.))
+}
+
 /// How far a point is off a wall whose nearest place to it is `q`, below zero inside, and the way out.
 /// On an edge or a corner the side is told by all the faces that meet there: `up`, at the triangle's corners.
 fn off(tree: &Bvh, up: &dyn Fn() -> [[f32; 3]; 3], h: &Touch, p: V, q: V) -> (f64, V) {
@@ -374,11 +387,19 @@ fn touch(tree: &Bvh, round: &Round, wall: &[[f32; 3]], v: u32, p: V, reach: f32,
     Some((Touch { way: (d > 1e-4).then_some(way), ..h }, d, way))
 }
 
+/// Off the corner of a jaw or a collar's edge the faces that meet there may have a point in the air behind them, and one 34 mm off
+/// was taken for one 34 mm in and drawn through the head. Nothing goes so far in one moment past what pushes it: it is still outside.
+fn still_out((h, d, way): (Touch, f64, V), was: Option<f64>) -> (Touch, f64, V) {
+    if d < 0. && was.is_some_and(|w| w > 0. && w - d > LEAP) { let way = mul(way, -1.); (Touch { way: Some(way), ..h }, -d, way) } else { (h, d, way) }
+}
+
 /// What each point that is free is near. `was`: what it was near a moment ago, which is not far from that.
 fn look(l: &Loose, x: &[V], tree: &Bvh, round: &Round, wall: &[[f32; 3]], was: &[Near]) -> Vec<Near> {
     x.par_iter().enumerate().with_min_len(ALONE).map(|(i, p)| {
         if l.free[i] <= 0. { return None }
-        touch(tree, round, wall, i as u32, *p, REACH, was.get(i).and_then(|n| n.map(|n| n.0.t)))
+        let was = was.get(i).copied().flatten();
+        let n = touch(tree, round, wall, i as u32, *p, REACH, was.map(|n| n.0.t))?;
+        Some(if l.body.tris.is_empty() { still_out(n, was.map(|n| n.1)) } else { n })
     }).collect()
 }
 

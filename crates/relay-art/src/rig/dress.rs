@@ -7,6 +7,7 @@
 use super::{hang, Figure};
 use crate::cloth::Sewn;
 use rayon::prelude::*;
+use std::sync::Arc;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use relay_mesh::Mesh;
@@ -18,8 +19,27 @@ const NEAR: f32 = 0.012;
 const FAR: f32 = 0.09;
 
 /// The weights of the points of a garment `m`, by the sheet it fell as: both of its sides get
-/// the same. Then those of the sheet's own points.
-pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weights>, Vec<Weights>) {
+/// the same. Then those of the sheet's own points. `quick`: tried in its poses but twice.
+pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure, quick: bool) -> (Vec<Weights>, Vec<Weights>) {
+    // It goes by the bones and how high it stands, and is given no more: so its key says all there is.
+    let f = &Figure { joints: f.joints.clone(), pitch: f.pitch, high: f.high, ..Default::default() };
+    let Some(d) = crate::tex::shelf::disk() else { return found(m, sewn, under, f, quick) };
+    let key = {
+        use crate::cache::{floats, put};
+        let mut h = blake3::Hasher::new();
+        h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(if quick { b"quick" } else { b"" }).update(&postcard::to_allocvec(&(&f.joints, [f.pitch, f.high], under.mesh.u32s("worn"), &sewn.fabric, &sewn.held, sewn.t, sewn.strap, &sewn.ride, &sewn.edges, &sewn.points, &sewn.tris)).expect("numbers"));
+        for m in [m, &under.mesh] { h.update(&[m.positions.len() as u64, m.corner_verts.len() as u64].map(u64::to_le_bytes).concat()); put(&mut h, floats(&m.positions).chain(m.corner_verts.iter().copied())) }
+        put(&mut h, under.skin.iter().flatten().flat_map(|(j, w)| [*j as u32, w.to_bits()]));
+        *h.finalize().as_bytes()
+    };
+    if let Some(w) = crate::shelf::thing(&d, "dress", &key) { return w }
+    let from = std::time::Instant::now();
+    let w = Arc::new(found(m, sewn, under, f, quick));
+    if crate::shelf::long(from) { let w = w.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "dress", &key, &*w)) }
+    Arc::unwrap_or_clone(w)
+}
+
+fn found(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure, quick: bool) -> (Vec<Weights>, Vec<Weights>) {
     if sewn.strap {
         let sheet = sheet(sewn, under, f, false);
         let whole = Figure { mesh: Mesh::from_triangles(sewn.points.iter().map(|p| p.0).collect(), &sewn.tris), skin: sheet.iter().cloned().map(hang).collect(), ..Default::default() };
@@ -28,11 +48,15 @@ pub fn weights(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weight
     if let Some(r) = &sewn.ride {
         // Folds go along with the smooth sheet they stand on, and that hangs as a garment does.
         let (few, own) = (Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: sewn.fabric, t: sewn.t, ..Default::default() }, |w: &[Weights]| -> Vec<super::Hang> { ridden(&r.with(), w).into_iter().map(|w| hang(most(w, 4))).collect() });
-        let sheet = tried(&few, self::sheet(&few, under, f, false), under, f);
+        let sheet = tried(&few, self::sheet(&few, under, f, false), under, f, quick);
         let whole = Figure { mesh: Mesh::from_triangles(sewn.points.iter().map(|p| p.0).collect(), &sewn.tris), skin: own(&sheet), ..Default::default() };
         return (sewn_on(m, &whole, sewn.t), sheet);
     }
-    let sheet = tried(sewn, sheet(sewn, under, f, true), under, f);
+    let mut clock = crate::now::clock("weights");
+    let sheet = sheet(sewn, under, f, true);
+    clock.at("of its sheet");
+    let sheet = tried(sewn, sheet, under, f, quick);
+    clock.at("tried in poses");
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let whole = Figure { mesh: Mesh::from_triangles(pts, &sewn.tris), skin: sheet.iter().cloned().map(hang).collect(), ..Default::default() };
     (sewn_on(m, &whole, sewn.t), sheet)
@@ -344,7 +368,7 @@ const TURNS: usize = 16;
 
 /// The weights changed until the garment stays outside of what is under it, tried in the poses a body
 /// takes: where it went inside it is given shares of the bones that take it out again.
-fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<Weights> {
+fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure, quick: bool) -> Vec<Weights> {
     let body = seen(under);
     let bones = Figure { joints: f.joints.clone(), skin: under.skin.clone(), ..Default::default() };
     // A sleeve is asked of its arm alone first: in an armpit the side is nearer, and what is deep in the arm is outside of that.
@@ -352,7 +376,7 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
     let arm = crate::cloth::wear::arm_bones(f, &names);
     let of_arm: Vec<bool> = under.skin.iter().map(|h| h.iter().filter(|(j, _)| arm[*j as usize]).map(|x| x.1).sum::<f32>() > 0.6).collect();
     let arms: Vec<[u32; 3]> = if sewn.points.iter().any(|p| p.1) { body.iter().filter(|t| t.iter().all(|v| of_arm[*v as usize])).copied().collect() } else { Vec::new() };
-    let poses: Vec<Pose> = super::range::poses(&bones, true).iter().map(|p| {
+    let poses: Vec<Pose> = super::range::poses(&bones, true).iter().step_by(if quick { 3 } else { 1 }).map(|p| {
         let by = f.moves(p);
         Pose { wall: Skin::new(under, &body, &by), arm: Skin::new(under, &arms, &by).open(&arms, under.mesh.vertices()), by }
     }).collect();
@@ -365,7 +389,7 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
     let back = back(f);
     // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
     let sleeved = !arms.is_empty();
-    for turn in 0..if sleeved { TURNS } else { 6 } {
+    for turn in 0..if quick { 2 } else if sleeved { TURNS } else { 6 } {
         w.iter_mut().for_each(|w| *w = few(std::mem::take(w), 4, &back));
         let next: Vec<Option<Weights>> = (0..pts.len()).into_par_iter().with_min_len(64).map(|v| {
             // Where each pose would have it.

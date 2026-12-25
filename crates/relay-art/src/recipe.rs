@@ -278,6 +278,9 @@ pub struct Fall {
     pub least: f64,
     /// It does not pass through itself.
     pub layers: bool,
+    /// For a quick look: it is let be as soon as it nearly lies still.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quick: bool,
 }
 
 /// How cloth is cut and laid.
@@ -435,7 +438,7 @@ pub enum Pin {
 
 /// What a fabric weighs (kg a square metre), and how it takes stretching, slanting (N a metre)
 /// and bending (N m).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 pub struct Fabric {
     pub weight: f64,
     pub stretch: f64,
@@ -567,7 +570,7 @@ pub struct AssetRecipe {
 }
 
 /// A place on a figure: a point of the model, or from a bone (`hand_r`, `hand_r+0,0.1,0`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Spot {
     At([f64; 3]),
@@ -583,6 +586,17 @@ pub struct TwistRecipe {
     pub bend: bool,
     #[serde(skip)]
     pub span: Span,
+}
+
+/// Whether a figure is for a quick look ([`crate::cloth::drafted`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Draft {
+    #[default]
+    No,
+    /// It may be one: what has to be made anew is made coarser, what is there whole is taken.
+    May,
+    /// It is one: some of its cloth is coarser than it will be. Nothing of it is ever taken for the finished one.
+    Is,
 }
 
 /// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
@@ -659,6 +673,8 @@ pub struct FigureRecipe {
     /// Where the clips of a set lie in a blend space (`locomotion()`): the manifest's.
     #[serde(skip)]
     pub blend: Vec<(String, Vec<crate::rig::set::Sample>)>,
+    #[serde(skip)]
+    pub draft: Draft,
     #[serde(skip)]
     pub span: Span,
 }
@@ -985,7 +1001,7 @@ pub struct Worn {
 
 /// How far something worn swings: 1 as its cloth does, less as if it were stiffer; and the most
 /// bones it may take, 0 for as many as it needs.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 pub struct Swing {
     pub amount: f64,
     pub bones: u32,
@@ -1106,7 +1122,7 @@ pub enum Act {
 
 /// A bone's place over a time that the finished clip must keep: near a place (which may move),
 /// still, or above or below a height; within `within` metres.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Expect {
     pub bone: String,
     pub near: Vec<(f64, Spot)>,

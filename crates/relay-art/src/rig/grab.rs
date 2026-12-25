@@ -47,7 +47,7 @@ pub struct Grab {
 }
 
 /// Something that is taken in a clip: where it is each frame, from where the scene has it, and by which hands.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Prop {
     pub name: String,
     /// The thing of the scene; none for one that hangs on a bone, whose frames say where it is.

@@ -21,6 +21,7 @@ pub mod hang;
 pub mod head;
 pub mod lump;
 pub mod roll;
+pub mod sinew;
 pub mod strand;
 pub mod muscle;
 pub mod skin;
@@ -51,13 +52,13 @@ pub struct More {
 }
 
 /// One body, as triangles in groups that are not joined to each other, the skin first.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Human {
     pub parts: Vec<Group>,
     pub names: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Group {
     pub at: Vec<V3>,
     pub tris: Vec<[u32; 3]>,
@@ -94,7 +95,17 @@ pub fn kept(key: String, make: impl FnOnce() -> Result<Human, String>) -> Result
     if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == key) {
         return Ok(h.clone());
     }
-    let made = Arc::new(make()?);
+    // On the disk too: every call with no daemon makes the body its clothes are cut on, and then the one that wears them.
+    let disk = crate::tex::shelf::disk().map(|d| (d, *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(key.as_bytes()).finalize().as_bytes()));
+    let made = match disk.as_ref().and_then(|(d, k)| crate::shelf::thing::<Human>(d, "human", k)) {
+        Some(h) => Arc::new(h),
+        None => {
+            let from = std::time::Instant::now();
+            let h = Arc::new(make()?);
+            if let Some((d, k)) = disk.filter(|_| crate::shelf::long(from)) { let h = h.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "human", &k, &*h)) }
+            h
+        }
+    };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     kept.retain(|k| k.0 != key);
     kept.insert(0, (key, made.clone()));
@@ -198,7 +209,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let lean = brute.map_or(0.2, |p| p[0]);
     // One made of the field is cut lower. That cut rises away from the neck, so that a neck's slope down to the shoulder is the body's however thick it is.
     // And it falls in front of a fat one, under all its chins.
-    let cut = |z: f32, low: bool, drop: f32| move |p: V3| p[2] - z - if low { 1.1 * (p[0].abs() - slope_from).max(0.) } else { lean * (p[1] - neck_y) } + if drop > 0. { (1.5 * (throat - p[1])).clamp(0., drop) } else { 0. };
+    let cut = |z: f32, low: bool, drop: f32| move |p: V3| p[2] - z - if low { 1.1 * (p[0].abs() - slope_from).max(0.) } else { lean * (p[1] - neck_y) + if brute.is_some() { 1.1 * (p[0].abs() - 0.15 * s).max(0.) } else { 0. } } + if drop > 0. { (1.5 * (throat - p[1])).clamp(0., drop) } else { 0. };
     let up_neck = |t: f32| neck[2] + (skull[2] - neck[2]) * t;
     let parting = |pieces: &[Piece]| if let Some([_, z]) = brute { z } else { up_neck(if caged { cast::parting(&b, &Field::new(pieces.to_vec()), cast::place(h, &b).1) } else { 0.42 }) };
     let drop = if fat { 0.14 * s } else { 0. };
@@ -231,10 +242,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     // The legs stand apart however heavy they are.
     let thigh = b.at("thigh_l");
     m.part = Part::Leg;
-    m.put(Shape::Lump(crate::rig::grow::Form::Egg { at: [0., thigh[1], thigh[2] - 0.40 * s], r: [0.006 * s, 0.25 * s, 0.31 * s], turn: crate::rig::grow::rows([0.; 3]) }), What::Take(0.012 * s), false);
+    m.put(Shape::Lump(crate::rig::grow::Form::Egg { at: [0., thigh[1], thigh[2] - 0.40 * s], r: [if brute.is_some() { 0.016 } else { 0.006 } * s, 0.25 * s, 0.31 * s], turn: crate::rig::grow::rows([0.; 3]) }), What::Take(0.012 * s), false);
     if h.weight > 1. || !h.fat.is_empty() {
         // Fat ones all the way down: a slit from the fork to the feet.
-        let ring = |at: f32| field::Ring { at, r: [0.007 * s, 0.007 * s, 0.22 * s, 0.22 * s], off: [0.; 2], square: 2. };
+        let ring = |at: f32| field::Ring { at, r: [if brute.is_some() { 0.015 } else { 0.007 } * s, if brute.is_some() { 0.015 } else { 0.007 } * s, 0.22 * s, 0.22 * s], off: [0.; 2], square: 2. };
         let fork = thigh[2] - 0.075 * s;
         m.put(Shape::Limb(Box::new(field::Limb::new([0., thigh[1], fork], [0., 0., -1.], [1., 0., 0.], &[ring(0.), ring(fork)], [0.004 * s; 2]))), What::Take(0.008 * s), false);
     }
@@ -276,7 +287,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     // As far under the floor as the feet go: great ones melt deeper than a person's. By whole cells, so that his are as they were.
     let under = -0.01 * s - ((-0.01 * s - lo[2]) / nc + 3.).ceil().clamp(0., 60.) * nc;
     let rooms = [
-        room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + 0.16 * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
+        room([0., lo[1], foot_z - 4. * cell], [hi[0], hi[1], if headed { (neck_z + if brute.is_some() { 0.30 } else { 0.16 } * s).min(hi[2]) } else { hi[2] + 2. * cell }], cell),
         room([0., if fat { lo[1] } else { hlo[1] - 2. * hc }, neck_z - 4. * hc - drop], [hhi[0].max(0.) + 3. * hc, hhi[1] + 2. * hc, hhi[2] + 3. * hc], hc),
         Room { at: add(hand_at, add(mul(long, -4. * fc), add(mul(side, -0.075 * k), mul(ahead, -0.05 * k)))), axes: [long, side, ahead], size: [0.25 * k, 0.17 * k, 0.12 * k], cell: fc },
         room([0., ankle[1] - 0.26 * s * h.feet as f32, under], [ankle[0] + 0.12 * s * h.feet as f32, ankle[1] + 0.16 * s * h.feet as f32, foot_z + 4. * nc], nc),
@@ -318,7 +329,9 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let mut skin = std::mem::take(body);
     let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
     if headed && !caged { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| neck_fault(h, e))? }
-    if armed { skin.sew(hand, &at_hand, cell * 1.5).map_err(|e| format!("wrist: {e}"))? }
+    // Its rim is looked for about the wrist alone: under a long arm the same plane goes on through the ankle's.
+    let at_wrist = |p: V3| if len(sub(p, wrist)) < 0.16 * k.max(s) { at_hand(p) } else { f32::MAX };
+    if armed { skin.sew(hand, &at_wrist, cell * 1.5).map_err(|e| format!("wrist: {e}: does its hand touch something of it? arms= or hands= nearer to 1, or another weight=, parts them"))? }
     skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
     // ---- even triangles, as many as were asked for
     let e = face.eye;
@@ -545,6 +558,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         aside(under, "Mouth", false, Some(1.), None);
     }
     if let Some(t) = cast.as_ref().and_then(|c| brute::tusk(h, c, cm)) { aside(t, "Tusk", true, Some(1.), None) }
+    if let Some(t) = cast.as_ref().and_then(|c| brute::socket(h, c, cm)) { aside(t, "Mouth", true, Some(1.), None) }
     // The brows of a head from the cage are drawn on it, hair by hair; one made of the field wears them.
     let (brow, lash, with) = match grown {
         Some((wet, (s, with))) => {

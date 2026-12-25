@@ -18,7 +18,7 @@ relay-solid, the drawing the v5 window already uses.
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
 | Vehicles | `star_vehicle.rs`, `vehicle/` | `f.vehicle()`, `forge.vehicle()`: `shell.rs` (surfaces unrolled to metres, panels cut out of them, sweeps), `rig.rs` (parts, bones, points), `gear.rs` (wheels, seats, steering), one file a kind, `wreck.rs`, `coat.rs` (paint, mud, rust), `moves.rs` (clips) |
 | Finishing | `finish.rs`, `round.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
-| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth; what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (2 GB) |
+| Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (4 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
 | Queries | `query.rs` | bbox, clearance and contact, section, ray, at (with the recipe line), layout faults |
@@ -28,7 +28,7 @@ relay-solid, the drawing the v5 window already uses.
 | Renders | `render/` | Finished pictures: a CPU path tracer over relay-mesh's BVH, its cleaning filter, tone curves, sprite sheets (see Renders) |
 | Air and effects | `fluid/`, `render/volume.rs`, `render/mood.rs`, `effect/`, `video.rs` | Smoke and fire from a small simulation, light in haze, moods; flipbooks for the game; films through ffmpeg (see Atmosphere) |
 | Showing | `show.rs` | What the person sees in the Viewport tab of Relay's window: the last eight steps and their `.glb` files, kept up with builds (see Showing it) |
-| Daemon | `daemon.rs`, `service.rs` | One per user at `$XDG_RUNTIME_DIR/relay-art.sock`, JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
+| Daemon | `daemon.rs`, `service.rs` | One per user and cache folder at `$XDG_RUNTIME_DIR/relay-art.sock` (with another `$XDG_CACHE_HOME` than the usual one: `relay-art-<8 letters of it>.sock`), JSON lines; started by the first call in a process group of its own, outside the calling chat's, gone after 10 idle minutes or once a new build is installed over it; every path confined to the request's worktree, and in a Relay session to its write roots |
 | Faces | `main.rs`, `mcp.rs`, `plugins/art` | `relay-art <call>` and `relay art <call>`; `relay art-mcp` (the Art plugin's MCP server) with art_spec, art_build, art_check, art_query, art_where, art_view, art_diff, art_export, art_rig, art_film, art_convert, art_render, art_effect, art_match, art_trace, art_review, art_brief, art_snap, art_show |
 
 relay-art is its own Cargo workspace: Starlark turns on serde_json's `arbitrary_precision`, which
@@ -83,7 +83,7 @@ What keeps a call safe to make:
   (`render/early.rs`), an open lathe that is cut, and, from the bare body alone, a clip shorter than its moves (`act::soon`). A thing
   worn that is larger both ways than its body, or a lattice that pulls further than what it pulls is long, is refused as metres mistaken.
 - **Long ones.** After four seconds a call says what it is at, on stderr or as the MCP's `notifications/progress` (`now.rs`): the body,
-  its paint, a clip, a picture. One ended from outside (a memory limit, a kill) is told of with what it was at and what it held, by the
+  its paint, a clip, a picture. One killed (a memory limit, a kill) is told of with what it was at and what it held, by the
   client that waited for it or, with `--local`, by the next call.
 - **Exports.** `manifest.json` lists everything the folder holds from that recipe: exporting some
   assets updates their entries and keeps the rest, and a whole export removes the files of assets
@@ -100,7 +100,10 @@ What keeps a call safe to make:
 - **Versions.** `ping` answers the build's `version` and `engine`. A daemon whose program file is
   replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
 - **Calls that end** (`jobs.rs`). A call whose client went away ends at the next part, step, tile or sample it comes to, and what
-  is finished by then is kept. One that comes to none for 10 s takes a daemon with it that works for nobody else. `stop` ends the
+  is finished by then is kept. One that comes to none for 10 s takes a daemon with it that works for nobody else. `stop` ends what its own folder
+  (`--root`) has being made; while calls of other folders are at work it is refused, says whose they are, and the daemon goes once
+  they are done; `stop force=true` ends those too. Whoever waits for a call that was ended is told who ended it, so one who hears
+  nothing had the daemon killed under it, and is told that. With nobody else at work `stop` ends the
   daemon within a second or two and says which calls it `left` and how the graphics card was (`card`): it takes no new work, what
   it is at is waited for, and it is let go of, for a shader that still runs when its program ends is a fault of the whole card,
   the desktop's part of it too. `kill` (SIGTERM) does the same; `kill -9` is for one that does not listen. `stats` lists every
@@ -132,10 +135,20 @@ and assets have a cap of their own above that, an eighth of the machine's memory
 of (`render/keep.rs`) and the last bodies clothes were made on (`rig/make.rs`) are counted, but go only by their own rules. A new
 kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never in a list that goes by how many it has.
 
-Disk (`~/.cache/relay-art`, 2 GB, `RELAY_ART_DISK_MB`): what fell (`cloth/`), each set of painted pictures (`maps/`, `tex/shelf.rs`) and what
-was measured of a figure (`said/`), so that a call with `--local`, or a daemon started anew, makes the body and its clips again and
-paints only the set whose stuff changed. The keys hold the program itself: another build reads none of it. What was not asked for
-longest goes first; it is trimmed as it is written, by a call with no daemon too.
+Disk (`~/.cache/relay-art`, 4 GB, `RELAY_ART_DISK_MB`): every stage of a figure that took over 250 ms, each by all it came from and
+nothing else, so that a call with `--local`, or a daemon started anew, makes again what an edit changed and no more: what fell
+(`cloth/`), the weights of each garment (`dress/`), the body (`bodies/`), its clips, how its cloth swings (`swings/`, `swung/`), the shapes and hidden faces
+of its clothes (`mended/`), its hair (`hair/`, found by the room it grew in, `rooms/`) and the strips of that (`cards/`), the smoke of a still (`smoke/`), the layout and
+rays under its pictures (`baked/`, `probes/`), the last painting (`painted/`: a new colour paints its own material's pixels over
+it), whole sets of pictures (`maps/`) and what was measured of it (`said/`). They are written by a thread of their own once the answer is out; `--local` ends when that is done
+(`shelf.rs`, `later`, `settled`). A stage is a type that says itself how it is written (serde, `postcard`), read by `Engine::had` and
+written by `Engine::keep`; `tests/disk.rs` edits one thing at a time and holds what is read back against one made anew, byte for byte. The keys hold the program itself: another build reads none of it.
+What was not asked for longest goes first; it is trimmed as it is written, by a call with no daemon too.
+
+What a call takes while it works (`mem.rs`): the C library gives large pieces back as they are freed; sets of pictures that would
+take over 1 GB together are painted one after the other; and before a painting begins it waits for those of other calls when both
+would not fit into what the machine, or the limit the program runs under, has left. It does not wait for a call that is drawing, so three 4096 px figures at once can still go past 4 GB. While other calls are at work what is kept is held to 2.5 GB.
+A finished picture that shows all of one figure is painted no larger than it can show (`Texture::enough`), unless the whole of it is in hand, and its answer says so; files and nearer views have the size the recipe says.
 
 ## Solids
 
@@ -223,7 +236,8 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
 
 - **People ready made.** `human()` gives skeleton and skin in one call: ten kinds (human, child, elf,
   dwarf, goblin, giant, orc, ogre, troll, toon; the three brutes have a skull, a stoop, arms and a hide of their own,
-  gums and a tongue that fills the maw, and great hands that hang half closed, `human/brute.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
+  gums and a tongue that fills the maw, great hands that hang half closed, `human/brute.rs`, and a body laid muscle by muscle over its bones on a back that `hunch=`
+  bends, 0 to 1, `human/sinew.rs`), sliders for frame, muscle, weight, age and 27 parts of the face, `hair()`
   and `face("blink")`. The shape is a field of muscles, bones and creases (`human/field.rs`), meshed as
   the left half, evened to triangles sized by what they are for (fine at eyes, lips and fingers), cut
   open at the eye and the mouth and mirrored, so the two sides are the same to the bit. Eyes, teeth,
@@ -491,7 +505,10 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
   the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
-  them as on the leg. Where the lowest lame of a skirt would stand up over the lip of a knee's plate, those above it rise with it. A plate over a knee or an
+  them as on the leg; once the cloth of a clip has swung it is worked out again as what it is, a stiff thing on a strap (`rig/pend.rs`): a pendulum as long as
+  the thing is, moved by how its belt gathers speed, rubbing on what it lies on, held to its strap, and pushed out from under whatever is outside of its
+  inner side then: the coat as it flies, a tasset, a thigh, the seat, the floor. What lay over it when it was made (a cloak) is not in its way, nor are arms.
+  A round is swung until it repeats. Where the lowest lame of a skirt would stand up over the lip of a knee's plate, those above it rise with it. A plate over a knee or an
   elbow is part of what that rests on (`rig/parts.rs`), so a plated kneel has the poleyn and both feet on the floor. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
   and gives outward by what comes up under it there. The lames above one that rises rise with it, up to the first: none is pressed into the shoe. In `go()` a foot
   in lames is tipped 54 degrees on its toes, not 68. Two plates that hang side by side meet in the middle. All of this is
@@ -732,7 +749,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   both feet are off the floor on the way to its heels, and over one knee the further the more the free leg weighs. Before it lets itself down
   on its front each hand steps ahead to where the ribs will lie.
 - **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
-  (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
+  (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them. `go("sit")` looks for a seat over the
+  whole depth behind its feet: the nearest run of it as high as one sits is stepped to, half a metre at most; a thing beside it is an error that says where
+  its middle should be, as is a clip shorter than its moves, both tried on a bare body before anything it wears is made (`act::soon`).
 - **A hand's turn in words** (`rig/palm.rs`): `reach(.., palm="up", fingers="front")` turns the hand so that its palm looks and its fingers
   point there in the model's axes, whichever hand it is and however the arm brought it; `fingers=` gives way where both cannot be. `rot=` with
   either is refused: each says the whole turn.
@@ -1163,7 +1182,8 @@ under 3 s. `beside="refs/hero.png"` shows the same part of a reference at its le
 
 `camera=[{"name": "whole", ..}, {"name": "face", "on": "head"}]` takes a picture from each, `<name>.face.png`, of one scene built once. A
 sheet's `times` are the seconds of its frames, or `"moments"`: the start and end of the clip, what its acts and feet say of note, then the poses
-least like those already there (`watch::moments`). What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
+least like those already there (`watch::moments`). A strip or a film of a clip has among its `findings` every error `build` would refuse that clip for,
+looked for on the figure as it was made and kept by its key. What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
 thing itself is in the picture at that place (`render/around.rs`); `"scene": False` beside `of` leaves it out.
 
 Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
@@ -1218,6 +1238,10 @@ all under 270 MB. A large picture is drawn and cleaned in bands, so its size cos
 
 `draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by. What is not painted yet is painted at 1024 px for it, whatever `size` the
 texture has, so a colour or a wear tried out is seen in a second; the whole pictures are made when a render, a build or an export wants them.
+An edit to a garment (a coat's length) does not wait for the finished cloth either: in a draft only the garments whose fall is not kept fall, those edited
+and those over them, as a sheet of half as many threads each way that is let be once it nearly lies still. What follows is less too: tried in fewer poses, swung in the
+clip that is shown only, not mended where it comes through in a pose, hair by the strand and hanging still. The answer's notes say that it is such a draft. It is kept
+apart from the finished figure, which comes out the same bytes whether there was a draft or not (`tests/draft.rs`). What is there whole is shown whole.
 A recipe's own `size` is made small for it, keeping its shape. A place under a sky has 8 samples a pixel and light that is thrown on twice: valleys,
 streets and woods of millions of triangles are looked at in seconds once their things are made.
 
@@ -1320,12 +1344,14 @@ render("Saint", of=["SK_Saint", "SM_Censer"], mood="saint", smoke="SM_Censer")
   goes along it, so none gets through however thin it is (a test: exactly none above a ceiling 2 mm thick). Under a ceiling the box is as low as that and as
   much wider, for there it spreads. In a film, figures and things part the smoke as they move. It is kept by what stood there. `solid=False` turns it off,
   and with nothing near the picture is the same to the byte.
+- **Smoke over a fire begins in its flame** (`draw.rs`): a `smoke` told a place over a `torch`, `campfire` or `brazier` flame starts in the upper half of it and comes in as that goes
+  out, so there is no gap. Of a crowd (`strew`) the one nearest stands in the smoke's way, where it stands. What reaches the side of its box thins out before it.
 - **Fire gives light by its own shape** (`render/flame.rs`): paths aim for where it burns, in some thirty places up its height, more often for
   the parts that are near; close by, where that is a poor way, what a path finds along its own line through the fire counts instead,
   each by the chance it had. It agrees with looking every way from a place by it, in it and far off (a test, within 4%).
 - **Haze turns blue far off** when asked (`haze={"much": .5, "far": True}`, or a colour): from what is sharp on to well before its end. No mood
   has it: tried in `hero`, `moonlit` and `battle`, it made them no better.
-- **Motes** are as large as the lens would have them where the picture looks, whatever else stands far behind; near the eye they are large and soft. **Halo** is a thin ring that gives light.
+- **Motes** are as large as the lens would have them where the picture looks, whatever else stands far behind; near the eye they are large and soft. With a torn flame in the picture `embers` and `sparks` fly up out of that, few, and go out on their way. **Halo** is a thin ring that gives light.
   **Rays** is a beam cut by a pattern, which any spot can have (`gobo`).
 - **What a test holds it to:** white smoke in white light cannot be seen (0.01 of 255 off in the mean),
   air that is not there changes no pixel, and the same ask is the same bytes on any number of threads.
@@ -1425,7 +1451,7 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   into it and trees strewn `on=` it with `slope=(0, 34)` find where to stand.
 - **Town houses** (`world/house.rs`): walls floor by floor, a roof, doors and shutters are `kit.rs` pieces moved into place; sashes, jetties, lamps and
   chimney pots are its own. Behind a window is a room (`Room`, a lamp in it when lit) and the glass is a pane with `depth=0`, so its light falls on the street.
-  What stands before a wall is `world/yard.rs`: `world.goods()` heaps the props of `world/prop.rs` so that none is in another. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
+  What stands before a wall is `world/yard.rs`: `world.goods()` heaps the props of `world/prop.rs` so that none is in another. `world.prop("tent")` (`world/tent.rs`) is pitched: cloth that sags, seams, guy ropes to pegs, one half of its door tied aside. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
 - **By what was strewn.** `on=`, `near=` and `off=` of a strewing may name copies too (`Many`): each is drawn as one and then a place on it, and what is
   near is found by squares of the map. Things that stand are held by their own triangles and a turn, once for all of one asset.
 - **What the ground hides** (`place::behind`): a thing that was put and that the eye does not see for the land is said, with the `up=` that sees it.
@@ -1475,11 +1501,15 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   clip whose effect is not where it was when the clip starts again is told so.
 - **An orb** (`fx/orb.rs`) is three skins of dark fire, one in another, with bright threads wound round them, and what is white hot in its middle seen through their gaps.
   Its tongues are no ribbons but a shell of fire a ray looks all through: they begin at the skin, are whipped round as it turns and blown up, before it and behind it.
+- **Lightning** (`fx/beam.rs`) is a thin thread too bright to look at in a close sheath of its colour, straight for a way and then sharply turned, with thinner
+  strands that part from it and come back, and arms that thin out. The air lights up along where it goes, not round each corner, or it reads as a soft tube.
+- **A shield** (`fx/ring.rs`) shows at its rim, where it is struck (off to one side of what stands in it) and where it meets the ground; it clears where one looks
+  straight in and before what stands in it. Its card's twin is `paint_shield`, its Unreal one `FX_SHIELD`.
 - **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
   through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
   rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
-  was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
+  was then: carried, it trails, with no word said. A torn one is thin sheets of soot that shine and hide each other, white where they are thick and hot, with gaps between. Model no flame out of a glowing solid: it has an edge.
 - **What a wood fire does to what is near** (`fx/bed.rs`) comes with the word `campfire`, `brazier` or `torch`: it is painted on what a ray
   meets round the fire's foot, so logs of any material are charred and glow in cracks, stones beside it are black with soot, and a bed of coals
   lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that models its own. A flame in a
@@ -1572,6 +1602,8 @@ c = cloth.sheet([(-.2, 0), (.2, 0), (.2, 1), (-.2, 1)], lay=lambda u, v: (u * .6
 a.add(c, "Silk"); a.add(c.cord([(-.1, .1), (0, .5), (-.1, .9)], .002), "Gold")   # cut to an outline; a cord along a line drawn on it
 f.add(cloth.wear("trousers", on=f), "Denim")                    # on a Figure, with weights
 f.add(cloth.wear("jacket", on=f, fabric="leather"), "Leather")  # over them
+f.add(cloth.wear("apron", on=f, fabric="leather"), "Hide")       # a bib on a strap round the neck, tied behind in a bow; of cloth it is gathered
+f.add(cloth.wear("shawl", on=f), "Wool")                         # round the shoulders, its ends crossed on the breast
 k = cloth.wear("kilt", on=f, torn=.6); f.add(k, "Hide"); f.add(k.belt(), "Strap")   # an ogre's: leather in rags, with a belt
 ```
 

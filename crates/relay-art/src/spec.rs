@@ -128,7 +128,7 @@ lines=[[(x, y, z), ...], ...], reach=.025: goes by lines you draw, each from its
 It lies on shoulders and clothes, and under a hat put on before it. wind=(4, 0, 0) metres a second blows it, float=True as under water.
 swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and wind and water play with it in one that stands still.
   swing=False: stiff. Lashes, brows and beards go with the face's shapes.
-In a game: tris=N for its strips (long 48000, wavy or curly 60000, short 24000, beard 8000, brows 1000), done(lods=[.4, .15]) thins them. render of
+In a game: tris=N for its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000), done(lods=[.4, .15]) thins them. render of
   {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
 f.hair("ringlets", "dark blonde", root="brown")
@@ -382,13 +382,13 @@ c.walk(speed, cycles=1, stand, lift, bob, sway, twist, swing, lean, narrow, crou
   path=[(0, -2), (2, -4)]: over the ground through these points. start="Idle", stop="Idle": from and to how that clip begins (True: just standing); a start ends where the plain walk begins.
   slope=15: up a hill, (0, 15) along its side. over=True: over what scene() holds, feet on it.
 c.turn(90, stand="Idle")   turned on the spot in steps, degrees to its left; the root turns with it
-c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers=, chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
+c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front", fingers= (as the forearm comes), chain)   a hand or foot at a place, or along [(t, place), ...]; the elbow
   or knee points at pole. A place may be a bone, so a hand can hold a prop. Out of reach is a finding, not a stretch.
   body=True: where the arm is too short the rest helps (leans, crouches, turns), feet held
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
-  (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  (back on them), "sit" (on what scene() has behind it, a step or two off at most, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
   "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". A clip with
   loop=True that ends in "crawl" or "belly" is only the crawling, on its spot, as a looped walk is. The weight goes over
   what carries it first, hands help (hands=False: they hang), a giant takes its time. seconds=, hold= (how long it then stays,
@@ -517,6 +517,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
     pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
     grit: .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
+  tex.rim(w) the same to a hair: a line along the edge itself, .0005 to .002  tex.crease(w) along edges that lie in, for dirt
   tex.proud(size) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
@@ -588,7 +589,7 @@ effects   orb beam lightning stream ring trail aura shield flame (candle lantern
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed".
-draft     True: a look in a second (a whole place in some), 512 px, before the real one. `time` in a slow one's answer says what it went on.
+draft     True: a look in a second (a whole place in some), 512 px, before the real one. After an edit to clothes it takes longer, and its cloth is coarser (`notes` says so). `time` in a slow one's answer says what it went on.
 video     True | {seconds, fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that) that goes round it or plays its clip, and a strip to look at.
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.
@@ -603,7 +604,7 @@ The graphics card draws it where one can follow rays, the processor else: drawn_
 Of a figure only the clips the picture is of are made: none for one that stands. not_looked_at in the answer names the others: they are not judged, build does that.
 
 The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
-subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
+subject {covers %, box, brightness, white % burnt out, black %}. Of a clip's strip or film findings has what build would refuse it for. A picture that stopped by time is not the same twice.
 "##;
 
 /// Cloth that falls, and clothes.
@@ -612,8 +613,10 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl. On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
+    apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
+      leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
@@ -628,7 +631,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
   a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
-  sewn on by itself: shirt collar cuffs placket; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
+  sewn on by itself: shirt collar cuffs placket and six small buttons; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
     band, front and back pockets, fly, yoke, belt loops. One of them =False leaves it out, plain=True all but what is said
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
   hood="up"|"down"   pockets="chest" or [chest hip front back cargo]   flaps=True on them   lapels=True on an open front   fly yoke loops=True
@@ -653,7 +656,8 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   skirt dress coat from the hips down, without being told (swing=False: not); cape tabard veil hang from their top; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
-  A stiff thing that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
+  What forge.scabbard(), pouch(), flask() hang from a belt swings by itself, outside of coat, legs and seat.
+  A stiff thing of your own that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 64 bones; on_limbs_mm: how
   near where a limb would show); clothes a deep pose still comes through get shapes of their own, fold_01 .., morph targets the
   clip plays by itself. With clips, what never shows under clothes is cut away: add all of them before you judge a build; hide=False on a garment keeps it.

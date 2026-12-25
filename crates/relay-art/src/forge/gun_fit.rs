@@ -68,7 +68,7 @@ impl Bench {
         let (a, e) = (mid - 98. * k, mid + if large { 150. } else { 96. });
         let at = [0., 0., up];
         let tube = [[0., a + 5.], [15.4 * k, a + 5.], [15.8 * k, a + 0.8], [16.4 * k, a], [18.4 * k, a + 0.6], [18.6 * k, a + 8.], [17.6 * k, a + 10.], [17.6 * k, a + 32.], [18.2 * k, a + 34.], [18.2 * k, a + 46.], [r + 1., a + 56.], [r, a + 58.], [r, mid - 21. * k], [r + 2.4, mid - 19. * k], [r + 2.4, mid + 19. * k], [r, mid + 21. * k], [r, e - 62.], [bell - 1.4, e - 34.], [bell, e - 30.], [bell, e - 7.], [bell + 0.9, e - 6.], [bell + 0.9, e - 0.8], [bell, e], [bell - 2.4, e], [bell - 3., e - 10.], [0., e - 10.]];
-        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { 72 } else { 30 }));
+        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { 72 } else { 26 }));
         self.rubbed(bone, "Gear", 0.35, body);
         // The ring one turns to come closer, ridged.
         let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg > 1 { 36 } else { 18 }, 1.1), [a + 35.2, 0., up]);
@@ -97,11 +97,11 @@ impl Bench {
         let w = 8.;
         let band = [[-o, up, 3.], [-o * 0.72, up + o * 0.72, 5.], [0., up + o, 6.], [o * 0.72, up + o * 0.72, 5.], [o, up, 3.], [o * 0.8, up - o * 0.7, 5.], [10.6, z + 5., 2.], [12.6, z + 2., 1.], [12.6, z - 4.6, 1.], [9.4, z - 6.4, 1.], [9.4, z + 0.2, 0.], [-9.4, z + 0.2, 0.], [-9.4, z - 6.4, 1.], [-12.6, z - 4.6, 1.], [-12.6, z + 2., 1.], [-10.6, z + 5., 2.], [-o * 0.8, up - o * 0.7, 5.]];
         let hold = self.drawn(&band, &[], [x - w, x + w], 0.8);
-        let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.8)).collect();
+        let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.)).collect();
         let split = [1., -1.].iter().map(|s| self.block([x - 20., s * (r - 0.2), up - 0.4], [x + 20., s * 60., up + 0.4], 0.)).collect();
-        let bore = self.turned(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead);
+        let bore = self.turned_by(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead, if self.fine.seg > 1 { 48 } else { 16 });
         self.rubbed(bone, "Gear", 0.3, cut(cut(join(hold, ears), vec![bore]), split));
-        for s in [1., -1.] { for d in [-4., 4.] { self.screw(bone, [x + d, s * (o + 2.2), up + 3.6], To::Up, 1.9, true, 0.) } }
+        for s in [1., -1.] { self.screw(bone, [x, s * (o + 2.2), up + 3.6], To::Up, 2.3, true, 0.) }
         let nut = self.prism([x, -12.4, z - 1.6], To::Right, 4.2, 4., 6);
         self.rubbed(bone, "Bright", 0.5, nut);
     }

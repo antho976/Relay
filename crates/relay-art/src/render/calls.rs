@@ -25,9 +25,14 @@ use std::sync::Arc;
 type Answer = Result<Value, Value>;
 
 /// Said to the key of a picture, so one drawn by another version is drawn again.
-const DRAWN_BY: &str = "render 7";
+const DRAWN_BY: &str = "render 8";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
+
+/// A figure as it is drawn, its key, and as it was made.
+type Seen = (Arc<Figure>, [u8; 32], Arc<Figure>);
+/// A clip that is shown: the key of its figure where that is a recipe's, the figure, its name.
+type Shown = (Option<[u8; 32]>, Arc<Figure>, String);
 
 /// What was read for one picture, each once, and what it all was, for its key.
 struct Reader<'a> {
@@ -40,6 +45,12 @@ struct Reader<'a> {
     laid: RefCell<HashMap<String, Arc<super::cover::Tile>>>,
     /// A draft: what is not painted yet is painted small.
     small: std::cell::Cell<bool>,
+    /// Its figures as they are drawn, each with its key and as it was made: that is what is looked over for faults.
+    made: RefCell<Vec<Seen>>,
+    /// All of a figure is shown, on a picture so many pixels long: it is painted no larger than can be seen there.
+    shown: std::cell::Cell<Option<u32>>,
+    /// What it is told of that.
+    told: RefCell<Vec<String>>,
     /// All of each figure is made, whatever of it is seen.
     all: bool,
     /// The clips of its figures that were not made for it.
@@ -169,9 +180,17 @@ impl Reader<'_> {
         };
         let only = [name.to_string()];
         let (recipe, out) = if self.small.get() { self.service.build_small(self.root, rel, &only)? } else { let b = self.service.build(self.root, rel, &only)?; (b.0, b.1) };
-        if recipe.figures.iter().any(|f| f.name == name) {
+        if let Some(i) = recipe.figures.iter().position(|f| f.name == name) {
+            let recipe = match self.shown.get() {
+                Some(px) if recipe.figures[i].texture.is_some() => { let mut r = crate::recipe::Recipe::clone(&recipe); if let Some(t) = &mut r.figures[i].texture { t.shown = Some(px) } Arc::new(r) }
+                _ => recipe,
+            };
             let m = self.service.body(self.root, &recipe, name, if self.all { &Want::All } else { want }, self.left)?;
             self.seen.borrow_mut().update(&m.key);
+            if m.draft { self.told.borrow_mut().push(format!("{name} is a draft: cloth that had to fall anew fell as a coarser sheet, so its folds are not the ones it will have, nothing is mended where it comes through in a pose, and its hair hangs still. Without draft it is made whole")) }
+            if let (Some(t), Some(on)) = (recipe.figures[i].texture.as_ref().filter(|t| t.shown.is_some() && !self.small.get()), m.figure.painted().map(|p| p.said.size)) {
+                if on < t.size { self.told.borrow_mut().push(format!("{name} is painted at {on} px here, all that a picture of this size can show of its {}: a nearer or larger one, and its file, have it whole", t.size)) }
+            }
             // With the strips that stand for its hair in a game; and once more with the hair itself.
             let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
             let whole = if m.figure.maps.is_none() && m.figure.grooms.is_empty() { m.figure.clone() } else {
@@ -180,7 +199,8 @@ impl Reader<'_> {
                     None => Ok(Arc::new(Figure { grooms: Vec::new(), ..(*m.figure).clone() })),
                 }).map_err(fail)?
             };
-            if m.figure.grooms.is_empty() || t.cards == Some(true) { return Ok((whole, None)) }
+            self.made.borrow_mut().push((whole.clone(), m.key, m.figure.clone()));
+            if m.figure.grooms.is_empty() || t.cards == Some(true) && !m.draft { return Ok((whole, None)) }
             let combed = keep::figure(key(" by the strand"), || Ok::<_, String>(Arc::new(crate::groom::kept(whole.in_strands(), &m.figure, m.figure.grooms.clone())))).map_err(fail)?;
             return Ok((whole, Some(combed)));
         }
@@ -317,9 +337,36 @@ struct Set<'a> {
     recipe: Option<&'a crate::recipe::Recipe>,
 }
 
-/// What is broken in the bodies as they stand in it. Of a strip or a film the clip's own findings tell.
-fn broken(given: &[Given], ask: &Ask) -> Vec<String> {
-    if ask.sheet.is_some() || ask.video.is_some() { return Vec::new() }
+/// The clips a strip or a film of it shows, each with its figure as that was made.
+fn shown_clips(reader: &Reader, given: &[Given], ask: &Ask) -> Vec<Shown> {
+    if ask.sheet.is_none() && ask.video.is_none() { return Vec::new() }
+    let made = reader.made.borrow();
+    let mut out: Vec<Shown> = Vec::new();
+    for g in given.iter().filter(|g| !g.beside && g.ask.seen) {
+        let Some(c) = g.clip(ask).ok().flatten() else { continue };
+        let is = |f: &Arc<Figure>| Arc::ptr_eq(f, &g.figure) || g.combed.as_ref().is_some_and(|c| Arc::ptr_eq(f, c));
+        let (key, f) = made.iter().find(|m| is(&m.0)).map_or((None, g.figure.clone()), |m| (Some(m.1), m.2.clone()));
+        if !out.iter().any(|o| Arc::ptr_eq(&o.1, &f) && o.2 == c.name) { out.push((key, f, c.name.clone())) }
+    }
+    out
+}
+
+/// What keeps a clip from being exported, as `build` says it: a picture of it that looks well says so too.
+fn faults(key: Option<[u8; 32]>, f: &Figure, clip: &str) -> Vec<String> {
+    let key = key.map(|k| *blake3::Hasher::new().update(b"faults of a clip").update(&k).update(clip.as_bytes()).finalize().as_bytes());
+    if let Some(v) = key.and_then(|k| crate::tex::shelf::said(&k)) { return serde_json::from_value(v).unwrap_or_default() }
+    let Some(c) = f.clip(clip) else { return Vec::new() };
+    let _now = crate::now::doing("", format!("{} {clip}: its faults looked for", f.name));
+    let mut all = crate::rig::motion::measure(&f.unhaired(), c).findings;
+    crate::rig::broken::with(&mut all, crate::rig::broken::one(f, c));
+    let out: Vec<String> = all.iter().filter(|x| matches!(x.severity, crate::check::Severity::Error)).map(|x| format!("{} {clip}: {}: {}: {} (build fails on it)", f.name, x.check, x.message, x.fix)).collect();
+    if let Some(k) = key { crate::tex::shelf::keep_said(&k, &json!(out)) }
+    out
+}
+
+/// What is broken in the bodies as they stand in it; of a strip or a film, in the whole of its clips.
+fn broken(given: &[Given], ask: &Ask, clips: &[Shown]) -> Vec<String> {
+    if ask.sheet.is_some() || ask.video.is_some() { return clips.iter().flat_map(|(k, f, c)| faults(*k, f, c)).collect() }
     given.iter().filter(|g| !g.beside && g.ask.seen).flat_map(|g| g.clip(ask).ok().map_or(Vec::new(), |c| keep::broken(&g.figure, c, g.ask.time))).collect()
 }
 
@@ -356,7 +403,7 @@ impl Service {
         for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
             own.remove(k);
         }
-        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default(), all, left };
+        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default(), made: Default::default(), shown: Default::default(), told: Default::default(), all, left };
         let recipe = if is_figure_file(rel) { None } else {
             let (_, text) = Self::read_recipe(root, rel)?;
             Some(self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?)
@@ -414,6 +461,10 @@ impl Service {
         if let (Some(l), Some(p)) = (&land, vale) { super::stand::on_ground(&mut said, &l.finished.mesh, p.eye.as_ref().map_or(1.7, |e| e.up.clamp(0.1, 3.))) }
         let mut ask = Ask::read(&Value::Object(said)).map_err(fail)?;
         reader.small.set(ask.draft);
+        // From where all of one figure is seen, and by every camera: of a nearer one or a film the paint is seen as large as it is.
+        let whole = |c: &super::eye::View| c.from.is_none() && c.on.is_none() && c.near.is_none() && c.across.is_none() && c.fill <= 1.;
+        let one = ask.of.len() == 1 && ask.video.is_none() && ask.sheet.is_none() && ask.part == super::ask::ALL;
+        if one && whole(&ask.camera) && ask.cameras.iter().all(|c| whole(&c.1)) { reader.shown.set(ask.size.iter().max().copied()) }
         let mut stood: Option<String> = None;
         let mut hidden: Vec<String> = Vec::new();
 
@@ -596,6 +647,7 @@ impl Service {
             _ => None,
         };
 
+        notes.extend(reader.told.take());
         let name = plain(pick.map(str::to_string).or(named).unwrap_or_else(|| {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
@@ -654,13 +706,15 @@ impl Service {
         let made = asked.elapsed().as_secs_f64();
         let world = (set.world)()?;
         // The processor has little to do while the card draws.
-        let (d, broken) = rayon::join(|| draw(given, fx, ask, world, floor.clone()), || broken(given, ask));
+        let clips = shown_clips(reader, given, ask);
+        let (d, broken) = rayon::join(|| draw(given, fx, ask, world, floor.clone()), || broken(given, ask, &clips));
         let mut d = d.map_err(fail)?;
         let things = set.recipe.map(|r| self.engine.slow_since(asked, r)).unwrap_or_default();
         if let Some(t) = d.took.said(asked.elapsed().as_secs_f64(), made, things, ask.draft) { d.report["time"] = json!(t) }
         set.asked.set(std::time::Instant::now());
         let key = key(if d.report["drawn_by"].as_str().is_some_and(|b| b.starts_with(super::gpu::CARD)) { super::gpu::CARD } else { "processor" });
         if let Some(film) = &ask.video {
+            if let Some(f) = d.report["findings"].as_array_mut() { f.extend(broken.into_iter().map(Value::from)) }
             return self.filmed(root, &d, film, ask, (&name, &out, &kept, &key), notes);
         }
         let look = || -> Result<(Vec<u8>, [usize; 2]), Value> { match &with {

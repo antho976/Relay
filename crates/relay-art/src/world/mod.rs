@@ -41,7 +41,7 @@ world.roof(kind="slate"|"shingle"|"clay", length, span, height)   its ridge alon
 world.floor(kind="flagstone"|"cobble"|"planks", length, width)   world.fence(kind="picket"|"rail"|"iron", length, height, end=True)
 world.portal .window .temple .paving, and world.ruin(any kit or solid): art_spec("buildings")
 world.goods(width=2.4, height=1.6, seed)   barrels, crates, sacks, jars put down before a wall that is y = 0: Wood, Iron, Sack, Rope, Clay
-world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart; bottle style wine potion flask jug;
+world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart tent (pitched, its door to -y: Canvas, Rope, Wood); bottle style wine potion flask jug;
   pot style jar amphora bowl vase urn
 
 Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Shingle Slate Clay Iron Glass Cork Leather Paper (a lit house: Lamp Room Curtain). Paint
@@ -61,6 +61,7 @@ gate.done(collide="mesh")
 ```
 A valley, trees, painted rocks, a cottage, a ruin: crates/relay-art/recipes/world.star."##;
 
+mod tent;
 pub mod bed;
 pub mod castle;
 pub mod course;
@@ -145,6 +146,7 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "meadow" => Some("straw"),
             crate::model::Op::Grown(Grown { what: Kind::Prop(p), .. }) if p.what == "sack" => Some("hemp"),
+            crate::model::Op::Grown(Grown { what: Kind::Prop(p), part, .. }) if p.what == "tent" && *part < 2 => Some(if *part == 0 { "tent cloth" } else { "hemp" }),
             _ => None,
         },
         crate::recipe::Solid::Moved { of, .. } => leafy(of),

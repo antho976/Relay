@@ -4,7 +4,7 @@
 use crate::build::{join, slot_of, slots, Assembled};
 use crate::cache::{asset_key, hex, part_key, Cache, Key};
 use crate::finish::{finish, Finished};
-use crate::recipe::{Act, AssetRecipe, ClipRecipe, Collide, Done, FigureRecipe, Recipe, RecipeError};
+use crate::recipe::{Draft, Act, AssetRecipe, ClipRecipe, Collide, Done, FigureRecipe, Recipe, RecipeError};
 use crate::rig::{Clip, Figure};
 use crate::shapes::part_mesh;
 use crate::solid::Files;
@@ -106,6 +106,7 @@ pub struct Engine {
     grown: Kept<crate::groom::near::Grown>,
     cards: Kept<Vec<crate::groom::cards::Cards>>,
     swayed: Kept<crate::groom::sway::Swayed>,
+    pends: Kept<crate::rig::pend::Swung>,
     /// What took long to make lately: when it was there, its name and its seconds.
     slow: Mutex<Vec<(Instant, String, f64)>>,
 }
@@ -114,9 +115,14 @@ pub struct Engine {
 type Detailed = (Mesh, Vec<String>, Option<Vec<crate::rig::Hang>>);
 
 /// A figure with no clips of the recipe's, and its sparser versions.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Body {
     pub figure: Figure,
     pub lods: Vec<Figure>,
+}
+
+impl Body {
+    fn whole_on_disk(&self) -> bool { std::iter::once(&self.figure).chain(&self.lods).all(Figure::whole_on_disk) }
 }
 
 /// A recipe's figure, made.
@@ -129,6 +135,8 @@ pub struct Made {
     pub stuffs: Vec<Stuff>,
     /// Its clips that were not made, for nothing in the answer needs them ([`Want`]).
     pub unmade: Vec<String>,
+    /// Some of its cloth is coarser than it will be: it was asked for as a draft.
+    pub draft: bool,
     /// Nothing of it was made anew.
     pub cached: bool,
     pub ms: f64,
@@ -171,7 +179,7 @@ impl Default for Engine {
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
         let disk = cache.disk.clone();
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), pends: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -319,7 +327,7 @@ impl Engine {
         // What it is made of is not in how it fell.
         let key = *blake3::Hasher::new().update(&key).update(serde_json::to_string(&r.stuffs).expect("stuffs").as_bytes()).finalize().as_bytes();
         self.was_slow(&r.name, t);
-        Ok(Made { key, figure: Arc::new(figure), lods: Vec::new(), stuffs: r.stuffs.clone(), unmade: Vec::new(), cached, ms: ms(t) })
+        Ok(Made { key, figure: Arc::new(figure), lods: Vec::new(), stuffs: r.stuffs.clone(), unmade: Vec::new(), draft: false, cached, ms: ms(t) })
     }
 
     /// Where everything of a recipe's level is once all that was let go of lies still.
@@ -381,9 +389,10 @@ impl Engine {
 
     /// The same, `names` put in when it is done; none when they do not go in.
     pub(crate) fn figure_of(&self, recipe: &Recipe, r: &FigureRecipe, names: &crate::rig::names::Names, stuffs: &[Stuff], files: &Files, want: &Want) -> Result<Option<Made>, RecipeError> {
+        let draft = r.draft == Draft::Is;
         let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
             let mut h = blake3::Hasher::new();
-            h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(what.to_string().as_bytes());
+            h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(if draft { b"draft" } else { b"" }).update(what.to_string().as_bytes());
             reads.iter().for_each(|f| { h.update(&files.get(*f).map_or([0; 32], |(k, _)| *k)); });
             more.iter().for_each(|k| { h.update(k); });
             *h.finalize().as_bytes()
@@ -392,6 +401,7 @@ impl Engine {
         said["parts"].as_array_mut().into_iter().flatten().filter_map(|p| p["part"].as_object_mut()).for_each(|p| { p.remove("span"); });
         let mut reads: Vec<&str> = r.base.iter().map(|b| b.path.as_str()).chain(r.weights.as_deref()).collect();
         r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut reads));
+        let mut clock = crate::now::clock("figure");
         // A body is made once however it is painted.
         let texture = said.as_object_mut().and_then(|o| o.remove("texture"));
         // Nor for what it is made of: that is said of its materials at the end.
@@ -399,22 +409,31 @@ impl Engine {
         // But for how much of its armour is in them.
         said["few"] = serde_json::json!(crate::forge::light::wanted(r));
         let body_key = hash(&said, &reads, &[]);
-        let kept = self.bodies.get(&body_key);
+        let kept = self.had(&self.bodies, "bodies", &body_key);
+        if let (Draft::May, None) = (r.draft, &kept) {
+            if let Some(mut d) = crate::cloth::drafted_on(r, files) {
+                // Nor is it thinned for a game.
+                if let Some(d) = &mut d.done { d.lods.clear(); d.tris = None }
+                return self.figure_of(recipe, &FigureRecipe { draft: Draft::Is, ..d }, names, stuffs, files, want);
+            }
+        }
         let mut cached = kept.is_some();
         let body = match kept {
             Some(b) => b,
             None => {
                 let _now = crate::now::doing(&r.span.file, format!("{}: its body and what it wears", r.name));
+                let from = Instant::now();
                 crate::rig::act::soon(r, files)?;
                 let figure = crate::rig::make::body(r, files)?;
                 let lods = r.done.iter().flat_map(|d| &d.lods).map(|share| {
                     figure.fewer(((figure.mesh.faces() as f64 * share) as usize).max(4)).map(|f| Figure { clips: Vec::new(), ..f }).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None })
                 }).collect::<Result<_, _>>()?;
                 let b = Arc::new(Body { figure, lods });
-                self.bodies.put(body_key, b.clone());
+                self.keep_if(&self.bodies, "bodies", body_key, &b, from, Body::whole_on_disk);
                 b
             }
         };
+        clock.at("body");
         // Things of one name are of one material from here on. Where its points lie is as it was.
         let shape = body_key;
         let (body, body_key) = match if names.none() { None } else { names.one(&body.figure) } {
@@ -432,9 +451,19 @@ impl Engine {
                 t.high.iter().for_each(|p| crate::solid::files_of(&p.shape, &mut reads));
                 let skins = if r.hides.is_empty() && r.stains.is_empty() && r.inks.is_empty() { None } else { Some((&r.hides, &r.stains, &r.inks)) };
                 let of = |t: &crate::tex::Texture| hash(&match skins { Some(h) => serde_json::json!([crate::cache::texture_text(t), h]), None => serde_json::json!(crate::cache::texture_text(t)) }, &reads, &[body_key, names.key()]);
+                let whole = t;
                 let mut key = of(t);
                 let mut kept = self.bodies.get(&key);
-                let small = t.small().filter(|_| kept.is_none());
+                // For a quick look the pictures it was painted with last are there to be painted over, however large.
+                let named = |t: &crate::tex::Texture| { let bare = crate::tex::Texture { mats: Vec::new(), over: Vec::new(), sets: t.sets.iter().map(|s| crate::tex::Set { size: 0, ..s.clone() }).collect(), ..t.clone() }; hash(&serde_json::json!(["size", crate::cache::texture_text(&bare)]), &reads, &[body_key, names.key()]) };
+                let had = if r.draft == Draft::May { self.cache.disk.as_deref().and_then(|d| crate::shelf::thing::<u32>(d, "size", &named(t))) } else { None };
+                let small = if let Some(px) = had { Some(crate::tex::Texture { quick: Some(px), shown: None, ..t.clone() }.small().unwrap_or_else(|| crate::tex::Texture { quick: None, shown: None, ..t.clone() })) } else { t.small() }.or_else(|| t.enough(&body.figure.mesh, &body.figure.mats)).filter(|_| kept.is_none());
+                let small = if draft {
+                    let s = small.unwrap_or_else(|| t.clone());
+                    // Seen whole on a small picture half of a draft's usual pixels are as many as can be told apart.
+                    let px = if t.shown.is_some_and(|s| s <= 640) { s.size.min(512) } else { s.size };
+                    Some(crate::tex::Texture { rough: true, size: px, sets: s.sets.iter().map(|s| crate::tex::Set { size: s.size.min(px), ..s.clone() }).collect(), ..s })
+                } else { small };
                 let t = small.as_ref().unwrap_or(t);
                 if small.is_some() { key = of(t); kept = self.bodies.get(&key) }
                 painted_key.push(key);
@@ -442,11 +471,15 @@ impl Engine {
                 match kept {
                     Some(b) => b,
                     None => {
-                        let _now = crate::now::doing(&r.span.file, format!("{}: its paint, {} px", r.name, t.sets.iter().map(|s| s.size).fold(t.size, u32::max)));
+                        let _now = crate::now::doing(&r.span.file, { let px = t.sets.iter().map(|s| s.size).fold(t.size, u32::max); format!("{}: its paint, {px} px{}", r.name, if px >= 4096 { ", which takes about 1.5 GB" } else { "" }) });
                         // What it is baked from, whatever it is painted with.
                         let bare = crate::tex::Texture { mats: Vec::new(), over: Vec::new(), sets: Vec::new(), ..t.clone() };
                         let from = hash(&serde_json::json!(["high", crate::cache::texture_text(&bare)]), &reads, &[body_key, names.key()]);
                         let b = Arc::new(self.painted(r, names, t, &names.told(&body), [body_key, from], files)?);
+                        if let (Draft::No, Some(d)) = (r.draft, self.cache.disk.clone()) {
+                            let (key, px) = (named(whole), t.size);
+                            crate::shelf::later(move || if crate::shelf::thing::<u32>(&d, "size", &key) != Some(px) { crate::shelf::put_thing(&d, "size", &key, &px) });
+                        }
                         self.bodies.put(key, b.clone());
                         b
                     }
@@ -460,6 +493,7 @@ impl Engine {
             }
             _ => body,
         };
+        clock.at("paint");
         // In its shoes it stands higher: only now, for all that was fitted and painted was so barefoot.
         let body = if body.figure.lift == 0. { body } else {
             let key = hash(&serde_json::json!("raised"), &[], &[&[body_key], &painted_key[..]].concat());
@@ -478,8 +512,9 @@ impl Engine {
                 b
             })
         };
+        clock.at("raised");
         // Which clips are made. Where cloth swings, how it does in one is worked out with all the others.
-        let on = match want { Want::In(_) if !body.figure.sways.is_empty() || !body.figure.clips.is_empty() => vec![true; r.clips.len()], w => w.clips(&r.clips) };
+        let on = match want { Want::In(_) if !draft && !body.figure.sways.is_empty() || !body.figure.clips.is_empty() => vec![true; r.clips.len()], w => w.clips(&r.clips) };
         // Clips that need no other of the recipe's at once, then the rest in the order written.
         let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
         for (i, c) in r.clips.iter().enumerate() {
@@ -495,14 +530,15 @@ impl Engine {
             keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
         }
         let make = |i: usize, done: &[Clip]| -> Result<(Arc<Clip>, bool), RecipeError> {
-            if let Some(c) = self.clips.get(&keys[i]) {
+            if let Some(c) = self.had(&self.clips, "clips", &keys[i]) {
                 return Ok((c, true));
             }
             let _now = crate::now::doing(&r.span.file, format!("{}: clip {}", r.name, r.clips[i].name));
+            let from = Instant::now();
             let mut c = crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?;
             crate::mech::rams(&body.figure, &mut c);
             let c = Arc::new(c);
-            self.clips.put(keys[i], c.clone());
+            self.keep(&self.clips, "clips", keys[i], &c, from);
             Ok((c, false))
         };
         let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
@@ -528,27 +564,42 @@ impl Engine {
         let mut unmade: Vec<String> = if *want == Want::Still { std::mem::take(&mut figure.clips).into_iter().map(|c| c.name).collect() } else { Vec::new() };
         unmade.extend(r.clips.iter().zip(&on).filter(|(c, on)| !**on && !unmade.contains(&c.name)).map(|(c, _)| c.name.clone()).collect::<Vec<_>>());
         let mut keys: Vec<Key> = keys.into_iter().zip(&on).filter(|(_, on)| **on).map(|(k, _)| k).collect();
+        clock.at("clips");
         let still = *want == Want::Still && !unmade.is_empty();
         let mut lods = body.lods.clone();
         if !figure.sways.is_empty() && !still {
             // What swings depends on every clip, and on no colour.
             let key = hash(&serde_json::json!("swing"), &[], &[&[body_key], &keys[..]].concat());
-            let kept = self.swung.get(&key);
+            let kept = self.had(&self.swung, "swung", &key);
             cached &= kept.is_some();
             let swung = kept.unwrap_or_else(|| {
+                let from = Instant::now();
                 let _now = crate::now::doing(&r.span.file, format!("{}: what swings on it in its clips", r.name));
                 let bare = Figure { mesh: figure.mesh.clone(), skin: figure.skin.clone(), joints: figure.joints.clone(), ..Default::default() };
-                let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips, &self.swings);
+                let mut s = crate::rig::swing::swung(&bare, &figure.sways, &figure.clips, &self.swings, draft);
                 let with: Vec<Clip> = figure.clips.iter().zip(&s.clips).map(|(c, own)| Clip { frames: c.frames.iter().zip(own).map(|(f, o)| f.iter().chain(o).copied().collect()).collect(), ..c.clone() }).collect();
                 s.gone = std::iter::once(&figure).chain(&lods).map(|f| { let mut f = Figure { clips: Vec::new(), ..f.clone() }; s.onto(&mut f); crate::rig::poke::buried(&f, &with) }).collect();
                 let s = Arc::new(s);
-                self.swung.put(key, s.clone());
+                self.keep_if(&self.swung, "swung", key, &s, from, crate::rig::swing::Swung::whole_on_disk);
                 s
             });
             for (f, gone) in std::iter::once(&mut figure).chain(&mut lods).zip(&swung.gone) {
                 swung.onto(f);
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
+        }
+        // What hangs from its belt swings outside of all that, however the cloth flies.
+        if !figure.clips.is_empty() && figure.hung.iter().any(|h| h.swings()) {
+            let key = hash(&serde_json::json!("pend"), &[], &[&[body_key], &keys[..]].concat());
+            let kept = self.pends.get(&key);
+            cached &= kept.is_some();
+            let pend = kept.unwrap_or_else(|| {
+                let _now = crate::now::doing(&r.span.file, format!("{}: what hangs from its belt in its clips", r.name));
+                let p = Arc::new(crate::rig::pend::swung(&figure));
+                self.pends.put(key, p.clone());
+                p
+            });
+            pend.onto(&mut figure);
         }
         if !r.hung.is_empty() {
             let built = self.assets_of(recipe, &crate::physics::hang::asks(&r.hung), files)?;
@@ -568,14 +619,17 @@ impl Engine {
             std::iter::once(&mut figure).chain(&mut lods).for_each(|f| hung.onto(f));
             keys.push(key);
         }
+        clock.at("swing, hung");
         // Clothes in deep poses, by all that the clips and what swings made of them. Paint divides a body otherwise and
         // may leave its bevels out, whatever its colours are.
         let key = hash(&serde_json::json!(["mend", r.texture.as_ref().map(|t| t.light)]), &[], &[&[body_key], &keys[..]].concat());
-        let kept = self.mended.get(&key);
-        let mended = kept.unwrap_or_else(|| {
+        let kept = self.had(&self.mended, "mended", &key);
+        // What comes through in some pose is not mended for a quick look: it takes as long as all else of it.
+        let mended = kept.or_else(|| draft.then(Default::default)).unwrap_or_else(|| {
+            let from = Instant::now();
             let _now = crate::now::doing(&r.span.file, format!("{}: its clothes in the deepest poses", r.name));
             let m = Arc::new(crate::rig::mend::mend(&figure, &lods));
-            self.mended.put(key, m.clone());
+            self.keep(&self.mended, "mended", key, &m, from);
             m
         });
         mended.onto(&mut figure, &mut lods);
@@ -587,43 +641,48 @@ impl Engine {
                 None => self.bodies.put(lain, Arc::new(Body { figure: Figure { clips: Vec::new(), ..figure.clone() }, lods: lods.clone() })),
             }
         }
+        clock.at("mend");
         // Hair last of all: it grows on what is there, and nothing there asks after it.
         let grown: Vec<(Key, Arc<crate::groom::Groom>, bool)> = crate::groom::all_of(r).par_iter().map(|g| self.hair(r, g, &figure, body_key)).collect::<Vec<_>>().into_iter().collect::<Result<_, _>>()?;
         cached &= grown.iter().all(|g| g.2);
         let mut hair: Vec<Key> = grown.iter().map(|g| g.0).collect();
         keys.extend(&hair);
         figure.grooms.extend(grown.into_iter().map(|g| g.1));
-        if !figure.clips.is_empty() && figure.grooms.iter().any(|g| g.swings()) {
+        if !draft && !figure.clips.is_empty() && figure.grooms.iter().any(|g| g.swings()) {
             // So is hair, and whether it swings is known now that it has grown.
-            if !unmade.is_empty() { return self.figure_of(recipe, r, names, stuffs, files, &Want::All) }
+            if !unmade.is_empty() && !draft { return self.figure_of(recipe, r, names, stuffs, files, &Want::All) }
             // What hangs of it goes by bones of its own in every clip.
             let key = hash(&serde_json::json!("hair swings"), &[], &[&[body_key], &keys[..]].concat());
-            let kept = self.swayed.get(&key);
+            let kept = self.had(&self.swayed, "swayed", &key);
             cached &= kept.is_some();
             let swayed = kept.unwrap_or_else(|| {
+                let from = Instant::now();
                 let _now = crate::now::doing(&r.span.file, format!("{}: its hair swings in its clips", r.name));
-                let s = Arc::new(crate::groom::sway::swayed(&figure, &self.swings));
-                self.swayed.put(key, s.clone());
+                let s = Arc::new(crate::groom::sway::swayed(&figure, &self.swings, draft));
+                self.keep(&self.swayed, "swayed", key, &s, from);
                 s
             });
             std::iter::once(&mut figure).chain(&mut lods).for_each(|f| swayed.onto(f));
             hair.insert(0, key);
         }
+        clock.at("hair");
         let mut strips: Option<Arc<Vec<crate::groom::cards::Cards>>> = None;
-        if !figure.grooms.is_empty() {
+        if !figure.grooms.is_empty() && !draft {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
             let key = hash(&serde_json::json!(["cards", r.name, shares]), &[], &hair);
-            let kept = self.cards.get(&key);
+            let kept = self.had(&self.cards, "cards", &key);
             cached &= kept.is_some();
             let cards = kept.unwrap_or_else(|| {
+                let from = Instant::now();
                 let _now = crate::now::doing(&r.span.file, format!("{}: strips of its hair for a game", r.name));
                 let c = Arc::new(crate::groom::cards::all(&r.name, &figure.grooms, &shares));
-                self.cards.put(key, c.clone());
+                self.keep(&self.cards, "cards", key, &c, from);
                 c
             });
             strips = Some(cards);
         }
+        clock.at("strips");
         // No more triangles than were asked for, its hair's strips counted: last of all, as its pictures are baked from all of
         // it and what swings and folds was worked out on all of it.
         let hairs = strips.iter().flat_map(|c| c.iter()).filter_map(|c| c.lods.first()).map(|p| p.tris.len()).sum::<usize>();
@@ -633,6 +692,7 @@ impl Engine {
             figure = fewer(&figure, most)?;
             for (l, s) in lods.iter_mut().zip(r.done.iter().flat_map(|d| &d.lods)) { *l = fewer(l, (most as f64 * s) as usize)? }
         }
+        clock.at("thinned");
         if let Some(c) = strips {
             let bald = figure.mesh.clone();
             c.iter().for_each(|c| c.onto(&mut figure, &mut lods));
@@ -645,7 +705,30 @@ impl Engine {
         worn.iter_mut().filter(|s| s.two_sided == Some(true) && crate::rig::lining::lined(&figure, &s.name)).for_each(|s| s.two_sided = Some(false));
         std::iter::once(&mut figure).chain(&mut lods).for_each(|f| looked(f, &worn));
         let key = hash(&serde_json::json!([stuffs, unmade]), &[], &[&[body_key, names.key()], &painted_key[..], &keys[..]].concat());
-        Ok(Some(Made { key, figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, unmade, cached, ms: 0. }))
+        Ok(Some(Made { key, figure: Arc::new(figure), lods: lods.into_iter().map(Arc::new).collect(), stuffs: worn, unmade, draft, cached, ms: 0. }))
+    }
+
+    /// What is kept by a key, in memory or on the disk.
+    fn had<T: serde::de::DeserializeOwned + Send + Sync + 'static>(&self, of: &Kept<T>, kind: &str, key: &Key) -> Option<Arc<T>> {
+        if let Some(v) = of.get(key) { return Some(v) }
+        let v: Arc<T> = Arc::new(crate::shelf::thing(self.cache.disk.as_deref()?, kind, key)?);
+        of.put(*key, v.clone());
+        Some(v)
+    }
+
+    /// Keeps what was made since `from`: on the disk too if it took long.
+    fn keep<T: serde::Serialize + Send + Sync + 'static>(&self, of: &Kept<T>, kind: &'static str, key: Key, v: &Arc<T>, from: Instant) { self.keep_if(of, kind, key, v, from, |_| true) }
+
+    /// The same, on the disk only if what is written of it is all of it.
+    fn keep_if<T: serde::Serialize + Send + Sync + 'static>(&self, of: &Kept<T>, kind: &'static str, key: Key, v: &Arc<T>, from: Instant, whole: impl Fn(&T) -> bool) {
+        of.put(key, v.clone());
+        if whole(v) { self.shelve(kind, key, v, from) }
+    }
+
+    fn shelve<T: serde::Serialize + Send + Sync + 'static>(&self, kind: &'static str, key: Key, v: &Arc<T>, from: Instant) {
+        let Some(d) = self.cache.disk.clone().filter(|_| crate::shelf::long(from)) else { return };
+        let v = v.clone();
+        crate::shelf::later(move || crate::shelf::put_thing(&d, kind, &key, &*v));
     }
 
     /// One groom of a figure, something to know it by, and whether it was there.
@@ -664,21 +747,36 @@ impl Engine {
         let plain = hash(&serde_json::json!(["grown", crate::groom::GroomRecipe { look: Default::default(), ..g.clone() }]), &body_key);
         let had = of.and_then(|of| {
             let kept = self.grown.those(|k| k.is(of));
-            near::again(&kept, figure).inspect(|g| { self.grown.get(&g.0); })
+            near::again(&kept, figure).inspect(|g| { self.grown.get(&g.0); }).or_else(|| {
+                let g = near::read(self.cache.disk.as_deref()?, of, figure)?;
+                self.grown.put(g.name(), Arc::new(near::Grown::new(of, g.groom.clone(), figure)?));
+                Some((g.name(), g.groom))
+            })
         });
         let had = had.or_else(|| self.grooms.get(&plain).map(|g| (plain, g)));
-        let there = had.is_some();
+        let mut there = had.is_some();
         let (plain, shape) = match had {
             Some(x) => x,
             None => {
                 let bare = bare.ok_or_else(|| RecipeError { at: g.span.clone(), message: "groom() needs a body to grow on: human(), grown muscles or a base()".into(), fix: None })?;
                 let _now = crate::now::doing(&g.span.file, format!("{}: its {} grows", r.name, g.kind));
-                let made = crate::groom::make::grow(g, figure, bare, r.human.as_deref(), r.beast.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?;
-                let made = Arc::new(made);
+                // On the disk it lies by what was in its room, else by all of the figure: it keeps off what is there.
+                let on = near::on(&plain, figure);
+                let mut long = false;
+                let made = match self.cache.disk.as_deref().and_then(|d| crate::shelf::thing::<crate::groom::Groom>(d, "hair", &on)) {
+                    Some(g) => { there = true; Arc::new(g) }
+                    None => {
+                        let from = Instant::now();
+                        let made = Arc::new(crate::groom::make::grow(g, figure, bare, r.human.as_deref(), r.beast.as_deref()).map_err(|message| RecipeError { at: g.span.clone(), message: format!("groom(): {message}"), fix: None })?);
+                        if of.is_none() || made.room.is_none() { self.shelve("hair", on, &made, from) } else { long = crate::shelf::long(from) }
+                        made
+                    }
+                };
                 match of.and_then(|of| near::Grown::new(of, made.clone(), figure)) {
                     Some(grown) => {
-                        let name = grown.name();
-                        self.grown.put(name, Arc::new(grown));
+                        let (name, grown) = (grown.name(), Arc::new(grown));
+                        self.grown.put(name, grown.clone());
+                        if let Some(d) = self.cache.disk.clone().filter(|_| long) { crate::shelf::later(move || grown.write(&d)) }
                         (name, made)
                     }
                     None => { self.grooms.put(plain, made.clone()); (plain, made) }
@@ -699,6 +797,7 @@ impl Engine {
     fn painted(&self, r: &FigureRecipe, names: &crate::rig::names::Names, t: &crate::tex::Texture, body: &Body, [body_key, from]: [Key; 2], files: &Files) -> Result<Body, RecipeError> {
         let wrong = |message: String| RecipeError { at: t.span.clone(), message, fix: None };
         let of = |f: &Figure| Finished { name: f.name.clone(), mesh: f.mesh.clone(), mats: f.mats.clone(), collision: Vec::new(), timings: Default::default(), notes: Vec::new(), maps: None, worn: Vec::new() };
+        let mut clock = crate::now::clock("painted");
         let own = body.figure.mesh.u32s("part").and_then(|p| p.iter().max()).map_or(1, |x| x + 1);
         let sharp = r.done.as_ref().map_or(60., |d| d.sharp);
         let mut figure = body.figure.clone();
@@ -733,10 +832,10 @@ impl Engine {
                 }
                 // The fine one is kept too: its paint is changed more often than it is.
                 let key = *blake3::Hasher::new().update(b"fine").update(&[u8::from(t.light)]).update(&body_key).finalize().as_bytes();
-                let kept = self.bodies.get(&key);
+                let kept = self.had(&self.bodies, "bodies", &key);
                 let f = match kept {
                     Some(b) => b,
-                    None => { let b = Arc::new(Body { figure: crate::rig::make::body(&whole, files)?, lods: Vec::new() }); self.bodies.put(key, b.clone()); b }
+                    None => { let from = Instant::now(); let b = Arc::new(Body { figure: crate::rig::make::body(&whole, files)?, lods: Vec::new() }); self.keep_if(&self.bodies, "bodies", key, &b, from, Body::whole_on_disk); b }
                 };
                 let f = names.told(&f).figure;
                 high = Some((f.mesh, f.mats));
@@ -855,6 +954,7 @@ impl Engine {
             f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
             Ok(f)
         });
+        clock.at("applied");
         let f = match done { Ok(f) => f, Err(m) => return Err(fault.take().unwrap_or_else(|| wrong(m))) };
         let was = std::mem::take(&mut figure.look.materials);
         let plain = |m: &String| figure.mats.iter().position(|x| x == m).and_then(|i| was.get(i).cloned()).unwrap_or_else(|| crate::gltf::plain_material(m));
@@ -875,10 +975,10 @@ impl Engine {
         if let Some(h) = &mut bare.human { h.tris = h.tris.max(FINE) }
         let said = serde_json::to_vec(&bare).unwrap_or_default();
         let key = *blake3::Hasher::new().update(b"muscled").update(if figure.pitch == 0. { &[] } else { body_key }).update(&said).finalize().as_bytes();
-        let kept = self.bodies.get(&key);
+        let kept = self.had(&self.bodies, "bodies", &key);
         let fine = match kept {
             Some(b) => b,
-            None => { let b = Arc::new(Body { figure: crate::rig::make::body(&bare, files)?, lods: Vec::new() }); self.bodies.put(key, b.clone()); b }
+            None => { let from = Instant::now(); let b = Arc::new(Body { figure: crate::rig::make::body(&bare, files)?, lods: Vec::new() }); self.keep_if(&self.bodies, "bodies", key, &b, from, Body::whole_on_disk); b }
         };
         // The skin is the first part of either; what grew on it comes in the same order in both, after what else is there.
         let grown = crate::rig::graft::mats(&bare);
@@ -920,7 +1020,7 @@ impl Engine {
         let m = Arc::new(had.unwrap_or_else(|| {
             let from = Instant::now();
             let m = crate::tex::tile(t);
-            if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_maps(d, &key, &m) }
+            if let Some(d) = self.cache.disk.as_deref().filter(|_| crate::shelf::long(from)) { crate::shelf::put_maps(d, &key, &m) }
             self.was_slow(&t.name, from);
             m
         }));
@@ -1004,7 +1104,7 @@ impl Engine {
             if let Some(m) = self.cache.disk.as_deref().and_then(|d| crate::shelf::mesh(d, &keys[i])) { return Ok((i, Arc::new(m))) }
             let from = Instant::now();
             let keep = |m: Mesh| {
-                if let Some(d) = self.cache.disk.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_mesh(d, &keys[i], &m) }
+                if let Some(d) = self.cache.disk.as_deref().filter(|_| crate::shelf::long(from)) { crate::shelf::put_mesh(d, &keys[i], &m) }
                 m
             };
             if let Some((shape, _)) = &fine[i] {
@@ -1059,13 +1159,14 @@ impl Engine {
         // What is forged comes out light where there are pictures to hold its fine shape.
         let mut forged = Vec::new();
         if asset.texture.is_some() && !done.full {
-            let is: Vec<bool> = asset.parts.iter().zip(&whole_parts).map(|(p, w)| w.is_none() && crate::forge::light::is(&p.shape)).collect();
+            let is: Vec<bool> = asset.parts.iter().zip(&whole_parts).map(|(p, w)| w.is_none() && crate::forge::light::thins(&p.shape)).collect();
+            let lies: Vec<bool> = asset.parts.iter().zip(&is).map(|(p, is)| *is && crate::forge::light::lies(&p.shape)).collect();
             if is.contains(&true) {
                 let few: Vec<Arc<Mesh>> = parts.par_iter().zip(&is).map(|(p, is)| if *is { Arc::new(crate::forge::light::fewer(p, crate::forge::light::OFF)) } else { p.clone() }).collect();
                 let of = |l: &[Arc<Mesh>]| -> Vec<Mesh> { l.iter().map(|m| Mesh::clone(m)).collect() };
                 let (all, less) = (of(&parts), of(&few));
                 let shown: Vec<bool> = asset.parts.iter().map(|p| asset.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))).collect();
-                let told = crate::forge::light::laid_on(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &is, &shown);
+                let told = crate::forge::light::laid_on(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &lies, &shown);
                 for (i, [on, gone]) in told.into_iter().enumerate().filter(|x| is[x.0]) {
                     let whole = std::mem::replace(&mut parts[i], few[i].clone());
                     if !gone.contains(&true) { whole_parts[i] = Some(whole); continue }
@@ -1162,7 +1263,7 @@ impl Engine {
         }
         let built = Arc::new(Built { lods, pieces, cloth, ..whole(key, finished, &worn) });
         self.cache.assets.lock().unwrap_or_else(|e| e.into_inner()).put(key, built.clone(), built.bytes());
-        if let Some(d) = kept.filter(|_| t.elapsed() >= crate::shelf::LONG) { crate::shelf::put_built(d, &built) }
+        if let Some(d) = kept.filter(|_| crate::shelf::long(t)) { crate::shelf::put_built(d, &built) }
         self.was_slow(&asset.name, t);
         Ok(Outcome { name: asset.name.clone(), built, cached: false, parts_built: missing.len(), parts_cached: asset.parts.len() - missing.len(), ms: ms(t), at: None })
     }

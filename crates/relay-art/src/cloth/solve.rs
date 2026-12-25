@@ -103,6 +103,8 @@ pub struct Rules<'a> {
     pub from: f64,
     /// Steps a second.
     pub rate: f64,
+    /// How many times faster than what lies still it may move and be let be: 1, more for a quick look.
+    pub easy: f64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -659,8 +661,8 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
             }
             speeds.sort_unstable_by(f64::total_cmp);
             out = Fell { seconds: t + dt, steps: step + 1, speed: [speeds.iter().sum::<f64>() / n as f64, speeds[(n - 1) * 99 / 100]] };
-            calm = if out.speed[0] < 0.004 && out.speed[1] < 0.015 { calm + 1 } else { 0 };
-            if calm >= 6 && t > 0.7 {
+            calm = if out.speed[0] < 0.004 * r.easy && out.speed[1] < 0.015 * r.easy { calm + 1 } else { 0 };
+            if calm >= if r.easy > 1. { 3 } else { 6 } && t > 0.7 {
                 break;
             }
         }

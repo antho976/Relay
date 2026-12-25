@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use relay_mesh::math::{dot, len, mul, sub, unit, V3};
 
 /// What a helper does with the turn of the bone it follows, in the frame of that one's parent.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 enum How {
     /// On the limb itself: undoes this share of its roll, as skin by a shoulder stays with it.
     Hold(f32),
@@ -28,7 +28,7 @@ enum How {
 }
 
 /// A bone moved by another, not by a clip's keys.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Driven {
     joint: usize,
     of: usize,

@@ -112,7 +112,7 @@ b.go('lie', back=True, hold=.3)
     for c in ["Sit", "High", "Lie", "Crawl"] { assert!(errors(&f, c).is_empty(), "{c}: {:?}", errors(&f, c)) }
     // On the bench, not in it: the lowest of the seat over it is its top, but for what a seat gives.
     let c = f.clip("Sit").unwrap();
-    let at = f.posed(&c.frames[(1.7 * c.fps) as usize], &[]);
+    let at = f.posed(&c.frames[(2.3 * c.fps) as usize], &[]);
     let seat = on(&f, &["pelvis", "thigh_l", "thigh_r"]).iter().map(|v| at[*v]).filter(|p| p[0].abs() < 0.5 && p[1] > 0.26 && p[1] < 0.64).map(|p| p[2]).fold(f32::MAX, f32::min);
     assert!((seat - 0.45).abs() < 0.006, "{seat}");
     assert_eq!(c.stage.things.len(), 1);
@@ -248,4 +248,47 @@ fn a_shin_called_leg_or_shin_scales_the_way_alike() {
     let i = c.frames.len() - 1;
     let (a, b) = (globals(&f.joints, &c.frames[i])[hips].t, globals(&f.joints, &got.frames[i])[hips].t);
     assert!(len(sub(a, b)) < 0.01, "{a:?} {b:?}");
+}
+
+/// Down with the trunk ahead and up in another way than it went down; feet that stand, stand; and a seat that is not just where
+/// its hips would be is stepped to, or said to be out of reach.
+#[test]
+fn it_lowers_its_weight_onto_a_seat_and_gets_up_in_its_own_way() {
+    let sit = |bench: &str| format!("s = f.clip('Sit')\ns.scene({{'log': {bench}}})\ns.go('sit', hold=1)\ns.go('stand')\n");
+    let f = made(&sit("solid.box((1.1, .4, .45), at=(0, .42, .225))"));
+    let c = f.clip("Sit").unwrap();
+    assert!(errors(&f, "Sit").is_empty(), "{:?}", errors(&f, "Sit"));
+    let g: Vec<_> = c.frames.iter().map(|p| globals(&f.joints, p)).collect();
+    let j = |n: &str| f.joint(n).unwrap();
+    let (hips, neck) = (j("pelvis"), j("neck_01"));
+    let high: Vec<f32> = g.iter().map(|g| g[hips].t[2]).collect();
+    let low = high.iter().copied().fold(f32::MAX, f32::min);
+    let lean = |i: usize| { let d = sub(g[i][neck].t, g[i][hips].t); (-d[1]).atan2(d[2]).to_degrees() };
+    // It lands with the trunk well ahead of its hips, and sits upright a while after.
+    let lands = high.iter().position(|z| *z < low + 0.012).unwrap();
+    let leaves = high.iter().rposition(|z| *z < low + 0.012).unwrap();
+    assert!(lean(lands) > 25., "it lands leaning {}", lean(lands));
+    assert!(lean((lands + leaves) / 2) < 16., "it sits leaning {}", lean((lands + leaves) / 2));
+    // The trunk is thrown ahead before the hips leave, further than it was on the way down.
+    assert!(lean(leaves) > lean(lands) + 2., "{} and {}", lean(leaves), lean(lands));
+    // The rise is no sitting down played backwards.
+    let n = lands.min(c.frames.len() - 1 - leaves);
+    let off = (0..n).map(|i| len(sub(sub(g[lands - i][j("hand_r")].t, g[lands - i][hips].t), sub(g[leaves + i][j("hand_r")].t, g[leaves + i][hips].t)))).fold(0f32, f32::max);
+    assert!(off > 0.15, "its right hand goes the same way to {off} m");
+    // A foot that stands does not slide.
+    for foot in ["foot_l", "foot_r"] {
+        let slid = g.windows(2).filter(|w| w[0][j(foot)].t[2] < g[0][j(foot)].t[2] + 0.002 && w[1][j(foot)].t[2] < g[0][j(foot)].t[2] + 0.002).map(|w| { let d = sub(w[1][j(foot)].t, w[0][j(foot)].t); d[0].hypot(d[1]) }).fold(0f32, f32::max);
+        assert!(slid < 0.004, "{foot} slides {slid} m in a frame");
+    }
+    // One further back than its hips would be, and one nearer: on it all the same.
+    for at in [0.62, 0.34] {
+        let f = made(&sit(&format!("solid.cyl(.21, 1.6, seg=24).move(rot=(0, 90, 0), at=(0, {at}, .21))")));
+        assert!(errors(&f, "Sit").is_empty(), "{at}: {:?}", errors(&f, "Sit"));
+        let c = f.clip("Sit").unwrap();
+        let g = globals(&f.joints, &c.frames[(2.6 * c.fps) as usize]);
+        let (hips, head) = (g[j("pelvis")].t, g[j("head")].t);
+        assert!((hips[1] - at).abs() < 0.14 && hips[2] > 0.44 && head[2] > hips[2] + 0.45, "log at {at}: its hips at {hips:?}, the head at {head:?}");
+    }
+    let e = fault(&sit("solid.box((.4, .4, .45), at=(.9, .42, .225))"));
+    assert!(e.contains("not behind it") && e.contains("log"), "{e}");
 }

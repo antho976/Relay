@@ -19,7 +19,7 @@ const STEEP: f32 = 62.;
 /// How much of that it is under the heel.
 const HEEL: f32 = 0.62;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Arch {
     o: V3,
     out: V3,

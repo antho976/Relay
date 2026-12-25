@@ -141,11 +141,39 @@ fn a_call_ends_with_its_client_and_the_daemon_when_it_is_told_to() {
     d.ended(begun);
     let mut said = String::new();
     let _ = BufReader::new(other).read_line(&mut said);
-    assert!(said.is_empty() || said.contains("told to stop"), "{said}");
+    assert!(said.contains("`relay-art stop` was called in") && said.contains("ask again"), "{said}");
     // And as one the machine tells to end does.
     let mut d = Daemon::new("daemon-told");
-    let _one = d.ask(long);
+    let one = d.ask(long);
     std::thread::sleep(Duration::from_millis(1500));
     assert!(Command::new("kill").arg(d.0.id().to_string()).status().unwrap().success());
+    d.ended(Instant::now());
+    let mut said = String::new();
+    let _ = BufReader::new(one).read_line(&mut said);
+    assert!(said.contains("SIGTERM"), "whoever waits is told who ended it: {said:?}");
+}
+
+#[test]
+fn a_stop_ends_what_its_own_folder_asked_for_and_nothing_else() {
+    let mut d = Daemon::new("daemon-shared");
+    let line = |s: UnixStream| { let mut l = String::new(); let _ = BufReader::new(s).read_line(&mut l); l };
+    let long = json!({"op": "render", "recipe": "art/a.star", "name": "One", "fresh": true, "size": [900, 700], "samples": 512, "noise": 1e-5, "seconds": 100});
+    let theirs = d.ask(long);
+    // Two cloths of one body fall side by side, on threads of their own.
+    let mine = Room::new("daemon-mine");
+    std::fs::create_dir_all(mine.join("art")).unwrap();
+    std::fs::write(mine.join("art/b.star"), "f = Figure('SK_B')\nf.human()\nf.add(cloth.wear('coat', on=f, fabric='wool', leg=.75), 'Coat')\nf.add(cloth.wear('trousers', on=f, fabric='twill'), 'Trousers')\nf.done()\n").unwrap();
+    let ask = |mut req: Value| { req["root"] = json!(mine.to_string_lossy()); let mut s = UnixStream::connect(&d.2).unwrap(); s.set_read_timeout(Some(Duration::from_secs(60))).unwrap(); writeln!(s, "{req}").unwrap(); s };
+    let own = ask(json!({"op": "build", "recipe": "art/b.star"}));
+    std::thread::sleep(Duration::from_millis(1500));
+    let a: Value = serde_json::from_str(&line(ask(json!({"op": "shutdown"})))).unwrap();
+    assert_eq!((&a["ok"], &a["stopping"], &a["others"][0]["call"], &a["left"][0]["call"]), (&json!(false), &json!(false), &json!("render art/a.star"), &json!("build art/b.star")), "{a}");
+    assert!(a["error"]["message"].as_str().unwrap().contains(&*d.1.to_string_lossy()), "it says whose: {a}");
+    // Its own call is told that it was ended, and is no fault of the program, wherever in it that was.
+    let own = line(own);
+    assert!(own.contains("`relay-art stop` was called in its folder") && !own.contains("panic"), "{own}");
+    // The other's goes on to its end, and then the daemon goes.
+    let theirs: Value = serde_json::from_str(&line(theirs)).unwrap();
+    assert_eq!(theirs["ok"], true, "{theirs}");
     d.ended(Instant::now());
 }

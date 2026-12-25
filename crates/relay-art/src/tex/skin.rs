@@ -286,8 +286,19 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     if brute {
         // A thick hide is no even coat of paint: patches the sun and the dirt have darkened, dark folds, bare worn places between.
         let uneven = n(Kind::Fbm, 0.16, 91).step(0.34, 0.66) * 0.62 + n(Kind::Fbm, 0.035, 92).step(0.30, 0.70) * 0.38;
-        skin.push(Layer { color: one(to(c.map(|x| x * 0.46), blood, 0.10)), mask: Some(uneven.clone().step(0.52, 1.) * 0.62), ..Default::default() });
-        skin.push(Layer { color: one(to(c.map(|x| (x * 1.28).min(1.)), blood, 0.10)), mask: Some(uneven.step(0.42, 0.) * 0.55), ..Default::default() });
+        skin.push(Layer { color: one(to(c.map(|x| x * 0.46), blood, 0.10)), mask: Some(uneven.clone().step(0.52, 1.) * 0.40), ..Default::default() });
+        skin.push(Layer { color: one(to(c.map(|x| (x * 1.28).min(1.)), blood, 0.10)), mask: Some(uneven.step(0.42, 0.) * 0.34), ..Default::default() });
+        // Its zones: weathered dark over the back, the shoulders and the crown; sallow and thin where no sun comes, under the arms,
+        // the chin and the belly; grimed on hands and feet. Each is broken at its rim, so none is a coat with an edge.
+        let broken = |f: Field, s: u32| f + (n(Kind::Fbm, 0.05, s) - Field::Num(0.5)) * 0.7;
+        let weathered = c.map(|x| x * 0.46);
+        let sallow = to(c.map(|x| (x * 1.22).min(1.)), [0.52, 0.40, 0.24], 0.26);
+        skin.push(Layer { color: one(to([weathered[0] * 1.06, weathered[1] * 0.96, weathered[2]], blood, 0.12)), mask: Some(broken(Field::Facing([0., 0.62, 0.78]), 94).step(0.05, 0.95) * 0.72), ..Default::default() });
+        skin.push(Layer { color: one(sallow), mask: Some(broken(Field::Facing([0., -0.45, -0.89]), 95).step(0.10, 0.95) * 0.62), ..Default::default() });
+        let grime = near(["hand_l", "middle_02_l", "foot_l", "ball_l"].iter().flat_map(|j| both(b.at(j))).collect(), 0.13 * coarse / 1.35);
+        skin.push(Layer { color: one(to(c.map(|x| x * 0.42), [0.10, 0.062, 0.035], 0.45)), mask: Some((grime * 0.8 + (n(Kind::Fbm, 0.03, 96) - Field::Num(0.5)) * 0.8).step(0.12, 0.85) * 0.60), ..Default::default() });
+        // Small as pores and pimples: what makes it skin and no paint.
+        skin.push(Layer { color: one(to(c.map(|x| x * 0.55), blood, 0.35)), mask: Some(Field::Noise(Pattern { share: 0.42, seed: k.seed + 97, ..Pattern::new(Kind::Spots, 0.006 * coarse) }).step(0.10, 0.60) * n(Kind::Fbm, 0.06, 98).step(0.35, 0.75) * 0.42), ..Default::default() });
         skin.push(Layer { color: one(to(c.map(|x| x * 0.30), blood, 0.22)), mask: Some(Field::Cavity(0.02).step(0.10, 0.75) * (n(Kind::Fbm, 0.014, 93).step(0.34, 0.66) * 0.8 + Field::Num(0.2)) * 0.72), ..Default::default() });
     }
     // Its blood shows where bone lies under the skin, the more on a hide that is worn there.
@@ -474,7 +485,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006, 61), vec![ivory.map(|x| x * 0.82), ivory])), rough: Some(Field::Num(0.24)), metal: Some(Field::Num(0.)), height: Some(is(FaceIs::Teeth).step(0., 0.35) * 4e-4), ..Default::default() },
         Layer { color: one([0.30, 0.18, 0.13]), multiply: true, mask: Some(is(FaceIs::Teeth).step(0.16, 0.) * 0.85), ..Default::default() },
     ];
-    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), if brute { vec![h("#8a3833"), h("#c2675b")] } else { vec![h("#5a1f1f"), h("#8a3a36")] })), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
+    let wet = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.008, 62), if brute { vec![h("#4a2220"), h("#7d4a40")] } else { vec![h("#5a1f1f"), h("#8a3a36")] })), rough: Some(Field::Num(0.28)), metal: Some(Field::Num(0.)), height: Some(n(Kind::Fbm, 0.003, 63) * 2e-4), ..Default::default() }];
     let wet = if caged { let mut wet = wet; wet.push(Layer { color: one(if red { to(blood, [0.46, 0.17, 0.15], 0.7) } else { blood }), rough: Some(Field::Num(0.12)), mask: Some(near(both(f.eye), 2.2 * cm).step(0., 0.02)), ..Default::default() }); wet } else { wet };
     // Each lock is a part of its own, so its strands run the way it lies.
     let strands = |size: f64, s: u32| Field::Noise(Pattern { stretch: [36., 1., 1.], octaves: 2, seed: k.seed + s, ..Pattern::new(Kind::Fibres, size) });

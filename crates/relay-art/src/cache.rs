@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Bumped whenever a change to the engine would change any output: old cache entries then miss.
-pub const ENGINE_VERSION: &str = "relay-art 72";
+pub const ENGINE_VERSION: &str = "relay-art 82";
 
 pub type Key = [u8; 32];
 
@@ -215,7 +215,7 @@ impl Cache {
 }
 
 /// The disk folder's default cap: `RELAY_ART_DISK_MB` changes it.
-pub const DISK_MB: u64 = 2048;
+pub const DISK_MB: u64 = 4096;
 
 /// What a file is called while it is written has this in it: two calls may write the same one at the same time.
 pub fn unlike() -> String {

@@ -484,15 +484,16 @@ pub fn scratches(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> f
                 continue;
             }
             let r = |k: u32| unit(mix(h.wrapping_add(k.wrapping_mul(0x9e37_79b9))));
-            let (cx, cy, way, half) = (i as f32 + r(1), j as f32 + r(2), r(3) * std::f32::consts::PI, 0.15 + 0.6 * r(4) * r(4));
+            let (cx, cy, way, half) = (i as f32 + r(1), j as f32 + r(2), r(3) * std::f32::consts::PI, 0.10 + 0.85 * r(4) * r(4) * r(4));
             let (s, c) = way.sin_cos();
             let (dx, dy) = (x - cx, y - cy);
             let along = dx * c + dy * s;
-            // Not quite straight, and thin at both ends.
+            // Not quite straight, begun hard and let go: broad near its one end and a hair at the other.
             let across = -dx * s + dy * c + (r(5) - 0.5) * 0.5 * along * along;
             let t = along.abs() / half;
             if t < 1. {
-                let w = wide * (1. - t * t) * (0.5 + r(6));
+                let s = along / half * if r(8) < 0.5 { 1. } else { -1. };
+                let w = wide * (1. - t * t) * (1. - 0.65 * s) * (0.35 + 1.1 * r(6) * r(6));
                 most = most.max((1. - across.abs() / w.max(1e-6)).clamp(0., 1.) * (0.35 + 0.65 * r(7)));
             }
         }

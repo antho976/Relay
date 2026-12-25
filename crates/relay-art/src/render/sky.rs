@@ -101,7 +101,7 @@ fn kind(s: &str) -> Kind {
         "torn" => Kind { sun: [30., 22.], layer: 0.62, high: 2400., thick: 700., veil: 0.3, dust: 1.3, air: "soft", ..k },
         "overcast" => Kind { sun: [30., 40.], layer: 0.97, high: 1500., thick: 900., veil: 0., dust: 1.6, air: "misty", ..k },
         "storm" => Kind { sun: [60., 24.], layer: 0.86, high: 1700., thick: 1300., veil: 0., dust: 1.6, air: "misty", ..k },
-        "night" => Kind { sun: [35., 40.], heaps: 0.25, wide: 1600., tall: 0.5, veil: 0.2, ..k },
+        "night" => Kind { sun: [35., 40.], layer: 0.34, high: 5200., thick: 190., veil: 0.3, ..k },
         _ => Kind { veil: 0.06, ..k },
     }
 }
@@ -640,6 +640,12 @@ impl Weather {
         w.sun = each(|c| sun[c] * w.by[c]);
         w.shade = each(|c| sky[c] / PI * w.by[c]);
         w.clear.iter_mut().for_each(|p| *p = each(|c| p[c] * w.by[c]));
+        // By the moon an eye hardly sees colour, and what the moon falls on is lighter than the sky.
+        if moon {
+            let dim = |v: V3| -> V3 { let l = lum(v); each(|c| (v[c] + (l * [0.78, 1.0, 1.42][c] - v[c]) * 0.6) * 0.38) };
+            w.shade = dim(w.shade);
+            w.clear.iter_mut().for_each(|p| *p = dim(*p));
+        }
         let h = w.layer.as_ref().map_or(2500., |l| l.high);
         w.on_clouds = { let t = w.air.through(h / 1000., way[2]); each(|c| t[c] * w.by[c]) };
         if shut > 0. {
@@ -825,7 +831,7 @@ impl Weather {
         if stars_too && self.ask.stars > 0. {
             // They are lost where the sky itself is bright.
             let dark = (-lum(l) * if self.moon { 9. } else { 5.5 }).exp();
-            let s = stars(d) * self.ask.stars * dark * (d[2] * 5.).min(1.);
+            let s = stars(d, fine) * self.ask.stars * dark * (d[2] * 5.).min(1.);
             l = add(l, [s * 0.9, s * 0.95, s * 1.1]);
         }
         let cos = dot(d, self.way);
@@ -902,7 +908,8 @@ impl Weather {
 
     /// As an eye sees it, as finely as its picture is.
     pub fn plate(&self, eye: &Eye, size: [u32; 2]) -> Plate {
-        let less = if size[0] * size[1] > 1_300_000 { 2 } else { 1 };
+        // Stars are as fine as the picture: at half of it each is a square.
+        let less = if size[0] * size[1] > if self.ask.stars > 0. { 4_000_000 } else { 1_300_000 } { 2 } else { 1 };
         let n = size.map(|s| (s as usize).div_ceil(less).max(2));
         let fine = 2. * eye.half[0] / n[0] as f32;
         let mut px: Vec<V3> = (0..n[0] * n[1]).into_par_iter().with_min_len(64).map(|i| {
@@ -980,7 +987,8 @@ impl Plate {
 }
 
 /// How bright the stars are that way.
-fn stars(d: V3) -> f32 {
+/// `fine`: how wide a point of the picture is; a star is never less than about one, and as much fainter, or it would be there in one picture and gone in the next.
+fn stars(d: V3, fine: f32) -> f32 {
     let mut s = 0.;
     // Cells on the ball's own three axes: each may hold one.
     for (n, share, power) in [(46f32, 0.07f32, 40f32), (120., 0.09, 12.), (210., 0.12, 5.)] {
@@ -994,8 +1002,9 @@ fn stars(d: V3) -> f32 {
         // Many faint ones and few bright.
         let b = crate::tex::noise::unit(hash(h ^ 77)).powi(9);
         // A point: smaller than what any picture tells apart, and bright by its light alone.
-        let r = 0.00026 + 0.00016 * b;
-        s += (-(off / r).powi(2)).exp() * (0.025 + b) * power * 0.35;
+        let own = 0.00026 + 0.00016 * b;
+        let r = own.max(0.55 * fine.min(0.004));
+        s += (-(off / r).powi(2)).exp() * (0.025 + b) * power * 0.35 * own / r;
     }
     s
 }

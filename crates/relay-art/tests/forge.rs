@@ -5,7 +5,7 @@ mod room;
 
 use relay_art::engine::Engine;
 use relay_art::rig::{globals, Figure};
-use relay_mesh::math::{add, dot, len, mul, sub, V3};
+use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use relay_mesh::Mesh;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -750,15 +750,18 @@ fn a_thing_put_down_lies_still() {
     assert!(rest::wrong(&cube, &Xf::IDENTITY, [0.; 3], 1., Some(0.)).is_none() && rest::wrong(&cube, &Xf::IDENTITY, [30., 0., 0.], 1., None).is_some());
 }
 
-/// What lies on a part that has no picture stays: a dial's strokes are nowhere else.
+/// Print stays as it is cut out, on a painted face as on one that has no picture: in a picture of the face its edges are stairs from close by
+/// (a radio's TUNING at 2048 was).
 #[test]
-fn ink_on_what_is_not_painted_is_kept() {
-    let ink = |more: &str| {
-        let m = thing(&format!("a.add(solid.box((.2, .01, .2), at=(0, .005, 0)), 'Panel')\na.add(forge.dial(.04, 'BAR', scale=(0, 10, 1)))\na.texture({{'Panel': tex.like('paint'){more}}}, size=256)"));
+fn ink_is_kept_whatever_it_is_printed_on() {
+    let ink = |name: &str, more: &str| {
+        let m = thing(&format!("a.add(solid.box((.2, .01, .2), at=(0, .005, 0)), 'Panel')\na.add(forge.dial(.04, '{name}', scale=(0, 10, 1)))\na.texture({{'Panel': tex.like('paint'){more}}}, size=256)"));
         m.v3s("normal").is_some().then_some(m.faces())
     };
-    let (kept, laid) = (ink("").unwrap(), ink(", 'Face': tex.like('paint'), 'Ink': tex.like('plastic')").unwrap());
-    assert!(kept > laid + 200, "{kept} triangles with its ink, {laid} where the face's picture holds it");
+    let painted = ", 'Face': tex.like('paint'), 'Ink': tex.like('plastic')";
+    let (bare, over, none) = (ink("BAR", "").unwrap(), ink("BAR", painted).unwrap(), ink("", painted).unwrap());
+    assert_eq!(bare, over, "triangles with its ink on a bare face and on a painted one");
+    assert!(over > none + 30, "{over} triangles with its name, {none} without");
 }
 
 /// One who only looks at pictures hears of a bail that ends in the air and of a sword that would not lie as it was turned.
@@ -841,4 +844,47 @@ fn a_grips_wire_is_not_painted_on_the_hand() {
     let (a, b) = (globals(&f.joints, &f.rest()), globals(&f.joints, &shut));
     let tip = bone(&f, "middle_03_r");
     assert!(len(sub(a[tip].t, b[tip].t)) > 0.03, "its fingers are where they were");
+}
+
+/// It is a stiff thing on a strap: it lags behind the hips and goes on after they stop, its round meets itself, and it stays outside
+/// of the coat however that flies.
+#[test]
+fn a_scabbard_swings_after_the_hips_and_stays_outside_of_the_coat() {
+    let f = worn("f.add(cloth.wear('coat', on=f, fabric='wool', leg=.6, open=.12, skirt=.12, fit='loose'), 'Coat')\nf.add(forge.scabbard(forge.sword('sabre')), at='pelvis@130')\nf.done()\nf.clip('Run', loop=True).walk(4)\n\
+        c = f.clip('Bow', seconds=2)\nc.key(0, 'pelvis', rot=(0, 0, 0))\nc.key(.5, 'pelvis', rot=(0, 0, 0))\nc.key(.8, 'pelvis', rot=(-35, 0, 0))\nc.key(2, 'pelvis', rot=(-35, 0, 0))\n\
+        s = f.clip('Sit')\ns.scene({'bench': solid.box((1.1, .4, .45), at=(0, .42, .225))})\ns.go('sit', hold=.5)\ns.go('stand')\n");
+    let (b, hips) = (bone(&f, "scabbard"), bone(&f, "pelvis"));
+    let turned = |c: &relay_art::rig::Clip, j: usize| -> Vec<relay_art::rig::math::Q> { c.frames.iter().map(|p| globals(&f.joints, p)[j].r).collect() };
+    let off = |a: relay_art::rig::math::Q, b: relay_art::rig::math::Q| relay_art::rig::math::degrees(relay_art::rig::math::qmul(relay_art::rig::math::inv(a), b));
+    let bow = f.clip("Bow").unwrap();
+    let (s, h) = (turned(bow, b), turned(bow, hips));
+    let at = |t: f32| (t * bow.fps) as usize;
+    assert!(off(h[0], h[at(0.85)]) > 30., "the hips turn {}", off(h[0], h[at(0.85)]));
+    // Straight down again in the end, not up behind her as a tail; and still on its way after the hips have stopped.
+    assert!(off(s[0], s[s.len() - 1]) < 22., "it ends {} from how it hung", off(s[0], s[s.len() - 1]));
+    let after = (at(0.85)..at(1.5)).map(|i| off(s[i], s[i + 1])).sum::<f32>();
+    assert!(after > 2., "it goes on by {after} degrees");
+    let run = f.clip("Run").unwrap();
+    let s = turned(run, b);
+    assert!(off(s[0], s[s.len() - 1]) < 0.5 && s.iter().map(|q| off(s[0], *q)).fold(0f32, f32::max) > 2.);
+    // Nor is it in the bench she sits down on, or in the floor.
+    let sit = f.clip("Sit").unwrap();
+    let all: Vec<u32> = (0..f.skin.len()).filter(|v| f.skin[*v][0].0 as usize == b).step_by(5).map(|v| v as u32).collect();
+    let deep: Vec<(f32, f32)> = sit.frames.iter().enumerate().step_by(5).map(|(i, p)| (i as f32 / sit.fps, f.points(p, &all).iter().filter_map(|q| sit.stage.off(*q, 0.02)).map(|o| -o.far).fold(0f32, f32::max))).collect();
+    assert!(deep.iter().all(|d| d.1 < 0.012), "how deep it is in the bench: {deep:?}");
+    // Of its middle and its end nothing is under the coat.
+    let part = f.mesh.u32s("mat").unwrap();
+    let coat = f.mats.iter().position(|m| m == "Coat").unwrap() as u32;
+    let rest = globals(&f.joints, &f.rest());
+    let own: Vec<usize> = (0..f.skin.len()).filter(|v| f.skin[*v][0].0 as usize == b && f.mesh.positions[*v][2] < rest[b].t[2] - 0.15).step_by(7).collect();
+    for p in run.frames.iter().step_by(3) {
+        let at = f.posed(p, &[]);
+        let tree = relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(t, _)| part[*t] == coat).map(|(_, v)| v.map(|v| at[v as usize])).collect());
+        let g = globals(&f.joints, p);
+        // Away from the middle of the hips, level.
+        let d = sub(g[b].t, g[hips].t);
+        let out = unit([d[0], d[1], 0.]);
+        let under = own.iter().filter(|v| tree.ray(add(at[**v], mul(out, 0.002)), out, 0.15).is_some()).count();
+        assert!(under * 25 < own.len(), "{under} of {} places on it are under the coat", own.len());
+    }
 }

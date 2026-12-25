@@ -53,6 +53,30 @@ pub fn of_call(call: usize) -> Vec<String> {
     all.1.iter().rev().filter(|d| d.call == Some(call)).map(|d| format!("{} ({} s)", d.what, d.since.elapsed().as_secs())).collect()
 }
 
+/// Where time goes, step by step: with `RELAY_ART_TIMES` set each is printed as it ends, else nothing is done.
+pub struct Clock(Option<(&'static str, Instant, Instant)>);
+
+pub fn clock(of: &'static str) -> Clock {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    Clock(ON.get_or_init(|| std::env::var_os("RELAY_ART_TIMES").is_some()).then(|| (of, Instant::now(), Instant::now())))
+}
+
+impl Clock {
+    /// What has been done since the last one said, if it took 20 ms.
+    pub fn at(&mut self, what: &str) {
+        let Some((of, _, last)) = &mut self.0 else { return };
+        let ms = last.elapsed().as_millis();
+        if ms >= 20 { eprintln!("time {of}: {what} {ms} ms, {:.1} GB", crate::daemon::resident() as f64 / 1e9) }
+        *last = Instant::now();
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        if let Some((of, from, _)) = &self.0 { eprintln!("time {of}: in all {} ms", from.elapsed().as_millis()) }
+    }
+}
+
 /// Which recipe a request is of.
 pub fn file_of(req: &Value) -> Option<String> { ["recipe", "path"].iter().find_map(|k| req[*k].as_str()).map(str::to_string) }
 
@@ -105,6 +129,15 @@ impl Local {
         }
         let of = file_of(req).unwrap_or_default();
         let own = file.clone();
+        // Told to end, it leaves word that it was.
+        let (at, what) = (file.clone(), json!({"op": op, "of": of}));
+        let since = Instant::now();
+        crate::jobs::heed(143, move || {
+            let mut v = what;
+            (v["secs"], v["now"], v["told"]) = (json!(since.elapsed().as_secs()), json!(said(None).unwrap_or_else(|| "at work".into())), json!(true));
+            eprintln!("relay-art: {}", ended(&v));
+            let _ = std::fs::remove_file(&at);
+        });
         let watch = watch(|| Some(said(None).unwrap_or_else(|| "at work".into())), move |now, secs| {
             let gb = crate::daemon::resident() as f64 / 1e9;
             eprintln!("relay-art: {secs} s, {gb:.1} GB: {now}");
@@ -126,7 +159,10 @@ impl Drop for Local {
 pub fn ended(v: &Value) -> String {
     let word = |k: &str| v[k].as_str().unwrap_or("").to_string();
     let held = if v["gb"].is_number() { format!(", holding {} GB", v["gb"]) } else { String::new() };
-    format!("{} {} was ended from outside after about {} s{held}, at: {}. relay-art says so itself when it fails, so this was a memory limit or a kill: a smaller texture size=, or fewer assets in one call, takes less", word("op"), word("of"), v["secs"], word("now"))
+    let told = v["told"] == true;
+    let why = if told { "It was told to end (SIGTERM: a kill, a time limit such as `timeout`, or the end of the session it ran in), not stopped for its memory" }
+        else { "It was killed: relay-art says so itself when it fails, when `stop` ends it and when it is told to end, so this was a memory limit or a kill -9. A smaller texture size=, or fewer assets in one call, takes less" };
+    format!("{} {} was {} after about {} s{held}, at: {}. {why}", word("op"), word("of"), if told { "ended" } else { "killed" }, v["secs"], word("now"))
 }
 
 #[cfg(test)]
@@ -155,6 +191,6 @@ mod tests {
         assert!(!left.exists() && std::fs::read_dir(d.join(".relay-art")).unwrap().next().is_none());
         std::fs::remove_dir_all(&d).unwrap();
         let s = ended(&json!({"op": "build", "of": "a.star", "secs": 33, "gb": 5.9, "now": "painting SK_A (20 s)"}));
-        assert!(s.contains("build a.star was ended from outside after about 33 s, holding 5.9 GB, at: painting SK_A"), "{s}");
+        assert!(s.contains("build a.star was killed after about 33 s, holding 5.9 GB, at: painting SK_A"), "{s}");
     }
 }

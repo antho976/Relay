@@ -121,6 +121,10 @@ pub enum Field {
     /// What a hand or a holster so large would meet first: 1 on a corner that stands out of the whole thing, 0 on a flat
     /// side, in a recess and at the lip of a slot narrower than that.
     Proud(f64),
+    /// 1 on an edge of the shape that stands out, 0 from so many metres off it, measured to the edge itself ([`super::rim`]);
+    /// and the same of one that lies in.
+    Rim(f64),
+    Crease(f64),
     /// How far the height painted so far stands over, or lies under, what is `wide` round it: 1 at `by`.
     Raised { wide: f64, by: f64 },
     Sunk { wide: f64, by: f64 },
@@ -282,7 +286,7 @@ pub struct Frame {
 }
 
 /// A picture smaller than the one painted, for what changes slowly.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Small {
     pub side: usize,
     pub v: Vec<f32>,
@@ -361,6 +365,8 @@ pub struct Scene {
     pub sets: Vec<(super::orn::Set, super::orn::Found)>,
     /// Where its cloth was sewn, when a coat asks.
     pub seams: Option<super::sewn::Seams>,
+    /// Its edges, when a coat asks.
+    pub rims: Option<super::rim::Rims>,
     /// A beast's locks and scales, by which of the two it is.
     pub strewn: Vec<(super::hide::Beast, u8, crate::rig::beast::strewn::Strewn)>,
     /// And its short hair, baked.
@@ -407,6 +413,7 @@ pub struct Batch {
     planed: std::cell::RefCell<Vec<Planed>>,
     /// How near each is to a seam, a hem and an edge.
     seamed: std::cell::OnceCell<Vec<super::sewn::Near>>,
+    rims: std::cell::OnceCell<Vec<super::rim::Near>>,
     /// Which pixel.
     pub at: Vec<u32>,
     /// Patterns already worked out here.
@@ -435,6 +442,7 @@ impl Batch {
         self.planed.get_mut().clear();
         self.nets.get_mut().clear();
         self.seamed.take();
+        self.rims.take();
         self.at.clear();
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
@@ -612,7 +620,7 @@ impl Pattern {
                 Some(w) => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(w[i].seed as i32, 3, 7, 0x51))),
                 None => Field::Part.run(b, s, out),
             },
-            Kind::End if !b.wood.is_empty() && !s.planks.all.is_empty() => (0..n).for_each(|i| out[i] = s.planks.all.get(b.wood[i] as usize).map_or(0., |w| w.end(b.n[i]))),
+            Kind::End if !b.wood.is_empty() && !s.planks.all.is_empty() => (0..n).for_each(|i| out[i] = s.planks.all.get(b.wood[i] as usize).map_or(0., |w| w.end(b.p[i], b.n[i]))),
             Kind::End => (0..n).for_each(|i| out[i] = if tile.is_some() { 0. } else { s.frames.get(b.part[i] as usize).map_or(0., |f| smoothstep((dot(b.n[i], f.axes[0]).abs() - 0.6) / 0.25)) }),
             Kind::Scratches => {
                 let wide = (self.wide as f32).max(b.px * 1.2);
@@ -712,6 +720,10 @@ impl Field {
             Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) => match s.probes.iter().find(|(f, _)| f == self) {
                 Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
                 None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
+            },
+            Field::Rim(r) | Field::Crease(r) => match &s.rims {
+                Some(all) => super::rim::run(*r, matches!(self, Field::Crease(_)), b.rims.get_or_init(|| all.of(&b.p, &b.n)), out),
+                None => out.fill(0.),
             },
             Field::Raised { wide, by } | Field::Sunk { wide, by } => {
                 let up = if matches!(self, Field::Raised { .. }) { 1. } else { -1. };

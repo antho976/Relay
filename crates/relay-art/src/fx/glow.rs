@@ -152,7 +152,7 @@ fn lum(c: V3) -> f32 {
 
 /// The error function (Abramowitz and Stegun 7.1.27).
 #[inline]
-fn erf(x: f32) -> f32 {
+pub(super) fn erf(x: f32) -> f32 {
     let a = x.abs().min(4.);
     let d = 1. + a * (0.278_393 + a * (0.230_389 + a * (0.000_972 + a * 0.078_108)));
     let d = d * d;
