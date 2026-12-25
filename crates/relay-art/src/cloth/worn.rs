@@ -13,7 +13,7 @@ use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 /// Kinds of [`super::wear::KINDS`] made here.
-pub fn known(kind: &str) -> bool { matches!(kind, "apron" | "shawl") }
+pub fn known(kind: &str) -> bool { matches!(kind, "apron" | "shawl" | "neckcloth" | "neckerchief") }
 
 /// The body as these see it: its bones, and the points of all there is on it but the arms.
 struct Seen {
@@ -125,7 +125,7 @@ fn grid(p: &mut Pattern, at: Vec<Vec<V>>, flat: &dyn Fn(usize, usize) -> [f64; 2
 pub fn laid(w: &Wear, body: Option<&Figure>, wall: &super::hit::Wall, step: f64, gap: f64, seed: u32) -> Result<Pattern, String> {
     let s = Seen::new(body.ok_or_else(|| format!("{} is put on a Figure: on=f", w.kind))?)?;
     // Of a shawl's two ends the one that lies over the other stays so far over it, also where both are pushed out by what bulges under them.
-    let (mut p, over) = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else { (apron(w, &s, step, gap, seed)?, Vec::new()) };
+    let (mut p, over) = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else if w.kind != "apron" { (wound(w, &s, gap)?, Vec::new()) } else { (apron(w, &s, step, gap, seed)?, Vec::new()) };
     let gap = |v: usize| gap + over.get(v).copied().unwrap_or(0.);
     p.woven = true;
     // Said here and not left to the flat cloth: there its pieces lie side by side, and one would be tied to the other's edge.
@@ -316,6 +316,71 @@ fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<(Pattern,
     p.held = (0..flat.len()).filter(|v| { let (b, q) = (turns(flat[*v]).abs(), down(flat[*v])); let edge = -flat[*v][1] < inner(b) + 0.004 * k; edge && (b < 70. || (b - 180.).abs() < 9.) || q < 0.5 && (b - 180.).abs() < 5. }).map(|v| v as u32).collect();
     let over = flat.iter().map(|q| over(*q)).collect();
     Ok((p, over))
+}
+
+/// What is wound round the neck: a neckcloth in three turns up to the chin, or a kerchief rolled once.
+fn wound(w: &Wear, s: &Seen, gap: f64) -> Result<Pattern, String> {
+    let (k, high) = (s.k, w.kind == "neckcloth");
+    let (low, tall) = if high { (s.neck[2] + 0.004 * s.k, 0.056 * s.k) } else { (s.neck[2] + 0.002 * s.k, 0.036 * s.k) };
+    let (rows, cols) = (if high { 13 } else { 9 }, 56usize);
+    let turns = if high { 3. } else { 1. };
+    let mut p = Pattern::default();
+    let at: Vec<Vec<V>> = (0..=rows).map(|j| {
+        let v = j as f64 / rows as f64;
+        let z = low + tall * (1. - v);
+        // A neck leans forward: it is lower in front.
+        let lean = |y: f64| (y - s.neck[1]) * 0.42;
+        let l: Vec<[f64; 2]> = hull(s.trunk.iter().filter(|p| (p[2] - lean(p[1]) - z).abs() < 0.010 * k && (p[0] - s.neck[0]).hypot(p[1] - s.neck[1]) < 0.105 * k).map(|p| [p[0], p[1]]).collect());
+        let ring = Round::new(&l, s.neck[0], gap + w.ease)?;
+        Some((0..=cols).map(|i| {
+            let u = i as f64 / cols as f64;
+            let (q, n) = ring.place(ring.long * u);
+            // Each turn bulges, and they cross a little as they go round.
+            let x = v * turns + 0.22 * (TAU * u + 0.6).sin() * v * (1. - v) * 4.;
+            let out = k * (if high { 0.0035 } else { 0.009 } * (PI * x).sin().abs().sqrt() + 0.0012 * (TAU * (2. * u) + 5. * v).sin().max(0.));
+            [q[0] + n[0] * out, q[1] + n[1] * out, z + lean(q[1])]
+        }).collect())
+    }).collect::<Option<_>>().ok_or("there is no neck to wind this round")?;
+    let long = TAU * 0.07 * k;
+    grid(&mut p, at, &|j, i| [(i as f64 / cols as f64 - 0.5) * long, -tall * 1.3 * j as f64 / rows as f64], ["neck", "hem", "front"], true);
+    p.held = (0..p.at.len() as u32).collect();
+    Ok(p)
+}
+
+/// How a neckcloth ends: a knot under the chin and its two ends, falling in folds on the breast, or short and pointed those of a kerchief.
+pub fn ends(w: &Wear, p: &Pattern, t: f64, files: &crate::solid::Files) -> Result<Mesh, String> {
+    let f = super::wear::figure(&w.on, files)?.ok_or("a neckcloth is put on a Figure: on=f")?;
+    let (s, body) = (Seen::new(&f)?, relay_mesh::bvh::Bvh::of(&f.mesh));
+    let (k, high) = (s.k, w.kind == "neckcloth");
+    let at = p.lines.iter().find(|l| l.0 == "hem").map(|l| p.at[l.1[0] as usize]).ok_or("nothing is wound here")?;
+    // Off whatever is before it.
+    let clear = |q: V, off: f64| -> V { match body.ray(narrow([q[0], q[1] - 0.12, q[2]]), [0., 1., 0.], 0.30) { Some(h) => [q[0], q[1].min(q[1] - 0.12 + h.t as f64 - off), q[2]], None => q } };
+    let mut o = super::trim::dress::Made::from(p.flat.iter().flatten().map(|q| q[0]).fold(0., f64::max) as f32 + 0.05);
+    let knot = clear(add(at, [0., -0.004 * k, 0.006 * k]), 0.010 * k);
+    let falls: &[(f64, f64, f64, f64)] = if high { &[(0.004, 0.112, 0.030, 0.006), (-0.006, 0.084, 0.026, 0.015)] } else { &[(0.55, 0.085, 0.020, 0.006), (-0.62, 0.075, 0.019, 0.007)] };
+    for (n, (side, long, wide, off)) in falls.iter().enumerate() {
+        const ROWS: usize = 14;
+        const COLS: usize = 16;
+        let g: Vec<Vec<[f32; 3]>> = (0..=ROWS).map(|j| {
+            let v = j as f64 / ROWS as f64;
+            let half = k * wide * if high { 0.28 + 0.72 * v.powf(0.8) } else { 0.45 + 0.75 * (v * 1.5).min(1.) - 1.15 * ((v - 0.62).max(0.) / 0.38).powf(1.3) };
+            let mid = add(knot, [side * long * v * k, 0., -long * v * k * if high { 1. } else { 0.8 }]);
+            (0..=COLS).map(|i| {
+                let x = i as f64 / COLS as f64 * 2. - 1.;
+                let fold = if high { 0.009 * (0.5 + 0.5 * (x * 8.6 + n as f64 * 1.7 + 0.7 * (v * 3.).sin()).sin()) * (0.5 + 0.5 * v) } else { 0.004 * (0.5 + 0.5 * (x * 3.4 + 2. * v).sin()) };
+                let q = add(mid, [x * half, 0., if high { -0.006 * k * (x * 8.6 + n as f64 * 1.7).cos() * v } else { 0.012 * x * side.signum() * k * v }]);
+                narrow(add(clear([q[0], q[1] + 0.05, q[2]], (off + 0.002) * k), [0., -fold * k, 0.]))
+            }).collect()
+        }).collect();
+        o.sheet(&g, t as f32, [0., -1., 0.]);
+    }
+    let r = if high { 0.017 } else { 0.0135 } * k;
+    let turn: Vec<Vec<[f32; 3]>> = (0..=16).map(|i| {
+        let a = (i as f64 / 16. - 0.5) * PI * 1.3;
+        (0..9).map(|j| { let x = j as f64 / 4. - 1.; let b = 1. - 0.35 * x * x; narrow(add(knot, [x * r * 1.15, -(a.cos().max(-0.3) * r * 1.0 + 0.002 * (x * 7. + a * 2.).sin() * k) * b - 0.003 * k, a.sin() * r * 1.05 * b])) }).collect()
+    }).collect();
+    o.sheet(&turn, t as f32, [0., -1., 0.]);
+    o.mesh.ok_or_else(|| "a neckcloth has no ends".into())
 }
 
 // ------------------------------------------------------------------ what an apron is tied by

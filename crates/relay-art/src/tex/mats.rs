@@ -22,7 +22,7 @@ mod wood;
 pub use cloth::WEAVES;
 
 /// What a tool that works a shape says of it, point by point (mesh layers `mark:<name>`), and the ready materials read.
-pub const MARKS: [&str; 7] = ["broken", "edge", "low", "run", "use", "beaten", "held"];
+pub const MARKS: [&str; 9] = ["broken", "edge", "low", "run", "use", "beaten", "held", "bend", "sweat"];
 
 use metal::{metal, rust, steel, Kept};
 
@@ -232,6 +232,22 @@ fn up_down() -> Field {
 
 fn one(c: Rgb) -> Option<Paint> {
     Some(Paint::One(c))
+}
+
+/// Metal thread woven into a braid: over all of a thing, or a line of it sewn on a little in from each of its edges.
+pub fn lace(c: Rgb, all: bool) -> Vec<Layer> {
+    use super::sewn::{Is, Kind as Side};
+    let off = |k| Field::Sewn { kind: k, is: Is::Off };
+    let line = |k| off(k).step(0.0032, 0.0044) * off(k).step(0.0138, 0.0126);
+    let mask = if all { Field::Num(1.) } else { line(Side::Hem).max(line(Side::Edge)) };
+    // Threads side by side, slanting over one another.
+    let rib = Field::noise(Kind::Weave, 0.0021, 41);
+    let (worn, dull) = (Field::noise(Kind::Fbm, 0.02, 42), Field::noise(Kind::Fbm, 0.006, 43));
+    vec![
+        Layer { color: Some(Paint::Ramp(rib.clone() * 0.7 + dull.clone() * 0.3, vec![shade(c, 0.34, 0.), shade(c, 0.8, 0.), shade(c, 1.12, 0.05)])), rough: Some(dull * 0.2 + Field::Num(0.34)), metal: Some(Field::Num(0.85)), height: Some(rib * 3.5e-4 + Field::Num(4e-4)), mask: Some(mask.clone()), ..Default::default() },
+        // Tarnished here and there, and the silk under it showing.
+        Layer { color: one(shade(c, 0.42, 0.2)), rough: Some(Field::Num(0.7)), metal: Some(Field::Num(0.4)), mask: Some(worn.step(0.52, 0.80) * 0.6 * mask), ..Default::default() },
+    ]
 }
 
 /// A coat of one colour under a mask.
@@ -492,15 +508,19 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let warp = along(1., 16., 0.0016, 192);
             let slub = along(1., 26., 0.004, 195);
             let deep = if satin { 1.2e-5 } else { 3.5e-5 };
-            vec![
-                o.on("satin", Layer { color: one(c), rough: Some(between(o.cloud(0.06, 0.6, 0.3, 197), r - 0.04, r + 0.05)), metal: Some(Field::Num(0.)), height: Some(warp.clone() * deep + slub.clone() * (deep * 1.5)), ..Default::default() }),
+            let mut v = vec![
+                o.on(name, Layer { color: one(c), rough: Some(between(o.cloud(0.06, 0.6, 0.3, 197), r - 0.04, r + 0.05)), metal: Some(Field::Num(0.)), height: Some(warp.clone() * deep + slub.clone() * (deep * 1.5)), ..Default::default() }),
                 stain([0.93, 0.93, 0.94], warp.step(0.6, 0.35) * if satin { 0.35 } else { 0.7 }),
                 stain([0.88, 0.87, 0.85], slub.step(0.66, 0.5) * if satin { 0.12 } else { 0.45 }),
                 stain([0.80, 0.78, 0.74], o.cloud(0.2, 0.6, 0.6, 193).step(0.45, 0.85) * (0.5 * age)),
                 stain(h("#a08a68"), o.cloud(0.14, 0.60, 0.4, 198).step(0.80 - 0.25 * dirt, 1.05 - 0.2 * dirt) * (0.6 * dirt)),
                 Layer { rough: Some(Field::Num(r + 0.16)), mask: Some(o.worn(0.012, 0.02) * (0.6 * wear)), ..Default::default() },
                 stain(h("#8d8474"), o.hidden(0.03) * 0.6),
-            ]
+                // It creases sharp and keeps it.
+                Layer { height: Some(Field::Noise(Pattern { octaves: 2, rough: 0.5, warp: 0.5, stretch: [1.8, 1.8, 1.], ..o.pattern(Kind::Ridge, 0.045, 199) }).step(0.62, 1.0) * (Field::mark("bend") * 0.8 + Field::Num(0.2)) * -2.2e-4), ..Default::default() },
+            ];
+            v.extend(sewn::coats(&Work { thread: shade(c, 1.10, 0.), thick: 0.0006, long: 0.0017, gap: 0.0007, wide: 0.0004, seams: &[0.0018], second: None, pucker: 0.0006, size: 0.006, pale: (shade(c, 1.3, 0.2), 0.2) }, [0.60, 0.60, 0.62]));
+            v
         }
         "skin" => skin::skin(&o),
         "stone" => return kind_of(&o, "stone").or(Some("limestone")).map(|k| Mat { layers: stone(&o, k) }),

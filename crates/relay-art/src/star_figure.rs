@@ -669,7 +669,37 @@ fn figure_methods(builder: &mut MethodsBuilder) {
                 let shape = Shape::Solid(Box::new(Solid::Moved { of: one.part.shape.clone(), xf: flip }));
                 f.parts.push(Worn { part: Part { shape, xf: flip.then_after(&one.part.xf).then_after(&flip), ..one.part.clone() }, on: one.on.as_ref().map(across), bone: one.bone.as_deref().map(other), hide: one.hide, swing, bend, sink, with: false, rides, plumb: None });
             }
+            // What a garment brings beside its own cloth goes on with it, each thing in its own stuff.
+            let beside = |of: &Worn, mat: &str| -> Vec<Worn> { crate::cloth::outfit(&of.part.shape).into_iter().map(|(shape, m)| Worn { part: Part { shape, mat: m.replace('*', mat), inside: None, ..of.part.clone() }, on: None, bone: None, hide: false, swing: None, bend: false, sink: 0., with: false, rides: false, plumb: None }).collect() };
+            let mut one = one;
+            // Its ends hang loose: what is behind them is seen beside them. And the collar it is wound round stands inside it, turned down over nothing.
+            let round = crate::cloth::kind(&one.part.shape).filter(|k| k.starts_with("neck"));
+            if round.is_some() { one.hide = false }
+            if round.is_some_and(|k| k == "neckcloth") {
+                f.parts.iter_mut().for_each(|p| crate::cloth::collarless(&mut p.part.shape));
+            }
+            let mut more = beside(&one, &one.part.mat);
+            if let Some((n, _)) = crate::cloth::buttons(&one.part.shape) {
+                let fall = crate::cloth::fall_of(&one.part.shape).cloned();
+                let same = |p: &Worn| crate::cloth::fall_of(&p.part.shape) == fall.as_ref();
+                // These are instead of those the garment came with.
+                if crate::cloth::outfit_has(&one.part.shape, "buttons") { f.parts.retain(|p| !(same(p) && crate::cloth::buttons(&p.part.shape).is_some())) }
+                // Two rows of metal buttons make a coat a uniform: its edges are laced in the same metal, and there are cords on its shoulders.
+                let low = one.part.mat.to_lowercase();
+                let metal = [("brass", "a4884f"), ("gold", "a88a4e"), ("gilt", "a88a4e"), ("silver", "a9aaab")].iter().find(|m| low.contains(m.0)).map(|m| m.1);
+                if let (true, Some(c)) = (n >= 6, metal) {
+                    for p in f.parts.iter_mut().filter(|p| same(p)) {
+                        if crate::cloth::uniform(&mut p.part.shape, c) { more.extend(beside(p, &p.part.mat)) }
+                    }
+                    if !more.is_empty() { crate::cloth::uniform(&mut one.part.shape, c); }
+                }
+            }
+            if let Some(mat) = crate::cloth::outfit_mat(&one.part.shape, "braces").filter(|_| crate::cloth::kind(&one.part.shape).is_some_and(|k| k == "trousers")) {
+                let shirt = f.parts.iter().rev().find_map(|p| crate::cloth::with(&p.part.shape, "braces", 0.034)).ok_or_else(|| anyhow::anyhow!("add(): braces go over a shirt: add the shirt before the trousers that have them"))?;
+                more.push(Worn { part: Part { shape: shirt, mat, inside: None, ..one.part.clone() }, on: None, bone: None, hide: false, swing: None, bend: false, sink: 0., with: false, rides: false, plumb: None });
+            }
             f.parts.push(one);
+            f.parts.extend(more);
             Ok(())
         })?;
         Ok(this)
@@ -856,7 +886,13 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         let tris = b.get("tris").map(|v| num(v, "done() `tris`")).transpose()?;
         if let Some(n) = tris.filter(|n| !(200. ..=5e6).contains(n)) { anyhow::bail!("done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not {n}") }
         let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)?, tris: tris.map(|n| n as u32) };
-        on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
+        on(this, eval, |f, _| {
+            let mut d = d;
+            // A person in clothes is for a game, all of them in what one may cost there, unless a finer body or another number was asked for.
+            if d.tris.is_none() && !d.full && f.human.as_ref().is_some_and(|h| h.tris <= 60_000) && f.parts.iter().any(|p| crate::cloth::worn(&p.part.shape)) { d.tris = Some(120_000) }
+            f.done = Some(d);
+            Ok(())
+        })?;
         Ok(this)
     }
 

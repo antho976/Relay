@@ -60,7 +60,9 @@ impl Figure {
         let mut m = self.mesh.clone();
         // Which point each was, carried through as a corner layer.
         m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
-        let m = crate::solid::fewer(&m, tris, 0.)?;
+        // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
+        let m = crate::solid::fewer_sewn(&m, tris)?;
+        let m = if m.faces() > tris { crate::solid::fewer(&m, tris, 0.)? } else { m };
         let was = m.u32s("was").ok_or("lost its points")?.to_vec();
         let mut to = std::collections::HashMap::new();
         let mut f = self.clone();
@@ -536,7 +538,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let skin_under = relay_mesh::bvh::Bvh::new(bare);
     let layers: Vec<(usize, super::press::Layer)> = {
         let held = |w: &crate::recipe::Worn| w.on.is_none() && w.part.xf == Xf::IDENTITY && matches!(w.bone.as_deref(), None | Some("body" | "auto"));
-        let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)).collect();
+        let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)
+            // What is wound round a neck is laid over what is there, and presses nothing: it is a ring with an open middle, that has no inside.
+            && !crate::cloth::kind(&r.parts[*k].part.shape).is_some_and(|n| n.starts_with("neck"))).collect();
         let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(|k| {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }

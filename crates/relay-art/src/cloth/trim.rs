@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
+pub mod dress;
 mod lapel;
 mod trousers;
 
@@ -383,8 +384,8 @@ pub fn add_all(trim: &Trim, l: &Laid, files: &Files) -> Result<Option<Mesh>, Str
     let s = Sheet::new(l, if trim.under { RAMP } else { EDGE });
     let mut out: Vec<Mesh> = Vec::new();
     let high = l.t.max(0.0016) * 1.1;
-    if trim.cuffs > 0. {
-        out.extend(band(&s, "cuff", trim.cuffs as f32, high)?);
+    if trim.cuffs > 0. && !trim.faced {
+        out.extend(if trim.rolled { rolled(&s, trim.cuffs as f32, high)? } else { band(&s, "cuff", trim.cuffs as f32, high)? });
     }
     if trim.band > 0. {
         let name = if l.pattern.lines.iter().any(|l| l.0 == "waist") { "waist" } else { "hem" };
@@ -411,10 +412,10 @@ pub fn add_all(trim: &Trim, l: &Laid, files: &Files) -> Result<Option<Mesh>, Str
         // Another cloth over it would hang on them.
         if trim.loops && !trim.under { out.extend(trousers::loops(&s, &body, &h, high)?) }
     }
-    if trim.lapels > 0. {
+    if trim.lapels > 0. && !trim.faced {
         out.extend(lapel::lapels(&s, trim.lapels as f32, high)?);
     }
-    if trim.collar > 0. {
+    if trim.collar > 0. && !trim.faced {
         out.push(collar(&s, trim.collar as f32, None, if trim.lapels > 0. { high } else { 0. })?);
     }
     if trim.hood {
@@ -452,6 +453,30 @@ fn band(s: &Sheet, name: &str, w: f32, high: f32) -> Result<Vec<Mesh>, String> {
         p.cut(&within, true);
         p.cut(&|at, u| within(at, u) - s.edge, false);
         p.lift(&|at, u| high * rounded(within(at, u), s.edge));
+        p.mesh(s.l.t)
+    }).collect())
+}
+
+/// A sleeve rolled up over itself three times: thick, round at both its edges, the last turn not quite over the one before it.
+fn rolled(s: &Sheet, w: f32, high: f32) -> Result<Vec<Mesh>, String> {
+    let of = lines(s.l.pattern, "cuff");
+    if of.is_empty() { return Err(format!("this garment has no cuff to roll up; it has {}", super::names(s.l.pattern))) }
+    let high = high.max(0.0019);
+    Ok(of.into_iter().map(|line| {
+        let line = [line];
+        let mut p = Patch::of(s.l, &s.n, &|t| s.tris[t].iter().any(|v| from_lines(&line, s.l.sheet.positions[*v as usize]) < w * 1.6));
+        let slant = |at: V3| 0.006 * (at[1] * 38. + at[2] * 9.).sin() + 0.003 * (at[1] * 90. + at[0] * 60.).sin();
+        let within = |at: V3, _: [f32; 2]| w + slant(at) * 0.6 - from_lines(&line, at);
+        let turn = |at: V3, _: [f32; 2]| w * 0.60 + slant(at) - from_lines(&line, at);
+        p.cut(&within, true);
+        for d in [0.002, 0.006] { p.cut(&|at, u| within(at, u) - d, false) }
+        for d in [0., 0.0025] { p.cut(&|at, u| turn(at, u) - d, false) }
+        p.cut(&|at, _| from_lines(&line, at) - 0.005, false);
+        let fat = |x: f32, r: f32| { let x = 1. - (x / r).clamp(0., 1.); (1. - x * x).max(0.).sqrt() };
+        p.lift(&|at, u| {
+            let d = from_lines(&line, at);
+            high * (0.55 + 1.45 * fat(within(at, u), 0.006) + 1.5 * (turn(at, u) / 0.0025).clamp(0., 1.)) * (0.45 + 0.55 * fat(d, 0.005)) + 0.0012 * (at[2] * 75. + at[1] * 60.).sin().max(0.) * fat(within(at, u), 0.006)
+        });
         p.mesh(s.l.t)
     }).collect())
 }
@@ -747,6 +772,7 @@ pub fn extra(e: &Extra, trim: Option<&Trim>, l: &Laid, files: &Files) -> Result<
         Extra::Zip { w } => zip(&s, *w as f32),
         Extra::Belt { w, t } => belt(&s, &Body::of(l.wear, files)?, *w as f32, *t as f32, over),
         Extra::Buckle { w } => buckle(&s, &Body::of(l.wear, files)?, *w as f32, over),
+        Extra::Dress { what, w } => dress::make(what, *w as f32, &s, trim, files),
         Extra::Row(_) | Extra::Ribbon(_) | Extra::Strap(_) => Err("this goes on by the cloth's own flat pattern".into()),
     }
 }
@@ -830,7 +856,7 @@ fn rows(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32, files: &Files) -> Resu
     let Some(t) = trim.filter(|t| t.lapels > 0.) else { return Ok(all) };
     let high = s.l.t.max(0.0016) * 1.1;
     let mut at: Vec<(Place, f32)> = Vec::new();
-    if n >= 6 && s.l.wear.open.is_some_and(|x| x > 0.08) {
+    if t.faced || n >= 6 && s.l.wear.open.is_some_and(|x| x > 0.08) {
         at.extend(down(s, trim, n, r * 1.8 + 0.028, true)?.into_iter().map(|p| (p, 0.)));
     }
     let mut small: Vec<(Place, f32)> = Vec::new();
@@ -862,6 +888,8 @@ fn rows(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32, files: &Files) -> Resu
         }
     }
     if !at.is_empty() { all.append(&sewn_on(s, at, r)?) }
+    // Lapels of another colour are buttoned back.
+    if t.faced { all.append(&sewn_at(lapel::studs(s, t.lapels as f32, high)?, r * 0.85)?) }
     if !small.is_empty() { all.append(&sewn_on(s, small, (r * 0.78).max(0.0062))?) }
     Ok(all)
 }
@@ -878,6 +906,11 @@ fn pouch(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool), side: 
 
 /// Buttons `r` in radius at places of the cloth, each so high above it.
 fn sewn_on(s: &Sheet, at: Vec<(Place, f32)>, r: f32) -> Result<Mesh, String> {
+    sewn_at(at.into_iter().map(|(p, high)| { let (z, half) = s.out(&p); (add(p.at, mul(z, half + high - 0.0004)), z) }).collect(), r)
+}
+
+/// The same where each is said by its place and the way out there.
+fn sewn_at(at: Vec<(V3, V3)>, r: f32) -> Result<Mesh, String> {
     let r = r as f64;
     // A dish with a rounded rim, and in its floor the four holes it is sewn on by.
     let prof = vec![[0., 0.], [r * 0.86, 0.], [r, r * 0.14], [r, r * 0.3], [r * 0.9, r * 0.42], [r * 0.74, r * 0.4], [r * 0.62, r * 0.28], [r * 0.6, r * 0.06], [0., r * 0.06]];
@@ -887,10 +920,8 @@ fn sewn_on(s: &Sheet, at: Vec<(Place, f32)>, r: f32) -> Result<Mesh, String> {
     let holes = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]].map(|c| round([c[0] * r * 0.21, c[1] * r * 0.21], r * 0.12, 6)).to_vec();
     let floor = Shape::Sheet { outer: round([0.; 2], r * 0.63, 14), holes, t: r * 0.22, bev: 0., seg: 1 };
     let mut out: Option<Mesh> = None;
-    for (p, high) in at {
-        let (z, half) = s.out(&p);
+    for (o, z) in at {
         let x = unit(cross([0., 0., 1.], z));
-        let o = add(p.at, mul(z, half + high - 0.0004));
         let disc = Shape::Lathe { prof: prof.clone(), seg: 14, rim: if r > 0.006 { vec![2, 3] } else { Vec::new() }, inside: false };
         let m = put(&disc, o, x, cross(z, x), z)?;
         // Of a small one the under side is as dark as it is hidden, and in a picture with a few pixels for all of it that is a black ring.

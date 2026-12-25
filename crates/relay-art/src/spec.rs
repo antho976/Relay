@@ -234,7 +234,7 @@ f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's 
   Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
-  witch beret beanie cap boater, of metal crown circlet. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
+  witch beret beanie cap boater, of metal crown circlet; kerchief, tied behind. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
   f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
   a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal, and high-heeled pump bootie dress_boot
@@ -250,7 +250,7 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
-f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too.
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too (120000 for a person in clothes, unless said).
   With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
 ```
 f = Figure("SK_Guard")
@@ -612,7 +612,10 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl (waistcoat breeches gown greatcoat.. too). On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief (waistcoat bodice breeches gown greatcoat.. too). On a Figure or a solid.
+    who wears it, in words: "officer's coat" "naval officer's coat" "soldier's coat": facings and cuffs of a second colour, lace, brass buttons, epaulettes or cords, belt, sash
+    each alone, True, False or a colour: trim= (lace, or facings of a colour) epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before)
+      patched=   sleeve="rolled"|"long"|"short"|"none". Their stuffs are painted unless f.texture names them. A neckcloth goes on after the shirt, before the coat
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
     apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
       leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn

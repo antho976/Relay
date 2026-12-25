@@ -35,7 +35,7 @@ pub struct Hat {
 
 /// What it is of: itself, its band and cords, beads, stones.
 pub const PARTS: [&str; 4] = ["hat", "trim", "beads", "gem"];
-pub const KINDS: &[&str] = &["toque", "fez", "top", "brimmed", "witch", "beret", "beanie", "cap", "boater", "crown", "circlet"];
+pub const KINDS: &[&str] = &["toque", "fez", "top", "brimmed", "witch", "beret", "beanie", "cap", "boater", "crown", "circlet", "kerchief"];
 
 struct Form {
     /// Its outline from the brow up: how broad against the ring, and how high against how tall it is.
@@ -68,6 +68,7 @@ fn form(kind: &str) -> Form {
         "witch" => Form { line: &[[1., 0.], [0.93, 0.07], [0.74, 0.27], [0.5, 0.52], [0.27, 0.76], [0.1, 0.94], [0.035, 0.99], [0., 1.]], tall: 0.36, brim: 0.13, curl: [0.12, 0.16], band: 0.034, drift: [0.06, 0.2], creases: 1., ..PLAIN },
         "beret" => Form { line: &[[1., 0.], [1.02, 0.1], [1.24, 0.34], [1.3, 0.58], [1.16, 0.84], [0.74, 1.02], [0.3, 1.06], [0., 1.06]], tall: 0.085, band: 0.018, drift: [0.34, 0.12], sits: 0.36, creases: 0.5, ..PLAIN },
         "beanie" => Form { line: &[[1., 0.], [1.015, 0.3], [0.96, 0.58], [0.78, 0.83], [0.46, 0.97], [0., 1.01]], tall: 0.09, band: 0.05, sits: 0.2, creases: 0.35, tilt: 14., ..PLAIN },
+        "kerchief" => Form { line: &[[1., 0.], [1.03, 0.3], [1.00, 0.60], [0.84, 0.85], [0.50, 0.975], [0., 1.]], tall: 0.094, sits: 0.26, creases: 0.5, tilt: 13., ..PLAIN },
         "cap" => Form { line: &[[1., 0.], [1.01, 0.34], [0.95, 0.62], [0.76, 0.86], [0.42, 0.985], [0., 1.01]], tall: 0.09, brim: 0.07, curl: [0., 0.34], peak: true, cords: &[], ..PLAIN },
         "boater" => Form { line: &[[1., 0.], [0.995, 0.5], [0.99, 0.95], [0.97, 1.], [0.5, 1.01], [0., 1.01]], tall: 0.095, brim: 0.065, band: 0.04, ..PLAIN },
         "circlet" => Form { sits: 0.4, tilt: 5., ..PLAIN },
@@ -245,6 +246,15 @@ fn parts(h: &Hat, mut s: Skull, pts: &[V3]) -> ([Skin; 4], [[V3; 4]; 3]) {
     let foot = if brim > 0. { thick } else { 0. };
     rings.extend(line.iter().filter(|p| p[1] * tall >= foot).map(|p| ring(&|a| body(a, *p, 0.))));
     out[0].rings(&rings, true, true, Edge::Plain);
+    if h.kind == "kerchief" {
+        // Tied behind: a knot, and two ends that hang down the nape.
+        let at = add(body(PI, line[1], 0.), [0., 0.006 * k, 0.]);
+        let flat = |c: V3, wide: f32, thick: f32, lean: f32| -> Vec<V3> { (0..12).map(|i| { let (s, x) = (i as f32 / 12. * TAU).sin_cos(); add(c, [x * wide, s * thick + x * wide * lean, x * wide * lean * 0.4]) }).collect() };
+        out[0].rings(&(0..=6).map(|i| { let v = i as f32 / 3. - 1.; let r = (1. - v * v * 0.86).sqrt(); flat(add(at, [0., 0.004 * k, 0.012 * k * v]), 0.015 * k * r, 0.010 * k * r, 0.) }).collect::<Vec<_>>(), true, true, Edge::Plain);
+        for (side, long) in [(1f32, 0.135f32), (-1., 0.110)] {
+            out[0].rings(&(0..=10).map(|i| { let v = i as f32 / 10.; let wide = k * (0.007 + 0.019 * (v * 1.7).min(1.) - 0.0245 * ((v - 0.6).max(0.) / 0.4)); flat(add(at, [side * k * (0.006 + 0.030 * v), k * (0.006 + 0.014 * (v * 3.).min(1.) + 0.005 * (v * 7. + side).sin()), -long * k * v]), wide, 0.0016 * k, side * 0.35 * (v * 5.).sin()) }).collect::<Vec<_>>(), true, true, Edge::Plain);
+        }
+    }
     // ---- its band, and a cord along its edges
     let band = h.band.map_or(form.band * k, |b| b as f32).min(tall * 0.8);
     let on_line = |z: f32| -> V3 { let i = line.partition_point(|p| p[1] * tall < z).clamp(1, line.len() - 1); let (a, b) = (line[i - 1], line[i]); let t = ((z / tall - a[1]) / (b[1] - a[1]).max(1e-6)).clamp(0., 1.); add(a, mul(sub(b, a), t)) };

@@ -200,7 +200,57 @@ fn laid<'v>(b: &Bound<'v>, usual: f64, flat: impl Fn(f64) -> anyhow::Result<crat
 }
 
 /// Other words people write for a garment, and the kind each is cut as.
-const SAME: &[(&str, &str)] = &[("waistcoat", "vest"), ("breeches", "trousers"), ("pants", "trousers"), ("jeans", "trousers"), ("blouse", "shirt"), ("gown", "dress"), ("greatcoat", "coat"), ("overcoat", "coat"), ("frock coat", "coat"), ("tee", "tshirt"), ("wrap", "shawl"), ("pinafore", "apron")];
+const SAME: &[(&str, &str)] = &[("waistcoat", "vest"), ("breeches", "trousers"), ("pants", "trousers"), ("jeans", "trousers"), ("blouse", "shirt"), ("gown", "dress"), ("greatcoat", "coat"), ("overcoat", "coat"), ("frock coat", "coat"), ("tee", "tshirt"), ("wrap", "shawl"), ("cravat", "neckcloth"), ("stock", "neckcloth"), ("jabot", "neckcloth"), ("kerchief", "neckerchief"), ("neck scarf", "neckerchief"), ("bodice", "vest"), ("doublet", "jacket"), ("tailcoat", "coat"), ("pinafore", "apron")];
+
+fn k_low(kind: &str) -> bool { KINDS.iter().any(|k| k.name == kind && k.low) }
+
+/// What a garment has beside its own cloth: `trim=` a colour for its collar, lapels and cuffs, or gold or silver for lace; `epaulettes=`,
+/// `sash=` and `belted=` each True, False or a colour. A `rank` brings its own of all that is not said.
+fn outfit(b: &Bound, mut t: Trim, kind: &str, rank: Option<&(&[&str], &str, &str, &[&str])>, fabric: &str) -> anyhow::Result<Trim> {
+    // None: not said. Some(None): said to be left out. Some(Some("")): there, in its usual colour.
+    let said = |n: &str| -> anyhow::Result<Option<Option<String>>> {
+        let Some(v) = b.get(n) else { return Ok(None) };
+        if let Some(yes) = v.unpack_bool() { return Ok(Some(yes.then(String::new))) }
+        let s = b.string(n, "")?;
+        words::dyed(&s).map(|c| Some(Some(c))).ok_or_else(|| anyhow::anyhow!("cloth.wear() `{n}` is True, False or a colour: \"#8e2622\", or red, blue, green, white, buff, black, gold, silver, not {s:?}"))
+    };
+    let trim = said("trim")?;
+    if trim == Some(None) { t.outfit.push(("plain".into(), String::new())) }
+    let metal = |c: &str| ["a88a4e", "a9aaab", "a4884f"].contains(&c);
+    let mut face = rank.map(|r| r.1.to_string());
+    let mut lace = rank.map(|r| r.2.to_string()).filter(|l| !l.is_empty());
+    match &trim { Some(None) => (face, lace) = (None, None), Some(Some(c)) if metal(c) => lace = Some(c.clone()), Some(Some(c)) if !c.is_empty() => face = Some(c.clone()), Some(Some(_)) if face.is_none() => lace = Some("a88a4e".into()), _ => {} }
+    let stuff = { let mut c = fabric.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) };
+    if (face.is_some() || lace.is_some()) && (t.collar > 0. || t.lapels > 0. || t.cuffs > 0.) {
+        t.faced = true;
+        t.outfit.push(("facing".into(), match (&face, &lace) { (Some(f), Some(l)) => format!("{stuff}_{f}_{l}"), (Some(f), None) => format!("{stuff}_{f}"), (None, Some(l)) => format!("*_laced_{l}"), _ => unreachable!() }));
+    }
+    match (&lace, &face) { (Some(l), _) => t.outfit.push(("lace".into(), format!("Braid_{l}"))), (None, Some(f)) if kind != "coat" && kind != "shirt" => t.outfit.push(("lace".into(), format!("{stuff}_{f}"))), _ => {} }
+    let gilt = lace.clone().unwrap_or_else(|| "a88a4e".into());
+    let has = |n: &str| rank.is_some_and(|r| r.3.contains(&n)) && trim != Some(None);
+    let one = |n: &str, by: bool| -> anyhow::Result<Option<String>> { Ok(match said(n)? { None => by.then(String::new), Some(x) => x }) };
+    let or = |c: String, usual: &str| if c.is_empty() { usual.to_string() } else { c };
+    let belt = one("belted", has("baldric"))?;
+    if let Some(c) = one("epaulettes", has("epaulettes"))? { t.outfit.push(("epaulettes".into(), format!("Braid_{}", or(c, &gilt)))) }
+    else if has("cords") { t.outfit.push(("cords".into(), face.as_ref().map_or("Braid_a88a4e".into(), |f| format!("{stuff}_{f}")))) }
+    if let Some(c) = one("sash", has("sash"))? { t.outfit.push(("sash".into(), format!("Silk_{}", or(c, "641f28")))) }
+    if let Some(c) = belt { t.outfit.push(("baldric".into(), format!("Leather_{}", or(c, if lace.is_none() { "c4b794" } else { "2e1d14" })))); t.outfit.push(("plate".into(), "Brass".into())) }
+    if let Some(c) = one("braces", false)? { t.outfit.push(("braces".into(), format!("Leather_{}", or(c, "3a2417")))) }
+    if let Some(c) = one("laced", kind == "vest" && b.string("kind", "")?.contains("bodice"))? { t.outfit.push(("lacing".into(), format!("Linen_{}", or(c, "b8ab8c")))) }
+    if let Some(c) = one("underskirt", kind == "dress" && b.string("kind", "")? == "gown")? { t.outfit.push(("underskirt".into(), format!("Linen_{}", or(c, "b9ae97")))) }
+    // Rags are mended before they are thrown away.
+    let rags = t.collar + t.cuffs + t.band > 0. && b.get("torn").is_some_and(|v| v.unpack_bool() == Some(true) || b.f64("torn", 0.).is_ok_and(|x| x >= 0.4));
+    if let Some(c) = one("patched", rags)? { t.outfit.push(("patches".into(), format!("{}_{}", if stuff == "Linen" { "Canvas" } else { "Linen" }, or(c, if k_low(kind) { "6b5a44" } else { "5d5a4c" })))) }
+    if rank.is_some() { t.outfit.push(("buttons".into(), "Brass".into())) }
+    Ok(t)
+}
+
+/// Words that say who wears a coat, and what he is known by: the colour of its facings, its lace, and what he has on over it.
+const RANKS: &[(&[&str], &str, &str, &[&str])] = &[
+    (&["admiral", "naval", "navy", "captain", "commodore"], "cbbf9f", "a88a4e", &["epaulettes", "baldric", "sash"]),
+    (&["soldier", "infantry", "redcoat", "private", "militia"], "cbbf9f", "", &["cords", "baldric"]),
+    (&["officer", "military", "uniform", "general", "colonel", "marine", "lieutenant", "dress coat"], "7c2a24", "a88a4e", &["epaulettes", "baldric", "sash"]),
+];
 
 #[starlark_module]
 pub fn cloth_calls(builder: &mut GlobalsBuilder) {
@@ -248,6 +298,18 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         const N: &[&str] = with_common!("h", "along", "w", "flare", "face");
         let b = bind("cloth.hang", N, 1, &args.items, &kwargs)?;
         let along = match b.get("along") { None => Vec::new(), Some(v) => list(v, eval.heap(), "cloth.hang() `along`")?.into_iter().map(|x| x.unpack_str().map(str::to_string).ok_or_else(|| anyhow::anyhow!("cloth.hang() `along` is places on bones: \"head+0,.05,.1\""))).collect::<anyhow::Result<_>>()? };
+        // From one arm behind the neck to the other is how a shawl is laid on: worn so it goes round the shoulders and with the arms. Hung from
+        // that line it is a sheet behind the back that the arms go through.
+        let long = b.f64("h", 0.6)?;
+        if crate::rig::cross::shawl(&along, long) && b.get("face").is_none() && b.get("pin").is_none() {
+            // How wide it was cut and how it stood in folds are read, and the worn one has its own.
+            for n in ["w", "flare"] { b.f64(n, 0.)?; }
+            let k = tall(&b, eval)?;
+            let kind = KINDS.iter().find(|x| x.name == "shawl").expect("a kind");
+            let cut = Wear { on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })), kind: kind.name.into(), sleeve: kind.sleeve, leg: ((long / k - 0.32) / 0.21).clamp(0.1, 1.), neck: kind.neck, ease: kind.ease, wide: 1., long: 1., skirt: kind.skirt,
+                open: None, vee: false, cuts: Vec::new(), hold: Vec::new(), hood: false, pieces: Vec::new(), fit: None, torn: 0., folds: 0. };
+            return cloth(&b, Cut::Wear(Box::new(cut)), 0.016 * (k * 1.5).min(1.), kind.fabric, 2., eval);
+        }
         super::star_cloth::hang(&b, along, None, [0., 0.6, 0.], "linen", eval)
     }
 
@@ -326,10 +388,17 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A garment for a body: a kind (shirt, jacket, trousers, ..) for a Figure, or `cuts` where it ends, `[(edge, at, way past it), ..]`.
     /// `sleeve`, `leg`, `neck`: how far along each it goes, 0 to 1.
     fn wear<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "torn", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain");
+        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "torn", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain", "trim", "epaulettes", "sash", "belted", "braces", "laced", "underskirt", "patched");
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
+        // "officer's coat", "a naval greatcoat": the last word is the garment, the rest says whose.
+        let said = kind.to_lowercase().replace("'s", "").replace(['_', '-'], " ");
+        let rank = RANKS.iter().find(|r| r.0.iter().any(|w| said.contains(w)));
+        let kind = if KINDS.iter().any(|k| k.name == kind) || SAME.iter().any(|s| s.0 == kind) { kind } else {
+            let last = said.split(' ').next_back().unwrap_or("");
+            if KINDS.iter().any(|k| k.name == last) || SAME.iter().any(|s| s.0 == last) { last.into() } else if rank.is_some() { "coat".into() } else { kind }
+        };
         let kind = SAME.iter().find(|s| s.0 == kind).map_or(kind.clone(), |s| s.1.to_string());
         let known = KINDS.iter().find(|k| k.name == kind);
         if known.is_none() && !kind.is_empty() {
@@ -356,7 +425,9 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             }
         }).collect::<anyhow::Result<Vec<_>>>()?;
         let usual = if known.is_none() { "" } else if k.low { "waist" } else { "neck" };
-        let ends = if k.low { b.f64("leg", k.leg)? } else { b.f64("sleeve", k.sleeve)? };
+        // sleeve="rolled": up over the elbow.
+        let sleeve = match b.get("sleeve").and_then(|v| v.unpack_str()) { Some("rolled") => 0.52, Some("long") => k.sleeve, Some("short") => 0.33, Some("none") => 0., Some(o) => anyhow::bail!("cloth.wear() `sleeve` is how far down the arm it goes, 0 to 1, or \"rolled\", \"long\", \"short\", \"none\", not {o:?}"), None => b.f64("sleeve", k.sleeve)? };
+        let ends = if k.low { b.f64("leg", k.leg)? } else { sleeve };
         let hold = match b.get("hold") {
             None if usual.is_empty() => Vec::new(),
             // Cut long for its folds, it slides down over the hand or the foot unless its cuffs stay where they are.
@@ -393,9 +464,14 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         if let Some(p) = pockets.iter().find(|p| !crate::cloth::trim::POCKETS.contains(&p.as_str())) {
             anyhow::bail!("{}", crate::cloth::trim::no_pocket(p));
         }
-        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", if kind == "coat" { 0.085 } else { 0.05 }, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", usual_has("flaps"))?, lapels: width("lapels", 0.08, 0.2)?, fly: b.bool("fly", usual_has("fly"))?, yoke: b.bool("yoke", usual_has("yoke"))?, loops: b.bool("loops", usual_has("loops"))?, under: false };
+        let trim = Trim { collar: width("collar", 0.055, 0.2)?, hood: hood == "down", cuffs: width("cuffs", if kind == "coat" { 0.085 } else { 0.05 }, 0.3)?, band: width("band", 0.04, 0.3)?, placket: width("placket", 0.032, 0.15)?, pockets, flaps: b.bool("flaps", usual_has("flaps"))?, lapels: width("lapels", 0.08, 0.2)?, fly: b.bool("fly", usual_has("fly"))?, yoke: b.bool("yoke", usual_has("yoke"))?, loops: b.bool("loops", usual_has("loops"))?, rolled: false, ..Trim::default() };
+        // The sleeves of a shirt that end by the elbow are long ones rolled up.
+        let up = kind == "shirt" && (0.3..0.8).contains(&ends) && !b.bool("plain", false)? && fit.is_some() && b.get("cuffs").is_none_or(|v| v.unpack_bool() != Some(false));
+        let trim = if up { Trim { rolled: true, cuffs: trim.cuffs.max(0.064), ..trim } } else { trim };
+        let trim = outfit(&b, trim, &kind, rank.filter(|_| kind == "coat" || kind == "jacket"), &b.string("fabric", k.fabric)?)?;
         let some = |n: &str, usual: Option<f64>| -> anyhow::Result<Option<f64>> { Ok(match b.get(n) { None => usual, Some(_) => Some(fault(&b.what(n), b.f64(n, 0.)?, 0., 1.)?).filter(|x| *x > 0.) }) };
-        let open = some("open", k.open.filter(|_| known.is_some()))?;
+        // A coat to be looked at is worn open, on the waistcoat under it.
+        let open = some("open", k.open.filter(|_| known.is_some()).map(|o| if trim.faced && kind == "coat" { 0.09 } else { o }))?;
         if trim.lapels > 0. && open.is_none() {
             anyhow::bail!("lapels fold back from an open front: give the {} open= as well", if kind.is_empty() { "garment" } else { kind.as_str() });
         }
@@ -410,7 +486,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         let fit = fit.map(|f| crate::cloth::fit::Fit { straight: f.straight + (1. - f.straight) * child, ..f });
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
-            sleeve: fault("cloth.wear() `sleeve`", b.f64("sleeve", k.sleeve)?, 0., 1.)?,
+            sleeve: fault("cloth.wear() `sleeve`", sleeve, 0., 1.)?,
             leg: fault("cloth.wear() `leg`", b.f64("leg", k.leg)?, -0.3, 1.)?,
             neck: fault("cloth.wear() `neck`", b.f64("neck", k.neck)?, -1., 1.)?,
             ease: fault("cloth.wear() `ease`", b.f64("ease", ease * small)?, 0., 0.2)?,

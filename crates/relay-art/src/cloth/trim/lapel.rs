@@ -15,13 +15,18 @@ pub(super) fn lapels(s: &Sheet, w: f32, t: f32) -> Result<Vec<Mesh>, String> {
         return Err("lapels fold back from the edges of an open front, and this garment has none".into());
     }
     let off = s.uv.iter().map(|u| u[0]).fold(f32::MIN, f32::max) + 1.;
-    all.iter().enumerate().map(|(i, l)| one(s, l, w, t, off + 0.4 * i as f32)).collect()
+    all.iter().enumerate().map(|(i, l)| one(s, l, w, t, off + 0.4 * i as f32).map(|m| m.0)).collect()
+}
+
+/// Where the buttons are that hold them back: down the outer edge of each, and the way out there.
+pub(super) fn studs(s: &Sheet, w: f32, t: f32) -> Result<Vec<(V3, V3)>, String> {
+    Ok(edges(s).iter().map(|l| one(s, l, w, t, 0.).map(|m| m.1)).collect::<Result<Vec<_>, _>>()?.concat())
 }
 
 /// How low they go on a front from `lo` to `hi`: a little above the middle of what a coat buttons over.
 pub(super) fn ends(lo: f32, hi: f32) -> f32 { hi - (hi - lo).min(0.62) * 0.48 }
 
-fn one(s: &Sheet, line: &[V3], w: f32, t: f32, off: f32) -> Result<Mesh, String> {
+fn one(s: &Sheet, line: &[V3], w: f32, t: f32, off: f32) -> Result<(Mesh, Vec<(V3, V3)>), String> {
     let (lo, hi) = line.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
     let (top, low) = (hi - 0.024, ends(lo, hi));
     // Evenly down it, without the small waves of its edge.
@@ -86,6 +91,7 @@ fn one(s: &Sheet, line: &[V3], w: f32, t: f32, off: f32) -> Result<Mesh, String>
         for q in &mut grid[i] { *q = add(*q, add(mul(inward, 0.0065 * s), mul(n[i], -(t * 1.6 + 0.003) * s * s))) }
     }
     let wide_of = grid[0].len();
+    let studs = [3usize, 7, 11, 15, 18].iter().filter_map(|i| { let l = &grid[*i]; let q = lerp(l[wide_of - 1], l[wide_of - 4], (0.013 / len(sub(l[wide_of - 1], l[wide_of - 4])).max(1e-4)).min(1.)); out(q).map(|o| (add(q, mul(o.0, t / 2. - 0.0004)), o.0)) }).collect();
     let long: Vec<f32> = std::iter::once(0.).chain(edge.windows(2).scan(0., |s, e| { *s += len(sub(e[1], e[0])); Some(*s) })).collect();
     let far: Vec<Vec<f32>> = grid.iter().map(|l| std::iter::once(0.).chain(l.windows(2).scan(0., |s, e| { *s += len(sub(e[1], e[0])); Some(*s) })).collect()).collect();
     let (mut tris, mut uv) = (Vec::new(), Vec::new());
@@ -102,5 +108,5 @@ fn one(s: &Sheet, line: &[V3], w: f32, t: f32, off: f32) -> Result<Mesh, String>
     let mut o = super::super::thick(&m, t, &[], false, 0.);
     let faces = o.faces();
     o.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![1; faces])));
-    Ok(o)
+    Ok((o, studs))
 }

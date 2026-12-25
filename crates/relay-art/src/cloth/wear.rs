@@ -51,6 +51,8 @@ pub const KINDS: &[Kind] = &[
     // `skirt` of these two is how much more cloth there is in them than the way round.
     Kind { name: "apron", fabric: "linen", leg: 0.42, ease: 0.001, wide: 1., long: 1., skirt: Some(0.3), sleeve: 0.2, fit: None, ..TOP },
     Kind { name: "shawl", fabric: "wool", leg: 0.5, ease: 0.003, wide: 1., long: 1., skirt: Some(0.2), sleeve: 0.9, fit: None, ..TOP },
+    Kind { name: "neckcloth", fabric: "linen", ease: 0.001, wide: 1., long: 1., fit: None, ..TOP },
+    Kind { name: "neckerchief", fabric: "cotton", ease: 0.001, wide: 1., long: 1., fit: None, ..TOP },
 ];
 
 /// The edges a garment may have; `front` where it is open.
