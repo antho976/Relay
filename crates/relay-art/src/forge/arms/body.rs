@@ -52,6 +52,9 @@ pub struct Body {
     pub held: f32,
     /// What of it is ground bright, a stuff of its own.
     pub keen: Option<Box<Body>>,
+    /// How long a piece of it may be in the picture before the next one goes beside it, metres; 0: half a metre. One long thin piece
+    /// leaves most of a square empty, and all the rest is as coarse as it has to be.
+    pub cut: f32,
 }
 
 impl Body {
@@ -115,7 +118,7 @@ impl Body {
             }
             was = now;
             along = next;
-            if matches!(lay, Lay::Strip) && along - start > 0.5 && j + 1 < rows.len() { number = self.number(false); start = along }
+            if matches!(lay, Lay::Strip) && along - start > if self.cut > 0. { self.cut } else { 0.5 } && j + 1 < rows.len() { number = self.number(false); start = along }
         }
     }
 
@@ -172,7 +175,7 @@ impl Body {
             }
             was = now;
             along = next;
-            if along - start > 0.5 && j + 1 < rows.len() { number = self.number(false); start = along }
+            if along - start > if self.cut > 0. { self.cut } else { 0.5 } && j + 1 < rows.len() { number = self.number(false); start = along }
         }
     }
 
@@ -233,6 +236,10 @@ impl Body {
             self.turned(at, out, side, &p, 24, flat, Kind::Soft(0));
         }
     }
+
+    /// Its pieces in the picture are its own, not one with those of the same number in what it lies beside: the line between the two
+    /// stuffs is then the edge of a piece, as sharp as the shape is, and not one of whole pixels.
+    pub fn apart(&mut self) { self.say.iter_mut().for_each(|s| s[2] += s[2].signum() * if s[2] == 0. { 0. } else { 4096. }) }
 
     /// All of another's, put where `to` says; `over` if that turns it inside out.
     pub fn put(&mut self, o: &Body, over: bool, to: &dyn Fn(V3) -> V3) {

@@ -132,7 +132,7 @@ impl Arm {
     pub fn made(&self) -> Make {
         let mut o = Make::default();
         (table(&self.weapon).make)(self, &mut o);
-        let keen: Vec<_> = o.parts.iter_mut().filter_map(|p| p.2.keen.take().map(|k| (p.0, "Edge", *k))).collect();
+        let keen: Vec<_> = o.parts.iter_mut().filter_map(|p| p.2.keen.take().map(|mut k| { k.apart(); (p.0, "Edge", *k) })).collect();
         o.parts.extend(keen);
         o.parts.retain(|p| !p.2.is_empty());
         // The hand is the origin. Of two on a pole the strong one is behind and the other goes ahead of it, or the arms would cross.

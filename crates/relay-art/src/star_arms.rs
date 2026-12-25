@@ -439,7 +439,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             let lit = staff && a.fine() > 0 && matches!(a.kind.as_str(), "orb" | "crescent");
             let glow = hue("glow")?.or_else(|| lit.then(|| hexed("#1d6fae")));
             let tone = hue("gem")?.or_else(|| glow.map(|g| g.map(|x| (x * 0.9 + 0.05).min(1.)))).unwrap_or_else(|| hexed(match a.kind.as_str() { "crook" => "#3fc47e", _ if staff => "#58b4ec", _ => "#c4142c" }));
-            let depth = match (staff, a.kind.as_str()) { (true, "orb") => 0.060, (true, "crystal") => 0.045, (true, "crook") => 0.026, (true, _) => 0.034, _ => 0.022 };
+            let depth = match (staff, a.kind.as_str()) { (true, "orb") => 0.060, (true, "crystal") => 0.045, (true, "crook") => 0.026, (true, _) => 0.034, _ if matches!(a.weapon.as_str(), "dagger" | "bow" | "crossbow") => 0.007, _ => 0.016 };
             // An orb is clear, and its light is in the whirl inside it.
             let orb = staff && a.kind == "orb";
             let power = glow.map(|_| b.f64("power", if b.get("glow").is_some() { 2.5 } else { 0.7 })).transpose()?;

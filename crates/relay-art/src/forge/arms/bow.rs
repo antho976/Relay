@@ -61,7 +61,10 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
     let up = [0f32, 0., 1.];
     let x = [1f32, 0., 0.];
     b.held = 0.2;
-    b.turned([0.; 3], up, x, &[[r * 0.9, if bolt { 0.002 } else { 0.011 }], [r, 0.014], [r * 1.02, end * 0.5], [r * 0.96, end - 0.002]], n, 1., Kind::Soft(0));
+    // Four lengths of it side by side in the picture.
+    b.cut = (end - 0.016) / 4. - 0.002;
+    let body = (1..=4).map(|i| { let k = i as f32 / 4.; [r * mix(1., 1.02, 1. - (2. * k - 1.).abs()) * mix(1., 0.96, (2. * k - 1.).max(0.)), mix(0.014, end - 0.002, k)] });
+    b.turned([0.; 3], up, x, &[[r * 0.9, if bolt { 0.002 } else { 0.011 }], [r, 0.014]].into_iter().chain(body).collect::<Vec<_>>(), n, 1., Kind::Soft(0));
     o.on(on, "Wood").put(&b, false, to);
     let mut b = Body::default();
     let tail = if fine == 0 && !bolt { "Wood" } else { "Horn" };
