@@ -529,8 +529,20 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.shaped("wheel_front", Some(M::Metal), &|p| saddle(p, 0.050));
             w.shaped("wheel_front", Some(M::Rubber), &|p| { let (_, a) = polar(p); let off = ease(1.5, 0.3, (a - 0.6).abs()); let q = saddle(p, 0.034); add(q, [-0.105 * off, 0.045 * off, 0.03 * off]) });
             for (n, m, s) in &mut w.b.parts { if n == "wheel_front" && *m == M::Metal { clip(s, 0.004, &|p| { let (q, a) = polar(p); if !(0.07..0.205).contains(&q) { return 1. } let d = |c: f64| (a - c).abs(); (d(-2.2).min(d(1.35)) - 0.30) + 0.05 * fold(q * 60.) }) } }
-            // The guard over it creased where the tyre was driven up into it, one stay off.
-            w.hit(&[Blow([0.02, -1.02, 0.56], 0.26, [0.02, 0.12, -0.06])]);
+            // The guard over it was carried along by the tyre, its front end folded up on a slant.
+            for (n, k, s) in &mut w.b.parts { if n == "slider" && *k == M::Paint { finer(s, 0.024, &|p| p[0].abs() < 0.12) } }
+            w.shaped("slider", Some(M::Paint), &|p| {
+                let (q, a) = polar(p);
+                let past = a - 2.02 + 1.6 * p[0];
+                let p = if past > 0. {
+                    let c = a - past;
+                    let (o, turn) = ([hub[1] + 0.352 * c.cos(), hub[2] + 0.352 * c.sin()], -0.95 * ease(0., 0.05, past));
+                    let (y, z) = (p[1] - o[0], p[2] - o[1]);
+                    [p[0], o[0] + y * turn.cos() - z * turn.sin(), o[1] + y * turn.sin() + z * turn.cos()]
+                } else { p };
+                let off = ease(1.5, 0.3, (a - 0.6).abs());
+                add(saddle(p, 0.034 * ease(0.1, 0.3, q)), [-0.105 * off, 0.045 * off, 0.03 * off])
+            });
             w.swing("fork", 31.);
             // The seat is gone: the pan under it with its bolts, a battery with its leads, a box of wires.
             w.gone("chassis", Some(M::Seat));
@@ -549,6 +561,9 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.gone("stand", None);
             // It lies where it slid to, on its left.
             w.lay(80., 0.);
+            // The folded end of the guard gives under it, so that the wheel and the bar lie on the floor too.
+            w.moved(&|_, _| true, &|p| [p[0], p[1], p[2] - 0.034]);
+            w.shaped("slider", Some(M::Paint), &|p| [p[0], p[1], if p[2] < 0.05 { 0.002 + (p[2] + 0.034) * 0.048 / 0.084 } else { p[2] }]);
         }
         "rowboat" => {
             let h = super::boat::hull();
