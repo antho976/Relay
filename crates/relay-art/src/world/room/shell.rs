@@ -316,9 +316,16 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                 // Each tile by itself, set by eye: none quite flat, a few of them gone from an old wall.
                 for r in band(&of, 0., top) { s.sheet("Mortar", r, 0.5, 0., &|_, _| 0.001, None) }
                 let c = Cut { bevel: 0.0032, rough: 0.0006, bulge: 0., grain: 0, knock: 0.02 * age };
-                for j in 1..(top / uz).round() as usize { for i in 0..=(l / ux).round() as usize {
-                    let (x, z) = ((i as f64 - if j % 2 == 1 { 0.5 } else { 0. }) * ux, j as f64 * uz);
-                    for r in band(&of, z, z + uz) {
+                for j in 1..(top / uz).round() as usize {
+                let z = j as f64 * uz;
+                // Under and over a hole a row goes on unbroken from one side to the other.
+                let mut row: Vec<Rect> = Vec::new();
+                let mut parts = band(&of, z, z + uz);
+                parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                for r in parts { match row.last_mut() { Some(q) if (q[1] - r[0]).abs() < 1e-6 && (q[2] - r[2]).abs() + (q[3] - r[3]).abs() < 1e-6 => q[1] = r[1], _ => row.push(r) } }
+                for i in 0..=(l / ux).round() as usize {
+                    let x = (i as f64 - if j % 2 == 1 { 0.5 } else { 0. }) * ux;
+                    for r in &row {
                         let (a, b) = (x.max(r[0]) + 0.0015, (x + ux).min(r[1]) - 0.0015);
                         if b - a < 0.012 { continue }
                         // A whole one lies over the join, a hair before the half that the next piece begins with.
