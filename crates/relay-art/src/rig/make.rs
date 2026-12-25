@@ -858,8 +858,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
             let k = (first + i) as u32;
             if let Some(sewn) = &worn[k as usize] {
-                // What swings shows what is under it now and then.
-                let low = swing_of[i].map_or(f32::MIN, |_| super::swing::hips(sewn, &f).0 - 0.05);
+                // What swings shows what is under it now and then, up to where it is held: from below one would look into the body there.
+                let low = swing_of[i].map_or(f32::MIN, |_| super::swing::hips(sewn, &f).0 + 0.03);
                 // And a hood shows the neck, down to where it stands on the shoulders, from below the chin.
                 let high = if falls(i).is_some_and(|f| matches!(&f.cut, Cut::Wear(w) if w.hood)) { bone(&f, "neck_01").map_or(f32::MAX, |j| g[j].t[2] - 0.06) } else { f32::MAX };
                 let kept = |m: &Mesh, t: usize| m.face_verts(t).iter().any(|v| !(low..high).contains(&m.positions[*v as usize][2]));
