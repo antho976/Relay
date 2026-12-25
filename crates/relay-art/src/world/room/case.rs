@@ -9,6 +9,7 @@ use std::f64::consts::PI;
 fn lid(at: D3, most: f64) -> Mover { Mover { name: "Lid".into(), at, axis: [-1., 0., 0.], slides: false, most } }
 
 /// A bin that is open at its top: its outside, its rim and its inside in one skin, its walls `t` thick.
+#[allow(clippy::too_many_arguments)]
 fn bin(s: &mut Shop, mat: &'static str, o: &dyn Fn(f64) -> Vec<[f64; 2]>, z0: f64, z1: f64, floor: f64, t: f64, r: f64) {
     let line = |by: f64, z: f64| -> Vec<D3> { o(by).iter().map(|q| [q[0], q[1], z]).collect() };
     s.shell(mat, &[line(r, z0), line(r * 0.3, z0 + r * 0.3), line(0., z0 + r), line(0., z1 - 0.003), line(0.003, z1), line(t - 0.003, z1), line(t, z1 - 0.003), line(t, floor)]);

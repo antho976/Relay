@@ -67,7 +67,8 @@ fn fill(s: &mut Shop, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, p:
         let neat = p.style == "modern";
         let roll = s.w.d.next();
         if roll > p.fill { x += run * 0.6; continue }
-        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break } if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
+        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break }
+                if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
     }
 }
 
