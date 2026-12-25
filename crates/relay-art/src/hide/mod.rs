@@ -522,12 +522,12 @@ fn zones(g: &Ground, f: &Foot, thick: f32) -> ([f32; 4], f32) {
     let leg = ease(0.45 + 0.75 * (0.75 * f.up[0] * side - 0.35 * f.up[1]));
     let most = |l: &[f32]| l.iter().copied().fold(0f32, f32::max);
     let (elbows, knees, knuckles, lips, nose) = (w("elbows"), w("knees"), w("knuckles"), w("lips"), w("nose"));
-    // On a thick hide all of its blood would be a patch on the nose with a rim.
+    // On a thick hide its blood is at the nose's tip and fades from there: as much on all of the nose is a patch with a rim.
     let rosy = if thick > 0.9 { 0.85 } else { 1. };
     let bends = most(&[w("joints"), elbows, knees, knuckles, w("neck") * 0.7]);
     let worn = most(&[w("back"), w("shoulders"), w("nape"), 0.8 * w("scalp"), 0.7 * w("brow"), elbows, knees, knuckles, 0.75 * arms * arm, 0.6 * legs * leg, 0.6 * w("hands"), 0.6 * w("feet")]);
     let fair = most(&[w("belly"), 0.6 * w("chest"), w("palms"), w("soles"), 0.75 * arms * (1. - arm), 0.55 * legs * (1. - leg), 0.5 * w("neck") * (1. - w("nape"))]);
-    let flush = most(&[0.8 * elbows, 0.8 * knees, knuckles, 0.8 * w("toes"), w("ears"), 0.9 * rosy * nose, 0.6 * w("cheeks"), lips, 0.7 * w("eyes"), 0.35 * w("belly")]);
+    let flush = most(&[0.8 * elbows, 0.8 * knees, knuckles, 0.8 * w("toes"), w("ears"), rosy * if thick > 0.9 { nose.powi(3) } else { 0.9 * nose }, 0.6 * w("cheeks"), lips, 0.7 * w("eyes"), 0.35 * w("belly")]);
     let wet = most(&[lips * lips, 0.7 * rosy * nose * nose, 0.6 * w("eyes").powi(3), 0.35 * w("brow"), 0.25 * w("nape"), 0.2 * w("chest")]);
     ([worn.min(1.), fair.min(1.), flush.min(1.), wet.min(1.)], bends.min(1.))
 }
