@@ -41,6 +41,8 @@ pub fn without(r: &FigureRecipe, files: &Files, beside: &[String]) -> (FigureRec
     out.stuffs.clear();
     // What is in a file has its own.
     if r.base.is_some() || r.sim.is_some() { return (out, Names::default()) }
+    // Mail ends in rings by its name, so that is settled while it has one.
+    out.clothes.iter_mut().for_each(|c| c.rings = Some(super::rings::wanted(c, r.plates.len())));
     let mut names: Vec<String> = Vec::new();
     let mut rest = out.clone();
     each(&mut rest, |_, n| { let n = std::mem::take(n); if !names.contains(&n) { names.push(n) } });
