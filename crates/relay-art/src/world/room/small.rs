@@ -488,6 +488,10 @@ pub fn things(s: &mut Shop, p: &Piece) {
                     for i in 0..9 { let z = mh * 0.22 + 0.021 * i as f64; s.board("Dark", [-mw * 0.27, 0.186, z], [mw * 0.27, 0.1912, z + 0.008]) }
                     s.board("Dark", [mw * 0.30, 0.186, mh * 0.22], [mw * 0.34, 0.1915, mh * 0.34]);
                     s.front("Terminal", [-mw / 2. + 0.045, 0.065], [mw / 2. - 0.045, mh - 0.040], -0.143, 0.01, 0.03, 0.003);
+                    // What it says, in lines of light.
+                    let (sw, sh) = (mw - 0.09, mh - 0.105);
+                    let tall = (sh * 0.88 / 13.0).min(sw * 0.90 / 11.4);
+                    super::scene::typed(s, "Phosphor", &["STATION 12", "", "POWER   64", "WATER   31", "DOOR 4  SHUT", "", "WAIT "], [-sw * 0.44, mh - 0.040 - sh * 0.07 - tall], -0.1436, tall);
                     s.front("Dark", [mw / 2. - 0.085, 0.022], [mw / 2. - 0.045, 0.036], -0.143, 0.01, 0.003, 0.001);
                 });
             } else {

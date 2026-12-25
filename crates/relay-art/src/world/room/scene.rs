@@ -77,16 +77,25 @@ const LETTERS: [(char, &[&[[f64; 2]]]); 22] = [
 ];
 
 /// Chalks a word on a board that stands at `y`: from `x` on, `tall` high, a line as thick as the chalk is blunt.
-fn chalk(s: &mut Shop, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
+fn chalk(s: &mut Shop, word: &str, at: [f64; 2], y: f64, tall: f64) { write(s, "Chalk", false, word, at, y, tall) }
+
+/// Letters of light on a tube, each as wide as the next, and a block where the next one goes.
+pub(super) fn typed(s: &mut Shop, mat: &'static str, lines: &[&str], [x, z]: [f64; 2], y: f64, tall: f64) {
+    for (i, l) in lines.iter().enumerate() { write(s, mat, true, l, [x, z - tall * 1.95 * i as f64], y, tall) }
+    let (u, v) = (x + tall * 0.86 * lines.last().map_or(0, |l| l.len()) as f64, z - tall * 1.95 * (lines.len().max(1) - 1) as f64);
+    if s.level() < 2 { s.sheet_of(mat, &[vec![[u, y, v], [u + tall * 0.6, y, v]], vec![[u, y, v + tall], [u + tall * 0.6, y, v + tall]]]) }
+}
+
+fn write(s: &mut Shop, mat: &'static str, neat: bool, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
     if s.level() > 1 { return }
     let mut x = x;
     for c in word.chars() {
-        let Some((_, strokes)) = LETTERS.iter().find(|l| l.0 == c) else { x += tall * 0.42; continue };
-        let (slip, tip) = (s.w.d.from(-0.05, 0.05) * tall, s.w.d.from(-0.03, 0.09));
+        let Some((_, strokes)) = LETTERS.iter().find(|l| l.0 == c) else { x += tall * if neat { 0.86 } else { 0.42 }; continue };
+        let (slip, tip) = if neat { (0., 0.) } else { (s.w.d.from(-0.05, 0.05) * tall, s.w.d.from(-0.03, 0.09)) };
         let mut wide = 0f64;
         for l in strokes.iter() {
             let way: Vec<D3> = l.iter().map(|q| { wide = wide.max(q[0]); [x + (q[0] + q[1] * tip) * tall, 0., z + slip + q[1] * tall] }).collect();
-            let round = l.len() > 5;
+            let round = l.len() > 5 && !neat;
             let way = if round { crate::model::curve::spline(&way, false, 3) } else { way };
             // A ribbon along it: thinner where the hand sped up.
             let n = way.len();
@@ -95,13 +104,13 @@ fn chalk(s: &mut Shop, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
                 let (a, b) = (way[i.max(1) - 1], way[(i + 1).min(n - 1)]);
                 let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
                 let k = dx.hypot(dz).max(1e-9);
-                let t = tall * (0.055 + 0.018 * (i as f64 * 1.7 + x * 90.).sin());
+                let t = tall * if neat { 0.062 } else { 0.055 + 0.018 * (i as f64 * 1.7 + x * 90.).sin() };
                 side[0].push([way[i][0] + dz / k * t, y, way[i][2] - dx / k * t]);
                 side[1].push([way[i][0] - dz / k * t, y, way[i][2] + dx / k * t]);
             }
-            s.sheet_of("Chalk", &side);
+            s.sheet_of(mat, &side);
         }
-        x += (wide + 0.24) * tall;
+        x += if neat { 0.86 } else { wide + 0.24 } * tall;
     }
 }
 

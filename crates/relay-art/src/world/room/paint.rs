@@ -260,21 +260,15 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Wick" => made("cloth", &Look { color: Some(h("#120e0c")), ..look(0., 0., 0.) }),
         "Fringe" => made("rope", &Look { color: Some(h("#b7a685")), scale: 0.5, ..look(0., if style == "worn" { 0.5 } else { 0.2 }, 0.2) }),
         "Screen" => Some(if matches!(l.kind.as_str(), "dining" | "round" | "coffee") { map(l) } else { screen(l) }),
-        // Green letters on a dark tube: lines of them, most short, one that waits at the foot.
-        "Terminal" => {
-            let (x, y) = (Field::Flat(0), Field::Flat(1));
-            let row = Field::Wave { of: Box::new(y.clone()), period: 0.0125 }.curve(&[[0.30, 0.], [0.34, 1.], [0.78, 1.], [0.82, 0.]]);
-            let col = Field::Wave { of: Box::new(x.clone()), period: 0.0068 }.curve(&[[0.10, 0.], [0.16, 1.], [0.80, 1.], [0.86, 0.]]);
-            let dots = Field::Noise(Pattern { stretch: [1., 0.8, 1.], ..Pattern::new(Kind::Brick, 0.0021) }).step(0.42, 0.44);
-            let words = Field::Noise(Pattern { octaves: 2, stretch: [2.4, 0.7, 1.], ..pat(Kind::Fbm, 0.014, 11 + l.seed) }).step(0.43, 0.45);
-            let short = (Field::Noise(Pattern { octaves: 1, stretch: [400., 1., 1.], ..pat(Kind::Fbm, 0.013, 12 + l.seed) }) * 0.42 + x.clone() + Field::Num(-0.06)).step(-0.001, 0.001);
-            let text = row * col * dots * words * short;
-            Some(Mat { layers: vec![
-                Layer { color: one([0.010, 0.016, 0.012]), rough: Some(Field::Num(0.12)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
-                Layer { glow: one([0.003, 0.012, 0.005]), mask: Some(Field::Num(1.)), ..Default::default() },
-                Layer { glow: one([0.20, 0.95, 0.38]), mask: Some(text), ..Default::default() },
-            ] })
-        }
+        // A dark tube that glows a little all over while it is on, more in its middle; and what is written on it in light.
+        "Terminal" => Some(Mat { layers: vec![
+            Layer { color: one([0.010, 0.016, 0.012]), rough: Some(Field::Num(0.12)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+            Layer { glow: Some(Paint::Ramp(Field::Edge(0.05), vec![[0.004, 0.022, 0.009], [0.001, 0.006, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
+        ] }),
+        "Phosphor" => Some(Mat { layers: vec![
+            Layer { color: one([0.010, 0.016, 0.012]), rough: Some(Field::Num(0.3)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
+            Layer { glow: one([0.24, 1.0, 0.42]), mask: Some(Field::Num(1.)), ..Default::default() },
+        ] }),
         "Crust" => made("clay", &Look { color: Some(h("#9a6230")), rough: Some(0.8), ..look(0.6, 0.2, 0.4) }).map(|mut m| { m.layers.push(Layer { color: one(h("#d2a566")), mask: Some(cloud(0.05, 0.6, 4).step(0.5, 0.75) * 0.7), ..Default::default() }); m }),
         "Print" => made("cloth", &Look { color: Some(h("#cfc6b0")), rough: Some(0.9), scale: 0.3, ..look(0., 0.1, 0.1) }),
         "Leaf" => made("leaf", &Look { color: Some(h("#3f6b34")), ..look(0., 0.1, 0.1) }).or_else(|| made("plastic", &Look { color: Some(h("#2f5a30")), rough: Some(0.38), ..look(0., 0.1, 0.) })).map(|mut m| {
