@@ -279,7 +279,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let by = p.piece("things", "bedside");
             p.put("Bedside", by, &[[near[1] + 0.02, d - sd / 2. - 0.16, sh, -14.]], 1024);
             let pair = p.piece("things", "slippers");
-            p.put("Slippers", pair, &[[near[0] - 0.10, d - 1.15, 0., 28.]], 1024);
+            p.put("Slippers", pair, &[[near[0] - 0.10, d - 1.15, 0., 208.]], 1024);
             let drape = p.piece("things", "curtain");
             p.hang("Curtain", drape, &[(Side::E, 1.0)], 0., 2048);
             let book = Piece { n: 2, size: [0.42, 0.34, 0.12], ..p.piece("things", "papers") };
