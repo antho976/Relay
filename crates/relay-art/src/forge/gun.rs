@@ -24,7 +24,7 @@ pub use super::gun_fit::takes as fits;
 
 pub const DETAILS: &[&str] = &["low", "game", "high"];
 /// All it can be made of.
-pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivory", "Brass", "Glass", "Mark", "Dot", "Glow", "Dark", "Shell", "Strap", "Grip", "Barrel", "Gear"];
+pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivory", "Brass", "Glass", "Mark", "Dot", "Glow", "Dark", "Shell", "Strap", "Grip", "Barrel", "Gear", "Stone"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Gun {
@@ -51,7 +51,7 @@ pub struct Gun {
 
 /// Written with the number of its shapes, which goes up when any of them is made another way: what was kept of an older one
 /// is then not taken for it.
-fn shaped<S: serde::Serializer>(kind: &str, s: S) -> Result<S::Ok, S::Error> { s.serialize_str(&format!("{kind} 2")) }
+fn shaped<S: serde::Serializer>(kind: &str, s: S) -> Result<S::Ok, S::Error> { s.serialize_str(&format!("{kind} 3")) }
 
 impl Gun {
     /// What the hand holds is of.

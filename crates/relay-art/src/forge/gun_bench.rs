@@ -7,7 +7,7 @@ use std::f64::consts::{PI, TAU};
 
 pub type P = [f64; 2];
 pub type Q = [f64; 3];
-const MM: f64 = 0.001;
+pub const MM: f64 = 0.001;
 
 /// From the bench to the model: the muzzle to -Y, the left side to +X.
 const OUT: Xf = Xf([[0., 1., 0., 0.], [-1., 0., 0., 0.], [0., 0., 1., 0.]]);

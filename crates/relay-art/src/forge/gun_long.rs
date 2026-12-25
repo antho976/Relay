@@ -473,12 +473,15 @@ pub fn sniper(g: &Gun, b: &mut Bench) -> Mounts {
     let way = b.mill(&rect(52., -14., 74., 30., 3.), &[], [-30., 0.], 0.);
     let top = b.block([-5., -30., 14.8], [240., 30., 40.], 0.);
     let track = b.block([70., -30., -5.], [98., -11., 6.], 0.);
-    b.rubbed("gun", "Steel", 0.35, cut(tube, vec![port, way, top, track]));
-    b.rail("gun", "Steel", [4., 92.], [0., 14.], To::Up);
-    b.rail("gun", "Steel", [176., 226.], [0., 14.], To::Up);
+    b.rubbed("gun", "Barrel", 0.35, cut(tube, vec![port, way, top, track]));
+    // One rail from end to end, a bridge over the port, on feet that are screwed down.
+    b.rail("gun", "Gear", [4., 226.], [0., 14.], To::Up);
+    let foot = |x: P| b.drawn(&[[-12., 9., 0.], [12., 9., 0.], [10., 15.6, 1.], [-10., 15.6, 1.]], &[], x, 0.6);
+    let feet = [foot([4., 50.]), foot([178., 226.])];
+    for f in feet { b.add("gun", "Gear", f) }
     // ---- the bolt
     b.joint("bolt", "gun", [40., 0., 0.]);
-    let bolt = b.turned(&[[0., -40.], [7., -40.], [11., -36.], [13.6, -28.], [13.6, -8.], [11.6, -4.], [11.6, 176.], [0., 176.]], [0.; 3], To::Ahead);
+    let bolt = b.turned(&[[0., -33.], [2.6, -33.], [2.6, -30.], [6.4, -30.], [8.6, -27.4], [9.8, -21.], [10.4, -13.], [10.4, -5.], [11.6, -3.], [11.6, 176.], [0., 176.]], [0.; 3], To::Ahead);
     let spiral: Vec<Shape> = (0..5).map(|i| swung(b.turned_by(&[[0., 84.], [2.6, 86.], [2.6, 164.], [0., 166.]], [0., 0., 12.6], To::Ahead, 8), [0.; 3], 0, 72. * i as f64 + 10.)).collect();
     b.rubbed("bolt", "Bright", 0.7, cut(bolt, spiral));
     let arm = b.wire(&super::loft::curve(&[[62., -9., -2.], [62., -18., -5.], [60., -27., -13.], [57., -36., -23.]], if b.fine.seg > 1 { 6 } else { 3 }).iter().map(|p| p.map(f64::from)).collect::<Vec<_>>(), 4.2, false);
