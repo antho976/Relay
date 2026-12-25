@@ -110,4 +110,16 @@ fn what_is_read_back_is_what_would_be_made() {
         std::fs::write(&f, b).unwrap();
     }
     assert!(bytes(&kept(TEXT)) == bytes(&first));
+    // The smoke of a picture too, and none of another moment.
+    let plume = relay_art::fluid::plume::Plume { n: [32, 32, 64], fine: 2, points: 60_000, ..relay_art::fluid::plume::Plume::named("smoke").unwrap() };
+    let smoke = |step: usize| {
+        relay_art::keep::within(0, &[relay_art::keep::next()]);
+        let had = shelf::puts().get("smoke").copied().unwrap_or(0);
+        let c = plume.at(&[step], &[]).remove(0);
+        shelf::settled();
+        (c, shelf::puts().get("smoke").copied().unwrap_or(0) - had)
+    };
+    let (a, b, c) = (smoke(20), smoke(20), smoke(24));
+    assert!(a.0 == b.0 && a.0 != c.0 && !std::sync::Arc::ptr_eq(&a.0, &b.0));
+    assert_eq!((a.1, b.1, c.1), (1, 0, 1), "made, read, made");
 }

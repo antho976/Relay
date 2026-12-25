@@ -41,12 +41,12 @@ struct Turns(Mutex<Vec<(u64, u64, usize)>>, Condvar);
 static AT: Turns = Turns(Mutex::new(Vec::new()), Condvar::new());
 
 /// So many bytes are taken for as long as this lives.
-pub struct Turn(u64);
+pub struct Turn(u64, &'static Turns);
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        AT.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t.0 != self.0);
-        AT.1.notify_all();
+        self.1.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|t| t.0 != self.0);
+        self.1.1.notify_all();
     }
 }
 
@@ -67,7 +67,7 @@ fn turn_in(at: &'static Turns, who: u64, bytes: usize, left: &dyn Fn() -> Option
         // What the others took a moment ago is not all in use yet: as if none of it were.
         let theirs: usize = all.iter().map(|t| t.2).sum();
         if left().is_none_or(|l| theirs + bytes <= l / 4 * 3) { break }
-        _said.get_or_insert_with(|| crate::now::doing("", "waits for memory another call is using".into()));
+        if _said.is_none() { _said = crate::jobs::doing(|| "waits for memory another call is using".into()) }
         all = at.1.wait_timeout(all, Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner()).0;
         // One that was told to end does so here.
         drop(all);
@@ -75,7 +75,7 @@ fn turn_in(at: &'static Turns, who: u64, bytes: usize, left: &dyn Fn() -> Option
         all = at.0.lock().unwrap_or_else(|e| e.into_inner());
     }
     all.push((id, who, bytes));
-    Turn(id)
+    Turn(id, at)
 }
 
 #[cfg(test)]
@@ -84,6 +84,8 @@ mod tests {
 
     #[test]
     fn one_waits_for_what_another_holds_and_never_for_itself() {
+        // Turns of its own: other tests paint meanwhile.
+        static AT: Turns = Turns(Mutex::new(Vec::new()), Condvar::new());
         let few = || Some(1000usize);
         let a = turn_in(&AT, 1, 700, &few, MOST);
         let from = Instant::now();

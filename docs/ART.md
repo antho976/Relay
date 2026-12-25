@@ -138,7 +138,7 @@ kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), n
 Disk (`~/.cache/relay-art`, 4 GB, `RELAY_ART_DISK_MB`): every stage of a figure that took over 250 ms, each by all it came from and
 nothing else, so that a call with `--local`, or a daemon started anew, makes again what an edit changed and no more: what fell
 (`cloth/`), the weights of each garment (`dress/`), the body (`bodies/`), its clips, how its cloth swings (`swings/`, `swung/`), the shapes and hidden faces
-of its clothes (`mended/`), its hair (`hair/`, found by the room it grew in, `rooms/`) and the strips of that (`cards/`), the layout and
+of its clothes (`mended/`), its hair (`hair/`, found by the room it grew in, `rooms/`) and the strips of that (`cards/`), the smoke of a still (`smoke/`), the layout and
 rays under its pictures (`baked/`, `probes/`), the last painting (`painted/`: a new colour paints its own material's pixels over
 it), whole sets of pictures (`maps/`) and what was measured of it (`said/`). They are written by a thread of their own once the answer is out; `--local` ends when that is done
 (`shelf.rs`, `later`, `settled`). A stage is a type that says itself how it is written (serde, `postcard`), read by `Engine::had` and
@@ -147,7 +147,7 @@ What was not asked for longest goes first; it is trimmed as it is written, by a 
 
 What a call takes while it works (`mem.rs`): the C library gives large pieces back as they are freed; sets of pictures that would
 take over 1 GB together are painted one after the other; and before a painting begins it waits for those of other calls when both
-would not fit into what the machine, or the limit the program runs under, has left. While other calls are at work what is kept is held to 2.5 GB.
+would not fit into what the machine, or the limit the program runs under, has left. It does not wait for a call that is drawing, so three 4096 px figures at once can still go past 4 GB. While other calls are at work what is kept is held to 2.5 GB.
 A finished picture that shows all of one figure is painted no larger than it can show (`Texture::enough`), unless the whole of it is in hand, and its answer says so; files and nearer views have the size the recipe says.
 
 ## Solids

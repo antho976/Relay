@@ -180,7 +180,7 @@ impl Reader<'_> {
             };
             let m = self.service.body(self.root, &recipe, name, if self.all { &Want::All } else { want }, self.left)?;
             self.seen.borrow_mut().update(&m.key);
-            if let (Some(t), Some(on)) = (recipe.figures[i].texture.as_ref().filter(|t| t.shown.is_some()), m.figure.painted().map(|p| p.said.size as u32)) {
+            if let (Some(t), Some(on)) = (recipe.figures[i].texture.as_ref().filter(|t| t.shown.is_some()), m.figure.painted().map(|p| p.said.size)) {
                 if on < t.size { self.told.borrow_mut().push(format!("{name} is painted at {on} px here, all that a picture of this size can show of its {}: a nearer or larger one, and its file, have it whole", t.size)) }
             }
             // With the strips that stand for its hair in a game; and once more with the hair itself.
@@ -426,7 +426,7 @@ impl Service {
         // From where all of one figure is seen, and by every camera: of a nearer one or a film the paint is seen as large as it is.
         let whole = |c: &super::eye::View| c.from.is_none() && c.on.is_none() && c.near.is_none() && c.across.is_none() && c.fill <= 1.;
         let one = ask.of.len() == 1 && ask.video.is_none() && ask.sheet.is_none() && !ask.draft && ask.part == super::ask::ALL;
-        if one && whole(&ask.camera) && ask.cameras.iter().all(|c| whole(&c.1)) { reader.shown.set(ask.size.iter().max().map(|n| *n as u32)) }
+        if one && whole(&ask.camera) && ask.cameras.iter().all(|c| whole(&c.1)) { reader.shown.set(ask.size.iter().max().copied()) }
         let mut stood: Option<String> = None;
         let mut hidden: Vec<String> = Vec::new();
 

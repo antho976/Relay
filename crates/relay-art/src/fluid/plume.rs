@@ -226,12 +226,21 @@ impl Plume {
         if let Some(all) = found.into_iter().collect::<Option<Vec<_>>>() {
             return all;
         }
+        // A picture's one moment is on the disk too. Of a film the points are shared out over all its moments, so none is another's.
+        let disk = crate::tex::shelf::disk().filter(|_| steps.len() == 1);
+        if let Some(c) = disk.as_ref().and_then(|d| crate::shelf::thing::<Cloud>(d, "smoke", &key(steps[0]))) {
+            let c = Arc::new(c);
+            kept.lock().unwrap_or_else(|e| e.into_inner()).put(key(steps[0]), c.clone(), c.bytes());
+            return vec![c];
+        }
+        let from = std::time::Instant::now();
         let mut out = Vec::with_capacity(steps.len());
         self.blow(steps, stands, |i, cloud, _| {
             let c = Arc::new(cloud);
             kept.lock().unwrap_or_else(|e| e.into_inner()).put(key(steps[i]), c.clone(), c.bytes());
             out.push(c);
         });
+        if let (Some(d), true) = (disk, crate::shelf::long(from)) { let (k, c) = (key(steps[0]), out[0].clone()); crate::shelf::later(move || crate::shelf::put_thing(&d, "smoke", &k, &*c)) }
         out
     }
 

@@ -356,7 +356,6 @@ fn a_figure_is_painted_no_larger_than_its_picture_shows() {
     assert_eq!(built["figures"][0]["texture"]["size"], 2048, "{built}");
     // Where the whole of it is in hand it is used, and nothing is said; a call that has not got it makes the small one.
     assert!(!said(&of(json!({"size": 210}))));
-    relay_art::keep::within(0, &[]);
     assert!(said(&t.call(&Service::new(Default::default()), json!({"of": "SK_A", "samples": 1, "gpu": false, "light": "soft", "size": 210}))));
 }
 

@@ -124,13 +124,14 @@ impl Painted {
     pub fn write(&self, dir: &Path, key: &Key) {
         let kinds = super::paint::png(&self.kinds, self.side, png::ColorType::Grayscale);
         let files: Vec<(Kind, Bytes)> = self.files.iter().map(|f| (f.0, Bytes(f.1.to_vec()))).collect();
-        crate::shelf::put_thing(dir, "painted", key, &((self.side, self.margin, self.deep, self.grain, &self.coats, self.over, self.shade), Bytes(kinds), &self.sums, files, &self.notes));
+        crate::shelf::put_thing(dir, "painted", key, &((self.side, self.margin, self.deep, self.grain, &self.coats, self.over, self.shade), (Bytes(kinds), &self.sums, files, &self.notes)));
     }
 
     /// One of a model whose pixels are of `faces`.
     pub fn read(dir: &Path, key: &Key, faces: &[u32]) -> Option<Painted> {
         type Head = (usize, usize, bool, Option<f32>, Vec<Option<[Key; 2]>>, Key, Key);
-        let ((side, margin, deep, grain, coats, over, shade), kinds, sums, files, notes): (Head, Bytes, Vec<Sum>, Vec<(Kind, Bytes)>, Vec<String>) = crate::shelf::thing(dir, "painted", key)?;
+        type Rest = (Bytes, Vec<Sum>, Vec<(Kind, Bytes)>, Vec<String>);
+        let ((side, margin, deep, grain, coats, over, shade), (kinds, sums, files, notes)): (Head, Rest) = crate::shelf::thing(dir, "painted", key)?;
         let (_, kinds) = super::paint::pixels(&kinds.0).ok().filter(|k| k.1.len() == faces.len())?;
         let from = Arc::new(super::paint::spread(faces, side, margin));
         Some(Painted { side, margin, deep, grain, coats, over, shade, found: Mutex::new(None), kinds: Arc::new(kinds.into_iter().map(|p| p[0]).collect()), from, sums, files: files.into_iter().map(|f| (f.0, Arc::new(f.1.0))).collect(), notes })

@@ -189,10 +189,12 @@ pub fn put_thing<T: serde::Serialize>(dir: &Path, kind: &str, key: &Key, v: &T) 
 }
 
 type Task = Box<dyn FnOnce() + Send>;
+/// Where tasks are given in, and how many are still to do.
+type Writer = (std::sync::Mutex<std::sync::mpsc::Sender<Task>>, Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>);
 
 /// The thread that writes, and how many tasks it has still to do.
-fn writer() -> &'static (std::sync::Mutex<std::sync::mpsc::Sender<Task>>, Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>) {
-    static W: OnceLock<(std::sync::Mutex<std::sync::mpsc::Sender<Task>>, Arc<(std::sync::Mutex<usize>, std::sync::Condvar)>)> = OnceLock::new();
+fn writer() -> &'static Writer {
+    static W: OnceLock<Writer> = OnceLock::new();
     W.get_or_init(|| {
         let (give, take) = std::sync::mpsc::channel::<Task>();
         let left: Arc<(std::sync::Mutex<usize>, std::sync::Condvar)> = Arc::default();
