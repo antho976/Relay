@@ -306,13 +306,36 @@ pub fn cast(h: &HumanRecipe, b: &Bones, body: &Field, cut: Cut, heavy: &super::c
     std::mem::swap(&mut made.on, &mut on);
     // Kept in centimetres: what a face does is said in them.
     made.on.iter_mut().for_each(|q| *q = mul(sub(*q, at), 1. / cm));
-    if heavy.any() { fine = super::chins::fatten(c, &fine, body, (at, cm), heavy) }
+    if c.chains.is_some() { relax(c, &mut fine, &is, 14) }
+    if heavy.any() {
+        fine = super::chins::fatten(c, &fine, body, (at, cm), heavy);
+        if c.chains.is_some() { relax(c, &mut fine, &is, 8) }
+    }
     let all = c.nets.tris(&fine, &|_| super::bust::LEVELS);
     let tris: Vec<[u32; 3]> = all.iter().map(|t| t.0).collect();
     let mut up = normals(&fine, &tris);
     up.iter_mut().zip(&fine).filter(|(_, q)| q[0] == 0.).for_each(|(n, _)| *n = unit([0., n[1], n[2]]));
     let far = off(c, &fine, &up, &is, cut, cm);
     Cast { at: fine, up, still: &c.still, is, base: c, head: made, cm, far, borne: Vec::new() }
+}
+
+/// The neck's rows drawn even between jaw and rim: a scan has them as its shoulders were, close here and wide there, and laid on
+/// another body they would crease.
+fn relax(b: &Base, at: &mut [V3], is: &[[f32; 4]], rounds: usize) {
+    let Some(net) = b.nets.0.last() else { return };
+    let on: Vec<(usize, f32)> = (0..at.len()).filter(|i| is[*i][1] > 0.05 && is[*i][1] < 0.999).map(|i| (i, 0.6 * ease((is[i][1] - 0.05) / 0.3))).collect();
+    let mut near: Vec<Vec<u32>> = vec![Vec::new(); at.len()];
+    for (x, y) in net.edges() { near[x as usize].push(y); near[y as usize].push(x) }
+    for _ in 0..rounds {
+        let new: Vec<V3> = on.par_iter().map(|(i, w)| {
+            let n = &near[*i];
+            // Beside the middle what is off it is there twice, once on the other side.
+            let (mid, mut sum, mut all) = (at[*i][0] == 0., [0f32; 3], 0.);
+            for v in n { let q = at[*v as usize]; let k = if mid && q[0] != 0. { 2. } else { 1. }; sum = add(sum, mul([if mid { 0. } else { q[0] }, q[1], q[2]], k)); all += k }
+            lerp(at[*i], mul(sum, 1. / all), *w)
+        }).collect();
+        for ((i, _), q) in on.iter().zip(new) { at[*i] = q }
+    }
 }
 
 /// How far off a head a place is, its mouth shut and without its inside.
@@ -438,26 +461,36 @@ impl Cast {
         for ((a, b), n) in &sides {
             // The middle of a half head is open too, and may lose points along itself.
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
-            if n[0] + n[1] == 1 && !mid || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
+            // A scan's rim is fine for a small figure, and may thin out with what is over it: the body is sewn to what is left.
+            let rim = self.base.chains.is_some() && [a, b].iter().all(|v| self.is[**v as usize][1] > 0.999 && self.at[**v as usize][0] > 0.);
+            if n[0] + n[1] == 1 && !mid && !rim || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
         // Lashes stand on the lids' front rims, and an eye is read by them.
         for v in self.base.chains.iter().flat_map(|c| c.lid.iter().chain(&c.edge)).flatten() { if let Ok(i) = of.binary_search(v) { stay[i] = true } }
-        // The body is sewn to the neck's rim: a sliver folded over beside it would break the seam open.
-        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| self.is[*v as usize][1] > 0.999)) { t.iter().for_each(|v| stay[to(*v)] = true) }
         for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();
         // It is dark in there.
         let few = (bags * 2 / 5).min(want / 9);
-        [false, true].into_iter().flat_map(|wet| {
+        let less = |stay: &[bool]| -> Vec<([u32; 3], bool)> { [false, true].into_iter().flat_map(|wet| {
             let index: Vec<u32> = all.iter().filter(|t| t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
             let most = if wet { few } else { want.saturating_sub(few) };
             // How it is turned counts beside where it is: a face is read by its shading.
             let tilt = 0.35 * self.cm;
-            let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), &stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
+            let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
             kept.as_chunks::<3>().0.iter().map(|t| (t.map(|v| of[v as usize]), wet)).collect::<Vec<_>>()
-        }).collect()
+        }).collect() };
+        let made = less(&stay);
+        // The body is sewn to the neck's rim: a sliver folded over beside it breaks the seam open. Then what is beside the rim stays too.
+        let rim = |v: u32| self.is[v as usize][1] > 0.999;
+        let own: HashSet<(u32, u32)> = made.iter().flat_map(|t| (0..3).map(move |k| (t.0[k], t.0[(k + 1) % 3]))).filter(|e| rim(e.0) && rim(e.1)).collect();
+        let open: HashMap<u32, u32> = own.iter().filter(|e| !own.contains(&(e.1, e.0))).copied().collect();
+        let ends: HashSet<u32> = open.values().copied().collect();
+        let whole = open.keys().filter(|a| !ends.contains(a)).count() == 1 && ends.len() == open.len();
+        if whole { return made }
+        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| rim(*v))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        less(&stay)
     }
 
     /// The rims of the upper and the lower lid, from the inner corner.

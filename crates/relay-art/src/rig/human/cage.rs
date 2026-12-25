@@ -47,6 +47,9 @@ impl Net {
         self.mid.len()
     }
 
+    /// Its edges, each once.
+    pub fn edges(&self) -> impl Iterator<Item = (u32, u32)> + '_ { self.sides.iter().map(|s| (s.a, s.b)) }
+
     /// The point an edge is cut at, in the finer net.
     pub fn half(&self, a: u32, b: u32) -> u32 {
         (self.points() + self.of.get(&(a.min(b), a.max(b))).copied().unwrap_or(0) as usize) as u32
