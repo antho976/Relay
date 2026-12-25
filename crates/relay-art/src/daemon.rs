@@ -12,14 +12,26 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// `$RELAY_ART_SOCKET`, else `$XDG_RUNTIME_DIR/relay-art.sock`, else one in the temp folder.
+/// `$RELAY_ART_SOCKET`, else `$XDG_RUNTIME_DIR/relay-art.sock`, else one in the temp folder. Whoever keeps what is made in
+/// another folder than the usual one (`$XDG_CACHE_HOME`) has a daemon of its own, which reads and writes there.
 pub fn socket_path() -> PathBuf {
     if let Some(p) = std::env::var_os("RELAY_ART_SOCKET") {
         return PathBuf::from(p);
     }
+    let own = own_cache(crate::cache::Cache::default_disk(), std::env::var_os("HOME").map(PathBuf::from));
     match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(d) => PathBuf::from(d).join("relay-art.sock"),
-        None => std::env::temp_dir().join(format!("relay-art-{}.sock", std::env::var("USER").unwrap_or_else(|_| "user".into()))),
+        Some(d) => PathBuf::from(d).join(format!("relay-art{own}.sock")),
+        None => std::env::temp_dir().join(format!("relay-art-{}{own}.sock", std::env::var("USER").unwrap_or_else(|_| "user".into()))),
+    }
+}
+
+/// What the name of a socket says of a cache that is not the usual one: nothing of the usual one.
+fn own_cache(disk: Option<PathBuf>, home: Option<PathBuf>) -> String {
+    let real = |p: PathBuf| p.parent().and_then(|d| d.canonicalize().ok()).map_or(p.clone(), |d| d.join("relay-art"));
+    let usual = home.map(|h| real(h.join(".cache/relay-art")));
+    match disk.map(real) {
+        Some(d) if Some(&d) != usual.as_ref() => format!("-{}", &blake3::hash(d.as_os_str().as_encoded_bytes()).to_hex()[..8]),
+        _ => String::new(),
     }
 }
 
@@ -103,11 +115,16 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     let listener = UnixListener::bind(&opts.socket)?;
     let socket = opts.socket.clone();
-    crate::jobs::heed(move || { let _ = std::fs::remove_file(socket); });
+    crate::jobs::heed(0, move || {
+        crate::jobs::because("the machine told the daemon to end (SIGTERM: a kill, a time limit, or the end of the session it runs in)".into());
+        let _ = std::fs::remove_file(socket);
+    });
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&opts.socket, std::fs::Permissions::from_mode(0o600));
     }
+    // In whose folder it keeps what it made: a call that keeps it elsewhere is none of its calls.
+    let keeps = if opts.disk_cache { crate::cache::Cache::default_disk().map(|d| d.to_string_lossy().to_string()) } else { None };
     let disk = if opts.disk_cache { crate::cache::Cache::default_disk() } else { None };
     disk.iter().for_each(|d| { crate::cloth::keep_in(d.clone()); crate::fx::maps::keep_in(d.clone()) });
     crate::tex::shelf::keep_in(disk.clone(), crate::tex::shelf::WORTH_MS);
@@ -144,7 +161,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 if quiet >= 100 { late = at }
             }
             // Or it works for nobody, and does not come to where it would see that.
-            if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale()) || crate::jobs::stuck() {
+            if busy.load(Ordering::Relaxed) == 0 && (quiet >= idle.as_secs() || stale() || crate::jobs::leaving()) || crate::jobs::stuck() {
                 let _ = std::fs::remove_file(&socket);
                 crate::jobs::quit();
             }
@@ -164,7 +181,7 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
     }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let (service, last, busy, socket, calls, done) = (service.clone(), last.clone(), busy.clone(), opts.socket.clone(), calls.clone(), done.clone());
+        let (keeps, service, last, busy, socket, calls, done) = (keeps.clone(), service.clone(), last.clone(), busy.clone(), opts.socket.clone(), calls.clone(), done.clone());
         last.store(started.elapsed().as_secs(), Ordering::Relaxed);
         std::thread::spawn(move || {
             let Ok(write) = stream.try_clone() else { return };
@@ -180,7 +197,19 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                 let mut on = String::new();
                 let answer = match serde_json::from_str::<Value>(&line) {
                     Err(e) => fail(format!("not JSON: {e}")),
+                    Ok(req) if req["op"] == "shutdown" && req["force"] != true && !crate::jobs::others(req["root"].as_str().unwrap_or("")).is_empty() => {
+                        // It is not that folder's alone: its own calls end, and the daemon once the others have what they wait for.
+                        let root = req["root"].as_str().unwrap_or("");
+                        let others = crate::jobs::others(root);
+                        let own = crate::jobs::end_of(root, &format!("`relay-art stop` was called in its folder, {root}"));
+                        crate::jobs::leave_soon();
+                        let whose = others.iter().map(|o| format!("{} for {} ({} s)", o["call"].as_str().unwrap_or("?"), o["folder"].as_str().filter(|f| !f.is_empty()).unwrap_or("a folder it does not name"), o["seconds"])).collect::<Vec<_>>().join("; ");
+                        let mut v = fail(format!("not stopped: the daemon is at work for somebody else: {whose}. It ends by itself once that is done; {} `stop force=true` ends those too", if own.is_empty() { "nothing of this folder was being made." } else { "what was being made for this folder is ended." }));
+                        (v["stopping"], v["when_done"], v["others"], v["left"]) = (json!(false), json!(true), json!(others), json!(own));
+                        v
+                    }
                     Ok(req) if req["op"] == "shutdown" => {
+                        crate::jobs::because(format!("`relay-art stop{}` was called in {}", if req["force"] == true { " force=true" } else { "" }, req["root"].as_str().unwrap_or("a folder it did not name")));
                         // Nobody finds it any more, and then it ends, whatever is still being made.
                         let _ = std::fs::remove_file(&socket);
                         let left = crate::jobs::all();
@@ -189,7 +218,11 @@ pub fn serve(opts: Options) -> std::io::Result<()> {
                         let _ = write.flush();
                         crate::jobs::quit();
                     }
-                    Ok(req) => {
+                    Ok(req) if req["cache"].as_str().zip(keeps.as_deref()).is_some_and(|(a, b)| a != b) && !matches!(req["op"].as_str(), Some("ping" | "stats" | "now" | "spec")) => {
+                        fail(format!("this daemon keeps what it makes in {}, and this call wants it in {}: two caches do not mix. Unset RELAY_ART_SOCKET, and each cache folder has a daemon of its own; or give each a socket of its own", keeps.as_deref().unwrap_or(""), req["cache"].as_str().unwrap_or("")))
+                    }
+                    Ok(mut req) => {
+                        if let Some(o) = req.as_object_mut() { o.remove("cache"); }
                         // What it is about: a recipe or a file, in its worktree.
                         if let Some(of) = req["recipe"].as_str().or(req["path"].as_str()) { on = format!("{}/{of}", req["root"].as_str().unwrap_or("")) }
                         service.handle(&req)
@@ -251,13 +284,15 @@ impl Client {
         let file = crate::now::file_of(&req);
         let last = Arc::new(std::sync::Mutex::new(None::<(String, u64)>));
         let (said, ask) = (last.clone(), json!({"op": "now", "recipe": file}));
+        let gb = Arc::new(std::sync::Mutex::new(Value::Null));
+        let held = gb.clone();
         let watch = crate::now::watch(move || {
             // On a connection of its own, for this one waits for its answer; none is started for it.
             let s = UnixStream::connect(socket_path()).ok()?;
             s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
             let mut c = Client { stream: BufReader::new(s), next: 1 };
             match c.call(ask.clone()) {
-                Ok(v) => v["now"].as_str().map(str::to_string),
+                Ok(v) => { *held.lock().unwrap_or_else(|e| e.into_inner()) = v["gb"].clone(); v["now"].as_str().map(str::to_string) }
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some("the daemon answers nothing, not even what it is at".into()),
                 Err(_) => None,
             }
@@ -265,14 +300,16 @@ impl Client {
         let answer = self.call(req.clone());
         drop(watch);
         let last = last.lock().unwrap_or_else(|e| e.into_inner()).take();
+        // One that ends because it was told to says so to all who wait. This one said nothing.
         answer.map_err(|e| match last {
-            Some((now, secs)) => std::io::Error::new(std::io::ErrorKind::Interrupted, crate::now::ended(&json!({"op": req["op"], "of": file, "secs": secs, "now": now}))),
+            Some((now, secs)) => std::io::Error::new(std::io::ErrorKind::Interrupted, crate::now::ended(&json!({"op": req["op"], "of": file, "secs": secs, "now": now, "gb": gb.lock().unwrap_or_else(|e| e.into_inner()).clone()}))),
             None => e,
         })
     }
 
     pub fn call(&mut self, mut req: Value) -> std::io::Result<Value> {
         req["id"] = json!(self.next);
+        if let Some(d) = crate::cache::Cache::default_disk() { req["cache"] = json!(d.to_string_lossy()) }
         self.next += 1;
         let s = self.stream.get_mut();
         writeln!(s, "{req}")?;
@@ -313,6 +350,14 @@ mod tests {
         let left = resident();
         assert!(full - left.min(full) > 250 << 20, "{} MB, then {} MB", full >> 20, left >> 20);
         assert_eq!(all.iter().flatten().count(), 60);
+    }
+
+    #[test]
+    fn each_cache_has_a_daemon_of_its_own() {
+        let of = |d: &str| own_cache(Some(PathBuf::from(d)), Some(PathBuf::from("/nowhere/me")));
+        assert_eq!(of("/nowhere/me/.cache/relay-art"), "", "the usual one");
+        let (a, b) = (of("/nowhere/a/relay-art"), of("/nowhere/b/relay-art"));
+        assert!(a.len() == 9 && b.len() == 9 && a != b && a == of("/nowhere/a/relay-art"), "{a} {b}");
     }
 
     /// The daemon leads a process group of its own and carries no chat's Relay identity, so

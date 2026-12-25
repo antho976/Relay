@@ -16,9 +16,15 @@ pub struct Job {
     of: String,
     /// The recipe it is of.
     file: String,
+    /// The folder it was asked from: whose it is.
+    root: String,
     begun: Instant,
     /// Since when nobody waits for it.
     gone: OnceLock<Instant>,
+    /// Why it is to end though somebody waits.
+    why: OnceLock<String>,
+    /// What went wrong in it first, and where.
+    fault: OnceLock<String>,
     line: Option<Arc<OwnedFd>>,
 }
 
@@ -38,7 +44,7 @@ pub struct Gone;
 pub struct Begun(Arc<Job>);
 
 pub fn begin(req: &Value) -> Begun {
-    let job = Arc::new(Job { of: called(req), file: crate::now::file_of(req).unwrap_or_default(), begun: Instant::now(), gone: OnceLock::new(), line: LINE.with_borrow(Clone::clone) });
+    let job = Arc::new(Job { of: called(req), file: crate::now::file_of(req).unwrap_or_default(), root: req["root"].as_str().unwrap_or("").into(), begun: Instant::now(), gone: OnceLock::new(), why: OnceLock::new(), fault: OnceLock::new(), line: LINE.with_borrow(Clone::clone) });
     ALL.lock().unwrap_or_else(|e| e.into_inner()).push(job.clone());
     hand(Some(job.clone()));
     Begun(job)
@@ -64,6 +70,66 @@ pub fn go_on() {
 
 /// The program ends: no call goes on.
 static OVER: AtomicBool = AtomicBool::new(false);
+/// Why it does.
+static WHY: OnceLock<String> = OnceLock::new();
+/// It ends as soon as nobody has a call here.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// The program is to end once no call is at work any more.
+pub fn leave_soon() { LEAVING.store(true, Ordering::Relaxed) }
+
+pub fn leaving() -> bool { LEAVING.load(Ordering::Relaxed) }
+
+/// Why the program ends, for those who still wait: the first who says it is heard.
+pub fn because(why: String) { let _ = WHY.set(why); }
+
+/// What a call that was ended is answered.
+fn word(why: Option<&String>) -> Value {
+    let why = why.map_or("nobody waited for it any more", String::as_str);
+    let mut v = crate::service::fail(format!("ended: {why}. Nothing is wrong with the recipe: ask again"));
+    v["ended"] = json!(why);
+    v
+}
+
+/// The answer to the call this thread works for, if it did not come to its end because it was to end.
+pub fn ended() -> Option<Value> {
+    if !left() { return None }
+    Some(word(mine().and_then(|j| j.why.get().cloned()).as_ref().or(if over() { WHY.get() } else { None })))
+}
+
+/// The calls at work for other folders than `root`, each with its folder.
+pub fn others(root: &str) -> Vec<Value> {
+    let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().filter(|j| j.root != root && j.gone.get().is_none()).map(|j| json!({"call": j.of, "folder": j.root, "seconds": j.begun.elapsed().as_secs()})).collect()
+}
+
+/// Ends the calls of the folder `root`, wherever they next ask, and answers which.
+pub fn end_of(root: &str, why: &str) -> Vec<Value> {
+    let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().filter(|j| j.root == root && j.gone.get().is_none()).map(|j| {
+        let _ = j.why.set(why.into());
+        let _ = j.gone.set(Instant::now());
+        json!({"call": j.of, "seconds": j.begun.elapsed().as_secs()})
+    }).collect()
+}
+
+/// Keeps what goes wrong first in a call, with its place: whoever waits for the thread it happened on hears neither.
+pub fn heed_faults() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let was = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |i| {
+            let what = i.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| i.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
+            // It may be asked for while the thread goes away, or while its own slot is in use.
+            let job = MINE.try_with(|m| m.try_borrow().ok().and_then(|j| j.clone())).ok().flatten();
+            if let Some(j) = job { let _ = j.fault.set(format!("{what}, at {}", i.location().map_or_else(|| "a place it does not know".into(), |l| format!("{}:{}", l.file(), l.line())))); }
+            was(i);
+        }));
+    });
+}
+
+/// What went wrong first in the call this thread works for.
+pub fn fault() -> Option<String> { mine().and_then(|j| j.fault.get().cloned()) }
 
 /// Whether the calls end because the program does.
 pub fn over() -> bool { OVER.load(Ordering::Relaxed) }
@@ -158,19 +224,34 @@ pub fn wind_up() -> &'static str {
     })
 }
 
-/// Ends the program, whatever its other threads are in the middle of. Not the common way out, which has the card's driver take
-/// itself apart while they may still call it.
-pub fn quit() -> ! {
-    extern "C" { fn _exit(code: i32) -> !; }
-    wind_up();
-    // SAFETY: it does not come back, and what is written is written whole and then put in its place.
-    unsafe { _exit(0) }
+/// Tells everybody who still waits why there will be no answer. Whoever hears nothing at all had the program killed under it.
+fn farewell() {
+    use std::io::Write;
+    let Some(why) = WHY.get() else { return };
+    let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    for l in all.iter().filter(|j| j.gone.get().is_none()).filter_map(|j| j.line.as_ref()?.try_clone().ok()) {
+        let mut s = UnixStream::from(l);
+        let _ = s.set_write_timeout(Some(Duration::from_millis(100)));
+        let _ = writeln!(s, "{}", word(Some(why)));
+    }
 }
 
-/// A daemon the machine tells to end (SIGTERM) ends as one that `stop` tells to: `before` is done, then [`quit`]. To be
+/// Ends the program, whatever its other threads are in the middle of. Not the common way out, which has the card's driver take
+/// itself apart while they may still call it.
+pub fn quit() -> ! { quit_with(0) }
+
+pub fn quit_with(code: i32) -> ! {
+    extern "C" { fn _exit(code: i32) -> !; }
+    wind_up();
+    farewell();
+    // SAFETY: it does not come back, and what is written is written whole and then put in its place.
+    unsafe { _exit(code) }
+}
+
+/// A daemon the machine tells to end (SIGTERM) ends as one that `stop` tells to: `before` is done, then [`quit_with`] `code`. To be
 /// asked before there are other threads, for they are to leave that word to the one that waits for it.
 #[cfg(target_os = "linux")]
-pub fn heed(before: impl FnOnce() + Send + 'static) {
+pub fn heed(code: i32, before: impl FnOnce() + Send + 'static) {
     extern "C" {
         fn sigemptyset(set: *mut [u64; 16]) -> i32;
         fn sigaddset(set: *mut [u64; 16], which: i32) -> i32;
@@ -185,12 +266,12 @@ pub fn heed(before: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().name("told-to-end".into()).spawn(move || {
         let mut which = 0;
         // SAFETY: as above.
-        if unsafe { sigwait(&set, &mut which) } == 0 { before(); quit() }
+        if unsafe { sigwait(&set, &mut which) } == 0 { before(); quit_with(code) }
     });
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn heed(_: impl FnOnce() + Send + 'static) {}
+pub fn heed(_: i32, _: impl FnOnce() + Send + 'static) {}
 
 #[cfg(test)]
 mod tests {

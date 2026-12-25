@@ -245,6 +245,7 @@ fn needed(v: &mut Value, stuffs: &[crate::tex::stuff::Stuff], mats: &[String]) {
 
 impl Service {
     pub fn new(engine: Engine) -> Service {
+        crate::jobs::heed_faults();
         Service { engine, started: Instant::now(), scenes: Default::default(), layout: Default::default(), figures: Default::default(), measured: Default::default(), told: Default::default() }
     }
 
@@ -292,9 +293,10 @@ impl Service {
             _ => crate::threads::run(|| self.answer(req)),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
-            if p.is::<crate::jobs::Gone>() { return fail(if crate::jobs::over() { "ended: the daemon was told to stop; ask again" } else { "ended: nobody waited for it any more" }) }
-            let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
-            let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe; the same call will fail the same way"));
+            // Whatever became of the word on its way here: a call that was to end did not fail.
+            if let Some(v) = crate::jobs::ended() { return v }
+            let why = crate::jobs::fault().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
+            let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe. Ask once more: if it fails again, change what that part of the recipe asks for and report this line"));
             v["panic"] = json!(true);
             if let Some(id) = req.get("id") {
                 v["id"] = id.clone();
@@ -309,7 +311,7 @@ impl Service {
         let answer = match op {
             "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
-            "now" => Ok(json!({"now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }})),
+            "now" => Ok(json!({"gb": (crate::daemon::resident() as f64 / 1e8).round() / 10., "now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }})),
             #[cfg(test)]
             "panic" => panic!("asked to"),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "engine": crate::cache::ENGINE_VERSION, "stale": crate::daemon::stale()})),
