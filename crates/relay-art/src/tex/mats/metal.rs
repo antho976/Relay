@@ -37,6 +37,7 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), if brushed { 0.42 } else { 0.24 }), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
     let film = film.step(0.60 - 0.22 * age, 0.86 - 0.22 * age);
     let line = if brushed { 0.8 } else { 1.5 };
+    let ground = o.hair(0.0010, 70., 0.74, 0., 47);
     let mut v = vec![
         o.on(m.tile, Layer {
             color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.3, 3), 0.8), (strokes.clone(), 0.2)]), vec![shade(c, 0.72, 0.), shade(c, 0.90, 0.), c, shade(c, 1.08, 0.)])),
@@ -51,9 +52,17 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
             color: Some(Paint::Ramp(o.cloud(0.010, 0.66, 0.3, 11), vec![shade(m.skin, 0.66, 0.), m.skin, to(m.skin, c, 0.25)])),
             rough: Some(strokes * 0.16 + Field::Num(r + 0.10)),
             metal: Some(Field::Num(1.)),
-            mask: Some(film * ((0.25 + 0.9 * age) * m.by).min(0.95)),
+            mask: Some(film * ((0.25 + 0.9 * age) * m.by).min(0.95) * (Field::mark("ground") * -0.8 + Field::Num(1.))),
             ..Default::default()
         }),
+        // A blade is ground from end to end and oiled: lines all one way, no cloud in it.
+        Layer {
+            color: Some(Paint::Ramp(ground.clone(), vec![shade(c, 0.90, 0.), c, shade(c, 1.05, 0.)])),
+            rough: Some(ground.clone() * 0.12 + o.cloud(0.10, 0.5, 0.3, 48) * 0.05 + Field::Num(r - 0.10)),
+            height: Some(ground * 1.4e-5),
+            mask: Some(Field::mark("ground") * 0.85),
+            ..Default::default()
+        },
     ];
     if m.pits > 0. {
         // Eaten into it, in swarms. It is dark a little wider than it is dull: half metal and half dirt would shine brighter than either.
