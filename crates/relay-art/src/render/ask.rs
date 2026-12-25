@@ -338,7 +338,7 @@ impl LightAsk {
     }
 }
 
-pub const PRESETS: &[&str] = &["studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "none"];
+pub const PRESETS: &[&str] = &["studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rig {
@@ -443,6 +443,8 @@ pub struct Ask {
     /// How far the eye goes with how light a place is, 0 to 1 ([`super::meter`]).
     pub meter: f32,
     pub tone: Tone,
+    /// No tone was said.
+    pub own_tone: bool,
     pub bloom: f32,
     pub samples: u32,
     pub noise: f32,
@@ -773,7 +775,7 @@ impl Ask {
         let eye = sky.as_ref().map_or(0., |s| if s.kind == "night" { if fires { 0.12 } else { 0.30 } } else { 0.42 + 0.36 * ((s.way()[2] - 0.08) / 0.30).clamp(0., 1.) });
         Ok(Ask {
             of, mats: mats(o.get("mats"), "mats")?, light, lights, sky, spray: Vec::new(), env: o.get("env").map(world).transpose()?, camera: cameras.first().map_or_else(|| view(o.get("camera").unwrap_or(&Value::Null)), |c| Ok(c.1.clone()))?, cameras, size, whole, part, beside: o.text("beside")?.map(str::to_string), sizes, floor, floor_z, back,
-            exposure: o.part("exposure", 0., -20., 20.)?, meter: o.part("meter", eye, 0., 1.)?, tone, bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft && wide { 8. } else if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
+            exposure: o.part("exposure", 0., -20., 20.)?, meter: o.part("meter", eye, 0., 1.)?, tone, own_tone: o.get("tone").is_none(), bloom: o.part("bloom", 0., 0., 4.)?, samples: o.part("samples", if draft && wide { 8. } else if draft { 24. } else if wide { 96. } else if video.is_some() { 64. } else { 256. }, 1., super::sample::MOST as f32)? as u32, noise: o.part("noise", if draft { 0.12 } else if wide { 0.05 } else if quick { 0.07 } else if denoise { 0.04 } else { 0.01 }, 0., 1.)?,
             seconds: o.get("seconds").map(|_| o.part("seconds", 1., 0.05, 3600.)).transpose()?, seed: o.part("seed", 0., 0., 1e6)? as u32, denoise, caustics: o.flag("caustics", false)?,
             depth: o.part("depth", if draft && wide { 3. } else if wide { 6. } else { 32. }, 1., 64.)? as u32, exact: o.flag("exact", false)?, gpu: o.flag("gpu", true)?, glow: o.flag("glow", false)?,
             relief: match o.get("relief") {
@@ -893,8 +895,10 @@ impl Rig {
                 ],
                 sky([0.012, 0.016, 0.015], [0.022, 0.028, 0.026], [0.006, 0.008, 0.007], 0.7, vec![([-0.5, -0.8, 0.3], 14., 40., [0.10, 0.12, 0.11])]),
             ),
-            // Even from above and a little from below: shape and nothing else.
-            _ => (Vec::new(), sky([1.05; 3], [0.85; 3], [0.35; 3], 1., vec![])),
+            // From above and a little from below, from no side: shape and nothing else, for what another light will be laid on.
+            "even" => (Vec::new(), sky([1.05; 3], [0.85; 3], [0.35; 3], 1., vec![])),
+            // An overcast sky by a tall window: soft shadows, one side of a thing fuller lit than the other, and a glint in an eye.
+            _ => (Vec::new(), sky([0.66; 3], [0.50; 3], [0.24; 3], 1., vec![([-0.62, -0.66, 0.52], 14., 34., [1.95, 1.91, 1.85]), ([-0.56, -0.74, 0.40], 7., 10., [15., 14.8, 14.4]), ([0.80, 0.45, 0.45], 8., 30., [0.55, 0.57, 0.60])])),
         }
     }
 }

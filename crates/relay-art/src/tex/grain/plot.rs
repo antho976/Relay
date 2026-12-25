@@ -261,14 +261,15 @@ pub fn weave(p: &mut Plot, w: &Weave) {
         // One thread: across it -.5 to .5, along it in crossings, its number, how many there are, its share of its place.
         let thread = |c: f32, along: f32, own: i32, n: i32, long: i32, fill: f32, salt: u32| -> [f32; 3] {
             let own = own.rem_euclid(n);
-            let slub = 1. + w.wild * (0.30 * noise::smooth([along / 7., own as f32 * 7.31, 0.5], seed ^ salt, [(long / 7).max(1), 0, 0]) + 0.22 * (unit(hash(own, 1, 2, seed ^ salt)) - 0.5));
+            // Thick here and thin there, and dyed so: one that is so all along is a line through every tile, and those are a plaid.
+            let slub = 1. + w.wild * (0.30 * noise::smooth([along / 7., own as f32 * 7.31, 0.5], seed ^ salt, [(long / 7).max(1), 0, 0]) + 0.14 * noise::smooth([along / 4., own as f32 * 5.93, 0.5], seed ^ salt ^ 0x2f, [(long / 4).max(1), 0, 0]));
             let slub = if long < 14 { 1. } else { slub };
             let q = c / (0.5 * fill * slub);
             let round = dome(q);
             // Its fibres run round it, seen as slanted lines.
             let f = [along * 2., c * 9. + along * w.twist * 2. + own as f32 * 5.17, 0.5];
             let fine = noise::smooth(f, seed ^ salt ^ 0x51, [2 * long, 0, 0]) + 0.6 * noise::smooth([along * 5., c * 19. + along * w.twist * 4. + own as f32 * 3.3, 0.5], seed ^ salt ^ 0x77, [5 * long, 0, 0]);
-            [round, fine, unit(hash(own, 5, 6, seed ^ salt)) - 0.5]
+            [round, fine, 0.6 * noise::smooth([along / 5., own as f32 * 3.77, 0.5], seed ^ salt ^ 0x3d, [(long / 5).max(1), 0, 0])]
         };
         let (warp, weft) = (thread(u, b, i, ny, nx, w.fill[0], 101), thread(v, a, j, nx, ny, w.fill[1], 202));
         // How far along its run over the others the one on top is: it dives at both ends.

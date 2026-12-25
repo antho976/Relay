@@ -16,6 +16,10 @@ const FAR: [f32; 2] = [0.07, 0.12];
 const EDGE: f32 = 0.03;
 /// And so far past it is still drawn in: a shirt goes into its trousers from above the waistband.
 const CINCH: f32 = 0.02;
+/// A sleeve is under what is no sleeve, a vest's shoulder, only where it faces nearly as that does and stands out little past it:
+/// one that comes out of the armhole hangs beside the vest, however near, and goes round an arm.
+const SAME: f32 = 0.7;
+const PAST: f32 = 0.025;
 
 /// The points of a dressed figure with its clothes pressed towards `bare`, the same with none on.
 /// Each nearer than it was, and none past another: what was further out stays so.
@@ -84,7 +88,7 @@ impl Moves {
         let (to, up) = self.tris[t as usize].iter().zip(part).fold((p, [0.; 3]), |(p, n), (v, k)| (add(p, mul(self.by[*v as usize], k / whole)), add(n, mul(self.up[*v as usize], k))));
         // A collar is no part of the sheet, and is kept under all the same.
         self.over.iter().fold(to, |p, o| match o.look(p, 0.03) {
-            Some((way, out, past, arm)) if p[2] > o.from.max(self.from) - 0.1 && past < 0.006 && out > -o.room && (dot(way, up) > 0. || self.arm[self.tris[t as usize][0] as usize] == arm) => sub(p, mul(way, out + o.room)),
+            Some((way, out, past, arm)) if p[2] > o.from.max(self.from) - 0.1 && past < 0.006 && out > -o.room && (self.arm[self.tris[t as usize][0] as usize] == arm || dot(way, unit(up)) > SAME && out < PAST) => sub(p, mul(way, out + o.room)),
             _ => p,
         })
     }
@@ -148,13 +152,15 @@ impl Over {
 
 /// A garment's faces kept under those over it, not its points alone: a long one goes from inside to inside across a crease of
 /// what lies over it. Its points go in by as much as the middle of a face came out. How it then went, None where it was well.
-pub fn faces_in(m: &Mesh, part: &[u32], side: &[u32], which: u32, over: &[std::sync::Arc<Over>], skin: &Bvh) -> Option<Moves> {
+pub fn faces_in(m: &Mesh, part: &[u32], side: &[u32], which: u32, l: &Layer, over: &[std::sync::Arc<Over>], skin: &Bvh) -> Option<Moves> {
     let tris: Vec<[u32; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == which && side[*t] == 0).map(|(_, t)| t).collect();
+    let own = Bvh::new(l.tris.iter().map(|t| t.map(|v| l.at[v as usize])).collect());
+    let arm: Vec<bool> = tris.par_iter().with_min_len(256).map(|t| own.nearest(m.positions[t[0] as usize], 0.1).is_some_and(|n| l.arm[l.tris[n.2 as usize][0] as usize])).collect();
     let mut at = m.positions.to_vec();
     let near = super::dress::round(&tris, at.len());
     for _ in 0..4 {
         let up = |t: &[u32; 3]| { let [a, b, c] = t.map(|v| at[v as usize]); unit(cross(sub(b, a), sub(c, a))) };
-        let need: Vec<([u32; 3], V3)> = tris.par_iter().with_min_len(64).filter_map(|t| {
+        let need: Vec<([u32; 3], V3)> = tris.par_iter().zip(&arm).with_min_len(64).filter_map(|(t, arm)| {
             let (q, n) = (t.map(|v| at[v as usize]), up(t));
             let long = (0..3).map(|k| len(sub(q[k], q[(k + 1) % 3]))).fold(0., f32::max);
             let cuts = ((long / 0.01).ceil() as usize).clamp(2, 8);
@@ -164,9 +170,9 @@ pub fn faces_in(m: &Mesh, part: &[u32], side: &[u32], which: u32, over: &[std::s
                 let p = add(add(mul(q[0], 1. - x - y), mul(q[1], x)), mul(q[2], y));
                 for o in over {
                     if p[2] <= o.from { continue }
-                    let Some((way, out, past, _)) = o.look(p, 0.03) else { continue };
+                    let Some((way, out, past, same)) = o.look(p, 0.03).map(|l| (l.0, l.1, l.2, l.3 == *arm)) else { continue };
                     let deep = out + o.room - 0.0007;
-                    if past < 0.004 && dot(way, n) > 0. && deep > len(worst) { worst = mul(way, -deep) }
+                    if past < 0.004 && dot(way, n) > if same { 0. } else { SAME } && (same || out < PAST) && deep > len(worst) { worst = mul(way, -deep) }
                 }
             } }
             (worst != [0.; 3]).then_some((*t, worst))
@@ -211,7 +217,7 @@ fn beneath(at: &[V3], l: &Layer, over: &[(&Vec<V3>, &Layer)]) -> Vec<bool> {
             let way = unit(by.tris[t as usize].iter().fold([0.; 3], |s, v| add(s, up[*v as usize])));
             let (d, same) = (sub(at[v], q), by.arm[by.tris[t as usize][0] as usize] == l.arm[v]);
             let deep = dot(d, way);
-            *u = deep < 0. && (same || dot(way, n[v]) > 0.2) && len(sub(d, mul(way, deep))) < CINCH * 0.75;
+            *u = deep < 0. && (same || dot(way, n[v]) > SAME) && len(sub(d, mul(way, deep))) < CINCH * 0.75;
         });
     }
     out
@@ -234,16 +240,15 @@ fn under(at: &mut [V3], l: &Layer, over: &[V3], o: &Layer, skin: &Bvh) {
             let [a, b, c] = tree.triangles()[t as usize];
             let part = [len(cross(sub(b, q), sub(c, q))), len(cross(sub(c, q), sub(a, q))), len(cross(sub(a, q), sub(b, q)))];
             let way = unit(tris[t as usize].iter().zip(part).fold([0.; 3], |s, (v, k)| add(s, mul(up[*v as usize], k))));
-            Some((q, way, dot(way, n), o.arm[tris[t as usize][0] as usize]))
+            Some((q, way, dot(way, n), o.arm[tris[t as usize][0] as usize], dot(sub(p, q), way)))
         };
         let Some(mut at) = look(&tree, &o.tris) else { return [0.; 3] };
-        if at.2 < 0.2 && at.3 != arm {
+        if at.3 != arm && (at.2 < SAME || at.4 > PAST) {
             let (tree, tris) = &kinds[arm as usize];
             let Some(own) = (!tris.is_empty()).then(|| look(tree, tris)).flatten() else { return [0.; 3] };
             at = own;
         }
-        let (q, way, to, _) = at;
-        let out = dot(sub(p, q), way);
+        let (q, way, to, _, out) = at;
         // What is folded under lies under what folds it.
         let deep = out + gap + (1. - to) * 0.5 * (l.thick * 1.5 + 0.001);
         if deep <= 0. || out > 0.1 { return [0.; 3] }

@@ -156,7 +156,7 @@ A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(.
 is one cached part, built again when any step of it changes. Cuts are made on closed bodies (an open surface is told to `thicken()` first)
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
-fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`. A figure has no lods unless they are asked for either.
 
 ## Modelling and generators
 
@@ -369,7 +369,7 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   the same words give the same hair on any number of threads.
 - **Where long hair falls.** From a parting it rises before it falls; what grows in the front third comes down before the shoulders, the rest
   down the back, and drawn back it goes over the ears. The edge on the skin is of short fine hairs, and closer along a parting,
-  as one looks into it there.
+  as one looks into it there. Long hair waves from beside the face on, for above that its weight draws it straight, and neighbours wave nearly together.
 - **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
   the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
 - **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
@@ -377,9 +377,11 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
   of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
   the strips of a game are drawn instead: there they look the same and cost less.
-- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
-  the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
-  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle. One picture a material
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a dread a tube, a hanging plait three of them that go over
+  and under each other; the most seen get the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
+  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle;
+  round wider ones it winds like a ribbon, with its face outward, over full strips that hang straight. A point of a strip hangs on the bones of both places
+  of its guide that it lies between: by the nearer one alone, a lock that swings is bent into a zigzag. One picture a material
   (2048 or 4096 a side) holds real strands drawn flat, tuft by tuft with gaps between, for from a metre away tufts are what is seen: colour with
   alpha, normal, and (occlusion, roughness, how far across the picture the hair goes on its way down: a half is straight down). Each hair is a little
   rougher or smoother than `extras.relay.hair.rough`, which tells it from the next. A strip takes the picture drawn for one as wide and as dense, or a
@@ -393,7 +395,9 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
 - **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
   through. Its mask is dithered: as many pixels as hairs cover, others in each frame, which temporal smoothing (TSR, TAA; on by default)
   makes thin hair of. Without it (FXAA, MSAA) it shows as grain. It reads the way of each hair from the picture too.
-  `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with.
+  Near by a hair of the picture is there or not, as it is cut here (`Cut`), so that brows are hairs and no haze; a strip throws the shadow of
+  so many of its hairs (`Casts`), not of a board; the cap under the strips has no shine and is darker; and `Richer` keeps chestnut from the
+  grey the engine makes of it. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
 
 Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
 stubble is only painted in a game, as fine as the skin's picture allows.
@@ -1073,7 +1077,7 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 | --- | --- | --- | --- |
 | `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage, denser from the side as the eye here has it | alpha (over half dense: also in the depth picture and in shadow), two-sided, backlight |
 | `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint by its depth, and what is behind it bent by how thick and how round the mesh is | alpha and refraction by `ior`; its colour is laid on so that white behind it has it |
-| `soft` | `extras.relay` (`soft`, `under`; `soft_on` where only one fine tile of the set is skin) | `M_Art_Skin` and a profile `SSP_<name>` in true size | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
+| `soft` | `extras.relay` (`soft`, `under`; `soft_on` where only one fine tile of the set is skin) | `M_Art_Skin` and a profile `SSP_<name>` in true size; on a living skin less wide and with two sharper shines, so that pores show, and as red as here (`Flesh`) | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
 | `coat` | `clearcoat` | `M_Art_Coat`: clear coat | clear coat |
 | `sheen` | `sheen` | `M_Art_Cloth`: a plain surface with the sheen laid over its colour, not the engine's cloth, which has no shine | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
 | `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | alpha scissor, two-sided |
@@ -1194,7 +1198,7 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Light:** every surface aims for a lamp and follows a bounce, weighed against each other; lamps
   are areas, balls, spots, suns, glowing surfaces and the world (a sky, soft windows in it, or a
   `.hdr` or `.exr` photograph). Watts are Blender's. The sets (`studio`, `product`, `icon`, `day`, `sunset`, `night`,
-  `soft`) stand round the camera and grow with the subject.
+  `soft`, `even`) stand round the camera and grow with the subject.
 - **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
   coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
   lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
@@ -1220,7 +1224,7 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Sprites a game can light** (`relief=True`): `<name>.normal.png` holds the way each pixel faces the camera and
   `<name>.depth.png` how near it is, in the same cells and with the same edges as the picture. Both are looked up at the first
   surface, bumps included, so they have no noise; they cost half a second at 1024 px, mostly for writing the files.
-  Draw such a sprite with `light="soft"`, or the light in it and the game's will not agree. Glass counts as a surface.
+  Draw such a sprite with `light="even"`, or the light in it and the game's will not agree. Glass counts as a surface.
 - **Bumps by code:** a material, or the floor, may be a `tex.tile` of the recipe (`{"tile": "T_Hammered", "like": "Gold"}`),
   laid by the model's UVs (metres on all shapes but `uv="wrap"` ones).
 - **Motion blur is in the rays** (`shutter=.5`: open for half a frame; off unless said). Each path has a moment of its own,
@@ -1514,7 +1518,8 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   meets round the fire's foot, so logs of any material are charred and glow in cracks, stones beside it are black with soot, and a bed of coals
   lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that models its own. A flame in a
   hand and a wick have none. In Unreal the coals and the
-  soot round them are a decal on the ground (`M_FX_Coals`); what stands in the fire is not charred there.
+  soot round them are a decal (`M_FX_Coals`) on the ground and on what stands in it. What stands round a fire throws a shadow there only with
+  MegaLights and hardware ray tracing on in the project; the import says so where they are off.
 - **Film makes fire pale**: `tone="agx"` turns yellow to cream, so under it a fire's own colours are redder (`Now::film`).
 - **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over
   and over, and the camera only chooses which are made. So a leaf is where it should be in the next picture of a film, each goes
@@ -1625,7 +1630,8 @@ k = cloth.wear("kilt", on=f, torn=.6); f.add(k, "Hide"); f.add(k.belt(), "Strap"
   tailor sets it, and two legs in trousers keep a finger free between them.
 - **Folds nobody asked for.** Where an arm or a leg bends, and where cloth is drawn from the armpit and the fork, a garment is
   cut with cloth to spare (`cloth/slack.rs`), a sleeve falls along its arm, and the fall makes the folds: heaped at the ankle
-  and the wrist, slanting from armpit and fork, across at elbow and knee. `folds=1` is worn, 0 new, 2 rumpled.
+  and the wrist, slanting from armpit and fork, across at elbow and knee. `folds=1` is worn, 0 new, 2 rumpled. Where nothing under it holds the cloth up its folds are laid in (`cloth/slack.rs`, `creases`): under the arms, over the waist,
+  from the hips to the hem, at fork, knee and shoe; thick cloth has fewer and wider ones. The narrow ones between them are in the normal map alone.
 - **How it is sewn** is worked into the cloth and leather materials by themselves, from the garment's own cut (`tex/sewn.rs`):
   a hem turned in with its row of stitches, seams sunk with a stitched side, edges of pockets, cuffs and collars, two rows of
   orange thread on denim. Wear and dirt go where hands and the ground are: hems, cuffs, pockets.

@@ -25,7 +25,7 @@ pub(super) fn skin(o: &Of) -> Vec<Layer> {
             color: Some(Paint::Ramp(blood, vec![to(c, flush, 0.5), to(c, flush, 0.2), c, to(c, sallow, 0.6), sallow])),
             rough: Some(oil.step(0.70, 0.34) * 0.20 + o.cloud(0.0034, 0.68, 0., 109) * 0.10 + Field::Num(r - 0.13)),
             metal: Some(Field::Num(0.)),
-            height: Some(pores.clone() * 3e-5 + lines.clone() * 3e-5 + o.cloud(0.012, 0.5, 0.3, 104) * 1.1e-4 + o.cloud(0.0040, 0.66, 0.2, 112) * 0.5e-4),
+            height: Some(pores.clone() * 1.8e-5 + lines.clone() * 3e-5 + o.cloud(0.012, 0.5, 0.3, 104) * 1.1e-4 + o.cloud(0.0040, 0.66, 0.2, 112) * 0.3e-4),
             ..Default::default()
         }),
         // Blood nearer the skin where it is thin, and in its folds.

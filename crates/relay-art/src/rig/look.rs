@@ -314,6 +314,9 @@ impl Worn {
     /// The garment a face lies under at rest, 0 for none.
     pub fn over(&self, t: usize) -> u32 { self.under[t] }
 
+    /// Whether a garment, or some of it, swings.
+    pub fn swings(&self, garment: u32) -> bool { self.swings[garment as usize] }
+
     /// The first face of a garment.
     pub fn first(&self, garment: u32) -> Option<usize> { self.of.iter().position(|g| *g == garment) }
 }

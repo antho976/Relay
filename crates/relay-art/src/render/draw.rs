@@ -441,6 +441,9 @@ fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::
             }).collect())
         };
         // Of all of them those that come into it at any of these moments: the same ones each time.
+        // What it goes off in is no wall round it, where that is smaller than itself: a drum that blows up would keep all
+        // of its fire within.
+        let bursts = s.round.is_some();
         let meets = |t: &[[V3; 3]]| -> Vec<bool> {
             let mut out = vec![false; given.len()];
             let mut from = 0;
@@ -448,6 +451,11 @@ fn risen(s: &mood::SmokeAsk, i: usize, given: &[Given], clips: &[Option<&crate::
                 let own = &t[from..from + g.figure.mesh.corner_verts.len() / 3];
                 from += own.len();
                 *o = (0..3).all(|k| own.iter().flatten().any(|p| p[k] > room[0][k]) && own.iter().flatten().any(|p| p[k] < room[1][k]));
+                if *o && bursts {
+                    let ends: [[f32; 2]; 3] = std::array::from_fn(|k| own.iter().flatten().fold([f32::MAX, f32::MIN], |a, p| [a[0].min(p[k]), a[1].max(p[k])]));
+                    let wide = len(ends.map(|e| e[1] - e[0]));
+                    *o = !(wide < 0.6 && ends.iter().all(|e| e[0] < 0.01 && e[1] > -0.01));
+                }
             }
             out
         };
@@ -786,7 +794,9 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         behind: match ask.back { Back::Color(c) => c, _ => [0.4; 3] },
     };
     let shadow = if let Floor::Shadow(k) = ask.floor { k } else { 0. };
-    let end = start + Duration::from_secs_f32(ask.seconds.unwrap_or(120.));
+    // The time is for drawing. What was made before it is kept: were a smoke's rise counted, the first picture on a slow
+    // machine would have fewer samples than the next of the same ask, which finds it made.
+    let end = Instant::now() + Duration::from_secs_f32(ask.seconds.unwrap_or(120.));
 
     let tris: usize = given.iter().map(|g| g.figure.mesh.faces()).sum();
     let strands: usize = given.iter().flat_map(|g| &g.figure.grooms).map(|g| g.roots.len()).sum();

@@ -32,7 +32,7 @@ pub enum FaceIs {
     Teeth,
     /// The threads of an iris, 0 to 1, running in to its middle.
     Threads,
-    /// On the eyeball: 1 in the upper lid's shadow, 1 in the corner by the nose.
+    /// On the eyeball: 1 in the shadow the lids lay on it all round, most under the upper one, 1 in the corner by the nose.
     Under,
     Inner,
 }
@@ -107,7 +107,12 @@ impl FaceIs {
                     (die(i) * (1. - t) + die(i + 1) * t) * [0.5, 0.3, 0.2][o as usize]
                 }).sum()
             }
-            FaceIs::Under => { let e = f.at_eye(q); let [up, _] = f.rims(e[0]); ease((e[1] - up + 0.34) / 0.34) }
+            FaceIs::Under => {
+                let e = f.at_eye(q);
+                let [up, low] = f.rims(e[0]);
+                let (over, below, side) = (ease((e[1] - up + 0.46) / 0.46), 0.55 * ease((low - e[1] + 0.16) / 0.16), 0.75 * ease((e[0].abs() / f.open[2] - 0.62) / 0.36));
+                1. - (1. - over) * (1. - below) * (1. - side)
+            }
             FaceIs::Inner => { let e = f.at_eye(q); ease((-e[0] - f.open[2] * 0.66) / (f.open[2] * 0.26)) }
             FaceIs::Teeth => {
                 let c = f.cm_of(f.mouth[1]);
@@ -274,7 +279,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Its pores are as much larger as its hands are, and coarser than a man's.
     let coarse = if brute { 1.35 * (len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855).max(0.8) } else { 1. };
     // A brute's hide is dry: patches of oil on a skin so dark would shine as if it were wet clay.
-    let mut skin = made("skin", &Look { color: Some(c), wear: if brute { 0.25 } else { 0.12 }, dirt: if brute { 0.45 } else { 0.03 }, rough: Some((k.rough + if brute { 0.14 } else { 0. }).min(1.)), seed: k.seed, scale: coarse, ..Look::default() }).ok_or("no skin")?.layers;
+    let mut skin = made("skin", &Look { color: Some(c), wear: if brute { 0.25 } else { 0.05 }, dirt: if brute { 0.45 } else { 0.03 }, rough: Some((k.rough + if brute { 0.14 } else { 0. }).min(1.)), seed: k.seed, scale: coarse, ..Look::default() }).ok_or("no skin")?.layers;
     // Nor is there any of its grain on a nail.
     let bare = Field::Num(1.) - Field::Hide { of: None, is: crate::hide::marks::Is::Nail };
     for l in skin.iter_mut() { if let Some(h) = l.height.take() { l.height = Some(h * bare.clone()) } }
@@ -446,24 +451,32 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let ring = || is(FaceIs::Iris) * (1. / r0);
         let threads = || is(FaceIs::Threads);
         let vein = |size: f64, lo: f64, s: u32| Field::Noise(Pattern { octaves: 4, seed: k.seed + s, ..Pattern::new(Kind::Ridge, size * cm / 0.0075) }).step(lo, 1.);
+        // No iris is one clear colour: it is greyer than it looks from afar, its threads part over darker pits, and a wavy
+        // edge runs round it a third of the way out.
+        let grey = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
+        let e = to(e, [grey; 3], 0.22);
+        let pits = Field::Noise(Pattern { share: 0.42, warp: 0.5, seed: k.seed + 55, ..Pattern::new(Kind::Spots, 0.0011 * cm / 0.0075) }).step(0.05, 0.55);
+        let wavy = || ring() + n(Kind::Fbm, 0.0013 * cm / 0.0075, 56) * 0.22 + threads() * 0.08;
         let mut v = vec![
             // Not white: warm and grey, darker and redder to the corners, with veins that come in from them.
             Layer { color: Some(Paint::Ramp(is(FaceIs::Iris).step(0.52, 1.22), vec![h("#c4bab1"), h("#b9a99e"), h("#a5857a")])), rough: Some(Field::Num(0.10)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
             Layer { color: one([0.62, 0.22, 0.18]), mask: Some((vein(0.0048, 0.88, 52) * 0.6 + vein(0.0024, 0.90, 53) * 0.35) * is(FaceIs::Iris).step(0.62, 1.15) * 0.55), ..Default::default() },
             Layer { color: one([0.66, 0.30, 0.27]), mask: Some(is(FaceIs::Inner) * 0.75), ..Default::default() },
             Layer {
-                color: Some(Paint::Ramp(threads() * 0.75 + n(Kind::Fbm, 0.0016 * cm / 0.0075, 54) * 0.25, vec![e.map(|x| x * 0.28), e.map(|x| x * 0.75), to(e, [0.95, 0.90, 0.80], 0.22)])),
+                color: Some(Paint::Ramp(threads() * 0.75 + n(Kind::Fbm, 0.0016 * cm / 0.0075, 54) * 0.25, vec![e.map(|x| x * 0.20), e.map(|x| x * 0.72), to(e, [0.95, 0.90, 0.80], 0.30)])),
                 rough: Some(Field::Num(0.05)),
                 mask: Some(ring().step(1.06, 0.92)),
                 ..Default::default()
             },
+            Layer { color: one([0.42, 0.40, 0.40]), multiply: true, mask: Some(pits * ring().step(0.55, 0.70) * ring().step(1., 0.88) * 0.60), ..Default::default() },
+            Layer { color: one(to(e, [0.80, 0.72, 0.58], 0.30)), mask: Some(wavy().step(0.62, 0.72) * wavy().step(0.86, 0.75) * threads().step(0.3, 0.8) * 0.45), ..Default::default() },
             // A warmer ring round the pupil, and the dark edge where the iris goes under the white.
             Layer { color: one(to(e, [0.52, 0.33, 0.14], 0.65)), mask: Some(ring().step(0.66, 0.36) * (threads() * 0.7 + Field::Num(0.2)) * 0.7), ..Default::default() },
-            Layer { color: one([0.16, 0.15, 0.16]), multiply: true, mask: Some(ring().step(0.72, 0.96) * ring().step(1.14, 0.98) * 0.82), ..Default::default() },
+            Layer { color: one([0.16, 0.15, 0.16]), multiply: true, mask: Some(ring().step(0.72, 0.96) * ring().step(1.16, 0.98) * 0.70), ..Default::default() },
             Layer { color: one([0.006; 3]), mask: Some((ring() + threads() * 0.05).step(0.40, 0.34)), ..Default::default() },
         ];
         // The shadow of the upper lid and its lashes.
-        v.push(Layer { color: one([0.34, 0.29, 0.30]), multiply: true, mask: Some(is(FaceIs::Under) * 0.72), ..Default::default() });
+        v.push(Layer { color: one([0.34, 0.27, 0.27]), multiply: true, mask: Some(is(FaceIs::Under) * 0.80), ..Default::default() });
         v
     } else { eye };
     // ---- inside the mouth

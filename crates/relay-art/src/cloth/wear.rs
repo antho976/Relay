@@ -43,7 +43,7 @@ pub const KINDS: &[Kind] = &[
     Kind { name: "coat", fabric: "wool", sleeve: 0.93, leg: 0.62, neck: 0.3, ease: 0.016, open: Some(0.03), skirt: Some(0.12), long: 1.04, fit: Some(("regular", 0.005)), ..TOP },
     Kind { name: "vest", fabric: "wool", sleeve: 0., leg: 0.02, neck: 0., ease: 0.012, open: Some(0.03), wide: 1.05, long: 1., fit: Some(("slim", 0.004)), ..TOP },
     Kind { name: "dress", sleeve: 0.2, leg: 0.6, neck: 0., skirt: Some(0.3), long: 1., fit: Some(("slim", 0.)), ..TOP },
-    Kind { name: "trousers", fabric: "denim", leg: 0.96, ease: 0.009, wide: 1.1, long: 1.05, low: true, ..TOP },
+    Kind { name: "trousers", fabric: "denim", leg: 0.97, ease: 0.009, wide: 1.1, long: 1.05, low: true, ..TOP },
     Kind { name: "shorts", leg: 0.42, ease: 0.012, wide: 1.12, long: 1., low: true, ..TOP },
     Kind { name: "skirt", leg: 0.45, skirt: Some(0.35), wide: 1.05, long: 1., low: true, fit: None, ..TOP },
     Kind { name: "kilt", fabric: "leather", leg: 0.42, ease: 0.012, skirt: Some(0.2), wide: 1.05, long: 1., low: true, fit: None, ..TOP },
@@ -1154,7 +1154,16 @@ impl Shell {
     }
 
     fn cut(&mut self, c: &Ring) -> Result<(), String> {
-        let (past, on) = self.past(c, &mut vec![0; self.tris.len()])?;
+        // Where the plane grazes a fold or a point of the shell, one a thread's breadth beside it goes round clean.
+        let was = (self.at.clone(), self.tris.clone(), self.rim.clone());
+        let mut found = self.past(c, &mut vec![0; self.tris.len()]);
+        for by in [0.0008, -0.0008, 0.0017, -0.0017, 0.003, -0.003] {
+            if found.is_ok() { break }
+            (self.at, self.tris, self.rim) = was.clone();
+            let beside = Ring { at: add(c.at, mul(unit(c.way), by)), ..*c };
+            if let Ok(x) = self.past(&beside, &mut vec![0; self.tris.len()]) { found = Ok(x) }
+        }
+        let (past, on) = found?;
         for (v, on) in on.iter().enumerate() {
             if *on && self.rim[v].is_none() {
                 self.rim[v] = Some(c.name);

@@ -141,3 +141,85 @@ fn a_shawl_over_a_dress_that_swings_keeps_its_outer_side() {
     let (still, moves) = (count(""), count("\nf.clip('Idle', loop=True).idle(2, stance='relaxed')"));
     assert!(moves * 20 >= still * 19, "of {still} faces of it {moves} are left once it moves");
 }
+
+#[test]
+fn trousers_go_into_the_boots_whatever_was_put_on_between() {
+    let legs = |lines: &str| { let f = made(&format!("{BODY}{lines}f.done()")); let low = corners(&f, &f.mesh.positions, "Twill").iter().flatten().map(|p| p[2]).fold(f32::MAX, f32::min); (low, f.notes.clone()) };
+    let (trousers, shirt) = ("f.add(cloth.wear('trousers', on=f), 'Twill')\n", "f.add(cloth.wear('shirt', on=f), 'Linen')\n");
+    let boots = "f.shoes('riding', 'Boot', tuck=True)\n";
+    let free = legs(trousers).0;
+    for order in [format!("{boots}{shirt}{trousers}"), format!("{trousers}{shirt}{boots}")] {
+        let (low, notes) = legs(&order);
+        assert!(low > free + 0.12, "they end at {low:.2} m, and with no boots at {free:.2}: {order}");
+        assert!(!notes.iter().any(|n| n.contains("tuck=True")), "{notes:?}");
+    }
+    let (_, notes) = legs(&format!("{boots}{shirt}"));
+    assert!(notes.iter().any(|n| n.contains("nothing to take in")), "there are no trousers, and nothing says so: {notes:?}");
+}
+
+#[test]
+fn a_sheet_hung_behind_the_back_for_a_shawl_is_told_of_the_one_that_is_worn() {
+    let hung = "f.add(cloth.hang(.42, along=['upperarm_l:.5+0,-.06,0', 'upperarm_l:.1', 'spine_05@150', 'neck_01@180', 'spine_05@-150', 'upperarm_r:.1', 'upperarm_r:.5+0,-.06,0'], on=f, w=1.5, fabric='wool'), 'Shawl')\n";
+    let says = |lines: &str| -> Vec<String> { made(&format!("{BODY}f.add(cloth.wear('shirt', on=f), 'Linen')\n{lines}f.done()\nf.clip('Idle', loop=True).idle(2, stance='relaxed')")).cloth.iter().flat_map(|s| &s.findings).map(|f| format!("{}: {}", f.message, f.fix)).filter(|f| f.contains("cloth.hang()")).collect() };
+    let said = says(hung);
+    assert!(said.len() == 1 && said[0].contains("cloth.wear(\"shawl\""), "{said:?}");
+    let said = says("f.add(cloth.wear('shawl', on=f), 'Shawl')\n");
+    assert!(said.is_empty(), "{said:?}");
+}
+
+#[test]
+fn a_coat_has_holes_for_its_buttons() {
+    let coat = |more: &str| faces(&made(&format!("{BODY}c = cloth.wear('coat', on=f, open=.12)\nf.add(c, 'Wool'){more}\nf.done()")), "Wool").len();
+    let (none, six) = (coat(""), coat("; f.add(c.buttons(n=6, r=.01), 'Brass')"));
+    assert!(six > none + 6 * 100, "{none} faces of the coat with no buttons, {six} with six");
+}
+
+#[test]
+fn a_garment_lies_in_folds_and_its_hem_in_waves() {
+    let e = Engine::default();
+    // How far its points stand off the mean of those round them, over a hand's breadth of the back; and the hem off a plain round.
+    let of = |kind: &str, folds: f64| {
+        let r = e.recipe("t.star", &format!("{BODY}f.add(cloth.wear({kind}, on=f, folds={folds}), 'Wool')\nf.done()")).unwrap_or_else(|e| panic!("{e}"));
+        let p = fallen(fall_of(&r.figures[0].parts[0].part.shape).expect("cloth"), &Default::default()).unwrap().pattern.clone();
+        let (lo, hi) = p.at.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[2]), a.1.max(q[2])));
+        let rough = |of: &dyn Fn(&[f64; 3]) -> bool| {
+            let own: Vec<&[f64; 3]> = p.at.iter().filter(|q| of(q)).collect();
+            let off = own.iter().map(|q| { let (n, s) = own.iter().filter(|o| (0..3).map(|k| (o[k] - q[k]).powi(2)).sum::<f64>() < 0.05 * 0.05).fold((0., 0.), |a, o| (a.0 + 1., a.1 + o[0].hypot(o[1]))); (q[0].hypot(q[1]) - s / n).powi(2) }).sum::<f64>();
+            (off / own.len() as f64).sqrt() * 1e3
+        };
+        (rough(&|q| q[1] > 0.03 && q[0].abs() < 0.13 && q[2] < hi - 0.12 && q[2] > hi - 0.55), rough(&|q| q[2] < lo + 0.06))
+    };
+    for (kind, trunk, hem) in [("'coat', fabric='wool', leg=.6", 1.35, 1.35), ("'shirt', fabric='linen'", 1.25, 1.)] {
+        let (plain, folded) = (of(kind, 0.), of(kind, 1.));
+        assert!(folded.0 > plain.0 * trunk && folded.1 > plain.1 * hem, "{kind}: its back is uneven by {:.1} mm with folds and {:.1} without, its hem by {:.1} and {:.1}", folded.0, plain.0, folded.1, plain.1);
+    }
+}
+
+#[test]
+fn a_sleeve_out_of_a_vest_has_no_hole_beside_it() {
+    let sleeve = |more: &str| { let f = made(&format!("{BODY}f.add(cloth.wear('shirt', on=f, sleeve=.7), 'Linen')\n{more}f.done()")); let arm = f.joints.iter().position(|j| j.name == "upperarm_l").map(|j| relay_art::rig::globals(&f.joints, &f.rest())[j].t).unwrap(); corners(&f, &f.mesh.positions, "Linen").iter().filter(|t| t[0][0] > arm[0] + 0.05).map(|[a, b, c]| { let n = cross(sub(*b, *a), sub(*c, *a)); dot(n, n).sqrt() / 2. }).sum::<f32>() };
+    let (alone, under) = (sleeve(""), sleeve("f.add(cloth.wear('vest', on=f, fabric='suede'), 'Suede')\n"));
+    assert!(under > alone * 0.97, "of {:.0} cm2 of the sleeve {:.0} are left under a vest", alone * 1e4, under * 1e4);
+}
+
+#[test]
+fn nothing_of_an_arm_shows_through_the_sleeve_beside_a_vest() {
+    for (body, fall) in [("masc=1, height=1.80, muscle=.6, weight=.5, age=48", "linen"), ("masc=.2, height=1.72, tris=8000", "cotton")] {
+        let f = made(&format!("f = Figure('SK_One')\nf.human({body})\nf.add(cloth.wear('shirt', on=f, fabric='{fall}', sleeve=.7, cuffs=.05), 'Linen')\nf.add(cloth.wear('trousers', on=f, fabric='wool'), 'Wool')\nf.add(cloth.wear('vest', on=f, fabric='suede'), 'Suede')\nf.done()"));
+        let g = relay_art::rig::globals(&f.joints, &f.rest());
+        let bone = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+        let shirt = Bvh::new(corners(&f, &f.mesh.positions, "Linen"));
+        let own = f.mesh.u32s("mat").unwrap();
+        for side in ["l", "r"] {
+            let (a, b) = (g[bone(&format!("upperarm_{side}"))].t, g[bone(&format!("lowerarm_{side}"))].t);
+            let along = |p: V3| dot(sub(p, a), sub(b, a)) / dot(sub(b, a), sub(b, a));
+            // Skin from under the armpit to the elbow with no shirt straight over it: the vest had drawn the sleeve in through the arm, 80 cm2 of it.
+            let bare: f32 = f.mesh.tris().zip(own).filter(|(_, m)| !["Linen", "Suede"].contains(&f.mats[**m as usize].as_str())).map(|(t, _)| t.map(|v| f.mesh.positions[v as usize])).filter(|[p, q, r]| {
+                let c: V3 = std::array::from_fn(|k| (p[k] + q[k] + r[k]) / 3.);
+                let near: V3 = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * along(c));
+                (0.32..0.9).contains(&along(c)) && relay_mesh::math::len(sub(c, near)) < 0.09 && shirt.ray(c, unit(cross(sub(*q, *p), sub(*r, *p))), 0.12).is_none()
+            }).map(|[p, q, r]| relay_mesh::math::len(cross(sub(q, p), sub(r, p))) / 2.).sum();
+            assert!(bare < 2e-4, "{:.1} cm2 of the upper arm {side} are bare beside a vest", bare * 1e4);
+        }
+    }
+}

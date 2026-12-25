@@ -141,7 +141,8 @@ impl Ground {
         // Close under the belt a lean does nothing: there its loops give a little.
         let step = 0.035f32;
         let mut best: Option<(f32, f32, f32)> = None;
-        for off in [0f32, 0.0025, 0.005, 0.0075, 0.010, 0.015, 0.020, 0.025, 0.030, 0.035] {
+        // Over the folds of a coat its straps hold it that far off: the cloth gives, and they do.
+        for off in [0f32, 0.0025, 0.005, 0.0075, 0.010, 0.015, 0.020, 0.025, 0.030, 0.035, 0.042, 0.050] {
             let dear = off * 22.;
             let Some(k) = (0..=(LEAN / step) as usize).take_while(|k| best.is_none_or(|b| *k as f32 * step + dear < b.0)).find(|k| worst(*k as f32 * step, off).0 <= 0.) else { continue };
             let (mut lo, mut hi) = (k.saturating_sub(1) as f32 * step, k as f32 * step);

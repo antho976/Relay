@@ -153,7 +153,7 @@ class MaterialInstanceConstant(Asset):
 
 class SubsurfaceProfile(Asset):
     def __init__(self):
-        Asset.__init__(self, settings=Obj(**dict.fromkeys(("enable_burley", "enable_mean_free_path", "surface_albedo", "mean_free_path_color", "mean_free_path_distance", "world_unit_scale"))))
+        Asset.__init__(self, settings=Obj(**dict.fromkeys(("enable_burley", "enable_mean_free_path", "surface_albedo", "mean_free_path_color", "mean_free_path_distance", "world_unit_scale")), roughness0=0.75, roughness1=1.3, lobe_mix=0.85))
 
 
 class LevelSequence(Asset):
@@ -693,6 +693,7 @@ fake.__dict__.update(
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
+            MaterialExpressionShadowReplace=(),
             MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
@@ -873,7 +874,8 @@ for version in (8, 9):
     # Of hair the normal is which way it runs, tipped by which hair it is; wet, it shines more and lets less through.
     hair, runs = world["/Game/Relay/M_Art_Hair"], None
     runs = hair.pins["MP_NORMAL"][0] if version >= 9 else hair.pins["MP_MATERIAL_ATTRIBUTES"][0].fed["Normal"]
-    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart")], [0.65, 0.425, 5.0]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart", "Cut")], [0.45, 0.325, 5.0, 0.36]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check(hair.pins["MP_OPACITY_MASK"][0].cls.name == "MaterialExpressionShadowReplace" and sorted(hair.pins["MP_OPACITY_MASK"][0].fed) == ["Default", "Shadow"], "hair throws less shadow than a board")
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
     bundle = coat.get("MP_MATERIAL_ATTRIBUTES", (None,))[0]

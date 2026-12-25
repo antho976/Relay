@@ -83,7 +83,12 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     // How far muscles stand out: more on a man, less under fat, on a child and with age.
     let cut = ((0.35 + 1.3 * mus) * (0.75 + 0.5 * masc) * (1. - 0.55 * heavy) * (1. - 0.75 * young) * (1. - 0.35 * old)).max(0.05);
     let bulk = 1. + (mus - 0.5) * 0.34 * (0.8 + 0.4 * masc) - 0.07 * lean - 0.08 * young - 0.08 * old;
+    // Strong and heavy at once is broad and deep, not only round: a smith's or a wrestler's frame, all of it thicker.
+    let stout = ((mus - 0.55) / 0.4).clamp(0., 1.) * heavy.min(1.) * (0.5 + 0.5 * masc) * (1. - young);
+    let bulk = bulk * (1. + 0.10 * stout);
     let fem = 1. - masc;
+    // With age a woman's waist goes, the belly comes forward and the shoulders draw in.
+    let aged = fem * old.min(1.);
     let sh = h.shoulders as f32;
     let hip = h.hips as f32 * (1. - 0.08 * young) * (1.03 - 0.08 * masc);
     let mut m = Make { pieces: Vec::new(), part: Part::Trunk };
@@ -92,15 +97,15 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
 
     // ---- trunk
     let neck = b.at("neck_01");
-    let belly = heavy * 0.075 + old * 0.012 + young * 0.012;
-    let tw = |w: f32| w * (0.55 + 0.45 * sh) * (0.97 + 0.07 * masc);
+    let belly = heavy * 0.075 + old * 0.014 + aged * 0.022 + young * 0.012;
+    let tw = |w: f32| w * (0.40 + 0.60 * sh) * (0.97 + 0.07 * masc) * (1. + 0.07 * stout) * (1. - 0.05 * old);
     let mut rings = vec![
         ring(0.0, [0.060, 0.060, 0.042, 0.055], [0., -0.012], 2.),
         ring(0.045, [0.112, 0.112, 0.066, 0.080], [0., -0.006], 2.),
         ring(0.10, [0.143, 0.143, 0.094, 0.100], [0., 0.], 2.15),
         ring(0.17, [0.155, 0.155, 0.110, 0.099], [0., 0.], 2.25),
         ring(0.24, [0.148 - 0.008 * fem, 0.148 - 0.008 * fem, 0.110 - 0.006 * fem, 0.086], [0., 0.], 2.25),
-        ring(0.33, [0.133 - 0.021 * fem + 0.018 * young, 0.133 - 0.021 * fem + 0.018 * young, 0.098 - 0.009 * fem + belly * 0.7, 0.074 - 0.004 * fem], [0., 0.004], 2.2),
+        ring(0.33, [0.133 - 0.021 * fem + 0.022 * aged + 0.018 * young, 0.133 - 0.021 * fem + 0.022 * aged + 0.018 * young, 0.098 - 0.009 * fem + belly * 0.7, 0.074 - 0.004 * fem], [0., 0.004], 2.2),
         ring(0.42, [0.148 + 0.001 * fem, 0.148 + 0.001 * fem, 0.097 - 0.004 * fem + belly, 0.080], [0., 0.006], 2.2),
         ring(0.50, [0.156 + 0.016 * fem, 0.156 + 0.016 * fem, 0.094 + belly * 0.8, 0.095], [0., 0.], 2.2),
         ring(0.57, [0.142 + 0.022 * fem, 0.142 + 0.022 * fem, 0.080 + belly * 0.5, 0.095], [0., 0.], 2.1),
@@ -121,7 +126,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let head = b.at("head");
     let up = sub(head, neck);
     let nk = len(up);
-    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young) * s;
+    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young + 0.10 * stout) * s;
     let neck_rings = [(-0.17 * s, 0.55), (-0.11 * s, 0.94), (-0.05 * s, 1.20), (0., 1.10), (nk * 0.5, 0.98), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2], 2.));
     // Its top is under the skull's back, well behind the chin, and it runs out down the upper back without a step.
     let ahead = add(up, [0., 0.020 * s, 0.]);
@@ -147,11 +152,11 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
 
     // ---- chest
     let breast = fem.powi(2) * (1. - young) * (0.75 + 0.45 * h.weight.min(1.) as f32) * 1.3;
-    let chest_z = neck[2] - (0.155 + 0.02 * old * fem) * s;
+    let chest_z = neck[2] - (0.155 + 0.055 * aged) * s;
     let chest_y = b.at("spine_03")[1] - 0.095 * s * (1. + (bulk - 1.) * 0.5) * (0.4 + 0.6 * tw(1.));
     if breast > 0.15 {
         let r = 0.047 * breast.powf(0.7);
-        m.egg([0.072 * s * tw(1.), chest_y - 0.004 * s, chest_z - 0.010 * s], v(r * 1.1, r * 0.95, r * 1.12), [12., 0., 12.], 0.062 * s, true);
+        m.egg([0.072 * s * tw(1.), chest_y - (0.004 - 0.012 * aged) * s, chest_z - 0.010 * s], v(r * 1.1, r * (0.95 - 0.15 * aged), r * (1.12 + 0.15 * aged)), [12., 0., 12.], 0.062 * s, true);
     }
 
     // ---- legs
@@ -233,7 +238,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (0.90, [0.0185, 0.0185, 0.0265, 0.0255], [0., 0.]),
         (1.0, [0.0180, 0.0180, 0.0265, 0.0260], [0., 0.]),
         (1.05, [0.0175, 0.0180, 0.0265, 0.0260], [0., 0.]),
-    ], ab * 0.99, 2.))), What::Join(0.018 * s), true);
+    ], ab * (0.99 + 0.07 * stout), 2.))), What::Join(0.018 * s), true);
 
     super::hand::hand(&mut m, h, b, ab);
 

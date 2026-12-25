@@ -18,6 +18,7 @@ pub mod broken;
 pub mod check;
 pub mod clean;
 pub mod crease;
+pub mod cross;
 pub mod dress;
 pub mod fbx;
 pub mod feet;
@@ -292,6 +293,8 @@ pub struct Figure {
     pub cut: u32,
     /// How wide its flesh is, for arms to hang beside (`fat()`).
     pub girth: Option<std::sync::Arc<girth::Girth>>,
+    /// How far a person is bent by age, 0 until fifty, 1 at eighty: a stand of its own shows it.
+    pub stoop: f32,
 }
 
 impl Figure {

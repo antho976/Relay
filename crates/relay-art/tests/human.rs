@@ -235,3 +235,23 @@ fn a_figure_keeps_to_its_triangles_and_a_small_one_has_hands() {
         assert!(h >= hands && t >= feet, "{tris}: hands {h}, feet {t}");
     }
 }
+
+/// Head, hands, feet and trunk have triangles of their own: another nose moves no point of a finger, a toe or a knee.
+#[test]
+fn a_change_to_one_part_leaves_the_others_as_they_were() {
+    let part = |f: &Figure, is: &[&str], lower: f32| -> std::collections::BTreeSet<[[u32; 3]; 3]> {
+        let on: Vec<bool> = f.skin.iter().map(|w| w.iter().filter(|(b, _)| is.iter().any(|n| f.joints[*b as usize].name.starts_with(n))).map(|x| x.1).sum::<f32>() > lower).collect();
+        f.mesh.tris().filter(|t| t.iter().all(|v| on[*v as usize])).map(|t| { let mut p = t.map(|v| f.mesh.positions[v as usize].map(f32::to_bits)); p.sort_unstable(); p }).collect()
+    };
+    let hand = ["thumb", "index", "middle", "ring", "pinky"];
+    let toes = ["ball", "bigtoe", "indextoe", "middletoe", "ringtoe", "littletoe"];
+    let trunk = ["pelvis", "spine_01", "spine_02", "spine_03", "thigh", "calf"];
+    for tris in [12_000, 40_000] {
+        let [a, nose] = ["", "face={'nose_long': .8, 'jaw_wide': -.6, 'eye_size': .5}, "].map(|x| made(&format!("f = Figure('SK_A')\nf.human(height=1.8, {x}tris={tris})\nf.done()\n")).remove(0));
+        for (what, is) in [("hands", &hand[..]), ("feet", &toes[..]), ("trunk", &trunk[..])] {
+            let (x, y) = (part(&a, is, 0.999), part(&nose, is, 0.999));
+            assert!(x.len() > 200 && x == y, "{tris}, another nose, {what}: {} of {} are others", x.symmetric_difference(&y).count(), x.len());
+        }
+        assert_ne!(part(&a, &["head"], 0.999), part(&nose, &["head"], 0.999));
+    }
+}

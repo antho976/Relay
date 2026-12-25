@@ -117,13 +117,15 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
     let to = |c: [f64; 3]| c.map(|x| x as f32);
     let painted = |m: &str| r.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == m)).and_then(|m| m.1.tone()).map(to);
     let own = all.iter().find(|g| g.look.said && g.style.is_scalp()).map(|g| g.look.color);
+    // Brows go grey with the rest.
+    let old = r.human.as_deref().map_or(0., |h| h.old().min(1.));
     for g in all.iter_mut().filter(|g| !g.look.said) {
         // Fur on a collar is of the collar's colour.
         let hair = painted(&g.mat).or_else(|| match &g.on { Some(on) => painted(on), None => painted("Hair").or(own) });
         let c = match g.kind.as_str() {
             "lashes" => None,
             // A little darker than fair hair.
-            "brows" => brows.map(to).or(hair.map(|c| { let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; mul(c, 1. - 0.5 * ease(l / 0.3)) })),
+            "brows" => brows.map(to).or(hair.map(|c| { let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; mul(c, 1. - 0.5 * ease(l / 0.3) * (1. - 0.8 * old)) })),
             _ => hair,
         };
         if let Some(c) = c { g.look.color = c }
@@ -499,7 +501,7 @@ impl Groom {
 
     /// The middles of both sizes of lock: as their guides lead them, and as they then lie.
     /// How far round its curl a small lock is, of the middle of the band.
-    fn behind(&self, i: u32) -> f32 { std::f32::consts::TAU * self.style.band * (luck(self.seed, i, 16) - 0.5) }
+    pub(super) fn behind(&self, i: u32) -> f32 { std::f32::consts::TAU * self.style.band * (luck(self.seed, i, 16) - 0.5) }
 
     fn lines(&self, p: &Posed) -> Lines {
         let s = &self.style;
@@ -517,7 +519,8 @@ impl Groom {
             coil.push([[0.; 3]; 3]);
             // Neighbours wave alike, more or less.
             let near = drift(mul(r.at, 1. / (2.6 * self.cm)), self.seed + 5);
-            let phase = std::f32::consts::TAU * (near[0] * (1. - s.untidy * 0.6) + luck(self.seed, i, 11) * s.untidy);
+            // Curls each go their own way round; waves drift from lock to lock, or what crosses at every turn is a mat.
+            let phase = std::f32::consts::TAU * if s.curl[0] > 0. { near[0] * (1. - s.untidy * 0.6) + luck(self.seed, i, 11) * s.untidy } else { near[0] + luck(self.seed, i, 11) * s.untidy * 0.06 };
             let (stand, side) = (chance(self.seed, i, 12) * 0.9 + 0.35, chance(self.seed, i, 13));
             let hand = if luck(self.seed, i, 14) < 0.5 { -1. } else { 1. };
             let own = 1. + 0.35 * chance(self.seed, i, 15) * s.untidy.max(0.3);
@@ -530,13 +533,18 @@ impl Groom {
                 let up = cross(across, along);
                 let u = share(k);
                 let begun = ease(gone / (3.2 * self.cm).min(long * 0.4));
+                // Its own weight draws a long hair straight where it grows: it waves from beside the face on.
+                let waved = if s.is_scalp() && s.long > 14. { ease((gone / self.cm - 1.) / (0.32 * s.long).min(14.)) } else { begun };
                 let curled = if s.curls > 0. { ease((u - s.curls + 0.12) / 0.3) } else { begun };
                 let mut d = [0f32; 3];
                 let mut put = |x: f32, y: f32| d = add(d, add(mul(across, x * self.cm), mul(up, y * self.cm)));
                 if s.wave[0] > 0. {
+                    // One that waves closer goes less far, or it is folded and not waved.
+                    let own = 1. + 0.65 * (own - 1.);
                     let a = std::f32::consts::TAU * gone / (s.wave[1] * self.cm * own) + phase;
+                    let waved = waved * own.powi(2).min(1.2);
                     // A wave lies mostly in the hair's own sheet.
-                    put(s.wave[0] * begun * a.sin(), s.wave[0] * 0.45 * begun * (a * 1. + 1.1).sin());
+                    put(s.wave[0] * waved * a.sin(), s.wave[0] * 0.12 * waved * (a + 1.1).sin());
                 }
                 if s.curl[0] > 0. {
                     let a = hand * std::f32::consts::TAU * gone / (s.curl[1] * self.cm * own) + phase;

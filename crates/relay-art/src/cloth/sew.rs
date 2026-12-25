@@ -419,7 +419,7 @@ fn longer(s: &Sewing, u: f64, closed: bool) -> f64 {
 }
 
 /// How much more cloth there is than goes round, at least, anywhere below its seam.
-fn spare(s: &Sewing) -> f64 { match s.folds.as_str() { "gathered" => 1.45, "draped" => 1.25, "accordion" => 1.25, "knife" | "box" | "inverted" => 1.1, _ => 1. } }
+fn spare(s: &Sewing) -> f64 { match s.folds.as_str() { "gathered" => 1.75, "draped" => 1.25, "accordion" => 1.25, "knife" | "box" | "inverted" => 1.1, _ => 1. } }
 
 /// How much cloth there is for a seam so long, to go over a body so far round.
 fn cloth_for(s: &Sewing, seam: f64, body: f64) -> f64 { (seam * s.full).max(body * spare(s)) }

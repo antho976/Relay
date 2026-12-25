@@ -103,7 +103,8 @@ fn paint(p: &Pass, on: &Skin, ramp: &[V3; 3], heaped: bool) -> [f32; 4] {
             // Down a side the pattern goes on aslant, so that it is not drawn out.
             let [_, glow, ash, uneven] = at(1.3 * q[0] + 0.5 * q[2], 1.3 * q[1] + 0.8 * q[2]);
             let rho = q[0].hypot(q[1]) + 0.2 * (uneven - 0.5);
-            let char_ = step(COALS * 1.45, COALS * 0.85, rho) * step(1.05, 0.55, q[2] + 0.3 * (uneven - 0.5));
+            // Wood that stands in it is black to where the flame is thin.
+            let char_ = step(COALS * 1.45, COALS * 0.85, rho) * step(1.3, 0.85, q[2] + 0.3 * (uneven - 0.5)) * step(1., 0.88, dot(q, q).sqrt());
             let soot = step(1., COALS * 1.45, rho) * step(0.85, 0.2, q[2] + 0.6 * (uneven - 0.5)) * (0.75 + 0.4 * uneven).min(1.);
             let hot = glow * char_ * step(COALS * 1.3, COALS * 0.5, rho) * step(0.85, 0.15, q[2]);
             let c = heat(ramp, 0.3 + 0.55 * hot);
@@ -138,7 +139,7 @@ pub fn bed(n: &Now, foot: V3, ramp: [V3; 3]) -> Option<Ball> {
     let on = Arc::new(Skin::of(1. / px, |d| { let k = 2. / (d[0].abs() + d[1].abs() + d[2].abs()).max(1e-9); laid(&now, &still, d[0] * k, d[1] * k) }));
     let own = Own { shield: false, ramp, px, wild: 0., rise: 0., rims: heaped as u32, by: 1., skins: vec![on.clone()], noises: Vec::new(), fire: None, cells: None, licks: [0.; 2], bed: true };
     let glows = (0..24).map(|i| { let (s, c) = (i as f32 * 2.4).sin_cos(); let k = COALS * 0.8 * r * (i as f32 / 24.).sqrt(); add(foot, [c * k, s * k, HEAP * r]) }).collect();
-    Some(Ball { at: foot, speed: n.speed(0), r, reach: 1., paint: Arc::new(move |p: &Pass| paint(p, &on, &ramp, heaped)), own: Some(own), glows })
+    Some(Ball { at: foot, speed: n.speed(0), r, reach: 1., paint: Arc::new(move |p: &Pass| paint(p, &on, &ramp, heaped)), own: Some(own), glows, smoky: false })
 }
 
 #[cfg(test)]

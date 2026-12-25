@@ -148,6 +148,28 @@ impl HumanRecipe {
         FACE.iter().position(|f| *f == n).map_or(0., |i| self.face[i] as f32)
     }
 
+    /// A number of its own: its seed, or for one that was given none what its height and frame say, so that two people
+    /// nobody told apart are two people. The usual one of all, neither tall nor short nor of either frame, has 0.
+    pub fn own(&self) -> u32 {
+        if self.seed > 0 { return self.seed }
+        let (tall, masc) = ((self.height * 100.).round() as i32, (self.masc * 20.).round() as i32);
+        if (tall, masc) == (175, 10) { 0 } else { crate::tex::noise::hash(tall, masc, 41, 0) % 100_000 + 1 }
+    }
+
+    /// What a face was born with where no `seed` says it: every bone a little off the usual, on top of what was asked for.
+    pub fn born(&self, n: &str) -> f32 {
+        if self.seed > 0 || self.kind != "human" || self.own() == 0 { return 0. }
+        let much = match n {
+            "ears_point" | "eye_fold" | "nose_bend" | "uneven" => return 0.,
+            "eye_size" | "eye_open" | "skull" | "mouth_out" | "lips" => 0.35,
+            "face_wide" | "jaw_wide" | "nose_long" | "nose_bridge" | "jaw_long" | "chin" | "profile" => 0.85,
+            _ => 0.60,
+        };
+        let k = FACE.iter().position(|f| *f == n).unwrap_or(0) as i32;
+        let die = |i: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, i, 43, self.own())) * 2. - 1.;
+        (die(0) + die(1)) / 2. * much
+    }
+
     /// 1 for a small child, 0 once grown.
     pub fn young(&self) -> f32 {
         ((18. - self.age) / 13.).clamp(0., 1.) as f32

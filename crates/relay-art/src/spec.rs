@@ -567,7 +567,7 @@ mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "Frost
           Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
           thickness. tile="T_Stone": a tex.tile of this recipe, at its own size; a color, like or rough beside it keeps only its
           bumps. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
-light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft hero forge moon crypt none,
+light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites) hero forge moon crypt none,
           or {preset, power, turn}. A set stands round the camera and grows with the subject.
 lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
           {"ball":at,"r":m} {"spot":at,"to":at,"angle":deg,"soft":0..1} {"sun":way to it,"angle":deg,"power":W/m2}. seen: in the picture too.
@@ -582,7 +582,7 @@ crop      [left, top, wide, high], pixels of size or shares of it: that part alo
           <name>.crop.png. beside="refs/hero.png": the same part of a reference shown at its left. To check one detail at a time.
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind; a tile lies flat, a plain sheet of its tone behind it) | {shadow:0..1, color or mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
-tone      neutral (colours as given) | agx (film) | aces (the usual under a sky=) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+tone      neutral (colours as given) | agx (film) | aces (the usual under a sky= and with a fire) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
           under a sky= the eye opens in a wood and closes on snow, by day more than at dusk (meter=0..1, 0 off; `metered` in the answer), and exposure= goes on top
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
 effects   orb beam lightning stream ring trail aura shield flame (candle lantern torch campfire brazier), lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
@@ -597,8 +597,8 @@ sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: 
 glow      True: what gives light also alone, beside the picture, to add on top in the game.
 relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, the subject's, for a 2D game's
           lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
-Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said; never cut short: making the things,
-a smoke's rise, 4 samples a pixel). denoise=False leaves grain.
+Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (of drawing, 120 at most unless said; making the things
+and a smoke's rise come on top, and 4 samples a pixel are never cut short). denoise=False leaves grain.
 caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
 The graphics card draws it where one can follow rays, the processor else: drawn_by in the answer says which, and why. gpu=False: the processor.
 Of a figure only the clips the picture is of are made: none for one that stands. not_looked_at in the answer names the others: they are not judged, build does that.
@@ -613,13 +613,14 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl (waistcoat breeches gown greatcoat.. too). On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
     apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
       leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
+    a leather tabard longer than .6 from the chest is cut as a smith's apron, as wide as he is, and tied (w= is not read; flare= or face= keeps it a hung piece)
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
-cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
+cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner. On a Figure only: a tent is world.prop("tent").
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)   skirt: one tube round both legs, wider by
