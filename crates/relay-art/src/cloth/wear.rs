@@ -1154,7 +1154,16 @@ impl Shell {
     }
 
     fn cut(&mut self, c: &Ring) -> Result<(), String> {
-        let (past, on) = self.past(c, &mut vec![0; self.tris.len()])?;
+        // Where the plane grazes a fold or a point of the shell, one a thread's breadth beside it goes round clean.
+        let was = (self.at.clone(), self.tris.clone(), self.rim.clone());
+        let mut found = self.past(c, &mut vec![0; self.tris.len()]);
+        for by in [0.0008, -0.0008, 0.0017, -0.0017, 0.003, -0.003] {
+            if found.is_ok() { break }
+            (self.at, self.tris, self.rim) = was.clone();
+            let beside = Ring { at: add(c.at, mul(unit(c.way), by)), ..*c };
+            if let Ok(x) = self.past(&beside, &mut vec![0; self.tris.len()]) { found = Ok(x) }
+        }
+        let (past, on) = found?;
         for (v, on) in on.iter().enumerate() {
             if *on && self.rim[v].is_none() {
                 self.rim[v] = Some(c.name);
