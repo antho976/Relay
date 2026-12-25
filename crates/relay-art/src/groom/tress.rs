@@ -28,12 +28,22 @@ pub(super) struct Laying<'a> {
     /// Hairs of each small lock, and how much it is of the edge.
     own: Vec<Vec<u32>>,
     pub edge: Vec<f32>,
+    /// Its curls are on the picture, and a strip goes along the middle of them.
+    coiled: bool,
+    /// They go round with them.
+    winds: bool,
 }
 
 impl<'a> Laying<'a> {
-    pub fn new(g: &'a Groom) -> Laying<'a> {
+    /// `coiled`: its curls on the picture; else the strips themselves go round with them.
+    pub fn new(g: &'a Groom, coiled: bool) -> Laying<'a> { Laying::with(g, coiled, !coiled && g.turns() > 0., g.style.wave) }
+
+    /// What lies straight down under the curls and waves of a head, and is no more than hair between them.
+    pub fn under(g: &'a Groom) -> Laying<'a> { Laying::with(g, false, false, [0., g.style.wave[1]]) }
+
+    fn with(g: &'a Groom, coiled: bool, winds: bool, wave: [f32; 2]) -> Laying<'a> {
         let mut still = g.clone();
-        still.style = Style { curl: if g.baked() { [0., g.style.curl[1]] } else { g.style.curl }, frizz: 0., ..g.style };
+        still.style = Style { wave, curl: if !winds { [0., g.style.curl[1]] } else { g.style.curl }, frizz: 0., ..g.style };
         // On a chin each strip is of hairs beside each other: drawn together to locks they would leave the skin between bare.
         if !g.style.is_scalp() { still.style.clump = [0.; 2] }
         still.roots.iter_mut().for_each(|r| { r.long = 1.; r.loose = false });
@@ -43,7 +53,7 @@ impl<'a> Laying<'a> {
             let fine = o.iter().map(|i| g.roots[*i as usize].wide).sum::<f32>() / o.len().max(1) as f32;
             1. - ease((fine - EDGE[1]) / (EDGE[0] - EDGE[1]))
         }).collect();
-        Laying { g, still, own, edge }
+        Laying { g, still, own, edge, coiled, winds }
     }
 
     /// Every so many of what is so, `most` at the utmost.
@@ -74,7 +84,7 @@ impl<'a> Laying<'a> {
             let e = self.edge[r.lock[1] as usize];
             if kind == Of::Loose && self.wisp(r) { return true }
             if brow { return true }
-            if kind == Of::Mass && !scalp { return !r.loose }
+            if kind == Of::Mass && !scalp { return !r.loose && r.wide * luck(g.seed, r.lock[1], 97) > 0.55 * e }
             if kind == Of::Mass { return !r.loose && e < 0.5 && !self.wisp(r) }
             if edge { e > 0.25 } else { r.loose && e < 0.5 && g.roots.len() > 100 && r.long * g.style.long > (0.3 * g.style.long).min(4.) }
         });
@@ -102,10 +112,11 @@ impl<'a> Laying<'a> {
             if long < 0.25 * cm { return None }
             // One that turns back on itself in the skin would be a hook on the forehead.
             if edge && !brow && len(sub(line[line.len() - 1], line[0])) < 0.86 * long { return None }
-            super::comb::smooth(&mut line, if edge || !scalp { 8 } else { 2 });
+            super::comb::smooth(&mut line, if edge || !scalp { 8 } else { 4 });
+            if !self.winds { calm(&mut line, cm) }
             let by = r.by[0] as usize;
             let roll = if edge || !scalp { 0.25 } else { 1.1 } * chance(g.seed, i, 121);
-            let wide = if brow { 0.09 + 0.05 * luck(g.seed, i, 122) } else if edge { 0.42 + 0.22 * luck(g.seed, i, 122) } else if kind == Of::Mass && !scalp { ((0.26 + 0.18 * luck(g.seed, i, 122)) * cm).min(0.6 * long) / cm } else { 0.22 + 0.30 * luck(g.seed, i, 122) } * cm * if self.coiled() { 0.2 } else { 1. } + self.coil();
+            let wide = if brow { 0.09 + 0.05 * luck(g.seed, i, 122) } else if edge { 0.3 + 0.17 * luck(g.seed, i, 122) } else if kind == Of::Mass && !scalp { ((0.26 + 0.18 * luck(g.seed, i, 122)) * cm).min(0.6 * long) / cm } else { 0.22 + 0.30 * luck(g.seed, i, 122) } * cm * if self.coiled() { 0.2 } else { 1. } + self.coil();
             let n = line.len();
             let wides = (0..n).map(|j| wide * mix(1., 0.6, ease(j as f32 / (n - 1) as f32 * 1.4 - 0.4))).collect();
             let l = self.framed(p, line, wides, end, r.lock[1], by, roll, kind);
@@ -116,7 +127,7 @@ impl<'a> Laying<'a> {
     /// Half as wide as a strip is for one curl, beside what its hairs are apart.
     fn coil(&self) -> f32 { if self.coiled() { 1.3 * ROUND * self.g.style.curl[0] * self.g.cm } else { 0. } }
 
-    pub fn coiled(&self) -> bool { self.g.baked() }
+    pub fn coiled(&self) -> bool { self.coiled }
 
     /// It hangs in the face by itself: a few hairs, not a lock of the mass.
     fn wisp(&self, r: &super::Root) -> bool { self.g.style.is_scalp() && !matches!(self.g.style.comb, Comb::Rows) && self.g.side[r.by[0] as usize] >= super::comb::WISP }
@@ -159,7 +170,7 @@ impl<'a> Laying<'a> {
         let g = self.g;
         let cm = g.cm;
         let mut locks: Vec<Vec<u32>> = vec![Vec::new(); many];
-        of.iter().enumerate().filter(|x| *x.1 != u32::MAX && self.edge[x.0] < 0.55 && !self.wisp(&g.locks[1][x.0]) && !self.own[x.0].is_empty()).for_each(|(i, k)| locks[*k as usize].push(i as u32));
+        of.iter().enumerate().filter(|x| *x.1 != u32::MAX && self.edge[x.0] < if kind == Of::Under { 0.25 } else { 0.5 } && !self.wisp(&g.locks[1][x.0]) && !self.own[x.0].is_empty()).for_each(|(i, k)| locks[*k as usize].push(i as u32));
         const EACH: usize = 40;
         let mut from = vec![0usize];
         let mut which: Vec<u32> = Vec::new();
@@ -171,22 +182,21 @@ impl<'a> Laying<'a> {
         }
         let hairs: Strands = self.still.some(p, &which);
         let n = hairs.n;
-        let steps = (24 + (8. * g.waves() + 14. * g.turns()) as usize).min(n * 2);
+        let steps = (24 + (8. * g.waves() + if self.winds { 14. * g.turns() } else { 0. }) as usize).min(n * 2);
         (0..many).into_par_iter().filter(|k| from[k + 1] - from[*k] > 1).map(|k| {
             let own: Vec<usize> = (from[k]..from[k + 1]).collect();
             let mut ends: Vec<f32> = own.iter().map(|i| g.end(which[*i])).collect();
             ends.sort_by(f32::total_cmp);
             let end = ends[ends.len() * 17 / 20];
-            let curls = g.turns() > 0.;
+            let curls = self.winds;
             let place = |i: usize, j: usize| {
                 let x = end * j as f32 / (steps - 1) as f32 * (n - 1) as f32;
-                let m = (x as usize).min(n - 2);
-                lerp(hairs.at[i * n + m], hairs.at[i * n + m + 1], x - m as f32)
+                super::cards::curve(&hairs.at[i * n..(i + 1) * n], 1., x / (n - 1) as f32)
             };
             let there: Vec<Vec<V3>> = (0..steps).map(|j| own.iter().map(|i| place(*i, j)).collect()).collect();
             let edge = locks[k].iter().map(|i| self.edge[*i as usize]).sum::<f32>() / locks[k].len() as f32;
             let mut line: Vec<V3> = there.iter().map(|t| mul(t.iter().fold([0.; 3], |a, q| add(a, *q)), 1. / t.len() as f32)).collect();
-            if !curls { round_all(&mut line) }
+            if !curls { round_all(&mut line); calm(&mut line, cm) }
             let mid = locks[k][0];
             let by = g.locks[1][mid as usize].by[0] as usize;
             let outs = self.out(p, by, 0., line[0]);
@@ -206,33 +216,72 @@ impl<'a> Laying<'a> {
             }
             // Its roots are in the skin.
             line[0] = sub(line[0], mul(outs, 0.06 * cm));
-            let roll = if kind == Of::Under { 0.1 } else { 0.32 } * chance(g.seed, mid, 121) * if self.coiled() { 4. } else { 1. };
+            let roll = if kind == Of::Under { 0.1 } else { 0.32 } * chance(g.seed, mid, 121) * if self.coiled() { 4. } else { 0.6 };
             let l = self.framed(p, line, vec![0.; steps], end, mid, by, roll, kind);
+            let l = if curls { self.wound(l, &there, &own.iter().map(|i| g.behind(g.roots[which[*i] as usize].lock[1])).collect::<Vec<_>>()) } else { l };
             let mut wide: Vec<f32> = (0..steps).map(|j| {
                 let m = there[j].iter().fold([0.; 3], |a, q| add(a, mul(*q, 1. / there[j].len() as f32)));
-                (there[j].iter().map(|q| dot(sub(*q, m), l.side[j]).powi(2)).sum::<f32>() / there[j].len() as f32).sqrt() * 1.9
+                (there[j].iter().map(|q| dot(sub(*q, m), l.side[j]).powi(2)).sum::<f32>() / there[j].len() as f32).sqrt() * 2.3
             }).collect();
             for _ in 0..6 { for j in 1..steps - 1 { wide[j] = 0.5 * wide[j] + 0.25 * (wide[j - 1] + wide[j + 1]) } }
             let mut sorted = wide.clone();
             sorted.sort_by(f32::total_cmp);
-            let usual = sorted[steps / 2].clamp(0.12 * cm, if kind == Of::Under { 1.6 } else { 0.65 } * cm);
+            let usual = sorted[steps / 2].clamp(0.12 * cm, if kind == Of::Under { 1.6 } else { 1.2 } * cm);
             let blunt = self.blunt();
             let coil = self.coil();
             for (j, w) in wide.iter_mut().enumerate() {
                 let v = j as f32 / (steps - 1) as f32;
-                *w = if coil > 0. { 0.5 * w.min(usual) } else { w.clamp(0.6 * usual, 1.5 * usual) } * if blunt { 1. } else { mix(1., if self.coiled() { 1. } else { 0.72 }, ease((v - 0.55) / 0.45)) } + coil;
+                *w = if coil > 0. { 0.5 * w.min(usual) } else { w.clamp(0.6 * usual, 1.5 * usual) } * if curls { 0.75 } else { 1. } * if blunt { 1. } else { mix(1., if self.coiled() { 1. } else { 0.72 }, ease((v - 0.55) / 0.45)) } + coil;
                 // Through the few hairs on the edge one is to see the skin.
                 *w *= mix(1., mix(0.55, 1., ease(v * l.long() / (2. * cm))), edge);
             }
             let mut line = l.line.clone();
             if kind == Of::Under {
-                for (j, q) in line.iter_mut().enumerate() {
+                // As deep as there is room, and never in steps: a collar under it would fold it to and fro.
+                let mut deep: Vec<f32> = (0..steps).map(|j| {
                     let i = ((end * j as f32 / (steps - 1) as f32 * (p.n - 1) as f32) as usize).min(p.n - 1);
-                    *q = sub(*q, mul(l.out[j], (0.45 * p.ground[by * p.n + i][3]).clamp(0., 0.6 * cm) * ease(j as f32 / 4.)));
-                }
+                    (0.45 * p.ground[by * p.n + i][3]).clamp(0., 0.6 * cm) * ease(j as f32 / 4.)
+                }).collect();
+                for _ in 0..12 { for j in 1..steps - 1 { deep[j] = deep[j].min(0.5 * deep[j] + 0.25 * (deep[j - 1] + deep[j + 1])) } }
+                for (j, q) in line.iter_mut().enumerate() { *q = sub(*q, mul(l.out[j], deep[j])) }
             }
             Lock { line, wide, edge, streak: locks[k].iter().filter(|i| self.streaked(**i)).count() * 2 > locks[k].len(), ..l }
         }).collect()
+    }
+
+    /// A strip that goes round with its curl: across it lies the band the curl is wound of, and its face is away from the
+    /// middle of the curl. `behind`: how far round each of its hairs is.
+    fn wound(&self, l: Lock, there: &[Vec<V3>], behind: &[f32]) -> Lock {
+        let n = l.line.len();
+        let turn = ((n - 1) as f32 / self.g.turns().max(0.5) * (1. - self.g.style.curls) / 2.).round().max(1.) as usize;
+        let mean = behind.iter().sum::<f32>() / behind.len() as f32;
+        let ways: Vec<V3> = (0..n).map(|j| unit(sub(l.line[(j + 1).min(n - 1)], l.line[j.max(1) - 1]))).collect();
+        let mut side = l.side.clone();
+        let mut mid: Vec<V3> = l.line.clone();
+        for j in 0..n {
+            let r = turn.min(j).min(n - 1 - j);
+            mid[j] = mul(l.line[j - r..=j + r].iter().fold([0.; 3], |a, p| add(a, *p)), 1. / (2 * r + 1) as f32);
+            let m = mul(there[j].iter().fold([0.; 3], |a, q| add(a, *q)), 1. / there[j].len() as f32);
+            let d = flat(there[j].iter().zip(behind).fold([0.; 3], |a, (q, b)| add(a, mul(sub(*q, m), b - mean))), ways[j]);
+            // Away from its middle, and beside that along it.
+            let out = flat(sub(l.line[j], mid[j]), ways[j]);
+            let far = ease(len(out) / (0.5 * self.g.style.curl[0] * self.g.cm).max(1e-6));
+            let round = cross(ways[j], unit(out));
+            let want = if len(out) < 1e-6 { l.side[j] } else { round };
+            let want = if dot(want, d) < 0. { mul(want, -1.) } else { want };
+            let was = if j > 0 { side[j - 1] } else { l.side[0] };
+            let own = if dot(l.side[j], want) < 0. { mul(l.side[j], -1.) } else { l.side[j] };
+            let s = unit(flat(add(mul(own, 1. - far), mul(want, far)), ways[j]));
+            side[j] = if len(s) < 0.5 { was } else if dot(s, was) < 0. { mul(s, -1.) } else { s };
+        }
+        for _ in 0..2 { for j in 1..n - 1 { let s = add(mul(side[j], 2.), add(side[j - 1], side[j + 1])); side[j] = unit(flat(s, ways[j])) } }
+        let up: Vec<V3> = (0..n).map(|j| {
+            let u = cross(side[j], ways[j]);
+            let to = add(mul(l.out[j], 0.15 * self.g.cm), sub(l.line[j], mid[j]));
+            if dot(u, to) < 0. { mul(u, -1.) } else { u }
+        }).collect();
+        let out = (0..n).map(|j| unit(add(mul(l.out[j], 0.6), up[j]))).collect();
+        Lock { side, up, out, ..l }
     }
 
     pub fn blunt(&self) -> bool { self.g.style.cut < 50. && self.g.style.layers < 0.2 }
@@ -277,7 +326,7 @@ impl<'a> Laying<'a> {
         let mut parts: Vec<Bit> = Vec::new();
         // One hair: where it goes, x from -1 to 1 and how far out from 0 to 1, by the share of the picture's length.
         let mut hair = |i: u32, lock: u32, from: f32, to: f32, steps: usize, at: &dyn Fn(f32) -> [f32; 3], fade: f32| {
-            let tint = g.look.tint(seed, i, seed.wrapping_add(lock)).striped(d.streak);
+            let tint = g.look.tint(seed, i, seed.wrapping_add(lock)).striped(if d.streak { luck(seed, lock, 96) < 0.65 } else { g.look.streak.is_some_and(|s| luck(seed, lock, 96) < 0.5 * s.1) });
             let id = (0.5 + 0.8 * (luck(seed, lock, 93) - 0.5) + 0.6 * (luck(seed, i, 93) - 0.5)).clamp(0., 1.);
             let own = mix(0.72, 1., luck(seed, i, 95));
             let mut was: Option<[f32; 2]> = None;
@@ -288,10 +337,10 @@ impl<'a> Laying<'a> {
                 let now = [(0.5 + 0.47 * x) * w, v * h];
                 if let Some(a) = was {
                     let (color, glow) = g.look.at(tint, v);
-                    let light = mix(0.30, 1., deep) * mix(0.55, 1., ease(v * d.long / (3.5 * g.cm))) * own * if d.of == Of::Under { 0.6 } else { 1. };
+                    let light = mix(if self.coiled() { 0.42 } else { 0.5 }, 1., deep) * mix(0.6, 1., ease(v * d.long / (3.5 * g.cm))) * own * if d.of == Of::Under { 0.6 } else { 1. };
                     let light = if matches!(d.of, Of::Loose | Of::Short) { mix(light, 1., 0.5) } else { light };
                     let thin = 1. - 0.55 * ease((u - 0.65) / 0.35);
-                    let ink = Ink { color: mul(color, mix(1., light, if self.coiled() { 0.7 } else if s.is_scalp() { 0.5 } else { 0.25 })), glow, light, id, rough: rough(g), lean };
+                    let ink = Ink { color: mul(color, mix(1., light, if self.coiled() { 0.7 } else if s.is_scalp() { 0.35 } else { 0.25 })), glow, light, id, rough: rough(g), lean };
                     parts.push((deep, a, now, half * thin, there * fade * mix(1., 0.75, ease((u - 0.8) / 0.2)), ink));
                 }
                 was = (x.abs() < 1.04).then_some(now);
@@ -335,9 +384,9 @@ impl<'a> Laying<'a> {
             }
         } else {
             // Tufts, wider and narrower, one before the other, each to a point of its own.
-            let (tufts, cover) = match d.of { Of::Mass => if s.is_scalp() { (6 + (luck(seed, 0, 1) * 3.) as u32, 1.45) } else { (5, 0.5) }, Of::Under => (7, 2.6), Of::Loose => (2, 0.16), Of::Short => (1, if matches!(s.comb, Comb::Brow) { 0.25 } else { 0.13 }) };
+            let (tufts, cover) = match d.of { Of::Mass => if s.is_scalp() { (6 + (luck(seed, 0, 1) * 3.) as u32, 1.45) } else { (5, 0.5) }, Of::Under => (7, 2.6), Of::Loose => (2, 0.16), Of::Short => (1, if matches!(s.comb, Comb::Brow) { 0.25 } else { 0. }) };
             let (blunt, scalp) = (self.blunt(), s.is_scalp());
-            let hairs = (2. * full * cover * if scalp { 1. } else { 0.85 }) as u32;
+            let hairs = if d.of == Of::Short && cover == 0. { 5 + (n % 5) } else { (2. * full * cover * if scalp { 1. } else { 0.85 }) as u32 };
             let clump = 0.5 * (s.clump[0] + s.clump[1]);
             struct Tuft { mid: f32, half: f32, end: f32, deep: f32, ways: [f32; 6] }
             let all: Vec<Tuft> = (0..tufts).map(|t| {
@@ -355,7 +404,7 @@ impl<'a> Laying<'a> {
                 let tuft = &all[t];
                 let astray = f(21) < if d.of == Of::Loose { 0.3 } else { 0.05 + 0.4 * s.fly };
                 let off = if d.of == Of::Short { 2.2 * f(22) - 1.1 } else { chance(seed, i, 22) * 0.95 }.clamp(-1.2, 1.2);
-                let to = if blunt { tuft.end - 0.025 * f(23).powi(2) } else { tuft.end * (1. - if matches!(s.comb, Comb::Brow) { 0.6 } else if d.of == Of::Short { 0.35 } else { if scalp { 0.24 + 0.2 * s.layers } else { 0.45 } } * f(23).powf(1.8)) } * if astray { 0.55 + 0.45 * f(24) } else { 1. };
+                let to = if blunt { tuft.end - 0.025 * f(23).powi(2) } else { tuft.end * (1. - if matches!(s.comb, Comb::Brow) { 0.6 } else if d.of == Of::Short { 0.7 } else { if scalp { 0.24 + 0.2 * s.layers } else { 0.45 } } * f(23).powf(1.8)) } * if astray { 0.55 + 0.45 * f(24) } else { 1. };
                 let begin = match d.of { Of::Short => 0.55, Of::Loose => 0.3, Of::Under => 0.7, Of::Mass => 1.3 } * f(25).powf(1.4) / per;
                 // What grows on a chin has no parting to start from: its hairs begin all along.
                 let begin = if matches!(s.comb, Comb::Brow) { 0.45 * f(25) } else if d.of == Of::Short { 0.6 * f(25) } else if scalp { begin.min(0.45) } else { 0.6 * f(25) };
@@ -380,6 +429,22 @@ impl<'a> Laying<'a> {
         parts.iter().for_each(|(_, a, b, half, there, ink)| out.line(*a, *b, *half, *there, ink));
         out.fill();
         out
+    }
+}
+
+/// Where a collar or a chin pushed a line out it turns sharper than hair does: there, and only there, it is made rounder.
+fn calm(line: &mut [V3], cm: f32) {
+    for _ in 0..40 {
+        let was = line.to_vec();
+        let mut done = true;
+        for j in 1..was.len() - 1 {
+            let (a, b) = (sub(was[j], was[j - 1]), sub(was[j + 1], was[j]));
+            let (x, y) = (len(a), len(b));
+            if x + y < 1e-9 { continue }
+            let bent = len(sub(unit(b), unit(a))) / (0.5 * (x + y)).max(0.4 * cm);
+            if bent * cm > 0.8 { done = false; line[j] = lerp(was[j], lerp(was[j - 1], was[j + 1], 0.5), 0.6) }
+        }
+        if done { break }
     }
 }
 
