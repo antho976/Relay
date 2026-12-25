@@ -184,7 +184,7 @@ fn made_files(m: &Value) -> Vec<String> {
     for list in ["assets", "figures", "landscapes"] {
         for e in m[list].as_array().into_iter().flatten() {
             out.extend(e["file"].as_str().map(str::to_string));
-            out.extend(e["lods"].as_array().into_iter().flatten().filter_map(|l| l["file"].as_str().map(str::to_string)));
+            out.extend(e["lods"].as_array().into_iter().flatten().chain([&e["strands"]]).filter_map(|l| l["file"].as_str().map(str::to_string)));
         }
     }
     for l in m["landscapes"].as_array().into_iter().flatten() {
@@ -823,6 +823,7 @@ impl Service {
                 }
             }
         }
+        let mut strands: std::collections::HashMap<String, Value> = Default::default();
         for m in &bodies {
             let n = &m.figure.name;
             let lods = m.lods.iter().enumerate().map(|(i, l)| (lod(n, i), crate::rig::glb::write(l))).collect::<Vec<_>>();
@@ -831,6 +832,11 @@ impl Service {
                 None => {
                     stage(&format!("{n}.glb"), &glb)?;
                     for (name, bytes) in lods { stage(&name, &bytes)? }
+                    if let Some((bytes, said)) = crate::groom::abc::written(&m.figure) {
+                        let file = format!("{n}_Groom.abc");
+                        stage(&file, &bytes)?;
+                        strands.insert(n.clone(), { let mut said = said; said["file"] = json!(file); said });
+                    }
                 }
                 Some(kit) => {
                     let sockets = recipe.figures.iter().filter(|f| f.name == *n).flat_map(|f| &f.bones).filter(|b| b.socket).map(|b| b.name.as_str()).filter(|b| m.figure.joint(b).is_some()).collect();
@@ -925,6 +931,8 @@ impl Service {
                 }
                 if let Some(c) = crate::mech::collision(f) { v["collision"] = c }
                 needed(&mut v, &m.stuffs, &f.mats);
+                // Its hair by the strand, for the engine's own groom; the strips in its .glb are for where that is off.
+                if let Some(s) = strands.get(&f.name) { v["strands"] = s.clone() }
                 if let Some(w) = wears.get(&f.name) { v["wears"] = w.clone() }
                 if !f.blend.is_empty() {
                     v["blend_spaces"] = json!(f.blend.iter().map(|(name, all)| json!({"name": format!("{name}Locomotion"), "axes": {"direction": [-180, 180], "speed": [0, all.iter().map(|s| s.speed).fold(0., f64::max)]}, "units": "degrees to its right, metres a second", "sync": "all in step: a left foot lands at the start of each", "samples": all})).collect::<Vec<_>>());

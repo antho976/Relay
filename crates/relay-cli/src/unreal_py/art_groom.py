@@ -1,0 +1,247 @@
+# Hair by the strand: relay-art writes it beside a figure's .glb (crates/relay-art/src/groom/abc.rs), and the engine's own Groom
+# draws it, finer than any strip. What comes of it, beside the mesh SK_X:
+#   GR_X          the strands, each point with its own width and colour
+#   GRB_X         what holds each root to the skin of SK_X
+#   MI_X_Groom    how they shine, of M_Art_Groom
+#   BP_X          the figure to put in a level: the mesh, its strands on it, and LODSync, which has both change at one distance
+# Strips and strands are never drawn together: the strips of the mesh's first version have a slot of their own, which BP_X alone
+# leaves empty (M_Art_Unseen), and the sparser versions' strips the slot `.._Far`. The strands are only drawn at the first. SK_X by
+# itself is as ever, with its strips at any distance: a game takes the one or the other.
+# Runs before import_art.py, which calls it.
+
+GROOM_PLUGINS = 'Unreal draws hair by the strand with its plugins "Groom" and "Alembic Groom Importer" (Edit, Plugins; in the .uproject HairStrands and AlembicHairImporter; restart). They are off here, so %s has its strips of hair alone, coarser near by. Switch them on and bring it again'
+
+# The engine keeps the roots of colours and gives them back as they are. Hair is darker by itself than a head of it, and what the
+# engine's many hairs scatter is reckoned lighter than relay-art draws it: `Richer` and `Bright` were measured against its pictures.
+GROOM_COLOR = """float3 C = Kept * Kept * Tint;
+float Most = max(max(C.r, C.g), max(C.b, 1e-4));
+return saturate(Bright * pow(Most, Deeper) * pow(C / Most, Richer));"""
+A_GROOM = (("Bright", 1.0), ("Deeper", 1.0), ("Richer", 0.75))
+
+
+def grow_groom(g):
+    M, P = unreal.MaterialShadingModel, unreal.MaterialProperty
+    g.m.set_editor_property("shading_model", M.MSM_HAIR)
+    g.m.set_editor_property("two_sided", True)
+    own = dict((name, (g.number(name, value), "")) for name, value in A_GROOM)
+    hair = g.new(unreal.MaterialExpressionHairAttributes, -900, g.down())
+    tint = g.color("Color", (1, 1, 1))
+    g.onto(g.hlsl(GROOM_COLOR, 3, "Each strand's own colour", Kept=(hair, "BaseColor"), Tint=(tint, ""), **own), "", P.MP_BASE_COLOR)
+    g.onto(g.number("Rough", 0.5), "", P.MP_ROUGHNESS)
+    g.onto(g.number("Shine", 0.3), "", P.MP_SPECULAR)
+    g.onto(g.number("Strays", 0.3), "", P.MP_METALLIC)
+    edit.set_material_usage(g.m, unreal.MaterialUsage.MATUSAGE_HAIR_STRANDS)
+
+
+def grow_unseen(g):
+    g.m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    g.onto(g.number("There", 0.0), "", unreal.MaterialProperty.MP_OPACITY_MASK)
+
+
+GROOMS = {"Groom": grow_groom, "Unseen": grow_unseen}
+
+
+def groom_ready():
+    """Whether both plugins are there: the one that draws strands, and the one that reads them."""
+    on = unreal.PluginBlueprintLibrary.get_enabled_plugin_names() if hasattr(unreal, "PluginBlueprintLibrary") else ["AlembicHairImporter"]
+    return hasattr(unreal, "GroomAsset") and hasattr(unreal, "GroomImportOptions") and "AlembicHairImporter" in [str(name) for name in on]
+
+
+def groom_look(said):
+    """What the first groom, the head's or the coat, says of all."""
+    first = said["groups"][0]
+    shine, wet = first["shine"], first["wet"]
+    values = {"Rough": max(0.12, min(0.8, 0.5 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3}
+    if first["coat"]:
+        values.update(Rough=0.7, Shine=0.12, Richer=1.0)  # gray by the engine, not by us
+    return values
+
+
+def groom_instance(path, said):
+    had = load(path) if asset_exists(path) else None
+    values = groom_look(said)
+    word = json.dumps(values, sort_keys=True)
+    if had is not None and had.get_editor_property("parent") is not None:  # without one it holds nothing that somebody changed
+        if tag(had, "RelaySays") == word:
+            our_parent("Groom")
+            answer["unchanged"].append(short(path))
+            return had
+        if not tag(had, "RelaySays") or json.loads(tag(had, "RelayLooks")) != shown_by(had, {"numbers": values, "maps": {}}):
+            say("kept", "%s, which was changed in Unreal" % short(path))
+            return had
+    mi = had or tools.create_asset(short(path), path.rsplit("/", 1)[0], unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    edit.set_material_instance_parent(mi, our_parent("Groom"))
+    for name, value in values.items():
+        edit.set_material_instance_scalar_parameter_value(mi, name, value)
+    edit.update_material_instance(mi)
+    tag(mi, "RelaySays", word)
+    tag(mi, "RelayLooks", json.dumps(shown_by(mi, {"numbers": values, "maps": {}})))
+    touch(mi)
+    answer["renewed" if had else "new"].append(short(path))
+    return mi
+
+
+def read_strands(path, said):
+    """The groom asset, made or read anew where it stands: what refers to it keeps hold of it."""
+    ask = unreal.AssetImportTask()
+    for key, value in dict(filename=said["file"], destination_path=path.rsplit("/", 1)[0], destination_name=short(path), automated=True, save=False, replace_existing=True, options=unreal.GroomImportOptions()).items():
+        ask.set_editor_property(key, value)
+    tools.import_asset_tasks([ask])
+    made = unreal.load_asset(path) if asset_exists(path) else None
+    return made if kind(made) == "GroomAsset" and len(made.get_editor_property("hair_groups_info")) == len(said["groups"]) else None
+
+
+def as_far_as(groom, mesh_lods, mi):
+    """Its versions are the mesh's: whole at the first, and none where strips take over."""
+    groups = []
+    for _ in groom.get_editor_property("hair_groups_info"):
+        lods = []
+        for at in range(mesh_lods):
+            one = unreal.HairLODSettings()
+            for key, value in dict(curve_decimation=1.0, vertex_decimation=1.0, angular_threshold=0.0, screen_size=[1.0, 0.5, 0.25, 0.125][min(at, 3)], thickness_scale=1.0, visible=at == 0, geometry_type=unreal.GroomGeometryType.STRANDS).items():
+                one.set_editor_property(key, value)
+            lods.append(one)
+        of = unreal.HairGroupsLOD()
+        of.set_editor_property("lods", lods)
+        groups.append(of)
+    groom.set_editor_property("hair_groups_lod", groups)
+    groom.set_editor_property("lod_mode", unreal.GroomLODMode.MANUAL)
+    slot = unreal.HairGroupsMaterial()
+    slot.set_editor_property("material", mi)
+    groom.set_editor_property("hair_groups_materials", [slot])  # one of no name: all groups are of it
+
+
+def far_strips(mesh, hairy):
+    """Strips of the sparser versions in slots of their own, of the same look; how many versions the mesh has."""
+    by = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
+    many = by.get_lod_count(mesh)
+    if many < 2 or not hasattr(by, "set_section_material_slot"):
+        return 1
+    names = [slot for slot, _ in slots(mesh)]
+    for slot in hairy:
+        far = slot + "_Far"
+        looks_ = dict(slots(mesh))[slot]
+        if far not in names:
+            by.add_material_slot(mesh, far, looks_ or "")
+            touch(mesh)
+        elif dict(slots(mesh))[far] != looks_ and looks_:
+            put_on(mesh, {far: load(looks_, "material")})
+            touch(mesh)
+        for lod in range(1, many):
+            for section in range(by.get_num_sections(mesh, lod)):
+                if by.get_lod_material_slot(mesh, lod, section) == names.index(slot):
+                    by.set_section_material_slot(mesh, lod, section, far)
+                    touch(mesh)
+    return many
+
+
+def whole_figure(path, mesh, groom, binding, hairy):
+    """BP_X, once: afterwards it is the game's own, and only what it is of is looked after."""
+    names = [slot for slot, _ in slots(mesh)]
+    order, by, lib_ = json.dumps(names), unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
+    leave_out = lambda part_: part_.set_editor_property("override_materials", [our_parent("Unseen") if name in hairy else None for name in names])
+    if asset_exists(path):
+        bp = load(path)
+        # What it leaves out it knows by its place among the slots, and a new file may have others.
+        old = tag(bp, "RelaySlots")
+        if kind(bp) != "Blueprint" or old in ("", order):
+            answer["unchanged"].append(short(path))
+            return
+        for handle in by.k2_gather_subobject_data_for_blueprint(bp):
+            part_ = lib_.get_object_for_blueprint(lib_.get_data(handle), bp)
+            if kind(part_) == "SkeletalMeshComponent":
+                leave_out(part_)
+        unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+        tag(bp, "RelaySlots", order)
+        touch(bp)
+        answer["renewed"].append(short(path))
+        return
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", unreal.Actor)
+    bp = tools.create_asset(short(path), path.rsplit("/", 1)[0], unreal.Blueprint, factory)
+    top = by.k2_gather_subobject_data_for_blueprint(bp)[0]
+
+    def part(cls, name, under):
+        ask = unreal.AddNewSubobjectParams()
+        for key, value in dict(parent_handle=under, new_class=cls, blueprint_context=bp).items():
+            ask.set_editor_property(key, value)
+        handle, why = by.add_new_subobject(ask)
+        if not lib_.is_handle_valid(handle):
+            raise RuntimeError("no %s could be added to %s: %s" % (name, short(path), why))
+        by.rename_subobject(handle, name)
+        return handle, lib_.get_object_for_blueprint(lib_.get_data(handle), bp)
+
+    body, mesh_ = part(unreal.SkeletalMeshComponent, "Mesh", top)
+    mesh_.set_editor_property("skeletal_mesh_asset", mesh)
+    leave_out(mesh_)
+    _, hair = part(unreal.GroomComponent, "Groom", body)
+    hair.set_editor_property("groom_asset", groom)
+    hair.set_editor_property("binding_asset", binding)
+    _, together = part(unreal.LODSyncComponent, "LODSync", top)
+    pair = []
+    for name, how in (("Mesh", unreal.SyncOption.DRIVE), ("Groom", unreal.SyncOption.PASSIVE)):
+        one = unreal.ComponentSync()
+        one.set_editor_property("name", name)
+        one.set_editor_property("sync_option", how)
+        pair.append(one)
+    together.set_editor_property("components_to_sync", pair)
+    unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+    tag(bp, "RelaySlots", order)
+    touch(bp)
+    say("new", short(path))
+
+
+def strands(mesh, facts, folder):
+    """All of it, for a figure that has strands."""
+    said = facts.get("strands")
+    if not said:
+        return
+    if not groom_ready():
+        say("notes", GROOM_PLUGINS % mesh.get_name())
+        return
+    plain = facts["name"][3:] if facts["name"].startswith("SK_") else facts["name"]
+    at = lambda front: "%s/%s_%s" % (folder, front, plain)
+    began = time.time()
+    hairy = [m["name"] for m in facts["materials"] if (m.get("special") or {}).get("kind") in ("Hair", "Fur") and m["name"] in dict(slots(mesh))]
+    many = far_strips(mesh, hairy)
+    mi = groom_instance("%s/MI_%s_Groom" % (folder, plain), said)
+    path = at("GR")
+    had = unreal.load_asset(path) if asset_exists(path) else None
+    word = "%s %d" % (said["md5"], many)
+    if had is not None and kind(had) != "GroomAsset":
+        say("failed", "%s is there and is a %s: the strands were not brought" % (path, kind(had)))
+        return
+    fresh = had is None or tag(had, "RelayStrands") != word or bool(ARGS.get("all"))
+    groom = had
+    if fresh:
+        groom = read_strands(path, said)
+        if groom is None:
+            say("failed", "%s: the engine read no strands out of %s" % (short(path), os.path.basename(said["file"])))
+            return
+        as_far_as(groom, many, mi)
+        tag(groom, "RelayStrands", word)
+        touch(groom)
+    answer["unchanged" if not fresh else "renewed" if had else "new"].append(short(path))
+    path = at("GRB")
+    binding = unreal.load_asset(path) if asset_exists(path) else None
+    held = "%s %s" % (word, facts["part"])
+    if binding is None or tag(binding, "RelayStrands") != held or ARGS.get("all"):
+        was = binding is not None
+        if was:
+            # Told of a property, the engine reckons it anew. By its own build() the hair is off the head until the editor is started again.
+            binding.set_editor_property("groom", groom)
+            binding.set_editor_property("target_skeletal_mesh", mesh)
+        else:
+            binding = unreal.GroomLibrary.create_new_groom_binding_asset_with_path(path, groom, mesh, 100, None, 0)
+        if binding is None:
+            say("failed", "%s: the roots of its hair could not be bound to the skin of %s" % (short(path), mesh.get_name()))
+            return
+        tag(binding, "RelayStrands", held)
+        touch(binding)
+        answer["renewed" if was else "new"].append(short(path))
+    else:
+        answer["unchanged"].append(short(path))
+    whole_figure(at("BP"), mesh, groom, binding, hairy)
+    checked.setdefault(mesh.get_name(), {})["strands"] = {"strands": said["strands"], "points": said["points"], "file_mb": said["mb"], "seconds": round(time.time() - began, 1)}
+    far = "and its strips from its second version on" if many > 1 else "at every distance (its file has no sparser versions, or this editor cannot part their strips from the first's)"
+    say("notes", "BP_%s is %s with its hair by the strand near by %s: put that one in a level. %s alone has strips at every distance. A game that shows it needs the plugin Groom (HairStrands)" % (plain, mesh.get_name(), far, mesh.get_name()))
