@@ -62,8 +62,8 @@ p.strew(moss, per_m2=.8, slope=(0, 50), far=(0, 35), thin=10, clump=.85, patch=2
 /// Leaves under what throws some.
 /// Trunks that lie in a wood, and a dead one that still stands.
 const DOWN: &str = r##"
-log = [one("SM_NearLog%d" % k, world.plant("log", height=h, width=w, seed=130 + k), mats={"Bark": "NearTwig", "Wood": "NearTwig"}) for k, h, w in [(1, .5, 7), (2, .34, 9.5)]]
-snag = one("SM_NearSnag", world.plant("snag", height=5.5, seed=133), mats={"Bark": "NearTwig", "Wood": "NearTwig"})
+log = [one("SM_NearLog%d" % k, world.plant("log", height=h, width=w, seed=130 + k), mats={"Bark": "NearDead", "Wood": "NearDead"}) for k, h, w in [(1, .5, 7), (2, .34, 9.5)]]
+snag = one("SM_NearSnag", world.plant("snag", height=5.5, seed=133), mats={"Bark": "NearDead", "Wood": "NearDead"})
 p.strew({log[0]: 2, log[1]: 3}, per_m2=.0045, slope=(0, 34), far=(5, 260), clump=.7, patch=26, keep=5, scale=(.55, 1.25), sink=.06, tilt=1, tint=.3, seed=134)
 p.strew(snag, per_m2=.0008, slope=(0, 36), far=(9, 320), keep=12, scale=(.6, 1.5), tint=.25, seed=135)
 "##;
@@ -386,7 +386,7 @@ pub fn grow(r: &mut Recipe) {
         a.parts.iter_mut().for_each(|p| p.span = span.clone());
         r.assets.push(a);
     }
-    for (name, like) in [("NearStone", "river rock"), ("NearTwig", "bark")] {
+    for (name, like) in [("NearStone", "river rock"), ("NearTwig", "bark"), ("NearDead", "dark bark")] {
         if !r.covers.iter().any(|c| c.name == name) { crate::star_cover::plain(r, name, like, span.clone()) }
     }
     if let Some(p) = &mut r.place { p.items.extend(said.into_iter().map(Item::Strew)) }

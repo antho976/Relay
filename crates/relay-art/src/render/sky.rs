@@ -932,8 +932,8 @@ impl Weather {
             let wood = 1. - crate::sculpt::grid::smoothstep(0.10, 0.30, high + (spur(a * 1.3) - 0.5) * 0.3);
             let own: V3 = each(|c| { let rock = [0.17, 0.155, 0.145][c]; let x = rock + ([0.050, 0.068, 0.040][c] - rock) * wood; x + ([0.72, 0.76, 0.82][c] - x) * snow });
             let lit: V3 = each(|c| own[c] * (self.sun[c] * sun / PI + self.shade[c] * (0.55 + 0.45 * n[2])));
-            // So much of its own is left past the air before it; most low down, where the haze lies.
-            let left = ([0.20f32, 0.36, 0.56][row]).powf(0.6 + 0.4 * self.air.dust.min(2.)) * crate::sculpt::grid::smoothstep(0., 0.05, up);
+            // So much of its own is left past the air before it; least low down, where the haze lies, but the plain at its foot is no bright line.
+            let left = ([0.20f32, 0.36, 0.56][row]).powf(0.6 + 0.4 * self.air.dust.min(2.)) * (0.5 + 0.5 * crate::sculpt::grid::smoothstep(0., 0.05, up)) * (1. - crate::sculpt::grid::smoothstep(0.03, 0.12, -up));
             let seen: V3 = each(|c| lit[c] * left + fade[c] * [0.86, 0.90, 0.97][c] * (1. - left));
             l = each(|c| l[c] * (1. - there) + seen[c] * there);
         }

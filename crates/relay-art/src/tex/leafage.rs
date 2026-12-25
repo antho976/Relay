@@ -22,6 +22,9 @@ pub enum Edge { Whole, Lobed, Long }
 const SIDE: usize = 2048;
 const LEAF: usize = 512;
 
+/// One needle: how high it lies, its two ends, its two colours, how much light is on it.
+type Hair = (f32, [f32; 2], [f32; 2], [V3; 2], f32);
+
 /// Where a picture lies in the whole, from its left and top: how far over and down, how wide and how high, 0 to 1.
 pub type Tile = [f32; 4];
 
@@ -151,7 +154,7 @@ fn twig(s: &mut Sheet, of: &Twig, c: &Tones, d: &mut Dice) {
         }
         (of.p[0], [1., 0.])
     };
-    let mut all: Vec<(f32, [f32; 2], [f32; 2], [V3; 2], f32)> = Vec::new();
+    let mut all: Vec<Hair> = Vec::new();
     let n = (whole / of.step).ceil() as usize;
     for i in 0..n {
         let t = (i as f32 + d.next() as f32) / n as f32;
@@ -172,7 +175,7 @@ fn twig(s: &mut Sheet, of: &Twig, c: &Tones, d: &mut Dice) {
     }
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
     let half = all.partition_point(|x| x.0 < 0.15);
-    let lay = |s: &mut Sheet, x: &[(f32, [f32; 2], [f32; 2], [V3; 2], f32)]| x.iter().for_each(|(_, a, b, c, k)| s.draw(*a, *b, [of.wide * k * 0.5, of.wide * k * 0.24], *c, 1.));
+    let lay = |s: &mut Sheet, x: &[Hair]| x.iter().for_each(|(_, a, b, c, k)| s.draw(*a, *b, [of.wide * k * 0.5, of.wide * k * 0.24], *c, 1.));
     lay(s, &all[..half]);
     for (i, w) in of.p.windows(2).enumerate() {
         let r = |i: usize| of.bark * (1. - 0.7 * i as f32 / runs.len() as f32);
@@ -260,6 +263,7 @@ fn outline(edge: Edge, t: f32) -> f32 {
 
 impl Sheet {
     /// One leaf from `at` along `a`, `long` pixels: its middle line, the veins that leave it, a side in the light and one away from it.
+    #[allow(clippy::too_many_arguments)]
     fn leaf(&mut self, at: [f32; 2], a: f32, long: f32, edge: Edge, tones: [V3; 3], lean: [f32; 2], squint: f32, seed: u32) {
         let (sn, cs) = a.sin_cos();
         let reach = long * 1.02;
