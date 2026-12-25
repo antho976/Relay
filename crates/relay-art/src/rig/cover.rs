@@ -36,8 +36,7 @@ impl<'a> Faced<'a> {
 /// The faces a garment covers for good: straight out from each of their points, and from those
 /// round them, there is cloth near, well in from its edges. `side` gives none for faces that
 /// are not under it, and which way out is from them: 1 the way they face, -1 behind the inner side of another garment.
-/// `inner`: whether a face of the cloth, met going that way, is met from the side of the body.
-pub fn under(on: &Faced, (cloth, inner): (&Bvh, &(dyn Fn(u32, V3) -> bool + Sync)), edges: &[V3], side: &(dyn Fn(usize) -> Option<f32> + Sync)) -> Vec<usize> {
+pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], side: &(dyn Fn(usize) -> Option<f32> + Sync)) -> Vec<usize> {
     let m = on.m;
     let rim = Bvh::new(edges.iter().map(|p| [*p; 3]).collect());
     // From farther off than a tenth more than its own half width no cloth is all round a point: of the ways `closed` looks,
@@ -49,12 +48,9 @@ pub fn under(on: &Faced, (cloth, inner): (&Bvh, &(dyn Fn(u32, V3) -> bool + Sync
         let s = on.round(v).iter().filter_map(|t| side(*t as usize)).reduce(f32::max)?;
         let n = on.normal[v];
         let out = mul(n, s);
-        let straight = cloth.ray(sub(*p, mul(out, 0.001)), out, DEEP).is_some_and(|h| inner(h.tri, out) && rim.nearest(*p, h.t * SEEN).is_none());
+        let straight = cloth.ray(sub(*p, mul(out, 0.001)), out, DEEP).is_some_and(|h| rim.nearest(*p, h.t * SEEN).is_none());
         // Down a collar that stands off the neck one sees the shoulder, with the shirt straight over it.
-        let gone = rim.nearest(*p, RIM).is_none() && if straight { free(cloth, *p, out, 1.).nth(PEEK).is_none() } else {
-            // A palm looks at nothing but a coat's side, and is not in it: what is nearest to it is the coat's outer side.
-            cloth.nearest(*p, 0.1).is_some_and(|n| inner(n.2, sub(n.1, *p))) && closed(cloth, *p, out, 1.)
-        };
+        let gone = rim.nearest(*p, RIM).is_none() && if straight { free(cloth, *p, out, 1.).nth(PEEK).is_none() } else { closed(cloth, *p, out, 1.) };
         gone.then_some(v as u32)
     }).collect();
     if hits.is_empty() { return Vec::new() }

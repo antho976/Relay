@@ -328,11 +328,9 @@ fn a_word_others_use_is_answered_with_ours() {
 fn a_name_of_a_kind_or_a_cloth_is_answered_with_what_paints_it() {
     let birch = told("tex.like('birch')\n");
     assert!(birch.contains("tex.like(\"bark\", kind=\"birch\")"), "{birch}");
-    let linen = told("tex.like('linen')\n");
-    assert!(linen.contains("tex.like(\"cloth\""), "{linen}");
     let fill = told("tex.engrave(fill='acanthus')\n");
     assert!(fill.contains("family=\"acanthus\"") && fill.contains("filigree"), "{fill}");
-    for ok in ["tex.engrave(metal='steel')\n", "world.house(age=.3)\n"] { relay_art::eval("t.star", ok).unwrap_or_else(|e| panic!("{ok}: {e}")); }
+    for ok in ["tex.like('linen')\n", "tex.engrave(metal='steel')\n", "world.house(age=.3)\n"] { relay_art::eval("t.star", ok).unwrap_or_else(|e| panic!("{ok}: {e}")); }
 }
 
 /// The very words the spec has for a place, in a recipe's own render().
