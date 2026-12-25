@@ -177,7 +177,11 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
     let up = sub(head, neck);
     let nk = len(up);
     let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 + 0.10 * heavy * (1.5 - x.neck).clamp(0., 0.5) * 2.) * s * x.neck;
-    let rings = [(-0.10 * s, 0.85), (-0.05 * s, 1.12), (0., 1.10), (nk * 0.5, 1.0), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2]));
+    let rings = [(-0.10 * s, 0.85), (-0.05 * s, 1.12), (0., 1.10), (nk * 0.5, 1.0), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| {
+        // The girth of such a neck is behind and beside it: before, its throat goes in under the jaw, or the jaw would stand in a collar.
+        let throat = 1. + ((1.14 / x.neck).min(1.) - 1.) * ((at + 0.02 * s) / (0.5 * nk + 0.02 * s)).clamp(0., 1.);
+        ring(at, [thick * k, thick * k, thick * k * 1.02 * throat, thick * k * 1.04], [0.; 2])
+    });
     m.put(Shape::Limb(Box::new(Limb::new(add(neck, v(0., -0.004, 0.)), add(up, v(0., 0.014, 0.)), [-1., 0., 0.], &rings, [0.04 * s, 0.03 * s]))), What::Join(0.045 * s), false);
     if x.slope > 0. {
         let r = x.slope;
@@ -227,8 +231,10 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
     m.put(Shape::Limb(Box::new(limb(arm, elbow, &[
         (-0.04, [0.034, 0.040, 0.040, 0.038]), (0.10, [0.037, 0.040, 0.041, 0.040]), (0.30, [0.035, 0.037, 0.037, 0.037]), (0.55, [0.031, 0.032, 0.033, 0.033]), (0.78, [0.029, 0.030, 0.030, 0.030]), (0.92, [0.030, 0.031, 0.028, 0.028]), (1.03, [0.029, 0.031, 0.027, 0.027]),
     ], 1.12 * ab * x.arm[0]))), What::Join(0.040 * s), true);
+    // What makes a forearm thick ends in sinew: its wrist is bone, and the hand stands off it.
+    let narrow = x.arm[1].powf(-0.38);
     m.put(Shape::Limb(Box::new(limb(elbow, wrist, &[
-        (-0.05, [0.029, 0.030, 0.027, 0.027]), (0.08, [0.029, 0.029, 0.029, 0.028]), (0.22, [0.028, 0.028, 0.030, 0.028]), (0.42, [0.0255, 0.0255, 0.029, 0.027]), (0.68, [0.021, 0.021, 0.026, 0.025]), (0.90, [0.0185, 0.0185, 0.0265, 0.0255]), (1.0, [0.0180, 0.0180, 0.0265, 0.0260]), (1.05, [0.0175, 0.0180, 0.0265, 0.0260]),
+        (-0.05, [0.029, 0.030, 0.027, 0.027]), (0.08, [0.029, 0.029, 0.029, 0.028]), (0.22, [0.028, 0.028, 0.030, 0.028]), (0.42, [0.0255, 0.0255, 0.029, 0.027]), (0.68, [0.021, 0.021, 0.026, 0.025]), (0.90, [0.0185, 0.0185, 0.0265, 0.0255].map(|r| r * narrow)), (1.0, [0.0180, 0.0180, 0.0265, 0.0260].map(|r| r * narrow)), (1.05, [0.0175, 0.0180, 0.0265, 0.0260].map(|r| r * narrow)),
     ], 1.05 * ab * x.arm[1]))), What::Join(0.016 * s), true);
     super::hand::hand(&mut m, h, b, ab * (0.4 + 0.6 * x.arm[1]));
 

@@ -21,7 +21,7 @@ pub struct Uneven {
 
 impl Uneven {
     pub fn of(h: &HumanRecipe, f: &Face) -> Option<Uneven> {
-        let much = { let x = h.face("uneven"); if x < 0. { 1. + x.max(-1.) } else { 1. + 1.6 * x } };
+        let much = { let x = h.face("uneven"); if x < 0. { 1. + x.max(-1.) } else { 1. + 1.6 * x } } * if super::brute::of(&h.kind).is_some() { 2.2 } else { 1. };
         let bend = h.face("nose_bend");
         if much < 1e-3 && bend.abs() < 1e-3 { return None }
         // Which way, and never nothing at all.
