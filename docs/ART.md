@@ -1187,7 +1187,9 @@ holds the two to each other for each material and light. `drawn_by` in the answe
 
 A pixel's light is the same however the work was cut, for what it adds up is added in the order of its samples; so a busy card, a
 small one and a picture in bands give the same bytes. Another card or driver may differ in the last digits, as another
-processor does. To teach it a new material, thing or volume, begin at the head of `src/render/gpu/mod.rs`. Until that is done
+processor does. What it costs beside the processor is in `docs/perf/ART-GPU-2026-12-24.md`: a character of 364,000 triangles
+at 620 x 1040 in 0.7 s for 5 to 8, a draft in 0.2, 1080p in 1.7, a 900 x 900 portrait with 80,000 strands of hair in 9.4 for 27.
+To teach it a new material, thing or volume, begin at the head of `src/render/gpu/mod.rs`. Until that is done
 relay-art does not compile with a new field of a material, a light or the air: `named` in `gpu/load.rs` asks what to do with it.
 
 ## Atmosphere
