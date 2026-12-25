@@ -244,7 +244,7 @@ f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, sl
   block stacked stiletto cone wedge; mats={"sole", "heel", "lining", "lace", "metal", "thread"}
   A heel more than 3.4 cm over sole and platform stands the foot up in any closed kind, and every clip made here walks so.
   The body is raised onto its soles; the floor stays z = 0. Give the height by heel=, never by turning foot bones.
-  Trousers go into what is high and over what is low, or say tuck=. Never wear() for footwear: that is a foot with toes, painted.
+  Trousers go into what is high and over what is low, added before or after, or say tuck=. Never wear() for footwear: that is a foot with toes, painted.
 f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mats={}, tuck, hide, fine)
   a pair on its hands: fitted fingerless work gauntlet mitten. cuff: up the arm in metres; fingers: share of them it covers.
   Say it before f.grip: hands close by the glove.
@@ -653,7 +653,7 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
   A stiff thing that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
-  A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 60 bones; on_limbs_mm: how
+  A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 64 bones; on_limbs_mm: how
   near where a limb would show); clothes a deep pose still comes through get shapes of their own, fold_01 .., morph targets the
   clip plays by itself. With clips, what never shows under clothes is cut away: add all of them before you judge a build; hide=False on a garment keeps it.
 The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;

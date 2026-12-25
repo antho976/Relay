@@ -22,11 +22,14 @@ const LAYERS: f32 = 0.022;
 
 pub(super) struct Seg { pub a: V3, pub b: V3, n: V3, line: usize }
 
+/// The first thing worn is looked for so far out: a padded suit is as thick as three fingers.
+const THICK: f32 = 0.055;
+
 /// The outermost of what is worn over a place of the body, on the way out: how far.
 fn over(tree: &Bvh, p: V3, d: V3) -> Option<f32> {
     let (mut from, mut far) = (-0.004f32, None::<f32>);
     loop {
-        let most = far.map_or(0.03, |f| LAYERS - (from - f));
+        let most = far.map_or(THICK, |f| LAYERS - (from - f));
         let Some(h) = tree.ray(add(p, mul(d, from)), d, most) else { return far };
         let [x, y, z] = tree.triangles()[h.tri as usize];
         from += h.t + 2e-5;

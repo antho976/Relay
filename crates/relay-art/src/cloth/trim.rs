@@ -20,6 +20,9 @@ use std::sync::Arc;
 mod lapel;
 mod trousers;
 
+/// How low lapels go on a front from `lo` up to `hi`.
+pub(super) fn lapel_ends(lo: f64, hi: f64) -> f64 { lapel::ends(lo as f32, hi as f32) as f64 }
+
 /// What a garment has sewn on it when nothing is said of that.
 pub const USUAL: &[(&str, &[&str])] = &[
     ("shirt", &["collar", "cuffs", "placket"]),

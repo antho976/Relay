@@ -387,6 +387,9 @@ pub struct Wear {
     pub skirt: Option<f64>,
     /// How far apart the edges of a front left open are.
     pub open: Option<f64>,
+    /// It has lapels: the open front is cut away to a V that they turn back from.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub vee: bool,
     pub cuts: Vec<CutOff>,
     /// The edges that keep their place on the body.
     pub hold: Vec<String>,

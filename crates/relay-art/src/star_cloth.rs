@@ -389,7 +389,11 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         }
         let pieces = drawn(&b, heap)?;
         // As far off and as coarse as on a person, cloth on a body under two thirds as tall would lie from its shin onto its foot.
-        let small = (tall(&b, eval).unwrap_or(1.) * 1.5).min(1.); // that there is no body is said after what is wrong here
+        let tall = tall(&b, eval).unwrap_or(1.); // that there is no body is said after what is wrong here
+        let small = (tall * 1.5).min(1.);
+        // A child's clothes have no waist.
+        let child = ((0.82 - tall) / 0.08).clamp(0., 1.);
+        let fit = fit.map(|f| crate::cloth::fit::Fit { straight: f.straight + (1. - f.straight) * child, ..f });
         let w = Wear {
             on: Shape::Solid(Box::new(Solid::File { path: String::new(), only: None })),
             sleeve: fault("cloth.wear() `sleeve`", b.f64("sleeve", k.sleeve)?, 0., 1.)?,
@@ -400,6 +404,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             long: fault("cloth.wear() `long`", b.f64("long", long)?, 0.7, 2.)?,
             skirt: some("skirt", k.skirt.filter(|_| known.is_some()))?,
             open,
+            vee: trim.lapels > 0.,
             cuts,
             hold,
             hood: hood == "up",

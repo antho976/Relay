@@ -208,6 +208,9 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
     let fork = !sewn.points.iter().any(|p| p.1);
     let wide = if fork { HOLE[2] } else { HOLE[0] };
     let hole = if limbs { from_hole(sewn, &near, &own, wide) } else { vec![f32::MAX; pts.len()] };
+    // The hem of a short sleeve is a finger under the armpit, and goes with its arm all the same.
+    let hem = rim(&sewn.tris).into_iter().filter(|v| sewn.points[*v as usize].1).map(|v| hole[v as usize]).fold(f32::MAX, f32::min);
+    let sleeve = HOLE[1].min((hem * 0.5).max(0.012));
     // Where the one leg's cloth meets the other's: not from thread to thread, but each a long way down its own.
     let (own, forked) = if fork && limbs {
         let most = FORK * super::poke::size(f);
@@ -243,7 +246,7 @@ fn sheet(sewn: &Sewn, under: &Figure, f: &Figure, limbs: bool) -> Vec<Weights> {
         let most = most.min(hem * 0.9);
         (laid(sewn, &near, own, &far, most), far.into_iter().map(|d| (d / most).min(1.)).collect())
     } else { (own, Vec::new()) };
-    let keep: Vec<f32> = on.iter().zip(&hole).zip(&sewn.points).enumerate().map(|(v, ((o, d), s))| { let x = ((FAR - o.2) / (FAR - NEAR)).clamp(0., 1.); let e = (d / if s.1 { HOLE[1] } else { wide }).min(forked.get(v).copied().unwrap_or(1.)); (0.6 * x * x * x) * e * e + 0.002 }).collect();
+    let keep: Vec<f32> = on.iter().zip(&hole).zip(&sewn.points).enumerate().map(|(v, ((o, d), s))| { let x = ((FAR - o.2) / (FAR - NEAR)).clamp(0., 1.); let e = (d / if s.1 { sleeve } else { wide }).min(forked.get(v).copied().unwrap_or(1.)); (0.6 * x * x * x) * e * e + 0.002 }).collect();
     // Each time carries it on by one thread of the sheet, and so far takes that many squared.
     let step = sewn.tris.iter().map(|t| len(sub(pts[t[0] as usize], pts[t[1] as usize]))).sum::<f32>() / sewn.tris.len().max(1) as f32;
     let times = if !limbs { 80 } else { ((wide * 0.8 / step.max(1e-4)).powi(2) as usize).clamp(80, 400) };
@@ -336,14 +339,22 @@ pub(super) fn back(f: &Figure) -> Vec<u16> {
     std::iter::once("pelvis".to_string()).chain((1..10).map(|i| format!("spine_{i:02}"))).filter_map(|n| names.iter().position(|x| *x == n).map(|i| i as u16)).collect()
 }
 
+/// How many times at most a garment's weights are tried in the poses a body takes.
+const TURNS: usize = 16;
+
 /// The weights changed until the garment stays outside of what is under it, tried in the poses a body
 /// takes: where it went inside it is given shares of the bones that take it out again.
 fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<Weights> {
     let body = seen(under);
     let bones = Figure { joints: f.joints.clone(), skin: under.skin.clone(), ..Default::default() };
+    // A sleeve is asked of its arm alone first: in an armpit the side is nearer, and what is deep in the arm is outside of that.
+    let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect();
+    let arm = crate::cloth::wear::arm_bones(f, &names);
+    let of_arm: Vec<bool> = under.skin.iter().map(|h| h.iter().filter(|(j, _)| arm[*j as usize]).map(|x| x.1).sum::<f32>() > 0.6).collect();
+    let arms: Vec<[u32; 3]> = if sewn.points.iter().any(|p| p.1) { body.iter().filter(|t| t.iter().all(|v| of_arm[*v as usize])).copied().collect() } else { Vec::new() };
     let poses: Vec<Pose> = super::range::poses(&bones, true).iter().map(|p| {
         let by = f.moves(p);
-        Pose { wall: Skin::new(under, &body, &by), by }
+        Pose { wall: Skin::new(under, &body, &by), arm: Skin::new(under, &arms, &by).open(&arms, under.mesh.vertices()), by }
     }).collect();
     let pts: Vec<V3> = sewn.points.iter().map(|p| p.0).collect();
     let near = round(&sewn.tris, pts.len());
@@ -352,13 +363,16 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
     let gap: Vec<f32> = pts.par_iter().map(|p| rest.off(*p, 0.05).map_or(CLEAR, |o| o.0.clamp(0.0005, CLEAR))).collect();
     let mut hot = vec![0f32; pts.len()];
     let back = back(f);
-    for _ in 0..6 {
+    // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
+    let sleeved = !arms.is_empty();
+    for turn in 0..if sleeved { TURNS } else { 6 } {
         w.iter_mut().for_each(|w| *w = few(std::mem::take(w), 4, &back));
         let next: Vec<Option<Weights>> = (0..pts.len()).into_par_iter().with_min_len(64).map(|v| {
             // Where each pose would have it.
             let goals: Vec<(V3, bool)> = poses.iter().map(|p| {
                 let at = placed(&p.by, &w[v], pts[v]);
-                match p.wall.off(at, 0.06) {
+                let own = if sewn.points[v].1 { p.arm.off(at, 0.03).filter(|o| o.0 < gap[v]) } else { None };
+                match own.or_else(|| p.wall.off(at, 0.06)) {
                     Some((d, n)) if d < gap[v] => (add(at, mul(n, gap[v] - d)), true),
                     _ => (at, false),
                 }
@@ -386,9 +400,11 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
         for ((w, n), h) in w.iter_mut().zip(next).zip(&mut hot) {
             if let Some(n) = n { (*w, *h) = (n, 1.) }
         }
-        // What changed is evened out into what is round it, and held to by the rest.
+        // What changed is evened out into what is round it, and held to by the rest: less each time, or a
+        // sleeve's hem would come to rest between what its arm asks and what the side beside it has.
+        let own = if sleeved { (0.3 * 1.3f32.powi(turn as i32)).min(4.) } else { 0.3 };
         for _ in 0..3 { hot = (0..hot.len()).map(|v| near[v].iter().map(|i| hot[*i as usize] * 0.7).fold(hot[v], f32::max)).collect(); }
-        let keep: Vec<f32> = hot.iter().map(|h| 0.3 + 3. * (1. - h)).collect();
+        let keep: Vec<f32> = hot.iter().map(|h| own + 3. * (1. - h)).collect();
         w = held(&near, w, &keep, 20);
     }
     w
@@ -400,11 +416,15 @@ const CLEAR: f32 = 0.004;
 struct Pose {
     by: Vec<relay_mesh::math::Xf>,
     wall: Skin,
+    /// Its arms alone, which end at the shoulders.
+    arm: Skin,
 }
 
 /// A surface in a pose, to be asked which side of it a point is on.
 struct Skin {
     tree: Bvh,
+    /// Which triangles are at its edge, past which there is no telling.
+    edge: Vec<bool>,
     /// Each triangle's point normals, for a side that does not change over an edge.
     normal: Vec<[V3; 3]>,
 }
@@ -419,12 +439,21 @@ impl Skin {
             t.iter().for_each(|v| n[*v as usize] = add(n[*v as usize], d));
         }
         let n: Vec<V3> = n.into_iter().map(unit).collect();
-        Skin { tree: Bvh::new(tris.iter().map(|t| t.map(|v| at[v as usize])).collect()), normal: tris.iter().map(|t| t.map(|v| n[v as usize])).collect() }
+        Skin { edge: Vec::new(), tree: Bvh::new(tris.iter().map(|t| t.map(|v| at[v as usize])).collect()), normal: tris.iter().map(|t| t.map(|v| n[v as usize])).collect() }
+    }
+
+    /// The same of a part of a surface.
+    fn open(mut self, tris: &[[u32; 3]], points: usize) -> Skin {
+        let mut open = vec![false; points];
+        super::wear::hems(tris).into_iter().for_each(|(a, b)| (open[a as usize], open[b as usize]) = (true, true));
+        self.edge = tris.iter().map(|t| t.iter().any(|v| open[*v as usize])).collect();
+        self
     }
 
     /// How far outside of it a point is, below zero inside, and the way out.
     fn off(&self, p: V3, max: f32) -> Option<(f32, V3)> {
         let (d, q, t) = self.tree.nearest(p, max)?;
+        if self.edge.get(t as usize) == Some(&true) { return None }
         let [a, b, c] = self.tree.triangles()[t as usize];
         let whole = len(cross(sub(b, a), sub(c, a))).max(1e-12);
         let part = [len(cross(sub(b, q), sub(c, q))), len(cross(sub(c, q), sub(a, q))), len(cross(sub(a, q), sub(b, q)))];

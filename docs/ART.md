@@ -427,8 +427,8 @@ f.gloves("gauntlet", "Leather", trim="Brass", cuff=.16)              # fitted fi
   dwarfs that stay on their heels are said to fall back: `balance` counts a foot by its sole, not by a thick instep that lies on the floor.
 - **Weights** come from the leg's own skin, evened along the sheet, so ankle and ball bend without a pinch; the sole bends at the ball only.
 - **What is in it is left out**: the bare foot, and trousers that go into a boot. Trousers over a shoe are brought clear of it, and what they cover of
-  it is left out. `tuck=` says which. That is for clothes added before the shoes; cloth added after them falls on the figure in its shoes, so
-  it lies over them. What still comes through is the finding `poke`, as for clothes.
+  it is left out. `tuck=` says which. That is for clothes added before the shoes, and for trousers added after high ones; other cloth added after them falls on the figure
+  in its shoes, so it lies over them. What still comes through is the finding `poke`, as for clothes.
 - **How a glove is made.** The hand is laid out straight with its fingers apart, each finger felt all round and made one tapered tube, the palm and the arm one
   form, and all of it melted together, meshed, cut, hemmed and sewn there. Each point is put back by the bones it hangs on. A
   mitten's four fingers hang on all four by how near they are, and a hand in one closes as one (`Hand::together`).
@@ -1498,7 +1498,7 @@ k = cloth.wear("kilt", on=f, torn=.6); f.add(k, "Hide"); f.add(k.belt(), "Strap"
   does, unless it swings (below). Where a pose would bring what is under it through, its weights are
   put right over a range of poses. With clips, each is then looked at from ten sides in 24 poses
   (`rig/look.rs`): what never shows of the body, a lining or a garment under another is cut away (`rig/hide.rs`,
-  with the triangles it cost), and what still comes through gets shapes `fold_NN` that hold the cloth off it.
+  with the triangles it cost; a hand that only hangs beside a coat stays whole), and what still comes through gets shapes `fold_NN` that hold the cloth off it.
   The check `poke` says what one then sees of one garment through another: how many cm², how deep, when and near
   which bone. What nobody can see is no finding. The check `torn` says where one sees cloth drawn out to three times its
   length, as a sleeve that parts from its armhole is.
@@ -1578,16 +1578,19 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
 ```
 
 - **Worked out** for every clip of the figure with the cloth solver, on points 3 cm apart, against the
-  body as it moves (without its arms). A garment swings from the hips down, a cape from its pins,
+  body as it moves (without its arms). It meets itself too: what is folded over keeps the side it is on, and what still
+  goes through is taken apart at each of 120 moments a second (`cloth/untangle.rs`, `Kept`). A garment swings from the hips down, a cape from its pins,
   anything else from its bone out. Air goes by at the clip's own speed. A loop is run round until its end is
   where it began, and what is left over is spread along it.
 - **Played by bones.** Bones in chains (`skirt_01_01`, `skirt_01_02`, ..) are put in, placed and weighted so
-  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32 (60 below). They
+  that skin on them goes where the cloth went: more of them until it is within 3 mm on average, or there are 32 (64 below). They
   are keyed in each clip as any bone is, so an engine needs nothing else.
 - **Down on its knees.** A clip whose hips go down by a quarter of its legs, that sits, or that has a `scene()`, is worked out with
   more care: the cloth lies on the floor and on what stands there, is met between its points too, keeps to the side of a limb it was on, is
   held fast where a knee has it against the floor, and what is brought out of a limb is put there, not thrown. The fit counts
-  a point on a limb eight times one in the air, on up to 60 bones. A body more than a third larger than a person is made and moved at
+  a point on a limb eight times one in the air, on up to 64 bones. The cloth goes over from the body's bones to its own along a hand's
+  length and not at once: the crease of the lap is the body's, and no bone of a skirt turns so sharply. A point that lies far from where the rest
+  have it, deep in that crease, counts for little, or it would be drawn out in a spike. A body more than a third larger than a person is made and moved at
   a person's size with its own gravity, or points 3 cm apart and limits in millimetres would be a doll's for it. Other clips
   keep the bytes they had.
 - **What still comes through** in such a clip, of any garment, is pushed out by shapes (`rig/mend.rs`): morph targets `fold_01` ..,

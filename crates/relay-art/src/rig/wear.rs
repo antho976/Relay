@@ -77,6 +77,9 @@ pub struct Sheet {
     pub of: Vec<(u32, u32, f32)>,
 }
 
+/// Clothes that stand off the skin by more than this are padded.
+const PADDED: f32 = 0.014;
+
 /// The skin where `s` is above 0, cut along that line, `out` metres off and evened out `soft`
 /// times, with its hems turned in to the skin.
 pub fn cut(u: &Under, s: &[f32], out: f32, soft: u32) -> Mesh {
@@ -171,6 +174,9 @@ fn sheet(u: &Under, s: &[f32], out: f32, soft: u32) -> Sheet {
     hems.iter().for_each(|(a, b)| { rim[*a as usize].push(*b); rim[*b as usize].push(*a); });
     near.iter_mut().zip(rim).for_each(|(n, r)| { if !r.is_empty() { *n = r } n.sort_unstable(); });
     let mut pos: Vec<V3> = at.iter().zip(&up).map(|(p, n)| add(*p, mul(*n, out))).collect();
+    // What is thick goes straight over what is hollow under it: a padded suit is as smooth as it is thick.
+    let step = tris.iter().map(|t| { let d = sub(at[t[0] as usize], at[t[1] as usize]); dot(d, d).sqrt() }).sum::<f32>() / tris.len().max(1) as f32;
+    let soft = if out > PADDED { soft + ((2.2 * out / step.max(1e-4)).powi(2) as u32).min(240) * soft.min(4) / 2 } else { soft };
     for _ in 0..soft {
         let even: Vec<V3> = pos.iter().zip(&near).map(|(p, n)| if n.is_empty() { *p } else { lerp(*p, mul(n.iter().fold([0.; 3], |s, i| add(s, pos[*i as usize])), 1. / n.len() as f32), 0.5) }).collect();
         // Never nearer the skin than most of the way out.

@@ -26,8 +26,8 @@ pub struct Fit {
 
 pub const FITS: &[(&str, Fit)] = &[
     ("tight", Fit { ease: 0.004, straight: 0., cuff: 0.002, hem: 0.002, wide: 1., long: 1., spare: 0.2 }),
-    ("slim", Fit { ease: 0.007, straight: 0.45, cuff: 0.008, hem: 0.016, wide: 1.03, long: 1.05, spare: 0.65 }),
-    ("regular", Fit { ease: 0.011, straight: 0.85, cuff: 0.012, hem: 0.036, wide: 1.04, long: 1.075, spare: 1.0 }),
+    ("slim", Fit { ease: 0.007, straight: 0.45, cuff: 0.008, hem: 0.013, wide: 1.03, long: 1.05, spare: 0.65 }),
+    ("regular", Fit { ease: 0.011, straight: 0.85, cuff: 0.012, hem: 0.027, wide: 1.04, long: 1.075, spare: 1.0 }),
     ("loose", Fit { ease: 0.020, straight: 1., cuff: 0.021, hem: 0.052, wide: 1.05, long: 1.10, spare: 1.1 }),
     ("baggy", Fit { ease: 0.030, straight: 1., cuff: 0.034, hem: 0.074, wide: 1.06, long: 1.14, spare: 1.25 }),
 ];
@@ -70,7 +70,8 @@ pub fn along(l: &[V; 3], p: V) -> (f64, V) {
 
 impl Limb {
     /// `end`: metres more than the skin where it ends. None of a limb no skin is found round.
-    fn new(line: [V; 3], from: f64, to: f64, end: f64, skin: &[V], apart: Option<f64>) -> Option<Limb> {
+    /// `taper`: how much sooner than evenly it narrows, 1 evenly.
+    fn new(line: [V; 3], from: f64, to: f64, end: f64, taper: i32, skin: &[V], apart: Option<f64>) -> Option<Limb> {
         if to <= from + 0.02 { return None }
         let long = len(sub(line[1], line[0])) + len(sub(line[2], line[1]));
         let mut of: Vec<Vec<V>> = vec![Vec::new(); STEPS + 1];
@@ -97,7 +98,7 @@ impl Limb {
             for i in 1..STEPS { own[i] = (mul(add(add(was[i - 1].0, was[i + 1].0), mul(was[i].0, 2.)), 0.25), (was[i - 1].1 + was[i + 1].1 + was[i].1 * 2.) / 4.) }
         }
         let (top, foot) = (own[0].1, own[STEPS].1 + end);
-        let wide = own.iter().enumerate().map(|(i, o)| (top + (foot - top) * i as f64 / STEPS as f64).max(o.1)).collect();
+        let wide = own.iter().enumerate().map(|(i, o)| (foot + (top - foot) * (1. - i as f64 / STEPS as f64).powi(taper)).max(o.1)).collect();
         Some(Limb { line, from, to, mid: own.into_iter().map(|o| o.0).collect(), wide, apart })
     }
 
@@ -243,9 +244,10 @@ impl Cutting {
     pub fn new(fit: Fit, m: &Measure, step: f64) -> Cutting {
         let long = |l: &[V; 3]| len(sub(l[1], l[0])) + len(sub(l[2], l[1]));
         let mut limbs = Vec::new();
-        for a in m.arms { limbs.extend(Limb::new(*a, 0.22, m.sleeve, fit.cuff * (1. + 1.5 * (1. - m.sleeve).max(0.)) * long(a) / 0.51, m.skin, None)) }
+        for a in m.arms { limbs.extend(Limb::new(*a, 0.22, m.sleeve, fit.cuff * (1. + 1.5 * (1. - m.sleeve).max(0.)) * long(a) / 0.51, 1, m.skin, None)) }
         let x = m.legs.iter().map(|l| l[0][0]).sum::<f64>() / m.legs.len().max(1) as f64;
-        for l in m.legs { limbs.extend(Limb::new(*l, 0.14, m.leg, fit.hem * long(l) / 0.835, m.skin, Some(x))) }
+        // A trouser leg is in to the knee and goes down from there nearly as wide; of a loose one it stays wide.
+        for l in m.legs { limbs.extend(Limb::new(*l, 0.14, m.leg, fit.hem * long(l) / 0.835, if fit.straight < 1. { 2 } else { 1 }, m.skin, Some(x))) }
         let mut rows = Vec::new();
         if let (Some(top), true) = (m.top, fit.straight > 0.) {
             let scale = m.arms.first().map_or(1., |a| long(a) / 0.51);

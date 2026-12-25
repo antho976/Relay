@@ -415,7 +415,12 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if !arches.is_empty() { f.high = lift }
         f.pitch = arches.iter().map(|a| a.turn.to_degrees()).sum::<f32>() / arches.len().max(1) as f32;
         f.arches = arches;
-        fits.extend(pair);
+        // Trousers go into what is high also when it was on before them.
+        fits.extend(pair.into_iter().map(|one| {
+            let next = |k: usize| r.parts.get(k).is_some_and(|w| crate::cloth::kind(&w.part.shape).is_some_and(|n| n == "trousers"));
+            let most = (one.after..r.parts.len()).find(|k| next(*k)).filter(|k| (one.after..*k).all(|i| !crate::cloth::worn(&r.parts[i].part.shape)));
+            super::fitted::Fitted { after: if one.tucks { most.map_or(one.after, |k| k + 1) } else { one.after }, ..one }
+        }));
     }
     for s in &r.gloves {
         let say = |e: String| fault(&s.span, format!("gloves(): {e}"));
@@ -837,10 +842,16 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let kept = |m: &Mesh, t: usize| m.face_verts(t).iter().any(|v| !(low..high).contains(&m.positions[*v as usize][2]));
                 let of: Vec<[u32; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v).collect();
                 let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
+                let lining: Vec<bool> = m.u32s("worn").map_or_else(Vec::new, |w| w.iter().zip(&part).filter(|(_, p)| **p == k).map(|(w, _)| *w == 1).collect());
+                // Met on its lining, or on its outer side from within the cloth.
+                let inner = |t: u32, way: V3| lining.get(t as usize).is_none_or(|l| *l) || {
+                    let [a, b, c] = tree.triangles()[t as usize];
+                    relay_mesh::math::dot(relay_mesh::math::cross(sub(b, a), sub(c, a)), way) > 0.
+                };
                 let at = f.mesh.faces();
                 let [skin_n, worn_n] = sewn_on.as_ref().expect("a garment that hides");
-                cover::under(skin_n, &tree, &sewn.edges, &|_| Some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
-                cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                cover::under(skin_n, (&tree, &inner), &sewn.edges, &|_| Some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
+                cover::under(worn_n, (&tree, &inner), &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.
@@ -913,8 +924,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let own = own.next().flatten().filter(|s| own.all(|o| o == Some(*s)));
                 let other = |v: &[u32], skin: &[super::Hang]| own.is_some_and(|s| v.iter().any(|v| sides[skin[*v as usize][0].0 as usize] == Some(!s)));
                 let below = |p: usize| !(base..first).contains(&p) && fit(p).is_none() && (p < base || worn[p].is_some() && swings(p).is_none() && on_top(k, p));
-                let mut gone = cover::under(&skin_n, &tree, &made.rim, &|t| (!other(f.mesh.face_verts(t), &f.skin)).then_some(1.));
-                gone.extend(cover::under(&worn_n, &tree, &made.rim, &|t| (below(part[t] as usize) && !other(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().map(|t| at + t));
+                let mut gone = cover::under(&skin_n, (&tree, &|_, _| true), &made.rim, &|t| (!other(f.mesh.face_verts(t), &f.skin)).then_some(1.));
+                gone.extend(cover::under(&worn_n, (&tree, &|_, _| true), &made.rim, &|t| (below(part[t] as usize) && !other(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().map(|t| at + t));
                 gone
             }).collect();
             gone.into_iter().for_each(|t| covered[t] = true);

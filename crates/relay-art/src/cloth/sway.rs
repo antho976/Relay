@@ -90,9 +90,14 @@ impl Round<'_> {
 }
 
 pub const REACH: f32 = 0.14;
+/// How near one part of the cloth comes to another, and how far apart its points are taken to be.
+const SELF: f64 = 0.007;
+const EACH: f64 = 0.03;
 const LAST: f64 = 0.05;
 /// How near what is shown is looked at.
 const CLEAR: f32 = 0.05;
+/// A fold of a body is this deep at the most: past it what a way out of the skin meets is another limb.
+const FOLD: f32 = 0.09;
 /// Fewer points than this are looked at on one thread: to wake another takes longer.
 const ALONE: usize = 1024;
 /// How far past its own gap a point may be from the face it is near and still be pushed by it.
@@ -124,6 +129,12 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
     // One tree over the wall, which goes along with it: a moment's end is the next one's start.
     let mut wall = Bvh::new(l.wall.iter().map(|t| t.map(|v| first.wall[v as usize])).collect());
     let round = Round::new(l.wall, first.wall.len());
+    // Its own layers keep their sides, as it folds between two legs or is blown against itself. Only what is free of it: a sleeve
+    // goes where its arm does, through a coat's skirt as the hand in it.
+    let loose: Vec<usize> = (0..n).filter(|i| w[*i] > 0.).collect();
+    let folded: Vec<[u32; 3]> = b.tris.iter().filter(|t| t.iter().all(|v| w[*v as usize] > 0.)).map(|t| t.map(|v| loose.partition_point(|i| *i < v as usize) as u32)).collect();
+    let mut free: Vec<V> = loose.iter().map(|i| x[*i]).collect();
+    let mut own = (!folded.is_empty()).then(|| super::untangle::Kept::new(&free, folded, SELF, EACH));
     // What each point is near as a moment starts, which is as the one before it ended.
     let mut near = look(l, x, &wall, &round, &first.wall, &[]);
     out.push(settled(l, x, &near));
@@ -170,9 +181,9 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                     let n = mul(area2, 1. / a);
                     let blow = dot(sub(l.wind, mul(add(add(v[i], v[j]), v[k]), 1. / 3.)), n);
                     let push = mul(n, 0.6 * 1.2 * l.blow * blow * blow.abs() * a * 0.5 / 3. * dt * 2.);
-                    for i in [i, j, k] {
-                        v[i] = add(v[i], mul(push, w[i]));
-                    }
+                    let hard = len(push);
+                    // Air stops what is thrown at it; it does not throw it back faster than it came.
+                    for i in [i, j, k] { v[i] = add(v[i], mul(push, w[i].min(0.5 * blow.abs() / hard.max(1e-30)))) }
                 }
             }
             was.copy_from_slice(x);
@@ -212,6 +223,18 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 let d = mul(sub(x[i], stiff), 1. - back);
                 let far = len(d);
                 x[i] = add(stiff, if far > l.free[i] { mul(d, l.free[i] / far) } else { d });
+            }
+            if let Some(own) = own.as_mut().filter(|_| s % 2 == 0) {
+                free.iter_mut().zip(&loose).for_each(|(p, i)| *p = x[*i]);
+                if own.hold(&mut free) {
+                    // Put there, not thrown there.
+                    for (p, i) in free.iter().zip(&loose) {
+                        let d = sub(*p, x[*i]);
+                        let far = len(d);
+                        x[*i] = *p;
+                        if far > KICK / 4. { was[*i] = add(was[*i], mul(d, 1. - KICK / 4. / far)) }
+                    }
+                }
             }
             // The way out at a touch as the wall turns: its corners' shares of the way it looks there.
             let looks = |h: &mut Touch, mix: &dyn Fn([f32; 3], [f32; 3]) -> V| {
@@ -286,6 +309,11 @@ pub fn sway(l: &Loose, x: &mut [V], v: &mut [V], moments: &[&Moment]) -> Vec<Vec
                 }
             }
         }
+        // What went through itself all the same, pinched between two legs, is taken apart again.
+        if let Some(own) = own.as_mut() {
+            free.iter_mut().zip(&loose).for_each(|(p, i)| *p = x[*i]);
+            if own.part(&mut free, 1) { free.iter().zip(&loose).for_each(|(p, i)| x[*i] = *p) }
+        }
         wall.moved(|t| l.wall[t].map(|v| to.wall[v as usize]));
         near = look(l, x, &wall, &round, &to.wall, &near);
         out.push(settled(l, x, &near));
@@ -319,6 +347,15 @@ fn nearest(tree: &Bvh, p: [f32; 3], reach: f32, hint: Option<u32>) -> Option<(f3
     tree.nearest(p, far.min(reach))
 }
 
+/// Where a body folds, a belly on the thighs of one who sits, its skin is inside of it: cloth there comes out where the body
+/// ends, and is not held in the fold between two walls that each push it into the other.
+fn out_of_fold(tree: &Bvh, q: [f32; 3], t: u32) -> Option<([f32; 3], u32)> {
+    let way = |t: u32| { let [a, b, c] = tree.triangles()[t as usize].map(wide); unit(cross(sub(b, a), sub(c, a))) };
+    let n = way(t);
+    let hit = tree.ray(narrow(add(wide(q), mul(n, 0.0005))), narrow(n), FOLD)?;
+    (dot(way(hit.tri), n) > 0.1).then(|| (narrow(add(wide(q), mul(n, 0.0005 + hit.t as f64))), hit.tri))
+}
+
 /// A place on a wall's triangle by its corners' shares.
 fn share(tree: &Bvh, v: u32, t: u32, q: V) -> Option<Touch> {
     let [a, b, c] = tree.triangles()[t as usize].map(wide);
@@ -330,7 +367,8 @@ fn share(tree: &Bvh, v: u32, t: u32, q: V) -> Option<Touch> {
 type Near = Option<(Touch, f64, V)>;
 
 fn touch(tree: &Bvh, round: &Round, wall: &[[f32; 3]], v: u32, p: V, reach: f32, hint: Option<u32>) -> Near {
-    let (_, q, t) = nearest(tree, narrow(p), reach, hint)?;
+    let (far, q, t) = nearest(tree, narrow(p), reach, hint)?;
+    let (q, t) = if far < CLEAR { out_of_fold(tree, q, t).unwrap_or((q, t)) } else { (q, t) };
     let h = share(tree, v, t, wide(q))?;
     let (d, way) = off(tree, &|| round.up(wall, t), &h, p, wide(q));
     Some((Touch { way: (d > 1e-4).then_some(way), ..h }, d, way))
@@ -376,6 +414,14 @@ impl<'a> Wall<'a> {
     /// How far each point is from it, `most` at most.
     pub fn far(&self, p: [f32; 3], most: f32) -> Option<f32> {
         self.tree.nearest(p, most).map(|n| n.0)
+    }
+
+    /// Whether a place is between two parts of it that close on it: the lap of one who sits and bends over.
+    pub fn pinched(&self, p: [f32; 3]) -> bool {
+        let Some((_, q, t)) = self.tree.nearest(p, CLEAR) else { return false };
+        let [a, b, c] = self.tree.triangles()[t as usize].map(wide);
+        let n = unit(cross(sub(b, a), sub(c, a)));
+        self.tree.ray(narrow(add(wide(q), mul(n, 0.002))), narrow(n), FOLD / 2.).is_some()
     }
 
     /// Points moved out of it, `gap` clear of it; one with a gap below zero stays. The same points each time.

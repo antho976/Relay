@@ -423,6 +423,8 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64, seed: u3
     let mut s = round(wall, &plan, w, ease, step, cutting.as_ref(), &gaps)?;
     if w.kind == "shirt" && w.fit.is_some() { s.tails = 0.06 * plan.broad / 0.36 }
     s.torn = (w.torn, seed);
+    // Where the sleeves are sewn on, told before they are cut off: the way round a short one that is shortest goes out by its hem.
+    let seams: Vec<Option<Ring>> = plan.shoulders.iter().map(|c| s.shoulder(c, c.past).ok()).collect();
     for c in &plan.cuts {
         match c.name {
             SHOULDER => { let c = Ring { name: "cuff", ..s.shoulder(c, c.past)? }; s.cut(&c)? }
@@ -434,9 +436,13 @@ pub fn shell(w: &Wear, files: &Files, wall: &Wall, step: f64, gap: f64, seed: u3
     s.compact();
     // ---- pieces: what a tailor cuts
     let mut piece = vec![0u8; s.tris.len()];
-    for (i, c) in plan.shoulders.iter().enumerate() {
-        let c = s.shoulder(c, c.past)?;
-        let (past, _) = s.past(&c, &mut piece)?;
+    for (i, c) in seams.iter().enumerate() {
+        // Of a body with no neck, or a cut of one's own, it may lie past what was cut off since: then as the garment is now.
+        let was = (Shell { at: s.at.clone(), tris: s.tris.clone(), rim: s.rim.clone(), tails: s.tails }, piece.clone());
+        let past = match c.as_ref().map(|c| s.past(c, &mut piece)) {
+            Some(Ok((past, _))) => past,
+            _ => { (s, piece) = was; let c = s.shoulder(&plan.shoulders[i], plan.shoulders[i].past)?; s.past(&c, &mut piece)?.0 }
+        };
         past.iter().enumerate().filter(|(_, p)| **p).for_each(|(t, _)| piece[t] = i as u8 + 1);
     }
     let sleeves = plan.shoulders.len() as u8;
@@ -822,18 +828,7 @@ impl Shell {
     }
 
     /// The triangles at each edge, in the order edges are met.
-    fn sides(&self) -> Vec<([u32; 2], Vec<u32>)> {
-        let mut index: HashMap<[u32; 2], u32> = HashMap::with_capacity(self.tris.len() * 3 / 2);
-        let mut out: Vec<([u32; 2], Vec<u32>)> = Vec::with_capacity(self.tris.len() * 3 / 2);
-        for (t, v) in self.tris.iter().enumerate() {
-            for k in 0..3 {
-                let e = [v[k].min(v[(k + 1) % 3]), v[k].max(v[(k + 1) % 3])];
-                let i = *index.entry(e).or_insert_with(|| { out.push((e, Vec::new())); out.len() as u32 - 1 });
-                out[i as usize].1.push(t as u32);
-            }
-        }
-        out
-    }
+    fn sides(&self) -> Vec<([u32; 2], Vec<u32>)> { sides_of(&self.tris) }
 
     /// Points moved to the middle of those round them, and out of the body. An edge, and a seam
     /// between two pieces, moves only along itself.
@@ -1337,53 +1332,69 @@ impl Shell {
         }
     }
 
-    /// The borders as lines of points, each under the name of the cut that made it.
-    fn edges(&self) -> Vec<(&'static str, Vec<u32>, bool)> {
-        let mut next: HashMap<u32, u32> = HashMap::new();
-        for (e, t) in self.sides() {
-            if t.len() == 1 {
-                let v = self.tris[t[0] as usize];
-                let k = (0..3).find(|k| { let (a, b) = (v[*k], v[(k + 1) % 3]); [a.min(b), a.max(b)] == e }).unwrap_or(0);
-                next.insert(v[k], v[(k + 1) % 3]);
-            }
+    fn edges(&self) -> Vec<(&'static str, Vec<u32>, bool)> { borders(&self.tris, &self.rim) }
+}
+
+/// Each side of the triangles, in the order they are met, and the triangles at it.
+fn sides_of(tris: &[[u32; 3]]) -> Vec<([u32; 2], Vec<u32>)> {
+    let mut index: HashMap<[u32; 2], u32> = HashMap::with_capacity(tris.len() * 3 / 2);
+    let mut out: Vec<([u32; 2], Vec<u32>)> = Vec::with_capacity(tris.len() * 3 / 2);
+    for (t, v) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let e = [v[k].min(v[(k + 1) % 3]), v[k].max(v[(k + 1) % 3])];
+            let i = *index.entry(e).or_insert_with(|| { out.push((e, Vec::new())); out.len() as u32 - 1 });
+            out[i as usize].1.push(t as u32);
         }
-        let mut from: Vec<u32> = next.keys().copied().collect();
-        from.sort_unstable();
-        let mut seen = vec![false; self.at.len()];
-        let mut out = Vec::new();
-        for f in from {
-            if seen[f as usize] { continue }
-            let mut l = vec![f];
-            seen[f as usize] = true;
-            while let Some(n) = next.get(&l[l.len() - 1]).filter(|n| !seen[**n as usize]) {
-                seen[*n as usize] = true;
-                l.push(*n);
-            }
-            // One border goes by several names where the front is open: cut where it changes.
-            let name = |v: u32| self.rim[v as usize].unwrap_or("hem");
-            let n = l.len();
-            match (0..n).find(|i| name(l[*i]) != name(l[(i + n - 1) % n])) {
-                None => out.push((name(f), l, true)),
-                Some(first) => {
-                    l.rotate_left(first);
-                    let mut i = 0;
-                    while i < n {
-                        let mut j = i;
-                        while j + 1 < n && name(l[j + 1]) == name(l[i]) { j += 1 }
-                        let mut part = l[i..=j].to_vec();
-                        // Edges meet at the front's points.
-                        if name(l[i]) != "front" {
-                            part.insert(0, l[(i + n - 1) % n]);
-                            part.push(l[(j + 1) % n]);
-                        }
-                        out.push((name(l[i]), part, false));
-                        i = j + 1;
+    }
+    out
+}
+
+/// The borders as lines of points, each under the name of the cut that made it.
+pub fn borders(tris: &[[u32; 3]], rim: &[Option<&'static str>]) -> Vec<(&'static str, Vec<u32>, bool)> {
+    let mut next: HashMap<u32, u32> = HashMap::new();
+    for (e, t) in sides_of(tris) {
+        if t.len() == 1 {
+            let v = tris[t[0] as usize];
+            let k = (0..3).find(|k| { let (a, b) = (v[*k], v[(k + 1) % 3]); [a.min(b), a.max(b)] == e }).unwrap_or(0);
+            next.insert(v[k], v[(k + 1) % 3]);
+        }
+    }
+    let mut from: Vec<u32> = next.keys().copied().collect();
+    from.sort_unstable();
+    let mut seen = vec![false; rim.len()];
+    let mut out = Vec::new();
+    for f in from {
+        if seen[f as usize] { continue }
+        let mut l = vec![f];
+        seen[f as usize] = true;
+        while let Some(n) = next.get(&l[l.len() - 1]).filter(|n| !seen[**n as usize]) {
+            seen[*n as usize] = true;
+            l.push(*n);
+        }
+        // One border goes by several names where the front is open: cut where it changes.
+        let name = |v: u32| rim[v as usize].unwrap_or("hem");
+        let n = l.len();
+        match (0..n).find(|i| name(l[*i]) != name(l[(i + n - 1) % n])) {
+            None => out.push((name(f), l, true)),
+            Some(first) => {
+                l.rotate_left(first);
+                let mut i = 0;
+                while i < n {
+                    let mut j = i;
+                    while j + 1 < n && name(l[j + 1]) == name(l[i]) { j += 1 }
+                    let mut part = l[i..=j].to_vec();
+                    // Edges meet at the front's points.
+                    if name(l[i]) != "front" {
+                        part.insert(0, l[(i + n - 1) % n]);
+                        part.push(l[(j + 1) % n]);
                     }
+                    out.push((name(l[i]), part, false));
+                    i = j + 1;
                 }
             }
         }
-        out
     }
+    out
 }
 
 // ------------------------------------------------------------------ laid flat
