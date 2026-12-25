@@ -614,8 +614,8 @@ const STREET: &str = "l = Asset('SM_L')\nl.add(solid.box((90, 90, 1), at = (0, 0
 fn a_street_of_houses_has_a_kerb_and_an_end() {
     let text = STREET;
     let count = |text: &str| { let r = relay_art::eval("p.star", text).unwrap_or_else(|e| panic!("{e}")); (r.assets.iter().filter(|a| a.name.starts_with("SM_NearKerb")).count(), r.place.unwrap().items.len()) };
-    // The houses, kerbs on both sides, ropes over it, goods by the walls, and the houses across its end.
-    assert_eq!(count(text), (5, 5));
+    // The houses, kerbs on both sides, ropes over it, goods by the walls, bins, sacks and boards between them, and the houses across its end.
+    assert_eq!(count(text), (5, 6));
     // Something put there is its end; what stands by a wall then is the recipe's own to say.
     assert_eq!(count(&format!("{text}p.put(h, at = (0, 34))\n")), (5, 4));
 }
