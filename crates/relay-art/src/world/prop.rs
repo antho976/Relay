@@ -460,7 +460,7 @@ fn lamp(w: &mut Works, s: &Prop) {
     }
     // Its roof, six sides as the lantern has, with a vent on it and a knob.
     w.turned(0, &[[0., hi - 0.004 * k], [r1 * 1.10, hi - 0.004 * k], [r1 * 1.16, hi + 0.012 * k], [r1 * 1.10, hi + 0.030 * k], [r1 * 0.80, hi + 0.10 * k], [r1 * 0.42, hi + 0.175 * k], [r1 * 0.40, hi + 0.19 * k]], 6, &|_, _| 1., &round);
-    w.turned(0, &[[r1 * 0.36, hi + 0.17 * k], [r1 * 0.36, hi + 0.225 * k], [r1 * 0.46, hi + 0.235 * k], [r1 * 0.40, hi + 0.265 * k], [r1 * 0.12, hi + 0.29 * k], [r1 * 0.08, hi + 0.30 * k], [r1 * 0.13, hi + 0.318 * k], [r1 * 0.08, hi + 0.335 * k], [0., lamp - 0.50 * k + hi]], 24, &|_, _| 1., &round);
+    w.turned(0, &[[r1 * 0.36, hi + 0.17 * k], [r1 * 0.36, hi + 0.225 * k], [r1 * 0.46, hi + 0.235 * k], [r1 * 0.40, hi + 0.265 * k], [r1 * 0.12, hi + 0.29 * k], [r1 * 0.08, hi + 0.30 * k], [r1 * 0.13, hi + 0.32 * k], [r1 * 0.08, hi + 0.335 * k], [0., lamp - 0.50 * k + hi]], 24, &|_, _| 1., &round);
     // The burner, and over it the mantle: narrow at its foot, round, open at the top. It is the only thing that glows.
     w.turned(0, &[[0.014 * k, lo - 0.002], [0.012 * k, lo + 0.09 * k], [0.026 * k, lo + 0.10 * k], [0.026 * k, lo + 0.115 * k], [0., lo + 0.118 * k]], 16, &|_, _| 1., &round);
     w.turned(2, &[[0., lo + 0.121 * k], [0.016 * k, lo + 0.122 * k], [0.028 * k, lo + 0.145 * k], [0.030 * k, lo + 0.17 * k], [0.022 * k, lo + 0.215 * k], [0.010 * k, lo + 0.245 * k], [0., lo + 0.25 * k]], 20, &|_, _| 1., &round);
