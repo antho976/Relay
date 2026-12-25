@@ -210,7 +210,7 @@ pub fn slippers(s: &mut Shop, p: &Piece) {
             let slab = |k: f64, z0: f64, z1: f64, hollow: f64| -> Vec<Vec<D3>> { (0..=20).map(|i| {
                 let u = 0.5 - 0.5 * (std::f64::consts::PI * f64::from(i) / 20.).cos() * 0.998;
                 let (r, e) = (wide(u) * k, 0.35 + 0.65 * (1. - (2. * u - 1.).abs().powf(8.)));
-                let heel = 1. + 0.55 * (1. - u * 3.2).max(0.).min(0.5);
+                let heel = 1. + 0.55 * (1. - u * 3.2).clamp(0., 0.5);
                 (0..16).map(|j| { let g = std::f64::consts::TAU * f64::from(j) / 16.; let (c, q) = (g.cos(), g.sin()); let c2 = c.signum() * c.abs().powf(0.55); let top = q > 0.; let t = (z1 - z0) * e * if hollow > 0. { 1. } else { heel };
                     [r * c2, at_y(u) * (0.97 + 0.03 * k), z0 + lift(u) * if top { 1. } else { 0.9 } + if top { t * (0.5 + 0.5 * q.abs().powf(0.5)) - hollow * (1. - c2 * c2) * (std::f64::consts::PI * u).sin() } else { t * (0.5 - 0.5 * q.abs().powf(0.5)) }] }).collect()
             }).collect() };
