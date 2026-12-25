@@ -69,8 +69,36 @@ fn skin(f: &Figure, tris: usize) -> Option<Figure> {
     // Where its own picture has seams is nothing to a layer.
     s.mesh.layers.clear();
     if s.mesh.faces() == 0 { return None }
-    if s.mesh.faces() > tris { s = s.fewer(tris).ok()? }
+    if s.mesh.faces() > tris {
+        let whole = relay_mesh::bvh::Bvh::of(&s.mesh);
+        s = s.fewer(tris).ok()?;
+        above(&mut s, &whole);
+    }
     Some(s)
+}
+
+/// Fewer triangles cut through what is round: each corner goes out as far as the skin stands over the triangles at it, or that
+/// would come through the coat as a bald patch.
+fn above(s: &mut Figure, whole: &relay_mesh::bvh::Bvh) {
+    const MOST: f32 = 0.012;
+    let tris: Vec<[u32; 3]> = s.mesh.tris().collect();
+    for _ in 0..2 {
+        let at = &s.mesh.positions;
+        let over: Vec<(V3, f32)> = tris.par_iter().map(|t| {
+            let [a, b, c] = t.map(|v| at[v as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            let up = unit(n);
+            let far = [[1., 1., 1.], [1., 1., 0.], [0., 1., 1.], [1., 0., 1.], [4., 1., 1.], [1., 4., 1.], [1., 1., 4.]].iter().filter_map(|w: &V3| {
+                let p = mul(add(add(mul(a, w[0]), mul(b, w[1])), mul(c, w[2])), 1. / (w[0] + w[1] + w[2]));
+                let q = whole.nearest(p, MOST)?.1;
+                Some(dot(sub(q, p), up))
+            }).fold(0f32, f32::max);
+            (n, far)
+        }).collect();
+        let (mut up, mut by) = (vec![[0f32; 3]; at.len()], vec![0f32; at.len()]);
+        for (t, (n, far)) in tris.iter().zip(&over) { for v in t { up[*v as usize] = add(up[*v as usize], *n); by[*v as usize] = by[*v as usize].max(*far) } }
+        for (p, (n, by)) in Arc::make_mut(&mut s.mesh.positions).iter_mut().zip(up.iter().zip(&by)) { *p = add(*p, mul(unit(*n), *by)) }
+    }
 }
 
 impl Groom {

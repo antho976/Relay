@@ -444,14 +444,15 @@ fn a_file_says_what_the_game_has_to_have_of_it() {
     let own = json!({"extras": {"relay": {"soft": 0.004, "soft_on": 40, "under": [0.5, 0.3, 0.2]}}, "pbrMetallicRoughness": {}});
     let body = special(&own, || None, || 0.).unwrap();
     assert_eq!((&body["kind"], &body["SkinTile"], &body["scatter_cm"]), (&json!("Skin"), &json!(40.), &json!(0.4)));
-    // A coat lies on a body: light comes through a person's hair, and not through it.
+    // A beast's coat has a graph of its own, one for its layers and its strips, and a person's hair keeps its own.
     let mut wolf = Draw::lamp();
     let hair = wolf.stuffs.iter().position(|m| m["name"] == "Hair").unwrap();
     wolf.stuffs[hair]["extras"]["relay"]["hair"]["coat"] = json!(true);
     std::fs::write(dir.path().join("SM_Wolf.glb"), wolf.glb()).unwrap();
-    let coat = facts(&dir.path().join("SM_Wolf.glb"), &[]).unwrap();
-    let through = |of: &Value| of["materials"][7]["special"]["Through"].as_f64().unwrap();
-    assert!(through(&coat) < 0.05 && through(&lamp) > 0.3, "{} {}", through(&coat), through(&lamp));
+    let coat = &facts(&dir.path().join("SM_Wolf.glb"), &[]).unwrap()["materials"][7]["special"];
+    assert_eq!((&coat["kind"], &coat["Strips"], &coat["Cut"], &lamp["materials"][7]["special"]["kind"]), (&json!("Fur"), &json!(1.), &json!(0.36), &json!("Hair")));
+    let pelt = special(&json!({"extras": {"relay": {"fur": {"layers": 12}}}, "alphaMode": "MASK", "alphaCutoff": 0.5, "pbrMetallicRoughness": {}}), || None, || 0.).unwrap();
+    assert_eq!((&pelt["kind"], &pelt["Strips"], &pelt["Cut"]), (&json!("Fur"), &json!(0.), &json!(0.5)));
     // How deep a glass is comes from what is made of it: a box of 1 by 0.5 by 2 m lies between a pane and a ball, its
     // tint as deep. One that says no thickness is a sheet, and bends nothing.
     let glass = |more: Value| {

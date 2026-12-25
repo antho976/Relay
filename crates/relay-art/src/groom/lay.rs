@@ -264,8 +264,8 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
                     let wide = |t: f32| mix(0.12, 1., ease(t / if row == 0 { 0.24 } else { 0.42 })) * (1. - 0.96 * t.powf(1.3));
                     // The first come out of the skin one here and one there: no edge is seen where the long hair begins.
                     let from = from + if row == 0 { 0.42 * step * hair(13) } else { 0. };
-                    let at = |t: f32| (mid + aside * t * t + half * wide(t) * (s + 0.10 * (hair(7) - 0.5)), half / STREAKS as f32 * mix(0.55, 1.15, hair(14)) * mix(1., 0.7, t));
-                    let light = |t: f32| shade * mix(if row == 0 { 0.88 } else { 0.80 }, 1., ease(t * 2.2)) * (1. - 0.30 * s * s) * mix(0.78, 1., hair(8));
+                    let at = |t: f32| (mid + aside * t * t + half * wide(t) * (s + 0.10 * (hair(7) - 0.5)), half / STREAKS as f32 * mix(0.45, 0.95, hair(14)) * mix(1., 0.7, t));
+                    let light = |t: f32| shade * mix(if row == 0 { 0.88 } else { 0.80 }, 1., ease(t * 2.2)) * (1. - 0.30 * s * s) * mix(0.58, 1.06, hair(8));
                     draw(&mut out, if hair(12) < 0.4 { any(hair(9)) } else { main }, (from, end * (1. - 0.20 * s * s - 0.45 * hair(10))), hair(11), &at, &light, s);
                 }
             }

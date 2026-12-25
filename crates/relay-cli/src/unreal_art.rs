@@ -257,14 +257,14 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
     // A beast's coat, its layers or its strips: a graph of its own, that no hair of a head has.
     let cut = number(&material["alphaCutoff"], 0.5);
-    if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.12, "Strays": 0.5, "Apart": 2.98})) }
+    if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.1})) }
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.
         let (wet, shine) = (number(&own["hair"]["wet"], 0.), number(&own["hair"]["shine"], 1.));
         // How far one hair's roughness is from the next one's, to tell them apart by.
         let apart = number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2);
         // A coat's strips lie among its layers, and are lit as those.
-        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Shine": number(&json!((0.12 * shine + 0.5 * wet).clamp(0., 1.)), 0.12), "Strays": 0.5, "Apart": apart})) }
+        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)})) }
         json!({"kind": "Hair", "Shine": number(&json!((0.25 * shine + 0.4 * wet).clamp(0., 1.)), 0.25), "Through": number(&json!(0.45 - 0.25 * wet), 0.45), "Apart": apart})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
