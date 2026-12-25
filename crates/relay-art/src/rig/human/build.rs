@@ -66,6 +66,8 @@ pub const PARTS: [&str; 3] = ["head", "arms", "trunk"];
 pub struct Hair {
     pub style: String,
     pub mat: String,
+    /// As its call said it, linear: what paints the body has it from here.
+    pub color: Option<[f64; 3]>,
     /// Shares of the style's usual.
     pub long: f64,
     pub thick: f64,

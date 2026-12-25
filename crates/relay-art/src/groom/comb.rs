@@ -59,7 +59,7 @@ fn flat(v: V3, n: V3) -> V3 { sub(v, mul(n, dot(v, n))) }
 pub fn round(l: V3) -> f32 { l[0].atan2(l[2] - AXIS) }
 
 /// Where the parting is at a place along the head.
-fn parted(s: &Style, l: V3) -> f32 {
+pub fn parted(s: &Style, l: V3) -> f32 {
     // It wanders a little, and ends at the crown.
     s.part * (1. - 0.25 * ease((l[1] + 6.) / 10.)) + 0.10 * (l[1] * 1.9).sin()
 }
@@ -143,7 +143,7 @@ impl<'a> Combing<'a> {
     pub fn group(&self, l: V3) -> u32 {
         match self.s.comb {
             // Hairs of one side grow in among those of the other: a parting is no drawn line.
-            Comb::Part if l[1] < 5.5 => 1 + (l[0] > parted(&self.s, l) + 0.16 * drift(mul(l, 4.), 77)[0]) as u32,
+            Comb::Part if l[1] < 3.8 => 1 + (l[0] > parted(&self.s, l) + 0.16 * drift(mul(l, 4.), 77)[0]) as u32,
             Comb::Knot(Knot::Tails | Knot::Braids) => 1 + (l[0] > parted(&self.s, l) + 0.1 * drift(mul(l, 4.), 77)[0]) as u32,
             Comb::Rows => (1000 + (round(l) / ROW).round() as i32) as u32,
             Comb::Brow | Comb::Lash | Comb::Down => 1 + (l[0] > 0.) as u32 * (self.head.face().is_some() && self.r.on.is_none() && !matches!(self.s.comb, Comb::Down)) as u32,
@@ -161,7 +161,7 @@ impl<'a> Combing<'a> {
         match s.comb {
             Comb::Part => {
                 let top = ease((l[2] - 5.) / 5.);
-                let gone = if l[1] < 5.5 { side * (0.25 + 0.95 * top) * front } else { l[0] * 0.08 };
+                let gone = if l[1] < 3.8 { side * (0.25 + 0.95 * top) * front } else { l[0] * 0.08 };
                 // What grows over the face is led back past it, more the nearer it grows to it.
                 let face = ease((-3. - r[1]) / 4.) * ease((l[2] + 7.) / 6.);
                 to([gone, s.back * (0.35 + 0.65 * face) + 0.25 * (1. - front), -0.25 - 0.9 * (1. - top)])
@@ -220,6 +220,14 @@ impl<'a> Combing<'a> {
         }
     }
 
+    /// How much what is drawn back has to go up here, 0 to 1, to go over an ear and not through it.
+    fn under_ear(&self, l: V3) -> f32 {
+        let Some((lo, hi)) = self.head.ears.filter(|_| matches!(self.s.comb, Comb::Knot(_) | Comb::Back) && !self.r.float) else { return 0. };
+        if l[2] < lo[2] - 1. || l[0].abs() < lo[0] - 1.5 { return 0. }
+        // Well over it: a hair goes beside its guides, and as much as they stand apart below one.
+        ease((hi[2] + 1.4 - l[2]) / 0.7) * ease((l[1] - lo[1] + 1.8) / 0.8) * ease((hi[1] + 0.5 - l[1]) / 0.7)
+    }
+
     /// How far above the middle of the brow a place is, in its half width.
     fn brow(&self, l: V3) -> Option<f32> {
         let (f, _) = self.head.face()?;
@@ -256,13 +264,13 @@ impl<'a> Combing<'a> {
         let mut group = self.group(r);
         let mut long = self.long(r, seed);
         // One of the few at the front that hang in the face.
-        let wisp = s.wisps > 0. && s.is_scalp() && !matches!(s.comb, Comb::Rows | Comb::Up) && r[1] < -4.5 && self.head.above(seed.at) < 2.4 && luck(self.r.seed, i, 20) < s.wisps * 1.6;
+        let wisp = s.wisps > 0. && s.is_scalp() && !matches!(s.comb, Comb::Rows | Comb::Up) && r[1] < -3.5 && r[0].abs() > 3. && self.head.above(seed.at) < 2.4 && luck(self.r.seed, i, 20) < s.wisps * 1.6;
         let fringe = s.fringe > 0. && r[0].abs() < 5.2 && self.head.above(seed.at) < 4.2 && r[1] < -4.;
         if let Comb::Lash = s.comb { return self.lash(seed, i, long) }
         let h = (long / (s.points as f32 * 2.)).clamp(0.02 * cm, 0.4 * cm);
         let layer = 0.75 + 0.5 * luck(self.r.seed, i, 7);
         let mut p = seed.at;
-        let aside = r[0].signum() * (0.25 + 0.6 * luck(self.r.seed, i, 21)) * (1.8 - r[0].abs() / 6.).max(0.4);
+        let aside = r[0].signum() * (0.5 + 0.4 * luck(self.r.seed, i, 21));
         let hangs = |up: V3| unit(flat([aside, -0.55, -1.], up));
         let first = if wisp { hangs(seed.up) } else { self.combed(r, seed.up, seed, group, i) };
         let lift = (s.lift + 0.12 * chance(self.r.seed, i, 8)).clamp(0.02, 1.);
@@ -275,12 +283,19 @@ impl<'a> Combing<'a> {
         // Which way the hair of a groom that is part drawn up, part let hang, goes.
         let tied = knot && !wisp && self.head.place("top", seed.at) + s.tied > 0.5 + 0.5 * (1. - s.tied);
         let mut most = 0;
+        // Off a parting it stands up at once, and falls from there.
+        let rises = if s.comb == Comb::Part { 3.4 } else { 4.5 };
+        // Of a parting at the side the lesser part lies lower, and the greater goes up beside it: both up is a notch in the head.
+        let low = if s.comb == Comb::Part && (group == 2) == (s.part > 0.) { mix(1., 0.5, ease((s.part.abs() - 1.) / 2.2)) } else { 1. };
         if knot { long = 60. * cm }
         if wisp {
             group += WISP * (i + 1);
             long = s.long.min(34.) * cm * (0.45 + 0.4 * luck(self.r.seed, i, 22));
         }
         let mut at_tie = false;
+        // Long hair falls down the back, but for what grows before the temples: that comes down in front of the shoulders.
+        let falls = s.is_scalp() && self.r.on.is_none() && s.long > 18. && !tied && !matches!(s.comb, Comb::Rows | Comb::Up);
+        let fore = wisp || r[1] < -1.3 + 1.6 * drift(mul(r, 0.3), self.r.seed + 8)[0];
         while gone < long && most < 900 {
             most += 1;
             let l = self.head.l(p);
@@ -299,19 +314,27 @@ impl<'a> Combing<'a> {
             let mut want = unit(lerp(free, combed, on * (1. - blown)));
             if s.is_scalp() && self.r.on.is_none() && !fringe {
                 // What comes down over the brow goes past the face, not across it.
-                let face = ease((-5. - l[1]) / 2.5) * ease((7. - l[0].abs()) / 2.) * ease((if wisp { 2. } else { 8.5 } - l[2]) / 2.5) * (1. - blown);
+                let face = if wisp { ease((6.9 - l[0].abs()) / 1.2) * ease((-2. - l[1]) / 2.) * ease((7. - l[2]) / 2.) } else { ease((-5. - l[1]) / 2.5) * ease((7. - l[0].abs()) / 2.) * ease((8.5 - l[2]) / 2.5) } * (1. - blown);
                 if face > 0. {
                     let side = if s.comb == Comb::Part && group == 2 { 1. } else if s.comb == Comb::Part && group == 1 { -1. } else { r[0].signum() };
-                    let much = if wisp { 0.8 } else { 2.4 } * face;
+                    let much = 2.4 * face;
                     want = unit(add(want, [side * much, 0.2 * much, 0.]));
                 }
+            }
+            if falls && !fore {
+                let back = ease((-1.5 - l[2]) / 5.) * ease((7.5 - l[1]) / 4.) * (1. - blown);
+                want = unit(add(want, [0., 1.1 * back, 0.]));
+            } else if falls && l[2] < -13. {
+                // In front it spreads over the chest, the foremost of it innermost.
+                let aside = ((r[1] + 5.5) / 2.5).clamp(-1., 1.) + 1.1 * chance(self.r.seed, i, 24);
+                want = unit(add(want, [0.42 * r[0].signum() * aside * ease((-13. - l[2]) / 4.) * (1. - blown), 0., 0.]));
             }
             if s.is_scalp() && self.r.on.is_none() && l[2] < -10. {
                 // On a shoulder it does not stay: it slides off before it or behind it, by which side of it it came down on.
                 let lies = ease(1.5 - u.d / (1.2 * cm)) * ease((u.up[2] - 0.12) / 0.4) * ease((-10. - l[2]) / 3.) * (1. - blown);
                 if lies > 0. {
-                    let fore = if u.up[1].abs() > 0.25 { u.up[1].signum() } else if r[1] < 2. + chance(self.r.seed, i, 23) { -1. } else { 1. };
-                    want = unit(add(want, mul(unit(flat([-0.45 * l[0].signum(), 1.3 * fore, -0.3], u.up)), 1.6 * lies)));
+                    let to = if u.up[1].abs() > 0.25 { u.up[1].signum() } else if fore { -1. } else { 1. };
+                    want = unit(add(want, mul(unit(flat([-0.2 * l[0].signum(), 1.3 * to, -0.3], u.up)), 1.6 * lies)));
                 }
             }
             if s.under > 0. && s.cut < 50. {
@@ -322,10 +345,12 @@ impl<'a> Combing<'a> {
             }
             let stiff = s.stiff * cm * (1. + 3. * s.stand * ease((-2. - r[1]) / 5.) * ease((r[2] - 6.) / 2.));
             d = unit(add(d, mul(sub(want, d), 1. - (-h / stiff).exp())));
+            let over = if wisp || s.cut < 50. { 0. } else { self.under_ear(l) * (1. - blown) };
+            if over > 0. { d = unit(lerp(d, [0.12 * l[0].signum(), -0.1, 1.], over)) }
             let mut q = add(p, mul(d, h));
             let v = self.land.under(q);
             let done = gone + h;
-            let mut gap = s.high * cm * layer * (1. - (-done / (4.5 * cm)).exp()) * if fringe || wisp { 0.5 } else { 1. };
+            let mut gap = s.high * cm * layer * low * (1. - (-done / (rises * cm)).exp()) * if fringe || wisp { 0.5 } else { 1. };
             // What is cut short at the sides lies close there.
             if s.is_scalp() && s.fade < 0.8 { gap *= mix(s.fade.max(0.35), 1., ease((r[2] - 2.5) / 6.)) }
             if s.comb == Comb::Up || lift > 0.9 { gap = 0.05 * cm }
@@ -361,7 +386,8 @@ impl<'a> Combing<'a> {
         if at_tie { return self.gathered(path, which, i, group) }
         smooth(&mut path, 3);
         let at = even(&path, s.points);
-        let mut g = Guide { group, tie: if knot { 2. } else { 0. }, row, ..Default::default() };
+        // What falls before a shoulder and what falls behind it part there: no strand goes between them.
+        let mut g = Guide { group: group + if falls && fore && !wisp { 20 } else { 0 }, tie: if knot { 2. } else { 0. }, row, ..Default::default() };
         self.stand(&mut g, at);
         g
     }

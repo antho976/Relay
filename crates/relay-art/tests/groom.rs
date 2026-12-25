@@ -188,6 +188,37 @@ fn hair_by_its_old_name_is_strands_in_the_colour_of_the_paint() {
     assert!(f.grooms.is_empty() && !of_mat(&f, "Hair").is_empty(), "{:?} {:?}", kinds(&f), f.mats);
 }
 
+/// The colour hair() says is the hair's, whatever paints the body and in whichever order, and the paint's too.
+#[test]
+fn a_colour_said_of_it_is_what_it_has() {
+    let e = Engine::default();
+    let made = |text: &str| e.recipe("t.star", &format!("f = Figure(\"H\")\nf.human(tris=9000)\n{text}\nf.done()\n")).unwrap_or_else(|e| panic!("{text}: {e}")).figures[0].clone();
+    let hex = |h: &str| relay_art::tex::mats::hex(h).unwrap().map(|x| x as f32);
+    for (word, is) in [("white", "#dedbd5"), ("#ffffff", "#ffffff"), ("ginger", "#97532c"), ("platinum", "#ddd0b6"), ("auburn", "#5b2c1e"), ("red", "#7f3a1f"), ("blue", "#33538c")] {
+        for text in [format!("f.hair(\"long\", \"{word}\")\nf.texture(tex.body(f))"), format!("f.texture(tex.body(f))\nf.hair(\"long\", \"{word}\")"), format!("f.hair(\"long\", \"{word}\", beard=.5)")] {
+            let r = made(&text);
+            let all = relay_art::groom::all_of(&r);
+            for g in all.iter().filter(|g| ["long", "beard"].contains(&g.kind.as_str())) { assert_eq!((g.look.color, g.mat.as_str()), (hex(is), "Hair"), "{text}: {}", g.kind) }
+        }
+        // What paints it has the same: a scalp between white hairs is no brown one's, and thick locks are nothing but paint.
+        for solid in ["", ", solid=True"] {
+            let r = made(&format!("f.hair(\"short\", \"{word}\"{solid})\nf.texture(tex.body(f))"));
+            let tone = r.texture.as_ref().unwrap().mats.iter().find(|m| m.0 == "Hair").unwrap().1.tone().unwrap().map(|x| x as f32);
+            assert!(tone.iter().zip(hex(is)).all(|(a, b)| (a - b).abs() < 0.35 * b.max(0.05)), "{word}{solid}: {tone:?} for {:?}", hex(is));
+        }
+    }
+    // Dark hair with much white in it, not grey hair.
+    let r = made("f.hair(\"short\", \"salt and pepper\")\nf.texture(tex.body(f))");
+    assert!(r.grooms[0].look.gray > 0.3 && r.grooms[0].look.color[1] < 0.08, "{:?}", r.grooms[0].look);
+    // A material's name is no colour, as it was before.
+    assert_eq!(made("f.hair(\"short\", \"Hair\")").grooms[0].mat, "Hair");
+    assert_eq!(made("f.hair(\"short\", \"Fell\")").grooms[0].mat, "Fell");
+    let e = fault("f = Figure(\"H\")\nf.human(tris=9000)\nf.hair(\"short\", \"gingre\")\nf.done()\n");
+    assert!(e.contains("t.star:3") && e.contains("ginger"), "{e}");
+    let e = fault("f = Figure(\"H\")\nf.human(tris=9000)\nf.texture(tex.body(f))\nf.hair(\"short\", \"red\", solid=True)\nf.done()\n");
+    assert!(e.contains("before texture()"), "{e}");
+}
+
 #[test]
 fn what_hangs_of_it_swings_in_clips_and_stays_out_of_the_body() {
     let of = |x: &str| head(&format!("f.hair({x}, thick=.2)\nf.clip(\"Run\", loop=True).walk(4)"));
@@ -284,6 +315,35 @@ fn a_picture_shows_strands_where_it_is_near_enough() {
     assert_eq!(strands(serde_json::json!([{"of": "H", "cards": true}]), near), None);
 }
 
+/// What a game gets looks as the strands do from the same place: as light, of the same colour, over as much of the picture.
+#[test]
+fn strips_are_as_light_as_the_strands_they_stand_for() {
+    let s = relay_art::service::Service::new(Default::default());
+    let root = room::Room::new("strips-light");
+    let one = |name: &str, hair: &str| format!("f = Figure(\"{name}\")\nf.human(tris=9000)\n{hair}\nf.done()\n");
+    std::fs::write(root.join("a.star"), one("Bald", "") + &one("Long", "f.hair(\"long\", \"blonde\", wisps=0)") + &one("Curls", "f.hair(\"curly\", \"brown\", wisps=0)")).unwrap();
+    let drawn = |of: &str, cards: bool| -> Vec<[f32; 3]> {
+        let v = s.handle(&serde_json::json!({"op": "render", "root": &*root, "path": "a.star", "of": [{"of": of, "cards": cards}], "camera": {"on": "head", "near": 0.3, "turn": 25}, "size": 130, "samples": 24, "gpu": false, "out": "t.png", "tone": "plain"}));
+        assert_eq!(v["ok"], true, "{v}");
+        let mut r = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(root.join("t.png")).unwrap())).read_info().unwrap();
+        let mut px = vec![0; r.output_buffer_size().unwrap()];
+        let i = r.next_frame(&mut px).unwrap();
+        px[..i.buffer_size()].chunks_exact(i.color_type.samples()).map(|p| std::array::from_fn(|k| (p[k] as f32 / 255.).powf(2.2))).collect()
+    };
+    let bald = drawn("Bald", false);
+    for of in ["Long", "Curls"] {
+        let [a, b] = [false, true].map(|cards| drawn(of, cards));
+        let on = |x: &[[f32; 3]]| -> Vec<bool> { x.iter().zip(&bald).map(|(x, z)| (0..3).any(|k| (x[k] - z[k]).abs() > 0.02)).collect() };
+        let (p, q) = (on(&a), on(&b));
+        let cover = q.iter().filter(|x| **x).count() as f32 / p.iter().filter(|x| **x).count() as f32;
+        let mean = |x: &[[f32; 3]]| -> [f32; 3] { std::array::from_fn(|k| x.iter().zip(p.iter().zip(&q)).filter(|(_, (p, q))| **p && **q).map(|(x, _)| x[k]).sum::<f32>()) };
+        let (m, n) = (mean(&a), mean(&b));
+        let each: [f32; 3] = std::array::from_fn(|k| n[k] / m[k]);
+        eprintln!("{of}: {each:?} of the strands' light, {cover} of their place");
+        assert!(each.iter().all(|x| (0.85..1.15).contains(x)) && (0.92..1.12).contains(&cover), "{of}: {each:?} of the strands' light, {cover} of their place");
+    }
+}
+
 #[test]
 fn a_colour_may_be_a_word_for_hair() {
     let color = |c: &str| head(&format!("f.groom(\"bob\", {c}, thick=.1)")).grooms.iter().find(|g| g.kind == "bob").unwrap().look.color;
@@ -302,4 +362,40 @@ fn hair_that_hangs_in_the_face_ends_in_few() {
     assert!(long.len() > 40, "{}", long.len());
     let (lo, hi) = long.iter().fold((f32::MAX, 0f32), |a, x| (a.0.min(*x), a.1.max(*x)));
     assert!(lo < 0.55 * hi, "{lo} {hi}");
+}
+
+/// Long hair falls down the back, and a part of it before each shoulder; its parting is no groove.
+#[test]
+fn long_hair_falls_behind_and_before_the_shoulders() {
+    for cut in ["long", "wavy"] {
+        let f = head(&format!("f.hair(\"{cut}\")"));
+        let g = f.grooms.iter().find(|g| g.kind == cut).unwrap();
+        let s = g.strands(&g.posed(None, g.points()), 40);
+        let neck = f.rest()[f.joints.iter().position(|j| j.name.ends_with("head")).unwrap()].t[1];
+        let ends: Vec<V3> = s.at.chunks_exact(s.n).filter(|p| p[0][2] - p[s.n - 1][2] > 0.25).map(|p| p[s.n - 1]).collect();
+        let share = |on: &dyn Fn(&V3) -> bool| ends.iter().filter(|p| on(p)).count() as f32 / ends.len() as f32;
+        let back = share(&|p| p[1] > neck);
+        let (left, right) = (share(&|p| p[1] < neck && p[0] > 0.), share(&|p| p[1] < neck && p[0] < 0.));
+        assert!((0.5..0.9).contains(&back) && left > 0.05 && right > 0.05, "{cut}: {back} behind, {left} and {right} before");
+    }
+}
+
+/// What is drawn back goes over an ear, not through it: none of it is seen in its hollow.
+#[test]
+fn hair_drawn_back_goes_over_the_ears() {
+    for cut in ["braid", "ponytail", "slick"] {
+        let f = head(&format!("f.hair(\"{cut}\", wisps=0)"));
+        let mark = |k: &str| f.mesh.f32s(&format!("mark:face.{k}")).unwrap();
+        let (z, ear) = (mark("z"), mark("ear"));
+        let own = (0..f.mesh.positions.len()).filter(|i| z[*i] > -19. && ear[*i] > 0.5).map(|i| f.mesh.positions[i]);
+        let (lo, hi) = own.fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi): (V3, V3), p| { let p = [p[0].abs(), p[1], p[2]]; (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k: usize| hi[k].max(p[k]))) });
+        let g = f.grooms.iter().find(|g| g.kind == cut).unwrap();
+        let s = g.strands(&g.posed(None, g.points()), 10);
+        let within = |p: &V3| p[0].abs() > lo[0] && (lo[1] + 0.006..hi[1] - 0.006).contains(&p[1]) && (lo[2]..hi[2] - 0.008).contains(&p[2]);
+        let through: Vec<&[V3]> = s.at.chunks_exact(s.n).filter(|p| p.iter().any(within)).collect();
+        // Where on the ear a place is, 0 to 1: out of the head, back, up.
+        let on = |p: &V3| -> V3 { std::array::from_fn(|k| (((if k == 0 { p[0].abs() } else { p[k] }) - lo[k]) / (hi[k] - lo[k]) * 100.).round() / 100.) };
+        let some: Vec<[V3; 2]> = through.iter().step_by((through.len() / 6).max(1)).map(|p| [on(&p[0]), on(p.iter().find(|p| within(p)).unwrap())]).collect();
+        assert!((through.len() as f32) < 0.004 * s.which.len() as f32, "{cut}: {} of {} hairs go through an ear, some of them from and at {some:?}", through.len(), s.which.len());
+    }
 }

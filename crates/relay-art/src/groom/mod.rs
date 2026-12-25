@@ -153,6 +153,15 @@ pub struct Look {
     pub vary: f32,
 }
 
+/// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a
+/// head's, so each has to be darker than even a brow's for the whole to be seen in the colour it was painted.
+const SKIN_DEEP: f32 = 2.4;
+
+impl Groom {
+    /// How much each of its hairs is by itself ([`crate::render::hair::Tress`]).
+    pub fn thin(&self) -> f32 { if self.varied && self.kind == "fur" { SKIN_DEEP } else { 1. - ease((self.style.long - 2.) / 18.) } }
+}
+
 impl GroomRecipe {
     /// Its style on a head whose centimetre is so long.
     pub fn style(&self, cm: f32) -> Style {

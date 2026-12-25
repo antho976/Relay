@@ -72,7 +72,7 @@ pub fn human<'v>(b: &Bound<'v>) -> anyhow::Result<HumanRecipe> {
     Ok(h)
 }
 
-pub fn hair<'v>(b: &Bound<'v>) -> anyhow::Result<Hair> {
+pub fn hair<'v>(b: &Bound<'v>, color: Option<[f64; 3]>) -> anyhow::Result<Hair> {
     let style = b.string("style", "")?;
     if !STYLES.contains(&style.as_str()) {
         match nearest(&style, &STYLES) {
@@ -82,7 +82,7 @@ pub fn hair<'v>(b: &Bound<'v>) -> anyhow::Result<Hair> {
     }
     let share = |n: &str| { let v = b.f64(n, 1.)?; if (0.2..=3.).contains(&v) { Ok(v) } else { anyhow::bail!("hair() `{n}` is times the usual, .2 to 3, not {v}") } };
     let tris = b.f64("tris", if ["bob", "long"].contains(&style.as_str()) { 9000. } else { 6000. })?.clamp(500., 60_000.) as u32;
-    Ok(Hair { style, mat: b.string("mat", "Hair")?, long: share("long")?, thick: share("thick")?, seed: b.uint("seed", 1, 0)?, beard: b.f64("beard", 0.)?.clamp(0., 1.), tris })
+    Ok(Hair { style, mat: b.string("mat", "Hair")?, color, long: share("long")?, thick: share("thick")?, seed: b.uint("seed", 1, 0)?, beard: b.f64("beard", 0.)?.clamp(0., 1.), tris })
 }
 
 /// The bones of a body as the recipe's own.

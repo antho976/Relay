@@ -2,7 +2,7 @@
 //! them what each strand and kind of hair is like and how dense it all lies (`wgsl/hair.wgsl`).
 
 use super::goes::BOX;
-use super::load::Setup;
+use super::load::{Setup, NONE};
 use super::pipes::Pipe;
 use super::shoot::Run;
 use super::store::Store;
@@ -24,15 +24,16 @@ pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hai
     use wgpu::{AccelerationStructureFlags as F, AccelerationStructureGeometryFlags as G};
     let (parts, own, kinds, grid) = hair.lists();
     let many = u32::try_from(parts.len()).ok().filter(|n| *n < 1 << 27).ok_or("its hair has more parts than can be counted")?;
-    let (at, key) = store.list(card.0, card.1, bytemuck::cast_slice(parts))?;
+    // Strips alone are no parts of it: they are met as any triangle is.
+    let (at, key) = if many == 0 { (NONE, [0; 32]) } else { store.list(card.0, card.1, bytemuck::cast_slice(parts))? };
     let mut about = vec![at];
-    about.push(store.list(card.0, card.1, bytemuck::cast_slice(&own))?.0);
+    about.push(if many == 0 { NONE } else { store.list(card.0, card.1, bytemuck::cast_slice(&own))?.0 });
     // Each kind says where its table lies, and all of them lie one after another.
     let mut words: Vec<u32> = Vec::new();
     for (k, table) in &kinds {
         let at = store.list(card.0, card.1, bytemuck::cast_slice(table))?.0;
-        words.extend(k.iter().map(|x| x.to_bits()));
-        words.extend([at, 0, 0, 0]);
+        words.extend(k[..24].iter().map(|x| x.to_bits()));
+        words.extend([at, k[24].to_bits(), 0, 0]);
     }
     for (i, k) in kinds.iter().enumerate() {
         words[i * 28 + 3] = k.0[3] as u32;
@@ -43,6 +44,7 @@ pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hai
     about.extend(grid.n.map(|n| n as u32));
     about.extend(grid.lo.iter().chain([&grid.cell]).map(|x| x.to_bits()));
     s.hair = store.own(card.0, card.1, &about)?;
+    if many == 0 { return Ok(Combed { parts: 0, key, grown: true }) }
     let mut h = blake3::Hasher::new_derive_key("relay-art hair");
     h.update(&key);
     let key = *h.finalize().as_bytes();
@@ -56,6 +58,9 @@ pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hai
 }
 
 impl Combed {
+    /// It is all strips.
+    pub fn none(&self) -> bool { self.parts == 0 }
+
     /// Its place in the tree over all.
     pub fn instance(&self, store: &Store) -> wgpu::TlasInstance {
         wgpu::TlasInstance::new(&store.trees[&self.key].blas, [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.], 0, MASK, 0, wgpu::AccelerationStructureInstanceFlags::empty())

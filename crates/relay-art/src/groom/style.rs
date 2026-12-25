@@ -146,8 +146,8 @@ pub const OTHER: [&str; 8] = ["brows", "lashes", "beard", "moustache", "goatee",
 /// The usual of a kind.
 pub fn of(kind: &str) -> Option<Style> {
     let long = Style {
-        comb: Comb::Part, long: 46., fade: 1., cut: 99., high: 1.25, stiff: 2.2, lift: 0.35, cling: 0.25, wave: [0.5, 12.], curl: [0., 3.], clump: [0.55, 0.6], from: 0.15, spike: 0.25, wisps: 0.05,
-        loose: 0.7, untidy: 0.7, frizz: 0.10, fly: 0.045, stray: 1.2, under: 0., layers: 0.35, part: 0.8, back: 0.5, fringe: 0., stand: 0., knot: 0., tied: 1., rope: 0., plait: 0., curls: 0., band: 0.4, strands: 90_000, wide: 45., locks: [300, 14], points: 32, apart: 0.75,
+        comb: Comb::Part, long: 46., fade: 1., cut: 99., high: 1.4, stiff: 2.2, lift: 0.48, cling: 0.25, wave: [0.5, 12.], curl: [0., 3.], clump: [0.55, 0.6], from: 0.15, spike: 0.12, wisps: 0.05,
+        loose: 0.7, untidy: 0.7, frizz: 0.10, fly: 0.045, stray: 1.2, under: 0., layers: 0.35, part: 0.8, back: 0.5, fringe: 0., stand: 0., knot: 0., tied: 1., rope: 0., plait: 0., curls: 0., band: 0.4, strands: 110_000, wide: 60., locks: [300, 14], points: 32, apart: 0.75,
     };
     let bob = Style { wisps: 0., long: 30., cut: -9.0, high: 1.55, wave: [0., 9.], clump: [0.22, 0.4], from: 0.3, loose: 0.12, untidy: 0.2, frizz: 0.035, fly: 0.015, stray: 0.6, under: 0.8, layers: 0.05, back: 0.3, part: 1.4, points: 28, ..long };
     let short = Style { comb: Comb::Crown, frizz: 0.06, fly: 0.05, stray: 0.7, spike: 0.5, wisps: 0., long: 5.5, fade: 0.5, high: 1.0, stiff: 3.5, lift: 0.45, cling: 0.15, wave: [0.12, 5.], clump: [0.35, 0.6], from: 0.1, loose: 0.35, layers: 0.4, strands: 85_000, locks: [700, 9], points: 14, apart: 0.8, ..long };

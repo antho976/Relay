@@ -5,7 +5,7 @@ use super::ask::{Ask, Back, Floor, ThingAsk, Times};
 use super::crowd::Twin;
 use super::eye::Eye;
 use super::gpu;
-use super::hair::{Comb, Tress};
+use super::hair::{Comb, Sheaf, Tress};
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
@@ -166,8 +166,8 @@ impl Given {
 }
 
 /// All the hair of a picture, as fine as a pixel shows: where strands are far thinner than that, fewer and thicker ones
-/// that cover as much, so that they do not glitter and cost less.
-fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: &Eye, across: u32, exact: bool) -> Option<Comb> {
+/// that cover as much, so that they do not glitter and cost less. And what strips there are for it, which are among the `things`.
+fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], things: &[Thing], cell: &Cell, eye: &Eye, across: u32, exact: bool) -> Option<Comb> {
     let mut made: Vec<(crate::groom::Strands, &crate::groom::Groom, Vec<u32>)> = Vec::new();
     for (g, clip) in given.iter().zip(clips).filter(|(g, _)| g.ask.seen) {
         let xf = g.place(cell);
@@ -189,17 +189,15 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell, eye: 
             made.push((s, groom, lock));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: if g.varied && g.kind == "fur" { SKIN_DEEP } else { 1. - crate::groom::ease((g.style.long - 2.) / 18.) } }).collect();
-    Comb::new(&tresses)
+    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: g.thin() }).collect();
+    let sheaves: Vec<Sheaf> = things.iter().filter(|t| t.many.is_empty() && t.mats.iter().any(|m| m.strips.is_some())).map(|t| Sheaf { mesh: t.mesh, xf: t.xf, mats: t.mats }).collect();
+    Comb::new(&tresses, &sheaves)
 }
 
 /// Metres of a pixel from which on the strips of a game show all there is to see of hair.
 const HAIR_SHOWS: f32 = 0.0012;
 /// The same for a coat all over a body, which is nearly all there is to see of a beast.
 const COAT_SHOWS: f32 = 0.006;
-/// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a
-/// head's, so each has to be darker than even a brow's for the whole to be seen in the colour it was painted.
-const SKIN_DEEP: f32 = 2.4;
 
 /// How much of a pixel a strand is to be half as thick as, at least.
 const FINEST: f32 = 0.2;
@@ -265,7 +263,9 @@ impl Moments {
             // One that does not move has one moment: it is the same at all of them.
             let finer = n > 0 && n < most;
             out.places.push(if finer { (0..=most).map(|k| g.place(&when(k))).collect() } else { places.clone() });
-            out.meshes.push(if finer && meshes.len() > 1 { (0..=most).map(|k| g.mesh(*clip, &when(k))).collect() } else { meshes.clone() });
+            let meshes: Vec<Mesh> = if finer && meshes.len() > 1 { (0..=most).map(|k| g.mesh(*clip, &when(k))).collect() } else { meshes.clone() };
+            // Strips of hair say which way that goes on them; of a thing there are many of they are lit as cloth is.
+            out.meshes.push(if g.many.is_empty() { meshes.into_iter().map(|m| super::hair::combed(&m, &g.mats).unwrap_or(m)).collect() } else { meshes });
         }
         out
     }
@@ -835,7 +835,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let glance = super::meter::small(whole);
             let quick = Shot { size: glance, samples: super::meter::SAMPLES, noise: 0., until: None, seed: 0, clean: false, ..shot(Default::default()) };
             let plain = ask.exposure.exp2();
-            let combed = if strands > 0 { hair(given, &clips, c, eye, ask.size[0], ask.exact) } else { None };
+            let combed = hair(given, &clips, moments[many / 2], c, eye, ask.size[0], ask.exact);
             let plate = weather.as_ref().map(|w| w.plate_kept(eye, if ask.draft { ask.size.map(|s| s.div_ceil(2)) } else { ask.size }));
             let fair = if ask.draft { 0.5 } else { 1. };
             let _now = crate::jobs::doing(|| "draws a picture".into());
@@ -864,7 +864,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                 Err(why) => {
                     let mut scene = Scene::over(&moments, least, lights, world.clone(), catch);
                     scene.glows = glows;
-                    scene.hair = combed.map(|h| Box::new(h.grown(ask.exact)));
+                    scene.comb(combed.map(|h| h.grown(ask.exact)));
                     if !air.is_empty() {
                         scene.air = Some(Box::new(air));
                         scene.light_air(eye, ask.size, &rules(plain), ask.seed);

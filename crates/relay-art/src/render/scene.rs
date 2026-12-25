@@ -141,6 +141,8 @@ impl Scene {
             }
             whose.resize(mats.len(), ti as u32);
             let once = t.many.is_empty();
+            // How dense the hair is of what is there many times nothing tells.
+            if !once { mats[first..].iter_mut().for_each(|m| m.strips = None) }
             let (m, xf) = (t.mesh, if once { &t.xf } else { &Xf::IDENTITY });
             let points: Vec<V3> = m.positions.par_iter().map(|p| xf.point(*p)).collect();
             let way = turned(xf);
@@ -157,13 +159,16 @@ impl Scene {
                     return None;
                 }
                 let ng = unit(raw);
-                // One that faces the other way than its triangle is a broken file's: the triangle's is taken.
-                let normal = normal.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if dot(n, ng) > 0.02 { n } else { ng }));
+                let mat = (first + (mat.map_or(0, |m| m[f]) as usize).min(t.mats.len().max(1) - 1)) as u32;
+                // One that faces the other way than its triangle is a broken file's: the triangle's is taken. A strip of hair says which
+                // way that goes instead ([`super::hair::combed`]).
+                let runs = mats[mat as usize].strips.is_some();
+                let normal = normal.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if runs || dot(n, ng) > 0.02 { n } else { ng }));
                 Some((tri, Face {
                     normal,
                     uv: uv.map_or([[0.; 2]; 3], |u| c.map(|c| u[c])),
                     color: color.map_or([if t.mats.is_empty() { [255; 4] } else { [0, 0, 0, 255] }; 3], |k| c.map(|c| k[c])),
-                    mat: (first + (mat.map_or(0, |m| m[f]) as usize).min(t.mats.len().max(1) - 1)) as u32,
+                    mat,
                     group: u32::MAX,
                     seen: t.seen,
                     subject: t.subject,
@@ -263,6 +268,12 @@ impl Scene {
         let asks = faces.iter().any(|f| !f.seen) || mats.iter().any(|m| m.holes != Holes::None || m.glass > 0.);
         let tree = Bvh::new(tris[..first].to_vec()).wide();
         Scene { tree, goes, crowd, tris, faces, mats, whose, lights, catch, asks, notes, pool: None, air: None, plate: None, wide: None, pixel: [0.; 2], hair: None, glows: None }
+    }
+
+    /// The picture's hair, and which of it each of its strips is.
+    pub fn comb(&mut self, hair: Option<super::hair::Hair>) {
+        if let Some(h) = &hair { h.name(self.mats.iter_mut()) }
+        self.hair = hair.map(Box::new);
     }
 
     /// Whether anything goes about while the picture is taken: each path then has a moment of its own.
@@ -368,11 +379,14 @@ fn goes(at: &[&Thing], mid: &[V3], least: f32, tris: &[[usize; 3]]) -> Vec<Going
         return Vec::new();
     }
     let ways: Vec<_> = at.iter().map(|t| (t.mesh.v3s("normal"), turned(&t.xf))).collect();
+    let mat = at[0].mesh.u32s("mat");
+    let runs = |c: usize| at[0].mats.get(mat.map_or(0, |m| m[c / 3] as usize)).is_some_and(|m| m.strips.is_some());
     tris.par_iter().enumerate().filter(|(_, c)| c.iter().any(|c| moves[verts[*c] as usize])).map(|(i, c)| {
         let corners: Vec<[V3; 3]> = points.iter().map(|p| c.map(|c| { let v = verts[c] as usize; if moves[v] { p[v] } else { mid[v] } })).collect();
         let normals = corners.iter().zip(&ways).map(|(tri, (n, way))| {
             let ng = unit(cross(sub(tri[1], tri[0]), sub(tri[2], tri[0])));
-            n.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if dot(n, ng) > 0.02 { n } else { ng })).map(packed)
+            let runs = runs(c[0]);
+            n.map_or([ng; 3], |n| c.map(|c| way(&n[c])).map(|n| if runs || dot(n, ng) > 0.02 { n } else { ng })).map(packed)
         }).collect();
         (i as u32, corners, normals)
     }).collect()

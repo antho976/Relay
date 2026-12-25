@@ -352,21 +352,33 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   90,000 strands is those guides and 40 bytes a strand: which three guides it goes by, its large and its small lock. Its points
   are made when they are asked for, from the guides as they stand in a pose. All luck is from a strand's own number, so
   the same words give the same hair on any number of threads.
+- **Where long hair falls.** From a parting it rises before it falls; what grows in the front third comes down before the shoulders, the rest
+  down the back, and drawn back it goes over the ears. The edge on the skin is of short fine hairs, and closer along a parting,
+  as one looks into it there.
 - **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
   the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
 - **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
   is Marschner's, as Chiang has it; what goes through many hairs is reckoned from how dense the hair is (Zinke's dual scattering)
   and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
   of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
-  the strips of a game are drawn instead: there they look the same, and the graphics card, which knows no strands, can draw them.
+  the strips of a game are drawn instead: there they look the same and cost less.
 - **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
-  the most triangles. One picture a material holds real strands drawn flat: colour with alpha, normal, and (occlusion, roughness, which hair).
-  Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the same strands. Strips are in the
-  mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+  the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
+  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle. One picture a material
+  (2048 or 4096 a side) holds real strands drawn flat, tuft by tuft with gaps between, for from a metre away tufts are what is seen: colour with
+  alpha, normal, and (occlusion, roughness, how far across the picture the hair goes on its way down: a half is straight down). Each hair is a little
+  rougher or smoother than `extras.relay.hair.rough`, which tells it from the next. A strip takes the picture drawn for one as wide and as dense, or a
+  part of it, so a hair is as thick on each; the roots on it are laid where its own are, so that a parting stays a line. Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the
+  same strands. Strips are in the mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+- **Strips are lit as the hair on them** (`render/hair.rs`: `Strips`, `Sheaf`, `combed`), not as cloth: where a ray meets one it meets a hair of the
+  picture's colour that goes the picture's way, with the hair round it as dense as the strips say (`extras.relay.hair.dense`: how much hair there is over
+  what is shown of it). So a picture of the strips is as light as one of the strands, within a tenth. Of a thing there are many of (a crowd) they are cloth.
 - **Moved** (`groom/sway.rs`): what hangs free of the head is gathered to at most 8 lines of 2 to 5 bones, and those swing in each clip as a
   rope does (below, "Cloth that swings"), out of the body. Wind and water add waves with whole turns in the clip, so a loop still closes.
 - **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
-  through. The colour picture keeps its share of alpha in its smaller copies, or hair thins out from afar.
+  through. Its mask is dithered: as many pixels as hairs cover, others in each frame, which temporal smoothing (TSR, TAA; on by default)
+  makes thin hair of. Without it (FXAA, MSAA) it shows as grain. It reads the way of each hair from the picture too.
+  `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with.
 
 Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
 stubble is only painted in a game, as fine as the skin's picture allows.

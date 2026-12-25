@@ -434,13 +434,17 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Hair on a human() body, as strands: a style, `long` and `thick` times its usual, a `beard` from 0 to 1, and all else groom() takes. `solid=True` makes it of thick locks instead, few triangles and one plain mesh, as a "toon" has it anyway.
     fn hair<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("hair", crate::star_groom::OF_HAIR, 1, &args.items, &kwargs)?;
+        let mut b = bind("hair", crate::star_groom::OF_HAIR, 1, &args.items, &kwargs)?;
+        crate::star_groom::named(&mut b);
         let heap = eval.heap();
         on(this, eval, |f, span| {
             let Some(h) = &mut f.human else { anyhow::bail!("hair() grows on a human() body; on another, groom() with lines=, or add() a solid") };
             let solid = b.bool("solid", h.kind == "toon")?;
             f.grooms.retain(|g| !g.hair);
-            h.hair = if solid { Some(crate::star_human::hair(&b)?) } else { None };
+            let color = crate::star_groom::said(&b, heap)?;
+            // The paint of thick locks is the body's: made already, it cannot have a colour that is said only now.
+            if solid && color.is_some() && f.hairs.is_some() { anyhow::bail!("hair() says a colour after tex.body() has painted {}: call hair() before texture(), or say tex.body(f, hair=...)", f.name) }
+            h.hair = if solid { Some(crate::star_human::hair(&b, color)?) } else { None };
             let own = |k: &str| f.grooms.iter().any(|g| g.kind == k);
             let plain = solid || h.kind == "toon";
             (h.bare_brow, h.bare_lid) = (!plain || own("brows"), !plain || own("lashes"));

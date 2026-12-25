@@ -9,9 +9,9 @@ use relay_art::render::eye::{Eye, View};
 use relay_art::fx::{FxAsk, Glows, Here, Now};
 use relay_art::groom::{Look, Strands};
 use relay_art::render::gpu;
-use relay_art::render::hair::{Comb, Tress};
+use relay_art::render::hair::{combed, Comb, Sheaf, Tress};
 use relay_art::render::light::{Gobo, Light, Sky, Window, World};
-use relay_art::render::material::{Holes, Laid, Material, Picture};
+use relay_art::render::material::{Holes, Laid, Material, Picture, Strips};
 use relay_art::render::mood::{Hangs, Mote};
 use relay_art::render::pool;
 use relay_art::render::relief::Relief;
@@ -129,7 +129,7 @@ fn beside(mut set: Set, also: Also) -> (Film, Film) {
     let off = card.film.light.iter().zip(&again.film.light).filter(|(a, b)| a != b).count();
     assert!(off == 0 && card.film.clear == again.film.clear, "the card drew {off} of {} pixels otherwise the second time", again.film.light.len());
     let mut scene = Scene::over(&moments, 1e-5, set.lights, world, set.catch);
-    scene.hair = also.hair.map(|h| Box::new(h.grown(false)));
+    scene.comb(also.hair.map(|h| h.grown(false)));
     scene.glows = glows.map(Box::new);
     scene.pixel = set.eye.pixels(set.shot.size[0]);
     if !air.is_empty() {
@@ -302,7 +302,31 @@ fn locks(look: &Look) -> Comb {
         s.which.push(i);
     }
     let lock: Vec<u32> = (0..many).map(|i| i % 40).collect();
-    Comb::new(&[Tress { strands: &s, look, tones: &[], seed: 4, lock: &lock, thin: 0.5 }]).unwrap()
+    Comb::new(&[Tress { strands: &s, look, tones: &[], seed: 4, lock: &lock, thin: 0.5 }], &[]).unwrap()
+}
+
+/// Strips of hair that fall over the same head.
+fn strips() -> Mesh {
+    let (mut at, mut tris, mut uv): (Vec<V3>, Vec<[u32; 3]>, Vec<[f32; 2]>) = Default::default();
+    for i in 0..90u32 {
+        let (a, off) = (i as f32 * 2.399, 0.1 + 0.0004 * (i % 30) as f32);
+        let from = at.len() as u32;
+        for k in 0..=4 {
+            let u = k as f32 / 4.;
+            let (r, z) = (off * (0.3 + 0.8 * u).min(1.), off * (0.95 - u) - 0.05 * u);
+            for s in [-1., 1.] { let b = a + s * 0.12; at.push([r * b.cos(), r * b.sin(), z]) }
+        }
+        for k in 0..4u32 {
+            let q = from + k * 2;
+            for t in [[q, q + 2, q + 3], [q, q + 3, q + 1]] {
+                tris.push(t);
+                uv.extend(t.map(|v| [((v - from) % 2) as f32, 1. - ((v - from) / 2) as f32 / 4.]));
+            }
+        }
+    }
+    let mut m = Mesh::from_triangles(at, &tris);
+    m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    m
 }
 
 /// Strands on a head: dark and fair, with all that a strand may have of its own, under each kind of light and in haze.
@@ -312,6 +336,20 @@ fn hair_is_the_same() {
         return;
     }
     let (paper, b) = (slab(0.6, -0.25), ball([0.; 3], 0.1));
+    // As strips with pictures: holes between their hairs, which go to and fro on them.
+    let (drawn, goes) = (picture(|u, v| [0.7 + 0.2 * v, 0.6, 0.45, if (u * 23.).sin() > -0.4 { 0.9 } else { 0.1 }]), picture(|u, v| [0.4 + 0.6 * u, 0.5, 0.5 + 0.45 * (v * 19.).sin(), 1.]));
+    let of_strips = [Material { color_map: Some(Laid::plain(drawn, 1.)), orm_map: Some(Laid::plain(goes, 1.)), holes: Holes::Blend, over: 0.25, strips: Some(Strips { dense: 4., shine: 1., wet: 0., thin: 0.5, kind: None }), ..Default::default() }.ready()];
+    let fall = combed(&strips(), &of_strips).unwrap();
+    for (what, world) in [("strips of hair", sky()), ("strips under an even sky", World::even([0.7, 0.8, 1.]))] {
+        let skin = [Material { soft: 0.004, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()];
+        let things = vec![Thing { mesh: &b, mats: &skin, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }, Thing { mesh: &fall, mats: &of_strips, xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];
+        let eye = View { tilt: 10., ..Default::default() }.fit([120, 120], b.positions.iter().map(|p| p.map(|x| x * 1.6)), [0.; 3], 0.16);
+        let hair = Comb::new(&[], &[Sheaf { mesh: &fall, xf: Xf::IDENTITY, mats: &of_strips }]);
+        assert!(hair.is_some());
+        let (a, b) = beside(Set { moments: vec![things], air: no_air, lights: vec![soft_box()], world, catch: None, eye, shot: shot([120, 120], 64), pool: true }, Also { hair, ..Default::default() });
+        let [mean, each, rest] = apart(what, &a, &b);
+        assert!(mean < 0.003 && each < 0.03 && rest < 0.004, "{what}");
+    }
     let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { soft: 0.004, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()], [Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() }.ready()]];
     let fair = Look { color: [0.5, 0.33, 0.16], said: true, root: Some([0.1, 0.06, 0.03]), tip: Some([0.8, 0.7, 0.5]), streak: Some(([0.6, 0.1, 0.1], 0.3)), gray: 0.2, glow: Some(([0.2, 0.5, 1.], 0.5)), wet: 0.3, shine: 1.4, vary: 0.5 };
     let thin = || Air::new(Some(Haze { mid: [0.; 3], reach: 0.6, ahead: 0.5, layers: vec![Layer { thick: 1., color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 0.3) }), Vec::new(), 0.4);

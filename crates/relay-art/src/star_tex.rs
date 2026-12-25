@@ -848,7 +848,7 @@ pub fn tex(builder: &mut GlobalsBuilder) {
             anyhow::bail!("body() `top` is always there on a body younger than 18: leave it out");
         }
         let k = crate::tex::skin::Looks {
-            skin: col("skin")?.or(brute.map(|b| b.0)).map_or_else(|| own("skin", "#c68a6b"), Ok)?, eyes: col("eyes")?.or(brute.map(|b| b.1)).map_or_else(|| own("eyes", "#5d6b3f"), Ok)?, hair: tone("hair")?.or(strands).map_or_else(|| mats::hex("#3a2618").ok_or_else(|| anyhow::anyhow!("a colour")), Ok)?, lips: col("lips")?, brows: tone("brows")?.or(browed), fine_brows: r.brows && r.bare_brow,
+            skin: col("skin")?.or(brute.map(|b| b.0)).map_or_else(|| own("skin", "#c68a6b"), Ok)?, eyes: col("eyes")?.or(brute.map(|b| b.1)).map_or_else(|| own("eyes", "#5d6b3f"), Ok)?, hair: tone("hair")?.or(strands).or(r.hair.as_ref().and_then(|h| h.color)).map_or_else(|| mats::hex("#3a2618").ok_or_else(|| anyhow::anyhow!("a colour")), Ok)?, lips: col("lips")?, brows: tone("brows")?.or(browed), fine_brows: r.brows && r.bare_brow,
             blush: share("blush", 0.5)?, stubble: share("stubble", if grown.iter().any(|g| g.0 == "stubble") { 0.6 } else { 0. })?, freckles: share("freckles", 0.)?, scalp: share("scalp", if r.hair.is_some() { 0.9 } else if grown.iter().any(|g| g.2) { 0.6 } else { 0. })?, rough: share("rough", 0.5)?, under: own("under", if brute.is_some() { "#4b3423" } else { "#6b7078" })?, top, seed: b.uint("seed", 1, 0)?,
         };
         crate::star_figure::hairs(b.get("on").expect("required"), eval, k.brows, if grown.iter().any(|g| g.0 == "stubble") { 0. } else { k.stubble })?;

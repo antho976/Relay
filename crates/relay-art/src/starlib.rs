@@ -160,6 +160,14 @@ impl Drop for Bound<'_> {
     }
 }
 
+impl Bound<'_> {
+    /// What was given for one name is another's.
+    pub fn moved(&mut self, from: &str, to: &str) {
+        let at = |n: &str| self.names.iter().position(|x| *x == n);
+        if let (Some(a), Some(b)) = (at(from), at(to)) { self.vals.swap(a, b) }
+    }
+}
+
 fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut before = vec![0; b.len() + 1];

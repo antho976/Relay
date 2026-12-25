@@ -49,6 +49,7 @@ fn told_way(p: u32) -> vec3f {
 
 fn hair_first(o: vec3f, d: vec3f, far: f32) -> Meets {
     let parts = hair_at(0u);
+    if parts == NONE { return Meets(); }
     let e = across(d);
     var best = vec3f(min(far, 1e30), 0., 0.);
     var which = NONE;
@@ -102,7 +103,7 @@ const STAIN = 0.84;
 fn darkness(kind: u32, c: vec3f) -> vec3f {
     let l = max(lum(c), 1e-6);
     let own = pow(max(c, vec3f(0.)) / l, vec3f(STAIN)) * l;
-    let d = log(clamp(own * (0.5 + 0.5 * l), vec3f(0.002), vec3f(0.985))) / f(kind + 15u);
+    let d = log(clamp(own * (0.6 + 0.4 * l), vec3f(0.002), vec3f(0.985))) / f(kind + 15u);
     return d * d;
 }
 
@@ -164,6 +165,8 @@ fn hair_many(o: vec3f, d: vec3f, far: f32, luck: f32, own: f32) -> f32 { return 
 
 /// What is left of light that goes to a place that is no hair: each strand on its way keeps some and stains it.
 fn hair_shade(o: vec3f, d: vec3f, far: f32) -> vec3f {
+    // Strips are in the way themselves.
+    if hair_at(0u) == NONE { return vec3f(1.); }
     // Where no one strand's shadow shows any more, how many there are is enough; and most ways meet none.
     let n = hair_through(o, d, far, 0.5);
     if n <= 0. { return vec3f(1.); }
@@ -208,16 +211,20 @@ var<private> hs: Strand;
 /// Its colour and the light it gives, once `hs` is that strand.
 fn strand_at(m: Meets, at: vec3f, d: vec3f) -> Shade {
     let l = look_at(m.strand, m.along);
+    lies(kind_of(m.strand), l.color, m.way, m.h, m.wide, at, d);
+    return l;
+}
+
+/// `hs`, of a kind and a colour, where it goes a way.
+fn lies(kind: u32, color: vec3f, way: vec3f, h: f32, wide_: f32, at: vec3f, d: vec3f) {
     let o = -d;
-    var side = o - m.way * dot(o, m.way);
+    var side = o - way * dot(o, way);
     let long = length(side);
-    if long > 1e-20 { side /= long; } else { side = unit(cross(m.way, vec3f(0.31, 0.7, 0.64))); }
-    let c = cross(m.way, side);
+    if long > 1e-20 { side /= long; } else { side = unit(cross(way, vec3f(0.31, 0.7, 0.64))); }
+    let c = cross(way, side);
     let g = cells();
     let q = min(vec3u(max((at - g.lo) / g.wide, vec3f(0.))), g.n - 1u);
-    let kind = kind_of(m.strand);
-    hs = Strand(at, m.wide, m.way, m.h, side, kind, c, f(hair_at(4u) + (q.z * g.n.y + q.y) * g.n.x + q.x), vec3f(dot(o, m.way), dot(o, side), dot(o, c)), darkness(kind, l.color));
-    return l;
+    hs = Strand(at, wide_, way, h, side, kind, c, f(hair_at(4u) + (q.z * g.n.y + q.y) * g.n.x + q.x), vec3f(dot(o, way), dot(o, side), dot(o, c)), darkness(kind, color));
 }
 
 fn hair_fresnel(c0: f32) -> f32 {
@@ -278,9 +285,10 @@ fn lobes(cos_o: f32, sin_o: f32) -> Lobes {
     let cos_gt = sqrt(max(1. - sin_gt * sin_gt, 0.));
     let go = exp(-hs.dark * 2. * cos_gt / max(cos_t, 1e-4));
     let f_ = hair_fresnel(cos_o * cos_g);
-    let a1 = go * ((1. - f_) * (1. - f_));
+    let off = f_ * f(hs.kind + 25u);
+    let a1 = go * ((1. - off) * (1. - f_));
     let a2 = a1 * go * f_;
-    return Lobes(array<vec3f, 4>(vec3f(f_), a1, a2, a2 * f_ * go / max(1. - go * f_, vec3f(1e-4))), asin(clamp(hs.h, -1., 1.)), asin(sin_gt));
+    return Lobes(array<vec3f, 4>(vec3f(off), a1, a2, a2 * f_ * go / max(1. - go * f_, vec3f(1e-4))), asin(clamp(hs.h, -1., 1.)), asin(sin_gt));
 }
 
 /// The slant light comes out at for each part, by its scales: they stand off by two degrees, toward the tip.
