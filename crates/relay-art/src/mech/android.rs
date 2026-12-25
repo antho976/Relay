@@ -405,8 +405,18 @@ fn leg(m: &mut Works, number: &str) {
     let mid = add(k, mul(OUT, 0.066));
     for (d, r) in [(0f32, 0.0068f32), (0.017, 0.0054)] {
         if d > 0. && !m.small() { continue }
-        m.on("thigh_*").cable(&[f.p([0.046, -0.010 - d, l * 0.76]), f.p([0.064, -0.018 - d, l * 0.84]), add(mid, [0.012, 0.022 + d, 0.034]), add(mid, [0.010, 0.006 + d * 0.5, 0.010]), add(mid, [0.003, 0.003, 0.002])], r);
-        m.on("calf_*").cable(&[add(mid, [0.003, 0.003, -0.003]), add(mid, [0.012, 0.010 + d * 0.5, -0.013]), add(mid, [0.012, 0.024 + d, -0.040]), g.p([0.064, -0.022 - d, 0.086]), g.p([0.048, -0.016 - d, 0.125])], r);
+        // Near the line of the leg, so that they do not crowd behind the pin as it bends.
+        m.on("thigh_*").cable(&[f.p([0.046, -0.010 - d, l * 0.76]), f.p([0.064, -0.016 - d, l * 0.84]), add(mid, [0.012, 0.014 + d, 0.034]), add(mid, [0.010, 0.004 + d * 0.5, 0.010]), add(mid, [0.003, 0.003, 0.002])], r);
+        let y = -0.012 - d * 1.25;
+        m.on("calf_*").cable(&[add(mid, [0.003, 0.003, -0.003]), add(mid, [0.011, 0.004 + d * 0.5, -0.012]), add(mid, [0.013, 0.012 + d, -0.036]), g.p([0.0765, y - 0.002, 0.066]), g.p([0.0755, y, 0.088]), g.p([0.0755, y, 0.104])], r);
+        // Each goes into a sleeve that stands on the calf's plate.
+        let q = Fr { o: g.p([0.0755, y, 0.084]), ..g };
+        m.of_stuff(Frame).turned(&q, &[[r * 1.12, 0.0005], [r * 1.30, 0.], [r * 1.62, 0.003], [r * 1.62, 0.020], [r * 1.40, 0.024], [0., 0.024]]);
+    }
+    if m.small() {
+        // Both on one foot, screwed down to either side of them.
+        m.of_stuff(Frame).block(&Fr { o: g.p([0.0675, -0.0225, 0.0985]), ..g }, [0.013, 0.058, 0.014], 0.0025);
+        for y in [0.0025f32, -0.0475] { m.of_stuff(Steel).bolt(&g.side([1., 0., 0.], [0.0738, y, 0.0985]), 0.0032) }
     }
     m.on("thigh_*").of_stuff(Steel).drum(&Fr::face(sub(mid, mul(OUT, 0.008)), OUT, UP), 0.0145, 0.014, 0.002);
 }

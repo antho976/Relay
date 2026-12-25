@@ -11,9 +11,9 @@ f.clip("Attack").robot("attack")
 f.clip("ShutDown").robot("shut_down")
 
 f.robot(kind, height, paint, trim, mark, glow, wear=.35, dirt=.35, number="07", legs=8, tris, size, seed=1)    comes first on its figure
-  "drone"     .36 m high, 54,000 triangles: four ducted rotors that tilt, a camera on a gimbal, a gun to either side of it, legs that fold
+  "drone"     .36 m high, 60,000 triangles: four ducted rotors that tilt, a camera on a gimbal, a gun to either side of it, legs that fold
   "spider"    .90 m, 130,000: legs=4, 6 or 8 of coxa, femur, tibia and clawed foot, jaws, an abdomen on two rams
-  "humanoid"  1.90 m, 78,000: Unreal's mannequin bones, so its clips and retargeting fit; fingers
+  "humanoid"  1.90 m, 79,000: Unreal's mannequin bones, so its clips and retargeting fit; fingers
   "mech"      8 m, 118,000: legs bent back like a bird's, a gun on each arm, twelve missiles in two pods, a turret, a seat under glass
   height in metres makes the whole larger or smaller. tris is about how many triangles: the small work goes first (bolts, slots, hoses' sides).
   paint, trim, mark: olive sand white grey navy red yellow orange black teal, or a colour "#8a6b4f". A paint brings a trim and marks that go with it.
