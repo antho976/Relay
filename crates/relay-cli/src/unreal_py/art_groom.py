@@ -4,6 +4,8 @@
 #   GRB_X         what holds each root to the skin of SK_X
 #   MI_X_Groom    how they shine, of M_Art_Groom
 #   BP_X          the figure to put in a level: the mesh, its strands on it, and LODSync, which has both change at one distance
+#   SK_X_Guides   the guides of what swings, as a mesh on the same bones: from it each guide in GR_X takes its weights, so long
+#                 hair goes by the bones its strips go by, in every clip. It is in no level and nothing else needs it
 # Strips and strands are never drawn together: the strips of the mesh's first version have a slot of their own, which BP_X alone
 # leaves empty (M_Art_Unseen), and the sparser versions' strips the slot `.._Far`. The strands are only drawn at the first. SK_X by
 # itself is as ever, with its strips at any distance: a game takes the one or the other.
@@ -16,7 +18,7 @@ GROOM_PLUGINS = 'Unreal draws hair by the strand with its plugins "Groom" and "A
 GROOM_COLOR = """float3 C = Kept * Kept * Tint;
 float Most = max(max(C.r, C.g), max(C.b, 1e-4));
 return saturate(Bright * pow(Most, Deeper) * pow(C / Most, Richer));"""
-A_GROOM = (("Bright", 1.0), ("Deeper", 1.0), ("Richer", 0.75))
+A_GROOM = (("Bright", 0.65), ("Deeper", 1.0), ("Richer", 0.85))
 
 
 def grow_groom(g):
@@ -51,9 +53,9 @@ def groom_look(said):
     """What the first groom, the head's or the coat, says of all."""
     first = said["groups"][0]
     shine, wet = first["shine"], first["wet"]
-    values = {"Rough": max(0.12, min(0.8, 0.5 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3}
+    values = {"Rough": max(0.12, min(0.8, 0.5 / max(shine, 0.05) ** 0.6 * (1 - 0.45 * wet))), "Shine": min(1.0, 0.3 * shine + 0.5 * wet), "Strays": 0.3, "Bright": 0.65, "Richer": 0.85}
     if first["coat"]:
-        values.update(Rough=0.7, Shine=0.12, Richer=1.0)  # gray by the engine, not by us
+        values.update(Rough=0.7, Shine=0.12, Bright=0.7, Richer=0.7)  # a brown bear is a red one otherwise
     return values
 
 
@@ -91,6 +93,69 @@ def read_strands(path, said):
     tools.import_asset_tasks([ask])
     made = unreal.load_asset(path) if asset_exists(path) else None
     return made if kind(made) == "GroomAsset" and len(made.get_editor_property("hair_groups_info")) == len(said["groups"]) else None
+
+
+SWING_NODES = ("FGetGroomAssetDataflowNode_v2", "FGroomAssetToCollectionDataflowNode", "FTransferGeometrySkinWeightsDataflowNode", "FDataflowCollectionSetSkinningSkeletalMesh", "FGroomAssetTerminalDataflowNode_v2")
+SWING_DEFORMER = "/HairStrands/Deformers/DG_GuidesSkinning"
+STIFF = "the strands of %s go with its head alone and do not swing by its bones as its strips do: %s"
+
+
+def bones_of(mesh):
+    names = unreal.SkeletonModifier()
+    names.set_skeletal_mesh(mesh)
+    return [str(name) for name in names.get_all_bone_names()]
+
+
+def guide_mesh(mesh, said, folder):
+    """The guides as a mesh on the figure's own skeleton."""
+    file, skeleton = said["guides"]["file"], mesh.get_editor_property("skeleton")
+    name = os.path.splitext(os.path.basename(file))[0]
+    path = "%s/%s" % (folder, name)
+    if asset_exists(path):
+        why = renew(path, name, file)
+        if why:
+            raise RuntimeError("%s: %s" % (name, why))
+        answer["renewed"].append(name)
+    else:
+        plain = plain_pipeline(skeleton, False)
+        plain.get_editor_property("mesh_pipeline").set_editor_property("create_physics_asset", False)
+        bring_new(file, folder, plain, {}, {short(package(skeleton)): package(skeleton)})
+    return load(path)
+
+
+def by_its_bones(mesh, groom, said, folder):
+    """Each guide of what swings on the bones of the figure's hair. None, or why not."""
+    by = unreal.get_editor_subsystem(unreal.DataflowScriptingSubsystem) if hasattr(unreal, "DataflowScriptingSubsystem") else None
+    if by is None or not hasattr(unreal, "DataflowBlueprintLibrary") or unreal.load_asset(SWING_DEFORMER) is None:
+        return "this engine cannot be told of it by a script; 5.9 can"
+    guides = guide_mesh(mesh, said, folder)
+    if bones_of(mesh) != bones_of(guides):  # a weight says its bone by its place among them
+        return "its guides came with other bones than it has"
+    graph = by.set_dataflow_from_template(groom, "")
+    if graph is None:
+        return "the engine made no graph for it"
+    at = {}
+    for i, node in enumerate(SWING_NODES):
+        at[node] = str(by.add_node(graph, "", node, "", unreal.Vector2D(300 * i, 0)).get_editor_property("path"))
+    get, collect, weigh, whose, end = (at[node] for node in SWING_NODES)
+    by.set_node_properties(graph, collect, {"CurvesType": "Guides"})
+    by.set_node_properties(graph, weigh, {"SkeletalMesh": guides.get_path_name(), "LODIndex": "0"})
+    by.set_node_properties(graph, whose, {"SkeletalMesh": mesh.get_path_name(), "LODIndex": "0"})
+    for a, b in ((get + ".GroomAsset", collect + ".GroomAsset"), (collect + ".Collection", weigh + ".Collection"), (weigh + ".Collection", whose + ".Collection"), (whose + ".Collection", end + ".GuidesCollection")):
+        by.add_link(graph, a, b)
+    # Named to it, or it keeps no weights.
+    for key in ("BoneIndicesKey", "BoneWeightsKey"):
+        by.add_link_with_new_pin(graph, "%s.%s" % (weigh, key), end)
+    by.set_dataflow_terminal(groom, end)
+    unreal.DataflowBlueprintLibrary.regenerate_asset_from_dataflow(groom)
+    physics = list(groom.get_editor_property("hair_groups_physics"))
+    for i, one in enumerate(physics):
+        solver = one.get_editor_property("solver_settings")
+        solver.set_editor_property("enable_deformation", bool(said["groups"][i].get("guides")))
+        one.set_editor_property("solver_settings", solver)
+        physics[i] = one
+    groom.set_editor_property("hair_groups_physics", physics)
+    return None
 
 
 def as_far_as(groom, mesh_lods, mi):
@@ -137,7 +202,7 @@ def far_strips(mesh, hairy):
     return many
 
 
-def whole_figure(path, mesh, groom, binding, hairy):
+def whole_figure(path, mesh, groom, binding, hairy, swings):
     """BP_X, once: afterwards it is the game's own, and only what it is of is looked after."""
     names = [slot for slot, _ in slots(mesh)]
     order, by, lib_ = json.dumps(names), unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem), unreal.SubobjectDataBlueprintFunctionLibrary
@@ -146,6 +211,14 @@ def whole_figure(path, mesh, groom, binding, hairy):
         bp = load(path)
         # What it leaves out it knows by its place among the slots, and a new file may have others.
         old = tag(bp, "RelaySlots")
+        if kind(bp) == "Blueprint" and swings and tag(bp, "RelaySwings") != "yes":  # made before its strands could swing
+            for handle in by.k2_gather_subobject_data_for_blueprint(bp):
+                part_ = lib_.get_object_for_blueprint(lib_.get_data(handle), bp)
+                if kind(part_) == "GroomComponent" and part_.get_editor_property("mesh_deformer") is None:
+                    part_.set_editor_property("mesh_deformer", unreal.load_asset(SWING_DEFORMER))
+            unreal.BlueprintEditorLibrary.compile_blueprint(bp)
+            tag(bp, "RelaySwings", "yes")
+            touch(bp)
         if kind(bp) != "Blueprint" or old in ("", order):
             answer["unchanged"].append(short(path))
             return
@@ -179,6 +252,8 @@ def whole_figure(path, mesh, groom, binding, hairy):
     _, hair = part(unreal.GroomComponent, "Groom", body)
     hair.set_editor_property("groom_asset", groom)
     hair.set_editor_property("binding_asset", binding)
+    if swings:
+        hair.set_editor_property("mesh_deformer", unreal.load_asset(SWING_DEFORMER))
     _, together = part(unreal.LODSyncComponent, "LODSync", top)
     pair = []
     for name, how in (("Mesh", unreal.SyncOption.DRIVE), ("Groom", unreal.SyncOption.PASSIVE)):
@@ -189,6 +264,7 @@ def whole_figure(path, mesh, groom, binding, hairy):
     together.set_editor_property("components_to_sync", pair)
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)
     tag(bp, "RelaySlots", order)
+    tag(bp, "RelaySwings", "yes" if swings else "no")
     touch(bp)
     say("new", short(path))
 
@@ -221,6 +297,10 @@ def strands(mesh, facts, folder):
             say("failed", "%s: the engine read no strands out of %s" % (short(path), os.path.basename(said["file"])))
             return
         as_far_as(groom, many, mi)
+        why = by_its_bones(mesh, groom, said, folder) if said.get("guides") else None
+        if why:
+            say("notes", STIFF % (mesh.get_name(), why))
+        tag(groom, "RelaySwings", "" if why or not said.get("guides") else "yes")
         tag(groom, "RelayStrands", word)
         touch(groom)
     answer["unchanged" if not fresh else "renewed" if had else "new"].append(short(path))
@@ -243,7 +323,7 @@ def strands(mesh, facts, folder):
         answer["renewed" if was else "new"].append(short(path))
     else:
         answer["unchanged"].append(short(path))
-    whole_figure(at("BP"), mesh, groom, binding, hairy)
+    whole_figure(at("BP"), mesh, groom, binding, hairy, tag(groom, "RelaySwings") == "yes")
     checked.setdefault(mesh.get_name(), {})["strands"] = {"strands": said["strands"], "points": said["points"], "file_mb": said["mb"], "seconds": round(time.time() - began, 1)}
     far = "and its strips from its second version on" if many > 1 else "at every distance (its file has no sparser versions, or this editor cannot part their strips from the first's)"
     say("notes", "BP_%s is %s with its hair by the strand near by %s: put that one in a level. %s alone has strips at every distance. A game that shows it needs the plugin Groom (HairStrands)" % (plain, mesh.get_name(), far, mesh.get_name()))
