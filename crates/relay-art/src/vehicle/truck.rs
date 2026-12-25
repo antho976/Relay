@@ -122,7 +122,8 @@ pub fn lorry(b: &mut Rig) {
     });
     // Its roof, and a deflector on it that leads the air over the box.
     b.on("cab", M::Paint).panel(&skin, &mirrored(&[[0., top], [k.w.col(3.), top], [end, top], [end, k.w.high() - 0.004], [0., k.w.high() - 0.004]]), &[], &Lay { step: l.step * 1.3, ..l });
-    b.on("cab", M::Seat).panel(&skin, &mirrored(&[[0., top - 0.02], [k.w.col(3.), top - 0.02], [end - 0.02, top - 0.02], [end - 0.02, k.w.high() - 0.004], [0., k.w.high() - 0.004]]), &[], &Lay { step: l.step * 1.6, gap: 0., r: 0.004, deep: 0.004, out: 0.036, flip: true, back: false });
+    let lining = |y: f64| -> Vec<P> { [[-1.075, 2.63], [-1.04, 2.72], [-0.90, 2.785], [0.90, 2.785], [1.04, 2.72], [1.075, 2.63], [1.085, 2.635], [1.05, 2.73], [0.90, 2.797], [-0.90, 2.797], [-1.05, 2.73], [-1.085, 2.635]].iter().map(|q: &Q| [q[0], y, q[1]]).collect() };
+    b.on("cab", M::Seat).loft(&[lining(NOSE + 0.66), lining(BACK - 0.05)], true, [true; 2]);
     // The brow between the screen and the roof.
     let brow = k.nose(sx, z1)[0] + 0.02;
     b.on("cab", M::Paint).panel(&skin, &[[-brow, dh], [brow, dh], [brow, top], [-brow, top]], &[], &l);
