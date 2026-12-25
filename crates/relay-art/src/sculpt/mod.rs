@@ -69,7 +69,7 @@ pub fn is_fine(s: &Shape) -> bool {
         Solid::Sculpt(_) => true,
         Solid::Model(o) => matches!(&**o, crate::model::Op::Grown(g) if g.fine()),
         Solid::Mix { of, with, .. } => is_fine(of) || with.iter().any(is_fine),
-        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => is_fine(of),
+        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Burst { of, .. } | Solid::Rough { of, .. } => is_fine(of),
         _ => false,
     }
 }
@@ -115,7 +115,7 @@ pub fn shared(s: &mut Shape, by: u32) {
             shared(of, by);
             with.iter_mut().for_each(|w| shared(w, by));
         }
-        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => shared(of, by),
+        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Burst { of, .. } | Solid::Rough { of, .. } => shared(of, by),
         _ => {}
     }
 }
