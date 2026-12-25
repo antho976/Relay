@@ -103,7 +103,8 @@ fn paint(p: &Pass, on: &Skin, ramp: &[V3; 3], heaped: bool) -> [f32; 4] {
             // Down a side the pattern goes on aslant, so that it is not drawn out.
             let [_, glow, ash, uneven] = at(1.3 * q[0] + 0.5 * q[2], 1.3 * q[1] + 0.8 * q[2]);
             let rho = q[0].hypot(q[1]) + 0.2 * (uneven - 0.5);
-            let char_ = step(COALS * 1.45, COALS * 0.85, rho) * step(1.05, 0.55, q[2] + 0.3 * (uneven - 0.5));
+            // Wood that stands in it is black to where the flame is thin.
+            let char_ = step(COALS * 1.45, COALS * 0.85, rho) * step(1.3, 0.85, q[2] + 0.3 * (uneven - 0.5)) * step(1., 0.88, dot(q, q).sqrt());
             let soot = step(1., COALS * 1.45, rho) * step(0.85, 0.2, q[2] + 0.6 * (uneven - 0.5)) * (0.75 + 0.4 * uneven).min(1.);
             let hot = glow * char_ * step(COALS * 1.3, COALS * 0.5, rho) * step(0.85, 0.15, q[2]);
             let c = heat(ramp, 0.3 + 0.55 * hot);

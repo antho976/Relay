@@ -582,7 +582,7 @@ crop      [left, top, wide, high], pixels of size or shares of it: that part alo
           <name>.crop.png. beside="refs/hero.png": the same part of a reference shown at its left. To check one detail at a time.
 floor     "shadow" (only what falls on it) | colour or mat (paper curving up behind; a tile lies flat, a plain sheet of its tone behind it) | {shadow:0..1, color or mat, curve, z}
 background "clear" (default, real alpha, glass too) | colour | "env"
-tone      neutral (colours as given) | agx (film) | aces (the usual under a sky=) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
+tone      neutral (colours as given) | agx (film) | aces (the usual under a sky= and with a fire) | plain (Blender's Standard: strong gold and pink). exposure=stops, bloom=.3
           under a sky= the eye opens in a wood and closes on snow, by day more than at dusk (meter=0..1, 0 off; `metered` in the answer), and exposure= goes on top
 mood haze fog smoke rays motes halo vignette grade: art_spec("atmosphere"). mood="saint" is a whole look in one word.
 effects   orb beam lightning stream ring trail aura shield flame (candle lantern torch campfire brazier), lit into the picture: effects=[{"kind": "orb", "at": "hand_r"}]: art_spec("effects")
@@ -619,7 +619,7 @@ cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shor
       leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
-cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner.
+cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner. On a Figure only: a tent is world.prop("tent").
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.
     face=(x, y, z): the side of the line it falls to. flare: how much wider at its foot, a share. pin="ends" holds the two corners alone.
   sleeve leg neck: how far along each it goes, 0 to 1 (a dress leg=.6, to the ankle .95)   skirt: one tube round both legs, wider by

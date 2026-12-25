@@ -115,8 +115,9 @@ class Emitter(object):
         for key, value in list(have.items()):
             if isinstance(value, unreal.Object):
                 have[key] = at_(value.get_path_name())
-        # What only counts when a switch is on is refused until that is: the switches go first.
-        for some in ({key: value for key, value in have.items() if value is True}, {key: value for key, value in have.items() if value is not True}):
+        # What only counts when a switch is on, or off, is refused until that is: the switches go first, and one before those.
+        first = lambda key, value: 0 if key == "bAllowMegaLights" else 1 if isinstance(value, bool) else 2
+        for some in ({key: value for key, value in have.items() if first(key, value) == k} for k in range(3)):
             if some:
                 fx_call("SetRendererData", rendererRef=dict(self.me, rendererIndex=0), rendererData={"propertyValues": json.dumps(some)})
         return self
@@ -193,13 +194,30 @@ class Effect(object):
 
     def lit(self, of, was, many=1):
         """How bright its lamps are when something of it is `of`, which was `was`: what the render has it light with."""
-        c = [a + (b - a) * 0.12 for a, b in zip(self.f["color"], self.f["core"])]
+        c = self.casts()
         whole = max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], 0.02)
         # A light of a particle is told in candela over a square centimetre.
         return "(%g * %s / %g)" % (self.f["lights_cd"] * 10000.0 / many / whole, of, was)
 
-    def lamp(self, name, born, where, much, many=1, life=None, flicker="1", first=None, once=None):
-        """What it lights, by a light of each particle: no shadow, and nothing for ray tracing or Lumen."""
+    def casts(self):
+        """The colour of that light for the colours it was made with: whiter than what is seen of it."""
+        c = [a + (b - a) * 0.12 for a, b in zip(self.f["color"], self.f["core"])]
+        return [a + (b - a) * self.pale() for a, b in zip(c, [0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]] * 3)]
+
+    def pale(self):
+        """How much whiter: found from the light the render gives, so that a game's own colour is made as pale."""
+        c, like = [a + (b - a) * 0.12 for a, b in zip(self.f["color"], self.f["core"])], self.f.get("lights_like")
+        whole = max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], 0.02)
+        if not like or max(c) - min(c) < 0.02:
+            return 0.0
+        return round(min(max(1 - (max(like) - min(like)) * whole / (max(c) - min(c)), 0.0), 0.9), 3)
+
+    def lamp(self, name, born, where, much, many=1, life=None, flicker="1", first=None, once=None, soft=None):
+        """What it lights, by a light of each particle: a shadow where the project has MegaLights, and nothing for ray tracing
+        or Lumen. `soft`: so near (cm) it grows no brighter. A lamp is a point, and a fire is not: what stands in it and what
+        lies under it were drawn white. Three lamps on one place, each dying out by itself, are together 1 / (far^2 + soft^2)."""
+        if soft:
+            many = 3
         e = self.emitter(name)
         if first:
             first(e)
@@ -215,9 +233,18 @@ class Effect(object):
             e.born(*born)
         for step in where:
             e.frame(*step)
-        e.frame(("Particles.Color", "color", "float4(lerp(User.Color.rgb, User.Core.rgb, 0.12) * User.Light * %s * (%s), 1)" % (much, flicker)), ("Particles.LightRadius", "float", "min(7 * sqrt(User.Light * %s), 2000)" % much))
+        color = "lerp(lerp(User.Color.rgb, User.Core.rgb, 0.12), dot(lerp(User.Color.rgb, User.Core.rgb, 0.12), float3(0.2126, 0.7152, 0.0722)), %g)" % self.pale()
+        if soft:
+            of = lambda a, b, c: "(Particles.Which < 0.5 ? %g : Particles.Which < 1.5 ? %g : %g)" % (a, b, c)
+            e.frame(("Particles.Which", "float", "fmod(float(Particles.UniqueID), 3.0)"))
+            much = "(%s * %s / (%s * %s))" % (of(0.426, 0.57, 0.08), much, soft, soft)
+            e.frame(("Particles.LightRadius", "float", "%s * %s" % (of(1.2, 5, 18), soft)))
+        else:
+            e.frame(("Particles.LightRadius", "float", "min(7 * sqrt(User.Light * %s), 2000)" % much))
+        e.frame(("Particles.Color", "color", "float4(%s * User.Light * %s * (%s), 1)" % (color, much, flicker)))
         # As bright as it looks, which is the same in any light.
-        e.draw("Light", bUseInverseSquaredFalloff=True, RadiusScale=1.0, bAffectsTranslucency=True, bOverrideInverseExposureBlend=True, InverseExposureBlend=1.0)
+        falls = {"bUseInverseSquaredFalloff": False, "DefaultExponent": 8.0} if soft else {"bUseInverseSquaredFalloff": True}
+        e.draw("Light", RadiusScale=1.0, bAffectsTranslucency=True, bAllowMegaLights=True, bMegaLightsCastShadows=True, bOverrideInverseExposureBlend=True, InverseExposureBlend=1.0, **falls)
 
     def star(self, name, where, across, streak, life=None, flicker="1"):
         e = self.emitter(name)
@@ -456,7 +483,7 @@ class Effect(object):
             # On what is under it and stands in it: a decal from above, whose colour carries how far out it goes.
             round_ = "(%g * %s)" % (f["coals"], size)
             coals = self.emitter("Coals").all_at_once(1)
-            coals.frame(("Particles.Position", "place", FX_OWNER + " - float3(0, 0, %g) * %s" % (f["sunk"], size)), ("Particles.DecalSize", "three", "float3(2, 2, 2) * %s" % round_),
+            coals.frame(("Particles.Position", "place", FX_OWNER + " - float3(0, 0, %g) * %s" % (f["sunk"], size)), ("Particles.DecalSize", "three", "float3(2, 2, 3.4) * %s" % round_),
                         ("Particles.Color", "color", "float4(User.Color.rgb * User.Glow, %s)" % round_))
             coals.draw("Decal", Material=self.looks["Coals"])
         if f["embers"] * f["sparks"] > 0:
@@ -464,13 +491,14 @@ class Effect(object):
                                                       ("Particles.Velocity", "three", "float3(Particles.Way.xy * 0.35, lerp(1.4, 3.2, Particles.Luck)) * %s / %g * 0.3" % (size, climbs))]],
                         "%g" % (100 * f["size_m"] ** 0.35 * 0.0018), 1.1, "float3(sin(Particles.Age * 5 + Particles.Luck * 40), cos(Particles.Age * 4.1 + Particles.Other * 40), 0.7) * %s * 2.2 + User.Wind" % size, 0.012)
         if f["smoke"] > 0:
-            e = self.emitter("Smoke").rate(5.0 if torn else 9.0)
-            e.born(FX_LUCK, ("Particles.Way", "three", FX_ANY), ("Particles.Lifetime", "float", "lerp(2.0, 3.4, rand(1.0))"), ("Particles.Velocity", "three", "float3(Particles.Way.xy * 0.12, 1) * %s * 1.3" % size))
-            e.born(("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, %g) * %s" % (f["base"] * 0.4, 0.6 if torn else 1.0, size)))
-            e.frame(("Particles.Position", "place", "Particles.Position + (Particles.Velocity + User.Wind + float3(sin(Particles.Age * 1.7 + Particles.Luck * 40), cos(Particles.Age * 1.3 + Particles.Way.x * 9), 0) * %s * 0.25 * Particles.Age) * Engine.DeltaTime" % size),
-                    ("Particles.SpriteSize", "two", "float2(1, 1) * %s * lerp(%g, %g, Particles.NormalizedAge)" % (size, 0.6 + f["base"] * 1.5 if torn else 0.16, 3.2 if torn else 1.6)), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", f["smoke"], 0, 0)]))
+            # Small where it leaves the flame, and close, so that it is one smoke; it widens, slows and is torn as it climbs.
+            e = self.emitter("Smoke").rate(8.0 if torn else 9.0)
+            e.born(FX_LUCK, ("Particles.Other", "float", "rand(1.0)"), ("Particles.Way", "three", FX_ANY), ("Particles.Lifetime", "float", "lerp(2.2, 3.8, rand(1.0))"), ("Particles.Velocity", "three", "float3(Particles.Way.xy * 0.10, lerp(1.0, 1.35, Particles.Other)) * %s * 1.25" % size))
+            e.born(("Particles.Position", "place", FX_OWNER + " + float3(Particles.Way.xy * %g, %g) * %s" % (f["base"] * 0.45, 0.62 if torn else 1.0, size)))
+            e.frame(("Particles.Position", "place", "Particles.Position + (Particles.Velocity * lerp(1, 0.55, Particles.NormalizedAge) + User.Wind + float3(sin(Particles.Age * 1.7 + Engine.Time * 0.9), cos(Particles.Age * 1.3 + Engine.Time * 0.7), 0) * %s * 0.20 * Particles.Age + float3(Particles.Way.xy, 0) * %s * 0.24 * Particles.Age) * Engine.DeltaTime" % (size, size)),
+                    ("Particles.SpriteSize", "two", "float2(1, 1) * %s * lerp(%g, %g, pow(Particles.NormalizedAge, 0.8)) * lerp(0.75, 1.2, Particles.Other)" % (size, 0.45 + f["base"] * 0.9 if torn else 0.14, 2.3 if torn else 1.3)), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", f["smoke"], 0, 0)]))
             e.draw("Sprite", Material=self.looks["Smoke"], FacingMode="FaceCamera", Alignment="Unaligned")
-        self.lamp("Lamp", [FX_LUCK], [[("Particles.Position", "place", FX_OWNER + " + float3(0, 0, 0.6) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2),
+        self.lamp("Lamp", [FX_LUCK], [[("Particles.Position", "place", FX_OWNER + " + float3(0, 0, 0.6) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2), soft="(0.45 * %s)" % size,
                   flicker="1 + %g * (0.5 * sin(Engine.Time * 14.4 + Particles.Luck * 40) + 0.35 * sin(Engine.Time * 32 + Particles.Luck * 70) + 0.3 * sin(Engine.Time * 52) * sin(Engine.Time * 4.4 + Particles.Luck * 9))" % (f["flicker"] * f["wild"]))
 
 
@@ -601,12 +629,12 @@ class Effect(object):
             e = self.emitter("Dust").at_once(int(max(1, round(130 * f["dust"]))))
             e.born(FX_LUCK, ("Particles.Other", "float", "rand(1.0)"), ("Particles.Turn", "float", "rand(1.0) * 6.28318"), ("Particles.Roll", "float", "rand(1.0) * 6.28318"), ("Particles.Ring", "float", "step(rand(1.0), 0.67)"), ("Particles.Lifetime", "float", "%g * lerp(0.6, 1.0, rand(1.0))" % f["lasts_s"]))
             e.born(("Particles.Far", "float", "(1 + 0.13 * sin(Particles.Turn * 3 + %g) + 0.09 * sin(Particles.Turn * 7 + %g)) * lerp(0.25 + 0.75 * sqrt(rand(1.0)), 1, Particles.Ring)" % (f["seed"] * 1.7 % 6.28, f["seed"] * 2.9 % 6.28)))
-            e.frame(("Particles.Wide", "float", "%s * (0.055 + 0.13 * Particles.Luck * Particles.Luck) * min(0.65 + 1.2 * %s, 2.4)" % (size, clock)), ("Particles.Tube", "float", "0.022 + 0.055 * (1 - exp(-2.2 * %s))" % clock), ("Particles.Goes", "float", "Particles.Roll + 5 * (1 - exp(-1.6 * %s))" % clock))
+            e.frame(("Particles.Wide", "float", "%s * (0.10 + 0.17 * Particles.Luck * Particles.Luck) * min(0.65 + 1.2 * %s, 2.4)" % (size, clock)), ("Particles.Tube", "float", "0.022 + 0.055 * (1 - exp(-2.2 * %s))" % clock), ("Particles.Goes", "float", "Particles.Roll + 5 * (1 - exp(-1.6 * %s))" % clock))
             e.frame(("Particles.Out", "float", "(0.16 + 0.92 * (1 - exp(-2.7 * %s))) * Particles.Far + Particles.Tube * cos(Particles.Goes) * Particles.Ring" % clock), ("Particles.Over", "float", "lerp(0.02 + 0.07 * Particles.Other * Particles.Other, Particles.Tube * (0.9 + sin(Particles.Goes) * sqrt(Particles.Other)), Particles.Ring)"))
             e.frame(("Particles.Position", "place", "%s + float3(cos(Particles.Turn) * Particles.Out, sin(Particles.Turn) * Particles.Out, Particles.Over) * %s + float3(0, 0, 0.2) * Particles.Wide + User.Wind * Particles.Age * 0.5" % (FX_OWNER, size)),
-                    ("Particles.SpriteSize", "two", "float2(1.25, 0.9) * Particles.Wide"), ("Particles.Color", "color", "float4(float3(0.6, 0.5, 0.39) * (1 + 0.25 * sin(Particles.Goes) * Particles.Ring), 0.55 * %s * exp(-1.15 * %s) * saturate((1 - Particles.NormalizedAge) * 4))" % (fx_soft(0.02, 0.12, clock), clock)), FX_COLORS[1], fx_edge(), fx_more("Particles.NormalizedAge", 0, 0, 0))
+                    ("Particles.SpriteSize", "two", "float2(1.25, 0.9) * Particles.Wide"), ("Particles.Color", "color", "float4(float3(0.6, 0.5, 0.39) * (1 + 0.25 * sin(Particles.Goes) * Particles.Ring), 0.42 * %s * exp(-1.15 * %s) * saturate((1 - Particles.NormalizedAge) * 4))" % (fx_soft(0.02, 0.12, clock), clock)), FX_COLORS[1], fx_edge(), fx_more("Particles.NormalizedAge", 0, 0, 0))
             e.draw("Sprite", Material=self.looks["Puff"], FacingMode="FaceCamera", Alignment="Unaligned")
-        self.lamp("Lamp", [], [[("Particles.Position", "place", middle + " + float3(0, 0, 0.15) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2),
+        self.lamp("Lamp", [], [[("Particles.Position", "place", middle + " + float3(0, 0, 0.15) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2), soft="(0.35 * %s)" % size,
                   flicker="pow(saturate(1 - %s / 0.16), 2) + 0.5 * pow(saturate(1 - %s / 1.1), 2)" % (clock, clock), once="%g" % (1.1 * second))
 
     def water(self):
@@ -623,7 +651,7 @@ class Effect(object):
 
 FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Sides", "Shapes")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "10"  # raised when what a system is made of changes
+FX_VERSION = "11"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):
@@ -728,7 +756,7 @@ def effect(facts):
         if tag(had, "RelaySays") == said and not ARGS.get("all"):
             answer["unchanged"].append(short(path))
             return None
-        if not ARGS.get("all") and fx_changed(path):
+        if not ARGS.get("all") and tag(had, "RelaySays") != "half" and fx_changed(path):
             say("kept", "%s, which was changed in Unreal: all: true makes it anew from the recipe" % short(path))
             return None
         for one in fx_call("GetSystemSummary", system=at_(system))["returnValue"]["emitters"]:
