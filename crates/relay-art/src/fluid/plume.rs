@@ -214,7 +214,7 @@ impl Plume {
         // It is what stood there up to its step that made it so.
         let key = |s: usize| {
             let mut h = blake3::Hasher::new();
-            h.update(format!("plume 2|{own}|{s}").as_bytes());
+            h.update(format!("plume 3|{own}|{s}").as_bytes());
             for w in stands.iter().filter(|w| w.from <= s) {
                 h.update(&(w.from as u64).to_le_bytes());
                 h.update(&w.key);
@@ -603,7 +603,43 @@ impl Plume {
                 }
             }
         });
+        if self.cools > 0. { self.billowed(points, step, m, lo, &mut thick, &mut heat) }
         Cloud { n: m, lo: std::array::from_fn(|i| (lo[i] as f32 - src[i] * k) * cell), step: cell, thick, heat, ..Default::default() }.blocked()
+    }
+
+    /// What bursts rolls over itself in billows on billows, finer than the air here is worked out: round heads with sharp
+    /// clefts between them. The heads have met the air and are soot; in the clefts it is seen how hot it is within.
+    fn billowed(&self, points: &[Point], step: usize, m: [usize; 3], lo: [usize; 3], thick: &mut [f32], heat: &mut [f32]) {
+        // They go out with it: measured by how far it has come, from its middle, so that they grow and never swim.
+        let k = self.fine as f32;
+        let some = (points.len() / 40_000).max(1);
+        let many = points.len().div_ceil(some) as f32;
+        let mid: V3 = std::array::from_fn(|i| points.iter().step_by(some).map(|p| p.at[i]).sum::<f32>() / many * k);
+        let wide = (points.iter().step_by(some).map(|p| (0..3).map(|i| (p.at[i] * k - mid[i]).powi(2)).sum::<f32>()).sum::<f32>() / many).sqrt().max(1.);
+        let bent = Stir::new(self.seed ^ 0x6269_6c6c);
+        let ease = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0., 1.); t * t * (3. - 2. * t) };
+        // As it ages it frays, and is wool and no crust any more.
+        let firm = 1. - ease(0.9, 2.6, step as f32 / self.cools);
+        thick.par_chunks_mut(m[0] * m[1]).zip(heat.par_chunks_mut(m[0] * m[1])).enumerate().for_each(|(z, (layer, hot))| {
+            for (i, (t, h)) in layer.iter_mut().zip(hot).enumerate() {
+                let q: V3 = std::array::from_fn(|a| (([i % m[0], i / m[0], z][a] + lo[a]) as f32 + 0.5 - mid[a]) / wide * 2.3);
+                // In its middle it is still at its hottest, and no one sees through it.
+                let heart = firm * (1. - ease(0.9, 2.1, (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt() * (1. + 0.2 * bent.at([q[0] * 1.7, q[1] * 1.7 + 4.3, q[2] * 1.7])[1])));
+                if heart > 0. { let own = 0.7 * heart; *h = (*h * *t + own * (1.05 - 0.9 * step as f32 / self.cools).max(0.)) / (*t + own); *t += own }
+                if *t <= 1e-3 { continue }
+                let b = bent.at([q[0] * 1.3 + 2.1, q[1] * 1.3, q[2] * 1.3]);
+                let q: V3 = std::array::from_fn(|a| q[a] + 0.30 * b[a]);
+                // 1 on a head, 0 in a cleft, by three sizes of them.
+                let [large, mid_, small] = [(1., 0u32), (2.3, 7), (5.1, 13)].map(|(f, s)| 1. - balls(mul(q, f), self.seed ^ s).min(1.));
+                let head = 0.5 * large + 0.32 * mid_ + 0.18 * small;
+                // Eaten into where it is thin, so what is left ends at once and in heads.
+                let cut = 0.62 * firm * (1. - head);
+                let left = (*t - cut * (1. - ease(0.5, 1.6, *t))).max(0.);
+                *t = left * (1. + firm * 1.2 * ease(0., 0.25, left));
+                let open = 1. - ease(0.28, 0.66, 0.55 * large + 0.45 * mid_);
+                *h = (*h * (0.40 + 0.95 * open) + 0.26 * (small - 0.5) * firm).clamp(0., 1.) * firm + *h * (1. - firm);
+            }
+        });
     }
 
     /// How many points lie in a place where this kind is thick.
@@ -614,6 +650,22 @@ impl Plume {
         let k = self.fine as f32;
         if self.burst > 0 { self.points as f32 / (4. * (self.from * 2.6 * k).powi(3)) } else { a_step / (std::f32::consts::PI * (self.from.max(0.6) + 0.5).powi(2) * k * k * 0.6 * k) }
     }
+}
+
+/// How far the nearest of points strewn about is, one to each unit of room.
+pub(crate) fn balls(p: V3, seed: u32) -> f32 {
+    let i = p.map(f32::floor);
+    let f: V3 = std::array::from_fn(|k| p[k] - i[k]);
+    let i = i.map(|x| x as i32 as u32);
+    let mut near = 9f32;
+    for k in 0..27u32 {
+        let o = [k % 3, k / 3 % 3, k / 9];
+        let c: [u32; 3] = std::array::from_fn(|a| i[a].wrapping_add(o[a]).wrapping_sub(1));
+        let h = hash(c[0].wrapping_mul(0x9e37_79b1) ^ c[1].wrapping_mul(0x85eb_ca77) ^ c[2].wrapping_mul(0xc2b2_ae3d) ^ seed);
+        let d: V3 = std::array::from_fn(|a| o[a] as f32 - 1. + 0.1 + 0.8 * (h >> (10 * a) & 1023) as f32 / 1023. - f[a]);
+        near = near.min(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    }
+    near.sqrt()
 }
 
 /// One step of a bell each way: single points no longer show.

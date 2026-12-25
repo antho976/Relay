@@ -1511,10 +1511,13 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
   was then: carried, it trails, with no word said. A torn one is thin sheets of soot that shine and hide each other, white where they are thick and hot, with gaps between. Model no flame out of a glowing solid: it has an edge.
 - **What a wood fire does to what is near** (`fx/bed.rs`) comes with the word `campfire`, `brazier` or `torch`: it is painted on what a ray
-  meets round the fire's foot, so logs of any material are charred and glow in cracks, stones beside it are black with soot, and a bed of coals
-  lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that models its own. A flame in a
-  hand and a wick have none. In Unreal the coals and the
-  soot round them are a decal on the ground (`M_FX_Coals`); what stands in the fire is not charred there.
+  meets round the fire's foot, and by what that is made of (`fx/char.rs`): wood is black and split into blocks, laid in the world and not along the
+  log, that glow deep in the cracks on the side the fire is on and have ash on top; cloth is singed and embers creep in it; stone and metal only take
+  soot, so a torch's iron stays iron. What a thing is made of is read from the tiles its texture lies on, through moss, dirt and wax, or from its
+  material's name. A bed of coals lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that
+  models its own. A flame in a hand and a wick have none. In Unreal it is a decal (`M_FX_Coals`), which cannot tell wood from stone: near the
+  fire all is charred, farther out all is sooty. An explosion scorches what is near it by the same code.
+- A flame `at` a thing by its name burns at that thing's foot; one like a torch climbs to the height of what it burns on.
 - **Film makes fire pale**: `tone="agx"` turns yellow to cream, so under it a fire's own colours are redder (`Now::film`).
 - **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over
   and over, and the camera only chooses which are made. So a leaf is where it should be in the next picture of a film, each goes
@@ -1532,7 +1535,11 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   own way out of the middle and torn by large eddies with small ones in them, over a floor they spread along. It cools at its rim before its middle, so what burns is
   seen through what smokes. The smoke rises, leans, and falls apart in clumps, its thinnest threads first. Out of it fly a flash, sparks, pieces that each
   draw an arm of smoke (`many`), and a ring of dust that runs out along the ground and rolls over itself (`dust`, 0 for one in the air, which then has no floor). All go by one clock, which is slower the larger it is, by the root of its size,
-  as real ones are. A still shows it at 0.42 of that clock's seconds; `time` goes on from there.
+  as real ones are. A still shows it at 0.36 of that clock's seconds; `time` goes on from there. Its heads are cauliflower by three sizes of balls
+  (`billowed`), sooty on their tops and hot in their clefts, round a hot heart; the dust is one volume, lit by the fire. `light` says how brightly it
+  lights what is near, `glow` how bright it is itself.
+- **What was blown up** is `.burst(open=95, petals=7, start=.35, seed=1)` on the drum's or can's solid: its lid gone, its side torn into strips from
+  that share of its height up, bent outward. Leave its lid and what sat on it out of the recipe.
 - **Smoke, haze and motes go with the rest.** A thing that goes through smoke parts it, drags it along at its own speed and leaves an
   eddy; what smokes as it goes leaves its smoke behind it, in a still too (0.8 s before it are worked out). `shutter` draws out
   smoke and motes along their way; haze stands still, and only what the camera does blurs it.

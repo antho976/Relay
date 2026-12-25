@@ -8,7 +8,7 @@
 # looks the same in a cave and at noon.
 
 FX = "/Game/Relay/"
-FX_WIRED = "11"  # raised when how the nodes below are put together changes; the code in them is counted by itself
+FX_WIRED = "12"  # raised when how the nodes below are put together changes; the code in them is counted by itself
 
 # Before the code of each: colours by heat, as fx/glow.rs `heat`; a way folded onto a square, as fx/noise.rs `Skin`.
 FX_WORDS = """struct FFx {
@@ -356,29 +356,40 @@ return float4(normalize(Along * n.x + Up * n.y + Out * sqrt(max(1 - dot(n, n), 0
 FX_RIPPLE = FX_WET + """float2 p = float2(UV.x * 2 - 1, 1 - UV.y * 2); float r = length(p), x = (r - 0.8) / 0.16, high = saturate(1 - x * x);
 return float4(normalize(float3(0, 0, 1) + (Along * p.x + Up * p.y) / max(r, 0.01) * x * high * 1.6 * Main.a) * max(high * 0.25, 0.05), high * saturate(Main.a * 1.5));"""
 
-# What a wood fire does to what is under it and round it, laid on whatever that is as a decal: coals that glow in the cracks
-# between them, wood that is charred, stones black with soot (src/fx/bed.rs). P is from its foot; Paint: its colour, and how
-# far out it goes, cm. Gives how hot, how charred, how sooty, how ashen.
-FX_COALS = """float R = max(Paint.a, 1), t = Clock; float3 q = P / R, W = float3(q.xy + float2(0.5, 0.8) * q.z, 0);
-#define FLOW(f, o) X.Of(Texture2DSample(Flow, FlowSampler, W.xy * (f) / 17 + (o)))
-float4 broad = FLOW(3.1, 0.24), mid_ = FLOW(6, 0.61), fine = FLOW(24, 0.1), now = FLOW(5.1, float2(0.36, t * 0.004)), breath = FLOW(4.3, float2(t * 0.005, 0.13));
-float2 bent = W.xy + mid_.xy * 0.05; float large = X.S(-0.25, 0.15, mid_.z + 0.3 * broad.x), wall[2];
+# What a wood fire does to what is under it and round it, laid on whatever that is as a decal (src/fx/char.rs): wood is
+# black and split into blocks, which are laid in the world and not along the wood, it glows deep in the cracks on the side
+# the fire is on, and has ash on top; stones farther out are black with soot. P is from its foot; Paint: its colour, and how
+# far out it goes, cm. Gives how hot, how charred, how sooty, how bright what is burnt there is without a light of its own.
+FX_COALS = """float R = max(Paint.a * 0.5, 1), H = Paint.a * 1.5, block = 2.4 * pow(R / 30, 0.55); float3 q = P, face = normalize(cross(ddy(P), ddx(P)));
+if (dot(face, Eye) < 0) face = -face;
+#define FLOW(v, f, o) X.Of(Texture2DSampleLevel(Flow, FlowSampler, ((v).xy + float2(0.5, 0.8) * (v).z) * (f) / 17 + (o), 0))
+float4 broad = FLOW(q / R, 1.6, 0.24), mid_ = FLOW(q / block, 0.55, 0.61), fine = FLOW(q / block, 2.6, 0.1);
+float uneven = broad.x, puff = mid_.x + 0.4 * fine.y, breath = 0.8 + 0.2 * sin(Clock * 1.1 + 3.1 * puff), wall[2], own = 0;
+float3 bent = q / block + float3(mid_.y, mid_.z, mid_.w) * 0.17;
 [loop] for (int k = 0; k < 2; k++) {
-  float2 g = bent / (k ? 0.046 : 0.088), c = floor(g); float a = 9, b = 9;
-  [loop] for (int i = 0; i < 9; i++) {
-    float2 n = c + float2(i % 3 - 1, i / 3 - 1), at = n + 0.5 + 0.42 * (frac(sin(float2(dot(n, float2(127.1, 311.7)), dot(n, float2(269.5, 183.3))) + k * 7) * 43758.5) * 2 - 1);
-    float d = length(at - g); b = d < a ? a : min(b, d); a = min(a, d);
+  float3 g = k ? bent * 2.7 : bent, c = floor(g), pa = 0, pb = 0; float a = 9, b = 9;
+  [loop] for (int i = 0; i < 27; i++) {
+    float3 n = c + float3(i % 3, i / 3 % 3, i / 9) - 1, luck = frac(sin(float3(dot(n, float3(127.1, 311.7, 74.7)), dot(n, float3(269.5, 183.3, 246.1)), dot(n, float3(113.5, 271.9, 124.6))) + k * 7) * 43758.5);
+    float3 to = n + 0.12 + 0.76 * luck - g; float d = dot(to, to);
+    if (d < a) { b = a; pb = pa; a = d; pa = to; if (k == 0) own = frac(luck.x * 7.3); } else if (d < b) { b = d; pb = to; }
   }
-  wall[k] = b - a;
+  wall[k] = (b - a) * 0.5 / max(length(pb - pa), 1e-4);
 }
-float lit = X.S(-0.35, 0.45, now.r + 0.35 * broad.x), crack = X.S(0.34, 0.02, wall[0]) * large + X.S(0.4, 0.03, wall[1]) * (1 - 0.55 * large);
-float crust = X.S(-0.1, 0.35, fine.r + 0.3 * fine.g), own = X.S(0, 0.5, mid_.w) * (1 - 0.8 * crust);
-float glow = saturate((crack * (0.65 + 0.35 * breath.r) + own * 0.8) * (0.25 + 0.85 * lit)), uneven = 0.5 + 0.5 * broad.y;
-float rho = length(q.xy) + 0.2 * (uneven - 0.5), up = q.z;
-float char_ = X.S(0.6, 0.36, rho) * X.S(1.75, 1.0, up + 0.5 * (uneven - 0.5)), soot = X.S(1, 0.725, rho) * X.S(0.85, 0.2, up + 0.6 * (uneven - 0.5)) * min(0.75 + 0.4 * uneven, 1);
-return float4(glow * char_ * X.S(0.575, 0.2, rho) * X.S(0.6, 0.08, up), char_, soot, X.S(-0.1, 0.55, 0.8 * fine.r - 0.6 * lit + 0.55) * (1 - min(crack, 1)) * X.S(0.6, 0.12, up));"""
-FX_COALS_GLOW = """float3 M = Paint.rgb, deep = M * M * float3(1, 0.7, 0.5), white = lerp(M, 1, 0.45) * max(M.r, max(M.g, M.b)); float h = 0.3 + 0.62 * Coals.x;
-return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 6 * Coals.x * Coals.x;"""
+float rho = length(q.xy) / R, z = q.z / H, faces = dot(face, normalize(float3(0, 0, 0.3 * H) - q)), near_ = X.S(0.8, 0.3, rho);
+float side = lerp(0.12 + 0.88 * X.S(-0.3, 0.5, faces), 1, near_);
+float burnt = X.S(-0.75, 0.05, q.z / R + 0.2 * uneven) * X.S(1.05, 0.6, z + 0.12 * uneven) * X.S(1.6, 0.9, rho + 0.15 * uneven);
+float hot = X.S(-0.1, 0.45, q.z / R) * X.S(0.62, 0.12, z + 0.1 * uneven) * X.S(1.2, 0.35, rho) * side;
+float black = X.S(0.1, 0.62, burnt + 0.14 * (own - 0.5) + 0.03 * puff), wide_ = 0.025 + 0.045 * saturate(0.5 + 0.5 * puff);
+float crack = X.S(wide_, 0.25 * wide_, wall[0]), thin = X.S(0.10, 0.02, wall[1]);
+float deep = crack * X.S(0.27, 0.9, 0.85 * hot + 0.42 * puff + 0.12 * (own - 0.5)) * breath, g_ = max(deep, exp(-wall[0] / 0.09) * X.S(0.55, 1, hot + 0.2 * puff) * 0.22);
+// On the ground under it lie coals: the gaps between them glow, and some of them through and through.
+float low = X.S(0.6, 0.9, face.z) * X.S(0.5, 0.15, abs(q.z) / R) * X.S(1.25, 0.35, rho + 0.2 * uneven), alight = X.S(-0.5, 0.6, broad.z + 0.4 * puff);
+g_ = max(g_, low * alight * (X.S(0.2, 0.02, wall[0]) + 0.45 * X.S(0.55, 0.9, own) + 0.2 * thin) * breath);
+float ash = min(0.75 * X.S(0.3, 1, face.z + 0.4 * puff) * X.S(0.1, 0.6, burnt) * X.S(-0.35, 0.5, puff + 0.5 * fine.z) + 0.25 * X.S(0.17, 0.05, wall[0]) * X.S(0.35, 0.8, hot), 0.9) * (1 - crack);
+float soot = X.S(2.4, 0.9, rho + 0.35 * uneven) * X.S(-1.1, 0, q.z / R) * X.S(1.25, 0.7, z) * (0.3 + 0.7 * X.S(-0.35, 0.5, faces));
+return float4(g_ * black, black, soot, lerp((0.006 + 0.012 * own) * (1 - 0.75 * crack) * (1 - 0.4 * thin), 0.13, ash));"""
+FX_COALS_GLOW = """float3 M = Paint.rgb, deep = M * M * float3(1, 0.7, 0.5), white = lerp(M, 1, 0.45) * max(M.r, max(M.g, M.b)); float h = 0.16 + 0.5 * Coals.x;
+return (h < 0.5 ? lerp(deep, M, h * 2) : lerp(M, white, h * 2 - 1)) * 6 * Coals.x * sqrt(Coals.x);"""
 
 FX_LOOKS = {"Leaf": ("sprite lit leaf", ["Shapes"], FX_LEAF), "Fleck": ("sprite lit fleck", [], FX_FLECK),
             "Flow": ("ribbon lit wet", ["Flow"], FX_FLOW), "Drop": ("sprite lit wet", [], FX_DROP), "Crown": ("sprite lit wet", ["Film"], FX_CROWN), "Ripple": ("sprite lit wet", [], FX_RIPPLE),
@@ -473,15 +484,16 @@ def fx_laid(m, look, pictures, new, link):
 
     one, three, four = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT4
     # The words all looks share ask for a particle's three colours; a decal has the one.
-    lies = said("M_FX_" + look, "float4 Core = Paint, Main = Paint, Edge = Paint;\n" + FX_WORDS + FX_LOOKS[look][2], 0, four, P=away, Paint=all_, Clock=clock, Flow=flow)
+    eyes = new(unreal.MaterialExpressionCameraVectorWS, -900, 350)
+    lies = said("M_FX_" + look, "float4 Core = Paint, Main = Paint, Edge = Paint;\n" + FX_WORDS + FX_LOOKS[look][2], 0, four, P=away, Eye=eyes, Paint=all_, Clock=clock, Flow=flow)
     eye = new(unreal.MaterialExpressionEyeAdaptationInverse, 100, 300)
     link(said("Glows", FX_LOOKS[look][3], 300, three, Coals=lies, Paint=all_), "", eye, "LightValueInput")
     link(new(unreal.MaterialExpressionScalarParameter, -100, 450, parameter_name="SameInAnyLight", default_value=1.0), "", eye, "AlphaInput")
-    edit.connect_material_property(said("Burnt", "return lerp(0.012, 0.09, Coals.w * Coals.y).xxx;", 0, three, Coals=lies), "", P.MP_BASE_COLOR)
+    edit.connect_material_property(said("Burnt", "return lerp(0.012, Coals.w, Coals.y).xxx * float3(1, 0.98, 0.96);", 0, three, Coals=lies), "", P.MP_BASE_COLOR)
     edit.connect_material_property(new(unreal.MaterialExpressionConstant, 100, 150, r=0.95), "", P.MP_ROUGHNESS)
     edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
     fade = new(unreal.MaterialExpressionMultiply, 100, 600)
-    link(said("Covers", "return saturate(1 - (1 - 0.94 * Coals.y) * (1 - 0.9 * Coals.z));", 600, one, Coals=lies), "", fade, "A")
+    link(said("Covers", "return saturate(1 - (1 - 0.97 * Coals.y) * (1 - 0.82 * Coals.z));", 600, one, Coals=lies), "", fade, "A")
     link(new(unreal.MaterialExpressionDecalLifetimeOpacity, -100, 750), "", fade, "B")
     edit.connect_material_property(fade, "", P.MP_OPACITY)
 

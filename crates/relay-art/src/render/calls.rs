@@ -498,7 +498,7 @@ impl Service {
             things.push((one(n), Xf::IDENTITY));
         }
         // Fire is brighter than a screen, as a sky is: with the tone that keeps a product's colours it is pink.
-        if ask.own_tone && fx.iter().any(|a| a.fiery && matches!(a.kind, crate::fx::Kind::Flame | crate::fx::Kind::Explosion)) { ask.tone = super::shoot::Tone::Aces }
+        if ask.own_tone && fx.iter().any(|a| a.kind == crate::fx::Kind::Orb || a.fiery && matches!(a.kind, crate::fx::Kind::Flame | crate::fx::Kind::Explosion)) { ask.tone = super::shoot::Tone::Aces }
         if things.is_empty() && !(fx.len() > ask.effects.len()) {
             let one = |of: &str| ThingAsk::plain(of);
             let level = recipe.as_deref().map(|r| self.level(root, r)).transpose()?;

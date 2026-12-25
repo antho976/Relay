@@ -431,6 +431,18 @@ fn meet(m: Met, broad: f32) {
         s.alpha = max(l.rough * l.rough, t.least);
         ns = l.ns;
     }
+    if GLOWS && p.front && s.glass <= 0. && mats[m.mat].water == NONE {
+        for (var i = 0u; i < glow_word(17u); i++) {
+            let c = char_on(glow_word(18u) + 8u + i * CHAR_WORDS, p.at, ns, char_stuff(m.mat, uv), s.color, sqrt(s.alpha), s.metal, t.bounced > 0u);
+            if !c.some { continue; }
+            s.color = c.color;
+            s.metal = c.metal;
+            s.shine *= c.dull;
+            s.alpha = max(c.rough * c.rough, t.least);
+            p.emit += c.glow;
+            ns = c.n;
+        }
+    }
     // Near an edge the smooth side can face away from the eye, which sees it all the same.
     let c = -dot(ns, t.d);
     if c < 0.01 { ns = unit(ns - t.d * (0.01 - c)); }
