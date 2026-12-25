@@ -90,6 +90,8 @@ struct Body<'a> {
     neck: V3,
     /// The trunk's middle, front to back.
     y: f32,
+    /// The same of a bent back, height by height.
+    bent: Option<super::sinew::Spine>,
     /// How low the trunk goes before it is two legs.
     fork: f32,
     seed: u32,
@@ -149,10 +151,12 @@ impl Body<'_> {
         self.field.as_ref().map_or(0., |f| (r + 0.030 * self.s - f.from_part(q, |x| x == Part::Arm)).max(0.) * near)
     }
 
+    fn mid(&self, z: f32) -> f32 { self.bent.as_ref().map_or(self.y, |b| b.at_height(z)[1]) }
+
     /// The trunk's skin at so many metres below the neck's root, so many degrees round.
     fn trunk(&mut self, d: f32, degrees: f32) -> V3 {
         let z = self.neck[2] - d.min(self.fork) * self.s;
-        let p = self.out_of([0., self.y, z], way(degrees), true);
+        let p = self.out_of([0., self.mid(z), z], way(degrees), true);
         [p[0], p[1], self.neck[2] - d * self.s]
     }
 
@@ -221,8 +225,9 @@ impl Body<'_> {
         let j = |n: &str| self.b.at(n);
         let v = |x: f32, y: f32, z: f32| -> V3 { [x * s, y * s, z * s] };
         let hip = h.hips as f32;
-        let (neck, y) = (self.neck, self.y);
-        let at = |x: f32, dy: f32, d: f32| -> V3 { [x * s, y + dy * s, neck[2] - d * s] };
+        let neck = self.neck;
+        let mids: Vec<f32> = (0..=70).map(|i| self.mid(neck[2] - i as f32 * 0.01 * s)).collect();
+        let at = |x: f32, dy: f32, d: f32| -> V3 { [x * s, mids[((d * 100.) as usize).min(70)] + dy * s, neck[2] - d * s] };
         let long = 0.6 + 0.8 * sag;
         match f.at.as_str() {
             "belly" => {
@@ -497,6 +502,10 @@ fn said(h: &HumanRecipe) -> Vec<Fat> {
             said.push(f);
         }
     }
+    // A brute's limbs and back are of muscle, however heavy it is: there only what the recipe says is laid.
+    if super::brute::of(&h.kind).is_some() {
+        said.retain(|x| h.fat.iter().any(|f| f.at == x.at || f.at == "all") || !matches!(x.at.as_str(), "arms" | "forearms" | "shoulders" | "back" | "thighs" | "knees" | "ankles" | "hips" | "seat" | "hump" | "chest"));
+    }
     said.sort_by_key(|f| ALL.iter().position(|a| a.0 == f.at).unwrap_or(ALL.len()));
     said
 }
@@ -513,7 +522,8 @@ pub fn lay(h: &HumanRecipe, b: &Bones, face: &Face, pieces: Vec<Piece>) -> Vec<P
     let said = said(h);
     if said.is_empty() { return pieces }
     let (s, neck) = (scale(b), b.at("neck_01"));
-    let mut body = Body { pieces, field: None, b, face, s, neck, y: b.at("spine_03")[1], fork: (neck[2] - b.at("thigh_l")[2]) / s + 0.005, seed: 0 };
+    let bent = super::brute::of(&h.kind).map(|_| super::sinew::Spine::new(b));
+    let mut body = Body { pieces, field: None, b, face, s, neck, bent, y: b.at("spine_03")[1], fork: (neck[2] - b.at("thigh_l")[2]) / s + 0.005, seed: 0 };
     for f in &said {
         body.lay(h, f);
     }
