@@ -500,9 +500,10 @@ impl<'a> Combing<'a> {
         let low = seed.much < 0.75;
         let t = seed.on[0];
         let out = unit([l[0].signum() * (0.15 + 0.75 * t), -1., 0.]);
-        let long = long * if low { 0.34 } else { 0.55 + 0.45 * ease(t * 1.3) } * (0.85 + 0.3 * luck(self.r.seed, i, 3));
+        let masc = self.head.brows;
+        let long = long * (0.90 - 0.30 * masc) * if low { 0.34 } else { 0.55 + 0.45 * ease(t * 1.3) } * (0.85 + 0.3 * luck(self.r.seed, i, 3));
         let dip = if low { -0.55 } else { 0.05 };
-        let curl = if low { -0.15 } else { 0.62 };
+        let curl = if low { -0.15 } else { 0.56 - 0.20 * masc };
         let at = (0..n).map(|k| {
             let u = k as f32 / (n - 1) as f32;
             add(seed.at, add(mul(out, long * u * (1. - 0.18 * u)), [0., 0., long * (dip * u + curl * u * u)]))

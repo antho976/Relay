@@ -41,7 +41,7 @@ impl Ground {
     /// The skin right behind a place as seen from ahead, where it bulges and falls back.
     pub fn front(&self, q: V3) -> V3 {
         let mut p = q;
-        for _ in 0..5 { p = [q[0], self.onto(p)[1], q[2]] }
+        for _ in 0..14 { p = [q[0], self.onto(p)[1], q[2]] }
         p
     }
 
@@ -69,7 +69,7 @@ impl Ground {
 /// The brow's line, from beside the nose outward: which loops round the socket it lies between, and how far from the lower
 /// to the upper. A man's lies on the bone's edge, level; a woman's a finger over it, arched, highest past the pupil.
 pub fn brow_lies(masc: f32) -> [(usize, f32); 5] {
-    [(1, 0.50, 0.44), (2, 0.95, 0.58), (4, 1.25, 0.68), (6, 1.85, 1.06), (7, 1.85, 1.50)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
+    [(1, 0.50, 0.44), (2, 0.86, 0.58), (4, 1.08, 0.62), (6, 1.58, 0.80), (7, 1.70, 1.02)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
 }
 
 /// It on the usual head, hers and his.
@@ -104,15 +104,22 @@ pub fn brow_at(t: f32, masc: f32) -> V3 {
 
 /// Half as wide as the brow is there: blunt at the nose, thin at its end.
 pub fn brow_wide(t: f32, masc: f32) -> f32 {
-    (0.17 + 0.16 * ease(t / 0.22)) * (1. - 0.66 * ease((t - 0.50) / 0.55)) * (0.66 + 0.50 * masc)
+    (0.17 + 0.16 * ease(t / 0.22)) * (1. - (0.66 - 0.22 * masc) * ease((t - 0.50) / 0.55)) * (0.76 + 0.50 * masc)
 }
 
 /// How thick the brow grows at a place, 0 to 1.
 pub fn brow(q: V3, masc: f32) -> f32 {
     if q[1] > -5. || q[2] < 0.4 || q[2] > 4. { return 0. }
+    let (off, at) = off_brow(q, masc);
+    ease((1.15 - off / brow_wide(at, masc)) / 0.5)
+}
+
+/// How far a place is from the brow's line, and where along it that is.
+pub fn off_brow(q: V3, masc: f32) -> (f32, f32) {
     let (her, his, m) = (brow_line(false), brow_line(true), masc.clamp(0., 1.));
     let l = |i: usize| lerp(her[i], his[i], m);
-    let q = [q[0].abs(), q[1], q[2]];
+    // A long triangle cuts under the round of the temple by more than a brow is wide there: asked for at the skin over the place.
+    let q = ground().onto([q[0].abs(), q[1], q[2]]);
     let (mut best, mut at) = (f32::MAX, 0.);
     let mut from = l(0);
     for i in 0..her.len() - 1 {
@@ -123,7 +130,7 @@ pub fn brow(q: V3, masc: f32) -> f32 {
         let off = len(sub(v, mul(d, t)));
         if off < best { best = off; at = (i as f32 + t) / (her.len() - 1) as f32 }
     }
-    ease((1.15 - best / brow_wide(at, masc)) / 0.5)
+    (best, at)
 }
 
 /// How far above where the scalp's hair begins a place is; less than 0 on the face and neck.
@@ -177,7 +184,7 @@ pub fn lashes(up: &[V3], low: &[V3], mid: V3, cm: f32, masc: f32, seed: u32, fin
     let (mut s, mut with) = (Skin::default(), Vec::new());
     // Fewer are thicker, so that the line they make is as dark.
     let stout = 1.9 - 0.9 * fine;
-    for (rim, many, long, below) in [(up, 14 + (28. * fine) as usize, 0.74 - 0.20 * masc, false), (low, (20. * fine) as usize, 0.36 - 0.10 * masc, true)] {
+    for (rim, many, long, below) in [(up, 14 + ((38. - 10. * masc) * fine) as usize, 0.66 - 0.29 * masc, false), (low, (26. * fine) as usize, 0.29 - 0.10 * masc, true)] {
         let on = |t: f32| { let x = t.clamp(0., 1.) * (rim.len() - 1) as f32; let k = (x as usize).min(rim.len() - 2); lerp(rim[k], rim[k + 1], x - k as f32) };
         let salt = if below { 500 } else { 0 };
         for i in 0..many {
@@ -198,7 +205,7 @@ pub fn lashes(up: &[V3], low: &[V3], mid: V3, cm: f32, masc: f32, seed: u32, fin
                 [p[0], p[1], p[2] + rise * l * x * x * if below { 0.18 } else { 0.70 }]
             };
             let at = [add(root, mul(o, -0.02 * cm)), bend(0.45), bend(1.)];
-            let thick = cm * stout * if below { 0.0085 } else { 0.0125 };
+            let thick = cm * stout * if below { 0.0050 } else { 0.0082 };
             let first = s.at.len() as u32;
             for (k, r) in [(0usize, 1.), (1, 0.75)] {
                 let d = unit(sub(at[k + 1], at[k]));
@@ -236,7 +243,7 @@ pub fn caruncle(corner: V3, mid: V3, cm: f32, fine: f32) -> Skin {
         let a = i as f32 / n as f32 * std::f32::consts::PI;
         for j in 0..m {
             let b = j as f32 / m as f32 * std::f32::consts::TAU;
-            s.at.push(add(at, [-a.cos() * 0.17 * cm, a.sin() * b.cos() * 0.10 * cm, a.sin() * b.sin() * 0.11 * cm]));
+            s.at.push(add(at, [-a.cos() * 0.15 * cm, a.sin() * b.cos() * 0.08 * cm, a.sin() * b.sin() * 0.08 * cm]));
         }
     }
     for i in 0..n {
@@ -266,6 +273,14 @@ mod tests {
         assert!(brow([3.2, -8.5, 0.4], 1.) == 0. && brow([0., -9., 6.], 1.) == 0.);
         assert!(beard([4., -6.5, -8.5], 3., 0.) > 0.8 && beard([4.5, -7.6, -2.5], 3., 0.) < 0.02 && beard([0.5, -10.3, -7.], 0.6, 0.) == 0. && beard([4., -6.5, -8.5], 3., 1.) == 0.);
         assert!(scalp([0., 2., 11.], 0.) > 0.95 && scalp([0., -9., 5.], 0.) == 0. && scalp([7., 1., 3.], 1.) == 0.);
+        // The brow is one line with no leap in it, on the bone and round its end.
+        for m in [0., 0.5, 1.] {
+            let l: Vec<V3> = (0..=100).map(|i| brow_at(i as f32 / 100., m)).collect();
+            let each: Vec<f32> = l.windows(2).map(|w| len(sub(w[1], w[0]))).collect();
+            assert!(each.iter().all(|e| *e < 0.16), "{m}: {each:?}");
+            // And none of it is lost where a long triangle lies under the skin.
+            for i in [30, 50, 60, 70, 80] { let (p, o) = (l[i], ground().out(l[i])); assert!(brow(sub(p, mul(o, 0.2)), m) > 0.9, "{m} {i}") }
+        }
         // Alike on both sides.
         assert_eq!(beard([-4., -6.5, -8.5], 3., 0.), beard([4., -6.5, -8.5], 3., 0.));
     }

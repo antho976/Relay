@@ -9,7 +9,7 @@ use crate::tex::noise::{hash, unit};
 type Moves = &'static [(&'static str, f64)];
 
 /// What each word does: sliders by name, and beside them `masc` and `weight`.
-const WORDS: [(&str, Moves); 74] = [
+const WORDS: [(&str, Moves); 75] = [
     // ---- build
     ("gaunt", &[("cheeks", -0.9), ("cheekbones", 0.45), ("eye_deep", 0.5), ("jaw_wide", -0.15), ("lips", -0.2), ("weight", -0.25)]),
     ("lean", &[("cheeks", -0.5), ("cheekbones", 0.25), ("weight", -0.12)]),
@@ -52,6 +52,7 @@ const WORDS: [(&str, Moves); 74] = [
     ("small nose", &[("nose_long", -0.6), ("nose_wide", -0.35)]),
     ("long nose", &[("nose_long", 0.8)]),
     ("wide nose", &[("nose_wide", 0.8)]),
+    ("broad nose", &[("nose_wide", 0.8)]),
     ("flat nose", &[("nose_bridge", -0.8), ("nose_long", -0.4), ("nose_wide", 0.5)]),
     ("narrow nose", &[("nose_wide", -0.7)]),
     ("hooked nose", &[("nose_bridge", 1.), ("nose_tip", -0.6), ("nose_long", 0.35)]),
@@ -85,7 +86,7 @@ const WORDS: [(&str, Moves); 74] = [
     ("even", &[("uneven", -0.9)]),
     // ---- where people come from
     ("african", &[("nose_wide", 0.85), ("nose_bridge", -0.4), ("nose_long", -0.1), ("lips", 0.65), ("mouth_out", 0.3), ("forehead", 0.25), ("brow", -0.15), ("mouth_wide", 0.35)]),
-    ("east asian", &[("eye_fold", 0.9), ("nose_bridge", -0.45), ("nose_wide", 0.15), ("cheekbones", 0.35), ("brow", -0.35), ("eye_wide", 0.2), ("jaw_wide", 0.1)]),
+    ("east asian", &[("eye_fold", 0.9), ("eye_open", -0.2), ("eye_tilt", 0.15), ("nose_bridge", -0.45), ("nose_wide", 0.15), ("cheekbones", 0.35), ("brow", -0.35), ("eye_wide", 0.2), ("jaw_wide", 0.1)]),
     ("south asian", &[("eye_size", 0.15), ("lids", 0.25), ("nose_wide", 0.15), ("nose_bridge", 0.1), ("lips", 0.25)]),
     ("middle eastern", &[("nose_bridge", 0.5), ("nose_long", 0.3), ("brow", 0.2), ("lids", 0.2), ("lips", 0.1)]),
     ("european", &[("nose_bridge", 0.15), ("nose_wide", -0.2), ("lips", -0.15)]),

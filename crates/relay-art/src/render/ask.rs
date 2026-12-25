@@ -338,7 +338,7 @@ impl LightAsk {
     }
 }
 
-pub const PRESETS: &[&str] = &["studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "none"];
+pub const PRESETS: &[&str] = &["studio", "product", "icon", "day", "sunset", "night", "soft", "hero", "forge", "moon", "crypt", "even", "none"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rig {
@@ -891,8 +891,10 @@ impl Rig {
                 ],
                 sky([0.012, 0.016, 0.015], [0.022, 0.028, 0.026], [0.006, 0.008, 0.007], 0.7, vec![([-0.5, -0.8, 0.3], 14., 40., [0.10, 0.12, 0.11])]),
             ),
-            // Even from above and a little from below: shape and nothing else.
-            _ => (Vec::new(), sky([1.05; 3], [0.85; 3], [0.35; 3], 1., vec![])),
+            // From above and a little from below, from no side: shape and nothing else, for what another light will be laid on.
+            "even" => (Vec::new(), sky([1.05; 3], [0.85; 3], [0.35; 3], 1., vec![])),
+            // An overcast sky by a tall window: soft shadows, one side of a thing fuller lit than the other, and a glint in an eye.
+            _ => (Vec::new(), sky([0.66; 3], [0.50; 3], [0.24; 3], 1., vec![([-0.62, -0.66, 0.52], 14., 34., [1.95, 1.91, 1.85]), ([-0.56, -0.74, 0.40], 7., 10., [15., 14.8, 14.4]), ([0.80, 0.45, 0.45], 8., 30., [0.55, 0.57, 0.60])])),
         }
     }
 }

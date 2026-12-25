@@ -1174,7 +1174,7 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Light:** every surface aims for a lamp and follows a bounce, weighed against each other; lamps
   are areas, balls, spots, suns, glowing surfaces and the world (a sky, soft windows in it, or a
   `.hdr` or `.exr` photograph). Watts are Blender's. The sets (`studio`, `product`, `icon`, `day`, `sunset`, `night`,
-  `soft`) stand round the camera and grow with the subject.
+  `soft`, `even`) stand round the camera and grow with the subject.
 - **Surfaces:** glTF's metal and roughness with its textures, a clear coat, glass that is rough or
   coloured by depth, thin panes, light under skin and wax, vertex wear and dirt. No light is made or
   lost: a white thing in white light cannot be seen (a test, within 2.5%, for eight materials).
@@ -1200,7 +1200,7 @@ numbers whether to look again. A picture whose ask, models and textures have not
 - **Sprites a game can light** (`relief=True`): `<name>.normal.png` holds the way each pixel faces the camera and
   `<name>.depth.png` how near it is, in the same cells and with the same edges as the picture. Both are looked up at the first
   surface, bumps included, so they have no noise; they cost half a second at 1024 px, mostly for writing the files.
-  Draw such a sprite with `light="soft"`, or the light in it and the game's will not agree. Glass counts as a surface.
+  Draw such a sprite with `light="even"`, or the light in it and the game's will not agree. Glass counts as a surface.
 - **Bumps by code:** a material, or the floor, may be a `tex.tile` of the recipe (`{"tile": "T_Hammered", "like": "Gold"}`),
   laid by the model's UVs (metres on all shapes but `uv="wrap"` ones).
 - **Motion blur is in the rays** (`shutter=.5`: open for half a frame; off unless said). Each path has a moment of its own,

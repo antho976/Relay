@@ -566,7 +566,7 @@ mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "Frost
           Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
           thickness. tile="T_Stone": a tex.tile of this recipe, at its own size; a color, like or rough beside it keeps only its
           bumps. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
-light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft hero forge moon crypt none,
+light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites) hero forge moon crypt none,
           or {preset, power, turn}. A set stands round the camera and grows with the subject.
 lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
           {"ball":at,"r":m} {"spot":at,"to":at,"angle":deg,"soft":0..1} {"sun":way to it,"angle":deg,"power":W/m2}. seen: in the picture too.

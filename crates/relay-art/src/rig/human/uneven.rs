@@ -25,7 +25,7 @@ impl Uneven {
         let bend = h.face("nose_bend");
         if much < 1e-3 && bend.abs() < 1e-3 { return None }
         // Which way, and never nothing at all.
-        let die = |k: i32| { let v = share(hash(k, 5, 17, h.seed)) * 2. - 1.; much * v.signum() * (0.35 + 0.65 * v.abs()) };
+        let die = |k: i32| { let v = share(hash(k, 5, 17, h.own())) * 2. - 1.; much * v.signum() * (0.35 + 0.65 * v.abs()) };
         // The places are the usual head's; this one's may be a little elsewhere.
         let p = |q: V3, to: V3| add(q, mul(sub(sub(to, f.at), mul(q, f.cm)), 1. / f.cm));
         let (nose, mouth, ear, chin) = (p([0., -11.2, -3.9], f.nose), p([0., -9.8, -7.2], f.mouth[1]), p([6.9, 0.8, -1.], f.ear), p([0., -9., -11.], f.chin));

@@ -545,7 +545,7 @@ pub fn by_name(name: &str) -> Material {
         if let Some(c) = shade.filter(|_| !matches!(w.0, "blacksteel" | "rosegold")) {
             m.color = c;
         }
-        m.soft = if w.0 == "skin" { 0.004 } else { 0. };
+        m.soft = if w.0 == "skin" { 0.0026 } else { 0. };
         return m;
     }
     if let Some(c) = shade {

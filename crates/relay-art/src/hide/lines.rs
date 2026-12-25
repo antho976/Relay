@@ -237,10 +237,10 @@ impl Lines<'_> {
                 let (a, b) = (0.10 + 0.25 * (j(i + 500) + 0.5), 0.72 + 0.35 * (j(i + 600) + 0.5));
                 let l: Vec<[f32; 3]> = (0..4).map(|k| { let t = a + (b - a) * k as f32 / 3.; [x * (1. + 0.10 * t) * spread, mouth[1] - 0.6 + 0.10 * x * x, mid + up * high * t] }).collect();
                 self.put(out, Line::Crease, lay(&l, 1.), 0.26, 0.10 + 0.10 * (j(i + 700) + 0.5));
-                if i % 3 == 0 {
+                if j(i + 850) < -0.16 {
                     let long = (0.45 + 0.6 * (j(i + 800) + 0.5)) * if up > 0. { 1. } else { 0.7 };
                     let l: Vec<[f32; 3]> = (0..4).map(|k| { let t = 0.05 + long * k as f32 / 3.; [x * (1. + 0.16 * t), mouth[1] - 0.4 + 0.10 * x * x, mid + up * (high + t)] }).collect();
-                    self.put(out, Line::Crease, lay(&l, 1.), 0.42 + 0.3 * o, 0.7 * from(0.30));
+                    self.put(out, Line::Crease, lay(&l, 1.), 0.42 + 0.25 * o, 0.42 * from(0.30));
                 }
             }
         }
