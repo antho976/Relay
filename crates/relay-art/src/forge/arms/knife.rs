@@ -1,7 +1,7 @@
 //! Daggers of their own kinds, beside those `sword()` makes: rondel, stiletto, parrying, kris, bowie, karambit.
 
 use super::body::{ease, mix, steps, Kind, V2};
-use super::haft::band;
+use super::haft::{band, set};
 use super::pole::{along, Leaf};
 use super::body::Stem;
 use super::{Arm, Make, Sort, Table};
@@ -30,14 +30,16 @@ fn make(a: &Arm, o: &mut Make) {
     // The hand's middle is the origin: the blade leaves the guard half a grip over it.
     let g = grip / 2.;
     let id = |p: V3| p;
-    let us = along(a.many(34, 10));
+    let us = along(a.many(if kind == "kris" { 96 } else { 40 }, 10));
     let single = matches!(kind, "bowie" | "karambit");
     let bend = |u: f32| -> f32 { match kind { "karambit" => -long * 0.62 * u.powf(1.7), "kris" => wide * 0.42 * (u * PI * 6.4).sin() * ease(u / 0.12) * (1. - 0.55 * u), _ => 0. } };
     let claw = kind == "karambit";
+    // It starts inside its guard, whatever its breadth.
+    let from = g + if kind == "kris" { 0.0055 } else { 0.0015 };
     let mid = |u: f32| -> V2 {
         // A claw goes round; the rest go up.
         if claw { let t = u * 1.62; let r = long * 0.86; return [-(r - r * t.cos()) - wide * 0.05, g + 0.004 + r * t.sin()] }
-        [bend(u) - if kind == "bowie" { wide * 0.30 } else { 0. }, g - 0.004 + (long + 0.004) * u]
+        [bend(u) - if kind == "bowie" { wide * 0.30 } else { 0. }, from + (g + long - from) * u]
     };
     let right = |u: f32| -> f32 { match kind {
         "rondel" | "stiletto" => wide * (1. - u.powf(1.25)).max(0.),
@@ -54,7 +56,7 @@ fn make(a: &Arm, o: &mut Make) {
         _ => right(u),
     } };
     let t = |u: f32| thick * mix(1., 0.42, u) * (1. - 0.75 * u.powi(8));
-    Leaf { mid: &mid, left: &left, right: &right, thick: &t, level: !claw, ground: if single { wide * 0.62 } else { (wide * 0.32).min(0.0045) }, hollow: if matches!(kind, "stiletto" | "rondel" | "bowie") { 0.05 } else { 0.6 }, back: single.then_some(0.80), us, room: (fine == 2 && !matches!(kind, "stiletto" | "rondel")).then_some([0.06, 0.60]), kin: 0 }.draw(o.of("Blade"), a.many(6, 3), &id);
+    Leaf { mid: &mid, left: &left, right: &right, thick: &t, level: !claw, ground: if kind == "bowie" { wide * 0.50 } else if single { wide * 0.62 } else { (wide * 0.32).min(0.0045) }, hollow: if matches!(kind, "stiletto" | "rondel") { 0.05 } else if kind == "bowie" { 0.95 } else { 0.6 }, back: single.then_some(0.80), us, room: (fine == 2 && !matches!(kind, "stiletto" | "rondel")).then_some(if claw { [0.08, 0.66] } else { [0.05, 0.66] }), leaf: if single { 0.60 } else { 0.66 }, kin: 0 }.draw(o.of("Blade"), a.many(6, 3), &id);
 
     // ---- its grip
     let round = matches!(kind, "rondel" | "stiletto");
@@ -95,8 +97,9 @@ fn make(a: &Arm, o: &mut Make) {
     let disc = |r: f32, z: f32, up: f32, h: f32| -> (V3, V3, Vec<V2>) { ([0., 0., z], [0., 0., up], vec![[0.004, 0.], [r * 0.62, 0.0002], [r * 0.70, h * 0.20], [r * 0.94, h * 0.18], [r, h * 0.34], [r, h * 0.66], [r * 0.94, h * 0.82], [r * 0.70, h * 0.80], [r * 0.62, h], [0.004, h]]) };
     let y = [0f32, 1., 0.];
     match kind {
-        "rondel" => { let (p, u, l) = disc(across, top, 1., 0.0085); m.turned(p, u, [1., 0., 0.], &l, a.many(if fine == 0 { 10 } else { 48 }, 10), 1., Kind::Angle) }
-        "karambit" => m.sweep(&[[-0.021, 0., top - 0.002], [0.020, 0., top - 0.002]], y, &|_| super::body::boxed(ry * 1.05, 0.0042, 0.0014), Kind::Angle, true),
+        "rondel" => { let (p, u, l) = disc(across, top, 1., 0.0085); m.turned(p, u, [1., 0., 0.], &l, a.many(56, 10), 1., Kind::Angle) }
+        // A bolster that goes on with the handle's own line.
+        "karambit" => s.collar(m, top - 0.0095, &[[-0.0006, 0.], [0.0013, 0.0006], [0.0016, 0.0016], [0.0015, 0.0070], [0.0004, 0.0100], [-0.0030, 0.0118], [-0.0092, 0.0122]], n, Kind::Angle),
         _ => {
             // Quillons: straight, turned to the blade, or one each way.
             let curl = match kind { "parrying" => 0.022, "kris" => 0.016, "stiletto" => 0., _ => 0.012 };
@@ -123,13 +126,15 @@ fn make(a: &Arm, o: &mut Make) {
     let at = { let [x, _] = center(foot); [x, 0., foot] };
     let down = [0f32, 0., -1.];
     match kind {
-        "rondel" => { let (_, _, l) = disc(across * 0.88, 0., 1., 0.0085); m.turned(at, down, [1., 0., 0.], &l, a.many(if fine == 0 { 10 } else { 48 }, 10), 1., Kind::Angle); m.turned([0., 0., foot - 0.0085], down, [1., 0., 0.], &[[0.0052, 0.], [0.0052, 0.001], [0.0036, 0.0032], [0., 0.0040]], a.many(18, 8), 1., Kind::Angle) }
+        "rondel" => { let (_, _, l) = disc(across * 0.88, 0., 1., 0.0085); m.turned(at, down, [1., 0., 0.], &l, a.many(56, 10), 1., Kind::Angle); m.turned([0., 0., foot - 0.0085], down, [1., 0., 0.], &[[0.0052, 0.], [0.0052, 0.001], [0.0036, 0.0032], [0., 0.0040]], a.many(18, 8), 1., Kind::Angle) }
         "karambit" => {
             // A ring for a finger.
             let r = 0.0145f32;
-            let c = [at[0] - 0.002, 0., foot - r - 0.003];
+            let c = [at[0] - 0.002, 0., foot - r - 0.0042];
+            // It grows out of the cap.
+            m.sweep(&super::body::line([at[0], 0., foot + 0.002], [c[0], 0., c[2] + r - 0.001], 8), y, &|k| super::body::oval(mix(ry * 0.98, 0.0044, ease(k)), mix(rx * 0.94, 0.0085, ease(k)), 0.9, a.many(28, 8)), Kind::Soft(0), true);
             let l: Vec<V3> = (0..=a.many(36, 12)).map(|i| { let t = PI / 2. + std::f32::consts::TAU * i as f32 / a.many(36, 12) as f32; [c[0] + r * t.cos(), 0., c[2] + r * t.sin()] }).collect();
-            m.sweep(&l, y, &|_| super::body::oval(0.0046, 0.0038, 0.8, a.many(12, 6)), Kind::Soft(0), false);
+            m.sweep(&l, y, &|k| { let near = 1. + 0.45 * (1. - (2. * k - 1.).abs()).powi(0) * ((2. * k - 1.).abs()).powi(8); super::body::oval(0.0044, 0.0036 * near, 0.85, a.many(14, 6)) }, Kind::Soft(0), false);
         }
         "bowie" => m.turned(at, down, [1., 0., 0.], &[[rx * 1.08, -0.001], [rx * 1.22, 0.001], [rx * 1.26, 0.006], [rx * 1.12, 0.0105], [rx * 0.6, 0.0125], [0., 0.013]], n, ry / rx, Kind::Angle),
         "kris" => { let r = 0.0150f32; let p: Vec<V2> = [[0.72, 0.], [0.86, 0.03], [0.86, 0.14], [0.66, 0.24], [0.74, 0.36], [1., 0.72], [1.02, 1.0], [0.84, 1.34], [0.46, 1.56], [0.30, 1.62]].iter().map(|[a, b]| [a * r, b * r]).collect(); m.turned(at, down, [1., 0., 0.], &p, n, 0.86, Kind::Angle) }
@@ -140,8 +145,10 @@ fn make(a: &Arm, o: &mut Make) {
         if z < 0. && fine == 2 { o.of("Gem").gem([at[0], 0., z], down, [if kind == "bowie" { 0.008 } else { 0.0056 }; 2], 0.0046, true) }
         if !matches!(kind, "karambit" | "rondel") {
             for q in [-1f32, 1.] {
-                let y = q * (thick + 0.0040).max(0.0062);
-                if fine == 2 { o.of("Gem").gem([0., y, top + 0.0045], [0., q, 0.], [0.0050, 0.0050], 0.0032, true) } else { o.of("Steel").dome([0., y, top + 0.0045], [0., q, 0.], 0.0040, 0.0024, a.many(14, 8)) }
+                let y = q * (thick + 0.0044);
+                // The shell of a parrying dagger is where a stone would be.
+                if kind == "parrying" && q < 0. { continue }
+                if fine == 2 { set(o, a, [if kind == "kris" { -0.004 } else { 0. }, y, top + 0.0045], [0., q, 0.], 0.0039, 0.004) } else { o.of("Steel").dome([0., y, top + 0.0045], [0., q, 0.], 0.0040, 0.0024, a.many(18, 8)) }
             }
         }
     }

@@ -2,9 +2,7 @@
 
 use super::body::{boxed, ease, mix, oval, steps, Body, Kind, Lay, V2, Way};
 use super::{Arm, Make, Sort, Table, ROOT};
-use crate::forge::join::{strap, Strap};
-use crate::forge::loft::{curve, Skin};
-use relay_mesh::math::{mul, sub, unit, V3};
+use relay_mesh::math::{len, mul, sub, unit, V3};
 use std::f32::consts::{PI, TAU};
 
 pub static SHIELD: Table = Table {
@@ -40,7 +38,16 @@ fn outline(kind: &str, w: f32, t: f32, n: usize) -> Vec<V2> {
         let l: Vec<V2> = parts.iter().flat_map(|w| (0..200).map(|i| w.at(i as f32 / 200.)).collect::<Vec<_>>()).chain([whole[whole.len() - 1]]).collect();
         Way::new_line(&l)
     } else { Way::new(&whole) };
-    (0..n).map(|i| way.at(i as f32 / n as f32)).collect()
+    // Closer together where it turns, so that a corner is round.
+    let l: Vec<V2> = (0..=1200).map(|i| way.at(i as f32 / 1200.)).collect();
+    let mut sum = vec![0f32];
+    for i in 1..l.len() {
+        let (p, q) = ([l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]], if i + 1 < l.len() { [l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]] } else { [l[1][0] - l[0][0], l[1][1] - l[0][1]] });
+        let turn = (p[0] * q[1] - p[1] * q[0]).atan2(p[0] * q[0] + p[1] * q[1]).abs();
+        sum.push(sum[i - 1] + p[0].hypot(p[1]) / (w + t) + turn.min(0.6) * 0.42);
+    }
+    let whole = sum[1200];
+    (0..n).map(|i| { let x = whole * i as f32 / n as f32; let k = sum.partition_point(|s| *s <= x).clamp(1, 1200); super::body::mix2(l[k - 1], l[k], ((x - sum[k - 1]) / (sum[k] - sum[k - 1]).max(1e-9)).clamp(0., 1.)) }).collect()
 }
 
 /// How high its boss, its straps and the cross of its bars are over its middle.
@@ -50,7 +57,7 @@ fn make(a: &Arm, o: &mut Make) {
     let (wide, tall, bow, thick, boss, kind, fine) = (a.n("wide"), a.n("tall"), a.n("bow"), a.n("thick"), a.n("boss"), a.kind.as_str(), a.fine());
     let steel = a.w("face") == "steel";
     let dish = matches!(kind, "round" | "buckler");
-    let n = a.many(if kind == "buckler" { 72 } else { 88 }, 24) / 4 * 4;
+    let n = a.many(if dish { 88 } else { 112 }, 24) / 4 * 4;
     let edge = outline(kind, wide, tall, n);
     // How far behind its middle it lies there: a bowl, or a sheet bent round the body.
     let back = |x: f32, z: f32| -> f32 { if dish { let q = (x / wide).hypot(z / tall) * 2.; bow * q * q } else { let q = x / wide * 2.; bow * (q * q * (1. + 0.12 * q * q)) / 1.12 + if kind == "heater" { 0.02 * (z / tall * 2.).powi(2) * 0.5 } else { 0. } } };
@@ -119,10 +126,13 @@ fn make(a: &Arm, o: &mut Make) {
         let gap = if metal == "Strap" { 0.040 } else { 0.075 };
         let long: f32 = (0..n).map(|i| (edge[(i + 1) % n][0] - edge[i][0]).hypot(edge[(i + 1) % n][1] - edge[i][1])).sum();
         let many = ((long / gap) as usize).max(8);
+        let far: Vec<f32> = (0..n).scan(0f32, |s, i| { let was = *s; *s += (edge[(i + 1) % n][0] - edge[i][0]).hypot(edge[(i + 1) % n][1] - edge[i][1]); Some(was) }).collect();
         if kind != "buckler" || fine > 0 { for k in 0..many {
-            let i = (k * n + n / 2 / many) / many % n;
+            let want = long * (k as f32 + 0.5) / many as f32;
+            let i = far.partition_point(|f| *f < want).clamp(1, n) - 1;
+            let q = super::body::mix2(edge[i], edge[(i + 1) % n], ((want - far[i]) / (edge[(i + 1) % n][0] - edge[i][0]).hypot(edge[(i + 1) % n][1] - edge[i][1]).max(1e-9)).clamp(0., 1.));
             let (_, w) = around(i);
-            let p = [edge[i][0] - w[0] * deep * 0.52, 0., edge[i][1] - w[2] * deep * 0.52];
+            let p = [q[0] - w[0] * deep * 0.52, 0., q[1] - w[2] * deep * 0.52];
             let y = back(p[0], p[2]);
             let r = if fine == 2 { 0.0046 } else { 0.0036 };
             o.of(if metal == "Brass" { "Steel" } else { "Iron" }).dome([p[0], y - t, p[2]], [0., -1., 0.], r, r * 0.62, a.many(10, 6));
@@ -170,18 +180,20 @@ fn make(a: &Arm, o: &mut Make) {
         let (w, t) = (0.030f32, 0.0022f32);
         let hole = if boss > 0.005 { boss * 1.30 } else { 0. };
         let reach = |dx: f32, dz: f32| -> f32 { (0..n).map(|i| { let (p, q) = (edge[i], edge[(i + 1) % n]); let (p, q) = ([p[0], p[1] - mid], [q[0], q[1] - mid]); let d = [q[0] - p[0], q[1] - p[1]]; let det = dx * d[1] - dz * d[0]; if det.abs() < 1e-9 { return 0. } let s = (p[0] * d[1] - p[1] * d[0]) / det; let u = (p[0] * dz - p[1] * dx) / det; if s > 0. && (-0.001..=1.001).contains(&u) { s } else { 0. } }).fold(0f32, f32::max) };
-        let ways: Vec<V2> = if kind == "round" { (0..6).map(|i| { let g = i as f32 / 6. * TAU + PI / 6.; [g.cos(), g.sin()] }).collect() } else { vec![[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] };
+        let ways: Vec<V2> = if kind == "round" { (0..4).map(|i| { let g = i as f32 / 4. * TAU; [g.cos().round(), g.sin().round()] }).collect() } else { vec![[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] };
         for d in ways {
-            let l = reach(d[0], d[1]) - deep - 0.003;
+            // On under the rim, pressed flat there.
+            let l = reach(d[0], d[1]) - 0.004;
             let k = a.many(20, 8);
             let e = [-d[1], d[0]];
             let rows: Vec<Vec<V3>> = (0..=k).map(|i| {
                 let s = mix(hole, l, i as f32 / k as f32);
                 // Broader to its end, like a cross on a banner.
                 let w = w / 2. * mix(0.8, 1.25, ease(s / l)) * if kind == "round" { 0.7 } else { 1. };
-                [(-1f32, 0f32), (-1., 0.7), (-0.86, 1.), (0., 1.15), (0.86, 1.), (1., 0.7), (1., 0.)].iter().map(|(q, h)| { let (x, z) = (d[0] * s + e[0] * w * q, mid + d[1] * s + e[1] * w * q); [x, back(x, z) - t * h + if *h == 0. { 0.0004 } else { 0. }, z] }).collect()
+                [(-1f32, 0f32), (-1., 0.7), (-0.86, 1.), (0., 1.15), (0.86, 1.), (1., 0.7), (1., 0.)].iter().map(|(q, h)| { let (x, z) = (d[0] * s + e[0] * w * q, mid + d[1] * s + e[1] * w * q); [x, back(x, z) - t * h * if s > l - deep - 0.004 { 0.5 } else { 1. } + if *h == 0. { 0.0004 } else { 0. }, z] }).collect()
             }).collect();
             o.of(trim).patch(&rows, false, Kind::Angle, Lay::Flat([1., 0., 0.], up), &|_| [0., -1., 0.]);
+            let l = l - deep;
             let many = ((l - hole) / 0.07) as usize;
             for i in 0..many.max(1) { let s = mix(hole, l, (i as f32 + 0.5) / many.max(1) as f32); let (x, z) = (d[0] * s, mid + d[1] * s); o.of(if fine == 2 { "Steel" } else { "Iron" }).dome([x, back(x, z) - t * 1.1, z], [0., -1., 0.], 0.0050, 0.0036, a.many(10, 6)) }
         }
@@ -197,32 +209,57 @@ fn make(a: &Arm, o: &mut Make) {
     if boss > 0.005 && kind != "kite" {
         let l = if kind == "round" { wide * 0.36 } else { (boss * 1.9).min(wide * 0.42) };
         let across = kind != "round";
-        let pts: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let s = l * k; let hold = 0.026 * (1. - ease((k.abs() - 0.35) / 0.4)); if across { [s, behind(s, mid) + 0.010 + hold, mid] } else { [0., behind(0., s) + 0.010 + hold, s] } }).collect();
+        // How far its middle is off the boards: a fist's room, then down on the battens of a round one, then on the boards.
+        let batten = if kind == "round" { 0.24 * tall / l } else { 2. };
+        let off = |k: f32| -> f32 { let k = k.abs(); let low = if k < batten { if batten < 1.5 { 0.0175 } else { 0.0095 } } else { mix(0.0175, 0.0080, ease((k - batten - 0.03) / (0.97 - batten))) }; mix(low, 0.036, 1. - ease((k - 0.30) / 0.30)) };
+        let pts: Vec<V3> = steps(-1., 1., 28).iter().map(|k| { let s = l * k; if across { [s, behind(s, mid) + off(*k), mid] } else { [0., behind(0., s) + off(*k), s] } }).collect();
         let g = o.of("Wood");
         g.held = 0.6;
         g.sweep(&pts, if across { up } else { [1., 0., 0.] }, &|k| { let q = (k * 2. - 1.).abs(); let e = ease((q - 0.30) / 0.3); oval(mix(0.0145, 0.0200, e), mix(0.0135, 0.0085, e), mix(1., 0.6, e), a.many(18, 8)) }, Kind::Soft(0), true);
-        for s in [-0.90f32, -0.62, 0.62, 0.90] { let q = l * s; let p = if across { [q, behind(q, mid) + 0.0185, mid] } else { [0., behind(0., q) + 0.0185, q] }; o.of("Iron").dome(p, [0., 1., 0.], 0.0042, 0.0028, a.many(10, 6)) }
+        for s in if kind == "round" { [-0.93f32, -batten, batten, 0.93] } else { [-0.90, -0.66, 0.66, 0.90] } { let q = l * s; let y = off(s) + 0.0082; let p = if across { [q, behind(q, mid) + y, mid] } else { [0., behind(0., q) + y, q] }; o.of("Iron").dome(p, [0., 1., 0.], 0.0042, 0.0028, a.many(10, 6)) }
         if kind == "round" {
             // Two battens that keep the boards together.
             for z in [-0.24f32, 0.24] { let w = ((0.5f32 * 0.5 - z * z).max(0.).sqrt() * 0.86) * wide; let l: Vec<V3> = steps(-1., 1., 16).iter().map(|k| { let x = w * k; [x, behind(x, z * tall) + 0.004, z * tall] }).collect(); o.of("Wood").sweep(&l, up, &|_| boxed(0.0170, 0.0055, 0.0018), Kind::Angle, true); for k in [-0.85f32, -0.42, 0., 0.42, 0.85] { let x = w * k; o.of("Iron").dome([x, behind(x, z * tall) + 0.0095, z * tall], [0., 1., 0.], 0.0044, 0.0026, a.many(10, 6)) } }
         }
         o.point("grip_l", ROOT, [0., behind(0., mid) + 0.036, mid], if across { [0., 90., 0.] } else { [0.; 3] });
     } else {
-        let (mut hide, mut brass, mut thread): (Skin, Skin, Skin) = Default::default();
-        // The forearm lies level: a wide strap near the elbow, a narrow one in the fist.
-        for (x, w, high, buckled) in [(wide * 0.17, 0.040f32, 0.092f32, true), (-wide * 0.17, 0.028, 0.062, false)] {
-            let r = if buckled { 0.062f32 } else { 0.052 };
-            let l = curve(&[[x, behind(x, mid + r + 0.030) + 0.0006, mid + r + 0.030], [x, behind(x, mid + r) + 0.0014, mid + r + 0.004], [x, behind(x, mid) + high * 0.62, mid + r * 0.84], [x, behind(x, mid) + high, mid], [x, behind(x, mid) + high * 0.62, mid - r * 0.84], [x, behind(x, mid - r) + 0.0014, mid - r - 0.004], [x, behind(x, mid - r - 0.030) + 0.0006, mid - r - 0.030]], 8);
-            let ups: Vec<V3> = (0..l.len()).map(|i| { let t = unit(sub(l[(i + 1).min(l.len() - 1)], l[i.saturating_sub(1)])); unit(relay_mesh::math::cross([-1., 0., 0.], t)) }).map(|u| if u[1] < -0.2 { mul(u, -1.) } else { u }).collect();
-            strap(&Strap { line: &l, up: &ups, wide: w, thick: 0.0030, buckle: buckled.then_some(0.40), rivets: true, sewn: true }, &mut hide, &mut brass, &mut thread);
+        // The forearm lies level: a broad strap near the elbow, and one for the fist, rolled round so that it can be held.
+        for (x, w, high, r, held) in [(wide * 0.17, 0.021f32, 0.146f32, 0.068f32, false), (-wide * 0.17, 0.0095, 0.094, 0.056, true)] {
+            let on = |z: f32, y: f32| -> V3 { [x, behind(x, mid + z) + y, mid + z] };
+            let flat = 0.0024f32;
+            let mut l: Vec<V3> = vec![on(r + 0.034, flat), on(r + 0.022, flat), on(r + 0.010, flat), on(r + 0.003, flat * 1.3)];
+            l.extend(steps(0.06, 0.94, a.many(22, 8)).iter().map(|k| { let g = PI * k; on(r * g.cos().signum() * g.cos().abs().powf(0.80), flat + (high - flat) * g.sin().powf(0.72)) }));
+            l.extend([on(-r - 0.003, flat * 1.3), on(-r - 0.010, flat), on(-r - 0.022, flat), on(-r - 0.034, flat)]);
+            let whole: f32 = l.windows(2).map(|p| len(sub(p[1], p[0]))).sum();
+            let s = o.of("Strap");
+            s.held = 0.6;
+            // Flat where it is nailed; the fist's own is round between.
+            s.sweep(&l, [1., 0., 0.], &|k| { let end = (k.min(1. - k) * whole - 0.034) / 0.022; let q = if held { ease(end) } else { 0. }; let (w, t) = (mix(if held { 0.0130 } else { w }, 0.0078, q), mix(0.0019, 0.0062, q)); oval(w, t, mix(0.30, 0.95, q), a.many(20, 10)) }, Kind::Soft(0), true);
+            for z in [-1f32, 1.] {
+                let y = z * (r + 0.020);
+                let p = [x, behind(x, mid + y) + flat + 0.0018, mid + y];
+                let ways: &[f32] = if held { &[0.] } else { &[-0.0115, 0.0115] };
+                for d in ways { o.of(trim).turned([p[0] + d, p[1] - 0.0006, p[2]], [0., 1., 0.], up, &[[0.0066, 0.], [0.0066, 0.0008], [0.0040, 0.0012], [0.0038, 0.0024], [0.0024, 0.0036], [0., 0.0038]], a.many(18, 8), 1., Kind::Soft(0)) }
+            }
+            if !held {
+                // Its buckle, on the outer side.
+                let j = l.len() * 2 / 5;
+                let t = unit(sub(l[j + 1], l[j - 1]));
+                let out = unit(relay_mesh::math::cross([1., 0., 0.], t));
+                let out = if out[1] < 0. { mul(out, -1.) } else { out };
+                let at = relay_mesh::math::add(l[j], mul(out, 0.0034));
+                let q = |a: f32, b: f32| relay_mesh::math::add(at, relay_mesh::math::add([a, 0., 0.], mul(t, b)));
+                let b = o.of(trim);
+                b.bar(&[q(-0.024, -0.011), q(0.024, -0.011), q(0.0252, -0.0095), q(0.0252, 0.0095), q(0.024, 0.011), q(-0.024, 0.011), q(-0.0252, 0.0095), q(-0.0252, -0.0095), q(-0.024, -0.011)], &|_| 0.0019, 8);
+                b.bar(&[q(0., 0.011), relay_mesh::math::add(q(0., -0.013), mul(out, 0.0010))], &|_| 0.0016, 7);
+            }
         }
-        o.of("Strap").take(hide);
-        o.of(trim).take(brass);
-        o.of("Thread").take(thread);
         // A pad for the arm.
         let pad: Vec<Vec<V3>> = steps(0., 1., 8).iter().map(|k| (0..24).map(|i| { let g = i as f32 / 24. * TAU; let q = 1. - k; let (x, z) = (wide * 0.23 * g.cos().signum() * g.cos().abs().powf(0.6) * q, mid + 0.055 * g.sin().signum() * g.sin().abs().powf(0.6) * q); [x, behind(x, z) + 0.0110 * ease(k * 5.) - 0.0004, z] }).collect()).collect();
         o.of("Strap").patch(&pad, true, Kind::Soft(0), Lay::Flat([-1., 0., 0.], up), &|_| [0., 1., 0.]);
-        o.point("grip_l", ROOT, [-wide * 0.17, behind(-wide * 0.17, mid) + 0.055, mid], [0.; 3]);
-        o.point("forearm_l", ROOT, [wide * 0.17, behind(wide * 0.17, mid) + 0.050, mid], [0., 90., 0.]);
+        let l: Vec<V3> = (0..=24).map(|i| { let g = i as f32 / 24. * TAU; let (x, z) = (wide * 0.23 * g.cos().signum() * g.cos().abs().powf(0.6), mid + 0.055 * g.sin().signum() * g.sin().abs().powf(0.6)); [x, behind(x, z) + 0.0016, z] }).collect();
+        o.of("Strap").sweep(&l, [0., 1., 0.], &|_| oval(0.0026, 0.0026, 1., 7), Kind::Soft(0), false);
+        o.point("grip_l", ROOT, [-wide * 0.17, behind(-wide * 0.17, mid) + 0.094, mid], [0.; 3]);
+        o.point("forearm_l", ROOT, [wide * 0.17, behind(wide * 0.17, mid) + 0.100, mid], [0., 90., 0.]);
     }
 }

@@ -2,7 +2,7 @@
 
 use super::axe::spike;
 use super::body::{boxed, ease, line, mix, steps, Body, Kind, Plate, Side, V2};
-use super::haft::{band, knob, langets, Haft, STUFFS, WRAPS};
+use super::haft::{band, knob, langets, set, Haft, STUFFS, WRAPS};
 use super::{Arm, Make, Sort, Table};
 use relay_mesh::math::{add, mul, unit, V3};
 use std::f32::consts::{PI, TAU};
@@ -38,7 +38,8 @@ fn round(a: f32) -> impl Fn(V3) -> V3 { let (s, c) = a.sin_cos(); move |p| [p[0]
 
 /// A pyramid that stands on a face, its foot let in.
 fn pyramid(m: &mut Body, at: V3, out: V3, side: V3, r: f32, high: f32, n: usize) {
-    m.turned(at, out, side, &[[r, -r * 0.5], [r, 0.], [r * 0.10, high * 0.94], [0., high]], n, 1., Kind::Hard);
+    // Hollow a little on its way to the point.
+    m.turned(at, out, side, &[[r, -r * 0.5], [r, 0.], [r * 0.76, high * 0.24], [r * 0.42, high * 0.62], [r * 0.09, high * 0.95], [0., high]], n, 1., Kind::Hard);
 }
 
 fn mace(a: &Arm, o: &mut Make) {
@@ -51,13 +52,15 @@ fn mace(a: &Arm, o: &mut Make) {
     let foot = high - tall - if club { 0. } else { 0.012 };
     let swell = |z: f32| -> f32 {
         let k = ((z - low) / long).clamp(0., 1.);
-        if club { mix(1.10 - 0.18 * ease(k / 0.12), r / (thick * 0.52), ease((k - 0.22) / 0.62)) } else { 1. + 0.12 * (1. - ease(k / 0.05)) - 0.08 * (PI * k).sin() }
+        if club { mix(1.10 - 0.18 * ease(k / 0.12), r / (thick * 0.52), ease((k - 0.22) / 0.62)) * (1. + ease((k - 0.25) / 0.2) * (0.028 * (k * 31.).sin() + 0.020 * (k * 53. + 1.).sin())) } else { 1. + 0.12 * (1. - ease(k / 0.05)) - 0.08 * (PI * k).sin() }
     };
     let hold = if a.w("wrap") == "none" { vec![] } else { vec![[-0.055, 0.075]] };
-    let h = Haft { swell: &swell, hold, head: foot - if fine > 0 && !club { 0.05 } else { 0. }, ..Haft::new(a, low, if club { high - 0.026 } else { foot + tall * 0.9 }, thick) };
+    let bent = |z: f32| -> V2 { if club { let k = ((z - low) / long).clamp(0., 1.); [0.007 * (k * 7.).sin() * k, 0.005 * (k * 5. + 1.).sin() * k] } else { [0., 0.] } };
+    let banded = if kind == "flanged" { 0.03 } else { long * 0.15 + 0.030 };
+    let h = Haft { swell: &swell, mid: &bent, hold, head: foot - if club { 0. } else { match fine { 0 => 0., 1 => 0.05, _ => banded - 0.017 } }, dome: if club { 0.034 } else { 0. }, ..Haft::new(a, low, if club { high } else { foot + tall * 0.9 }, thick) };
     h.draw(a, o);
     h.foot(a, o, 0.);
-    let n = a.many(36, 12);
+    let n = a.many(56, 12);
     let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
     let head: &'static str = "Steel";
     let q = h.rx;
@@ -77,8 +80,8 @@ fn mace(a: &Arm, o: &mut Make) {
             // Out in a hollow to a shoulder, a point, and back.
             let out = |v: f32| -> f32 { let d = (v - 0.52).abs() / 0.5; let peak = 1. - 0.52 * d.powf(0.72) - 0.10 * (PI * (d * 1.5).min(1.)).sin(); core + (r - core) * peak.clamp(0.08, 1.) };
             let at = |u: f32, v: f32| -> V2 { let x = mix(core * 0.8, out(v), u); [x, mix(z0, z1, 0.5 + (v - 0.5) * mix(1., 0.94, u))] };
-            let half = |u: f32, _: f32| mix(0.0046, 0.0034, u) * (r / 0.052).max(0.6);
-            let p = Plate { at: &at, half: &half, us: steps(0., 1., a.many(4, 2)), vs: steps(0., 1., a.many(18, 6)), sides: [None, Some(Side { wide: (r - core) * 0.30, left: 0.0009 }), Some(Side::eased(0.0014)), Some(Side::eased(0.0014))], room: None, kin: 0 };
+            let half = |u: f32, _: f32| mix(0.0058, 0.0032, u.powf(0.6)) * (r / 0.052).max(0.6);
+            let p = Plate { at: &at, half: &half, us: steps(0., 1., a.many(6, 2)), vs: steps(0., 1., a.many(24, 6)), sides: [None, Some(Side { wide: (r - core) * 0.40, left: 0.0006 }), Some(Side::eased(0.0014)), Some(Side::eased(0.0014))], room: None, leaf: 0., kin: 0 };
             let m = o.of(head);
             for i in 0..many { p.draw(m, &round(i as f32 / many as f32 * TAU)) }
             if fine == 2 {
@@ -88,11 +91,13 @@ fn mace(a: &Arm, o: &mut Make) {
             }
         }
         "club" => {
-            // Rounded over at its end.
-            let (at, big) = (high - 0.026, q * swell(high - 0.026));
-            let m = a.many(9, 4);
-            let prof: Vec<V2> = (0..=m).map(|i| { let t = PI / 2. * i as f32 / m as f32; [if i == m { 0. } else { big * 0.999 * t.cos().powf(0.62) }, 0.026 * t.sin().powf(1.15) - 0.0002] }).collect();
-            o.of("Wood").turned([0., 0., at], [0., 0., 1.], [1., 0., 0.], &prof, n, h.ry / h.rx, Kind::Soft(0));
+            // Where its branches were: knots that stand out of it.
+            h.with(|s| for (z, t) in [(0.20f32, 0.7f32), (0.50, 5.0), (0.70, 2.6)] {
+                let z = foot + tall * z;
+                let (p, q) = (s.at(z, t, -0.004), s.at(z, t, 0.01));
+                let g = 0.0125 + 0.004 * (t * 3.).sin();
+                o.of("Wood").turned(p, unit(relay_mesh::math::sub(q, p)), [0., 0., 1.], &[[g * 2.1, 0.], [g * 1.7, 0.0026], [g * 1.2, 0.0050], [g * 0.7, 0.0062], [g * 0.4, 0.0055], [0., 0.0049]], a.many(20, 7), 0.62, Kind::Soft(0));
+            });
             h.with(|s| {
                 let m = o.of(trim);
                 let zs: Vec<f32> = if fine == 0 { vec![foot + tall * 0.42, foot + tall * 0.86] } else { vec![foot + tall * 0.30, foot + tall * 0.58, foot + tall * 0.88] };
@@ -133,11 +138,12 @@ fn mace(a: &Arm, o: &mut Make) {
                         let d = [up.cos() * t.cos(), up.cos() * t.sin(), up.sin()];
                         let p = add(mid, mul(d, r * 0.985));
                         let b = if fine == 2 { "Brass" } else { head };
-                        o.of(b).turned(p, d, [0., 0., 1.], &[[r * 0.25, -0.002], [r * 0.26, 0.0014], [r * 0.20, 0.0034]], a.many(14, 8), 1., Kind::Angle);
-                        pyramid(o.of(head), add(p, mul(d, 0.002)), d, [0., 0., 1.], r * 0.17, r * 0.86, if fine == 0 { 6 } else { 4 });
+                        o.of(b).turned(p, d, [0., 0., 1.], &[[r * 0.29, -r * 0.075], [r * 0.29, -r * 0.018], [r * 0.265, r * 0.030], [r * 0.215, r * 0.072], [r * 0.17, r * 0.090]], a.many(24, 8), 1., Kind::Soft(0));
+                        pyramid(o.of(head), add(p, mul(d, r * 0.06)), d, [0., 0., 1.], r * 0.215, r * 0.80, if fine == 0 { 6 } else { 4 });
                     }
                 }
-                pyramid(o.of(head), [0., 0., c + r * 0.98], [0., 0., 1.], [1., 0., 0.], r * 0.22, r * 1.35, if fine == 0 { 6 } else { 4 });
+                o.of(if fine == 2 { "Brass" } else { head }).turned([0., 0., c + r * 0.985], [0., 0., 1.], [1., 0., 0.], &[[r * 0.36, -r * 0.09], [r * 0.36, -r * 0.02], [r * 0.32, r * 0.04], [r * 0.26, r * 0.085], [r * 0.20, r * 0.10]], a.many(28, 8), 1., Kind::Soft(0));
+                pyramid(o.of(head), [0., 0., c + r * 1.02], [0., 0., 1.], [1., 0., 0.], r * 0.22, r * 1.35, if fine == 0 { 6 } else { 4 });
             } else {
                 // Lobes in relief, and knobs where they cross.
                 let many = a.n("flanges").round() as usize;
@@ -148,18 +154,27 @@ fn mace(a: &Arm, o: &mut Make) {
                         let p = add(mid, mul(d, r * 0.98));
                         let g = r * if up == 0. { 0.27 } else { 0.21 };
                         if fine == 0 { pyramid(o.of(head), p, d, [0., 0., 1.], g, g * 0.80, 4) } else {
-                            o.of(if fine == 2 { "Brass" } else { head }).turned(p, d, [0., 0., 1.], &[[g * 1.12, -0.002], [g * 1.14, 0.0010], [g * 0.94, 0.0022]], a.many(16, 8), 1., Kind::Angle);
+                            o.of(if fine == 2 { "Brass" } else { head }).turned(p, d, [0., 0., 1.], &{ let sag = r - (r * r - (g * 1.16).powi(2)).max(0.).sqrt(); [[g * 1.16, -sag - 0.002], [g * 1.17, -sag * 0.75 + 0.0012], [g * 1.08, -sag * 0.4 + 0.0026], [g * 0.94, 0.0034], [g * 0.80, 0.0030]] }, a.many(28, 8), 1., Kind::Soft(0));
                             pyramid(o.of(head), add(p, mul(d, 0.0016)), d, [0., 0., 1.], g * 0.82, g * 0.95, 4);
                         }
                     }
                 }
+                if fine > 0 {
+                    // Ribs from its collar to its crown, between the studs of its middle row.
+                    let b = o.of(if fine == 2 { "Brass" } else { head });
+                    for i in 0..many {
+                        let t = (i as f32 + 0.5) / many as f32 * TAU;
+                        let l: Vec<V3> = steps(-1.30, 1.30, a.many(18, 7)).iter().map(|u| add(mid, mul([u.cos() * t.cos(), u.cos() * t.sin(), u.sin()], r * 1.004))).collect();
+                        b.bar(&l, &|_| r * 0.045, 6);
+                    }
+                }
                 let t = o.of(if fine == 0 { head } else { trim });
-                t.turned([0., 0., c + r * 0.975], [0., 0., 1.], [1., 0., 0.], &knob(r * 0.22, r * 0.62), a.many(24, 8), 1., Kind::Angle);
+                t.turned([0., 0., c + r * 0.975], [0., 0., 1.], [1., 0., 0.], &knob(r * 0.22, r * 0.62), a.many(44, 8), 1., Kind::Angle);
             }
             if fine > 0 { h.with(|s| langets(o, s, a, c - r - 0.010, c - r - 0.010 - long * 0.15, q * 0.55)) }
         }
     }
-    if fine == 2 && kind != "club" { h.with(|s| band(o.of("Brass"), s, foot - if kind == "flanged" { 0.03 } else { long * 0.15 + 0.026 }, a, 2)) }
+    if fine == 2 && kind != "club" { h.with(|s| band(o.of("Brass"), s, foot - banded, a, 2)) }
     o.hands(two.then_some(-long * 0.12));
     o.point("strike", super::ROOT, [r, 0., c], [0.; 3]);
 }
@@ -176,11 +191,12 @@ fn hammer(a: &Arm, o: &mut Make) {
     let swell = |z: f32| -> f32 { let k = ((z - low) / long).clamp(0., 1.); 1. + 0.12 * (1. - ease(k / 0.05)) - 0.06 * (PI * k).sin() };
     let hold = if a.w("wrap") == "none" { vec![] } else if two { vec![[low + 0.05, low + 0.05 + long * 0.14], [-0.07, long * 0.13]] } else { vec![[-0.055, 0.080]] };
     let down = long * if fine == 0 { 0.13 } else if fine == 1 { 0.19 } else { 0.22 };
-    let h = Haft { swell: &swell, hold, head: at - tall - if kind == "mallet" { 0. } else { down.min(0.3) }, ..Haft::new(a, low, high, thick) };
+    let over = if top == "none" { high } else { at + tall * 0.6 };
+    let h = Haft { swell: &swell, hold, head: at - tall - if kind == "mallet" { 0. } else { down.min(0.3) - if fine == 2 { 0.002 } else { 0. } }, ..Haft::new(a, low, over, thick) };
     h.draw(a, o);
     h.foot(a, o, if kind == "lucerne" { 0.09 } else { 0. });
     let (rx, ry) = (h.rx * swell(at), h.ry * swell(at));
-    let n = a.many(28, 10);
+    let n = a.many(48, 10);
     let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
     let y = [0f32, 1., 0.];
     let body = |m: &mut Body, rows: &[(f32, f32, f32, f32)]| {
@@ -193,21 +209,23 @@ fn hammer(a: &Arm, o: &mut Make) {
     if block {
         let l = head / 2.;
         let wood = kind == "mallet";
-        let m = o.of(if wood { "Wood" } else { "Steel" });
+        let m = o.of(if wood { "Block" } else { "Steel" });
         let (f, c) = (face, face * if wood { 0.42 } else { 0.24 });
         let e = 0.005f32;
-        if wood { body(m, &[(-l, f - e, f - e, c), (-l + e, f, f, c), (-l * 0.4, f * 1.03, f * 1.03, c), (0., f * 1.04, f * 1.04, c), (l * 0.4, f * 1.03, f * 1.03, c), (l - e, f, f, c), (l, f - e, f - e, c)]) } else {
+        // A barrel of wood, its ends beaten round; how thick it is there.
+        let barrel = |x: f32| f * (1.04 - 0.04 * (x / l).powi(2));
+        if wood { let mut r: Vec<(f32, f32, f32, f32)> = vec![(-l, f - e * 2.2, f - e * 2.2, c), (-l + e * 0.5, f - e * 0.9, f - e * 0.9, c)]; r.extend(steps(-l + e * 1.6, l - e * 1.6, 12).iter().map(|x| (*x, barrel(*x), barrel(*x), c))); r.extend([(l - e * 0.5, f - e * 0.9, f - e * 0.9, c), (l, f - e * 2.2, f - e * 2.2, c)]); body(m, &r) } else {
             // Two broad faces, a waist cut in between them and the eye.
             let w = f * 0.86;
-            body(m, &[(-l, f * 0.90, f * 0.90, c), (-l + f * 0.12, f, f, c), (-l + f * 0.62, f, f, c), (-l + f * 0.74, w, w, c), (-l * 0.18 - f * 0.22, w, w, c), (-l * 0.18 - f * 0.12, w * 1.05, w * 1.05, c), (l * 0.18 + f * 0.12, w * 1.05, w * 1.05, c), (l * 0.18 + f * 0.22, w, w, c), (l - f * 0.74, w, w, c), (l - f * 0.62, f, f, c), (l - f * 0.12, f, f, c), (l, f * 0.90, f * 0.90, c)]);
+            body(m, &[(-l, f * 0.90, f * 0.90, c), (-l + f * 0.12, f, f, c), (-l + f * 0.62, f, f, c), (-l + f * 0.74, w, w, c), (-l * 0.18 - f * 0.22, w, w, c), (l * 0.18 + f * 0.22, w, w, c), (l - f * 0.74, w, w, c), (l - f * 0.62, f, f, c), (l - f * 0.12, f, f, c), (l, f * 0.90, f * 0.90, c)]);
         }
         // Bands of iron or brass round it.
         let t = 0.0042f32;
         let belts: Vec<f32> = if wood { if fine == 0 { vec![-l * 0.74, l * 0.74] } else { vec![-l * 0.80, -l * 0.34, l * 0.34, l * 0.80] } } else { vec![] };
         for x in &belts {
             let q = o.of(trim);
-            let g = f * 1.02;
-            body(q, &[(x - 0.014, g, g, c), (x - 0.013, g + t * 0.8, g + t * 0.8, c), (x - 0.010, g + t, g + t, c), (x + 0.010, g + t, g + t, c), (x + 0.013, g + t * 0.8, g + t * 0.8, c), (x + 0.014, g, g, c)]);
+            let g = barrel(x.abs() - 0.014);
+            body(q, &[(x - 0.0142, g - 0.003, g - 0.003, c), (x - 0.014, g + t * 0.7, g + t * 0.7, c), (x - 0.0125, g + t, g + t, c), (x + 0.0125, g + t, g + t, c), (x + 0.014, g + t * 0.7, g + t * 0.7, c), (x + 0.0142, g - 0.003, g - 0.003, c)]);
             for (sy, sz) in [(1f32, 0.), (-1., 0.), (0., 1.), (0., -1.)] { for d in [-0.45f32, 0.45] {
                 let p = [*x, sy * (g + t) + if sy == 0. { d * f } else { 0. }, at + sz * (g + t) + if sz == 0. { d * f } else { 0. }];
                 o.of(if fine == 0 { "Iron" } else { "Steel" }).dome(p, [0., sy, sz], 0.0052, 0.0034, a.many(10, 6));
@@ -216,7 +234,7 @@ fn hammer(a: &Arm, o: &mut Make) {
         if !wood && fine > 0 {
             // Studs or stones on its cheeks.
             for s in [-1f32, 1.] {
-                let w = f * 0.86 * 1.05;
+                let w = f * 0.86;
                 let b = o.of("Brass");
                 b.turned([0., s * w, at], [0., s, 0.], [0., 0., 1.], &[[f * 0.46, -0.002], [f * 0.46, 0.0026], [f * 0.41, 0.0044], [f * 0.33, 0.0044], [f * 0.30, 0.0020]], a.many(36, 14), 1., Kind::Angle);
                 if fine == 2 { o.of("Gem").gem([0., s * (w + 0.0012), at], [0., s, 0.], [f * 0.29; 2], f * 0.20, true) } else { o.of("Steel").turned([0., s * w, at], [0., s, 0.], [0., 0., 1.], &[[f * 0.31, 0.], [f * 0.30, 0.0024], [f * 0.18, 0.0052], [0., 0.0062]], a.many(28, 12), 1., Kind::Soft(0)) }
@@ -226,12 +244,12 @@ fn hammer(a: &Arm, o: &mut Make) {
         if wood { o.of("Iron").sweep(&line([0., 0., at - f * 1.12], [0., 0., at - f * 0.98], 1), y, &|_| boxed(ry * 2.0, rx * 2.0, 0.004), Kind::Angle, true) }
         if !wood && fine == 2 {
             // Plaques to engrave on its cheeks, and a brass line round each end.
-            let w = f * 0.86 * 1.05;
+            let w = f * 0.86;
             for s in [-1f32, 1.] { for sx in [-1f32, 1.] {
                 let (x0, x1, hz) = (f * 0.50, l - f * 0.80, w * 0.66);
                 let at2 = |u: f32, v: f32| -> V2 { [sx * mix(x0, x1, u), at + (v - 0.5) * 2. * hz] };
                 let eased = Some(Side::eased(0.0014));
-                Plate { at: &at2, half: &|_, _| 0.0022, us: steps(0., 1., 4), vs: steps(0., 1., 4), sides: [eased; 4], room: Some([0., 1.]), kin: 0 }.draw(o.of("Blade"), &|p| [p[0], p[1] + s * (f * 0.86 + 0.0012), p[2]]);
+                Plate { at: &at2, half: &|_, _| 0.0022, us: steps(0., 1., 4), vs: steps(0., 1., 4), sides: [eased; 4], room: Some([0., 1.]), leaf: 0., kin: 0 }.draw(o.of("Blade"), &|p| [p[0], p[1] + s * (f * 0.86 + 0.0012), p[2]]);
             } }
             for x in [-l + f * 0.37, l - f * 0.37] { body(o.of("Brass"), &[(x - 0.010, f * 1.00, f * 1.00, c), (x - 0.009, f * 1.035, f * 1.035, c), (x + 0.009, f * 1.035, f * 1.035, c), (x + 0.010, f * 1.00, f * 1.00, c)]) }
         }
@@ -243,13 +261,18 @@ fn hammer(a: &Arm, o: &mut Make) {
         let m = o.of("Steel");
         let c = f * 0.20;
         let x0 = rx + 0.0055;
-        body(m, &[(-x0, eye * 0.90, f * 0.92, c), (-x0 + 0.0015, eye, f, c), (x0 - 0.0015, eye, f, c), (x0, eye * 0.92, f * 0.94, c), (x0 + 0.004, g, g, g * 0.28), (head * 0.60, g * 0.96, g * 0.96, g * 0.28), (head * 0.70, g * 1.04, g * 1.04, g * 0.30), (head * 0.80, f * 0.98, f * 0.98, f * 0.24), (head * 0.95, f, f, f * 0.24), (head, f * 0.90, f * 0.90, f * 0.24)]);
-        // Teeth on it: four, or four long ones.
-        let (q, t) = if kind == "lucerne" { (f * 0.42, head * 0.62) } else { (f * 0.40, f * 0.36) };
+        // Its neck has a groove its band lies in.
+        body(m, &[(-x0, eye * 0.90, f * 0.92, c), (-x0 + 0.0015, eye, f, c), (x0 - 0.0015, eye, f, c), (x0, eye * 0.92, f * 0.94, c), (x0 + 0.004, g, g, g * 0.28), (head * 0.60, g * 0.96, g * 0.96, g * 0.28), (head * 0.625, g * 0.88, g * 0.88, g * 0.28), (head * 0.70, g * 0.88, g * 0.88, g * 0.30), (head * 0.725, g * 1.00, g * 1.00, g * 0.30), (head * 0.80, f * 0.98, f * 0.98, f * 0.24), (head * 0.95, f, f, f * 0.24), (head, f * 0.90, f * 0.90, f * 0.24)]);
+        // Teeth that fill it; or four prongs that part from it, each to a chisel's edge.
         for (sy, sz) in [(1f32, 1f32), (-1., 1.), (-1., -1.), (1., -1.)] {
-            let p = [head - 0.0004, sy * q, at + sz * q];
-            let out = if kind == "lucerne" { unit([1., sy * 0.16, sz * 0.16]) } else { [1., 0., 0.] };
-            m.turned(p, out, unit([0., 1., 1.]), &[[q * 1.28, -0.004], [q * 1.28, 0.], [q * 0.08, t * 0.95], [0., t]], 4, 1., Kind::Hard);
+            if kind == "lucerne" {
+                let t = head * 0.66;
+                let l: Vec<V3> = steps(0., 1., a.many(14, 5)).iter().map(|k| { let q = f * (0.50 + 0.30 * (PI * k * 0.62).sin()); [head * 0.82 + t * k, sy * q, at + sz * q] }).collect();
+                m.sweep(&l, y, &|k| { let w = f * mix(0.50, 0.30, k) * if k > 0.72 { 1. - 0.45 * (k - 0.72) / 0.28 } else { 1. }; let thin = if k > 0.72 { mix(1., 0.10, (k - 0.72) / 0.28) } else { 1. }; boxed(w, w * thin, (w * thin * 0.3).min(w * 0.24)) }, Kind::Angle, true);
+            } else {
+                let q = f * 0.455;
+                m.turned([head - 0.0004, sy * q, at + sz * q], [1., 0., 0.], unit([0., 1., 1.]), &[[q * 1.36, -0.004], [q * 1.36, 0.], [q * 0.16, f * 0.62], [0., f * 0.68]], 4, 1., Kind::Hard);
+            }
         }
         // Its beak: four-sided, bent a little down.
         let b = a.n("beak");
@@ -258,19 +281,17 @@ fn hammer(a: &Arm, o: &mut Make) {
             m.sweep(&l, y, &|k| { let w = (1. - k.powf(1.25)).max(0.012); let (p, q) = (eye * 0.80 * w, f * 0.80 * w); vec![[p, 0.], [p * 0.2, q], [-p * 0.2, q], [-p, 0.], [-p * 0.2, -q], [p * 0.2, -q]] }, Kind::Hard, true);
             if fine > 0 { o.of("Brass").sweep(&[[-x0 - 0.010, 0., at + f * 0.10], [-x0 - 0.003, 0., at + f * 0.10]], y, &|_| boxed(eye * 0.92, f * 0.94, f * 0.24), Kind::Angle, true) }
         }
-        if fine > 0 { o.of("Brass").sweep(&line([head * 0.64, 0., at], [head * 0.69, 0., at], 1), y, &|_| boxed(g * 1.18, g * 1.18, g * 0.34), Kind::Angle, true) }
+        if fine > 0 { let q = o.of("Brass"); body(q, &[(head * 0.626, g * 0.86, g * 0.86, g * 0.28), (head * 0.630, g * 1.03, g * 1.03, g * 0.31), (head * 0.640, g * 1.09, g * 1.09, g * 0.33), (head * 0.686, g * 1.09, g * 1.09, g * 0.33), (head * 0.696, g * 1.03, g * 1.03, g * 0.31), (head * 0.699, g * 0.86, g * 0.86, g * 0.28)]) }
         if fine == 2 { for s in [-1f32, 1.] {
-            let r = f * 0.42;
-            o.of("Brass").turned([0., s * eye, at], [0., s, 0.], [0., 0., 1.], &[[r * 1.45, -0.001], [r * 1.45, 0.0010], [r * 1.25, 0.0022], [r, 0.0020]], a.many(24, 10), 1., Kind::Soft(0));
-            o.of("Gem").gem([0., s * (eye + 0.0006), at], [0., s, 0.], [r; 2], r * 0.5, true);
+            set(o, a, [0., s * eye, at], [0., s, 0.], f * 0.40, 0.006);
         } }
     }
     h.with(|s| {
         if kind != "mallet" {
             langets(o, s, a, at - tall * 0.94, at - tall * 0.94 - down.min(0.30), rx * 0.60);
-            if fine == 2 { band(o.of("Brass"), s, at - tall - down.min(0.30) - 0.008, a, 2) }
+            if fine == 2 { band(o.of("Brass"), s, at - tall - down.min(0.30) - 0.016, a, 2) }
         }
-        let z = at + tall;
+        let z = if block { at + tall } else { at + face };
         match top {
             "spike" => {
                 let m = o.of("Steel");

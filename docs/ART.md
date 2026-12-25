@@ -485,11 +485,13 @@ Nine lines make one that is ready for a game: the call, an asset, `texture(forge
   edges; what a hand holds is polished; a shield's boards each have a tone of their own under its device. Its stones are no picture but a stuff light goes through.
 - **Where hands go.** The strong hand is always at the origin, and on what takes two it is the rear one, the other ahead of it. `forge.grips` gives that and every other place by name (the other hand, nock, rest, tip,
   strike, muzzle), and `forge.rig` makes a socket of each. `forge.hold(f, kit)` puts it in a figure's hand by its grip, not by its
-  middle, with the second hand where it takes two; `both=False` takes a pole where it is in balance. Behind a shield's boss the boards are cut away, so a fist has room on the bar.
-- **What moves** is a part with its pivot where it turns: a bow's three bones a limb and the two halves of its string, a crossbow's limbs, nut, trigger and
+  middle, with the second hand where it takes two; `both=False` takes a pole where it is in balance. Behind a shield's boss the boards are cut away, so a fist has room on the bar;
+  a kite and a heater hang on two straps, far enough off the arm for the plate on an elbow. The second hand comes from behind a pole and from under a stock.
+- **What moves** is a part with its pivot where it turns: a bow's three bones a limb and the two halves of its string, each a chain of short stiff pieces, a crossbow's limbs, nut, trigger and
   windlass, an arrow, a stone in a crescent. `forge.moving(kit, name)` is one of them alone, its pivot at the origin; `forge.rig(f, kit)` is all of it on a
-  figure with its clips. A string keeps its length: the turn of the limbs is solved for each key so that its halves meet at the nock.
-- **How heavy.** Plain ones are 1,000 to 20,000 triangles, ornate ones up to 40,000; `detail=` takes that up or down before anything is drawn, and
+  figure with its clips. A string keeps its length: the turn of the limbs is solved for each key so that its halves meet at the nock, and where a limb
+  curls back the string lies on its skin and comes off it piece by piece as it is drawn.
+- **How heavy.** Plain ones are 2,000 to 20,000 triangles, ornate ones up to 42,000; `detail=` takes that up or down before anything is drawn, and
   `lods=` after.
 
 ## Animation

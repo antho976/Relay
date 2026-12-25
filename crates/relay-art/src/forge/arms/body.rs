@@ -250,6 +250,7 @@ impl Body {
         self.wear.extend(&o.wear);
         self.strip += o.strip;
         self.panel += o.panel;
+        if let Some(k) = &o.keen { self.keen.get_or_insert_default().put(k, over, to) }
     }
 
     /// What the smith's other tools make: straps, buckles, stitches.
@@ -338,6 +339,8 @@ pub struct Plate<'a> {
     pub sides: [Option<Side>; 4],
     /// Where along u an ornament may be, if anywhere.
     pub room: Option<V2>,
+    /// That room is pointed at both ends, from v = 0 to at most this share of the width; 0: all of it.
+    pub leaf: f32,
     /// Told from its neighbours by this: two of the same number that meet are one smooth face.
     pub kin: u8,
 }
@@ -390,15 +393,24 @@ impl Plate<'_> {
                     let (a, b) = (near(a), near(b));
                     if b > a { cuts = [(0, a, false), (a, b, true), (b, su.len() - 1, false)].into_iter().filter(|c| c.1 > c.0).collect() }
                 }
+                // A pointed one is bounded by a line of its own across the face, with bare steel beyond it.
+                let split = |su: (u8, f32), fits: bool| -> f32 { let Some([a, b]) = self.room.filter(|_| fits) else { return 0. }; let x = ((su.1 - a) / (b - a)).clamp(0., 1.); self.leaf * (ease(x / 0.30) * (1. - ease((x - 0.45) / 0.55)).powf(0.8)).clamp(0., 1.) };
                 for side in [-1f32, 1.] {
                     for (a, b, fits) in &cuts {
-                        let rows: Vec<Vec<V3>> = grid[*a..=*b].iter().map(|r| r.iter().map(|(p, t)| to([p[0], side * t, p[1]])).collect()).collect();
                         let x = [-side, 0., 0.];
                         let up = [0., 0., 1.];
                         let look = sub(to([0., side, 0.]), to([0.; 3]));
                         let turn = |v: V3| sub(to(v), to([0.; 3]));
                         let o = if keen { &mut **o.keen.get_or_insert_default() } else { &mut *o };
-                        o.patch(&rows, false, kind, if *fits { Lay::Panel(turn(x), turn(up)) } else { Lay::Flat(turn(x), turn(up)) }, &|_| look);
+                        let real = |(p, t): (V2, f32)| to([p[0], side * t, p[1]]);
+                        let mut lay = |rows: Vec<Vec<V3>>, fits: bool| o.patch(&rows, false, kind, if fits { Lay::Panel(turn(x), turn(up)) } else { Lay::Flat(turn(x), turn(up)) }, &|_| look);
+                        if *fits && self.leaf > 0. {
+                            // The ends of its band are its points, and its rows there the neighbours' own.
+                            let ends = [su[*a].1, su[*b].1];
+                            let cut = |s: (u8, f32)| if s.1 <= ends[0] + 1e-6 || s.1 >= ends[1] - 1e-6 { 0. } else { split(s, true).max(0.02) };
+                            lay(su[*a..=*b].iter().map(|s| { let g = cut(*s); (0..=4).map(|j| real(place(*s, (1, g * j as f32 / 4.)))).collect() }).collect(), true);
+                            lay(su[*a..=*b].iter().map(|s| { let g = cut(*s); sv.iter().map(|q| real(place(*s, (1, g + (1. - g) * q.1)))).collect() }).collect(), false);
+                        } else { lay(grid[*a..=*b].iter().map(|r| r.iter().map(|c| real(*c)).collect()).collect(), *fits) }
                     }
                 }
             }
@@ -483,21 +495,22 @@ impl Stem<'_> {
         for i in 0..many {
             let a = i as f32 / many as f32 * TAU;
             let (p, q) = (self.at(z, a, 0.), self.at(z, a, 0.01));
-            o.dome(p, sub(q, p), r, r, 7);
+            let out = sub(q, p);
+            // Too small for any row that would not be seen.
+            o.turned(add(p, mul(unit(out), -r * 0.2)), out, [0., 0., 1.], &[[r, 0.], [r * 0.90, r * 0.74], [r * 0.48, r * 1.14], [0., r * 1.26]], 6, 1., Kind::Soft(0));
         }
     }
 
     /// Something wound round it from `a` to `b`: a strip whose rows across are (share of the pitch, lift). It starts at an angle
     /// and goes round one way (1) or the other (-1).
     pub fn wound(&self, o: &mut Body, [a, b]: V2, pitch: f32, per: usize, section: &[V2], (start, way): (f32, f32)) {
-        let turns = ((b - a) / pitch - section[section.len() - 1][0]).max(0.5);
-        let n = (turns * per as f32) as usize;
+        // From a turn before its start to its end, cut off level at both, and pressed flat there.
+        let turns = (b - a) / pitch + 1.;
+        let n = (turns * per as f32).ceil() as usize;
         let rows: Vec<Vec<V3>> = (0..=n).map(|i| {
-            let t = i as f32 / per as f32;
+            let t = i as f32 / per as f32 - 1.;
             let ang = start + t * TAU * way;
-            // It begins and ends under itself.
-            let k = (i as f32 / per as f32 * 4.).min((n - i) as f32 / per as f32 * 4.).min(1.);
-            section.iter().map(|[s, l]| self.at(a + (t + s) * pitch, ang, if *l > 0. { l * (0.25 + 0.75 * k) } else { *l })).collect()
+            section.iter().map(|[s, l]| { let z = (a + (t + s) * pitch).clamp(a, b); let k = ((z - a).min(b - z) / (pitch * 0.25)).clamp(0., 1.); self.at(z, ang, mix(0.0002 + 0.00002 * (t + 1.).rem_euclid(7.), *l, k)) }).collect()
         }).collect();
         let mid = |z: f32| (self.mid)(z);
         o.patch(&rows, false, Kind::Soft(0), Lay::Strip, &|p| { let m = mid(p[2]); [p[0] - m[0], p[1] - m[1], 0.] });
