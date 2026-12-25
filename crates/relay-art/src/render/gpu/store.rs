@@ -15,7 +15,7 @@ const FIRST: u64 = 16 << 20;
 /// film leaves its own behind, and the desktop or a game has better use for that room.
 const KEPT: u64 = 512 << 20;
 /// Bytes a triangle takes in a tree, about.
-const TREE: u64 = 120;
+pub(super) const TREE: u64 = 120;
 
 /// A list on the card, and the picture it was last needed for.
 struct Kept {
@@ -82,6 +82,9 @@ impl Store {
     pub fn bytes(&self) -> u64 {
         self.heap.size() + self.trees.values().map(|t| t.bytes).sum::<u64>()
     }
+
+    /// What all of it may take.
+    pub fn most(&self) -> u64 { self.most }
 
     /// A new picture, for which all of this may come to take up to `most` bytes.
     pub fn next(&mut self, most: u64) {

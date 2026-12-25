@@ -5,23 +5,47 @@ use super::goes::BOX;
 use super::load::{Setup, NONE};
 use super::pipes::Pipe;
 use super::shoot::Run;
-use super::store::Store;
+use super::store::{Store, TREE};
 use crate::render::hair::Comb;
+
+/// A slanting part fills next to nothing of the box round it, and a ray through hair is asked of every box it meets: so each
+/// part lies in several, end to end, as long as there are no more than this of all of them.
+const CUTS: [u32; 3] = [6, 3, 2];
+const MOST: u32 = 9_000_000;
 
 /// What the shader masks its tree by.
 const MASK: u8 = 16;
 
 /// A picture's hair on the card.
 pub(super) struct Combed {
+    /// Its boxes.
     parts: u32,
     key: [u8; 32],
     /// It has a tree already.
     pub grown: bool,
 }
 
+/// The tree over `many` parts: how many boxes it has, how many for each of them, its name, and whether it stands already.
+/// Of as many as there is room for.
+fn tree(store: &mut Store, device: &wgpu::Device, many: u32, of: &[u8; 32]) -> Result<(u32, u32, [u8; 32], bool), String> {
+    let name = |cuts: u32| { let mut h = blake3::Hasher::new_derive_key("relay-art hair"); h.update(of).update(&cuts.to_le_bytes()); *h.finalize().as_bytes() };
+    let cuts = CUTS.into_iter().filter(|c| many.saturating_mul(*c) <= MOST).chain([1]);
+    for c in cuts.clone() {
+        if store.grown(&name(c)) { return Ok((many * c, c, name(c), true)) }
+    }
+    let mut why = String::new();
+    let room = store.most() / 6;
+    for c in cuts.filter(|c| *c == 1 || (many * c) as u64 * (TREE + BOX) <= room) {
+        let flags = wgpu::AccelerationStructureGeometryFlags::NO_DUPLICATE_ANY_HIT_INVOCATION;
+        let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: many * c, flags };
+        let made = store.plant(name(c), (many * c) as u64, || device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE, update_mode: wgpu::AccelerationStructureUpdateMode::Build }, wgpu::BlasGeometrySizeDescriptors::AABBs { descriptors: vec![size] }));
+        match made { Ok(_) => return Ok((many * c, c, name(c), false)), Err(e) => why = e }
+    }
+    Err(why)
+}
+
 /// Puts it there, all but its tree where there is none yet: that is grown once the shaders run ([`Combed::grow`]).
 pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hair: &Comb, s: &mut Setup) -> Result<Combed, String> {
-    use wgpu::{AccelerationStructureFlags as F, AccelerationStructureGeometryFlags as G};
     let (parts, own, kinds, grid) = hair.lists();
     let many = u32::try_from(parts.len()).ok().filter(|n| *n < 1 << 27).ok_or("its hair has more parts than can be counted")?;
     // Strips alone are no parts of it: they are met as any triangle is.
@@ -43,18 +67,10 @@ pub(super) fn combed(store: &mut Store, card: (&wgpu::Device, &wgpu::Queue), hai
     about.push(store.list(card.0, card.1, bytemuck::cast_slice(grid.open))?.0);
     about.extend(grid.n.map(|n| n as u32));
     about.extend(grid.lo.iter().chain([&grid.cell]).map(|x| x.to_bits()));
+    let (parts, cuts, key, grown) = if many == 0 { (0, 1, key, true) } else { tree(store, card.0, many, &key)? };
+    about.push(cuts);
     s.hair = store.own(card.0, card.1, &about)?;
-    if many == 0 { return Ok(Combed { parts: 0, key, grown: true }) }
-    let mut h = blake3::Hasher::new_derive_key("relay-art hair");
-    h.update(&key);
-    let key = *h.finalize().as_bytes();
-    let grown = store.grown(&key);
-    if !grown {
-        let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: many, flags: G::NO_DUPLICATE_ANY_HIT_INVOCATION };
-        let device = card.0;
-        store.plant(key, many as u64, || device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: wgpu::AccelerationStructureUpdateMode::Build }, wgpu::BlasGeometrySizeDescriptors::AABBs { descriptors: vec![size] }))?;
-    }
-    Ok(Combed { parts: many, key, grown })
+    Ok(Combed { parts, key, grown })
 }
 
 impl Combed {

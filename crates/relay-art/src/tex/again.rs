@@ -13,8 +13,6 @@ use std::sync::{Arc, Mutex};
 
 /// Of no material that is painted.
 pub const NOTHING: u8 = u8::MAX;
-/// Larger pictures' painted heights are not kept: each is a number a pixel, for every width anything asks for.
-const TALL: usize = 2048;
 
 /// Of a pixel: which, its colour, and its shade, roughness and metal.
 pub type Raw = (u32, [u8; 3], [u8; 3]);
@@ -89,8 +87,6 @@ fn said<T: serde::Serialize>(v: &T) -> Key { *blake3::hash(serde_json::to_string
 impl Painted {
     #[allow(clippy::too_many_arguments)]
     pub fn new(ask: &Ask, found: Found, kinds: Arc<Vec<u8>>, raw: Arc<Vec<Raw>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
-        let mut found = found;
-        if ask.side > TALL { found.scene.relief.clear() }
         Painted {
             side: ask.side, margin: ask.margin, deep: ask.deep, grain: ask.grain, coats: ask.layers.iter().map(|l| l.as_ref().map(|l| lies(l))).collect(),
             over: lies(&ask.over)[0], shade: said(&ask.shade), found: Mutex::new(Some(found)), kinds, raw, from, sums, files, notes,
@@ -122,7 +118,7 @@ impl Painted {
 
     pub fn bytes(&self) -> usize {
         let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
-        let of = found.as_ref().map_or(0, |f| f.scene.relief.iter().map(|r| r.1.len() * 4).sum::<usize>() + f.scene.marks.iter().map(|m| m.1.len() * 4).sum::<usize>());
+        let of = found.as_ref().map_or(0, |f| f.scene.relief.iter().map(|r| r.1.bytes()).sum::<usize>() + f.scene.marks.iter().map(|m| m.1.len() * 4).sum::<usize>());
         self.kinds.len() + self.raw.len() * 12 + self.from.len() * 4 + self.files.iter().map(|f| f.1.len()).sum::<usize>() + of
     }
 

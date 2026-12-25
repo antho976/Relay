@@ -19,7 +19,12 @@ pub struct Strewn {
     pub spots: Vec<Spot>,
     cells: HashMap<[i32; 3], Vec<u32>>,
     cell: f32,
+    locks: Option<Locks>,
 }
+
+/// Which locks, so many times as long as wide, pass each box of space: the largest of a coat is many times a small one, and by
+/// boxes for that one nearly all that is met at a place lies elsewhere.
+struct Locks { long: f32, cell: f32, from: Vec<u32>, of: Vec<u32> }
 
 fn mix(mut h: u32) -> u32 {
     h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
@@ -29,6 +34,10 @@ fn mix(mut h: u32) -> u32 {
 
 fn die(a: u32, b: u32, seed: u32) -> f32 {
     (mix(mix(a.wrapping_mul(0x9e37_79b9) ^ seed).wrapping_add(b.wrapping_mul(0x85eb_ca6b))) >> 8) as f32 / (1 << 24) as f32
+}
+
+fn bucket(c: [i32; 3], many: usize) -> usize {
+    (mix(mix(mix(c[0] as u32).wrapping_add(c[1] as u32)).wrapping_add(c[2] as u32)) as usize) & (many - 1)
 }
 
 /// So many tries at most, whatever sizes are asked for: a pattern of a million scales is none.
@@ -61,7 +70,7 @@ impl Strewn {
                 Spot { at: p, n: *n, way, size, own: d(2) }
             }).collect::<Vec<_>>()
         }).collect()).collect();
-        let mut s = Strewn { spots: Vec::new(), cells: HashMap::new(), cell: most * reach };
+        let mut s = Strewn { spots: Vec::new(), cells: HashMap::new(), cell: most * reach, locks: None };
         for x in thrown.into_iter().flatten() {
             let mut clear = true;
             s.near(x.at, |o| clear &= len(sub(o.at, x.at)) > 0.80 * x.size.min(o.size) || dot(o.n, x.n) < 0.);
@@ -76,6 +85,42 @@ impl Strewn {
 
     fn key(&self, p: V3) -> [i32; 3] {
         p.map(|x| (x / self.cell).floor() as i32)
+    }
+
+    /// Made ready to be asked for its locks of this length ([`lock`]): the answers are the same.
+    pub fn as_locks(mut self, long: f32) -> Strewn {
+        use rayon::prelude::*;
+        if self.spots.is_empty() { return self }
+        let cell = 1.2 * self.spots.iter().map(|s| s.size).sum::<f32>() / self.spots.len() as f32;
+        let buckets = (self.spots.len() * 4).next_power_of_two();
+        let passes: Vec<Vec<u32>> = self.spots.par_iter().map(|o| {
+            // All that `lock` takes for its own: along it, to its sides with how far it bends, and over and under it.
+            let side = cross(o.n, o.way);
+            let ways = [(o.way, 0.38 * long * o.size, 0.5 * long * o.size), (side, 0., 1.14 * o.size), (o.n, 0., o.size)];
+            // Hair that stands off the skin: what is so far along one of the ways and no way along the others.
+            let lean = dot(o.way, o.n);
+            let k = 1. / (1. - lean * lean).max(0.05);
+            let alone = [mul(sub(o.way, mul(o.n, lean)), k), mul(side, k), mul(sub(o.n, mul(o.way, lean)), k)];
+            let mid = add(o.at, mul(alone[0], ways[0].1));
+            let half: V3 = std::array::from_fn(|k| alone.iter().zip(&ways).map(|(w, (_, _, r))| w[k].abs() * r).sum::<f32>() * 1.001);
+            let (lo, hi) = (sub(mid, half).map(|x| (x / cell).floor() as i32), add(mid, half).map(|x| (x / cell).floor() as i32));
+            let mut out = Vec::new();
+            for z in lo[2]..=hi[2] { for y in lo[1]..=hi[1] { for x in lo[0]..=hi[0] {
+                let d = sub([x, y, z].map(|c| (c as f32 + 0.5) * cell), mid);
+                // A box of space wholly to one side of it is not passed.
+                if ways.iter().all(|(w, _, r)| dot(d, *w).abs() <= (r + 0.5 * cell * w.iter().map(|x| x.abs()).sum::<f32>()) * 1.001) { out.push(bucket([x, y, z], buckets) as u32) }
+            } } }
+            out.sort_unstable();
+            out.dedup();
+            out
+        }).collect();
+        let mut from = vec![0u32; buckets + 1];
+        passes.iter().flatten().for_each(|b| from[*b as usize + 1] += 1);
+        for k in 0..buckets { from[k + 1] += from[k] }
+        let (mut next, mut of) = (from.clone(), vec![0u32; from[buckets] as usize]);
+        for (i, p) in passes.iter().enumerate() { p.iter().for_each(|b| { of[next[*b as usize] as usize] = i as u32; next[*b as usize] += 1 }) }
+        self.locks = Some(Locks { long, cell, from, of });
+        self
     }
 
     /// Every one that reaches a place, and some further off.
@@ -95,7 +140,7 @@ impl Strewn {
 /// across (-1 to 1) and along (0 to 1), its own number and its size. `long` is its length in its own widths.
 pub fn lock(s: &Strewn, p: V3, n: V3, long: f32) -> [f32; 5] {
     let mut best = [0., 0., 0., 0.5, 0.];
-    s.near(p, |o| {
+    let each = |o: &Spot| {
         let d = sub(p, o.at);
         if dot(n, o.n) < 0.1 || dot(d, o.n).abs() > o.size { return }
         let a = dot(d, o.way) / (o.size * long) + 0.12;
@@ -108,7 +153,11 @@ pub fn lock(s: &Strewn, p: V3, n: V3, long: f32) -> [f32; 5] {
         if k.abs() >= 1. { return }
         let high = (0.22 + 0.78 * a) * (0.86 + 0.14 * o.own) - 0.22 * k * k;
         if high > best[0] { best = [high, k, a, o.own, o.size] }
-    });
+    };
+    match s.locks.as_ref().filter(|l| l.long == long) {
+        Some(l) => { let b = bucket(p.map(|x| (x / l.cell).floor() as i32), l.from.len() - 1); l.of[l.from[b] as usize..l.from[b + 1] as usize].iter().map(|i| &s.spots[*i as usize]).for_each(each) }
+        None => s.near(p, each),
+    }
     best
 }
 
@@ -132,6 +181,25 @@ pub fn scale(s: &Strewn, p: V3, n: V3) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locks_made_ready_are_those_that_were_there() {
+        // A bent sheet with large locks on one end and small ones on the other, askew.
+        let at: Vec<V3> = (0..441).map(|i| [(i % 21) as f32 / 20., (i / 21) as f32 / 20., 0.35 * (i / 21) as f32 / 20.]).collect();
+        let tris: Vec<[u32; 3]> = (0..400).flat_map(|i| { let a = i / 20 * 21 + i % 20; [[a, a + 1, a + 22], [a, a + 22, a + 21]] }).collect();
+        let like = |p: V3, n: V3| (0.012 + 0.05 * p[0] * p[0], unit(add(cross(n, [0.3, 1., p[1]]), mul(n, 0.4 * p[1]))));
+        // Sizes are asked in the middle of each triangle, and one near its corner may be a little larger: found from further off.
+        let s = Strewn::over(&at, &tris, &|_| true, &like, 3.7, 5);
+        let at: Vec<(V3, V3)> = (0..20_000).map(|i| {
+            let (u, v) = (die(i, 1, 3), die(i, 2, 3));
+            let p = [u, v, 0.35 * v + 0.02 * (die(i, 3, 3) - 0.5)];
+            (p, unit([0.2 * die(i, 4, 3), -0.35, 1.]))
+        }).collect();
+        let was: Vec<_> = at.iter().map(|(p, n)| lock(&s, *p, *n, 3.2)).collect();
+        assert!(was.iter().filter(|x| x[0] > 0.).count() > 10_000);
+        let s = s.as_locks(3.2);
+        assert!(at.iter().zip(&was).all(|((p, n), w)| lock(&s, *p, *n, 3.2) == *w));
+    }
 
     #[test]
     fn what_is_strewn_covers_a_skin_and_nowhere_twice() {

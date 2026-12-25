@@ -50,7 +50,7 @@ impl Beast {
         let h = &*self.hide;
         let lie = |p: V3, n: V3| h.lie(p.map(|x| x / h.size), n).0;
         if row == 3 { return Strewn::over(at, tris, &|_| true, &|p, n| (h.scale(p), lie(p, n)), 1.6, self.of.seed) }
-        Strewn::over(at, tris, &|_| true, &|p, n| { let x = h.hair(p, n); ((x.long * 0.30).clamp(0.0085 * h.size, 0.034 * h.size), x.way) }, LONG, self.of.seed)
+        Strewn::over(at, tris, &|_| true, &|p, n| { let x = h.hair(p, n); ((x.long * 0.30).clamp(0.0085 * h.size, 0.034 * h.size), x.way) }, LONG, self.of.seed).as_locks(LONG)
     }
 }
 
