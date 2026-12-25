@@ -712,7 +712,8 @@ mod tests {
 
     #[test]
     fn each_is_a_stuff_that_is_and_none_is_flat() {
-        for n in NAMES {
+        // Glass is none of this: its colour is what it lets through, and what is painted is only what lies on it.
+        for n in NAMES.into_iter().filter(|n| *n != "glass") {
             let [color, _, orm] = painted(n, &Look::default());
             let lum = |p: &[u8; 3]| p.iter().zip([0.2126, 0.7152, 0.0722]).map(|(x, w)| light(*x as f64 / 255.) * w).sum::<f64>();
             let (tone, varied) = spread(color.iter().map(lum));

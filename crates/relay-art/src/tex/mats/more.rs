@@ -11,7 +11,7 @@ pub(super) fn made(name: &str, o: &Of) -> Option<Vec<Layer>> {
             let c = own("#e6dbc2");
             let pulp = sum(vec![(o.cloud(0.18, 0.55, 0.3, 601), 0.6), (o.cloud(0.007, 0.72, 0., 602), 0.4)]);
             vec![
-                Layer { grain: grain("felt", 0.5 * l.scale), color: Some(Paint::Ramp(pulp, vec![shade(c, 0.80, 0.), shade(c, 0.93, 0.), c, shade(c, 1.05, 0.05)])), rough: Some(Field::Num(o.rough(0.93))), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.03, 0.55, 0.3, 603) * 4e-4), ..Default::default() },
+                Layer { grain: grain("felt", 0.5 * l.scale), color: Some(Paint::Ramp(pulp.clone(), vec![shade(c, 0.55, 0.), shade(c, 0.83, 0.), c, shade(c, 1.09, 0.05)])), rough: Some(pulp * -0.16 + Field::Num(o.rough(0.93) + 0.08)), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.03, 0.55, 0.3, 603) * 4e-4), ..Default::default() },
                 // It browns from its edges in, and in small round spots.
                 stain([0.62, 0.45, 0.26], (Field::Edge(0.025) * 0.8 + (o.cloud(0.05, 0.62, 0.3, 604) + Field::Num(-0.5)) * 0.9).step(0.15, 0.95) * (0.15 + 0.75 * age)),
                 stain([0.55, 0.36, 0.20], o.holes(0.014, 0.16, 605).step(0.1, 0.9) * o.cloud(0.12, 0.5, 0.3, 606).step(0.45, 0.65) * (0.55 * age)),
@@ -49,7 +49,7 @@ pub(super) fn made(name: &str, o: &Of) -> Option<Vec<Layer>> {
             let seam = Field::Noise(Pattern { warp: 0.55, octaves: 4, ..o.pattern(Kind::Cracks, 0.17, 631) }).step(0.20, 0.);
             let heat = (seam * o.cloud(0.45, 0.5, 0.4, 632).step(0.20, 0.55)).max(o.vein(0.05, 0.55, 0.4, 633).step(0.93, 1.) * o.cloud(0.3, 0.5, 0.3, 634).step(0.55, 0.75) * 0.5);
             vec![
-                o.on("concrete", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.09, 0.7, 0.5, 635), 0.7), (o.cloud(0.008, 0.74, 0., 636), 0.4)]), vec![shade(c, 0.5, 0.), c, shade(c, 1.7, 0.1), shade(c, 2.6, 0.2)])), rough: Some(Field::Num(o.rough(0.90))), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.06, 0.72, 0.6, 637) * 7e-3 + heat.clone() * -9e-3), ..Default::default() }),
+                o.on("concrete", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.09, 0.7, 0.5, 635), 0.7), (o.cloud(0.008, 0.74, 0., 636), 0.4)]), vec![shade(c, 0.5, 0.), c, shade(c, 1.7, 0.1), shade(c, 2.6, 0.2)])), rough: Some(o.cloud(0.05, 0.6, 0.4, 638) * -0.30 + Field::Num(o.rough(0.90) + 0.12)), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.06, 0.72, 0.6, 637) * 7e-3 + heat.clone() * -9e-3), ..Default::default() }),
                 Layer { color: one([0.35, 0.05, 0.01]), glow: Some(Paint::Ramp(heat.clone(), vec![[0.10, 0.004, 0.], [0.75, 0.07, 0.004], [1., 0.24, 0.02], [1., 0.62, 0.18]])), mask: Some(heat.step(0.04, 0.35)), ..Default::default() },
             ]
         }
