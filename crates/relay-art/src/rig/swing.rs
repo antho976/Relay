@@ -224,8 +224,8 @@ pub struct Said {
     pub swings_mm: f32,
     /// How far a loop's end was from its start before the two were brought together.
     pub loop_mm: f32,
-    /// Of a line of bones, how long it is and how far it swings in each clip, metres.
-    #[serde(skip)]
+    /// Of a line of bones, how long it is and how far it swings in each clip, metres: kept on disk with the rest, not for who asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<(f32, Vec<f32>)>,
     pub ms: f32,
 }

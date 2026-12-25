@@ -502,7 +502,7 @@ impl Service {
             v["cloth"] = json!(m.figure.cloth.iter().map(|c| c.brief()).collect::<Vec<_>>());
         }
         if !m.figure.swung.is_empty() {
-            v["swing"] = json!(m.figure.swung);
+            v["swing"] = json!(m.figure.swung.iter().map(|s| crate::rig::swing::Said { line: None, ..s.clone() }).collect::<Vec<_>>());
         }
         if let Some(h) = m.figure.hair_said() {
             v["hair"] = h;

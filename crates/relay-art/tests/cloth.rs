@@ -609,4 +609,7 @@ fn a_lock_that_swings_far_more_than_the_others_is_an_error() {
     assert!(relay_art::rig::swing::wild(&f(0.15), 0)[0].severity == Severity::Warning);
     // A run throws all of it: no lock is by itself there.
     assert!(relay_art::rig::swing::wild(&f(0.298), 1).is_empty() && relay_art::rig::swing::wild(&f(0.08), 0).is_empty());
+    // One made by an earlier run comes off the disk, where what swung is kept as JSON: it is told of all the same.
+    let kept = relay_art::rig::Figure { swung: serde_json::from_str(&serde_json::to_string(&f(0.298).swung).unwrap()).unwrap(), ..Default::default() };
+    assert_eq!(relay_art::rig::swing::wild(&kept, 0).len(), 1);
 }
