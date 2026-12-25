@@ -622,8 +622,8 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
         "motorbike" => {
             w.hit(&[Blow([0.16, -0.18, 0.86], 0.24, [-0.055, 0., -0.01]), Blow([-0.12, 0.85, 0.70], 0.32, [0.06, -0.06, -0.05])]);
             w.hit(&[Blow([0.36, -0.42, 1.04], 0.26, [-0.13, 0.10, -0.05]), Blow([0.26, 0.11, 0.35], 0.14, [-0.115, 0.03, 0.05])]);
-            // Its front wheel ran into something: the rim bent once along a line across it and knocked in at one place, arms
-            // broken there; the tyre is flat but holds on to it, slack on the side it lies on.
+            // Its front wheel ran into something: cast metal does not fold, so a piece of the rim is broken out with the arms that
+            // held it, the rest a little out of true; the flat tyre hangs in over the gap.
             let hub = w.b.bones.iter().find(|k| k.name == "wheel_front").map_or([0.; 3], |k| k.at);
             let polar = move |p: P| { let (y, z) = (p[1] - hub[1], p[2] - hub[2]); (y.hypot(z), z.atan2(y)) };
             let away = |a: f64, b: f64| { let d = (a - b).rem_euclid(std::f64::consts::TAU); d.min(std::f64::consts::TAU - d) };
@@ -631,9 +631,9 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             let bent = move |p: P| {
                 let (q, a) = polar(p);
                 let s = q * (a - 2.75).cos();
-                let r = q - 0.062 * (1. - away(a, 3.45) / 0.50).max(0.) * ease(0.06, 0.20, q);
+                let r = q - 0.055 * ease(0.62, 0.10, away(a, 3.45)) * ease(0.20, 0.27, q);
                 let k = if q > 1e-6 { r / q } else { 1. };
-                [p[0] - 0.46 * (s - 0.055).max(0.), hub[1] + (p[1] - hub[1]) * k, hub[2] + (p[2] - hub[2]) * k]
+                [p[0] - 0.13 * (s - 0.055).max(0.), hub[1] + (p[1] - hub[1]) * k, hub[2] + (p[2] - hub[2]) * k]
             };
             w.shaped("wheel_front", Some(M::Metal), &bent);
             w.shaped("wheel_front", Some(M::Steel), &bent);
@@ -647,7 +647,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
                 let q = [x, hub[1] + r * a.cos(), hub[2] + r * a.sin()];
                 add(bent(q), [0.012 * off, 0., 0.])
             });
-            for (n, m, s) in &mut w.b.parts { if n == "wheel_front" && *m == M::Metal { clip(s, 0.004, &|p| { let (q, a) = polar(p); if !(0.07..0.200).contains(&q) { return 1. } (away(a, 3.45) - 0.42) + 0.05 * fold(q * 60.) }) } }
+            for (n, m, s) in &mut w.b.parts { if n == "wheel_front" && *m == M::Metal { clip(s, 0.008, &|p| { let (q, a) = polar(p); if q < 0.075 { return 1. } let tip = if q < 0.195 { 0.10 * fold(q * 13.) } else { 0.035 * fold(q * 70. + p[0] * 30.) }; away(a, 3.45) - 0.46 + tip }) } }
             // The guard over it went along with the tyre; its front end is folded up along one hard crease.
             for (n, k, s) in &mut w.b.parts { if n == "slider" && *k == M::Paint { finer(s, 0.024, &|p| p[0].abs() < 0.12) } }
             w.shaped("slider", Some(M::Paint), &|p| {

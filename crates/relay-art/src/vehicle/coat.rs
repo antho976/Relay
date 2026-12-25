@@ -280,8 +280,8 @@ impl Of<'_> {
             M::Metal => { let mut v = self.ready("steel", "#c3c5c8", |l| { l.rough = Some(self.pick([0.24, 0.36, 0.55])); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.05, 0.62]))); v }
             M::Steel => { let mut v = self.ready("steel", "#56575a", |l| { l.rough = Some(0.5); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.32, 0.85]))); v }
             M::Rubber => self.ready("rubber", "#1c1c1d", |_| {}),
-            M::Cabin if self.state == State::Clean => self.within("#34363a", 0.74),
-            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#4a4744", 0.88),
+            M::Cabin if self.state == State::Clean => self.within(if self.kind == "armoured" { "#34363a" } else { "#5c5e61" }, 0.76),
+            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#6b655d", 0.90),
             M::Cabin => self.ready("plastic", "#26272a", |l| l.rough = Some(0.68)),
             M::Seat => self.ready("leather", if self.kind == "motorbike" { "#1a1817" } else { "#2c2724" }, |l| l.rough = Some(0.6)),
             M::Wood if self.kind == "armoured" => self.ready("wood", "#9a7c52", |l| { l.kind = Some("weathered".into()); l.rough = Some(0.8) }),
@@ -313,7 +313,7 @@ impl Of<'_> {
             v.push(one(c("#6b563c"), 0.95, 0., (spots(0.012, 0.50, s + 92).step(0.25, 0.55).max(spots(0.005, 0.55, s + 93).step(0.3, 0.6)) + up.clone() * 0.35 + num(-0.30)).step(0.30, 0.55) * up * 0.92));
         }
         // Mud does not stay on what a wiper goes over or what is within.
-        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, M::Rubber if self.state == State::Wrecked && !self.boat() => if self.kind == "motorbike" { 0.30 } else { 0.42 }, _ => 1. };
+        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, M::Rubber if self.state == State::Wrecked && !self.boat() => if self.kind == "motorbike" { 0.16 } else { 0.34 }, _ => 1. };
         if takes > 0. { self.weather(&mut v, takes) }
         v
     }

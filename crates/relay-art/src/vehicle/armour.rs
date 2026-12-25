@@ -192,7 +192,8 @@ fn kit(b: &mut Rig, r: &[Rib]) {
         let k = Frame { x: unit(cross(k.y, k.z)), ..k };
         let n = 5.;
         let at = |i: f64| s * mix(lo[0], hi[0], (i + 0.5) / n);
-        white(b, &k.move_([at(1.), 0.02, 0.0555]), "204", 0.27);
+        // On its right behind the exhaust, which would hide it.
+        white(b, &k.move_([at(if s > 0. { 1. } else { 2. }), 0.02, 0.0555]), "204", 0.27);
         for (y, w) in [(-0.17, 0.10), (-0.195, 0.07)] { b.on(c, M::Plate).block(&k, [at(3.) - w, y - 0.005, 0.0552], [at(3.) + w, y + 0.005, 0.0566], 0.) }
         white(b, &k.move_([at(3.), -0.09, 0.0555]), "20 L", 0.095);
         white(b, &k.move_([at(4.), 0.12, 0.0555]), "7", 0.12);

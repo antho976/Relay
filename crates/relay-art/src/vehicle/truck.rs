@@ -69,6 +69,8 @@ pub fn lorry(b: &mut Rig) {
     super::gear::letters(b.on("cab", M::Plate), &Frame::along(add(g, [0., 0.002, 0.]), [0., -1., 0.], [1., 0., 0.]), "RELAY", 0.062, 0.007);
     let corner_top = round(&[(face_x, mask, 0.), (k.side(NOSE + 0.60, 1.60)[0], mask, 0.), (k.side(NOSE + 0.60, 1.60)[0], bump, 0.), (face_x, bump, 0.)], 1);
     b.on("cab", M::Trim).panel(&skin, &[[-door(1.2)[0][0], mask], [door(1.2)[0][0], mask], [door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]], [door(1.2)[0][0] + 0.13, dh], [k.nose(sx, z1)[0] + 0.02, dh], [-k.nose(sx, z1)[0] - 0.02, dh], [-door(1.2)[0][0] - 0.13, dh], [-door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]]], std::slice::from_ref(&screen), &l);
+    // Its posts lined within, as the roof is.
+    b.on("cab", M::Cabin).panel(&skin, &[[-door(1.2)[0][0], mask], [door(1.2)[0][0], mask], [door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]], [door(1.2)[0][0] + 0.13, dh], [k.nose(sx, z1)[0] + 0.02, dh], [-k.nose(sx, z1)[0] - 0.02, dh], [-door(1.2)[0][0] - 0.13, dh], [-door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]]], std::slice::from_ref(&screen), &Lay { gap: 0., r: 0.004, deep: 0.004, out: 0.036, flip: true, back: false, ..l });
     glaze(b, "cab", &skin, &screen, 0.022, 0.20);
     b.pair(|b| {
         let cab = "cab";
@@ -120,6 +122,7 @@ pub fn lorry(b: &mut Rig) {
     });
     // Its roof, and a deflector on it that leads the air over the box.
     b.on("cab", M::Paint).panel(&skin, &mirrored(&[[0., top], [k.w.col(3.), top], [end, top], [end, k.w.high() - 0.004], [0., k.w.high() - 0.004]]), &[], &Lay { step: l.step * 1.3, ..l });
+    b.on("cab", M::Seat).panel(&skin, &mirrored(&[[0., top - 0.02], [k.w.col(3.), top - 0.02], [end - 0.02, top - 0.02], [end - 0.02, k.w.high() - 0.004], [0., k.w.high() - 0.004]]), &[], &Lay { step: l.step * 1.6, gap: 0., r: 0.004, deep: 0.004, out: 0.036, flip: true, back: false });
     // The brow between the screen and the roof.
     let brow = k.nose(sx, z1)[0] + 0.02;
     b.on("cab", M::Paint).panel(&skin, &[[-brow, dh], [brow, dh], [brow, top], [-brow, top]], &[], &l);
