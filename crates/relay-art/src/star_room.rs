@@ -167,6 +167,8 @@ pub(crate) fn raise(r: &mut Recipe, stuffs: &mut Vec<Stuff>, name: &str, p: &Pie
         let cloth = if which.is_none() { soft::covers(&p.piece) } else { Vec::new() };
         let mut called: Vec<(&str, String)> = Vec::new();
         let mut mats = Vec::new();
+        // What moves is painted about its own pivot: from another place of each pattern, so that no two drawers wear the same marks.
+        let looks = paint::Looks { seed: p.looks.seed + which.map_or(0, |i| 131 * (u32::from(i) + 1)), ..p.looks.clone() };
         let mut own = Vec::new();
         for (n, s) in parts.chain(cloth) {
             let mat = match called.iter().find(|c| c.0 == n) {
@@ -175,7 +177,7 @@ pub(crate) fn raise(r: &mut Recipe, stuffs: &mut Vec<Stuff>, name: &str, p: &Pie
                     let c = match paint::stuff(n, &p.looks) {
                         Some(s) => stuffed(stuffs, s, span),
                         None => {
-                            mats.push((n.to_string(), paint::coats(n, &p.looks).ok_or_else(|| anyhow::anyhow!("nothing paints {n:?}"))?));
+                            mats.push((n.to_string(), paint::coats(n, &looks).ok_or_else(|| anyhow::anyhow!("nothing paints {n:?}"))?));
                             if let Some(s) = paint::sheen(n) { let now = stuffed(stuffs, s, span); if now != n { let k = mats.len() - 1; mats[k].0 = now.clone() } now } else { n.to_string() }
                         }
                     };

@@ -1,5 +1,6 @@
 //! Beds and rugs. A bed's covers are cloth that falls on it ([`covers`]).
 
+use super::case::livery;
 use super::seat::{fielded, shaped, turned_leg};
 use super::shop::{at, cut8, disc, rr, turned, Pad, Shop};
 use super::Piece;
@@ -51,17 +52,17 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
     let make = |fabric: &str, cw: f64, cl: f64, y: f64, z: f64, on: Vec<Shape>, rumple: f64, seed: u64, turn: f64, thick: f64, step: f64| {
         let (mut f, t) = of(fabric);
         let t = t.max(thick);
-        if thick > 0. { f.bend *= 3. }
+        if thick > 0. { f.bend *= 1.4 }
         Shape::Solid(Box::new(Solid::Cloth(Box::new(Cloth {
-            fall: Fall { cut: Shaped::Rect { w: cw, h: cl, lay: None }, fabric: f, step, at: Some(Xf::at_rot([mid[0], y, z], [0., 0., turn])), on, floor: Some(0.), pin: Vec::new(), slack: 0., rumple, seed: seed + p.seed, friction: 0.9 + 1.2 * rumple, gravity: 1., wind: [0.; 3], time: 2.2, gap: t / 2. + 0.0012 + step * 0.05, least: t / 2. + 0.0008, layers: true },
+            fall: Fall { cut: Shaped::Rect { w: cw, h: cl, lay: None }, fabric: f, step, at: Some(Xf::at_rot([mid[0], y, z], [0., 0., turn])), on, floor: Some(0.), pin: Vec::new(), slack: 0., rumple, seed: seed + p.seed, friction: 0.9 + 1.2 * rumple, gravity: 1., wind: [0.; 3], time: 3.2, gap: t / 2. + 0.0012 + step * 0.05, least: t / 2. + 0.0008, layers: true },
             t, hem: 0.010, tris: 9000, cord: None, extra: None, trim: None, fine: None, under: None,
         }))))
     };
     let top = hi[2] + 0.02;
     let mut v = Vec::new();
     // A bed with sides holds its covers in; one without lets them hang.
-    let hangs = if p.kind == "bunk" { 0.10 } else { match p.style.as_str() { "modern" => 0.34, "worn" => 0.30, "medieval" => 0.22, _ => 0.02 } };
-    let mess = match p.style.as_str() { "worn" => 1.7, "scifi" => 0.25, "medieval" => 1.7, _ => 1.15 };
+    let hangs = if p.kind == "bunk" { 0.10 } else { match p.style.as_str() { "modern" => 0.34, "worn" => 0.30, "medieval" => 0.22, _ => 0.115 } };
+    let mess = match p.style.as_str() { "worn" => 1.7, "scifi" => 0.22, "medieval" => 1.7, _ => 1.5 };
     let mut on = vec![bed(lo[2], hi[2] + 0.012, 0.01)];
     // What stands beside the mattress holds them too.
     let [w0, d0, _] = p.size;
@@ -72,13 +73,13 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
         (_, "medieval") => on.push(rail(w0 - 0.036, d0 - 0.18, 0.24, 0.424)),
         (_, "modern") => on.push(rail(w0 + 0.004, d0 - 0.05, 0.165, 0.297)),
         (_, "worn") => on.push(rail(w0 - 0.050, d0 - 0.06, 0.33, 0.376)),
-        _ => return Vec::new(),
+        _ => on.push(rail(w0 - 0.02, d0 - 0.02, 0.12, 0.362)),
     }
     let long = l * if p.style == "worn" { 0.62 } else { 0.74 };
     // A board at the foot stops them there.
-    let foot = match p.style.as_str() { _ if p.kind == "bunk" || p.kind == "pallet" => 0., "medieval" => 0.045, "worn" => 0.030, _ => -hangs * 0.6 };
+    let foot = match p.style.as_str() { _ if p.kind == "bunk" || p.kind == "pallet" => 0., "medieval" => 0.045, "worn" => 0.030, _ => -hangs * 0.7 };
     let main = if p.style == "medieval" { "wool" } else { "cotton" };
-    v.push(("Blanket", make(main, w + 2. * hangs, long - foot, lo[1] + (long + foot) / 2., top + 0.03, on.clone(), mess, 3, match p.style.as_str() { "worn" => 7., "medieval" => 1.6, _ => -1.4 }, match p.style.as_str() { "modern" => 0.018, "medieval" => 0.011, _ => 0.008 }, 0.028)));
+    v.push(("Blanket", make(main, w + 2. * hangs, long - foot, lo[1] + (long + foot) / 2., top + 0.03, on.clone(), mess, 3, match p.style.as_str() { "worn" => 7., "medieval" => 1.6, "scifi" => 0., _ => -1.4 }, match p.style.as_str() { "modern" => 0.011, "scifi" => 0.013, "medieval" => 0.011, _ => 0.008 }, if p.style == "scifi" { 0.024 } else { 0.026 })));
     v
 }
 
@@ -100,9 +101,11 @@ pub fn bed(s: &mut Shop, p: &Piece) {
         ("pallet", _) => {
             for k in 0..9 { let v = -y + d * (k as f64 + 0.5) / 9.; let off = s.w.d.from(-0.01, 0.01); s.board("Wood", [-x + off, v - 0.045, 0.120], [x + off, v + 0.045, 0.142]) }
             for u in [-x + 0.05, 0., x - 0.05] { s.board("Wood", [u - 0.045, -y, 0.098], [u + 0.045, y, 0.120]); for v in [-y + 0.06, 0., y - 0.06] { s.board("Wood", [u - 0.045, v - 0.06, 0.0], [u + 0.045, v + 0.06, 0.098]) } }
-            s.pad("Sacking", [lo[0], lo[1], 0.142], hi, &Pad { folds: 0.014, sag: 0.03, r: 0.07, crown: 0.02, pipe: None, ..c });
+            s.pad("Sacking", [lo[0], lo[1], 0.142], hi, &Pad { folds: 0.017, sag: 0.052, r: 0.075, crown: 0.034, bulge: 0.020, corner: 0.11, pipe: Some("Sacking"), tufts: vec![[-0.19, -0.62], [0.20, -0.60], [-0.18, -0.02], [0.21, 0.03], [-0.20, 0.55], [0.18, 0.58]], deep: 0.020, ..c });
+            // Tied through with twine, the ends left long.
+            if s.level() == 0 { for (u, v) in [(-0.19, -0.62), (0.20, -0.60), (-0.18, -0.02), (0.21, 0.03)] { let z = hi[2] - 0.004; for k in 0..2 { let a = s.w.d.from(0., TAU); s.bar("Straw2", &[[u, v, z - 0.012], [u + 0.012 * a.cos(), v + 0.012 * a.sin(), z + 0.012], [u + 0.034 * a.cos(), v + 0.034 * a.sin(), z + 0.004 + 0.004 * f64::from(k)]], 0.0016, 5) } } }
             // Straw comes out of a seam.
-            if s.level() == 0 { for k in 0..70 { let a = s.w.d.from(0., TAU); let q = [lo[0] - 0.01 + s.w.d.from(-0.10, 0.03), lo[1] + 0.35 + s.w.d.from(-0.22, 0.22), if k % 3 == 0 { 0.15 + s.w.d.from(0., 0.06) } else { 0.004 + s.w.d.from(0., 0.012) }]; let l = s.w.d.from(0.05, 0.14); let up = s.w.d.from(-0.1, 0.1); s.bar("Straw", &[q, [q[0] + l * a.cos() * 0.5, q[1] + l * a.sin() * 0.5, (q[2] + up * l).max(0.004)], [q[0] + l * a.cos(), q[1] + l * a.sin(), (q[2] + up * l * 0.6).max(0.003)]], 0.0014, 4) } }
+            if s.level() == 0 { for k in 0..150 { let a = s.w.d.from(0., TAU); let near = k % 3 == 0; let foot = k % 2 == 0; let along = s.w.d.from(-0.22, 0.22); let z = if near { 0.17 + s.w.d.from(0., 0.07) } else { 0.004 + s.w.d.from(0., 0.012) }; let off = if near { s.w.d.from(-0.02, 0.02) } else { s.w.d.from(-0.14, 0.02) }; let q = if foot { [-0.10 + along * 1.3, lo[1] + off, z] } else { [lo[0] + off, lo[1] + 0.35 + along, z] }; let a = if near { if foot { -PI / 2. + (a / TAU - 0.5) * 1.9 } else { PI + (a / TAU - 0.5) * 1.9 } } else { a }; let l = s.w.d.from(0.05, 0.14); let up = s.w.d.from(-0.1, 0.1); s.bar("Straw", &[q, [q[0] + l * a.cos() * 0.5, q[1] + l * a.sin() * 0.5, (q[2] + up * l).max(0.004)], [q[0] + l * a.cos(), q[1] + l * a.sin(), (q[2] + up * l * 0.6).max(0.003)]], 0.0014, 4) } }
             let tip = s.w.d.from(-14., 14.);
             s.on(turned([0.03, hi[1] - 0.235, hi[2] + 0.035], [8., 0., tip]), |s| s.pillow("Sacking", 0.24, 0.19, 0.11));
         }
@@ -139,11 +142,22 @@ pub fn bed(s: &mut Shop, p: &Piece) {
                         let face = |s: &mut Shop, out: f64, f: &mut dyn FnMut(&mut Shop)| s.on(turned([0., sy * (y - if out > 0. { 0. } else { t }), h / 2.], [if sy * out > 0. { -90. } else { 90. }, 0., 0.]), |s| f(s));
                         s.on(turned([0., sy * y - if sy > 0. { 0. } else { -t }, h / 2.], [90., 0., 0.]), |s| s.plate("Panel", &cut8(w, h, 0.12), 0., t, 0.014, 0.014));
                         face(s, 1., &mut |s| { s.plate("Panel2", &cut8(w - 0.16, h - 0.16, 0.09), -0.003, 0.006, 0.003, 0.); s.plate("Dark", &cut8(w * 0.42, 0.14, 0.03), 0.004, 0.010, 0.002, 0.); s.plate("Glow", &rr(w * 0.30, 0.010, 0.004, 2), 0.009, 0.0115, 0., 0.) });
+                        if sy < 0. {
+                            // Which berth it is, a locker for boots under that, and slots for its air.
+                            let f = -y - 0.006;
+                            super::scene::stencil(s, "Panel", "B2", [-w * 0.30, h * 0.66], f - 0.0006, 0.20);
+                            s.front("Lacquer", [-w / 2. + 0.085, h * 0.62], [w / 2. - 0.085, h * 0.62 + 0.022], f - 0.0008, 0.002, 0., 0.);
+                            s.front("Dark", [-w * 0.33, 0.130], [w * 0.33, h * 0.36 + 0.004], f - 0.0004, 0.002, 0.022, 0.);
+                            s.front("Panel", [-w * 0.33 + 0.004, 0.134], [w * 0.33 - 0.004, h * 0.36], f - 0.009, 0.012, 0.020, 0.003);
+                            s.front("Dark", [w * 0.12, h * 0.36 - 0.075], [w * 0.27, h * 0.36 - 0.035], f - 0.0105, 0.004, 0.010, 0.001);
+                            if s.level() < 2 { for k in 0..5 { let z = 0.175 + 0.020 * f64::from(k); s.front("Dark", [-w * 0.26, z], [w * 0.02, z + 0.008], f - 0.0095, 0.001, 0.004, 0.) } }
+                            if s.level() == 0 { super::case::printed(s, "Panel2", "Panel", [-w * 0.28, h * 0.36 - 0.075], 0.040, f - 0.0094); super::case::printed(s, "Panel", "Panel2", [w * 0.10, h * 0.665], 0.034, f - 0.0006) }
+                        }
                         s.soft_box("Dark", [-x + 0.10, sy * (y - t / 2.) - 0.045, -0.0], [x - 0.10, sy * (y - t / 2.) + 0.045, 0.030], 0.004, 0.);
                     }
                     for (k, z) in tiers.into_iter().enumerate() {
                         let e = y - t + 0.004;
-                        s.soft_box("Panel", [-x + 0.012, -e, z - 0.115], [x - 0.012, e, z + 0.004], 0.022, 0.012);
+                        s.soft_box("Panel2", [-x + 0.012, -e, z - 0.115], [x - 0.012, e, z + 0.004], 0.022, 0.012);
                         // A lip on each long side, lower where one climbs in.
                         for sx in [-1., 1.] { let o: Vec<[f64; 2]> = if sx < 0. { vec![[-e, z - 0.03], [e, z - 0.03], [e, z + 0.22], [-e, z + 0.22]] } else { vec![[-e, z - 0.03], [e, z - 0.03], [e, z + 0.22], [e - 0.42, z + 0.22], [e - 0.56, z + 0.070], [-e, z + 0.070]] }; s.on(turned([sx * (x - 0.030) - 0.016, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.032, 0.008, 0.008)) }
                         s.soft_box("Dark", [x - 0.016, -e * 0.86, z - 0.082], [x - 0.007, e * 0.86, z - 0.046], 0.003, 0.);
@@ -257,20 +271,19 @@ pub fn bed(s: &mut Shop, p: &Piece) {
             // A cradle of two shells with the bed let into it.
             s.plate("Dark", &cut8(w - 0.24, d - 0.30, 0.10), 0., 0.09, 0.004, 0.);
             s.plate("Glow", &cut8(w - 0.20, d - 0.26, 0.10), 0.09, 0.102, 0., 0.);
-            s.plate("Panel", &cut8(w, d, 0.13), 0.102, 0.36, 0.016, 0.045);
+            // The lower shell of the second tone, a dark joint, the upper one in plates with print at the foot.
+            s.plate("Panel2", &cut8(w - 0.016, d - 0.016, 0.124), 0.102, 0.205, 0.003, 0.040);
+            s.plate("Dark", &cut8(w - 0.040, d - 0.040, 0.115), 0.200, 0.222, 0., 0.);
+            s.plate("Panel", &cut8(w, d, 0.13), 0.212, 0.36, 0.014, 0.004);
+            livery(s, [-x + 0.16, 0.232], [x - 0.16, 0.338], -y);
             let o: Vec<[f64; 2]> = vec![[y - 0.17, 0.34], [y, 0.34], [y, h * 0.80], [y - 0.05, h], [y - 0.10, h - 0.01], [y - 0.135, 0.62]];
             s.on(turned([-x + 0.07, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., w - 0.14, 0.012, 0.012));
             s.on(turned([0., y - 0.1245, h - 0.14], [90. + 7., 0., 0.]), |s| { s.plate("Dark", &cut8(w * 0.62, 0.11, 0.02), -0.004, 0.006, 0.002, 0.); s.plate("Glow", &rr(w * 0.5, 0.010, 0.004, 2), 0.006, 0.0075, 0., 0.) });
-            for sx in [-1., 1.] { let o: Vec<[f64; 2]> = vec![[-y * 0.55, 0.34], [y - 0.12, 0.34], [y - 0.12, 0.60], [y - 0.22, 0.63], [-y * 0.30, 0.52]]; s.on(turned([sx * (x - 0.045) - 0.03, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.06, 0.010, 0.010)); s.soft_box("Glow", [sx * x - 0.003, -y * 0.45, 0.245], [sx * x + 0.003, y * 0.60, 0.253], 0., 0.) }
+            for sx in [-1., 1.] { let o: Vec<[f64; 2]> = vec![[y * 0.42, 0.34], [y - 0.12, 0.34], [y - 0.12, 0.60], [y - 0.22, 0.63], [y * 0.52, 0.52]]; s.on(turned([sx * (x - 0.045) - 0.03, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.06, 0.010, 0.010)); s.soft_box("Glow", [sx * x - 0.003, -y * 0.45, 0.300], [sx * x + 0.003, y * 0.60, 0.308], 0., 0.);
+                for v in [-0.62, 0.70] { s.soft_box("Dark", [sx * x - 0.0008, v * y - 0.0016, 0.216], [sx * x + 0.0008, v * y + 0.0016, 0.350], 0., 0.) }
+                s.soft_box("Lacquer", [sx * x - 0.0012, y * 0.72, 0.232], [sx * x + 0.0012, y * 0.735, 0.338], 0., 0.) }
             s.plate("Dark", &cut8(w - 0.14, d - 0.18, 0.09), 0.355, 0.366, 0., 0.);
             s.pad("Linen", lo, hi, &c);
-            // Quilted in channels, not laid loose.
-            if p.fill > 0. {
-                // One cover, stitched through in squares, bound round its rim.
-                let long = (hi[1] - lo[1]) * 0.70;
-                s.pad("Blanket", [lo[0] - 0.012, lo[1] - 0.006, hi[2] - 0.050], [hi[0] + 0.012, lo[1] + long, hi[2] + 0.034], &Pad { r: 0.030, crown: 0.006, bulge: 0.004, folds: 0.0045, quilt: 0.155, deep: 0.014, pipe: Some("Panel2"), ..Pad::default() });
-                s.pad("Linen", [lo[0] - 0.014, lo[1] + long + 0.010, hi[2] - 0.050], [hi[0] + 0.014, lo[1] + long + 0.17, hi[2] + 0.047], &Pad { r: 0.030, crown: 0.006, bulge: 0.003, folds: 0.006, ..Pad::default() });
-            }
         }
     }
     if !matches!(p.kind.as_str(), "bunk" | "pallet") {
@@ -309,11 +322,15 @@ pub fn rug(s: &mut Shop, p: &Piece) {
     };
     let hide = p.kind == "hide";
     let mat = if hide { "Hide" } else { "Rug" };
-    let t = if hide { t * 0.45 } else { t };
-    let inside = |q: [f64; 2]| { let n = edge.len(); let mut c = false; for i in 0..n { let (a, b) = (edge[i], edge[(i + 1) % n]); if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0] { c = !c } } c };
-    let near = |q: [f64; 2]| { let n = edge.len(); (0..n).map(|i| { let (a, b) = (edge[i], edge[(i + 1) % n]); let (ux, uy) = (b[0] - a[0], b[1] - a[1]); let t = (((q[0] - a[0]) * ux + (q[1] - a[1]) * uy) / (ux * ux + uy * uy).max(1e-12)).clamp(0., 1.); (q[0] - a[0] - ux * t).hypot(q[1] - a[1] - uy * t) }).fold(f64::MAX, f64::min) };
+    let t = if hide { t * 0.20 } else if p.kind == "plain" { t * 0.55 } else { t };
     // Its rim in even steps, then a grid of points within, cut into triangles together.
     let rim: Vec<D3> = { let l: Vec<D3> = edge.iter().map(|q| [q[0], q[1], 0.]).collect(); let round = crate::model::curve::length(&l, true); if edge.len() > 8 { crate::model::curve::even(&l, ((round / cell) as usize).max(24), true) } else { let mut v = Vec::new(); for i in 0..l.len() { let (a, b) = (l[i], l[(i + 1) % l.len()]); let m = ((crate::model::curve::long(crate::model::curve::minus(b, a)) / cell).ceil() as usize).max(1); v.extend((0..m).map(|k| crate::model::curve::between(a, b, k as f64 / m as f64))) } v } };
+    // Woven by hand: no side of it is ruled.
+    let sway = match p.kind.as_str() { "plain" => 0.016, "woven" => 0.007, _ => 0. };
+    let rim: Vec<D3> = rim.into_iter().map(|q| { let n = |k: u32| (noise::smooth([(q[0] * 4.3) as f32, (q[1] * 4.3) as f32, k as f32 * 3.1 + 0.4], seed ^ (90 + k), [0; 3]) as f64 - 0.5) * 2. * sway; [q[0] + n(1), q[1] + n(2), q[2]] }).collect();
+    let edge: Vec<[f64; 2]> = rim.iter().map(|q| [q[0], q[1]]).collect();
+    let inside = |q: [f64; 2]| { let n = edge.len(); let mut c = false; for i in 0..n { let (a, b) = (edge[i], edge[(i + 1) % n]); if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0] { c = !c } } c };
+    let near = |q: [f64; 2]| { let n = edge.len(); (0..n).map(|i| { let (a, b) = (edge[i], edge[(i + 1) % n]); let (ux, uy) = (b[0] - a[0], b[1] - a[1]); let t = (((q[0] - a[0]) * ux + (q[1] - a[1]) * uy) / (ux * ux + uy * uy).max(1e-12)).clamp(0., 1.); (q[0] - a[0] - ux * t).hypot(q[1] - a[1] - uy * t) }).fold(f64::MAX, f64::min) };
     let mut pts: Vec<[f64; 2]> = rim.iter().map(|q| [q[0], q[1]]).collect();
     let count = pts.len();
     let (nx, ny) = ((w / cell) as i32, (d / cell) as i32);
@@ -331,13 +348,24 @@ pub fn rug(s: &mut Shop, p: &Piece) {
             let (ux, uy) = (b[0] - a[0], b[1] - a[1]);
             let l = ux.hypot(uy).max(1e-9);
             let out = if inside([a[0] + ux / 2. + uy / l * 0.004, a[1] + uy / 2. - ux / l * 0.004]) { [-uy / l, ux / l] } else { [uy / l, -ux / l] };
-            let m = (l / 0.0065).ceil() as usize >> s.level();
+            let m = (l / 0.0015).ceil() as usize >> s.level();
             for k in 0..m {
+                // Short locks that lie flat, one over the next, back along the beast as the rest of its hair does.
                 let u = (k as f64 + s.w.cut.next()) / m as f64;
-                let (q, long, side) = ([a[0] + ux * u, a[1] + uy * u], s.w.cut.from(0.010, 0.026), s.w.cut.from(-0.9, 0.5));
-                let z = wave(q) + t * 0.6;
-                let way = [out[0] + ux / l * side, out[1] + uy / l * side];
-                s.taper(mat, &[[q[0] - out[0] * 0.012, q[1] - out[1] * 0.012, z + 0.002], [q[0] + way[0] * long * 0.4, q[1] + way[1] * long * 0.4, z + 0.001], [q[0] + way[0] * long, q[1] + way[1] * long, (z - 0.006).max(0.001)]], &|v| 0.0022 * (1. - v * 0.8), 3);
+                let back = -0.026 * s.w.cut.next();
+                let q = [a[0] + ux * u + out[0] * back, a[1] + uy * u + out[1] * back];
+                let (long, side) = (s.w.cut.from(0.026, 0.042), s.w.cut.from(-0.25, 0.25));
+                let lie = [out[0] * 0.75 + 0.62 * if out[0] < -0.3 { -1. } else { 1. } + uy / l * side, out[1] * 0.95 + ux / l * side];
+                let k0 = lie[0].hypot(lie[1]).max(1e-6);
+                let way = [lie[0] / k0, lie[1] / k0];
+                let z = wave(q) + t + s.w.cut.from(0.0006, 0.0022);
+                let r = s.w.cut.from(0.0013, 0.0025);
+                let mut strip: [Vec<D3>; 2] = [Vec::new(), Vec::new()];
+                for (v, wide, up) in [(-0.45, 0.9, -0.0034), (0.30, 1., -0.0002), (1., 0.10, -0.0040)] {
+                    let c = [q[0] + way[0] * long * v, q[1] + way[1] * long * v];
+                    for (j, w) in [-1., 1.].into_iter().enumerate() { strip[j].push([c[0] - way[1] * r * wide * w, c[1] + way[0] * r * wide * w, (z + up).max(0.0012)]) }
+                }
+                s.sheet_of(mat, &strip);
             }
         }
     }

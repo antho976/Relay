@@ -62,7 +62,7 @@ pub fn candle(s: &mut Shop, x: f64, y: f64, z: f64, r: f64, h: f64) {
         if s.level() == 0 { for _ in 0..4 { let a = s.w.d.from(0., TAU); let l = h * s.w.d.from(0.25, 0.85); let q = r * s.w.d.from(0.10, 0.18); let on = |z: f64| [a.cos() * r * 0.98, a.sin() * r * 0.98, z]; s.taper("Wax", &[on(h - 0.001), on(h - l * 0.4), on(h - l * 0.8), on(h - l)], &|t| q * (0.75 + 0.7 * t.powi(3)), 8) } }
         s.bar("Iron", &[[0., 0., h - 0.007], [0.0006, 0., h + 0.004], [0.0026, 0., h + 0.0095]], 0.0009, 6);
         s.shines([0.001, 0., h + 0.024], 6., true);
-        s.on(at([0.0015, 0., h + 0.004]), |s| s.turned("Flame", &[[0.0012, 0.], [0.0042, 0.0045], [0.0056, 0.0105], [0.0050, 0.018], [0.0030, 0.027], [0.0011, 0.035], [0., 0.040]], 16));
+        s.on(at([0.0015, 0., h + 0.004]), |s| s.turned("Flame", &[[0.0010, 0.], [0.0034, 0.0035], [0.0047, 0.0090], [0.0046, 0.0150], [0.0034, 0.0240], [0.0020, 0.0330], [0.0009, 0.0410], [0., 0.0480]], 18));
     });
 }
 
@@ -90,7 +90,21 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
     let [w, d, h] = p.size;
     let r = w / 2.;
     match (p.kind.as_str(), p.style.as_str()) {
-        ("lantern", "scifi") | ("candle", "scifi") => {
+        ("candle", "scifi") => {
+            // A stick of light under a bell of glass, on a round foot one can carry it by.
+            s.turned("Panel2", &[[r * 0.94, 0.], [r, 0.004], [r, 0.022], [r * 0.93, 0.030], [r * 0.60, 0.034], [r * 0.55, 0.040]], 48);
+            s.turned("Lacquer", &[[r * 1.002, 0.009], [r * 1.010, 0.010], [r * 1.010, 0.017], [r * 1.002, 0.018]], 48);
+            s.turned("Panel", &[[r * 0.54, 0.034], [r * 0.52, 0.056], [r * 0.40, 0.064], [r * 0.18, 0.066]], 40);
+            let top = h - 0.030;
+            s.turned("Tube", &[[0.0085, 0.060], [0.0095, 0.066], [0.0095, top - 0.075], [0.0085, top - 0.070]], 24);
+            s.turned("Steel", &[[0.0125, top - 0.076], [0.0125, top - 0.058], [0.006, top - 0.052]], 20);
+            s.turned("Glass", &[[r * 0.50, 0.050], [r * 0.50, top - 0.050], [r * 0.44, top - 0.022], [r * 0.24, top - 0.004], [0.0001, top], [0.0001, top - 0.003], [r * 0.23, top - 0.007], [r * 0.415, top - 0.025], [r * 0.47, top - 0.052], [r * 0.47, 0.050]], 48);
+            s.turned("Panel2", &[[0.014, top - 0.0035], [0.015, top + 0.004], [0.012, top + 0.012], [0.007, top + 0.016], [0.0075, top + 0.026], [0., top + 0.030]], 24);
+            // Its grip, a bent bar from the foot.
+            s.bar("Steel", &crate::model::curve::spline(&[[r * 0.90, 0., 0.018], [r * 1.30, 0., 0.024], [r * 1.48, 0., 0.060], [r * 1.26, 0., 0.094], [r * 0.90, 0., 0.082], [r * 0.54, 0., 0.052]], false, 6), 0.0042, 10);
+            s.shines([0., 0., h * 0.5], 22., false);
+        }
+        ("lantern", "scifi") => {
             s.plate("Panel", &cut8(w, d, 0.04), 0., 0.05, 0.004, 0.006);
             s.turned("Tube", &[[r * 0.52, 0.05], [r * 0.52, h * 0.66]], 36);
             // Frosted rings that spread it.
@@ -249,20 +263,37 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
         }
         ("floor", "scifi") | ("table", "scifi") => {
             let tall = p.kind == "floor";
-            s.plate("Panel", &cut8(r * 1.3, r * 1.3, r * 0.3), 0., 0.028, 0.006, 0.);
-            s.plate("Dark", &cut8(r * 0.9, r * 0.9, r * 0.2), 0.028, 0.034, 0.002, 0.);
-            let k = if tall { 1.25 } else { 1.0 };
-            // One neck from foot to tip, its light let into the under side of the bend.
-            let neck = [[r * 0.30, 0., 0.03], [r * 0.45, 0., h * 0.40], [r * 0.34, 0., h * 0.76], [-r * 0.06, 0., h * 0.955], [-r * 0.66, 0., h - 0.03]];
-            let t = 0.030 * k;
-            s.limb("Panel", &neck, &[[t, 0.044 * k]; 5], 0.45, [0., 1., 0.]);
-            s.on(at([r * 0.30, 0., 0.034]), |s| s.soft_box("Panel2", [-t * 0.72, -0.030 * k, 0.], [t * 0.72, 0.030 * k, 0.050 * k], 0.004, 0.003));
-            let line = crate::model::curve::spline(&neck, false, 10);
-            let from = line.len() * 11 / 20;
-            let under: Vec<D3> = (from..line.len() - 1).map(|i| { let (a, b) = (line[i - 1], line[i + 1]); let (x, z) = (b[0] - a[0], b[2] - a[2]); let l = x.hypot(z); [line[i][0] - z / l * (t / 2. - 0.0012), 0., line[i][2] + x / l * (t / 2. - 0.0012)] }).collect();
-            for v in [-0.0075, 0., 0.0075] { s.bar("Tube", &under.iter().map(|q| [q[0], v * k, q[2]]).collect::<Vec<D3>>(), 0.0036 * k, 8) }
-            s.shines([-r * 0.3, 0., h * 0.90], if tall { 60. } else { 25. }, false);
-            s.turned("Steel", &[[0.012, 0.034], [0.012, 0.040], [0.009, 0.042]], 6);
+            // A foot, a mast, an arm that turns on a joint, and a flat head with its panel of light underneath.
+            let k = if tall { 1.35 } else { 1. };
+            let foot = if tall { r * 1.45 } else { r * 1.25 };
+            let u = foot * 0.30;
+            s.plate("Rubber", &cut8(foot * 0.94, foot * 0.94, foot * 0.20), 0., 0.005, 0., 0.);
+            s.plate("Panel2", &cut8(foot, foot, foot * 0.22), 0.004, 0.024, 0.005, 0.002);
+            s.plate("Panel", &cut8(foot * 0.80, foot * 0.80, foot * 0.18), 0.024, 0.030, 0.003, 0.);
+            s.on(at([-foot * 0.16, -foot * 0.18, 0.030]), |s| { s.turned("Dark", &[[0.013, 0.], [0.014, 0.001], [0.013, 0.004], [0., 0.0045]], 24); s.turned("Glow", &[[0.0060, 0.0040], [0.0060, 0.0050], [0., 0.0052]], 18) });
+            let (a, z1) = (0.0095 * k, h - 0.045 * k);
+            s.plate("Dark", &cut8(0.052 * k, 0.052 * k, 0.012 * k).iter().map(|q| [q[0] + u, q[1]]).collect::<Vec<_>>(), 0.029, 0.048 * k, 0.004, 0.);
+            s.plate("Panel", &cut8(2.6 * a, 2.0 * a, 0.7 * a).iter().map(|q| [q[0] + u, q[1]]).collect::<Vec<_>>(), 0.044 * k, z1, 0.002, 0.002);
+            // Where two lengths of it meet.
+            s.plate("Panel2", &cut8(3.3 * a, 2.7 * a, 0.9 * a).iter().map(|q| [q[0] + u, q[1]]).collect::<Vec<_>>(), h * 0.44, h * 0.44 + 0.035 * k, 0.002, 0.002);
+            s.plate("Lacquer", &cut8(3.4 * a, 2.8 * a, 0.9 * a).iter().map(|q| [q[0] + u, q[1]]).collect::<Vec<_>>(), h * 0.44 + 0.012 * k, h * 0.44 + 0.019 * k, 0., 0.);
+            // The joint: a drum across the mast, a knob at each end.
+            s.on(turned([u, 0.021 * k, z1 + 0.006], [90., 0., 0.]), |s| s.turned("Dark", &[[0.017 * k, 0.], [0.019 * k, 0.002], [0.019 * k, 0.040 * k], [0.017 * k, 0.042 * k]], 28));
+            for e in [-1., 1.] { s.on(turned([u, e * 0.021 * k, z1 + 0.006], [-90. * e, 0., 0.]), |s| s.turned("Steel", &[[0.0105 * k, 0.], [0.0105 * k, 0.004], [0.0080 * k, 0.0055], [0., 0.0055]], 18)) }
+            // The arm goes a little up and out, the head hangs level at its end.
+            let reach = foot * if tall { 1.25 } else { 1.05 };
+            let tip = [u - reach, 0., z1 + 0.030 * k];
+            s.limb("Panel2", &[[u, 0., z1 + 0.006], [u - reach * 0.5, 0., z1 + 0.018 * k], [tip[0] + 0.02, 0., tip[2]]], &[[0.016 * k, 0.020 * k]; 3], 0.3, [0., 1., 0.]);
+            let (hw, hd, ht) = (0.150 * k, 0.092 * k, 0.017 * k);
+            s.on(turned([tip[0], 0., tip[2]], [0., -7., 0.]), |s| {
+                s.plate("Panel", &cut8(hw, hd, 0.020 * k), -ht * 0.45, ht * 0.55, 0.004, 0.002);
+                s.plate("Panel2", &cut8(hw * 0.56, hd * 0.62, 0.012 * k), ht * 0.55 - 0.001, ht * 0.55 + 0.004, 0.0015, 0.);
+                for i in 0..5 { let v = hw * (f64::from(i) - 2.) * 0.085; s.plate("Dark", &rr(0.0042 * k, hd * 0.44, 0.002, 2).iter().map(|q| [q[0] + v, q[1]]).collect::<Vec<_>>(), ht * 0.55 + 0.0035, ht * 0.55 + 0.0046, 0., 0.) }
+                s.plate("Dark", &cut8(hw * 0.93, hd * 0.90, 0.017 * k), -ht * 0.45 - 0.003, -ht * 0.45 + 0.001, 0., 0.001);
+                s.plate("Tube", &cut8(hw * 0.84, hd * 0.76, 0.013 * k), -ht * 0.45 - 0.0046, -ht * 0.45 - 0.002, 0., 0.0008);
+                s.plate("Lacquer", &rr(0.006 * k, hd * 1.004, 0., 0).iter().map(|q| [q[0] + hw * 0.36, q[1]]).collect::<Vec<_>>(), -ht * 0.30, ht * 0.40, 0., 0.);
+            });
+            s.shines([tip[0], 0., tip[2] - 0.05], if tall { 60. } else { 25. }, false);
         }
         ("floor", st) => {
             let m = if st == "worn" { "Iron" } else { "Brass" };

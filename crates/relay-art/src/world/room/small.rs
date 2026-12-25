@@ -85,7 +85,7 @@ pub fn loaf(s: &mut Shop, cut: &'static str, p: D3, a: f64, r: f64, yaw: f64) {
             (0..seg).map(|k| { let g = TAU * k as f64 / seg as f64; let z = w * g.sin(); [q[0], w * 1.18 * lump * g.cos(), r * 0.55 + if z < 0. { z * 0.55 } else { z * lump }] }).collect()
         }).collect();
         s.shell("Crust", &lines);
-        if s.level() == 0 { for u in [-0.42, 0., 0.42] { let c: Vec<D3> = (0..=8).map(|i| { let v = 2. * i as f64 / 8. - 1.; let g = PI / 2. + v * 0.75; let x = a * (u + 0.10 * v); let w = r * (1. - (x / a).abs().powf(2.6)).powf(0.5); [x, w * 1.18 * g.cos(), r * 0.55 + w * g.sin()] }).collect(); s.taper(cut, &c, &|t| 0.0042 * (1. - (2. * t - 1.).powi(2)).max(0.05).sqrt(), 8) } }
+        if s.level() == 0 { for u in [-0.42, 0., 0.42] { let c: Vec<D3> = (0..=8).map(|i| { let v = 2. * i as f64 / 8. - 1.; let g = PI / 2. + v * 0.75; let x = a * (u + 0.10 * v); let w = r * (1. - (x / a).abs().powf(2.6)).powf(0.5); [x, w * 1.18 * g.cos(), r * 0.55 + w * g.sin()] }).collect(); let c: Vec<D3> = c.into_iter().map(|q| { let k = 0.965; [q[0], q[1] * k, r * 0.55 + (q[2] - r * 0.55) * k] }).collect(); s.limb(cut, &c, &[[0.002, 0.003], [0.0095, 0.0045], [0.0120, 0.0050], [0.0095, 0.0045], [0.002, 0.003]], 0.9, [0., 1., 0.4]) } }
     });
 }
 
@@ -167,7 +167,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 s.on(turned([e * (x + 0.06), y, h - 0.03], [0., 90. * e, 0.]), |s| s.turned("Brass", &[[0.014, -0.012], [0.020, -0.008], [0.020, 0.], [0.013, 0.004], [0.026, 0.022], [0.022, 0.040], [0.006, 0.052], [0., 0.053]], 18));
                 s.taper("Iron", &[[e * x * 0.86, -0.004, h - 0.02], [e * x * 0.86, y * 0.6, h - 0.028], [e * x * 0.86, y - 0.004, h - 0.046], [e * x * 0.86, y - 0.022, h - 0.028]], &|_| 0.006, 8);
             }
-            let (nx, nz) = (s.seg(40), s.seg(34));
+            let (nx, nz) = (s.seg(64), s.seg(40));
             let q = s.w.d.from(0., 9.);
             let place = |i: usize, j: usize, back: f64| -> D3 {
                 let (u, v) = (i as f64 / nx as f64 * 2. - 1., j as f64 / nz as f64);
@@ -175,9 +175,10 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 let z = foot + (top - foot) * v;
                 let deep = (1. - v).powf(0.7);
                 // Folds that fall from the pole, some wide, some narrow, deeper the lower they are; one side a little more.
-                let run = u * 6.4 + q + 0.9 * (u * 2.3 + q).sin();
-                let fold = deep * (0.034 * run.sin() + 0.012 * (2. * run + 0.7).sin() + 0.007 * (u * 17. + q * 2. + v * 2.).sin()) + 0.007 * (v * 5. + u * 2.).sin() - 0.010 * deep;
-                [u * x * (1. - 0.035 * deep * (1. - u * u * 0.3)), (y - 0.016 + fold + back).min(-0.004), z]
+                let run = u * 8.2 + q + 0.9 * (u * 2.3 + q).sin();
+                let run = run + 0.8 * (1. - v) * (v * 3.1 + q).sin();
+                let fold = deep * (0.052 * run.sin() + 0.016 * (2. * run + 0.7).sin() + 0.010 * (u * 17. + q * 2. + v * 4.).sin()) + 0.007 * (v * 5. + u * 2.).sin() - 0.072 * deep;
+                [u * x * (1. - 0.060 * deep * (1. - u * u * 0.3)), (y - 0.016 + fold + back).min(-0.004), z]
             };
             let line = |j: usize| -> Vec<D3> { (0..=nx).map(|i| place(i, j, 0.)).collect() };
             let other = |j: usize| -> Vec<D3> { (0..=nx).rev().map(|i| place(i, j, 0.0025)).collect() };
@@ -185,6 +186,18 @@ pub fn things(s: &mut Shop, p: &Piece) {
             s.sheet_of("Banner", &rows);
             let rows: Vec<Vec<D3>> = (0..=nz).map(other).collect();
             s.sheet_of("Banner", &rows);
+            // A fringe of twisted cord along its foot.
+            if !sci && s.level() < 2 {
+                let n = 110 >> s.level();
+                for k in 0..n {
+                    let u = (k as f64 + 0.5) / n as f64 * nx as f64;
+                    let (i, f) = ((u as usize).min(nx - 1), u.fract());
+                    let (a, b) = (place(i, 0, 0.001), place(i + 1, 0, 0.001));
+                    let c: D3 = std::array::from_fn(|q| a[q] + (b[q] - a[q]) * f);
+                    let (l, lean) = (s.w.cut.from(0.030, 0.037), s.w.cut.from(-0.004, 0.004));
+                    s.taper("Fringe", &[[c[0], c[1], c[2] + 0.004], [c[0] + lean * 0.4, c[1], c[2] - l * 0.5], [c[0] + lean, c[1], c[2] - l]], &|v| 0.0026 * (1. - 0.35 * v), 5);
+                }
+            }
             // The sleeve its pole goes through.
             s.bar("Banner", &[[-x, y, h - 0.03], [0., y, h - 0.03], [x, y, h - 0.03]], 0.019, 16);
         }
@@ -201,7 +214,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
             }
             for (k, e) in [-1f64, 1.].into_iter().enumerate() {
                 let wide = w * (0.235 + s.w.d.from(-0.02, 0.02));
-                let (nx, nz) = (s.seg(108), s.seg(14));
+                let (nx, nz) = (s.seg(108), s.seg(28));
                 let q = s.w.d.from(0., 9.);
                 let m = 6.5 + s.w.d.from(-0.4, 0.4);
                 let torn = st == "worn" && k == 1;
@@ -210,15 +223,17 @@ pub fn things(s: &mut Shop, p: &Piece) {
                     let foot = 0.014 + if torn { 0.10 * (0.5 + 0.5 * (u * 17. + q).sin()) * (0.5 + 0.5 * (u * 7.3).cos()) } else { 0. };
                     let z = foot + (up - 0.022 - foot) * v;
                     // Pleats where rings hold it, no two as wide; going down some run into their neighbours.
-                    let slip = 0.055 * (u * 9.1 + q).sin() + 0.030 * (u * 21.3 + q * 1.7).sin();
+                    // None runs straight: each drifts aside, and lower down the cloth swings and buckles a little.
+                    let fall = 1. - v;
+                    let slip = 0.055 * (u * 9.1 + q).sin() + 0.014 * (u * 21.3 + q * 1.7).sin() + fall * (0.060 * (u * 5.3 + q * 1.3 + v * 3.6).sin() + 0.018 * (u * 13.7 + q + v * 5.9).sin());
                     let a = (u + slip) * m * TAU + q * 0.2 + 0.9 * (v * 2.1 + q).sin() * (1. - v);
                     let low = (u + slip * 0.5) * m * 0.62 * TAU + q;
                     let down = (1. - v).powf(1.3);
-                    let deep = 0.044 * (0.55 + 0.45 * down) * (1. + 0.42 * (u * 6.3 + q).sin() + 0.18 * (u * 15. + q * 2.).sin());
+                    let deep = 0.044 * (0.55 + 0.45 * down) * (1. + 0.42 * (u * 6.3 + q + 1.4 * fall).sin() + 0.10 * (u * 15. + q * 2.).sin() + 0.24 * fall * (v * 7.3 + u * 8.5 + q).sin());
                     // The top is pinched where rings hold it.
                     let open = 1. + 0.24 * (1. - v).powi(2) - 0.06 * (std::f64::consts::PI * v).sin();
                     // Cloth turns in round bends, so it is broad at each crest and steep between two.
-                    let inner = (u - 0.5) * wide * open - 0.42 * wide * open / (m * TAU) * (2. * a).sin() * (1. - 0.5 * down);
+                    let inner = (u - 0.5) * wide * open - 0.42 * wide * open / (m * TAU) * (2. * a).sin() * (1. - 0.5 * down) + fall * 0.022 * (v * 4.4 + q + u * 2.).sin();
                     [e * (x - wide / 2. - 0.03) + inner, (y + deep * (a.sin() * (1. - 0.55 * down) + 0.75 * down * low.sin() + 0.16 * (2. * a + 0.6).sin()) + back).min(-0.006), z]
                 };
                 let rows: Vec<Vec<D3>> = (0..=nz).map(|j| (0..=nx).map(|i| place(i, j, 0.)).collect()).collect();
@@ -334,8 +349,15 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 let (r, q) = (s.w.d.from(0.034, 0.043), s.w.d.from(0.80, 1.));
                 if s.w.d.next() < 0.62 {
                     let b = h * q;
-                    s.on(at([x, y, 0.]), |s| s.turned("Bottle", &[[r * 0.86, 0.], [r, 0.006], [r, b * 0.55], [r * 0.90, b * 0.63], [r * 0.42, b * 0.74], [r * 0.34, b * 0.80], [r * 0.34, b * 0.93], [r * 0.43, b * 0.935], [r * 0.43, b * 0.965], [r * 0.33, b * 0.97]], 26));
-                    s.on(at([x, y, b * 0.97]), |s| s.turned("Trim", &[[r * 0.30, 0.], [r * 0.30, 0.018], [0., 0.019]], 12));
+                    // Blown hollow, and full of wine to some height or other.
+                    let t = 0.0026;
+                    s.on(at([x, y, 0.]), |s| {
+                        s.turned("Bottle", &[[r * 0.40, 0.006], [r * 0.80, 0.], [r * 0.96, 0.003], [r, 0.012], [r, b * 0.55], [r * 0.97, b * 0.60], [r * 0.80, b * 0.665], [r * 0.50, b * 0.725], [r * 0.37, b * 0.78], [r * 0.33, b * 0.86], [r * 0.33, b * 0.93], [r * 0.42, b * 0.935], [r * 0.43, b * 0.950], [r * 0.41, b * 0.968], [r * 0.33, b * 0.972], [r * 0.33 - t, b * 0.968], [r * 0.33 - t, b * 0.86], [r * 0.37 - t, b * 0.78], [r * 0.50 - t, b * 0.725], [r * 0.80 - t, b * 0.665], [r * 0.97 - t, b * 0.60], [r - t, b * 0.55], [r - t, 0.014], [0., 0.016]], 28);
+                        let full = b * s.w.d.from(0.36, 0.60);
+                        let q = r - t - 0.0004;
+                        s.turned("Wine", &[[q * 0.96, 0.0165], [q, 0.022], [q, full.min(b * 0.55)], [if full > b * 0.55 { q * 0.985 } else { q }, full], [0., full + 0.0002]], 24);
+                    });
+                    s.on(at([x, y, b * 0.915]), |s| s.turned("Trim", &[[r * 0.24, 0.], [r * 0.25, b * 0.055], [r * 0.29, b * 0.056 + 0.002], [r * 0.29, b * 0.056 + 0.014], [r * 0.25, b * 0.056 + 0.016], [0., b * 0.056 + 0.016]], 16));
                     if k % 4 != 1 { let e = r + 0.0006; let z = b * 0.18; let line = |z: f64| -> Vec<D3> { (0..=8).map(|i| { let a = -2.4 + 1.6 * i as f64 / 8.; [x + e * a.cos(), y + e * a.sin(), z] }).collect() }; s.sheet_of("Paper", &[line(z), line(b * 0.46)]) }
                 } else {
                     let b = h * q * 0.72;
@@ -389,8 +411,21 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 let twist = s.w.d.from(-0.9, 0.9);
                 let line: Vec<D3> = (0..4).map(|i| { let u = i as f64 / 3.; let out = far + long * lean * u * u.sqrt(); [out * a.cos(), out * a.sin(), ph * 0.84 + long * u * (1. - 0.10 * lean * u)] }).collect();
                 let wide = s.w.d.from(0.040, 0.058);
-                let b = a + twist;
-                s.limb("Leaf", &line, &[[wide * 0.45, 0.006], [wide * 0.85, 0.005], [wide, 0.004], [wide * 0.95, 0.0035], [wide * 0.6, 0.003], [0.003, 0.002]], 0.9, [b.cos(), b.sin(), 0.3]);
+                // A blade folded along its middle, turning as it rises, broadest above its half, drawn to a point.
+                let wide = wide * s.w.d.from(0.72, 1.18);
+                let way = crate::model::curve::spline(&line, false, 5);
+                let m = way.len() - 1;
+                let (turn, wag) = (s.w.d.from(-0.8, 0.8), s.w.d.from(0., 6.));
+                let edge = |i: usize, side: f64, back: f64| -> D3 {
+                    let v = i as f64 / m as f64;
+                    let g = a + twist + turn * v;
+                    let half = wide * 0.5 * (0.42 + 0.58 * (v * 1.75).min(1.).powf(0.8)) * (1. - v.powf(5.)).max(0.).powf(0.7) * (1. + 0.05 * (v * 13. + wag).sin());
+                    // Across it, and out of it on its hollow side.
+                    let (c, n) = ([-g.sin(), g.cos()], [g.cos(), g.sin()]);
+                    let up = half * 0.42 * side.abs() - back * (1. - v * 0.5);
+                    [way[i][0] + c[0] * half * side + n[0] * up, way[i][1] + c[1] * half * side + n[1] * up, way[i][2]]
+                };
+                for back in [0., 0.0032] { let rows: Vec<Vec<D3>> = (0..=m).map(|i| { let mut v: Vec<D3> = [-1., -0.55, 0., 0.55, 1.].iter().map(|q| edge(i, *q, back * (1. - q.abs() * 0.8))).collect(); if back == 0. { v.reverse() } v }).collect(); s.sheet_of("Leaf", &rows) }
             }
         }
         "picture" => {
@@ -472,7 +507,8 @@ pub fn things(s: &mut Shop, p: &Piece) {
                     for z in [0.62, h - 0.52] { let x = e + 0.035 + q; s.on(at([x + 0.006, 0., z]), |s| s.turned("Steel", &[[0.0235, -0.014], [0.0245, -0.012], [0.0245, 0.012], [0.0235, 0.014]], 20)); s.board("Steel", [g + 0.030, -0.010, z - 0.006], [x - 0.016, 0.010, z + 0.006]) }
                 });
             }
-            for z in [z0 + 0.20, z1 - 0.20] { s.shines([0., -g - 0.10, z], 15., false) }
+            // Its light falls from its foot and its cap, where the glass does not mirror it.
+            for z in [0.24, h - 0.10] { s.shines([0., -r - 0.12, z], 15., false) }
         }
         "monitor" => {
             let (mw, mh) = (w * 0.76, h * 0.72);
@@ -503,11 +539,17 @@ pub fn things(s: &mut Shop, p: &Piece) {
             }
             // Its cables go off over the back; one comes round to the keys.
             s.bar("Rubber", &[[0.06, 0.15, 0.05], [0.07, 0.20, 0.012], [0.10, 0.23, 0.0045], [0.16, d / 2. + 0.02, 0.0045]], 0.0036, 8);
-            s.bar("Rubber", &[[-0.21, -d / 2. + 0.05, 0.010], [-0.245, -d / 2. + 0.07, 0.0045], [-0.25, 0.02, 0.0035], [-0.17, 0.12, 0.0035], [-0.10, 0.13, 0.010]], 0.0026, 8);
+            {
+                // Slack, with a loop in it, and coiled where it leaves the keys.
+                let way = crate::model::curve::spline(&[[-0.19, -d / 2. + 0.115, 0.009], [-0.215, -d / 2. + 0.150, 0.0045], [-0.262, -0.045, 0.0038], [-0.250, 0.030, 0.0038], [-0.200, 0.040, 0.0038], [-0.196, -0.004, 0.0072], [-0.238, 0.000, 0.0075], [-0.246, 0.085, 0.0038], [-0.180, 0.150, 0.0038], [-0.090, 0.165, 0.008]], false, 10);
+                s.bar("Rubber", &way, 0.0030, 8);
+                s.on(turned([-0.188, -d / 2. + 0.110, 0.0085], [-90., 0., 32.]), |s| s.turned("Rubber", &[[0.0062, 0.], [0.0062, 0.010], [0.0040, 0.024], [0.0032, 0.030]], 12));
+            }
             let k0 = if st == "worn" { "Beige" } else { "Dark" };
             let y = -d / 2. + 0.02;
-            s.soft_box(k0, [-0.215, y - 0.05, 0.], [0.215, y + 0.09, 0.014], 0.008, 0.003);
-            if s.level() == 0 { for j in 0..5 { for i in 0..14 { if j == 0 && (4..=9).contains(&i) { if i == 4 { s.soft_box("Keys", [-0.075, y - 0.040, 0.013], [0.095, y - 0.018, 0.019], 0.002, 0.001) } continue } let x = -0.202 + 0.0290 * i as f64; let q = y - 0.040 + 0.0250 * j as f64; s.soft_box("Keys", [x, q, 0.013], [x + 0.0255, q + 0.0215, 0.019], 0.002, 0.001) } } }
+            s.soft_box(k0, [-0.222, y - 0.058, 0.], [0.222, y + 0.100, 0.016], 0.010, 0.005);
+            s.soft_box("Dark", [-0.209, y - 0.045, 0.0150], [0.209, y + 0.086, 0.0163], 0.004, 0.);
+            if s.level() == 0 { for j in 0..5 { for i in 0..14 { if j == 0 && (4..=9).contains(&i) { if i == 4 { s.soft_box("Keys", [-0.083, y - 0.040, 0.015], [0.082, y - 0.0205, 0.0245], 0.003, 0.0022) } continue } let x = -0.202 + 0.0290 * i as f64; let q = y - 0.040 + 0.0250 * j as f64; let u = 0.0245 + 0.0012 * j as f64; s.soft_box(if st == "worn" && ((j == 4 && i % 4 == 0) || (j == 0 && i > 11)) { "Tin" } else { "Keys" }, [x + 0.0012, q, 0.015], [x + 0.0222, q + 0.0195, u], 0.003, 0.0022) } } }
             s.on(turned([0.30, y + 0.01, 0.], [0., 0., -8.]), |s| s.pad(k0, [-0.030, -0.052, 0.], [0.030, 0.052, 0.030], &super::shop::Pad { r: 0.014, crown: 0.006, bulge: 0.002, folds: 0., ..Default::default() }));
         }
         _ => {

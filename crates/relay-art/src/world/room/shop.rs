@@ -64,7 +64,7 @@ pub fn turned(p: D3, rot: D3) -> Xf { Xf::at_rot(p, rot) }
 fn grained(mat: &str) -> bool { matches!(mat, "Wood" | "Trim" | "Painted" | "Books" | "Floor") }
 
 /// Stuffs whose pieces differ in tone.
-fn several(mat: &str) -> bool { matches!(mat, "Rock" | "Brick" | "Flag" | "Ceil" | "Glazed") }
+fn several(mat: &str) -> bool { matches!(mat, "Rock" | "Brick" | "Flag" | "Ceil" | "Glazed" | "Panel") }
 const HEAPS: usize = 9;
 
 pub const MOST: usize = 255;
@@ -119,9 +119,11 @@ pub struct Pad {
     pub lumbar: f64,
     /// How far apart lines of stitching run through it, both ways.
     pub quilt: f64,
+    /// How round its corners are seen from above; 0 for what suits its edges.
+    pub corner: f64,
 }
 
-impl Default for Pad { fn default() -> Pad { Pad { r: 0.03, crown: 0.02, bulge: 0.008, sag: 0., folds: 0.0035, tufts: Vec::new(), deep: 0.02, pipe: None, bow: 0., lumbar: 0., quilt: 0. } } }
+impl Default for Pad { fn default() -> Pad { Pad { r: 0.03, crown: 0.02, bulge: 0.008, sag: 0., folds: 0.0035, tufts: Vec::new(), deep: 0.02, pipe: None, bow: 0., lumbar: 0., quilt: 0., corner: 0. } } }
 
 impl Shop {
     pub fn new(seed: u64, level: u8, only: Only, open: f64, apart: f64) -> Shop {
@@ -522,6 +524,7 @@ impl Shop {
         let h: D3 = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.);
         let mid: D3 = std::array::from_fn(|k| (hi[k] + lo[k]) / 2.);
         let r = o.r.min(h[0] * 0.95).min(h[1] * 0.95).min(h[2] * 0.95);
+        let round = if o.corner > 0. { o.corner } else { (r * 1.9).max(0.030) }.min(h[0] * 0.8).min(h[1] * 0.8).max(r);
         // Buttons and what runs between them ask for a closer net.
         let (cell, most) = if o.tufts.is_empty() && o.quilt <= 0. { (0.036, 28) } else { (0.021, 84) };
         let cell = cell * f64::from(1u32 << self.w.level.min(3));
@@ -531,14 +534,40 @@ impl Shop {
         for (i, a) in o.tufts.iter().enumerate() { for b in &o.tufts[..i] { let l = (a[0] - b[0]).hypot(a[1] - b[1]); if l > 0.05 && (a[1] - b[1]).abs() > 0.03 && l < 0.21 { creases.push((*a, *b)) } } }
         let seed = (self.w.cut.next() * 1e6) as u32;
         // Even over the flats and close together over the round of each edge.
-        let run = |k: usize, i: usize| -> f64 { let t = 2. * i as f64 / n[k] as f64 - 1.; let e = r / h[k]; let f = if t.abs() > 0.7 { t.signum() * (1. - e + e * (t.abs() - 0.7) / 0.3) } else { t / 0.7 * (1. - e) }; f * h[k] };
+        let steps = (3usize >> self.w.level.min(2)).max(1);
+        let n: [usize; 3] = std::array::from_fn(|k| (n[k].saturating_sub(steps)).max(if k == 2 { 1 } else { 3 }) + 2 * steps);
+        let run = |k: usize, i: usize| -> f64 {
+            // Of what is round, both the edge and, seen from above, the corner.
+            let e = if k == 2 { r } else { (r * 1.15).max(round * 0.72).min(h[k] * 0.7) };
+            let flat = (n[k] - 2 * steps) as f64;
+            let at = |j: usize| e * (1. - (FRAC_PI_2 * j as f64 / steps as f64).cos());
+            if i <= steps { -h[k] + at(i) } else if n[k] - i <= steps { h[k] - at(n[k] - i) } else { -h[k] + e + (2. * h[k] - 2. * e) * (i - steps) as f64 / flat }
+        };
+        // Seen from above it is rings, each with round corners; its edge is round from the outermost of them up.
+        let bend = |q: D3| -> (D3, D3) {
+            let far = |k: usize| (q[k].abs() - h[k] + r).max(0.);
+            let (flat, up) = (far(0).max(far(1)), far(2));
+            let l = flat.hypot(up);
+            let (f2, u2) = if l > 1e-9 { (flat / l * r, up / l * r) } else { (0., 0.) };
+            let mut p = q;
+            for k in 0..2 { p[k] = q[k] * (h[k] - r + f2) / (h[k] - r + flat).max(1e-9) }
+            p[2] = q[2].signum() * (q[2].abs().min(h[2] - r) + u2);
+            let (g, c) = ([h[0] - r + f2, h[1] - r + f2], (round - r + f2).max(1e-6));
+            let (a, b) = ((p[0].abs() - g[0] + c) / c, (p[1].abs() - g[1] + c) / c);
+            let mut way = [0.; 3];
+            if a > 0. && b > 0. {
+                let k = a.max(b) / a.hypot(b);
+                (p[0], p[1]) = (p[0].signum() * (g[0] - c + a * k * c), p[1].signum() * (g[1] - c + b * k * c));
+                let e = a.hypot(b);
+                (way[0], way[1]) = (p[0].signum() * a / e * f2, p[1].signum() * b / e * f2);
+            } else if far(0) >= far(1) { way[0] = q[0].signum() * f2 } else { way[1] = q[1].signum() * f2 }
+            way[2] = q[2].signum() * u2;
+            (p, way)
+        };
         let top = h[2];
         let shape = |q: D3| -> D3 {
-            // The nearest place of the box within, and out from there.
-            let core: D3 = std::array::from_fn(|k| q[k].clamp(-h[k] + r, h[k] - r));
-            let d: D3 = std::array::from_fn(|k| q[k] - core[k]);
+            let (mut p, d) = bend(q);
             let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            let mut p: D3 = if l > 1e-9 { std::array::from_fn(|k| core[k] + d[k] / l * r) } else { q };
             let [u, v, w] = [p[0] / h[0], p[1] / h[1], p[2] / h[2]];
             let dome = |a: f64, b: f64| (1. - a.abs().powf(2.6)).max(0.) * (1. - b.abs().powf(2.6)).max(0.);
             let up = dome(u, v);
@@ -609,9 +638,15 @@ impl Shop {
             });
             if let Some(pipe) = o.pipe.filter(|_| s.w.level < 2) {
                 for z in [1., -1.] {
-                    let ring: Vec<D3> = rr(2. * h[0], 2. * h[1], r, 6).iter().flat_map(|p| std::iter::once(*p)).collect::<Vec<_>>().iter().map(|p| { let mut q = shape([p[0], p[1], z * (top - r)]); q[2] = z * (top - r * 0.45) + (q[2] - z * (top - r)); let l = p[0].hypot(p[1]).max(1e-9); [q[0] - p[0] / l * r * 0.16, q[1] - p[1] / l * r * 0.16, q[2]] }).collect();
-                    let ring = even(&ring, ((4. * (h[0] + h[1]) / 0.038) as usize).clamp(24, 96), true);
-                    s.hoop(pipe, &ring, 0.0042, 5);
+                    // Close steps round each corner, longer ones between them.
+                    let (g, f) = ([h[0] - round, h[1] - round], [0., 0.2679, 0.5774, 1.]);
+                    let o: Vec<[f64; 2]> = [(1., -1.), (1., 1.), (-1., 1.), (-1., -1.)].into_iter().flat_map(|(sx, sy)| {
+                        let half = |m: usize| if (m == 0) == (sx * sy < 0.) { f.iter().map(|q| [q * round, round]).collect::<Vec<_>>() } else { f.iter().map(|q| [round, q * round]).collect() };
+                        half(0).into_iter().chain(half(1).into_iter().rev().skip(1)).map(move |c: [f64; 2]| [sx * (g[0] + c[0]), sy * (g[1] + c[1])]).collect::<Vec<_>>()
+                    }).collect();
+                    let o: Vec<[f64; 2]> = (0..o.len()).flat_map(|i| { let (a, b) = (o[i], o[(i + 1) % o.len()]); let m = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.034).ceil().max(1.) as usize; (0..m).map(move |j| { let t = j as f64 / m as f64; [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] }) }).collect();
+                    let ring: Vec<D3> = o.iter().map(|p| { let mut q = shape([p[0], p[1], z * (top - r)]); q[2] = z * (top - r * 0.45) + (q[2] - z * (top - r)); let l = p[0].hypot(p[1]).max(1e-9); [q[0] - p[0] / l * r * 0.16, q[1] - p[1] / l * r * 0.16, q[2]] }).collect();
+                    s.hoop(pipe, &ring, 0.0042, 6);
                 }
             }
         });

@@ -1,5 +1,6 @@
 //! What one sits on: chairs, armchairs, stools, benches and sofas. All face -y and stand on z = 0 about x = 0.
 
+use super::case::{livery, printed};
 use super::shop::{about, at, cut8, disc, rr, turned, Mover, Pad, Shop};
 use super::Piece;
 use crate::world::kit::Cut;
@@ -211,7 +212,7 @@ fn settle(s: &mut Shop, p: &Piece) {
     }
     let i = x - l / 2. + 0.001;
     let n = 4;
-    for (yy, z0, z1, thick) in [(-y - 0.012, 0.07, sz - 0.02, 0.030), (y - 0.015, sz + 0.03, h - 0.10, 0.030)] {
+    for (yy, z0, z1, thick) in [(-y - 0.012, 0.07, sz - 0.0042, 0.030), (y - 0.015, sz + 0.03, h - 0.10, 0.030)] {
         s.board("Wood", [-i, yy, z0], [i, yy + thick, z0 + 0.065]);
         s.board("Wood", [-i, yy, z1 - 0.065], [i, yy + thick, z1]);
         for k in 0..=n { let u = -i + 2. * i * k as f64 / n as f64; if k > 0 && k < n { s.board("Wood", [u - 0.026, yy + 0.001, z0 + 0.064], [u + 0.026, yy + thick - 0.001, z1 - 0.064]) } }
@@ -374,7 +375,7 @@ fn sofa_rolled(s: &mut Shop, p: &Piece) {
     let mut tufts = Vec::new();
     for r in 0..3 { let y = bh * (0.36 - 0.27 * r as f64); let c = if r % 2 == 0 { cols } else { cols - 1 }; for k in 0..c { tufts.push([bw * 0.88 * ((k as f64 + 0.5) / c as f64 - 0.5) * if r % 2 == 0 { 1. } else { (cols - 1) as f64 / cols as f64 }, y]) } }
     s.on(turned([0., d / 2. - 0.135, base + 0.17 + bh / 2.], [90. - 10., 0., 0.]), |s| {
-        s.pad("Leather", [-bw / 2., -bh / 2., -0.075], [bw / 2., bh / 2., 0.075], &Pad { r: 0.06, crown: 0.028, bulge: 0.008, folds: 0.002, tufts: tufts.clone(), deep: 0.036, ..Pad::default() });
+        s.pad("Leather", [-bw / 2., -bh / 2., -0.075], [bw / 2., bh / 2., 0.075], &Pad { r: 0.06, corner: 0.062, crown: 0.028, bulge: 0.008, folds: 0.002, tufts: tufts.clone(), deep: 0.036, ..Pad::default() });
         for t in &tufts { let (u, v) = (t[0] / (bw / 2.), t[1] / (bh / 2.)); let up = 0.075 + 0.028 * (1. - u.abs().powf(2.6)) * (1. - v.abs().powf(2.6)) - 0.036; s.on(at([t[0], t[1], up - 0.003]), |s| s.turned("Leather", &[[0.013, 0.], [0.0135, 0.004], [0.009, 0.0085], [0., 0.0095]], 12)) }
         // The roll along its top.
         s.taper("Leather", &(0..=20).map(|k| { let t = k as f64 / 20.; [-bw / 2. - 0.03 + (bw + 0.06) * t, bh / 2. + 0.018, -0.035 + 0.012 * (PI * t).sin()] }).collect::<Vec<D3>>(), &|t| 0.066 + 0.004 * (t * 17.).sin() * (t * 5.).cos(), 26);
@@ -389,19 +390,31 @@ fn sofa_rolled(s: &mut Shop, p: &Piece) {
     if worn {
         // Split where knees rubbed it: the lips of the leather curl back, and the stuffing comes out.
         let k = s.w.d.below(n) as f64;
-        let l = s.w.d.from(0.038, 0.062);
+        let l = s.w.d.from(0.030, 0.044);
         let x = x0 + each * (k + s.w.d.from(0.30, 0.68));
         let slope = s.w.d.from(-14., 14.);
         let up = base + 0.255 + s.w.d.from(-0.015, 0.018);
         s.on(turned([x, -d / 2. - 0.0245, up], [0., slope, 0.]), |s| {
-            let open = |t: f64| (PI * t).sin().powf(0.7);
-            s.pad("Dark", [-l * 0.92, 0.0005, -0.0085], [l * 0.92, 0.012, 0.0085], &Pad { r: 0.005, crown: 0., bulge: 0., folds: 0., ..Pad::default() });
-            for i in 0..5 { let u = l * (i as f64 - 2.) * 0.33; let q = 0.0075 * open(0.5 + u / l * 0.48); let a = s.w.cut.from(-0.002, 0.002); s.pad("Foam", [u - l * 0.24, -0.0055 + a, -q], [u + l * 0.24, 0.010, q], &Pad { r: 0.006, crown: 0.002, bulge: 0.0015, folds: 0.0045, ..Pad::default() }) }
-            for up in [1., -1.] {
-                let mut bit = Vec::new();
-                for _ in 0..9 { bit.push(s.w.cut.from(-0.0016, 0.0016)) }
-                s.limb("Leather", &(0..9).map(|i| { let t = i as f64 / 8.; [l * (2. * t - 1.), -0.0030 - 0.0030 * open(t), up * (0.0015 + 0.0105 * open(t)) + bit[i]] }).collect::<Vec<D3>>(), &[[0.004, 0.003], [0.0085, 0.0045], [0.0095, 0.005], [0.0085, 0.0045], [0.004, 0.003]], 0.8, [0., 0., 1.]);
-            }
+            // A corner torn out of it: a rough cut across, another down, and the flap between them hangs forward.
+            let mut rough = |a: [f64; 2], b: [f64; 2]| -> Vec<[f64; 2]> { (0..7).map(|i| { let t = i as f64 / 7.; let j = if i == 0 { 0. } else { s.w.cut.from(-0.0042, 0.0042) }; let (dx, dz) = (b[0] - a[0], b[1] - a[1]); let k = dx.hypot(dz).max(1e-9); [a[0] + dx * t - dz / k * j, a[1] + dz * t + dx / k * j] }).collect() };
+            let (p, q, r) = ([-l, 0.004], [l, 0.], [l * 0.72, -l * 1.05]);
+            let mut hole = rough(p, q);
+            hole.extend(rough(q, r));
+            let fold = rough(r, p);
+            hole.extend(fold.iter().copied());
+            // The same corner turned over about the line it still hangs by.
+            let e = [(r[0] - p[0]), (r[1] - p[1])];
+            let m = (e[0] * e[0] + e[1] * e[1]).max(1e-9);
+            let over = |c: [f64; 2]| { let t = ((c[0] - p[0]) * e[0] + (c[1] - p[1]) * e[1]) / m; let f = [p[0] + e[0] * t, p[1] + e[1] * t]; [f[0] + (f[0] - c[0]) * 0.80, f[1] + (f[1] - c[1]) * 0.80] };
+            let flap: Vec<[f64; 2]> = rough(p, q).into_iter().chain(rough(q, r)).map(over).chain(std::iter::once(r)).collect();
+            let grown = |k: f64| -> Vec<[f64; 2]> { let c = [(p[0] + q[0] + r[0]) / 3., (p[1] + q[1] + r[1]) / 3.]; hole.iter().map(|h| [c[0] + (h[0] - c[0]) * k, c[1] + (h[1] - c[1]) * k]).collect() };
+            s.on(turned([0.; 3], [90., 0., 0.]), |s| {
+                s.plate("Foam", &grown(1.07), -0.010, 0.0010, 0.0006, 0.);
+                s.plate("Dark", &grown(0.98), -0.010, 0.0018, 0., 0.);
+            });
+            let c = [(p[0] + q[0] + r[0]) / 3., (p[1] + q[1] + r[1]) / 3.];
+            for i in 0..9 { let (a, k) = (TAU * i as f64 / 8., if i == 8 { 0. } else { 0.55 }); let h = grown(k)[(i * 21 / 8).min(20)]; let g = l * s.w.cut.from(0.20, 0.30); let _ = a; let h = if i == 8 { c } else { h }; s.pad("Foam", [h[0] - g, -0.0060, h[1] - g * 0.8], [h[0] + g, 0.010, h[1] + g * 0.8], &Pad { r: 0.007, crown: 0.002, bulge: 0.0015, folds: 0.0060, ..Pad::default() }) }
+            s.on(about([p[0], 0., p[1]], [e[0], 0., e[1]], 13.), |s| s.on(turned([0., -0.0030, 0.], [90., 0., 0.]), |s| s.plate("Leather", &flap, 0., 0.0026, 0.0008, 0.0008)));
         });
     }
 }
@@ -415,12 +428,19 @@ fn sofa_scifi(s: &mut Shop, p: &Piece) {
     s.on(at([0., 0.02, 0.]), |s| { let o = cut8(w - 0.24, d - 0.26, 0.06); s.plate("Dark", &o, 0., 0.075, 0.003, 0.); });
     s.on(at([0., 0.02, 0.]), |s| { let o = cut8(w - 0.20, d - 0.22, 0.06); s.plate("Glow", &o, 0.075, 0.087, 0., 0.); });
     let o = cut8(w, d, 0.075);
-    s.plate("Panel", &o, 0.087, 0.25, 0.012, 0.028);
+    s.plate("Panel2", &cut8(w - 0.012, d - 0.012, 0.072), 0.087, 0.150, 0.003, 0.026);
+    s.plate("Dark", &cut8(w - 0.030, d - 0.030, 0.066), 0.148, 0.160, 0., 0.);
+    s.plate("Panel", &o, 0.157, 0.25, 0.010, 0.004);
+    livery(s, [-w / 2. + 0.10, 0.170], [w / 2. - 0.10, 0.236], -d / 2.);
     for sx in [-1., 1.] {
         // Each arm a shell in side view, with a pad and a strip let in.
         let x = sx * (w / 2. - arm / 2.);
         let side: Vec<[f64; 2]> = vec![[-d / 2. + 0.05, 0.235], [d / 2. - 0.02, 0.235], [d / 2. - 0.02, 0.54], [d / 2. - 0.12, 0.615], [-d / 2. + 0.10, 0.575], [-d / 2. + 0.015, 0.50], [-d / 2. + 0.015, 0.30]];
         s.on(turned([x - arm / 2., 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &side, 0., arm, 0.011, 0.011));
+        // A plate let into its front, and what the seat is called.
+        s.front("Panel2", [x - arm * 0.30, 0.315], [x + arm * 0.30, 0.485], -d / 2. + 0.012, 0.006, 0.010, 0.0015);
+        s.front("Lacquer", [x - arm * 0.30, 0.452], [x + arm * 0.30, 0.462], -d / 2. + 0.0112, 0.002, 0., 0.);
+        if s.level() == 0 { printed(s, "Panel", "Panel2", [x - arm * 0.22, 0.408], 0.018, -d / 2. + 0.0116) }
         s.on(turned([x, -0.01, 0.590], [2.9, 0., 0.]), |s| s.soft_box("Dark", [-arm / 2. + 0.018, -d / 2. + 0.14, 0.], [arm / 2. - 0.018, d / 2. - 0.17, 0.024], 0.02, 0.010));
         let inn: Vec<[f64; 2]> = vec![[-d / 2. + 0.11, 0.33], [d / 2. - 0.12, 0.33], [d / 2. - 0.12, 0.47], [d / 2. - 0.17, 0.505], [-d / 2. + 0.15, 0.485], [-d / 2. + 0.11, 0.45]];
         let face = x + sx * arm / 2.;
@@ -432,6 +452,8 @@ fn sofa_scifi(s: &mut Shop, p: &Piece) {
     let side: Vec<[f64; 2]> = vec![[d / 2. - 0.24, 0.24], [d / 2., 0.24], [d / 2. + 0.0, h * 0.62], [d / 2. - 0.02, h - 0.05], [d / 2. - 0.06, h], [d / 2. - 0.115, h - 0.02]];
     s.on(turned([x0 - 0.002, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &side, 0., x1 - x0 + 0.004, 0.010, 0.010));
     s.soft_box("Dark", [x0 - 0.002, -d / 2. + 0.012, 0.247], [x1 + 0.002, d / 2. - 0.10, 0.300], 0.004, 0.004);
+    // What shows between two seats, at the foot of the back.
+    s.soft_box("Dark", [x0 - 0.002, -0.10, 0.290], [x1 + 0.002, d / 2. - 0.17, 0.362], 0.003, 0.003);
     let lean = h - 0.42;
     s.on(turned([0., d / 2. - 0.178, 0.395 + lean / 2.], [90. - 14.5, 0., 0.]), |s| s.soft_box("Dark", [x0 - 0.002, -lean / 2. - 0.02, -0.050], [x1 + 0.002, lean / 2. + 0.002, 0.012], 0.004, 0.004));
     let each = (x1 - x0) / n as f64;
@@ -490,12 +512,28 @@ fn bench_scifi(s: &mut Shop, p: &Piece) {
     let [w, d, h] = p.size;
     for sx in [-1., 1.] {
         let o: Vec<[f64; 2]> = vec![[-d / 2. + 0.03, 0.], [d / 2. - 0.03, 0.], [d / 2. - 0.03, 0.05], [d / 2. - 0.09, 0.12], [d / 2. - 0.06, h - 0.11], [-d / 2. + 0.06, h - 0.11], [-d / 2. + 0.09, 0.12], [-d / 2. + 0.03, 0.05]];
-        s.on(turned([sx * (w / 2. - 0.24) - 0.055, 0., 0.], [90., 0., 90.]), |s| s.plate("Dark", &o, 0., 0.11, 0.008, 0.008));
-        for sy in [-1., 1.] { s.stud("Steel", [sx * (w / 2. - 0.24) - 0.075 * sx.signum() * 0., sy * (d / 2. - 0.065), 0.055], [0., sy * 0.5, 1.], 0.010, 0.005) }
+        s.on(turned([sx * (w / 2. - 0.24) - 0.055, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel2", &o, 0., 0.11, 0.008, 0.008));
+        let u = sx * (w / 2. - 0.24);
+        s.soft_box("Dark", [u - 0.064, -d / 2. + 0.020, 0.], [u + 0.064, d / 2. - 0.020, 0.012], 0.006, 0.003);
+        for sy in [-1., 1.] {
+            // A groove down each edge with light at its foot.
+            let v = sy * (d / 2. - 0.0815);
+            s.soft_box("Dark", [u - 0.016, v.min(v - sy * 0.012), 0.15], [u + 0.016, v.max(v - sy * 0.012), h - 0.15], 0.004, 0.);
+            s.stud("Steel", [u - 0.040, sy * (d / 2. - 0.028), 0.030], [0., sy, 0.], 0.0075, 0.003);
+            s.stud("Steel", [u + 0.040, sy * (d / 2. - 0.028), 0.030], [0., sy, 0.], 0.0075, 0.003);
+        }
     }
     let side: Vec<[f64; 2]> = vec![[-d / 2. + 0.045, h - 0.13], [d / 2. - 0.045, h - 0.13], [d / 2., h - 0.09], [d / 2., h - 0.055], [d / 2. - 0.014, h - 0.045], [-d / 2. + 0.014, h - 0.045], [-d / 2., h - 0.055], [-d / 2., h - 0.09]];
-    s.on(turned([-w / 2., 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &side, 0., w, 0.007, 0.007));
-    for sy in [-1., 1.] { s.soft_box("Glow", [-w / 2. + 0.05, sy * d / 2. - 0.0025, h - 0.076], [w / 2. - 0.05, sy * d / 2. + 0.0025, h - 0.069], 0., 0.) }
+    s.on(turned([-w / 2., 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &side, 0.10, w - 0.10, 0.004, 0.004));
+    // Ends of the second tone, a tick of colour where they meet the rest.
+    for (a, b) in [(0., 0.092), (w - 0.092, w)] { s.on(turned([-w / 2., 0., 0.], [90., 0., 90.]), |s| s.plate("Panel2", &side, a, b, 0.007, 0.007)) }
+    let within: Vec<[f64; 2]> = side.iter().map(|q| [q[0] * 0.985, q[1]]).collect();
+    s.on(turned([-w / 2., 0., 0.], [90., 0., 90.]), |s| s.plate("Dark", &within, 0.085, w - 0.085, 0., 0.));
+    for sy in [-1., 1.] {
+        let v = sy * d / 2.;
+        s.soft_box("Glow", [-w / 2. + 0.16, v - 0.0025, h - 0.076], [w / 2. - 0.16, v + 0.0025, h - 0.069], 0., 0.);
+        for sx in [-1., 1.] { let u = sx * (w / 2. - 0.118); s.soft_box("Lacquer", [u - 0.012, v - 0.0015, h - 0.088], [u + 0.012, v + 0.0015, h - 0.057], 0., 0.) }
+    }
     let n = ((w / 0.46).round() as usize).max(1);
     for k in 0..n { let (a, b) = (-w / 2. + 0.02 + (w - 0.04) * k as f64 / n as f64 + 0.004, -w / 2. + 0.02 + (w - 0.04) * (k + 1) as f64 / n as f64 - 0.004); s.pad("Cloth", [a, -d / 2. + 0.018, h - 0.046], [b, d / 2. - 0.018, h - 0.002], &Pad { r: 0.016, crown: 0.007, bulge: 0.002, folds: 0.001, ..Pad::default() }) }
 }
@@ -587,7 +625,7 @@ fn chair_scifi(s: &mut Shop, p: &Piece) {
     let o = cut8(w * 0.72, d * 0.72, 0.09);
     s.plate("Dark", &o, 0., 0.022, 0.005, 0.);
     let o = cut8(w * 0.60, d * 0.60, 0.08);
-    s.plate("Panel", &o, 0.022, 0.036, 0.006, 0.);
+    s.plate("Panel2", &o, 0.022, 0.036, 0.006, 0.);
     for sx in [-1., 1.] { for sy in [-1., 1.] { s.on(at([sx * w * 0.258, sy * d * 0.258, 0.0215]), |s| s.turned("Steel", &[[0.013, 0.], [0.013, 0.006], [0.011, 0.009], [0.006, 0.009], [0.006, 0.004]], 6)) } }
     s.turned("Dark", &[[0.075, 0.034], [0.062, 0.050], [0.048, 0.075], [0.046, 0.20], [0.052, 0.205], [0.052, 0.235], [0.046, 0.24], [0.046, 0.30]], 32);
     s.turned("Glow", &[[0.0525, 0.213], [0.0535, 0.215], [0.0535, 0.225], [0.0525, 0.227]], 32);
@@ -597,7 +635,12 @@ fn chair_scifi(s: &mut Shop, p: &Piece) {
         // The shell in side view, one line from knee to neck.
         let pt: Vec<[f64; 2]> = vec![[-d / 2. + 0.015, sz - 0.075], [-d / 2. + 0.05, sz - 0.105], [d / 2. - 0.16, sz - 0.110], [d / 2. - 0.035, sz - 0.055], [d / 2. + 0.018, sz + 0.10], [d / 2. + 0.055, h - 0.05], [d / 2. + 0.043, h - 0.005], [d / 2. + 0.012, h - 0.008], [d / 2. - 0.040, sz + 0.12], [d / 2. - 0.085, sz + 0.010], [d / 2. - 0.17, sz - 0.032], [-d / 2. + 0.05, sz - 0.032], [-d / 2. + 0.012, sz - 0.045]];
         let wide = w - 0.10;
-        s.on(turned([-wide / 2., 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &pt, 0., wide, 0.012, 0.012));
+        // A white cheek on each side of a dark middle, a joint between them.
+        let k = wide * 0.20;
+        for (m, a, b) in [("Panel", 0., k), ("Panel2", k + 0.004, wide - k - 0.004), ("Panel", wide - k, wide)] { s.on(turned([-wide / 2., 0., 0.], [90., 0., 90.]), |s| s.plate(m, &pt, a, b, if m == "Panel" { 0.012 } else { 0.004 }, if m == "Panel" { 0.012 } else { 0.004 })) }
+        // Colour on its knee, print on the back of it.
+        s.front("Lacquer", [-wide * 0.10, sz - 0.071], [wide * 0.10, sz - 0.062], -d / 2. + 0.0125, 0.004, 0.002, 0.);
+        if s.level() == 0 { s.on(turned([0., d / 2. + 0.0415, h - 0.22], [-8., 0., 180.]), |s| { s.front("Lacquer", [-0.095, 0.052], [0.095, 0.060], -0.0015, 0.003, 0., 0.); printed(s, "Panel", "Panel2", [-0.090, 0.004], 0.034, -0.0015) }) }
         for sx in [-1., 1.] {
             // Bands down its sides, and arms.
             s.limb("Dark", &[[sx * (wide / 2. + 0.003), -d / 2. + 0.06, sz - 0.070], [sx * (wide / 2. + 0.003), d / 2. - 0.13, sz - 0.072], [sx * (wide / 2. + 0.003), d / 2. - 0.03, sz + 0.05], [sx * (wide / 2. + 0.003), d / 2. + 0.030, h - 0.06]], &[[0.014, 0.034], [0.014, 0.036], [0.014, 0.036], [0.014, 0.026]], 0.4, [0., -0.5, 0.9]);
@@ -620,7 +663,7 @@ fn office(s: &mut Shop, p: &Piece, style: &str) {
     let [w, d, h] = p.size;
     let sz = 0.47;
     let sci = style == "scifi";
-    let (frame, shell, soft) = if sci { ("Steel", "Panel", "Cloth") } else if style == "worn" { ("Wood", "Wood", "Leather") } else { ("Steel", "Dark", "Cloth") };
+    let (frame, shell, soft) = if sci { ("Steel", "Panel", "Cloth") } else if style == "worn" { ("Iron", "Iron", "Leather") } else { ("Steel", "Dark", "Cloth") };
     let r = w * 0.47;
     s.turned("Dark", &[[0.030, 0.085], [0.036, 0.092], [0.036, 0.135], [0.030, 0.142], [0.024, 0.142], [0.024, 0.28]], 24);
     s.turned("Steel", &[[0.0145, 0.27], [0.0145, 0.40]], 18);
@@ -652,17 +695,21 @@ fn office(s: &mut Shop, p: &Piece, style: &str) {
         let bh = h - sz - 0.12;
         let bw = w * 0.70;
         s.on(turned([0., sd / 2. + 0.018, sz + 0.12 + bh / 2.], [90. - 9., 0., 0.]), |s| {
-            let o = if sci { cut8(bw, bh, 0.07) } else { rr(bw, bh, 0.085, s.seg(8)) };
             // It curves round who sits, and stands out where their back is hollow.
-            let (bow, lumbar) = (0.045, 0.020);
-            if sci { s.plate(shell, &o, -0.040, -0.022, 0.007, 0.008) } else { s.pad(shell, [-bw / 2., -bh / 2., -0.041], [bw / 2., bh / 2., -0.018], &Pad { r: 0.011, crown: 0., bulge: 0., folds: 0., bow, lumbar, ..Pad::default() }) }
-            if sci { for i in 0..3 { let (a, b) = (-bh / 2. + 0.02 + (bh - 0.04) * i as f64 / 3., -bh / 2. + 0.02 + (bh - 0.04) * (i + 1) as f64 / 3.); s.pad(soft, [-bw / 2. + 0.03, a + 0.004, -0.024], [bw / 2. - 0.03, b - 0.004, 0.022], &Pad { r: 0.016, crown: 0.008, bulge: 0.002, folds: 0.001, ..Pad::default() }) } }
+            let (bow, lumbar) = (0.075, 0.034);
+            s.pad(shell, [-bw / 2., -bh / 2., -0.041], [bw / 2., bh / 2., -0.018], &Pad { r: 0.011, crown: 0., bulge: 0., folds: 0., bow, lumbar: if sci { 0. } else { lumbar }, corner: if sci { 0.055 } else { 0.080 }, ..Pad::default() });
+            if sci {
+                // Its spine carries on up the shell; who made it, printed there.
+                s.pad("Panel2", [-0.060, -bh / 2. + 0.010, -0.047 - bow * 0.35], [0.060, bh / 2. - 0.045, -0.034 - bow * 0.35], &Pad { r: 0.005, crown: 0., bulge: 0., folds: 0., corner: 0.012, ..Pad::default() });
+                s.soft_box("Lacquer", [-0.060, bh / 2. - 0.080, -0.0478 - bow * 0.35], [0.060, bh / 2. - 0.070, -0.040 - bow * 0.35], 0., 0.);
+            }
+            if sci { for i in 0..3 { let (a, b) = (-bh / 2. + 0.02 + (bh - 0.04) * i as f64 / 3., -bh / 2. + 0.02 + (bh - 0.04) * (i + 1) as f64 / 3.); s.pad(soft, [-bw / 2. + 0.03, a + 0.004, -0.024], [bw / 2. - 0.03, b - 0.004, 0.022], &Pad { r: 0.016, crown: 0.008, bulge: 0.002, folds: 0.001, bow: bow * 0.86, ..Pad::default() }) } }
             else { s.pad(soft, [-bw / 2. + 0.008, -bh / 2. + 0.008, -0.024], [bw / 2. - 0.008, bh / 2. - 0.008, 0.030], &Pad { r: 0.024, crown: 0.016, bulge: 0.003, folds: if style == "worn" { 0.004 } else { 0.0015 }, pipe: Some(soft), bow, lumbar, ..Pad::default() }) }
         });
         for sx in [-1., 1.] {
             let x = sx * (sw / 2. + 0.028);
             s.limb("Dark", &[[sx * 0.09, 0.02, sz - 0.066], [sx * sw * 0.44, 0.02, sz - 0.062], [x, 0.02, sz - 0.02], [x, 0.03, sz + 0.12], [x, 0.03, sz + 0.205]], &[[0.040, 0.014], [0.040, 0.014], [0.038, 0.016], [0.034, 0.016], [0.034, 0.018]], 0.5, [0., 1., 0.]);
-            s.soft_box(if style == "worn" { "Wood" } else { "Rubber" }, [x - 0.040, -0.12, sz + 0.20], [x + 0.040, 0.13, sz + 0.228], 0.034, 0.011);
+            s.soft_box(if style == "worn" { "Leather" } else { "Rubber" }, [x - 0.040, -0.12, sz + 0.20], [x + 0.040, 0.13, sz + 0.228], 0.034, 0.011);
         }
     });
     let _ = about;

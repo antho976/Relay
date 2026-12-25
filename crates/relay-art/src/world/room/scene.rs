@@ -76,6 +76,32 @@ const LETTERS: [(char, &[&[[f64; 2]]]); 22] = [
     ('6', &[&[[0.42, 0.94], [0.14, 0.66], [0.03, 0.26], [0.22, 0.], [0.46, 0.18], [0.36, 0.46], [0.06, 0.36]]]),
 ];
 
+/// The same letters as a machine cuts them: every line straight, every corner taken off alike.
+const CUT: [(char, &[&[[f64; 2]]]); 22] = [
+    ('A', &[&[[0., 0.], [0., 0.83], [0.17, 1.], [0.39, 1.], [0.56, 0.83], [0.56, 0.]], &[[0., 0.44], [0.56, 0.44]]]),
+    ('B', &[&[[0.39, 0.52], [0.56, 0.673], [0.56, 0.847], [0.39, 1.], [0., 1.], [0., 0.], [0.39, 0.], [0.56, 0.17], [0.56, 0.35], [0.39, 0.52], [0., 0.52]]]),
+    ('D', &[&[[0., 0.], [0., 1.], [0.39, 1.], [0.56, 0.83], [0.56, 0.17], [0.39, 0.], [0., 0.]]]),
+    ('E', &[&[[0.56, 1.], [0., 1.], [0., 0.], [0.56, 0.]], &[[0., 0.52], [0.459, 0.52]]]),
+    ('H', &[&[[0., 0.], [0., 1.]], &[[0.56, 0.], [0.56, 1.]], &[[0., 0.5], [0.56, 0.5]]]),
+    ('I', &[&[[0.28, 0.], [0.28, 1.]]]),
+    ('L', &[&[[0., 1.], [0., 0.], [0.56, 0.]]]),
+    ('M', &[&[[0., 0.], [0., 1.], [0.28, 0.5], [0.56, 1.], [0.56, 0.]]]),
+    ('N', &[&[[0., 0.], [0., 1.], [0.56, 0.], [0.56, 1.]]]),
+    ('O', &[&[[0.28, 1.], [0.17, 1.], [0., 0.83], [0., 0.17], [0.17, 0.], [0.39, 0.], [0.56, 0.17], [0.56, 0.83], [0.39, 1.], [0.28, 1.]]]),
+    ('P', &[&[[0., 0.], [0., 1.], [0.39, 1.], [0.56, 0.83], [0.56, 0.65], [0.39, 0.48], [0., 0.48]]]),
+    ('R', &[&[[0., 0.], [0., 1.], [0.39, 1.], [0.56, 0.83], [0.56, 0.65], [0.39, 0.48], [0., 0.48]], &[[0.28, 0.48], [0.56, 0.]]]),
+    ('S', &[&[[0.56, 0.83], [0.39, 1.], [0.17, 1.], [0., 0.83], [0., 0.69], [0.17, 0.52], [0.39, 0.52], [0.56, 0.35], [0.56, 0.17], [0.39, 0.], [0.17, 0.], [0., 0.17]]]),
+    ('T', &[&[[0., 1.], [0.56, 1.]], &[[0.28, 1.], [0.28, 0.]]]),
+    ('U', &[&[[0., 1.], [0., 0.17], [0.17, 0.], [0.39, 0.], [0.56, 0.17], [0.56, 1.]]]),
+    ('Y', &[&[[0., 1.], [0.28, 0.5], [0.56, 1.]], &[[0.28, 0.5], [0.28, 0.]]]),
+    ('W', &[&[[0., 1.], [0., 0.], [0.28, 0.5], [0.56, 0.], [0.56, 1.]]]),
+    ('1', &[&[[0.067, 0.83], [0.28, 1.], [0.28, 0.]], &[[0.056, 0.], [0.504, 0.]]]),
+    ('2', &[&[[0., 0.83], [0.17, 1.], [0.39, 1.], [0.56, 0.83], [0.56, 0.62], [0., 0.14], [0., 0.], [0.56, 0.]]]),
+    ('3', &[&[[0., 1.], [0.39, 1.], [0.56, 0.83], [0.56, 0.69], [0.39, 0.52], [0.56, 0.35], [0.56, 0.17], [0.39, 0.], [0., 0.]], &[[0.168, 0.52], [0.39, 0.52]]]),
+    ('4', &[&[[0.426, 0.], [0.426, 1.], [0., 0.32], [0.56, 0.32]]]),
+    ('6', &[&[[0.56, 1.], [0.17, 1.], [0., 0.83], [0., 0.17], [0.17, 0.], [0.39, 0.], [0.56, 0.17], [0.56, 0.35], [0.39, 0.52], [0., 0.52]]]),
+];
+
 /// Chalks a word on a board that stands at `y`: from `x` on, `tall` high, a line as thick as the chalk is blunt.
 fn chalk(s: &mut Shop, word: &str, at: [f64; 2], y: f64, tall: f64) { write(s, "Chalk", false, word, at, y, tall) }
 
@@ -91,14 +117,15 @@ pub(super) fn stencil(s: &mut Shop, mat: &'static str, word: &str, at: [f64; 2],
 
 fn write(s: &mut Shop, mat: &'static str, neat: bool, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
     if s.level() > 1 { return }
+    if neat { return cut(s, mat, word, [x, z], y, tall) }
     let mut x = x;
     for c in word.chars() {
-        let Some((_, strokes)) = LETTERS.iter().find(|l| l.0 == c) else { x += tall * if neat { 0.86 } else { 0.42 }; continue };
-        let (slip, tip) = if neat { (0., 0.) } else { (s.w.d.from(-0.05, 0.05) * tall, s.w.d.from(-0.03, 0.09)) };
+        let Some((_, strokes)) = LETTERS.iter().find(|l| l.0 == c) else { x += tall * 0.42; continue };
+        let (slip, tip) = (s.w.d.from(-0.05, 0.05) * tall, s.w.d.from(-0.03, 0.09));
         let mut wide = 0f64;
         for l in strokes.iter() {
             let way: Vec<D3> = l.iter().map(|q| { wide = wide.max(q[0]); [x + (q[0] + q[1] * tip) * tall, 0., z + slip + q[1] * tall] }).collect();
-            let round = l.len() > 5 && (!neat || tall > 0.05);
+            let round = l.len() > 5;
             let way = if round { crate::model::curve::spline(&way, false, 3) } else { way };
             // A ribbon along it: thinner where the hand sped up.
             let n = way.len();
@@ -107,13 +134,41 @@ fn write(s: &mut Shop, mat: &'static str, neat: bool, word: &str, [x, z]: [f64; 
                 let (a, b) = (way[i.max(1) - 1], way[(i + 1).min(n - 1)]);
                 let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
                 let k = dx.hypot(dz).max(1e-9);
-                let t = tall * if neat && tall > 0.05 { 0.080 } else if neat { 0.062 } else { 0.055 + 0.018 * (i as f64 * 1.7 + x * 90.).sin() };
+                let t = tall * (0.055 + 0.018 * (i as f64 * 1.7 + x * 90.).sin());
                 side[0].push([way[i][0] + dz / k * t, y, way[i][2] - dx / k * t]);
                 side[1].push([way[i][0] - dz / k * t, y, way[i][2] + dx / k * t]);
             }
             s.sheet_of(mat, &side);
         }
-        x += if neat { 0.86 } else { wide + 0.24 } * tall;
+        x += (wide + 0.24) * tall;
+    }
+}
+
+/// A word in the letters of `CUT`, each as wide as the next.
+fn cut(s: &mut Shop, mat: &'static str, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
+    let t = if tall > 0.05 { 0.075 } else { 0.062 };
+    for (i, c) in word.chars().enumerate() {
+        let Some((_, strokes)) = CUT.iter().find(|l| l.0 == c) else { continue };
+        for l in strokes.iter() {
+            let n = l.len();
+            let ring = l[0] == l[n - 1];
+            let way = |i: usize| { let (a, b) = (l[i], l[i + 1]); let k = (b[0] - a[0]).hypot(b[1] - a[1]); [(b[0] - a[0]) / k, (b[1] - a[1]) / k] };
+            let mut side: [Vec<D3>; 2] = [Vec::new(), Vec::new()];
+            for k in 0..n {
+                let a = if k > 0 { way(k - 1) } else if ring { way(n - 2) } else { way(0) };
+                let b = if k + 1 < n { way(k) } else if ring { way(0) } else { way(n - 2) };
+                // The mitre: the line keeps its width round a corner. Its ends run on by half that.
+                let m = [-(a[1] + b[1]), a[0] + b[0]];
+                let q = t * 2. / (m[0] * m[0] + m[1] * m[1]).max(0.9);
+                let e = if ring { 0. } else if k == 0 { -t } else if k + 1 == n { t } else { 0. };
+                for (j, w) in [1., -1.].into_iter().enumerate() {
+                    let (u, v) = (l[k][0] + a[0] * e + m[0] * q * w, l[k][1] + a[1] * e + m[1] * q * w);
+                    side[j].push([x + (0.86 * i as f64 + t + u) * tall, y, z + (t + v * (1. - 2. * t)) * tall]);
+                }
+            }
+            side.reverse();
+            s.sheet_of(mat, &side);
+        }
     }
 }
 
@@ -148,11 +203,21 @@ pub fn slippers(s: &mut Shop, p: &Piece) {
             let wide = |u: f64| w * 0.19 * (0.80 + 0.20 * (u * 3.6 - 0.9).sin()) * (1. - (2. * u - 1.).abs().powf(5.)).max(0.02).sqrt();
             let at_y = |u: f64| d / 2. - d * u;
             let o: Vec<[f64; 2]> = (0..=16).map(|i| { let u = i as f64 / 16.; [-wide(u), at_y(u)] }).chain((0..=16).rev().map(|i| { let u = i as f64 / 16.; [wide(u), at_y(u)] })).collect();
-            s.plate("Rubber", &o, 0., 0.008, 0.002, 0.);
-            let o2: Vec<[f64; 2]> = o.iter().map(|q| [q[0] * 0.95, q[1] * 0.97]).collect();
-            s.plate("Linen", &o2, 0.0075, 0.014, 0.003, 0.);
+            let _ = &o;
+            // The sole: thick at the heel, thin under the arch, turned up at the toe; and in it a bed of felt with the
+            // hollow a foot has pressed.
+            let lift = |u: f64| 0.013 * ((u - 0.68) / 0.32).max(0.).powi(2) + 0.002 * (1. - u * 5.).max(0.);
+            let slab = |k: f64, z0: f64, z1: f64, hollow: f64| -> Vec<Vec<D3>> { (0..=20).map(|i| {
+                let u = 0.5 - 0.5 * (std::f64::consts::PI * f64::from(i) / 20.).cos() * 0.998;
+                let (r, e) = (wide(u) * k, 0.35 + 0.65 * (1. - (2. * u - 1.).abs().powf(8.)));
+                let heel = 1. + 0.55 * (1. - u * 3.2).max(0.).min(0.5);
+                (0..16).map(|j| { let g = std::f64::consts::TAU * f64::from(j) / 16.; let (c, q) = (g.cos(), g.sin()); let c2 = c.signum() * c.abs().powf(0.55); let top = q > 0.; let t = (z1 - z0) * e * if hollow > 0. { 1. } else { heel };
+                    [r * c2, at_y(u) * (0.97 + 0.03 * k), z0 + lift(u) * if top { 1. } else { 0.9 } + if top { t * (0.5 + 0.5 * q.abs().powf(0.5)) - hollow * (1. - c2 * c2) * (std::f64::consts::PI * u).sin() } else { t * (0.5 - 0.5 * q.abs().powf(0.5)) }] }).collect()
+            }).collect() };
+            s.shell("Rubber", &slab(1., 0., 0.012, 0.));
+            s.shell("Linen", &slab(0.94, 0.009, 0.019, 0.004));
             // The vamp: from its open edge to the toe, an arch across that comes down.
-            let arch = |u: f64, grow: f64| -> Vec<D3> { let r = wide(u) + grow; let t = ((u - 0.44) / 0.56).clamp(0., 1.); let top = (h - 0.014) * (1. - 0.52 * t) * (1. - t.powi(5)).sqrt() + grow; (0..=12).map(|i| { let g = std::f64::consts::PI * i as f64 / 12.; [-r * g.cos(), at_y(u) - 0.010 * g.sin() * (1. - t), 0.006 + top * g.sin().powf(0.75)] }).collect() };
+            let arch = |u: f64, grow: f64| -> Vec<D3> { let r = wide(u) + grow; let t = ((u - 0.44) / 0.56).clamp(0., 1.); let top = (h - 0.014) * (1. - 0.52 * t) * (1. - t.powi(5)).sqrt() + grow; (0..=12).map(|i| { let g = std::f64::consts::PI * i as f64 / 12.; [-r * g.cos(), at_y(u) - 0.010 * g.sin() * (1. - t), 0.009 + lift(u) * 0.8 + top * g.sin().powf(0.75)] }).collect() };
             // Closer together toward the toe, where it turns down.
             let along = |i: usize| { let q = 1. - i as f64 / 12.; 1. - 0.56 * q.powf(1.7) };
             let mut l: Vec<Vec<D3>> = (0..=12).map(|i| arch(along(i), 0.002)).collect();
@@ -229,14 +294,22 @@ pub fn outside(l: &Looks) -> Mat {
         }
         "scifi" => {
             lay(Paint::One([0.004, 0.006, 0.012]), all.clone());
-            lay(Paint::Ramp(cloud(0.013, 0.4, 7).step(0.70, 0.78) * cloud(0.3, 0.5, 8), vec![[0.; 3], [0.5, 0.6, 0.8], [1., 0.98, 0.92]]), cloud(0.013, 0.4, 7).step(0.70, 0.76));
+            lay(Paint::Ramp(cloud(1.6, 0.55, 6), vec![[0.; 3], [0.; 3], [0.010, 0.014, 0.024], [0.026, 0.024, 0.036]]), all);
+            // Few, and of three sizes; most of the dark is empty.
+            for (size, r, k, share) in [(0.17, 0.060, 0.45, 0.50), (0.46, 0.032, 0.85, 0.52), (1.30, 0.020, 1.6, 0.46)] {
+                let far = Field::Noise(Pattern { seed: (size * 100.) as u32, ..Pattern::new(Kind::Cells, size) });
+                lay(Paint::Ramp(cloud(size * 1.4, 0.4, 8), vec![[0.45 * k, 0.60 * k, k], [k; 3], [k, 0.86 * k, 0.66 * k]]), far.step(r, r * 0.35) * cloud(size * 1.1, 0.4, 9).step(share, share + 0.16));
+            }
             let ball = Field::Ball { at: [1.3, 0., -1.5], r: [4.2, 60., 4.2] };
             lay(Paint::One([0.10, 0.34, 0.62]), ball.clone().curve(&[[0.99, 1.], [1.0, 0.8], [1.03, 0.25], [1.09, 0.]]));
             lay(Paint::Ramp(Field::Noise(Pattern { stretch: [3.2, 1., 1.], warp: 0.9, rough: 0.6, ..pat(Kind::Fbm, 0.9, 9) }).step(0.25, 0.75) * (ball.clone().step(0.55, 1.0) * 0.75 + Field::Num(0.25)), vec![[0.01, 0.02, 0.035], [0.04, 0.12, 0.19], [0.16, 0.30, 0.38], [0.62, 0.70, 0.72]]), ball.step(1.0, 0.996));
         }
         _ => {
             lay(Paint::Ramp(z.clone().step(1.0, 4.4), vec![h("#3b5474"), h("#223a5c"), h("#12203c"), h("#0a1226")]), all);
-            lay(Paint::One([0.75, 0.82, 0.95]), cloud(0.030, 0.35, 7).step(0.845, 0.90) * z.clone().step(1.6, 3.) * 0.8);
+            for (size, r, k, share) in [(0.30, 0.040, 0.40, 0.52), (0.85, 0.022, 0.95, 0.48)] {
+                let far = Field::Noise(Pattern { seed: (size * 100.) as u32, ..Pattern::new(Kind::Cells, size) });
+                lay(Paint::One([0.75 * k, 0.85 * k, k]), far.step(r, r * 0.35) * cloud(size * 1.1, 0.4, 9).step(share, share + 0.16) * z.clone().step(1.6, 3.));
+            }
             let moon = Field::Ball { at: [-0.9, 0., 2.95], r: [0.20, 60., 0.20] };
             lay(Paint::One([0.30, 0.38, 0.50]), moon.clone().curve(&[[1., 0.5], [2.6, 0.]]));
             lay(Paint::Ramp(cloud(0.10, 0.6, 8), vec![[0.62, 0.66, 0.70], [1., 0.98, 0.90]]), moon.step(1.03, 0.97));
@@ -272,7 +345,7 @@ pub fn landscape(base: Mat, l: &Looks) -> Mat {
     let brush = |size: f64, long: f64, s: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], rough: 0.6, warp: 0.55, ..pat(Kind::Fbm, size, s + seed) });
     let fine = brush(0.014, 3.2, 5);
     let hill = |at: f64, by: f64, size: f64, s: u32| (Field::Noise(Pattern { stretch: [1., 40., 40.], octaves: 4, rough: 0.55, ..pat(Kind::Fbm, size, s + seed) }) * (2. * by) + Field::Num(at - by) - z.clone() + (fine.clone() + Field::Num(-0.5)) * 0.02).step(-0.003, 0.003);
-    let mut lay = |p: Paint, mask: Field, thick: f64| m.layers.push(Layer { color: Some(p), rough: Some(Field::Num(0.40)), height: Some(fine.clone() * thick), mask: Some(mask), ..Default::default() });
+    let mut lay = |p: Paint, mask: Field, thick: f64| m.layers.push(Layer { color: Some(p), rough: Some(Field::Num(0.58)), height: Some(fine.clone() * (thick * 0.4)), mask: Some(mask), ..Default::default() });
     let sun = Field::Near { points: vec![[0.10, 0., 0.335]], r: 0.30 };
     lay(Paint::Ramp(z.clone().step(0.30, 0.62) * 0.7 + brush(0.09, 3.5, 7) * 0.6 + Field::Num(-0.15), vec![h("#e8b56a"), h("#c99a72"), h("#8d8a8c"), h("#566a80"), h("#3f526b")]), Field::Num(1.), 5e-4);
     lay(Paint::One(h("#f7dc9c")), (sun.clone() * brush(0.05, 4., 8) * 2.).step(0.35, 0.95) * 0.9, 6e-4);
@@ -283,10 +356,12 @@ pub fn landscape(base: Mat, l: &Looks) -> Mat {
     lay(Paint::Ramp(brush(0.012, 14., 13) * 0.7 + Field::Near { points: vec![[0.10, 0., 0.20]], r: 0.22 } * 0.6 + Field::Num(-0.1), vec![h("#34465a"), h("#5d6e7e"), h("#c89a6a"), h("#f3cf8c")]), lake, 4e-4);
     lay(Paint::Ramp(brush(0.022, 1.2, 14), vec![h("#1d2114"), h("#38401f"), h("#6b6a30"), h("#8f8240")]), hill(0.165, 0.030, 0.22, 15), 9e-4);
     // The cottage: a wall, its roof, a chimney, a lit window.
+    // Its lines are the brush's too: none is ruled.
+    let (x, z) = (x.clone() + (brush(0.016, 1.4, 31) + Field::Num(-0.5)) * 0.011, z.clone() + (brush(0.018, 1.8, 32) + Field::Num(-0.5)) * 0.010);
     let on = |lo: [f64; 2], hi: [f64; 2]| x.clone().step(lo[0], lo[0] + 0.002) * x.clone().step(hi[0], hi[0] - 0.002) * z.clone().step(lo[1], lo[1] + 0.002) * z.clone().step(hi[1], hi[1] - 0.002);
-    lay(Paint::Ramp(fine.clone(), vec![h("#b9a57f"), h("#e6d6ae")]), on([0.175, 0.160], [0.275, 0.205]), 5e-4);
+    lay(Paint::Ramp(fine.clone(), vec![h("#6f6350"), h("#9c8b69"), h("#c9b588")]), on([0.175, 0.160], [0.275, 0.205]), 5e-4);
     let slope = z.clone() + Field::Axis(0).curve(&[[0.160, 0.040], [0.200, 0.], [0.250, 0.], [0.290, 0.040]]);
-    lay(Paint::Ramp(fine.clone(), vec![h("#6b2c1c"), h("#a34b2c")]), on([0.160, 0.203], [0.290, 0.260]) * slope.step(0.244, 0.241), 6e-4);
+    lay(Paint::Ramp(fine.clone(), vec![h("#3d2018"), h("#6a3323"), h("#8d4f33")]), on([0.160, 0.203], [0.290, 0.260]) * slope.step(0.244, 0.241), 6e-4);
     lay(Paint::One(h("#7a5a48")), on([0.252, 0.236], [0.264, 0.262]), 4e-4);
     lay(Paint::One(h("#ffcf70")), on([0.198, 0.176], [0.210, 0.192]).max(on([0.238, 0.176], [0.250, 0.192])), 3e-4);
     // The tree on the left, its crown in clumps with the light behind it.

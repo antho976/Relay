@@ -157,8 +157,12 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
         for r in run {
             let (a0, b0) = (r[0], r[1]);
             let (left, right) = (a0 < 1e-6, (b0 - l).abs() < 1e-6);
-            let (mut a, end) = (a0 + if left { past } else { 0. }, b0 + if right { past } else { 0. });
-            if left && past > 0. { s.block("Rock", [a0, y + 0.014, r[2] + 0.004], [a0 + past, y + t, r[3] - 0.004], &c) }
+            // Where a row ends flush it goes a finger's breadth into what it meets, so that no light comes through a corner.
+            let nick = if inside && past == 0. { 0.010 } else { 0. };
+            // The lowest row stands a little in the ground, so that no gap runs along the floor.
+            let sill = if r[2] < 1e-6 { -0.014 } else { r[2] + 0.004 };
+            let (mut a, end) = (a0 + if left { past - nick } else { 0. }, b0 + if right { past + nick } else { 0. });
+            if left && past > 0. { s.block("Rock", [a0 - 0.012, y + 0.014, sill], [a0 + past, y + t, r[3] - 0.004], &c) }
             while a < end - 1e-6 {
                 let mut b = a + s.w.d.from(0.26, 0.62) * (h / 0.28).sqrt();
                 if end - b < 0.17 { b = end }
@@ -166,7 +170,7 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
                 // Some are dressed sharp, some worn round, some with a corner gone.
                 let k = s.w.d.next();
                 let c = Cut { bevel: c.bevel * (0.35 + 1.0 * k), rough: c.rough * (0.7 + 0.9 * s.w.d.next()), bulge: if k < 0.4 { 0. } else { c.bulge * k }, grain: 0, knock: (c.knock * 2.2).min(0.45) };
-                s.block("Rock", [a + 0.004, y + out, r[2] + 0.004], [b - 0.004, y + t, r[3] - 0.004], &c);
+                s.block("Rock", [a + 0.004, y + out, sill], [b - 0.004, y + t, r[3] - 0.004], &c);
                 a = b;
             }
         }
@@ -220,9 +224,9 @@ pub fn wall(s: &mut Shop, p: &Piece) {
             let out = -0.022;
             let beam = |s: &mut Shop, lo: D3, hi: D3| { let q = s.w.d.from(-0.006, 0.004); s.block("Wood", [lo[0], out + q, lo[2]], [hi[0], 0.13, hi[2]], &wood) };
             for r in band(&of, foot, foot + 0.15) { beam(s, [r[0], 0., r[2] + 0.001], [r[1], 0., r[3]]) }
-            // The post at the joint runs through to the top, and the rails are let into it.
-            let post = s.w.d.from(-0.010, -0.004);
-            s.block("Wood", [-0.09, out + post - 0.004, foot + 0.151], [0.09, 0.13, h], &wood);
+            // A post at each end runs through to the top, and the rails are let into it: two stand together at a joint,
+            // and in a corner one closes on the other.
+            for (a, b) in [(0.0006, 0.09), (l - 0.09, l - 0.0006)] { let post = s.w.d.from(-0.010, -0.004); s.block("Wood", [a, out + post - 0.004, foot + 0.151], [b, 0.13, h], &wood) }
             for r in band(&of, h - 0.20, h) { beam(s, [if r[0] < 1e-6 { 0.088 } else { r[0] }, 0., r[2] + 0.001], [if (r[1] - l).abs() < 1e-6 { l - 0.088 } else { r[1] }, 0., r[3]]) }
             let (lo, hi) = (foot + 0.151, h - 0.20);
             let mut bays: Vec<Rect> = Vec::new();
@@ -324,8 +328,10 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                 } }
             }
             for r in band(&of, top, h) { s.sheet("Plaster", r, 1., 0., &|_, _| 0., None) }
-            for r in band(&of, top - 0.01, top + 0.01) { s.mould("Trimtile", r[0], r[1], top - 0.012, &[[0.004, 0.], [0.016, 0.004], [0.020, 0.014], [0.018, 0.026], [0.010, 0.034], [0., 0.036]]) }
-            for r in band(&of, 0., 0.02) { s.mould("Trimtile", r[0], r[1], 0., &[[0., 0.], [0.020, 0.], [0.018, 0.10], [0.010, 0.112], [0., 0.114]]) }
+            // Trim stops behind the casing of what is in the wall, and none runs over it.
+            let shy = |r: &Rect| -> [f64; 2] { let e = 0.070; o.map_or([r[0], r[1]], |o| [if (r[0] - o[1]).abs() < 1e-6 { r[0] + e } else { r[0] }, if (r[1] - o[0]).abs() < 1e-6 { r[1] - e } else { r[1] }]) };
+            for r in band(&of, top - 0.01, top + 0.01) { if o.is_some_and(|o| r[0] >= o[0] - 1e-6 && r[1] <= o[1] + 1e-6) { continue } let [a, b] = shy(&r); s.mould("Trimtile", a, b, top - 0.012, &[[0.004, 0.], [0.016, 0.004], [0.020, 0.014], [0.018, 0.026], [0.010, 0.034], [0., 0.036]]) }
+            for r in band(&of, 0., 0.02) { let [a, b] = if o.is_some_and(|o| o[2] < 0.01) { shy(&r) } else { [r[0], r[1]] }; s.mould("Trimtile", a, b, 0., &[[0., 0.], [0.020, 0.], [0.018, 0.10], [0.010, 0.112], [0., 0.114]]) }
             back(s, &of, t);
         }
         "panel" => hull(s, p, &of, o),
@@ -397,8 +403,8 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
                 plate(s, "Panel", [c[0], 1.092], [c[1], line - 0.02], 0.);
                 if w > 0.55 && s.level() == 0 {
                     // Where one is, sprayed on; a line of colour under it; what may be done here, in small print.
-                    let (a, b) = (["A", "B", "D", "E", "H"][s.w.d.below(5)], ["1", "2", "3", "4", "6"][s.w.d.below(5)]);
-                    super::scene::stencil(s, "Panel2", &format!("{a}{b}"), [c[0] + 0.085, 1.72], -0.0006, 0.13);
+                    // The same on every wall of one place, as a place has one name.
+                    if sd.is_multiple_of(3) || k > 0 { super::scene::stencil(s, "Panel2", "BAY 4", [c[0] + 0.085, 1.72], -0.0006, 0.085) }
                     s.front("Lacquer", [c[0] + 0.085, 1.672], [c[0] + 0.30, 1.684], -0.0004, 0.0005, 0., 0.);
                     super::case::printed(s, "Panel2", "Panel", [c[1] - 0.25, 0.37], 0.042, -0.0004);
                 }
@@ -726,7 +732,7 @@ pub fn door(s: &mut Shop, p: &Piece) {
                     let x = b - 0.215;
                     s.front("Steel", [x - 0.012, 1.238], [x + 0.112, 1.832], y, 0.004, 0.016, 0.001);
                     s.front("Gloss", [x, 1.25], [x + 0.10, 1.82], y - 0.004, 0.0015, 0.010, 0.);
-                    s.front("Steel", [a + 0.02, z0 + 0.015], [b - 0.02, z0 + 0.215], y, 0.002, 0.004, 0.0005);
+                    s.front(if p.style == "worn" { "Iron" } else { "Steel" }, [a + 0.02, z0 + 0.015], [b - 0.02, z0 + 0.215], y, 0.002, 0.004, 0.0005);
                 }
                 let gx = b - 0.06;
                 if glazed {

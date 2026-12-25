@@ -23,8 +23,18 @@ pub(crate) fn blanket_box(s: &mut Shop, p: &Piece) {
     let top = h - soft - 0.020;
     let (z0, t) = (0.055, 0.020);
     s.soft_box("Dark", [-x + 0.035, -y + 0.045, 0.], [x - 0.035, y - 0.02, z0 + 0.001], 0.002, 0.001);
-    for sy in [-1., 1.] { let (a, b) = if sy < 0. { (-y, -y + t) } else { (y - t, y) }; s.board("Wood", [-x + t, a, z0], [x - t, b, top]) }
-    for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) }; s.board("Wood", [a, -y - 0.001, z0], [b, y, top]) }
+    // Three boards to a side, jointed finger into finger at the corners.
+    for sy in [-1., 1.] { let (a, b) = if sy < 0. { (-y, -y + t) } else { (y - t, y) }; s.boards("Wood", [-x + t, a, z0], [x - t, b, top], 2, 3, 0.0016, 0.) }
+    for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) }; s.boards("Wood", [a, -y + t, z0], [b, y - t, top], 2, 3, 0.0016, 0.) }
+    let n = if s.level() > 0 { 1 } else { 9 };
+    for sx in [-1., 1.] { for sy in [-1., 1.] { for k in 0..n {
+        let (z, up) = (z0 + (top - z0) * k as f64 / n as f64, (top - z0) / n as f64);
+        // One of the front's, then one of the side's, whose end stands a hair proud.
+        let own = k % 2 == 0;
+        let (a, b) = (sx * x, sy * y);
+        let (ox, oy) = if own { (0.0008, 0.) } else { (0., 0.0008) };
+        s.board(if own { "Wood" } else { "Trim" }, [(a + sx * ox).min(a - sx * t), (b + sy * oy).min(b - sy * t), z + 0.0004], [(a + sx * ox).max(a - sx * t), (b + sy * oy).max(b - sy * t), z + up - 0.0004]);
+    } } }
     s.board("Trim", [-x + t, -y + t, z0 + 0.004], [x - t, y - t, z0 + 0.016]);
     // Fingers find the lid at a slot let into the front.
     s.soft_box("Dark", [-0.075, -y - 0.0008, top - 0.020], [0.075, -y + 0.004, top - 0.001], 0.004, 0.0004);
@@ -35,6 +45,8 @@ pub(crate) fn blanket_box(s: &mut Shop, p: &Piece) {
     s.moves(lid([0., y - 0.004, top + 0.001], 80.), |s| {
         s.board("Wood", [-x, -y - 0.001, top + 0.001], [x, y, top + 0.019]);
         s.pad("Cloth", [-x + 0.003, -y + 0.002, top + 0.018], [x - 0.003, y - 0.003, h], &Pad { r: 0.022, crown: 0.010, bulge: 0.004, folds: 0.0025, sag: 0.004, pipe: Some("Cloth"), ..Pad::default() });
+        // A tab of leather to lift it by.
+        s.limb("Leather", &[[0., -y + 0.004, top + 0.010], [0., -y - 0.014, top + 0.004], [0., -y - 0.016, top - 0.024]], &[[0.044, 0.004]; 3], 0.4, [0., 1., 0.4]);
         for sx in [-1., 1.] { s.on(turned([sx * (x - 0.16) - 0.03, y + 0.001, top - 0.001], [0., 90., 0.]), |s| s.turned("Brass", &[[0.0045, 0.], [0.005, 0.001], [0.005, 0.059], [0.0045, 0.060]], 12)) }
     });
 }
@@ -151,6 +163,21 @@ pub(crate) fn printed(s: &mut Shop, ink: &'static str, ground: &'static str, at:
     s.front(ink, [x, z], [x + high, z + high], y, 0.0005, 0., 0.);
     s.front(ground, [x + high * 0.18, z + high * 0.18], [x + high * 0.82, z + high * 0.82], y - 0.0005, 0.0003, 0., 0.);
     for i in 0..4 { let v = z + high * (0.80 - 0.25 * f64::from(i)); let l = s.w.d.from(0.9, 2.3) * high; s.front(ink, [x + high * 1.25, v], [x + high * 1.25 + l, v + high * 0.11], y, 0.0005, 0., 0.) }
+}
+
+/// What tells one machine-made face from the next: at its left end a plate of the second tone with slots in it, a tick of
+/// the warning colour, a joint down the face, and print. It looks to -y at `y`.
+pub(crate) fn livery(s: &mut Shop, lo: [f64; 2], hi: [f64; 2], y: f64) {
+    let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
+    let a = lo[0] + (w * 0.30).min(h * 3.2);
+    s.front("Panel2", lo, [a, hi[1]], y - 0.0025, 0.006, 0.004, 0.0012);
+    s.front("Lacquer", [a + 0.006, lo[1]], [a + 0.006 + (h * 0.12).clamp(0.006, 0.014), hi[1]], y - 0.0008, 0.002, 0., 0.);
+    if s.level() > 1 { return }
+    let n = ((h / 0.024) as usize).clamp(2, 6);
+    for i in 0..n { let z = lo[1] + h * (i as f64 + 1.) / (n as f64 + 1.); s.front("Dark", [lo[0] + (a - lo[0]) * 0.14, z - 0.0035], [lo[0] + (a - lo[0]) * 0.62, z + 0.0035], y - 0.0029, 0.0012, 0.0034, 0.) }
+    let j = lo[0] + w * 0.70;
+    s.front("Dark", [j - 0.0014, lo[1]], [j + 0.0014, hi[1]], y - 0.0004, 0.001, 0., 0.);
+    printed(s, "Panel2", "Panel", [a + 0.050, hi[1] - (h * 0.42).min(0.034)], (h * 0.30).min(0.024), y - 0.0004);
 }
 
 /// A canister that stands: a ribbed body, a coloured band, a cap with a bail.
