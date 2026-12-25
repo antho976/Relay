@@ -637,6 +637,33 @@ fn trs(p: &Pose) -> Trs { Trs { t: thin(p.x), r: p.q.map(|x| x as f32), s: [1.; 
 
 /// Its bones through one clip, in the figure's space, and how far from closing a loop was.
 fn swing(r: &Ready, f: &Figure, c: &Clip, rest: &[Trs]) -> (Vec<Vec<Pose>>, f64) {
+    let mut out = swung(r, f, c, rest, 1.4);
+    if !c.looped || r.rig.load.is_none() || r.rig.seen.is_some() || r.rig.strands.len() > 1 { return out }
+    // Swung by an arm in step with its own sway, a load goes higher with each lap, till it would fly over the hand: who walks with one stills it.
+    let mut high = flies(r, f, c, &out.0).1;
+    for held in [2.2, 3.4] {
+        if high <= FLIES { break }
+        let calmer = swung(r, f, c, rest, held);
+        let to = flies(r, f, c, &calmer.0).1;
+        if to < high { (high, out) = (to, calmer) }
+    }
+    out
+}
+
+/// So many degrees from hanging a load is flying, in a clip that goes round.
+const FLIES: f64 = 75.;
+
+/// How far from hanging what is carried flies up at most, against where it is held, in degrees, and in which frame.
+fn flies(r: &Ready, f: &Figure, c: &Clip, poses: &[Vec<Pose>]) -> (usize, f64) {
+    let (holder, hold) = (r.rig.bones[r.rig.holds[0].1], r.rig.holds[0].2);
+    poses.iter().zip(&c.frames).enumerate().map(|(i, (p, frame))| {
+        let d = sub(p.last().expect("a load").x, pose(&globals(&f.joints, frame)[holder]).point(hold));
+        (i, (-d[2] / len(d).max(1e-9)).clamp(-1., 1.).acos().to_degrees())
+    }).fold((0, 0.), |a, b| if b.1 > a.1 { b } else { a })
+}
+
+/// The same with the sway of what is carried `held` back so much, where the clip goes round.
+fn swung(r: &Ready, f: &Figure, c: &Clip, rest: &[Trs], held: f64) -> (Vec<Vec<Pose>>, f64) {
     let way = Way::new(f, c, &r.rig.bones);
     let mut rig = r.rig.clone();
     let n = way.frames.len();
@@ -673,7 +700,7 @@ fn swing(r: &Ready, f: &Figure, c: &Clip, rest: &[Trs]) -> (Vec<Vec<Pose>>, f64)
         }
         out
     };
-    if way.looped { rig.held *= 1.4 }
+    if way.looped { rig.held *= held }
     let mut closes = 0.;
     let mut out = if !way.looped {
         frames(&mut rig, 0, n)
@@ -741,11 +768,7 @@ pub fn hanged(f: &Figure, hung: &[Hung], own: &(dyn Fn(&AssetRecipe) -> Result<A
             off = off.max(poses.1);
             // How far from hanging what it carries flies up, against where it is held.
             if let (Some(_), false, None) = (r.rig.load, h.worn, &h.to) {
-                let hold = r.rig.holds[0].2;
-                let up = poses.0.iter().zip(&c.frames).enumerate().map(|(i, (p, frame))| {
-                    let d = sub(p.last().expect("a load").x, pose(&globals(&f.joints, frame)[holder]).point(hold));
-                    (i, (-d[2] / len(d).max(1e-9)).clamp(-1., 1.).acos().to_degrees())
-                }).fold((0, 0.), |a, b| if b.1 > a.1 { b } else { a });
+                let up = flies(&r, f, c, &poses.0);
                 if c.looped && up.1 > 80. { notes.push(format!("{} flies up to {:.0} degrees from hanging, at {:.2} s", h.name, up.1, up.0 as f64 / c.fps as f64)) }
             }
             for ((frame, all), to) in c.frames.iter().zip(&poses.0).zip(into) {

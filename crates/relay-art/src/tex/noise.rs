@@ -712,6 +712,16 @@ pub fn bricks(p: [f32; 2], long: f32, shift: f32, seed: u32, wrap: Wrap) -> (f32
     (((x.min(1. - x)) * long).min(y.min(1. - y)), id)
 }
 
+/// How round the head of the same brick is there: 1 in its middle, 0 at its joint.
+pub fn head(p: [f32; 2], long: f32, shift: f32, seed: u32, rows: i32) -> f32 {
+    let (row, y) = floor(p[1]);
+    let row_in = round(row, rows);
+    let by = if shift < 0. { unit(hash(row_in, 7, 1, seed)) } else { shift * (row_in.rem_euclid(2)) as f32 };
+    let x = floor(p[0] / long + by).1;
+    let [a, b] = [x, y].map(|t| 1. - (2. * t - 1.).powi(2));
+    a.sqrt() * b.powf(0.7)
+}
+
 /// A log cut lengthways: `p` along it and across. How dark the ring here is, 0 to 1.
 #[inline]
 pub fn wood(p: V3, ring: f32, wild: f32, seed: u32) -> f32 {

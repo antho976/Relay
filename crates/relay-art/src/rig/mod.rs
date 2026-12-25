@@ -122,6 +122,8 @@ pub struct Clip {
     pub looped: bool,
     /// Each joint, a frame.
     pub frames: Vec<Vec<Trs>>,
+    /// The frame before its first, where it was cut out of a loop: what was under way there goes on in it. Empty for any other.
+    pub before: Vec<Trs>,
     /// Each morph's amount, a frame; empty when none moves.
     pub morphs: Vec<Vec<f32>>,
     /// What did not come out as the recipe asked: a place a hand cannot reach.
@@ -324,6 +326,39 @@ pub fn close(f: &Figure, m: &mut Mesh, coat: Option<&beast::coat::Hide>) {
         if v.iter().all(|v| h.long(m.positions[*v as usize]) > 0.045 * h.size) { 2 } else { u32::from(v.iter().all(|v| m.positions[*v as usize][2] < 0.52 * h.size)) * 3 }
     }).collect();
     m.set_layer(crate::tex::uv::CLOSE, relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(on)));
+}
+
+/// In armour half of all there is lies under a plate: skin, mail, gloves, the insides of the plates themselves. Those are laid coarser, by
+/// how little of them is open to the outside, and what is drawn on the steel has the pixels they leave.
+pub fn seen(f: &Figure, m: &mut Mesh) {
+    use rayon::prelude::*;
+    use relay_mesh::math::{add, cross, mul, sub, unit};
+    let Some(plate) = m.u32s("plate").filter(|p| p.iter().any(|p| *p > 0)) else { return };
+    let tris: Vec<[relay_mesh::math::V3; 3]> = m.triangulate().tris().map(|t| t.map(|v| m.positions[v as usize])).collect();
+    let tree = relay_mesh::bvh::Bvh::new(tris);
+    // A face in a helmet is there still when its visor goes up.
+    let head = f.joints.iter().position(|j| moved::plain(&j.name) == "head").map(|j| j as u16);
+    let faced: Vec<bool> = if f.skin.len() == m.vertices() { f.skin.iter().map(|w| w.iter().any(|(j, w)| Some(*j) == head && *w > 0.5)).collect() } else { Vec::new() };
+    // Evenly over half a ball, more of them straight out.
+    let ways: Vec<[f32; 3]> = (0..24).map(|i| { let (r, a) = (((i as f32 + 0.5) / 24.).sqrt(), i as f32 * 2.399_963); [r * a.cos(), r * a.sin(), (1. - r * r).sqrt()] }).collect();
+    // A finger's scale is looked at from as near as a breastplate, and has as much drawn on it.
+    let (part, leaf) = (m.u32s("part").unwrap_or_default(), m.u32s(crate::tex::bake::LEAF).unwrap_or_default());
+    let lame = |t: usize| (part.get(t).copied().unwrap_or(0), leaf.get(t).copied().unwrap_or(0));
+    let mut large: std::collections::HashMap<(u32, u32), f32> = Default::default();
+    (0..m.faces()).filter(|t| plate[*t] > 0).for_each(|t| *large.entry(lame(t)).or_default() += m.face_area(t));
+    let on: Vec<f32> = (0..m.faces()).into_par_iter().map(|t| {
+        let v = m.face_verts(t);
+        let n = m.face_normal(t);
+        let c = mul(v.iter().fold([0.; 3], |s, v| add(s, m.positions[*v as usize])), 1. / v.len() as f32);
+        let e = unit(sub(m.positions[v[0] as usize], c));
+        let b = cross(n, e);
+        let from = add(c, mul(n, 0.0004));
+        let open = ways.iter().filter(|w| tree.ray(from, add(add(mul(e, w[0]), mul(b, w[1])), mul(n, w[2])), 0.12).is_none()).count() as f32 / ways.len() as f32;
+        let least = if plate[t] == 0 && v.iter().all(|v| faced.get(*v as usize).copied().unwrap_or(false)) { 0.6 } else { 0.3 };
+        let x = (open / 0.4).min(1.);
+        (least + (1. - least) * x * x * (3. - 2. * x)) * if plate[t] > 0 { (0.024 / large[&lame(t)].max(1e-5)).powf(0.25).clamp(1.2, 2.) } else { 1. }
+    }).collect();
+    m.set_layer(crate::tex::uv::SEEN, relay_mesh::Domain::Face, relay_mesh::Data::F32(std::sync::Arc::new(on)));
 }
 
 /// Every joint in the figure's own space.

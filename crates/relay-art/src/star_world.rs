@@ -66,6 +66,18 @@ impl<'v> StarlarkValue<'v> for KitValue {
     }
 }
 
+/// The stone steps one of its words is given, as world.stairs() made them.
+fn steps(b: &Bound, name: &str) -> Option<crate::world::kit::Kit> {
+    match &crate::world::grown(&b.get(name)?.downcast_ref::<KitValue>()?.parts.first()?.1)?.what { Kind::Kit(k) if k.what == "stairs" && k.kind == "stone" => Some(k.clone()), _ => None }
+}
+
+/// The water that runs down over them.
+fn over_steps(b: &Bound, k: &crate::world::kit::Kit) -> anyhow::Result<KitValue> {
+    let n = if k.n > 0 { k.n } else { (k.size[2] / 0.175).round().max(1.) as u32 };
+    let wide = within(b.f64("width", k.size[0] * 0.86)?, 0.1, k.size[0], b, "width", "metres, no wider than its steps,")?;
+    Ok(kit(Kind::Water(Box::new(Water::Down(water::Down { size: k.size, n, wide, at: within(b.f64("at", k.size[0] / 2.)?, 0., k.size[0], b, "at", "metres along its steps,")?, low: within(b.f64("low", 0.)?, 0., 50., b, "low", "metres it goes on falling under them,")?, pool: b.get("pool").map(|_| within(b.f64("pool", 0.)?, 0., k.size[2], b, "pool", "metres that still water stands over the foot of the steps,")).transpose()?, seed: seed(b)? as u64 }))), &["Water", "Wet"]))
+}
+
 #[starlark_module]
 fn kit_methods(builder: &mut MethodsBuilder) {
     /// The part of it that is of one material, as a solid.
@@ -114,7 +126,7 @@ fn one(what: Kind) -> SolidValue {
 #[allow(clippy::too_many_arguments)]
 fn building(what: &str, kind: String, size: [f64; 3], open: Vec<[f64; 4]>, round: bool, end: bool, n: u32, b: &Bound) -> anyhow::Result<KitValue> {
     if size.iter().any(|x| !(0.01..=200.).contains(x)) { anyhow::bail!("{}(): each piece is 0.01 to 200 metres a side, not {size:?}", b.fname) }
-    let k = pieces::Kit { what: what.into(), kind, size, seed: seed(b)? as u64, age: share(b, "age", 0.15)?, n, open, round, end, gable: if what == "wall" { b.f64("gable", 0.)? } else { 0. } };
+    let k = pieces::Kit { what: what.into(), kind, size, seed: seed(b)? as u64, age: share(b, "age", 0.15)?, n, open, round, end, grime: 0., foot: false, gable: if what == "wall" { b.f64("gable", 0.)? } else { 0. } };
     let names = pieces::mats(&k.what, &k.kind);
     Ok(kit(Kind::Kit(k), names))
 }
@@ -353,15 +365,11 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     }
 
     /// The top of the water a land holds (`streams`, `pools`, `lake` of world.terrain): a kit of "Water", where the land is. Of
-    /// world.stairs() of stone: what runs down over its steps, `width` metres of them about x = `at`, and `low` metres on down under their foot; put it with same= the steps.
+    /// world.stairs() of stone: what runs down over its steps, `width` metres of them about x = `at`, and `low` metres on down under their foot, or with foam on still water that stands `pool` metres over it; put it with same= the steps.
     fn water<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("world.water", &["land", "width", "at", "low", "seed"], 1, &args.items, &kwargs)?;
-        if let Some(Grown { what: Kind::Kit(k), .. }) = b.get("land").and_then(|v| v.downcast_ref::<KitValue>()).and_then(|k| crate::world::grown(&k.parts.first()?.1)).filter(|g| matches!(&g.what, Kind::Kit(k) if k.what == "stairs" && k.kind == "stone")) {
-            let n = if k.n > 0 { k.n } else { (k.size[2] / 0.175).round().max(1.) as u32 };
-            let wide = within(b.f64("width", k.size[0] * 0.86)?, 0.1, k.size[0], &b, "width", "metres, no wider than its steps,")?;
-            return Ok(kit(Kind::Water(Box::new(Water::Down(water::Down { size: k.size, n, wide, at: within(b.f64("at", k.size[0] / 2.)?, 0., k.size[0], &b, "at", "metres along its steps,")?, low: within(b.f64("low", 0.)?, 0., 50., &b, "low", "metres it goes on falling under them,")?, seed: seed(&b)? as u64 }))), &["Water"]));
-        }
-        if ["width", "at", "low"].iter().any(|k| b.get(k).is_some()) { anyhow::bail!("world.water() width=, at= and low= are of what runs over world.stairs(); a land's streams have a width of their own") }
+        let b = bind("world.water", &["land", "width", "at", "low", "pool", "seed"], 1, &args.items, &kwargs)?;
+        if let Some(k) = steps(&b, "land") { return over_steps(&b, &k) }
+        if ["width", "at", "low", "pool"].iter().any(|k| b.get(k).is_some()) { anyhow::bail!("world.water() width=, at=, low= and pool= are of what runs over world.stairs(); a land's streams have a width of their own") }
         let on = crate::star_solid::shape_of(b.get("land").unwrap_or(Value::new_none()), &b.what("land"))?;
         let Some(Grown { what: Kind::Land(l), .. }) = crate::world::grown(&on) else { anyhow::bail!("{} is what world.terrain() or world.stairs() of stone gave, before it is in an asset", b.what("land")) };
         if !l.marks.wet() { anyhow::bail!("world.water(): that land has none; world.terrain(streams=[(x, y)], pools=[(x, y, r)] or lake=z) makes some") }
@@ -371,9 +379,16 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
     }
 
     /// A fall of water from `height` down to 0, thrown to -y; or down a rock `on` as it is, from `top` (a share of its height) on the
-    /// side `face` degrees round from -y. `low`: where it ends. `out`: metres a second it leaves its lip at. A kit of "Falls".
+    /// side `face` degrees round from -y; or over world.stairs() of stone, as world.water(steps). `low`: where it ends. `out`: metres a second it leaves its lip at. A kit of "Falls".
     fn falls<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
-        let b = bind("world.falls", &["height", "width", "seed", "on", "face", "top", "low", "out"], 0, &args.items, &kwargs)?;
+        let b = bind("world.falls", &["height", "width", "seed", "on", "face", "top", "low", "out", "at", "pool"], 0, &args.items, &kwargs)?;
+        if let Some(k) = steps(&b, "on") {
+            // Down a flight of steps it is a sheet over each of them, as high as they are.
+            if let Some(n) = ["top", "face", "out"].iter().find(|n| b.get(n).is_some()) { anyhow::bail!("world.falls(on=) steps: it comes down all of them, from their top and to their front; {} is of a fall down a rock. width=, at=, low= and pool= are taken", b.what(n)) }
+            if b.get("height").is_some() && (b.f64("height", 0.)? - k.size[2]).abs() > 0.02 * k.size[2] { anyhow::bail!("world.falls(on=) steps: it is as high as they are, {} m; low= is how far it goes on falling under them", k.size[2]) }
+            return over_steps(&b, &k);
+        }
+        if b.get("at").is_some() || b.get("pool").is_some() { anyhow::bail!("world.falls() at= and pool= are of what runs over world.stairs(); on a rock face= says which side") }
         let on = b.get("on").map(|v| crate::star_solid::shape_of(v, &b.what("on"))).transpose()?;
         let low = b.f64("low", 0.)?;
         let high = match (&on, b.get("height"), b.get("top")) {
@@ -742,6 +757,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             ("sack", _) => [v(&mut d, 0.46), v(&mut d, 0.40), v(&mut d, 0.64)],
             ("cart", _) => [v(&mut d, 1.30), v(&mut d, 2.5), v(&mut d, 1.15)],
             ("tent", _) => [v(&mut d, 2.3), v(&mut d, 2.5), v(&mut d, 1.65)],
+            ("lamp", _) => [0.46, 0.46, v(&mut d, 3.9)],
             ("ladder", _) => [v(&mut d, 0.45), 0.06, v(&mut d, 2.6)],
             (_, "wine") => { let r = v(&mut d, 0.076); [r, r, v(&mut d, 0.30)] }
             (_, "potion" | "flask") => { let r = v(&mut d, 0.10); [r, r, v(&mut d, 0.17)] }

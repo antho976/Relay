@@ -349,14 +349,14 @@ impl Coat {
             ("cat", "leopard") => six(["#a87a3c", "#c79a58", "#e6dac2", "#d0ab72", "#dabd8d", "#bf9150", "#eadfcb", "#a87a3c", "#2a1d14", "#c79a58"], 1.6, 0., "rosettes"),
             ("cat", "panther") => six(["#0e0c0d", "#141112", "#191516", "#131011", "#110f10", "#151213", "#1f1a1a", "#0f0d0e", "#0c0a0b", "#0e0c0d"], 1.6, 0., "plain"),
             ("cat", "snow") => six(["#8d887f", "#b3ada2", "#e6e2d9", "#bdb7ac", "#cbc5ba", "#aea89d", "#e8e4dc", "#8f8a81", "#2a2726", "#b3ada2"], 1.6, 0., "rosettes"),
-            ("boar", "brown") => six(["#2e251f", "#453a31", "#3a3029", "#2b231e", "#191411", "#3d332b", "#6f6253", "#2f2620", "#1d1815", "#2a221c"], 0.5, 0.5, "plain"),
+            ("boar", "brown") => six(["#3a2f27", "#584b3e", "#4a3e34", "#30271f", "#1b1612", "#4d4137", "#877660", "#352b23", "#1d1815", "#2a221c"], 0.5, 0.5, "plain"),
             ("boar", "black") => six(["#141212", "#1f1c1b", "#1c1918", "#171514", "#0f0e0e", "#1d1a19", "#3a3431", "#151312", "#100f0e", "#141212"], 0.5, 0.2, "plain"),
             ("boar", "red") => six(["#4d2a17", "#733f22", "#5a3520", "#4a2817", "#23150e", "#663820", "#8a6040", "#4e2b18", "#2a1810", "#4d2a17"], 0.5, 0.4, "plain"),
             ("deer", "red") => six(["#553019", "#7d4a28", "#9a744e", "#744a2c", "#5c3a24", "#704527", "#a58a6a", "#4d2f1c", "#a8794c", "#5a3a24"], 1.4, 0., "plain"),
             ("deer", "grey") => six(["#473a2e", "#66574a", "#a39580", "#5f5043", "#473a30", "#5f5145", "#a89a86", "#3f342b", "#6e5f50", "#473a2e"], 1.4, 0., "plain"),
             ("deer", "spotted") => Coat { ink: h("#eadfca"), ..six(["#6a3d1e", "#96602f", "#e0d0b4", "#a87748", "#a07148", "#8a5a30", "#cbb594", "#6a4122", "#40261a", "#6a3d1e"], 1.6, 0., "spots") },
             ("deer", "white") => six(["#d3ccbd", "#ded8cb", "#e9e5da", "#ddd6c8", "#d0c8b8", "#dcd5c7", "#e6e1d6", "#d1c9b9", "#ddd6c8", "#d3ccbd"], 1.8, 0., "plain"),
-            ("bear", "brown") => six(["#53361f", "#5e3d22", "#3d2716", "#3a2414", "#26170d", "#54381f", "#8a6844", "#5a3d23", "#3a2414", "#5e3d22"], 0.6, 0., "plain"),
+            ("bear", "brown") => six(["#553721", "#513420", "#442b19", "#402818", "#26170d", "#4b311c", "#8a6844", "#4c321e", "#3a2414", "#5e3d22"], 0.6, 0., "plain"),
             ("bear", "black") => six(["#131112", "#181516", "#161314", "#141112", "#0f0d0e", "#1a1616", "#7c5a3b", "#4a3526", "#100e0e", "#151213"], 0.6, 0., "plain"),
             ("bear", "grizzled") => six(["#7a624a", "#5a402b", "#35241a", "#33221a", "#20150f", "#6a4f37", "#8f7253", "#6d5239", "#35241a", "#7a624a"], 0.5, -0.8, "plain"),
             ("bear", "white") => six(["#dcd3ba", "#e4ddc9", "#d8cfb6", "#e0d8c2", "#dcd2b8", "#e5dfcd", "#e6e0d0", "#ded6c0", "#dcd3ba", "#e4ddc9"], 1.8, 0., "plain"),
@@ -420,7 +420,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         // A wolf's mask: white up the sides of its muzzle, a pale spot over each eye, a dark line from its corner to the ear.
         let out = is(HideIs::Out);
         if kind == "wolf" { zones.push(plate(one(c.cheek), far.clone().step(0.47, 0.66) * high.clone().step(0.085, 0.005) * face.clone() * 0.85)) }
-        zones.push(plate(one(to(c.cheek, c.face, if kind == "wolf" { 0.60 } else { 0.5 })), far.clone().step(0.385, 0.45) * far.clone().step(0.535, 0.47) * high.clone().step(0.165, 0.200) * out.clone().step(0.035, 0.065) * out.clone().step(0.165, 0.125) * 0.55));
+        zones.push(plate(one(to(c.cheek, c.face, if kind == "wolf" { 0.60 } else { 0.5 })), far.clone().step(0.385, 0.45) * far.clone().step(0.535, 0.47) * high.clone().step(0.165, 0.200) * out.clone().step(0.035, 0.065) * out.clone().step(0.165, 0.125) * 0.36));
         zones.push(plate(one(c.bridge), far.clone().step(0.20, 0.30) * far.clone().step(0.47, 0.43) * high.clone().step(0.045, 0.085) * high.clone().step(0.165, 0.125) * out.step(0.14, 0.18) * 0.55));
     }
     if matches!(kind, "cat" | "lion") {
@@ -520,7 +520,8 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let on = is(HideIs::Nose).max(is(HideIs::Pad)).turned();
         let light = 1. + 0.12 * much;
         vec![
-            Layer { color: one([light; 3]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
+            // Baked, it lies under a game's layers of that coat and is all there is of it far away: as dark as hair is among hair.
+            Layer { color: one([0.80 * light, 0.75 * light, 0.67 * light]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
             shade([0.46, 0.42, 0.39], nap.clone().step(0.46, 0.10) * num(0.62 * much) * on.clone()),
             shade([0.60, 0.56, 0.53], grown.clone().step(0.55, 0.05) * num(0.42 * much) * on.clone()),
             shade([0.62, 0.58, 0.55], hair.clone().step(0.60, 1.) * num(0.40 * much) * on.clone()),

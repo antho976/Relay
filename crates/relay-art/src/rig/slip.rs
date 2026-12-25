@@ -21,7 +21,7 @@ const MOST: f32 = 0.05;
 pub struct Lap { pub up: usize, pub low: usize, pub over: Vec<V3>, pub pts: Vec<V3>, pub give: [f32; 2] }
 
 /// The same, ready to ask.
-pub struct Under<'a> { lap: &'a Lap, tree: Bvh, about: V3, gap: f32 }
+pub struct Under<'a> { pub lap: &'a Lap, tree: Bvh, about: V3, gap: f32 }
 
 impl<'a> Under<'a> {
     /// `about`: what both turn about. None where the two do not lie so at rest.
@@ -48,6 +48,12 @@ impl<'a> Under<'a> {
         let n = unit(cross(sub(b, a), sub(c, a)));
         let n = if dot(n, d) < 0. { mul(n, -1.) } else { n };
         Some(((h.t - l) * dot(d, n), n))
+    }
+
+    /// How far what of the lower one is to stay below lies through the one above, metres: where their bones are now, and were at rest.
+    pub fn lacks(&self, now: &Trs, above: &Trs, rest: [&Trs; 2]) -> f32 {
+        let (go, back) = (now.then(&Trs::HERE.from(rest[0])), rest[1].then(&Trs::HERE.from(above)));
+        self.lap.pts.iter().filter_map(|p| self.room(back.point(go.point(*p)))).map(|r| self.gap - r.0).fold(0., f32::max)
     }
 
     /// Moves the lames of one plate as far as they lack: `g` is where every bone is now, `rest` where it was.

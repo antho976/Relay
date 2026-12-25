@@ -97,7 +97,10 @@ fn far_low(at: vec3f) -> f32 {
         let t = (up / mist - high - 0.45 * l[(j + 1u) % 3u] - 0.10 * b[j]) / (0.10 + 0.03 * high);
         sheets += exp(-t * t) * eased(-0.10, 0.45, l[j] + 0.30 * a[j]);
     }
-    let thick = soft + (level - soft) * flat_ + sheets * 0.8 * uneven * (1. - flat_);
+    // It gathers in banks, and between two the ground lies open.
+    let g = far_stir(vec3f(q.x * 0.31 + 2.1, q.y * 0.31 + 7.7, 1.3));
+    let bank = 0.10 + 1.75 * eased(-0.30, 0.42, g.x + 0.35 * a.y);
+    let thick = (soft + (level - soft) * flat_ + sheets * 0.8 * uneven * (1. - flat_)) * (1. + uneven * (1. - flat_) * (bank - 1.));
     // Two thirds are hidden in as far as one sees.
     return thick * max(1. + uneven * (1. - flat_ * 0.6) * (b.y * 0.8 + c.x * 0.4), 0.05) / f(w + 13u);
 }

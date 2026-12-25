@@ -129,6 +129,8 @@ pub struct Sheets {
     of: BTreeMap<u32, (u32, u32)>,
     /// Edges at which one goes on in another it is sewn to.
     seams: BTreeMap<u32, Vec<[[f32; 2]; 2]>>,
+    /// Of those in lames the middle of each face, its area, and how much of it is seen.
+    shown: BTreeMap<u32, Vec<([f32; 2], f32, f32)>>,
 }
 
 impl Sheets {
@@ -139,8 +141,8 @@ impl Sheets {
         let on: Vec<bool> = layout.piece.iter().map(|p| *p != u32::MAX).collect();
         let strips = mesh.v3s(crate::ornament::STRIP);
         let on: Vec<bool> = on.iter().enumerate().map(|(f, on)| *on && strips.is_none_or(|s| s[f * 3][2] < 0.5)).collect();
-        let mut out = Sheets { id: vec![u32::MAX; n], at: layout.flat.clone(), ring: Default::default(), of: Default::default(), seams: Default::default() };
-        let (part, leaf) = (mesh.u32s("part"), mesh.u32s(super::bake::LEAF));
+        let mut out = Sheets { id: vec![u32::MAX; n], at: layout.flat.clone(), ring: Default::default(), of: Default::default(), seams: Default::default(), shown: Default::default() };
+        let (part, leaf, seen) = (mesh.u32s("part"), mesh.u32s(super::bake::LEAF), mesh.f32s(super::uv::SEEN));
         let mut next = 0u32;
         if let Some(s) = strips {
             let mut names: BTreeMap<(u32, i32), u32> = BTreeMap::new();
@@ -149,6 +151,7 @@ impl Sheets {
                 out.id[f] = id;
                 if let Some(l) = leaf { out.of.entry(id).or_insert((part.map_or(0, |p| p[f]), l[f])); }
                 (0..3).for_each(|c| out.at[f * 3 + c] = [s[f * 3 + c][0], s[f * 3 + c][1]]);
+                if let Some(x) = seen { out.shown.entry(id).or_default().push(([0, 1].map(|k| (0..3).map(|c| s[f * 3 + c][k]).sum::<f32>() / 3.), mesh.face_area(f), x[f])) }
             }
         }
         if let [Some(u), Some(w), Some(k)] = LAID.map(|n| mesh.f32s(n)) {
@@ -171,6 +174,20 @@ impl Sheets {
                     let t = twin[f * 3 + k];
                     if t == u32::MAX || out.id[t as usize / 3] == out.id[f] || out.id[t as usize / 3] == u32::MAX { continue }
                     out.seams.entry(out.id[f]).or_default().push([out.at[f * 3 + k], out.at[f * 3 + (k + 1) % 3]]);
+                }
+            }
+        }
+        // The upper edge of a lame is under the one above it: a border along it would be seen as crumbs in the joint.
+        if let (Some(s), Some(leaf)) = (strips, leaf) {
+            for f in (0..n).filter(|f| on[*f] && s[f * 3][2] < -0.5 && leaf[*f] > 1 && s[f * 3][2].fract() == 0.) {
+                for k in 0..3 {
+                    let t = twin[f * 3 + k];
+                    if t != u32::MAX && out.id[t as usize / 3] == out.id[f] { continue }
+                    let [a, b, c] = [0, 1, 2].map(|i| out.at[f * 3 + (k + i) % 3]);
+                    let e = [b[0] - a[0], b[1] - a[1]];
+                    let (off, long) = (e[0] * (c[1] - a[1]) - e[1] * (c[0] - a[0]), e[0].hypot(e[1]).max(1e-9));
+                    // Which way is out over that edge, upward.
+                    if -e[0] * off.signum() / long > 0.7 { out.seams.entry(out.id[f]).or_default().push([a, b]) }
                 }
             }
         }
@@ -263,6 +280,17 @@ pub fn panels(s: &Set, mesh: &relay_mesh::Mesh, sheets: &Sheets, uses: &[bool], 
             Some((share, room, is)) => match Panel::sewn(&tris, ring, seams) { Some(p) => Some(rank::of(&s.design, &p, *share, *room, *is)?), None => None },
             None => None,
         };
+        // What would stand in its middle, where that is mostly under another plate, is left out: half a rose at the edge of a knee is none.
+        let mut own = own;
+        if let (Some(d), Some(p)) = (&mut own, sheets.shown.get(&id)) {
+            if d.centre.is_some() && d.fill.is_none() {
+                let at = Panel::sewn(&tris, ring, seams).map_or([0.; 2], |p| p.heart().0);
+                let (mut a, mut b) = (0f32, 0f32);
+                let most = p.iter().map(|x| x.2).fold(1e-6, f32::max);
+                for (_, w, seen) in p.iter().filter(|x| (x.0[0] - at[0]).hypot(x.0[1] - at[1]) < 0.02) { a += w * seen / most; b += w }
+                if b > 0. && a / b < 0.75 { d.centre = None }
+            }
+        }
         let design = own.as_ref().unwrap_or(&s.design);
         let d = made(design, c, &tris, ring, seams, || Panel::sewn(&tris, ring, seams).filter(|p| p.heart().1 > least / 2.).map(|p| draw(design, &p, c)))?;
         Some((id, d))

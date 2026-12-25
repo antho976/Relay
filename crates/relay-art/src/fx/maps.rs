@@ -584,6 +584,14 @@ mod tests {
     }
 
     #[test]
+    fn the_smoke_of_a_fire_is_no_light_of_it() {
+        let of = |smoke: f32| lights(&ask(json!({"kind": "flame", "like": "campfire", "at": [0, 0, 0], "smoke": smoke})));
+        let (bare, smoky) = (of(0.), of(0.5));
+        assert_eq!(bare, smoky);
+        assert!(bare[1] < 0.55 * bare[0] && bare[2] < 0.15 * bare[0], "a wood fire lights orange: {bare:?}");
+    }
+
+    #[test]
     fn what_is_to_go_on_and_on_meets_itself() {
         for (m, both) in [(threads(), false), (flow(), true)] {
             let [w, h] = m.size;

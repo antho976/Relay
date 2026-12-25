@@ -614,8 +614,8 @@ const STREET: &str = "l = Asset('SM_L')\nl.add(solid.box((90, 90, 1), at = (0, 0
 fn a_street_of_houses_has_a_kerb_and_an_end() {
     let text = STREET;
     let count = |text: &str| { let r = relay_art::eval("p.star", text).unwrap_or_else(|e| panic!("{e}")); (r.assets.iter().filter(|a| a.name.starts_with("SM_NearKerb")).count(), r.place.unwrap().items.len()) };
-    // The houses, kerbs on both sides, ropes over it, goods by the walls, and the houses across its end.
-    assert_eq!(count(text), (5, 5));
+    // The houses, kerbs on both sides, ropes over it, goods by the walls, bins, sacks and boards between them, and the houses across its end.
+    assert_eq!(count(text), (5, 6));
     // Something put there is its end; what stands by a wall then is the recipe's own to say.
     assert_eq!(count(&format!("{text}p.put(h, at = (0, 34))\n")), (5, 4));
 }
@@ -661,7 +661,7 @@ fn a_stone_lies_in_the_ground_with_earth_about_it() {
 
 #[test]
 fn water_runs_over_steps() {
-    let (_, o, _) = Engine::default().build("p.star", "s = world.stairs('stone', height = 1.6, width = 4, run = 3.6, steps = 8)\na = Asset('SM_S')\na.add(s)\na.done()\nw = Asset('SM_W')\nw.add(world.water(s, width = 2.4))\nw.done(collide = 'none')\n", &[]).unwrap_or_else(|e| panic!("{e}"));
+    let (_, o, _) = Engine::default().build("p.star", "s = world.stairs('stone', height = 1.6, width = 4, run = 3.6, steps = 8)\na = Asset('SM_S')\na.add(s)\na.done()\nw = Asset('SM_W')\nw.add(world.water(s, width = 2.4).solid('Water'), 'Water')\nw.done(collide = 'none')\n", &[]).unwrap_or_else(|e| panic!("{e}"));
     let w = &o[1].built.report;
     assert!(w.bbox_max[2] > 1.6 && w.bbox_max[2] < 1.72 && w.bbox_min[2] > -0.2, "{w:?}");
     assert!(w.bbox_max[0] - w.bbox_min[0] < 2.8 && w.bbox_min[1] < -0.5, "{w:?}");
@@ -693,4 +693,89 @@ fn a_hill_does_not_keep_a_low_sun_from_all_of_the_land() {
     assert!(went[0].abs() > 5. || went[1] > 5., "{went:?}");
     assert_eq!(sun("sun = (0, 5), hold = True"), None);
     assert_eq!(sun("sun = (180, 10)"), None);
+}
+
+/// What an asset's file says of one of its materials.
+fn said(b: &relay_art::engine::Built, mat: &str) -> serde_json::Value {
+    let n = u32::from_le_bytes(b.glb[12..16].try_into().unwrap()) as usize;
+    let v: serde_json::Value = serde_json::from_slice(&b.glb[20..20 + n]).unwrap();
+    v["materials"].as_array().unwrap().iter().find(|m| m["name"].as_str().is_some_and(|n| n.ends_with(mat))).unwrap_or_else(|| panic!("no {mat} in {v}")).clone()
+}
+
+#[test]
+fn needles_and_ivy_are_pictures_light_comes_through() {
+    let (r, o, _) = Engine::default().build("p.star", "a = Asset('SM_F')\na.add(world.tree('spruce', height = 9, seed = 2))\na.done(collide = 'none', ao = 0)\nw = solid.box((4, .4, 3), at = (0, 0, 1.5))\ni = Asset('SM_I')\ni.add(world.ivy(on = w, height = 2.5, width = 2), mats = {'Leaves': 'Ivy'})\ni.done(collide = 'none', ao = 0)\n", &[]).unwrap_or_else(|e| panic!("{e}"));
+    for (b, name, cut) in [(&o[0].built, "Leaves", true), (&o[1].built, "Ivy", false)] {
+        let m = said(b, name);
+        assert!(m["pbrMetallicRoughness"]["baseColorTexture"].is_object() && m["normalTexture"].is_object(), "{name} has its picture: {m}");
+        assert_eq!(m["alphaMode"] == "MASK", cut, "only needles have light between them: {m}");
+        assert!(m["doubleSided"] == true && m["extensions"]["KHR_materials_diffuse_transmission"].is_object(), "{m}");
+    }
+    assert!(r.assets.len() == 2);
+}
+
+#[test]
+fn conifers_differ_and_are_cheap_from_afar() {
+    let tree = |seed: u32| Engine::default().build("t.star", &format!("a = Asset('SM_T')\na.add(world.tree('spruce', height = 18, seed = {seed}))\na.done(lods = 'auto', collide = 'none', ao = 0)\n"), &[]).unwrap_or_else(|e| panic!("{e}")).1[0].built.clone();
+    let all: Vec<_> = (1..5).map(tree).collect();
+    // How far out the lowest green is, and how wide it is: no two the same.
+    let wide: Vec<f32> = all.iter().map(|b| b.report.bbox_max[0] - b.report.bbox_min[0]).collect();
+    let (lo, hi) = wide.iter().fold((f32::MAX, 0f32), |a, w| (a.0.min(*w), a.1.max(*w)));
+    assert!(hi > lo * 1.12, "{wide:?}");
+    for b in &all {
+        let n: Vec<usize> = std::iter::once(b.finished.mesh.triangles()).chain(b.lods.iter().map(|l| l.0)).collect();
+        assert!(n.len() > 2 && n.windows(2).all(|w| w[1] < w[0]) && n[n.len() - 1] * 12 < n[0], "{n:?}");
+    }
+}
+
+#[test]
+fn joints_come_from_the_stones_or_from_their_picture_and_never_from_both() {
+    let r = Engine::default().recipe("p.star", "tex.cover('Stone', 'mossy masonry')\ntex.cover('Flat', 'mossy masonry')\na = Asset('SM_A')\na.add(world.wall('ashlar', length = 3, height = 2, seed = 3))\na.add(world.column('doric', height = 3, width = .6).move(at = (5, 0, 0)))\na.done()\nb = Asset('SM_B')\nb.box((3, 1, 2), at = (0, 0, 1), mat = 'Flat')\nb.done()\n").unwrap_or_else(|e| panic!("{e}"));
+    let laid = |m: &str| r.covers.iter().find(|c| c.name == m).unwrap().coats.iter().map(|c| c.tile.clone()).collect::<Vec<_>>();
+    assert!(laid("Stone").iter().all(|t| !t.contains("Masonry")), "{:?}", laid("Stone"));
+    assert!(laid("Flat").iter().any(|t| t.contains("Masonry")), "a plain box has no joints but those: {:?}", laid("Flat"));
+}
+
+#[test]
+fn a_fall_down_steps_stays_on_them_and_wets_the_stone() {
+    let steps = "s = world.stairs('stone', height = 1.5, width = 4, run = 3.6, steps = 7)\na = Asset('SM_S')\na.add(s)\na.done()\n";
+    let run = |call: &str| Engine::default().build("p.star", &format!("{steps}w = Asset('SM_W')\nw.add(world.falls(on = s{call}))\nw.done(collide = 'none')\n"), &[]).unwrap_or_else(|e| panic!("{call}: {e}")).1[1].built.clone();
+    let (w, pool) = (run(", height = 1.5"), run(", pool = .2, width = 2"));
+    // It was thrown 37 m out.
+    assert!(w.report.bbox_min[1] > -2. && w.report.bbox_max[1] < 3.8, "{:?}", w.report);
+    assert!(pool.report.bbox_min[1] < -1.2 && pool.report.bbox_min[1] > -3.2, "its foam lies on the pool before them: {:?}", pool.report);
+    assert_eq!(said(&w, "Wet")["alphaMode"], "BLEND");
+    assert!(fault(&format!("{steps}world.falls(on = s, height = 4)\n")).contains("as high as they are"));
+    assert!(fault(&format!("{steps}world.falls(on = s, top = .5)\n")).contains("top"));
+}
+
+#[test]
+fn a_floor_takes_a_tile_of_the_recipe_by_its_name() {
+    let (room, s) = (Room::new("floor"), Service::new(Default::default()));
+    let src = "tex.tile('T_Slab', tex.like('brick', color = '#a01808'), metres = 1, size = 256)\na = Asset('SM_B')\na.box((.2, .2, .2), at = (0, 0, .1), mat = 'Grey')\na.done()\n";
+    let look = |floor: serde_json::Value| picture(&room, &s, src, json!({"floor": floor, "camera": {"turn": 20, "tilt": 40}})).0;
+    let (by, said) = (look(json!("T_Slab")), look(json!({"mat": {"tile": "T_Slab"}})));
+    let c = mean(&by, [0.1, 0.7, 0.9, 1.]);
+    assert!(by == said && c[0] > c[2] * 1.4, "{c:?}");
+    let a = s.handle(&json!({"op": "render", "root": &*room, "path": "p.star", "size": [96, 54], "floor": "T_Slob"}));
+    assert!(a["ok"] == false && a.to_string().contains("T_Slab"), "{a}");
+}
+
+#[test]
+fn clumps_leave_clearings_and_trees_end_below_the_peaks() {
+    let e = Engine::default();
+    let r = e.recipe("p.star", "l = Asset('SM_L')\nl.add(world.terrain(900, 300, 'mountains', seed = 4, res = 257), 'Land')\nl.done(tris = 40000)\nt = Asset('SM_T')\nt.add(world.tree('spruce', height = 12))\nt.done(collide = 'none')\np = world.place(l, eye = (0, -400), look = (0, 0), wild = 0)\np.strew(t, n = 6000, slope = (0, 60), clump = .8, patch = 60, keep = 3, seed = 2)\np.sky('dawn')\n").unwrap_or_else(|e| panic!("{e}"));
+    let l = e.level(None, &r).unwrap();
+    let at: Vec<[f32; 3]> = l.strewn.iter().find(|s| s.mesh == "SM_T").unwrap().twins.iter().map(|t| t.xf.map(|r| r[3])).collect();
+    assert!(at.len() > 500, "{}", at.len());
+    let top = at.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+    assert!(top < 230., "the highest stands at {top} of 300 m");
+    // Squares of 30 m that hold many, and many that hold none.
+    let mut n = std::collections::HashMap::<(i32, i32), usize>::new();
+    for p in &at { *n.entry(((p[0] / 30.).floor() as i32, (p[1] / 30.).floor() as i32)).or_default() += 1 }
+    let mut n: Vec<usize> = n.into_values().collect();
+    n.sort();
+    assert!(n[n.len() * 9 / 10] > 4 * n[n.len() / 4].max(1), "{n:?}");
+    // Among mountains there are more of them behind.
+    assert_eq!(r.place.as_ref().unwrap().sky.as_ref().unwrap()["ranges"], 1.);
 }

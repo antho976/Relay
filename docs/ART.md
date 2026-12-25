@@ -156,7 +156,8 @@ A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(.
 is one cached part, built again when any step of it changes. Cuts are made on closed bodies (an open surface is told to `thicken()` first)
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
-fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`. A figure's plain `done()`
+gives two, `lods=[.5, .2]`, its hair made again for each; `lods=[]` gives none.
 
 ## Modelling and generators
 
@@ -309,13 +310,17 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   read it, so they lie the same way (`Hide::hair(place, normal)`, metres in and out). Once painted, a beast with hair grows its coat from it
   as strands, unasked (`groom/coat.rs`): short on face and legs, long at the neck, hanging where a mane or a horse's tail does, each strand
   of the colour the paint has at its root (`tex/tone.rs`). `f.groom("fur", ...)` says otherwise how it is to be, and `f.beast(hair="solid")`
-  keeps the locks of mesh. A game gets strips of it only where the coat is longer than 2.4 of the groom's cm (`TALL`); on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), each as fine as the picture is there (`uv.rs::FINER`: skin under long hair is laid half as fine as the rest, legs half as fine again, feet twice), grown by the
+  keeps the locks of mesh. A game gets it as layers and strips. The layers (`groom/pelt.rs`) are the skin's own surface twelve times over itself wherever hair
+  grows, face, ears and paws too, each farther out along the hair's lie, up to 3.4 of the groom's cm; one tiling picture of hairs says how high each reaches and a
+  layer's vertex colour how high it is, so they thin outward, and has the coat's colour as well. Strips lie over them only where the coat is longer than 3.6 cm (`TALL`). A coat has 126,000 triangles unasked, three
+  quarters of them its layers', and never more than half of what `done(tris=)` gives the figure; `f.groom("fur", tris=)` says another number. A sparser version has fewer and coarser layers, and under 12 % of
+  the triangles it is the painted skin with a few strips for its outline. Unreal gets a material of its own for both, `M_Art_Fur` (`unreal_py/art_fur.py`), rough and plain as here: `"cards": True` in a picture's `of` shows what a game has. Under it all, on legs, face and in the ear the hair is baked into the skin's own pictures (`rig/beast/nap.rs`: colour, height, roughness), each as fine as the picture is there (`uv.rs::FINER`: skin under long hair is laid half as fine as the rest, legs half as fine again, feet twice), grown by the
   same `Hide::hair` as the strands, so that no place is bare. Strands and strips go
   with the bones and with the shapes of the face (`Groom.stir`). A coat is drawn by the strand while a pixel is under 6 mm, which is a whole
   animal in a picture; farther off, and in a game, as strips (`groom/lay.rs`). A strip is cut along the
-  lie: from a root through strand after strand that lies in line, until it is some ten times as long as wide, and then the next is begun from a hair none
-  covers yet, so that they lie like tiles; as narrow as 50,000 triangles allow. Its picture has the locks of those strands in rows, each lock with a
-  width and a shade of its own, so that a copy of it 8 pixels wide still reads as hair; it is made as light as the skin's paint is there, its roots ragged,
+  lie: from a root through strand after strand that lies in line, until it is some six times as long as wide, and then the next is begun from a hair none
+  covers yet, so that they lie like tiles; as narrow as its triangles allow. Its picture has the locks of those strands in rows, few hairs side by side, each with a
+  point, a width and a shade of its own: a lock that ran together into one point would be a leaf from farther off; it is made as light as the skin's paint is there, its roots ragged,
   so that no line shows where strips begin. Over the edge of a furred ear hair grows outward; in its hollow none is long enough for a strip. The material says `coat`: it lies on a body, so Unreal lets no light through it.
   `motion.rs` is what such a body does by itself in every gait and act: shoulder blades that ride with the forelegs, wrists and hocks that
   fold in the swing, a neck that nods, a tail that follows, ears that go back at a gallop, wings that lie shut along the flanks and spread
@@ -369,7 +374,7 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   the same words give the same hair on any number of threads.
 - **Where long hair falls.** From a parting it rises before it falls; what grows in the front third comes down before the shoulders, the rest
   down the back, and drawn back it goes over the ears. The edge on the skin is of short fine hairs, and closer along a parting,
-  as one looks into it there.
+  as one looks into it there. Long hair waves from beside the face on, for above that its weight draws it straight, and neighbours wave nearly together.
 - **Grown by places of the face**, not by numbers of one skull: the hairline, the brow, the rims of the lids and the beard are asked of
   the face `human()` made. On another body the head is read off the skin its `head` bone holds; there brows and beards need `lines=`.
 - **Drawn** (`render/hair.rs`) as round lines in a tree of their own. Light off a hair, through it and back round its inside
@@ -377,14 +382,17 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   and not followed, which is where the speed and the quiet come from. `"exact": true` in the tests follows it. A strand thinner than a fifth
   of a pixel is drawn as fewer, thicker ones. Where a pixel is wider than 1.2 mm of a person, which is a whole figure in a picture of 1,000,
   the strips of a game are drawn instead: there they look the same and cost less.
-- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a braid or a dread a tube; the most seen get
-  the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
-  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle. One picture a material
+- **For a game** (`groom/cards.rs`, `sheet.rs`) small locks that lie together become one strip, a dread a tube, a hanging plait three of them that go over
+  and under each other; the most seen get the most triangles. Under them lie a few wide full ones, so that between two one sees hair; loose hairs have strips of their own, and so have the
+  short ones at the hairline. Curls closer than 3 cm are on the picture, and the strip goes along their middle;
+  round wider ones it winds like a ribbon, with its face outward, over full strips that hang straight. A point of a strip hangs on the bones of both places
+  of its guide that it lies between: by the nearer one alone, a lock that swings is bent into a zigzag. One picture a material
   (2048 or 4096 a side) holds real strands drawn flat, tuft by tuft with gaps between, for from a metre away tufts are what is seen: colour with
   alpha, normal, and (occlusion, roughness, how far across the picture the hair goes on its way down: a half is straight down). Each hair is a little
   rougher or smoother than `extras.relay.hair.rough`, which tells it from the next. A strip takes the picture drawn for one as wide and as dense, or a
   part of it, so a hair is as thick on each; the roots on it are laid where its own are, so that a parting stays a line. Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the
-  same strands. Strips are in the mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+  same strands. A wide curl's first strip is a band of all its hairs, with a round back. Under a beard, and as all of a stubble, lie patches of short
+  hairs drawn on the skin's own shape. Strips are in the mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
 - **Strips are lit as the hair on them** (`render/hair.rs`: `Strips`, `Sheaf`, `combed`), not as cloth: where a ray meets one it meets a hair of the
   picture's colour that goes the picture's way, with the hair round it as dense as the strips say (`extras.relay.hair.dense`: how much hair there is over
   what is shown of it). So a picture of the strips is as light as one of the strands, within a tenth. Of a thing there are many of (a crowd) they are cloth.
@@ -393,10 +401,14 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
 - **In Unreal** the strips get `M_Art_Hair`, of the engine's hair shading: which way a hair runs, how light strays in it and how much comes
   through. Its mask is dithered: as many pixels as hairs cover, others in each frame, which temporal smoothing (TSR, TAA; on by default)
   makes thin hair of. Without it (FXAA, MSAA) it shows as grain. It reads the way of each hair from the picture too.
-  `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with.
+  Near by a hair of the picture is there or not, as it is cut here (`Cut`), so that brows are hairs and no haze; a strip throws the shadow of
+  so many of its hairs (`Casts`), not of a board; the cap under the strips has no shine and is darker; and `Richer` keeps chestnut from the
+  grey the engine makes of it. The engine throws no light from hair on hair between strips, so every point of one says how much gets to it
+  through all the hair round it (`Air`; the first number of the second UV set): `Open` darkens colour and shine by that, which is what sets one
+  lock off from the next. Dark hair strays little (`Strays` goes by its colour), or its crown is straw. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
 
-Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
-stubble is only painted in a game, as fine as the skin's picture allows.
+Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light, and at the parting,
+which ends in steps.
 
 ## Shoes and gloves
 
@@ -523,11 +535,28 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   its rows stay further apart than what was thinned away between them, so no strip of it can turn over. How a point looks counts as
   well as where it is, for the inner side is a millimetre behind the outer.
   `f.done(full=True)`, or no `texture()`, keeps every triangle.
+  `f.done(tris=)` thins the whole once more, after its pictures are baked (`solid.rs`, `thinned`): creases may go for that, but never an edge at which
+  a picture is cut or one material meets another. A face with a corner on another piece of the picture shows a strip of everything between the two.
+- **Fingers.** One scale over each bone, whose upper end is a ball about the knuckle there (`cap=80`): it turns under the lip of the scale before it, or
+  of the plate on the back of the hand, so nothing opens in a fist. Each stands a little nearer to the finger than the one before it.
+- **A collar** is narrow lames round the neck over one broad plate (`yoke=.52`, the share of the last lame). What the shoulders take of its length they take
+  of that plate, so the lames above it stay level. A vambrace under a gauntlet ends inside its cuff.
+- **A gorget** is three plates: `gorget_neck`, three lames that stand round the neck, and under it `gorget` on the chest and `gorget_back`, hinged on the left
+  shoulder and shut by a hasp with a turning pin on the right (`strap.rs`, `shut`). A word for `gorget` is for the plate on the chest; the collar takes its lames and rims.
+- **Cloth under plates** (`rig/press.rs`). A plate that is strapped on is made round the cloth as its straps draw it in (`drawn`), and the cloth then goes in under it
+  (`strapped`), between its points too. What hangs, a tasset, is made round the cloth as it hangs.
+- **Where blows land** (`mark:struck`): shoulders, knees, elbows and fists, and what looks up or ahead. Metals put their dents and scratches there, and rust stays off it.
+- **Room in the picture.** On a figure with plates what hardly anybody sees, the inside and under another piece, is laid out up to three times coarser, and small lames up to twice finer (`uv::SEEN`).
+- **A word for a whole suit** (`flutes=`, `rim=`, `cusp=`) is of its great plates: fingers, the back of the hand and the foot take it as far as they are large
+  enough, and flutes are never deeper than a fifth of how far apart they are.
 - **Lames that slip** (`rig/slip.rs`). A turn alone would lift one end of a shoulder's lame through the one over it, for a shoulder is not round about
   its joint. In every frame each slips under the one above by the least that keeps its sheet and its rivets below that. A gorget's, held above and below, give half each.
+  Of what hangs, a lame that would lie through the one above it pushes that one round on its straps (`harness.rs`).
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates. Plates are made in the order they
   lie on each other (`above`), whichever was asked for first: a gorget rests on its breastplate.
-- **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
+- **What is drawn on a plate** goes by how it would lie flat (`forge/sheet.rs`, `lays`): along its middle by the length it really has there, unrolled where it
+  goes far out as it goes down, and left as it was where that would only pull it out of shape.
+- **What closes it.** What is open at its side, one's own plate too unless it lies on another, gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
   taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
   `armor("belt")` is such a strap all the way round, its buckle in front: of the material it was asked in, or of the straps' in a set.
 - **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck
@@ -654,7 +683,7 @@ with its own bones, paint and clips, in some eight lines. `crates/relay-art/reci
 - **Rams and hoses** (`hold.rs`) are laid after a clip is settled, also one written by hand. A ram has a bone at each end, and each is turned to
   look at the other. A hose has five bones between its two nuts: it leaves both the way it is screwed in, and hangs with the length it has.
 - **Triangles** (`tris=`). The robot is made anew at a lower level of detail until it fits: round things get fewer sides, small work is left out.
-  `done(lods=[.5, .2])` thins the result further.
+  `done()` thins the result to `lods=[.5, .2]` by itself; `lods=[]` leaves that out.
 - **Clips** (`moves.rs`). Each frame puts the feet first, where the walk's plan has them, then bends the legs to reach. A foot that carries stays
   where it is, and the body leans and sinks over it. A spider has two sets of legs that take turns. `speed` changes the length of a step and how
   many there are.
@@ -1078,7 +1107,7 @@ and every option. It is said once (`tex/stuff.rs`) and read by all that draws or
 | --- | --- | --- | --- |
 | `sheer` | alpha, BLEND, two-sided, `diffuse_transmission` | `M_Art_Sheer`: translucent, lit at each pixel, two-sided foliage, denser from the side as the eye here has it | alpha (over half dense: also in the depth picture and in shadow), two-sided, backlight |
 | `glass` | `transmission`, `volume`, `ior` | `M_Art_Glass`: thin translucent, its tint by its depth, and what is behind it bent by how thick and how round the mesh is | alpha and refraction by `ior`; its colour is laid on so that white behind it has it |
-| `soft` | `extras.relay` (`soft`, `under`; `soft_on` where only one fine tile of the set is skin) | `M_Art_Skin` and a profile `SSP_<name>` in true size | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
+| `soft` | `extras.relay` (`soft`, `under`; `soft_on` where only one fine tile of the set is skin) | `M_Art_Skin` and a profile `SSP_<name>` in true size; on a living skin less wide and with two sharper shines, so that pores show, and as red as here (`Flesh`) | subsurface scattering, skin mode for what is red under it, light through what is thin; a leaf gets backlight |
 | `coat` | `clearcoat` | `M_Art_Coat`: clear coat | clear coat |
 | `sheen` | `sheen` | `M_Art_Cloth`: a plain surface with the sheen laid over its colour, not the engine's cloth, which has no shine | a small shader, `relay_art_cloth.gdshader`; with `sheer`, `soft` or a coat a faint rim |
 | `cut` and `tex.layer(alpha=)` | MASK, two-sided, alpha in the colour picture | `M_Art_Leaf`: masked, two-sided foliage | alpha scissor, two-sided |
@@ -1521,7 +1550,8 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   soot, so a torch's iron stays iron. What a thing is made of is read from the tiles its texture lies on, through moss, dirt and wax, or from its
   material's name. A bed of coals lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that
   models its own. A flame in a hand and a wick have none. In Unreal it is a decal (`M_FX_Coals`), which cannot tell wood from stone: near the
-  fire all is charred, farther out all is sooty. An explosion scorches what is near it by the same code.
+  fire all is charred, farther out all is sooty. What stands round a fire throws a shadow there only with
+  MegaLights and hardware ray tracing on in the project; the import says so where they are off. An explosion scorches what is near it by the same code.
 - A flame `at` a thing by its name burns at that thing's foot; one like a torch climbs to the height of what it burns on.
 - **Film makes fire pale**: `tone="agx"` turns yellow to cream, so under it a fire's own colours are redder (`Now::film`).
 - **In the air** (`fx/flying.rs`). They fill the world and not the picture: so many to a cube of it, the same cube over

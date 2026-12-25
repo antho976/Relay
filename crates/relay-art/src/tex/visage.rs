@@ -248,16 +248,16 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     // Each person has moles and blotches of their own.
     let seed = k.seed.wrapping_mul(97).wrapping_add(r.own().wrapping_mul(7919));
     let n = |kind: Kind, size: f64, s: u32| Field::noise(kind, size, seed.wrapping_add(s));
-    let drawn = |what: What, much: f64, long: f64, s: u32| on(Visage::Drawn(Drawn { what, much, long, masc: if matches!(what, What::Brow) { masc * (1. - 0.7 * young) } else { masc }, seed: seed.wrapping_add(s), cm }));
+    let drawn = |what: What, much: f64, long: f64, s: u32| on(Visage::Drawn(Drawn { what, much, long, masc: if matches!(what, What::Brow) { growth::brow_of(r) as f64 } else { masc }, seed: seed.wrapping_add(s), cm }));
     let mut put = |l: Layer| coats.push(l);
     let tint = |mask: Field, by: f64| Layer { color: one(blood), mask: Some(mask * by), ..Default::default() };
     let shade = |c: Rgb, mask: Field| Layer { color: one(c), multiply: true, mask: Some(mask), ..Default::default() };
 
     // ---- the zones of a face: red where blood is near, yellow over bone, blue and brown round the eyes
-    let warm = eggs(&[[0., -11.1, -4.0, 1.7, 1.8, 1.5, 0.62], [1.7, -9.9, -4.0, 1.1, 1.5, 1.2, 0.62], [4.3, -7.9, -3.2, 2.9, 3.0, 2.4, 0.62], [7.4, 0.8, -1.0, 1.9, 3.2, 4.0, 1.0], [0., -9.6, -10.2, 1.9, 1.8, 1.4, 0.35], [0.95, -10., -5.4, 1.2, 1.4, 0.9, 0.35], [3.3, -8.8, 0.8, 2.2, 1.6, 0.8, 0.05], [0., -9.6, 1.6, 1.4, 1.6, 1.4, 0.22]]);
-    let patchy = n(Kind::Fbm, 0.016, 201) * 0.6 + n(Kind::Fbm, 0.0035, 202) * 0.18 + Field::Num(0.18);
+    let warm = eggs(&[[0., -11.1, -4.0, 1.7, 1.8, 1.5, 0.62], [1.7, -9.9, -4.0, 1.1, 1.5, 1.2, 0.62], [4.3, -7.9, -3.2, 2.9, 3.0, 2.4, 0.62], [7.4, 0.8, -1.0, 1.9, 3.2, 4.0, 1.0], [0., -9.6, -10.2, 1.9, 1.8, 1.4, 0.35], [0.95, -10., -5.4, 1.2, 1.4, 0.9, 0.35], [2.4, -9.2, -6.2, 3.0, 2.2, 2.6, 0.30], [3.3, -8.8, 0.8, 2.2, 1.6, 0.8, 0.05], [0., -9.6, 1.6, 1.4, 1.6, 1.4, 0.22]]);
+    let patchy = n(Kind::Fbm, 0.016, 201) * 0.38 + n(Kind::Fbm, 0.0035, 202) * 0.16 + Field::Num(0.30);
     // On a hide that is no colour of flesh so much blood would be a painted patch.
-    let rosy = if crate::rig::human::brute::of(&r.kind).is_some() { 0.40 } else { 1. };
+    let rosy = if crate::rig::human::brute::of(&r.kind).is_some() { 0.20 } else { 1. };
     put(tint(warm.clone() * patchy, (0.35 + 0.75 * k.blush) * rosy));
     let over_bone = eggs(&[[0., -9., 5.2, 6.4, 5., 3.6, 0.8], [0.5, -10.4, -1.2, 1.1, 2., 2.2, 0.5], [0., -9.5, -8.6, 2.6, 2., 0.9, 0.5], [3.4, -8.7, 2.1, 2.8, 2., 1.0, 0.4]]);
     put(Layer { color: one(if red { to(c, [0.93, 0.80, 0.60].map(|x: f64| x * (light / 0.35).min(1.)), 0.30) } else { to(c, [1.; 3], 0.08) }), mask: Some(over_bone * 0.45), ..Default::default() });
@@ -285,19 +285,19 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     let open = eggs(&[[0.6, -10.9, -3.4, 1.9, 2., 2.4, 1.], [2.9, -8.9, -3.2, 2.1, 2., 2.2, 0.9], [0., -9.6, -10.0, 2.2, 1.8, 1.6, 0.6], [0., -9.4, 4., 4.5, 3., 3.2, 0.5]]) * (1. - 0.75 * young);
     let pores = Field::Noise(Pattern { share: 0.60, seed: seed.wrapping_add(209), ..Pattern::new(Kind::Spots, 0.00082) }).step(0.05, 0.8);
     let bare = on(Visage::Lip).step(1.05, 1.3);
-    put(Layer { height: Some(n(Kind::Cracks, 0.0008, 217).step(0.02, 0.35) * 0.7e-5), fill: 0., mask: Some(bare.clone()), ..Default::default() });
-    put(Layer { height: Some(pores.clone() * -8e-5), fill: 0., mask: Some(open.clone() * bare), ..Default::default() });
+    put(Layer { height: Some(n(Kind::Cracks, 0.0008, 217).step(0.02, 0.35) * 1.6e-5), fill: 0., mask: Some(bare.clone()), ..Default::default() });
+    put(Layer { height: Some(pores.clone() * -1.5e-4), fill: 0., mask: Some(open.clone() * bare), ..Default::default() });
     put(shade([0.66, 0.50, 0.44], open * pores * (0.30 + 0.16 * masc)));
 
     // ---- where it shines and where it is dull
     let oil = eggs(&[[0., -9.3, 4., 4.2, 3., 3.4, 0.7], [0., -11., -3., 1.7, 2., 3.4, 1.], [3.9, -8.3, -1.9, 2., 2., 1.3, 0.55], [0., -9.6, -10.2, 1.7, 1.8, 1.3, 0.5]]);
-    put(Layer { rough: Some(Field::Num((if rosy < 1. { 0.42 } else { 0.34 } + 0.25 * (k.rough - 0.5)).clamp(0.1, 1.))), mask: Some(oil * (n(Kind::Fbm, 0.004, 211) * 0.4 + Field::Num(0.6)) * (0.88 + 0.10 * masc - 0.4 * young)), ..Default::default() });
+    put(Layer { rough: Some(Field::Num((if rosy < 1. { 0.52 } else { 0.34 - 0.07 * (light / 0.35).min(1.) } + 0.25 * (k.rough - 0.5)).clamp(0.1, 1.))), mask: Some(oil * (n(Kind::Fbm, 0.004, 211) * 0.4 + Field::Num(0.6)) * (0.88 + 0.10 * masc - 0.4 * young)), ..Default::default() });
     put(Layer { rough: Some(Field::Num((0.62 + 0.25 * (k.rough - 0.5)).clamp(0.1, 1.))), mask: Some(eggs(&[[5.4, -5.6, -5.4, 3., 4., 3.6, 0.7]]) * 0.8), ..Default::default() });
 
     // ---- beard, scalp and brows, hair by hair over their own shade
     let hair = |mask: Field, c: Rgb| Layer { color: one(c), rough: Some(Field::Num(0.5)), height: Some(Field::Num(6e-5)), mask: Some(mask), ..Default::default() };
     // A child's brows are thin.
-    let thick = masc * (1. - 0.7 * young);
+    let thick = growth::brow_of(r) as f64;
     let shaved = if r.age > 16. { ((masc - 0.45) / 0.55).clamp(0., 1.) } else { 0. };
     let blue = [0.66, 0.69, 0.74];
     if shaved > 0. || k.stubble > 0. {
@@ -314,7 +314,7 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     if !k.fine_brows { put(hair(drawn(What::Brow, 1. - 0.25 * old.min(1.), 1., 214) * 0.94, brown.map(|x| x * 0.85))) }
 
     // ---- lips: a soft edge, a pale line over it, creases down them, dark between
-    let lips = k.lips.unwrap_or_else(|| if red { [c[0] * 0.80, c[1] * (0.56 - 0.06 * pale), c[2] * (0.80 - 0.06 * pale)] } else {
+    let lips = k.lips.unwrap_or_else(|| if red { [c[0] * (0.80 - 0.08 * masc), c[1] * (0.60 - 0.06 * pale - 0.05 * masc), c[2] * (0.70 - 0.06 * pale - 0.06 * masc)] } else {
         let own = if rosy < 1. { [c[0] * 0.66, c[1] * 0.42, c[2] * 0.52] } else { [c[0] * 0.80, c[1] * 0.58, c[2] * 0.62] };
         // A brute's are bare and thick: the flesh of its mouth goes on out over them.
         if crate::rig::human::brute::of(&r.kind).is_some() { to(own, [0.30, 0.072, 0.060].map(|x: f64| x * (0.45 + 2.2 * light).min(1.)), 0.30) } else { own }
@@ -323,7 +323,7 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     let corners = eggs(&[[2.72, -9.1, -7.08, 0.85, 1.1, 0.7, 1.]]);
     let creases = Field::Noise(Pattern { stretch: [1., 5., 7.], octaves: 3, seed: k.seed + 46, ..Pattern::new(Kind::Fbm, 0.0015) });
     put(Layer { color: one(to(c, [1.; 3], 0.16)), mask: Some(lip().step(1.02, 1.16) * lip().step(1.5, 1.2) * 0.07), ..Default::default() });
-    let much = if k.lips.is_some() { 0.92 } else { 0.56 + 0.30 * (1. - masc) };
+    let much = if k.lips.is_some() { 0.92 } else { 0.62 + 0.14 * (1. - masc) };
     put(Layer { color: Some(Paint::Ramp(creases.clone() * 0.8 + n(Kind::Fbm, 0.006, 215) * 0.2, vec![lips.map(|x| x * 0.62), lips, to(lips, [1., 0.85, 0.82], 0.10)])), rough: Some(creases.clone() * -0.12 + Field::Num(0.35)), height: Some(creases.step(0.25, 0.6) * 1.5e-4), mask: Some((lip() + n(Kind::Fbm, 0.0024, 218) * 0.34 + corners.clone() * 0.55).step(1.34, 0.92) * (n(Kind::Fbm, 0.0028, 216) * 0.20 + Field::Num(0.84)) * much), fill: 0.6, ..Default::default() });
     // The dark between them is no red: what light gets in there goes round in flesh and comes out red by itself.
     put(shade([0.26, 0.19, 0.20], lip().step(0.24, 0.0) * 0.80));
@@ -336,7 +336,7 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     let lid = || on(Visage::Lid);
     let upper = || lid().step(5.1, 5.);
     let rim = lid().step(0.24, 0.08) + lid().step(10.24, 10.08) * lid().step(5., 5.1);
-    put(Layer { color: one(if red { to(to(c, blood, 0.5), [0.42, 0.28, 0.25], 0.5) } else { blood }), rough: Some(Field::Num(0.10)), mask: Some(rim * 0.6), ..Default::default() });
+    put(Layer { color: one(if red { to(to(c, blood, 0.25), [0.40, 0.29, 0.26], 0.5) } else { blood }), rough: Some(Field::Num(0.05)), mask: Some(rim * 0.5), ..Default::default() });
     // Behind the edge the lid's lining is the white of the eye going on, redder toward the nose.
     let corner = eggs(&[[1.75, -7.7, -0.1, 0.75, 1.4, 0.8, 1.]]).step(0., 0.7);
     put(Layer { color: Some(Paint::Ramp(corner, vec![[0.31, 0.24, 0.215], [0.42, 0.215, 0.185]])), rough: Some(Field::Num(0.14)), mask: Some((lid().step(0.10, -0.04) + lid().step(10.10, 9.96) * lid().step(5., 5.1)).step(0., 1.)), ..Default::default() });
@@ -344,6 +344,8 @@ pub fn face(r: &HumanRecipe, k: &Looks, cm: f64, skin: Vec<Layer>) -> Vec<Layer>
     // Between that and the lashes the edge is thin skin, redder than the cheek and no paler.
     put(tint(lid().step(0.75, 0.30) * lid().step(0.05, 0.25) + lid().step(10.9, 10.35) * lid().step(5., 5.1), 0.08));
     put(shade([0.46, 0.34, 0.31], lid().step(10.22, 10.38) * lid().step(10.62, 10.42) * lid().step(5., 5.1) * (0.40 - 0.12 * masc)));
+    // Light goes round in so thin a fold and comes out red: the lid is browner and cooler to make up for it.
+    put(shade([0.74, 0.86, 0.92], lid().step(0.35, 0.75) * lid().step(2.3, 1.2) * upper() * 0.40));
     put(shade([0.56, 0.59, 0.62], lid().step(0.80, 0.98) * lid().step(1.35, 1.04) * upper() * (0.42 * (1. - 0.85 * r.face("eye_fold").clamp(0., 1.) as f64))));
     coats
 }

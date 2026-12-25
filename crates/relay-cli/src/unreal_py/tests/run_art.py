@@ -153,7 +153,7 @@ class MaterialInstanceConstant(Asset):
 
 class SubsurfaceProfile(Asset):
     def __init__(self):
-        Asset.__init__(self, settings=Obj(**dict.fromkeys(("enable_burley", "enable_mean_free_path", "surface_albedo", "mean_free_path_color", "mean_free_path_distance", "world_unit_scale"))))
+        Asset.__init__(self, settings=Obj(**dict.fromkeys(("enable_burley", "enable_mean_free_path", "surface_albedo", "mean_free_path_color", "mean_free_path_distance", "world_unit_scale")), roughness0=0.75, roughness1=1.3, lobe_mix=0.85))
 
 
 class LevelSequence(Asset):
@@ -676,7 +676,7 @@ fake.__dict__.update(
     MaterialFactoryNew=Obj, MaterialInstanceConstantFactoryNew=Obj, LinearColor=lambda r, g, b, a=1.0: Obj(r=r, g=g, b=b, a=a),
     MaterialShadingModel=names("MSM_DEFAULT_LIT", "MSM_TWO_SIDED_FOLIAGE", "MSM_THIN_TRANSLUCENT", "MSM_SUBSURFACE_PROFILE", "MSM_CLEAR_COAT", "MSM_CLOTH", "MSM_HAIR"), TranslucencyLightingMode=names("TLM_SURFACE_PER_PIXEL_LIGHTING"),
     MaterialTranslucencyPass=names("MTP_BEFORE_DOF", "MTP_AFTER_DOF"), RefractionMode=names("RM_2D_OFFSET"), CustomInput=lambda: Obj(input_name=None), CustomMaterialOutputType=names("CMOT_FLOAT1", "CMOT_FLOAT2", "CMOT_FLOAT3", "CMOT_FLOAT4"), SubsurfaceProfileFactory=Obj,
-    MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
+    TextureMipValueMode=names("TMVM_NONE", "TMVM_MIP_BIAS"), MaterialSamplerType=names("SAMPLERTYPE_COLOR", "SAMPLERTYPE_NORMAL", "SAMPLERTYPE_MASKS", "SAMPLERTYPE_LINEAR_COLOR"), BlendMode=names("BLEND_OPAQUE", "BLEND_MASKED", "BLEND_TRANSLUCENT"),
     TextureCompressionSettings=names("TC_DEFAULT", "TC_NORMALMAP", "TC_MASKS", "TC_BC7", "TC_VECTOR_DISPLACEMENTMAP"), PropertyAccessChangeNotifyMode=names("ALWAYS", "DEFAULT", "NEVER"), TextureMipGenSettings=names("TMGS_NO_MIPMAPS"), TextureFilter=names("TF_BILINEAR"), TextureGroup=names("TEXTUREGROUP_WORLD"), NaniteFallbackTarget=names("PERCENT_TRIANGLES"),
     AnimPoseSpaces=names("LOCAL"), AnimPoseEvaluationOptions=lambda: Obj(should_retarget=False, optional_skeletal_mesh=None),
     AnimPoseExtensions=Obj(get_anim_pose_at_time=lambda clip, t, options: Pose(clip, t), get_bone_names=lambda pose: list(pose.local), get_bone_pose=lambda pose, bone, space: moved(pose.local[bone])),
@@ -688,11 +688,12 @@ fake.__dict__.update(
         get_material_instance_vector_parameter_value=lambda mi, name: mi.values[name], get_material_instance_scalar_parameter_value=lambda mi, name: mi.values[name], get_material_instance_texture_parameter_value=lambda mi, name: mi.values.get(name),
         get_material_instance_static_switch_parameter_value=lambda mi, name: mi.values.get(name, False), set_material_instance_static_switch_parameter_value=set_value,
         get_texture_parameter_names=lambda m: ["Albedo Texture", "Normal"], get_vector_parameter_names=lambda m: ["Tint"], get_scalar_parameter_names=lambda m: ["Roughness Amount"]),
-    **nodes(MaterialExpressionTextureCoordinate=(), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
-            MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type"),
+    **nodes(MaterialExpressionTextureCoordinate=("coordinate_index",), MaterialExpressionMultiply=("const_a", "const_b"), MaterialExpressionDivide=("const_a", "const_b"), MaterialExpressionMax=("const_a", "const_b"), MaterialExpressionPower=("const_exponent",),
+            MaterialExpressionScalarParameter=("parameter_name", "default_value"), MaterialExpressionVectorParameter=("parameter_name", "default_value"), MaterialExpressionTextureSampleParameter2D=("parameter_name", "texture", "sampler_type", "mip_value_mode", "const_mip_value"),
             MaterialExpressionLinearInterpolate=("const_a", "const_b", "const_alpha"), MaterialExpressionCustom=("code", "inputs", "output_type", "description"), MaterialExpressionSceneDepth=(), MaterialExpressionLandscapeLayerBlend=("layers",),
             MaterialExpressionConstant=("r",), MaterialExpressionConstant2Vector=("r", "g"), MaterialExpressionSubtract=("const_a", "const_b"), MaterialExpressionAppendVector=(), MaterialExpressionMakeMaterialAttributes=(), MaterialExpressionFresnel=("exponent", "base_reflect_fraction"), MaterialExpressionOneMinus=(), MaterialExpressionSquareRoot=(), MaterialExpressionSaturate=(), MaterialExpressionThinTranslucentMaterialOutput=(), MaterialExpressionDDX=(), MaterialExpressionDDY=(), MaterialExpressionAdd=("const_a", "const_b"),
             MaterialExpressionTextureObjectParameter=("parameter_name", "texture", "sampler_type"), MaterialExpressionComponentMask=("r", "g", "b", "a"), MaterialExpressionStaticSwitchParameter=("parameter_name", "default_value"),
+            MaterialExpressionShadowReplace=(),
             MaterialExpressionClamp=("min_default", "max_default")),
     load_module=lambda name: None, Vector=newer.Vector, Quat=newer.Quat, Rotator=newer.Rotator, Transform=newer.Transform, IntPoint=newer.IntPoint, ScopedEditorTransaction=newer.ScopedEditorTransaction,
     AggCollisionShape=newer.AggCollisionShape, ConstraintFrame=newer.ConstraintFrame, AngularConstraintMotion=newer.AngularConstraintMotion, LinearConstraintMotion=newer.LinearConstraintMotion, ConstraintInstanceBlueprintLibrary=newer.ConstraintInstanceBlueprintLibrary,
@@ -873,7 +874,8 @@ for version in (8, 9):
     # Of hair the normal is which way it runs, tipped by which hair it is; wet, it shines more and lets less through.
     hair, runs = world["/Game/Relay/M_Art_Hair"], None
     runs = hair.pins["MP_NORMAL"][0] if version >= 9 else hair.pins["MP_MATERIAL_ATTRIBUTES"][0].fed["Normal"]
-    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart")], [0.65, 0.425, 5.0]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check((hair.shading_model, hair.two_sided, hair.dither_opacity_mask, sorted(runs.fed)) == ("MSM_HAIR", True, True, ["A", "B"]) and near([ours("Hair").values[k] for k in ("Shine", "Through", "Apart", "Cut")], [0.34, 0.35, 5.0, 0.36]), "hair is shaded as hair: %s" % ours("Hair").values)
+    check(hair.pins["MP_OPACITY_MASK"][0].cls.name == "MaterialExpressionShadowReplace" and sorted(hair.pins["MP_OPACITY_MASK"][0].fed) == ["Default", "Shadow"], "hair throws less shadow than a board")
     # 5.8 has no name for the pins of a coat: there they go in with all the others, as one bundle.
     coat = world["/Game/Relay/M_Art_Coat"].pins
     bundle = coat.get("MP_MATERIAL_ATTRIBUTES", (None,))[0]

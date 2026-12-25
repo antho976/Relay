@@ -67,6 +67,9 @@ pub struct Stuff {
     /// The colour of its points says something to it: covers and water, which read it themselves.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub marks: bool,
+    /// The leaves that wear it, whose picture it has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaf: Option<super::leafage::Leafage>,
     #[serde(skip)]
     pub span: Span,
 }
@@ -80,7 +83,7 @@ like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace
           clear: glass optic(a coated lens) frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
 leaves: foliage ivy fern fallen needles petals straw cushion (moss) (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
   a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
-plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather
+plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather; wet: a dark shine over stone that water runs on
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
 glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
@@ -110,7 +113,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "cushion", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "optic", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava", "wet"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -161,6 +164,8 @@ impl Stuff {
             "enamel" => Stuff { color: c(0.70, 0.64, 0.49), rough: Some(0.45), ..s },
             "ink" => Stuff { color: c(0.012, 0.011, 0.010), rough: Some(0.6), ..s },
             "wood" => Stuff { color: c(0.30, 0.17, 0.08), rough: Some(0.6), ..s },
+            // Over stone that water runs on: darker, and it shines.
+            "wet" => Stuff { color: c(0.022, 0.021, 0.018), rough: Some(0.16), sheer: 0.42, ..s },
             "feather" => Stuff { color: c(0.55, 0.51, 0.44), rough: Some(0.8), through: 0.2, two_sided: Some(true), ..s },
             "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
             "lava" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.24, 0.02), power: Some(7.), ..s },
@@ -272,7 +277,10 @@ impl Stuff {
         }
         if self.marks || self.through > 0. || self.other.is_some() { own.insert("marks".into(), json!(true)); }
         if self.through > 0. { own.insert("through".into(), json!(r(self.through))); }
-        if let Some(o) = self.other { own.insert("other".into(), json!(three(o))); }
+        // One with a picture of its leaves has its own colour in that, and says how much of it the other one is.
+        let pictured = self.leaf.is_some() && painted;
+        if let Some(o) = self.other { own.insert("other".into(), json!(three(if pictured { let c = self.guess().0; std::array::from_fn(|k| o[k] / c[k].max(1e-3)) } else { o }))); }
+        if pictured { own.insert("leaf".into(), json!(true)); }
         if !m["extras"].is_object() {
             m["extras"] = json!({});
         }
@@ -389,7 +397,7 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
 }
 
 /// A painted material as one colour, one roughness and one metal: what most of it is.
-pub(super) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
+pub(crate) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
     let mut s = Stuff { name: name.to_string(), ..Default::default() };
     for l in m.layers.iter().filter(|l| !l.multiply && l.alpha.is_none()) {
         let much = l.mask.as_ref().map_or(1., |m| usual(m).clamp(0., 1.));
@@ -459,6 +467,8 @@ pub fn dressed(glb: Vec<u8>, stuffs: &[Stuff]) -> Vec<u8> {
     let end = 20 + u32::from_le_bytes([glb[12], glb[13], glb[14], glb[15]]) as usize;
     let Some(mut doc) = glb.get(20..end).and_then(|t| serde_json::from_slice::<Value>(t).ok()) else { return glb };
     let mut said = vec![false; doc["materials"].as_array().map_or(0, Vec::len)];
+    let mut more = Vec::new();
+    leafed(&mut doc, stuffs, glb.len() - (end + 8).min(glb.len()), &mut more);
     for (m, y) in doc["materials"].as_array_mut().into_iter().flatten().zip(&mut said) {
         if let Some(s) = stuffs.iter().find(|s| m["name"] == *s.name) {
             s.onto(m);
@@ -477,14 +487,45 @@ pub fn dressed(glb: Vec<u8>, stuffs: &[Stuff]) -> Vec<u8> {
     while !text.len().is_multiple_of(4) {
         text.push(b' ');
     }
-    let mut out = Vec::with_capacity(20 + text.len() + glb.len() - end);
+    let mut out = Vec::with_capacity(20 + text.len() + glb.len() - end + more.len());
     out.extend_from_slice(&glb[..8]);
-    out.extend_from_slice(&((20 + text.len() + glb.len() - end) as u32).to_le_bytes());
+    out.extend_from_slice(&((20 + text.len() + glb.len() - end + more.len()) as u32).to_le_bytes());
     out.extend_from_slice(&(text.len() as u32).to_le_bytes());
     out.extend_from_slice(b"JSON");
     out.extend_from_slice(&text);
+    let bin = out.len();
     out.extend_from_slice(&glb[end..]);
+    if !more.is_empty() {
+        out.extend_from_slice(&more);
+        let long = (out.len() - bin - 8) as u32;
+        out[bin..bin + 4].copy_from_slice(&long.to_le_bytes());
+    }
     out
+}
+
+/// Lays the pictures of their leaves on the materials that have some and are not painted: put after what the file holds, `had` bytes.
+fn leafed(doc: &mut Value, stuffs: &[Stuff], had: usize, more: &mut Vec<u8>) {
+    for i in 0..doc["materials"].as_array().map_or(0, Vec::len) {
+        let m = &doc["materials"][i];
+        let Some((s, leaf)) = stuffs.iter().find(|s| m["name"] == *s.name).and_then(|s| Some((s, s.leaf?))) else { continue };
+        if m["pbrMetallicRoughness"]["baseColorTexture"].is_object() { continue }
+        let (color, rough, _) = s.guess();
+        let made = leaf.pictures(color, s.other.unwrap_or(color));
+        let mut add = |doc: &mut Value, bytes: &[u8], end: &str| -> Value {
+            for k in ["bufferViews", "images", "textures"] { if !doc[k].is_array() { doc[k] = json!([]) } }
+            let list = |doc: &mut Value, k: &str, v: Value| -> usize { let a = doc[k].as_array_mut().expect("just made"); a.push(v); a.len() - 1 };
+            let view = list(doc, "bufferViews", json!({"buffer": 0, "byteOffset": had + more.len(), "byteLength": bytes.len()}));
+            more.extend_from_slice(bytes);
+            while !more.len().is_multiple_of(4) { more.push(0) }
+            let image = list(doc, "images", json!({"mimeType": "image/png", "name": format!("T_{}_{end}", bare(&s.name)), "bufferView": view}));
+            json!({"index": list(doc, "textures", json!({"source": image}))})
+        };
+        let (color, way) = (add(doc, &made[0], "BC"), add(doc, &made[1], "N"));
+        let m = &mut doc["materials"][i];
+        m["pbrMetallicRoughness"] = json!({"baseColorTexture": color, "metallicFactor": 0., "roughnessFactor": (rough * 1e4).round() / 1e4});
+        m["normalTexture"] = way;
+    }
+    if !more.is_empty() { doc["buffers"][0]["byteLength"] = json!(had + more.len()) }
 }
 
 /// Whether a file's material was said by a recipe of this crate.
@@ -497,7 +538,8 @@ pub fn is_said(m: &Value) -> bool {
 /// it goes as two more pairs of UVs, which no viewer lays on and no engine takes for a colour to bend: Unreal
 /// keeps a mesh's colours as sRGB. They are the same bytes, looked at by twos.
 pub fn uncoloured(doc: &mut Value, accessors: &mut Vec<Value>, views: &mut [Value]) {
-    let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(is_said).collect();
+    // A coat's layers are coloured by their points alone.
+    let said: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| is_said(m) && !crate::groom::pelt::is_pelt(m)).collect();
     let read: Vec<bool> = doc["materials"].as_array().into_iter().flatten().map(|m| m["extras"]["relay"]["marks"] == true).collect();
     let mut twos: Vec<(u64, usize)> = Vec::new();
     for p in doc["meshes"].as_array_mut().into_iter().flatten().flat_map(|m| m["primitives"].as_array_mut().into_iter().flatten()) {
@@ -559,6 +601,10 @@ pub fn over(said: &Value, painted: Value) -> Value {
     }
     if there.as_f64().is_some_and(|a| a < 1.) {
         out["pbrMetallicRoughness"]["baseColorFactor"] = json!([1., 1., 1., there]);
+    }
+    if crate::groom::pelt::is_pelt(said) {
+        out["doubleSided"] = said["doubleSided"].clone();
+        out["pbrMetallicRoughness"]["baseColorFactor"] = said["pbrMetallicRoughness"]["baseColorFactor"].clone();
     }
     if hair { out["pbrMetallicRoughness"]["metallicFactor"] = json!(0.) }
     out

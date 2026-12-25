@@ -47,10 +47,10 @@ fn worst(f: &Figure, part: &[u32], k: u32) -> Option<Cut> {
 }
 
 /// Whether a line of places is that of a shawl: round behind the neck, from the one arm to the other.
-fn shawl(h: &Hang) -> bool {
+pub(crate) fn shawl(along: &[String], long: f64) -> bool {
     let of = |s: &String, all: &[&str]| all.iter().any(|a| s.to_lowercase().starts_with(a));
     let arm = ["upperarm", "lowerarm", "hand", "clavicle"];
-    h.along.len() > 2 && h.h < 0.8 && h.along.first().is_some_and(|s| of(s, &arm)) && h.along.last().is_some_and(|s| of(s, &arm)) && h.along[1..h.along.len() - 1].iter().any(|s| of(s, &["neck", "spine", "head"]))
+    along.len() > 2 && long < 0.8 && along.first().is_some_and(|s| of(s, &arm)) && along.last().is_some_and(|s| of(s, &arm)) && along[1..along.len() - 1].iter().any(|s| of(s, &["neck", "spine", "head"]))
 }
 
 /// What is wrong with each cloth of a figure that was hung: `hung` has its part and its line.
@@ -59,7 +59,7 @@ pub fn hung(f: &Figure, hung: &[(usize, &Hang)]) -> Option<Said> {
     let mut findings = Vec::new();
     for (k, h) in hung {
         let name = f.parts.get(*k).filter(|n| !n.is_empty()).map_or("a hung cloth", String::as_str);
-        let (round, size) = (shawl(h), super::poke::size(f));
+        let (round, size) = (shawl(&h.along, h.h), super::poke::size(f));
         let instead = if round { "cloth.wear(\"shawl\", on=f): it lies round the shoulders, crosses in front and goes with the arms" } else { "hang it clear of the arms: along= places further in or with an offset out; for what is worn there are cloth.wear(\"shawl\") and cloth.wear(\"apron\")" };
         if let Some(c) = worst(f, part, *k as u32).filter(|c| c.long > SEEN[0] * size) {
             let v = f.mesh.face_verts(c.face)[0] as usize;

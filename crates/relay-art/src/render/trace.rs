@@ -82,7 +82,7 @@ fn weigh(a: f32, b: f32) -> f32 {
 
 /// What the mesh's colour says at a place.
 #[inline]
-fn marks(f: &super::scene::Face, m: &Met) -> V3 {
+fn marks4(f: &super::scene::Face, m: &Met) -> [f32; 4] {
     let w = 1. - m.u - m.v;
     std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.)
 }
@@ -268,7 +268,7 @@ impl Scene {
             let hair = mat.strips.is_some_and(|s| s.kind.is_some());
             if hair && past { return false }
             // Its own chance for each face, so two sheets of leaves do not fail together.
-            let a = mat.there_on(uv(f.uv, m), || marks(f, m), self.breadth(m.t), || self.slant(m, d, when));
+            let a = mat.there_on(uv(f.uv, m), || marks4(f, m), self.breadth(m.t), || self.slant(m, d, when));
             // The eye sees thin cloth and what is behind it: nothing is left to chance.
             if camera && mat.over > 0. && !hair {
                 return a > 0.;
@@ -333,7 +333,7 @@ impl Scene {
                     (0..3).for_each(|k| in_glass[k] += mat.absorb[k] * if c < 0. { -m.t } else { m.t });
                 }
             }
-            let a = mat.there_on(uv(f.uv, m), || marks(f, m), 0.02, || self.slant(m, d, when));
+            let a = mat.there_on(uv(f.uv, m), || marks4(f, m), 0.02, || self.slant(m, d, when));
             (0..3).for_each(|k| left[k] *= 1. - a + a * lets[k]);
             most(left) > 1e-4
         });
@@ -877,7 +877,7 @@ impl Scene {
             // How much of what the eye meets here is this.
             let mut shows = 1.;
             if t.eye && self.mats[face.mat as usize].over > 0. {
-                let a = self.mats[face.mat as usize].there_on(uv(face.uv, &h), || marks(face, &h), self.breadth(h.t), || self.slant(&h, d, r.when));
+                let a = self.mats[face.mat as usize].there_on(uv(face.uv, &h), || marks4(face, &h), self.breadth(h.t), || self.slant(&h, d, r.when));
                 if a < 1. {
                     let mut s = Box::new(Seen::default());
                     self.go(Way { o: p.start(d), keep: mul(t.keep, 1. - a), ..t.clone() }, &mut s, rules, &mut r.aside(2), places);

@@ -583,14 +583,20 @@ pub fn solids(builder: &mut GlobalsBuilder) {
         placed(made(Op::Flat(Shape::Sheet { outer: vec![[-w / 2., -h / 2.], [w / 2., -h / 2.], [w / 2., h / 2.], [-w / 2., h / 2.]], holes, t, bev: b.f64("bev", 0.)?.max(0.), seg: 1 })), &b, heap)
     }
 
-    /// Letters `size` high (a capital) and `t` thick, standing up z off the xy plane: font "serif", "sans" or "runes". To carve them, cut them. Words stand on y = 0 (`mid=True`: about it); one letter alone, as on a key, has its middle there.
+    /// Letters `size` high (a capital) and `t` thick, standing up z off the xy plane: font "serif", "sans" or "runes". To carve them, cut them. `tube`= metres: neon, a glass tube so thick along their outlines, `t` off the board. Words stand on y = 0 (`mid=True`: about it); one letter alone, as on a key, has its middle there.
     fn text<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
-        let b = bind("solid.text", &["text", "size", "t", "font", "align", "spacing", "wide", "mid", "bev", "at", "rot", "m"], 2, &args.items, &kwargs)?;
+        let b = bind("solid.text", &["text", "size", "t", "font", "align", "spacing", "wide", "mid", "bev", "tube", "at", "rot", "m"], 2, &args.items, &kwargs)?;
         let size = above(&b, "size", 0.1)?;
         let align = match one_of(&b, "align", "centre", &["left", "centre", "center", "right"])?.as_str() { "left" => 0., "right" => 1., _ => 0.5 };
         let r = text::text(&b.string("text", "")?, size, &one_of(&b, "font", "serif", &text::FONTS)?, above(&b, "spacing", 1.)?, align, above(&b, "wide", 0.11)?).map_err(|e| anyhow::anyhow!("solid.text(): {e}"))?;
         // One letter or figure alone is the mark of a key or a dial, and is put at the middle of it; words stand on their line.
         let r = if b.bool("mid", b.string("text", "")?.trim().chars().count() == 1)? { text::middle(r, size) } else { r };
+        if b.get("tube").is_some() {
+            let tube = above(&b, "tube", 0.01)?;
+            if tube > size * 0.08 { anyhow::bail!("solid.text() `tube` is how thick the glass is, its radius: letters {size} m high take up to {:.3}", size * 0.08) }
+            if r.is_empty() { anyhow::bail!("solid.text() has no letters to bend a tube along") }
+            return placed(text::tubes(r, tube, above(&b, "t", tube * 2.5)?), &b, heap);
+        }
         placed(text::slab(r, above(&b, "t", size * 0.12)?, b.f64("bev", 0.)?.max(0.)), &b, heap)
     }
 

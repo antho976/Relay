@@ -74,9 +74,15 @@ impl Coat {
     fn laid(&self, c: &Combing, seed: &Seed, i: u32) -> Vec<V3> {
         const N: usize = 9;
         let own = self.hide.hair(seed.at, seed.up);
-        let (long, high) = (own.long * self.times * (1. + 0.18 * chance(c.r.seed, i, 7)), own.thick * self.times.sqrt() * (0.85 + 0.45 * chance(c.r.seed, i, 8)).max(0.3));
+        // A coat hangs in locks: large ones where it is long, small on the flank, none on a face. All the hair of one goes its way,
+        // toward its middle line and to one point, and it lies over or under the next one.
+        let much = ease((own.thick / self.hide.size - 0.012) / 0.022);
+        let lock = if much > 0. { Some(Lock::of(seed.at, self.hide.size * if own.thick > 0.026 * self.hide.size { 0.058 } else { 0.030 }, c.r.seed)) } else { None };
+        let (over, side) = lock.as_ref().map_or((1., [0.; 3]), |l| (1. + much * (0.30 * l.turn[0] - 0.45 * l.edge * l.edge), mul(l.turn, 0.20 * much)));
+        let (long, high) = (own.long * self.times * (1. + 0.18 * chance(c.r.seed, i, 7)), own.thick * self.times.sqrt() * over * (0.85 + (0.45 - 0.20 * much) * chance(c.r.seed, i, 8)).max(0.3));
         // Neighbours part from each other as the coat does where it is long.
         let stray = mul(drift(mul(seed.at, 1. / (4.5 * c.cm)), c.r.seed + 3), 0.12 + 0.40 * ease(own.thick / (0.05 * self.hide.size)));
+        let stray = add(mul(stray, 1. - 0.4 * much), side);
         // A coat as long as a lion's about its neck is too heavy to lie: it stands out from the skin, then falls.
         let heavy = ease((own.thick / self.hide.size - 0.050) / 0.045);
         let long = long * (1. + 0.75 * heavy);
@@ -99,7 +105,15 @@ impl Coat {
         for k in 1..=N {
             let u = c.land.under(p);
             let way = if self.r_way(c) != [0.; 3] { self.r_way(c) } else { self.hide.way(mul(p, 1. / self.hide.size), u.up) };
-            let way = add(add(way, stray), [0., 0., -1.25 * heavy * k as f32 / N as f32]);
+            let t = k as f32 / N as f32;
+            let way = add(add(way, stray), [0., 0., -1.25 * heavy * t]);
+            // Drawn in from the lock's two sides, the more the nearer the tip.
+            let way = lock.as_ref().map_or(way, |l| {
+                let along = unit(way);
+                let off = sub(l.at, p);
+                let off = sub(off, mul(along, dot(off, along)));
+                add(way, mul(off, much * 1.5 * t.sqrt() / l.wide))
+            });
             let way = unit(sub(way, mul(u.up, dot(way, u.up))));
             p = add(p, mul(way, step));
             let u = c.land.under(p);
@@ -158,5 +172,26 @@ impl Coat {
         let k = ease(0.5 - t) ;
         if i == 0 { return hang_on(vec![(self.tail[0].0, 1.)], 4) }
         hang_on(vec![(self.tail[i].0, 1. - 0.5 * k), (self.tail[i - 1].0, 0.5 * k)], 4)
+    }
+}
+
+/// The lock of a coat a hair is of: where its middle is, how wide it is, how far from that toward its edge the hair stands, and how
+/// the whole of it is turned.
+struct Lock { at: V3, wide: f32, edge: f32, turn: V3 }
+
+impl Lock {
+    fn of(p: V3, wide: f32, seed: u32) -> Lock {
+        let q = mul(p, 1. / wide);
+        let base = q.map(|x| x.floor() as i32);
+        let mut best = (f32::MAX, f32::MAX, q, 0u32);
+        for i in 0..27i32 {
+            let c: [i32; 3] = [base[0] + i % 3 - 1, base[1] + i / 3 % 3 - 1, base[2] + i / 9 - 1];
+            let id = (c[0].wrapping_mul(73_856_093) ^ c[1].wrapping_mul(19_349_663) ^ c[2].wrapping_mul(83_492_791)) as u32;
+            let at: V3 = std::array::from_fn(|k| c[k] as f32 + luck(seed, id, k as u32));
+            let d = len(sub(at, q));
+            if d < best.0 { best = (d, best.0, at, id) } else if d < best.1 { best.1 = d }
+        }
+        let (a, b, at, id) = best;
+        Lock { at: mul(at, wide), wide, edge: (2. * a / (a + b).max(1e-4)).clamp(0., 1.), turn: std::array::from_fn(|k| 2. * luck(seed, id, 7 + k as u32) - 1.) }
     }
 }

@@ -31,7 +31,8 @@ def fx_call(tool, **args):
 
 def fx_ready():
     """Why Niagara cannot be reached, in words; None when it can."""
-    if not hasattr(unreal, "ToolsetRegistry") or not hasattr(unreal, "NiagaraToolset_System"):
+    # 5.8 has the plugin too, with other names for what its tools are told.
+    if not hasattr(unreal, "ToolsetRegistry") or not hasattr(unreal, "NiagaraToolset_System") or unreal.SystemLibrary.get_engine_version().startswith("5.8"):
         return "this editor's Python has no way into Niagara: it comes with the plugin NiagaraToolsets of Unreal 5.9 (Edit, Plugins, \"Niagara Toolsets\"; restart). Switch it on and bring the recipe again"
     if not unreal.ToolsetRegistry.is_available():
         return "the plugin NiagaraToolsets is on, and its tools do not answer yet; bring the recipe again"
@@ -215,7 +216,8 @@ class Effect(object):
     def lamp(self, name, born, where, much, many=1, life=None, flicker="1", first=None, once=None, soft=None):
         """What it lights, by a light of each particle: a shadow where the project has MegaLights, and nothing for ray tracing
         or Lumen. `soft`: so near (cm) it grows no brighter. A lamp is a point, and a fire is not: what stands in it and what
-        lies under it were drawn white. Three lamps on one place, each dying out by itself, are together 1 / (far^2 + soft^2)."""
+        lies under it were drawn white. Three lamps on one place, each dying out by itself, are together 0.8 / (far^2 + soft^2):
+        measured beside the render's fire on a bare floor, they were a fourth too bright."""
         if soft:
             many = 3
         e = self.emitter(name)
@@ -237,7 +239,7 @@ class Effect(object):
         if soft:
             of = lambda a, b, c: "(Particles.Which < 0.5 ? %g : Particles.Which < 1.5 ? %g : %g)" % (a, b, c)
             e.frame(("Particles.Which", "float", "fmod(float(Particles.UniqueID), 3.0)"))
-            much = "(%s * %s / (%s * %s))" % (of(0.426, 0.57, 0.08), much, soft, soft)
+            much = "(%s * %s / (%s * %s))" % (of(0.34, 0.456, 0.064), much, soft, soft)
             e.frame(("Particles.LightRadius", "float", "%s * %s" % (of(1.2, 5, 18), soft)))
         else:
             e.frame(("Particles.LightRadius", "float", "min(7 * sqrt(User.Light * %s), 2000)" % much))
@@ -498,6 +500,7 @@ class Effect(object):
             e.frame(("Particles.Position", "place", "Particles.Position + (Particles.Velocity * lerp(1, 0.55, Particles.NormalizedAge) + User.Wind + float3(sin(Particles.Age * 1.7 + Engine.Time * 0.9), cos(Particles.Age * 1.3 + Engine.Time * 0.7), 0) * %s * 0.20 * Particles.Age + float3(Particles.Way.xy, 0) * %s * 0.24 * Particles.Age) * Engine.DeltaTime" % (size, size)),
                     ("Particles.SpriteSize", "two", "float2(1, 1) * %s * lerp(%g, %g, pow(Particles.NormalizedAge, 0.8)) * lerp(0.75, 1.2, Particles.Other)" % (size, 0.45 + f["base"] * 0.9 if torn else 0.14, 2.3 if torn else 1.3)), *(FX_COLORS + [fx_edge(), fx_more("Particles.NormalizedAge", f["smoke"], 0, 0)]))
             e.draw("Sprite", Material=self.looks["Smoke"], FacingMode="FaceCamera", Alignment="Unaligned")
+        # Over the wood: half as high it lies nearer to where the light of a fire comes from, and among logs it lit nothing.
         self.lamp("Lamp", [FX_LUCK], [[("Particles.Position", "place", FX_OWNER + " + float3(0, 0, 0.6) * " + size)]], self.lit("%s * %s" % (size, size), self.cm ** 2), soft="(0.45 * %s)" % size,
                   flicker="1 + %g * (0.5 * sin(Engine.Time * 14.4 + Particles.Luck * 40) + 0.35 * sin(Engine.Time * 32 + Particles.Luck * 70) + 0.3 * sin(Engine.Time * 52) * sin(Engine.Time * 4.4 + Particles.Luck * 9))" % (f["flicker"] * f["wild"]))
 
@@ -651,7 +654,7 @@ class Effect(object):
 
 FX_WEARS = {"leaves": ["Leaf"], "petals": ["Leaf"], "feathers": ["Leaf"], "ash": ["Leaf"], "snow": ["Fleck"], "rain": ["Fleck"], "dust": ["Fleck"], "splash": ["Crown", "Drop", "Ripple"], "explosion": ["Blast", "Spark", "Puff"], "water": ["Flow", "Drop"], "flame": ["Flame", "Smoke", "Spark", "Coals"], "orb": ["Orb", "Wisp", "Spark"], "beam": ["Beam", "Star", "Spark"], "stream": ["Stream", "Star", "Spark"], "lightning": ["Bolt", "Star", "Spark"], "ring": ["Ring", "Curtain", "Spark"], "shield": ["Shield", "Spark"], "trail": ["Trail"], "aura": ["Aura", "Wisp", "Spark"]}
 FX_OWN = ("Bolts", "Signs", "Cells", "Film", "Sides", "Shapes")  # pictures of one effect alone; the rest are the same for all
-FX_VERSION = "11"  # raised when what a system is made of changes
+FX_VERSION = "13"  # raised when what a system is made of changes
 
 
 def fx_picture(file, own):
@@ -784,8 +787,18 @@ def effect(facts):
     say("new" if fresh else "renewed", short(path))
     if facts.get("on"):
         say("notes", "%s goes on %s in the recipe: attach a Niagara component with it to that socket or bone" % (short(path), " and ".join(facts["on"])))
+    if facts.get("lights_cd"):
+        fx_shadows()
     checked[short(path)] = {"emitters": [one["emitterName"] for one in fx_call("GetSystemSummary", system=at_(system))["returnValue"]["emitters"]], "user": [one["name"] for one in fx_call("GetUserVariables", system=at_(system))["returnValue"]["userVariables"]]}
     return None
+
+
+def fx_shadows():
+    """A light of a particle casts a shadow by MegaLights alone, and those want ray tracing: said once where the project has them not."""
+    has = unreal.SystemLibrary.get_console_variable_int_value
+    said = "what stands round an effect here gets no shadow from its light: that takes MegaLights and Support Hardware Ray Tracing, both in Project Settings, Engine, Rendering. The effect itself is set for it"
+    if not (has("r.MegaLights.EnableForProject") and has("r.RayTracing")) and said not in answer["notes"]:
+        say("notes", said)
 
 
 def fx_instance(facts, look, parent, pictures):

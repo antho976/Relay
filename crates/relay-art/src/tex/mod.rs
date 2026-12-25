@@ -13,6 +13,7 @@ pub mod check;
 pub mod courses;
 pub mod field;
 pub mod grain;
+pub mod leafage;
 pub mod hide;
 pub mod mats;
 pub mod noise;
@@ -222,12 +223,12 @@ impl Texture {
         let long = (0..3).map(|k| hi[k] - lo[k]).fold(0f32, f32::max) as f64;
         // What is laid finer (an eye, five times) takes room from the rest, which is what must still have its pixel; so must what
         // is laid coarser, if there is enough of it to be seen.
-        let (close, mat) = (m.u32s(uv::CLOSE), m.u32s("mat"));
+        let (close, seen, mat) = (m.u32s(uv::CLOSE), m.f32s(uv::SEEN), m.u32s("mat"));
         let (mut each, mut all) = (vec![0f64; names.len()], 0f64);
         let times: Vec<f64> = names.iter().map(|n| self.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1)).collect();
         for f in 0..m.faces() {
             let (a, k) = (m.face_area(f) as f64, mat.map_or(0, |s| s[f] as usize));
-            let t = times.get(k).copied().unwrap_or(1.) * close.map_or(1., |c| uv::FINER[(c[f] as usize).min(3)] as f64);
+            let t = times.get(k).copied().unwrap_or(1.) * close.map_or(1., |c| uv::FINER[(c[f] as usize).min(3)] as f64) * seen.map_or(1., |s| s[f] as f64);
             if let Some(e) = each.get_mut(k) { *e += a }
             all += a * t * t;
         }
@@ -480,6 +481,7 @@ fn hash_mesh(h: &mut blake3::Hasher, m: &Mesh) {
         bytes(h, m.u32s(l).into_iter().flatten().map(|x| x.to_le_bytes()));
         h.update(&[7]);
     }
+    bytes(h, m.f32s(uv::SEEN).into_iter().flatten().map(|x| x.to_le_bytes()));
     // The detailed mesh is kept with its marks on it.
     for l in m.layers.iter().filter(|l| l.name.starts_with("mark:")) {
         h.update(l.name.as_bytes());

@@ -150,6 +150,8 @@ fn aged(color: V3, much: f32, age: f32) -> V3 {
 
 /// How much larger the second reading of a tile is: it hides that the first repeats, and is what is seen from far.
 const LARGER: f32 = 7.3;
+/// And the third, of what a mountain's wall is made of ([`said::Coat::far`]).
+const LARGEST: f32 = LARGER * LARGER;
 /// The least part of a tile the large reading of what grows tells apart.
 const SOFT: f32 = 1. / 64.;
 
@@ -169,7 +171,7 @@ impl Cover {
         let k = 1. / self.of.coats[i].metres as f32;
         // A blade of grass seven times as long is a stick: of what grows the large reading has the tufts alone.
         let least = if self.of.coats[i].dry > 0. { SOFT } else { 0. };
-        let (mut color, mut rough, mut open, mut lean) = ([0f32; 3], 0f32, 0f32, [0f32; 3]);
+        let (mut color, mut rough, mut open, mut lean, mut tone) = ([0f32; 3], 0f32, 0f32, [0f32; 3], [0f32; 3]);
         for (side, (a, b)) in [(1, 2), (0, 2), (0, 1)].into_iter().enumerate().filter(|s| w[s.0] > 0.) {
             let mut read = |scale: f32, off: f32, own: f32, by: f32| {
                 let t = self.tiles[i].at(p[a] * k * scale + off, p[b] * k * scale + off * 1.7, (foot * k * scale).max(if scale < 1. { least } else { 0. }));
@@ -186,9 +188,16 @@ impl Cover {
                 let by = (far[c] / (mean[c] as f32).max(0.01)).clamp(0.2, 2.5);
                 color[c] += w[side] * near[c] * (0.45 + 0.55 * by);
             }
+            let much = self.of.coats[i].far as f32;
+            if much > 0. {
+                let whole = read(1. / LARGEST, side as f32 * 0.23 + 0.25, much, 0.9);
+                for c in 0..3 { tone[c] += w[side] * (whole[c] / (mean[c] as f32).max(0.01)).clamp(0.35, 1.8) }
+            }
             rough += w[side] * near[5];
             open += w[side] * (near[6] * 0.55 + far[6] * 0.45);
         }
+        let much = self.of.coats[i].far as f32;
+        if much > 0. { color = std::array::from_fn(|c| color[c] * (1. + 0.6 * much * (tone[c] - 1.))) }
         (color, rough, open, lean)
     }
 
@@ -260,7 +269,8 @@ impl Cover {
             }
         }
         color = mix(color, color.map(|x| (x * 1.55 + 0.02).min(0.85)), marks[0] * c.wear as f32 * 0.7);
-        color = mul(color, 1. - 0.68 * marks[1] * c.dirt as f32);
+        // Dirt is brown, not a shadow.
+        color = std::array::from_fn(|k| color[k] * (1. - [0.70, 0.76, 0.83][k] * marks[1] * c.dirt as f32));
         // What lies over it. A little of how it is broken near by counts for how it faces.
         let near = unit(add(n, mul(lean, 0.5)));
         let up = n[2] * 0.6 + near[2] * 0.4;
@@ -315,12 +325,12 @@ impl Cover {
             // The film on it lies smoother than what it is on, and most where nothing runs off: light then lies in
             // it as one long streak, and not in crumbs.
             let level = step(0.90, 0.985, n[2]);
-            lean = mul(lean, 1. - (0.45 + 0.36 * level) * k);
+            lean = mul(lean, 1. - (0.38 + 0.16 * level) * k);
             if level > 0. {
                 // It stands in the joints first, then in the hollows, then wide.
                 let pool = 0.80 * smooth_at(p, 2.7, seed, 71) + 0.35 * smooth_at(p, 0.75, seed, 72);
                 let deep = 0.5 - ((open - 0.55) / 0.45).clamp(0., 1.);
-                let water = step(0., 0.13, pool + 0.62 * deep + 0.5 * marks[1] + 1.5 * (rain - 0.86)) * level;
+                let water = step(0., 0.055, pool + 0.62 * deep + 0.5 * marks[1] + 1.5 * (rain - 0.86)) * level;
                 if water > 0. {
                     color = mul(color, 1. - 0.45 * water);
                     rough += (0.035 - rough) * water;

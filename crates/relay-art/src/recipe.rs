@@ -195,6 +195,15 @@ pub struct Trim {
     pub yoke: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub loops: bool,
+    /// Its cuffs are a sleeve rolled up.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rolled: bool,
+    /// Its collar, lapels and cuffs are of another stuff, put on beside it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub faced: bool,
+    /// What else tells who wears it, and of what stuff each is ([`crate::cloth::trim::dress`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outfit: Vec<(String, String)>,
     /// Something else is to lie on it: its edges are ramps and not steps.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub under: bool,
@@ -213,6 +222,8 @@ pub enum Extra {
     Row(Box<Row>),
     /// A ribbon along an edge.
     Ribbon(Edging),
+    /// One thing of an outfit, by name, `w` wide.
+    Dress { what: String, w: f64 },
     /// A strap down its middle, instead of the cloth itself.
     Strap(Girth),
 }
@@ -942,6 +953,12 @@ pub struct PlateRecipe {
     pub lames: u32,
     /// How much of each lame lies under the one above.
     pub lap: f64,
+    /// How much of it all the last lame is, where it is not as long as the others: a gorget's rests on the shoulders under a collar
+    /// of narrow ones. 0: all alike.
+    pub yoke: f64,
+    /// So many degrees of a ball about the first place of its line are its upper end, which stays under the plate before it as the
+    /// joint there bends. 0: none.
+    pub cap: f64,
     /// The bones its first lame hangs on and those its last does, with their shares.
     pub hold: [Vec<(String, f64)>; 2],
     pub rivets: u32,

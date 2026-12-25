@@ -8,7 +8,7 @@
 # looks the same in a cave and at noon.
 
 FX = "/Game/Relay/"
-FX_WIRED = "12"  # raised when how the nodes below are put together changes; the code in them is counted by itself
+FX_WIRED = "13"  # raised when how the nodes below are put together changes; the code in them is counted by itself
 
 # Before the code of each: colours by heat, as fx/glow.rs `heat`; a way folded onto a square, as fx/noise.rs `Skin`.
 FX_WORDS = """struct FFx {
@@ -491,6 +491,8 @@ def fx_laid(m, look, pictures, new, link):
     link(new(unreal.MaterialExpressionScalarParameter, -100, 450, parameter_name="SameInAnyLight", default_value=1.0), "", eye, "AlphaInput")
     edit.connect_material_property(said("Burnt", "return lerp(0.012, Coals.w, Coals.y).xxx * float3(1, 0.98, 0.96);", 0, three, Coals=lies), "", P.MP_BASE_COLOR)
     edit.connect_material_property(new(unreal.MaterialExpressionConstant, 100, 150, r=0.95), "", P.MP_ROUGHNESS)
+    # Soot has no shine: that of any other thing is brighter than soot is.
+    edit.connect_material_property(new(unreal.MaterialExpressionConstant, 100, 220, r=0.05), "", P.MP_SPECULAR)
     edit.connect_material_property(eye, "", P.MP_EMISSIVE_COLOR)
     fade = new(unreal.MaterialExpressionMultiply, 100, 600)
     link(said("Covers", "return saturate(1 - (1 - 0.97 * Coals.y) * (1 - 0.82 * Coals.z));", 600, one, Coals=lies), "", fade, "A")

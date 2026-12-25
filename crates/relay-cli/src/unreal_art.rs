@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 #[path = "unreal_grown.rs"]
 mod grown;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -255,14 +255,22 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
     let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
+    // A beast's coat, its layers or its strips: a graph of its own, that no hair of a head has.
+    let cut = number(&material["alphaCutoff"], 0.5);
+    if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.1})) }
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.
         let (wet, shine) = (number(&own["hair"]["wet"], 0.), number(&own["hair"]["shine"], 1.));
         // How far one hair's roughness is from the next one's, to tell them apart by.
         let apart = number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2);
-        // A coat lies on a body: nothing comes through it, and it is lit as the short hair in the skin's picture beside it.
-        if own["hair"]["coat"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.1 * shine + 0.5 * wet).clamp(0., 1.)), 0.1), "Through": 0.03, "Strays": 0.95, "Deep": 0.3, "Apart": apart})) }
-        json!({"kind": "Hair", "Shine": number(&json!((0.5 * shine + 0.3 * wet).clamp(0., 1.)), 0.5), "Through": number(&json!(0.6 - 0.35 * wet), 0.6), "Apart": apart})
+        // A coat's strips lie among its layers, and are lit as those.
+        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": 2048., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)})) }
+        let open = own["hair"]["open"] == true;
+        // Tight curls send light on every way: they are soft, and never dark within as hair that lies is.
+        if own["hair"]["coils"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.08 * shine + 0.4 * wet).clamp(0., 1.)), 0.08), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 0.2 } else { 0. }, "Deep": 0.5, "Strays": 0.7})) }
+        // Fair hair goes grey in the engine's shading, more than dark.
+        let richer = 0.5 + 0.4 * ((number(&own["hair"]["fair"], 0.) - 0.1) / 0.3).clamp(0., 1.);
+        json!({"kind": "Hair", "Richer": number(&json!(richer), 0.5), "Shine": number(&json!((0.14 * shine + 0.4 * wet).clamp(0., 1.)), 0.14), "Through": number(&json!(0.5 - 0.3 * wet), 0.5), "Apart": apart, "Open": if open { 1. } else { 0. }})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.
         let inside = &more["KHR_materials_volume"];
@@ -276,7 +284,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
         // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
         json!({"kind": "Sheer", "Through": through, "Front": number(&json!(1. - 0.75 * through), 1.), "Sheen": color(&sheen["sheenColorFactor"], 0.)})
-    } else if through > 0. && own["marks"] == true && surface["baseColorTexture"].is_null() {
+    } else if through > 0. && own["marks"] == true && (surface["baseColorTexture"].is_null() || own["leaf"] == true) {
         // Leaves that are cut out as shapes: each its own shade between two, and what of it moves is said point for point.
         json!({"kind": "Plant", "Through": through, "Front": number(&json!(1. - through), 1.), "Other": color(if own["other"].is_array() { &own["other"] } else { &surface["baseColorFactor"] }, 1.), "Sway": sways()})
     } else if through > 0. || soft > 0. && seen == "MASK" {
@@ -384,6 +392,8 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     let manifest = grown::beside(file.parent().unwrap_or(Path::new("")));
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     let mut materials = Vec::new();
+    // The pictures that have holes where needles have none: at what alpha they end.
+    let mut holed: BTreeMap<String, f64> = BTreeMap::new();
     for (at, material) in glb.list("materials").iter().enumerate() {
         let (surface, more) = (&material["pbrMetallicRoughness"], &material["extensions"]);
         let color = glb.picture(&surface["baseColorTexture"]);
@@ -403,7 +413,11 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         });
         // Nothing of it moves where its own marks say so of every point, or say nothing.
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
+        let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
+        // A leaf's own picture goes into the material that moves leaves in the wind.
+        if pictured && one["special"]["kind"] == "Plant" { one["special"]["maps"] = json!({"LeafMap": color, "LeafWay": normal}); }
+        if let (true, "MASK", Some(picture)) = (pictured, one["alpha"].as_str().unwrap_or_default(), &color) { holed.insert(picture.clone(), number(&material["alphaCutoff"], 0.5)); }
         // relay-art's own: the picture that says which of its fine tiles lies where.
         let grain = &material["extras"]["relay_grain"];
         if let Some(picture) = glb.picture(&json!({"index": grain["texture"]})) {
@@ -412,7 +426,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         }
         materials.push(one);
     }
-    let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| json!({"name": picture, "role": as_what, "part": parts.get(picture)})).collect();
+    let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| { let mut one = json!({"name": picture, "role": as_what, "part": parts.get(picture)}); if let Some(at) = holed.get(picture) { one["holes"] = json!(at) } one }).collect();
 
     let mut shape = md5::Md5::new_with_prefix(glb.shape());
     for lod in lods {

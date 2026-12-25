@@ -128,8 +128,8 @@ lines=[[(x, y, z), ...], ...], reach=.025: goes by lines you draw, each from its
 It lies on shoulders and clothes, and under a hat put on before it. wind=(4, 0, 0) metres a second blows it, float=True as under water.
 swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and wind and water play with it in one that stands still.
   swing=False: stiff. Lashes, brows and beards go with the face's shapes.
-In a game: tris=N for its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000), done(lods=[.4, .15]) thins them. render of
-  {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
+In a game: tris=N for its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000); done() makes them again for its two lods. render of
+  {"of": "SK_X", "cards": true} shows that version from near, too.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
 f.hair("ringlets", "dark blonde", root="brown")
 f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
@@ -155,13 +155,14 @@ f.human(kind="human", height, masc=.5, muscle=.5, weight=.5, age=30, legs, arms,
   face="", seed=0, tris=40000, brows=True)     kind: human child elf dwarf goblin orc ogre troll giant toon, each with its own usual
   masc muscle weight 0 to 1 (0 a woman's frame, 1 a man's), age in years, legs to feet shares of the usual.
   tris is all of it with eyes, teeth, brows and lashes, 4000 at least; the hair of its head has its own.
-  face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt rugged delicate stern tired,
+  face: a few words, "old, very gaunt, broken nose": young middle-aged old, soft round gaunt broad narrow bony strong noble rugged delicate stern tired,
   square jaw, weak chin, high cheekbones, heavy brow, big hooked snub flat nose, hooded deep-set wide-set eyes, full thin lips,
   african east asian south asian middle eastern european polynesian native american. slightly, rather, very before any.
   seed=1, 2, 3 ...: somebody else each time, words and sliders on top.
   Or sliders -1 to 1, {"words": "old", "nose_long": .3}: skull forehead brow eye_size eye_open eye_wide eye_tilt eye_deep lids nose_long nose_wide nose_bridge
   nose_tip cheekbones cheeks mouth_wide lips mouth_out jaw_wide jaw_long chin ears ears_out ears_point
   eye_fold (no crease in the lid) nose_bend face_wide profile (1 comes forward in the middle, -1 at brow and chin) uneven (0 as people are, -1 both sides alike)
+  skull_long crown temples brow_high jaw_angle (1 low and square) chin_wide chin_long nose_root nose_ridge nose_ball nostrils lip_upper mouth_curve philtrum
   Materials Skin (body) Head Eye Teeth Mouth Hair; tex.body(f) paints them all, art_spec("textures").
   cap() and egg() melt more into it (both=True, or at x = 0): horns, a tail, a hump.
   weight goes on past 1 to 2: flesh that hangs. f.fat(at="all", much=1, sag=.5, folds, wide, drop) lays it where you say, in rolls with
@@ -234,7 +235,7 @@ f.wear(mat, bones, out=.008, soft=2, hide=True)     clothes cut from the body's 
   Named Mail it ends in a row of rings (rings=False: not; under a whole suit of plates: only when rings=True).
   Quick and close as skin; for folds and looser cut, and on any body: f.add(cloth.wear("shirt", on=f), mat), art_spec("cloth")
 f.hat(kind, mat, trim=, tall, brim, band, tilt, lean, swags=0, beads=, points, gems, gem=, front=, sides=, mats=)   made on this head: toque fez top brimmed
-  witch beret beanie cap boater, of metal crown circlet. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
+  witch beret beanie cap boater, of metal crown circlet; kerchief, tied behind. trim: its band, cords and edges; swags=6: strings of beads round it; front= and sides= kits:
   f.hat("toque", "Satin", trim="Red", beads="Gold", swags=6, front=forge.ornament("crest", size=.12), sides=forge.tassel(), mats={"Metal": "Bronze"})
 f.shoes(kind, mat, trim, high, sole, heel, shape, platform, toe, long, loose, slouch, cuff, laces, straps, cap, lugs, stitch, mats={}, tuck, lift, hide, fine)
   a pair made on its own feet, sole and all: ankle riding combat shoe turnshoe sandal, and high-heeled pump bootie dress_boot
@@ -250,7 +251,7 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
-f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too.
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too (120000 for a person in clothes, unless said). done() alone gives lods=[.5, .2]; lods=[] none.
   With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
 ```
 f = Figure("SK_Guard")
@@ -305,6 +306,8 @@ f.plate("Guard_l", mat, along=["lowerarm_l", "hand_l"], over="lowerarm_l", hold=
     past 0 or 1 too; on a ball degrees from the pole   out=.008 off the skin   thick=.0022   rim=.003 rolled edge (0 for none)
   border=.01 a band along its edges beaten down by step=.0012 (ornament keeps to it)   roped=.35 its rolled edge twisted
   cusp=.005 a point in the middle of each lame's edge   wing=(taller, broader, out) its outer side fans, as at a knee
+  lames=4, lap=.25 of each under the one above   yoke=.5 the last of them so much of the whole: a collar's, that rests on the shoulders
+  cap=80 its upper end so many degrees of a ball about the first place of its line, under the plate before it (reach from below 0)
   hang=True on straps from its upper edge: plumb, and up as far as the leg under it needs   straps=2 close its open side   head="rose" rivets
   outline, middle to side: top=[..] metres higher, low=[..] lower; upper end to lower: wide=[..] shares of arc; round=.012 corners
   stiff=.6 (0 follows the skin, 1 spans every hollow)   keel=.01 ridge   flutes=7, flute=.003   flare=(upper, lower)   bulge=.02, full=.7 a swell and where
@@ -613,7 +616,10 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl (waistcoat breeches gown greatcoat.. too). On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl neckcloth neckerchief (waistcoat bodice breeches gown greatcoat.. too). On a Figure or a solid.
+    who wears it, in words: "officer's coat" "naval officer's coat" "soldier's coat": facings and cuffs of a second colour, lace, brass buttons, epaulettes or cords, belt, sash
+    each alone, True, False or a colour: trim= (lace, or facings of a colour) epaulettes= sash= belted= laced= (a bodice, a gown) underskirt= braces= (trousers, over a shirt put on before)
+      patched=   sleeve="rolled"|"long"|"short"|"none". Their stuffs are painted unless f.texture names them. A neckcloth goes on after the shirt, before the coat
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
     apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
       leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn

@@ -6,10 +6,10 @@ use relay_mesh::math::{sub, V3};
 use serde::Serialize;
 
 /// Every slider of a face: 0 is the kind's usual, -1 and 1 as far as it stays believable.
-pub const FACE: [&str; 29] = [
+pub const FACE: [&str; 43] = [
     "skull", "forehead", "brow", "eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "lids", "nose_long", "nose_wide", "nose_bridge", "nose_tip", "cheekbones", "cheeks", "mouth_wide", "lips", "mouth_out",
     "jaw_wide", "jaw_long", "chin", "ears", "ears_out", "ears_point", "eye_fold", "nose_bend", "uneven",
-    "face_wide", "profile",
+    "face_wide", "profile", "skull_long", "crown", "temples", "brow_high", "jaw_angle", "chin_wide", "chin_long", "nose_root", "nose_ridge", "nose_ball", "nostrils", "lip_upper", "mouth_curve", "philtrum",
 ];
 
 pub const KINDS: [&str; 10] = ["human", "child", "elf", "dwarf", "goblin", "orc", "ogre", "troll", "giant", "toon"];
@@ -159,15 +159,7 @@ impl HumanRecipe {
     /// What a face was born with where no `seed` says it: every bone a little off the usual, on top of what was asked for.
     pub fn born(&self, n: &str) -> f32 {
         if self.seed > 0 || self.kind != "human" || self.own() == 0 { return 0. }
-        let much = match n {
-            "ears_point" | "eye_fold" | "nose_bend" | "uneven" => return 0.,
-            "eye_size" | "eye_open" | "skull" | "mouth_out" | "lips" => 0.35,
-            "face_wide" | "jaw_wide" | "nose_long" | "nose_bridge" | "jaw_long" | "chin" | "profile" => 0.85,
-            _ => 0.60,
-        };
-        let k = FACE.iter().position(|f| *f == n).unwrap_or(0) as i32;
-        let die = |i: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, i, 43, self.own())) * 2. - 1.;
-        (die(0) + die(1)) / 2. * much
+        super::words::off(n, 43, self.own()) as f32 * 0.8
     }
 
     /// 1 for a small child, 0 once grown.

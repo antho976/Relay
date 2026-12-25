@@ -525,7 +525,7 @@ fn zones(g: &Ground, f: &Foot, thick: f32) -> ([f32; 4], f32) {
     let most = |l: &[f32]| l.iter().copied().fold(0f32, f32::max);
     let (elbows, knees, knuckles, lips, nose) = (w("elbows"), w("knees"), w("knuckles"), w("lips"), w("nose"));
     // On a thick hide its blood is at the nose's tip and fades from there: as much on all of the nose is a patch with a rim.
-    let rosy = if thick > 0.9 { 0.85 } else { 1. };
+    let rosy = if thick > 0.9 { 0.74 } else { 1. };
     let bends = most(&[w("joints"), elbows, knees, knuckles, w("neck") * 0.7]);
     let worn = most(&[w("back"), w("shoulders"), w("nape"), 0.8 * w("scalp"), 0.7 * w("brow"), elbows, knees, knuckles, 0.75 * arms * arm, 0.6 * legs * leg, 0.6 * w("hands"), 0.6 * w("feet")]);
     let fair = most(&[w("belly"), 0.6 * w("chest"), w("palms"), w("soles"), 0.75 * arms * (1. - arm), 0.55 * legs * (1. - leg), 0.5 * w("neck") * (1. - w("nape"))]);

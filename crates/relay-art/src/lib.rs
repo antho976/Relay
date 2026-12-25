@@ -159,8 +159,19 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         own.push(name.clone());
         star_cover::plain(&mut recipe, &name, like, span);
     }
+    star_cover::unlaid(&mut recipe);
     star_cover::snow(&mut recipe);
     // Rain on a place is on all that is laid there.
+    // And it comes out of cloud: a sky of layers is shut over it and shows no stars, unless a recipe says them.
+    if let Some(p) = &mut recipe.place {
+        let rain = p.rain.unwrap_or(0.);
+        if let Some(sky) = p.sky.as_mut().and_then(|s| s.as_object_mut()).filter(|s| rain >= 0.4 && matches!(s.get("kind").and_then(|k| k.as_str()), Some("night" | "dusk" | "dawn" | "torn"))) {
+            sky.entry("clouds").or_insert_with(|| serde_json::json!(0.5 + 0.5 * rain));
+            sky.entry("stars").or_insert_with(|| serde_json::json!(0.));
+            // No moon comes through that.
+            if sky["kind"] == "night" { sky.entry("power").or_insert_with(|| serde_json::json!(0.45)); }
+        }
+    }
     if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {
         if stuffs.iter().any(|s| s.name == c.name) { continue }
@@ -182,6 +193,38 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             stuffs.extend(tex::stuff::Stuff::like(like).map(|s| tex::stuff::Stuff { name: p.mat.clone(), span: p.span.clone(), ..s }));
         }
     }
+    // Needles and sprigs are cut out of a picture, and are bare cards without it: those that share a material with anything else, or whose
+    // material is another thing than leaves, get one of their own.
+    let mut parted: Vec<(String, tex::leafage::Leafage, recipe::Span)> = Vec::new();
+    for (a, i) in recipe.assets.iter().enumerate().flat_map(|(a, x)| (0..x.parts.len()).map(move |i| (a, i))).collect::<Vec<_>>() {
+        let p = &recipe.assets[a].parts[i];
+        let Some(one) = world::leafage(&p.shape).filter(|l| l.cut()) else { continue };
+        let name = p.mat.clone();
+        let painted = recipe.assets[a].texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == name));
+        let plain = stuffs.iter().find(|s| s.name == name).is_some_and(|s| s.cut.is_none() && s.glass == 0. && s.sheer == 0.) && !painted
+            && !recipe.covers.iter().any(|c| c.name == name) && !recipe.waters.iter().any(|w| w.name == name) && !recipe.tiles.iter().any(|t| t.name.ends_with(&name));
+        let first = recipe.assets.iter().flat_map(|a| &a.parts).filter(|p| p.mat == name).map(|p| world::leafage(&p.shape));
+        let alone = first.clone().all(|l| l.is_some_and(|l| l.cut()));
+        if plain && alone && first.flatten().next() == Some(one) { continue }
+        parted.push((name.clone(), one, p.span.clone()));
+        recipe.assets[a].parts[i].mat = format!("{name}{}", one.word());
+    }
+    for (name, one, span) in parted {
+        let new = format!("{name}{}", one.word());
+        if stuffs.iter().any(|s| s.name == new) { continue }
+        let leaf = tex::stuff::Stuff::like(if one == tex::leafage::Leafage::Broad { "foliage" } else { "needles" }).expect("a ready one");
+        // Its colour is what was said for the other.
+        let said = stuffs.iter().find(|s| s.name == name && s.glass == 0.).and_then(|s| Some((s.color?, s.other, s.through)));
+        stuffs.push(match said { Some((c, other, through)) => tex::stuff::Stuff { color: Some(c), other: other.or_else(|| leaf.other.zip(leaf.color).map(|(o, l)| std::array::from_fn(|k| (c[k] * o[k] / l[k].max(1e-3)).min(1.)))), through: if through > 0. { through } else { leaf.through }, name: new, span, ..leaf }, None => tex::stuff::Stuff { name: new, span, ..leaf } });
+    }
+    // And have a picture of what they are, where all that wear a material are leaves of one kind.
+    for s in stuffs.iter_mut().filter(|s| s.cut.is_none() && s.glass == 0. && s.sheer == 0.) {
+        let mut all = recipe.assets.iter().flat_map(|a| &a.parts).filter(|p| p.mat == s.name).map(|p| world::leafage(&p.shape));
+        let Some(Some(one)) = all.next() else { continue };
+        if !all.all(|l| l == Some(one)) { continue }
+        s.leaf = Some(one);
+        if one.cut() { s.cut = Some(0.4) }
+    }
     // The rooms behind a house's lit windows: a lamp as bright as one is, which lights the room, the
     // curtains light comes through and the street before it; where a dim one was asked for, the walls glow a little themselves.
     if let Some(at) = recipe.assets.iter().find(|a| a.parts.iter().any(|p| p.mat == "Room") && a.parts.iter().any(|p| p.mat == "Curtain")).map(|a| a.span.clone()) {
@@ -191,6 +234,12 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         let (glow, power) = stuffs.iter().find(|s| s.name == "Lamp").map(|s| (s.glow.or(s.color).unwrap_or([1.; 3]), s.power.unwrap_or(1.))).expect("said above");
         if !stuffs.iter().any(|s| s.name == "Room") { stuffs.push(tex::stuff::Stuff { color: Some([0.15, 0.10, 0.065]), rough: Some(0.9), metal: Some(0.), glow: Some([glow[0], glow[1] * 0.80, glow[2] * 0.62]), power: Some(if power < 30. { power * 0.10 } else { 0.06 }), ..plain("Room") }) }
         if !stuffs.iter().any(|s| s.name == "Curtain") { stuffs.push(tex::stuff::Stuff { color: Some([0.44, 0.27, 0.14]), rough: Some(0.9), metal: Some(0.), through: 0.55, ..plain("Curtain") }) }
+    }
+    // A street lamp is lit, and its panes let its light out: as thin glass does, not as a lens.
+    if let Some(at) = recipe.assets.iter().find(|a| a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: world::Kind::Prop(p), .. }) if p.what == "lamp"))).map(|a| a.span.clone()) {
+        let plain = |name: &str| tex::stuff::Stuff { name: name.into(), span: at.clone(), ..Default::default() };
+        if !stuffs.iter().any(|s| s.name == "Glass") { stuffs.push(tex::stuff::Stuff { color: Some([0.90, 0.96, 0.93]), rough: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..plain("Glass") }) }
+        if !stuffs.iter().any(|s| s.name == "Lamp") { stuffs.push(tex::stuff::Stuff { glow: Some([1., 0.50, 0.17]), power: Some(260.), ..plain("Lamp") }) }
     }
     // Lit windows of a tower, a castle or a portal, seen from afar, glow themselves; so does the gold in a split trunk.
     for (name, glow, power) in [("Light", [1., 0.62, 0.30], 5.), ("Heart", [1., 0.50, 0.10], 9.)] {
@@ -213,6 +262,21 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         let Some(t) = &mut f.texture else { continue };
         for (name, mat) in tex::words::stock() {
             if !t.mats.iter().any(|m| m.0 == name) && !stuffs.iter().any(|s| s.name == name) { t.mats.push((name.into(), mat)) }
+        }
+    }
+    // So does a garment with facings, lace or a sash: each painted by its own name.
+    for f in &mut recipe.figures {
+        let brought: std::collections::BTreeSet<String> = f.parts.iter().filter(|p| cloth::fall_of(&p.part.shape).is_some()).map(|p| p.part.mat.clone()).collect();
+        let outfit = f.parts.iter().any(|p| cloth::outfit(&p.part.shape).iter().any(|o| o.1 == "Brass"));
+        for name in brought {
+            if stuffs.iter().any(|s| s.name == name) { continue }
+            let told = f.texture.as_ref().map_or(&[][..], |t| &t.mats);
+            if told.iter().any(|m| m.0 == name) { continue }
+            let Some(mat) = tex::words::named(&name, told).or_else(|| (outfit && name == "Brass").then(|| tex::words::paint("brass", &Default::default())).flatten()) else { continue };
+            match &mut f.texture {
+                Some(t) => t.mats.push((name, mat)),
+                None => stuffs.extend(tex::stuff::plainly(&name, &mat).map(|s| tex::stuff::Stuff { name, ..s })),
+            }
         }
     }
     // A strap on a painted thing is woven, or a hide, and its thread and rivets are painted too: left bare it is a stiff ribbon of one colour.

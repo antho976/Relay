@@ -674,13 +674,14 @@ impl Engine {
         if !figure.grooms.is_empty() && !draft {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
-            let key = hash(&serde_json::json!(["cards", r.name, shares]), &[], &hair);
+            let most = r.done.as_ref().and_then(|d| d.tris);
+            let key = hash(&serde_json::json!(["cards", r.name, shares, most]), &[], &hair);
             let kept = self.had(&self.cards, "cards", &key);
             cached &= kept.is_some();
             let cards = kept.unwrap_or_else(|| {
                 let from = Instant::now();
                 let _now = crate::now::doing(&r.span.file, format!("{}: strips of its hair for a game", r.name));
-                let c = Arc::new(crate::groom::cards::all(&r.name, &figure.grooms, &shares));
+                let c = Arc::new(crate::groom::cards::all(&r.name, &figure, &figure.grooms, &shares, most));
                 self.keep(&self.cards, "cards", key, &c, from);
                 c
             });
@@ -954,8 +955,9 @@ impl Engine {
             let mut f = of(&figure);
             let coat = r.beast.as_ref().filter(|b| b.strands && b.furred()).and_then(|b| crate::rig::beast::coat::Hide::new(b).ok());
             crate::rig::close(&figure, &mut f.mesh, coat.as_ref());
+            crate::rig::seen(&figure, &mut f.mesh);
             crate::tex::applied(&mut f, has.then_some(crate::tex::High::Later(from, &mut later)), own, paint, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked)?;
-            f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
+            f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE && l.name != crate::tex::uv::SEEN);
             Ok(f)
         });
         clock.at("applied");
@@ -1230,7 +1232,8 @@ impl Engine {
             if auto && lods.last().map_or(faces, |l: &(usize, Vec<u8>)| l.0) * 4 < mesh.faces() * 5 { continue }
             // The nearest one's pictures serve them all: only their material's name is here.
             let far = Finished { mesh, collision: Vec::new(), maps: None, ..finished.clone() };
-            lods.push((far.mesh.faces(), dressed(crate::gltf::write_glb(&far), &worn)));
+            let plain: Vec<_> = worn.iter().map(|s| crate::tex::stuff::Stuff { leaf: None, ..s.clone() }).collect();
+            lods.push((far.mesh.faces(), dressed(crate::gltf::write_glb(&far), &plain)));
         }
         let mut pieces = Vec::new();
         if let Some(s) = &done.shatter {

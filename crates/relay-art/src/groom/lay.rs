@@ -1,17 +1,17 @@
-//! A coat's strips for a game, cut along the lie of the hair. Each goes through several strands one after the
-//! other, from the root of the first to the tip of the last, and starts under those before it as a tile of a roof
-//! does: so it is many times as long as wide however short the hair is, and few of them cover a body. Its picture
-//! has the locks of those strands in rows, each with its point over the roots of the next.
+//! A coat's strips for a game, cut along the lie of the hair, where that is long. They do not have to cover the body: its layers
+//! do ([`super::pelt`]). Each is a few locks, no longer than the hair is there, that comes up out of the layers and ends in the air;
+//! where the hair is short beside its width it goes on through the next strand. Its picture has those locks in rows, fine hairs
+//! with gaps between them, and no two ends beside each other.
 
 use super::sheet::{bright, Ink, Sheet};
 use super::{ease, luck, mix, Groom, Posed};
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 
 /// So many times as long as wide where there is hair enough before it to go on through, and nowhere less than the second.
-const LONG: f32 = 11.;
-pub const LEAST: f32 = 8.;
+const LONG: f32 = 6.;
+pub const LEAST: f32 = 5.;
 /// Pieces a strip is bent in: two triangles each.
-pub const PIECES: usize = 5;
+pub const PIECES: usize = 6;
 /// Rows of locks a picture may have.
 pub const ROWS: u32 = 4;
 /// Hairs looked at to know what is covered.
@@ -122,12 +122,14 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
         for i in &order {
             if done[*i as usize] { continue }
             done[*i as usize] = true;
+            // One lock here and one there: the layers under them are the coat.
+            if luck(g.seed, *i, 122) < 0.35 { let at = seeds[*i as usize].0; grid.about(at, wide, |k| if len(sub(seeds[k as usize].0, at)) < 0.7 * wide { done[k as usize] = true }); continue }
             // Long hair has broader strips, or a mane would be of threads.
-            let w = wide.max(long[seeds[*i as usize].1 as usize] / 15.);
+            let w = wide.max(long[seeds[*i as usize].1 as usize] / 16.);
             let (raw, of) = through(*i as usize, LONG * w);
             let mut raw = raw;
-            super::cards::round_all(&mut raw);
-            super::cards::round_all(&mut raw);
+            // From strand to strand it goes to and fro: in so few pieces each of those turns would be a corner.
+            for _ in 0..8 { super::cards::round_all(&mut raw) }
             let mut gone = vec![0f32; raw.len()];
             for k in 1..raw.len() { gone[k] = gone[k - 1] + len(sub(raw[k], raw[k - 1])) }
             let all = gone[raw.len() - 1];
@@ -179,6 +181,8 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
             s.rows = ((all / (0.40 * each)).round() as u32).clamp(2, ROWS);
             for k in locks { s.hairs.extend((first[k as usize]..first[k as usize + 1]).take(24)) }
             if !g.tones.is_empty() && !s.hairs.is_empty() { s.tone = mul(s.hairs.iter().fold([0.; 3], |a, i| add(a, g.tones[*i as usize])), 1. / s.hairs.len() as f32) }
+            // They come up out of the layers and lift off them toward the end.
+            for (j, p) in s.line.iter_mut().enumerate() { let v = j as f32 / PIECES as f32; *p = add(*p, mul(ground[s.of[j].0 as usize], g.cm * (0.30 * v * v - 0.45 * (1. - v)))) }
             out.push(s);
         }
         out
@@ -186,7 +190,7 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
     // As narrow as the triangles are enough for.
     let many = (tris / (2 * PIECES)).max(8);
     let least = 0.35 * g.cm;
-    let mut wide = 0.8 * g.cm;
+    let mut wide = 0.7 * g.cm;
     let mut out = lay(wide, LEAST);
     for _ in 0..6 {
         if out.len() <= many && (out.len() * 10 >= many * 8 || wide <= least) { break }
@@ -206,9 +210,10 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
     out
 }
 
-/// Locks beside each other in a row, and hairs seen in one.
-const LOCKS: usize = 3;
-const STREAKS: usize = 4;
+/// Locks beside each other in a row, and hairs seen in one: a strip is ten or twenty pixels wide where one looks at a beast, and more
+/// of them than that would be one flat colour.
+const LOCKS: usize = 2;
+const STREAKS: usize = 9;
 
 /// The picture of a strip: its hairs' colours in `rows` of small locks, one behind the other. Drawn hair by hair, a
 /// copy of it 8 pixels wide would be one flat blade: so each lock has a width and a shade of its own.
@@ -231,7 +236,7 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
             let (color, glow) = g.look.at(tint, t);
             let now = [x, from + t * end];
             bare.set((bare.get().0 + bright(color) * wide, bare.get().1 + wide));
-            out.line(was, now, wide.max(0.55), 1., &Ink { color: mul(color, mix(1., light, 0.85)), glow, light, id, rough, lean });
+            out.line(was, now, wide.max(0.55), 1., &Ink { color: mul(super::pelt::among(color), mix(1., light, 0.85)), glow, light, id, rough, lean });
             was = now;
         }
     };
@@ -248,21 +253,22 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
                 let from = if row == 0 { 0. } else { ((row as f32 + 0.9 * (own(8) - 0.6)) * step).max(0.) };
                 let end = (long * if deep { mix(0.62, 0.86, own(3)) } else { mix(0.60, 1.02, own(3)) }).min(h - from);
                 let (half, aside) = (room * mix(0.36, 0.52, own(4)), room * 1.4 * (own(5) - 0.5));
-                let shade = if deep { 0.70 } else { mix(0.72, 1.16, own(6)) };
+                let shade = if deep { 0.78 } else { mix(0.84, 1.10, own(6)) };
                 // Of one colour for the most part, or all locks would be the same mixture of all of them.
                 let main = any(own(7));
                 for j in 0..STREAKS {
                     // Not from one side to the other, or each would lie on the one before.
-                    let j = [0, 2, 3, 1][j % 4];
-                    let hair = |i: u32| luck(seed, 4096 + row * 512 + (k * 16 + j) as u32 + if deep { 256 } else { 0 }, i);
+                    let j = j * 5 % STREAKS;
+                    let hair = |i: u32| luck(seed, 4096 + row * 512 + (k * 32 + j) as u32 + if deep { 256 } else { 0 }, i);
                     let s = (j as f32 + 0.5) / STREAKS as f32 * 2. - 1.;
-                    // It comes out from under the row before it, is broadest at a third, and draws in to its point.
-                    let wide = |t: f32| mix(0.12, 1., ease(t / if row == 0 { 0.24 } else { 0.42 })) * (1. - 0.96 * t.powf(1.3));
+                    // Side by side from the root on, a little closer toward the end, where each has a point of its own: a lock
+                    // that runs together into one is a leaf from farther off.
+                    let wide = |t: f32| mix(0.70, 1., ease(t / 0.4)) * (1. - 0.40 * t.powf(1.5));
                     // The first come out of the skin one here and one there: no edge is seen where the long hair begins.
                     let from = from + if row == 0 { 0.42 * step * hair(13) } else { 0. };
-                    let at = |t: f32| (mid + aside * t * t + half * wide(t) * (s + 0.10 * (hair(7) - 0.5)), half / STREAKS as f32 * 1.45 * wide(t));
-                    let light = |t: f32| shade * mix(if row == 0 { 0.88 } else { 0.80 }, 1., ease(t * 2.2)) * (1. - 0.30 * s * s) * mix(0.78, 1., hair(8));
-                    draw(&mut out, if hair(12) < 0.4 { any(hair(9)) } else { main }, (from, end * (1. - 0.30 * s * s - 0.14 * hair(10))), hair(11), &at, &light, s);
+                    let at = |t: f32| (mid + aside * t * t + half * (wide(t) * s + 0.30 * (hair(7) - 0.5) + 0.7 * (hair(15) - 0.5) * t * t), half / STREAKS as f32 * mix(0.45, 0.95, hair(14)) * mix(1., 0.12, t * t));
+                    let light = |t: f32| shade * mix(if row == 0 { 0.88 } else { 0.80 }, 1., ease(t * 2.2)) * (1. - 0.30 * s * s) * mix(0.46, 1.12, hair(8));
+                    draw(&mut out, if hair(12) < 0.4 { any(hair(9)) } else { main }, (from, end * (1. - 0.20 * s * s - 0.60 * hair(10))), hair(11), &at, &light, s);
                 }
             }
         }

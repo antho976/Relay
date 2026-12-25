@@ -56,15 +56,15 @@ const LEAN: [f32; 8] = [-6., 4., 20., 40., 58., 72., 74., 56.];
 pub fn of(kind: &str) -> Option<Brute> {
     Some(match kind {
         "ogre" => Brute {
-            skull: [0.62, 0.80, 0.94, 2.2], brow: [1.05, 0.62], frown: 0.70, jaw: [0.46, 0.44, 0.22], bite: [0.9, 1.4], mouth: 0.46, nose: [0.50, 0.7, -1.1, 1.5], bulb: 1.0, eyes: [0.15, 0.1], small: 0.74,
+            skull: [0.72, 0.82, 0.96, 1.7], brow: [0.68, 0.46], frown: 0.70, jaw: [0.46, 0.44, 0.22], bite: [0.9, 1.4], mouth: 0.46, nose: [0.50, 0.7, -1.1, 1.5], bulb: 1.0, eyes: [0.15, 0.1], small: 0.74,
             tusk: [3.3, 0.86, 0.62, 0.20], forearm: 1.12, arm: [1.72, 1.80], leg: [1.50, 1.56], neck: 1.28, hump: 0.062, gut: 0.150, slope: 0.034,
         },
         "troll" => Brute {
-            skull: [0.70, 0.82, 0.96, 3.0], brow: [1.1, 0.5], frown: 0.55, jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], mouth: 0.30, nose: [0.25, 2.3, 2.6, -0.8], bulb: 0.2, eyes: [0.15, 0.], small: 0.84,
+            skull: [0.76, 0.83, 0.98, 2.4], brow: [0.74, 0.40], frown: 0.55, jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], mouth: 0.30, nose: [0.25, 2.3, 2.6, -0.8], bulb: 0.2, eyes: [0.15, 0.], small: 0.84,
             tusk: [2.4, 0.50, 0.70, 0.40], forearm: 1.30, arm: [1.04, 1.26], leg: [1.04, 1.18], neck: 0.98, hump: 0.078, gut: 0., slope: 0.,
         },
         "orc" => Brute {
-            skull: [0.62, 0.86, 0.98, 3.1], brow: [1.15, 0.50], frown: 0.85, jaw: [0.36, 0.38, 0.09], bite: [0.65, 1.1], mouth: 0.34, nose: [0.55, -0.3, -0.2, 0.9], bulb: 0.55, eyes: [0.20, 0.05], small: 0.80,
+            skull: [0.72, 0.87, 1.0, 2.3], brow: [0.72, 0.40], frown: 0.85, jaw: [0.36, 0.38, 0.09], bite: [0.65, 1.1], mouth: 0.34, nose: [0.55, 0.35, -0.1, 0.45], bulb: 0.80, eyes: [0.20, 0.05], small: 0.80,
             tusk: [2.9, 0.66, 0.62, 0.14], forearm: 1.16, arm: [1.28, 1.50], leg: [1.34, 1.42], neck: 1.62, hump: 0.024, gut: 0., slope: 0.056,
         },
         _ => return None,
@@ -84,9 +84,9 @@ pub fn colours(kind: &str) -> Option<([f64; 3], [f64; 3])> {
 /// What its hide has on it unasked: of what, where, how much.
 pub fn hide(kind: &str) -> &'static [(&'static str, &'static str, f64)] {
     match kind {
-        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7)],
-        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "back", 0.5), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9)],
-        "orc" => &[("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
+        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7), ("veins", "hands", 0.7), ("veins", "scalp", 0.4), ("pale", "knuckles", 0.8), ("bruises", "all", 0.5), ("scar", "chest", 0.8), ("scar", "shoulders", 0.8)],
+        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "back", 0.5), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9), ("veins", "hands", 0.8), ("pale", "knuckles", 0.7), ("bruises", "all", 0.4), ("scar", "back", 0.8)],
+        "orc" => &[("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("veins", "hands", 0.7), ("veins", "scalp", 0.4), ("pale", "knuckles", 0.7), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
         _ => &[],
     }
 }
@@ -115,12 +115,14 @@ impl Brute {
         let on = about(p, [2.6, -9.0, 2.9], [6.0, 4.6, 4.0]).max(about(p, [0., -9.4, 2.7], [3.4, 4.0, 3.6]) * 0.9);
         q[1] -= self.brow[0] * on;
         // And over it the bone is thick a good way up, so that it is a brow and no peak of a cap.
-        q[1] -= 0.55 * self.brow[0] * about(p, [1.8, -7.8, 5.6], [6.5, 5.5, 4.4]);
+        q[1] -= 1.15 * self.brow[0] * about(p, [2.2, -7.8, 5.4], [6.5, 5.5, 5.2]);
         q[2] -= self.brow[1] * about(p, [2.4, -9.2, 2.0], [5.4, 4., 2.8]);
         q[0] += 0.35 * self.brow[0] * about(p, [6., -6.4, 1.8], [2.8, 4., 2.4]);
         q[2] += self.frown * (0.55 * about(p, [5.6, -7.6, 2.4], [3.0, 4., 2.6]) - 0.95 * about(p, [1.5, -9.6, 2.1], [2.2, 3.4, 2.2]));
         // Drawn together over the nose it stands in two folds.
-        q[1] -= 0.5 * self.frown * about(p, [1.15, -10., 2.0], [1.1, 3., 1.8]);
+        q[1] -= 0.36 * self.frown * about(p, [1.15, -10., 2.0], [1.1, 3., 1.8]);
+        // The root of the nose comes out from under them, not from the back of a cleft.
+        q[1] -= 0.55 * about(p, [0., -9.8, 0.4], [2.0, 3.2, 2.2]);
         // ---- the jaw, as wide at its corners as the skull and more; it is widest low
         let low = ease((-0.5 - p[2]) / 7.5);
         let chin = ease((-6.5 - p[2]) / 4.) * ahead;
@@ -136,13 +138,16 @@ impl Brute {
         // ---- the cheek: the bone's arch, the hollow under it, the muscle that shuts such a jaw, and the fold from the wing of the
         // nose round the corner of the mouth, with the flesh that hangs over it
         let k = self.jaw[0].max(0.2) / 0.36;
-        q[0] += 0.55 * about(p, [5.6, -6.2, -1.6], [2.6, 3.6, 1.9]) + 0.60 * k * about(p, [6.4, -2.6, -6.2], [2.8, 3.4, 3.6]);
-        q[0] -= 0.42 * about(p, [5.8, -5.4, -4.6], [2.2, 2.2, 2.0]);
-        q[1] -= 0.45 * about(p, [4.4, -8.0, -1.9], [2.2, 3.4, 1.7]) + 0.62 * k * about(p, [5.0, -7.4, -6.2], [1.9, 3.4, 2.8]);
+        q[0] += 0.95 * about(p, [5.8, -5.4, -1.5], [2.8, 4.6, 2.2]) + 0.60 * k * about(p, [6.4, -2.6, -6.2], [2.8, 3.4, 3.6]);
+        q[0] -= 0.75 * about(p, [5.6, -5.8, -4.7], [2.4, 2.8, 2.2]);
+        q[1] -= 0.85 * about(p, [4.3, -8.0, -1.8], [2.3, 3.4, 1.9]) + 0.62 * k * about(p, [5.0, -7.4, -6.2], [1.9, 3.4, 2.8]);
         q[1] += 0.50 * about(p, [2.9, -9.4, -4.9], [1.15, 3.2, 1.9]) + 0.42 * about(p, [4.1, -8.6, -8.2], [1.2, 3.2, 1.7]);
         // Under the lower lip it is drawn in, over a chin that is a knob of its own.
         q[1] += 0.55 * about(p, [0., -9.6, -9.0], [3.4, 3., 0.95]);
         q[1] -= 0.50 * about(p, [0.9, -9.6, -10.6], [2.0, 3., 1.5]);
+        // The nape goes on into the hump: it does not tuck in under the skull as if the head were set on.
+        q[1] += 0.7 * about(p, [0., 7.5, -5.5], [6.0, 5.0, 5.0]);
+        q[0] += 0.8 * about(p, [4.6, 4.5, -6.0], [3.4, 5.0, 4.4]);
         // ---- the nose
         let [broad, out, down, flat] = [self.nose[0], self.nose[1], self.nose[2], self.nose[3]];
         let bulb = self.bulb;
@@ -153,6 +158,12 @@ impl Brute {
         q[2] -= down * tip;
         q[1] += flat * about(p, [0., -10.4, -1.2], [1.9, 3.2, 3.4]);
         q[1] -= bulb * (about(p, [1.7, -10.0, -3.9], [1.5, 2.8, 1.7]) + 0.6 * about(p, [0., -11.6, -3.6], [1.3, 2.6, 1.6]));
+        // The bone ends half way down and the gristle begins: a step in the ridge, wider there than over it.
+        q[1] -= 0.55 * bulb * about(p, [0., -10.8, -0.9], [1.5, 2.8, 1.2]);
+        q[0] += p[0].min(1.4) * 0.45 * bulb * about(p, [0.8, -10.2, -0.9], [2.0, 3., 1.5]);
+        // The wing curls round its hole, with a groove behind it.
+        q[0] += 0.40 * bulb * about(p, [2.0, -9.8, -4.2], [1.4, 2.0, 1.2]);
+        q[2] -= 0.30 * bulb * about(p, [0., -11.4, -4.3], [1.2, 2.4, 1.3]);
         // Between nose and cheek the skin runs on: no step where one ends.
         q[1] -= 0.45 * bulb * about(p, [2.9, -8.6, -3.2], [2.2, 3.4, 3.2]);
         q

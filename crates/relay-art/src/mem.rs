@@ -115,10 +115,8 @@ fn room_in(at: &'static Turns, who: u64, left: &dyn Fn() -> Option<usize>, held:
         if given { drop(at.1.wait_timeout(all, Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner())); continue }
         drop(all);
         // What earlier calls left goes first, where that can make the room: letting go of a little helps nobody and is made again.
-        if crate::keep::live().is_some_and(|n| n >= short) {
-            crate::keep::within(0, &[crate::keep::next()]);
-            crate::daemon::give_back();
-        }
+        // What is in hand stays: it is what the calls at work and the next edit start from, and there is only a wait to save.
+        if crate::keep::live().is_some_and(|n| n >= short) && crate::keep::spare(short) > 0 { crate::daemon::give_back() }
         given = true;
         _said = crate::jobs::doing(|| "waits for its turn: there is not memory enough for one more call beside those at work".into());
     }
@@ -142,6 +140,28 @@ mod tests {
         let from = Instant::now();
         let _c = [1, 2, 3].map(|w| room_in(&AT, w, &many, &|| 1 << 30));
         assert!(from.elapsed() < Duration::from_millis(400));
+    }
+
+    #[test]
+    fn a_call_that_waits_leaves_what_others_have_in_hand() {
+        // Room for one, and one is at work: the second waits, and what the first has kept is still there when its turn comes.
+        struct Kept(u64, std::sync::atomic::AtomicBool);
+        impl crate::keep::Store for Kept {
+            fn oldest(&self) -> Option<u64> { Some(self.0) }
+            fn drop_before(&self, at: u64) -> usize { if self.0 < at { self.1.store(true, std::sync::atomic::Ordering::Relaxed); return 1 } 0 }
+            fn many(&self) -> usize { 1 }
+        }
+        let kept = std::sync::Arc::new(Kept(crate::keep::used(), Default::default()));
+        let weak = std::sync::Arc::downgrade(&kept);
+        crate::keep::know(weak);
+        static AT: Turns = Turns(Mutex::new(Vec::new()), Condvar::new());
+        let few = || Some(ONE - 1);
+        let a = room_in(&AT, 1, &few, &|| usize::MAX);
+        let t = std::thread::spawn(|| drop(room_in(&AT, 2, &|| Some(ONE - 1), &|| usize::MAX)));
+        std::thread::sleep(Duration::from_millis(700));
+        drop(a);
+        t.join().unwrap();
+        assert!(!kept.1.load(std::sync::atomic::Ordering::Relaxed), "a call that only waited took what was kept");
     }
 
     #[test]

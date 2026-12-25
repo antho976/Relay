@@ -133,6 +133,8 @@ pub struct Show<'a> {
     pub looped: bool,
     /// While it strikes or wards off: a blade goes its own way.
     pub blows: Vec<[f64; 2]>,
+    /// From when it goes at what it hits until it has: its hips go as the blow has them.
+    pub strikes: Vec<[f64; 2]>,
     pub tossed: Vec<[f64; 2]>,
     /// While hands say something: all of it goes along with them, from this pose.
     pub along: Option<Set>,
@@ -375,7 +377,7 @@ pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, f
     let other = one.side == Some(0) && matches!(one.what, What::Strike | What::Block) && !["jab", "kick"].contains(&one.kind.as_str()) || d.two == Some(0);
     let style = plays.iter().find_map(|p| p.style.clone()).unwrap_or_default();
     let st = stance::of(&named, &d, &style);
-    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], held: Vec::new(), lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), looped: c.looped, tossed: Vec::new(), along: None, d };
+    let mut show = Show { up: floor, hill, s: Score::default(), now: 0., base, set: st.set, stance: st, other, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: vec![(0., [0.], Ease::Smooth)], drift: vec![(0., [1.], Ease::Smooth)], held: Vec::new(), lying: vec![(0., [0.], Ease::Smooth)], after: None, start: None, dice: Dice::new(one.seed), style, spot: [[0.; 3]; 2], blows: Vec::new(), strikes: Vec::new(), looped: c.looped, tossed: Vec::new(), along: None, d };
     let mut ready = false;
     // In its guard already, it stands where that has its feet, its hips turned as they are in it: not half a step over.
     if let Some(g) = &g0 {
@@ -503,57 +505,74 @@ impl Show<'_> {
         let w: Vec<Waves> = (0..14).map(|_| Waves::new(&mut self.dice, long, 5.5, 1.3)).collect();
         let edge = 0.3 * d.slow;
         let (s, looped) = (&self.s, self.looped);
-        let raw: Vec<(Set, Base, [Foot; 2], f32, f32)> = (0..n).into_par_iter().map(|i| {
-            let t = i as f64 / fps;
-            let u = (t / long) as f32;
-            let (mut set, base) = s.at(t, d);
-            // None of it at either end of a clip that is played once, so it joins what is before and after.
-            let calm = if looped { 1. } else { quick((t.min(long - t) / edge) as f32) };
-            let much = super::act::along(&self.drift, t, None)[0] * calm;
-            let (b, e) = (breath(beat[i]) * calm, effort[i]);
-            let deep = (0.75 + 2.1 * e) * b;
-            set.chest[0] -= 1.15 * deep;
-            set.hips[2] += 0.0012 * deep;
-            for k in 0..2 { let late = breath((beat[i] - 0.05).max(0.)) * calm * (0.75 + 2.1 * e); set.shoulder[k][0] += 1.0 * late; set.arm[k][1] += 0.35 * late; set.arm[k][0] += 0.5 * late }
-            let drift = |v: &mut f32, k: usize, a: f32| *v += w[k].at(u) * a * much;
-            for (i, a) in [(1, 0.9), (2, 0.45)] { drift(&mut set.pelvis[i], 1 + i, a) }
-            for (i, a) in [(0, 0.7), (1, 1.1), (2, 0.7)] { drift(&mut set.chest[i], 4 + i, a) }
-            for (i, a) in [(0, 1.0), (1, 1.6), (2, 0.9)] { drift(&mut set.head[i], 7 + i, a) }
-            for k in 0..2 { set.arm[k][0] += w[10 + k].at(u) * 1.3 * much; set.arm[k][1] += w[12 + k].at(u) * 0.9 * much; set.wrist[k][0] += w[11 - k].at(u) * 1.8 * much }
-            let mut base = base;
-            let sway = [w[0].at(u) * 0.0045 * much * d.leg, w[1].at(u) * 0.0045 * much * d.leg, 0.];
-            base.at = add(base.at, sway);
-            let feet = [0, 1].map(|k| s.foot_at(k, t));
-            let tumble = if s.tumble.is_empty() { 0. } else { super::act::along(&s.tumble, t, None)[0] };
-            let lie = super::act::along(&self.lying, t, None)[0];
-            let down = if lie < 1. && tumble == 0. { d.short(&set, &base, &feet, [0, 1].map(|k| self.hill.map_or(0., |q| up_hill(q, feet[k][0], feet[k][1]) - self.up))) * (1. - lie) } else { 0. };
-            (set, base, feet, tumble, down)
-        }).collect();
-        // The hips come down for a leg that would not reach, a little before and after it is so.
-        let w_ = ((0.12 * d.slow * fps).round() as i64).max(1);
-        let need: Vec<f32> = (0..n as i64).map(|i| (-w_..=w_).filter_map(|j| raw.get((i + j).max(0) as usize).map(|r| r.4)).fold(0f32, f32::max)).collect();
-        let down: Vec<f32> = (0..n as i64).map(|i| { let (mut s, mut z) = (0., 0.); for j in -w_..=w_ { let g = (w_ + 1 - j.abs()) as f32; s += g * need[(i + j).clamp(0, n as i64 - 1) as usize]; z += g } s / z }).collect();
         let skin = lying::Floor::new(f, d);
-        let lay: Vec<f32> = (0..n).map(|i| super::act::along(&self.lying, i as f64 / fps, None)[0]).collect();
-        let floor = self.base.at[2];
-        let held = &self.held[..];
-        let mut frames: Vec<Vec<Trs>> = raw.par_iter().enumerate().map(|(i, (set, base, feet, tumble, _))| {
-            let mut set = *set;
-            set.hips[2] -= down[i] / d.leg;
-            let base = Base { at: [base.at[0], base.at[1], floor], ..*base };
-            keep_hold(held, d, i as f64 / fps, &mut set, &base);
-            // Its feet too are up where it has climbed to.
-            let feet = &feet.map(|mut f| { f[2] += self.up; f });
-            let mut p = d.pose(&set, &base, feet, *tumble);
-            if lay[i] > 0. { skin.put(d, &mut p, floor, lay[i]) } else { skin.arms(d, &mut p, floor) }
-            if feet.iter().any(|f| f[6] > 0.02) { skin.legs(d, &mut p, floor) }
-            // On a hill all its feet do is turned as that is.
-            if let Some(q) = self.hill {
-                let g = globals(&f.joints, &p);
-                for l in &d.legs { let j = l[2]; super::act::bend(f, &mut p, *l, add(self.base.at, turn(q, sub(g[j].t, self.base.at))), None, 1., 0.); super::act::turned_to(f, &mut p, j, norm(qmul(q, g[j].r)), 1.) }
+        let w_ = ((0.12 * d.slow * fps).round() as i64).max(1);
+        // All of it, its hips so far over from where they are planned.
+        let make = |over: &[[f32; 2]]| -> Vec<Vec<Trs>> {
+            let raw: Vec<(Set, Base, [Foot; 2], f32, f32)> = (0..n).into_par_iter().map(|i| {
+                let t = i as f64 / fps;
+                let u = (t / long) as f32;
+                let (mut set, base) = s.at(t, d);
+                // None of it at either end of a clip that is played once, so it joins what is before and after.
+                let calm = if looped { 1. } else { quick((t.min(long - t) / edge) as f32) };
+                let much = super::act::along(&self.drift, t, None)[0] * calm;
+                let (b, e) = (breath(beat[i]) * calm, effort[i]);
+                let deep = (0.75 + 2.1 * e) * b;
+                set.chest[0] -= 1.15 * deep;
+                set.hips[2] += 0.0012 * deep;
+                for k in 0..2 { let late = breath((beat[i] - 0.05).max(0.)) * calm * (0.75 + 2.1 * e); set.shoulder[k][0] += 1.0 * late; set.arm[k][1] += 0.35 * late; set.arm[k][0] += 0.5 * late }
+                let drift = |v: &mut f32, k: usize, a: f32| *v += w[k].at(u) * a * much;
+                for (i, a) in [(1, 0.9), (2, 0.45)] { drift(&mut set.pelvis[i], 1 + i, a) }
+                for (i, a) in [(0, 0.7), (1, 1.1), (2, 0.7)] { drift(&mut set.chest[i], 4 + i, a) }
+                for (i, a) in [(0, 1.0), (1, 1.6), (2, 0.9)] { drift(&mut set.head[i], 7 + i, a) }
+                for k in 0..2 { set.arm[k][0] += w[10 + k].at(u) * 1.3 * much; set.arm[k][1] += w[12 + k].at(u) * 0.9 * much; set.wrist[k][0] += w[11 - k].at(u) * 1.8 * much }
+                let mut base = base;
+                let sway = [w[0].at(u) * 0.0045 * much * d.leg, w[1].at(u) * 0.0045 * much * d.leg, 0.];
+                base.at = add(base.at, add(sway, [over[i][0], over[i][1], 0.]));
+                let feet = [0, 1].map(|k| s.foot_at(k, t));
+                let tumble = if s.tumble.is_empty() { 0. } else { super::act::along(&s.tumble, t, None)[0] };
+                let lie = super::act::along(&self.lying, t, None)[0];
+                let down = if lie < 1. && tumble == 0. { d.short(&set, &base, &feet, [0, 1].map(|k| self.hill.map_or(0., |q| up_hill(q, feet[k][0], feet[k][1]) - self.up))) * (1. - lie) } else { 0. };
+                (set, base, feet, tumble, down)
+            }).collect();
+            // The hips come down for a leg that would not reach, a little before and after it is so.
+            let need: Vec<f32> = (0..n as i64).map(|i| (-w_..=w_).filter_map(|j| raw.get((i + j).max(0) as usize).map(|r| r.4)).fold(0f32, f32::max)).collect();
+            let down: Vec<f32> = (0..n as i64).map(|i| { let (mut s, mut z) = (0., 0.); for j in -w_..=w_ { let g = (w_ + 1 - j.abs()) as f32; s += g * need[(i + j).clamp(0, n as i64 - 1) as usize]; z += g } s / z }).collect();
+            let lay: Vec<f32> = (0..n).map(|i| super::act::along(&self.lying, i as f64 / fps, None)[0]).collect();
+            let floor = self.base.at[2];
+            let held = &self.held[..];
+            raw.par_iter().enumerate().map(|(i, (set, base, feet, tumble, _))| {
+                let mut set = *set;
+                set.hips[2] -= down[i] / d.leg;
+                let base = Base { at: [base.at[0], base.at[1], floor], ..*base };
+                keep_hold(held, d, i as f64 / fps, &mut set, &base);
+                // Its feet too are up where it has climbed to.
+                let feet = &feet.map(|mut f| { f[2] += self.up; f });
+                let mut p = d.pose(&set, &base, feet, *tumble);
+                if lay[i] > 0. { skin.put(d, &mut p, floor, lay[i]) } else { skin.arms(d, &mut p, floor) }
+                if feet.iter().any(|f| f[6] > 0.02) { skin.legs(d, &mut p, floor) }
+                // On a hill all its feet do is turned as that is.
+                if let Some(q) = self.hill {
+                    let g = globals(&f.joints, &p);
+                    for l in &d.legs { let j = l[2]; super::act::bend(f, &mut p, *l, add(self.base.at, turn(q, sub(g[j].t, self.base.at))), None, 1., 0.); super::act::turned_to(f, &mut p, j, norm(qmul(q, g[j].r)), 1.) }
+                }
+                p
+            }).collect()
+        };
+        let mut over = vec![[0f32; 2]; n];
+        let mut frames = make(&over);
+        // A blow that carries both arms round to a side takes its weight past its feet: its hips go the other way for that, but not as it hits.
+        if !self.blows.is_empty() && !looped && self.hill.is_none() && self.up == 0. && self.s.tumble.is_empty() {
+            let near = |i: usize, w: &[f64; 2]| { let t = i as f64 / fps; quick(((w[0] - t).max(t - w[1]) / (0.14 * d.slow)).clamp(0., 1.) as f32) };
+            let ends = |i: usize| quick((i.min(n - 1 - i) as f64 / fps / (0.3 * d.slow)).min(1.) as f32);
+            let lead = (0.3 * d.slow * fps).round().max(1.) as usize;
+            for _ in 0..2 {
+                let mut own = Clip { fps: fps as f32, frames: frames.clone(), ..Clip::default() };
+                super::feet::helpers(f, &mut own);
+                if !super::go::carried(f, &own, &d.rest, d.size, d.slow, &mut over, lead, &|i| self.strikes.iter().map(|w| near(i, w)).fold(ends(i), f32::min)) { break }
+                frames = make(&over);
             }
-            p
-        }).collect();
+        }
         // From how it was, its feet where they are planned all the while: mixed joint by joint one that stands would slide.
         let lead = first.map_or(0, |_| (0.4 * d.slow * fps).round().max(1.) as usize).min(n);
         if let Some(a) = first {

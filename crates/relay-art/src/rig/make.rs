@@ -60,7 +60,9 @@ impl Figure {
         let mut m = self.mesh.clone();
         // Which point each was, carried through as a corner layer.
         m.set_layer("was", Domain::Corner, Data::U32(m.corner_verts.clone()));
-        let m = crate::solid::fewer(&m, tris, 0.)?;
+        // Its seams kept as long as that will do: a triangle across two pieces of its paint shows a strip of all that lies between them there.
+        let m = crate::solid::fewer_sewn(&m, tris)?;
+        let m = if m.faces() > tris { crate::solid::fewer(&m, tris, 0.)? } else { m };
         let was = m.u32s("was").ok_or("lost its points")?.to_vec();
         let mut to = std::collections::HashMap::new();
         let mut f = self.clone();
@@ -485,10 +487,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             straps.push(p.straps.as_ref().map(|s| slot(&s.mat)));
         }
         let body: Vec<&Figure> = under.iter().chain(&below).collect();
-        let all = super::plates::made(r, &f, &g, &body, &worn, &slots, few).map_err(|(i, e)| fault(&r.plates[i].span, format!("{}: {e}", r.plates[i].name)))?;
+        // Under what is strapped over them clothes lie flat; what hangs from a belt hangs over them as they fall.
+        let tight: Vec<Option<Figure>> = if worn.iter().all(Option::is_none) { Vec::new() } else {
+            let skin = relay_mesh::bvh::Bvh::new(body.iter().flat_map(|u| u.mesh.tris().map(|t| t.map(|v| u.mesh.positions[v as usize])).collect::<Vec<_>>()).collect());
+            worn.iter().map(|w| w.as_ref().map(|w| { let mut t = w.clone(); t.mesh.positions = Arc::new(super::press::drawn(&w.mesh.positions, &skin, 0.007 * crate::star_plate::size(r) as f32)); t })).collect()
+        };
+        let all = super::plates::made(r, &f, &g, &body, [&worn, &tight], &slots, few).map_err(|(i, e)| fault(&r.plates[i].span, format!("{}: {e}", r.plates[i].name)))?;
         for (i, (p, mut made)) in r.plates.iter().zip(all).enumerate() {
             let say = |e: String| fault(&p.span, format!("{}: {e}", p.name));
-            let skins: Vec<&Figure> = body.iter().copied().chain(worn.iter().take(p.after).flatten()).collect();
+            let skins: Vec<&Figure> = body.iter().copied().chain(if p.hang { &worn } else { &tight }.iter().take(p.after).flatten()).collect();
             let k = meshes.len() as u32;
             let n = made.mesh.faces();
             made.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n])));
@@ -497,12 +504,14 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 f.notes.push(format!("{}: what is under it comes {:.1} mm through it at ({x:.2}, {y:.2}, {z:.2}): a larger out= or a higher stiff=", p.name, made.through.0 * 1000.));
             }
             if let Some(strap) = straps[i] {
-                let on = super::wear::bones(&f, &p.over).map_err(say)?;
+                // Round what the lame it is on goes with: a pauldron's goes round the arm, and not over the back beside it.
+                let round: Vec<String> = p.over.iter().filter(|o| p.hold[1].iter().any(|h| h.0 == **o)).cloned().collect();
+                let on = super::wear::bones(&f, if round.is_empty() { &p.over } else { &round }).map_err(say)?;
                 let of = |u: &Figure, v: u32| u.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && on[x.0 as usize].is_some());
                 let near: Vec<[V3; 3]> = skins.iter().flat_map(|u| u.mesh.tris().filter(|t| t.iter().all(|v| of(u, *v))).map(|t| t.map(|v| u.mesh.positions[v as usize])).collect::<Vec<_>>()).collect();
                 let before: Vec<(&str, &super::plate::Made)> = plates.iter().map(|(i, m)| (r.plates[*i].name.as_str(), m)).collect();
                 let mats = [strap, slots[i].1];
-                if let Some(mut s) = super::strap::make(p, &made, &before, near, crate::star_plate::size(r) as f32, mats) {
+                if let Some(mut s) = super::strap::make(p, &made, &before, r.plates.iter().any(|p| p.name == "gorget"), near, crate::star_plate::size(r) as f32, mats) {
                     s.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; s.mesh.faces()])));
                     made.mesh.append(&s.mesh);
                     if let Some(l) = &mut made.light {
@@ -552,13 +561,19 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     // Each garment within those over it, before it is thinned and anything is sewn on it: by its part, the innermost first.
     let bare = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).chain(meshes[..shod].iter().flat_map(|m| { let m = m.triangulate(); let t: Vec<_> = m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect(); t })).collect();
     let skin_under = relay_mesh::bvh::Bvh::new(bare);
-    let layers: Vec<(usize, super::press::Layer)> = {
+    type Sheets = Vec<(usize, super::press::Layer)>;
+    let (layers, sheets): (Sheets, Sheets) = {
         let held = |w: &crate::recipe::Worn| w.on.is_none() && w.part.xf == Xf::IDENTITY && matches!(w.bone.as_deref(), None | Some("body" | "auto"));
-        let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)).collect();
-        let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(|k| {
+        let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)
+            // What is wound round a neck is laid over what is there, and presses nothing: it is a ring with an open middle, that has no inside.
+            && !crate::cloth::kind(&r.parts[*k].part.shape).is_some_and(|n| n.starts_with("neck"))).collect();
+        let sheet = |k: &usize| {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
-        }).collect() };
+        };
+        // A single one has none over it, but plates may be strapped over that.
+        let alone = if own.len() == 1 && r.plates.iter().any(|p| p.after > own[0]) { vec![(own[0], sheet(&own[0]))] } else { Vec::new() };
+        let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(&sheet).collect() };
         // What an apron is tied by draws in what is under it, all round.
         let own_size: Vec<[usize; 2]> = all.iter().map(|l| [l.at.len(), l.tris.len()]).collect();
         for (l, k) in all.iter_mut().zip(&own) {
@@ -574,7 +589,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             !low(own[i]) && own[i + 1..].iter().any(|k| low(*k))
         }).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
         all.iter_mut().zip(own_size).for_each(|(l, [at, tris])| { l.at.truncate(at); l.arm.truncate(at); l.tris.truncate(tris) });
-        own.into_iter().zip(all).collect()
+        (own.into_iter().zip(all).collect(), alone)
     };
     clock.at("garments tucked in");
     let lies: Vec<Arc<Vec<V3>>> = layers.iter().map(|l| Arc::new(l.1.at.clone())).collect();
@@ -744,6 +759,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     pressed.push((*i, goes));
                 }
                 over.extend(super::press::Over::of(&m, &part, &side, k as u32, l).map(Arc::new));
+            }
+            // Then each within the plates strapped over it.
+            for (i, l) in layers.iter().chain(&sheets) {
+                let on: Vec<[V3; 3]> = plates.iter().filter(|(k, _)| r.plates[*k].after > *i && !r.plates[*k].hang && r.plates[*k].helm.is_none()).flat_map(|(_, m)| m.outer.iter().copied()).collect();
+                if on.is_empty() { continue }
+                let thick = 0.0042 * crate::star_plate::size(r) as f32 + l.thick / 2.;
+                let Some(by) = super::press::strapped(l, &relay_mesh::bvh::Bvh::new(on), &skin_under, thick) else { continue };
+                for o in (first..holders.len()).filter(|o| falls(o - first) == falls(*i)) { super::press::pressed(&mut m, &part, o as u32, if o == first + i { l.thick } else { 0. }, &by) }
+                match pressed.iter_mut().find(|p| p.0 == *i) { Some(p) => p.1.push(by), None => pressed.push((*i, vec![by])) }
             }
         }
         let m = m;
@@ -1086,9 +1110,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None, tris: None, full: false };
         let m = crate::finish::finish("fine", Assembled { mesh: m, mats: names.clone() }, &done, &[]).mesh;
         let own = m.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
-        let mut all = own.clone();
-        all.sort_unstable();
-        all.dedup();
+        // In the order they come in it, and not by their slots: those hang on what else has the same name, and where a ray meets two at
+        // once it is the first of them that it takes. A suit would be painted another way by what its straps are called.
+        let mut seen = std::collections::HashSet::new();
+        let all: Vec<u32> = own.iter().copied().filter(|s| seen.insert(*s)).collect();
         let slots = &slots;
         all.into_iter().map(move |s| {
             let mut one = m.select_faces(|t| own[t] == s);

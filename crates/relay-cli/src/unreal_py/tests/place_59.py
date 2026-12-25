@@ -221,7 +221,7 @@ def look(g):
     check(near([fern["Through"], fern["Front"], fern["Other"].g], [0.4, 0.6, 0.5]) and fern["Sway"] > 5 and fern["Color"].g > 0 and pool["RippleMetres"] == 4.0 and pool["Absorb"].r > pool["Absorb"].g > 0 and pool["Scatter"].g > 0 and falls["WhiteN"] is world["/Game/Vale/T_Falls_N"], [fern, pool, falls])
     M = lambda way: world["/Game/Relay/M_Art_" + way]
     check((M("Water").shading_model, M("Falls").blend_mode, M("Falls").translucency_lighting_mode, M("Plant").shading_model, M("Cover").tangent_space_normal, M("Cover").used_with_nanite) == ("MSM_SINGLE_LAYER_WATER", "BLEND_TRANSLUCENT", "TLM_SURFACE_PER_PIXEL_LIGHTING", "MSM_TWO_SIDED_FOLIAGE", False, True), "how they are shaded")
-    check(all("MP_NORMAL" in M(w).pins for w in ("Cover", "Water", "Falls")) and "MP_WORLD_POSITION_OFFSET" in M("Plant").pins and [e.cls.name for e in M("Water").nodes].count("MaterialExpressionSingleLayerWaterMaterialOutput") == 1, "their pins")
+    check(all("MP_NORMAL" in M(w).pins for w in ("Cover", "Water", "Falls")) and all(p in M("Plant").pins for p in ("MP_WORLD_POSITION_OFFSET", "MP_OPACITY_MASK", "MP_NORMAL")) and [e.cls.name for e in M("Water").nodes].count("MaterialExpressionSingleLayerWaterMaterialOutput") == 1, "their pins")
     # Every input of the HLSL is fed and every one that it is fed is read in it.
     for way in ("Cover", "Plant", "Water", "Falls"):
         for e in [e for e in M(way).nodes if e.cls.name == "MaterialExpressionCustom"]:

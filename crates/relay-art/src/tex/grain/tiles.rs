@@ -263,6 +263,14 @@ pub fn satin(p: &mut Plot) {
     p.tone.iter_mut().for_each(|t| *t *= 0.45);
 }
 
+pub fn silk(p: &mut Plot) {
+    // Reeled threads without twist, close and flat, and across them the slubs of thicker ones: long, thin, and each shines.
+    weave(p, &Weave { n: [128, 104], up: &|i, j| (i + j) % 2 == 0, fill: [1.02, 1.06], deep: 0.035 * MM, wild: 0.55, twist: 0., fibre: 0.6, warp: 0.015 });
+    let slubs = p.strokes(Strokes { bend: 0.02, ..lines(46, [4., 15.], [0.12, 0.34], 0.03, 7) }, None);
+    p.tone.iter_mut().for_each(|t| *t *= 0.6);
+    p.h.iter_mut().zip(&slubs).for_each(|(h, s)| *h += 0.05 * MM * s);
+}
+
 pub fn velvet(p: &mut Plot) {
     let pile = p.cells([0.20 * MM, 0.20 * MM], None, 1);
     let lie = p.cloud([5. * MM, 5. * MM], 5, 0.68, 0.8, 2);
@@ -312,17 +320,18 @@ pub fn knit(p: &mut Plot) {
 
 /// Mail: each ring through the four next to it, a row leaning one way and the next the other, each shut with a rivet.
 pub fn mail(p: &mut Plot) {
-    let (nx, ny) = (6i32, 8i32);
+    let (nx, ny) = (6i32, 10i32);
     let seed = p.seed;
     let (px, py) = (p.long / nx as f32, p.wide / ny as f32);
-    // Radius to the middle of the wire, half the wire, and how a ring leans: its cosine and sine.
-    let (big, wire, c, s) = (3.85 * MM, 0.90 * MM, 0.93f32, 0.367f32);
+    // Radius to the middle of the wire, half the wire, and how a ring leans: its cosine and sine. Each reaches well into the rows
+    // above and below it: rings that only touch are a net of six-sided holes.
+    let (big, wire, c, s) = (4.7 * MM, 0.80 * MM, 0.90f32, 0.436f32);
     let got: Vec<[f32; 3]> = (0..super::SIDE * super::SIDE).map(|i| {
         let n = super::SIDE;
         let (x, y) = (((i % n) as f32 + 0.5) / n as f32 * p.long, ((i / n) as f32 + 0.5) / n as f32 * p.wide);
         let (cx, cy) = ((x / px).floor() as i32, (y / py).floor() as i32);
         let mut best = [-3.0 * MM, -0.30, 0.];
-        for row in cy - 1..=cy + 1 {
+        for row in cy - 2..=cy + 2 {
             for col in cx - 1..=cx + 1 {
                 let k = crate::tex::noise::hash(col.rem_euclid(nx), row.rem_euclid(ny), 3, seed);
                 let r = |b: u32| ((k >> b) & 255) as f32 / 255. - 0.5;
@@ -338,7 +347,7 @@ pub fn mail(p: &mut Plot) {
                 if q.abs() >= 1. { continue }
                 let head = 0.42 * MM * ease(0.36 * MM * MM, 0.10 * MM * MM, lap);
                 let h = up * s * dy / c + wire * dome(q) + head + 0.12 * MM * r(4);
-                if h > best[0] { best = [h, 0.10 + 0.20 * dome(q) - 0.10 * (1. - ease(-1.6 * MM, 1.2 * MM, h)) + 0.10 * r(20), 0.05 * r(12)] }
+                if h > best[0] { best = [h, 0.10 + 0.20 * dome(q) - 0.10 * (1. - ease(-1.6 * MM, 1.2 * MM, h)) - 0.25 * (1. - dome(q)).powf(1.5) + 0.10 * r(20), 0.05 * r(12)] }
             }
         }
         best
