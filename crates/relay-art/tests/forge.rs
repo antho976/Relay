@@ -165,6 +165,40 @@ fn a_sabaton_bends_where_the_foot_does() {
     }
 }
 
+/// Plates over a knee are what it kneels on: they are on the floor, not in it, and both feet are there too.
+#[test]
+fn a_plated_knee_kneels_on_its_plate() {
+    let f = worn("f.armor('legs', 'Steel')\nf.done()\nf.clip('Kneel').go('kneel', knees=1)");
+    let at = f.posed(f.clips[0].frames.last().unwrap(), &[]);
+    let low = |on: &[&str]| f.skin.iter().zip(&at).filter(|(h, _)| on.iter().any(|n| f.joints[h[0].0 as usize].name.starts_with(n))).map(|(_, p)| p[2]).fold(f32::MAX, f32::min);
+    for on in [&["poleyn"][..], &["foot_l", "ball_l"], &["foot_r", "ball_r"]] { assert!(low(on).abs() < 0.003, "{on:?} is {:.1} mm over the floor", low(on) * 1e3) }
+}
+
+/// The edge of a waisted plate runs aslant: the sheet ends there, and does not lie over it with the roll inside out.
+/// It did along 43.6 mm of a couter; one sliver of 4.5 is left where its wing begins.
+#[test]
+fn a_cop_is_not_folded_over_its_own_edge() {
+    let f = worn("f.armor(['couter', 'poleyn'], 'Steel')\nf.done(full=True)");
+    let (part, side) = (f.mesh.u32s("part").unwrap(), f.mesh.u32s("plate").unwrap());
+    for n in ["couter_l", "poleyn_l", "poleyn_r"] {
+        let k = f.parts.iter().position(|p| p == n).unwrap() as u32;
+        let mut by: HashMap<[[i32; 3]; 2], (V3, f32)> = HashMap::new();
+        let (mut bent, mut all, mut at) = (0f32, 0f32, Vec::new());
+        for t in (0..f.mesh.faces()).filter(|t| part[*t] == k && side[*t] != 0 && side[*t] != u32::MAX) {
+            let (v, way) = (f.mesh.face_verts(t), f.mesh.face_normal(t));
+            for i in 0..3 {
+                let [a, b] = [v[i], v[(i + 1) % 3]].map(|v| f.mesh.positions[v as usize]);
+                let mut key = [a, b].map(|p| p.map(|x| (x * 1e5).round() as i32));
+                key.sort_unstable();
+                let long = len(sub(a, b));
+                all += long;
+                if by.insert(key, (way, long)).is_some_and(|(o, _)| dot(o, way) < 0.) { bent += long; at.push(a) }
+            }
+        }
+        assert!(all > 1. && bent < 0.005, "{n}: folded along {:.1} mm, by {at:.3?}", bent * 1e3);
+    }
+}
+
 /// The faces of a part, or all that is not of it.
 fn of_part(f: &Figure, name: &str, own: bool) -> Vec<[V3; 3]> {
     let (part, k) = (f.mesh.u32s("part").unwrap(), f.parts.iter().position(|p| p == name).unwrap_or_else(|| panic!("no {name} in {:?}", f.parts)) as u32);
