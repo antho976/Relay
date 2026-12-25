@@ -771,7 +771,9 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
         behind: match ask.back { Back::Color(c) => c, _ => [0.4; 3] },
     };
     let shadow = if let Floor::Shadow(k) = ask.floor { k } else { 0. };
-    let end = start + Duration::from_secs_f32(ask.seconds.unwrap_or(120.));
+    // The time is for drawing. What was made before it is kept: were a smoke's rise counted, the first picture on a slow
+    // machine would have fewer samples than the next of the same ask, which finds it made.
+    let end = Instant::now() + Duration::from_secs_f32(ask.seconds.unwrap_or(120.));
 
     let tris: usize = given.iter().map(|g| g.figure.mesh.faces()).sum();
     let strands: usize = given.iter().flat_map(|g| &g.figure.grooms).map(|g| g.roots.len()).sum();

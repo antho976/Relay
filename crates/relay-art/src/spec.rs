@@ -596,8 +596,8 @@ sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: 
 glow      True: what gives light also alone, beside the picture, to add on top in the game.
 relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, the subject's, for a 2D game's
           lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
-Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said; never cut short: making the things,
-a smoke's rise, 4 samples a pixel). denoise=False leaves grain.
+Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (of drawing, 120 at most unless said; making the things
+and a smoke's rise come on top, and 4 samples a pixel are never cut short). denoise=False leaves grain.
 caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
 The graphics card draws it where one can follow rays, the processor else: drawn_by in the answer says which, and why. gpu=False: the processor.
 Of a figure only the clips the picture is of are made: none for one that stands. not_looked_at in the answer names the others: they are not judged, build does that.
