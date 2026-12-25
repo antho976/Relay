@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 34";
+const VERSION: &str = "cloth 35";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -806,14 +806,45 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
             // Which side of it a face is on, for what is worn over and under it.
             let (n, front) = (o.faces(), m.faces());
             o.set_layer("worn", Domain::Face, Data::U32(Arc::new((0..n).map(|f| u32::from(f >= front)).collect())));
-            if let Cut::Wear(w) = &c.fall.cut { if w.kind == "apron" { o.append(&worn::tied(w, p, c.t, files)?) } }
+            if let Cut::Wear(w) = &c.fall.cut { if w.kind == "apron" { o.append(&worn::tied(w, p, c.t, files)?) } else if matches!(w.kind.as_str(), "neckcloth" | "neckerchief") { o.append(&worn::ends(w, p, c.t, files)?) } }
             if let Some(t) = &c.trim {
                 if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
             }
             if let Some((n, r)) = c.holes { if let Some(more) = trim::holes(c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, n as usize, r as f32)? { o.append(&more) } }
         }
+        if let Cut::Wear(w) = &c.fall.cut { used(&mut o, w, files)? }
         Ok(o)
     } else { let mut m = m; let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
+}
+
+/// Marks where a body wears its clothes: rubbed at elbow, knee and seat (`use`), creased where a limb bends (`bend`), damp under the
+/// arms, down the back and at the neck (`sweat`).
+fn used(m: &mut Mesh, w: &crate::recipe::Wear, files: &Files) -> Result<(), String> {
+    use relay_mesh::math::{len, sub};
+    let Some(f) = wear::figure(&w.on, files)? else { return Ok(()) };
+    let g = crate::rig::globals(&f.joints, &f.rest());
+    let bone = |n: &str| f.joints.iter().position(|j| crate::rig::moved::plain(&j.name) == n).map(|i| g[i].t);
+    let (Some(neck), Some(hip), Some(foot)) = (bone("neck_01"), bone("pelvis"), bone("foot_l")) else { return Ok(()) };
+    let k = ((neck[2] - foot[2]) / 1.4).clamp(0.2, 4.);
+    let near = |p: [f32; 3], c: [f32; 3], r: f32| { let x = (1. - len(sub(p, c)) / (r * k)).clamp(0., 1.); x * x * (3. - 2. * x) };
+    let (elbows, knees): (Vec<_>, Vec<_>) = (["lowerarm_l", "lowerarm_r"].iter().filter_map(|n| bone(n)).collect(), ["calf_l", "calf_r"].iter().filter_map(|n| bone(n)).collect());
+    let arms: Vec<_> = ["upperarm_l", "upperarm_r"].iter().filter_map(|n| bone(n)).map(|a| [a[0] + (neck[0] - a[0]) * 0.12, a[1], a[2] - 0.075 * k]).collect();
+    let hips: Vec<_> = ["thigh_l", "thigh_r"].iter().filter_map(|n| bone(n)).map(|h| [h[0], h[1] + 0.10 * k, h[2] - 0.02 * k]).collect();
+    let hangs = w.skirt.is_some();
+    let most = |of: &[[f32; 3]], p: [f32; 3], r: f32| of.iter().map(|c| near(p, *c, r)).fold(0f32, f32::max);
+    let (mut rub, mut bend, mut sweat) = (Vec::new(), Vec::new(), Vec::new());
+    for p in m.positions.iter() {
+        // The outer side of an elbow is behind it, that of a knee before it.
+        let behind = |c: &[f32; 3], way: f32| [c[0], c[1] + way * 0.045 * k, c[2]];
+        let e = elbows.iter().map(|c| near(*p, behind(c, 1.), 0.115)).fold(0f32, f32::max);
+        let n = if hangs { 0. } else { knees.iter().map(|c| near(*p, behind(c, -1.), 0.135)).fold(0f32, f32::max) };
+        rub.push(e.max(n).max(most(&hips, *p, 0.13) * 0.8));
+        bend.push(most(&elbows, *p, 0.13).max(if hangs { 0. } else { most(&knees, *p, 0.16) }));
+        let spine = if p[1] > neck[1] { near([p[0] * 1.6 - neck[0] * 0.6, p[1], (p[2] - neck[2]) * 0.6 + neck[2]], [neck[0], neck[1] + 0.09 * k, neck[2] - 0.10 * k], 0.20) } else { 0. };
+        sweat.push(most(&arms, *p, 0.165).max(near(*p, neck, 0.135) * 0.8).max(spine).max(near(*p, [hip[0], hip[1] + 0.11 * k, hip[2] + 0.13 * k], 0.12) * 0.7));
+    }
+    for (n, v) in [("mark:use", rub), ("mark:bend", bend), ("mark:sweat", sweat)] { m.set_layer(n, Domain::Point, Data::F32(Arc::new(v))) }
+    Ok(())
 }
 
 /// A garment as it fell, before it was thinned, for a normal map to be baked from: the outer side made smooth and fine, the rest
@@ -1349,7 +1380,7 @@ pub fn lain_on(s: &mut Shape) -> bool {
         match b.as_mut() {
             Solid::Cloth(c) => {
                 if let Some(t) = &mut c.trim { t.under = true }
-                return !matches!(&c.extra, Some(Extra::Buttons { .. })) && !matches!(&c.extra, Some(Extra::Strap(g)) if g.part > 0);
+                return !matches!(&c.extra, Some(Extra::Buttons { .. })) && !matches!(&c.extra, Some(Extra::Strap(g)) if g.part > 0) && !matches!(&c.extra, Some(Extra::Dress { what, .. }) if !matches!(what.as_str(), "facing" | "sash"));
             }
             Solid::Moved { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => return lain_on(of),
             _ => {}
@@ -1439,6 +1470,58 @@ fn there(key: &Key) -> bool {
 pub fn buttons(s: &Shape) -> Option<(u32, f64)> {
     let Shape::Solid(b) = s else { return None };
     match b.as_ref() { crate::recipe::Solid::Cloth(c) => match &c.extra { Some(crate::recipe::Extra::Buttons { n, r }) => Some((*n, *r)), _ => None }, _ => None }
+}
+
+/// One more thing beside a garment, `mat` its stuff: braces that were asked for with the trousers lie on the shirt.
+pub fn with(s: &Shape, what: &str, w: f64) -> Option<Shape> {
+    let Shape::Solid(b) = s else { return None };
+    let crate::recipe::Solid::Cloth(c) = b.as_ref() else { return None };
+    if c.extra.is_some() || c.cord.is_some() || !matches!(&c.fall.cut, Cut::Wear(w) if ["shirt", "tshirt"].contains(&w.kind.as_str())) { return None }
+    Some(Shape::Solid(Box::new(crate::recipe::Solid::Cloth(Box::new(Cloth { extra: Some(crate::recipe::Extra::Dress { what: what.into(), w }), ..(**c).clone() })))))
+}
+
+/// A shirt without its collar.
+pub fn collarless(s: &mut Shape) {
+    let Shape::Solid(b) = s else { return };
+    let crate::recipe::Solid::Cloth(c) = b.as_mut() else { return };
+    if !matches!(&c.fall.cut, Cut::Wear(w) if w.kind == "shirt") { return }
+    if let Some(t) = c.trim.as_mut() { t.collar = 0. }
+}
+
+/// The stuff of one thing of a garment's outfit.
+pub fn outfit_mat(s: &Shape, what: &str) -> Option<String> {
+    let Shape::Solid(b) = s else { return None };
+    let crate::recipe::Solid::Cloth(c) = b.as_ref() else { return None };
+    c.trim.as_ref().filter(|_| c.extra.is_none())?.outfit.iter().find(|o| o.0 == what).map(|o| o.1.clone())
+}
+
+/// Whether a garment, or what is beside it, came with that of itself.
+pub fn outfit_has(s: &Shape, what: &str) -> bool {
+    matches!(s, Shape::Solid(b) if matches!(b.as_ref(), crate::recipe::Solid::Cloth(c) if c.trim.as_ref().is_some_and(|t| t.outfit.iter().any(|o| o.0 == what))))
+}
+
+/// A coat with lapels, of which nothing was said of its trim, laced in a metal; whether it is one.
+pub fn uniform(s: &mut Shape, metal: &str) -> bool {
+    let Shape::Solid(b) = s else { return false };
+    let crate::recipe::Solid::Cloth(c) = b.as_mut() else { return false };
+    let Some(t) = c.trim.as_mut().filter(|t| t.lapels > 0. && t.outfit.is_empty()) else { return false };
+    t.faced = true;
+    t.outfit = vec![("facing".into(), format!("*_laced_{metal}")), ("lace".into(), format!("Braid_{metal}")), ("cords".into(), format!("Braid_{metal}"))];
+    c.extra.is_none() && c.cord.is_none()
+}
+
+/// What goes on beside a garment as it was asked for, each with the stuff it is of; its buttons among them.
+pub fn outfit(s: &Shape) -> Vec<(Shape, String)> {
+    use crate::recipe::{Extra, Solid};
+    let Shape::Solid(b) = s else { return Vec::new() };
+    let Solid::Cloth(c) = b.as_ref() else { return Vec::new() };
+    if c.extra.is_some() || c.cord.is_some() { return Vec::new() }
+    let Some(t) = &c.trim else { return Vec::new() };
+    t.outfit.iter().filter(|o| o.0 != "plain" && (o.0 != "braces" || !matches!(&c.fall.cut, Cut::Wear(w) if w.kind == "trousers"))).map(|(what, mat)| {
+        let w = match what.as_str() { "lace" if kind(s).is_some_and(|k| k == "dress") => 0.030, "lace" => 0.009, "baldric" | "plate" => 0.055, "sash" => 0.115, "braces" => 0.034, _ => 0. };
+        let extra = if what == "buttons" { Extra::Buttons { n: 8, r: 0.0095 } } else { Extra::Dress { what: what.clone(), w } };
+        (Shape::Solid(Box::new(Solid::Cloth(Box::new(Cloth { extra: Some(extra), ..(**c).clone() })))), mat.clone())
+    }).collect()
 }
 
 /// The same garment with holes for its buttons in the edge across from them.

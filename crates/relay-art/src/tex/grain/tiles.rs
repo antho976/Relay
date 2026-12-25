@@ -263,6 +263,14 @@ pub fn satin(p: &mut Plot) {
     p.tone.iter_mut().for_each(|t| *t *= 0.45);
 }
 
+pub fn silk(p: &mut Plot) {
+    // Reeled threads without twist, close and flat, and across them the slubs of thicker ones: long, thin, and each shines.
+    weave(p, &Weave { n: [128, 104], up: &|i, j| (i + j) % 2 == 0, fill: [1.02, 1.06], deep: 0.035 * MM, wild: 0.55, twist: 0., fibre: 0.6, warp: 0.015 });
+    let slubs = p.strokes(Strokes { bend: 0.02, ..lines(46, [4., 15.], [0.12, 0.34], 0.03, 7) }, None);
+    p.tone.iter_mut().for_each(|t| *t *= 0.6);
+    p.h.iter_mut().zip(&slubs).for_each(|(h, s)| *h += 0.05 * MM * s);
+}
+
 pub fn velvet(p: &mut Plot) {
     let pile = p.cells([0.20 * MM, 0.20 * MM], None, 1);
     let lie = p.cloud([5. * MM, 5. * MM], 5, 0.68, 0.8, 2);

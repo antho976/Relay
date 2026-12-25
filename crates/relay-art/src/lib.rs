@@ -214,6 +214,21 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             if !t.mats.iter().any(|m| m.0 == name) && !stuffs.iter().any(|s| s.name == name) { t.mats.push((name.into(), mat)) }
         }
     }
+    // So does a garment with facings, lace or a sash: each painted by its own name.
+    for f in &mut recipe.figures {
+        let brought: std::collections::BTreeSet<String> = f.parts.iter().filter(|p| cloth::fall_of(&p.part.shape).is_some()).map(|p| p.part.mat.clone()).collect();
+        let outfit = f.parts.iter().any(|p| cloth::outfit(&p.part.shape).iter().any(|o| o.1 == "Brass"));
+        for name in brought {
+            if stuffs.iter().any(|s| s.name == name) { continue }
+            let told = f.texture.as_ref().map_or(&[][..], |t| &t.mats);
+            if told.iter().any(|m| m.0 == name) { continue }
+            let Some(mat) = tex::words::named(&name, told).or_else(|| (outfit && name == "Brass").then(|| tex::words::paint("brass", &Default::default())).flatten()) else { continue };
+            match &mut f.texture {
+                Some(t) => t.mats.push((name, mat)),
+                None => stuffs.extend(tex::stuff::plainly(&name, &mat).map(|s| tex::stuff::Stuff { name, ..s })),
+            }
+        }
+    }
     // Glass is glass and velvet has its sheen by the one word that painted it.
     for t in recipe.assets.iter().filter_map(|a| a.texture.as_ref()).chain(recipe.figures.iter().filter_map(|f| f.texture.as_ref())) {
         for (name, m) in &t.mats {

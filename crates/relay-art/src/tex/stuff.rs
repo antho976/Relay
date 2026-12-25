@@ -387,7 +387,7 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
 }
 
 /// A painted material as one colour, one roughness and one metal: what most of it is.
-pub(super) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
+pub(crate) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
     let mut s = Stuff { name: name.to_string(), ..Default::default() };
     for l in m.layers.iter().filter(|l| !l.multiply && l.alpha.is_none()) {
         let much = l.mask.as_ref().map_or(1., |m| usual(m).clamp(0., 1.));

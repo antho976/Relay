@@ -51,7 +51,7 @@ pub fn paint(name: &str, l: &Look) -> Option<Mat> {
     if let Some(own) = match low.as_str() { "suede" => tile("suede"), "cast" => tile("cast"), _ => None } {
         if let Some(g) = m.layers.iter_mut().find_map(|l| l.grain.as_mut()) { g.0 = own }
     }
-    if low == "velvet" { if let Some(l) = m.layers.first_mut() { l.like = Some(low) } }
+    if ["velvet", "silk", "satin"].contains(&low.as_str()) { if let Some(l) = m.layers.first_mut() { l.like = Some(low) } }
     Some(m)
 }
 
@@ -92,6 +92,36 @@ pub fn all() -> Vec<&'static str> {
     let mut had = std::collections::BTreeSet::new();
     v.retain(|n| had.insert(*n));
     v
+}
+
+/// The paint of what a garment brings along, told by its own name: `Wool_8e2622`, a stuff in a colour; `Wool_8e2622_c9a24a`, that with
+/// lace of the second sewn in from its edges; `Coat_laced_c9a24a`, what `Coat` is painted with, laced so; `Braid_c9a24a`, all lace.
+pub fn named(name: &str, told: &[(String, Mat)]) -> Option<Mat> {
+    let p: Vec<&str> = name.split('_').collect();
+    let last = p[p.len() - 1];
+    if p.len() < 2 || last.len() != 6 { return None }
+    let color = mats::hex(&format!("#{last}"))?;
+    if p[p.len() - 2] == "laced" {
+        let mut m = told.iter().find(|t| t.0 == p[..p.len() - 2].join("_"))?.1.clone();
+        m.layers.extend(mats::lace(color, false));
+        return Some(m);
+    }
+    let of = |c: super::Rgb| paint(p[0], &Look { color: Some(c), wear: 0.12, dirt: 0.06, ..Look::default() });
+    match p.len() {
+        2 if p[0] == "Braid" => { let mut m = paint("twill", &Look { color: Some(color), ..Look::default() })?; m.layers.extend(mats::lace(color, true)); Some(m) }
+        2 => of(color),
+        3 => { let mut m = of(mats::hex(&format!("#{}", p[1]))?)?; m.layers.extend(mats::lace(color, false)); Some(m) }
+        _ => None,
+    }
+}
+
+/// A colour by its name as people say it of cloth, or `#rrggbb`: without its #.
+pub fn dyed(s: &str) -> Option<String> {
+    const DYES: &[(&str, &str)] = &[("red", "8e2622"), ("scarlet", "a32a20"), ("crimson", "7a1a26"), ("blue", "2c4468"), ("navy", "1d2638"), ("green", "3b4f33"), ("black", "1b1a1c"), ("white", "d3ccbb"), ("ivory", "cbbf9f"), ("cream", "cbbf9f"),
+        ("buff", "b0935f"), ("yellow", "b88f35"), ("orange", "a4602c"), ("grey", "6c6b68"), ("gray", "6c6b68"), ("brown", "56402c"), ("purple", "4d2c50"), ("pink", "b4797c"), ("gold", "a88a4e"), ("silver", "a9aaab"), ("brass", "a4884f")];
+    let low = s.trim().to_lowercase();
+    if let Some(h) = low.strip_prefix('#').filter(|h| h.len() == 6 && u32::from_str_radix(h, 16).is_ok()) { return Some(h.into()) }
+    DYES.iter().find(|d| d.0 == low).map(|d| d.1.into())
 }
 
 /// What ready-made shoes and gloves bring besides what they are asked to be of, painted.

@@ -779,8 +779,11 @@ fn budget(g: &Groom) -> usize {
 fn too_short(g: &Groom) -> bool { g.style.long < 0.45 }
 
 /// All grooms of one material as a game has them. `lods`: shares of the triangles for sparser versions.
-pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
-    let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
+pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards { shared(grooms, mat, 1., lods) }
+
+/// The same with the first of them `of` its triangles, and the sparser ones shares of that.
+fn shared(grooms: &[&Groom], mat: &str, of: f64, lods: &[f64]) -> Cards {
+    let shares: Vec<f64> = std::iter::once(of).chain(lods.iter().map(|l| l * of)).collect();
     let tall: Vec<Option<Groom>> = grooms.iter().map(|g| g.varied.then(|| g.tall(TALL))).collect();
     let grooms: Vec<&Groom> = grooms.iter().zip(&tall).map(|(g, t)| t.as_ref().unwrap_or(g)).collect();
     struct Made { drawn: Vec<super::tress::Drawn>, lods: Vec<Vec<Lock>>, coat: Vec<Vec<super::lay::Strip>>, rows: Vec<(u32, usize, usize)>, ropes: Vec<Vec<Rope>>, sheets: Vec<Sheet>, places: Vec<(usize, usize)>, sets: Vec<Set>, tones: Vec<V3>, rope_first: usize, cap: Option<usize> }
@@ -1284,13 +1287,19 @@ impl Cards {
     }
 }
 
-/// The hair of a figure, a piece for each material of it.
-pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64]) -> Vec<Cards> {
+/// The hair of a figure, a piece for each material of it. `most`: triangles it may have where nobody said how many (brows and lashes are always told), so that a
+/// figure that may have so many has some left for what it is and wears.
+pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64], most: Option<usize>) -> Vec<Cards> {
     let mut mats: Vec<&str> = Vec::new();
     for g in grooms { if !mats.contains(&g.mat.as_str()) { mats.push(&g.mat) } }
     mats.into_iter().map(|m| {
         let own: Vec<&Groom> = grooms.iter().filter(|g| g.mat == m).map(|g| &**g).collect();
-        cards(&own, &format!("M_{}_{m}", crate::tex::bare(figure)), lods)
+        let mat = format!("M_{}_{m}", crate::tex::bare(figure));
+        let made = cards(&own, &mat, lods);
+        match most.filter(|_| own.iter().all(|g| g.tris.is_none() || matches!(g.kind.as_str(), "brows" | "lashes"))) {
+            Some(n) if made.lods[0].tris.len() > n => shared(&own, &mat, n as f64 / made.lods[0].tris.len() as f64, lods),
+            _ => made,
+        }
     }).filter(|c| !c.lods[0].tris.is_empty()).collect()
 }
 
