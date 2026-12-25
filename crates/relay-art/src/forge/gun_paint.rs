@@ -266,7 +266,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             "Barrel" => o.finish(h("#34373c"), 0.40, 0.85, h("#9c9da0")),
             // It has not been on it as long.
             "Gear" => Hand { wear: w * 0.6, ..o.clone() }.finish(h("#34373b"), 0.46, 0.6, h("#9c9da0")),
-            "Bright" => { let mut v = o.bright(by(h(bare), 0.86), 0.36, 0.12); v }
+            "Bright" => o.bright(by(h(bare), 0.86), 0.36, 0.12),
             "Polymer" => polymer(false),
             "Rubber" => rubber(false),
             "Wood" => {

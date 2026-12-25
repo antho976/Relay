@@ -45,6 +45,20 @@ pub fn fit(g: &Gun, m: &Mounts, b: &mut Bench) {
     if let Some((bone, [x, [z, _]])) = m.sight {
         if g.has("scope") { b.scope(bone, x, z, g.kind == "sniper") } else if g.has("reddot") { b.reddot(bone, x, z, matches!(g.kind.as_str(), "pistol" | "revolver")) }
     }
+    if b.points.iter().all(|p| p.name != "aim") {
+        // Behind its own sights, as high as the line over them.
+        let (bone, at) = match g.kind.as_str() {
+            "pistol" => ("slide", [-150., 0., 18.4]),
+            "revolver" => ("gun", [-150., 0., 20.]),
+            "flintlock" => ("gun", [-150., 0., 16.]),
+            "shotgun" => ("barrel", [-200., 0., 18.]),
+            "rifle" => ("gun", [-62., 0., 47.]),
+            "smg" => ("gun", [-70., 0., 33.]),
+            "scifi" => ("gun", [-150., 0., 46.]),
+            _ => ("gun", [-60., 0., 34.]),
+        };
+        b.point("aim", bone, at);
+    }
     if g.has("silencer") {
         let (bone, [x, z], r) = m.muzzle;
         let e = b.silencer(bone, x, z, r, if g.kind == "pistol" { 128. } else { 172. });

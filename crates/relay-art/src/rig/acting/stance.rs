@@ -147,8 +147,9 @@ pub fn of(name: &str, d: &Doll, style: &str) -> Stance {
         s.aim(1, [0.46, -0.42, 0.78], [0.1, -0.86, -0.5]);
         s.arm[0] = [-6., -52., 0.70, 16.];
     }
+    let sighted = name == "aim" && super::sight::along(d, &mut s, &mut feet, &mut fingers);
     manner(&mut s, &mut feet, style);
-    let aims = [0, 1].map(|k| s.aim[k][4] > 0. && name != "hips");
+    let aims = [0, 1].map(|k| (s.aim[k][4] > 0. || sighted && k == 1) && name != "hips");
     // What hangs at its sides is off its hips, however wide they are; a blade there hangs down and away from the leg.
     for k in 0..2 {
         if s.aim[k][4] <= 0. && s.arm[k][1] < -70. && d.hands[k].long.is_some_and(|l| l[0] > 0.25 * d.size) {

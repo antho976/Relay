@@ -297,7 +297,7 @@ pub fn grab(f: &Figure, c: &mut Clip, g: &Grab) -> Result<(), String> {
     if let Some(k) = thing { if carried && !c.stage.loose.contains(&(k + 1)) { c.stage.loose.push(k + 1) } }
     let digits = got.digits;
     let held = Trs { t: got.held.t, r: got.held.r, s: [1.; 3] };
-    let hold = Arc::new(Hold { hand: hand.clone(), digits, on: Some(On { grip: got, joint: joint.filter(|_| thing.is_none()).unwrap_or(j), follows: true, name: g.what.clone() }), always: false });
+    let hold = Arc::new(Hold { hand: hand.clone(), digits, on: Some(On { grip: got, joint: joint.filter(|_| thing.is_none()).unwrap_or(j), follows: true, name: g.what.clone(), sight: None }), always: false });
     let till = end.min(whole);
     c.props[slot].at = at;
     c.props[slot].led.push(([j, mid, line_up], ways.iter().map(|w| w.by).collect()));

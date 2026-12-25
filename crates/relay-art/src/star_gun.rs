@@ -69,6 +69,7 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
         h.kind = Some(crate::rig::grip::Kind::Pistol);
         h.axis = h.axis.or(Some([0., -s, c]));
         h.trigger = h.trigger.or(at("finger"));
+        h.sight = at("aim");
         return Ok(());
     }
     h.what = Some(bone);
@@ -77,7 +78,8 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     // A handle that stands is taken from its side; what lies along the barrel from below.
     let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
     let side = if crate::rig::hand::side_of(&h.hand) == Some(0) { -1. } else { 1. };
-    h.axis = h.axis.or(Some(if stands { [0., 0., 1.] } else { [0., -1., 0.] }));
+    // The hand comes from behind and beside, so its fingers go round slantwise.
+    h.axis = h.axis.or(Some(if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
     h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
     Ok(())
 }

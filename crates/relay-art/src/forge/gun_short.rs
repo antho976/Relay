@@ -5,7 +5,6 @@ use super::gun_bench::*;
 use super::gun_fit::Mounts;
 use super::gun_parts::Barrel;
 use crate::recipe::Shape;
-use std::f64::consts::PI;
 
 /// A slide on a frame, a magazine in the grip. The barrel's line is z = 0, the slide's back x = 0.
 pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {

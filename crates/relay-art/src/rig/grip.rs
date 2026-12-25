@@ -306,7 +306,7 @@ impl Aimed {
         let q = between(self.up, h.thumb);
         let (on, side) = (turn(q, self.on), cross(h.thumb, h.ahead));
         let q = qmul(axis(h.thumb, (-dot(on, side)).atan2(dot(on, h.ahead))), q);
-        let q = norm(qmul(axis(side, (lean.clamp(0., 34.) - lean).to_radians()), q));
+        let q = norm(qmul(axis(side, (lean.clamp(0., if lean > 60. { 47. } else { 34. }) - lean).to_radians()), q));
         let c = add(mul(h.ahead, h.long * 0.80), mul(h.palm, r));
         let mut held = Trs { t: sub(c, turn(q, s.at)), r: q, s: [1.; 3] };
         let high = h.digits[1].as_ref().map_or(0.3 * h.wide, |f| dot(f.at[0], h.thumb));
