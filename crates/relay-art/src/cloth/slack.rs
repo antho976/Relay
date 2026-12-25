@@ -100,13 +100,15 @@ fn creases(limbs: &[([V; 3], bool)], trunk: Option<[f64; 2]>, ends: [f64; 2], ap
             // Where the side sinks on itself over the waist, each lower at its front end.
             lay(TRUNK, k, [s * (side + 0.045), w + 0.085 * k], [-s, -0.30], 0.15, 0.10, [0.013, 0.018], 0.0085, false);
             lay(TRUNK, k, [s * (side + 0.070), w + 0.035 * k], [-s, -0.12], 0.19, 0.09, [0.014, 0.019], 0.0100, false);
-            lay(TRUNK, k, [s * (side + 0.020), w - 0.010 * k], [-s, 0.18], 0.14, 0.08, [0.013, 0.018], 0.0080, false);
+            // The lowest lies over the hips, where a shirt ends and has less to sink.
+            let (z, h) = if ends[1] > 0.3 { (-0.010, 0.0080) } else { (0.005, 0.0055) };
+            lay(TRUNK, k, [s * (side + 0.020), w + z * k], [-s, 0.18], 0.14, 0.08, [0.013, 0.018], h, false);
             // In the small of the back.
             lay(TRUNK, k, [s * (side * 2. - 0.02), w + 0.060 * k], [-s, 0.22], 0.15, -0.10, [0.013, 0.020], 0.0085, false);
         }
         lay(TRUNK, k, [side * 2. - 0.07, w + 0.020 * k], [1., 0.05], 0.15, -0.12, [0.014, 0.020], 0.0090, false);
         // From the hips it hangs in waves, deeper and wider to its hem; what ends there, as a shirt does, hardly.
-        let hangs = 0.25 + 0.75 * ease(ends[1] / 0.4);
+        let hangs = 0.10 + 0.90 * ease(ends[1] / 0.4);
         for i in 0..12 {
             let r = (f64::from(i) + 0.5) / 12. * 4. * side - 2. * side;
             lay(TRUNK, k, [r, w - 0.07 * k], [0., -1.], 0.60, 0.02, [0.020, 0.042], 0.022 * hangs, true);
@@ -223,8 +225,8 @@ impl Slack {
                 let r = long * if *leg { 0.095 } else { 0.085 };
                 // 0 is in front and more is outward, on either side. An arm is held off, so its outer side is its upper.
                 let out = if *leg { v[0] * l[1][0].signum() } else { v[2] };
-                // Over the hips other cloth lies on it.
-                ends = free * if *leg { ease((t * long / r * 0.081 - 0.02) / 0.10) } else { 1. };
+                // Over the hips other cloth lies on it, and in an armpit the arm that comes down has no room for a wide one.
+                ends = free * if *leg { ease((t * long / r * 0.081 - 0.02) / 0.10) } else if !fine { ease((t - 0.32) / 0.12) } else { 1. };
                 (i, [out.atan2(-v[1]) * r, t * long], r)
             }
         };

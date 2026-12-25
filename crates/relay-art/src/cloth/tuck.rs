@@ -64,7 +64,8 @@ pub fn loosened(f: &Fall, files: &Files, at: &[[f32; 3]], under: &[bool]) -> Res
 fn near(p: &Pattern, at: &[[f32; 3]], under: &[bool]) -> Vec<bool> {
     let mut far: Vec<f64> = under.iter().map(|u| if *u { 0. } else { f64::MAX }).collect();
     let mut held = vec![false; at.len()];
-    p.held.iter().for_each(|v| held[*v as usize] = true);
+    // Nor does a sleeve come out of a waistband.
+    p.held.iter().chain(&p.arms).for_each(|v| held[*v as usize] = true);
     // As long as it was cut: pressed, it is shorter.
     let sides: Vec<([u32; 2], f64)> = p.tris.iter().enumerate().flat_map(|(t, v)| { let s = p.sides(t); [0, 1, 2].map(|k| ([v[k], v[(k + 1) % 3]], s[k])) }).collect();
     for _ in 0..80 {
