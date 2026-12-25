@@ -138,7 +138,7 @@ fn looked_at(m: &mut Mesh) {
         if dot(m.face_normal(f), m.face_normal(g)) > 0.86 { let (a, b) = (root(&mut of, f), root(&mut of, g)); of[a.max(b)] = a.min(b) }
     }
     let mut had = vec![[0f32; 2]; m.faces()];
-    for f in 0..m.faces() { let (r, a) = (root(&mut of, f), m.face_area(f)); had[r][0] += a; if code[f] == 2 { had[r][1] += a } }
+    for (f, c) in code.iter().enumerate() { let (r, a) = (root(&mut of, f), m.face_area(f)); had[r][0] += a; if *c == 2 { had[r][1] += a } }
     let code = (0..m.faces()).map(|f| {
         let [all, hidden] = had[root(&mut of, f)];
         let y = (0..3).map(|k| m.positions[m.corner_verts[f * 3 + k] as usize][1]).sum::<f32>() / 3.;
