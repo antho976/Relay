@@ -190,7 +190,7 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
     // As narrow as the triangles are enough for.
     let many = (tris / (2 * PIECES)).max(8);
     let least = 0.35 * g.cm;
-    let mut wide = 0.8 * g.cm;
+    let mut wide = 0.7 * g.cm;
     let mut out = lay(wide, LEAST);
     for _ in 0..6 {
         if out.len() <= many && (out.len() * 10 >= many * 8 || wide <= least) { break }
@@ -210,9 +210,10 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
     out
 }
 
-/// Locks beside each other in a row, and hairs seen in one.
-const LOCKS: usize = 3;
-const STREAKS: usize = 17;
+/// Locks beside each other in a row, and hairs seen in one: a strip is ten or twenty pixels wide where one looks at a beast, and more
+/// of them than that would be one flat colour.
+const LOCKS: usize = 2;
+const STREAKS: usize = 9;
 
 /// The picture of a strip: its hairs' colours in `rows` of small locks, one behind the other. Drawn hair by hair, a
 /// copy of it 8 pixels wide would be one flat blade: so each lock has a width and a shade of its own.
@@ -260,13 +261,14 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
                     let j = j * 5 % STREAKS;
                     let hair = |i: u32| luck(seed, 4096 + row * 512 + (k * 32 + j) as u32 + if deep { 256 } else { 0 }, i);
                     let s = (j as f32 + 0.5) / STREAKS as f32 * 2. - 1.;
-                    // It comes out from under the row before it, is broadest at a third, and draws in to its point.
-                    let wide = |t: f32| mix(0.12, 1., ease(t / if row == 0 { 0.24 } else { 0.42 })) * (1. - 0.96 * t.powf(1.3));
+                    // Side by side from the root on, a little closer toward the end, where each has a point of its own: a lock
+                    // that runs together into one is a leaf from farther off.
+                    let wide = |t: f32| mix(0.70, 1., ease(t / 0.4)) * (1. - 0.40 * t.powf(1.5));
                     // The first come out of the skin one here and one there: no edge is seen where the long hair begins.
                     let from = from + if row == 0 { 0.42 * step * hair(13) } else { 0. };
-                    let at = |t: f32| (mid + aside * t * t + half * wide(t) * (s + 0.10 * (hair(7) - 0.5)), half / STREAKS as f32 * mix(0.45, 0.95, hair(14)) * mix(1., 0.7, t));
-                    let light = |t: f32| shade * mix(if row == 0 { 0.88 } else { 0.80 }, 1., ease(t * 2.2)) * (1. - 0.30 * s * s) * mix(0.58, 1.06, hair(8));
-                    draw(&mut out, if hair(12) < 0.4 { any(hair(9)) } else { main }, (from, end * (1. - 0.20 * s * s - 0.45 * hair(10))), hair(11), &at, &light, s);
+                    let at = |t: f32| (mid + aside * t * t + half * (wide(t) * s + 0.30 * (hair(7) - 0.5) + 0.7 * (hair(15) - 0.5) * t * t), half / STREAKS as f32 * mix(0.45, 0.95, hair(14)) * mix(1., 0.12, t * t));
+                    let light = |t: f32| shade * mix(if row == 0 { 0.88 } else { 0.80 }, 1., ease(t * 2.2)) * (1. - 0.30 * s * s) * mix(0.46, 1.12, hair(8));
+                    draw(&mut out, if hair(12) < 0.4 { any(hair(9)) } else { main }, (from, end * (1. - 0.20 * s * s - 0.60 * hair(10))), hair(11), &at, &light, s);
                 }
             }
         }

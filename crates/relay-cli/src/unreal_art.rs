@@ -264,7 +264,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         // How far one hair's roughness is from the next one's, to tell them apart by.
         let apart = number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2);
         // A coat's strips lie among its layers, and are lit as those.
-        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)})) }
+        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Side": 2048., "Shine": number(&json!((0.1 * shine + 0.4 * wet).clamp(0., 1.)), 0.1)})) }
         json!({"kind": "Hair", "Shine": number(&json!((0.25 * shine + 0.4 * wet).clamp(0., 1.)), 0.25), "Through": number(&json!(0.45 - 0.25 * wet), 0.45), "Apart": apart})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.

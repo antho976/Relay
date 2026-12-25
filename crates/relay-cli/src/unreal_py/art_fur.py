@@ -6,9 +6,11 @@
 # On a layer alpha is how high the hair at that place reaches and the vertex's how high the layer is: that is how a coat gets
 # thinner outward. The vertex colour is the coat's own, painted from the strands, and darker the deeper a layer lies.
 
-# As sharp as a pixel, however large that is on the picture: hairs stay thin close to, and far away as many are there as cover it.
+# As sharp as a pixel, however large that is on the picture: hairs stay thin close to, and far away as many are there as cover it:
+# hairs finer than a pixel are so much of it, thrown pixel by pixel. Cut there, a lock would be one solid blade.
 FUR_THERE = """float Own = lerp(Vertex, 1, Strips), A = There * Own, Wide = max(fwidth(There) * Own, 0.004);
-return saturate((A - Cut) / Wide + 0.5);"""
+float Fine = saturate(log2(max(length(ddx(UV)), length(ddy(UV))) * Side) * 0.5);
+return lerp(saturate((A - Cut) / Wide + 0.5), saturate(Strips > 0.5 ? There : (A - Cut) / 0.2 + 0.5), Fine);"""
 
 # Rough and plain, and lit as the body it lies on: a strip is turned this way and that, and would be one flat blade of light.
 # The engine's own way for hair is for strands seen against the light. On a pelt it is a grey film over strips and too strong a
@@ -26,7 +28,7 @@ return C * pow(C / Most, Richer) * lerp(1, Orm.r, Deep);"""
 FUR_CASTS = "return frac(sin(dot(floor(UV * 1024), float2(12.9898, 78.233))) * 43758.5453) < Casts ? Seen : 0;"
 
 # What the graph has of its own when nobody says otherwise: (name, value).
-A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Uneven", 0.5), ("Bright", 1.0), ("Richer", 0.0), ("Deep", 0.0), ("Casts", 0.5))
+A_FUR = (("Cut", 0.5), ("Strips", 0.0), ("Uneven", 0.5), ("Bright", 1.0), ("Richer", 0.0), ("Deep", 0.0), ("Casts", 0.5), ("Side", 1024.0))
 
 
 def grow_fur(g):
@@ -44,7 +46,7 @@ def grow_fur(g):
     m.set_editor_property("shading_model", M.MSM_DEFAULT_LIT)
     m.set_editor_property("dither_opacity_mask", True)
     m.set_editor_property("opacity_mask_clip_value", 0.5)
-    seen = g.hlsl(FUR_THERE, 1, "What of the coat is there", There=(color, "A"), Vertex=(vertex, "A"), Cut=own["Cut"], Strips=own["Strips"])
+    seen = g.hlsl(FUR_THERE, 1, "What of the coat is there", There=(color, "A"), Vertex=(vertex, "A"), Cut=own["Cut"], Strips=own["Strips"], UV=(uv, ""), Side=own["Side"])
     both = new(unreal.MaterialExpressionShadowReplace, 0, g.down())
     link(seen, "", both, "Default")
     link(g.hlsl(FUR_CASTS, 1, "As much shadow as hair throws", UV=(uv, ""), Seen=(seen, ""), Casts=own["Casts"]), "", both, "Shadow")
