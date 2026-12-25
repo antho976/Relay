@@ -161,6 +161,9 @@ pub struct Cloth {
     /// Its triangles below a height are no longer than so much, for what folds as it swings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fine: Option<[f64; 2]>,
+    /// Holes in its other edge for the buttons put on it: how many, and how large those are. A figure says it as it is dressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holes: Option<(u32, f64)>,
     /// Where its points lie under what is worn over it, when that is not where they fell. A figure says it as it is dressed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub under: Option<std::sync::Arc<Vec<[f32; 3]>>>,

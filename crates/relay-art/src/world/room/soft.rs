@@ -54,7 +54,7 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
         if thick > 0. { f.bend *= 3. }
         Shape::Solid(Box::new(Solid::Cloth(Box::new(Cloth {
             fall: Fall { cut: Shaped::Rect { w: cw, h: cl, lay: None }, fabric: f, step, at: Some(Xf::at_rot([mid[0], y, z], [0., 0., turn])), on, floor: Some(0.), pin: Vec::new(), slack: 0., rumple, seed: seed + p.seed, friction: 0.5 + 1.2 * rumple, gravity: 1., wind: [0.; 3], time: 2.2, gap: t / 2. + 0.0012 + step * 0.05, least: t / 2. + 0.0008, layers: true },
-            t, hem: 0.010, tris: 9000, cord: None, extra: None, trim: None, fine: None, under: None,
+            t, hem: 0.010, tris: 9000, cord: None, extra: None, trim: None, fine: None, holes: None, under: None,
         }))))
     };
     let top = hi[2] + 0.02;

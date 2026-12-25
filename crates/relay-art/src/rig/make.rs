@@ -417,8 +417,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         f.arches = arches;
         // Trousers go into what is high also when it was on before them.
         fits.extend(pair.into_iter().map(|one| {
-            let next = |k: usize| r.parts.get(k).is_some_and(|w| crate::cloth::kind(&w.part.shape).is_some_and(|n| n == "trousers"));
-            let most = (one.after..r.parts.len()).find(|k| next(*k)).filter(|k| (one.after..*k).all(|i| !crate::cloth::worn(&r.parts[i].part.shape)));
+            let is = |k: usize, of: &[&str]| r.parts.get(k).is_some_and(|w| crate::cloth::kind(&w.part.shape).is_some_and(|n| of.contains(&n.as_str())));
+            // What ends far over a boot may be put on between them, and what goes down to it may not: it would go in too.
+            let most = (one.after..r.parts.len()).find(|k| is(*k, &["trousers"])).filter(|k| (one.after..*k).all(|i| !crate::cloth::worn(&r.parts[i].part.shape) || is(i, &["shirt", "tshirt", "jacket", "vest", "cowl", "shawl", "shorts"])));
+            // Asked for in words and not done: said, not passed over.
+            if s.tuck == Some(true) && one.name.ends_with("_l") && !(one.tucks && (most.is_some() || (0..one.after).any(|k| is(k, &["trousers"])))) {
+                f.notes.push(if !one.tucks { format!("shoes({:?}, tuck=True): these are too low to put trousers into; ask for a higher pair, as riding, or high=", s.kind) }
+                    else if (0..r.parts.len()).any(|k| is(k, &["trousers"])) { "shoes(tuck=True) did not take the trousers in: a coat or a dress was put on between the two; add the trousers before it".into() }
+                    else { "shoes(tuck=True) has nothing to take in: add cloth.wear(\"trousers\") to the figure".into() });
+            }
             super::fitted::Fitted { after: if one.tucks { most.map_or(one.after, |k| k + 1) } else { one.after }, ..one }
         }));
     }
@@ -612,6 +619,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         if swing_of[i].is_some() && crate::cloth::uv_of(&p.shape) == crate::recipe::Uv::Kept {
             let low = if crate::cloth::worn(&p.shape) { super::swing::hips(&crate::cloth::sewn(&p.shape, files), &f).0 } else { 1e6 };
             p.shape = crate::cloth::finer(&p.shape, 0.055, low as f64);
+        }
+        if !crate::cloth::is_cord(&p.shape) && crate::cloth::worn(&p.shape) {
+            let of = r.parts.iter().filter(|o| crate::cloth::fall_of(&o.part.shape).is_some_and(|f| falls(i) == Some(f))).find_map(|o| crate::cloth::buttons(&o.part.shape));
+            if let Some(b) = of { crate::cloth::holed(&mut p.shape, b) }
         }
         let mut made = crate::shapes::part_mesh(&p, &r.name, k, own, inner, files).map_err(say)?;
         let flesh = if f.mesh.faces() > 0 { Some(&f.mesh) } else { meshes.first().filter(|_| r.human.is_some() || r.grow.is_some()) };

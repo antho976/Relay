@@ -505,6 +505,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     if p.air.is_some() || matches!(f.cut, Cut::Wear(_)) {
         let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
         b.at = even(&b, 0.35, &free);
+        if let Some(s) = &p.slack { folded(&mut b, s, &p.arms, f.fabric.bend) }
     } else {
         let mut layers = (rules.apart > 0.).then(|| Layers::new(&b.at, &b.tris, rules.apart, f.step));
         fair(&mut b.at, &p, &b.held, FAIR, layers.as_mut());
@@ -624,6 +625,22 @@ fn fair(at: &mut [V], p: &Pattern, held: &[bool], times: usize, mut layers: Opti
         if let Some(l) = layers.as_mut().filter(|_| by < 0.) { l.part(at, &p.tris, held); }
         from.copy_from_slice(at);
     }
+}
+
+/// The folds of what hangs from the shoulders, out along the cloth's own way out: see [`slack::Slack::stands`].
+fn folded(b: &mut Body, s: &slack::Slack, arms: &[u32], bend: f64) {
+    let mut out = vec![[0f64; 3]; b.at.len()];
+    for t in &b.tris {
+        let [p, q, r] = t.map(|v| b.at[v as usize]);
+        let n = cross(sub(q, p), sub(r, p));
+        t.iter().for_each(|v| out[*v as usize] = add(out[*v as usize], n));
+    }
+    let mut much: Vec<f64> = b.held.iter().map(|h| f64::from(!*h)).collect();
+    arms.iter().for_each(|v| much[*v as usize] = 0.);
+    // It comes in from nothing beside a sleeve and what is held.
+    for _ in 0..3 { let was = much.clone(); b.ties.iter().for_each(|t| { let [p, q] = t.v.map(|v| v as usize); much[p] = much[p].min(was[q] + 0.34); much[q] = much[q].min(was[p] + 0.34) }) }
+    let heavy = (bend / 4e-5).powf(1. / 6.).clamp(0.7, 1.4);
+    for i in 0..b.at.len() { if much[i] > 0. && len(out[i]) > 1e-12 { b.at[i] = add(b.at[i], mul(unit(out[i]), much[i] * s.stands(b.at[i], heavy))) } }
 }
 
 /// Each point that is `free` moved toward the middle of those round it.
@@ -777,6 +794,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
             if let Some(t) = &c.trim {
                 if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
             }
+            if let Some((n, r)) = c.holes { if let Some(more) = trim::holes(c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, n as usize, r as f32)? { o.append(&more) } }
         }
         Ok(o)
     } else { let mut m = m; let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
@@ -1328,6 +1346,23 @@ pub fn finer(s: &Shape, edge: f64, under: f64) -> Shape {
     }))
 }
 
+/// How many buttons it is a row of, and how large.
+pub fn buttons(s: &Shape) -> Option<(u32, f64)> {
+    let Shape::Solid(b) = s else { return None };
+    match b.as_ref() { crate::recipe::Solid::Cloth(c) => match &c.extra { Some(crate::recipe::Extra::Buttons { n, r }) => Some((*n, *r)), _ => None }, _ => None }
+}
+
+/// The same garment with holes for its buttons in the edge across from them.
+pub fn holed(s: &mut Shape, of: (u32, f64)) {
+    use crate::recipe::Solid;
+    let Shape::Solid(b) = s else { return };
+    match b.as_mut() {
+        Solid::Cloth(c) if c.cord.is_none() && c.extra.is_none() => c.holes = Some(of),
+        Solid::Smooth { of: s, .. } | Solid::Fewer { of: s, .. } => holed(s, of),
+        _ => {}
+    }
+}
+
 /// The same garment, or what is sewn on it, where it lies under what is worn over it.
 pub fn laid_under(s: &mut Shape, at: &Arc<Vec<[f32; 3]>>) {
     use crate::recipe::Solid;
@@ -1337,6 +1372,19 @@ pub fn laid_under(s: &mut Shape, at: &Arc<Vec<[f32; 3]>>) {
         Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => laid_under(of, at),
         _ => {}
     }
+}
+
+/// The line it hangs from, when it is a cloth hung on a body, itself and no cord or strap of it.
+pub fn hung(s: &Shape) -> Option<&crate::recipe::Hang> {
+    let mut s = s;
+    while let Shape::Solid(b) = s {
+        match b.as_ref() {
+            crate::recipe::Solid::Cloth(c) => return match &c.fall.cut { Cut::Hang(h) if c.cord.is_none() && c.extra.is_none() => Some(h.as_ref()), _ => None },
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => s = of,
+            _ => break,
+        }
+    }
+    None
 }
 
 /// What kind of garment it is, when it is one.

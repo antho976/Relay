@@ -43,6 +43,40 @@ impl Slack {
         unit(add(mul(DOWN, 1. - s), mul(axis, s)))
     }
 
+    /// How far out a place on the trunk stands in a fold, metres, less than 0 in the hollow beside one. Cloth that hangs from the
+    /// shoulders has nothing under it to be held up by, so what it has to spare falls straight and its folds do not come of
+    /// themselves: they are laid in where they start on real clothes. `heavy`: how wide and round they are, 1 for linen.
+    pub fn stands(&self, p: V, heavy: f64) -> f64 {
+        let Some([waist, top]) = self.trunk else { return 0. };
+        let k = top / 1.45;
+        let of = |n: f64, sharp: f64| { let x = (1. - n.abs() * sharp).clamp(0., 1.); x * x * (3. - 2. * x) };
+        // Round the body and down it, as the cloth would lie flat, and with no seam where the way round ends; the two sides are not alike.
+        let turn = p[0].atan2(-p[1]);
+        let (round, on) = (turn * 0.17 * k, [turn.sin() * 0.17 * k, turn.cos() * 0.17 * k]);
+        let own = self.seed + if p[0] > 0. { 140 } else { 180 };
+        let both = self.seed + 220;
+        let wide = 0.085 * k * heavy;
+        let mut out = 0.;
+        // From under each arm they run out over the chest and the back, and down to the waist, more apart the further they go.
+        let side = std::f64::consts::FRAC_PI_2 * 0.17 * k * p[0].signum();
+        let (x, z) = ((round - side) * -p[0].signum(), p[2] - (top - 0.15 * k));
+        let far = x.hypot(z);
+        let ray = x.atan2(-z);
+        let ends = ((far - 0.02 * k) / (0.07 * k)).clamp(0., 1.) * (1. - ((far - 0.13 * k) / (0.17 * k)).clamp(0., 1.));
+        let n = noise([ray * 0.16 * k / wide, far * 0.35 / wide, 0.], 1., own);
+        out += 0.013 * ends * (of(n, 1.9) - 0.35) * if ray.abs() < 2.3 { 1. } else { 0. };
+        // Over the waist it sinks a little on itself: short folds that lie across, each lower at one end.
+        let t = (p[2] - waist) / k;
+        let lean = 0.09 * k * noise([on[0], on[1], 0.], 0.13 * k, both + 3);
+        let n = noise([on[0] / (wide * 2.4), on[1] / (wide * 2.4), (p[2] + lean) / (wide * 0.8)], 1., both + 5);
+        out += 0.010 * bump(t, 0.03, 0.085) * (of(n, 2.) - 0.35);
+        // Under the hips it hangs in soft waves, deeper and wider to its hem.
+        let low = ((waist - 0.07 * k - p[2]) / (0.45 * k)).clamp(0., 1.);
+        let n = noise([on[0] / (wide * 1.25), on[1] / (wide * 1.25), p[2] / (0.7 * k)], 1., both + 7);
+        out += 0.034 * low.powf(1.3) * (of(n, 1.5) - 0.45);
+        out * self.folds.min(1.3) * heavy.min(1.25) * k
+    }
+
     /// How much longer a side is cut than it is on the body. Cloth pulled out one way lies in folds
     /// across that way, so each place has ways it is longer in, and by how much.
     pub fn side(&self, a: V, b: V, arm: bool) -> f64 {

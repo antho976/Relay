@@ -579,6 +579,10 @@ impl Engine {
             m
         });
         mended.onto(&mut figure, &mut lods);
+        // What was hung on it and not put on: whether an arm comes through it, by all its clips.
+        let first = figure.parts.len().saturating_sub(r.parts.len());
+        let hangs: Vec<(usize, &crate::recipe::Hang)> = r.parts.iter().enumerate().filter_map(|(i, p)| Some((first + i, crate::cloth::hung(&p.part.shape)?))).collect();
+        if !hangs.is_empty() && !still && figure.mesh.faces() > 0 { figure.cloth.extend(crate::rig::cross::hung(&figure, &hangs)) }
         if mended.takes() {
             // What is never seen went, and with it points: those left lie where they did the last time, whatever it is made of.
             let lain = hash(&serde_json::json!(["lain", r.texture.as_ref().map(|t| t.light), r.clips, unmade]), &[], &[shape]);

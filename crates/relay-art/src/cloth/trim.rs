@@ -750,23 +750,60 @@ fn put(s: &Shape, at: V3, x: V3, y: V3, z: V3) -> Result<Mesh, String> {
     Ok(m)
 }
 
+/// Places down an edge of an open front, the wearer's right or the other, `inn` from it, where its buttons and their holes are.
+fn down(s: &Sheet, trim: Option<&Trim>, n: usize, inn: f32, left: bool) -> Result<Vec<Place>, String> {
+    let all = edges(s);
+    let l = if left { all.last().filter(|_| all.len() > 1) } else { all.first() }.ok_or("this garment has no front edge for buttons")?;
+    let (lo, hi) = l.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+    // A coat is buttoned to a little under the hips, and from where its lapels end.
+    let (lo, from) = (lo.max(hi - 0.62), if trim.is_some_and(|t| t.lapels > 0.) { lapel::ends(lo, hi) - 0.012 } else { hi - 0.025 });
+    let step = (from - lo - 0.025) / n.max(1) as f32;
+    (0..n).map(|i| {
+        let z = from - step * i as f32;
+        let p = *l.iter().min_by(|a, b| (a[2] - z).abs().total_cmp(&(b[2] - z).abs())).ok_or("this garment has no front edge for buttons")?;
+        s.nearest([p[0] + if left { inn } else { -inn }, p[1] - 0.004, z]).ok_or_else(|| "no cloth for a button".into())
+    }).collect()
+}
+
+/// Buttonholes in the edge across from a row of buttons: each a slit across the edge, sewn round with thread that stands up.
+pub fn holes(trim: Option<&Trim>, l: &Laid, n: usize, r: f32) -> Result<Option<Mesh>, String> {
+    if l.wear.open.is_none() { return Ok(None) }
+    let s = Sheet::new(l, EDGE);
+    let long = r * 1.15;
+    let (wide, thread) = (0.0009f32, 0.0011f32);
+    let Ok(at) = down(&s, trim, n, long + 0.010, true) else { return Ok(None) };
+    const ROUND: usize = 20;
+    const TUBE: usize = 6;
+    let (mut p, mut tris) = (Vec::new(), Vec::new());
+    for q in at {
+        let (z, half) = s.out(&q);
+        let y = unit(sub([0., 0., 1.], mul(z, z[2])));
+        let x = cross(y, z);
+        let from = p.len() as u32;
+        for i in 0..ROUND {
+            let a = std::f32::consts::TAU * (i as f32 + 0.5) / ROUND as f32;
+            let end = if a.cos() > 0. { long } else { -long };
+            for k in 0..TUBE {
+                let b = std::f32::consts::TAU * k as f32 / TUBE as f32;
+                let w = wide + thread + thread * b.cos();
+                let o = add(mul(x, end + w * a.cos()), mul(y, w * a.sin()));
+                p.push(add(add(q.at, o), mul(z, half + 0.0002 + thread * 0.8 * b.sin())));
+                let at = |i: usize, k: usize| from + ((i % ROUND) * TUBE + k % TUBE) as u32;
+                tris.push([at(i, k), at(i + 1, k), at(i + 1, k + 1)]);
+                tris.push([at(i, k), at(i + 1, k + 1), at(i, k + 1)]);
+            }
+        }
+    }
+    Ok(Some(plainly(&s, &Mesh::from_triangles(p, &tris))))
+}
+
 fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, String> {
     let w = trim.map_or(0., |t| t.placket as f32);
     let high = if w > 0. { s.l.t.max(0.0016) * 1.1 } else { 0. };
     let mut at: Vec<Place> = Vec::new();
     if s.l.wear.open.is_some() {
         // On the wearer's right edge, as far in as the middle of its band.
-        let l = edges(s).into_iter().next().ok_or("this garment has no front edge for buttons")?;
-        let (lo, hi) = l.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[2]), b.max(p[2])));
-        // A coat is buttoned to a little under the hips, and from where its lapels end.
-        let (lo, from) = (lo.max(hi - 0.62), if trim.is_some_and(|t| t.lapels > 0.) { lapel::ends(lo, hi) - 0.012 } else { hi - 0.025 });
-        let step = (from - lo - 0.025) / n.max(1) as f32;
-        for i in 0..n {
-            let z = from - step * i as f32;
-            let p = *l.iter().min_by(|a, b| (a[2] - z).abs().total_cmp(&(b[2] - z).abs())).ok_or("this garment has no front edge for buttons")?;
-            let place = s.nearest([p[0] - (w / 2.).max(r * 1.8), p[1] - 0.004, z]).ok_or("no cloth for a button")?;
-            at.push(place);
-        }
+        at = down(s, trim, n, (w / 2.).max(r * 1.8), false)?;
     } else {
         let (piece, u0, [lo, hi]) = front(s)?;
         let step = (hi - lo - 0.06) / n.max(1) as f32;
@@ -778,6 +815,8 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
     let r = r as f64;
     // A dish with a rounded rim, and in its floor the four holes it is sewn on by.
     let prof = vec![[0., 0.], [r * 0.86, 0.], [r, r * 0.14], [r, r * 0.3], [r * 0.9, r * 0.42], [r * 0.74, r * 0.4], [r * 0.62, r * 0.28], [r * 0.6, r * 0.06], [0., r * 0.06]];
+    // A small one has a floor high above the cloth: with a deep one only its rim is seen, as an eyelet.
+    let prof = if r > 0.006 { prof } else { vec![[0., 0.], [r * 0.92, 0.], [r, r * 0.12], [r, r * 0.34], [r * 0.93, r * 0.46], [r * 0.78, r * 0.48], [r * 0.6, r * 0.4], [0., r * 0.37]] };
     let round = |c: [f64; 2], r: f64, n: usize| -> Vec<[f64; 2]> { (0..n).map(|i| { let (s, k) = ((i as f64 + 0.5) / n as f64 * std::f64::consts::TAU).sin_cos(); [c[0] + r * k, c[1] + r * s] }).collect() };
     let holes = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]].map(|c| round([c[0] * r * 0.21, c[1] * r * 0.21], r * 0.12, 6)).to_vec();
     let floor = Shape::Sheet { outer: round([0.; 2], r * 0.63, 14), holes, t: r * 0.22, bev: 0., seg: 1 };
@@ -786,7 +825,7 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
         let (z, half) = s.out(&p);
         let x = unit(cross([0., 0., 1.], z));
         let o = add(p.at, mul(z, half + high - 0.0004));
-        let disc = Shape::Lathe { prof: prof.clone(), seg: 14, rim: vec![2, 3], inside: false };
+        let disc = Shape::Lathe { prof: prof.clone(), seg: if r > 0.006 { 14 } else { 20 }, rim: vec![2, 3], inside: false };
         let m = put(&disc, o, x, cross(z, x), z)?;
         match &mut out { Some(a) => a.append(&m), None => out = Some(m) }
         // The holes of a small one are finer than a thread of the cloth.

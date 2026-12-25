@@ -41,21 +41,23 @@ pub(super) fn cloth(o: &Of) -> Vec<Layer> {
     // On a garment a sharp bend is a fold, and nothing wore it.
     let out = (Field::Edge(0.022) * 0.5 + Field::Edge(0.007) * 0.3) * sewn::loose() + Field::mark("edge").max(Field::mark("use")) * 0.45;
     let tones = |c: Rgb| vec![shade(c, 0.55, 0.), shade(c, 0.80, 0.), c, shade(c, 1.16, 0.03), shade(c, 1.42, 0.08)];
-    let tone = along * 0.36 + over * 0.36 + dye.clone() * 0.30 + fuzz.clone() * 0.15 + Field::Num(-0.085);
+    // Its threads are a tint and no grid: from two metres one sees the cloth. Of wool one sees the hairs on it, cloudy, before any thread.
+    let (each, hairy) = if nap > 0. { (0.10, 0.34) } else { (0.17, 0.15) };
+    let tone = along * each + over * each + dye.clone() * 0.30 + fuzz.clone() * hairy + Field::Num(0.35 - each - hairy / 2.);
     let mut v = vec![
         o.on(tile, Layer {
             color: Some(Paint::Ramp(tone.clone(), tones(second))),
             // Pressed and handled smoother here than there.
             rough: Some(fuzz.clone() * 0.08 + dye.clone() * 0.09 + o.cloud(0.035, 0.5, 0.3, 91) * 0.08 + Field::Num(r - 0.125)),
             metal: Some(Field::Num(0.)),
-            height: Some(weave.clone() * deep + thread.clone() * 3.4e-4 + fuzz.clone() * (1.6e-4 * (1. + nap)) + o.cloud(0.035, 0.5, 0.3, 91) * 5e-4),
+            height: Some(weave.clone() * deep + thread.clone() * (if nap > 0. { 2.4e-4 } else { 1.8e-4 }) + fuzz.clone() * (1.6e-4 * (1. + nap)) + o.cloud(0.035, 0.5, 0.3, 91) * 5e-4),
             ..Default::default()
         }),
         Layer { color: Some(Paint::Ramp(tone, tones(c))), mask: Some(up), ..Default::default() },
         // Between the threads it is dark.
         stain([0.36, 0.36, 0.38], weave.step(0.62, 0.15) * 0.85),
-        // Dye and grease lie deeper where nothing rubs.
-        Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt))), ..Default::default() },
+        // Dye and grease lie deeper where nothing rubs. A garment's folds move, and are dark by their shade: paint there is a blurry stripe.
+        Layer { color: one(shade(c, 0.38, 0.05)), mask: Some((low.clone() * 1.1 + off(&thread, -0.9) + off(&dye, 0.4)).step(0.38, 1.05) * (0.24 + 0.45 * age.max(dirt)) * (sewn::loose() * 0.75 + Field::Num(0.25))), ..Default::default() },
     ];
     // Velvet is dark where its pile leans to the eye, in broad strokes left by whatever passed over it.
     if tile == "velvet" { v.push(stain([0.42, 0.38, 0.42], (o.cloud(0.11, 0.55, 0.6, 98) + o.cloud(0.03, 0.6, 0.4, 99) * 0.3).step(0.55, 0.85) * 0.75)) }
