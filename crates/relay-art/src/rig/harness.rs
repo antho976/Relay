@@ -140,7 +140,7 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
         // Which lies under which, and a point behind both to look from.
         let laps = (1..many).filter(|l| !frames[l - 1].over.is_empty()).map(|l| {
             let rows = &frames[l].rows;
-            (slip::Lap { up: first + l - 1, low: first + l, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(), give: [1., 0.] }, mul(rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / rows.len().max(1) as f32))
+            (slip::Lap { up: first + l - 1, low: first + l, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(), give: [1., 0.], from: None }, mul(rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / rows.len().max(1) as f32))
         }).collect();
         f.hung.push(Hung { base, leaves, over: false, laps });
         return (0..many).map(|l| vec![((first + l) as u16, 1.)]).collect();
@@ -200,10 +200,23 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
     let held = slid.last() == Some(&false);
     let laps = (1..many).filter(|l| (slid[l - 1] || slid[*l]) && !frames[l - 1].over.is_empty()).map(|l| slip::Lap {
         up: out[l - 1][0].0 as usize, low: out[l][0].0 as usize, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(),
-        give: if !slid[l] { [1., 0.] } else if held && slid[l - 1] { [0.5, 0.5] } else if foot { [1., 0.] } else { [0., 1.] },
+        give: if !slid[l] || foot { [1., 0.] } else if !slid[l - 1] { [0., 1.] } else if held || l > 1 { [0.5, 0.5] } else { [0.25, 0.75] },
+        from: None,
     }).collect();
     if let Some(s) = f.slides.get_mut(start) { s.laps = laps }
     out
+}
+
+/// A lame that lies over the edge of another plate, a couter's over the vambrace, stays over it as the two turn: it gives outward by what
+/// the other lacks. `outer`: the outer side of that one, which is all of one piece and hangs on `low`.
+pub fn over_edge(f: &mut Figure, joint: usize, frame: &Frame, low: usize, outer: &[[V3; 3]]) {
+    // With those of its own plate, where it has some: what the one takes the other is to know of.
+    let Some(own) = f.slides.iter().position(|s| s.joint == joint) else { return };
+    let own = f.slides.iter().position(|s| s.laps.iter().any(|l| l.low == joint || l.up == joint)).unwrap_or(own);
+    let s = &mut f.slides[own];
+    let from = mul(frame.rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / frame.rows.len().max(1) as f32);
+    let pts = slip::Under::beneath(&frame.over, from, outer.iter().map(|t| mul(add(add(t[0], t[1]), t[2]), 1. / 3.)));
+    if pts.len() > 3 { s.laps.push(slip::Lap { up: joint, low, over: frame.over.clone(), pts, give: [1., 0.], from: Some(from) }) }
 }
 
 /// What hangs plumb from a belt: it turns about the line it hangs along, as far out as the leg needs.

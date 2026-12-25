@@ -924,3 +924,51 @@ fn cloth_goes_in_under_a_strapped_plate() {
     } }
     assert!(all > 500 && seen * 100 < all, "{seen} of {all} places show cloth through it");
 }
+
+/// What a mail coat does under a gorget is told from what it does through it: pushed out through the plate it is found, where it lies it is not.
+#[test]
+fn mail_pushed_out_through_a_gorget_is_found() {
+    let mut f = (*worn("f.wear('Mail', ['spine', 'clavicle', 'upperarm', 'neck'], out=.004)\nf.armor(['gorget'], 'Steel')\nf.done()\nf.clip('Ease', loop=True).idle(2, stance='relaxed')")).clone();
+    let plate = f.mesh.u32s("plate").unwrap().to_vec();
+    // The mail before the chest, under the middle of the front plate.
+    let mut under: Vec<u32> = f.mesh.tris().enumerate().filter(|(t, v)| plate[*t] == 0 && v.iter().all(|v| { let p = f.mesh.positions[*v as usize]; p[1] < -0.03 && p[0].abs() < 0.07 && (1.30..1.44).contains(&p[2]) })).flat_map(|(_, v)| v).collect();
+    under.sort_unstable();
+    under.dedup();
+    let n = f.morphs.len();
+    f.morphs.push(relay_art::rig::Morph { name: "Pushed".into(), moves: under.iter().map(|v| (*v, [0., -0.08, 0.])).collect() });
+    let mut c = f.clips[0].clone();
+    assert!(relay_art::rig::poke::pokes(&f, &c).iter().all(|p| p.mm < 5.));
+    let frames = c.frames.len();
+    c.morphs.resize(frames, Vec::new());
+    for a in &mut c.morphs { a.resize(n, 0.); a.push(1.) }
+    let out = relay_art::rig::poke::pokes(&f, &c);
+    assert!(out.iter().any(|p| p.garment.starts_with("gorget") && p.mm > 5.), "{} points pushed 80 mm out, and only {out:?} was found", under.len());
+}
+
+/// How far plates go through each other in a pose, in centimetres, by the bones that carry them.
+fn cuts(f: &Figure, at: &[V3], a: &str, b: &str) -> f32 {
+    let plate = f.mesh.u32s("plate").unwrap();
+    let of = |n: &str| relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(t, v)| {
+        let part = &f.parts[f.mesh.u32s("part").unwrap()[*t] as usize];
+        let on = &f.joints[f.skin[v[0] as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0 as usize].name;
+        plate[*t] > 0 && plate[*t] != u32::MAX && (on.starts_with(n) || part.starts_with(n))
+    }).map(|(_, v)| v.map(|v| at[v as usize])).collect());
+    let (a, b) = (of(a), of(b));
+    assert!(!a.triangles().is_empty() && !b.triangles().is_empty());
+    a.triangles().iter().filter(|t| (0..3).any(|e| b.segment_hits(t[e], t[(e + 1) % 3]).is_some())).map(|t| { let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0])); len(relay_mesh::math::cross(u, v)).sqrt() * 50. }).sum()
+}
+
+/// A shoulder's lames lie over the plate of the arm and beside the breastplate, and with the arms up no mail comes through them.
+#[test]
+fn a_pauldron_clears_the_plates_and_the_mail_round_it() {
+    let f = worn("f.wear('Mail', ['spine', 'clavicle', 'upperarm', 'neck'], out=.004)\nf.armor(['breastplate', 'backplate', 'gorget', 'pauldron', 'rerebrace'], 'Steel')\nf.done()\n\
+        f.clip('Idle', loop=True).idle(2, stance='relaxed')\nu = f.clip('Up', 1)\nu.key(0, 'upperarm_l', rot=(0, 0, 0))\nu.key(1, 'upperarm_l', rot=(0, -100, 0))\nu.key(0, 'upperarm_r', rot=(0, 0, 0))\nu.key(1, 'upperarm_r', rot=(0, 100, 0))");
+    let c = &f.clips[0];
+    let at = f.posed(&c.frames[0], c.morphs.first().map_or(&[], |m| m));
+    for (a, b) in [("pauldron_05_l", "rerebrace_l"), ("pauldron_05_r", "rerebrace_r"), ("breastplate", "pauldron")] {
+        let l = cuts(&f, &at, a, b);
+        assert!(l < 3., "{a} and {b} go through each other along {l:.1} cm");
+    }
+    let out = relay_art::rig::poke::pokes(&f, &f.clips[1]);
+    assert!(out.iter().filter(|p| p.garment.starts_with("pauldron")).all(|p| p.mm < 15. && p.cm2 < 2.), "{out:?}");
+}

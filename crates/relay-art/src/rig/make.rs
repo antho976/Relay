@@ -543,6 +543,14 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             made.lames = super::harness::add_to(&mut f, &p.name, &made.lames, &made.frames, p.hang, from);
             if p.hang { last.push((p.name.clone(), f.joints.len() - 1)) }
         }
+        // What turns over the end of another plate stays over it.
+        for i in 0..plates.len() {
+            let made = &plates[i].1;
+            let Some((at, frame)) = made.lames.last().zip(made.frames.get(made.lames.len() - 1)).filter(|_| !r.plates[i].hang) else { continue };
+            for (_, (_, other)) in plates.iter().enumerate().take(i).filter(|(o, x)| r.plates[i].above.contains(&r.plates[*o].name) && x.1.lames.len() == 1) {
+                super::harness::over_edge(&mut f, at[0].0 as usize, frame, other.lames[0][0].0 as usize, &other.outer);
+            }
+        }
         // A strap that begins on another plate goes with that one there.
         for (p, on) in lent { for (q, l) in on { let h = plates[q].1.lames[l].clone(); plates[p].1.lames.push(h) } }
     }
