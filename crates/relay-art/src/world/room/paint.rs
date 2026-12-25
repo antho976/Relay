@@ -1,6 +1,6 @@
 //! What furniture is painted with: each stuff in each style, with the wear its years gave it.
 
-use super::finish::{brushed_paint, enamel, satin, timber, Timber};
+use super::finish::{brushed_paint, enamel, satin, varnished, timber, Timber};
 use crate::tex::field::{Field, Kind, Pattern};
 use crate::tex::mats::{hex, made, Look};
 use crate::tex::stuff::Stuff;
@@ -87,11 +87,12 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             let (c, t) = match style {
                 "medieval" => ("#5c412b", Timber { figure: 0.95, pores: 0.9, rough: 0.56, wear: 0.65 + 0.35 * a, grime: 0.50 + 0.4 * a, splits: 0.45 + 0.5 * a, wide: 1. }),
                 "modern" => ("#5d4232", Timber { figure: 1.0, pores: 0.6, rough: 0.40, wear: 0.15 + 0.5 * a, grime: 0.10 + 0.5 * a, splits: 0.6 * a, wide: 1. }),
-                "worn" => ("#55301e", Timber { figure: 0.9, pores: 0.8, rough: 0.50, wear: 0.60 + 0.5 * a, grime: 0.45 + 0.5 * a, splits: 0.35 + 0.5 * a, wide: 1. }),
+                "worn" => ("#4a2c1d", Timber { figure: 0.9, pores: 0.8, rough: 0.50, wear: 0.60 + 0.5 * a, grime: 0.45 + 0.5 * a, splits: 0.35 + 0.5 * a, wide: 1. }),
                 _ => ("#9a7850", Timber { figure: 0.8, pores: 0.5, rough: 0.42, wear: 0.2, grime: 0.1, splits: 0., wide: 1. }),
             };
             let big = matches!(l.kind.as_str(), "wall" | "floor" | "ceiling" | "corner");
-            Some(timber(l.color.unwrap_or_else(|| h(c)), &Timber { wide: if big { 2.0 } else { 1. }, ..t }, l.seed))
+            let (c, t) = (l.color.unwrap_or_else(|| h(c)), Timber { wide: if big { 2.0 } else { 1. }, ..t });
+            Some(if style == "worn" && !big { varnished(c, &t, a, l.seed) } else { timber(c, &t, l.seed) })
         }
         "Trim" => Some(timber(h(match style { "medieval" => "#7d5630", "modern" => "#b08d60", "worn" => "#6e4a2b", _ => "#96703f" }), &Timber { figure: 0.7, pores: 0.6, rough: 0.55, wear: 0.4, grime: 0.3 + 0.4 * a, splits: 0.2, wide: 0.8 }, l.seed)),
         "Painted" => Some(brushed_paint(tint("#748a80").unwrap_or([0.2; 3]), a, l.seed)),

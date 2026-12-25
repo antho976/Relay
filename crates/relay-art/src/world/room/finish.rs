@@ -52,6 +52,21 @@ pub(crate) fn timber(c: Rgb, t: &Timber, seed: u32) -> Mat {
     Mat { layers }
 }
 
+/// Dark varnish on old wood, gone where hands, feet and wet things were: bare grey wood at its edges and in rubbed
+/// patches that follow the grain, and pale rings where cups stood.
+pub(crate) fn varnished(c: Rgb, t: &Timber, a: f64, seed: u32) -> Mat {
+    let mut m = timber(c, t, seed);
+    let grain = Field::Noise(Pattern { stretch: [26., 1., 1.], warp: 0.2, rough: 0.65, ..pat(Kind::Fibres, 0.0055, 581) });
+    let streak = Field::Noise(Pattern { stretch: [7., 1., 1.], warp: 0.3, rough: 0.6, ..pat(Kind::Fbm, 0.030, 582 + seed) });
+    let size = streak * 0.50 + cloud(0.012, 0.6, 583 + seed) * 0.22 + (grain.clone() + Field::Num(-0.5)) * 0.22;
+    let off = size + Field::Edge(0.020).step(0.10, 0.92) * (0.17 + 0.10 * a) + Field::Axis(2).step(0.14, 0.02) * 0.06 + cloud(0.36, 0.45, 584 + seed).step(0.58, 0.82) * 0.07 + (Field::Part + Field::Num(-0.5)) * 0.09;
+    let cut = 0.612 - 0.045 * a;
+    // It goes amber and thin before it goes.
+    m.layers.push(Layer { color: one([1.55, 1.36, 1.12]), rough: Some(Field::Num(0.60)), mask: Some(off.clone().step(cut - 0.075, cut - 0.01) * 0.75), multiply: true, ..Default::default() });
+    m.layers.push(Layer { color: Some(Paint::Ramp(grain.clone(), vec![[0.060, 0.036, 0.021], [0.130, 0.082, 0.048], [0.200, 0.136, 0.084], [0.26, 0.185, 0.120]])), rough: Some(Field::Num(0.80)), height: Some(grain * 0.0002 + Field::Num(-0.00025)), mask: Some(off.step(cut, cut + 0.035) * 0.92), ..Default::default() });
+    m
+}
+
 /// Paint brushed over wood long ago: whole on its faces, gone from its edges, its feet and round what is touched, in
 /// flakes of every size with the undercoat at their rims.
 pub(crate) fn brushed_paint(c: Rgb, a: f64, seed: u32) -> Mat {

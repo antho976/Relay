@@ -107,22 +107,94 @@ pub fn bed(s: &mut Shop, p: &Piece) {
             s.on(turned([0.03, hi[1] - 0.235, hi[2] + 0.035], [8., 0., tip]), |s| s.pillow("Sacking", 0.24, 0.19, 0.11));
         }
         ("bunk", st) => {
-            let metal = st != "medieval";
-            let (m, l) = if !metal { ("Wood", 0.075) } else if st == "scifi" { ("Panel", 0.060) } else { ("Iron", 0.040) };
-            for sx in [-1., 1.] { for sy in [-1., 1.] { let q = [sx * (x - l / 2.), sy * (y - l / 2.)]; if st == "scifi" || !metal { s.soft_box(m, [q[0] - l / 2., q[1] - l / 2., 0.], [q[0] + l / 2., q[1] + l / 2., h], if metal { 0.012 } else { 0.003 }, 0.004) } else { s.bar(m, &[[q[0], q[1], 0.], [q[0], q[1], h * 0.5], [q[0], q[1], h]], l / 2., 16); s.on(at([q[0], q[1], h - 0.004]), |s| s.turned(m, &[[l * 0.52, 0.], [l * 0.55, 0.004], [l * 0.45, 0.014], [0., 0.018]], 16)) } } }
-            for z in [lo[2] - 0.02, h - 0.52] {
-                for sx in [-1., 1.] { s.board(m, [sx * (x - 0.018) - 0.014, -y + l, z - 0.05], [sx * (x - 0.018) + 0.014, y - l, z + 0.06]) }
-                for sy in [-1., 1.] { s.board(m, [-x + l, sy * (y - 0.018) - 0.014, z - 0.05], [x - l, sy * (y - 0.018) + 0.014, z + 0.06]); s.board(m, [-x + l, sy * (y - 0.018) - 0.010, z + 0.26], [x - l, sy * (y - 0.018) + 0.010, z + 0.31]) }
-                let n = 11;
-                for k in 0..n { let v = -y + 0.10 + (d - 0.20) * k as f64 / (n - 1) as f64; s.board(if metal { "Steel" } else { "Wood" }, [-x + 0.03, v - 0.035, z - 0.012], [x - 0.03, v + 0.035, z + 0.002]) }
+            // Two berths, one over the other: where each one's bed stands.
+            let tiers = [lo[2] - 0.02, h - 0.52];
+            match st {
+                "medieval" => {
+                    let l = 0.075;
+                    for sx in [-1., 1.] { for sy in [-1., 1.] {
+                        let q = [sx * (x - l / 2.), sy * (y - l / 2.)];
+                        s.board("Wood", [q[0] - l / 2., q[1] - l / 2., 0.], [q[0] + l / 2., q[1] + l / 2., h - 0.07]);
+                        s.on(at([q[0], q[1], h - 0.072]), |s| { s.turned("Wood", &[[0.034, 0.], [0.039, 0.004], [0.039, 0.010], [0.022, 0.018], [0.019, 0.022]], 28); ball(s, "Wood", &[[0.019, 0.020], [0.033, 0.034], [0.037, 0.050], [0.030, 0.068], [0.014, 0.079], [0., 0.082]]) });
+                        // Pegs through each joint.
+                        for z in tiers { for (e, u) in [(0.022, 0.012), (-0.022, -0.012)] { s.stud("Trim", [sx * x, sy * (y - l / 2.) + u, z + 0.005 + e], [sx, 0., 0.], 0.0065, 0.006); s.stud("Trim", [sx * (x - l / 2.) + u, sy * y, z + 0.005 + e], [0., sy, 0.], 0.0065, 0.006) } }
+                    } }
+                    for z in tiers {
+                        for sx in [-1., 1.] { s.board("Wood", [sx * (x - 0.030) - 0.017, -y + l - 0.002, z - 0.075], [sx * (x - 0.030) + 0.017, y - l + 0.002, z + 0.065]) }
+                        for sy in [-1., 1.] {
+                            // Boards let into two rails close each end.
+                            let (v, tall) = (sy * (y - 0.036), if sy > 0. { 0.36 } else { 0.27 });
+                            s.board("Wood", [-x + l - 0.002, v - 0.018, z - 0.075], [x - l + 0.002, v + 0.018, z + 0.065]);
+                            s.board("Wood", [-x + l - 0.002, v - 0.018, z + tall - 0.055], [x - l + 0.002, v + 0.018, z + tall]);
+                            s.boards("Wood", [-x + l, v - 0.008, z + 0.060], [x - l, v + 0.008, z + tall - 0.050], 0, 5, 0.004, 0.);
+                        }
+                    }
+                    s.board("Wood", [x - 0.044, -y + 0.55, h - 0.24], [x - 0.012, y - l + 0.002, h - 0.17]);
+                    s.board("Wood", [x - 0.044, -y + 0.55, h - 0.52], [x - 0.012, -y + 0.61, h - 0.235]);
+                }
+                "scifi" => {
+                    // Head and foot are two shells; a tray hangs between them at each height.
+                    let t = 0.075;
+                    for sy in [-1., 1.] {
+                        let face = |s: &mut Shop, out: f64, f: &mut dyn FnMut(&mut Shop)| s.on(turned([0., sy * (y - if out > 0. { 0. } else { t }), h / 2.], [if sy * out > 0. { -90. } else { 90. }, 0., 0.]), |s| f(s));
+                        s.on(turned([0., sy * y - if sy > 0. { 0. } else { -t }, h / 2.], [90., 0., 0.]), |s| s.plate("Panel", &cut8(w, h, 0.12), 0., t, 0.014, 0.014));
+                        face(s, 1., &mut |s| { s.plate("Panel2", &cut8(w - 0.16, h - 0.16, 0.09), -0.003, 0.006, 0.003, 0.); s.plate("Dark", &cut8(w * 0.42, 0.14, 0.03), 0.004, 0.010, 0.002, 0.); s.plate("Glow", &rr(w * 0.30, 0.010, 0.004, 2), 0.009, 0.0115, 0., 0.) });
+                        s.soft_box("Dark", [-x + 0.10, sy * (y - t / 2.) - 0.045, -0.0], [x - 0.10, sy * (y - t / 2.) + 0.045, 0.030], 0.004, 0.);
+                    }
+                    for (k, z) in tiers.into_iter().enumerate() {
+                        let e = y - t + 0.004;
+                        s.soft_box("Panel", [-x + 0.012, -e, z - 0.115], [x - 0.012, e, z + 0.004], 0.022, 0.012);
+                        // A lip on each long side, lower where one climbs in.
+                        for sx in [-1., 1.] { let o: Vec<[f64; 2]> = if sx < 0. { vec![[-e, z - 0.03], [e, z - 0.03], [e, z + 0.22], [-e, z + 0.22]] } else { vec![[-e, z - 0.03], [e, z - 0.03], [e, z + 0.22], [e - 0.42, z + 0.22], [e - 0.56, z + 0.070], [-e, z + 0.070]] }; s.on(turned([sx * (x - 0.030) - 0.016, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.032, 0.008, 0.008)) }
+                        s.soft_box("Dark", [x - 0.016, -e * 0.86, z - 0.082], [x - 0.007, e * 0.86, z - 0.046], 0.003, 0.);
+                        s.soft_box("Glow", [x - 0.0085, -e * 0.80, z - 0.068], [x - 0.0050, e * 0.80, z - 0.060], 0., 0.);
+                        // A lamp to read by, on the shell at one's head.
+                        s.soft_box("Dark", [-0.16, y - t - 0.026, z + 0.36], [0.16, y - t + 0.003, z + 0.405], 0.004, 0.004);
+                        s.soft_box("Glow", [-0.14, y - t - 0.020, z + 0.3575], [0.14, y - t - 0.004, z + 0.361], 0., 0.);
+                        if k == 1 { for v in [-0.02, 0.44] { s.limb("Steel", &[[x - 0.030, v, z + if v > 0.3 { 0.20 } else { 0.05 }], [x - 0.030, v, z + 0.325]], &[[0.012, 0.012]; 2], 0.9, [1., 0., 0.]) } s.bar("Dark", &[[x - 0.030, -0.06, z + 0.325], [x - 0.030, 0.21, z + 0.325], [x - 0.030, 0.48, z + 0.325]], 0.015, 14) }
+                    }
+                }
+                _ => {
+                    let l = 0.040;
+                    for sx in [-1., 1.] { for sy in [-1., 1.] {
+                        let q = [sx * (x - l / 2.), sy * (y - l / 2.)];
+                        s.bar("Iron", &[[q[0], q[1], 0.02], [q[0], q[1], h * 0.5], [q[0], q[1], h]], l / 2., 18);
+                        s.on(at([q[0], q[1], 0.]), |s| s.turned("Rubber", &[[0.021, 0.], [0.0245, 0.005], [0.0245, 0.026], [0.019, 0.034]], 18));
+                        s.on(at([q[0], q[1], h - 0.004]), |s| s.turned("Iron", &[[0.021, 0.], [0.023, 0.004], [0.018, 0.014], [0., 0.018]], 18));
+                        // Where the upper bed is slotted on the lower, and the plates that the rails hook in.
+                        s.on(at([q[0], q[1], h * 0.52]), |s| s.turned("Iron", &[[0.019, 0.], [0.0245, 0.004], [0.0245, 0.050], [0.019, 0.054]], 18));
+                        for z in tiers { s.board("Iron", [q[0] - 0.024, q[1] - if sy > 0. { 0.075 } else { 0.018 }, z - 0.055], [q[0] + 0.024, q[1] + if sy > 0. { 0.018 } else { 0.075 }, z + 0.050]); for (v, e) in [(0.050, -0.028), (0.050, 0.024)] { s.stud("Steel", [sx * (x + 0.004), q[1] - sy * v, z + e], [sx, 0., 0.], 0.0075, 0.007) } }
+                    } }
+                    for z in tiers {
+                        // Rails of angle iron with springs hooked from side to side.
+                        for sx in [-1., 1.] { let u = sx * (x - 0.017); s.board("Iron", [u - 0.003, -y + l - 0.004, z - 0.045], [u + 0.003, y - l + 0.004, z + 0.030]); s.board("Iron", [(u - sx * 0.034).min(u), -y + l - 0.004, z - 0.045], [(u - sx * 0.034).max(u), y - l + 0.004, z - 0.040]) }
+                        for k in 0..13 { let v = -y + 0.10 + (d - 0.2) * k as f64 / 12.; s.limb("Steel", &[[-x + 0.018, v, z - 0.006], [0., v, z - 0.018], [x - 0.018, v, z - 0.006]], &[[0.022, 0.0022]; 3], 0.1, [0., 0., 1.]) }
+                        for sy in [-1., 1.] {
+                            let (v, top) = (sy * (y - l / 2.), z + if sy > 0. { 0.34 } else { 0.27 });
+                            for q in [z - 0.020, top] { s.bar("Iron", &[[-x + l * 0.6, v, q], [0., v, q], [x - l * 0.6, v, q]], 0.0125, 14) }
+                            for k in 1..7 { let u = -x + l / 2. + (w - l) * k as f64 / 7.; s.bar("Iron", &[[u, v, z - 0.020], [u, v, (z + top) / 2.], [u, v, top]], 0.0052, 8) }
+                        }
+                    }
+                    // A bent rail keeps one in.
+                    let up = h - 0.20;
+                    s.bar("Iron", &crate::model::curve::spline(&[[x - 0.020, -y + 0.60, h - 0.50], [x - 0.020, -y + 0.60, up - 0.06], [x - 0.020, -y + 0.66, up], [x - 0.020, 0.1, up], [x - 0.020, y - l * 0.6, up]], false, 6), 0.0115, 12);
+                }
+            }
+            for z in tiers {
                 let dz = z + 0.004 - lo[2];
-                s.pad(if st == "scifi" { "Cloth" } else { "Ticking" }, [lo[0], lo[1], lo[2] + dz], [hi[0], hi[1], hi[2] + dz], &c);
+                if st == "medieval" { let n = 11; for k in 0..n { let v = -y + 0.10 + (d - 0.20) * k as f64 / (n - 1) as f64; s.board("Wood", [-x + 0.03, v - 0.035, z - 0.012], [x - 0.03, v + 0.035, z + 0.002]) } }
+                s.pad(if st == "scifi" { "Cloth" } else { "Ticking" }, [lo[0], lo[1] + if st == "scifi" { 0.03 } else { 0. }, lo[2] + dz], [hi[0], hi[1] - if st == "scifi" { 0.03 } else { 0. }, hi[2] + dz], &c);
                 pillow(s, 0., hi[2] + dz, 0.55, 0.9);
             }
-            s.board(m, [x - 0.032, -y + 0.55, h - 0.24], [x - 0.004, y - l, h - 0.18]);
-            // A ladder on the open side.
-            for v in [-y + 0.09, -y + 0.45] { s.limb(m, &[[x + 0.10, v, 0.], [x + 0.018, v, h - 0.36]], &[[0.034, 0.024]; 2], if metal { 0.9 } else { 0.2 }, [1., 0., 0.]) }
-            for k in 0..4 { let t = (k as f64 + 0.8) / 4.6; s.bar(m, &[[x + 0.10 - 0.082 * t, -y + 0.09, (h - 0.36) * t], [x + 0.10 - 0.082 * t, -y + 0.27, (h - 0.36) * t], [x + 0.10 - 0.082 * t, -y + 0.45, (h - 0.36) * t]], 0.0135, 12) }
+            // A ladder on the open side, hooked over the upper rail.
+            let (rail, rung) = match st { "medieval" => ("Wood", "Wood"), "scifi" => ("Dark", "Steel"), _ => ("Iron", "Iron") };
+            let top = h - 0.46;
+            for v in [-y + 0.12, -y + 0.48] {
+                s.limb(rail, &[[x + 0.13, v, 0.], [x + 0.018, v, top]], &[[0.036, 0.022]; 2], if st == "medieval" { 0.2 } else { 0.7 }, [1., 0., 0.]);
+                s.on(turned([x + 0.13, v, 0.], [0., 0., 0.]), |s| s.soft_box("Rubber", [-0.021, -0.014, 0.], [0.021, 0.014, 0.020], 0.003, 0.));
+                if st != "medieval" { s.bar("Steel", &crate::model::curve::spline(&[[x + 0.026, v, top - 0.05], [x + 0.022, v, top + 0.015], [x + 0.002, v, top + 0.030], [x - 0.020, v, top + 0.015], [x - 0.022, v, top - 0.02]], false, 5), 0.0055, 8) }
+            }
+            for k in 0..4 { let t = (k as f64 + 0.9) / 4.6; let u = x + 0.13 - 0.112 * t; if st == "medieval" { s.bar(rung, &[[u, -y + 0.10, top * t], [u, -y + 0.30, top * t], [u, -y + 0.50, top * t]], 0.0145, 14) } else { s.soft_box(rung, [u - 0.026, -y + 0.12, top * t - 0.006], [u + 0.020, -y + 0.48, top * t + 0.006], 0.002, 0.) } }
         }
         (_, "medieval") => {
             let l = 0.085;

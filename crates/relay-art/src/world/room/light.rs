@@ -36,7 +36,7 @@ pub fn blaze(s: &mut Shop, mat: &'static str, at: D3, [wide, deep, high]: D3, ma
         let go = |t: f64| -> D3 { let sway = high * 0.085 * t.powf(1.3) * (t * w + q).sin(); [at[0] + u * wide * 0.42 * (1. - 0.40 * t) + sway, at[1] + v * deep * 0.40 * (1. - 0.5 * t) + 0.6 * sway * (q * 2.).cos(), at[2] + h * t] };
         let full = move |t: f64| r * ((0.78 + 0.95 * t) * (1. - t).powf(1.12)).max(0.012);
         s.taper(mat, &(0..=14).map(|i| go(i as f64 / 14.)).collect::<Vec<D3>>(), &full, 12);
-        if s.level() == 0 && k % 3 == 1 {
+        if s.level() == 0 && k % 3 == 1 && (many < 14 || u.abs() > 0.45) {
             // A lick that has come away.
             let (a, l) = (go(1.), h * s.w.d.from(0.14, 0.26));
             let side = high * s.w.d.from(-0.03, 0.03);

@@ -2,7 +2,7 @@
 //! with doors that turn on their hinges and drawers that come out.
 
 use super::seat::{fielded, shaped};
-use super::shop::{at, cut8, rr, turned, Mover, Shop};
+use super::shop::{at, cut8, rr, turned, Mover, Pad, Shop};
 use super::table::{drawer, pull};
 use super::{case, Piece};
 use crate::world::kit::Cut;
@@ -67,7 +67,7 @@ fn fill(s: &mut Shop, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, p:
         let neat = p.style == "modern";
         let roll = s.w.d.next();
         if roll > p.fill { x += run * 0.6; continue }
-        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break }
+        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break; }
                 if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
     }
 }
@@ -423,6 +423,37 @@ fn drawers(s: &mut Shop, p: &Piece) {
     }
 }
 
+/// What hangs and stands in a crew's locker between two walls: a lamp, a rail with hooks, a helmet or folded cloths on
+/// its shelf, a case or canisters under it.
+fn kit_in(s: &mut Shop, k: usize, [a, b]: [f64; 2], [front, back]: [f64; 2], [low, shelf]: [f64; 2]) {
+    let (c, top) = ((a + b) / 2., shelf + 0.008);
+    s.soft_box("Dark", [a, front + 0.004, shelf - 0.014], [b, front + 0.030, shelf + 0.001], 0.003, 0.002);
+    s.soft_box("Glow", [a + 0.02, front + 0.010, shelf - 0.0160], [b - 0.02, front + 0.024, shelf - 0.0135], 0., 0.);
+    s.shines([c, front + 0.04, shelf - 0.05], 6., false);
+    s.soft_box("Dark", [a, back - 0.014, shelf - 0.15], [b, back + 0.002, shelf - 0.10], 0.003, 0.003);
+    if s.level() > 1 { return }
+    for u in [-0.28, 0.28] { let u = c + u * (b - a); s.bar("Steel", &crate::model::curve::spline(&[[u, back - 0.012, shelf - 0.120], [u, back - 0.040, shelf - 0.132], [u, back - 0.052, shelf - 0.120], [u, back - 0.052, shelf - 0.104]], false, 5), 0.0045, 8) }
+    let mid = (front + back) / 2.;
+    if k.is_multiple_of(2) {
+        for (i, m) in ["Cloth", "Accent", "Cloth"].into_iter().enumerate() { let z = top - 0.001 + 0.044 * i as f64; let o = s.w.d.from(-0.008, 0.008); s.pad(m, [a + 0.05 + o, mid - 0.13, z], [b - 0.05 + o, mid + 0.13, z + 0.047], &Pad { r: 0.021, crown: 0.003, bulge: 0.002, folds: 0.002, ..Pad::default() }) }
+        for (u, q) in [(-0.22, 1.15), (0.24, 0.95)] { s.on(at([c + u * (b - a), mid + 0.02, low - 0.001]), |s| case::canister(s, q)) }
+    } else {
+        // A helmet, its visor toward the door.
+        s.on(at([c, mid + 0.02, top - 0.001]), |s| {
+            s.turned("Dark", &[[0.092, 0.], [0.098, 0.004], [0.098, 0.020], [0.090, 0.026]], 32);
+            s.turned("Panel", &[[0.094, 0.020], [0.112, 0.050], [0.122, 0.090], [0.120, 0.130], [0.104, 0.172], [0.074, 0.204], [0.038, 0.222], [0., 0.228]], 36);
+            let n = 14;
+            let line = |z: f64, r: f64| -> Vec<D3> { (0..=n).map(|i| { let g = std::f64::consts::PI * (1.14 + 0.72 * i as f64 / n as f64); [r * g.cos(), r * g.sin(), z] }).collect() };
+            s.sheet_of("Gloss", &[line(0.062, 0.118), line(0.085, 0.1245), line(0.125, 0.1245), line(0.156, 0.1155)]);
+        });
+        let (x0, x1) = (a + 0.045, b - 0.045);
+        s.soft_box("Lacquer", [x0, mid - 0.13, low - 0.001], [x1, mid + 0.13, low + 0.20], 0.016, 0.016);
+        s.soft_box("Dark", [x0 - 0.002, mid - 0.132, low + 0.118], [x1 + 0.002, mid + 0.132, low + 0.128], 0.002, 0.002);
+        for u in [-0.055, 0.055] { s.soft_box("Steel", [c + u - 0.012, mid - 0.136, low + 0.100], [c + u + 0.012, mid - 0.128, low + 0.146], 0.002, 0.002) }
+        s.bar("Dark", &[[c - 0.06, mid, low + 0.196], [c - 0.054, mid, low + 0.222], [c, mid, low + 0.226], [c + 0.054, mid, low + 0.222], [c + 0.06, mid, low + 0.196]], 0.0075, 10);
+    }
+}
+
 fn locker(s: &mut Shop, p: &Piece) {
     let [w, d, h] = p.size;
     let (x, y) = (w / 2., d / 2.);
@@ -438,6 +469,7 @@ fn locker(s: &mut Shop, p: &Piece) {
     for k in 0..n {
         let (a, b) = (-x + t / 2. + (w - t) * k as f64 / n as f64, -x + t / 2. + (w - t) * (k + 1) as f64 / n as f64);
         s.board(m, [a + t / 2., -y + 0.05, h - 0.30], [b - t / 2., y - 0.01, h - 0.292]);
+        if p.style == "scifi" && p.open > 0.02 { kit_in(s, k, [a + t / 2., b - t / 2.], [-y + 0.05, y - 0.008], [z0 + t, h - 0.30]) }
         if p.style == "scifi" { door(s, format!("Door{}", k + 1), m, [a + 0.003, b - 0.003], [z0 + 0.004, h - 0.022], -y, -1., "scifi"); continue }
         let c = (a + b) / 2.;
         let hinge = a + 0.003;

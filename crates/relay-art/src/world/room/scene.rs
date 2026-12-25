@@ -1,6 +1,7 @@
 //! What a room needs beside its furniture: what is seen outside a window, casks on a cradle, a board to chalk on, and
 //! the pictures painted on them.
 
+use super::super::kit::Cut;
 use super::paint::{cloud, h, one, pat, Looks};
 use super::shop::{at, turned, Shop};
 use super::Piece;
@@ -108,7 +109,8 @@ fn chalk(s: &mut Shop, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
 pub fn menu(s: &mut Shop, p: &Piece) {
     let [w, _, h] = p.size;
     let (x, f) = (w / 2., 0.048);
-    s.board("Slate", [-x + f * 0.6, -0.018, f * 0.6], [x - f * 0.6, -0.008, h - f * 0.6]);
+    // Slate is split and ground flat, so that nothing written on it goes under.
+    s.block("Slate", [-x + f * 0.6, -0.018, f * 0.6], [x - f * 0.6, -0.008, h - f * 0.6], &Cut { bevel: 0.002, rough: 0., bulge: 0., grain: 0, knock: 0. });
     s.framed(if p.style == "medieval" { "Wood" } else { "Trim" }, [-x, 0.], [x, h], -0.030, 0.026, f);
     let y = -0.0186;
     chalk(s, "TODAY", [-w * 0.21, h * 0.815], y, h * 0.075);
@@ -276,8 +278,9 @@ pub fn landscape(base: Mat, l: &Looks) -> Mat {
     // The tree on the left, its crown in clumps with the light behind it.
     let ragged = (brush(0.05, 1., 16) + Field::Num(-0.5)) * 0.75 + (fine.clone() + Field::Num(-0.5)) * 0.35;
     lay(Paint::One(h("#15120c")), (x.clone() + z.clone() * 0.10 + (brush(0.10, 0.3, 17) + Field::Num(-0.5)) * 0.03).curve(&[[-0.258, 0.], [-0.252, 1.], [-0.228, 1.], [-0.222, 0.]]) * z.clone().step(0.10, 0.12) * z.clone().step(0.46, 0.44), 6e-4);
-    for (at, r) in [([-0.27, 0.43], [0.115, 0.085]), ([-0.19, 0.48], [0.105, 0.085]), ([-0.33, 0.50], [0.10, 0.075]), ([-0.23, 0.54], [0.10, 0.060])] {
-        lay(Paint::Ramp(brush(0.020, 1., 18), vec![h("#10140c"), h("#232b14"), h("#3f4a20"), h("#7a7434")]), (Field::Ball { at: [at[0], 0., at[1]], r: [r[0], 9., r[1]] } + ragged.clone()).step(1.02, 0.97), 1.1e-3);
+    for (at, r) in [([-0.315, 0.395], [0.070, 0.042]), ([-0.185, 0.410], [0.085, 0.048]), ([-0.260, 0.450], [0.105, 0.060]), ([-0.325, 0.495], [0.065, 0.045]), ([-0.200, 0.510], [0.080, 0.050]), ([-0.255, 0.555], [0.065, 0.045])] {
+        // Each clump is dark below and catches the light on its top.
+        lay(Paint::Ramp(brush(0.020, 1., 18) * 0.8 + (z.clone() + Field::Num(-at[1])) * 5. + Field::Num(0.06), vec![h("#10140c"), h("#232b14"), h("#3f4a20"), h("#7a7434")]), (Field::Ball { at: [at[0], 0., at[1]], r: [r[0], 9., r[1]] } + ragged.clone()).step(1.02, 0.97), 1.1e-3);
     }
     // Varnish gone yellow, and dirt from the edges in.
     m.layers.push(Layer { color: one([0.84, 0.74, 0.55]), mask: Some(Field::Num(0.6)), multiply: true, ..Default::default() });
