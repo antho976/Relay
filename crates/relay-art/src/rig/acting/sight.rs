@@ -226,7 +226,7 @@ impl<'a> Aim<'a> {
             for i in 0..=88 {
                 let elbow = -60. + 2. * i as f32;
                 let Some(w) = d.held_so(k, [az, el, far, elbow], q) else { return };
-                let c = strain(w) + ((d.swung(k, az, el, elbow) - told_) / 40.).powi(2) + (give / 16.).powi(2);
+                let c = strain(w) + ((d.elbow_out(k, az, el, elbow) - told_) / 40.).powi(2) + (give / 16.).powi(2);
                 if c >= best { continue }
                 let c = c + d.crowded(k, g[a[0]].t, [az, el, far, elbow], &trunk);
                 if c < best { best = c; s.shoulder[k] = so.shoulder[k]; s.arm[k] = [az, el, far, elbow]; s.wrist[k] = w; s.aim[k][4] = 0. }
@@ -255,7 +255,7 @@ fn strain([flex, dev, roll]: [f32; 3]) -> f32 {
 
 impl Doll<'_> {
     /// How far an elbow is swung out from hanging, for an arm told so.
-    fn swung(&self, k: usize, az: f32, el: f32, elbow: f32) -> f32 {
+    fn elbow_out(&self, k: usize, az: f32, el: f32, elbow: f32) -> f32 {
         let d = way(k, az, el);
         let out = self.pole(k, d, elbow, &super::super::math::STILL);
         let down = sub([0., 0., -1.], mul(d, -d[2]));
