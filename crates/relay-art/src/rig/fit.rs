@@ -4,16 +4,18 @@
 /// Most bones one point is fitted to at once.
 pub const MOST: usize = 10;
 
-/// What a point wants of its shares `w`: the least of `w' m w + hold |w - own|^2`.
+/// What a point wants of its shares `w`: the least of `w' m w + hold |w - own|^2`, and of `alone` times how far off each
+/// bone would leave it by itself, by its share: bones that are each far off and only together right are then not taken.
 #[derive(Clone)]
 pub struct Wish {
     pub m: [[f64; MOST]; MOST],
     pub n: usize,
+    pub alone: f64,
 }
 
 impl Wish {
     pub fn new(n: usize) -> Wish {
-        Wish { m: [[0.; MOST]; MOST], n: n.min(MOST) }
+        Wish { m: [[0.; MOST]; MOST], n: n.min(MOST), alone: 0. }
     }
 
     /// One place: how far each bone alone would leave the point from it, and how much it counts.
@@ -27,7 +29,7 @@ impl Wish {
 
     /// The same wish with only some of the bones.
     pub fn of(&self, some: &[usize]) -> Wish {
-        let mut out = Wish::new(some.len());
+        let mut out = Wish { alone: self.alone, ..Wish::new(some.len()) };
         for (row, i) in out.m.iter_mut().zip(some) {
             for (x, j) in row.iter_mut().zip(some) {
                 *x = self.m[*i.max(j)][*i.min(j)];
@@ -49,7 +51,7 @@ impl Wish {
         for _ in 0..80 {
             let mut next = [0f64; MOST];
             for (i, x) in next.iter_mut().enumerate().take(n) {
-                let slope = (0..n).map(|j| at(i, j) * y[j]).sum::<f64>() + hold * (y[i] - own[i]);
+                let slope = (0..n).map(|j| at(i, j) * y[j]).sum::<f64>() + self.alone / 2. * self.m[i][i] + hold * (y[i] - own[i]);
                 *x = y[i] - slope / steep;
             }
             shares(&mut next[..n]);
