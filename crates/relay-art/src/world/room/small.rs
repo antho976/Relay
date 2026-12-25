@@ -171,7 +171,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
             let q = s.w.d.from(0., 9.);
             let place = |i: usize, j: usize, back: f64| -> D3 {
                 let (u, v) = (i as f64 / nx as f64 * 2. - 1., j as f64 / nz as f64);
-                let foot = 0.24 * (1. - u.abs());
+                let foot = 0.24 * (1. - u.abs()) + if sci { 0. } else { 0.038 };
                 let z = foot + (top - foot) * v;
                 let deep = (1. - v).powf(0.7);
                 // Folds that fall from the pole, some wide, some narrow, deeper the lower they are; one side a little more.

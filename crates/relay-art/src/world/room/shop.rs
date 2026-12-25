@@ -526,9 +526,9 @@ impl Shop {
         let r = o.r.min(h[0] * 0.95).min(h[1] * 0.95).min(h[2] * 0.95);
         let round = if o.corner > 0. { o.corner } else { (r * 1.9).max(0.030) }.min(h[0] * 0.8).min(h[1] * 0.8).max(r);
         // Buttons and what runs between them ask for a closer net.
-        let (cell, most) = if o.tufts.is_empty() && o.quilt <= 0. { (0.036, 28) } else { (0.021, 84) };
+        let (cell, most) = if o.tufts.is_empty() && o.quilt <= 0. { (0.036, 28) } else { (0.0245, 84) };
         let cell = cell * f64::from(1u32 << self.w.level.min(3));
-        let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, most));
+        let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, if k == 2 { 5 } else { most }));
         // The creases that run from button to button.
         let mut creases: Vec<([f64; 2], [f64; 2])> = Vec::new();
         for (i, a) in o.tufts.iter().enumerate() { for b in &o.tufts[..i] { let l = (a[0] - b[0]).hypot(a[1] - b[1]); if l > 0.05 && (a[1] - b[1]).abs() > 0.03 && l < 0.21 { creases.push((*a, *b)) } } }
