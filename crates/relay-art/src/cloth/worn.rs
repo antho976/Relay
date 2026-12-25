@@ -124,7 +124,9 @@ fn grid(p: &mut Pattern, at: Vec<Vec<V>>, flat: &dyn Fn(usize, usize) -> [f64; 2
 /// `gather`: how much more cloth there is in it than the way round, a share.
 pub fn laid(w: &Wear, body: Option<&Figure>, wall: &super::hit::Wall, step: f64, gap: f64, seed: u32) -> Result<Pattern, String> {
     let s = Seen::new(body.ok_or_else(|| format!("{} is put on a Figure: on=f", w.kind))?)?;
-    let mut p = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else { apron(w, &s, step, gap, seed)? };
+    // Of a shawl's two ends the one that lies over the other stays so far over it, also where both are pushed out by what bulges under them.
+    let (mut p, over) = if w.kind == "shawl" { shawl(w, &s, step, gap, seed)? } else { (apron(w, &s, step, gap, seed)?, Vec::new()) };
+    let gap = |v: usize| gap + over.get(v).copied().unwrap_or(0.);
     p.woven = true;
     // Said here and not left to the flat cloth: there its pieces lie side by side, and one would be tied to the other's edge.
     if p.sides.is_none() { p.sides = Some((0..p.tris.len()).map(|t| p.sides(t)).collect()) }
@@ -134,7 +136,7 @@ pub fn laid(w: &Wear, body: Option<&Figure>, wall: &super::hit::Wall, step: f64,
     let mut near: Vec<Vec<u32>> = vec![Vec::new(); p.at.len()];
     p.tris.iter().for_each(|t| (0..3).for_each(|k| near[t[k] as usize].extend([t[(k + 1) % 3], t[(k + 2) % 3]])));
     for _ in 0..8 {
-        let mut push: Vec<V> = p.at.iter().map(|q| wall.look(*q, 0.12).filter(|l| l.0 < gap).map_or([0.; 3], |(d, _, n)| mul(n, (gap - d).min(0.012)))).collect();
+        let mut push: Vec<V> = p.at.iter().enumerate().map(|(v, q)| wall.look(*q, 0.12).filter(|l| l.0 < gap(v)).map_or([0.; 3], |(d, _, n)| mul(n, (gap(v) - d).min(0.012)))).collect();
         if push.iter().all(|d| *d == [0.; 3]) { break }
         for _ in 0..3 { push = (0..push.len()).map(|v| { let m = near[v].iter().fold([0.; 3], |s, x| add(s, push[*x as usize])); let m = mul(m, 1. / near[v].len().max(1) as f64); if len(m) > len(push[v]) { m } else { mul(add(m, push[v]), 0.5) } }).collect() }
         for (v, q) in p.at.iter_mut().enumerate() { if !held.contains(&(v as u32)) { *q = add(*q, push[v]) } }
@@ -218,7 +220,7 @@ fn apron(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     Ok(p)
 }
 
-fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, String> {
+fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<(Pattern, Vec<f64>), String> {
     let (k, off) = (s.k, gap + w.ease);
     let axis = [s.neck[0], s.neck[1]];
     // How far round from the back each side goes: past the middle in front, where the two cross.
@@ -293,13 +295,13 @@ fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     let down = |q: [f64; 2]| { let b = turns(q).abs(); ((-q[1] - inner(b)) / (outer(b) - inner(b)).max(1e-6)).clamp(0., 1.) };
     // Where the two ends lie over each other neither has folds yet: they would start through one another.
     let loose = |q: [f64; 2]| more * (1. - ease((turns(q).abs() - 100.) / 35.));
+    // One end lies over the other where they cross.
+    let over = |q: [f64; 2]| { let a = turns(q); if a > 0. { 0.011 * ease((a - 140.) / 30.) } else { 0. } };
     p.at = flat.iter().map(|q| {
         let (a, v) = (turns(*q), down(*q));
         let u = a / end;
-        // One end lies over the other where they cross.
-        let cross = ease((a.abs() - 140.) / 30.) * if a > 0. { 0.011 } else { 0. };
         let fold = 0.010 * k * loose(*q).sqrt() * 2. * v.sqrt() * (1. + (TAU * (folds * u * 0.5 + 0.25 * (TAU * (1.3 * u + r(1))).sin() + 0.3 * v * (TAU * (0.8 * u + r(2))).sin())).cos());
-        place(a, -q[1], cross + fold)
+        place(a, -q[1], over(*q) + fold)
     }).collect();
     // As long each way as it lies, and more of it round toward its lower edge.
     p.sides = Some(p.tris.iter().map(|t| std::array::from_fn(|c| {
@@ -312,7 +314,8 @@ fn shawl(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     p.arms = (0..flat.len() as u32).collect();
     // It lies by its own weight but at the nape, and where it is pinned over itself.
     p.held = (0..flat.len()).filter(|v| { let (b, q) = (turns(flat[*v]).abs(), down(flat[*v])); let edge = -flat[*v][1] < inner(b) + 0.004 * k; edge && (b < 70. || (b - 180.).abs() < 9.) || q < 0.5 && (b - 180.).abs() < 5. }).map(|v| v as u32).collect();
-    Ok(p)
+    let over = flat.iter().map(|q| over(*q)).collect();
+    Ok((p, over))
 }
 
 // ------------------------------------------------------------------ what an apron is tied by

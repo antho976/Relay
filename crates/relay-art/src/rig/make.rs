@@ -706,7 +706,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     over.iter().for_each(|o| goes[0].within(o.clone()));
                     let with: Vec<u32> = (first..holders.len()).filter(|o| falls(o - first) == falls(*i)).map(|o| o as u32).collect();
                     for o in &with { super::press::pressed(&mut m, &part, *o, if *o as usize == k { l.thick } else { 0. }, &goes[0]) }
-                    if let Some(by) = super::press::faces_in(&m, &part, &side, k as u32, &over, &skin_under) {
+                    if let Some(by) = super::press::faces_in(&m, &part, &side, k as u32, l, &over, &skin_under) {
                         for o in &with { super::press::pressed(&mut m, &part, *o, 0., &by) }
                         goes.push(by);
                     }

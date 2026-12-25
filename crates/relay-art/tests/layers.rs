@@ -201,3 +201,25 @@ fn a_sleeve_out_of_a_vest_has_no_hole_beside_it() {
     let (alone, under) = (sleeve(""), sleeve("f.add(cloth.wear('vest', on=f, fabric='suede'), 'Suede')\n"));
     assert!(under > alone * 0.97, "of {:.0} cm2 of the sleeve {:.0} are left under a vest", alone * 1e4, under * 1e4);
 }
+
+#[test]
+fn nothing_of_an_arm_shows_through_the_sleeve_beside_a_vest() {
+    for (body, fall) in [("masc=1, height=1.80, muscle=.6, weight=.5, age=48", "linen"), ("masc=.2, height=1.72, tris=8000", "cotton")] {
+        let f = made(&format!("f = Figure('SK_One')\nf.human({body})\nf.add(cloth.wear('shirt', on=f, fabric='{fall}', sleeve=.7, cuffs=.05), 'Linen')\nf.add(cloth.wear('trousers', on=f, fabric='wool'), 'Wool')\nf.add(cloth.wear('vest', on=f, fabric='suede'), 'Suede')\nf.done()"));
+        let g = relay_art::rig::globals(&f.joints, &f.rest());
+        let bone = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+        let shirt = Bvh::new(corners(&f, &f.mesh.positions, "Linen"));
+        let own = f.mesh.u32s("mat").unwrap();
+        for side in ["l", "r"] {
+            let (a, b) = (g[bone(&format!("upperarm_{side}"))].t, g[bone(&format!("lowerarm_{side}"))].t);
+            let along = |p: V3| dot(sub(p, a), sub(b, a)) / dot(sub(b, a), sub(b, a));
+            // Skin from under the armpit to the elbow with no shirt straight over it: the vest had drawn the sleeve in through the arm, 80 cm2 of it.
+            let bare: f32 = f.mesh.tris().zip(own).filter(|(_, m)| !["Linen", "Suede"].contains(&f.mats[**m as usize].as_str())).map(|(t, _)| t.map(|v| f.mesh.positions[v as usize])).filter(|[p, q, r]| {
+                let c: V3 = std::array::from_fn(|k| (p[k] + q[k] + r[k]) / 3.);
+                let near: V3 = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * along(c));
+                (0.32..0.9).contains(&along(c)) && relay_mesh::math::len(sub(c, near)) < 0.09 && shirt.ray(c, unit(cross(sub(*q, *p), sub(*r, *p))), 0.12).is_none()
+            }).map(|[p, q, r]| relay_mesh::math::len(cross(sub(q, p), sub(r, p))) / 2.).sum();
+            assert!(bare < 2e-4, "{:.1} cm2 of the upper arm {side} are bare beside a vest", bare * 1e4);
+        }
+    }
+}
