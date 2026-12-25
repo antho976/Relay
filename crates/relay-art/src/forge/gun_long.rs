@@ -5,6 +5,7 @@ use super::gun_bench::*;
 use super::gun_fit::Mounts;
 use super::gun_parts::Barrel;
 use crate::recipe::Shape;
+use std::f64::consts::PI;
 
 impl Bench {
     /// What goes to the shoulder. `x`, `z`: where it leaves the receiver, `h` half as high as that is there, `long` to its
@@ -330,19 +331,19 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("barrel", "Steel", 0.5, tip);
     // ---- the body
     let wrist = g.stock == "classic";
-    // Where it meets a wooden wrist its back is scalloped, two bows and a point between them.
-    let bows = (0..2).flat_map(|k| (0..=7).map(move |i| { let t = 0.08 + 0.84 * i as f64 / 7.; [-59. + 10.5 * (t * std::f64::consts::PI).sin(), -27.5 + 16.2 * (k as f64 + t), 0.] }));
-    let back: Vec<Q> = if wrist { [[-30., -38., 12.], [-61., -30., 2.]].into_iter().chain(bows).chain([[-59., 6.2, 1.]]).collect() } else { vec![[-30., -38., 12.], [-64., -29., 5.], [-64., 6., 4.]] };
-    let outline: Vec<Q> = [[32., -13.4, 1.], [32., -28., 8.], [16., -37.5, 10.]].iter().chain(&back).chain(&[[-45., 10.4, 16.], [-22., 15.4, 8.], [-1.2, 15.4, 1.], [-1.2, -13.4, 0.]]).copied().collect();
+    // Where it meets a wooden wrist its back is one long bow that the wood swells into.
+    let back: Vec<Q> = if wrist { [[-30., -38., 12.], [-63., -30., 1.]].into_iter().chain((1..12).map(|i| { let t = i as f64 / 12.; [-63. + 13. * (t * PI).sin(), -30. + 35.6 * t, 0.] })).chain([[-63., 5.6, 1.]]).collect() } else { vec![[-30., -38., 12.], [-64., -29., 5.], [-64., 4., 4.]] };
+    let outline: Vec<Q> = [[32., -13.4, 1.], [32., -28., 8.], [16., -37.5, 10.]].iter().chain(&back).chain(&[[-45., 7.4, 16.], [-22., 10.6, 12.], [-1.2, 10.6, 0.], [-1.2, -13.4, 0.]]).copied().collect();
     let body = b.mill(&outline, &[], [-24.8, 24.8], if wrist { 1.5 } else { 4.6 });
     // Round below, as it lies over an arm.
-    let body = keep(body, b.drawn(&[[-24.9, 15.5, 7.], [-25.1, -20., 10.], [-14., -39., 9.], [14., -39., 9.], [25.1, -20., 10.], [24.9, 15.5, 7.]], &[], [-70., 40.], 0.));
+    let body = keep(body, b.drawn(&[[-24.9, 10.8, 9.], [-25.1, -20., 10.], [-14., -39., 9.], [14., -39., 9.], [25.1, -20., 10.], [24.9, 10.8, 9.]], &[], [-70., 40.], 0.));
+    // Two round fences carry the barrels' own rounds on behind them.
+    let fences = [1., -1.].iter().map(|s| b.turned(&[[0., -24.], [5., -23.2], [9., -19.6], [11.8, -13.4], [13., -6.], [13.2, -1.2], [0., -1.2]], [0., s * Y, 0.], To::Ahead)).collect();
+    let body = join(body, fences);
+    // Drawn in to the wrist behind them, as round as the wood is there.
+    let body = keep(body, b.loft(&[vec![ring([60., -12.], 48., 27., 7., 90.)], through(&[ring([-10., -12.], 40., 26.4, 6., 90.), ring([-34., -12.], 27., 22., 4.4, 90.), ring([-54., -12.], 18.9, 16.8, 3.5, 90.), ring([-68., -12.4], 17.9, 15.7, 3.3, 90.)], 3)].concat(), [0., 0.]));
     let mut t = Vec::new();
     for s in [1., -1.] {
-        // Drawn in to the wrist, behind the round of each fence.
-        t.push(b.flat(&[[-9., s * 24.9, 0.], [-68., s * 14.9, 0.], [-68., s * 40., 0.], [-9., s * 40., 0.]], &[], [-60., 60.], 0.));
-        // Its tail above drawn in as the wood is there, so no corner stands out over it.
-        if wrist { t.push(b.flat(&[[-34., s * 20.9, 0.], [-64., s * 9.6, 0.], [-64., s * 40., 0.], [-34., s * 40., 0.]], &[], [0.6, 60.], 0.)) }
         // A step along the bar that runs ahead under the barrels.
         t.push(b.mill(&[[40., -10., 0.], [-0.6, -10., 0.], [-0.6, -16., 2.], [6., -20.6, 3.], [40., -20.6, 0.]], &[], if s > 0. { [23.9, 40.] } else { [-40., -23.9] }, 0.));
     }
@@ -352,13 +353,13 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
         let to = if s > 0. { To::Left } else { To::Right };
         let pin = b.turned(&[[0., -1.], [6., -1.], [6., 5.], [5.2, 5.6], [2., 5.6], [1.6, 5.1], [0., 5.1]], [22., s * 17., -28.], to);
         b.rubbed("gun", "Bright", 0.3, pin);
-        for (x, z, t) in [(-5.4, -24.5, 30.), (12., -26., 80.), (-5.4, 3.4, 130.)] { b.screw("gun", [x, s * 24.6, z], to, 2.3, false, t) }
+        for (x, y, z, t) in [(-6., 21.6, -25.5, 30.), (12., 21.2, -26., 80.), (-6., 24.2, 1.5, 130.)] { b.screw("gun", [x, s * y, z], to, 2.3, false, t) }
     }
-    b.joint("lever", "gun", [-14., 0., 15.]);
-    let lever = b.flat(&[[-7., -6.5, 5.], [-7., 6.5, 5.], [-16., 5.6, 4.], [-44., 3.6, 5.], [-60., 6., 4.], [-62., -6., 4.], [-44., -3.6, 5.], [-16., -5.6, 4.]], &[], [14.4, 19.8], 1.4);
-    let lever = cut(lever, vec![b.mill(&[[-70., 25., 0.], [-20., 25., 0.], [-20., 19.9, 6.], [-46., 16.4, 14.], [-70., 17.2, 0.]], &[], [-20., 20.], 0.)]);
-    b.rubbed("lever", "Steel", 0.8, swung(lever, [-14., 0., 16.], 1, -5.));
-    b.screw("lever", [-14., 0., 19.4], To::Up, 3.4, false, 90.);
+    b.joint("lever", "gun", [-14., 0., 11.]);
+    let lever = b.flat(&[[-7., -6.5, 5.], [-7., 6.5, 5.], [-16., 5.6, 4.], [-44., 3.6, 5.], [-60., 6., 4.], [-62., -6., 4.], [-44., -3.6, 5.], [-16., -5.6, 4.]], &[], [10.4, 15.8], 1.4);
+    let lever = cut(lever, vec![b.mill(&[[-70., 21., 0.], [-20., 21., 0.], [-20., 15.9, 6.], [-46., 12.4, 14.], [-70., 13.2, 0.]], &[], [-20., 20.], 0.)]);
+    b.rubbed("lever", "Steel", 0.8, swung(lever, [-14., 0., 12.], 1, -5.));
+    b.screw("lever", [-14., 0., 15.4], To::Up, 3.4, false, 90.);
     let tang = b.flat(&[[-60., -5., 0.], [-60., 5., 0.], [-116., 3.4, 3.], [-122., 0., 1.], [-116., -3.4, 3.]], &[], [-40., 40.], 0.);
     // ---- the stock, with the tang let into its wrist
     let back = b.stock(g, -62., -11., 17.5, if g.stock == "classic" { 330. } else { 240. }, 1.);

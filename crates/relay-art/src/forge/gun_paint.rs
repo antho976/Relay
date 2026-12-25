@@ -27,9 +27,11 @@ fn engraved(g: &Gun) -> Vec<Layer> {
     if g.kind != "shotgun" { return Vec::new() }
     let from = g.bench().1;
     [1., -1.].iter().flat_map(|s| {
-        let design = Design { fill: Some("filigree".into()), border: vec!["line".into()], line: 0.00075, size: 0.0125, wide: 0.0018, gap: 0.0006, centre: Some("rose".into()), round: 0.0062, seed: 5, ..Design::default() };
-        let of = Box::new(orn::Set { design, place: orn::Place::At { at: place([-28., s * 24., -10.5], from), up: [0., 0., 1.], dir: Some([-s, 0., 0.]), size: [0.036, 0.031], round: false } });
-        let is = |is| Field::Ornament { of: of.clone(), is };
+        let design = Design { fill: Some("filigree".into()), border: Vec::new(), line: 0.00062, size: 0.0115, wide: 0.0018, gap: 0.0006, centre: Some("rose".into()), round: 0.0060, seed: 5, ..Design::default() };
+        let of = Box::new(orn::Set { design, place: orn::Place::At { at: place([-24., s * 24., -10.5], from), up: [0., 0., 1.], dir: Some([-s, 0., 0.]), size: [0.074, 0.052], round: false } });
+        // It thins out toward its ends and leaves the edges plain.
+        let on = Field::Ball { at: place([-26., s * 22., -11.], from), r: [0.030, 0.029, 0.020] }.step(1.12, 0.92) * Field::Edge(EDGE).step(0.30, 0.05);
+        let is = |is| Field::Ornament { of: of.clone(), is } * on.clone();
         [Layer { height: Some(is(orn::Is::Crest) * -1.8e-4), ..Layer::default() }, Layer { color: Some(Paint::One([0.22; 3])), rough: Some(Field::Num(0.6)), mask: Some(is(orn::Is::Mask) * 0.85), multiply: true, ..Layer::default() }]
     }).collect()
 }
