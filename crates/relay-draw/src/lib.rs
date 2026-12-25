@@ -13,6 +13,7 @@
 //! leaves out is at the head of `paint.rs`.
 
 pub mod cut;
+mod faces;
 pub mod fonts;
 mod keep;
 pub mod paint;
@@ -164,8 +165,9 @@ pub fn render(got: GetOut, req: &RenderRequest, read_ms: f64) -> Result<RenderDr
             }
             if placeholders > 0 {
                 let (what, are) = if placeholders == 1 { ("picture", "is") } else { ("pictures", "are") };
-                warnings.push(format!("{} {what} {are} drawn as a grey placeholder: not on this machine, or of a kind this renderer does not read (SVG)", placeholders));
+                warnings.push(format!("{} {what} {are} drawn as a grey placeholder: not on this machine, or not a picture this renderer reads", placeholders));
             }
+            warnings.extend(fonts.short());
             png_b64 = Some(base64::engine::general_purpose::STANDARD.encode(png));
             break;
         }

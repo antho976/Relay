@@ -75,12 +75,13 @@ pub const FIELDS: &[(&str, Kinds, Option<&str>)] = &[
     // B99: a line's turn is its points (its end handles are placed from them).
     ("rotation", Kinds(ALL & !P & !L), Some("rotation: a page does not turn, and a line turns by its points: move them instead")),
     ("fill", Kinds(P | F | R | E | Y | S | T | L | A), None),
-    ("gradient", Kinds(F | R | E | Y | S | L | A), None),
-    ("stroke", Kinds(F | R | E | Y | S | I | L | A | C), None),
-    ("stroke_width", Kinds(F | R | E | Y | S | I | L | A | C), None),
+    ("gradient", Kinds(F | R | E | Y | S | L | A | T), None),
+    // Round a text's letters.
+    ("stroke", Kinds(F | R | E | Y | S | I | L | A | C | T), None),
+    ("stroke_width", Kinds(F | R | E | Y | S | I | L | A | C | T), None),
     // B96: an icon draws its dash, in its 24-unit grid.
     ("dash", Kinds(F | R | E | Y | S | I | L | A | C), None),
-    ("radius", Kinds(F | R | S | I), None),
+    ("radius", Kinds(F | R | S | I | Y), None),
     ("radii", Kinds(F | R | S | I), None),
     // A box's border; an ellipse's or polygon's outline has no sides.
     ("stroke_widths", Kinds(F | R | S | I), None),
@@ -91,29 +92,39 @@ pub const FIELDS: &[(&str, Kinds, Option<&str>)] = &[
     ("gap", Kinds(F), None),
     ("justify", Kinds(F), None),
     ("items", Kinds(F), None),
+    ("align_self", Kinds(ALL & !P), Some("align_self: a page sits in no parent")),
+    ("columns", Kinds(F), None),
+    ("col_span", Kinds(ALL & !P), Some("col_span: a page sits in no parent")),
+    ("aspect", Kinds(F | R | E | Y | I | C), None),
     ("padding", Kinds(F | R | E | Y), None),
-    ("text", Kinds(T | S | R | E | Y), None),
-    ("font", Kinds(T | S | R | E | Y), None),
-    ("font_size", Kinds(T | S | R | E | Y), None),
-    ("font_weight", Kinds(T | S | R | E | Y), None),
-    ("italic", Kinds(T | S | R | E | Y), None),
-    ("underline", Kinds(T | S | R | E | Y), None),
-    ("strike", Kinds(T | S | R | E | Y), None),
-    ("align", Kinds(T | S | R | E | Y), None),
-    ("line_height", Kinds(T | S | R | E | Y), None),
-    ("letter_spacing", Kinds(T | S | R | E | Y), None),
-    ("text_case", Kinds(T | S | R | E | Y), None),
-    ("color", Kinds(T | S | R | E | Y | C), None),
+    ("text", Kinds(T | S | R | E | Y | L), None),
+    ("font", Kinds(T | S | R | E | Y | L), None),
+    ("font_size", Kinds(T | S | R | E | Y | L), None),
+    ("font_weight", Kinds(T | S | R | E | Y | L), None),
+    ("italic", Kinds(T | S | R | E | Y | L), None),
+    ("underline", Kinds(T | S | R | E | Y | L), None),
+    ("strike", Kinds(T | S | R | E | Y | L), None),
+    ("align", Kinds(T | S | R | E | Y | L), None),
+    ("line_height", Kinds(T | S | R | E | Y | L), None),
+    ("letter_spacing", Kinds(T | S | R | E | Y | L), None),
+    ("text_case", Kinds(T | S | R | E | Y | L), None),
+    ("color", Kinds(T | S | R | E | Y | C | L), None),
     ("points", Kinds(L | A), None),
     ("closed", Kinds(L | A), None),
     ("arrow_start", Kinds(L | A), None),
     ("arrow_end", Kinds(L | A), None),
+    ("arrow_start_kind", Kinds(L | A), None),
+    ("arrow_end_kind", Kinds(L | A), None),
     ("smooth", Kinds(L), None),
     ("from", Kinds(L), None),
     ("to", Kinds(L), None),
+    ("from_side", Kinds(L), None),
+    ("to_side", Kinds(L), None),
     ("route", Kinds(L), None),
     ("src", Kinds(I), None),
     ("fit", Kinds(I), None),
+    ("position", Kinds(I), Some("position: only an image has one, which part of it shows; x and y place a node, with absolute: true inside auto layout")),
+    ("adjust", Kinds(I), None),
     ("sides", Kinds(Y), None),
     ("star", Kinds(Y), None),
     ("icon", Kinds(C), None),
@@ -134,9 +145,10 @@ pub const FIELDS: &[(&str, Kinds, Option<&str>)] = &[
     ("stroke_cap", Kinds(F | R | E | Y | S | I | L | A), None),
     // A box's border turns its corners by `radius`.
     ("stroke_join", Kinds(E | Y | L | A), None),
+    ("stroke_align", Kinds(F | R | E | Y | S | I | L | A | T), None),
     ("stroke_gradient", Kinds(F | R | E | Y | S | I | L | A), None),
     ("shadows", Kinds(F | R | E | Y | S | I | T | L | A | C), None),
-    ("runs", Kinds(T | S | R | E | Y), None),
+    ("runs", Kinds(T | S | R | E | Y | L), None),
     ("max_lines", Kinds(T | S | R | E | Y), None),
     ("style", Kinds(ALL & !P), Some("style: a page takes no style; give it its own fill")),
     ("motion", Kinds(ALL & !P), Some("motion: a page does not move; give motion to what is on it")),
@@ -249,7 +261,7 @@ fn hugs(kind: NodeKind) -> bool {
 }
 
 /// The written rules on one field's new value beyond its kind: no control characters in a name,
-/// font, text or a run's font (B43), a shadow's blur within the node blur's cap (B72) and no inner
+/// font, text or a run's font (B43), a side only of a node a line joins, a shadow's blur within the node blur's cap (B72) and no inner
 /// shadow or spread where only outer ones are cast, and hug only where something sizes to its
 /// content (B49).
 fn written(n: &Node, field: &str) -> Result<(), String> {
@@ -262,6 +274,11 @@ fn written(n: &Node, field: &str) -> Result<(), String> {
                 return Err(format!("{field}: {a} {kind} cannot hug; only a text, a sticky or a frame sizes to its content"));
             }
             Ok(())
+        }
+        // An own height wins over the one `aspect` gives, which would then do nothing, or say
+        // the same.
+        "aspect" if n.idle_aspect() => {
+            Err("aspect: the height follows the width only while it has none of its own; send h: 0 and h_sizing: null with it, or leave aspect out".into())
         }
         "name" | "font" => {
             let value = if field == "name" { &n.name } else { &n.font };
@@ -276,6 +293,8 @@ fn written(n: &Node, field: &str) -> Result<(), String> {
             }
             _ => Ok(()),
         },
+        "from_side" if n.from.is_none() => Err("from_side: the line leaves no node; name one in from".into()),
+        "to_side" if n.to.is_none() => Err("to_side: the line reaches no node; name one in to".into()),
         "shadow" => n.shadow.as_ref().map_or(Ok(()), |s| written_shadow(n.kind, "shadow", s)),
         "shadows" => {
             for (i, s) in n.shadows.iter().flatten().enumerate() {
@@ -317,7 +336,7 @@ impl Node {
         // B49: an image added without its size draws nothing, unless layout gives it one.
         if self.kind == NodeKind::Image {
             for (key, size, rule) in [("w", self.w, self.w_rule()), ("h", self.h, self.h_rule())] {
-                if size <= 0.0 && rule != Sizing::Fill {
+                if size <= 0.0 && rule != Sizing::Fill && !(key == "h" && self.keeps_aspect()) {
                     return Err(format!("{key}: an image needs its size; design.asset.add answers w and h"));
                 }
             }
@@ -427,6 +446,10 @@ pub fn fit_written(op: &mut NodeOp, kind_of: impl Fn(&str) -> Option<NodeKind>) 
                         *font = clean;
                     }
                 }
+            }
+            if node.idle_aspect() {
+                node.aspect = None;
+                dropped.push("aspect".into());
             }
             let kind = node.kind;
             for (field, rule) in [("w_sizing", &mut node.w_sizing), ("h_sizing", &mut node.h_sizing)] {
@@ -624,7 +647,7 @@ mod tests {
             ("ellipse", "radius", json!(4)),
             ("group", "layout", json!("row")),
             ("rect", "src", json!("0123456789abcdef0123.png")),
-            ("text", "gradient", json!({"stops": [{"at": 0, "color": "#fff"}, {"at": 1, "color": "#000"}]})),
+            ("icon", "gradient", json!({"stops": [{"at": 0, "color": "#fff"}, {"at": 1, "color": "#000"}]})),
             ("group", "shadow", json!({"blur": 4, "color": "#000"})),
             ("group", "padding", json!([4])),
             ("rect", "flip_x", json!(true)),
@@ -638,7 +661,7 @@ mod tests {
             assert_eq!(why, format!("{field}: {kind} nodes do not use it (it is for {kinds})"));
         }
         assert_eq!(node(json!({"kind": "ellipse", "radius": 4})).check_new().unwrap_err(),
-            "radius: ellipse nodes do not use it (it is for frame, rect, sticky, image)");
+            "radius: ellipse nodes do not use it (it is for frame, rect, sticky, image, polygon)");
         // B99: a line turns by its points; B96: an icon draws its dash.
         assert!(node(json!({"kind": "line", "points": [[0, 0], [9, 9]], "rotation": 30})).check_new().unwrap_err()
             .starts_with("rotation: a page does not turn, and a line turns by its points"));
@@ -704,8 +727,9 @@ mod tests {
             "hidden": false, "locked": false, "skip_checks": true, "text": "t", "color": "#000", "font": "Geist", "font_size": 9,
             "font_weight": 400, "italic": true, "underline": true, "strike": true, "align": "left", "line_height": 1,
             "letter_spacing": 0, "w_sizing": "fixed", "h_sizing": "fixed", "layout": "row", "gap": 1, "padding": [1],
-            "justify": "start", "items": "start", "points": [[0, 0]], "arrow_start": true, "arrow_end": true,
-            "src": "0123456789abcdef0123.png", "fit": "cover", "rotation": 1, "sides": 3, "star": 0.5,
+            "justify": "start", "items": "start", "align_self": "end", "columns": 3, "col_span": 2, "aspect": 1.5, "points": [[0, 0]], "arrow_start": true, "arrow_end": true,
+            "arrow_start_kind": "bar", "arrow_end_kind": "open", "from_side": "top", "to_side": "left", "stroke_align": "center",
+            "src": "0123456789abcdef0123.png", "fit": "cover", "position": [0, 1], "adjust": {}, "rotation": 1, "sides": 3, "star": 0.5,
             "gradient": {"stops": []}, "radii": [1, 1, 1, 1], "stroke_widths": [1, 0, 0, 0], "dash": [1], "blur": 1, "backdrop_blur": 1, "icon": "home", "icon_path": "M0 0", "from": "a",
             "to": "b", "route": "straight", "closed": true, "smooth": true, "flip_x": true, "flip_y": true,
             "arc": {}, "blend": "normal", "text_case": "upper", "pin_x": "left", "pin_y": "top", "absolute": false,
@@ -793,6 +817,7 @@ mod tests {
                 "dash" => json!([v, 4]),
                 "radii" | "stroke_widths" => json!([v, 1, 1, 1]),
                 "points" => json!([[v, 0], [0, 0]]),
+                "position" => json!([v, 0.5]),
                 _ => json!([v]),
             };
             let items = if *field == "points" { &property["items"]["items"] } else { &property["items"] };
@@ -819,13 +844,14 @@ mod tests {
         }
         for field in ["x", "w", "stroke_width", "opacity", "font_size", "font_weight", "line_height", "letter_spacing", "gap", "rotation",
             "sides", "star", "blur", "backdrop_blur", "stroke_widths", "radius", "name", "text", "font", "id", "padding", "dash", "radii", "points", "min_w", "max_h",
-            "row_gap", "max_lines", "shadows", "runs"] {
+            "row_gap", "max_lines", "shadows", "runs", "columns", "col_span", "aspect"] {
             assert!(checked.contains(&field), "{field} states no range");
         }
         // The nested objects: a shadow, a gradient's stops, an arc.
         let defs = &schema["$defs"];
         type Wrap = fn(&str, Value) -> Value;
-        let nested: [(&str, &str, Wrap); 4] = [
+        let nested: [(&str, &str, Wrap); 5] = [
+            ("DesignAdjust", "adjust", |key, v| { let mut a = json!({}); a[key] = v; a }),
             ("DesignShadow", "shadow", |key, v| { let mut s = json!({"color": "#000"}); s[key] = v; s }),
             ("DesignGradientStop", "gradient", |key, v| { let mut s = json!({"at": 0, "color": "#000"}); s[key] = v; json!({"stops": [s, {"at": 1, "color": "#fff"}]}) }),
             ("DesignArc", "arc", |key, v| { let mut a = json!({}); a[key] = v; a }),
@@ -987,6 +1013,9 @@ mod tests {
         assert_eq!(fit_written(&mut op, kinds), ["h_sizing"]);
         let NodeOp::Add { node: fitted, .. } = &op else { panic!() };
         assert_eq!((fitted.h_sizing, fitted.check_new()), (None, Ok(())));
+        // One resized by hand since it was given an aspect is copied as it looks.
+        let mut op = NodeOp::Add { node: node(json!({"id": "s", "kind": "rect", "w": 90, "h": 90, "aspect": 1.5})), index: None };
+        assert_eq!(fit_written(&mut op, kinds), ["aspect"]);
     }
 
     /// What the canvas sends is fitted to what a strict list takes (MODEL-SPEC §1 #33).

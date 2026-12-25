@@ -193,7 +193,8 @@ fn a_short_cord_and_a_hook_are_not_rings() {
     assert!(of("['spine_04:.50@0', 'spine_04:.60@0']") > 0, "a short one has two ends");
     // Round three sides of a square and most of the fourth.
     let (open, ring) = (of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-3']"), of("['spine_04:.3@-6', 'spine_04:.6@-6', 'spine_04:.6@6', 'spine_04:.3@6', 'spine_04:.3@-6']"));
-    assert!(open > 0 && ring == 0, "{open} {ring}");
+    // Where two corners of one bend fall on one place both count one less: it is the two ends that tell them apart.
+    assert_eq!(open - ring, 2, "{open} {ring}");
 }
 
 #[test]

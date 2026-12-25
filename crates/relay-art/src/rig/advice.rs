@@ -28,19 +28,34 @@ pub fn hows(f: &Figure) -> Vec<How> {
     // Lower than half way down the thighs trousers are two.
     let g = super::globals(&f.joints, &f.rest());
     let at = |n: &str| f.joint(n).map(|j| g[j].t[2]);
-    let low = at("thigh_l").zip(at("calf_l")).map_or(f32::MIN, |(a, b)| (a + b) / 2.);
+    let (low, step) = at("thigh_l").zip(at("calf_l")).map_or((f32::MIN, 1.), |(a, b)| ((a + b) / 2., (a - b).max(0.01) / 10.));
+    // Down there, height by height: how far each part is to the front and to the back, and where a face of it goes from one leg to the other.
+    let mut bands: std::collections::BTreeMap<(u32, i32), (f32, f32, Vec<f32>)> = Default::default();
     for (t, v) in f.mesh.tris().enumerate() {
         let o = &mut out[part[t] as usize];
-        if *o == How::Skirt { continue }
         if plate.is_some_and(|p| p[t] > 0) { *o = How::Plate; continue }
         if *o == How::Plate { continue }
         if (f.dress..f.dress + f.cut).contains(&part[t]) { *o = How::Skin; continue }
         if worn.is_none_or(|w| w[t] == 0) { continue }
         if swing.is_some_and(|s| s[t] > 0) { *o = How::Swings; continue }
-        // One face from one leg to the other, before or behind them: two trouser legs that touch lie face to face there.
+        *o = How::Cloth;
         let at = v.map(|v| f.mesh.positions[v as usize]);
-        let across = || { let n = f.mesh.face_normal_raw(t); n[1].abs() > n[0].abs() };
-        *o = if at.iter().all(|p| p[2] < low) && at.iter().any(|p| p[0] > 1e-4) && at.iter().any(|p| p[0] < -1e-4) && across() { How::Skirt } else { How::Cloth };
+        if at.iter().any(|p| p[2] >= low) { continue }
+        let [y, z] = [1, 2].map(|k| at.iter().map(|p| p[k]).sum::<f32>() / 3.);
+        let b = bands.entry((part[t], (z / step) as i32)).or_insert((f32::MAX, f32::MIN, Vec::new()));
+        (b.0, b.1) = (b.0.min(y), b.1.max(y));
+        let n = f.mesh.face_normal_raw(t);
+        if at.iter().any(|p| p[0] > 1e-4) && at.iter().any(|p| p[0] < -1e-4) && n[1].abs() > n[0].abs() { b.2.push(y) }
+    }
+    // A skirt goes across before them or behind them at most heights: two trouser legs that touch do so in between, and here and there.
+    let mut round = vec![[0u32; 2]; out.len()];
+    for ((p, _), (lo, hi, over)) in bands {
+        let r = &mut round[p as usize];
+        r[1] += 1;
+        r[0] += over.iter().any(|y| (y - lo).min(hi - y) < 0.2 * (hi - lo)) as u32;
+    }
+    for (o, [over, all]) in out.iter_mut().zip(round) {
+        if *o == How::Cloth && over * 2 > all { *o = How::Skirt }
     }
     out
 }

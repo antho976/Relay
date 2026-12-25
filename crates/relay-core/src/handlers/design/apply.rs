@@ -4,7 +4,7 @@ use super::revs::{self, removed_rev};
 use super::{body_of, check, emit_applied, expect, icons, kind_of, live_design, node_of, row_bytes};
 use crate::engine::{Ctx, Engine, IntoBus};
 use crate::handlers::notes::{actor_name, assert_actor_project};
-use relay_bus::design::{details, field_of, label, nearest, path_data, Conflict, ConflictReason, Node, NodeKind, NodeOp, Styles, MAX_COORD, MAX_DEPTH, MAX_DESIGN_BYTES, MAX_LENIENT_OPS, MAX_NODES, MAX_OPS, ICONS};
+use relay_bus::design::{details, field_of, icons_for, label, nearest, path_data, Conflict, ConflictReason, Node, NodeKind, NodeOp, Styles, MAX_COORD, MAX_DEPTH, MAX_DESIGN_BYTES, MAX_LENIENT_OPS, MAX_NODES, MAX_OPS, ICONS};
 use relay_bus::error::BusError;
 use relay_bus::ops::design::{Apply, ApplyIn, ApplyOut, Reply};
 use relay_bus::types::{Design, Id};
@@ -371,8 +371,9 @@ impl Run<'_> {
         }
         if let Some(name) = icon.filter(|name| !ICONS.contains(name)) {
             let Some(d) = icons::saved_path(self.tx, name)? else {
-                let hint = match nearest(name, ICONS.iter().copied()) {
-                    Some(close) => format!("did you mean {close:?}? design.icon.list names every icon, and design.icon.save adds one"),
+                // What it means first ("delete" is trash), then what it is spelled like.
+                let hint = match icons_for(name).first().copied().or_else(|| nearest(name, ICONS.iter().copied())) {
+                    Some(close) => format!("did you mean {close:?}? design.icon.list finds one by what it means (query: \"delete\"), and design.icon.save adds one"),
                     None => "design.icon.list names every icon, and design.icon.save adds one".to_string(),
                 };
                 return Err(self.fail_on("icon", ErrorKind::Invalid, "design.node_invalid", format!("icon: {name:?} is neither one of Relay's icons nor one saved to its set")).with_hint(hint));
