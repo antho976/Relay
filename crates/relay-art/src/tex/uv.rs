@@ -867,6 +867,9 @@ fn known(m: &Mesh, on: &[bool], twin: &[u32], taken: &mut [bool]) -> Vec<Flat> {
 
 /// The faces looked at closest, a body's hands and feet: a layer of the mesh, and how many times finer they are laid.
 pub const CLOSE: &str = "close";
+/// Of a thing that was made and painted in a space of its own and then put on a body: where each point was there, `NAN`
+/// for all else, and how each corner faced.
+pub const OWN: [&str; 2] = ["own_at", "own_out"];
 const CLOSER: f32 = 2.;
 
 /// Lays the faces `on` out in one square. `dense`: how many times finer each face is laid.

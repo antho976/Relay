@@ -89,7 +89,7 @@ impl Bench {
     pub fn pins(&mut self, bone: &'static str, half: f64, at: &[Q]) {
         for [x, z, r] in at {
             let p = self.turned(&[[0., -half - 0.45], [r * 0.72, -half - 0.45], [*r, -half + 0.1], [*r, half - 0.1], [r * 0.72, half + 0.45], [0., half + 0.45]], [*x, 0., *z], To::Left);
-            self.rubbed(bone, "Bright", 0.2, p);
+            self.rubbed(bone, "Barrel", 0.3, p);
         }
     }
 

@@ -10,7 +10,11 @@ use crate::star_forge::kit;
 use crate::star_tex::MatValue;
 use crate::star_world::KitValue;
 use crate::starlib::*;
-use relay_mesh::math::Xf;
+use crate::rig::math::{turn, Trs};
+use crate::rig::{globals, Figure};
+use relay_mesh::math::{Xf, V3};
+use relay_mesh::{Data, Domain, Mesh};
+use std::sync::Arc;
 use starlark::environment::{GlobalsBuilder, MethodsBuilder};
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
@@ -79,9 +83,35 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
     let side = if crate::rig::hand::side_of(&h.hand) == Some(0) { -1. } else { 1. };
     // The hand comes from behind and beside, so its fingers go round slantwise.
-    h.axis = h.axis.or(Some(if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
+    // On another hand's fingers it lies slantwise too, its thumb ahead.
+    h.axis = h.axis.or(Some(if stands && !g.has("foregrip") { [0., -0.42, 0.91] } else if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
     h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
     Ok(())
+}
+
+/// A gun on a body is painted as it was made, wherever a hand has it: its marks, its engraving and its wear are told in its
+/// own space. Says for each point of it where it was there, and how its corners faced.
+pub(crate) fn own_space(r: &FigureRecipe, f: &Figure, m: &mut Mesh) {
+    let guns: Vec<(usize, &str)> = r.parts.iter().filter(|w| w.part.xf == Xf::IDENTITY && crate::forge::of(&w.part.shape).is_some_and(|t| matches!(t, Thing::Gun(g) if g.only.is_none())))
+        .filter_map(|w| Some((f.joint(w.bone.as_ref()?)?, w.part.mat.as_str()))).collect();
+    if guns.is_empty() { return }
+    let rest = globals(&f.joints, &f.rest());
+    let (Some(part), Some(normal)) = (m.u32s("part").map(<[u32]>::to_vec), m.v3s("normal").map(<[V3]>::to_vec)) else { return };
+    let (mut at, mut out) = (vec![[f32::NAN; 3]; m.vertices()], normal.clone());
+    for t in 0..m.faces() {
+        let Some(name) = f.parts.get(part[t] as usize) else { continue };
+        let v = [0, 1, 2].map(|k| m.corner_verts[t * 3 + k] as usize);
+        let j = f.skin.get(v[0]).map_or(usize::MAX, |h| h[0].0 as usize);
+        if !guns.iter().any(|g| g.0 == j && g.1 == name) { continue }
+        let back = Trs::HERE.from(&rest[j]);
+        for k in 0..3 {
+            at[v[k]] = back.point(m.positions[v[k]]);
+            out[t * 3 + k] = turn(back.r, normal[t * 3 + k]);
+        }
+    }
+    let [a, o] = crate::tex::uv::OWN;
+    m.set_layer(a, Domain::Point, Data::V3(Arc::new(at)));
+    m.set_layer(o, Domain::Corner, Data::V3(Arc::new(out)));
 }
 
 fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {

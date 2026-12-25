@@ -614,7 +614,7 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
             continue;
         }
         let more: Vec<&Side> = other.iter().collect();
-        if ask.trigger.is_some() && kind == Kind::Pistol { wrap(&seen, i, &mut d, &palm, &more) } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
+        if ask.trigger.is_some() && kind == Kind::Pistol || ask.palm.is_some() && kind == Kind::Power { wrap(&seen, i, &mut d, &palm, &more) } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
     }
     if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref()) }
     d

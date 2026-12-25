@@ -184,6 +184,8 @@ struct Ctx<'a> {
     sheets: Option<orn::Sheets>,
     /// Where the cloth of the light mesh was sewn, when a coat asks.
     seams: Option<&'a super::sewn::Seams>,
+    /// Where the points of what was made elsewhere were there ([`super::uv::OWN`]).
+    own: Option<[&'a [V3]; 2]>,
 }
 
 impl Ctx<'_> {
@@ -219,8 +221,9 @@ impl Ctx<'_> {
                 }
             }
             last = kind;
-            b.p.push(s.p);
-            b.n.push(s.n);
+            let (p, n) = self.own.and_then(|o| own(o, a.model, face, side, x, y)).unwrap_or((s.p, s.n));
+            b.p.push(p);
+            b.n.push(n);
             b.flat.push(s.flat);
             b.uv.push([(x as f32 + 0.5) / side as f32, (y as f32 + 0.5) / side as f32]);
             b.part.push(s.part);
@@ -244,6 +247,16 @@ impl Ctx<'_> {
             b.at.push((y * side + x) as u32);
         }
     }
+}
+
+/// Where a pixel was, and how it faced, in the space its thing was made in, when that is not the body's.
+fn own([at, out]: [&[V3]; 2], m: &Model, face: u32, side: usize, x: usize, y: usize) -> Option<(V3, V3)> {
+    let (v, k) = m.points(face, side, x as f32 + 0.5, y as f32 + 0.5);
+    let p = v.map(|v| at[v as usize]);
+    if p[0][0].is_nan() { return None }
+    let n = [0, 1, 2].map(|c| out[face as usize * 3 + c]);
+    let mix = |q: [V3; 3]| -> V3 { std::array::from_fn(|i| q[0][i] * k[0] + q[1][i] * k[1] + q[2][i] * k[2]) };
+    Some((mix(p), unit(mix(n))))
 }
 
 fn run(f: &Field, b: &Batch, s: &Scene, out: &mut Vec<f32>) {
@@ -300,7 +313,7 @@ fn byte(x: f32) -> u8 {
 /// Puts on a surface the lines, stitches and stamps that some fields name.
 ///
 /// `worn`: whether each face of the body is of a material that asks for a line, None for all of them.
-pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, worn: impl Fn(&Way) -> Option<Vec<bool>>, scene: &mut Scene) -> Vec<f32> {
+pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, own: Option<&Bvh>, worn: impl Fn(&Way) -> Option<Vec<bool>>, scene: &mut Scene) -> Vec<f32> {
     let has = |f: &Field| match f { Field::Ornament { of, .. } => of.place != Place::Panels, f => matches!(f, Field::Line { .. } | Field::Stitch { .. } | Field::Stamp { .. }) };
     if !named.iter().any(|f| has(f)) {
         return Vec::new();
@@ -320,7 +333,11 @@ pub(crate) fn lay(named: &[&Field], px: f32, body: impl Fn() -> Bvh, worn: impl 
     // The nearest of the surface to a point, and the ways across, up and out there.
     let stands = |at: &P3, up: &P3, dir: &Option<P3>| -> Option<(V3, [V3; 3])> {
         let at = at.map(|x| x as f32);
-        let (_, on, t) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo)))?;
+        let mut tree = &tree;
+        let (mut far, mut on, mut t) = tree.nearest(at, len(sub(hi, lo)) * 2. + len(sub(at, lo)))?;
+        // What was made elsewhere is looked for there.
+        if let Some(o) = own { if let Some(x) = o.nearest(at, far) { (tree, far, on, t) = (o, x.0, x.1, x.2) } }
+        let _ = far;
         let [a, b, c] = tree.triangles()[t as usize];
         let z = dir.map_or_else(|| unit(cross(sub(b, a), sub(c, a))), |d| unit(d.map(|x| -x as f32)));
         let up = up.map(|x| x as f32);
@@ -400,7 +417,8 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         let on: Vec<bool> = slot.iter().map(|s| uses.get(*s as usize).copied().unwrap_or(false)).collect();
         (on.iter().any(|x| !x) && on.iter().any(|x| *x)).then_some(on)
     };
-    if lay(&named, px, || Bvh::of(body), worn, &mut scene).iter().any(|l| *l > 0.4) {
+    let made: Option<Bvh> = mesh.v3s(super::uv::OWN[0]).map(|at| Bvh::new(mesh.tris().map(|t| t.map(|v| at[v as usize])).filter(|t| t.iter().all(|p| !p[0].is_nan())).collect()));
+    if lay(&named, px, || Bvh::of(body), made.as_ref(), worn, &mut scene).iter().any(|l| *l > 0.4) {
         notes.push("a line has little of its material under it, and is mostly not there: put it on the material it runs over".into());
     }
     let sheets = named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if of.place == Place::Panels)).then(|| orn::Sheets::new(ask.model));
@@ -443,7 +461,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     // Heights.
     let sews = coats.iter().any(|l| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Sewn { .. })); any }));
     scene.seams = sews.then(|| super::sewn::Seams::new(mesh)).flatten();
-    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets, seams: scene.seams.as_ref() };
+    let ctx = Ctx { ask, metres, marked: !scene.marks.is_empty() || skinned, sheets, seams: scene.seams.as_ref(), own: mesh.v3s(super::uv::OWN[0]).zip(mesh.v3s(super::uv::OWN[1])).map(|(a, o)| [a, o]) };
     let tall = coats.iter().any(|l| l.height.is_some());
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {

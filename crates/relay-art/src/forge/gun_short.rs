@@ -114,7 +114,7 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     // ---- its places
     let grip = [17., 0., -62.];
     b.point("grip_main", "gun", grip);
-    b.point("grip_off", "gun", [25., 12., -66.]);
+    b.point("grip_off", "gun", [19., 12., -68.]);
     b.point("muzzle", "barrel", [l + 2.6, 0., 0.]);
     b.point("eject", "gun", [110., -13., 8.]);
     b.bump([-10., -13., -28.], [l, 13., 14.], 0.);

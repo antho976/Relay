@@ -700,8 +700,9 @@ impl Engine {
         let t = lain.as_ref().unwrap_or(t);
         let mut f = of(&figure);
         crate::rig::close(&figure, &mut f.mesh);
+        crate::star_gun::own_space(r, &figure, &mut f.mesh);
         crate::tex::apply(&mut f, high, own, t, r.done.as_ref().map_or(0.1, |d| if d.ao > 0. { d.ao } else { 0.1 }), &self.baked).map_err(wrong)?;
-        f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
+        f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE && !crate::tex::uv::OWN.contains(&l.name.as_str()));
         let was = std::mem::take(&mut figure.look.materials);
         let plain = |m: &String| figure.mats.iter().position(|x| x == m).and_then(|i| was.get(i).cloned()).unwrap_or_else(|| crate::gltf::plain_material(m));
         let materials: Vec<serde_json::Value> = f.mats.iter().map(plain).collect();

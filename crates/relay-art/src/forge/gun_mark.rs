@@ -123,8 +123,8 @@ pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
             put("Steel", cut, &format!("SERIES R{lot}"), [140., -12.2, -36.], 4.);
             put("Steel", cut, &format!("{last}"), [139., -12.2, -47.], 3.4);
             for s in [1., -1.] {
-                put("Steel", How::White, "SAFE", [60., 12.6 * s, -15.], 2.3);
-                put("Steel", How::Red, "FIRE", [56., 12.6 * s, -28.2], 2.3);
+                put("Steel", How::White, "S", [44.5, 12.6 * s, -17.6], 3.);
+                put("Steel", How::Red, "F", [44.5, 12.6 * s, -23.4], 3.);
             }
         }
         "smg" => {

@@ -145,7 +145,7 @@ impl Hand {
         vec![
             coat,
             Layer { color: Some(Paint::One(by(c, 1.38))), rough: Some(Field::Num(rough - 0.20)), mask: Some(self.polished() * 0.70), fill: 0.7, ..Layer::default() },
-            Layer { color: Some(Paint::One(under)), rough: Some(Field::Num(rough - 0.08)), mask: Some((self.bared() * 0.85).max(self.scratches(33) * if pale { 0.30 } else { 0.40 })), ..Layer::default() },
+            Layer { color: Some(Paint::One(under)), rough: Some(Field::Num(rough - 0.08)), mask: Some((self.bared() * if pale { 0.6 } else { 0.85 }).max(self.scratches(33) * if pale { 0.30 } else { 0.40 })), ..Layer::default() },
             // Hands and a road leave more on a pale one.
             Layer { color: Some(Paint::One(h("#6b655b"))), rough: Some(Field::Num(0.8)), mask: Some(if pale { ((self.cloud(0.045, 34) + Field::Num(-0.42)) * 1.5 + Field::Cavity(0.006) * 0.9 + Field::Ao(0.03).turned().step(0.2, 1.) * 0.5).step(0.15, 1.1) * (0.12 + 0.45 * self.wear) } else { Field::Num(0.) }), ..Layer::default() },
             self.grime(),
