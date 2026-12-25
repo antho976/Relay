@@ -48,6 +48,9 @@ pub(crate) fn trunk(s: &mut Shop, p: &Piece) {
     // The body and the lid as rings from corner to corner, dented where they were struck.
     let side = |by: f64| -> Vec<[f64; 2]> { rr(w - 2. * by, d - 2. * by, 0.014, 2) };
     bin(s, "Tin", &side, 0.012, top - 0.002, 0.030, 0.014, 0.006);
+    // Lined with striped cloth, pasted in.
+    let ring = |by: f64, z: f64| -> Vec<D3> { side(by).iter().map(|q| [q[0], q[1], z]).collect() };
+    s.shell("Ticking", &[ring(0.0142, 0.0302), ring(0.0142, top - 0.016), ring(0.0157, top - 0.016), ring(0.0157, 0.0320)]);
     for sx in [-1., 1.] { for sy in [-1., 1.] { s.soft_box("Iron", [sx * (x - 0.03) - 0.022, sy * (y - 0.03) - 0.022, 0.], [sx * (x - 0.03) + 0.022, sy * (y - 0.03) + 0.022, 0.014], 0.006, 0.003) } }
     let ribs = [-0.62, -0.22, 0.22, 0.62].map(|u| u * x);
     let e = 0.011;
@@ -75,6 +78,7 @@ pub(crate) fn trunk(s: &mut Shop, p: &Piece) {
         let line = |by: f64, z: f64| -> Vec<D3> { rr(w - 2. * by, d - 2. * by, 0.014, 2).iter().map(|q| [q[0], q[1], z]).collect() };
         let bow = |by: f64, z: f64, up: f64| -> Vec<D3> { rr(w - 2. * by, d - 2. * by, 0.014, 2).iter().map(|q| { let v = (q[1] / y).clamp(-1., 1.); [q[0], q[1], z + up * (1. - v * v)] }).collect() };
         s.shell("Tin", &[line(0.014, top + 0.050), line(0.014, top + g), line(0., top + g), line(0., h - 0.052), bow(0.004, h - 0.042, 0.010), bow(0.030, h - 0.030, 0.024), bow(y * 0.55, h - 0.016, 0.012)]);
+        s.shell("Ticking", &[line(0.0157, top + 0.0482), line(0.0157, top + 0.005), line(0.0142, top + 0.005), line(0.0142, top + 0.0498)]);
         for u in ribs {
             let arc: Vec<D3> = (0..=10).map(|i| { let v = 2. * i as f64 / 10. - 1.; [u, v * (y + 0.004), h - 0.034 + 0.030 * (1. - v.abs().powf(2.4)) + 0.0045] }).collect();
             s.limb("Trim", &arc, &[[0.032, 0.012]; 3], 0.3, [0., 0., 1.]);
@@ -119,7 +123,7 @@ pub(crate) fn sealed(s: &mut Shop, p: &Piece) {
     // What it is and how to stand it, printed small; a strip that tells its state.
     s.front("Panel2", [-x * 0.36, top * 0.30], [x * 0.36, top * 0.30 + 0.095], -y, 0.003, 0.006, 0.001);
     s.front("Glow", [-x * 0.33, top * 0.30 + 0.070], [x * 0.04, top * 0.30 + 0.076], -y - 0.003, 0.0008, 0., 0.);
-    if s.level() == 0 { marks(s, [-x * 0.33, top * 0.30 + 0.018], 0.030, -y - 0.003); marks(s, [x * 0.12, top * 0.30 + 0.018], 0.052, -y - 0.003) }
+    if s.level() == 0 { marks(s, [-x * 0.33, top * 0.30 + 0.018], 0.030, -y - 0.003); marks(s, [x * 0.04, top * 0.30 + 0.018], 0.040, -y - 0.003) }
     s.moves(lid([0., y - 0.012, top], 72.), |s| {
         let q = |by: f64, z: f64| -> Vec<D3> { o(by).iter().map(|q| [q[0], q[1], z]).collect() };
         s.shell("Panel", &[q(0.030, h - 0.030), q(0.030, top + 0.001), q(0., top + 0.001), q(0., h - 0.026), q(0.008, h - 0.008), q(0.022, h)]);

@@ -201,7 +201,7 @@ pub fn things(s: &mut Shop, p: &Piece) {
             }
             for (k, e) in [-1f64, 1.].into_iter().enumerate() {
                 let wide = w * (0.235 + s.w.d.from(-0.02, 0.02));
-                let (nx, nz) = (s.seg(84), s.seg(22));
+                let (nx, nz) = (s.seg(108), s.seg(14));
                 let q = s.w.d.from(0., 9.);
                 let m = 6.5 + s.w.d.from(-0.4, 0.4);
                 let torn = st == "worn" && k == 1;
@@ -217,7 +217,8 @@ pub fn things(s: &mut Shop, p: &Piece) {
                     let deep = 0.044 * (0.55 + 0.45 * down) * (1. + 0.42 * (u * 6.3 + q).sin() + 0.18 * (u * 15. + q * 2.).sin());
                     // The top is pinched where rings hold it.
                     let open = 1. + 0.24 * (1. - v).powi(2) - 0.06 * (std::f64::consts::PI * v).sin();
-                    let inner = (u - 0.5) * wide * open + 0.012 * (2. * a).sin() * (1. - v * 0.4);
+                    // Cloth turns in round bends, so it is broad at each crest and steep between two.
+                    let inner = (u - 0.5) * wide * open - 0.42 * wide * open / (m * TAU) * (2. * a).sin() * (1. - 0.5 * down);
                     [e * (x - wide / 2. - 0.03) + inner, (y + deep * (a.sin() * (1. - 0.55 * down) + 0.75 * down * low.sin() + 0.16 * (2. * a + 0.6).sin()) + back).min(-0.006), z]
                 };
                 let rows: Vec<Vec<D3>> = (0..=nz).map(|j| (0..=nx).map(|i| place(i, j, 0.)).collect()).collect();
