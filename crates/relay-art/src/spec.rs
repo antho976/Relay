@@ -741,7 +741,7 @@ Failures: budget, materials, name, uv, texel, color, degenerate, flipped, inside
 [defaults] for texture(): texels = [150, 40000]  # pixels a metre
 texture_max = 4096    # pixels a side
 texture_mb = 90       # on the graphics card, one asset
-close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end
+close = true          # seen from arm's length (what is painted or sculpted is, unless false): coarse, untouched, unbaked, unfastened, loose_end, off_centre
 A failing check stops art_export. One that must stay so: accept=[{"check": "poke", "of": "Robe", "why": "only his back is seen, in the dark"}].
 of: the model, clip, garment or bone, when that check fails in several places. ue_film repeats what was accepted of the bodies it films.
 Bodies are looked at from ten sides, standing and in each clip: torn (skin or cloth in shards, a web between legs, a hole, an open

@@ -255,3 +255,47 @@ impl Laid {
         out
     }
 }
+
+/// How the grain lies on each piece of a layout: the cosine and sine of its turn on the piece as it is unrolled, and which
+/// place of a pattern the piece begins at. It goes along the part, as wood grows and cloth is cut; on a cap, which that way
+/// comes out of on every side, along one of the others.
+pub fn turns(m: &relay_mesh::Mesh, layout: &super::uv::Layout, frames: &[super::field::Frame], planks: &super::planks::Planks) -> Vec<[f32; 4]> {
+    let count = layout.piece.iter().filter(|p| **p != u32::MAX).max().map_or(0, |p| *p as usize + 1);
+    let part = m.u32s("part");
+    let mut sums = vec![([[0f64; 2]; 3], 0f64); count];
+    for f in (0..m.faces()).filter(|f| layout.piece[*f] != u32::MAX) {
+        let sum = &mut sums[layout.piece[f] as usize];
+        let v = m.face_verts(f);
+        let [a, b, c] = [0, 1, 2].map(|k| m.positions[v[k] as usize]);
+        let (e, g) = (sub(b, a), sub(c, a));
+        let n = unit(cross(e, g));
+        let axes = match planks.get(f as u32) {
+            Some(p) => { let x = p.axes_at(mul(add(add(a, b), c), 1. / 3.)); if p.along(n) == p.axes[1] { [x[1], x[2], x[0]] } else { x } }
+            None => match frames.get(part.map_or(0, |p| p[f] as usize)) { Some(f) => f.axes, None => continue },
+        };
+        let uv = [0, 1, 2].map(|k| layout.flat[f * 3 + k]);
+        let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
+        let (ee, eg, gg) = (dot(e, e), dot(e, g), dot(g, g));
+        let (det, area) = (ee * gg - eg * eg, m.face_area(f) as f64);
+        if det <= 1e-20 { continue }
+        sum.1 += area;
+        for (axis, sum) in axes.iter().zip(&mut sum.0) {
+            let (ea, ga) = (dot(e, *axis), dot(g, *axis));
+            let (p, q) = ((ea * gg - ga * eg) / det, (ga * ee - ea * eg) / det);
+            let (x, y) = ((p * d[0] + q * h[0]) as f64, (p * d[1] + q * h[1]) as f64);
+            let l = x * x + y * y;
+            if l < 1e-18 { continue }
+            // Twice the angle: a way and its opposite are one grain.
+            let w = area * (1. - dot(n, *axis).powi(2) as f64).max(0.);
+            sum[0] += w * (x * x - y * y) / l;
+            sum[1] += w * 2. * x * y / l;
+        }
+    }
+    sums.iter().enumerate().map(|(i, (t, area))| {
+        let long = |t: &[f64; 2]| t[0].hypot(t[1]) / area.max(1e-20);
+        let best = if long(&t[0]) > 0.45 { Some(&t[0]) } else { t.iter().max_by(|a, b| long(a).total_cmp(&long(b))).filter(|t| long(t) > 0.1) };
+        let (s, c) = best.map_or(0., |t| 0.5 * t[1].atan2(t[0])).sin_cos();
+        let from = |k| super::noise::unit(super::noise::hash(i as i32, k, 13, 5)) * 5.;
+        [c as f32, s as f32, from(1), from(2)]
+    }).collect()
+}

@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub const SIDE: usize = 512;
 /// Said in every file that uses the tiles. A tile keeps its number for ever; new ones go to the end. One
 /// more when any of them is drawn otherwise: a game with the older ones is given the new.
-pub const LIBRARY: u32 = 5;
+pub const LIBRARY: u32 = 6;
 /// A pixel wider than this, in metres, sees nothing of any tile.
 pub const LOST: f32 = 0.006;
 

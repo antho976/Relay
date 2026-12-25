@@ -74,7 +74,7 @@ pub fn flat_layer(l: &Layer) -> Layer {
             Field::Ao(r) => Field::Sunk { wide: r.min(0.05), by: r.min(0.05) * 0.3 }.turned(),
             Field::Cavity(r) => Field::Sunk { wide: *r, by: r * 0.25 },
             Field::Edge(r) => Field::Raised { wide: *r, by: r * 0.25 },
-            Field::Thin(_) => Field::Num(0.),
+            Field::Thin(_) | Field::Beside { .. } => Field::Num(0.),
             Field::Rim(r) => Field::Raised { wide: *r, by: r * 0.25 },
             Field::Crease(r) => Field::Sunk { wide: *r, by: r * 0.25 },
             Field::Proud(r) => Field::Raised { wide: *r, by: r * 0.25 },
@@ -196,6 +196,8 @@ struct Ctx<'a> {
     seams: Option<&'a super::sewn::Seams>,
     /// Which material each pixel is of, and which of them are painted: all without it.
     only: Option<(&'a [u8], &'a [bool])>,
+    /// How the grain lies on each piece.
+    turns: &'a [[f32; 4]],
     /// What each face of the light mesh is of, where it is wood.
     planks: std::sync::Arc<super::planks::Planks>,
 }
@@ -230,6 +232,7 @@ impl Ctx<'_> {
                 from = x;
                 b.px = self.metres[face as usize];
                 b.mat = s.mat;
+                b.turn = self.turns.get(piece as usize).copied();
                 if kind != last {
                     coats.clear();
                     coats.extend(slots(s.mat).into_iter().flatten().chain(&a.over));
@@ -392,6 +395,8 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         let slot = mesh.u32s("mat");
         if uses.contains(&true) { scene.planks = super::planks::Planks::new(mesh, |f| uses.get(slot.map_or(0, |s| s[f] as usize)).copied().unwrap_or(false)).into() }
     }
+    let laid = |l: &Layer| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Noise(p) if p.laid == super::field::Lie::Piece)); any });
+    if ask.tile.is_none() && coats.iter().any(|l| laid(l)) { scene.turns = super::way::turns(mesh, layout, &frames(mesh), &scene.planks) }
     let mut named: Vec<&Field> = Vec::new();
     for l in &coats {
         for f in l.fields() {
@@ -502,7 +507,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         notes = last.notes.clone();
         (last, some)
     });
-    let mut ctx = Ctx { ask, metres, marked, sheets, seams: scene.seams.as_ref(), only: None, planks: scene.planks.clone() };
+    let mut ctx = Ctx { ask, metres, marked, sheets, seams: scene.seams.as_ref(), only: None, turns: &scene.turns, planks: scene.planks.clone() };
     // How high it all stands, though only some of it is painted: what lies in the hollows goes by what is round it.
     let tall = coats.iter().any(|l| l.height.is_some()) && again.as_ref().is_none_or(|a| Painted::stands(ask, &a.1));
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };

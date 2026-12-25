@@ -4,7 +4,7 @@
 //! three scales or more (the block, the hand, the grain), and [`Of::aged`] or its like lays use on
 //! top by the shape: what is broken, rubbed, hidden, or faces up.
 
-use super::field::{Field, Kind, Pattern};
+use super::field::{Field, Kind, Lie, Pattern};
 use super::paint::{between, light};
 use super::sewn::{self, Work};
 use super::{Layer, Mat, Paint, Rgb};
@@ -142,6 +142,18 @@ impl Of<'_> {
     /// Fibres down to the pixels.
     fn hair(&self, size: f64, long: f64, gain: f64, warp: f64, k: u32) -> Field {
         Field::Noise(Pattern { stretch: [long, 1., 1.], octaves: 0, rough: gain, warp, ..self.pattern(Kind::Fibres, size, k) })
+    }
+
+    /// Lines along the piece's own surface, the way its grain runs there ([`Pattern::laid`]): a brush's, a pile's, a thread's.
+    /// `long` under 1 is across it.
+    fn laid(&self, size: f64, long: f64, gain: f64, warp: f64, k: u32) -> Field {
+        let stretch = if long >= 1. { [long, 1., 1.] } else { [1., 1. / long, 1.] };
+        Field::Noise(Pattern { octaves: 0, rough: gain, warp, stretch, laid: Lie::Combed, ..self.pattern(Kind::Fbm, size, k) })
+    }
+
+    /// Long thin lines along the grain of each piece: through the solid they would break up wherever a side leans.
+    fn drawn(&self, size: f64, long: f64, gain: f64, warp: f64, k: u32) -> Field {
+        Field::Noise(Pattern { octaves: 0, rough: gain, warp, stretch: [long, 1., 1.], laid: Lie::Piece, ..self.pattern(Kind::Fbm, size, k) })
     }
 
     fn scratches(&self, size: f64, wide: f64, share: f64, k: u32) -> Field {
@@ -451,18 +463,21 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
         }
         "paint" => {
             let c = own("#5b6b4a");
+            let grown = matches!(l.under.as_str(), "wood" | "oak" | "pine" | "walnut" | "ash" | "mahogany" | "weathered" | "planks");
             // Knocked bare not long ago: what is under it shines.
-            let mut v = made(if l.under == "paint" { "steel" } else { &l.under }, &Look { kind: None, color: None, wear: 0.4, dirt: 0.1, age: l.age.min(0.25), rough: Some(0.27), ..l.clone() })?.layers;
+            let mut v = made(if l.under == "paint" { "steel" } else { &l.under }, &if grown {
+                // Wood that lost its paint is dry and grey, never varnished.
+                Look { kind: None, color: Some(h("#86796a")), wear: 0.1, dirt: 0.35 + 0.3 * dirt, age: 0.38 + 0.3 * age, rough: Some(0.90), ..l.clone() }
+            } else { Look { kind: None, color: None, wear: 0.4, dirt: 0.1, age: l.age.min(0.25), rough: Some(0.27), ..l.clone() } })?.layers;
             // Gone at the edges and in chips with torn rims; its primer looks out all round them.
             let cut = 0.92 - 0.55 * wear;
             // Off wood it comes in flakes and splits along the grain, off anything else in chips as broad as long.
-            let grown = matches!(l.under.as_str(), "wood" | "oak" | "pine" | "walnut" | "ash" | "mahogany" | "weathered" | "planks");
-            let rag = if grown { (o.hair(0.0075, 9., 0.70, 0.12, 51) + Field::Num(-0.5)) * 1.7 } else { (o.cloud(0.02, 0.68, 0.4, 51) + Field::Num(-0.5)) * 1.3 };
+            let rag = if grown { (o.laid(0.0075, 9., 0.70, 0.12, 51) + Field::Num(-0.5)) * 1.7 } else { (o.cloud(0.02, 0.68, 0.4, 51) + Field::Num(-0.5)) * 1.3 };
             // In the open a chip is small, one of a swarm where something struck; the broad ones begin at an edge.
             let struck = o.cloud(0.10, 0.55, 0.3, 53).step(0.66 - 0.2 * wear, 0.76 - 0.2 * wear);
             let near = (Field::Edge(0.035) * 1.6 + Field::mark("use") * 0.7).most(1.);
             let chips = if grown {
-                (o.hair(0.011, 8., 0.62, 0.15, 52).step(0.52, 0.80) + (o.hair(0.0024, 14., 0.7, 0., 69) + Field::Num(-0.5)) * 0.9) * (struck * 0.9 + near * 0.35).most(1.)
+                (o.laid(0.013, 5., 0.62, 0.25, 52).step(0.52, 0.80) + (o.laid(0.0024, 12., 0.7, 0., 69) + Field::Num(-0.5)) * 0.9) * (struck * 0.62 + near * 0.80).most(1.)
             } else {
                 let torn = (o.cloud(0.006, 0.74, 0., 69) + Field::Num(-0.5)) * 1.3;
                 ((o.holes(0.0085, 0.30, 52) + torn.clone()).step(0.25, 0.95) * struck.clone()).max((o.holes(0.026, 0.40, 76) + torn).step(0.15, 0.95) * near * struck)
@@ -481,17 +496,17 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             // Metal and plastic are sprayed; wood and walls get a brush, whose hairs show.
             let sprayed = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust" | "brass" | "bronze" | "copper" | "gold" | "plastic");
             v.push(o.on(if sprayed { "sprayed" } else { "paint" }, Layer {
-                color: Some(Paint::Ramp(sum(if grown { vec![(o.cloud(0.28, 0.6, 0.15, 54), 0.6), (o.hair(0.0032, 26., 0.72, 0.05, 59), 0.75)] } else { vec![(o.cloud(0.28, 0.6, 0.15, 54), 0.7), (o.cloud(0.02, 0.68, 0.2, 59), 0.35)] }), if grown { vec![shade(c, 0.60, 0.05), shade(c, 0.88, 0.02), c, shade(c, 1.10, 0.05), shade(c, 1.24, 0.12)] } else { vec![shade(c, 0.86, 0.03), shade(c, 0.95, 0.01), c, shade(c, 1.05, 0.03), shade(c, 1.12, 0.08)] })),
+                color: Some(Paint::Ramp(sum(if grown { vec![(o.cloud(0.28, 0.6, 0.15, 54), 0.6), (o.drawn(0.0032, 26., 0.72, 0.05, 59), 0.40)] } else { vec![(o.cloud(0.28, 0.6, 0.15, 54), 0.7), (o.cloud(0.02, 0.68, 0.2, 59), 0.35)] }), if grown { vec![shade(c, 0.60, 0.05), shade(c, 0.88, 0.02), c, shade(c, 1.10, 0.05), shade(c, 1.24, 0.12)] } else { vec![shade(c, 0.86, 0.03), shade(c, 0.95, 0.01), c, shade(c, 1.05, 0.03), shade(c, 1.12, 0.08)] })),
                 rough: Some(sum(vec![(o.cloud(0.05, 0.65, 0.4, 55), 0.26), (o.cloud(0.004, 0.6, 0., 60), 0.10)]) + Field::Num(r - 0.5)),
                 metal: Some(Field::Num(0.)),
-                height: Some(Field::Num(1.6e-4) + o.n(Kind::Smooth, 0.0022, 56) * 2.2e-5 + o.cloud(0.02, 0.5, 0., 65) * 7e-5 + if grown { o.hair(0.0032, 26., 0.72, 0.05, 59) * 2.6e-4 } else { Field::Num(0.) }),
+                height: Some(if grown { Field::Num(1.3e-4) + o.drawn(0.0032, 26., 0.72, 0.05, 59) * 7e-5 } else { Field::Num(1.6e-4) } + o.n(Kind::Smooth, 0.0022, 56) * 9e-6 + o.n(Kind::Smooth, 0.03, 65) * 5e-5),
                 mask: Some(gone.clone().step(cut, cut - 0.02)),
                 fill: 0.9,
                 ..Default::default()
             }));
             // Wood moves under it, and it splits along the grain.
             if grown {
-                let split = o.hair(0.0062, 22., 0.55, 0.06, 79).curve(&[[0.478, 0.], [0.496, 1.], [0.504, 1.], [0.522, 0.]]) * o.hair(0.05, 5., 0.5, 0., 80).step(0.60 - 0.22 * age, 0.72 - 0.22 * age);
+                let split = o.drawn(0.0062, 22., 0.55, 0.06, 79).curve(&[[0.478, 0.], [0.496, 1.], [0.504, 1.], [0.522, 0.]]) * o.laid(0.05, 5., 0.5, 0., 80).step(0.60 - 0.22 * age, 0.72 - 0.22 * age);
                 v.push(Layer { color: one(to(shade(c, 0.16, 0.4), h("#2a2018"), 0.5)), rough: Some(Field::Num(0.85)), height: Some(Field::Num(-2.0e-4)), mask: Some(split * (0.35 + 0.6 * age)), ..Default::default() });
             }
             // Chalked by the sun on top; cracked where it is old.
@@ -635,14 +650,21 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             let c = own(if dark { "#5e1512" } else { "#efeae0" });
             let r = o.rough(if dark { 0.13 } else { 0.11 });
             let craze = Field::Noise(Pattern { warp: 0.3, ..o.pattern(Kind::Cracks, 0.016, 791) }).step(0.03, 0.004);
+            // Only where a hand meets a corner: a thin plate is all near an edge, and gloss that is dull in patches is tin.
+            let corner = Field::Proud(0.010).max(Field::mark("edge") * 0.9).max(Field::mark("use") * 0.95);
+            let touched = corner * o.cloud(0.02, 0.70, 0.3, 71).step(0.62 - 0.45 * wear, 0.90 - 0.45 * wear) * (wear * 3.).min(1.);
+            let shelter = Field::Ao(0.02).turned().max(Field::Cavity(0.007)).step(0.18, 0.55);
             vec![
-                o.on("glaze", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.4, 792), 0.9), (o.cloud(0.02, 0.5, 0.2, 793), 0.2)]), vec![shade(c, 0.9, 0.), c, shade(c, 1.05, 0.05)])), rough: Some(between(o.cloud(0.05, 0.55, 0.3, 794), r - 0.03, r + 0.05)), metal: Some(Field::Num(0.)), height: Some(o.cloud(0.06, 0.4, 0., 795) * 1.2e-4), ..Default::default() }),
+                o.on("glaze", Layer { color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.4, 792), 0.9), (o.cloud(0.02, 0.5, 0.2, 793), 0.2)]), vec![shade(c, 0.9, 0.), c, shade(c, 1.05, 0.05)])), rough: Some(if dark { between(o.n(Kind::Smooth, 0.05, 794), r - 0.018, r + 0.028) } else { between(o.cloud(0.05, 0.55, 0.3, 794), r - 0.03, r + 0.05) }), metal: Some(Field::Num(0.)), // It ran level before it set: a long soft swell, and over that its orange peel, a hundredth of a millimetre.
+                height: Some(o.n(Kind::Smooth, 0.09, 795) * 6e-5 + o.n(Kind::Smooth, 0.0024, 801) * 1.6e-6), ..Default::default() }),
                 // Years: hairs in the glaze, with what got into them.
                 Layer { color: one([0.45, 0.38, 0.31]), rough: Some(Field::Num(r + 0.1)), height: Some(Field::Num(-1.2e-5)), mask: Some(craze * o.cloud(0.09, 0.55, 0.3, 796).step(0.50, 0.66) * (0.8 * age).min(0.8)), multiply: true, ..Default::default() },
                 // Rubbed dull where it is touched, chipped to the clay or the wood on its edges.
-                Layer { rough: Some(Field::Num(r + 0.22)), mask: Some((o.worn(0.004, 0.02) * 0.6).max(o.scratches(0.03, 0.00025, 0.35 * wear, 797) * 0.4)), ..Default::default() },
-                o.on("clay", Layer { color: one(h(if dark { "#2a1c14" } else { "#cbb79c" })), rough: Some(Field::Num(0.88)), height: Some(Field::Num(-3e-4)), mask: Some((Field::Edge(0.004) * o.cloud(0.03, 0.66, 0.3, 798).step(0.84 - 0.2 * wear, 0.88 - 0.2 * wear)).step(0.4, 0.55).max(Field::mark("broken")) * (wear * 2.).min(1.)), ..Default::default() }),
-                coat(h("#51463a"), 0.8, 0., (o.hidden(0.02) * 0.6).max(Field::Cavity(0.01).step(0.3, 1.) * (o.cloud(0.02, 0.65, 0.3, 799) * (0.6 * dirt)))),
+                Layer { rough: Some(Field::Num(r + 0.20)), mask: Some((touched.clone() * 0.6).max(o.scratches(0.03, 0.00025, 0.35 * wear, 797) * 0.4)), ..Default::default() },
+                // The swirls a cloth leaves, seen only in its shine.
+                Layer { rough: Some(Field::Num(r + 0.07)), mask: Some(o.scratches(0.05, 0.00018, 0.8 * wear, 800) * 0.8), ..Default::default() },
+                o.on("clay", Layer { color: one(h(if dark { "#2a1c14" } else { "#cbb79c" })), rough: Some(Field::Num(0.88)), height: Some(Field::Num(-3e-4)), mask: Some((Field::Proud(0.006) * o.cloud(0.03, 0.66, 0.3, 798).step(0.84 - 0.2 * wear, 0.88 - 0.2 * wear)).step(0.4, 0.55).max(Field::mark("broken")) * (wear * 2.).min(1.)), ..Default::default() }),
+                coat(h("#51463a"), 0.8, 0., (o.hidden(0.02) * shelter * 0.6).max(Field::Cavity(0.01).step(0.3, 1.) * (o.cloud(0.02, 0.65, 0.3, 799) * (0.6 * dirt)))),
             ]
         }
         "wax" => {

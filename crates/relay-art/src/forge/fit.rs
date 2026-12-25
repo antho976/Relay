@@ -11,7 +11,7 @@ use std::f32::consts::{PI, TAU};
 pub const HINGES: &[&str] = &["strap", "butt", "leaf"];
 pub const LOCKS: &[&str] = &["padlock", "pin", "none"];
 pub const HANDLES: &[&str] = &["drop", "ring", "bail", "bar"];
-pub const HEADS: &[&str] = &["dome", "rose", "square", "slot", "hex", "flat"];
+pub const HEADS: &[&str] = &["dome", "rose", "square", "slot", "hex", "flat", "beaten"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -92,24 +92,54 @@ fn both(right: &[P]) -> Vec<P> {
     l
 }
 
+/// Chance of the nail at a place, -0.5 to 0.5, by what is asked.
+fn beat(at: V3) -> impl Fn(i32) -> f32 {
+    move |k| { let h = (at[0] * 911.3 + at[1] * 577.7 + at[2] * 733.1 + k as f32 * 12.9898).sin() * 43758.547; h - h.floor() - 0.5 }
+}
+
 /// The head of a nail, a rivet, a screw or a bolt; `turn` in radians.
 pub fn head(m: &mut Skin, at: V3, up: V3, x: V3, r: f32, kind: &str) {
     let x = unit(sub(x, mul(up, relay_mesh::math::dot(x, up))));
     let w = Way { at, x, y: cross(up, x) };
     match kind {
         "square" => {
-            // Four blows of a hammer, no two alike: its point stands off the middle, and no corner is as far out as the next.
-            let u = |k: i32| { let h = (at[0] * 911.3 + at[1] * 577.7 + at[2] * 733.1 + k as f32 * 12.9898).sin() * 43758.547; h - h.floor() - 0.5 };
-            let q = |s: f32, h: f32, much: f32| -> Vec<V3> {
-                [(1., 1.), (0., 1.18), (-1., 1.), (-1.18, 0.), (-1., -1.), (0., -1.18), (1., -1.), (1.18, 0.)].iter().enumerate().map(|(i, (a, b))| {
-                    let k = s * (1. + 0.22 * u(i as i32) * much);
-                    w.put([a * k * 0.92 + r * 0.22 * u(20) * (1. - much), b * k * 0.92 + r * 0.22 * u(21) * (1. - much)], h * (1. + 0.25 * u(30 + i as i32) * much))
+            // Four blows of a hammer, no two alike: its point stands off the middle, and no side is as far out as the next. The
+            // ridges between the blows are rolled over by the last of them: cut sharp they were a pyramid, and glass.
+            let u = beat(at);
+            const N: usize = 28;
+            let tall = r * (0.60 + 0.12 * u(40));
+            let q = |out: f32, h: f32| -> Vec<V3> {
+                let off = 1. - out;
+                (0..N).map(|i| {
+                    let a = i as f32 / N as f32 * TAU;
+                    let (s, c) = a.sin_cos();
+                    // Between a round and a square, less square toward the top.
+                    let p = 2.2 + 2.2 * out;
+                    let k = r * out * (c.abs().powf(p) + s.abs().powf(p)).powf(-1. / p) * (1. + 0.07 * u(3) * (a * 2. + u(4) * 6.).cos() + 0.07 * u(5) * (a * 3. + u(6) * 6.).cos());
+                    w.put([c * k + r * 0.16 * u(20) * off, s * k + r * 0.16 * u(21) * off], h)
                 }).collect()
             };
-            let tall = r * (0.54 + 0.16 * u(40));
-            let rings = [q(r, -r * 0.2, 1.), q(r, r * 0.13, 1.), q(r * 0.90, r * 0.22, 1.), q(r * 0.20, tall, 0.), q(r * 0.10, tall * 1.03, 0.)];
-            m.rings(&rings, true, false, Edge::Hard);
-            m.cap(&rings[4], up, Edge::Hard);
+            let rings: Vec<Vec<V3>> = [(1.0, -0.2 * r), (1.0, 0.10 * r), (0.95, 0.19 * r), (0.84, 0.19 * r + (tall - 0.19 * r) * 0.30), (0.58, 0.19 * r + (tall - 0.19 * r) * 0.72), (0.30, 0.19 * r + (tall - 0.19 * r) * 0.95), (0.12, tall)].map(|(o, h)| q(o, h)).to_vec();
+            m.rings(&rings, true, false, Edge::Smooth);
+            m.cap(&rings[6], up, Edge::Smooth);
+        }
+        "beaten" => {
+            // Set by hand with a ball hammer: round, but no two quite, their tops a little flat on the side the blow came from.
+            let u = beat(at);
+            const N: usize = 28;
+            let tall = r * (0.68 + 0.18 * u(40));
+            let (way, lean) = (u(41) * TAU, 0.16 + 0.18 * u(42).abs());
+            let q = |o: f32, h: f32| -> Vec<V3> {
+                (0..N).map(|i| {
+                    let a = i as f32 / N as f32 * TAU;
+                    let (s, c) = a.sin_cos();
+                    let k = r * o * (1. + 0.09 * u(3) * (a * 2. + u(4) * 6.).cos() + 0.06 * u(5) * (a * 3. + u(6) * 6.).cos());
+                    w.put([c * k, s * k], if h > 0.14 * r { h * (1. - lean * o * (a - way).cos().max(0.) * (1. - o)) } else { h })
+                }).collect()
+            };
+            let rings: Vec<Vec<V3>> = [(1.04, -0.2 * r), (1.04, 0.06 * r), (0.99, 0.16 * r), (0.90, 0.40 * tall + 0.10 * r), (0.74, 0.76 * tall), (0.50, 0.94 * tall), (0.24, 0.995 * tall), (0.08, tall)].map(|(o, h)| q(o, h)).to_vec();
+            m.rings(&rings, true, false, Edge::Smooth);
+            m.cap(&rings[7], up, Edge::Smooth);
         }
         "slot" | "hex" | "flat" => {
             let hex = kind == "hex";
@@ -275,7 +305,8 @@ fn hasp(m: &mut Skin, pin: &mut Skin, long: f32, wide: f32, thick: f32, open: f3
     for (x, y) in [(-0.3, 0.35), (0.3, 0.35), (-0.3, 0.85), (0.3, 0.85)] { head(m, up.put([wide * x, r + leaf * y], thick), [0., -1., 0.], [0.8, 0., 0.6], rr, nail) }
     let foot = wide * 1.15;
     plate(m, &Way::WALL, &slab(wide * 0.98, foot, wide * 0.14), &[], thick, thick * 0.35, |_| 0.);
-    for (x, y) in [(-0.34, 0.38), (0.34, 0.38), (-0.34, -0.38), (0.34, -0.38)] { head(m, Way::WALL.put([wide * x, foot * y], thick), [0., -1., 0.], [0.6, 0., 0.8], rr * 0.8, nail) }
+    // Let in flush where the shut tongue lies over them, as a smith does it: standing up they came out through it.
+    if open > 0.3 { for (x, y) in [(-0.34, 0.38), (0.34, 0.38), (-0.34, -0.38), (0.34, -0.38)] { head(m, Way::WALL.put([wide * x, foot * y], thick), [0., -1., 0.], [0.6, 0., 0.8], rr * 0.8, nail) } }
     let high = thick * 2. + bar * 4.6;
     staple(m, [0., -thick, 0.], [0., 0., 1.], [0., -1., 0.], wide * 0.34, high, bar);
     // ---- the tongue, hung from the hinge, with a slot for the staple

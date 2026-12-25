@@ -610,6 +610,11 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **Boards** (`wood.rs`). `forge.boards` and `forge.chest` are put together from boards, each a part of the asset by itself: the wood's grain is laid along
   the longest way of a part, so it runs along each board and its end grain shows only where that was sawn. Corners are worn unevenly; a broken
   board ends in splinters on both sides of the gap (`mark:broken`: pale, dry, all fibres). The walls of a chest pass each other's ends row by row.
+- **A letter off its key** (`loose.rs`, check `off_centre`): three marks or more that sit off the middle of the small face they lie on by over a
+  seventh of it are named with how far. One letter alone has its middle at `at`; words stand on their line, `solid.text(.., mid=True)` centres them.
+- **A pattern that runs with the part** (`Lie` in `tex/field.rs`): paint chips and pile go along a part's long way through the solid, across on its
+  ends (`Combed`: no seam); threads, brush hairs and creases along each piece as it is unrolled (`Piece`). Neither stretches at a band or a dome.
+- **Wood beside iron** (`Field::Beside`): how near a material of metal lies, for the ink that iron and oak make.
 - **An end in the air** (`loose.rs`, check `loose_end`): a bar, a wire or a strap whose end touches nothing is named with its place and how far it is
   from the nearest part.
 - **A plate that is read** (`forge.nameplate`): its letters are fitted between its rivets, and refused in words when they would be too small.

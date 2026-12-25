@@ -119,7 +119,7 @@ pub fn polished(p: &mut Plot) {
     let haze = p.cloud([4. * MM, 4. * MM], 5, 0.66, 0.15, 3);
     let nicks = p.pits(90, [0.12 * MM, 0.45 * MM], 4);
     let soft = p.cloud([2.2 * MM, 2.2 * MM], 3, 0.55, 0.3, 5);
-    put!(p, |i| -0.0055 * MM * hair[i] - 0.002 * MM * fine[i] - 0.030 * MM * nicks[i] + 0.0042 * MM * soft[i],
+    put!(p, |i| -0.0055 * MM * hair[i] - 0.002 * MM * fine[i] - 0.030 * MM * nicks[i] + 0.0014 * MM * soft[i],
         0.022 * hair[i] - 0.22 * nicks[i] + 0.008 * haze[i], 0.05 * hair[i] + 0.025 * fine[i] + 0.12 * nicks[i] + 0.009 * haze[i]);
 }
 
@@ -151,7 +151,7 @@ pub fn tarnish(p: &mut Plot) {
     let specks = p.pits(2600, [0.07 * MM, 0.30 * MM], 2);
     let hair = hairs(p, 700, 10., 3);
     let soft = p.cloud([1.7 * MM, 1.7 * MM], 3, 0.55, 0.3, 5);
-    put!(p, |i| 0.0065 * MM * soft[i] - 0.014 * MM * specks[i] - 0.006 * MM * hair[i],
+    put!(p, |i| 0.0024 * MM * soft[i] - 0.014 * MM * specks[i] - 0.006 * MM * hair[i],
         0.030 * film[i] - 0.26 * specks[i] + 0.10 * hair[i], -0.010 * film[i] + 0.15 * specks[i] - 0.03 * hair[i]);
 }
 
@@ -266,8 +266,7 @@ pub fn satin(p: &mut Plot) {
 pub fn velvet(p: &mut Plot) {
     let pile = p.cells([0.20 * MM, 0.20 * MM], None, 1);
     let lie = p.cloud([5. * MM, 5. * MM], 5, 0.68, 0.8, 2);
-    let rows_ = p.cloud([20. * MM, 0.4 * MM], 2, 0.6, 0., 3);
-    put!(p, |i| 0.035 * MM * (1. - pile[i][0]) + 0.006 * MM * rows_[i], 0.24 * (0.45 - pile[i][0]) + 0.05 * lie[i] + 0.05 * (pile[i][2] - 0.5), 0.);
+    put!(p, |i| 0.020 * MM * (1. - pile[i][0]), 0.26 * (0.45 - pile[i][0]) + 0.07 * lie[i] + 0.08 * (pile[i][2] - 0.5), 0.);
 }
 
 pub fn knit(p: &mut Plot) {
@@ -570,7 +569,7 @@ pub fn glaze(p: &mut Plot) {
     let pins = p.pits(150, [0.08 * MM, 0.24 * MM], 2);
     let hair = hairs(p, 420, 8., 3);
     let haze = p.cloud([2.4 * MM, 2.4 * MM], 5, 0.7, 0.5, 4);
-    put!(p, |i| 0.0065 * MM * soft[i] - 0.05 * MM * pins[i] - 0.002 * MM * hair[i], -0.28 * pins[i] + 0.006 * haze[i], 0.05 * hair[i] + 0.10 * pins[i] + 0.02 * haze[i]);
+    put!(p, |i| 0.0009 * MM * soft[i] - 0.05 * MM * pins[i] - 0.002 * MM * hair[i], -0.28 * pins[i] + 0.002 * haze[i], 0.05 * hair[i] + 0.10 * pins[i] + 0.002 * haze[i]);
 }
 
 pub fn dirt(p: &mut Plot) {

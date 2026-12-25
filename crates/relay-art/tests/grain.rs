@@ -152,7 +152,9 @@ fn grain_runs_along_the_wood_on_every_piece() {
 }
 
 /// Which way the grain runs on each large face, in the model; and the tile that lies there.
-fn ways(b: &Built) -> Vec<([f32; 3], [f32; 3], [f32; 3], &'static str)> {
+type Way = ([f32; 3], [f32; 3], [f32; 3], &'static str);
+
+fn ways(b: &Built) -> Vec<Way> {
     let (maps, m) = (b.finished.maps.as_ref().unwrap(), &b.finished.mesh);
     let ((side, px), uv) = (grain::pixels(maps.get(Kind::Grain).unwrap()).unwrap(), m.v2s("uv").unwrap());
     (0..m.faces()).filter(|f| m.face_area(*f) > 2e-5).map(|f| {

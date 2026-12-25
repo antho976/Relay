@@ -215,6 +215,15 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
             if !t.mats.iter().any(|m| m.0 == name) && !stuffs.iter().any(|s| s.name == name) { t.mats.push((name.into(), mat)) }
         }
     }
+    // A strap on a painted thing is woven, or a hide, and its thread and rivets are painted too: left bare it is a stiff ribbon of one colour.
+    for a in recipe.assets.iter_mut() {
+        let Some(t) = &mut a.texture else { continue };
+        for p in a.parts.iter().filter(|p| forge::strapped(&p.shape)) {
+            if t.mats.iter().any(|m| m.0 == p.mat) || stuffs.iter().any(|s| s.name == p.mat) { continue }
+            let Some(m) = forge::like(&p.shape).and_then(|w| tex::words::paint(w, &tex::mats::Look { wear: 0.35, dirt: 0.35, ..Default::default() })) else { continue };
+            t.mats.push((p.mat.clone(), m));
+        }
+    }
     // Glass is glass and velvet has its sheen by the one word that painted it.
     for t in recipe.assets.iter().filter_map(|a| a.texture.as_ref()).chain(recipe.figures.iter().filter_map(|f| f.texture.as_ref())) {
         for (name, m) in &t.mats {

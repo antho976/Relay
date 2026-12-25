@@ -172,6 +172,12 @@ fn ranked(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
             o.centre = Some(f.centre.into());
             o.round = f64::from((left * 0.55).min(wide * 1.8));
         }
+    } else if !own && size[1] > size[0] * 5. && deep > line * 5. {
+        // Narrow and long, as a guard's face is: its band, small, between two lines. Beads or a line alone are no engraving.
+        o.border = vec!["line".into()];
+        let left = deep - rim(&o.border);
+        o.line = f64::from(line.min(left * 0.16));
+        o.spine = Some((f.band.into(), f64::from(left * 1.7)));
     } else if deep > wide * 0.85 {
         o.border = if own { vec![d.border.iter().find(|b| *b != "line").unwrap_or(&d.border[0]).clone()] } else { vec!["line".into(), f.quiet.into()] };
         o.wide = f64::from((deep * 0.55).min(wide * 0.62)).max(o.line * 3.5);
@@ -236,6 +242,13 @@ mod tests {
             let inked = |a: f32, b: f32| { let n = 4000; (0..n).filter(|i| { let (x, y) = ((i % 40) as f32 / 39. * 0.03 - 0.015, a + (b - a) * (i / 40) as f32 / 99.); drawn.off([x, y * up]) < 0. }).count() as f32 / n as f32 };
             assert!(inked(0.03, 0.22) > 0.12 && inked(0.36, 0.8) == 0., "{} of it by the guard and {} above", inked(0.03, 0.22), inked(0.36, 0.8));
         }
+    }
+
+    #[test]
+    fn a_guards_face_has_a_band() {
+        let d = Design { family: Some("acanthus".into()), fill: None, centre: None, line: 0.0008, ..Default::default() };
+        let o = of(&d, &Panel::rect(0.014, 0.2), 0.3, 0.3, Is::Main).unwrap();
+        assert!(o.spine.as_ref().is_some_and(|s| s.0 == "vine" && s.1 > 0.004), "{o:?}");
     }
 
     #[test]
