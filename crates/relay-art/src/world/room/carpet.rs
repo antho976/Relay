@@ -205,7 +205,7 @@ pub(crate) fn rug(l: &Looks) -> Mat {
     let mut m = made("cloth", &Look { color: Some(ground), weave: "knit".into(), scale: 1.5, wear: 0.1 + 0.4 * l.age, dirt: if old { 0.6 } else { 0.12 }, age: if old { 0.6 } else { 0.08 }, seed: l.seed, ..Look::default() }).unwrap_or_default();
     let mut on = Loom { half: l.half, z: 0., on: vec![], seed: l.seed, worn: if old { 1. } else { 0. } };
     on.field(ground, Field::Num(1.));
-    let (ax, ay) = (abs(Field::Axis(0)), abs(Field::Axis(1)));
+    let ax = abs(Field::Axis(0));
     // By hand no line is quite straight.
     let hand = |by: f64, s: u32| (cloud(0.30, 0.5, s) + Field::Num(-0.5)) * by;
     match (l.kind.as_str(), l.style.as_str()) {

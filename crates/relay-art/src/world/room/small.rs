@@ -28,6 +28,27 @@ pub fn usual(kind: &str) -> D3 {
     }
 }
 
+/// Writing between two margins, a dark stroke for each word, larger over the first line where a page begins.
+fn written(s: &mut Shop, [x0, x1]: [f64; 2], [y0, y1]: [f64; 2], step: f64, head: bool, z: &dyn Fn(f64) -> f64) {
+    if s.level() > 0 { return }
+    let rows = ((y1 - y0) / step) as usize;
+    for r in 0..rows {
+        let y = y1 - r as f64 * step;
+        // A gap under the heading and between paragraphs, whose last line stops short.
+        if (head && r == 1) || r % 8 == 7 { continue }
+        let end = if head && r == 0 { x0 + (x1 - x0) * 0.55 } else if r % 8 == 6 { x0 + (x1 - x0) * s.w.d.from(0.3, 0.7) } else { x1 - s.w.d.from(0., 0.010) };
+        let tall = if head && r == 0 { 0.0044 } else { 0.0021 };
+        let mut x = x0;
+        while x < end - 0.004 {
+            let to = (x + s.w.d.from(0.006, 0.021)).min(end);
+            let n = 1 + ((to - x) / 0.012) as usize;
+            let line = |v: f64| -> Vec<D3> { (0..=n).map(|i| { let q = x + (to - x) * i as f64 / n as f64; [q, v, z(q)] }).collect() };
+            s.sheet_of("Ink", &[line(y), line(y + tall)]);
+            x = to + 0.0032;
+        }
+    }
+}
+
 /// A vessel of clay, wood or metal that can be looked into: how wide it is from its foot up, and its wall.
 pub fn pot(s: &mut Shop, mat: &'static str, p: D3, out: &[[f64; 2]], wall: f64, seg: usize) {
     // What has a belly is round between the places told; its foot stays sharp.
@@ -220,7 +241,11 @@ pub fn things(s: &mut Shop, p: &Piece) {
             for k in 0..n {
                 let (x, y, a) = if k < n / 2 { (-w * 0.26 + s.w.d.from(-0.008, 0.008), 0.02 + s.w.d.from(-0.008, 0.008), s.w.d.from(-4., 4.)) } else { (s.w.d.from(-w * 0.30, w * 0.34), s.w.d.from(-d * 0.18, d * 0.18), s.w.d.from(-38., 38.)) };
                 let z = 0.0004 + 0.0011 * k as f64;
-                s.on(turned([x, y, z], [0., 0., a]), |s| s.plate("Print", &sheet, 0., 0.0007, 0., 0.));
+                s.on(turned([x, y, z], [0., 0., a]), |s| {
+                    s.plate("Print", &sheet, 0., 0.0007, 0., 0.);
+                    // Only what lies on top is read.
+                    if k + 3 >= n || k + 1 == n / 2 { written(s, [-0.085, 0.085], [-0.118, 0.122], 0.0098, k % 2 == 0, &|_| 0.0009) }
+                });
             }
             let z = 0.0012 * n as f64 + 0.001;
             // A book left open, its pages rising to the middle.
@@ -230,6 +255,9 @@ pub fn things(s: &mut Shop, p: &Piece) {
                     let line = |y: f64| -> Vec<D3> { (0..=8).map(|i| { let u = i as f64 / 8.; [e * (0.004 + 0.150 * u), y, 0.0045 + 0.020 * (1. - (1. - u * 1.6).clamp(-0.6, 1.).powi(2) * 0.9) * (1. - u * 0.45)] }).collect() };
                     let shut = |y: f64| -> Vec<D3> { let mut v = line(y); v.extend((0..=8).rev().map(|i| [e * (0.004 + 0.150 * i as f64 / 8.), y, 0.0042])); v };
                     s.shell("Print", &[shut(-0.105), shut(0.105)]);
+                    let rise = |x: f64| { let u = ((x.abs() - 0.004) / 0.150).clamp(0., 1.); 0.0049 + 0.020 * (1. - (1. - u * 1.6).clamp(-0.6, 1.).powi(2) * 0.9) * (1. - u * 0.45) };
+                    let (a, b) = (e * 0.018, e * 0.138);
+                    written(s, [a.min(b), a.max(b)], [-0.088, 0.088], 0.0080, e < 0., &rise);
                 }
             });
             s.bar("Dark", &[[0.02, -0.10, z + 0.004], [0.055, -0.045, z + 0.004], [0.09, 0.01, z + 0.004]], 0.0042, 10);
