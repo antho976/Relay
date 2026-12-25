@@ -72,7 +72,8 @@ pub fn drawer(s: &mut Shop, name: String, mat: &'static str, x: [f64; 2], z: [f6
             s.board(inner, [a + t, y + deep - t, z0], [b - t, y + deep, z1 - 0.004]);
             s.board(inner, [a + t, y + 0.016, z0 + 0.006], [b - t, y + deep - t, z0 + 0.013]);
         }
-        pull(s, how, c, y - 0.004, zc, w);
+        // An old one has its field sunk in a frame, so what is screwed to it lies deeper.
+        pull(s, how, c, if how == "old" { y + 0.0012 } else { y - 0.004 }, zc, w);
     });
 }
 
@@ -355,7 +356,7 @@ fn bar_old(s: &mut Shop, p: &Piece) {
     // The rail for feet.
     let z = 0.17;
     s.bar("Brass", &[[-x + 0.06, f - 0.115, z], [0., f - 0.115, z], [x - 0.06, f - 0.115, z]], 0.017, 18);
-    for k in 0..n { let u = -x + 0.075 + (w - 0.15) * (k as f64 + 0.5) / n as f64; s.taper("Brass", &[[u, f - 0.028, z - 0.03], [u, f - 0.075, z - 0.04], [u, f - 0.115, z - 0.016]], &|_| 0.008, 10); s.on(turned([u, f - 0.115, z], [0., 90., 0.]), |s| s.turned("Brass", &[[0.0175, -0.014], [0.0215, -0.012], [0.0215, 0.012], [0.0175, 0.014]], 18)) }
+    for k in 0..n { let u = -x + 0.075 + (w - 0.15) * (k as f64 + 0.5) / n as f64; s.taper("Brass", &[[u, f - 0.006, z - 0.03], [u, f - 0.075, z - 0.04], [u, f - 0.115, z - 0.016]], &|_| 0.008, 10); s.on(turned([u, f - 0.115, z], [0., 90., 0.]), |s| s.turned("Brass", &[[0.0175, -0.014], [0.0215, -0.012], [0.0215, 0.012], [0.0175, 0.014]], 18)) }
 }
 
 fn counter(s: &mut Shop, p: &Piece, worn: bool) {

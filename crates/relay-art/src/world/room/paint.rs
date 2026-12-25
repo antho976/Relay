@@ -152,7 +152,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Blanket" => {
             let c = match style { "medieval" => "#4a3a26", "modern" => "#9a5f3c", "worn" => "#5a5f6b", _ => "#5b6a78" };
             let mut m = made("cloth", &Look { color: weave(c), weave: if style == "modern" { "knit" } else { "twill" }.into(), scale: if style == "medieval" { 1.6 } else { 1. }, ..look(0.1, 0.2, 0.2) })?;
-            if (style == "modern" || style == "medieval") && l.half[1] > 0.6 {
+            if (style == "modern" || style == "medieval") && l.kind != "pallet" && l.half[1] > 0.6 {
                 // The sheet under it is turned back over its top, its hem stitched.
                 let y = l.half[1];
                 let from = Field::Axis(1) + Field::Num(-(0.48 * y - 0.03 - 0.20)) + (cloud(0.35, 0.5, 14) + Field::Num(-0.5)) * 0.02;

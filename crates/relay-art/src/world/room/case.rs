@@ -68,7 +68,7 @@ pub(crate) fn trunk(s: &mut Shop, p: &Piece) {
     }
     // Its lock, and a catch at either side.
     s.front("Brass", [-0.036, top - 0.082], [0.036, top - 0.004], -y - k, 0.004, 0.006, 0.001);
-    s.on(turned([0., -y - k - 0.004, top - 0.050], [90., 0., 0.]), |s| { s.turned("Dark", &[[0.0050, 0.], [0.0050, 0.0006]], 12); s.plate("Dark", &rr(0.0034, 0.018, 0.001, 1), 0., 0.0006, 0., 0.) });
+    s.on(turned([0., -y - k, top - 0.050], [90., 0., 0.]), |s| { s.turned("Dark", &[[0.0050, 0.], [0.0050, 0.0006]], 12); s.plate("Dark", &rr(0.0034, 0.018, 0.001, 1), 0., 0.0006, 0., 0.) });
     for sx in [-1., 1.] { s.front("Brass", [sx * x * 0.42 - 0.015, top - 0.060], [sx * x * 0.42 + 0.015, top - 0.004], -y - k, 0.005, 0.004, 0.0015) }
     s.moves(lid([0., y - 0.002, top], 82.), |s| {
         let g = 0.0006;

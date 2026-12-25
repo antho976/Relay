@@ -175,6 +175,9 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
             for k in 0..4 { let a = TAU * k as f64 / 4. + 0.2 + PI / 4.; let (c, q) = (a.cos(), a.sin()); s.chain("Iron", [c * (r - 0.02), q * (r - 0.02), z + 0.036], [c * 0.018, q * 0.018, top - 0.11], 0.0036, 0.034); s.on(at([c * (r - 0.02), q * (r - 0.02), z + 0.028]), |s| s.hoop("Iron", &(0..16).map(|i| { let b = TAU * i as f64 / 16.; [0.011 * b.cos() * c, 0.011 * b.cos() * q, 0.006 + 0.011 * b.sin()] }).collect::<Vec<D3>>(), 0.003, 8)) }
             s.hoop("Iron", &(0..28).map(|i| { let a = TAU * i as f64 / 28.; [0.030 * a.cos(), 0., top - 0.085 + 0.030 * a.sin()] }).collect::<Vec<D3>>(), 0.0055, 12);
             s.chain("Iron", [0., 0., top - 0.058], [0., 0., top], 0.0042, 0.038);
+            // A plate nailed to the beam, a hook out of it.
+            s.on(at([0., 0., h - 0.006]), |s| s.turned("Iron", &[[0.030, 0.], [0.034, 0.002], [0.034, 0.006]], 24));
+            s.bar("Iron", &[[0., 0., h - 0.004], [0., 0., h - 0.014], [0.012, 0., h - 0.024], [0., 0., h - 0.036], [-0.010, 0., h - 0.028]], 0.0038, 8);
             let m = if p.n > 0 { p.n as usize } else { 8 };
             for k in 0..m { let a = TAU * k as f64 / m as f64; let (c, q) = ((r - 0.026) * a.cos(), (r - 0.026) * a.sin()); s.on(at([c, q, z + 0.028]), |s| s.turned("Iron", &[[0.010, 0.], [0.036, 0.002], [0.043, 0.008], [0.0425, 0.010], [0.034, 0.005], [0.016, 0.005], [0.0165, 0.020], [0.015, 0.020], [0.014, 0.006]], 24)); candle(s, c, q, z + 0.032, 0.0145, 0.135) }
         }

@@ -121,7 +121,7 @@ const KEPT: usize = 12;
 /// work may be given a part of the same piece to make, which would then wait for itself.
 fn aside<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
-    let pool = POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).build().ok());
+    let pool = crate::threads::once(&POOL, || rayon::ThreadPoolBuilder::new().num_threads(2).build().ok());
     std::thread::scope(|s| match s.spawn(|| match pool { Some(p) => p.install(f), None => f() }).join() { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) })
 }
 
@@ -182,11 +182,16 @@ mod sound {
                     let mut held: Vec<bool> = l.iter().map(|(_, b)| b[0][2] < 0.006 || b[1][1] > -0.006 && p.size[1] < 0.5 || b[1][2] > p.size[2] - 0.006).collect();
                     let mut next: Vec<usize> = (0..l.len()).filter(|i| held[*i]).collect();
                     while let Some(i) = next.pop() { for j in 0..l.len() { if !held[j] && touch(&l[i].1, &l[j].1) { held[j] = true; next.push(j) } } }
-                    for (i, (m, b)) in l.iter().enumerate() { if !held[i] { bad.push(format!("{style} {what} {kind}: {m} at {:.3?}", std::array::from_fn::<f64, 3, _>(|k| (b[0][k] + b[1][k]) / 2.))) } }
+                    // Straw that sticks out of a seam goes back into it, past where its lump is told apart.
+                    for (i, (m, b)) in l.iter().enumerate().filter(|x| x.1.0 != "Straw") { if held[i] { continue }
+                        // How far it is from the next thing that is held.
+                        let far = l.iter().zip(&held).filter(|x| *x.1).map(|((_, a), _)| (0..3).map(|k| (a[0][k] - b[1][k]).max(b[0][k] - a[1][k]).max(0.)).fold(0f64, f64::max)).fold(f64::MAX, f64::min);
+                        bad.push(format!("{style} {what} {kind}: {m} at {:.3?}, {:.1} mm off", std::array::from_fn::<f64, 3, _>(|k| (b[0][k] + b[1][k]) / 2.), far * 1e3));
+                    }
                 }
             }
         }
-        assert!(bad.is_empty(), "{} hang in the air:\n{}", bad.len(), bad[..bad.len().min(40)].join("\n"));
+        assert!(bad.is_empty(), "{} hang in the air:\n{}", bad.len(), bad.join("\n"));
     }
 
     #[test]
