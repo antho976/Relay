@@ -96,7 +96,7 @@ impl Bench {
         let o = r + 3.4;
         let w = 8.;
         let band = [[-o, up, 3.], [-o * 0.72, up + o * 0.72, 5.], [0., up + o, 6.], [o * 0.72, up + o * 0.72, 5.], [o, up, 3.], [o * 0.8, up - o * 0.7, 5.], [10.6, z + 5., 2.], [12.6, z + 2., 1.], [12.6, z - 4.6, 1.], [9.4, z - 6.4, 1.], [9.4, z + 0.2, 0.], [-9.4, z + 0.2, 0.], [-9.4, z - 6.4, 1.], [-12.6, z - 4.6, 1.], [-12.6, z + 2., 1.], [-10.6, z + 5., 2.], [-o * 0.8, up - o * 0.7, 5.]];
-        let hold = self.drawn(&band, &[], [x - w, x + w], 0.8);
+        let hold = self.plain().drawn(&band, &[], [x - w, x + w], 0.8);
         let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.8)).collect();
         let split = [1., -1.].iter().map(|s| self.block([x - 20., s * (r - 0.2), up - 0.4], [x + 20., s * 60., up + 0.4], 0.)).collect();
         let bore = self.turned(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead);

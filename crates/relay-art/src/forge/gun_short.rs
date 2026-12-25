@@ -58,6 +58,13 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     // A rail for a light under the nose, short: a groove each side and slots across.
     for s in [-1., 1.] { tools.push(b.mill(&[[126., -21.6, 0.6], [l + 2., -21.6, 0.], [l + 2., -18.4, 0.], [126., -18.4, 0.6]], &[], if s > 0. { [9., 14.] } else { [-14., -9.] }, 0.)) }
     for i in 0..((l - 136.) / 11.).floor().max(1.) as usize { let x = 133. + i as f64 * 11.; tools.push(b.block([x, -20., -30.], [x + 5.2, 20., -23.2], 0.)) }
+    for s in [-1., 1.] {
+        let y = |d: f64| if s > 0. { [11.6 - d, 30.] } else { [-30., -11.6 + d] };
+        // A hollow over the finger's place, where it rests along the frame, with a few lines to feel; seams of the moulding.
+        tools.push(b.mill(&[[90., -20.4, 2.], [119., -20.4, 2.], [117., -25., 2.], [97., -26.2, 3.]], &[], y(0.8), 0.));
+        for i in 0..4 { let x = 101. + i as f64 * 3.6; tools.push(b.mill(&[[x, -21.2, 0.], [x + 1.4, -21.2, 0.], [x + 0.6, -24.4, 0.], [x - 0.8, -24.4, 0.]], &[], y(1.5), 0.)) }
+        tools.push(b.mill(&[[-8., -13.2, 0.], [40., -13.2, 0.], [46., -16., 0.], [46., -16.9, 0.], [39.7, -14.1, 0.], [-8., -14.1, 0.]], &[], y(0.7), 0.));
+    }
     // A well for the magazine, and the way it goes up.
     let foot = rings[rings.len() - 1];
     let well = |k: f64, o: f64| Ring { at: { let (s, c) = 17.5f64.to_radians().sin_cos(); [foot.at[0] + s * k, 0., foot.at[2] + c * k] }, long: 18.4 + o, wide: 9.6 + o, square: 5., lean: -17.5, egg: 0. };
@@ -76,13 +83,13 @@ pub fn pistol(g: &Gun, b: &mut Bench) -> Mounts {
     }
     // ---- what the thumb finds
     let stop = b.mill(&[[52., -13., 1.5], [82., -13., 1.5], [90., -16.5, 1.5], [90., -19., 1.], [68., -18.6, 2.], [52., -17., 1.5]], &[], [11., 14.2], 0.6);
-    b.rubbed("gun", "Steel", 0.7, cut(stop, (0..4).map(|i| b.block([54. + i as f64 * 2.6, 13.6, -20.], [55.2 + i as f64 * 2.6, 15., -10.], 0.)).collect()));
+    b.rubbed("gun", "Gear", 0.7, cut(stop, (0..4).map(|i| b.block([54. + i as f64 * 2.6, 13.6, -20.], [55.2 + i as f64 * 2.6, 15., -10.], 0.)).collect()));
     let safe = b.mill(&[[10., -14.5, 3.], [27., -12., 1.2], [28., -15.4, 1.2], [16., -21., 3.], [9., -20., 3.]], &[], [11., 14.6], 0.7);
-    b.rubbed("gun", "Steel", 0.7, safe);
-    let press = b.turned(&[[0., 0.], [4.2, 0.], [4.2, 2.6], [3.5, 3.2], [2.4, 2.8], [0., 2.6]], [71., 11.4, -36.5], To::Left);
-    b.rubbed("gun", "Steel", 0.8, press);
+    b.rubbed("gun", "Gear", 0.7, safe);
+    let press = b.turned(&[[0., 0.], [4.2, 0.], [4.2, 2.6], [3.5, 3.2], [2.4, 2.8], [0., 2.6]], [58., 11.4, -28.6], To::Left);
+    b.rubbed("gun", "Gear", 0.8, press);
     let lever = b.mill(&[[100., -14.2, 1.4], [112., -14.2, 1.4], [112., -18.4, 1.4], [100., -18.4, 1.4]], &[], [11., 12.9], 0.5);
-    b.add("gun", "Steel", lever);
+    b.add("gun", "Gear", lever);
     b.pins("gun", 11.6, &[[88., -23., 1.9], [63., -26., 1.7], [20., -17.5, 1.6]]);
     b.trigger("gun", [96., -28.], 22., false);
     b.joint("hammer", "gun", [5., 0., -15.]);

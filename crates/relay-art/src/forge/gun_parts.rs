@@ -67,7 +67,7 @@ impl Bench {
         // Its foot and the floor of the slots, then the teeth with their slanted sides.
         let foot = self.drawn(&[[y - 7.8, z - 1., 0.], [y + 7.8, z - 1., 0.], [y + 7.8, z + 3.2, 0.3], [y - 7.8, z + 3.2, 0.3]], &[], x, 0.5);
         self.add(bone, mat, set(foot));
-        let side = [[y - 7.8, z + 2.6, 0.], [y + 7.8, z + 2.6, 0.], [y + 10.5, z + 4.6, 0.], [y + 10.5, z + 5.6, 0.], [y + 8.4, z + 7.6, 0.], [y - 8.4, z + 7.6, 0.], [y - 10.5, z + 5.6, 0.], [y - 10.5, z + 4.6, 0.]];
+        let side = [[y - 7.8, z + 2.6, 0.], [y + 7.8, z + 2.6, 0.], [y + 10.6, z + 5.1, 0.], [y + 8.4, z + 7.6, 0.], [y - 8.4, z + 7.6, 0.], [y - 10.6, z + 5.1, 0.]];
         for i in 0..n {
             let a = from + i as f64 * STEP;
             let tooth = self.drawn(&side, &[], [a, a + TOOTH], 0.45);
@@ -106,7 +106,9 @@ impl Bench {
 
     /// The bow round a trigger: outline and hole, from the side.
     pub fn guard(&mut self, bone: &'static str, mat: &'static str, outer: &[Q], hole: &[Q], half: f64) {
-        let g = self.mill(outer, &[hole.to_vec()], [-half, half], (half * 0.42).min(1.5));
+        // Its bends run into one another, as a bow's do.
+        let bent = |l: &[Q]| -> Vec<Q> { l.iter().map(|p| if p[2] >= 5. { [p[0], p[1], 60.] } else { *p }).collect() };
+        let g = self.mill(&bent(outer), &[bent(hole)], [-half, half], (half * 0.42).min(1.5));
         self.rubbed(bone, mat, 0.25, g);
     }
 
@@ -155,7 +157,7 @@ impl Bench {
         // Its foot: how deep, and how much larger than the body ahead and to the sides.
         let base = |d: f64, o: f64| Ring { at: down(d), long: last.long + foot[1] + o, wide: last.wide + foot[2] + o, ..last };
         let foot_ = self.loft(&[base(-0.4, -0.5), base(foot[0], 0.)], [0.6, 1.4]);
-        self.rubbed("magazine", "Polymer", 0.5, foot_);
+        self.rubbed("magazine", if mat == "Gear" { "Gear" } else { "Polymer" }, 0.5, foot_);
         if round[0] > 0. {
             // Brass case, copper-coloured nose, lying nose ahead in the mouth, the next one under it at the other side.
             let (sn, c) = top.lean.to_radians().sin_cos();
@@ -166,7 +168,7 @@ impl Bench {
                 let from = -long * 0.52;
                 let at = [top.at[0] - sn * d + c * from, y, top.at[2] + c * d + sn * from];
                 let prof = [[0., 0.], [r * 0.94, 0.], [r, long * 0.02], [r * 0.99, long * 0.62], [r * 0.80, long * 0.68], [r * 0.72, long * 0.80], [r * 0.46, long * 0.92], [r * 0.14, long * 0.99], [0., long]];
-                let s = swung(self.turned(&prof, at, To::Ahead), at, 1, -top.lean);
+                let s = swung(self.turned_by(&prof, at, To::Ahead, if self.fine.seg > 1 { 20 } else { 10 }), at, 1, -top.lean);
                 self.add("magazine", "Brass", s);
             }
         }
@@ -177,11 +179,11 @@ impl Bench {
         let [x, z, h] = back;
         let l = [[x, z - 1., 0.], [x + 13., z - 1., 0.], [x + 12., z + h * 0.45, 1.], [x + 4., z + h, 1.], [x, z + h, 0.5]];
         let b = cut(self.mill(&l, &[], [-wide / 2., wide / 2.], 0.6), vec![self.block([x - 2., -1.7, z + h * 0.36], [x + 15., 1.7, z + h + 2.], 0.)]);
-        self.rubbed(bone, "Steel", 0.5, b);
+        self.rubbed(bone, "Gear", 0.5, b);
         let [x1, z1, h1] = front;
         let l = [[x1, z1 - 1., 0.], [x1 + 12., z1 - 1., 0.], [x1 + 9.5, z1 + h1 * 0.6, 2.], [x1 + 3.5, z1 + h1, 0.6], [x1, z1 + h1, 0.4]];
         let f = self.mill(&l, &[], [-1.75, 1.75], 0.4);
-        self.rubbed(bone, "Steel", 0.6, f);
+        self.rubbed(bone, "Gear", 0.6, f);
         if spots {
             for (x, y, z) in [(x, -wide * 0.27, z + h * 0.62), (x, wide * 0.27, z + h * 0.62), (x1, 0., z1 + h1 * 0.68)] {
                 let d = self.turned(&[[0., -0.5], [1.0, -0.5], [1.0, 0.12], [0.8, 0.2], [0., 0.2]], [x, y, z], To::Back);

@@ -12,16 +12,17 @@ const MM: f64 = 0.001;
 /// From the bench to the model: the muzzle to -Y, the left side to +X.
 const OUT: Xf = Xf([[0., 1., 0., 0.], [-1., 0., 0., 0.], [0., 0., 1., 0.]]);
 
-/// How finely it is made: how far a round may stand off its circle, steps in a rounded edge, points round a loft.
+/// How finely it is made: how far a round may stand off its circle, steps in a rounded edge, points round a loft, the most a
+/// corner of an outline turns in one step (degrees), and how far that may stand off.
 #[derive(Clone, Copy)]
-pub struct Fine { pub off: f64, pub seg: u32, pub loft: usize, pub turn: f64 }
+pub struct Fine { pub off: f64, pub seg: u32, pub loft: usize, pub turn: f64, pub arc: f64 }
 
 impl Fine {
     pub fn of(detail: &str) -> Fine {
         match detail {
-            "low" => Fine { off: 0.22, seg: 1, loft: 14, turn: 34. },
-            "high" => Fine { off: 0.022, seg: 3, loft: 48, turn: 10. },
-            _ => Fine { off: 0.09, seg: 1, loft: 24, turn: 20. },
+            "low" => Fine { off: 0.22, seg: 1, loft: 14, turn: 34., arc: 0.22 },
+            "high" => Fine { off: 0.022, seg: 3, loft: 48, turn: 8., arc: 0.022 },
+            _ => Fine { off: 0.09, seg: 1, loft: 28, turn: 12., arc: 0.075 },
         }
     }
 }
@@ -126,6 +127,9 @@ pub fn rect(x0: f64, z0: f64, x1: f64, z1: f64, r: f64) -> Vec<Q> { vec![[x0, z0
 impl Bench {
     pub fn new(detail: &str) -> Bench { Bench { fine: Fine::of(detail), pieces: Vec::new(), joints: Vec::new(), points: Vec::new(), boxes: Vec::new() } }
 
+    /// A bench for what is small or half hidden: its corners turn in fewer steps.
+    pub fn plain(&self) -> Bench { Bench { fine: Fine { turn: self.fine.turn.max(if self.fine.seg > 1 { 12. } else { 22. }), arc: self.fine.arc.max(if self.fine.seg > 1 { 0.03 } else { 0.14 }), ..self.fine }, ..Bench::new("game") } }
+
     /// How many sides something round has.
     pub fn sides(&self, r: f64) -> u32 {
         let n = PI / (1. - (self.fine.off / r.max(0.4)).min(0.5)).acos();
@@ -158,7 +162,7 @@ impl Bench {
             let (p, q) = ([b[0] + u[0] * back - o[0], b[1] + u[1] * back - o[1]], [b[0] + v[0] * back - o[0], b[1] + v[1] * back - o[1]]);
             let turn = PI - open;
             // No finer than a round of that size needs, nor than its own turn does.
-            let most = (turn / (2. * (1. - (self.fine.off / r).min(0.5)).acos())).ceil().max(1.);
+            let most = (turn / (2. * (1. - (self.fine.arc / r).min(0.5)).acos())).ceil().max(1.);
             let k = most.min((turn.to_degrees() / self.fine.turn).ceil()).max(1.) as usize;
             let way = if p[0] * q[1] - p[1] * q[0] > 0. { 1. } else { -1. };
             for j in 0..=k {
@@ -254,6 +258,24 @@ impl Bench {
     pub fn point(&mut self, name: &'static str, bone: &'static str, at: Q) { self.points.push(Point { name, bone, at, rot: [0.; 3] }) }
     pub fn turned_point(&mut self, name: &'static str, bone: &'static str, at: Q, rot: Q) { self.points.push(Point { name, bone, at, rot }) }
     pub fn bump(&mut self, a: Q, b: Q, lean: f64) { self.boxes.push((std::array::from_fn(|k| (a[k] + b[k]) / 2.), std::array::from_fn(|k| (b[k] - a[k]).abs()), lean)) }
+}
+
+/// About where a shape's middle is, on the bench.
+pub fn middle(of: &Shape) -> Option<Q> {
+    let mean = |p: &mut dyn Iterator<Item = Q>| -> Option<Q> { let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]); p.for_each(|p| for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]) }); (lo[0] <= hi[0]).then(|| std::array::from_fn(|k| (lo[k] + hi[k]) / 2. / MM)) };
+    match of {
+        Shape::Box { .. } => Some([0.; 3]),
+        Shape::Sheet { outer, t, .. } => mean(&mut outer.iter().flat_map(|p| [[p[0], p[1], 0.], [p[0], p[1], *t]])),
+        Shape::Lathe { prof, .. } => mean(&mut prof.iter().map(|p| [0., 0., p[1]])),
+        Shape::Tube { pts, .. } => mean(&mut pts.iter().copied()),
+        Shape::Loft { loops, .. } => mean(&mut loops.iter().flatten().copied()),
+        Shape::Solid(s) => match &**s {
+            Solid::Moved { of, xf } => middle(of).map(|p| xf.point(p.map(|x| (x * MM) as f32)).map(|x| f64::from(x) / MM)),
+            Solid::Mix { of, .. } | Solid::Bevel { of, .. } => middle(of),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// A place of the bench in the model, metres; `from` is what stands at the model's origin.
