@@ -110,7 +110,8 @@ impl Bench {
     pub fn guard(&mut self, bone: &'static str, mat: &'static str, outer: &[Q], hole: &[Q], half: f64) {
         // Its bends run into one another, as a bow's do.
         let bent = |l: &[Q]| -> Vec<Q> { l.iter().map(|p| if p[2] >= 5. { [p[0], p[1], 60.] } else { *p }).collect() };
-        let g = self.mill(&bent(outer), &[bent(hole)], [-half, half], (half * 0.42).min(1.5));
+        let fine = Bench { fine: if self.fine.turn > 30. { self.fine } else { Fine { turn: self.fine.turn.min(8.), arc: self.fine.arc.min(0.035), ..self.fine } }, ..Bench::new("game") };
+        let g = fine.mill(&bent(outer), &[bent(hole)], [-half, half], (half * 0.42).min(1.5));
         self.rubbed(bone, mat, 0.25, g);
     }
 
@@ -153,14 +154,14 @@ impl Bench {
             let mut t: Vec<Shape> = [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect();
             // A moulded one has ribs to pull it by between them, low down.
             if mat == "Polymer" { for i in 0..5 {
-                let (at, k) = ((n - 1) as f64 * (0.60 + 0.075 * i as f64), 0.);
+                let (at, k) = ((n - 1) as f64 * (0.50 + 0.092 * i as f64), 0.);
                 let (a, f) = (rings[at as usize], at.fract());
                 let b = rings[(at as usize + 1).min(n - 1)];
                 let mid = |p: f64, q: f64| p + (q - p) * f;
                 let (c, z, l) = (mid(a.at[0], b.at[0]), mid(a.at[2], b.at[2]), mid(a.long, b.long));
                 for s in [1., -1.] {
                     let y = if s > 0. { [a.wide - 0.9, 40.] } else { [-40., 0.9 - a.wide] };
-                    t.push(swung(self.block([c + l * (k - 0.21), y[0], z - 1.3], [c + l * (k + 0.27), y[1], z + 1.3], 0.), [c, 0., z], 1, -mid(a.lean, b.lean)));
+                    t.push(swung(self.block([c + l * (k - 0.72), y[0], z - 1.7], [c + l * (k + 0.74), y[1], z + 1.7], 0.), [c, 0., z], 1, -mid(a.lean, b.lean)));
                 }
             } }
             cut(body, t)

@@ -895,7 +895,9 @@ impl Engine {
                 let whole: Vec<Arc<Mesh>> = whole_parts.iter().zip(&parts).map(|(w, p)| w.as_ref().unwrap_or(p).clone()).collect();
                 let high = if t.light || !t.high.is_empty() || sculpted { Some(detailed(&asset.name, &whole, &mats, t, done.sharp, files)?) } else { None };
                 let t = &match t.auto && sculpted { true => crate::tex::sized(t, &f.mesh), false => t.clone() };
+                crate::star_gun::lay(asset, &mut f.mesh);
                 crate::tex::apply(&mut f, high, parts.len() as u32, t, if done.ao > 0. { done.ao } else { 0.1 }, &self.baked).map_err(|message| RecipeError { at: t.span.clone(), message, fix: None })?;
+                f.mesh.layers.retain(|l| l.name != crate::tex::uv::CLOSE);
                 f
             }
         };

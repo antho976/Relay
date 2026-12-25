@@ -682,7 +682,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         let (lo, hi) = height.par_iter().fold(|| (0f32, 0f32), |a, h| (a.0.min(*h), a.1.max(*h))).reduce(|| (0., 0.), |a, b| (a.0.min(b.0), a.1.max(b.1)));
         files.push((Kind::Height, Arc::new(gray(&height, side, &|i| ask.faces[i] != NONE, lo, hi))));
     }
-    if let Some((_, Small { side, v })) = scene.probes.iter().find(|(f, _)| matches!(f, Field::Edge(_))) {
+    if let Some((_, Small { side, v })) = scene.probes.iter().find(|(f, _)| matches!(f, Field::Edge(_) | Field::Crease(_))) {
         files.push((Kind::Edge, Arc::new(gray(v, *side, &|_| true, 0., 1.))));
     }
     files.extend(fine_tiles.map(|g| (Kind::Grain, Arc::new(g))));

@@ -28,24 +28,34 @@ const LETTERS: &[Letter] = &[
     ('-', &[&[[1, 3], [3, 3]]]), ('.', &[&[[2, 6], [2, 6]]]), ('>', &[&[[1, 0], [3, 3], [1, 6]]]),
 ];
 
+/// Numerals as a hand cut them two hundred years ago: feet on them, curled ends.
+#[rustfmt::skip]
+const OLD: &[Letter] = &[
+    ('1', &[&[[1, 1], [2, 1], [3, 0], [2, 6]], &[[1, 6], [3, 6]]]), ('7', &[&[[1, 1], [1, 0], [2, 0], [4, 0], [3, 2], [2, 4], [2, 6]], &[[1, 0], [1, 1]]]),
+    ('3', &[&[[1, 0], [4, 0], [2, 2], [3, 2], [4, 3], [4, 5], [3, 6], [1, 6], [0, 5]], &[[1, 0], [1, 1]]]),
+    ('8', &[&[[2, 3], [1, 2], [1, 1], [2, 0], [3, 0], [4, 1], [4, 2], [2, 3], [0, 4], [0, 5], [1, 6], [2, 6], [3, 5], [3, 4], [2, 3]]]),
+    ('9', &[&[[4, 2], [3, 3], [2, 3], [1, 2], [1, 1], [2, 0], [3, 0], [4, 1], [4, 2], [3, 4], [2, 5], [0, 6]]]),
+];
+
 /// The outlines of a line of letters, -1 to 1 both ways, and how many times as wide as high it is.
-fn outlines(text: &str) -> (Vec<Vec<[f64; 2]>>, f64) {
-    /// Half a line's width, and squares to one step of the grid.
-    const HALF: f64 = 0.46;
+fn outlines(text: &str, old: bool) -> (Vec<Vec<[f64; 2]>>, f64) {
+    /// Squares to one step of the grid.
     const FINE: usize = 5;
+    // Half a line's width; by hand it was thinner, and leant.
+    let half: f64 = if old { 0.30 } else { 0.46 };
     let one = 5.7;
-    let wide = text.chars().count() as f64 * one - (one - 4.) + 2. * HALF;
-    let high = 6. + 2. * HALF;
+    let wide = text.chars().count() as f64 * one - (one - 4.) + 2. * half;
+    let high = 6. + 2. * half;
     let mut out = Vec::new();
     for (k, c) in text.chars().enumerate() {
-        let Some(l) = LETTERS.iter().find(|l| l.0 == c) else { continue };
+        let Some(l) = OLD.iter().filter(|_| old).chain(LETTERS).find(|l| l.0 == c) else { continue };
         // How far a place is from the nearest line of it.
         let off = |x: f64, y: f64| l.1.iter().flat_map(|w| w.windows(2)).map(|s| {
             let ([ax, ay], [bx, by]) = (s[0].map(f64::from), s[1].map(f64::from));
             let (dx, dy) = (bx - ax, by - ay);
             let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0., 1.);
             (x - ax - t * dx).hypot(y - ay - t * dy)
-        }).fold(f64::MAX, f64::min) - HALF;
+        }).fold(f64::MAX, f64::min) - half;
         let (nx, ny) = (6 * FINE, 8 * FINE);
         let at = |i: usize, j: usize| [i as f64 / FINE as f64 - 1.003, j as f64 / FINE as f64 - 1.007];
         let v: Vec<f64> = (0..=ny).flat_map(|j| (0..=nx).map(move |i| (i, j))).map(|(i, j)| { let p = at(i, j); off(p[0], p[1]) }).collect();
@@ -72,7 +82,7 @@ fn outlines(text: &str) -> (Vec<Vec<[f64; 2]>>, f64) {
                 if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / d > 0.03 || (b[0] - a[0]).hypot(b[1] - a[1]) > 3. { kept.push(b) }
             }
             if kept.len() < 3 { continue }
-            out.push(kept.iter().map(|p| [(p[0] + HALF + k as f64 * one) / wide * 2. - 1., 1. - (p[1] + HALF) / high * 2.]).collect());
+            out.push(kept.iter().map(|p| [(p[0] + half + k as f64 * one) / wide * 2. - 1., 1. - (p[1] + half) / high * 2.]).collect());
         }
     }
     (out, wide / high)
@@ -93,7 +103,7 @@ pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
     // Read from the left with the muzzle to the left there, from the right with it to the right.
     let mut put = |mat: &'static str, how: How, text: &str, at: Q, high: f64| {
         let s = at[1].signum();
-        let (loops, wide) = outlines(text);
+        let (loops, wide) = outlines(text, matches!(g.kind.as_str(), "flintlock" | "shotgun"));
         let on = Field::Stamp { at: place(at, from), up: [0., 0., 1.], dir: Some([-s, 0., 0.]), size: [high * wide * 0.001, high * 0.001], loops, ring: 0., soft: 0.0002, deep: 0.004 };
         out.push(Marked { mat, how, on });
     };
@@ -143,8 +153,8 @@ pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
             put("Barrel", cut, &format!("LONG RANGE {}", lot % 5 + 1), [long - 220., -11.4, 1.], 3.6);
         }
         "shotgun" => {
-            put("Barrel", cut, &serial, [92., 24.4, 2.], 4.4);
-            put("Barrel", cut, "FIELD GRADE", [92., -24.4, 2.], 4.4);
+            put("Barrel", cut, &serial, [86., 24.4, 2.], 3.2);
+            put("Barrel", cut, "FIELD GRADE", [86., -24.4, 2.], 3.2);
         }
         "flintlock" => {
             put("Steel", cut, &format!("17{:02}", n % 90 + 10), [58., 11.2, 1.], 4.6);

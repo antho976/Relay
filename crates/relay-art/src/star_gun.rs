@@ -12,8 +12,10 @@ use crate::star_world::KitValue;
 use crate::starlib::*;
 use crate::rig::math::{turn, Trs};
 use crate::rig::{globals, Figure};
-use relay_mesh::math::{Xf, V3};
-use relay_mesh::{Data, Domain, Mesh};
+use rayon::prelude::*;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{cross, dot, unit, Xf, V3};
+use relay_mesh::{Data, Domain, EdgeKind, Edges, Mesh};
 use std::sync::Arc;
 use starlark::environment::{GlobalsBuilder, MethodsBuilder};
 use starlark::eval::Evaluator;
@@ -93,7 +95,53 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
 pub(crate) fn with_own(r: &FigureRecipe, f: &Figure) -> Mesh {
     let mut m = f.mesh.clone();
     own_space(r, f, &mut m);
+    if !r.parts.is_empty() && r.parts.iter().all(|w| is_gun(&w.part)) { looked_at(&mut m) }
     m
+}
+
+fn is_gun(p: &Part) -> bool { matches!(crate::forge::of(&p.shape), Some(Thing::Gun(_))) }
+
+/// The same for an asset, of guns alone.
+pub(crate) fn lay(a: &AssetRecipe, m: &mut Mesh) { if !a.parts.is_empty() && a.parts.iter().all(is_gun) { looked_at(m) } }
+
+/// How far ahead of the hand what one who aims looks at from near ends, metres.
+const NEAR: f32 = -0.19;
+
+/// Lays what is before the eye of one who holds it half again as fine as what is far out along the barrel, and what lies
+/// inside another part, where no one sees it, half as fine ([`crate::tex::uv::FINER`]).
+fn looked_at(m: &mut Mesh) {
+    let tree = Bvh::of(m).wide();
+    // As light falls, evenly round a face's own way.
+    let ways: [V3; 24] = std::array::from_fn(|i| { let u = (i as f32 + 0.5) / 24.; let a = 2.399_963 * i as f32; [a.cos() * u.sqrt(), a.sin() * u.sqrt(), (1. - u).sqrt()] });
+    let code: Vec<u32> = (0..m.faces()).into_par_iter().map(|t| {
+        let p: [V3; 3] = std::array::from_fn(|k| m.positions[m.corner_verts[t * 3 + k] as usize]);
+        let n = m.face_normal(t);
+        let side = unit(if n[2].abs() < 0.9 { cross([0., 0., 1.], n) } else { cross([1., 0., 0.], n) });
+        let up = cross(n, side);
+        // From its middle and near its corners.
+        let open = |w: [f32; 3]| {
+            let from: V3 = std::array::from_fn(|k| p[0][k] * w[0] + p[1][k] * w[1] + p[2][k] * w[2] + n[k] * 2e-5);
+            ways.iter().any(|d| tree.ray(from, std::array::from_fn(|k| side[k] * d[0] + up[k] * d[1] + n[k] * d[2]), 0.6).is_none())
+        };
+        if !open([1. / 3.; 3]) && ![[0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]].into_iter().any(open) { return 2 }
+        0
+    }).collect();
+    // What is hidden is so by whole smooth faces, or a barrel would be cut to ribbons where it goes into something.
+    let mut of: Vec<usize> = (0..m.faces()).collect();
+    fn root(of: &mut [usize], mut x: usize) -> usize { while of[x] != x { of[x] = of[of[x]]; x = of[x] } x }
+    let e = Edges::new(m);
+    for (f, g) in (0..e.len()).filter(|i| e.kind(m, *i) == EdgeKind::Manifold).filter_map(|i| e.twin_faces(i)) {
+        let (f, g) = (f as usize, g as usize);
+        if dot(m.face_normal(f), m.face_normal(g)) > 0.86 { let (a, b) = (root(&mut of, f), root(&mut of, g)); of[a.max(b)] = a.min(b) }
+    }
+    let mut had = vec![[0f32; 2]; m.faces()];
+    for f in 0..m.faces() { let (r, a) = (root(&mut of, f), m.face_area(f)); had[r][0] += a; if code[f] == 2 { had[r][1] += a } }
+    let code = (0..m.faces()).map(|f| {
+        let [all, hidden] = had[root(&mut of, f)];
+        let y = (0..3).map(|k| m.positions[m.corner_verts[f * 3 + k] as usize][1]).sum::<f32>() / 3.;
+        if hidden > all * 0.7 { 2 } else if y > NEAR { 3 } else { 0 }
+    }).collect();
+    m.set_layer(crate::tex::uv::CLOSE, Domain::Face, Data::U32(Arc::new(code)));
 }
 
 /// A gun on a body is painted as it was made, wherever a hand has it: its marks, its engraving and its wear are told in its

@@ -106,6 +106,8 @@ pub enum Field {
     Edge(f64),
     Cavity(f64),
     Thin(f64),
+    /// As `Edge`, but as sharp as the picture is: 1 on the very edge of a part, 0 so many metres from it.
+    Crease(f64),
     /// How far the height painted so far stands over, or lies under, what is `wide` round it: 1 at `by`.
     Raised { wide: f64, by: f64 },
     Sunk { wide: f64, by: f64 },
@@ -603,7 +605,7 @@ impl Field {
                     b.had.borrow_mut().push((p.clone(), out.to_vec()));
                 }
             }
-            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) => match s.probes.iter().find(|(f, _)| f == self) {
+            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Crease(_) => match s.probes.iter().find(|(f, _)| f == self) {
                 Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
                 None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
             },

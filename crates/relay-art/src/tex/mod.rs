@@ -10,6 +10,7 @@ pub mod bake;
 pub mod bc;
 pub mod check;
 pub mod courses;
+pub mod crease;
 pub mod field;
 pub mod grain;
 pub mod hide;
@@ -603,7 +604,13 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let missing: Vec<Field> = wanted.iter().filter(|w| !have.iter().any(|(f, _)| f == *w)).cloned().collect();
     let mut probes = have;
     probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) }));
-    probes.retain(|(f, _)| wanted.contains(f));
+    let mut sharp: Vec<Field> = Vec::new();
+    for x in painted.iter().flat_map(|m| &m.1.layers).chain(&t.over).flat_map(|l| l.fields()) {
+        x.each(&mut |x| if matches!(x, Field::Crease(_)) && !sharp.contains(x) { sharp.push(x.clone()) });
+    }
+    probes.retain(|(f, _)| wanted.contains(f) || sharp.contains(f));
+    sharp.retain(|w| !probes.iter().any(|(f, _)| f == w));
+    probes.extend(crease::pictures(&model, &sharp, &baked.faces, t.size as usize));
     bake_ms += ms(at);
     // The patterns this painting runs, with what an earlier one worked out of them on this bake.
     let noise_key = |p: &field::Pattern| *blake3::Hasher::new().update(&key).update(serde_json::to_string(p).unwrap_or_default().as_bytes()).finalize().as_bytes();
