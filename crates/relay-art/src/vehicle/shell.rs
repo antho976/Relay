@@ -392,10 +392,11 @@ impl Shell {
         let turn = |t: [u32; 3]| if l.flip { [t[0], t[2], t[1]] } else { t };
         for t in &tris { self.tri(turn(*t).map(|v| v + first), true) }
         if l.deep <= 0. { return }
-        let mut k = 0;
         for r in rims(&loops) {
             let n = r.len() as u32;
-            let mut last: Vec<u32> = (0..n).map(|i| first + k + i).collect();
+            // The rim hangs a hair under the sheet on points of its own: were it sewn on, a sparser version would pull the
+            // sheet's triangles over the edge, and they would shine as the rim does.
+            let mut last: Vec<u32> = r.iter().map(|(p, w, _)| { let w = mul(*w, up); self.own(mad(*p, w, -2e-5), w) }).collect();
             let mut ring = |me: &mut Shell, make: Rolled| {
                 let next: Vec<u32> = r.iter().map(|x| { let (p, n) = make(x); me.own(p, n) }).collect();
                 for i in 0..n as usize { let j = (i + 1) % n as usize; let q = [last[i], next[i], next[j], last[j]]; me.quad(if l.flip { [q[0], q[3], q[2], q[1]] } else { q }, true) }
@@ -406,7 +407,6 @@ impl Shell {
                 ring(self, &|(p, w, o)| { let w = mul(*w, up); (mad(mad(*p, *o, l.r * sn), w, -l.r * (1. - c)), unit(add(mul(w, c), mul(unit(*o), sn)))) });
             } }
             ring(self, &|(p, w, o)| { let w = mul(*w, up); (mad(mad(*p, *o, l.r), w, -l.r - l.deep), unit(*o)) });
-            k += n;
         }
         if l.back {
             let first = self.p.len() as u32;

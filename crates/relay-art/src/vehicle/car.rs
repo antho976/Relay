@@ -398,6 +398,8 @@ pub fn hatchback(b: &mut Rig) {
         b.on(c, M::Trim).panel(&hull, &sill_, &[], &panel);
         b.on(c, M::Paint).panel(&hull, &quarter, &[tl.clone(), disc(cap[0], cap[1], 0.075, 20)], &panel);
         b.on(c, M::Paint).panel(&hull, &disc(cap[0], cap[1], 0.075, 20), &[], &Lay { step: 0.03 * 1., ..panel });
+        // Carpet on the boot's side inside it, a net pocket on it.
+        b.on(c, M::Cabin).panel(&hull, &quarter, &[], &Lay { gap: 0.004, r: 0., deep: 0., out: 0.040, flip: true, back: false, ..panel });
         // A dark lens, a ring of light in it and a small lamp within that.
         b.on(c, M::Trim).panel(&hull, &tl, &[], &Lay { gap: 0.001, out: -0.004, deep: 0.03, ..panel });
         let mid = tl.iter().fold([0.; 2], |m, q| [m[0] + q[0] / tl.len() as f64, m[1] + q[1] / tl.len() as f64]);
@@ -407,7 +409,7 @@ pub fn hatchback(b: &mut Rig) {
         b.on(c, M::Red).panel(&hull, &part(0.95), &[part(0.80)], &lit);
         let (z0, z1) = tl.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[1]), a.1.max(q[1])));
         for (m, a, e) in [(M::Red, 0.56, 1.), (M::Amber, 0.30, 0.53), (M::Plate, 0.0, 0.27)] {
-            let o: Vec<Q> = dedup(part(0.72).iter().map(|q| [q[0], q[1].clamp(mix(z0, z1, 0.14 + 0.72 * a), mix(z0, z1, 0.14 + 0.72 * e))]).collect());
+            let o = dedup(between(&part(0.72), mix(z0, z1, 0.14 + 0.72 * a), mix(z0, z1, 0.14 + 0.72 * e)));
             b.on(c, m).panel(&hull, &o, &[], &Lay { out: 0.0005, ..lit });
         }
         // The rubber that the tailgate shuts on.
@@ -444,7 +446,8 @@ pub fn hatchback(b: &mut Rig) {
     b.bone("tailgate", c, [0., 1.60, 1.36], [1., 0., 0.]);
     let hw = body.glass.long();
     let up_g = round(&[(body.glass.col(9.45), g0, 0.01), (2. * hw - body.glass.col(9.45), g0, 0.01), (2. * hw - body.glass.col(9.45), b1, 0.02), (body.glass.col(9.45), b1, 0.02)], 2);
-    let win = drawn_in(&house, &up_g, 0.055);
+    let (lo, hi) = (body.glass.col(9.45), 2. * hw - body.glass.col(9.45));
+    let win = round(&drawn_in(&house, &[[lo, g0], [hi, g0], [hi, b1], [lo, b1]], 0.055).iter().map(|q| (q[0], q[1], 0.035)).collect::<Vec<_>>(), 4);
     let l = Lay { deep: 0.025, back: true, ..b.lay(0.10) };
     b.on("tailgate", M::Paint).panel(&house, &up_g, std::slice::from_ref(&win), &l);
     glaze(b, "tailgate", &house, &win, 0.014, 0.16);
@@ -456,6 +459,18 @@ pub fn hatchback(b: &mut Rig) {
     b.on("tailgate", M::Trim).panel(&hull, &strip, &[], &Lay { gap: 0.001, deep: 0.02, out: -0.004, ..panel });
     let mid = (bar[0] + bar[1]) / 2.;
     b.on("tailgate", M::Red).panel(&hull, &boxed(strip[0][0].min(gate[1] + 0.02), mid - 0.009, 2. * whole - gate[1] - 0.02, mid + 0.009, 0.004), &[], &Lay { gap: 0., r: 0.002, deep: 0.004, out: 0.001, ..panel });
+    // Inside it is lined, with a handle to pull it down by and the lock; two gas springs hold it up.
+    b.on("tailgate", M::Cabin).panel(&hull, &lower, &[], &Lay { gap: 0.022, r: 0.004, deep: 0.006, out: 0.042, flip: true, back: false, ..panel });
+    b.on("tailgate", M::Cabin).panel(&house, &up_g, std::slice::from_ref(&win), &Lay { gap: 0.012, r: 0.003, deep: 0.004, out: 0.028, flip: true, back: false, ..l });
+    {
+        let q = [whole, body.side.row(5.1)];
+        let f = Frame::along(mad(hull(q), way(&hull, q), -0.052), mul(way(&hull, q), -1.), [1., 0., 0.]);
+        b.on("tailgate", M::Trim).slab(&f.move_([0.30, 0.04, 0.]), &boxed(-0.070, -0.018, 0.070, 0.018, 0.010), 0., 0.010, 0.004);
+        b.on("tailgate", M::Steel).block(&f.move_([0., -0.075, 0.]), [-0.035, -0.025, -0.01], [0.035, 0.025, 0.014], 0.004);
+        let q = [body.glass.col(9.45) + 0.030, mix(g0, b1, 0.66)];
+        let to = mad(house(q), way(&house, q), -0.062);
+        for (s, tag) in [(1., "l"), (-1., "r")] { ram(b, c, "tailgate", tag, [s * (to[0] - 0.020), to[1] + 0.020, to[2] - 0.330], [s * (to[0] - 0.020), to[1], to[2]], 0.0095) }
+    }
     // A lip over its glass.
     let n = b.sides(14, 2);
     let sp: Vec<P> = (0..=n).map(|i| { let q = [mix(body.glass.col(9.7), 2. * hw - body.glass.col(9.7), i as f64 / n as f64), body.glass.row(4.30)]; add(house(q), [0., 0.045, 0.006]) }).collect();
@@ -497,6 +512,21 @@ pub fn hatchback(b: &mut Rig) {
 
 fn lerp2(a: Q, b: Q, t: f64) -> Q { [mix(a[0], b[0], t), mix(a[1], b[1], t)] }
 
+/// What of an outline lies between two heights.
+fn between(o: &[Q], low: f64, high: f64) -> Vec<Q> {
+    let cut = |o: &[Q], at: f64, up: f64| -> Vec<Q> {
+        (0..o.len()).flat_map(|i| {
+            let (a, b) = (o[i], o[(i + 1) % o.len()]);
+            let (da, db) = ((a[1] - at) * up, (b[1] - at) * up);
+            let mut v = vec![];
+            if da >= 0. { v.push(a) }
+            if da * db < 0. { v.push(lerp2(a, b, da / (da - db))) }
+            v
+        }).collect()
+    };
+    cut(&cut(o, low, 1.), high, -1.)
+}
+
 fn b_lay(step: f64, l: Lay) -> Lay { Lay { step: step * l.step / 0.075, ..l } }
 
 /// A number plate with nothing on it, in its frame.
@@ -532,12 +562,12 @@ pub fn cabin(b: &mut Rig, r: &Room) {
     // Towards who drives: their right is -x.
     let to_me = |f: Frame, out: f64| Frame { o: f.of([0., out, 0.]), x: mul(f.x, -1.), y: f.z, z: f.y };
     screen(b, c, &to_me(Frame::at([0., y + 0.40, r.dash + 0.02]).turn(0, -12.), 0.0085), 0.124, 0.066);
-    let clocks = to_me(Frame::at([r.drive, y + 0.375, r.dash - 0.035]).turn(0, -18.), 0.);
+    let clocks = to_me(Frame::at([r.drive, y + 0.385, r.dash - 0.012]).turn(0, -30.), 0.);
     b.on(c, M::Trim).block(&clocks, [-0.170, -0.056, -0.01], [0.170, 0.064, 0.010], 0.006);
     for (x, says) in [(-0.105, 0.12), (0.105, 0.)] { dial(b, c, &clocks.move_([x, 0.004, 0.010]), 0.053, says); b.on(c, M::Metal).hoop(&clocks.move_([x, 0.004, 0.010]), &[[0.053, 0.], [0.056, 0.004], [0.054, 0.007], [0.052, 0.003]], 28) }
     screen(b, c, &clocks.move_([0., 0.004, 0.010]), 0.040, 0.046);
     // A hood over them.
-    b.on(c, M::Cabin).swept(&(0..=12).map(|i| { let u = i as f64 / 6. - 1.; clocks.of([u * 0.185, 0.074 - 0.030 * u.abs().powi(4), 0.012]) }).collect::<Vec<_>>(), &|_| boxed(-0.050, -0.007, 0.030, 0.007, 0.006), clocks.y, false);
+    b.on(c, M::Cabin).swept(&(0..=12).map(|i| { let u = i as f64 / 6. - 1.; clocks.of([u * 0.185, 0.074 - 0.030 * u.abs().powi(4), 0.012]) }).collect::<Vec<_>>(), &|_| boxed(-0.028, -0.006, 0.028, 0.006, 0.005), clocks.y, false);
     // What stands in the middle: vents over a row of buttons, knobs, a slot; then down to a console between the seats.
     let mid = to_me(Frame::at([0., y + 0.415, r.dash - 0.185]).turn(0, -14.), 0.);
     b.on(c, M::Trim).slab(&mid, &boxed(-0.128, -0.100, 0.128, 0.105, 0.014), -0.10, 0.004, 0.005);
@@ -602,8 +632,25 @@ pub fn under(b: &mut Rig, z: f64, y: &[f64; 2], w: f64) {
     for x in [-0.42, 0.42] { s.block(&Frame::HERE, [x - 0.035, y[0] + 0.15, z - 0.05], [x + 0.035, y[1] - 0.2, z + 0.02], 0.01) }
     for t in [0.36, 0.52, 0.68] { let y = mix(y[0], y[1], t); s.block(&Frame::HERE, [-w, y - 0.03, z - 0.035], [w, y + 0.03, z + 0.02], 0.01) }
     s.block(&Frame::HERE, [-0.24, y[0] + 0.45, z - 0.045], [0.24, y[0] + 0.90, z + 0.05], 0.04);
-    s.tube(&curve(&[[0.12, y[0] + 0.8, z - 0.03], [0.08, -0.4, z - 0.045], [0.10, 0.6, z - 0.045], [0.30, y[1] - 0.9, z - 0.03], [0.50, y[1] - 0.3, z + 0.03]], 5), &|_| 0.028, 8);
-    s.block(&Frame::HERE, [0.02, 0.1, z - 0.085], [0.20, 0.62, z - 0.01], 0.03);
+    // Shallow beads pressed into the sheet, plugs in its holes, pads for a jack.
+    for x in [-0.53, -0.33, 0.33, 0.53] { for (a, e) in [(0.40, 0.49), (0.55, 0.65)] { s.block(&Frame::HERE, [x - 0.018, mix(y[0], y[1], a), z - 0.008], [x + 0.018, mix(y[0], y[1], e), z + 0.01], 0.006) } }
+    for x in [-0.55, 0.55] { for t in [0.33, 0.71] { b.on("chassis", M::Rubber).block(&Frame::HERE, [x - 0.05, mix(y[0], y[1], t) - 0.05, z - 0.03], [x + 0.05, mix(y[0], y[1], t) + 0.05, z], 0.008) } }
+    for (x, t) in [(-0.2, 0.43), (0.27, 0.46), (-0.27, 0.58), (0.36, 0.60)] { b.on("chassis", M::Rubber).turned(&Frame::along([x, mix(y[0], y[1], t), z - 0.001], [0., 0., -1.], [1., 0., 0.]), &[[0.026, 0.], [0.024, 0.004], [0., 0.005]], 12) }
+    // The exhaust: a pipe that jumps the beams, a pot in its middle and one behind, clamps, rubber rings to hang from, a crimped shield over it.
+    let pipe = curve(&[[0.12, y[0] + 0.8, z - 0.03], [0.08, -0.4, z - 0.050], [0.10, 0.05, z - 0.052], [0.10, 0.75, z - 0.052], [0.20, y[1] - 1.05, z - 0.045], [0.42, y[1] - 0.62, z - 0.030], [0.50, y[1] - 0.3, z + 0.03]], 5);
+    b.on("chassis", M::Metal).tube(&pipe, &|_| 0.027, 12);
+    for (at, long, wide) in [([0.10, 0.36, z - 0.060], 0.30, 0.095), ([0.40, y[1] - 0.60, z - 0.045], 0.24, 0.120)] {
+        let f = Frame { o: at, x: [1., 0., 0.], y: [0., 0., 1.], z: [0., -1., 0.] };
+        b.on("chassis", M::Metal).loft(&[(-1.0, 0.55), (-0.97, 0.92), (-0.90, 1.0), (0.90, 1.0), (0.97, 0.92), (1.0, 0.55)].map(|(t, k)| disc(0., 0., 1., 20).iter().map(|q| f.of([q[0] * wide * k, q[1] * 0.052 * k, t * long])).collect::<Vec<_>>()), true, [true; 2]);
+        for t in [-1.05, 1.05] { b.on("chassis", M::Steel).hoop(&f.move_([0., 0.008, t * long]), &[[0.029, -0.012], [0.035, -0.012], [0.035, 0.012], [0.029, 0.012]], 14) }
+        for x in [-0.8, 0.8] { b.on("chassis", M::Rubber).block(&f.move_([x * wide, 0.045, 0.]), [-0.014, -0.03, -0.012], [0.014, 0.03, 0.012], 0.006) }
+    }
+    for i in 0..22 { let v = mix(-0.55, y[1] - 1.15, i as f64 / 21.); b.on("chassis", M::Metal).block(&Frame::HERE, [-0.02, v - 0.016, z - 0.006 - 0.004 * (i % 2) as f64], [0.21, v + 0.030, z + 0.004], 0.002) }
+    // A tank before the rear axle under two straps, lines to it along one side in clips.
+    b.on("chassis", M::Trim).block(&Frame::HERE, [-0.50, y[1] - 1.42, z - 0.070], [-0.04, y[1] - 0.98, z + 0.01], 0.035);
+    for x in [-0.40, -0.14] { b.on("chassis", M::Metal).block(&Frame::HERE, [x - 0.018, y[1] - 1.45, z - 0.075], [x + 0.018, y[1] - 0.95, z - 0.066], 0.002) }
+    for (i, r) in [(0, 0.0055), (1, 0.0045), (2, 0.0045)] { let x = -0.475 + 0.022 * i as f64; b.on("chassis", M::Metal).tube(&[[x, y[0] + 0.7, z - 0.008], [x, y[1] - 1.44, z - 0.008]], &|_| r, 6) }
+    for i in 0..5 { let v = mix(y[0] + 0.85, y[1] - 1.6, i as f64 / 4.); b.on("chassis", M::Rubber).block(&Frame::HERE, [-0.49, v - 0.012, z - 0.017], [-0.415, v + 0.012, z], 0.003) }
 }
 
 /// The top of the dash, on to the foot of the screen (`foot`, from side to side as -1 to 1).

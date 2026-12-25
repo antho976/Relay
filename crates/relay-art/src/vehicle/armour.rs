@@ -48,7 +48,58 @@ fn hatch(b: &mut Rig, bone: &str, f: &Frame, r: f64, round_: bool) {
     let s = b.on(bone, M::Steel);
     for x in [-0.5, 0.5] { s.rod(f.of([x * r - 0.05, r * 0.98, 0.040]), f.of([x * r + 0.05, r * 0.98, 0.040]), 0.022, 10) }
     s.tube(&curve(&[f.of([-0.09, -r * 0.45, 0.05]), f.of([-0.08, -r * 0.45, 0.085]), f.of([0.08, -r * 0.45, 0.085]), f.of([0.09, -r * 0.45, 0.05])], 3), &|_| 0.009, 6);
-    b.on("chassis", M::Steel);
+    // Its underside: a pad for a head, a catch with its lever, bolts of the hinge.
+    let pad = Frame { o: f.of([0., 0., 0.012]), x: f.x, y: mul(f.y, -1.), z: mul(f.z, -1.) };
+    b.on(bone, M::Seat).slab(&pad, &o.iter().map(|q| [q[0] * 0.80, -q[1] * 0.80]).rev().collect::<Vec<_>>(), 0., 0.030, 0.012);
+    b.on(bone, M::Steel).block(&pad.move_([0., r * 0.88, 0.]), [-0.030, -0.022, 0.], [0.030, 0.022, 0.030], 0.004);
+    b.on(bone, M::Red).rod(pad.of([0.02, r * 0.88, 0.036]), pad.of([0.12, r * 0.80, 0.044]), 0.008, 8);
+}
+
+/// Where the roof is open for those who look out: middle, half as wide and long, whether it is round.
+const HOLES: [(Q, Q, bool); 4] = [([0.52, -0.92], [0.255, 0.255], true), ([-0.52, -0.92], [0.255, 0.255], true), ([0.45, 2.30], [0.262, 0.312], false), ([-0.45, 2.30], [0.262, 0.312], false)];
+
+/// How far a place is outside such openings.
+fn beyond(p: P, holes: &[(Q, Q, bool)]) -> f64 {
+    holes.iter().map(|(o, r, round_)| { let (x, y) = ((p[0] - o[0]).abs(), (p[1] - o[1]).abs()); if *round_ { x.hypot(y) - r[0] } else { (x - r[0]).max(y - r[1]) } }).fold(f64::MAX, f64::min)
+}
+
+/// Cut through what a bone has of one stuff over a height, with the wall of each hole down to `low`.
+fn pierce(b: &mut Rig, bone: &str, over: f64, low: f64, holes: &[(Q, Q, bool)], up: &dyn Fn(Q) -> f64) {
+    let step = b.step(0.045);
+    let s = b.on(bone, M::Paint);
+    // First so fine that some edge runs over each hole, then fine along its rim.
+    for (most, near) in [(0.45, 1.6), (0.22, 0.10)] { super::wreck::finer(s, most, &|p| p[2] > over && beyond(p, holes) < near) }
+    super::wreck::finer(s, step, &|p| p[2] > over && beyond(p, holes).abs() < 0.05);
+    super::wreck::clip(s, 0., &|p| if p[2] > over { beyond(p, holes) } else { 1. });
+    for (o, r, round_) in holes {
+        let l = if *round_ { disc(o[0], o[1], r[0], 32) } else { boxed(o[0] - r[0], o[1] - r[1], o[0] + r[0], o[1] + r[1], 0.) };
+        let row = |z: Option<f64>| -> Vec<P> { l.iter().rev().map(|q| [q[0], q[1], z.unwrap_or_else(|| up(*q) + 0.001)]).collect() };
+        b.on(bone, M::Paint).loft(&[row(Some(low)), row(None)], true, [false; 2]);
+        // A rubber lip the lid shuts on.
+        b.on(bone, M::Rubber).swept(&row(None), &|_| disc(0., 0., 0.011, 6), [0., 0., 1.], true);
+    }
+}
+
+/// A place for one under a round hatch: a tub with a seat, what he steers or reads, a lamp.
+fn post(b: &mut Rig, bone: &str, at: P, r: f64, deep: f64, steers: bool) {
+    let row = |r: f64, z: f64| -> Vec<P> { disc(at[0], at[1], r, 28).iter().rev().map(|q| [q[0], q[1], z]).collect() };
+    b.on(bone, M::Second).loft(&[row(r * 1.45, at[2] - deep), row(r * 1.45, at[2] - 0.03), row(r, at[2] - 0.03)], true, [false; 2]);
+    b.on(bone, M::Cabin).turned(&Frame::at([at[0], at[1], at[2] - deep]), &[[r * 1.46, 0.], [0., 0.001]], 20);
+    let low = at[2] - deep;
+    let tall = (deep - 0.24).min(0.44);
+    cushion(b.on(bone, M::Seat), &Frame::at([at[0], at[1] + 0.05, low + 0.16]), [0.36, 0.34, 0.12], 4., 16);
+    cushion(b.on(bone, M::Seat), &Frame::at([at[0], at[1] + 0.22, low + 0.20 + tall / 2.]).turn(0, 8.), [0.36, 0.09, tall], 4., 16);
+    b.on(bone, M::Steel).block(&Frame::at([at[0], at[1] + 0.05, low]), [-0.06, -0.10, 0.], [0.06, 0.10, 0.12], 0.01);
+    let f = Frame::along([at[0], at[1] - r * 1.05, low + deep * 0.52], [0., 0.80, 0.60], [1., 0., 0.]);
+    b.on(bone, M::Trim).block(&f, [-0.17, -0.09, -0.05], [0.17, 0.09, 0.], 0.008);
+    super::gear::screen(b, bone, &Frame { x: mul(f.x, -1.), y: mul(f.y, -1.), ..f }.move_([0.06, 0., 0.002]), 0.085, 0.062);
+    super::fit::buttons(b, bone, &f.move_([0.11, 0., 0.]), [2, 4], [0.034, 0.032]);
+    if steers {
+        let g = f.move_([0., -0.03, 0.12]);
+        b.on(bone, M::Steel).rod(f.of([0., -0.03, 0.]), g.o, 0.014, 8);
+        b.on(bone, M::Cabin).swept(&curve(&[g.of([-0.13, 0.06, 0.02]), g.of([-0.13, -0.02, 0.01]), g.of([0., -0.03, 0.]), g.of([0.13, -0.02, 0.01]), g.of([0.13, 0.06, 0.02])], 4), &|_| disc(0., 0., 0.014, 8), g.z, false);
+    }
+    b.on(bone, M::Lamp).block(&Frame::at([at[0] + r * 1.05, at[1] + 0.05, at[2] - 0.07]), [-0.025, -0.06, 0.], [0.025, 0.06, 0.02], 0.004);
 }
 
 /// The opening in its back, half as wide and as high as the ramp is, drawn `by` metres larger.
@@ -60,8 +111,11 @@ fn bay(b: &mut Rig) {
     let (y0, y1) = (0.95, 3.06);
     b.on(c, M::Second).block(&Frame::HERE, [-0.70, y0, 0.70], [0.70, y1, 0.80], 0.004);
     for i in 0..15 { let y = mix(y0 + 0.10, y1 - 0.08, i as f64 / 14.); b.on(c, M::Steel).block(&Frame::HERE, [-0.40, y - 0.012, 0.80], [0.40, y + 0.012, 0.810], 0.003) }
-    b.on(c, M::Second).block(&Frame::HERE, [-1.06, y0 - 0.03, 0.72], [1.06, y0, 1.96], 0.);
-    b.on(c, M::Second).block(&Frame::HERE, [-1.02, y0, 1.925], [1.02, y1 - 0.03, 1.95], 0.);
+    b.on(c, M::Second).slab(&Frame { o: [0., 0., 0.], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] }, &[[-0.72, 0.72], [0.72, 0.72], [0.74, 1.06], [1.19, 1.10], [1.03, 1.95], [-1.03, 1.95], [-1.19, 1.10], [-0.74, 1.06]], y0 - 0.03, y0, 0.);
+    // Its ceiling is open under the hatches.
+    let under = Frame { o: [0., 0., 1.925], x: [-1., 0., 0.], y: [0., 1., 0.], z: [0., 0., -1.] };
+    let gap = |x: f64| boxed(x - 0.262, 2.30 - 0.312, x + 0.262, 2.30 + 0.312, 0.);
+    b.on(c, M::Second).plate(&under, &boxed(-1.02, y0, 1.02, y1 - 0.03, 0.), &[gap(-0.45), gap(0.45)], 0.006, 0.);
     // A door to the front with its wheel, boxes, an extinguisher.
     b.on(c, M::Second).block(&Frame::HERE, [-0.30, y0, 0.86], [0.30, y0 + 0.03, 1.74], 0.012);
     let w = Frame { o: [0., y0 + 0.075, 1.32], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] };
@@ -73,7 +127,7 @@ fn bay(b: &mut Rig) {
         // The side: a lining, ribs, cable trays.
         b.on(c, M::Second).slab(&Frame { o: [0., 0., 0.], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] }, &[[1.20, 1.16], [1.23, 1.16], [1.05, 1.93], [1.02, 1.93]], y0, y1 - 0.03, 0.);
         b.on(c, M::Second).block(&Frame::HERE, [0.68, y0, 0.78], [0.72, y1, 1.06], 0.);
-        b.on(c, M::Second).block(&Frame::HERE, [0.68, y0, 1.04], [1.24, y1, 1.08], 0.006);
+        b.on(c, M::Second).block(&Frame::HERE, [0.68, y0, 1.04], [1.18, y1, 1.08], 0.006);
         for i in 0..4 {
             let y = y0 + 0.30 + 0.47 * i as f64;
             cushion(b.on(c, M::Seat), &Frame::at([0.74, y, 1.17]), [0.44, 0.43, 0.10], 5., 14);
@@ -109,6 +163,8 @@ pub fn carrier(b: &mut Rig) {
         let _ = g;
         b.on(c, M::Paint).add(&k.other_side());
     } }
+    pierce(b, c, 1.85, 1.93, &HOLES, &|q| mix(1.98, 2.02, (q[1] + 1.30) / 4.15));
+    for x in [0.52, -0.52] { post(b, c, [x, -0.92, 1.95], 0.26, 0.86, x > 0.) }
     // Welds along its long corners.
     for k in 1..4 {
         let line: Vec<P> = r.iter().map(|r| [r.at[k][0], r.y, r.at[k][1]]).collect();
@@ -205,6 +261,9 @@ pub fn carrier(b: &mut Rig) {
     b.on(c, M::Steel).hoop(&Frame::at(o), &[[0.80, -0.03], [0.80, 0.045], [0.74, 0.05], [0.70, 0.0]], 40);
     let half = |z: f64, k: f64| -> Vec<P> { [[0.30, -0.98], [0.62, -0.66], [0.78, 0.10], [0.70, 0.86], [0.34, 1.10], [-0.34, 1.10], [-0.70, 0.86], [-0.78, 0.10], [-0.62, -0.66], [-0.30, -0.98]].iter().map(|q| [q[0] * k, o[1] + q[1] * k, o[2] + z]).collect() };
     b.on(t, M::Paint).loft(&[half(0.05, 0.93), half(0.07, 0.99), half(0.09, 1.0), half(0.42, 0.80), half(0.44, 0.78)], true, [true; 2]);
+    let top = o[2] + 0.44;
+    pierce(b, t, top - 0.01, top - 0.05, &[([0.26, 0.55], [0.272, 0.272], true)], &|_| top);
+    post(b, t, [0.26, 0.55, top - 0.02], 0.272, 0.40, false);
     // Plates on its cheeks and flanks.
     let ring = |z: f64, k: f64, i: usize| half(z, k)[i];
     for i in [0usize, 1, 2, 3, 5, 6, 7, 8] {
@@ -241,7 +300,7 @@ pub fn carrier(b: &mut Rig) {
     for (x, z) in [(-0.105, 0.075), (0.105, 0.075), (-0.105, 0.235), (0.105, 0.235)] { b.on(t, M::Steel).stud(f.of([x, 0.172, z]), [0., 1., 0.], 0.008, 6) }
     b.on(t, M::Rubber).tube(&curve(&[f.of([0.13, 0.08, 0.12]), f.of([0.19, 0.09, 0.12]), f.of([0.20, 0.12, 0.04]), f.of([0.20, 0.16, -0.01])], 4), &|_| 0.011, 7);
     let f = Frame::at([0.26, 0.55, 2.46]);
-    b.on(t, M::Paint).turned(&f, &[[0.36, 0.], [0.36, 0.06], [0.33, 0.08], [0.30, 0.08], [0.30, 0.02]], 32);
+    b.on(t, M::Paint).hoop(&f, &[[0.36, 0.], [0.36, 0.06], [0.33, 0.08], [0.30, 0.08], [0.275, 0.07], [0.273, -0.02]], 32);
     for i in 0..7 { let g = f.turn(2, i as f64 * 45. - 45.).move_([0., -0.335, 0.075]); b.on(t, M::Paint).block(&g, [-0.07, -0.04, -0.02], [0.07, 0.05, 0.06], 0.012); b.on(t, M::Glass).block(&g, [-0.052, -0.046, 0.005], [0.052, -0.037, 0.046], 0.003) }
     b.bone("hatch_commander", t, [0.26, 0.86, 2.55], [1., 0., 0.]);
     hatch(b, "hatch_commander", &f.move_([0., 0., 0.075]), 0.275, true);
@@ -271,6 +330,18 @@ pub fn carrier(b: &mut Rig) {
     b.on(c, M::Trim).block(&f, [-0.18, -0.20, 0.046], [0.18, 0.20, 0.052], 0.);
     for (x0, y0, x1, y1) in [(-0.20, -0.22, 0.20, -0.195), (-0.20, 0.195, 0.20, 0.22), (-0.20, -0.20, -0.175, 0.20), (0.175, -0.20, 0.20, 0.20)] { b.on(c, M::Paint).block(&f, [x0, y0, 0.045], [x1, y1, 0.098], 0.004) }
     for i in 0..8 { b.on(c, M::Paint).block(&f.move_([0., -0.165 + 0.047 * i as f64, 0.076]).turn(0, 38.), [-0.178, -0.017, -0.0025], [0.178, 0.017, 0.0025], 0.001) }
+    // Its belly: plates bolted on, covers to get at what is above them, plugs, eyes to tie it down by.
+    for (y0, y1) in [(-1.15, -0.10), (0.02, 1.02), (1.14, 2.40)] {
+        b.on(c, M::Paint).block(&Frame::HERE, [-0.60, y0, 0.480], [0.60, y1, 0.505], 0.006);
+        for x in [-0.56, 0.56] { for i in 0..6 { b.on(c, M::Steel).stud([x, mix(y0 + 0.05, y1 - 0.05, i as f64 / 5.), 0.480], [0., 0., -1.], 0.014, 6) } }
+        let m = (y0 + y1) / 2.;
+        let f = Frame::along([0.24, m, 0.480], [0., 0., -1.], [1., 0., 0.]);
+        b.on(c, M::Paint).turned(&f, &[[0.17, 0.], [0.17, 0.012], [0.15, 0.016], [0., 0.016]], 24);
+        for i in 0..8 { let a = std::f64::consts::TAU * i as f64 / 8.; b.on(c, M::Steel).stud(f.of([0.145 * a.cos(), 0.145 * a.sin(), 0.015]), f.z, 0.010, 6) }
+        b.on(c, M::Steel).turned(&Frame::along([-0.30, m + 0.16, 0.480], [0., 0., -1.], [1., 0., 0.]), &[[0.045, 0.], [0.042, 0.010], [0.026, 0.011], [0.026, 0.026], [0., 0.026]], 12);
+        for x in [-0.10, -0.42] { b.on(c, M::Paint).block(&Frame::HERE, [x - 0.03, y0 + 0.10, 0.458], [x + 0.03, y1 - 0.10, 0.485], 0.008) }
+    }
+    for x in [-0.55, 0.55] { for y in [-1.20, 2.62] { b.on(c, M::Steel).tube(&(0..=10).map(|i| { let a = std::f64::consts::PI * i as f64 / 10.; [x, y + 0.06 * a.cos(), 0.50 - 0.075 * a.sin()] }).collect::<Vec<_>>(), &|_| 0.014, 8) } }
     bay(b);
     // ---- a ramp at the back, with a door in it
     b.bone("ramp", c, [0., 3.145, 0.78], [1., 0., 0.]);

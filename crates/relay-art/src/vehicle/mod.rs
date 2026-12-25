@@ -27,15 +27,15 @@ use std::sync::{Arc, Mutex};
 
 /// What there is, about how many triangles it has as it is meant, and other words for it.
 pub const KINDS: [(&str, u32, &[&str]); 9] = [
-    ("car", 194_000, &["hatchback"]),
-    ("pickup", 188_000, &["pickup truck"]),
-    ("truck", 213_000, &["lorry"]),
+    ("car", 204_000, &["hatchback"]),
+    ("pickup", 196_000, &["pickup truck"]),
+    ("truck", 221_000, &["lorry"]),
     ("motorbike", 86_000, &["motorcycle", "bike"]),
-    ("armoured", 147_000, &["armored", "carrier", "apc"]),
+    ("armoured", 172_000, &["armored", "carrier", "apc"]),
     ("rowboat", 55_000, &["rowing boat"]),
-    ("ship", 232_000, &["sailing ship"]),
-    ("hovercraft", 165_000, &[]),
-    ("spaceship", 186_000, &["starfighter"]),
+    ("ship", 256_000, &["sailing ship"]),
+    ("hovercraft", 172_000, &[]),
+    ("spaceship", 187_000, &["starfighter"]),
 ];
 
 /// How many it gets when nothing is said: as many as a game's budget for one thing seen close allows.

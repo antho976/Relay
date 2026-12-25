@@ -512,8 +512,8 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.swing("turret", 34.);
             w.turn("turret", [0.4, 1., 0.], 7.);
             w.swing("gun", -3.);
-            w.swing("hatch_commander", 105.);
-            w.swing("hatch_driver", 118.);
+            w.swing("hatch_commander", -105.);
+            w.swing("hatch_driver", -118.);
             w.swing("ramp", -128.);
             w.gone("wheel_front_l", Some(M::Rubber));
             w.sink("wheel", &|x, _| 0.13 + 0.125 * x);

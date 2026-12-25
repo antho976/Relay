@@ -236,7 +236,14 @@ impl Of<'_> {
             M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#4a4744", 0.88),
             M::Cabin => self.ready("plastic", "#26272a", |l| l.rough = Some(0.68)),
             M::Seat => self.ready("leather", if self.kind == "motorbike" { "#1a1817" } else { "#2c2724" }, |l| l.rough = Some(0.6)),
-            M::Wood => self.ready("wood", if big { "#5f4229" } else { "#6f4526" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "mahogany" }.into()); if self.state == State::Wrecked { l.color = hex("#7b6248") } else if self.kind == "rowboat" && self.state == State::Dirty { l.kind = Some("weathered".into()); l.color = hex("#77593d"); l.wear = 0.7 }; l.rough = Some(self.pick([0.40, 0.58, 0.85])); l.scale = if big { 3. } else { 1. } }),
+            M::Wood => { let mut v = self.ready("wood", if big { "#5f4229" } else { "#6f4526" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "mahogany" }.into()); if self.state == State::Wrecked { l.color = hex("#7b6248") } else if self.kind == "rowboat" && self.state == State::Dirty { l.kind = Some("weathered".into()); l.color = hex("#77593d"); l.wear = 0.7 }; l.rough = Some(self.pick([0.40, 0.58, 0.85])); l.scale = if big { 3. } else { 1. } });
+                // The boards of a flat stern run across it.
+                let across = Field::Facing([0., 1., 0.]).max(Field::Facing([0., -1., 0.])).step(0.70, 0.92);
+                let k = if big { 5. } else { 1. };
+                v.push(stain(c("#4a2a14"), drips(0.0045 * k, 0, self.seed + 81).step(0.42, 0.70) * across.clone() * 0.55));
+                v.push(stain(c("#6e4120"), drips(0.030 * k, 0, self.seed + 82).step(0.40, 0.72) * across * 0.60));
+                v
+            }
             M::Deck => self.ready("wood", if big { "#8d7450" } else { "#a27b4c" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "pine" }.into()); if self.kind == "rowboat" && self.state == State::Dirty { l.kind = Some("weathered".into()); l.color = hex("#8b7354"); l.wear = 0.75 } l.rough = Some(self.pick([0.6, 0.7, 0.88])); l.scale = if big { 2.5 } else { 1. } }),
             M::Sail => self.sail(),
             M::Rope => self.ready("rope", "#8a744f", |_| {}),
@@ -257,7 +264,7 @@ impl Of<'_> {
     fn sail(&self) -> Vec<Layer> {
         let s = self.seed;
         let base = c(["#d8ccb0", "#c2b28f", "#9f9072"][self.n()]);
-        let aft = Field::Facing([0., 1., 0.]).max(Field::Facing([0., -1., 0.])).step(0.55, 0.75);
+        let aft = (Field::Facing([0., 1., 0.]).max(Field::Facing([0., -1., 0.])) + Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])) * -1.).step(-0.06, 0.06);
         let across = |axis: u8, period: f64| Field::Wave { of: Box::new(Field::Axis(axis)), period };
         let mut v = vec![
             Layer { color: Some(Paint::Ramp(cloud(1.6, 0.62, 0.4, s + 61) * 0.6 + cloud(0.12, 0.7, 0.2, s + 62) * 0.4, vec![shade(base, 0.82, 0.05), base, shade(base, 1.10, 0.03)])), rough: Some(num(0.92)), metal: Some(num(0.)), height: Some(cloud(0.02, 0.6, 0., s + 63) * 4e-4), grain: crate::tex::grain::number("linen").map(|n| (n, 2.)), ..Layer::default() },
@@ -323,9 +330,21 @@ pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     let mats: Vec<(String, Mat)> = ms.iter().map(|m| (name(kind, state, *m), Mat { layers: of(*m).of(*m, paint, second, shines) })).collect();
     // What is hidden or black needs fewer pixels.
     let dense = ms.iter().filter_map(|m| { let k = match m { M::Trim | M::Steel => 0.6, M::Cabin | M::Seat => 0.6, M::Rubber => 0.8, M::Red | M::Amber => 0.8, _ => return None }; Some((name(kind, state, *m), k)) }).collect();
-    let margin = (size / 256).clamp(2, 64);
-    let shell = [M::Paint, M::Second].map(|m| name(kind, state, m)).into_iter().filter(|n| mats.iter().any(|m| m.0 == *n)).collect::<Vec<_>>();
-    let sets = if shines && state == State::Clean { vec![Set { name: "Body".into(), mats: vec![shell[0].clone()], size, margin }] } else { vec![Set { name: "Body".into(), mats: shell, size, margin }] };
+    // A vehicle is thousands of small pieces: wide gaps between them would leave the pieces themselves no pixels.
+    let margin = (size / 512).clamp(2, 64);
+    let mut sets: Vec<Set> = Vec::new();
+    let mut set = |called: &str, of: &[M], size: u32| {
+        let own: Vec<String> = of.iter().map(|m| name(kind, state, *m)).filter(|n| mats.iter().any(|m| m.0 == *n)).collect();
+        if !own.is_empty() { sets.push(Set { name: called.into(), mats: own, size, margin: (size / 512).clamp(2, 64) }) }
+    };
+    // Paint that shines has a set to itself.
+    if shines && state == State::Clean { set("Body", &[M::Paint], size) } else { set("Body", &[M::Paint, M::Second], size) }
+    // What it is built of, what it rolls on, and in the first set all the rest.
+    match kind {
+        "ship" => { set("Timber", &[M::Wood, M::Deck, M::Trim], size); set("Sails", &[M::Sail], size) }
+        "rowboat" => {}
+        _ => set("Running", &[M::Rubber, M::Steel, M::Metal], size),
+    }
     Texture { mats, over: vec![], size, auto: false, quick: None, margin, light: false, plain: false, high: vec![], cage: None, dense, keep: false, grain: 1., green: Green::Unreal, out: Out::Glb, lightmap: false, sets, span }
 }
 

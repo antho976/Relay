@@ -298,7 +298,7 @@ pub fn dial(b: &mut Rig, bone: &str, f: &Frame, r: f64, says: f64) {
     let ray = |a: f64| { let (s, c) = a.to_radians().sin_cos(); Frame { x: add(mul(f.x, c), mul(f.y, s)), y: sub(mul(f.y, c), mul(f.x, s)), ..*f } };
     for i in 0..21 {
         let long = if i % 2 == 0 { 0.22 } else { 0.11 };
-        let m = if i > 17 { M::Red } else { M::Plate };
+        let m = if i > 17 { M::Red } else { M::Glow };
         b.on(bone, m).block(&ray(222. - 13.2 * i as f64), [r * (0.91 - long), -r * 0.016, 0.0010], [r * 0.91, r * 0.016, 0.0021], 0.);
     }
     b.on(bone, M::Red).block(&ray(222. - 264. * says), [-r * 0.14, -r * 0.022, 0.0025], [r * 0.80, r * 0.022, 0.0036], 0.);
@@ -358,14 +358,27 @@ pub fn steering(b: &mut Rig, bone: &str, f: &Frame, r: f64) {
     s.hoop(f, &(0..=k).map(|i| { let a = TAU * i as f64 / k as f64 - 1.; [r + 0.0145 * a.cos(), 0.0165 * a.sin()] }).collect::<Vec<_>>(), n);
     let c = b.on(bone, M::Cabin);
     cushion(c, &f.move_([0., 0., -0.012]), [r * 0.72, r * 0.62, 0.055], 3.2, 16);
-    for a in [180f64, 0., 270.] {
+    // Two spokes across and one down, whichever way the frame lies.
+    let down = if f.y[2] < 0. { 90f64 } else { 270. };
+    for a in [180f64, 0., down] {
         let (sn, cs) = a.to_radians().sin_cos();
         let g = Frame { x: add(mul(f.x, cs), mul(f.y, sn)), y: sub(mul(f.y, cs), mul(f.x, sn)), ..*f };
-        let wide = if a == 270. { 0.026 } else { 0.021 };
+        let wide = if a == down { 0.026 } else { 0.021 };
         let rings: Vec<Vec<P>> = [(0.24, -0.022, 1.2), (0.6, -0.016, 1.), (0.95, -0.002, 0.8)].iter().map(|(t, z, w)| [[-wide * w, -0.007], [wide * w, -0.007], [wide * w, 0.005], [wide * w * 0.7, 0.008], [-wide * w * 0.7, 0.008], [-wide * w, 0.005]].map(|q| g.of([r * t, q[0], z + q[1]])).to_vec()).collect();
         c.loft(&rings.iter().map(|r| r.iter().rev().copied().collect::<Vec<_>>()).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>(), true, [false; 2]);
     }
     b.on(bone, M::Metal).turned(&f.move_([0., 0., 0.0145]), &[[0.026, 0.], [0.026, 0.002], [0.022, 0.0035], [0., 0.004]], 16);
+    // A seam round the leather's inside, grips where the hands lie, bright inlays, and a pad of buttons on each spoke.
+    b.on(bone, M::Trim).hoop(f, &[[r - 0.0140, 0.0035], [r - 0.0155, 0.0015], [r - 0.0155, -0.0015], [r - 0.0140, -0.0035]], n);
+    let up = if down == 90. { -1. } else { 1. };
+    for x in [-1., 1.] {
+        let l: Vec<P> = (0..=10).map(|i| { let a = (12. + 4.6 * i as f64).to_radians(); f.of([x * r * a.cos(), up * r * a.sin(), 0.]) }).collect();
+        b.on(bone, M::Seat).tube(&l, &|t| 0.0148 + 0.0034 * (std::f64::consts::PI * t).sin().powf(0.6), k.max(6));
+        b.on(bone, M::Trim).slab(&f.move_([x * r * 0.50, 0., -0.006]), &round(&[(-r * 0.115, -0.017, 0.006), (r * 0.115, -0.014, 0.006), (r * 0.115, 0.014, 0.006), (-r * 0.115, 0.017, 0.006)], 2), 0., 0.0055, 0.0015);
+        for (u, v) in [(-0.055, 0.007), (0.055, 0.007), (-0.055, -0.007), (0.055, -0.007)] { b.on(bone, M::Cabin).block(&f.move_([x * r * 0.50 + r * u, v, -0.001]), [-r * 0.040, -0.0045, 0.], [r * 0.040, 0.0045, 0.0022], 0.001) }
+        b.on(bone, M::Metal).block(&f.move_([x * r * 0.50, 0.019 * up, -0.006]), [-r * 0.13, -0.0012, 0.], [r * 0.13, 0.0012, 0.004], 0.0005);
+    }
+    b.on(bone, M::Metal).slab(&f.move_([0., -up * r * 0.66, -0.012]), &round(&[(-0.017, -r * 0.13, 0.005), (0.017, -r * 0.13, 0.005), (0.021, r * 0.13, 0.005), (-0.021, r * 0.13, 0.005)], 2), 0., 0.008, 0.001);
 }
 
 /// Round lamps behind a cover, looking along a frame's z: a deep ring, a reflector of facets, a burner in a cap and a round lens before it.
@@ -417,6 +430,8 @@ pub fn letters(s: &mut Shell, f: &Frame, text: &str, h: f64, high: f64) {
     let bow = |x: f64, y: f64, rx: f64, ry: f64, a: f64, z: f64| -> Vec<Q> { (0..=9).map(|i| { let t = (a + (z - a) * i as f64 / 9.).to_radians(); [x + rx * t.cos(), y + ry * t.sin()] }).collect() };
     let glyph = |c: char| -> Vec<Vec<Q>> { match c {
         'R' => vec![[vec![[0., 0.], [0., 1.], [0.32, 1.]], bow(0.32, 0.76, 0.26, 0.24, 90., -90.), vec![[0.02, 0.52]]].concat(), vec![[0.30, 0.52], [0.60, 0.]]],
+        'E' => vec![vec![[0.54, 1.], [0., 1.], [0., 0.], [0.54, 0.]], vec![[0., 0.52], [0.44, 0.52]]],
+        'A' => vec![vec![[0., 0.], [0.30, 1.], [0.60, 0.]], vec![[0.11, 0.34], [0.49, 0.34]]],
         'L' => vec![vec![[0., 1.], [0., 0.], [0.54, 0.]]],
         'Y' => vec![vec![[0., 1.], [0.30, 0.48], [0.60, 1.]], vec![[0.30, 0.50], [0.30, 0.]]],
         '2' => vec![[bow(0.29, 0.72, 0.28, 0.28, 168., -28.), vec![[0.01, 0.], [0.60, 0.]]].concat()],
