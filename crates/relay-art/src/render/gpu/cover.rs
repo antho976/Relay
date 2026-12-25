@@ -33,7 +33,7 @@ pub(super) fn cover(store: &mut Store, card: Card, c: &Cover) -> Result<u32, Str
         words.extend([k.metres, k.up[0], k.up[1]].map(bits));
         words.push(k.height.is_some() as u32);
         words.extend([h[0], h[1], k.share, k.patch, k.ragged, k.low, k.bed, k.path, k.mean[0], k.mean[1], k.mean[2], k.mean[3]].map(bits));
-        words.extend([open.to_bits(), bits(k.dry)]);
+        words.extend([open.to_bits(), bits(k.dry), bits(k.far)]);
         words.resize(words.len().next_multiple_of(8), 0);
     }
     store.own(card.0, card.1, &words)

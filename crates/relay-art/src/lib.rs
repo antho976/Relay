@@ -235,6 +235,12 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         if !stuffs.iter().any(|s| s.name == "Room") { stuffs.push(tex::stuff::Stuff { color: Some([0.15, 0.10, 0.065]), rough: Some(0.9), metal: Some(0.), glow: Some([glow[0], glow[1] * 0.80, glow[2] * 0.62]), power: Some(if power < 30. { power * 0.10 } else { 0.06 }), ..plain("Room") }) }
         if !stuffs.iter().any(|s| s.name == "Curtain") { stuffs.push(tex::stuff::Stuff { color: Some([0.44, 0.27, 0.14]), rough: Some(0.9), metal: Some(0.), through: 0.55, ..plain("Curtain") }) }
     }
+    // A street lamp is lit, and its panes let its light out: as thin glass does, not as a lens.
+    if let Some(at) = recipe.assets.iter().find(|a| a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: world::Kind::Prop(p), .. }) if p.what == "lamp"))).map(|a| a.span.clone()) {
+        let plain = |name: &str| tex::stuff::Stuff { name: name.into(), span: at.clone(), ..Default::default() };
+        if !stuffs.iter().any(|s| s.name == "Glass") { stuffs.push(tex::stuff::Stuff { color: Some([0.90, 0.96, 0.93]), rough: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..plain("Glass") }) }
+        if !stuffs.iter().any(|s| s.name == "Lamp") { stuffs.push(tex::stuff::Stuff { glow: Some([1., 0.50, 0.17]), power: Some(260.), ..plain("Lamp") }) }
+    }
     // Lit windows of a tower, a castle or a portal, seen from afar, glow themselves; so does the gold in a split trunk.
     for (name, glow, power) in [("Light", [1., 0.62, 0.30], 5.), ("Heart", [1., 0.50, 0.10], 9.)] {
         if stuffs.iter().any(|s| s.name == name) { continue }

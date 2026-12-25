@@ -126,7 +126,7 @@ fn one(what: Kind) -> SolidValue {
 #[allow(clippy::too_many_arguments)]
 fn building(what: &str, kind: String, size: [f64; 3], open: Vec<[f64; 4]>, round: bool, end: bool, n: u32, b: &Bound) -> anyhow::Result<KitValue> {
     if size.iter().any(|x| !(0.01..=200.).contains(x)) { anyhow::bail!("{}(): each piece is 0.01 to 200 metres a side, not {size:?}", b.fname) }
-    let k = pieces::Kit { what: what.into(), kind, size, seed: seed(b)? as u64, age: share(b, "age", 0.15)?, n, open, round, end, gable: if what == "wall" { b.f64("gable", 0.)? } else { 0. } };
+    let k = pieces::Kit { what: what.into(), kind, size, seed: seed(b)? as u64, age: share(b, "age", 0.15)?, n, open, round, end, grime: 0., foot: false, gable: if what == "wall" { b.f64("gable", 0.)? } else { 0. } };
     let names = pieces::mats(&k.what, &k.kind);
     Ok(kit(Kind::Kit(k), names))
 }
@@ -757,6 +757,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             ("sack", _) => [v(&mut d, 0.46), v(&mut d, 0.40), v(&mut d, 0.64)],
             ("cart", _) => [v(&mut d, 1.30), v(&mut d, 2.5), v(&mut d, 1.15)],
             ("tent", _) => [v(&mut d, 2.3), v(&mut d, 2.5), v(&mut d, 1.65)],
+            ("lamp", _) => [0.46, 0.46, v(&mut d, 3.9)],
             ("ladder", _) => [v(&mut d, 0.45), 0.06, v(&mut d, 2.6)],
             (_, "wine") => { let r = v(&mut d, 0.076); [r, r, v(&mut d, 0.30)] }
             (_, "potion" | "flask") => { let r = v(&mut d, 0.10); [r, r, v(&mut d, 0.17)] }

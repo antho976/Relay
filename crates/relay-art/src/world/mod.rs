@@ -42,7 +42,7 @@ world.floor(kind="flagstone"|"cobble"|"planks", length, width)   world.fence(kin
 world.portal .window .temple .paving, and world.ruin(any kit or solid): art_spec("buildings")
 world.goods(width=2.4, height=1.6, seed)   barrels, crates, sacks, jars put down before a wall that is y = 0: Wood, Iron, Sack, Rope, Clay
 world.prop(kind, size, style, age, seed)   barrel crate chest bucket book ladder sack cart tent (pitched, its door to -y: Canvas, Rope, Wood); bottle style wine potion flask jug;
-  pot style jar amphora bowl vase urn
+  pot style jar amphora bowl vase urn;  lamp a cast-iron street lamp, 3.9 m, its flame lit behind six panes: Iron Glass Lamp
 
 Materials come named for what they are: Bark Leaves Grass Stone Mortar Brick Plaster Wood Beams Shingle Slate Clay Iron Glass Cork Leather Paper (a lit house: Lamp Room Curtain). Paint
 small things with a.texture; for walls, trees and grass make tiles once: tex.tile("T_Bark", tex.like("bark", kind="oak")).
@@ -66,6 +66,7 @@ pub mod bed;
 pub mod castle;
 pub mod course;
 pub mod gothic;
+pub mod grime;
 pub mod house;
 pub mod kit;
 pub mod land;
@@ -201,13 +202,25 @@ pub fn stony(s: &crate::recipe::Shape) -> Option<&'static str> {
 
 /// The ready cover of a part of a place that nobody painted: the bark of its trees, the stone and the carving of what was built.
 pub fn bare(s: &crate::recipe::Shape, mat: &str) -> Option<&'static str> {
-    Some(match (&grown(s)?.what, mat) {
+    // A house has many walls to one material: what the first is, all are.
+    fn first(s: &crate::recipe::Shape) -> Option<&Grown> {
+        let crate::recipe::Shape::Solid(o) = s else { return None };
+        match &**o {
+            crate::recipe::Solid::Model(o) => match &**o { crate::model::Op::Copies { of, .. } => of.first().and_then(first), _ => grown(s) },
+            crate::recipe::Solid::Moved { of, .. } => first(of),
+            _ => None,
+        }
+    }
+    Some(match (&first(s)?.what, mat) {
         (Kind::Tree(t), "Bark") if !matches!(t.kind.as_str(), "birch" | "palm") => if t.kind == "dead" { "dark bark" } else { "bark" },
         (Kind::Ruin(_), "Carved" | "Stone") => "mossy ruin",
         (Kind::Gothic(_) | Kind::Castle(_), "Carved") => "carved",
         (Kind::Gothic(_) | Kind::Castle(_), "Stone") => "masonry",
         (Kind::Kit(_) | Kind::House(_), "Mortar" | "Stone") => "paving stone",
         (Kind::Kit(_) | Kind::House(_), "Plaster") => "old plaster",
+        (Kind::Kit(_) | Kind::House(_), "Brick") => "old brick",
+        (Kind::Kit(_) | Kind::House(_), "Clay") => "old tiles",
+        (Kind::Kit(_) | Kind::House(_) | Kind::Prop(_), "Wood" | "Beams") => if mat == "Wood" { "old wood" } else { "old beams" },
         (Kind::Massif(_), "Stone" | "Rock") => "cliff",
         _ => return None,
     })

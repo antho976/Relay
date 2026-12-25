@@ -18,7 +18,7 @@ pub struct Prop {
     pub age: f64,
 }
 
-pub const ALL: [&str; 11] = ["barrel", "crate", "chest", "bucket", "book", "bottle", "pot", "ladder", "sack", "cart", "tent"];
+pub const ALL: [&str; 12] = ["barrel", "crate", "chest", "bucket", "book", "bottle", "pot", "ladder", "sack", "cart", "tent", "lamp"];
 pub const BOTTLES: [&str; 4] = ["wine", "potion", "flask", "jug"];
 pub const POTS: [&str; 5] = ["jar", "amphora", "bowl", "vase", "urn"];
 
@@ -30,6 +30,7 @@ pub fn mats(what: &str) -> &'static [&'static str] {
         "ladder" => &["Wood"],
         "sack" => &["Sack", "Rope"],
         "tent" => &["Canvas", "Rope", "Wood"],
+        "lamp" => &["Iron", "Glass", "Lamp"],
         _ => &["Wood", "Iron"],
     }
 }
@@ -420,6 +421,51 @@ fn ladder(w: &mut Works, s: &Prop) {
     }
 }
 
+/// A lamp on a post, as streets have: cast iron, fluted, a lantern of six panes that widens upward, and in it a small flame over its burner.
+fn lamp(w: &mut Works, s: &Prop) {
+    let [d, _, h] = s.size;
+    let k = d / 0.46;
+    let lamp = 0.86 * k;
+    let z0 = h - lamp;
+    let round = |p: D3| p;
+    // The foot, stepped; the shaft with flutes in it, thinner to its top; rings where one casting ends in the next.
+    w.turned(0, &[[0., 0.], [d * 0.44, 0.], [d * 0.44, 0.09 * k], [d * 0.40, 0.11 * k], [d * 0.36, 0.12 * k], [d * 0.35, 0.15 * k], [d * 0.27, 0.21 * k], [d * 0.245, 0.26 * k], [d * 0.24, 0.62 * k], [d * 0.27, 0.64 * k], [d * 0.27, 0.68 * k], [d * 0.19, 0.74 * k], [d * 0.155, 0.80 * k]], 48, &|_, _| 1., &round);
+    let flute = |a: f64, i: usize| if (1..=4).contains(&i) { 1. - 0.10 * (0.5 + 0.5 * (a * 12.).cos()).powf(0.6) } else { 1. };
+    w.turned(0, &[[d * 0.155, 0.79 * k], [d * 0.150, 0.81 * k], [d * 0.128, z0 * 0.45], [d * 0.108, z0 * 0.80], [d * 0.100, z0 - 0.13 * k], [d * 0.105, z0 - 0.12 * k]], 96, &flute, &round);
+    w.turned(0, &[[d * 0.10, z0 - 0.13 * k], [d * 0.14, z0 - 0.115 * k], [d * 0.14, z0 - 0.09 * k], [d * 0.09, z0 - 0.07 * k], [d * 0.085, z0 - 0.04 * k], [d * 0.16, z0 - 0.01 * k], [d * 0.24, z0 + 0.005 * k], [d * 0.25, z0 + 0.025 * k], [0., z0 + 0.03 * k]], 32, &|_, _| 1., &round);
+    // The bar a ladder leans on.
+    let zb = z0 - 0.28 * k;
+    w.turned(0, &[[0., -0.34 * k], [0.020 * k, -0.335 * k], [0.022 * k, -0.31 * k], [0.011 * k, -0.29 * k], [0.011 * k, 0.29 * k], [0.022 * k, 0.31 * k], [0.020 * k, 0.335 * k], [0., 0.34 * k]], 12, &|_, _| 1., &move |p| [p[2], p[0], zb + p[1]]);
+    // The lantern: at each corner a bar, between them a pane that sits in the bars and does not cross them.
+    let (lo, hi) = (z0 + 0.03 * k, z0 + 0.50 * k);
+    let (r0, r1) = (d * 0.24, d * 0.43);
+    let at = move |a: f64, z: f64, off: f64| -> D3 { let r = r0 + (r1 - r0) * (z - lo) / (hi - lo) + off; [r * a.cos(), r * a.sin(), z] };
+    let bar = Cut { bevel: 0.002, rough: 0., bulge: 0., grain: 0, knock: 0. };
+    for i in 0..6 {
+        let (a, b) = (TAU * i as f64 / 6., TAU * (i + 1) as f64 / 6.);
+        let (sn, cs) = a.sin_cos();
+        let map = move |p: D3| { let q = at(a, lo + p[2], 0.); [q[0] + cs * p[0] - sn * p[1], q[1] + sn * p[0] + cs * p[1], q[2]] };
+        w.block(0, [-0.009 * k, -0.009 * k, -0.012 * k], [0.009 * k, 0.009 * k, hi - lo + 0.012 * k], &bar, &map);
+        let pane = move |p: D3| { let (u, z) = (0.03 + 0.94 * p[0], lo + (hi - lo) * p[2]); let (p, q) = (at(a, z, -0.004), at(b, z, -0.004)); [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, z] };
+        w.pane(1, [0., 0.], [1., 1.], 0., &pane);
+        // A bow of iron half way up, as the panes are two.
+        if w.level < 2 {
+            let mid = lo + (hi - lo) * 0.66;
+            let (p, q) = (at(a, mid, 0.), at(b, mid, 0.));
+            let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+            let e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+            let map = move |v: D3| [p[0] + e[0] * v[0] - e[1] * v[1], p[1] + e[1] * v[0] + e[0] * v[1], mid + v[2]];
+            w.block(0, [0., -0.005 * k, -0.005 * k], [l, 0.005 * k, 0.005 * k], &bar, &map);
+        }
+    }
+    // Its roof, six sides as the lantern has, with a vent on it and a knob.
+    w.turned(0, &[[0., hi - 0.004 * k], [r1 * 1.10, hi - 0.004 * k], [r1 * 1.16, hi + 0.012 * k], [r1 * 1.10, hi + 0.030 * k], [r1 * 0.80, hi + 0.10 * k], [r1 * 0.42, hi + 0.175 * k], [r1 * 0.40, hi + 0.19 * k]], 6, &|_, _| 1., &round);
+    w.turned(0, &[[r1 * 0.36, hi + 0.17 * k], [r1 * 0.36, hi + 0.225 * k], [r1 * 0.46, hi + 0.235 * k], [r1 * 0.40, hi + 0.265 * k], [r1 * 0.12, hi + 0.29 * k], [r1 * 0.08, hi + 0.30 * k], [r1 * 0.13, hi + 0.318 * k], [r1 * 0.08, hi + 0.335 * k], [0., lamp - 0.50 * k + hi]], 24, &|_, _| 1., &round);
+    // The burner, and over it the mantle: narrow at its foot, round, open at the top. It is the only thing that glows.
+    w.turned(0, &[[0.014 * k, lo - 0.002], [0.012 * k, lo + 0.09 * k], [0.026 * k, lo + 0.10 * k], [0.026 * k, lo + 0.115 * k], [0., lo + 0.118 * k]], 16, &|_, _| 1., &round);
+    w.turned(2, &[[0., lo + 0.121 * k], [0.016 * k, lo + 0.122 * k], [0.028 * k, lo + 0.145 * k], [0.030 * k, lo + 0.17 * k], [0.022 * k, lo + 0.215 * k], [0.010 * k, lo + 0.245 * k], [0., lo + 0.25 * k]], 20, &|_, _| 1., &round);
+}
+
 pub fn prop(s: &Prop, part: u8, level: u8) -> Result<Mesh, String> {
     let mut w = Works::new(s.seed, 0x920B, level, mats(&s.what).len());
     match s.what.as_str() {
@@ -433,6 +479,7 @@ pub fn prop(s: &Prop, part: u8, level: u8) -> Result<Mesh, String> {
         "sack" => super::yard::sack(&mut w, s),
         "cart" => super::yard::cart(&mut w, s),
         "tent" => super::tent::tent(&mut w, s),
+        "lamp" => lamp(&mut w, s),
         _ => ladder(&mut w, s),
     }
     Ok(w.mesh(part as usize))

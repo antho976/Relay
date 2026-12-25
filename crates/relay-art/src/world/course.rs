@@ -373,7 +373,7 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
         let at: Vec<[f32; 2]> = if w.at.len() == 1 { own_way(m, w.at[0], width)? } else { w.at.iter().map(|p| p.map(|x| x as f32)).collect() };
         let mut p = drawn(&at, step);
         // It winds a little of itself, and more where it is told no more than where to.
-        let bend = width * if w.at.len() == 1 { 0.25 } else { 0.55 };
+        let bend = width * if w.at.len() == 1 { 0.25 } else { 0.9 };
         let wild: Vec<[f32; 2]> = (0..p.len()).map(|i| {
             let d = i as f32 * step;
             let e = (d.min(step * (p.len() - 1) as f32 - d) / (width * 2.)).min(1.);
@@ -411,14 +411,20 @@ pub fn lay(m: &mut Map, all: &Marks, seed: u32) -> Result<(), String> {
             let z = m.h[i];
             let bed = level - depth * line.deep(at + line.shift(q)) * (1. - (d / e).powi(2)).max(0.).powf(0.7) * (0.75 + 0.5 * noise::smooth([q[0] / width * 3., q[1] / width * 3., 0.6], s ^ 23, [0; 3]).abs());
             let still = out.stills.iter().any(|p| { let v = [q[0] - p.at[0], q[1] - p.at[1]]; v[0].hypot(v[1]) < p.out(v[1].atan2(v[0])) });
+            // It lays gravel down on one side and cuts the other, by turns.
+            let side = { let (c, w) = (line.place(at), line.way(at)); (w[0] * (q[1] - c[1]) - w[1] * (q[0] - c[0])).signum() };
+            let bar = width * (0.05 + 1.5 * (side * noise::smooth([at / (width * 3.4), 0.5, 0.7], s ^ 24, [0; 3]) - 0.08).clamp(0., 0.62));
             m.h[i] = if d < e { if still { z.min(bed) } else { bed } } else if still { z } else {
-                // A shore that rises out of the water, and what a flood left of the bank behind it.
-                let edge = level + (d - e) * (0.12 + 0.10 * ((d - e) / width).min(2.));
+                // A shelf of gravel that hardly rises out of the water, the bank a flood has cut behind it, and what it left of the ground.
+                let on = (d - e - bar).max(0.);
+                let shelf = level + width * 0.015 + (d - e).min(bar) * 0.05;
+                let cut = (width * 0.055).min(1.5) * (0.75 + 0.6 * noise::smooth([q[0] / width * 0.8, q[1] / width * 0.8, 0.4], s ^ 25, [0; 3]));
+                let edge = shelf + cut * smoothstep(0., width * 0.10, on) + on * (0.05 + 0.10 * (on / width).min(2.));
                 let run = (1.5 * (z - level).abs()).clamp(width * 0.7, width * 3.2);
-                edge + (z - edge) * smoothstep(0., 1., (d - e) / run)
+                edge + (z - edge) * smoothstep(0., 1., on / run)
             };
             let splash = feet.iter().map(|(f, h)| (h * 0.7 * (1. - (at - f - 0.4 * h).abs() / (h * 1.6 + 0.5))).max(0.)).fold(0f32, f32::max);
-            wet[i] = wet[i].max(1. - smoothstep(e * 0.94, e + width * 0.24 + 0.5 + splash, d));
+            wet[i] = wet[i].max(1. - smoothstep(e * 0.94, e + width * 0.16 + 0.5 + splash, d)).max(0.47 * (1. - smoothstep(e + bar * 0.9, e + bar * 1.05 + width * 0.05, d)));
         }
         for (f, h) in &feet {
             let q = line.place(f + 0.2 * h);

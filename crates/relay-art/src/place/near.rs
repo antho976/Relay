@@ -152,11 +152,48 @@ left = [Asset("SM_NearGoods%d_NAME" % k) for k in (1, 2)]
 for k in (0, 1):
     left[k].add(world.goods([1.3, 1.9][k], seed=31 + k))
     left[k].done(collide="none")
+def bin(a, x, y, turn, k):
+    r, h = l(k, .23, .27), l(k + 3, .60, .70)
+    a.add(solid.lathe([(0, .02), (r * .86, .02), (r * .88, 0), (r * .90, .05), (r * .94, h * .33), (r * .98, h * .34), (r * .97, h * .37), (r, h * .68), (r * 1.04, h * .69), (r * 1.03, h * .72), (r * 1.04, h), (r * 1.08, h + .008), (r * 1.06, h + .02), (0, h + .015)], seg=40).move(at=(x, y, 0)), "NearGreyMetal")
+    lid = solid.lathe([(0, 0), (r * 1.13, 0), (r * 1.15, -.035), (r * 1.17, -.03), (r * 1.15, .012), (r * .75, .055), (r * .2, .075), (0, .076)], seg=40)
+    grip = solid.tube([(-.07, 0, .06), (-.055, 0, .115), (.055, 0, .115), (.07, 0, .06)], .009, seg=8)
+    for o in (lid, grip): a.add(o.move(at=(x, y, h + .03), rot=(l(k + 5, -7, 7), l(k + 6, -7, 7), turn)), "NearGreyMetal")
+    for s in (-1, 1): a.add(solid.tube([(s * r * 1.02, -.07, h * .82), (s * (r * 1.02 + .045), -.055, h * .80), (s * (r * 1.02 + .045), .055, h * .80), (s * r * 1.02, .07, h * .82)], .008, seg=8).move(at=(x, y, 0), rot=(0, 0, turn)), "NearGreyMetal")
+def sack(a, x, y, k):
+    a.add(solid.lathe([(0, 0), (.17, .0), (.235, .07), (.25, .19), (.20, .32), (.10, .41), (.035, .45), (.06, .50), (.075, .54), (0, .52)], seg=28).move(at=(x, y, 0), rot=(l(k, -9, 9), l(k + 2, -9, 9), 70 * k)), "NearBlackPlastic")
+def flat(a, x, y, w, d, turn, k, mat, z=.012):
+    a.add(solid.box((w, d, .003)).move(at=(x, y, z + .001 * k), rot=(l(k, -1.5, 1.5), l(k + 1, -1.5, 1.5), turn)), mat)
+stuff = []
+bins = Asset("SM_NearBins1_NAME")
+bin(bins, -.34, .05, 20, 1); bin(bins, .27, 0, 75, 6)
+sack(bins, .86, .04, 2)
+flat(bins, -.1, -.52, .30, .42, 28, 1, "NearPaper"); flat(bins, .7, -.45, .22, .31, -40, 2, "NearPaper")
+stuff.append(bins)
+box = Asset("SM_NearBins2_NAME")
+bin(box, .42, 0, 130, 9)
+box.add(solid.box((.52, .38, .34), at=(-.22, .04, .17), bev=.004).move(rot=(0, 0, 8)), "NearBrownPaper")
+box.add(solid.box((.40, .32, .22), at=(-.20, .06, .455), bev=.004).move(rot=(0, 0, -9)), "NearBrownPaper")
+box.add(solid.box((.05, .385, .345), at=(-.22, .04, .171)).move(rot=(0, 0, 8)), "NearCreamPaper")
+flat(box, -.3, -.42, .62, .44, 17, 0, "NearBrownPaper")
+stuff.append(box)
+for k, word in enumerate(["OPEN", "SOUP 4", "TODAY"]):
+    b = Asset("SM_NearBoard%d_NAME" % (k + 1))
+    for s in (-1, 1):
+        t = 11 * s
+        turn = 0 if s < 0 else 180
+        b.add(solid.box((.56, .022, .92), at=(0, 0, .46), bev=.003).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearBlackPaint")
+        for x in (-.285, .285): b.add(solid.box((.035, .036, 1.0), at=(x, 0, .5), bev=.004).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearWood")
+        for z in (.10, .93): b.add(solid.box((.56, .036, .04), at=(0, 0, z), bev=.004).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearWood")
+        b.add(solid.text(word, size=.45 / len(word), t=.002, font="serif").move(at=(0, -.0125, .62), rot=(90, 0, 0)).move(rot=(0, 0, turn)).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearCreamPaint")
+        for i in range(4): b.add(solid.box((l(k * 4 + i, .18, .38), .002, .012), at=(0, -.0125, .48 - .075 * i)).move(rot=(0, 0, turn)).move(at=(0, .21 * s, 0), rot=(t, 0, 0)), "NearCreamPaint")
+    stuff.append(b)
+for a in stuff: a.done(collide="none", lods="auto")
 p = world.place(g, eye=(0, 0), look=(0, 1))
 line = [(0, 0), (0, 10)]
 p.row(kerbs, line, every=1, wide=INNER, seed=5)
 p.row(ropes, line, every=11, wide=0, seed=6)
 p.row(left, line, every=13, wide=GOODS, seed=7)
+p.row(stuff, [(0, 5.5), (0, 10)], every=8.5, wide=GOODS, seed=11)
 "##;
 
 /// What its assets' names begin with.
@@ -171,6 +208,8 @@ fn street(r: &mut Recipe) {
     let house = |n: &String| r.assets.iter().any(|a| a.name == *n && a.parts.iter().any(|p| matches!(world::grown(&p.shape), Some(world::Grown { what: Kind::House(_), .. }))));
     let rows: Vec<Row> = p.items.iter().filter_map(|i| match i { Item::Row(w) if w.wide >= 4. && w.things.iter().any(house) => Some(w.clone()), _ => None }).take(4).collect();
     let eye = p.eye.as_ref().map_or([0.; 2], |e| e.at);
+    // Who set things out on the ground has furnished the street; signs and lamps over it have not.
+    let low = p.items.iter().any(|i| matches!(i, Item::Put(q) if !matches!(q.high, super::High::At(z) if z > 1.8)));
     let puts: Vec<[f64; 2]> = p.items.iter().filter_map(|i| match i { Item::Put(q) => Some(q.at), _ => None }).collect();
     let (mut made, mut items) = (Vec::new(), Vec::new());
     for (k, row) in rows.iter().enumerate() {
@@ -181,12 +220,15 @@ fn street(r: &mut Recipe) {
         let lines = own.place.take().map(|p| p.items).unwrap_or_default();
         for (i, l) in lines.into_iter().enumerate() {
             let Item::Row(mut l) = l else { continue };
+            // Every line begins where the row does, or so much farther on.
+            let on = l.line[0][1];
             l.line = row.line.clone();
+            if on > 0. { let (a, b) = (l.line[0], l.line[1]); let d = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9); let t = (on / d).min(0.5); l.line[0] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] }
             l.span = row.span.clone();
             // Ropes hang between two walls, and what stands by one is on the side that has it.
             if i == 1 && !(row.sides[0] && row.sides[1]) { continue }
             if i != 1 { l.sides = row.sides }
-            if i == 2 && !puts.is_empty() { continue }
+            if i >= 2 && low { continue }
             items.push(Item::Row(l));
         }
         made.extend(own.assets);
@@ -319,6 +361,16 @@ pub fn grow(r: &mut Recipe) {
     };
     let one = |text: &str| words(&format!("{ONE}{text}"));
     let (mut made, mut said) = one(if wood { WOOD } else { WORDS });
+    // An eye that stands high has its nearest ground far off: what a man sees at his feet is there too, only farther out. Else it looks on a bare sheet.
+    let up = p.eye.as_ref().map_or(0., |e| e.up);
+    if up > 6. && !wood {
+        for s in &mut said {
+            let turf = s.things[0].0.starts_with("SM_NearSward");
+            if !turf && !["SM_NearTussock", "SM_NearStone3", "SM_NearBush1"].contains(&s.things[0].0.as_str()) { continue }
+            s.far = s.far.map(|[a, b]| [a, b + up * if turf { 7. } else { 5. }]);
+            s.thin = s.thin.map(|t| t + up * 0.6);
+        }
+    }
     // Shrubs grow in thickets: along water, and at the edge of its trees; few stand alone.
     if let Some(alone) = said.iter().rfind(|s| s.things[0].0 == "SM_NearBush1").cloned() {
         let woods: Vec<(String, f64)> = r.assets.iter().filter(|a| super::asks(p).any(|n| *n == a.name)).filter_map(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Tree(t) if t.high > 4. => Some((a.name.clone(), 3.5)), _ => None })).collect();
@@ -328,7 +380,10 @@ pub fn grow(r: &mut Recipe) {
             // Seen from a height, as far as that shows it.
             let far = 1. + (p.eye.as_ref().map_or(0., |e| e.up) / 20.).clamp(0., 3.);
             let low = by(woods.clone(), [2., 3., 0.2], 91);
-            said.push(Strew { far: low.far.map(|[a, b]| [a, b * far]), ..low });
+            said.push(Strew { far: low.far.map(|[a, b]| [a, b * far]), ..low.clone() });
+            // Their young stand about them, thickest where the wood ends: without them every tree is as old as the next.
+            let few: Vec<(String, f64)> = woods.iter().map(|w| (w.0.clone(), 1.)).collect();
+            said.push(Strew { near: woods.iter().map(|w| (w.0.clone(), 13.)).collect(), things: few, per: 0.016, clump: 0.6, patch: Some(16.), keep: Some(1.6), scale: [0.10, 0.46], slope: [0., 38.], far: Some([5., 170. * far]), thin: None, seed: 136, ..low.clone() });
             // Where trees have stood for long some have come down, and some died where they stand.
             let (a, mut s) = one(DOWN);
             for s in &mut s { (s.near, s.far) = (woods.iter().map(|w| (w.0.clone(), 9.)).collect(), s.far.map(|[a, b]| [a, b * far])) }

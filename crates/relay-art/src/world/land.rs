@@ -232,8 +232,9 @@ fn slide(h: &mut Vec<f32>, n: usize, step: f32, steep: impl Fn(usize) -> f32 + S
 }
 
 /// Gullies down every slope: waves whose crests run downhill, each lot turned by the ones before it, so
-/// that small ones branch off the large. `long` is how far from one to the next, in places of the map.
-fn gullies(h: &mut [f32], n: usize, step: f32, long: f32, by: impl Fn(usize, f32) -> f32 + Sync, seed: u32) {
+/// that small ones branch off the large. `long` is how far from one to the next, in places of the map; `hard`: 0 round as in
+/// earth, 1 as rock breaks, two flat sides that meet in an edge.
+fn gullies(h: &mut [f32], n: usize, step: f32, long: f32, hard: f32, by: impl Fn(usize, f32) -> f32 + Sync, seed: u32) {
     let old = h.to_vec();
     let at = |x: isize, y: isize| old[y.clamp(0, n as isize - 1) as usize * n + x.clamp(0, n as isize - 1) as usize];
     h.par_iter_mut().enumerate().for_each(|(i, z)| {
@@ -260,6 +261,7 @@ fn gullies(h: &mut [f32], n: usize, step: f32, long: f32, by: impl Fn(usize, f32
         let l = re.hypot(im).max(0.25);
         // Sharp crests and round beds.
         let wave = re / l;
+        let wave = wave + ((1. - wave.clamp(-1., 1.).acos() * std::f32::consts::FRAC_2_PI) - wave) * hard;
         *z += (wave * 0.5 - (1. - wave.abs()) * 0.25) * k * long * step;
     });
 }
@@ -276,33 +278,75 @@ fn beds(z: f32, x: f32, y: f32, high: f32, seed: u32) -> f32 {
     (i + g - wave) / 6.5 * high
 }
 
-/// What is steep is rock, and rock does not lie even: buttresses with gullies between them, smaller ones on their sides, beds
-/// that stand as cliffs over ledges, and the ledges broken. Without it a mountain is what sand would be, a heap as steep as it holds.
+/// What is steep is rock, and rock does not lie even: buttresses with gullies between them, smaller ones on their sides, each
+/// broken in flat faces along its joints, beds that stand as cliffs over ledges, and fans of rubble at the foot. Without it a
+/// mountain is what sand would be, a heap as steep as it holds.
 fn crags(h: &mut Vec<f32>, n: usize, step: f32, high: f32, much: f32, seed: u32) {
     let wide = (high * 0.16).clamp(step * 6., (n - 1) as f32 * step * 0.12);
-    // How steep it is at large, for a gully's own sides count for nothing.
-    let r = ((wide * 0.3 / step) as usize).clamp(1, 40);
-    let steep: Vec<f32> = {
-        let h = &*h;
+    // How steep it is at large, for a gully's own sides count for nothing; and which way.
+    let ways = |h: &[f32], r: usize| -> Vec<[f32; 2]> {
         (0..n * n).into_par_iter().map(|i| {
             let (x, y) = (i % n, i / n);
             let (a, b, c, d) = ((x + r).min(n - 1), x.saturating_sub(r), (y + r).min(n - 1), y.saturating_sub(r));
-            let s = ((h[y * n + a] - h[y * n + b]) / ((a - b) as f32 * step)).hypot((h[c * n + x] - h[d * n + x]) / ((c - d) as f32 * step));
-            smoothstep(0.42, 0.95, s)
+            [(h[y * n + a] - h[y * n + b]) / ((a - b) as f32 * step), (h[c * n + x] - h[d * n + x]) / ((c - d) as f32 * step)]
         }).collect()
     };
+    let steep: Vec<f32> = ways(h, ((wide * 0.3 / step) as usize).clamp(1, 40)).into_par_iter().map(|g| smoothstep(0.42, 0.95, g[0].hypot(g[1]))).collect();
     let at = |i: usize| [(i % n) as f32 * step, (i / n) as f32 * step];
     let mut long = wide * 1.7;
-    for (o, k) in [0.36f32, 0.36, 0.30, 0.26].into_iter().enumerate() {
+    for (o, k) in [0.40f32, 0.22, 0.10].into_iter().enumerate() {
         if long < step * 4. { break }
         // Deep in one part of a wall and shallow in the next.
         let own = |i: usize| { let p = at(i); 0.55 + 0.9 * (0.5 + 0.7 * noise::smooth([p[0] / wide * 0.35, p[1] / wide * 0.35, 0.7 + o as f32], seed ^ 0x31, [0; 3])).clamp(0., 1.) };
-        gullies(h, n, step, long / step, |i, s| much * k * steep[i] * own(i) * s.min(1.), seed ^ 0x71 ^ (o as u32 * 977));
+        gullies(h, n, step, long / step, 0.85, |i, s| much * k * steep[i] * own(i) * s.min(1.), seed ^ 0x71 ^ (o as u32 * 977));
         long *= 0.42;
+    }
+    // Faces: what lies about one middle is one plane, leaned a little its own way, and a step where two meet that lie apart.
+    let mut l = wide * 0.62;
+    for (o, k) in [0.85f32, 0.8, 0.7].into_iter().enumerate() {
+        if l < step * 3. { break }
+        let old = h.clone();
+        let way = ways(&old, ((l * 0.35 / step) as usize).max(1));
+        let s = seed ^ 0xFACE ^ (o as u32 * 7919);
+        h.par_iter_mut().enumerate().for_each(|(i, z)| {
+            let m = steep[i];
+            if m <= 0.02 { return }
+            let p = at(i);
+            // Its sides are cracks, never quite straight.
+            let q = [p[0] / l + 0.16 * noise::smooth([p[0] / l * 1.9, p[1] / l * 1.9, 0.1], s, [0; 3]), p[1] / l + 0.16 * noise::smooth([p[0] / l * 1.9, p[1] / l * 1.9, 0.9], s, [0; 3])];
+            let c = [q[0].floor() as i32, q[1].floor() as i32];
+            // Farther down it than across it, as rock splits; the nearest and the next, with what lies between them drawn together.
+            let g = way[i];
+            let sl = g[0].hypot(g[1]).max(1e-4);
+            let d = [g[0] / sl, g[1] / sl];
+            let (mut sum, mut all) = (0f32, 0f32);
+            let mut met = [(f32::MAX, 0f32); 9];
+            let mut near = f32::MAX;
+            for b in -1..=1 { for a in -1..=1 {
+                let id = [c[0] + a, c[1] + b];
+                let r = noise::hash(id[0], id[1], o as i32, s);
+                let u = |k: i32| noise::unit(noise::hash(r as i32, k, 1, s));
+                let mid = [id[0] as f32 + 0.5 + (u(1) - 0.5) * 0.9, id[1] as f32 + 0.5 + (u(2) - 0.5) * 0.9];
+                let e = [q[0] - mid[0], q[1] - mid[1]];
+                let (down, side) = (e[0] * d[0] + e[1] * d[1], e[1] * d[0] - e[0] * d[1]);
+                let dist = (down * 0.72).hypot(side * 1.25);
+                let j = (((mid[1] * l / step).round().max(0.) as usize).min(n - 1)) * n + ((mid[0] * l / step).round().max(0.) as usize).min(n - 1);
+                let w = way[j];
+                let flat = old[j] + (w[0] * (0.82 + 0.5 * u(3)) + (u(4) - 0.5) * 0.55 * sl) * (p[0] - (j % n) as f32 * step) + (w[1] * (0.82 + 0.5 * u(5)) + (u(6) - 0.5) * 0.55 * sl) * (p[1] - (j / n) as f32 * step);
+                met[((b + 1) * 3 + a + 1) as usize] = (dist, flat);
+                near = near.min(dist);
+            } }
+            let soft = (step * 0.9 / l).max(0.02);
+            for (dist, flat) in met { let w = (-(dist - near) / soft).exp(); sum += flat * w; all += w }
+            // No face stands so far off that it would be a wall of its own.
+            let to = (sum / all - old[i]).clamp(-l * 0.6, l * 0.6);
+            *z += to * k * m * much;
+        });
+        l *= 0.40;
     }
     // Beds, tilted a little, thick and thin: a cliff, then a ledge that catches snow and scree.
     let (tx, ty) = ((noise::unit(noise::hash(1, 2, 3, seed)) - 0.5) * 0.36, (noise::unit(noise::hash(4, 5, 6, seed)) - 0.5) * 0.36);
-    for (k, (thick, by)) in [(high * 0.085, 0.95f32), (high * 0.026, 0.80)].into_iter().enumerate() {
+    for (k, (thick, by)) in [(high * 0.085, 0.95f32), (high * 0.030, 0.85)].into_iter().enumerate() {
         if thick < step * 1.5 { continue }
         h.par_iter_mut().enumerate().for_each(|(i, z)| {
             let m = steep[i];
@@ -319,23 +363,8 @@ fn crags(h: &mut Vec<f32>, n: usize, step: f32, high: f32, much: f32, seed: u32)
             *z += (g - f) * thick * by * much * m * whole;
         });
     }
-    // Broken all over, ridges rather than swells.
-    let old = h.clone();
-    h.par_iter_mut().enumerate().for_each(|(i, z)| {
-        let m = steep[i];
-        if m <= 0. { return }
-        let p = at(i);
-        let (mut sum, mut by, mut l) = (0., 1., wide * 0.55);
-        for o in 0..5 {
-            if l < step * 2.5 { break }
-            sum += by * (0.32 - noise::smooth([p[0] / l, p[1] / l, old[i] / l * 0.6], seed ^ 0x91 ^ o, [0; 3]).abs());
-            by *= 0.66;
-            l *= 0.5;
-        }
-        *z += sum * wide * 0.13 * much * m;
-    });
     // What stands steeper than rock can comes down.
-    slide(h, n, step, |_| 3.2, 0.04, 3, &mut vec![0.; n * n]);
+    slide(h, n, step, |_| 2.6, 0., 3, &mut vec![0.; n * n]);
 }
 
 /// A desert's ground: waves with a long side to the wind and a short steep one away from it.
@@ -466,8 +495,8 @@ fn raise(l: &Land) -> Result<Map, String> {
                 let hold: Vec<f32> = (0..n * n).into_par_iter().map(|i| { let (u, v) = ((i % n) as f32 / (n - 1) as f32, (i / n) as f32 / (n - 1) as f32); w.steep * (0.95 + 0.5 * fbm(u * 9., v * 9., 3, seed ^ 47)).clamp(0.6, 1.5) }).collect();
                 let deep = w.gully * (l.erode as f32).min(2.);
                 let on = |_: usize, s: f32| deep * smoothstep(0.10, 0.8, s / w.steep.min(1.2)) * s.min(1.2);
-                if n == 257 { gullies(&mut h, n, step, 22., on, seed ^ 0x61) }
-                gullies(&mut h, n, step, 11., on, seed ^ 0x62 ^ n as u32);
+                if n == 257 { gullies(&mut h, n, step, 22., 0., on, seed ^ 0x61) }
+                gullies(&mut h, n, step, 11., 0., on, seed ^ 0x62 ^ n as u32);
                 let (cut, let_) = if !w.rising && n > 257 { (0, 3) } else { match n { 0..=257 => (12, 2), 258..=513 => (5, 2), 514..=1025 => (2, 2), _ => (1, 3) } };
                 // Each round stands for as long as ground of that height takes to come and go.
                 for _ in 0..cut {
@@ -602,6 +631,99 @@ impl Halved {
     }
 }
 
+/// How far out of its even face steep rock stands at a place, in metres: blocks, each its own way out and a little askew, down to
+/// `least` metres wide, on beds that lie nearly level. By where it is in all three ways, so that a wall too steep for a map of
+/// heights to say anything about is broken as rock is and does not hang in folds like cloth.
+fn stands_out(p: V3, wide: f32, least: f32, tilt: [f32; 2], seed: u32) -> f32 {
+    let mut sum = 0.;
+    let mut l = wide;
+    let mut o = 0;
+    while l > least {
+        let s = seed ^ 0xB10C ^ (o * 7919);
+        let z = p[2] + p[0] * tilt[0] + p[1] * tilt[1];
+        let w = |k: f32| 0.22 * noise::smooth([p[0] / l * 1.3, p[1] / l * 1.3, z / l * 1.3 + k], s, [0; 3]);
+        // Taller than wide in one place, slabs in the next.
+        let tall = 1.25 + 0.7 * noise::smooth([p[0] / l * 0.21, p[1] / l * 0.21, z / l * 0.21], s ^ 5, [0; 3]);
+        let q = [p[0] / l + w(0.3), p[1] / l + w(5.1), z / (l * tall) + 0.5 * w(9.7)];
+        let c = q.map(|x| x.floor() as i32);
+        let (mut near, mut next, mut out) = (f32::MAX, f32::MAX, 0f32);
+        for k in -1..=1 { for j in -1..=1 { for i in -1..=1 {
+            let id = [c[0] + i, c[1] + j, c[2] + k];
+            let h = noise::hash(id[0], id[1], id[2], s);
+            let u = |b: u32| ((h >> b) & 1023) as f32 / 1023. - 0.5;
+            let e: V3 = [q[0] - id[0] as f32 - 0.5 - u(0) * 0.8, q[1] - id[1] as f32 - 0.5 - u(10) * 0.8, q[2] - id[2] as f32 - 0.5 - u(20) * 0.5];
+            // Squarer than round.
+            let d = e.iter().map(|x| { let x = x * x; x * x }).sum::<f32>().sqrt().sqrt();
+            if d < near {
+                next = near;
+                near = d;
+                let t = noise::hash(h as i32, 3, 1, s);
+                let v = |b: u32| ((t >> b) & 1023) as f32 / 1023. - 0.5;
+                out = v(0) * 0.62 + (e[0] * v(10) + e[1] * v(20) + e[2] * -0.35) * 0.55;
+            } else if d < next { next = d }
+        } } }
+        // A crack between two.
+        let crack = 1. - smoothstep(0., 0.10, next - near);
+        sum += (out - crack * 0.12) * l * 0.34;
+        l *= 0.42;
+        o += 1;
+    }
+    sum
+}
+
+/// One point of a land's model: where it is, which way rock stands out there and how much it may, and what the land has there (flow,
+/// soil, rock, wet, way, high).
+#[derive(Clone, Copy)]
+struct Spot { p: V3, out: V3, much: f32, has: [f32; 6] }
+
+impl Spot {
+    fn between(a: &Spot, b: &Spot) -> Spot {
+        let m = |x: V3, y: V3| -> V3 { std::array::from_fn(|k| (x[k] + y[k]) * 0.5) };
+        Spot { p: m(a.p, b.p), out: m(a.out, b.out), much: (a.much + b.much) * 0.5, has: std::array::from_fn(|k| (a.has[k] + b.has[k]) * 0.5) }
+    }
+}
+
+/// Splits what is longer than `most` metres where rock is steep, the longest side first, so that no triangle is a splinter. A map of heights
+/// has a point for so many metres of ground, and on a wall hardly any.
+fn finer(spots: &mut Vec<Spot>, tris: &mut Vec<[u32; 3]>, most: f32) {
+    let long = |s: &[Spot], a: u32, b: u32| { let (a, b) = (s[a as usize].p, s[b as usize].p); (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>() };
+    let key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    for _ in 0..7 {
+        // Each triangle's longest side first of the three; of two as long the one both its triangles would name.
+        let s = &*spots;
+        tris.par_iter_mut().for_each(|t| {
+            let l = |k: usize| { let (a, b) = (t[k], t[(k + 1) % 3]); (long(s, a, b), key(a, b)) };
+            let k = (0..3).max_by(|a, b| l(*a).partial_cmp(&l(*b)).expect("numbers")).expect("three");
+            t.rotate_left(k);
+        });
+        let mut mids: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+        for t in tris.iter() {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                if long(s, a, b) > most * most && s[a as usize].much.max(s[b as usize].much) > 0.02 { mids.insert(key(a, b), 0); }
+            }
+        }
+        if mids.is_empty() { break }
+        // Where one side is split the longest is too.
+        loop {
+            let more: Vec<(u32, u32)> = tris.par_iter().filter(|t| !mids.contains_key(&key(t[0], t[1])) && (mids.contains_key(&key(t[1], t[2])) || mids.contains_key(&key(t[2], t[0])))).map(|t| key(t[0], t[1])).collect();
+            if more.is_empty() { break }
+            more.into_iter().for_each(|k| { mids.insert(k, 0); });
+        }
+        let mut all: Vec<(u32, u32)> = mids.keys().copied().collect();
+        all.sort_unstable();
+        for k in all { mids.insert(k, spots.len() as u32); let m = Spot::between(&spots[k.0 as usize], &spots[k.1 as usize]); spots.push(m) }
+        let of = |a: u32, b: u32| mids.get(&key(a, b)).copied();
+        *tris = tris.par_iter().flat_map_iter(|&[a, b, c]| {
+            let Some(m) = of(a, b) else { return vec![[a, b, c]] };
+            let mut out = Vec::with_capacity(4);
+            match of(b, c) { Some(q) => out.extend([[m, b, q], [m, q, c]]), None => out.push([m, b, c]) }
+            match of(c, a) { Some(q) => out.extend([[m, c, q], [m, q, a]]), None => out.push([m, c, a]) }
+            out
+        }).collect();
+    }
+}
+
 /// As a model about its middle: many triangles where it is broken and few where it is even.
 pub fn mesh(l: &Land, level: u8) -> Result<Mesh, String> {
     let whole = map(l)?;
@@ -609,29 +731,84 @@ pub fn mesh(l: &Land, level: u8) -> Result<Mesh, String> {
     let n = (whole.n - 1).next_power_of_two().min(1024) + 1;
     let m: &Map = if whole.n != n { less = thinner(&whole, n); &less } else { &whole };
     let half = l.size as f32 / 2.;
-    let at = |i: u32| -> V3 { [(i as usize % n) as f32 * m.step - half, (i as usize / n) as f32 * m.step - half, m.h[i as usize]] };
-    let tris = Halved::of(m).tris((l.tris as usize >> (2 * level as usize)).max(200));
-    // The points that are used, each with what the whole land has there.
-    let mut to = vec![u32::MAX; n * n];
-    let mut from: Vec<u32> = Vec::new();
-    let tris: Vec<[u32; 3]> = tris.iter().map(|t| t.map(|v| { if to[v as usize] == u32::MAX { to[v as usize] = from.len() as u32; from.push(v) } to[v as usize] })).collect();
-    let of = |v: &Vec<f32>| Data::F32(Arc::new(from.iter().map(|i| v[*i as usize].clamp(0., 1.)).collect()));
-    let mut o = Mesh::from_triangles(from.iter().map(|i| at(*i)).collect(), &tris);
-    let uv: Vec<[f32; 2]> = tris.iter().flatten().map(|v| { let p = at(from[*v as usize]); [p[0] + half, half - p[1]] }).collect();
-    let ways: Vec<V3> = from.iter().map(|i| { let (x, y) = (*i as usize % n, *i as usize / n); let z = |x: usize, y: usize| m.h[y.min(n - 1) * n + x.min(n - 1)]; unit([-(z(x + 1, y) - z(x.saturating_sub(1), y)), -(z(x, y + 1) - z(x, y.saturating_sub(1))), 2. * m.step]) }).collect();
+    let high = l.high as f32;
+    let seed = l.seed as u32 ^ (l.seed >> 32) as u32;
+    let crag = if l.erode > 0. { way(l).crag } else { 0. };
+    let wide = (high * 0.10).clamp(m.step * 5., 46.);
+    let reach = ((wide * 0.18 / m.step) as usize).clamp(2, 8);
+    let count = (l.tris as usize >> (2 * level as usize)).max(200);
+    let spot = |i: usize| -> Spot {
+        let (x, y) = (i % n, i / n);
+        let z = |x: usize, y: usize| m.h[y * n + x];
+        let r = reach;
+        let (a, b, c, d) = ((x + r).min(n - 1), x.saturating_sub(r), (y + r).min(n - 1), y.saturating_sub(r));
+        let g = [(z(a, y) - z(b, y)) / ((a - b) as f32 * m.step), (z(x, c) - z(x, d)) / ((c - d) as f32 * m.step)];
+        // Its sides stay where the land beside it goes on, and its water and its paths where they were laid.
+        let rim = (x.min(y).min(n - 1 - x).min(n - 1 - y) as f32 / 4.).min(1.);
+        let (wet, way) = if m.wet.is_empty() { (0., 0.) } else { (m.wet[i], m.way[i]) };
+        let much = crag * smoothstep(0.62, 1.25, g[0].hypot(g[1])) * rim * (1. - 3. * (wet + way)).max(0.);
+        Spot { p: [x as f32 * m.step - half, y as f32 * m.step - half, m.h[i]], out: unit([-g[0], -g[1], 0.7]), much, has: [m.flow[i], m.soil[i], m.rock[i], wet, way, m.h[i] / high.max(1e-6)] }
+    };
+    let used = |tris: Vec<[u32; 3]>| -> (Vec<Spot>, Vec<u32>, Vec<[u32; 3]>) {
+        // The points that are used, each with what the whole land has there.
+        let mut to = vec![u32::MAX; n * n];
+        let mut from: Vec<u32> = Vec::new();
+        let tris = tris.iter().map(|t| t.map(|v| { if to[v as usize] == u32::MAX { to[v as usize] = from.len() as u32; from.push(v) } to[v as usize] })).collect();
+        (from.par_iter().map(|i| spot(*i as usize)).collect(), from, tris)
+    };
+    let cut = Halved::of(m);
+    let (mut spots, mut from, mut tris) = used(cut.tris(if crag > 0. { count * 11 / 20 } else { count }));
+    let area = |s: &[Spot], t: &[u32; 3]| { let [a, b, c] = t.map(|i| s[i as usize].p); let (e, f): (V3, V3) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k])); 0.5 * ((e[1] * f[2] - e[2] * f[1]).powi(2) + (e[2] * f[0] - e[0] * f[2]).powi(2) + (e[0] * f[1] - e[1] * f[0]).powi(2)).sqrt() };
+    let steep: f32 = tris.par_iter().filter(|t| t.iter().any(|i| spots[*i as usize].much > 0.02)).map(|t| area(&spots, t)).sum();
+    if steep > 0. {
+        // As fine as what is left of its triangles goes.
+        let mut most = (steep / (count as f32 * 0.55) / 0.30).sqrt();
+        let (was, first) = (spots.clone(), tris.clone());
+        loop {
+            finer(&mut spots, &mut tris, most);
+            if tris.len() <= count { break }
+            (spots, tris) = (was.clone(), first.clone());
+            most *= 1.12;
+        }
+        let u = |a: i32| (noise::unit(noise::hash(a, a + 1, a + 2, seed)) - 0.5) * 0.36;
+        let tilt = [u(1), u(4)];
+        spots.par_iter_mut().filter(|s| s.much > 0.).for_each(|s| {
+            let out = stands_out(s.p, wide, most * 1.3, tilt, seed) * s.much;
+            s.p = std::array::from_fn(|k| s.p[k] + s.out[k] * out);
+        });
+    } else if crag > 0. { (spots, from, tris) = used(cut.tris(count)) }
+    let of = |k: usize, by: f32| Data::F32(Arc::new(spots.iter().map(|s| s.has[k].clamp(0., 1.) * by).collect()));
+    // By the map where that is what it stands on, and by its own triangles where it is broken.
+    let mut ways = vec![[0f32; 3]; spots.len()];
+    for t in &tris {
+        let [a, b, c] = t.map(|i| spots[i as usize].p);
+        let (e, f): (V3, V3) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
+        let g = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+        for i in t { (0..3).for_each(|k| ways[*i as usize][k] += g[k]) }
+    }
+    ways.par_iter_mut().enumerate().for_each(|(i, w)| {
+        let own = unit(*w);
+        *w = if i < from.len() && spots[i].much < 0.5 {
+            let (x, y) = (from[i] as usize % n, from[i] as usize / n);
+            let z = |x: usize, y: usize| m.h[y.min(n - 1) * n + x.min(n - 1)];
+            let map = unit([-(z(x + 1, y) - z(x.saturating_sub(1), y)), -(z(x, y + 1) - z(x, y.saturating_sub(1))), 2. * m.step]);
+            unit(std::array::from_fn(|k| map[k] + (own[k] - map[k]) * spots[i].much * 2.))
+        } else { own };
+    });
+    let mut o = Mesh::from_triangles(spots.iter().map(|s| s.p).collect(), &tris);
+    let uv: Vec<[f32; 2]> = tris.iter().flatten().map(|v| { let p = spots[*v as usize].p; [p[0] + half, half - p[1]] }).collect();
     let f = o.faces();
     o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
     o.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; f])));
     o.set_layer("soft", Domain::Face, Data::F32(Arc::new(vec![1.; f])));
     o.set_layer("normal", Domain::Point, Data::V3(Arc::new(ways)));
-    for (name, v) in [("flow", &m.flow), ("soil", &m.soil), ("rock", &m.rock)] { o.set_layer(&format!("{MARK}{name}"), Domain::Point, of(v)) }
+    for (k, name) in ["flow", "soil", "rock"].into_iter().enumerate() { o.set_layer(&format!("{MARK}{name}"), Domain::Point, of(k, 1.)) }
     if !m.wet.is_empty() {
         // Said in the colour of its points: B how wet, A how much of a path, halved so that a full A still says there is neither.
-        o.set_layer(crate::finish::OWN[2], Domain::Point, of(&m.wet));
-        o.set_layer(crate::model::WIND, Domain::Point, Data::F32(Arc::new(from.iter().map(|i| m.way[*i as usize].clamp(0., 1.) * 0.5).collect())));
+        o.set_layer(crate::finish::OWN[2], Domain::Point, of(3, 1.));
+        o.set_layer(crate::model::WIND, Domain::Point, of(4, 0.5));
     }
-    let high = l.high as f32;
-    o.set_layer(&format!("{MARK}high"), Domain::Point, Data::F32(Arc::new(from.iter().map(|i| (m.h[*i as usize] / high.max(1e-6)).clamp(0., 1.)).collect())));
+    o.set_layer(&format!("{MARK}high"), Domain::Point, of(5, 1.));
     Ok(o)
 }
 

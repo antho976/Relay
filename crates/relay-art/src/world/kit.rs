@@ -33,6 +33,11 @@ pub struct Kit {
     pub gable: f64,
     /// A fence with a post at its far end too.
     pub end: bool,
+    /// How dirty years in a street made a wall, and whether it stands on the ground: [`super::grime`].
+    #[serde(skip_serializing_if = "flat")]
+    pub grime: f64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub foot: bool,
 }
 
 fn flat(x: &f64) -> bool { *x == 0. }
@@ -1042,5 +1047,5 @@ pub fn kit(k: &Kit, part: u8, level: u8) -> Result<Mesh, String> {
         "floor" => floor(&mut w, k),
         _ => fence(&mut w, k),
     }
-    Ok(w.mesh(part as usize))
+    Ok(super::grime::lay(w.mesh(part as usize), k, part, level))
 }

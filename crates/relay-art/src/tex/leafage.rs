@@ -200,16 +200,23 @@ fn needles(color: V3, other: V3, pine: bool) -> [Vec<u8>; 2] {
         let mid = y + h / 2.;
         // Two are full, one has young ends, one is old and has lost some.
         let (dry, young) = ([0.12, 0.05, 0.10, 0.55][k], [0.8, 1.2, 0.7, 0.4][k]);
-        let one = |p: &[[f32; 2]], bark: f32, s: &mut Sheet, d: &mut Dice| twig(s, &Twig { p, long: 32., wide: 2.7, step: 1.12, open: [0.62, 1.12], bark, young, dry }, &c, d);
-        let n = [11, 12, 10, 9][k];
+        let one = |p: &[[f32; 2]], bark: f32, s: &mut Sheet, d: &mut Dice| twig(s, &Twig { p, long: 20., wide: 2.4, step: 0.62, open: [0.42, 1.30], bark, young, dry }, &c, d);
+        // Needles stand short and thick all round a twig, so it is twigs that fill the picture: long ones in two rows are a fern's.
+        let n = [17, 18, 16, 13][k];
         let mut side = if k % 2 == 0 { 1f32 } else { -1. };
         // Those nearest its foot first: each lies over the one behind it.
         for i in 0..n {
             let t = 0.05 + 0.80 * (i as f32 + d.from(-0.25, 0.25) as f32) / n as f32;
             let a = d.from(0.66, 0.92) as f32;
-            let reach = (h * 0.5 - 24.) / a.sin();
+            let reach = (h * 0.5 - 16.) / a.sin();
             let long = (reach * (1.08 - 0.80 * t)).min(w * (0.96 - t)) * d.from(0.72, 1.) as f32;
-            one(&bent([x + w * t.max(0.012), mid], a * side, -0.42 * side, long.max(30.), 5), 2.2, &mut s, &mut d);
+            let p = bent([x + w * t.max(0.012), mid], a * side, -0.42 * side, long.max(30.), 5);
+            // The longest have twigs of their own.
+            if long > 110. { for (j, turn) in [(1, 0.7f32), (2, -0.7), (3, 0.65)] {
+                let e = (p[j][1] - p[j - 1][1]).atan2(p[j][0] - p[j - 1][0]);
+                one(&bent(p[j], e + turn * side, -turn * 0.4 * side, long * 0.26 * d.from(0.7, 1.1) as f32, 2), 1.4, &mut s, &mut d);
+            } }
+            one(&p, 2.2, &mut s, &mut d);
             side = -side;
         }
         let sway = d.from(-0.05, 0.05) as f32;

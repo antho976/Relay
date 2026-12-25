@@ -870,6 +870,14 @@ fn fir(s: &Tree, level: u8, part: u8) -> (Skin, Leaves) {
                 out.spray(from, way(to), way(plus(up, times(side, 0.8 * (luck(3.) - 0.5)))), [long(to) * 1.06, wide_], [0.10 * (1. - t), 0.55], if level == 2 { 2 } else { 1 }, BOUGHS[i % 2], luck(5.) < 0.5, lit, [0.25 + 0.25 * t as f32, 0.6 + 0.25 * t as f32], phase as f32);
                 continue;
             }
+            // Round the stem itself short twigs stand from the bough's own foot, over and under it: it is seen through them here and there and not from top to bottom.
+            if part == 1 && t > 0.10 && t < 0.97 && luck(11.) < 0.45 + 0.55 * t {
+                let near = high * 0.030 * (1.2 - 0.6 * t) * (0.8 + 0.5 * luck(12.));
+                for (s, k) in [(1., 13.), (-1., 14.)] {
+                    let dir = way(plus(plus(times(out_way, 0.9), times(side, 1.1 * s * luck(k))), [0., 0., s * 0.75 - 0.15]));
+                    out.spray(at0, dir, way(plus(out_way, times(side, 0.9 * (luck(k + 3.) - 0.5)))), [near * 1.5, near * 0.60], [0.10, 0.45], 1, SHOOTS[(luck(k + 5.) * 4.) as usize % 4], s < 0., lit, [0.05, 0.2], phase as f32);
+                }
+            }
             // Shoots both sides of it, longest a third of the way out, and one at its end. Deep in the crown, where no light
             // comes, they are bare twigs, more of them the lower the bough.
             let gap = high * 0.0125 * larger;

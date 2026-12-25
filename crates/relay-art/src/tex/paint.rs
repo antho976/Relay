@@ -467,7 +467,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let mut fine: Vec<String> = Vec::new();
     for f in &named {
         if let Field::Noise(p) = f {
-            if scene.courses.is_empty() && ask.tile.is_none() && matches!(p.kind, super::field::Kind::Bricks | super::field::Kind::Brick) {
+            if scene.courses.is_empty() && ask.tile.is_none() && matches!(p.kind, super::field::Kind::Bricks | super::field::Kind::Brick | super::field::Kind::Heads) {
                 scene.courses = super::courses::of(body, scene.frames.len());
             }
             if p.finest() < 2. * px as f64 && p.kind != super::field::Kind::Scratches {

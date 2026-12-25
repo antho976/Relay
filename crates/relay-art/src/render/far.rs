@@ -152,6 +152,10 @@ impl Mist {
         }
         let thick = thick + sheets * 0.8 * self.ask.uneven * (1. - self.ask.flat);
         // Two thirds are hidden in as far as one sees.
+        // It gathers in banks, and between two the ground lies open: a film of one thickness has no place and no size.
+        let g = self.stir.at([q[0] * 0.31 + 2.1, q[1] * 0.31 + 7.7, 1.3]);
+        let bank = 0.10 + 1.75 * crate::sculpt::grid::smoothstep(-0.30, 0.42, g[0] + 0.35 * a[1]);
+        let thick = thick * (1. + self.ask.uneven * (1. - self.ask.flat) * (bank - 1.));
         thick * (1. + self.ask.uneven * (1. - self.ask.flat * 0.6) * (b[1] * 0.8 + c[0] * 0.4)).max(0.05) / self.ask.thick
     }
 }
