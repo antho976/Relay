@@ -29,6 +29,11 @@ const DRAWN_BY: &str = "render 8";
 /// The longer side of what an agent is shown, in pixels: about 800 tokens.
 const SHOWN: usize = 768;
 
+/// A figure as it is drawn, its key, and as it was made.
+type Seen = (Arc<Figure>, [u8; 32], Arc<Figure>);
+/// A clip that is shown: the key of its figure where that is a recipe's, the figure, its name.
+type Shown = (Option<[u8; 32]>, Arc<Figure>, String);
+
 /// What was read for one picture, each once, and what it all was, for its key.
 struct Reader<'a> {
     service: &'a Service,
@@ -41,7 +46,7 @@ struct Reader<'a> {
     /// A draft: what is not painted yet is painted small.
     small: std::cell::Cell<bool>,
     /// Its figures as they are drawn, each with its key and as it was made: that is what is looked over for faults.
-    made: RefCell<Vec<(Arc<Figure>, [u8; 32], Arc<Figure>)>>,
+    made: RefCell<Vec<Seen>>,
     /// All of each figure is made, whatever of it is seen.
     all: bool,
     /// The clips of its figures that were not made for it.
@@ -321,10 +326,10 @@ struct Set<'a> {
 }
 
 /// The clips a strip or a film of it shows, each with its figure as that was made.
-fn shown_clips(reader: &Reader, given: &[Given], ask: &Ask) -> Vec<(Option<[u8; 32]>, Arc<Figure>, String)> {
+fn shown_clips(reader: &Reader, given: &[Given], ask: &Ask) -> Vec<Shown> {
     if ask.sheet.is_none() && ask.video.is_none() { return Vec::new() }
     let made = reader.made.borrow();
-    let mut out: Vec<(Option<[u8; 32]>, Arc<Figure>, String)> = Vec::new();
+    let mut out: Vec<Shown> = Vec::new();
     for g in given.iter().filter(|g| !g.beside && g.ask.seen) {
         let Some(c) = g.clip(ask).ok().flatten() else { continue };
         let is = |f: &Arc<Figure>| Arc::ptr_eq(f, &g.figure) || g.combed.as_ref().is_some_and(|c| Arc::ptr_eq(f, c));
@@ -348,7 +353,7 @@ fn faults(key: Option<[u8; 32]>, f: &Figure, clip: &str) -> Vec<String> {
 }
 
 /// What is broken in the bodies as they stand in it; of a strip or a film, in the whole of its clips.
-fn broken(given: &[Given], ask: &Ask, clips: &[(Option<[u8; 32]>, Arc<Figure>, String)]) -> Vec<String> {
+fn broken(given: &[Given], ask: &Ask, clips: &[Shown]) -> Vec<String> {
     if ask.sheet.is_some() || ask.video.is_some() { return clips.iter().flat_map(|(k, f, c)| faults(*k, f, c)).collect() }
     given.iter().filter(|g| !g.beside && g.ask.seen).flat_map(|g| g.clip(ask).ok().map_or(Vec::new(), |c| keep::broken(&g.figure, c, g.ask.time))).collect()
 }

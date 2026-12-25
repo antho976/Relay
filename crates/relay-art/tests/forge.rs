@@ -848,7 +848,8 @@ fn a_grips_wire_is_not_painted_on_the_hand() {
 #[test]
 fn a_scabbard_swings_after_the_hips_and_stays_outside_of_the_coat() {
     let f = worn("f.add(cloth.wear('coat', on=f, fabric='wool', leg=.6, open=.12, skirt=.12, fit='loose'), 'Coat')\nf.add(forge.scabbard(forge.sword('sabre')), at='pelvis@130')\nf.done()\nf.clip('Run', loop=True).walk(4)\n\
-        c = f.clip('Bow', seconds=2)\nc.key(0, 'pelvis', rot=(0, 0, 0))\nc.key(.5, 'pelvis', rot=(0, 0, 0))\nc.key(.8, 'pelvis', rot=(-35, 0, 0))\nc.key(2, 'pelvis', rot=(-35, 0, 0))\n");
+        c = f.clip('Bow', seconds=2)\nc.key(0, 'pelvis', rot=(0, 0, 0))\nc.key(.5, 'pelvis', rot=(0, 0, 0))\nc.key(.8, 'pelvis', rot=(-35, 0, 0))\nc.key(2, 'pelvis', rot=(-35, 0, 0))\n\
+        s = f.clip('Sit')\ns.scene({'bench': solid.box((1.1, .4, .45), at=(0, .42, .225))})\ns.go('sit', hold=.5)\ns.go('stand')\n");
     let (b, hips) = (bone(&f, "scabbard"), bone(&f, "pelvis"));
     let turned = |c: &relay_art::rig::Clip, j: usize| -> Vec<relay_art::rig::math::Q> { c.frames.iter().map(|p| globals(&f.joints, p)[j].r).collect() };
     let off = |a: relay_art::rig::math::Q, b: relay_art::rig::math::Q| relay_art::rig::math::degrees(relay_art::rig::math::qmul(relay_art::rig::math::inv(a), b));
@@ -863,6 +864,11 @@ fn a_scabbard_swings_after_the_hips_and_stays_outside_of_the_coat() {
     let run = f.clip("Run").unwrap();
     let s = turned(run, b);
     assert!(off(s[0], s[s.len() - 1]) < 0.5 && s.iter().map(|q| off(s[0], *q)).fold(0f32, f32::max) > 2.);
+    // Nor is it in the bench she sits down on, or in the floor.
+    let sit = f.clip("Sit").unwrap();
+    let all: Vec<u32> = (0..f.skin.len()).filter(|v| f.skin[*v][0].0 as usize == b).step_by(5).map(|v| v as u32).collect();
+    let deep: Vec<(f32, f32)> = sit.frames.iter().enumerate().step_by(5).map(|(i, p)| (i as f32 / sit.fps, f.points(p, &all).iter().filter_map(|q| sit.stage.off(*q, 0.02)).map(|o| -o.far).fold(0f32, f32::max))).collect();
+    assert!(deep.iter().all(|d| d.1 < 0.012), "how deep it is in the bench: {deep:?}");
     // Of its middle and its end nothing is under the coat.
     let part = f.mesh.u32s("mat").unwrap();
     let coat = f.mats.iter().position(|m| m == "Coat").unwrap() as u32;

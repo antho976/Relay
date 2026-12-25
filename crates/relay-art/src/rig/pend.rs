@@ -26,6 +26,10 @@ const PULL: f32 = 9.81;
 const GAP: f32 = 0.003;
 /// How far out one looks for what would be over it.
 const OUT: f32 = 0.28;
+/// How far up out of a thing it is lifted at most.
+const LIFT: f32 = 0.4;
+/// So many places all over it are asked of the seat and the floor: with 28 the edge of a bench went 28 mm into it between two.
+const EVERY: usize = 220;
 /// How far its straps let it off the belt.
 const GIVE: f32 = 0.035;
 /// How far it swings from the way it hangs on the belt, about.
@@ -96,7 +100,7 @@ fn thing(f: &Figure, h: &Hung, rest: &[Trs]) -> Option<Thing> {
     let part = f.mesh.u32s("part");
     let mut by: std::collections::BTreeMap<u32, Vec<[u32; 3]>> = std::collections::BTreeMap::new();
     for (t, v) in f.mesh.tris().enumerate() {
-        let j = v.map(|v| main(v));
+        let j = v.map(&main);
         if j.iter().any(|j| own[*j] || arm[*j]) { continue }
         // Nothing further off than it and a leg are long comes to it.
         if v.iter().all(|v| len(sub(f.mesh.positions[*v as usize], at.t)) > far + 0.75) { continue }
@@ -116,7 +120,7 @@ fn thing(f: &Figure, h: &Hung, rest: &[Trs]) -> Option<Thing> {
     on.sort_unstable();
     on.dedup();
     tris.iter_mut().flatten().for_each(|v| *v = on.binary_search(v).unwrap_or(0) as u32);
-    Some(Thing { joint, base, rest: at, out, inner, all: some(&pts.into_iter().filter(|p| len(*p) > 0.07).collect::<Vec<_>>(), 28), quick: (PULL * depth / turns).min(220.), tris, pts: on })
+    Some(Thing { joint, base, rest: at, out, inner, all: some(&pts.into_iter().filter(|p| len(*p) > 0.07).collect::<Vec<_>>(), EVERY), quick: (PULL * depth / turns).min(220.), tris, pts: on })
 }
 
 /// How it is at a moment: turned, turning, and off its belt.
@@ -149,11 +153,12 @@ impl Thing {
             let a = mul(a, (18. / len(a).max(1e-6)).min(1.));
             sub([0., 0., -PULL], a)
         }).collect();
+        let tops: Vec<Bvh> = c.stage.things.iter().map(|t| Bvh::of(&t.mesh)).collect();
         const STEPS: usize = 8;
         let h = 1. / (c.fps * STEPS as f32);
         let mut now = Now { r: hangs[0].r, w: [0.; 3], off: 0. };
         // It hangs as it would before anything begins.
-        for _ in 0..(1.5 / h) as usize { self.step(&mut now, [&hangs[0]; 2], [&body[0]; 2], 0., [0., 0., -PULL], [0.; 3], h, 2.5, c) }
+        for _ in 0..(1.5 / h) as usize { self.step(&mut now, [&hangs[0]; 2], [&body[0]; 2], 0., [0., 0., -PULL], [0.; 3], h, 2.5, c, &tops) }
         let laps = if round { (3.5 / c.length().max(0.1)).ceil().max(2.) as usize } else { 1 };
         let mut out = vec![now; n];
         for lap in 0..laps {
@@ -164,7 +169,7 @@ impl Thing {
                 for k in 1..=STEPS {
                     let u = k as f32 / STEPS as f32;
                     let g = add(mul(pull[i - 1], 1. - u), mul(pull[i], u));
-                    self.step(&mut now, [a, b], [&body[i - 1], &body[i]], u, g, spun, h, 1., c);
+                    self.step(&mut now, [a, b], [&body[i - 1], &body[i]], u, g, spun, h, 1., c, &tops);
                 }
                 if lap + 1 == laps { out[i] = now }
             }
@@ -178,6 +183,8 @@ impl Thing {
                 o.r = norm(qmul(slerp(STILL, by, u), o.r));
                 o.off += off * u;
             }
+            // That has turned it back into the coat where it only just lay clear of it. Both ends are one pose, and stay so.
+            out.par_iter_mut().enumerate().for_each(|(i, o)| self.clear(o, [&hangs[i]; 2], [&body[i]; 2], 1., h, c, &tops));
         }
         (0..n).map(|i| {
             let (b, o) = (&body[i].0, &out[i]);
@@ -190,7 +197,7 @@ impl Thing {
     fn way(&self, hang: &Trs) -> V3 { turn(norm(qmul(hang.r, inv(self.rest.r))), self.out) }
 
     #[allow(clippy::too_many_arguments)]
-    fn step(&self, now: &mut Now, hangs: [&Trs; 2], body: [&(Trs, Bvh); 2], u: f32, pull: V3, spun: V3, h: f32, thick: f32, c: &Clip) {
+    fn step(&self, now: &mut Now, hangs: [&Trs; 2], body: [&(Trs, Bvh); 2], u: f32, pull: V3, spun: V3, h: f32, thick: f32, c: &Clip, tops: &[Bvh]) {
         let hang = hangs[0].mix(hangs[1], u);
         let as_made = |r: Q| norm(qmul(r, inv(self.rest.r)));
         let (mine, belt) = (as_made(now.r), as_made(hang.r));
@@ -218,6 +225,13 @@ impl Thing {
             now.r = turned(now.r, mul(about, past));
             now.w = sub(now.w, mul(about, dot(now.w, about).min(0.)));
         }
+        self.clear(now, hangs, body, u, h, c, tops);
+    }
+
+    /// Turned out of all it is in.
+    #[allow(clippy::too_many_arguments)]
+    fn clear(&self, now: &mut Now, hangs: [&Trs; 2], body: [&(Trs, Bvh); 2], u: f32, h: f32, c: &Clip, tops: &[Bvh]) {
+        let hang = hangs[0].mix(hangs[1], u);
         let out = self.way(&hang);
         // A place of now, as it lies to the body at either end of the step.
         let to: [Trs; 2] = std::array::from_fn(|k| hangs[k].then(&Trs::HERE.from(&hang)));
@@ -237,8 +251,11 @@ impl Thing {
             for p in &self.all {
                 let r = turn(now.r, *p);
                 let Some(o) = c.stage.off(add(from, r), 0.02) else { continue };
-                let d = GAP - o.far;
-                if d > 1e-4 && worst.is_none_or(|w| d > w.0) { worst = Some((d, r, o.out)) }
+                // It hangs from above, so up is the way out of what it is in: the nearest side of a bench is this one for its
+                // middle and that one for its end, and it would stay in it between the two.
+                let over = if o.of == 0 || o.far > 0. { None } else { tops[o.of - 1].ray(add(add(from, r), [0., 0., LIFT]), [0., 0., -1.], LIFT) };
+                let (d, out) = over.map_or((GAP - o.far, o.out), |h| (GAP + LIFT - h.t, [0., 0., 1.]));
+                if d > 1e-4 && worst.is_none_or(|w| d > w.0) { worst = Some((d, r, out)) }
             }
             let Some((d, r, n)) = worst else { break };
             let about = cross(r, n);
