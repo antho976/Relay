@@ -10,8 +10,6 @@ use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
 
-/// Poses of a clip that are looked at.
-const TIMES: usize = 24;
 /// Of the 26 ways one looks out from a face at rest no more than this many may be free: near a cuff one looks in at the wrist.
 const FREE: usize = 4;
 /// What is further than this from all that ever shows of its layer goes, whether it came through or not.
@@ -21,6 +19,8 @@ const GLIMPSE: f32 = 1.5e-4;
 /// Further in than this from every end of what covers it a face is never to be seen, whatever the pictures say: it came through,
 /// or the cloth over it was pushed aside. Not under what swings, which goes up.
 const BURIED: f32 = 0.10;
+/// So far round what would be a scrap in the cloth nothing goes.
+const STAYS: f32 = 0.08;
 /// What swings is held this far over the hips' joints, and hangs free below.
 const HELD: f32 = 0.11;
 /// The inside of a garment stays so far in from where one looks into it, and further where it swings.
@@ -32,7 +32,8 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let (from, k) = (sides(), super::poke::size(f));
     let named: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect();
     let person = ["upperarm_l", "calf_l"].iter().all(|n| named.iter().any(|x| x == n));
-    let mut poses: Vec<(Option<usize>, usize)> = clips.iter().enumerate().flat_map(|(c, clip)| (0..clip.frames.len()).step_by(clip.frames.len().div_ceil(TIMES).max(1)).map(move |i| (Some(c), i))).collect();
+    // The very ones that are asked for what comes through: what covers a crease in one of them alone stays.
+    let mut poses: Vec<(Option<usize>, usize)> = clips.iter().enumerate().flat_map(|(c, clip)| super::poke::stops(clip.frames.len()).into_iter().map(move |i| (Some(c), i))).collect();
     // A body's own bends, for clips it is given later. What swings has no place of its own in them.
     let bends = if person && f.sways.is_empty() { super::range::poses(f, false) } else { Vec::new() };
     poses.extend((0..bends.len()).map(|i| (None, i)));
@@ -105,7 +106,7 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let mut much = vec![[0usize; 2]; layers];
     (0..n).filter(|t| worn[*t] > 1).for_each(|t| { let m = &mut much[worn[t] as usize / 2]; *m = [m[0] + 1, m[1] + usize::from(of_hand(t))] });
     let gloved: Vec<bool> = much.iter().map(|m| m[1] * 4 > m[0]).collect();
-    (0..n).into_par_iter().with_min_len(256).filter(|t| {
+    let gone: Vec<usize> = (0..n).into_par_iter().with_min_len(256).filter(|t| {
         if !w.covered(*t) && inner(*t) {
             let g = worn[*t] / 2;
             if shown[*t] || !person || f.keeps.contains(&g) { return false }
@@ -127,5 +128,21 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         let mid = mul(add(add(a, b), c), 1. / 3.);
         if !all[*t] && bare[worn[*t] as usize / 2].as_ref().is_some_and(|o| o.nearest(mid, DEEP * k).is_some()) { return false }
         super::make::free(&over, mid, unit(cross(sub(b, a), sub(c, a))), k).take(FREE + 1).count() <= FREE
-    }).collect()
+    }).collect();
+    if gone.is_empty() { return gone }
+    // In a deep crease the far side of a leg is what tells that the near side is before the cloth and not through it. Where a pose has
+    // something through that had nothing with all of it there, what went from round it stays.
+    let left = f.with_faces(|t| gone.binary_search(&t).is_err());
+    let (Some(less), Some(of)) = (Worn::new(&left), left.mesh.u32s("worn")) else { return gone };
+    let mid = |f: &Figure, t: usize| mul(f.mesh.face_verts(t).iter().fold([0.; 3], |s, v| add(s, f.mesh.positions[*v as usize])), 1. / 3.);
+    let scraps: Vec<(u32, V3)> = poses.par_iter().filter_map(|(c, i)| {
+        let c = (*c)?;
+        let posed = |f: &Figure| f.posed(&clips[c].frames[*i], clips[c].morphs.get(*i).map_or(&[], |m| m));
+        let at = posed(&left);
+        let now = super::poke::bare(&left, &less, &from, &at);
+        if now <= 0. || now <= super::poke::bare(f, &w, &from, &posed(f)) { return None }
+        Some(from.iter().flat_map(|s| less.from(&at, s).through).flat_map(|p| p.faces).map(|(t, _)| (of[t as usize] / 2, mid(&left, t as usize))).collect::<Vec<_>>())
+    }).flatten().collect();
+    if scraps.is_empty() { return gone }
+    gone.into_iter().filter(|t| { let m = mid(f, *t); !scraps.iter().any(|(l, p)| *l == worn[*t] / 2 && { let v = sub(m, *p); dot(v, v) < (STAYS * k).powi(2) }) }).collect()
 }

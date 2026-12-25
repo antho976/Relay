@@ -120,6 +120,22 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     left.into_iter().filter(|x| x.1).map(|x| x.0).collect()
 }
 
+/// The frames of a clip that are looked at for what came through, and those half way between them where they are far apart.
+pub(super) fn stops(n: usize) -> Vec<usize> { let far = n.div_ceil(TIMES).max(1); (0..n).step_by(if far > 5 { far / 2 } else { far }).collect() }
+
+/// How much one sees of what came through garments that do not swing as they lie at `at`, square metres: only what counts as such.
+pub(super) fn bare(f: &Figure, w: &super::look::Worn, sides: &[[V3; 3]], at: &[V3]) -> f32 {
+    let (Some(worn), k) = (f.mesh.u32s("worn"), size(f)) else { return 0. };
+    let swings = |g: u32| f.mesh.u32s("swing").zip(w.first(g)).is_some_and(|(s, t)| s[t] > 0);
+    let mut most: std::collections::BTreeMap<(u32, bool), f32> = Default::default();
+    for s in sides {
+        let mut here: std::collections::BTreeMap<(u32, bool), f32> = Default::default();
+        for p in w.from(at, s).through { *here.entry((p.garment, worn[p.worst as usize] == 0)).or_default() += p.area }
+        for (p, a) in here { let m = most.entry(p).or_default(); *m = m.max(a) }
+    }
+    most.into_iter().filter(|((g, skin), a)| a * 1e4 >= SEEN[usize::from(*skin)] * k * k && !swings(*g)).map(|x| x.1).sum()
+}
+
 /// What came through each garment in a clip, as one sees it ([`super::look`]), worst first.
 pub fn pokes(f: &Figure, c: &Clip) -> Vec<Poke> {
     let mut out = stiff(f, c);

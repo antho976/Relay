@@ -122,6 +122,8 @@ pub struct Clip {
     pub looped: bool,
     /// Each joint, a frame.
     pub frames: Vec<Vec<Trs>>,
+    /// The frame before its first, where it was cut out of a loop: what was under way there goes on in it. Empty for any other.
+    pub before: Vec<Trs>,
     /// Each morph's amount, a frame; empty when none moves.
     pub morphs: Vec<Vec<f32>>,
     /// What did not come out as the recipe asked: a place a hand cannot reach.

@@ -14,9 +14,9 @@ use std::collections::HashMap;
 
 /// The angles, in degrees, a thigh is tried at: behind it, as it stands, and ahead.
 const AHEAD: [f32; 6] = [-30., 0., 30., 60., 90., 120.];
-/// And out to its side, as it stands and raised.
+/// And out to its side by so much, at each of these ahead.
 const ASIDE: f32 = 35.;
-const RAISED: f32 = 75.;
+const RAISED: [f32; 2] = [0., 75.];
 /// A knee's.
 const KNEE: [f32; 4] = [0., 60., 110., 140.];
 /// Cloth gives by this much before it draws what is beside it along.
@@ -49,10 +49,10 @@ const LEAST: f32 = 3e-4;
 enum Set {
     /// Both thighs, by [`AHEAD`].
     Hips([usize; 2]),
-    /// One out to its side, as it hangs or raised.
-    Aside(usize, bool),
+    /// One out to its side, by [`RAISED`].
+    Aside(usize, usize),
     /// Both out at once.
-    Astride(bool),
+    Astride(usize),
     Knee(usize, usize),
 }
 
@@ -103,8 +103,8 @@ impl Legs {
         let leg = |i: usize, ahead: f32, aside: f32| (self.thigh[i], qmul(axis(x, -ahead.to_radians()), axis(y, -self.out(i) * aside.to_radians())));
         let turns = match s {
             Set::Hips(k) => vec![leg(0, AHEAD[k[0]], 0.), leg(1, AHEAD[k[1]], 0.)],
-            Set::Aside(i, up) => vec![leg(i, if up { RAISED } else { 0. }, ASIDE)],
-            Set::Astride(up) => (0..2).map(|i| leg(i, if up { RAISED } else { 0. }, ASIDE)).collect(),
+            Set::Aside(i, up) => vec![leg(i, RAISED[up], ASIDE)],
+            Set::Astride(up) => (0..2).map(|i| leg(i, RAISED[up], ASIDE)).collect(),
             Set::Knee(i, k) => vec![(self.calf[i], axis(x, KNEE[k].to_radians()))],
         };
         let mut g: Vec<Trs> = Vec::with_capacity(self.rest.len());
@@ -127,15 +127,15 @@ impl Set {
     fn all() -> Vec<Set> {
         let mut all: Vec<Set> = (0..AHEAD.len()).flat_map(|l| (0..AHEAD.len()).map(move |r| Set::Hips([l, r]))).filter(|s| *s != Set::Hips([1, 1])).collect();
         for i in 0..2 {
-            all.extend([Set::Aside(i, false), Set::Aside(i, true)]);
+            all.extend((0..RAISED.len()).map(|up| Set::Aside(i, up)));
             all.extend((1..KNEE.len()).map(|k| Set::Knee(i, k)));
         }
-        all.extend([Set::Astride(false), Set::Astride(true)]);
+        all.extend((0..RAISED.len()).map(Set::Astride));
         all
     }
 
     fn much(&self, b: &Bent) -> f32 {
-        let out = |i: usize, up: bool| { let t = (b.ahead[i] / RAISED).clamp(0., 1.); (b.aside[i] / ASIDE).clamp(0., 1.3) * if up { t } else { 1. - t } };
+        let out = |i: usize, up: usize| (b.aside[i] / ASIDE).clamp(0., 1.3) * share(&RAISED, up, b.ahead[i]);
         match *self {
             Set::Hips([l, r]) => share(&AHEAD, l, b.ahead[0]) * share(&AHEAD, r, b.ahead[1]),
             Set::Aside(i, up) => out(i, up),
@@ -472,6 +472,85 @@ fn settled(f: &Figure, layers: &[Layer], swing: bool, at: &mut [V3], goes: &(dyn
     }
 }
 
+/// Whether what lies under a garment that does not swing is out of it anywhere, or it is in that, seen or not, by more than a thread.
+fn out(layers: &[Layer], tris: &[[u32; 3]], at: &[V3], k: f32) -> bool {
+    let past = |p: V3, by: f32, of: Option<(V3, V3, u32)>| of.is_some_and(|(q, n, _)| {
+        let (e, s) = (sub(p, q), dot(sub(p, q), n) * by);
+        s > 0.0015 * k && len(sub(e, mul(n, s * by))) < 0.004 * k
+    });
+    layers.iter().filter(|l| l.swings.is_none()).any(|l| {
+        l.under.par_iter().with_min_len(64).any(|(v, near, _)| past(at[*v as usize], 1., nearest(at[*v as usize], near.iter().map(|t| (*t, l.tris[*t as usize].map(|i| at[l.points[i as usize] as usize]))))))
+            || l.points.par_iter().zip(&l.on).with_min_len(64).any(|(v, (low, _))| past(at[*v as usize], -1., nearest(at[*v as usize], low.iter().map(|t| (*t, face(at, &tris[*t as usize]))))))
+    })
+}
+
+/// How often what goes through itself is looked for, and how much less of a move is kept each time: none the last.
+const CLEARS: usize = 5;
+const LESS: f32 = 0.4;
+/// And how much more of it the next point along the cloth may keep.
+const RAMP: f32 = 0.2;
+/// What is drawn out further than it gives, and so far round it, is laid as it was: that is what draws it together.
+const ROUND: usize = 8;
+
+/// A garment that swings in this clip, laid off the body at these moments, goes through itself nowhere that its bones had it clear of itself:
+/// at such places it is moved less, at a moment and halfway to the next. `on`: what other shapes do to it at a frame.
+#[allow(clippy::too_many_arguments)]
+fn clear(f: &Figure, l: &Layer, c: usize, k: f32, moments: &[(usize, usize)], moves: &mut [Vec<(u32, V3)>], on: &(dyn Fn(usize) -> HashMap<u32, V3> + Sync)) {
+    let own: Vec<usize> = (0..moments.len()).filter(|m| moments[*m].0 == c).collect();
+    let part: Vec<Option<HashMap<u32, V3>>> = moves.iter().zip(moments).map(|(v, m)| (m.0 == c).then(|| v.iter().filter(|x| l.points.binary_search(&x.0).is_ok()).copied().collect())).collect();
+    let mut spots: Vec<(usize, Vec<(usize, f32)>)> = own.iter().map(|m| (moments[*m].1, vec![(*m, 1.)])).collect();
+    for w in own.windows(2) {
+        let (a, b) = (moments[w[0]].1, moments[w[1]].1);
+        if b > a + 1 { let i = (a + b) / 2; let t = (i - a) as f32 / (b - a) as f32; spots.push((i, vec![(w[0], 1. - t), (w[1], t)])) }
+    }
+    let mut keep: Vec<Vec<f32>> = vec![Vec::new(); moments.len()];
+    for m in &own { keep[*m] = vec![1.; l.points.len()] }
+    let put = |bones: &[Xf], on: &HashMap<u32, V3>, by: &[(usize, f32)], keep: &[Vec<f32>]| -> Vec<V3> {
+        l.points.iter().enumerate().map(|(n, v)| {
+            let mut p = on.get(v).map_or(f.mesh.positions[*v as usize], |d| add(f.mesh.positions[*v as usize], *d));
+            for (m, k) in by { if let Some(d) = part[*m].as_ref().and_then(|p| p.get(v)) { p = add(p, mul(*d, k * keep[*m][n])) } }
+            blend(bones, &f.skin[*v as usize]).point(p)
+        }).collect()
+    };
+    let stood: Vec<_> = spots.par_iter().map(|(i, _)| {
+        let (bones, on): (Vec<Xf>, _) = (f.moves(&f.clips[c].frames[*i]), on(*i));
+        let at = put(&bones, &on, &[], &keep);
+        let mut was = crate::cloth::untangle::crossed(&at, &l.tris);
+        // Where its bones draw it out until it would tear, being laid is what mends it, and it stays.
+        let mut torn = vec![false; at.len()];
+        for (a, b, long) in &l.sides { if len(sub(at[*a as usize], at[*b as usize])) > long * GIVES + 5e-3 * k { (torn[*a as usize], torn[*b as usize]) = (true, true) } }
+        for _ in 0..ROUND { torn = (0..torn.len()).map(|v| torn[v] || l.round[v].iter().any(|n| torn[*n as usize])).collect() }
+        for (w, t) in was.iter_mut().zip(&l.tris) { *w |= t.iter().any(|v| torn[*v as usize]) }
+        (was, bones, on)
+    }).collect();
+    let mut look = vec![true; spots.len()];
+    for turn in 1..=CLEARS {
+        let bad: Vec<Vec<u32>> = spots.par_iter().zip(&stood).zip(&look).map(|(((_, by), (was, bones, on)), look)| {
+            if !look { return Vec::new() }
+            crate::cloth::untangle::crossed(&put(bones, on, by, &keep), &l.tris).into_iter().zip(was).zip(&l.tris).filter(|((now, was), _)| *now && !**was).flat_map(|(_, t)| *t).collect()
+        }).collect();
+        if bad.iter().all(|b| b.is_empty()) { break }
+        let mut less: HashMap<usize, Vec<u32>> = HashMap::new();
+        for ((_, by), b) in spots.iter().zip(&bad) { if !b.is_empty() { for (m, _) in by { less.entry(*m).or_default().extend(b) } } }
+        for (m, v) in &mut less {
+            v.sort_unstable();
+            v.dedup();
+            let k = &mut keep[*m];
+            for v in v { k[*v as usize] *= if turn == CLEARS { 0. } else { LESS } }
+            for _ in 0..(1. / RAMP) as usize { *k = (0..k.len()).map(|v| l.round[v].iter().fold(k[v], |a, n| a.min(k[*n as usize] + RAMP))).collect() }
+        }
+        look = spots.iter().map(|(_, by)| by.iter().any(|(m, _)| less.contains_key(m))).collect();
+    }
+    let with: HashMap<u32, &With> = l.with.iter().map(|w| (w.point, w)).collect();
+    for m in own {
+        let kept = &keep[m];
+        for (v, d) in &mut moves[m] {
+            let much = l.points.binary_search(v).ok().map(|n| kept[n]).or_else(|| with.get(v).map(|w| (0..3).map(|i| kept[w.on[i] as usize] * w.part[i]).sum()));
+            if let Some(much) = much { *d = mul(*d, much) }
+        }
+    }
+}
+
 /// The shapes the clothes of a figure have in its clips, by number, and how much of each every frame has.
 pub fn flexed(f: &Figure) -> (Vec<Morph>, Vec<Vec<Vec<f32>>>) {
     let none = || (Vec::new(), f.clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect());
@@ -517,23 +596,78 @@ pub fn flexed(f: &Figure) -> (Vec<Morph>, Vec<Vec<Vec<f32>>>) {
     shapes.retain(|s| !s.1.moves.is_empty());
     let mut amounts: Vec<Vec<Vec<f32>>> = bent.iter().map(|c| c.iter().map(|b| shapes.iter().map(|(s, _)| (s.much(b) * 1e3).round() / 1e3).collect()).collect()).collect();
     let mut all: Vec<Morph> = Vec::new();
+    // A shape made for some moment of a clip, that goes to nothing by the ones before and after it.
+    let mut add_at = |moments: &[(usize, usize)], n: usize, name: String, moves: Vec<(u32, V3)>| {
+        let (c, i) = moments[n];
+        let of = |m: Option<&(usize, usize)>| m.filter(|m| m.0 == c).map(|m| m.1);
+        let (before, after) = (of(n.checked_sub(1).and_then(|n| moments.get(n))), of(moments.get(n + 1)));
+        for (o, frames) in amounts.iter_mut().enumerate() { for (j, a) in frames.iter_mut().enumerate() {
+            let to = if j < i { before } else { after };
+            a.push(if o != c { 0. } else if j == i { 1. } else { to.map_or(0., |t| ((1. - (j as f32 - i as f32) / (t as f32 - i as f32)).max(0.) * 1e3).round() / 1e3) })
+        } }
+        all.push(Morph { name, moves });
+    };
+    // What the angles alone leave where one sees it, in a crease of two of them at once or as a back bends too, is settled as it lies then.
+    let looks: Vec<(usize, usize)> = f.clips.iter().enumerate().flat_map(|(c, clip)| super::poke::stops(clip.frames.len()).into_iter().map(move |i| (c, i))).collect();
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
+    let (eye, sides) = (super::look::Worn::new(f), super::look::sides());
+    let mut left: HashMap<usize, HashMap<u32, V3>> = HashMap::new();
+    if let Some(eye) = eye {
+        let about: Vec<Set> = [Set::Hips([0, 0])].into_iter().chain((0..2).map(|i| Set::Knee(i, 1))).collect();
+        let new: Vec<(usize, Vec<(u32, V3)>)> = looks.par_iter().enumerate().filter_map(|(n, (c, i))| {
+            let (pose, mut on) = (&f.clips[*c].frames[*i], sum(&shapes, &bent[*c][*i]));
+            let by: Vec<Xf> = f.moves(pose);
+            let put = |on: &HashMap<u32, V3>| -> Vec<V3> { f.mesh.positions.iter().zip(&f.skin).enumerate().map(|(v, (p, h))| blend(&by, h).point(on.get(&(v as u32)).map_or(*p, |d| add(*p, *d)))).collect() };
+            let was = Some(put(&on)).filter(|at| out(&layers, &tris, at, k)).map(|at| super::poke::bare(f, &eye, &sides, &at)).filter(|a| *a > 0.)?;
+            let moves = lain(pose, &on, false, &|v| about.iter().map(|s| s.goes(&legs, f.mesh.positions[v as usize], k)).fold(0., f32::max) * (1. - on_arm[v as usize] / 0.3).max(0.));
+            for (v, d) in &moves { let e = on.entry(*v).or_insert([0.; 3]); *e = add(*e, *d) }
+            // Only one that betters it.
+            (super::poke::bare(f, &eye, &sides, &put(&on)) < was * 0.7).then_some((n, moves))
+        }).collect();
+        for (n, moves) in new { left.insert(n, moves.iter().copied().collect()); add_at(&looks, n, name(sets.len() + n), moves) }
+    }
     if layers.iter().any(|l| l.swings.is_some()) {
+        // All that is on at a frame, but for what swings.
+        let on = |c: usize, i: usize| {
+            let mut on = sum(&shapes, &bent[c][i]);
+            for (n, moves) in &left {
+                let (o, at) = looks[*n];
+                if o != c { continue }
+                let next = |m: Option<&(usize, usize)>| m.filter(|m| m.0 == c).map(|m| m.1);
+                let to = if i == at { None } else if i < at { next(n.checked_sub(1).and_then(|n| looks.get(n))) } else { next(looks.get(n + 1)) };
+                let much = if i == at { 1. } else { to.map_or(0., |t| (1. - (i as f32 - at as f32) / (t as f32 - at as f32)).max(0.)) };
+                if much > 0. { for (v, d) in moves { let e = on.entry(*v).or_insert([0.; 3]); *e = add(*e, mul(*d, much)) } }
+            }
+            on
+        };
         // What swings has a place of its own at each moment of a clip: it is settled at some of them, and goes from one to the next.
         let moments: Vec<(usize, usize)> = f.clips.iter().enumerate().flat_map(|(c, clip)| {
             let last = clip.frames.len().saturating_sub(1);
             let n = ((last as f32 / clip.fps / APART_S) as usize).clamp(1, MOMENTS);
-            (0..=n).map(move |i| (c, i * last / n))
+            let even: Vec<(usize, usize)> = (0..=n).map(|i| (c, i * last / n)).collect();
+            if n < MOMENTS { return even }
+            // More of a long clip than there are moments for: they lie closer where the cloth goes fast, as one sits down or gets up.
+            let some: Vec<usize> = { let all: Vec<u32> = layers.iter().filter(|l| l.swings.is_some()).flat_map(|l| l.points.iter().copied()).collect(); all.iter().step_by((all.len() / 200).max(1)).map(|v| *v as usize).collect() };
+            let at: Vec<Vec<V3>> = clip.frames.par_iter().map(|p| {
+                let (by, hips) = (f.moves(p), super::math::invert(&globals(&f.joints, p)[legs.hips].xf()));
+                some.iter().map(|v| hips.point(blend(&by, &f.skin[*v]).point(f.mesh.positions[*v]))).collect()
+            }).collect();
+            let fast: Vec<f32> = at.windows(2).map(|w| w[0].iter().zip(&w[1]).map(|(a, b)| len(sub(*a, *b))).sum()).collect();
+            let all = fast.iter().sum::<f32>().max(1e-9);
+            let (mut gone, mut sum) = (vec![0usize], 0f32);
+            for (i, s) in fast.iter().enumerate() {
+                sum += 0.7 * s / all + 0.3 / last as f32;
+                if sum * n as f32 >= gone.len() as f32 && ((i + 1 - gone[gone.len() - 1]) as f32 / clip.fps >= APART_S - 1e-3) { gone.push(i + 1) }
+            }
+            if let Some(l) = gone.last_mut().filter(|l| **l > 0 && (last - **l) as f32 / clip.fps < APART_S) { *l = last } else { gone.push(last) }
+            gone.dedup();
+            gone.into_iter().map(|i| (c, i)).collect()
         }).collect();
-        let new: Vec<Vec<(u32, V3)>> = moments.par_iter().map(|(c, i)| lain(&f.clips[*c].frames[*i], &sum(&shapes, &bent[*c][*i]), true, &|_| 1.)).collect();
-        for (n, ((c, i), moves)) in moments.iter().zip(new).enumerate() {
+        let mut new: Vec<Vec<(u32, V3)>> = moments.par_iter().map(|(c, i)| lain(&f.clips[*c].frames[*i], &on(*c, *i), true, &|_| 1.)).collect();
+        for l in layers.iter().filter(|l| l.swings.is_some()) { for c in 0..f.clips.len() { clear(f, l, c, k, &moments, &mut new, &|i| on(c, i)) } }
+        for (n, moves) in new.into_iter().enumerate() {
             if moves.iter().all(|m| len(m.1) < APART[0] * k) { continue }
-            let of = |m: Option<&(usize, usize)>| m.filter(|m| m.0 == *c).map(|m| m.1);
-            let (before, after) = (of(n.checked_sub(1).and_then(|n| moments.get(n))), of(moments.get(n + 1)));
-            for (o, frames) in amounts.iter_mut().enumerate() { for (j, a) in frames.iter_mut().enumerate() {
-                let to = if j < *i { before } else { after };
-                a.push(if o != *c { 0. } else if j == *i { 1. } else { to.map_or(0., |t| ((1. - (j as f32 - *i as f32) / (t as f32 - *i as f32)).max(0.) * 1e3).round() / 1e3) })
-            } }
-            all.push(Morph { name: name(sets.len() + n), moves });
+            add_at(&moments, n, name(sets.len() + looks.len() + n), moves);
         }
     }
     (shapes.into_iter().map(|s| s.1).chain(all).collect(), amounts)

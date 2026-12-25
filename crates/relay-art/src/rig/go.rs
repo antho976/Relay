@@ -1315,11 +1315,20 @@ fn moved_to(b: &Body, first: &[Trs], g0: &[Trs], last: &[Trs], yaw: &Q) -> Vec<T
 
 /// Adds to how far its hips go over so that its middle is above what carries it; false where it is already.
 fn weigh(b: &Body, own: &Clip, over: &mut [[f32; 2]], lead: usize, ends: bool) -> bool {
-    let (n, w) = (over.len(), b.size.whole);
-    let off = super::sense::leans(b.f, own, &b.rest);
+    let n = over.len();
+    // Where it stood, and where it will, are its own.
+    let near = |i: usize| super::fitted::ease((i as f32 / lead as f32).min(1.));
+    carried(b.f, own, &b.rest, b.size.whole, b.size.slow, over, lead, &|i| near(i) * if ends { near(n - 1 - i) } else { 1. })
+}
+
+/// The same of anyone so tall and so slow; `may`: how much its hips may go, a frame.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn carried(f: &Figure, own: &Clip, rest: &[Trs], w: f32, slow: f64, over: &mut [[f32; 2]], lead: usize, may: &dyn Fn(usize) -> f32) -> bool {
+    let n = over.len();
+    let off = super::sense::leans(f, own, rest);
     let mut need = vec![[0f32; 2]; n];
     // Past it for a moment it is on its way to the next thing that holds it, as anyone is.
-    let (past, long) = (|i: usize| off[i].is_some_and(|o| o.0 > 0.045 * w), (0.2 * b.size.slow as f32 * own.fps).ceil() as usize);
+    let (past, long) = (|i: usize| off[i].is_some_and(|o| o.0 > 0.045 * w), (0.2 * slow as f32 * own.fps).ceil() as usize);
     let mut i = 0;
     while i < n {
         let to = (i..n).find(|k| !past(*k)).unwrap_or(n);
@@ -1334,9 +1343,7 @@ fn weigh(b: &Body, own: &Clip, over: &mut [[f32; 2]], lead: usize, ends: bool) -
     for (i, o) in over.iter_mut().enumerate() {
         let (mut sum, mut all) = ([0f32; 2], 0f32);
         for k in -r..=r { let (m, v) = ((r + 1 - k.abs()) as f32, most[at(i as i64 + k)]); all += m; for a in 0..2 { sum[a] += v[a] * m } }
-        // Where it stood, and where it will, are its own.
-        let near = |i: usize| super::fitted::ease((i as f32 / lead as f32).min(1.));
-        let much = near(i) * if ends { near(n - 1 - i) } else { 1. };
+        let much = may(i);
         for a in 0..2 { o[a] += sum[a] / all * much }
     }
     true
