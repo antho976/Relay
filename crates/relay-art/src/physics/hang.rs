@@ -765,7 +765,7 @@ pub fn hanged(f: &Figure, hung: &[Hung], own: &(dyn Fn(&AssetRecipe) -> Result<A
         let base = at as u16;
         out.looks.extend(r.look.into_iter().map(|l| Look { hangs: l.hangs.into_iter().map(|h| h.map(|(j, w)| if w > 0. { (j + base, w) } else { (0, 0.) })).collect(), ..l }));
         let tenth = |x: f64| ((x * 1e4).round() / 10.) as f32;
-        out.said.push(Said { of: format!("{}, {} links", h.name, r.links * r.rig.strands.len()), bones: names.len(), off_mm: [0., 0.], on_limbs_mm: None, swings_mm: tenth(far), loop_mm: tenth(off), ms: 0. });
+        out.said.push(Said { of: format!("{}, {} links", h.name, r.links * r.rig.strands.len()), bones: names.len(), off_mm: [0., 0.], on_limbs_mm: None, swings_mm: tenth(far), loop_mm: tenth(off), line: None, ms: 0. });
     }
     let ms = (t.elapsed().as_secs_f32() * 1e4).round() / 10.;
     out.said.iter_mut().for_each(|s| s.ms = ms);
