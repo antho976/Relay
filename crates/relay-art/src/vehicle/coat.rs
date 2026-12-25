@@ -300,7 +300,13 @@ impl Of<'_> {
             M::Lamp => vec![one([0.92, 0.94, 1.], 0.2, 0., num(1.))],
             M::Red => vec![one(c("#8c0a08"), 0.16, 0., num(1.))],
             M::Amber => vec![one(c("#c8620a"), 0.16, 0., num(1.))],
-            M::Plate => vec![one(c("#dcdcd4"), 0.42, 0., num(1.))],
+            M::Plate => {
+                let mut v = vec![one(c("#dcdcd4"), 0.42, 0., num(1.))];
+                // What is painted red there and no lamp: extinguishers, a cross on its box, the bows on a bumper.
+                let red: &[(P, P)] = match self.kind { "armoured" => &[([0.46, 1.05, 1.31], [0.16, 0.22, 0.32])], "hovercraft" => &[([-0.98, 0.66, 1.33], [0.12, 0.12, 0.30]), ([0.94, 0.62, 1.68], [0.10, 0.06, 0.10])], "pickup" => &[([0.47, -2.7, 0.46], [0.08, 0.7, 0.13]), ([-0.47, -2.7, 0.46], [0.08, 0.7, 0.13])], _ => &[] };
+                v.extend(red.iter().map(|&(at, r)| one(c("#74211a"), 0.50, 0., Field::Ball { at, r }.step(1.02, 0.96))));
+                v
+            }
             M::Glow | M::Clear => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
         if self.kind == "motorbike" && self.state == State::Dirty && matches!(m, M::Metal | M::Paint | M::Second | M::Lamp | M::Amber | M::Red | M::Glass) {

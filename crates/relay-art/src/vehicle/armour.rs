@@ -121,7 +121,7 @@ fn bay(b: &mut Rig) {
     let w = Frame { o: [0., y0 + 0.075, 1.32], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] };
     b.on(c, M::Steel).hoop(&w, &(0..=8).map(|i| { let a = std::f64::consts::TAU * i as f64 / 8.; [0.11 + 0.010 * a.cos(), 0.010 * a.sin()] }).collect::<Vec<_>>(), 24);
     for a in 0..3 { let a = a as f64 * 2.094; b.on(c, M::Steel).rod(w.of([0., 0., -0.03]), w.of([0.108 * a.cos(), 0.108 * a.sin(), 0.]), 0.007, 6) }
-    b.on(c, M::Red).turned(&Frame::at([0.46, y0 + 0.10, 1.10]), &[[0.055, 0.], [0.062, 0.02], [0.062, 0.34], [0.03, 0.40], [0.02, 0.43]], 16);
+    b.on(c, M::Plate).turned(&Frame::at([0.46, y0 + 0.10, 1.10]), &[[0.055, 0.], [0.062, 0.02], [0.062, 0.34], [0.03, 0.40], [0.02, 0.43]], 16);
     b.on(c, M::Steel).block(&Frame::HERE, [0.38, y0, 1.22], [0.54, y0 + 0.17, 1.25], 0.004);
     b.pair(|b| {
         // The side: a lining, ribs, cable trays.
