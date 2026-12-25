@@ -385,6 +385,10 @@ pub fn find_libraries(command: &mut std::process::Command, root: &Path) {
     }
 }
 
+/// Unreal sends Epic a report of each crash by itself, with its log, paths and the person's name in them, and unattended it
+/// does not ask. An editor that Relay starts sends none; the person's own settings stay as they are.
+pub const NO_REPORTS: [&str; 2] = ["-nocrashreports", "-ini:EditorSettings:[/Script/UnrealEd.CrashReportsPrivacySettings]:bSendUnattendedBugReports=False"];
+
 /// Draws everything and shows nothing: no window can open on the person's screen.
 pub fn no_window(command: &mut std::process::Command) {
     command.arg("-RenderOffscreen").env("SDL_VIDEODRIVER", "dummy").env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
@@ -397,6 +401,7 @@ fn launch_command(binary: &Path, uproject: &Path, extra: &[String]) -> std::proc
         .arg(uproject.canonicalize().unwrap_or_else(|_| uproject.to_path_buf()))
         // Starts the Remote Control web server even when auto-start is off in the project.
         .arg("-RCWebControlEnable")
+        .args(NO_REPORTS)
         .args(extra)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -480,6 +485,17 @@ mod tests {
         assert!(!marked(&launch_command(binary, uproject, &[])), "the editor is the person's");
         assert!(marked(&launch_command(binary, uproject, &["/Game/Maps/Home".into(), "-game".into(), "-windowed".into()])));
         assert!(marked(&launch_command(binary, uproject, &["-Game".into()])));
+    }
+
+    #[test]
+    fn no_editor_relay_starts_sends_reports_of_its_crashes() {
+        let launch = launch_command(Path::new("/opt/UE/UnrealEditor"), Path::new("/no/such/Game.uproject"), &["-game".into()]);
+        let words: Vec<String> = launch.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(NO_REPORTS.iter().all(|no| words.iter().any(|w| w == no)), "{words:?}");
+        // The others are held by their own tests; one that starts an editor and says nothing of reports is found here.
+        for (name, text) in [("unreal.rs", include_str!("unreal.rs")), ("unreal_film.rs", include_str!("unreal_film.rs")), ("unreal_art_tests.rs", include_str!("unreal_art_tests.rs"))] {
+            assert!(text.contains(".args(crate::unreal_process::NO_REPORTS)"), "{name} starts an editor");
+        }
     }
 
     #[test]
