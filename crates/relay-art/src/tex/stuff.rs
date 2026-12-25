@@ -78,7 +78,7 @@ material("Veil", like="veil")              # a ready one; anything said besides 
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
           clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
-leaves: foliage ivy fern fallen needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+leaves: foliage ivy fern fallen needles petals straw cushion (moss) (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
   a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
 plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.

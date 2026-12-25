@@ -137,18 +137,18 @@ impl Head {
 
     pub fn face(&self) -> Option<(&Face, V3)> { self.face.as_ref().map(|(f, l)| (f, *l)) }
 
-    /// A place on or near its skin as the usual head has it.
-    pub fn usual(&self, p: V3) -> Option<Usual> { self.usual.as_ref()?.at(p, 3. * self.size) }
+    /// A place on its skin as the usual head has it. Of the body as it is seen a helmet or a hood hides skin: what is left
+    /// says nothing of a place under it, and there the face goes by its own measures.
+    pub fn usual(&self, p: V3) -> Option<Usual> { self.usual.as_ref()?.at(p, if self.rims { 3. } else { 0.6 } * self.size) }
 
     /// 1 where the hair of a head grows, less at its edge, 0 beyond.
     pub fn scalp(&self, p: V3) -> f32 {
-        if self.usual.is_some() {
+        if let Some(u) = self.usual(p) {
             // Its edge is no drawn line.
-            return self.usual(p).map_or(0., |u| {
-                let off = 0.4 * super::drift(mul(u.at, 0.7), 51)[0] + 0.25 * super::drift(mul(u.at, 2.1), 52)[0];
-                growth::scalp([u.at[0], u.at[1], u.at[2] + off], u.ear)
-            });
+            let off = 0.4 * super::drift(mul(u.at, 0.7), 51)[0] + 0.25 * super::drift(mul(u.at, 2.1), 52)[0];
+            return growth::scalp([u.at[0], u.at[1], u.at[2] + off], u.ear);
         }
+        if self.rims { return 0. }
         if let Some((f, up)) = &self.face { return FaceIs::Scalp.at(f, sub(p, *up)) }
         let l = self.l(p);
         let ear = (l[0].abs() - 7.9) / 0.4;
@@ -167,7 +167,7 @@ impl Head {
     pub fn grows(&self, kind: &str, p: V3) -> f32 {
         let Some((f, up)) = &self.face else { return 0. };
         let of = self.usual(p);
-        if self.usual.is_some() && of.is_none() { return 0. }
+        if self.rims && of.is_none() { return 0. }
         let p = sub(p, *up);
         let l = f.cm_of([p[0].abs(), p[1], p[2]]);
         let mouth = f.cm_of(f.mouth[0]);
