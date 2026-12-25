@@ -222,6 +222,7 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
             if left.is_empty() { return Vec::new() }
             let at = f.posed(&c.frames[i], &[]);
             let tree = Bvh::new(over.iter().map(|t| t.map(|v| at[v as usize])).collect());
+            let all = Bvh::new(tris.iter().map(|t| t.map(|v| at[v as usize])).collect());
             left = left.into_par_iter().with_min_len(128).filter_map(|(t, came)| {
                 let [a, b, e] = tris[t].map(|v| at[v as usize]);
                 let n = unit(cross(sub(b, a), sub(e, a)));
@@ -230,7 +231,15 @@ pub fn buried(f: &Figure, clips: &[Clip]) -> Vec<usize> {
                 let mut through = false;
                 for p in [mid, mul(add(a, mid), 0.5), mul(add(b, mid), 0.5), mul(add(e, mid), 0.5)] {
                     let same = |h: &relay_mesh::bvh::Hit| which[h.tri as usize] > worn[t] / 2 && { let [a, b, e] = over[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0. };
-                    if tree.ray(add(p, mul(n, 1e-4 * k)), n, 0.15 * k).is_some_and(|h| same(&h)) { continue }
+                    if tree.ray(add(p, mul(n, 1e-4 * k)), n, 0.15 * k).is_some_and(|h| same(&h)) {
+                        // Straight before it hangs cloth; past the edge of a coat that is open one may see it all the same.
+                        if p != mid { continue }
+                        let u = unit(cross(n, if n[0].abs() < 0.8 { [1., 0., 0.] } else { [0., 1., 0.] }));
+                        let w = cross(n, u);
+                        let open = (0..12).map(|i| { let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_6).sin_cos(); unit(add(mul(n, if i % 2 == 0 { 1. } else { 0.45 }), add(mul(u, c), mul(w, s)))) }).any(|r| r[2] > -0.8 && all.ray(add(p, mul(n, 1e-3 * k)), r, 0.6 * k).is_none());
+                        if open { return None }
+                        continue
+                    }
                     if tree.ray(p, mul(n, -1.), 0.05 * k).is_some_and(|h| same(&h)) { through = true } else { return None }
                 }
                 Some((t, came || through))
