@@ -11,14 +11,14 @@ f.clip("Attack").robot("attack")
 f.clip("ShutDown").robot("shut_down")
 
 f.robot(kind, height, paint, trim, mark, glow, wear=.35, dirt=.35, number="07", legs=8, tris, size, seed=1)    comes first on its figure
-  "drone"     .36 m high, 52,000 triangles: four ducted rotors that tilt, a camera on a gimbal, a gun to either side of it, legs that fold
+  "drone"     .36 m high, 54,000 triangles: four ducted rotors that tilt, a camera on a gimbal, a gun to either side of it, legs that fold
   "spider"    .90 m, 130,000: legs=4, 6 or 8 of coxa, femur, tibia and clawed foot, jaws, an abdomen on two rams
-  "humanoid"  1.90 m, 72,000: Unreal's mannequin bones, so its clips and retargeting fit; fingers
+  "humanoid"  1.90 m, 78,000: Unreal's mannequin bones, so its clips and retargeting fit; fingers
   "mech"      8 m, 118,000: legs bent back like a bird's, a gun on each arm, twelve missiles in two pods, a turret, a seat under glass
   height in metres makes the whole larger or smaller. tris is about how many triangles: the small work goes first (bolts, slots, hoses' sides).
   paint, trim, mark: olive sand white grey navy red yellow orange black teal, or a colour "#8a6b4f". A paint brings a trim and marks that go with it.
   glow: cyan amber red green white violet, or a colour. wear and dirt 0 to 1. number: up to 4 letters painted on it, "" for none.
-  size of its pictures in pixels (2048 for a drone, 4096 for the others), seed for other chips and dirt.
+  size of its pictures in pixels (4096 unless said), seed for other chips and dirt.
 c.robot(act, speed, seconds, much=1, travel=False)    in a clip
   "idle" and "walk" go round; "attack" and "shut_down" start from idle, and shut_down ends lying or kneeling with its lights out.
   speed is for "walk", metres a second (its own when left out), travel=True goes there; a drone's walk is flight. much is how large it all is.

@@ -12,6 +12,7 @@ pub fn build(m: &mut Works, number: &str) {
     let b = crate::rig::skeleton::Build { height: 1.8, legs: 1.03, arms: 1.04, width: 1.16, head: 0.92, neck: 0.8, length: 1., fingers: true, tail: 0 };
     for (name, parent, at) in crate::rig::skeleton::template("biped", &b).expect("a template") { m.bone(&name, parent.as_deref().unwrap_or(""), at) }
     m.both(|m| { let k = m.of("calf_*"); m.bone("kneecap_*", "thigh_*", k) });
+    m.ribbed = false;
     hips(m);
     waist(m);
     chest(m, number);
@@ -71,7 +72,10 @@ fn waist(m: &mut Works) {
         m.of_stuff(Frame).block(&Fr::at([0., a[1] + 0.074, a[2]]), [0.052, 0.034, z * 0.66], 0.008);
         m.of_stuff(Steel).drum(&Fr::face([-0.034, a[1] + 0.078, a[2]], OUT, UP), 0.010, 0.068, 0.002);
         let f = Fr::face([0., a[1] - 0.066, a[2] + 0.002], unit([0., -1., 0.03]), UP);
-        m.of_stuff(if i == 1 { Trim } else { Armor }).plate(&f, &corners(0.112 - 0.006 * i as f32, z * 0.74, [0.014, 0.010, 0.010, 0.014]), 0.016, 0.005);
+        let wide = 0.112 - 0.006 * i as f32;
+        m.of_stuff(if i == 1 { Trim } else { Armor }).panel(&f, &corners(wide, z * 0.74, [0.014, 0.010, 0.010, 0.014]), 0.016, 0.0032, 0.009, -0.0016);
+        // It is held by a bracket to either side that goes in between the ribs.
+        if m.small() { for s in [-1f32, 1.] { m.of_stuff(Frame).block(&f.go([s * (wide * 0.5 + 0.004), 0., 0.004]), [0.026, z * 0.30, 0.014], 0.003); m.of_stuff(Steel).bolt(&f.go([s * (wide * 0.5 + 0.0095), 0., 0.0110]), 0.0036) } }
         // And one down either flank, that laps the next.
         for s in [-1f32, 1.] { let q = Fr::face([s * (w - 0.004), a[1] + 0.006, a[2]], unit([s, -0.08, 0.10]), UP); m.of_stuff(if i == 1 { Trim } else { Armor }).plate(&q, &corners(0.062, z * 0.80, [0.012; 4]), 0.013, 0.004) }
     }
@@ -289,6 +293,21 @@ fn hand(m: &mut Works) {
     }
 }
 
+/// What is under a limb's plates: a dark frame a good way in from `sec`, with ribs that stand out to them at `ribs`.
+fn cage(m: &mut Works, fr: &Fr, sec: &[(f32, Vec<P2>)], (from, to): (f32, f32), ribs: &[f32]) {
+    let mut at: Vec<(f32, f32)> = vec![(from, 0.019), (to, 0.019)];
+    for r in ribs { at.extend([(r - 0.0062, 0.019), (r - 0.0045, 0.0030), (r + 0.0045, 0.0030), (r + 0.0062, 0.019)]) }
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let all: Vec<(f32, Vec<P2>)> = at.into_iter().map(|(z, d)| (z, inset(&Works::across(sec, z), d))).collect();
+    m.of_stuff(Frame).shell(fr, &all, 0.002);
+}
+
+/// A rod or a line down the gap at an angle, half as deep as the frame.
+fn strung(m: &mut Works, fr: &Fr, sec: &[(f32, Vec<P2>)], (from, to): (f32, f32), deg: f32, r: f32, stuff: Stuff) {
+    let line: Vec<V3> = (0..=6).map(|i| { let z = from + (to - from) * i as f32 / 6.; let [x, y] = leaves(&inset(&Works::across(sec, z), 0.0085), [0.; 2], deg); fr.p([x, y, z]) }).collect();
+    m.of_stuff(stuff).tube(&line, |_| r, 8);
+}
+
 fn leg(m: &mut Works, number: &str) {
     let (h, k, a) = (m.of("thigh_*"), m.of("calf_*"), m.of("foot_*"));
     let f = Fr::along(h, k, AHEAD);
@@ -301,20 +320,30 @@ fn leg(m: &mut Works, number: &str) {
     m.of_stuff(Frame);
     m.shell(&f, &[(0.0, sect(0.036, 0.038, 0.038, 0.014, 2)), (l * 0.5, sect(0.040, 0.042, 0.042, 0.016, 2)), (l * 0.93, sect(0.030, 0.034, 0.034, 0.012, 2))], 0.006);
     let sh = m.rounder(&[(0.012, sect(0.067, 0.069, 0.067, 0.036, 3)), (0.050, sect(0.072, 0.078, 0.066, 0.036, 3)), (0.115, sect(0.072, 0.082, 0.062, 0.032, 3)), (l * 0.44, sect(0.071, 0.084, 0.062, 0.032, 3)), (l * 0.74, sect(0.056, 0.064, 0.050, 0.025, 3)), (l * 0.905, sect(0.048, 0.050, 0.038, 0.020, 3))]);
-    m.of_stuff(Armor).lined(&f, &sh, 0.006, &[0.140, l * 0.66], 0.004);
     if m.small() {
-        // Laid over its front in two, and round its back.
-        let c = m.of_stuff(Armor).clad(&f, &sh, (0.096, l * 0.50), (52., 148.), 0.009, 0.003);
+        // A shell in plates over a frame that is seen between them, with a rod and lines that run down in the gaps.
+        let part = |a: f32, b: f32| [a, (a + b) / 2., b].map(|z| (z, Works::across(&sh, z))).to_vec();
+        m.of_stuff(Armor).lined(&f, &part(0.012, 0.050), 0.005, &[0.040], 0.003);
+        cage(m, &f, &sh, (0.040, l * 0.84), &[l * 0.24, l * 0.38, l * 0.51, l * 0.64, l * 0.75]);
+        m.of_stuff(Frame).lined(&f, &part(l * 0.81, l * 0.905), 0.004, &[l * 0.855], 0.005);
+        let c = m.of_stuff(Armor).clad(&f, &sh, (0.060, l * 0.505), (42., 138.), 0.008, 0.0028);
         m.print(&c.go([-0.004, -0.050, 0.0004]).turn(2, 180.), &format!("R-{number}"), 0.009);
-        m.seams(&c.go([0., 0., 0.0004]), &[&[[-0.040, 0.012], [-0.012, 0.012], [0.002, 0.026], [0.040, 0.026]], &[[0.002, 0.026], [0.002, 0.056]]], 0.0020);
-        m.studs(&[[0.10, 0.14], [0.10, 0.86], [0.90, 0.14], [0.90, 0.86]], 0.0040);
-        let c = m.of_stuff(Armor).clad(&f, &sh, (l * 0.525, l * 0.76), (58., 142.), 0.007, 0.0025);
+        m.hatch(&c.go([0., 0.022, 0.]), 0.038, 0.050);
+        m.studs(&[[0.09, 0.12], [0.09, 0.88], [0.91, 0.12], [0.91, 0.88]], 0.0040);
+        let c = m.of_stuff(Armor).clad(&f, &sh, (l * 0.525, l * 0.79), (46., 134.), 0.007, 0.0025);
         m.slots(&c.go([0., -0.006, 0.0004]), 0.044, 0.026, 5);
         m.studs(&[[0.12, 0.12], [0.12, 0.88], [0.88, 0.12], [0.88, 0.88]], 0.0032);
-        m.of_stuff(Trim).clad(&f, &sh, (0.130, l * 0.60), (166., 206.), 0.006, 0.002);
-        m.of_stuff(Frame).clad(&f, &sh, (0.110, l * 0.70), (226., 314.), 0.005, 0.002);
+        m.of_stuff(Armor).clad(&f, &sh, (0.060, l * 0.74), (-46., 26.), 0.007, 0.0025);
+        let c = m.of_stuff(Armor).clad(&f, &sh, (0.060, l * 0.66), (154., 218.), 0.006, 0.0022);
+        m.of_stuff(Trim).panel(&c, &corners(0.040, 0.110, [0.010; 4]), 0.007, 0.002, 0.006, -0.0012);
+        m.of_stuff(Frame).clad(&f, &sh, (0.070, l * 0.72), (234., 298.), 0.004, 0.0015);
+        strung(m, &f, &sh, (0.044, l * 0.83), 34., 0.0048, Steel);
+        strung(m, &f, &sh, (0.044, l * 0.83), 146., 0.0052, Rubber);
+        strung(m, &f, &sh, (0.044, l * 0.83), 306., 0.0046, Rubber);
+    } else {
+        m.of_stuff(Armor).lined(&f, &sh, 0.006, &[0.140, l * 0.66], 0.004);
     }
-    let o = f.side([1., 0., 0.], [0.069, 0.006, l * 0.42]);
+    let o = f.side([1., 0., 0.], [if m.small() { 0.0755 } else { 0.069 }, 0.006, l * 0.42]);
     m.of_stuff(Trim).panel(&o, &corners(0.066, 0.150, [0.018, 0.022, 0.022, 0.018]), 0.012, 0.0035, 0.010, -0.002);
     m.bolts(&o.go([0., 0., 0.012]), &[[-0.024, -0.050], [0.024, -0.050], [-0.022, 0.054], [0.022, 0.054]], 0.0040);
     if m.right() { m.stripes(&o.go([0., 0., 0.010]), 0.036, 0.020, 4) } else { m.letters(&o.go([0., 0., 0.010]).turn(2, 180.), number, 0.020) }
@@ -329,25 +358,44 @@ fn leg(m: &mut Works, number: &str) {
     // It is a part of its own: it goes half as far round as the knee does ([`super::hold`]), and so covers it however it is bent.
     m.on("kneecap_*");
     for s in [-1f32, 1.] { m.of_stuff(Frame).block(&g.go([s * 0.0545, 0.016, 0.]), [0.007, 0.056, 0.030], 0.002) }
-    m.of_stuff(Armor).clad(&g, &cup, (-0.060, 0.072), (24., 156.), 0.011, 0.0035);
+    let q = m.of_stuff(Armor).clad(&g, &cup, (-0.060, 0.072), (24., 156.), 0.011, 0.0035);
     m.studs(&[[0.86, 0.5]], 0.0040);
-    m.of_stuff(Trim).clad(&g, &cup.iter().map(|(z, o)| (*z, inset(o, -0.0105))).collect::<Vec<_>>(), (-0.034, 0.030), (62., 118.), 0.005, 0.0018);
+    m.of_stuff(Trim).panel(&q.go([0., 0.004, -0.0015]), &corners(0.046, 0.066, [0.010, 0.012, 0.012, 0.010]), 0.0085, 0.0022, 0.0075, -0.0016);
+    m.bolts(&q.go([0., 0.004, 0.0070]), &[[-0.0165, -0.0265], [0.0165, -0.0265], [-0.0160, 0.0262], [0.0160, 0.0262]], 0.0026);
+    // A thin plate comes out from under it above and below as the knee bends: one on the thigh, one on the calf.
+    if m.small() {
+        let under = |a: f32, b: f32| [a, b].map(|z| (z, sect(0.043, 0.0385 + 0.10 * (z.abs() - 0.04).max(0.), 0.036, 0.028, 6))).to_vec();
+        m.on("thigh_*").of_stuff(Frame).clad(&Fr { o: k, ..f }, &under(-0.090, -0.012), (-0.086, -0.016), (32., 148.), 0.003, 0.001);
+        m.on("calf_*").of_stuff(Frame).clad(&g, &under(0.012, 0.090), (0.016, 0.080), (32., 148.), 0.003, 0.001);
+        m.on("kneecap_*");
+    }
     for s in [-1f32, 1.] { m.of_stuff(Steel).drum(&Fr::face(add(k, mul(OUT, s * 0.052)), mul(OUT, s), UP), 0.020, 0.010, 0.002) }
     m.on("calf_*");
     let sh = m.rounder(&[(0.052, sect(0.042, 0.042, 0.046, 0.020, 3)), (0.118, sect(0.057, 0.050, 0.080, 0.032, 3)), (n * 0.40, sect(0.057, 0.050, 0.082, 0.032, 3)), (n * 0.70, sect(0.042, 0.044, 0.052, 0.020, 3)), (n * 0.925, sect(0.035, 0.038, 0.037, 0.016, 3))]);
-    m.of_stuff(Armor).lined(&g, &sh, 0.006, &[n * 0.60], 0.004);
     if m.small() {
+        let part = |a: f32, b: f32| [a, (a + b) / 2., b].map(|z| (z, Works::across(&sh, z))).to_vec();
+        m.of_stuff(Frame).lined(&g, &part(0.052, 0.082), 0.004, &[0.067], 0.004);
+        cage(m, &g, &sh, (0.074, n * 0.68), &[n * 0.30, n * 0.42, n * 0.54, n * 0.64]);
+        m.of_stuff(Armor).lined(&g, &part(n * 0.665, n * 0.925), 0.005, &[n * 0.80], 0.0035);
+        m.of_stuff(Armor).clad(&g, &sh, (0.092, n * 0.625), (30., 150.), 0.008, 0.0028);
+        m.studs(&[[0.90, 0.16], [0.90, 0.84]], 0.0036);
         // Calves: a plate to either side of the back, with a line of light between them.
-        m.of_stuff(Armor).clad(&g, &sh, (0.092, n * 0.60), (196., 262.), 0.008, 0.0028);
-        m.of_stuff(Armor).clad(&g, &sh, (0.092, n * 0.60), (278., 344.), 0.008, 0.0028);
-        m.glow(g.v([0., 0.014, 0.])).clad(&g, &sh, (0.120, n * 0.40), (267., 273.), 0.002, 0.0006);
-        m.of_stuff(Trim).clad(&g, &sh, (n * 0.63, n * 0.735), (150., 390.), 0.004, 0.0015);
+        m.of_stuff(Armor).clad(&g, &sh, (0.092, n * 0.61), (166., 261.), 0.008, 0.0028);
+        m.of_stuff(Armor).clad(&g, &sh, (0.092, n * 0.61), (279., 374.), 0.008, 0.0028);
+        m.of_stuff(Frame).clad(&g, &sh, (0.084, n * 0.62), (256., 284.), 0.0012, 0.0005);
+        m.glow(g.v([0., 0.0100, 0.])).clad(&g, &sh, (0.120, n * 0.40), (267., 273.), 0.0026, 0.0006);
+        m.of_stuff(Trim).clad(&g, &sh, (n * 0.69, n * 0.765), (150., 390.), 0.004, 0.0015);
         m.studs(&[[0.5, 0.36], [0.5, 0.64]], 0.0034);
+        strung(m, &g, &sh, (0.076, n * 0.68), 22., 0.0044, Steel);
+        strung(m, &g, &sh, (0.076, n * 0.68), 158., 0.0046, Rubber);
+    } else {
+        m.of_stuff(Armor).lined(&g, &sh, 0.006, &[n * 0.60], 0.004);
     }
-    let shin = g.side([0., 1., 0.], [0., 0.045, n * 0.50]);
-    m.of_stuff(Trim).panel(&shin, &corners(0.048, 0.190, [0.014, 0.016, 0.016, 0.014]), 0.016, 0.005, 0.009, 0.002);
-    m.bolts(&shin.go([0., 0., 0.018]), &[[0., -0.070], [0., 0.070]], 0.0042);
-    let o = g.side([1., 0., 0.], [0.054, -0.010, n * 0.36]);
+    let out = if m.small() { 0.007 } else { 0. };
+    let shin = g.side([0., 1., 0.], [0., 0.045 + out, n * 0.42]);
+    m.of_stuff(Trim).panel(&shin, &corners(0.044, 0.140, [0.014, 0.016, 0.016, 0.014]), 0.016, 0.005, 0.009, 0.002);
+    m.bolts(&shin.go([0., 0., 0.018]), &[[0., -0.048], [0., 0.048]], 0.0042);
+    let o = g.side([1., 0., 0.], [0.054 + out, -0.010, n * 0.36]);
     m.of_stuff(Frame).louvres(&o, 0.050, 0.064, 4, 0.010);
     m.rod = 0.52;
     m.ram("piston_knee_*", ("thigh_*", f.p([0., -0.066, l * 0.28])), ("calf_*", g.p([0., -0.068, 0.066])), 0.0125);
