@@ -243,7 +243,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.done(vec![
                 ("Tavern", cam([0.55, 0.45, 1.62], [w * 0.60, d * 0.72, 1.02], 19.)),
                 ("Tavern_Other", cam([w - 0.40, d - 1.95, 1.60], [w * 0.30, d * 0.18, 1.00], 19.)),
-                ("Tavern_Hearth", cam([4.5, d - 3.3, 1.45], [2.2, d - 0.3, 0.95], 27.)),
+                ("Tavern_Hearth", { let mut m = cam([4.5, d - 3.3, 1.45], [2.2, d - 0.3, 0.95], 27.); m["exposure"] = json!(-0.45); m }),
                 ("Tavern_Table", cam([tx - 1.5, ty - 1.35, 1.35], [tx + 0.1, ty, 0.80], 32.)),
             ], all)
         }
