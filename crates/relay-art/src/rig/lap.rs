@@ -37,7 +37,10 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
         if palm.is_empty() { continue }
         // How far each palm looked at has to go the way it faces, and the skin under it.
         let need: Vec<(usize, f32, Side, Trs)> = looks.par_iter().map(|&i| {
-            let at = f.posed(&frames[i], &[]);
+            // Its plates where they are as it sits or kneels so: skirts of lames that swing, a poleyn that goes by half.
+            let mut c = super::Clip { fps: 30., frames: vec![frames[i].clone()], ..Default::default() };
+            super::harness::drive(f, &mut c);
+            let at = f.posed(&c.frames[0], &[]);
             let side = Side::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
             let g = globals(&f.joints, &frames[i])[arm[2]];
             let mut to = Trs { t: g.t, r: qmul(g.r, inv(h.rest.r)), s: [1.; 3] };
