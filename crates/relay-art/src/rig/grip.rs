@@ -271,7 +271,8 @@ fn across(h: &Hand, r: f32) -> V3 {
 
 pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
     let k = h.k;
-    let mut s = shape(t, ask.at, k, ask.axis);
+    // A gun's handle is short: a large hand sees no more of what is over it than another.
+    let mut s = shape(t, ask.at, if ask.trigger.is_some() { k.min(1.05) } else { k }, ask.axis);
     // A cup, a jar, a block: no ball, and wrapped as it stands.
     let ball = t.dots.iter().map(|p| len(sub(*p, s.at))).fold(0f32, f32::max) < s.half[2] * 1.22;
     if s.whole && !ball && s.half[0] > 0.024 * k && s.half[2] > 0.5 * s.half[0] {
@@ -302,7 +303,7 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
 /// How far a gun's barrel is turned toward the palm from straight on: the hand is round the back of the handle and not flat
 /// beside it, so that its fingers come round the front, and the wrist is bent back a little as one that aims has it.
 /// Less where the first finger would not reach.
-const TURNED: [f32; 4] = [26., 20., 13., 4.];
+const TURNED: [f32; 4] = [20., 15., 9., 3.];
 /// The same for a stock's wrist, which lies along the hand: it goes slantwise over that, or its own wrist would be bent
 /// back as far as one goes.
 const OVER: [f32; 4] = [-24., -28., -33., -38.];

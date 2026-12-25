@@ -198,3 +198,45 @@ fn one_who_aims_has_an_eye_behind_the_sights() {
         if two && k != "pistol" { assert!(off[1].abs() < 0.05, "{k}: the eye is {} m from where it is to be", off[1]) }
     }
 }
+
+/// How a wrist is, in degrees, seen as a doctor does: bent back, leant to the thumb, and turned palm up from the thumb being
+/// on top of the forearm; and how far the hand is from the end of the forearm, against at rest.
+fn wrist(f: &Figure, g: &[relay_art::rig::math::Trs], side: &str) -> [f32; 4] {
+    use relay_mesh::math::{cross, dot, mul, unit};
+    let at = |g: &[relay_art::rig::math::Trs], n: &str| g[f.joints.iter().position(|j| j.name == format!("{n}_{side}")).unwrap_or_else(|| panic!("no {n}_{side}"))].t;
+    let rest = globals(&f.joints, &f.rest());
+    let (shoulder, elbow, hand) = (at(g, "upperarm"), at(g, "lowerarm"), at(g, "hand"));
+    let (arm, ahead) = (unit(sub(hand, elbow)), unit(sub(at(g, "middle_01"), hand)));
+    let across = sub(at(g, "index_01"), at(g, "pinky_01"));
+    let thumb = unit(sub(across, mul(ahead, dot(across, ahead))));
+    let mirror = if side == "l" { -1. } else { 1. };
+    let back = mul(cross(ahead, thumb), mirror);
+    let flat = |v: [f32; 3]| unit(sub(v, mul(arm, dot(v, arm))));
+    let (up, thumb_) = (flat(sub(shoulder, elbow)), flat(thumb));
+    let turned = dot(cross(up, thumb_), arm).atan2(dot(up, thumb_)) * mirror;
+    let long = |g: &[relay_art::rig::math::Trs]| len(sub(at(g, "hand"), at(g, "lowerarm")));
+    [(-dot(arm, back)).atan2(dot(arm, ahead)).to_degrees(), (-dot(arm, thumb)).clamp(-1., 1.).asin().to_degrees(), turned.to_degrees(), (long(g) - long(&rest)).abs()]
+}
+
+#[test]
+fn a_wrist_goes_no_further_than_a_wrist_does() {
+    use rayon::prelude::*;
+    // One in the middle, one small and slight, one tall and broad; and one who shoots with the left.
+    let bodies = [("masc=0.8, muscle=0.5", "r"), ("masc=0.1, muscle=0.2, height=1.55", "r"), ("masc=1, muscle=0.9, height=1.95", "r"), ("masc=0.8, muscle=0.5", "l")];
+    let all: Vec<(&str, &str, &str)> = KINDS.iter().flat_map(|k| bodies.iter().map(move |(b, s)| (*k, *b, *s))).collect();
+    let wrong: Vec<String> = all.par_iter().flat_map_iter(|(k, body, own)| {
+        let other = if *own == "r" { "l" } else { "r" };
+        let two = if *k == "flintlock" { String::new() } else { format!("f.grip('hand_{other}', g)\n") };
+        let src = format!("g = forge.gun('{k}', detail='low')\nf = Figure('SK_X')\nf.human({body}, tris=6000)\nf.socket('grip', 'hand_{own}')\nf.add(g, at='grip')\nf.grip('hand_{own}', g)\n{two}f.done()\nf.clip('Aim').stance('aim', seconds=1)\n");
+        let f = Engine::default().recipe("t.star", &src).and_then(|r| Engine::default().figures(None, &r, &[])).unwrap_or_else(|e| panic!("{k}: {e}")).into_iter().next().unwrap().figure;
+        let g = globals(&f.joints, &f.clips.iter().find(|c| c.name == "Aim").unwrap().frames[0]);
+        [*own, other].into_iter().filter(|s| s == own || !two.is_empty()).filter_map(|s| {
+            let [back, thumb, up, gap] = wrist(&f, &g, s);
+            // A living one goes some 70 back and forward, 20 to the thumb, 35 to the little finger, and with the forearm a
+            // quarter turn and a little each way: a hold stays well inside that.
+            let fine = (-40. ..50.).contains(&back) && (-30. ..15.).contains(&thumb) && (-75. ..104.).contains(&up) && gap < 0.0005;
+            (!fine).then(|| format!("{k}, {body}, hand_{s}: back {back:.0}, to the thumb {thumb:.0}, palm up {up:.0}, off its arm {:.1} mm", gap * 1000.))
+        }).collect::<Vec<_>>()
+    }).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
