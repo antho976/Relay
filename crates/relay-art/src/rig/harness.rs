@@ -32,11 +32,11 @@ pub struct Frame {
 
 /// A lame that goes with two bones by a share: its bone, those two (the first carries the second), and how much of the second's turn. The
 /// first of a plate says how all of its lames lie under one another.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Slide { pub joint: usize, pub of: [usize; 2], pub share: f32, pub laps: Vec<slip::Lap>, soft: Vec<Soft> }
 
 /// A place on what is under a lame and bends: where it was, which way is out there, how much room it had, and what it hangs on.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Soft { at: V3, out: V3, room: f32, on: Vec<(u16, f32)> }
 
 /// How much a lame gives at most over what bulges under it, metres.
@@ -66,11 +66,11 @@ impl Slide {
 }
 
 /// One lame of a plate that hangs, in the axes of its own bone. `lap`: where on it the one above it ends.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Leaf { joint: usize, axis: V3, low: V3, inner: Vec<V3>, most: f32, lap: V3 }
 
 /// A plate that hangs: its lames from the first, each on the one before it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hung {
     base: usize,
     leaves: Vec<Leaf>,

@@ -13,7 +13,7 @@
 //!   relay-art show <recipe|file> [more ..]      into the window's Viewport tab (relay-art spec show)
 //!   relay-art grain <dir> [--pictures]          the fine tiles of the ready materials for an engine: one array of textures
 //!   relay-art effect <kind> [more ..]           smoke, fire, a blast: a sheet of frames for a game (relay-art spec atmosphere)
-//!   relay-art spec [topic]                      relay-art stats | stop
+//!   relay-art spec [topic]                      relay-art stats | stop [force=true]
 //!   relay-art serve [--idle-secs N]             relay-art mcp
 //!
 //! `--root DIR` (default: the current folder) is the worktree every path is inside. `--local`
@@ -45,6 +45,7 @@ fn usage() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    relay_art::mem::tidy();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |name: &str| -> bool {
         match args.iter().position(|a| a == name) {
@@ -98,7 +99,15 @@ fn main() -> ExitCode {
         "mcp" => return if relay_art::mcp::serve(root).is_ok() { ExitCode::SUCCESS } else { ExitCode::from(1) },
         "spec" => json!({"op": "spec", "topic": rest.first().cloned().unwrap_or_default()}),
         "stats" => json!({"op": "stats"}),
-        "stop" => json!({"op": "shutdown"}),
+        "stop" => {
+            let Some(mut r) = more(&rest).filter(|r| r.as_object().is_some_and(|o| o.keys().all(|k| k == "force"))) else {
+                eprintln!("stop takes force=true, which ends what is being made for other folders too");
+                return ExitCode::from(2);
+            };
+            if force { r["force"] = json!(true) }
+            r["op"] = json!("shutdown");
+            r
+        }
         "build" if !rest.is_empty() => json!({"op": "build", "recipe": rest[0], "assets": rest[1..]}),
         "check" if !rest.is_empty() => json!({"op": "check", "path": rest[0]}),
         "query" if rest.len() == 2 => match serde_json::from_str::<Value>(&rest[1]) {
@@ -176,12 +185,14 @@ fn main() -> ExitCode {
             let _now = relay_art::now::Local::start(&root, &req);
             Service::new(relay_art::engine::Engine::new(relay_art::cache::Cache::new(relay_art::shelf::room(1 << 30, 8), disk))).handle(&req)
         }
+    } else if req["op"] == "shutdown" && std::os::unix::net::UnixStream::connect(daemon::socket_path()).is_err() {
+        json!({"ok": true, "stopping": false, "message": format!("no daemon is at work at {}", daemon::socket_path().display())})
     } else {
         // A daemon that stopped between the connect and the call (idle, or replaced by a new build)
         // is started again once.
         let once = || Client::connect().and_then(|mut c| {
             let mut a = c.call_told(req.clone(), |now, secs| eprintln!("relay-art: {secs} s: {now}"))?;
-            if req["op"] == "shutdown" { a["ended"] = json!(c.ended()) }
+            if a["stopping"] == true { a["ended"] = json!(c.ended()) }
             Ok(a)
         });
         // One that was ended in the middle of its work would be again.
@@ -199,6 +210,11 @@ fn main() -> ExitCode {
         println!("{text}");
     } else {
         println!("{answer}");
+    }
+    // Its answer is out: what is kept for the next call is written to the end.
+    if local {
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        relay_art::shelf::settled();
     }
     // A build in which a model failed its checks answers, and is still no build to go on with.
     if answer["ok"] == true && answer["failed"].as_u64().unwrap_or(0) == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }

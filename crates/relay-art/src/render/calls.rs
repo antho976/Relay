@@ -40,6 +40,10 @@ struct Reader<'a> {
     laid: RefCell<HashMap<String, Arc<super::cover::Tile>>>,
     /// A draft: what is not painted yet is painted small.
     small: std::cell::Cell<bool>,
+    /// All of a figure is shown, on a picture so many pixels long: it is painted no larger than can be seen there.
+    shown: std::cell::Cell<Option<u32>>,
+    /// What it is told of that.
+    told: RefCell<Vec<String>>,
     /// All of each figure is made, whatever of it is seen.
     all: bool,
     /// The clips of its figures that were not made for it.
@@ -169,9 +173,16 @@ impl Reader<'_> {
         };
         let only = [name.to_string()];
         let (recipe, out) = if self.small.get() { self.service.build_small(self.root, rel, &only)? } else { let b = self.service.build(self.root, rel, &only)?; (b.0, b.1) };
-        if recipe.figures.iter().any(|f| f.name == name) {
+        if let Some(i) = recipe.figures.iter().position(|f| f.name == name) {
+            let recipe = match self.shown.get() {
+                Some(px) if recipe.figures[i].texture.is_some() => { let mut r = crate::recipe::Recipe::clone(&recipe); if let Some(t) = &mut r.figures[i].texture { t.shown = Some(px) } Arc::new(r) }
+                _ => recipe,
+            };
             let m = self.service.body(self.root, &recipe, name, if self.all { &Want::All } else { want }, self.left)?;
             self.seen.borrow_mut().update(&m.key);
+            if let (Some(t), Some(on)) = (recipe.figures[i].texture.as_ref().filter(|t| t.shown.is_some()), m.figure.painted().map(|p| p.said.size)) {
+                if on < t.size { self.told.borrow_mut().push(format!("{name} is painted at {on} px here, all that a picture of this size can show of its {}: a nearer or larger one, and its file, have it whole", t.size)) }
+            }
             // With the strips that stand for its hair in a game; and once more with the hair itself.
             let key = |how: &str| self.which(&m.key, &format!("{name}{how}"));
             let whole = if m.figure.maps.is_none() && m.figure.grooms.is_empty() { m.figure.clone() } else {
@@ -356,7 +367,7 @@ impl Service {
         for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
             own.remove(k);
         }
-        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default(), all, left };
+        let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default(), shown: Default::default(), told: Default::default(), all, left };
         let recipe = if is_figure_file(rel) { None } else {
             let (_, text) = Self::read_recipe(root, rel)?;
             Some(self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?)
@@ -414,6 +425,10 @@ impl Service {
         if let (Some(l), Some(p)) = (&land, vale) { super::stand::on_ground(&mut said, &l.finished.mesh, p.eye.as_ref().map_or(1.7, |e| e.up.clamp(0.1, 3.))) }
         let mut ask = Ask::read(&Value::Object(said)).map_err(fail)?;
         reader.small.set(ask.draft);
+        // From where all of one figure is seen, and by every camera: of a nearer one or a film the paint is seen as large as it is.
+        let whole = |c: &super::eye::View| c.from.is_none() && c.on.is_none() && c.near.is_none() && c.across.is_none() && c.fill <= 1.;
+        let one = ask.of.len() == 1 && ask.video.is_none() && ask.sheet.is_none() && !ask.draft && ask.part == super::ask::ALL;
+        if one && whole(&ask.camera) && ask.cameras.iter().all(|c| whole(&c.1)) { reader.shown.set(ask.size.iter().max().copied()) }
         let mut stood: Option<String> = None;
         let mut hidden: Vec<String> = Vec::new();
 
@@ -596,6 +611,7 @@ impl Service {
             _ => None,
         };
 
+        notes.extend(reader.told.take());
         let name = plain(pick.map(str::to_string).or(named).unwrap_or_else(|| {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }

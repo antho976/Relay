@@ -5,7 +5,7 @@ use super::{ease, mix};
 use serde::Serialize;
 
 /// Which way hair is combed where it lies on the head.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Comb {
     /// Away from a parting, down both sides.
@@ -28,7 +28,7 @@ pub enum Comb {
 }
 
 /// What hair that is drawn together then does.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Knot {
     Tail,
@@ -38,7 +38,7 @@ pub enum Knot {
     Braids,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 pub struct Style {
     pub comb: Comb,
     pub long: f32,

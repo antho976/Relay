@@ -146,7 +146,11 @@ pub fn ahead(falls: &[&Fall], files: &Files) {
     let many = (crate::threads::allowed() / 3).clamp(1, falls.len().max(1));
     if falls.len() < 2 || many < 2 { return }
     let job = crate::jobs::mine();
-    std::thread::scope(|s| (0..many).for_each(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }); }));
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..many).map(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }) }).collect();
+        // With its own word, which tells a call that was ended from one that failed: a scope says of either that a thread panicked.
+        for t in all { if let Err(e) = t.join() { std::panic::resume_unwind(e) } }
+    });
 }
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.

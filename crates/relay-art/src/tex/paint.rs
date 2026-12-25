@@ -375,12 +375,15 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     sorted.sort_unstable_by(f32::total_cmp);
     let px = sorted.get(sorted.len() / 2).copied().unwrap_or(0.001);
 
+    let mut clock = crate::now::clock("painting");
     // Everything the coats name that has to be found on the model once: nothing when it is there from the last painting.
     let again = ask.last.as_ref().and_then(|l| l.again(ask).map(|(some, found)| (l, some, found)));
-    let mut scene = Scene { probes, tile: ask.tile, frames: if again.is_some() { Vec::new() } else { frames(body) }, worked: ask.worked.clone(), ..Default::default() };
+    // What is on the disk of one says nothing of that: it is found again, but no more is painted for it.
+    let there = matches!(&again, Some((_, _, Some(_))));
+    let mut scene = Scene { probes, tile: ask.tile, frames: if there { Vec::new() } else { frames(body) }, worked: ask.worked.clone(), ..Default::default() };
     let every: Vec<&Layer> = ask.layers.iter().flatten().flatten().chain(&ask.over).copied().collect();
-    let coats: Vec<&Layer> = if again.is_some() { Vec::new() } else { every.clone() };
-    if ask.tile.is_none() && again.is_none() {
+    let coats: Vec<&Layer> = if there { Vec::new() } else { every.clone() };
+    if ask.tile.is_none() && !there {
         let wood = |l: &Layer| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Noise(p) if p.boards > 0.)); any });
         let over = ask.over.iter().any(|l| wood(l));
         let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| over || l.iter().any(|l| wood(l)))).collect();
@@ -480,18 +483,23 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         notes.push(format!("finer than two pixels ({:.2} mm each) and so not to be seen: {}{rest}; larger, or {more}", px * 1e3, fine[..fine.len().min(3)].join(", ")));
     }
 
+    clock.at("what lies on it");
     // Heights.
     let sews = coats.iter().any(|l| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Sewn { .. })); any }));
     scene.seams = sews.then(|| super::sewn::Seams::new(mesh)).flatten();
     let (mut sheets, mut marked) = (sheets, !scene.marks.is_empty() || skinned);
     let again = again.map(|(last, some, found)| {
-        let own = std::mem::take(&mut scene);
-        scene = Scene { probes: own.probes, worked: own.worked, ..found.scene };
-        (sheets, marked, notes) = (found.sheets, found.marked, last.notes.clone());
+        if let Some(found) = found {
+            let own = std::mem::take(&mut scene);
+            scene = Scene { probes: own.probes, worked: own.worked, ..found.scene };
+            (sheets, marked) = (found.sheets, found.marked);
+        }
+        notes = last.notes.clone();
         (last, some)
     });
-    let ctx = Ctx { ask, metres, marked, sheets, seams: scene.seams.as_ref(), only: again.as_ref().map(|(l, some)| (&l.kinds[..], &some[..])), planks: scene.planks.clone() };
-    let tall = coats.iter().any(|l| l.height.is_some());
+    let mut ctx = Ctx { ask, metres, marked, sheets, seams: scene.seams.as_ref(), only: None, planks: scene.planks.clone() };
+    // How high it all stands, though only some of it is painted: what lies in the hollows goes by what is round it.
+    let tall = coats.iter().any(|l| l.height.is_some()) && again.as_ref().is_none_or(|a| Painted::stands(ask, &a.1));
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {
         height.par_chunks_mut(side).enumerate().for_each_init(|| (Vec::new(), Vec::new()), |(m, h), (y, row)| {
@@ -515,6 +523,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 }
             });
         });
+        clock.at("heights");
         let fine = (6. * px as f64).max(0.002);
         let mut wides = vec![fine];
         for l in coats.iter().filter(|l| l.level > 0.) {
@@ -534,7 +543,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     }
     // Water, wax and thick varnish lie level over what they cover, in the hollows first.
     let mut under = None;
-    if tall && coats.iter().any(|l| l.level > 0.) {
+    if tall && again.is_none() && coats.iter().any(|l| l.level > 0.) {
         height.par_chunks_mut(side).enumerate().for_each_init(Vec::new, |m, (y, row)| {
             ctx.row(y, |b, coats, from| {
                 for l in coats.iter().filter(|l| l.level > 0.) {
@@ -554,6 +563,8 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     }
     let fine = under.as_ref().or(scene.relief.first()).map(|(w, r)| (*w as f32, r));
 
+    clock.at("relief");
+    ctx.only = again.as_ref().map(|(l, some)| (&l.kinds[..], &some[..]));
     // Colours, and the ways the surface faces.
     let glows = every.iter().any(|l| l.glow.is_some());
     let clear = every.iter().any(|l| l.alpha.is_some());
@@ -595,7 +606,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         [one(near(-1, 0), near(1, 0)), one(near(0, 1), near(0, -1))]
     };
     // Which fine tile the coats leave where: looked at in every other pixel of every other row.
-    let grain = ask.grain.filter(|_| coats.iter().any(|l| l.grain.is_some_and(|g| g.0 > 0)));
+    let grain = ask.grain.filter(|_| again.is_none() && coats.iter().any(|l| l.grain.is_some_and(|g| g.0 > 0)));
     let many = ask.layers.len();
     let rows = kinds.par_chunks_mut(if again.is_some() { 1 } else { side }).zip(color.par_chunks_mut(side * 3)).zip(normal.par_chunks_mut(side * 3 * deep)).zip(orm.par_chunks_mut(side * 3)).zip(glow.par_chunks_mut(if glows { side * 3 } else { 1 })).zip(there.par_chunks_mut(if clear { side } else { 1 }));
     let sums: Vec<(Vec<Sum>, Vec<Mark>)> = rows.enumerate().map_init(|| (Vec::new(), Vec::new(), Vec::new()), |(m, v, c), (y, (((((kinds, color), normal), orm), glow), there))| {
@@ -680,6 +691,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         });
         (sum, marks)
     }).collect();
+    clock.at("colours");
     let mut each = vec![Sum::default(); many + 1];
     sums.iter().for_each(|s| each.iter_mut().zip(&s.0).for_each(|(a, b)| a.with(b)));
     // What was not painted again is as bright as it was.
@@ -696,6 +708,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         grain::compose(&marks, ask.faces, side, &runs, &layout.piece, of, ask.margin, ask.tile.is_some())
     });
 
+    clock.at("fine tiles");
     // Between the pieces: the nearest one's colour, so that smaller copies do not bleed.
     let from = match &again { Some((l, _)) => l.from.clone(), None if ask.tile.is_none() => Arc::new(spread(ask.faces, side, ask.margin)), None => Default::default() };
     if ask.tile.is_none() {
@@ -709,6 +722,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         }
         color = color.as_chunks::<3>().0.iter().zip(&there).flat_map(|(c, a)| [c[0], c[1], c[2], *a]).collect();
     }
+    clock.at("between the pieces");
     let gray = |v: &[f32], n: usize, on: &dyn Fn(usize) -> bool, lo: f32, hi: f32| -> Vec<u8> {
         let step = n.div_ceil(1024);
         let m = n / step;

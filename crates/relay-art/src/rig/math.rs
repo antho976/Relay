@@ -73,7 +73,7 @@ pub fn degrees(q: Q) -> f32 {
 }
 
 /// Where a bone is from the one it hangs on.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Trs {
     pub t: V3,
     pub r: Q,

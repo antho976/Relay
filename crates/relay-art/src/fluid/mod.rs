@@ -8,7 +8,7 @@ pub mod plume;
 pub mod walls;
 
 /// How thick something hangs in the air, in a box of even places, and how hot it is.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cloud {
     pub n: [usize; 3],
     /// Where its box begins and how wide one place is, in heights of the whole plume: its source is at

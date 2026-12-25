@@ -74,6 +74,11 @@ impl Default for Kept {
     fn default() -> Kept { Kept::on(None) }
 }
 
+impl Swung {
+    /// Whether all of it is in what is written of it.
+    pub fn whole_on_disk(&self) -> bool { self.skins.iter().all(|s| s.0.whole_on_disk()) }
+}
+
 impl Kept {
     pub fn on(disk: Option<std::path::PathBuf>) -> Kept { Kept(std::sync::Mutex::new(Lru::new(384 << 20)), std::sync::Mutex::new(Lru::new(96 << 20)), disk, Default::default()) }
 
@@ -144,7 +149,7 @@ fn clip_key(c: &Clip, wind: V3) -> Key {
 }
 
 /// Something on a body that swings, before it does: kept with the body, for each clip to move.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Sway {
     pub name: String,
     pub swing: Swing,
@@ -167,14 +172,14 @@ impl Sway {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     Sheet {
         fabric: Fabric,
         /// The cloth at rest and what each of its points hangs on when it is stiff.
         sheet: Box<Figure>,
         /// The cloth as it fell, and which points of the sheet each of its own goes along with, by what share.
-        whole: Mesh,
+        #[serde(with = "crate::shelf::as_mesh")] whole: Mesh,
         thick: f32,
         with: Vec<Vec<(u32, f32)>>,
         /// How far each point may go; 0 where it is held.
@@ -194,7 +199,7 @@ pub enum Kind {
 }
 
 /// Bones put in for one thing that swings, from the body out.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Chain {
     pub of: String,
     pub parent: String,
@@ -204,7 +209,7 @@ pub struct Chain {
 }
 
 /// What came of it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Said {
     pub of: String,
     pub bones: usize,
@@ -221,7 +226,7 @@ pub struct Said {
 }
 
 /// What the clips of a figure make of everything that swings on it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Swung {
     pub joints: Vec<Joint>,
     /// The new joints' poses: a clip, a frame.
@@ -229,7 +234,7 @@ pub struct Swung {
     /// The sheets with their new weights, how much of each point's are new, and how thick they are; 0 for a rope.
     skins: Vec<(Figure, Vec<f32>, f32)>,
     pub chains: Vec<Chain>,
-    pub said: Vec<Said>,
+    #[serde(with = "crate::shelf::as_json")] pub said: Vec<Said>,
     /// Of the figure and each of its sparser versions, the faces that would only ever come through.
     pub gone: Vec<Vec<usize>>,
 }
@@ -760,14 +765,14 @@ fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> 
                 let r = Arc::new(run(f, s, &clips[c], &over, winds[c], k, care));
                 kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(keys[c], r.clone(), r.bytes());
                 kept.3.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if let Some(d) = kept.2.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_words(d, "swings", &keys[c], &r.words()) }
+                if let Some(d) = kept.2.as_deref().filter(|_| crate::shelf::long(from)) { crate::shelf::put_words(d, "swings", &keys[c], &r.words()) }
                 r
             }).collect();
             let made = match &s.kind {
                 Kind::Sheet { whole, .. } => kept.2.as_deref().and_then(|d| crate::shelf::words(d, "swings", &all)).and_then(|w| Boned::again(&w, whole)).unwrap_or_else(|| {
                     let from = std::time::Instant::now();
                     let b = sheet(f, s, &runs);
-                    if let Some(d) = kept.2.as_deref().filter(|_| from.elapsed() >= crate::shelf::LONG) { crate::shelf::put_words(d, "swings", &all, &b.words()) }
+                    if let Some(d) = kept.2.as_deref().filter(|_| crate::shelf::long(from)) { crate::shelf::put_words(d, "swings", &all, &b.words()) }
                     b
                 }),
                 Kind::Rope { .. } => line(f, s, &runs),

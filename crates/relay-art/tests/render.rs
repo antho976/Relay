@@ -341,6 +341,24 @@ fn a_look_at_a_figure_says_which_clips_it_did_not_make() {
     assert!(all["not_looked_at"].is_null() && all["figures"][0]["clips"].as_array().is_some_and(|c| c.len() == 2), "{all}");
 }
 
+/// A small picture of all of a figure waits for no larger paint than it can show; a near one and a build have all of it.
+#[test]
+fn a_figure_is_painted_no_larger_than_its_picture_shows() {
+    let t = Tree::new("enough", "f = Figure('SK_A')\nf.human(tris=4000)\nf.texture(tex.body(f), size=2048)\nf.done()\n");
+    let s = Service::new(Default::default());
+    let of = |more: Value| { let mut q = json!({"of": "SK_A", "samples": 1, "gpu": false, "light": "soft"}); q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); t.call(&s, q) };
+    let said = |v: &Value| { assert_eq!(v["ok"], true, "{v}"); v["notes"].to_string().contains("painted at 1024 px here") };
+    assert!(said(&of(json!({"size": 200}))));
+    // Nearer, larger, and in the file: all of it, though a smaller one is kept by now.
+    assert!(!said(&of(json!({"size": 200, "camera": {"on": "head"}}))));
+    assert!(!said(&of(json!({"size": 1400}))));
+    let built = s.handle(&json!({"op": "build", "root": t.0, "recipe": "a.star"}));
+    assert_eq!(built["figures"][0]["texture"]["size"], 2048, "{built}");
+    // Where the whole of it is in hand it is used, and nothing is said; a call that has not got it makes the small one.
+    assert!(!said(&of(json!({"size": 210}))));
+    assert!(said(&t.call(&Service::new(Default::default()), json!({"of": "SK_A", "samples": 1, "gpu": false, "light": "soft", "size": 210}))));
+}
+
 #[test]
 fn a_recipes_picture_is_the_same_bytes_and_drawn_once() {
     let t = Tree::new("same", RECIPE);

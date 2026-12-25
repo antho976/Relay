@@ -282,7 +282,7 @@ pub struct Frame {
 }
 
 /// A picture smaller than the one painted, for what changes slowly.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Small {
     pub side: usize,
     pub v: Vec<f32>,

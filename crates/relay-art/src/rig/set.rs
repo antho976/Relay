@@ -25,7 +25,7 @@ pub struct Ask {
 }
 
 /// One clip in a blend space: how fast, and which way.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Sample {
     pub clip: String,
     /// Metres a second.
