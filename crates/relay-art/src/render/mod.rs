@@ -14,6 +14,7 @@ pub mod draw;
 mod early;
 pub mod exr;
 pub mod eye;
+mod filed;
 pub mod flame;
 pub mod gpu;
 pub mod hair;

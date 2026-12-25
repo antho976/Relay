@@ -199,6 +199,10 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         let low = head.p([0., 0., -14.])[2];
         let near: Vec<(u32, V3)> = f.mesh.positions.iter().enumerate().filter(|(_, p)| p[2] > low).map(|(i, p)| (i as u32, *p)).collect();
         let on: Vec<u32> = at.par_iter().map(|p| near.iter().fold((f32::MAX, 0), |a, (i, q)| { let d = sub(*p, *q); let d = dot(d, d); if d < a.0 { (d, *i) } else { a } }).1).collect();
+        at.iter().zip(&on).for_each(|(p, v)| {
+            let d = len(sub(*p, f.mesh.positions[*v as usize]));
+            [-d, d].into_iter().for_each(|d| land.room.add(add(*p, [d; 3])));
+        });
         for (k, m) in f.morphs.iter().enumerate() {
             let to: std::collections::HashMap<u32, V3> = m.moves.iter().copied().collect();
             let own: Vec<V3> = on.iter().map(|v| to.get(v).copied().unwrap_or([0.; 3])).collect();
@@ -218,7 +222,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
         tie: guides.iter().map(|g| [g.tie, g.row, g.at.windows(2).map(|w| len(sub(w[1], w[0]))).sum()]).collect(),
         guides: Vec::with_capacity(guides.len() * n), ground: Vec::with_capacity(guides.len() * n), roof: Vec::with_capacity(guides.len() * n), hang, roots, locks: [big, little],
         side: groups, cap: (s.is_scalp() && r.on.is_none()).then(|| std::sync::Arc::new(skin.cap(head.at))), tris: r.tris, stir, free, swing, wind: r.wind.map(|x| x as f32), float: r.float,
-        varied: coat.is_some(), tones: Vec::new(),
+        varied: coat.is_some(), tones: Vec::new(), room: land.room.all((super::land::FAR + 0.5) * cm),
     };
     for x in guides { g.guides.extend(x.at); g.ground.extend(x.ground); g.roof.extend(x.roof) }
     if blunt { g.trim(head.p([0., 0., s.cut])[2], 0.10 * cm) }

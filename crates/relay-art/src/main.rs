@@ -179,7 +179,11 @@ fn main() -> ExitCode {
     } else {
         // A daemon that stopped between the connect and the call (idle, or replaced by a new build)
         // is started again once.
-        let once = || Client::connect().and_then(|mut c| c.call_told(req.clone(), |now, secs| eprintln!("relay-art: {secs} s: {now}")));
+        let once = || Client::connect().and_then(|mut c| {
+            let mut a = c.call_told(req.clone(), |now, secs| eprintln!("relay-art: {secs} s: {now}"))?;
+            if req["op"] == "shutdown" { a["ended"] = json!(c.ended()) }
+            Ok(a)
+        });
         // One that was ended in the middle of its work would be again.
         match once().or_else(|e| if e.kind() == std::io::ErrorKind::Interrupted { Err(e) } else { once() }) {
             Ok(a) => a,

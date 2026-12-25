@@ -838,6 +838,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let combed = if strands > 0 { hair(given, &clips, c, eye, ask.size[0], ask.exact) } else { None };
             let plate = weather.as_ref().map(|w| w.plate_kept(eye, if ask.draft { ask.size.map(|s| s.div_ceil(2)) } else { ask.size }));
             let fair = if ask.draft { 0.5 } else { 1. };
+            let _now = crate::jobs::doing(|| "draws a picture".into());
             // The card draws it where it can; where not, the processor all of it.
             let from = metered;
             took.lap(Lap::SetUp, &mut lap);
@@ -851,11 +852,11 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
                     (None, w) => {
                         let plate = w.as_ref().map(|w| w.plate_kept(all, glance));
                         let net = w.as_ref().and_then(|w| w.ask.air.as_ref().map(|a| super::far::Net::new(w, a, all, glance, lo[2], span, 0.5, &ask.spray)));
-                        gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye: all, shot: &quick, pool: None, glow: false, motes: &[], relief: None, most: None })
+                        gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye: all, shot: &quick, pool: None, glow: false, motes: &[], relief: None, most: None, pieces: 1. })
                             .map(|d| super::meter::look(&d.film, plain, ask.meter))
                     }
                 };
-                more.and_then(|more| gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye, shot: &shot(more), pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None })
+                more.and_then(|more| gpu::film(&gpu::Job { moments: &moments, least, air: &air, hair: combed.as_ref(), sky: plate.as_ref().map(|p| (p, net.as_ref())), glows: glows.as_deref(), lights: &lights, world: &world, catch, eye, shot: &shot(more), pool: (!ask.exact).then_some((mid, r)), glow: ask.glow, motes: &asks, relief: ask.relief.map(|_| span), most: None, pieces: 1. })
                     .map(|d| (asks.iter().zip(&d.motes).filter_map(|(a, m)| Some(((a.which, a.seed), (*m)?))).collect::<HashMap<_, _>>(), d, more)))
             };
             let (more, mut film, bytes, relief, by, mut told, moves, sees) = match by_card {

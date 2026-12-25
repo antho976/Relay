@@ -16,7 +16,7 @@ relay-solid, the drawing the v5 window already uses.
 | Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
-| Finishing | `finish.rs`, `round.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
+| Finishing | `finish.rs`, `round.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth; what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
 | Checks | `check.rs` | Rules per asset class from the worktree's `art.toml` |
@@ -98,6 +98,13 @@ What keeps a call safe to make:
   copy; `art_film` draws its frames smaller rather than make a strip over 8 million pixels.
 - **Versions.** `ping` answers the build's `version` and `engine`. A daemon whose program file is
   replaced (a new `cargo install`) stops once no call is running, and the next call starts the new one.
+- **Calls that end** (`jobs.rs`). A call whose client went away ends at the next part, step, tile or sample it comes to, and what
+  is finished by then is kept. One that comes to none for 10 s takes a daemon with it that works for nobody else. `stop` ends the
+  daemon within a second or two and says which calls it `left` and how the graphics card was (`card`): it takes no new work, what
+  it is at is waited for, and it is let go of, for a shader that still runs when its program ends is a fault of the whole card,
+  the desktop's part of it too. `kill` (SIGTERM) does the same; `kill -9` is for one that does not listen. `stats` lists every
+  call and what it is at as `calls`. What goes on for long asks `jobs::go_on()` now and then, and what others may wait for says so with
+  `jobs::doing(..)`, or `now::doing(..)` where the recipe is at hand.
 - **Write roots.** `relay art` and `relay art-mcp` pass a Relay session's write roots
   (`RELAY_ART_WRITE_ROOTS`); a call on a worktree outside them is refused, as the Blender plugin's
   sandbox refuses writes there.
@@ -106,12 +113,23 @@ Threads: a request uses every thread the machine has, unless `RELAY_ART_THREADS`
 (`set -x RELAY_ART_THREADS 4`), or the process's cgroup has a CPU quota. The daemon is started by
 an agent, so it sits in that agent's scope under `relay-agents.slice`, which gaming mode caps:
 while a game runs, a build uses the cap's threads (2 by default) instead of all of them taking
-turns (`threads.rs`). `relay-art stats` shows the width a request would get now.
+turns (`threads.rs`). `relay-art stats` shows the width a request would get now. Two requests never share a
+pool: a thread that waits for the rest of what it split takes up whatever else its pool has to do, and were that another request
+which waits for what the first one holds, both would wait for ever.
 
 Memory: besides the parts and assets it keeps (`cache.rs`), the daemon keeps the last few texture
 bakes (300 MB) and the noise their paintings worked out (384 MB, `RELAY_ART_NOISE_MB` to change
 it), so a recipe edit that keeps a painted model's shape (a colour, a roughness, a layer's mix)
 repaints without working its noise out again.
+
+All of it together is held to 1 GB (`keep.rs`). Each store is an `Lru` with a cap of its own, and every use of anything in any
+of them is counted by one count; after a call, with its answer already out, what was used longest ago goes, from whichever store,
+until the program holds no more. How much it holds is asked of the C library (`mallinfo2`), not added up from what each store says
+of itself. What the recipe worked on now used in its last three edits is never let go of for that limit's sake, and where work goes
+back and forth between two recipes neither is what the other used: a place of 700,000 triangles is edited as fast as a chair. Parts
+and assets have a cap of their own above that, an eighth of the machine's memory (`shelf::room`, 1 to 8 GB). What pictures are made
+of (`render/keep.rs`) and the last bodies clothes were made on (`rig/make.rs`) are counted, but go only by their own rules. A new
+kind of thing to keep between calls belongs in an `Lru` (`engine.rs`, `Kept`), never in a list that goes by how many it has.
 
 Disk (`~/.cache/relay-art`, 2 GB, `RELAY_ART_DISK_MB`): what fell (`cloth/`), each set of painted pictures (`maps/`, `tex/shelf.rs`) and what
 was measured of a figure (`said/`), so that a call with `--local`, or a daemon started anew, makes the body and its clips again and
@@ -1059,7 +1077,8 @@ numbers whether to look again. A picture whose ask, models and textures have not
   and no brighter than noise explains, and colour goes back in, so textures stay sharp. What light owes to scratches, pores and
   threads is taken off before and put back after: how it goes with their lean and dullness is found from the sixty pixels around at once
   (a line through them, as in Bitterli 2016). Brushed steel at 96 samples keeps .61 of its lines that way, and .32 without.
-  `denoise=False` turns it all off.
+  `denoise=False` turns it all off. What shows
+  nothing at all, no surface and no light, has no part in it: round a thing before a clear background it stays as clear as it was.
 - **Clear backgrounds** have real alpha, through glass too. A PNG has one alpha for all three
   colours, so coloured glass keeps its tint as a thin layer of colour. `floor="shadow"` keeps only
   the shadow, faded out before the edge of the picture.
@@ -1099,6 +1118,33 @@ made of 32 straight pieces at most: what goes all the way round in one frame, 50
 Not done: displacement, lamps seen through `caustics=False` glass as bright patterns, and an
 alpha of its own for each colour.
 
+### Only what is looked at is made
+
+A picture of a figure that stands needs none of its clips, nor how cloth and hair swing in them, which take longer than all the
+rest of it; a picture, a film or `rig` of one clip needs that one and those it starts from (`src/want.rs`). So a look makes no more
+than that, and says what it left out: `"not_looked_at": "clips Walk, Kneel: not made for this, so not judged; build makes them
+all"`. What is wrong with those is not known yet, so `build` before a figure is called done: it, `check`, `review`, `query` and
+`export` make and judge all of it. A look is the same whether a build came before it or not. Where cloth or hair swings, a clip is
+made with all the others, for the bones that carry it are fitted to them together; and a look that fails is made again with
+everything, so that it says what is wrong of the whole figure.
+
+### What an edit makes again
+
+What a figure is made of is put in last (`src/rig/names.rs`): a trim that is `Gold` and was `Brass` makes no point, clip or hair
+anew. A name that something else in the recipe asks after (`f.grip("Sword", ...)`) is part of the shape as before.
+
+Hair of a person's head is known again by the body and by what is worn in the room it looked in (`src/groom/near.rs`): another
+poleyn grows no brow anew. Hair that lies on what is worn grows again with every change of that.
+
+And a body is not made anew as a whole. Each plate is known by itself, the body and clothes under it and the plates it lies on
+(`src/rig/plates.rs`), so another helmet leaves the rest of a suit as it was, and those that lie on none of each other are made
+side by side; and only points that something changed near ask again how shut in they are (`src/hollows.rs`).
+
+Of a painted figure the names are put in before it is painted, for paint is laid by them. How it is laid out and what was found on
+its fine shape do not go by what its materials are called, so another trim finds both there. And where coats differ from the last
+painting's in no more than colour, gloss, metal and light, the pixels of those materials alone are painted, over the pictures there
+are (`src/tex/again.rs`): where a scratch runs and what stands out stays, normal map and all.
+
 ### On the graphics card
 
 Where there is a graphics card that follows rays by itself (Vulkan's ray query: NVIDIA from the 20 series on, AMD from
@@ -1112,11 +1158,13 @@ holds the two to each other for each material and light. `drawn_by` in the answe
   through glass and cloth than are kept, and strands of hair with `exact=True`, where each is to be met.
 - **`gpu=False`** (or `RELAY_ART_GPU=0` for the whole program) leaves it alone: to compare, or while a game needs it.
   `RELAY_ART_GPU=any` takes a driver that runs on the processor too (Mesa's lavapipe): slow, but the tests of `tests/gpu.rs` then run where there is no card.
-- **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them; a picture takes no
+- **It keeps out of the way:** work goes out in pieces of about 5 ms, so the desktop has its turn between them. A picture begins
+  with small ones, a piece that held the card for 200 ms makes the next ones up to 64 times smaller, and where even those take
+  over a second the processor draws it; a card that was lost twice is left alone until the program is started again. A picture takes no
   more than 60% of the memory that is free; a picture larger than that is drawn in bands; after 20 s without a picture all of
   its memory is given back. The card is opened by the first picture, not when the program starts.
 - **What does not change stays on it:** meshes and textures are known by what is in them, so a second picture of a model
-  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last two figures as they were put together, and
+  sends nothing but the camera and the lights, and a thing strewn in a hundred thousand copies lies there once. The processor keeps its side too: the last three figures as they were put together, and
   the models it read for a picture (`render/keep.rs`, 768 MB at most, gone after 90 s without one).
 - **Its shaders are made once a machine:** the driver takes seconds for them the first time after an update of relay-art or of the
   driver; then they are read from `~/.cache/relay-art/gpu/`.

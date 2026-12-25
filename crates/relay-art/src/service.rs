@@ -10,8 +10,10 @@ use crate::query::{self, Item};
 use crate::recipe::Recipe;
 use crate::tex::shot::{Eye, Show};
 use crate::view::{self, Views};
+use crate::want::{Left, Want};
 use rayon::prelude::*;
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -283,12 +285,14 @@ impl Service {
     /// A fault inside a call (a panic) is answered as an error that says so, instead of closing
     /// the connection: the agent learns what broke, and the daemon goes on serving.
     pub fn handle(&self, req: &Value) -> Value {
+        let _job = (!matches!(s(req, "op"), Some("ping" | "spec" | "stats" | "now"))).then(|| crate::jobs::begin(req));
         let run = || match s(req, "op") {
             // Nothing to spread over threads: answered here, without the hop onto a pool.
             Some("ping" | "spec" | "stats" | "now") => self.answer(req),
             _ => crate::threads::run(|| self.answer(req)),
         };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
+            if p.is::<crate::jobs::Gone>() { return fail(if crate::jobs::over() { "ended: the daemon was told to stop; ask again" } else { "ended: nobody waited for it any more" }) }
             let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
             let mut v = fail(format!("relay-art failed inside this call ({why}). This is a fault in relay-art, not in the recipe; the same call will fail the same way"));
             v["panic"] = json!(true);
@@ -305,7 +309,7 @@ impl Service {
         let answer = match op {
             "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
-            "now" => Ok(json!({"now": crate::now::said(s(req, "recipe"))})),
+            "now" => Ok(json!({"now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }})),
             #[cfg(test)]
             "panic" => panic!("asked to"),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "engine": crate::cache::ENGINE_VERSION, "stale": crate::daemon::stale()})),
@@ -365,6 +369,9 @@ impl Service {
         json!({
             "uptime_s": self.started.elapsed().as_secs(),
             "memory_mb": crate::daemon::resident() >> 20,
+            // Of all that is kept, and what calls are at work with: the rest of the memory goes back in some seconds of quiet.
+            "kept": {"things": crate::keep::many(), "in_use_mb": crate::keep::live().map(|n| n >> 20)},
+            "calls": crate::jobs::all(),
             "parts": {"entries": p.len(), "bytes": p.held(), "hits": p.hits, "misses": p.misses},
             "assets": {"entries": a.len(), "bytes": a.held(), "hits": a.hits, "misses": a.misses},
             "threads": crate::threads::allowed(),
@@ -453,6 +460,13 @@ impl Service {
     /// A recipe's figures, an error answered as a build's is.
     pub(crate) fn bodies(&self, root: &Path, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, Value> {
         self.engine.figures(Some(root), recipe, only).map_err(|e| json!({"ok": false, "error": e}))
+    }
+
+    /// One of them, as much of it as `want` says; what is left out of it is put in `left`.
+    pub(crate) fn body(&self, root: &Path, recipe: &Recipe, name: &str, want: &Want, left: &RefCell<Left>) -> Result<Made, Value> {
+        let m = self.engine.figures_for(Some(root), recipe, &[name.to_string()], want).map_err(|e| json!({"ok": false, "error": e}))?.remove(0);
+        left.borrow_mut().add(&m);
+        Ok(m)
     }
 
     /// Once a recipe: where an Unreal project's agent reads how a body moves and a hand holds,
@@ -692,12 +706,15 @@ impl Service {
             return self.textured(root, req, &slab, &[], show.unwrap_or(Show::Textured), if req.get("views").is_some() { views } else if cam.is_some() { Views::Solid } else { Views::Top }, size, eye);
         }
         if recipe.figures.iter().any(|f| f.name == name) {
-            let made = self.bodies(root, &recipe, &[name.to_string()])?.remove(0);
+            let left = RefCell::default();
+            let made = self.body(root, &recipe, name, &Want::Still, &left)?;
             let f = made.figure;
             if f.maps.is_none() || !(said.is_null() || show.is_some()) {
                 return Err(fail(format!("{name} has bones: film shows it (path={rel:?}, figure={name:?})")));
             }
-            return self.textured(root, req, &standing(&f), &made.stuffs, show.unwrap_or(Show::Textured), views, size, eye);
+            let mut v = self.textured(root, req, &standing(&f), &made.stuffs, show.unwrap_or(Show::Textured), views, size, eye)?;
+            left.borrow().say(&mut v);
+            return Ok(v);
         }
         let o = out.first().ok_or_else(|| fail(format!("{name} is not an asset of {rel}")))?;
         if let Some(show) = show.or((said.is_null() && (o.built.finished.maps.is_some() || !o.built.stuffs.is_empty())).then_some(Show::Textured)) {
@@ -777,7 +794,7 @@ impl Service {
         // Files that failed to be moved in are removed again, however the export ends.
         let mut staged = Staged(Vec::new());
         let mut stage = |name: &str, bytes: &[u8]| {
-            let tmp = target.join(format!(".{name}.tmp"));
+            let tmp = target.join(format!(".{name}.{}.tmp", crate::cache::unlike()));
             std::fs::write(&tmp, bytes).map_err(|e| fail(format!("{}: {e}", tmp.display())))?;
             staged.0.push((tmp, target.join(name)));
             Ok::<_, Value>(())
@@ -1061,7 +1078,7 @@ impl Service {
     }
 
     /// A recipe's figure, by name or the only one.
-    pub(crate) fn made(&self, root: &Path, rel: &str, name: Option<&str>) -> Result<Arc<crate::rig::Figure>, Value> {
+    pub(crate) fn made(&self, root: &Path, rel: &str, name: Option<&str>, want: &Want, left: &RefCell<Left>) -> Result<Arc<crate::rig::Figure>, Value> {
         let (_, text) = Self::read_recipe(root, rel)?;
         let recipe = self.engine.recipe(rel, &text).map_err(|e| json!({"ok": false, "error": e}))?;
         let all: Vec<&str> = recipe.figures.iter().map(|f| f.name.as_str()).collect();
@@ -1071,7 +1088,7 @@ impl Service {
             _ if all.is_empty() => return Err(fail(format!("{rel} makes no Figure to convert; export writes its assets as .glb files, and render takes them by name"))),
             _ => return Err(fail(format!("name one with figure: {}", all.join(", ")))),
         };
-        Ok(self.bodies(root, &recipe, &[name.to_string()])?.remove(0).figure)
+        Ok(self.body(root, &recipe, name, want, left)?.figure)
     }
 
     fn op_diff(&self, root: &Path, req: &Value) -> Answer {
@@ -1121,7 +1138,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp{}", crate::cache::unlike()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
 }

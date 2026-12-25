@@ -97,7 +97,7 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                             let mut out = std::io::stdout().lock();
                             let _ = writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": t, "progress": secs, "message": format!("{secs} s: {now}")}})).and_then(|_| out.flush());
                         };
-                        let answer = client.as_mut().map(|c| c.call_told(req.clone(), told)).unwrap_or_else(|| Err(std::io::Error::other("relay-art daemon not reachable")));
+                        let answer = client.as_mut().map(|c| c.call_told(req.clone(), told.clone())).unwrap_or_else(|| Err(std::io::Error::other("relay-art daemon not reachable")));
                         let answer = match answer {
                             Ok(a) => a,
                             // Ended in the middle of its work, it would be again.
@@ -105,7 +105,7 @@ pub fn serve(root: PathBuf) -> std::io::Result<()> {
                             Err(_) => {
                                 // One reconnect: the daemon may have stopped when idle.
                                 client = Client::connect().ok();
-                                match client.as_mut().map(|c| c.call(req)) {
+                                match client.as_mut().map(|c| c.call_told(req, told)) {
                                     Some(Ok(a)) => a,
                                     _ => json!({"ok": false, "error": {"message": "relay-art daemon not reachable"}}),
                                 }

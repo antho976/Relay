@@ -593,9 +593,11 @@ sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: 
 glow      True: what gives light also alone, beside the picture, to add on top in the game.
 relief    True (green up: Godot, Unity) | "unreal": <name>.normal.png and .depth.png (white near) too, the subject's, for a 2D game's
           lights. With sheet and sizes as well. depth_span in the answer: metres from the camera to its nearest and farthest.
-Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said). denoise=False leaves grain.
+Slower and cleaner: noise=.02 (default .04), samples=1024 (256), seconds=60 (120 at most unless said; never cut short: making the things,
+a smoke's rise, 4 samples a pixel). denoise=False leaves grain.
 caustics=True: light gathered by glass, slow. depth=32: surfaces a path meets. exact=True: no light shared between pixels, 1 to 3 times slower, to check against.
 The graphics card draws it where one can follow rays, the processor else: drawn_by in the answer says which, and why. gpu=False: the processor.
+Of a figure only the clips the picture is of are made: none for one that stands. not_looked_at in the answer names the others: they are not judged, build does that.
 
 The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
 subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
@@ -759,7 +761,8 @@ Measure before you look: a bottle on a table is touching; 2 cm above it is near 
         "effects" | "effect" | "orb" | "beam" | "lightning" => crate::fx::SPEC,
         "perf" => r#"Everything is cached by content: a changed number rebuilds one part of one asset. Moving lines or adding
 comments rebuilds nothing. Big costs: AO (ao=0 to skip, or smaller ao reach), many lathe/tube segments, and
-pictures (each 768x768 sheet is about 790 tokens). Prefer art_query and the build's numbers to pictures."#,
+pictures (each 768x768 sheet is about 790 tokens). A look at a figure (render, view, film or rig of one clip) makes only the
+clips it needs and says which not (not_looked_at); build, check and export make and judge all. Prefer art_query and the build's numbers to pictures."#,
         _ => return None,
     })
 }

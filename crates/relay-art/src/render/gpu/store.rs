@@ -11,6 +11,9 @@ use std::sync::{Arc, Weak};
 /// Words each list begins at a multiple of: whole points of three numbers and whole rows of four.
 pub(super) const STEP: u32 = 12;
 const FIRST: u64 = 16 << 20;
+/// Of lists and of trees each, how many bytes that the last picture had no use for are kept for one that may: each frame of a
+/// film leaves its own behind, and the desktop or a game has better use for that room.
+const KEPT: u64 = 512 << 20;
 /// Bytes a triangle takes in a tree, about.
 const TREE: u64 = 120;
 
@@ -42,6 +45,16 @@ pub(super) struct Store {
     pub facts: HashMap<[u8; 32], u64>,
     now: u64,
     most: u64,
+}
+
+/// Of things by when they were last used, their bytes and their names, those to let go of for picture `now`: what the last
+/// one had no use for, the oldest first, until no more than `keep` bytes of all are left.
+fn stale(all: impl Iterator<Item = (u64, u64, [u8; 32])>, now: u64, keep: u64) -> Vec<[u8; 32]> {
+    let mut old: Vec<(u64, u64, [u8; 32])> = Vec::new();
+    let mut left = 0;
+    all.for_each(|x| { left += x.1; if x.0 + 1 < now { old.push(x) } });
+    old.sort_unstable_by_key(|x| (x.0, x.2));
+    old.into_iter().take_while(|x| { let more = left > keep; left -= x.1; more }).map(|x| x.2).collect()
 }
 
 fn full(most: u64) -> String {
@@ -78,6 +91,14 @@ impl Store {
             self.give(at, n);
         }
         self.known.retain(|_, k| k.0.strong_count() > 0);
+        for k in stale(self.trees.iter().map(|(k, t)| (t.used, t.bytes, *k)), self.now, KEPT) {
+            self.trees.remove(&k);
+        }
+        for k in stale(self.lists.iter().map(|(k, l)| (l.used, l.words as u64 * 4, *k)), self.now, KEPT) {
+            if let Some(l) = self.lists.remove(&k) {
+                self.give(l.at, l.words);
+            }
+        }
         if self.facts.len() > 4096 {
             self.facts.clear();
         }
@@ -137,7 +158,7 @@ impl Store {
                 let new = heap(device, to);
                 let mut enc = device.create_command_encoder(&Default::default());
                 enc.copy_buffer_to_buffer(&self.heap, 0, &new, 0, old);
-                queue.submit([enc.finish()]);
+                super::card::send(queue, enc)?;
                 self.heap = new;
                 self.give((old / 4) as u32, ((to - old) / 4) as u32);
             } else if !self.forget() {
@@ -226,5 +247,17 @@ impl Store {
         }
         self.trees.insert(key, Tree { blas: make(), bytes, used: self.now });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_film_does_not_fill_the_card_with_its_past() {
+        let all = [(1, 40, [1; 32]), (2, 40, [2; 32]), (3, 40, [3; 32]), (4, 40, [4; 32])];
+        // The next is the fifth: what the fourth had stays, however much there is, and of the rest the youngest.
+        assert_eq!(super::stale(all.into_iter(), 5, 100), [[1; 32], [2; 32]]);
+        assert_eq!(super::stale(all.into_iter(), 5, 160), [[0u8; 32]; 0]);
+        assert_eq!(super::stale(all.into_iter(), 5, 0), [[1; 32], [2; 32], [3; 32]]);
     }
 }

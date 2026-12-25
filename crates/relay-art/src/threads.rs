@@ -6,11 +6,10 @@
 //! `CPUQuota` (relay-core `gaming.rs`). Reading the quota before each request means a build
 //! started while a game runs uses as many threads as the cap allows, instead of sixteen threads
 //! taking turns on two threads' worth of time; when the game closes, the next request is wide
-//! again. Pools are kept per width, so switching costs nothing after the first time.
+//! again. Pools are kept, so a request seldom waits for one to be made.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long one reading of the quota is trusted: a request costs no file reads when many come
@@ -36,22 +35,47 @@ pub fn allowed() -> usize {
     n
 }
 
-/// Runs `f` on a pool of [`allowed`] threads; everything it starts with rayon stays inside.
-pub fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    static POOLS: OnceLock<Mutex<HashMap<usize, Arc<rayon::ThreadPool>>>> = OnceLock::new();
-    let n = allowed();
-    let pool = {
-        let mut pools = POOLS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-        match pools.get(&n) {
-            Some(p) => p.clone(),
-            None => match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).thread_name(move |i| format!("art-{n}-{i}")).build() {
-                Ok(p) => pools.entry(n).or_insert(Arc::new(p)).clone(),
-                // No new threads to be had: run on whatever pool is there.
-                Err(_) => return f(),
-            },
+/// Pools nobody works on, and how many are kept so.
+static IDLE: Mutex<Vec<(usize, rayon::ThreadPool)>> = Mutex::new(Vec::new());
+const KEPT: usize = 3;
+
+/// Runs `f` on a pool of [`allowed`] threads that is its own as long as it runs; everything it starts with rayon stays inside.
+/// Two requests never share one: a thread that waits for the rest of what it split takes up whatever else its pool has to do,
+/// and were that another request, which waits for what the first one holds (the graphics card, a cloth that is being made), it
+/// would wait for itself for ever, and so would every request after it.
+pub fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R { run_on(allowed(), f) }
+
+fn run_on<R: Send>(n: usize, f: impl FnOnce() -> R + Send) -> R {
+    struct Lent(Option<(usize, rayon::ThreadPool)>);
+    impl Drop for Lent {
+        fn drop(&mut self) {
+            let Some((n, p)) = self.0.take() else { return };
+            p.broadcast(|_| crate::jobs::hand(None));
+            let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+            idle.push((n, p));
+            let old = if idle.len() > KEPT { Some(idle.remove(0)) } else { None };
+            drop(idle);
+            drop(old);
         }
+    }
+    let had = { let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner()); let at = idle.iter().rposition(|p| p.0 == n); at.map(|i| idle.remove(i)) };
+    let pool = match had {
+        Some(p) => Lent(Some(p)),
+        None => match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).thread_name(move |i| format!("art-{n}-{i}")).build() {
+            Ok(p) => Lent(Some((n, p))),
+            // No new threads to be had: run on whatever pool is there.
+            Err(_) => return f(),
+        },
     };
-    pool.install(f)
+    let own = &pool.0.as_ref().expect("lent").1;
+    ours(own);
+    own.install(f)
+}
+
+/// The threads of `pool` work for the call this thread works for: they end with it.
+pub fn ours(pool: &rayon::ThreadPool) {
+    let job = crate::jobs::mine();
+    pool.broadcast(|_| crate::jobs::hand(job.clone()));
 }
 
 /// What `slot` holds, made by the first that asks for it, for something many threads of one loop ask for at once.
@@ -68,10 +92,10 @@ pub fn once_wide<T: Send + Sync>(slot: &OnceLock<T>, make: impl FnOnce() -> T + 
 }
 
 fn made<T: Send + Sync>(slot: &OnceLock<T>, n: usize, make: impl FnOnce() -> T + Send) -> &T {
-    slot.get_or_init(|| std::thread::scope(|s| s.spawn(|| match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).build() {
-        Ok(p) => p.install(make),
+    slot.get_or_init(|| { let job = crate::jobs::mine(); std::thread::scope(|s| s.spawn(|| match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).build() {
+        Ok(p) => { crate::jobs::hand(job); ours(&p); p.install(make) }
         Err(e) => panic!("no thread to make it on: {e}"),
-    }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e)))
+    }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e)) })
 }
 
 /// The tightest `cpu.max` from this process's cgroup up to the root, in whole threads (rounded
@@ -164,6 +188,31 @@ mod tests {
         assert_eq!(parse_max("150000 100000"), Some(2));
         assert_eq!(parse_max("10000 100000"), Some(1));
         assert_eq!(parse_max(""), None);
+    }
+
+    /// One call splits its work while it holds a lock, and another that wants the same lock comes meanwhile. On threads they
+    /// share, the first one's thread takes up the second call while it waits for its own rest, and both wait for ever.
+    #[test]
+    fn a_call_that_waits_does_not_take_up_another() {
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            static CARD: Mutex<u32> = Mutex::new(0);
+            let (held, holds) = std::sync::mpsc::channel();
+            std::thread::scope(|s| {
+                s.spawn(move || run_on(2, || {
+                    let mut c = CARD.lock().unwrap();
+                    held.send(()).unwrap();
+                    // The other half goes to the other thread, and this one has nothing to do long before that is done.
+                    rayon::join(|| std::thread::sleep(Duration::from_millis(60)), || std::thread::sleep(Duration::from_millis(600)));
+                    *c += 1;
+                }));
+                holds.recv().unwrap();
+                std::thread::sleep(Duration::from_millis(150));
+                (0..3).for_each(|_| { s.spawn(|| run_on(2, || *CARD.lock().unwrap() += 1)); });
+            });
+            let _ = tell.send(*CARD.lock().unwrap());
+        });
+        assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(4), "a call waits for itself");
     }
 
     #[test]

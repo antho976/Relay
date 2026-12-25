@@ -96,7 +96,9 @@ fn met(o: vec3f, d: vec3f, far: f32, kind: u32, only: u32) -> Met {
                 let c = rayQueryGetCandidateIntersection(&q);
                 if c.kind != RAY_QUERY_INTERSECTION_AABB { continue; }
                 let at = cut(tri_now(c.instance_custom_data, c.primitive_index), o, d);
-                if !(at.x > 0. && at.x < best.t && at.x <= far) { continue; }
+                // Of two as near, on the edge they share, the first of the mesh: boxes come in any order.
+                let nearer = at.x < best.t || (at.x == best.t && best.inst == c.instance_custom_data && c.primitive_index < best.face);
+                if !(at.x > 0. && nearer && at.x <= far) { continue; }
                 let m = Met(true, at.x, at.y, at.z, c.instance_custom_data, c.primitive_index, mat_of(c.instance_custom_data, insts[c.instance_custom_data].id.x, c.primitive_index));
                 if stops(m, d, kind, only, pick) {
                     best = m;

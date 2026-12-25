@@ -88,6 +88,8 @@ pub struct Job<'a> {
     pub relief: Option<[f32; 2]>,
     /// The most bytes it may take on the card; without, a share of what is free.
     pub most: Option<u64>,
+    /// How large its first pieces are, of what they would be: a card that others keep busy gets small ones, and it does not show.
+    pub pieces: f64,
 }
 
 /// What came of it.
@@ -106,8 +108,11 @@ pub struct Done {
 /// Draws it on the card; or says why that cannot be, and then nothing is lost but a moment.
 #[cfg(feature = "gpu")]
 pub fn film(job: &Job) -> Result<Done, String> {
+    // Time spent on another picture's turn is none of this one's.
+    let from = std::time::Instant::now();
     let mut card = card::hold()?;
-    let done = shoot::film(&mut card, job);
+    let shot = Shot { until: job.shot.until.map(|u| u + from.elapsed()), ..job.shot.clone() };
+    let done = shoot::film(&mut card, &Job { shot: &shot, ..*job });
     if card.well().is_err() {
         card.lost();
     } else {
@@ -119,6 +124,18 @@ pub fn film(job: &Job) -> Result<Done, String> {
 #[cfg(not(feature = "gpu"))]
 pub fn film(_: &Job) -> Result<Done, String> {
     Err("this relay-art was built without it".into())
+}
+
+/// Lets no more work to the card, waits for what it is at and lets go of it: what the end of the program begins with
+/// ([`crate::jobs::wind_up`]). How it was left.
+#[cfg(feature = "gpu")]
+pub fn rest() -> &'static str {
+    card::rest()
+}
+
+#[cfg(not(feature = "gpu"))]
+pub fn rest() -> &'static str {
+    "not in use"
 }
 
 /// The card's name, or why there is none.

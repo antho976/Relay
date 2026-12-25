@@ -12,6 +12,8 @@ struct Doing {
     file: String,
     what: String,
     since: Instant,
+    /// The call it is made for, where that is known.
+    call: Option<usize>,
 }
 
 static ALL: Mutex<(u64, Vec<Doing>)> = Mutex::new((0, Vec::new()));
@@ -19,12 +21,15 @@ static ALL: Mutex<(u64, Vec<Doing>)> = Mutex::new((0, Vec::new()));
 /// Said until it is dropped.
 pub struct Said(u64);
 
-/// `what` is being made for the recipe `file`; for whichever is asked for, when that is not known (empty).
+/// `what` is being made for the recipe `file`; for whichever is asked for, when that is not known (empty). A call that
+/// nobody waits for goes no further than to where the next thing would be begun.
 pub fn doing(file: &str, what: String) -> Said {
+    crate::jobs::go_on();
+    let call = crate::jobs::call();
     let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
     all.0 += 1;
     let id = all.0;
-    all.1.push(Doing { id, file: file.into(), what, since: Instant::now() });
+    all.1.push(Doing { id, file: file.into(), what, since: Instant::now(), call });
     Said(id)
 }
 
@@ -40,6 +45,12 @@ pub fn said(file: Option<&str>) -> Option<String> {
     let more = own.iter().skip(1).take(2).map(|d| d.what.as_str()).collect::<Vec<_>>();
     let left = own.len().saturating_sub(3);
     Some(format!("{} ({:.0} s){}{}", first.what, first.since.elapsed().as_secs_f32(), if more.is_empty() { String::new() } else { format!(", {}", more.join(", ")) }, if left > 0 { format!(" and {left} more") } else { String::new() }))
+}
+
+/// What is being made for one call, those begun last first, each with its seconds.
+pub fn of_call(call: usize) -> Vec<String> {
+    let all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    all.1.iter().rev().filter(|d| d.call == Some(call)).map(|d| format!("{} ({} s)", d.what, d.since.elapsed().as_secs())).collect()
 }
 
 /// Which recipe a request is of.

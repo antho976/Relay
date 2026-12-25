@@ -58,6 +58,9 @@ pub mod settle;
 pub mod stage;
 pub mod touch;
 pub mod motion;
+pub mod names;
+pub mod plates;
+mod cover;
 pub mod mount;
 pub mod neck;
 pub mod sense;
@@ -277,6 +280,8 @@ pub struct Figure {
     pub grooms: Vec<std::sync::Arc<crate::groom::Groom>>,
     /// The materials of the strips that stand for them in a game: their faces are left out where strands are drawn.
     pub hairy: Vec<String>,
+    /// Its mesh before those strips were put on it.
+    pub bald: Option<std::sync::Arc<crate::groom::cards::Bald>>,
     /// Its skin whole, with what clothes hide of it, for hair to grow from: with its weights and materials alone.
     pub bare: Option<std::sync::Arc<Figure>>,
     /// The number of the first garment's part (`wear()`); the rest follow it, then the panels.

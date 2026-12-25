@@ -390,6 +390,7 @@ pub fn fall(b: &mut Body, r: &Rules) -> Result<Fell, String> {
         }
     };
     for step in 0..most {
+        crate::jobs::go_on();
         let t = r.from + step as f64 * dt;
         // Calmer toward the end: what is wanted is how it lies, not how it swings.
         let late = if r.from > 0. { (t - r.from) / 0.6 } else { (t / r.time - 0.5) / 0.4 }.clamp(0., 1.);

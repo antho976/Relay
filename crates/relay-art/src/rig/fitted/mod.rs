@@ -301,6 +301,13 @@ impl Figure {
         shift
     }
 
+    /// Where its points are where those of another are, they are the other's.
+    pub(crate) fn lies_as(&mut self, o: &Figure) {
+        let same = |a: &mut Arc<Vec<V3>>, b: &Arc<Vec<V3>>| if a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| a.to_bits() == b.to_bits()) { *a = b.clone() };
+        same(&mut self.mesh.positions, &o.mesh.positions);
+        if let Some((a, b)) = self.bare.as_mut().zip(o.bare.as_ref()) { same(&mut Arc::make_mut(a).mesh.positions, &b.mesh.positions) }
+    }
+
     /// It and all that is on it stand higher by what its soles are thick: the floor stays at 0, and so
     /// does the bone that stands on it. The clips it came with go along. A foot in a high heel is stood
     /// up in it first ([`Arch`](super::shoe::Arch)), with all that is on it.

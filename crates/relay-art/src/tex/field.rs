@@ -384,6 +384,8 @@ type Net = ((*const crate::hide::marks::Marks, usize), Vec<f32>);
 pub struct Batch {
     /// Metres a pixel here.
     pub px: f32,
+    /// Of which material.
+    pub mat: u32,
     pub p: Vec<V3>,
     pub n: Vec<V3>,
     pub flat: Vec<[f32; 2]>,

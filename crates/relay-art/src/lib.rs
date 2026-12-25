@@ -18,7 +18,10 @@ pub mod fx;
 pub mod gltf;
 pub mod godot;
 pub mod groom;
+pub mod hollows;
 pub mod hull;
+pub mod jobs;
+pub mod keep;
 pub mod mcp;
 pub mod now;
 pub mod ornament;
@@ -70,6 +73,7 @@ pub mod threads;
 pub mod video;
 pub mod view;
 mod unread;
+pub mod want;
 mod words;
 pub mod world;
 

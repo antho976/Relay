@@ -19,6 +19,15 @@ pub const ENGINE_VERSION: &str = "relay-art 26";
 
 pub type Key = [u8; 32];
 
+/// Numbers into a key, and how many there are.
+pub fn put(h: &mut blake3::Hasher, x: impl Iterator<Item = u32>) {
+    let b: Vec<u8> = x.flat_map(u32::to_le_bytes).collect();
+    h.update(&(b.len() as u64).to_le_bytes()).update(&b);
+}
+
+/// Places as [`put`] takes them.
+pub fn floats(p: &[[f32; 3]]) -> impl Iterator<Item = u32> + '_ { p.iter().flatten().map(|x| x.to_bits()) }
+
 pub fn hex(k: &Key) -> String {
     k.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -82,26 +91,55 @@ struct Entry<V> {
     used: u64,
 }
 
-/// A map that forgets what was used longest ago once it holds more than `cap` bytes.
-pub struct Lru<V> {
+struct Held<V> {
     map: HashMap<Key, Entry<V>>,
-    cap: usize,
     held: usize,
-    tick: u64,
+}
+
+/// A map that forgets what was used longest ago once it holds more than `cap` bytes. It is one of the stores that
+/// [`crate::keep`] holds within one limit together.
+pub struct Lru<V> {
+    in_: Arc<Mutex<Held<V>>>,
+    cap: usize,
     pub hits: u64,
     pub misses: u64,
 }
 
-impl<V> Lru<V> {
+fn open<V>(m: &Mutex<Held<V>>) -> std::sync::MutexGuard<'_, Held<V>> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl<V: Send + Sync> crate::keep::Store for Mutex<Held<V>> {
+    fn oldest(&self) -> Option<u64> {
+        open(self).map.values().map(|e| e.used).min()
+    }
+
+    fn many(&self) -> usize { open(self).map.len() }
+
+    fn drop_before(&self, at: u64) -> usize {
+        // Freed once the store is open to others again.
+        let gone: Vec<Entry<V>> = {
+            let mut h = open(self);
+            let gone: Vec<Entry<V>> = h.map.extract_if(|_, e| e.used < at).map(|x| x.1).collect();
+            h.held -= gone.iter().map(|e| e.bytes).sum::<usize>();
+            gone
+        };
+        gone.len()
+    }
+}
+
+impl<V: Send + Sync + 'static> Lru<V> {
     pub fn new(cap: usize) -> Lru<V> {
-        Lru { map: HashMap::new(), cap, held: 0, tick: 0, hits: 0, misses: 0 }
+        let in_ = Arc::new(Mutex::new(Held { map: HashMap::new(), held: 0 }));
+        let weak: std::sync::Weak<Mutex<Held<V>>> = Arc::downgrade(&in_);
+        crate::keep::know(weak);
+        Lru { in_, cap, hits: 0, misses: 0 }
     }
 
     pub fn get(&mut self, k: &Key) -> Option<Arc<V>> {
-        self.tick += 1;
-        match self.map.get_mut(k) {
+        match open(&self.in_).map.get_mut(k) {
             Some(e) => {
-                e.used = self.tick;
+                e.used = crate::keep::used();
                 self.hits += 1;
                 Some(e.value.clone())
             }
@@ -112,35 +150,45 @@ impl<V> Lru<V> {
         }
     }
 
+    /// All that are so, the one used last first. That is no use of them: [`Lru::get`] is.
+    pub fn those(&self, is: impl Fn(&V) -> bool) -> Vec<Arc<V>> {
+        let h = open(&self.in_);
+        let mut all: Vec<&Entry<V>> = h.map.values().filter(|e| is(&e.value)).collect();
+        all.sort_by_key(|e| std::cmp::Reverse(e.used));
+        all.into_iter().map(|e| e.value.clone()).collect()
+    }
+
     pub fn put(&mut self, k: Key, value: Arc<V>, bytes: usize) {
-        self.tick += 1;
-        if let Some(old) = self.map.insert(k, Entry { value, bytes, used: self.tick }) {
-            self.held -= old.bytes;
+        crate::keep::made();
+        let mut h = open(&self.in_);
+        if let Some(old) = h.map.insert(k, Entry { value, bytes, used: crate::keep::used() }) {
+            h.held -= old.bytes;
         }
-        self.held += bytes;
-        while self.held > self.cap && self.map.len() > 1 {
-            let oldest = *self.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k).expect("non-empty");
-            if let Some(e) = self.map.remove(&oldest) {
-                self.held -= e.bytes;
+        h.held += bytes;
+        while h.held > self.cap && h.map.len() > 1 {
+            let oldest = *h.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k).expect("non-empty");
+            if let Some(e) = h.map.remove(&oldest) {
+                h.held -= e.bytes;
             }
         }
     }
 
     pub fn held(&self) -> usize {
-        self.held
+        open(&self.in_).held
     }
 
     pub fn len(&self) -> usize {
-        self.map.len()
+        open(&self.in_).map.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.len() == 0
     }
 
     pub fn clear(&mut self) {
-        self.map.clear();
-        self.held = 0;
+        let mut h = open(&self.in_);
+        h.map.clear();
+        h.held = 0;
     }
 }
 
@@ -168,6 +216,12 @@ impl Cache {
 
 /// The disk folder's default cap: `RELAY_ART_DISK_MB` changes it.
 pub const DISK_MB: u64 = 2048;
+
+/// What a file is called while it is written has this in it: two calls may write the same one at the same time.
+pub fn unlike() -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
 
 /// Keeps the disk folder within `cap` bytes, the files written or read back longest ago removed first, and
 /// removes the finished `.glb` files earlier versions left at its top (they were never read

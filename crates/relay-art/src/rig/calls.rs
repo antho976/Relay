@@ -6,7 +6,9 @@ use super::film::{self, Paint};
 use super::{motion, Figure};
 use crate::service::{fail, inside, write_atomic, Service};
 use crate::view;
+use crate::want::{enough, Left, Want};
 use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -76,8 +78,13 @@ impl Figure {
 impl Service {
     /// A file's or a recipe's figure. A file's is kept while the file does not change.
     pub fn figure(&self, root: &Path, rel: &str, name: Option<&str>) -> Result<Arc<Figure>, Value> {
+        self.figure_for(root, rel, name, &Want::All, &Default::default())
+    }
+
+    /// The same, as much of a recipe's as `want` says; what is left out of it is put in `left`.
+    pub(crate) fn figure_for(&self, root: &Path, rel: &str, name: Option<&str>, want: &Want, left: &RefCell<Left>) -> Result<Arc<Figure>, Value> {
         if !is_figure_file(rel) {
-            return self.made(root, rel, name);
+            return self.made(root, rel, name, want, left);
         }
         let p = inside(root, rel)?;
         let bad = |e: std::io::Error| fail(format!("{rel}: {e}"));
@@ -99,8 +106,12 @@ impl Service {
     }
 
     pub(crate) fn op_rig(&self, root: &Path, req: &Value) -> Answer {
+        enough(s(req, "clip").map_or(Want::All, |c| Want::of(Some(c))), |want, left| self.rig(root, req, want, left))
+    }
+
+    fn rig(&self, root: &Path, req: &Value, want: &Want, left: &RefCell<Left>) -> Answer {
         let rel = s(req, "path").ok_or_else(|| fail("rig needs path: a .glb, an .fbx or a recipe"))?;
-        let f = self.figure(root, rel, s(req, "figure"))?;
+        let f = self.figure_for(root, rel, s(req, "figure"), want, left)?;
         if let Some(c) = s(req, "clip") {
             let c = f.need(Some(c)).map_err(fail)?;
             let mut m = motion::measure(&f.unhaired(), c);
@@ -170,11 +181,16 @@ impl Service {
     }
 
     pub(crate) fn op_film(&self, root: &Path, req: &Value) -> Answer {
+        let clip = s(req, "clip");
+        enough(if clip.is_some() || req.get("rest") == Some(&json!(true)) { Want::of(clip) } else { Want::All }, |want, left| self.film(root, req, want, left))
+    }
+
+    fn film(&self, root: &Path, req: &Value, want: &Want, left: &RefCell<Left>) -> Answer {
         let rel = s(req, "path").ok_or_else(|| fail("film needs path: a .glb, an .fbx or a recipe"))?;
         if let Some(fx) = self.effect_named(root, rel, s(req, "figure"))? {
             return self.effect_look(root, rel, &fx, req, true);
         }
-        let f = self.figure(root, rel, s(req, "figure"))?;
+        let f = self.figure_for(root, rel, s(req, "figure"), want, left)?;
         let still = s(req, "clip").is_none() && (f.clips.is_empty() || req.get("rest") == Some(&json!(true)));
         let clip = if still { None } else { Some(f.need(s(req, "clip")).map_err(fail)?) };
         let paint: Paint = serde_json::from_value(req.get("paint").cloned().unwrap_or(json!("materials"))).map_err(|_| fail("paint is materials, weights or bones"))?;

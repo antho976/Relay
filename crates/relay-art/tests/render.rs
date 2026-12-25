@@ -321,6 +321,27 @@ render("Round", of="SM_Cup", light="soft", camera={"tilt": 90, "across": .4}, si
 "##;
 
 #[test]
+fn a_look_at_a_figure_says_which_clips_it_did_not_make() {
+    let t = Tree::new("want", "f = Figure('SK_A')\nf.human(tris=8000)\nf.done()\nf.clip('Ease', loop=True).idle(.3)\nf.clip('Nod', .3).key(.2, 'head', (20, 0, 0))\n");
+    let s = Service::new(Default::default());
+    let small = |of: Value| t.call(&s, json!({"of": of, "size": 32, "samples": 1, "gpu": false, "light": "soft"}));
+    let left = |v: &Value| v["not_looked_at"].as_str().unwrap_or_else(|| panic!("{v}")).split(':').next().unwrap().to_string();
+    assert_eq!(left(&small(json!("SK_A"))), "clips Ease, Nod");
+    assert_eq!(left(&small(json!({"of": "SK_A", "clip": "Nod", "time": 0.1}))), "clips Ease");
+    // Said of a picture that was kept too.
+    let kept = small(json!({"of": "SK_A", "clip": "Nod", "time": 0.1}));
+    assert_eq!((left(&kept), &kept["cached"]), ("clips Ease".into(), &json!(true)));
+    let one = |v: Value| s.handle(&{ let mut q = json!({"root": t.0, "path": "a.star"}); q.as_object_mut().unwrap().extend(v.as_object().unwrap().clone()); q });
+    assert_eq!(left(&one(json!({"op": "rig", "clip": "Ease"}))), "clips Nod");
+    assert_eq!(left(&one(json!({"op": "film", "clip": "Ease", "frames": 2, "size": 64}))), "clips Nod");
+    // What is wrong is said by all there is, and a build leaves nothing out.
+    let wrong = small(json!({"of": "SK_A", "clip": "Bow"}));
+    assert!(wrong["error"]["message"].as_str().is_some_and(|m| m.contains("Ease, Nod")), "{wrong}");
+    let all = s.handle(&json!({"op": "build", "root": t.0, "recipe": "a.star"}));
+    assert!(all["not_looked_at"].is_null() && all["figures"][0]["clips"].as_array().is_some_and(|c| c.len() == 2), "{all}");
+}
+
+#[test]
 fn a_recipes_picture_is_the_same_bytes_and_drawn_once() {
     let t = Tree::new("same", RECIPE);
     let s = Service::new(Default::default());

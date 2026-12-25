@@ -48,7 +48,7 @@ fn write(path: &Path, mut b: Vec<u8>) {
     b.extend_from_slice(tag.as_bytes());
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return };
     // Under another name first, so that nobody reads half of it.
-    let half = dir.join(format!(".{}-{}", std::process::id(), name.to_string_lossy()));
+    let half = dir.join(format!(".{}-{}", crate::cache::unlike(), name.to_string_lossy()));
     let done = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&half, &b)).and_then(|_| std::fs::rename(&half, path));
     match done {
         Ok(()) => crate::cache::wrote(dir.parent().unwrap_or(dir), b.len() as u64),

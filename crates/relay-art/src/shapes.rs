@@ -74,6 +74,7 @@ fn centroid(m: &Mesh) -> V3 {
 
 /// `files`: what the recipe reads, for a shape that is a file's.
 pub fn shape_mesh(shape: &Shape, files: &crate::solid::Files) -> Result<Mesh, String> {
+    crate::jobs::go_on();
     Ok(match shape {
         Shape::Solid(s) => return crate::solid::work(s, files),
         Shape::Box { size, bev, seg } => rounded_box(*size, *bev, *seg),

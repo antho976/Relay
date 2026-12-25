@@ -104,7 +104,8 @@ impl Going {
                 pass.set_immediates(0, bytemuck::cast_slice(&[g.faces, g.inst, k, at * 2]));
                 let groups = g.faces.div_ceil(64);
                 pass.dispatch_workgroups(groups.min(65_535), groups.div_ceil(65_535), 1);
-                let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: g.faces, flags: G::empty() };
+                // Or a box may be told of twice, as it happens to come: glass that goes about would take of the light twice.
+                let size = wgpu::BlasAABBGeometrySizeDescriptor { primitive_count: g.faces, flags: G::NO_DUPLICATE_ANY_HIT_INVOCATION };
                 let blas = device.create_blas(&wgpu::CreateBlasDescriptor { label: None, flags: F::PREFER_FAST_TRACE, update_mode: wgpu::AccelerationStructureUpdateMode::Build }, wgpu::BlasGeometrySizeDescriptors::AABBs { descriptors: vec![size.clone()] });
                 let x = s.goes_wide * (k + 1) as f32;
                 let slot = tlas.get_mut_single(still + trees.len()).ok_or("more goes about than was counted")?;
@@ -117,7 +118,7 @@ impl Going {
             blas, geometry: wgpu::BlasGeometries::AabbGeometries(vec![wgpu::BlasAabbGeometry { size, stride: BOX, aabb_buffer: &boxes.0, primitive_offset: at * BOX as u32 }]),
         }).collect();
         enc.build_acceleration_structures(&entries, [&*tlas]);
-        run.card.queue.submit([enc.finish()]);
+        run.card.sent(enc)?;
         run.card.well()
     }
 

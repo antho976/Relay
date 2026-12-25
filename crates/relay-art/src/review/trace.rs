@@ -10,10 +10,12 @@ use crate::rig::{globals, Figure};
 use crate::service::{fail, inside, write_atomic, Service};
 use crate::star_lines::{look, says};
 use crate::view::{self, Sheet};
+use crate::want::{enough, Left, Want};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
 use std::path::Path;
 
 /// How near, in metres, a place said from another bone than its own has to come out.
@@ -196,8 +198,12 @@ fn draw(px: &mut [u8], (w, h): (usize, usize), left: usize, all: usize, a: [f32;
 
 impl Service {
     pub(crate) fn op_trace(&self, root: &Path, req: &Value) -> Result<Value, Value> {
+        enough(Want::of(s(req, "clip")), |want, left| self.trace(root, req, want, left))
+    }
+
+    fn trace(&self, root: &Path, req: &Value, want: &Want, left: &RefCell<Left>) -> Result<Value, Value> {
         let rel = s(req, "path").ok_or_else(|| fail("trace needs path: a recipe with a figure"))?;
-        let f = self.figure(root, rel, s(req, "figure"))?;
+        let f = self.figure_for(root, rel, s(req, "figure"), want, left)?;
         let time = req.get("time").and_then(Value::as_f64).unwrap_or(0.) as f32;
         let pose = match s(req, "clip") { Some(c) => f.need(Some(c)).map_err(fail)?.at(time), None => f.rest() };
         let picture = s(req, "reference").map(|r| { let p = inside(root, r)?; let b = std::fs::read(&p).map_err(|e| fail(format!("{r}: {e}")))?; Plate::read(&b, 1000).map_err(|e| fail(format!("{r}: {e}"))) }).transpose()?;

@@ -16,7 +16,7 @@ struct Sum {
 @group(1) @binding(0) var<storage, read_write> sums: array<Sum>;
 /// The way a pixel faces, and how much of it is clear.
 @group(1) @binding(1) var<storage, read_write> ways: array<vec4f>;
-/// How unsure its colour, its way and that are.
+/// How unsure its colour, its way and that are; and 1 where there is nothing at all.
 @group(1) @binding(2) var<storage, read_write> unsure: array<vec4f>;
 /// Its colour, evened out: from, and to.
 @group(1) @binding(3) var<storage, read_write> tint: array<vec4f>;
@@ -65,6 +65,9 @@ fn apart(i: u32, j: u32) -> f32 {
     return d.y * 24. + d.x * 60. + d.z * 60. + dot(h, h) * 4.;
 }
 
+/// Whether there is nothing at a pixel, which then has no part in the cleaning (shoot.rs, `Film::none`).
+fn none(i: u32) -> bool { return unsure[i].w > 0.5; }
+
 fn hair_at(i: u32) -> vec2f { return sums[i].hair / f32(max(sums[i].n, 1u)); }
 /// The way hair goes at a pixel that is mostly hair of one way; none is no way at all.
 fn strand_of(i: u32) -> vec2f {
@@ -104,7 +107,7 @@ fn resolve(@builtin(global_invocation_id) id: vec3u) {
             count += select(vec3f(0.), vec3f(1.), on);
         }
     }
-    unsure[a.px] = vec4f(select(own, max(own, sum / max(count, vec3f(1.))), count >= vec3f(4.)), 0.);
+    unsure[a.px] = vec4f(select(own, max(own, sum / max(count, vec3f(1.))), count >= vec3f(4.)), select(0., 1., ways[a.px].w > 1. - 1e-6 && all(sums[a.px].light == vec3f(0.))));
 }
 
 /// In glass a pixel's colour is itself found by luck; it is evened out with those like it, or
@@ -113,13 +116,13 @@ fn resolve(@builtin(global_invocation_id) id: vec3u) {
 fn settle(@builtin(global_invocation_id) id: vec3u) {
     let a = here(id);
     if !a.there { return; }
-    if unsure[a.px].x < 1e-6 { tint2[a.px] = tint[a.px]; return; }
+    if unsure[a.px].x < 1e-6 || none(a.px) { tint2[a.px] = tint[a.px]; return; }
     var sum = vec3f(0.);
     var all_ = 0.;
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
             let j = beside(a.q, vec2i(x, y) * i32(C.mode));
-            if j == NONE { continue; }
+            if j == NONE || none(j) { continue; }
             // What is sure of its colour is another thing beside it.
             let k = BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)) * select(1., 0.02, unsure[j].x < 1e-6);
             sum += tint[j].xyz * k;
@@ -154,6 +157,7 @@ fn ready(@builtin(global_invocation_id) id: vec3u) {
 fn over(@builtin(global_invocation_id) id: vec3u) {
     let a = here(id);
     if !a.there { return; }
+    if none(a.px) { told[a.px] = vec2f(1., 0.); return; }
     let b = base(a.px);
     let l = bright(light[a.px].xyz, b);
     var first = -1.;
@@ -165,7 +169,7 @@ fn over(@builtin(global_invocation_id) id: vec3u) {
     for (var y = select(-1, 0, comb); y <= select(1, 0, comb); y++) {
         for (var x = select(-1, -4, comb); x <= select(1, 4, comb); x++) {
             let j = beside(a.q, select(vec2i(x, y), on_(way, x), comb));
-            if j == NONE || (x == 0 && y == 0) { continue; }
+            if j == NONE || (x == 0 && y == 0) || none(j) { continue; }
             let q = bright(light[j].xyz, b);
             if q > first { second = first; first = q; } else { second = max(second, q); }
             n += 1u;
@@ -178,7 +182,7 @@ fn over(@builtin(global_invocation_id) id: vec3u) {
         for (var y = -2; y <= 2; y++) {
             for (var x = -2; x <= 2; x++) {
                 let j = beside(a.q, vec2i(x, y));
-                if j != NONE { all_ += BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)); }
+                if j != NONE && !none(j) { all_ += BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)); }
             }
         }
         o = vec2f(top / max(l, 1e-9), 1. / all_);
@@ -195,7 +199,7 @@ fn spread(@builtin(global_invocation_id) id: vec3u) {
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
             let j = beside(a.q, vec2i(x, y));
-            if j == NONE || told[j].y <= 0. { continue; }
+            if j == NONE || told[j].y <= 0. || none(a.px) { continue; }
             l += vec4f(light[j].xyz * (BELL[abs(x)] * BELL[abs(y)] * exp(-apart(a.px, j)) * told[j].y * (1. - told[j].x)), 0.);
         }
     }
@@ -305,14 +309,16 @@ fn apart_from(@builtin(global_invocation_id) id: vec3u) {
 fn near(@builtin(global_invocation_id) id: vec3u) {
     let a = here(id);
     if !a.there { return; }
-    var sum = vec3f(0.);
+    var sum = vec4f(0.);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let j = beside(a.q, vec2i(x, y));
-            if j != NONE { sum += vec3f(dim[j].xz, 1.) * (BELL[abs(x)] * BELL[abs(y)]); }
+            if j == NONE { continue; }
+            let some = select(1., 0., none(j));
+            sum += vec4f(dim[j].x * some, dim[j].z, some, 1.) * (BELL[abs(x)] * BELL[abs(y)]);
         }
     }
-    told[a.px] = sum.xy / sum.z;
+    told[a.px] = sum.xy / max(sum.zw, vec2f(1e-9));
 }
 
 @compute @workgroup_size(8, 8)
@@ -346,6 +352,7 @@ fn level(@builtin(global_invocation_id) id: vec3u) {
                 dark += vec2f(o.y * s, o.z * s * s);
                 darks += s;
             }
+            if none(i) || none(j) { continue; }
             let q = light[j];
             // An edge looks as noise does, but only where it is: what is sure of itself on both
             // sides of it is left out of it.

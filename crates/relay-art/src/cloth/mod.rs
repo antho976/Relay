@@ -144,7 +144,8 @@ pub fn ahead(falls: &[&Fall], files: &Files) {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let many = (crate::threads::allowed() / 3).clamp(1, falls.len().max(1));
     if falls.len() < 2 || many < 2 { return }
-    std::thread::scope(|s| (0..many).for_each(|_| { s.spawn(|| while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); }); }));
+    let job = crate::jobs::mine();
+    std::thread::scope(|s| (0..many).for_each(|_| { let job = job.clone(); s.spawn(|| { crate::jobs::hand(job); while let Some(f) = falls.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let _ = fallen(f, files); } }); }));
 }
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.
@@ -155,6 +156,7 @@ pub fn fallen(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
     kept(key(f, files), || {
         let n = crate::threads::allowed().min(6);
         let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build().map_err(|e| format!("no threads for the cloth: {e}"))?;
+        crate::threads::ours(&pool);
         std::thread::scope(|s| s.spawn(|| pool.install(|| drop(f, files))).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))
     })
 }
@@ -174,6 +176,7 @@ fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<
         e.1 = now;
         e.0.clone()
     };
+    let _now = slot.get().is_none().then(|| crate::jobs::doing(|| "lets a cloth fall, or waits for another call that does".into()));
     slot.get_or_init(|| {
         let file = DISK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|d| d.join(format!("{}.cloth", crate::cache::hex(&key))));
         if let Some(c) = file.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| read(&b)) {

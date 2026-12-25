@@ -564,7 +564,7 @@ pub(super) fn load(card: &mut Card, job: &Job) -> Result<Loaded, String> {
     let mut enc = device.create_command_encoder(&Default::default());
     enc.build_acceleration_structures(&entries, [&tlas]);
     drop(entries);
-    queue.submit([enc.finish()]);
+    super::card::send(&queue, enc)?;
 
     going.told(store, gpu, &mut s)?;
     if !going.all.is_empty() {

@@ -4,10 +4,11 @@
 //! vertex colour (R wear, G dirt from AO, B the part's random value), and UCX_ collision.
 
 use crate::build::Assembled;
+use crate::hollows::occlusion;
 use crate::hull::game_hull;
 use crate::recipe::{Collide, Done, HullBox};
 use rayon::prelude::*;
-use relay_mesh::bvh::Bvh;
+use relay_mesh::bvh::Wide;
 use relay_mesh::math::{add, cross, dot, mul, unit, V3};
 use relay_mesh::{Data, Domain, Edges, EdgeKind, Mesh};
 use std::sync::Arc;
@@ -306,12 +307,10 @@ fn shut_in(tri: &Mesh, vn: &[V3], reach: f32) -> Vec<f32> {
     out
 }
 
-/// The share of 14 short rays each vertex sends out that something stops, weighted by nearness.
-pub fn occlusion(tri: &Mesh, vn: &[V3], reach: f32) -> Vec<f32> {
-    let bvh = Bvh::of(tri).wide();
+/// The share of 14 short rays from each of some places, `vn` its way out, that something stops, weighted by nearness.
+pub fn rays_from(bvh: &Wide, at: &[V3], vn: &[V3], reach: f32) -> Vec<f32> {
     let dirs = rays();
-    tri.positions
-        .par_iter()
+    at.par_iter()
         .enumerate()
         .map_init(Vec::new, |near, (v, &p)| {
             let n = vn[v];
