@@ -250,8 +250,8 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
 
 /// The pictures of a gun `long` metres from end to end, `size` pixels a side: 0 for what suits it.
 pub fn texture(g: &Gun, has: &[&str], size: u32, span: crate::recipe::Span) -> Texture {
-    // 0.2 mm a pixel on what one hand holds, 0.4 on the long ones.
-    let size = if size > 0 { size } else { 2048 };
+    // About 0.4 mm a pixel on any of them: a small one at 2048 is three times as long in painting.
+    let size = if size > 0 { size } else if matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock") { 1024 } else { 2048 };
     Texture {
         mats: paint(g, has), over: Vec::new(), size, auto: false, quick: None, margin: (size / 256).max(2), light: false, plain: true, high: Vec::new(), cage: None,
         // What is looked at down the sights gets more; what is hidden or plain gets less.
