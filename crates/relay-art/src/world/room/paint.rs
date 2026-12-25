@@ -135,6 +135,10 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             made("cloth", &Look { color: weave(c), weave: w.into(), ..look(0.12, if style == "medieval" || style == "worn" { 0.3 } else { 0.03 }, if style == "worn" { 0.5 } else { 0.05 }) })
         }
         "Drape" => made("cloth", &Look { color: Some(l.cloth.unwrap_or_else(|| h(match style { "medieval" => "#5a2a20", "modern" => "#c9bda6", "worn" => "#7d7355", _ => "#5a646e" }))), scale: 1.3, ..if style == "worn" { look(0.02, 0.45, 0.4) } else { Look { wear: 0., dirt: 0.12 * a, age: 0.10 * a, seed: l.seed, ..Look::default() } } }).map(|mut m| {
+            // A curtain is mostly seen along its folds and against the light, where each thread that stands out would throw
+            // a shade of its own: its yarn lies flat, and is spun more evenly.
+            for l in &mut m.layers { (l.height, l.grain) = (l.height.take().map(|h| h * 0.30), None) }
+            for l in &mut m.layers[2..6] { l.mask = l.mask.take().map(|k| k * 0.55) }
             // Turned up at its foot and sewn: a line of stitches, the cloth double and darker under it.
             let z = Field::Axis(2);
             m.layers.push(Layer { color: one([0.86, 0.85, 0.84]), mask: Some(z.clone().step(0.112, 0.108)), multiply: true, ..Default::default() });
