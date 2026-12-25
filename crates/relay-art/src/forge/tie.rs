@@ -145,7 +145,22 @@ fn wired(pts: &[[f64; 3]], r: f32, ends: &str, on: &Ground) -> Result<Vec<Skin>,
         // Each end in its turn as the first.
         let f = on.foot(&l, r * 3., which)?;
         let (before, rest, at) = match ends {
-            "eyes" => { let hook = eye(&mut m, f, &l, r); let q = add(f.at, mul(f.out, r * 6.)); (hook, past(&l, q, r * 9.), q) }
+            "eyes" => {
+                let hook = eye(&mut m, f, &l, r);
+                let q = add(f.at, mul(f.out, r * 6.));
+                // The line is drawn over to where the hook leaves off, all of it a little and most near by, so that it goes on from there with no jog.
+                let mut rest = past(&l, q, r * 7.);
+                let (a, b) = (hook[hook.len() - 1], hook[hook.len() - 2]);
+                let by = sub(add(a, mul(unit(sub(a, b)), len(sub(rest[0], a)).min(r * 5.))), rest[0]);
+                let reach = (long * 0.38).max(r * 16.);
+                let mut gone = 0.;
+                for (i, p) in rest.iter_mut().enumerate() {
+                    if i > 0 { gone += long / l.len() as f32 }
+                    let k = (1. - gone / reach).max(0.);
+                    *p = add(*p, mul(by, k * k * (3. - 2. * k)));
+                }
+                (hook, rest, q)
+            }
             "collars" => {
                 collar(&mut m, f, r, false);
                 let p = |h: f32| add(f.at, mul(f.out, r * h));
@@ -156,10 +171,22 @@ fn wired(pts: &[[f64; 3]], r: f32, ends: &str, on: &Ground) -> Result<Vec<Skin>,
         };
         if rest.len() < 4 { return Err(format!("the wire is {:.0} mm long and {:.1} thick: too short for its two ends", long * 1000., r * 2000.)) }
         // From what is made at its end to the line it was given, in one bow.
-        let gap: Vec<V3> = curve(&[before[before.len() - 2], before[before.len() - 1], rest[0], rest[2]], 14)[14..28].to_vec();
+        // It leaves the one along its own way and comes into the other along that one's, so neither end of it is a kink.
+        let gap: Vec<V3> = {
+            let (a, b) = (before[before.len() - 1], rest[0]);
+            let far = len(sub(b, a));
+            let (u, v) = (mul(unit(sub(a, before[before.len() - 2])), far), mul(unit(sub(rest[2], b)), far));
+            (0..14).map(|i| {
+                let t = i as f32 / 14.;
+                let (t2, t3) = (t * t, t * t * t);
+                add(add(mul(a, 2. * t3 - 3. * t2 + 1.), mul(u, t3 - 2. * t2 + t)), add(mul(b, 3. * t2 - 2. * t3), mul(v, t3 - t2)))
+            }).collect()
+        };
+        let before_ends = before.len() + 6;
         let mut all = before;
         all.extend(gap.into_iter().skip(1));
         all.extend(rest);
+        if ends == "eyes" { let bend = all[before_ends]; eased(&mut all, bend, r * 11.) }
         eased(&mut all, if ends == "eyes" { add(at, mul(f.out, r * 6.)) } else { at }, r * if ends == "eyes" { 5. } else { 3. });
         all.reverse();
         l = all;

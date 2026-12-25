@@ -170,7 +170,22 @@ impl Sword {
         // Two flats an ornament may fit, each turned the way it looks.
         for side in [-1f32, 1.] {
             let rings: Vec<Vec<V3>> = z.iter().zip(&sections).map(|(z, s)| { let r = s.iter().map(|q| place(*z, q[0], q[1] * side)); if side < 0. { r.collect() } else { r.rev().collect() } }).collect();
-            out.rings(&rings, false, true, Edge::Hard);
+            // What is put on a blade with a groove goes down the groove, and ends where that ends: the flats beside it are ground.
+            let n = sections[0].len();
+            let deep = (n - 1) / 2;
+            let grooved = if self.section == "fuller" && self.fuller > 0. { Some([deep - 9, deep + 9]) } else { None };
+            let full = self.fuller as f32 * long;
+            match grooved {
+                Some([a, b]) => {
+                    let last = z.iter().rposition(|z| *z <= full + 1e-6).unwrap_or(0);
+                    let of = |rows: std::ops::RangeInclusive<usize>, from: usize, to: usize| -> Vec<Vec<V3>> { rings[rows].iter().map(|r| r[from..=to].to_vec()).collect() };
+                    out.rings(&of(0..=last, 0, a), false, false, Edge::Hard);
+                    out.rings(&of(0..=last, a, b), false, true, Edge::Smooth);
+                    out.rings(&of(0..=last, b, n - 1), false, false, Edge::Hard);
+                    out.rings(&of(last..=z.len() - 1, 0, n - 1), false, false, Edge::Hard);
+                }
+                None => out.rings(&rings, false, true, Edge::Hard),
+            }
         }
         // Its edge, and its back.
         for (end, turn) in [(true, false), (false, true)] {

@@ -98,11 +98,18 @@ pub fn head(m: &mut Skin, at: V3, up: V3, x: V3, r: f32, kind: &str) {
     let w = Way { at, x, y: cross(up, x) };
     match kind {
         "square" => {
-            // Four blows of a hammer.
-            let q = |s: f32, h: f32| -> Vec<V3> { [(1., 1.), (-1., 1.), (-1., -1.), (1., -1.)].iter().map(|(a, b)| w.put([a * s, b * s], h)).collect() };
-            let rings = [q(r, -r * 0.2), q(r, r * 0.16), q(r * 0.16, r * 0.62)];
+            // Four blows of a hammer, no two alike: its point stands off the middle, and no corner is as far out as the next.
+            let u = |k: i32| { let h = (at[0] * 911.3 + at[1] * 577.7 + at[2] * 733.1 + k as f32 * 12.9898).sin() * 43758.547; h - h.floor() - 0.5 };
+            let q = |s: f32, h: f32, much: f32| -> Vec<V3> {
+                [(1., 1.), (0., 1.18), (-1., 1.), (-1.18, 0.), (-1., -1.), (0., -1.18), (1., -1.), (1.18, 0.)].iter().enumerate().map(|(i, (a, b))| {
+                    let k = s * (1. + 0.22 * u(i as i32) * much);
+                    w.put([a * k * 0.92 + r * 0.22 * u(20) * (1. - much), b * k * 0.92 + r * 0.22 * u(21) * (1. - much)], h * (1. + 0.25 * u(30 + i as i32) * much))
+                }).collect()
+            };
+            let tall = r * (0.54 + 0.16 * u(40));
+            let rings = [q(r, -r * 0.2, 1.), q(r, r * 0.13, 1.), q(r * 0.90, r * 0.22, 1.), q(r * 0.20, tall, 0.), q(r * 0.10, tall * 1.03, 0.)];
             m.rings(&rings, true, false, Edge::Hard);
-            m.cap(&rings[2], up, Edge::Hard);
+            m.cap(&rings[4], up, Edge::Hard);
         }
         "slot" | "hex" | "flat" => {
             let hex = kind == "hex";
