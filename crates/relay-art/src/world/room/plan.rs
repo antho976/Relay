@@ -274,7 +274,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.stand("Drawers", chest, Side::W, 0.95, 0.02, 2048);
             let plant = p.piece("things", "plant");
             p.put("Plant", plant, &[[w - 0.45, d - 0.42, 0., 0.]], 1024);
-            let pic = Piece { size: [0.60, 0.04, 0.50], ..p.piece("things", "picture") };
+            let pic = Piece { size: [0.60, 0.04, 0.50], seed: 1, ..p.piece("things", "picture") };
             p.hang("Picture", pic, &[(Side::N, c)], 1.66, 1024);
             // The long wall over against it: a bench, a picture and a shelf, each in a field of its own.
             let seat = Piece { size: [1.30, 0.40, 0.46], ..p.piece("seat", "bench") };
@@ -402,7 +402,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.hang("Curtain", drape, &[(Side::N, 1.0), (Side::N, 3.0)], 0., 2048);
             let hang = p.piece("lamp", "ceiling");
             p.put("CeilingLamp", hang, &[[x, y - 0.6, p.h, 0.]], 1024);
-            let pic = Piece { size: [0.80, 0.04, 0.60], ..p.piece("things", "picture") };
+            let pic = Piece { size: [0.80, 0.04, 0.60], seed: 1, ..p.piece("things", "picture") };
             p.hang("Picture", pic, &[(Side::W, 1.15)], 1.42, 1024);
             p.lit(1., 0.7, 8);
             for k in 0..2 { p.outside(Side::N, k); p.sky(Side::N, k, "sash", 60., [0.90, 0.90, 1.]) }
