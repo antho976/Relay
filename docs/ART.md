@@ -529,10 +529,17 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   of the plate on the back of the hand, so nothing opens in a fist. Each stands a little nearer to the finger than the one before it.
 - **A collar** is narrow lames round the neck over one broad plate (`yoke=.52`, the share of the last lame). What the shoulders take of its length they take
   of that plate, so the lames above it stay level. A vambrace under a gauntlet ends inside its cuff.
+- **A gorget** is three plates: `gorget_neck`, three lames that stand round the neck, and under it `gorget` on the chest and `gorget_back`, hinged on the left
+  shoulder and shut by a hasp with a turning pin on the right (`strap.rs`, `shut`). A word for `gorget` is for the plate on the chest; the collar takes its lames and rims.
+- **Cloth under plates** (`rig/press.rs`). A plate that is strapped on is made round the cloth as its straps draw it in (`drawn`), and the cloth then goes in under it
+  (`strapped`), between its points too. What hangs, a tasset, is made round the cloth as it hangs.
+- **Where blows land** (`mark:struck`): shoulders, knees, elbows and fists, and what looks up or ahead. Metals put their dents and scratches there, and rust stays off it.
+- **Room in the picture.** On a figure with plates what hardly anybody sees, the inside and under another piece, is laid out up to three times coarser, and small lames up to twice finer (`uv::SEEN`).
 - **A word for a whole suit** (`flutes=`, `rim=`, `cusp=`) is of its great plates: fingers, the back of the hand and the foot take it as far as they are large
   enough, and flutes are never deeper than a fifth of how far apart they are.
 - **Lames that slip** (`rig/slip.rs`). A turn alone would lift one end of a shoulder's lame through the one over it, for a shoulder is not round about
   its joint. In every frame each slips under the one above by the least that keeps its sheet and its rivets below that. A gorget's, held above and below, give half each.
+  Of what hangs, a lame that would lie through the one above it pushes that one round on its straps (`harness.rs`).
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates. Plates are made in the order they
   lie on each other (`above`), whichever was asked for first: a gorget rests on its breastplate.
 - **What is drawn on a plate** goes by how it would lie flat (`forge/sheet.rs`, `lays`): along its middle by the length it really has there, unrolled where it

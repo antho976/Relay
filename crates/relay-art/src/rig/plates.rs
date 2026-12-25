@@ -27,13 +27,13 @@ fn known(f: &Figure) -> Key {
 }
 
 /// All of them, or which cannot be made and why. `skins`: the body and what is of it; `worn`: what else is worn, by its
-/// place among the parts; `slots`: the numbers of each plate's material and its trim's.
-pub fn made(r: &FigureRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], worn: &[Option<Figure>], slots: &[(u32, u32)], few: bool) -> Result<Vec<Made>, (usize, String)> {
+/// place among the parts, as it falls and as what is strapped over it draws it in; `slots`: the numbers of each plate's material and its trim's.
+pub fn made(r: &FigureRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], worn: [&[Option<Figure>]; 2], slots: &[(u32, u32)], few: bool) -> Result<Vec<Made>, (usize, String)> {
     by(&MADE, r, f, g, skins, worn, slots, few)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn by(kept: &Kept, r: &FigureRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], worn: &[Option<Figure>], slots: &[(u32, u32)], few: bool) -> Result<Vec<Made>, (usize, String)> {
+fn by(kept: &Kept, r: &FigureRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], worn: [&[Option<Figure>]; 2], slots: &[(u32, u32)], few: bool) -> Result<Vec<Made>, (usize, String)> {
     let mut h = blake3::Hasher::new();
     h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(&known(f)).update(&[few as u8]);
     for j in &f.joints {
@@ -43,7 +43,7 @@ fn by(kept: &Kept, r: &FigureRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], w
     put(&mut h, g.iter().flat_map(|t| t.t.into_iter().chain(t.r).chain(t.s)).map(f32::to_bits));
     skins.iter().for_each(|s| { h.update(&known(s)); });
     let ground = *h.finalize().as_bytes();
-    let over: Vec<Option<Key>> = worn.par_iter().map(|w| w.as_ref().map(known)).collect();
+    let over = worn.map(|w| w.par_iter().map(|w| w.as_ref().map(known)).collect::<Vec<Option<Key>>>());
     // Those made before it that it lies on.
     let of = |i: usize| (0..i).filter(move |o| r.plates[i].above.contains(&r.plates[*o].name));
     let one = |i: usize, all: &[Option<Arc<Made>>]| -> Result<Arc<Made>, String> {
@@ -53,11 +53,11 @@ fn by(kept: &Kept, r: &FigureRecipe, f: &Figure, g: &[Trs], skins: &[&Figure], w
         // Of what it is comes in with its slots.
         let bare = PlateRecipe { mat: String::new(), trim: None, straps: None, after: 0, ..p.clone() };
         h.update(&ground).update(serde_json::to_string(&(bare, slots[i])).expect("a plate").as_bytes());
-        over.iter().take(p.after).flatten().for_each(|k| { h.update(k); });
+        over[usize::from(!p.hang)].iter().take(p.after).flatten().for_each(|k| { h.update(k); });
         put(&mut h, on.iter().flat_map(|t| floats(t)));
         let key = *h.finalize().as_bytes();
         if let Some((_, _, m)) = kept.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, ..)| *k == key) { return Ok(m.clone()) }
-        let skins: Vec<&Figure> = skins.iter().copied().chain(worn.iter().take(p.after).flatten()).collect();
+        let skins: Vec<&Figure> = skins.iter().copied().chain(worn[usize::from(!p.hang)].iter().take(p.after).flatten()).collect();
         let mut m = plate::make(p, f, g, &skins, &on, slots[i], few)?;
         crate::shapes::lay_box_uv(&mut m.mesh, 0, 1., (0., 0.));
         let m = Arc::new(m);
@@ -96,7 +96,7 @@ mod tests {
         let g = crate::rig::globals(&body.joints, &body.rest());
         let slots = vec![(1, 1); r.plates.len()];
         let kept = Kept::default();
-        let all = |kept: &Kept, r: &FigureRecipe| by(kept, r, &body, &g, &[&body], &[], &slots, false).unwrap();
+        let all = |kept: &Kept, r: &FigureRecipe| by(kept, r, &body, &g, &[&body], [&[], &[]], &slots, false).unwrap();
         let was = all(&kept, &r);
         r.plates.iter_mut().filter(|p| p.name == "poleyn_l").for_each(|p| p.out += 0.002);
         let (now, new) = (all(&kept, &r), all(&Kept::default(), &r));
@@ -108,6 +108,6 @@ mod tests {
         assert!(same[&true].contains(&"pauldron_l") && same[&true].contains(&"poleyn_r") && same[&false].iter().all(|n| n.starts_with("poleyn") && n.ends_with("_l")), "{same:?}");
         // What cannot be made is the first of those, in the order they are put on.
         r.plates.iter_mut().skip(1).for_each(|p| p.over = vec!["tail".into()]);
-        assert_eq!(by(&kept, &r, &body, &g, &[&body], &[], &slots, false).err().map(|e| e.0), Some(1));
+        assert_eq!(by(&kept, &r, &body, &g, &[&body], [&[], &[]], &slots, false).err().map(|e| e.0), Some(1));
     }
 }

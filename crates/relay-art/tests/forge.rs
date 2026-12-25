@@ -888,3 +888,39 @@ fn a_scabbard_swings_after_the_hips_and_stays_outside_of_the_coat() {
         assert!(under * 25 < own.len(), "{under} of {} places on it are under the coat", own.len());
     }
 }
+
+/// A gorget is a collar that stands round the neck, with a plate before and one behind it: the collar is higher than both and narrower than either.
+#[test]
+fn a_gorget_stands_over_its_plates() {
+    let f = worn("f.armor(['gorget'], 'Steel')\nf.done()");
+    let points = |n: &str| of_part(&f, n, true).into_iter().flatten().collect::<Vec<_>>();
+    let (neck, chest, back) = (points("gorget_neck"), points("gorget"), points("gorget_back"));
+    let top = |v: &[V3]| v.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+    let wide = |v: &[V3], over: f32| v.iter().filter(|p| p[2] > over).map(|p| p[0].abs()).fold(0f32, f32::max);
+    assert!(top(&neck) > top(&chest) + 0.01 && top(&neck) > top(&back) + 0.01, "it does not stand: {} over {} and {}", top(&neck), top(&chest), top(&back));
+    // Below it goes out over the shoulders, under the two.
+    let (own, theirs) = (wide(&neck, top(&neck) - 0.015), wide(&chest, f32::MIN));
+    assert!(own < theirs * 0.6, "it is {own} wide where it stands, and they are {theirs}");
+}
+
+/// Loose trousers go in under a greave and a knee strapped over them: neither do they stand through those nor those a hand's breadth off the leg.
+#[test]
+fn cloth_goes_in_under_a_strapped_plate() {
+    let f = worn("f.add(cloth.wear('trousers', on=f, fabric='cotton'), 'Cloth')\nf.armor(['greave', 'poleyn'], 'Steel')\nf.done()");
+    let k = f.mats.iter().position(|m| m == "Cloth").unwrap() as u32;
+    let mat = f.mesh.u32s("mat").unwrap();
+    let plate = relay_mesh::bvh::Bvh::new(of_part(&f, "greave_l", true));
+    let shin = globals(&f.joints, &f.rest())[bone(&f, "calf_l")].t;
+    let foot = globals(&f.joints, &f.rest())[bone(&f, "foot_l")].t;
+    // What of the cloth is seen from ahead before the shin's plate, a line every 4 mm.
+    let cloth = relay_mesh::bvh::Bvh::new((0..f.mesh.faces()).filter(|t| mat[*t] == k).map(|t| { let v = f.mesh.face_verts(t); [0, 1, 2].map(|k| f.mesh.positions[v[k] as usize]) }).collect());
+    let (mut seen, mut all) = (0, 0);
+    for i in 0..60 { for j in -8..=8 {
+        let x = i as f32 / 59.;
+        let at = [shin[0] + (foot[0] - shin[0]) * x + j as f32 * 0.004, -0.6, shin[2] - 0.05 + (foot[2] + 0.09 - shin[2]) * x];
+        let Some(p) = plate.ray(at, [0., 1., 0.], 1.) else { continue };
+        all += 1;
+        if cloth.ray(at, [0., 1., 0.], 1.).is_some_and(|c| c.t < p.t) { seen += 1 }
+    } }
+    assert!(all > 500 && seen * 100 < all, "{seen} of {all} places show cloth through it");
+}

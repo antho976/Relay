@@ -478,10 +478,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             straps.push(p.straps.as_ref().map(|s| slot(&s.mat)));
         }
         let body: Vec<&Figure> = under.iter().chain(&below).collect();
-        let all = super::plates::made(r, &f, &g, &body, &worn, &slots, few).map_err(|(i, e)| fault(&r.plates[i].span, format!("{}: {e}", r.plates[i].name)))?;
+        // Under what is strapped over them clothes lie flat; what hangs from a belt hangs over them as they fall.
+        let tight: Vec<Option<Figure>> = if worn.iter().all(Option::is_none) { Vec::new() } else {
+            let skin = relay_mesh::bvh::Bvh::new(body.iter().flat_map(|u| u.mesh.tris().map(|t| t.map(|v| u.mesh.positions[v as usize])).collect::<Vec<_>>()).collect());
+            worn.iter().map(|w| w.as_ref().map(|w| { let mut t = w.clone(); t.mesh.positions = Arc::new(super::press::drawn(&w.mesh.positions, &skin, 0.007 * crate::star_plate::size(r) as f32)); t })).collect()
+        };
+        let all = super::plates::made(r, &f, &g, &body, [&worn, &tight], &slots, few).map_err(|(i, e)| fault(&r.plates[i].span, format!("{}: {e}", r.plates[i].name)))?;
         for (i, (p, mut made)) in r.plates.iter().zip(all).enumerate() {
             let say = |e: String| fault(&p.span, format!("{}: {e}", p.name));
-            let skins: Vec<&Figure> = body.iter().copied().chain(worn.iter().take(p.after).flatten()).collect();
+            let skins: Vec<&Figure> = body.iter().copied().chain(if p.hang { &worn } else { &tight }.iter().take(p.after).flatten()).collect();
             let k = meshes.len() as u32;
             let n = made.mesh.faces();
             made.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; n])));
@@ -547,15 +552,19 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     // Each garment within those over it, before it is thinned and anything is sewn on it: by its part, the innermost first.
     let bare = f.mesh.tris().map(|t| t.map(|v| f.mesh.positions[v as usize])).chain(meshes[..shod].iter().flat_map(|m| { let m = m.triangulate(); let t: Vec<_> = m.tris().map(|t| t.map(|v| m.positions[v as usize])).collect(); t })).collect();
     let skin_under = relay_mesh::bvh::Bvh::new(bare);
-    let layers: Vec<(usize, super::press::Layer)> = {
+    type Sheets = Vec<(usize, super::press::Layer)>;
+    let (layers, sheets): (Sheets, Sheets) = {
         let held = |w: &crate::recipe::Worn| w.on.is_none() && w.part.xf == Xf::IDENTITY && matches!(w.bone.as_deref(), None | Some("body" | "auto"));
         let own: Vec<usize> = (0..r.parts.len()).filter(|k| held(&r.parts[*k]) && matches!(falls(*k).map(|f| &f.cut), Some(Cut::Wear(_))) && crate::cloth::worn(&r.parts[*k].part.shape) && !crate::cloth::is_cord(&r.parts[*k].part.shape)).collect();
-        let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(|k| {
+        let sheet = |k: &usize| {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
-        }).collect() };
+        };
+        // A single one has none over it, but plates may be strapped over that.
+        let alone = if own.len() == 1 && r.plates.iter().any(|p| p.after > own[0]) { vec![(own[0], sheet(&own[0]))] } else { Vec::new() };
+        let mut all: Vec<super::press::Layer> = if own.len() < 2 { Vec::new() } else { own.iter().map(&sheet).collect() };
         super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
-        own.into_iter().zip(all).collect()
+        (own.into_iter().zip(all).collect(), alone)
     };
     clock.at("garments tucked in");
     let lies: Vec<Arc<Vec<V3>>> = layers.iter().map(|l| Arc::new(l.1.at.clone())).collect();
@@ -721,6 +730,15 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                     pressed.push((*i, goes));
                 }
                 over.extend(super::press::Over::of(&m, &part, &side, k as u32, l).map(Arc::new));
+            }
+            // Then each within the plates strapped over it.
+            for (i, l) in layers.iter().chain(&sheets) {
+                let on: Vec<[V3; 3]> = plates.iter().filter(|(k, _)| r.plates[*k].after > *i && !r.plates[*k].hang && r.plates[*k].helm.is_none()).flat_map(|(_, m)| m.outer.iter().copied()).collect();
+                if on.is_empty() { continue }
+                let thick = 0.0042 * crate::star_plate::size(r) as f32 + l.thick / 2.;
+                let Some(by) = super::press::strapped(l, &relay_mesh::bvh::Bvh::new(on), &skin_under, thick) else { continue };
+                for o in (first..holders.len()).filter(|o| falls(o - first) == falls(*i)) { super::press::pressed(&mut m, &part, o as u32, if o == first + i { l.thick } else { 0. }, &by) }
+                match pressed.iter_mut().find(|p| p.0 == *i) { Some(p) => p.1.push(by), None => pressed.push((*i, vec![by])) }
             }
         }
         let m = m;

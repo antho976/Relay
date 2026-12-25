@@ -88,13 +88,13 @@ pub fn ready(name: &str, k: f64) -> Vec<PlateRecipe> {
         // and on the shoulders and meet on top of those, hinged on the one side and shut with a turning pin on the other.
         "gorget" => {
             let yoke = |n: &str, y: f64, reach: [f64; 2], out: f64, above: &[&str]| PlateRecipe {
-                name: n.to_string(), face: [0., y, 0.], up: [0., -0.13, 1.], arc: 181., reach, out, stiff: 0.5, round: 0.02, border: 0.010, rim: 0.0036, flare: [0.004, 0.002], top: vec![0., 0., -0.006, -0.014], low: vec![0.022, 0.014, -0.012, -0.034], above: s(above),
+                name: n.to_string(), face: [0., y, 0.], up: [0., -0.13, 1.], arc: 181., reach, out, stiff: 0.5, round: 0.02, border: 0.010, rim: 0.0036, flare: [0.004, 0.002], wide: vec![1., 1., 0.98, 0.88, 0.70], top: vec![if y < 0. { -0.012 } else { 0. }, if y < 0. { -0.011 } else { 0. }, -0.008, -0.014], low: vec![0.022, 0.010, -0.050, -0.100], above: s(above),
                 ..one(&["neck_01+0,-.01,-.075"], &["neck", "spine", "clavicle"], &[("spine_05", 1.)])
             };
             vec![
                 PlateRecipe { name: "gorget_neck".into(), above: s(&["breastplate", "backplate"]), arc: 360., reach: [-0.12, 1.05], out: 0.006, stiff: 0.8, flare: [0.007, 0.], lames: 3, lap: 0.35, round: 0.004, rivets: 5, top: vec![-0.012, -0.004, 0.002, 0.004], hold: [h(&[("neck_01", 1.)]), h(&[("spine_05", 1.)])], ..one(&["head+0,.01,-.005", "neck_01+0,.005,-.03"], &["neck", "spine", "clavicle"], &[("neck_01", 1.)]) },
-                yoke("gorget_back", 1., [47., 96.], 0.006, &["breastplate", "backplate", "gorget_neck"]),
-                yoke("gorget", -1., [42., 94.], 0.005, &["breastplate", "backplate", "gorget_neck", "gorget_back"]),
+                yoke("gorget_back", 1., [47., 90.], 0.006, &["breastplate", "backplate", "gorget_neck"]),
+                yoke("gorget", -1., [42., 90.], 0.005, &["breastplate", "backplate", "gorget_neck", "gorget_back"]),
             ]
         }
         "faulds" => [("faulds_back", 1., 184.), ("faulds", -1., 196.)].iter().map(|(n, y, arc)| PlateRecipe { name: n.to_string(), face: [0., *y, 0.], arc: *arc, reach: [0.10, 0.76], out: if *y < 0. { 0.013 } else { 0.014 }, stiff: 0.85, flare: [0., 0.02], lames: 3, cusp: if *y < 0. { 0.006 } else { 0. }, round: 0.008, top: vec![0., 0.012, 0.03, 0.034], low: vec![0.012, 0.004, 0., 0.], hang: true, hide: false, ..one(&["spine_01+0,0,.02", "pelvis", "pelvis+0,0,-.09"], &["spine", "pelvis", "thigh"], &[("pelvis", 1.)]) }).collect(),

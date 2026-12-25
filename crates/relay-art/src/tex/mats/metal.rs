@@ -32,7 +32,7 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     // The hammer's flats, and hollows from blows that came later. A smith grinds the ridges between them off: what is
     // left are swells the light slides over, with no crease from one to the next.
     let blow = Field::Noise(Pattern { warp: 0.18, ..o.pattern(Kind::Cells, 0.028, 1) }).pow(2.);
-    let dent = o.n(Kind::Cells, 0.080, 4).step(0.42, 0.) * o.cloud(0.30, 0.5, 0.3, 17).step(0.50, 0.64);
+    let dent = o.n(Kind::Cells, 0.080, 4).step(0.42, 0.) * (o.cloud(0.30, 0.5, 0.3, 17) + Field::mark("struck") * 0.12).step(0.50, 0.64);
     let strokes = if brushed { o.hair(0.0011, 55., 0.72, 0., 1) } else { Field::Noise(Pattern { octaves: 0, rough: 0.6, ..o.pattern(Kind::Strokes, 0.085, 2) }) };
     let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), if brushed { 0.42 } else { 0.24 }), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
     let film = film.step(0.60 - 0.22 * age, 0.86 - 0.22 * age);
@@ -75,7 +75,7 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     }
     if wear > 0. {
         // Scratches come together where it was knocked, a few deep and most faint; strewn evenly they are a pattern.
-        let struck = o.cloud(0.05, 0.66, 0.3, 29).step(0.36, 0.80);
+        let struck = (o.cloud(0.05, 0.66, 0.3, 29) + Field::mark("struck") * 0.16).step(0.36, 0.80);
         v.push(Layer { color: one(shade(c, 1.10, 0.05)), rough: Some(Field::Num(r + 0.08)), metal: Some(Field::Num(1.)), height: Some(Field::Num(-3e-5)), mask: Some((o.scratches(0.085, 0.0006, 0.08 + 0.5 * wear, 21).step(0., 0.7) * struck.clone())
             // Another lot, shorter and finer, at places of its own: one alone is seen to come again.
             .max(o.scratches(0.039, 0.0004, 0.10 + 0.5 * wear, 31).step(0., 0.8) * o.cloud(0.08, 0.6, 0.3, 33).step(0.46, 0.80) * 0.8) * 0.9), ..Default::default() });
@@ -135,7 +135,7 @@ pub(super) fn rust(o: &Of, by: f64) -> Vec<Layer> {
     let cut = 0.92 - 0.50 * by;
     let shy = (1. - 2.2 * by).max(0.);
     let wet = (Field::Cavity(0.016) * 0.5 + Field::mark("low") * 0.3 + Field::Ao(0.05).turned().step(0.08, 0.7) * 0.4).most(1.);
-    let place = o.cloud(0.07, 0.70, 0.35, 31) + wet * (0.34 + 0.20 * shy) + Field::Num(-0.24 * shy) + (o.cloud(0.0045, 0.74, 0., 32) + Field::Num(-0.5)) * 0.5 + Field::Edge(0.004) * 0.05;
+    let place = o.cloud(0.07, 0.70, 0.35, 31) + wet * (0.34 + 0.20 * shy) + Field::Num(-0.24 * shy) + Field::mark("struck") * -0.07 + (o.cloud(0.0045, 0.74, 0., 32) + Field::Num(-0.5)) * 0.5 + Field::Edge(0.004) * 0.05;
     let deep = place.clone().step(cut, cut + 0.24);
     let tone = sum(vec![(deep.clone(), -0.5), (o.cloud(0.0036, 0.76, 0.2, 33), 0.8), (o.cloud(0.035, 0.62, 0.3, 36), 0.55)]) + Field::Num(-0.18 * shy);
     vec![

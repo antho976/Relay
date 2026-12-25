@@ -658,6 +658,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // Its upper end is of a ball about the joint there: how far round that this is.
             let about = if cap > 0. && t < 0. { cap * (t / from).min(1.) } else { 0. };
             let t = if cap > 0. { t.max(0.) } else { t };
+            // And narrower the further round, or its corners would stand out beside a finger that is bent.
+            let a = a * (1. - 0.38 * ease(about / cap.max(1e-6)));
             let (o, d) = axis.ray(face, a, t);
             let inner = a.clamp(-half, half);
             let mut r = field.at(inner, t);
@@ -679,6 +681,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // A ridge down its middle, and flutes that spread from its lower end.
             r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
             if p.flutes > 0 { r += flute * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) * ease((1. - v) * high / (band + 0.016)) }
+            // What is under the lame above lies as low as its flutes do, or they would come through that one's edge.
+            if p.flutes > 0 && l > 0 { r -= flute * 1.2 * (1. - ease((v - lap) * high / 0.014)) }
             if wing > 0. {
                 // It leaves the limb as a flat leaf of its own, whatever the limb does under it, stands off it, and has a crease that
                 // runs out to where its two lobes meet.
@@ -760,7 +764,11 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             inner, skin,
             rows: (0..9).map(|i| { let v = i as f32 / 8.; let (m, t) = surface(0., v); [axis.ray(face, 0., t).0, on(-0.93, v), m, on(0.93, v)] }).collect(),
             over: { let [w, h] = super::slip::OVER; (0..w * h).map(|k| { let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32); sub(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), thick)) }).collect() },
-            under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| on((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55))
+            under: { let [w, h] = super::slip::UNDER; (0..w * h).map(|k| {
+                    let (q, t) = surface((k % w) as f32 / (w - 1) as f32 * 2. - 1., (k / w) as f32 / (h - 1) as f32 * 0.55);
+                    // Between two places a flute may stand higher than at either.
+                    if p.flutes > 0 && l > 0 { add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), flute * 0.8)) } else { q }
+                })
                 // Its rivets too go under the one above as it swings.
                 .chain(rivets.iter().map(|([x, y], r, _)| { let (q, t) = surface(*x, *y); add(q, mul(unit(sub(q, axis.ray(face, 0., t).0)), r * 0.8)) })).collect() },
         });
@@ -784,6 +792,11 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let mut thin: Vec<Mesh> = Vec::new();
     for (m, off) in few_of.iter().rev() { let one = lighter::sheet(m, *off, thick, thin.last()); thin.push(one) }
     thin.iter().rev().for_each(|m| light.append(m));
+    // Where blows land: on what stands out of a body and looks up or ahead. A shoulder, a knee and a fist take them, a hollow and the back few.
+    let up = super::smooth_normals(&mesh);
+    let base = p.name.strip_suffix("_l").or(p.name.strip_suffix("_r")).unwrap_or(&p.name);
+    let takes = match base { "pauldron" | "poleyn" | "couter" | "gauntlet" | "besagew" => 1f32, "backplate" | "gorget_back" | "gorget_neck" => 0.3, _ => 0.6 };
+    mesh.set_layer("mark:struck", relay_mesh::Domain::Point, relay_mesh::Data::F32(std::sync::Arc::new(up.iter().map(|n| takes * ease((0.35 - n[1] * 0.5 + n[2] * 0.7).clamp(0., 1.))).collect())));
     // Of a piece in lames only the great one and the outermost have their edge of the other metal: where all have, none stands out.
     let great = (0..lames).max_by(|a, b| large[*a].total_cmp(&large[*b]).then(b.cmp(a))).unwrap_or(0);
     // Of a collar that is its upper edge.

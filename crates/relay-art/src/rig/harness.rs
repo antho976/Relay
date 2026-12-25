@@ -76,6 +76,8 @@ pub struct Hung {
     leaves: Vec<Leaf>,
     /// Whether it is a thing hung over the armour, not a part of it.
     over: bool,
+    /// Of its lames each under the one before it, and where to look at the two from.
+    laps: Vec<(slip::Lap, V3)>,
 }
 
 impl Hung {
@@ -97,6 +99,8 @@ const GIVE: u32 = 4;
 const STANDS: f32 = 0.35;
 /// Nearer than this it would show through.
 const IN: f32 = 0.0009;
+/// How far a lame is pushed round by the one under it, radians.
+const PUSHED: f32 = 0.03;
 
 /// Which joints were put in for lames: they go as their plate does, by no hand of the recipe's.
 pub fn lames(f: &Figure) -> Vec<bool> {
@@ -133,7 +137,12 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
             let lap = if l == 0 { [0.; 3] } else { let down = unit(own(fr.low)); mul(down, dot(own(frames[l - 1].low), down).max(0.)) };
             leaves.push(Leaf { joint: first + l, axis: about, low: own(fr.low), inner: fr.inner.iter().map(|p| own(*p)).collect(), lap, most: if by == fr.sides { 24f32 } else if l == 0 { 100. } else { 55. }.to_radians() });
         }
-        f.hung.push(Hung { base, leaves, over: false });
+        // Which lies under which, and a point behind both to look from.
+        let laps = (1..many).filter(|l| !frames[l - 1].over.is_empty()).map(|l| {
+            let rows = &frames[l].rows;
+            (slip::Lap { up: first + l - 1, low: first + l, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(), give: [1., 0.] }, mul(rows.iter().fold([0.; 3], |s, r| add(s, r[0])), 1. / rows.len().max(1) as f32))
+        }).collect();
+        f.hung.push(Hung { base, leaves, over: false, laps });
         return (0..many).map(|l| vec![((first + l) as u16, 1.)]).collect();
     }
     if name == "visor" {
@@ -217,7 +226,7 @@ pub fn plumb(joints: &mut [Joint], joint: usize, up: usize, at: V3, side: V3, pt
         let to = &mut inner[k.min(BINS - 1) * WIDE + x.min(WIDE - 1)];
         if to.is_none_or(|q| dot(*p, y) > dot(q, y)) { *to = Some(*p) }
     }
-    Hung { base: up, over: true, leaves: vec![Leaf { joint, axis: mul(side, -1.), low: [0., 0., lo.min(-0.1)], inner: inner.into_iter().flatten().collect(), most: 1.2, lap: [0.; 3] }] }
+    Hung { base: up, over: true, laps: Vec::new(), leaves: vec![Leaf { joint, axis: mul(side, -1.), low: [0., 0., lo.min(-0.1)], inner: inner.into_iter().flatten().collect(), most: 1.2, lap: [0.; 3] }] }
 }
 
 /// What a point is outside of, less than 0 when it is in it: the sides of a thigh and what is worn on it.
@@ -324,9 +333,11 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         let mine: Vec<bool> = walls.iter().map(|w| rest[w.joint].t[0] * side >= -1e-3).collect();
         // Where the lowest lame has to go over the lip of a knee's plate those above it rise with it: it does not stand up alone.
         let mut raised = vec![vec![f32::MIN; n]; h.leaves.len()];
+        let laps: Vec<slip::Under> = h.laps.iter().filter_map(|(l, at)| slip::Under::new(l, *at)).collect();
+        let mut began: Vec<Vec<f32>> = Vec::new();
         for pass in 0..5 {
             let mut above: Vec<Trs> = all.iter().map(|g| g[h.base]).collect();
-            let mut turned: Vec<Vec<f32>> = Vec::new();
+            let (mut turned, mut stood): (Vec<Vec<f32>>, Vec<Vec<Trs>>) = Default::default();
             for (k, leaf) in h.leaves.iter().enumerate() {
                 let own = f.joints[leaf.joint].rest;
                 let clear = |i: usize, at: &Trs| -> f32 { leaf.inner.iter().map(|p| near(&walls, &mine, at.point(*p), |w, p| back[i][w].point(p))).fold(f32::MAX, f32::min) };
@@ -391,9 +402,20 @@ pub fn drive(f: &Figure, c: &mut Clip) {
                 above = (0..n).map(|i| set(i, angles[i], offs[i])).collect();
                 let from: Vec<Trs> = if k == 0 { all.iter().map(|g| g[h.base]).collect() } else { c.frames.par_iter().map(|p| globals(&f.joints, p)[h.leaves[k - 1].joint]).collect() };
                 turned.push(angles);
+                stood.push(above.clone());
                 c.frames.iter_mut().enumerate().for_each(|(i, p)| p[leaf.joint] = Trs { s: own.s, ..above[i].from(&from[i]) });
             }
             let mut more = false;
+            if pass == 0 { began = turned.clone() }
+            // Which lies through the one above pushes that one round on its straps, and hangs from it as before.
+            for u in &laps {
+                let Some(k) = h.leaves.iter().position(|l| l.joint == u.lap.low) else { continue };
+                for i in 0..n {
+                    let by = u.lacks(&stood[k][i], &stood[k - 1][i], [&rest[u.lap.low], &rest[u.lap.up]]);
+                    let to = (turned[k - 1][i] + by / len(h.leaves[k - 1].low).max(0.03)).min(h.leaves[k - 1].most * 0.7).min(began[k - 1][i] + PUSHED);
+                    if by > 1e-3 && to > turned[k - 1][i] { raised[k][i] -= to - turned[k - 1][i]; raised[k - 1][i] = raised[k - 1][i].max(to); more = true }
+                }
+            }
             for k in 1..h.leaves.len() {
                 for i in 0..n {
                     let past = turned[k][i] - STANDS;

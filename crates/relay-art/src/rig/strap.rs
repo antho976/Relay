@@ -33,6 +33,8 @@ struct Way {
     room: f32,
     /// All the way round, from the first of its ends to that again.
     shut: bool,
+    /// What it goes with where it is on the far side of the limb, both its ends being the plate's.
+    far: Option<On>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -137,7 +139,7 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], gorget: bool, k:
     let round = |lame: usize, v: f32, w: f32| -> Way {
         let f = &made.frames[lame];
         let ([c, l, m, r], [a, ..], [b, ..]) = (row(f, v), row(f, v - 0.12), row(f, v + 0.12));
-        Way { mid: c, along: sub(b, a), ends: [l, r], not: Some(m), wide: wide(w), buckle: Some(0.24), hang: [On::Own(lame); 2], split: [1.; 2], room: 1.35, shut: false }
+        Way { mid: c, along: sub(b, a), ends: [l, r], not: Some(m), wide: wide(w), buckle: Some(0.24), hang: [On::Own(lame); 2], split: [1.; 2], room: 1.35, shut: false, far: None }
     };
     let base = p.name.strip_suffix("_l").or(p.name.strip_suffix("_r")).unwrap_or(&p.name);
     let last = made.frames.len() - 1;
@@ -151,13 +153,13 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], gorget: bool, k:
                 let (a, b) = (row(front, 0.70), row(back, 0.70));
                 let (e, q) = (a[s], b[4 - s]);
                 let on = |x: V3, m: V3, t: f32| lerp(x, m, t);
-                out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: [1.; 2], room: 1.35, shut: false });
+                out.push(Way { mid: mul(add(a[0], b[0]), 0.5), along: [0., 0., 1.], ends: [on(e, a[2], 0.16), on(q, b[2], 0.16)], not: None, wide: wide(0.022), buckle: Some(0.4), hang: [On::Own(0); 2], split: [1.; 2], room: 1.35, shut: false, far: None });
                 // Over its shoulder; a gorget lies over them there.
                 if gorget { continue }
                 let (a, b) = (row(front, 0.07), row(back, 0.05));
                 let (e, q) = (lerp(a[2], a[s], 0.86), lerp(b[2], b[4 - s], 0.86));
                 let mid = add(mul(add(e, q), 0.5), [0., 0., -0.05 * k]);
-                out.push(Way { mid, along: cross(sub(e, mid), sub(q, mid)), ends: [e, q], not: None, wide: wide(0.026), buckle: Some(0.3), hang: [On::Own(0); 2], split: [1.; 2], room: 2.2, shut: false });
+                out.push(Way { mid, along: cross(sub(e, mid), sub(q, mid)), ends: [e, q], not: None, wide: wide(0.026), buckle: Some(0.3), hang: [On::Own(0); 2], split: [1.; 2], room: 2.2, shut: false, far: None });
             }
             out
         }
@@ -166,7 +168,7 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], gorget: bool, k:
             let [c, _, m, _] = row(&made.frames[0], 0.5);
             let ([a, ..], [b, ..]) = (row(&made.frames[0], 0.), row(&made.frames[0], 1.));
             let back = sub(mul(c, 2.), m);
-            vec![Way { mid: c, along: sub(b, a), ends: [back; 2], not: None, wide: wide(0.043), buckle: Some(0.5), hang: [On::Own(0); 2], split: [1.; 2], room: 2., shut: true }]
+            vec![Way { mid: c, along: sub(b, a), ends: [back; 2], not: None, wide: wide(0.043), buckle: Some(0.5), hang: [On::Own(0); 2], split: [1.; 2], room: 2., shut: true, far: None }]
         }
         "breastplate" => if p.straps.as_ref().is_some_and(|s| s.alone) { vec![round(0, 0.5, 0.026), round(0, 0.78, 0.026)] } else { Vec::new() },
         "cuisse" => vec![round(0, 0.24, 0.022), round(0, 0.72, 0.022)],
@@ -175,7 +177,8 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], gorget: bool, k:
         "rerebrace" => vec![round(0, 0.5, 0.013)],
         // Held by what is on its edges ([`shut`]).
         "gorget" => Vec::new(),
-        "pauldron" => vec![round(last, 0.76, 0.018)],
+        // Its last lame slides on the arm as that goes up, and the leather round the arm stays where it is.
+        "pauldron" => { let arm = format!("rerebrace{}", &p.name[base.len()..]); vec![Way { far: of(&arm).map(|i| On::Other(i, 0)), ..round(last, 0.76, 0.018) }] }
         "tasset" => {
             // Two, down from the last of the faulds over its own upper edge. It turns at that edge, and there the leather gives.
             let Some((on, f)) = ["faulds", "belt"].iter().find_map(|n| of(n)).map(|i| (i, plates[i].1)) else { return Vec::new() };
@@ -185,7 +188,7 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], gorget: bool, k:
                 let out = { let d = sub(at, c); unit([d[0], d[1], 0.]) };
                 let mid = sub(at, mul(out, 0.22));
                 let up = |h: f32| add(at, [0., 0., h * k]);
-                Way { mid, along: cross(out, [0., 0., 1.]), ends: [up(0.036), up(-0.032)], not: None, wide: wide(0.017), buckle: Some(0.26), hang: [On::Other(on, f.frames.len() - 1), On::Own(0)], split: [0.40, 0.66], room: 1.35, shut: false }
+                Way { mid, along: cross(out, [0., 0., 1.]), ends: [up(0.036), up(-0.032)], not: None, wide: wide(0.017), buckle: Some(0.26), hang: [On::Other(on, f.frames.len() - 1), On::Own(0)], split: [0.40, 0.66], room: 1.35, shut: false, far: None }
             }).collect()
         }
         _ if p.lames <= 1 => { let n = p.straps.as_ref().map_or(0, |s| s.many) as usize; (0..n).map(|i| round(0, (i as f32 + 0.6) / (n as f32 + 0.2), 0.02)).collect() }
@@ -259,14 +262,19 @@ pub fn make(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], gorget: bool
         join::strap(&join::Strap { line: &line, up: &up, wide: w.wide, thick: (if w.shut { 0.0032 } else { 0.0024 } * k).min(w.wide * 0.14), buckle: w.buckle, rivets: !w.shut, sewn: false, on: [&[]; 2] }, &mut hide, &mut metal, &mut thread);
         let mut number = |on: On| -> f32 { match on { On::Own(l) => l as f32 + 1., On::Other(a, l) => { let i = other.iter().position(|o| *o == (a, l)).unwrap_or_else(|| { other.push((a, l)); other.len() - 1 }); (own + i) as f32 + 1. } } };
         let hang = w.hang.map(&mut number);
+        let back = w.far.map(&mut number);
         // What a point goes with, by where along the strap it is nearest.
         let far: Vec<f32> = std::iter::once(0.).chain(line.windows(2).scan(0f32, |a, w| { *a += len(sub(w[1], w[0])); Some(*a) })).collect();
         let whole = far[far.len() - 1].max(1e-6);
         for (skin, mat) in [(hide, mats[0]), (metal, mats[1])] {
             if skin.is_empty() { continue }
             let m = stuff(skin, mat, |q| {
-                if hang[0] == hang[1] { return hang[0] }
+                if hang[0] == hang[1] && back.is_none() { return hang[0] }
                 let i = (0..line.len()).min_by(|a, b| len(sub(line[*a], q)).total_cmp(&len(sub(line[*b], q)))).unwrap_or(0);
+                if let Some(b) = back {
+                    let x = ((far[i] / whole).min(1. - far[i] / whole) / 0.24).clamp(0., 1.);
+                    return super::plate::between(hang[0], b, x * x * (3. - 2. * x));
+                }
                 let share = ((far[i] / whole - w.split[0]) / (w.split[1] - w.split[0]).max(1e-6)).clamp(0., 1.);
                 super::plate::between(hang[0], hang[1], share)
             });
