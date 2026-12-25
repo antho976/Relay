@@ -28,6 +28,8 @@ const ABOVE: f32 = 0.08;
 const RATE: f32 = 120.;
 /// So far for its length, and twice as far as the others, a lock of hair is told of; and so far it is an error: it is level with its root.
 const WILD: [f32; 2] = [0.7, 1.];
+/// Cloth whose lower end is up by this much of its height as a clip begins may have been thrown there on the way into its first pose.
+const THROWN: f32 = 0.2;
 /// A lock that does so is let swing so much less, so many times at most; so does one whose loop's end is so far from its start, millimetres.
 const CLOSER: (f64, usize) = (0.5, 3);
 const UNMET: f32 = 12.;
@@ -1058,7 +1060,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
     let still = f.rest();
     // From how it hangs at rest into the first pose, and a while there.
     let (into, wait) = ((rate * if care { 1.2 } else { 0.5 }) as usize, (rate * if looped { 0.1 } else if care { 1.4 } else { 0.8 }) as usize);
-    let first: Vec<sway::Moment> = (0..=into).into_par_iter().map(|i| { let x = i as f32 / into as f32; let x = x * x * (3. - 2. * x); let mut m = moment(&still.iter().zip(&c.frames[0]).map(|(a, b)| a.mix(b, x)).collect::<Vec<_>>()); under(&mut m, 0., Some(x)); m }).collect();
+    let first = |into: usize| -> Vec<sway::Moment> { (0..=into).into_par_iter().map(|i| { let x = i as f32 / into as f32; let x = x * x * (3. - 2. * x); let mut m = moment(&still.iter().zip(&c.frames[0]).map(|(a, b)| a.mix(b, x)).collect::<Vec<_>>()); under(&mut m, 0., Some(x)); m }).collect() };
     let body = match &s.kind {
         Kind::Sheet { fabric, sheet, .. } => {
             let tris: Vec<[u32; 3]> = sheet.mesh.tris().collect();
@@ -1113,12 +1115,33 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
     // What is stiffer than its cloth is drawn back to how it was made.
     let (back, spring) = if rope { (0., 40. / amount) } else if amount < 1. { ((1. / amount - 1.) * 10., 0.) } else { (0., 0.) };
     let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: if quick { 8 } else { 5 } };
-    let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
-    let mut v: Vec<V> = vec![[0.; 3]; x.len()];
-    let mut before: Vec<&sway::Moment> = first.iter().collect();
-    before.extend((0..wait).map(|_| &own[0]));
-    before.push(&own[0]);
-    sway::sway(&loose, &mut x, &mut v, &before);
+    let settled = |into: usize| -> (Vec<V>, Vec<V>) {
+        let first = first(into);
+        let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
+        let mut v: Vec<V> = vec![[0.; 3]; x.len()];
+        let mut before: Vec<&sway::Moment> = first.iter().collect();
+        before.extend((0..wait).map(|_| &own[0]));
+        before.push(&own[0]);
+        sway::sway(&loose, &mut x, &mut v, &before);
+        (x, v)
+    };
+    let (mut x, mut v) = settled(into);
+    // The lowest points of a sheet, and how high it is.
+    let (low, high): (Vec<usize>, f32) = {
+        let (lo, hi) = rest.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
+        ((0..rest.len()).filter(|i| free[*i] > 0. && rest[*i][2] < lo + 0.15 * (hi - lo)).collect(), (hi - lo).max(0.05))
+    };
+    if !rope {
+        // A cape that a shoulder plate threw over the other shoulder as the arm came down lies there for good: how far its lowest points are
+        // up from where it would hang, of how high it is. Brought there slower it hangs, and of all tries the one that hangs best is it.
+        let up = |x: &[V]| low.iter().map(|i| x[*i][2] as f32 - own[0].stiff[*i][2]).sum::<f32>() / low.len().max(1) as f32 / high;
+        let mut least = up(&x);
+        for slower in [2, 4] {
+            if least < THROWN { break }
+            let (a, b) = settled(into * slower);
+            if up(&a) < least { least = up(&a); (x, v) = (a, b) }
+        }
+    }
     let all: Vec<&sway::Moment> = own.iter().collect();
     let mut at = sway::sway(&loose, &mut x, &mut v, &all);
     let mut gap = 0f32;
@@ -1164,7 +1187,32 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, q
             next[i].iter().zip(&at[i]).map(|(a, b)| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * s)).collect()
         }).collect();
     }
+    if looped && last > 0 {
+        // What a collar puts out of its way in the one moment and not in the next is shown elsewhere in the last than in the first, though it swung
+        // round: the last of the loop goes over to where the first is.
+        let gone = crate::cloth::solve::sub(wide(own[last].stiff[0]), wide(own[0].stiff[0]));
+        let gone = if len64(gone) > 0.05 { [gone[0], gone[1], 0.] } else { [0.; 3] };
+        let left: Vec<V> = at[0].iter().zip(&at[last]).map(|(a, b)| crate::cloth::solve::sub(crate::cloth::solve::add(*a, gone), *b)).collect();
+        let m = ((rate * 0.4) as usize).clamp(1, last);
+        for i in last - m..=last {
+            let s = (i + m - last) as f64 / m as f64;
+            let s = s * s * (3. - 2. * s);
+            at[i].iter_mut().zip(&left).for_each(|(x, d)| *x = std::array::from_fn(|k| x[k] + d[k] * s));
+        }
+    }
     let at: Vec<Vec<V3>> = at.into_iter().step_by(per).map(|x| x.into_iter().map(narrow).collect()).collect();
+    if !rope && !care && s.swing.amount > 0.3 {
+        // Thrown over a shoulder in the clip itself, it stays up for all of it: held closer it hangs.
+        let thrown = |x: &mut dyn Iterator<Item = f32>| { let (n, all) = x.fold((0., 0.), |(n, all), x| (n + 1., all + x)); all / f32::max(n, 1.) };
+        let up = |at: &[Vec<V3>], stiff: &dyn Fn(usize) -> Vec<V3>| thrown(&mut at.iter().enumerate().step_by(4).flat_map(|(i, x)| { let o = stiff(i); low.iter().map(|k| x[*k][2] - o[*k][2]).collect::<Vec<_>>() })) / high;
+        let stiff = |i: usize| own[(i * per).min(last)].stiff.clone();
+        let was = up(&at, &stiff);
+        if was > THROWN {
+            let closer = Sway { swing: Swing { amount: s.swing.amount * CLOSER.0, ..s.swing }, ..s.clone() };
+            let r = run(f, &closer, c, over, wind, k, [care, quick]);
+            if up(&r.at, &stiff) < was { return r }
+        }
+    }
     let swings = at.iter().zip(own.iter().step_by(per)).flat_map(|(a, o)| a.iter().zip(&o.stiff).map(|(a, b)| len(sub(*a, *b)))).fold(0., f32::max);
     let (near, floor) = (loose.gap.to_vec(), loose.floor);
     let wall: Vec<Vec<V3>> = own.into_iter().step_by(per).map(|o| o.wall).collect();

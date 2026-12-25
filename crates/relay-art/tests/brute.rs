@@ -219,10 +219,13 @@ fn each_has_an_outline_of_its_own() {
         let tall = f.mesh.positions.iter().map(|p| p[2]).fold(0f32, f32::max);
         let arm: Vec<bool> = f.joints.iter().map(|j| ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|n| j.name.starts_with(n))).collect();
         let (hip, chest) = (at(&f, "pelvis")[2], at(&f, "spine_05")[2]);
-        // How wide it is between two heights, its arms aside: from side to side, for no brute is the same on both.
-        let wide = |lo: f32, hi: f32| f.mesh.positions.iter().zip(&f.skin).filter(|(p, s)| p[2] > lo && p[2] < hi && !s.iter().any(|(b, k)| arm[*b as usize] && *k > 0.3)).map(|(p, _)| p[0]).fold((0f32, 0f32), |(l, h), x| (l.min(x), h.max(x)));
-        let wide = |lo: f32, hi: f32| { let (l, h) = wide(lo, hi); (h - l) / 2. / tall };
-        let waist = (0..5).map(|k| { let z = hip + (chest - hip) * (0.25 + 0.1 * k as f32); wide(z, z + 0.02 * tall) }).fold(f32::MAX, f32::min);
+        // How wide it is at a height, its arms aside: where its faces cross it, for its points are so far apart that some heights have none at its side.
+        let free = |v: &u32| !f.skin[*v as usize].iter().any(|(b, k)| arm[*b as usize] && *k > 0.3);
+        let wide = |h: f32| f.mesh.tris().filter(|t| t.iter().all(free)).flat_map(|t| (0..3).filter_map(|k| {
+            let [a, b] = [t[k], t[(k + 1) % 3]].map(|v| f.mesh.positions[v as usize]);
+            ((a[2] - h) * (b[2] - h) < 0.).then(|| a[0] + (b[0] - a[0]) * (h - a[2]) / (b[2] - a[2]))
+        }).collect::<Vec<_>>()).fold(0f32, f32::max) / tall;
+        let waist = (0..9).map(|k| wide(hip + (chest - hip) * (0.25 + 0.05 * k as f32))).fold(f32::MAX, f32::min);
         // Its arm and hand, hung down from the shoulder, end so high.
         let arms = ["upperarm_l", "lowerarm_l", "hand_l", "middle_03_l"].windows(2).map(|w| len(sub(at(&f, w[0]), at(&f, w[1])))).sum::<f32>();
         [waist, (at(&f, "spine_01")[1] - at(&f, "head")[1]) / tall, (at(&f, "upperarm_l")[2] - arms) / at(&f, "calf_l")[2]]

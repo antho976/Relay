@@ -200,19 +200,23 @@ fn a_coat_has_holes_for_its_buttons() {
 #[test]
 fn a_garment_lies_in_folds_and_its_hem_in_waves() {
     let e = Engine::default();
-    // How far its points stand off the mean of those round them, over a hand's breadth of the back; and the hem off a plain round.
-    let of = |kind: &str, folds: f64| {
-        let r = e.recipe("t.star", &format!("{BODY}f.add(cloth.wear({kind}, on=f, folds={folds}), 'Wool')\nf.done()")).unwrap_or_else(|e| panic!("{e}"));
+    // How far its points stand off the mean of all those round them, over a hand's breadth of the back; and the hem off a plain round. Those
+    // round one at the edge of that breadth lie beyond it too, or a plain back that slopes would count as uneven all along the edge. Cloth
+    // falls by luck, so it is three bodies' and not one's.
+    const BODIES: [&str; 3] = [BODY, "f = Figure('SK_One')\nf.human(height=1.75, tris=9000)\n", "f = Figure('SK_One')\nf.human(height=1.70, masc=.1, tris=9000)\n"];
+    let on = |body: &str, kind: &str, folds: f64| {
+        let r = e.recipe("t.star", &format!("{body}f.add(cloth.wear({kind}, on=f, folds={folds}), 'Wool')\nf.done()")).unwrap_or_else(|e| panic!("{e}"));
         let p = fallen(fall_of(&r.figures[0].parts[0].part.shape).expect("cloth"), &Default::default()).unwrap().pattern.clone();
         let (lo, hi) = p.at.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[2]), a.1.max(q[2])));
-        let rough = |of: &dyn Fn(&[f64; 3]) -> bool| {
-            let own: Vec<&[f64; 3]> = p.at.iter().filter(|q| of(q)).collect();
-            let off = own.iter().map(|q| { let (n, s) = own.iter().filter(|o| (0..3).map(|k| (o[k] - q[k]).powi(2)).sum::<f64>() < 0.05 * 0.05).fold((0., 0.), |a, o| (a.0 + 1., a.1 + o[0].hypot(o[1]))); (q[0].hypot(q[1]) - s / n).powi(2) }).sum::<f64>();
+        let rough = |of: &dyn Fn(&[f64; 3], f64) -> bool, more: f64| {
+            let [own, all]: [Vec<&[f64; 3]>; 2] = [0., more].map(|m| p.at.iter().filter(|q| of(q, m)).collect());
+            let off = own.iter().map(|q| { let (n, s) = all.iter().filter(|o| (0..3).map(|k| (o[k] - q[k]).powi(2)).sum::<f64>() < 0.05 * 0.05).fold((0., 0.), |a, o| (a.0 + 1., a.1 + o[0].hypot(o[1]))); (q[0].hypot(q[1]) - s / n).powi(2) }).sum::<f64>();
             (off / own.len() as f64).sqrt() * 1e3
         };
-        (rough(&|q| q[1] > 0.03 && q[0].abs() < 0.13 && q[2] < hi - 0.12 && q[2] > hi - 0.55), rough(&|q| q[2] < lo + 0.06))
+        (rough(&|q, m| q[1] > 0.03 - m && q[0].abs() < 0.13 + m && q[2] < hi - 0.12 + m && q[2] > hi - 0.55 - m, 0.05), rough(&|q, _| q[2] < lo + 0.06, 0.))
     };
-    for (kind, trunk, hem) in [("'coat', fabric='wool', leg=.6", 1.35, 1.35), ("'shirt', fabric='linen'", 1.25, 1.)] {
+    let of = |kind: &str, folds: f64| BODIES.iter().map(|b| on(b, kind, folds)).fold((0., 0.), |a, x| (a.0 + x.0 / 3., a.1 + x.1 / 3.));
+    for (kind, trunk, hem) in [("'coat', fabric='wool', leg=.6", 1.7, 1.35), ("'shirt', fabric='linen'", 1.25, 1.1)] {
         let (plain, folded) = (of(kind, 0.), of(kind, 1.));
         assert!(folded.0 > plain.0 * trunk && folded.1 > plain.1 * hem, "{kind}: its back is uneven by {:.1} mm with folds and {:.1} without, its hem by {:.1} and {:.1}", folded.0, plain.0, folded.1, plain.1);
     }
