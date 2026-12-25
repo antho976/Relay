@@ -161,8 +161,12 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             // Straight ahead of the hand, not aside: a wrist that leans may point it down.
             let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
             let hand = relay_art::rig::hand::Hand::of(&f, one, &[]).unwrap();
-            let r = globals(&f.joints, &relay_art::rig::holds::standing(&f))[at("grip_x")].r;
-            let aside = relay_art::rig::math::turn(r, [0., -1., 0.]).iter().zip(hand.palm).map(|(a, b)| a * b).sum::<f32>().abs().asin().to_degrees();
+            // Both told from the hand's own bone, since the arm goes where the other hand can reach.
+            let (rest, now) = (globals(&f.joints, &f.rest()), globals(&f.joints, &relay_art::rig::holds::standing(&f)));
+            let from = |r: [f32; 4], v: [f32; 3]| relay_art::rig::math::turn([-r[0], -r[1], -r[2], r[3]], v);
+            let barrel = from(now[at(one)].r, relay_art::rig::math::turn(now[at("grip_x")].r, [0., -1., 0.]));
+            let palm = from(rest[at(one)].r, hand.palm);
+            let aside = barrel.iter().zip(palm).map(|(a, b)| a * b).sum::<f32>().abs().asin().to_degrees();
             assert!(aside < 2., "{k} {one}: the barrel goes {aside} degrees aside");
         }
     }
