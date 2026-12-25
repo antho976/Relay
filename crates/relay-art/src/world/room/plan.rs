@@ -338,7 +338,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             let chair = p.piece("seat", "office");
             p.put("Chair", chair, &[[us[0] - 0.1, d - 1.30, 0., 165.], [us[1] + 0.1, d - 1.40, 0., 205.]], 2048);
             let tank = p.piece("things", "tank");
-            p.put("Tank", tank, &[[w - 1.15, d - 1.15, 0., 0.]], 2048);
+            p.put("Tank", tank, &[[w - 1.15, d - 1.15, 0., -45.]], 2048);
             let bench = Piece { size: [2.4, 0.86, 0.92], ..p.piece("table", "counter") };
             let bh = bench.size[2];
             p.put("Bench", bench, &[[w / 2. + 0.3, d / 2. - 0.35, 0., 0.]], 2048);

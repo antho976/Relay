@@ -394,6 +394,17 @@ fn counter_scifi(s: &mut Shop, p: &Piece) {
         s.on(turned([u, -y + 0.0585, h * 0.72], [90. + 9.5, 0., 0.]), |s| { s.plate("Dark", &cut8(w / n as f64 - 0.10, h * 0.32, 0.035), 0., 0.008, 0.002, 0.); s.plate("Glow", &rr(w / n as f64 - 0.24, 0.007, 0.003, 2), 0.008, 0.0095, 0., 0.) });
     }
     s.soft_box("Glow", [-x + 0.07, -y + 0.118, 0.092], [x - 0.07, -y + 0.123, 0.099], 0., 0.);
+    // Its back is seen when it stands free: a dark foot, and a hatch with a grip for each stretch of its front.
+    s.on(turned([0.; 3], [0., 0., 180.]), |s| {
+        s.board("Dark", [-x + 0.03, -y - 0.003, 0.10], [x - 0.03, -y + 0.004, 0.165]);
+        for k in 0..n {
+            let (a, b) = (-x + 0.04 + (w - 0.08) * k as f64 / n as f64, -x + 0.04 + (w - 0.08) * (k + 1) as f64 / n as f64);
+            s.cut_front("Dark", [a + 0.004, 0.19], [b - 0.004, h - 0.085], -y - 0.002, 0.006, 0.034, 0.);
+            s.cut_front("Panel", [a + 0.010, 0.196], [b - 0.010, h - 0.091], -y - 0.010, 0.012, 0.030, 0.003);
+            let c = (a + b) / 2.;
+            s.cut_front("Dark", [c - 0.075, h - 0.165], [c + 0.075, h - 0.125], -y - 0.0125, 0.004, 0.010, 0.001);
+        }
+    });
 }
 
 fn desk_old(s: &mut Shop, p: &Piece) {
