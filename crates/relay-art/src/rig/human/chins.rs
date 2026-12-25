@@ -22,6 +22,9 @@ pub struct Heavy {
     pub neck: Option<Fat>,
     pub jowls: Option<Fat>,
     pub brow: Option<Fat>,
+    /// Its head hangs before its shoulders and is cut off along them: at the sides the seam is over the jaw's edge, and a lobe laid
+    /// between the two, or one that hangs lower than the seam, would have to come up again as a collar one sees into.
+    pub short: bool,
 }
 
 impl Heavy {
@@ -183,11 +186,12 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
     let ((chin, loose), (nape, slack)) = (gs(&heavy.chins), gs(&heavy.neck));
     if chin <= 0. && nape <= 0. { return at.into_iter().map(|q| add(from, mul(q, cm))).collect() }
     let folds = |f: &Option<Fat>| f.as_ref().map_or(0, |f| f.folds.unwrap_or(2).clamp(1, 4) as usize);
-    let n = folds(&heavy.chins).max(folds(&heavy.neck));
-    let back = |i: usize| ease((deg(i) - 40.) / 62.);
+    let n = if heavy.short { 1 } else { folds(&heavy.chins).max(folds(&heavy.neck)) };
+    // Under a jaw that hangs before its shoulders there is no throat for a lobe to hang down: they lie between jaw and seam all round.
+    let back = |i: usize| if heavy.short { 1. } else { ease((deg(i) - 40.) / 62.) };
     // A roll at the nape needs a nape: one whose skull lies on its shoulders has no room for any, and what hangs there folds back over the seam.
     let room = |i: usize| ease((edge[i][1] - last[i][1] - 1.8) / 2.2);
-    let share: Vec<f32> = (0..ROUND).map(|i| { let b = ease((deg(i) - 62.) / 50.); (if chin > 0. { 1. - b } else { 0. }) + if nape > 0. { b * room(i) } else { 0. } }).collect();
+    let share: Vec<f32> = (0..ROUND).map(|i| { let b = ease((deg(i) - 62.) / 50.); (if chin > 0. { (1. - b) * if heavy.short { room(i) } else { 1. } } else { 0. }) + if nape > 0. { b * room(i) } else { 0. } }).collect();
     let first: Vec<f32> = (0..ROUND).map(|i| 0.17 - 0.15 * ease((deg(i) - 18.) / 40.)).collect();
     let rows: Vec<Vec<P2>> = [0.02, 0.07, 0.12, 0.17].iter().map(|f| level(&at, &down, &tris, *f)).collect();
     let under: Vec<P2> = (0..ROUND).map(|i| { let x = (first[i] - 0.02) / 0.05; let a = (x as usize).min(2); [0, 1].map(|k| rows[a][i][k] + (rows[a + 1][i][k] - rows[a][i][k]) * (x - a as f32)) }).collect();
@@ -225,7 +229,12 @@ pub fn fatten(at: &[V3], body: &Field, (from, cm): (V3, f32), heavy: &Heavy) -> 
         let (a, turn) = (under[i], deg(i).to_radians());
         let mut own = lobes[i].clone();
         // It starts over the first of them, never in it.
-        for _ in 0..40 { if !own[0].has(a) { break } own[0].at[1] -= 0.1 }
+        // With a throat it goes down for that; without one it grows smaller, or it would be under the seam.
+        for _ in 0..40 {
+            if !own[0].has(a) { break }
+            let l = &mut own[0];
+            if heavy.short { let r = [l.r[0] * 0.95, l.r[1] * 0.95]; l.at = [l.at[0] + l.r[0] - r[0], l.at[1] - l.r[1] + r[1]]; l.r = r } else { l.at[1] -= 0.1 }
+        }
         let mut l = over(a, &own, last[i], 0.35 + 0.65 * ease((deg(i) - 18.) / 40.), back(i));
         // Clear of the body it hangs before.
         for p in &mut l {
