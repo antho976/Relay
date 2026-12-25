@@ -21,6 +21,8 @@ const SHUT: f32 = 0.018;
 const PIECE: f32 = 0.005;
 
 type Cell = (u32, i32, i32, i32);
+/// An edge: its ends, the points they are, for each face its way out and the way along it from the edge, and its part.
+type Sharp = ([V3; 2], [u32; 2], [[V3; 2]; 2], u32);
 
 /// The sharp edges of a mesh, each filed under every cell of a grid it is within `reach` of.
 /// `free`: how freely each stands, 0 to 1.
@@ -34,7 +36,7 @@ impl Lines {
         let part = m.u32s("part");
         let normal: Vec<V3> = (0..m.faces()).map(|f| m.face_normal(f)).collect();
         let point = |c: u32| m.positions[m.corner_verts[c as usize] as usize];
-        let mut found: Vec<([V3; 2], [u32; 2], [(V3, V3); 2], u32)> = Vec::new();
+        let mut found: Vec<Sharp> = Vec::new();
         for i in 0..e.len() {
             if e.kind(m, i) != EdgeKind::Manifold { continue }
             let c = e.corners_of(i);
@@ -54,7 +56,7 @@ impl Lines {
             let (own, near) = (point(next(next(c[0]))), mul(sub(b, a), 1. / long));
             let on = |p: V3| { let d = sub(p, a); unit(sub(d, mul(near, dot(d, near)))) };
             let v = [c[0], next(c[0])].map(|c| m.corner_verts[c as usize]);
-            found.push(([a, b], v, [(nf, on(own)), (ng, on(far))], part.map_or(0, |p| p[f as usize])));
+            found.push(([a, b], v, [[nf, on(own)], [ng, on(far)]], part.map_or(0, |p| p[f as usize])));
         }
         // Where three meet or more, it is a corner.
         let mut meet: HashMap<u32, u32> = HashMap::new();
@@ -67,7 +69,7 @@ impl Lines {
             let q = |k: usize| add(*a, mul(sub(*b, *a), k as f32 / n as f32));
             (0..n).filter_map(|k| {
                 let mid = mul(add(q(k), q(k + 1)), 0.5);
-                let seen = sides.map(|(out, on)| {
+                let seen = sides.map(|[out, on]| {
                     let from = add(mid, add(mul(on, 4e-4), mul(out, 2e-4)));
                     let ways = [out, add(out, mul(along, 0.6)), sub(out, mul(along, 0.6)), add(out, mul(on, 0.6)), sub(out, mul(on, 0.6))];
                     ways.iter().filter(|w| tree.ray(from, unit(**w), SHUT).is_none()).count() as f32 / ways.len() as f32
