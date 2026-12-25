@@ -96,7 +96,7 @@ fn boards(wide: f64, painted: bool) -> Vec<Layer> {
     if painted {
         let torn = Field::Noise(Pattern { octaves: 0, rough: 0.72, warp: 0.4, seed: 62, ..Pattern::new(Kind::Fbm, 0.060) });
         // Broad where it has flaked, down to nothing along the seam.
-        let bare = (torn - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.95).step(0.555, 0.575);
+        let bare = (torn - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.95).step(0.545, 0.590);
         v.push(Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.012, 63), vec![hexed("#4a3521"), hexed("#8a6844")])), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.00022)), mask: Some(bare), ..Default::default() });
     }
     v.push(Layer { color: Some(Paint::One([0.10, 0.08, 0.065])), multiply: true, height: Some(Field::Num(-0.0013)), mask: Some(gap(0.0150, 0.0060) * if painted { 0.72 } else { 0.92 }), ..Default::default() });
@@ -448,7 +448,9 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             ("bow", _) => Xf::at_rot([0.; 3], [0., 0., -90. + 65. * side]),
             _ => Xf::at_rot([0.; 3], [0., 0., -90. + 45. * side]),
         };
-        let put = turn.then_after(&Xf::at_rot(own.at.map(|x| f64::from(-x)), [0.; 3]));
+        // A fist is not in a dagger's guard.
+        let up = if a.weapon == "dagger" { 0.005 } else { 0. };
+        let put = turn.then_after(&Xf::at_rot([0, 1, 2].map(|k| f64::from(-own.at[k]) + if k == 2 { up } else { 0. }), [0.; 3]));
         let way = |p: &arms::Point| -> [f64; 3] { let r = Xf::at_rot([0.; 3], p.rot.map(f64::from)); let z = relay_mesh::math::sub(turn.point(r.point([0., 0., 1.])), turn.point(r.point([0.; 3]))); z.map(f64::from) };
         // What is brought into the palm comes from its own side, and a shield is on the other: it is put where the palm is.
         let place = if shield { [if strapped { 0.020 } else { 0.035 * side }, -0.077] } else { [0.; 2] };
