@@ -137,6 +137,9 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
     }).collect();
     // The last goes all the way with its bone, and gives under the one before it as the others do.
     if let [.., Some((of, _)), last] = &mut asked[..] { if last.is_none() && main(&lames[many - 1]) == of[1] { *last = Some((*of, 1.)) } }
+    let foot = asked.last().copied().flatten().is_some_and(|(of, _)| !frames[many - 1].skin.is_empty() && moved::plain(&f.joints[of[1]].name).starts_with("ball_"));
+    // Over a foot the first gives too: what the toes push up goes up all the row of them, for the shoe under it does not go down.
+    if let (true, Some((of, _)), Some(a)) = (foot, asked.last().copied().flatten(), asked.first_mut()) { if a.is_none() { *a = Some((of, 0.)) } }
     // A foot bends in one place, not all along it: each lame turns by what the foot or the shoe under it does, and gives over what
     // comes up there.
     let mut soft: Vec<Vec<Soft>> = vec![Vec::new(); many];
@@ -171,7 +174,7 @@ pub fn add_to(f: &mut Figure, name: &str, lames: &[Vec<(u16, f32)>], frames: &[F
     let held = slid.last() == Some(&false);
     let laps = (1..many).filter(|l| (slid[l - 1] || slid[*l]) && !frames[l - 1].over.is_empty()).map(|l| slip::Lap {
         up: out[l - 1][0].0 as usize, low: out[l][0].0 as usize, over: frames[l - 1].over.clone(), pts: frames[l].under.clone(),
-        give: if !slid[l] { [1., 0.] } else if held && slid[l - 1] { [0.5, 0.5] } else { [0., 1.] },
+        give: if !slid[l] { [1., 0.] } else if held && slid[l - 1] { [0.5, 0.5] } else if foot { [1., 0.] } else { [0., 1.] },
     }).collect();
     if let Some(s) = f.slides.get_mut(start) { s.laps = laps }
     out
