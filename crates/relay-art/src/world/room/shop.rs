@@ -509,7 +509,7 @@ impl Shop {
         let h: D3 = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.);
         let mid: D3 = std::array::from_fn(|k| (hi[k] + lo[k]) / 2.);
         let r = o.r.min(h[0] * 0.95).min(h[1] * 0.95).min(h[2] * 0.95);
-        let cell = 0.030 * f64::from(1u32 << self.w.level.min(3));
+        let cell = 0.036 * f64::from(1u32 << self.w.level.min(3));
         let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, 28));
         let seed = (self.w.cut.next() * 1e6) as u32;
         // Even over the flats and close together over the round of each edge.
@@ -576,8 +576,8 @@ impl Shop {
             if let Some(pipe) = o.pipe.filter(|_| s.w.level < 2) {
                 for z in [1., -1.] {
                     let ring: Vec<D3> = rr(2. * h[0], 2. * h[1], r, 6).iter().flat_map(|p| std::iter::once(*p)).collect::<Vec<_>>().iter().map(|p| { let mut q = shape([p[0], p[1], z * (top - r)]); q[2] = z * (top - r * 0.45) + (q[2] - z * (top - r)); let l = p[0].hypot(p[1]).max(1e-9); [q[0] - p[0] / l * r * 0.16, q[1] - p[1] / l * r * 0.16, q[2]] }).collect();
-                    let ring = even(&ring, ((4. * (h[0] + h[1]) / 0.02) as usize).clamp(24, 200), true);
-                    s.hoop(pipe, &ring, 0.0042, 6);
+                    let ring = even(&ring, ((4. * (h[0] + h[1]) / 0.038) as usize).clamp(24, 96), true);
+                    s.hoop(pipe, &ring, 0.0042, 5);
                 }
             }
         });
@@ -586,7 +586,7 @@ impl Shop {
     /// A pillow that lies with its middle at its origin: two sheets sewn along an edge, full in the middle, its corners
     /// drawn out, a hollow where a head was. `a` and `b` are half its sides, `t` how high it stands.
     pub fn pillow(&mut self, mat: &'static str, a: f64, b: f64, t: f64) {
-        let n = (30usize >> self.w.level.min(3)).max(6);
+        let n = (26usize >> self.w.level.min(3)).max(6);
         let seed = (self.w.cut.next() * 1e6) as u32;
         let hollow = [self.w.d.from(-0.18, 0.18) * a, self.w.d.from(-0.2, 0.1) * b];
         let small = |x: f64, y: f64, z: f64, s: u32| (f64::from(noise::smooth([x as f32, y as f32, z as f32], seed ^ s, [0; 3])) - 0.5) * 2.;
@@ -627,7 +627,7 @@ impl Shop {
             let m = 4 * n;
             let ring: Vec<D3> = (0..m).map(|i| { let (e, s) = (i / n, run(i % n)); let (u, v) = match e { 0 => (s, -1.), 1 => (1., s), 2 => (-s, 1.), _ => (-1., -s) }; place(u, v, 1.) }).collect();
             let ring = even(&ring, m, true);
-            self.hoop(mat, &ring, 0.0036, 6);
+            self.hoop(mat, &ring, 0.0036, 5);
         }
     }
 
