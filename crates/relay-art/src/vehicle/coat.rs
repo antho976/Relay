@@ -338,12 +338,13 @@ pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
         if !own.is_empty() { sets.push(Set { name: called.into(), mats: own, size, margin: (size / 512).clamp(2, 64) }) }
     };
     // Paint that shines has a set to itself.
-    if shines && state == State::Clean { set("Body", &[M::Paint], size) } else { set("Body", &[M::Paint, M::Second], size) }
-    // What it is built of, what it rolls on, and in the first set all the rest.
+    if shines && state == State::Clean || kind == "rowboat" { set("Body", &[M::Paint], size) } else { set("Body", &[M::Paint, M::Second], size) }
+    // What it is built of, what it rolls on, and in the first set all the rest. Black tyres lie apart from bright metal: a
+    // sparser version reaches a little past a piece's edge.
     match kind {
         "ship" => { set("Timber", &[M::Wood, M::Deck, M::Trim], size); set("Sails", &[M::Sail], size) }
-        "rowboat" => {}
-        _ => set("Running", &[M::Rubber, M::Steel, M::Metal], size),
+        "rowboat" => set("Band", &[M::Second], (size / 2).max(size.min(256))),
+        _ => { set("Running", &[M::Steel, M::Metal], size); set("Rubber", &[M::Rubber], (size / 2).max(size.min(256))) }
     }
     Texture { mats, over: vec![], size, auto: false, quick: None, margin, light: false, plain: false, high: vec![], cage: None, dense, keep: false, grain: 1., green: Green::Unreal, out: Out::Glb, lightmap: false, sets, span }
 }
