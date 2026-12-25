@@ -19,7 +19,7 @@ fn outlines(text: &str) -> (Vec<Vec<[f64; 2]>>, f64) {
     let n = text.chars().count() as i32;
     let wide = n * 6 - 1;
     let on = |x: i32, y: i32| -> bool {
-        if x < 0 || y < 0 || y > 6 || x >= wide || x % 6 == 5 { return false }
+        if !(0..=6).contains(&y) || !(0..wide).contains(&x) || x % 6 == 5 { return false }
         let c = text.chars().nth((x / 6) as usize).unwrap_or(' ');
         LETTERS.iter().find(|l| l.0 == c).is_some_and(|l| l.1[y as usize] >> (4 - x % 6) & 1 == 1)
     };
