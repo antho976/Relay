@@ -391,6 +391,8 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
         // As far off and as coarse as on a person, cloth on a body under two thirds as tall would lie from its shin onto its foot.
         let tall = tall(&b, eval).unwrap_or(1.); // that there is no body is said after what is wrong here
         let small = (tall * 1.5).min(1.);
+        // A coat, however wide, is cut in to the waist and goes out from there: straight down from the chest whoever wears it is a post.
+        let fit = fit.map(|f| crate::cloth::fit::Fit { straight: if kind == "coat" { f.straight.min(0.5) } else { f.straight }, ..f });
         // A child's clothes have no waist.
         let child = ((0.82 - tall) / 0.08).clamp(0., 1.);
         let fit = fit.map(|f| crate::cloth::fit::Fit { straight: f.straight + (1. - f.straight) * child, ..f });
@@ -403,7 +405,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             wide: fault("cloth.wear() `wide`", b.f64("wide", wide)?, 0.7, 2.)?,
             long: fault("cloth.wear() `long`", b.f64("long", long)?, 0.7, 2.)?,
             // A leather apron is cut flat; one of cloth is gathered into its band.
-            skirt: some("skirt", if kind == "apron" && ["leather", "suede"].contains(&b.string("fabric", "")?.as_str()) { Some(0.02) } else { k.skirt.filter(|_| known.is_some()) })?,
+            skirt: some("skirt", if kind == "apron" && ["leather", "suede"].contains(&b.string("fabric", "")?.as_str()) { Some(0.10) } else { k.skirt.filter(|_| known.is_some()) })?,
             open,
             vee: trim.lapels > 0.,
             cuts,

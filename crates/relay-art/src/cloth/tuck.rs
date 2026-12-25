@@ -59,7 +59,8 @@ pub fn loosened(f: &Fall, files: &Files, at: &[[f32; 3]], under: &[bool]) -> Res
     Ok(Some(made.pattern.at.iter().map(|q| narrow(*q)).collect()))
 }
 
-/// Which points are not under anything and less than so far along the cloth from one that is.
+/// Which points are not under anything and less than so far along the cloth from one that is, going up from it: over a belt it is
+/// held from below. What comes out under a vest's hem or its armhole hangs from there, as it did before.
 fn near(p: &Pattern, at: &[[f32; 3]], under: &[bool]) -> Vec<bool> {
     let mut far: Vec<f64> = under.iter().map(|u| if *u { 0. } else { f64::MAX }).collect();
     let mut held = vec![false; at.len()];
@@ -70,7 +71,7 @@ fn near(p: &Pattern, at: &[[f32; 3]], under: &[bool]) -> Vec<bool> {
         let mut more = false;
         for ([a, b], l) in &sides {
             let (a, b) = (*a as usize, *b as usize);
-            for (a, b) in [(a, b), (b, a)] { if far[a] + l < far[b] && far[a] + l < REACH { far[b] = far[a] + l; more = true } }
+            for (a, b) in [(a, b), (b, a)] { if at[b][2] > at[a][2] - 0.006 && far[a] + l < far[b] && far[a] + l < REACH { far[b] = far[a] + l; more = true } }
         }
         if !more { break }
     }

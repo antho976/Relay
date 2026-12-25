@@ -1595,7 +1595,8 @@ k = cloth.wear("kilt", on=f, torn=.6); f.add(k, "Hide"); f.add(k.belt(), "Strap"
   tailor sets it, and two legs in trousers keep a finger free between them.
 - **Folds nobody asked for.** Where an arm or a leg bends, and where cloth is drawn from the armpit and the fork, a garment is
   cut with cloth to spare (`cloth/slack.rs`), a sleeve falls along its arm, and the fall makes the folds: heaped at the ankle
-  and the wrist, slanting from armpit and fork, across at elbow and knee. `folds=1` is worn, 0 new, 2 rumpled.
+  and the wrist, slanting from armpit and fork, across at elbow and knee. `folds=1` is worn, 0 new, 2 rumpled. Where nothing under it holds the cloth up its folds are laid in (`cloth/slack.rs`, `creases`): under the arms, over the waist,
+  from the hips to the hem, at fork, knee and shoe; thick cloth has fewer and wider ones. The narrow ones between them are in the normal map alone.
 - **How it is sewn** is worked into the cloth and leather materials by themselves, from the garment's own cut (`tex/sewn.rs`):
   a hem turned in with its row of stitches, seams sunk with a stitched side, edges of pockets, cuffs and collars, two rows of
   orange thread on denim. Wear and dirt go where hands and the ground are: hems, cuffs, pockets.

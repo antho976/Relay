@@ -842,6 +842,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let sewn_on = (first..worn.len()).any(|k| worn[k].is_some() && r.parts[k - first].hide).then(|| Faced::pair(&f.mesh, &m));
         // The inner side of a garment faces the body: what covers it is behind it.
         let sides: Vec<bool> = m.u32s("worn").map_or_else(|| vec![false; m.faces()], |w| w.iter().zip(&part).map(|(w, p)| *w == 1 && worn[*p as usize].is_some()).collect());
+        let arms = { let names: Vec<String> = f.joints.iter().map(|j| super::moved::plain(&j.name)).collect(); crate::cloth::wear::arm_bones(&f, &names) };
+        let arm = |h: &super::Hang| h.iter().filter(|(b, _)| arms[*b as usize]).map(|x| x.1).sum::<f32>() > 0.5;
         let turned = |t: usize| if sides[t] { -1f32 } else { 1. };
         for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
             let k = (first + i) as u32;
@@ -855,11 +857,14 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let tree = relay_mesh::bvh::Bvh::new(of.iter().map(|t| t.map(|v| m.positions[v as usize])).collect());
                 let at = f.mesh.faces();
                 let [skin_n, worn_n] = sewn_on.as_ref().expect("a garment that hides");
-                cover::under(skin_n, &tree, &sewn.edges, &|_| Some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
-                cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                // What has no sleeves covers no arm for good: beside its side now, it is seen as soon as it is lifted.
+                let armed = of.iter().flatten().filter(|v| arm(&skin[**v as usize])).count() * 50 > of.len() * 3;
+                let lifted = |v: &[u32], skin: &[super::Hang]| !armed && v.iter().any(|v| arm(&skin[*v as usize]));
+                cover::under(skin_n, &tree, &sewn.edges, &|t| (!lifted(f.mesh.face_verts(t), &f.skin)).then_some(1.)).into_iter().for_each(|t| covered[t] |= !kept(&f.mesh, t));
+                cover::under(worn_n, &tree, &sewn.edges, &|t| (part[t] < k && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).then(|| turned(t))).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
                 // In an armpit two layers have no room and the inner one is squeezed out between sleeve and side: that is cloth nobody has seen come out of a coat.
                 let outer: Vec<[V3; 3]> = m.tris().enumerate().filter(|(t, _)| part[*t] == k && !sides[*t]).map(|(_, v)| v.map(|v| m.positions[v as usize])).collect();
-                cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
+                cover::out(&m, &relay_mesh::bvh::Bvh::new(outer), &sewn.edges, &|t| part[t] < k && worn[part[t] as usize].is_some() && !on_top(part[t] as usize, k as usize) && !lifted(m.face_verts(t), &skin)).into_iter().for_each(|t| covered[at + t] |= !kept(&m, t));
             }
         }
         // What a closed solid holds, the head in a helmet: skin and clothes, not what is laid on it.

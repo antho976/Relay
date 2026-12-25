@@ -77,6 +77,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     // How far muscles stand out: more on a man, less under fat, on a child and with age.
     let cut = ((0.35 + 1.3 * mus) * (0.75 + 0.5 * masc) * (1. - 0.55 * heavy) * (1. - 0.75 * young) * (1. - 0.35 * old)).max(0.05);
     let bulk = 1. + (mus - 0.5) * 0.34 * (0.8 + 0.4 * masc) - 0.07 * lean - 0.08 * young - 0.08 * old;
+    // Strong and heavy at once is broad and deep, not only round: a smith's or a wrestler's frame, all of it thicker.
+    let stout = ((mus - 0.55) / 0.4).clamp(0., 1.) * heavy.min(1.) * (0.5 + 0.5 * masc) * (1. - young);
+    let bulk = bulk * (1. + 0.10 * stout);
     let fem = 1. - masc;
     let sh = h.shoulders as f32;
     let hip = h.hips as f32 * (1. - 0.08 * young) * (1.03 - 0.08 * masc);
@@ -87,7 +90,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     // ---- trunk
     let neck = b.at("neck_01");
     let belly = heavy * 0.075 + old * 0.012 + young * 0.012;
-    let tw = |w: f32| w * (0.55 + 0.45 * sh) * (0.97 + 0.07 * masc);
+    let tw = |w: f32| w * (0.40 + 0.60 * sh) * (0.97 + 0.07 * masc) * (1. + 0.07 * stout);
     let mut rings = vec![
         ring(0.0, [0.060, 0.060, 0.042, 0.055], [0., -0.012], 2.),
         ring(0.045, [0.112, 0.112, 0.066, 0.080], [0., -0.006], 2.),
@@ -116,7 +119,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let head = b.at("head");
     let up = sub(head, neck);
     let nk = len(up);
-    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young) * s * own_neck;
+    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young + 0.10 * stout) * s * own_neck;
     let neck_rings = [(-0.17 * s, 0.55), (-0.11 * s, 0.94), (-0.05 * s, 1.20), (0., 1.10), (nk * 0.5, 0.98), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2], 2.));
     // Its top is under the skull's back, well behind the chin, and it runs out down the upper back without a step.
     let ahead = add(up, [0., 0.020 * s, 0.]);
@@ -230,7 +233,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
         (0.90, [0.0185, 0.0185, 0.0265, 0.0255], [0., 0.]),
         (1.0, [0.0180, 0.0180, 0.0265, 0.0260], [0., 0.]),
         (1.05, [0.0175, 0.0180, 0.0265, 0.0260], [0., 0.]),
-    ], ab * 0.99 * own_arm[1], 2.))), What::Join(0.018 * s), true);
+    ], ab * (0.99 + 0.07 * stout) * own_arm[1], 2.))), What::Join(0.018 * s), true);
 
     super::hand::hand(&mut m, h, b, ab * (0.4 + 0.6 * own_arm[1]));
 

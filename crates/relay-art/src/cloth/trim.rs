@@ -427,13 +427,14 @@ pub fn add_all(trim: &Trim, l: &Laid, files: &Files) -> Result<Option<Mesh>, Str
     }))
 }
 
-/// A solid of its own as one more thing sewn on, of the garment's material.
+/// A solid of its own as one more thing sewn on, of the garment's material. It is cloth to the paint, with no edge and no seam: as
+/// anything else it would get the grime of a corner all round it, and look like an eyelet.
 fn plainly(s: &Sheet, m: &Mesh) -> Mesh {
     let tris: Vec<[u32; 3]> = m.tris().collect();
     let (off, n) = (s.uv.iter().map(|u| u[0]).fold(f32::MIN, f32::max) + 2., tris.len());
     let mut o = Mesh::from_triangles(m.positions.to_vec(), &tris);
     o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(tris.iter().flatten().map(|v| { let p = m.positions[*v as usize]; [off + p[0], p[2]] }).collect())));
-    for (name, x) in [("wear", 0.), ("inner", 0.), ("soft", 1.), (crate::tex::sewn::SEWN, 0.)] { o.set_layer(name, Domain::Face, Data::F32(Arc::new(vec![x; n]))) }
+    for (name, x) in [("wear", 0.), ("inner", 0.), ("soft", 1.), (crate::tex::sewn::SEWN, crate::tex::sewn::WHOLE)] { o.set_layer(name, Domain::Face, Data::F32(Arc::new(vec![x; n]))) }
     o.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![1; n])));
     o
 }
@@ -650,7 +651,8 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>, lapel: f32) -> Result<Mesh, Stri
         let r = if hood.is_some() { 0.0035 + t + loose * 0.5 } else { (0.0012 + t * 0.9) * (0.5 + 0.5 * low) };
         // From the button at the throat its two points go apart, each its own way round.
         let round = { let (a, b) = (row[i.saturating_sub(1)].0, row[(i + 1).min(N)].0); mul(unit(sub(b, a)), if a_side(i, N) { 1. } else { -1. }) };
-        let part = if *closed && hood.is_none() { 0.34 * (-(end / 0.05).powi(2)).exp() } else { 0. };
+        // Over lapels it is cut slanting back from where it meets them: straight down it would end in a square flap.
+        let part = if hood.is_some() { 0. } else if *closed { 0.34 * (-(end / 0.05).powi(2)).exp() } else if lapel > 0. { 0.55 * (-(end / 0.05).powi(2)).exp() } else { 0. };
         let mut l = vec![add(add(*from, mul(up, -0.004)), mul(n, s.l.t * 0.4)), add(*from, mul(up, stand * 0.5)), add(*from, mul(up, stand))];
         for k in 1..=3 {
             let x = PI * k as f32 / 4.;
@@ -816,7 +818,7 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
     // A dish with a rounded rim, and in its floor the four holes it is sewn on by.
     let prof = vec![[0., 0.], [r * 0.86, 0.], [r, r * 0.14], [r, r * 0.3], [r * 0.9, r * 0.42], [r * 0.74, r * 0.4], [r * 0.62, r * 0.28], [r * 0.6, r * 0.06], [0., r * 0.06]];
     // A small one has a floor high above the cloth: with a deep one only its rim is seen, as an eyelet.
-    let prof = if r > 0.006 { prof } else { vec![[0., 0.], [r * 0.92, 0.], [r, r * 0.12], [r, r * 0.34], [r * 0.93, r * 0.46], [r * 0.78, r * 0.48], [r * 0.6, r * 0.4], [0., r * 0.37]] };
+    let prof = if r > 0.006 { prof } else { vec![[0., 0.], [r * 1.08, 0.], [r * 0.90, r * 0.30], [r * 0.55, r * 0.42], [0., r * 0.46]] };
     let round = |c: [f64; 2], r: f64, n: usize| -> Vec<[f64; 2]> { (0..n).map(|i| { let (s, k) = ((i as f64 + 0.5) / n as f64 * std::f64::consts::TAU).sin_cos(); [c[0] + r * k, c[1] + r * s] }).collect() };
     let holes = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]].map(|c| round([c[0] * r * 0.21, c[1] * r * 0.21], r * 0.12, 6)).to_vec();
     let floor = Shape::Sheet { outer: round([0.; 2], r * 0.63, 14), holes, t: r * 0.22, bev: 0., seg: 1 };
@@ -825,8 +827,10 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
         let (z, half) = s.out(&p);
         let x = unit(cross([0., 0., 1.], z));
         let o = add(p.at, mul(z, half + high - 0.0004));
-        let disc = Shape::Lathe { prof: prof.clone(), seg: if r > 0.006 { 14 } else { 20 }, rim: vec![2, 3], inside: false };
+        let disc = Shape::Lathe { prof: prof.clone(), seg: 14, rim: if r > 0.006 { vec![2, 3] } else { Vec::new() }, inside: false };
         let m = put(&disc, o, x, cross(z, x), z)?;
+        // Of a small one the under side is as dark as it is hidden, and in a picture with a few pixels for all of it that is a black ring.
+        let m = if r > 0.006 { m } else { m.select_faces(|t| dot(m.face_normal(t), z) > -0.5).compact() };
         match &mut out { Some(a) => a.append(&m), None => out = Some(m) }
         // The holes of a small one are finer than a thread of the cloth.
         if let Some(a) = out.as_mut().filter(|_| r > 0.006) { a.append(&put(&floor, add(o, mul(z, r as f32 * 0.05)), x, cross(z, x), z)?) }

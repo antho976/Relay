@@ -188,7 +188,8 @@ fn apron(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     let rows = (((from - low) / step).round() as usize).max(4);
     let wide = about * (1. + more);
     let cols = ((wide / step).round() as usize).max(8);
-    let folds = (wide / (0.062 * s.k)).round().max(3.);
+    // What has little to gather, as leather, lies in a few broad ones.
+    let folds = (wide / ((0.062 + 0.09 * (1. - more / 0.3).clamp(0., 1.)) * s.k)).round().max(3.);
     let r = |k: u32| crate::groom::luck(seed, k, 911) as f64;
     let mut all: Vec<[f64; 2]> = Vec::new();
     let mut at: Vec<Vec<V>> = Vec::new();
@@ -213,6 +214,7 @@ fn apron(w: &Wear, s: &Seen, step: f64, gap: f64, seed: u32) -> Result<Pattern, 
     }
     let ids = grid(&mut p, at, &|j, i| [(i as f64 / cols as f64 - 0.5) * wide, -(from - low) * j as f64 / rows as f64], ["waist", "hem", "front"], true);
     p.held.extend(ids[0].iter().chain(&ids[1]));
+    p.slack = Some(Arc::new(super::slack::Slack::apron(waist, s.neck[2] - 0.05 * s.k, 1.)));
     Ok(p)
 }
 

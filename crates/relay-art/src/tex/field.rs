@@ -636,7 +636,8 @@ impl Pattern {
                 (0..n).for_each(|i| { let (h, id) = noise::fallen([b.flat[i][0] * by[0], b.flat[i][1] * by[1]], self.wide as f32, self.share as f32, seed, wrap); out[i] = if tone { id } else { h } });
             }
             Kind::Weave | Kind::Warp => {
-                let (k, over) = (shown(size), self.octaves.max(1) as i32);
+                // Of few pixels a thread it beats with them, as lines across the cloth: its fine tile has those threads.
+                let (k, over) = (smoothstep((size / b.px.max(1e-9) - 5.) / 4.), self.octaves.max(1) as i32);
                 for (o, flat) in out.iter_mut().zip(&b.flat).take(n) {
                     let (h, up) = noise::weave([flat[0] * by[0], flat[1] * by[1]], over);
                     let (v, mean) = if self.kind == Kind::Weave { (h, 0.6) } else { (f32::from(up), over as f32 / (over + 1) as f32) };

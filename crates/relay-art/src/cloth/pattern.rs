@@ -50,7 +50,7 @@ impl Pattern {
     pub fn body(&self, f: &Fabric, step: f64, extra: f64) -> Body {
         let n = self.at.len();
         // Cloth cut to a body bends sharper than one thread by itself: it was worn before.
-        let stiff = if self.slack.is_some() { 0.6 } else { 1. };
+        let stiff = if self.slack.as_ref().is_some_and(|s| s.cut()) { 0.6 } else { 1. };
         let mut mass = vec![0f64; n];
         // Each edge with its triangles: which, and the corner across.
         let mut index: HashMap<[u32; 2], u32> = HashMap::with_capacity(self.tris.len() * 3 / 2);
