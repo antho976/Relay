@@ -253,7 +253,7 @@ impl<'a> Combing<'a> {
             // Shorter to its edge, or that is one of a thing that was put on.
             long *= 0.22 + 0.78 * ease(seed.much * 1.5 - 0.1);
             // Over the mouth no longer than leaves it to be seen.
-            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.5 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
+            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.75 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {
             long *= 0.8 + 0.3 * ease((l[0].abs() - 1.5) / 1.5) - 0.35 * ease((l[0].abs() - 4.2) / 1.5);
         }

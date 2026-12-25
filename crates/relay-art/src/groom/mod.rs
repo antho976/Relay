@@ -160,7 +160,7 @@ const SKIN_DEEP: f32 = 2.4;
 
 impl Groom {
     /// How much each of its hairs is by itself ([`crate::render::hair::Tress`]).
-    pub fn thin(&self) -> f32 { if self.varied && self.kind == "fur" { SKIN_DEEP } else { 1. - ease((self.style.long - 2.) / 18.) } }
+    pub fn thin(&self) -> f32 { if self.varied && self.kind == "fur" { SKIN_DEEP } else if matches!(self.kind.as_str(), "beard" | "moustache" | "goatee") { 1.5 } else { 1. - ease((self.style.long - 2.) / 18.) } }
 }
 
 impl GroomRecipe {

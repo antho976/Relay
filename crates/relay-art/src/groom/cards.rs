@@ -570,8 +570,13 @@ fn fewest<const K: usize>(at: &dyn Fn(usize) -> [V3; K], n: usize, off: f32, mos
 impl Piece {
     /// As it was when it had so many points, triangles and moves.
     fn back(&mut self, [at, tris, stir]: [usize; 3]) {
-        (self.at.truncate(at), self.up.truncate(at), self.side.truncate(at), self.uv.truncate(at), self.hang.truncate(at));
-        (self.tris.truncate(tris), self.stir.truncate(stir));
+        self.at.truncate(at);
+        self.up.truncate(at);
+        self.side.truncate(at);
+        self.uv.truncate(at);
+        self.hang.truncate(at);
+        self.tris.truncate(tris);
+        self.stir.truncate(stir);
     }
 
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) { self.tris.extend([[a, b, c], [a, c, d]]) }
@@ -757,11 +762,11 @@ fn flat_of(c: &Cap, p: V3) -> [f32; 2] {
 fn budget(g: &Groom) -> usize {
     let s = &g.style;
     match g.kind.as_str() {
-        "brows" => 1_000,
+        "brows" => 1_400,
         "lashes" => 600,
         "moustache" => 1_200,
         "goatee" => 2_000,
-        "beard" => 8_000,
+        "beard" => 12_000,
         "fur" => 50_000,
         "buzz" => 3_000,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 60_000,
@@ -805,17 +810,19 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             let all = g.tris.unwrap_or(budget(g) as u32) as f64;
             // Steps a strip of each kind takes, about; how many there are of it follows from its share of the triangles.
             let steps = (2. + s.long / 5. + 6. * g.turns() + 2.2 * g.waves()).min(60.) as f64;
-            let kinds = if scalp { [(Of::Mass, 0.60, steps), (Of::Under, 0.14, steps), (Of::Loose, 0.13, steps), (Of::Short, 0.13, 3.)] } else { [(Of::Mass, 0.56, steps), (Of::Under, 0.16, steps), (Of::Loose, 0.08, steps), (Of::Short, 0.20, 3.)] };
+            let brow = [(Of::Short, 1., 1.2)];
+            let kinds: &[(Of, f64, f64)] = if matches!(s.comb, Comb::Brow) { &brow } else if scalp { &[(Of::Mass, 0.60, steps), (Of::Under, 0.14, steps), (Of::Loose, 0.13, steps), (Of::Short, 0.13, 3.)] } else { &[(Of::Mass, 0.75, steps), (Of::Loose, 0.07, steps), (Of::Short, 0.18, 3.)] };
             out.lods = shares.iter().map(|x| kinds.iter().flat_map(|(kind, part, steps)| {
                 let many = ((all * x * part / (2. * steps)) as usize).max(4);
-                if matches!(kind, Of::Loose | Of::Short) { return on.few(&p, many, *kind) }
-                if *kind == Of::Mass && g.baked() && g.locks[0].len() * 2 <= many {
-                    // Each curl there is, on two strips across each other, for it is round; and more between them, each by itself.
+                if !scalp || matches!(kind, Of::Loose | Of::Short) { return on.few(&p, many, *kind) }
+                let sides = if g.baked() { 2 } else { 1 };
+                if *kind == Of::Mass && (g.baked() || g.turns() > 0.) && g.locks[0].len() * sides <= many {
+                    // Each curl there is, on two strips across each other, for it is round, or on one that goes round itself; and more between them, each by itself.
                     let of: Vec<u32> = g.locks[1].iter().map(|r| r.lock[0]).collect();
                     let mut all = on.many(&p, &of, g.locks[0].len(), *kind);
-                    let across: Vec<Lock> = all.iter().map(|l| Lock { side: l.up.clone(), up: l.side.iter().map(|s| mul(*s, -1.)).collect(), ..l.clone() }).collect();
+                    let across: Vec<Lock> = all.iter().filter(|_| sides > 1).map(|l| Lock { side: l.up.clone(), up: l.side.iter().map(|s| mul(*s, -1.)).collect(), ..l.clone() }).collect();
                     all.extend(across);
-                    all.extend(on.few(&p, many - g.locks[0].len() * 2, *kind));
+                    all.extend(on.few(&p, many - g.locks[0].len() * sides, *kind));
                     return all;
                 }
                 let of = g.sorted(&p, many.min(g.locks[1].len()), *kind);
@@ -823,8 +830,8 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                 on.many(&p, &of, many, *kind)
             }).collect()).collect();
             let high = if scalp { if s.long > 14. || g.baked() && s.long > 7. { 1024 } else { 512 } } else { 256 };
-            let some = if scalp { [(Of::Mass, 14, (128, high)), (Of::Under, 3, (128, high / 2)), (Of::Loose, 6, (64, high)), (Of::Short, 8, (64, 128))] } else { [(Of::Mass, 9, (128, high)), (Of::Under, 2, (128, high)), (Of::Loose, 3, (64, high)), (Of::Short, 6, (64, 128))] };
-            for (kind, many, size) in some { for (d, s) in on.pictures(&out.lods[0], kind, many, size) { out.drawn.push(d); out.sheets.push(s) } }
+            let some: &[(Of, usize, (usize, usize))] = if brow.len() == kinds.len() { &[(Of::Short, 6, (64, 128))] } else if scalp { &[(Of::Mass, 14, (128, high)), (Of::Under, 3, (128, high / 2)), (Of::Loose, 6, (64, high)), (Of::Short, 8, (128, 256))] } else { &[(Of::Mass, 9, (128, high)), (Of::Loose, 3, (64, high)), (Of::Short, 6, (128, 128))] };
+            for (kind, many, size) in some { for (d, s) in on.pictures(&out.lods[0], *kind, *many, *size) { out.drawn.push(d); out.sheets.push(s) } }
             for l in out.lods.iter_mut().flatten().filter(|_| g.baked()) {
                 // Curls keep their size: a shorter strip shows less of them.
                 if let Some(k) = super::tress::suits(l, &out.drawn, true, luck(g.seed, l.mid, 91)) { l.skip = (1. - l.long() / out.drawn[k].long).clamp(0., 0.8) }
@@ -900,7 +907,6 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let mut whole = Sheet::new((side, side));
     made.iter().flat_map(|m| &m.sheets).zip(&spots).for_each(|(s, at)| whole.put(s, at));
     let files = whole.pictures();
-    if let Ok(d) = std::env::var("ZZ_SHEET") { for (k, f) in &files { let _ = std::fs::write(format!("{d}/{mat}_{k:?}.png"), &**f); } } // zz
     let maps = Maps { size: side as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files, grain: None, said: Said { size: side as u32, pieces: sizes.len(), ..Default::default() }, others: Vec::new() };
     // ---- the mesh of each version
     let lods: Vec<Piece> = shares.iter().enumerate().map(|(lod, share)| {
@@ -922,11 +928,11 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                         let i = i as u32;
                         let Some(k) = super::tress::suits(l, &m.drawn, g.baked(), luck(g.seed, l.mid, 91)) else { continue };
                         let span = if luck(g.seed, i, 92) < 0.5 { [1., 0.] } else { [0., 1.] };
-                        piece.strip(g, l, spot(k), span, [0., 0.], off, 60);
+                        piece.strip(g, l, spot(k), span, [0., 0.], if l.of == Of::Under { 2.5 * off } else { off }, 60);
                     }
                     if piece.tris.len() - mark[1] <= most || turn == 8 { break }
                     piece.back(mark);
-                    off *= 1.5;
+                    off *= 1.25;
                 }
             } else if let Some(locks) = m.lods.get(lod) {
                 for (i, l) in locks.iter().enumerate() {

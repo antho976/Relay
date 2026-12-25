@@ -12,6 +12,9 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 /// How fine a small lock's hairs are from which on it is no more of the edge of what grows, and at which it is all of it.
 const EDGE: [f32; 2] = [0.93, 0.70];
 
+/// A curl seen from the side is as wide as its hairs go round, not as the middle of them does.
+const ROUND: f32 = 1.2;
+
 fn flat(v: V3, n: V3) -> V3 { sub(v, mul(n, dot(v, n))) }
 
 /// A picture for strips of one kind: for which width and length it was drawn, metres.
@@ -20,7 +23,7 @@ pub(super) struct Drawn { pub of: Of, pub streak: bool, pub wide: f32, pub long:
 /// A groom ready to be laid in strips.
 pub(super) struct Laying<'a> {
     pub g: &'a Groom,
-    /// The same with no curl in it, each hair in its lock and as long as what leads it.
+    /// The same with no curl in it but one the strips themselves follow, each hair in its lock and as long as what leads it.
     still: Groom,
     /// Hairs of each small lock, and how much it is of the edge.
     own: Vec<Vec<u32>>,
@@ -30,7 +33,9 @@ pub(super) struct Laying<'a> {
 impl<'a> Laying<'a> {
     pub fn new(g: &'a Groom) -> Laying<'a> {
         let mut still = g.clone();
-        still.style = Style { curl: [0., g.style.curl[1]], frizz: 0., ..g.style };
+        still.style = Style { curl: if g.baked() { [0., g.style.curl[1]] } else { g.style.curl }, frizz: 0., ..g.style };
+        // On a chin each strip is of hairs beside each other: drawn together to locks they would leave the skin between bare.
+        if !g.style.is_scalp() { still.style.clump = [0.; 2] }
         still.roots.iter_mut().for_each(|r| { r.long = 1.; r.loose = false });
         let mut own = vec![Vec::new(); g.locks[1].len()];
         g.roots.iter().enumerate().for_each(|(i, r)| own[r.lock[1] as usize].push(i as u32));
@@ -64,9 +69,12 @@ impl<'a> Laying<'a> {
         let g = self.g;
         let cm = g.cm;
         let edge = kind == Of::Short;
+        let (brow, scalp) = (matches!(g.style.comb, Comb::Brow), g.style.is_scalp());
         let picked = self.picked(many, |r| {
             let e = self.edge[r.lock[1] as usize];
             if kind == Of::Loose && self.wisp(r) { return true }
+            if brow { return true }
+            if kind == Of::Mass && !scalp { return !r.loose }
             if kind == Of::Mass { return !r.loose && e < 0.5 && !self.wisp(r) }
             if edge { e > 0.25 } else { r.loose && e < 0.5 && g.roots.len() > 100 && r.long * g.style.long > (0.3 * g.style.long).min(4.) }
         });
@@ -79,16 +87,25 @@ impl<'a> Laying<'a> {
             let i = picked[k];
             let r = &g.roots[i as usize];
             let mut line = hair.to_vec();
-            let whole: f32 = line.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
-            let most = if edge { (2.0 + 2.2 * luck(g.seed, i, 120)) * cm } else { whole };
-            let end = r.long.min(1.) * (most / whole.max(1e-9)).min(1.);
+            let mut whole: f32 = line.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+            let all = whole;
+            if edge || !scalp {
+                // Hair that has the skin or a collar in its way turns back there: a strip would be folded, and ends before it.
+                let gone = |q: &V3| len(sub(*q, line[0]));
+                let far = (0..line.len()).max_by(|a, b| gone(&line[*a]).total_cmp(&gone(&line[*b]))).unwrap_or(0);
+                if far + 1 < line.len() && far > 0 { line = super::comb::even(&line[..=far], line.len()); whole = line.windows(2).map(|w| len(sub(w[1], w[0]))).sum() }
+            }
+            let most = if edge { if brow { whole } else { (2.0 + 2.2 * luck(g.seed, i, 120)) * cm } } else { whole };
+            let end = r.long.min(1.) * (most / all.max(1e-9)).min(1.);
             if most < whole { line = super::comb::even(&cut(&line, most), 14) }
             let long = whole.min(most);
             if long < 0.25 * cm { return None }
-            super::comb::smooth(&mut line, 2);
+            // One that turns back on itself in the skin would be a hook on the forehead.
+            if edge && !brow && len(sub(line[line.len() - 1], line[0])) < 0.86 * long { return None }
+            super::comb::smooth(&mut line, if edge || !scalp { 8 } else { 2 });
             let by = r.by[0] as usize;
-            let roll = if edge { 0.25 } else { 1.1 } * chance(g.seed, i, 121);
-            let wide = if edge { 0.26 + 0.16 * luck(g.seed, i, 122) } else { 0.22 + 0.30 * luck(g.seed, i, 122) } * cm * if self.coiled() { 0.2 } else { 1. } + self.coil();
+            let roll = if edge || !scalp { 0.25 } else { 1.1 } * chance(g.seed, i, 121);
+            let wide = if brow { 0.09 + 0.05 * luck(g.seed, i, 122) } else if edge { 0.42 + 0.22 * luck(g.seed, i, 122) } else if kind == Of::Mass && !scalp { ((0.26 + 0.18 * luck(g.seed, i, 122)) * cm).min(0.6 * long) / cm } else { 0.22 + 0.30 * luck(g.seed, i, 122) } * cm * if self.coiled() { 0.2 } else { 1. } + self.coil();
             let n = line.len();
             let wides = (0..n).map(|j| wide * mix(1., 0.6, ease(j as f32 / (n - 1) as f32 * 1.4 - 0.4))).collect();
             let l = self.framed(p, line, wides, end, r.lock[1], by, roll, kind);
@@ -97,7 +114,7 @@ impl<'a> Laying<'a> {
     }
 
     /// Half as wide as a strip is for one curl, beside what its hairs are apart.
-    fn coil(&self) -> f32 { if self.coiled() { 1.3 * self.g.style.curl[0] * self.g.cm } else { 0. } }
+    fn coil(&self) -> f32 { if self.coiled() { 1.3 * ROUND * self.g.style.curl[0] * self.g.cm } else { 0. } }
 
     pub fn coiled(&self) -> bool { self.g.baked() }
 
@@ -140,7 +157,7 @@ impl<'a> Laying<'a> {
     /// Strips of the mass, or of what is under it: `of` says which small locks go on which.
     pub fn many(&self, p: &Posed, of: &[u32], many: usize, kind: Of) -> Vec<Lock> {
         let g = self.g;
-        let (s, cm) = (&g.style, g.cm);
+        let cm = g.cm;
         let mut locks: Vec<Vec<u32>> = vec![Vec::new(); many];
         of.iter().enumerate().filter(|x| *x.1 != u32::MAX && self.edge[x.0] < 0.55 && !self.wisp(&g.locks[1][x.0]) && !self.own[x.0].is_empty()).for_each(|(i, k)| locks[*k as usize].push(i as u32));
         const EACH: usize = 40;
@@ -189,7 +206,7 @@ impl<'a> Laying<'a> {
             }
             // Its roots are in the skin.
             line[0] = sub(line[0], mul(outs, 0.06 * cm));
-            let roll = if kind == Of::Under { 0.1 } else { 0.32 } * chance(g.seed, mid, 121) * if self.coiled() { zz(7, 4.) } else { 1. };
+            let roll = if kind == Of::Under { 0.1 } else { 0.32 } * chance(g.seed, mid, 121) * if self.coiled() { 4. } else { 1. };
             let l = self.framed(p, line, vec![0.; steps], end, mid, by, roll, kind);
             let mut wide: Vec<f32> = (0..steps).map(|j| {
                 let m = there[j].iter().fold([0.; 3], |a, q| add(a, mul(*q, 1. / there[j].len() as f32)));
@@ -198,7 +215,7 @@ impl<'a> Laying<'a> {
             for _ in 0..6 { for j in 1..steps - 1 { wide[j] = 0.5 * wide[j] + 0.25 * (wide[j - 1] + wide[j + 1]) } }
             let mut sorted = wide.clone();
             sorted.sort_by(f32::total_cmp);
-            let usual = sorted[steps / 2].clamp(0.12 * cm, if kind == Of::Under { 1.6 } else { zz(8, 0.65) } * cm);
+            let usual = sorted[steps / 2].clamp(0.12 * cm, if kind == Of::Under { 1.6 } else { 0.65 } * cm);
             let blunt = self.blunt();
             let coil = self.coil();
             for (j, w) in wide.iter_mut().enumerate() {
@@ -255,7 +272,9 @@ impl<'a> Laying<'a> {
         let (half, there) = (real.max(0.55), (real / 0.55).clamp(0.3, 1.));
         let across = 1. / real.max(0.35 * half); // hairs side by side over half the picture's width, in pixels
         let full = 0.47 * w * across;
-        let mut parts: Vec<(f32, [f32; 2], [f32; 2], f32, f32, Ink)> = Vec::new();
+        // How far out it is, from where to where, half its width, how much of it is there.
+        type Bit = (f32, [f32; 2], [f32; 2], f32, f32, Ink);
+        let mut parts: Vec<Bit> = Vec::new();
         // One hair: where it goes, x from -1 to 1 and how far out from 0 to 1, by the share of the picture's length.
         let mut hair = |i: u32, lock: u32, from: f32, to: f32, steps: usize, at: &dyn Fn(f32) -> [f32; 3], fade: f32| {
             let tint = g.look.tint(seed, i, seed.wrapping_add(lock)).striped(d.streak);
@@ -272,7 +291,7 @@ impl<'a> Laying<'a> {
                     let light = mix(0.30, 1., deep) * mix(0.55, 1., ease(v * d.long / (3.5 * g.cm))) * own * if d.of == Of::Under { 0.6 } else { 1. };
                     let light = if matches!(d.of, Of::Loose | Of::Short) { mix(light, 1., 0.5) } else { light };
                     let thin = 1. - 0.55 * ease((u - 0.65) / 0.35);
-                    let ink = Ink { color: mul(color, mix(1., light, if self.coiled() { zz(5, 0.7) } else { zz(6, 0.55) })), glow, light, id, rough: rough(g), lean };
+                    let ink = Ink { color: mul(color, mix(1., light, if self.coiled() { 0.7 } else if s.is_scalp() { 0.5 } else { 0.25 })), glow, light, id, rough: rough(g), lean };
                     parts.push((deep, a, now, half * thin, there * fade * mix(1., 0.75, ease((u - 0.8) / 0.2)), ink));
                 }
                 was = (x.abs() < 1.04).then_some(now);
@@ -281,9 +300,9 @@ impl<'a> Laying<'a> {
         let per = d.long / g.cm;
         if self.coiled() {
             // Curls side by side and one behind the other, each a band of hairs wound up.
-            let r = s.curl[0] * g.cm / d.wide;
+            let r = ROUND * s.curl[0] * g.cm / d.wide;
             let room = (1. - 1.08 * r).max(0.);
-            let many = match d.of { Of::Mass => (zz(1, 0.95) / r).floor().clamp(1., 9.), Of::Under => (zz(2, 1.8) / r).round().clamp(2., 14.), _ => 1. } as u32;
+            let many = match d.of { Of::Mass => (0.95 / r).floor().clamp(1., 9.), Of::Under => (1.8 / r).round().clamp(2., 14.), _ => 1. } as u32;
             let mut i = 0;
             for c in 0..many {
                 let l = |k: u32| luck(seed, c, k);
@@ -293,12 +312,12 @@ impl<'a> Laying<'a> {
                 let (mid, front, begun) = (((c as f32 + 0.5 + 0.7 * (l(3) - 0.5)) / many as f32 * 2. - 1.) * room, if many == 1 { 1. } else { ((c * 7 + 3) % many) as f32 / (many - 1) as f32 }, l(5));
                 let end = if self.blunt() { 1. } else { 1. - 0.26 * l(6).powf(1.3) };
                 let round = r * own.sqrt() * (0.88 + 0.24 * l(7));
-                let hairs = match d.of { Of::Mass => zz(3, 64.) as u32, Of::Under => 44, Of::Loose => 20, Of::Short => 9 };
+                let hairs = match d.of { Of::Mass => 64, Of::Under => 44, Of::Loose => 20, Of::Short => 9 };
                 for _ in 0..hairs {
                     i += 1;
                     let f = |k: u32| luck(seed, i, k);
                     let astray = f(20) < 0.10;
-                    let behind = std::f32::consts::TAU * s.band * (chance(seed, i, 21) * zz(4, 0.55));
+                    let behind = std::f32::consts::TAU * s.band * (chance(seed, i, 21) * 0.55);
                     let wide = round * (0.86 + 0.26 * f(22)) * if astray { 0.6 + 0.8 * f(23) } else { 1. };
                     let off = 0.10 * r * chance(seed, i, 24);
                     let to = end * (1. - 0.30 * f(25).powi(2)) * if astray { 0.6 + 0.4 * f(26) } else { 1. };
@@ -316,9 +335,9 @@ impl<'a> Laying<'a> {
             }
         } else {
             // Tufts, wider and narrower, one before the other, each to a point of its own.
-            let (tufts, cover) = match d.of { Of::Mass => (6 + (luck(seed, 0, 1) * 3.) as u32, 1.45), Of::Under => (7, 2.6), Of::Loose => (2, 0.16), Of::Short => (1, zz(9, 0.2)) };
-            let blunt = self.blunt();
-            let hairs = (2. * full * cover) as u32;
+            let (tufts, cover) = match d.of { Of::Mass => if s.is_scalp() { (6 + (luck(seed, 0, 1) * 3.) as u32, 1.45) } else { (5, 0.5) }, Of::Under => (7, 2.6), Of::Loose => (2, 0.16), Of::Short => (1, if matches!(s.comb, Comb::Brow) { 0.25 } else { 0.13 }) };
+            let (blunt, scalp) = (self.blunt(), s.is_scalp());
+            let hairs = (2. * full * cover * if scalp { 1. } else { 0.85 }) as u32;
             let clump = 0.5 * (s.clump[0] + s.clump[1]);
             struct Tuft { mid: f32, half: f32, end: f32, deep: f32, ways: [f32; 6] }
             let all: Vec<Tuft> = (0..tufts).map(|t| {
@@ -336,18 +355,19 @@ impl<'a> Laying<'a> {
                 let tuft = &all[t];
                 let astray = f(21) < if d.of == Of::Loose { 0.3 } else { 0.05 + 0.4 * s.fly };
                 let off = if d.of == Of::Short { 2.2 * f(22) - 1.1 } else { chance(seed, i, 22) * 0.95 }.clamp(-1.2, 1.2);
-                let to = if blunt { tuft.end - 0.025 * f(23).powi(2) } else { tuft.end * (1. - if matches!(d.of, Of::Short) { 0.7 } else { 0.24 + 0.2 * s.layers } * f(23).powf(1.8)) } * if astray { 0.55 + 0.45 * f(24) } else { 1. };
+                let to = if blunt { tuft.end - 0.025 * f(23).powi(2) } else { tuft.end * (1. - if matches!(s.comb, Comb::Brow) { 0.6 } else if d.of == Of::Short { 0.35 } else { if scalp { 0.24 + 0.2 * s.layers } else { 0.45 } } * f(23).powf(1.8)) } * if astray { 0.55 + 0.45 * f(24) } else { 1. };
                 let begin = match d.of { Of::Short => 0.55, Of::Loose => 0.3, Of::Under => 0.7, Of::Mass => 1.3 } * f(25).powf(1.4) / per;
-                let begin = begin.min(if d.of == Of::Short { 0.25 } else { 0.45 });
+                // What grows on a chin has no parting to start from: its hairs begin all along.
+                let begin = if matches!(s.comb, Comb::Brow) { 0.45 * f(25) } else if d.of == Of::Short { 0.6 * f(25) } else if scalp { begin.min(0.45) } else { 0.6 * f(25) };
                 let bend = [f(26), f(27), f(28), f(29)];
                 let round = (1. - (off / 1.2).powi(2)).sqrt();
                 let deep = (0.55 * tuft.deep + 0.45 * round * f(30).sqrt()).clamp(0., 1.);
                 let at = |v: f32| {
                     let g = (v / tuft.end).min(1.);
                     // Loose in its tuft where it grows, drawn together to its end.
-                    let near = if d.of == Of::Short { mix(0.75, 1.15, v) } else if blunt { mix(1.25, 0.95, ease(v * 2.)) } else { mix(1.25, mix(0.75, 0.45, clump), ease(v * 2.5)) * mix(1., 0.16, ease((g - 0.55) / 0.45).powf(1.2)) };
+                    let near = if d.of == Of::Short { mix(0.75, 1.15, v) } else if blunt { mix(1.25, 0.95, ease(v * 2.)) } else { mix(1.25, mix(0.75, 0.45, clump), ease(v * 2.5)) * mix(1., if scalp { 0.16 } else { 0.6 }, ease((g - 0.55) / 0.45).powf(1.2)) };
                     let sway = 0.09 * ((v * (1. + 1.5 * tuft.ways[0]) + tuft.ways[1]) * std::f32::consts::TAU).sin() + 0.05 * ((v * (3. + 3. * tuft.ways[2]) + tuft.ways[3]) * std::f32::consts::TAU).sin();
-                    let own = 0.030 * ((v * (2. + 4. * bend[0]) + bend[1]) * std::f32::consts::TAU).sin() * ease(v * 4.) + if astray { 0.45 * (bend[2] - 0.5) * ease(v * 1.3) + 0.12 * ((v * (1. + 2. * bend[3]) + bend[0]) * std::f32::consts::TAU).sin() } else { 0. };
+                    let (sway, own) = (if d.of == Of::Short { 0.3 * sway } else { sway }, 0.030 * ((v * (2. + 4. * bend[0]) + bend[1]) * std::f32::consts::TAU).sin() * ease(v * 4.) + if astray { 0.45 * (bend[2] - 0.5) * ease(v * 1.3) + 0.12 * ((v * (1. + 2. * bend[3]) + bend[0]) * std::f32::consts::TAU).sin() } else { 0. });
                     let x = tuft.mid * mix(1., 0.8, ease((v - 0.4) / 0.6)) + (sway + own) * ease(v * 3.) + tuft.half * near * off;
                     // Never cut off by the side of its strip.
                     let x = if x.abs() > 0.86 { x.signum() * (0.86 + 0.13 * (1. - (-(x.abs() - 0.86) / 0.13).exp())) } else { x };
@@ -385,7 +405,4 @@ pub(super) fn suits(l: &Lock, of: &[Drawn], coiled: bool, luck: f32) -> Option<u
 }
 
 /// Where the combs are that this is for: what lies on a head or a chin.
-pub(super) fn is_for(g: &Groom) -> bool { !g.varied && !matches!(g.style.comb, Comb::Brow | Comb::Lash) }
-
-
-pub(super) fn zz(i: usize, d: f32) -> f32 { std::env::var("ZZ").ok().and_then(|s| s.split(',').find_map(|x| x.split_once('=').filter(|x| x.0 == i.to_string()).and_then(|x| x.1.parse().ok()))).unwrap_or(d) }
+pub(super) fn is_for(g: &Groom) -> bool { !g.varied && !matches!(g.style.comb, Comb::Lash) }
