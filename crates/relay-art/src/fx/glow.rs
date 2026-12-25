@@ -114,6 +114,8 @@ pub struct Ball {
     pub own: Option<Own>,
     /// Where in it its light comes from, when that is not all over it.
     pub glows: Vec<V3>,
+    /// It is smoke, seen by light that is not its own: it gives none.
+    pub smoky: bool,
 }
 
 /// Glowing mist: how hot each place of a box is, and what heat looks like.
@@ -620,7 +622,7 @@ impl Glow {
                 some.extend((0..n).map(|i| { let t = (i as f32 + 0.5) / n as f32; (add(l.at[0], mul(sub(l.at[1], l.at[0]), t)), mul(c, r * ROOT_PI * long / n as f32)) }));
             }
         }
-        for b in &self.balls {
+        for b in self.balls.iter().filter(|b| !b.smoky) {
             // As bright as it is to look at from three sides, most of it from about its middle.
             const N: usize = 14;
             let mut all = [0f32; 3];
@@ -728,7 +730,7 @@ mod tests {
     #[test]
     fn what_stands_in_a_flame_is_lit_smoothly_and_not_as_a_lamp_would() {
         let glows: Vec<V3> = (0..120).map(|i| { let u = i as f32 * 0.618; [0.1 * u.fract(), 0.1 * (u * 7.3).fract(), 0.4 * (u * 3.1).fract()] }).collect();
-        let ball = Ball { at: [0.05, 0.05, 0.2], speed: [0.; 3], r: 0.25, reach: 1., paint: Arc::new(|_| [2., 1., 0.2, 0.]), own: None, glows };
+        let ball = Ball { at: [0.05, 0.05, 0.2], speed: [0.; 3], r: 0.25, reach: 1., paint: Arc::new(|_| [2., 1., 0.2, 0.]), own: None, glows, smoky: false };
         let c = Glow { balls: vec![ball], cast: 30., white: 0.3, soft: 0.1, ..Default::default() }.casts().remove(0);
         let at = |i: usize| lum(c.burns[i]);
         let most = (0..c.burns.len()).map(at).fold(0., f32::max);

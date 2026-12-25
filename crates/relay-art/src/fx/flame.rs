@@ -421,7 +421,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows }, foot)
+    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows, smoky: false }, foot)
 }
 
 /// Its colours as they have to be to look right on what it is shown on.
@@ -529,7 +529,7 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows: vec![] }
+    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows: vec![], smoky: true }
 }
 
 /// What it throws up: bits that glow, sway and go out.
