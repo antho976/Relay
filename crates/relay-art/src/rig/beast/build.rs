@@ -99,6 +99,8 @@ pub struct Plan {
     pub straps: Vec<(Vec<[f32; 2]>, f32, f32)>,
     /// Fur: a middle, how far round it, how thick it stands.
     pub coat: Vec<(V3, f32, f32)>,
+    /// Its hair is strands: the skin lies under a long coat, not on top of it.
+    pub strands: bool,
     pub wing: Option<Wing>,
     /// How long the mane is, how far the tail's hair stands out round it, and where that goes on
     /// past the last bone of the tail.
@@ -186,6 +188,7 @@ impl Plan {
             fore_r: k.fore_r.iter().map(limb).collect(), hind_r: k.hind_r.iter().map(limb).collect(),
             straps: k.straps.iter().map(|s| (s.line.iter().map(|p| two(*p)).collect(), s.wide * size, s.high * size)).chain(k.flesh.iter().flat_map(|o| o.straps.iter().map(|s| (s.line.iter().map(|p| two(laid(o, k, *p))).collect(), s.wide * size, s.high * size)))).collect(),
             coat: k.coat.iter().map(|c| { let p = two([c[0], c[1]]); (place(p[0], p[1], c[2] * size), c[3] * size, c[4] * size * r.fur as f32) }).collect(),
+            strands: r.strands,
             wing: k.wing.filter(|_| r.wings > 0.).map(|w| {
                 let g = |p: [f32; 3]| three(&p);
                 Wing { root: g(w.root), elbow: g(w.elbow), wrist: g(w.wrist), tips: w.tips.map(g), flank: g(w.flank), thick: w.thick.map(|t| t * size) }.times(r.wings as f32)
@@ -265,6 +268,14 @@ impl Plan {
         let body = self.coat.iter().map(|(at, r, k)| (k * on(far(p, *at), *r)).powi(3)).sum::<f32>().cbrt() * face;
         let head = self.skull.coat.iter().map(|c| (c[4] * self.long * self.fur * on(far(q, [c[2], c[0], c[1]]), c[3])).powi(3)).sum::<f32>().cbrt();
         (body.powi(3) + head.powi(3)).cbrt()
+    }
+
+    /// How far that coat pushes the skin out. Locks of mesh lie on the coat's upper side; under strands the skin is deep in
+    /// it where it is long, or its own outline would be seen through them, as hard as a doll's.
+    pub fn stuffed(&self, p: V3, q: V3) -> f32 {
+        let all = self.coat_at(p, q);
+        let x = ((all - 0.008) / 0.022).clamp(0., 1.);
+        if self.strands { all * (1. - 0.62 * x * x * (3. - 2. * x)) } else { all }
     }
 
     /// A place along a leg: 0 at its first joint, 1 at the next, and so on.

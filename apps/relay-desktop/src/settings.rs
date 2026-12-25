@@ -68,6 +68,8 @@ pub struct Settings {
     threads: u64,
     /// What agents ask before, as the guardrail's settings store it.
     asks: Value,
+    /// Whether a chat draws at low effort (`design.quick`); `None` from an engine without it.
+    quick: Option<bool>,
     /// The models of this PC, as `thread.models` gives them.
     models: Value,
     /// Claude Code as `provider.list` knows it.
@@ -211,7 +213,7 @@ impl Settings {
                 settings.store_credits(window, cx);
             }
         });
-        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
+        let mut settings = Settings { link, v5: Value::Null, threads: 2, asks: Value::Null, quick: None, models: Value::Null, claude: Value::Null, menu: None, section: Section::Look, error: None, read_failed: false, reading: false, stale: false, name, _named: named, read_once: false,
             projects: Vec::new(), kept: Vec::new(), removed: Vec::new(), projects_stale: true, sure: None,
             workspaces: Vec::new(), workspace: None, address, cloning: false,
             eleven: Value::Null, sound_stale: true, secret, replacing: false, saving: false, credits, _credited: credited };
@@ -488,13 +490,15 @@ impl Settings {
         cx.spawn_in(window, async move |this, cx| {
             let got = cx.background_executor().spawn(async move {
                 (link.call("settings.get", json!({"path": "v5"})), link.call("settings.get", json!({"path": "performance.gaming.threads"})),
-                 link.call("thread.models", json!({})), link.call("provider.list", json!({})), link.call("settings.get", json!({"path": "guardrails.asks"})))
+                 link.call("thread.models", json!({})), link.call("provider.list", json!({})), link.call("settings.get", json!({"path": "guardrails.asks"})),
+                 link.call("settings.get", json!({"path": "design.quick"})))
             }).await;
             this.update_in(cx, |settings, window, cx| {
                 settings.reading = false;
-                let (v5, threads, models, providers, asks) = got;
+                let (v5, threads, models, providers, asks, quick) = got;
                 // An engine from before it shows no row for it.
                 settings.asks = asks.map(|asks| asks["value"].clone()).unwrap_or(Value::Null);
+                settings.quick = quick.ok().and_then(|quick| quick["value"].as_bool());
                 match (v5, threads) {
                     (Ok(v5), Ok(threads)) => {
                         settings.v5 = v5["value"].clone();
@@ -532,6 +536,8 @@ impl Settings {
             *at = value.clone();
         } else if path == "guardrails.asks" {
             self.asks = value.clone();
+        } else if path == "design.quick" {
+            self.quick = value.as_bool();
         } else if path == "threads.local.idle_minutes" {
             if self.models.is_object() {
                 self.models["idle_minutes"] = value.clone();
@@ -685,6 +691,8 @@ impl Settings {
             .child(row("Model", None, self.chooser("model", Menu::Model, chosen, models, cx)))
             .child(row("Where code work happens", Some("A worktree keeps each chat's changes apart.".into()), self.chooser("place", Menu::Place, place_name.to_string(), places, cx)))
             .children(asks)
+            .children(self.quick.map(|quick| row("Draw at once", Some("Asked for a design, an agent starts it in seconds, at low effort. The chat's own effort is back after it.".into()),
+                self.switch("quick", "design.quick", quick, cx))))
             .child(row("Agents use while I play", Some(format!("Of {all} processor threads.")), self.chooser("threads", Menu::Threads, said(self.threads), threads, cx)))
     }
 }

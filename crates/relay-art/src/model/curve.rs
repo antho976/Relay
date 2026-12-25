@@ -87,6 +87,41 @@ pub fn spline(p: &[D3], closed: bool, each: usize) -> Vec<D3> {
     out
 }
 
+/// An outline whose gentle corners, up to `sharp` degrees, are taken for points of a curve: each goes round in an arc between the
+/// middles of its two sides, or as near as leaves the form what it was. What is already fine or sharp stays as it is.
+pub fn eased(p: &[[f64; 2]], sharp: f64) -> Vec<[f64; 2]> {
+    /// What nobody sees as a corner, degrees, and how much of the outline's size an arc may take off.
+    const FINE: f64 = 9.;
+    const OFF: f64 = 0.012;
+    /// What no picture shows, metres: a corner that stands out by less stays, for a bead on a small thing costs what one on a large does.
+    const SEEN: f64 = 0.00025;
+    if p.len() < 3 { return p.to_vec() }
+    let (lo, hi) = p.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
+    let size = (hi[0] - lo[0]).hypot(hi[1] - lo[1]);
+    let mut out = vec![p[0]];
+    for w in p.windows(3) {
+        let [a, b, c] = [w[0], w[1], w[2]];
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+        let (l, m) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+        let turn = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]);
+        if l.min(m) < 1e-7 || !(FINE..=sharp).contains(&turn.abs().to_degrees()) { out.push(b); continue }
+        let t = (l.min(m) * 0.5).min(size * OFF / (turn.abs() / 4.).tan());
+        if t * (turn.abs() / 4.).tan() < SEEN { out.push(b); continue }
+        let r = t / (turn.abs() / 2.).tan();
+        // From where the arc begins, by how far round it is.
+        let (d, n) = ([u[0] / l, u[1] / l], { let s = turn.signum(); [-u[1] / l * s, u[0] / l * s] });
+        let from = [b[0] - d[0] * t, b[1] - d[1] * t];
+        let steps = ((turn.abs().to_degrees() / FINE).ceil() as usize).max(2);
+        for i in 0..=steps {
+            let (s, c) = (turn.abs() * i as f64 / steps as f64).sin_cos();
+            let q = [from[0] + (d[0] * s + n[0] * (1. - c)) * r, from[1] + (d[1] * s + n[1] * (1. - c)) * r];
+            if out.last().is_none_or(|o| (o[0] - q[0]).hypot(o[1] - q[1]) > 1e-7) { out.push([q[0].max(0.), q[1]]) }
+        }
+    }
+    out.push(p[p.len() - 1]);
+    out
+}
+
 /// A line through points whose bend runs on through them as well as its way (a cubic in each step, by the length of the
 /// steps): what shines shows a corner wherever the bend jumps, though its outline has none.
 pub fn fair(p: &[D3], closed: bool, each: usize) -> Vec<D3> {
@@ -661,5 +696,24 @@ mod tests {
             let high = if s == "hexagon" { 0.1 * 0.75f64.sqrt() } else { 0.1 };
             assert!((hi[0] - lo[0] - 0.2).abs() < 2e-3 && (hi[1] - lo[1] - high).abs() < 2e-3, "{s}: {lo:?} {hi:?}");
         }
+    }
+
+    fn turns(p: &[[f64; 2]]) -> Vec<f64> {
+        p.windows(3).map(|w| { let (u, v) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [w[2][0] - w[1][0], w[2][1] - w[1][1]]); (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).to_degrees().abs() }).collect()
+    }
+
+    #[test]
+    fn an_outline_of_few_points_is_a_curve_and_its_corners_stay() {
+        // A tank: a flat foot, a shoulder told by five points, a neck.
+        let tank = [[0., 0.], [0.074, 0.], [0.078, 0.020], [0.078, 0.044], [0.072, 0.056], [0.060, 0.063], [0.040, 0.067], [0.040, 0.080], [0., 0.080]];
+        let l = eased(&tank, 40.);
+        assert!(turns(&l).iter().all(|t| *t < 12. || *t > 40.), "{:.0?}", turns(&l));
+        assert!([1usize, 6, 7].iter().all(|i| l.contains(&tank[*i])), "sharp corners are where they were");
+        // Nothing of it goes out of the form it was given, nor far into it.
+        assert!(l.iter().all(|p| p[0] <= 0.078 + 1e-9 && tank.windows(2).any(|w| { let (d, e) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [p[0] - w[0][0], p[1] - w[0][1]]); let t = ((d[0] * e[0] + d[1] * e[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0., 1.); (e[0] - d[0] * t).hypot(e[1] - d[1] * t) < 0.002 })));
+        assert_eq!(eased(&tank, 0.), tank.to_vec());
+        // What is fine already has no more points than it had.
+        let ball: Vec<[f64; 2]> = (0..=40).map(|i| { let a = (i as f64 / 40. - 0.5) * std::f64::consts::PI; [a.cos(), a.sin()] }).collect();
+        assert_eq!(eased(&ball, 40.), ball);
     }
 }

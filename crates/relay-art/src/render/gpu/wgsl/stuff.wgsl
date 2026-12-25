@@ -162,7 +162,7 @@ fn emits(m: u32, uv: vec2f) -> vec3f {
     return e * pic(mats[m].pics.w, uv, true).xyz;
 }
 
-struct Read { s: Surface, bump: vec3f, bumped: bool }
+struct Read { s: Surface, bump: vec3f, bumped: bool, soft: f32 }
 
 /// `ior` is ahead over behind, for glass; `least0` the roughness (squared) it is taken to have at least; `wide` how many
 /// metres of it are seen at once.
@@ -204,6 +204,9 @@ fn made_of(i: u32, uv: vec2f, vertex: vec3f, ior: f32, least0: f32, wide: f32) -
         o.bump = unit(vec3f(b.xy + fine.lean, b.z * sqrt(max(1. - dot(fine.lean, fine.lean), 0.05))));
         o.bumped = true;
     }
+    o.soft = m.soft;
+    // All of it or none: light that goes next to no way under finds no way out, and a dark line would lie where two tiles meet.
+    if m.soft_on != 0u && share_of(fine, m.soft_on) <= 0.5 { o.soft = 0.; }
     let k = (m.ior - 1.) / (m.ior + 1.);
     // Clear glass stays clear however the light got there: what is behind it is not guessed.
     let least = select(least0, 0., m.glass > 0.);

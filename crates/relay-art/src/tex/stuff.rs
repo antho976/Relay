@@ -41,6 +41,9 @@ pub struct Stuff {
     /// How far light wanders under the surface, in metres.
     #[serde(skip_serializing_if = "no")]
     pub soft: f64,
+    /// Only where this fine tile lies ([`super::grain::number`]): the skin of a body whose set has its clothes too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soft_on: Option<u8>,
     #[serde(skip_serializing_if = "no")]
     pub coat: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,14 +77,16 @@ renders, views, the .glb and the engine. The name is the one parts have in mat=.
 material("Veil", like="veil")              # a ready one; anything said besides goes over it
 material("Rune", glow="#ff9a30", power=8)  # power: 1 is white paper in full light, 6 to 20 shines in a dark hall
 like      cloth: veil gauze (seen through) silk satin velvet wool (a sheen) lace leaf (cut by the picture's alpha)
-          clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp
-leaves: foliage needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
+          clear: glass frosted water ice gem   light in it: skin wax marble jade pearl   coat: lacquer varnish   light: ember neon lamp lava
+leaves: foliage ivy fern fallen needles petals straw (light comes through them; each leaf its own shade)   through 0..1   other= the shade some of them have
   a crown is deeper and redder than its one leaf, most of all against a low sun: gold is "#ffe27a", not "#ffcf3f"
 plain, for a part with no picture of its own: steel iron brass leather linen hemp bakelite enamel ink wood feather
 sheer     0..1 seen through straight on, less from the side; light behind it shows in it. For cloth, never for glass.
 glass     1, with ior and depth (metres till it has its colour; 0: a pane, flat and thin)      soft   metres light wanders under it: skin .004, wax .014
 sheen     0..1 bright at its edge, sheen_color     coat 0..1, coat_rough     cut .5: gone where alpha is less
 color rough metal   for what texture() does not paint (else its pictures count)     two_sided   on for sheer and cut
+skin that is painted (tex.body, tex.like("skin")) has light in it by itself, in one set with the clothes; like="skin" gives it a set of its own.
+Any word of tex.like() works here too (material("Rug", like="wool")): its colour, roughness and metal.
 Painted too: keep it in texture(mats=). One that is sheer, glass, soft, coated, sheened or cut gets a set of its own by itself.
 Holes: tex.layer(alpha=field), 1 there and 0 gone; the colour picture then has an alpha.
 In the game: a .glb says all of it in glTF's own words, and manifest.json lists what each needs under "materials". ue_model {art}
@@ -105,7 +110,7 @@ material("Lace", like="lace")
 "##;
 
 /// Ready ones: what `like=` may be.
-pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather"];
+pub const KINDS: &[&str] = &["veil", "gauze", "silk", "satin", "velvet", "wool", "lace", "leaf", "foliage", "ivy", "fern", "fallen", "needles", "petals", "straw", "hemp", "glass", "frosted", "water", "ice", "gem", "skin", "wax", "marble", "jade", "lacquer", "varnish", "pearl", "ember", "neon", "lamp", "steel", "iron", "brass", "leather", "linen", "bakelite", "enamel", "ink", "wood", "feather", "lava"];
 
 impl Stuff {
     pub fn like(kind: &str) -> Option<Stuff> {
@@ -122,8 +127,8 @@ impl Stuff {
             "leaf" => Stuff { rough: Some(0.55), cut: Some(0.5), soft: 0.001, ..s },
             "foliage" => Stuff { color: c(0.150, 0.218, 0.028), other: c(0.240, 0.265, 0.038), rough: Some(0.5), through: 0.55, ..s },
             // Old leaves dark and with a shine, young ones light.
-            "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.38), through: 0.40, ..s },
-            "fern" => Stuff { color: c(0.085, 0.160, 0.024), other: c(0.185, 0.255, 0.040), rough: Some(0.5), through: 0.60, ..s },
+            "ivy" => Stuff { color: c(0.040, 0.088, 0.024), other: c(0.120, 0.190, 0.040), rough: Some(0.48), through: 0.40, ..s },
+            "fern" => Stuff { color: c(0.085, 0.160, 0.024), other: c(0.185, 0.255, 0.040), rough: Some(0.78), through: 0.60, ..s },
             "fallen" => Stuff { color: c(0.150, 0.066, 0.024), other: c(0.330, 0.170, 0.052), rough: Some(0.72), through: 0.25, ..s },
             "needles" => Stuff { color: c(0.062, 0.112, 0.032), other: c(0.120, 0.158, 0.038), rough: Some(0.55), through: 0.30, ..s },
             "petals" => Stuff { color: c(0.10, 0.16, 0.62), other: c(0.24, 0.28, 0.80), rough: Some(0.6), through: 0.40, ..s },
@@ -152,6 +157,7 @@ impl Stuff {
             "wood" => Stuff { color: c(0.30, 0.17, 0.08), rough: Some(0.6), ..s },
             "feather" => Stuff { color: c(0.55, 0.51, 0.44), rough: Some(0.8), through: 0.2, two_sided: Some(true), ..s },
             "ember" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.19, 0.02), power: Some(6.), ..s },
+            "lava" => Stuff { color: c(0.03, 0.02, 0.02), rough: Some(0.9), glow: c(1., 0.24, 0.02), power: Some(7.), ..s },
             "neon" => Stuff { color: c(0.05, 0.05, 0.05), rough: Some(0.3), glow: c(0.1, 0.7, 1.), power: Some(14.), ..s },
             "lamp" => Stuff { color: c(0.8, 0.8, 0.8), rough: Some(0.6), glow: c(1., 0.72, 0.42), power: Some(10.), ..s },
             _ => return None,
@@ -160,7 +166,7 @@ impl Stuff {
 
     /// Whether an engine needs it to be a material of its own: nothing a picture holds says this.
     fn apart(&self) -> bool {
-        self.sheer > 0. || self.glass > 0. || self.soft > 0. || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.through > 0. || self.other.is_some() || self.two_sided.is_some()
+        self.sheer > 0. || self.glass > 0. || self.soft > 0. && self.soft_on.is_none() || self.coat > 0. || self.sheen > 0. || self.cut.is_some() || self.through > 0. || self.other.is_some() || self.two_sided.is_some()
     }
 
     pub fn two_sided(&self) -> bool {
@@ -254,6 +260,7 @@ impl Stuff {
         }
         if self.soft > 0. {
             own.insert("soft".into(), json!(r(self.soft)));
+            if let Some(t) = self.soft_on { own.insert("soft_on".into(), json!(t)); }
             // The colour light takes on under it: a picture of the face says it too late.
             own.insert("under".into(), json!(three(self.guess().0)));
         }
@@ -284,6 +291,7 @@ impl Stuff {
         let kind = if self.sheer > 0. { "sheer" } else if self.glass > 0. { "glass" } else if self.through > 0. { "foliage" } else if self.soft > 0. { "subsurface" } else if self.coat > 0. { "clear_coat" } else if self.sheen > 0. { "cloth" } else { "lit" };
         say("shading", json!(kind));
         if self.soft > 0. { say("scatter_cm", json!(r(self.soft * 100.))); }
+        if let Some(t) = self.soft_on { say("scatter_on_tile", json!(t)); }
         if self.through > 0. { say("through", json!(r(self.through))); }
         if let Some(o) = self.other { say("other_color", json!(o.map(r))); }
         if self.coat > 0. { say("coat", json!([r(self.coat), r(self.coat_rough.unwrap_or(0.04))])); }
@@ -315,8 +323,10 @@ pub fn worn(model: &str, texture: Option<&Texture>, all: &[Stuff]) -> Vec<Stuff>
             [one] if mats.len() == 1 => out.push(one.as_worn(name)),
             _ => {
                 let power = of.iter().filter_map(|s| s.power.or(s.glow.map(|_| 1.))).reduce(f64::max);
-                if power.is_some() {
-                    out.push(Stuff { name, power, ..Default::default() });
+                // Light goes under the skin where the skin is, whatever else is in its set.
+                let skin = of.iter().find(|s| s.soft > 0. && s.soft_on.is_some());
+                if power.is_some() || skin.is_some() {
+                    out.push(Stuff { name, power, color: skin.and_then(|s| s.color), soft: skin.map_or(0., |s| s.soft), soft_on: skin.and_then(|s| s.soft_on), ..Default::default() });
                 }
             }
         }
@@ -373,7 +383,7 @@ pub fn settle(r: &mut Recipe, all: Vec<Stuff>) -> Result<(), (Span, String)> {
 }
 
 /// A painted material as one colour, one roughness and one metal: what most of it is.
-fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
+pub(super) fn plainly(name: &str, m: &super::Mat) -> Option<Stuff> {
     let mut s = Stuff { name: name.to_string(), ..Default::default() };
     for l in m.layers.iter().filter(|l| !l.multiply && l.alpha.is_none()) {
         let much = l.mask.as_ref().map_or(1., |m| usual(m).clamp(0., 1.));

@@ -116,6 +116,9 @@ pub struct Laid {
 }
 
 impl Laid {
+    /// Its colour on average, in linear light.
+    pub fn mean(&self) -> V3 { self.of.mean() }
+
     /// Its picture's width and height.
     pub fn size(&self) -> (usize, usize) {
         let (w, h, _) = self.of.whole();
@@ -179,8 +182,12 @@ pub struct Material {
     pub thin: bool,
     /// What a metre inside takes of the light.
     pub absorb: V3,
+    /// What a pane of it lets through, when its colour is told by depth and it has none.
+    pub dye: V3,
     /// How far light wanders under the surface, in metres: skin, wax, milk.
     pub soft: f32,
+    /// Only where this fine tile lies, the skin in a set that has clothes too; 0 for all of it.
+    pub soft_on: u8,
     /// Thin cloth: how much of the light it stops goes on through it. Looked at from the side, more of it is in the way.
     pub over: f32,
     pub sheen: V3,
@@ -204,7 +211,7 @@ impl Default for Material {
     fn default() -> Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None, grain: None,
-            emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], soft: 0., over: 0., sheen: [0.; 3],
+            emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], dye: [1.; 3], soft: 0., soft_on: 0, over: 0., sheen: [0.; 3],
             other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None,
         }
     }
@@ -216,6 +223,8 @@ pub struct Read {
     pub emit: V3,
     /// The normal map's way, in the surface's own space.
     pub bump: Option<V3>,
+    /// How far light wanders under it there, in metres.
+    pub soft: f32,
 }
 
 impl Material {
@@ -324,6 +333,8 @@ impl Material {
             },
             emit,
             bump,
+            // All of it or none: light that goes next to no way under finds no way out, and a dark line would lie where two tiles meet.
+            soft: if self.soft_on == 0 || fine.is_some_and(|f| f.share(self.soft_on) > 0.5) { self.soft } else { 0. },
         }
     }
 
@@ -345,6 +356,13 @@ impl Material {
     /// Light coloured `c` after `depth` metres inside.
     pub fn tint_over(&mut self, c: V3, depth: f32) {
         self.absorb = c.map(|c| -c.clamp(0.001, 1.).ln() / depth.max(1e-6));
+        self.dye = c;
+    }
+
+    /// Glass with nothing it closes round is a pane, and a pane of green glass is green.
+    pub fn as_pane(&mut self) {
+        (self.thin, self.table) = (true, None);
+        self.color = std::array::from_fn(|k| self.color[k] * self.dye[k]);
     }
 
     pub fn ready(mut self) -> Material {
@@ -370,7 +388,9 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
     for (i, name) in names.iter().enumerate() {
         let m = look.materials.get(i).unwrap_or(&Value::Null);
         if m.as_object().is_none_or(|o| o.keys().all(|k| matches!(k.as_str(), "name" | "extras" | "doubleSided"))) {
-            out.push(by_name(name));
+            // A figure's head is of the skin its body is of: drawn as another stuff, a line would run round its neck.
+            let of = if name == "Head" && names.iter().any(|n| n == "Skin") { "Skin" } else { name };
+            out.push(Material { name: name.clone(), ..by_name(of) });
             continue;
         }
         let mut pic = |t: &Value| -> Option<Laid> {
@@ -425,6 +445,7 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.over = n(&x["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.).clamp(0., 1.);
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
+        o.soft_on = m["extras"]["relay"]["soft_on"].as_u64().map_or(0, |t| t.min(63) as u8);
         if m["extras"]["relay"]["hair"].is_object() {
             // As the game's own hair is lit: darker where it lies deep, and light comes through it.
             if let (Some(c), Some(d)) = (&o.color_map, &o.orm_map) { o.color_map = Some(Laid { of: Arc::new(c.of.deeper(&d.of, 0.6)), by: c.by }) }
@@ -442,6 +463,7 @@ const WORDS: &[(&str, &str, f32, f32)] = &[
     ("chrome", "#e2e4e6", 1., 0.05), ("mirror", "#f4f4f4", 1., 0.02), ("silver", "#f7f4ec", 1., 0.2), ("titan", "#a8a29a", 1., 0.35), ("alumin", "#e6e8e9", 1., 0.3),
     ("blacksteel", "#2a2c30", 1., 0.38), ("gunmetal", "#3a3d42", 1., 0.35), ("darksteel", "#3a3d42", 1., 0.38), ("steel", "#c4c6c8", 1., 0.3), ("iron", "#8f8e8c", 1., 0.45), ("metal", "#b4b6b8", 1., 0.35), ("rust", "#7a4026", 0.2, 0.85),
     ("rubber", "#1b1b1d", 0., 0.75), ("tire", "#1b1b1d", 0., 0.8), ("leather", "#5b3a26", 0., 0.5), ("fabric", "#8a8478", 0., 0.9), ("cloth", "#8a8478", 0., 0.9),
+    ("shingle", "#6b5644", 0., 0.85), ("room", "#4a3a2c", 0., 0.9), ("soil", "#5a4431", 0., 0.95), ("carved", "#969084", 0., 0.8), ("inlay", "#3a3c40", 0., 0.5), ("thatch", "#a08a55", 0., 0.95), ("straw", "#b99a55", 0., 0.9), ("plank", "#7d5836", 0., 0.6), ("curtain", "#8a6644", 0., 0.9), ("linen", "#b9ab8c", 0., 0.9), ("cotton", "#cdc5b4", 0., 0.9), ("wool", "#6b6255", 0., 0.95), ("felt", "#5d594f", 0., 0.95), ("canvas", "#a3967a", 0., 0.9), ("thread", "#cbb98f", 0., 0.85),
     ("walnut", "#5a3b24", 0., 0.45), ("oak", "#a87c4e", 0., 0.5), ("wood", "#8d6238", 0., 0.5), ("bark", "#5a4632", 0., 0.9), ("leaf", "#4f7a35", 0., 0.55), ("leaves", "#4f7a35", 0., 0.55), ("grass", "#5a8a3a", 0., 0.8),
     ("marble", "#eae6e0", 0., 0.15), ("concrete", "#9a978f", 0., 0.85), ("brick", "#9a4f38", 0., 0.85), ("stone", "#8c877e", 0., 0.8), ("rock", "#77736c", 0., 0.85), ("sand", "#d6c08e", 0., 0.95), ("dirt", "#6b4f36", 0., 0.95), ("snow", "#f2f5fa", 0., 0.8),
     ("mortar", "#a59d90", 0., 0.95), ("slate", "#4a5058", 0., 0.6), ("shingle", "#6a4c35", 0., 0.8), ("clay", "#b0603c", 0., 0.75), ("terracotta", "#b0603c", 0., 0.75), ("beam", "#5d4128", 0., 0.7), ("mushroomcap", "#9c4a2c", 0., 0.45), ("mushroom", "#dccfb4", 0., 0.8), ("cork", "#b98d5f", 0., 0.9), ("rope", "#a98a5a", 0., 0.9), ("moss", "#5c6f33", 0., 0.95),
@@ -452,6 +474,12 @@ const COLORS: &[(&str, &str)] = &[
     ("white", "#f0f0ee"), ("black", "#141416"), ("grey", "#808284"), ("gray", "#808284"), ("red", "#c8242c"), ("orange", "#f07a1e"), ("yellow", "#f5c518"), ("green", "#3f9a4a"), ("teal", "#1f9a94"),
     ("cyan", "#28c4dc"), ("blue", "#2a5fd0"), ("purple", "#7a45c8"), ("violet", "#7a45c8"), ("pink", "#f26aa8"), ("brown", "#6e4a2e"), ("cream", "#f1e6cc"), ("beige", "#d8c8a8"),
 ];
+
+/// A colour by its word, in linear light: "brown".
+pub fn named(word: &str) -> Option<[f64; 3]> {
+    let low = word.to_lowercase();
+    COLORS.iter().find(|c| c.0 == low).and_then(|c| crate::tex::mats::hex(c.1))
+}
 
 /// `#rgb` or `#rrggbb`, as linear light.
 /// A colour of light as one writes it.
@@ -499,6 +527,15 @@ pub fn by_name(name: &str) -> Material {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unpainted_head_is_of_its_bodys_skin() {
+        let of = |names: &[&str]| of_look(&Look::default(), &names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), &mut Vec::new());
+        let both = of(&["Skin", "Head"]);
+        assert!(both[0].soft > 0. && both[1].soft == both[0].soft && both[1].color == both[0].color && both[1].name == "Head");
+        // One of a hammer is not.
+        assert!(of(&["Steel", "Head"])[1].soft == 0.);
+    }
 
     #[test]
     fn a_name_is_read_for_what_it_says() {

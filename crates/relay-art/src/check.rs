@@ -294,7 +294,8 @@ fn turned(s: &Shape) -> bool {
 }
 
 /// What gives a prop away close to: corners on what should be round, and sides nobody touched.
-fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
+/// `pixel`: how large one of its pictures is on it, metres, where it has some.
+fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool], pixel: Option<f32>) -> Vec<Look> {
     let mut out = Vec::new();
     let Some(n) = m.v3s("normal") else { return out };
     let (lo, hi) = m.bounds().unwrap_or_default();
@@ -308,7 +309,9 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
     let area: Vec<f32> = (0..m.faces()).map(|f| m.face_area(f)).collect();
     let part = m.u32s("part");
     // An edge the light runs over as if it were round, whose corner stands out by more than half a
-    // millimetre: at arm's length that is most of a pixel.
+    // millimetre: at arm's length that is most of a pixel. What has finer pictures is made to be seen
+    // from nearer, where a pixel of them is one of the screen's.
+    let shows = pixel.map_or(5e-4, |p| (p * 0.6).clamp(1.2e-4, 5e-4));
     let (mut long, mut worst, mut at, mut most) = (0f32, 0f32, None, 0f32);
     let mut side: Vec<u32> = (0..m.faces() as u32).collect();
     fn root(o: &mut [u32], mut x: u32) -> u32 {
@@ -337,7 +340,7 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
         // The faces' width across it.
         let wide = (area[a as usize].min(area[b as usize]) * 2. / l.max(1e-6)).min(l * 40.);
         let out_by = wide / 2. * (turn / 4.).tan();
-        if out_by > 5e-4 {
+        if out_by > shows {
             long += l;
             most = most.max(out_by);
             if turn > worst {
@@ -345,10 +348,10 @@ fn unfinished(m: &relay_mesh::Mesh, sculpted: bool, own: &[bool]) -> Vec<Look> {
             }
         }
     }
-    if long > size {
+    if long > size * if pixel.is_some() { 0.25 } else { 1. } {
         let sides = (std::f32::consts::TAU / worst).round();
         let place = at.map_or([0.; 3], |t| { let c = m.face_verts(t); std::array::from_fn(|k| c.iter().map(|v| m.positions[*v as usize][k]).sum::<f32>() / c.len() as f32) });
-        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, at ({:.2}, {:.2}, {:.2}), whose corners stand out by {:.1} mm: seen close, they show", place[0], place[1], place[2], most * 1000.), fix: "seg=48 to 96 on lathes, tubes and cylinders this large", face: at });
+        out.push(Look { check: "coarse", message: format!("something round has about {sides} sides, at ({:.2}, {:.2}, {:.2}), whose corners stand out by {:.1} mm: seen close, they show", place[0], place[1], place[2], (most * 1000.).max(0.1)), fix: "seg=48 to 96 on the lathe, tube or cylinder it is", face: at });
     }
     if !sculpted {
         let mut sums = std::collections::HashMap::new();
@@ -435,8 +438,8 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
         }
         // What is painted has its own picture, and is measured in pixels.
         let painted = |s: usize| f.mats.get(s).is_some_and(|m| f.worn.contains(m) || f.maps.as_ref().is_some_and(|x| x.of(m).is_some()));
-        // Water's places are metres of the way it runs, and seconds of its fall.
-        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && (crate::world::watery(&p.shape).is_some() || crate::world::stony(&p.shape).is_some())));
+        // Water's places are metres of the way it runs, and seconds of its fall; goods are measured by the tool, and what shines has no picture.
+        let runs = |s: usize| recipe.is_some_and(|r| r.parts.iter().any(|p| f.mats.get(s) == Some(&p.mat) && (crate::world::watery(&p.shape).is_some() || crate::world::stony(&p.shape).is_some() || crate::world::goods(&p.shape) || crate::world::shines(&p.shape))));
         for (s, (ua, wa)) in per.iter().enumerate() {
             if *wa > 1e-6 && !painted(s) && !runs(s) {
                 let density = (ua / wa).sqrt() as f32;
@@ -466,7 +469,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if r.inside_out_shells > 0 {
         push("inside_out", Severity::Error, format!("{} closed pieces face inward", r.inside_out_shells), "turn the part over (inside=False on a lathe)".into(), None);
     }
-    if r.non_manifold_edges > 0 {
+    // Blocks of a house the tool built touch along an edge here and there: each is closed, and no line of a recipe could move one.
+    let whole = recipe.is_some_and(|r| !r.parts.is_empty() && r.parts.iter().all(|p| crate::world::whole(&p.shape)));
+    if r.non_manifold_edges > 0 && !(whole && r.non_manifold_edges * 200 < m.faces()) {
         push("non_manifold", Severity::Warning, format!("{} edges have three faces or more", r.non_manifold_edges), "two parts share an edge exactly; move one by 0.1 mm".into(), None);
     }
     if rules.closed && r.open_edges > 0 {
@@ -521,7 +526,9 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
             push("cloth", if f.bad { Severity::Error } else { Severity::Warning }, f.message.clone(), f.fix.clone(), recipe.and_then(|r| r.parts.get(*part)).map(|p| p.span.clone()));
         }
     }
-    for l in &built.looks {
+    // What came by itself is not the recipe's to mend: only what an engine would refuse is said of it.
+    let itself = f.name.starts_with(crate::place::near::NAME);
+    for l in built.looks.iter().filter(|_| !itself) {
         push(l.check, Severity::Warning, l.message.clone(), l.fix.into(), l.face.and_then(part_span));
     }
     let sculpted = crate::sculpt::net::marked(m);
@@ -529,7 +536,7 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     // Not of a broken piece or a file from elsewhere, which no line of a recipe can mend.
     if let (true, Some(r)) = (rules.close != Some(false), recipe) {
         let own: Vec<bool> = r.parts.iter().map(|p| crate::model::own_sides(&p.shape) || turned(&p.shape)).collect();
-        for l in unfinished(m, sculpted, &own).into_iter().filter(|l| close || l.check == "coarse" && !scenic) {
+        for l in unfinished(m, sculpted, &own, f.maps.as_ref().map(|x| 1. / x.said.px_per_m.max(1.))).into_iter().filter(|l| !itself && (l.check != "coarse" || !whole) && (close || l.check == "coarse" && !scenic)) {
             push(l.check, Severity::Warning, l.message, l.fix.into(), l.face.and_then(part_span));
         }
         if close {

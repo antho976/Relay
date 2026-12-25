@@ -116,7 +116,7 @@ const TURF: Over = Over { of: "turf", color: None, metres: 2.2, up: [0.62, 0.86]
 const MOSS: Over = Over { of: "moss", color: Some("#4d5a22"), metres: 1.3, up: [0.10, 0.62], share: 0.6, patch: 5., low: 0.6, bed: 0., path: 0. };
 const SCREE: Over = Over { of: "scree", color: None, metres: 2.6, up: [0.92, 0.78], share: 1., patch: 9., low: 0., bed: 0., path: 0. };
 
-pub const KINDS: [&str; 23] = ["cobbles", "paving stone", "forest", "travertine", "river rock", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"];
+pub const KINDS: [&str; 24] = ["cobbles", "paving stone", "old plaster", "forest", "travertine", "river rock", "cliff", "mossy cliff", "karst", "red cliff", "snowy cliff", "dark cliff", "ruin", "mossy ruin", "carved", "dark carved", "masonry", "dark masonry", "mossy masonry", "valley", "alpine", "bark", "mossy bark", "dark bark"];
 
 pub fn ready(kind: &str) -> Option<Ready> {
     const DARK: &str = "#4a453d";
@@ -126,6 +126,8 @@ pub fn ready(kind: &str) -> Option<Ready> {
         // The floor of an old wood: what its trees dropped, moss in cushions over it, stones where it is steep.
         // Slabs and kerbs that many have walked on.
         "paving stone" => Ready { base: ("limestone", Some("#837d73"), 1.7), over: &[Over { of: "mud", color: Some("#3d3327"), metres: 1.8, up: [0.90, 0.99], share: 0.22, patch: 1.7, low: 0.6, bed: 0., path: 0. }], by: [0., 5., 0.1, 0.55, 0.5, 0.8], stain: DARK },
+        // A house wall in the rains of a hundred years.
+        "old plaster" => Ready { base: ("plaster", Some("#cdc3ae"), 2.6), over: &[], by: [0., 5., 0.45, 0.75, 0.25, 0.8], stain: "#6d6353" },
         "forest" => Ready { base: ("litter", None, 1.9), over: &[Over { of: "mud", color: Some("#3f3020"), metres: 2., up: [0.90, 0.80], share: 0.15, patch: 5., low: 0., bed: 0.6, path: 1. }, Over { up: [0.35, 0.95], share: 0.34, patch: 1.7, low: 0.35, color: Some("#4a5024"), ..MOSS }, Over { of: "crag", color: Some("#6a655b"), metres: 3.2, up: [0.74, 0.58], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 5., 0., 0.55, 0.1, 0.6], stain: DARK },
         // What hot springs leave: pale stone in drips and ripples, ochre where water runs over it.
         "travertine" => Ready { base: ("dripstone", None, 1.8), over: &[Over { of: "limestone", color: Some("#cdbd9d"), metres: 1.4, up: [0.62, 0.80], share: 1., patch: 1.5, low: 0., bed: 0., path: 0. }, Over { up: [0.55, 0.95], share: 0.22, patch: 3., low: 0.10, ..MOSS }], by: [0., 5., 0.8, 0.4, 0.8, 0.6], stain: "#8a6a3c" },
@@ -215,7 +217,7 @@ pub fn known(name: &str) -> bool {
 pub const SPEC: &str = r##"A material laid on by how a surface faces and where it is, in the world's own metres: no UVs, no texture(), as sharp on a cliff
 of 300 m as on a stone, and the same across everything that has it. For cliffs, land, boulders, ruins: all that is large.
 tex.cover("Cliff", "mossy cliff")            # "Cliff" is the mat= of the parts; that line is all
-  ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, river rock, ruin, mossy ruin; built of blocks: masonry, dark masonry, mossy masonry, and what is cut out of one: carved, dark carved; land: valley, alpine, forest; streets: cobbles; pools: travertine
+  ready: cliff, mossy cliff, karst, red cliff, snowy cliff, dark cliff, river rock, ruin, mossy ruin; built of blocks: masonry, dark masonry, mossy masonry, and what is cut out of one: carved, dark carved; land: valley, alpine, forest; streets: cobbles, paving stone, old plaster; pools: travertine
          bark, mossy bark, dark bark: these go along a trunk and its limbs, their moss on what faces up. along=True: any other so, by the mesh's UVs
 tex.cover(name, like, over=[..], color=, metres=3.2, bands=, band=6, streaks=, stain=, uneven=, wear=, dirt=, wet=, green=, along=, seed=1, size=1024)
   like     a ready one, or a stuff of your own: tex.like("crag", color="#8a7f70"), a list of layers. color= colours its rock

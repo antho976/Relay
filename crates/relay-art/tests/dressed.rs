@@ -126,7 +126,7 @@ fn a_strap_goes_round_what_is_worn_and_with_it() {
     for s in [-1f32, 1.] {
         let one: Vec<_> = hide.iter().filter(|p| p.0[0] * s > 0.).cloned().collect();
         let [a, b] = box_of(&one);
-        assert!((0.12..0.26).contains(&(b[0] - a[0])) && (0.12..0.28).contains(&(b[1] - a[1])) && b[2] - a[2] < 0.1, "from {a:.3?} to {b:.3?}");
+        assert!((0.12..0.26).contains(&(b[0] - a[0])) && (0.12..0.29).contains(&(b[1] - a[1])) && b[2] - a[2] < 0.1, "from {a:.3?} to {b:.3?}");
         assert!(one.iter().all(|p| p.1.starts_with("thigh")), "it goes with the leg");
         let off = one.iter().map(|p| cloth.nearest(p.0, 0.2).map_or(0.2, |n| n.0)).sum::<f32>() / one.len() as f32;
         assert!(off < 0.015, "{off} m off the cloth");
@@ -141,4 +141,22 @@ fn a_strap_goes_round_what_is_worn_and_with_it() {
     assert!(said("f.strap('thigh:.3', 'Leather', w=3)").contains("from 0.006 to 0.12"));
     assert!(said("f.strap('thihg:.3', 'Leather')").contains("thi"));
     assert!(said("f.strap('waist')").contains("mat"));
+}
+
+/// A kilt's hem in rags: longer here than there, and higher than one cut straight, but whole and never torn to the waist.
+#[test]
+fn a_torn_hem_hangs_in_rags() {
+    let kilt = |more: &str| {
+        let f = made(&head(1.8, &format!("k = cloth.wear('kilt', on=f{more}, step=.02)\nf.add(k, 'Hide')\nf.add(k.belt(), 'Strap')")));
+        assert!(!of(&f, "Strap").is_empty(), "it has a belt");
+        // The lowest of it, each eighth of the way round.
+        let p: Vec<V3> = of(&f, "Hide").into_iter().map(|p| p.0).collect();
+        let low: Vec<f32> = (0..24).map(|k| p.iter().filter(|p| ((p[1].atan2(p[0]) / std::f32::consts::TAU + 0.5) * 24.) as usize % 24 == k).map(|p| p[2]).fold(f32::MAX, f32::min)).collect();
+        let top = p.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+        (low.iter().copied().fold(f32::MAX, f32::min), low.iter().copied().fold(f32::MIN, f32::max), top)
+    };
+    let (whole, torn) = (kilt(""), kilt(", torn=.8"));
+    assert!(torn.1 - torn.0 > whole.1 - whole.0 + 0.03, "straight {whole:?}, torn {torn:?}");
+    assert!(torn.1 < torn.2 - 0.15, "torn to the waist: {torn:?}");
+    assert!(fault(&head(1.8, "f.add(cloth.wear('kilt', on=f, torn=3), 'Hide')")).contains("torn"));
 }

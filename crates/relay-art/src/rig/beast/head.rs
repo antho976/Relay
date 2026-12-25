@@ -164,7 +164,8 @@ impl Head {
         ease((a - 0.05) / 0.12) * ease((1.15 - a) / 0.1) * ease((1.3 - x.abs()) / 0.3) * ease((dot(d, face) / self.long + 0.10) / 0.06)
     }
 
-    /// How far in from the ear's edge a place in it is: 0 on the edge, 1 half way to its middle and deeper.
+    /// How far in from the ear's edge a place in it is: 0 on the edge, 1 half way to its middle and deeper. At its bottom, where it
+    /// goes over into the head, it has no edge.
     pub fn ear_deep(&self, p: V3) -> f32 {
         if self.ear_long() <= 0. { return 0. }
         let [along, across, _] = self.ear_axes();
@@ -173,7 +174,7 @@ impl Head {
         let k = self.of.ear_shape.windows(2).find(|w| a <= w[1][0]).unwrap_or(&self.of.ear_shape[self.of.ear_shape.len() - 2..]);
         let r = k[0][1] + (k[1][1] - k[0][1]) * ((a - k[0][0]) / (k[1][0] - k[0][0]).max(1e-6)).clamp(0., 1.);
         let x = dot(d, across).abs() / (self.of.ear_size[1] * self.long * self.ears.sqrt());
-        ((r - x) / 0.5).min((1. - a) / 0.30).min((a - 0.08) / 0.20).clamp(0., 1.)
+        ((r - x) / 0.5).min((1. - a) / 0.30).min(((a - 0.08) / 0.20).max(0.62)).clamp(0., 1.)
     }
 
     /// How near the edge of an ear a place is, 1 on it, and the way out over that edge, a little ahead.
@@ -256,14 +257,16 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     if k.fang > 0.01 && k.fang <= 0.09 { m.put(Shape::Lump(Form::Egg { at: add([0., eye[1], eye[2]], mul(h.up, 0.75 * r)), r: [eye[0].abs() * 1.05, r * 2.6, r * 1.5], turn }), What::Raise(0.38 * r), false) }
     // ---- the nose
     let [nt, nu, nw, nh] = k.nose;
-    m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.032 * l, nh * l], turn }), What::Join(0.012 * l), false);
+    m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.040 * l, nh * l], turn }), What::Join(0.012 * l), false);
     let [t, u, x, s] = k.nostril;
     if s > 0. {
-        // A comma: a hole ahead, and a slit from it out and back.
-        m.put(Shape::Lump(Form::Egg { at: h.p(x, t, u), r: [s * l, s * 1.6 * l, s * l], turn }), What::Take(0.006 * l), true);
-        m.put(Shape::Lump(Form::Bar { a: h.p(x + s * 0.4, t - s * 0.6, u - s * 0.2), b: h.p(nw * 0.98, t - s * 3.2, u - s * 0.9), ra: s * 0.55 * l, rb: s * 0.35 * l }), What::Take(0.004 * l), true);
-        // The groove down to the lip.
-        m.put(Shape::Lump(Form::Bar { a: h.p(0., nt + 0.03, nu), b: h.p(0., h.front() + 0.02, h.lips_at(1.)), ra: 0.004 * l, rb: 0.004 * l }), What::Take(0.006 * l), false);
+        // A comma: the wing of the nose over it, a hole ahead, and its tail out, down and back round the side.
+        m.put(Shape::Lump(Form::Egg { at: h.p(x + s * 0.9, t - s * 0.9, u + s * 0.9), r: [s * 2.1 * l, s * 2.0 * l, s * 1.3 * l], turn }), What::Raise(s * 0.26 * l), true);
+        m.put(Shape::Lump(Form::Egg { at: h.p(x, t, u), r: [s * 0.86 * l, s * 1.7 * l, s * 1.02 * l], turn }), What::Take(0.004 * l), true);
+        let turns = [(h.p(x + s * 0.35, t - s * 0.2, u - s * 0.45), s * 0.62), (h.p(x + s * 1.45, t - s * 1.0, u - s * 0.75), s * 0.54), (h.p(nw * 1.04, t - s * 3.0, u - s * 0.20), s * 0.36)];
+        for w in turns.windows(2) { m.put(Shape::Lump(Form::Bar { a: w[0].0, b: w[1].0, ra: w[0].1 * l, rb: w[1].1 * l }), What::Take(0.002 * l), true) }
+        // The groove from between them down to the lip.
+        m.put(Shape::Lump(Form::Bar { a: h.p(0., nt + 0.046, nu + 0.2 * nh), b: h.p(0., h.front() + 0.016, h.lips_at(1.)), ra: 0.0062 * l, rb: 0.0068 * l }), What::Take(0.004 * l), false);
     }
     // ---- a crease along the lips, and the lips' edges beside it
     let of = h.clone();

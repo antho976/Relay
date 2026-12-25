@@ -564,6 +564,58 @@ pub fn strokes(place: impl Fn(usize) -> (V3, V3), layers: &[f32], seed: u32, wra
     out.iter_mut().zip(all).for_each(|(x, all)| *x /= all.sqrt().max(0.12));
 }
 
+/// Fine furrows as drawn skin has them: long narrow diamonds that run the way told at each place, one apart across it and
+/// `long` along it. 1 in the middle of one, 0 between, `wide` how much of the skin they take. `place`: where, which way out,
+/// and which way they run, either end of it first. None is asked for where `on` says no.
+pub fn furrows(on: impl Fn(usize) -> bool, place: impl Fn(usize) -> (V3, V3, V3), [long, wide]: [f32; 2], seed: u32, out: &mut [f32]) {
+    // How many furrows a patch holds that keeps one middle to measure from: the way turns too little over it to be seen.
+    const HOLDS: f32 = 6.;
+    const ROUND: usize = 27;
+    out.fill(0.);
+    let mut all = vec![0f32; out.len()];
+    let (mut at, mut of, mut had) = ([[0f32; LANES]; 3], [(0usize, 0f32); LANES], 0);
+    let (mut home, mut mid, mut own) = (None, [[0f32; ROUND]; 3], [0f32; ROUND]);
+    for i in (0..out.len()).filter(|i| on(*i)) {
+        let (p, n, way) = place(i);
+        let ((xi, x), (yi, y), (zi, z)) = (floor(p[0] / HOLDS), floor(p[1] / HOLDS), floor(p[2] / HOLDS));
+        if home != Some([xi, yi, zi]) {
+            home = Some([xi, yi, zi]);
+            for cell in 0..ROUND {
+                let o = [cell % 3, cell / 3 % 3, cell / 9].map(|k| k as i32 - 1);
+                let h = hash(xi + o[0], yi + o[1], zi + o[2], seed);
+                (0..3).for_each(|k| mid[k][cell] = o[k] as f32 + 0.1 + 0.8 * ((h >> (k * 10) & 1023) as f32 / 1023.));
+                own[cell] = (mix(h ^ 0x71) & 0xff) as f32 * 1.37;
+            }
+        }
+        let s = [n[1] * way[2] - n[2] * way[1], n[2] * way[0] - n[0] * way[2], n[0] * way[1] - n[1] * way[0]];
+        for c in 0..ROUND {
+            let q = [x - mid[0][c], y - mid[1][c], z - mid[2][c]];
+            let w = 1. - (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+            if w <= 0. { continue }
+            let w = w * w;
+            all[i] += 2. * w * w;
+            let along = |a: V3| (q[0] * a[0] + q[1] * a[1] + q[2] * a[2]) * HOLDS;
+            let (u, v) = (along(way) / long, along(s));
+            // The same from both ends, since a way has no first one.
+            for k in [1f32, -1.] {
+                (at[0][had], at[1][had], at[2][had], of[had]) = (u * k + own[c], v * k + own[c] * 0.7, own[c] + 0.4, (i, w));
+                had += 1;
+                if had == LANES {
+                    let got = smooth_all(&at, seed, [0; 3]);
+                    of.iter().zip(got).for_each(|((i, by), x)| out[*i] += by * x);
+                    had = 0;
+                }
+            }
+        }
+    }
+    let got = smooth_all(&at, seed, [0; 3]);
+    of.iter().zip(got).take(had).for_each(|((i, by), x)| out[*i] += by * x);
+    // They lie where that noise goes through its middle.
+    for (x, all) in out.iter_mut().zip(all) {
+        *x = if all > 0. { let q = x.abs() / all.sqrt().max(0.12) / wide; (1. - q).max(0.).powi(2) } else { 0. };
+    }
+}
+
 /// Leaves that fell over one another, each lying its own way: how high it is there, 0 where none lies, and a number for
 /// the one on top. `wide`: its width as a share of its length.
 pub fn fallen(p: [f32; 2], wide: f32, share: f32, seed: u32, wrap: Wrap) -> (f32, f32) {
@@ -682,6 +734,31 @@ fn smooth_to(t: f32) -> f32 {
 /// What a place of a log is: how dark its ring, whether a knot is there, and which way it was cut.
 /// `p` along the log and across it; `tile`: how many metres until it is the same again, 0 for never.
 /// Rings are wide and narrow by the year, wander with the noise, and bend round the knots.
+/// How dark a log is so many years from its middle.
+fn years(t: f32, seed: u32) -> f32 {
+    let u = |a: i32, b: i32| unit(hash(a, b, 6, seed));
+    let (n, f) = floor(t);
+    let year = 0.5 + 0.5 * u(n, 9);
+    let late = 0.72 + 0.16 * u(n, 10);
+    // Pale spring wood that slowly darkens, a line of late wood, and soon pale again.
+    let dark = (0.22 * f + 0.78 * smooth_to((f - late + 0.24) / 0.24)) * (1. - smooth_to((f - late) / (1. - late)));
+    dark * year
+}
+
+/// The rings of one board on a sheet that comes round every `tile` metres along it: tall arches where the saw came near the
+/// heart, straight lines beside them. `p` is along it and across from its middle.
+pub fn sheet(p: V3, ring: f32, wild: f32, seed: u32, tile: f32) -> f32 {
+    let u = |a: i32| unit(hash(a, 2, 6, seed));
+    let n = |long: f32, wide: f32, k: u32| {
+        let a = (tile / long).round().max(1.);
+        smooth([p[0] / tile * a, p[1] / wide, k as f32 * 0.37], seed ^ (k * 977), [a as i32, 0, 0])
+    };
+    // How far off the heart it was sawn, and how deep under this face that lies as one goes along.
+    let y = p[1] + (u(1) - 0.5) * ring * 16. + n(ring * 60., ring * 14., 1) * ring * 2.6 * wild;
+    let z = ring * (3.2 + 3. * u(2)) + n(tile * 0.5, ring * 200., 2) * ring * 5.;
+    years(y.hypot(z) / ring + (n(ring * 24., ring * 5., 3) * 0.42 + n(ring * 9., ring * 1.6, 4) * 0.14) * wild, seed)
+}
+
 pub fn log(p: V3, ring: f32, wild: f32, knots: f32, seed: u32, tile: f32) -> (f32, f32) {
     let u = |a: i32, b: i32| unit(hash(a, b, 6, seed));
     let mut t;
@@ -730,12 +807,7 @@ pub fn log(p: V3, ring: f32, wild: f32, knots: f32, seed: u32, tile: f32) -> (f3
             }
         }
     }
-    let (n, f) = floor(t);
-    let year = 0.5 + 0.5 * u(n, 9);
-    let late = 0.72 + 0.16 * u(n, 10);
-    // Pale spring wood that slowly darkens, a line of late wood, and soon pale again.
-    let dark = (0.22 * f + 0.78 * smooth_to((f - late + 0.24) / 0.24)) * (1. - smooth_to((f - late) / (1. - late)));
-    (dark * year, if most > 0. { (1.15 - 0.35 * most).min(1.) } else { knot })
+    (years(t, seed), if most > 0. { (1.15 - 0.35 * most).min(1.) } else { knot })
 }
 
 #[cfg(test)]

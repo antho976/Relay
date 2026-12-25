@@ -86,6 +86,10 @@ pub struct Own {
     pub fire: Option<super::flame::Fire>,
     /// A shield's cells.
     pub cells: Option<Arc<Told>>,
+    /// How often an orb's tongues have gone up, and how high they get.
+    pub licks: [f32; 2],
+    /// The coals under a flame, and what it does to what is near.
+    pub bed: bool,
 }
 
 /// The cells of a shield as the card looks for them.

@@ -71,16 +71,18 @@ fn shown(placed: &Placed, id: &str, origin: (f64, f64)) -> Option<Rect> {
     Some(Rect::new(x - origin.0, y - origin.1, r.w, r.h))
 }
 
-/// The axes along which `id`'s parent stretches it across a line of its layout (`items:
-/// stretch`): a column's width, a row's or a wrap's height. Its size there is the line's, not
-/// what its own rule gives.
+/// The axes along which `id`'s parent stretches it across a line of its layout (`items` or its
+/// own `align_self`: `stretch`): a column's width, a row's or a wrap's height, both in a grid's
+/// cell. Its size there is the line's, not what its own rule gives.
 fn stretched(scene: &Scene, id: &str) -> (bool, bool) {
     let Some(p) = scene.parent(id).and_then(|p| scene.node(p)).filter(|_| is_laid(scene, id)) else {
         return (false, false);
     };
-    match (p.items, p.layout_mode()) {
-        (Some(Items::Stretch), Layout::Column) => (true, false),
-        (Some(Items::Stretch), Layout::Row | Layout::Wrap) => (false, true),
+    let place = scene.node(id).map_or(Items::Start, |n| n.stands(p));
+    match (place, p.layout_mode()) {
+        (Items::Stretch, Layout::Column) => (true, false),
+        (Items::Stretch, Layout::Row | Layout::Wrap) => (false, true),
+        (Items::Stretch, Layout::Grid) => (true, true),
         _ => (false, false),
     }
 }
@@ -115,7 +117,7 @@ fn leaving(scene: &Scene, id: &str) -> Sizes {
 /// is fixed at the size shown ([`Sizes`]), but a text's, a sticky's or a laid-out frame's hug,
 /// which measures what it holds wherever it is, unless the layout it leaves stretched it
 /// (`stretched`). A group's size is its children's and a line's or path's its points', so
-/// theirs stay as they are.
+/// theirs stay as they are, and so does a height that follows the width (`aspect`).
 fn settle(n: &Node, rel: Rect, fit: Option<Fit>, stretched: (bool, bool), sizes: Sizes) -> Map<String, Value> {
     let r = unpinned(n, fit, rel);
     let mut s = set(&[("x", json!(coord(r.x))), ("y", json!(coord(r.y)))]);
@@ -128,7 +130,7 @@ fn settle(n: &Node, rel: Rect, fit: Option<Fit>, stretched: (bool, bool), sizes:
         ("h", "h_sizing", n.h, n.h_rule(), stretched.1, n.clamp_h(r.h.round())),
     ];
     for (key, rule_key, stored, rule, stretched, size) in axes {
-        if rule == Sizing::Hug && measures && !stretched {
+        if !stretched && ((rule == Sizing::Hug && measures) || (key == "h" && n.keeps_aspect())) {
             continue;
         }
         let size = size.clamp(0.0, MAX_COORD);
@@ -2014,6 +2016,25 @@ mod tests {
             let card = s.node("card").unwrap();
             assert_eq!((card.layout, card.w, card.w_rule(), card.h, card.h_rule()), (None, 400.0, Sizing::Fixed, 20.0, Sizing::Fixed), "{order:?}");
         }
+    }
+
+    /// Out of the column that stretched one child of its own and filled a picture's width, both
+    /// stay as they showed; the picture's height still follows its width.
+    #[test]
+    fn ungrouping_keeps_a_childs_own_stretch_and_a_kept_aspect() {
+        let read = |body: serde_json::Value| Node::read(body).unwrap();
+        let mut s = Scene::new(vec![
+            node("p1", None, K::Page, [0.0; 4]),
+            read(json!({"id": "col", "parent": "p1", "kind": "frame", "layout": "column", "w": 300, "h": 400})),
+            read(json!({"id": "bar", "parent": "col", "kind": "rect", "w": 20, "h": 10, "align_self": "stretch"})),
+            read(json!({"id": "pic", "parent": "col", "kind": "rect", "w_sizing": "fill", "aspect": 2})),
+        ]);
+        let before = place(&s, "p1", &Mono);
+        assert_eq!((before.rect("bar").unwrap().w, before.rect("pic").unwrap().h), (300.0, 150.0));
+        let (ops, _) = ungroup(&s, &before, "col").unwrap();
+        run(&mut s, &ops);
+        kept(&before, &place(&s, "p1", &Mono), &["bar", "pic"]);
+        assert_eq!((s.node("pic").unwrap().w, s.node("pic").unwrap().h, s.node("pic").unwrap().aspect), (300.0, 0.0, Some(2.0)));
     }
 
     /// TM-8: ungrouping a column that stretches its children keeps their widths: a filling

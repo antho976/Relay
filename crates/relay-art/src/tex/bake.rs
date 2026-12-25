@@ -453,6 +453,13 @@ fn scatter(x: usize, y: usize) -> f32 {
     (52.982_918 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract()
 }
 
+/// Where in itself a pixel reads the detailed model: any three by three together read nine even places. All in their middles would beat
+/// with wire or mail as fine as the pixels, in dark bands across it.
+fn within(x: usize, y: usize) -> [f32; 2] {
+    let k = x % 3 + 3 * (y % 3);
+    [(k * 4 % 9) as f32 / 9. - 4. / 9., k as f32 / 9. - 4. / 9.]
+}
+
 /// Rays a pixel: its eight neighbours sent theirs other ways, and are averaged with it.
 const OUT: usize = 16;
 const IN: usize = 18;
@@ -463,6 +470,8 @@ pub struct Round<'a> {
     lift: f32,
     far: [f32; 2],
     whole: Option<Wide>,
+    /// The part and the lame of each face, where it has lames: one slides over the next, and where it lay it leaves no shadow.
+    lames: Option<Vec<[u32; 2]>>,
     parts: Option<Kin>,
     outs: [V3; OUT],
     ins: [V3; IN],
@@ -485,6 +494,7 @@ impl<'a> Round<'a> {
             lift: len(sub(hi, lo)) * 3e-5 + 2e-5,
             far,
             whole: (far[0] > 0.).then(|| Bvh::of(body).wide()),
+            lames: body.u32s(LEAF).filter(|l| l.iter().any(|l| *l > 1)).map(|l| { let part = body.u32s("part"); l.iter().enumerate().map(|(f, l)| [part.map_or(0, |p| p[f]), *l]).collect() }),
             parts: (far[1] > 0.).then(|| Kin::of(body, u32::MAX)),
             // Out: spread as light falls. In: two cones close under the surface, that leave by a near edge
             // soon, and a few straight in for how thick it is.
@@ -510,8 +520,11 @@ impl<'a> Round<'a> {
         if let Some(w) = &self.whole {
             let from = add(s.p, mul(s.n, self.lift));
             let ways = self.outs.each_ref().map(way);
-            // All at once where little lies near, else one by one: the same answers.
-            let ts = w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t)));
+            let ts = match self.lames.as_ref().filter(|_| s.leaf > 0 && s.leaf != NONE) {
+                Some(of) => ways.map(|d| w.ray(from, d, far_out).filter(|h| { let [p, l] = of[h.tri as usize]; p != s.part || l == 0 || l == s.leaf }).map_or(f32::MAX, |h| h.t)),
+                // All at once where little lies near, else one by one: the same answers.
+                None => w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t))),
+            };
             for t in ts {
                 for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| Self::outer(f)) {
                     *g += (1. - t / Self::reach(f)).max(0.) / OUT as f32;
@@ -565,7 +578,8 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
             if face == NONE {
                 continue;
             }
-            let (mut s, out) = model.spot(face, side, x as f32 + 0.5, y as f32 + 0.5, true);
+            let [dx, dy] = if high.is_some() { within(x, y) } else { [0.; 2] };
+            let (mut s, out) = model.spot(face, side, x as f32 + 0.5 + dx, y as f32 + 0.5 + dy, true);
             if let Some((h, (t, hit))) = high.and_then(|h| h.hit(&s, out).map(|x| (h, x))) {
                 s = h.moved(s, out, &Under { t, face: hit.face, n: [0.; 2] });
             }

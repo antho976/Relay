@@ -125,6 +125,8 @@ pub struct Sheets {
     pub at: Vec<[f32; 2]>,
     /// Those that go all the way round something.
     ring: std::collections::BTreeSet<u32>,
+    /// The part of it one belongs to, and which of that's lames it is.
+    of: BTreeMap<u32, (u32, u32)>,
     /// Edges at which one goes on in another it is sewn to.
     seams: BTreeMap<u32, Vec<[[f32; 2]; 2]>>,
 }
@@ -137,14 +139,15 @@ impl Sheets {
         let on: Vec<bool> = layout.piece.iter().map(|p| *p != u32::MAX).collect();
         let strips = mesh.v3s(crate::ornament::STRIP);
         let on: Vec<bool> = on.iter().enumerate().map(|(f, on)| *on && strips.is_none_or(|s| s[f * 3][2] < 0.5)).collect();
-        let mut out = Sheets { id: vec![u32::MAX; n], at: layout.flat.clone(), ring: Default::default(), seams: Default::default() };
-        let part = mesh.u32s("part");
+        let mut out = Sheets { id: vec![u32::MAX; n], at: layout.flat.clone(), ring: Default::default(), of: Default::default(), seams: Default::default() };
+        let (part, leaf) = (mesh.u32s("part"), mesh.u32s(super::bake::LEAF));
         let mut next = 0u32;
         if let Some(s) = strips {
             let mut names: BTreeMap<(u32, i32), u32> = BTreeMap::new();
             for f in (0..n).filter(|f| on[*f] && s[f * 3][2] < -0.5) {
                 let id = *names.entry((part.map_or(0, |p| p[f]), s[f * 3][2].round() as i32)).or_insert_with(|| { next += 1; next - 1 });
                 out.id[f] = id;
+                if let Some(l) = leaf { out.of.entry(id).or_insert((part.map_or(0, |p| p[f]), l[f])); }
                 (0..3).for_each(|c| out.at[f * 3 + c] = [s[f * 3 + c][0], s[f * 3 + c][1]]);
             }
         }
@@ -235,11 +238,20 @@ pub fn panels(s: &Set, mesh: &relay_mesh::Mesh, sheets: &Sheets, uses: &[bool], 
     let least = s.design.line as f32 * 5.;
     let all: Vec<_> = of.into_iter().collect();
     // In ranks: by how much of its stuff's greatest panel each is, and how roomy.
-    let ranks: Vec<(f32, f32)> = if s.design.family.is_none() { Vec::new() } else {
+    use crate::ornament::rank;
+    let ranks: Vec<(f32, f32, rank::Is)> = {
         let area = |t: &[[[f32; 2]; 3]]| t.iter().map(|[a, b, c]| ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.).sum::<f32>();
-        let one: Vec<(f32, f32)> = all.par_iter().map(|(id, t)| { let ring = sheets.ring.contains(id); (area(t), Panel::sewn(t, ring, sheets.seams.get(id).map_or(&[][..], |s| s)).map_or(0., |p| p.heart().1)) }).collect();
+        let one: Vec<(f32, f32)> = all.par_iter().map(|(id, t)| { let ring = sheets.ring.contains(id); (area(t), if s.design.family.is_none() { 0. } else { Panel::sewn(t, ring, sheets.seams.get(id).map_or(&[][..], |s| s)).map_or(0., |p| p.heart().1) }) }).collect();
         let (a, d) = one.iter().fold((1e-9f32, 1e-9f32), |(a, d), x| (a.max(x.0), d.max(x.1)));
-        one.iter().map(|x| (x.0 / a, x.1 / d)).collect()
+        // Which of its piece's lames each is.
+        let mut pieces: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        all.iter().enumerate().for_each(|(k, (id, _))| if let Some((part, _)) = sheets.of.get(id) { pieces.entry(*part).or_default().push(k) });
+        let mut is = vec![rank::Is::Main; all.len()];
+        for l in pieces.values() {
+            let own: Vec<(u32, f32)> = l.iter().map(|k| (sheets.of[&all[*k].0].1, one[*k].0)).collect();
+            l.iter().zip(rank::which(&own)).for_each(|(k, w)| is[*k] = w);
+        }
+        one.iter().zip(is).map(|(x, is)| (x.0 / a, x.1 / d, is)).collect()
     };
     let panels = all.into_par_iter().enumerate().filter_map(|(k, (id, tris))| {
         let ring = sheets.ring.contains(&id);
@@ -247,7 +259,10 @@ pub fn panels(s: &Set, mesh: &relay_mesh::Mesh, sheets: &Sheets, uses: &[bool], 
         // A strip no wider than a few lines (a cloth's thickness, a bevel) has nothing on it.
         let (lo, hi) = tris.iter().flatten().fold(([f32::MAX; 2], [f32::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
         if (hi[0] - lo[0]).min(hi[1] - lo[1]) < least { return None }
-        let own = ranks.get(k).and_then(|(share, room)| Panel::sewn(&tris, ring, seams).map(|p| crate::ornament::rank::of(&s.design, &p, *share, *room)));
+        let own = match ranks.get(k) {
+            Some((share, room, is)) => match Panel::sewn(&tris, ring, seams) { Some(p) => Some(rank::of(&s.design, &p, *share, *room, *is)?), None => None },
+            None => None,
+        };
         let design = own.as_ref().unwrap_or(&s.design);
         let d = made(design, c, &tris, ring, seams, || Panel::sewn(&tris, ring, seams).filter(|p| p.heart().1 > least / 2.).map(|p| draw(design, &p, c)))?;
         Some((id, d))

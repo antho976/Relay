@@ -26,6 +26,8 @@ pub struct Ask<'a> {
     pub hits: &'a [Under],
     pub side: usize,
     pub margin: usize,
+    /// What each material slot is called, for what is said of it.
+    pub names: Vec<String>,
     /// The coats of each material slot of the detailed model (of the light one without).
     pub layers: Vec<Option<Vec<&'a Layer>>>,
     pub over: Vec<&'a Layer>,
@@ -116,7 +118,7 @@ pub(crate) fn frames(m: &Mesh) -> Vec<Frame> {
 }
 
 /// The three ways of a symmetric matrix, the greatest first (Jacobi's turns).
-fn ways(mut a: [[f64; 3]; 3]) -> [V3; 3] {
+pub(super) fn ways(mut a: [[f64; 3]; 3]) -> [V3; 3] {
     let mut v = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     for _ in 0..12 {
         for (p, q) in [(0, 1), (0, 2), (1, 2)] {
@@ -191,6 +193,8 @@ struct Ctx<'a> {
     seams: Option<&'a super::sewn::Seams>,
     /// Which material each pixel is of, and which of them are painted: all without it.
     only: Option<(&'a [u8], &'a [bool])>,
+    /// What each face of the light mesh is of, where it is wood.
+    planks: std::sync::Arc<super::planks::Planks>,
 }
 
 impl Ctx<'_> {
@@ -243,6 +247,7 @@ impl Ctx<'_> {
                 let (_, k) = a.model.points(face, side, x as f32 + 0.5, y as f32 + 0.5);
                 b.sewn.push(l.place(face as usize, k));
             }
+            if let Some(w) = self.planks.of.get(face as usize) { b.wood.push(*w) }
             if self.marked {
                 b.of.push(match a.high.zip(a.hits.get(y * side + x).filter(|u| u.face != NONE)) {
                     Some((h, u)) => h.points(u.face, s.p),
@@ -374,6 +379,13 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     let mut scene = Scene { probes, tile: ask.tile, frames: if again.is_some() { Vec::new() } else { frames(body) }, worked: ask.worked.clone(), ..Default::default() };
     let every: Vec<&Layer> = ask.layers.iter().flatten().flatten().chain(&ask.over).copied().collect();
     let coats: Vec<&Layer> = if again.is_some() { Vec::new() } else { every.clone() };
+    if ask.tile.is_none() && again.is_none() {
+        let wood = |l: &Layer| l.fields().any(|x| { let mut any = false; x.each(&mut |x| any |= matches!(x, Field::Noise(p) if p.boards > 0.)); any });
+        let over = ask.over.iter().any(|l| wood(l));
+        let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| over || l.iter().any(|l| wood(l)))).collect();
+        let slot = mesh.u32s("mat");
+        if uses.contains(&true) { scene.planks = super::planks::Planks::new(mesh, |f| uses.get(slot.map_or(0, |s| s[f] as usize)).copied().unwrap_or(false)).into() }
+    }
     let mut named: Vec<&Field> = Vec::new();
     for l in &coats {
         for f in l.fields() {
@@ -424,6 +436,9 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     if lay(&named, px, || Bvh::of(body), worn, &mut scene).iter().any(|l| *l > 0.4) {
         notes.push("a line has little of its material under it, and is mostly not there: put it on the material it runs over".into());
     }
+    if named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if matches!(&of.place, Place::Along(w) if scene.lines.iter().any(|l| l.inside && l.is(w))))) {
+        notes.push("an ornament's along= runs through the inside of what it is on, so that it lies now on one side of it and now on the other: put its points a little outside the side that is meant".into());
+    }
     let sheets = named.iter().any(|f| matches!(f, Field::Ornament { of, .. } if of.place == Place::Panels)).then(|| orn::Sheets::new(ask.model));
     for f in &named {
         let Field::Ornament { of, .. } = f else { continue };
@@ -432,7 +447,10 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
             let all = ask.over.iter().any(|l| asks(l));
             let uses: Vec<bool> = ask.layers.iter().map(|l| l.as_ref().is_some_and(|l| all || l.iter().any(|l| asks(l)))).collect();
             let found = orn::panels(of, mesh, sheets, &uses, px);
-            if found.panels.is_empty() { notes.push("an ornament found no piece wide enough for it: give it at= and size=, or a finer line=".into()) }
+            if found.panels.is_empty() {
+                let on: Vec<&str> = ask.names.iter().zip(&uses).filter(|x| *x.1).map(|x| x.0.as_str()).collect();
+                notes.push(format!("an ornament on {} found no piece wide enough for it: along=[points] is a band down it, at= and across= one medallion, or a finer line=", if on.is_empty() { "all of it".to_string() } else { on.join(", ") }))
+            }
             scene.sets.push(((**of).clone(), found));
         }
         if of.design.line < 2. * px as f64 {
@@ -471,7 +489,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
         (sheets, marked, notes) = (found.sheets, found.marked, last.notes.clone());
         (last, some)
     });
-    let ctx = Ctx { ask, metres, marked, sheets, seams: scene.seams.as_ref(), only: again.as_ref().map(|(l, some)| (&l.kinds[..], &some[..])) };
+    let ctx = Ctx { ask, metres, marked, sheets, seams: scene.seams.as_ref(), only: again.as_ref().map(|(l, some)| (&l.kinds[..], &some[..])), planks: scene.planks.clone() };
     let tall = coats.iter().any(|l| l.height.is_some());
     let mut height = if tall { vec![0f32; side * side] } else { Vec::new() };
     if tall {
@@ -669,7 +687,7 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
     each.iter().for_each(|s| sum.with(s));
     let fine_tiles = grain.map(|density| {
         let marks: Vec<Mark> = sums.into_iter().flat_map(|s| s.1).collect();
-        let runs = grain::runs(mesh, layout, &frames(mesh), density, &ctx.metres);
+        let runs = grain::runs(mesh, layout, &frames(mesh), &ctx.planks, density, &ctx.metres);
         // Of the light mesh; the detailed one's materials go by the same numbers.
         let slot = mesh.u32s("mat");
         let large: Vec<f32> = ask.layers.iter().map(|l| l.iter().flatten().find_map(|l| l.grain).map_or(1., |g| g.1 as f32)).collect();

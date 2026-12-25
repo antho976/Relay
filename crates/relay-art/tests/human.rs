@@ -151,9 +151,10 @@ fn a_body_is_painted_where_it_is() {
     let maps = f.maps.as_ref().unwrap();
     let uv = f.mesh.v2s("uv").unwrap();
     let (side, png) = pixels(maps.get(Kind::Color).unwrap()).unwrap();
-    // The place whose colour has most of what is asked for.
+    // The place whose colour has most of what is asked for. Hair has a picture of its own, and no place in this one.
+    let mat = f.mesh.u32s("mat").unwrap();
     let most = |of: &dyn Fn([f32; 3]) -> f32| {
-        (0..f.mesh.faces()).map(|t| {
+        (0..f.mesh.faces()).filter(|t| !f.mats[mat[*t] as usize].ends_with("Hair")).map(|t| {
             let c: [usize; 2] = std::array::from_fn(|k| { let x = (0..3).map(|i| uv[t * 3 + i][k]).sum::<f32>() / 3.; (if k == 1 { 1. - x } else { x } * side as f32) as usize });
             (of(png[c[1].min(side - 1) * side + c[0].min(side - 1)].map(f32::from)), f.mesh.positions[f.mesh.face_verts(t)[0] as usize])
         }).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()

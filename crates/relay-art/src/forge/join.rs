@@ -78,6 +78,8 @@ pub struct Strap<'a> {
     pub buckle: Option<f32>,
     pub rivets: bool,
     pub sewn: bool,
+    /// Where the same piece goes on past its two ends, from there: the middle of its thickness, and its way out.
+    pub on: [&'a [(V3, V3)]; 2],
 }
 
 /// A strap, riveted at its ends, with its buckle, the holes past it, a keeper and a pointed end that hangs over.
@@ -94,6 +96,12 @@ pub fn strap(s: &Strap, hide: &mut Skin, metal: &mut Skin, thread: &mut Skin) {
     let at = |k: f32| ((k * (n - 1) as f32).round() as usize).min(n - 1);
     let step = long / (n - 1) as f32;
     let way = |i: usize| unit(sub(line[(i + 1).min(n - 1)], line[i.saturating_sub(1)]));
+    let before = |of: &dyn Fn(&(V3, V3)) -> V3| -> Vec<V3> { s.on[0].iter().rev().map(of).collect() };
+    let after = |of: &dyn Fn(&(V3, V3)) -> V3| -> Vec<V3> { s.on[1].iter().map(of).collect() };
+    let whole = |l: &[V3], u: &[V3], ends: [bool; 2]| -> [Vec<V3>; 2] {
+        let put = |mid: &[V3], of: &dyn Fn(&(V3, V3)) -> V3| [if ends[0] { before(of) } else { Vec::new() }, mid.to_vec(), if ends[1] { after(of) } else { Vec::new() }].concat();
+        [put(l, &|x| x.0), put(u, &|x| x.1)]
+    };
     let sew = |thread: &mut Skin, l: &[V3], u: &[V3]| {
         for side in [-1f32, 1.] {
             let e: Vec<V3> = (0..l.len()).map(|i| { let w = unit(sub(l[(i + 1).min(l.len() - 1)], l[i.saturating_sub(1)])); add(l[i], add(mul(cross(u[i], w), side * (s.wide / 2. - (s.wide * 0.12).clamp(0.0016, 0.003))), mul(u[i], t / 2.))) }).collect();
@@ -103,7 +111,8 @@ pub fn strap(s: &Strap, hide: &mut Skin, metal: &mut Skin, thread: &mut Skin) {
     match s.buckle {
         None => {
             let l: Vec<V3> = (0..n).map(|i| lift(i, t / 2.)).collect();
-            hide.band(&l, &up, |_| s.wide, t, true);
+            let [a, b] = whole(&l, &up, [true; 2]);
+            hide.band(&a, &b, |_| s.wide, t, true);
             if s.sewn { sew(thread, &l, &up) }
         }
         Some(k) => {
@@ -113,7 +122,8 @@ pub fn strap(s: &Strap, hide: &mut Skin, metal: &mut Skin, thread: &mut Skin) {
             let short: Vec<usize> = (0..=b).collect();
             let l: Vec<V3> = short.iter().map(|i| lift(*i, t / 2.)).collect();
             let u: Vec<V3> = short.iter().map(|i| up[*i]).collect();
-            hide.band(&l, &u, |_| s.wide, t, true);
+            let [a, w] = whole(&l, &u, [true, false]);
+            hide.band(&a, &w, |_| s.wide, t, true);
             if s.sewn { let m = l.len(); sew(thread, &l[..m.saturating_sub(1)], &u[..m.saturating_sub(1)]) }
             let over = ((s.wide * 2.1 / step) as usize).min(b.saturating_sub(1));
             let end = b - over;
@@ -125,9 +135,10 @@ pub fn strap(s: &Strap, hide: &mut Skin, metal: &mut Skin, thread: &mut Skin) {
             };
             let l: Vec<V3> = tail.iter().map(|i| lift(*i, high(*i))).collect();
             let u: Vec<V3> = tail.iter().map(|i| up[*i]).collect();
-            let all: f32 = l.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+            let [a, w] = whole(&l, &u, [false, true]);
+            let all: f32 = a.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
             // Its free end cut to a blunt point.
-            hide.band(&l, &u, |k| s.wide * 0.94 * (0.30 + 0.70 * (k * all / (s.wide * 0.55)).min(1.).powf(0.7)), t, true);
+            hide.band(&a, &w, |k| s.wide * 0.94 * (0.30 + 0.70 * (k * all / (s.wide * 0.55)).min(1.).powf(0.7)), t, true);
             if s.sewn { let from = (s.wide * 0.6 / step).ceil() as usize; if l.len() > from + 3 { sew(thread, &l[from..], &u[from..]) } }
             // Its tongue points away from where the long end comes in.
             let to = mul(way(b), -1.);

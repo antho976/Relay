@@ -2,6 +2,7 @@
 //! where something is to be put, cut along a line, and put back into the figure they came from.
 
 use crate::rig::{hang_on, Figure};
+use crate::tex::visage::LAYERS;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::{Data, Domain, Mesh};
 use std::collections::{BTreeMap, HashMap};
@@ -19,6 +20,8 @@ pub struct Point {
     pub mark: [f32; 2],
     /// On skin: how much of it is crust, and a number of the plate it is of.
     pub crust: [f32; 2],
+    /// On a person's head: where on the usual face it is ([`LAYERS`]). The paint of a face goes by that.
+    pub face: Option<[f32; 6]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -47,6 +50,9 @@ pub(super) fn mixed(a: &[(u16, f32)], b: &[(u16, f32)], t: f32) -> Vec<(u16, f32
     out
 }
 
+/// What a point that is on no face says of where on one it is.
+const OFF: [f32; 6] = crate::rig::human::figure::OFF;
+
 impl Point {
     pub fn between(a: &Point, b: &Point, t: f32) -> Point {
         let mut moves: Vec<(u16, V3)> = a.moves.iter().map(|m| (m.0, mul(m.1, 1. - t))).collect();
@@ -55,7 +61,8 @@ impl Point {
         let d = sub(b.at, a.at);
         let bend = (1. - t) * t * 0.5;
         let at = add(lerp(a.at, b.at, t), add(mul(a.up, -bend * dot(d, a.up)), mul(b.up, bend * dot(d, b.up))));
-        Point { at, up: unit(lerp(a.up, b.up, t)), hang: mixed(&a.hang, &b.hang, t), moves, mark: std::array::from_fn(|k| a.mark[k] + (b.mark[k] - a.mark[k]) * t), crust: std::array::from_fn(|k| a.crust[k] + (b.crust[k] - a.crust[k]) * t) }
+        Point { at, up: unit(lerp(a.up, b.up, t)), hang: mixed(&a.hang, &b.hang, t), moves, mark: std::array::from_fn(|k| a.mark[k] + (b.mark[k] - a.mark[k]) * t), crust: std::array::from_fn(|k| a.crust[k] + (b.crust[k] - a.crust[k]) * t),
+            face: a.face.zip(b.face).map(|(a, b)| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)).or(a.face).or(b.face) }
     }
 }
 
@@ -77,6 +84,7 @@ impl Soup {
         let mut moves: HashMap<u32, Vec<(u16, V3)>> = HashMap::new();
         for (k, s) in f.morphs.iter().enumerate() { for (v, d) in &s.moves { moves.entry(*v).or_default().push((k as u16, *d)) } }
         let marks = MARKS.map(|n| m.layer(n).and_then(|l| match &l.data { Data::F32(v) if l.domain == Domain::Point => Some(v.clone()), _ => None }));
+        let face = LAYERS.map(|n| m.f32s(n));
         let mut s = Soup::default();
         // Points in one place that hang alike are one, as a file may have them apart along a seam.
         let mut there: HashMap<([u32; 3], u16), u32> = HashMap::new();
@@ -87,7 +95,7 @@ impl Soup {
                 if to[v] == u32::MAX {
                     let key = (m.positions[v].map(f32::to_bits), f.skin[v][0].0);
                     to[v] = *there.entry(key).or_insert_with(|| {
-                        s.p.push(Point { at: m.positions[v], up: [0.; 3], hang: f.skin[v].iter().filter(|h| h.1 > 0.).copied().collect(), moves: moves.get(&(v as u32)).cloned().unwrap_or_default(), mark: [0, 1].map(|k| marks[k].as_ref().map_or(0., |m| m[v])), crust: [2, 3].map(|k| marks[k].as_ref().map_or(0., |m| m[v])) });
+                        s.p.push(Point { at: m.positions[v], up: [0.; 3], hang: f.skin[v].iter().filter(|h| h.1 > 0.).copied().collect(), moves: moves.get(&(v as u32)).cloned().unwrap_or_default(), mark: [0, 1].map(|k| marks[k].as_ref().map_or(0., |m| m[v])), crust: [2, 3].map(|k| marks[k].as_ref().map_or(0., |m| m[v])), face: face.iter().all(Option::is_some).then(|| face.map(|l| l.map_or(0., |l| l[v]))) });
                         s.p.len() as u32 - 1
                     });
                 }
@@ -287,6 +295,9 @@ impl Soup {
         for (k, n) in MARKS.iter().enumerate() {
             if k > 1 && self.p.iter().all(|p| p.crust == [0.; 2]) { continue }
             m.set_layer(n, Domain::Point, Data::F32(Arc::new(self.p.iter().map(|p| if k < 2 { p.mark[k] } else { p.crust[k - 2] }).collect())))
+        }
+        if self.p.iter().any(|p| p.face.is_some()) {
+            for (k, n) in LAYERS.iter().enumerate() { m.set_layer(n, Domain::Point, Data::F32(Arc::new(self.p.iter().map(|p| p.face.unwrap_or(OFF)[k]).collect()))) }
         }
         // The skin first, as it was: what is worn counts on from it.
         let first = m.vertices() as u32;

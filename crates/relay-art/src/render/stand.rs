@@ -33,7 +33,30 @@ pub fn floor(land: &Mesh, p: [f64; 2]) -> Option<f64> {
 
 /// `from` and `to` of a camera may be places on the map, (x, y): one stands `up` over the ground there, the other looks at it.
 pub fn on_ground(said: &mut Map<String, Value>, land: &Mesh, up: f64) {
-    let Some(c) = said.get_mut("camera").and_then(Value::as_object_mut) else { return };
+    match said.get_mut("camera") {
+        Some(Value::Array(all)) => all.iter_mut().filter_map(Value::as_object_mut).for_each(|c| one(c, land, up)),
+        Some(Value::Object(c)) => one(c, land, up),
+        _ => {}
+    }
+}
+
+/// The same asks with every place on the map made one in the air, so that a recipe's own can be read before there is a ground.
+pub fn as_if(said: &Map<String, Value>) -> Map<String, Value> {
+    let mut said = said.clone();
+    let lift = |c: &mut Map<String, Value>| {
+        let mut any = false;
+        for k in ["from", "to", "focus"] { if let Some(a) = c.get_mut(k).and_then(Value::as_array_mut).filter(|a| a.len() == 2) { a.push(json!(0.)); any = true } }
+        if any { c.remove("up"); }
+    };
+    match said.get_mut("camera") {
+        Some(Value::Array(all)) => all.iter_mut().filter_map(Value::as_object_mut).for_each(lift),
+        Some(Value::Object(c)) => lift(c),
+        _ => {}
+    }
+    said
+}
+
+fn one(c: &mut Map<String, Value>, land: &Mesh, up: f64) {
     let up = c.remove("up").and_then(|v| v.as_f64()).unwrap_or(up);
     for (k, over) in [("from", up), ("to", 0.), ("focus", 0.)] {
         let Some(p) = c.get(k).and_then(Value::as_array).filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_f64()?, a[1].as_f64()?])) else { continue };

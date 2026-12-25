@@ -81,7 +81,7 @@ class DesignLayoutTest {
         assertEquals(Sizing.Hug, hSizing(node("t", "p1", "text", w = 100.0)))
         assertEquals(Sizing.Fixed, wSizing(node("r", "p1", "rect").copy(wSizing = "stretchy")))
         assertEquals(LayoutMode.None, layoutMode(node("g", "p1", "group").copy(layout = "row")))
-        assertEquals(LayoutMode.Unknown, layoutMode(node("f", "p1", "frame").copy(layout = "grid")))
+        assertEquals(LayoutMode.Unknown, layoutMode(node("f", "p1", "frame").copy(layout = "masonry")))
         assertEquals(Pin.Both to Pin.Scale, pinsOf(node("r", "p1", "rect").copy(pinX = "left_right", pinY = "scale")))
         assertEquals(Pin.Start to Pin.Start, pinsOf(node("r", "p1", "rect").copy(pinX = "anchored")))
         assertEquals(60.0 to 20.0, followAxis(Pin.Scale, 30.0, 10.0, 100.0, 200.0))
@@ -102,8 +102,8 @@ class DesignLayoutTest {
             page,
             node("future", "p1", "component", 0.0, 0.0, 50.0, 50.0),
             node("inside", "future", "rect", 0.0, 0.0, 10.0, 10.0),
-            node("grid", "p1", "frame", 100.0, 0.0, 200.0, 100.0).copy(layout = "grid", wSizing = "hug"),
-            node("cell", "grid", "rect", 0.0, 0.0, 10.0, 10.0),
+            node("masonry", "p1", "frame", 100.0, 0.0, 200.0, 100.0).copy(layout = "masonry", wSizing = "hug"),
+            node("cell", "masonry", "rect", 0.0, 0.0, 10.0, 10.0),
             node("g", "p1", "group", 400.0, 0.0),
             node("known", "g", "rect", 0.0, 0.0, 10.0, 10.0),
             node("unknown", "g", "hologram", 500.0, 500.0, 10.0, 10.0),
@@ -117,7 +117,7 @@ class DesignLayoutTest {
         val placed = place(scene, "p1", Mono)
         assertNull(placed.rect("future"))
         assertNull(placed.rect("inside"))
-        assertEquals("a layout it does not know is a frame of its own size", Rect(100.0, 0.0, 200.0, 100.0), placed.rect("grid"))
+        assertEquals("a layout it does not know is a frame of its own size", Rect(100.0, 0.0, 200.0, 100.0), placed.rect("masonry"))
         assertNull(placed.rect("cell"))
         assertEquals("a group bounds what it can read", Rect(400.0, 0.0, 10.0, 10.0), placed.rect("g"))
         assertNull(placed.rect("unknown"))

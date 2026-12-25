@@ -122,6 +122,8 @@ pub(crate) fn act(this: Value, eval: &Evaluator, a: Act) -> anyhow::Result<()> {
 pub fn spot<'v>(v: Value<'v>, heap: Heap<'v>, what: &str) -> anyhow::Result<Spot> {
     match v.unpack_str() {
         Some(s) => {
+            let (s, up) = s.split_once('^').map_or((s, None), |(a, b)| (a, Some(b)));
+            if up.is_some_and(|o| crate::rig::upright(o).is_none()) { anyhow::bail!("{what}: after ^ go three numbers, metres in the world's axes, such as \"hand_r^0,0,.15\"") }
             let (s, round) = s.split_once('@').map_or((s, None), |(a, b)| (a, Some(b)));
             if round.is_some_and(|r| r.trim().parse::<f64>().is_err()) {
                 anyhow::bail!("{what}: after the @ go degrees round the bone, 0 in front, 90 outside, 180 behind: \"spine_04:.5@0\"");
@@ -202,10 +204,18 @@ fn other(name: &str) -> String {
     twin(name).unwrap_or_else(|| name.to_string())
 }
 
+fn s_of(s: &str) -> Spot { Spot::On(s.to_string()) }
+
 /// The same place on the other side: `upperarm_l:.4+.1,0,0@30`.
 fn across(s: &Spot) -> Spot {
     match s {
         Spot::At([x, y, z]) => Spot::At([-x, *y, *z]),
+        Spot::On(s) if s.contains('^') => {
+            let (on, off) = s.split_once('^').expect("it has one");
+            let Spot::On(on) = across(&Spot::On(on.to_string())) else { return s_of(s) };
+            let [x, y, z] = crate::rig::upright(off).unwrap_or_default();
+            Spot::On(format!("{on}^{},{y},{z}", -x))
+        }
         Spot::On(s) => {
             let (at, round) = s.split_once('@').map_or((s.as_str(), None), |(a, b)| (a, Some(b)));
             let (at, off) = at.split_once('+').map_or((at, None), |(a, b)| (a, Some(b)));
@@ -222,6 +232,20 @@ fn across(s: &Spot) -> Spot {
             Spot::On(to)
         }
     }
+}
+
+/// How reach() holds a hand: a word or a way for its palm, and for its fingers.
+fn held<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Option<crate::rig::palm::Held>> {
+    use crate::rig::palm::{way, Held, FINGERS, PALMS};
+    if b.get("palm").is_none() && b.get("fingers").is_none() { return Ok(None) }
+    if b.get("rot").is_some() { anyhow::bail!("reach() has palm= or fingers= and rot=, and each says how the hand is turned: take one of them") }
+    let left = crate::rig::check::is_left(&b.string("bone", "")?);
+    let one = |name: &str, all: &[&str]| -> anyhow::Result<Option<[f64; 3]>> {
+        let Some(v) = b.get(name) else { return Ok(None) };
+        let Some(w) = v.unpack_str() else { return vecn::<3>(v, heap, &b.what(name)).map(Some) };
+        way(w, all, left).map(Some).ok_or_else(|| anyhow::anyhow!("{} is {}, or a way (x, y, z) in the model's axes, not {w:?}", b.what(name), all.iter().map(|a| format!("{a:?}")).collect::<Vec<_>>().join(", ")))
+    };
+    Ok(Some(Held { palm: one("palm", &PALMS)?, fingers: one("fingers", &FINGERS)? }))
 }
 
 /// A place that may move: one spot, or `[(time, spot), ..]`.
@@ -337,7 +361,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     fn fat<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("fat", &["at", "much", "sag", "folds", "wide", "drop", "both"], 0, &args.items, &kwargs)?;
         let heap = eval.heap();
-        on(this, eval, |f, _| crate::star_flesh::fat(f, &b, heap))?;
+        on(this, eval, |f, span| crate::star_flesh::fat(f, &b, heap, &span))?;
         Ok(this)
     }
 
@@ -643,14 +667,12 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Clothes cut from the body's own skin over `bones` ("upperarm" is both, "spine" the whole back, "thigh:0.4" the first 0.4 of it), `out` metres off it. The skin under them is left out unless `hide` is False. `folds=1` gives them the creases a tailored piece of `fabric` has where the body bends.
     fn wear<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine"], 2, &args.items, &kwargs)?;
+        let b = bind("wear", &["mat", "bones", "out", "soft", "hide", "folds", "fabric", "crease", "seams", "pulls", "fine", "rings"], 2, &args.items, &kwargs)?;
         let much = b.f64("folds", 0.)?;
         if !(0. ..=3.).contains(&much) { anyhow::bail!("wear() `folds` is how much cloth there is to spare: 0 none, 1 a tailored jacket, 2 loose, 3 at most") }
         let creases = if much > 0. {
-            use crate::cloth::FABRICS;
             let name = b.string("fabric", "cotton")?;
-            let names: Vec<&str> = FABRICS.iter().map(|f| f.0).collect();
-            let bend = FABRICS.iter().find(|f| f.0 == name).ok_or_else(|| anyhow::anyhow!("wear() `fabric` {name:?}{}; there are {}", nearest(&name, &names).map(|n| format!(": did you mean {n:?}?")).unwrap_or_default(), names.join(", ")))?.1.bend;
+            let bend = crate::tex::words::fabric(&name).ok_or_else(|| anyhow::anyhow!("{}", crate::tex::words::no_fabric(&name, "wear() `fabric`: ")))?.1.bend;
             // What bends less readily creases more broadly.
             let wide = b.f64("crease", (0.022 * (bend / 1.5e-5f64).powf(0.15) * 1e4).round() / 1e4)?;
             if !(0.006..=0.12).contains(&wide) { anyhow::bail!("wear() `crease` is how broad a crease is, in metres: 0.006 to 0.12") }
@@ -660,7 +682,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
         } else if let Some(w) = ["fabric", "crease", "seams", "pulls", "fine"].iter().find(|w| b.get(w).is_some()) {
             anyhow::bail!("wear() `{w}` is of its creases: say folds=1 with it")
         } else { None };
-        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, span: Span::default() };
+        let g = Garment { creases, mat: b.string("mat", "")?, bones: texts(&b, "bones", eval.heap())?, out: above(b.f64("out", 0.008)?, "wear() `out`")?, soft: b.uint("soft", 2, 0)?.min(30), hide: b.bool("hide", true)?, rings: match b.get("rings") { None => None, Some(_) => Some(b.bool("rings", true)?) }, span: Span::default() };
         on(this, eval, |f, span| { f.clothes.push(Garment { span, ..g }); Ok(()) })?;
         Ok(this)
     }
@@ -681,13 +703,13 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A plate of armour that fits the body as it is so far: a ready piece ("breastplate", "pauldron_l"), or one of your own by `along` (the places its line goes through, upper end first), `over` (the bones whose skin it covers) and `hold` (what it hangs on). docs/ART.md, "Armour".
     fn plate<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "cusp", "wing", "hang", "straps", "strap", "under"];
+        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "full", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "every", "cusp", "wing", "hang", "straps", "strap", "under"];
         let b = bind("plate", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let (name, both) = (b.string("name", "")?, b.bool("both", false)?);
         let own = b.get("along").is_some();
         let which = if own { Vec::new() } else { crate::star_plate::named(std::slice::from_ref(&name))? };
-        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, own.then_some((name.as_str(), both)), heap, "plate()", &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -695,7 +717,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
     fn helmet<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("helmet", &["kind", "mat", "trim", "open", "thick", "rim", "roped", "border", "step", "rivets", "head", "fine", "hide"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { let p = crate::star_plate::helmet(f, &b, heap, &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -731,12 +753,12 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// Several ready pieces at once, put on in their order: a set ("full", "torso", "arms", "legs", "light"), pieces, or both. What else is said goes for all of them.
     fn armor<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "cusp", "straps", "strap", "under"];
+        const N: &[&str] = &["pieces", "mat", "trim", "without", "thick", "rim", "stiff", "keel", "flutes", "flute", "rivets", "fine", "hide", "out", "head", "border", "step", "roped", "every", "cusp", "straps", "strap", "under"];
         let b = bind("armor", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let without = crate::star_plate::named(&texts(&b, "without", heap)?)?;
         let which: Vec<String> = crate::star_plate::named(&texts(&b, "pieces", heap)?)?.into_iter().filter(|n| !without.contains(n)).collect();
-        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); Ok(()) })?;
+        on(this, eval, |f, span| { crate::star_plate::beneath(f, &b, &which, &span)?; let p = crate::star_plate::made(f, &b, &which, None, heap, "armor()", &span)?; f.plates.extend(p); crate::star_plate::order(&mut f.plates); Ok(()) })?;
         Ok(this)
     }
 
@@ -816,12 +838,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// How it is finished: as an asset is, `lods` shares of the triangles.
     fn done<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("done", &["ao", "sharp", "lods", "full"], 0, &args.items, &kwargs)?;
+        let b = bind("done", &["ao", "sharp", "lods", "full", "tris"], 0, &args.items, &kwargs)?;
         let lods = b.get("lods").map_or(Ok(Vec::new()), |v| list(v, eval.heap(), "done() `lods`"))?.into_iter().map(|v| num(v, "done() `lods`")).collect::<anyhow::Result<Vec<_>>>()?;
         if lods.iter().any(|l| *l <= 0. || *l >= 1.) {
             anyhow::bail!("done() `lods` are shares of the triangles, such as [.5, .2]");
         }
-        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)? };
+        let tris = b.get("tris").map(|v| num(v, "done() `tris`")).transpose()?;
+        if let Some(n) = tris.filter(|n| !(200. ..=5e6).contains(n)) { anyhow::bail!("done() `tris` is the most triangles all of it may have, 200 to 5 million, such as 60000, not {n}") }
+        let d = Finish { ao: b.f64("ao", 0.1)?.max(0.), sharp: b.f64("sharp", 60.)?, lods, full: b.bool("full", false)?, tris: tris.map(|n| n as u32) };
         on(this, eval, |f, _| { f.done = Some(d); Ok(()) })?;
         Ok(this)
     }
@@ -900,9 +924,10 @@ fn clip_methods(builder: &mut MethodsBuilder) {
 
     /// A hand or foot put at a place (or along `[(seconds, place), ..]`), its limb bent to suit, toward `pole`. `chain`: bones above it that bend. `body`: shoulder, back, hips, knees and heels help where they are too short, the feet staying and the weight over them.
     fn reach<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "chain", "body"], 2, &args.items, &kwargs)?;
+        let b = bind("reach", &["bone", "to", "pole", "start", "end", "fade", "rot", "palm", "fingers", "chain", "body"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let a = Act::Reach { bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30), body: b.bool("body", false)? };
+        let held = held(&b, heap)?;
+        let a = Act::Reach { held, bone: b.string("bone", "")?, to: way(b.get("to").unwrap_or(Value::new_none()), heap, "reach() `to`")?, pole: b.get("pole").map(|v| spot(v, heap, "reach() `pole`")).transpose()?, start: b.f64("start", 0.)?, end: b.get("end").map(|_| b.f64("end", 0.)).transpose()?, fade: b.f64("fade", 0.15)?, rot: b.get("rot").map(|_| b.v3("rot", [0.; 3], heap)).transpose()?, chain: b.uint("chain", 2, 1)?.min(30), body: b.bool("body", false)? };
         act(this, eval, a)?;
         Ok(this)
     }

@@ -102,7 +102,8 @@ impl Given {
 
     /// Its pose, and how much of each shape its face has.
     fn pose(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> (Vec<Trs>, Vec<f32>) {
-        let Some(c) = clip else { return (self.figure.rest(), Vec::new()) };
+        // With no clip its hands are shut on what they hold all the same.
+        let Some(c) = clip else { return (crate::rig::holds::standing(&self.figure), Vec::new()) };
         let (t, long) = (self.ask.time + cell.time, c.length());
         let t = if c.round_again() && long > 0. && t > long { t.rem_euclid(long) } else { t.clamp(0., long) };
         let (pose, t) = c.near(t, cell.off);
@@ -118,7 +119,7 @@ impl Given {
     }
 
     fn mesh(&self, clip: Option<&crate::rig::Clip>, cell: &Cell) -> Mesh {
-        if clip.is_none() {
+        if clip.is_none() && self.figure.holds.is_empty() {
             return self.figure.mesh.clone();
         }
         let (pose, amounts) = self.pose(clip, cell);
@@ -715,7 +716,17 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             camera.fit(whole, some.iter().copied(), mid, r)
         }
     };
-    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ask.floor_z.unwrap_or(lo[2]), r * 0.02) };
+    // The floor is under all of it, unless one goes into the ground where the others stand on it: a tree by its roots, a post.
+    let mut sunk = None;
+    let ground = ask.floor_z.unwrap_or_else(|| {
+        if matches!(ask.floor, Floor::None) || given.len() < 2 || lo[2] > -0.02 { return lo[2] }
+        let low = |i: usize| { let (g, clip) = (&given[i], &clips[i]); let (m, xf) = (g.mesh(*clip, &cells[0]), g.place(&cells[0])); m.corner_verts.iter().map(|v| xf.point(m.positions[*v as usize])[2]).fold(f32::MAX, f32::min) };
+        let lows: Vec<f32> = (0..given.len()).map(|i| if given[i].many.is_empty() && !given[i].beside { low(i) } else { f32::NAN }).collect();
+        if !lows.iter().any(|z| z.abs() < 0.01) { return lo[2] }
+        sunk = (0..given.len()).filter(|i| lows[*i] < -0.02).min_by(|a, b| lows[*a].total_cmp(&lows[*b])).map(|i| (given[i].figure.name.clone(), lows[i]));
+        if sunk.is_some() { 0. } else { lo[2] }
+    });
+    let eye = if matches!(ask.floor, Floor::None) { eye } else { eye.over(ground, r * 0.02) };
     // Hair is drawn by the strand where that shows, and else as a game has it, which costs far less.
     let near: Vec<bool> = given.iter().zip(&clips).map(|(g, clip)| g.combed.is_some() && (ask.exact || cells.iter().any(|c| g.shows_hair(*clip, c, &goes.as_ref().map_or_else(|| eye.clone(), |g| eye.gone(g, c.time)), ask.size[0])))).collect();
     let combed: Vec<Given> = if near.contains(&true) { given.iter().zip(&near).map(|(g, near)| match &g.combed { Some(f) if *near => Given { figure: f.clone(), combed: None, ..g.clone() }, _ => g.clone() }).collect() } else { Vec::new() };
@@ -732,6 +743,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     // A quick look has its air found coarsely.
     let fine = if ask.draft { 0.45 } else { 1. };
     let (mut notes, mut blur): (Vec<String>, f32) = (jumps, 0.);
+    if let Some((name, z)) = sunk { notes.push(format!("the floor is at z 0, where the others stand; {name} goes {:.2} m under it. floor={{\"z\": {:.2}}} lies under all of it", -z, (z * 100.).floor() / 100.)) }
     // Of each smoke, what it is like in each picture; and of what blows up, whose cloud is one.
     let under = if around.things { [(around.lo[0] + around.hi[0]) / 2., (around.lo[1] + around.hi[1]) / 2., around.lo[2]] } else { [0.; 3] };
     let smokes: Vec<mood::SmokeAsk> = ask.mood.smoke.iter().cloned().chain(fx.iter().filter(|a| a.kind == Kind::Explosion && a.smoke > 0.).map(|a| crate::fx::blast::cloud(a, under))).collect();
@@ -746,11 +758,10 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
     lights.extend(ask.lights.iter().map(|l| l.light(mid)));
     lights.extend(ask.mood.rays.iter().map(|x| x.light(mid, r, eye.back)));
     let world = world.map_or(set, Arc::new);
-    let ground = ask.floor_z.unwrap_or(lo[2]);
     let catch = matches!(ask.floor, Floor::Shadow(_)).then_some(Catch { z: ground - r * 1e-4, color: 0.3 });
     let paper = match (&ask.floor, floor) {
         // One that is gone round has no back to curve up at.
-        (Floor::Solid { curve, .. }, Some(m)) => Some((paper(ground - r * 1e-4, mid, r, eye.back, *curve && orbit.is_none_or(|g| (g.spin * cells[cells.len() - 1].time).abs() < 1.)), [m])),
+        (Floor::Solid { curve, .. }, Some(m)) => Some((paper(ground - r * 1e-4, mid, r, eye.back, *curve && orbit.is_none_or(|g| (g.spin * cells[cells.len() - 1].time).abs() < 1.)), backed(m))),
         _ => None,
     };
     // What a place is shown lighter by is found on the first of its pictures.
@@ -816,7 +827,7 @@ pub fn draw(given: &[Given], fx: &[FxAsk], ask: &Ask, world: Option<World>, floo
             let unseen: Vec<String> = puffs.iter().enumerate().take(ask.mood.smoke.len()).filter(|(_, p)| [0., 0.5, 1.].iter().all(|k| eye.see(add(p.at, [0., 0., p.size * k])).iter().any(|x| !(0. ..=1.).contains(x)))).map(|(i, p)| format!("smoke[{i}] is outside the picture: it starts at [{:.2}, {:.2}, {:.2}] and goes up {:.2} m; `from` a place in view, or `off`", p.at[0], p.at[1], p.at[2], p.size)).collect();
             let mut air = Air::new(mood::thin(&ask.mood, mid, r, ground, eye), puffs, fine);
             air.lamps(&mut lights, 26);
-            let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), bright, &mut lights)?;
+            let glows = shaped::glows(fx, given, &clips, c, &around, open, eye, ask.size[0], (all, whole[0]), bright, ask.tone == super::shoot::Tone::Agx, &mut lights)?;
             let least = 0.05 * eye.pixel(add(eye.at, mul(eye.back, -span[0].max(1e-6))), ask.size[0]);
             let moments: Vec<&[Thing]> = moments.iter().map(|m| &m[..]).collect();
             let shot = |more: super::meter::Look| { let exposure = (ask.exposure + more.stops).exp2(); Shot { size: ask.size, samples: ask.samples, noise: ask.noise, until: Some(until), seed: ask.seed, rules: rules(exposure), exposure, clean: ask.denoise } };
@@ -1038,6 +1049,15 @@ fn drawn_by(by_hand: &[String], all: usize) -> String {
     format!("{part}processor{}", if why.is_empty() { String::new() } else { format!(": {why}") })
 }
 
+/// What the floor is of, and what stands behind it. Boards and stones do not bend up a wall: where a floor with a
+/// picture ends, a plain sheet of its own tone goes on.
+fn backed(m: Material) -> Vec<Material> {
+    let Some(c) = &m.color_map else { return vec![m.clone(), m] };
+    let mean = c.mean();
+    let wall = Material { name: format!("{}, behind it", m.name), color: std::array::from_fn(|k| m.color[k] * mean[k]), rough: 0.95, ..Default::default() };
+    vec![m, wall]
+}
+
 /// A sheet of paper as a studio has it: flat under the subject, curving up behind it, too wide to see the end of.
 fn paper(z: f32, mid: V3, r: f32, back: V3, curve: bool) -> Mesh {
     let flat = back[0].hypot(back[1]);
@@ -1070,6 +1090,7 @@ fn paper(z: f32, mid: V3, r: f32, back: V3, curve: bool) -> Mesh {
         [if i.is_multiple_of(2) { -wide * r } else { wide * r }, along * r]
     }).collect();
     m.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    m.set_layer("mat", Domain::Face, Data::U32(Arc::new((0..tris.len()).map(|f| u32::from(curve && f >= 2)).collect())));
     m
 }
 
@@ -1181,7 +1202,7 @@ impl Said {
         } else {
             // What is looked at closely is not all of the subject; and under a sky the ground goes on past the picture on
             // every side: that is a view, not a thing cut off.
-            let view = ask.camera.on.is_some() || cut.len() == 4 || ask.sky.is_some() && cut.len() > 2;
+            let view = ask.camera.on.is_some() || cut.len() > 2 || self.cut[0] && self.cut[2] || self.cut[1] && self.cut[3];
             if !cut.is_empty() && !view && !(self.alone && part(self.blown) > 25.) {
                 find.push(format!("the subject is cut by the {} of the picture: a smaller camera fill, or leave out from, to and across", cut.join(" and ")));
             } else if coverage < 4. && !self.effect {

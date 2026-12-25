@@ -56,10 +56,11 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     ];
     if m.pits > 0. {
         // Eaten into it, in swarms. It is dark a little wider than it is dull: half metal and half dirt would shine brighter than either.
+        // Swarms first: where there is none the spots are not worked out.
         let spots = o.cloud(0.0024, 0.8, 0.4, 14);
         let swarm = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25).step(0.81 - 0.16 * age, 0.90 - 0.16 * age) * ((0.7 + age) * m.pits).min(1.);
-        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(spots.clone().step(0.55, 0.62) * swarm.clone()), multiply: true, ..Default::default() });
-        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(spots.step(0.62, 0.70) * swarm.step(0.5, 0.8)), ..Default::default() });
+        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(swarm.clone() * spots.clone().step(0.55, 0.62)), multiply: true, ..Default::default() });
+        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(swarm.step(0.5, 0.8) * spots.step(0.62, 0.70)), ..Default::default() });
     }
     if wear > 0. {
         // Scratches come together where it was knocked, a few deep and most faint; strewn evenly they are a pattern.
@@ -81,15 +82,26 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
 /// Steel by the way it was finished.
 pub(super) fn steel(o: &Of, kind: &str) -> Vec<Layer> {
     let l = o.0;
-    let c = l.color.unwrap_or_else(|| h("#bcbcbd"));
-    let mut v = metal(o, &Kept { tile: if kind == "brushed" { "brushed" } else { "polished" }, color: c, rough: 0.30, skin: h("#87827b"), by: 1., beaten: f64::from(kind == "plate"), pits: 1. });
-    if kind == "black" {
-        // Left as it came from the fire and oiled; bright only where it was rubbed or struck since.
+    let gun = matches!(kind, "blued" | "browned" | "parkerized");
+    let c = l.color.filter(|_| !gun).unwrap_or_else(|| h("#bcbcbd"));
+    let mut v = metal(o, &Kept { tile: if kind == "brushed" || gun { "brushed" } else { "polished" }, color: c, rough: 0.30, skin: h("#87827b"), by: 1., beaten: f64::from(kind == "plate"), pits: 1. });
+    // A skin made on the steel, no thicker than a breath: left as it came from the fire and oiled, or given to a gun against rust. How it goes
+    // from its dark to its light, and how dull it is. It is bright only where it was rubbed or struck since.
+    let skin = match kind {
+        "black" => Some((["#34302e", "#454140", "#565250", "#6f675f"], 0.42)),
+        "blued" => Some((["#15181f", "#1c2029", "#262b36", "#5b5a5c"], 0.24)),
+        "browned" => Some((["#291a14", "#38241b", "#4a3022", "#75655a"], 0.38)),
+        "parkerized" => Some((["#2f322f", "#3d403c", "#4a4d48", "#6e6f6a"], 0.62)),
+        _ => None,
+    };
+    if let Some((tones, dull)) = skin {
         let at = v.iter().rposition(|x| x.color == one([0.030, 0.021, 0.016])).map_or(v.len(), |i| i + 2);
         let bare = Field::Edge(0.006).max(Field::mark("edge") * 0.8).max(Field::mark("use")) * (0.25 + 0.6 * l.wear) + (o.cloud(0.02, 0.7, 0.3, 27) + Field::Num(-0.5)) * 0.8 + (o.cloud(0.0035, 0.72, 0., 28) + Field::Num(-0.5)) * 0.35;
+        // The colour that was asked for is the skin's, and it stays as dark from place to place as it would be.
+        let tones: Vec<Rgb> = match l.color.filter(|_| kind != "black") { Some(c) => vec![shade(c, 0.75, 0.), c, shade(c, 1.3, 0.), to(shade(c, 1.9, 0.2), h("#8a7f74"), 0.25)], None => tones.iter().map(|t| h(t)).collect() };
         v.insert(at, o.on("tarnish", Layer {
-            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.55, 0.4, 24), 0.8), (o.cloud(0.012, 0.72, 0., 25), 0.35)]), vec![h("#34302e"), h("#454140"), h("#565250"), h("#6f675f")])),
-            rough: Some(o.cloud(0.08, 0.6, 0.3, 26) * 0.2 + Field::Num(o.rough(0.42) - 0.1)),
+            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.55, 0.4, 24), 0.8), (o.cloud(0.012, 0.72, 0., 25), 0.35)]), tones)),
+            rough: Some(o.cloud(0.08, 0.6, 0.3, 26) * 0.2 + Field::Num(o.rough(dull) - 0.1)),
             metal: Some(Field::Num(0.95)),
             mask: Some(bare.step(0.62, 0.40)),
             ..Default::default()

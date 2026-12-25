@@ -49,6 +49,9 @@ pub enum Kind {
     Knots,
     /// 1 where a part is cut across its longest way.
     End,
+    /// Wood that is joined of boards ([`super::planks`]): 1 where two meet, down to 0 four millimetres off; and a number of each board's own.
+    Joint,
+    Board,
     /// Veins of a stone that was folded while soft: sheets that wander, thicken, thin out and run
     /// into each other. 1 in the middle of one, 0 half way to the next.
     Veins,
@@ -75,6 +78,13 @@ pub struct Pattern {
     /// Drawn by a fine tile ([`super::grain`]), so here only its middle.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fine: bool,
+    /// Wood: how wide the boards are that it is joined of, in metres; 0 for what is not wood.
+    #[serde(skip_serializing_if = "no")]
+    pub boards: f64,
+}
+
+fn no(x: &f64) -> bool {
+    *x == 0.
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -190,7 +200,7 @@ impl std::ops::Mul<f64> for Field {
 
 impl Pattern {
     pub fn new(kind: Kind, size: f64) -> Pattern {
-        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0., fine: false }
+        Pattern { kind, size, stretch: [1.; 3], octaves: 5, rough: 0.5, warp: 0., seed: 1, share: 0.5, wide: 0., shift: 0., fine: false, boards: 0. }
     }
 }
 
@@ -235,6 +245,16 @@ impl Field {
             Field::Noise(p) => f(p),
             Field::Op { of, .. } => of.iter_mut().for_each(|x| x.patterns(f)),
             Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.patterns(f),
+            _ => {}
+        }
+    }
+
+    /// The same where hands, feet and straps rub as `by` says, over what the shape itself is marked with.
+    pub fn used(&mut self, by: &Field) {
+        match self {
+            Field::Mark(n) if n == "use" => *self = Field::mark("use").max(by.clone()),
+            Field::Op { of, .. } => of.iter_mut().for_each(|x| x.used(by)),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.used(by),
             _ => {}
         }
     }
@@ -346,6 +366,8 @@ pub struct Scene {
     pub marks: Vec<(String, Vec<f32>)>,
     /// Painted height over what is round it, by how wide that is.
     pub relief: Vec<(f64, Vec<f32>)>,
+    /// How a carpenter would have made each thing, when a coat is wood.
+    pub planks: std::sync::Arc<super::planks::Planks>,
     /// How a mason would lay each part, when a coat has bricks.
     pub courses: Vec<super::courses::Courses>,
     /// A tile's side in metres, when the picture is to repeat.
@@ -354,6 +376,8 @@ pub struct Scene {
 
 /// What some marks say at each place of a batch, by which marks they are.
 type Hidden = (*const crate::hide::marks::Marks, Vec<[f32; crate::hide::marks::SAYS]>);
+
+type Net = ((*const crate::hide::marks::Marks, usize), Vec<f32>);
 
 /// Some places of the surface next to each other, of one material.
 #[derive(Default)]
@@ -374,6 +398,10 @@ pub struct Batch {
     pub lay: Vec<(u32, [f32; 2])>,
     /// The piece of cloth each place is on and where on it; empty when nothing asks.
     pub sewn: Vec<(u32, [f32; 2])>,
+    /// The piece of wood each is of; empty when nothing asks.
+    pub wood: Vec<u32>,
+    /// And where in its board, for boards so wide: every grain of the wood asks.
+    planed: std::cell::RefCell<Vec<Planed>>,
     /// How near each is to a seam, a hem and an edge.
     seamed: std::cell::OnceCell<Vec<super::sewn::Near>>,
     /// Which pixel.
@@ -384,6 +412,8 @@ pub struct Batch {
     lines: std::cell::RefCell<Vec<Option<Vec<[f32; 3]>>>>,
     /// And what the skin has at each: all its coats ask.
     hide: std::cell::RefCell<Vec<Hidden>>,
+    /// And the nets of folds in it, by which.
+    nets: std::cell::RefCell<Vec<Net>>,
     /// Where on a beast they are, and the locks and scales there.
     pub(super) hides: std::cell::RefCell<Vec<(u8, Vec<[f32; 4]>)>>,
 }
@@ -398,6 +428,9 @@ impl Batch {
         self.of.clear();
         self.lay.clear();
         self.sewn.clear();
+        self.wood.clear();
+        self.planed.get_mut().clear();
+        self.nets.get_mut().clear();
         self.seamed.take();
         self.at.clear();
         self.had.get_mut().clear();
@@ -423,6 +456,24 @@ fn smoothstep(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+/// Where a batch's places are in boards so wide.
+type Planed = (f64, std::rc::Rc<Vec<super::planks::At>>);
+
+impl Batch {
+    fn planed(&self, w: f64, s: &Scene) -> Option<std::rc::Rc<Vec<super::planks::At>>> {
+        if s.tile.is_none() && (self.wood.is_empty() || s.planks.all.is_empty()) { return None }
+        if let Some((_, had)) = self.planed.borrow().iter().find(|x| x.0 == w) { return Some(had.clone()) }
+        let none = super::planks::At { off: f32::MAX, ..Default::default() };
+        let all: Vec<super::planks::At> = (0..self.p.len()).map(|i| match s.tile {
+            Some(t) => super::planks::on_sheet(self.p[i], t, w, 0x0b0a),
+            None => s.planks.all.get(self.wood[i] as usize).map_or(none, |k| k.at(self.p[i], self.n[i], w)),
+        }).collect();
+        let all = std::rc::Rc::new(all);
+        self.planed.borrow_mut().push((w, all.clone()));
+        Some(all)
+    }
+}
+
 impl Pattern {
     /// The finest thing in it, in metres: finer than two pixels and it cannot be painted.
     pub fn finest(&self) -> f64 {
@@ -430,7 +481,7 @@ impl Pattern {
             Kind::Bricks | Kind::Brick => self.size,
             Kind::Scratches => self.wide,
             Kind::Strokes => self.size / noise::STREAKS as f64,
-            Kind::End => f64::MAX,
+            Kind::End | Kind::Joint | Kind::Board => f64::MAX,
             _ => self.size,
         }
     }
@@ -473,13 +524,16 @@ impl Pattern {
         let f = [0, 1, 2].map(|k| fit(size, st[k]));
         let (by, wrap) = (f.map(|f| f.0), [f[0].1, f[1].1, 0]);
         let octaves = (0..self.octaves.max(1)).take_while(|i| size / (1 << i) as f32 > 2. * b.px).count() as u32;
-        let place = |i: usize| -> V3 { std::array::from_fn(|k| b.p[i][k] * by[k]) };
+        // Wood is joined of boards, and each has its own; bark goes along the piece it is on.
+        let planed = if self.boards > 0. { b.planed(self.boards, s) } else { None };
+        let place = |i: usize| -> V3 { let p = match &planed { Some(w) if tile.is_none() => w[i].p, _ => b.p[i] }; std::array::from_fn(|k| p[k] * by[k]) };
         // In the part's own ways, its long one first, and each part from another place of the noise.
         let own = |i: usize| -> (V3, u32) {
             let f = s.frames.get(b.part[i] as usize).copied().unwrap_or(Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 0 });
             let d = sub(b.p[i], f.at);
             (f.axes.map(|a| dot(d, a)), f.seed)
         };
+        let own = |i: usize| -> (V3, u32) { match &planed { Some(w) => (w[i].p, w[i].seed), None => own(i) } };
         let n = b.p.len();
         let rich = noise::Rich { octaves: if self.octaves == 0 { noise::MOST } else { self.octaves }, gain: self.rough as f32, warp: self.warp as f32, seed, px: b.px / size };
         // Half lies over .5, a sixth over .66, one in forty over .82.
@@ -524,9 +578,11 @@ impl Pattern {
                 let mut from = 0;
                 // The parts lie in runs, and each has a noise of its own.
                 while from < n {
-                    let to = (from..n).find(|i| b.part[*i] != b.part[from]).unwrap_or(n);
-                    let seed = seed ^ own(from).1;
-                    let at = |i: usize| if tile.is_some() { [b.p[from + i][0] * along, b.p[from + i][1] * across, 0.] } else { let p = own(from + i).0; [p[0] / (size * long), p[1] / size, p[2] / size] };
+                    let to = match &planed { Some(w) => (from..n).find(|i| w[*i].seed != w[from].seed), None => (from..n).find(|i| b.part[*i] != b.part[from]) }.unwrap_or(n);
+                    // On a sheet every board begins at another place of the one noise, which comes round.
+                    let shift = if planed.is_some() && tile.is_some() { noise::unit(noise::hash(own(from).1 as i32, 3, 1, 9)) * 31. } else { 0. };
+                    let seed = if shift > 0. { seed } else { seed ^ own(from).1 };
+                    let at = |i: usize| if shift > 0. { let p = own(from + i).0; [p[0] * along + shift, p[1] * across + shift * 3., 0.] } else if tile.is_some() { [b.p[from + i][0] * along, b.p[from + i][1] * across, 0.] } else { let p = own(from + i).0; [p[0] / (size * long), p[1] / size, p[2] / size] };
                     let wrap = if tile.is_some() { [turns, rows, 0] } else { [0; 3] };
                     if self.rich() { noise::rich(at, noise::Rich { seed, ..rich }, wrap, &mut out[from..to]) } else { noise::fbm(at, octaves, seed, wrap, &mut out[from..to]) }
                     from = to;
@@ -537,11 +593,23 @@ impl Pattern {
             Kind::Rings | Kind::Knots => {
                 let (k, wild, knots) = (shown(size), self.share as f32 * 2., self.wide as f32);
                 for (i, out) in out.iter_mut().enumerate() {
-                    let (p, own) = if tile.is_some() { (b.p[i], 0) } else { own(i) };
-                    let (dark, knot) = noise::log(p, size, wild, knots, seed ^ own, tile.unwrap_or(0.));
+                    let (dark, knot) = match (tile, &planed) {
+                        (Some(t), Some(w)) if w[i].off < f32::MAX => (noise::sheet(w[i].p, size, wild, seed ^ w[i].seed, t), 0.),
+                        (Some(t), _) => noise::log(b.p[i], size, wild, knots, seed, t),
+                        _ => { let (p, own) = own(i); noise::log(p, size, wild, knots, seed ^ own, 0.) }
+                    };
                     *out = if self.kind == Kind::Knots { knot } else { 0.22 + (dark - 0.22) * k };
                 }
             }
+            Kind::Joint => match &planed {
+                Some(w) => { let (r, k) = (0.004f32.max(b.px * 2.5), (0.004 / (b.px * 2.5).max(1e-9)).min(1.)); (0..n).for_each(|i| out[i] = (1. - w[i].off / r).max(0.) * k) }
+                None => out.fill(0.),
+            },
+            Kind::Board => match &planed {
+                Some(w) => (0..n).for_each(|i| out[i] = noise::unit(noise::hash(w[i].seed as i32, 3, 7, 0x51))),
+                None => Field::Part.run(b, s, out),
+            },
+            Kind::End if !b.wood.is_empty() && !s.planks.all.is_empty() => (0..n).for_each(|i| out[i] = s.planks.all.get(b.wood[i] as usize).map_or(0., |w| w.end(b.n[i]))),
             Kind::End => (0..n).for_each(|i| out[i] = if tile.is_some() { 0. } else { s.frames.get(b.part[i] as usize).map_or(0., |f| smoothstep((dot(b.n[i], f.axes[0]).abs() - 0.6) / 0.25)) }),
             Kind::Scratches => {
                 let wide = (self.wide as f32).max(b.px * 1.2);
@@ -599,6 +667,24 @@ impl Pattern {
 }
 
 impl Field {
+    /// How much work it is, roughly: noise by its layers, and what is only looked up next to nothing.
+    fn dear(&self, s: &Scene) -> u32 {
+        match self {
+            Field::Num(_) => 0,
+            Field::Mark(name) => u32::from(s.marks.iter().any(|(n, _)| n == name)),
+            Field::Noise(p) => match p.kind {
+                Kind::Smooth => 2,
+                Kind::Fbm | Kind::Ridge if p.octaves > 0 => p.octaves + 1,
+                Kind::Fbm | Kind::Ridge => 8,
+                _ => 12,
+            },
+            Field::Op { of, .. } => of.iter().map(|f| f.dear(s)).sum(),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.dear(s),
+            Field::Ornament { .. } | Field::Sewn { .. } | Field::Hide { .. } | Field::Pelt { .. } | Field::Visage(_) | Field::Face { .. } | Field::Hairs { .. } => 12,
+            _ => 1,
+        }
+    }
+
     /// Its number at every place of a batch.
     pub fn run(&self, b: &Batch, s: &Scene, out: &mut [f32]) {
         let n = b.p.len();
@@ -649,10 +735,38 @@ impl Field {
             Field::Hide { of, is } => {
                 use crate::hide::marks::{Is, SAYS};
                 let Some(m) = of else { out.fill(0.); return };
-                if matches!(is, Is::Pore | Is::Grain) {
-                    let k = usize::from(*is == Is::Grain);
-                    let get = |v: u32| m.skin.get(v as usize).map_or(0., |x| x[k]);
-                    out.iter_mut().zip(&b.of).for_each(|(o, (v, w))| *o = (0..3).map(|j| get(v[j]) * w[j]).sum());
+                if let Some(k) = is.here() {
+                    let get = |v: u32| m.skin.get(v as usize).map_or(0., |x| x.is[k]);
+                    let much = |i: usize| { let (v, w) = &b.of[i]; (0..3).map(|j| get(v[j]) * w[j]).sum::<f32>() };
+                    let Some([apart, long, wide]) = is.net() else { out.iter_mut().enumerate().for_each(|(i, o)| *o = much(i)); return };
+                    // Several coats ask for each.
+                    if let Some((_, had)) = b.nets.borrow().iter().find(|x| x.0 == (std::sync::Arc::as_ptr(m), k)) { return out.copy_from_slice(had) }
+                    let apart = apart * m.s;
+                    let shown = smoothstep((apart / b.px.max(1e-9) - 2.) / 2.);
+                    if shown <= 0. || b.of.is_empty() || m.skin.is_empty() { out.fill(0.); return }
+                    // A line is no thinner than the pixels can hold.
+                    let wide = wide.max(1.5 * b.px / apart).min(0.6);
+                    let on: Vec<f32> = (0..n).map(much).collect();
+                    let way = |i: usize| {
+                        let (v, w) = &b.of[i];
+                        let first = m.skin.get(v[0] as usize).map_or([0.; 3], |h| h.way);
+                        let sum = (0..3).fold([0f32; 3], |s, j| { let d = m.skin.get(v[j] as usize).map_or([0.; 3], |h| h.way); add(s, mul(d, if dot(d, first) < 0. { -w[j] } else { w[j] })) });
+                        crate::hide::marks::flat(sum, b.n[i])
+                    };
+                    noise::furrows(|i| on[i] > 0.004, |i| (mul(b.p[i], 1. / apart), b.n[i], way(i)), [long, wide], 0x51e + k as u32, out);
+                    out.iter_mut().zip(on).for_each(|(o, k)| *o *= k * shown);
+                    b.nets.borrow_mut().push(((std::sync::Arc::as_ptr(m), k), out.to_vec()));
+                    return;
+                }
+                if *is == Is::Sunk {
+                    // As deep as they are large.
+                    let mut one = vec![0f32; n];
+                    out.fill(0.);
+                    for (net, deep) in [(Is::Folded, 0.085), (Is::Netted, 0.050)] {
+                        Field::Hide { of: of.clone(), is: net }.run(b, s, &mut one);
+                        let deep = deep * net.net().map_or(0., |x| x[0]) * m.s;
+                        out.iter_mut().zip(&one).for_each(|(o, x)| *o += x * deep);
+                    }
                     return;
                 }
                 if !m.charts.is_empty() || *is == Is::Drawn {
@@ -741,10 +855,13 @@ impl Field {
                 }
             }
             Field::Op { how, of } => {
-                let Some((first, rest)) = of.split_first() else { return out.fill(0.) };
-                first.run(b, s, out);
+                // Of two multiplied the cheaper goes first: where it is nothing the other is not worked out, and the product is the same.
+                let swap = *how == How::Mul && of.len() == 2 && of[1].dear(s) * 2 < of[0].dear(s);
+                if of.is_empty() { return out.fill(0.) }
+                let at = |i: usize| &of[if swap { 1 - i } else { i }];
+                at(0).run(b, s, out);
                 let mut two = vec![0.; n];
-                for f in rest {
+                for f in (1..of.len()).map(at) {
                     // Nothing times anything is nothing: a mark the shape does not have costs no noise.
                     if *how == How::Mul && out.iter().all(|x| *x == 0.) {
                         break;
@@ -825,9 +942,9 @@ mod tests {
         let b = Batch { px: 0.001, p: (0..n).map(place).collect(), n: vec![[0., 0., 1.]; n], flat: (0..n).map(|i| [place(i)[0], place(i)[1]]).collect(), part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
         for tile in [None, Some(1.)] {
             let s = Scene { tile, frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
-            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Scratches, Kind::Strokes] {
+            for kind in [Kind::Smooth, Kind::Fbm, Kind::Ridge, Kind::Cells, Kind::Cracks, Kind::Spots, Kind::Grit, Kind::Crystals, Kind::Facets, Kind::Fibres, Kind::Wood, Kind::Rings, Kind::Knots, Kind::Joint, Kind::Board, Kind::Scratches, Kind::Strokes] {
                 for (octaves, rough, warp) in [(5, 0.5, 0.), (0, 0.7, 0.5)] {
-                    let p = Pattern { octaves, rough, warp, wide: 0.4, ..Pattern::new(kind, 0.05) };
+                    let p = Pattern { octaves, rough, warp, wide: 0.4, boards: 0.15, ..Pattern::new(kind, 0.05) };
                     let (mut plain, mut wide) = (vec![0.; n], vec![0.; n]);
                     p.work(&b, &s, &mut plain);
                     p.run(&b, &s, &mut wide);
@@ -836,5 +953,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_product_is_the_same_whichever_is_worked_out_first() {
+        let n = 61;
+        let b = Batch { px: 0.001, p: (0..n).map(|i| [i as f32 * 0.0137, i as f32 * 0.011, 0.]).collect(), n: vec![[0., 0., 1.]; n], part: vec![0; n], at: (0..n as u32).collect(), ..Default::default() };
+        let s = Scene { frames: vec![Frame { at: [0.; 3], axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], seed: 5 }], ..Default::default() };
+        let (dear, cheap) = (Field::Noise(Pattern { octaves: 0, ..Pattern::new(Kind::Fbm, 0.05) }), Field::Axis(0).step(0.3, 0.5));
+        assert!(cheap.dear(&s) < dear.dear(&s));
+        let of = |f: Field| { b.had.borrow_mut().clear(); let mut out = vec![0.; n]; f.run(&b, &s, &mut out); (out, b.had.borrow().len()) };
+        let ((one, _), (two, _)) = (of(dear.clone() * cheap.clone()), of(cheap * dear.clone()));
+        let (d, _) = of(dear.clone());
+        assert!(one == two && (0..n).all(|i| one[i] == d[i] * smoothstep((b.p[i][0] - 0.3) / (0.5f64 - 0.3) as f32)), "{one:?}");
+        // And where the cheap one is nothing the dear one is not worked out.
+        assert_eq!(of(dear * Field::mark("broken")).1, 0);
     }
 }

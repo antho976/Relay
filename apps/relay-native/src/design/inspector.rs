@@ -458,6 +458,8 @@ impl Board {
                     Layout::Column => "column",
                     Layout::Row => "row",
                     Layout::Wrap => "wrap",
+                    // An agent's: no key of its own here.
+                    Layout::Grid => "grid",
                 }),
                 move |v| {
                     if let Some(b) = weak.upgrade() {
@@ -469,9 +471,9 @@ impl Board {
                 let pad = first.padding_edges();
                 let weak = Rc::downgrade(&b);
                 let weak2 = Rc::downgrade(&b);
-                let wraps = mode == Layout::Wrap;
+                let wraps = matches!(mode, Layout::Wrap | Layout::Grid);
                 sec.append(&pair(
-                    stored_number("@gap", first.gap.or(Some(0.0)), if wraps { "Gap along a line" } else { "Gap between children" }, move |v| {
+                    stored_number("@gap", first.gap.or(Some(0.0)), if mode == Layout::Grid { "Gap between columns" } else if wraps { "Gap along a line" } else { "Gap between children" }, move |v| {
                         if let Some(b) = weak.upgrade() {
                             b.set_selected(set(&[("gap", json!(v))]));
                         }
@@ -506,7 +508,7 @@ impl Board {
                 if wraps {
                     let weak = Rc::downgrade(&b);
                     // Shows the gap along a line while unset, which is what it takes then.
-                    sec.append(&labelled("Lines", stored_number("@gap", first.row_gap.or(first.gap).or(Some(0.0)), "Gap between lines", move |v| {
+                    sec.append(&labelled(if mode == Layout::Grid { "Rows" } else { "Lines" }, stored_number("@gap", first.row_gap.or(first.gap).or(Some(0.0)), if mode == Layout::Grid { "Gap between rows" } else { "Gap between lines" }, move |v| {
                         let v = v.max(0.0);
                         if let Some(b) = weak.upgrade() {
                             b.set_selected(set(&[("row_gap", json!(v))]));
@@ -514,7 +516,7 @@ impl Board {
                         v
                     })));
                 }
-                let row_mode = matches!(mode, Layout::Row | Layout::Wrap);
+                let row_mode = matches!(mode, Layout::Row | Layout::Wrap | Layout::Grid);
                 let weak = Rc::downgrade(&b);
                 sec.append(&labelled(
                     "Along",
@@ -530,6 +532,8 @@ impl Board {
                             Justify::Center => "center",
                             Justify::End => "end",
                             Justify::SpaceBetween => "space_between",
+                            Justify::SpaceAround => "space_around",
+                            Justify::SpaceEvenly => "space_evenly",
                         }),
                         move |v| {
                             if let Some(b) = weak.upgrade() {
@@ -553,6 +557,7 @@ impl Board {
                             Items::Center => "center",
                             Items::End => "end",
                             Items::Stretch => "stretch",
+                            Items::Baseline => "baseline",
                         }),
                         move |v| {
                             if let Some(b) = weak.upgrade() {

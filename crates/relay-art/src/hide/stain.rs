@@ -4,7 +4,7 @@
 //! material they reach, in the order the recipe says them.
 
 use super::ground::{Foot, Ground};
-use super::marks::{chance, ease, flat, on, smooth, Dot, Is, Line, Marks, Spot, Stroke};
+use super::marks::{chance, ease, flat, on, smooth, Dot, Here, Is, Line, Marks, Spot, Stroke};
 use super::places::{word, Where};
 use super::{HideRecipe, Work};
 use crate::recipe::Span;
@@ -245,12 +245,12 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     for (i, at) in found.iter().enumerate() { laid(&mut w, h, at, h.seed.wrapping_mul(7919).wrapping_add(i as u32 * 101)) }
     let dead = h.kind == "dead";
     let skin = mesh.positions.par_iter().map(|p| {
-        let Some(f) = g.near(*p, 1e-4) else { return [0.; 2] };
+        let Some(f) = g.near(*p, 1e-4) else { return Here::default() };
         let hang = g.hang(&f);
         let on = found.iter().map(|w| w.on(&g, &f, &hang)).fold(0f32, f32::max);
         // Where the blood has gone from, or sunk to: eyes, lips, ears, the ends of the limbs.
         let ends = if dead { ["eyes", "lips", "ears", "toes", "knuckles"].iter().map(|n| word(&g, n, &f, &hang)).fold(0., f32::max) } else { 0. };
-        [on, ends * on]
+        Here { is: [on, ends * on, 0., 0., 0., 0., 0., 0.], ..Here::default() }
     }).collect();
     let Work { strokes, dots, .. } = w;
     let mut m = Marks::new(key, &strokes, dots);
@@ -318,7 +318,8 @@ fn coats(h: &StainRecipe, m: &Arc<Marks>) -> Vec<Layer> {
         }
         "grime" => {
             let c = h.color.unwrap_or([0.055, 0.040, 0.028]);
-            let folds = || (Field::Cavity(0.014).step(0.12, 0.62) + Field::Sunk { wide: 0.0035, by: 0.00025 } * 0.9).step(0., 1.);
+            // In a hollow of the shape it lies in patches, or the hollow would be a band painted on; in a fold it goes along the line.
+            let folds = || (Field::Cavity(0.014).step(0.14, 0.80) * (n(Kind::Fbm, 0.011, 84).step(0.34, 0.66) * 0.85 + num(0.15)) + Field::Sunk { wide: 0.0035, by: 0.00025 } * 0.9).step(0., 1.);
             let film = || n(Kind::Fbm, 0.045, 81).step(0.66 - 0.35 * much, 0.92 - 0.3 * much) * (n(Kind::Fbm, 0.006, 82) * 0.8 + num(0.2));
             let mask = |k: f64| (folds() * (0.35 + 0.6 * much) + film() * (0.25 + 0.65 * much)).step(0., 1.) * at() * k;
             vec![

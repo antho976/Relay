@@ -2,7 +2,7 @@
 //! in an asset with `a.add(cloth, mat)`. As everywhere, only what was asked is noted here;
 //! [`crate::cloth`] lets it fall.
 
-use crate::cloth::FABRICS;
+use crate::tex::words;
 use crate::cloth::wear::{EDGES, KINDS};
 use crate::recipe::{Cloth, Cut, CutOff, Fall, Hang, Pin, Shape, Solid, Trim, Wear};
 use crate::star_figure::{body_of, spot};
@@ -69,13 +69,7 @@ fn pins<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Vec<Pin>> {
 fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
     let heap = eval.heap();
     let name = b.string("fabric", usual)?;
-    let names: Vec<&str> = FABRICS.iter().map(|f| f.0).collect();
-    let Some((_, fabric, t)) = FABRICS.iter().find(|f| f.0 == name) else {
-        match nearest(&name, &names) {
-            Some(n) => anyhow::bail!("no fabric named {name:?}; did you mean {n}?"),
-            None => anyhow::bail!("no fabric named {name:?}; there is {}, each made stiffer or heavier with stiff= and heavy=", names.join(", ")),
-        }
-    };
+    let Some((_, fabric, t)) = words::fabric(&name) else { anyhow::bail!("{}", words::no_fabric(&name, "")) };
     let mut fabric = *fabric;
     let stiff = above(b.f64("stiff", 1.)?, &b.what("stiff"))?;
     // Wrinkles at the seams make a pillow, and those at the elbows a sleeve: what is blown up or worn is of the softer kinds.
@@ -321,7 +315,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
     /// A garment for a body: a kind (shirt, jacket, trousers, ..) for a Figure, or `cuts` where it ends, `[(edge, at, way past it), ..]`.
     /// `sleeve`, `leg`, `neck`: how far along each it goes, 0 to 1.
     fn wear<'v>(#[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
-        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain");
+        const N: &[&str] = with_common!("kind", "sleeve", "leg", "neck", "ease", "wide", "long", "skirt", "open", "cuts", "hold", "collar", "hood", "cuffs", "band", "placket", "torn", "pockets", "flaps", "lapels", "fly", "yoke", "loops", "pieces", "fit", "folds", "plain");
         let b = bind("cloth.wear", N, 0, &args.items, &kwargs)?;
         let heap = eval.heap();
         let kind = b.string("kind", "")?;
@@ -411,6 +405,7 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             hood: hood == "up",
             pieces,
             fit,
+            torn: match b.get("torn").map(|v| v.unpack_bool()) { None | Some(Some(false)) => 0., Some(Some(true)) => 0.5, _ => fault("cloth.wear() `torn`", b.f64("torn", 0.5)?, 0., 1.)? },
             folds: match (fit, b.get("folds")) { (None, None) => 0., (None, Some(_)) => anyhow::bail!("folds= is for clothes that arms and legs bend in, and {kind:?} hangs by its own"), _ => fault("cloth.wear() `folds`", b.f64("folds", 1.)?, 0., 3.)? },
             kind,
         };

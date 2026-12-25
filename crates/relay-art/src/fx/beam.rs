@@ -63,7 +63,7 @@ fn star(n: &Now, at: V3, w: f32, k: f32, seed: u32, out: &mut Vec<Line>) {
 
 /// Where it strikes: a flash, rays, rings that go out from it, and sparks that fly and fall.
 #[allow(clippy::too_many_arguments)]
-fn strike(n: &Now, at: V3, up: V3, w: f32, k: f32, seed: u32, off: f32, out: &mut Vec<Line>) {
+fn strike(n: &Now, at: V3, up: V3, w: f32, k: f32, seed: u32, off: f32, rings: bool, out: &mut Vec<Line>) {
     let a = n.ask;
     let (x, y) = square(up);
     let p = add(at, mul(up, w * 0.12));
@@ -71,7 +71,7 @@ fn strike(n: &Now, at: V3, up: V3, w: f32, k: f32, seed: u32, off: f32, out: &mu
     spark(out, p, [0.; 3], w * 1.05, mul(a.ramp[1], 1.3 * k));
     spark(out, p, [0.; 3], w * 0.42, mul(a.ramp[0], 7. * k));
     // Rings along what it strikes.
-    for i in 0..3 {
+    for i in 0..if rings { 3 } else { 0 } {
         let rate = n.times(0.7);
         let age = (n.phase() * rate + i as f32 / 3.).fract() + off / a.round * rate;
         let far = w * (0.35 + 2.6 * age.max(0.).powf(0.6));
@@ -205,7 +205,7 @@ pub fn beam(n: &Now) -> Glow {
         }
         if a.strike {
             let (p, [t, ..]) = c.at(1.);
-            strike(n, p, off_it(t), w, shake, seed ^ 0x57, off, &mut out);
+            strike(n, p, off_it(t), w, shake, seed ^ 0x57, off, true, &mut out);
         }
         g.lines.push(out);
     }
@@ -242,7 +242,8 @@ pub fn lightning(n: &Now) -> Glow {
     let u = |k: u32| luck(seed, 3, k);
     let beat = |from: f32, k: f32, fast: f32| if age < from { 0. } else { k * (-(age - from) * fast).exp() };
     let lit = beat(0., 1., 9.).max(beat(0.07 + 0.05 * u(0), 0.4 + 0.5 * u(1), 12.)).max(beat(0.17 + 0.08 * u(2), 0.7 * u(3), 14.)).max(beat(0., 0.3, 3.)) * (0.75 + 0.35 * u(4));
-    let mut g = Glow::default();
+    // What it lights is lit hard, and whiter than its own sheath.
+    let mut g = Glow { white: 0.45, soft: a.size * 2., ..Glow::default() };
     for k in 0..n.here.len() {
         let here = &n.here[k];
         let mut out = Vec::new();
@@ -285,11 +286,11 @@ pub fn lightning(n: &Now) -> Glow {
             }
         }
         if a.source {
-            star(n, here.at[0], w * 2.6, lit, seed ^ 0x3c, &mut out);
+            star(n, here.at[0], w * 1.1, lit, seed ^ 0x3c, &mut out);
         }
         if a.strike {
             let (p, [t, ..]) = c.at(1.);
-            strike(n, p, off_it(t), w * 4., lit, seed ^ 0x57, n.off(k), &mut out);
+            strike(n, p, off_it(t), w * 1.7, lit, seed ^ 0x57, n.off(k), false, &mut out);
         }
         g.lines.push(out);
     }
@@ -305,7 +306,7 @@ fn draw(out: &mut Vec<Line>, p: &[V3], w: f32, lit: f32, part: f32, ramp: [V3; 3
         out.push(Line { at: [p[i], p[i + 1]], r: [thin(i) * 0.5, thin(i + 1) * 0.5], c: [mul(ramp[0], 9. * k(i)), mul(ramp[0], 9. * k(i + 1))], dot: false, hides: 0. });
     }
     // What is wide is drawn along fewer places.
-    for (by, r, c) in [(4, 1.2, mul(ramp[1], 0.95)), (8, 6., mul(ramp[2], 0.32))] {
+    for (by, r, c) in [(4, 1.2, mul(ramp[1], 0.95)), (8, 3., mul(ramp[2], 0.24))] {
         for i in (0..n).step_by(by) {
             let j = (i + by).min(n);
             out.push(Line { at: [p[i], p[j]], r: [w * r * (0.4 + 0.6 * part); 2], c: [mul(c, k(i)), mul(c, k(j))], dot: false, hides: 0. });
@@ -393,7 +394,7 @@ pub fn stream(n: &Now) -> Glow {
         // Where it falls onto something it spreads out.
         let (p, [t, ..]) = c.at(1.);
         if a.strike && t[2] < -0.35 {
-            strike(n, p, off_it(t), w * 0.8, 0.5, seed ^ 0x57, off, &mut out);
+            strike(n, p, off_it(t), w * 0.8, 0.5, seed ^ 0x57, off, true, &mut out);
         }
         g.lines.push(out);
     }

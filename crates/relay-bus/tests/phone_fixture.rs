@@ -6,7 +6,7 @@
 //! uses it; changing the fixture runs the phone's tests, which fail until the phone reads it
 //! (feature-phone §4.1, W45's phone column).
 
-use relay_bus::design::{field_kinds, parse_color, Node, NodeKind, Styles, MAX_DEPTH, STYLE_FIELDS};
+use relay_bus::design::{field_kinds, parse_color, style_lays, Node, NodeKind, Styles, MAX_DEPTH, STYLE_FIELDS};
 use relay_bus::ops::design::GetOut;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -120,6 +120,7 @@ fn the_phone_reply_has_every_kind_field_and_value() {
         ("DesignGradientStop", "gradient.stops", under(&gradients, "stops")),
         ("DesignArc", "arc", under(&nodes, "arc")),
         ("DesignTextRun", "runs", under(&nodes, "runs")),
+        ("DesignAdjust", "adjust", under(&nodes, "adjust")),
         ("DesignMotion", "motion", motions.clone()),
         ("DesignKey", "motion.keys", under(&motions, "keys")),
         ("DesignTimeline", "timeline", under(&nodes, "timeline")),
@@ -237,7 +238,7 @@ fn the_phone_lays_a_style_on_the_kinds_the_engine_does() {
         .iter()
         .map(|field| {
             let kinds = field_kinds(field).unwrap_or_else(|| panic!("{field} has no kinds row"));
-            (field.to_string(), kinds.iter().map(|k| k.name().to_string()).collect())
+            (field.to_string(), kinds.iter().filter(|k| style_lays(*k, field)).map(|k| k.name().to_string()).collect())
         })
         .collect();
     if written != expected {
@@ -246,7 +247,7 @@ fn the_phone_lays_a_style_on_the_kinds_the_engine_does() {
             .map(|f| format!("  {:?}: {}", f, serde_json::to_string(&expected[*f]).unwrap_or_default().replace(',', ", ")))
             .collect();
         panic!(
-            "apps/relay-android/core/src/test/resources/design/style-kinds.json is not fields.rs's table; it should read\n{{\n{}\n}}\nand Look.kt's STYLE_KINDS with it",
+            "apps/relay-android/core/src/test/resources/design/style-kinds.json is not the kinds the engine lays each field on; it should read\n{{\n{}\n}}\nand Look.kt's STYLE_KINDS with it",
             lines.join(",\n")
         );
     }

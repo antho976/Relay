@@ -87,6 +87,39 @@ fn they_move_and_are_painted() {
     }
 }
 
+/// Its hide is not one colour of clay: its nose is red, with blood near the skin, and shines while the back is dull.
+#[test]
+fn its_hide_is_not_the_same_all_over() {
+    use relay_art::tex::{paint::pixels, Kind};
+    let f = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\nf.texture(tex.body(f, skin='#6a7048'), size=1024)\n");
+    // Painted, all of it is of one set; unpainted it says which part is which.
+    let plain = made("f = Figure('SK_A')\nf.human('ogre', tris=14000)\n");
+    let maps = f.maps.as_ref().unwrap();
+    let [color, orm] = [Kind::Color, Kind::Orm].map(|k| pixels(maps.get(k).unwrap()).unwrap());
+    let uv = f.mesh.v2s("uv").unwrap();
+    // The mean colour and roughness over the corners that lie within `r` of a place.
+    let near = |at: V3, r: f32| -> [f32; 4] {
+        let mut sum = [0f32; 5];
+        for (c, v) in f.mesh.corner_verts.iter().enumerate().filter(|(_, v)| len(sub(f.mesh.positions[**v as usize], at)) < r) {
+            let _ = v;
+            let px = |p: &(usize, Vec<[u8; 3]>)| p.1[(((1. - uv[c][1]) * p.0 as f32) as usize).min(p.0 - 1) * p.0 + ((uv[c][0] * p.0 as f32) as usize).min(p.0 - 1)];
+            let (a, b) = (px(&color), px(&orm));
+            [a[0] as f32, a[1] as f32, a[2] as f32, b[1] as f32, 1.].iter().zip(&mut sum).for_each(|(x, s)| *s += x);
+        }
+        assert!(sum[4] > 8., "nothing of it near {at:?}");
+        std::array::from_fn(|k| sum[k] / sum[4])
+    };
+    let red = |c: [f32; 4]| c[0] / c[1];
+    // Its jaw comes as far forward as its nose: the nose is looked for above that, between a quarter and a half of the way from the head's joint to the crown.
+    let (low, top) = (at(&f, "head")[2], of(&plain, "Head").iter().map(|p| p[2]).fold(0f32, f32::max));
+    let up = |z: f32| (z - low) / (top - low);
+    let nose = of(&plain, "Head").into_iter().filter(|p| p[0].abs() < 0.02 && (0.25..0.5).contains(&up(p[2]))).fold([0f32; 3], |a, p| if p[1] < a[1] { p } else { a });
+    let back = { let s = at(&f, "spine_04"); of(&plain, "Skin").into_iter().filter(|p| (p[2] - s[2]).abs() < 0.05 && p[0].abs() < 0.1).fold(s, |a, p| if p[1] > a[1] { p } else { a }) };
+    let (nose, back) = (near(nose, 0.05), near(back, 0.12));
+    assert!(red(nose) > red(back) * 1.05, "nose {nose:?}, back {back:?}");
+    assert!(nose[3] < back[3] - 12., "the nose is no wetter: {nose:?} beside {back:?}");
+}
+
 /// An orc stands with no neck to be seen from the side, and great hands hang half closed.
 #[test]
 fn an_orc_has_a_build_of_its_own() {
@@ -166,4 +199,36 @@ fn no_row_stays_turned_over() {
     let mut near = push(0.5);
     unfold(&at, &tris, |_| true, &mut near);
     assert_eq!(near, push(0.5));
+}
+
+/// Flesh hangs on a brute's face where its own jaw is, and does not come between its head and its body.
+#[test]
+fn a_brute_may_have_jowls() {
+    for kind in ["orc", "troll", "ogre"] {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=14000)\nf.fat(['jowls', 'chins'])\n"));
+        assert!(of(&f, "Head").len() > 1000, "{kind}");
+    }
+}
+
+/// Each is known by its black outline: the ogre is the widest at the belly, the troll the thinnest and most stooped, with
+/// hands at its knees, the orc the straightest, with a waist under its chest.
+#[test]
+fn each_has_an_outline_of_its_own() {
+    let of = |kind: &str| {
+        let f = made(&format!("f = Figure('SK_A')\nf.human('{kind}', tris=9000)\n"));
+        let tall = f.mesh.positions.iter().map(|p| p[2]).fold(0f32, f32::max);
+        let arm: Vec<bool> = f.joints.iter().map(|j| ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"].iter().any(|n| j.name.starts_with(n))).collect();
+        let (hip, chest) = (at(&f, "pelvis")[2], at(&f, "spine_05")[2]);
+        // How wide it is between two heights, its arms aside.
+        let wide = |lo: f32, hi: f32| f.mesh.positions.iter().zip(&f.skin).filter(|(p, s)| p[2] > lo && p[2] < hi && !s.iter().any(|(b, k)| arm[*b as usize] && *k > 0.3)).map(|(p, _)| p[0]).fold(0f32, f32::max) / tall;
+        let waist = (0..5).map(|k| { let z = hip + (chest - hip) * (0.25 + 0.1 * k as f32); wide(z, z + 0.02 * tall) }).fold(f32::MAX, f32::min);
+        // Its arm and hand, hung down from the shoulder, end so high.
+        let arms = ["upperarm_l", "lowerarm_l", "hand_l", "middle_03_l"].windows(2).map(|w| len(sub(at(&f, w[0]), at(&f, w[1])))).sum::<f32>();
+        [waist, (at(&f, "spine_01")[1] - at(&f, "head")[1]) / tall, (at(&f, "upperarm_l")[2] - arms) / at(&f, "calf_l")[2]]
+    };
+    let (orc, troll, ogre) = (of("orc"), of("troll"), of("ogre"));
+    println!("waist, stoop, hands over knees: orc {orc:?}, troll {troll:?}, ogre {ogre:?}");
+    assert!(ogre[0] > 1.25 * orc[0] && orc[0] > 1.1 * troll[0], "waists: ogre {ogre:?}, orc {orc:?}, troll {troll:?}");
+    assert!(troll[1] > orc[1] + 0.03 && ogre[1] > orc[1], "stoops: troll {troll:?}, ogre {ogre:?}, orc {orc:?}");
+    assert!(troll[2] < 1.15 && orc[2] > troll[2] + 0.15, "hands: troll {troll:?}, orc {orc:?}");
 }

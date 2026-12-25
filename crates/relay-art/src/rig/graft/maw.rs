@@ -238,7 +238,7 @@ pub fn cut(site: &mut Site, m: &Maw) -> Result<Vec<String>, String> {
         let s = mark[0].max(0.);
         let ids: Vec<u32> = pts.into_iter().enumerate().map(|(i, at)| {
             let hold = Point::between(&Point { at: [0.; 3], ..own[i].clone() }, &Point { at: [0.; 3], up: own[i].up, ..all.clone() }, ease(s * 1.6));
-            site.s.push(Point { at, up: [0.; 3], mark: [mark[0], turns[i]], hang: hold.hang, moves: hold.moves, crust: [0.; 2] })
+            site.s.push(Point { at, up: [0.; 3], mark: [mark[0], turns[i]], hang: hold.hang, moves: hold.moves, crust: [0.; 2], face: hold.face })
         }).collect();
         site.s.band(&before, &ids, mat, if mat == flesh { part } else { 0 });
         if j + 1 == count { fill(site.s, &ids) }

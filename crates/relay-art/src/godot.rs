@@ -118,7 +118,7 @@ fn material(m: &Value, worn: Option<&Worn>) -> Option<String> {
     let pbr = &m["pbrMetallicRoughness"];
     let base = three(&pbr["baseColorFactor"]).filter(|_| picture(Kind::Color).is_none()).unwrap_or([1.; 3]);
     let there = if m["alphaMode"] == "BLEND" { num(&pbr["baseColorFactor"][3], 1.) } else { 1. };
-    let (glass, soft, sheen) = (num(&ext("transmission")["transmissionFactor"], 0.), num(&own["soft"], 0.), three(&ext("sheen")["sheenColorFactor"]));
+    let (glass, soft, sheen) = (num(&ext("transmission")["transmissionFactor"], 0.), if own["soft_on"].is_null() { num(&own["soft"], 0.) } else { 0. }, three(&ext("sheen")["sheenColorFactor"]));
     let coat = num(&ext("clearcoat")["clearcoatFactor"], 0.);
     let cut = (m["alphaMode"] == "MASK").then(|| num(&m["alphaCutoff"], 0.5));
     let glow = three(&m["emissiveFactor"]).filter(|c| c.iter().any(|x| *x > 0.)).or(picture(Kind::Glow).map(|_| [1.; 3]));

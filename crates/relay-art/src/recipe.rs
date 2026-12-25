@@ -403,6 +403,9 @@ pub struct Wear {
     /// How much of the creases that wearing it leaves; 0 none.
     #[serde(skip_serializing_if = "is_none")]
     pub folds: f64,
+    /// How ragged its lower edges are, 0 to 1; 0 cut straight.
+    #[serde(skip_serializing_if = "is_none")]
+    pub torn: f64,
 }
 
 fn is_none(x: &f64) -> bool { *x == 0. }
@@ -554,6 +557,9 @@ pub struct AssetRecipe {
     /// Land, water, a rock, a tree, or anything a cover lies on: as large as it is, and never painted by itself.
     #[serde(skip)]
     pub scenic: bool,
+    /// Where it is handled, 0 to 1: in its materials once it is done.
+    #[serde(skip)]
+    pub used: Vec<crate::tex::field::Field>,
     pub span: Span,
 }
 
@@ -734,6 +740,9 @@ pub struct Garment {
     /// How it creases; none: it lies as the skin does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub creases: Option<Creases>,
+    /// It ends in a row of rings; none: if it is mail by its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rings: Option<bool>,
     #[serde(skip)]
     pub span: Span,
 }
@@ -904,6 +913,8 @@ pub struct PlateRecipe {
     /// Metres its upper and lower ends turn out, and its middle swells.
     pub flare: [f64; 2],
     pub bulge: f64,
+    /// Where that is fullest, a share of its length from its upper end.
+    pub full: f64,
     pub lames: u32,
     /// How much of each lame lies under the one above.
     pub lap: f64,
@@ -917,6 +928,8 @@ pub struct PlateRecipe {
     pub border: f64,
     pub step: f64,
     pub roped: f64,
+    /// Every lame has its edge of the trim, not only the great one and the outermost.
+    pub every: bool,
     pub cusp: f64,
     /// A fan of plate at the side that looks away from the body: how much taller, how much farther round, how far out.
     pub wing: [f64; 3],
@@ -992,6 +1005,9 @@ pub struct Finish {
     /// Every triangle of its armour and fittings in the model itself, none only in its pictures.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub full: bool,
+    /// The most triangles it may have, all it wears with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tris: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1043,7 +1059,7 @@ pub enum Act {
     Key { bone: String, keys: Vec<KeyAt>, add: bool },
     Face { name: String, keys: Vec<(f64, f64)> },
     /// `body`: the rest of the body helps where the limb alone is too short.
-    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, chain: u32, body: bool },
+    Reach { bone: String, to: Vec<(f64, Spot)>, pole: Option<Spot>, start: f64, end: Option<f64>, fade: f64, rot: Option<[f64; 3]>, held: Option<crate::rig::palm::Held>, chain: u32, body: bool },
     Aim { bone: String, to: Vec<(f64, Spot)>, start: f64, end: Option<f64>, fade: f64, most: f64 },
     /// No bones: every stand found.
     Plant { bones: Vec<String>, start: f64, end: Option<f64>, fade: f64 },

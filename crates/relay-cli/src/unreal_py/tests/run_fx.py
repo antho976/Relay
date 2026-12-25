@@ -254,7 +254,7 @@ def declared(code):
 looks = {"hashlib": __import__("hashlib"), "unreal": unreal}
 exec(compile(open(os.path.join(SRC, "art_fx_looks.py")).read(), "art_fx_looks.py", "exec"), looks)
 for look, (on, reads, code, own) in [(look, (list(of) + [""])[:4]) for look, of in looks["FX_LOOKS"].items()]:
-    check(bool(own) == ("burns" in on), "M_FX_%s: what burns in it is said by itself" % look)
+    check(bool(own) == ("burns" in on or on == "decal"), "M_FX_%s: what burns in it is said by itself" % look)
     names = list(declared(code))
     given = set("X Glow Luck Core Main Edge More UV Behind Ahead P Eye Clock Hit Lean Normal".split()) | set(reads)
     check(not given & set(names) and (on == "mesh" or names), "M_FX_%s says anew what %s is" % (look, given & set(names)))
@@ -276,6 +276,14 @@ world.clear(), tags.clear()
 a = run(all_)
 check(not a["failed"] and not a["wrong"], a)
 check(not any(e.cls == "SceneDepth" for e in world["/Game/Relay/M_FX_Leaf"].nodes), "only what is seen through may read the depth of what is behind it")
+# What a look's code reads is handed to it, or made in it: the engine says no to the rest, and nothing here would.
+for path in [p for p in world if p.startswith("/Game/Relay/M_FX_")]:
+    for e in world[path].nodes:
+        if "code" in e.have:
+            code, pins = re.sub(r"//.*", "", e.have["code"]), [p.have["input_name"] for p in e.have.get("inputs", [])]
+            for name in ("Core", "Main", "Edge", "More", "UV", "Behind", "Ahead", "P", "Eye", "Clock", "Hit", "Lean", "Paint", "Coals", "Flow", "Film"):
+                used = re.search(r"(?<![\w.])%s(?!\w)" % name, code)
+                check(not used or name in pins or re.search(r"(?:float\d?\s|,\s)%s\s*=" % name, code), "%s reads %s, which nothing gives it" % (path, name))
 systems = [p for p in world if world[p].cls == "NiagaraSystem"]
 check(sorted(systems) == sorted("/Game/A/NS_" + f["effect"] for f in FACTS), systems)
 check(not asleep and not out, "%s would not run, %s was left" % (asleep, out))

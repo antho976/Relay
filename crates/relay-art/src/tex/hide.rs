@@ -547,7 +547,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let rim = if matches!(kind, "cat" | "lion") { h("#1d1716") } else { leather };
     if scaled { head = skin.clone() }
     head.push(Layer { color: one(leather), rough: Some(num(0.34)), height: Some(Field::noise(Kind::Cracks, 0.0026 * size.min(1.4), k.seed + 32).step(0., 0.4) * (0.00026 * size.min(1.4))), mask: Some(is(HideIs::Nose)), fill: 1., ..Default::default() });
-    head.push(Layer { color: one(to(rim, c.face, if scaled { 0.4 } else { 0.05 })), rough: Some(num(0.40)), mask: Some(is(HideIs::Lips) * 0.9), fill: 0.6, ..Default::default() });
+    head.push(Layer { color: one(to(rim, c.face, if scaled { 0.4 } else { 0.05 })), rough: Some(num(0.40)), mask: Some((is(HideIs::Lips) + (n(Kind::Fbm, 0.005 * size, 36) - num(0.5)) * 0.8).step(0.40, 0.80) * 0.92), fill: 0.6, ..Default::default() });
     let ball = of.hide.head.ball() as f64 * size;
     head.push(Layer { color: one(dark(rim, 0.8)), rough: Some(num(0.32)), mask: Some(is(HideIs::Lid).step(ball * if matches!(kind, "cat" | "lion") { 0.20 } else { 0.28 }, ball * 0.06)), ..Default::default() });
     skin.push(Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.006 * size, 33), vec![h("#1d1917"), h("#3a302b")])), rough: Some(num(0.7)), height: Some(Field::noise(Kind::Cells, 0.004 * size, k.seed + 34) * (0.0007 * size)), mask: Some(is(HideIs::Pad)), fill: 1., ..Default::default() });
@@ -570,6 +570,8 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     ];
     let wet = if matches!(kind, "wolf" | "bear" | "dragon" | "wyvern" | "raptor" | "dog" | "cat" | "lion" | "boar") { [h("#4a2326"), h("#8a4744"), h("#a85f58")] } else { [h("#7a3c3a"), h("#a86560"), h("#b87a72")] };
     let mouth = vec![Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.022 * size, 62), wet.to_vec())), rough: Some(num(0.26)), metal: Some(num(0.)), height: Some(n(Kind::Cells, 0.0035 * size, 63) * (3e-4 * size)), ..Default::default() },
+        // The lips' black turns in as far as the gum.
+        plate(one(rim), if matches!(kind, "horse" | "deer" | "rat") || scaled { num(0.) } else { is(HideIs::Lips) * 0.94 }),
         // Dark toward the throat, and pale over the ridge of the tongue and the palate.
         plate(one(to(wet[2], [0.86, 0.55, 0.50], 0.30)), is(HideIs::Out).step(0.055, 0.02) * is(HideIs::Ahead).step(0.55, 0.75) * 0.45),
         shade([0.22, 0.14, 0.14], is(HideIs::Ahead).step(0.62, 0.34))];

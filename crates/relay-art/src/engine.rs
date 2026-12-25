@@ -170,7 +170,8 @@ impl Default for Engine {
 
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: Default::default(), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
+        let disk = cache.disk.clone();
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -449,6 +450,12 @@ impl Engine {
                     }
                 }
             }
+            // What lies on a skin is painted: with no paint nothing of it is there, and nothing else would say so.
+            (None, _) if !(r.hides.is_empty() && r.stains.is_empty() && r.inks.is_empty()) => {
+                let mut b = Body { figure: body.figure.clone(), lods: body.lods.clone() };
+                b.figure.notes.push(crate::hide::UNPAINTED.into());
+                Arc::new(b)
+            }
             _ => body,
         };
         // In its shoes it stands higher: only now, for all that was fitted and painted was so barefoot.
@@ -598,6 +605,7 @@ impl Engine {
             std::iter::once(&mut figure).chain(&mut lods).for_each(|f| swayed.onto(f));
             hair.insert(0, key);
         }
+        let mut strips: Option<Arc<Vec<crate::groom::cards::Cards>>> = None;
         if !figure.grooms.is_empty() {
             // For a game: strips of it, on every version of the model.
             let shares = r.done.as_ref().map(|d| d.lods.clone()).unwrap_or_default();
@@ -610,8 +618,20 @@ impl Engine {
                 self.cards.put(key, c.clone());
                 c
             });
+            strips = Some(cards);
+        }
+        // No more triangles than were asked for, its hair's strips counted: last of all, as its pictures are baked from all of
+        // it and what swings and folds was worked out on all of it.
+        let hairs = strips.iter().flat_map(|c| c.iter()).filter_map(|c| c.lods.first()).map(|p| p.tris.len()).sum::<usize>();
+        if let Some(most) = r.done.as_ref().and_then(|d| d.tris).map(|n| (n as usize).saturating_sub(hairs).max(100)).filter(|n| figure.mesh.faces() > *n) {
+            let _now = crate::now::doing(&r.span.file, format!("{}: thinned to {} triangles", r.name, most + hairs));
+            let fewer = |f: &Figure, n: usize| f.fewer(n.max(4)).map_err(|message| RecipeError { at: r.span.clone(), message, fix: None });
+            figure = fewer(&figure, most)?;
+            for (l, s) in lods.iter_mut().zip(r.done.iter().flat_map(|d| &d.lods)) { *l = fewer(l, (most as f64 * s) as usize)? }
+        }
+        if let Some(c) = strips {
             let bald = figure.mesh.clone();
-            cards.iter().for_each(|c| c.onto(&mut figure, &mut lods));
+            c.iter().for_each(|c| c.onto(&mut figure, &mut lods));
             figure.bald = Some(Arc::new(crate::groom::cards::Bald::new(bald, &figure.mesh)));
         }
         if !names.fit(&figure) { return Ok(None) }
@@ -732,12 +752,8 @@ impl Engine {
                 let kept = (0..mesh.faces()).filter(|f| stays(*f)).flat_map(|f| mesh.face_verts(f).to_vec()).filter(|v| !std::mem::replace(&mut met[*v as usize], true)).filter_map(|v| on.get(v as usize).cloned()).collect();
                 mesh = mesh.select_faces(stays);
                 hangs = Some(kept);
-                // What was laid on a part, and is in its pictures alone, is found by whatever it lies on.
-                light.fine.iter().for_each(|x| {
-                    let mut m = x.2.as_ref().clone();
-                    if x.0 == crate::forge::light::LAID { let n = m.faces(); m.set_layer("part", relay_mesh::Domain::Face, relay_mesh::Data::U32(Arc::new(vec![own; n]))) }
-                    mesh.append(&m);
-                });
+                // What was laid on a part, and is in its pictures alone, says itself which that is.
+                light.fine.iter().for_each(|x| mesh.append(&x.2));
                 high = Some((mesh, mats));
             }
             if !t.high.is_empty() {
@@ -1044,7 +1060,8 @@ impl Engine {
                 let few: Vec<Arc<Mesh>> = parts.par_iter().zip(&is).map(|(p, is)| if *is { Arc::new(crate::forge::light::fewer(p, crate::forge::light::OFF)) } else { p.clone() }).collect();
                 let of = |l: &[Arc<Mesh>]| -> Vec<Mesh> { l.iter().map(|m| Mesh::clone(m)).collect() };
                 let (all, less) = (of(&parts), of(&few));
-                let told = crate::forge::light::laid(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &is);
+                let shown: Vec<bool> = asset.parts.iter().map(|p| asset.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))).collect();
+                let told = crate::forge::light::laid_on(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &is, &shown);
                 for (i, [on, gone]) in told.into_iter().enumerate().filter(|x| is[x.0]) {
                     let whole = std::mem::replace(&mut parts[i], few[i].clone());
                     if !gone.contains(&true) { whole_parts[i] = Some(whole); continue }

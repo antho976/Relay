@@ -77,8 +77,8 @@ class DesignPageTest {
     fun `the caption says what the phone leaves out, and only then`() {
         assertNull(omissionsText(Omissions()))
         assertEquals(
-            "Not drawn on the phone: blur on 2 layers · the glow of 1 layer · 1 SVG picture · 2 3D models · 3 layers from a newer Relay · 1 layer nested too deep.",
-            omissionsText(Omissions(blur = 2, glow = 1, svg = 1, unknown = 3, deep = 1, models = 2)),
+            "Not drawn on the phone: blur on 2 layers · the glow of 1 layer · 1 SVG picture · 2 3D models · some of the look of 2 layers · 3 layers from a newer Relay · 1 layer nested too deep.",
+            omissionsText(Omissions(blur = 2, glow = 1, svg = 1, unknown = 3, deep = 1, models = 2, plain = 2)),
         )
         assertEquals(
             "Some layers on this page move. The PC plays them; this outline shows them at rest.",

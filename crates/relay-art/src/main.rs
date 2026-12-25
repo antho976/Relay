@@ -73,7 +73,7 @@ fn main() -> ExitCode {
     };
     let eye = ["turn", "tilt", "zoom", "at"].map(|n| (n, opt(&format!("--{n}"))));
     let Some(cmd) = args.first().cloned() else { return usage() };
-    let rest: Vec<String> = args[1..].to_vec();
+    let mut rest: Vec<String> = args[1..].to_vec();
     let root_s = match root.canonicalize() {
         Ok(r) => r.to_string_lossy().to_string(),
         Err(e) => {
@@ -136,6 +136,10 @@ fn main() -> ExitCode {
         "rig" | "film" | "convert" | "render" | "effect" | "match" | "trace" | "review" | "brief" | "snap" | "show" if !rest.is_empty() => {
             // What more a call takes is the tool's own arguments, as one object.
             let at = if cmd == "convert" { 2 } else { 1 };
+            // A word alone is a picture's, a clip's or an effect's own name.
+            let named = |w: &String| !w.is_empty() && !w.contains(['=', '{']);
+            let one = if cmd == "render" { rest.get(at).filter(|w| named(w)).cloned() } else { None };
+            if let Some(n) = one { rest[at] = format!("name={n}") }
             let mut r = match more(rest.get(at..).unwrap_or_default()) {
                 Some(v) => v,
                 None => {

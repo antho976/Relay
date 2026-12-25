@@ -7,6 +7,7 @@
 use super::hand::{held_in, ready, Digits, Hand, Side, DIGITS, LEAST, MOST};
 use super::math::{axis, between, inv, norm, qmul, turn, Trs, Q, STILL};
 use crate::cloth::hit::Wall;
+use crate::forge::loft::HELD;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use relay_mesh::bvh::Bvh;
 use relay_mesh::Mesh;
@@ -44,13 +45,60 @@ pub struct Thing {
     pub dots: Vec<V3>,
     pub lo: V3,
     pub hi: V3,
+    pub handle: Option<Handle>,
+}
+
+/// What of a thing says that hands go there (`mark:held`), so that a guard, a pommel or a blade beside it is none of what is gripped.
+#[derive(Debug, Clone, Copy)]
+pub struct Handle {
+    /// Where the first hand goes, on its middle line.
+    pub at: V3,
+    pub way: V3,
+    /// How far it goes on from there each way, and how thick it is.
+    pub ends: [f32; 2],
+    r: f32,
+}
+
+impl Handle {
+    fn new(m: &Mesh) -> Option<Handle> {
+        let of = m.layer(HELD).filter(|l| l.domain == relay_mesh::Domain::Point)?;
+        let relay_mesh::Data::F32(v) = &of.data else { return None };
+        let all: Vec<(V3, f32)> = m.positions.iter().zip(v.iter()).filter(|x| *x.1 > 0.2).map(|(p, v)| (*p, 1f32.max(*v))).collect();
+        let first: Vec<V3> = m.positions.iter().zip(v.iter()).filter(|x| *x.1 > 0.8).map(|x| *x.0).collect();
+        if all.len() < 8 || first.is_empty() { return None }
+        let (mid, ways) = spread(&all);
+        let way = ways[0];
+        let along = |p: &V3| dot(sub(*p, mid), way);
+        let span = |l: &mut dyn Iterator<Item = f32>| l.fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        let (lo, hi) = span(&mut all.iter().map(|p| along(&p.0)));
+        let (a, b) = span(&mut first.iter().map(along));
+        let x = (a + b) / 2.;
+        let r = all.iter().map(|(p, _)| { let d = sub(*p, mid); len(sub(d, mul(way, dot(d, way)))) }).fold(0f32, f32::max);
+        Some(Handle { at: add(mid, mul(way, x)), way, ends: [lo - x, hi - x], r })
+    }
+
+    /// Where a hand so wide goes that is brought to a place: there, if that is on it; else where the first hand goes. All of it on the handle.
+    pub fn place(&self, near: V3, wide: f32) -> V3 {
+        let d = sub(near, self.at);
+        let x = dot(d, self.way);
+        let half = (wide * 0.56).min((self.ends[1] - self.ends[0]) / 2.);
+        let on = (self.ends[0] + half * 0.5..=self.ends[1] - half * 0.5).contains(&x) && len(sub(d, mul(self.way, x))) < self.r * 2.;
+        add(self.at, mul(self.way, if on { x } else { 0. }.clamp(self.ends[0] + half, (self.ends[1] - half).max(self.ends[0] + half))))
+    }
+
+    fn has(&self, p: V3) -> bool {
+        let d = sub(p, self.at);
+        let x = dot(d, self.way);
+        (self.ends[0]..=self.ends[1]).contains(&x) && len(sub(d, mul(self.way, x))) < self.r * 1.15
+    }
 }
 
 impl Thing {
     pub fn new(m: &Mesh) -> Option<Thing> {
         let (lo, hi) = m.bounds()?;
+        let handle = Handle::new(m);
         let m = m.triangulate();
-        Some(Thing { wall: Wall::new(&m), tree: Bvh::of(&m), dots: m.positions.to_vec(), lo, hi })
+        Some(Thing { wall: Wall::new(&m), tree: Bvh::of(&m), dots: m.positions.to_vec(), lo, hi, handle })
     }
 
     /// How far a point is over its surface, below zero inside it; none past `most`.
@@ -93,7 +141,7 @@ impl Thing {
                 continue;
             }
             let c = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
-            if len(sub(c, at)) <= r { out.push((c, len(cross(sub(t[1], t[0]), sub(t[2], t[0]))) / 2.)) }
+            if len(sub(c, at)) <= r && self.handle.is_none_or(|h| h.has(c)) { out.push((c, len(cross(sub(t[1], t[0]), sub(t[2], t[0]))) / 2.)) }
         }
         out
     }
@@ -150,6 +198,7 @@ fn extent(p: impl Iterator<Item = V3>, at: V3, w: V3) -> [f32; 2] {
 
 /// `near`: where it is taken, about. `k`: how large the hand is. `told`: the way of the handle.
 pub fn shape(t: &Thing, near: V3, k: f32, told: Option<V3>) -> Shape {
+    let told = told.or(t.handle.map(|h| h.way));
     let size = mul(sub(t.hi, t.lo), 0.5);
     let whole = len(size) < 0.115 * k;
     let round = 0.052 * k;
@@ -803,6 +852,12 @@ fn told(h: &Hand, t: &Thing, kind: Kind, held: &Held, d: &Digits) -> [Option<[f3
 }
 
 impl Grip {
+    /// How far off the nearest finger is when none of them touches it: then nothing is held. A flat hand lies on it by its palm.
+    pub fn missed(&self, k: f32) -> Option<f32> {
+        if self.kind == Kind::Flat { return None }
+        self.off.iter().flatten().map(|o| if o[1] > 0. { 0. } else { o[0] }).reduce(f32::min).filter(|o| *o > 0.006 * k.max(0.6))
+    }
+
     /// What is wrong with it, short: which digits are off the thing or in it.
     pub fn wrong(&self, k: f32) -> Option<String> {
         let mm = |x: f32| format!("{:.1}", x * 1000.);
