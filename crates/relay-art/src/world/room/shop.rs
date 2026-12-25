@@ -6,8 +6,9 @@ use crate::model::Skin;
 use crate::tex::noise;
 use crate::world::kit::{Cut, Works, BOARD};
 use relay_mesh::math::{Xf, D3, V3};
-use relay_mesh::Mesh;
+use relay_mesh::{Data, Domain, Mesh};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::Arc;
 
 /// Something of it that opens, turns or comes out: a part of its own in the game, its origin on its pivot.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +43,8 @@ pub struct Shop {
     pub(in crate::world) cut: Cut,
     /// Where it shines from, when that is asked for: watts, and whether as a flame.
     pub lit: Option<Vec<(D3, f64, bool)>>,
+    /// Where fires burn, and how wide, deep and high.
+    pub fires: Vec<(D3, D3)>,
 }
 
 pub fn go(x: &Xf, p: D3) -> D3 { std::array::from_fn(|k| x.0[k][0] * p[0] + x.0[k][1] * p[1] + x.0[k][2] * p[2] + x.0[k][3]) }
@@ -121,15 +124,17 @@ pub struct Pad {
     pub quilt: f64,
     /// How round its corners are seen from above; 0 for what suits its edges.
     pub corner: f64,
+    /// Twice as many steps round its corners: for a back that stands where its outline is seen.
+    pub fine: bool,
 }
 
-impl Default for Pad { fn default() -> Pad { Pad { r: 0.03, crown: 0.02, bulge: 0.008, sag: 0., folds: 0.0035, tufts: Vec::new(), deep: 0.02, pipe: None, bow: 0., lumbar: 0., quilt: 0., corner: 0. } } }
+impl Default for Pad { fn default() -> Pad { Pad { r: 0.03, crown: 0.02, bulge: 0.008, sag: 0., folds: 0.0035, tufts: Vec::new(), deep: 0.02, pipe: None, bow: 0., lumbar: 0., quilt: 0., corner: 0., fine: false } } }
 
 impl Shop {
     pub fn new(seed: u64, level: u8, only: Only, open: f64, apart: f64) -> Shop {
         let mut w = Works::new(seed, 0x4007, level, MOST);
         w.apart = apart;
-        Shop { w, groups: Vec::new(), movers: Vec::new(), now: None, only, open, xf: Xf::IDENTITY, turn: 0, held: Vec::new(), cut: BOARD, lit: None }
+        Shop { w, groups: Vec::new(), movers: Vec::new(), now: None, only, open, xf: Xf::IDENTITY, turn: 0, held: Vec::new(), cut: BOARD, lit: None, fires: Vec::new() }
     }
 
     pub fn level(&self) -> u8 { self.w.level }
@@ -293,6 +298,29 @@ impl Shop {
         self.board(mat, [lo[0] + w, y, hi[1] - w], [hi[0] - w, y + t, hi[1]]);
     }
 
+    /// The profile of something turned: each run of points is one curve, and between two runs is a sharp line. Close steps
+    /// where it bends, none where it is straight.
+    pub fn runs(&self, runs: &[&[[f64; 2]]]) -> Vec<[f64; 2]> {
+        let near = 0.00035 * f64::from(1u32 << (2 * self.w.level.min(3)));
+        let mut out: Vec<[f64; 2]> = Vec::new();
+        for r in runs {
+            let p: Vec<[f64; 2]> = crate::model::curve::spline(&r.iter().map(|q| [q[0], 0., q[1]]).collect::<Vec<D3>>(), false, 12).iter().map(|q| [q[0].max(0.), q[2]]).collect();
+            // Of its points those stay without which the line would be off by more than `near`.
+            let mut keep = vec![false; p.len()];
+            let mut todo = vec![(0, p.len() - 1)];
+            while let Some((a, b)) = todo.pop() {
+                (keep[a], keep[b]) = (true, true);
+                let e = [p[b][0] - p[a][0], p[b][1] - p[a][1]];
+                let l = e[0].hypot(e[1]).max(1e-9);
+                let off = |i: usize| ((p[i][0] - p[a][0]) * e[1] - (p[i][1] - p[a][1]) * e[0]).abs() / l;
+                if let Some(m) = (a + 1..b).max_by(|i, j| off(*i).total_cmp(&off(*j))).filter(|m| off(*m) > near) { todo.push((a, m)); todo.push((m, b)) }
+            }
+            out.extend(p.iter().zip(&keep).filter(|q| *q.1).map(|q| *q.0));
+        }
+        out.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
+        out
+    }
+
     /// Turned on a lathe round z; the profile goes out and up from its foot.
     pub fn turned(&mut self, mat: &'static str, prof: &[[f64; 2]], seg: usize) {
         let g = self.group(mat);
@@ -412,6 +440,8 @@ impl Shop {
     }
 
     /// A place it gives light from.
+    pub fn burns(&mut self, at: D3, size: D3) { let x = self.pose(self.now); self.fires.push((go(&x, at), size)) }
+
     pub fn shines(&mut self, p: D3, watts: f64, flame: bool) {
         let at = go(&self.pose(self.now), p);
         if let Some(l) = &mut self.lit { l.push((at, watts, flame)) }
@@ -534,7 +564,7 @@ impl Shop {
         for (i, a) in o.tufts.iter().enumerate() { for b in &o.tufts[..i] { let l = (a[0] - b[0]).hypot(a[1] - b[1]); if l > 0.05 && (a[1] - b[1]).abs() > 0.03 && l < 0.21 { creases.push((*a, *b)) } } }
         let seed = (self.w.cut.next() * 1e6) as u32;
         // Even over the flats and close together over the round of each edge.
-        let steps_of = [3usize, 3, 2].map(|q| (q >> self.w.level.min(2)).max(1));
+        let steps_of = (if o.fine { [6usize, 6, 3] } else { [3, 3, 2] }).map(|q| (q >> self.w.level.min(2)).max(1));
         let n: [usize; 3] = std::array::from_fn(|k| (n[k].saturating_sub(steps_of[k])).max(if k == 2 { 1 } else { 3 }) + 2 * steps_of[k]);
         let run = |k: usize, i: usize| -> f64 {
             let steps = steps_of[k];
@@ -584,7 +614,8 @@ impl Shop {
                 let a = cy.atan2(cx);
                 let ray = (noise::smooth([(a * 5.5) as f32, (far * 6.) as f32, (u.signum() * 3. + v.signum()) as f32 + 0.5], seed, [0; 3]) as f64 - 0.5) * 2. * (-far / (0.45 * h[0].min(h[1])).max(0.05)).exp();
                 let e = cx.min(cy).min((h[2] - p[2].abs()).max(0.) + 0.01);
-                let along = if cx < cy { p[1] } else { p[0] };
+                // Measured on round a corner, or the folds of its two sides would meet there in a step.
+                let along = if o.fine { p[0] - p[1] * (u * v).signum() } else if cx < cy { p[1] } else { p[0] };
                 let short = (noise::smooth([(along * 38.) as f32, (e * 9.) as f32, 0.3 + (u.signum() + v.signum() * 2.) as f32], seed ^ 77, [0; 3]) as f64 - 0.5) * 2. * (-e / 0.035).exp() * (1. - (-e / 0.006).exp());
                 let broad = (noise::smooth([(p[0] * 7.) as f32, (p[1] * 7.) as f32, (p[2] * 4.) as f32], seed ^ 31, [0; 3]) as f64 - 0.5) * 2.;
                 let by = o.folds * (ray * 1.2 + short * 1.1 + broad * 0.8);
@@ -640,7 +671,8 @@ impl Shop {
             if let Some(pipe) = o.pipe.filter(|_| s.w.level < 2) {
                 for z in [1., -1.] {
                     // Close steps round each corner, longer ones between them.
-                    let (g, f) = ([h[0] - round, h[1] - round], [0., 0.2679, 0.5774, 1.]);
+                    let g = [h[0] - round, h[1] - round];
+                    let f: &[f64] = if o.fine { &[0., 0.1317, 0.2679, 0.4142, 0.5774, 0.7673, 1.] } else { &[0., 0.2679, 0.5774, 1.] };
                     let o: Vec<[f64; 2]> = [(1., -1.), (1., 1.), (-1., 1.), (-1., -1.)].into_iter().flat_map(|(sx, sy)| {
                         let half = |m: usize| if (m == 0) == (sx * sy < 0.) { f.iter().map(|q| [q * round, round]).collect::<Vec<_>>() } else { f.iter().map(|q| [round, q * round]).collect() };
                         half(0).into_iter().chain(half(1).into_iter().rev().skip(1)).map(move |c: [f64; 2]| [sx * (g[0] + c[0]), sy * (g[1] + c[1])]).collect::<Vec<_>>()
@@ -773,5 +805,20 @@ impl Shop {
         self.w.parts[part as usize].p.iter().fold([[f64::MAX; 3], [f64::MIN; 3]], |b, p| [std::array::from_fn(|k| b[0][k].min(p[k] as f64)), std::array::from_fn(|k| b[1][k].max(p[k] as f64))])
     }
 
-    pub fn mesh(mut self, part: u8) -> Mesh { self.w.lent(part as usize) }
+    pub fn mesh(mut self, part: u8) -> Mesh { self.lent(part) }
+
+    /// One part of it, taken out.
+    pub fn lent(&mut self, part: u8) -> Mesh {
+        let mut m = self.w.lent(part as usize);
+        if self.groups[part as usize].mat == "Fire" {
+            // How far inside a fire each place is: 1 over the middle of its bed, 0 where none of it goes.
+            let inside = |p: D3| self.fires.iter().map(|(at, size)| {
+                let [u, v, t] = [2. * (p[0] - at[0]) / size[0], 2. * (p[1] - at[1]) / size[1], (p[2] - at[2]) / size[2]];
+                (1. - 0.95 * (u * u + 0.45 * v * v) - 0.95 * t.max(0.)) * ((t + 0.16) / 0.16).clamp(0., 1.)
+            }).fold(0f64, f64::max);
+            let of: Vec<f32> = m.positions.iter().map(|p| inside(std::array::from_fn(|k| p[k] as f64)) as f32).collect();
+            m.set_layer("mark:fire", Domain::Point, Data::F32(Arc::new(of)));
+        }
+        m
+    }
 }

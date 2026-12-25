@@ -378,10 +378,22 @@ pub fn rug(s: &mut Shop, p: &Piece) {
     }
     if p.kind == "woven" || p.kind == "plain" {
         // Its fringe: knotted ends of the warp at its two short sides.
-        if s.level() < 2 { for sx in [-1., 1.] { let n = (d / 0.017) as usize; for k in 0..n {
+        if s.level() < 2 { for sx in [-1., 1.] { let plain = p.kind == "plain"; let n = (d / if plain { 0.0115 } else { 0.017 }) as usize; for k in 0..n {
             let v = -y + d * (k as f64 + 0.5) / n as f64;
             let (l, a) = (s.w.cut.from(0.055, 0.075), s.w.cut.from(-0.35, 0.35));
+            // Where the weave ends at that place: its edge is not straight.
+            let x = if p.kind != "plain" { x } else { (0..edge.len()).filter_map(|i| { let (a, b) = (edge[i], edge[(i + 1) % edge.len()]); ((a[1] > v) != (b[1] > v)).then(|| sx * (a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1]))) }).fold(f64::MIN, f64::max) };
+            let x = if x < w * 0.4 { w / 2. - 0.010 } else { x };
             let z = wave([sx * x, v]);
+            if plain {
+                // Loose ends of the warp: a knot at the weave, then thin and limp, each its own way, some over others.
+                let (l, a, c) = (s.w.cut.from(0.070, 0.105), s.w.cut.from(-0.45, 0.45), s.w.cut.from(-0.5, 0.5));
+                let up = s.w.cut.from(0.0018, 0.0042);
+                let line = [[-0.010, 0., z + t * 0.5], [0.0025, 0., z + t * 0.5], [0.010, 0.02 * a, z + t * 0.4], [l * 0.34, 0.16 * a + 0.10 * c, up], [l * 0.66, 0.50 * a + 0.12 * c, up * 0.8], [l, 0.95 * a - 0.16 * c, up * 0.7]];
+                let line: Vec<D3> = line.iter().map(|q| [sx * (x + q[0]), v + q[1] * l, q[2]]).collect();
+                s.taper("Fringe", &line, &|q| if q < 0.22 { 0.0030 } else { 0.0021 - 0.0006 * q }, 4);
+                continue;
+            }
             s.taper("Fringe", &[[sx * (x - 0.006), v, z + t * 0.5], [sx * (x + 0.012), v, z + t * 0.45], [sx * (x + l * 0.6), v + a * l * 0.4, 0.004], [sx * (x + l), v + a * l, 0.003]], &|q| if q < 0.22 { 0.0036 } else { 0.0026 + 0.0012 * q }, 5);
         } } }
     }

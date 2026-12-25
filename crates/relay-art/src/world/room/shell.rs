@@ -321,9 +321,32 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                     for r in band(&of, z, z + uz) {
                         let (a, b) = (x.max(r[0]) + 0.0015, (x + ux).min(r[1]) - 0.0015);
                         if b - a < 0.012 { continue }
-                        let q = [s.w.d.from(-0.7, 0.7), s.w.d.from(-0.5, 0.5), s.w.d.from(-0.0012, 0.0008)];
-                        if s.w.d.next() < 0.035 * age { continue }
-                        s.on(turned([(a + b) / 2., -0.0065 + q[2], z + uz / 2.], [q[0], 0., q[1]]), |s| s.block("Glazed", [-(b - a) / 2., 0., -uz / 2. + 0.0015], [(b - a) / 2., 0.010, uz / 2. - 0.0015], &c));
+                        // A whole one lies over the join, a hair before the half that the next piece begins with.
+                        let over = x < l - 0.01 && x + ux > l + 0.01 && r[1] > l - 0.001;
+                        let b = if over { x + ux - 0.0015 } else { b };
+                        let q = if over { [0., 0., -0.0030] } else { [s.w.d.from(-0.7, 0.7), s.w.d.from(-0.5, 0.5), s.w.d.from(-0.0012, 0.0008)] };
+                        if !over && s.w.d.next() < 0.035 * age { continue }
+                        s.on(turned([(a + b) / 2., -0.0065 + q[2], z + uz / 2.], [q[0], 0., q[1]]), |s| {
+                            let (hx, hz) = ((b - a) / 2., uz / 2. - 0.0015);
+                            s.block("Glazed", [-hx, 0., -hz], [hx, 0.010, hz], &c);
+                            // A few have cracked, each in its own line from one edge to another, and dirt has gone in.
+                            if s.level() > 0 || s.w.cut.next() > 0.03 + 0.055 * age { return }
+                            let (e, top) = (hx - 0.004, if s.w.cut.next() < 0.5 { 1. } else { -1. });
+                            let from = [s.w.cut.from(-0.75, 0.75) * e, top * (hz - 0.001)];
+                            let to = if s.w.cut.next() < 0.6 { [(from[0] + s.w.cut.from(-0.07, 0.07)).clamp(-e, e), -top * (hz - 0.001)] } else { [if from[0] < 0. { -hx + 0.001 } else { hx - 0.001 }, top * hz * s.w.cut.from(-0.8, 0.2)] };
+                            let d = [to[0] - from[0], to[1] - from[1]];
+                            let l = d[0].hypot(d[1]).max(1e-6);
+                            let n = [-d[1] / l, d[0] / l];
+                            let m = 6;
+                            let mut rows: [Vec<D3>; 2] = [Vec::new(), Vec::new()];
+                            for i in 0..=m {
+                                let t = i as f64 / m as f64;
+                                let off = if i == 0 || i == m { 0. } else { s.w.cut.from(-0.0032, 0.0032) };
+                                let wide = s.w.cut.from(0.00022, 0.00055);
+                                for (k, q) in [-1., 1.].into_iter().enumerate() { rows[k].push([from[0] + d[0] * t + n[0] * (off + q * wide), -0.00025, from[1] + d[1] * t + n[1] * (off + q * wide)]) }
+                            }
+                            s.sheet_of("Mortar", &rows);
+                        });
                     }
                 } }
             }

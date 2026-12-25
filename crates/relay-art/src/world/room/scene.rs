@@ -356,17 +356,28 @@ pub fn landscape(base: Mat, l: &Looks) -> Mat {
     lay(Paint::Ramp(brush(0.012, 14., 13) * 0.7 + Field::Near { points: vec![[0.10, 0., 0.20]], r: 0.22 } * 0.6 + Field::Num(-0.1), vec![h("#34465a"), h("#5d6e7e"), h("#c89a6a"), h("#f3cf8c")]), lake, 4e-4);
     lay(Paint::Ramp(brush(0.022, 1.2, 14), vec![h("#1d2114"), h("#38401f"), h("#6b6a30"), h("#8f8240")]), hill(0.165, 0.030, 0.22, 15), 9e-4);
     // The cottage: a wall, its roof, a chimney, a lit window.
-    // Its lines are the brush's too: none is ruled.
-    let (x, z) = (x.clone() + (brush(0.016, 1.4, 31) + Field::Num(-0.5)) * 0.011, z.clone() + (brush(0.018, 1.8, 32) + Field::Num(-0.5)) * 0.010);
-    let on = |lo: [f64; 2], hi: [f64; 2]| x.clone().step(lo[0], lo[0] + 0.002) * x.clone().step(hi[0], hi[0] - 0.002) * z.clone().step(lo[1], lo[1] + 0.002) * z.clone().step(hi[1], hi[1] - 0.002);
-    lay(Paint::Ramp(fine.clone(), vec![h("#6f6350"), h("#9c8b69"), h("#c9b588")]), on([0.175, 0.160], [0.275, 0.205]), 5e-4);
-    let slope = z.clone() + Field::Axis(0).curve(&[[0.160, 0.040], [0.200, 0.], [0.250, 0.], [0.290, 0.040]]);
-    lay(Paint::Ramp(fine.clone(), vec![h("#3d2018"), h("#6a3323"), h("#8d4f33")]), on([0.160, 0.203], [0.290, 0.260]) * slope.step(0.244, 0.241), 6e-4);
-    lay(Paint::One(h("#7a5a48")), on([0.252, 0.236], [0.264, 0.262]), 4e-4);
-    lay(Paint::One(h("#ffcf70")), on([0.198, 0.176], [0.210, 0.192]).max(on([0.238, 0.176], [0.250, 0.192])), 3e-4);
+    // Few strokes and sure ones: its lines waver by a hair and no more.
+    let (x, z) = (x.clone() + (brush(0.060, 1., 31) + Field::Num(-0.5)) * 0.004, z.clone() + (brush(0.060, 1., 32) + Field::Num(-0.5)) * 0.004);
+    let on = |lo: [f64; 2], hi: [f64; 2]| x.clone().step(lo[0], lo[0] + 0.0015) * x.clone().step(hi[0], hi[0] - 0.0015) * z.clone().step(lo[1], lo[1] + 0.0015) * z.clone().step(hi[1], hi[1] - 0.0015);
+    lay(Paint::One(h("#7a5a48")), on([0.250, 0.236], [0.263, 0.268]), 4e-4);
+    // Its front in the light, the side of it that looks away in shade.
+    lay(Paint::Ramp(fine.clone(), vec![h("#b39f78"), h("#c9b588"), h("#d8c69a")]), on([0.175, 0.158], [0.275, 0.206]), 5e-4);
+    lay(Paint::Ramp(fine.clone(), vec![h("#6a5f4e"), h("#7d705a")]), on([0.246, 0.158], [0.275, 0.206]), 5e-4);
+    let slope = z.clone() + x.clone().curve(&[[0.160, 0.040], [0.200, 0.], [0.250, 0.], [0.290, 0.040]]);
+    lay(Paint::Ramp(fine.clone(), vec![h("#6a3323"), h("#7d4029"), h("#8d4f33")]), on([0.162, 0.204], [0.288, 0.260]) * slope.step(0.2445, 0.243), 6e-4);
+    lay(Paint::One(h("#3a2018")), on([0.166, 0.2025], [0.284, 0.2070]), 3e-4);
+    // A door, two lit windows, a bar across each.
+    lay(Paint::One(h("#4a3222")), on([0.214, 0.158], [0.228, 0.186]), 3e-4);
+    lay(Paint::One(h("#ffcf70")), on([0.186, 0.174], [0.203, 0.193]).max(on([0.254, 0.174], [0.267, 0.193])), 3e-4);
+    lay(Paint::One(h("#5a3c26")), on([0.1935, 0.174], [0.1955, 0.193]).max(on([0.186, 0.1825], [0.203, 0.1845])), 2e-4);
     // The tree on the left, its crown in clumps with the light behind it.
     let ragged = (brush(0.05, 1., 16) + Field::Num(-0.5)) * 0.75 + (fine.clone() + Field::Num(-0.5)) * 0.35;
-    lay(Paint::One(h("#15120c")), (x.clone() + z.clone() * 0.10 + (brush(0.10, 0.3, 17) + Field::Num(-0.5)) * 0.03).curve(&[[-0.258, 0.], [-0.252, 1.], [-0.228, 1.], [-0.222, 0.]]) * z.clone().step(0.10, 0.12) * z.clone().step(0.46, 0.44), 6e-4);
+    // Its trunk leans and tapers, lit along the side that looks to the lake.
+    let lean = x.clone() + z.clone() * 0.10 + Field::Num(0.240) + (brush(0.16, 0.3, 17) + Field::Num(-0.5)) * 0.016;
+    let stem = |from: f64, to: f64| (lean.clone() + Field::Num(-(from + to) / 2.)).curve(&[[-9., 9.], [0., 0.], [9., 9.]]) + Field::Num(-(to - from) / 2.) + z.clone().curve(&[[0.10, -0.006], [0.16, 0.], [0.46, 0.008]]);
+    let tall = (z.clone() + (fine.clone() + Field::Num(-0.5)) * 0.05).step(0.112, 0.116) * z.clone().step(0.46, 0.44);
+    lay(Paint::Ramp(brush(0.03, 0.3, 19), vec![h("#120f0a"), h("#241c12")]), stem(-0.0135, 0.0135).step(0.0008, -0.0008) * tall.clone(), 6e-4);
+    lay(Paint::One(h("#6b5230")), stem(0.0050, 0.0125).step(0.0006, -0.0006) * tall * 0.8, 3e-4);
     for (at, r) in [([-0.315, 0.395], [0.070, 0.042]), ([-0.185, 0.410], [0.085, 0.048]), ([-0.260, 0.450], [0.105, 0.060]), ([-0.325, 0.495], [0.065, 0.045]), ([-0.200, 0.510], [0.080, 0.050]), ([-0.255, 0.555], [0.065, 0.045])] {
         // Each clump is dark below and catches the light on its top.
         lay(Paint::Ramp(brush(0.020, 1., 18) * 0.8 + (z.clone() + Field::Num(-at[1])) * 5. + Field::Num(0.06), vec![h("#10140c"), h("#232b14"), h("#3f4a20"), h("#7a7434")]), (Field::Ball { at: [at[0], 0., at[1]], r: [r[0], 9., r[1]] } + ragged.clone()).step(1.02, 0.97), 1.1e-3);

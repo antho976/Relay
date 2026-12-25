@@ -1,7 +1,7 @@
 //! Kitchens: units on a grid of 60 cm that stand side by side, from the hearth to the galley of a ship. A run is a
 //! list of units; its back is y = depth / 2, its fronts look to -y, and it is centred over x = 0.
 
-use super::light::blaze;
+use super::light::fire;
 use super::shop::{at, cut8, disc, rr, turned, Mover, Shop};
 use super::store::door;
 use super::table::drawer;
@@ -269,11 +269,20 @@ fn hearth(s: &mut Shop, w: f64) {
     for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x - 0.02, -x + 0.12) } else { (x - 0.12, x + 0.02) }; s.block("Wood", [a, -0.20, 1.415], [b, 0.31, 1.56], &Cut { bevel: 0.010, rough: 0.005, bulge: 0., grain: 1, knock: 0.4 }) }
     // Logs on two irons, embers under them.
     for sx in [-1., 1.] { let u = sx * w * 0.17; s.taper("Iron", &crate::model::curve::spline(&[[u, 0.15, z + 0.07], [u, -0.02, z + 0.075], [u, -0.13, z + 0.07], [u, -0.155, z + 0.14], [u, -0.15, z + 0.23]], false, 6), &|_| 0.009, 10); s.on(at([u, -0.15, z + 0.225]), |s| s.turned("Iron", &[[0.009, 0.], [0.020, 0.010], [0.022, 0.022], [0.014, 0.036], [0., 0.042]], 16)); s.taper("Iron", &[[u - 0.05, -0.15, z], [u, -0.14, z + 0.075], [u + 0.05, -0.15, z]], &|_| 0.008, 8) }
-    for (a, b, r) in [([-w * 0.27, 0.05, z + 0.115], [w * 0.26, 0.02, z + 0.125], 0.044), ([-w * 0.25, -0.055, z + 0.112], [w * 0.28, -0.05, z + 0.108], 0.037), ([-w * 0.20, -0.02, z + 0.185], [w * 0.22, 0.03, z + 0.195], 0.038)] { let d = s.w.d.from(0., 3.); s.taper("Charred", &(0..=14).map(|i| { let t = i as f64 / 14.; std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. }) }).collect::<Vec<D3>>(), &|t| r * (1. + 0.10 * (t * 11. + d).sin()), 14) }
+    for (a, b, r) in [([-w * 0.27, 0.05, z + 0.115], [w * 0.26, 0.02, z + 0.125], 0.044), ([-w * 0.25, -0.055, z + 0.112], [w * 0.28, -0.05, z + 0.108], 0.037), ([-w * 0.20, -0.02, z + 0.185], [w * 0.22, 0.03, z + 0.195], 0.038)] { let d = s.w.d.from(0., 3.); s.taper("Charred", &(0..=14).map(|i| { let t = i as f64 / 14.; std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. }) }).collect::<Vec<D3>>(), &|t| r * (1. + 0.10 * (t * 11. + d).sin()), 14);
+        // Where it burns its crust has cracked, and it glows in there.
+        for _ in 0..7 {
+            let (t, q) = (s.w.d.from(0.26, 0.74), s.w.d.from(-0.9, 1.2));
+            let (l, o) = (s.w.d.from(0.012, 0.030), r * (1. + 0.10 * (t * 11. + d).sin()) - 0.0035);
+            let c: D3 = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t + if k == 2 { 0.006 * (t * 7. + d).sin() } else { 0. });
+            s.on(turned([c[0], c[1] - o * q.cos(), c[2] + o * q.sin()], [-q.to_degrees(), 0., 0.]), |s| s.block("Ember", [-l, -0.0045, -0.007], [l, 0.004, 0.007], &Cut { bevel: 0.002, rough: 0.004, bulge: 0., grain: 0, knock: 0.6 }));
+        } }
     for _ in 0..46 { let (u, v) = (s.w.d.from(-0.24, 0.24) * w / 1.2, s.w.d.from(-0.12, 0.14)); let r = s.w.d.from(0.010, 0.026); let up = z + r * 0.5 + 0.03 * (1. - (u.abs() / (0.24 * w / 1.2)).powi(2)) * s.w.d.next(); let hot = s.w.d.next() < 0.55; s.block(if hot { "Ember" } else { "Charred" }, [u - r, v - r * 0.8, up - r * 0.6], [u + r, v + r * 0.8, up + r * 0.6], &Cut { bevel: r * 0.35, rough: r * 0.3, bulge: 0., grain: 0, knock: 0.4 }) }
-    s.shines([0., -0.17, z + 0.26], 105., true);
+    // Most of its light comes from before it, where it has room: so near to them it would bleach the logs.
+    s.shines([0., -0.17, z + 0.30], 26., true);
+    s.shines([0., -0.36, z + 0.36], 78., true);
     // It stands on the logs, not in front of them.
-    blaze(s, "Fire", [0., 0.010, z + 0.070], [w * 0.46, 0.17, 0.37], 22);
+    fire(s, [0., 0.005, z + 0.085], [w * 0.52, 0.24, 0.40]);
     // A crane with a pot on its hook.
     let u = -x + 0.16;
     s.bar("Iron", &[[u, 0.20, z + 0.02], [u, 0.20, 1.1], [u, 0.20, 1.36]], 0.012, 12);

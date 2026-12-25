@@ -137,7 +137,7 @@ pub fn make(p: &Piece, part: u8, level: u8) -> Result<Mesh, String> {
     let all = made.get_or_init(|| aside(|| {
         let mut s = build(p, level);
         let have: Vec<u8> = s.names().iter().map(|n| n.0).collect();
-        (0..shop::MOST as u8).map(|i| Mutex::new(have.contains(&i).then(|| s.w.lent(i as usize)))).collect()
+        (0..shop::MOST as u8).map(|i| Mutex::new(have.contains(&i).then(|| s.lent(i)))).collect()
     }));
     // Each is asked for once; when it is again, it is made again.
     let one = all.get(part as usize).and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).take());

@@ -63,7 +63,8 @@ pub fn sheen(name: &str) -> Option<Stuff> {
         "Rug" | "Hide" => Stuff { sheen: 0.10, ..s },
         "Banner" => Stuff { sheen: 0.12, ..s },
         "Blanket" | "Accent" => Stuff { sheen: 0.35, ..s },
-        "Fire" | "Firetorch" => Stuff { power: Some(1.7), two_sided: Some(false), ..s },
+        "Fire" => Stuff { power: Some(1.5), sheer: 0.02, two_sided: Some(true), ..s },
+        "Firetorch" => Stuff { power: Some(1.7), two_sided: Some(false), ..s },
         "Ember" => Stuff { power: Some(1.6), two_sided: Some(false), ..s },
         "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },
         "Lacquer" => Stuff { coat: 0.25, coat_rough: Some(0.22), ..s },
@@ -261,21 +262,12 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             _ => made("wood", &Look { kind: kind("oak"), color: Some(l.color.unwrap_or_else(|| h("#5f452f"))), rough: Some(0.62), ..look(0.35, 0.40, 0.30) }).map(|m| sawn(m, 1.0, l)),
         },
         "Concrete" => made("concrete", &Look { rough: Some(0.6), ..look(0.3, 0.5, 0.3) }),
-        // One tile by itself: glaze over clay, thin and pale at its rim, a few of them crazed or cracked.
+        // One tile by itself: glaze over clay, thin and pale at its rim.
         "Glazed" => {
             let c = l.color.unwrap_or_else(|| h("#c3cbc2"));
-            // In a few of them one crack each, thin and sharp, that runs nearly straight from edge to edge.
-            let bend = Field::Noise(Pattern { warp: 0., rough: 0.5, octaves: 3, ..pat(Kind::Fbm, 0.11, 96 + l.seed) }) + Field::Num(-0.5);
-            let line = |lean: f64, period: f64, k: f64| {
-                let way = Field::Axis(0) + Field::Axis(2) * lean + Field::Part * k + bend.clone() * 0.045;
-                super::carpet::abs(Field::Wave { of: Box::new(way), period } + Field::Num(-0.5)).step(0.011, 0.004)
-            };
-            // Two heaps of nine, each with its own slant.
-            let crack = line(0.62, 0.377, 0.41) * Field::Part.step(0.80, 0.81) + line(-1.30, 0.443, 0.73) * Field::Part.step(0.20, 0.19);
             Some(Mat { layers: vec![
                 Layer { color: Some(Paint::Ramp(Field::Part, vec![c.map(|v| v * 0.80), c, c.map(|v| v * 0.90), c.map(|v| (v * 1.06).min(1.)), [c[0] * 0.90, c[1] * 0.95, c[2] * 0.88]])), rough: Some(cloud(0.05, 0.6, 89) * 0.06 + Field::Num(0.07 + 0.08 * a)), metal: Some(Field::Num(0.)), height: Some(cloud(0.05, 0.4, 90) * 0.0006), ..Default::default() },
                 Layer { color: one([1.10, 1.06, 0.98]), mask: Some(Field::Edge(0.006).step(0.2, 0.7) * 0.6), multiply: true, ..Default::default() },
-                Layer { color: one(h("#4b463b")), rough: Some(Field::Num(0.7)), height: Some(Field::Num(-0.0004)), mask: Some(crack * (0.45 + a).min(0.95)), ..Default::default() },
                 Layer { color: one([0.62, 0.56, 0.45]), rough: Some(Field::Num(0.45)), mask: Some((Field::Cavity(0.02).step(0.35, 0.9) * 0.6).max(cloud(0.5, 0.6, 91 + l.seed).step(0.60, 0.90) * (0.10 + 0.5 * a))), multiply: true, ..Default::default() },
             ] })
         }
@@ -295,11 +287,12 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Clay" => made("clay", &Look { color: Some(h(match l.seed % 3 { 0 => "#8a5638", 1 => "#6f7568", _ => "#a08a68" })), ..look(0.3, 0.3, 0.3) }),
         "Ceramic" => made("ceramic", &Look { color: tint("#38564e"), rough: Some(0.18), ..look(0.05, 0.05, 0.) }),
         "Paper" => made("cloth", &Look { color: Some(h("#c3b290")), rough: Some(0.92), scale: 0.4, ..look(0.05, 0.2, 0.3) }),
-        "Charred" => made("wood", &Look { kind: kind("oak"), color: Some(h("#1d1613")), rough: Some(0.9), ..look(0.3, 0.4, 0.6) }).map(|mut m| { m.layers.push(Layer { color: one(h("#6e6862")), rough: Some(Field::Num(0.97)), mask: Some(cloud(0.03, 0.7, 4).step(0.55, 0.75) * Field::Facing([0., 0., 1.]).step(-0.2, 0.8) * 0.8), ..Default::default() }); m }),
+        "Charred" => made("wood", &Look { kind: kind("oak"), color: Some(h("#0e0a08")), rough: Some(0.95), ..look(0.05, 0., 0.) }).map(|mut m| { m.layers.push(Layer { color: one(h("#5a544f")), rough: Some(Field::Num(0.97)), mask: Some(cloud(0.022, 0.7, 4).step(0.60, 0.80) * Field::Facing([0., 0., 1.]).step(-0.2, 0.8) * 0.55), ..Default::default() }); m }),
         "Ash" => made("earth", &Look { color: Some(h("#77716a")), ..look(0., 0.1, 0.) }),
         "Broth" => made("ceramic", &Look { color: Some(h("#5a3a1a")), rough: Some(0.12), ..look(0., 0., 0.) }),
         "Fringe" => made("rope", &Look { color: Some(h("#b7a685")), scale: 0.5, ..look(0., if style == "worn" { 0.5 } else { 0.2 }, 0.2) }),
-        "Screen" => Some(if matches!(l.kind.as_str(), "dining" | "round" | "coffee") { map(l) } else { screen(l) }),
+        "Screen" => Some(screen(l)),
+        "Map" => Some(map(l)),
         // A dark tube that glows a little all over while it is on, more in its middle; and what is written on it in light.
         "Terminal" => Some(Mat { layers: vec![
             Layer { color: one([0.010, 0.016, 0.012]), rough: Some(Field::Num(0.12)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
@@ -316,14 +309,24 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             m
         }),
         // What burns shows its own colour: yellow at its root, red where it goes out, in streaks.
-        "Fire" | "Firetorch" => {
+        "Firetorch" => {
             // Where it starts and how high it goes.
-            let (foot, by) = if name == "Fire" { (0.63, 2.4) } else { (0.40, 5.0) };
+            let (foot, by) = (0.40, 5.0);
             let streak = Field::Noise(Pattern { stretch: [1., 1., 4.], rough: 0.6, warp: 0.4, ..pat(Kind::Fbm, 0.030, 81) });
             let up = (Field::Axis(2) + Field::Num(-foot)) * by + (streak + Field::Num(-0.5)) * 0.95;
             Some(Mat { layers: vec![
                 Layer { color: one([0.01, 0.004, 0.002]), rough: Some(Field::Num(1.)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
                 Layer { glow: Some(Paint::Ramp(up.curve(&[[0., 0.], [1., 1.]]), vec![[1., 0.66, 0.22], [1., 0.48, 0.09], [1., 0.30, 0.03], [0.85, 0.16, 0.012], [0.66, 0.09, 0.006], [0.30, 0.03, 0.003]])), mask: Some(Field::Num(1.)), ..Default::default() },
+            ] })
+        }
+        // Flames in a sheet: how far inside the fire a place is, torn by tongues that rise. Clear where that runs out.
+        "Fire" => {
+            let tongue = Field::Noise(Pattern { stretch: [1., 1., 3.4], rough: 0.50, warp: 0.55, ..pat(Kind::Fbm, 0.105, 81) });
+            let lick = Field::Noise(Pattern { stretch: [1., 1., 4.2], rough: 0.55, warp: 0.5, ..pat(Kind::Fbm, 0.034, 82) });
+            let hot = Field::Mark("fire".into()) + (tongue + Field::Num(-0.5)) * 1.55 + (lick + Field::Num(-0.5)) * 0.45;
+            Some(Mat { layers: vec![
+                Layer { color: one([0.01, 0.004, 0.002]), rough: Some(Field::Num(1.)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), alpha: Some(hot.clone().step(0.20, 0.95) * Field::Mark("fire".into()).step(0., 0.16) * 0.80), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp(hot.curve(&[[0.15, 0.], [1.25, 1.]]), vec![[0.45, 0.045, 0.004], [0.80, 0.13, 0.010], [1., 0.27, 0.025], [1., 0.42, 0.06], [1., 0.58, 0.14], [1., 0.72, 0.28]])), mask: Some(Field::Num(1.)), ..Default::default() },
             ] })
         }
         // Light from within: strongest along its edges and in its veins, so that its faces are told apart.

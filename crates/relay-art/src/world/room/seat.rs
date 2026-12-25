@@ -303,7 +303,7 @@ fn lounge(s: &mut Shop, p: &Piece) {
     let soft = Pad { r: 0.045, crown: 0.030, bulge: 0.012, folds: 0.004, sag: 0.016, pipe: Some("Cloth"), ..Pad::default() };
     let slope = -7.;
     s.on(turned([0., -0.055, sz - 0.018], [slope, 0., 0.]), |s| s.pad("Cloth", [-i + 0.02, -d * 0.36, -0.062], [i - 0.02, d * 0.34, 0.062], &soft));
-    s.on(turned([0., d * 0.27, 0.62], [90. - 19., 0., 0.]), |s| s.pad("Cloth", [-i + 0.028, -(h - 0.40) * 0.55, -0.052], [i - 0.028, (h - 0.40) * 0.62, 0.052], &Pad { sag: 0.006, ..soft }));
+    s.on(turned([0., d * 0.27, 0.62], [90. - 19., 0., 0.]), |s| s.pad("Cloth", [-i + 0.028, -(h - 0.40) * 0.55, -0.052], [i - 0.028, (h - 0.40) * 0.62, 0.052], &Pad { sag: 0.006, fine: true, ..soft }));
 }
 
 fn sofa_modern(s: &mut Shop, p: &Piece) {
@@ -704,7 +704,7 @@ fn office(s: &mut Shop, p: &Piece, style: &str) {
                 s.soft_box("Lacquer", [-0.060, bh / 2. - 0.080, -0.0478 - bow * 0.35], [0.060, bh / 2. - 0.070, -0.040 - bow * 0.35], 0., 0.);
             }
             if sci { for i in 0..3 { let (a, b) = (-bh / 2. + 0.02 + (bh - 0.04) * i as f64 / 3., -bh / 2. + 0.02 + (bh - 0.04) * (i + 1) as f64 / 3.); s.pad(soft, [-bw / 2. + 0.03, a + 0.004, -0.024], [bw / 2. - 0.03, b - 0.004, 0.022], &Pad { r: 0.016, crown: 0.008, bulge: 0.002, folds: 0.001, bow: bow * 0.86, ..Pad::default() }) } }
-            else { s.pad(soft, [-bw / 2. + 0.008, -bh / 2. + 0.008, -0.024], [bw / 2. - 0.008, bh / 2. - 0.008, 0.030], &Pad { r: 0.024, crown: 0.016, bulge: 0.003, folds: if style == "worn" { 0.004 } else { 0.0015 }, pipe: Some(soft), bow, lumbar, ..Pad::default() }) }
+            else { s.pad(soft, [-bw / 2. + 0.008, -bh / 2. + 0.008, -0.024], [bw / 2. - 0.008, bh / 2. - 0.008, 0.030], &Pad { fine: true, r: 0.024, crown: 0.016, bulge: 0.003, folds: if style == "worn" { 0.004 } else { 0.0015 }, pipe: Some(soft), bow, lumbar, ..Pad::default() }) }
         });
         for sx in [-1., 1.] {
             let x = sx * (sw / 2. + 0.028);

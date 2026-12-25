@@ -225,8 +225,9 @@ fn stuffed(all: &mut Vec<Stuff>, s: Stuff, span: &Span) -> String {
 }
 
 fn painted(mats: Vec<(String, crate::tex::Mat)>, size: u32, span: &Span) -> Texture {
-    // Flames and embers have pictures to themselves, for they shine: small ones, since they are blurs of light.
-    let shining = |n: &str| match n { "Fire" | "Firetorch" => Some(4), "Ember" => Some(8), _ => None };
+    // Flames and embers have pictures to themselves, for they shine: small ones, since they are blurs of light. So has
+    // a map, whose bright lines would spill over onto what lies beside it in a shared one.
+    let shining = |n: &str| match n { "Fire" | "Firetorch" => Some(4), "Ember" => Some(8), "Map" => Some(1), _ => None };
     let sets = if mats.len() > 1 { mats.iter().filter_map(|m| shining(&m.0).map(|k| { let size = (size / k).max(256); crate::tex::Set { name: m.0.clone(), mats: vec![m.0.clone()], size, margin: (size / 256).clamp(2, 64) } })).collect() } else { Vec::new() };
     Texture { mats, over: Vec::new(), size, auto: false, quick: None, margin: (size / 256).clamp(2, 64), light: false, plain: false, high: Vec::new(), cage: None, dense: Vec::new(), keep: false, grain: 1., green: crate::tex::Green::Unreal, out: crate::tex::Out::Glb, lightmap: false, sets, span: span.clone() }
 }

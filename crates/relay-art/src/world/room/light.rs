@@ -45,6 +45,29 @@ pub fn blaze(s: &mut Shop, mat: &'static str, at: D3, [wide, deep, high]: D3, ma
     }
 }
 
+/// A fire on logs: thin sheets that stand one behind the other and across, each a cut through the same flames. What of a
+/// sheet is there is painted (`mark:fire` and a pattern that rises), so it goes out softly at its edges and tips.
+pub fn fire(s: &mut Shop, at: D3, [wide, deep, high]: D3) {
+    s.burns(at, [wide, deep, high]);
+    let few = s.level() > 0;
+    let (nx, nz) = (s.seg(12), s.seg(10));
+    let sheet = |s: &mut Shop, a: [f64; 2], b: [f64; 2], q: f64| {
+        let rows: Vec<Vec<D3>> = (0..=nz).map(|j| (0..=nx).map(|i| {
+            let (u, t) = (i as f64 / nx as f64, -0.15 + 1.15 * j as f64 / nz as f64);
+            let sway = 0.10 * deep * (t * 4. + q + u * 3.).sin();
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            [at[0] + a[0] + (b[0] - a[0]) * u - e[1] * sway, at[1] + a[1] + (b[1] - a[1]) * u + e[0] * sway, at[2] + high * t]
+        }).collect()).collect();
+        s.sheet_of("Fire", &rows);
+    };
+    let (x, y) = (wide / 2., deep / 2.);
+    // One before the logs, one between them, the others behind.
+    for (k, v) in [-0.88, 0.02, 0.52, 0.90].into_iter().enumerate().skip(usize::from(few)).step_by(if few { 2 } else { 1 }) { sheet(s, [-x, v * y], [x, v * y], k as f64 * 2.1) }
+    let m = if few { 1 } else { 4 };
+    for k in 0..m { let u = if m == 1 { 0. } else { x * 0.62 * (2. * k as f64 / (m - 1) as f64 - 1.) }; sheet(s, [u - y * 0.10, 0.], [u + y * 0.35, y * 1.05], 1. + k as f64 * 1.7) }
+}
+
 /// A wax candle, burnt down some way, with its flame.
 pub fn candle(s: &mut Shop, x: f64, y: f64, z: f64, r: f64, h: f64) {
     let h = h * s.w.d.from(0.72, 1.);
