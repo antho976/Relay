@@ -259,15 +259,15 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             }
             w.push((*half as u16, 2. * m));
         }
-        // At the fork it is split into six: a thigh's two are made one again there. Cut to four, points beside each other would lose
-        // other ones of them, and it tears.
-        let fork = halves.iter().zip(&rival).any(|((_, h), o)| o.is_some_and(|o| [*h, halves[o].1].iter().all(|h| w.iter().any(|x| x.0 as usize == *h))));
-        if fork {
-            for s in &shared {
-                if w.len() <= most { break }
-                let mut own: Vec<usize> = (0..w.len()).filter(|i| s.nodes.iter().any(|n| n.1 == w[*i].0 as usize)).collect();
-                own.sort_by(|a, b| w[*b].1.total_cmp(&w[*a].1));
-                if let [first, second, ..] = own[..] { w[first].1 += w[second].1; w.swap_remove(second); }
+        // At the fork it is split into six: a thigh's two go to the one by the hip there, the more the more of the other leg there is. Cut
+        // to four, points beside each other would lose other ones of them, and it tears.
+        let has = |w: &[(u16, f32)], j: usize| w.iter().find(|x| x.0 as usize == j).map_or(0., |x| x.1);
+        let fork = halves.iter().zip(&rival).filter_map(|((_, h), o)| o.map(|o| has(&w, *h).min(has(&w, halves[o].1)))).fold(0f32, f32::max);
+        if fork > 0. {
+            let part = (fork / 0.04).min(1.);
+            for s in shared.iter().filter(|s| halves.iter().zip(&rival).any(|((j, _), o)| *j == s.bone && o.is_some())) {
+                let own: Vec<usize> = s.nodes.iter().filter_map(|n| w.iter().position(|x| x.0 as usize == n.1)).collect();
+                if let [first, second] = own[..] { let x = w[second].1 * part; w[first].1 += x; w[second].1 -= x }
             }
         }
         hang_on(w, most)
