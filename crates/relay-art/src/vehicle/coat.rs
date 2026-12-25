@@ -128,14 +128,16 @@ impl Of<'_> {
             let brings = drips(0.024, 2, s + 4) * 0.46 + drips(0.075, 2, s + 13) * 0.30 + drips(0.42, 2, s + 14) * 0.34;
             let down_from = |l: &Lip| Field::Axis(1) * l.slope + num(l.z) + Field::Axis(2) * -1.;
             // All of a side that is not a top: also the shoulder that leans out under a window.
-            let steep = upward().step(0.93, 0.70);
+            let steep = if road { upward().step(0.93, 0.70) } else { side.clone() };
+            // A wreck has sunk away from under its rails: there it comes out of the dark by and by.
+            let start = if wreck && self.kind == "truck" { [-0.02, 0.60] } else { [-0.003, 0.003] };
             for (i, l) in lips(self.kind).iter().enumerate() {
                 let down = down_from(l);
-                let here = Field::Axis(1).step(l.y[0], l.y[0] + 0.03) * (num(1.) - Field::Axis(1).step(l.y[1] - 0.03, l.y[1])) * down.clone().step(-0.003, 0.003);
+                let here = Field::Axis(1).step(l.y[0], l.y[0] + 0.03) * (num(1.) - Field::Axis(1).step(l.y[1] - 0.03, l.y[1])) * down.clone().step(start[0], start[1]);
                 let run = brings.clone() + num(l.much) + down * (-0.22 / l.long) + (cloud(0.05, 0.6, 0.2, s + 15 + i as u32) + num(-0.5)) * 0.10;
                 // Dark where it begins, thinner as it runs out.
-                let thin = down_from(l).step(1.15 * l.long, 0.) * 0.65 + num(0.35);
-                v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.62, 0.), run.step(0.505, 0.61) * here * steep.clone() * thin * 0.86 * takes));
+                let (thin, deep, much) = if road { (down_from(l).step(1.15 * l.long, 0.) * 0.65 + num(0.35), 0.62, 0.86) } else { (num(1.), 0.66, 0.80) };
+                v.push(stain(shade(to(dust, [0.35; 3], 0.4), deep, 0.), run.step(0.505, 0.61) * here * steep.clone() * thin * much * takes));
             }
         } else if let Some(f) = from(2, 1.) { v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.72, 0.), f * drips(0.028 * k, 2, s + 4).step(0.47, 0.74) * side.clone() * 0.85 * takes)) }
         // Mud thrown up: solid at the foot, then splashes, then drops.
