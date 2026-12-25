@@ -105,7 +105,7 @@ def fresh():
          "asset_exists": lambda path: path in world, "load": lambda path, what="": world.get(path) or path, "short": lambda path: str(path).split(".")[0].rsplit("/", 1)[-1],
          "kind": lambda a: getattr(a, "cls", None), "slots": lambda mesh: mesh.slots, "our_parent": lambda way: "M_Art_" + way,
          "put_on": lambda mesh, looks: setattr(mesh, "slots", [(s, looks.get(s, m)) for s, m in mesh.slots]),
-         "shown_by": lambda mi, says: {"numbers": dict(mi.have["values"]), "maps": {}}}
+         "shown_by": lambda mi, says: {"numbers": dict((k, mi.have["values"].get(k)) for k in says["numbers"]), "maps": {}}}
     g["say"] = lambda where, text: g["answer"][where].append(text)
     g["touch"] = lambda asset: g["touched"].update({asset.path: asset})
     exec(compile(open(os.path.join(SRC, "art_groom.py")).read(), "art_groom.py", "exec"), g)
@@ -163,6 +163,10 @@ mesh.slots.insert(0, ("Boots", "/Game/Ada/MI_Boots"))
 g = bring()
 check(g["answer"]["renewed"] == ["BP_Ada"] and body.have["override_materials"] == [None, None, "M_Art_Unseen", None], g["answer"])
 check(bring()["answer"]["renewed"] == [], "once")
+# A coat has a number that plain hair has not: that is no change of somebody's.
+facts["strands"]["groups"][0] = group(coat=True)
+g = bring()
+check(g["answer"]["renewed"] == ["MI_Ada_Groom"] and not g["answer"]["kept"] and world["/Game/Ada/MI_Ada_Groom"].have["values"]["Richer"] == 1.0, g["answer"])
 # Another body under the same hair: held anew. What somebody set in the look of it stays.
 facts["part"] = "b"
 world["/Game/Ada/MI_Ada_Groom"].have["values"]["Shine"] = 0.9

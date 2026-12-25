@@ -66,7 +66,9 @@ def groom_instance(path, said):
             our_parent("Groom")
             answer["unchanged"].append(short(path))
             return had
-        if not tag(had, "RelaySays") or json.loads(tag(had, "RelayLooks")) != shown_by(had, {"numbers": values, "maps": {}}):
+        # Held against what was set then: a number that is new since is nobody's change.
+        was = json.loads(tag(had, "RelayLooks") or "{}")
+        if not tag(had, "RelaySays") or was != shown_by(had, {"numbers": was.get("numbers", {}), "maps": {}}):
             say("kept", "%s, which was changed in Unreal" % short(path))
             return had
     mi = had or tools.create_asset(short(path), path.rsplit("/", 1)[0], unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
