@@ -613,7 +613,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
         let (x1, z1) = (0.012f32, high(0.012) - low(0.012) / 2.);
         let l = crate::forge::loft::curve(&[[-0.062, 0., -0.090], [-0.047, 0., -0.062], [-0.033, 0., -0.034], [-0.0195, 0., -0.0105], [-0.003, 0., z1 - 0.0025], [x1, 0., z1]], a.many(8, 3));
         let m = l.len() - 1;
-        form.extend(l[..m].iter().enumerate().map(|(i, p)| { let q = i as f32 / m as f32; let s = ease((q - 0.45) / 0.55); let palm = (1. - ((q - 0.30) / 0.24).powi(2)).max(0.).powi(2); let (h, v) = (mix(0.0126 * (1. + 0.16 * palm), half(x1), s), mix(0.0160 * (1. + 0.17 * palm + 0.26 * (1. - q * 4.).max(0.).powi(2)), low(x1) / 2., s)); (*p, around(h, v, mix(h * 0.86, 0.0045 * k, s), mix(h * 0.86, 0.0114 * k, s), [0., wide * 1.10, 1.])) }));
+        form.extend(l[..m].iter().enumerate().map(|(i, p)| { let q = i as f32 / m as f32; let s = ease((q - 0.45) / 0.55); let palm = (1. - ((q - 0.30) / 0.24).powi(2)).max(0.).powi(2); let (h, v) = (mix(0.0126 * (1. + 0.16 * palm), half(x1), s), mix(0.0160 * (1. + 0.17 * palm + 0.26 * (1. - q * 4.).max(0.).powi(2)), low(x1) / 2., s)); (*p, around(h, v, mix(h * 0.86, 0.0045 * k, s), mix(h * 0.86, 0.0114 * k, s), [0., mix(h * 0.10, wide * 1.10, s), 1.])) }));
     }
     form.extend(xs.iter().map(|x| ([*x, 0., high(*x) - low(*x) / 2.], around(half(*x), low(*x) / 2., 0.0045 * k, 0.0114 * k, slot(*x)))));
     let pts: Vec<V3> = form.iter().map(|f| f.0).collect();

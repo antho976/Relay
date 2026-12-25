@@ -99,20 +99,24 @@ fn stains(much: f64, seed: u32) -> Vec<Layer> {
 /// Where on it a place is, in metres, however it is carried (`arms::Make::lies`).
 fn lies(which: &str) -> Field { (Field::mark(which) - Field::Num(0.5)) * f64::from(arms::LIES) }
 
-/// Boards that lie side by side: a thin gap every `wide` across x, never quite straight, its edges broken; and what is left where paint came off beside it.
-fn boards(wide: f64, painted: bool, near: Field, salt: u32) -> Vec<Layer> {
+/// Boards that lie side by side: a thin gap every `wide` across x, never quite straight, its edges broken. Painted ones have lost their paint
+/// here and there, and `under` is what is seen there.
+fn boards(wide: f64, under: Vec<Layer>, near: Field, salt: u32) -> Vec<Layer> {
     let x = lies("lay.u") + (Field::noise(Kind::Fbm, 0.09, 61) - Field::Num(0.5)) * 0.0024;
     let gap = |a: f64, b: f64| Field::Wave { of: Box::new(x.clone()), period: wide }.step(a, b);
     let mut v = Vec::new();
+    let painted = !under.is_empty();
     if painted {
-        let torn = |size: f64, k: u32| Field::Noise(Pattern { octaves: 5, rough: 0.72, warp: 0.4, seed: 62 + 17 * salt + k, ..Pattern::new(Kind::Fbm, size) });
+        let torn = |size: f64, k: u32| Field::Noise(Pattern { octaves: 6, rough: 0.68, warp: 0.4, seed: 62 + 17 * salt + k, ..Pattern::new(Kind::Fbm, size) });
         // Most of it is gone at the rim and round the boss, a little more along a seam than beside it. No finer than a point of the picture
         // on a big shield, and an edge as wide as one: else it goes in steps.
         let at = torn(0.060, 0) + (torn(0.30, 1) - Field::Num(0.5)) * 0.55 + near * 0.28 - Field::Num(0.14) - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.16;
-        let raw = |k: f64| Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.012, 63), vec![hexed("#4a3521").map(|x| x * k), hexed("#8a6844").map(|x| x * k)]));
-        // The paint stands up a little where it broke, and is pale and dull there.
-        v.push(Layer { color: Some(Paint::One([1.16, 1.14, 1.10])), multiply: true, rough: Some(Field::Num(0.62)), height: Some(Field::Num(0.00016)), mask: Some(at.clone().step(0.585, 0.625) * 0.7), ..Default::default() });
-        v.push(Layer { color: raw(1.), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.00034)), mask: Some(at.step(0.613, 0.665)), ..Default::default() });
+        let gone = at.clone().step(0.628, 0.650);
+        // Its broken edge is pale and dull and stands up a little; the bare wood lies under it, in its shadow there.
+        v.push(Layer { color: Some(Paint::One([1.20, 1.18, 1.12])), multiply: true, rough: Some(Field::Num(0.64)), height: Some(Field::Num(0.00018)), mask: Some(at.clone().step(0.600, 0.622) * 0.8), ..Default::default() });
+        v.extend(under.into_iter().map(|l| Layer { mask: Some(match l.mask { Some(m) => m * gone.clone(), None => gone.clone() }), ..l }));
+        v.push(Layer { height: Some(Field::Num(-0.00045)), mask: Some(gone.clone()), ..Default::default() });
+        v.push(Layer { color: Some(Paint::One([0.50, 0.45, 0.41])), multiply: true, mask: Some(gone * at.step(0.700, 0.655) * 0.75), ..Default::default() });
     }
     v.push(Layer { color: Some(Paint::One([0.10, 0.08, 0.065])), multiply: true, height: Some(Field::Num(-0.0013)), mask: Some(gap(0.0150, 0.0060) * if painted { 0.72 } else { 0.92 }), ..Default::default() });
     v
@@ -250,7 +254,7 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             if mat == "Back" {
                 // The same boards seen from behind, never painted.
                 v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, f64::from(a.n("wide"))) * 0.85), height: Some(planks(0.098, f64::from(a.n("wide"))) * -0.0004), ..Default::default() });
-                v.extend(boards(0.098, false, Field::Num(0.), salt));
+                v.extend(boards(0.098, Vec::new(), Field::Num(0.), salt));
             }
             if mat == "Face" {
                 let (w, h) = (f64::from(a.n("wide")), f64::from(a.n("tall")));
@@ -262,18 +266,20 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
                     let round = (bx.clone() * bx + bz.clone() * bz).pow(0.5).step(boss * 1.42 + 0.075, boss * 1.42);
                     q.step(0.66, 1.0).max(z.step(-0.50, -0.95)).max(round * if boss > 0.005 { 0.7 } else { 0. })
                 };
+                let mut under = Vec::new();
                 if let Some(c) = p.color {
+                    under = v;
                     v = ready("paint", Look { color: Some(c), under: "wood".into(), rough: Some(0.5), wear: p.wear * 0.85, ..look(6) });
                     if let (Some(on), Some(c)) = (device(&p.field, w, h, f64::from(arms::shield::middle(&a.kind, a.n("tall")))), p.second) {
                         // The same paint in the other colour, only where the device is.
                         let shade = |k: f64| c.map(|x| (x * k).min(1.));
-                        let bare = Field::Noise(Pattern { octaves: 0, rough: 0.70, warp: 0.4, seed: 21 + 40 * salt, ..Pattern::new(Kind::Fbm, 0.05) }); let bare = (bare + near.clone() * 0.10).step(0.835 - 0.14 * p.wear, 0.805 - 0.14 * p.wear);
+                        let bare = Field::Noise(Pattern { octaves: 6, rough: 0.68, warp: 0.4, seed: 21 + 40 * salt, ..Pattern::new(Kind::Fbm, 0.05) }); let bare = (bare + near.clone() * 0.10).step(0.835 - 0.14 * p.wear, 0.805 - 0.14 * p.wear);
                         v.push(Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { octaves: 0, rough: 0.62, seed: 22, ..Pattern::new(Kind::Fbm, 0.16) }), vec![shade(0.72), shade(0.92), c, shade(1.12)])), rough: Some(Field::noise(Kind::Fbm, 0.04, 23) * 0.2 + Field::Num(0.42)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.00016)), mask: Some(on * bare), fill: 0., ..Default::default() });
                     }
                 }
                 let bare = p.color.is_none();
                 v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, w) * if bare { 0.85 } else { 0.22 }), height: Some(planks(0.098, w) * -0.0004), ..Default::default() });
-                v.extend(boards(0.098, !bare, near.clone(), salt));
+                v.extend(boards(0.098, under, near.clone(), salt));
                 v.extend(cuts(w, h, salt));
                 if p.color.is_some() || p.engrave.is_some() {
                     // Dirt that gathers under the rim and round the boss.
@@ -527,14 +533,14 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             // Where a thumb brought over the fingers would stand off a thin round grip on their plates, it lies along the hand instead: a hook's.
             use crate::rig::grip::Kind;
             let stock = matches!((a.weapon.as_str(), a.kind.as_str()), ("crossbow", "hunting" | "heavy"));
-            let kind = Some(if a.weapon == "crossbow" && !stock { Kind::Pistol } else if stock || strapped || a.weapon == "mace" { Kind::Hook } else { Kind::Power });
+            let kind = Some(if a.weapon == "crossbow" && !stock { Kind::Pistol } else if strapped || a.weapon == "mace" { Kind::Hook } else { Kind::Power });
             // A pistol's grip is found better than told.
             let (at, axis) = if kind == Some(Kind::Pistol) { (None, None) } else { (Some([0.; 3]), Some(way(own))) };
             let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
             // Said by name: a gauntlet's plates hang on a hand too. A strap is no thicker than a fist closes on, thumb and all; a thumb along it would go into the boards.
-            // A stock is rolled a little in the hand: the fingertips lie on its lever, and the bow is level before the chest.
+            // A stock lies with its side in the palm: the fingers go round its lower edge and their last joints lie on the lever.
             // The deep handle of a recurve lies in the palm by its own flats: from there it is turned till its string is clear of the arm.
-            r.holds.push(HoldRecipe { pose: strapped.then(|| "fist".to_string()), roll: if stock { 12. * side } else if a.kind == "recurve" { 20. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
+            r.holds.push(HoldRecipe { pose: strapped.then(|| "fist".to_string()), roll: if stock { -45. * side } else if a.kind == "recurve" { 20. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
             if let (true, Some(p)) = (both, other) {
                 // The other hand comes from behind a pole, its fingers round the front; under a stock it is the other way up, clear of the string.
                 let (roll, flip) = if a.weapon == "crossbow" { (-130. * side, true) } else { (-150. * side, false) };

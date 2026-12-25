@@ -356,3 +356,34 @@ fn a_bolt_lies_before_its_string() {
         assert!(d < 0.004, "{kind}: the string is {d} m in the stock or the bolt");
     }
 }
+
+/// A rim goes round the edge of the boards: from wherever it is seen, nothing of them stands out past it. And no two places of their outline
+/// lie on top of one another, or light breaks there.
+#[test]
+fn a_shields_boards_end_within_its_rim() {
+    for a in all("shield").iter().filter(|a| a.kind != "buckler") {
+        let mut o = a.made();
+        let mut of = |mats: &[&'static str]| -> Vec<V3> { mats.iter().flat_map(|m| o.of(m).pts.clone()).collect() };
+        let (wood, rim) = (of(&["Face", "Back"]), of(&["Iron", "Brass", "Strap"]));
+        // And no board is turned over, at a corner above all.
+        let b = o.of("Face");
+        for f in b.tris() {
+            let [p, q, r] = [0, 1, 2].map(|k| b.pts[f[k] as usize]);
+            let n = cross(sub(q, p), sub(r, p));
+            assert!(n[1] < 0. || len(n) < 1e-9, "{} {}: a board is turned over at {p:?}", a.kind, a.dress);
+        }
+        for i in 0..36 {
+            let (s, c) = (i as f32 / 36. * std::f32::consts::TAU).sin_cos();
+            let most = |l: &[V3]| l.iter().map(|p| p[0] * s + p[2] * c).fold(f32::MIN, f32::max);
+            assert!(most(&rim) > most(&wood) + 0.001, "{} {}, side {i}: boards to {}, rim to {}", a.kind, a.dress, most(&wood), most(&rim));
+        }
+        if a.kind != "round" { continue }
+        let far = wood.iter().map(|p| p[0].hypot(p[2])).fold(0., f32::max);
+        let mut round: Vec<f32> = wood.iter().filter(|p| p[0].hypot(p[2]) > far - 0.004).map(|p| p[0].atan2(p[2])).collect();
+        round.sort_by(f32::total_cmp);
+        round.dedup_by(|a, b| (*a - *b).abs() < 1e-5);
+        let gaps: Vec<f32> = round.windows(2).map(|w| w[1] - w[0]).collect();
+        let (least, most) = (gaps.iter().copied().fold(f32::MAX, f32::min), gaps.iter().copied().fold(0., f32::max));
+        assert!(round.len() > 60 && least > most * 0.5, "{}: {} places, {least} to {most} apart", a.dress, round.len());
+    }
+}

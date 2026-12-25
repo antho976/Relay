@@ -40,7 +40,7 @@ fn outline(kind: &str, w: f32, t: f32, n: usize) -> Vec<V2> {
         _ => (0..=24).map(|i| { let g = PI * i as f32 / 24.; [w * 0.5 * g.sin(), t * 0.5 * g.cos()] }).collect(),
     };
     let whole: Vec<V2> = half.iter().copied().chain(half.iter().rev().skip(1).map(|p| [-p[0], p[1]])).collect();
-    let way = Way::new(&whole);
+    let way = Way::shut(&whole);
     // Closer together where it turns, so that a corner is round.
     let l: Vec<V2> = (0..=1200).map(|i| way.at(i as f32 / 1200.)).collect();
     let mut sum = vec![0f32];
@@ -91,8 +91,31 @@ fn make(a: &Arm, o: &mut Make) {
     // Where a fist goes behind a boss the boards are cut away, or no hand could close on the bar.
     let mid = middle(kind, tall);
     let hole = if boss > 0.045 && kind != "kite" { boss * 0.93 } else { 0. };
+    // Boards are as thick from front to back wherever they lie, and a rim is as thick through them: where they are steep their own edge would
+    // look out at the side of it, so it ends a little within.
+    let out: Vec<V2> = (0..n).map(|i| {
+        let (p, q) = (edge[(i + n - 1) % n], edge[(i + 1) % n]);
+        let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(1e-9);
+        [-(q[1] - p[1]) / l, (q[0] - p[0]) / l]
+    }).collect();
+    let within: Vec<f32> = (0..n).map(|i| {
+        let ([x, z], w, e) = (edge[i], out[i], 0.002);
+        let steep = (back(x, z) - back(x - w[0] * e, z - w[1] * e)) / e;
+        if a.w("rim") == "none" { 0. } else { (thick * steep.abs()).min(0.009) + 0.0006 }
+    }).collect();
+    // Never so far in at a corner that the outline goes over itself there: less than how tightly it turns, and no sudden step beside it.
+    let room: Vec<f32> = (0..n).map(|i| {
+        let j = (i + 1) % n;
+        let turn = (out[i][0] * out[j][1] - out[i][1] * out[j][0]).abs();
+        (edge[j][0] - edge[i][0]).hypot(edge[j][1] - edge[i][1]) / turn.max(1e-6) * 0.6
+    }).collect();
+    let lip: Vec<V2> = (0..n).map(|i| {
+        let far = |j: usize| { let (a, b) = (edge[i], edge[j]); (a[0] - b[0]).hypot(a[1] - b[1]) };
+        let by = (0..n).map(|j| within[j].min(room[j]).min(room[(j + n - 1) % n]) + far(j) * 0.5).fold(f32::MAX, f32::min).min(within[i]);
+        [edge[i][0] - out[i][0] * by, edge[i][1] - out[i][1] * by]
+    }).collect();
     let front = |k: f32, i: usize, d: f32| -> V3 {
-        let [x, z] = edge[i % n];
+        let [x, z] = lip[i % n];
         let (x, z) = if hole > 0. { let l = x.hypot(z - mid).max(1e-6); (mix(x / l * hole, x, k), mix(mid + (z - mid) / l * hole, z, k)) } else { (x * k, z * k) };
         [x, back(x, z) + d, z]
     };
@@ -121,7 +144,7 @@ fn make(a: &Arm, o: &mut Make) {
         let (p, q) = (edge[(i + n - 1) % n], edge[(i + 1) % n]);
         let t = [q[0] - p[0], q[1] - p[1]];
         let l = t[0].hypot(t[1]).max(1e-9);
-        (front(1., i, thick / 2.), [t[1] / l, 0., -t[0] / l])
+        (front(1., i, thick / 2.), [-t[1] / l, 0., t[0] / l])
     };
     let ring = |b: &mut Body, prof: &[V2], kind: Kind| {
         // (in from the edge, out through the thickness): an open outline drawn all the way round, square to the boards however they bow.
