@@ -154,8 +154,10 @@ pub fn made(f: &Figure, mesh: &Mesh, hangs: &[Hang], human: Option<&HumanRecipe>
     if let Some(age) = age {
         let say = |x: Option<f64>, usual: f64| x.unwrap_or(usual) as f32;
         let seed = whole.map_or(1, |h| h.seed);
-        let old = lined(age);
-        let much = say(whole.and_then(|h| h.wrinkles), 1.);
+        // A brute's thick hide creases early.
+        let own_kind = human.is_some_and(|h| crate::rig::human::brute::of(&h.kind).is_some());
+        let old = if own_kind { lined(age).max(0.75) } else { lined(age) };
+        let much = say(whole.and_then(|h| h.wrinkles), if own_kind { 1.3 } else { 1. });
         w.pores.iter_mut().for_each(|p| *p = say(whole.and_then(|h| h.pores), if age < 14. { 0.35 } else { 1. }));
         if much > 0. {
             let l = Lines { g: &g, old, much, seed, at: &[] };

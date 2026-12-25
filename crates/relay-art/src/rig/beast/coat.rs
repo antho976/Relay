@@ -175,7 +175,7 @@ impl Hide {
         // In an ear it stands up from the root and across the hollow, off the skin; round its edge it is a fringe.
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { self.head.in_ear(q) } else { 0. };
         // As high over the skin as the coat was meant to be, which the skin lies deeper in. No hair of a paw's owner lies flat on it.
-        let high = 2. * self.thick(q) - self.plan.stuffed(q, self.head.of_place(q)) + 0.011 * ear * self.plan.fur.min(1.);
+        let high = 2. * self.thick(q) - self.plan.stuffed(q, self.head.of_place(q)) + (0.011 * ear + 0.030 * self.tuft(q)) * self.plan.fur.min(1.);
         let least = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.0034 * self.plan.fur.min(1.) } else { 0. };
         Hair { way: self.way(q, n), long: self.long(p), thick: high.max(least) * self.size }
     }
@@ -202,6 +202,11 @@ impl Hide {
         (rim * self.plan.fur.min(1.), over)
     }
 
+    /// How much of the long hair that fills an ear grows at a place in heights.
+    pub fn tuft(&self, q: V3) -> f32 {
+        if !matches!(self.plan.foot, Foot::Paw { .. }) || self.plan.skull.fang < 0.01 { 0. } else { self.head.ear_tuft(q) }
+    }
+
     fn thick(&self, q: V3) -> f32 { self.plan.coat_at(q, self.head.of_place(q)) }
 
     /// How long it is there, in metres. Hair lies: it is longer than its coat is thick, the more the shorter it is.
@@ -211,9 +216,10 @@ impl Hide {
         let paw = self.plan.foot.toes().map_or(1., |[_, toe, _]| 0.42 + 0.58 * ease((q[2] - 1.8 * toe) / (3. * toe)));
         let ear = if matches!(self.plan.foot, Foot::Paw { .. }) { 0.022 * self.head.in_ear(q) * self.plan.fur.min(1.) } else { 0. };
         let long = ((self.thick(q) * 1.9 + 0.012 * self.plan.fur.min(1.) + ear) * paw).max(0.004);
-        // In the hollow of an ear and round its rim it is no longer than what is baked: strips there would be holes with hair round them.
+        // In the hollow of an ear it is no longer than what is baked: strips there would be holes with hair round them. What fills it
+        // stands along its edges and reaches over.
         let hollow = ease((self.head.in_ear(q) - 0.03) / 0.15);
-        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0) * self.size
+        (long + (long.min(0.028) - long) * hollow).max(0.036 * self.rim(q).0).max(0.066 * self.tuft(q) * self.plan.fur.min(1.)) * self.size
     }
 
     /// Between two toes of a paw: 1 in the furrow there, at a place in heights.
@@ -242,8 +248,10 @@ impl Hide {
         let nose = if nosed { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
         // The black of the lips: more of it on a dog's lower one than on the upper, and most by the corner.
         let line = head.lips_at(t[1].clamp(head.corner(), 1.));
-        let own = if nosed { (if t[2] < line { 0.0065 } else { 0.0015 }) + 0.009 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
-        let lips = if t[1] > head.corner() - 0.05 { ease(1. - ((t[2] - line).abs() - own) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.05) / 0.05) } else { 0. };
+        let own = if nosed { (if t[2] < line { 0.0045 } else { 0.0015 }) + 0.009 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
+        // Behind the corner it runs out to a point.
+        let own = if nosed { own * ease((t[1] - head.corner() + 0.024) / 0.036) } else { own };
+        let lips = if t[1] > head.corner() - 0.022 { ease(1. - ((t[2] - line).abs() - own) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.022) / 0.022) } else { 0. };
         [nose, lips]
     }
 

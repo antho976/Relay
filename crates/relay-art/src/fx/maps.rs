@@ -296,6 +296,78 @@ fn cells(a: &FxAsk) -> Vec<u8> {
     })
 }
 
+/// Eight balls of folded smoke, two rows of four, as light finds them: how much gets to what is seen of each from above and
+/// from below, how much of what is seen is a fold's dark side, and how much of it is there. The game sends up many of them,
+/// each turned over by chance, and lights them by the sun and by the fire they come from.
+fn puffs() -> Map {
+    static MADE: OnceLock<Map> = OnceLock::new();
+    crate::threads::once_wide(&MADE, || {
+        const N: usize = 256;
+        const V: usize = 96;
+        let cells: Vec<Vec<[u8; 4]>> = (0..8u32).into_par_iter().map(|k| {
+            let noise = Noise::new(3301 + k * 17, 0., 1.);
+            let q = |i: usize| (i as f32 + 0.5) / V as f32 * 2. - 1.;
+            // Lobes on lobes: a ball pushed about by slow air, and eaten into by quick.
+            let thick: Vec<f32> = (0..V * V * V).into_par_iter().with_min_len(4096).map(|i| {
+                let p = [q(i % V), q(i / V % V), q(i / V / V)];
+                let bent = noise.push([p[0] * 1.3 + 3., p[1] * 1.3, p[2] * 1.3]);
+                let b: V3 = std::array::from_fn(|k| p[k] + bent[k] * 0.22);
+                let lobes = 1. - noise.cloudy([b[0] * 2.6, b[1] * 2.6, b[2] * 2.6 + 9.], 1).abs() * 1.7;
+                let fine = 1. - noise.cloudy([b[0] * 6.1, b[1] * 6.1, b[2] * 6.1 + 5.], 3).abs() * 1.8;
+                let r = len(b);
+                let rim = (1. - len(p)).clamp(0., 0.12) / 0.12;
+                step(0., 0.55, 0.52 - r + 0.24 * lobes + 0.17 * fine) * rim
+            }).collect();
+            // What light has come through on its way down, and on its way up.
+            let per = 5.5 * 2. / V as f32;
+            let through = |up: bool| -> Vec<f32> {
+                let mut out = vec![1f32; V * V * V];
+                for j in 1..V {
+                    let (z, was) = if up { (V - 1 - j, V - j) } else { (j, j - 1) };
+                    for y in 0..V { for x in 0..V {
+                        // It spreads as it goes, or it draws lines down the smoke.
+                        let (mut s, mut n) = (0., 0.);
+                        for (a, b) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let (x, y) = (x as i32 + a, y as i32 + b);
+                            if x < 0 || y < 0 || x >= V as i32 || y >= V as i32 { continue }
+                            let i = x as usize + V * (y as usize + V * was);
+                            (s, n) = (s + out[i] * (-thick[i] * per).exp(), n + 1.);
+                        }
+                        out[x + V * (y + V * z)] = s / n;
+                    } }
+                }
+                out
+            };
+            let (above, below) = (through(true), through(false));
+            (0..N * N).map(|i| {
+                let (x, z) = ((i % N) as f32 / N as f32 * V as f32 - 0.5, (N - 1 - i / N) as f32 / N as f32 * V as f32 - 0.5);
+                let (x0, z0) = (x.clamp(0., V as f32 - 1.001) as usize, z.clamp(0., V as f32 - 1.001) as usize);
+                let (fx, fz) = ((x - x0 as f32).clamp(0., 1.), (z - z0 as f32).clamp(0., 1.));
+                let at = |v: &[f32], y: usize| { let p = |a: usize, b: usize| v[(x0 + a).min(V - 1) + V * (y + V * (z0 + b).min(V - 1))]; (p(0, 0) * (1. - fx) + p(1, 0) * fx) * (1. - fz) + (p(0, 1) * (1. - fx) + p(1, 1) * fx) * fz };
+                let (mut lets, mut c) = (1f32, [0f32; 3]);
+                for y in 0..V {
+                    let d = at(&thick, y);
+                    if d <= 0. { continue }
+                    let k = lets * (1. - (-d * per).exp());
+                    c = [c[0] + k * at(&above, y), c[1] + k * at(&below, y), c[2] + k * y as f32 / V as f32];
+                    lets *= (-d * per).exp();
+                }
+                let a = 1. - lets;
+                let k = 1. / a.max(1e-3);
+                [byte((c[0] * k).sqrt()), byte((c[1] * k).sqrt()), byte(step(0.15, 0.6, c[2] * k)), byte(a)]
+            }).collect()
+        }).collect();
+        let mut data = vec![0u8; 4 * N * 2 * N * 4];
+        for (k, c) in cells.iter().enumerate() {
+            for (i, p) in c.iter().enumerate() {
+                let at = ((k / 4 * N + i / N) * 4 * N + k % 4 * N + i % N) * 4;
+                data[at..at + 4].copy_from_slice(p);
+            }
+        }
+        Map { name: "T_FX_Puffs".into(), what: "Puffs", size: [4 * N, 2 * N], data: Arc::new(data) }
+    }).clone()
+}
+
 /// How long a flame's film is: as many pictures as it has, quick for one that is torn.
 fn film_s(a: &FxAsk) -> f32 {
     (flame::FILM.0 * flame::FILM.0) as f32 / if a.like.churn > 0. { 30. } else { 16. }
@@ -321,12 +393,16 @@ fn maps(a: &FxAsk) -> Vec<Map> {
         Kind::Ring => vec![own("Signs", [1024; 2], signs(a)), flow()],
         Kind::Shield => vec![own("Cells", [2048; 2], cells(a)), flow()],
         Kind::Aura => vec![wisps(), flow()],
-        Kind::Flame => vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()],
+        Kind::Flame => {
+            let mut all = vec![own("Film", [flame::FILM.0 * flame::FILM.1; 2], film(a)), flow()];
+            if a.smoke > 0. { all.push(puffs()) }
+            all
+        }
         Kind::Leaves | Kind::Petals | Kind::Feathers | Kind::Ash => vec![own("Shapes", [1024; 2], flying::shapes(a, 1024))],
         Kind::Splash => vec![own("Film", [water::FILM.0 * water::FILM.1; 2], water::film(a))],
         Kind::Explosion => {
             let ([film, sides], wide) = (blast::film(a), blast::FILM.0 * blast::FILM.1);
-            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), flow()]
+            vec![own("Film", [wide; 2], film), own("Sides", [wide / 2; 2], sides), flow(), puffs()]
         }
         Kind::Water => vec![flow()],
         // A round fleck needs no picture.
@@ -390,12 +466,16 @@ fn written_in(a: &FxAsk, kept: Option<&Path>) -> (Value, Vec<(String, Vec<u8>)>)
     (v, all)
 }
 
-/// How much it lights what is near, every way, at its brightest. What an aura does is not told without a body: as a
+fn lum(c: V3) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// What it lights what is near with, every way, at its brightest, and in its own colour. What an aura does is not told without a body: as a
 /// figure's own does, about.
-fn lights(a: &FxAsk) -> f32 {
+fn lights(a: &FxAsk) -> V3 {
     let at = match a.kind {
-        Kind::Aura => return 0.5,
-        k if k.flies() || k.solid() => return 0.,
+        Kind::Aura => return a.ramp[1].map(|x| x * 0.5 / lum(a.ramp[1]).max(1e-3)),
+        k if k.flies() || k.solid() => return [0.; 3],
         Kind::Beam | Kind::Lightning | Kind::Stream => { let c = way(a); (0..=8).map(|i| c.at(i as f32 / 8.).0).collect() }
         // A blade a metre long.
         Kind::Trail => vec![[0.3, 0., 0.], [1.3, 0., 0.]],
@@ -407,15 +487,15 @@ fn lights(a: &FxAsk) -> f32 {
     let through = if a.kind == Kind::Explosion { 0.4 } else { 1. };
     let flash = [blast::when(&ask, 0.04) / ask.round];
     let times: &[f32] = if a.kind == Kind::Lightning { &[1e-3] } else if a.kind == Kind::Explosion { &flash } else { &[0.13, 0.41, 0.67, 0.89] };
-    times.iter().map(|t| {
+    let all = times.iter().map(|t| {
         let mut n = now(&ask, &eye, at.clone(), t * ask.round);
         if a.kind == Kind::Trail {
             // Swung a third of the way round.
             n.here[0].past = (0..=28).map(|i| { let (s, c) = (i as f32 / 28. * 2.1).sin_cos(); at.iter().map(|p| [p[0] * c, p[0] * s, 0.]).collect() }).collect();
         }
-        let g = n.made().lights();
-        0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2]
-    }).sum::<f32>() * through / times.len() as f32
+        n.made().lights()
+    }).fold([0f32; 3], |a, b| std::array::from_fn(|k| a[k] + b[k]));
+    all.map(|x| x * through / times.len() as f32)
 }
 
 /// What it was asked for, for a game's own particles: metres, seconds and light, Z up.
@@ -423,9 +503,10 @@ fn facts(a: &FxAsk) -> Value {
     let r = |x: f32| ((x as f64) * 1e5).round() / 1e5;
     let v = |p: V3| json!(p.map(r));
     let kind = super::ask::KINDS.iter().find(|k| k.1 == a.kind).map_or("", |k| k.0);
+    let casts = lights(a);
     let mut out = json!({
         "effect": a.name, "kind": kind, "size_m": r(a.size), "core": v(a.ramp[0]), "color": v(a.ramp[1]), "edge": v(a.ramp[2]), "glow": r(a.glow), "light": r(a.light),
-        "lights_cd": r(lights(a)), "speed": r(a.speed), "wild": r(a.wild), "sparks": r(a.sparks), "seed": a.seed,
+        "lights_cd": r(lum(casts)), "lights_like": v(casts.map(|x| x / lum(casts).max(1e-6))), "speed": r(a.speed), "wild": r(a.wild), "sparks": r(a.sparks), "seed": a.seed,
         // The names it goes by in the recipe: a socket or a bone of what carries it in the game.
         "on": a.names().collect::<Vec<_>>(),
     });

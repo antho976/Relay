@@ -47,7 +47,7 @@ impl Coat {
             return Style { long: 24., points: 22, clump: [0.40, 0.62], from: 0.12, loose: 0.55, wave: [0.25, 11.], untidy: 0.8, frizz: 0.10, fly: 0.05, stray: 0.9, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 60_000 }, wide: s.wide.max(56.), locks: [340, 8], ..s };
         }
         // As many on a bear as on a wolf, so thicker: they are to cover it.
-        Style { long: 2.6, points: 9, clump: [0.22, 0.42], from: 0.30, loose: 0.22, frizz: 0.035, fly: 0.05, stray: 0.35, layers: 0.45, strands: if s.strands > 0 { s.strands } else { 360_000 }, wide: s.wide * 1.55 * (self.hide.size / 0.8).clamp(0.6, 1.8), locks: [7000, 5], ..s }
+        Style { long: 2.6, points: 9, clump: [0.34, 0.62], from: 0.24, loose: 0.24, frizz: 0.04, fly: 0.06, stray: 0.42, layers: 0.50, strands: if s.strands > 0 { s.strands } else { 360_000 }, wide: s.wide * 1.55 * (self.hide.size / 0.8).clamp(0.6, 1.8), locks: [7000, 5], ..s }
     }
 
     /// How much grows at a place, 0 to 1: nothing on the nose, the lips, the rims of the eyes and the soles.
@@ -56,7 +56,7 @@ impl Coat {
         let bare = self.hide.bare(p);
         // Short hair stands closer, to cover what is under it; and a ruff is no thinner than a flank, or its skin is seen as a second outline.
         let long = self.hide.long(p) / self.hide.size;
-        (1. - bare) * (0.030 / long.max(0.006)).clamp(0.85, 1.6).powf(0.7) / 1.4
+        (1. - bare) * (1. + 0.9 * self.hide.tuft(mul(p, 1. / self.hide.size))) * (0.030 / long.max(0.006)).clamp(0.85, 1.6).powf(0.7) / 1.4
     }
 
     pub fn guide(&self, c: &Combing, seed: &Seed, i: u32) -> Guide {
@@ -76,13 +76,26 @@ impl Coat {
         let own = self.hide.hair(seed.at, seed.up);
         let (long, high) = (own.long * self.times * (1. + 0.18 * chance(c.r.seed, i, 7)), own.thick * self.times.sqrt() * (0.85 + 0.45 * chance(c.r.seed, i, 8)).max(0.3));
         // Neighbours part from each other as the coat does where it is long.
-        let stray = mul(drift(mul(seed.at, 1. / (4.5 * c.cm)), c.r.seed + 3), 0.10 + 0.30 * ease(own.thick / (0.04 * self.hide.size)));
+        let stray = mul(drift(mul(seed.at, 1. / (4.5 * c.cm)), c.r.seed + 3), 0.12 + 0.40 * ease(own.thick / (0.05 * self.hide.size)));
         // A coat as long as a lion's about its neck is too heavy to lie: it stands out from the skin, then falls.
         let heavy = ease((own.thick / self.hide.size - 0.050) / 0.045);
         let long = long * (1. + 0.75 * heavy);
         let step = long / N as f32;
         let mut p = seed.at;
         let mut path = vec![p];
+        // What fills an ear leaves its edge and stands across the hollow, whose skin falls away under it.
+        let tuft = self.hide.tuft(mul(seed.at, 1. / self.hide.size));
+        if tuft > 0.12 {
+            let face = self.hide.head.ear_axes()[2];
+            let face = [if p[0] < 0. { -face[0] } else { face[0] }, face[1], face[2]];
+            let to = unit(add(self.hide.way(mul(p, 1. / self.hide.size), seed.up), mul(stray, 1.4)));
+            for k in 1..=N {
+                let t = k as f32 / N as f32;
+                p = add(p, mul(unit(add(to, mul(face, 0.85 - 0.95 * t))), step));
+                path.push(p);
+            }
+            return path;
+        }
         for k in 1..=N {
             let u = c.land.under(p);
             let way = if self.r_way(c) != [0.; 3] { self.r_way(c) } else { self.hide.way(mul(p, 1. / self.hide.size), u.up) };

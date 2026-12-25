@@ -545,7 +545,7 @@ fn paint_bed(b: u32, q: By) -> vec4f {
             // Down a side the pattern goes on aslant, so that it is not drawn out.
             let on = bed_at(b, 1.3 * at.x + 0.5 * at.z, 1.3 * at.y + 0.8 * at.z);
             let rho = length(at.xy) + 0.2 * (on.w - 0.5);
-            let char_ = eased(BED_COALS * 1.45, BED_COALS * 0.85, rho) * eased(1.05, 0.55, at.z + 0.3 * (on.w - 0.5));
+            let char_ = eased(BED_COALS * 1.45, BED_COALS * 0.85, rho) * eased(1.3, 0.85, at.z + 0.3 * (on.w - 0.5)) * eased(1., 0.88, length(at));
             let soot = eased(1., BED_COALS * 1.45, rho) * eased(0.85, 0.2, at.z + 0.6 * (on.w - 0.5)) * min(0.75 + 0.4 * on.w, 1.);
             let hot = on.y * char_ * eased(BED_COALS * 1.3, BED_COALS * 0.5, rho) * eased(0.85, 0.15, at.z);
             let grey = 0.07 * char_ * on.z;

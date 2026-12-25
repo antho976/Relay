@@ -461,3 +461,36 @@ fn what_is_wrong_is_said() {
         assert!(e.contains("t.star:"), "{e}");
     }
 }
+
+/// The whole lining of its mouth faced away from who looks into it: an engine that leaves out wrong sides drew none of it.
+#[test]
+fn an_open_mouth_shows_its_right_side() {
+    use relay_mesh::{bvh::Bvh, math::*};
+    for kind in ["bear", "wolf"] {
+        let e = relay_art::engine::Engine::default();
+        let r = e.recipe("t.star", &format!("f = Figure('SK_A')\nf.beast('{kind}', seed=5)\nf.face('jaw_open')\n")).unwrap();
+        let f = e.figures(None, &r, &[]).unwrap().remove(0).figure.clone();
+        let mut at: Vec<V3> = f.mesh.positions.to_vec();
+        for m in f.morphs.iter().filter(|m| m.name == "jaw_open") { for (v, d) in &m.moves { at[*v as usize] = add(at[*v as usize], *d) } }
+        let tris: Vec<[V3; 3]> = f.mesh.tris().map(|t| t.map(|v| at[v as usize])).collect();
+        let mouth = f.mats.iter().position(|m| m == "Mouth").unwrap();
+        let own: Vec<bool> = f.mesh.u32s("mat").unwrap().iter().map(|m| *m as usize == mouth).collect();
+        let tree = Bvh::new(tris.clone());
+        let mid = relay_art::rig::globals(&f.joints, &f.rest())[f.joint("jaw").unwrap()].t;
+        let (mut all, mut wrong) = (0, 0);
+        for to in [[0f32, -1., 0.], [0.5, -0.85, 0.15], [0.9, -0.4, 0.1]] {
+            let to = unit(to);
+            let side = unit(cross([0., 0., 1.], to));
+            let up = cross(to, side);
+            for u in -80..=80 { for v in -80..=80 {
+                let from = add(add(mid, add(mul(side, 0.005 * u as f32), mul(up, 0.005 * v as f32))), mul(to, 3.));
+                let Some(h) = tree.ray(from, mul(to, -1.), 5.).filter(|h| own[h.tri as usize]) else { continue };
+                let [a, b, c] = tris[h.tri as usize];
+                all += 1;
+                wrong += usize::from(dot(cross(sub(b, a), sub(c, a)), to) < 0.);
+            } }
+        }
+
+        assert!(all > 300 && wrong * 6 < all, "{kind}: {wrong} of {all} rays into its mouth meet the wrong side of it");
+    }
+}
