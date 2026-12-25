@@ -91,10 +91,29 @@ fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool;
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name).to_string()).collect();
     let trunk: Vec<bool> = names.iter().map(|n| ["pelvis", "spine", "neck", "head", "thigh", "calf"].iter().any(|k| n.starts_with(k))).collect();
     let owner: Vec<usize> = f.skin.iter().map(|h| h[0].0 as usize).collect();
-    let faces: Vec<[u32; 3]> = f.mesh.tris().filter(|t| t.iter().all(|v| owner.get(*v as usize).is_some_and(|o| trunk[*o]))).collect();
-    if faces.len() < 50 || frames.len() < 2 { return }
+    // Of what is worn its outer side: what is between that and its lining would be out of both.
+    let (worn, swing) = (f.mesh.u32s("worn"), f.mesh.u32s("swing"));
+    let side = |k: usize| worn.map_or(0, |w| w[k]);
+    let mine = crate::rig::swing::added(f);
+    // What hangs free is by itself, whether it has bones to swing by yet or not.
+    let loose = |k: usize, t: &[u32; 3]| swing.is_some_and(|s| s[k] > 0) || t.iter().any(|v| owner.get(*v as usize).is_some_and(|o| mine[*o]));
+    let on = |t: &[u32; 3]| t.iter().all(|v| owner.get(*v as usize).is_some_and(|o| trunk[*o] || mine[*o]));
+    let faces: Vec<[u32; 3]> = f.mesh.tris().enumerate().filter(|(k, t)| side(*k) % 2 == 0 && on(t) && !loose(*k, t)).map(|x| x.1).collect();
+    if frames.len() < 2 { return }
     let scale = motion::scale_of(&globals(&f.joints, &f.rest()));
     let rest = globals(&f.joints, &f.rest());
+    // A skirt hangs about the legs while those hang down: its outer side, and all of it when one sits.
+    let hung: Vec<(usize, [u32; 3])> = f.mesh.tris().enumerate().filter(|(k, t)| on(t) && loose(*k, t)).collect();
+    if faces.len() + hung.len() < 50 { return }
+    let skirt: Vec<[u32; 3]> = names.iter().position(|n| n == "pelvis").map_or(Vec::new(), |hips| {
+        let at = |v: u32| f.mesh.positions[v as usize];
+        // What is no garment does not say which side of it is out: the one that looks away from the middle.
+        hung.iter().filter(|(k, t)| match side(*k) {
+            0 => { let (p, n) = (at(t[0]), cross(sub(at(t[1]), at(t[0])), sub(at(t[2]), at(t[0])))); n[0] * (p[0] - rest[hips].t[0]) + n[1] * (p[1] - rest[hips].t[1]) > 0. }
+            w => w % 2 == 0,
+        }).map(|x| x.1).collect()
+    });
+    let legs: Vec<[usize; 2]> = ["l", "r"].iter().filter_map(|s| Some([names.iter().position(|n| *n == format!("thigh_{s}"))?, names.iter().position(|n| *n == format!("calf_{s}"))?])).collect();
     let arms: Vec<Armed> = [("hand_l", busy[0], 0), ("hand_r", busy[1], 1)].iter().filter(|h| !h.1).filter_map(|h| {
         let j = names.iter().position(|n| n == h.0)?;
         let (up, mid) = limb(f, j)?;
@@ -107,7 +126,7 @@ fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool;
         // Its own skin, and what it holds.
         let digit = |o: usize| o == j || ["thumb", "index", "middle", "ring", "pinky"].iter().any(|k| names[o].starts_with(k));
         let own: Vec<u32> = (0..owner.len()).filter(|v| motion::under(f, owner[*v], j) && digit(owner[*v])).map(|v| v as u32).collect();
-        let step = own.len().div_ceil(48).max(1);
+        let step = own.len().div_ceil(160).max(1);
         let mut pts: Vec<Dot> = own.into_iter().step_by(step).map(|v| ([v; 3], [1., 0., 0.])).collect();
         pts.extend(spread(f, &owner, |o| motion::under(f, o, j) && !digit(o)));
         Some(([up, mid, j], pts, long, h.2))
@@ -123,7 +142,8 @@ fn off(f: &Figure, frames: &mut [Vec<Trs>], fps: f32, looped: bool, busy: [bool;
         let need: Vec<Vec<V3>> = frames.par_iter().zip(&look).enumerate().map(|(i, (p, look))| {
             if !look { return vec![[0.; 3]; arms.len()] }
             let at = f.posed(p, &[]);
-            let tree = Bvh::new(faces.iter().map(|t| t.map(|v| at[v as usize])).collect());
+            let stands = !skirt.is_empty() && { let g = globals(&f.joints, p); legs.iter().all(|l| unit(sub(g[l[1]].t, g[l[0]].t))[2] < -0.8) };
+            let tree = Bvh::new(faces.iter().chain(skirt.iter().filter(|_| stands)).chain(hung.iter().map(|x| &x.1).filter(|_| !stands)).map(|t| t.map(|v| at[v as usize])).collect());
             let g = if swings || arms.iter().any(|a| !a.2.is_empty()) { globals(&f.joints, p) } else { Vec::new() };
             arms.iter().map(|(line, pts, long, k)| {
                 if much(*k, i) <= 0. { return [0.; 3] }
