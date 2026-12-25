@@ -64,6 +64,9 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
     k.parts.iter().find_map(|p| match crate::forge::of(&p.1)? { Thing::Gun(g) => Some((**g).clone()), _ => None })
 }
 
+/// How far ahead of the middle of a long gun's front the other hand has it, metres.
+const AHEAD: f64 = 0.060;
+
 /// How a hand has a gun: the first on a figure its grip and trigger, another what is ahead of that.
 pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Result<()> {
     let on = |p: &Worn| crate::forge::of(&p.part.shape).is_some_and(|t| matches!(t, Thing::Gun(x) if x.kind == g.kind));
@@ -82,15 +85,19 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     }
     h.what = Some(bone);
     h.kind = h.kind.or(Some(crate::rig::grip::Kind::Power));
-    h.at = h.at.or(at("grip_off"));
-    // A handle that stands is taken from its side; what lies along the barrel from below.
-    let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
-    // The hand comes from behind and beside, so its fingers go round slantwise.
-    // On another hand's fingers it lies slantwise too, its thumb ahead.
-    h.axis = h.axis.or(Some(if stands && !g.has("foregrip") { [0., -0.62, 0.785] } else if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
+    // A handle that stands is taken from its side; what lies along the barrel from below, on ahead of the middle: the
+    // further out it is, the less that wrist is bent back.
+    let handle = g.has("foregrip");
+    let short = matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
+    let on = if handle || short { 0. } else { AHEAD };
+    h.at = h.at.or(at("grip_off").map(|[x, y, z]| [x, y - on, z]));
+    // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
+    // elbow. On another hand's fingers it lies as that one does, its thumb ahead.
+    let way = |deg: f64| deg.to_radians().sin_cos();
+    h.axis = h.axis.or(Some(if handle { [0., 0., 1.] } else if short { let (s, c) = way(8.); [0., -s, c] } else { let (s, c) = way(58.); [-side * s, -c, 0.] }));
     // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
-    if !g.has("foregrip") { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y, z])) }
-    h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
+    if !handle { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y - on, z])) }
+    h.palm = h.palm.or(Some(if handle || short { [side, 0., 0.] } else { let (s, c) = way(25.); [-side * s, 0., c] }));
     Ok(())
 }
 

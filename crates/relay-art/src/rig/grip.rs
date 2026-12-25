@@ -302,7 +302,15 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
 /// How far a gun's barrel is turned toward the palm from straight on: the hand is round the back of the handle and not flat
 /// beside it, so that its fingers come round the front, and the wrist is bent back a little as one that aims has it.
 /// Less where the first finger would not reach.
-const TURNED: [f32; 4] = [26., 19., 12., 4.];
+const TURNED: [f32; 4] = [26., 20., 13., 4.];
+/// The same for a stock's wrist, which lies along the hand: it goes slantwise over that, or its own wrist would be bent
+/// back as far as one goes.
+const OVER: [f32; 4] = [-24., -28., -33., -38.];
+
+/// How far a hand is tipped up behind a gun's handle: the forearm comes from below, and what the hand does not give the
+/// wrist has to. And how slantwise a handle may lie across the palm for that, one that stands and a stock's wrist.
+const TIPPED: f32 = 25.;
+const SLANT: [f32; 2] = [62., 60.];
 
 /// A gun as a hand has it: its trigger, its own upright and which way it shoots.
 struct Aimed { at: V3, up: V3, on: V3 }
@@ -314,23 +322,39 @@ impl Aimed {
         Some(Aimed { at, up, on: unit(sub(on, mul(up, dot(on, up)))) })
     }
 
+    /// The way of its handle, up.
+    fn way(&self, s: &Shape) -> V3 { if dot(s.ways[0], self.up) < 0. { mul(s.ways[0], -1.) } else { s.ways[0] } }
+
+    /// How far that leans ahead, in degrees: a stock's wrist lies nearly along the barrel.
+    fn lean(&self, s: &Shape) -> f32 { let w = self.way(s); dot(w, self.on).atan2(dot(w, self.up)).to_degrees() }
+
     /// It lies with its barrel on from the hand and a little across it, as high as the first finger has its trigger; what leans further than
     /// a hand can have it, a rifle's wrist, is tipped by the rest.
     fn lie(&self, h: &Hand, s: &Shape, r: f32, drop: f32, turned: f32) -> Held {
-        let w = if dot(s.ways[0], self.up) < 0. { mul(s.ways[0], -1.) } else { s.ways[0] };
-        let lean = dot(w, self.on).atan2(dot(w, self.up)).to_degrees();
+        let w = self.way(s);
+        let lean = self.lean(s);
         let q = between(self.up, h.thumb);
         let ahead = add(mul(h.ahead, turned.to_radians().cos()), mul(h.palm, turned.to_radians().sin()));
         let (on, side) = (turn(q, self.on), cross(h.thumb, ahead));
         let q = qmul(axis(h.thumb, (-dot(on, side)).atan2(dot(on, ahead))), q);
-        let q = norm(qmul(axis(side, (lean.clamp(0., if lean > 60. { 48. } else { 34. }) - lean).to_radians()), q));
+        let slant = (lean + TIPPED).clamp(0., SLANT[usize::from(lean > 60.)]);
+        let q = norm(qmul(axis(side, (slant - lean).to_radians()), q));
         let c = add(mul(h.ahead, h.long * 0.80), mul(h.palm, r));
         let mut held = Trs { t: sub(c, turn(q, s.at)), r: q, s: [1.; 3] };
         let high = h.digits[1].as_ref().map_or(0.3 * h.wide, |f| dot(f.at[0], h.thumb));
         // Along its handle, so that the hand is on it still.
         let along = turn(q, w);
-        let up = high + drop - dot(held.point(self.at), h.thumb);
-        held.t = add(held.t, mul(along, up / dot(along, h.thumb).max(0.5)));
+        let mut up = (high + drop - dot(held.point(self.at), h.thumb)) / dot(along, h.thumb).max(0.5);
+        if lean > 60. {
+            // What lies along the hand goes to where its finger has it easily, on ahead.
+            let mut d = Digits::default();
+            d[1] = [28., 0., 50., 26., 0.];
+            if let Some((tip, _)) = h.tip(1, &h.moves(&d)) {
+                let flat = sub(along, mul(h.palm, dot(along, h.palm)));
+                up = dot(sub(tip, held.point(self.at)), flat) / dot(flat, flat) + drop * 2.;
+            }
+        }
+        held.t = add(held.t, mul(along, up));
         held
     }
 }
@@ -341,9 +365,9 @@ impl Aimed {
     fn under(&self, h: &Hand, t: &Thing, s: &Shape, open: &Digits) -> Held {
         let palm = h.wall(&[Trs::HERE; 16], |s| s == 0);
         let mut found: Option<(f32, Held)> = None;
-        for turned in TURNED {
+        for turned in if self.lean(s) > 60. { OVER } else { TURNED } {
             let mut worse = 0;
-            for i in -5..7 {
+            for i in -8..7 {
                 if worse > 2 { break }
                 let held = press(h, t, self.lie(h, s, (s.half[1] + s.half[2]) / 2., 0.003 * h.k * i as f32, turned), Kind::Pistol);
                 let mut d = *open;
