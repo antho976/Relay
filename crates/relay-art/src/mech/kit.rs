@@ -21,10 +21,11 @@ pub enum Stuff {
     Mark,
     Lens,
     Glass,
+    Visor,
     Glow,
 }
 
-pub const STUFFS: [(Stuff, &str); 10] = [(Stuff::Glass, "Glass"), (Stuff::Armor, "Armor"), (Stuff::Trim, "Trim"), (Stuff::Frame, "Frame"), (Stuff::Steel, "Steel"), (Stuff::Rubber, "Rubber"), (Stuff::Dark, "Dark"), (Stuff::Mark, "Mark"), (Stuff::Lens, "Lens"), (Stuff::Glow, "Glow")];
+pub const STUFFS: [(Stuff, &str); 11] = [(Stuff::Glass, "Glass"), (Stuff::Visor, "Visor"), (Stuff::Armor, "Armor"), (Stuff::Trim, "Trim"), (Stuff::Frame, "Frame"), (Stuff::Steel, "Steel"), (Stuff::Rubber, "Rubber"), (Stuff::Dark, "Dark"), (Stuff::Mark, "Mark"), (Stuff::Lens, "Lens"), (Stuff::Glow, "Glow")];
 
 impl Stuff {
     pub fn name(self) -> &'static str { STUFFS.iter().find(|s| s.0 == self).expect("one of them").1 }
