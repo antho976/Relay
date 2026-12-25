@@ -382,8 +382,8 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
         // Wood says itself which way it runs on each side, and where it was sawn across.
         let mut axes = axes;
         if let Some(p) = planks.get(f as u32) {
-            axes = p.axes;
-            if p.along(n) == axes[1] { axes = [axes[1], axes[2], axes[0]] }
+            axes = p.axes_at(std::array::from_fn(|i| (v[0][i] + v[1][i] + v[2][i]) / 3.));
+            if p.along(n) == p.axes[1] { axes = [axes[1], axes[2], axes[0]] }
             end[f] = p.cut && dot(n, axes[0]).abs() > 0.8;
         }
         // Where the axis, laid flat on the face, goes in the picture: its shares of two sides there.

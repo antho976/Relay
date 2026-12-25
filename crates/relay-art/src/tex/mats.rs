@@ -450,8 +450,12 @@ pub fn made(name: &str, l: &Look) -> Option<Mat> {
             // Gone at the edges and in chips with torn rims; its primer looks out all round them.
             let cut = 0.92 - 0.55 * wear;
             let rag = (o.cloud(0.02, 0.68, 0.4, 51) + Field::Num(-0.5)) * 1.3;
-            let chips = (o.holes(0.024, 0.32, 52) + (o.cloud(0.009, 0.72, 0., 69) + Field::Num(-0.5)) * 1.1).step(0.15, 0.95) * o.cloud(0.10, 0.55, 0.3, 53).step(0.62 - 0.3 * wear, 0.72 - 0.3 * wear);
-            let gone = (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) + rag + Field::Num(0.02)).max(chips * (cut + 0.12)).max(Field::mark("broken") * 1.2);
+            let chips = (o.holes(0.024, 0.32, 52) + (o.cloud(0.009, 0.72, 0., 69) + Field::Num(-0.5)) * 1.1).step(0.15, 0.95) 
+                // It is knocked at its corners; out on a side only here and there, and small.
+                * (o.cloud(0.10, 0.55, 0.3, 53) + Field::Edge(0.03) * 0.30 + Field::Num(-0.17)).step(0.62 - 0.3 * wear, 0.72 - 0.3 * wear);
+            // The coat goes first along the very edge, in a broken line a hair wide.
+            let line = Field::Rim(0.0012 + 0.0024 * wear) * 0.9 + rag.clone() * 0.8 + Field::Num(0.02);
+            let gone = (Field::Edge(0.005 + 0.008 * wear).max(Field::mark("edge") * 0.9) + rag + Field::Num(0.02)).max(line).max(chips * (cut + 0.12)).max(Field::mark("broken") * 1.2);
             let r = o.rough(0.42);
             // Red lead on what rusts.
             let rusts = matches!(l.under.as_str(), "paint" | "steel" | "iron" | "rust");

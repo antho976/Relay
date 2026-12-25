@@ -13,6 +13,9 @@ pub const NOTHING: u8 = u8::MAX;
 /// Larger pictures' painted heights are not kept: each is a number a pixel, for every width anything asks for.
 const TALL: usize = 2048;
 
+/// Of a pixel: which, its colour, and its shade, roughness and metal.
+pub type Raw = (u32, [u8; 3], [u8; 3]);
+
 /// A painting, and all that it was made with.
 pub struct Painted {
     side: usize,
@@ -26,6 +29,8 @@ pub struct Painted {
     found: Mutex<Option<Found>>,
     /// Which material each pixel is of.
     pub kinds: Arc<Vec<u8>>,
+    /// The pixels where two stuffs meet, as they were before they were mixed.
+    pub raw: Arc<Vec<Raw>>,
     /// The painted pixel nearest to each.
     pub from: Arc<Vec<u32>>,
     pub sums: Vec<Sum>,
@@ -77,11 +82,12 @@ fn alike(a: &[Layer], b: &[&Layer]) -> bool {
 }
 
 impl Painted {
-    pub fn new(ask: &Ask, mut found: Found, kinds: Arc<Vec<u8>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(ask: &Ask, mut found: Found, kinds: Arc<Vec<u8>>, raw: Arc<Vec<Raw>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
         if ask.side > TALL { found.scene.relief.clear() }
         Painted {
             side: ask.side, margin: ask.margin, deep: ask.deep, grain: ask.grain, layers: ask.layers.iter().map(|l| l.as_ref().map(|l| l.iter().map(|l| (*l).clone()).collect())).collect(),
-            over: ask.over.iter().map(|l| (*l).clone()).collect(), shade: ask.shade.clone(), found: Mutex::new(Some(found)), kinds, from, sums, files, notes,
+            over: ask.over.iter().map(|l| (*l).clone()).collect(), shade: ask.shade.clone(), found: Mutex::new(Some(found)), kinds, raw, from, sums, files, notes,
         }
     }
 
@@ -108,7 +114,7 @@ impl Painted {
     pub fn bytes(&self) -> usize {
         let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
         let of = found.as_ref().map_or(0, |f| f.scene.relief.iter().map(|r| r.1.len() * 4).sum::<usize>() + f.scene.marks.iter().map(|m| m.1.len() * 4).sum::<usize>());
-        self.kinds.len() + self.from.len() * 4 + self.files.iter().map(|f| f.1.len()).sum::<usize>() + of
+        self.kinds.len() + self.raw.len() * 12 + self.from.len() * 4 + self.files.iter().map(|f| f.1.len()).sum::<usize>() + of
     }
 }
 
