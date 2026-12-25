@@ -313,7 +313,7 @@ fn tassets_stay_on_their_own_side() {
 #[test]
 fn a_piece_is_gilt_at_its_edge() {
     let gilt = |more: &str| {
-        let f = worn(&format!("f.armor(['gorget'], 'Steel', trim='Gold'{more})\nf.done()"));
+        let f = worn(&format!("f.armor(['pauldron'], 'Steel', trim='Gold'{more})\nf.done()"));
         let (gold, mats) = (f.mats.iter().position(|m| m == "Gold").unwrap() as u32, f.mesh.u32s("mat").unwrap());
         (0..f.mesh.faces()).filter(|t| mats[*t] == gold).map(|t| f.mesh.face_area(t)).sum::<f32>() * 1e4
     };
@@ -325,8 +325,8 @@ fn a_piece_is_gilt_at_its_edge() {
 #[test]
 fn a_gorget_is_shut_at_the_back() {
     let f = worn("f.armor(['gorget'], 'Steel')\nf.done()");
-    let (part, k) = (f.mesh.u32s("part").unwrap(), f.parts.iter().position(|p| p == "gorget").unwrap() as u32);
-    let tris: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
+    let part = f.mesh.u32s("part").unwrap();
+    let tris: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| f.parts[part[*t] as usize].starts_with("gorget")).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
     let (lo, hi) = tris.iter().flatten().filter(|p| p[1] > 0.02 && p[0].abs() < 0.03).fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
     let tree = relay_mesh::bvh::Bvh::new(tris);
     // Through the middle of the neck, every 4 mm down and 1 across, from where its hem is over all of that.

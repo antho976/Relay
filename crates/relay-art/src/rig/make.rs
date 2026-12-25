@@ -497,7 +497,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 let near: Vec<[V3; 3]> = skins.iter().flat_map(|u| u.mesh.tris().filter(|t| t.iter().all(|v| of(u, *v))).map(|t| t.map(|v| u.mesh.positions[v as usize])).collect::<Vec<_>>()).collect();
                 let before: Vec<(&str, &super::plate::Made)> = plates.iter().map(|(i, m)| (r.plates[*i].name.as_str(), m)).collect();
                 let mats = [strap, slots[i].1];
-                if let Some(mut s) = super::strap::make(p, &made, &before, near, crate::star_plate::size(r) as f32, mats) {
+                if let Some(mut s) = super::strap::make(p, &made, &before, r.plates.iter().any(|p| p.name == "gorget"), near, crate::star_plate::size(r) as f32, mats) {
                     s.mesh.set_layer("part", Domain::Face, Data::U32(Arc::new(vec![k; s.mesh.faces()])));
                     made.mesh.append(&s.mesh);
                     if let Some(l) = &mut made.light {

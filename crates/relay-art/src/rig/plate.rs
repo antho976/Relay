@@ -786,9 +786,11 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     thin.iter().rev().for_each(|m| light.append(m));
     // Of a piece in lames only the great one and the outermost have their edge of the other metal: where all have, none stands out.
     let great = (0..lames).max_by(|a, b| large[*a].total_cmp(&large[*b]).then(b.cmp(a))).unwrap_or(0);
+    // Of a collar that is its upper edge.
+    let seen = if lapped && yoke == 0. { 1 } else { lames };
     for m in [&mut mesh, &mut light] {
         let (Some(of), Some(l)) = (m.u32s("mat"), m.u32s(crate::tex::bake::LEAF)) else { continue };
-        let of: Vec<u32> = of.iter().zip(l).map(|(k, l)| if *k != EDGE { *k } else if p.every || *l as usize == great + 1 || *l as usize == lames { trim } else { mat }).collect();
+        let of: Vec<u32> = of.iter().zip(l).map(|(k, l)| if *k != EDGE { *k } else if p.every || *l as usize == great + 1 || *l as usize == seen { trim } else { mat }).collect();
         m.set_layer("mat", relay_mesh::Domain::Face, relay_mesh::Data::U32(std::sync::Arc::new(of)));
     }
     // ---- what it hangs on
