@@ -457,29 +457,34 @@ impl Cast {
         for (t, wet) in &all {
             for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); sides.entry((a.min(b), a.max(b))).or_default()[*wet as usize] += 1 }
         }
+        // A small head made from a scan has no triangles to give to rims and to its mouth's inside: all of it thins as one.
+        let small = self.base.chains.is_some() && want < 1500;
         let mut stay = vec![false; of.len()];
         for ((a, b), n) in &sides {
             // The middle of a half head is open too, and may lose points along itself.
             let mid = self.at[*a as usize][0] == 0. && self.at[*b as usize][0] == 0.;
             // A scan's rim is fine for a small figure, and may thin out with what is over it: the body is sewn to what is left.
             let rim = self.base.chains.is_some() && [a, b].iter().all(|v| self.is[**v as usize][1] > 0.999 && self.at[**v as usize][0] > 0.);
+            if small { continue }
             if n[0] + n[1] == 1 && !mid && !rim || n[0] > 0 && n[1] > 0 { [a, b].into_iter().for_each(|v| stay[to(*v)] = true) }
         }
         // Lashes stand on the lids' front rims, and an eye is read by them.
-        for v in self.base.chains.iter().flat_map(|c| c.lid.iter().chain(&c.edge)).flatten() { if let Ok(i) = of.binary_search(v) { stay[i] = true } }
-        for (t, _) in all.iter().filter(|t| t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
+        for v in self.base.chains.iter().filter(|_| want > 1000).flat_map(|c| c.lid.iter().chain(if want > 2500 { &c.edge[..] } else { &[] })).flatten() { if let Ok(i) = of.binary_search(v) { stay[i] = true } }
+        // A scan has so many of them that a small head would be all brow.
+        let brows = !small;
+        for (t, _) in all.iter().filter(|t| brows && t.0.iter().any(|v| [0., 0.5, 1.].iter().any(|m| super::growth::brow(self.still[*v as usize], *m) > 0.))) { t.iter().for_each(|v| stay[to(*v)] = true) }
         let at: Vec<V3> = of.iter().map(|v| self.at[*v as usize]).collect();
         let up: Vec<f32> = of.iter().flat_map(|v| self.up[*v as usize]).collect();
         let bags = all.iter().filter(|t| t.1).count();
         // It is dark in there.
         let few = (bags * 2 / 5).min(want / 9);
-        let less = |stay: &[bool]| -> Vec<([u32; 3], bool)> { [false, true].into_iter().flat_map(|wet| {
-            let index: Vec<u32> = all.iter().filter(|t| t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
-            let most = if wet { few } else { want.saturating_sub(few) };
+        let less = |stay: &[bool]| -> Vec<([u32; 3], bool)> { [false, true].into_iter().filter(|wet| !small || !wet).flat_map(|wet| {
+            let index: Vec<u32> = all.iter().filter(|t| small || t.1 == wet).flat_map(|t| t.0.map(|v| to(v) as u32)).collect();
+            let most = if small { want } else if wet { few } else { want.saturating_sub(few) };
             // How it is turned counts beside where it is: a face is read by its shading.
             let tilt = 0.35 * self.cm;
             let kept = meshopt::simplify_with_attributes_and_locks_decoder(&index, &at, &up, &[tilt; 3], 3 * std::mem::size_of::<f32>(), stay, (most * 3).min(index.len()), f32::MAX, meshopt::SimplifyOptions::ErrorAbsolute, None);
-            kept.as_chunks::<3>().0.iter().map(|t| (t.map(|v| of[v as usize]), wet)).collect::<Vec<_>>()
+            kept.as_chunks::<3>().0.iter().map(|t| { let t = t.map(|v| of[v as usize]); (t, wet || small && t.iter().any(|v| self.is[*v as usize][2] > 0.5)) }).collect::<Vec<_>>()
         }).collect() };
         let made = less(&stay);
         // The body is sewn to the neck's rim: a sliver folded over beside it breaks the seam open. Then what is beside the rim stays too.
