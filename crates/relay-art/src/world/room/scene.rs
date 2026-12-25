@@ -374,10 +374,16 @@ pub fn landscape(base: Mat, l: &Looks) -> Mat {
     let ragged = (brush(0.05, 1., 16) + Field::Num(-0.5)) * 0.75 + (fine.clone() + Field::Num(-0.5)) * 0.35;
     // Its trunk leans and tapers, lit along the side that looks to the lake.
     let lean = x.clone() + z.clone() * 0.10 + Field::Num(0.240) + (brush(0.16, 0.3, 17) + Field::Num(-0.5)) * 0.016;
-    let stem = |from: f64, to: f64| (lean.clone() + Field::Num(-(from + to) / 2.)).curve(&[[-9., 9.], [0., 0.], [9., 9.]]) + Field::Num(-(to - from) / 2.) + z.clone().curve(&[[0.10, -0.006], [0.16, 0.], [0.46, 0.008]]);
-    let tall = (z.clone() + (fine.clone() + Field::Num(-0.5)) * 0.05).step(0.112, 0.116) * z.clone().step(0.46, 0.44);
+    let stem = |from: f64, to: f64| (lean.clone() + Field::Num(-(from + to) / 2.)).curve(&[[-9., 9.], [0., 0.], [9., 9.]]) + Field::Num(-(to - from) / 2.) + z.clone().curve(&[[0.106, -0.030], [0.120, -0.014], [0.140, -0.005], [0.180, 0.], [0.46, 0.008]]);
+    let tall = z.clone().step(0.104, 0.106) * z.clone().step(0.46, 0.44);
     lay(Paint::Ramp(brush(0.03, 0.3, 19), vec![h("#120f0a"), h("#241c12")]), stem(-0.0135, 0.0135).step(0.0008, -0.0008) * tall.clone(), 6e-4);
-    lay(Paint::One(h("#6b5230")), stem(0.0050, 0.0125).step(0.0006, -0.0006) * tall * 0.8, 3e-4);
+    lay(Paint::One(h("#6b5230")), stem(0.0050, 0.0125).step(0.0006, -0.0006) * tall * z.clone().step(0.128, 0.150) * 0.8, 3e-4);
+    // Grass before the foot of the tree and of the cottage: upright strokes, no two as tall.
+    let blade = |size: f64, s: u32| Field::Noise(Pattern { stretch: [1., 1., 5.], rough: 0.6, warp: 0.2, ..pat(Kind::Fbm, size, s + seed) });
+    let grass = |foot: f64, lo: f64, hi: f64, tall: f64, s: u32| (Field::Num(foot) - z.clone() + (blade(0.010, s) + Field::Num(-0.5)) * tall).step(-0.0015, 0.0025) * z.clone().step(foot - 0.050, foot - 0.032) * x.clone().step(lo, lo + 0.03) * x.clone().step(hi, hi - 0.03);
+    for (foot, lo, hi, tall, s) in [(0.122, -0.36, -0.14, 0.075, 23), (0.1605, 0.13, 0.32, 0.036, 24)] {
+        lay(Paint::Ramp(blade(0.008, s + 4) * 0.8 + brush(0.022, 1.2, 14) * 0.4 + Field::Num(-0.12), vec![h("#1d2114"), h("#38401f"), h("#6b6a30"), h("#8f8240")]), grass(foot, lo, hi, tall, s), 9e-4);
+    }
     for (at, r) in [([-0.315, 0.395], [0.070, 0.042]), ([-0.185, 0.410], [0.085, 0.048]), ([-0.260, 0.450], [0.105, 0.060]), ([-0.325, 0.495], [0.065, 0.045]), ([-0.200, 0.510], [0.080, 0.050]), ([-0.255, 0.555], [0.065, 0.045])] {
         // Each clump is dark below and catches the light on its top.
         lay(Paint::Ramp(brush(0.020, 1., 18) * 0.8 + (z.clone() + Field::Num(-at[1])) * 5. + Field::Num(0.06), vec![h("#10140c"), h("#232b14"), h("#3f4a20"), h("#7a7434")]), (Field::Ball { at: [at[0], 0., at[1]], r: [r[0], 9., r[1]] } + ragged.clone()).step(1.02, 0.97), 1.1e-3);

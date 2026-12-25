@@ -163,3 +163,23 @@ pub(crate) fn enamel(c: Rgb, a: f64, seed: u32) -> Mat {
         Layer { color: Some(Paint::Ramp(cloud(0.008, 0.7, 569), vec![[0.018, 0.017, 0.018], [0.05, 0.035, 0.028], [0.17, 0.072, 0.028]])), rough: Some(Field::Num(0.78)), height: Some(Field::Num(-0.0009)), mask: Some(off.step(cut + 0.008, cut + 0.014)), ..Default::default() },
     ] }
 }
+
+/// The same on a round top `r` wide: it has gone most at the rim, where chairs and boots meet it, in chips of every size
+/// that run over the edge; few in the middle, where it is only scratched and ringed.
+pub(crate) fn enamel_round(c: Rgb, a: f64, r: f64, seed: u32) -> Mat {
+    let far = Field::Ball { at: [0., 0., 0.], r: [r, r, 1e3] };
+    let knocked = cloud(0.24, 0.45, 573 + seed).step(0.36, 0.66);
+    let rim = far.clone().step(0.86, 1.0) * (Field::Num(0.055) + knocked * 0.17);
+    let off = cloud(0.060, 0.55, 571 + seed) * 0.50 + cloud(0.017, 0.62, 572 + seed) * 0.34 + cloud(0.0045, 0.6, 574 + seed) * 0.16 + rim + cloud(0.34, 0.45, 577 + seed).step(0.62, 0.36) * far.clone().step(0.94, 0.80) * -0.075;
+    let cut = 0.700 - 0.030 * a;
+    let mut m = enamel(c, 0., seed);
+    m.layers.truncate(1);
+    m.layers.extend([
+        Layer { color: one([0.70, 0.60, 0.44]), rough: Some(Field::Num(0.42)), mask: Some((cloud(0.20, 0.62, 575 + seed).step(0.50, 0.80) * 0.45 + far.step(0.80, 1.0) * 0.25) * (0.35 + 0.65 * a)), multiply: true, ..Default::default() },
+        // Rust stains the glass round each chip; then the grey ground coat, thin and ragged; then the board, black, brown where wet got in.
+        Layer { color: one([0.60, 0.36, 0.18]), mask: Some(off.clone().step(cut - 0.050, cut) * 0.55), multiply: true, ..Default::default() },
+        Layer { color: one([0.27, 0.27, 0.28]), rough: Some(Field::Num(0.5)), height: Some(Field::Num(-0.0004)), mask: Some(off.clone().step(cut - 0.004, cut)), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(cloud(0.012, 0.7, 576 + seed), vec![[0.020, 0.017, 0.015], [0.045, 0.030, 0.022], [0.13, 0.058, 0.026]])), rough: Some(Field::Num(0.80)), height: Some(Field::Num(-0.0010)), mask: Some(off.step(cut + 0.010, cut + 0.016)), ..Default::default() },
+    ]);
+    m
+}

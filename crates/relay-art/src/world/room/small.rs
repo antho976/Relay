@@ -178,7 +178,9 @@ pub fn things(s: &mut Shop, p: &Piece) {
                 // Folds that fall from the pole, some wide, some narrow, deeper the lower they are; one side a little more.
                 let run = u * 8.2 + q + 0.9 * (u * 2.3 + q).sin();
                 let run = run + 0.8 * (1. - v) * (v * 3.1 + q).sin();
-                let fold = deep * (0.052 * run.sin() + 0.016 * (2. * run + 0.7).sin() + 0.010 * (u * 17. + q * 2. + v * 4.).sin()) + 0.007 * (v * 5. + u * 2.).sin() - 0.072 * deep;
+                // Its sign lies nearly flat, as heavy cloth hangs; under it, where nothing holds the cloth, the folds open out.
+                let open = ((0.36 - v) / 0.36).max(0.).powf(1.3);
+                let fold = (0.0075 + 0.036 * open) * run.sin() + (0.0020 + 0.014 * open) * (2. * run + 0.7).sin() + 0.0024 * (u * 17. + q * 2. + v * 3.).sin() + 0.0045 * v.powi(4) * (u * 27. + q).sin() + 0.007 * (v * 5. + u * 2.).sin() - 0.024 * deep - 0.036 * open;
                 [u * x * (1. - 0.060 * deep * (1. - u * u * 0.3)), (y - 0.016 + fold + back).min(-0.004), z]
             };
             let line = |j: usize| -> Vec<D3> { (0..=nx).map(|i| place(i, j, 0.)).collect() };

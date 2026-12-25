@@ -222,8 +222,11 @@ fn round_modern(s: &mut Shop, p: &Piece) {
     let n = s.seg(72);
     let line = |z: f64, by: f64| -> Vec<D3> { disc(r - by, n).iter().map(|q| [q[0], q[1], z]).collect() };
     if worn {
-        s.shell("Enamel", &[line(h - 0.030, 0.004), line(h - 0.028, 0.0005), line(h - 0.004, 0.), line(h, 0.004)]);
-        s.shell("Steel", &[line(h - 0.029, -0.0005), line(h - 0.027, -0.0025), line(h - 0.006, -0.0025), line(h - 0.004, -0.0005)]);
+        // The enamel rolls over the edge and down behind the band.
+        let mut o = vec![line(h - 0.032, 0.004), line(h - 0.030, 0.0005)];
+        o.extend((0..=5).map(|k| { let a = f64::from(k) * std::f64::consts::FRAC_PI_2 / 5.; line(h - 0.011 + 0.011 * a.sin(), 0.011 * (1. - a.cos())) }));
+        s.shell("Enameltop", &o);
+        s.shell("Steel", &[line(h - 0.031, -0.0005), line(h - 0.029, -0.0025), line(h - 0.0165, -0.0025), line(h - 0.0145, -0.0005)]);
     } else { s.shell("Stone", &[line(h - 0.022, 0.022), line(h - 0.014, 0.008), line(h - 0.006, 0.0008), line(h - 0.002, 0.0008), line(h, 0.003)]) }
     let m = if worn { "Iron" } else { "Panel" };
     let line = s.runs(&[
@@ -333,18 +336,43 @@ fn holo(s: &mut Shop, p: &Piece) {
         let o: Vec<[f64; 2]> = vec![[-d * 0.20, 0.044], [d * 0.20, 0.044], [d * 0.15, z1 * 0.5], [d * 0.27, z1], [-d * 0.27, z1], [-d * 0.15, z1 * 0.5]];
         s.on(turned([x - 0.035, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &o, 0., 0.070, 0.010, 0.010));
         let o: Vec<[f64; 2]> = o.iter().map(|q| [q[0] * 0.72, 0.044 + (q[1] - 0.044) * 0.84 + (z1 - 0.044) * 0.08]).collect();
-        s.on(turned([if sx > 0. { x + 0.033 } else { x - 0.039 }, 0., 0.], [90., 0., 90.]), |s| s.plate("Dark", &o, 0., 0.006, 0.002, 0.002));
+        s.on(turned([if sx > 0. { x + 0.033 } else { x - 0.039 }, 0., 0.], [90., 0., 90.]), |s| s.plate(if low { "Panel2" } else { "Dark" }, &o, 0., 0.006, 0.002, 0.002));
     }
-    s.soft_box("Dark", [-w * 0.10, -d * 0.09, 0.044], [w * 0.10, d * 0.09, z1], 0.012, 0.004);
+    s.soft_box(if low { "Panel2" } else { "Dark" }, [-w * 0.10, -d * 0.09, 0.044], [w * 0.10, d * 0.09, z1], 0.012, 0.004);
     // Slots of light in its core, a bar between each.
     for sy in [-1., 1.] { for k in 0..4 { let u = w * 0.10 * 0.62 * (2. * k as f64 / 3. - 1.); s.soft_box("Tube", [u - 0.004, sy * d * 0.09 - 0.002, z1 * if low { 0.35 } else { 0.22 }], [u + 0.004, sy * d * 0.09 + 0.002, z1 * 0.86], 0., 0.) } }
     s.plate("Dark", &cut8(w * 0.80, d * 0.72, c * 0.8), z1, z1 + 0.030, 0.004, 0.004);
-    s.plate("Panel", &cut8(w, d, c), z1 + 0.030, h - 0.012, 0.016, 0.022);
+    if low { thin_rim(s, [w, d, h], c) } else { s.plate("Panel", &cut8(w, d, c), z1 + 0.030, h - 0.012, 0.016, 0.022) }
     // A dark seal keeps the line of light off the white of the rim.
     s.plate("Dark", &cut8(w - 0.080, d - 0.080, c - 0.025), h - 0.0125, h - 0.0108, 0., 0.);
     s.plate("Tube", &cut8(w - 0.096, d - 0.096, c - 0.030), h - 0.012, h - 0.0095, 0., 0.);
     s.plate("Map", &cut8(w - 0.110, d - 0.110, c - 0.034), h - 0.0095, h - 0.004, 0.002, 0.);
     for sx in [-1., 1.] { for sy in [-1., 1.] { s.on(at([sx * (w / 2. - 0.028), sy * (d / 2. - c - 0.02), h - 0.012]), |s| s.turned("Steel", &[[0.0085, 0.], [0.0085, 0.003], [0.007, 0.0045], [0.004, 0.0045], [0.004, 0.0015]], 6)) } }
+}
+
+/// The rim of the low one: thin, in three shells with a dark joint between each two, its edges cut and not rounded, over a
+/// dark tray that stays back; a mark and a few strokes of print on its front.
+fn thin_rim(s: &mut Shop, [w, d, h]: D3, c: f64) {
+    let (x, y) = (w / 2., d / 2.);
+    s.plate("Dark", &cut8(w * 0.93, d * 0.88, c * 0.90), h - 0.066, h - 0.040, 0.002, 0.014);
+    s.plate("Dark", &cut8(w - 0.012, d - 0.012, c - 0.004), h - 0.041, h - 0.0135, 0., 0.);
+    let (g, gap) = (x * 0.42, 0.0028);
+    let shells: [Vec<[f64; 2]>; 3] = [
+        vec![[-x + c, -y], [-g, -y], [-g, y], [-x + c, y], [-x, y - c], [-x, -y + c]],
+        vec![[-g + gap, -y], [g - gap, -y], [g - gap, y], [-g + gap, y]],
+        vec![[g, -y], [x - c, -y], [x, -y + c], [x, y - c], [x - c, y], [g, y]],
+    ];
+    for o in &shells {
+        let line = |by: f64, z: f64| -> Vec<D3> { super::shop::inset(o, by).iter().map(|q| [q[0], q[1], z]).collect() };
+        s.shell("Panel", &[line(0.0050, h - 0.040), line(0.0004, h - 0.0354), line(0., h - 0.0345), line(0., h - 0.0205), line(0.0006, h - 0.0192), line(0.0068, h - 0.0126), line(0.0080, h - 0.0120)]);
+    }
+    let u = g + 0.050;
+    s.front("Lacquer", [u, h - 0.0305], [u + 0.034, h - 0.0245], -y - 0.0004, 0.002, 0.0008, 0.0002);
+    if s.level() > 0 { return }
+    for (k, wide) in [0.0030, 0.0012, 0.0012, 0.0045, 0.0012, 0.0026].into_iter().enumerate() {
+        let a = u + 0.041 + k as f64 * 0.0062;
+        s.front("Dark", [a, h - 0.0305], [a + wide, h - 0.0245], -y - 0.0003, 0.002, 0., 0.);
+    }
 }
 
 fn round_scifi(s: &mut Shop, p: &Piece) {

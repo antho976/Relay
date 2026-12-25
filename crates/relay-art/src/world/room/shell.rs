@@ -50,6 +50,59 @@ fn around(l: f64, h: f64, o: Option<Rect>) -> Vec<Rect> {
 /// `of` cut to a band of heights.
 fn band(of: &[Rect], z0: f64, z1: f64) -> Vec<Rect> { of.iter().map(|r| [r[0], r[1], r[2].max(z0), r[3].min(z1)]).filter(|r| r[3] - r[2] > 0.004).collect() }
 
+/// A tile that did not last, `half` as big each way: chipped at a corner, or gone. Of some that are gone a piece still
+/// holds, and the bed they lay in shows the ridges of the trowel.
+fn broken(s: &mut Shop, half: [f64; 2], q: D3, gone: bool) {
+    let [hx, hz] = half;
+    let kept = if gone { s.w.cut.next() < 0.62 && hx > 0.03 } else { true };
+    // What is left of it lies in one corner; the line where it broke goes from one edge to the next.
+    let (sx, sz) = (if s.w.cut.next() < 0.5 { 1. } else { -1. }, if s.w.cut.next() < 0.5 { 1. } else { -1. });
+    let (u, v) = if gone { (s.w.cut.from(0.45, 1.75) * hx, s.w.cut.from(0.9, 2.6) * hz) } else { (s.w.cut.from(0.10, 0.42) * hx, s.w.cut.from(0.22, 0.85) * hz) };
+    if kept {
+        // From (hx - u) along the edge to (hz - v) down the side, seen from its own corner at (hx, hz).
+        let (from, to) = ([hx - u, hz], [hx, hz - v]);
+        // A break that would leave by the far edge leaves there.
+        let to = if v > 2. * hz { [hx - u * (1. - 2. * hz / v), -hz] } else { to };
+        let d = [to[0] - from[0], to[1] - from[1]];
+        let l = d[0].hypot(d[1]).max(1e-6);
+        let n = [-d[1] / l, d[0] / l];
+        let m = if s.level() > 0 { 2 } else { (l / 0.008).ceil().clamp(3., 14.) as usize };
+        let bow = s.w.cut.from(-0.10, 0.10) * l;
+        let line: Vec<[f64; 2]> = (0..=m).map(|i| { let t = i as f64 / m as f64; let off = if i == 0 || i == m { 0. } else { bow * 4. * t * (1. - t) + s.w.cut.from(-0.0026, 0.0026) }; let t = if i == 0 || i == m { t } else { t + s.w.cut.from(-0.22, 0.22) / m as f64 }; [(from[0] + d[0] * t + n[0] * off).clamp(-hx, hx), (from[1] + d[1] * t + n[1] * off).clamp(-hz, hz)] }).collect();
+        let mut o = line.clone();
+        if gone { if to[1] > -hz { o.push([hx, hz]) } else { o.push([hx, -hz]); o.push([hx, hz]) } } else {
+            for c in [[hx, -hz], [-hx, -hz], [-hx, hz]] { o.push(c) }
+        }
+        let flip = |c: &[f64; 2]| [c[0] * sx, c[1] * sz];
+        let o: Vec<[f64; 2]> = o.iter().map(flip).collect();
+        s.on(turned([0., -0.0065 + q[2], 0.], [90. + q[0] * 0.6, 0., q[1] * 0.6]), |s| {
+            s.plate("Glazed", &o, -0.010, 0., 0.0011, 0.);
+            // The clay under the glaze shows where it broke, a little farther out than the glass.
+            if s.level() > 0 { return }
+            let out = if gone { -1. } else { 1. };
+            let far = |by: f64, z: f64| -> Vec<D3> { line.iter().map(|c| { let k = [c[0] + n[0] * by * out, c[1] + n[1] * by * out]; [k[0].clamp(-hx, hx) * sx, k[1].clamp(-hz, hz) * sz, z] }).collect() };
+            let (a, b) = (far(-0.0009, -0.0004), far(0.0030, -0.0080));
+            let rows = if (sx * sz > 0.) == gone { [a, b] } else { [b, a] };
+            s.sheet_of("Bed", &rows);
+        });
+    }
+    if s.level() > 0 || !gone { return }
+    // The bed: ridges drawn by a toothed trowel, broken off here and there.
+    let (tilt, bow) = (s.w.cut.from(-0.10, 0.10), s.w.cut.from(-0.006, 0.006));
+    let n = (2. * hz / 0.0175) as usize;
+    for i in 0..n {
+        let z = -hz + 0.007 + i as f64 * (2. * hz - 0.012) / n as f64;
+        let mut x = -hx + 0.003;
+        while x < hx - 0.02 {
+            let e = (x + s.w.cut.from(0.06, 0.24)).min(hx - 0.003);
+            let line: Vec<D3> = (0..=4).map(|k| { let t = f64::from(k) / 4.; let x = x + (e - x) * t; let c = x / hx; [x, -0.0008 + s.w.cut.from(-0.0004, 0.0004), (z + tilt * x + bow * (1. - c * c) + s.w.cut.from(-0.0004, 0.0004)).clamp(-hz + 0.003, hz - 0.003)] }).collect();
+            let r = s.w.cut.from(0.0026, 0.0040);
+            s.taper("Bed", &line, &|q| r * (0.45 + 0.55 * (std::f64::consts::PI * q).sin().max(0.).sqrt()), 6);
+            x = e + s.w.cut.from(0.004, 0.030);
+        }
+    }
+}
+
 impl Shop {
     /// Plaster over x and z: as flat as `y` says at each place, and gone where `on` is under 0, with an edge `t` thick.
     #[allow(clippy::too_many_arguments)]
@@ -332,7 +385,8 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                         let over = x < l - 0.01 && x + ux > l + 0.01 && r[1] > l - 0.001;
                         let b = if over { x + ux - 0.0015 } else { b };
                         let q = if over { [0., 0., -0.0030] } else { [s.w.d.from(-0.7, 0.7), s.w.d.from(-0.5, 0.5), s.w.d.from(-0.0012, 0.0008)] };
-                        if !over && s.w.d.next() < 0.035 * age { continue }
+                        let gone = !over && s.w.d.next() < 0.035 * age;
+                        if gone || (!over && b - a > 0.15 && s.w.cut.next() < 0.085 * age) { s.on(at([(a + b) / 2., 0., z + uz / 2.]), |s| broken(s, [(b - a) / 2., uz / 2. - 0.0015], q, gone)); continue }
                         s.on(turned([(a + b) / 2., -0.0065 + q[2], z + uz / 2.], [q[0], 0., q[1]]), |s| {
                             let (hx, hz) = ((b - a) / 2., uz / 2. - 0.0015);
                             s.block("Glazed", [-hx, 0., -hz], [hx, 0.010, hz], &c);

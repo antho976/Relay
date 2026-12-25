@@ -87,7 +87,7 @@ pub fn disc(r: f64, seg: usize) -> Vec<[f64; 2]> { (0..seg).map(|i| { let a = TA
 pub fn cut8(w: f64, d: f64, c: f64) -> Vec<[f64; 2]> { let (x, y) = (w / 2., d / 2.); vec![[-x + c, -y], [x - c, -y], [x, -y + c], [x, y - c], [x - c, y], [-x + c, y], [-x, y - c], [-x, -y + c]] }
 
 /// An outline drawn in by `by`, its corners kept.
-fn inset(o: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
+pub(super) fn inset(o: &[[f64; 2]], by: f64) -> Vec<[f64; 2]> {
     let n = o.len();
     let dir = |a: [f64; 2], b: [f64; 2]| { let (x, y) = (b[0] - a[0], b[1] - a[1]); let l = x.hypot(y).max(1e-12); [x / l, y / l] };
     (0..n).map(|i| {
