@@ -68,6 +68,10 @@ pub fn palm(f: &Figure, rest: &[super::math::Trs], hand: usize) -> Option<V3> {
 fn regions(f: &Figure) -> Vec<Option<String>> {
     let names: Vec<String> = f.joints.iter().map(|j| plain(&j.name)).collect();
     (0..names.len()).map(|j| {
+        // A plate over a knee or an elbow is what that comes to rest on.
+        if let Some(s) = f.slides.iter().find(|s| s.joint == j) {
+            return [("calf", "knee"), ("lowerarm", "elbow")].iter().find_map(|(bone, part)| names[s.of[1]].strip_prefix(bone).map(|side| format!("{part}{side}")));
+        }
         let mut k = Some(j);
         while let Some(i) = k {
             let n = names[i].as_str();
@@ -133,7 +137,8 @@ pub fn of(f: &Figure) -> Vec<Part> {
         };
         let Some(i) = parts.iter().position(|x| x.name == name) else { continue };
         let near = kids[j].iter().map(|k| super::check::to_segment(*p, rest[j].t, rest[*k].t).0).fold(len(sub(*p, rest[j].t)), f32::min);
-        if near > most(parts[i].kind) { continue }
+        // All of a plate over a joint is where that rests, its boss first, however far out it stands.
+        if near > most(parts[i].kind) && !f.slides.iter().any(|s| s.joint == j) { continue }
         let low = parts[i].kind == Kind::Knee && along(*p, "calf", "foot", side) > 0.6 || parts[i].kind == Kind::Elbow && along(*p, "lowerarm", "hand", side) > 0.6;
         if *swings { spare[i].push((*p, *h)) } else if low { more[i].push((*p, *h)) } else { parts[i].all.push((*p, *h)) }
     }

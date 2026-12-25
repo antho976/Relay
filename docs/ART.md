@@ -490,7 +490,8 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
   the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
-  them as on the leg. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
+  them as on the leg. Where the lowest lame of a skirt would stand up over the lip of a knee's plate, those above it rise with it. A plate over a knee or an
+  elbow is part of what that rests on (`rig/parts.rs`), so a plated kneel has the poleyn and both feet on the floor. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
   and gives outward by what comes up under it there. The lames above one that rises rise with it, up to the first: none is pressed into the shoe. In `go()` a foot
   in lames is tipped 54 degrees on its toes, not 68. Two plates that hang side by side meet in the middle. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
@@ -778,7 +779,7 @@ What holds for all of them (`tex/mats/`): broad calm places and small crisp mark
 as camouflage; wear follows edges, bends and handled places through a ragged mask, never a line along the edge and never a cloud on an
 open face; a spot is right through or not there, since half metal and half dirt shines brighter than either (pits are dark a little
 wider than they are dull). **Metals** are one recipe (`metal.rs`): rubbed streaks, a skin of its own, pits in swarms, scratches,
-polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `steel` shows the hammer's flats there and nowhere else;
+polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `steel` shows the hammer there, as swells without a crease between them, and nowhere else;
 `tex.like("steel", "plate")` has them all over, `"brushed"` the lines of a machine, `"black"` its fire skin. The streaks are
 `tex.noise("strokes")`, which lie along the surface whichever way it faces, so no seam cuts them. A little `rust` stays where water
 does; above .4 it takes the open sides. **Skin**'s red, yellow and freckles are fractions of its own colour, so any tone is one hue.
