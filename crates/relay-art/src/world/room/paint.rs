@@ -49,8 +49,8 @@ pub fn sheen(name: &str) -> Option<Stuff> {
         "Drape" => Stuff { through: 0.35, two_sided: Some(true), ..s },
         "Shade" => Stuff { through: 0.6, two_sided: Some(true), ..s },
         "Blanket" | "Rug" | "Hide" | "Accent" | "Banner" => Stuff { sheen: 0.35, ..s },
-        "Fire" => Stuff { power: Some(3.2), two_sided: Some(false), ..s },
-        "Ember" => Stuff { power: Some(2.4), two_sided: Some(false), ..s },
+        "Fire" => Stuff { power: Some(1.7), two_sided: Some(false), ..s },
+        "Ember" => Stuff { power: Some(1.6), two_sided: Some(false), ..s },
         "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },
         "Lacquer" => Stuff { coat: 0.25, coat_rough: Some(0.22), ..s },
         _ => return None,
@@ -80,7 +80,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         },
         "Trim" => made("wood", &Look { kind: kind(if style == "modern" { "ash" } else { "pine" }), color: Some(h(if style == "medieval" { "#8a6238" } else { "#a88557" })), ..look(0.3, 0.3, 0.2) }).map(|m| sawn(m, 0.8, l)),
         "Painted" => made("paint", &Look { color: tint("#748a80"), under: "wood".into(), rough: Some(0.52), ..look(0.50, 0., 0.40) }).map(|m| flaked(m, a, l.seed)),
-        "Lacquer" => made("paint", &Look { color: tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }), under: "wood".into(), rough: Some(0.38), ..look(0., 0.03, 0.) }),
+        "Lacquer" => made("paint", &Look { color: tint(if style == "scifi" { "#b0521f" } else { "#2f3d37" }), under: "wood".into(), rough: Some(0.38), wear: (0.45 * a - 0.10).max(0.), age: (0.5 * a - 0.10).max(0.), ..look(0., 0.03, 0.) }),
         "Panel" => made("paint", &Look { color: tint("#b9bdc0"), under: "steel".into(), rough: Some(0.40), ..look(0.12, 0.08, 0.02) }),
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
         "Enamel" => made("paint", &Look { color: Some(h("#d8d2c2")), under: "iron".into(), rough: Some(0.22), rust: Some(0.35), ..look(0.30, 0., 0.10) }),
@@ -165,7 +165,15 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Concrete" => made("concrete", &Look { rough: Some(0.6), ..look(0.3, 0.5, 0.3) }),
         "Panelfloor" => made("paint", &Look { color: Some(h("#4a4f54")), under: "steel".into(), rough: Some(0.46), ..look(0.45, 0.30, 0.05) }),
         "Skirt" => made("paint", &Look { color: Some(h(if style == "worn" { "#8d8a78" } else { "#dcdad4" })), under: "wood".into(), rough: Some(0.36), ..look(if style == "worn" { 0.5 } else { 0.03 }, if style == "worn" { 0.5 } else { 0.04 }, if style == "worn" { 0.5 } else { 0. }) }),
-        "Tile" | "Trimtile" => made("ceramic", &Look { color: Some(l.color.unwrap_or_else(|| h("#c9cdc6"))), rough: Some(0.16), ..look(0.05, 0.10, 0.1) }).map(|m| if name == "Tile" { tiled(m, if l.kind == "floor" { 0.25 } else { 0.125 }, l.seed) } else { m }),
+        "Tile" | "Trimtile" => {
+            // Glaze over clay: even, a little deeper where it ran, dull where nobody scrubs.
+            let c = l.color.unwrap_or_else(|| h("#c9cdc6"));
+            let m = Mat { layers: vec![
+                Layer { color: Some(Paint::Ramp(cloud(0.09, 0.5, 88), vec![c.map(|v| v * 0.95), c, c.map(|v| (v * 1.03).min(1.))])), rough: Some(cloud(0.05, 0.6, 89) * 0.10 + Field::Num(0.09 + 0.12 * a)), metal: Some(Field::Num(0.)), height: Some(cloud(0.06, 0.4, 90) * 0.0004), ..Default::default() },
+                Layer { color: one([0.70, 0.67, 0.60]), rough: Some(Field::Num(0.5)), mask: Some((Field::Cavity(0.05).step(0.3, 1.) * 0.5).max(cloud(0.5, 0.6, 91 + l.seed).step(0.62, 0.90) * (0.20 + 0.5 * a))), multiply: true, ..Default::default() },
+            ] };
+            Some(if name == "Tile" { tiled(m, if l.kind == "floor" { 0.25 } else { 0.125 }, l.seed) } else { m })
+        }
         "Ceil" => made("plaster", &Look { color: Some(h("#c9c5b8")), rough: Some(0.95), ..look(0.1, 0.35, 0.3) }).map(toned),
         "Soot" => made("limestone", &Look { color: Some(h("#2b2622")), moss: Some(0.), ..look(0.2, 0.7, 0.4) }),
         "Clay" => made("clay", &Look { color: Some(h(match l.seed % 3 { 0 => "#8a5638", 1 => "#6f7568", _ => "#a08a68" })), ..look(0.3, 0.3, 0.3) }),
