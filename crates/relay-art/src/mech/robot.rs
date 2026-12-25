@@ -14,10 +14,10 @@ pub struct Kind {
 }
 
 pub const KINDS: [Kind; 4] = [
-    Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 30_000 },
-    Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 92_000 },
-    Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 65_000 },
-    Kind { name: "mech", also: &["walker"], height: 8., tris: 90_000 },
+    Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 49_000 },
+    Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 130_000 },
+    Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 72_000 },
+    Kind { name: "mech", also: &["walker"], height: 8., tris: 115_000 },
 ];
 
 pub fn kind(name: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.name == name || k.also.contains(&name)) }
@@ -36,13 +36,16 @@ pub struct Robot {
 pub struct Built {
     pub bones: Vec<kit::Bone>,
     pub parts: Vec<(Option<String>, Stuff, kit::Skin)>,
+    /// Where it is black from fire: places and how far round them.
+    pub soot: Vec<([f32; 3], f32)>,
 }
 
 impl Robot {
-    fn works(&self, fine: f32) -> Works {
+    pub fn works(&self, fine: f32) -> Works {
         // Each is drawn at one height, and is as large as asked.
         let own = match self.kind.as_str() { "drone" => 0.36, "spider" => 0.90, "humanoid" => 1.8, _ => 8. };
         let mut m = Works::new(fine, self.height as f32 / own);
+        m.tall = own;
         match self.kind.as_str() {
             "drone" => drone::build(&mut m, &self.number),
             "spider" => spider::build(&mut m, &self.number, self.legs),
@@ -62,7 +65,8 @@ impl Robot {
         let w = FINE.iter().map(|f| self.works(*f)).find(|w| w.faces() <= self.tris as usize).unwrap_or_else(|| self.works(0.22));
         let k = w.scale;
         let b = Arc::new(Built {
-            bones: w.bones.into_iter().map(|b| kit::Bone { at: b.at.map(|x| x * k), ..b }).collect(),
+            bones: w.bones.into_iter().map(|b| kit::Bone { at: b.at.map(|x| x * k), sink: b.sink.map(|x| x * k), ..b }).collect(),
+            soot: w.soot,
             parts: w.parts.into_iter().map(|((on, s), skin)| (match on { On::Bone(b) => Some(b), On::Free(_) => None }, s, skin)).collect(),
         });
         if held.len() >= 4 { held.remove(0); }

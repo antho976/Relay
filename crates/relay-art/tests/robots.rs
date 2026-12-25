@@ -20,7 +20,7 @@ fn fault(text: &str) -> String {
     e.recipe("t.star", text).and_then(|r| e.figures(None, &r, &[])).err().unwrap_or_else(|| panic!("should fail: {text}")).to_string()
 }
 fn moving(kind: &str) -> Arc<Figure> {
-    figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris=26000, size=256)\nf.done()\n{}", ACTS.map(|a| format!("f.clip('{a}').robot('{a}')\n")).concat()))
+    figure(&format!("f = Figure('SK_A')\nf.robot('{kind}', tris=32000, size=256)\nf.done()\n{}", ACTS.map(|a| format!("f.clip('{a}').robot('{a}')\n")).concat()))
 }
 fn robot(kind: &str, tris: u32) -> Robot { Robot { kind: kind.into(), height: mech::kind(kind).unwrap().height, tris, number: "07".into(), legs: 8 } }
 
@@ -60,7 +60,7 @@ fn a_spider_has_the_legs_it_is_given() {
 
 #[test]
 fn the_same_robot_twice_is_the_same_to_the_byte() {
-    let text = "f = Figure('SK_A')\nf.robot('drone', tris=9000, size=256)\nf.done()\nf.clip('Walk', loop=True).robot('walk')";
+    let text = "f = Figure('SK_A')\nf.robot('drone', tris=14000, size=256)\nf.done()\nf.clip('Walk', loop=True).robot('walk')";
     let (a, b) = (figure(text), figure(text));
     assert_eq!(a.mesh.positions, b.mesh.positions);
     assert_eq!(a.skin, b.skin);
@@ -109,6 +109,21 @@ fn moves_well(kind: &str) {
                 assert!(dot(axis, unit(now)) > 0.9995, "{kind} {} frame {n}: {} looks past its other end", c.name, f.joints[*a].name);
             }
         }
+        // A hose keeps to both its ends, is never drawn out, and does not fold.
+        let hoses: Vec<Vec<usize>> = (1..).map_while(|n| (1..=mech::kit::LINKS).map(|i| f.joint(&format!("hose_{n}_{i}"))).collect::<Option<Vec<_>>>()).collect();
+        assert!(!hoses.is_empty() || kind == "drone");
+        for (n, p) in c.frames.iter().enumerate() {
+            let g = globals(&f.joints, p);
+            for h in &hoses {
+                for e in [h[0], h[h.len() - 1]] {
+                    let up = f.joints[e].parent.unwrap();
+                    assert!(len(sub(g[e].t, g[up].then(&f.joints[e].rest).t)) < size * 1e-3, "{kind} {} frame {n}: {} left its end", c.name, f.joints[e].name);
+                }
+                let far = |g: &[relay_art::rig::math::Trs]| h.windows(2).map(|w| len(sub(g[w[1]].t, g[w[0]].t))).sum::<f32>();
+                let k = far(&g) / far(&rest);
+                assert!((0.85..1.20).contains(&k), "{kind} {} frame {n}: {} is {k} of its length", c.name, f.joints[h[0]].name);
+            }
+        }
         // No part of it under the ground, the whole clip through.
         let low = c.frames.iter().step_by(4).map(|p| f.posed(p, &[]).iter().map(|v| v[2]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
         assert!(low > -0.02 * size, "{kind} {}: {low} under the ground", c.name);
@@ -141,9 +156,29 @@ fn a_shut_down_puts_its_lights_out() {
         let c = f.clips.iter().find(|c| c.name == "shut_down").unwrap();
         let lit: Vec<usize> = f.joints.iter().enumerate().filter(|j| j.1.name.starts_with("light_")).map(|j| j.0).collect();
         assert!(!lit.is_empty());
-        let end = globals(&f.joints, c.frames.last().unwrap());
-        let start = globals(&f.joints, &c.frames[0]);
-        for i in lit { let up = f.joints[i].parent.unwrap(); assert!((len(sub(end[i].t, end[up].t)) - len(sub(start[i].t, start[up].t))).abs() > 1e-4 || end[i].t[2] < start[i].t[2], "{k}: {} stays lit", f.joints[i].name) }
+        // From in front of each face of a light: is there something over it, whichever way one looks at it?
+        let seen = |frame: usize| {
+            let at = f.posed(&c.frames[frame], &[]);
+            let (mut glows, mut rest) = (Vec::new(), Vec::new());
+            for t in f.mesh.tris() { let q = t.map(|v| at[v as usize]); if lit.contains(&(f.skin[t[0] as usize][0].0 as usize)) { glows.push(q) } else { rest.push(q) } }
+            let tree = relay_mesh::bvh::Bvh::new(rest);
+            let size = mech::kind(k).unwrap().height as f32;
+            let big = |t: &[V3; 3]| len(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+            let (mut out, mut all) = (0f32, 0f32);
+            for t in &glows {
+                let n = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+                let mid = mul(add(add(t[0], t[1]), t[2]), 1. / 3.);
+                all += big(t);
+                let side = unit(cross(n, if n[2].abs() < 0.9 { [0., 0., 1.] } else { [1., 0., 0.] }));
+                let other = cross(n, side);
+                let ways = [n, unit(add(n, side)), unit(sub(n, side)), unit(add(n, other)), unit(sub(n, other))];
+                if ways.iter().any(|w| tree.ray(add(mid, mul(*w, size * 2e-5)), *w, size * 3.).is_none()) { out += big(t) }
+            }
+            out / all
+        };
+        assert!(seen(0) > 0.03, "{k}: its lights are not seen to begin with");
+        let left = seen(c.frames.len() - 1);
+        assert!(left < 0.004, "{k}: {:.1} % of its lights still show", left * 100.);
     }
 }
 
@@ -152,15 +187,15 @@ fn a_box_for_each_large_part_and_only_on_robots() {
     let f = moving("mech");
     let all = mech::collision(&f).unwrap();
     let all = all.as_array().unwrap();
-    assert!((8..40).contains(&all.len()), "{} boxes", all.len());
-    assert!(all.iter().all(|b| !b["bone"].as_str().unwrap().starts_with("piston_")));
+    assert!((8..44).contains(&all.len()), "{} boxes", all.len());
+    assert!(all.iter().all(|b| !["piston_", "hose_", "missile_"].iter().any(|w| b["bone"].as_str().unwrap().starts_with(w))));
     assert!(mech::collision(&figure("f = Figure('SK_A')\nf.human(tris=8000)\nf.done()")).is_none());
 }
 
 #[test]
 fn a_robot_that_stands_still_is_an_asset_with_its_hull() {
     let e = Engine::default();
-    let text = "a = Asset('SM_A')\na.add(forge.robot('drone', tris=9000))\na.done('hull')";
+    let text = "a = Asset('SM_A')\na.add(forge.robot('drone', tris=14000))\na.done('hull')";
     let (_, all, _) = e.build("t.star", text, &[]).unwrap();
     let o = &all[0];
     assert!(o.built.report.triangles > 3000 && o.built.finished.collision.len() == 1);
@@ -194,8 +229,8 @@ fn through(a: V3, b: V3, t: &[V3; 3]) -> bool {
 struct Island { bone: Option<String>, what: &'static str, tris: Vec<[V3; 3]>, lo: V3, hi: V3 }
 fn root(up: &[usize], mut i: usize) -> usize { while up[i] != i { i = up[i] } i }
 
-/// Each piece of one touches another on its bone or on a bone next to that: so nothing floats, and in no clip either, since a
-/// piece goes with its bone.
+/// Each piece of one touches another of its own bone, down to the last bolt, and what is on a bone touches what is on one
+/// next to that: so nothing floats, and in no clip either, since a piece goes with its bone.
 #[test]
 fn nothing_on_them_floats() {
     for k in KINDS {
@@ -218,7 +253,7 @@ fn nothing_on_them_floats() {
         }
         let over: HashMap<&str, Option<&str>> = b.bones.iter().map(|j| (j.name.as_str(), j.parent.as_deref())).collect();
         let kin = |a: &Island, b: &Island| match (&a.bone, &b.bone) { (Some(x), Some(y)) => x == y || over[x.as_str()] == Some(y) || over[y.as_str()] == Some(x), _ => true };
-        let meet = |a: &Island, b: &Island| {
+        let meet = |a: &Island, b: &Island, near: f32| {
             if (0..3).any(|k| a.lo[k] - near > b.hi[k] || b.lo[k] - near > a.hi[k]) { return false }
             let cut = |a: &Island, b: &Island| a.tris.iter().any(|t| (0..3).any(|i| b.tris.iter().any(|q| through(t[i], t[(i + 1) % 3], q))));
             let lies = |a: &Island, b: &Island| a.tris.iter().flatten().any(|p| b.tris.iter().any(|t| off(*p, t) < near));
@@ -227,8 +262,21 @@ fn nothing_on_them_floats() {
         let mut up: Vec<usize> = (0..all.len()).collect();
         for i in 0..all.len() { for j in 0..i {
             let (x, y) = (root(&up, i), root(&up, j));
-            if x != y && kin(&all[i], &all[j]) && meet(&all[i], &all[j]) { up[x] = y }
+            if x != y && kin(&all[i], &all[j]) && meet(&all[i], &all[j], near) { up[x] = y }
         } }
+        // And on each bone by itself, four times as near.
+        let mut own: Vec<usize> = (0..all.len()).collect();
+        for i in 0..all.len() { for j in 0..i {
+            let (x, y) = (root(&own, i), root(&own, j));
+            if x != y && all[i].bone.is_some() && all[i].bone == all[j].bone && meet(&all[i], &all[j], near / 4.) { own[x] = y }
+        } }
+        let mut groups: BTreeMap<&str, BTreeMap<usize, (usize, usize)>> = BTreeMap::new();
+        for (i, a) in all.iter().enumerate() { if let Some(n) = a.bone.as_deref().filter(|n| !n.starts_with("light_")) { let e = groups.entry(n).or_default().entry(root(&own, i)).or_insert((0, i)); e.0 += a.tris.len() } }
+        for (n, g) in &groups {
+            let most = g.values().map(|x| x.0).max().unwrap();
+            let off: Vec<String> = g.values().filter(|x| x.0 < most).map(|x| format!("{} at {:?}", all[x.1].what, all[x.1].lo)).collect();
+            assert!(off.is_empty(), "{k}: on {n} {} stand off the rest: {:?}", off.len(), &off[..off.len().min(6)]);
+        }
         let whole = root(&up, 0);
         let loose: Vec<String> = (0..all.len()).filter(|i| root(&up, *i) != whole).map(|i| format!("{} on {:?} at {:?}", all[i].what, all[i].bone, all[i].lo)).collect();
         assert!(loose.is_empty(), "{k}: {} of {} float: {:?}", loose.len(), all.len(), &loose[..loose.len().min(6)]);

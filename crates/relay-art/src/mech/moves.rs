@@ -165,10 +165,10 @@ pub fn moved(r: &Robot, what: &str, ask: &Ask, fps: f64) -> Moved {
     let much = ask.much as f32;
     let machine: Machine = match r.kind.as_str() { "drone" => drone, "spider" => spider, "humanoid" => android, _ => walker };
     let usual = match (r.kind.as_str(), what) {
-        ("drone", "idle") => 4., ("drone", "walk") => 2., ("drone", "attack") => 2.4, ("drone", _) => 3.6,
+        ("drone", "idle") => 4., ("drone", "walk") => 2., ("drone", "attack") => 3.0, ("drone", _) => 3.6,
         ("spider", "idle") => 5., ("spider", "walk") => 0.9, ("spider", "attack") => 2.2, ("spider", _) => 3.,
-        ("humanoid", "idle") => 5., ("humanoid", "walk") => 1.08, ("humanoid", "attack") => 1.8, ("humanoid", _) => 3.2,
-        (_, "idle") => 6., (_, "walk") => 2.4, (_, "attack") => 5., _ => 5.,
+        ("humanoid", "idle") => 5., ("humanoid", "walk") => 1.08, ("humanoid", "attack") => 2.1, ("humanoid", _) => 3.2,
+        (_, "idle") => 6., (_, "walk") => 2.4, (_, "attack") => 6.4, _ => 5.,
     } * slow;
     let speeds = match r.kind.as_str() { "drone" => 5., "spider" => 1.1, "humanoid" => 1.35, _ => 2.3 };
     let speed = ask.speed.map_or(speeds * k / slow, |s| s as f32);
@@ -207,10 +207,10 @@ pub fn moved(r: &Robot, what: &str, ask: &Ask, fps: f64) -> Moved {
     }).collect();
     let c = |s: f32| f64::from(s) * seconds;
     let cues = match (r.kind.as_str(), what) {
-        ("drone", "attack") => SHOTS.iter().map(|s| ("fire", c(*s), None, "barrel")).collect(),
+        ("drone", "attack") => SHOTS.iter().enumerate().map(|(i, s)| ("fire", c(*s), None, if i % 2 == 0 { "barrel_l" } else { "barrel_r" })).collect(),
         ("spider", "attack") => vec![("strike", c(0.40), Some(c(0.10)), "head")],
         ("humanoid", "attack") => vec![("strike", c(0.36), Some(c(0.10)), "hand_r")],
-        ("mech", "attack") => vec![("spin_up", c(0.10), None, "barrel_r"), ("fire", c(0.24), Some(c(0.24)), "barrel_r"), ("cannon", c(0.40), None, "barrel_l"), ("cannon", c(0.56), None, "barrel_l"), ("rockets", c(0.70), Some(c(0.08)), "torso")],
+        ("mech", "attack") => vec![("spin_up", c(0.09), None, "barrel_r"), ("fire", c(0.20), Some(c(0.19)), "barrel_r"), ("cannon", c(CANNON[0]), None, "barrel_l"), ("cannon", c(CANNON[1]), None, "barrel_l"), ("rockets", c(ROCKETS.0), Some(c(ROCKETS.1 * 12.)), "torso")],
         (_, "shut_down") => vec![("power_off", c(0.12), None, "root")],
         _ => Vec::new(),
     };
@@ -236,8 +236,8 @@ struct Ctx {
 
 type Machine = fn(&mut Pose, &str, f32, &Ctx);
 
-/// Its lights drawn in behind what they shine through.
-fn dark(p: &mut Pose, by: f32, how: &[(&str, V3)]) { for (n, d) in how { p.shift(n, mul(*d, by)) } }
+/// Its lights drawn in behind what they shine through, each its own way: `off` 0 as they are, 1 out.
+fn dark(p: &mut Pose, off: f32) { for (i, b) in p.rig.bones.iter().enumerate() { if b.sink != [0.; 3] { p.t[i] = add(p.t[i], mul(b.sink, off)) } } }
 
 /// Two waves that go round whole in the loop, neither with the other.
 fn wave(u: f32, a: f32, b: f32, s: f32) -> f32 { 0.65 * ((u * a + s) * TAU).sin() + 0.35 * ((u * b + s * 1.7) * TAU).sin() }
@@ -261,8 +261,8 @@ fn step(phase: f32, duty: f32) -> Step {
 
 // ------------------------------------------------------------------ the drone
 
-/// When its gun fires, as shares of the clip.
-const SHOTS: [f32; 5] = [0.36, 0.42, 0.48, 0.54, 0.60];
+/// When its guns fire, one after the other, as shares of the clip.
+const SHOTS: [f32; 6] = [0.335, 0.390, 0.445, 0.500, 0.555, 0.610];
 
 fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     let k = c.k;
@@ -274,9 +274,12 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     let mut lean;
     match what {
         "idle" => {
-            lean = [1.6 * wave(u, 1., 2., 0.), 2.0 * wave(u, 1., 3., 0.4), 2.2 * wave(u, 1., 2., 0.7)];
-            high += 0.022 * k * wave(u, 1., 2., 0.2);
-            p.shift("hull", [0.014 * k * wave(u, 1., 2., 0.6), 0.012 * k * wave(u, 1., 3., 0.1), 0.]);
+            let (x, y) = (wave(u, 1., 2., 0.6), wave(u, 1., 3., 0.1));
+            lean = [1.8 * wave(u, 1., 2., 0.), 2.4 * wave(u, 1., 3., 0.4), 2.6 * wave(u, 1., 2., 0.7)];
+            high += 0.026 * k * wave(u, 1., 2., 0.2);
+            p.shift("hull", [0.020 * k * x, 0.016 * k * y, 0.]);
+            // Each fan leans for itself, against the way it drifts.
+            for (i, s) in sides.iter().enumerate() { let o = i as f32 * 0.21; p.turn(&format!("duct_{s}"), [6.5 * c.much * (0.6 * wave(u, 2., 5., o) - 0.6 * y), 4.0 * c.much * (0.5 * wave(u, 3., 4., o + 0.3) - 0.6 * x), 0.]) }
             // It looks: to one side, to the other, down and back.
             let look = snap(u, 0.12, 0.20) - snap(u, 0.38, 0.47) * 1.9 + snap(u, 0.68, 0.77) * 0.9;
             p.turn("gimbal", [0., 0., 34. * look * c.much]);
@@ -284,44 +287,60 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         }
         "walk" => {
             let w = (c.speed / (5. * k.sqrt())).clamp(0., 1.6) * c.much;
-            lean = [13. * w + 1.0 * wave(u, 1., 2., 0.), 2.4 * wave(u, 1., 2., 0.3), 1.6 * wave(u, 1., 2., 0.6)];
-            high += 0.020 * k * wave(u, 1., 2., 0.1);
-            p.shift("hull", [0.020 * k * wave(u, 1., 2., 0.4), 0., 0.]);
-            for s in sides { p.turn(&format!("duct_{s}"), [17. * w, 0., 0.]) }
-            p.turn("eye", [-11. * w, 0., 0.]);
-            p.turn("gimbal", [0., 0., 6. * wave(u, 1., 2., 0.5)]);
+            // It surges and settles, and swings from side to side; the fans lean first and the hull after them.
+            let (a, b) = (|s: f32| ((u - s) * TAU).sin(), |s: f32| ((u - s) * TAU).cos());
+            lean = [(12. + 6.0 * a(0.10)) * w, 7.0 * b(0.12) * w.min(1.), 3.5 * b(0.20) * w.min(1.)];
+            high += k * (0.030 * b(0.30) + 0.008 * wave(u, 2., 3., 0.1));
+            p.shift("hull", [0.055 * k * a(0.12) * w.min(1.), -0.050 * k * a(0.22) * w.min(1.), 0.]);
+            for (i, s) in sides.iter().enumerate() { let o = i as f32 * 0.17; p.turn(&format!("duct_{s}"), [(15. + 11. * a(-0.06)) * w + 1.5 * wave(u, 3., 4., o), 7.0 * b(-0.04) * w.min(1.), 0.]) }
+            p.turn("eye", [-(11. + 5.0 * a(0.12)) * w, 0., 0.]);
+            p.turn("gimbal", [0., 0., -4.0 * b(0.20) * w.min(1.) + 4. * wave(u, 1., 2., 0.5)]);
             for s in ["l", "r"] { p.turn(&format!("aerial_{s}"), [-14. * w - 5. * wave(u, 3., 4., 0.2), 0., 0.]) }
         }
         "attack" => {
-            let on = hold(u, 0.20, 0.72, 0.12);
-            lean = [9. * on * c.much, 1.2 * wave(u, 2., 3., 0.) * on, 0.];
-            p.shift("hull", [0., 0.05 * k * on, 0.]);
-            p.turn("gimbal", [0., 0., -26. * (go(u, 0.02, 0.12) - go(u, 0.16, 0.28))]);
-            p.turn("eye", [-8. * on, 0., 0.]);
-            for s in SHOTS {
-                let j = kick(u, s, 0.05);
-                p.shift("barrel", [0., 0.030 * k * j, 0.]);
-                lean[0] -= 3.4 * j * c.much;
-                p.shift("hull", [0., 0.020 * k * kick(u, s, 0.09), 0.006 * k * j]);
+            let m = c.much;
+            // It pulls up and lets its guns down, drops its nose and dives in firing one after the other, and breaks away.
+            let up = hold(u, 0.13, 0.17, 0.09);
+            let on = go(u, 0.20, 0.31) * (1. - go(u, 0.66, 0.74));
+            let off = hold(u, 0.76, 0.79, 0.09);
+            let guns = go(u, 0.05, 0.17) * (1. - go(u, 0.84, 0.95));
+            let far = go(u, 0.20, 0.62) * (1. - go(u, 0.66, 0.96));
+            lean = [(-13. * up + 21. * on - 17. * off) * m, 5. * off * m, -7. * off * m];
+            p.shift("hull", [0., k * (0.07 * up - 0.20 * far * m), k * (0.055 * up - 0.085 * on * m + 0.050 * off)]);
+            for (i, s) in sides.iter().enumerate() { let front = if i < 2 { 1. } else { -1. }; p.turn(&format!("duct_{s}"), [(-15. * hold(u, 0.09, 0.13, 0.07) + 17. * hold(u, 0.19, 0.40, 0.07) - 21. * hold(u, 0.69, 0.76, 0.06)) * m + front * 1.5 * wave(u, 5., 7., 0.1 * i as f32), 0., 0.]) }
+            p.turn("gimbal", [0., 0., -26. * (go(u, 0.02, 0.10) - go(u, 0.14, 0.22))]);
+            p.turn("eye", [-13. * on * m, 0., 0.]);
+            for s in ["l", "r"] { p.shift(&format!("gun_{s}"), [0., 0., -0.026 * k * guns]); p.turn(&format!("gun_{s}"), [-(7. * on) * m, 0., 0.]) }
+            for (i, s) in SHOTS.into_iter().enumerate() {
+                let (side, d) = if i % 2 == 0 { ("l", 1.) } else { ("r", -1.) };
+                let j = kick(u, s, 0.060);
+                p.shift(&format!("barrel_{side}"), [0., 0.046 * k * j, 0.]);
+                p.shift(&format!("gun_{side}"), [0., 0.010 * k * j, 0.]);
+                let b = kick(u, s, 0.085) * m;
+                lean = add(lean, [-4.5 * b, 0., -3.8 * d * b]);
+                p.shift("hull", [0., 0.030 * k * b, 0.010 * k * b]);
             }
-            p.turn("gun", [-3. * on, 0., 0.]);
         }
         _ => {
-            // Down, legs out, a bounce on them, the fans run out, the eye sinks.
+            // Down, legs out, a dip on them as they give, the fans run out, the eye sinks.
             fold = 1. - go(u, 0.06, 0.30);
             let down = go(u, 0.10, 0.52);
-            high = up * (1. - down) - 0.018 * k * kick(u, 0.51, 0.16) + 0.006 * k * kick(u, 0.60, 0.12);
-            lean = [2.5 * hold(u, 0.12, 0.44, 0.08), 1.5 * wave(u, 2., 3., 0.) * (1. - down), 0.];
+            let dip = 0.026 * kick(u, 0.505, 0.17) - 0.006 * kick(u, 0.63, 0.10) + 0.006 * go(u, 0.52, 0.72);
+            high = up * (1. - down) - k * dip;
+            // So far out that their feet stay on the floor as the hull comes down on them.
+            let sink = |d: f32| 0.062 * d.to_radians().sin() + 0.150 * (1. - d.to_radians().cos());
+            let (mut a, mut b) = (0f32, 40f32);
+            for _ in 0..16 { let h = (a + b) / 2.; if sink(h) < dip.max(0.) { a = h } else { b = h } }
+            fold += a / 74.;
+            lean = [2.5 * hold(u, 0.12, 0.44, 0.08) + 1.6 * kick(u, 0.51, 0.14), 1.5 * wave(u, 2., 3., 0.) * (1. - down), 0.];
             // They go round fully to 0.52 and are still at 0.92: the turns add up as the speed falls away.
             let full = 7. * c.cycle;
             let e = ((u - 0.52) / 0.40).clamp(0., 1.);
             spun = full * (u.min(0.52) + 0.40 * (e - e * e + e * e * e / 3.));
-            let off = go(u, 0.66, 0.80);
-            for s in sides { p.turn(&format!("duct_{s}"), [0., if s.ends_with('l') { 11. } else { -11. } * snap(u, 0.70, 0.86), 0.]) }
+            for (i, s) in sides.iter().enumerate() { let late = 0.025 * i as f32; p.turn(&format!("duct_{s}"), [if i < 2 { 8. } else { -6. } * snap(u, 0.72 + late, 0.88 + late), if s.ends_with('l') { 11. } else { -11. } * snap(u, 0.70 + late, 0.86 + late), 0.]) }
             p.turn("eye", [58. * snap(u, 0.66, 0.82), 0., 0.]);
             for s in ["l", "r"] { p.turn(&format!("aerial_{s}"), [-34. * snap(u, 0.72, 0.88), 0., 0.]) }
-            dark(p, off * k, &[("light_hull", [0., 0.02, -0.012]), ("light_eye", [0., 0.012, 0.004])]);
-            for s in sides { dark(p, off * k, &[(&format!("light_duct_{s}"), [if s.ends_with('l') { -0.006 } else { 0.006 }, if s.starts_with("front") { 0.005 } else { -0.005 }, 0.])]) }
+            dark(p, go(u, 0.60, 0.63) * 0.5 + go(u, 0.66, 0.69) * 0.5);
         }
     }
     // The light over an eye sits in its barrel, which looks along -Y.
@@ -340,57 +359,63 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
 fn spider(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     let k = c.k;
     let legs = ways(c.legs).len();
-    let (body, lean);
+    let (body, mut lean): (V3, V3);
     let mut feet: Vec<(String, V3, f32)> = Vec::new();
     let each = |f: &mut dyn FnMut(usize, &str, f32)| for i in 1..=legs { f(i, "l", 1.); f(i, "r", -1.) };
     match what {
         "idle" => {
-            body = [0.010 * k * wave(u, 1., 2., 0.3), 0.008 * k * wave(u, 1., 3., 0.), 0.012 * k * wave(u, 2., 3., 0.)];
-            lean = [1.2 * wave(u, 1., 2., 0.1), 1.0 * wave(u, 1., 2., 0.5), 1.8 * wave(u, 1., 2., 0.8)];
+            // It breathes through its knees, and leans over one pair and then the other.
+            let rise = (u * TAU).sin();
+            body = [0.022 * k * wave(u, 1., 2., 0.3), 0.012 * k * wave(u, 1., 3., 0.), k * (0.026 * rise + 0.006 * wave(u, 3., 4., 0.))];
+            lean = [1.8 * wave(u, 1., 2., 0.1), 2.4 * wave(u, 1., 2., 0.5), 2.2 * wave(u, 1., 2., 0.8)];
             let look = snap(u, 0.10, 0.16) - 1.8 * snap(u, 0.34, 0.42) + 0.8 * snap(u, 0.62, 0.70);
-            p.turn("head", [5. * wave(u, 1., 2., 0.2), 0., 17. * look * c.much]);
-            for s in ["l", "r"] { let d = if s == "l" { 1. } else { -1. }; let m = hold(u, 0.18, 0.20, 0.02) + hold(u, 0.24, 0.26, 0.02) + 0.7 * hold(u, 0.72, 0.74, 0.03); p.turn(&format!("jaw_{s}"), [0., 0., d * 16. * m]) }
-            p.turn("abdomen", [2.0 * wave(u, 2., 3., 0.25), 0., 2.5 * wave(u, 1., 2., 0.6)]);
-            // One foot after another is lifted and set down again where it was.
+            p.turn("head", [6. * wave(u, 1., 2., 0.2), 0., 19. * look * c.much]);
+            for s in ["l", "r"] { let d = if s == "l" { 1. } else { -1. }; let m = hold(u, 0.18, 0.20, 0.02) + hold(u, 0.24, 0.26, 0.02) + 0.7 * hold(u, 0.72, 0.74, 0.03); p.turn(&format!("jaw_{s}"), [0., 0., d * 24. * m]) }
+            p.turn("abdomen", [4.5 * ((u - 0.10) * TAU).sin() + 1.2 * wave(u, 2., 3., 0.25), 0., 7.5 * ((u - 0.18) * TAU).sin()]);
+            // A forefoot drums on the ground; a hind one is lifted and set down where it was.
             each(&mut |i, s, d| {
-                let when = [0.46, 0.80, 0.55, 0.88][(i * 2 + usize::from(d < 0.)) % 4];
-                let taps = (i == 1 || i == 3) && (i == 1) == (d > 0.);
-                let h = if taps { hold(u, when, when + 0.015, 0.03) } else { 0. };
-                feet.push((format!("{i}_{s}"), [0., -0.03 * k * h, 0.085 * k * h], 0.));
+                let h = if i == 1 && d > 0. { 1.0 * hold(u, 0.46, 0.475, 0.030) + 0.8 * hold(u, 0.545, 0.555, 0.022) + 0.8 * hold(u, 0.610, 0.620, 0.022) } else if i + 1 == legs && d < 0. { hold(u, 0.80, 0.84, 0.04) } else { 0. };
+                feet.push((format!("{i}_{s}"), [0., -0.05 * k * h, 0.150 * k * h], if i == 1 { -10. * h } else { 0. }));
             });
         }
         "walk" => {
             let duty = 0.60;
             let half = c.speed * c.cycle * duty / 2.;
-            let lift = 0.10 * k * c.much;
+            let lift = 0.175 * k * c.much;
             each(&mut |i, s, d| {
                 // Half of them bear at any time, each between two of the others.
                 let off = if (i + usize::from(d < 0.)).is_multiple_of(2) { 0. } else { 0.5 } + 0.045 * i as f32;
                 let st = step(u + off, duty);
-                feet.push((format!("{i}_{s}"), [0., -half * st.along, lift * st.high], if st.stands { 0. } else { 14. * (PI * st.t).sin() }));
+                // Up and over, and straight down at the end of it.
+                let high = if st.stands { 0. } else { (PI * st.t.powf(1.22)).sin().max(0.).powf(0.72) };
+                feet.push((format!("{i}_{s}"), [0., -half * st.along, lift * high], if st.stands { 0. } else { 20. * (PI * st.t).sin() }));
             });
-            body = [0.007 * k * (u * TAU).sin(), 0., 0.008 * k * (u * 2. * TAU).cos()];
-            lean = [1.0 * (u * 2. * TAU + 0.6).sin(), 1.6 * (u * TAU + 0.4).sin(), 1.8 * (u * TAU).cos()];
-            p.turn("abdomen", [2.4 * (u * 2. * TAU - 0.8).sin(), 0., -4.0 * (u * TAU - 0.7).cos()]);
-            p.turn("head", [-(u * 2. * TAU + 0.2).sin(), 0., -2.4 * (u * TAU).cos()]);
+            // Down as each half of them takes the weight, and over to that side.
+            let w = u * TAU;
+            body = [0.022 * k * (w - 0.5).sin(), 0.008 * k * (2. * w).sin(), k * (0.017 * (2. * w - 0.9).cos() - 0.012 * kick((u * 2.).fract() / 2., 0.02, 0.10))];
+            lean = [2.4 * (2. * w + 0.6).sin(), 4.4 * (w + 0.4).sin(), 3.0 * w.cos()];
+            p.turn("abdomen", [5.0 * (2. * w - 0.8).sin(), 0., -8.0 * (w - 0.7).cos()]);
+            p.turn("head", [-2.0 * (2. * w + 0.2).sin(), -2.6 * (w + 0.4).sin(), -3.4 * w.cos()]);
         }
         "attack" => {
             // It rears on its hind legs, forelegs up and jaws wide, holds, and is on its prey at once.
-            let rear = go(u, 0.06, 0.24) * (1. - go(u, 0.34, 0.42));
-            let hit = go(u, 0.345, 0.415) * (1. - go(u, 0.60, 0.86));
+            let rear = go(u, 0.05, 0.25) * (1. - go(u, 0.345, 0.415));
+            let hit = go(u, 0.350, 0.415) * (1. - go(u, 0.60, 0.86));
             let jolt = kick(u, 0.415, 0.16);
             let m = c.much;
-            body = [0.012 * k * wave(u, 5., 7., 0.) * rear, k * (0.10 * rear - 0.24 * hit * m), k * (0.10 * rear - 0.13 * hit * m + 0.02 * jolt)];
-            lean = [-19. * rear * m + 9. * hit * m, 0., 0.];
-            p.turn("head", [6. * rear - 10. * hit, 0., 2.5 * wave(u, 6., 9., 0.3) * rear]);
-            let open = go(u, 0.10, 0.22) * (1. - go(u, 0.385, 0.445)) + 0.7 * hold(u, 0.50, 0.52, 0.03);
-            for (s, d) in [("l", 1.), ("r", -1.)] { p.turn(&format!("jaw_{s}"), [0., 0., d * (40. * open - 14. * hit)]) }
+            body = [0.012 * k * wave(u, 5., 7., 0.) * rear, k * (0.13 * rear - 0.36 * hit * m), k * (0.17 * rear - 0.15 * hit * m + 0.03 * jolt)];
+            lean = [-29. * rear * m + 11. * hit * m - 4. * jolt, 0., 0.];
+            p.turn("head", [13. * rear - 13. * hit + 7. * jolt, 0., 2.5 * wave(u, 6., 9., 0.3) * rear]);
+            // Wide till it is there, then shut at once, and once more.
+            let open = go(u, 0.10, 0.22) * (1. - go(u, 0.392, 0.462)) + 0.75 * hold(u, 0.530, 0.540, 0.060);
+            for (s, d) in [("l", 1.), ("r", -1.)] { p.turn(&format!("jaw_{s}"), [0., 0., d * (50. * open - 15. * go(u, 0.392, 0.462) * (1. - go(u, 0.62, 0.80)) * (1. - hold(u, 0.530, 0.540, 0.060)))]) }
             p.turn("abdomen", [15. * rear * m + 13. * hit * m - 6. * jolt, 0., 0.]);
             each(&mut |i, s, d| {
                 let f = |x: V3| [x[0] * d * k, x[1] * k, x[2] * k];
                 let by = if i == 1 {
-                    let up = f([0.06, -0.10, 0.66 + 0.030 * wave(u, 4., 6., 0.25 * d)]);
-                    let stab = f([-0.20, -0.30, 0.]);
+                    // Drawn in over its knees, and thrown out ahead from there.
+                    let up = f([-0.24, 0.30, 0.56 + 0.035 * wave(u, 4., 6., 0.25 * d)]);
+                    let stab = f([-0.22, -0.46, 0.]);
                     let back = go(u, 0.66, 0.84);
                     add(add(mul(up, rear * m.min(1.2)), mul(stab, go(u, 0.34, 0.40) * (1. - back))), [0., 0., 0.12 * k * (PI * back).sin().max(0.)])
                 } else if i == 2 && legs == 4 {
@@ -408,15 +433,20 @@ fn spider(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let shake = hold(u, 0.05, 0.12, 0.03) * wave(u, 26., 41., 0.);
             body = [0.006 * k * shake, 0., k * (-0.428 * sink + b)];
             lean = [2.0 * go(u, 0.44, 0.56) - 1.5 * hold(u, 0.24, 0.38, 0.08), 3.0 * hold(u, 0.20, 0.40, 0.08), 1.2 * shake];
-            p.turn("abdomen", [-3.5 * snap(u, 0.52, 0.66), 0., 0.]);
-            p.turn("head", [-3. * snap(u, 0.48, 0.64), 0., 0.]);
+            // Its back is held up a while longer, and drops; then its head, and one leg slides away from under it.
+            let drop = go(u, 0.690, 0.735);
+            p.turn("abdomen", [11. * sink * (1. - drop) - 3.5 * drop + 3.2 * kick(u, 0.735, 0.08), 0., 0.]);
+            lean[0] += 1.2 * kick(u, 0.735, 0.09);
+            p.turn("head", [-0.8 * sink * (1. - go(u, 0.78, 0.83)) - 3. * go(u, 0.78, 0.83) - 2. * kick(u, 0.83, 0.07), 0., 5. * snap(u, 0.79, 0.90)]);
             for (s, d) in [("l", 1.), ("r", -1.)] { p.turn(&format!("jaw_{s}"), [-34. * go(u, 0.24, 0.46), 0., d * 24. * snap(u, 0.56, 0.72)]) }
-            let off = go(u, 0.10, 0.16) * 0.55 + go(u, 0.20, 0.24) * 0.45;
-            dark(p, off * k, &[("light_abdomen", [0., 0.03, -0.022]), ("light_head", [0., 0.022, 0.])]);
+            dark(p, go(u, 0.10, 0.13) * 0.5 + go(u, 0.20, 0.23) * 0.5);
+            let slid = go(u, 0.83, 0.92);
             each(&mut |i, s, d| {
-                feet.push((format!("{i}_{s}"), [0.; 3], 0.));
                 let w = ways(c.legs)[i - 1].to_radians();
-                dark(p, off * k, &[(&format!("light_tibia_{i}_{s}"), [-0.022 * w.sin() * d, 0.022 * w.cos(), 0.])]);
+                let far = if i == 2 && d < 0. { 0.115 * k * slid } else { 0. };
+                // It gives, jerks up and comes down further out.
+                let up = if far > 0. { 0.045 * k * (PI * slid).sin().max(0.).sqrt() } else { 0. };
+                feet.push((format!("{i}_{s}"), [d * w.sin() * far, -w.cos() * far, up], 0.));
             });
         }
     }
@@ -460,20 +490,29 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     let mut hands = [rest(1.), rest(-1.)];
     let mut fists = [0.25f32, 0.25];
     let mut elbows = [[0.55f32, 0.75, -0.3], [-0.55, 0.75, -0.3]];
+    // Of its right hand, each finger's own share; and how far its arms hang straight down whatever its back does.
+    let mut ripple = [0f32; 4];
+    let mut hang = 0f32;
     let (back, head): (V3, V3);
     match what {
         "idle" => {
-            let s = wave(u, 1., 2., 0.);
-            b.hips = add(b.hips, [0.012 * k * s, 0.004 * k * wave(u, 1., 3., 0.4), 0.004 * k * wave(u, 2., 4., 0.1)]);
-            b.lean = [0., 0.8 * s, 1.2 * wave(u, 1., 2., 0.3)];
-            back = [1.0 * wave(u, 2., 4., 0.15), -0.9 * s, -wave(u, 1., 2., 0.3)];
-            let look = snap(u, 0.10, 0.15) - 1.9 * snap(u, 0.36, 0.43) + 0.9 * snap(u, 0.66, 0.73);
-            head = [3. * hold(u, 0.46, 0.58, 0.04) - 2. * hold(u, 0.16, 0.30, 0.04), 0., 26. * look * c.much];
-            // It tries a hand: open, shut, and round.
-            let t = hold(u, 0.50, 0.66, 0.06);
-            hands[1] = add(hands[1], mul([0.02, -0.26, 0.24], t));
-            fists[1] = 0.25 + t * (0.75 * go(u, 0.52, 0.55) - go(u, 0.575, 0.60) + go(u, 0.62, 0.65));
-            hands[0] = add(hands[0], [0., 0.006 * s, 0.004 * wave(u, 2., 4., 0.15)]);
+            // It stands on one leg, then on the other: over it, that hip up, the shoulders the other way.
+            let on = -1. + 2. * (go(u, 0.32, 0.43) - go(u, 0.86, 0.98));
+            let breath = (u * 2. * TAU).sin();
+            b.feet[0] = ([0.034 * k, -0.055 * k, 0.], 0.);
+            b.feet[1] = ([-0.030 * k, 0.045 * k, 0.], 0.);
+            b.hips = [0.064 * k * on, k * (-0.006 + 0.006 * wave(u, 1., 3., 0.4)), k * (-0.030 - 0.010 * (1. - on * on) + 0.003 * breath)];
+            b.lean = [0.6 * breath, -6.4 * on, 5.0 * on];
+            back = [1.8 + 1.8 * breath, 9.0 * on, -5.0 * on];
+            let look = snap(u, 0.06, 0.11) - snap(u, 0.24, 0.30);
+            // It tries a hand: up before it, one finger after another, shut, and down; it watches it all the while.
+            let t = hold(u, 0.53, 0.76, 0.06);
+            head = [23. * t + 1.2 * breath, -2.0 * on, 27. * look * c.much - 25. * t];
+            hands[1] = add(hands[1], mul([0.060, -0.265, 0.270], t));
+            elbows[1] = [-0.75, 0.55, -0.5];
+            for (i, x) in ripple.iter_mut().enumerate() { let o = 0.013 * i as f32; *x = t * (0.70 * hold(u, 0.590 + o, 0.600 + o, 0.028) + 0.72 * hold(u, 0.705, 0.720, 0.030)) }
+            fists[1] = 0.25 - 0.10 * t;
+            hands[0] = add(hands[0], [0.012 - 0.010 * on, 0.006 * on, 0.004 * breath]);
         }
         "walk" => {
             let duty = 0.61;
@@ -483,13 +522,14 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
                 let s = step(u + off, duty);
                 let d = if i == 0 { 1. } else { -1. };
                 let tip = if s.stands { -17. * quick.min(1.3) * (1. - go(s.t, 0., 0.16)) + 30. * go(s.t, 0.66, 1.) } else { 30. * (1. - go(s.t, 0., 0.42)) - 17. * quick.min(1.3) * go(s.t, 0.5, 1.) };
-                b.feet[i] = ([-0.030 * k * d, -half * s.along, 0.062 * k * c.much * s.high], tip);
+                b.feet[i] = ([0.008 * k * d, -half * s.along, 0.066 * k * c.much * s.high], tip);
             }
             let (w, w2) = (u * TAU, u * 2. * TAU);
-            b.hips = [0.021 * k * (w - 0.35).sin(), -0.012 * k, k * (-0.034 - 0.013 * (w2 - 0.45).cos())];
-            b.lean = [1.5, 1.7 * (w - 0.2).sin(), -5.0 * w.cos()];
-            back = [2.2 + 0.9 * (w2 + 0.4).sin(), -1.6 * (w - 0.2).sin(), 10. * w.cos()];
-            head = [-2.0 - 0.8 * (w2 + 0.4).sin(), 0., -4.6 * w.cos()];
+            // Low just after a foot takes the weight, high as the other goes by; over the foot that stands, the free hip down.
+            b.hips = [0.036 * k * (w - 0.35).sin(), -0.020 * k, k * (-0.042 - 0.024 * (w2 - 0.75).cos())];
+            b.lean = [3.0, -5.6 * (w - 0.55).sin(), -8.5 * w.cos()];
+            back = [5.0 + 1.6 * (w2 + 0.4).sin(), 7.2 * (w - 0.55).sin(), 18. * w.cos()];
+            head = [-6.5 - 1.2 * (w2 + 0.4).sin(), -1.4 * (w - 0.55).sin(), -9.0 * w.cos()];
             for (i, d) in [1f32, -1.].into_iter().enumerate() {
                 // Against the leg of its own side.
                 let a = -(w + if i == 0 { 0. } else { PI }).cos() * quick.min(1.4) * c.much;
@@ -499,47 +539,56 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         }
         "attack" => {
             let m = c.much;
-            // Guard, wound up on its right side, a straight right with the hips behind it, and back.
-            let guard = go(u, 0.03, 0.17) * (1. - go(u, 0.72, 0.94));
-            let wind = go(u, 0.16, 0.28) * (1. - go(u, 0.30, 0.375));
-            let hit = go(u, 0.30, 0.375) * (1. - go(u, 0.47, 0.60));
-            let jolt = kick(u, 0.375, 0.10);
-            let stepped = go(u, 0.06, 0.18) * (1. - go(u, 0.76, 0.92));
-            let up = hold(u, 0.10, 0.14, 0.04) + hold(u, 0.82, 0.86, 0.05);
-            b.feet[0] = ([0.02 * k * stepped, -0.24 * k * stepped, 0.05 * k * up], 0.);
-            b.feet[1] = ([0., 0.05 * k * stepped, 0.], 24. * hit * m.min(1.2));
-            b.hips = [0.015 * k * wind - 0.010 * k * hit, k * (-0.075 * stepped + 0.040 * wind - 0.075 * hit), k * (-0.055 * stepped - 0.02 * wind)];
-            b.lean = [3. * guard + 3. * hit, 0., -14. * wind * m + 26. * hit * m - 6. * guard];
-            back = [4. * guard + 7. * hit * m, 0., -26. * wind * m + 30. * hit * m - 3. * jolt];
-            head = [-4. * guard - 5. * hit, 0., -(back[2] + b.lean[2]) * 0.9];
+            // Guard, wound up on its right side with the weight behind, a step in and a straight right that goes through from
+            // the heel to the fist, back faster than it came, and guard again.
+            let guard = go(u, 0.03, 0.15) * (1. - go(u, 0.74, 0.95));
+            let wind = go(u, 0.14, 0.27) * (1. - go(u, 0.295, 0.370));
+            let hit = go(u, 0.300, 0.375) * (1. - go(u, 0.405, 0.500));
+            let past = hold(u, 0.378, 0.384, 0.018);
+            let jolt = kick(u, 0.375, 0.09);
+            let stepped = go(u, 0.255, 0.345) * (1. - go(u, 0.70, 0.86));
+            let up = hold(u, 0.290, 0.305, 0.036) + hold(u, 0.76, 0.80, 0.06);
+            // It takes up its stance a foot at a time, and leaves it so.
+            let (one, two) = (go(u, 0.02, 0.12) * (1. - go(u, 0.70, 0.86)), go(u, 0.12, 0.22) * (1. - go(u, 0.86, 0.955)));
+            let (lift1, lift2) = (hold(u, 0.066, 0.074, 0.050), hold(u, 0.166, 0.174, 0.050) + hold(u, 0.900, 0.912, 0.048));
+            let drive = go(u, 0.300, 0.385) * (1. - go(u, 0.46, 0.66));
+            b.feet[0] = ([0.03 * k * one, k * (-0.10 * one - 0.27 * stepped), k * (0.060 * up + 0.045 * lift1)], -9. * hold(u, 0.315, 0.330, 0.02));
+            b.feet[1] = ([-0.03 * k * two, 0.11 * k * two, 0.045 * k * lift2], 46. * drive * m.min(1.2));
+            b.hips = [k * (-0.030 * wind + 0.030 * hit), k * (0.065 * wind - 0.170 * drive - 0.030 * past), k * (-0.055 * guard - 0.035 * wind - 0.030 * drive - 0.050 * stepped)];
+            b.lean = [3. * guard + 5. * hit, 0., -20. * wind * m + 38. * drive * m - 8. * guard];
+            back = [4. * guard - 3. * wind + 10. * hit * m + 3. * past, 4. * hit, -30. * wind * m + 32. * hit * m + 5. * past - 6. * jolt];
+            head = [-3. * guard - 6. * hit + 5. * past, -6. * hit, -(back[2] + b.lean[2]) * 0.92];
             let mix = |a: V3, b: V3, t: f32| add(a, mul(sub(b, a), t));
             hands[0] = mix(rest(1.), [0.045, -0.250, -0.045], guard);
             hands[1] = mix(rest(-1.), [-0.040, -0.225, -0.060], guard);
-            hands[1] = mix(hands[1], [-0.100, -0.045, -0.150], wind * m.min(1.2));
-            hands[1] = mix(hands[1], [0.120, -0.560, 0.010], hit);
-            hands[1] = add(hands[1], [0., 0.030 * jolt, 0.004 * jolt]);
-            hands[0] = mix(hands[0], [0.060, -0.140, -0.120], hit);
+            hands[1] = mix(hands[1], [-0.120, 0.010, -0.165], wind * m.min(1.2));
+            hands[1] = mix(hands[1], [0.120, -0.545, 0.010], hit);
+            hands[1] = add(hands[1], [0., -0.030 * past + 0.025 * jolt, 0.]);
+            hands[0] = mix(hands[0], [0.060, -0.110, -0.150], hit);
             fists = [0.25 + 0.75 * guard; 2];
             elbows = [[0.5, 0.35, -0.9], [-0.7, 0.45, -0.75]];
         }
         _ => {
-            // It is let go from the top down: the head, the back, the arms, then the knees give and lock again.
-            let off = go(u, 0.08, 0.12) * 0.5 + go(u, 0.16, 0.19) * 0.5;
-            let bow = snap(u, 0.20, 0.44);
-            let give = go(u, 0.34, 0.58);
-            let j = kick(u, 0.585, 0.14);
-            b.hips = [0., 0.030 * k * bow, k * (-0.012 - 0.115 * give - 0.014 * j)];
-            b.lean = [7. * bow, 0., 0.];
-            back = [30. * bow + 3. * j, 2.5 * bow, 0.];
-            head = [30. * snap(u, 0.14, 0.32), 0., 9. * snap(u, 0.18, 0.36)];
+            // Its lights go, its head falls; a foot slips back, it comes down on that knee and its trunk after it.
+            dark(p, go(u, 0.06, 0.09) * 0.5 + go(u, 0.14, 0.17) * 0.5);
+            let bow = go(u, 0.16, 0.30) * 0.35 + go(u, 0.44, 0.64) * 0.65;
+            let fall = go(u, 0.29, 0.555);
+            let back_off = go(u, 0.29, 0.47);
+            let j = kick(u, 0.555, 0.12);
+            let slump = go(u, 0.70, 0.82);
+            b.feet[1] = ([-0.02 * k * back_off, 0.400 * k * back_off, 0.050 * k * hold(u, 0.35, 0.39, 0.06)], 74. * go(u, 0.33, 0.52));
+            b.feet[0] = ([0.045 * k * back_off, -0.105 * k * back_off, 0.028 * k * hold(u, 0.36, 0.38, 0.05)], 0.);
+            b.hips = [k * -0.018 * fall, k * (0.030 * fall + 0.012 * slump), k * (-0.012 - 0.448 * fall - 0.012 * j - 0.010 * slump)];
+            b.lean = [9. * bow + 2. * j, 3.5 * fall, -5. * fall];
+            back = [36. * bow + 6. * j + 9. * slump, -3. * bow, 4. * slump];
+            head = [29. * snap(u, 0.12, 0.28) + 5. * j + 5. * slump, 0., 10. * snap(u, 0.16, 0.34)];
+            hang = go(u, 0.16, 0.34);
             for (i, d) in [1f32, -1.].into_iter().enumerate() {
-                let s = (u * 5.2 * TAU / 1.6 + i as f32).sin() * (1. - go(u, 0.40, 0.95)) * go(u, 0.24, 0.40);
-                hands[i] = add(rest(d), add(mul([0.02 * d, -0.080, 0.012], bow), [0., 0.035 * s, 0.]));
-                fists[i] = 0.25 + 0.22 * bow;
+                // They swing a little, and less and less.
+                let s = ((u - 0.555) * 17. + 0.4 * i as f32).sin() * go(u, 0.44, 0.56) * (-(u - 0.555).max(0.) * 7.5).exp();
+                hands[i] = [d * 0.055, -0.030 + 0.060 * s, -0.512];
+                fists[i] = 0.25 + 0.16 * bow;
             }
-            dark(p, off * k, &[("light_head", [0., 0.018, 0.]), ("light_spine_05", [0., 0.016, 0.])]);
-            // Out of the forearm's plate, into the arm.
-            for (s, d) in [("l", 1.), ("r", -1.)] { dark(p, off * k, &[(&format!("light_lowerarm_{s}"), [-0.009 * d, 0., -0.009])]) }
         }
     }
     p.shift("pelvis", b.hips);
@@ -558,11 +607,12 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         p.limb([&n("thigh"), &n("calf"), &n("foot")], at, add(hip, [0.10 * k * d, -4. * k, -0.4 * k]), X);
         p.stand(&n("foot"), axis(X, tip.to_radians()));
         // Its toes stay on the floor as the heel comes up.
-        if tip > 0. && by[2] < 1e-4 { p.stand(&n("ball"), STILL) } else if tip > 0. { p.turn(&n("ball"), [-tip * 0.5, 0., 0.]) }
+        if tip > 0. { p.turn(&n("ball"), [-tip * (1. - 0.5 * (by[2] / (0.05 * k)).clamp(0., 1.)), 0., 0.]) }
         // ---- the arm
         let q = p.turned("spine_05");
         let o = p.place(&n("upperarm"));
-        let to = add(o, turn(q, mul(hands[i], k)));
+        // Where its back would have it, or straight down from the shoulder.
+        let to = { let (a, b) = (turn(q, mul(hands[i], k)), mul(hands[i], k)); let m = add(a, mul(sub(b, a), hang)); let far = len(a) + (len(b) - len(a)) * hang; add(o, mul(unit(m), far)) };
         let pole = add(o, turn(q, mul(elbows[i], 3. * k)));
         let (ru, rh) = (p.rig.at(&n("upperarm")), p.rig.at(&n("hand")));
         // At rest the arm is all but straight: its hinge is across it and its front.
@@ -570,7 +620,8 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         p.limb([&n("upperarm"), &n("lowerarm"), &n("hand")], to, pole, hinge);
         // A machine's hand is as its forearm is; its fingers close about their knuckles.
         let f = fists[i];
-        for (g, s) in [("index", 0.9), ("middle", 1.), ("ring", 1.05), ("pinky", 1.1)] {
+        for (n, (g, s)) in [("index", 0.9), ("middle", 1.), ("ring", 1.05), ("pinky", 1.1)].into_iter().enumerate() {
+            let f = f + if i == 1 { ripple[n] } else { 0. };
             for (j, a) in [(1, 62.), (2, 82.), (3, 52.)] {
                 let name = format!("{g}_0{j}_{side}");
                 // Across the finger, in the plane of the palm.
@@ -590,24 +641,33 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     }
 }
 
+/// When its cannon fires; when its first rocket goes and how long after it each of the next, shares of the clip.
+const CANNON: [f32; 2] = [0.445, 0.570];
+const ROCKETS: (f32, f32) = (0.755, 0.011);
+
 fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     let k = c.k;
     let mut b = Two { hips: [0., 0., -0.10 * k], lean: [0.; 3], feet: [([0.; 3], 0.); 2] };
     // How far each shank leans forward from how it stands.
     let mut shank = [0f32; 2];
     let mut toes = [0f32; 2];
+    // How far its knees go out to the sides.
+    let mut splay = 0.10f32;
     let mut hull;
     let mut arms = [[0f32; 3]; 2];
     let mut guns = [0f32; 2];
     match what {
         "idle" => {
-            let s = wave(u, 1., 2., 0.);
-            b.hips = add(b.hips, [0.045 * k * s, 0.02 * k * wave(u, 1., 3., 0.3), 0.030 * k * wave(u, 2., 3., 0.1)]);
-            b.lean = [0.5 * wave(u, 2., 3., 0.3), 0.7 * s, 0.];
-            let look = go(u, 0.08, 0.22) - 1.9 * go(u, 0.36, 0.56) + 0.9 * go(u, 0.74, 0.90);
-            hull = [0.8 * wave(u, 2., 3., 0.4), -0.5 * s, 14. * look * c.much];
-            guns = [3.0 * wave(u, 1., 2., 0.7) - 2., 3.0 * wave(u, 1., 3., 0.2) - 2.];
-            arms = [[1.2 * wave(u, 2., 3., 0.5), 0., 0.], [1.2 * wave(u, 2., 3., 0.1), 0., 0.]];
+            // As it looks round its weight goes over, one knee gives and then the other; what is on its shoulders comes after.
+            let at = |u: f32| { let u = u.rem_euclid(1.); go(u, 0.08, 0.22) - 1.9 * go(u, 0.36, 0.56) + 0.9 * go(u, 0.74, 0.90) };
+            let (look, late) = (at(u), at(u - 0.035));
+            let s = 0.75 * at(u - 0.02) + 0.25 * wave(u, 1., 2., 0.);
+            b.hips = add(b.hips, [0.115 * k * s, 0.03 * k * wave(u, 1., 3., 0.3), k * (-0.075 * s.abs() + 0.030 * wave(u, 2., 3., 0.1))]);
+            b.lean = [0.7 * wave(u, 2., 3., 0.3), 2.4 * s, 3.5 * look];
+            hull = [1.2 * wave(u, 2., 3., 0.4), -1.2 * s, 13. * look * c.much];
+            guns = [3.0 * wave(u, 1., 2., 0.7) - 2. - 4. * (look - late), 3.0 * wave(u, 1., 3., 0.2) - 2. + 4. * (look - late)];
+            arms = [[1.2 * wave(u, 2., 3., 0.5) + 6. * (look - late), 0., 0.], [1.2 * wave(u, 2., 3., 0.1) - 6. * (look - late), 0., 0.]];
+            for (n, d, o) in [("l", 1., 0.), ("r", -1., 0.015)] { let lag = at(u - o) - at(u - 0.045 - o); p.turn(&format!("pod_{n}"), [d * 13. * lag - 2.5 * go(u, 0.60, 0.64) * (1. - go(u, 0.70, 0.74)), 0., -9. * lag]) }
             p.turn("turret", [4. * wave(u, 1., 2., 0.1), 0., 22. * (go(u, 0.24, 0.30) - go(u, 0.60, 0.66))]);
         }
         "walk" => {
@@ -617,9 +677,9 @@ fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
                 let d = if i == 0 { 1. } else { -1. };
                 let s = step(u + off, duty);
                 let reach = (half / (1.7 * k)).min(1.6);
-                b.feet[i] = ([-0.16 * k * d, -half * s.along, 0.62 * k * c.much * s.high], 0.);
+                b.feet[i] = ([-0.02 * k * d, -half * s.along, 0.62 * k * c.much * s.high], 0.);
                 // In the swing it folds up behind; standing it leans over its foot as the hull goes by.
-                shank[i] = if s.stands { -9. * s.along * reach } else { let e = (PI * s.t).sin(); -9. * s.along * reach + 34. * e * c.much.min(1.3) };
+                shank[i] = if s.stands { -9. * s.along * reach } else { let e = (PI * s.t).sin(); -9. * s.along * reach + 21. * e * c.much.min(1.3) };
                 b.feet[i].1 = if s.stands { 0. } else { 24. * (PI * (s.t * 1.25).min(1.)).sin() - 9. * hold(s.t, 0.80, 0.88, 0.08) };
                 toes[i] = if s.stands { 0. } else { 20. * (PI * s.t).sin() };
                 // As much higher as its toes, or its spur, hang under the ankle.
@@ -629,54 +689,75 @@ fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let (w, w2) = (u * TAU, u * 2. * TAU);
             // Down as each foot takes the weight, up over it.
             let drop = kick((u * 2.).fract() / 2., 0.0, 0.22);
-            b.hips = [0.17 * k * (w - 0.55).sin(), 0.05 * k * (w2 + 0.6).sin(), k * (-0.30 - 0.075 * (w2 - 0.9).cos() - 0.07 * drop)];
-            b.lean = [1.2 * (w2 + 0.2).sin(), 2.4 * (w - 0.35).sin(), -5.5 * w.cos()];
-            hull = [2.0 + 1.5 * (w2 - 0.7).sin() + 1.8 * drop, -3.4 * (w - 0.75).sin(), 7.0 * (w - 0.35).cos()];
+            let shock = drop * (u * c.cycle * 9. * TAU).sin();
+            b.hips = [0.27 * k * (w - 0.55).sin(), 0.07 * k * (w2 + 0.6).sin(), k * (-0.31 - 0.095 * (w2 - 0.9).cos() - 0.12 * drop)];
+            b.lean = [1.8 * (w2 + 0.2).sin(), 5.4 * (w - 0.40).sin(), -6.5 * w.cos()];
+            // It goes over the leg that stands, and shudders as the foot comes down.
+            hull = [2.5 + 2.2 * (w2 - 0.7).sin() + 3.4 * drop + 0.7 * shock, 1.8 * (w - 0.95).sin() + 0.4 * shock, 8.0 * (w - 0.35).cos()];
+            for (n, o) in [("l", 0.), ("r", 0.03)] { p.turn(&format!("pod_{n}"), [3.0 * (w2 - 1.3 - o * 20.).sin() + 3.5 * kick((u * 2. - 0.04 - o).rem_euclid(1.) / 2., 0., 0.16), 0., 0.]) }
             for i in 0..2 {
                 let o = if i == 0 { 0. } else { PI };
-                arms[i] = [4.5 * (w + o - 0.5).cos() * c.much, 0., 0.];
-                guns[i] = -2. - 2.6 * (w2 - 1.6).sin() - 3.0 * drop;
+                arms[i] = [6.5 * (w + o - 0.5).cos() * c.much + 2.0 * shock, 0., 0.];
+                guns[i] = -2. - 3.2 * (w2 - 1.6).sin() - 5.0 * drop;
             }
         }
         "attack" => {
             let m = c.much;
-            let on = go(u, 0.03, 0.12) * (1. - go(u, 0.86, 0.98));
-            let burst = hold(u, 0.24, 0.48, 0.02);
-            b.feet[0] = ([0.10 * k * on, -0.30 * k * on, 0.16 * k * (PI * go(u, 0.03, 0.12)).sin() + 0.16 * k * (PI * go(u, 0.86, 0.98)).sin()], 0.);
-            b.hips = [0., -0.06 * k * on, k * (-0.10 - 0.30 * on)];
-            b.lean = [1.5 * on, 0., 0.];
-            hull = [3.0 * on, 0., -5. * hold(u, 0.20, 0.46, 0.06) + 5. * hold(u, 0.52, 0.62, 0.05)];
+            // It sets a foot out and sinks into its knees; a long burst; two shots that throw it back; then it leans back,
+            // the lids go up, and all twelve go, one after another.
+            let on = go(u, 0.02, 0.10) * (1. - go(u, 0.93, 1.));
+            let burst = hold(u, 0.205, 0.385, 0.015);
+            let salvo = go(u, 0.665, 0.745) * (1. - go(u, 0.905, 0.985));
+            b.feet[0] = ([0.16 * k * on, -0.46 * k * on, 0.22 * k * ((PI * go(u, 0.02, 0.10)).sin() + (PI * go(u, 0.93, 1.)).sin())], 0.);
+            b.hips = [0.05 * k * on, k * (-0.16 * on + 0.10 * burst + 0.26 * salvo), k * (-0.10 - 0.52 * on - 0.06 * burst - 0.10 * salvo)];
+            b.lean = [2.5 * on - 3. * salvo, 0., 0.];
+            hull = [5.0 * on + 5.0 * burst - 16. * salvo * m, 0., -9. * hold(u, 0.17, 0.375, 0.05) + 9. * hold(u, 0.430, 0.600, 0.04)];
             // The barrels turn up to speed, fire, and run out.
-            let turns = if u < 0.10 { 0. } else { let a = ((u - 0.10) / 0.12).min(1.); let e = ((u - 0.52) / 0.24).clamp(0., 1.); 0.12 * a * a / 2. + (u.clamp(0.22, 0.52) - 0.22) + 0.24 * (e - e * e + e * e * e / 3.) };
+            let turns = if u < 0.09 { 0. } else { let a = ((u - 0.09) / 0.11).min(1.); let e = ((u - 0.41) / 0.22).clamp(0., 1.); 0.11 * a * a / 2. + (u.clamp(0.20, 0.41) - 0.20) + 0.22 * (e - e * e + e * e * e / 3.) };
             p.turn("barrel_r", [0., (turns * c.cycle * 5. * 360.).rem_euclid(360.), 0.]);
             let buzz = (u * c.cycle * 13. * TAU).sin();
-            p.shift("gun_r", [0., k * (0.05 * burst + 0.012 * buzz * burst), 0.]);
-            guns = [-3. * on, -3. * on + 0.5 * buzz * burst];
-            arms[1] = [-1.5 * burst, 0., 0.];
-            for s in [0.40, 0.56] {
-                let j = kick(u, s, 0.09);
-                p.shift("barrel_l", [0., 0.46 * k * j * m.min(1.2), 0.]);
-                arms[0] = add(arms[0], [-7. * kick(u, s, 0.12) * m, 0., 0.]);
-                hull = add(hull, [-3.6 * kick(u, s, 0.14) * m, 0., 4.0 * kick(u, s, 0.14) * m]);
-                b.hips[1] += 0.10 * k * kick(u, s, 0.15);
+            p.shift("gun_r", [0., k * (0.10 * burst + 0.022 * buzz * burst), 0.]);
+            hull = add(hull, [0.5 * buzz * burst, 0., -1.6 * burst]);
+            guns = [-3. * on + 7. * salvo, -3. * on + 0.8 * buzz * burst + 7. * salvo];
+            arms[1] = [-4.0 * burst, 0., 0.];
+            for s in CANNON {
+                // The barrel is back at once and runs out slowly; the gun, the hull and then the knees take what is left.
+                let slide = go(u, s, s + 0.006) * (1. - go(u, s + 0.030, s + 0.100));
+                p.shift("barrel_l", [0., 0.70 * k * slide * m.min(1.1), 0.]);
+                let (a, h, l) = (kick(u, s, 0.070), kick(u, s + 0.004, 0.095), kick(u, s + 0.010, 0.120));
+                p.shift("gun_l", [0., 0.16 * k * a, 0.]);
+                arms[0] = add(arms[0], [-12. * a * m, 0., 0.]);
+                hull = add(hull, [-9.0 * h * m, 3.0 * h * m, 11.0 * h * m]);
+                b.lean = add(b.lean, [-3.0 * h * m, 0., 0.]);
+                b.hips = add(b.hips, [-0.06 * k * l, 0.30 * k * l * m, -0.20 * k * l * m]);
+                for n in ["l", "r"] { p.turn(&format!("pod_{n}"), [5. * kick(u, s + 0.012, 0.09), 0., 0.]) }
             }
-            // Lids up, a salvo that rocks it back, lids down.
-            let lid = snap(u, 0.60, 0.67) * (1. - go(u, 0.84, 0.90));
-            for s in ["l", "r"] { p.turn(&format!("hatch_{s}"), [-104. * lid, 0., 0.]); p.turn(&format!("pod_{s}"), [-9. * hold(u, 0.64, 0.82, 0.05), 0., 0.]) }
-            for i in 0..4 { let j = kick(u, 0.70 + 0.022 * i as f32, 0.07); hull[0] -= 1.5 * j * m; b.hips[1] += 0.03 * k * j }
+            // Lids up, the salvo, lids down; what has gone comes back behind them.
+            let lid = snap(u, 0.675, 0.735) * (1. - go(u, 0.915, 0.950));
+            for n in ["l", "r"] { p.turn(&format!("hatch_{n}"), [-112. * lid, 0., 0.]); p.turn(&format!("pod_{n}"), [-6. * salvo, 0., 0.]) }
+            for i in 0..12 {
+                let at = ROCKETS.0 + ROCKETS.1 * i as f32;
+                let n = format!("missile_{}_{}", i / 2 + 1, if i % 2 == 0 { "l" } else { "r" });
+                let t = (u - at) * c.cycle / c.k.sqrt();
+                if t > 0. && u < 0.955 { p.shift(&n, [0., -k * (4. * t + 34. * t * t), 0.]) }
+                let j = kick(u, at, 0.045);
+                hull = add(hull, [-1.3 * j * m, 0., if i % 2 == 0 { 0.9 } else { -0.9 } * j * m]);
+                b.hips[1] += 0.03 * k * j;
+                b.hips[2] -= 0.012 * k * j;
+            }
         }
         _ => {
-            // Guns sink, the hull nods, the legs fold until it squats, and the canopy comes up.
-            let sink = go(u, 0.20, 0.62);
+            // Guns sink, the hull nods, the knees go out and fold until it squats, and the canopy comes up.
+            let sink = go(u, 0.20, 0.60);
+            splay = 0.10 + 3.4 * sink;
             let j = kick(u, 0.625, 0.14);
-            b.hips = [0., 0.16 * k * sink, k * (-0.10 - 1.12 * sink - 0.07 * j)];
-            hull = [9. * snap(u, 0.52, 0.72) + 1.5 * j, 1.2 * go(u, 0.55, 0.70), 0.];
+            b.hips = [0., 0.14 * k * sink, k * (-0.10 - 0.92 * sink - 0.09 * j)];
+            hull = [6. * snap(u, 0.52, 0.72) + 2.0 * j, 1.2 * go(u, 0.55, 0.70), 0.];
             for i in 0..2 { shank[i] = 20. * sink; guns[i] = 26. * snap(u, 0.10 + 0.05 * i as f32, 0.30 + 0.05 * i as f32) + 3. * j; arms[i] = [7. * go(u, 0.12, 0.40), 0., 0.] }
             for s in ["l", "r"] { p.turn(&format!("pod_{s}"), [8. * snap(u, 0.30, 0.46), 0., 0.]) }
             p.turn("turret", [20. * snap(u, 0.16, 0.30), 0., 0.]);
-            p.turn("cockpit", [-38. * go(u, 0.76, 0.94), 0., 0.]);
-            let off = go(u, 0.10, 0.12) * 0.4 + go(u, 0.15, 0.17) * 0.6;
-            dark(p, off * k, &[("light_torso", [0., 0.07, 0.])]);
+            p.turn("cockpit", [-58. * go(u, 0.72, 0.90), 0., 0.]);
+            dark(p, go(u, 0.10, 0.12) * 0.4 + go(u, 0.15, 0.17) * 0.6);
         }
     }
     p.shift("pelvis", b.hips);
@@ -691,7 +772,7 @@ fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         let q = axis(X, shank[i].to_radians());
         let hock = add(at, turn(q, sub(rh, ra)));
         let hip = p.place(&n("thigh"));
-        p.limb([&n("thigh"), &n("calf"), &n("shank")], hock, add(hip, [0.10 * k * d, -9. * k, -2. * k]), X);
+        p.limb([&n("thigh"), &n("calf"), &n("shank")], hock, add(hip, [splay * k * d, -9. * k, -2. * k]), X);
         // The shank goes from where the hock came to, to the ankle.
         let h = p.place(&n("shank"));
         p.stand(&n("shank"), from_to(frame(sub(ra, rh), X), frame(sub(at, h), X)));

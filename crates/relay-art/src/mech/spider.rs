@@ -34,7 +34,7 @@ pub fn build(m: &mut Works, number: &str, legs: u32) {
     body(m);
     head(m);
     back(m, number);
-    for i in 1..=ways(legs).len() { m.both(|m| leg(m, i)) }
+    for i in 1..=ways(legs).len() { m.both(|m| leg(m, i, number)) }
 }
 
 fn body(m: &mut Works) {
@@ -65,8 +65,8 @@ fn body(m: &mut Works) {
         let long = if m.right() { 0.20 } else { 0.12 };
         m.of_stuff(Steel).tube(&[a, add(a, [0.012, 0.030, long])], |t| 0.0036 - 0.0018 * t, 6);
     });
-    m.on("hull").hose(&[[0.052, -0.170, 0.612], [0.046, -0.226, 0.628], [0.040, -0.270, 0.606]], 0.009);
-    m.hose(&[[-0.052, -0.170, 0.612], [-0.046, -0.226, 0.628], [-0.040, -0.270, 0.606]], 0.009);
+    m.both(|m| m.hose(("hull", [0.052, -0.176, 0.606], [0.1, -1., 1.]), ("head", [0.044, -0.268, 0.600], [0.1, 0.8, 1.]), 0.22, 0.009));
+    m.on("hull");
     // The joint to the back: ribs round a hub.
     m.of_stuff(Rubber);
     let n = if m.small() { 4 } else { 2 };
@@ -91,7 +91,7 @@ fn head(m: &mut Works) {
     m.slots(&top.go([0., -0.020, 0.0062]), 0.040, 0.018, 5);
     let brow = Fr::face(f.p([0., 0.0600, 0.166]), f.v([0., 1., 0.40]), f.v([0., 0., 1.]));
     m.of_stuff(Frame).plate(&brow.go([0., 0., -0.003]), &cut(0.070, 0.026, 0.006), 0.008, 0.002);
-    m.of_stuff(Glow).plate(&brow.go([0., 0., 0.0045]), &cut(0.044, 0.005, 0.0015), 0.0018, 0.0006);
+    m.glow(mul(brow.z, -0.014)).plate(&brow.go([0., 0., 0.0045]), &cut(0.044, 0.005, 0.0015), 0.0018, 0.0006);
     // The large eye in a housing of its own, and those round it.
     let e = Fr::face([0., f.o[1] - 0.186, h[2] - 0.020], unit([0., -1., -0.08]), UP);
     m.of_stuff(Frame).steps(&e.go([0., 0., -0.036]), &cut(0.100, 0.088, 0.024), &[[0.004, 0.], [0., 0.006], [0., 0.020], [0.010, 0.030]]);
@@ -112,29 +112,28 @@ fn head(m: &mut Works) {
         let g = Fr::along(j, a, UP);
         m.of_stuff(Armor).shell(&g, &[(0.012, sect(0.015, 0.018, 0.018, 0.006, 2)), (0.040, sect(0.018, 0.020, 0.020, 0.007, 2)), (0.066, sect(0.012, 0.014, 0.014, 0.005, 2))], 0.003);
         m.of_stuff(Steel).drum(&Fr::face([a[0], a[1], a[2] - 0.019], UP, AHEAD), 0.0125, 0.038, 0.002);
-        let hook: [V3; 6] = [[0., 0., 0.], [0.016, -0.036, -0.004], [0.010, -0.074, -0.010], [-0.014, -0.104, -0.016], [-0.036, -0.120, -0.020], [-0.050, -0.126, -0.022]];
+        let hook: [V3; 6] = [[0., 0., 0.], [0.016, -0.036, -0.006], [0.012, -0.076, -0.016], [-0.010, -0.110, -0.030], [-0.030, -0.130, -0.042], [-0.052, -0.144, -0.054]];
         let line = crate::forge::loft::curve(&hook, if m.small() { 3 } else { 1 });
-        let (last, n) = (line.len() - 1, if m.small() { 10 } else { 6 });
+        let last = line.len() - 1;
+        // A blade: thick and round at its back, ground to an edge within, and drawn out to a point.
         let rings: Vec<Vec<V3>> = line.iter().enumerate().map(|(i, p)| {
             let t = i as f32 / last as f32;
             let w = unit(sub(line[(i + 1).min(last)], line[i.saturating_sub(1)]));
             let fr = Fr::face(add(a, *p), w, UP);
-            // Thick at its back, thin where it cuts.
-            let (r, d) = (0.0130 * (1. - 0.82 * t), 0.0150 * (1. - 0.80 * t));
-            ring(1., n).into_iter().map(|[x, y]| fr.p([x * r * if x < 0. { 1.25 } else { 0.95 }, y * d * if x < 0. { 1. + 0.55 * x } else { 1. }, 0.])).collect()
+            let (wide, thick) = (0.0195 * (1. - t).powf(0.62) + 0.0004, 0.0125 * (1. - t).powf(0.75) + 0.0003);
+            [[0.80f32, 0.], [0.62, 0.62], [0.10, 0.78], [-0.45, 0.42], [-1.15, 0.], [-0.45, -0.42], [0.10, -0.78], [0.62, -0.62]].iter().map(|[x, y]| fr.p([x * wide, y * thick, 0.])).collect()
         }).collect();
         m.rub = 0.7;
         m.of_stuff(Steel).rings(&rings, [true, true]);
-        if m.small() {
-            for i in 1..5 {
-                let p = add(a, mul(add(hook[i], hook[i.min(4) + 1]), 0.5));
-                let w = unit(sub(hook[i.min(4) + 1], hook[i]));
-                let inn = unit(relay_mesh::math::cross(w, UP));
-                let k = 0.010 * (1. - 0.14 * i as f32);
-                m.turned_by(&Fr::face(add(p, mul(inn, -0.004)), mul(inn, if inn[0] > 0. { -1. } else { 1. }), UP), &[[k * 0.52, 0.], [k * 0.36, k * 0.8], [0., k * 1.5]], 5);
-            }
-        }
         m.rub = 0.;
+        // What it is held in, and the ram that shuts it.
+        let w = unit(sub(line[1], line[0]));
+        m.of_stuff(Frame).shell(&Fr::face(add(a, mul(w, -0.006)), w, UP), &[(0., sect(0.017, 0.014, 0.014, 0.005, 2)), (0.016, sect(0.019, 0.0145, 0.0145, 0.005, 2)), (0.026, sect(0.0175, 0.0125, 0.0125, 0.005, 2))], 0.002);
+        m.rod = 0.50;
+        m.ram("piston_jaw_*", ("head", add(j, [0.036, 0.078, 0.004])), ("jaw_*", add(a, [0.013, 0.004, 0.004])), 0.0068);
+        m.rod = 0.685;
+        m.on("jaw_*").of_stuff(Frame).block(&Fr::at(add(a, [0.008, 0.004, 0.004])), [0.018, 0.016, 0.014], 0.003);
+        m.on("head").of_stuff(Frame).block(&Fr::at(add(j, [0.028, 0.078, 0.004])), [0.030, 0.018, 0.016], 0.003);
     });
 }
 
@@ -153,33 +152,39 @@ fn back(m: &mut Works, number: &str) {
     };
     m.shell(&f, &form.map(|(z, w, t, b)| (z, sect(w * 0.80, t * 0.80, b, w * 0.40, 2))), 0.012);
     m.on("abdomen").of_stuff(Dark).shell(&f, &[(0.05, sect(0.10, 0.075, 0.08, 0.05, 2)), (0.06, sect(0.11, 0.08, 0.08, 0.05, 2))], 0.002);
+    // What each row of them is screwed to.
+    for z in [0.045f32, 0.126, 0.190, 0.280, 0.342, 0.420, 0.480, 0.545] {
+        let [w, t, _] = at(z);
+        let o: Vec<P2> = [[w * 0.90, -0.050], [w, 0.006], [w * 0.62, t * 0.80], [w * 0.22, t], [-w * 0.22, t], [-w * 0.62, t * 0.80], [-w, 0.006], [-w * 0.90, -0.050]].iter().map(|[x, y]: &P2| [*x * 1.045, if *y > 0.01 { *y * 1.045 } else { *y }]).collect();
+        m.on("abdomen").of_stuff(Frame).shell(&f, &[(z - 0.007, o.clone()), (z + 0.007, o)], 0.002);
+    }
     // Four rows of plates, each row a little over the next, with light in the gaps between them.
     let rows = [(0.022f32, 0.150f32), (0.166, 0.302), (0.319, 0.442), (0.458, 0.566)];
     for (i, (z0, z1)) in rows.into_iter().enumerate() {
         let (a, b) = (around(z0, 0.004), around(z1, 0.013));
         let back = f.v([0., 0., -1.]);
         // The top one, its middle let in.
-        let (t, o) = Works::quad([a[3], b[3], b[4], a[4]].map(|p| p), back, 0.003);
+        let (t, o) = Works::quad([a[3], a[4], b[4], b[3]], back, 0.003);
         m.on("abdomen").of_stuff(if i == 1 { Trim } else { Armor }).panel(&t, &o, 0.020, 0.006, 0.014, if i == 1 { -0.003 } else { 0.002 });
         match i {
             0 => m.slots(&t.go([0., 0., 0.022]), 0.030, 0.034, 3),
-            1 => m.letters(&t.go([0., 0.002, 0.017]), number, 0.046),
-            2 => m.stripes(&t.go([-0.004, 0., 0.022]), 0.050, 0.020, 3),
+            1 => m.letters(&t.go([0., 0.002, 0.017]), number, 0.031),
+            2 => m.stripes(&t.go([-0.004, 0., 0.022]), 0.034, 0.016, 3),
             _ => m.bolts(&t.go([0., 0., 0.022]), &[[0., -0.028], [0., 0.028]], 0.0046),
         }
         m.both(|m| {
             m.on("abdomen");
             // Shoulder.
-            let (q, o) = Works::quad([a[2], b[2], b[3], a[3]], back, 0.004);
+            let (q, o) = Works::quad([a[2], a[3], b[3], b[2]], back, 0.004);
             m.of_stuff(Armor).panel(&q, &o, 0.022, 0.007, 0.014, 0.002);
             let (w, h) = (o.iter().fold(0f32, |a, p| a.max(p[0].abs())), o.iter().fold(0f32, |a, p| a.max(p[1].abs())));
-            m.bolts(&q.go([0., 0., 0.022]), &[[-w * 0.62, -h * 0.66], [w * 0.62, -h * 0.66], [w * 0.62, h * 0.66], [-w * 0.62, h * 0.66]].map(|[x, y]: P2| [x * 0.9, y]), 0.0040);
+            m.bolts(&q.go([0., 0., 0.022]), &[[-w * 0.62, -h * 0.66], [w * 0.62, -h * 0.66], [w * 0.62, h * 0.66], [-w * 0.62, h * 0.66]].map(|[x, y]: P2| if i == 0 { [x * 0.6, y * 0.8] } else { [x * 0.9, y] }), 0.0040);
             if i == 1 { m.of_stuff(Frame).louvres(&q.go([0., 0., 0.016]), w * 1.0, h * 1.0, 5, 0.014) }
             if i == 2 { m.of_stuff(Armor).hatch(&q.go([0., 0., 0.023]), w * 0.9, h * 0.9) }
             // Side: hung lower, cut away toward the ground.
-            let (q, o) = Works::quad([a[0], b[0], b[1], a[1]], back, 0.003);
+            let (q, o) = Works::quad([a[0], a[1], b[1], b[0]], back, 0.003);
             m.of_stuff(Trim).plate(&q.go([0., 0., -0.004]), &o, 0.014, 0.004);
-            let (q, mut o) = Works::quad([a[1], b[1], b[2], a[2]], back, 0.004);
+            let (q, mut o) = Works::quad([a[1], a[2], b[2], b[1]], back, 0.004);
             if i == 3 { o = inset(&o, 0.002) }
             m.of_stuff(Armor).panel(&q, &o, 0.024, 0.007, 0.015, -0.003);
             let w = o.iter().fold(0f32, |a, p| a.max(p[0].abs()));
@@ -189,7 +194,7 @@ fn back(m: &mut Works, number: &str) {
         if i < 3 {
             let z = (z1 + rows[i + 1].0) / 2.;
             let [w, t, _] = at(z);
-            m.on("abdomen").of_stuff(Glow).shell(&f, &[(z - 0.004, sect(w * 0.60, t * 0.985, 0., w * 0.40, 2)), (z + 0.004, sect(w * 0.60, t * 0.985, 0., w * 0.40, 2))], 0.001);
+            m.on("abdomen").glow(f.v([0., -0.045, 0.])).shell(&f, &[(z - 0.004, sect(w * 0.60, t * 0.985, 0., w * 0.40, 2)), (z + 0.004, sect(w * 0.60, t * 0.985, 0., w * 0.40, 2))], 0.001);
         }
     }
     m.on("abdomen").of_stuff(Armor);
@@ -198,7 +203,7 @@ fn back(m: &mut Works, number: &str) {
     // What drives it: an outlet between fins at the end.
     let e = f.go([0., 0.004, 0.590]);
     m.of_stuff(Frame).turned(&e, &[[0.060, -0.02], [0.066, 0.], [0.066, 0.014], [0.058, 0.020], [0.058, 0.032], [0.052, 0.060], [0.046, 0.060], [0.040, 0.030]]);
-    m.of_stuff(Glow).turned(&e, &[[0.041, 0.030], [0.030, 0.034], [0., 0.036]]);
+    m.glow(mul(e.z, -0.035)).turned(&e, &[[0.041, 0.030], [0.030, 0.034], [0., 0.036]]);
     m.both(|m| {
         m.on("abdomen");
         let g = f.go([0.090, 0.050, 0.520]).turn(2, -38.);
@@ -208,15 +213,21 @@ fn back(m: &mut Works, number: &str) {
     });
 }
 
-fn leg(m: &mut Works, i: usize) {
+fn leg(m: &mut Works, i: usize, number: &str) {
     let [c, f, t, a] = ["coxa", "femur", "tibia", "foot"].map(|n| m.of(&format!("{n}_{i}_*")));
     let on = |n: &str| format!("{n}_{i}_*");
     // Its plane stands upright; the hinges go across it.
     let d = unit([f[0] - c[0], f[1] - c[1], 0.]);
     let across = relay_mesh::math::cross(UP, d);
+    // The first pair is the heaviest: it strikes.
+    let big = if i == 1 { 1.17 } else { 1. };
+    let sect = |w: f32, f: f32, b: f32, c: f32, n: usize| sect(w * big, f * big, b * big, c * big, n);
     // ---- what holds it to the hull, and the hip that turns it
     m.on("hull").of_stuff(Frame).tube(&[[c[0] * 0.40, c[1] * 0.86, c[2] - 0.004], [c[0], c[1], c[2]]], |_| 0.032, 8);
     m.on(&on("coxa")).of_stuff(Frame).hub(&Fr::at(c), 0.050, 0.136);
+    // A cap over it, screwed down.
+    m.of_stuff(Armor).turned(&Fr::at(add(c, [0., 0., 0.064])), &[[0.043, 0.], [0.043, 0.006], [0.039, 0.010], [0.026, 0.011], [0.024, 0.009], [0.017, 0.009], [0.015, 0.012], [0., 0.013]]);
+    if m.small() { for q in 0..6 { let (s, k) = (q as f32 / 6. * std::f32::consts::TAU).sin_cos(); m.bolt(&Fr::at(add(c, [k * 0.0325, s * 0.0325, 0.0742])), 0.0036) } }
     let g = Fr::along(c, f, UP);
     m.of_stuff(Armor).shell(&g, &[(0.030, sect(0.0429, 0.0482, 0.0509, 0.0161, 2)), (0.070, sect(0.0482, 0.0536, 0.0563, 0.0188, 2)), (0.094, sect(0.0402, 0.0429, 0.0456, 0.0134, 2))], 0.005);
     for s in [-1f32, 1.] { m.of_stuff(Frame).plate(&Fr::face(add(f, mul(across, s * 0.036)), mul(across, s), UP), &cut(0.086, 0.080, 0.022), 0.014, 0.004) }
@@ -230,14 +241,21 @@ fn leg(m: &mut Works, i: usize) {
     m.of_stuff(Armor).lined(&g, &sh, 0.005, &[l * 0.68], 0.0045);
     if m.small() {
         let c = m.of_stuff(Armor).clad(&g, &sh, (0.062, l * 0.63), (50., 130.), 0.007, 0.0024);
-        m.slots(&c.go([0., 0.020, 0.0004]), 0.040, 0.026, 5);
-        m.bolts(&c, &[[-0.020, -0.052], [0.020, -0.052]], 0.0036);
+        // No two of them were mended alike.
+        match i {
+            1 => m.letters(&c.go([0., 0.014, 0.0004]).turn(2, 180.), number, 0.0215),
+            2 => m.slots(&c.go([0., 0.020, 0.0004]), 0.040, 0.026, 5),
+            3 => m.hatch(&c.go([0., 0.010, 0.]), 0.036, 0.050),
+            _ => { m.stripes(&c.go([0., 0.040, 0.0004]), 0.040, 0.014, 4); m.slots(&c.go([0., 0.010, 0.0004]), 0.040, 0.018, 5) }
+        }
+        m.studs(&[[0.10, 0.25], [0.10, 0.75], [0.92, 0.25], [0.92, 0.75]], 0.0036);
         m.of_stuff(Frame).clad(&g, &sh, (0.060, l * 0.62), (222., 318.), 0.005, 0.002);
     }
     for s in [-1f32, 1.] {
-        let q = g.side([s, 0., 0.], [s * 0.0495, 0.018, l * 0.42]);
+        let q = g.side([s, 0., 0.], [s * 0.0495 * big, 0.018, l * 0.42]);
         m.of_stuff(Trim).panel(&q, &corners(0.064, 0.150, [0.016, 0.018, 0.018, 0.016]), 0.010, 0.003, 0.010, -0.002);
         m.bolts(&q.go([0., 0., 0.010]), &[[0., -0.062], [0., 0.062]], 0.0044);
+        if i == 1 { m.of_stuff(Armor).panel(&q.go([0., 0., 0.009]), &corners(0.044, 0.094, [0.010, 0.014, 0.014, 0.010]), 0.009, 0.003, 0.008, 0.001) }
     }
     // ---- down to the foot
     m.on(&on("tibia"));
@@ -250,41 +268,58 @@ fn leg(m: &mut Works, i: usize) {
     if m.small() {
         // Shin: a plate down either side, one below them round its front, and rings where the lower leg slides in.
         for a in [(-20f32, 56f32), (124., 200.)] {
-            let c = m.of_stuff(Armor).clad(&h, &sh, (0.075, n * 0.42), a, 0.006, 0.0022);
-            m.bolts(&c, &[[0., -0.060], [0., 0.060]], 0.0036);
+            m.of_stuff(if i == 3 { Trim } else { Armor }).clad(&h, &sh, (0.075, n * 0.42), a, 0.006, 0.0022);
+            m.studs(&[[0.08, 0.5], [0.92, 0.5]], 0.0036);
         }
         let c = m.of_stuff(Armor).clad(&h, &sh, (n * 0.45, n * 0.545), (30., 150.), 0.006, 0.0022);
         m.slots(&c, 0.034, 0.018, 4);
         m.of_stuff(Trim).clad(&h, &sh, (n * 0.60, n * 0.70), (20., 160.), 0.004, 0.0015);
         for z in [0.79f32, 0.835] { m.of_stuff(Steel).pipe(&h.go([0., 0., n * z]), 0.0285, 0.018, 0.012, 0.003) }
     }
-    let q = h.side([0., 1., 0.], [0., 0.0745, n * 0.17]);
+    let q = h.side([0., 1., 0.], [0., 0.0745 * big, n * 0.17]);
     m.of_stuff(Trim).panel(&q.go([0., -0.030, -0.006]), &corners(0.050, 0.118, [0.012, 0.016, 0.016, 0.012]), 0.012, 0.004, 0.007, -0.002);
-    m.of_stuff(Glow).plate(&q.go([0., -0.030, 0.003]), &cut(0.008, 0.052, 0.003), 0.0035, 0.001);
+    m.glow(mul(q.z, -0.014)).plate(&q.go([0., -0.030, 0.003]), &cut(0.008, 0.052, 0.003), 0.0035, 0.001);
     // A guard over the knee, and a fin behind the shin.
-    let kn = Fr::face(add(t, add(mul(d, 0.040), [0., 0., 0.034])), unit(add(mul(d, 1.), [0., 0., 0.8])), UP);
+    let kn = Fr::face(add(t, add(mul(d, 0.040 * big), [0., 0., 0.034 * big])), unit(add(mul(d, 1.), [0., 0., 0.8])), UP);
     m.of_stuff(Armor).panel(&kn, &[[-0.026, -0.052], [0.026, -0.052], [0.042, -0.014], [0.036, 0.034], [0.018, 0.052], [-0.018, 0.052], [-0.036, 0.034], [-0.042, -0.014]], 0.016, 0.005, 0.010, 0.002);
     m.bolts(&kn.go([0., 0., 0.018]), &[[0., -0.034], [0., 0.032]], 0.0044);
     m.ram(&format!("piston_lift_{i}_*"), (&on("coxa"), add(c, add(mul(d, 0.074), [0., 0., -0.064]))), (&on("femur"), g.p([0., -0.040, l * 0.40])), 0.0135);
     m.ram(&format!("piston_knee_{i}_*"), (&on("femur"), g.p([0., -0.046, l * 0.10])), (&on("tibia"), h.p([0., -0.040, n * 0.115])), 0.0125);
     m.on(&on("tibia")).cable(&[h.p([0.019, -0.030, n * 0.10]), h.p([0.023, -0.040, n * 0.35]), h.p([0.020, -0.032, n * 0.62]), h.p([0.010, -0.010, n * 0.84])], 0.0045);
     m.cable(&[h.p([-0.019, -0.030, n * 0.10]), h.p([-0.023, -0.040, n * 0.35]), h.p([-0.020, -0.032, n * 0.62]), h.p([-0.010, -0.010, n * 0.84])], 0.0045);
-    // ---- the foot: a spike with a grip on it, and two spurs
+    // ---- the foot: a short shank, a pad, and three thick claws that arch over and down
     m.on(&on("foot"));
-    m.of_stuff(Frame).hub(&Fr::face(a, across, UP), 0.026, 0.058);
-    let tip = add(a, add(mul(d, 0.036), [0., 0., -a[2]]));
-    let k = Fr::along(a, tip, d);
-    let n = len(sub(tip, a));
-    m.of_stuff(Armor).lined(&k, &[(0.016, sect(0.0228, 0.0295, 0.0241, 0.0094, 2)), (0.060, sect(0.0295, 0.0429, 0.0295, 0.0121, 2)), (n * 0.62, sect(0.0214, 0.0268, 0.0214, 0.0094, 2))], 0.004, &[0.046], 0.004);
-    let end = Fr { o: [tip[0], tip[1], 0.], ..Fr::at([0.; 3]) };
-    m.rub = 0.6;
-    let lean = |z: f32| mul(d, -0.036 * z / a[2]);
-    let r = |r: f32, z: f32| -> Vec<V3> { ring(r, 8).into_iter().map(|[x, y]| add(end.p([x, y, z]), lean(z))).collect() };
-    m.of_stuff(Steel).rings(&[r(0.010, 0.022), r(0.017, 0.030), r(0.013, 0.095)], [true, true]);
-    m.rub = 0.;
-    m.of_stuff(Rubber).rings(&[r(0.010, 0.), r(0.015, 0.005), r(0.0155, 0.022), r(0.0125, 0.030)], [true, true]);
-    for s in [-1f32, 1.] {
-        let q = Fr::along(add(end.o, add(mul(across, s * 0.012), add(lean(0.075), [0., 0., 0.075]))), add(end.o, add(mul(across, s * 0.040), add(mul(d, 0.020), [0., 0., 0.018]))), d);
-        m.of_stuff(Steel).turned_by(&q, &[[0.0085, 0.], [0.0075, 0.030], [0.0010, 0.066]], 5);
+    m.of_stuff(Frame).hub(&Fr::face(a, across, UP), 0.028, 0.062);
+    let mid = add(a, add(mul(d, 0.036), [0., 0., -a[2]]));
+    let k = Fr::along(a, add(mid, [0., 0., 0.050]), d);
+    let n = len(sub(add(mid, [0., 0., 0.050]), a));
+    m.of_stuff(Frame).shell(&k, &[(0.010, sect(0.0190, 0.0220, 0.0220, 0.0080, 2)), (n, sect(0.0190, 0.0210, 0.0210, 0.0080, 2))], 0.003);
+    m.of_stuff(Armor).lined(&k, &[(0.022, sect(0.0240, 0.0310, 0.0200, 0.0094, 2)), (0.058, sect(0.0300, 0.0430, 0.0230, 0.0121, 2)), (n * 0.78, sect(0.0240, 0.0310, 0.0200, 0.0094, 2))], 0.004, &[0.050], 0.004);
+    let end = Fr { o: [mid[0], mid[1], 0.], x: mul(across, -1.), y: d, z: UP };
+    m.of_stuff(Frame).turned(&end, &[[0.026, 0.016], [0.031, 0.020], [0.036, 0.034], [0.036, 0.054], [0.028, 0.066]]);
+    m.of_stuff(Rubber).turned(&end, &[[0.022, 0.], [0.0265, 0.004], [0.0280, 0.017]]);
+    m.ram(&format!("piston_ankle_{i}_*"), (&on("tibia"), h.p([0., -0.026, len(sub(a, t)) * 0.70])), (&on("foot"), end.p([0., -0.032, 0.078])), 0.0072);
+    m.on(&on("foot")).of_stuff(Frame).block(&Fr { o: end.p([0., -0.024, 0.076]), ..end }, [0.014, 0.026, 0.016], 0.003);
+    for (deg, long) in [(-36f32, 1.22f32), (36., 1.22), (180., 1.02)] {
+        let q = end.turn(2, deg);
+        let at = |r: f32, z: f32| q.p([0., 0.020 + (r - 0.020) * long, z]);
+        let (p0, p1, p2) = (at(0.016, 0.040), at(0.066, 0.056), at(0.116, 0.));
+        let up = Fr::along(p0, p1, UP);
+        m.of_stuff(Armor).shell(&up, &[(0., sect(0.0165, 0.0150, 0.0150, 0.0055, 2)), (len(sub(p1, p0)) * 0.6, sect(0.0190, 0.0185, 0.0160, 0.0062, 2)), (len(sub(p1, p0)) - 0.008, sect(0.0160, 0.0145, 0.0140, 0.0050, 2))], 0.0025);
+        m.of_stuff(Frame).drum(&Fr::face(sub(p1, mul(q.x, 0.021)), q.x, UP), 0.0185, 0.042, 0.003);
+        if m.small() { m.of_stuff(Steel).drum(&Fr::face(sub(p1, mul(q.x, 0.0225)), q.x, UP), 0.0085, 0.045, 0.0015) }
+        // The claw: a hook with a round back and a flat sole.
+        m.rub = 0.6;
+        let line = crate::forge::loft::curve(&[p1, at(0.092, 0.047), at(0.109, 0.022), p2], if m.small() { 3 } else { 1 });
+        let last = line.len() - 1;
+        let rings: Vec<Vec<V3>> = line.iter().enumerate().map(|(i, p)| {
+            let t = i as f32 / last as f32;
+            let w = unit(sub(line[(i + 1).min(last)], line[i.saturating_sub(1)]));
+            let fr = Fr { o: *p, x: q.x, y: relay_mesh::math::cross(w, q.x), z: w };
+            let (a, b) = (0.0160 * (1. - t).powf(0.55) + 0.0012, 0.0175 * (1. - t).powf(0.55) + 0.0012);
+            super::kit::sect(a, b, b * 0.8, a * 0.55, 1).into_iter().map(|[x, y]| fr.p([x, y, 0.])).collect()
+        }).collect();
+        m.of_stuff(Steel).rings(&rings, [true, true]);
+        m.rub = 0.;
     }
 }

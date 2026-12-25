@@ -20,10 +20,11 @@ pub enum Stuff {
     Dark,
     Mark,
     Lens,
+    Glass,
     Glow,
 }
 
-pub const STUFFS: [(Stuff, &str); 9] = [(Stuff::Armor, "Armor"), (Stuff::Trim, "Trim"), (Stuff::Frame, "Frame"), (Stuff::Steel, "Steel"), (Stuff::Rubber, "Rubber"), (Stuff::Dark, "Dark"), (Stuff::Mark, "Mark"), (Stuff::Lens, "Lens"), (Stuff::Glow, "Glow")];
+pub const STUFFS: [(Stuff, &str); 10] = [(Stuff::Glass, "Glass"), (Stuff::Armor, "Armor"), (Stuff::Trim, "Trim"), (Stuff::Frame, "Frame"), (Stuff::Steel, "Steel"), (Stuff::Rubber, "Rubber"), (Stuff::Dark, "Dark"), (Stuff::Mark, "Mark"), (Stuff::Lens, "Lens"), (Stuff::Glow, "Glow")];
 
 impl Stuff {
     pub fn name(self) -> &'static str { STUFFS.iter().find(|s| s.0 == self).expect("one of them").1 }
@@ -101,7 +102,15 @@ pub struct Bone {
     pub at: V3,
     /// It holds parts and no hose.
     pub own: bool,
+    /// A light's: the way it is drawn in when it goes out, so far that what it is set into hides it.
+    pub sink: V3,
 }
+
+/// A hose between two bones: the bones along it, for a clip to lay it out by ([`super::hoses`]).
+pub fn hosed(name: &str) -> Option<(u32, u32)> { let (n, i) = name.strip_prefix("hose_")?.split_once('_')?; Some((n.parse().ok()?, i.parse().ok()?)) }
+
+/// How many bones lie along one.
+pub const LINKS: u32 = 5;
 
 /// A machine as it is built up.
 pub struct Works {
@@ -114,9 +123,20 @@ pub struct Works {
     /// How round what is round is, and how much of the small work there is: 1 the usual.
     pub fine: f32,
     pub scale: f32,
+    /// How high it stands, as it is drawn: what is round is as round as one sees from where all of it is seen.
+    pub tall: f32,
     pub rub: f32,
+    /// How long a ram's rod is, of the way between its ends: less for one that is pressed far in.
+    pub rod: f32,
     hoses: u32,
+    sink: V3,
+    /// The last plate laid round something, to set studs on.
+    clad: Option<Clad>,
+    /// Where it is black from fire: the places and how far round them.
+    pub soot: Vec<(V3, f32)>,
 }
+
+struct Clad { fr: Fr, sec: Vec<(f32, Vec<P2>)>, z: (f32, f32), a: (f32, f32), t: f32 }
 
 /// A name of the left or the right: `*` is the side.
 fn sided(name: &str, right: bool) -> String { name.replace('*', if right { "r" } else { "l" }) }
@@ -166,8 +186,49 @@ pub fn sect(w: f32, f: f32, b: f32, c: f32, n: usize) -> Vec<P2> {
 
 pub fn ring(r: f32, n: usize) -> Vec<P2> { (0..n).map(|i| { let (s, c) = (i as f32 / n as f32 * TAU).sin_cos(); [c * r, s * r] }).collect() }
 
+fn centre(o: &[P2]) -> P2 { let n = o.len() as f32; o.iter().fold([0f32; 2], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n]) }
+
+/// Where a line out from `c` at so many degrees leaves an outline.
+fn leaves(o: &[P2], c: P2, deg: f32) -> P2 {
+    let (s, k) = deg.to_radians().sin_cos();
+    let mut best = [c[0] + k * 1e-3, c[1] + s * 1e-3];
+    for i in 0..o.len() {
+        let (p, q) = (o[i], o[(i + 1) % o.len()]);
+        let (u, v) = ([p[0] - c[0], p[1] - c[1]], [q[0] - c[0], q[1] - c[1]]);
+        let (x, y) = (u[1] * k - u[0] * s, v[1] * k - v[0] * s);
+        if (x <= 0. && y > 0.) || (x > 0. && y <= 0.) {
+            let f = x / (x - y);
+            let w = [u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f];
+            if w[0] * k + w[1] * s > 0. { best = [c[0] + w[0], c[1] + w[1]] }
+        }
+    }
+    best
+}
+
+impl Clad {
+    fn at(&self, z: f32, deg: f32) -> Fr {
+        let c = centre(&Works::across(&self.sec, (self.z.0 + self.z.1) / 2.));
+        let at = |z: f32, d: f32| { let p = leaves(&inset(&Works::across(&self.sec, z), -self.t), c, d); self.fr.p([p[0], p[1], z]) };
+        let e = (self.z.1 - self.z.0) * 0.05;
+        let (up, over) = (sub(at(z + e, deg), at(z - e, deg)), sub(at(z, deg + 2.), at(z, deg - 2.)));
+        Fr::face(at(z, deg), cross(over, up), up)
+    }
+}
+
+/// A line of `n` places between `a` and `b`, that leaves each the way it is given and is `long` from end to end: a hose.
+pub fn bow(a: V3, da: V3, b: V3, db: V3, long: f32, n: usize) -> Vec<V3> {
+    let line = |h: f32, n: usize| -> Vec<V3> {
+        let (p, q) = (add(a, mul(da, h)), add(b, mul(db, h)));
+        (0..=n).map(|i| { let t = i as f32 / n as f32; let s = 1. - t; add(add(mul(a, s * s * s), mul(p, 3. * s * s * t)), add(mul(q, 3. * s * t * t), mul(b, t * t * t))) }).collect()
+    };
+    let far = |l: &[V3]| l.windows(2).map(|w| len(sub(w[1], w[0]))).sum::<f32>();
+    let (mut lo, mut hi) = (long * 0.05, long * 1.3);
+    for _ in 0..18 { let h = (lo + hi) / 2.; if far(&line(h, 16)) < long { lo = h } else { hi = h } }
+    crate::forge::loft::even(&line((lo + hi) / 2., 32), n)
+}
+
 impl Works {
-    pub fn new(fine: f32, scale: f32) -> Works { Works { bones: Vec::new(), parts: Default::default(), on: On::Bone("root".into()), stuff: Stuff::Frame, flip: false, fine, scale, rub: 0., hoses: 0 } }
+    pub fn new(fine: f32, scale: f32) -> Works { Works { bones: Vec::new(), parts: Default::default(), on: On::Bone("root".into()), stuff: Stuff::Frame, flip: false, fine, scale, tall: 1., rub: 0., rod: 0.685, hoses: 0, sink: [0.; 3], clad: None, soot: Vec::new() } }
 
     // ---- bones and where one is
 
@@ -175,7 +236,7 @@ impl Works {
 
     fn put(&mut self, name: &str, parent: &str, at: V3, own: bool) {
         let at = if self.flip { [-at[0], at[1], at[2]] } else { at };
-        self.bones.push(Bone { name: sided(name, self.flip), parent: (!parent.is_empty()).then(|| sided(parent, self.flip)), at, own });
+        self.bones.push(Bone { name: sided(name, self.flip), parent: (!parent.is_empty()).then(|| sided(parent, self.flip)), at, own, sink: [0.; 3] });
     }
 
     /// Where a bone is, as if this side were the left.
@@ -196,21 +257,36 @@ impl Works {
     pub fn on(&mut self, bone: &str) -> &mut Works { self.on = On::Bone(sided(bone, self.flip)); self }
     pub fn of_stuff(&mut self, s: Stuff) -> &mut Works { self.stuff = s; self }
 
-    /// What shines hangs on a bone of its own beside what it is on: a clip that puts the machine out draws it in.
+    /// What shines, and which way and how far it is drawn in when it goes out.
+    pub fn glow(&mut self, into: V3) -> &mut Works { self.stuff = Stuff::Glow; self.sink = into; self }
+
+    /// What shines hangs on a bone of its own beside what it is on, one for each way it goes: a clip that puts the machine
+    /// out draws it in.
     fn lit(&mut self) -> On {
         let On::Bone(host) = &self.on else { return self.on.clone() };
-        let name = format!("light_{host}");
-        if !self.bones.iter().any(|b| b.name == name) {
-            let at = self.bones.iter().find(|b| b.name == *host).expect("a bone that is there").at;
-            self.bones.push(Bone { name: name.clone(), parent: Some(host.clone()), at, own: true });
+        let sink = if self.flip { [-self.sink[0], self.sink[1], self.sink[2]] } else { self.sink };
+        for more in ["", "b_", "c_", "d_", "e_", "f_", "g_", "h_"] {
+            let name = format!("light_{more}{host}");
+            match self.bones.iter().find(|b| b.name == name) {
+                Some(b) if len(sub(b.sink, sink)) > 1e-5 => continue,
+                Some(_) => {}
+                None => { let at = self.bones.iter().find(|b| b.name == *host).expect("a bone that is there").at; self.bones.push(Bone { name: name.clone(), parent: Some(host.clone()), at, own: true, sink }) }
+            }
+            return On::Bone(name);
         }
-        On::Bone(name)
+        panic!("too many lights on {host}")
     }
+
+    /// Black from fire about a place.
+    pub fn sooty(&mut self, at: V3, r: f32) { let k = self.scale; self.soot.push((mul(if self.flip { [-at[0], at[1], at[2]] } else { at }, k), r * k)) }
 
     /// How many sides something round of that radius has.
     pub fn seg(&self, r: f32) -> usize {
-        let n = (13. + 26. * (r * self.scale).sqrt()) * self.fine;
-        ((n / 2.).round() as usize * 2).clamp(if self.fine < 0.4 { 6 } else { 8 }, 64)
+        // Its flats stand off the round by less than one sees: more sides the larger a part of the whole it is.
+        let round = std::f32::consts::PI / (1. - (self.tall * 0.00042 / r.max(1e-6)).min(0.5)).acos();
+        // What is large in it stays round when the small work is thinned.
+        let n = round.max(9.) * if self.fine >= 0.6 && r > self.tall * 0.028 { self.fine.max(0.95) } else { self.fine };
+        ((n / 2.).round() as usize * 2).clamp(if self.fine < 0.4 { 6 } else { 8 }, 72)
     }
 
     /// Whether the small work of a size is worth its triangles.
@@ -361,14 +437,35 @@ impl Works {
         for (s, fr) in [(1f32, fr.go([0., 0., h / 2.])), (-1., Fr { z: mul(fr.z, -1.), x: mul(fr.x, -1.), ..fr.go([0., 0., -h / 2.]) })] {
             let _ = s;
             self.of_stuff(Stuff::Steel).turned(&fr, &[[r * 0.36, -b * 1.3], [r * 0.36, b * 0.2], [r * 0.30, b * 0.6], [r * 0.16, b * 0.6], [r * 0.12, b * 0.1]]);
-            if self.small() { for k in 0..6 { let (s, c) = (k as f32 / 6. * TAU + 0.3).sin_cos(); self.bolt(&fr.go([c * r * 0.54, s * r * 0.54, -b * 1.2]), r * 0.085) } }
+            if self.small() && r > self.tall * 0.026 { for k in 0..6 { let (s, c) = (k as f32 / 6. * TAU + 0.3).sin_cos(); self.bolt(&fr.go([c * r * 0.54, s * r * 0.54, -b * 1.2]), r * 0.085) } }
         }
         self.of_stuff(was);
     }
 
-    /// A hexagon's head on its washer.
+    /// How far along `way` from each of these places the skin of this bone is, the nearest to the place within `reach`: what is
+    /// set on a face lies on it, also on a round one. With each, whether it is square to `way`.
+    fn under(&self, at: &[V3], way: V3, reach: f32) -> Vec<Option<(f32, bool)>> {
+        let (k, side) = (self.scale, |p: V3| if self.flip { [-p[0], p[1], p[2]] } else { p });
+        let (at, way): (Vec<V3>, V3) = (at.iter().map(|p| side(mul(*p, k))).collect(), side(way));
+        let far = reach * k;
+        let (lo, hi) = at.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|i| a[i].min(p[i] - far)), std::array::from_fn(|i| b[i].max(p[i] + far))));
+        let near: Vec<[V3; 3]> = [Stuff::Armor, Stuff::Trim, Stuff::Frame, Stuff::Steel].iter().filter_map(|s| self.parts.get(&(self.on.clone(), *s))).flat_map(|s| s.tris.iter().map(|t| t.map(|v| s.pts[v as usize]))).filter(|t| (0..3).all(|i| t.iter().any(|p| p[i] >= lo[i]) && t.iter().any(|p| p[i] <= hi[i]))).filter(|t| dot(cross(sub(t[1], t[0]), sub(t[2], t[0])), way) > 0.).collect();
+        at.iter().map(|p| near.iter().filter_map(|t| {
+            let (e, g) = (sub(t[1], t[0]), sub(t[2], t[0]));
+            let q = cross(way, g);
+            let det = dot(e, q);
+            if det.abs() < 1e-14 { return None }
+            let s = sub(*p, t[0]);
+            let (u, w) = (dot(s, q) / det, cross(s, e));
+            let (v, d) = (dot(way, w) / det, dot(g, w) / det);
+            (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001 && d.abs() <= far).then(|| (d / k, dot(unit(cross(e, g)), way) > 0.9995))
+        }).min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))).collect()
+    }
+
+    /// A hexagon's head on its washer, set down on what is there.
     pub fn bolt(&mut self, fr: &Fr, r: f32) {
         if !self.small() { return }
+        let fr = &match self.under(&[fr.o], fr.z, r * 4.)[0] { Some((d, _)) => fr.go([0., 0., d - r * 0.12]), None => *fr };
         let was = self.stuff;
         self.of_stuff(Stuff::Steel);
         self.turned_by(fr, &[[r * 1.12, 0.], [r * 1.05, r * 0.66], [r * 0.84, r * 0.88]], 6);
@@ -392,6 +489,17 @@ impl Works {
         for (z, o) in &sec[1..n - 1] { r.push(at(*z, o)) }
         r.push(at(sec[n - 1].0 - b, &sec[n - 1].1));
         r.push(at(sec[n - 1].0, &inset(&sec[n - 1].1, b)));
+        self.rings(&r, [true, true]);
+    }
+
+    /// A shell that is open at its far end: `wall` thick there, and `deep` to its floor.
+    pub fn tub(&mut self, fr: &Fr, sec: &[(f32, Vec<P2>)], b: f32, wall: f32, deep: f32) {
+        let n = sec.len();
+        let at = |z: f32, o: &[P2]| -> Vec<V3> { o.iter().map(|[x, y]| fr.p([*x, *y, z])).collect() };
+        let (end, last) = (sec[n - 1].0, &sec[n - 1].1);
+        let mut r = vec![at(sec[0].0, &inset(&sec[0].1, b)), at(sec[0].0 + b, &sec[0].1)];
+        for (z, o) in &sec[1..n - 1] { r.push(at(*z, o)) }
+        for (z, d) in [(end - b * 0.6, 0.), (end, b * 0.6), (end, wall - b * 0.4), (end - b * 0.4, wall), (end - deep, wall)] { r.push(at(z, &inset(last, d))) }
         self.rings(&r, [true, true]);
     }
 
@@ -428,33 +536,32 @@ impl Works {
     }
 
     /// The section of a shell at `z`, between those it is given by.
-    fn across(sec: &[(f32, Vec<P2>)], z: f32) -> Vec<P2> {
+    pub fn across(sec: &[(f32, Vec<P2>)], z: f32) -> Vec<P2> {
         let k = sec.partition_point(|s| s.0 <= z).clamp(1, sec.len() - 1);
         let ((za, a), (zb, c)) = (&sec[k - 1], &sec[k]);
         let t = (z - za) / (zb - za);
         a.iter().zip(c).map(|(p, q)| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]).collect()
     }
 
+    /// Studs on the plate last laid round something: how far up it and how far round it each is, 0 to 1.
+    pub fn studs(&mut self, at: &[P2], r: f32) {
+        let Some(q) = self.clad.take() else { return };
+        for [u, v] in at {
+            let (z, d) = (q.z.0 + (q.z.1 - q.z.0) * u, q.a.0 + (q.a.1 - q.a.0) * v);
+            let f = q.at(z, d);
+            self.bolt(&f.go([0., 0., -r * 0.12]), r);
+        }
+        self.clad = Some(q);
+    }
+
+    /// A place on that plate, looking out, its y up the plate.
+    pub fn plated(&self, u: f32, v: f32) -> Fr { let q = self.clad.as_ref().expect("a plate"); q.at(q.z.0 + (q.z.1 - q.z.0) * u, q.a.0 + (q.a.1 - q.a.0) * v) }
+
     /// A plate laid round part of a shell: from `z.0` to `z.1` along it, over the angles `a.0` to `a.1` (degrees: 90 is its
     /// front, 0 its x), `t` thick. Gives the frame of the plate's middle, up its length, to put things on.
     pub fn clad(&mut self, fr: &Fr, sec: &[(f32, Vec<P2>)], z: (f32, f32), a: (f32, f32), t: f32, b: f32) -> Fr {
         let c = { let m = Works::across(sec, (z.0 + z.1) / 2.); let n = m.len() as f32; m.iter().fold([0f32; 2], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n]) };
-        // Where a line out from the middle at so many degrees leaves an outline.
-        let out = |o: &[P2], deg: f32| -> P2 {
-            let (s, k) = deg.to_radians().sin_cos();
-            let mut best = [c[0] + k * 1e-3, c[1] + s * 1e-3];
-            for i in 0..o.len() {
-                let (p, q) = (o[i], o[(i + 1) % o.len()]);
-                let (u, v) = ([p[0] - c[0], p[1] - c[1]], [q[0] - c[0], q[1] - c[1]]);
-                let (x, y) = (u[1] * k - u[0] * s, v[1] * k - v[0] * s);
-                if (x <= 0. && y > 0.) || (x > 0. && y <= 0.) {
-                    let f = x / (x - y);
-                    let w = [u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f];
-                    if w[0] * k + w[1] * s > 0. { best = [c[0] + w[0], c[1] + w[1]] }
-                }
-            }
-            best
-        };
+        let out = |o: &[P2], deg: f32| leaves(o, c, deg);
         let turns: Vec<f32> = {
             let mut v: Vec<f32> = Works::across(sec, (z.0 + z.1) / 2.).iter().map(|p| { let mut d = (p[1] - c[1]).atan2(p[0] - c[0]).to_degrees(); while d < a.0 { d += 360. } d }).filter(|d| *d > a.0 + 4. && *d < a.1 - 4.).collect();
             v.sort_by(f32::total_cmp);
@@ -483,6 +590,7 @@ impl Works {
         r.push(ringed(z.1 - b, 0.));
         r.push(ringed(z.1, b));
         self.rings(&r, [true, true]);
+        self.clad = Some(Clad { fr: *fr, sec: sec.to_vec(), z, a, t });
         let (mid, deg) = ((z.0 + z.1) / 2., (a.0 + a.1) / 2.);
         let at = |z: f32, d: f32| { let p = out(&inset(&Works::across(sec, z), -t), d); fr.p([p[0], p[1], z]) };
         let e = (z.1 - z.0) * 0.2;
@@ -512,30 +620,42 @@ impl Works {
         self.rings(&rings, [true, true]);
     }
 
-    /// A ribbed hose through some places, with a nut at either end; it bends with the bones it passes.
-    pub fn hose(&mut self, through: &[V3], r: f32) {
+    /// A ribbed hose from a place on one bone to a place on another, a nut on each: it leaves them the way it is given, has
+    /// `slack` more length than there is between them, and has bones of its own that every clip lays between its ends.
+    pub fn hose(&mut self, (from, a, da): (&str, V3, V3), (to, b, db): (&str, V3, V3), slack: f32, r: f32) {
         let (on, stuff) = (self.on.clone(), self.stuff);
-        let line = crate::forge::loft::curve(through, 8);
-        let long: f32 = line.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
-        let n = ((8. * self.fine).round() as usize).clamp(5, 10);
-        let ribs = if self.fine >= 0.8 { ((long / (r * 1.5)) as usize).clamp(4, 60) } else { 0 };
+        let (da, db) = (unit(da), unit(db));
+        let long = len(sub(b, a)) * (1. + slack);
         self.hoses += 1;
-        self.on = On::Free(self.hoses);
+        let k = self.hoses;
+        let links = bow(a, da, b, db, long, LINKS as usize);
+        for (i, p) in links.iter().enumerate() {
+            // The last hangs on what the hose goes to.
+            let up = if i == 0 { sided(from, self.flip) } else if i + 1 == LINKS as usize { sided(to, self.flip) } else { format!("hose_{k}_{i}") };
+            self.put(&format!("hose_{k}_{}", i + 1), &up, *p, false);
+        }
+        let n = ((9. * self.fine).round() as usize).clamp(5, 12);
+        let ribs = if self.fine >= 0.8 { ((long / (r * 1.5)) as usize).clamp(4, 60) } else { 0 };
+        self.on = On::Free(k);
         self.stuff = Stuff::Rubber;
         if ribs == 0 {
-            let k = ((long / (r * 4.)) as usize).clamp(5, 24);
-            self.tube(&crate::forge::loft::even(&line, k), |_| r, n);
+            self.tube(&bow(a, da, b, db, long, ((long / (r * 3.)) as usize).clamp(6, 24)), |_| r, n);
         } else {
-            let k = ribs * 2 + 1;
-            self.tube(&crate::forge::loft::even(&line, k), |t| if ((t * (k - 1) as f32).round() as usize).is_multiple_of(2) { r } else { r * 0.82 }, n);
+            let k = ribs * 2;
+            self.tube(&bow(a, da, b, db, long, k + 1), |t| if ((t * k as f32).round() as usize).is_multiple_of(2) { r } else { r * 0.82 }, n);
         }
-        self.stuff = Stuff::Steel;
-        let m = line.len();
-        for (a, b) in [(line[0], line[1]), (line[m - 1], line[m - 2])] {
-            let fr = Fr::face(a, sub(b, a), if unit(sub(b, a))[2].abs() < 0.9 { [0., 0., 1.] } else { [0., 1., 0.] });
-            self.turned_by(&fr, &[[r * 1.25, -r * 1.2], [r * 1.4, -r * 1.05], [r * 1.4, r * 0.9], [r * 1.2, r * 1.1], [r * 1.2, r * 2.2], [r * 1.05, r * 2.4]], if self.fine >= 0.6 { 8 } else { 6 });
-        }
+        for (bone, p, d) in [(from, a, da), (to, b, db)] { self.on(bone).nut(p, d, r) }
         (self.on, self.stuff) = (on, stuff);
+    }
+
+    /// What a hose or a cable is screwed into: it stands at `p` and the hose leaves it along `d`.
+    pub fn nut(&mut self, p: V3, d: V3, r: f32) {
+        let was = self.stuff;
+        let fr = Fr::face(p, d, if unit(d)[2].abs() < 0.9 { [0., 0., 1.] } else { [0., 1., 0.] });
+        let n = if self.fine >= 0.6 { 6 } else { 5 };
+        self.of_stuff(Stuff::Steel).turned_by(&fr, &[[r * 1.25, -r * 2.4], [r * 1.45, -r * 2.2], [r * 1.45, r * 0.5], [r * 1.25, r * 0.7]], n);
+        self.of_stuff(Stuff::Frame).turned(&fr, &[[r * 1.22, r * 0.5], [r * 1.22, r * 1.9], [r * 1.05, r * 2.1]]);
+        self.of_stuff(was);
     }
 
     /// Cables that lie on one bone.
@@ -544,6 +664,8 @@ impl Works {
         let line = crate::forge::loft::curve(through, if self.fine >= 0.8 { 6 } else { 3 });
         let n = ((7. * self.fine).round() as usize).clamp(5, 10);
         self.of_stuff(Stuff::Rubber).tube(&line, |_| r, n);
+        // A socket at either end.
+        if self.small() { let m = line.len(); for (p, q) in [(line[0], line[1]), (line[m - 1], line[m - 2])] { let f = Fr::face(p, sub(q, p), if unit(sub(q, p))[2].abs() < 0.9 { [0., 0., 1.] } else { [0., 1., 0.] }); self.of_stuff(Stuff::Frame).turned_by(&f, &[[r * 1.5, -r * 1.6], [r * 1.7, -r * 1.4], [r * 1.7, r * 1.2], [r * 1.3, r * 1.8]], 8) } }
         self.of_stuff(was);
     }
 
@@ -564,10 +686,12 @@ impl Works {
         self.turned(&fa, &[[r * 0.7, r * 0.9], [r * 0.95, r * 1.15], [r * 0.95, r * 1.7], [r * 1.0, r * 1.8]]);
         self.of_stuff(Stuff::Trim).turned(&fa, &[[r * 0.86, r * 1.6], [r, r * 1.8], [r, c - r * 0.9], [r * 0.86, c - r * 0.75]]);
         self.of_stuff(Stuff::Steel).turned(&fa, &[[r * 0.9, c - r * 0.95], [r * 1.16, c - r * 0.8], [r * 1.16, c - r * 0.15], [r * 0.98, c], [r * 0.62, c]]);
+        let rod = l * self.rod;
         self.on(&two);
         self.of_stuff(Stuff::Steel).eye(&fb, r * 0.86);
         self.rub = 0.8;
-        self.of_stuff(Stuff::Steel).turned(&fb, &[[r * 0.56, r * 0.6], [r * 0.56, l * 0.685], [r * 0.5, l * 0.69]]);
+        self.rub = 0.8;
+        self.of_stuff(Stuff::Steel).turned(&fb, &[[r * 0.56, r * 0.6], [r * 0.56, rod], [r * 0.5, rod + l * 0.005]]);
         self.rub = 0.;
         (self.on, self.stuff) = (on, stuff);
     }
@@ -608,9 +732,9 @@ impl Works {
     pub fn lens(&mut self, fr: &Fr, r: f32, deep: f32) {
         let was = self.stuff;
         // An eye is looked at: rounder than its size alone would have it.
-        let n = self.seg(r).max(if self.fine >= 0.6 { 20 } else { 8 });
+        let n = self.seg(r).max(if self.fine >= 0.9 && r > self.tall * 0.02 { 40 } else if self.fine >= 0.6 { 24 } else { 8 });
         self.of_stuff(Stuff::Frame).turned_by(fr, &[[r * 1.04, -deep], [r * 1.12, -deep * 0.9], [r * 1.12, -deep * 0.3], [r * 1.24, -deep * 0.2], [r * 1.24, r * 0.10], [r * 1.16, r * 0.18], [r * 1.02, r * 0.18], [r * 0.94, r * 0.02], [r * 0.90, -r * 0.10]], n);
-        self.of_stuff(Stuff::Glow).turned_by(fr, &[[r * 0.93, -r * 0.16], [r * 0.93, -r * 0.05], [r * 0.80, -r * 0.03], [r * 0.80, -r * 0.16]], n);
+        self.glow(mul(fr.z, -(deep * 0.5).max(r * 0.35))).turned_by(fr, &[[r * 0.93, -r * 0.16], [r * 0.93, -r * 0.05], [r * 0.80, -r * 0.03], [r * 0.80, -r * 0.16]], n);
         let dome: Vec<P2> = (0..=5).map(|i| { let a = i as f32 / 5. * TAU / 4.; [r * 0.80 * a.cos(), -r * 0.05 + r * 0.24 * a.sin()] }).collect();
         self.of_stuff(Stuff::Lens).turned_by(fr, &std::iter::once([r * 0.80, -r * 0.14]).chain(dome).collect::<Vec<_>>(), n);
         self.of_stuff(was);
@@ -618,7 +742,7 @@ impl Works {
 
     // ---- what is painted on it, as a skin of its own just over a flat face
 
-    fn over(&self) -> f32 { (0.0009 * self.scale.powf(0.6)) / self.scale }
+    fn over(&self) -> f32 { (self.tall * 0.0008).min(0.0009) * self.scale.powf(-0.4) }
 
     fn sticker(&mut self, fr: &Fr, outline: &[P2], holes: &[Vec<P2>]) { self.laid(Stuff::Mark, fr, outline, holes) }
 
@@ -634,7 +758,16 @@ impl Works {
             let k = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
             if k.abs() < 1e-9 { None } else { Some(if k > 0. { f } else { [f[0], f[2], f[1]] }) }
         }).collect();
-        self.tris(&pts.iter().map(|[x, y]| fr.p([*x, *y, h])).collect::<Vec<_>>(), &t);
+        let pts: Vec<V3> = pts.iter().map(|[x, y]| fr.p([*x, *y, 0.])).collect();
+        let lies = self.under(&pts, fr.z, self.tall * 0.006);
+        // Where there is nothing under a corner of it, as far as the rest of it.
+        let mut all: Vec<f32> = lies.iter().flatten().map(|d| d.0).collect();
+        all.sort_by(f32::total_cmp);
+        let usual = all.get(all.len() / 2).copied().unwrap_or(0.);
+        // On a flat plate it goes straight over the lines cut into it.
+        let flat = lies.iter().flatten().filter(|d| d.1 && (d.0 - usual).abs() < self.tall * 0.002).map(|d| d.0).reduce(f32::max).filter(|_| lies.iter().flatten().filter(|d| d.1).count() * 10 >= all.len() * 7);
+        let pts: Vec<V3> = pts.iter().zip(&lies).map(|(p, d)| add(*p, mul(fr.z, flat.unwrap_or_else(|| d.map(|d| d.0).filter(|d| (d - usual).abs() < self.tall * 0.002).unwrap_or(usual)) + h))).collect();
+        self.tris(&pts, &t);
         self.of_stuff(was);
     }
 
