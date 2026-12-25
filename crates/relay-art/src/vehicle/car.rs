@@ -315,15 +315,17 @@ pub fn hatchback(b: &mut Rig) {
     let fa = arch(yf, HATCH_R, r, low);
     let ra = arch(yr, HATCH_R, r, low);
     let cut = |a: &[Q], from: f64, to: f64| -> Vec<Q> { a.iter().filter(|q| q[0] > from && q[0] < to).map(|q| body.side(q[0], q[1])).collect() };
+    // A panel line is one sweep, not straight pieces.
+    let fair = |l: &[Q]| -> Vec<Q> { curve(&l.iter().map(|q| [q[0], q[1], 0.]).collect::<Vec<P>>(), 4).iter().map(|p| [p[0], p[1]]).collect() };
     let split_f = [yf - 0.3225, 0.50];
-    let behind_lamp = e.along(&[[-1.790, 0.735], [-1.775, 0.66], [-1.745, 0.555], split_f]);
+    let behind_lamp = e.along(&fair(&[[-1.790, 0.735], [-1.776, 0.66], [-1.735, 0.565], split_f]));
     let df = [[-0.930, sill], [-0.905, 0.45], [-0.878, 0.70], [-0.866, 0.87]];
     let dm = [[0.105, sill], [0.112, 0.52], [0.108, 0.80], [0.104, 0.90]];
     let dr = [[0.880, sill], [0.888, 0.42], [0.925, 0.56], [0.995, 0.70], [1.035, 0.82], [1.045, 0.925]];
-    let (fl, ml, rl) = (up(e.along(&df)), up(e.along(&dm)), up(e.along(&dr)));
+    let (fl, ml, rl) = (up(e.along(&fair(&df))), up(e.along(&fair(&dm))), up(e.along(&fair(&dr))));
     let split_r = [yr + 0.3225, 0.50];
     let gate = [body.tail(0.665, 0.625)[0], body.tail(0.70, 0.80)[0], body.tail(0.665, 0.95)[0]];
-    let bump_r: Vec<Q> = [e.along(&[split_r, [1.76, 0.555], [1.86, 0.590]]), vec![[mix(body.side(1.86, 0.59)[0], gate[0], 0.5), body.side(1.93, 0.60)[1]], [gate[0], body.tail(0.665, 0.612)[1]]]].concat();
+    let bump_r: Vec<Q> = [e.along(&fair(&[split_r, [1.76, 0.555], [1.86, 0.590]])), vec![[mix(body.side(1.86, 0.59)[0], gate[0], 0.5), body.side(1.93, 0.60)[1]], [gate[0], body.tail(0.665, 0.612)[1]]]].concat();
     // ---- bonnet, on a bone at its back edge
     b.bone("bonnet", c, [0., -0.92, 0.90], [1., 0., 0.]);
     let mut o: Vec<Q> = nose[1..].iter().chain(&hood).copied().collect();
@@ -385,9 +387,11 @@ pub fn hatchback(b: &mut Rig) {
     let g = |y: f64, z: f64| body.pane(y, z);
     let g0 = body.glass.row(0.02);
     let post = |y: f64| [g(y, 0.97)[0], g0];
-    let ff: Vec<Q> = dedup(vec![post(-0.735), g(-0.60, 1.035), g(-0.38, 1.185), g(-0.16, 1.312), g(-0.02, 1.352), g(0.106, 1.363), g(0.112, 1.15), post(0.112)]);
+    // Between the doors it runs straight down, as one sees it from beside.
+    let down = |y: f64| -> Vec<Q> { let (a, b) = (g(y, 1.15), g(y, 1.03)); vec![g(y - 0.002, 1.30), g(y, 1.22), a, g(y, 1.09), b, [a[0] + (b[0] - a[0]) * (g0 - a[1]) / (b[1] - a[1]), g0]] };
+    let ff: Vec<Q> = dedup([vec![post(-0.735), g(-0.60, 1.035), g(-0.38, 1.185), g(-0.16, 1.312), g(-0.02, 1.352), g(0.106, 1.363)], down(0.112)].concat());
     let bow = |a: Q, m: Q, z: Q| (0..6).map(move |i| { let t = i as f64 / 5.; lerp2(lerp2(a, m, t), lerp2(m, z, t), t) });
-    let rf: Vec<Q> = dedup([vec![post(0.112), g(0.112, 1.15), g(0.106, 1.363), g(0.45, 1.368)], bow([0.76, 1.354], [1.05, 1.328], [1.165, 1.180]).chain(bow([1.165, 1.180], [1.235, 1.075], [1.125, 0.985])).map(|q| g(q[0], q[1])).collect(), vec![post(1.045)]].concat());
+    let rf: Vec<Q> = dedup([down(0.112).into_iter().rev().collect(), vec![g(0.106, 1.363), g(0.45, 1.368)], bow([0.76, 1.354], [1.05, 1.328], [1.165, 1.180]).chain(bow([1.165, 1.180], [1.235, 1.075], [1.125, 0.985])).map(|q| g(q[0], q[1])).collect(), vec![post(1.045)]].concat());
     let lay_f = Lay { deep: 0.022, back: true, ..b.lay(0.10) };
     let soft = |o: Vec<Q>, r: f64| round(&o.iter().map(|q| (q[0], q[1], r)).collect::<Vec<_>>(), 5);
     let (wf, wr) = (soft(drawn_in(&house, &ff, 0.027), 0.035), soft(drawn_in(&house, &rf, 0.027), 0.055));
@@ -949,7 +953,7 @@ pub fn pickup(b: &mut Rig) {
     b.on(c, M::Trim).block(&Frame::at([0., y + 0.055, 0.612]).turn(0, -36.), [-0.42, -0.05, -0.004], [0.42, 0.05, 0.010], 0.004);
     b.on(c, M::Steel).block(&Frame::at([0., y + 0.10, 0.43]), [-0.045, -0.30, -0.045], [0.045, 0.06, 0.03], 0.01);
     b.on(c, M::Metal).turned(&Frame::at([0., y + 0.135, 0.46]), &[[0.022, -0.02], [0.013, 0.], [0.013, 0.02], [0.024, 0.035], [0.024, 0.055], [0.012, 0.068]], 16);
-    plate(b, c, [0., y + 0.122, 0.515], [0., 1., 0.05], 1.);
+    plate(b, c, [0.36, y + 0.122, 0.515], [0., 1., 0.05], 1.);
     mouth(b, c, &Frame::along([-0.62, y + 0.05, 0.40], [-0.2, 1., -0.1], [1., 0., 0.]), 0.036, 0.20);
     // ---- in it, under it
     cabin(b, &Room { front: -1.03, wide: 0.76, floor: 0.50, dash: 1.115, seats: vec![(0.40, -0.10, true), (0.40, 0.66, false)], bench: true, back: 1.05, drive: 0.40 });

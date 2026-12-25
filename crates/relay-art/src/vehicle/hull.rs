@@ -66,14 +66,17 @@ impl Hull {
     #[allow(clippy::too_many_arguments)]
     pub fn plank(&self, outer: &mut Shell, inner: Option<&mut Shell>, low: &dyn Fn(f64) -> f64, high: &dyn Fn(f64) -> f64, t: [f64; 2], n: usize, i: Q, o: Q, cut: f64) {
         let at = |k: usize| mix(t[0], t[1], k as f64 / n as f64);
+        // Planks that lie over each other run flush into the stem.
+        let flush = |t: f64, q: Q| [mix(q[1], q[0], ease(0.01, 0.13, t)), q[1]];
         let rings: Vec<Vec<P>> = (0..=n).map(|k| {
             let t = at(k);
+            let (i, o) = (flush(t, i), flush(t, o));
             let (a, b) = (low(t), high(t));
             let c = cut / len(sub(self.at(t, b), self.at(t, a))).max(1e-6) * (b - a);
             vec![self.off(t, b, i[1]), self.off(t, b, o[1] - cut * 0.6), self.off(t, b - c, o[1]), self.off(t, a + c, o[0]), self.off(t, a, o[0] - cut * 0.6), self.off(t, a, i[0])]
         }).collect();
         outer.loft(&rings, false, [true; 2]);
-        if let Some(s) = inner { s.loft(&(0..=n).map(|k| { let t = at(k); vec![self.off(t, low(t), i[0]), self.off(t, high(t), i[1])] }).collect::<Vec<_>>(), false, [false; 2]) }
+        if let Some(s) = inner { s.loft(&(0..=n).map(|k| { let t = at(k); let i = flush(t, i); vec![self.off(t, low(t), i[0]), self.off(t, high(t), i[1])] }).collect::<Vec<_>>(), false, [false; 2]) }
     }
     /// A rib inside it, `w` wide and `h` deep.
     #[allow(clippy::too_many_arguments)]

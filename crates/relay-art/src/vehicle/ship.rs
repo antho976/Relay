@@ -169,12 +169,14 @@ pub fn sailing(b: &mut Rig) {
     let wall = Frame { o: [0.; 3], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] };
     let stem = |z: f64| through(&h.bow, z);
     let mut o: Vec<Q> = (0..=10).map(|i| { let z = mix(0.35, 9.0, i as f64 / 10.); [stem(z) + 0.25, z] }).collect();
-    let mut front: Vec<Q> = vec![[-15.05, 9.25], [-15.35, 8.75], [-15.05, 8.20], [-14.75, 7.2], [-14.45, 5.6], [-13.65, 3.0], [-12.35, 1.1], [-11.3, 0.25]];
+    let mut front: Vec<Q> = vec![[-15.05, 9.25], [-15.35, 8.75], [-15.05, 8.20], [-14.75, 7.2], [-14.45, 5.6], [-13.65, 3.0], [-12.45, 1.1], [-11.3, 0.12], [-10.95, 0.0]];
+    // Sawn to a fair sweep from the scroll down into the keel.
+    front = curve(&front.iter().map(|q| [q[0], q[1], 0.]).collect::<Vec<P>>(), 5).iter().map(|p| [p[0], p[1]]).collect();
     o.append(&mut front);
     b.on(c, M::Wood).plate(&wall.move_([0., 0., 0.16]), &o, &[], 0.32, 0.03);
     // Solid timber fills what is between the keel and the first planks, fore and aft.
     let mut o: Vec<Q> = (0..=12).map(|i| { let p = h.at(0.30 * i as f64 / 12., 0.012); [p[1], p[2] + 0.10] }).collect();
-    o.extend([[o[12][0], 0.30], [-11.1, 0.30], [-12.2, 0.75]]);
+    o.extend([[o[12][0], 0.30], [-11.1, 0.30], [-11.7, 0.75]]);
     b.on(c, M::Wood).plate(&wall.move_([0., 0., 0.14]), &o.into_iter().rev().collect::<Vec<_>>(), &[], 0.28, 0.02);
     b.on(c, M::Wood).block(&Frame::HERE, [-0.18, -11.15, 0.], [0.18, 12.50, 0.46], 0.03);
     // Aft its upper edge runs a little inside the planks, as they turn up to the stern.
