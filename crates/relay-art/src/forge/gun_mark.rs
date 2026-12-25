@@ -54,7 +54,7 @@ fn outlines(text: &str) -> (Vec<Vec<[f64; 2]>>, f64) {
 
 /// How a mark is made.
 #[derive(Clone, Copy, PartialEq)]
-pub enum How { /** Struck in: dark at the bottom. */ Struck, /** The same filled with white, or with red. */ White, Red }
+pub enum How { /** Struck in: dark at the bottom. */ Struck, /** The same filled with white, or with red. */ White, Red, /** Drilled through: black. */ Hole }
 
 /// Something on the side of a gun: on what material, how, and where it is.
 pub struct Marked { pub mat: &'static str, pub how: How, pub on: Field }
@@ -73,32 +73,45 @@ pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
     };
     let long = b.points.iter().find(|p| p.name == "muzzle").map_or(200., |p| p.at[0]);
     let serial = format!("NO {n}");
+    let frame = if g.grip == "polymer" { "Polymer" } else { "Steel" };
     match g.kind.as_str() {
         "pistol" => {
             put("Steel", How::Struck, &serial, [70., 12.8, 2.], 4.2);
             put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [70., -12.8, -2.4], 3.2);
-            let frame = if g.grip == "polymer" { "Polymer" } else { "Steel" };
             put(frame, How::White, "S", [35., 11.6, -13.4], 2.8);
             put(frame, How::Red, "F", [34., 11.6, -19.2], 2.8);
         }
         "revolver" => {
-            put("Steel", How::Struck, &serial, [(long + 60.) / 2., 6.2, -11.], 3.6);
-            put("Steel", How::Struck, &format!("{}", n % 1000), [28., -9.4, 9.0], 2.8);
+            put("Steel", How::Struck, &serial, [(long + 60.) / 2., 8.6, 0.6], 3.8);
+            put("Steel", How::Struck, &format!("{}", n % 1000), [-15., -9.2, -31.], 3.2);
         }
         "rifle" => {
-            put("Steel", How::Struck, &serial, [118., 13., -30.], 4.6);
-            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [118., 13., -38.], 3.2);
+            put("Steel", How::Struck, &serial, [141., 13.8, -24.], 3.8);
+            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [138., 12.7, -34.6], 4.4);
+            put("Steel", How::White, "S", [68., 12.6, -16.4], 3.2);
+            put("Steel", How::Red, "F", [68., 12.6, -26.], 3.2);
         }
-        "smg" => put("Steel", How::Struck, &serial, [70., 14., 2.], 4.2),
+        "smg" => {
+            put("Steel", How::Struck, &serial, [66., 16., -0.9], 3.0);
+            put("Polymer", How::White, "S", [73., 14., -18.6], 3.0);
+            put("Polymer", How::Red, "F", [73., 14., -24.], 3.0);
+        }
         "sniper" => {
-            put("Polymer", How::White, &serial, [205., 23., -22.], 5.2);
-            put("Polymer", How::White, &serial, [205., -23., -22.], 5.2);
+            put("Polymer", How::White, &serial, [158., 23., -20.], 5.4);
+            put("Polymer", How::White, &serial, [158., -23., -20.], 5.4);
         }
-        "shotgun" => put("Barrel", How::Struck, &serial, [90., 24., 1.], 4.2),
-        "scifi" => {
-            put("Steel", How::Struck, &format!("{}-{}", n % 97 + 3, n % 1000), [70., 24., -20.], 6.4);
-        }
+        "shotgun" => put("Barrel", How::Struck, &serial, [92., 24.4, 2.], 4.4),
+        "scifi" => for s in [1., -1.] {
+            put("Polymer", How::Struck, &format!("{:02}", n % 90 + 7), [35.5, 20. * s, 14.6], 8.);
+            put("Polymer", How::Struck, ">>>", [186., 20. * s, 10.6], 5.);
+            put("Polymer", How::Struck, &format!("{}-{}", n % 97 + 3, n % 1000), [92., 20. * s, 8.6], 3.6);
+        },
         _ => {}
     }
+    // Small holes that tell how full it is.
+    if g.kind == "smg" { for s in [1., -1.] { for d in [86., 104., 122., 140.] {
+        let at = place([148. + d * d / 3000. + 1., 9.4 * s, -26. - d], from);
+        out.push(Marked { mat: "Steel", how: How::Hole, on: Field::Stamp { at, up: [0., 0., 1.], dir: Some([-s, 0., 0.]), size: [0.0042; 2], loops: Vec::new(), ring: 0., soft: 0.0002, deep: 0.004 } });
+    } } }
     out
 }

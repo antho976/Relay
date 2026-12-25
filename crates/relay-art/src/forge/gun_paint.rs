@@ -258,7 +258,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             "Mark" => vec![o.coat(h("#e9e8e0"), 0.5, 0., 60)],
             "Dark" => vec![Layer { color: Some(Paint::One(h("#08080a"))), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), ..Layer::default() }],
             // Grey stone, pale where it was struck last.
-            "Stone" => vec![o.coat(h("#4a4742"), 0.34, 0., 62), Layer { color: Some(Paint::One(h("#a89f90"))), rough: Some(Field::Num(0.5)), mask: Some((Field::Edge(EDGE) + (o.cloud(0.003, 63) + Field::Num(-0.5)) * 0.9).step(0.45, 0.75) * 0.75), ..Layer::default() }],
+            "Stone" => vec![o.coat(h("#4a4742"), 0.34, 0., 62), Layer { color: Some(Paint::One(h("#8f8677"))), rough: Some(Field::Num(0.5)), mask: Some((Field::Edge(EDGE) + (o.cloud(0.003, 63) + Field::Num(-0.5)) * 0.9).step(0.45, 0.75) * 0.75), ..Layer::default() }],
             "Shell" => vec![o.coat(h("#9c241b"), 0.42, 0., 61), o.grime()],
             "Strap" => if g.kind == "flintlock" { ready("leather", Look { color: Some(h("#4a3524")), scale: 0.5, ..look(12) }) } else { ready("cloth", Look { color: Some(h("#5a533a")), weave: "twill".into(), scale: 1.4, ..look(12) }) },
             _ => continue,
@@ -266,7 +266,8 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
         for x in written.iter().filter(|x| x.mat == *m) {
             let mask = |k: f64| Some(x.on.clone() * k);
             layers.splice(1..1, match x.how {
-                How::Struck => [Layer { height: Some(x.on.clone() * -1.6e-4), ..Layer::default() }, Layer { color: Some(Paint::One([0.16; 3])), rough: Some(Field::Num(0.7)), mask: mask(0.88), multiply: true, ..Layer::default() }],
+                How::Hole => [Layer { height: Some(x.on.clone() * -8e-4), ..Layer::default() }, Layer { color: Some(Paint::One([0.004; 3])), rough: Some(Field::Num(0.9)), metal: Some(Field::Num(0.)), mask: mask(1.), ..Layer::default() }],
+                How::Struck => [Layer { height: Some(x.on.clone() * -1.6e-4), ..Layer::default() }, Layer { color: Some(Paint::One([0.07; 3])), rough: Some(Field::Num(0.7)), mask: mask(0.88), multiply: true, ..Layer::default() }],
                 How::White | How::Red => [Layer { height: Some(x.on.clone() * -0.8e-4), ..Layer::default() }, Layer { color: Some(Paint::One(h(if x.how == How::Red { "#b5301f" } else { "#cfccc2" }))), rough: Some(Field::Num(0.6)), metal: Some(Field::Num(0.)), mask: mask(0.92), ..Layer::default() }],
             });
         }

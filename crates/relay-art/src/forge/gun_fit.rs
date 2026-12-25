@@ -176,8 +176,9 @@ impl Bench {
         let under = at[1] == 0.;
         let (r, long) = (10.4, 74.);
         let c = if under { [at[0], 0., at[2] - r - 3.4] } else { [at[0], at[1] + r + 4., at[2]] };
-        let a = c[0] - long * 0.5;
-        let e = c[0] + long * 0.5;
+        // Under a pistol it stays clear of the bow, and looks out past the mouth instead.
+        let a = c[0] - long * if under { 0.29 } else { 0.5 };
+        let e = a + long;
         let o = [0., c[1], c[2]];
         let mut prof = vec![[0., a], [r - 2.2, a], [r - 1.2, a + 1.], [r - 1.2, a + 9.], [r, a + 10.]];
         for i in 0..3 { let x = a + 15. + i as f64 * 5.; prof.extend([[r, x], [r - 0.9, x + 0.4], [r - 0.9, x + 1.8], [r, x + 2.2]]) }
@@ -192,7 +193,7 @@ impl Bench {
         let press = self.turned(&[[0., a + 0.4], [5., a + 0.4], [5., a - 1.6], [4., a - 2.6], [0., a - 2.6]], o, To::Ahead);
         self.rubbed(bone, "Rubber", 0.6, press);
         // Its clamp.
-        let m = c[0] - 6.;
+        let m = c[0] + if under { 1. } else { -6. };
         let band = if under { self.drawn(&[[-r - 2.4, c[2] - 3., 4.], [r + 2.4, c[2] - 3., 4.], [r + 2.4, at[2] + 6., 1.], [-r - 2.4, at[2] + 6., 1.]], &[], [m - 13., m + 13.], 1.) } else { self.drawn(&[[at[1] - 1.5, c[2] - 9., 1.], [c[1] + 2., c[2] - r - 2.6, 4.], [c[1] + 2., c[2] + r + 2.6, 4.], [at[1] - 1.5, c[2] + 9., 1.]], &[], [m - 10., m + 10.], 1.) };
         let hole = self.turned(&[[0., m - 40.], [r - 0.05, m - 40.], [r - 0.05, m + 40.], [0., m + 40.]], o, To::Ahead);
         let mut t = vec![hole];
