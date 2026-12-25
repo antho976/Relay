@@ -254,11 +254,11 @@ fn hearth(s: &mut Shop, w: f64) {
         cuts.push(x);
         for q in cuts.windows(2) { let j = s.w.d.from(-0.008, 0.008); s.block("Rock", [q[0] + 0.003, -0.34 + j, z0 + 0.003], [q[1] - 0.003, 0.31, z1 - 0.003], &c) }
     }
-    s.board("Mortar", [-x + 0.012, -0.32, 0.], [x - 0.012, 0.30, deck - 0.012]);
+    s.board("Ash", [-x + 0.012, -0.32, 0.], [x - 0.012, 0.30, deck - 0.012]);
     s.block("Rock", [-x - 0.03, -0.38, deck], [x + 0.03, 0.31, deck + 0.06], &c);
     // Its back and cheeks, black with soot.
     let z = deck + 0.06;
-    s.block("Soot", [-x, 0.235, z], [x, 0.31, 1.52], &c);
+    s.block("Iron", [-x, 0.235, z], [x, 0.31, 1.52], &c);
     for sx in [-1., 1.] { let mut a = z; while a < 1.42 { let b = (a + s.w.d.from(0.16, 0.24)).min(1.42); let (p, q) = if sx < 0. { (-x, -x + 0.13) } else { (x - 0.13, x) }; let out = s.w.d.from(-0.006, 0.006); s.block("Rock", [p, -0.29 + out, a + 0.003], [q, 0.235, b - 0.003], &c); a = b } }
     s.block("Wood", [-x - 0.05, -0.36, 1.42], [x + 0.05, -0.20, 1.58], &Cut { bevel: 0.012, rough: 0.006, bulge: 0., grain: 0, knock: 0.5 });
     let q = |hx: f64, y0: f64, z: f64| -> Vec<D3> { vec![[-hx, y0, z], [hx, y0, z], [hx, 0.31, z], [-hx, 0.31, z]] };

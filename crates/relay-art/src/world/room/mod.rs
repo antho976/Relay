@@ -195,6 +195,24 @@ mod sound {
     }
 
     #[test]
+    fn no_piece_has_more_than_twelve_materials() {
+        let mut all: Vec<Piece> = Vec::new();
+        for style in STYLES {
+            for (what, kinds) in [("seat", &seat::KINDS[..]), ("table", &table::TABLES), ("desk", &table::DESKS), ("shelf", &store::SHELVES), ("cupboard", &store::CUPBOARDS), ("bed", &soft::BEDS), ("lamp", &light::KINDS), ("things", &small::KINDS)] {
+                all.extend(kinds.iter().map(|kind| plain(what, kind, style)));
+            }
+            // A kitchen as it comes, and one with one of each unit there is.
+            for with in [cook::usual_run(style), cook::UNITS.map(String::from).to_vec()] { let size = cook::size(&with, style); all.push(Piece { what: "kitchen".into(), kind: "run".into(), size, with, ..plain("things", "supper", style) }) }
+        }
+        let bad: Vec<String> = all.iter().filter_map(|p| {
+            let s = build(p, 0);
+            let of: std::collections::BTreeSet<&str> = s.names().into_iter().map(|m| m.1).collect();
+            (of.len() > 12).then(|| format!("{} {} {}: {} ({})", p.style, p.what, p.kind, of.len(), of.into_iter().collect::<Vec<_>>().join(", ")))
+        }).collect();
+        assert!(bad.is_empty(), "more than 12 materials:\n{}", bad.join("\n"));
+    }
+
+    #[test]
     fn no_book_is_in_another() {
         // Seen from the front each is a shape without hollows: two are apart when a line parts them.
         fn deep(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {

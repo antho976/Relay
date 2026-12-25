@@ -86,6 +86,9 @@ pub(super) fn typed(s: &mut Shop, mat: &'static str, lines: &[&str], [x, z]: [f6
     if s.level() < 2 { s.sheet_of(mat, &[vec![[u, y, v], [u + tall * 0.6, y, v]], vec![[u, y, v + tall], [u + tall * 0.6, y, v + tall]]]) }
 }
 
+/// Large letters sprayed through a stencil, all of one height.
+pub(super) fn stencil(s: &mut Shop, mat: &'static str, word: &str, at: [f64; 2], y: f64, tall: f64) { write(s, mat, true, word, at, y, tall) }
+
 fn write(s: &mut Shop, mat: &'static str, neat: bool, word: &str, [x, z]: [f64; 2], y: f64, tall: f64) {
     if s.level() > 1 { return }
     let mut x = x;
@@ -95,7 +98,7 @@ fn write(s: &mut Shop, mat: &'static str, neat: bool, word: &str, [x, z]: [f64; 
         let mut wide = 0f64;
         for l in strokes.iter() {
             let way: Vec<D3> = l.iter().map(|q| { wide = wide.max(q[0]); [x + (q[0] + q[1] * tip) * tall, 0., z + slip + q[1] * tall] }).collect();
-            let round = l.len() > 5 && !neat;
+            let round = l.len() > 5 && (!neat || tall > 0.05);
             let way = if round { crate::model::curve::spline(&way, false, 3) } else { way };
             // A ribbon along it: thinner where the hand sped up.
             let n = way.len();
@@ -104,7 +107,7 @@ fn write(s: &mut Shop, mat: &'static str, neat: bool, word: &str, [x, z]: [f64; 
                 let (a, b) = (way[i.max(1) - 1], way[(i + 1).min(n - 1)]);
                 let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
                 let k = dx.hypot(dz).max(1e-9);
-                let t = tall * if neat { 0.062 } else { 0.055 + 0.018 * (i as f64 * 1.7 + x * 90.).sin() };
+                let t = tall * if neat && tall > 0.05 { 0.080 } else if neat { 0.062 } else { 0.055 + 0.018 * (i as f64 * 1.7 + x * 90.).sin() };
                 side[0].push([way[i][0] + dz / k * t, y, way[i][2] - dx / k * t]);
                 side[1].push([way[i][0] - dz / k * t, y, way[i][2] + dx / k * t]);
             }

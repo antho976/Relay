@@ -17,6 +17,7 @@ room.build(name, piece, at=(x, y, z, yaw) or a list of them, size=2048)   finish
   seat that moves is SM_<name>_<Door1>, its origin on its hinge or its middle, put with kind="Moves", axis= and turns= degrees or slides= metres.
   Painted, sparser versions for far away, simple collision. at=None: made, not put. .put(at, yaw) puts it again, .names are its assets, .at(at, yaw)
   is a list for render(of=..). parts=False: all one asset. lods=False, hulls=8. By hand: a.add(piece); a.texture(piece.paint()); a.done().
+  A wall with a door in it, and curtains, by hand: a.done("mesh"). One hull round them would shut the way through; room.build() sees to that itself.
 Rooms are of pieces that snap to a grid; inside measures are whole metres, walls stand outside them:
   room.wall(style, kind="solid"|"door"|"window", length=2, height=3, of=)   from x=0 along +X, its face at y=0 looking to -Y
     of= timber stone plaster panelled brick (plaster fallen off it) tile panel (scifi)   hole= which door or window it is cut for

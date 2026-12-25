@@ -41,7 +41,7 @@ pub fn stuff(name: &str, l: &Looks) -> Option<Stuff> {
         "Water" => of(Stuff { color: Some([0.30, 0.34, 0.30]), rough: Some(0.03), metal: Some(0.), ..Default::default() }),
         "Wax" => of(Stuff { color: Some([0.72, 0.62, 0.44]), ..Stuff::like("wax")? }),
         // Wax that is lit from within, step by step.
-        "Wax1" | "Wax2" | "Wax3" | "Wax4" => of(Stuff { color: Some([0.72, 0.62, 0.44]), glow: Some([1., 0.52, 0.20]), power: Some(match name { "Wax1" => 0.05, "Wax2" => 0.13, "Wax3" => 0.30, _ => 0.62 }), ..Stuff::like("wax")? }),
+        "Wax2" | "Wax3" | "Wax4" => of(Stuff { color: Some([0.72, 0.62, 0.44]), glow: Some([1., 0.52, 0.20]), power: Some(match name { "Wax2" => 0.13, "Wax3" => 0.30, _ => 0.62 }), ..Stuff::like("wax")? }),
         // A lamp one can look at.
         "Tube" => of(Stuff { color: Some([0.6; 3]), rough: Some(0.4), glow: Some(l.glow.unwrap_or([0.55, 0.88, 1.])), power: Some(2.0), ..Default::default() }),
         "Flame" => of(Stuff { color: Some([0.; 3]), rough: Some(1.), glow: Some([1., 0.50, 0.16]), power: Some(3.5), ..Default::default() }),
@@ -257,7 +257,6 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Charred" => made("wood", &Look { kind: kind("oak"), color: Some(h("#1d1613")), rough: Some(0.9), ..look(0.3, 0.4, 0.6) }).map(|mut m| { m.layers.push(Layer { color: one(h("#6e6862")), rough: Some(Field::Num(0.97)), mask: Some(cloud(0.03, 0.7, 4).step(0.55, 0.75) * Field::Facing([0., 0., 1.]).step(-0.2, 0.8) * 0.8), ..Default::default() }); m }),
         "Ash" => made("earth", &Look { color: Some(h("#77716a")), ..look(0., 0.1, 0.) }),
         "Broth" => made("ceramic", &Look { color: Some(h("#5a3a1a")), rough: Some(0.12), ..look(0., 0., 0.) }),
-        "Wick" => made("cloth", &Look { color: Some(h("#120e0c")), ..look(0., 0., 0.) }),
         "Fringe" => made("rope", &Look { color: Some(h("#b7a685")), scale: 0.5, ..look(0., if style == "worn" { 0.5 } else { 0.2 }, 0.2) }),
         "Screen" => Some(if matches!(l.kind.as_str(), "dining" | "round" | "coffee") { map(l) } else { screen(l) }),
         // A dark tube that glows a little all over while it is on, more in its middle; and what is written on it in light.

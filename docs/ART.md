@@ -483,6 +483,8 @@ station is plates on a column.
 - **What moves** is a `Mover`: a name, a pivot, an axis, how far. `room.build()` makes `SM_<name>` of what stands still and one asset for each door,
   drawer, lid, casement or seat, its origin on its hinge or its middle, and puts it with `kind="Moves"` and `axis`, `turns` (degrees) or `slides`
   (metres). `open=` stands them open.
+- **By hand** a piece is `a.add(piece); a.texture(piece.paint()); a.done()`. A wall with a door in it and curtains take `a.done("mesh")`: one hull round
+  them would shut the way through, and `done()` refuses it. `room.build()` gives them boxes round the opening itself. No piece has more than 12 materials.
 - **Paint** (`paint.rs`) knows each stuff in each style: lacquer over wood, enamel over iron that rusts where it chipped, a rug knotted in borders
   round a medallion, the backs of books. `age=` is wear, dirt and years at once. `it.paint()` is the same for `a.texture()`.
 - **Walls** (`shell.rs`) run from x = 0 to their length with their face at y = 0 and their body behind it, so walls put end to end leave whole metres

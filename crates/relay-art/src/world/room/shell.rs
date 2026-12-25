@@ -150,7 +150,11 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
         if z >= most - 0.02 { break }
         let top = if most - z - h < 0.10 { most } else { z + h };
         let past = if inside && i % 2 == 1 { 0.17 } else { 0. };
-        for r in band(of, z, top) {
+        // Under and over a hole a course runs on from side to side, with no joint where the hole ends.
+        let mut run = band(of, z, top);
+        run.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        run.dedup_by(|b, a| { let on = (a[1] - b[0]).abs() < 1e-6 && a[2] == b[2] && a[3] == b[3]; if on { a[1] = b[1] } on });
+        for r in run {
             let (a0, b0) = (r[0], r[1]);
             let (left, right) = (a0 < 1e-6, (b0 - l).abs() < 1e-6);
             let (mut a, end) = (a0 + if left { past } else { 0. }, b0 + if right { past } else { 0. });
@@ -388,7 +392,17 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
         let which = if w < 0.55 { 0 } else { (sd as usize + k) % 3 };
         if w < 0.30 { plate(s, "Panel", [c[0], 0.300], [c[1], line - 0.02], 0.); plate(s, "Panel", [c[0], line + 0.055], [c[1], h - 0.02], 0.); continue }
         match which {
-            0 => { plate(s, "Panel", [c[0], 0.300], [c[1], 1.08], 0.); plate(s, "Panel", [c[0], 1.092], [c[1], line - 0.02], 0.) }
+            0 => {
+                plate(s, "Panel", [c[0], 0.300], [c[1], 1.08], 0.);
+                plate(s, "Panel", [c[0], 1.092], [c[1], line - 0.02], 0.);
+                if w > 0.55 && s.level() == 0 {
+                    // Where one is, sprayed on; a line of colour under it; what may be done here, in small print.
+                    let (a, b) = (["A", "B", "D", "E", "H"][s.w.d.below(5)], ["1", "2", "3", "4", "6"][s.w.d.below(5)]);
+                    super::scene::stencil(s, "Panel2", &format!("{a}{b}"), [c[0] + 0.085, 1.72], -0.0006, 0.13);
+                    s.front("Lacquer", [c[0] + 0.085, 1.672], [c[0] + 0.30, 1.684], -0.0004, 0.0005, 0., 0.);
+                    super::case::printed(s, "Panel2", "Panel", [c[1] - 0.25, 0.37], 0.042, -0.0004);
+                }
+            }
             1 => {
                 plate(s, "Panel", [c[0], 0.300], [c[1], 0.78], 0.);
                 // A grille over what breathes behind it.
@@ -397,6 +411,7 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
                 let n = 11 >> s.level().min(1);
                 for i in 0..n { let z = z0 + 0.05 + (z1 - z0 - 0.10) * i as f64 / (n - 1) as f64; s.on(turned([(c[0] + c[1]) / 2., 0.004, z], [-32., 0., 0.]), |s| s.board("Steel", [-w / 2. + 0.05, -0.016, -0.0022], [w / 2. - 0.05, 0.014, 0.0022])) }
                 plate(s, "Panel", [c[0], 1.312], [c[1], line - 0.02], 0.);
+                if w > 0.55 && s.level() == 0 { super::case::printed(s, "Panel2", "Panel", [c[0] + 0.075, 1.385], 0.036, -0.0004); s.front("Lacquer", [c[0] + 0.075, 1.350], [c[0] + 0.115, 1.356], -0.0004, 0.0005, 0., 0.) }
             }
             _ => {
                 plate(s, "Panel", [c[0], 0.300], [c[1], 1.42], 0.);

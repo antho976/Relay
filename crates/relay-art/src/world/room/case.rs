@@ -143,11 +143,14 @@ pub(crate) fn sealed(s: &mut Shop, p: &Piece) {
 }
 
 /// Lines and squares of print, too small to read.
-pub(crate) fn marks(s: &mut Shop, at: [f64; 2], high: f64, y: f64) {
+pub(crate) fn marks(s: &mut Shop, at: [f64; 2], high: f64, y: f64) { printed(s, "Panel", "Panel2", at, high, y) }
+
+/// The same in any ink on any ground.
+pub(crate) fn printed(s: &mut Shop, ink: &'static str, ground: &'static str, at: [f64; 2], high: f64, y: f64) {
     let [x, z] = at;
-    s.front("Panel", [x, z], [x + high, z + high], y, 0.0005, 0., 0.);
-    s.front("Panel2", [x + high * 0.18, z + high * 0.18], [x + high * 0.82, z + high * 0.82], y - 0.0005, 0.0003, 0., 0.);
-    for i in 0..4 { let v = z + high * (0.80 - 0.25 * f64::from(i)); let l = s.w.d.from(0.9, 2.3) * high; s.front("Panel", [x + high * 1.25, v], [x + high * 1.25 + l, v + high * 0.11], y, 0.0005, 0., 0.) }
+    s.front(ink, [x, z], [x + high, z + high], y, 0.0005, 0., 0.);
+    s.front(ground, [x + high * 0.18, z + high * 0.18], [x + high * 0.82, z + high * 0.82], y - 0.0005, 0.0003, 0., 0.);
+    for i in 0..4 { let v = z + high * (0.80 - 0.25 * f64::from(i)); let l = s.w.d.from(0.9, 2.3) * high; s.front(ink, [x + high * 1.25, v], [x + high * 1.25 + l, v + high * 0.11], y, 0.0005, 0., 0.) }
 }
 
 /// A canister that stands: a ribbed body, a coloured band, a cap with a bail.
