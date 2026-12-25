@@ -379,7 +379,12 @@ fn canvas(l: &Looks) -> Mat {
     let (x, z) = (Field::Axis(0), Field::Axis(2));
     let strokes = Field::Noise(Pattern { stretch: [5., 1., 1.], rough: 0.65, warp: 0.4, ..pat(Kind::Fbm, 0.035, 5 + l.seed) });
     m.layers.push(Layer { color: one(h("#ddd4c3")), mask: Some(Field::Num(1.)), ..Default::default() });
-    for (c, at, r) in [("#b5613a", [-0.10, 0.36], 0.155), ("#2f3f44", [0.13, 0.27], 0.115), ("#d2a25a", [0.05, 0.44], 0.055)] { m.layers.push(Layer { color: one(h(c)), rough: Some(Field::Num(0.55)), mask: Some((Field::Ball { at: [at[0], 0., at[1]], r: [r, 9., r] } + (strokes.clone() + Field::Num(-0.5)) * 0.05).step(1., 0.985) * 0.95), ..Default::default() }) }
+    // One in four is another picture: three stones on each other and a pale moon.
+    let stones = l.seed % 4 == 3;
+    let shapes: [(&str, [f64; 2], [f64; 2]); 4] = if stones { [("#c9b487", [0.075, 0.470], [0.036, 0.036]), ("#2f3f44", [0.005, 0.205], [0.112, 0.056]), ("#a8793f", [-0.018, 0.303], [0.086, 0.046]), ("#8c4a34", [0.010, 0.383], [0.058, 0.037])] }
+        else { [("#b5613a", [-0.10, 0.36], [0.155; 2]), ("#2f3f44", [0.13, 0.27], [0.115; 2]), ("#d2a25a", [0.05, 0.44], [0.055; 2]), ("#d2a25a", [0.05, 0.44], [0.055; 2])] };
+    for (c, at, r) in &shapes[..if stones { 4 } else { 3 }] { m.layers.push(Layer { color: one(h(c)), rough: Some(Field::Num(0.55)), mask: Some((Field::Ball { at: [at[0], 0., at[1]], r: [r[0], 9., r[1]] } + (strokes.clone() + Field::Num(-0.5)) * 0.05).step(1., 0.985) * 0.95), ..Default::default() }) }
+    if stones { return m }
     m.layers.push(Layer { color: one(h("#2a2826")), mask: Some((x * 0.55 + z + Field::Num(-0.24) + (strokes + Field::Num(-0.5)) * 0.02).curve(&[[-0.004, 0.], [-0.002, 1.], [0.002, 1.], [0.004, 0.]]) * 0.9), ..Default::default() });
     m
 }

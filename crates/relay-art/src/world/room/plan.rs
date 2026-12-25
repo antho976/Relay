@@ -281,7 +281,7 @@ pub fn whole(kind: &str, size: [f64; 2], seed: u64) -> Whole {
             p.stand("Bench", seat, Side::S, w - 2.0, 0.04, 1024);
             let two = Piece { size: [0.50, 0.04, 0.62], seed: 7, ..p.piece("things", "picture") };
             p.hang("Print", two, &[(Side::S, w - 2.5)], 1.36, 1024);
-            let books = Piece { size: [0.68, 0.22, 0.38], fill: 0.62, seed: 3, ..p.piece("shelf", "wall") };
+            let books = Piece { size: [0.54, 0.17, 0.36], fill: 0.62, seed: 3, ..p.piece("shelf", "wall") };
             p.hang("Shelf", books, &[(Side::S, w - 1.5)], 1.42, 1024);
             let by = p.piece("things", "bedside");
             p.put("Bedside", by, &[[near[1] + 0.02, d - sd / 2. - 0.16, sh, -14.]], 1024);
