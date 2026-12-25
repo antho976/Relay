@@ -478,13 +478,18 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   joints and what a thumb works: an edge there is polished first and then bare, one that nothing touches keeps its coat, so no edge is outlined.
   Small working parts and sights are `Gear`, black on any finish. What the hand holds is a material of its own (`Grip`) with points to hold it by, dark
   between them; a shotgun's body has scrolls cut into it (`tex::orn`). Glass, the dot and what glows stay materials of their own.
-  Worn edges are `Field::Crease` (`tex/crease.rs`): how far a point is from the nearest outward edge of the mesh, measured for every pixel. A mask of
+  Worn edges are `Field::Ridge` (`tex/crease.rs`): how far a point is from the nearest outward edge of the mesh, measured for every pixel, and only where
+  that edge stands free. Rays from both its faces say so: what meets something within 18 mm is a hole's rim, a port or a slot, where no hand comes, and
+  stays whole; a wear mask without that reads as a white outline. `Field::Crease` is the same for every edge. A mask of
   rays (`Field::Edge`) is baked at half size over three by three neighbours, so its line is never under 2.5 mm; a rubbed edge is 0.3 to 1 mm.
+  Dirt is kept to shelter: any on an open face dulls its shine in patches. The library's wood and cloth are painted with the shade and edges the gun is
+  measured for anyway (`suited`), since each more is looked for on all of it. A layer with a mask that is nothing nearly everywhere is painted only there.
   What is near the eye of one who aims gets half again the pixels, what lies inside another part half (`star_gun::looked_at`, `tex::uv::FINER`).
   Numbers and signs (`gun_mark.rs`) are letters told as a graver's strokes and traced to outlines, cut in last, on a named place of one material: made up by the seed.
-- **A hand on a gun** is `f.grip("hand_r", g)`: `Ask.trigger` gives `rig/grip.rs` a point to reach, so the barrel goes straight ahead of the hand, the
-  index finger is solved to the point by least squares (joints in their reach) and the others close under the bow. The same words for the other hand take
-  what is ahead, palm to it; on a handle both hands share, `Ask.thumb` lays both thumbs along the near side. Nothing else a hand holds goes this way: without a trigger the grip is what it was, byte for byte.
+- **A hand on a gun** is `f.grip("hand_r", g)`: `Ask.trigger` gives `rig/grip.rs` a point to reach. The barrel lies up to 26 degrees across the
+  palm, as far as the finger still reaches the trigger: the hand is then round the back of the handle and its fingers come round the front, where one laid
+  flat beside it has to reach. It is tried at several heights and turns, and `stance("aim")` bends the wrist for the barrel to go straight. The index finger is solved to the point by least squares (joints in their reach) and the others close under the bow. The same words for the other hand take
+  what is ahead: a fore end lies on its open palm over the roots of the fingers, which come up the far side, and the thumb lies up the near one; on a handle both hands share, `Ask.thumb` lays both thumbs along the near side. Nothing else a hand holds goes this way: without a trigger the grip is what it was, byte for byte.
   It is painted as it was made: `star_gun::own_space` says where each of its points was before a hand had it, and `tex/paint.rs` asks its fields there.
 - **Taking aim** (`rig/acting/sight.rs`): `stance("aim")` with a gun in a hand. The back, the shoulder and the neck go down hill from an easy stand until
   the `aim` point is at the eye on that side, the stock's end lies on the skin of the shoulder's hollow and the cheek is on it, not in it; one with no

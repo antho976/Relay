@@ -158,7 +158,11 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             assert_eq!(f.holds.len(), 2, "{k} {one}");
             let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
             assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
-            // Straight ahead of the hand, not aside: a wrist that leans may point it down.
+            // The other hand's fingers are all on it, or on the first.
+            for (i, off) in f.holds[1].on.as_ref().unwrap().grip.off.iter().enumerate().skip(2).filter(|_| !matches!(k, "pistol" | "revolver" | "flintlock")) {
+                assert!(off.is_none_or(|o| o[0] < 0.004 && o[1] < 0.002), "{k} {other}: finger {i} is {off:?} m off it");
+            }
+            // Ahead of the hand and a little across its palm, which is round the back of the handle; never away from it.
             let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
             let hand = relay_art::rig::hand::Hand::of(&f, one, &[]).unwrap();
             // Both told from the hand's own bone, since the arm goes where the other hand can reach.
@@ -166,8 +170,8 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
             let from = |r: [f32; 4], v: [f32; 3]| relay_art::rig::math::turn([-r[0], -r[1], -r[2], r[3]], v);
             let barrel = from(now[at(one)].r, relay_art::rig::math::turn(now[at("grip_x")].r, [0., -1., 0.]));
             let palm = from(rest[at(one)].r, hand.palm);
-            let aside = barrel.iter().zip(palm).map(|(a, b)| a * b).sum::<f32>().abs().asin().to_degrees();
-            assert!(aside < 2., "{k} {one}: the barrel goes {aside} degrees aside");
+            let aside = barrel.iter().zip(palm).map(|(a, b)| a * b).sum::<f32>().asin().to_degrees();
+            assert!((-2. ..30.).contains(&aside), "{k} {one}: the barrel goes {aside} degrees aside");
         }
     }
 }
