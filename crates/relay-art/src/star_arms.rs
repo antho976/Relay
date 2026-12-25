@@ -105,13 +105,14 @@ fn boards(wide: f64, painted: bool, near: Field, salt: u32) -> Vec<Layer> {
     let gap = |a: f64, b: f64| Field::Wave { of: Box::new(x.clone()), period: wide }.step(a, b);
     let mut v = Vec::new();
     if painted {
-        let torn = |size: f64, k: u32| Field::Noise(Pattern { octaves: 0, rough: 0.72, warp: 0.4, seed: 62 + 17 * salt + k, ..Pattern::new(Kind::Fbm, size) });
-        // Here and there along a seam and not at even steps: whole lengths of it are sound. Most of it is gone at the rim, and round the boss.
+        let torn = |size: f64, k: u32| Field::Noise(Pattern { octaves: 5, rough: 0.72, warp: 0.4, seed: 62 + 17 * salt + k, ..Pattern::new(Kind::Fbm, size) });
+        // Most of it is gone at the rim and round the boss, a little more along a seam than beside it. No finer than a point of the picture
+        // on a big shield, and an edge as wide as one: else it goes in steps.
         let at = torn(0.060, 0) + (torn(0.30, 1) - Field::Num(0.5)) * 0.55 + near * 0.28 - Field::Num(0.14) - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.16;
         let raw = |k: f64| Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.012, 63), vec![hexed("#4a3521").map(|x| x * k), hexed("#8a6844").map(|x| x * k)]));
         // The paint stands up a little where it broke, and is pale and dull there.
-        v.push(Layer { color: Some(Paint::One([1.16, 1.14, 1.10])), multiply: true, rough: Some(Field::Num(0.62)), height: Some(Field::Num(0.00016)), mask: Some(at.clone().step(0.612, 0.629) * 0.7), ..Default::default() });
-        v.push(Layer { color: raw(1.), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.00034)), mask: Some(at.step(0.634, 0.643)), ..Default::default() });
+        v.push(Layer { color: Some(Paint::One([1.16, 1.14, 1.10])), multiply: true, rough: Some(Field::Num(0.62)), height: Some(Field::Num(0.00016)), mask: Some(at.clone().step(0.585, 0.625) * 0.7), ..Default::default() });
+        v.push(Layer { color: raw(1.), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.00034)), mask: Some(at.step(0.613, 0.665)), ..Default::default() });
     }
     v.push(Layer { color: Some(Paint::One([0.10, 0.08, 0.065])), multiply: true, height: Some(Field::Num(-0.0013)), mask: Some(gap(0.0150, 0.0060) * if painted { 0.72 } else { 0.92 }), ..Default::default() });
     v
