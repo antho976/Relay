@@ -236,22 +236,6 @@ fn log(s: &Plant, part: u8, level: u8) -> Skin {
         let rings: Vec<Vec<V3>> = (0..=steps).map(|i| { let t = i as f64 / steps as f64; round(&|a| { let near = |d: f64| (1. - d * long / (r0 * 3.)).max(0.); at(t + end(a, true) * near(t) + end(a, false) * near(1. - t), a, 1.) }) }).collect();
         let us: Vec<f32> = (0..=steps).map(|i| (long * i as f64 / steps as f64) as f32).collect();
         k.rings(&rings, &us, &vs, false);
-        for i in 0..s.n {
-            let t = (i as f64 + d.from(0.15, 0.85)) / s.n as f64 * 0.8 + 0.15;
-            let a = d.from(0.1, 0.9) * if stands { TAU } else { TAU / 2. };
-            let out = way([d.from(0.1, 0.7), a.cos(), a.sin()]);
-            // A stub that broke, crooked as it grew: most are short, thick where they left the trunk, and blunt.
-            let reach = r0 * (0.30 + 1.4 * d.next().powi(3));
-            let r = r0 * d.from(0.10, 0.24);
-            let from = plus(mid(t), times(out, r0 * 0.6));
-            let w = i as f64 * 3.7;
-            let p: Vec<D3> = (0..=8).map(|j| {
-                let q = j as f64 / 8.;
-                let bent = [0u32, 1, 2].map(|c| reach * q * 0.42 * n([q * 1.9 + w, 0.2 + c as f64, 0.6], 11));
-                up(plus(plus(plus(from, times(out, (r0 * 0.4 + reach) * q)), [0.25 * reach * q * q, 0., 0.15 * reach * q * q]), bent))
-            }).collect();
-            stick(&mut k, &p, |t| r * (1.8 - 1.0 * (t * 2.2).min(1.)) * (1. + 0.25 * n([t * 6. + w, 0.5, 0.1], 12)) * (1. - ((t - 0.84) / 0.16).max(0.) * 0.45), [11, 7, 5, 4][l_], |_| 0.);
-        }
     } else {
         // Inside, it is rotten out: a hollow behind a rim of splinters.
         for tail in [true, false] {
@@ -264,6 +248,65 @@ fn log(s: &Plant, part: u8, level: u8) -> Skin {
             // The hollow of one end goes the way its loops turn, and that of the other against it.
             if tail { rings.iter_mut().for_each(|r| r.reverse()) }
             let us: Vec<f32> = [0., 0.2, 0.7, 1.2, 1.7].iter().map(|x| (x * r0) as f32).collect();
+            k.rings(&rings, &us, &vs, false);
+        }
+    }
+    // Stubs of branches that broke, crooked as they grew: most are short. The bark goes over from the trunk to each in a collar,
+    // and it ends in splinters round broken wood.
+    let many = [26, 12, 6, 4][l_];
+    for i in 0..s.n {
+        let t = (i as f64 + d.from(0.15, 0.85)) / s.n as f64 * 0.8 + 0.15;
+        let a = d.from(0.1, 0.9) * if stands { TAU } else { TAU / 2. };
+        let out = way([d.from(0.1, 0.7), a.cos(), a.sin()]);
+        let reach = r0 * (0.30 + 1.4 * d.next().powi(3));
+        let r = r0 * d.from(0.10, 0.24);
+        let deep = (thick(t, a) * 0.72).min(r0 * 0.6);
+        let from = plus(mid(t), times(out, deep / out[1].hypot(out[2])));
+        let skin = (thick(t, a) - deep) / out[1].hypot(out[2]);
+        let whole = skin + r * 0.6 + reach;
+        let w = i as f64 * 3.7;
+        const RINGS: usize = 14;
+        let p: Vec<D3> = (0..=RINGS).map(|j| {
+            // Close together where it leaves the trunk.
+            let q = (skin - r * 0.5 + (whole - skin + r * 0.5) * (j as f64 / RINGS as f64).powf(1.7)) / whole;
+            let bent = [0u32, 1, 2].map(|c| reach * q * 0.42 * n([q * 1.9 + w, 0.2 + c as f64, 0.6], 11));
+            plus(plus(plus(from, times(out, whole * q)), [0.25 * reach * q * q, 0., 0.15 * reach * q * q]), bent)
+        }).collect();
+        let line = frames(&p, false, None);
+        if line.len() < 2 { continue }
+        let last = line.len() - 1;
+        let on = { let e = plus(line[last].at, times(line[last - 1].at, -1.)); way(e) };
+        let lean = d.from(0., TAU);
+        // How far each side of it goes on past its end, and what is left of its bark.
+        let torn = |a: f64| r * (0.9 * n([a.cos() * 2.6 + w, a.sin() * 2.6, 0.3], 14) + 0.5 * n([a.cos() * 7. + w, a.sin() * 7., 0.9], 15) + 0.55 * (a - lean).cos());
+        let wide = |q: f64, a: f64| {
+            let q = (skin - r * 0.5 + (whole - skin + r * 0.5) * q.powf(1.7)) / whole;
+            let past = (q * whole - skin + r * 0.15).max(0.);
+            r * (1.05 - 0.3 * q + 1.0 * (-past / (r * 0.5)).exp()) * (1. + 0.16 * n([a.cos() * 1.6 + w, a.sin() * 1.6, q * whole / r * 0.5], 12) + 0.07 * n([a.cos() * 4.6 + w, a.sin() * 4.6, q * whole / r * 0.4], 13))
+        };
+        let ring = |f: usize, much: f64, along: &dyn Fn(f64) -> f64| -> Vec<V3> {
+            let l = &line[f];
+            (0..many).map(|j| { let a = TAU * j as f64 / many as f64; let r = wide(f as f64 / last as f64, a) * much;
+                let p = plus(plus(l.at, plus(times(l.x, a.cos() * r), times(l.y, a.sin() * r))), times(on, along(a)));
+                // Its foot lies on the trunk, whichever way that bends under it.
+                let t = p[0] / long + 0.5;
+                let c = mid(t);
+                let (y, z) = (p[1] - c[1], p[2] - c[2]);
+                let (far, there) = (y.hypot(z).max(1e-9), thick(t.clamp(0., 1.), z.atan2(y)) * [0.90, 0.985, 1.01, 1.05][f.min(3)]);
+                let k = 1. + (there / far - 1.) * [1., 0.92, 0.6, 0.25, 0.][f.min(4)];
+                small(up([p[0], c[1] + y * k, c[2] + z * k]))
+            }).collect()
+        };
+        let vs: Vec<f32> = (0..=many).map(|j| (TAU * r * j as f64 / many as f64) as f32).collect();
+        if part == 0 {
+            let rings: Vec<Vec<V3>> = (0..=last).map(|f| { let k = ((f as f64 / last as f64 - 0.55) / 0.45).max(0.).powi(2); ring(f, 1., &|a| torn(a) * k) }).collect();
+            let us: Vec<f32> = line.iter().map(|f| f.run as f32).collect();
+            k.rings(&rings, &us, &vs, false);
+        } else {
+            let mut rings = vec![ring(last, 1., &torn)];
+            if l_ < 2 { rings.extend([(0.82, 0.55, 0.10), (0.5, 0.75, 0.22), (0.22, 0.3, 0.16)].map(|(much, k, into)| ring(last, much, &|a| torn(a + 0.7 * (1. - much)) * k - into * r))) }
+            rings.push(vec![small(up(plus(line[last].at, times(on, -0.1 * r))))]);
+            let us: Vec<f32> = (0..rings.len()).map(|x| (x as f64 * 0.3 * r) as f32).collect();
             k.rings(&rings, &us, &vs, false);
         }
     }

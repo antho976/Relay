@@ -47,6 +47,20 @@ fn a_snag_stands_where_a_log_lies() {
     assert!(size(&down, 0) > 4.6 && size(&down, 2) < 2.6, "{:?} {:?}", down.report.bbox_min, down.report.bbox_max);
 }
 
+/// The stubs of its branches end in broken wood: they were tubes one looked into.
+#[test]
+fn a_logs_stubs_are_closed() {
+    let b = made("world.plant('log', height = .42, width = 1.9, seed = 4)");
+    let m = b.finished.mesh.weld(1e-5);
+    let mut sides = std::collections::HashMap::<(u32, u32), i32>::new();
+    for t in m.tris() { for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); *sides.entry((a.min(b), a.max(b))).or_default() += 1 } }
+    let off = |p: [f32; 3]| p[1].hypot(p[2] - 0.17);
+    let far = |all: &mut dyn Iterator<Item = u32>| all.map(|v| off(m.positions[v as usize])).fold(0f32, f32::max);
+    let (open, all) = (far(&mut sides.iter().filter(|(_, n)| **n == 1).map(|(e, _)| e.0)), far(&mut (0..m.positions.len() as u32)));
+    assert!(all > 0.34, "it has a stub that stands out: {all}");
+    assert!(open < 0.27, "only the feet of its stubs are open, in the trunk: {open} m from its middle");
+}
+
 #[test]
 fn a_tall_tree_has_more_leaves_and_not_larger_ones() {
     let leaves = |h: u32| {
