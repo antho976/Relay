@@ -523,11 +523,21 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   its rows stay further apart than what was thinned away between them, so no strip of it can turn over. How a point looks counts as
   well as where it is, for the inner side is a millimetre behind the outer.
   `f.done(full=True)`, or no `texture()`, keeps every triangle.
+  `f.done(tris=)` thins the whole once more, after its pictures are baked (`solid.rs`, `thinned`): creases may go for that, but never an edge at which
+  a picture is cut or one material meets another. A face with a corner on another piece of the picture shows a strip of everything between the two.
+- **Fingers.** One scale over each bone, whose upper end is a ball about the knuckle there (`cap=80`): it turns under the lip of the scale before it, or
+  of the plate on the back of the hand, so nothing opens in a fist. Each stands a little nearer to the finger than the one before it.
+- **A collar** is narrow lames round the neck over one broad plate (`yoke=.52`, the share of the last lame). What the shoulders take of its length they take
+  of that plate, so the lames above it stay level. A vambrace under a gauntlet ends inside its cuff.
+- **A word for a whole suit** (`flutes=`, `rim=`, `cusp=`) is of its great plates: fingers, the back of the hand and the foot take it as far as they are large
+  enough, and flutes are never deeper than a fifth of how far apart they are.
 - **Lames that slip** (`rig/slip.rs`). A turn alone would lift one end of a shoulder's lame through the one over it, for a shoulder is not round about
   its joint. In every frame each slips under the one above by the least that keeps its sheet and its rivets below that. A gorget's, held above and below, give half each.
 - **Order.** Clothes added before a plate are under it; cloth that falls on the figure afterwards lies on the plates. Plates are made in the order they
   lie on each other (`above`), whichever was asked for first: a gorget rests on its breastplate.
-- **What closes it.** What is open at its side gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
+- **What is drawn on a plate** goes by how it would lie flat (`forge/sheet.rs`, `lays`): along its middle by the length it really has there, unrolled where it
+  goes far out as it goes down, and left as it was where that would only pull it out of shape.
+- **What closes it.** What is open at its side, one's own plate too unless it lies on another, gets leather straps with a buckle, a keeper and rivets at both ends (`rig/strap.rs`): each is drawn
   taut round the plates and the limb, as the hull of what rays find there. Bare hands and feet get gloves and shoes under gauntlets and sabatons.
   `armor("belt")` is such a strap all the way round, its buckle in front: of the material it was asked in, or of the straps' in a set.
 - **Helmets** (`forge/helm.rs`). `f.helmet("armet")` is made on this head of sheets that overlap: skull, bevor, visor with sights and breaths, neck

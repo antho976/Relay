@@ -269,3 +269,35 @@ fn a_cord_along_what_hangs_moves_with_it() {
     }
     assert!(worst < 0.012, "the cord is {worst} m off the cloth it edges");
 }
+
+#[test]
+fn a_suit_held_to_its_triangles_keeps_its_pictures_whole() {
+    // Thinned after it was laid out: a face with a corner on another piece of the picture shows all that lies between the two.
+    let f = made(&format!("{MAN}f.armor(['breastplate', 'gorget', 'gauntlet', 'fingers'], 'Steel', trim='Gold')\nf.texture(tex.body(f) | {{'Steel': tex.like('steel'), 'Gold': tex.like('gold'), 'Strap': tex.like('leather')}}, size=512)\nf.done(tris=16000)"));
+    let uv = f.mesh.v2s("uv").expect("it is laid out");
+    // How long each face is in the picture against how long it is, and the usual of it.
+    let side = f.mesh.u32s("plate").expect("it has plates");
+    let mut all: Vec<(f32, f32)> = (0..f.mesh.faces()).filter(|t| side[*t] != 0).map(|t| {
+        let v = f.mesh.face_verts(t);
+        (0..3).fold((0f32, 0f32), |(a, b), k| { let (i, j) = (t * 3 + k, t * 3 + (k + 1) % 3); (a.max((uv[i][0] - uv[j][0]).hypot(uv[i][1] - uv[j][1])), b.max(len(sub(f.mesh.positions[v[k] as usize], f.mesh.positions[v[(k + 1) % 3] as usize])))) })
+    }).collect();
+    all.sort_by(|a, b| (a.0 / a.1.max(1e-6)).total_cmp(&(b.0 / b.1.max(1e-6))));
+    let usual = { let m = all[all.len() / 2]; m.0 / m.1 };
+    let far = all.iter().filter(|x| x.0 > 0.05 && x.0 > x.1 * usual * 6.).count();
+    assert!(f.mesh.faces() < 17_000, "{} triangles", f.mesh.faces());
+    assert_eq!(far, 0, "of {} faces, the usual {usual} a metre", all.len());
+}
+
+#[test]
+fn a_knuckle_stays_shut_however_far_the_finger_closes() {
+    // The upper end of a finger's scale is a ball about its knuckle: of all places there round the back of the joint, as far as it bends,
+    // each is as far from it as the next.
+    let f = made(&format!("{MAN}f.armor(['gauntlet', 'fingers'], 'Steel')\nf.done()"));
+    let g = relay_art::rig::globals(&f.joints, &f.rest());
+    let at = |n: &str| g[f.joints.iter().position(|j| j.name == n).unwrap()].t;
+    let (o, tip) = (at("middle_02_l"), at("middle_03_l"));
+    let along = mul(sub(tip, o), 1. / len(sub(tip, o)));
+    let behind: Vec<f32> = plate(&f, "fingers_l_middle_2", true).into_iter().map(|t| sub(middle(&f, t), o)).filter(|d| relay_mesh::math::dot(*d, along) < -0.001).map(len).collect();
+    let (near, far) = behind.iter().fold((f32::MAX, 0f32), |(a, b), d| (a.min(*d), b.max(*d)));
+    assert!(behind.len() > 20 && far < near * 1.6 && near > 0.005, "{} faces, {near} to {far} from the joint", behind.len());
+}

@@ -725,10 +725,12 @@ fn thinned(m: &Mesh, tris: usize, error: f32, loose: bool) -> Made {
     // piece of the picture shows a strip of everything that lies between the two.
     let (uv, mat) = (t.v2s("uv"), t.u32s("mat"));
     let keep: Vec<meshopt::SimplifyVertex> = {
-        let mut has: HashMap<u32, (u32, bool)> = HashMap::new();
+        // By where they are: two sheets that meet have points of their own there, and are one to what thins them.
+        let spot = |c: u32| t.positions[t.corner_verts[c as usize] as usize].map(|x| (x + 0.).to_bits());
+        let mut has: HashMap<[u32; 3], (u32, bool)> = HashMap::new();
         let same = |a: u32, b: u32| uv.is_none_or(|u| u[a as usize] == u[b as usize]) && mat.is_none_or(|m| m[a as usize / 3] == m[b as usize / 3]);
-        if loose { from.iter().for_each(|c| { let x = has.entry(t.corner_verts[*c as usize]).or_insert((*c, false)); x.1 |= !same(x.0, *c); }) }
-        from.iter().map(|c| if has.get(&t.corner_verts[*c as usize]).is_some_and(|x| x.1) { meshopt::SimplifyVertex::Protect } else { meshopt::SimplifyVertex::empty() }).collect()
+        if loose { from.iter().for_each(|c| { let x = has.entry(spot(*c)).or_insert((*c, false)); x.1 |= !same(x.0, *c); }) }
+        from.iter().map(|c| if has.get(&spot(*c)).is_some_and(|x| x.1) { meshopt::SimplifyVertex::Protect } else { meshopt::SimplifyVertex::empty() }).collect()
     };
     // Never more than there are: meshopt asserts on it (debug builds of its C stop the process).
     let kept = meshopt::simplify_with_locks_decoder(&index, &at, &keep, (tris * 3).min(index.len()), if error > 0. { error } else { f32::MAX }, opts, None);

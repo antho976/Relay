@@ -161,7 +161,7 @@ fn ways(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], k: f32) -> Vec<W
         "greave" => vec![round(0, 0.2, 0.015), round(0, 0.68, 0.015)],
         "vambrace" => vec![round(0, 0.24, 0.012), round(0, 0.72, 0.012)],
         "rerebrace" => vec![round(0, 0.5, 0.013)],
-        "pauldron" => vec![round(last, 0.55, 0.018)],
+        "pauldron" => vec![round(last, 0.76, 0.018)],
         "tasset" => {
             // Two, down from the last of the faulds over its own upper edge. It turns at that edge, and there the leather gives.
             let Some((on, f)) = ["faulds", "belt"].iter().find_map(|n| of(n)).map(|i| (i, plates[i].1)) else { return Vec::new() };

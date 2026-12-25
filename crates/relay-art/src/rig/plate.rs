@@ -520,6 +520,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     }
     // A collar comes down from a neck onto shoulders, and ends short of where the arms begin, by the sheet as it is in the end.
     let (off, far, wing) = ((p.out + p.thick) as f32, (p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
+    // The broad plate of one lies nearly flat there: what its lower edge is let down goes out to the side.
+    let short = if p.yoke > 0. { 0.020 } else { 0.015 };
     for (i, at) in (0..ROUND).flat_map(|i| arms.iter().map(move |a| (i, *a))) {
         let a = (step(i, ROUND) * 2. - 1.) * half;
         let mut neck = None;
@@ -537,7 +539,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let past = dot(u, way);
             let u = sub(u, mul(way, past));
             // A belt goes round far below them, and something as wide as the shoulders from its start is no collar.
-            if past.abs() > len(u) * 0.8 || neck > len(u) * 0.95 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
+            if past.abs() > len(u) * 0.8 || neck > len(u) * 0.95 || dot(d, unit(u)) * (r + far) < len(u) - short { continue }
             edges.ends[1][i] = edges.ends[1][i].min(t - wing);
             break;
         }
@@ -582,6 +584,9 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         // What keeps to its edge keeps its breadth, whatever the width there: a border, corners.
         let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
         let half0 = half * mean;
+        // Where its two sides meet it is as near to its axis as it gets anywhere: a cuff's at its waist, where they would run into each other
+        // if they were kept apart by how wide it is as a whole.
+        let meet = if closed && !ball { (0..16).flat_map(|i| [-half, half].map(|a| (a, i))).map(|(a, i)| field.at(a, from + (to - from) * (v0 + (v1 - v0) * i as f32 / 15.)) + out).filter(|r| r.is_finite()).fold(mean, f32::min).max(mean * 0.4) } else { mean };
         // No deeper than a fifth of how far apart they are: on a finger's scale they would be crumpled foil.
         let flute = (p.flute as f32).min(half0 * 2. / p.flutes.max(1) as f32 * 0.2);
         // One with a wing is waisted between its cop and that, and each half of it keeps its border.
@@ -613,7 +618,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
                 let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
                 let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
-                let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
+                let shut = if closed { bead * 1.9 / meet.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
                 let shut = if !lapped { shut } else if s > 0. { -0.011 / mean.max(0.02) } else { shut * 0.4 };
                 let all = ((half - shut) * wide).max(half * 0.05);
                 let most = (all - cut / mean.max(0.02)).max(half * 0.05);
@@ -633,6 +638,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let (from, to) = edges.along(a.clamp(-half, half));
             // A collar cut short at a shoulder hangs down there by as much less.
             let left = if closed { ((to - from) / whole_way).clamp(0., 1.) } else { 1. };
+            // The broad plate of one lies flat there: a little further down is far out over the arm.
+            let left = if yoke > 0. { (1. - (1. - left) / (yoke * 0.6)).max(0.) } else { left };
             // The ends of the whole follow their outline; the joints between lames the mean of the two.
             let (top, low) = (read(&p.top, on) / if ball { mean } else { long }, read(&p.low, on) / if ball { mean } else { long });
             // A small point in the middle of each lame's lower edge, as a file leaves it.
@@ -641,7 +648,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // What a shoulder takes of a collar it takes of the broad plate that rests on it, and of the narrow ones above only what that lacks.
             let (to, give) = if yoke > 0. {
                 let c = (whole_way - (to - from)).max(0.);
-                let own = c.min(whole_way * yoke * 0.7);
+                // As much of it as leaves it still going down all the way: more, and it would turn back up under itself.
+                let own = c.min((whole_way - c) * yoke / (1.5 - yoke));
                 let x = ((whole - (1. - yoke)) / yoke).clamp(0., 1.);
                 (from + whole_way - (c - own), own * x * x * (2. - x))
             } else { (to, 0.) };
