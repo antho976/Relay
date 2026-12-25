@@ -307,6 +307,16 @@ impl Coat {
         Coat { back: dark(c, 0.62), side: c, belly: pale, leg: dark(c, 0.85), foot: dark(c, 0.55), face: dark(c, 0.9), cheek: pale, bridge: dark(c, 0.55), tip: dark(c, 0.35), mane: dark(c, 0.4), ink: dark(c, 0.16), sock: 1.6, saddle: 0.35, pattern: "plain" }
     }
 
+    /// A grey as hair has it. What colours hair is brown, so none is grey with less green in it than red and blue: a picker's
+    /// grey that is a little so (#81777a) is a lilac beast, more so where light goes from hair to hair. A colour that is
+    /// meant, a lilac or a pink one, stays as it is.
+    fn as_hair(c: Rgb) -> Rgb {
+        let (most, least) = (c.iter().copied().fold(1e-4, f64::max), c.iter().copied().fold(1., f64::min));
+        if c[2] <= c[1] || c[0] < c[1] { return c }
+        let gray = ((least / most - 0.72) / 0.14).clamp(0., 1.);
+        [c[0], c[1] + (((c[0] + c[2]) / 2. - c[1]).max(0.)) * gray, c[2] - (c[2] - c[1]).clamp(0., 0.06) * gray]
+    }
+
     /// A kind's own markings, as pale and as dark as they lie beside its sides, in another colour.
     fn dyed(kind: &str, c: Rgb) -> Coat {
         // Those whose markings are what they are known by; any other is darker above and paler below, as most are.
@@ -387,7 +397,7 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let mut c = match &k.coat {
         None => Coat::of(kind, coats(kind)[0]),
         Some(Ok(name)) => Coat::of(kind, name),
-        Some(Err(c)) => Coat::dyed(kind, *c),
+        Some(Err(c)) => Coat::dyed(kind, Coat::as_hair(*c)),
     };
     if let Some(m) = k.mane { c.mane = m; if kind == "horse" { c.tip = m } }
     let pattern = k.pattern.as_deref().unwrap_or(c.pattern);
@@ -644,3 +654,15 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
 
 /// More pixels where one looks: for the materials [`body`] paints.
 pub const DENSE: [(&str, f64); 10] = [("Whisker", 0.2), ("Head", 2.0), ("Eye", 5.), ("Teeth", 0.8), ("Mouth", 0.6), ("Fur", 0.75), ("Hair", 0.9), ("Membrane", 0.45), ("Horn", 1.2), ("Claw", 2.0)];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gray_coat_is_no_lilac_one_and_a_lilac_one_is() {
+        let c = Coat::as_hair(h("#81777a"));
+        assert!(c[1] >= c[2] && c[0] >= c[1] && c[0] - c[2] < 0.06, "{c:?}");
+        for own in ["#c090e0", "#8c8273", "#221f1f", "#6d3416", "#808890"] { assert_eq!(Coat::as_hair(h(own)), h(own), "{own}") }
+    }
+}

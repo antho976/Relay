@@ -75,6 +75,15 @@ pub struct Hide {
 }
 
 impl Hide {
+    /// How much of what lies under this skin is its coat, by how far that pushed it out.
+    pub fn fluff(&self, at: &[V3], tris: &[[u32; 3]]) -> f32 {
+        tris.iter().map(|t| {
+            let [a, b, c] = t.map(|v| at[v as usize]);
+            let mid = std::array::from_fn(|k| (a[k] + b[k] + c[k]) / 3.);
+            relay_mesh::math::len(relay_mesh::math::cross(sub(b, a), sub(c, a))) / 2. * self.plan.stuffed(mid, self.head.of_place(mid))
+        }).sum()
+    }
+
     pub fn new(r: &BeastRecipe) -> Result<Hide, String> {
         let p = r.plan()?;
         let h = Head::new(&p);

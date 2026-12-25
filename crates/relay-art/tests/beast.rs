@@ -458,6 +458,9 @@ fn its_measures_are_a_real_ones() {
     assert!((0.50..0.82).contains(&tail), "a lion's tail of {tail} of its height");
     let of = [kg(&wolf), kg(&lion), kg(&horse)];
     println!("tail {tail:.2}, wolf, lion and horse {of:.0?} kg");
+    // Nor does it weigh more for its coat: the layers a game has of it are no flesh, nor is what hair takes up under them.
+    let furred = made("f = Figure('SK_A')\nf.beast('wolf', height=.82, bulk=.75, muscle=.55, tris=12000)\nf.groom('fur', length=.1, thick=.3)\nf.done()\n").remove(0);
+    assert!(furred.fluff > 0.005 && !furred.hairy.is_empty() && (35. ..65.).contains(&kg(&furred)), "a wolf in its winter coat weighs {} kg, {} m3 of it hair", kg(&furred), furred.fluff);
     assert!((30. ..80.).contains(&of[0]) && (130. ..260.).contains(&of[1]) && (350. ..750.).contains(&of[2]), "{of:?} kg");
 }
 

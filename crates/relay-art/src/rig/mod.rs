@@ -274,6 +274,8 @@ pub struct Figure {
     pub pitch: f32,
     /// How much of its height is its high heels, once it stands in them; a file of it keeps both.
     pub high: f32,
+    /// How much of what its skin holds is its coat, cubic metres: a beast's lies in its hair, and that weighs nothing.
+    pub fluff: f32,
     /// Where the clips of each `locomotion()` lie in a blend space.
     pub blend: Vec<(String, Vec<set::Sample>)>,
     /// Parts there is a finer make of, for its pictures: by the `part` layer, with the slot of its material.
