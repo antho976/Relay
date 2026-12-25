@@ -116,6 +116,7 @@ impl Service {
             let c = f.need(Some(c)).map_err(fail)?;
             let mut m = motion::measure(&f.unhaired(), c);
             super::broken::with(&mut m.findings, super::broken::one(&f, c));
+            if let Some(i) = f.clips.iter().position(|x| x.name == c.name) { m.findings.extend(super::swing::wild(&f, i)) }
             m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = serde_json::to_value(&m).unwrap_or_default();
             let (bones, gaps) = (names(req.get("bones")), req.get("contacts").and_then(Value::as_array).cloned().unwrap_or_default());
@@ -147,9 +148,10 @@ impl Service {
         super::broken::with(&mut findings, still);
         // Strips of hair are open sheets beside the body: no hand is in it for being behind one.
         let own = f.unhaired();
-        let clips: Vec<Value> = f.clips.par_iter().zip(moving).map(|(c, seen)| {
+        let clips: Vec<Value> = f.clips.par_iter().zip(moving).enumerate().map(|(i, (c, seen))| {
             let mut m = motion::measure(&own, c);
             super::broken::with(&mut m.findings, seen);
+            m.findings.extend(super::swing::wild(f, i));
             m.ok = !m.findings.iter().any(|f| f.severity == crate::check::Severity::Error);
             let mut v = json!({"clip": m.clip, "seconds": m.seconds, "fps": m.fps, "ok": m.ok});
             if m.looped { v["looped"] = json!(true); }
