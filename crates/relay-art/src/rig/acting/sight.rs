@@ -89,7 +89,7 @@ impl<'a> Aim<'a> {
         let face: Vec<usize> = every((0..p.len()).filter(|v| { let q = p[*v]; motion::under(f, f.skin[*v][0].0 as usize, head) && q[0] * side_of > -0.02 * size && q[2] < e[2] - 0.012 * size && q[2] > e[2] - 0.125 * size && q[1] < d.rest[head].t[1] + 0.02 * size }).collect(), 60);
         // One held by its front too is nearer the body than one in two hands together.
         let ahead = mesh.positions.iter().map(|p| dot(at(*p), back)).fold(f32::MIN, f32::max);
-        let out = if d.two.is_some() && ahead > 0.30 * size { 0.60 } else { 0.90 };
+        let out = if d.two.is_some() && ahead > 0.30 * size { 0.50 } else { 0.90 };
         Some(Aim { d, k, set, sight, butt, out, eye, hollow, face, thing: grip::Thing::new(&mesh), own: wrist })
     }
 
@@ -172,7 +172,7 @@ impl<'a> Aim<'a> {
     fn solve(&mut self) -> Set {
         let long = self.butt.is_some();
         // How it is easiest, and how far each of it goes as readily as the rest.
-        let easy: Way = if self.d.two.is_none() { [34., 5., 8., 0., 2., 6., 2., 0., -2., 0., 0.] } else if long { [-22., 10., -4., -2., 6., 10., 12., -4., -9., 0., 0.] } else if self.out < 0.7 { [-24., 13., -4., 0., 5., 10., 10., -4., -8., 0., 0.] } else { [-8., 8., 0., 0., 3., 9., 5., 0., -3., 0., 0.] };
+        let easy: Way = if self.d.two.is_none() { [34., 5., 8., 0., 2., 6., 2., 0., -2., 0., 0.] } else if long { [-22., 10., -4., -2., 6., 10., 12., -4., -9., 0., 0.] } else if self.out < 0.7 { [-28., 17., -8., 4., 12., 6., 24., -6., -20., 0., 0.] } else { [-8., 8., 0., 0., 3., 9., 5., 0., -3., 0., 0.] };
         let give: Way = [12., 6., 8., 5., 6., 7., 8., 7., 7., 1.2, 1.4];
         let most: Way = [26., 12., 16., 12., 16., 14., 20., 18., 22., 3.5, 5.5];
         let cost = |w: &Way, close: bool| self.at(w, close).1 + (0..11).map(|i| ((w[i] - easy[i]) / give[i]).powi(2)).sum::<f32>() * 0.25;
@@ -218,7 +218,7 @@ impl<'a> Aim<'a> {
                 if c < best { best = c; s.arm[k] = [az, el, far, elbow]; s.wrist[k] = w; s.aim[k][4] = 0. }
             }
         };
-        put(k, wrist, q, if long { 34. } else if self.out < 0.7 { 28. } else { 14. }, &mut s);
+        put(k, wrist, q, if long { 34. } else if self.out < 0.7 { 10. } else { 14. }, &mut s);
         // The other hand where it is on it.
         if let Some(h) = d.f.holds.iter().find(|h| h.hand.side != k && h.on.as_ref().is_some_and(|o| o.follows)) {
             if let Some(on) = &h.on {

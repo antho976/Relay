@@ -298,6 +298,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     let hold = [30., 0., -66.];
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "gun", [(fore + 200.) / 2., 0., -22.]);
+    b.point("thumb_off", "gun", [(fore + 200.) / 2. + 34., 23., 4.]);
     b.point("muzzle", "gun", [e, 0., 0.]);
     b.point("eject", "gun", [130., -16., 2.]);
     b.bump([0., -16., -32.], [190., 16., 25.], 0.);
@@ -417,9 +418,10 @@ pub fn shotgun(g: &Gun, b: &mut Bench) -> Mounts {
     let second = swung(b.mill(&[[-39., -36., 1.], [-33., -36., 1.], [-34.4, -47., 8.], [-31.4, -56., 1.], [-34., -57.4, 1.], [-38.4, -48., 8.]], &[], [-2.4, 2.4], 0.7), [-36., 0., -38.], 1, 0.);
     b.rubbed("gun", "Bright", 0.8, second);
     if wrist { b.lean = 80. }
-    let hold = if wrist { [-84., 0., -16.] } else { [-64., 0., -74.] };
+    let hold = if wrist { [-64., 0., -16.] } else { [-64., 0., -74.] };
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "barrel", [end * 0.62, 0., -26.]);
+    b.point("thumb_off", "barrel", [end * 0.62 + 34., 24., -4.]);
     b.point("muzzle", "barrel", [l, 0., 0.]);
     b.point("eject", "barrel", [0., 0., 0.]);
     b.bump([-64., -25., -38.], [36., 25., 16.], 0.);
@@ -510,6 +512,7 @@ pub fn smg(g: &Gun, b: &mut Bench) -> Mounts {
     let hold = [37., 0., -64.];
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "gun", [fore - 64., 0., -30.]);
+    b.point("thumb_off", "gun", [fore - 30., 20., -4.]);
     b.point("muzzle", "gun", [l, 0., 0.]);
     b.point("eject", "gun", [111., -17., 3.]);
     b.bump([0., -17., -32.], [196., 17., 24.], 0.);
@@ -596,6 +599,7 @@ pub fn sniper(g: &Gun, b: &mut Bench) -> Mounts {
     let hold = [7., 0., -76.];
     b.point("grip_main", "gun", hold);
     b.point("grip_off", "gun", [300., 0., -42.]);
+    b.point("thumb_off", "gun", [334., 24., -14.]);
     b.point("muzzle", "gun", [e, 0., 0.]);
     b.point("eject", "gun", [134., -18., 8.]);
     b.bump([-8., -24., -52.], [fore, 24., 22.], 0.);
@@ -662,6 +666,12 @@ pub fn scifi(g: &Gun, b: &mut Bench) -> Mounts {
     b.guard("gun", "Steel", &[[92., -34., 0.], [88., -64., 8.], [78., -74., 10.], [30., -74., 12.], [10., -60., 5.], [10., -34., 0.]], &[[81., -42., 5.], [79., -61., 8.], [73., -67.4, 8.], [35., -67.4, 10.], [22., -54., 8.], [22., -42., 5.]], 6.6);
     b.trigger("gun", [54., -38.], 23., false);
     b.handle(g, [5., -33.], 15., 98.);
+    // What the other hand holds: a rest on under the coils, dark and ribbed, on a neck from the keel.
+    let rest = b.mill(&[[170., -22., 0.], [fore + 36., -19.4, 3.], [fore + 48., -25., 6.], [fore + 40., -37., 9.], [200., -42., 12.], [176., -40., 8.]], &[], [-16.4, 16.4], 4.4);
+    let ribs = (0..7).map(|i| { let x = 200. + i as f64 * 11.; b.mill(&[[x, -30., 1.], [x + 4.4, -30., 1.], [x + 4.4, -60., 0.], [x, -60., 0.]], &[], [-40., 40.], 0.) }).map(|r| cut(r, vec![b.block([100., -15., -36.], [400., 15., 0.], 1.)])).collect();
+    b.rubbed("gun", "Polymer", 0.5, cut(rest, ribs));
+    let post = b.block([fore + 20., -6., -24.], [fore + 31., 6., -13.], 1.);
+    b.add("gun", "Gear", post);
     // ---- the core in its bed, a rod of light in a cage that slides
     let core = b.rod([84., 0., 19.], To::Ahead, 5.2, 100., 1.2);
     b.add("gun", "Glow", core);
@@ -724,7 +734,8 @@ pub fn scifi(g: &Gun, b: &mut Bench) -> Mounts {
     let back = b.stock(g, -58., 0., 17., 170., 0.6);
     let hold = [-5., 0., -72.];
     b.point("grip_main", "gun", hold);
-    b.point("grip_off", "gun", [208., 0., -24.]);
+    b.point("grip_off", "gun", [240., 0., -36.]);
+    b.point("thumb_off", "gun", [272., 20., -10.]);
     b.point("muzzle", "gun", [l + 6., 0., 0.]);
     b.point("eject", "gun", [134., 0., 30.]);
     b.bump([-60., -20., -34.], [fore, 20., 31.], 0.);
@@ -732,5 +743,5 @@ pub fn scifi(g: &Gun, b: &mut Bench) -> Mounts {
     b.bump([88., -14., -110.], [140., 14., -40.], -7.);
     b.bump([-44., -14., -130.], [4., 14., -32.], -15.);
     if g.stock != "none" { b.bump([-232., -18., -106.], [-60., 18., 20.], 0.) }
-    Mounts { hold, sight: Some(("gun", [[-38., 70.], [37.6, 0.]])), muzzle: ("gun", [l + 6., 0.], 8.4), under: Some(("gun", [214., -22.])), side: Some(("gun", [226., 20., 4.])), sling: Some([[fore - 40., 0., -25.], back]) }
+    Mounts { hold, sight: Some(("gun", [[-38., 70.], [37.6, 0.]])), muzzle: ("gun", [l + 6., 0.], 8.4), under: Some(("gun", [236., -40.])), side: Some(("gun", [226., 20., 4.])), sling: Some([[fore - 40., 0., -25.], back]) }
 }
