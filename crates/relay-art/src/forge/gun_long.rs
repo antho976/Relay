@@ -195,7 +195,7 @@ pub fn rifle(g: &Gun, b: &mut Bench) -> Mounts {
     b.joint("bolt", "gun", [130., 0., 0.]);
     let bolt = b.plain().turned(&[[0., 98.], [11.6, 98.], [12.4, 99.], [12.4, 164.], [0., 164.]], [0., 0., 1.], To::Ahead);
     let bolt = cut(bolt, vec![b.block([112., -14., 9.5], [150., 14., 20.], 0.), b.turned_by(&[[0., 140.], [3.2, 140.], [3.2, 156.], [0., 156.]], [0., -12.6, 2.], To::Ahead, 8), b.turned_by(&[[12.7, 104.], [11.6, 104.8], [11.6, 107.2], [12.7, 108.], [20., 108.], [20., 104.], [12.7, 104.]], [0., 0., 1.], To::Ahead, 20)]);
-    b.rubbed("bolt", "Barrel", 0.6, bolt);
+    b.rubbed("bolt", "Bright", 0.6, bolt);
     let knob = b.turned(&[[0., 0.], [3., 0.], [3., 14.], [6.6, 15.], [7., 17.], [5.8, 21.], [7., 25.], [7., 30.], [5.6, 32.], [0., 32.]], [168., 6., 5.], To::Left);
     b.rubbed("bolt", "Gear", 0.8, knob);
     // ---- lower receiver, with the well and the bow
@@ -448,7 +448,7 @@ pub fn smg(g: &Gun, b: &mut Bench) -> Mounts {
     b.rail("gun", "Steel", [6., 190.], [0., 16.], To::Up);
     b.joint("bolt", "gun", [110., 0., 0.]);
     let bolt = cut(b.turned(&[[0., 88.], [12.2, 88.], [12.8, 89.], [12.8, 134.], [0., 134.]], [0., 0., 1.6], To::Ahead), vec![b.turned(&[[0., 110.], [3.4, 110.], [3.4, 126.], [0., 126.]], [0., -13., 2.4], To::Ahead)]);
-    b.rubbed("bolt", "Barrel", 0.6, bolt);
+    b.rubbed("bolt", "Bright", 0.6, bolt);
     // Its handle stands out on both sides, in a slot ahead of the port.
     for s in [1., -1.] {
         let knob = b.turned(&[[0., 0.], [3.2, 0.], [3.2, 13.], [6., 14.], [7.4, 17.], [6.4, 20.], [6.4, 22.], [7.4, 26.], [6., 29.], [0., 29.6]], [176., s * 6., 5.7], if s > 0. { To::Left } else { To::Right });

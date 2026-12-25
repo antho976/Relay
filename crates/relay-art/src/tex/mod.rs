@@ -603,11 +603,13 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let have = std::mem::take(&mut *baked.probes.lock().unwrap_or_else(|e| e.into_inner()));
     let missing: Vec<Field> = wanted.iter().filter(|w| !have.iter().any(|(f, _)| f == *w)).cloned().collect();
     let mut probes = have;
-    probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) }));
     let mut sharp: Vec<Field> = Vec::new();
     for x in painted.iter().flat_map(|m| &m.1.layers).chain(&t.over).flat_map(|l| l.fields()) {
-        x.each(&mut |x| if matches!(x, Field::Crease(_)) && !sharp.contains(x) { sharp.push(x.clone()) });
+        x.each(&mut |x| if matches!(x, Field::Crease(_) | Field::Ridge(_)) && !sharp.contains(x) { sharp.push(x.clone()) });
     }
+    // Where the edges are measured at every pixel, rays have only soft shade to tell: half as many a side do.
+    let rays = match t.size { n if !sharp.is_empty() => (n as usize / 4).max(256), 4096 => 1536, n => (n as usize / 2).max(256) };
+    probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, rays));
     probes.retain(|(f, _)| wanted.contains(f) || sharp.contains(f));
     sharp.retain(|w| !probes.iter().any(|(f, _)| f == w));
     probes.extend(crease::pictures(&model, &sharp, &baked.faces, t.size as usize));

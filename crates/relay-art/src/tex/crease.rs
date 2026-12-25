@@ -5,7 +5,8 @@
 use super::bake::Model;
 use super::field::{Field, Small};
 use rayon::prelude::*;
-use relay_mesh::math::{dot, len, mul, sub, V3};
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use relay_mesh::{EdgeKind, Edges, Mesh};
 use std::collections::HashMap;
 
@@ -14,20 +15,26 @@ const TURN: f32 = 0.835;
 /// Between two narrow faces less is one too, as where an edge was rounded in steps.
 const SOFT: f32 = 0.95;
 const NARROW: f32 = 0.0016;
+/// What stands across from a place nearer than a finger is thick keeps hands and all else off it: round a hole, in a slot.
+const SHUT: f32 = 0.018;
+/// An edge is looked at a piece at a time, each this long at most.
+const PIECE: f32 = 0.005;
 
 type Cell = (u32, i32, i32, i32);
 
 /// The sharp edges of a mesh, each filed under every cell of a grid it is within `reach` of.
-struct Lines { reach: f32, ends: Vec<[V3; 2]>, at: HashMap<Cell, Vec<u32>> }
+/// `free`: how freely each stands, 0 to 1.
+struct Lines { reach: f32, ends: Vec<[V3; 2]>, free: Vec<f32>, at: HashMap<Cell, Vec<u32>> }
 
 impl Lines {
-    fn new(m: &Mesh, reach: f32) -> Lines {
+    /// `open`: only as far as each stands free counts it, and its corners most.
+    fn new(m: &Mesh, reach: f32, open: bool) -> Lines {
+        let tree = open.then(|| Bvh::of(m));
         let e = Edges::new(m);
         let part = m.u32s("part");
         let normal: Vec<V3> = (0..m.faces()).map(|f| m.face_normal(f)).collect();
         let point = |c: u32| m.positions[m.corner_verts[c as usize] as usize];
-        let mut ends = Vec::new();
-        let mut at: HashMap<Cell, Vec<u32>> = HashMap::new();
+        let mut found: Vec<([V3; 2], [u32; 2], [(V3, V3); 2], u32)> = Vec::new();
         for i in 0..e.len() {
             if e.kind(m, i) != EdgeKind::Manifold { continue }
             let c = e.corners_of(i);
@@ -43,11 +50,41 @@ impl Lines {
             let long = len(sub(b, a)).max(1e-9);
             let wide = |f: u32| 2. * m.face_area(f as usize) / long;
             if turn > TURN && wide(f).min(wide(g)) > NARROW { continue }
+            // On each of its faces, away from it.
+            let (own, near) = (point(next(next(c[0]))), mul(sub(b, a), 1. / long));
+            let on = |p: V3| { let d = sub(p, a); unit(sub(d, mul(near, dot(d, near)))) };
+            let v = [c[0], next(c[0])].map(|c| m.corner_verts[c as usize]);
+            found.push(([a, b], v, [(nf, on(own)), (ng, on(far))], part.map_or(0, |p| p[f as usize])));
+        }
+        // Where three meet or more, it is a corner.
+        let mut meet: HashMap<u32, u32> = HashMap::new();
+        found.iter().flat_map(|x| x.1).for_each(|v| *meet.entry(v).or_default() += 1);
+        let pieces: Vec<Vec<([V3; 2], f32)>> = found.par_iter().map(|([a, b], v, sides, _)| {
+            let Some(tree) = &tree else { return vec![([*a, *b], 1.)] };
+            let long = len(sub(*b, *a));
+            let n = (long / PIECE).ceil().max(1.) as usize;
+            let along = unit(sub(*b, *a));
+            let q = |k: usize| add(*a, mul(sub(*b, *a), k as f32 / n as f32));
+            (0..n).filter_map(|k| {
+                let mid = mul(add(q(k), q(k + 1)), 0.5);
+                let seen = sides.map(|(out, on)| {
+                    let from = add(mid, add(mul(on, 4e-4), mul(out, 2e-4)));
+                    let ways = [out, add(out, mul(along, 0.6)), sub(out, mul(along, 0.6)), add(out, mul(on, 0.6)), sub(out, mul(on, 0.6))];
+                    ways.iter().filter(|w| tree.ray(from, unit(**w), SHUT).is_none()).count() as f32 / ways.len() as f32
+                });
+                let free = ((seen[0].min(seen[1]) - 0.35) / 0.60).clamp(0., 1.);
+                let corner = [(v[0], k as f32), (v[1], (n - 1 - k) as f32)].iter().any(|(v, off)| meet[v] > 2 && off * long / (n as f32) < PIECE * 0.9);
+                (free > 0.).then_some(([q(k), q(k + 1)], free * if corner && free > 0.9 { 1. } else { 0.92 }))
+            }).collect()
+        }).collect();
+        let (mut ends, mut free) = (Vec::new(), Vec::new());
+        let mut at: HashMap<Cell, Vec<u32>> = HashMap::new();
+        for (([a, b], much), p) in pieces.into_iter().zip(found.iter().map(|x| x.3)).flat_map(|(v, p)| v.into_iter().map(move |x| (x, p))) {
             let id = ends.len() as u32;
             ends.push([a, b]);
+            free.push(much);
             // Every cell along it, and those beside.
-            let steps = (long / reach).ceil() as usize;
-            let p = part.map_or(0, |p| p[f as usize]);
+            let steps = (len(sub(b, a)) / reach).ceil() as usize;
             for k in 0..=steps {
                 let t = k as f32 / steps.max(1) as f32;
                 let q: [i32; 3] = std::array::from_fn(|j| ((a[j] + (b[j] - a[j]) * t) / reach).floor() as i32);
@@ -57,30 +94,31 @@ impl Lines {
                 } } }
             }
         }
-        Lines { reach, ends, at }
+        Lines { reach, ends, free, at }
     }
 
     /// 1 on an edge, 0 as far as it reaches from any.
     fn near(&self, p: V3, part: u32) -> f32 {
         let q = p.map(|x| (x / self.reach).floor() as i32);
         let Some(v) = self.at.get(&(part, q[0], q[1], q[2])) else { return 0. };
-        let mut best = self.reach * self.reach;
+        let mut best = 0f32;
         for i in v {
             let [a, b] = self.ends[*i as usize];
             let (e, g) = (sub(b, a), sub(p, a));
             let t = (dot(e, g) / dot(e, e).max(1e-18)).clamp(0., 1.);
             let d = sub(g, mul(e, t));
-            best = best.min(dot(d, d));
+            let d = dot(d, d);
+            if d < self.reach * self.reach { best = best.max(self.free[*i as usize] * (1. - d.sqrt() / self.reach)) }
         }
-        1. - best.sqrt() / self.reach
+        best
     }
 }
 
-/// A picture of each `Field::Crease` that is asked for, as large as the one painted.
+/// A picture of each `Field::Crease` and `Field::Ridge` that is asked for, as large as the one painted.
 pub fn pictures(model: &Model, wanted: &[Field], faces: &[u32], side: usize) -> Vec<(Field, Small)> {
     wanted.iter().filter_map(|f| {
-        let Field::Crease(reach) = f else { return None };
-        let lines = Lines::new(model.mesh, *reach as f32);
+        let (reach, open) = match f { Field::Crease(r) => (r, false), Field::Ridge(r) => (r, true), _ => return None };
+        let lines = Lines::new(model.mesh, *reach as f32, open);
         let mut v = vec![0f32; side * side];
         v.par_chunks_mut(side).enumerate().for_each(|(y, row)| {
             for (x, out) in row.iter_mut().enumerate() {
@@ -109,11 +147,22 @@ mod tests {
     #[test]
     fn a_box_is_sharp_at_its_edges_alone() {
         let m = crate::shapes::shape_mesh(&crate::recipe::Shape::Box { size: [0.02, 0.03, 0.04], bev: 0., seg: 1 }, &Default::default()).unwrap().weld(1e-7).triangulate();
-        let l = Lines::new(&m, 0.002);
+        let l = Lines::new(&m, 0.002, false);
         let (lo, hi) = m.bounds().unwrap();
         let z = (lo[2] + hi[2]) / 2.;
         assert_eq!(l.ends.len(), 12);
         assert!(l.near([hi[0], hi[1], z], 0) > 0.99 && l.near([hi[0], 0., z], 0) == 0.);
         assert!((l.near([hi[0], hi[1] - 0.001, z], 0) - 0.5).abs() < 0.01);
+    }
+    #[test]
+    fn the_edges_of_a_slot_stand_less_free_than_those_outside() {
+        let one = |x: f32| { let mut m = crate::shapes::shape_mesh(&crate::recipe::Shape::Box { size: [0.02, 0.03, 0.04], bev: 0., seg: 1 }, &Default::default()).unwrap().weld(1e-7).triangulate(); let p: Vec<V3> = m.positions.iter().map(|p| [p[0] + x, p[1], p[2]]).collect(); m.positions = p.into(); m };
+        // Two blocks five millimetres apart.
+        let mut m = one(-0.0125);
+        m.append(&one(0.0125));
+        let l = Lines::new(&m, 0.002, true);
+        let (_, hi) = m.bounds().unwrap();
+        assert!(l.near([hi[0], hi[1], hi[2] - 0.012], 0) > 0.85);
+        assert!(l.near([0.0025, hi[1], hi[2] - 0.012], 0) < 0.5);
     }
 }

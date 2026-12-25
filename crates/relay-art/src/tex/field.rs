@@ -108,6 +108,8 @@ pub enum Field {
     Thin(f64),
     /// As `Edge`, but as sharp as the picture is: 1 on the very edge of a part, 0 so many metres from it.
     Crease(f64),
+    /// The same, but only where the edge stands free, and most at a corner: none round a hole, a port or a slot.
+    Ridge(f64),
     /// How far the height painted so far stands over, or lies under, what is `wide` round it: 1 at `by`.
     Raised { wide: f64, by: f64 },
     Sunk { wide: f64, by: f64 },
@@ -376,6 +378,8 @@ pub struct Batch {
     seamed: std::cell::OnceCell<Vec<super::sewn::Near>>,
     /// Which pixel.
     pub at: Vec<u32>,
+    /// It is some places of another, no longer side by side.
+    few: bool,
     /// Patterns already worked out here.
     had: std::cell::RefCell<Vec<(Pattern, Vec<f32>)>>,
     /// And how far off each line they are: a seam's puckers, thread and shade all ask.
@@ -387,6 +391,13 @@ pub struct Batch {
 }
 
 impl Batch {
+    /// These of its places alone, with what is known of them.
+    pub fn only(&self, i: &[usize]) -> Batch {
+        fn of<T: Copy>(v: &[T], i: &[usize]) -> Vec<T> { if v.is_empty() { Vec::new() } else { i.iter().map(|k| v[*k]).collect() } }
+        let had = self.had.borrow().iter().map(|(p, v)| (p.clone(), of(v, i))).collect();
+        Batch { px: self.px, p: of(&self.p, i), n: of(&self.n, i), flat: of(&self.flat, i), uv: of(&self.uv, i), part: of(&self.part, i), at: of(&self.at, i), few: true, had: std::cell::RefCell::new(had), ..Batch::default() }
+    }
+
     pub fn clear(&mut self) {
         self.p.clear();
         self.n.clear();
@@ -398,6 +409,7 @@ impl Batch {
         self.sewn.clear();
         self.seamed.take();
         self.at.clear();
+        self.few = false;
         self.had.get_mut().clear();
         self.lines.get_mut().clear();
         self.hide.get_mut().clear();
@@ -406,6 +418,18 @@ impl Batch {
 }
 
 impl Scene {
+    /// Whether each place is painted without a look at those beside it, so that some can be painted alone.
+    pub fn apart(&self) -> bool {
+        self.lines.is_empty() && self.stamps.is_empty() && self.seams.is_none() && self.strewn.is_empty() && self.naps.is_empty() && self.marks.is_empty() && self.courses.is_empty() && self.tile.is_none()
+    }
+
+    /// Which places of a batch a cover is on, when they are so few that it is quicker to paint them alone.
+    pub fn few(&self, cover: &[f32]) -> Option<Vec<usize>> {
+        if !self.apart() { return None }
+        let n = cover.iter().filter(|x| **x != 0.).count();
+        (n * 3 < cover.len()).then(|| (0..cover.len()).filter(|i| cover[*i] != 0.).collect())
+    }
+
     /// Off a line, along it and its side at each place; false when there is no such line.
     pub(super) fn line(&self, points: &Way, b: &Batch, mut each: impl FnMut(usize, f32, f32, f32)) -> bool {
         let Some(k) = self.lines.iter().position(|l| l.is(points)) else { return false };
@@ -595,7 +619,7 @@ impl Field {
                 let had = b.had.borrow().iter().find(|(q, _)| q == p).map(|(_, v)| out.copy_from_slice(v)).is_some();
                 if !had {
                     // And kept from the last painting of this layout.
-                    let kept = s.worked.iter().find(|(q, _)| q == p).map(|(_, w)| w);
+                    let kept = s.worked.iter().find(|(q, _)| q == p && !b.few).map(|(_, w)| w);
                     if !kept.is_some_and(|w| w.get(b, out)) {
                         p.run(b, s, out);
                         if let Some(w) = kept {
@@ -605,7 +629,7 @@ impl Field {
                     b.had.borrow_mut().push((p.clone(), out.to_vec()));
                 }
             }
-            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Crease(_) => match s.probes.iter().find(|(f, _)| f == self) {
+            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Crease(_) | Field::Ridge(_) => match s.probes.iter().find(|(f, _)| f == self) {
                 Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
                 None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
             },
@@ -729,10 +753,22 @@ impl Field {
                 let Some((first, rest)) = of.split_first() else { return out.fill(0.) };
                 first.run(b, s, out);
                 let mut two = vec![0.; n];
-                for f in rest {
+                for (i, f) in rest.iter().enumerate() {
                     // Nothing times anything is nothing: a mark the shape does not have costs no noise.
                     if *how == How::Mul && out.iter().all(|x| *x == 0.) {
                         break;
+                    }
+                    // And where it is something in a few places only, only they are asked of the rest.
+                    if *how == How::Mul && !matches!(f, Field::Num(_)) {
+                        if let Some(on) = s.few(out) {
+                            let few = b.only(&on);
+                            let mut two = vec![0.; on.len()];
+                            for f in &rest[i..] {
+                                f.run(&few, s, &mut two);
+                                on.iter().zip(&two).for_each(|(k, x)| out[*k] *= x);
+                            }
+                            break;
+                        }
                     }
                     // A number needs no row of its own.
                     if let Field::Num(x) = f {

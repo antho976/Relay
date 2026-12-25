@@ -573,6 +573,23 @@ pub fn paint(ask: &Ask, probes: Probes) -> Done {
                 if l.color.is_none() && l.rough.is_none() && l.metal.is_none() && l.glow.is_none() && l.alpha.is_none() && (l.grain.is_none() || lies.is_empty()) || !cover(l, b, &scene, m) {
                     continue;
                 }
+                if let Some(at) = scene.few(m).filter(|_| lies.is_empty() && l.alpha.is_none() && l.glow.is_none()) {
+                    let few = b.only(&at);
+                    if let Some(p) = &l.color {
+                        colour(p, &few, &scene, v, c);
+                        for (i, c) in at.iter().zip(c.iter()) {
+                            let (o, m) = (&mut col[*i], m[*i]);
+                            *o = std::array::from_fn(|k| o[k] + (if l.multiply { o[k] * c[k] } else { c[k] } - o[k]) * m);
+                        }
+                    }
+                    for (f, to) in [(&l.rough, &mut rough), (&l.metal, &mut metal)] {
+                        if let Some(f) = f {
+                            run(f, &few, &scene, v);
+                            at.iter().zip(v.iter()).for_each(|(i, v)| to[*i] += (v - to[*i]) * m[*i]);
+                        }
+                    }
+                    continue;
+                }
                 if let Some((tile, _)) = l.grain.filter(|_| !lies.is_empty()) {
                     lies.iter_mut().for_each(|(_, w)| w.iter_mut().zip(m.iter()).for_each(|(w, m)| *w *= 1. - m));
                     match lies.iter_mut().find(|l| l.0 == tile) {
