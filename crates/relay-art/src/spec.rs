@@ -517,6 +517,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
     pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
     grit: .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
+  tex.proud(size) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
   tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")

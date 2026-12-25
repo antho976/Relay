@@ -25,11 +25,21 @@ struct Hand { wear: f64, seed: u32 }
 impl Hand {
     fn cloud(&self, size: f64, k: u32) -> Field { Field::Noise(Pattern { octaves: 4, rough: 0.6, seed: self.seed.wrapping_mul(7919).wrapping_add(k), ..Pattern::new(Kind::Fbm, size) }) }
 
-    /// Where it rubs on hands, cloth and its own holster: thin along edges, broken up, more where it is handled; none in shelter.
-    fn edges(&self, wide: f64) -> Field {
-        let w = self.wear;
-        let edge = Field::Edge(wide) * (Field::Ao(0.02).step(0.35, 0.80) * 0.6 + Field::Num(0.4));
-        (edge + (self.cloud(0.022, 1) + Field::Num(-0.5)) * (0.30 + 0.6 * w) + (self.cloud(0.0028, 2) + Field::Num(-0.5)) * 0.45).step(0.60 - 0.42 * w, 0.76 - 0.42 * w) * (0.25 + 3. * w).min(1.)
+    /// How much hands, cloth and a holster rub it: outer corners alone, for they reach into no slot and no recess; some lengths of
+    /// one all day and others hardly, more on what is worked by hand. Goes over into the flat by degrees.
+    fn rubbed(&self, wide: f64) -> Field {
+        let touched = self.cloud(0.034, 1).step(0.40, 0.64) * 0.75 + Field::Num(0.25);
+        let handled = Field::mark("use") * 0.45 + Field::Num(0.75);
+        // Years of it reach the blunter corners too, still those of the whole gun alone.
+        let long = ((self.wear - 0.35) * 1.6).clamp(0., 1.);
+        let proud = if long > 0. { Field::Proud(0.012).max(Field::Proud(0.032) * long) } else { Field::Proud(0.012) };
+        (Field::Edge(wide * (0.65 + 1.2 * self.wear)) * proud * 1.8).most(1.) * touched * handled * (self.cloud(0.005, 2) * 1.5 + Field::Num(0.35))
+    }
+
+    /// Where that has taken the coat off: `at` 0 for its first signs, 1 for bare metal.
+    fn edges(&self, wide: f64, at: f64) -> Field {
+        let from = 0.02 + 0.10 * at + 0.30 * (1. - self.wear);
+        self.rubbed(wide).step(from, from + 0.26) * (0.2 + 2.6 * self.wear).min(1.)
     }
 
     /// Long thin scratches, a few.
@@ -51,12 +61,12 @@ impl Hand {
 
     /// A dyed or painted steel: its coat, gone to bright metal along the edges, scratched.
     fn finish(&self, c: Rgb, rough: f64, metal: f64, bare: Rgb) -> Vec<Layer> {
-        let handled = Field::Ao(0.02).step(0.55, 0.95) * self.cloud(0.030, 11).step(0.45, 0.75) * (0.15 + 0.5 * self.wear);
+        let handled = Field::Ao(0.02).step(0.55, 0.95) * self.cloud(0.030, 11).step(0.45, 0.75) * (0.15 + 0.7 * self.wear);
         vec![
             self.coat(c, rough, metal, 10),
             // Hands polish it before they take it off.
-            Layer { color: Some(Paint::One(by(c, 1.7))), rough: Some(Field::Num((rough - 0.14).max(0.22))), metal: Some(Field::Num(metal.max(0.4))), mask: Some(handled), ..Layer::default() },
-            Layer { color: Some(Paint::One(bare)), rough: Some(Field::Num(0.36)), metal: Some(Field::Num(1.)), mask: Some(self.edges(0.0026).max(self.scratches(12) * 0.7)), ..Layer::default() },
+            Layer { color: Some(Paint::One(by(c, 1.7))), rough: Some(Field::Num((rough - 0.14).max(0.22))), metal: Some(Field::Num(metal.max(0.4))), mask: Some(handled.max(self.edges(0.0045, 0.) * 0.8)), ..Layer::default() },
+            Layer { color: Some(Paint::One(bare)), rough: Some(Field::Num(0.40)), metal: Some(Field::Num(1.)), mask: Some((self.edges(0.0024, 1.) * 0.9).max(self.scratches(12) * 0.6)), ..Layer::default() },
             self.grime(),
         ]
     }
@@ -79,7 +89,7 @@ impl Hand {
         coat.height = Some(Field::Noise(Pattern { octaves: 2, seed: 31, ..Pattern::new(Kind::Fbm, 0.0013) }) * 3.5e-5);
         vec![
             coat,
-            Layer { color: Some(Paint::One(by(c, 1.55))), rough: Some(Field::Num(rough - 0.16)), mask: Some(self.edges(0.0026) * 0.75), fill: 0.6, ..Layer::default() },
+            Layer { color: Some(Paint::One(by(c, 1.55))), rough: Some(Field::Num(rough - 0.16)), mask: Some(self.edges(0.0036, 0.3) * 0.6), fill: 0.6, ..Layer::default() },
             self.grime(),
         ]
     }
@@ -156,13 +166,13 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     for m in has {
         let layers = match *m {
             "Steel" if steel.2 == 1. => o.bright(h(steel.0), steel.1),
-            "Steel" => o.finish(h(steel.0), steel.1, steel.2, h("#9c9da0")),
+            "Steel" => o.finish(h(steel.0), steel.1, steel.2, h("#95979a")),
             // What is painted by the pot has a black barrel; what is hung on a gun is black on any.
             "Barrel" if steel.2 == 1. => o.bright(h(steel.0), steel.1),
-            "Barrel" if steel.2 > 0. => o.finish(h(steel.0), steel.1, steel.2, h("#9c9da0")),
-            "Barrel" => o.finish(h("#303338"), 0.44, 0.5, h("#9c9da0")),
+            "Barrel" if steel.2 > 0. => o.finish(h(steel.0), steel.1, steel.2, h("#95979a")),
+            "Barrel" => o.finish(h("#303338"), 0.44, 0.5, h("#95979a")),
             // It has not been on it as long.
-            "Gear" => Hand { wear: w * 0.6, ..o }.finish(h("#303338"), 0.44, 0.5, h("#9c9da0")),
+            "Gear" => Hand { wear: w * 0.6, ..o }.finish(h("#303338"), 0.44, 0.5, h("#95979a")),
             "Bright" => o.bright(h(bare), 0.30),
             "Polymer" => polymer(false),
             "Rubber" => rubber(false),

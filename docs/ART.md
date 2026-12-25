@@ -569,7 +569,8 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **A gun that moves** is `figure.gun(..)`: each moving part has a bone where it turns or slides, hands, muzzle, ejection port and mounts are sockets,
   and `gun_act.rs` keys Fire, Reload and Inspect on those bones, by where the parts really go. The magazine leaves along its own well, the revolver's
   cylinder turns by one chamber, the hammer falls as the trigger ends its way. Fire and Reload leave the root still, for a hand to move.
-- **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel, gone at the edges by its wear; what the hand holds is a
+- **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel, gone by its wear at outer corners alone
+  (`Field::Proud`, `tex.proud`: rays down from a little over the surface miss it where a hand or a holster would meet a corner, and meet the walls of a slot); what the hand holds is a
   material of its own (`Grip`) with its hold painted in: stipple on polymer, diamonds on rubber and wood. Glass, the dot and what glows stay materials of their own.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Cut and chipped.** `tex.engrave(how="cut")` with no `metal=` is grooves in the metal's own colour, bright at the lips the graver left and black where the
