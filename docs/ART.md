@@ -480,15 +480,18 @@ pickup, truck, motorbike, armoured carrier, rowing boat, sailing ship, hovercraf
   are outlines on it, cut out with a gap of a few millimetres between them and a rim that is rolled in, so a panel line is geometry and catches light.
   Every point keeps the surface's own way out, not its triangles', so a reflection runs over a gap unbroken.
 - **What moves** (`rig.rs`). Each part that moves is on a bone that stands where it turns, and hangs on nothing else: `wheel_*` rolls on `hub_*`,
-  which steers and springs. Points (`seat_1_l`, `hand_l`, `muzzle`, `waterline`) are sockets for a driver, an effect, a sea.
+  which steers and springs. A ram, damper or cable is two bones, `ram_<what it moves>_*` on the body and `rod_*` on what moves, and a clip aims
+  each at the other (`Clips::rams`), so nothing comes apart. Points (`seat_1_l`, `hand_l`, `muzzle`, `waterline`) are sockets for a driver, an effect, a sea.
 - **States** (`coat.rs`, `wreck.rs`). *Clean* has wear on the edges that are touched, down to primer and metal. *Dirty* has mud thrown up from below,
-  dust on what faces up and what rain made of both. *Wrecked* changes the shape: blows push the sheet in and crease it (triangles are split there first),
-  glass is gone but for its shards, tyres are pressed flat, wheels, oars and masts are missing, planks are stove in, sails hang in rags; then soot
-  where it burnt, rust that starts at edges, and paint the sun has bleached. `seed` says where. The bones stay the same, so a clip for one fits the other.
-- **Clips** (`moves.rs`): `drive`, `steer`, and one for all that opens. They are ordinary clips; `f.clip()` adds more, and a game may turn the bones itself.
+  dust on what faces up and what rain made of both. *Wrecked* changes the shape: a blow (`hit`) folds the sheet in sharp creases that run from where it struck, holes have ragged lips and
+  ribs behind them, glass breaks in cracks from one point and stays where the frame holds it, the whole leans until it rests on the ground, tyres are pressed flat, wheels, oars and masts are missing, planks are stove in, sails hang in rags; then a burn
+  from its source outward (bare metal, black, blistered paint, soot upward), rust that starts at edges, and paint the sun has bleached. `seed` says where. The bones stay the same, so a clip for one fits the other.
+- **Insides** (`fit.rs`): vents, buttons, knobs, stalks, pedals, belts, visors and door cards that all cabins share; an engine, a troop bay or a cockpit is
+  built behind all that opens.
+- **Clips** (`moves.rs`): `drive`, `suspension`, `steer`, and one for all that opens. They are ordinary clips; `f.clip()` adds more, and a game may turn the bones itself.
 - **Paint** is a texture like any other (`f.texture()` after it replaces it), with a clear coat on what shines. Clean paint is `Paint`, any other `OldPaint`,
   because a coat holds for a material wherever it is used. `texture=False` leaves plain colours, for a quick look.
-- **For a game.** 46,000 to 130,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
+- **For a game.** 55,000 to 180,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
   Sparser versions at a half, a fifth and a sixteenth. Collision is one convex body a bone, as for any figure, or `collide="hull"` for a parked one.
 
 ## Animation

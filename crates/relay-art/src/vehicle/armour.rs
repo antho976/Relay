@@ -51,8 +51,52 @@ fn hatch(b: &mut Rig, bone: &str, f: &Frame, r: f64, round_: bool) {
     b.on("chassis", M::Steel);
 }
 
+/// The opening in its back, half as wide and as high as the ramp is, drawn `by` metres larger.
+fn doorway(by: f64) -> Vec<Q> { round(&[(-0.62 - by, 0.84 - by, 0.05), (0.62 + by, 0.84 - by, 0.05), (0.62 + by, 1.62 + by * 0.6, 0.06), (0.54 + by * 0.8, 1.84 + by, 0.06), (-0.54 - by * 0.8, 1.84 + by, 0.06), (-0.62 - by, 1.62 + by * 0.6, 0.06)], 4) }
+
+/// Where its troops sit: a floor to tread on, benches along both sides with belts, lamps, rails, boxes, a wall before it.
+fn bay(b: &mut Rig) {
+    let c = "chassis";
+    let (y0, y1) = (0.95, 3.06);
+    b.on(c, M::Second).block(&Frame::HERE, [-0.70, y0, 0.70], [0.70, y1, 0.80], 0.004);
+    for i in 0..15 { let y = mix(y0 + 0.10, y1 - 0.08, i as f64 / 14.); b.on(c, M::Steel).block(&Frame::HERE, [-0.40, y - 0.012, 0.80], [0.40, y + 0.012, 0.810], 0.003) }
+    b.on(c, M::Second).block(&Frame::HERE, [-1.06, y0 - 0.03, 0.72], [1.06, y0, 1.96], 0.);
+    b.on(c, M::Second).block(&Frame::HERE, [-1.02, y0, 1.925], [1.02, y1 - 0.03, 1.95], 0.);
+    // A door to the front with its wheel, boxes, an extinguisher.
+    b.on(c, M::Second).block(&Frame::HERE, [-0.30, y0, 0.86], [0.30, y0 + 0.03, 1.74], 0.012);
+    let w = Frame { o: [0., y0 + 0.075, 1.32], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] };
+    b.on(c, M::Steel).hoop(&w, &(0..=8).map(|i| { let a = std::f64::consts::TAU * i as f64 / 8.; [0.11 + 0.010 * a.cos(), 0.010 * a.sin()] }).collect::<Vec<_>>(), 24);
+    for a in 0..3 { let a = a as f64 * 2.094; b.on(c, M::Steel).rod(w.of([0., 0., -0.03]), w.of([0.108 * a.cos(), 0.108 * a.sin(), 0.]), 0.007, 6) }
+    b.on(c, M::Red).turned(&Frame::at([0.46, y0 + 0.10, 1.10]), &[[0.055, 0.], [0.062, 0.02], [0.062, 0.34], [0.03, 0.40], [0.02, 0.43]], 16);
+    b.on(c, M::Steel).block(&Frame::HERE, [0.38, y0, 1.22], [0.54, y0 + 0.17, 1.25], 0.004);
+    b.pair(|b| {
+        // The side: a lining, ribs, cable trays.
+        b.on(c, M::Second).slab(&Frame { o: [0., 0., 0.], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] }, &[[1.20, 1.16], [1.23, 1.16], [1.05, 1.93], [1.02, 1.93]], y0, y1 - 0.03, 0.);
+        b.on(c, M::Second).block(&Frame::HERE, [0.68, y0, 0.78], [0.72, y1, 1.06], 0.);
+        b.on(c, M::Second).block(&Frame::HERE, [0.68, y0, 1.04], [1.24, y1, 1.08], 0.006);
+        for i in 0..4 {
+            let y = y0 + 0.30 + 0.47 * i as f64;
+            cushion(b.on(c, M::Seat), &Frame::at([0.74, y, 1.17]), [0.44, 0.43, 0.10], 5., 14);
+            cushion(b.on(c, M::Seat), &Frame::at([1.02, y, 1.46]).turn(1, -13.), [0.08, 0.41, 0.46], 5., 14);
+            b.on(c, M::Steel).block(&Frame::HERE, [0.55, y - 0.20, 1.085], [0.93, y + 0.20, 1.115], 0.008);
+            for d in [-0.16, 0.16] { b.on(c, M::Steel).rod([0.57, y + d, 0.80], [0.57, y + d, 1.10], 0.012, 8) }
+            // Belts over the shoulders to a buckle in the lap.
+            for d in [-0.10, 0.10] { b.on(c, M::Trim).swept(&curve(&[[0.955, y + d, 1.70], [0.965, y + d, 1.52], [0.955, y + d * 0.7, 1.33], [0.84, y + d * 0.35, 1.245], [0.76, y, 1.235]], 3), &|_| boxed(-0.019, -0.002, 0.019, 0.002, 0.001), [-1., 0., 0.4], false) }
+            b.on(c, M::Metal).block(&Frame::at([0.755, y, 1.238]), [-0.028, -0.022, -0.006], [0.028, 0.022, 0.008], 0.003);
+        }
+        for y in [y0 + 0.06, y0 + 0.535, y0 + 1.005, y0 + 1.475, y0 + 1.95] { b.on(c, M::Second).swept(&[[1.185, y, 1.16], [1.005, y, 1.92]], &|_| boxed(-0.022, -0.02, 0.022, 0.02, 0.004), [0., 1., 0.], false) }
+        // Overhead: a rail to hold, a lamp in a cage, pipes.
+        b.on(c, M::Steel).tube(&curve(&[[0.42, y0 + 0.2, 1.925], [0.42, y0 + 0.2, 1.84], [0.42, y0 + 0.35, 1.825], [0.42, y1 - 0.55, 1.825], [0.42, y1 - 0.4, 1.84], [0.42, y1 - 0.4, 1.925]], 3), &|_| 0.013, 8);
+        for y in [1.55, 2.45] { b.on(c, M::Trim).block(&Frame::at([0.68, y, 1.905]), [-0.06, -0.14, 0.], [0.06, 0.14, 0.02], 0.004); b.on(c, M::Lamp).block(&Frame::at([0.68, y, 1.892]), [-0.045, -0.125, 0.], [0.045, 0.125, 0.014], 0.005) }
+        for (x, r) in [(0.90, 0.016), (0.95, 0.011)] { b.on(c, M::Rubber).tube(&[[x, y0, 1.895], [x, y1 - 0.1, 1.895]], &|_| r, 7) }
+        // Packs under the benches.
+        for (i, y) in [1.35, 1.95, 2.6].into_iter().enumerate() { b.on(c, if i == 1 { M::Paint } else { M::Cabin }).block(&Frame::HERE, [0.45, y - 0.17, 0.81], [0.66, y + 0.17, 1.02], 0.02) }
+    });
+}
+
 pub fn carrier(b: &mut Rig) {
     let c = "chassis";
+    let b_sides = b.sides(20, 4);
     b.bone(c, "root", [0., 0., 0.85], [0., 0., 1.]);
     let r = ribs();
     // ---- the hull itself, flat faces with rounded corners between them
@@ -80,7 +124,14 @@ pub fn carrier(b: &mut Rig) {
         let o: Vec<Q> = r[i].at.iter().map(|q| [q[0], q[1]]).chain(r[i].at.iter().rev().map(|q| [-q[0], q[1]])).collect();
         let o = super::car::dedup(o);
         let f = Frame { o: [0., r[i].y, 0.], x: [z, 0., 0.], y: [0., 0., 1.], z: [0., -z, 0.] };
-        b.on(c, M::Paint).slab(&f, &o, -0.05, 0., 0.006);
+        if i == 0 { b.on(c, M::Paint).slab(&f, &o, -0.05, 0., 0.006); continue }
+        // Its back has a doorway, thick at its edge, with a seal round it.
+        let door = doorway(0.);
+        b.on(c, M::Paint).plate(&f, &o, std::slice::from_ref(&door), 0.05, 0.004);
+        let at = |by: f64, y: f64| -> Vec<P> { doorway(by).iter().map(|q| f.of([q[0], q[1], y])).collect() };
+        b.on(c, M::Paint).loft(&[at(0.055, 0.), at(0.055, 0.022), at(0.012, 0.022), at(0., 0.014), at(0., -0.11), at(0.05, -0.11)].map(|l| l.into_iter().rev().collect::<Vec<_>>()), true, [false; 2]);
+        let seal: Vec<P> = doorway(0.030).iter().map(|q| f.of([q[0], q[1], 0.024])).collect();
+        b.on(c, M::Rubber).swept(&seal, &|_| disc(0., 0., 0.011, 6), [0., 1., 0.], true);
     }
     b.pair(|b| {
         // Slabs of more armour on its upper sides and its belly's slope.
@@ -172,12 +223,23 @@ pub fn carrier(b: &mut Rig) {
     b.on("gun", M::Steel).turned(&g, &[[0.075, 0.42], [0.075, 0.62], [0.058, 0.66], [0.050, 0.68], [0.046, 1.35], [0.042, 1.36], [0.038, 2.10], [0.040, 2.11]], n);
     b.on("gun", M::Steel).hoop(&g, &[[0.038, 2.10], [0.062, 2.12], [0.064, 2.16], [0.050, 2.18], [0.050, 2.22], [0.064, 2.24], [0.064, 2.30], [0.050, 2.32], [0.050, 2.36], [0.062, 2.38], [0.058, 2.44], [0.030, 2.44], [0.028, 2.30]], n);
     b.on("gun", M::Trim).turned(&g, &[[0.030, 2.30], [0.030, 2.305], [0., 2.306]], 12);
+    // A shroud of rubber where it leaves its mantlet, and the sleeve it slides back in.
+    let folds: Vec<Q> = (0..=10).map(|i| [if i % 2 == 0 { 0.112 } else { 0.092 } - 0.0016 * i as f64, 0.40 + 0.017 * i as f64]).collect();
+    b.on("gun", M::Rubber).turned(&g, &[vec![[0.13, 0.385], [0.13, 0.40]], folds].concat(), n);
+    b.on("gun", M::Paint).turned(&g, &[[0.070, 0.56], [0.076, 0.57], [0.076, 0.86], [0.070, 0.87], [0.062, 0.875], [0.062, 0.96], [0.054, 0.97]], n);
     b.on("gun", M::Steel).turned(&g.move_([0.13, 0.03, 0.]), &[[0.028, 0.40], [0.028, 0.60], [0.016, 0.62], [0.016, 0.98], [0.022, 0.99], [0.022, 1.06]], 12);
     b.point("muzzle", "gun", g.of([0., 0., 2.45]), [90., 0., 0.]);
     // Sight, smoke pots, hatch with its ring of periscopes, aerials, a basket.
-    b.on(t, M::Paint).block(&Frame::at([-0.42, -0.02, 2.46]), [-0.13, -0.17, 0.], [0.13, 0.17, 0.24], 0.025);
-    b.on(t, M::Glass).block(&Frame::at([-0.42, -0.02, 2.46]), [-0.09, -0.182, 0.08], [0.09, -0.168, 0.20], 0.004);
-    b.on(t, M::Trim).block(&Frame::at([-0.42, -0.02, 2.46]), [-0.105, -0.176, 0.065], [0.105, -0.165, 0.215], 0.004);
+    // The sight on a turning foot: a hood over two windows set deep, bolts round its face, a cable into the roof.
+    let f = Frame::at([-0.42, -0.02, 2.46]);
+    b.on(t, M::Steel).turned(&f, &[[0.125, 0.], [0.125, 0.018], [0.105, 0.022], [0.105, 0.045]], b_sides);
+    b.on(t, M::Paint).block(&f, [-0.13, -0.13, 0.04], [0.13, 0.17, 0.26], 0.025);
+    b.on(t, M::Paint).loft(&[-0.13, -0.215].map(|y| { let o = boxed(-0.128, 0.052, 0.128, 0.255, 0.02); let i = boxed(-0.112, 0.066, 0.112, 0.238, 0.014); let _ = &i; o.iter().map(|q| f.of([q[0], y, q[1] + if y < -0.2 && q[1] < 0.15 { 0.05 } else { 0. }])).collect::<Vec<P>>() }), true, [false; 2]);
+    b.on(t, M::Trim).loft(&[-0.215, -0.13].map(|y| boxed(-0.118, 0.062, 0.118, 0.245, 0.014).iter().map(|q| f.of([q[0], y, q[1] + if y < -0.2 && q[1] < 0.15 { 0.05 } else { 0. }])).collect::<Vec<P>>()), true, [false; 2]);
+    b.on(t, M::Trim).block(&f, [-0.118, -0.138, 0.062], [0.118, -0.128, 0.245], 0.);
+    for (x, w) in [(-0.045, 0.055), (0.068, 0.034)] { let g = Frame { o: f.of([x, -0.140, 0.155]), x: [1., 0., 0.], y: [0., 0., 1.], z: [0., -1., 0.] }; b.on(t, M::Steel).hoop(&g, &[[w, 0.], [w, 0.016], [w * 0.88, 0.018], [w * 0.84, 0.004]], b_sides); b.on(t, M::Glass).turned(&g, &[[w * 0.86, 0.004], [w * 0.6, 0.010], [0., 0.013]], b_sides) }
+    for (x, z) in [(-0.105, 0.075), (0.105, 0.075), (-0.105, 0.235), (0.105, 0.235)] { b.on(t, M::Steel).stud(f.of([x, 0.172, z]), [0., 1., 0.], 0.008, 6) }
+    b.on(t, M::Rubber).tube(&curve(&[f.of([0.13, 0.08, 0.12]), f.of([0.19, 0.09, 0.12]), f.of([0.20, 0.12, 0.04]), f.of([0.20, 0.16, -0.01])], 4), &|_| 0.011, 7);
     let f = Frame::at([0.26, 0.55, 2.46]);
     b.on(t, M::Paint).turned(&f, &[[0.36, 0.], [0.36, 0.06], [0.33, 0.08], [0.30, 0.08], [0.30, 0.02]], 32);
     for i in 0..7 { let g = f.turn(2, i as f64 * 45. - 45.).move_([0., -0.335, 0.075]); b.on(t, M::Paint).block(&g, [-0.07, -0.04, -0.02], [0.07, 0.05, 0.06], 0.012); b.on(t, M::Glass).block(&g, [-0.052, -0.046, 0.005], [0.052, -0.037, 0.046], 0.003) }
@@ -206,15 +268,38 @@ pub fn carrier(b: &mut Rig) {
     }
     let f = Frame::at([0., -0.92, 1.99]);
     b.on(c, M::Paint).block(&f, [-0.20, -0.22, 0.], [0.20, 0.22, 0.05], 0.012);
-    for i in 0..9 { b.on(c, M::Steel).block(&f.move_([0., -0.17 + 0.0425 * i as f64, 0.055]).turn(0, 35.), [-0.17, -0.015, -0.002], [0.17, 0.015, 0.003], 0.001) }
+    b.on(c, M::Trim).block(&f, [-0.18, -0.20, 0.046], [0.18, 0.20, 0.052], 0.);
+    for (x0, y0, x1, y1) in [(-0.20, -0.22, 0.20, -0.195), (-0.20, 0.195, 0.20, 0.22), (-0.20, -0.20, -0.175, 0.20), (0.175, -0.20, 0.20, 0.20)] { b.on(c, M::Paint).block(&f, [x0, y0, 0.045], [x1, y1, 0.098], 0.004) }
+    for i in 0..8 { b.on(c, M::Paint).block(&f.move_([0., -0.165 + 0.047 * i as f64, 0.076]).turn(0, 38.), [-0.178, -0.017, -0.0025], [0.178, 0.017, 0.0025], 0.001) }
+    bay(b);
     // ---- a ramp at the back, with a door in it
-    b.bone("ramp", c, [0., 3.12, 0.78], [1., 0., 0.]);
+    b.bone("ramp", c, [0., 3.145, 0.78], [1., 0., 0.]);
     let f = Frame { o: [0., 3.12, 0.], x: [-1., 0., 0.], y: [0., 0., 1.], z: [0., 1., 0.] };
-    b.on("ramp", M::Paint).slab(&f, &[[-0.68, 0.80], [0.68, 0.80], [0.80, 1.20], [0.68, 1.86], [-0.68, 1.86], [-0.80, 1.20]], 0.012, 0.065, 0.012);
-    b.on("ramp", M::Paint).slab(&f, &boxed(-0.36, 0.95, 0.36, 1.74, 0.08), 0.06, 0.088, 0.010);
-    for z in [1.10, 1.58] { b.on("ramp", M::Steel).rod([0.40, 3.21, z - 0.07], [0.40, 3.21, z + 0.07], 0.022, 10); b.on("ramp", M::Steel).block(&Frame::at([0.33, 3.212, z]), [-0.08, -0.006, -0.035], [0.08, 0.008, 0.035], 0.004) }
-    b.on("ramp", M::Steel).tube(&curve(&[[-0.28, 3.205, 1.28], [-0.28, 3.26, 1.29], [-0.28, 3.26, 1.44], [-0.28, 3.205, 1.45]], 3), &|_| 0.011, 8);
-    for x in [-0.55, 0.55] { b.on(c, M::Steel).rod([x - 0.10, 3.17, 0.77], [x + 0.10, 3.17, 0.77], 0.035, 12) }
+    b.on("ramp", M::Paint).slab(&f, &doorway(0.075), 0.034, 0.085, 0.012);
+    // Its inner side: a frame of ribs that goes into the doorway, bars to tread on, and rubber in between.
+    b.on("ramp", M::Second).slab(&f, &doorway(-0.035), 0.012, 0.036, 0.004);
+    for x in [-0.42, 0.42] { b.on("ramp", M::Second).block(&f, [x - 0.03, 0.88, -0.032], [x + 0.03, 1.80, 0.014], 0.006) }
+    for i in 0..10 { let z = 0.90 + 0.095 * i as f64; b.on("ramp", M::Steel).block(&f, [-0.38, z - 0.014, -0.022], [0.38, z + 0.014, 0.014], 0.005) }
+    for z in [1.0, 1.70] { b.on("ramp", M::Second).block(&f, [-0.54, z - 0.03, -0.026], [-0.45, z + 0.03, 0.014], 0.005); b.on("ramp", M::Second).block(&f, [0.45, z - 0.03, -0.026], [0.54, z + 0.03, 0.014], 0.005) }
+    b.on("ramp", M::Paint).slab(&f, &boxed(-0.36, 0.95, 0.36, 1.74, 0.08), 0.08, 0.108, 0.010);
+    for z in [1.10, 1.58] { b.on("ramp", M::Steel).rod([0.40, 3.23, z - 0.07], [0.40, 3.23, z + 0.07], 0.022, 10); b.on("ramp", M::Steel).block(&Frame::at([0.33, 3.232, z]), [-0.08, -0.006, -0.035], [0.08, 0.008, 0.035], 0.004) }
+    b.on("ramp", M::Steel).tube(&curve(&[[-0.28, 3.225, 1.28], [-0.28, 3.28, 1.29], [-0.28, 3.28, 1.44], [-0.28, 3.225, 1.45]], 3), &|_| 0.011, 8);
+    // Hinges: knuckles by turns on the hull and on the ramp, on one pin.
+    for x in [-0.46, 0.46] {
+        for (i, dx) in [-0.10, -0.05, 0., 0.05, 0.10].into_iter().enumerate() {
+            let own = if i % 2 == 0 { c } else { "ramp" };
+            b.on(own, M::Steel).rod([x + dx - 0.023, 3.145, 0.78], [x + dx + 0.023, 3.145, 0.78], 0.034, 12);
+            let (y0, z0, y1, z1) = if i % 2 == 0 { (3.10, 0.735, 3.145, 0.765) } else { (3.15, 0.78, 3.20, 0.90) };
+            b.on(own, M::Steel).block(&Frame::HERE, [x + dx - 0.021, y0, z0], [x + dx + 0.021, y1, z1], 0.006);
+        }
+        b.on(c, M::Metal).rod([x - 0.15, 3.145, 0.78], [x + 0.15, 3.145, 0.78], 0.012, 8);
+    }
+    // Two cables let it down.
+    for (x, tag) in [(0.565, "l"), (-0.565, "r")] {
+        cable(b, c, "ramp", tag, [x, 2.98, 1.70], [x, 3.10, 1.70], 0.008, 1.79);
+        b.on(c, M::Second).block(&Frame::HERE, [x - 0.03, 2.95, 1.73], [x + 0.03, 3.02, 1.94], 0.004);
+        for s in [-1., 1.] { b.on("ramp", M::Second).block(&Frame::HERE, [x + s * 0.022 - 0.005, 3.08, 1.67], [x + s * 0.022 + 0.005, 3.16, 1.73], 0.003) }
+    }
     // Exhaust with its heat shield along the right.
     let s = b.on(c, M::Steel);
     s.tube(&curve(&[[-1.22, -1.05, 1.62], [-1.36, -0.95, 1.60], [-1.40, -0.75, 1.60], [-1.40, 0.35, 1.60], [-1.42, 0.55, 1.63], [-1.52, 0.70, 1.72]], 5), &|_| 0.055, 12);
@@ -226,7 +311,7 @@ pub fn carrier(b: &mut Rig) {
     s.slab(&Frame { o: [1.19, 0.02, 1.74], x: [0., 1., 0.], y: [0.34, 0., 0.94], z: [0.94, 0., -0.34] }, &round(&[(-0.26, -0.10, 0.06), (0.08, -0.11, 0.02), (0.12, 0., 0.0), (0.08, 0.11, 0.02), (-0.26, 0.10, 0.06)], 3), -0.004, 0.004, 0.001);
     for y in [0.35, 1.05] { s.block(&Frame::at([1.18, y, 1.74]).turn(1, 20.), [-0.03, -0.02, -0.035], [0.028, 0.02, 0.035], 0.005) }
     // ---- six wheels, each on its own arm
-    let w = Wheel { r: 0.56, wide: 0.36, rim: 0.275, tread: Tread::Rough, kind: Rim::Truck, disc: 0. };
+    let w = Wheel { r: 0.56, wide: 0.36, rim: 0.275, tread: Tread::Rough, kind: Rim::Army, disc: 0. };
     b.pair(|b| for (n, y) in [("front_l", -1.86), ("middle_l", -0.10), ("rear_l", 1.95)] {
         let (x, z) = (1.14, 0.56);
         let hub = format!("hub_{n}");
@@ -255,8 +340,8 @@ pub fn walked3(l: &[P], step: f64) -> Vec<P> {
 pub fn jerry(b: &mut Rig, bone: &str, f: &Frame) {
     let g = Frame { o: f.o, x: f.x, y: f.z, z: mul(f.y, -1.) };
     let o = round(&[(-0.17, 0., 0.03), (0.17, 0., 0.03), (0.17, 0.40, 0.03), (0.06, 0.46, 0.03), (-0.17, 0.46, 0.03)], 3);
-    b.on(bone, M::Second).slab(&g, &o, -0.17, -0.01, 0.018);
-    let s = b.on(bone, M::Second);
+    b.on(bone, M::Paint).slab(&g, &o, -0.17, -0.01, 0.018);
+    let s = b.on(bone, M::Paint);
     for (a, c) in [([-0.13, 0.06], [0.13, 0.40]), ([0.13, 0.06], [-0.13, 0.40])] { s.swept(&[g.of([a[0], a[1], -0.172]), g.of([c[0], c[1], -0.172])], &|_| boxed(-0.011, -0.006, 0.011, 0.006, 0.004), g.z, false) }
     for x in [-0.045, 0.02, 0.085] { s.tube(&curve(&[g.of([x - 0.10, 0.455, -0.09]), g.of([x - 0.09, 0.50, -0.09]), g.of([x + 0.01, 0.50, -0.09]), g.of([x + 0.02, 0.455, -0.09])], 2), &|_| 0.008, 6) }
     b.on(bone, M::Steel).turned(&Frame { o: g.of([0.12, 0.425, -0.09]), x: g.x, y: g.z, z: g.y }, &[[0.032, 0.], [0.032, 0.035], [0.026, 0.045], [0., 0.046]], 12);

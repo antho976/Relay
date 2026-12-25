@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 pub enum Tread { Road, Rough, Truck, Bike }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Rim { Alloy, Steel, Truck, Spokes, Cast }
+pub enum Rim { Alloy, Steel, Truck, Army, Spokes, Cast }
 
 #[derive(Clone, Copy)]
 pub struct Wheel { pub r: f64, pub wide: f64, pub rim: f64, pub tread: Tread, pub kind: Rim, pub disc: f64 }
@@ -22,10 +22,10 @@ fn tyre(s: &mut Shell, f: &Frame, w: &Wheel, pitches: usize, n: usize) {
     if w.tread == Tread::Bike {
         // Round across, cut by slanting grooves.
         let m = 9;
-        let deep = r * 0.016;
+        let deep = r * 0.021;
         for side in [-1., 1.] {
-            let (k, per) = (pitches, 4);
-            let col: Vec<(f64, bool)> = (0..k).flat_map(|i| [0., 0.10, 0.16, 0.94].iter().enumerate().map(move |(j, c)| (((i as f64 + c) / k as f64) * TAU, j < 2 && j + 1 < per)).collect::<Vec<_>>()).collect();
+            let (k, per) = (pitches, 6);
+            let col: Vec<(f64, bool)> = (0..k).flat_map(|i| [0., 0.09, 0.15, 0.42, 0.68, 0.94].iter().enumerate().map(move |(j, c)| (((i as f64 + c) / k as f64) * TAU, j < 2 && j + 1 < per)).collect::<Vec<_>>()).collect();
             let rows: Vec<Vec<P>> = (0..=m).map(|j| {
                 let t = j as f64 / m as f64;
                 let a = t * 1.45;
@@ -117,10 +117,12 @@ fn rim(b: &mut Rig, bone: &str, f: &Frame, w: &Wheel) {
             let v = f.move_([r - 0.026, 0., face * 0.6]);
             b.on(bone, M::Rubber).rod(v.o, v.of([-0.012, 0., 0.030]), 0.0035, 6);
         }
-        Rim::Steel | Rim::Truck => {
-            let truck = w.kind == Rim::Truck;
+        Rim::Steel | Rim::Truck | Rim::Army => {
+            let truck = w.kind != Rim::Steel;
+            // Painted as the rest of it, where it is no road wheel.
+            let metal = if w.kind == Rim::Army { M::Paint } else { M::Metal };
             let lip = [bead(h * 0.70, 1.), [r + 0.010, h * 0.86], [r + 0.002, h * 0.90], [r - 0.010, h * 0.88], [r - 0.020, h * 0.72], [r - 0.040, h * 0.45], [r - 0.050, 0.], [r - 0.030, -h * 0.72], [r + 0.004, -h * 0.88], bead(-h * 0.7, 1.)];
-            b.on(bone, M::Metal).hoop(f, &lip, n);
+            b.on(bone, metal).hoop(f, &lip, n);
             // A dished disc with holes to lift it by.
             let z = |q: f64| { let t = q / r; if truck { mix(h * 0.30, -h * 0.10, ease(0.45, 0.95, t)) + h * 0.12 * ease(0.52, 0.44, t) } else { h * (0.36 + 0.22 * ease(0.30, 0.46, t) - 0.42 * ease(0.62, 0.98, t)) } };
             let holes = if truck { 8 } else { 10 };
@@ -129,7 +131,7 @@ fn rim(b: &mut Rig, bone: &str, f: &Frame, w: &Wheel) {
             let l = Lay { step: r * 0.16 * b.coarse, gap: 0., r: 0.003, deep: 0.007, back: true, ..Lay::default() };
             let mut all: Vec<Vec<Q>> = (0..holes).map(hole).collect();
             all.push(disc(0., 0., r * 0.24, 16));
-            b.on(bone, M::Metal).panel(&s, &disc(0., 0., r - if truck { 0.046 } else { 0.034 }, n), &all, &l);
+            b.on(bone, metal).panel(&s, &disc(0., 0., r - if truck { 0.046 } else { 0.034 }, n), &all, &l);
             let c = z(0.);
             let hub = if truck { 0.075 * r / 0.28 } else { 0.03 };
             b.on(bone, if truck { M::Steel } else { M::Trim }).turned(f, &[[r * 0.25, c - 0.05], [r * 0.25, c + 0.004], [r * 0.225, c + hub * 0.75], [r * 0.20, c + hub * 0.95], [r * 0.12, c + hub], [0., c + hub * 1.02]], n / 2);
@@ -145,7 +147,7 @@ pub fn wheel(b: &mut Rig, name: &str, at: P, w: &Wheel, twin: bool) {
     let (hub, bone) = (format!("hub_{name}"), format!("wheel_{name}"));
     let f = Frame::axle(at);
     let pitches = b.sides(match w.tread { Tread::Road => 46, Tread::Rough => 26, Tread::Bike => 26, Tread::Truck => 40 }, 2);
-    let n = b.sides(40, 4);
+    let n = b.sides(56, 4);
     tyre(b.on(&bone, M::Rubber), &f, w, pitches, n);
     rim(b, &bone, &f, w);
     if twin {
@@ -184,6 +186,70 @@ pub fn strut(s: &mut Shell, coil: &mut Shell, a: P, b: P, r: f64, wire: f64, tur
     coil.tube(&line, &|_| wire, 6);
 }
 
+/// A ram between a place on `parent` and one on what it moves: the barrel turns about the one, the rod about the other, and
+/// the rod goes into the barrel as far as they are near. The clips aim both.
+pub fn ram(b: &mut Rig, parent: &str, moves: &str, tag: &str, from: P, to: P, r: f64) {
+    let about = b.bones.iter().find(|k| k.name == moves).map_or([1., 0., 0.], |k| k.about);
+    let (barrel, rod) = (format!("ram_{moves}_{tag}"), format!("rod_{moves}_{tag}"));
+    b.bone(&barrel, parent, from, about);
+    b.bone(&rod, moves, to, about);
+    let l = len(sub(to, from));
+    let f = Frame::along(from, sub(to, from), about);
+    let n = b.sides(14, 2);
+    b.on(&barrel, M::Steel).turned(&f, &[[r * 0.5, 0.], [r, r * 0.4], [r, l * 0.67], [r * 1.12, l * 0.675], [r * 1.12, l * 0.70], [r * 0.6, l * 0.71]], n);
+    b.on(&barrel, M::Rubber).tube(&curve(&[f.of([r * 0.9, 0., l * 0.10]), f.of([r * 1.9, 0., l * 0.14]), f.of([r * 1.7, r, l * 0.3]), f.of([r * 1.0, r * 0.4, l * 0.45])], 3), &|_| r * 0.22, 6);
+    let g = Frame::along(to, sub(from, to), about);
+    b.on(&rod, M::Metal).turned(&g, &[[r * 0.45, 0.], [r * 0.48, r * 0.5], [r * 0.48, l * 0.93], [r * 0.4, l * 0.935]], n);
+    for (bone, at) in [(&barrel, from), (&rod, to)] {
+        let e = Frame::along(at, about, [0., 0.3, 1.]);
+        b.on(bone, M::Steel).turned(&e, &[[r * 0.95, -r * 0.7], [r * 0.95, r * 0.7]], n);
+        b.on(bone, M::Metal).turned(&e, &[[r * 0.42, -r * 1.5], [r * 0.42, r * 1.5]], 10);
+    }
+}
+
+/// A damper with its spring between an eye on `parent` and one on what swings, each on its bolt: the upper half turns about the
+/// one, the lower with the coil about the other. The clips aim both, as they do a ram.
+pub fn shock(b: &mut Rig, parent: &str, moves: &str, tag: &str, from: P, to: P, r: f64) {
+    let about = b.bones.iter().find(|k| k.name == moves).map_or([1., 0., 0.], |k| k.about);
+    let (head, foot) = (format!("ram_{moves}_{tag}"), format!("rod_{moves}_{tag}"));
+    b.bone(&head, parent, from, about);
+    b.bone(&foot, moves, to, about);
+    let (l, n) = (len(sub(to, from)), b.sides(18, 4));
+    let (f, g) = (Frame::along(from, sub(to, from), about), Frame::along(to, sub(from, to), about));
+    b.on(&head, M::Trim).turned(&f, &[[r * 0.45, r * 0.3], [r * 0.45, r * 0.8], [r * 1.14, r * 1.0], [r * 1.16, r * 1.3], [r * 1.12, r * 2.6], [r * 1.04, r * 2.6], [r * 1.02, r * 1.4]], n);
+    b.on(&head, M::Metal).turned(&f, &[[r * 0.30, r * 1.2], [r * 0.30, l * 0.72]], n / 2);
+    b.on(&foot, M::Metal).turned(&g, &[[r * 0.45, r * 0.3], [r * 0.45, r * 0.9], [r * 1.10, r * 1.1], [r * 1.10, r * 1.35], [r * 0.62, r * 1.5], [r * 0.62, l * 0.42], [r * 0.52, l * 0.425], [r * 0.32, l * 0.43]], n);
+    for k in 0..3 { b.on(&foot, M::Steel).hoop(&g, &[[r * 0.62, r * (1.9 + 0.35 * k as f64)], [r * 0.95, r * (1.95 + 0.35 * k as f64)], [r * 0.95, r * (2.1 + 0.35 * k as f64)], [r * 0.62, r * (2.15 + 0.35 * k as f64)]], n) }
+    let (z0, z1, turns) = (r * 3.0, l - r * 1.5, 8.5);
+    let m = b.sides(130, 40);
+    b.on(&foot, M::Second).tube(&(0..=m).map(|i| { let t = i as f64 / m as f64; let a = t * turns * TAU; g.of([r * 0.86 * a.cos(), r * 0.86 * a.sin(), mix(z0, z1, t)]) }).collect::<Vec<_>>(), &|_| r * 0.15, 7);
+    for (bone, at) in [(&head, from), (&foot, to)] {
+        let e = Frame::along(at, about, [0., 0.3, 1.]);
+        b.on(bone, M::Metal).turned(&e, &[[r * 0.42, -r * 0.42], [r * 0.52, -r * 0.36], [r * 0.52, r * 0.36], [r * 0.42, r * 0.42]], n);
+        b.on(bone, M::Rubber).turned(&e, &[[r * 0.36, -r * 0.5], [r * 0.36, r * 0.5]], n);
+    }
+}
+
+/// A cable that lets something down: it runs from an eye on what moves over a wheel in its block, and `long` metres of it lie
+/// behind that when it is shut. The clips aim block and cable as they do a ram.
+#[allow(clippy::too_many_arguments)]
+pub fn cable(b: &mut Rig, parent: &str, moves: &str, tag: &str, from: P, to: P, r: f64, long: f64) {
+    let about = b.bones.iter().find(|k| k.name == moves).map_or([1., 0., 0.], |k| k.about);
+    let (block, rope) = (format!("ram_{moves}_{tag}"), format!("rod_{moves}_{tag}"));
+    b.bone(&block, parent, from, about);
+    b.bone(&rope, moves, to, about);
+    let f = Frame { o: sub(from, mul(unit(cross(unit(sub(to, from)), about)), r * 5.)), z: about, ..Frame::along(from, about, sub(to, from)) };
+    b.on(&block, M::Steel).turned(&f, &[[r * 6., -r * 1.6], [r * 6., -r], [r * 4.4, -r * 0.4], [r * 4.4, r * 0.4], [r * 6., r], [r * 6., r * 1.6]], 18);
+    for s in [-1., 1.] { b.on(&block, M::Steel).block(&f, [-r * 4., -r * 7., s * r * 2.4 - r * 0.5], [r * 4., r * 7., s * r * 2.4 + r * 0.5], r) }
+    b.on(&block, M::Metal).turned(&f, &[[r * 1.6, -r * 3.8], [r * 1.6, r * 3.8]], 8);
+    let g = Frame::along(to, sub(from, to), about);
+    b.on(&rope, M::Steel).turned(&g, &[[r, r * 3.], [r, long]], 8);
+    b.on(&rope, M::Steel).turned(&g, &[[r * 1.8, r * 2.], [r * 2., r * 3.], [r * 2., r * 9.], [r, r * 12.]], 10);
+    let e = Frame::along(to, about, [0., 0.3, 1.]);
+    b.on(&rope, M::Steel).turned(&e, &[[r * 3., -r * 1.6], [r * 3., r * 1.6]], 12);
+    b.on(moves, M::Metal).turned(&e, &[[r * 1.4, -r * 4.], [r * 1.4, r * 4.]], 8);
+}
+
 /// Something stuffed: a block of a frame, `size` whole, rounder the more `k` (2 an egg, 6 a box).
 pub fn cushion(s: &mut Shell, f: &Frame, size: P, k: f64, n: usize) {
     let e = 2. / k;
@@ -217,7 +283,12 @@ pub fn seat(b: &mut Rig, bone: &str, f: &Frame, w: f64, bucket: bool) {
     for x in [-1., 1.] { m.rod(back.of([x * w * 0.13, 0., 0.28]), back.of([x * w * 0.13, 0., 0.37]), 0.006, 6) }
     let t = b.on(bone, M::Cabin);
     t.block(f, [-w * 0.36, -0.20, -0.15], [w * 0.36, 0.24, -0.06], 0.02);
-    t.block(&back.move_([0., 0.055, 0.]), [-w * 0.31, 0., -0.27], [w * 0.31, 0.03, 0.27], 0.02);
+    // Its shell behind, with a pocket sewn on, an elastic in its hem; a lever and a wheel at its side.
+    cushion(t, &back.move_([0., 0.055, -0.01]), [w * 0.67, 0.075, 0.60], 6., n);
+    t.slab(&Frame { o: back.of([0., 0.088, -0.11]), x: mul(back.x, -1.), y: back.z, z: back.y }, &round(&[(-w * 0.24, -0.11, 0.03), (w * 0.24, -0.11, 0.03), (w * 0.25, 0.09, 0.01), (-w * 0.25, 0.09, 0.01)], 3), 0., 0.014, 0.006);
+    t.rod(back.of([-w * 0.25, 0.103, -0.02]), back.of([w * 0.25, 0.103, -0.02]), 0.006, 8);
+    t.turned(&Frame::axle(f.of([w * 0.36, 0.17, -0.055])), &[[0.032, 0.], [0.032, 0.022], [0.026, 0.028], [0., 0.028]], 14);
+    t.block(&f.move_([w * 0.375, -0.10, -0.075]).turn(0, 10.), [-0.006, -0.055, -0.010], [0.010, 0.055, 0.008], 0.005);
 }
 
 /// The face of a clock, seen from where its frame's z points, x to its right: marks round it, a needle, a small counter that is lit.
@@ -240,18 +311,44 @@ pub fn screen(b: &mut Rig, bone: &str, f: &Frame, w: f64, h: f64) {
     b.on(bone, M::Trim).block(f, [-w, -h, -0.004], [w, h, 0.0022], 0.0015);
     let (u, up) = (w.min(h), 0.0032);
     let s = b.on(bone, M::Glow);
-    let mut bar = |x: f64, y: f64, x1: f64, y1: f64| s.block(f, [x, y, 0.0015], [x1, y1, up], 0.);
+    let bar = |s: &mut Shell, x: f64, y: f64, x1: f64, y1: f64| s.block(f, [x, y, 0.0015], [x1, y1, up], 0.);
     let t = u * 0.035;
-    bar(-w * 0.90, h * 0.70, w * 0.90, h * 0.70 + t);
-    bar(-w * 0.90, h * 0.79, -w * 0.50, h * 0.88);
-    bar(w * 0.66, h * 0.79, w * 0.90, h * 0.88);
-    for i in 0..5 { let x = w * (-0.84 + 0.36 * i as f64); bar(x, -h * 0.90, x + w * 0.24, -h * 0.78) }
-    // Bars at one side, a list at the other when it is a wide one.
-    for i in 0..6 { let x = w * 0.42 + w * 0.085 * i as f64; bar(x, -h * 0.58, x + w * 0.05, -h * 0.58 + h * [0.35, 0.62, 0.50, 0.95, 0.74, 0.44][i]) }
-    if w > h * 1.3 { for i in 0..4 { let y = h * (0.42 - 0.26 * i as f64); bar(-w * 0.90, y, -w * [0.52, 0.60, 0.46, 0.64][i], y + h * 0.09) } }
-    let o = f.of([w * if w > h * 1.3 { 0. } else { -0.30 }, h * 0.04, 0.]);
-    let ring = Frame { o, ..*f };
-    for (r, a, e) in [(0.50, -30., 250.), (0.36, 60., 330.)] { s.part_turned(&ring, &[[u * r, 0.0015], [u * r, up], [u * (r - 0.05), up]], 20, a, e) }
+    bar(s, -w * 0.90, h * 0.70, w * 0.90, h * 0.70 + t);
+    bar(s, -w * 0.90, h * 0.79, -w * 0.50, h * 0.88);
+    bar(s, w * 0.66, h * 0.79, w * 0.90, h * 0.88);
+    for i in 0..5 { let x = w * (-0.84 + 0.36 * i as f64); bar(s, x, -h * 0.90, x + w * 0.24, -h * 0.78) }
+    // One of four pages, by where it sits: rings and bars, a map, a horizon with its ladder, a list of what is aboard.
+    let page = ((f.o[0] * 7.3 + f.o[2] * 3.1).abs() * 10.) as usize % 4;
+    let ring = |s: &mut Shell, x: f64, y: f64, r: f64, a: f64, e: f64| s.part_turned(&Frame { o: f.of([x, y, 0.]), ..*f }, &[[r, 0.0015], [r, up], [r - u * 0.05, up]], 20, a, e);
+    match page {
+        0 => {
+            for i in 0..6 { let x = w * 0.42 + w * 0.085 * i as f64; bar(s, x, -h * 0.58, x + w * 0.05, -h * 0.58 + h * [0.35, 0.62, 0.50, 0.95, 0.74, 0.44][i]) }
+            if w > h * 1.3 { for i in 0..4 { let y = h * (0.42 - 0.26 * i as f64); bar(s, -w * 0.90, y, -w * [0.52, 0.60, 0.46, 0.64][i], y + h * 0.09) } }
+            let x = w * if w > h * 1.3 { 0. } else { -0.30 };
+            for (r, a, e) in [(0.50, -30., 250.), (0.36, 60., 330.)] { ring(s, x, h * 0.04, u * r, a, e) }
+        }
+        1 => {
+            for (a, z) in [([-0.86, -0.30], [-0.30, -0.10]), ([-0.30, -0.10], [0.05, 0.42]), ([0.05, 0.42], [0.80, 0.30]), ([-0.30, -0.10], [0.36, -0.52]), ([0.36, -0.52], [0.84, -0.40])] {
+                let (a, z) = ([w * a[0], h * a[1]], [w * z[0], h * z[1]]);
+                let d = unit([z[0] - a[0], z[1] - a[1], 0.]);
+                let k = u * 0.022;
+                s.slab(f, &[[a[0] + d[1] * k, a[1] - d[0] * k], [z[0] + d[1] * k, z[1] - d[0] * k], [z[0] - d[1] * k, z[1] + d[0] * k], [a[0] - d[1] * k, a[1] + d[0] * k]], 0.0015, up, 0.);
+            }
+            ring(s, w * 0.05, h * 0.42, u * 0.14, 0., 359.9);
+            ring(s, -w * 0.30, -h * 0.10, u * 0.09, 0., 359.9);
+        }
+        2 => {
+            for i in 0..5 { let (y, k) = (h * (0.50 - 0.25 * i as f64), if i == 2 { 0.62 } else { 0.24 }); bar(s, -w * k, y, -w * 0.10, y + t * 0.7); bar(s, w * 0.10, y, w * k, y + t * 0.7) }
+            for x in [-0.82, 0.76] { for i in 0..9 { let y = h * (0.54 - 0.13 * i as f64); bar(s, w * x, y, w * (x + if i % 2 == 0 { 0.08 } else { 0.045 }), y + t * 0.6) } }
+            ring(s, 0., 0., u * 0.16, 0., 359.9);
+        }
+        _ => for i in 0..5 {
+            let y = h * (0.46 - 0.24 * i as f64);
+            bar(s, -w * 0.88, y, -w * [0.40, 0.52, 0.30, 0.46, 0.36][i], y + h * 0.08);
+            bar(s, -w * 0.10, y + h * 0.03, w * 0.88, y + h * 0.03 + t * 0.4);
+            bar(s, -w * 0.10, y, w * [0.62, 0.30, 0.80, 0.14, 0.48][i], y + h * 0.08);
+        },
+    }
 }
 
 /// A steering wheel on a bone of its own that it turns about: its face looks along a frame's z.
@@ -271,14 +368,21 @@ pub fn steering(b: &mut Rig, bone: &str, f: &Frame, r: f64) {
     b.on(bone, M::Metal).turned(&f.move_([0., 0., 0.0145]), &[[0.026, 0.], [0.026, 0.002], [0.022, 0.0035], [0., 0.004]], 16);
 }
 
-/// Round lamps behind a cover: a bright bowl with its lens, looking along a frame's z.
+/// Round lamps behind a cover, looking along a frame's z: a deep ring, a reflector of facets, a burner in a cap and a round lens before it.
 pub fn bowl(b: &mut Rig, bone: &str, f: &Frame, r: f64, lit: M) {
     let n = b.sides(24, 4);
-    // Hollow: seen from in front.
-    let prof: Vec<Q> = (0..=6).map(|i| { let t = i as f64 / 6.; [mix(r * 0.18, r, t.sqrt()), r * (-0.75 + 0.75 * t)] }).collect();
-    b.on(bone, M::Metal).hoop(f, &prof.iter().rev().copied().collect::<Vec<_>>(), n);
-    b.on(bone, lit).turned(f, &[[r * 0.42, -r * 0.62], [r * 0.42, -r * 0.40], [r * 0.34, -r * 0.24], [r * 0.18, -r * 0.14], [0., -r * 0.11]], n / 2);
-    b.on(bone, M::Trim).hoop(f, &[[r * 1.00, -0.012], [r * 1.09, -0.012], [r * 1.10, 0.002], [r * 1.04, 0.006], [r * 0.99, 0.001], [r * 0.985, -0.012]], n);
+    // Hollow: seen from in front. Every other facet stands a little further in.
+    let m = b.sides(32, 4);
+    let rings: Vec<Vec<P>> = (0..=6).map(|i| { let t = 1. - i as f64 / 6.; (0..m).map(|j| { let a = TAU * j as f64 / m as f64; let k = if j % 2 == 0 { 1. } else { 0.955 }; let q = mix(r * 0.20, r * 0.97, t.sqrt()) * k; f.of([q * a.cos(), q * a.sin(), r * (-0.78 + 0.70 * t)]) }).collect() }).collect();
+    b.on(bone, M::Metal).loft(&rings, true, [false; 2]);
+    b.on(bone, M::Trim).turned(f, &[[r * 0.24, -r * 0.80], [r * 0.24, -r * 0.62], [r * 0.20, -r * 0.60], [0., -r * 0.60]], n / 2);
+    if r > 0.03 {
+        // The projector: a metal sleeve, what burns deep in it, a thick round lens in front.
+        b.on(bone, M::Metal).hoop(f, &[[r * 0.50, -r * 0.62], [r * 0.52, -r * 0.20], [r * 0.50, -r * 0.15], [r * 0.45, -r * 0.16], [r * 0.43, -r * 0.24], [r * 0.40, -r * 0.60]], n);
+        b.on(bone, lit).turned(f, &[[r * 0.24, -r * 0.60], [r * 0.22, -r * 0.44], [r * 0.12, -r * 0.36], [0., -r * 0.34]], n / 2);
+        b.on(bone, M::Glass).turned(f, &[[r * 0.44, -r * 0.22], [r * 0.40, -r * 0.08], [r * 0.28, r * 0.02], [r * 0.14, r * 0.07], [0., r * 0.085]], n);
+    } else { b.on(bone, lit).turned(f, &[[r * 0.42, -r * 0.62], [r * 0.42, -r * 0.40], [r * 0.34, -r * 0.24], [r * 0.18, -r * 0.14], [0., -r * 0.11]], n / 2) }
+    b.on(bone, M::Trim).hoop(f, &[[r * 0.97, -r * 0.30], [r * 1.07, -r * 0.30], [r * 1.10, -0.004], [r * 1.075, 0.005], [r * 1.02, 0.004], [r * 0.985, -0.006]], n);
 }
 
 /// A pipe's mouth: hollow, dark inside.
@@ -288,16 +392,46 @@ pub fn mouth(b: &mut Rig, bone: &str, f: &Frame, r: f64, long: f64) {
     b.on(bone, M::Trim).turned(f, &[[r * 0.905, -long * 0.8 - 0.004], [r * 0.905, -long * 0.8], [0., -long * 0.8 + 0.0005]], n);
 }
 
-/// A door mirror to the left: its housing on a stalk from `at` out.
+/// A door mirror to the left: its housing on a foot from `at` out, a glass set in a frame, a lamp in its edge.
 pub fn mirror(b: &mut Rig, bone: &str, at: P, s: f64, m: M) {
-    let n = b.sides(20, 4);
-    b.on(bone, M::Trim).swept(&curve(&[at, add(at, [0.05 * s, -0.005, 0.012 * s]), add(at, [0.10 * s, 0., 0.035 * s])], 3), &|t| boxed(-0.030 * s * (1. - 0.3 * t), -0.011 * s, 0.030 * s * (1. - 0.3 * t), 0.011 * s, 0.006 * s), [0., 0., 1.], false);
-    let f = Frame::at(add(at, [0.165 * s, -0.012, 0.075 * s])).turn(2, -8.);
-    let k = b.on(bone, m);
-    // Its front round, its back open round the glass.
+    let n = b.sides(28, 4);
+    // Its foot: a wedge on the door, and an arm as deep as it.
+    let foot = |x: f64, k: f64, z: f64| -> Vec<P> { boxed(-0.050 * s * k, -0.016 * s, 0.040 * s * k, 0.016 * s, 0.007 * s).iter().map(|q| add(at, [x * s, q[0], z * s + q[1]])).collect() };
+    b.on(bone, M::Trim).loft(&[foot(-0.015, 1.25, -0.004), foot(0.012, 1.15, 0.), foot(0.035, 0.85, 0.008), foot(0.085, 0.75, 0.026)].map(|r| r.into_iter().rev().collect::<Vec<_>>()), true, [true; 2]);
+    let f = Frame::at(add(at, [0.165 * s, -0.008, 0.070 * s])).turn(2, -8.);
     let e = |x: f64, p: f64| x.signum() * x.abs().powf(p);
-    k.grid(&|u, v| { let a = u * TAU; let t = v; let q = (1. - (1. - t).powi(2)).sqrt(); f.of([0.115 * s * q * e(a.cos(), 0.62), -0.075 * s * (1. - t) + 0.018 * s, -0.080 * s * q * e(a.sin(), 0.66)]) }, n, 6, true);
-    let ring = |r: f64, y: f64| -> Vec<P> { (0..n).map(|i| { let a = TAU * i as f64 / n as f64; f.of([0.115 * s * r * e(a.cos(), 0.62), y * s, -0.080 * s * r * e(a.sin(), 0.66)]) }).collect() };
-    k.loft(&[ring(1., 0.018), ring(1., 0.028), ring(0.955, 0.033), ring(0.93, 0.031), ring(0.90, 0.020)], true, [false; 2]);
-    b.on(bone, M::Metal).loft(&[ring(0.91, 0.0195), ring(0.90, 0.0205)], true, [false, true]);
+    // Square with round corners, a little lower outside; full to the front and cut off flat behind.
+    let ring = |r: f64, y: f64| -> Vec<P> { (0..n).map(|i| { let a = TAU * i as f64 / n as f64; let x = 0.112 * s * r * e(a.cos(), 0.40); f.of([x, y * s, -0.071 * s * r * e(a.sin(), 0.46) * (1. - 0.10 * x / (0.112 * s)) + 0.004 * s * r]) }).collect() };
+    let shell = [(0.30, -0.074), (0.62, -0.068), (0.82, -0.054), (0.93, -0.034), (0.985, -0.008), (1.0, 0.016)];
+    let at_y = |y0: f64, y1: f64| shell.iter().filter(|k| k.1 >= y0 - 1e-9 && k.1 <= y1 + 1e-9).map(|k| ring(k.0, k.1)).collect::<Vec<_>>();
+    b.on(bone, m).loft(&at_y(-0.074, 0.016), true, [true, false]);
+    // A seam, then the black frame the glass sits in.
+    b.on(bone, M::Trim).loft(&[ring(1.0, 0.016), ring(0.975, 0.017), ring(0.975, 0.020), ring(1.0, 0.021), ring(0.995, 0.032), ring(0.955, 0.036), ring(0.935, 0.034), ring(0.925, 0.026)], true, [false; 2]);
+    b.on(bone, M::Metal).loft(&[ring(0.93, 0.0265), ring(0.92, 0.0275)], true, [false, true]);
+    let l: Vec<P> = (0..=14).map(|i| { let t = i as f64 / 14.; let x = mix(0.035, 0.1105, t); let r = x / 0.112; let i = shell.iter().rposition(|k| k.0 <= r).unwrap_or(0).min(shell.len() - 2); let (a, z) = (shell[i], shell[i + 1]); f.of([(x + 0.001) * s, (mix(a.1, z.1, (r - a.0) / (z.0 - a.0)) - 0.0015) * s, 0.012 * s]) }).collect();
+    b.on(bone, M::Amber).swept(&l, &|_| boxed(-0.0045 * s, -0.004 * s, 0.0045 * s, 0.004 * s, 0.002), [0., 0., 1.], false);
+}
+
+/// Letters on a frame, x along and y up, in strokes with round turns: `h` high, their middle at its origin.
+pub fn letters(s: &mut Shell, f: &Frame, text: &str, h: f64, high: f64) {
+    let bow = |x: f64, y: f64, rx: f64, ry: f64, a: f64, z: f64| -> Vec<Q> { (0..=9).map(|i| { let t = (a + (z - a) * i as f64 / 9.).to_radians(); [x + rx * t.cos(), y + ry * t.sin()] }).collect() };
+    let glyph = |c: char| -> Vec<Vec<Q>> { match c {
+        'R' => vec![[vec![[0., 0.], [0., 1.], [0.32, 1.]], bow(0.32, 0.76, 0.26, 0.24, 90., -90.), vec![[0.02, 0.52]]].concat(), vec![[0.30, 0.52], [0.60, 0.]]],
+        'L' => vec![vec![[0., 1.], [0., 0.], [0.54, 0.]]],
+        'Y' => vec![vec![[0., 1.], [0.30, 0.48], [0.60, 1.]], vec![[0.30, 0.50], [0.30, 0.]]],
+        '2' => vec![[bow(0.29, 0.72, 0.28, 0.28, 168., -28.), vec![[0.01, 0.], [0.60, 0.]]].concat()],
+        '0' => vec![[bow(0.29, 0.68, 0.28, 0.32, 0., 180.), bow(0.29, 0.32, 0.28, 0.32, 180., 360.), vec![[0.57, 0.70]]].concat()],
+        '4' => vec![vec![[0.44, 0.], [0.44, 1.], [0., 0.28], [0.60, 0.28]]],
+        '7' => vec![vec![[0., 1.], [0.58, 1.], [0.20, 0.]]],
+        '1' => vec![vec![[0.08, 0.78], [0.30, 1.], [0.30, 0.]]],
+        _ => vec![],
+    } };
+    let n = text.chars().count() as f64;
+    for (i, c) in text.chars().enumerate() {
+        let x0 = (i as f64 - n / 2.) * 0.80 + 0.10;
+        for l in glyph(c) {
+            let l: Vec<P> = l.iter().map(|q| f.of([(q[0] + x0) * h, (q[1] - 0.5) * h * 0.86, 0.])).collect();
+            s.swept(&l, &|_| vec![[-h * 0.075, 0.], [h * 0.075, 0.], [h * 0.055, high], [-h * 0.055, high]], f.z, false);
+        }
+    }
 }

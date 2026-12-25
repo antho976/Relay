@@ -470,7 +470,17 @@ impl Shell {
         self.turned(&Frame::along(a, sub(b, a), [1., 0., 0.]), &[[r - c, 0.], [r, c], [r, l - c], [r - c, l]], n);
     }
     /// A round bar along a line; its ends shut.
-    pub fn tube(&mut self, line: &[P], r: &dyn Fn(f64) -> f64, n: usize) { self.swept(line, &|t| disc(0., 0., r(t), n), [0., 0., 1.], false) }
+    pub fn tube(&mut self, line: &[P], r: &dyn Fn(f64) -> f64, n: usize) {
+        let m = line.len();
+        let way = |i: usize| unit(sub(line[(i + 1).min(m - 1)], line[i.saturating_sub(1)]));
+        // Its sides go along with it from ring to ring, so that no bend twists it.
+        let mut f = Frame::along(line[0], way(0), [0.62, 0.23, 0.75]);
+        let rings: Vec<Vec<P>> = (0..m).map(|i| {
+            f = Frame::along(line[i], way(i), f.x);
+            disc(0., 0., r(i as f64 / (m - 1).max(1) as f64), n).iter().map(|q| f.of([q[0], q[1], 0.])).collect()
+        }).collect();
+        self.loft(&rings, true, [true; 2]);
+    }
     /// An outline drawn (side, up) taken along a line, its up as near `up` as can be; `round`: it ends where it began.
     pub fn swept(&mut self, line: &[P], o: &dyn Fn(f64) -> Vec<Q>, up: P, round: bool) {
         let m = line.len();

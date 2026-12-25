@@ -2,6 +2,7 @@
 //! above, or burnt, rusted and bleached.
 
 use super::rig::{Rig, M};
+use super::shell::P;
 use super::{Spec, State};
 use crate::recipe::{Recipe, Shape, Span};
 use crate::tex::field::{Field, Kind, Pattern};
@@ -14,7 +15,7 @@ const LOOKS: [(&str, &str, &str, bool, f64); 9] = [
     ("car", "#8f1418", "#17181a", true, 0.62),
     ("pickup", "#27402f", "#17181a", true, 0.85),
     ("truck", "#1d4374", "#d7d8d6", true, 1.05),
-    ("armoured", "#595d40", "#595d40", false, 1.25),
+    ("armoured", "#595d40", "#8d9683", false, 1.45),
     ("motorbike", "#12386e", "#c9cbcc", true, 0.55),
     ("rowboat", "#e4e1d3", "#1c4560", false, 0.24),
     ("ship", "#b07d24", "#b9b19a", false, 3.3),
@@ -42,7 +43,25 @@ fn under(low: f64, high: f64) -> Field { Field::Axis(2).step(high, low) }
 fn one(color: Rgb, rough: f64, metal: f64, mask: Field) -> Layer { Layer { color: Some(Paint::One(color)), rough: Some(num(rough)), metal: Some(num(metal)), mask: Some(mask), ..Layer::default() } }
 fn stain(color: Rgb, mask: Field) -> Layer { Layer { color: Some(Paint::One(color)), mask: Some(mask), multiply: true, ..Layer::default() } }
 
-struct Of<'a> { kind: &'a str, state: State, seed: u32, mud: f64 }
+/// Streaks that run on and on down, or back along what flies, thin across.
+fn drips(size: f64, along: usize, seed: u32) -> Field { let mut stretch = [1.; 3]; stretch[along] = 70.; Field::Noise(Pattern { octaves: 0, rough: 0.62, warp: 0.02, stretch, seed, ..Pattern::new(Kind::Fbm, size) }) }
+
+/// Where water runs down from: rails, seams and roofs' edges, as heights; on what flies, gaps along it.
+fn seams(kind: &str) -> &'static [(f64, f64)] {
+    match kind {
+        "car" => &[(0.86, 0.40)],
+        "pickup" => &[(1.03, 0.45)],
+        "truck" => &[(3.36, 1.5), (1.62, 0.45)],
+        "armoured" => &[(1.93, 0.55), (1.36, 0.40)],
+        "rowboat" => &[(0.50, 0.26), (0.33, 0.20)],
+        "ship" => &[(7.0, 1.4), (5.75, 1.3), (4.35, 1.2)],
+        "hovercraft" => &[(2.50, 0.7), (1.62, 0.5), (1.08, 0.2)],
+        "spaceship" => &[(-3.85, 0.9), (-2.25, 0.9), (-0.75, 1.0), (0.85, 1.0), (2.45, 1.0)],
+        _ => &[],
+    }
+}
+
+struct Of<'a> { kind: &'a str, state: State, seed: u32, mud: f64, /** Where its wheels are; how high, so how large. */ wheels: Vec<P>, rubber: bool }
 
 impl Of<'_> {
     fn boat(&self) -> bool { matches!(self.kind, "rowboat" | "ship") }
@@ -55,7 +74,7 @@ impl Of<'_> {
         let k = if self.kind == "ship" { 5. } else { 1. };
         // What gathers in corners even of a clean one.
         let hid = (Field::Ao(0.04 * k).turned().step(0.25, 0.9) * 0.8).max(Field::Cavity(0.012 * k) * 0.8) + (cloud(0.05 * k, 0.65, 0.3, s + 1) + num(-0.5)) * 0.6;
-        v.push(one(c("#221d17"), 0.9, 0., hid.step(0.15, 0.95) * self.pick([0.35, 0.85, 0.9]) * takes));
+        v.push(one(c("#221d17"), 0.9, 0., hid.step(0.15, 0.95) * if self.kind == "spaceship" { self.pick([0.10, 0.85, 0.9]) } else { self.pick([0.26, 0.85, 0.9]) } * takes));
         if self.state == State::Clean { return }
         let wreck = self.state == State::Wrecked;
         let wet = self.boat();
@@ -66,10 +85,29 @@ impl Of<'_> {
         let fine = cloud(0.018 * k, 0.72, 0.2, s + 3).step(0.18, 0.78) * 0.5 + num(0.5);
         if !(wet && !wreck) { v.push(one(dust, 0.93, 0., lie * patch * fine * takes * if wreck { 0.62 } else { 0.74 })) } else { v.push(one(dust, 0.9, 0., lie * patch * fine * takes * 0.30)) }
         let side = upward().step(0.55, 0.05);
-        v.push(stain(to(dust, [0.5; 3], 0.3), runs(0.030 * k, s + 4).step(0.50, 0.82) * side.clone() * 0.75 * takes));
+        // Streaks: each begins at a seam and thins out below it.
+        let from = |axis: u8, k: f64| seams(self.kind).iter().map(|(z, l)| Field::Axis(axis).step(z - k * l, *z) * Field::Axis(axis).step(z + k * 0.004, z - k * 0.004)).reduce(Field::max);
+        if self.kind == "spaceship" {
+            if let Some(f) = from(1, -1.) { v.push(stain(c("#54493d"), f * drips(0.045, 1, s + 4).step(0.44, 0.74) * 0.85 * takes)) }
+        } else if let Some(f) = from(2, 1.) { v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.72, 0.), f * drips(0.028 * k, 2, s + 4).step(0.47, 0.74) * side.clone() * 0.85 * takes)) }
         // Mud thrown up: solid at the foot, then splashes, then drops.
         let (mud, pale) = if wet { (c("#2c3320"), c("#5b6244")) } else { (c("#3a2a1b"), c("#7d6448")) };
-        let up = under(self.mud * 0.12, self.mud) * 1.05;
+        // Behind each wheel a fan of it; on a wheel it goes all round, thinner towards the middle.
+        if !self.rubber {
+            // What the brakes shed and the road threw lies on the whole of it, thicker where nothing wipes it.
+            if let Some(on) = self.wheels.iter().map(|w| Field::Ball { at: *w, r: [w[2] * 0.62, w[2] * 1.05, w[2] * 1.05] }.step(1.02, 0.96)).reduce(Field::max) { v.push(one(c("#5a4a38"), 0.92, 0., on * (cloud(0.035, 0.72, 0.3, s + 12).step(0.12, 0.62) * 0.55 + Field::Cavity(0.02) * 0.5 + num(0.12)) * takes)) }
+        }
+        let mut up = under(self.mud * 0.12, self.mud) * 1.05;
+        for w in &self.wheels {
+            let r = w[2];
+            up = up.max(Field::Ball { at: [w[0], w[1] + r * 1.25, r * 1.15], r: [r * 1.2, r * 1.15, r * 1.25] }.step(1.05, 0.35) * 0.95);
+        }
+        for w in &self.wheels {
+            let r = w[2];
+            let on = Field::Ball { at: *w, r: [r * 0.62, r * 1.05, r * 1.05] }.step(1.02, 0.96);
+            let round = if self.rubber { num(0.60) } else { Field::Ball { at: *w, r: [r * 3., r, r] }.step(0.18, 0.80) * 0.70 };
+            up = up * (num(1.) + on.clone() * -1.) + round * on;
+        }
         let field = up.clone() + (cloud(0.17 * k, 0.60, 0.5, s + 5) + num(-0.5)) * 1.5 + (cloud(0.022 * k, 0.70, 0.2, s + 6) + num(-0.5)) * 0.8;
         let cut = if wreck { 0.72 } else { 0.56 };
         let mask = field.step(cut, cut + 0.16) * takes;
@@ -77,29 +115,44 @@ impl Of<'_> {
         if !wet { v.push(one(to(mud, pale, 0.6), 0.95, 0., (spots(0.020, 0.42, s + 9).step(0.25, 0.6).max(spots(0.007, 0.5, s + 10).step(0.3, 0.6))) * under(self.mud * 0.5, self.mud * 1.7) * cloud(0.3, 0.55, 0.3, s + 11).step(0.42, 0.62) * 0.9 * takes)) }
         if wreck { v.extend(self.burnt(takes)) }
     }
-    /// Soot, and in the middle of it paint burnt off to rust and ash.
+    /// Fire: where it began bare grey metal that rusts, round that all black, then paint in blisters, brown at last; soot goes up.
     fn burnt(&self, takes: f64) -> Vec<Layer> {
         let s = self.seed;
         let k = if self.kind == "ship" { 3. } else { 1. };
-        let all: Vec<Field> = super::wreck::burnt(self.kind).iter().map(|(p, r)| Field::Ball { at: *p, r: [*r; 3] }.step(1.15, 0.25)).collect();
-        let Some(near) = all.into_iter().reduce(Field::max) else { return vec![] };
-        let near = near + (cloud(0.30 * k, 0.62, 0.5, s + 21) + num(-0.5)) * 0.8 + (cloud(0.03 * k, 0.70, 0., s + 22) + num(-0.5)) * 0.35;
-        vec![
-            one(c("#14110f"), 0.95, 0., near.clone().step(0.20, 0.72) * 0.93 * takes),
-            one(c("#6d655c"), 0.97, 0., near.step(0.78, 1.1) * cloud(0.07 * k, 0.70, 0.3, s + 23).step(0.45, 0.68) * 0.75 * takes),
-        ]
+        let all = super::wreck::burnt(self.kind);
+        let near = |rise: f64, tall: f64, a: f64, b: f64| all.iter().map(|(p, r)| Field::Ball { at: [p[0], p[1], p[2] + rise * r], r: [*r, *r, r * tall] }.step(a, b)).reduce(Field::max);
+        let (Some(heat), Some(over)) = (near(0., 0.9, 1.15, 0.05), near(0.75, 1.5, 1.05, 0.15)) else { return vec![] };
+        let heat = heat + (cloud(0.34 * k, 0.55, 0.5, s + 21) + num(-0.5)) * 0.42 + (cloud(0.03 * k, 0.70, 0., s + 22) + num(-0.5)) * 0.14;
+        let blisters = spots(0.016 * k, 0.55, s + 24).step(0.15, 0.6).max(spots(0.007 * k, 0.55, s + 25).step(0.2, 0.6));
+        let mut v = vec![
+            // Soot, licked upward from it in tongues.
+            stain(c("#1d1a18"), over * (cloud(0.20 * k, 0.6, 0.4, s + 26) * 0.5 + drips(0.10 * k, 2, s + 27) * 0.6).step(0.34, 0.66) * 0.90 * takes),
+            stain(c("#7a5a3c"), heat.clone().step(0.16, 0.36) * 0.75 * takes),
+            // Paint in blisters, burst here and there.
+            Layer { height: Some(blisters.clone() * 6e-4), ..one(c("#3a2c22"), 0.85, 0., heat.clone().step(0.30, 0.46) * (blisters * 0.75 + num(0.25)) * 0.95 * takes) },
+            one(c("#100e0d"), 0.96, 0., heat.clone().step(0.44, 0.58) * 0.96 * takes),
+        ];
+        if !self.boat() {
+            // Where it was hottest nothing of the paint is left.
+            let bare = heat.step(0.66, 0.80) * takes;
+            v.push(Layer { color: Some(Paint::Ramp(cloud(0.09, 0.66, 0.4, s + 28), vec![c("#4b4a4a"), c("#6d6c6b"), c("#7f7a74"), c("#5b5654")])), rough: Some(num(0.72)), metal: Some(num(0.65)), mask: Some(bare.clone()), ..Layer::default() });
+            v.push(one(c("#6b3d22"), 0.95, 0., bare * (cloud(0.05, 0.72, 0.4, s + 29) * 0.7 + cloud(0.4, 0.6, 0.3, s + 30) * 0.4).step(0.50, 0.66) * 0.9));
+        }
+        v
     }
     /// Rust that begins at edges and chips and spreads.
     fn rust(&self, much: f64) -> Vec<Layer> {
         let s = self.seed;
         if much <= 0. { return vec![] }
-        let place = Field::Edge(0.012) * 0.45 + Field::Cavity(0.03) * 0.30 + cloud(0.34, 0.66, 0.5, s + 31) * 0.95 + (cloud(0.02, 0.74, 0.2, s + 32) + num(-0.5)) * 0.65;
+        let place = Field::Edge(0.012) * 0.45 + Field::Cavity(0.03) * 0.30 + cloud(0.34, 0.70, 0.5, s + 31) * 0.50 + cloud(1.7, 0.6, 0.6, s + 36) * 0.45 + (cloud(0.07, 0.72, 0.3, s + 37) + num(-0.5)) * 0.45 + (cloud(0.02, 0.76, 0.2, s + 32) + num(-0.5)) * 0.55;
+        // Small pits of their own all about, more of them round the large ones.
+        let pits = spots(0.009, 0.30, s + 38).step(0.25, 0.8) * place.clone().step(1.02 - 0.55 * much - 0.34, 1.02 - 0.55 * much - 0.06);
         let cut = 1.02 - 0.55 * much;
         let tone = cloud(0.045, 0.72, 0.3, s + 33);
         vec![
             // It bleeds down the paint under it.
             stain(c("#9a5a31"), (place.clone().step(cut - 0.28, cut + 0.05) * runs(0.022, s + 34).step(0.36, 0.72)) * 0.8),
-            Layer { color: Some(Paint::Ramp(tone, vec![c("#23140e"), c("#40241a"), c("#5f3420"), c("#82492a"), c("#9c6039")])), rough: Some(num(0.93)), metal: Some(num(0.)), height: Some(cloud(0.006, 0.74, 0., s + 35) * 3.5e-4), mask: Some(place.step(cut, cut + 0.09)), grain: crate::tex::grain::number("rust").map(|n| (n, 1.)), fill: 0.7, ..Layer::default() },
+            Layer { color: Some(Paint::Ramp(tone, vec![c("#23140e"), c("#40241a"), c("#5f3420"), c("#82492a"), c("#9c6039")])), rough: Some(num(0.93)), metal: Some(num(0.)), height: Some(cloud(0.006, 0.74, 0., s + 35) * 3.5e-4), mask: Some(place.step(cut, cut + 0.09).max(pits)), grain: crate::tex::grain::number("rust").map(|n| (n, 1.)), fill: 0.7, ..Layer::default() },
         ]
     }
     /// Sheet metal, painted: primer and bare metal where its edges were knocked.
@@ -119,6 +172,7 @@ impl Of<'_> {
             grain: crate::tex::grain::number(if shines { "none" } else { "paint" }).map(|n| (n, 1.)),
             ..Layer::default()
         }];
+        if shines { v.extend(self.creases()) }
         if self.state == State::Wrecked {
             // Bleached by the sun where it faces it.
             v.push(one(to(shade(color, 1.5, 0.5), [0.55; 3], 0.25), 0.88, 0., upward().step(-0.1, 0.9) * cloud(0.25 * k, 0.66, 0.4, s + 45).step(0.36, 0.7) * 0.55));
@@ -135,11 +189,22 @@ impl Of<'_> {
         if wear > 0.3 { v.push(one(to(shade(color, 1.7, 0.4), [0.6; 3], 0.2), 0.7, 0., scratches(0.09 * k, 0.0006 * k, 0.5 * wear, s + 50) * 0.6)) }
         if !on_wood && self.kind != "spaceship" { v.extend(self.rust(self.pick([0., 0.16, 0.78]))) }
         if self.kind == "spaceship" {
-            // Streaks of heat and oil back along it from every gap.
-            let back = Field::Noise(Pattern { octaves: 0, rough: 0.6, warp: 0.1, stretch: [1., 14., 1.], seed: s + 51, ..Pattern::new(Kind::Fbm, 0.05) });
-            v.push(stain(c("#6b5f52"), back.step(0.52, 0.86) * self.pick([0.28, 0.75, 0.9])));
+            // Each of its plates a little of its own tone.
+            v.push(stain(c("#c4c8cc"), Field::Part.step(0.35, 0.75) * 0.45));
         }
         v
+    }
+    /// The lines pressed into a car's sheets: under the windows, over the sill, along the bonnet. Each swells to an edge and turns in sharply.
+    fn creases(&self) -> Vec<Layer> {
+        let (side, bonnet, ends) = match self.kind { "car" => ([0.742, 0.405], 0.50, [-1.62, 1.72]), "pickup" => ([0.900, 0.600], 0.62, [-2.05, 2.45]), _ => return vec![] };
+        let edge = |u: Field, at: f64, rise: f64, tall: f64| (u.clone().step(at - rise, at) * (num(1.) - u.step(at, at + 0.011))) * tall;
+        let (x, y) = (Field::Axis(0), Field::Axis(1));
+        let wide = x.clone().max(x * -1.);
+        let flank = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.62, 0.86) * y.clone().step(ends[0], ends[0] + 0.45) * (num(1.) - y.clone().step(ends[1] - 0.45, ends[1]));
+        let z = Field::Axis(2) + y.clone() * -0.022;
+        let top = upward().step(0.72, 0.90) * (num(1.) - y.clone().step(ends[0] + 0.40, ends[0] + 0.75));
+        let layer = |h: Field| Layer { height: Some(h), ..Layer::default() };
+        vec![layer(edge(z, side[0], 0.10, 0.0050) * flank.clone()), layer(edge(Field::Axis(2) * -1., -side[1], 0.07, 0.0045) * flank), layer(edge(wide + y * -0.10, bonnet, 0.13, 0.0045) * top)]
     }
     /// What one sits among in a clean one: matt, even, a little darker in its folds.
     fn within(&self, color: &str, rough: f64) -> Vec<Layer> {
@@ -165,14 +230,14 @@ impl Of<'_> {
             M::Trim => self.ready("plastic", if self.boat() { "#1c1a18" } else { "#1a1b1d" }, |l| { l.rough = Some(if self.boat() { 0.72 } else { 0.55 }); if big { l.scale = 4. } }),
             M::Metal if big => self.ready("brass", "#b98b3a", |l| { l.age = self.pick([0.15, 0.5, 0.9]); l.scale = 3. }),
             M::Metal => { let mut v = self.ready("steel", "#c3c5c8", |l| { l.rough = Some(self.pick([0.24, 0.36, 0.55])); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.05, 0.62]))); v }
-            M::Steel => { let mut v = self.ready("steel", "#56575a", |l| { l.rough = Some(0.5); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0.04, 0.32, 0.85]))); v }
+            M::Steel => { let mut v = self.ready("steel", "#56575a", |l| { l.rough = Some(0.5); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.32, 0.85]))); v }
             M::Rubber => self.ready("rubber", "#1c1c1d", |_| {}),
-            M::Cabin if self.state == State::Clean => self.within("#212225", 0.72),
-            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#2b2a2c", 0.86),
+            M::Cabin if self.state == State::Clean => self.within("#34363a", 0.74),
+            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#4a4744", 0.88),
             M::Cabin => self.ready("plastic", "#26272a", |l| l.rough = Some(0.68)),
             M::Seat => self.ready("leather", if self.kind == "motorbike" { "#1a1817" } else { "#2c2724" }, |l| l.rough = Some(0.6)),
-            M::Wood => self.ready("wood", if big { "#5f4229" } else { "#6f4526" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "mahogany" }.into()); if self.state == State::Wrecked { l.color = hex("#7b6248") }; l.rough = Some(self.pick([0.40, 0.58, 0.85])); l.scale = if big { 3. } else { 1. } }),
-            M::Deck => self.ready("wood", if big { "#8d7450" } else { "#a27b4c" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "pine" }.into()); l.rough = Some(self.pick([0.6, 0.7, 0.88])); l.scale = if big { 2.5 } else { 1. } }),
+            M::Wood => self.ready("wood", if big { "#5f4229" } else { "#6f4526" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "mahogany" }.into()); if self.state == State::Wrecked { l.color = hex("#7b6248") } else if self.kind == "rowboat" && self.state == State::Dirty { l.kind = Some("weathered".into()); l.color = hex("#77593d"); l.wear = 0.7 }; l.rough = Some(self.pick([0.40, 0.58, 0.85])); l.scale = if big { 3. } else { 1. } }),
+            M::Deck => self.ready("wood", if big { "#8d7450" } else { "#a27b4c" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "pine" }.into()); if self.kind == "rowboat" && self.state == State::Dirty { l.kind = Some("weathered".into()); l.color = hex("#8b7354"); l.wear = 0.75 } l.rough = Some(self.pick([0.6, 0.7, 0.88])); l.scale = if big { 2.5 } else { 1. } }),
             M::Sail => self.sail(),
             M::Rope => self.ready("rope", "#8a744f", |_| {}),
             M::Glass => vec![one(c("#b9c6c1"), 0.02, 0., num(1.))],
@@ -180,7 +245,7 @@ impl Of<'_> {
             M::Red => vec![one(c("#8c0a08"), 0.16, 0., num(1.))],
             M::Amber => vec![one(c("#c8620a"), 0.16, 0., num(1.))],
             M::Plate => vec![one(c("#dcdcd4"), 0.42, 0., num(1.))],
-            M::Glow => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
+            M::Glow | M::Clear => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
         // Mud does not stay on what a wiper goes over or what is within.
         let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
@@ -202,7 +267,7 @@ impl Of<'_> {
             stain(c("#a8977a"), across(1, 0.62).step(0.955, 0.985) * (num(1.) + aft * -1.) * 0.75),
             stain(c("#c9bb9e"), across(2, 3.1).step(0.985, 0.995) * 0.6),
         ];
-        v.push(stain(c("#8d7c5c"), runs(0.35, s + 64).step(0.52, 0.85) * self.pick([0.25, 0.65, 0.85])));
+        if self.state != State::Clean { v.push(stain(c("#8d7c5c"), runs(0.35, s + 64).step(0.52, 0.85) * self.pick([0., 0.65, 0.85]))) }
         if self.state != State::Clean { v.push(stain(c("#5b5442"), cloud(2.6, 0.62, 0.6, s + 65).step(0.40, 0.85) * self.pick([0., 0.55, 0.75]))) }
         if self.state == State::Wrecked { v.extend(self.burnt(0.8)) }
         v
@@ -231,6 +296,7 @@ pub fn stuffs(mats: &[String], all: &mut Vec<Stuff>, span: &Span) {
             "Paint" => Stuff { coat: 1., coat_rough: Some(0.03), ..s },
             "RedLamp" | "AmberLamp" => Stuff { coat: 1., coat_rough: Some(0.02), ..s },
             "Pane" => Stuff { color: Some([0.66, 0.74, 0.72]), rough: Some(0.), metal: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..s },
+            "Wiped" => Stuff { color: Some([0.66, 0.74, 0.72]), rough: Some(0.), metal: Some(0.), glass: 1., ior: Some(1.5), depth: Some(0.), ..s },
             "BrokenPane" => Stuff { color: Some([0.62, 0.70, 0.67]), rough: Some(0.12), metal: Some(0.), glass: 0.9, ior: Some(1.5), depth: Some(0.), ..s },
             "DustyPane" => Stuff { color: Some([0.56, 0.54, 0.47]), rough: Some(0.09), metal: Some(0.), glass: 0.88, ior: Some(1.5), depth: Some(0.), ..s },
             "Lamp" => Stuff { color: Some([0.9, 0.92, 1.]), rough: Some(0.2), metal: Some(0.), glow: Some([1., 0.97, 0.90]), power: Some(1.6), ..s },
@@ -243,17 +309,18 @@ pub fn stuffs(mats: &[String], all: &mut Vec<Stuff>, span: &Span) {
 }
 
 /// Which of a rig's stuffs a picture is painted for; the rest is said whole by [`stuffs`].
-fn painted(m: M) -> bool { !matches!(m, M::Glass | M::Lamp | M::Glow) }
+fn painted(m: M) -> bool { !matches!(m, M::Glass | M::Lamp | M::Glow | M::Clear) }
 
 pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     let (kind, state, size, colors) = (s.kind.as_str(), s.look.state, s.look.pixels, &s.look);
     let (paint, second, shines, mud) = look(kind);
-    let (paint, second) = (colors.paint.unwrap_or(paint), colors.second.unwrap_or(if kind == "armoured" { colors.paint.unwrap_or(second) } else { second }));
-    let of = Of { kind, state, seed: (s.seed as u32).wrapping_mul(131).wrapping_add(7), mud };
+    let (paint, second) = (colors.paint.unwrap_or(paint), colors.second.unwrap_or(second));
+    let wheels: Vec<P> = if state == State::Dirty { rig.bones.iter().filter(|b| b.name.starts_with("wheel_")).map(|b| b.at).collect() } else { vec![] };
+    let of = |m: M| Of { kind, state, seed: (s.seed as u32).wrapping_mul(131).wrapping_add(7), mud, wheels: wheels.clone(), rubber: m == M::Rubber };
     let mut ms: Vec<M> = rig.parts.iter().filter(|p| !p.2.t.is_empty() && painted(p.1)).map(|p| p.1).collect();
     ms.sort();
     ms.dedup();
-    let mats: Vec<(String, Mat)> = ms.iter().map(|m| (name(kind, state, *m), Mat { layers: of.of(*m, paint, second, shines) })).collect();
+    let mats: Vec<(String, Mat)> = ms.iter().map(|m| (name(kind, state, *m), Mat { layers: of(*m).of(*m, paint, second, shines) })).collect();
     // What is hidden or black needs fewer pixels.
     let dense = ms.iter().filter_map(|m| { let k = match m { M::Trim | M::Steel => 0.6, M::Cabin | M::Seat => 0.6, M::Rubber => 0.8, M::Red | M::Amber => 0.8, _ => return None }; Some((name(kind, state, *m), k)) }).collect();
     let margin = (size / 256).clamp(2, 64);
@@ -272,7 +339,7 @@ pub fn settle(r: &mut Recipe, all: &mut Vec<Stuff>) {
         let state = of.look.state;
         let (paint, second, ..) = look(&of.kind);
         for m in rig.parts.iter().map(|p| p.1) {
-            let (color, rough, metal) = match m { M::Paint => (of.look.paint.unwrap_or(paint), 0.4, 0.), M::Second => (of.look.second.unwrap_or(second), 0.5, 0.), M::Trim | M::Cabin => (c("#1b1c1e"), 0.6, 0.), M::Metal => (c("#c3c5c8"), 0.3, 1.), M::Steel => (c("#56575a"), 0.5, 1.), M::Rubber => (c("#1c1c1d"), 0.85, 0.), M::Seat => (c("#2c2724"), 0.7, 0.), M::Wood => (c("#6f4526"), 0.55, 0.), M::Deck => (c("#a27b4c"), 0.65, 0.), M::Sail => (c("#d8ccb0"), 0.92, 0.), M::Rope => (c("#8a744f"), 0.95, 0.), M::Red => (c("#8c0a08"), 0.16, 0.), M::Amber => (c("#c8620a"), 0.16, 0.), M::Plate => (c("#dcdcd4"), 0.42, 0.), M::Glass | M::Lamp | M::Glow => ([1.; 3], 0.1, 0.) };
+            let (color, rough, metal) = match m { M::Paint => (of.look.paint.unwrap_or(paint), 0.4, 0.), M::Second => (of.look.second.unwrap_or(second), 0.5, 0.), M::Trim | M::Cabin | M::Clear => (c("#1b1c1e"), 0.6, 0.), M::Metal => (c("#c3c5c8"), 0.3, 1.), M::Steel => (c("#56575a"), 0.5, 1.), M::Rubber => (c("#1c1c1d"), 0.85, 0.), M::Seat => (c("#2c2724"), 0.7, 0.), M::Wood => (c("#6f4526"), 0.55, 0.), M::Deck => (c("#a27b4c"), 0.65, 0.), M::Sail => (c("#d8ccb0"), 0.92, 0.), M::Rope => (c("#8a744f"), 0.95, 0.), M::Red => (c("#8c0a08"), 0.16, 0.), M::Amber => (c("#c8620a"), 0.16, 0.), M::Plate => (c("#dcdcd4"), 0.42, 0.), M::Glass | M::Lamp | M::Glow => ([1.; 3], 0.1, 0.) };
             let n = name(&of.kind, state, m);
             if !names.iter().any(|x| x.0 == n) { names.push((n, color, rough, metal, span.clone())) }
         }

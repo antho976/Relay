@@ -19,7 +19,7 @@ pub fn hull() -> Hull {
 }
 
 const STRAKES: usize = 7;
-const THICK: f64 = 0.009;
+const THICK: f64 = 0.0115;
 
 pub fn rowing(b: &mut Rig) {
     let h = hull();
@@ -37,6 +37,8 @@ pub fn rowing(b: &mut Rig) {
             h.plank(&mut skin, Some(&mut inner), &|t| lo(t) - lap, &hi, [0.004, 0.999], n, [if i == 0 { 0. } else { THICK }, 0.], [2. * THICK, THICK], 0.0025);
             b.on(c, if i + 1 == STRAKES { M::Second } else { M::Paint }).add(&skin);
             b.on(c, M::Wood).add(&inner);
+            // Varnished inside down into every lap.
+            if i + 1 < STRAKES { let l: Vec<(P, P)> = (0..=n).map(|k| { let t = mix(0.02, 0.995, k as f64 / n as f64); let v = hi(t) - 0.004; (h.off(t, v, -0.0005), h.out(t, v)) }).collect(); ribbon(b.on(c, M::Wood), &l, &[[-0.0075, -0.0022], [0.0075, -0.0022], [0.0100, THICK * 1.05], [-0.0075, THICK * 0.4]], false) }
         }
         // Ribs, and the copper that holds the planks to them.
         let k = b.sides(12, 1);
@@ -80,8 +82,10 @@ pub fn rowing(b: &mut Rig) {
     l.extend((1..=10).map(|k| { let z = mix(z0, top, k as f64 / 10.); [0., through(&h.bow, z), z] }));
     let m = l.len();
     let way: Vec<(P, P)> = (0..m).map(|i| { let w = unit(sub(l[(i + 1).min(m - 1)], l[i.saturating_sub(1)])); (l[i], cross(w, [-1., 0., 0.])) }).collect();
-    ribbon(b.on(c, M::Wood), &way, &boxed(-0.024, -0.030, 0.024, 0.048, 0.007), false);
-    ribbon(b.on(c, M::Metal), &way[m - 9..m - 1], &boxed(-0.010, 0.046, 0.010, 0.051, 0.001), false);
+    // Broad where the planks run into it, drawn in to its front, a band of metal round that from the ring to the heel.
+    ribbon(b.on(c, M::Wood), &way, &round(&[(-0.026, -0.032, 0.006), (0.026, -0.032, 0.006), (0.027, 0.006, 0.004), (0.011, 0.050, 0.004), (-0.011, 0.050, 0.004), (-0.027, 0.006, 0.004)], 3), false);
+    ribbon(b.on(c, M::Metal), &way[..m - 1], &[[-0.0105, 0.046], [0.0105, 0.046], [0.0085, 0.0525], [-0.0085, 0.0525]], false);
+    for i in (2..m - 1).step_by(3) { b.on(c, M::Metal).stud(mad(way[i].0, unit(way[i].1), 0.0525), way[i].1, 0.0042, 8) }
     let r = (through(&h.stern, 1.) - through(&h.stern, 0.)) / 1.;
     let f = Frame { o: [0., through(&h.stern, 0.), 0.], x: [-1., 0., 0.], y: unit([0., r, 1.]), z: unit([0., 1., -r]) };
     let on = |p: P| { let d = sub(p, f.o); [dot(d, f.x), dot(d, f.y)] };
@@ -138,9 +142,13 @@ pub fn rowing(b: &mut Rig) {
     let blade = round(&[(0., 0.02, 0.02), (0.20, 0.03, 0.06), (0.235, 0.20, 0.08), (0.10, 0.40, 0.10), (0.085, 0.64, 0.02), (0., 0.64, 0.01)], 4);
     b.on("rudder", M::Wood).plate(&g.move_([0.012, 0., 0.013]), &blade, &[], 0.026, 0.006);
     for y in [0.16, 0.46] {
-        b.on("rudder", M::Metal).block(&g.move_([0.05, y, 0.]), [-0.06, -0.013, -0.0165], [0.06, 0.013, 0.0165], 0.003);
-        b.on(c, M::Metal).block(&g.move_([-0.012, y - 0.030, 0.]), [-0.028, -0.011, -0.020], [0.012, 0.011, 0.020], 0.003);
-        b.on("rudder", M::Metal).rod(g.of([-0.002, y - 0.055, 0.]), g.of([-0.002, y + 0.02, 0.]), 0.007, 8);
+        b.on("rudder", M::Metal).block(&g.move_([0.05, y, 0.]), [-0.062, -0.013, -0.0165], [0.13, 0.013, 0.0165], 0.003);
+        for x in [0.02, 0.06, 0.10] { for s in [-1., 1.] { b.on("rudder", M::Metal).stud(g.of([0.05 + x, y, s * 0.0165]), mul(g.z, s), 0.0045, 8) } }
+        // An eye on a plate across the stern, the pin of the rudder's strap down through it.
+        b.on(c, M::Metal).block(&g.move_([-0.014, y - 0.030, 0.]), [-0.032, -0.011, -0.016], [0.022, 0.011, 0.016], 0.003);
+        b.on(c, M::Metal).block(&Frame { o: f.of([0., y - 0.030, 0.012]), ..f }, [-0.095, -0.013, -0.002], [0.095, 0.013, 0.004], 0.002);
+        for x in [-0.075, -0.042, 0.042, 0.075] { b.on(c, M::Metal).stud(f.of([x, y - 0.030, 0.016]), f.z, 0.0050, 8) }
+        b.on("rudder", M::Metal).rod(g.of([-0.004, y - 0.070, 0.]), g.of([-0.004, y + 0.022, 0.]), 0.0085, 12);
     }
     let head = g.of([0.04, 0.605, 0.]);
     let up = [0., head[1] - 0.72, head[2] + 0.055];
@@ -165,14 +173,21 @@ fn oar(b: &mut Rig, bone: &str, f: &Frame) {
     let m = 14;
     let rings: Vec<Vec<P>> = (0..=m).map(|i| {
         let t = i as f64 / m as f64;
-        let w = 0.018 + 0.052 * ease(0.03, 0.55, t) * (1. - 0.75 * ease(0.955, 1.0, t));
+        let w = 0.018 + 0.068 * ease(0.03, 0.50, t) * (1. - 0.75 * ease(0.955, 1.0, t));
         let h = mix(0.0175, 0.0055, ease(0., 0.55, t)) * (1. - 0.5 * ease(0.95, 1., t));
-        let spoon = 0.020 * ease(0.2, 1., t);
+        let spoon = 0.030 * ease(0.2, 1., t);
         (0..12).map(|k| { let a = std::f64::consts::TAU * k as f64 / 12.; let (x, y) = (a.cos(), a.sin()); let e = x.abs().powi(2); f.of([x * w, y * h * mix(1., 0.55, e) + spoon * e * 0.6, 1.18 + 0.56 * t]) }).collect()
     }).collect();
     s.loft(&rings, true, [true; 2]);
     b.on(bone, M::Second).loft(&rings[m - 4..=m].iter().map(|r| { let c = mul(r.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / 12.); r.iter().map(|p| { let d = sub(*p, c); mad(*p, unit(d), 0.0012) }).collect::<Vec<P>>() }).collect::<Vec<_>>(), true, [true; 2]);
+    // Leather where it lies in the lock, sewn along one side, nailed at its ends, and a ring of it that stops the oar.
+    let k = b.sides(28, 4);
     let l = b.on(bone, M::Seat);
-    l.hoop(f, &[[0.0240, -0.095], [0.0285, -0.090], [0.0290, 0.090], [0.0240, 0.095]], n);
-    l.hoop(f, &[[0.028, -0.085], [0.040, -0.082], [0.041, -0.068], [0.028, -0.064]], n);
+    l.hoop(f, &[[0.0240, -0.095], [0.0280, -0.092], [0.0288, -0.088], [0.0290, 0.088], [0.0282, 0.092], [0.0240, 0.095]], k);
+    l.hoop(f, &[[0.028, -0.086], [0.036, -0.085], [0.0405, -0.081], [0.0415, -0.075], [0.0405, -0.069], [0.036, -0.065], [0.028, -0.064]], k);
+    for i in 0..18 { let z = mix(-0.055, 0.080, i as f64 / 17.); b.on(bone, M::Rope).tube(&[f.of([0.0045, 0.0286, z]), f.of([0., 0.0300, z + 0.002]), f.of([-0.0045, 0.0286, z + 0.004])], &|_| 0.0011, 4) }
+    for z in [-0.0905, 0.0885] { for i in 0..8 { let a = std::f64::consts::TAU * i as f64 / 8.; let d = add(mul(f.x, a.cos()), mul(f.y, a.sin())); b.on(bone, M::Metal).stud(mad(f.of([0., 0., z]), d, 0.0284), d, 0.0024, 6) } }
 }
+
+/// Which plank a place is on.
+pub fn strake(h: &Hull, p: P) -> i64 { let v = h.seen(p[1], p[2])[1]; (0..STRAKES).rposition(|i| { let k = i as f64 / STRAKES as f64; 0.015 + 0.985 * mix(k, k.powf(0.92), 0.5) <= v + 0.004 }).unwrap_or(0) as i64 }
