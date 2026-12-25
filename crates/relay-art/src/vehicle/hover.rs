@@ -138,6 +138,14 @@ fn cabin(b: &mut Rig) {
         let win = drawn(&w, 0.055);
         b.on(c, M::Paint).panel(&at, &w.whole(), std::slice::from_ref(&win), &lay);
         glaze(b, c, &at, &win, 0.022, 0.2);
+        // What is left between the corner, which is bent at the foot of the glass, and the straight edge of the side.
+        let (low, mid, top) = (p(0, 1, 1.), p(1, 1, 1.), p(2, 1, 1.));
+        let x = unit(sub(top, low));
+        let out = unit(cross(sub(p(0, 2, 1.), low), x));
+        let y = cross(out, x);
+        let at = |q: Q| mad(mad(low, x, q[0]), y, q[1]);
+        let to = |a: P| [dot(sub(a, low), x), dot(sub(a, low), y)];
+        b.on(c, M::Paint).panel(&at, &[to(low), to(top), to(mid)], &[], &lay);
         // The side in one plane: a door in it that slides back, a window behind.
         let w = Wall::new([p(0, 1, 1.), p(0, 2, 1.), p(2, 2, 1.), p(2, 1, 1.)]);
         let at = |q: Q| w.at(q);
