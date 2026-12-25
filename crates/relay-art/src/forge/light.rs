@@ -18,7 +18,7 @@ pub const LAID: u32 = u32::MAX;
 pub const STUD: f32 = 0.003;
 
 /// How far a sheet's may, by how large it is: a breastplate by a millimetre, a finger's scale by less than half of one.
-pub fn off(across: f32, down: f32) -> f32 { ((across * down).max(0.).sqrt() * 0.01).clamp(0.0004, 0.001) }
+pub fn off(across: f32, down: f32) -> f32 { ((across * down).max(0.).sqrt() * 0.007).clamp(0.0002, 0.0009) }
 
 /// Whether a figure is made so: one with pictures to bake into, unless it asks for all of it.
 pub fn wanted(r: &FigureRecipe) -> bool { r.texture.is_some() && !r.done.as_ref().is_some_and(|d| d.full) }

@@ -713,7 +713,7 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// A plate of armour that fits the body as it is so far: a ready piece ("breastplate", "pauldron_l"), or one of your own by `along` (the places its line goes through, upper end first), `over` (the bones whose skin it covers) and `hold` (what it hangs on). docs/ART.md, "Armour".
     fn plate<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "full", "lames", "lap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "every", "cusp", "wing", "hang", "straps", "strap", "under"];
+        const N: &[&str] = &["name", "mat", "trim", "both", "along", "over", "hold", "face", "arc", "reach", "up", "above", "out", "thick", "rim", "top", "low", "wide", "round", "stiff", "keel", "flutes", "flute", "flare", "bulge", "full", "lames", "lap", "yoke", "cap", "rivets", "holes", "fine", "hide", "head", "border", "step", "roped", "every", "cusp", "wing", "hang", "straps", "strap", "under"];
         let b = bind("plate", N, 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let (name, both) = (b.string("name", "")?, b.bool("both", false)?);

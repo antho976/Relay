@@ -566,10 +566,18 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let away = match &axis { Axis::Line { .. } if tall > 0. => { let o = |a: f32| { let (o, d) = axis.ray(face, a, (from + to) / 2.); let v = add(o, d); v[0].abs() }; if o(1.2) >= o(-1.2) { 1. } else { -1. } } _ => 0. };
     // Lames that go all the way round, a gorget's, lap at the back and are pinned there: one end lies over the other.
     let lapped = closed && !ball && lames > 1;
+    let yoke = if lames > 1 { p.yoke as f32 } else { 0. };
+    let cap = if ball || from >= 0. { 0. } else { (p.cap as f32).to_radians() };
     for l in 0..lames {
         // Each reaches in under the one above it.
-        let (v0, v1) = ((l as f32 - if l > 0 { p.lap as f32 } else { 0. }) / lames as f32, (l + 1) as f32 / lames as f32);
+        let ends = |l: usize| if l == lames { 1. } else { l as f32 / if yoke > 0. { (lames - 1) as f32 / (1. - yoke) } else { lames as f32 } };
+        let (v0, v1) = (ends(l) - if l > 0 { p.lap as f32 * (ends(l) - ends(l - 1)) } else { 0. }, ends(l + 1));
+        // The share of it that is under there.
+        let lap = (ends(l) - v0) / (v1 - v0);
         let last = l + 1 == lames;
+        // As far round as it is itself: a collar's broad plate goes round twice what its narrow ones do, and what is drawn on it by the
+        // mean of them all would be twice as wide there as it is high.
+        let mean = match &axis { Axis::Line { .. } if lames > 1 => (0..32).map(|i| field.at((i as f32 / 31. * 2. - 1.) * half, from + (to - from) * (v0 + v1) / 2.)).sum::<f32>() / 32. + out, _ => mean };
         let size = match &axis { Axis::Line { .. } => (to - from) * (v1 - v0) * long, Axis::Ball { .. } => (to - from) * (v1 - v0) * mean };
         // What keeps to its edge keeps its breadth, whatever the width there: a border, corners.
         let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
@@ -628,8 +636,18 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // A small point in the middle of each lame's lower edge, as a file leaves it.
             let cusp = if p.cusp > 0. { p.cusp as f32 * (1. - s.abs() * half0 / 0.035).max(0.).powf(1.5) / if ball { mean } else { long } * v * if last { 0. } else { 1. } } else { 0. };
             let fan = (v - 0.5) * (high - size) / long;
-            let t = from + (to - from) * whole - top * (1. - whole) + low * left * whole + cusp + fan;
+            // What a shoulder takes of a collar it takes of the broad plate that rests on it, and of the narrow ones above only what that lacks.
+            let (to, give) = if yoke > 0. {
+                let c = (whole_way - (to - from)).max(0.);
+                let own = c.min(whole_way * yoke * 0.7);
+                let x = ((whole - (1. - yoke)) / yoke).clamp(0., 1.);
+                (from + whole_way - (c - own), own * x * x * (2. - x))
+            } else { (to, 0.) };
+            let t = from + (to - from) * whole - give - top * (1. - whole) + low * left * whole + cusp + fan;
             let a = if wing > 0. { a } else { a * edges.round(a, t) };
+            // Its upper end is of a ball about the joint there: how far round that this is.
+            let about = if cap > 0. && t < 0. { cap * (t / from).min(1.) } else { 0. };
+            let t = if cap > 0. { t.max(0.) } else { t };
             let (o, d) = axis.ray(face, a, t);
             let inner = a.clamp(-half, half);
             let mut r = field.at(inner, t);
@@ -664,6 +682,10 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
                 if last || lames > 1 { d = d.min((1. - v) * high) }
                 r -= sunk * (1. - ease((d - band) / SLOPE));
             }
+            if about > 0. {
+                let t = -r * about.sin() / long;
+                return (add(axis.ray(face, a, t).0, mul(d, r * about.cos())), t);
+            }
             (add(o, mul(d, r)), t)
         };
         let surface = |s: f32, v: f32| shape(s, v, false);
@@ -693,6 +715,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         for y in &v { for x in s.iter().step_by(2) {
             let (p, t) = surface(*x, *y);
             if p.iter().any(|x| !x.is_finite()) { return Err("its shape cannot be worked out: check along=, face= and reach=".into()) }
+            // The ball of a joint is inside the limb on its other side.
+            if cap > 0. && t < 0. { continue }
             let d = unit(sub(p, axis.ray(face, 0., t).0));
             let Some(h) = tree.ray(p, d, 0.05) else { continue };
             let [a, b, c] = tree.triangles()[h.tri as usize];
@@ -705,7 +729,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let r = (bead * 1.15).clamp(0.0018, 0.0045).min(size * 0.12);
             let many = p.rivets as usize;
             let inset = if band > 0. { band * 0.5 } else { (bead * 2. + r * 2.).min(size * 0.3) };
-            let y = if l == 0 { inset / size } else { (p.lap as f32 / (1. + p.lap as f32) + inset / size).min(0.6) };
+            let y = if l == 0 { inset / size } else { (lap + inset / size).min(0.6) };
             let head = rivet(&p.head);
             for i in usize::from(lapped)..many {
                 let x = if many > 1 { i as f32 / (many - 1) as f32 * 2. - 1. } else { 0. };
@@ -732,7 +756,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         });
         let ball_at = match &axis { Axis::Ball { at, up } => Some((*at, *up)), Axis::Line { .. } => None };
         let sheet = forge::Sheet {
-            surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap: if first { 0. } else { p.lap as f32 / (1. + p.lap as f32) },
+            surface: &surface, across: s, down: v, holes, ball: ball_at, two: p.arc > 200., turn: ball_at.is_none(), pole, ends: [first, last], lap,
             thick, roll: bead, inner: bead * 0.5, roped: p.roped as f32, number: l as f32 + 1., mat, trim, edge: EDGE, rivets, plain: false, shown: !few, ways: Vec::new(),
         };
         let one = sheet.work(&mut strip, &mut rim)?;

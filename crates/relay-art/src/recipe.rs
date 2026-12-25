@@ -937,6 +937,12 @@ pub struct PlateRecipe {
     pub lames: u32,
     /// How much of each lame lies under the one above.
     pub lap: f64,
+    /// How much of it all the last lame is, where it is not as long as the others: a gorget's rests on the shoulders under a collar
+    /// of narrow ones. 0: all alike.
+    pub yoke: f64,
+    /// So many degrees of a ball about the first place of its line are its upper end, which stays under the plate before it as the
+    /// joint there bends. 0: none.
+    pub cap: f64,
     /// The bones its first lame hangs on and those its last does, with their shares.
     pub hold: [Vec<(String, f64)>; 2],
     pub rivets: u32,

@@ -46,7 +46,7 @@ fn blank() -> PlateRecipe {
     PlateRecipe {
         name: String::new(), mat: String::new(), trim: None, along: Vec::new(), up: [0., 0., 1.], face: [0., -1., 0.], arc: 180., reach: [0., 1.], over: Vec::new(), above: Vec::new(),
         out: 0.008, thick: 0.0022, rim: 0.003, top: Vec::new(), low: Vec::new(), wide: Vec::new(), round: 0.012, stiff: 0.6, keel: 0., flutes: 0, flute: 0.003, flare: [0.; 2], bulge: 0., full: 0.5,
-        lames: 1, lap: 0.25, hold: [Vec::new(), Vec::new()], rivets: 0, head: "dome".into(), border: 0., step: 0.0012, roped: 0., every: false, cusp: 0., wing: [0.; 3], dome: [0.; 2], hang: false, helm: None, straps: None, holes: Vec::new(), fine: 0.011, hide: true, after: 0, span: Span::default(),
+        lames: 1, lap: 0.25, yoke: 0., cap: 0., hold: [Vec::new(), Vec::new()], rivets: 0, head: "dome".into(), border: 0., step: 0.0012, roped: 0., every: false, cusp: 0., wing: [0.; 3], dome: [0.; 2], hang: false, helm: None, straps: None, holes: Vec::new(), fine: 0.011, hide: true, after: 0, span: Span::default(),
     }
 }
 
@@ -84,35 +84,36 @@ pub fn ready(name: &str, k: f64) -> Vec<PlateRecipe> {
         "breastplate" => vec![PlateRecipe { arc: 176., reach: [0.11, 0.86], out: 0.011, top: vec![-0.035, -0.02, 0.012, 0.02], low: vec![0.03, 0.01, 0., 0.], wide: vec![0.6, 0.7, 0.86, 0.99, 1., 1., 1.], stiff: 0.45, keel: 0.018, bulge: 0.022, full: 0.7, flare: [0.006, 0.01], round: 0.02, border: 0.012, rim: 0.0042, ..one(torso, &["spine", "pelvis", "clavicle"], &[("spine_04", 0.6), ("spine_03", 0.4)]) }],
         "backplate" => vec![PlateRecipe { face: [0., 1., 0.], arc: 176., reach: [0.09, 0.86], out: 0.011, top: vec![-0.01, 0., 0.012, 0.02], low: vec![0.02, 0.01, 0., 0.], wide: vec![0.6, 0.72, 0.88, 0.99, 1., 1., 1.], stiff: 0.62, flare: [0., 0.01], round: 0.02, border: 0.012, rim: 0.0036, ..one(torso, &["spine", "pelvis", "clavicle"], &[("spine_04", 0.6), ("spine_03", 0.4)]) }],
         "plackart" => vec![PlateRecipe { arc: 168., reach: [0.50, 0.80], out: 0.0022, top: vec![0.10, 0.045, 0.012, -0.012, -0.03], low: vec![0.01, 0., 0., 0.], stiff: 0.7, keel: 0.002, flare: [0., 0.008], round: 0.012, border: 0.009, rivets: 0, fine: 0.009, above: s(&["breastplate"]), ..one(torso, &["spine", "pelvis"], &[("spine_03", 0.5), ("spine_02", 0.5)]) }],
-        "gorget" => vec![PlateRecipe { above: s(&["breastplate", "backplate"]), arc: 360., reach: [0.12, 0.86], out: 0.007, stiff: 0.7, flare: [0.004, 0.018], lames: 4, round: 0.004, top: vec![-0.008, 0., 0.004, 0.006], low: vec![0.035, 0.012, 0., 0.01], hold: [h(&[("neck_01", 1.)]), h(&[("spine_05", 1.)])], ..one(&["head+0,.01,0", "neck_01+0,.005,0", "spine_05+0,-.005,0"], &["neck", "spine", "clavicle", "head"], &[("neck_01", 1.)]) }],
+        "gorget" => vec![PlateRecipe { above: s(&["breastplate", "backplate"]), arc: 360., reach: [0.12, 0.84], out: 0.007, stiff: 0.7, flare: [0.004, 0.006], lames: 4, yoke: 0.52, lap: 0.35, round: 0.004, top: vec![-0.008, 0., 0.004, 0.006], low: vec![0.014, 0.010, 0., 0.006], hold: [h(&[("neck_01", 1.)]), h(&[("spine_05", 1.)])], ..one(&["head+0,.01,0", "neck_01+0,.005,0", "spine_05+0,-.005,0"], &["neck", "spine", "clavicle", "head"], &[("neck_01", 1.)]) }],
         "faulds" => [("faulds_back", 1., 184.), ("faulds", -1., 196.)].iter().map(|(n, y, arc)| PlateRecipe { name: n.to_string(), face: [0., *y, 0.], arc: *arc, reach: [0.10, 0.76], out: if *y < 0. { 0.013 } else { 0.014 }, stiff: 0.85, flare: [0., 0.02], lames: 3, cusp: if *y < 0. { 0.006 } else { 0. }, round: 0.008, top: vec![0., 0.012, 0.03, 0.034], low: vec![0.012, 0.004, 0., 0.], hang: true, hide: false, ..one(&["spine_01+0,0,.02", "pelvis", "pelvis+0,0,-.09"], &["spine", "pelvis", "thigh"], &[("pelvis", 1.)]) }).collect(),
         "belt" => vec![PlateRecipe { arc: 360., reach: [0.24, 0.58], out: 0.0015, stiff: 0.9, thick: 0.0014, round: 0.003, above: s(&["breastplate", "backplate", "plackart", "faulds", "faulds_back"]), ..one(&["spine_01+0,0,.03", "pelvis+0,0,.01"], &["spine", "pelvis"], &[("pelvis", 0.6), ("spine_01", 0.4)]) }],
         "tasset" => vec![PlateRecipe { face: [0.42, -0.9, 0.], arc: 112., reach: [0., 0.96], out: 0.008, stiff: 0.9, lames: 4, low: vec![0.014, 0.011, 0.004, 0.], wide: vec![0.88, 0.96, 1., 1., 0.97], round: 0.016, flare: [0., 0.012], above: s(&["faulds", "belt"]), rivets: 3, hang: true, hide: false, hold: [h(&[("pelvis", 1.)]), h(&[("thigh_l", 0.8), ("pelvis", 0.2)])], ..one(&["thigh_l+0,0,.004", "thigh_l:0.5"], &["thigh_l", "pelvis"], &[("pelvis", 1.)]) }],
-        "pauldron" => vec![PlateRecipe { face: [0.6, -0.08, 0.8], arc: 208., reach: [0.10, 1.], out: 0.012, stiff: 0.85, lames: 5, lap: 0.3, top: vec![0.03, 0.012, -0.02, -0.05], low: vec![0.02, 0.006, -0.004], wide: vec![0.7, 0.9, 1., 0.95, 0.85], round: 0.03, bulge: 0.012, flare: [0.012, 0.008], rivets: 2, cusp: 0.006, above: s(&["breastplate", "backplate", "gorget", "rerebrace"]), hold: [h(&[("clavicle_l", 0.75), ("upperarm_l", 0.25)]), h(&[("upperarm_l", 1.)])], ..one(&["clavicle_l:0.35+0,0,-.012", "upperarm_l+0,0,-.008", "upperarm_l:0.52"], &["clavicle_l", "upperarm_l", "spine_05", "spine_04"], &[("upperarm_l", 1.)]) }],
+        "pauldron" => vec![PlateRecipe { face: [0.6, 0.0, 0.8], arc: 224., reach: [0.10, 1.], out: 0.012, stiff: 0.85, lames: 5, lap: 0.42, top: vec![0.03, 0.012, -0.02, -0.05], low: vec![0.02, 0.006, -0.004], wide: vec![0.9, 0.98, 1., 1., 0.92], round: 0.014, bulge: 0.012, flare: [0.012, 0.008], rivets: 2, cusp: 0.006, above: s(&["breastplate", "backplate", "gorget", "rerebrace"]), hold: [h(&[("clavicle_l", 0.75), ("upperarm_l", 0.25)]), h(&[("upperarm_l", 1.)])], ..one(&["clavicle_l:0.35+0,0,-.012", "upperarm_l+0,0,-.008", "upperarm_l:0.52"], &["clavicle_l", "upperarm_l", "spine_05", "spine_04"], &[("upperarm_l", 1.)]) }],
         "rerebrace" => vec![PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.42, 0.9], out: 0.006, stiff: 0.7, round: 0.006, border: 0.007, ..one(&["upperarm_l", "lowerarm_l"], &["upperarm_l"], &[("upperarm_l", 1.)]) }],
         "couter" => joint(name, &["upperarm_l", "lowerarm_l"], &["vambrace", "rerebrace"], PlateRecipe { face: [0.45, 0.75, 0.45], arc: 230., out: 0.007, wide: vec![0.55, 0.86, 1., 0.86, 0.55], bulge: 0.009, wing: [0.017, 0.016, 0.005], ..blank() }),
         "vambrace" => vec![PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.09, 0.92], out: 0.006, stiff: 0.6, flare: [0.005, 0.004], round: 0.006, border: 0.007, top: vec![0.012, 0.004, 0.], ..one(&["lowerarm_l", "hand_l"], &["lowerarm_l"], &[("lowerarm_l", 1.)]) }],
         "gauntlet" => vec![
             PlateRecipe { face: [0.7, 0., 0.7], arc: 360., reach: [0.0, 0.96], out: 0.005, stiff: 0.8, flare: [0.026, 0.], round: 0.006, border: 0.006, top: vec![0.03, 0.008, 0.], above: s(&["vambrace"]), ..one(&["lowerarm_l:0.58", "hand_l+0,0,-.0"], &["lowerarm_l", "hand_l"], &[("hand_l", 0.35), ("lowerarm_l", 0.65)]) },
-            PlateRecipe { name: format!("{name}_back"), face: [0.7, 0.05, 0.7], arc: 165., reach: [0.02, 1.02], out: 0.0035, thick: 0.0016, rim: 0.0014, stiff: 0.55, lames: 4, low: vec![0., -0.002, -0.008, -0.018], round: 0.008, fine: 0.006, above: ["index", "middle", "ring", "pinky"].map(|f| format!("fingers_l_{f}_knuckle_1")).to_vec(), ..one(&["hand_l", "middle_01_l"], &["hand_l", "index_01_l", "middle_01_l", "ring_01_l", "pinky_01_l"], &[("hand_l", 1.)]) },
+            PlateRecipe { name: format!("{name}_back"), face: [0.7, 0.05, 0.7], arc: 165., reach: [0.02, 1.02], out: 0.0035, thick: 0.0016, rim: 0.0014, stiff: 0.55, lames: 4, low: vec![0., -0.002, -0.008, -0.018], round: 0.008, fine: 0.006, above: ["index", "middle", "ring", "pinky"].map(|f| format!("fingers_l_{f}_1")).to_vec(), ..one(&["hand_l", "middle_01_l"], &["hand_l", "index_01_l", "middle_01_l", "ring_01_l", "pinky_01_l"], &[("hand_l", 1.)]) },
         ],
         "fingers" => {
-            // A scale over each bone of a finger, and a cap over each knuckle that goes by half with the bones it joins.
+            // A scale over each bone of a finger, whose upper end is a ball about the knuckle there: it turns under the lip of the one
+            // before it, or of the plate on the back of the hand, and nothing opens however far the finger closes.
             let mut all = Vec::new();
             for f in ["index", "middle", "ring", "pinky", "thumb"] {
                 let thumb = f == "thumb";
                 let face = if thumb { [0.45, -0.7, 0.5] } else { [0.7, 0., 0.7] };
                 let bone = |i: u32| format!("{f}_{i:02}_l");
-                let thin = PlateRecipe { face, thick: 0.0011, rim: 0.0009, stiff: 0.55, round: 0.004, fine: 0.0042, ..blank() };
                 for i in if thumb { 2 } else { 1 }..=3 {
                     let b = bone(i);
-                    all.push(PlateRecipe { name: format!("{name}_{f}_{i}"), arc: 206., reach: [if i == 1 { 0.18 } else { 0.10 }, if i == 3 { 1.04 } else { 0.92 }], out: 0.0013, low: if i == 3 { vec![0.004, 0.001, -0.002] } else { vec![] }, wide: if i == 3 { vec![1., 1., 0.96, 0.78] } else { vec![] }, along: s(&[&b, &format!("{b}:1")]), over: s(&[&b]), hold: [h(&[(&b, 1.)]), h(&[(&b, 1.)])], ..thin.clone() });
-                }
-                for i in if thumb { 3 } else { 1 }..=3 {
-                    let (a, b) = (if i == 1 { "hand_l".to_string() } else { bone(i - 1) }, bone(i));
-                    let on = h(&[(&a, 0.5), (&b, 0.5)]);
-                    let big = i == 1;
-                    all.push(PlateRecipe { name: format!("{name}_{f}_knuckle_{i}"), along: s(&[&b]), up: face, face: [0., -1., 0.2], arc: 360., reach: [0., if big { 52. } else { 60. }], out: if big { 0.0034 } else { 0.0026 }, bulge: if big { 0.002 } else { 0.0012 }, over: s(&[&a, &b]), hold: [on.clone(), on], round: 0.003, ..thin.clone() });
+                    let last = i == 3;
+                    all.push(PlateRecipe {
+                        name: format!("{name}_{f}_{i}"), face, thick: 0.001, rim: 0.0009, stiff: 0.6, round: 0.003, fine: 0.0036, arc: 168., cap: 80., reach: [-0.28, if last { 1.04 } else { 1.03 }],
+                        // Each clear of the next one's ball.
+                        out: 0.0012 + 0.0004 * (3 - i) as f64, flare: [0., if last { 0. } else { 0.0014 }], keel: 0.0008,
+                        low: if last { vec![0.004, 0.001, -0.003] } else { vec![0.0012, 0.0004, -0.001] }, wide: if last { vec![1., 1., 1., 0.96, 0.78] } else { vec![] },
+                        along: s(&[&b, &format!("{b}:1")]), over: s(&[&b]), hold: [h(&[(&b, 1.)]), h(&[(&b, 1.)])], ..blank()
+                    });
                 }
             }
             all
@@ -224,6 +225,7 @@ pub fn told<'v>(p: &mut PlateRecipe, b: &Bound<'v>, heap: Heap<'v>, what: &str) 
         ("arc", &mut p.arc, 10., 360.), ("out", &mut p.out, 0., 0.5), ("thick", &mut p.thick, 0.0002, 0.1), ("rim", &mut p.rim, 0., 0.05), ("round", &mut p.round, 0., 1.), ("stiff", &mut p.stiff, 0., 1.),
         ("keel", &mut p.keel, -0.2, 0.2), ("flute", &mut p.flute, 0., 0.05), ("bulge", &mut p.bulge, -0.2, 0.3), ("full", &mut p.full, 0.1, 0.9), ("lap", &mut p.lap, 0., 0.8), ("fine", &mut p.fine, 0.002, 0.2),
         ("border", &mut p.border, 0., 0.2), ("step", &mut p.step, -0.01, 0.01), ("roped", &mut p.roped, 0., 0.6), ("cusp", &mut p.cusp, 0., 0.05),
+        ("yoke", &mut p.yoke, 0., 0.9), ("cap", &mut p.cap, 0., 88.),
     ] {
         if given(b, n).is_none() { continue }
         *to = b.f64(n, 0.)?;
