@@ -1102,9 +1102,11 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             f.mesh.append(&m);
             f.skin.extend(skin);
         }
-        if covered.contains(&true) {
-            f = f.with_faces(|t| !covered[t]);
-        }
+        // Points as its faces come to them and none without a face, whether any is covered or not: without its strips of hair it is
+        // then the same figure to the last number whichever way they are left out.
+        let loose = if covered.contains(&true) { 0 } else { f.loose };
+        f = f.with_faces(|t| !covered[t]);
+        f.loose = loose;
     }
     if r.texture.is_some() {
         for (i, w) in r.parts.iter().enumerate().filter(|(_, w)| w.part.xf == Xf::IDENTITY) {

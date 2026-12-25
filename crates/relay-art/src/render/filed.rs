@@ -121,6 +121,9 @@ mod tests {
         // Under its strands it is what is left without the strips, where it lay before they were put on it.
         let (kept, cut) = (short.in_strands(), Figure { bald: None, ..short.clone() }.in_strands());
         assert!(Arc::ptr_eq(&kept.mesh.positions, &e.figures(None, &r, &[]).unwrap()[0].figure.in_strands().mesh.positions));
-        assert_eq!((faces(&kept), &kept.skin, &kept.morphs), (faces(&cut), &cut.skin, &cut.morphs));
+        assert!(faces(&kept) == faces(&cut), "its faces are others");
+        assert_eq!((kept.mesh.vertices(), kept.skin.len()), (cut.mesh.vertices(), cut.skin.len()));
+        assert!(kept.skin == cut.skin, "its weights are others, at {:?}", kept.skin.iter().zip(&cut.skin).position(|(a, b)| a != b));
+        assert_eq!(kept.morphs, cut.morphs);
     }
 }
