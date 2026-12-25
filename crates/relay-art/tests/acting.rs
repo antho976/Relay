@@ -455,3 +455,16 @@ fn feet_hang_under_a_high_jump() {
         }
     }
 }
+
+/// A hand told how to be is so in what it acts: an act's own fingers were laid over it, and a fist stood open.
+#[test]
+fn a_hand_told_to_be_a_fist_is_one_as_it_stands() {
+    let bends = |told: &str| -> f32 {
+        let f = one(&format!("f = Figure('SK_A')\nf.human(tris=6000)\n{told}f.done()\nf.clip('Idle', loop=True).idle(1)\n"));
+        let g = globals(&f.joints, &clip(&f, "Idle").at(0.5));
+        let at = |n: &str| g[bone(&f, n)].t;
+        len(sub(at("middle_03_l"), at("hand_l")))
+    };
+    let (open, fist) = (bends(""), bends("f.hand('hand_l', 'fist')\n"));
+    assert!(fist < 0.75 * open, "{fist} of {open}");
+}

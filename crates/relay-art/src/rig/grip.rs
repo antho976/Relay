@@ -295,7 +295,7 @@ pub struct Ask<'a> {
 }
 
 /// How deep skin gives where it presses.
-const GIVES: f32 = 0.0005;
+const GIVES: f32 = 0.0008;
 
 /// Whether what is pinched is broad: a plate, a book, held by all the fingers' length.
 fn slab(s: &Shape, k: f32) -> bool { s.half[1] > 0.02 * k }
@@ -325,7 +325,17 @@ pub fn grip(h: &Hand, t: &Thing, ask: &Ask) -> Grip {
         held = Trs { t: sub(c, turn(r, s.at)), r, s: [1.; 3] };
         if matches!(kind, Kind::Power | Kind::Pistol | Kind::Hook | Kind::Ball | Kind::Flat) { held = press(h, t, held, kind) }
     }
-    let digits = close(h, t, &s, kind, &held, &open, ask);
+    let mut digits = close(h, t, &s, kind, &held, &open, ask);
+    // Skin at a finger's root folds into a handle as the finger bends round it. More than it gives, and the thing goes out by that.
+    if ask.seat && matches!(kind, Kind::Power) {
+        for _ in 0..3 {
+            let (m, back) = (h.moves(&digits), Trs::HERE.from(&held));
+            let deep = -(1..5).filter_map(|i| h.digits[i].as_ref()).map(|f| Seen { h, t, back }.least(&f.skin[0], &m, &[])).fold(0f32, f32::min);
+            if deep < 0.0016 * k { break }
+            held.t = add(held.t, mul(h.palm, deep - 0.0012 * k));
+            digits = close(h, t, &s, kind, &held, &open, ask);
+        }
+    }
     if matches!(kind, Kind::Power | Kind::Pistol | Kind::Hook) { aside(h, t, &held, &mut open, &digits) }
     let off = told(h, t, kind, &held, &digits);
     Grip { kind, digits, open, held, shape: s, off }
@@ -707,25 +717,32 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
             out.push((-(a.min(b)) - GIVES).max(0.) * 900. / k);
         }
         let mut mid = [0f32; 3];
+        let mut lies = 0f32;
         for i in &pad {
             let p = h.point(*i, &m);
             mid = add(mid, p);
             let a = seen.far(p, most).unwrap_or(most);
-            near = near.min(a.min(fingers.far(p, most).unwrap_or(most)));
+            let d = a.min(fingers.far(p, most).unwrap_or(most));
+            near = near.min(d);
+            lies += d.clamp(0., 0.012 * k);
         }
         let mid = mul(mid, 1. / pad.len().max(1) as f32);
         // First led to where it goes, then closed.
         let pull = if led { 1.5 } else { pull };
         out.push(if led { 0. } else { (near.max(-0.002) + GIVES) * 420. / k });
+        // It lies on what it holds with its whole pad, not with one point of it.
+        out.push(if led || kind != Kind::Power { 0. } else { lies / pad.len().max(1) as f32 * 260. / k });
         let off = sub(mid, goal);
         (0..3).for_each(|c| out.push(off[c] * 60. * pull / k));
         if let Some((_, feels)) = h.tip(0, &m) { out.push((1. - dot(feels, looks)) * 1.1 * pull) }
         // As easily as a thumb goes.
         for (c, easy) in [(0, 46f32), (1, 30.), (2, 34.), (3, 34.), (4, 24.)] {
-            let from = [30., 4., 14., 14., 16.][c];
+            // One that presses is bent at its end; bent back there it only points.
+            let from = if kind == Kind::Power { [34., 8., 18., 22., 32.] } else { [30., 4., 14., 14., 16.] }[c];
             out.push((x[c] - from) / easy * 0.32);
             out.push((LEAST[0][c] - x[c]).max(0.) * 0.6);
             out.push((x[c] - MOST[0][c]).max(0.) * 0.6);
+            if c > 2 { out.push(if kind == Kind::Power { (12. - x[c]).max(0.) * 0.12 } else { 0. }) }
         }
     };
     let mut best: Option<(f32, [f32; 5])> = None;
@@ -738,7 +755,14 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
         if best.is_none_or(|b| now < b.0) { best = Some((now, x)) }
     }
     if let Some((_, x)) = best { d[0] = x; held_in(d) }
-    
+    // Found by some of its skin; what of the rest is still in the thing comes out as the thumb opens a little.
+    if kind == Kind::Power {
+        let all: Vec<usize> = f.skin.iter().skip(1).flatten().copied().collect();
+        for _ in 0..8 {
+            if seen.least(&all, &h.moves(d), &[]) > -0.0016 * k { break }
+            for c in 2..5 { d[0][c] = (d[0][c] - 1.5).max(LEAST[0][c]) }
+        }
+    }
     // What does not hold is folded a little more than what does.
     if matches!(kind, Kind::Pinch | Kind::Tripod) && !(kind == Kind::Pinch && slab(s, k)) {
         let from = if h.digits[2].is_some() { d[2] } else { d[1] };

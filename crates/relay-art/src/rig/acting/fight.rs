@@ -385,8 +385,9 @@ impl Show<'_> {
         } else {
             // From where it stands it comes up before it goes on: one that goes as it rises drags its toes.
             // Its ankle is over its toes by then: taken back over where the heel stood it would pull them along the floor.
+            // And so high that the toes, which hang from it by then, are off the floor.
             let ahead = turn(axis([0., 0., 1.], s[2].to_radians()), [0., -0.08 * d_leg, 0.]);
-            let v = self.d.air(kk, [s[0] + ahead[0], s[1] + ahead[1], ankle + 0.12 * d_leg], 40., s[2], 0.8);
+            let v = self.d.air(kk, [s[0] + ahead[0], s[1] + ahead[1], ankle + 0.23 * d_leg], 40., s[2], 0.8);
             self.s.step(kk, t[0] + 0.10 * pace + (t[1] - t[0]) * 0.20, v, Ease::Smooth);
         }
         let s = down;

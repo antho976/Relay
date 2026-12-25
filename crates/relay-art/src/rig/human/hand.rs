@@ -112,7 +112,7 @@ pub fn nails(h: &HumanRecipe, b: &Bones) -> Vec<Nail> {
         let up = off(d.nail, way);
         let t = len(sub(d.at[3], d.at[2]));
         let (wide, long) = if i == 0 { (0.0066, 0.31) } else { (0.0057, 0.285) };
-        Nail { at: add(d.at[2], mul(way, t * 0.665)), way, up, wide: wide * d.thick, long: long * t }
+        Nail { at: add(d.at[2], mul(way, t * 0.70)), way, up, wide: wide * d.thick, long: long * t }
     }).collect()
 }
 
@@ -208,17 +208,30 @@ pub fn hand(m: &mut Make, h: &HumanRecipe, b: &Bones, girth: f32) {
         let r = d.thick;
         // Pads under the knuckles, and hollows between the knuckles' heads.
         m.raise(add(d.at[0], f.way([0.002 * k, 0., -0.0125 * k])), v(0.0170, 0.0150, 0.012), turn, 0.0013 * k, true);
-        m.raise(add(d.at[0], mul(f.up, 0.0085 * r)), v(0.0115, 0.0105, 0.011), turn, (0.0011 + 0.0019 * bony) * k, true);
+        m.raise(add(d.at[0], mul(f.up, 0.0085 * r)), v(0.0115, 0.0105, 0.011), turn, (0.0014 + 0.0026 * bony) * k, true);
         if i < 4 {
             let n = NAMES[i + 1];
-            m.raise(add(lerp(d.at[0], b.at(&format!("{n}_01_l")), 0.5), f.way([0.002 * k, 0., 0.009 * k])), v(0.014, 0.0065, 0.010), turn, -(0.0004 + 0.0014 * bony) * k, true);
+            m.raise(add(lerp(d.at[0], b.at(&format!("{n}_01_l")), 0.5), f.way([0.002 * k, 0., 0.009 * k])), v(0.014, 0.0065, 0.010), turn, -(0.0006 + 0.0021 * bony) * k, true);
         }
         // The cord to each from the wrist's middle, and the shallow between two.
         let from = at(0.012, -0.004 + 0.0045 * (i as f32 - 2.), 0.0150 * slim);
         let to = add(d.at[0], mul(f.up, 0.0100 * r));
-        m.ridge(&[lerp(from, to, 0.12), lerp(from, to, 0.55), lerp(from, to, 0.93)], 0.0056 * k, (0.0005 + 0.0021 * bony) * k, true);
+        m.ridge(&[lerp(from, to, 0.12), lerp(from, to, 0.55), lerp(from, to, 0.93)], 0.0050 * k, (0.0005 + 0.0029 * bony) * k, true);
         // Skin gathered on the middle joint.
-        m.raise(add(d.at[1], mul(off(d.nail, unit(sub(d.at[2], d.at[1]))), 0.0072 * r)), v(0.0085, 0.0085, 0.0075), turn, (0.0003 + 0.0007 * bony) * k, true);
+        m.raise(add(d.at[1], mul(off(d.nail, unit(sub(d.at[2], d.at[1]))), 0.0072 * r)), v(0.0085, 0.0085, 0.0075), turn, (0.0005 + 0.0011 * bony) * k, true);
+    }
+    // The pads a finger closes on, one to each bone, and the waists where it folds between them. A hand of few triangles has points
+    // too far apart to hold them: they came out as corners, and a handle lay in one and off the rest.
+    for (i, d) in d.iter().enumerate().take(if h.tris <= 10_000 { 0 } else { 5 }) {
+        let full = (1. + 0.4 * fat.max(-0.5)) * k;
+        for n in if i == 0 { 1..3 } else { 0..3 } {
+            let way = unit(sub(d.at[n + 1], d.at[n]));
+            let (l, in_) = (len(sub(d.at[n + 1], d.at[n])), mul(off(d.nail, way), -1.));
+            // The first bone's lies past the web.
+            let t = if n == 0 { 0.74 } else if n == 1 { 0.50 } else { 0.52 };
+            m.raise(add(lerp(d.at[n], d.at[n + 1], t), mul(in_, 0.0088 * d.thick)), [0.0070 * k, 0.0070 * k, 0.0070 * k].map(|x| x * if n == 0 { 0.9 } else { 1. } * (l / (0.026 * k)).clamp(0.8, 1.25)), turn, 0.0009 * full, true);
+            if n > 0 { m.raise(add(d.at[n], mul(in_, 0.0096 * d.thick)), v(0.0052, 0.0060, 0.0052), turn, -0.0011 * k, true) }
+        }
     }
     // The hollow of the palm, and the heel's dip between the mounds.
     m.raise(at(0.050, 0.0045, -0.0165), v(0.032, 0.019, 0.015), turn, -0.0034 * k, true);

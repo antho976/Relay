@@ -288,6 +288,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Its blood shows where bone lies under the skin, the more on a hide that is worn there.
     let ruddy = if brute { 1.7 } else { 1. };
     // What its age and `skin()` put on it, known once its body is made.
+    let bare_of = skin.len();
     skin.extend(crate::hide::coats::coats(k.seed, coarse));
     if brute { skin.push(crate::hide::coats::leathery(coarse)) }
 
@@ -296,28 +297,60 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let knuckles: Vec<V3> = ["thumb", "index", "middle", "ring", "pinky"].iter().flat_map(|n| (1..=3).flat_map(|i| both(b.at(&format!("{n}_0{i}_l")))).collect::<Vec<_>>()).collect();
     let hand = len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855;
     let mut trunk = skin.clone();
+    // Moles are on arms and backs; one on a finger is taken for dirt.
+    if !brute {
+        let fingers: Vec<V3> = crate::rig::human::hand::digits(r, &b).iter().flat_map(|d| d.at.into_iter().flat_map(both)).chain(both(b.at("hand_l"))).collect();
+        let off = Field::Num(1.) - near(fingers, 0.050 * hand).step(0., 0.4);
+        for l in trunk.iter_mut().filter(|l| l.color.is_some() && l.height.is_some() && l.mask.is_some()) { if let Some(m) = l.mask.take() { l.mask = Some(m * off.clone()) } }
+    }
     trunk.push(tint(near(knuckles.clone(), 0.017 * hand), 0.34 * ruddy));
     trunk.push(tint(near(joints(&["lowerarm_l"], [0.01, 0.03, 0.01]), 0.05 * hand), 0.30 * ruddy));
     trunk.push(tint(near(joints(&["calf_l"], [0., -0.045, 0.]), 0.07 * hand), 0.22 * ruddy));
     // No skin is of one colour: blood lies nearer in some places, others are sallow, most of all on hands and feet.
     let low = { let z = b.at("neck_01")[2] as f64; Field::Axis(2).step(z + 0.02 * hand, z - 0.10 * hand) };
     let limbs = near([joints(&["foot_l", "ball_l", "hand_l"], [0.; 3]), knuckles.clone()].concat(), 0.11 * hand) * 0.6 + Field::Num(0.4);
-    trunk.push(tint(n(Kind::Fbm, 0.012, 85).step(0.46, 0.80) * low.clone() * limbs.clone(), 0.30));
-    trunk.push(Layer { color: one(if red { to([c[0] * 1.10, c[1] * 1.13, c[2] * 0.98], c, 0.1) } else { c.map(|x| x * 1.1) }), mask: Some(n(Kind::Fbm, 0.019, 86).step(0.50, 0.82) * low * limbs * 0.55), ..Default::default() });
+    trunk.push(tint(n(Kind::Fbm, 0.012, 85).step(0.46, 0.80) * low.clone() * limbs.clone(), 0.20));
+    trunk.push(Layer { color: one(if red { to([c[0] * 1.10, c[1] * 1.13, c[2] * 0.98], c, 0.1) } else { c.map(|x| x * 1.1) }), mask: Some(n(Kind::Fbm, 0.019, 86).step(0.50, 0.82) * low * limbs * 0.34), ..Default::default() });
     // Hands and feet are worked and stood on: tips, mounds and the lines of a palm, toes, heel and the foot's edge.
     let ends: Vec<V3> = crate::rig::human::hand::digits(r, &b).iter().flat_map(|d| both(d.at[3])).collect();
-    trunk.push(tint(near(ends, 0.022 * hand), 0.22));
+    // On dark skin blood only darkens: its tips are pale.
+    let fair = (light * 3.).min(1.);
+    trunk.push(tint(near(ends, 0.022 * hand), 0.34 * fair));
+    if !brute {
+        // The palm is of another skin than the back: blood shows through it on the fair, and on the dark it is far paler than they are.
+        let f = crate::rig::human::hand::Frame::new(&b);
+        let digits = crate::rig::human::hand::digits(r, &b);
+        let mut inner: Vec<V3> = digits.iter().flat_map(|d| [0.5, 1.].into_iter().flat_map(move |t| (0..3).map(move |n| relay_mesh::math::lerp(d.at[n], d.at[n + 1], t)))).collect();
+        inner.extend([[0.008, 0.], [0.030, 0.012], [0.052, 0.022], [0.056, 0.002], [0.074, 0.018], [0.074, -0.012], [0.030, -0.014]].map(|[x, y]| f.at([x, y, -0.006])));
+        let pale = to(c, [0.66, 0.33, 0.23], (0.72 - 1.5 * light).clamp(0.22, 0.62));
+        let mut mask: Option<Field> = None;
+        for s in [1f32, -1.] {
+            let over = |p: V3| [p[0] * s, p[1], p[2]];
+            let one = near(inner.iter().map(|p| over(*p)).collect(), 0.030 * hand).step(0.0, 0.55) * Field::Facing(over(mul(f.up, -1.)).map(f64::from)).step(0.05, 0.55);
+            mask = Some(match mask { Some(m) => m + one, None => one });
+        }
+        if let Some(m) = mask {
+            // Under the marks: its lines and folds are drawn on it. Its cushions are red, its hollow is not.
+            let cushions: Vec<V3> = [[0.030, -0.016], [0.046, -0.022], [0.034, 0.024], [0.056, 0.028], [0.079, 0.016], [0.080, -0.004], [0.081, -0.022]].into_iter().map(|[x, y]| f.at([x, y, -0.010])).chain(digits.iter().map(|d| add(relay_mesh::math::lerp(d.at[2], d.at[3], 0.6), mul(d.nail, -0.006 * d.thick)))).flat_map(both).collect();
+            let red = tint(m.clone() * near(cushions, 0.019 * hand) * (n(Kind::Fbm, 0.007, 89) * 0.9 + Field::Num(0.35)), 0.34 * fair);
+            let pale = Layer { color: one(pale), mask: Some(m * (n(Kind::Fbm, 0.010, 87) * 0.3 + Field::Num(0.70))), ..Default::default() };
+            trunk.splice(bare_of..bare_of, [pale, red]);
+        }
+        // The skin over a bent knuckle is thin, and red with what is under it.
+        let over: Vec<V3> = digits.iter().enumerate().flat_map(|(i, d)| { let up = mul(d.nail, 0.0085 * d.thick); [Some(d.at[1]), (i > 0).then_some(d.at[0]), Some(d.at[2])].into_iter().flatten().flat_map(move |p| both(add(p, up))).collect::<Vec<_>>() }).collect();
+        trunk.push(tint(near(over, 0.0105 * hand) * (n(Kind::Fbm, 0.006, 88) * 0.7 + Field::Num(0.5)), 0.42));
+    }
     let toes = crate::rig::human::foot::Frame::new(r, &b, crate::rig::human::body::scale(&b));
     let foot = |p: V3| both(toes.at(p));
-    trunk.push(tint(near(toes.toes().flat_map(|t| [t[1], t[3]]).flat_map(both).collect(), 0.017 * hand), 0.36));
-    trunk.push(tint(near([foot([0.001, 0.080, 0.022]), foot([-0.036, -0.100, 0.014]), foot([0.042, -0.070, 0.012])].concat(), 0.036 * hand) * (n(Kind::Fbm, 0.014, 83) * 0.6 + Field::Num(0.6)), 0.46));
-    let sole = Field::Facing([0., 0., -1.]).step(0.35, 0.8) * Field::Axis(2).step(0.03 * hand, 0.012 * hand);
+    trunk.push(tint(near(toes.toes().flat_map(|t| [t[1], t[3]]).flat_map(both).collect(), 0.017 * hand), 0.50));
+    trunk.push(tint(near([foot([0.001, 0.080, 0.022]), foot([-0.036, -0.100, 0.014]), foot([0.042, -0.070, 0.012])].concat(), 0.036 * hand) * (n(Kind::Fbm, 0.014, 83) * 0.6 + Field::Num(0.6)), 0.58));
+    let sole = Field::Facing([0., 0., -1.]).step(0.35, 0.8) * Field::Axis(2).step(0.014 * hand, 0.005 * hand); // what stands on the ground, not the toes' sides that look down into the clefts
     trunk.push(Layer { color: one(to(to(c, [0.85, 0.62, 0.50], 0.4), blood, 0.12)), rough: Some(Field::Num(0.72)), mask: Some(sole * (n(Kind::Fbm, 0.018, 84) * 0.6 + Field::Num(0.4)) * 0.75), ..Default::default() });
     // Nails: the bed seen through them, paler at the root and white past it.
     let nail = |is: crate::hide::marks::Is| Field::Hide { of: None, is };
     use crate::hide::marks::Is::{Nail, Quick};
-    let bed = if brute { [0.115, 0.080, 0.045] } else { to(to(c, [0.80, 0.50, 0.44], 0.45), blood, 0.22) };
-    trunk.push(tiled("none", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.004, 82), vec![bed.map(|x| x * 0.92), bed.map(|x| x * 1.06)])), rough: Some(Field::Num(0.27)), mask: Some(nail(Nail) * 0.92), ..Default::default() }));
+    let bed = if brute { [0.115, 0.080, 0.045] } else { to(to(c, [0.80, 0.46, 0.40], 0.42), blood, 0.26) };
+    trunk.push(tiled("none", Layer { color: Some(Paint::Ramp(n(Kind::Fbm, 0.004, 82), vec![bed.map(|x| x * 0.96), bed.map(|x| x * 1.03)])), rough: Some(Field::Num(0.20)), mask: Some(nail(Nail) * 0.86), ..Default::default() }));
     trunk.push(tiled("none", Layer { color: one(if brute { [0.20, 0.155, 0.095] } else { [0.70, 0.62, 0.50] }), rough: Some(Field::Num(0.38)), mask: Some(nail(Quick) * 0.85), ..Default::default() }));
 
     // ---- what it wears under whatever is put on it; legs under something else are no body to dress
