@@ -126,7 +126,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let head = b.at("head");
     let up = sub(head, neck);
     let nk = len(up);
-    let thick = (0.047 + 0.012 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young + 0.10 * stout) * s;
+    let thick = (0.045 + 0.014 * masc) * (0.8 + 0.2 * h.head.min(1.4) as f32) * (1. + (mus - 0.5) * 0.3 * masc + 0.12 * fat - 0.14 * young + 0.10 * stout) * s;
     let neck_rings = [(-0.17 * s, 0.55), (-0.11 * s, 0.94), (-0.05 * s, 1.20), (0., 1.10), (nk * 0.5, 0.98), (nk, 0.98), (nk + 0.05 * s, 0.98)].map(|(at, k)| ring(at, [thick * k, thick * k, thick * k * 1.02, thick * k * 1.04], [0.; 2], 2.));
     // Its top is under the skull's back, well behind the chin, and it runs out down the upper back without a step.
     let ahead = add(up, [0., 0.020 * s, 0.]);
@@ -139,7 +139,7 @@ pub fn pieces(h: &HumanRecipe, b: &Bones) -> Vec<Piece> {
     let trap = 0.021 + 0.016 * mus * (0.5 + masc * 0.5);
     // From under the skull's back down to the shoulder's top: the neck comes out of the shoulders as two slopes.
     let side = |t: f32, x: f32, y: f32| add(lerp(neck, head, t), v(x, y, 0.));
-    m.bar(side(1.0, 0.016 + 0.006 * masc, 0.018), add(lerp(neck, arm, 0.50), v(0., 0.014, 0.004 + 0.010 * masc)), 0.010 * s, (0.018 + 0.008 * masc) * s, 0.055 * s, true);
+    m.bar(side(1.0, 0.016 + 0.006 * masc, 0.018), add(lerp(neck, arm, 0.50), v(0., 0.014, 0.004 + 0.010 * masc)), (0.006 + 0.004 * masc) * s, (0.014 + 0.012 * masc) * s, (0.032 + 0.023 * masc) * s, true);
     m.bar(from(neck, 0.018, 0.022, 0.030), from(arm, -0.018, 0.006, 0.014), trap * s, 0.034 * s, 0.06 * s, true);
     m.egg(add(lerp(neck, arm, 0.55), v(0., 0.012, 0.022)), v(0.060, 0.034, 0.030), [0., 14., 0.], 0.05 * s, true);
     m.bar(from(neck, 0.036, 0.022, -0.055), from(arm, -0.03, 0.02, -0.02), 0.046 * s, 0.036 * s, 0.08 * s, true);

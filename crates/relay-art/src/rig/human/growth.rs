@@ -69,7 +69,7 @@ impl Ground {
 /// The brow's line, from beside the nose outward: which loops round the socket it lies between, and how far from the lower
 /// to the upper. A man's lies on the bone's edge, level; a woman's a finger over it, arched, highest past the pupil.
 pub fn brow_lies(masc: f32) -> [(usize, f32); 5] {
-    [(1, 0.50, 0.36), (2, 0.86, 0.40), (4, 1.08, 0.34), (6, 1.58, 0.46), (7, 1.70, 0.80)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
+    [(1, 0.46, 0.12), (2, 0.70, 0.26), (4, 0.98, 0.42), (6, 1.60, 0.96), (7, 1.92, 1.50)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
 }
 
 /// It on the usual head, hers and his.
@@ -104,14 +104,22 @@ pub fn brow_at(t: f32, masc: f32) -> V3 {
 
 /// Half as wide as the brow is there: blunt at the nose, thin at its end.
 pub fn brow_wide(t: f32, masc: f32) -> f32 {
-    (0.17 + 0.16 * ease(t / 0.22)) * (1. - (0.66 - 0.22 * masc) * ease((t - 0.50) / 0.55)) * (0.76 + 0.62 * masc)
+    (0.17 + 0.16 * ease(t / 0.22)) * (1. - (0.60 - 0.16 * masc) * ease((t - 0.50) / 0.55)) * (0.94 + 0.44 * masc)
+}
+
+/// Whose brows somebody has, 0 a woman's thin arch and 1 a man's: people differ in it by a good deal within either.
+pub fn brow_of(h: &super::build::HumanRecipe) -> f32 {
+    let die = crate::tex::noise::unit(crate::tex::noise::hash(7, 9, 53, h.own())) * 2. - 1.;
+    let own = if h.own() == 0 { 0. } else { 0.26 * die };
+    (h.masc as f32 * 0.86 + 0.07 + own).clamp(0., 1.) * (1. - 0.7 * h.young())
 }
 
 /// How thick the brow grows at a place, 0 to 1.
 pub fn brow(q: V3, masc: f32) -> f32 {
     if q[1] > -5. || q[2] < 0.4 || q[2] > 4. { return 0. }
     let (off, at) = off_brow(q, masc);
-    ease((1.15 - off / brow_wide(at, masc)) / 0.5)
+    // Closest along its middle, thinning out to its edges and more so at the nose: no edge is drawn.
+    ease((1.25 - off / brow_wide(at, masc)) / 0.85) * (0.55 + 0.45 * ease(at / 0.16))
 }
 
 /// How far a place is from the brow's line, and where along it that is.

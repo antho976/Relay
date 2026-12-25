@@ -36,7 +36,7 @@ pub fn blocked(h: &HumanRecipe) -> Head {
 fn rest(h: &mut Head, who: &HumanRecipe) {
     let (b, masc, old) = (base(), who.masc as f32, who.old());
     let die = |k: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, 3, 29, who.own()));
-    let all = [("smile", 0.045 + 0.085 * die(1) - 0.02 * old), ("squint", 0.08 + 0.12 * die(2)), ("brow_down", 0.10 * die(3) + 0.08 * masc)].map(|(n, by)| (feel(b, h, n), by));
+    let all = [("smile", 0.03 + 0.06 * die(1) - 0.02 * old), ("squint", 0.08 + 0.12 * die(2)), ("brow_down", 0.10 * die(3) + 0.08 * masc)].map(|(n, by)| (feel(b, h, n), by));
     for (i, p) in h.on.iter_mut().enumerate() { all.iter().for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
 }
 
@@ -74,7 +74,7 @@ pub fn face(h: &HumanRecipe, b: &Bones) -> Face {
     };
     // The brow lies on the edge of the bone: between the socket's rim and the loop over it.
     let over = |k: usize, t: f32| lerp(named(&format!("Ef{k}")), named(&format!("Eg{k}")), t);
-    f.brow = super::growth::brow_lies(h.masc as f32 * (1. - 0.7 * h.young())).iter().map(|(k, t)| { let q = over(*k, *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
+    f.brow = super::growth::brow_lies(super::growth::brow_of(h)).iter().map(|(k, t)| { let q = over(*k, *t); p([q[0], q[1], q[2] - 0.12 * h.face("brow").max(0.)]) }).collect();
     let on = |v: &[u32]| -> Vec<V3> { c.nets.chain(v).iter().map(|v| p(fine[*v as usize])).collect() };
     let mut lids = [on(&row(c, "Ea", 0..9)), on(&row(c, "Ea", (8..16).chain([0])))].map(|l| l.iter().map(|q| { let e = f.at_eye(*q); [e[0], e[1]] }).collect::<Vec<_>>());
     let level = |mut l: Vec<[f32; 2]>| { l.sort_by(|a, b| a[0].total_cmp(&b[0])); l.dedup_by(|a, b| a[0] - b[0] < 1e-6); l };

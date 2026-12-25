@@ -114,7 +114,7 @@ fn a_slider_moves_its_own_part() {
     let normal = |p: &[V3], f: &[u32]| (1..f.len() - 1).fold([0f32; 3], |s, k| add(s, cross(sub(p[f[k] as usize], p[f[0] as usize]), sub(p[f[k + 1] as usize], p[f[0] as usize]))));
     let fine = |on: &[V3]| b.nets.smooth(&b.nets.through(on, 12));
     let usual = fine(&of("", 0.));
-    for n in ["eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "brow", "forehead", "face_wide", "profile", "nose_bridge", "cheekbones"] {
+    for n in ["eye_size", "eye_open", "eye_wide", "eye_tilt", "eye_deep", "brow", "forehead", "face_wide", "profile", "nose_bridge", "cheekbones", "skull_long", "crown", "temples", "brow_high", "jaw_angle", "chin_wide", "chin_long", "nose_root", "nose_ridge", "nose_ball", "nostrils", "lip_upper", "mouth_curve", "philtrum"] {
         for v in [-1., 1.] {
             let p = fine(&of(n, v));
             // Outside the lids' own edges, which turn in behind the ball.
@@ -140,6 +140,32 @@ fn ten_seeds_are_ten_skulls() {
         let (lo, hi) = all.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(x[k]), h.max(x[k])));
         let apart = (hi - lo) / ((hi + lo) / 2.);
         assert!((0.04..0.35).contains(&apart), "reading {k} is {apart} apart: {lo} to {hi}");
+    }
+}
+
+/// The plainest lines anybody writes make people told apart in grey clay: no two heads are the same but for a millimetre.
+#[test]
+fn twelve_plain_lines_are_twelve_people() {
+    let lines = [
+        (1.78, 0.95, 70., 0.3, "gaunt", 0), (1.86, 1., 44., 0.8, "broad", 0), (1.62, 0.05, 22., 0.5, "delicate", 0), (1.70, 0.1, 34., 0.5, "african", 0),
+        (1.72, 0.9, 30., 0.5, "east asian", 0), (1.60, 0.1, 56., 0.95, "", 0), (1.74, 0.8, 17., 0.4, "", 0), (1.70, 0.9, 50., 0.5, "south asian", 0),
+        (1.68, 0.1, 30., 0.5, "", 7), (1.80, 0.9, 36., 0.5, "", 12), (1.88, 1., 28., 0.75, "polynesian", 0), (1.66, 0.1, 41., 0.5, "middle eastern, hooked nose", 0),
+    ];
+    let heads: Vec<Vec<V3>> = lines.iter().map(|(height, masc, age, weight, words, seed)| {
+        let mut h = HumanRecipe::of("human").unwrap();
+        (h.height, h.masc, h.age, h.weight) = (*height, *masc, *age, *weight);
+        if *seed > 0 { relay_art::rig::human::words::someone(&mut h, *seed) }
+        relay_art::rig::human::words::say(&mut h, words).unwrap();
+        relay_art::rig::human::cast::blocked(&h).on
+    }).collect();
+    let b = bust::base();
+    // The face and the skull; the neck is the body's.
+    let on: Vec<usize> = (0..b.on.len()).filter(|i| b.on[*i][2] > -12. && !matches!(b.of[*i], bust::Of::Bag(..) | bust::Of::Neck(_))).collect();
+    for (i, x) in heads.iter().enumerate() {
+        for (j, y) in heads[..i].iter().enumerate() {
+            let far = (on.iter().map(|k| { let d = sub(x[*k], y[*k]); dot(d, d) }).sum::<f32>() / on.len() as f32).sqrt();
+            assert!(far > 0.22, "{:?} and {:?} are {far} cm apart", lines[i], lines[j]);
+        }
     }
 }
 

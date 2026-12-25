@@ -470,6 +470,9 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         o.sheen = three(&x["KHR_materials_sheen"]["sheenColorFactor"], [0.; 3]).map(|c| c.clamp(0., 1.));
         o.soft = n(&m["extras"]["relay"]["soft"], 0.).max(0.);
         o.soft_on = m["extras"]["relay"]["soft_on"].as_u64().map_or(0, |t| t.min(63) as u8);
+        // Skin has a down too fine to be drawn as hair: its outline is lighter against the dark. Only our pictures know it: written
+        // into the file, a game's import would take the skin for cloth.
+        if o.soft_on > 0 && o.sheen == [0.; 3] && (o.soft - 0.0025).abs() < 1e-5 { o.sheen = [0.13, 0.115, 0.10] }
         let h = &m["extras"]["relay"]["hair"];
         if h["coat"] == true {
             // Among the short hair of the skin's own picture, and lit as that is: darker where it lies deep, and light comes through it.
