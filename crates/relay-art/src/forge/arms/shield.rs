@@ -196,7 +196,7 @@ fn make(a: &Arm, o: &mut Make) {
         let tip = y - 0.0042 - high;
         match (kind, fine) {
             ("buckler", _) | (_, 1) => o.of(if fine == 0 { "Steel" } else { "Brass" }).turned([0., tip + 0.002, mid], [0., -1., 0.], up, &[[r * 0.24, 0.], [r * 0.25, 0.002], [r * 0.17, 0.006], [r * 0.10, 0.013], [r * 0.12, 0.017], [0., 0.026]], a.many(20, 8), 1., Kind::Angle),
-            (_, 2) => { o.of("Steel").turned([0., tip + 0.004, mid], [0., -1., 0.], up, &[[r * 0.36, 0.], [r * 0.36, 0.003], [r * 0.30, 0.0050], [r * 0.25, 0.0048]], a.many(28, 10), 1., Kind::Soft(0)); o.of("Gem").gem([0., tip - 0.0004, mid], [0., -1., 0.], [r * 0.25; 2], r * 0.17, true) }
+            (_, 2) => { o.of("Steel").turned([0., tip + 0.004, mid], [0., -1., 0.], up, &[[r * 0.44, 0.], [r * 0.44, 0.003], [r * 0.40, 0.0050], [r * 0.25, 0.0050]], a.many(28, 10), 1., Kind::Soft(0)); super::haft::set(o, a, [0., tip - 0.0010, mid], [0., -1., 0.], r * 0.26, 0.002) }
             _ => {}
         }
         if steel && kind == "buckler" {
