@@ -108,7 +108,7 @@ pub const TILES: [Tile; 52] = [
     t("mail", [43.2, 41.6], Run::Piece, tiles::mail),
     t("matted", [20., 20.], Run::Any, tiles::matted),
     t("sprayed", [60., 60.], Run::Any, tiles::sprayed),
-    t("ground", [44., 22.], Run::Piece, tiles::ground),
+    t("machined", [44., 22.], Run::Piece, tiles::ground),
 ];
 
 /// The number of a tile by its name; "none" is 0.
@@ -574,7 +574,7 @@ fn streaks(t: u8) -> bool {
 }
 
 /// Metal gone over by a machine: each solid the way that went over it, however many are one part.
-fn machined(t: &Tile) -> bool { matches!(t.name, "brushed" | "ground") }
+fn machined(t: &Tile) -> bool { matches!(t.name, "brushed" | "machined") }
 
 /// What the coats leave at one looked-at pixel: up to two tiles, and how much of it is the first's.
 #[derive(Clone, Copy, Default)]
