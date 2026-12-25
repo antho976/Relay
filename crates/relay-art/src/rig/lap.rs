@@ -89,8 +89,8 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
             };
             let g = globals(&f.joints, p)[arm[2]];
             let down = turn(qmul(g.r, inv(h.rest.r)), h.palm);
-            // A thigh past its reach is reached for softly: held straight until it is not, the elbow would snap.
-            bend(f, p, *arm, add(g.t, mul(down, by * much[i])), None, 1., 0.06);
+            // A thigh past its reach is reached for softly: held straight until it is not, the elbow would snap. By as much as it is there: an arm that hangs straight stays so.
+            bend(f, p, *arm, add(g.t, mul(down, by * much[i])), None, 1., 0.06 * much[i].clamp(0., 1.));
             turned_to(f, p, arm[2], g.r, 1.);
         }
     }
