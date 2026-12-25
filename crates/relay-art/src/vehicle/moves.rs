@@ -1,7 +1,7 @@
 //! What a vehicle does by itself: ready clips that turn its wheels, open what opens, steer, row, brace the yards.
 
 use super::rig::Rig;
-use super::shell::{Frame, P};
+use super::shell::{cross, dot, sub, Frame, P};
 use crate::recipe::{Act, ClipRecipe, Ease, KeyAt, NoSpan, Span};
 
 struct Clips<'a> { rig: &'a Rig, out: Vec<ClipRecipe>, span: Span }
@@ -53,15 +53,43 @@ impl Clips<'_> {
             self.shift(&h, &(0..=10).map(|j| { let t = j as f64 / 5.; (t, [0., 0., at(t)]) }).collect::<Vec<_>>());
         }
         self.rock("chassis", &[(0., [0., 0., 0.], [0., 0., 0.]), (0.5, [0.25 * body, 0.35 * body, 0.], [0., 0., 0.006 * body]), (1., [-0.15 * body, 0.1, 0.], [0., 0., -0.004 * body]), (1.5, [0.1, -0.35 * body, 0.], [0., 0., 0.005 * body]), (2., [0., 0., 0.], [0., 0., 0.])]);
+        // Pressed down on its springs and up again, its wheels staying on the ground.
+        self.clip("suspension", 2., true);
+        let deep = 0.065 * body.min(1.2);
+        let at: Vec<(f64, f64)> = vec![(0., 0.), (0.5, deep), (1., 0.), (1.5, -0.8 * deep), (2., 0.)];
+        self.rock("chassis", &at.iter().map(|(t, z)| (*t, [0.; 3], [0., 0., -z])).collect::<Vec<_>>());
+        for h in self.hubs() { self.shift(&h, &at.iter().map(|(t, z)| (*t, [0., 0., *z])).collect::<Vec<_>>()) }
+        for a in ["front_l", "front_r", "rear_l", "rear_r"] { self.push(&format!("arm_{a}"), &at.iter().map(|(t, z)| (*t, -(z / 0.355).asin().to_degrees())).collect::<Vec<_>>()) }
         self.clip("steer", 3., true);
         let steer = [(0., 0.), (0.7, 30.), (1.0, 30.), (2.1, -30.), (2.4, -30.), (3., 0.)];
         self.both("hub_front", &steer, Ease::Smooth);
         if self.rig.bones.iter().any(|b| b.name == "hub_middle_l") { self.both("hub_middle", &steer.map(|(t, d)| (t, d * 0.55)), Ease::Smooth) }
         self.turn("steering", &steer.map(|(t, d)| (t, -d * 9.)), Ease::Smooth);
     }
+    /// Something that rams push, and the rams with it: each barrel aimed at where its rod's eye is, each rod at its barrel's.
+    fn rams(&mut self, bone: &str, at: &[(f64, f64)]) -> bool {
+        let find = |n: &str| self.rig.bones.iter().find(|b| b.name == n).cloned();
+        let Some(m) = find(bone) else { return false };
+        let all: Vec<_> = self.rig.bones.iter().filter_map(|b| { let tag = b.name.strip_prefix(&format!("ram_{bone}_"))?; Some((b.clone(), find(&format!("rod_{bone}_{tag}"))?)) }).collect();
+        if all.is_empty() { return false }
+        let hinge = Frame::along(m.at, m.about, [0.31, 0.92, 0.23]);
+        let turned = |p: P, d: f64| { let g = hinge.turn(2, d); let o = sub(p, hinge.o); g.of([dot(o, hinge.x), dot(o, hinge.y), dot(o, hinge.z)]) };
+        let angle = |a: P, b: P| dot(cross(a, b), hinge.z).atan2(dot(a, b)).to_degrees();
+        // As the eased turn goes, in steps small enough that all three stay in one line.
+        let times: Vec<(f64, f64)> = at.windows(2).flat_map(|w| (0..10).map(move |i| { let t = i as f64 / 10.; (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t * t * (3. - 2. * t)) })).chain([at[at.len() - 1]]).collect();
+        self.turn(bone, &times, Ease::Linear);
+        for (barrel, rod) in all {
+            let (from, to) = (barrel.at, sub(rod.at, barrel.at));
+            let up: Vec<(f64, f64)> = times.iter().map(|(t, d)| (*t, angle(to, sub(turned(rod.at, *d), from)))).collect();
+            self.turn(&barrel.name, &up, Ease::Linear);
+            self.turn(&rod.name, &up.iter().zip(&times).map(|(u, d)| (u.0, u.1 - d.1)).collect::<Vec<_>>(), Ease::Linear);
+        }
+        true
+    }
+    fn push(&mut self, bone: &str, at: &[(f64, f64)]) { if !self.rams(bone, at) { self.turn(bone, at, Ease::Smooth) } }
     fn opens(&mut self, name: &str, seconds: f64, what: &[(&str, f64)]) {
         self.clip(name, seconds, false);
-        for (b, d) in what { self.turn(b, &[(0., 0.), (seconds * 0.75, d * 1.04), (seconds, *d)], Ease::Smooth) }
+        for (b, d) in what { self.push(b, &[(0., 0.), (seconds * 0.75, d * 1.04), (seconds, *d)]) }
     }
 }
 
@@ -86,15 +114,20 @@ pub fn clips(rig: &Rig, kind: &str, span: Span) -> Vec<ClipRecipe> {
             k.turn("turret", &[(0., 0.), (1.2, 48.), (2., 48.), (3.2, -35.), (4., 0.)], Ease::Smooth);
             k.turn("gun", &[(0., 0.), (1.2, -14.), (2., -14.), (3.2, 6.), (4., 0.)], Ease::Smooth);
             k.opens("open_hatches", 1.6, &[("hatch_commander", 112.), ("hatch_driver", 112.), ("hatch_front", 112.), ("hatch_rear_l", 104.), ("hatch_rear_r", 104.)]);
-            k.opens("lower_ramp", 2.6, &[("ramp", -113.)]);
+            k.opens("lower_ramp", 2.6, &[("ramp", -135.)]);
         }
         "motorbike" => {
             k.clip("drive", 2., true);
             k.spin("wheel_front", 2., 3.);
             k.spin("wheel_rear", 2., 3.);
             k.shift("slider", &[(0., [0., 0., 0.]), (0.5, [0., 0.008, 0.022]), (1., [0., 0., -0.004]), (1.5, [0., 0.005, 0.014]), (2., [0., 0., 0.])]);
-            k.turn("swingarm", &[(0., 0.), (0.6, 1.6), (1.1, -0.6), (1.6, 1.1), (2., 0.)], Ease::Smooth);
+            k.push("swingarm", &[(0., 0.), (0.6, 1.6), (1.1, -0.6), (1.6, 1.1), (2., 0.)]);
             k.turn("stand", &[(0., -72.), (2., -72.)], Ease::Hold);
+            // Both ends of it pressed down as far as they go, and up.
+            k.clip("suspension", 2., true);
+            k.shift("slider", &[(0., [0., 0., 0.]), (0.5, [0., 0.032, 0.078]), (1., [0., 0., 0.]), (1.5, [0., -0.012, -0.030]), (2., [0., 0., 0.])]);
+            k.push("swingarm", &[(0., 0.), (0.5, 8.5), (1., 0.), (1.5, -4.), (2., 0.)]);
+            k.rock("chassis", &[(0., [0.; 3], [0.; 3]), (0.5, [0.; 3], [0., 0., -0.072]), (1., [0.; 3], [0.; 3]), (1.5, [0.; 3], [0., 0., 0.030]), (2., [0.; 3], [0.; 3])]);
             k.clip("steer", 3., true);
             k.turn("fork", &[(0., 0.), (0.8, 24.), (2.2, -24.), (3., 0.)], Ease::Smooth);
             k.opens("raise_stand", 0.7, &[("stand", -72.)]);

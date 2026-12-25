@@ -132,6 +132,53 @@ fn every_kind_has_clips_that_move_it() {
     }
 }
 
+/// Rams, dampers and cables reach from one end to the other whatever a clip does, and never come apart (a cable runs on through its pulley).
+#[test]
+fn rams_reach_what_they_push() {
+    let mut met = 0;
+    for (kind, ..) in KINDS {
+        let f = made(&format!("f = Figure('SK_A')\nf.vehicle('{kind}', tris=9000, texture=False)\n"));
+        let pairs: Vec<(usize, usize)> = f.joints.iter().enumerate().filter_map(|(i, j)| { let rod = j.name.strip_prefix("ram_")?; Some((i, f.joints.iter().position(|k| k.name == format!("rod_{rod}"))?)) }).collect();
+        met += pairs.len();
+        let reach = |j: usize| { let g = globals(&f.joints, &f.clips[0].frames[0])[j].t; (0..f.mesh.positions.len()).filter(|v| f.skin[*v].iter().any(|h| usize::from(h.0) == j && h.1 > 0.99)).map(|v| len(sub(f.mesh.positions[v], g))).fold(0f32, f32::max) };
+        for c in &f.clips {
+            let first = globals(&f.joints, &c.frames[0]);
+            for p in &c.frames {
+                let g = globals(&f.joints, p);
+                for (ram, rod) in &pairs {
+                    let seen = |g: &[relay_art::rig::math::Trs]| { let d = sub(g[*rod].t, g[*ram].t); let l = len(d); (l, relay_art::rig::math::turn(relay_art::rig::math::inv(g[*ram].r), d).map(|x| x / l)) };
+                    let ((l0, d0), (l, d)) = (seen(&first), seen(&g));
+                    let off = len(sub(d0, d));
+                    assert!(off < 0.03, "{kind}, {}: {} looks {off} past its other end", c.name, f.joints[*ram].name);
+                    // Its two halves are long enough to stay in one another.
+                    let long = reach(*rod) + reach(*ram);
+                    assert!(long > l, "{kind}, {}: {} is {l} m long, its two halves {long}", c.name, f.joints[*ram].name);
+                }
+            }
+        }
+    }
+    assert!(met >= 18, "{met} rams");
+}
+
+/// Pressed down on its springs, a car's wheels stay where they stand.
+#[test]
+fn springs_leave_the_wheels_on_the_ground() {
+    for kind in ["car", "pickup", "truck", "motorbike"] {
+        let f = made(&format!("f = Figure('SK_A')\nf.vehicle('{kind}', tris=9000, texture=False)\n"));
+        let c = f.clips.iter().find(|c| c.name.ends_with("suspension")).unwrap_or_else(|| panic!("{kind} has no suspension clip"));
+        let first = globals(&f.joints, &c.frames[0]);
+        let wheels: Vec<usize> = (0..f.joints.len()).filter(|j| f.joints[*j].name.starts_with("wheel_")).collect();
+        assert!(wheels.len() >= 2);
+        let mut deep = 0f32;
+        for p in &c.frames {
+            let g = globals(&f.joints, p);
+            for w in &wheels { let up = (g[*w].t[2] - first[*w].t[2]).abs(); assert!(up < 0.012, "{kind}: {} leaves the ground by {up}", f.joints[*w].name) }
+            deep = deep.max(first[bone(&f, "chassis")].t[2] - g[bone(&f, "chassis")].t[2]);
+        }
+        assert!(deep > 0.04, "{kind} goes down by {deep}");
+    }
+}
+
 #[test]
 fn unknown_words_are_named_with_the_right_ones() {
     let at = |text: &str| fault(&format!("f = Figure('SK_A')\nf.vehicle({text})\n"));

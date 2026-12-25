@@ -1,6 +1,7 @@
 //! A hatchback of five doors and a pickup: one shell drawn over rows of points, its doors, lids, lamps and glass cut
 //! out of it along lines drawn as on a plan.
 
+use super::fit::*;
 use super::gear::*;
 use super::rig::{Rig, M};
 use super::shell::*;
@@ -180,7 +181,15 @@ fn headlamp(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, hole: &[Q], eyes: &[(Q,
         bowl(b, bone, &Frame::along(mad(p, w, -0.040), w, [1., 0., 0.]), *r, M::Lamp);
     }
     let line: Vec<P> = bright.iter().map(|q| mad(s(*q), way(s, *q), -0.022)).collect();
-    b.on(bone, M::Lamp).swept(&line, &|_| boxed(-0.006, -0.006, 0.006, 0.006, 0.003), [0., 0., 1.], false);
+    // The day lamp: a bright channel with small lenses in it, one beside another.
+    b.on(bone, M::Metal).swept(&line, &|_| vec![[-0.012, -0.010], [0.012, -0.010], [0.012, 0.010], [-0.012, 0.010]], [0., 0., 1.], false);
+    let whole: Vec<f64> = line.windows(2).scan(0., |s, w| { *s += len(sub(w[1], w[0])); Some(*s) }).collect();
+    let all = whole[whole.len() - 1];
+    let on = |t: f64| { let d = t * all; let i = whole.iter().position(|w| *w >= d).unwrap_or(whole.len() - 1); let a = if i == 0 { 0. } else { whole[i - 1] }; lerp(line[i], line[i + 1], ((d - a) / (whole[i] - a)).clamp(0., 1.)) };
+    let k = (all / 0.030).round().max(2.) as usize;
+    let mid = bright.iter().fold([0.; 2], |m, q| [m[0] + q[0] / bright.len() as f64, m[1] + q[1] / bright.len() as f64]);
+    let w = way(s, mid);
+    for i in 0..k { let (p, q) = (on((i as f64 + 0.05) / k as f64), on((i as f64 + 0.95) / k as f64)); let f = Frame::along(mad(lerp(p, q, 0.5), w, 0.008), w, sub(q, p)); let h = len(sub(q, p)) / 2.; b.on(bone, M::Lamp).slab(&f, &round(&[(-h, -0.0075, 0.004), (h, -0.0075, 0.004), (h, 0.0075, 0.004), (-h, 0.0075, 0.004)], 2), 0., 0.0055, 0.003) }
     b.on(bone, M::Glass).panel(s, hole, &[], &Lay { gap: 0.002, r: 0.002, deep: 0.004, out: 0.001, ..l });
 }
 
@@ -201,6 +210,24 @@ fn door(b: &mut Rig, body: &Body, n: &str, skin: &[Q], frame: &[Q], win: &[Q], y
     let (o, w) = { let q = body.side(y[0] - 0.46, z - 0.36); (within(y[0] - 0.46, z - 0.36, 0.058), mul(way(&hull, q), -1.)) };
     let f = Frame::along(o, w, [0., 1., 0.]);
     b.on(n, M::Trim).turned(&f, &[[0.082, 0.], [0.080, 0.007], [0.072, 0.008], [0.066, 0.003], [0.030, 0.002], [0., 0.004]], 20);
+    // Along its edge the rubber it shuts on; hinges and a strap in front, the lock behind.
+    let seal: Vec<P> = walked(&drawn_in(&hull, skin, 0.016), 0.06).iter().map(|q| mad(hull(*q), way(&hull, *q), -0.036)).collect();
+    b.on(n, M::Rubber).swept(&seal, &|_| disc(0., 0., 0.0075, 6), [0., 0., 1.], true);
+    let edge = skin.iter().map(|q| q[0]).fold(f64::MAX, f64::min);
+    for dz in [-0.10, -0.36] {
+        let q = [edge + 0.022, body.side(y[0] - 0.7, z + dz)[1]];
+        let f = Frame::along(mad(hull(q), way(&hull, q), -0.032), way(&hull, q), [0., 1., 0.]);
+        b.on(n, M::Steel).block(&f, [-0.012, -0.028, -0.022], [0.045, 0.028, 0.004], 0.004);
+        b.on("chassis", M::Steel).rod(f.of([-0.018, -0.032, -0.010]), f.of([-0.018, 0.032, -0.010]), 0.009, 10);
+        for d in [-0.015, 0.015] { b.on(n, M::Metal).stud(f.of([0.028, d, -0.022]), mul(f.z, -1.), 0.0075, 6) }
+    }
+    let q = [edge + 0.05, body.side(y[0] - 0.7, z - 0.23)[1]];
+    let f = Frame::along(mad(hull(q), way(&hull, q), -0.050), way(&hull, q), [0., 1., 0.]);
+    b.on(n, M::Trim).block(&f, [-0.05, -0.009, -0.004], [0.09, 0.009, 0.003], 0.002);
+    let q = body.side(y[1] + 0.045, z - 0.055);
+    let f = Frame::along(mad(hull(q), way(&hull, q), -0.034), way(&hull, q), [0., 1., 0.]);
+    b.on(n, M::Metal).block(&f, [-0.020, -0.045, -0.020], [0.012, 0.045, 0.006], 0.004);
+    b.on(n, M::Trim).block(&f, [0.004, -0.012, -0.024], [0.014, 0.014, 0.0], 0.002);
     let (p, q) = (body.side(y[0] - 0.075, z), body.side(y[1], z + 0.003));
     let at = |t: f64, o: f64| { let q = [mix(p[0], q[0], t), mix(p[1], q[1], t)]; mad(hull(q), way(&hull, q), o) };
     b.on(n, M::Trim).panel(&hull, &boxed(p[0] - 0.012, p[1] - 0.017, q[0] + 0.012, q[1] + 0.013, 0.012), &[], &Lay { gap: 0., r: 0.001, deep: 0.001, out: 0.0012, back: false, ..*l });
@@ -211,7 +238,7 @@ fn door(b: &mut Rig, body: &Body, n: &str, skin: &[Q], frame: &[Q], win: &[Q], y
 fn pillars(b: &mut Rig, s: &dyn Fn(Q) -> P, cage: &[Q], open: [&Vec<Q>; 2], l: &Lay) {
     let (foot, end) = (cage[0][1], cage[1]);
     let mut o = vec![cage[0]];
-    for w in open {
+    for (i, w) in open.into_iter().enumerate() {
         let n = w.len();
         let low = w.iter().map(|q| q[1]).fold(f64::MAX, f64::min);
         let ends = |k: f64| (0..n).filter(|i| w[*i][1] < low + 0.03).min_by(|i, j| (w[*i][0] * k).total_cmp(&(w[*j][0] * k))).expect("a corner");
@@ -220,9 +247,12 @@ fn pillars(b: &mut Rig, s: &dyn Fn(Q) -> P, cage: &[Q], open: [&Vec<Q>; 2], l: &
         let high = |r: &[Q]| r.iter().map(|q| q[1]).fold(f64::MIN, f64::max);
         let (r, t) = (walk(1), walk(n - 1));
         let over = if high(&r) > high(&t) { r } else { t };
-        o.push([over[0][0], foot]);
-        o.extend(&over);
-        o.push([over[over.len() - 1][0], foot]);
+        // Between the two windows it stops at the roof: the black post stands there.
+        let tall = high(&over) - 0.05;
+        if i == 0 { o.push([over[0][0], foot]) }
+        let (first, last) = (over.iter().position(|q| q[1] > tall).unwrap_or(0), over.iter().rposition(|q| q[1] > tall).unwrap_or(over.len() - 1));
+        o.extend(&over[if i == 0 { 0 } else { first }..if i == 0 { last + 1 } else { over.len() }]);
+        if i == 1 { o.push([over[over.len() - 1][0], foot]) }
     }
     o.push(end);
     o.extend(&cage[2..]);
@@ -302,6 +332,11 @@ pub fn hatchback(b: &mut Rig) {
     o.extend(half.iter().rev().map(|q| [-q[0], q[1]]));
     o.push(nose[0]);
     b.on("bonnet", M::Paint).panel(&|q| body.lid(q), &o, &[], &Lay { deep: 0.022, back: true, ..panel });
+    // Its frame underneath: a sheet with openings between its beams, a hinge on each side, the catch.
+    let under_ = drawn_in(&|q| body.lid(q), &o, 0.045);
+    let hole = |a: Q, z: Q| round(&[(a[0], a[1], 0.04), (z[0], a[1], 0.04), (z[0], z[1], 0.04), (a[0], z[1], 0.04)], 3);
+    b.on("bonnet", M::Paint).panel(&|q| body.lid(q), &under_, &[hole([-0.50, -1.80], [-0.05, -1.50]), hole([0.05, -1.80], [0.50, -1.50]), hole([-0.60, -1.42], [-0.05, -1.17]), hole([0.05, -1.42], [0.60, -1.17])], &Lay { gap: 0., r: 0.006, deep: 0.012, out: 0.034, flip: true, back: false, ..panel });
+    b.on("bonnet", M::Steel).block(&Frame::at(add(body.lid([0., -2.015 + 0.07]), [0., 0., -0.045])), [-0.035, -0.02, -0.03], [0.035, 0.02, 0.01], 0.006);
     // ---- front bumper
     let lamp = round(&[(body.nose(0.40, 0.585)[0], body.nose(0.40, 0.585)[1], 0.012), (body.nose(0.60, 0.560)[0], body.nose(0.60, 0.560)[1], 0.02), (body.side(-1.835, 0.640)[0], body.side(-1.835, 0.640)[1], 0.02), (body.side(-1.83, 0.690)[0], body.side(-1.83, 0.690)[1], 0.015), (body.nose(0.62, 0.690)[0], body.nose(0.62, 0.680)[1], 0.03), (body.nose(0.40, 0.640)[0], body.nose(0.40, 0.640)[1], 0.012)], 3);
     let row = |z: f64| body.nose(0.2, z)[1];
@@ -351,10 +386,11 @@ pub fn hatchback(b: &mut Rig) {
     let g0 = body.glass.row(0.02);
     let post = |y: f64| [g(y, 0.97)[0], g0];
     let ff: Vec<Q> = dedup(vec![post(-0.735), g(-0.60, 1.035), g(-0.38, 1.185), g(-0.16, 1.312), g(-0.02, 1.352), g(0.106, 1.363), g(0.112, 1.15), post(0.112)]);
-    let rf: Vec<Q> = dedup(vec![post(0.112), g(0.112, 1.15), g(0.106, 1.363), g(0.45, 1.368), g(0.78, 1.352), g(1.00, 1.300), g(1.17, 1.185), g(1.21, 1.09), post(1.045)]);
+    let bow = |a: Q, m: Q, z: Q| (0..6).map(move |i| { let t = i as f64 / 5.; lerp2(lerp2(a, m, t), lerp2(m, z, t), t) });
+    let rf: Vec<Q> = dedup([vec![post(0.112), g(0.112, 1.15), g(0.106, 1.363), g(0.45, 1.368)], bow([0.76, 1.354], [1.05, 1.328], [1.165, 1.180]).chain(bow([1.165, 1.180], [1.235, 1.075], [1.125, 0.985])).map(|q| g(q[0], q[1])).collect(), vec![post(1.045)]].concat());
     let lay_f = Lay { deep: 0.022, back: true, ..b.lay(0.10) };
-    let wf = drawn_in(&house, &ff, 0.034);
-    let wr = drawn_in(&house, &rf, 0.034);
+    let soft = |o: Vec<Q>, r: f64| round(&o.iter().map(|q| (q[0], q[1], r)).collect::<Vec<_>>(), 5);
+    let (wf, wr) = (soft(drawn_in(&house, &ff, 0.027), 0.035), soft(drawn_in(&house, &rf, 0.027), 0.055));
     let cage = dedup([vec![[body.glass.col(2.62), g0], [body.glass.col(9.42), g0]], (0..=10).map(|i| [body.glass.col(mix(9.42, 2.50, i as f64 / 10.)), body.glass.row(4.35)]).collect()].concat());
     b.pair(|b| {
         b.on(c, M::Paint).panel(&hull, &wing, &[], &panel);
@@ -367,8 +403,13 @@ pub fn hatchback(b: &mut Rig) {
         let mid = tl.iter().fold([0.; 2], |m, q| [m[0] + q[0] / tl.len() as f64, m[1] + q[1] / tl.len() as f64]);
         let part = |k: f64| -> Vec<Q> { tl.iter().map(|q| [mix(mid[0], q[0], k), mix(mid[1], q[1], k)]).collect() };
         let lit = Lay { gap: 0., r: 0.002, deep: 0.004, out: 0.001, step: b.step(0.02), ..panel };
-        for (m, k, hole) in [(M::Red, 0.92, 0.70), (M::Red, 0.64, 0.36)] { b.on(c, m).panel(&hull, &part(k), &[part(hole)], &lit) }
-        b.on(c, M::Amber).panel(&hull, &part(0.30), &[], &lit);
+        // A band of light round it; in that the brake, the turn and the reversing lamp, one over the other.
+        b.on(c, M::Red).panel(&hull, &part(0.95), &[part(0.80)], &lit);
+        let (z0, z1) = tl.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[1]), a.1.max(q[1])));
+        for (m, a, e) in [(M::Red, 0.56, 1.), (M::Amber, 0.30, 0.53), (M::Plate, 0.0, 0.27)] {
+            let o: Vec<Q> = dedup(part(0.72).iter().map(|q| [q[0], q[1].clamp(mix(z0, z1, 0.14 + 0.72 * a), mix(z0, z1, 0.14 + 0.72 * e))]).collect());
+            b.on(c, m).panel(&hull, &o, &[], &Lay { out: 0.0005, ..lit });
+        }
         // The rubber that the tailgate shuts on.
         let shut: Vec<P> = (0..=10).map(|i| { let q = [body.glass.col(mix(9.44, 9.46, i as f64 / 10.)), mix(g0, body.glass.row(4.3), i as f64 / 10.)]; mad(house(q), way(&house, q), -0.012) }).collect();
         b.on(c, M::Rubber).swept(&shut, &|_| vec![[-0.03, -0.006], [0.03, -0.006], [0.03, 0.006], [-0.03, 0.006]], [1., 0., 0.], false);
@@ -378,6 +419,9 @@ pub fn hatchback(b: &mut Rig) {
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.02, 0.040]), ("door_rear_l", &rear_door, &rf, &wr, [0.84, 0.905])] {
             door(b, &body, n, skin, frame, win, y, 0.810, &doors, &lay_f);
         }
+        // A bar parts the fixed pane behind from the one that goes down.
+        let bar: Vec<P> = (0..=6).map(|i| { let q = lerp2(g(0.905, 0.925), g(0.880, 1.335), i as f64 / 6.); mad(house(q), way(&house, q), 0.0015) }).collect();
+        b.on("door_rear_l", M::Trim).swept(&bar, &|_| boxed(-0.012, -0.007, 0.012, 0.004, 0.003), [1., 0., 0.], false);
         let top = |l: &[Q]| l[l.len() - 1][0];
         wiped(b, &body, "door_front_l", [top(&fl), top(&ml)], belt);
         wiped(b, &body, "door_rear_l", [top(&ml), top(&rl)], belt);
@@ -395,6 +439,7 @@ pub fn hatchback(b: &mut Rig) {
     let (b0, b1) = (body.glass.row(0.05), body.glass.row(4.33));
     let screen = round(&[(-sa, b0, 0.03), (sa, b0, 0.03), (st, b1, 0.05), (-st, b1, 0.05)], 4);
     glaze(b, c, &house, &screen, 0.030, 0.15);
+    super::truck::wipers(b, c, &house, &[(-0.04, 0.34), (0.56, 0.34)], b0 + 0.012, 0.46);
     // ---- tailgate, on a bone at the roof's back edge
     b.bone("tailgate", c, [0., 1.60, 1.36], [1., 0., 0.]);
     let hw = body.glass.long();
@@ -442,10 +487,15 @@ pub fn hatchback(b: &mut Rig) {
     cabin(b, &Room { front: -0.92, wide: 0.70, floor: 0.27, dash: 0.905, seats: vec![(0.36, -0.02, true), (0.36, 0.84, false)], bench: true, back: 1.55, drive: 0.36 });
     shelf(b, &|x| house([x * body.glass.col(2.60), body.glass.row(0.05)]), -0.92, 0.905);
     under(b, 0.21, &[-2.0, 2.0], 0.62);
+    // Trays shut the space under both bumpers.
+    b.on(c, M::Trim).slab(&Frame::HERE, &[[-0.82, -1.70], [-0.62, -1.90], [-0.32, -1.975], [0.32, -1.975], [0.62, -1.90], [0.82, -1.70], [0.62, -1.60], [-0.62, -1.60]], 0.214, 0.224, 0.);
+    b.on(c, M::Trim).slab(&Frame::HERE, &[[-0.62, 1.62], [0.62, 1.62], [0.72, 1.74], [0.56, 1.92], [-0.56, 1.92], [-0.72, 1.74]], 0.214, 0.224, 0.);
     motor(b, [-1.93, -1.02], [0.34, 0.70], 0.52);
     let w = Wheel { r: HATCH_R, wide: 0.215, rim: 0.225, tread: Tread::Road, kind: Rim::Alloy, disc: 0.152 };
     axles(b, &w, 0.775, [yf, yr]);
 }
+
+fn lerp2(a: Q, b: Q, t: f64) -> Q { [mix(a[0], b[0], t), mix(a[1], b[1], t)] }
 
 fn b_lay(step: f64, l: Lay) -> Lay { Lay { step: step * l.step / 0.075, ..l } }
 
@@ -455,17 +505,9 @@ pub fn plate(b: &mut Rig, bone: &str, at: P, out: P, k: f64) {
     let f = Frame { x: mul(f.x, k), y: mul(f.y, k), z: mul(f.z, k), ..f };
     b.on(bone, M::Trim).block(&f, [-0.265, -0.062, -0.01], [0.265, 0.062, 0.006], 0.004);
     b.on(bone, M::Plate).block(&f, [-0.255, -0.052, 0.004], [0.255, 0.052, 0.0085], 0.001);
-    // Its letters stand up a little, as pressed ones do: rows of five, three wide.
-    let glyphs = [[0b110u8, 0b101, 0b110, 0b101, 0b101], [0b100, 0b100, 0b100, 0b100, 0b111], [0b101, 0b101, 0b010, 0b010, 0b010], [0; 5], [0b110, 0b001, 0b010, 0b100, 0b111], [0b111, 0b101, 0b101, 0b101, 0b111], [0b101, 0b101, 0b111, 0b001, 0b001]];
-    let (w, h) = (0.0172, 0.0150);
-    let s = b.on(bone, M::Trim);
-    for (i, g) in glyphs.iter().enumerate() {
-        let x0 = (i as f64 * 4. - (glyphs.len() as f64 * 4. - 1.) / 2.) * w;
-        let bit = |r: usize, c: usize| r < 5 && g[r] >> (2 - c) & 1 == 1;
-        // A stroke down where two lie over one another, and one across what is left.
-        for c in 0..3 { let mut r = 0; while r < 5 { let mut e = r; while bit(e, c) { e += 1 } if e > r + 1 || (e == r + 1 && !(c > 0 && bit(r, c - 1)) && !(c < 2 && bit(r, c + 1))) { s.block(&f, [x0 + c as f64 * w, (2.5 - e as f64) * h, 0.008], [x0 + (c + 1) as f64 * w, (2.5 - r as f64) * h, 0.0098], 0.) } r = e.max(r + 1) } }
-        for r in 0..5 { let mut c = 0; while c < 3 { let mut e = c; while e < 3 && bit(r, e) { e += 1 } if e > c + 1 { s.block(&f, [x0 + c as f64 * w, (1.5 - r as f64) * h, 0.008], [x0 + e as f64 * w, (2.5 - r as f64) * h, 0.00985], 0.) } c = e.max(c + 1) } }
-    }
+    // Its letters stand up a little, as pressed ones do, between two screws.
+    letters(b.on(bone, M::Trim), &Frame { o: f.of([0., 0., 0.0082]), x: unit(f.x), y: unit(f.y), z: unit(f.z) }, "RLY 204", 0.074 * k, 0.0016 * k);
+    for x in [-0.232, 0.232] { b.on(bone, M::Steel).turned(&f.move_([x, 0., 0.0082]), &[[0.0062, 0.], [0.0055, 0.0018], [0., 0.0022]], 8) }
 }
 
 /// What is inside a cabin.
@@ -491,21 +533,56 @@ pub fn cabin(b: &mut Rig, r: &Room) {
     let to_me = |f: Frame, out: f64| Frame { o: f.of([0., out, 0.]), x: mul(f.x, -1.), y: f.z, z: f.y };
     screen(b, c, &to_me(Frame::at([0., y + 0.40, r.dash + 0.02]).turn(0, -12.), 0.0085), 0.124, 0.066);
     let clocks = to_me(Frame::at([r.drive, y + 0.375, r.dash - 0.035]).turn(0, -18.), 0.);
-    b.on(c, M::Trim).block(&clocks, [-0.135, -0.050, -0.01], [0.135, 0.050, 0.010], 0.004);
-    for (x, says) in [(-0.080, 0.12), (0.080, 0.)] { dial(b, c, &clocks.move_([x, 0., 0.010]), 0.046, says) }
-    screen(b, c, &clocks.move_([0., 0., 0.010]), 0.028, 0.040);
-    for x in [-w * 0.86, -0.17, 0.17, w * 0.86] {
+    b.on(c, M::Trim).block(&clocks, [-0.170, -0.056, -0.01], [0.170, 0.064, 0.010], 0.006);
+    for (x, says) in [(-0.105, 0.12), (0.105, 0.)] { dial(b, c, &clocks.move_([x, 0.004, 0.010]), 0.053, says); b.on(c, M::Metal).hoop(&clocks.move_([x, 0.004, 0.010]), &[[0.053, 0.], [0.056, 0.004], [0.054, 0.007], [0.052, 0.003]], 28) }
+    screen(b, c, &clocks.move_([0., 0.004, 0.010]), 0.040, 0.046);
+    // A hood over them.
+    b.on(c, M::Cabin).swept(&(0..=12).map(|i| { let u = i as f64 / 6. - 1.; clocks.of([u * 0.185, 0.074 - 0.030 * u.abs().powi(4), 0.012]) }).collect::<Vec<_>>(), &|_| boxed(-0.050, -0.007, 0.030, 0.007, 0.006), clocks.y, false);
+    // What stands in the middle: vents over a row of buttons, knobs, a slot; then down to a console between the seats.
+    let mid = to_me(Frame::at([0., y + 0.415, r.dash - 0.185]).turn(0, -14.), 0.);
+    b.on(c, M::Trim).slab(&mid, &boxed(-0.128, -0.100, 0.128, 0.105, 0.014), -0.10, 0.004, 0.005);
+    for x in [-0.064, 0.064] { vent(b, c, &mid.move_([x, 0.070, 0.005]), 0.054, 0.026) }
+    buttons(b, c, &mid.move_([0., 0.018, 0.005]), [7, 1], [0.033, 0.022]);
+    for x in [-0.080, 0., 0.080] { knob(b, c, &mid.move_([x, -0.045, 0.004]), 0.023) }
+    b.on(c, M::Metal).block(&mid, [-0.115, -0.088, 0.003], [0.115, -0.084, 0.007], 0.001);
+    let (cz, cy) = (r.floor + 0.235, [y + 0.36, y + 1.38]);
+    b.on(c, M::Cabin).block(&Frame::HERE, [-0.108, cy[0], r.floor], [0.108, cy[1], cz], 0.022);
+    b.on(c, M::Trim).slab(&Frame::HERE, &boxed(-0.090, cy[0] + 0.06, 0.090, cy[0] + 0.66, 0.03), cz - 0.01, cz + 0.004, 0.003);
+    for d in [0.50, 0.60] { b.on(c, M::Cabin).hoop(&Frame::at([-0.035, y + 0.36 + d, cz + 0.003]), &[[0.043, 0.], [0.043, 0.010], [0.037, 0.012], [0.036, 0.001]], 22) }
+    cushion(b.on(c, M::Seat), &Frame::at([0., y + 1.22, cz + 0.035]), [0.19, 0.30, 0.075], 4., 18);
+    b.on(c, M::Trim).swept(&curve(&[[0.055, y + 0.98, cz], [0.055, y + 0.90, cz + 0.035], [0.055, y + 0.78, cz + 0.060]], 4), &|t| { let r = mix(0.012, 0.0145, t); disc(0., 0., r, 10) }, [0., 0., 1.], false);
+    b.on(c, M::Metal).stud([0.055, y + 0.778, cz + 0.0605], [0., -0.9, 0.3], 0.009, 10);
+    // Cloth along the dash with its seam, a glove box, mats, sills, a mirror over the screen, visors.
+    let band = to_me(Frame::at([-w * 0.60, y + 0.418, r.dash - 0.105]).turn(0, -6.), 0.);
+    b.on(c, M::Seat).slab(&band, &boxed(-w * 0.34, -0.030, w * 0.34, 0.030, 0.010), -0.03, 0.006, 0.004);
+    for i in 0..30 { let x = mix(-w * 0.33, w * 0.33, i as f64 / 29.); b.on(c, M::Plate).block(&band.move_([x, 0.021, 0.006]), [-0.004, -0.0007, 0.], [0.004, 0.0007, 0.0008], 0.) }
+    let glove = to_me(Frame::at([-w * 0.60, y + 0.385, r.dash - 0.215]).turn(0, -20.), 0.);
+    b.on(c, M::Cabin).slab(&glove, &boxed(-w * 0.32, -0.062, w * 0.32, 0.062, 0.018), -0.02, 0.008, 0.006);
+    b.on(c, M::Metal).block(&glove, [-0.032, 0.034, 0.007], [0.032, 0.046, 0.012], 0.002);
+    let tall = if w > 0.73 { 0.525 } else { 0.405 };
+    for x in [-r.drive, r.drive] { visor(b, c, &facing([x, y + 0.80, r.dash + tall], -62.), 0.150, 0.060) }
+    b.on(c, M::Trim).block(&facing([0., y + 0.74, r.dash + tall - 0.045], -6.), [-0.110, -0.030, -0.014], [0.110, 0.030, 0.004], 0.010);
+    b.on(c, M::Metal).block(&facing([0., y + 0.74, r.dash + tall - 0.045], -6.), [-0.103, -0.024, 0.003], [0.103, 0.024, 0.006], 0.001);
+    b.on(c, M::Trim).rod([0., y + 0.73, r.dash + tall - 0.04], [0., y + 0.70, r.dash + tall + 0.02], 0.008, 8);
+    for s in [-1., 1.] {
+        for (sy, long) in [(y + 0.55, 0.30), (y + 1.42, 0.22)] { b.on(c, M::Rubber).slab(&Frame::at([s * r.drive, sy, r.floor]), &boxed(-0.20, -long, 0.20, long, 0.04), 0., 0.008, 0.003); for i in 0..7 { b.on(c, M::Rubber).block(&Frame::at([s * r.drive, sy + long * (i as f64 / 3.5 - 0.86), r.floor + 0.007]), [-0.17, -0.006, 0.], [0.17, 0.006, 0.004], 0.001) } }
+        for (y0, y1) in [(y + 0.30, y + 0.93), (y + 1.14, y + 1.70)] { b.on(c, M::Metal).block(&Frame::HERE, [(s * (w + 0.055)).min(s * (w + 0.115)), y0, r.floor + 0.012], [(s * (w + 0.055)).max(s * (w + 0.115)), y1, r.floor + 0.024], 0.004) }
+        belt(b, c, [s * (w - 0.055), y + 0.955, r.dash + 0.24], [s * (w + 0.020), y + 0.94, r.floor + 0.09], [-s, 0., 0.], [s * (r.drive - 0.225), y + 0.98, r.floor + 0.30]);
+        if let Some(q) = r.seats.first() { for d in [-0.15, 0.15] { b.on(c, M::Metal).block(&Frame::HERE, [s * q.0 + d - 0.014, q.1 - 0.27, r.floor], [s * q.0 + d + 0.014, q.1 + 0.25, r.floor + 0.022], 0.004) } }
+    }
+    for x in [-w * 0.90, w * 0.90] {
         let f = Frame::at([x, y + 0.405, r.dash - 0.11]).turn(0, -8.);
         b.on(c, M::Metal).block(&f, [-0.055, 0., -0.032], [0.055, 0.010, 0.032], 0.003);
         for k in 0..3 { b.on(c, M::Cabin).block(&f, [-0.049, 0.004, -0.024 + 0.0165 * k as f64], [0.049, 0.014, -0.012 + 0.0165 * k as f64], 0.002) }
     }
     // The stick, and pedals.
-    b.on(c, M::Cabin).turned(&Frame::at([0., y + 0.78, r.floor + 0.19]).turn(0, 10.), &[[0.06, 0.], [0.045, 0.02], [0.012, 0.04], [0.010, 0.10], [0.022, 0.115], [0.026, 0.145], [0.016, 0.168], [0., 0.172]], 12);
-    for x in [-0.11, 0., 0.10] { b.on(c, M::Steel).block(&Frame::at([r.drive + x, y + 0.24, r.floor + 0.12]).turn(0, 35.), [-0.03, -0.006, -0.045], [0.03, 0.006, 0.045], 0.003) }
+    b.on(c, M::Rubber).turned(&Frame::at([0., y + 0.60, r.floor + 0.236]).turn(0, 10.), &[[0.062, 0.], [0.052, 0.014], [0.054, 0.020], [0.040, 0.032], [0.042, 0.038], [0.026, 0.050], [0.012, 0.064]], 18);
+    b.on(c, M::Cabin).turned(&Frame::at([0., y + 0.60, r.floor + 0.235]).turn(0, 10.), &[[0.06, 0.], [0.045, 0.02], [0.012, 0.04], [0.010, 0.10], [0.022, 0.115], [0.026, 0.145], [0.016, 0.168], [0., 0.172]], 12);
+    pedals(b, c, &facing([r.drive, y + 0.245, r.floor + 0.12], -32.), &[(-0.12, 0.022, 0.050), (0., 0.036, 0.030), (0.11, 0.030, 0.030)]);
     let f = Frame::along([r.drive, y + 0.53, r.dash - 0.075], [0., 0.90, 0.43], [1., 0., 0.]);
     b.bone("steering", c, f.o, f.z);
     b.on(c, M::Cabin).turned(&f, &[[0.045, -0.24], [0.045, -0.05], [0.036, -0.035]], 12);
-    b.on(c, M::Cabin).rod(f.of([-0.15, 0., -0.06]), f.of([0.15, 0., -0.06]), 0.009, 6);
+    stalks(b, c, &f, 0.182);
     steering(b, "steering", &f, 0.182);
     for (i, (x, sy, bucket)) in r.seats.iter().enumerate() {
         for side in [1., -1.] {
@@ -549,6 +626,18 @@ pub fn motor(b: &mut Rig, y: [f64; 2], z: [f64; 2], w: f64) {
     s.block(&Frame::HERE, [-0.30, m - deep, z[0] - 0.10], [0.24, m + deep, z[0] + tall * 0.62], 0.03);
     s.block(&Frame::HERE, [0.24, m - deep * 0.7, z[0] - 0.12], [0.44, m + deep * 0.8, z[0] + tall * 0.25], 0.04);
     for x in [-0.22, -0.08, 0.06, 0.18] { s.tube(&curve(&[[x, m - deep, z[0] + tall * 0.45], [x, m - deep - 0.09, z[0] + tall * 0.42], [x * 0.5, m - deep - 0.13, z[0] + tall * 0.10]], 4), &|_| 0.022, 8) }
+    // Radiator: fins between its tanks, a cap; ribs and bolts on the block, a cover over its head, belts, an alternator, wires.
+    for i in 0..30 { let x = mix(-w * 0.68, w * 0.68, i as f64 / 29.); b.on(c, M::Metal).block(&Frame::HERE, [x - 0.0035, y[0] - 0.006, z[0] + 0.03], [x + 0.0035, y[0] + 0.066, z[1] - 0.07], 0.) }
+    for (q, h) in [(z[0] + 0.01, 0.025), (z[1] - 0.05, 0.03)] { b.on(c, M::Trim).block(&Frame::HERE, [-w * 0.74, y[0] - 0.014, q - h], [w * 0.74, y[0] + 0.074, q + h], 0.012) }
+    b.on(c, M::Steel).turned(&Frame::at([0.24, y[0] + 0.03, z[1] - 0.022]), &[[0.026, 0.], [0.026, 0.010], [0.034, 0.012], [0.034, 0.022], [0.02, 0.026], [0., 0.026]], 12);
+    for i in 0..5 { let x = mix(-0.27, 0.21, i as f64 / 4.); b.on(c, M::Steel).block(&Frame::HERE, [x - 0.010, m - deep - 0.012, z[0] - 0.06], [x + 0.010, m + deep + 0.012, z[0] + tall * 0.55], 0.004) }
+    b.on(c, M::Trim).slab(&Frame::at([-0.03, m, z[0] + tall * 0.79]), &round(&[(-0.215, -deep * 0.42, 0.03), (0.215, -deep * 0.42, 0.03), (0.215, deep * 0.42, 0.03), (-0.215, deep * 0.42, 0.03)], 3), 0., 0.038, 0.014);
+    for i in 0..4 { b.on(c, M::Trim).block(&Frame::at([-0.195 + 0.115 * i as f64, m, z[0] + tall * 0.79 + 0.036]), [-0.040, -deep * 0.30, 0.], [0.040, deep * 0.30, 0.008], 0.004) }
+    for (x, dy) in [(-0.22, -0.36), (0.16, -0.36), (-0.22, 0.36), (0.16, 0.36)] { b.on(c, M::Metal).stud([x, m + dy * deep, z[0] + tall * 0.79 + 0.037], [0., 0., 1.], 0.008, 6) }
+    b.on(c, M::Metal).turned(&Frame::axle([-0.33, m - deep * 0.6, z[0] + 0.02 + tall * 0.36]), &[[0.030, 0.02], [0.055, 0.03], [0.060, 0.05], [0.060, 0.12], [0.050, 0.14]], 16);
+    let run = [[m + 0.075, z[0] + 0.02], [m + deep * 0.55 + 0.05, z[0] + tall * 0.34], [m + deep * 0.55, z[0] + tall * 0.34 + 0.05], [m - deep * 0.6, z[0] + tall * 0.36 + 0.045], [m - deep * 0.6 - 0.045, z[0] + tall * 0.36], [m - 0.075, z[0] + 0.0], [m, z[0] - 0.055]];
+    b.on(c, M::Rubber).swept(&run.map(|q| [-0.345, q[0], q[1]]), &|_| boxed(-0.011, -0.003, 0.011, 0.003, 0.001), [1., 0., 0.], true);
+    b.on(c, M::Rubber).tube(&curve(&[[-w * 0.70, y[0] + 0.12, z[1] - 0.09], [-w * 0.62, m - deep - 0.06, z[1] - 0.10], [-0.32, m - deep * 0.2, z[0] + tall * 0.72], [-0.30, m + deep * 0.6, z[0] + tall * 0.74], [-w * 0.70, m + 0.10, z[0] + tall * 0.70]], 6), &|_| 0.010, 7);
     let s = b.on(c, M::Metal);
     s.block(&Frame::HERE, [-0.28, m - deep * 0.55, z[0] + tall * 0.61], [0.22, m + deep * 0.55, z[0] + tall * 0.80], 0.03);
     for i in 0..4 { let x = -0.20 + 0.115 * i as f64; s.stud([x, m, z[0] + tall * 0.80], [0., 0., 1.], 0.020, 10); s.tube(&curve(&[[x, m + deep * 0.5, z[0] + tall * 0.55], [x, m + deep * 0.5 + 0.08, z[0] + tall * 0.66], [x, m + deep + 0.08, z[0] + tall * 0.60]], 4), &|_| 0.024, 8) }
@@ -582,10 +671,12 @@ pub fn axles(b: &mut Rig, w: &Wheel, x: f64, y: [f64; 2]) {
         b.bone(&arm, "chassis", root, [0., 1., 0.]);
         let s = b.on(&arm, M::Steel);
         for d in [-0.15, 0.15] { s.swept(&[[root[0], y + d, root[2]], [x - 0.22, y + d * 0.55, z - 0.085], [x - 0.085, y, z - 0.09]], &|t| boxed(-0.022 + 0.004 * t, -0.012, 0.022 - 0.004 * t, 0.012, 0.004), [0., 0., 1.], false); s.rod([root[0], y + d - 0.03, root[2]], [root[0], y + d + 0.03, root[2]], 0.020, 10) }
-        let mut spring = Shell::default();
-        strut(b.on("chassis", M::Steel), &mut spring, [x - 0.12, y, z - 0.02], [x - 0.20, y + 0.03, z + 0.36], 0.050, 0.0065, 5.);
-        b.on("chassis", M::Second).add(&spring);
     });
+    // Each arm stands on a damper in its spring.
+    for (n, y) in [("front", y[0]), ("rear", y[1])] { for (s, k) in [(1., "l"), (-1., "r")] {
+        shock(b, "chassis", &format!("arm_{n}_{k}"), "s", [s * (x - 0.215), y + 0.03, z + 0.36], [s * (x - 0.170), y, z - 0.070], 0.050);
+        b.on("chassis", M::Steel).block(&Frame::at([s * (x - 0.225), y + 0.03, z + 0.375]), [-0.075, -0.075, -0.012], [0.075, 0.075, 0.02], 0.010);
+    } }
 }
 
 fn boxed_at(q: &Q, w: f64, h: f64) -> Vec<Q> { boxed(q[0] - w, q[1] - h, q[0] + w, q[1] + h, h * 0.7) }
@@ -648,6 +739,11 @@ pub fn pickup(b: &mut Rig) {
     o.push(nose[0]);
     let lid = |q: Q| { let p = body.lid(q); [p[0], p[1], p[2] + 0.022 * ease(0.60, 0.50, q[0].abs()) * ease(-2.46, -2.30, q[1])] };
     b.on("bonnet", M::Paint).panel(&lid, &o, &[], &Lay { deep: 0.024, back: true, ..b_lay(0.06, panel) });
+    // Its frame underneath: a sheet with openings between its beams, a hinge on each side, the catch.
+    let under_ = drawn_in(&|q| lid(q), &o, 0.045);
+    let hole = |a: Q, z: Q| round(&[(a[0], a[1], 0.04), (z[0], a[1], 0.04), (z[0], z[1], 0.04), (a[0], z[1], 0.04)], 3);
+    b.on("bonnet", M::Paint).panel(&|q| lid(q), &under_, &[hole([-0.60, -2.20], [-0.05, -1.80]), hole([0.05, -2.20], [0.60, -1.80]), hole([-0.66, -1.72], [-0.05, -1.30]), hole([0.05, -1.72], [0.66, -1.30])], &Lay { gap: 0., r: 0.006, deep: 0.012, out: 0.034, flip: true, back: false, ..panel });
+    b.on("bonnet", M::Steel).block(&Frame::at(add(lid([0., -2.462 + 0.07]), [0., 0., -0.045])), [-0.035, -0.02, -0.03], [0.035, 0.02, 0.01], 0.006);
     // ---- its face: an upright grille in a bright frame between square lamps, over a steel bumper
     let g0 = row(0.735);
     let grille = round(&[(-0.565, row(0.765), 0.03), (0.565, row(0.765), 0.03), (0.585, row(1.025), 0.03), (-0.585, row(1.025), 0.03)], 3);
@@ -675,7 +771,14 @@ pub fn pickup(b: &mut Rig) {
     b.on(c, M::Metal).panel(&bs, &round(&[(-be, 0.46, 0.03), (be, 0.46, 0.03), (be, 0.735, 0.03), (-be, 0.735, 0.03)], 4), &[hole.clone(), fog.clone(), flip(&fog)], &Lay { r: 0.006, deep: 0.05, gap: 0., ..panel });
     for h in [&hole, &fog, &flip(&fog)] { b.on(c, M::Trim).panel(&bs, h, &[], &Lay { out: -0.045, ..well }) }
     for z in [0.53, 0.555, 0.58] { b.on(c, M::Trim).swept(&(0..=10).map(|i| add(bs([mix(-0.38, 0.38, i as f64 / 10.), z]), [0., 0.022, 0.])).collect::<Vec<_>>(), &|_| boxed(-0.010, -0.005, 0.010, 0.005, 0.002), [0., 0., 1.], false) }
-    b.pair(|b| { let p = bs([0.69, 0.59]); bowl(b, c, &Frame::along(add(p, [0., 0.022, 0.]), [0.1, -1., 0.], [1., 0., 0.]), 0.045, M::Lamp); b.on(c, M::Steel).swept(&(0..=8).map(|i| { let a = std::f64::consts::PI * i as f64 / 8.; [0.47, -2.655 - 0.055 * a.sin(), 0.485 + 0.03 * a.cos()] }).collect::<Vec<_>>(), &|_| disc(0., 0., 0.011, 8), [1., 0., 0.], false) });
+    b.pair(|b| { let p = bs([0.69, 0.59]); bowl(b, c, &Frame::along(add(p, [0., 0.022, 0.]), [0.1, -1., 0.], [1., 0., 0.]), 0.045, M::Lamp); // A bracket through the bumper, a bow of thick bar on its pin.
+        let at = [0.47, bs([0.47, 0.50])[1] - 0.004, 0.500];
+        b.on(c, M::Steel).block(&Frame::at(at), [-0.055, -0.004, -0.045], [0.055, 0.02, 0.045], 0.006);
+        b.on(c, M::Steel).slab(&Frame { o: [at[0], 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &round(&[(at[1] + 0.01, at[2] - 0.034, 0.004), (at[1] + 0.01, at[2] + 0.034, 0.004), (at[1] - 0.045, at[2] + 0.026, 0.024), (at[1] - 0.045, at[2] - 0.026, 0.024)], 4), -0.012, 0.012, 0.003);
+        b.on(c, M::Red).tube(&(0..=16).map(|i| { let a = std::f64::consts::PI * i as f64 / 16.; let (s, q) = a.sin_cos(); [at[0] + q * (0.029 + 0.012 * s), at[1] - 0.028 - 0.030 * s, at[2] - 0.072 * s] }).collect::<Vec<_>>(), &|t| 0.0105 + 0.004 * (1. - (2. * t - 1f64).abs()), 12);
+        b.on(c, M::Metal).rod([at[0] - 0.045, at[1] - 0.028, at[2]], [at[0] + 0.045, at[1] - 0.028, at[2]], 0.0095, 12);
+        for s in [-1., 1.] { b.on(c, M::Metal).turned(&Frame::along([at[0] + s * 0.041, at[1] - 0.028, at[2]], [s, 0., 0.], [0., 1., 0.]), &[[0.018, 0.], [0.018, 0.010], [0.014, 0.013], [0., 0.013]], 6) }
+    });
     let s = b.on(c, M::Trim);
     s.swept(&(0..=12).map(|i| { let q = [mix(-be, be, i as f64 / 12.), 0.445]; add(bs(q), [0., 0.02, 0.]) }).collect::<Vec<_>>(), &|_| vec![[-0.05, 0.02], [-0.04, -0.04], [0.03, -0.055], [0.05, 0.02]], [0., 0., 1.], false);
     plate(b, c, add(bs([0., 0.668]), [0., -0.004, 0.]), [0., -1., 0.], 1.);
@@ -710,7 +813,8 @@ pub fn pickup(b: &mut Rig) {
     let ff: Vec<Q> = dedup(vec![post(-0.855), g(-0.72, 1.255), g(-0.52, 1.440), g(-0.33, 1.620), g(-0.20, 1.692), g(-0.02, 1.706), g(0.092, 1.708), g(0.098, 1.40), post(0.100)]);
     let rf: Vec<Q> = dedup(vec![post(0.100), g(0.098, 1.40), g(0.092, 1.708), g(0.45, 1.708), g(0.66, 1.700), g(0.735, 1.655), g(0.80, 1.45), post(0.900)]);
     let lay_f = Lay { deep: 0.024, back: true, ..b.lay(0.10) };
-    let (wf, wr) = (drawn_in(&house, &ff, 0.036), drawn_in(&house, &rf, 0.036));
+    let soft = |o: Vec<Q>, r: f64| round(&o.iter().map(|q| (q[0], q[1], r)).collect::<Vec<_>>(), 5);
+    let (wf, wr) = (soft(drawn_in(&house, &ff, 0.030), 0.035), soft(drawn_in(&house, &rf, 0.030), 0.045));
     let col9 = body.glass.col(9.75);
     let cage = dedup([vec![[body.glass.col(2.62), g1], [col9, g1]], (0..=10).map(|i| [mix(col9, body.glass.col(2.50), i as f64 / 10.), body.glass.row(4.35)]).collect()].concat());
     let over = |y: f64, a: f64, z: f64, w: f64| -> Vec<Q> { arc(y, TALL_R, r + w, a, z, 22).into_iter().chain(arc(y, TALL_R, r + 0.001, z, a, 22)).map(|q| body.side(q[0], q[1])).collect() };
@@ -775,6 +879,24 @@ pub fn pickup(b: &mut Rig) {
     b.on("tailgate", M::Paint).panel(&press, &skin, std::slice::from_ref(&hand), &Lay { deep: 0.055, back: true, ..b_lay(0.05, panel) });
     b.on("tailgate", M::Trim).panel(&hull, &hand, &[], &Lay { gap: 0., out: -0.03, deep: 0., r: 0., ..panel });
     b.on("tailgate", M::Trim).block(&Frame::at(add(hull(pull), [0., 0.004, 0.008])), [-0.105, -0.012, -0.012], [0.105, 0.010, 0.018], 0.006);
+    // Inside it: ribs pressed into the sheet, a plate over the latch with its screws, a black cap; bolts of the locks at both sides.
+    {
+        let f = { let q = [whole, (zt + belt) / 2.]; Frame { o: [0., hull(q)[1] - 0.060, 0.], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., -1., 0.] } };
+        b.on("tailgate", M::Paint).slab(&f, &boxed(-0.745, 0.675, 0.745, 1.075, 0.02), 0., 0.010, 0.004);
+        for i in 0..11 { let x = mix(-0.66, 0.66, i as f64 / 10.); if x.abs() < 0.20 { continue } b.on("tailgate", M::Paint).slab(&f, &boxed(x - 0.036, 0.705, x + 0.036, 1.045, 0.018), 0.008, 0.021, 0.006) }
+        b.on("tailgate", M::Trim).slab(&f, &boxed(-0.19, 0.76, 0.19, 1.0, 0.02), 0.008, 0.018, 0.004);
+        for (x, z) in [(-0.165, 0.785), (0.165, 0.785), (-0.165, 0.975), (0.165, 0.975), (0., 0.785), (0., 0.975)] { b.on("tailgate", M::Steel).stud(f.of([x, z, 0.018]), f.z, 0.0065, 8) }
+        b.on("tailgate", M::Trim).block(&f, [-0.752, 1.070, -0.055], [0.752, 1.098, 0.016], 0.008);
+        for (s, tag) in [(-1., "r"), (1., "l")] {
+            b.on("tailgate", M::Metal).block(&f, [s * 0.752 - 0.012, 1.0, -0.035], [s * 0.752 + 0.012, 1.045, 0.004], 0.003);
+            // A strap of wire each side holds it when it is down.
+            let y = f.o[1];
+            cable(b, c, "tailgate", tag, [s * 0.772, y - 0.165, 1.02], [s * 0.772, y - 0.040, 1.02], 0.0055, 0.72);
+            b.on(c, M::Steel).block(&Frame::HERE, [s * 0.788 - 0.008, y - 0.215, 0.985], [s * 0.788 + 0.008, y - 0.115, 1.065], 0.003);
+            b.on("tailgate", M::Steel).block(&Frame::HERE, [s * 0.760 - 0.006, y - 0.055, 1.0], [s * 0.760 + 0.006, y + 0.01, 1.04], 0.002);
+            for x in [0.45, 0.60] { b.on(c, M::Steel).rod([s * x, 2.62, 0.64], [s * (x + 0.10), 2.62, 0.64], 0.014, 10) }
+        }
+    }
     let y = hull([whole, body.side.row(3.)])[1];
     b.on(c, M::Metal).slab(&Frame { o: [0.; 3], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &round(&[(y - 0.10, 0.44, 0.02), (y + 0.10, 0.45, 0.03), (y + 0.12, 0.56, 0.02), (y + 0.02, 0.625, 0.01), (y - 0.10, 0.625, 0.01)], 3), -0.86, 0.86, 0.02);
     b.on(c, M::Trim).block(&Frame::at([0., y + 0.055, 0.612]).turn(0, -36.), [-0.42, -0.05, -0.004], [0.42, 0.05, 0.010], 0.004);
@@ -786,6 +908,7 @@ pub fn pickup(b: &mut Rig) {
     cabin(b, &Room { front: -1.03, wide: 0.76, floor: 0.50, dash: 1.115, seats: vec![(0.40, -0.10, true), (0.40, 0.66, false)], bench: true, back: 1.05, drive: 0.40 });
     shelf(b, &|x| house([x * body.glass.col(2.60), body.glass.row(0.05)]), -1.03, 1.115);
     under(b, 0.40, &[-2.4, 2.55], 0.60);
+    b.on(c, M::Trim).slab(&Frame::HERE, &[[-0.78, -1.75], [0.78, -1.75], [0.80, -2.36], [0.50, -2.50], [0., -2.53], [-0.50, -2.50], [-0.80, -2.36]], 0.425, 0.437, 0.);
     motor(b, [-2.34, -1.16], [0.56, 1.06], 0.55);
     let w = Wheel { r: TALL_R, wide: 0.265, rim: 0.222, tread: Tread::Rough, kind: Rim::Steel, disc: 0.160 };
     axles(b, &w, 0.800, [yf, yr]);
@@ -812,11 +935,14 @@ fn haul_bed(b: &mut Rig, body: &Body, y: [f64; 2], gate: f64) {
     let n = 13;
     let w = 2. * x / n as f64;
     let mut l: Vec<Q> = vec![];
-    for i in 0..n { let a = -x + w * i as f64; l.extend([[a, z], [a + w * 0.14, z + 0.013], [a + w * 0.60, z + 0.013], [a + w * 0.74, z]]) }
+    for i in 0..n { let a = -x + w * i as f64; l.extend([[a, z], [a + w * 0.045, z + 0.017], [a + w * 0.10, z + 0.020], [a + w * 0.54, z + 0.020], [a + w * 0.595, z + 0.017], [a + w * 0.64, z]]) }
     l.push([x, z]);
     b.on(c, M::Trim).loft(&[y[0] + 0.03, y[1] - 0.05].map(|y| l.iter().rev().map(|q| [q[0], y, q[1]]).collect::<Vec<P>>()), false, [false; 2]);
     b.on(c, M::Trim).block(&Frame::HERE, [-x, y[0], z - 0.02], [x, y[0] + 0.03, 1.12], 0.008);
     b.on(c, M::Steel).block(&Frame::HERE, [-x, y[0] + 0.02, z - 0.05], [x, y[1] - 0.06, z - 0.005], 0.004);
+    // A sill of bare metal where the load goes over it, screwed down.
+    b.on(c, M::Metal).slab(&Frame { o: [0.; 3], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &[[y[1] - 0.115, z + 0.021], [y[1] - 0.115, z + 0.017], [y[1] - 0.062, z - 0.03], [y[1] - 0.050, z - 0.03], [y[1] - 0.050, z + 0.022], [y[1] - 0.055, z + 0.026]], -x + 0.03, x - 0.03, 0.);
+    for i in 0..9 { b.on(c, M::Steel).stud([mix(-x + 0.10, x - 0.10, i as f64 / 8.), y[1] - 0.085, z + 0.024], [0., 0., 1.], 0.007, 8) }
     b.pair(|b| {
         b.on(c, M::Trim).block(&Frame::HERE, [x - 0.012, y[0] + 0.02, z - 0.02], [x + 0.012, y[1] - 0.045, 1.125], 0.004);
         for i in 0..3 { let zz = 0.78 + 0.11 * i as f64; b.on(c, M::Trim).block(&Frame::HERE, [x - 0.022, y[0] + 0.06, zz], [x - 0.008, y[1] - 0.09, zz + 0.045], 0.007) }

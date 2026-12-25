@@ -30,8 +30,8 @@ fn rags(p: P, size: f64, seed: u64) -> f64 { noise(p, size, seed) + 0.55 * noise
 /// Something that ran into it: where, how wide, which way and how far it pushed.
 struct Blow(P, f64, P);
 
-/// Edges longer than `most` halved until none is, where `there` says so of an edge's middle.
-fn finer(s: &mut Shell, most: f64, there: &dyn Fn(P) -> bool) {
+/// Edges longer than `most` halved until none is, where `there` says so of a place on the edge.
+pub(super) fn finer(s: &mut Shell, most: f64, there: &dyn Fn(P) -> bool) {
     for _ in 0..7 {
         let mut mids: HashMap<(u32, u32), u32> = HashMap::new();
         let (tris, soft) = (std::mem::take(&mut s.t), std::mem::take(&mut s.soft));
@@ -43,7 +43,10 @@ fn finer(s: &mut Shell, most: f64, there: &dyn Fn(P) -> bool) {
                 let (p, q) = (s.p[a as usize], s.p[b as usize]);
                 // Written so that both sides of an edge come to the same answer.
                 let mid = [0, 1, 2].map(|k| (p[k] + q[k]) / 2.);
-                if len(sub(p, q)) > most && there(mid) {
+                let long = len(sub(p, q));
+                let (p, q) = if p.partial_cmp(&q) == Some(std::cmp::Ordering::Greater) { (q, p) } else { (p, q) };
+                let n = (long / most).ceil().clamp(2., 24.) as usize;
+                if long > most && (there(mid) || (1..n).any(|i| there(lerp(p, q, i as f64 / n as f64)))) {
                     let key = (a.min(b), a.max(b));
                     m[k] = Some(*mids.entry(key).or_insert_with(|| { let n = add(s.n[a as usize], s.n[b as usize]); s.p.push(mid); s.n.push(if len(n) > 1e-9 { unit(n) } else { [0.; 3] }); s.p.len() as u32 - 1 }));
                     any = true;
@@ -74,6 +77,68 @@ fn keep(s: &mut Shell, f: &dyn Fn(P) -> bool) {
     s.soft.retain(|_| { i += 1; ok[i - 1] });
 }
 
+/// Cut off where `f` is under nought, straight through triangles that lie on both sides; `thick`: how deep the edge is seen to be.
+pub(super) fn clip(s: &mut Shell, thick: f64, f: &dyn Fn(P) -> f64) {
+    let v: Vec<f64> = s.p.iter().map(|p| f(*p)).map(|x| if x.abs() < 1e-9 { 1e-9 } else { x }).collect();
+    let mut cut: HashMap<(u32, u32), u32> = HashMap::new();
+    let (tris, soft) = (std::mem::take(&mut s.t), std::mem::take(&mut s.soft));
+    let mut edges = Vec::new();
+    for (t, soft) in tris.iter().zip(&soft) {
+        let on = t.map(|k| v[k as usize] > 0.);
+        let n = on.iter().filter(|x| **x).count();
+        if n == 0 { continue }
+        if n == 3 { s.t.push(*t); s.soft.push(*soft); continue }
+        // Turned so that the odd one of the three comes first.
+        let k = (0..3).find(|k| on[*k] == (n == 1)).expect("one is odd");
+        let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+        let mut at = |x: u32, y: u32| *cut.entry((x.min(y), x.max(y))).or_insert_with(|| {
+            let (x, y) = (x.min(y) as usize, x.max(y) as usize);
+            let q = v[x] / (v[x] - v[y]);
+            let m = add(mul(s.n[x], 1. - q), mul(s.n[y], q));
+            let p = lerp(s.p[x], s.p[y], q);
+            s.p.push(p);
+            s.n.push(if len(m) > 1e-9 { unit(m) } else { [0.; 3] });
+            s.p.len() as u32 - 1
+        });
+        let (x, y) = (at(a, b), at(a, c));
+        let out = unit(cross(sub(s.p[b as usize], s.p[a as usize]), sub(s.p[c as usize], s.p[a as usize])));
+        if n == 1 { s.t.push([a, x, y]); s.soft.push(*soft); edges.push((x, y, out)) } else { s.t.push([x, b, c]); s.t.push([x, c, y]); s.soft.extend([*soft; 2]); edges.push((y, x, out)) }
+    }
+    if thick <= 0. { return }
+    for (x, y, out) in edges {
+        let (p, q) = (s.p[x as usize], s.p[y as usize]);
+        if len(sub(p, q)) < 1e-6 { continue }
+        let k = s.p.len() as u32;
+        for a in [q, p, mad(p, out, -thick), mad(q, out, -thick)] { s.pt(a); }
+        s.t.extend([[k, k + 1, k + 2], [k, k + 2, k + 3]]);
+        s.soft.extend([false; 2]);
+    }
+}
+
+/// Up and down in straight lines between -1 and 1, once every 1.
+fn fold(x: f64) -> f64 { (x - x.floor() - 0.5).abs() * 4. - 1. }
+
+/// The separate sheets it is made of.
+fn pieces(s: &Shell) -> Vec<Shell> {
+    let mut r: Vec<u32> = (0..s.p.len() as u32).collect();
+    fn root(r: &mut [u32], mut a: u32) -> u32 { while r[a as usize] != a { r[a as usize] = r[r[a as usize] as usize]; a = r[a as usize] } a }
+    for t in &s.t { let a = root(&mut r, t[0]); for v in &t[1..] { let b = root(&mut r, *v); r[b as usize] = a } }
+    let mut at: HashMap<u32, usize> = HashMap::new();
+    let mut out: Vec<Shell> = Vec::new();
+    let mut new = vec![u32::MAX; s.p.len()];
+    for (t, soft) in s.t.iter().zip(&s.soft) {
+        let k = root(&mut r, t[0]);
+        let i = *at.entry(k).or_insert_with(|| { out.push(Shell::default()); out.len() - 1 });
+        let o = &mut out[i];
+        let q = t.map(|v| { let v = v as usize; if new[v] == u32::MAX { new[v] = o.p.len() as u32; o.p.push(s.p[v]); o.n.push(s.n[v]) } new[v] });
+        o.t.push(q);
+        o.soft.push(*soft);
+    }
+    out
+}
+
+fn bounds(s: &Shell) -> (P, P) { s.p.iter().fold(([f64::MAX; 3], [f64::MIN; 3]), |(a, z), p| ([0, 1, 2].map(|k| a[k].min(p[k])), [0, 1, 2].map(|k| z[k].max(p[k])))) }
+
 struct Wreck<'a> { b: &'a mut Rig, seed: u64 }
 
 impl Wreck<'_> {
@@ -87,26 +152,67 @@ impl Wreck<'_> {
         let step = self.b.coarse;
         for (_, m, s) in &mut self.b.parts {
             if matches!(m, M::Rubber | M::Rope | M::Sail | M::Glow) { continue }
-            for b in blows { finer(s, (b.1 * 0.11).max(0.05) * step, &|p| len(sub(p, b.0)) < b.1 * 1.05) }
+            // What is seen gets its creases, what is behind it only goes along.
+            let skin = matches!(m, M::Paint | M::Second | M::Metal | M::Trim);
+            for b in blows { finer(s, if skin { (b.1 * 0.078).clamp(0.040, 0.105) } else { (b.1 * 0.13).clamp(0.05, 0.17) } * step, &|p| len(sub(p, b.0)) < b.1 * 1.05) }
         }
         let seed = self.seed;
-        let f = |p: P| blows.iter().fold(p, |q, Blow(at, r, push)| {
-            let d = len(sub(p, *at)) / r;
+        // Sheet folds, it does not flow: creases run out from where it was struck, others lie across them, and all are straight.
+        let kinks: Vec<(P, P, f64, f64)> = blows.iter().enumerate().map(|(i, b)| {
+            let f = Frame::along(b.0, b.2, [0.13, 0.27, 0.95]);
+            let d = |k: i64| dice([i as i64, k, 7], seed);
+            (f.x, f.y, d(1), d(2))
+        }).collect();
+        let f = |p: P| blows.iter().zip(&kinks).fold(p, |q, (Blow(at, r, push), (x, y, d1, d2))| {
+            let o = sub(p, *at);
+            let d = len(o) / r;
             if d >= 1. { return q }
-            let w = (1. - d * d).powi(2);
+            let (u, v) = (dot(o, *x), dot(o, *y));
+            let a = v.atan2(u) / std::f64::consts::TAU;
             let far = len(*push);
-            // Sheet folds rather than flows: sharp ridges across the push, fewer the further from the middle.
-            let ridge = 1. - noise(p, r * 0.30, seed + 5).abs() * 2.;
-            let small = 1. - noise(p, r * 0.13, seed + 9).abs() * 2.;
-            let k = w * (1. + 0.30 * noise(p, r * 0.5, seed));
-            let side = [noise(p, r * 0.35, seed + 11), noise(p, r * 0.35, seed + 12), noise(p, r * 0.35, seed + 13)];
-            add(mad(q, *push, k), mul(add(mul(unit(*push), 0.22 * ridge + 0.10 * small), mul(side, 0.16)), far * w.sqrt() * (1. - 0.3 * d)))
+            let w = 0.55 * (1. - d) + 0.45 * (1. - d * d).powi(2);
+            // Each crease its own height, the same from its root to its end.
+            let n = 9.;
+            let k = ((a + 0.5) * n + d1).floor() as i64;
+            let rays = fold((a + 0.5) * n + d1) * (0.55 + 0.9 * dice([k, 3, 1], seed));
+            let rings = fold(d * 2.6 + 0.35 * fold(a * 5. + d2) + d1);
+            let slant = fold((u * (d1 * 6.).cos() + v * (d1 * 6.).sin()) / (r * 0.31) + d2);
+            let e = w.sqrt() * (0.25 + d).min(0.8) * (1. - d).min(0.35) / 0.35;
+            let out = unit(*push);
+            let side = mul(add(mul(*x, slant), mul(*y, rays)), 0.13 * far * e);
+            add(add(mad(q, *push, w), mul(out, far * e * (0.30 * rays + 0.20 * rings + 0.16 * slant))), side)
         });
         self.moved(&|_, _| true, &f);
+        // What was round and smooth there is so no more.
+        for (_, m, s) in &mut self.b.parts {
+            if matches!(m, M::Rubber | M::Rope | M::Sail | M::Seat) { continue }
+            let near: Vec<bool> = s.p.iter().map(|p| blows.iter().any(|b| len(sub(*p, add(b.0, b.2))) < b.1 * 0.93)).collect();
+            for (n, k) in s.n.iter_mut().zip(near) { if k { *n = [0.; 3] } }
+        }
+    }
+    /// A crack through some stuffs from a place to a place, open by `wide` in its middle, seen along `look`.
+    fn crack(&mut self, of: &[M], a: P, z: P, wide: f64, look: P) {
+        let seed = self.seed;
+        let (l, dir) = (len(sub(z, a)), unit(sub(z, a)));
+        let look = unit(look);
+        let side = unit(cross(dir, look));
+        for (_, m, s) in &mut self.b.parts { if of.contains(m) {
+            let near = |p: P| { let o = sub(p, a); let t = dot(o, dir) / l; t > -0.05 && t < 1.05 && dot(o, side).abs() < wide * 2. + 0.05 && dot(o, look).abs() < 0.35 };
+            finer(s, 0.030, &near);
+            clip(s, 0.004, &|p| {
+                let o = sub(p, a);
+                let t = dot(o, dir) / l;
+                if !near(p) || !(0. ..=1.).contains(&t) { return 0.1 }
+                let jag = wide * 0.9 * fold(t * l * 4.1 + dice([1, 2, 3], seed)) + wide * 0.4 * fold(t * l * 11.3);
+                (dot(o, side) - jag).abs() - wide * (4. * t * (1. - t)).sqrt()
+            });
+        } }
     }
     /// What hangs on a bone turned about its hinge, with all that hangs on that.
     fn swing(&mut self, bone: &str, deg: f64) {
         let Some(k) = self.b.bones.iter().find(|k| k.name == bone).cloned() else { return };
+        // A ram that no longer holds it is not there.
+        for r in ["ram", "rod"] { let n = format!("{r}_{bone}_"); for (b, _, s) in &mut self.b.parts { if b.starts_with(&n) { *s = Shell::default() } } }
         self.turn(bone, k.about, deg);
     }
     fn turn(&mut self, bone: &str, about: P, deg: f64) {
@@ -120,18 +226,166 @@ impl Wreck<'_> {
         self.moved(&|n, _| all.iter().any(|a| a == n), &to);
     }
     fn gone(&mut self, bone: &str, of: Option<M>) { for (n, m, s) in &mut self.b.parts { if n == bone && of.is_none_or(|o| o == *m) { *s = Shell::default() } } }
-    /// Broken through: nothing of those stuffs left within about `r` of a place.
-    fn hole(&mut self, of: &[M], at: P, r: f64) {
+    /// Broken through: nothing of those stuffs left within about `r` of a place, its lips bent the way it was struck.
+    fn hole(&mut self, of: &[M], at: P, r: f64) { self.pierced(of, at, r, [0.; 3], 0.004) }
+    fn pierced(&mut self, of: &[M], at: P, r: f64, way: P, thick: f64) {
         let seed = self.seed;
+        let f = Frame::along(at, if len(way) > 0. { way } else { [at[0], 0., 0.01] }, [0.1, 0.9, 0.3]);
+        // As far as it reaches that way: straight from one point of a star to the next.
+        // No two points of it alike: it is longer one way, some lips are wide, some hang on by a corner.
+        let n = 15usize;
+        let star: Vec<f64> = (0..n as i64).map(|i| if i % 2 == 0 { 0.84 + 0.72 * dice([i, 5, 5], seed).powi(2) } else { 0.55 + 0.34 * dice([i, 6, 5], seed) }).collect();
+        let (lean, late) = (std::f64::consts::PI * dice([(at[1] * 100.) as i64, 7, 5], seed), 6.3 * dice([(at[2] * 100.) as i64, 8, 5], seed));
+        let reach = |p: P| {
+            let o = sub(p, at);
+            let turn = dot(o, f.y).atan2(dot(o, f.x));
+            let a = turn + 0.22 * (2. * turn + late).sin() + 0.13 * (3. * turn - late).sin();
+            let a = (a / std::f64::consts::TAU + 0.5).rem_euclid(1.) * n as f64;
+            let i = a.floor();
+            let t = a - i;
+            let t = if i as i64 % 2 == 0 { t.powf(0.6) } else { t.powf(1.6) };
+            let (s, c) = (turn - lean).sin_cos();
+            r * (mix(star[i as usize % n], star[(i as usize + 1) % n], t) / ((c / 1.28).powi(2) + (s / 0.86).powi(2)).sqrt() + 0.035 * fold(a * 2.7))
+        };
         for (_, m, s) in &mut self.b.parts { if of.contains(m) {
-            finer(s, r * 0.30, &|p| len(sub(p, at)) < r * 1.4);
-            keep(s, &|p| len(sub(p, at)) > r * (1. + 0.42 * rags(p, r * 0.6, seed)));
+            finer(s, (r * 0.16).max(0.02), &|p| len(sub(p, at)) < r * 1.9);
+            clip(s, thick, &|p| len(sub(p, at)) - reach(p));
+            if len(way) > 0. {
+                s.bent(&|p| { let k = reach(p); let d = len(sub(p, at)); let t = ((d - k) / (r * 0.55)).clamp(0., 1.); mad(p, way, (1. - t).powi(2) * k / r) });
+                for (p, n) in s.p.iter().zip(s.n.iter_mut()) { if len(sub(*p, at)) < r * 1.8 { *n = [0.; 3] } }
+            }
         } }
     }
-    /// Glass: here a pane gone, there its corners still in the frame.
-    fn glass(&mut self, share: f64) {
+    /// What is seen behind a hole: ribs across it, a stringer, cables that hang, and dark behind.
+    fn ribs(&mut self, at: P, inn: P, along: P, r: f64) {
+        let f = Frame::along(at, inn, along);
+        let h = r * 2.1;
+        for i in -1..=1 { let g = f.move_([i as f64 * r * 0.85, 0., 0.05]); self.b.on("hull", M::Steel).block(&g, [-0.012, -h, 0.], [0.012, h, 0.07], 0.003); self.b.on("hull", M::Steel).block(&g, [-0.035, -h, 0.], [0.035, h, 0.006], 0.002) }
+        self.b.on("hull", M::Metal).tube(&[f.of([-h, r * 0.35, 0.08]), f.of([h, r * 0.35, 0.08])], &|_| 0.018, 8);
+        for (y, z, d) in [(-0.2, 0.14, 0.30), (0.05, 0.16, 0.45)] { let l: Vec<P> = (0..=8).map(|i| { let t = i as f64 / 8. * 2. - 1.; f.of([t * h, y * r - d * r * (1. - t * t), z]) }).collect(); self.b.on("hull", M::Rubber).tube(&l, &|_| 0.011, 6) }
+        self.b.on("hull", M::Cabin).block(&f.move_([0., 0., 0.26]), [-h, -h, 0.], [h, h, 0.01], 0.);
+    }
+    /// One bone's things of one stuff, or of all, bent by a rule.
+    fn shaped(&mut self, bone: &str, of: Option<M>, f: &dyn Fn(P) -> P) {
+        for (n, m, s) in &mut self.b.parts { if n == bone && of.is_none_or(|o| o == *m) { s.bent(f); s.n.fill([0.; 3]); } }
+    }
+    /// Planks stove in along the grain: each ends where it broke, `many` strakes up and down from a place, sprung along `way`;
+    /// nails go with their plank, a rib here and there is snapped, the rest stand across the hole.
+    fn stove(&mut self, of: &[M], at: P, r: f64, many: i64, row: &dyn Fn(P) -> i64, way: P) {
         let seed = self.seed;
-        for (_, m, s) in &mut self.b.parts { if *m == M::Glass { finer(s, 0.11 * self.b.coarse, &|_| true); keep(s, &|p| noise(p, 0.42, seed + 31) + 0.7 * noise(p, 0.11, seed + 32) < share) } }
+        let k0 = row(at);
+        let rib = r * 0.5;
+        for (n, m, s) in &mut self.b.parts { if n == "hull" && of.contains(m) {
+            let mut out = Shell::default();
+            for mut one in pieces(s) {
+                let (lo, hi) = bounds(&one);
+                let near = |p: P| p[0] * at[0] > 0. && len(sub(p, at)) < r * 1.7;
+                let far = [0, 1, 2].iter().any(|k| lo[*k] > at[*k] + r * 1.7 || hi[*k] < at[*k] - r * 1.7);
+                if far { out.add(&one); continue }
+                let mut mine: Vec<P> = one.p.iter().copied().filter(|p| near(*p)).collect();
+                let mid = mul(add(lo, hi), 0.5);
+                if mine.is_empty() { if near(mid) || (lo[1] < at[1] && hi[1] > at[1] && mid[0] * at[0] > 0.) { mine.push([mid[0], at[1], mid[2]]) } else { out.add(&one); continue } }
+                let c = mul(mine.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / mine.len() as f64);
+                let long = hi[1] - lo[1];
+                let upright = long < rib && hi[2] - lo[2] > r * 0.6;
+                let small = len(sub(hi, lo)) < rib;
+                let k = row(c);
+                let d = |j: i64| dice([k, j, (at[1] * 100.) as i64], seed);
+                if upright {
+                    // A timber: snapped short, or whole.
+                    let e = dice([(mid[1] * 50.) as i64, 3, 9], seed);
+                    if e < 0.42 { let z0 = at[2] + (e - 0.2) * r; finer(&mut one, r * 0.12, &near); clip(&mut one, 0.02, &|p| if near(p) { (p[2] - z0).abs() - r * (0.28 + 0.10 * fold(p[1] / (r * 0.05) + e * 9.)) } else { 1. }) }
+                    out.add(&one);
+                    continue;
+                }
+                let off = (k - k0) as f64 / (many as f64 + 1.);
+                if off.abs() >= 1. { out.add(&one); continue }
+                let half = r * (1. - off * off).sqrt() * (0.62 + 0.62 * d(1));
+                let y = at[1] + (d(2) - 0.5) * 0.45 * r;
+                if small { if (mid[1] - y).abs() > half { out.add(&one) } continue }
+                let f = |p: P| if p[0] * at[0] <= 0. { 1. } else { (p[1] - y).abs() - half - r * (0.11 * fold(p[2] / (r * 0.13) + d(3) * 7.) + 0.05 * fold(p[2] / (r * 0.041) + d(4) * 5.)) };
+                finer(&mut one, r * 0.07, &|p| near(p) && f(p) < r * 0.35);
+                clip(&mut one, 0.006, &f);
+                let spring = 0.4 + 0.9 * d(5);
+                one.bent(&|p| { let t = ((p[1] - y).abs() - half).max(0.) / (r * 0.8); if t < 1. && p[0] * at[0] > 0. { mad(p, way, spring * (1. - t).powi(2)) } else { p } });
+                out.add(&one);
+            }
+            *s = out;
+        } }
+    }
+    /// Where timber broke across: splinters of all lengths that stand up from its end.
+    fn splinters(&mut self, bone: &str, at: P, up: P, r: f64, long: f64) {
+        let seed = self.seed;
+        let f = Frame::along(at, up, [1., 0., 0.]);
+        for i in 0..17i64 {
+            let d = |j: i64| dice([i, j, (at[1] * 10.) as i64], seed);
+            let a = i as f64 * 2.4;
+            let q = r * (0.12 + 0.76 * ((i as f64 + 0.5) / 17.).sqrt());
+            let w = r * (0.20 + 0.16 * d(1));
+            let tall = long * (0.25 + 0.95 * d(2) * d(3));
+            let ring = |k: f64, z: f64, lean: f64| -> Vec<P> { (0..4).map(|j| { let b = a + 0.8 + std::f64::consts::FRAC_PI_2 * j as f64; let t = if j % 2 == 0 { 1. } else { 0.55 }; f.of([q * (1. + lean) * a.cos() + w * k * t * b.cos(), q * (1. + lean) * a.sin() + w * k * t * b.sin(), z]) }).collect() };
+            self.b.on(bone, M::Deck).loft(&[ring(1., -0.25 * long, 0.), ring(1., tall * 0.35, 0.02), ring(0.62, tall * 0.75, 0.05 + 0.1 * d(4)), ring(0.06, tall, 0.10 + 0.2 * d(4))], true, [true; 2]);
+        }
+    }
+    /// Glass broken from one place in each pane: cracks run from there to the frame, and what still sits in the frame are points between them.
+    fn glass(&mut self) {
+        let seed = self.seed;
+        for (i, (_, m, s)) in self.b.parts.iter_mut().enumerate() { if *m == M::Glass {
+            let mut r: Vec<u32> = (0..s.p.len() as u32).collect();
+            fn root(r: &mut [u32], mut a: u32) -> u32 { while r[a as usize] != a { r[a as usize] = r[r[a as usize] as usize]; a = r[a as usize] } a }
+            for t in &s.t { let a = root(&mut r, t[0]); for v in &t[1..] { let b = root(&mut r, *v); r[b as usize] = a } }
+            let of: Vec<u32> = (0..s.p.len() as u32).map(|v| root(&mut r, v)).collect();
+            let mut panes: Vec<u32> = s.t.iter().map(|t| of[t[0] as usize]).collect();
+            panes.sort_unstable();
+            panes.dedup();
+            let mut out = Shell::default();
+            for (j, pane) in panes.iter().enumerate() {
+                let mut one = s.clone();
+                let mine: Vec<bool> = one.t.iter().map(|t| of[t[0] as usize] == *pane).collect();
+                let mut k = 0;
+                one.t.retain(|_| { k += 1; mine[k - 1] });
+                let mut k = 0;
+                one.soft.retain(|_| { k += 1; mine[k - 1] });
+                let ps: Vec<P> = one.t.iter().flatten().map(|v| one.p[*v as usize]).collect();
+                let mid = mul(ps.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / ps.len() as f64);
+                let first = { let [a, b, c] = one.t[0].map(|v| one.p[v as usize]); cross(sub(b, a), sub(c, a)) };
+                let n = one.t.iter().fold([0.; 3], |s, t| { let [a, b, c] = t.map(|v| one.p[v as usize]); let k = cross(sub(b, a), sub(c, a)); if dot(k, first) > 0. { add(s, k) } else { sub(s, k) } });
+                let f = Frame::along(mid, n, [1., 0.1, 0.]);
+                let d = |k: i64| dice([i as i64 * 31 + j as i64, k, 17], seed);
+                let flat = |p: P| { let o = sub(p, mid); [dot(o, f.x), dot(o, f.y)] };
+                let wide = ps.iter().map(|p| { let q = flat(*p); q[0].hypot(q[1]) }).fold(0., f64::max);
+                let from = [(d(1) - 0.5) * wide * 0.5, (d(2) - 0.5) * wide * 0.35];
+                let polar = |p: P| { let q = flat(p); let (x, y) = (q[0] - from[0], q[1] - from[1]); ((y.atan2(x) / std::f64::consts::TAU + 0.5).min(0.999_999), x.hypot(y)) };
+                finer(&mut one, 0.05, &|_| true);
+                const FINE: usize = 72;
+                let mut edge = [0f64; FINE];
+                for t in &one.t { for v in t { let (a, q) = polar(one.p[*v as usize]); let k = (a * FINE as f64) as usize; edge[k] = edge[k].max(q) } }
+                for k in 0..FINE { if edge[k] == 0. { edge[k] = edge[(k + FINE - 1) % FINE].max(edge[(k + 1) % FINE]) } }
+                let rim = |a: f64| { let x = a * FINE as f64 - 0.5; let i = x.floor(); let g = |k: f64| edge[k.rem_euclid(FINE as f64) as usize % FINE]; mix(g(i), g(i + 1.), x - i) };
+                // Cracks at uneven angles; between two of them a point that reaches in, or nothing.
+                let mut cracks: Vec<f64> = (0..11).map(|k| (k as f64 + 0.75 * d(20 + k)) / 11.).collect();
+                cracks.sort_by(f64::total_cmp);
+                clip(&mut one, 0.003, &|p| {
+                    let (a, q) = polar(p);
+                    let k = cracks.iter().rposition(|c| *c <= a).unwrap_or(cracks.len() - 1);
+                    let (lo, hi) = (cracks[k], if k + 1 < cracks.len() { cracks[k + 1] } else { cracks[0] + 1. });
+                    let a = if a < lo { a + 1. } else { a };
+                    let t = (a - lo) / (hi - lo);
+                    let tip = 0.25 + 0.5 * d(60 + k as i64);
+                    let up = if t < tip { t / tip } else { (1. - t) / (1. - tip) };
+                    let long = if d(40 + k as i64) < 0.34 { 0.03 } else { 0.12 + 0.62 * d(80 + k as i64) };
+                    let r = rim(a.rem_euclid(1.));
+                    q - r * (1.005 - long * up)
+                });
+                out.add(&one);
+            }
+            *s = out;
+        } }
+    }
+    /// It leans until what is left where a wheel was rests on the floor: down by `d` there, by `near` at the wheels beside it.
+    fn lean(at: [f64; 2], d: f64, near: f64) -> impl Fn(f64, f64) -> f64 {
+        let (c, x, y) = (near, (d - near) / 2. / at[0], (d - near) / 2. / at[1]);
+        move |a, b| c + x * a + y * b
     }
     /// It stands lower by `f(x, y)`; tyres are pressed flat on the floor and bulge there.
     fn sink(&mut self, wheels: &str, f: &dyn Fn(f64, f64) -> f64) {
@@ -151,12 +405,23 @@ impl Wreck<'_> {
         for k in &mut self.b.bones { k.at[2] -= f(k.at[0], k.at[1]) }
         for k in &mut self.b.points { k.at[2] -= f(k.at[0], k.at[1]) }
     }
+    /// What hangs on a bone comes down about a line until it touches the floor.
+    fn fall(&mut self, bone: &str, about: P) {
+        let low = |w: &Self| w.b.parts.iter().filter(|p| p.0 == bone).flat_map(|p| p.2.p.iter().map(|v| v[2])).fold(f64::MAX, f64::min);
+        let (mut step, mut last) = (8., low(self));
+        for _ in 0..60 {
+            if last.abs() < 0.004 { break }
+            self.turn(bone, about, step);
+            let now = low(self);
+            if now.abs() > last.abs() { self.turn(bone, about, -step); step *= -0.5 } else { last = now }
+        }
+    }
     /// Laid over by degrees about y and x, and down on the floor again.
     fn lay(&mut self, over: f64, fore: f64) {
         let f = Frame::HERE.turn(1, over).turn(0, fore);
         let to = |p: P| f.of(p);
         self.moved(&|_, _| true, &to);
-        let low = self.b.parts.iter().flat_map(|p| p.2.t.iter().flatten().map(|v| p.2.p[*v as usize][2])).fold(f64::MAX, f64::min);
+        let low = self.b.parts.iter().filter(|p| !p.0.starts_with("oar")).flat_map(|p| p.2.t.iter().flatten().map(|v| p.2.p[*v as usize][2])).fold(f64::MAX, f64::min);
         self.moved(&|_, _| true, &|p| [p[0], p[1], p[2] - low]);
     }
 }
@@ -176,6 +441,25 @@ pub fn burnt(kind: &str) -> &'static [(P, f64)] {
     }
 }
 
+/// What its wipers went over is cut out of its dusty glass as glass that is clear.
+pub fn wiped(b: &mut Rig) {
+    for (bone, f, r0, r1, deg) in b.wipes.clone() {
+        let reach = |p: P| { let o = sub(p, f.o); let (x, y, z) = (dot(o, f.x), dot(o, f.y), dot(o, f.z)); (x.hypot(y), y.atan2(x).to_degrees().abs(), z.abs()) };
+        // Inside its sweep: more than nought; the arc is rough where the rubber juddered.
+        let on = |p: P| { let (r, a, z) = reach(p); if z > 0.35 { return -1. } let e = 0.004 * (r * 41.).sin(); (r - r0 + e).min(r1 - r + 0.006 * (a * 0.7).sin()).min((deg - a).to_radians() * r) };
+        let mut clear = Shell::default();
+        for (n, m, s) in &mut b.parts {
+            if *n != bone || *m != M::Glass { continue }
+            finer(s, 0.05, &|p| { let (r, a, z) = reach(p); z < 0.35 && r < r1 + 0.05 && r > r0 - 0.05 && a < deg + 8. });
+            let mut one = s.clone();
+            clip(&mut one, 0., &on);
+            clear.add(&one);
+            clip(s, 0., &|p| -on(p));
+        }
+        b.on(&bone, M::Clear).add(&clear);
+    }
+}
+
 pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
     let mut w = Wreck { b, seed };
     match kind {
@@ -184,84 +468,177 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.swing("bonnet", -13.);
             w.swing("door_front_l", -47.);
             w.swing("tailgate", 9.);
-            w.gone("wheel_rear_l", None);
-            w.glass(-0.12);
-            w.sink("wheel", &|x, y| 0.085 + 0.035 * x + if y > 0. { 0.022 * y * (1. + x) } else { 0. });
+            for m in [M::Rubber, M::Metal, M::Trim] { w.gone("wheel_rear_l", Some(m)) }
+            // The bumper is torn from its corner, the wing behind it split.
+            let skin = [M::Paint, M::Trim];
+            w.crack(&skin, [0.18, -2.0, 0.74], [0.26, -1.9, 0.14], 0.016, [0., 1., 0.]);
+            w.crack(&skin, [0.84, -1.55, 0.86], [0.88, -1.62, 0.52], 0.012, [1., 0.2, 0.]);
+            w.glass();
+            w.sink("wheel", &Wreck::lean([0.75, 1.31], 0.166, 0.085));
         }
         "pickup" => {
             w.hit(&[Blow([-0.5, -2.55, 0.85], 1.3, [0.12, 0.42, -0.03]), Blow([0.95, 1.6, 0.85], 0.70, [-0.17, 0., 0.03]), Blow([-0.2, 0.1, 1.78], 0.8, [0., 0., -0.14]), Blow([-0.95, -0.4, 0.8], 0.6, [0.13, 0., 0.])]);
             w.swing("bonnet", -20.);
             w.swing("door_rear_l", -55.);
             w.swing("tailgate", -96.);
-            w.gone("wheel_front_r", None);
-            w.glass(-0.12);
-            w.sink("wheel", &|x, y| 0.085 - 0.04 * x + if y < 0. { -0.018 * y * (1. - x) } else { 0. });
+            for m in [M::Rubber, M::Metal, M::Trim] { w.gone("wheel_front_r", Some(m)) }
+            w.crack(&[M::Paint, M::Trim, M::Metal], [-0.42, -2.1, 1.05], [-0.30, -2.2, 0.42], 0.018, [0., 1., 0.]);
+            w.crack(&[M::Metal, M::Paint], [0.35, -2.4, 0.78], [0.42, -2.4, 0.52], 0.014, [0., 1., 0.]);
+            w.glass();
+            w.sink("wheel", &Wreck::lean([-0.80, -1.60], 0.225, 0.095));
         }
         "truck" => {
             w.hit(&[Blow([0.75, -3.65, 1.25], 1.35, [-0.14, 0.42, 0.04]), Blow([-1.2, 1.2, 2.3], 1.5, [0.26, 0., 0.]), Blow([1.25, 2.6, 1.7], 1.0, [-0.20, 0., 0.05]), Blow([-0.3, -2.7, 2.95], 0.9, [0., 0., -0.14])]);
-            w.hole(&[M::Second, M::Paint], [-1.25, 0.9, 2.5], 0.42);
-            w.swing("door_l", -38.);
+            w.pierced(&[M::Second], [-1.02, 1.1, 2.45], 0.46, [0.16, 0., 0.02], 0.004);
+            w.pierced(&[M::Second], [1.08, 2.6, 1.9], 0.30, [-0.12, 0., 0.], 0.004);
+            // Posts of the box behind its torn sheet.
+            for y in [0.62, 1.02, 1.42] { let x = -0.98 + 0.10 * (y - 1.0f64).abs(); w.b.on("chassis", M::Steel).swept(&[[-1.12, y, 1.16], [x + 0.04, y + 0.02, 2.3], [-1.10, y, 3.36]], &|_| vec![[-0.03, -0.025], [0.03, -0.025], [0.03, -0.018], [-0.022, -0.018], [-0.022, 0.018], [0.03, 0.018], [0.03, 0.025], [-0.03, 0.025]], [1., 0., 0.], false) }
+            w.swing("door_l", -34.);
+            w.turn("door_l", [1., 0.25, 0.], 8.);
             w.swing("cargo_door_l", 74.);
-            w.gone("wheel_front_r", None);
-            w.glass(-0.10);
-            w.sink("wheel", &|x, y| 0.10 - 0.035 * x + if y < 0. { -0.016 * y * (1. - 0.6 * x) } else { 0. });
+            for m in [M::Rubber, M::Metal] { w.gone("wheel_front_r", Some(m)) }
+            w.crack(&[M::Paint, M::Trim], [0.30, -3.5, 1.62], [0.42, -3.6, 0.52], 0.020, [0., 1., 0.]);
+            w.crack(&[M::Paint, M::Trim], [0.95, -3.4, 1.05], [0.62, -3.6, 0.98], 0.016, [0., 1., 0.]);
+            w.glass();
+            w.sink("wheel", &Wreck::lean([-0.98, -2.18], 0.28, 0.10));
         }
         "armoured" => {
             w.hit(&[Blow([1.35, 0.6, 1.3], 0.9, [-0.18, 0., 0.02]), Blow([-0.7, -3.0, 1.25], 0.9, [0.05, 0.20, 0.03]), Blow([0.7, 0.2, 2.3], 0.6, [-0.10, 0.03, -0.03])]);
-            w.hole(&[M::Paint], [1.40, 0.75, 1.40], 0.42);
-            w.hole(&[M::Paint], [0.95, 0.3, 2.35], 0.17);
-            w.hole(&[M::Paint, M::Steel], [1.30, 2.75, 1.25], 0.30);
-            w.gone("wheel_middle_r", Some(M::Rubber));
+            w.pierced(&[M::Paint], [1.30, 1.62, 1.50], 0.40, [-0.12, 0., 0.01], 0.030);
+            w.pierced(&[M::Second], [1.12, 1.62, 1.52], 0.34, [-0.10, 0., 0.], 0.004);
+            w.pierced(&[M::Paint], [0.72, 0.3, 2.28], 0.16, [-0.06, 0., 0.], 0.040);
+            w.pierced(&[M::Paint, M::Steel], [1.30, 2.75, 1.25], 0.30, [-0.10, -0.03, 0.], 0.020);
             w.gone("wheel_rear_l", Some(M::Rubber));
             w.swing("turret", 34.);
             w.turn("turret", [0.4, 1., 0.], 7.);
-            w.swing("gun", 9.);
+            w.swing("gun", -3.);
             w.swing("hatch_commander", 105.);
             w.swing("hatch_driver", 118.);
-            w.swing("ramp", -112.);
-            w.gone("wheel_front_l", None);
-            w.sink("wheel", &|x, y| 0.11 + if y < 0. { -0.03 * y * (1. + 0.45 * x) } else { 0. });
+            w.swing("ramp", -128.);
+            w.gone("wheel_front_l", Some(M::Rubber));
+            w.sink("wheel", &|x, _| 0.13 + 0.125 * x);
         }
         "motorbike" => {
-            w.hit(&[Blow([0.10, -0.95, 0.45], 0.55, [-0.09, 0.16, 0.]), Blow([0.16, -0.18, 0.82], 0.24, [-0.055, 0., -0.01]), Blow([-0.12, 0.85, 0.70], 0.32, [0.06, -0.06, -0.05])]);
-            w.hit(&[Blow([0., -0.78, 0.33], 0.40, [0.07, 0.10, 0.]), Blow([0.30, -0.5, 1.02], 0.30, [-0.05, 0.12, -0.06])]);
-            w.swing("fork", 27.);
+            w.hit(&[Blow([0.16, -0.18, 0.86], 0.24, [-0.055, 0., -0.01]), Blow([-0.12, 0.85, 0.70], 0.32, [0.06, -0.06, -0.05])]);
+            w.hit(&[Blow([0.36, -0.42, 1.04], 0.26, [-0.13, 0.10, -0.05]), Blow([0.26, 0.11, 0.35], 0.14, [-0.115, 0.03, 0.05])]);
+            // Its front wheel ran into something: the rim folded like a saddle, two of its arms broken, the tyre off it on one side.
+            let hub = w.b.bones.iter().find(|k| k.name == "wheel_front").map_or([0.; 3], |k| k.at);
+            let polar = move |p: P| { let (y, z) = (p[1] - hub[1], p[2] - hub[2]); (y.hypot(z), z.atan2(y)) };
+            for m in [M::Metal, M::Steel, M::Trim] { for (n, k, s) in &mut w.b.parts { if n == "wheel_front" && *k == m { finer(s, 0.028, &|p| polar(p).0 > 0.05) } } }
+            let saddle = move |p: P, by: f64| { let (q, a) = polar(p); let t = ease(0.05, 0.23, q); let flat = 1. - 0.24 * ease(0.8, 0., (a + 2.6).abs().min((a - 3.68).abs())) * t; [p[0] + by * t * (2. * a + 0.7).cos(), hub[1] + (p[1] - hub[1]) * flat, hub[2] + (p[2] - hub[2]) * flat] };
+            w.shaped("wheel_front", Some(M::Metal), &|p| saddle(p, 0.050));
+            w.shaped("wheel_front", Some(M::Rubber), &|p| { let (_, a) = polar(p); let off = ease(1.5, 0.3, (a - 0.6).abs()); let q = saddle(p, 0.034); add(q, [-0.105 * off, 0.045 * off, 0.03 * off]) });
+            for (n, m, s) in &mut w.b.parts { if n == "wheel_front" && *m == M::Metal { clip(s, 0.004, &|p| { let (q, a) = polar(p); if !(0.07..0.205).contains(&q) { return 1. } let d = |c: f64| (a - c).abs(); (d(-2.2).min(d(1.35)) - 0.30) + 0.05 * fold(q * 60.) }) } }
+            // The guard over it creased where the tyre was driven up into it, one stay off.
+            w.hit(&[Blow([0.02, -1.02, 0.56], 0.26, [0.02, 0.12, -0.06])]);
+            w.swing("fork", 31.);
+            // The seat is gone: the pan under it with its bolts, a battery with its leads, a box of wires.
             w.gone("chassis", Some(M::Seat));
-            w.gone("wheel_rear", Some(M::Rubber));
-            w.hole(&[M::Paint], [0., 0.86, 0.72], 0.17);
+            let c = w.b.on("chassis", M::Steel);
+            c.slab(&Frame::at([0., 0., 0.795]), &super::shell::round(&[(-0.085, 0.13, 0.02), (0.085, 0.13, 0.02), (0.095, 0.44, 0.02), (0.075, 0.70, 0.02), (-0.075, 0.70, 0.02), (-0.095, 0.44, 0.02)], 3), -0.004, 0., 0.);
+            for (y, x) in [(0.16, 0.06), (0.16, -0.06), (0.66, 0.05), (0.66, -0.05)] { c.stud([x, y, 0.796], [0., 0., 1.], 0.010, 6) }
+            for y in [0.38, 0.58] { c.block(&Frame::HERE, [-0.082, y - 0.008, 0.795], [0.082, y + 0.008, 0.806], 0.002) }
+            w.b.on("chassis", M::Trim).block(&Frame::HERE, [-0.055, 0.20, 0.796], [0.055, 0.335, 0.868], 0.006);
+            w.b.on("chassis", M::Metal).block(&Frame::HERE, [-0.060, 0.262, 0.796], [0.060, 0.274, 0.873], 0.002);
+            for (x, m) in [(-0.035, M::Red), (0.035, M::Trim)] { w.b.on("chassis", M::Metal).stud([x, 0.225, 0.868], [0., 0., 1.], 0.009, 8); w.b.on("chassis", m).tube(&curve(&[[x, 0.225, 0.876], [x * 1.3, 0.19, 0.885], [x * 1.9, 0.17, 0.83], [x * 1.6, 0.13, 0.79]], 4), &|_| 0.0045, 6) }
+            w.b.on("chassis", M::Trim).block(&Frame::HERE, [-0.04, 0.44, 0.796], [0.045, 0.53, 0.826], 0.006);
+            for i in 0..4 { let x = -0.03 + 0.02 * i as f64; w.b.on("chassis", if i == 1 { M::Red } else { M::Rubber }).tube(&curve(&[[x, 0.44, 0.812], [x * 1.4, 0.40, 0.835], [x - 0.02, 0.36, 0.812], [x * 0.8, 0.335, 0.835]], 4), &|_| 0.0028, 5) }
+            w.hole(&[M::Paint], [0., 0.86, 0.72], 0.12);
             w.hole(&[M::Lamp], [0., -0.72, 0.85], 0.2);
-            w.glass(-0.3);
-            w.sink("wheel", &|_, _| 0.045);
+            w.glass();
+            w.gone("stand", None);
+            // It lies where it slid to, on its left.
+            w.lay(80., 0.);
         }
         "rowboat" => {
-            let skin = [M::Paint, M::Second, M::Wood];
-            w.hole(&skin, [0.60, -0.55, 0.30], 0.21);
-            w.hole(&skin, [-0.50, 0.95, 0.22], 0.17);
-            w.hole(&skin, [0.42, -1.25, 0.52], 0.13);
-            w.hole(&[M::Deck], [0.16, -0.62, 0.35], 0.13);
+            let h = super::boat::hull();
+            let row = |p: P| super::boat::strake(&h, p);
+            let skin = [M::Paint, M::Second, M::Wood, M::Metal];
+            w.stove(&skin, [0.60, -0.50, 0.30], 0.34, 2, &row, [-0.035, 0., -0.006]);
+            w.stove(&skin, [-0.55, 0.95, 0.26], 0.27, 1, &row, [0.030, 0., 0.]);
+            w.stove(&skin, [0.36, -1.30, 0.52], 0.20, 1, &row, [-0.025, 0.01, 0.]);
+            w.pierced(&[M::Deck], [0.16, -0.62, 0.35], 0.13, [0., 0., -0.04], 0.012);
             w.gone("oar_r", None);
             w.gone("rowlock_r", None);
             w.turn("oar_l", [0., 0., 1.], -52.);
             w.swing("rudder", 31.);
-            w.lay(11., 0.);
+            // Over on the turn of its bilge, down in the ground it lies on.
+            w.lay(21., 1.2);
+            // The oar that is left lies with its blade on the ground.
+            w.fall("oar_l", [0., 1., 0.]);
+            w.moved(&|_, _| true, &|p| [p[0], p[1], p[2] - 0.035]);
         }
         "ship" => {
             super::ship::liner(w.b);
-            let skin = [M::Paint, M::Second, M::Wood, M::Trim];
-            for (y, z, r) in [(-5.4, 4.7, 1.25), (1.6, 2.6, 0.95), (6.6, 5.4, 0.80), (-1.4, 6.2, 0.65)] { let h = super::ship::hull(); let x = h.reach(y, z); w.hole(&skin, [x, y, z], r); w.hole(&skin, [-h.reach(y + 1.3, z - 0.5), y + 1.3, z - 0.5], r * 0.8) }
-            // The mainmast is gone above its first yard's head, and with it all that hung there.
+            let h = super::ship::hull();
+            let row = |p: P| super::ship::strake(&h, p);
+            let skin = [M::Paint, M::Second, M::Wood, M::Trim, M::Metal, M::Cabin];
+            for (y, z, r, k) in [(-5.4, 4.6, 1.35, 3), (1.6, 2.5, 1.10, 2), (6.6, 5.4, 0.95, 1), (-1.4, 6.0, 0.80, 1)] {
+                w.stove(&skin, [h.reach(y, z), y, z], r, k, &row, [-0.16, 0., -0.03]);
+                w.stove(&skin, [-h.reach(y + 1.3, z - 0.5), y + 1.3, z - 0.5], r * 0.8, k, &row, [0.14, 0., -0.03]);
+            }
+            // The mainmast broke over its first yard, the foremast near its head. What stood there came down across the rail.
             let seed = w.seed;
+            let main = |p: P| p[1] > -3. && p[1] < 4. && p[0].abs() < 1.4;
+            let fore = |p: P| p[1] < -5. && p[0].abs() < 1.4;
+            let left = |p: P| if main(p) { 20.3 - p[2] } else if fore(p) { 24.3 - p[2] } else { 1. };
+            let mut down: Vec<(M, Shell)> = Vec::new();
+            let mut ropes: Vec<P> = Vec::new();
             for (n, m, s) in &mut w.b.parts {
-                let high = n == "yard_main_topgallant" || n == "yard_main_top" || n == "jib_3" || n == "yard_fore_topgallant";
-                if high { *s = Shell::default(); continue }
-                if n == "hull" { keep(s, &|p| !(p[2] > 20.4 + 0.5 * noise(p, 0.3, seed) && p[1] > -3. && p[1] < 4.) && !(*m == M::Rope && p[2] > 17. && p[1] > -6.5 && p[1] < 7.) && !(p[2] > 24.4 + 0.3 * noise(p, 0.3, seed) && p[1] < -5.)) }
-                if *m == M::Sail {
-                    finer(s, 0.34, &|_| true);
-                    let (lo, hi) = s.t.iter().flatten().map(|v| s.p[*v as usize][2]).fold((f64::MAX, f64::MIN), |a, z| (a.0.min(z), a.1.max(z)));
-                    keep(s, &|p| { let t = (p[2] - lo) / (hi - lo); let q = [p[0], p[1] * 0.15, p[2] * 0.42]; rags(q, 1.15, seed + 77) + 0.55 < 0.35 + 1.15 * t.powf(0.8) });
+                if n == "yard_main_top" || n == "yard_main_topgallant" { if matches!(m, M::Wood | M::Trim | M::Steel) { down.push((*m, s.clone())) } *s = Shell::default(); continue }
+                if n == "jib_3" || n == "yard_fore_topgallant" { *s = Shell::default(); continue }
+                if n == "hull" && *m == M::Rope {
+                    let mut out = Shell::default();
+                    for one in pieces(s) {
+                        let (lo, hi) = bounds(&one);
+                        let cut = one.p.iter().any(|p| left(*p) < 0.35 && (main(*p) || fore(*p)));
+                        let rung = len(sub(hi, lo)) < 3. && lo[2] > 16.9 && lo[1] > -3. && hi[1] < 4.;
+                        if !cut && !rung { out.add(&one) } else if cut { let p = one.p.iter().copied().fold([0., 0., f64::MAX], |a, p| if p[2] < a[2] { p } else { a }); if p[0].abs() > 1.3 { ropes.push(p) } }
+                    }
+                    *s = out;
+                } else if n == "hull" && matches!(m, M::Wood | M::Trim | M::Steel | M::Paint) {
+                    if *m != M::Paint { let mut k = s.clone(); keep(&mut k, &|p| p[2] > 16. && main(p)); clip(&mut k, 0., &|p| p[2] - 20.35); down.push((*m, k)) }
+                    clip(s, 0., &left);
+                }
+                if *m == M::Sail || (*m == M::Rope && n != "hull") {
+                    let (lo, hi) = bounds(s);
+                    if s.t.is_empty() { continue }
+                    if *m == M::Sail {
+                        finer(s, 0.34, &|_| true);
+                        keep(s, &|p| { let t = (p[2] - lo[2]) / (hi[2] - lo[2]); let q = [p[0], p[1] * 0.15, p[2] * 0.42]; rags(q, 1.15, seed + 77) + 0.55 < 0.35 + 1.15 * t.powf(0.8) });
+                        // No longer held by its lower corners it hangs, and swings back to its yard's upright.
+                        if n.starts_with("yard") { let y = hi[1] - 0.35; s.bent(&|p| { let t = 1. - ((p[2] - lo[2]) / (hi[2] - lo[2])).clamp(0., 1.); let k = noise([p[0], 0., 0.], 1.3, seed + 5); [p[0] * (1. - 0.20 * t), mix(p[1], y + 0.45 * t * noise(p, 1.1, seed + 9), 0.75 * ease(0., 0.6, t)), p[2] - (0.5 + 0.7 * k) * t * t] }) }
+                    } else if n.starts_with("yard") {
+                        // Of its ropes only those over the yard and close under it.
+                        let mut out = Shell::default();
+                        for one in pieces(s) { let (a, z) = bounds(&one); if hi[2] - a[2] < (hi[2] - lo[2]) * 0.52 && len(sub(z, a)) > 0.3 { out.add(&one) } }
+                        *s = out;
+                    }
                 }
             }
+            w.splinters("hull", [0., 0.5 - 0.37 * 1.9, 20.25], [0.12, 0.05, 1.], 0.205, 1.5);
+            w.splinters("hull", [0., -7.9 - 0.33, 24.25], [-0.1, 0.05, 1.], 0.115, 0.8);
+            // Across the deck and over the left rail, its own end up on the hatch.
+            let (e1, e2) = (unit([0.985, -0.12, 0.105]), [0., 1., 0.]);
+            let e2 = unit(sub(e2, mul(e1, dot(e1, e2))));
+            let e3 = cross(e1, e2);
+            let base = [-3.3, -1.9, 6.22];
+            let lie = move |p: P| { let q = sub(p, [0., -0.2, 20.35]); add(add(mad(base, e1, q[2]), mul(e2, q[0])), mul(e3, q[1])) };
+            for (m, mut s) in down { s.bent(&lie); w.b.on("hull", m).add(&s) }
+            w.splinters("hull", lie([0., -0.2, 20.4]), mul(e1, -1.), 0.205, 1.2);
+            // Ropes that held it hang over the side.
+            for (i, p) in ropes.iter().enumerate() {
+                let d = |k: i64| dice([i as i64, k, 23], seed);
+                let s = p[0].signum();
+                let long = 1.6 + 2.8 * d(1);
+                let l = curve(&[*p, add(*p, [s * 0.10, 0.10, 0.18]), add(*p, [s * 0.24, 0.25 * (d(2) - 0.4), -0.25 * long]), add(*p, [s * (0.22 + 0.1 * d(3)), 0.6 * (d(2) - 0.4), -0.62 * long]), add(*p, [s * (0.12 + 0.2 * d(4)), 0.8 * (d(2) - 0.4), -long])], 4);
+                w.b.on("hull", M::Rope).tube(&l, &|_| 0.024, 5);
+            }
+            // Some of the lids are up, some hang by one hinge.
+            for (n, d) in [("port_1_l", -70.), ("port_4_l", -95.), ("port_6_l", -48.), ("port_2_r", -84.), ("port_5_r", -60.)] { w.swing(n, d) }
+            for (n, d) in [("port_3_l", 38.), ("port_5_l", -31.), ("port_3_r", -36.)] { w.turn(n, [1., 0., 0.12], d) }
             w.turn("yard_main_lower", [0., 1., 0.], 17.);
+            w.turn("yard_fore_top", [0., 1., 0.], -9.);
             w.turn("yard_mizzen_top", [0., 1., 0.], -12.);
             w.swing("spanker", 24.);
             w.swing("rudder", 22.);
@@ -281,25 +658,77 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             for k in &mut w.b.points { k.at[2] -= down }
             w.hole(&[M::Rubber], [1.9, -1.2, 0.18], 0.30);
             w.hole(&[M::Rubber], [-1.95, 1.4, 0.15], 0.24);
+            // Two of the left fan's blades are snapped short, its ring is torn open over them, the guard before it hangs in loops.
+            let hub = w.b.bones.iter().find(|k| k.name == "propeller_l").map_or([0.; 3], |k| k.at);
+            for (n, m, s) in &mut w.b.parts {
+                if n == "propeller_l" && *m != M::Metal { finer(s, 0.05, &|_| true); clip(s, 0.004, &|p| { let (x, z) = (p[0] - hub[0], p[2] - hub[2]); let a = (z.atan2(x) / std::f64::consts::TAU + 1.05).fract(); let q = x.hypot(z); match (a * 5.) as i32 { 0 => 0.34 + 0.05 * fold(a * 90.) - q, 2 => 0.56 + 0.04 * fold(a * 110.) - q, _ => 1. } }) }
+                if n == "hull" && *m == M::Steel { let cut = |p: P| { let o = sub(p, hub); o[1] < -0.2 && o[1] > -0.4 && o[0].hypot(o[2]) < 0.95 && o[2] > 0.1 && (o[0] - 0.35).abs() < 0.42 }; finer(s, 0.05, &cut); keep(s, &|p| !(cut(p) && noise(p, 0.22, seed) > -0.25)); s.bent(&|p| if cut([p[0], p[1], p[2].max(hub[2] + 0.15)]) { add(p, [0., -0.16 * noise(p, 0.4, seed + 4).abs(), -0.05]) } else { p }) }
+            }
+            w.pierced(&[M::Paint, M::Second, M::Trim], [hub[0] + 0.52, hub[1] + 0.02, hub[2] + 0.76], 0.36, [0.09, -0.02, 0.10], 0.006);
+            // The cover over the left engine blew out: under it what is left of the engine, on the floor of its house.
+            w.pierced(&[M::Paint], [0.50, 1.52, 1.82 - down], 0.46, [0.03, 0., 0.13], 0.006);
+            w.pierced(&[M::Paint, M::Trim], [0.93, 1.72, 1.40 - down], 0.30, [0.10, 0., 0.02], 0.006);
+            {
+                let z = 1.07 - down;
+                let g = Frame::at([0.50, 1.55, z]);
+                let k = w.b.on("hull", M::Steel);
+                k.block(&g, [-0.17, -0.36, 0.05], [0.17, 0.36, 0.36], 0.03);
+                k.block(&g, [-0.10, -0.33, 0.35], [0.12, 0.33, 0.45], 0.02);
+                for i in 0..4 { let y = -0.25 + 0.165 * i as f64; k.turned(&g.move_([0.01, y, 0.44]), &[[0.055, 0.], [0.055, 0.035], [0.030, 0.045], [0.012, 0.085], [0., 0.09]], 12); k.tube(&curve(&[g.of([0.11, y, 0.40]), g.of([0.20, y, 0.42]), g.of([0.24, y + 0.03, 0.30])], 4), &|_| 0.026, 9) }
+                k.tube(&[g.of([0.24, -0.30, 0.28]), g.of([0.25, 0.34, 0.26])], &|_| 0.036, 10);
+                k.turned(&Frame { o: g.of([0., -0.37, 0.22]), x: [1., 0., 0.], y: [0., 0., 1.], z: [0., -1., 0.] }, &[[0.14, 0.], [0.14, 0.03], [0.05, 0.04], [0.05, 0.07]], 18);
+                k.block(&Frame::HERE, [-0.90, 1.04, z - 0.02], [0.90, 2.40, z + 0.01], 0.);
+                for x in [0.30, 0.70] { k.block(&Frame::HERE, [x - 0.03, 1.10, z], [x + 0.03, 2.30, z + 0.07], 0.006) }
+                k.block(&Frame::HERE, [-0.02, 1.05, z], [0., 2.38, z + 0.70], 0.);
+                let k = w.b.on("hull", M::Rubber);
+                for (x, y, d) in [(-0.10, 0.10, 0.18), (0.06, -0.20, 0.24), (0.14, 0.28, 0.12)] { k.tube(&curve(&[g.of([x, y, 0.42]), g.of([x + 0.08, y + 0.10, 0.52]), g.of([x + 0.20, y + 0.05, 0.40 - d]), g.of([x + 0.26, y - 0.08, 0.12])], 5), &|_| 0.011, 7) }
+            }
             for (n, d) in [("vane_1_l", 28.), ("vane_2_l", -17.), ("vane_3_l", 40.), ("vane_2_r", 12.)] { w.swing(n, d) }
             w.turn("radar", [0., 1., 0.], 21.);
-            w.glass(-0.10);
+            w.glass();
         }
         "spaceship" => {
-            w.hit(&[Blow([-0.3, -5.6, 1.7], 0.95, [0.16, 0.20, 0.08]), Blow([1.7, 4.4, 3.6], 0.8, [-0.26, 0.05, -0.12]), Blow([4.4, 3.0, 1.65], 1.1, [-0.06, 0.05, 0.34]), Blow([1.9, 1.0, 2.2], 0.55, [-0.10, 0., -0.12])]);
+            w.hit(&[Blow([-0.3, -5.6, 1.7], 0.95, [0.16, 0.20, 0.08]), Blow([1.7, 4.4, 3.6], 0.8, [-0.26, 0.05, -0.12]), Blow([4.75, 2.9, 1.65], 0.50, [-0.10, 0.03, 0.05]), Blow([1.9, 1.0, 2.2], 0.55, [-0.10, 0., -0.12])]);
             let skin = [M::Paint, M::Second];
-            for (p, r) in [([0.75, -3.2, 2.0], 0.26), ([-0.8, 0.4, 2.3], 0.34), ([2.0, 1.6, 2.25], 0.30), ([3.1, 1.9, 1.85], 0.36), ([-3.4, 2.4, 1.8], 0.42), ([-1.1, 3.6, 2.9], 0.22)] { w.hole(&skin, p, r) }
-            // One wing is off short of its tip.
+            // Shot through: the skin's lips bent in, frames and lines behind it.
+            for (p, r, way) in [([-0.86, 0.6, 2.25], 0.30, [0.07, 0., -0.05]), ([0.98, -0.75, 1.95], 0.26, [-0.09, 0., 0.]), ([2.02, 1.5, 2.22], 0.26, [-0.05, 0., -0.05]), ([3.2, 2.4, 1.86], 0.30, [0., 0., -0.05]), ([-1.02, 3.2, 3.0], 0.20, [0.05, 0., 0.])] {
+                let inn = unit(way);
+                w.ribs(mad(p, inn, 0.035), inn, [0., 1., 0.], r * 0.72);
+                w.pierced(&[M::Trim], p, r * 0.92, [0.; 3], 0.);
+                w.pierced(&skin, p, r, way, 0.006);
+            }
+            // One wing is off short of its tip: its spars, a line and wires stand out of the torn skin.
             let seed = w.seed;
-            for (n, _, s) in &mut w.b.parts { if n == "hull" || n == "flap_r" { finer(s, 0.16, &|p| (p[0] + 4.05).abs() < 0.5); keep(s, &|p| p[0] > -4.05 + 0.22 * rags(p, 0.5, seed)) } }
+            let tear = |p: P| p[0] + 3.95 - 0.15 * fold(p[1] * 1.15 + 0.3) - 0.07 * fold(p[1] * 3.7);
+            for (n, _, s) in &mut w.b.parts { if n == "hull" || n == "flap_r" { finer(s, 0.17, &|p| (p[0] + 3.95).abs() < 0.42); clip(s, 0.010, &tear); s.bent(&|p| { let t = ((0.5 - tear(p)) / 0.5).clamp(0., 1.); if p[0] > -3.2 { p } else { let up = if p[2] > 1.70 { 1. } else { -1. }; [p[0] + 0.05 * t * t, p[1], p[2] + up * 0.10 * t * t * (0.5 + 0.8 * noise(p, 0.5, seed).abs())] } }) } }
+            let mid = |x: f64, v: f64| { let u = (x - 1.98) / 3.07; [-x, mix(mix(0.62, 2.55, u), mix(3.55, 3.95, u), v), mix(1.88, 1.60, u)] };
+            for (v, long, tall) in [(0.20, 4.35, 0.050), (0.46, 4.62, 0.056), (0.72, 4.22, 0.040)] {
+                let l: Vec<P> = (0..=8).map(|i| { let x = mix(3.3, long, i as f64 / 8.); let p = mid(x, v); let t = ((x - 3.95) / 0.7).max(0.); [p[0], p[1] + 0.10 * t * t, p[2] - 0.22 * t * t] }).collect();
+                w.b.on("hull", M::Metal).swept(&l, &|t| { let h = tall * (1. - 0.25 * t); vec![[-0.030, -h], [0.030, -h], [0.030, -h + 0.008], [0.004, -h + 0.008], [0.004, h - 0.008], [0.030, h - 0.008], [0.030, h], [-0.030, h], [-0.030, h - 0.008], [-0.004, h - 0.008], [-0.004, -h + 0.008], [-0.030, -h + 0.008]] }, [0., 0., 1.], false);
+            }
+            for (x, d) in [(3.55, 0.), (3.85, 0.02)] { let (a, e) = (mid(x, 0.12), mid(x, 0.80)); w.b.on("hull", M::Steel).swept(&[a, e], &|_| boxed(-0.006, -0.055 + d, 0.006, 0.055 - d, 0.001), [0., 0., 1.], false) }
+            for (i, v) in [0.28, 0.33, 0.38, 0.56, 0.60, 0.64].into_iter().enumerate() { let d = |k: i64| dice([i as i64, k, 41], seed); let a = mid(3.5, v); let e = mid(4.05, v); let l = curve(&[a, e, add(e, [-0.18, 0.10 * (d(1) - 0.5), -0.03]), add(e, [-0.26 - 0.1 * d(2), 0.3 * (d(3) - 0.5), -0.16 - 0.25 * d(4)])], 5); w.b.on("hull", if i == 3 { M::Metal } else { M::Rubber }).tube(&l, &|_| if i == 3 { 0.020 } else { 0.0095 }, 7) }
+            // The other wing's tip is folded up on a line across it.
+            for (n, _, s) in &mut w.b.parts { if n == "hull" || n == "flap_l" { finer(s, 0.09, &|p| p[0] > 3.4 && (p[0] - 3.95 - 0.10 * (p[1] - 3.)).abs() < 0.16) } }
+            w.moved(&|n, _| n == "hull" || n == "flap_l", &|p| {
+                let line = 3.95 + 0.10 * (p[1] - 3.);
+                if p[0] < line - 0.06 || p[1] < 0.5 { return p }
+                let a = 0.62 * ease(line - 0.06, line + 0.06, p[0]);
+                let (o, z) = (p[0] - line, p[2] - 1.70);
+                [line + o * a.cos() - z * a.sin(), p[1], 1.70 + o * a.sin() + z * a.cos()]
+            });
             w.swing("canopy", -34.);
-            w.glass(-0.05);
+            w.glass();
             w.swing("flap_l", 24.);
             w.swing("nozzle_l", -9.);
-            w.gone("gear_l", None);
-            w.swing("gear_door_l", -30.);
-            w.lay(12.5, 0.);
+            // Its legs gave way: it lies on its belly, over on the broken side.
+            for g in ["gear_l", "gear_r", "gear_front"] { w.gone(g, None) }
+            for g in ["gear_door_l", "gear_door_r", "gear_front_door"] { w.gone(g, None) }
+            w.lay(-3.5, 0.5);
+            w.moved(&|_, _| true, &|p| [p[0], p[1], p[2] - 0.05]);
         }
         _ => {}
     }
+    // It rests on the ground: what would go into it lies flat there.
+    for (_, _, s) in &mut w.b.parts { for p in &mut s.p { p[2] = p[2].max(-0.010) } }
 }

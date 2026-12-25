@@ -6,6 +6,7 @@ pub mod bike;
 pub mod boat;
 pub mod car;
 pub mod coat;
+pub mod fit;
 pub mod gear;
 pub mod hover;
 pub mod hull;
@@ -26,19 +27,19 @@ use std::sync::{Arc, Mutex};
 
 /// What there is, about how many triangles it has as it is meant, and other words for it.
 pub const KINDS: [(&str, u32, &[&str]); 9] = [
-    ("car", 149_000, &["hatchback"]),
-    ("pickup", 140_000, &["pickup truck"]),
-    ("truck", 148_000, &["lorry"]),
-    ("motorbike", 72_000, &["motorcycle", "bike"]),
-    ("armoured", 118_000, &["armored", "carrier", "apc"]),
-    ("rowboat", 46_000, &["rowing boat"]),
-    ("ship", 171_000, &["sailing ship"]),
-    ("hovercraft", 107_000, &[]),
-    ("spaceship", 147_000, &["starfighter"]),
+    ("car", 194_000, &["hatchback"]),
+    ("pickup", 188_000, &["pickup truck"]),
+    ("truck", 213_000, &["lorry"]),
+    ("motorbike", 86_000, &["motorcycle", "bike"]),
+    ("armoured", 147_000, &["armored", "carrier", "apc"]),
+    ("rowboat", 55_000, &["rowing boat"]),
+    ("ship", 232_000, &["sailing ship"]),
+    ("hovercraft", 165_000, &[]),
+    ("spaceship", 186_000, &["starfighter"]),
 ];
 
 /// How many it gets when nothing is said: as many as a game's budget for one thing seen close allows.
-pub fn usual(kind: &str) -> u32 { KINDS.iter().find(|k| k.0 == kind).map_or(60_000, |k| k.1).min(130_000) }
+pub fn usual(kind: &str) -> u32 { KINDS.iter().find(|k| k.0 == kind).map_or(60_000, |k| k.1).min(180_000) }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -84,7 +85,7 @@ fn build(s: &Spec) -> Rig {
     let mut coarse = if few < 1. { few.sqrt().max(0.5) } else { (few / 1.5).sqrt().clamp(1., 2.2) };
     let mut b = drawn(&s.kind, coarse);
     while b.tris() as f64 > want * 1.55 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
-    if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) }
+    if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) } else { wreck::wiped(&mut b) }
     b.share = (want * 1.05 / b.tris().max(1) as f64).min(1.);
     b
 }
