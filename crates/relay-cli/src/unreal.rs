@@ -1662,7 +1662,8 @@ fn run_tests(project: &Project, args: &Value) -> Result<Value> {
     result
 }
 
-fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str, report: &Path) -> Result<Value> {
+/// The editor that runs them: it draws nothing, asks nothing, and sends nobody a report of a crash.
+fn tests_command(project: &Project, cmd: &Path, filter: &str, report: &Path) -> Command {
     let mut command = Command::new(cmd);
     command
         .arg(&project.uproject)
@@ -1670,8 +1671,14 @@ fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str,
         // A backstop: the editor exits once the queue is empty even if Quit never ran.
         .arg("-TestExit=Automation Test Queue Empty")
         .arg(format!("-ReportExportPath={}", report.display()))
-        .args(["-unattended", "-nopause", "-nosplash", "-nullrhi", "-NoSound", "-stdout", "-FullStdOutLogOutput"]);
+        .args(["-unattended", "-nopause", "-nosplash", "-nullrhi", "-NoSound", "-stdout", "-FullStdOutLogOutput"])
+        .args(crate::unreal_process::NO_REPORTS);
     crate::unreal_process::find_libraries(&mut command, &project.root);
+    command
+}
+
+fn run_tests_headless(project: &Project, args: &Value, cmd: &Path, filter: &str, report: &Path) -> Result<Value> {
+    let mut command = tests_command(project, cmd, filter, report);
     // Without graphics, and still the whole editor in memory.
     let _turn = crate::engine_turn::take("Unreal's automation tests", crate::engine_turn::Size { memory: 8.0, gpu: 0.0 }, Duration::from_secs(900))?;
     let (started, since) = (std::time::Instant::now(), std::time::SystemTime::now());
@@ -3191,6 +3198,12 @@ mod tests {
         assert_eq!(forced["stopped"], json!([editor.id()]), "{forced}");
         assert_eq!(forced["saved"], false);
         assert!(editor.wait().unwrap().signal().is_some());
+    }
+
+    #[test]
+    fn the_editor_that_runs_tests_sends_no_reports() {
+        let words: Vec<String> = tests_command(&bare_project(Path::new("/g")), Path::new("UnrealEditor-Cmd"), "Game", Path::new("/r")).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(words.contains(&"-unattended".to_string()) && crate::unreal_process::NO_REPORTS.iter().all(|no| words.iter().any(|w| w == no)), "{words:?}");
     }
 
     fn bare_project(root: &Path) -> Project {

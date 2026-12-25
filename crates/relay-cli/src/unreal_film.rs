@@ -164,6 +164,7 @@ fn command(binary: &Path, uproject: &Path, ask: &Ask, args: &Value, out: &Path) 
     command
         .arg("-game")
         .args(["-Unattended", "-nosplash", "-NoLoadingScreen"])
+        .args(crate::unreal_process::NO_REPORTS)
         .args([format!("-ResX={}", ask.size[0]), format!("-ResY={}", ask.size[1]), "-ForceRes".into()])
         // Every frame is one step of the game, however long it takes to draw, and the sound keeps to it.
         .args(["-UseFixedTimeStep".to_string(), format!("-FPS={}", ask.fps), "-DeterministicAudio".into()])
@@ -319,6 +320,7 @@ mod tests {
         assert_eq!(words[..3], ["/g/A B.uproject", "/Game/M", "-game"]);
         assert!(words.contains(&"-RenderOffscreen".to_string()) && words.contains(&"-scene=2".to_string()));
         assert!(words.contains(&"-FIXEDSEED".to_string()), "two films of one scene must be the same");
+        assert!(crate::unreal_process::NO_REPORTS.iter().all(|no| words.iter().any(|w| w == no)), "a crash would be sent to Epic");
         for screen in ["DISPLAY", "WAYLAND_DISPLAY"] {
             assert!(command.get_envs().any(|(k, v)| k == screen && v.is_none()), "{screen} reaches the game");
         }

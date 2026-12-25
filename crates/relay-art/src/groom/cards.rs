@@ -931,7 +931,7 @@ fn shared(grooms: &[&Groom], mat: &str, of: f64, lods: &[f64]) -> Cards {
                     }
                 }
                 // ---- pictures of some of them
-                let size = if scalp { (128, if s.long > 14. { 1024 } else { 512 }) } else if g.varied || matches!(g.kind.as_str(), "beard" | "moustache" | "goatee") { (128, 256) } else if s.long > 1.2 { (64, 256) } else { (64, 128) };
+                let size = if scalp { (128, if s.long > 14. { 1024 } else { 512 }) } else if g.varied || matches!(g.kind.as_str(), "beard" | "moustache" | "goatee") { (128, 256) } else if s.long > 1.2 { (64, 256) } else { (128, 256) }; // a brow is looked at from nearest of all
                 let locks = &made[0];
                 if !locks.is_empty() {
                     let tiles = if kind == Of::Short { 8 } else if kind != Of::Mass { 3 } else if scalp { TILES - if g.roped() { 4 } else { 0 } } else if !g.tones.is_empty() { TONED } else { 8 }.min(locks.len());
@@ -1249,7 +1249,7 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
         let tuft = &made[of[*k]];
         let deep = if mass && made.len() > 2 { 0.6 * share(tuft.out, each) + 0.4 * share(out_of[*k], all) } else { share(out_of[*k], all) };
         // A hair is finer than the picture is: as wide as it can show, and there as much as it covers.
-        let real = if fine { 0.85 } else if g.varied { 1.9 } else { 1.2 } * if l.of == Of::Under { 2.4 } else { 1. } * s.wide[*k] / mean * w / 2.;
+        let real = if fine { 0.85 } else if g.varied { 1.9 } else { 0.9 } * if l.of == Of::Under { 2.4 } else { 1. } * s.wide[*k] / mean * w / 2.;
         let least = if g.varied { 1.1 } else { 0.6 };
         let own = g.varied.then(|| pointed(g.seed, l.mid, across(*k, 0.12 * end).clamp(-1., 1.)));
         let (half, there) = (real.max(least), (real / least).clamp(if g.varied { 0.6 } else { 0.3 }, 1.));

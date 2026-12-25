@@ -245,6 +245,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         (_, Some(b)) => Some(super::human::figure::beast(b, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
         _ => None,
     };
+    if let (Some(w), Some(b)) = (&person, &r.beast) {
+        f.fluff = super::beast::coat::Hide::new(b).map_err(|e| fault(&r.span, e))?.fluff(&w.human.parts[0].at, &w.human.parts[0].tris);
+    }
     if let Some(w) = &person {
         for (k, m) in w.meshes.iter().enumerate() {
             let mut m = m.clone();

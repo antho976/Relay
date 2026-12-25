@@ -501,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "7", "Fur": "6", "Cover": "3", "Plant": "2", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "8", "Fur": "6", "Cover": "3", "Plant": "2", "Water": "1", "Falls": "1", "Sky": "1", "Groom": "1", "Unseen": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -554,7 +554,7 @@ def our_parent(way=""):
     or one of art_grown.py's."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") and way not in GROWS and way not in FURS and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") and way not in GROWS and way not in FURS and way not in GROOMS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -590,8 +590,8 @@ def our_parent(way=""):
     def number(name, value, y):
         return new(unreal.MaterialExpressionScalarParameter, -900, y, parameter_name=name, default_value=value)
 
-    if way in GROWS or way in FURS:
-        (GROWS.get(way) or FURS[way])(Graph(m, name, new, link))
+    if way in GROWS or way in FURS or way in GROOMS:
+        (GROWS.get(way) or FURS.get(way) or GROOMS[way])(Graph(m, name, new, link))
         return compiled(m, name, way, make)
     uv = new(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
     tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
@@ -787,7 +787,7 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         # Near by a hair in the picture is there or not, as where relay-art cuts it (`Cut`): else each is half gone, and brows
         # and what lies at the hairline are a few pale dots. From afar, where many fall into one pixel, as many as cover it.
         seen = edit.get_material_property_input_node(m, P.MP_OPACITY_MASK)
-        past, steep, half_in = [new(cls, x, -300, **have) for cls, x, have in ((unreal.MaterialExpressionSubtract, -700, {}), (unreal.MaterialExpressionMultiply, -600, {"const_b": 5.0}), (unreal.MaterialExpressionAdd, -500, {"const_b": 0.5}))]
+        past, steep, half_in = [new(cls, x, -300, **have) for cls, x, have in ((unreal.MaterialExpressionSubtract, -700, {}), (unreal.MaterialExpressionMultiply, -600, {"const_b": 2.2}), (unreal.MaterialExpressionAdd, -500, {"const_b": 0.5}))]
         most, full = new(unreal.MaterialExpressionMax, -350, -450), new(unreal.MaterialExpressionSaturate, -250, -450)
         # Afar a small strip, one of a beard, is a pixel of its whole picture with the bare edges in it, and there is less and
         # less hair: so more is made of what is left, the more texels fall into a pixel.
@@ -840,8 +840,8 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         # brown is straw where light falls along it. Less of it, the darker they are; `Strays` is for chestnut.
         strays = custom(new, "return Strays * clamp(pow(max(Hue.r, max(Hue.g, Hue.b)) / 0.09, 0.7), 0.2, 3.0);", "What strays between hairs, by their colour", 2000, link, (("Strays", number("Strays", 0.2, 2000), ""), ("Hue", face, "")))
         edit.connect_material_property(strays, "", P.MP_METALLIC)
-        edit.connect_material_property(product(product(matte, "", open_, "", 2150), "", number("Shine", 0.14, 2150), "", 2150), "", P.MP_SPECULAR)
-        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.42), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
+        edit.connect_material_property(product(product(matte, "", open_, "", 2150), "", number("Shine", 0.04, 2150), "", 2150), "", P.MP_SPECULAR)
+        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.8), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
         edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
         # The engine takes the root of the colour for the light that goes about between hairs, and chestnut is grey-brown by it:
         # what a colour has less of than its strongest part it has less of still, and grey and white stay as they are.
@@ -1323,6 +1323,7 @@ def model(facts, had):
     dress(mesh, facts, folder, mesh_had)
     check_mesh(mesh, facts)
     ragdoll(mesh, facts, name in fresh_names)
+    strands(mesh, facts, folder)
     for clip in facts["clips"]:
         at = clips.get(clip["name"])
         if at and asset_exists(at) and short(at) not in [f.split(":")[0] for f in answer["failed"]]:

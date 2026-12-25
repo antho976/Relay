@@ -35,7 +35,7 @@ pub fn filed(f: &Figure, maps: Arc<Maps>, name: &str) -> Result<Figure, String> 
         // A file does not say which of its clips go round. What is round the body in them no file has either, and a
         // picture does: one who sits, sits on the bench.
         clips: f.clips.iter().filter(|c| !c.frames.is_empty()).map(|c| Clip { name: c.name.clone(), fps: c.fps, frames: c.frames.clone(), morphs: c.morphs.clone(), events: c.events.clone(), stage: c.stage.clone(), props: c.props.clone(), ..Default::default() }).collect(),
-        hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, ..Default::default()
+        hairy: f.hairy.clone(), bald, pitch: f.pitch.clamp(0., 90.), high: f.high, fluff: f.fluff, ..Default::default()
     })
 }
 
