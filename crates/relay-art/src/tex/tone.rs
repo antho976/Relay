@@ -10,7 +10,7 @@ use relay_mesh::Mesh;
 /// What only rays and heights tell: not known here, and a shade at most.
 fn asks_round(f: &Field) -> bool {
     let mut any = false;
-    f.each(&mut |x| any |= matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Raised { .. } | Field::Sunk { .. }));
+    f.each(&mut |x| any |= matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) | Field::Raised { .. } | Field::Sunk { .. }));
     any
 }
 

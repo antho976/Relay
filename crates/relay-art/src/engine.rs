@@ -497,7 +497,9 @@ impl Engine {
                 return Ok((c, true));
             }
             let _now = crate::now::doing(&r.span.file, format!("{}: clip {}", r.name, r.clips[i].name));
-            let c = Arc::new(crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?);
+            let mut c = crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?;
+            crate::mech::rams(&body.figure, &mut c);
+            let c = Arc::new(c);
             self.clips.put(keys[i], c.clone());
             Ok((c, false))
         };

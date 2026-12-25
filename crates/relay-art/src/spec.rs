@@ -44,7 +44,7 @@ tokens: {topics}.
 "#;
 
 /// Every topic, for the tools' own texts.
-pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
+pub const TOPICS: &str = "core, start, solids, modelling, generators, buildings, sculpt, figures, hair, armour, forge, guns, weapons, robots, vehicles, rooms, cloth, sewing, physics, clips, acting, moving, textures, materials, covers, water, places, sky, render, atmosphere, effects, show, review, checks, layout or perf";
 
 /// Shapes worked on after they are made.
 const SOLIDS: &str = r#"A solid is a shape to work on before it joins an asset with a.add(solid, mat). Every call gives a new solid.
@@ -517,6 +517,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
     pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
     grit: .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
+  tex.proud(size) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
   tex.line(points, "off"|"side"|"along") metres from a line laid on the surface  tex.stitch(points)  tex.part()  tex.mark("broken"|"edge"|"low"|"run"|"use"|"beaten"; on land "rock"|"soil"|"flow"|"high"; "wind")
@@ -746,7 +747,12 @@ Texture findings: uv_overlap, uv_outside, uv_stretch, unpainted, texels, texture
         "cloth" => CLOTH,
         "sewing" | "dressmaking" | "pleats" | "ruffles" => SEWING,
         "physics" => crate::physics::SPEC,
+        "weapons" | "weapon" | "axe" | "mace" | "hammer" | "spear" | "halberd" | "dagger" | "bow" | "arrow" | "crossbow" | "staff" | "shield" => crate::forge::arms::told::SPEC,
+        "vehicles" | "vehicle" | "cars" | "ships" => crate::vehicle::told::SPEC,
         "forge" | "swords" | "sword" | "scabbard" | "hinge" | "fasten" | "rivets" | "fittings" => crate::forge::told::SPEC,
+        "guns" | "gun" | "firearms" => crate::forge::gun_told::SPEC,
+        "robots" | "robot" | "drone" | "mech" => crate::mech::told::SPEC,
+        "rooms" | "room" | "furniture" | "chair" | "table" | "interior" => crate::world::room::told::SPEC,
         "layout" => r#"put(mesh, at, yaw) lines are the level. art_query(recipe, {"layout": true}) reports things that float
 (more than 2 mm from anything and above the floor), pass through each other, or leave [room]. clearance gives
 "intersecting", "touching" (<= 0.5 mm), "near" (<= 1 cm) or "apart" with the gap in metres and the recipe lines.

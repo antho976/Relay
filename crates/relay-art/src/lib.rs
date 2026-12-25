@@ -23,6 +23,7 @@ pub mod hull;
 pub mod jobs;
 pub mod keep;
 pub mod mcp;
+pub mod mech;
 pub mod now;
 pub mod ornament;
 pub mod model;
@@ -47,6 +48,7 @@ mod star_sew;
 mod star_model;
 mod star_solid;
 mod star_act;
+mod star_arms;
 mod star_roam;
 mod star_figure;
 mod star_panel;
@@ -58,18 +60,23 @@ mod star_forge;
 mod star_hat;
 mod star_horned;
 mod star_suit;
+mod star_gun;
+mod star_room;
 mod star_beast;
 mod star_groom;
 mod star_human;
 mod star_lines;
+mod star_mech;
 mod star_physics;
 mod star_place;
 mod star_cover;
 mod star_tex;
+mod star_vehicle;
 mod star_world;
 mod start;
 mod starlib;
 pub mod threads;
+pub mod vehicle;
 pub mod video;
 pub mod view;
 mod unread;
@@ -109,7 +116,8 @@ fn globals() -> starlark::environment::Globals {
         .with_namespace("tex", |b| { star_tex::tex(b); star_cover::covers(b); star_suit::suits(b) })
         .with_namespace("cloth", |b: &mut GlobalsBuilder| { star_cloth::cloth_calls(b); star_sew::sew_calls(b) })
         .with_namespace("physics", star_physics::physics)
-        .with_namespace("forge", |b| { star_forge::forges(b); star_horned::horned(b) })
+        .with_namespace("forge", |b| { star_forge::forges(b); star_horned::horned(b); star_gun::guns(b); star_arms::arms(b); star_mech::robot_kits(b); star_vehicle::parked(b) })
+        .with_namespace("room", star_room::rooms)
         .build()
 }
 
@@ -137,6 +145,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     place::near::grow(&mut recipe);
     // A file that lays no cover has it as one plain colour.
     let mut stuffs = store.stuffs.into_inner();
+    vehicle::coat::settle(&mut recipe, &mut stuffs);
     // The stones water brings with it are stones, whether or not a recipe says so.
     let bare: Vec<(String, &'static str, recipe::Span)> = recipe.assets.iter().flat_map(|a| a.parts.iter().filter_map(|p| world::stony(&p.shape).map(|l| (p.mat.clone(), l, p.span.clone())))).collect();
     // So has a place's tree its bark, and what was built there its stone: what a recipe paints is left as it is said.

@@ -23,8 +23,8 @@ pub fn off(across: f32, down: f32) -> f32 { ((across * down).max(0.).sqrt() * 0.
 /// Whether a figure is made so: one with pictures to bake into, unless it asks for all of it.
 pub fn wanted(r: &FigureRecipe) -> bool { r.texture.is_some() && !r.done.as_ref().is_some_and(|d| d.full) }
 
-/// Whether a shape is one that is thinned: what `forge` makes, wherever it was moved to.
-pub fn is(s: &Shape) -> bool { super::of(s).is_some() || super::tied(s).is_some() }
+/// Whether a shape is one that is thinned: what `forge` makes, wherever it was moved to. Guns and robots are drawn light from the start.
+pub fn is(s: &Shape) -> bool { super::of(s).is_some_and(|t| !matches!(t, super::Thing::Gun(_) | super::Thing::Robot(_))) || super::tied(s).is_some() }
 
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
 pub fn fewer(m: &Mesh, off: f32) -> Mesh {

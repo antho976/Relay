@@ -671,7 +671,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     let layers = painted.iter().flat_map(|m| &m.1.layers).chain(&t.over);
     for l in layers {
         for x in l.fields() {
-            x.each(&mut |x| if matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_)) && !wanted.contains(x) { wanted.push(x.clone()) });
+            x.each(&mut |x| if matches!(x, Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_)) && !wanted.contains(x) { wanted.push(x.clone()) });
         }
     }
     let at = Instant::now();
