@@ -94,3 +94,22 @@ pub(crate) fn satin(c: Rgb, rough: f64, a: f64, seed: u32) -> Mat {
     }
     Mat { layers }
 }
+
+/// Glass melted on iron: thick, glossy, run together at its rims; knocked off in shells at edges and corners, black iron
+/// under it and rust that has crept out over the white.
+pub(crate) fn enamel(c: Rgb, a: f64, seed: u32) -> Mat {
+    let size = cloud(0.032, 0.42, 561 + seed) * 0.62 + cloud(0.010, 0.55, 562 + seed) * 0.26;
+    let knocked = cloud(0.38, 0.45, 563 + seed).step(0.60, 0.80);
+    let off = size + Field::Edge(0.016).step(0.10, 0.95) * (0.20 + 0.10 * a) + knocked * 0.055;
+    let cut = 0.705 - 0.060 * a;
+    let run = Field::Noise(Pattern { stretch: [1., 1., 9.], rough: 0.6, warp: 0.2, ..pat(Kind::Fbm, 0.05, 564 + seed) });
+    Mat { layers: vec![
+        Layer { color: Some(Paint::Ramp(cloud(0.30, 0.5, 565 + seed), vec![by(c, 0.93), c, by(c, 1.04)])), rough: Some(cloud(0.12, 0.6, 566) * 0.12 + Field::Num(0.11 + 0.08 * a)), metal: Some(Field::Num(0.)), height: Some(cloud(0.014, 0.4, 567) * 0.00022), ..Default::default() },
+        // Fat and smoke in its corners, and a tide of brown under what drips.
+        Layer { color: one([0.66, 0.55, 0.38]), rough: Some(Field::Num(0.45)), mask: Some((Field::Cavity(0.03).step(0.25, 0.9) * 0.65).max(run.step(0.60, 0.80) * cloud(0.5, 0.5, 568 + seed).step(0.50, 0.68) * 0.35) * (0.35 + 0.65 * a)), multiply: true, ..Default::default() },
+        // Rust stains the glass round each chip before the iron itself is seen.
+        Layer { color: one([0.62, 0.36, 0.17]), mask: Some(off.clone().step(cut - 0.045, cut) * 0.55), multiply: true, ..Default::default() },
+        Layer { color: one([0.30, 0.31, 0.33]), rough: Some(Field::Num(0.5)), height: Some(Field::Num(-0.0004)), mask: Some(off.clone().step(cut - 0.006, cut)), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(cloud(0.008, 0.7, 569), vec![[0.018, 0.017, 0.018], [0.05, 0.035, 0.028], [0.17, 0.072, 0.028]])), rough: Some(Field::Num(0.78)), height: Some(Field::Num(-0.0009)), mask: Some(off.step(cut + 0.008, cut + 0.014)), ..Default::default() },
+    ] }
+}

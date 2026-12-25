@@ -1,6 +1,6 @@
 //! What furniture is painted with: each stuff in each style, with the wear its years gave it.
 
-use super::finish::{brushed_paint, satin, timber, Timber};
+use super::finish::{brushed_paint, enamel, satin, timber, Timber};
 use crate::tex::field::{Field, Kind, Pattern};
 use crate::tex::mats::{hex, made, Look};
 use crate::tex::stuff::Stuff;
@@ -87,13 +87,13 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             let (c, t) = match style {
                 "medieval" => ("#5c412b", Timber { figure: 0.95, pores: 0.9, rough: 0.56, wear: 0.65 + 0.35 * a, grime: 0.50 + 0.4 * a, splits: 0.45 + 0.5 * a, wide: 1. }),
                 "modern" => ("#5d4232", Timber { figure: 1.0, pores: 0.6, rough: 0.40, wear: 0.15 + 0.5 * a, grime: 0.10 + 0.5 * a, splits: 0.6 * a, wide: 1. }),
-                "worn" => ("#5c301b", Timber { figure: 0.9, pores: 0.7, rough: 0.46, wear: 0.45 + 0.4 * a, grime: 0.35 + 0.4 * a, splits: 0.2 + 0.4 * a, wide: 1. }),
+                "worn" => ("#55301e", Timber { figure: 0.9, pores: 0.8, rough: 0.50, wear: 0.60 + 0.5 * a, grime: 0.45 + 0.5 * a, splits: 0.35 + 0.5 * a, wide: 1. }),
                 _ => ("#9a7850", Timber { figure: 0.8, pores: 0.5, rough: 0.42, wear: 0.2, grime: 0.1, splits: 0., wide: 1. }),
             };
             let big = matches!(l.kind.as_str(), "wall" | "floor" | "ceiling" | "corner");
             Some(timber(l.color.unwrap_or_else(|| h(c)), &Timber { wide: if big { 2.0 } else { 1. }, ..t }, l.seed))
         }
-        "Trim" => Some(timber(h(match style { "medieval" => "#7d5630", "modern" => "#b08d60", _ => "#96703f" }), &Timber { figure: 0.7, pores: 0.6, rough: 0.55, wear: 0.4, grime: 0.3 + 0.4 * a, splits: 0.2, wide: 0.8 }, l.seed)),
+        "Trim" => Some(timber(h(match style { "medieval" => "#7d5630", "modern" => "#b08d60", "worn" => "#6e4a2b", _ => "#96703f" }), &Timber { figure: 0.7, pores: 0.6, rough: 0.55, wear: 0.4, grime: 0.3 + 0.4 * a, splits: 0.2, wide: 0.8 }, l.seed)),
         "Painted" => Some(brushed_paint(tint("#748a80").unwrap_or([0.2; 3]), a, l.seed)),
         // Sprayed on in a shop: whole, a skin like an orange's in it, until years take chips out of it.
         "Lacquer" if a < 0.3 => {
@@ -109,7 +109,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         // The second tone of a shell: its feet, frames and what a hand takes hold of.
         "Panel2" => Some(satin(h("#4d555c"), 0.38, a, l.seed + 5)),
         "Tin" => made("paint", &Look { color: tint("#5c6f62"), under: "steel".into(), rough: Some(0.46), rust: Some(0.35), ..look(0.55, 0.45, 0.45) }),
-        "Enamel" => made("paint", &Look { color: Some(h("#d8d2c2")), under: "iron".into(), rough: Some(0.22), rust: Some(0.35), ..look(0.30, 0., 0.10) }),
+        "Enamel" => Some(enamel(h("#d6cfbd"), a, l.seed)),
         "Dark" => made("plastic", &Look { color: Some(h("#1b1d20")), rough: Some(0.48), ..look(0.22, 0.20, 0.05) }),
         "Gloss" => made("plastic", &Look { color: Some(h("#0d0e10")), rough: Some(0.07), ..look(0., 0.05, 0.) }),
         "Rubber" => made("rubber", &look(0.3, 0.3, 0.1)),

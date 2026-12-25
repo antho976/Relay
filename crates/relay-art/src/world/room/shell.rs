@@ -262,7 +262,7 @@ pub fn wall(s: &mut Shop, p: &Piece) {
             stones(s, l, &of, h, 0., 0.10, true);
             // The sides of its hole are stones too, laid through, and a worn step under a door.
             if let Some([a, b, z0, z1]) = o {
-                if z0 < 0.01 { s.block("Rock", [a - 0.02, -0.03, -0.12], [b + 0.02, t + 0.03, 0.006], &s.cut.clone()) }
+                if z0 < 0.01 { s.block("Rock", [a - 0.02, -0.030, -0.026], [b + 0.02, t + 0.012, 0.006], &Cut { bevel: 0.006, rough: 0.003, ..s.cut }) }
                 let c = s.cut;
                 let mut z = z0;
                 let mut k = 0;
