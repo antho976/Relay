@@ -395,6 +395,7 @@ fn the_hand_under_a_stock_is_clear_of_the_bolt() {
     let bare = ["man", "woman", "strong man", "tall man"].iter().flat_map(|b| [("hunting", *b), ("heavy", *b)]).flat_map(|(k, b)| DRESS.iter().map(move |d| (k, *d, b, "right", false)));
     let more = [("hunting", "plain", "man", "left", false), ("heavy", "ornate", "man", "left", false), ("hunting", "ornate", "man", "right", true), ("heavy", "plain", "man", "right", true), ("heavy", "ornate", "man", "right", true)];
     let mut wrong = Vec::new();
+    let mut ways: Vec<V3> = Vec::new();
     for (kind, dress, body, main, plates) in bare.chain(more) {
         let wear = if plates { "f.armor('full', 'Steel')\n" } else { "" };
         let human = match body { "woman" => "masc=0, height=1.64, ", "strong man" => "masc=1, muscle=1, weight=1.4, ", "tall man" => "masc=1, height=1.92, ", _ => "" };
@@ -405,6 +406,8 @@ fn the_hand_under_a_stock_is_clear_of_the_bolt() {
         let pose = &f.clips[0].frames[0];
         let at = f.posed(pose, &[]);
         let grip = globals(&f.joints, pose)[bone(&f, if main == "left" { "grip_l" } else { "grip_r" })];
+        // They are all carried alike: the groove up and to the front.
+        if main == "right" { ways.push(unit(sub(grip.point([0., 0., 1.]), grip.t))) }
         let m = Arm { dress: dress.into(), ..arm("crossbow", kind).unwrap() }.made();
         let high = |n: &str| m.points.iter().find(|p| p.name == n).unwrap().at[2];
         // From where it is held to the middle of its bolt.
@@ -414,5 +417,7 @@ fn the_hand_under_a_stock_is_clear_of_the_bolt() {
         let top = (0..at.len()).filter(|v| hand(*v)).map(|v| dot(sub(at[v], grip.t), unit(sub(grip.point([0., 0., 1.]), grip.t)))).fold(f32::MIN, f32::max);
         if top > bolt - 0.006 { wrong.push(format!("{what}: {} m from the middle of the bolt", top - bolt)) }
     }
+    let least = ways.iter().map(|w| dot(*w, ways[0])).fold(1f32, f32::min);
+    if least < 0.95 { wrong.push(format!("they are carried {} degrees round from one another", least.acos().to_degrees())) }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -538,9 +538,12 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             let (at, axis) = if kind == Some(Kind::Pistol) { (None, None) } else { (Some([0.; 3]), Some(way(own))) };
             let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
             // Said by name: a gauntlet's plates hang on a hand too. A strap is no thicker than a fist closes on, thumb and all; a thumb along it would go into the boards.
+            // A stock's line rises a little ahead in the hand. Level, some are just broad enough to be laid flat in the palm and some just not, and lie an
+            // eighth of a turn round from one another.
+            let axis = axis.map(|w: [f64; 3]| if stock { let (up, on) = 8f64.to_radians().sin_cos(); [w[0] * on, w[1] * on, w[2] * on + up] } else { w });
             // A stock lies with its side in the palm: the fingers go round its lower edge and their last joints lie on the lever.
             // The deep handle of a recurve lies in the palm by its own flats: from there it is turned till its string is clear of the arm.
-            r.holds.push(HoldRecipe { pose: strapped.then(|| "fist".to_string()), roll: if stock { -45. * side } else if a.kind == "recurve" { 20. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
+            r.holds.push(HoldRecipe { pose: strapped.then(|| "fist".to_string()), roll: if stock { -80. * side } else if a.kind == "recurve" { 20. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
             if let (true, Some(p)) = (both, other) {
                 // The other hand comes from behind a pole, its fingers round the front.
                 let (mut how, mut roll, mut along) = (Kind::Power, -150. * side, way(p));
