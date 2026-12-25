@@ -831,7 +831,7 @@ impl Weather {
         if stars_too && self.ask.stars > 0. {
             // They are lost where the sky itself is bright.
             let dark = (-lum(l) * if self.moon { 9. } else { 5.5 }).exp();
-            let s = stars(d) * self.ask.stars * dark * (d[2] * 5.).min(1.);
+            let s = stars(d, fine) * self.ask.stars * dark * (d[2] * 5.).min(1.);
             l = add(l, [s * 0.9, s * 0.95, s * 1.1]);
         }
         let cos = dot(d, self.way);
@@ -908,7 +908,8 @@ impl Weather {
 
     /// As an eye sees it, as finely as its picture is.
     pub fn plate(&self, eye: &Eye, size: [u32; 2]) -> Plate {
-        let less = if size[0] * size[1] > 1_300_000 { 2 } else { 1 };
+        // Stars are as fine as the picture: at half of it each is a square.
+        let less = if size[0] * size[1] > if self.ask.stars > 0. { 4_000_000 } else { 1_300_000 } { 2 } else { 1 };
         let n = size.map(|s| (s as usize).div_ceil(less).max(2));
         let fine = 2. * eye.half[0] / n[0] as f32;
         let mut px: Vec<V3> = (0..n[0] * n[1]).into_par_iter().with_min_len(64).map(|i| {
@@ -986,7 +987,8 @@ impl Plate {
 }
 
 /// How bright the stars are that way.
-fn stars(d: V3) -> f32 {
+/// `fine`: how wide a point of the picture is; a star is never less than about one, and as much fainter, or it would be there in one picture and gone in the next.
+fn stars(d: V3, fine: f32) -> f32 {
     let mut s = 0.;
     // Cells on the ball's own three axes: each may hold one.
     for (n, share, power) in [(46f32, 0.07f32, 40f32), (120., 0.09, 12.), (210., 0.12, 5.)] {
@@ -1000,8 +1002,9 @@ fn stars(d: V3) -> f32 {
         // Many faint ones and few bright.
         let b = crate::tex::noise::unit(hash(h ^ 77)).powi(9);
         // A point: smaller than what any picture tells apart, and bright by its light alone.
-        let r = 0.00026 + 0.00016 * b;
-        s += (-(off / r).powi(2)).exp() * (0.025 + b) * power * 0.35;
+        let own = 0.00026 + 0.00016 * b;
+        let r = own.max(0.55 * fine.min(0.004));
+        s += (-(off / r).powi(2)).exp() * (0.025 + b) * power * 0.35 * own / r;
     }
     s
 }

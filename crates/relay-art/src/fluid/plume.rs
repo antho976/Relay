@@ -146,7 +146,8 @@ impl Plume {
         let (src, high) = (self.source(), self.high());
         let tris: Vec<[V3; 3]> = tris.into_iter().map(|t| t.map(|p| add(src, mul(p, high)))).collect();
         if !tris.is_empty() && !Walls::any(self.n, &tris) {
-            return (None, relay_mesh::Winding::new(tris).at(src).abs() > 0.5);
+            // Over open ground it is half of once round; within something once.
+            return (None, relay_mesh::Winding::new(tris).at(src).abs() > 0.75);
         }
         (Walls::new(self.n, self.open, tris), false)
     }
