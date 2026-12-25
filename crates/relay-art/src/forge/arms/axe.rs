@@ -1,7 +1,7 @@
 //! Axes: a haft through an eye, cheeks drawn thin to a crescent, and an edge ground on both sides.
 
 use super::body::{ease, mix, steps, Body, Kind, Plate, Side, V2, Way};
-use super::haft::{band, langets, Haft, STUFFS, WRAPS};
+use super::haft::{band, langets, set, Haft, STUFFS, WRAPS};
 use super::{Arm, Make, Sort, Table};
 use relay_mesh::math::V3;
 use std::f32::consts::PI;
@@ -57,7 +57,7 @@ fn cut(kind: &str, back: f32, x0: f32, r: f32, h: f32, e: f32) -> Cut {
         "double" => Cut {
             low: by(vec![(0., [0., -e * 1.25]), (0.16, [x0 * 0.6, -e * 1.12]), (0.26, [x0, -e * 0.86]), (0.52, [x0 + q * 0.30, -e * 0.86]), (0.78, [x0 + q * 0.56, -h * 0.26]), (1., [r * 0.74, -h * 0.50])]),
             top: by(vec![(0., [0., e * 1.25]), (0.16, [x0 * 0.6, e * 1.12]), (0.26, [x0, e * 0.86]), (0.52, [x0 + q * 0.30, e * 0.86]), (0.78, [x0 + q * 0.56, h * 0.26]), (1., [r * 0.74, h * 0.50])]),
-            edge: Way::new(&[[r * 0.74, -h * 0.50], [r * 0.90, -h * 0.30], [r, -h * 0.02], [r, h * 0.02], [r * 0.90, h * 0.30], [r * 0.74, h * 0.50]]),
+            edge: Way::new(&(0..=10).map(|i| { let s = i as f32 / 5. - 1.; [r * (1. - 0.26 * s * s), h * 0.50 * s] }).collect::<Vec<_>>()),
         },
         _ => Cut {
             low: by(vec![held(-e), (eye * 0.5, [0., -e * 1.16]), (eye, [x0, -e * 0.98]), (0.62, [x0 + q * 0.42, -e * 1.12]), (1., [r * 0.975, -h * 0.54])]),
@@ -93,21 +93,21 @@ fn make(a: &Arm, o: &mut Make) {
     let e = (edge * 0.5).clamp(0.022, 0.034 + thick * 0.1);
     let top = a.w("top");
     // Its head sits a finger under the end of the haft.
-    let at = high - e * 1.25 - 0.006;
+    let at = high - e * match kind { "bearded" | "broad" => 1.30, "double" => 1.25, _ => 1.05 } - 0.0045;
     let hold = if a.w("wrap") == "none" { vec![] } else if two { vec![[low + 0.05, low + 0.05 + long * 0.13], [-0.06, long * 0.16]] } else { vec![[-0.055, 0.085_f32.min(at - e * 2.4)]] };
-    let h = Haft { mid: &mid, swell: &swell, hold, head: at - e * 1.5 - if a.fine() > 0 { long * 0.12 } else { 0. }, ..Haft::new(a, low, high, thick) };
+    let h = Haft { mid: &mid, swell: &swell, hold, head: match a.fine() { 0 => at - e * 1.5, 1 => at - e * 1.05 - long * 0.15, _ => at - e * 1.05 - long * 0.20 + 0.001 }, ..Haft::new(a, low, high, thick) };
     h.draw(a, o);
     h.foot(a, o, 0.);
 
     // ---- its head
     let (rx, ry) = (h.rx * swell(at), h.ry * swell(at));
-    let wall = 0.0052f32;
+    let wedge = matches!(kind, "hatchet" | "felling");
+    let wall = if wedge { 0.0070f32 } else { 0.0052 };
     let x0 = rx + wall;
     let poll = a.w("poll");
     let back = match poll { "hammer" => x0 + thick * 0.85, _ => x0 + 0.001 };
     let c = cut(kind, back, x0, reach, edge, e);
     let thin = if kind == "broad" { 0.0019 } else if matches!(kind, "hatchet" | "felling") { 0.0052 } else { 0.0028 };
-    let wedge = matches!(kind, "hatchet" | "felling");
     let double = kind == "double";
     let at_uv = |u: f32, v: f32| -> V2 {
         // The back of the eye is a straight line up.
@@ -118,10 +118,10 @@ fn make(a: &Arm, o: &mut Make) {
         let [x, _] = at_uv(u, v);
         let eye = { let k = x / (x0 + 0.0015); (ry + wall) * (1. - k * k).max(0.).powf(0.42) };
         let q = ((x - rx * 0.6) / (reach - rx * 0.6)).clamp(0., 1.);
-        let neck = if wedge { ry + wall * 0.7 } else { ry * 0.62 + 0.0022 };
-        let cheek = mix(neck, thin, if wedge { q.powf(0.85) } else { 1. - (1. - q).powf(3.2) });
-        // A poll as broad as the eye, its corners taken off.
-        let hind = if x < 0. && back > x0 + 0.004 { ry + wall * 0.9 } else { 0. };
+        let neck = if wedge { ry + wall * 0.25 } else { ry * 0.62 + 0.0022 };
+        let cheek = mix(neck, thin, if wedge { 1. - (1. - q).powf(1.9) } else { 1. - (1. - q).powf(3.2) });
+        // A poll nearly as broad as the eye, with a waist before its face.
+        let hind = if x < 0. && back > x0 + 0.004 { let s = (-x / back).clamp(0., 1.); (ry + wall) * (0.74 + 0.20 * ease((s - 0.70) / 0.2)) } else { 0. };
         let body = if x < 0. { hind } else { cheek };
         (eye.powi(6) + body.powi(6)).powf(1. / 6.).max(0.0012)
     };
@@ -129,23 +129,31 @@ fn make(a: &Arm, o: &mut Make) {
     let count = |n: f32| -> usize { ((n * k).round() as usize).max(3) };
     let start = if double { 0.26f32 } else { 0.36 };
     let mut us = steps(0., start, count(12.));
-    us.extend(steps(start, 1., count(13.)).into_iter().skip(1));
+    us.extend(steps(start, 1., count(26.)).into_iter().skip(1));
     let room = if wedge { [0.52f32, 0.93] } else { [0.60, 0.95] };
     let sides = [if double { None } else { Some(Side::eased(0.0016)) }, Some(Side::sharp(a.n("ground"))), Some(Side::eased(0.0011)), Some(Side::eased(0.0011))];
-    let plate = Plate { at: &at_uv, half: &half, us, vs: steps(0., 1., count(14.)), sides, room: (a.fine() == 2).then_some(room), kin: 0 };
+    let plate = Plate { at: &at_uv, half: &half, us, vs: steps(0., 1., count(20.)), sides, room: (a.fine() == 2).then_some(room), leaf: 0., kin: 0 };
     let c0 = mid(at)[0];
     let m = o.of("Blade");
     m.held = 0.;
     plate.draw(m, &|p| [p[0] + c0, p[1], p[2] + at]);
     if double { plate.draw(m, &|p| [c0 - p[0], p[1], p[2] + at]) }
     // ---- its back
+    if poll == "hammer" {
+        // A struck face, rounded over.
+        let (y, z) = ((ry + wall) * 0.92, e * 0.96);
+        let rows = [(0.004f32, 0.90f32), (0.0005, 1.0), (-0.0045, 1.03), (-0.0075, 0.97), (-0.0090, 0.82), (-0.0094, 0.50)];
+        let l: Vec<V3> = rows.iter().map(|r| [c0 - back + r.0, 0., at]).collect();
+        let whole = rows[0].0 - rows[5].0;
+        o.of("Blade").sweep(&l, [0., 1., 0.], &|k| { let x = rows[0].0 - k * whole; let s = rows.iter().min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs())).map_or(1., |r| r.1); super::body::oval(y * s, z * s, 0.42, a.many(40, 12)) }, Kind::Soft(20), true);
+    }
     if poll == "spike" {
         let l: Vec<V3> = (0..=10).map(|i| { let x = i as f32 / 10.; [c0 - x0 * 0.7 - reach * 0.62 * x, 0., at - edge * 0.16 * x * x] }).collect();
         spike(o.of("Blade"), &l, [0., 1., 0.], [0.0085, e * 0.72], 0.2);
     }
     if poll == "none" && !double {
         // A nib on the back of the eye.
-        o.of("Blade").turned([c0 - x0 + 0.001, 0., at], [-1., 0., 0.], [0., 0., 1.], &[[e * 0.72, 0.], [e * 0.52, 0.0035], [e * 0.22, 0.0075], [0., 0.0085]], a.many(16, 8), 0.42, Kind::Soft(20));
+        o.of("Blade").turned([c0 - x0 + 0.001, 0., at], [-1., 0., 0.], [0., 0., 1.], &[[e * 1.02, -0.006], [e * 0.98, -0.0015], [e * 0.86, 0.0030], [e * 0.62, 0.0070], [e * 0.30, 0.0098], [0., 0.0106]], a.many(32, 10), (ry + wall) * 0.80 / e, Kind::Soft(20));
     }
     // ---- over it
     h.with(|s| {
@@ -170,12 +178,12 @@ fn make(a: &Arm, o: &mut Make) {
         if fine == 2 {
             // A stone in the eye's own side, set in brass.
             for side in [-1f32, 1.] {
-                let y = side * (ry + wall - 0.0004);
-                let r = (e * 0.36).min(0.0098);
-                o.of("Brass").turned([c0, y, at], [0., side, 0.], [0., 0., 1.], &[[r * 1.42, -0.002], [r * 1.42, 0.0008], [r * 1.30, 0.0020], [r * 1.05, 0.0022], [r * 0.98, 0.0012]], a.many(24, 12), 1., Kind::Soft(0));
-                o.of("Gem").gem([c0, y + side * 0.0006, at], [0., side, 0.], [r, r], r * 0.55, true);
+                let r = (e * 0.34).min(0.0092);
+                // On the highest of what is under it.
+                let top = (0..=8).map(|i| { let x = r * 1.3 * (i as f32 / 4. - 1.); let (eye, body) = { let k = x / (x0 + 0.0015); ((ry + wall) * (1. - k * k).max(0.).powf(0.42), { let q = ((x - rx * 0.6) / (reach - rx * 0.6)).clamp(0., 1.); let neck = if wedge { ry + wall * 0.25 } else { ry * 0.62 + 0.0022 }; if x < 0. { 0. } else { mix(neck, thin, if wedge { 1. - (1. - q).powf(1.9) } else { 1. - (1. - q).powf(3.2) }) } }) }; (eye.powi(6) + body.powi(6)).powf(1. / 6.) }).fold(0f32, f32::max);
+                set(o, a, [c0, side * top, at], [0., side, 0.], r, 0.012);
             }
-            band(o.of("Brass"), s, at - e * 1.05 - long * 0.20 - 0.014, a, 2);
+            band(o.of("Brass"), s, at - e * 1.05 - long * 0.20 - 0.018, a, 2);
         }
     });
     o.hands(two.then_some(low + 0.05 + long * 0.065));

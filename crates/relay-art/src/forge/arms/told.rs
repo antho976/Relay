@@ -25,7 +25,8 @@ forge.crossbow(kind)  hunting heavy (a windlass) hand   long span (tip to tip) c
 forge.staff(kind)     gnarled crook orb crystal crescent quarter   long thick stone (its radius)   haft= wrap=
 forge.shield(kind)    round heater kite tower buckler   wide tall bow (how far its edge lies behind) thick boss   face= wood steel   rim= iron leather none
                       its middle at the origin, its face to -Y, straps or a bar behind
-Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth; a shield: Face Back Wood Strap.
+Materials, those it has any of: Blade (forged) Edge (ground bright) Steel Iron Wood Grip Brass Wire Thread String Feather Horn Gem Cloth Block (wood whose grain goes its
+own way: a mallet's head, a wooden prod, a pistol grip); a shield: Face Back Wood Strap.
 
 forge.paint(kit, wear=, dirt=, age=, trim=, wood=, leather=, ...)   all of them painted by its kind and dress: a dict for texture(), so | {"Grip": ...} goes over it.
   trim= brass gold silver bronze copper iron steel   wood= oak pine walnut ash mahogany weathered or "#hex"   leather="#hex"   seed=
@@ -35,7 +36,8 @@ forge.grips(kit)      {"grip_r": ((x, y, z), (rx, ry, rz)), "grip_l": .., "tip":
   cast forearm_l
 forge.hold(f, kit)    in a Figure's hand, once it has a body: a socket there, the grip in its palm, the edge or the point to the front, the fingers closed on it, a second
   hand too on what takes two. hand="right"|"left" (a bow and a shield: left), both=False one hand alone, mats= as add(). It is painted with the rest: f.texture(...)
-forge.moving(kit)     {"string_up": (x, y, z), ..}: its moving parts and where they turn; forge.moving(kit, "trigger") is that part alone as a kit, its pivot at the origin
+forge.moving(kit)     {"string_up": (x, y, z), ..}: its moving parts and where they turn (a bow's string is a chain, string_up_1 .. string_up, that lies on its limb
+  until it is drawn off it); forge.moving(kit, "trigger") is that part alone as a kit, its pivot at the origin
 forge.rig(f, kit)     all of it on a Figure of its own: a bone for each moving part, limbs that bend, sockets of the names above, its clips: a bow's Draw and Loose, a
   crossbow's Shoot and Wind, a crescent staff's Turn (clips=False: none). Any weapon goes: one with nothing that moves has its sockets.
 ```
