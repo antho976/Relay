@@ -411,6 +411,9 @@ def grow_plant(g):
                   for name, path, kind_ in (("LeafMap", "/Engine/EngineResources/WhiteSquareTexture", S.SAMPLERTYPE_COLOR), ("LeafWay", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL))]
     for node in (leaf, lies):
         g.link(g.uvs(0), "", node, "UVs")
+        # A picture made small runs its needles together: one step finer than the engine would take, whose own smoothing over time stills it.
+        node.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_BIAS)
+        node.set_editor_property("const_mip_value", -1)
     drawn = g.new(unreal.MaterialExpressionMultiply, -400, g.down())
     g.link(between, "", drawn, "A")
     g.link(leaf, "RGB", drawn, "B")
