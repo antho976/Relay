@@ -630,7 +630,7 @@ cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, f
   cuts=[("hem", (0, 0, .15), (0, 0, -1)), ("neck", at, way)]   where it ends, instead of a kind; at: a point or "bone+x,y,z"
     with a kind, each is instead of the kind's own there (a cuff: that of the arm it is on); the others stay
   a body with no head has its neckline at the foot of the neck, or where it ends: open, capped, or with no neck bone
-  sewn on by itself: shirt collar cuffs placket; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
+  sewn on by itself: shirt collar cuffs placket and six small buttons; jacket collar cuffs band placket; coat collar lapels cuffs flapped pockets; trousers, shorts
     band, front and back pockets, fly, yoke, belt loops. One of them =False leaves it out, plain=True all but what is said
   collar cuffs band placket=True, or how wide, m: folded over, turned back, round the waist, down the front
   hood="up"|"down"   pockets="chest" or [chest hip front back cargo]   flaps=True on them   lapels=True on an open front   fly yoke loops=True

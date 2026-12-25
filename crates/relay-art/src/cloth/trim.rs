@@ -393,6 +393,8 @@ pub fn add_all(trim: &Trim, l: &Laid, files: &Files) -> Result<Option<Mesh>, Str
     }
     if trim.placket > 0. {
         out.extend(placket(&s, trim.placket as f32, high)?);
+        // What holds a shirt shut, in its own colour, where `c.buttons()` puts others over them.
+        if l.wear.kind == "shirt" { out.push(plainly(&s, &buttons(&s, Some(trim), 6, 0.0054)?)) }
     }
     if !trim.pockets.is_empty() {
         let body = Body::of(l.wear, files)?;
@@ -423,6 +425,17 @@ pub fn add_all(trim: &Trim, l: &Laid, files: &Files) -> Result<Option<Mesh>, Str
         out.iter().for_each(|o| m.append(o));
         m
     }))
+}
+
+/// A solid of its own as one more thing sewn on, of the garment's material.
+fn plainly(s: &Sheet, m: &Mesh) -> Mesh {
+    let tris: Vec<[u32; 3]> = m.tris().collect();
+    let (off, n) = (s.uv.iter().map(|u| u[0]).fold(f32::MIN, f32::max) + 2., tris.len());
+    let mut o = Mesh::from_triangles(m.positions.to_vec(), &tris);
+    o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(tris.iter().flatten().map(|v| { let p = m.positions[*v as usize]; [off + p[0], p[2]] }).collect())));
+    for (name, x) in [("wear", 0.), ("inner", 0.), ("soft", 1.), (crate::tex::sewn::SEWN, 0.)] { o.set_layer(name, Domain::Face, Data::F32(Arc::new(vec![x; n]))) }
+    o.set_layer("worn", Domain::Face, Data::U32(Arc::new(vec![1; n])));
+    o
 }
 
 /// Cloth laid double along an edge.
@@ -561,6 +574,9 @@ fn pocket(s: &Sheet, body: &Body, name: &str, (flaps, yoke): (bool, bool), high:
     Ok(())
 }
 
+/// Whether a step of a neckline is on the half it starts with.
+fn a_side(i: usize, n: usize) -> bool { i * 2 < n }
+
 /// Cloth from the neckline up, folded over and down again round it: a collar `w` wide, or a `hood` that is not up.
 /// Over lapels `lapel` thick it is cut back at its ends, which leaves their notch.
 fn collar(s: &Sheet, w: f32, hood: Option<f32>, lapel: f32) -> Result<Mesh, String> {
@@ -595,21 +611,26 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>, lapel: f32) -> Result<Mesh, Stri
     let mut far = vec![0f32];
     pts.windows(2).for_each(|w| far.push(far[far.len() - 1] + len(sub(w[1].0, w[0].0))));
     let long = far[far.len() - 1];
-    let gap = if *closed { 0.004 / long } else { 0. };
+    // Buttoned at the throat its two ends meet.
+    let gap = if *closed && hood.is_some() { 0.004 / long } else if *closed { 0.0004 / long } else { 0. };
     let mut row: Vec<(V3, V3, V3)> = (0..=N).map(|i| {
         let d = long * (gap + (1. - 2. * gap) * i as f32 / N as f32);
         let k = far.partition_point(|f| *f < d).clamp(1, far.len() - 1);
         let x = ((d - far[k - 1]) / (far[k] - far[k - 1]).max(1e-9)).clamp(0., 1.);
         (lerp(pts[k - 1].0, pts[k].0, x), lerp(pts[k - 1].1, pts[k].1, x), lerp(pts[k - 1].2, pts[k].2, x))
     }).collect();
+    // The corner a neckline ends in has cloth on one side only: it goes as the line beside it does.
+    if !*closed { for (i, j) in [(0, 3), (1, 3), (2, 3), (N, N - 3), (N - 1, N - 3), (N - 2, N - 3)] { (row[i].1, row[i].2) = (row[j].1, row[j].2) } }
     for _ in 0..10 {
         row = (0..=N).map(|i| if i == 0 || i == N { row[i] } else {
             let m = |f: fn(&(V3, V3, V3)) -> V3| mul(add(add(f(&row[i - 1]), mul(f(&row[i]), 2.)), f(&row[i + 1])), 0.25);
             (lerp(row[i].0, m(|r| r.0), 0.5), m(|r| unit(r.1)), m(|r| unit(r.2)))
         }).collect();
     }
-    let t = s.l.t.max(0.0015) * 1.3;
+    let t = if hood.is_some() { s.l.t.max(0.0015) * 1.3 } else { s.l.t.max(0.0008) * 0.85 };
     const DOWN: usize = 9;
+    // How far off the garment its middle lies.
+    let lies = if hood.is_some() { 0.002 + t } else { 0.0009 + t * 0.6 };
     let mut grid: Vec<Vec<V3>> = Vec::new();
     for (i, (from, up, n)) in row.iter().enumerate() {
         let a = i as f32 / N as f32;
@@ -620,11 +641,16 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>, lapel: f32) -> Result<Mesh, Stri
         let up = unit(sub(*up, mul(n, dot(*up, n))));
         // More upright than the cloth runs at the neck: a collar stands.
         let up = unit(add(up, [0., 0., 0.8]));
+        // Over lapels it comes down to nothing where it is sewn to them.
+        let low = if *closed || hood.is_some() { 1. } else { let x = (end / 0.07).min(1.); 0.12 + 0.88 * x * x * (3. - 2. * x) };
         let (stand, fall, loose) = match hood {
-            None => (0.022 + 0.012 * back, w * (1. + if lapel > 0. { -0.45 } else { 0.55 } * (-(end / 0.045).powi(2)).exp()), 0.0),
+            None => ((0.020 + 0.010 * back) * low, w * (1. + if lapel > 0. { -0.45 } else { 0.32 } * (-(end / 0.045).powi(2)).exp()), 0.0),
             Some(k) => ((0.018 + 0.022 * back) * k, (0.06 + 0.17 * back.powi(2)) * k, (0.012 + 0.045 * back) * k),
         };
-        let r = 0.0035 + t + loose * 0.5;
+        let r = if hood.is_some() { 0.0035 + t + loose * 0.5 } else { (0.0012 + t * 0.9) * (0.5 + 0.5 * low) };
+        // From the button at the throat its two points go apart, each its own way round.
+        let round = { let (a, b) = (row[i.saturating_sub(1)].0, row[(i + 1).min(N)].0); mul(unit(sub(b, a)), if a_side(i, N) { 1. } else { -1. }) };
+        let part = if *closed && hood.is_none() { 0.34 * (-(end / 0.05).powi(2)).exp() } else { 0. };
         let mut l = vec![add(add(*from, mul(up, -0.004)), mul(n, s.l.t * 0.4)), add(*from, mul(up, stand * 0.5)), add(*from, mul(up, stand))];
         for k in 1..=3 {
             let x = PI * k as f32 / 4.;
@@ -634,10 +660,10 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>, lapel: f32) -> Result<Mesh, Stri
         l.push(q);
         let mut way = mul(up, -1.);
         for k in 0..DOWN {
-            q = add(q, mul(way, fall / DOWN as f32));
+            q = add(q, add(mul(way, fall / DOWN as f32), mul(round, part * fall / DOWN as f32)));
             // It lies on the garment, or hangs off it where it is full.
             let x = (k + 1) as f32 / DOWN as f32;
-            let off = 0.002 + t + lapel * 1.4 * (1. - (end / 0.12).min(1.)) + loose * (PI * x).sin().max(0.) * 1.3;
+            let off = lies + lapel * 1.4 * (1. - (end / 0.12).min(1.)) + loose * (PI * x).sin().max(0.) * 1.3;
             if let Some((_, c, tri)) = s.tree.nearest(q, 0.12) {
                 let place = s.place(tri as usize, c);
                 let (out, half) = s.out(&place);
@@ -669,7 +695,7 @@ fn collar(s: &Sheet, w: f32, hood: Option<f32>, lapel: f32) -> Result<Mesh, Stri
                     if let Some((_, c, tri)) = s.tree.nearest(*q, 0.03) {
                         let (out, half) = s.out(&s.place(tri as usize, c));
                         let end = i.min(N - i) as f32 / N as f32 * long;
-                        let deep = 0.002 + t + lapel * 1.4 * (1. - (end / 0.12).min(1.)) + half - dot(sub(*q, c), out);
+                        let deep = lies + lapel * 1.4 * (1. - (end / 0.12).min(1.)) + half - dot(sub(*q, c), out);
                         if deep > 0. { *q = add(*q, mul(out, deep)) }
                     }
                 }
@@ -763,7 +789,8 @@ fn buttons(s: &Sheet, trim: Option<&Trim>, n: usize, r: f32) -> Result<Mesh, Str
         let disc = Shape::Lathe { prof: prof.clone(), seg: 14, rim: vec![2, 3], inside: false };
         let m = put(&disc, o, x, cross(z, x), z)?;
         match &mut out { Some(a) => a.append(&m), None => out = Some(m) }
-        if let Some(a) = &mut out { a.append(&put(&floor, add(o, mul(z, r as f32 * 0.05)), x, cross(z, x), z)?) }
+        // The holes of a small one are finer than a thread of the cloth.
+        if let Some(a) = out.as_mut().filter(|_| r > 0.006) { a.append(&put(&floor, add(o, mul(z, r as f32 * 0.05)), x, cross(z, x), z)?) }
     }
     out.ok_or_else(|| "no buttons".into())
 }
