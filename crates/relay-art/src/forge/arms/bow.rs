@@ -282,6 +282,9 @@ fn stave_section(kind: &str, [x, y]: V2, n: usize, k: f32) -> Vec<V2> {
     oval(x, y, 1., n).iter().map(|[p, q]| [p * if *p > 0. { back } else { 1. }, q.signum() * (q.abs() / y).powf(sq) * y]).collect()
 }
 
+/// How a horn nock is rounded off, by the share up it.
+fn horn_end(k: f32) -> f32 { 1. - 0.88 * ((k - 0.55) / 0.45).clamp(0., 1.).powf(2.6) }
+
 /// Half a stave through (x) and half across (y) at a share up a limb.
 fn stave(kind: &str, wide: f32, k: f32) -> V2 {
     match kind {
@@ -301,12 +304,12 @@ fn bow(a: &Arm, o: &mut Make) {
     let flat = kind == "flatbow";
     let size = |k: f32| -> V2 { stave(kind, wide, k) };
     let r = 0.0013f32;
-    let belly_at = |k: f32| -> f32 { size(k)[0] + if k > if horse { 0.90 } else { 0.945 } { 0.0022 } else { 0.0010 } };
+    let belly_at = |k: f32| -> f32 { size(k)[0] + if k > if horse { 0.90 } else { 0.945 } { 0.0012 } else { 0.0004 } };
     // A hand's middle is a little under the bow's, so that the arrow passes close over it, level with where it is nocked.
     let grip = if horse { 0.052f32 } else { 0.060 };
     let drop = 0.022f32;
     let nz = grip - drop + 0.018;
-    let line_of = |l: &Limb| belly(&l.pts, l.tip, &belly_at, r + 0.0014);
+    let line_of = |l: &Limb| belly(&l.pts, l.tip, &belly_at, r + 0.0006);
     // Braced so far that the string stands a hand from the grip: it hangs from what of the limb is furthest back.
     let back = |l: &Limb| line_of(l).iter().fold(f32::MAX, |x, p| x.min(p[0]));
     let set = until(-40., 60., &|m| back(&limb(kind, half, m)) > -brace);
@@ -327,19 +330,21 @@ fn bow(a: &Arm, o: &mut Make) {
     let all: Vec<i32> = pick.iter().rev().map(|i| -(*i as i32)).chain(pick.iter().skip(1).map(|i| *i as i32)).collect();
     let pts: Vec<V3> = all.iter().map(|i| place(*i)).collect();
     let share = |t: f32| (t * 2. - 1.).abs();
-    let section = |t: f32| stave_section(kind, size(share(t)), sides, share(t));
+    let horn = if horse { 0.90f32 } else { 0.945 };
+    // Under its horn the wood is cut to a cone.
+    let section = |t: f32| { let k = share(t); let c = 1. - 0.86 * ((k - horn - 0.006) / (0.988 - horn)).clamp(0., 1.); stave_section(kind, size(k).map(|x| x * c), sides, k) };
     let m = o.of(mat);
     m.sweep(&pts, [1., 0., 0.], &section, Kind::Soft(0), true);
     // ---- horn: nocks, or on a composite its belly and ears
     let along_limb = |s: f32, from: f32, to: f32, n: usize| -> (Vec<V3>, Vec<f32>) { let ks = steps(from, to, n); (ks.iter().map(|k| { let i = k * 64.; let j = (i as usize).min(63); let p = relay_mesh::math::lerp(l.pts[j], l.pts[j + 1], i - j as f32); [p[0], p[1], s * p[2]] }).collect(), ks) };
     for s in [-1f32, 1.] {
-        let from = if horse { 0.90 } else { 0.945 };
-        let (p, ks) = along_limb(s, from, 1.0, a.many(12, 5));
-        let grow = |k: f32| -> V2 { let i = (k * (ks.len() - 1) as f32).round() as usize; let q = size(ks[i.min(ks.len() - 1)]); let e = 0.0012 + 0.0010 * (1. - (k * 5.).min(1.)); let end = 1. - 0.55 * ease((k - 0.62) / 0.38); [(q[0] + e) * end, (q[1] + e) * end] };
+        let from = horn;
+        let (p, ks) = along_limb(s, from, 1.0, a.many(20, 6));
+        let grow = |k: f32| -> V2 { let i = (k * (ks.len() - 1) as f32).round() as usize; let q = size(ks[i.min(ks.len() - 1)]); let e = mix(0.0005, 0.0013, ease(k * 6.)); let end = horn_end(k); [(q[0] + e) * end, (q[1] + e) * end] };
         // The groove its string lies in.
         let at = 0.985f32;
         let groove = |k: f32| -> f32 { let q = mix(from, 1., k); 0.0016 * (1. - ((q - at) / 0.006).abs()).max(0.) };
-        o.of("Horn").sweep(&p, [1., 0., 0.], &|k| { let [x, y] = grow(k); let g = groove(k); oval((x - g).max(0.0015), (y - g).max(0.0015), 1., a.many(14, 8)) }, Kind::Soft(0), true);
+        o.of("Horn").sweep(&p, [1., 0., 0.], &|k| { let [x, y] = grow(k); let g = groove(k); let q = mix(from, 1., k); let round = ease(k * 2.4); let few = [(x - g).max(0.0008), (y - g).max(0.0008)]; stave_section(kind, few, a.many(16, 8), q).iter().zip(oval(few[0], few[1], 1., a.many(16, 8))).map(|(s, o)| super::body::mix2(*s, o, round)).collect() }, Kind::Soft(0), true);
     }
     // ---- what the hand holds
     let mid = |z: f32| -> V2 { let i = (z.abs() / half * 64.).min(63.); let j = i as usize; let p = relay_mesh::math::lerp(l.pts[j], l.pts[j + 1], i - j as f32); [p[0] + if kind == "longbow" { -0.0025 } else { 0. }, 0.] };
@@ -376,9 +381,24 @@ fn bow(a: &Arm, o: &mut Make) {
             // Served where the arrow's nock and the fingers go.
             if i + 1 == last { o.on(name, wound).bar(&[add(to, mul(w, -0.055)), to], &|_| r * 1.5, m) }
             if i == 0 {
+                // Whipped where the loop is closed.
+                let s = (len(sub(to, from)) * 0.9).min(0.026);
+                o.on(name, wound).bar(&[add(from, mul(w, 0.0025)), add(from, mul(w, s))], &|_| r * 1.45, m);
                 // The loop round the horn.
+                // In its groove, from the belly where the string leaves it, up round the back.
                 let q = size(0.985);
-                let ring: Vec<V3> = (0..=14).map(|i| { let g = i as f32 / 14. * TAU; [tip[0] + (q[0] + 0.0022 + r) * g.cos(), (q[1] + 0.0016 + r) * g.sin(), up * tip[2] - up * 0.004 * (1. - g.cos())] }).collect();
+                let k = horn_end(if horse { 0.85 } else { 0.73 });
+                let (a0, b0) = (l.pts[l.tip - 1], l.pts[l.tip + 1]);
+                let w = unit(sub(b0, a0));
+                let ring: Vec<V3> = (0..=20).map(|i| {
+                    let g = i as f32 / 20. * TAU;
+                    let (x, y, z) = (-(q[0] + 0.0013) * k * g.cos(), (q[1] + 0.0013) * k * g.sin(), 0.0045 * (1. - g.cos()) / 2.);
+                    let p = add(tip, add(mul([w[2], 0., -w[0]], x), mul(w, z)));
+                    // It begins where the string does.
+                    let on = lies[h][0];
+                    let near = ((1. + g.cos()) / 2.).powi(6);
+                    [mix(p[0], on[0], near), y, up * mix(p[2], on[1], near)]
+                }).collect();
                 o.on(name, "String").sweep(&ring, [0., 0., 1.], &|_| oval(r, r, 1., m), Kind::Soft(0), false);
             }
             o.joint(name, if i == 0 { ["limb_up_3", "limb_low_3"][h] } else { STRINGS[h][5 - (last - i)] }, from);
