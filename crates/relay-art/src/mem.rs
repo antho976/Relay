@@ -96,15 +96,18 @@ fn room_in(at: &'static Turns, who: u64, left: &dyn Fn() -> Option<usize>, held:
         crate::jobs::go_on();
         let mut all = at.0.lock().unwrap_or_else(|e| e.into_inner());
         let more = (all.len() * ONE).saturating_sub(held()) + ONE;
-        if all.is_empty() || left().is_none_or(|l| more <= l) {
+        let short = left().map_or(0, |l| more.saturating_sub(l));
+        if all.is_empty() || short == 0 {
             all.push((id, who, ONE));
             return Turn(id, at);
         }
         if given { drop(at.1.wait_timeout(all, Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner())); continue }
         drop(all);
-        // What earlier calls left goes first: it is on the disk.
-        crate::keep::within(0, &[crate::keep::next()]);
-        crate::daemon::give_back();
+        // What earlier calls left goes first, where that can make the room: letting go of a little helps nobody and is made again.
+        if crate::keep::live().is_some_and(|n| n >= short) {
+            crate::keep::within(0, &[crate::keep::next()]);
+            crate::daemon::give_back();
+        }
         given = true;
         _said = crate::jobs::doing(|| "waits for its turn: there is not memory enough for one more call beside those at work".into());
     }
