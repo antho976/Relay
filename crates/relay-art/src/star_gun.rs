@@ -170,7 +170,7 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             }
             f.clips.extend(gun_act::clips(&g, &bench, &which, &span));
             f.texture = Some(gun_paint::texture(&g, &of(&g), size, span.clone()));
-            f.done = Some(Finish { ao: AO, sharp: SHARP, lods: lods.clone() });
+            f.done = Some(Finish { ao: AO, sharp: SHARP, lods: lods.clone(), full: false, tris: None });
             Ok(span)
         })?;
         if let Some(name) = still {
@@ -181,8 +181,8 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             let hulls = bench.boxes.iter().map(|(c, [l, w, h], lean)| HullBox { size: [w * 0.001, l * 0.001, h * 0.001], xf: Xf::at_rot(place(*c, from), [*lean, 0., 0.]) }).collect();
             r.assets.push(AssetRecipe {
                 name, parts: of(&g).into_iter().map(|m| part(&g, m, &at)).collect(), hulls,
-                done: Some(Done { collide: Collide::Boxes, ao: AO, sharp: SHARP, lods, shatter: None, tris: None }),
-                texture: Some(gun_paint::texture(&g, &of(&g), size, at.clone())), stuffs: Vec::new(), scenic: false, span: at,
+                done: Some(Done { collide: Collide::Boxes, ao: AO, sharp: SHARP, lods, shatter: None, tris: None, full: false }),
+                texture: Some(gun_paint::texture(&g, &of(&g), size, at.clone())), stuffs: Vec::new(), scenic: false, used: Vec::new(), span: at,
             });
         }
         Ok(this)

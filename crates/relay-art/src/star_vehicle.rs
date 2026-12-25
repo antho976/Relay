@@ -63,7 +63,7 @@ pub fn figure_vehicle(builder: &mut MethodsBuilder) {
             }
             if clips { f.clips.extend(vehicle::moves::clips(&rig, &s.kind, span)) }
             // Smoother from farther off, unless done() says how.
-            if f.done.is_none() { f.done = Some(Finish { ao: 0.1, sharp: 40., lods: vec![0.5, 0.2, 0.06] }) }
+            if f.done.is_none() { f.done = Some(Finish { ao: 0.1, sharp: 40., lods: vec![0.5, 0.2, 0.06], full: false, tris: None }) }
             Ok(())
         })?;
         Ok(this)

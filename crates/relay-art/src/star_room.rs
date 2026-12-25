@@ -190,10 +190,10 @@ pub(crate) fn raise(r: &mut Recipe, stuffs: &mut Vec<Stuff>, name: &str, p: &Pie
         let share = which.map_or(1., |i| { let own = all.reach(Some(i)); let far = |b: &[D3; 2]| (0..3).map(|k| b[1][k] - b[0][k]).fold(0f64, f64::max); far(&own) / far(&whole).max(1e-6) });
         let size = ((f.size as f64 * share * 1.15).max(1.).log2().round().exp2() as u32).clamp(256.min(f.size), f.size);
         let texture = (!mats.is_empty()).then(|| painted(mats, size, span));
-        let done = Done { collide: if which.is_some() { Collide::Box } else { f.collide }, ao: 0.10, sharp: 50., lods: if f.lods { vec![0.] } else { Vec::new() }, shatter: None, tris: None };
+        let done = Done { collide: if which.is_some() { Collide::Box } else { f.collide }, ao: 0.10, sharp: 50., lods: if f.lods { vec![0.] } else { Vec::new() }, shatter: None, tris: None, full: false };
         let hulls: Vec<HullBox> = if which.is_none() { shell::bodies(&p.piece).into_iter().map(|[a, b]| HullBox { size: std::array::from_fn(|k| b[k] - a[k]), xf: Xf::translate(std::array::from_fn(|k| (a[k] + b[k]) / 2.)) }).collect() } else { Vec::new() };
         let done = if hulls.is_empty() { done } else { Done { collide: Collide::Boxes, ..done } };
-        r.assets.push(AssetRecipe { name: name.clone(), parts: own, hulls, done: Some(done), texture, stuffs: Vec::new(), scenic: false, span: span.clone() });
+        r.assets.push(AssetRecipe { name: name.clone(), parts: own, hulls, done: Some(done), texture, stuffs: Vec::new(), scenic: false, used: Vec::new(), span: span.clone() });
         out.push(match mover {
             None => Stood { mesh: name, xf: Xf::IDENTITY, kind: "Static", props: Default::default() },
             Some(m) => {
