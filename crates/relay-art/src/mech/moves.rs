@@ -578,7 +578,7 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let slump = go(u, 0.70, 0.82);
             b.feet[1] = ([-0.02 * k * back_off, 0.400 * k * back_off, 0.050 * k * hold(u, 0.35, 0.39, 0.06)], 74. * go(u, 0.33, 0.52));
             b.feet[0] = ([0.045 * k * back_off, -0.105 * k * back_off, 0.028 * k * hold(u, 0.36, 0.38, 0.05)], 0.);
-            b.hips = [k * -0.018 * fall, k * (0.030 * fall + 0.012 * slump), k * (-0.012 - 0.448 * fall - 0.012 * j - 0.010 * slump)];
+            b.hips = [k * -0.018 * fall, k * (0.030 * fall + 0.012 * slump), k * (-0.012 - 0.4945 * fall - 0.006 * j - 0.010 * slump)];
             b.lean = [9. * bow + 2. * j, 3.5 * fall, -5. * fall];
             back = [36. * bow + 6. * j + 9. * slump, -3. * bow, 4. * slump];
             head = [29. * snap(u, 0.12, 0.28) + 5. * j + 5. * slump, 0., 10. * snap(u, 0.16, 0.34)];
@@ -601,7 +601,7 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         let (by, tip) = b.feet[i];
         let (a, ball) = (p.rig.at(&n("foot")), p.rig.at(&n("ball")));
         // The sole ends at 9.6 cm behind and bends at the ball.
-        let (heel, toe) = ([a[0], 0.096 * k, 0.], [ball[0], ball[1], 0.]);
+        let (heel, toe) = ([a[0], 0.096 * k, 0.], ball);
         let at = add(tipped(a, heel, toe, tip), by);
         let hip = p.place(&n("thigh"));
         p.limb([&n("thigh"), &n("calf"), &n("foot")], at, add(hip, [0.10 * k * d, -4. * k, -0.4 * k]), X);

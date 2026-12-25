@@ -162,7 +162,7 @@ pub fn glow(c: &Coat) -> String { format!("Glow_{}", c.glow.map(|x| format!("{:0
 pub fn stuffs(c: &Coat, span: &Span) -> Vec<Stuff> {
     vec![
         Stuff { name: "Lens".into(), color: Some([0.006, 0.008, 0.012]), rough: Some(0.04), metal: Some(0.), span: span.clone(), ..Default::default() },
-        Stuff { name: "Glass".into(), color: Some([0.50, 0.60, 0.52]), rough: Some(0.04), metal: Some(0.), glass: 1.0, ior: Some(1.45), depth: Some(0.05), span: span.clone(), ..Default::default() },
+        Stuff { name: "Glass".into(), color: Some([0.020, 0.026, 0.024]), rough: Some(0.06), metal: Some(0.), span: span.clone(), ..Default::default() },
         Stuff { name: glow(c), color: Some(c.glow.map(|x| 0.3 + 0.7 * x)), rough: Some(0.4), metal: Some(0.), glow: Some(c.glow), power: Some(9.), span: span.clone(), ..Default::default() },
     ]
 }
