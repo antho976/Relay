@@ -167,7 +167,7 @@ pub fn pieces(p: &Plan, h: &Head, m: &mut Make) -> Vec<Claw> {
         let t = &p.trunk[p.trunk.len() - 3];
         let end = place(t[0], t[1] - 0.45 * t[3], t[4] * 0.42);
         let a = under(&nodes[1], over);
-        m.bar(add(a, [t[4] * 0.36, 0., 0.]), end, nodes[1].r[0] * 0.48, t[3] * 0.40, 0.09, true);
+        m.bar(add(a, [t[4] * 0.36, 0., 0.]), end, nodes[1].r[0] * 0.44, t[3] * 0.33, 0.09, true);
     }
     // ---- legs
     m.part = Part::Arm;

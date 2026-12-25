@@ -84,9 +84,9 @@ pub fn colours(kind: &str) -> Option<([f64; 3], [f64; 3])> {
 /// What its hide has on it unasked: of what, where, how much.
 pub fn hide(kind: &str) -> &'static [(&'static str, &'static str, f64)] {
     match kind {
-        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7)],
-        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "back", 0.5), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9)],
-        "orc" => &[("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
+        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7), ("veins", "hands", 0.7), ("veins", "scalp", 0.4), ("pale", "knuckles", 0.8), ("bruises", "all", 0.5), ("scar", "chest", 0.8), ("scar", "shoulders", 0.8)],
+        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "back", 0.5), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9), ("veins", "hands", 0.8), ("pale", "knuckles", 0.7), ("bruises", "all", 0.4), ("scar", "back", 0.8)],
+        "orc" => &[("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("veins", "hands", 0.7), ("veins", "scalp", 0.4), ("pale", "knuckles", 0.7), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
         _ => &[],
     }
 }
@@ -145,6 +145,9 @@ impl Brute {
         // Under the lower lip it is drawn in, over a chin that is a knob of its own.
         q[1] += 0.55 * about(p, [0., -9.6, -9.0], [3.4, 3., 0.95]);
         q[1] -= 0.50 * about(p, [0.9, -9.6, -10.6], [2.0, 3., 1.5]);
+        // The nape goes on into the hump: it does not tuck in under the skull as if the head were set on.
+        q[1] += 1.5 * about(p, [0., 7.5, -5.5], [6.0, 5.0, 5.0]);
+        q[0] += 0.8 * about(p, [4.6, 4.5, -6.0], [3.4, 5.0, 4.4]);
         // ---- the nose
         let [broad, out, down, flat] = [self.nose[0], self.nose[1], self.nose[2], self.nose[3]];
         let bulb = self.bulb;

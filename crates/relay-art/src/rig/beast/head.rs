@@ -330,7 +330,7 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     m.put(Shape::Path(Box::new(Path::new(&leaf(-0.10, 0.985, 1., 0.30, 0.55, 3.), face, [0.02 * l, 0.012 * l]))), What::Join(0.03 * l), true);
     // A slender tip is whole.
     let top = 0.93 - 0.55 * (0.35 - k.ear_shape.last().map_or(0.35, |e| e[1])).max(0.);
-    m.put(Shape::Path(Box::new(Path::new(&leaf(0.14, top, 0.82, 0.9, 0.36, 2.4), face, [0.02 * l, 0.004 * l]))), What::Take(0.012 * l), true);
+    m.put(Shape::Path(Box::new(Path::new(&leaf(0.14, top, 0.82, 0.9, 0.36, 2.4), face, [0.075 * l, 0.004 * l]))), What::Take(0.020 * l), true);
 }
 
 /// How a shape of the face moves a place. `lid`: for a point on a lid's edge, the place it goes with.

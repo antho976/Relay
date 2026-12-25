@@ -248,9 +248,9 @@ impl Hide {
         let nose = if nosed { ease((1.06 - e) / 0.10).max(cleft) } else { 0. };
         // The black of the lips: more of it on a dog's lower one than on the upper, and most by the corner.
         let line = head.lips_at(t[1].clamp(head.corner(), 1.));
-        let own = if nosed { (if t[2] < line { 0.0045 } else { 0.0015 }) + 0.009 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
+        let own = if nosed { (if t[2] < line { 0.0045 } else { 0.0015 }) + 0.006 * ease((head.corner() + 0.16 - t[1]) / 0.16) } else { 0.008 };
         // Behind the corner it runs out to a point.
-        let own = if nosed { own * ease((t[1] - head.corner() + 0.024) / 0.036) } else { own };
+        let own = if nosed { own * ease((t[1] - head.corner() + 0.010) / 0.050) } else { own };
         let lips = if t[1] > head.corner() - 0.022 { ease(1. - ((t[2] - line).abs() - own) / if nosed { 0.007 } else { 0.016 }) * ease((t[1] - head.corner() + 0.022) / 0.022) } else { 0. };
         [nose, lips]
     }
