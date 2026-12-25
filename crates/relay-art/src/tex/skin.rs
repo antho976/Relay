@@ -454,9 +454,11 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         // No iris is one clear colour: it is greyer than it looks from afar, its threads part over darker pits, and a wavy
         // edge runs round it a third of the way out.
         let grey = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
-        let e = to(e, [grey; 3], 0.22);
-        // The pale threads and the ring of a dark eye are dark too: mixed with as much light colour as a blue one's, brown came out grey green.
+        // A dark eye's threads and ring are dark too: mixed with as much light colour as a blue one's, brown came out grey green.
         let pale = ((grey - 0.01) / 0.09).clamp(0., 1.);
+        // And under the wet of the eye it has to be the browner to be seen as brown at all.
+        let e = to(e, [grey; 3], 0.22 * pale);
+        let e = [e[0] * (1.9 - 0.9 * pale), e[1] * (1.35 - 0.35 * pale), e[2]];
         let lit = |t: Rgb, by: f64| to(e.map(|x| (x * 1.8).min(1.)), to(e, t, by), pale);
         let pits = Field::Noise(Pattern { share: 0.42, warp: 0.5, seed: k.seed + 55, ..Pattern::new(Kind::Spots, 0.0011 * cm / 0.0075) }).step(0.05, 0.55);
         let wavy = || ring() + n(Kind::Fbm, 0.0013 * cm / 0.0075, 56) * 0.22 + threads() * 0.08;

@@ -69,7 +69,7 @@ impl Ground {
 /// The brow's line, from beside the nose outward: which loops round the socket it lies between, and how far from the lower
 /// to the upper. A man's lies on the bone's edge, level; a woman's a finger over it, arched, highest past the pupil.
 pub fn brow_lies(masc: f32) -> [(usize, f32); 5] {
-    [(1, 0.46, 0.12), (2, 0.70, 0.26), (4, 0.98, 0.42), (6, 1.60, 0.96), (7, 1.92, 1.50)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
+    [(1, 0.28, 0.12), (2, 0.60, 0.26), (4, 0.98, 0.42), (6, 1.60, 0.96), (7, 1.92, 1.50)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
 }
 
 /// It on the usual head, hers and his.
