@@ -2,6 +2,7 @@
 //! are closed sheets with an under side; small ones that lie on a body show only their upper.
 
 use super::flesh::{chance, ease, Told};
+use crate::rig::human::field::Field;
 use crate::rig::human::skin::Skin;
 use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
 
@@ -99,18 +100,54 @@ impl Quill {
     }
 }
 
-/// A small one that lies on a body (the second of what it tells is which side of its shaft a point is on, from -1 to 1): a little shell of nine faces, its root under those before it.
-pub fn small(at: V3, dir: V3, out: V3, long: f32, wide: f32, lift: f32, tell: [f32; 3]) -> ([V3; 9], [[u32; 3]; 9], [Told; 9], [V3; 9]) {
+/// A small one that lies on a body (the second of what it tells is which side of its shaft a point is on, from -1 to 1): a little shell of ten faces, its root under those before it.
+pub fn small(at: V3, dir: V3, out: V3, long: f32, wide: f32, lift: f32, tell: [f32; 3]) -> ([V3; 10], [[u32; 3]; 10], [Told; 10], [V3; 10]) {
     let d = unit(sub(dir, mul(out, dot(dir, out))));
     let c = cross(out, d);
     let p = |x: f32, y: f32, z: f32| add(at, add(mul(c, x * wide), add(mul(d, y * long), mul(out, z * lift))));
-    let at = [p(0., 0., -0.25), p(-0.86, 0.42, 0.12), p(0., 0.46, 0.55), p(0.86, 0.42, 0.12), p(-0.80, 0.79, 0.50), p(0., 0.82, 0.95), p(0.80, 0.79, 0.50), p(-0.36, 1.0, 0.82), p(0.36, 1.0, 0.82)];
-    let tris = [[0, 1, 2], [0, 2, 3], [1, 5, 2], [1, 4, 5], [2, 6, 3], [2, 5, 6], [4, 7, 5], [5, 7, 8], [5, 8, 6]];
+    let at = [p(0., 0., -2.2), p(-0.80, 0.42, -0.8), p(0., 0.46, 0.45), p(0.80, 0.42, -0.8), p(-0.80, 0.79, 0.50), p(0., 0.82, 0.95), p(0.80, 0.79, 0.50), p(-0.50, 0.96, 0.75), p(0.50, 0.96, 0.75), p(0., 1.04, 0.82)];
+    let tris = [[0, 1, 2], [0, 2, 3], [1, 5, 2], [1, 4, 5], [2, 6, 3], [2, 5, 6], [4, 7, 5], [5, 7, 9], [5, 9, 8], [5, 8, 6]];
     let [own, place, kind] = tell;
-    let told = [[0., 0.], [0.42, -1.], [0.46, 0.], [0.42, 1.], [0.79, -0.94], [0.82, 0.], [0.79, 0.94], [1., -0.42], [1., 0.42]].map(|[t, s]| [t, s, out[2], own, place, kind]);
-    let lean = |x: f32| unit(add(out, add(mul(c, 0.28 * x), mul(d, -0.06))));
-    let up = [out, lean(-1.), out, lean(1.), lean(-1.), out, lean(1.), unit(add(lean(-0.4), mul(d, 0.1))), unit(add(lean(0.4), mul(d, 0.1)))];
+    let told = [[0., 0.], [0.42, -1.], [0.46, 0.], [0.42, 1.], [0.79, -0.94], [0.82, 0.], [0.79, 0.94], [0.96, -0.8], [0.96, 0.8], [1., 0.]].map(|[t, s]| [t, s, out[2], own, place, kind]);
+    let lean = |x: f32| unit(add(out, add(mul(c, 0.12 * x), mul(d, -0.03))));
+    let up = [out, lean(-1.), out, lean(1.), lean(-1.), out, lean(1.), unit(add(lean(-0.4), mul(d, 0.1))), unit(add(lean(0.4), mul(d, 0.1))), unit(add(out, mul(d, 0.1)))];
     (at, tris, told, up)
+}
+
+/// One that lies on a body and is bent over it, however round that is: its root in the skin, its end `over` it. What it
+/// tells is how far along it a point is and how far to either side.
+pub fn lap(f: &Field, at: V3, to: V3, long: f32, wide: f32, over: f32, own: f32) -> (Vec<V3>, Vec<[u32; 3]>, Vec<Told>, Vec<V3>) {
+    const ROWS: [[f32; 2]; 5] = [[0., 0.45], [0.30, 0.88], [0.58, 1.0], [0.80, 0.84], [0.94, 0.48]];
+    let (mut s, mut tris, mut told, mut up) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let out = |q: V3| unit(f.slope(q, 0.004));
+    let (mut q, mut last) = (at, 0.);
+    let mut d = to;
+    let mut row = |t: f32, w: f32, sides: &[f32], q: V3, d: V3| {
+        let n = out(q);
+        let c = cross(n, d);
+        for x in sides {
+            let on = f.onto(add(q, mul(c, x * w * wide)), 0.003, 0.03);
+            let n = out(on);
+            let lift = -0.004 + (over + 0.004) * ease(t / 0.75) * (1. - 0.35 * x.abs());
+            s.push(add(on, mul(n, lift)));
+            told.push([t, *x, n[2], own, 0., 0.]);
+            up.push(unit(add(n, mul(c, 0.22 * x))));
+        }
+    };
+    for (t, w) in ROWS.iter().map(|r| (r[0], r[1])).chain([(1., 0.)]) {
+        // Along the body step by step.
+        let n = out(q);
+        d = unit(sub(d, mul(n, dot(n, d))));
+        q = f.onto(add(q, mul(d, long * (t - last))), 0.003, 0.03);
+        last = t;
+        if w > 0. { row(t, w, &[-1., 0., 1.], q, d) } else { row(t, 0., &[0.], q, d) }
+    }
+    for i in 0..4u32 { for k in 0..2 { let a = i * 3 + k; tris.extend([[a, a + 1, a + 4], [a, a + 4, a + 3]]) } }
+    tris.extend([[12, 13, 15], [13, 14, 15]]);
+    // With its face out.
+    let [a, b, c] = [4, 5, 7].map(|v: usize| s[v]);
+    if dot(cross(sub(b, a), sub(c, a)), up[4]) < 0. { tris.iter_mut().for_each(|t| t.swap(1, 2)) }
+    (s, tris, told, up)
 }
 
 /// Places strewn evenly over triangles, so far apart as `gap` says: the same for the same seed.

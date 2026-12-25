@@ -67,7 +67,7 @@ impl Grain {
 pub fn body(r: &LifeRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     let made = match r.kind.as_str() {
         "spider" => spider(r, k),
-        "bird" => bird(r, k),
+        n if super::breed::is(n) => bird(r, k),
         "fish" => fish(r, k),
         _ => skeleton(r, k),
     };
@@ -184,45 +184,62 @@ fn bird(r: &LifeRecipe, k: &Looks) -> Coats {
     let eye = k.eyes.unwrap_or(eye);
     let rough = k.rough.unwrap_or(match word { "crow" => 0.44, "parrot" => 0.42, _ => 0.56 });
     let cloud = |s: f64, i: u32| n.of(Kind::Fbm, s * size, i);
-    // ---- the body: which part of it, by how far along its trunk and which way up a place is
-    let (at, along, over) = (told(0), told(1), told(2) * 2. - num(1.));
-    let lop = told(3) * 2. - num(1.);
-    let aside = lop.clone().max(lop * -1.);
-    // A number of each feather's own, but on the head.
-    let own = told(4) * at.clone().step(0.76, 0.74) + at.clone().step(0.74, 0.76) * 0.5;
-    let jag = (own.clone() - num(0.5)) * 0.10 + (cloud(0.08, 1) - num(0.5)) * 0.08;
+    // ---- the body: which part of it, by how far along its trunk and which way up a place is; painted feathers in rows, and laid ones
+    let many = f64::from(super::breed::of(&r.kind).many);
+    let (at, over) = (told(0), told(2) * 2. - num(1.));
+    let (laid, small) = (kind(&[LAP as f64]), kind(&[BODY as f64, THIGH as f64]));
+    // Which way it faces, as the place it has on the body says: smoother than its slope.
+    let over = laid.clone() * over.clone() + kind(&[BODY as f64]) * (num(0.48) - told(1)) * 1.8 - kind(&[THIGH as f64]);
+    // Rows that wander a little, and ends that part into strands: soft feathers, not a fish's scales.
+    let round = told(1) * many;
+    let strand = wave(round.clone() + (cloud(0.022, 1) - num(0.5)) * 0.35, 0.078);
+    let tuft = wave(round.clone() + (cloud(0.030, 9) - num(0.5)) * 0.5, 0.29);
+    let (u, v) = (round + (cloud(0.045, 2) - num(0.5)) * 0.7, told(3) * f64::from(super::bird::ROWS) + (cloud(0.05, 3) - num(0.5)) * 0.8 + strand.clone() * 0.30 + tuft.clone() * 0.34);
+    let tile = |is, laid_as: Field| scales(u.clone(), v.clone(), is) * laid.clone().turned() + laid_as * laid.clone();
+    let aside = { let x = told(1) * 2. - num(1.); x.clone().max(x * -1.) };
+    let (along, side, own) = (tile(shingle::Is::Along, told(3)), tile(shingle::Is::Side, aside), tile(shingle::Is::Own, told(4)));
+    let eye_far = told(4) * laid.clone().turned() + laid.clone();
+    let jag = (own.clone() - num(0.5)) * (small.clone() * 0.045 + num(0.025)) + (cloud(0.08, 4) - num(0.5)) * 0.08;
     let y = at.clone() + jag.clone();
-    let under = (over.clone() + jag.clone() * 3.).step(0.20, -0.20);
+    let under = (over.clone() + jag.clone() * 3.).step(0.30, -0.30);
     let front = y.clone().step(0.36, 0.52);
-    let head = if word == "eagle" { y.clone().step(0.62, 0.70) } else { y.clone().step(0.82, 0.88) };
-    let small = kind(&[BODY as f64]);
+    let head = if word == "eagle" { y.clone().step(0.60, 0.70) } else { y.clone().step(0.80, 0.88) };
     let mut p = vec![
-        base(back, (rough + 0.12_f64).min(0.95)),
+        base(back, (rough + 0.20_f64).min(0.95)),
         plate(belly, under.clone()),
         plate(breast, under.clone() * front.clone()),
         plate(crown, head.clone()),
-        plate(face, head.clone() * (told(4) + jag.clone() * 0.6).step(0.62, 0.38) * if word == "robin" { 1. } else { 0.85 }),
     ];
-    if word == "robin" { p.push(plate(breast, y.clone().step(0.44, 0.58) * (over.clone() + jag.clone() * 3.).step(0.55, 0.20))) }
-    if word == "parrot" {
-        // Bare white cheeks, with thin red lines of feathers over them.
-        p.push(plate(crown, head.clone() * wave(cloud(0.02, 2) * 0.02 + told(4), 0.115).step(0.86, 0.97) * 0.8));
+    match word {
+        // Its red runs from over the beak round the eye and down the breast, with ash beside it.
+        "robin" => {
+            let red = { let loose = (own.clone() - num(0.5)) * 0.06; ((y.clone() + loose.clone()).step(0.46, 0.56) * (over.clone() + loose.clone() * 1.5).step(0.46, 0.16)).max((at.clone() + loose.clone() * 0.3).step(0.80, 0.84) * (eye_far.clone() + loose * 0.6 + over.clone().step(0.35, 0.8) * 0.45).step(0.80, 0.60)) };
+            p.push(plate(to(back, belly, 0.35), red.clone().step(0.02, 0.30) * head.clone().max(y.clone().step(0.62, 0.74)) * 0.8));
+            p.push(plate(breast, red.step(0.35, 0.65)));
+        }
+        // Bare white cheeks, with thin lines of red feathers over them.
+        "parrot" => {
+            let cheek = head.clone() * (eye_far.clone() + (cloud(0.05, 5) - num(0.5)) * 0.10).step(0.66, 0.58);
+            p.push(plate(face, cheek.clone()));
+            p.push(plate(crown, cheek * wave(told(1) + (cloud(0.04, 6) - num(0.5)) * 0.03, 0.058).step(0.80, 0.95) * eye_far.clone().step(0.20, 0.28) * 0.8));
+        }
+        _ => p.push(plate(face, head.clone() * (eye_far.clone() + jag.clone() * 0.6).step(0.62, 0.38) * 0.85)),
     }
-    if word == "eagle" { p.push(plate(edge, small.clone() * head.clone().turned() * along.clone().step(0.72, 0.96) * 0.55)) }
-    p.push(plate(covert, kind(&[ARM as f64])));
-    // Each its own shade, dark at its root, a pale or glossy rim at its end, in fine strands.
-    p.push(shade([0.72, 0.70, 0.70], own.clone().step(0.55, 0.05) * 0.55));
-    p.push(shade([0.42, 0.40, 0.40], small.clone() * along.clone().step(0.62, 0.20) * 0.65));
-    // Barbs that part from its shaft, come loose from each other toward its edge.
-    let barbs = wave(along.clone() - aside.clone() * 0.30 + (cloud(0.018, 3) - num(0.5)) * 0.05, 0.052) * small.clone();
-    let rim = along.clone().step(0.74, 1.0).max(aside.clone().step(0.55, 1.0)) * small.clone();
-    p.push(plate(edge, rim.clone() * match word { "gull" => 0.16, "crow" => 0.26, "eagle" => 0.16, _ => 0.30 }));
-    p.push(shade([0.50, 0.48, 0.48], barbs.clone().step(0.50, 0.95) * 0.50));
-    p.push(shade([0.16, 0.15, 0.16], barbs.clone().step(0.45, 0.70) * rim.clone().step(0.35, 0.9) * 0.85));
-    p.push(plate(to(back, edge, 0.6), aside.step(0.09, 0.02) * small.clone() * along.clone().step(1.0, 0.7) * match word { "gull" => 0.12, _ => 0.35 }));
-    p.push(shade([0.52, 0.50, 0.50], Field::Ao(0.05 * size).turned() * 0.55));
-    p.push(high((barbs * -0.0005 + cloud(0.006, 4) * 0.0003) * size));
-    if word == "crow" { p.push(Layer { rough: Some(num(rough) + own.clone() * 0.10 + (cloud(0.10, 5) - num(0.5)) * 0.18), ..Default::default() }) }
+    p.push(plate(if word == "parrot" { back } else { covert }, kind(&[ARM as f64])));
+    // Each a little its own shade, deeper where it comes out from under the one before, lighter at its loose end.
+    let feather = small.clone().max(laid.clone()) * if word == "parrot" { (head.clone() * eye_far.step(0.66, 0.58)).turned() } else { num(1.) };
+    p.push(shade([0.74, 0.72, 0.72], own.clone().step(0.6, 0.) * feather.clone() * 0.45));
+    p.push(shade([0.50, 0.48, 0.48], feather.clone() * along.clone().step(0.86, 0.40) * match word { "gull" | "eagle" => 0.34, _ => 0.44 }));
+    let rim = along.clone().step(0.80, 1.0).max(side.clone().step(0.72, 1.0) * along.clone().step(0.4, 0.7)) * feather.clone();
+    p.push(plate(edge, rim.clone() * (head.clone().turned() * 0.7 + num(0.3)) * match word { "gull" => 0.05, "crow" => 0.24, "eagle" => 0.34, "robin" => 0.16, _ => 0.10 }));
+    // Barbs that part from its shaft.
+    let barbs = wave(along.clone() * 1.6 - side.clone() * 0.55 + (cloud(0.018, 7) - num(0.5)) * 0.10, 0.115) * feather.clone();
+    p.push(shade([0.66, 0.64, 0.64], barbs.clone().step(0.35, 0.95) * 0.16));
+    p.push(shade([0.60, 0.58, 0.58], strand.clone().step(0.35, 1.) * along.clone().step(0.35, 0.75) * feather.clone() * 0.42));
+    p.push(shade([0.72, 0.70, 0.70], tuft.clone().step(0.6, 1.) * feather.clone() * 0.30));
+    p.push(shade([0.50, 0.48, 0.48], Field::Ao(0.05 * size).turned() * 0.55));
+    p.push(high((along.step(0.35, 1.0) * feather.clone() * 0.0011 - side.step(0.6, 1.) * feather.clone() * 0.0002 - barbs * 0.0001 - strand * feather.clone() * 0.0004 - tuft * feather * 0.0004) * size));
+    if word == "crow" { p.push(Layer { rough: Some(num(rough) + own.clone() * 0.10 + (cloud(0.10, 8) - num(0.5)) * 0.18), ..Default::default() }) }
     // ---- the feathers of wing and tail
     let (t, side, up) = (told(0), told(1), told(2));
     let of = |k: &[f32]| kind(&k.iter().map(|k| *k as f64).collect::<Vec<_>>());
@@ -252,8 +269,8 @@ fn bird(r: &LifeRecipe, k: &Looks) -> Coats {
         _ => {}
     }
     f.push(plate(tip, of(&vane) * side.clone().step(0.10, 0.9) * t.clone().step(0.35, 0.95) * if word == "gull" { 0. } else { 0.55 }));
-    f.push(plate(edge, side.clone().step(0.84, 0.98) * match word { "gull" | "parrot" => 0.25, "eagle" => 0.50, _ => 0.38 }));
-    f.push(plate(edge, of(&[GREAT, MIDDLE, LEAST]) * t.clone().step(0.86, 0.99) * match word { "gull" | "parrot" => 0.15, _ => 0.36 }));
+    f.push(plate(edge, side.clone().step(0.84, 0.98) * (of(&[LEAST, MIDDLE]).turned() * 0.8 + num(0.2)) * match word { "gull" | "parrot" => 0.25, "eagle" => 0.50, _ => 0.38 }));
+    f.push(plate(edge, (of(&[GREAT]) + of(&[MIDDLE, LEAST]) * 0.45) * t.clone().step(0.80, 0.99) * match word { "gull" | "parrot" => 0.15, _ => 0.36 }));
     f.push(shade([0.74, 0.72, 0.72], own.clone().step(0.5, 0.0) * 0.6));
     f.push(shade([0.40, 0.38, 0.38], t.clone().step(0.40, 0.05) * 0.75));
     f.push(shade([0.72, 0.70, 0.70], barb.clone().step(0.35, 0.9) * 0.34));
@@ -262,12 +279,13 @@ fn bird(r: &LifeRecipe, k: &Looks) -> Coats {
     let shaft = side.clone().step(0.075, 0.03);
     f.push(plate(if word == "crow" { h("#22212a") } else { to(flight, h("#d8c7a4"), 0.45) }, shaft.clone() * of(&vane) * 0.9));
     f.push(shade([0.35, 0.33, 0.33], of(&vane) * (barb.clone().step(0.90, 0.97) * cloud(0.10, 7).step(0.56, 0.66) * side.clone().step(0.25, 0.5)) * 0.8));
-    f.push(high((shaft * 0.0030 + barb * 0.00025) * size));
+    f.push(high((shaft * of(&vane) * 0.0030 + barb * 0.00025) * size));
     f.push(shade([0.55, 0.53, 0.53], Field::Ao(0.05 * size).turned() * 0.45));
     // ---- the beak: horn with growth lines, paler where it is worn, dark at its tip and in its mouth
     let (x, up) = (told(0), told(1));
     let horn = kind(&[0., 1.]);
-    let nostril = kind(&[0.]) * x.clone().step(0.14, 0.17) * x.clone().step(0.30, 0.26) * up.clone().step(0.40, 0.48) * up.clone().step(0.74, 0.66);
+    // A slit with round ends.
+    let nostril = kind(&[0.]) * { let of = |x: Field| x.clone() * x; (of((told(3) - num(0.5)) * (0.04 / 0.0058)) + of((told(4) - num(0.5) + (told(3) - num(0.5)) * 0.35) * (0.04 / 0.0030))).step(1.3, 0.6) } * up.clone().step(0.05, 0.15);
     let red = h("#7a3130");
     let mut b = vec![
         base(beak, 0.30),

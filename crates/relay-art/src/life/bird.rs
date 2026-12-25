@@ -2,11 +2,13 @@
 //! that lie over one another, flight feathers that fan on bones of their own, a horny beak that
 //! opens, scaled feet with claws. In heights of its own as it stands, its feet on z = 0.
 
-use super::feather::{small, strewn, Quill};
+use super::breed::Breed;
+use super::feather::{lap, small, strewn, Quill};
 use super::flesh::*;
+use super::lie;
 use super::{BoneAt, LifeRecipe};
 use crate::rig::human::body::Make;
-use crate::rig::human::field::{Field, Node, Path, Shape, What};
+use crate::rig::human::field::{Node, Path, Shape, What};
 use crate::rig::human::skin::Skin;
 use crate::rig::human::Human;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
@@ -25,12 +27,19 @@ pub mod kind {
     pub const MIDDLE: f32 = 6.;
     pub const LEAST: f32 = 7.;
     pub const UNDER: f32 = 8.;
+    /// The painted feathers of its body, and those that stand on it one by one.
     pub const BODY: f32 = 9.;
+    pub const LAP: f32 = 11.;
+    pub const THIGH: f32 = 12.;
     /// The bare arm under all of those.
     pub const ARM: f32 = 10.;
 }
 
+/// How many rows the number of a row is a share of, for its paint.
+pub const ROWS: f32 = 64.;
+
 pub struct Plan {
+    of: &'static Breed,
     neck: f32,
     head: f32,
     beak: f32,
@@ -38,6 +47,10 @@ pub struct Plan {
     pub wings: f32,
     tail: f32,
     bulk: f32,
+    /// How far its floor lies over a crow's, as its legs are shorter.
+    low: f32,
+    /// How much further out than a crow's its shoulders and its hips are, as it is rounder.
+    girth: f32,
 }
 
 /// Its shoulder, elbow, wrist and the end of its hand, spread.
@@ -54,8 +67,20 @@ const TERTIALS: usize = 4;
 
 impl Plan {
     pub fn new(r: &LifeRecipe) -> Plan {
-        Plan { neck: r.get("neck"), head: r.get("head"), beak: r.get("beak"), hook: r.get("hook"), wings: r.get("wings"), tail: r.get("tail"), bulk: r.get("bulk") }
+        let of = super::breed::of(&r.kind);
+        let bulk = r.get("bulk");
+        let low = (of.low + (1. - r.get("legs")) * 0.16).clamp(-0.12, 0.17);
+        Plan { of, neck: (of.neck * r.get("neck")).max(0.55), head: of.head * r.get("head"), beak: of.beak[0] * r.get("beak"), hook: r.get("hook"), wings: of.wings * r.get("wings"), tail: of.tail * r.get("tail"), bulk, low, girth: (of.chest * bulk - 1.) * 0.13 }
     }
+
+    /// How many metres one of its own lengths is when it stands one high.
+    fn unit(&self) -> f32 { 0.96 / (self.on_head([0., -0.300, 0.959])[2] - self.low) }
+
+    fn hip(&self, p: V3) -> V3 { [p[0] + 0.5 * self.girth, p[1], p[2]] }
+
+    fn ankle(&self) -> V3 { self.hip(ANKLE) }
+
+    fn toes(&self) -> V3 { self.hip([TOES[0], TOES[1], TOES[2] + self.low]) }
 
     /// A place of the neck or head: the longer the neck, the further it is carried up and ahead.
     fn up(&self, p: V3) -> V3 {
@@ -72,7 +97,7 @@ impl Plan {
     fn up_all(&self, p: V3) -> V3 { let k = (self.neck - 1.) * 0.20; [p[0], p[1] - 0.25 * k, p[2] + k] }
 
     /// A place of the spread wing, out from its shoulder.
-    fn out(&self, p: V3) -> V3 { add(SHOULDER, mul(sub(p, SHOULDER), self.wings)) }
+    fn out(&self, p: V3) -> V3 { add(add(SHOULDER, [self.girth, 0., 0.]), mul(sub(p, SHOULDER), self.wings)) }
 
     pub fn bones(&self) -> Vec<BoneAt> {
         let mut out: Vec<BoneAt> = vec![("root".into(), None, [0.; 3])];
@@ -88,18 +113,20 @@ impl Plan {
         for (s, k) in [("l", 1.), ("r", -1.)] {
             let m = |p: V3| [p[0] * k, p[1], p[2]];
             put(&format!("tail_fan_{s}"), "tail_01", m(add(TAIL, [0.035, 0.012, -0.004])));
-            put(&format!("thigh_{s}"), "pelvis", m([0.072, 0.045, 0.520]));
-            put(&format!("calf_{s}"), &format!("thigh_{s}"), m([0.098, -0.050, 0.420]));
-            put(&format!("foot_{s}"), &format!("calf_{s}"), m(ANKLE));
-            put(&format!("ball_{s}"), &format!("foot_{s}"), m(TOES));
-            put(&format!("wing_01_{s}"), "spine_02", m(SHOULDER));
+            put(&format!("thigh_{s}"), "pelvis", m(self.hip([0.072, 0.045, 0.520])));
+            put(&format!("calf_{s}"), &format!("thigh_{s}"), m(self.hip([0.098, -0.050, 0.420])));
+            put(&format!("foot_{s}"), &format!("calf_{s}"), m(self.ankle()));
+            put(&format!("ball_{s}"), &format!("foot_{s}"), m(self.toes()));
+            put(&format!("wing_01_{s}"), "spine_02", m(self.out(SHOULDER)));
             put(&format!("wing_02_{s}"), &format!("wing_01_{s}"), m(self.out(ELBOW)));
             put(&format!("wing_03_{s}"), &format!("wing_02_{s}"), m(self.out(WRIST)));
             // Fans of flight feathers, the outermost first.
             for i in 0..4 { put(&format!("primary_{:02}_{s}", i + 1), &format!("wing_03_{s}"), m(self.primary(i as f32 * 3.).0)) }
             for i in 0..3 { put(&format!("secondary_{:02}_{s}", i + 1), &format!("wing_02_{s}"), m(self.secondary(i as f32 * 4.).0)) }
-            put(&format!("tertial_01_{s}"), &format!("wing_01_{s}"), m(self.tertial(0.5).0));
+            for i in 0..3 { put(&format!("tertial_{:02}_{s}", i + 1), &format!("wing_01_{s}"), m(self.tertial(i as f32 * 1.5).0)) }
         }
+        let k = self.unit();
+        out.iter_mut().skip(1).for_each(|b| b.2 = mul(sub(b.2, [0., 0., self.low]), k));
         out
     }
 
@@ -109,26 +136,26 @@ impl Plan {
         let at = lerp(HAND, [WRIST[0] + 0.012, WRIST[1] + 0.012, WRIST[2]], t.powf(0.85));
         let way = between(&[[0., 9.], [0.33, 26.], [0.66, 46.], [1., 67.]], t);
         let long = between(&[[0., 0.52], [0.12, 0.60], [0.30, 0.635], [0.55, 0.55], [1., 0.415]], t);
-        (self.out(add(at, [0., 0.012, 0.])), way, long * self.wings)
+        (self.out(add(at, [0., 0.012, 0.])), way, long * self.wings * self.of.hand)
     }
 
     fn secondary(&self, i: f32) -> (V3, f32, f32) {
         let t = i / (SECONDARIES - 1) as f32;
         let at = lerp(WRIST, ELBOW, 0.05 + 0.90 * t);
-        (self.out(add(at, [0., 0.014, 0.])), 73. + 24. * t, (0.405 - 0.030 * t) * self.wings)
+        (self.out(add(at, [0., 0.014, 0.])), 73. + 24. * t, (0.405 - 0.030 * t) * self.wings * self.of.broad)
     }
 
     fn tertial(&self, i: f32) -> (V3, f32, f32) {
         let t = i / (TERTIALS - 1) as f32;
         let at = lerp(ELBOW, SHOULDER, 0.06 + 0.62 * t);
-        (self.out(add(at, [0., 0.016, 0.004])), 99. + 9. * t, (0.365 - 0.10 * t) * self.wings)
+        (self.out(add(at, [0., 0.016, 0.004])), 99. + 9. * t, (0.365 - 0.10 * t) * self.wings * self.of.broad)
     }
 
     /// The line of its trunk from the tail on, with how wide, how high over and how deep under it is.
     fn trunk(&self) -> Vec<Node> {
-        let b = self.bulk;
-        let n = |y: f32, z: f32, w: f32, o: f32, u: f32| Node { at: self.up([0., y, z]), r: [w * b, w * b, o * b.sqrt(), u * b], square: 2. };
-        vec![n(0.335, 0.440, 0.046, 0.030, 0.034), n(0.250, 0.474, 0.078, 0.052, 0.062), n(0.140, 0.515, 0.118, 0.086, 0.112), n(0.020, 0.558, 0.146, 0.110, 0.158), n(-0.090, 0.606, 0.155, 0.116, 0.172), n(-0.180, 0.662, 0.138, 0.104, 0.150), n(-0.238, 0.735, 0.110, 0.094, 0.114), n(-0.268, 0.805, 0.088, 0.082, 0.090), n(-0.285, 0.865, 0.074, 0.072, 0.074)]
+        let (b, c, t) = (self.bulk, self.of.chest, self.of.throat);
+        let n = |y: f32, z: f32, w: f32, o: f32, u: f32, k: f32| Node { at: self.up([0., y, z]), r: [w * b * k, w * b * k, o * (b * k).sqrt(), u * b * k], square: 2. };
+        vec![n(0.335, 0.440, 0.046, 0.030, 0.034, 1.), n(0.250, 0.474, 0.078, 0.052, 0.062, 1.), n(0.140, 0.515, 0.118, 0.086, 0.112, c.sqrt()), n(0.020, 0.558, 0.146, 0.110, 0.158, c), n(-0.090, 0.606, 0.155, 0.116, 0.172, c), n(-0.180, 0.662, 0.138, 0.104, 0.150, 0.6 * c + 0.4 * t), n(-0.238, 0.735, 0.110, 0.094, 0.114, t), n(-0.268, 0.805, 0.088, 0.082, 0.090, t), n(-0.285, 0.865, 0.074, 0.072, 0.074, 0.5 + 0.5 * t)]
     }
 }
 
@@ -142,95 +169,147 @@ fn path(m: &mut Make, nodes: &[Node], ends: [f32; 2], melt: f32, both: bool) {
 pub fn make(r: &LifeRecipe, names: Vec<String>) -> Result<Human, String> {
     let p = Plan::new(r);
     let mut b = Body::new(names);
-    let budget = r.tris as f32;
+    // As counted before most of its coat was painted on.
+    let budget = r.tris as f32 * (32. / 22.);
     let fine = (budget / 32_000.).sqrt().clamp(0.6, 1.8);
     let some = |n: f32, least: usize| ((n * fine).round() as usize).max(least);
-    let (skin, f) = trunk(&p, &mut b, 0.13 * budget);
+    trunk(r, &p, &mut b, 0.20 * budget);
+    limbs(&p, &mut b, 0.09 * budget);
     wing(r, &p, &mut b, &some);
     tail(r, &p, &mut b, &some);
     beak(&p, &mut b, &some);
     legs(&p, &mut b, &some);
-    // The rest are the small feathers of its body.
-    let left = (budget - b.tris() as f32).max(0.12 * budget);
-    plumage(r, &p, &mut b, &skin, &f, left);
-    Ok(b.done(r.size as f32))
+    b.lower(p.low);
+    Ok(b.done(r.size as f32 * p.unit()))
 }
 
-/// The body, neck and head, the feathered thighs, and the arm of each wing.
-fn trunk(p: &Plan, b: &mut Body, tris: f32) -> (Skin, Field) {
+/// The body, neck and head, in feathers that are painted on it, and those that stand on it where they lie over a wing, a thigh or the tail.
+fn trunk(r: &LifeRecipe, p: &Plan, b: &mut Body, tris: f32) {
     let mut m = pieces();
     path(&mut m, &p.trunk(), [0.02, 0.05], 0.03, false);
     let hd = |q: V3| p.on_head(q);
     let k = p.head;
-    m.egg(hd([0., -0.300, 0.895]), mul([0.072, 0.096, 0.064], k), [-6., 0., 0.], 0.045, false);
+    m.egg(hd([0., -0.300, 0.895]), mul([0.072, 0.096, 0.064], k), [-6., 0., 0.], 0.045 + 0.09 * (p.of.throat - 1.).max(0.), false);
     m.egg(hd([0., -0.358, 0.888]), mul([0.047, 0.058, 0.046], k), [6., 0., 0.], 0.045, false);
+    // Where its thighs come out of its flanks.
+    let k2 = p.of.thigh;
+    m.egg(p.hip([0.066, 0.022, 0.500]), [0.052 * k2, 0.088 * k2, 0.074], [0.; 3], 0.05, true);
     // Its brow, over the eye.
-    m.egg(hd([0.046, -0.345, 0.925]), mul([0.020, 0.040, 0.014], k), [0., 0., 12.], 0.022, true);
-    // Thighs in their own feathers, down to where the leg is bare.
-    let leg = |at: V3, r: f32, deep: f32| Node { at, r: [r, r, deep, deep], square: 2. };
-    path(&mut m, &[leg([0.062, 0.055, 0.525], 0.062, 0.085), leg([0.094, -0.005, 0.440], 0.060, 0.082), leg([0.098, 0.010, 0.370], 0.047, 0.062), leg([0.094, 0.047, 0.300], 0.029, 0.036), leg([0.0905, 0.070, 0.258], 0.0165, 0.018)], [0.02, 0.006], 0.045, true);
-    // Arm, forearm and hand, flat as a wing is under its feathers.
-    let w = |q: V3, r: f32| Node { at: p.out(q), r: [r * 1.35, r * 1.35, r * 0.62, r * 0.55], square: 2. };
-    path(&mut m, &[w([0.070, -0.150, 0.680], 0.050), w(lerp(SHOULDER, ELBOW, 0.5), 0.040), w(ELBOW, 0.031), w(lerp(ELBOW, WRIST, 0.5), 0.027), w(WRIST, 0.021), w(lerp(WRIST, HAND, 0.6), 0.015), w(HAND, 0.009)], [0.02, 0.008], 0.035, true);
+    let w = p.of.brow;
+    m.egg(hd([0.046 + 0.010 * w, -0.345 - 0.008 * w, 0.925 - 0.0015 * w]), mul([0.020, 0.040 + 0.004 * w, 0.014 - 0.004 * w], k), [8. * w as f64, 0., 12. + 6. * w as f64], 0.022 - 0.012 * w, true);
     let eye = hd(EYE);
     let size = move |q: V3| {
         let d = len(sub([q[0].abs(), q[1], q[2]], eye));
-        (0.030f32).min(0.0085 + 0.16 * (d - 0.02).max(0.)).min(if q[0].abs() > 0.2 { 0.020 } else { 1. }).min(if q[2] < 0.40 { 0.018 } else { 1. })
+        (0.030f32).min(0.0075 + 0.16 * (d - 0.02).max(0.))
     };
     // The socket its eye sits in.
-    m.pieces.push(crate::rig::human::field::Piece::new(Shape::Lump(crate::rig::grow::Form::Egg { at: add(eye, [0.006 * k, 0., 0.]), r: mul([0.013, 0.0175, 0.0165], k), turn: STRAIGHT }), What::Take(0.005), m.part));
-    m.pieces.push(crate::rig::human::field::Piece::new(Shape::Lump(crate::rig::grow::Form::Egg { at: [-eye[0] - 0.006 * k, eye[1], eye[2]], r: mul([0.013, 0.0175, 0.0165], k), turn: STRAIGHT }), What::Take(0.005), m.part));
-    let (s, up, f) = skin(m, [0., -0.1, 0.72], 0.0072, tris, &size);
+    let e = k * p.of.eye;
+    for s in [1., -1.] { m.pieces.push(crate::rig::human::field::Piece::new(Shape::Lump(crate::rig::grow::Form::Egg { at: [s * (eye[0] + 0.006 * k), eye[1], eye[2]], r: mul([0.013, 0.0175, 0.0165], e), turn: STRAIGHT }), What::Take(0.005), m.part)) }
+    let (s, up, f) = skin(m, [0., -0.1, 0.62], 0.0072, tris * 0.72, &size);
+    // How its feathers lie, on its left half.
+    let half: Vec<[u32; 3]> = s.tris[..s.tris.len() / 2].to_vec();
+    let line: Vec<V3> = p.trunk().iter().map(|n| n.at).chain([hd([0., -0.36, 0.885])]).collect();
+    let root = hd([0., -0.385, 0.888]);
+    let end = line[0];
+    let left = half.iter().flatten().max().map_or(0, |v| *v as usize + 1);
+    let least = s.at[..left].iter().map(|q| len(sub(*q, root))).fold(f32::MAX, f32::min) + 0.010 * k;
+    let l = lie::over(&s.at[..left], &half, &|q| if len(sub(q, root)) < least { Some(1.) } else if q[1] > end[1] - 0.006 { Some(0.) } else { None }, &|q| (q[0].abs() < 1e-5).then(|| {
+        let i = (on_chain(&line, q) as usize).min(line.len() - 2);
+        let (d, o) = (sub(line[i + 1], line[i]), sub(q, line[i]));
+        // Ahead along the line is toward -y: over it is on its right.
+        if d[1] * o[2] - d[2] * o[1] < 0. { 0. } else { 1. }
+    }));
+    let rows = p.of.many * l.long * 0.86;
+    let mine: std::collections::HashMap<[u32; 3], usize> = s.at[..left].iter().enumerate().map(|(i, q)| ([q[0].abs(), q[1], q[2]].map(f32::to_bits), i)).collect();
+    let of = |q: &V3| mine.get(&[q[0].abs(), q[1], q[2]].map(f32::to_bits)).copied().unwrap_or(0);
     let held = s.at.iter().map(|q| hold(p, b, *q)).collect();
-    let told = s.at.iter().zip(&up).map(|(q, n)| place(p, *q, *n, 0.5, if q[0].abs() > 0.150 && q[2] > 0.62 { kind::ARM } else { kind::SKIN })).collect();
-    // Where feathers cover it the skin lies a little under them, so that none of it comes through as it bends.
-    let mut bare = s.clone();
-    bare.at.iter_mut().zip(&up).for_each(|(q, n)| {
-        let a = [q[0].abs(), q[1], q[2]];
-        let clear = ease((a[2] - 0.27) / 0.03) * ease((len(sub(a, p.on_head(EYE))) - 0.030 * k) / 0.02) * ease((len(sub(a, p.on_head([0., -0.385, 0.888]))) - 0.036 * k) / 0.02);
-        let wing = ease((a[0] - 0.145) / 0.03) * ease((a[2] - 0.60) / 0.03);
-        *q = sub(*q, mul(*n, 0.0060 * clear * (1. - wing)));
-        if q[0].abs() < 1e-6 { q[0] = 0. }
-    });
-    b.put(bare, "Plumage", false, held, told, Some(up));
-    (s, f)
+    let told = s.at.iter().zip(&up).map(|(q, n)| { let (i, t) = (of(q), place(p, *q, *n)); [t[0], l.round[i], n[2], ((1. - l.along[i]) * rows / ROWS).min(1.), t[4], kind::BODY] }).collect();
+    // ---- one by one, where they lie over something: between the shoulders and beside the breast over the wing, over the thigh, over and under the tail
+    let share = |t: u32, x: &[f32]| -> V3 { let [a, b, c] = half[t as usize].map(|v| v as usize); let g = cross(sub(s.at[b], s.at[a]), sub(s.at[c], s.at[a])); let k = dot(g, g).max(1e-12); mul(add(mul(cross(g, sub(s.at[c], s.at[b])), x[a]), add(mul(cross(g, sub(s.at[a], s.at[c])), x[b]), mul(cross(g, sub(s.at[b], s.at[a])), x[c]))), 1. / k) };
+    let near: Vec<(V3, f32)> = s.at[..left].iter().zip(&l.round).map(|(q, r)| (*q, *r)).collect();
+    let round = |q: V3| near.iter().min_by(|a, b| len(sub(a.0, q)).total_cmp(&len(sub(b.0, q)))).map_or(0., |x| x.1);
+    let wide = 0.030 * p.of.chest;
+    let long = |q: V3| -> f32 {
+        let (y, v) = (q[1], round(q));
+        if y > 0.235 { return 0.090 }
+        if q[2] < 0.75 && (-0.205..0.03).contains(&y) && (0.15..0.37).contains(&v) { return 0.100 }
+        if q[2] > 0.535 && (-0.030..0.100).contains(&y) && (0.45..0.80).contains(&v) { return 0.085 }
+        f32::INFINITY
+    };
+    let (mut o, mut tell, mut way, mut hang) = (Skin::default(), Vec::new(), Vec::new(), Vec::new());
+    for (i, (q, t)) in strewn(&s.at, &half, &|q| if long(q).is_finite() { wide } else { f32::INFINITY }, r.seed).into_iter().enumerate() {
+        let i = i as u32;
+        let to = mul(share(t[0] as u32, &l.along), -1.);
+        let own = chance(r.seed, 40_000 + i);
+        let long = long(q) * (0.90 + 0.20 * own);
+        let over = if q[1] > 0.235 { 0.006 } else if q[2] > 0.60 { 0.013 } else { 0.008 };
+        let (at, tris, mut told, up) = lap(&f, q, to, long, wide * 0.92, over, own);
+        // Coloured as the body is under each point of it.
+        told.iter_mut().zip(&at).for_each(|(t, v)| *t = [place(p, *v, *v)[0], 0.5 + 0.5 * t[1], (if q[2] > 0.60 && q[1] < 0.1 { 0.9 } else { ((0.48 - round(*v)) * 1.8).clamp(-1., 1.) }), t[0], own, kind::LAP]);
+        let first = o.at.len() as u32;
+        hang.extend(at.iter().map(|v| hold(p, b, *v)));
+        o.at.extend(at);
+        o.tris.extend(tris.into_iter().map(|t| t.map(|v| v + first)));
+        tell.extend(told);
+        way.extend(up);
+    }
+    b.put(s, "Plumage", false, held, told, Some(up));
+    b.put(o, "Plumage", true, hang, tell, Some(way));
+}
+
+/// The thighs in their own feathers, and the arm of each wing under its.
+fn limbs(p: &Plan, b: &mut Body, tris: f32) {
+    let k = p.of.thigh;
+    let leg = |at: V3, r: f32, deep: f32| Node { at: p.hip(at), r: [r, r, deep, deep], square: 2. };
+    let nodes = [leg([0.058, 0.045, 0.515], 0.046 * k, 0.066 * k), leg([0.086, -0.004, 0.440], 0.050 * k, 0.068 * k), leg([0.098, 0.010, 0.370], 0.045 * k, 0.060 * k), leg([0.094, 0.047, 0.300], 0.029 * k, 0.036 * k), leg([0.0905, 0.070, 0.258], 0.0165 * p.of.leg.max(0.8), 0.018 * p.of.leg.max(0.8))];
+    let mut m = pieces();
+    m.egg(p.hip([0.076, 0.016, 0.462]), [0.056 * k, 0.074 * k, 0.082], [-12., 0., 0.], 0.03, false);
+    path(&mut m, &nodes[1..], [0.02, 0.006], 0.05, false);
+    let (s, up, _) = aside(m, p.hip([0.09, 0., 0.42]), 0.0068, tris * 0.36, &|q| if q[2] < 0.33 { 0.012 } else { 0.024 });
+    let line: Vec<V3> = nodes.iter().map(|n| n.at).collect();
+    let ids = [b.id("thigh_l"), b.id("calf_l"), b.id("foot_l")];
+    // Its knee is within: what lies round that goes over from the one bone to the other bit by bit.
+    let held = s.at.iter().map(|q| {
+        let (knee, heel) = (((0.520 - q[2]) / 0.235).clamp(0., 1.), ease((0.276 - q[2]) / 0.030));
+        [(ids[0], 1. - knee), (ids[1], knee * (1. - 0.5 * heel)), (ids[2], knee * 0.5 * heel)].into_iter().filter(|x| x.1 > 0.004).collect()
+    }).collect();
+    let far: Vec<f32> = line.windows(2).scan(0., |a, w| { *a += len(sub(w[1], w[0])); Some(*a) }).collect();
+    let told = s.at.iter().zip(&up).map(|(q, n)| {
+        let x = on_chain(&line, *q);
+        let i = (x as usize).min(line.len() - 2);
+        let on = lerp(line[i], line[i + 1], x - i as f32);
+        let o = sub(*q, on);
+        // From its fore edge to its hind one, alike within and without.
+        let round = o[0].abs().atan2(-o[1]) / PI;
+        let down = (if i > 0 { far[i - 1] } else { 0. }) + (x - i as f32) * len(sub(line[i + 1], line[i]));
+        [0.34, round, n[2].min(-0.5), down / 0.0125 / ROWS, 1., kind::THIGH]
+    }).collect();
+    b.put(s, "Plumage", true, held, told, Some(up));
+    // Arm, forearm and hand, flat as a wing is under its feathers.
+    let w = |q: V3, r: f32| Node { at: p.out(q), r: [r * 1.35, r * 1.35, r * 0.62, r * 0.55], square: 2. };
+    let mut m = pieces();
+    path(&mut m, &[w([0.050, -0.140, 0.672], 0.026), w(lerp(SHOULDER, ELBOW, 0.5), 0.028), w(ELBOW, 0.028), w(lerp(ELBOW, WRIST, 0.5), 0.027), w(WRIST, 0.021), w(lerp(WRIST, HAND, 0.6), 0.015), w(HAND, 0.009)], [0.02, 0.008], 0.035, false);
+    let (s, up, _) = aside(m, p.out(ELBOW), 0.0068, tris * 0.14, &|_| 0.02);
+    let arm = [SHOULDER, ELBOW, WRIST, HAND].map(|q| p.out(q));
+    let ids = [b.id("wing_01_l"), b.id("wing_02_l"), b.id("wing_03_l")];
+    let held = s.at.iter().map(|q| held_on(&ids, on_chain(&arm, *q), 0.28)).collect();
+    let told = up.iter().map(|n| [0.6, 0.35, n[2], 0., 1., kind::ARM]).collect();
+    b.put(s, "Plumage", true, held, told, Some(up));
 }
 
 const EYE: V3 = [0.0560, -0.350, 0.9040];
 
-/// What a place on the body tells its paint: how far from the tail to the beak, how near the eye or the mask, how high up.
-fn place(p: &Plan, q: V3, n: V3, own: f32, kind: f32) -> Told {
+/// What a place on the body tells its paint: how far from the tail to the beak, which way it faces, how near the eye.
+fn place(p: &Plan, q: V3, n: V3) -> Told {
     let chain: Vec<V3> = p.trunk().iter().map(|n| n.at).chain([p.on_head([0., -0.40, 0.885])]).collect();
-    [on_chain(&chain, [0., q[1], q[2]]) / (chain.len() - 1) as f32, 0.35, if q[2] < 0.50 && q[0].abs() > 0.03 { n[2].min(-0.5) } else { n[2] }, own, (len(sub([q[0].abs(), q[1], q[2]], p.on_head(EYE))) / 0.12).min(1.), kind]
+    [on_chain(&chain, [0., q[1], q[2]]) / (chain.len() - 1) as f32, 0., n[2], 0., (len(sub([q[0].abs(), q[1], q[2]], p.on_head(EYE))) / (0.12 * p.head)).min(1.), 0.]
 }
 
-/// Which bones hold a place of the body, a thigh or the wing's arm.
+/// Which bones hold a place of the trunk: those of its spine.
 fn hold(p: &Plan, b: &Body, q: V3) -> Held {
-    let side = if q[0] < 0. { "r" } else { "l" };
-    let a = [q[0].abs(), q[1], q[2]];
-    let id = |n: &str| b.id(&if n.ends_with('_') { format!("{n}{side}") } else { n.to_string() });
-    // The trunk by its spine.
     let spine: Vec<V3> = [[0., 0.30, 0.45], [0., 0.100, 0.530], [0., 0., 0.568], [0., -0.110, 0.620], [0., -0.225, 0.705]].into_iter().chain([p.up([0., -0.268, 0.790]), p.up_all([0., -0.292, 0.862]), p.on_head([0., -0.33, 0.93])]).collect();
-    let ids = [id("tail_01"), id("pelvis"), id("spine_01"), id("spine_02"), id("neck_01"), id("neck_02"), id("head")];
-    let x = on_chain(&spine, [0., a[1], a[2]]);
-    let mut w = held_on(&ids, (x - 0.5).max(0.), 0.5);
-    let mix = |w: &mut Held, o: Held, k: f32| if k > 0.004 { w.iter_mut().for_each(|x| x.1 *= 1. - k); for (j, x) in o { match w.iter_mut().find(|y| y.0 == j) { Some(y) => y.1 += x * k, None => w.push((j, x * k)) } } };
-    // A leg, from where it leaves the flank.
-    let leg = [[0.072, 0.045, 0.520], [0.098, -0.050, 0.420], ANKLE, TOES];
-    let y = on_chain(&leg, a);
-    let near = { let i = (y as usize).min(2); len(sub(a, lerp(leg[i], leg[i + 1], y - i as f32))) };
-    let k = ease((0.475 - a[2]) / 0.10) * ease((0.125 - near) / 0.05) * ease((a[0] - 0.018) / 0.035);
-    mix(&mut w, held_on(&[id("thigh_"), id("calf_"), id("foot_")], y, 0.30), k);
-    // The arm.
-    let arm = [SHOULDER, p.out(ELBOW), p.out(WRIST), p.out(HAND)];
-    let y = on_chain(&arm, a);
-    let k = ease((a[0] - 0.098) / 0.075) * ease((a[2] - 0.60) / 0.05);
-    mix(&mut w, held_on(&[id("wing_01_"), id("wing_02_"), id("wing_03_")], y, 0.28), k);
-    w.sort_by(|a, b| b.1.total_cmp(&a.1));
-    w.truncate(4);
-    let all: f32 = w.iter().map(|x| x.1).sum();
-    w.iter_mut().for_each(|x| x.1 /= all);
-    w
+    let ids = ["tail_01", "pelvis", "spine_01", "spine_02", "neck_01", "neck_02", "head"].map(|n| b.id(n));
+    held_on(&ids, (on_chain(&spine, [0., q[1], q[2]]) - 0.5).max(0.), 0.5)
 }
 
 fn way(deg: f32) -> V3 { let (s, c) = deg.to_radians().sin_cos(); [c, s, 0.] }
@@ -269,7 +348,7 @@ fn wing(r: &LifeRecipe, p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usi
         let i = i as f32;
         let (at, deg, long) = p.tertial(i);
         let q = Quill { at: add(at, [0., 0., 0.004 * i]), dir: way(deg), long, wide: mul2([0.042, 0.050], k), sweep: 0.02, droop: 0.07, camber: 0.20, roll: 6., tip: 1., rows: some(5., 4), ..Default::default() };
-        one(b, q, vec![(b.id("tertial_01_l"), 1.)], kind::TERTIAL, i / 3.);
+        one(b, q, fan(b, "tertial", i, 1.5, 3), kind::TERTIAL, i / 3.);
     }
     // ---- those over their roots, in rows from the back to the leading edge; the last row lies on top
     let great = |b: &mut Body, one: &mut dyn FnMut(&mut Body, Quill, Held, f32, f32), under: bool| {
@@ -293,7 +372,7 @@ fn wing(r: &LifeRecipe, p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usi
             for i in 0..3 {
                 let (at, deg, long) = p.tertial(i as f32 * 1.2);
                 let q = Quill { at: add(at, [0., ahead, up * 1.5]), dir: way(deg), over, long: long * (share + 0.05), wide: mul2([0.038 * wide, 0.040 * wide], k), droop: 0.06, camber: 0.20, roll: 5. * side, tip: 1., rows: 4, two: false, ..Default::default() };
-                one(b, q, vec![(b.id("tertial_01_l"), 1.)], kind, 1.);
+                one(b, q, fan(b, "tertial", i as f32 * 1.2, 1.5, 3), kind, 1.);
             }
         }
     };
@@ -313,15 +392,15 @@ fn wing(r: &LifeRecipe, p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usi
                 let u = (i as f32 + 0.5 * (row % 2) as f32 + 0.25 * chance(r.seed, 4000 + (row * 64 + i) as u32)) / (many - 1) as f32;
                 let (a, c) = (curve(&front, u), curve(&back, u));
                 let on = lerp(a, c, v);
-                let swell = (1. - (2. * v - 1.).powi(2)).max(0.) * 0.010 * (1.2 - u) + 0.010 + 0.004 * row as f32 * (1. - u * 0.6);
+                let swell = (1. - (2. * v - 1.).powi(2)).max(0.) * 0.007 * (1.2 - u) + (0.010 + 0.0020 * row as f32 * (1. - u * 0.6)) * (0.35 + 0.65 * ease(v / 0.4));
                 let at = add(on, [0., 0., over[2] * swell]);
                 let to = way(between(&[[0., 104.], [0.45, 90.], [0.78, 66.], [1., 24.]], u));
                 let long = (0.085 - 0.020 * u) * (0.75 + 0.45 * v) * k;
-                let held = if u < 0.33 { vec![(b.id("tertial_01_l"), 1.)] } else if u < 0.74 { fan(b, "secondary", (1. - (u - 0.33) / 0.41) * 8., 4., 3) } else { fan(b, "primary", (1. - (u - 0.74) / 0.26) * 9., 3., 4) };
+                let held = if u < 0.33 { fan(b, "tertial", (1. - u / 0.33) * 3., 1.5, 3) } else if u < 0.74 { fan(b, "secondary", (1. - (u - 0.33) / 0.41) * 8., 4., 3) } else { fan(b, "primary", (1. - (u - 0.74) / 0.26) * 9., 3., 4) };
                 n += 1;
-                let (at, tris, mut told, up) = small(p.out(at), to, over, long, long * 0.42, 0.010 * k, [chance(r.seed, 7000 + n), u, if under { kind::UNDER } else { kind::LEAST }]);
+                let (at, tris, mut told, up) = small(p.out(at), to, over, long, long * 0.44, 0.0045 * k, [chance(r.seed, 7000 + n), u, if under { kind::UNDER } else { kind::LEAST }]);
                 told.iter_mut().for_each(|t| t[1] = t[1].abs());
-                let held = vec![held; 9];
+                let held = vec![held; 10];
                 b.put(Skin { at: at.to_vec(), tris: tris.to_vec() }, "Feather", true, held, told.to_vec(), Some(up.to_vec()));
             }
         }
@@ -340,9 +419,9 @@ fn tail(r: &LifeRecipe, p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usi
         let deg = 13. * t;
         let (s, c) = deg.to_radians().sin_cos();
         let dir = add(mul(slope, c), [s, 0., 0.]);
-        let at = add(TAIL, add(mul(slope, 0.012), add([0.030 * t, 0., 0.], mul(over, 0.006 - 0.011 * t))));
+        let at = add(TAIL, add(mul(slope, 0.012), add([0.030 * t, 0., 0.], mul(over, 0.006 - 0.026 * t * t))));
         // The inner vane is the wide one, and slides under the next toward the middle.
-        let q = Quill { at, dir, over, long: (0.440 - 0.045 * t * t) * p.tail, wide: [0.026, 0.040], sweep: -0.03 * t, droop: 0.03, camber: 0.14, roll: 5., tip: 1.5, bare: 0.08, rows: some(6., 4), ..Default::default() };
+        let q = Quill { at, dir, over, long: 0.440 * (1. - p.of.steps * t.powf(0.8)) * p.tail, wide: mul2([0.026, 0.040], p.of.vane), sweep: -0.03 * t, droop: 0.03, camber: 0.18, roll: 5. - 16. * t, tip: 1.5, bare: 0.08, rows: some(6., 4), ..Default::default() };
         let (s, told, up) = q.mesh(chance(r.seed, 1500 + i as u32), t, kind::TAIL);
         let held = vec![vec![(fan, t), (mid, 1. - t)]; s.at.len()];
         b.put(s, "Feather", true, held, told, Some(up));
@@ -358,8 +437,8 @@ fn beak(p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usize) {
     let root = [0., -0.372, 0.892];
     // Where its cutting edge runs, how high and how wide it is over that, how deep under.
     let edge = |t: f32| -> V3 { [0., root[1] - long * t, root[2] - 0.004 - (0.011 + 0.045 * hook) * t.powf(3.0) * p.beak.sqrt()] };
-    let high = |t: f32| (0.0385 * (1. - t.powf(2.2)).max(0.).powf(0.75) + 0.0025) * (1. + 0.35 * hook);
-    let wide = |t: f32| 0.0275 * (1. - 0.86 * t.powf(0.85)).max(0.03);
+    let high = |t: f32| (0.0385 * (1. - t.powf(2.2)).max(0.).powf(0.75) + 0.0025) * (1. + 0.35 * hook) * p.of.beak[1];
+    let wide = |t: f32| 0.0275 * p.of.beak[2] * (1. - 0.86 * t.powf(0.85)).max(0.03);
     let half = |upper: bool| {
         let (mut s, mut told) = (Skin::default(), Vec::new());
         for i in 0..=n {
@@ -375,7 +454,9 @@ fn beak(p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usize) {
                 // Over the edge a ridged arch, under it nearly flat.
                 let (y, z) = if sn >= 0. { (cs * w * (1. - 0.25 * sn * sn), h * sn.powf(0.85)) } else { (cs * w * 0.97, h * 0.16 * -sn) };
                 s.at.push(hd([y, e[1], e[2] + z + if upper { 0.0004 } else { -0.0004 }]));
-                told.push([x, sn.max(0.), sn, 0.5, 0., if upper { 0. } else { 1. }]);
+                // Where it is from its nostril, that stands out just before the feathers.
+                let from = [(e[1] - (root[1] - 0.052)) / 0.04, (z - 0.50 * high(0.25)) / 0.04].map(|x| (0.5 + x).clamp(0., 1.));
+                told.push([((x * long - 0.036) / (long - 0.036)).max(0.), sn.max(0.), sn, from[0], from[1], if upper { 0. } else { 1. }]);
             }
         }
         let c = sides as u32;
@@ -408,7 +489,7 @@ fn beak(p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usize) {
     b.put(s, "Beak", false, vec![vec![(b.id("jaw"), 1.)]; m], uv.iter().map(|[_, v]| [*v, 0.5, 0., 0.5, 0., 2.]).collect(), None);
     // Its eye, and a ring of bare skin for a lid.
     let at = hd(EYE);
-    let k = p.head;
+    let k = p.head * p.of.eye;
     let look = unit([1., -0.32, 0.06]);
     let [y, x, z] = axes(look, [0., 0., 1.]);
     let s = ball(sub(at, mul(look, 0.0045 * k)), [0.0178 * k; 3], [z, x, y], some(8., 6), some(14., 9));
@@ -435,100 +516,57 @@ fn beak(p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usize) {
 }
 
 /// A bare leg with its scales, three toes ahead and one behind, pads under them, claws.
-fn legs(_: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usize) {
+fn legs(p: &Plan, b: &mut Body, some: &dyn Fn(f32, usize) -> usize) {
     let sides = some(8., 6);
-    let line = [add(ANKLE, [0., 0.004, 0.030]), ANKLE, lerp(ANKLE, TOES, 0.30), lerp(ANKLE, TOES, 0.75), add(TOES, [0., 0.002, 0.004])];
-    let (s, uv) = along(&line, &[[0., 0.0145], [0.18, 0.0195], [0.38, 0.0120], [0.80, 0.0125], [1., 0.0180]], 1.15, some(9., 7), [0., -1., 0.], sides, [0.2, 0.2]);
+    let (ankle, foot, floor, stout) = (p.ankle(), p.toes(), p.low, p.of.leg);
+    let line = [add(ankle, [0., 0.004, 0.030]), ankle, lerp(ankle, foot, 0.30), lerp(ankle, foot, 0.75), add(foot, [0., 0.002, 0.004])];
+    let (s, uv) = along(&line, &[[0., 0.0145], [0.18, 0.0195], [0.38, 0.0120], [0.80, 0.0125], [1., 0.0180]].map(|k| [k[0], k[1] * stout]), 1.15, some(9., 7), [0., -1., 0.], sides, [0.2, 0.2]);
     let ids = [b.id("calf_l"), b.id("foot_l"), b.id("ball_l")];
-    let held = s.at.iter().map(|q| { let k = ease((ANKLE[2] - q[2] + 0.012) / 0.022); vec![(ids[1], k), (ids[0], 1. - k)].into_iter().filter(|x| x.1 > 0.01).collect() }).collect();
+    let held = s.at.iter().map(|q| { let k = ease((ankle[2] - q[2] + 0.012) / 0.022); vec![(ids[1], k), (ids[0], 1. - k)].into_iter().filter(|x| x.1 > 0.01).collect() }).collect();
     b.put(s, "Leg", true, held, uv.iter().map(|[u, v]| [*v, *u, (u * 2. * PI).cos(), 0.5, 0., 1.]).collect(), None);
-    for (i, (end, long, high)) in [([0.094, -0.158], 1.0f32, 1.0f32), ([0.036, -0.120], 0.85, 0.95), ([0.148, -0.112], 0.9, 0.9), ([0.078, 0.092], 0.8, 1.0)].into_iter().enumerate() {
-        let from = [TOES[0], TOES[1], 0.0215];
-        let to: V3 = [end[0], end[1], 0.0125];
-        let r = 0.0118 * high;
+    let outer = if p.of.yoke { [0.052, 0.098] } else { [0.060, -0.114] };
+    let mut lines: Vec<Vec<V3>> = Vec::new();
+    for (i, (end, long, high)) in [([0.006, -0.160], 1.0f32, 1.0f32), ([-0.052, -0.122], 0.85, 0.95), (outer, 0.9, 0.9), ([if p.of.yoke { -0.028 } else { -0.010 }, 0.090], 0.8, 1.0)].into_iter().enumerate() {
+        let r = 0.0118 * high * stout.sqrt();
+        let from = [foot[0], foot[1], floor + r * 1.8];
+        let to: V3 = [foot[0] + end[0] * p.of.toe, foot[1] + end[1] * p.of.toe, floor + r * 1.06];
         // Arched over each joint, so that it stands on its pads.
         let line: Vec<V3> = (0..=6).map(|k| { let t = k as f32 / 6.; let q = lerp(from, to, t); [q[0], q[1], q[2] + 0.004 * (t * PI).sin()] }).collect();
         let thick: Vec<[f32; 2]> = [[0., 1.25], [0.14, 1.0], [0.34, 1.10], [0.46, 0.86], [0.64, 1.02], [0.76, 0.80], [0.92, 0.95], [1., 0.62]].iter().map(|k| [k[0], k[1] * r]).collect();
         let (mut s, uv) = along(&line, &thick, 0.95, some(12., 8), [0., 0., 1.], sides, [0.3, 0.4]);
-        s.at.iter_mut().for_each(|q| q[2] = q[2].max(0.0004));
+        s.at.iter_mut().for_each(|q| q[2] = q[2].max(floor + 0.0004));
         let n = s.at.len();
         b.put(s, "Leg", true, vec![vec![(ids[2], 1.)]; n], uv.iter().map(|[u, v]| [*v, *u, (u * 2. * PI).cos(), i as f32 / 4., 0., 2.]).collect(), None);
         let ahead = unit(sub(to, from));
-        let (mut s, uv) = spike(add(to, [-ahead[0] * 0.006, -ahead[1] * 0.006, 0.002]), unit([ahead[0], ahead[1], 0.30]), [0., 0., -0.62], 0.052 * long, [0.0068, 0.0088], some(6., 4), 6);
-        s.at.iter_mut().for_each(|q| q[2] = q[2].max(0.0004));
+        let (mut s, uv) = spike(add(to, [-ahead[0] * 0.006, -ahead[1] * 0.006, 0.002]), unit([ahead[0], ahead[1], 0.30]), [0., 0., -0.62], 0.052 * long * p.of.claw, mul2([0.0068, 0.0088], p.of.claw.sqrt()), some(6., 4), 6);
+        s.at.iter_mut().for_each(|q| q[2] = q[2].max(floor + 0.0004));
         let n = s.at.len();
         b.put(s, "Claw", true, vec![vec![(ids[2], 1.)]; n], uv.iter().map(|[u, v]| [*v, *u, 0., 0.5, 0., 0.]).collect(), None);
+        lines.push(line);
     }
-}
-
-/// Which way the feathers lie at a place: back along the neck and the trunk, down the thighs, round the eye.
-fn lies(p: &Plan, q: V3) -> V3 {
-    let nodes = p.trunk();
-    let a = [q[0].abs(), q[1], q[2]];
-    // Down the thigh, turning into the way of the flank over it.
-    let thigh = ease((0.53 - a[2]) / 0.09) * ease((a[0] - 0.02) / 0.03);
-    if thigh > 0.99 { return unit([0.02 * q[0].signum(), 0.10, -1.]) }
-    let head = p.on_head([0., -0.30, 0.89]);
-    if q[1] < head[1] + 0.04 && q[2] > head[2] - 0.05 { return unit([0.25 * q[0].signum(), 1., -0.10 - 2.0 * (head[1] - q[1]).max(0.) * 0.3]) }
-    let chain: Vec<V3> = nodes.iter().map(|n| n.at).collect();
-    let x = on_chain(&chain, [0., q[1], q[2]]);
-    let i = (x as usize).min(chain.len() - 2);
-    let (d, e) = (sub(chain[i], chain[i + 1]), sub(chain[i.saturating_sub(1)], chain[i.max(1)]));
-    lerp(unit(add(lerp(unit(e), unit(d), 0.5 + 0.5 * (x - i as f32)), [0., 0., -0.12])), unit([0.02 * q[0].signum(), 0.30, -1.]), thigh)
-}
-
-/// The small feathers all over it.
-fn plumage(r: &LifeRecipe, p: &Plan, b: &mut Body, skin: &Skin, f: &Field, tris: f32) {
-    let eye = p.on_head(EYE);
-    let root = p.on_head([0., -0.385, 0.888]);
-    // How long one is at a place: tiny on the face, long on the breast and between the shoulders.
-    let long = |q: V3| -> f32 {
-        let a = [q[0].abs(), q[1], q[2]];
-        if a[0] > 0.175 && a[2] > 0.62 { return f32::INFINITY }
-        if len(sub(a, eye)) < 0.0265 * p.head || len(sub(a, root)) < 0.030 * p.head { return f32::INFINITY }
-        if a[2] < 0.262 { return f32::INFINITY }
-        let head = ease((q[2] - 0.74 - 0.20 * (p.neck - 1.)) / 0.14);
-        let face = ease((0.10 * p.head - len(sub(a, eye))) / 0.09);
-        let leg = ease((0.50 - a[2]) / 0.12);
-        let top = ease((q[2] - 0.60) / 0.08) * ease((0.10 - q[1]) / 0.1) * (1. - head);
-        (0.074 + 0.022 * top) * (1. - 0.64 * head) * (1. - 0.30 * face) * (1. - 0.45 * leg)
-    };
-    let half: Vec<[u32; 3]> = skin.tris[..skin.tris.len() / 2].to_vec();
-    // So many as are left: they stand closer or further apart for it.
-    let area: f32 = half.iter().map(|t| { let [a, c, d] = t.map(|v| skin.at[v as usize]); let g = long(mul(add(a, add(c, d)), 1. / 3.)); if g.is_finite() { 0.5 * len(cross(sub(c, a), sub(d, a))) / (g * g) } else { 0. } }).sum();
-    let want = (tris / 18.).max(80.);
-    let gap = (area / want * 0.74).sqrt().clamp(0.20, 0.52);
-    let spots = strewn(&skin.at, &half, &|q| long(q) * gap, r.seed);
-    let (mut s, mut told, mut out, mut held) = (Skin::default(), Vec::new(), Vec::new(), Vec::new());
-    for (i, (q, _)) in spots.into_iter().enumerate() {
-        let n = unit(f.slope(q, 0.004));
-        let mut l = long(q) * (0.92 + 0.22 * chance(r.seed, 20_000 + i as u32));
-        let d = lies(p, q);
-        // In a hollow, as where a thigh leaves the flank, a long one would stand off or buckle: shorter ones lie there.
-        let hollow = |l: f32| { let on = f.onto(add(q, mul(d, l)), 0.003, 0.03); -dot(sub(unit(f.slope(on, 0.004)), n), d) };
-        if hollow(l) > 0.18 { l *= 0.60 }
-        if hollow(l) > 0.40 { continue }
-        // Wider where they stand far apart, so that nothing shows between them.
-        let wide = l * (0.40f32).max(0.98 * gap);
-        let sway = 0.16 * (chance(r.seed, 30_000 + i as u32) - 0.5);
-        let d = add(d, mul(cross(n, d), sway));
-        let on = place(p, q, n, chance(r.seed, 40_000 + i as u32), kind::BODY);
-        let (mut at, tris, mut t, u) = small(q, d, n, l, wide, 0.060 * l + 0.0025, [on[3], on[4], kind::BODY]);
-        // Bent over the body it lies on, however round that is.
-        for (k, v) in at.iter_mut().enumerate() {
-            let lift = [0.0, 0.0015, 0.0045, 0.0015, 0.0035, 0.0075, 0.0035, 0.0068, 0.0068][k] * (l / 0.075) - if k == 0 { 0.004 } else { 0. };
-            let on = f.onto(*v, 0.003, 0.03);
-            *v = add(on, mul(unit(f.slope(on, 0.004)), lift));
-        }
-        // How far from the eye one is says something on the head alone; elsewhere its place holds a number of its own.
-        let last = if on[0] > 0.74 { on[4] } else { on[3] };
-        t.iter_mut().for_each(|t| *t = [on[0], t[0], on[2], 0.5 + 0.5 * t[1], last, kind::BODY]);
-        let first = s.at.len() as u32;
-        held.extend(at.iter().map(|v| hold(p, b, *v)));
-        s.at.extend(at);
-        s.tris.extend(tris.map(|t| t.map(|v| v + first)));
-        told.extend(t);
-        out.extend(u);
+    if !p.of.web { return }
+    // Skin between the toes ahead, thin and closed, its fore edge drawn in.
+    for (a, c) in [(0, 1), (2, 0)] {
+        let (n, m) = (6u32, 4u32);
+        let mut s = Skin::default();
+        for side in [1f32, -1.] { for i in 0..=n { for j in 0..=m {
+            let (t, w) = (i as f32 / n as f32, j as f32 / m as f32);
+            let t = 0.10 + t * 0.86 * (1. - 0.75 * w * (1. - w));
+            let q = lerp(curve(&lines[a], t), curve(&lines[c], t), w);
+            s.at.push([q[0], q[1], (q[2] - 0.004 * (w * PI).sin() + side * 0.0016).max(floor + 0.0003 + if side > 0. { 0.0016 } else { 0. })]);
+        } } }
+        let k = m + 1;
+        let one = (n + 1) * k;
+        for i in 0..n { for j in 0..m {
+            let (a, b2, c, d) = (i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j);
+            s.tris.extend([[a, b2, c], [a, c, d], [one + a, one + c, one + b2], [one + a, one + d, one + c]]);
+        } }
+        let ring: Vec<u32> = (0..m).chain((0..n).map(|i| i * k + m)).chain((0..m).map(|j| n * k + m - j)).chain((0..n).map(|i| (n - i) * k)).collect();
+        for (i, x) in ring.iter().enumerate() { let y = ring[(i + 1) % ring.len()]; s.tris.extend([[*x, one + x, one + y], [*x, one + y, y]]) }
+        // Whichever way the two toes lie, its upper side looks up.
+        let [x, y, z] = s.tris[0].map(|v| s.at[v as usize]);
+        if cross(sub(y, x), sub(z, x))[2] < 0. { s.tris.iter_mut().for_each(|t| t.swap(1, 2)) }
+        let n = s.at.len();
+        b.put(s, "Leg", true, vec![vec![(ids[2], 1.)]; n], vec![[0.5, 0.5, 0., 0.5, 0., 3.]; n], None);
     }
-    b.put(s, "Plumage", true, held, told, Some(out));
 }
