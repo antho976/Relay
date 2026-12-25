@@ -274,7 +274,7 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
     // Its pores are as much larger as its hands are, and coarser than a man's.
     let coarse = if brute { 1.35 * (len(sub(b.at("middle_01_l"), b.at("hand_l"))) as f64 / 0.0855).max(0.8) } else { 1. };
     // A brute's hide is dry: patches of oil on a skin so dark would shine as if it were wet clay.
-    let mut skin = made("skin", &Look { color: Some(c), wear: 0.25, dirt: if brute { 0.45 } else { 0.12 }, rough: Some((k.rough + if brute { 0.14 } else { 0. }).min(1.)), seed: k.seed, scale: coarse, ..Look::default() }).ok_or("no skin")?.layers;
+    let mut skin = made("skin", &Look { color: Some(c), wear: if brute { 0.25 } else { 0.12 }, dirt: if brute { 0.45 } else { 0.03 }, rough: Some((k.rough + if brute { 0.14 } else { 0. }).min(1.)), seed: k.seed, scale: coarse, ..Look::default() }).ok_or("no skin")?.layers;
     // Nor is there any of its grain on a nail.
     let bare = Field::Num(1.) - Field::Hide { of: None, is: crate::hide::marks::Is::Nail };
     for l in skin.iter_mut() { if let Some(h) = l.height.take() { l.height = Some(h * bare.clone()) } }

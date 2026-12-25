@@ -542,6 +542,9 @@ var<private> under_soft: f32;
 var<private> under_from: vec3f;
 var<private> under_lean: vec3f;
 var<private> under_step: u32;
+/// Whether it went in at the front, and how many more sheets of its own it is under than the one it came by.
+var<private> under_front: bool;
+var<private> under_more: u32;
 /// Which of the shadow floor's lights is looked for.
 var<private> shade_of: u32;
 /// Of a strand: which of its lights is looked for, how many are aimed for, and whether what they bring has its limit.
@@ -938,6 +941,18 @@ fn step() {
             return;
         }
         under_keep *= e / max(dot(chances, e), 1e-9);
+        let tri = tri_now(hit.inst, hit.face);
+        let face = unit(cross(tri.b - tri.a, tri.c - tri.a));
+        let at = tri.a + (tri.b - tri.a) * hit.u + (tri.c - tri.a) * hit.v;
+        // A bent arm's skin lies within itself: in through a second sheet, and out through it again, is not out of the arm.
+        let goes = (dot(face, d) > 0.) == under_front;
+        if hit.mat == under_mat && (!goes || under_more > 0u) {
+            under_more = select(under_more + 1u, under_more - 1u, goes);
+            t.o = off(at, select(face, -face, dot(face, d) < 0.));
+            under_step += 1u;
+            if under_step >= 96u { what = REST; }
+            return;
+        }
         if hit.mat != under_mat {
             // It has the color of where it comes out.
             var own = mats[hit.mat].color;
@@ -945,16 +960,14 @@ fn step() {
             under_keep *= min(own / under_color, vec3f(8.));
         }
         let k = corners_of(hit.inst, hit.face);
-        let tri = tri_now(hit.inst, hit.face);
         let w = 1. - hit.u - hit.v;
-        var n = unit(cross(tri.b - tri.a, tri.c - tri.a));
+        var n = face;
         if geos[insts[hit.inst].id.x].normal != NONE {
             let q = ways_now(hit.inst, hit.face, k, false);
-            let face = n;
             n = unit(select(face, q.a, dot(q.a, face) > 0.02) * w + select(face, q.b, dot(q.b, face) > 0.02) * hit.u + select(face, q.c, dot(q.c, face) > 0.02) * hit.v);
         }
-        if dot(n, d) < 0. { n = -n; }
-        let at = tri.a + (tri.b - tri.a) * hit.u + (tri.c - tri.a) * hit.v;
+        // Out is the way it goes through the face, whatever its smooth side leans to: a bent elbow's leans far.
+        if (dot(face, d) < 0.) != (dot(face, n) < 0.) { n = -n; }
         // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there.
         let leant = unit(n + under_lean * exp(-length(at - under_from) / under_soft));
         if dot(leant, n) > 0.1 { n = leant; }
@@ -962,6 +975,9 @@ fn step() {
         t.keep *= under_back * under_keep;
         t.flags &= ~PAST;
         flat_at(at, n, at, vec3f(1.));
+        // It starts off the face it came out of, by that one's own way: by a smooth side that leans it would start under it.
+        p.ng = select(face, -face, dot(face, d) < 0.);
+        p.wide = max(length(tri.b - tri.a), max(length(tri.c - tri.a), length(tri.c - tri.b)));
         aims = true;
         after = EVENLY;
     } else if what == FALL {
@@ -972,7 +988,7 @@ fn step() {
 
     // The light on the shadow floor, as it is and with nothing on it: two lights, and an even world.
     if what == SHADE { after = LOOK; aims = true; aim_n = vec4f(p.ng, 1.); }
-    if after == EVENLY { sh = shares(s, max(v.z, 1e-4)); aim_n = vec4f(p.ng, 1.); }
+    if after == EVENLY { sh = shares(s, max(v.z, 1e-4)); aim_n = vec4f(p.ns, 1.); }
     // A strand's: one or two aimed for, and a world that is the same all round, which is aimed for by none.
     var all_round = false;
     if HAIRY && what == COMB { after = COMBS; aims = true; dims = comb_dims; all_round = comb_turn >= comb_aims; }
@@ -1076,9 +1092,12 @@ fn step() {
         t.keep *= colored;
         t.o = off(p.at, p.ng);
         t.d = wide(w);
+        // What smooth sides send into the flat finds lights by aiming alone, as in `sent`.
+        let slant_ = dot(t.d, p.ng);
+        if slant_ <= 0. { t.d -= p.ng * 2. * slant_; }
         t.last_p = p.at;
-        t.last_n = p.ng;
-        t.last_pdf = w.z * OVER_PI;
+        t.last_n = p.ns;
+        t.last_pdf = select(1e-6, w.z * OVER_PI, slant_ > 0.);
         t.flags = (t.flags & ~(EYE | THROUGH)) | LAST | LAST_N;
         t.least = 0.25;
         t.parting = 1.;
@@ -1101,9 +1120,15 @@ fn step() {
                 under_mat = p.mat;
                 under_soft = p.soft;
                 under_from = p.at;
+                // Light that went under does not come out square to the wall of a crease: less of a steep lean than of a slight one.
                 under_lean = p.ns - p.nv;
+                under_lean /= 1. + length(under_lean);
                 under_step = 0u;
+                under_front = p.front;
+                under_more = 0u;
                 t.d = wide(-cosine(two()));
+                // By the wall of a crease in its picture some ways in lead out of the skin itself: a walk that began so would be lost.
+                t.d -= p.ng * 2. * max(dot(t.d, p.ng), 0.);
                 t.o = off(p.at, -p.ng);
                 what = WANDER;
                 return;

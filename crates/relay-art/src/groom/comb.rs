@@ -211,10 +211,11 @@ impl<'a> Combing<'a> {
             }
             Comb::Brow => {
                 let out = l[0].signum();
-                // Up where it begins by the nose, along it after, and down at its end.
-                let t = ((l[0].abs() - 1.2) / 4.).clamp(0., 1.);
-                let mid = self.brow(l).unwrap_or(0.);
-                to([out * (0.35 + 0.75 * t), 0., 1.1 * (1. - t).powi(2) - 0.35 * t - 0.8 * mid + 0.12 * chance(self.r.seed, i, 5)])
+                // Up only where it begins by the nose, soon along it, and down at its end; those over its middle bend down to it and those under it up.
+                let t = ((l[0].abs() - 1.0) / 4.2).clamp(0., 1.);
+                let mid = self.brow(l).unwrap_or(0.).clamp(-1., 1.);
+                let first = 1. - ease(t / 0.30);
+                to([out * (0.55 + 0.45 * ease(t / 0.3)), 0., 0.40 * first + 0.16 * (1. - t) - 0.42 * t - 0.62 * mid * (1. - 0.25 * first) + 0.14 * chance(self.r.seed, i, 5)])
             }
             Comb::Lash => to([0., -1., 0.]),
         }
@@ -255,7 +256,7 @@ impl<'a> Combing<'a> {
             // Over the mouth no longer than leaves it to be seen.
             if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.75 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {
-            long *= 0.8 + 0.3 * ease((l[0].abs() - 1.5) / 1.5) - 0.35 * ease((l[0].abs() - 4.2) / 1.5);
+            long *= 0.48 + 0.42 * ease((l[0].abs() - 1.2) / 1.8) - 0.35 * ease((l[0].abs() - 4.2) / 1.5);
         }
         long * self.cm
     }
@@ -499,7 +500,7 @@ impl<'a> Combing<'a> {
         let low = seed.much < 0.75;
         let t = seed.on[0];
         let out = unit([l[0].signum() * (0.15 + 0.75 * t), -1., 0.]);
-        let long = long * if low { 0.42 } else { 0.62 + 0.45 * ease(t * 1.3) } * (0.85 + 0.3 * luck(self.r.seed, i, 3));
+        let long = long * if low { 0.34 } else { 0.55 + 0.45 * ease(t * 1.3) } * (0.85 + 0.3 * luck(self.r.seed, i, 3));
         let dip = if low { -0.55 } else { 0.05 };
         let curl = if low { -0.15 } else { 0.62 };
         let at = (0..n).map(|k| {

@@ -104,7 +104,7 @@ pub fn brow_at(t: f32, masc: f32) -> V3 {
 
 /// Half as wide as the brow is there: blunt at the nose, thin at its end.
 pub fn brow_wide(t: f32, masc: f32) -> f32 {
-    (0.20 + 0.20 * ease(t / 0.22)) * (1. - 0.72 * ease((t - 0.50) / 0.55)) * (0.66 + 0.50 * masc)
+    (0.17 + 0.16 * ease(t / 0.22)) * (1. - 0.66 * ease((t - 0.50) / 0.55)) * (0.66 + 0.50 * masc)
 }
 
 /// How thick the brow grows at a place, 0 to 1.
@@ -147,11 +147,11 @@ pub fn beard(q: V3, lip: f32, ear: f32) -> f32 {
     const TOP: [(f32, f32); 8] = [(0., -5.15), (1.2, -5.1), (2.1, -5.3), (3.2, -5.7), (4.3, -4.7), (5.3, -3.2), (6.2, -1.2), (6.8, 0.6)];
     let k = TOP.windows(2).find(|w| x < w[1].0).unwrap_or(&TOP[6..]);
     let top = k[0].1 + (k[1].1 - k[0].1) * ((x - k[0].0) / (k[1].0 - k[0].0)).clamp(0., 1.);
-    let low = -13.7 + (q[1] + 6.).max(0.) * 0.42;
-    let up = ease((top - q[2]) / 1.1 + 0.15);
+    let low = -14.3 + (q[1] + 6.).max(0.) * 0.42;
+    let up = ease((top - q[2]) / 1.9 + 0.10);
     // Bare beside the tuft under the lower lip, thin beside the mouth's corners.
     let bare = |at: V3, r: f32, much: f32| 1. - much * ease(1.2 - len(sub([x, q[1], q[2]], at)) / r);
-    up * ease((q[2] - low) / 1.6) * ease((-0.4 - q[1]) / 0.9) * ease((lip - 1.12) / 0.3) * (1. - ease(ear / 0.2)) * bare([1.15, -9.6, -8.6], 0.8, 0.75) * bare([3.4, -8.8, -7.3], 0.7, 0.5) * bare([0., -10., -5.6], 0.3, 0.5)
+    up * ease((q[2] - low) / 2.8) * ease((-0.4 - q[1]) / 0.9) * ease((lip - 1.12) / 0.3) * (1. - ease(ear / 0.2)) * bare([1.15, -9.6, -8.6], 0.8, 0.75) * bare([3.4, -8.8, -7.3], 0.7, 0.5) * bare([0., -10., -5.6], 0.3, 0.5)
 }
 
 /// Which way a hair at a place lies, about: to be laid flat on the skin there.
