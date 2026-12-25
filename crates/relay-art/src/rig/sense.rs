@@ -169,17 +169,22 @@ fn past(s: &Seen, middle: &[V3]) -> Vec<Option<(f32, [f32; 2])>> {
     let floor = sole.iter().flatten().map(|(j, p)| s.rest[*j].point(*p)[2]).fold(f32::MAX, f32::min).min(0.);
     // Knees, hands or a seat that carry it do so as feet do.
     let more = super::touch::carriers(s.f, s.c, near);
-    // And the belly of a beast that lies on it.
-    let belly: Vec<(usize, V3)> = if super::acting::beast::is(s.f) {
+    // And the trunk of whoever lies on it, a beast or one who crawls on its belly: no hand or knee need be down for that.
+    let belly: Vec<(usize, V3)> = {
         let on = |j: usize| { let n = super::moved::plain(&s.f.joints[j].name); n == "pelvis" || n.starts_with("spine") };
         let all: Vec<_> = s.f.skin.iter().zip(s.f.mesh.positions.iter()).map(|(h, p)| (h[0].0 as usize, *p)).filter(|x| on(x.0)).collect();
         all.iter().step_by((all.len() / 400).max(1)).map(|(j, p)| (*j, invert(&s.rest[*j].xf()).point(*p))).collect()
-    } else { Vec::new() };
+    };
+    // One that lies along the floor is held by it a hand's breadth up too, as it hitches itself on: it has nowhere to fall.
+    let named = |n: &str| s.f.joints.iter().position(|j| super::moved::plain(&j.name) == n);
+    let trunk = named("pelvis").zip(named("upperarm_l").or(named("spine_05")));
+    let lying = |g: &[Trs]| trunk.is_some_and(|(a, b)| { let v = sub(g[b].t, g[a].t); v[2].abs() < 0.5 * len(v) });
     let soon = (0.12 * scale.max(1.).sqrt() * s.c.fps).round() as usize;
     s.frames.iter().zip(middle).enumerate().map(|(i, (g, m))| {
         if s.c.is_tossed(i) || s.c.leans(i) || s.c.borne(i).is_some() { return None }
         let down: Vec<Vec<[f32; 2]>> = sole.iter().map(|one| one.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + near).map(|p| [p[0], p[1]]).collect()).collect();
-        let lies: Vec<[f32; 2]> = belly.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + 2. * near).map(|p| [p[0], p[1]]).collect();
+        let reach = if lying(g) { 5. } else { 2. };
+        let lies: Vec<[f32; 2]> = belly.iter().map(|(j, p)| g[*j].point(*p)).filter(|p| level.flat(*p)[2] < floor + reach * near).map(|p| [p[0], p[1]]).collect();
         let own = [more.get(i).cloned().unwrap_or_default(), lies].concat();
         if !own.is_empty() {
             // A body lets itself fall the last of the way onto a hand or a knee: what is down in a moment has it already.
