@@ -286,7 +286,7 @@ f.armor("full", "Plate", trim="Gold")
 f.helmet("armet", "Plate", trim="Gold")
 f.texture(tex.body(f) | {"Mail": tex.like("mail"), "Strap": tex.like("leather"), "Gold": tex.like("gold"),
   "Plate": tex.like("steel").add(tex.engrave(border=["line", "beads"], size=.08, line=.0035))}, size=2048)
-f.done()
+f.done(tris=120000)
 ```
 f.armor(pieces, mat, trim=mat, strap="Strap", without=, thick, rim, out, stiff, keel, flutes, flute, rivets, head, border, step, roped, cusp,
   straps, under, fine, hide)   sets: full torso arms legs light. Pieces: gorget breastplate backplate plackart faulds belt tasset rerebrace

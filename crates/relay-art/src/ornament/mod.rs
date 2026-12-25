@@ -84,7 +84,9 @@ fn lines(d: &Design, panel: &Panel, cell: f32) -> (Drawn, Option<Vec<Stroke>>) {
     let first = rim;
     // On a narrow lame a border keeps to its edges: a quarter of its width, and none that would be under 6 mm, but the line along it.
     let ruled = d.border.iter().filter(|b| *b == "line").count();
-    let band = if deep * 2. >= d.wide as f32 * 4. { d.wide as f32 } else if deep >= 0.012 { deep / 2. } else { 0. };
+    // With its lines and what is between them it leaves a tenth of the way to the middle bare, as far as those 6 mm let it.
+    let beside = rim + ruled as f32 * half * 2. + d.border.len().saturating_sub(1) as f32 * gap;
+    let band = if deep * 2. >= d.wide as f32 * 4. { d.wide as f32 } else if deep >= 0.012 { (deep / 2.).min(deep * 0.9 - beside).max(0.006) } else { 0. };
     let border: Vec<&String> = d.border.iter().enumerate().filter(|(k, b)| if *b == "line" { band > 0. || *k == 0 || ruled == d.border.len() } else { band > 0. }).map(|x| x.1).collect();
     let bands = border.iter().any(|b| *b != "line");
     for (k, kind) in border.iter().enumerate() {
