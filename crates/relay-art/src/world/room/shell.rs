@@ -675,8 +675,22 @@ pub fn door(s: &mut Shop, p: &Piece) {
                     s.board("Frosted", [a + r, y + 0.016, 1.02], [b - r, y + 0.021, z1 - r]);
                     for (lo, hi) in [([a + r, 1.02], [b - r, 1.032]), ([a + r, z1 - r - 0.012], [b - r, z1 - r]), ([a + r, 1.032], [a + r + 0.012, z1 - r - 0.012]), ([b - r - 0.012, 1.032], [b - r, z1 - r - 0.012])] { s.board(main, [lo[0], y + 0.006, lo[1]], [hi[0], y + 0.016, hi[1]]) }
                     s.front("Brass", [a + 0.03, 0.05], [b - 0.03, 0.10 + z0], y, 0.0015, 0.002, 0.0005);
+                } else if p.style == "modern" {
+                    // Two sunk panels, a bead round each.
+                    let r = 0.125;
+                    s.framed(main, [a, z0], [b, z1], y, 0.040, r);
+                    s.board(main, [a + r, y + 0.0004, 0.90], [b - r, y + 0.0396, 1.02]);
+                    for (lo, hi) in [(z0 + r, 0.90), (1.02, z1 - r)] {
+                        s.board(main, [a + r, y + 0.012, lo], [b - r, y + 0.028, hi]);
+                        for (u, v) in [([a + r, lo], [b - r, lo + 0.011]), ([a + r, hi - 0.011], [b - r, hi]), ([a + r, lo + 0.011], [a + r + 0.011, hi - 0.011]), ([b - r - 0.011, lo + 0.011], [b - r, hi - 0.011])] { s.board(main, [u[0], y + 0.005, u[1]], [v[0], y + 0.013, v[1]]) }
+                    }
                 } else {
                     s.board(main, [a, y, z0], [b, y + 0.040, z1]);
+                    // A slot to look through, and steel where feet push it.
+                    let x = b - 0.215;
+                    s.front("Steel", [x - 0.012, 1.238], [x + 0.112, 1.832], y, 0.004, 0.016, 0.001);
+                    s.front("Gloss", [x, 1.25], [x + 0.10, 1.82], y - 0.004, 0.0015, 0.010, 0.);
+                    s.front("Steel", [a + 0.02, z0 + 0.015], [b - 0.02, z0 + 0.215], y, 0.002, 0.004, 0.0005);
                 }
                 let gx = b - 0.06;
                 if glazed {
