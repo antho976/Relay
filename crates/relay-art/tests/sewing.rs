@@ -55,6 +55,14 @@ fn every_kind_of_fold_lies_in_layers_that_do_not_cross() {
     }
 }
 
+/// Past the end of a shoulder folds run far to the side from one row to the next, and there the rows lie closer.
+#[test]
+fn a_gathered_collar_that_reaches_the_shoulders_does_not_cross_itself() {
+    for (body, h) in [("masc=.9, height=1.8", 0.06), ("masc=.1, height=1.75", 0.05)] {
+        laid(&parts(&format!("f = Figure('SK_Man')\nf.human({body}, tris=9000)\nf.add(cloth.frill('neck', h={h}, on=f, folds='gathered'), 'Red')\nf.done()"))[0]);
+    }
+}
+
 #[test]
 fn tiers_lie_one_over_the_other_and_come_out_the_same_each_time() {
     let text = format!("{MAN}f.add(cloth.drape('waist', 1., on=f, tiers=4), 'Veil')\nf.add(cloth.puff(on=f), 'White')\nf.done()");

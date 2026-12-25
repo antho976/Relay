@@ -190,12 +190,11 @@ fn a_clips_ends_are_what_they_are_when_it_plays() {
     let t = Tree::new("ends");
     let shot = |clip: &str, time: f32, x: f32| there(&t.draw(json!({"of": [{"of": "SK_Cart", "clip": clip, "time": time}], "shutter": 1, "camera": {"flat": true, "turn": 0, "tilt": 0, "across": 1, "to": [x, 0, 0.1]}})).1);
     // Two tenths wide, at 2.4 metres a second for a 24th of one, over a metre of 64 pixels.
+    // A pixel gathers over a tent two of them wide, as the plate above has it: most from its middle, a little from the next.
+    let soft = |k: usize| { let u = (k as f32 + 0.5) / 64.; if u < 0.5 { (2. * u).sqrt() - 1. } else { 1. - (2. - 2. * u).sqrt() } };
     let want = |x: usize, way: &dyn Fn(f32) -> f32| (0..200).map(|k| {
         let mid = way((k as f32 + 0.5) / 200. - 0.5) * 0.1;
-        // A pixel's edge is soft: a little of the next is in it.
-        let part = |lo: f32| { let (a, b) = (lo.max(mid - 0.1), (lo + 1. / 64.).min(mid + 0.1)); ((b - a) * 64.).max(0.) };
-        let lo = x as f32 / 64. - 0.5;
-        part(lo) * 0.75 + (part(lo - 1. / 64.) + part(lo + 1. / 64.)) * 0.125
+        (0..64).filter(|j| ((x as f32 + 0.5 + soft(*j)) / 64. - 0.5 - mid).abs() < 0.1).count() as f32 / 64.
     }).sum::<f32>() / 200.;
     type Way = fn(f32) -> f32;
     let cases: [(&str, f32, f32, Way); 6] = [("Go", 0.5, 1.2, |t| t), ("Go", 0., 0., |t| t), ("Go", 1., 2.4, |t| t), ("Stop", 0.5, 1.2, |t| t), ("Stop", 0., 0., |t| t.max(0.)), ("Stop", 1., 2.4, |t| t.min(0.))];
@@ -203,7 +202,7 @@ fn a_clips_ends_are_what_they_are_when_it_plays() {
         let a = shot(clip, time, x);
         for (i, got) in a[32 * 64..33 * 64].iter().enumerate() {
             let want = want(i, &way);
-            assert!((got - want).abs() < 0.09, "{clip} at {time}, pixel {i}: {got} where {want} is right");
+            assert!((got - want).abs() < 0.07, "{clip} at {time}, pixel {i}: {got} where {want} is right");
         }
     }
 }
