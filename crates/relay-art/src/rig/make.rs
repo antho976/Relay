@@ -1115,6 +1115,6 @@ pub(super) fn free(cloth: &relay_mesh::bvh::Bvh, p: V3, out: V3, k: f32) -> impl
         let z = 1. - (*i as f32 + 0.5) / WAYS as f32 * 0.84;
         let (a, r) = (*i as f32 * 2.399_963, (1. - z * z).sqrt());
         let d = add(mul(out, z), add(mul(side, r * a.cos()), mul(up, r * a.sin())));
-        cloth.ray(add(p, mul(out, 0.001 * k)), d, 0.6 * k).is_none()
+        !cloth.meets(add(p, mul(out, 0.001 * k)), d, 0.6 * k)
     })
 }
