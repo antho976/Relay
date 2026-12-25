@@ -124,7 +124,13 @@ pub fn make(f: &Forged) -> Result<Mesh, String> {
     if let Thing::Robot(p) = &f.what { return crate::mech::make(p) }
     let m = f.what.skins().into_iter().nth(f.part as usize).ok_or("no such part")?.1;
     if m.is_empty() { return Err("there is nothing of it in that stuff".into()) }
-    Ok(m.mesh())
+    let mut m = m.mesh();
+    let stuff = f.what.mats().iter().find(|x| x.0 == f.part).map_or("", |x| x.1);
+    if let Some(mark) = match (stuff, &f.what) { ("Blade", _) => Some("mark:ground"), ("Ink" | "White", Thing::Gauge(_)) => Some(crate::tex::bake::PRINT), _ => None } {
+        let all = std::sync::Arc::new(vec![1f32; m.vertices()]);
+        m.set_layer(mark, relay_mesh::Domain::Point, relay_mesh::Data::F32(all));
+    }
+    Ok(m)
 }
 
 /// What a shape is a part of, when it is one of these.

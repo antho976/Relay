@@ -1159,13 +1159,14 @@ impl Engine {
         // What is forged comes out light where there are pictures to hold its fine shape.
         let mut forged = Vec::new();
         if asset.texture.is_some() && !done.full {
-            let is: Vec<bool> = asset.parts.iter().zip(&whole_parts).map(|(p, w)| w.is_none() && crate::forge::light::is(&p.shape)).collect();
+            let is: Vec<bool> = asset.parts.iter().zip(&whole_parts).map(|(p, w)| w.is_none() && crate::forge::light::thins(&p.shape)).collect();
+            let lies: Vec<bool> = asset.parts.iter().zip(&is).map(|(p, is)| *is && crate::forge::light::lies(&p.shape)).collect();
             if is.contains(&true) {
                 let few: Vec<Arc<Mesh>> = parts.par_iter().zip(&is).map(|(p, is)| if *is { Arc::new(crate::forge::light::fewer(p, crate::forge::light::OFF)) } else { p.clone() }).collect();
                 let of = |l: &[Arc<Mesh>]| -> Vec<Mesh> { l.iter().map(|m| Mesh::clone(m)).collect() };
                 let (all, less) = (of(&parts), of(&few));
                 let shown: Vec<bool> = asset.parts.iter().map(|p| asset.texture.as_ref().is_some_and(|t| t.mats.iter().any(|m| m.0 == p.mat))).collect();
-                let told = crate::forge::light::laid_on(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &is, &shown);
+                let told = crate::forge::light::laid_on(&all.iter().collect::<Vec<_>>(), &less.iter().collect::<Vec<_>>(), &lies, &shown);
                 for (i, [on, gone]) in told.into_iter().enumerate().filter(|x| is[x.0]) {
                     let whole = std::mem::replace(&mut parts[i], few[i].clone());
                     if !gone.contains(&true) { whole_parts[i] = Some(whole); continue }

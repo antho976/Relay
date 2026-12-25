@@ -103,6 +103,15 @@ impl Aim {
     }
 }
 
+/// The mean of what falls off from a third of the way out ([`Light::face`]), over a disc.
+const DISC_FALL: f32 = 0.49083;
+
+/// A place from -1 to 1 as it is, made one that lies as often anywhere as a lamp is bright there.
+fn fallen(x: f32) -> f32 {
+    let m = x.abs() * 0.675;
+    (if m < 0.35 { m } else { 1. - 0.65 * (1. - (m - 0.35) / 0.325).max(0.).sqrt() }).copysign(x)
+}
+
 impl Light {
     /// Watts spread evenly over it, as Blender counts them.
     pub fn area(at: V3, to: V3, size: [f32; 2], round: bool, watts: V3) -> Light {
@@ -184,10 +193,15 @@ impl Light {
             let far = d2.sqrt();
             let way = mul(to, 1. / far.max(1e-12));
             let c = -dot(way, n);
-            (c > 1e-5).then(|| Aim { way, far, glow: self.glow, pdf: d2 / (c * area), sole: self.ghost, deep: 0. })
+            let face = self.face(sub(q, self.at));
+            (c > 1e-5 && face > 1e-4).then(|| Aim { way, far, glow: mul(self.glow, face), pdf: d2 / (c * area) * if matches!(self.shape, Shape::Rect { .. }) { face } else { 1. }, sole: self.ghost, deep: 0. })
         };
         match &self.shape {
-            Shape::Rect { a, b, n } => onto(add(self.at, add(mul(*a, u[0] * 2. - 1.), mul(*b, u[1] * 2. - 1.))), *n, 4. * len(*a) * len(*b)),
+            Shape::Rect { a, b, n } => {
+                // More often where it is brighter, so that what it lights is no noisier for that.
+                let u = u.map(|u| u * 2. - 1.).map(|x| if self.seen { x } else { fallen(x) });
+                onto(add(self.at, add(mul(*a, u[0]), mul(*b, u[1]))), *n, 4. * len(*a) * len(*b))
+            }
             Shape::Disc { r, n } => {
                 let ([a, b], [x, y]) = (frame(*n), disc(u));
                 onto(add(self.at, add(mul(a, x * r), mul(b, y * r))), *n, PI * r * r)
@@ -232,6 +246,18 @@ impl Light {
         t * gobo.lets(-dot(way, a) / wide, -dot(way, cross(a, *n)) / wide)
     }
 
+    /// How bright a place `q` from its middle is over how bright it is on the whole. A lamp that is only seen in mirrors is a photographer's: its
+    /// cloth is brightest before the bulb and falls off to its frame, and what shines shows it with no hard edge.
+    fn face(&self, q: V3) -> f32 {
+        if self.seen { return 1. }
+        let fall = |x: f32| ((1. - x.abs()) / 0.65).clamp(0., 1.);
+        match &self.shape {
+            Shape::Rect { a, b, .. } => fall(dot(q, *a) / dot(*a, *a)) * fall(dot(q, *b) / dot(*b, *b)) / (0.675 * 0.675),
+            Shape::Disc { r, .. } => fall(len(q) / r) / DISC_FALL,
+            _ => 1.,
+        }
+    }
+
     /// How far along `way` it is met.
     fn meet(&self, p: V3, way: V3) -> Option<f32> {
         let flat = |n: &V3| {
@@ -260,7 +286,7 @@ impl Light {
     fn chance(&self, p: V3, way: V3, far: f32) -> f32 {
         let flat = |n: &V3, area: f32| far * far / (-dot(way, *n) * area).max(1e-12);
         match &self.shape {
-            Shape::Rect { a, b, n } => flat(n, 4. * len(*a) * len(*b)),
+            Shape::Rect { a, b, n } => flat(n, 4. * len(*a) * len(*b)) * self.face(sub(add(p, mul(way, far)), self.at)),
             Shape::Disc { r, n } => flat(n, PI * r * r),
             Shape::Ball { r } | Shape::Spot { r, .. } => {
                 let to = sub(self.at, p);
@@ -724,7 +750,7 @@ impl Lights {
             }
             // The sun is behind everything there is.
             if let Some(t) = l.meet(p, way).filter(|t| *t < far || far == f32::MAX) {
-                each(mul(l.glow, l.beam(way)), odds.map_or(0., |o| o[i] * l.chance(p, way, t)));
+                each(mul(l.glow, l.beam(way) * if matches!(l.shape, Shape::Rect { .. } | Shape::Disc { .. }) { l.face(sub(add(p, mul(way, t)), l.at)) } else { 1. }), odds.map_or(0., |o| o[i] * l.chance(p, way, t)));
             }
         }
     }
@@ -784,7 +810,8 @@ mod tests {
         let t = |a: V3, b: V3, c: V3, tri| Lit { tri, corners: [a, b, c], area: len(cross(sub(b, a), sub(c, a))) / 2. };
         let (a, b, c, d) = ([-1., -0.5, 2.], [1., -0.5, 2.], [1., 0.5, 2.], [-1., 0.5, 2.]);
         let g = Group::new([5.; 3], vec![t(a, c, b, 0), t(a, d, c, 1)]);
-        let boxed = Light::area([0., 0., 2.], [0.; 3], [2., 1.], false, [5. * PI * 2.; 3]);
+        // One that is seen is as bright all over, as such a surface is.
+        let boxed = Light { seen: true, ..Light::area([0., 0., 2.], [0.; 3], [2., 1.], false, [5. * PI * 2.; 3]) };
         let [x, _] = lit(&all(vec![], vec![g], World::even([0.; 3])), [0.2, 0., 0.]);
         let [y, _] = lit(&all(vec![boxed], vec![], World::even([0.; 3])), [0.2, 0., 0.]);
         assert!((x / y - 1.).abs() < 0.01, "{x} {y}");

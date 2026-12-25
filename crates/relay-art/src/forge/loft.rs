@@ -86,8 +86,9 @@ impl Skin {
                 if len(sub(p[0], p[3])) <= len(sub(p[1], p[2])) * 1.002 { self.tri([a, b, d], [ua, ub, ud], edge); self.tri([a, d, c], [ua, ud, uc], edge) } else { self.tri([a, b, c], [ua, ub, uc], edge); self.tri([b, d, c], [ub, ud, uc], edge) }
             }
             was = now;
-            // A long one that is only laid out goes on beside itself.
-            if !fits && along[j] - start > 0.5 && j + 1 < rings.len() { number = self.next(false); start = along[j] }
+            // A long and narrow one that is only laid out goes on beside itself. A broad one stays whole: a board cut half way
+            // along showed it, for its fine grain fades out at a cut.
+            if !fits && along[j] - start > (4. * (was[m] - was[0])).max(0.5) && j + 1 < rings.len() { number = self.next(false); start = along[j] }
         }
     }
 
