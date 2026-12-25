@@ -3,6 +3,7 @@
 //! rooms on a grid. Each piece is joined as it would be, board by board ([`shop`]); what opens is a part of its own
 //! with its origin on its hinge ([`shop::Mover`]).
 
+pub(crate) mod carpet;
 pub(crate) mod cook;
 pub(crate) mod light;
 pub(crate) mod paint;

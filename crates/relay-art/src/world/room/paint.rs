@@ -48,7 +48,8 @@ pub fn sheen(name: &str) -> Option<Stuff> {
     Some(match name {
         "Drape" => Stuff { through: 0.35, two_sided: Some(true), ..s },
         "Shade" => Stuff { through: 0.6, two_sided: Some(true), ..s },
-        "Blanket" | "Rug" | "Hide" | "Accent" | "Banner" => Stuff { sheen: 0.35, ..s },
+        "Rug" | "Hide" => Stuff { sheen: 0.10, ..s },
+        "Blanket" | "Accent" | "Banner" => Stuff { sheen: 0.35, ..s },
         "Fire" => Stuff { power: Some(1.7), two_sided: Some(false), ..s },
         "Ember" => Stuff { power: Some(1.6), two_sided: Some(false), ..s },
         "Crystal" => Stuff { power: Some(2.), two_sided: Some(false), ..s },
@@ -243,8 +244,8 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Canvas" => Some(canvas(l)),
         "Books" => Some(books(l, style)),
         "Banner" => Some(banner(l)),
-        "Rug" => Some(rug(l)),
-        "Hide" => Some(hide(l)),
+        "Rug" => Some(super::carpet::rug(l)),
+        "Hide" => Some(super::carpet::hide(l)),
         _ => None,
     }
 }
@@ -434,84 +435,4 @@ fn map(l: &Looks) -> Mat {
         Layer { glow: one(c.map(|v| (v * 0.95).min(1.))), mask: Some(heights(0.44, 0.088, 4, 0.0022).max(ring([0., 0.], 0.16, 0.0014)).max(ring([0., 0.], 0.30, 0.0014)).max(ring([0., 0.], 0.31, 0.0008))), ..Default::default() },
         Layer { glow: one([1., 0.46, 0.12]), mask: Some(route.max(marked)), ..Default::default() },
     ] }
-}
-
-/// A rug knotted in rings of border round a field with a medallion; or a plain one with bands at its ends.
-fn rug(l: &Looks) -> Mat {
-    let [x, y] = l.half;
-    let (red, blue, cream, gold) = match l.style.as_str() {
-        "medieval" => (l.cloth.unwrap_or_else(|| h("#5c1f18")), h("#1f2a38"), h("#a5946e"), h("#8d6a32")),
-        "modern" => (l.cloth.unwrap_or_else(|| h("#c2b8a4")), h("#7d776b"), h("#ded6c6"), h("#9a8f7c")),
-        "worn" => (l.cloth.unwrap_or_else(|| h("#6a332a")), h("#3a4148"), h("#9c8f74"), h("#8a734a")),
-        _ => (l.cloth.unwrap_or_else(|| h("#2a2f36")), h("#1c2026"), h("#59626c"), h("#b4622c")),
-    };
-    let mut m = made("cloth", &Look { color: Some(red), weave: "knit".into(), scale: 1.5, wear: 0.2 + 0.4 * l.age, dirt: if l.style == "worn" { 0.6 } else { 0.25 }, age: if l.style == "worn" { 0.7 } else { 0.2 }, seed: l.seed, ..Look::default() }).unwrap_or_default();
-    let round = l.kind == "round";
-    let abs = |f: Field| f.curve(&[[-9., 9.], [0., 0.], [9., 9.]]);
-    let (ax, ay) = (abs(Field::Axis(0)), abs(Field::Axis(1)));
-    // Metres in from its rim.
-    let r = |c: f64| Field::Ball { at: [0., 0., 0.], r: [c, c, 1e3] };
-    let inn = if round { (Field::Num(1.) - r(x)) * x } else { Field::Op { how: crate::tex::field::How::Min, of: vec![Field::Num(x) - ax.clone(), Field::Num(y) - ay.clone()] } };
-    let band = |a: f64, b: f64| inn.clone().step(a - 0.002, a + 0.002) * inn.clone().step(b + 0.002, b - 0.002);
-    let frayed = cloud(0.05, 0.7, 40 + l.seed).step(0.12, 0.32);
-    let mut put = |c: Rgb, f: Field, by: f64| m.layers.push(Layer { color: one(c), mask: Some(f * frayed.clone() * by), ..Default::default() });
-    if l.kind == "plain" {
-        let e = Field::Num(x) - ax.clone();
-        for (a, b, c) in [(0.10, 0.13, cream), (0.16, 0.26, blue), (0.29, 0.32, cream)] { put(c, e.clone().step(a - 0.002, a + 0.002) * e.clone().step(b + 0.002, b - 0.002), 0.9) }
-        return m;
-    }
-    if l.style == "modern" || l.style == "scifi" {
-        // Broad shapes, a few lines.
-        let n = Field::Noise(Pattern { octaves: 2, rough: 0.4, warp: 0.6, ..pat(Kind::Smooth, 1.1, 71 + l.seed) });
-        put(cream, n.clone().step(0.52, 0.53), 0.85);
-        put(blue, n.clone().step(0.62, 0.625), 0.75);
-        put(gold, n.curve(&[[0.445, 0.], [0.45, 1.], [0.462, 1.], [0.467, 0.]]), 0.9);
-        put(blue, band(0., 0.03), 0.8);
-        return m;
-    }
-    let w = x.min(y);
-    let (b0, b1) = (w * 0.09, w * 0.30);
-    put(blue, band(0., b0 * 0.6), 0.92);
-    put(cream, band(b0 * 0.6, b0 * 0.75), 0.9);
-    put(blue, band(b0, b1), 0.92);
-    // Flowers along the border: a wave of discs, with smaller ones between.
-    let mid = (b0 + b1) / 2.;
-    let deep = (b1 - b0) / 2.;
-    let hill = inn.clone().curve(&[[b0, 0.], [mid, 1.], [b1, 0.]]);
-    let p = deep * 2.2;
-    let one_way = |f: Field, o: f64| Field::Wave { of: Box::new(f + Field::Num(o)), period: p };
-    let side = (Field::Num(x) - ax.clone()) - (Field::Num(y) - ay.clone());
-    let near_x = side.clone().step(0.001, -0.001);
-    let run = |o: f64| one_way(ay.clone(), o) * near_x.clone() + one_way(ax.clone(), o) * (Field::Num(1.) - near_x.clone());
-    put(cream, (hill.clone() + run(0.) + Field::Num(-1.)).step(0.42, 0.46), 0.9);
-    put(red, (hill.clone() + run(0.) + Field::Num(-1.)).step(0.66, 0.70), 0.9);
-    put(gold, (hill.clone() + run(p / 2.) + Field::Num(-1.)).step(0.62, 0.66), 0.9);
-    put(cream, band(b1, b1 + b0 * 0.18), 0.9);
-    put(gold, band(b1 + b0 * 0.35, b1 + b0 * 0.45), 0.8);
-    // The field: a medallion in steps, corners that answer it, small figures strewn in rows.
-    let f = inn.clone().step(b1 + b0 * 0.6, b1 + b0 * 0.62);
-    let diamond = |k: f64| (ax.clone() * (1. / (x * k)) + ay.clone() * (1. / (y * k))) + Field::Wave { of: Box::new(ay.clone()), period: w * 0.12 } * 0.05;
-    let small = Field::Wave { of: Box::new(Field::Axis(0) + Field::Num(0.01)), period: w * 0.15 } * Field::Wave { of: Box::new(Field::Axis(1)), period: w * 0.15 };
-    put(gold, f.clone() * small.clone().step(0.86, 0.90), 0.75);
-    put(blue, f.clone() * diamond(0.80).step(1., 0.99), 0.92);
-    put(cream, f.clone() * diamond(0.80).curve(&[[0.88, 0.], [0.89, 1.], [0.915, 1.], [0.925, 0.]]), 0.9);
-    put(red, f.clone() * diamond(0.56).step(1., 0.99), 0.92);
-    put(gold, f.clone() * diamond(0.56).curve(&[[0.84, 0.], [0.86, 1.], [0.90, 1.], [0.92, 0.]]), 0.85);
-    put(cream, f.clone() * diamond(0.30).step(1., 0.98), 0.88);
-    put(blue, f.clone() * diamond(0.20).step(1., 0.98), 0.9);
-    put(gold, f.clone() * diamond(0.08).step(1., 0.95), 0.9);
-    put(blue, f.clone() * diamond(1.28).step(1., 1.01), 0.9);
-    put(cream, f * diamond(1.28).curve(&[[0.955, 0.], [0.96, 1.], [0.985, 1.], [0.99, 0.]]), 0.85);
-    // Each row of knots took the dye a little otherwise.
-    m.layers.push(Layer { color: one([0.62, 0.58, 0.54]), mask: Some(Field::Noise(Pattern { stretch: [14., 1., 1.], rough: 0.6, ..pat(Kind::Fbm, 0.05, 81) }).step(0.45, 0.8) * 0.5), multiply: true, ..Default::default() });
-    if l.age > 0.4 || l.style == "worn" { m.layers.push(Layer { color: one(h("#9d8f74")), mask: Some(cloud(0.5, 0.62, 90 + l.seed).step(0.56, 0.74) * cloud(0.02, 0.7, 91).step(0.3, 0.6) * 0.75), ..Default::default() }) }
-    m
-}
-
-fn hide(l: &Looks) -> Mat {
-    let c = l.cloth.unwrap_or_else(|| h("#6b4a30"));
-    let mut m = made("hair", &Look { color: Some(c), rough: Some(0.85), seed: l.seed, ..Look::default() }).unwrap_or_default();
-    let patch = Field::Noise(Pattern { warp: 0.5, rough: 0.55, ..pat(Kind::Fbm, 0.55, 5 + l.seed) });
-    m.layers.push(Layer { color: Some(Paint::Ramp(cloud(0.012, 0.8, 3), vec![h("#b8a68a"), h("#e0d3ba")])), rough: Some(Field::Num(0.85)), mask: Some((patch + (cloud(0.02, 0.8, 7) + Field::Num(-0.5)) * 0.10).step(0.53, 0.55) * 0.95), ..Default::default() });
-    m
 }
