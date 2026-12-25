@@ -278,10 +278,10 @@ fn nobody_sees_into_a_heavy_neck() {
             for u in -30..=30 { for v in -30..=30 {
                 let on = add(mid, add(mul(side, 3.0 * far * u as f32 / 30.), mul(up, 1.8 * far * v as f32 / 30.)));
                 let from = add(on, mul(to, 3.));
-                // Whether a look ends on the inside of its skin.
+                // Whether a look ends on the inside of its skin, on the neck or on the hump behind it, which may stand over the head's joint.
                 let inside = |from: V3| tree.ray(from, mul(to, -1.), 5.).filter(|h| {
                     let [a, b, c] = tris[h.tri as usize];
-                    own[h.tri as usize] && (a[2] < head[2] + 0.3 * far) && dot(cross(sub(b, a), sub(c, a)), to) < 0.
+                    own[h.tri as usize] && (a[2] < head[2] + 0.3 * far || a[1] > neck[1] + 0.3 * far) && dot(cross(sub(b, a), sub(c, a)), to) < 0.
                 });
                 let Some(h) = tree.ray(from, mul(to, -1.), 5.) else { continue };
                 all += 1;

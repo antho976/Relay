@@ -78,7 +78,7 @@ impl Coat {
         // toward its middle line and to one point, and it lies over or under the next one.
         let much = ease((own.thick / self.hide.size - 0.012) / 0.022);
         let lock = if much > 0. { Some(Lock::of(seed.at, self.hide.size * if own.thick > 0.026 * self.hide.size { 0.058 } else { 0.030 }, c.r.seed)) } else { None };
-        let (over, side) = lock.as_ref().map_or((1., [0.; 3]), |l| (1. + much * (0.42 * l.turn[0] - 0.55 * l.edge * l.edge), mul(l.turn, 0.34 * much)));
+        let (over, side) = lock.as_ref().map_or((1., [0.; 3]), |l| (1. + much * (0.30 * l.turn[0] - 0.45 * l.edge * l.edge), mul(l.turn, 0.20 * much)));
         let (long, high) = (own.long * self.times * (1. + 0.18 * chance(c.r.seed, i, 7)), own.thick * self.times.sqrt() * over * (0.85 + (0.45 - 0.20 * much) * chance(c.r.seed, i, 8)).max(0.3));
         // Neighbours part from each other as the coat does where it is long.
         let stray = mul(drift(mul(seed.at, 1. / (4.5 * c.cm)), c.r.seed + 3), 0.12 + 0.40 * ease(own.thick / (0.05 * self.hide.size)));

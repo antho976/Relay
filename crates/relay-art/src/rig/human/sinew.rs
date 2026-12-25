@@ -302,10 +302,10 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
     if heavy > 0.1 {
         if let Some((p, w)) = place(T, 0.158, 30.) { m.egg(add(p, mul(w, 0.008 * heavy * s)), v(0.082 * wide, 0.034 + 0.022 * heavy, 0.060 + 0.014 * heavy), [18., 0., -20.], 0.055 * s, true) }
     }
-    // The spine's own points, down between the two blades.
+    // The spine's own points, down between the two blades: broad and low, for a mesh makes a torn crest of small ones.
     for i in 0..9 {
         let d = -0.01 + 0.031 * i as f32;
-        if let Some((p, _)) = place(T, d, 180.) { let r = 0.012 * bare * (1. - 0.05 * i as f32); m.egg(add(p, mul(sp.way(d, 180.), 0.004 * s * bare)), v(r, r * 0.9, r * 1.15), [0.; 3], 0.012 * s, false) }
+        if let Some((p, _)) = place(T, d, 180.) { let r = 0.019 * bare * (1. - 0.05 * i as f32); m.egg(add(p, mul(sp.way(d, 180.), -0.006 * s * bare)), v(r, r * 0.9, r * 1.1), [0.; 3], 0.022 * s, false) }
     }
     // ---- the gut: it hangs from under the ribs over whatever holds the breeches up
     if x.gut > 0. {

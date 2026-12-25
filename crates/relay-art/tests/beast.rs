@@ -349,6 +349,22 @@ fn an_eye_looks_past_its_own_nose() {
     }
 }
 
+/// Bald or in its coat, coarse or fine, a beast keeps both its ears: nothing carved into them cuts them off.
+#[test]
+fn a_beast_keeps_its_ears() {
+    use relay_art::rig::beast::{build::BeastRecipe, coat::Hide};
+    for kind in ["bear", "boar", "wolf", "lion"] { for more in ["fur=0", "fur=0, tris=12000", "bulk=.7, seed=5, fur=0"] {
+        let h = Hide::new(&BeastRecipe::of(kind).unwrap()).unwrap();
+        let f = made(&format!("f = Figure('SK_A')\nf.beast('{kind}', {more})\nf.done()\n")).remove(0);
+        let ([along, ..], root) = (h.head.ear_axes(), h.head.ear_root());
+        for side in [1f32, -1.] {
+            let up = f.mesh.positions.iter().map(|p| p.map(|x| x / h.size)).filter(|q| q[0] * side > 0.).map(|q| sub([q[0].abs(), q[1], q[2]], root))
+                .filter(|d| len(*d) < 1.3 * h.head.ear_long()).map(|d| (0..3).map(|k| d[k] * along[k]).sum::<f32>() / h.head.ear_long()).fold(0f32, f32::max);
+            assert!(up > 0.7, "{kind}, {more}: its ear at side {side} ends {up:.2} of the way up");
+        }
+    } }
+}
+
 /// An ear is not cut out of tin: long hair goes out over its edge, and none long enough for a strip lies in its hollow.
 #[test]
 fn hair_grows_over_an_ears_edge() {

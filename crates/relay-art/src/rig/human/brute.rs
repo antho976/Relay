@@ -146,7 +146,7 @@ impl Brute {
         q[1] += 0.55 * about(p, [0., -9.6, -9.0], [3.4, 3., 0.95]);
         q[1] -= 0.50 * about(p, [0.9, -9.6, -10.6], [2.0, 3., 1.5]);
         // The nape goes on into the hump: it does not tuck in under the skull as if the head were set on.
-        q[1] += 1.5 * about(p, [0., 7.5, -5.5], [6.0, 5.0, 5.0]);
+        q[1] += 0.7 * about(p, [0., 7.5, -5.5], [6.0, 5.0, 5.0]);
         q[0] += 0.8 * about(p, [4.6, 4.5, -6.0], [3.4, 5.0, 4.4]);
         // ---- the nose
         let [broad, out, down, flat] = [self.nose[0], self.nose[1], self.nose[2], self.nose[3]];
