@@ -130,6 +130,8 @@ pub fn bed(s: &mut Shop, p: &Piece) {
                             s.board("Wood", [-x + l - 0.002, v - 0.018, z - 0.075], [x - l + 0.002, v + 0.018, z + 0.065]);
                             s.board("Wood", [-x + l - 0.002, v - 0.018, z + tall - 0.055], [x - l + 0.002, v + 0.018, z + tall]);
                             s.boards("Wood", [-x + l, v - 0.008, z + 0.060], [x - l, v + 0.008, z + tall - 0.050], 0, 5, 0.004, 0.);
+                            // Tongues between them: no light comes through.
+                            s.board("Wood", [-x + l, v - 0.003, z + 0.060], [x - l, v + 0.003, z + tall - 0.050]);
                         }
                     }
                     s.board("Wood", [x - 0.044, -y + 0.55, h - 0.24], [x - 0.012, y - l + 0.002, h - 0.17]);
