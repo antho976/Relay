@@ -14,7 +14,7 @@ pub static AXE: Table = Table {
     nums: &[("long", 0.2, 2.2), ("edge", 0.04, 0.5), ("reach", 0.04, 0.4), ("thick", 0.016, 0.06), ("ground", 0.002, 0.04)],
     words: &[("haft", STUFFS), ("wrap", WRAPS), ("poll", POLLS), ("top", TOPS)],
     sorts: &[
-        Sort { name: "hatchet", also: &["hand"], nums: &[0.40, 0.092, 0.105, 0.030, 0.011], words: &["wood", "none", "hammer", "none"] },
+        Sort { name: "hatchet", also: &["hand"], nums: &[0.40, 0.098, 0.118, 0.029, 0.011], words: &["wood", "none", "hammer", "none"] },
         Sort { name: "bearded", also: &["viking", "skeggox"], nums: &[0.72, 0.185, 0.135, 0.032, 0.013], words: &["wood", "leather", "flat", "none"] },
         Sort { name: "francisca", also: &["throwing"], nums: &[0.44, 0.120, 0.140, 0.029, 0.011], words: &["wood", "none", "none", "none"] },
         Sort { name: "broad", also: &["dane", "danish"], nums: &[1.25, 0.270, 0.190, 0.033, 0.014], words: &["wood", "leather", "none", "none"] },
@@ -35,9 +35,9 @@ fn cut(kind: &str, back: f32, x0: f32, r: f32, h: f32, e: f32) -> Cut {
     let q = r - x0;
     match kind {
         "hatchet" => Cut {
-            low: by(vec![held(-e), (eye * 0.5, [0., -e * 1.12]), (eye, [x0, -e * 0.92]), (0.62, [x0 + q * 0.42, -h * 0.30]), (1., [r * 0.955, -h * 0.60])]),
-            top: by(vec![held(e), (eye * 0.5, [0., e * 1.04]), (eye, [x0, e]), (0.62, [x0 + q * 0.42, e * 1.02]), (1., [r * 0.965, h * 0.40])]),
-            edge: Way::new(&[[r * 0.955, -h * 0.60], [r * 0.995, -h * 0.36], [r * 1.008, -h * 0.10], [r * 0.998, h * 0.17], [r * 0.965, h * 0.40]]),
+            low: by(vec![held(-e * 0.80), (eye * 0.5, [0., -e * 0.98]), (eye, [x0, -e * 0.72]), (0.62, [x0 + q * 0.42, -e * 0.62]), (0.84, [x0 + q * 0.74, -h * 0.40]), (1., [r * 0.93, -h * 0.66])]),
+            top: by(vec![held(e * 0.80), (eye * 0.5, [0., e * 0.96]), (eye, [x0, e * 0.86]), (0.62, [x0 + q * 0.42, e * 0.84]), (1., [r * 0.975, h * 0.34])]),
+            edge: Way::new(&[[r * 0.93, -h * 0.66], [r * 0.985, -h * 0.42], [r * 1.008, -h * 0.16], [r * 1.004, h * 0.10], [r * 0.975, h * 0.34]]),
         },
         "bearded" => Cut {
             low: by(vec![held(-e), (eye * 0.5, [0., -e * 1.42]), (eye, [x0, -e * 0.92]), (0.56, [x0 + q * 0.30, -e * 0.60]), (0.74, [x0 + q * 0.47, -h * 0.26]), (0.88, [x0 + q * 0.60, -h * 0.53]), (1., [r * 0.80, -h * 0.70])]),
@@ -46,7 +46,7 @@ fn cut(kind: &str, back: f32, x0: f32, r: f32, h: f32, e: f32) -> Cut {
         },
         "francisca" => Cut {
             low: by(vec![held(-e), (eye * 0.5, [0., -e * 1.1]), (eye, [x0, -e * 0.80]), (0.62, [x0 + q * 0.40, e * 0.05]), (0.84, [x0 + q * 0.72, -h * 0.02]), (1., [r * 0.90, -h * 0.20])]),
-            top: by(vec![held(e), (eye * 0.5, [0., e * 1.05]), (eye, [x0, e * 1.10]), (0.62, [x0 + q * 0.42, e * 1.9]), (0.84, [x0 + q * 0.76, h * 0.56]), (1., [r * 0.99, h * 0.80])]),
+            top: by(vec![held(e), (eye * 0.5, [0., e * 1.05]), (eye, [x0, e * 1.04]), (0.62, [x0 + q * 0.42, e * 1.30]), (0.84, [x0 + q * 0.76, h * 0.52]), (1., [r * 0.99, h * 0.80])]),
             edge: Way::new(&[[r * 0.90, -h * 0.20], [r * 0.975, h * 0.06], [r * 1.0, h * 0.32], [r * 1.005, h * 0.57], [r * 0.99, h * 0.80]]),
         },
         "broad" => Cut {
@@ -60,9 +60,9 @@ fn cut(kind: &str, back: f32, x0: f32, r: f32, h: f32, e: f32) -> Cut {
             edge: Way::new(&(0..=10).map(|i| { let s = i as f32 / 5. - 1.; [r * (1. - 0.26 * s * s), h * 0.50 * s] }).collect::<Vec<_>>()),
         },
         _ => Cut {
-            low: by(vec![held(-e), (eye * 0.5, [0., -e * 1.16]), (eye, [x0, -e * 0.98]), (0.62, [x0 + q * 0.42, -e * 1.12]), (1., [r * 0.975, -h * 0.54])]),
-            top: by(vec![held(e), (eye * 0.5, [0., e * 1.02]), (eye, [x0, e]), (0.62, [x0 + q * 0.42, e * 1.04]), (1., [r * 0.975, h * 0.46])]),
-            edge: Way::new(&[[r * 0.975, -h * 0.54], [r * 1.0, -h * 0.28], [r * 1.008, -h * 0.04], [r * 1.0, h * 0.22], [r * 0.975, h * 0.46]]),
+            low: by(vec![held(-e * 0.84), (eye * 0.5, [0., -e * 1.04]), (eye, [x0, -e * 0.84]), (0.62, [x0 + q * 0.42, -e * 0.92]), (1., [r * 0.965, -h * 0.58])]),
+            top: by(vec![held(e * 0.84), (eye * 0.5, [0., e * 0.98]), (eye, [x0, e * 0.86]), (0.62, [x0 + q * 0.42, e * 0.92]), (1., [r * 0.975, h * 0.48])]),
+            edge: Way::new(&[[r * 0.965, -h * 0.58], [r * 0.998, -h * 0.30], [r * 1.008, -h * 0.04], [r * 1.0, h * 0.24], [r * 0.975, h * 0.48]]),
         },
     }
 }
@@ -105,33 +105,39 @@ fn make(a: &Arm, o: &mut Make) {
     let wall = if wedge { 0.0070f32 } else { 0.0052 };
     let x0 = rx + wall;
     let poll = a.w("poll");
-    let back = match poll { "hammer" => x0 + thick * 0.85, _ => x0 + 0.001 };
+    let back = match poll { "hammer" => x0 + thick * 0.85, "none" => x0 + e * 0.30, _ => x0 + 0.001 };
     let c = cut(kind, back, x0, reach, edge, e);
-    let thin = if kind == "broad" { 0.0019 } else if matches!(kind, "hatchet" | "felling") { 0.0052 } else { 0.0028 };
+    let thin = if kind == "broad" { 0.0019 } else if wedge { 0.0030 } else { 0.0028 };
     let double = kind == "double";
     let at_uv = |u: f32, v: f32| -> V2 {
         // The back of the eye is a straight line up.
         let held = Way::new(&[c.low.at(0.), c.top.at(0.)]);
         super::body::between(&held, &c.edge, &c.low, &c.top, u, v)
     };
+    // Broad over the haft, then drawn out into the cheeks in one soft slope; round behind it, or a block to strike with.
+    let thick_at = |x: f32| -> f32 {
+        let full = ry + wall;
+        if x < 0. {
+            let s = (-x / back).clamp(0., 1.);
+            return if poll == "hammer" { full * mix(1., 0.94, ease(s / 0.5)) } else { (full * (1. - s * s).max(0.).powf(0.5)).max(0.0012) };
+        }
+        let q = ((x - rx * 0.3) / (reach - rx * 0.3)).clamp(0., 1.);
+        let cheek = if wedge { mix(full * 0.90, thin, q.powf(0.80)) } else { mix(ry * 0.62 + 0.0022, thin, 1. - (1. - q).powf(3.2)) };
+        let k = (x / (x0 * if wedge { 2.0 } else { 1.52 })).clamp(0., 1.);
+        cheek + (full - cheek).max(0.) * (1. + (PI * k).cos()) / 2.
+    };
     let half = |u: f32, v: f32| -> f32 {
         let [x, _] = at_uv(u, v);
-        let eye = { let k = x / (x0 + 0.0015); (ry + wall) * (1. - k * k).max(0.).powf(0.42) };
-        let q = ((x - rx * 0.6) / (reach - rx * 0.6)).clamp(0., 1.);
-        let neck = if wedge { ry + wall * 0.25 } else { ry * 0.62 + 0.0022 };
-        let cheek = mix(neck, thin, if wedge { 1. - (1. - q).powf(1.9) } else { 1. - (1. - q).powf(3.2) });
-        // A poll nearly as broad as the eye, with a waist before its face.
-        let hind = if x < 0. && back > x0 + 0.004 { let s = (-x / back).clamp(0., 1.); (ry + wall) * (0.74 + 0.20 * ease((s - 0.70) / 0.2)) } else { 0. };
-        let body = if x < 0. { hind } else { cheek };
-        (eye.powi(6) + body.powi(6)).powf(1. / 6.).max(0.0012)
+        thick_at(x)
     };
     let k = a.d();
     let count = |n: f32| -> usize { ((n * k).round() as usize).max(3) };
     let start = if double { 0.26f32 } else { 0.36 };
-    let mut us = steps(0., start, count(12.));
-    us.extend(steps(start, 1., count(26.)).into_iter().skip(1));
+    // Closer where it is round behind, and where the eye goes over into the cheeks.
+    let mut us: Vec<f32> = steps(0., 1., count(16.)).iter().map(|k| start * if double { *k } else { 1. - (PI / 2. * k).cos() * (1. - 0.25 * k) }).collect();
+    us.extend(steps(0., 1., count(30.)).iter().skip(1).map(|k| start + (1. - start) * k.powf(1.25)));
     let room = if wedge { [0.52f32, 0.93] } else { [0.60, 0.95] };
-    let sides = [if double { None } else { Some(Side::eased(0.0016)) }, Some(Side::sharp(a.n("ground"))), Some(Side::eased(0.0011)), Some(Side::eased(0.0011))];
+    let sides = [if double || poll == "none" { None } else { Some(Side::eased(if poll == "hammer" { 0.0030 } else { 0.0016 })) }, Some(Side::sharp(a.n("ground"))), Some(Side::eased(0.0011)), Some(Side::eased(0.0011))];
     let plate = Plate { at: &at_uv, half: &half, us, vs: steps(0., 1., count(20.)), sides, room: (a.fine() == 2).then_some(room), leaf: 0., kin: 0 };
     let c0 = mid(at)[0];
     let m = o.of("Blade");
@@ -139,33 +145,22 @@ fn make(a: &Arm, o: &mut Make) {
     plate.draw(m, &|p| [p[0] + c0, p[1], p[2] + at]);
     if double { plate.draw(m, &|p| [c0 - p[0], p[1], p[2] + at]) }
     // ---- its back
-    if poll == "hammer" {
-        // A struck face, rounded over.
-        let (y, z) = ((ry + wall) * 0.92, e * 0.96);
-        let rows = [(0.004f32, 0.90f32), (0.0005, 1.0), (-0.0045, 1.03), (-0.0075, 0.97), (-0.0090, 0.82), (-0.0094, 0.50)];
-        let l: Vec<V3> = rows.iter().map(|r| [c0 - back + r.0, 0., at]).collect();
-        let whole = rows[0].0 - rows[5].0;
-        o.of("Blade").sweep(&l, [0., 1., 0.], &|k| { let x = rows[0].0 - k * whole; let s = rows.iter().min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs())).map_or(1., |r| r.1); super::body::oval(y * s, z * s, 0.42, a.many(40, 12)) }, Kind::Soft(20), true);
-    }
     if poll == "spike" {
         let l: Vec<V3> = (0..=10).map(|i| { let x = i as f32 / 10.; [c0 - x0 * 0.7 - reach * 0.62 * x, 0., at - edge * 0.16 * x * x] }).collect();
         spike(o.of("Blade"), &l, [0., 1., 0.], [0.0085, e * 0.72], 0.2);
     }
-    if poll == "none" && !double {
-        // A nib on the back of the eye.
-        o.of("Blade").turned([c0 - x0 + 0.001, 0., at], [-1., 0., 0.], [0., 0., 1.], &[[e * 1.02, -0.006], [e * 0.98, -0.0015], [e * 0.86, 0.0030], [e * 0.62, 0.0070], [e * 0.30, 0.0098], [0., 0.0106]], a.many(32, 10), (ry + wall) * 0.80 / e, Kind::Soft(20));
-    }
     // ---- over it
     h.with(|s| {
         let wide = rx * 0.58;
-        if a.fine() > 0 { langets(o, s, a, at - e * 1.05, at - e * 1.05 - long * if a.fine() == 2 { 0.20 } else { 0.15 }, wide) }
+        if a.fine() > 0 { langets(o, s, a, at - e * 1.05, at - e * 1.05 - long * if a.fine() == 2 { 0.20 } else { 0.15 }, wide, if kind == "bearded" { e * 0.5 } else { 0. }) }
         let (n, fine) = (a.many(24, 10), a.fine());
         let trim: &'static str = if fine == 0 { "Iron" } else { "Brass" };
         match top {
             "spike" => {
                 let m = o.of("Blade");
-                let z = high - 0.002;
-                m.turned([c0, 0., z], [0., 0., 1.], [1., 0., 0.], &[[rx * 1.16, -0.004], [rx * 1.20, 0.], [rx * 1.05, 0.004], [rx * 0.72, 0.009], [rx * 0.66, 0.014]], n, h.ry / h.rx, Kind::Angle);
+                // On the head itself, whatever of the haft comes through it inside.
+                let z = (at + e * if double { 1.18 } else { 1.0 }).min(high - 0.002);
+                m.turned([c0, 0., z], [0., 0., 1.], [1., 0., 0.], &super::body::smooth(&[[rx * 1.16, -0.005], [rx * 1.24, -0.001], [rx * 1.20, 0.004], [rx * 0.98, 0.0075], [rx * 0.76, 0.0110], [rx * 0.60, 0.0125]], 3), n, h.ry / h.rx, Kind::Angle);
                 spike(m, &super::body::line([c0, 0., z + 0.010], [c0, 0., z + 0.010 + edge * 0.44], 10), [1., 0., 0.], [rx * 0.62, ry * 0.66], 0.25);
             }
             "cap" => o.of(trim).turned([c0, 0., high - 0.001], [0., 0., 1.], [1., 0., 0.], &[[rx * 1.10, -0.004], [rx * 1.16, 0.001], [rx * 1.02, 0.006], [rx * 0.55, 0.012], [0., 0.014]], n, h.ry / h.rx, Kind::Angle),
@@ -180,7 +175,7 @@ fn make(a: &Arm, o: &mut Make) {
             for side in [-1f32, 1.] {
                 let r = (e * 0.34).min(0.0092);
                 // On the highest of what is under it.
-                let top = (0..=8).map(|i| { let x = r * 1.3 * (i as f32 / 4. - 1.); let (eye, body) = { let k = x / (x0 + 0.0015); ((ry + wall) * (1. - k * k).max(0.).powf(0.42), { let q = ((x - rx * 0.6) / (reach - rx * 0.6)).clamp(0., 1.); let neck = if wedge { ry + wall * 0.25 } else { ry * 0.62 + 0.0022 }; if x < 0. { 0. } else { mix(neck, thin, if wedge { 1. - (1. - q).powf(1.9) } else { 1. - (1. - q).powf(3.2) }) } }) }; (eye.powi(6) + body.powi(6)).powf(1. / 6.) }).fold(0f32, f32::max);
+                let top = (0..=8).map(|i| thick_at(r * 1.3 * (i as f32 / 4. - 1.))).fold(0f32, f32::max);
                 set(o, a, [c0, side * top, at], [0., side, 0.], r, 0.012);
             }
             band(o.of("Brass"), s, at - e * 1.05 - long * 0.20 - 0.018, a, 2);

@@ -26,11 +26,11 @@ pub static HALBERD: Table = Table {
     nums: &[("long", 0.9, 3.5), ("blade", 0.1, 0.9), ("wide", 0.03, 0.4), ("spike", 0., 0.6), ("thick", 0.018, 0.05)],
     words: &[("haft", STUFFS), ("wrap", WRAPS), ("foot", &["spike", "cap"])],
     sorts: &[
-        Sort { name: "halberd", also: &["swiss"], nums: &[2.05, 0.270, 0.175, 0.36, 0.033], words: &["wood", "none", "spike"] },
+        Sort { name: "halberd", also: &["swiss"], nums: &[2.05, 0.270, 0.175, 0.36, 0.033], words: &["wood", "leather", "spike"] },
         Sort { name: "poleaxe", also: &["pollaxe"], nums: &[1.75, 0.190, 0.135, 0.24, 0.032], words: &["wood", "leather", "spike"] },
         Sort { name: "glaive", also: &["naginata", "guandao"], nums: &[2.10, 0.520, 0.072, 0., 0.032], words: &["wood", "leather", "cap"] },
-        Sort { name: "partisan", also: &["spontoon"], nums: &[2.05, 0.420, 0.110, 0., 0.031], words: &["wood", "none", "cap"] },
-        Sort { name: "bill", also: &["hook", "voulge"], nums: &[2.00, 0.330, 0.090, 0.24, 0.032], words: &["wood", "none", "spike"] },
+        Sort { name: "partisan", also: &["spontoon"], nums: &[2.05, 0.420, 0.110, 0., 0.031], words: &["wood", "cord", "cap"] },
+        Sort { name: "bill", also: &["hook", "voulge"], nums: &[2.00, 0.330, 0.090, 0.24, 0.032], words: &["wood", "leather", "spike"] },
     ],
     make: halberd,
 };
@@ -84,14 +84,6 @@ fn leaf(u: f32, root: f32, at: f32, full: f32) -> f32 {
     if u < at { mix(root, 1., ease(u / at)) } else { let x = (u - at) / (1. - at); (1. - x.powf(full)).max(0.) }
 }
 
-/// Where a round socket goes over into a blade: a tongue that starts as round as that and ends in the ridge.
-fn neck(m: &mut Body, z: f32, r: f32, high: f32, thick: f32, n: usize) {
-    m.sweep(&super::body::line([0., 0., z - 0.002], [0., 0., z + high], 12), [1., 0., 0.], &|k| {
-        let q = ease(k);
-        super::body::oval(mix(r, 0.0010, ease(k.powf(0.86))), mix(r * 0.94, thick * 0.90, q), mix(1., 1.25, q), n)
-    }, Kind::Soft(0), true);
-}
-
 /// A barbed head: two halves of one forging, each from the ridge to its edge and back to a barb. `(where its barbs are cut in, its point)`.
 pub fn barbed(m: &mut Body, x: f32, [root, top]: V2, wide: f32, sweep: f32, thick: f32, n: usize) {
     for s in [-1f32, 1.] {
@@ -101,23 +93,36 @@ pub fn barbed(m: &mut Body, x: f32, [root, top]: V2, wide: f32, sweep: f32, thic
     }
 }
 
-/// A socket on the pole from `z` up to where a blade begins, `h` high.
-fn socket(o: &mut Make, a: &Arm, h: &Haft, z: f32, high: f32, neck: f32) {
+/// A socket on the pole from `z` up to where a blade begins, `h` high; and over that, in the same skin, its tongue up the blade's
+/// ridge, so `(high, half as thick as the blade is there)`: it starts as round as the socket and ends in the ridge.
+fn socket(o: &mut Make, a: &Arm, h: &Haft, z: f32, high: f32, neck: f32, tongue: Option<V2>) {
     let fine = a.fine();
     let n = a.many(48, 10);
     let q = h.rx + 0.0022;
     let m = o.of("Steel");
     m.held = 0.;
-    let p = [[q - 0.0016, 0.], [q + 0.0010, 0.0006], [q + 0.0016, 0.003], [q + 0.0010, 0.0065], [q, 0.008], [mix(q, neck, 0.30), high * 0.42], [mix(q, neck, 0.72), high * 0.70], [neck, high * 0.90], [neck, high]];
-    m.turned([0., 0., z], [0., 0., 1.], [1., 0., 0.], &p, n, 0.94, Kind::Angle);
+    let mut p: Vec<[f32; 4]> = [[q - 0.0016, 0.], [q + 0.0010, 0.0006], [q + 0.0016, 0.003], [q + 0.0010, 0.0065], [q, 0.008], [mix(q, neck, 0.30), high * 0.42], [mix(q, neck, 0.72), high * 0.70], [mix(q, neck, 0.95), high * 0.88], [neck, high]].iter().map(|[r, z]| [*z, *r, *r * 0.94, 1.]).collect();
+    if let Some([up, thick]) = tongue {
+        for k in steps(0., 1., a.many(14, 6)).into_iter().skip(1) { let s = ease(k); p.push([high + up * k, mix(neck, 0.0010, ease(k.powf(0.86))), mix(neck * 0.94, thick, s), mix(1., 1.25, s)]) }
+    }
+    let line: Vec<V3> = p.iter().map(|p| [0., 0., z + p[0]]).collect();
+    let whole = p[p.len() - 1][0];
+    m.sweep(&line, [1., 0., 0.], &|k| {
+        let x = k * whole;
+        let i = p.partition_point(|p| p[0] < x - 1e-6).clamp(1, p.len() - 1);
+        let t = ((x - p[i - 1][0]) / (p[i][0] - p[i - 1][0])).clamp(0., 1.);
+        let [r, y, s] = [1, 2, 3].map(|j| mix(p[i - 1][j], p[i][j], t));
+        super::body::oval(r, y, s, n)
+    }, Kind::Angle, true);
     // The rivet through it.
-    for s in [-1f32, 1.] { o.of(if fine == 0 { "Iron" } else { "Brass" }).dome([0., s * q * 0.95, z + high * 0.22], [0., s, 0.], 0.0042, 0.0030, a.many(12, 6)) }
+    for s in [-1f32, 1.] { o.of(if fine == 0 { "Iron" } else { "Brass" }).dome([0., s * q * 0.95, z + high * 0.22], [0., s, 0.], 0.0042, 0.0030, a.many(16, 6)) }
     if fine > 0 {
         let b = o.of("Brass");
         let r = |t: f32| mix(q, neck, ((t - 0.05) / 0.85).clamp(0., 1.)) + 0.0004;
-        for t in if fine == 1 { vec![0.92f32] } else { vec![0.44, 0.92] } {
+        for t in if fine == 1 { vec![0.84f32] } else { vec![0.42, 0.84] } {
             let r = r(t);
-            b.turned([0., 0., z + high * t - 0.006], [0., 0., 1.], [1., 0., 0.], &[[r - 0.002, 0.], [r + 0.0022, 0.001], [r + 0.0036, 0.0035], [r + 0.0022, 0.006], [r + 0.0052, 0.0085], [r + 0.0022, 0.011], [r - 0.002, 0.012]], n, 0.96, Kind::Angle);
+            // Two rounded rings, the upper one the smaller.
+            b.turned([0., 0., z + high * t - 0.006], [0., 0., 1.], [1., 0., 0.], &[[r - 0.002, 0.], [r + 0.0018, 0.0003], [r + 0.0036, 0.0016], [r + 0.0042, 0.0033], [r + 0.0036, 0.0050], [r + 0.0020, 0.0064], [r + 0.0024, 0.0074], [r + 0.0032, 0.0088], [r + 0.0024, 0.0102], [r + 0.0008, 0.0112], [r - 0.002, 0.0114]], n, 0.95, Kind::Soft(0));
         }
     }
 }
@@ -140,12 +145,11 @@ fn spear(a: &Arm, o: &mut Make) {
     h.draw(a, o);
     h.foot(a, o, if a.w("foot") == "spike" { 0.085 } else { 0. });
     let neck = (thick * 0.36).min(wide * 0.9);
-    socket(o, a, &h, foot, sock, neck);
     let t = (neck * 0.80).min(0.0085);
-    if !matches!(kind, "trident" | "pike") { self::neck(o.of("Steel"), z0, neck, blade * 0.24, t * 0.94, a.many(28, 10)) }
+    socket(o, a, &h, foot, sock, neck, (!matches!(kind, "trident" | "pike")).then_some([blade * 0.24, t * 0.86]));
     let m = o.of("Blade");
     let id = |p: V3| p;
-    let room = (fine == 2).then_some([0.12f32, 0.62]);
+    let room = (fine == 2 && kind != "javelin").then_some([0.12f32, 0.62]);
     let us = along(a.many(26, 8));
     let edge = |k: f32| (wide * 0.30).min(0.0085) * k;
     let (n2, zz) = (a.many(5, 3), |u: f32| -> V2 { [0., z0 - 0.004 + (blade + 0.004) * u] });
@@ -154,18 +158,18 @@ fn spear(a: &Arm, o: &mut Make) {
             // One forging: a tine up the middle, and one bar bent up on either side of it, all drawn out to barbed points.
             let w = wide - 0.012;
             let head = 0.082f32;
-            let deep = 0.046f32;
             let side_top = tip - blade * 0.10;
-            let r = |k: f32| -> V2 { [mix(0.0092, 0.0052, k), mix(0.0100, 0.0050, k)] };
+            let r = |k: f32| -> V2 { [mix(0.0104, 0.0042, k.powf(0.8)), mix(0.0112, 0.0042, k.powf(0.8))] };
+            let base = z0 + 0.012;
             for s in [-1f32, 1.] {
-                // A quarter of an oval out and up, then straight.
-                let mut l: Vec<V3> = (0..=a.many(16, 7)).map(|i| { let g = PI / 2. * i as f32 / a.many(16, 7) as f32; [s * w * g.sin().powf(0.92), 0., z0 + 0.006 + deep * (1. - g.cos())] }).collect();
-                l.extend(steps(z0 + 0.006 + deep, side_top - head * 0.62, a.many(7, 3)).into_iter().skip(1).map(|z| [s * w, 0., z]));
-                m.sweep(&l, [0., 1., 0.], &|k| { let [x, y] = r(k); super::body::oval(y, x * mix(1.25, 1., ease(k / 0.35)), 0.86, a.many(16, 8)) }, Kind::Soft(0), true);
+                // One curve that leaves the middle level and turns upright little by little.
+                let (n, up) = (a.many(30, 10), side_top - head * 0.62 - base);
+                let l: Vec<V3> = (0..=n).map(|i| { let g = PI / 2. * i as f32 / n as f32; [s * w * g.sin().powf(0.78), 0., base + up * (1. - g.cos().max(0.).powf(0.62))] }).collect();
+                m.sweep(&l, [0., 1., 0.], &|k| { let [x, y] = r(k); super::body::oval(y, x * mix(1.20, 1., ease(k / 0.35)), 0.86, a.many(18, 8)) }, Kind::Soft(0), true);
             }
             m.sweep(&super::body::line([0., 0., z0 - 0.004], [0., 0., tip - head * 1.12 * 0.62], a.many(10, 4)), [0., 1., 0.], &|k| { let [x, y] = r(k); super::body::oval(y * 1.06, x * mix(1.35, 1.04, ease(k / 0.2)), 0.86, a.many(16, 8)) }, Kind::Soft(0), true);
             for (x, top, k) in [(0f32, tip, 1.12f32), (-w, side_top, 1.), (w, side_top, 1.)] { barbed(m, x, [top - head * k * 0.72, top], 0.0175 * k, head * k * 0.28, 0.0064, a.many(14, 6)) }
-            if fine > 0 { o.of("Brass").turned([0., 0., z0 + 0.004], [0., -1., 0.], [0., 0., 1.], &[[0.0140, 0.006], [0.0140, 0.0098], [0.0120, 0.0112], [0.0098, 0.0112]], a.many(24, 10), 1., Kind::Angle); o.of("Brass").turned([0., 0., z0 + 0.004], [0., 1., 0.], [0., 0., 1.], &[[0.0140, 0.006], [0.0140, 0.0098], [0.0120, 0.0112], [0.0098, 0.0112]], a.many(24, 10), 1., Kind::Angle); for s in [-1f32, 1.] { if fine == 2 { o.of("Gem").gem([0., s * 0.0100, z0 + 0.004], [0., s, 0.], [0.0096; 2], 0.0052, true) } else { o.of("Steel").dome([0., s * 0.0098, z0 + 0.004], [0., s, 0.], 0.0094, 0.0034, a.many(16, 8)) } } }
+            if fine > 0 { o.of("Brass").turned([0., 0., base], [0., -1., 0.], [0., 0., 1.], &[[0.0140, 0.004], [0.0140, 0.0104], [0.0132, 0.0116], [0.0116, 0.0120], [0.0098, 0.0114]], a.many(32, 10), 1., Kind::Angle); o.of("Brass").turned([0., 0., base], [0., 1., 0.], [0., 0., 1.], &[[0.0140, 0.004], [0.0140, 0.0104], [0.0132, 0.0116], [0.0116, 0.0120], [0.0098, 0.0114]], a.many(32, 10), 1., Kind::Angle); for s in [-1f32, 1.] { if fine == 2 { o.of("Gem").gem([0., s * 0.0110, base], [0., s, 0.], [0.0096; 2], 0.0052, true) } else { o.of("Steel").dome([0., s * 0.0108, base], [0., s, 0.], 0.0094, 0.0034, a.many(16, 8)) } } }
         }
         "pike" => {
             // Four-square from its shoulder to its point.
@@ -179,6 +183,16 @@ fn spear(a: &Arm, o: &mut Make) {
             let (at, full, root) = match kind { "winged" => (0.20, 1.75, 0.42), "javelin" => (0.24, 1.5, 0.40), _ => (0.30, 1.9, 0.34) };
             let side = |u: f32| wide * leaf(u, root * neck / (wide * root).max(neck), at, full).max(0.);
             Leaf { mid: &zz, left: &side, right: &side, thick: &|u| mix(t, 0.0012, u.powf(1.7)), level: true, ground: edge(1.), hollow: 0.6, back: None, us, room, leaf: 0.92, kin: 0 }.draw(m, n2, &id);
+            if fine == 2 && kind == "javelin" {
+                // Too narrow for a pattern: gold let in along the ridge, and two leaves of it that spring from there.
+                let y = |u: f32| mix(t, 0.0012, u.powf(1.7)) + 0.0002;
+                let g = o.of("Brass");
+                for (x, from, to, w) in [(0f32, 0.22f32, 0.74f32, 0.0019f32), (-1., 0.24, 0.50, 0.0010), (1., 0.24, 0.50, 0.0010)] {
+                    let l: Vec<V3> = steps(from, to, a.many(18, 6)).iter().map(|u| { let k = (u - from) / (to - from); let [_, z] = zz(*u); [x * (0.0012 + 0.0036 * (PI * (0.12 + 0.88 * k)).sin()), 0., z] }).collect();
+                    let flat = |u: f32, x: f32| y(u) * (1. - 0.60 * (x / side(u).max(1e-4)).min(1.));
+                    g.sweep(&l, [1., 0., 0.], &|k| { let w = w * (1. - ease((k - 0.5) / 0.5)).max(0.08); let u = mix(from, to, k); let y = flat(u, if x == 0. { 0. } else { 0.0012 + 0.0036 * (PI * (0.12 + 0.88 * k)).sin() }); vec![[w, 0.], [w, y - 0.0003], [w * 0.7, y], [-w * 0.7, y], [-w, y - 0.0003], [-w, 0.], [-w, -y + 0.0003], [-w * 0.7, -y], [w * 0.7, -y], [w, -y + 0.0003]] }, Kind::Angle, true);
+                }
+            }
         }
     }
     if kind == "winged" {
@@ -193,7 +207,7 @@ fn spear(a: &Arm, o: &mut Make) {
     }
     if fine > 0 && kind != "javelin" {
         h.with(|s| {
-            langets(o, s, a, foot + 0.006, foot - 0.16, h.rx * 0.55);
+            langets(o, s, a, foot + 0.006, foot - 0.16, h.rx * 0.55, if fine == 2 { 0.166 } else { 0. });
             if fine == 2 { tassel(o, s, a, foot - 0.013, 0.15); band(o.of("Brass"), s, foot - 0.176, a, 2) }
         });
     }
@@ -220,7 +234,7 @@ fn halberd(a: &Arm, o: &mut Make) {
     let us = along(a.many(30, 9));
     let n5 = a.many(5, 3);
     let q = h.rx + 0.0025;
-    if blades { let r = neck.min(wide * 0.45); socket(o, a, &h, foot, sock, r); self::neck(o.of("Steel"), z0, r, blade * 0.20, if kind == "glaive" { 0.0054 } else { 0.0060 }, a.many(28, 10)) } else {
+    if blades { let r = neck.min(wide * 0.45); socket(o, a, &h, foot, sock, r, Some([blade * 0.20, if kind == "glaive" { 0.0050 } else { 0.0056 }])) } else {
         // A square block that holds the axe, the beak and the point.
         let m = o.of("Steel");
         let n = a.many(48, 10);
@@ -233,9 +247,12 @@ fn halberd(a: &Arm, o: &mut Make) {
             let w = wide;
             let right = |u: f32| w * mix(0.17, 0.86, ease(u / 0.17)) * (1. + 0.22 * ease((u - 0.3) / 0.45)) * (1. - ((u - 0.60) / 0.40).max(0.).powf(2.1)).max(0.);
             let left = |u: f32| w * mix(0.17, 0.26, ease(u / 0.12)) * (1. - ((u - 0.80) / 0.20).max(0.).powf(1.6)).max(0.);
-            Leaf { mid: &mid, left: &left, right: &right, thick: &|u| mix(0.0056, 0.0018, u.powf(1.2)), level: true, ground: 0.011, hollow: 0.25, back: Some(0.62), us, room: (fine == 2).then_some([0.14, 0.66]), leaf: 0.66, kin: 0 }.draw(o.of("Blade"), n5, &id);
-            let at = |u: f32, v: f32| -> V2 { let c = [-wide * (0.16 + 0.74 * u), z0 + blade * (0.150 + 0.105 * u.powf(2.2))]; let k = (blade * (0.066 * (1. - u).powf(2.6) + 0.022 * (1. - u.powf(1.5)))).max(0.0005); [c[0], c[1] + (v - 0.5) * 2. * k] };
-            Plate { at: &at, half: &|u, _| mix(0.0038, 0.0014, u), us: steps(0., 1., a.many(16, 5)), vs: steps(0., 1., 2), sides: [None, Some(Side::sharp(0.004)), Some(Side::sharp(0.004)), Some(Side::sharp(0.004))], room: None, leaf: 0., kin: 2 }.draw(o.of("Blade"), &id);
+            // One face from its back to its edge, thickest near the back.
+            let face = |u: f32, v: f32| -> V2 { let m = mid(u); let (l, r) = (left(u), right(u)); [m[0] - l + (l + r) * v, m[1]] };
+            let half = |u: f32, v: f32| -> f32 { let t = mix(0.0058, 0.0020, u.powf(1.2)); let ridge = left(u) / (left(u) + right(u)).max(1e-6); if v < ridge { t * mix(0.62, 1., ease(v / ridge.max(1e-6))) } else { t * mix(1., 0.46, ((v - ridge) / (1. - ridge)).powf(1.15)) } };
+            Plate { at: &face, half: &half, us: us[..us.len() - 1].iter().copied().chain([0.9985]).collect(), vs: steps(0., 1., a.many(12, 5)), sides: [None, None, Some(Side::eased(0.0009)), Some(Side::sharp(0.013))], room: (fine == 2).then_some([0.30, 0.68]), leaf: 0., kin: 0 }.draw(o.of("Blade"), &id);
+            let at = |u: f32, v: f32| -> V2 { let c = [-wide * (0.16 + 0.74 * u), z0 + blade * (0.150 + 0.105 * u.powf(2.2))]; let k = (blade * (0.074 * (1. - u).powf(2.4) + 0.026 * (1. - u.powf(1.5)))).max(0.0005); [c[0], c[1] + (v - 0.5) * 2. * k] };
+            Plate { at: &at, half: &|u, _| mix(0.0060, 0.0018, u), us: steps(0., 1., a.many(18, 5)), vs: steps(0., 1., 2), sides: [None, Some(Side::sharp(0.004)), Some(Side::sharp(0.004)), Some(Side::sharp(0.004))], room: None, leaf: 0., kin: 2 }.draw(o.of("Blade"), &id);
         }
         "partisan" => {
             let w = wide / 2.;
@@ -244,12 +261,15 @@ fn halberd(a: &Arm, o: &mut Make) {
             Leaf { mid: &mid, left: &side, right: &side, thick: &|u| mix(0.0062, 0.0014, u.powf(1.3)), level: true, ground: 0.0075, hollow: 0.6, back: None, us, room: (fine == 2).then_some([0.24, 0.74]), leaf: 0.70, kin: 0 }.draw(o.of("Blade"), n5, &id);
             // Its two wings, curling up.
             for s in [-1f32, 1.] {
-                let held = Way::new(&[[s * w * 0.30, z0 + blade * 0.015], [s * w * 0.30, z0 + blade * 0.155]]);
-                let edge = Way::new(&[[s * w * 1.24, z0 + blade * 0.250], [s * w * 1.26, z0 + blade * 0.255]]);
-                let lo = Way::new(&[[s * w * 0.30, z0 + blade * 0.015], [s * w * 0.85, z0 + blade * 0.045], [s * w * 1.20, z0 + blade * 0.130], [s * w * 1.24, z0 + blade * 0.250]]);
-                let hi = Way::new(&[[s * w * 0.30, z0 + blade * 0.155], [s * w * 0.78, z0 + blade * 0.125], [s * w * 1.06, z0 + blade * 0.165], [s * w * 1.26, z0 + blade * 0.255]]);
+                // They come out of the blade's own middle, thinner than it there, so that nothing shows where they begin.
+                let (z, b) = (z0, blade);
+                let held = Way::new(&[[0., z - b * 0.030], [0., z + b * 0.150]]);
+                let edge = Way::new(&[[s * w * 1.24, z + b * 0.262], [s * w * 1.26, z + b * 0.266]]);
+                let lo = Way::by(&[(0., [0., z - b * 0.030]), (0.18, [s * w * 0.30, z + b * 0.004]), (0.42, [s * w * 0.78, z + b * 0.040]), (0.70, [s * w * 1.12, z + b * 0.110]), (1., [s * w * 1.24, z + b * 0.262])]);
+                let hi = Way::by(&[(0., [0., z + b * 0.150]), (0.18, [s * w * 0.34, z + b * 0.140]), (0.42, [s * w * 0.72, z + b * 0.128]), (0.70, [s * w * 1.00, z + b * 0.162]), (1., [s * w * 1.26, z + b * 0.266])]);
                 let at = |u: f32, v: f32| super::body::between(&held, &edge, &lo, &hi, u, v);
-                Plate { at: &at, half: &|u, _| mix(0.0042, 0.0016, u), us: steps(0., 1., a.many(26, 7)), vs: steps(0., 1., a.many(4, 2)), sides: [None, None, Some(Side::sharp(0.0065)), Some(Side::sharp(0.0065))], room: None, leaf: 0., kin: 2 }.draw(o.of("Blade"), &id);
+                let half = |u: f32, _: f32| { let x = at(u, 0.5)[0].abs() / w; mix(0.0012, 0.0040, ease((x - 0.10) / 0.62)) * mix(1., 0.45, ease((u - 0.6) / 0.4)) };
+                Plate { at: &at, half: &half, us: steps(0., 1., a.many(40, 9)), vs: steps(0., 1., a.many(6, 2)), sides: [None, None, Some(Side::sharp(0.0060)), Some(Side::sharp(0.0060))], room: None, leaf: 0., kin: 2 }.draw(o.of("Blade"), &id);
             }
         }
         _ => {
@@ -272,14 +292,14 @@ fn halberd(a: &Arm, o: &mut Make) {
                 // A bill: a broad cutting blade whose top bends over into a hook.
                 let b = blade;
                 (Way::new(&[[x0, c - e], [x0, c + e]]),
-                 Way::by(&[(0., [x0, c - e]), (0.14, [q * 1.3, c - e]), (0.32, [wide * 0.72, c - e * 0.5]), (0.58, [wide * 0.92, c + b * 0.24]), (0.82, [wide * 1.16, c + b * 0.50]), (1., [wide * 1.86, c + b * 0.50])]),
-                 Way::by(&[(0., [x0, c + e]), (0.14, [q * 0.9, c + e * 1.2]), (0.32, [wide * 0.10, c + b * 0.26]), (0.58, [wide * 0.20, c + b * 0.52]), (0.82, [wide * 0.92, c + b * 0.70]), (1., [wide * 1.88, c + b * 0.515])]),
-                 Way::new(&[[wide * 1.86, c + b * 0.50], [wide * 1.88, c + b * 0.515]]))
+                 Way::by(&[(0., [x0, c - e]), (0.12, [q * 1.25, c - e * 0.94]), (0.26, [wide * 0.52, c - e * 0.72]), (0.40, [wide * 0.96, c + b * 0.02]), (0.60, [wide * 1.10, c + b * 0.28]), (0.82, [wide * 1.30, c + b * 0.51]), (1., [wide * 1.98, c + b * 0.51])]),
+                 Way::by(&[(0., [x0, c + e]), (0.12, [q * 1.25, c + e * 0.94]), (0.26, [wide * 0.36, c + e * 1.05]), (0.40, [wide * 0.42, c + b * 0.26]), (0.60, [wide * 0.42, c + b * 0.52]), (0.82, [wide * 1.06, c + b * 0.70]), (1., [wide * 2.00, c + b * 0.525])]),
+                 Way::new(&[[wide * 1.98, c + b * 0.51], [wide * 2.00, c + b * 0.525]]))
             };
             let at = |u: f32, v: f32| super::body::between(&held, &edge, &lo, &hi, u, v);
             let bill = kind == "bill";
             let half = |u: f32, v: f32| -> f32 { let x = at(u, v)[0]; let k = ((x - q) / wide).clamp(0., 1.); // Drawn out of the socket: as thick as that where it leaves it.
-                let root = q * 0.72 * (1. - ((x - q * 0.55) / (q * 1.5)).clamp(0., 1.)).powf(2.2);
+                let root = q * 0.74 * { let r = 1. - ease((x - q * 0.60) / (q * 1.55)); r * r.sqrt() };
                 (root + if bill { mix(0.0058, 0.0024, u) } else { mix(0.0092, 0.0030, 1. - (1. - k).powf(2.6)) }).min(q * 0.95) };
             let sides = if bill { [None, None, Some(Side::sharp(0.010)), Some(Side::eased(0.0012))] } else { [None, Some(Side::sharp(0.013)), Some(Side::eased(0.0012)), Some(Side::eased(0.0012))] };
             Plate { at: &at, half: &half, us: steps(0., 1., a.many(40, 8)), vs: steps(0., 1., a.many(18, 4)), sides, room, leaf: 0., kin: 0 }.draw(o.of("Blade"), &id);
@@ -296,10 +316,10 @@ fn halberd(a: &Arm, o: &mut Make) {
             } else {
                 let b = if bill { wide * 0.9 } else { wide * 0.72 };
                 let (zc, drop) = if bill { (c + e * 0.10, -b * 0.10) } else { (c + e * 0.18, b * 0.42) };
-                let l: Vec<V3> = (0..=a.many(14, 5)).map(|i| { let x = i as f32 / a.many(14, 5) as f32; [-x0 - b * x, 0., zc - drop * x.powf(2.2)] }).collect();
+                let l: Vec<V3> = (0..=a.many(24, 6)).map(|i| { let x = i as f32 / a.many(24, 6) as f32; [-x0 - b * x, 0., zc - drop * x.powf(2.2)] }).collect();
                 let hh = if bill { 0.017 } else { e * 0.62 };
                 // As thick as the socket where it leaves it.
-                o.of("Blade").sweep(&l, [0., 1., 0.], &|k| { let w = (1. - k.powf(1.25)).max(0.004); let root = (1. - (k * b / (q * 1.7)).min(1.)).powi(2); let (x, y) = (0.0068 * w + q * 0.58 * root, hh * w * (1. + 0.12 * root)); vec![[x, 0.], [0., y], [-x, 0.], [0., -y]] }, Kind::Hard, true);
+                o.of("Blade").sweep(&l, [0., 1., 0.], &|k| { let w = (1. - k.powf(1.25)).max(0.004); let root = 1. - ease(((k * b + x0) - q * 0.80) / (q * 1.3)); let (x, y) = (mix(0.0070 * w, q * 0.80, root), hh * w * (1. + 0.10 * root)); super::body::oval(x.max(0.0004), y.max(0.0004), mix(2., 1., root), 24) }, Kind::Angle, true);
             }
             // ---- the point over it
             if point > 0.02 {
@@ -319,7 +339,7 @@ fn halberd(a: &Arm, o: &mut Make) {
         }
     }
     h.with(|s| {
-        langets(o, s, a, foot + 0.005, foot - down, h.rx * 0.58);
+        langets(o, s, a, foot + 0.005, foot - down, h.rx * 0.58, if fine == 2 { 0.176 } else { 0. });
         if fine > 0 { band(o.of("Brass"), s, foot - down - 0.018, a, fine) }
         if fine == 2 { tassel(o, s, a, foot - 0.014, 0.16) }
     });

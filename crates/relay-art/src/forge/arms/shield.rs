@@ -22,22 +22,25 @@ pub static SHIELD: Table = Table {
 /// The outline, once round from the top, evenly.
 fn outline(kind: &str, w: f32, t: f32, n: usize) -> Vec<V2> {
     let half: Vec<V2> = match kind {
-        "heater" => vec![[0., t * 0.5], [w * 0.25, t * 0.495], [w * 0.488, t * 0.485], [w * 0.5, t * 0.470], [w * 0.5, t * 0.28], [w * 0.488, t * 0.08], [w * 0.42, -t * 0.14], [w * 0.27, -t * 0.34], [w * 0.09, -t * 0.47], [0., -t * 0.5]],
+        "heater" => vec![[0., t * 0.5], [w * 0.25, t * 0.496], [w * 0.435, t * 0.490], [w * 0.470, t * 0.482], [w * 0.492, t * 0.464], [w * 0.5, t * 0.435], [w * 0.5, t * 0.28], [w * 0.488, t * 0.08], [w * 0.42, -t * 0.14], [w * 0.27, -t * 0.34], [w * 0.09, -t * 0.47], [0., -t * 0.5]],
         "kite" => vec![[0., t * 0.5], [w * 0.22, t * 0.482], [w * 0.40, t * 0.405], [w * 0.49, t * 0.29], [w * 0.495, t * 0.16], [w * 0.43, -t * 0.04], [w * 0.29, -t * 0.26], [w * 0.13, -t * 0.43], [w * 0.035, -t * 0.493], [0., -t * 0.5]],
-        "tower" => { let r = w * 0.10; let mut p = vec![[0., t * 0.5], [w * 0.25, t * 0.5], [w * 0.5 - r, t * 0.5]]; p.extend((1..4).map(|i| { let g = PI / 2. * i as f32 / 4.; [w * 0.5 - r + r * g.sin(), t * 0.5 - r + r * g.cos()] })); p.extend([[w * 0.5, t * 0.5 - r], [w * 0.5, t * 0.2], [w * 0.5, 0.]]); let low: Vec<V2> = p.iter().rev().skip(1).map(|q| [q[0], -q[1]]).collect(); p.extend(low); p }
+        "tower" => {
+            // Places as far from one another on its straight sides as in its corners, or a curve through them swings out where they meet.
+            let r = w * 0.11;
+            let straight = |a: V2, b: V2| -> Vec<V2> { let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / (r * 0.2)).ceil() as usize; (0..n).map(|i| super::body::mix2(a, b, i as f32 / n as f32)).collect() };
+            let round = |z: f32, from: f32| -> Vec<V2> { (0..8).map(|i| { let g = (from + 90. * i as f32 / 8.).to_radians(); [w * 0.5 - r + r * g.sin(), z + r * g.cos()] }).collect() };
+            let mut p = straight([0., t * 0.5], [w * 0.5 - r, t * 0.5]);
+            p.extend(round(t * 0.5 - r, 0.));
+            p.extend(straight([w * 0.5, t * 0.5 - r], [w * 0.5, -t * 0.5 + r]));
+            p.extend(round(-t * 0.5 + r, 90.));
+            p.extend(straight([w * 0.5 - r, -t * 0.5], [0., -t * 0.5]));
+            p.push([0., -t * 0.5]);
+            p
+        }
         _ => (0..=24).map(|i| { let g = PI * i as f32 / 24.; [w * 0.5 * g.sin(), t * 0.5 * g.cos()] }).collect(),
     };
-    let sharp = matches!(kind, "heater");
     let whole: Vec<V2> = half.iter().copied().chain(half.iter().rev().skip(1).map(|p| [-p[0], p[1]])).collect();
-    // A heater's upper corners stay corners.
-    let way = if sharp {
-        let k = 3;
-        let m = half.len();
-        let (a, b, c) = (&whole[..k + 1], &whole[k..2 * m - 1 - k], &whole[2 * m - 2 - k..]);
-        let parts = [Way::new(a), Way::new(b), Way::new(c)];
-        let l: Vec<V2> = parts.iter().flat_map(|w| (0..200).map(|i| w.at(i as f32 / 200.)).collect::<Vec<_>>()).chain([whole[whole.len() - 1]]).collect();
-        Way::new_line(&l)
-    } else { Way::new(&whole) };
+    let way = Way::new(&whole);
     // Closer together where it turns, so that a corner is round.
     let l: Vec<V2> = (0..=1200).map(|i| way.at(i as f32 / 1200.)).collect();
     let mut sum = vec![0f32];
@@ -78,7 +81,7 @@ fn make(a: &Arm, o: &mut Make) {
         let rows: Vec<Vec<V3>> = ks.iter().map(|k| (0..n).map(|i| front(*k, i, d)).collect()).collect();
         let b = o.of(if way > 0. && !steel { "Back" } else { face });
         let ways = [mul(x, -way), up];
-        b.patch(&rows, true, Kind::Soft(1), if way < 0. { Lay::Panel(ways[0], ways[1]) } else { Lay::Flat(ways[0], ways[1]) }, &|_| [0., way, 0.]);
+        b.patch(&rows, true, Kind::Soft(1), if steel && fine < 2 { Lay::Strip } else if way < 0. { Lay::Panel(ways[0], ways[1]) } else { Lay::Flat(ways[0], ways[1]) }, &|_| [0., way, 0.]);
         if hole == 0. { b.cap(&rows[0], [0., way, 0.], Kind::Soft(1)) }
     }
     if hole > 0. {
@@ -86,7 +89,7 @@ fn make(a: &Arm, o: &mut Make) {
         o.of(if steel { face } else { "Back" }).patch(&wall, true, Kind::Soft(4), Lay::Strip, &|p| [-p[0], 0., mid - p[2]]);
     }
     let side: Vec<Vec<V3>> = [0f32, thick].iter().map(|d| (0..n).map(|i| front(1., i, *d)).collect()).collect();
-    o.of(face).patch(&side, true, Kind::Soft(4), Lay::Strip, &|p| [p[0], 0., p[2]]);
+    o.of(if steel { face } else { "Back" }).patch(&side, true, Kind::Soft(4), Lay::Strip, &|p| [p[0], 0., p[2]]);
 
     o.lies.extend(["Face", "Back"].map(|m| (m, [0.; 3], up)));
 
@@ -100,13 +103,19 @@ fn make(a: &Arm, o: &mut Make) {
         (front(1., i, thick / 2.), [t[1] / l, 0., -t[0] / l])
     };
     let ring = |b: &mut Body, prof: &[V2], kind: Kind| {
-        // (in from the edge, out through the thickness): an open outline drawn all the way round.
+        // (in from the edge, out through the thickness): an open outline drawn all the way round, square to the boards however they bow.
         let mut rows: Vec<Vec<V3>> = prof.iter().map(|_| Vec::with_capacity(n)).collect();
         for (i, &[ex, ez]) in edge.iter().enumerate() {
             let (_, w) = around(i);
+            let e = 0.002;
+            let nrm = unit([-(back(ex + e, ez) - back(ex - e, ez)) / (2. * e), 1., -(back(ex, ez + e) - back(ex, ez - e)) / (2. * e)]);
+            let lean = relay_mesh::math::dot(w, nrm);
+            let out = unit(sub(w, mul(nrm, lean)));
             for (r, [inward, y]) in rows.iter_mut().zip(prof) {
-                let (px, pz) = (ex - w[0] * inward, ez - w[2] * inward);
-                r.push([px, back(px, pz) + thick / 2. + y, pz]);
+                let (px, pz) = (ex - out[0] * inward, ez - out[2] * inward);
+                let inside = (thick / 2.).min(y.abs());
+                let up = y.signum() * (inside * nrm[1] + y.abs() - inside);
+                r.push([px + nrm[0] * up, back(px, pz) + thick / 2. + nrm[1] * up, pz + nrm[2] * up]);
             }
         }
         // The way out: from the middle of the channel.
@@ -183,14 +192,18 @@ fn make(a: &Arm, o: &mut Make) {
         let ways: Vec<V2> = if kind == "round" { (0..4).map(|i| { let g = i as f32 / 4. * TAU; [g.cos().round(), g.sin().round()] }).collect() } else { vec![[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] };
         for d in ways {
             // On under the rim, pressed flat there.
-            let l = reach(d[0], d[1]) - 0.004;
+            let whole = reach(d[0], d[1]);
+            let l = whole - 0.004;
             let k = a.many(20, 8);
+            let rim = whole - deep;
+            let mut at = steps(hole, rim - 0.0015, k);
+            at.extend([rim + 0.0015, l]);
             let e = [-d[1], d[0]];
-            let rows: Vec<Vec<V3>> = (0..=k).map(|i| {
-                let s = mix(hole, l, i as f32 / k as f32);
+            let rows: Vec<Vec<V3>> = at.iter().map(|s| {
+                let s = *s;
                 // Broader to its end, like a cross on a banner.
                 let w = w / 2. * mix(0.8, 1.25, ease(s / l)) * if kind == "round" { 0.7 } else { 1. };
-                [(-1f32, 0f32), (-1., 0.7), (-0.86, 1.), (0., 1.15), (0.86, 1.), (1., 0.7), (1., 0.)].iter().map(|(q, h)| { let (x, z) = (d[0] * s + e[0] * w * q, mid + d[1] * s + e[1] * w * q); [x, back(x, z) - t * h * if s > l - deep - 0.004 { 0.5 } else { 1. } + if *h == 0. { 0.0004 } else { 0. }, z] }).collect()
+                [(-1f32, 0f32), (-1., 0.7), (-0.86, 1.), (0., 1.15), (0.86, 1.), (1., 0.7), (1., 0.)].iter().map(|(q, h)| { let (x, z) = (d[0] * s + e[0] * w * q, mid + d[1] * s + e[1] * w * q); [x, back(x, z) - t * h * if s > rim { 0.4 } else { 1. } + if *h == 0. { 0.0004 } else { 0. }, z] }).collect()
             }).collect();
             o.of(trim).patch(&rows, false, Kind::Angle, Lay::Flat([1., 0., 0.], up), &|_| [0., -1., 0.]);
             let l = l - deep;
@@ -224,7 +237,7 @@ fn make(a: &Arm, o: &mut Make) {
         o.point("grip_l", ROOT, [0., behind(0., mid) + 0.036, mid], if across { [0., 90., 0.] } else { [0.; 3] });
     } else {
         // The forearm lies level: a broad strap near the elbow, and one for the fist, rolled round so that it can be held.
-        for (x, w, high, r, held) in [(wide * 0.17, 0.021f32, 0.146f32, 0.068f32, false), (-wide * 0.17, 0.0095, 0.094, 0.056, true)] {
+        for (x, w, high, r, held) in [(wide * 0.17, 0.021f32, 0.156f32, 0.075f32, false), (-wide * 0.17, 0.0095, 0.094, 0.056, true)] {
             let on = |z: f32, y: f32| -> V3 { [x, behind(x, mid + z) + y, mid + z] };
             let flat = 0.0024f32;
             let mut l: Vec<V3> = vec![on(r + 0.034, flat), on(r + 0.022, flat), on(r + 0.010, flat), on(r + 0.003, flat * 1.3)];
