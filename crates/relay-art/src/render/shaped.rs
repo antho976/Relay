@@ -102,6 +102,12 @@ pub(super) fn here(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all
     })).collect()
 }
 
+/// The fires that burn torn and high: where the foot of each is, how high it goes, and how wide it is about that.
+pub(super) fn fires(fx: &[FxAsk], given: &[Given], clips: Clips, cell: &Cell, all: &Round) -> Result<Vec<(V3, f32, f32)>, String> {
+    let fx: Vec<FxAsk> = fx.iter().filter(|a| a.kind == Kind::Flame && a.like.churn > 0.).cloned().collect();
+    Ok(fx.iter().zip(here(&fx, given, clips, cell, all, 0.)?).flat_map(|(a, h)| h[0].at.iter().map(|p| (*p, a.size, (a.like.base + a.like.slim) * a.wide * a.size)).collect::<Vec<_>>()).collect())
+}
+
 /// What of an effect the camera is to have in its picture: its places, and how far it reaches round them.
 pub(super) fn reach(a: &FxAsk, h: &Here, alone: bool) -> Vec<V3> {
     let r = match a.kind {

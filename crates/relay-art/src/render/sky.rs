@@ -101,7 +101,7 @@ fn kind(s: &str) -> Kind {
         "torn" => Kind { sun: [30., 22.], layer: 0.62, high: 2400., thick: 700., veil: 0.3, dust: 1.3, air: "soft", ..k },
         "overcast" => Kind { sun: [30., 40.], layer: 0.97, high: 1500., thick: 900., veil: 0., dust: 1.6, air: "misty", ..k },
         "storm" => Kind { sun: [60., 24.], layer: 0.86, high: 1700., thick: 1300., veil: 0., dust: 1.6, air: "misty", ..k },
-        "night" => Kind { sun: [35., 40.], heaps: 0.25, wide: 1600., tall: 0.5, veil: 0.2, ..k },
+        "night" => Kind { sun: [35., 40.], layer: 0.34, high: 5200., thick: 190., veil: 0.3, ..k },
         _ => Kind { veil: 0.06, ..k },
     }
 }
@@ -640,6 +640,12 @@ impl Weather {
         w.sun = each(|c| sun[c] * w.by[c]);
         w.shade = each(|c| sky[c] / PI * w.by[c]);
         w.clear.iter_mut().for_each(|p| *p = each(|c| p[c] * w.by[c]));
+        // By the moon an eye hardly sees colour, and what the moon falls on is lighter than the sky.
+        if moon {
+            let dim = |v: V3| -> V3 { let l = lum(v); each(|c| (v[c] + (l * [0.78, 1.0, 1.42][c] - v[c]) * 0.6) * 0.38) };
+            w.shade = dim(w.shade);
+            w.clear.iter_mut().for_each(|p| *p = dim(*p));
+        }
         let h = w.layer.as_ref().map_or(2500., |l| l.high);
         w.on_clouds = { let t = w.air.through(h / 1000., way[2]); each(|c| t[c] * w.by[c]) };
         if shut > 0. {
