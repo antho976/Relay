@@ -454,7 +454,12 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         // No iris is one clear colour: it is greyer than it looks from afar, its threads part over darker pits, and a wavy
         // edge runs round it a third of the way out.
         let grey = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
-        let e = to(e, [grey; 3], 0.22);
+        // A dark eye's threads and ring are dark too: mixed with as much light colour as a blue one's, brown came out grey green.
+        let pale = ((grey - 0.01) / 0.09).clamp(0., 1.);
+        // And under the wet of the eye it has to be the browner to be seen as brown at all.
+        let e = to(e, [grey; 3], 0.22 * pale);
+        let e = [e[0] * (1.9 - 0.9 * pale), e[1] * (1.35 - 0.35 * pale), e[2]];
+        let lit = |t: Rgb, by: f64| to(e.map(|x| (x * 1.8).min(1.)), to(e, t, by), pale);
         let pits = Field::Noise(Pattern { share: 0.42, warp: 0.5, seed: k.seed + 55, ..Pattern::new(Kind::Spots, 0.0011 * cm / 0.0075) }).step(0.05, 0.55);
         let wavy = || ring() + n(Kind::Fbm, 0.0013 * cm / 0.0075, 56) * 0.22 + threads() * 0.08;
         let mut v = vec![
@@ -463,15 +468,15 @@ pub fn body(r: &HumanRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
             Layer { color: one([0.62, 0.22, 0.18]), mask: Some((vein(0.0048, 0.88, 52) * 0.6 + vein(0.0024, 0.90, 53) * 0.35) * is(FaceIs::Iris).step(0.62, 1.15) * 0.55), ..Default::default() },
             Layer { color: one([0.66, 0.30, 0.27]), mask: Some(is(FaceIs::Inner) * 0.75), ..Default::default() },
             Layer {
-                color: Some(Paint::Ramp(threads() * 0.75 + n(Kind::Fbm, 0.0016 * cm / 0.0075, 54) * 0.25, vec![e.map(|x| x * 0.20), e.map(|x| x * 0.72), to(e, [0.95, 0.90, 0.80], 0.30)])),
+                color: Some(Paint::Ramp(threads() * 0.75 + n(Kind::Fbm, 0.0016 * cm / 0.0075, 54) * 0.25, vec![e.map(|x| x * 0.20), e.map(|x| x * 0.72), lit([0.95, 0.90, 0.80], 0.30)])),
                 rough: Some(Field::Num(0.05)),
                 mask: Some(ring().step(1.06, 0.92)),
                 ..Default::default()
             },
             Layer { color: one([0.42, 0.40, 0.40]), multiply: true, mask: Some(pits * ring().step(0.55, 0.70) * ring().step(1., 0.88) * 0.60), ..Default::default() },
-            Layer { color: one(to(e, [0.80, 0.72, 0.58], 0.30)), mask: Some(wavy().step(0.62, 0.72) * wavy().step(0.86, 0.75) * threads().step(0.3, 0.8) * 0.45), ..Default::default() },
+            Layer { color: one(lit([0.80, 0.72, 0.58], 0.30)), mask: Some(wavy().step(0.62, 0.72) * wavy().step(0.86, 0.75) * threads().step(0.3, 0.8) * 0.45), ..Default::default() },
             // A warmer ring round the pupil, and the dark edge where the iris goes under the white.
-            Layer { color: one(to(e, [0.52, 0.33, 0.14], 0.65)), mask: Some(ring().step(0.66, 0.36) * (threads() * 0.7 + Field::Num(0.2)) * 0.7), ..Default::default() },
+            Layer { color: one(lit([0.52, 0.33, 0.14], 0.65)), mask: Some(ring().step(0.66, 0.36) * (threads() * 0.7 + Field::Num(0.2)) * 0.7), ..Default::default() },
             Layer { color: one([0.16, 0.15, 0.16]), multiply: true, mask: Some(ring().step(0.72, 0.96) * ring().step(1.16, 0.98) * 0.70), ..Default::default() },
             Layer { color: one([0.006; 3]), mask: Some((ring() + threads() * 0.05).step(0.40, 0.34)), ..Default::default() },
         ];
