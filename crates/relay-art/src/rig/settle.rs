@@ -209,11 +209,13 @@ impl<'a> Joints<'a> {
         for (a, b) in [("thigh_l", "calf_l"), ("thigh_r", "calf_r"), ("calf_l", "foot_l"), ("calf_r", "foot_r"), ("pelvis", "spine_03"), ("spine_03", "neck_01")] {
             let (Some(a), Some(b)) = (find(a), find(b)) else { continue };
             let mut thick: [Vec<f32>; 2] = Default::default();
+            // A place where pictures meet, or materials, is one place, however many points a file has there.
+            let mut had = std::collections::HashSet::new();
             for (h, p) in f.skin.iter().zip(f.mesh.positions.iter()) {
                 let j = h[0].0 as usize;
                 if j != a && !(super::motion::under(f, j, a) && !super::motion::under(f, j, b)) || names[j].starts_with("clavicle") || names[j].contains("arm") || names[j].starts_with("thigh") && names[a] == "pelvis" { continue }
                 let (d, t) = super::check::to_segment(*p, rest[a].t, rest[b].t);
-                if t > 0.02 && t < 0.98 && d < 0.3 * size { thick[usize::from(t > 0.5)].push(d) }
+                if t > 0.02 && t < 0.98 && d < 0.3 * size && had.insert(p.map(f32::to_bits)) { thick[usize::from(t > 0.5)].push(d) }
             }
             if thick.iter().any(|t| t.len() < 8) { continue }
             flesh.push((a, b, thick.map(|mut t| { t.sort_unstable_by(f32::total_cmp); t[t.len() / 3] })));
