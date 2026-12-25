@@ -35,6 +35,13 @@ pub fn left() -> Option<usize> {
     Some(least)
 }
 
+/// Sees that `bytes` can be taken: of what earlier calls left goes what was used longest ago, as much as is short.
+pub fn make_room(bytes: usize) {
+    let short = left().map_or(0, |l| bytes.saturating_sub(l));
+    if short == 0 { return }
+    if let Some(n) = crate::keep::live() { if crate::keep::down_to(n.saturating_sub(short)) > 0 { crate::daemon::give_back() } }
+}
+
 /// What calls are at that takes much, each with how much it takes.
 struct Turns(Mutex<Vec<(u64, u64, usize)>>, Condvar);
 
@@ -84,9 +91,13 @@ const ONE: usize = 2400 << 20;
 static IN: Turns = Turns(Mutex::new(Vec::new()), Condvar::new());
 
 /// Waits until there is room for one more whole call beside those at work, each taken for a large one: what it will come to
-/// is not known before. The first always goes on. So with little room calls are answered in turn, and none is lost.
+/// is not known before. The first always goes on, and what other figures left makes room for it. So with little room calls are answered in turn, and none is lost.
 /// It holds nothing while it waits, so nobody can be waiting for it.
-pub fn room() -> Turn { room_in(&IN, crate::jobs::call().unwrap_or(0) as u64, &left, &|| crate::daemon::resident() as usize) }
+pub fn room() -> Turn {
+    let t = room_in(&IN, crate::jobs::call().unwrap_or(0) as u64, &left, &|| crate::daemon::resident() as usize);
+    make_room(ONE);
+    t
+}
 
 fn room_in(at: &'static Turns, who: u64, left: &dyn Fn() -> Option<usize>, held: &dyn Fn() -> usize) -> Turn {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

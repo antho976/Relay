@@ -114,6 +114,18 @@ pub fn within(most: usize, steps: &[u64]) -> usize {
     down(&stores(), &live, most, steps)
 }
 
+/// The same thing by thing, whatever is in hand: for a call that would not have room beside it.
+pub fn down_to(most: usize) -> usize { one_by_one(&stores(), &live, most) }
+
+fn one_by_one(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, most: usize) -> usize {
+    let mut gone = 0;
+    while live().is_some_and(|n| n > most) {
+        let Some(at) = stores.iter().filter_map(|s| s.oldest()).min() else { break };
+        gone += stores.iter().map(|s| s.drop_before(at + 1)).sum::<usize>();
+    }
+    gone
+}
+
 fn down(stores: &[Arc<dyn Store>], live: &dyn Fn() -> Option<usize>, most: usize, steps: &[u64]) -> usize {
     let mut gone = 0;
     for at in steps {
@@ -168,6 +180,19 @@ mod tests {
         // What is in hand, from the last step on, stays however little there may be.
         assert_eq!(down(&stores, &now, 5, &[1, 3, 6]), 3);
         assert_eq!((a.has(), b.has()), (vec![6], vec![]));
+    }
+
+    #[test]
+    fn what_makes_room_for_a_call_is_the_oldest_and_no_more_of_it_than_that() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let (a, b) = (Few::of(&live, &[(1, 1), (4, 4)]), Few::of(&live, &[(2, 2), (3, 3)]));
+        let stores: Vec<Arc<dyn Store>> = vec![a.clone(), b.clone()];
+        let now = live.load(Relaxed);
+        let one = now / 4;
+        one_by_one(&stores, &|| Some(live.load(Relaxed)), now - 2 * one);
+        assert_eq!((a.has(), b.has()), (vec![4], vec![3]));
+        one_by_one(&stores, &|| Some(live.load(Relaxed)), 0);
+        assert_eq!((a.has(), b.has()), (vec![], vec![]));
     }
 
     #[test]

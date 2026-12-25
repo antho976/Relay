@@ -618,7 +618,9 @@ pub fn applied(f: &mut Finished, high: Option<High>, own: u32, Paints { t, real 
         // What painting them takes: one at a time where all at once would be too much, and after another call's where both would.
         let takes: Vec<usize> = done.iter().filter(|d| d.2.is_none()).map(|d| { let s = ask(d.0, t).2.size as usize; s * s * PIXEL }).collect();
         let (all, one_by_one) = (takes.iter().sum::<usize>(), detail.is_some() || takes.iter().sum::<usize>() > LARGE);
-        let _turn = crate::mem::turn(if one_by_one { takes.iter().copied().max().unwrap_or(0) } else { all });
+        let most = if one_by_one { takes.iter().copied().max().unwrap_or(0) } else { all };
+        let _turn = crate::mem::turn(most);
+        crate::mem::make_room(most / 2 * 3);
         let real = real.map(|r| r()).transpose()?;
         let t = real.as_ref().unwrap_or(t);
         let one = |(k, key, there): (usize, Option<Key>, Option<Laid>), detail: &mut Option<Detail>| -> Result<_, String> {

@@ -12,6 +12,8 @@ const HAIR_IOR = 1.55;
 /// Where the lists of a picture's hair lie, `S.hair` on: its parts, what each strand has of its own, its kinds, how dense
 /// it is and how open, and what cells these go by.
 fn hair_at(k: u32) -> u32 { return heap[S.hair + k]; }
+/// How many boxes each part lies in, one behind another.
+fn hair_cuts() -> u32 { return hair_at(12u); }
 struct Cells { n: vec3u, lo: vec3f, wide: f32 }
 fn cells() -> Cells { return Cells(vec3u(hair_at(5u), hair_at(6u), hair_at(7u)), f3(S.hair + 8u), f(S.hair + 11u)); }
 
@@ -51,6 +53,7 @@ fn hair_first(o: vec3f, d: vec3f, far: f32) -> Meets {
     let parts = hair_at(0u);
     if parts == NONE { return Meets(); }
     let e = across(d);
+    let cuts = hair_cuts();
     var best = vec3f(min(far, 1e30), 0., 0.);
     var which = NONE;
     var q: ray_query;
@@ -58,10 +61,13 @@ fn hair_first(o: vec3f, d: vec3f, far: f32) -> Meets {
     while rayQueryProceed(&q) {
         let c = rayQueryGetCandidateIntersection(&q);
         if c.kind != RAY_QUERY_INTERSECTION_AABB { continue; }
-        let m = past(parts + c.primitive_index * HAIR_PART, o, d, e);
+        let part = c.primitive_index / cuts;
+        // Another box of the same one.
+        if part == which { continue; }
+        let m = past(parts + part * HAIR_PART, o, d, e);
         if m.x > 0. && m.x < best.x {
             best = m;
-            which = c.primitive_index;
+            which = part;
             rayQueryGenerateIntersection(&q, m.x);
         }
     }
@@ -146,7 +152,8 @@ fn hair_through(o0: vec3f, d: vec3f, far: f32, luck: f32) -> f32 {
     let o = o0 + (fract(luck * vec3f(17.31, 43.73, 97.13)) - 0.5) * g.wide - g.lo;
     let at = hair_at(3u);
     var sum = 0.;
-    for (var t = a + g.wide * luck; t < b; t += g.wide) {
+    var t = a + g.wide * luck;
+    while t < b {
         let c = min(vec3u(max((o + d * t) / g.wide, vec3f(0.))), g.n - 1u);
         let q = at + ((c.z * g.n.y + c.y) * g.n.x + c.x) * 4u;
         let much = f(q);
@@ -155,6 +162,10 @@ fn hair_through(o0: vec3f, d: vec3f, far: f32, luck: f32) -> f32 {
             sum += much * sqrt(max(1. - s * s, 0.));
             // Past this nothing is left of the light.
             if sum * g.wide > 40. { break; }
+            t += g.wide;
+        } else {
+            // So far there is nothing (`past_nothing`).
+            t += g.wide * max(f(q + 1u), 1.);
         }
     }
     return sum * g.wide;
@@ -176,6 +187,7 @@ fn hair_shade(o: vec3f, d: vec3f, far: f32) -> vec3f {
     }
     let parts = hair_at(0u);
     let e = across(d);
+    let cuts = hair_cuts();
     var left = vec3f(1.);
     // Two parts of one strand where they join are one; they are met in no order.
     var met_: array<u32, 8>;
@@ -185,9 +197,11 @@ fn hair_shade(o: vec3f, d: vec3f, far: f32) -> vec3f {
     while rayQueryProceed(&q) {
         let c = rayQueryGetCandidateIntersection(&q);
         if c.kind != RAY_QUERY_INTERSECTION_AABB { continue; }
-        let at = parts + c.primitive_index * HAIR_PART;
+        let part = c.primitive_index / cuts;
+        let at = parts + part * HAIR_PART;
         let m = past(at, o, d, e);
-        if !(m.x > 1e-5 && m.x < far) { continue; }
+        // Once, by the box it is met in.
+        if !(m.x > 1e-5 && m.x < far) || min(u32(m.y * f32(cuts)), cuts - 1u) != c.primitive_index - part * cuts { continue; }
         let id = heap[at + 7u];
         let strand = id >> 12u;
         var had = false;
