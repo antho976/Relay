@@ -30,7 +30,11 @@ pub fn usual(kind: &str) -> D3 {
 
 /// A vessel of clay, wood or metal that can be looked into: how wide it is from its foot up, and its wall.
 pub fn pot(s: &mut Shop, mat: &'static str, p: D3, out: &[[f64; 2]], wall: f64, seg: usize) {
-    let mut prof = out.to_vec();
+    // What has a belly is round between the places told; its foot stays sharp.
+    let mut prof = if out.len() > 5 && s.level() < 2 {
+        let line: Vec<D3> = out[1..].iter().map(|q| [q[0], 0., q[1]]).collect();
+        std::iter::once(out[0]).chain(crate::model::curve::spline(&line, false, 4).into_iter().map(|q| [q[0].max(0.001), q[2]])).collect()
+    } else { out.to_vec() };
     let top = out[out.len() - 1];
     prof.push([top[0] - wall * 0.5, top[1] + wall * 0.3]);
     for q in out.iter().rev() { if q[0] > wall * 1.5 { prof.push([q[0] - wall, q[1].max(out[0][1] + wall)]) } }

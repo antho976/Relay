@@ -32,7 +32,7 @@ pub fn kitchen(s: &mut Shop, p: &Piece) {
         while p.style == "medieval" && p.with[k] == "stove" && k + wide < n && p.with[k + wide] == "stove" { wide += 1 }
         let x0 = -w / 2. + k as f64 * STEP;
         s.on(at([x0 + wide as f64 * STEP / 2., 0., 0.]), |s| unit(s, p, &p.with[k], k, wide as f64 * STEP, top));
-        if p.fill > 0. && matches!(p.with[k].as_str(), "base" | "drawers") { s.on(at([x0 + STEP / 2., 0., 0.]), |s| super::small::dress(s, &p.style, k, STEP, top)) }
+        if p.fill > 0. && matches!(p.with[k].as_str(), "base" | "drawers") { s.on(at([x0 + STEP / 2., 0., 0.]), |s| super::small::dress(s, &p.style, p.with[..k].iter().filter(|u| matches!(u.as_str(), "base" | "drawers")).count(), STEP, top)) }
         k += wide;
     }
     // One worktop over each run of low units, cut round sinks and stoves.
