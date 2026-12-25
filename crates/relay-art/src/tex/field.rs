@@ -118,6 +118,9 @@ pub enum Field {
     Edge(f64),
     Cavity(f64),
     Thin(f64),
+    /// What a hand or a holster so large would meet first: 1 on a corner that stands out of the whole thing, 0 on a flat
+    /// side, in a recess and at the lip of a slot narrower than that.
+    Proud(f64),
     /// How far the height painted so far stands over, or lies under, what is `wide` round it: 1 at `by`.
     Raised { wide: f64, by: f64 },
     Sunk { wide: f64, by: f64 },
@@ -706,7 +709,7 @@ impl Field {
                     b.had.borrow_mut().push((p.clone(), out.to_vec()));
                 }
             }
-            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) => match s.probes.iter().find(|(f, _)| f == self) {
+            Field::Ao(_) | Field::Edge(_) | Field::Cavity(_) | Field::Thin(_) | Field::Proud(_) => match s.probes.iter().find(|(f, _)| f == self) {
                 Some((_, p)) => (0..n).for_each(|i| out[i] = p.at(b.uv[i][0], b.uv[i][1])),
                 None => out.fill(if matches!(self, Field::Ao(_)) { 1. } else { 0. }),
             },

@@ -491,6 +491,11 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(FieldValue(Field::Thin(above(num(reach, "thin()")?, "thin() `reach`")?)))
     }
 
+    /// 1 on an outer corner that a hand or a holster `size` metres large meets first; 0 on a flat side, in a recess and at the lip of a slot narrower than that.
+    fn proud(#[starlark(default = 0.012)] size: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Proud(above(num(size, "proud()")?, "proud() `size`")?)))
+    }
+
     /// How far the painted height stands over what is `wide` round it: 1 at `by`.
     fn raised(wide: Value, by: Value) -> anyhow::Result<FieldValue> {
         Ok(FieldValue(Field::Raised { wide: above(num(wide, "raised()")?, "raised() `wide`")?, by: above(num(by, "raised()")?, "raised() `by`")? }))

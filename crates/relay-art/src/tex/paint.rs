@@ -75,6 +75,7 @@ pub fn flat_layer(l: &Layer) -> Layer {
             Field::Cavity(r) => Field::Sunk { wide: *r, by: r * 0.25 },
             Field::Edge(r) => Field::Raised { wide: *r, by: r * 0.25 },
             Field::Thin(_) => Field::Num(0.),
+            Field::Proud(r) => Field::Raised { wide: *r, by: r * 0.25 },
             Field::Op { how, of } => Field::Op { how: *how, of: of.iter().map(flat).collect() },
             Field::Step { of, a, b: to } => Field::Step { of: b(of), a: *a, b: *to },
             Field::Curve { of, points } => Field::Curve { of: b(of), points: points.clone() },

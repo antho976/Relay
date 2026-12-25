@@ -23,8 +23,8 @@ pub fn off(across: f32, down: f32) -> f32 { ((across * down).max(0.).sqrt() * 0.
 /// Whether a figure is made so: one with pictures to bake into, unless it asks for all of it.
 pub fn wanted(r: &FigureRecipe) -> bool { r.texture.is_some() && !r.done.as_ref().is_some_and(|d| d.full) }
 
-/// Whether a shape is one that is thinned: what `forge` makes, wherever it was moved to.
-pub fn is(s: &Shape) -> bool { super::of(s).is_some() || super::tied(s).is_some() }
+/// Whether a shape is one that is thinned: what `forge` makes, wherever it was moved to. Guns and robots are drawn light from the start.
+pub fn is(s: &Shape) -> bool { super::of(s).is_some_and(|t| !matches!(t, super::Thing::Gun(_) | super::Thing::Robot(_))) || super::tied(s).is_some() }
 
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
 pub fn fewer(m: &Mesh, off: f32) -> Mesh {
@@ -88,24 +88,32 @@ fn lit(mut m: Mesh) -> Mesh {
     m
 }
 
-/// A sheet of metal by as few as stay within `off`; its inner side, which lies on what wears it, by fewer still, though never through.
-pub fn sheet(m: &Mesh, off: f32, thick: f32) -> Mesh {
+/// A sheet of metal by as few as stay within `off`; its inner side, which lies on what wears it, by fewer still, though never through it, nor
+/// down into the lame that lies under it (`next`, made light already).
+pub fn sheet(m: &Mesh, off: f32, thick: f32, next: Option<&Mesh>) -> Mesh {
     let m = fewer(m, off * 0.5);
     let Some(inner) = m.u32s("worn").map(<[u32]>::to_vec) else { return m };
     let outer = relay_mesh::bvh::Bvh::new(faces(&m, &|f| inner[f] != 1));
+    let next = next.map(|n| { let inner = n.u32s("worn"); relay_mesh::bvh::Bvh::new(faces(n, &|f| inner.is_none_or(|i| i[f] != 1))) });
     let mut held = vec![false; m.faces()];
     for round in 1..=5 {
         let Ok(l) = crate::solid::fewer_of(&m, &|f| inner[f] == 1 && !held[f], off + thick * 0.6) else { return m };
         let Some(own) = l.u32s("worn") else { return m };
-        let out = through(&faces(&l, &|f| own[f] == 1), &outer, thick);
+        let inside = faces(&l, &|f| own[f] == 1);
+        let mut out = through(&inside, &outer, thick);
+        let sound = out.is_empty();
+        if let Some(n) = &next { out.extend(into(&inside, n, thick)) }
         if out.is_empty() { return lit(l) }
         // Where it would come out it stays as fine as it was.
         let near = (thick * 6. * round as f32).powi(2);
+        let had = held.iter().filter(|h| **h).count();
         for f in (0..m.faces()).filter(|f| inner[*f] == 1) {
             let v = m.face_verts(f);
             let c = mul(v.iter().fold([0.; 3], |s, v| add(s, m.positions[*v as usize])), 1. / v.len() as f32);
             held[f] = held[f] || out.iter().any(|p| { let d = sub(*p, c); dot(d, d) < near });
         }
+        // The two were made so close there: no finer make of it helps.
+        if sound && (round == 5 || held.iter().filter(|h| **h).count() == had) { return lit(l) }
     }
     m
 }
@@ -115,8 +123,16 @@ fn faces(m: &Mesh, which: &dyn Fn(usize) -> bool) -> Vec<[V3; 3]> {
     (0..m.faces()).filter(|f| which(*f)).flat_map(|f| { let v = m.face_verts(f); (1..v.len() - 1).map(|k| [v[0], v[k], v[k + 1]].map(|v| m.positions[v as usize])).collect::<Vec<_>>() }).collect()
 }
 
-/// Where an inner side is outside of the outer one: a place every few millimetres of it.
-fn through(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V3> {
+/// Where an inner side is outside of the outer one: a place every few millimetres of it. It looks inward: an outer side met that way,
+/// seen from behind, is under it.
+fn through(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V3> { past(inner, outer, 1., thick * 2.5) }
+
+/// Where an inner side is in what lies under it, whose outer side is met on the way out.
+fn into(inner: &[[V3; 3]], under: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V3> { past(inner, under, -1., thick) }
+
+/// The places of some faces, every few millimetres, from where `way` along each face's own an outer side is met within `far` that looks
+/// the other way than the face does.
+fn past(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, way: f32, far: f32) -> Vec<V3> {
     let mut out = Vec::new();
     for [a, b, c] in inner {
         let (e, g) = (sub(*b, *a), sub(*c, *a));
@@ -128,8 +144,7 @@ fn through(inner: &[[V3; 3]], outer: &relay_mesh::bvh::Bvh, thick: f32) -> Vec<V
             // Its corners are places it had.
             if [i, j, k - i - j].contains(&k) { continue }
             let p = add(*a, add(mul(e, i as f32 / k as f32), mul(g, j as f32 / k as f32)));
-            // It looks inward: an outer side met that way, seen from behind, is under it.
-            if outer.ray(p, n, thick * 2.5).is_some_and(|h| { let [a, b, c] = outer.triangles()[h.tri as usize]; let o = cross(sub(b, a), sub(c, a)); dot(o, n) < -0.5 * len(o) }) { out.push(p) }
+            if outer.ray(p, mul(n, way), far).is_some_and(|h| { let [a, b, c] = outer.triangles()[h.tri as usize]; let o = cross(sub(b, a), sub(c, a)); dot(o, n) < -0.5 * len(o) }) { out.push(p) }
         } }
     }
     out

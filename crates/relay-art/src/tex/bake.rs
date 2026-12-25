@@ -463,6 +463,7 @@ fn within(x: usize, y: usize) -> [f32; 2] {
 /// Rays a pixel: its eight neighbours sent theirs other ways, and are averaged with it.
 const OUT: usize = 16;
 const IN: usize = 18;
+const DOWN: usize = 14;
 
 /// The rays round a place that some fields ask for: what they meet, and how each field reads that.
 pub struct Round<'a> {
@@ -475,15 +476,17 @@ pub struct Round<'a> {
     parts: Option<Kin>,
     outs: [V3; OUT],
     ins: [V3; IN],
+    /// Down from a little over the surface, all round: they miss it where it falls away.
+    downs: [V3; DOWN],
 }
 
 impl<'a> Round<'a> {
     fn reach(f: &Field) -> f32 {
-        match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) => *r as f32, _ => 0. }
+        match f { Field::Ao(r) | Field::Cavity(r) | Field::Edge(r) | Field::Thin(r) | Field::Proud(r) => *r as f32, _ => 0. }
     }
 
     fn outer(f: &Field) -> bool {
-        matches!(f, Field::Ao(_) | Field::Cavity(_))
+        matches!(f, Field::Ao(_) | Field::Cavity(_) | Field::Proud(_))
     }
 
     pub fn new(body: &Mesh, wanted: &'a [Field]) -> Round<'a> {
@@ -504,6 +507,7 @@ impl<'a> Round<'a> {
                 let (a, (s, c)) = (k as f32 * std::f32::consts::TAU / n as f32 + down, down.to_radians().sin_cos());
                 [a.cos() * c, a.sin() * c, -s]
             }),
+            downs: std::array::from_fn(|i| { let down = 0.5 + 0.42 * (i as f32 + 0.5) / DOWN as f32; let (a, c) = (2.399_963 * i as f32, (1. - down * down).sqrt()); [a.cos() * c, a.sin() * c, -down] }),
         }
     }
 
@@ -526,9 +530,15 @@ impl<'a> Round<'a> {
                 None => w.fan(from, s.n, &ways, far_out, 48, near).unwrap_or_else(|| ways.map(|d| w.ray(from, d, far_out).map_or(f32::MAX, |h| h.t))),
             };
             for t in ts {
-                for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| Self::outer(f)) {
+                for (g, f) in got.iter_mut().zip(wanted).filter(|(_, f)| Self::outer(f) && !matches!(f, Field::Proud(_))) {
                     *g += (1. - t / Self::reach(f)).max(0.) / OUT as f32;
                 }
+            }
+        }
+        if let Some(w) = self.whole.as_ref() {
+            for (g, r) in got.iter_mut().zip(wanted).filter_map(|(g, f)| match f { Field::Proud(r) => Some((g, *r as f32)), _ => None }) {
+                let from = add(s.p, mul(s.n, r * 0.25 + self.lift));
+                *g += self.downs.iter().filter(|d| w.ray(from, way(d), r * 1.6).is_none()).count() as f32 / DOWN as f32;
             }
         }
         if let Some(tree) = self.parts.as_ref().and_then(|p| p.get(s)) {
@@ -558,6 +568,8 @@ impl<'a> Round<'a> {
             // A square edge's rays are half of them soon out, a corner's more.
             Field::Edge(_) => (got * 2.2).min(1.),
             Field::Cavity(_) => (got * 2.4).min(1.),
+            // All meet a flat side, nearly all the walls and floor of a slot; on the round of a square corner a third miss, beside it half.
+            Field::Proud(_) => ((got - 0.12) / 0.34).clamp(0., 1.),
             _ => got.min(1.),
         }
     }
@@ -608,4 +620,34 @@ pub fn probes(model: &Model, high: Option<&High>, wanted: &[Field], side: usize)
         });
         (f.clone(), Small { side, v })
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block 60 mm long with a slot 4 mm wide and 5 deep along the middle of its top.
+    fn proud(p: V3, n: V3) -> f32 {
+        use crate::forge::gun_bench::{cut, Bench};
+        let b = Bench::new("game");
+        let s = cut(b.block([-30., -20., 0.], [30., 20., 20.], 0.), vec![b.block([-20., -2., 15.], [20., 2., 25.], 0.)]);
+        let m = crate::shapes::shape_mesh(&s, &Default::default()).unwrap().triangulate();
+        let wanted = [Field::Proud(0.012)];
+        let round = Round::new(&m, &wanted);
+        let mut got = [0f32];
+        for i in 0..32 { round.look(&Spot { p, n: unit(n), ..Spot::default() }, i as f32 * 0.196, &mut Vec::new(), &mut got) }
+        Round::told(&wanted[0], got[0] / 32.)
+    }
+
+    #[test]
+    fn a_hand_meets_outer_corners_and_neither_flats_nor_slots() {
+        let up = [0., 0., 1.];
+        assert!(proud([0.010, 0.0199, 0.020], up) > 0.5, "beside an outer edge: {}", proud([0.010, 0.0199, 0.020], up));
+        // Reckoned apart from this code: 0.346 of the rays miss there, which is told as 0.665.
+        let round = proud([0.010, 0.020, 0.020], [0., 1., 1.]);
+        assert!((round - 0.665).abs() < 0.08, "on the round of one: {round}");
+        assert_eq!(proud([0.010, 0.011, 0.020], up), 0., "on the flat");
+        assert!(proud([0., 0.0021, 0.020], up) < 0.1, "at the lip of a slot: {}", proud([0., 0.0021, 0.020], up));
+        assert_eq!(proud([0., 0., 0.015], up), 0., "on the floor of it");
+    }
 }

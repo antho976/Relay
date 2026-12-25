@@ -1,0 +1,272 @@
+//! Weapons: every kind of them whole in every dress, the same each time, held where a hand can hold them, and moving
+//! about their own pins.
+
+use relay_art::engine::Engine;
+use relay_art::forge::arms::{arm, Arm, Make, DRESS, TABLES};
+use relay_art::rig::{globals, Figure};
+use relay_art::rig::math::Trs;
+use relay_mesh::math::{len, sub, V3};
+use relay_mesh::Mesh;
+use std::sync::Arc;
+
+/// A thing built twice from nothing, the same both times.
+fn thing(text: &str) -> Mesh {
+    let src = format!("a = Asset('SM_X')\na.add({text})\na.done(ao=0, collide='none')\n");
+    let one = || Engine::default().build("t.star", &src, &[]).unwrap_or_else(|e| panic!("{text}: {e}")).1;
+    let (a, b) = (one(), one());
+    assert!(a[0].built.glb == b[0].built.glb, "{text}: the same bytes each time");
+    a[0].built.finished.mesh.clone()
+}
+
+fn fault(text: &str) -> String {
+    let src = format!("a = Asset('SM_X')\n{text}\na.done(ao=0)\n");
+    Engine::default().build("t.star", &src, &[]).err().unwrap_or_else(|| panic!("{text} should fail")).to_string()
+}
+
+fn figure(text: &str) -> Arc<Figure> {
+    let e = Engine::default();
+    let r = e.recipe("t.star", &format!("f = Figure('SK_X')\n{text}\nf.done()\n")).unwrap_or_else(|e| panic!("{text}: {e}"));
+    e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{text}: {e}")).into_iter().next().unwrap().figure
+}
+
+fn bone(f: &Figure, name: &str) -> usize { f.joints.iter().position(|j| j.name == name).unwrap_or_else(|| panic!("no bone {name} in {:?}", f.joints.iter().map(|j| &j.name).collect::<Vec<_>>())) }
+
+/// Where a place of the model at rest has gone, if it goes with a bone.
+fn gone(p: V3, rest: &Trs, now: &Trs) -> V3 {
+    now.point(Trs::at(p).from(rest).t)
+}
+
+fn all(weapon: &str) -> Vec<Arm> {
+    let t = TABLES.iter().find(|t| t.weapon == weapon).unwrap();
+    t.sorts.iter().flat_map(|s| DRESS.iter().map(move |d| Arm { dress: d.to_string(), ..arm(t.weapon, s.name).unwrap() })).collect()
+}
+
+/// Every kind in every dress: no face turned over against its neighbour, no edge with three faces, no place that is not a
+/// number, no more triangles than a game has for what is in a hand, and something to hold it by.
+fn whole(weapon: &str) {
+    for a in all(weapon) {
+        let call = format!("forge.{weapon}('{}', dress='{}')", a.kind, a.dress);
+        let m = thing(&call);
+        assert!(m.positions.iter().all(|p| p.iter().all(|x| x.is_finite())), "{call}");
+        let r = m.report();
+        assert_eq!((r.flipped_edges, r.non_manifold_edges), (0, 0), "{call}");
+        assert!((600..42_000).contains(&m.faces()), "{call}: {} triangles", m.faces());
+        held(&a, &m, &call);
+    }
+}
+
+/// Where hands go there is something to close them on, no thicker than a hand can.
+fn held(a: &Arm, m: &Mesh, call: &str) {
+    let o = a.light();
+    let hands: Vec<_> = o.points.iter().filter(|p| p.name.starts_with("grip")).collect();
+    assert!(!hands.is_empty() || a.weapon == "arrow", "{call} is held nowhere");
+    for h in hands {
+        let near = m.positions.iter().map(|p| len(sub(*p, h.at))).fold(f32::MAX, f32::min);
+        assert!(near < 0.045, "{call}: the nearest of it to {} is {near} m off", h.name);
+    }
+}
+
+macro_rules! each { ($($n:ident $w:literal),*) => { $(#[test] fn $n() { whole($w) })* } }
+each!(axes "axe", maces "mace", hammers "hammer", spears "spear", halberds "halberd", daggers "dagger", bows "bow", arrows "arrow", crossbows "crossbow", staffs "staff", shields "shield");
+
+#[test]
+fn a_wrong_word_is_told_the_right_ones() {
+    for (bad, says) in [
+        ("forge.axe('beardd')", "did you mean \"bearded\""), ("forge.axe('beardd')", "felling"), ("forge.mace(dress='rich')", "plain, fine, ornate"), ("forge.spear(long=40)", "long"),
+        ("forge.axe(edgee=.2)", "edge"), ("forge.bow(arrow='bodkn')", "bodkin"), ("forge.shield(rim='gold')", "iron, leather, none"), ("forge.staff('orb', wrap='rope')", "cord"),
+    ] { let e = fault(&format!("a.add({bad})")); assert!(e.contains(says) && e.contains("t.star:2"), "{bad}: {e}") }
+    for (bad, says) in [
+        ("forge.paint(k, trim='tin')", "brass, gold, silver"), ("forge.paint(k, wood='oka')", "oak"), ("forge.paint(k, engrave='lilly')", "lily"), ("forge.paint(k, field='cross')", "color="),
+        ("forge.moving(k, 'trigger')", "nothing on it moves"), ("forge.moving(forge.crossbow(), 'triger')", "did you mean \"trigger\""), ("forge.grips(3)", "takes a weapon"),
+    ] { let e = fault(&format!("k = forge.shield()\nx = {bad}")); assert!(e.contains(says) && e.contains("t.star:3"), "{bad}: {e}") }
+}
+
+#[test]
+fn more_or_less_of_it_as_it_is_told() {
+    let n = |d: &str| thing(&format!("forge.halberd(dress='fine', detail={d})")).faces();
+    let (low, own, high) = (n("0.3"), n("1"), n("2"));
+    assert!(low * 2 < own && own * 3 < high * 2, "{low} {own} {high}");
+}
+
+#[test]
+fn an_edge_is_thin_and_an_ornate_one_is_no_other_shape() {
+    let size = |m: &Mesh| -> V3 { [0, 1, 2].map(|k| m.positions.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - m.positions.iter().map(|p| p[k]).fold(f32::MAX, f32::min)) };
+    let (a, b) = (thing("forge.axe('bearded')"), thing("forge.axe('bearded', dress='ornate')"));
+    let (p, q) = (size(&a), size(&b));
+    assert!((p[0] - q[0]).abs() < 0.03 && (p[2] - q[2]).abs() < 0.09, "{p:?} {q:?}");
+    // Next to nothing thick where it cuts, at +X.
+    let far = a.positions.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+    let edge: Vec<f32> = a.positions.iter().filter(|p| p[0] > far - 0.0004).map(|p| p[1]).collect();
+    let thick = edge.iter().copied().fold(f32::MIN, f32::max) - edge.iter().copied().fold(f32::MAX, f32::min);
+    assert!(thick < 0.0012, "its edge is {thick} m thick");
+}
+
+/// The two halves of a string, frame by frame: how far apart their ends are, and where their middle is.
+fn string(f: &Figure, clip: &str, halves: [&str; 2], end: V3) -> Vec<(f32, V3)> {
+    let rest = globals(&f.joints, &f.joints.iter().map(|j| j.rest).collect::<Vec<_>>());
+    let c = f.clips.iter().find(|c| c.name == clip).unwrap_or_else(|| panic!("no clip {clip}"));
+    c.frames.iter().map(|p| { let now = globals(&f.joints, p); let [a, b] = halves.map(|n| { let j = bone(f, n); gone(end, &rest[j], &now[j]) }); (len(sub(a, b)), relay_mesh::math::lerp(a, b, 0.5)) }).collect()
+}
+
+#[test]
+fn a_bow_is_drawn_and_its_string_stays_one_string() {
+    for kind in ["longbow", "flatbow", "recurve", "horse"] {
+        let m = arm("bow", kind).unwrap().light();
+        let nock = m.points.iter().find(|p| p.name == "nock").unwrap().at;
+        let f = figure(&format!("forge.rig(f, forge.bow('{kind}', arrow='bodkin', detail=.3))"));
+        let way = string(&f, "Draw", ["string_up", "string_low"], nock);
+        let worst = way.iter().map(|w| w.0).fold(0f32, f32::max);
+        assert!(worst < 0.004, "{kind}: its halves come {worst} m apart");
+        let back = way[0].1[0] - way.last().unwrap().1[0];
+        assert!((0.25..0.75).contains(&back), "{kind} is drawn {back} m");
+        // The arrow's nock is on it all the way.
+        let rest = globals(&f.joints, &f.joints.iter().map(|j| j.rest).collect::<Vec<_>>());
+        let c = f.clips.iter().find(|c| c.name == "Draw").unwrap();
+        let j = bone(&f, "arrow");
+        for (p, w) in c.frames.iter().zip(&way) { let now = globals(&f.joints, p); let at = gone(nock, &rest[j], &now[j]); assert!(len(sub(at, w.1)) < 0.006, "{kind}: the arrow is {} m off its string", len(sub(at, w.1))) }
+        // Let go, it comes back to where it was.
+        let loose = string(&f, "Loose", ["string_up", "string_low"], nock);
+        assert!(len(sub(loose.last().unwrap().1, nock)) < 0.004, "{kind}: {:?} is not {nock:?}", loose.last().unwrap().1);
+    }
+}
+
+#[test]
+fn a_crossbow_shoots() {
+    for kind in ["hunting", "heavy", "hand"] {
+        let f = figure(&format!("forge.rig(f, forge.crossbow('{kind}', detail=.3))"));
+        let m = arm("crossbow", kind).unwrap().light();
+        let rest = globals(&f.joints, &f.joints.iter().map(|j| j.rest).collect::<Vec<_>>());
+        let now = globals(&f.joints, f.clips.iter().find(|c| c.name == "Shoot").unwrap().frames.last().unwrap());
+        // Its string has gone from the nut to straight across, before the limbs' roots.
+        let end = m.points.iter().find(|p| p.name == "nock").map(|p| p.at).unwrap_or_else(|| panic!("{kind} has no nock"));
+        let [a, b] = ["string_r", "string_l"].map(|n| { let j = bone(&f, n); gone(end, &rest[j], &now[j]) });
+        assert!(len(sub(a, b)) < 0.012, "{kind}: the halves end {} m apart", len(sub(a, b)));
+        assert!(a[0] - end[0] > 0.06, "{kind}: it goes {} m", a[0] - end[0]);
+        assert!(f.joints.iter().any(|j| j.name == "trigger") && f.joints.iter().any(|j| j.name == "grip_r"));
+    }
+}
+
+#[test]
+fn what_moves_turns_about_its_own_pin() {
+    let parts = |o: &Make| o.joints.iter().filter(|j| o.has(j.name)).map(|j| j.name).collect::<Vec<_>>();
+    for (w, k) in [("bow", "recurve"), ("crossbow", "heavy"), ("staff", "crescent")] {
+        let a = arm(w, k).unwrap();
+        for part in parts(&a.light()) {
+            let m = thing(&format!("forge.moving(forge.{w}('{k}', detail=.4), '{part}')"));
+            let near = m.positions.iter().map(|p| len(*p)).fold(f32::MAX, f32::min);
+            assert!(near < 0.06, "{w} {k}: {part} is {near} m from what it turns about");
+        }
+    }
+}
+
+/// One of each in a man's hand: how many hands are on it, and every finger but the last on its skin and not in it.
+fn in_hand(calls: &[(&str, usize)]) {
+    for (call, hands) in calls {
+        let f = figure(&format!("f.human(tris=9000)\nforge.hold(f, forge.{call})"));
+        assert_eq!(f.holds.len(), *hands, "{call}");
+        for h in &f.holds {
+            let on = h.on.as_ref().unwrap_or_else(|| panic!("{call}: a hand holds nothing"));
+            assert!(on.name.starts_with("grip_"), "{call}: it holds {}", on.name);
+            for (i, d) in on.grip.off.iter().enumerate().take(4) { if let Some([off, deep]) = d { assert!(*off < 0.004 && *deep < 0.005, "{call}: digit {i} is {off} off, {deep} in") } }
+        }
+    }
+}
+
+#[test]
+fn a_man_holds_what_is_for_one_hand() { in_hand(&[("axe('bearded')", 1), ("mace()", 1), ("dagger('kris')", 1), ("bow()", 1), ("shield('round')", 1), ("shield('kite')", 1), ("spear('javelin', wrap='cord')", 1)]) }
+
+#[test]
+fn a_man_holds_what_is_for_two() { in_hand(&[("hammer('maul')", 2), ("spear()", 2), ("halberd()", 2), ("crossbow('hunting')", 2), ("staff('orb')", 2)]) }
+
+/// A gauntlet's plates hang on the hand too, and are not what it closes on.
+#[test]
+fn an_armoured_hand_closes_on_the_weapon() {
+    let f = figure("f.human(tris=9000)\nf.armor('full', 'Steel')\nforge.hold(f, forge.dagger('kris'))");
+    assert_eq!(f.holds[0].on.as_ref().unwrap().name, "grip_r");
+}
+
+/// The strong hand is behind the other, or a man's arms would cross; and it is the origin.
+#[test]
+fn the_other_hand_goes_ahead() {
+    let mut two = 0;
+    for t in TABLES.iter().filter(|t| t.weapon != "crossbow") {
+        for s in t.sorts {
+            let m = arm(t.weapon, s.name).unwrap().light();
+            let at = |n: &str| m.points.iter().find(|p| p.name == n).map(|p| p.at);
+            if let (Some(r), Some(l)) = (at("grip_r"), at("grip_l")) { two += 1; assert!(r == [0.; 3] && l[2] > 0.1, "{} {}: {r:?} {l:?}", t.weapon, s.name) }
+        }
+    }
+    assert!(two > 15, "{two}");
+}
+
+#[test]
+fn a_hold_that_cannot_be_is_said() {
+    for (bad, says) in [("forge.hold(f, forge.arrow())", "with a grip"), ("forge.hold(f, forge.mace(), both=True)", "one hand"), ("forge.hold(f, forge.mace(), hand='rigth')", "right"), ("forge.hold(f, 3)", "takes a weapon"), ("forge.hold(f, forge.shield('kite'), hand='right')", "left arm")] {
+        let e = Engine::default().recipe("t.star", &format!("f = Figure('SK_X')\nf.human(tris=9000)\n{bad}\nf.done()\n")).err().unwrap_or_else(|| panic!("{bad} should fail")).to_string();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
+}
+
+/// What an agent copies out of `art_spec` works as it stands, in no more lines than were promised, painted small to be quick.
+#[test]
+fn the_examples_an_agent_reads_build() {
+    let text = relay_art::spec::topic("weapons").unwrap();
+    let codes: Vec<&str> = text.split("```").skip(1).step_by(2).collect();
+    assert!(codes.len() >= 2);
+    for code in codes {
+        assert!(code.trim().lines().count() <= 25);
+        let e = Engine::default();
+        let r = e.recipe("t.star", &code.replace("size=2048", "size=128")).unwrap_or_else(|e| panic!("{code}: {e}"));
+        if code.contains("Figure") { e.figures(None, &r, &[]).unwrap_or_else(|e| panic!("{code}: {e}")); } else {
+            let (_, a, _) = Engine::default().build("t.star", &code.replace("size=2048", "size=128"), &[]).unwrap_or_else(|e| panic!("{code}: {e}"));
+            assert!(a[0].built.finished.mesh.faces() > 1000);
+        }
+    }
+    // Every kind there is stands in it.
+    for t in TABLES { for s in t.sorts { assert!(text.contains(s.name), "{} {} is not told", t.weapon, s.name) } }
+}
+
+/// How deep a string is in what it goes by, at rest and in every frame of a clip: its own points against the faces of the rest.
+/// Its last centimetres are not asked: there it lies in the tip's own groove and goes round it.
+fn sunk(f: &Figure, clip: &str, of: &str, near_tip: f32) -> f32 {
+    let own: Vec<bool> = f.skin.iter().map(|h| f.joints[h[0].0 as usize].name.starts_with(of)).collect();
+    let c = f.clips.iter().find(|c| c.name == clip).unwrap();
+    let mut worst = 0f32;
+    for pose in std::iter::once(&f.joints.iter().map(|j| j.rest).collect::<Vec<_>>()).chain(c.frames.iter().step_by(4)) {
+        let m = f.posed_mesh(pose, &[]);
+        let mut tris = Vec::new();
+        for k in 0..m.faces() {
+            let v = &m.corner_verts[m.face_offsets[k] as usize..m.face_offsets[k + 1] as usize];
+            if own[v[0] as usize] { continue }
+            for i in 1..v.len() - 1 { tris.push([v[0], v[i], v[i + 1]].map(|x| m.positions[x as usize])) }
+        }
+        let ends: Vec<f32> = (0..3).map(|k| m.positions.iter().zip(&own).filter(|x| *x.1).map(|x| x.0[k].abs()).fold(0f32, f32::max)).collect();
+        let long = if ends[2] > ends[1] { 2 } else { 1 };
+        let all = relay_mesh::bvh::Bvh::new(tris.clone());
+        for (p, _) in m.positions.iter().zip(&own).filter(|x| *x.1 && x.0[long].abs() < ends[long] - near_tip) {
+            let Some((d, at, t)) = all.nearest(*p, 0.02) else { continue };
+            let [a, b, c] = tris[t as usize];
+            let n = relay_mesh::math::cross(sub(b, a), sub(c, a));
+            if relay_mesh::math::dot(sub(*p, at), n) < 0. { worst = worst.max(d) }
+        }
+    }
+    worst
+}
+
+#[test]
+fn a_string_never_goes_through_its_bow() {
+    for kind in ["longbow", "flatbow", "recurve", "horse"] {
+        let f = figure(&format!("forge.rig(f, forge.bow('{kind}', dress='ornate', detail=.5))"));
+        for clip in ["Draw", "Loose"] { let d = sunk(&f, clip, "string_", 0.08); assert!(d < 0.0035, "{kind}, {clip}: the string is {d} m in it") }
+    }
+}
+
+/// It hooks behind the nut's claws and pushes the bolt's tail.
+#[test]
+fn a_bolt_lies_before_its_string() {
+    for kind in ["hunting", "heavy", "hand"] {
+        let f = figure(&format!("forge.rig(f, forge.crossbow('{kind}', detail=.5))"));
+        let d = sunk(&f, "Shoot", "string_", 0.05);
+        assert!(d < 0.004, "{kind}: the string is {d} m in the stock or the bolt");
+    }
+}

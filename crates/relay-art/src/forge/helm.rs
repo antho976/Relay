@@ -314,7 +314,7 @@ pub fn make(a: &Ask, h: &Skull) -> Result<Made, String> {
     };
     let mut made = sheet.work(&mut strip, &mut rim)?;
     let bare = |s: f32, v: f32| shape(s, v, true);
-    let mut light = if a.few { Some({ let off = super::light::off(half * 2., tall) * 0.7; super::light::sheet(&sheet.light(&bare, off).work(&mut 0., &mut Vec::new())?.mesh, off, a.thick) }) } else { None };
+    let mut light = if a.few { Some({ let off = super::light::off(half * 2., tall) * 0.7; super::light::sheet(&sheet.light(&bare, off).work(&mut 0., &mut Vec::new())?.mesh, off, a.thick, None) }) } else { None };
     let hinge = pivot.map(|q| [add(h.at, [q[0], q[1], q[2]]), add(h.at, [-q[0], q[1], q[2]])]);
     if let Some([a0, _]) = hinge.filter(|_| a.open != 0.) {
         let (s, c) = a.open.to_radians().sin_cos();

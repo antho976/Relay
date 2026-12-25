@@ -547,7 +547,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
     let lames = (p.lames as usize).max(1);
     let (thick, out, bead) = (p.thick as f32, p.out as f32, p.rim as f32);
     let mut mesh = Mesh::default();
-    let (mut light, mut laid) = (Mesh::default(), 0f32);
+    let (mut few_of, mut laid) = (Vec::new(), 0f32);
     let (mut rim, mut large) = (Vec::new(), Vec::new());
     // The points of a foot and its shoe, where a plate goes over the toes: they say how each lame turns there.
     let foot: Vec<(usize, usize)> = if !p.over.iter().any(|b| b.starts_with("ball_")) { Vec::new() } else {
@@ -735,9 +735,14 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         if few {
             let bare = |s: f32, v: f32| shape(s, v, true);
             let off = lighter::off(across, down).min(thick * 0.6);
-            light.append(&lighter::sheet(&sheet.light(&bare, off).work(&mut laid, &mut Vec::new())?.mesh, off, thick));
+            few_of.push((sheet.light(&bare, off).work(&mut laid, &mut Vec::new())?.mesh, off));
         }
     }
+    // From the last up: each keeps clear of the one that lies under it.
+    let mut light = Mesh::default();
+    let mut thin: Vec<Mesh> = Vec::new();
+    for (m, off) in few_of.iter().rev() { let one = lighter::sheet(m, *off, thick, thin.last()); thin.push(one) }
+    thin.iter().rev().for_each(|m| light.append(m));
     // Of a piece in lames only the great one and the outermost have their edge of the other metal: where all have, none stands out.
     let great = (0..lames).max_by(|a, b| large[*a].total_cmp(&large[*b]).then(b.cmp(a))).unwrap_or(0);
     for m in [&mut mesh, &mut light] {

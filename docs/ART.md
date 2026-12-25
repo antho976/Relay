@@ -16,6 +16,7 @@ relay-solid, the drawing the v5 window already uses.
 | Generators | `star_world.rs`, `world/` | One call, one thing: `rock.rs`, `land.rs` (terrain and its landscape files), `tree.rs`, `plant.rs`, `kit.rs` (walls, arches, columns, stairs, roofs, floors, fences), `prop.rs` (barrels to ladders) |
 | Figures | `star_figure.rs`, `rig/` | Bodies on bones: `skeleton.rs` (templates), `grow.rs` (one skin over muscles), `wear.rs` (clothes cut from the skin), `human/` (people ready made: `body.rs`, `head.rs`, `hair.rs`, `field.rs` and `skin.rs` for the mesh, `hang.rs` for the weights), `helpers.rs` (twist and half bones), `make.rs` (weights, things held, face shapes), `act.rs` and `feet.rs` (clips), `moved.rs` (a clip on another body), `check.rs` and `motion.rs` (what is wrong), `film.rs` (strips), `glb.rs`, `fbx.rs` |
 | Cloth | `star_cloth.rs`, `cloth/` | `pattern.rs` (cloth cut and laid), `wear.rs` (garments round a body), `solve.rs` (the solver), `hit.rs` (what it lies on), `mod.rs` (one fall and its report, kept by content; thickness, hems, UVs, piping) |
+| Vehicles | `star_vehicle.rs`, `vehicle/` | `f.vehicle()`, `forge.vehicle()`: `shell.rs` (surfaces unrolled to metres, panels cut out of them, sweeps), `rig.rs` (parts, bones, points), `gear.rs` (wheels, seats, steering), one file a kind, `wreck.rs`, `coat.rs` (paint, mud, rust), `moves.rs` (clips) |
 | Finishing | `finish.rs`, `round.rs`, `hollows.rs`, `hull.rs` | `done()`: weld 1e-6, sharp edges, weighted normals (weight 60, keep sharp; a point that a bevel, a hole or a join left on the side of something round takes its normal from the round edges beside it, not from its one flat facet), AO from kit.py's 14 rays on all cores with no vertex cap, asked again only at points something changed near, one linear colour (R wear, G dirt, B part), UCX_ hulls thinned at 4.5%, hull() boxes, or for `"mesh"` its own shape in convex pieces (a hull for each nearly convex part, boxes on its corners' lines, or past 65 of them on its flat faces' planes, for the rest: a room's doorways and windows stay open and its walls' faces are the boxes' faces) |
 | Cache | `cache.rs`, `engine.rs` | BLAKE3 keys per part and per asset from what they are made of (not their line); memory LRU under a byte cap; on disk in `~/.cache/relay-art` only what is read back (cloth; what took over 250 ms, `shelf.rs`), within `RELAY_ART_DISK_MB` (2 GB) |
 | glTF | `gltf.rs` | `.glb` for UE5: a primitive per material slot, COLOR_0 linear, UCX_ siblings, Y up; same recipe, same bytes. `import` reads any `.glb` for the checks |
@@ -491,7 +492,8 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
   the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
   them as on the leg. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
-  and gives outward by what comes up under it there. Two plates that hang side by side meet in the middle. All of this is
+  and gives outward by what comes up under it there. The lames above one that rises rise with it, up to the first: none is pressed into the shoe. In `go()` a foot
+  in lames is tipped 54 degrees on its toes, not 68. Two plates that hang side by side meet in the middle. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
   its plate now and asked of the plate as it was made, so a suit of 60 plates costs one tree and not one for each pose.
 - **How many triangles** (`forge/light.rs`). A figure with a `texture()` has every sheet and kit made twice. The whole make, with its border's step,
@@ -560,6 +562,17 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   tassets under them, and stand off until what is over the belt is clear of the trunk (`Ground::clear`); more than 60 mm of that is an error that names the plate.
 - **Gauges** (`gauge.rs`). A dial's lines, numbers and name, a knob's skirt and white line, a switch's plate: `scale=(from, to, every)` is all one says.
   The print stands clear of the knob, whose size it is laid out by; the name is over it, or far enough below that the knob does not hide it from above.
+- **Guns** (`gun*.rs`, `star_gun.rs`; `relay-art spec guns` is the whole API). Eight kinds for games: how they look outside and how they visibly
+  move, no brands and nothing inside. Each is put together on a bench in millimetres (`gun_bench.rs`): milled from an outline with holes, drawn along
+  the barrel, turned, or skinned over rings, then eased and cut, every solid shut. The corners of an outline are laid out so that easing never turns one
+  inside out. `gun_parts.rs` has what several share (barrel, rail, screws, trigger, grip scales, magazine, sights), `gun_short.rs` and `gun_long.rs` the
+  kinds, `gun_fit.rs` what goes on them and where. What a word changes is a number there, not another model.
+- **A gun that moves** is `figure.gun(..)`: each moving part has a bone where it turns or slides, hands, muzzle, ejection port and mounts are sockets,
+  and `gun_act.rs` keys Fire, Reload and Inspect on those bones, by where the parts really go. The magazine leaves along its own well, the revolver's
+  cylinder turns by one chamber, the hammer falls as the trigger ends its way. Fire and Reload leave the root still, for a hand to move.
+- **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel, gone by its wear at outer corners alone
+  (`Field::Proud`, `tex.proud`: rays down from a little over the surface miss it where a hand or a holster would meet a corner, and meet the walls of a slot); what the hand holds is a
+  material of its own (`Grip`) with its hold painted in: stipple on polymer, diamonds on rubber and wood. Glass, the dot and what glows stay materials of their own.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Cut and chipped.** `tex.engrave(how="cut")` with no `metal=` is grooves in the metal's own colour, bright at the lips the graver left and black where the
   wax stays; `metal="gold"` lays gold in them. Paint on steel and iron goes in torn chips, with a rim of red primer and bright metal inside.
@@ -582,6 +595,95 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **An end in the air** (`loose.rs`, check `loose_end`): a bar, a wire or a strap whose end touches nothing is named with its place and how far it is
   from the nearest part.
 - **A plate that is read** (`forge.nameplate`): its letters are fitted between its rivets, and refused in words when they would be too small.
+
+## Weapons
+
+Beside the swords, `forge.axe`, `mace`, `hammer`, `spear`, `halberd`, `dagger`, `bow`, `arrow`, `crossbow`, `staff` and `shield` (`src/forge/arms/`,
+`star_arms.rs`; `relay-art spec weapons` is the whole API) make 54 kinds of weapon, each a kit in one call, each plain, fine or ornate (`dress=`).
+Nine lines make one that is ready for a game: the call, an asset, `texture(forge.paint(kit))` and `done(lods=[.4, .12])`.
+
+- **How they are drawn** (`body.rs`). A head is a plate between two outlines: its thickness falls to a ground bevel of its own material (`Edge`) and
+  ends a few tenths of a millimetre thick; sides that cut nothing are eased. Hafts, limbs and shafts are sections along a line. Every corner is laid
+  out flat as it is drawn, as a sword's is, and what a panel has room for says so, which is where `engrave=` goes.
+- **Dress** changes what is on it, never what it is: iron, bare wood and hammer marks; then collars, langets and brass; then gold let into the steel,
+  a carved haft, pearls and stones. Outline, reach and grip stay, so one set of clips and hit shapes does for all three.
+- **Paint** (`forge.paint`) is a dict for `texture()` by the weapon's kind and dress, so another stuff goes over any one of them with `|`. Wear starts at the
+  edges; what a hand holds is polished; a shield's boards each have a tone of their own under its device. Its stones are no picture but a stuff light goes through.
+- **Where hands go.** The strong hand is always at the origin, and on what takes two it is the rear one, the other ahead of it. `forge.grips` gives that and every other place by name (the other hand, nock, rest, tip,
+  strike, muzzle), and `forge.rig` makes a socket of each. `forge.hold(f, kit)` puts it in a figure's hand by its grip, not by its
+  middle, with the second hand where it takes two; `both=False` takes a pole where it is in balance. Behind a shield's boss the boards are cut away, so a fist has room on the bar;
+  a kite and a heater hang on two straps, far enough off the arm for the plate on an elbow. The second hand comes from behind a pole and from under a stock.
+- **What moves** is a part with its pivot where it turns: a bow's three bones a limb and the two halves of its string, each a chain of short stiff pieces, a crossbow's limbs, nut, trigger and
+  windlass, an arrow, a stone in a crescent. `forge.moving(kit, name)` is one of them alone, its pivot at the origin; `forge.rig(f, kit)` is all of it on a
+  figure with its clips. A string keeps its length: the turn of the limbs is solved for each key so that its halves meet at the nock, and where a limb
+  curls back the string lies on its skin and comes off it piece by piece as it is drawn.
+- **How heavy.** Plain ones are 2,000 to 20,000 triangles, ornate ones up to 42,000; `detail=` takes that up or down before anything is drawn, and
+  `lods=` after.
+
+## Robots
+
+`f.robot(kind)` (`src/mech/`, `star_mech.rs`; `relay-art spec robots` is the whole API) makes a drone, a spider, a humanoid or a walking mech
+with its own bones, paint and clips, in some eight lines. `crates/relay-art/recipes/robots.star` has all four.
+
+- **How they are built** (`kit.rs`, then a file for each). Every part sits on one bone and never bends: plates with a groove round them, drums and
+  forks at the joints, bolts, slots, a hatch. A plate that is said for the left is made for the right too, the lettering the right way round.
+  A bolt or a letter is set down on the plate that is under it, also on a round one. A test holds every piece to its own bone's others.
+- **Rams and hoses** (`hold.rs`) are laid after a clip is settled, also one written by hand. A ram has a bone at each end, and each is turned to
+  look at the other. A hose has five bones between its two nuts: it leaves both the way it is screwed in, and hangs with the length it has.
+- **Triangles** (`tris=`). The robot is made anew at a lower level of detail until it fits: round things get fewer sides, small work is left out.
+  `done(lods=[.5, .2])` thins the result further.
+- **Clips** (`moves.rs`). Each frame puts the feet first, where the walk's plan has them, then bends the legs to reach. A foot that carries stays
+  where it is, and the body leans and sinks over it. A spider has two sets of legs that take turns. `speed` changes the length of a step and how
+  many there are.
+- **Paint** (`paint.rs`) goes at the edges first, over a primer that shows round what is bare: `wear=`. `dirt=` is dust, runs, dark corners and
+  mud as high as the robot wades; guns and outlets are black with soot. How large a chip is goes with the size of the robot.
+- **In the game.** `manifest.json` has a box for each bone with much on it (`figures[].collision`), for simple collision, and an event for each shot,
+  blow and step. What glows has bones of its own, so shutting down can put it out. A mech's missiles have theirs: in the attack they leave their
+  tubes, and are back behind the lids once those are shut.
+- `forge.robot(kind)` is the same thing standing still, as parts for an `Asset`.
+
+## Vehicles
+
+`f.vehicle(kind, state=, color=)` on a Figure (`src/vehicle/`, `star_vehicle.rs`; `relay-art spec vehicles` is the whole API) makes one whole: car,
+pickup, truck, motorbike, armoured carrier, rowing boat, sailing ship, hovercraft, spaceship. `forge.vehicle(..)` is the same standing still, for an Asset.
+
+- **Bodywork** (`shell.rs`). A body is one smooth surface (a cubic B-spline over a grid of points) unrolled to metres. Doors, bonnet, wings and glass
+  are outlines on it, cut out with a gap of a few millimetres between them and a rim that is rolled in, so a panel line is geometry and catches light.
+  Every point keeps the surface's own way out, not its triangles', so a reflection runs over a gap unbroken.
+- **What moves** (`rig.rs`). Each part that moves is on a bone that stands where it turns, and hangs on nothing else: `wheel_*` rolls on `hub_*`,
+  which steers and springs. Points (`seat_1_l`, `hand_l`, `muzzle`, `waterline`) are sockets for a driver, an effect, a sea.
+- **States** (`coat.rs`, `wreck.rs`). *Clean* has wear on the edges that are touched, down to primer and metal. *Dirty* has mud thrown up from below,
+  dust on what faces up and what rain made of both. *Wrecked* changes the shape: blows push the sheet in and crease it (triangles are split there first),
+  glass is gone but for its shards, tyres are pressed flat, wheels, oars and masts are missing, planks are stove in, sails hang in rags; then soot
+  where it burnt, rust that starts at edges, and paint the sun has bleached. `seed` says where. The bones stay the same, so a clip for one fits the other.
+- **Clips** (`moves.rs`): `drive`, `steer`, and one for all that opens. They are ordinary clips; `f.clip()` adds more, and a game may turn the bones itself.
+- **Paint** is a texture like any other (`f.texture()` after it replaces it), with a clear coat on what shines. Clean paint is `Paint`, any other `OldPaint`,
+  because a coat holds for a material wherever it is used. `texture=False` leaves plain colours, for a quick look.
+- **For a game.** 46,000 to 130,000 triangles by itself and `tris=` for any other number: points are then set wider everywhere, no part goes missing.
+  Sparser versions at a half, a fifth and a sixteenth. Collision is one convex body a bone, as for any figure, or `collide="hull"` for a parked one.
+
+## Furniture and rooms
+
+`room.*` (`src/world/room/`, `star_room.rs`; `relay-art spec rooms` is the whole API) makes furniture as a joiner does, board by board, and rooms from
+pieces that snap to a grid. A piece is one call and a style: `room.chair("worn")`, `room.kitchen("modern", units=["tall", "base", "sink"])`. The four
+styles are not four paints: a medieval chair is pegged oak, a modern one bent and slim, a worn one has lost its varnish and some of its stuffing, one of a
+station is plates on a column.
+
+- **The bench** (`shop.rs`). Every board of what has a grain is a part of its own, so the grain runs along it and no two boards match; stones, bricks and
+  slabs share nine tones. Rims are round where hands go, edges broken as a plane leaves them. Cushions are stuffed (`Pad`): crown, sag, folds from
+  the seams, buttons that pull in. A blanket is cloth that fell on the bed.
+- **What moves** is a `Mover`: a name, a pivot, an axis, how far. `room.build()` makes `SM_<name>` of what stands still and one asset for each door,
+  drawer, lid, casement or seat, its origin on its hinge or its middle, and puts it with `kind="Moves"` and `axis`, `turns` (degrees) or `slides`
+  (metres). `open=` stands them open.
+- **Paint** (`paint.rs`) knows each stuff in each style: lacquer over wood, enamel over iron that rusts where it chipped, a rug knotted in borders
+  round a medallion, the backs of books. `age=` is wear, dirt and years at once. `it.paint()` is the same for `a.texture()`.
+- **Walls** (`shell.rs`) run from x = 0 to their length with their face at y = 0 and their body behind it, so walls put end to end leave whole metres
+  inside. Every second row of stones and boards reaches into the next piece, where a neighbour's runs on. A wall with a hole stops a body with
+  boxes round the hole. Doors and windows stand where their wall does.
+- **Whole rooms** (`plan.rs`). `room.whole("tavern")` lays out a tavern, bedroom, cell, laboratory or office on tiles of 2 m, lights it by its own
+  lamps, candles and windows and adds three pictures of it. A larger `size=` leaves more floor.
+- **How many triangles.** `detail="mid"` or `"low"` makes a piece with fewer from the start; sparser versions for far away are grown again in
+  the same way, with fewer steps round what is round and without nails, pages and laths. `recipes/rooms.star` has some of each.
 
 ## Animation
 

@@ -549,15 +549,14 @@ impl Draw<'_> {
                 }
             }
         }
-        for i in 0..n {
+        for (i, label) in c.labels.iter().enumerate().take(n) {
             let [x, y] = at(i, 1.0 + 6.0 / r);
             let side = (x - cx) / r;
             let align = if side > 0.1 { TextAlign::Left } else if side < -0.1 { TextAlign::Right } else { TextAlign::Center };
             let left = match align { TextAlign::Left => x, TextAlign::Right => x - widest, TextAlign::Center => x - widest / 2.0 };
             // Above the top one, below the bottom one, beside the rest.
             let top = y - lh / 2.0 + (y - cy) / r * lh / 2.0;
-            let label = c.labels[i].clone();
-            self.words(format!("label-{i}"), &label, left, top, widest, align);
+            self.words(format!("label-{i}"), label, left, top, widest, align);
         }
         if c.values == Some(true) {
             for (k, v) in axis.steps.iter().enumerate().filter(|(_, v)| axis.at(**v) > 0.0) {
