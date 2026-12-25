@@ -61,3 +61,16 @@ fn a_draft_falls_coarser_and_leaves_the_finished_one_alone() {
         assert!(!now.draft && bytes(&now) == fresh, "a draft came into the finished one");
     }
 }
+
+/// Where no cloth falls anew a draft is one all the same: nothing of it is mended nor made for a game, and what is finished
+/// after it is as if there had been none.
+#[test]
+fn one_without_cloth_is_drafted_too() {
+    let text = "f = Figure('SK_B')\nf.human(tris=4000)\nf.add(solid.ball(.05).move((0, -.2, 1.2)), 'Iron', bone='chest')\nf.texture(tex.body(f, skin='#c4906f') | {'Iron': tex.like('iron')}, size=256)\nf.done()\nf.clip('Walk', loop=True).walk(1.4)\n";
+    let whole = bytes(&made(&Engine::default(), text, false, &Want::All));
+    let e = Engine::default();
+    let d = made(&e, text, true, &Want::Still);
+    assert!(d.draft, "a draft that says nothing of it");
+    let now = made(&e, text, false, &Want::All);
+    assert!(!now.draft && bytes(&now) == whole, "a draft came into the finished one");
+}

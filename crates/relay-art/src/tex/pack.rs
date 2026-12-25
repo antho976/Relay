@@ -5,6 +5,7 @@
 //! between pieces are found and used.
 
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 type V2 = [f32; 2];
 /// Cells a side of the grid at most, and in words.
@@ -246,12 +247,13 @@ impl Mask {
     }
 }
 
-/// Every piece put at this scale (cells a metre), or `None` when one does not fit.
-fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: usize) -> Option<Vec<(usize, V2)>> {
+/// Every piece put at this scale (cells a metre), or `None` when one does not fit, or it is not `wanted` any more.
+fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: usize, wanted: impl Fn() -> bool) -> Option<Vec<(usize, V2)>> {
     let mut square = vec![[0u64; WORDS]; cells];
     let mut free = vec![cells as u16; cells];
     let mut out = vec![(0, [0.; 2]); shapes.len()];
     for &i in order {
+        if !wanted() { return None }
         let mut best: Option<(usize, usize, usize, usize, Mask)> = None;
         for q in 0..4 {
             let Some(m) = Mask::new(&shapes[i], q, scale, gap, cells) else { continue };
@@ -278,7 +280,8 @@ fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: us
 }
 
 /// Puts every piece in the square, all at one scale. `margin`: pixels between two of them.
-pub fn pack(shapes: &[Shape], size: u32, margin: u32) -> Packed {
+/// `quick`: at the largest of the first scales that fits.
+pub fn pack(shapes: &[Shape], size: u32, margin: u32, quick: bool) -> Packed {
     let area: f32 = shapes.iter().map(|s| s.area).sum();
     if shapes.is_empty() || area <= 0. {
         return Packed { puts: shapes.iter().map(|s| Put { middle: s.middle, turn: s.turn, to: [0.5; 2] }).collect(), scale: 1., fill: 0. };
@@ -295,11 +298,17 @@ pub fn pack(shapes: &[Shape], size: u32, margin: u32) -> Packed {
     // Eight scales at once, the largest that fits, then eight between it and the next.
     for round in 0..12 {
         let tries: Vec<f32> = (0..8).map(|i| high * step.powi(i)).collect();
-        let hits: Vec<Option<Vec<(usize, V2)>>> = tries.par_iter().map(|s| at_scale(shapes, &order, *s, gap, cells)).collect();
+        // Where a larger one has fitted nobody asks after the smaller ones.
+        let fits = AtomicUsize::new(tries.len());
+        let hits: Vec<Option<Vec<(usize, V2)>>> = tries.par_iter().enumerate().map(|(i, s)| {
+            let at = at_scale(shapes, &order, *s, gap, cells, || i < fits.load(Relaxed));
+            if at.is_some() { fits.fetch_min(i, Relaxed); }
+            at
+        }).collect();
         match hits.into_iter().enumerate().find_map(|(i, h)| h.map(|h| (i, h))) {
             Some((i, h)) => {
                 found = Some((tries[i], h));
-                if step > 0.985 {
+                if quick || step > 0.985 {
                     break;
                 }
                 high = if i == 0 { tries[0] } else { tries[i - 1] * step.powf(0.125) };

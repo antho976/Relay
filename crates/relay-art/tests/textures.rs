@@ -74,7 +74,7 @@ fn every_shape_is_laid_out_flat() {
     for (name, s) in shapes {
         let b = built(&format!("a = Asset('SM_T')\n{s}\na.done()"));
         let m = &b.finished.mesh;
-        let ask = uv::Ask { size: 512, margin: 4 };
+        let ask = uv::Ask { size: 512, margin: 4, quick: false };
         let l = uv::unwrap(m, &vec![true; m.faces()], ask, &vec![1.; m.faces()]);
         sound(m, &l, name);
         assert_eq!(l.uv, uv::unwrap(m, &vec![true; m.faces()], ask, &vec![1.; m.faces()]).uv, "{name}: not the same twice");

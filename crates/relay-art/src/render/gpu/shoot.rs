@@ -18,8 +18,8 @@ use std::time::Instant;
 /// How long one piece of work is to take, in milliseconds.
 const PIECE: f64 = 5.;
 /// Steps of its paths a pixel may take in one piece: as few as it takes for many to be at work at once, for the card does
-/// thousands as fast as it does one.
-const STEPS: [u32; 2] = [16, 256];
+/// thousands as fast as it does one. Hair takes long a step: with 16 at the least 4000 were at work, a tenth of what fills a large card.
+const STEPS: [u32; 2] = [8, 256];
 const WIDE: f64 = 65_536.;
 /// The least that is asked for at once, in groups: below it a piece takes as long as its longest path, however few they are.
 const GROUPS: u32 = 64;
@@ -62,6 +62,7 @@ pub(super) struct Run<'a> {
     flying: VecDeque<(wgpu::SubmissionIndex, Pipe, f64, Instant)>,
     /// When the last piece was done.
     last: Instant,
+    clock: Option<super::clock::Clock>,
 }
 
 impl Run<'_> {
@@ -69,7 +70,9 @@ impl Run<'_> {
         let made = self.card.pipes.get(pipe, self.with);
         let mut enc = self.card.device.create_command_encoder(&Default::default());
         {
-            let mut pass = enc.begin_compute_pass(&Default::default());
+            let work = groups.iter().map(|g| *g as f64).product::<f64>() * pipe.starts().0 as f64 * if pipe == Pipe::Paths { say[3] as f64 } else { 1. };
+            let timestamp_writes = self.clock.as_mut().and_then(|c| c.piece(pipe, work));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes });
             pass.set_pipeline(&made);
             pass.set_bind_group(0, &self.scene, &[]);
             pass.set_bind_group(1, second.map_or(&self.film, |i| &self.cleans[i]), &[]);
@@ -148,6 +151,7 @@ impl Run<'_> {
     /// One pass over the `many` places of a list, as many steps each as leave the card busy all through a piece. False when
     /// the time ran out.
     fn pass(&mut self, many: u32, list: u32, until: Option<Instant>) -> Result<bool, String> {
+        if let Some(c) = &mut self.clock { c.turns += 1 }
         let mut at = 0;
         while at < many {
             if until.is_some_and(|u| Instant::now() >= u) {
@@ -162,9 +166,10 @@ impl Run<'_> {
             let groups = ((work / steps as f64) as u32).div_ceil(64).clamp(self.least(GROUPS), 65_535).min((many - at).div_ceil(64));
             let now = Instant::now();
             let sent = self.send(Pipe::Paths, None, [at, list, many, steps], [groups, 1, 1])?;
-            // How fast it is shows where the card has all it can do at once; elsewhere, how long a step is (below nought).
+            // How fast it is shows where the card has all it can do at once, and where it was given all that its pace was good for:
+            // a card that was slow once would else be given little for good. Elsewhere, how long a step is (below nought).
             let some = (groups * 64).min(many - at) as f64;
-            let full = some >= WIDE / 4. && some * steps as f64 >= work * 0.5;
+            let full = (some >= WIDE / 4. || groups * 64 < many - at) && some * steps as f64 >= work * 0.5;
             self.flying.push_back((sent, Pipe::Paths, if full { some * steps as f64 } else { -(steps as f64) }, now));
             at += groups * 64;
         }
@@ -174,6 +179,7 @@ impl Run<'_> {
     fn counted(&mut self) -> Result<[u32; 8], String> {
         if crate::jobs::left() { return Err("nobody waits for it any more".into()) }
         let c = self.counts.clone();
+        if let Some(c) = &mut self.clock { c.asked += 1 }
         let got = self.card.read("read counts", &[(&c, 0, 32)])?;
         // What was sent before is done with it, all of it together.
         if let Some((_, pipe, first, at)) = self.flying.front() {
@@ -377,7 +383,8 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
     // Shaders are made once and kept: a picture that is given a second does not lose it to them.
     let made = card.pipes.ready(&needs, with);
     let end = shot.until.map(|u| u + made);
-    let mut run = Run { card, scene, film, films, cleans, counts, with, flying: VecDeque::new(), last: Instant::now() };
+    let clock = super::clock::Clock::new(&card.device);
+    let mut run = Run { clock, card, scene, film, films, cleans, counts, with, flying: VecDeque::new(), last: Instant::now() };
 
     if let Some(b) = &boxes {
         on_card.going.grow(&mut run, &mut on_card.tlas, on_card.still, &s, b)?;
@@ -529,6 +536,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
         }
         from = to;
     }
+    if let Some(c) = run.clock.take() { c.told(&run.card.queue, [w, h]) }
     let motes = asks::motes(&mut run, job)?;
     let relief = job.relief.map(|span| asks::relief(&mut run, s.size, span)).transpose()?;
     run.card.well()?;

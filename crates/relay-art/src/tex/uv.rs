@@ -22,6 +22,8 @@ pub struct Ask {
     /// Pixels a side, and between pieces.
     pub size: u32,
     pub margin: u32,
+    /// For a draft: not as large as it would fit, but up to a twelfth smaller, in half the time.
+    pub quick: bool,
 }
 
 /// Every corner's place in the picture (0 to 1, v up) and in the piece it was cut into.
@@ -1040,7 +1042,7 @@ pub fn unwrap(m: &Mesh, on: &[bool], ask: Ask, dense: &[f32]) -> Layout {
     loop {
         flats.par_iter_mut().for_each(|f| stand(m, f));
         let shapes: Vec<pack::Shape> = flats.par_iter().map(|f| pack::Shape::new(&f.at, times(f))).collect();
-        packed = pack::pack(&shapes, ask.size, ask.margin);
+        packed = pack::pack(&shapes, ask.size, ask.margin, ask.quick);
         clock.at("packed");
         // One long piece in a square leaves most of it empty: shorter ones fill it.
         let longest = shapes.iter().map(|s| s.long()).fold(0., f32::max);

@@ -159,6 +159,31 @@ impl Whole {
     }
 }
 
+/// Painted so large, a thing takes far longer than its picture.
+const LARGE: u32 = 2048;
+
+fn hashed(draft: bool, files: &Files, what: &serde_json::Value, reads: &[&str], more: &[Key]) -> Key {
+    let mut h = blake3::Hasher::new();
+    h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(if draft { b"draft" } else { b"" }).update(what.to_string().as_bytes());
+    reads.iter().for_each(|f| { h.update(&files.get(*f).map_or([0; 32], |(k, _)| *k)); });
+    more.iter().for_each(|k| { h.update(k); });
+    *h.finalize().as_bytes()
+}
+
+/// By what a figure's body is known, whatever it is painted with and made of; and what is said of its paint.
+fn shaped(r: &FigureRecipe, files: &Files) -> (Key, Option<serde_json::Value>) {
+    let mut said = serde_json::to_value(r).expect("figure");
+    said["parts"].as_array_mut().into_iter().flatten().filter_map(|p| p["part"].as_object_mut()).for_each(|p| { p.remove("span"); });
+    let mut reads: Vec<&str> = r.base.iter().map(|b| b.path.as_str()).chain(r.weights.as_deref()).collect();
+    r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut reads));
+    let texture = said.as_object_mut().and_then(|o| o.remove("texture"));
+    // What it is made of is said of its materials at the end.
+    said.as_object_mut().map(|o| o.remove("stuffs"));
+    // But for how much of its armour is in them.
+    said["few"] = serde_json::json!(crate::forge::light::wanted(r));
+    (hashed(r.draft == Draft::Is, files, &said, &reads, &[]), texture)
+}
+
 /// The assets that hang on a figure.
 fn hung_of<'a>(recipe: &'a Recipe, r: &FigureRecipe) -> impl Iterator<Item = &'a AssetRecipe> {
     let names: Vec<String> = crate::physics::hang::asks(&r.hung).into_iter().cloned().collect();
@@ -250,6 +275,23 @@ impl Engine {
             out.retain(|o| only.iter().any(|n| *n == o.name || is_piece(&o.name, n)));
         }
         Ok(out)
+    }
+
+    /// Whether something of these that is painted large has another shape than what is kept: a person then waits for all of
+    /// it to be made, and a draft is there long before.
+    pub fn reshaped(&self, root: Option<&Path>, recipe: &Recipe, names: &[String]) -> bool {
+        let large = |t: &Option<crate::tex::Texture>| t.as_ref().is_some_and(|t| t.sets.iter().map(|s| s.size).fold(t.size, u32::max) >= LARGE);
+        let Ok(files) = self.files(root, recipe) else { return false };
+        recipe.figures.iter().filter(|f| f.sim.is_none() && names.contains(&f.name) && large(&f.texture)).any(|r| {
+            let beside: Vec<String> = hung_of(recipe, r).flat_map(slots).collect();
+            let (shape, bare) = crate::rig::names::without(r, &files, &beside);
+            let shape = if bare.none() { r } else { &shape };
+            self.had(&self.bodies, "bodies", &shaped(shape, &files).0).is_none()
+        }) || recipe.assets.iter().filter(|a| a.done.is_some() && names.contains(&a.name) && large(&a.texture)).any(|a| {
+            let mats = slots(a);
+            let mut lru = self.cache.parts.lock().unwrap_or_else(|e| e.into_inner());
+            a.parts.iter().enumerate().any(|(i, p)| { let k = part_key(&a.name, i as u32, slot_of(&mats, p), p, &files); lru.get(&k).is_none() })
+        })
     }
 
     /// What a recipe's files hold, from what is kept when they did not change.
@@ -390,32 +432,17 @@ impl Engine {
     /// The same, `names` put in when it is done; none when they do not go in.
     pub(crate) fn figure_of(&self, recipe: &Recipe, r: &FigureRecipe, names: &crate::rig::names::Names, stuffs: &[Stuff], files: &Files, want: &Want) -> Result<Option<Made>, RecipeError> {
         let draft = r.draft == Draft::Is;
-        let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| -> Key {
-            let mut h = blake3::Hasher::new();
-            h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(if draft { b"draft" } else { b"" }).update(what.to_string().as_bytes());
-            reads.iter().for_each(|f| { h.update(&files.get(*f).map_or([0; 32], |(k, _)| *k)); });
-            more.iter().for_each(|k| { h.update(k); });
-            *h.finalize().as_bytes()
-        };
-        let mut said = serde_json::to_value(r).expect("figure");
-        said["parts"].as_array_mut().into_iter().flatten().filter_map(|p| p["part"].as_object_mut()).for_each(|p| { p.remove("span"); });
-        let mut reads: Vec<&str> = r.base.iter().map(|b| b.path.as_str()).chain(r.weights.as_deref()).collect();
-        r.parts.iter().for_each(|p| crate::solid::files_of(&p.part.shape, &mut reads));
+        let hash = |what: &serde_json::Value, reads: &[&str], more: &[Key]| hashed(draft, files, what, reads, more);
         let mut clock = crate::now::clock("figure");
         // A body is made once however it is painted.
-        let texture = said.as_object_mut().and_then(|o| o.remove("texture"));
-        // Nor for what it is made of: that is said of its materials at the end.
-        said.as_object_mut().map(|o| o.remove("stuffs"));
-        // But for how much of its armour is in them.
-        said["few"] = serde_json::json!(crate::forge::light::wanted(r));
-        let body_key = hash(&said, &reads, &[]);
+        let (body_key, texture) = shaped(r, files);
         let kept = self.had(&self.bodies, "bodies", &body_key);
         if let (Draft::May, None) = (r.draft, &kept) {
-            if let Some(mut d) = crate::cloth::drafted_on(r, files) {
-                // Nor is it thinned for a game.
-                if let Some(d) = &mut d.done { d.lods.clear(); d.tris = None }
-                return self.figure_of(recipe, &FigureRecipe { draft: Draft::Is, ..d }, names, stuffs, files, want);
-            }
+            // Also where no cloth of it has to fall: what follows the falls takes as long.
+            let mut d = crate::cloth::drafted_on(r, files).unwrap_or_else(|| r.clone());
+            // Nor is it thinned for a game.
+            if let Some(d) = &mut d.done { d.lods.clear(); d.tris = None }
+            return self.figure_of(recipe, &FigureRecipe { draft: Draft::Is, ..d }, names, stuffs, files, want);
         }
         let mut cached = kept.is_some();
         let body = match kept {
@@ -444,6 +471,35 @@ impl Engine {
                 (kept.unwrap_or_else(|| { let b = Arc::new(crate::rig::names::Names::merge(&body, &which)); self.bodies.put(key, b.clone()); b }), key)
             }
         };
+        // Which clips are made. Where cloth swings, how it does in one is worked out with all the others.
+        let on = match want { Want::In(_) if !draft && !body.figure.sways.is_empty() || !body.figure.clips.is_empty() => vec![true; r.clips.len()], w => w.clips(&r.clips) };
+        // Clips that need no other of the recipe's at once, then the rest in the order written.
+        let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
+        for (i, c) in r.clips.iter().enumerate() {
+            let mut reads = Vec::new();
+            let mut more = vec![body_key];
+            for (a, _) in &c.acts {
+                if let Act::Use { path: Some(p), .. } = a {
+                    reads.push(p.as_str());
+                }
+                if let Act::Scene { things, .. } = a { things.iter().for_each(|t| crate::solid::files_of(&t.1, &mut reads)) }
+                more.extend(needs(a).into_iter().filter_map(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
+            }
+            keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
+        }
+        let make = |figure: &Figure, i: usize, done: &[Clip]| -> Result<(Arc<Clip>, bool), RecipeError> {
+            if let Some(c) = self.had(&self.clips, "clips", &keys[i]) {
+                return Ok((c, true));
+            }
+            let _now = crate::now::doing(&r.span.file, format!("{}: clip {}", r.name, r.clips[i].name));
+            let from = Instant::now();
+            let mut c = crate::rig::act::clip(figure, &r.clips[i], done, files)?;
+            crate::mech::rams(figure, &mut c);
+            let c = Arc::new(c);
+            self.keep(&self.clips, "clips", keys[i], &c, from);
+            Ok((c, false))
+        };
+        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
         let mut painted_key = Vec::new();
         let body = match (&r.texture, texture) {
             (Some(t), Some(_)) => {
@@ -475,7 +531,12 @@ impl Engine {
                         // What it is baked from, whatever it is painted with.
                         let bare = crate::tex::Texture { mats: Vec::new(), over: Vec::new(), sets: Vec::new(), ..t.clone() };
                         let from = hash(&serde_json::json!(["high", crate::cache::texture_text(&bare)]), &reads, &[body_key, names.key()]);
-                        let b = Arc::new(self.painted(r, names, t, &names.told(&body), [body_key, from], files)?);
+                        let paint = || self.painted(r, names, t, &names.told(&body), [body_key, from], files);
+                        // Paint moves no point: what a draft is seen in is worked out beside it, and found again below.
+                        let b = Arc::new(if draft {
+                            let early = || { let mut f = body.figure.clone(); if f.lift != 0. { f.raised() } (0..r.clips.len()).into_par_iter().filter(|i| on[*i] && alone(&r.clips[*i])).for_each(|i| { let _ = make(&f, i, &[]); }) };
+                            rayon::join(paint, early).0?
+                        } else { paint()? });
                         if let (Draft::No, Some(d)) = (r.draft, self.cache.disk.clone()) {
                             let (key, px) = (named(whole), t.size);
                             crate::shelf::later(move || if crate::shelf::thing::<u32>(&d, "size", &key) != Some(px) { crate::shelf::put_thing(&d, "size", &key, &px) });
@@ -513,42 +574,13 @@ impl Engine {
             })
         };
         clock.at("raised");
-        // Which clips are made. Where cloth swings, how it does in one is worked out with all the others.
-        let on = match want { Want::In(_) if !draft && !body.figure.sways.is_empty() || !body.figure.clips.is_empty() => vec![true; r.clips.len()], w => w.clips(&r.clips) };
-        // Clips that need no other of the recipe's at once, then the rest in the order written.
-        let mut keys: Vec<Key> = Vec::with_capacity(r.clips.len());
-        for (i, c) in r.clips.iter().enumerate() {
-            let mut reads = Vec::new();
-            let mut more = vec![body_key];
-            for (a, _) in &c.acts {
-                if let Act::Use { path: Some(p), .. } = a {
-                    reads.push(p.as_str());
-                }
-                if let Act::Scene { things, .. } = a { things.iter().for_each(|t| crate::solid::files_of(&t.1, &mut reads)) }
-                more.extend(needs(a).into_iter().filter_map(|n| r.clips[..i].iter().position(|c| c.name == n)).map(|k| keys[k]));
-            }
-            keys.push(hash(&serde_json::to_value(c).expect("clip"), &reads, &more));
-        }
-        let make = |i: usize, done: &[Clip]| -> Result<(Arc<Clip>, bool), RecipeError> {
-            if let Some(c) = self.had(&self.clips, "clips", &keys[i]) {
-                return Ok((c, true));
-            }
-            let _now = crate::now::doing(&r.span.file, format!("{}: clip {}", r.name, r.clips[i].name));
-            let from = Instant::now();
-            let mut c = crate::rig::act::clip(&body.figure, &r.clips[i], done, files)?;
-            crate::mech::rams(&body.figure, &mut c);
-            let c = Arc::new(c);
-            self.keep(&self.clips, "clips", keys[i], &c, from);
-            Ok((c, false))
-        };
-        let alone = |c: &ClipRecipe| !c.acts.iter().any(|(a, _)| !needs(a).is_empty());
-        let mut all: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if on[i] && alone(&r.clips[i]) { make(i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
+        let mut all: Vec<Option<(Arc<Clip>, bool)>> = (0..r.clips.len()).into_par_iter().map(|i| if on[i] && alone(&r.clips[i]) { make(&body.figure, i, &[]).map(Some) } else { Ok(None) }).collect::<Result<_, _>>()?;
         // Those that start from others once those are there, as many at once as can be.
         while all.iter().zip(&on).any(|(c, on)| *on && c.is_none()) {
             let done: Vec<Clip> = all.iter().flatten().map(|c| (*c.0).clone()).collect();
             let there = |i: usize| r.clips[i].acts.iter().flat_map(|(a, _)| needs(a)).all(|n| r.clips[..i].iter().position(|c| c.name == n).is_none_or(|k| all[k].is_some()));
             let next: Vec<usize> = (0..all.len()).filter(|i| on[*i] && all[*i].is_none() && there(*i)).collect();
-            let made: Vec<_> = next.par_iter().map(|i| make(*i, &done[..all[..*i].iter().flatten().count()])).collect::<Result<_, _>>()?;
+            let made: Vec<_> = next.par_iter().map(|i| make(&body.figure, *i, &done[..all[..*i].iter().flatten().count()])).collect::<Result<_, _>>()?;
             for (i, c) in next.into_iter().zip(made) { all[i] = Some(c) }
         }
         cached &= all.iter().flatten().all(|c| c.1);

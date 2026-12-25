@@ -5,7 +5,7 @@ use super::ask::{Ask, Back, Floor, ThingAsk, Times};
 use super::crowd::Twin;
 use super::eye::Eye;
 use super::gpu;
-use super::hair::{Comb, Sheaf, Tress};
+use super::hair::{Comb, Lie, Looks, Sheaf, Tress};
 use super::light::World;
 use super::material::{to_srgb, Material};
 use super::relief::Relief;
@@ -168,7 +168,9 @@ impl Given {
 /// All the hair of a picture, as fine as a pixel shows: where strands are far thinner than that, fewer and thicker ones
 /// that cover as much, so that they do not glitter and cost less. And what strips there are for it, which are among the `things`.
 fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], things: &[Thing], cell: &Cell, eye: &Eye, across: u32, exact: bool) -> Option<Comb> {
-    let mut made: Vec<(crate::groom::Strands, &crate::groom::Groom, Vec<u32>)> = Vec::new();
+    let mut clock = crate::now::clock("hair");
+    // Each groom in its pose, where it stands and how large, and how many of its strands one stands for.
+    let mut all: Vec<(&crate::groom::Groom, crate::groom::Posed, Xf, f32, usize)> = Vec::new();
     for (g, clip) in given.iter().zip(clips).filter(|(g, _)| g.ask.seen) {
         let xf = g.place(cell);
         for (groom, posed) in g.guides(*clip, cell) {
@@ -178,20 +180,40 @@ fn hair(given: &[Given], clips: &[Option<&crate::rig::Clip>], things: &[Thing], 
             pixels.sort_by(f32::total_cmp);
             let scale = xf.determinant().abs().cbrt() as f32;
             let own = groom.style.wide * 1e-6 * scale;
-            let all = groom.roots.len();
+            let many = groom.roots.len();
             // As many as hold the look of a lock at least.
-            let of = (FINEST * pixels[pixels.len() / 10] / own).min(all as f32 / 2500.).max(1.);
-            let of = if exact { 1 } else { of.floor() as usize };
-            let mut s = groom.strands(&posed, of);
-            s.at.par_iter_mut().for_each(|p| *p = xf.point(*p));
-            s.wide.iter_mut().for_each(|w| *w *= of as f32 * scale);
-            let lock = s.which.iter().map(|i| groom.roots[*i as usize].lock[0]).collect();
-            made.push((s, groom, lock));
+            let of = (FINEST * pixels[pixels.len() / 10] / own).min(many as f32 / 2500.).max(1.);
+            all.push((groom, posed, xf, scale, if exact { 1 } else { of.floor() as usize }));
         }
     }
-    let tresses: Vec<Tress> = made.iter().map(|(s, g, lock)| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: g.thin() }).collect();
+    clock.at("posed");
     let sheaves: Vec<Sheaf> = things.iter().filter(|t| t.many.is_empty() && t.mats.iter().any(|m| m.strips.is_some())).map(|t| Sheaf { mesh: t.mesh, xf: t.xf, mats: t.mats }).collect();
-    Comb::new(&tresses, &sheaves)
+    let lay = || {
+        let made: Vec<(crate::groom::Strands, Vec<u32>)> = all.iter().map(|(groom, posed, xf, scale, of)| {
+            let mut s = groom.strands(posed, *of);
+            s.at.par_iter_mut().for_each(|p| *p = xf.point(*p));
+            s.wide.iter_mut().for_each(|w| *w *= *of as f32 * scale);
+            let lock = s.which.iter().map(|i| groom.roots[*i as usize].lock[0]).collect();
+            (s, lock)
+        }).collect();
+        let tresses: Vec<Tress> = made.iter().zip(&all).map(|((s, lock), (g, ..))| Tress { strands: s, look: &g.look, tones: &g.tones, seed: g.seed, lock, thin: g.thin() }).collect();
+        Lie::of(&tresses, &sheaves)
+    };
+    // The cameras of a picture and its colours have the same hair. Of strips it is a small matter.
+    let lie = if exact || !sheaves.is_empty() || all.is_empty() { Arc::new(lay()) } else {
+        let mut h = blake3::Hasher::new();
+        for (g, posed, xf, _, of) in &all {
+            let bare = crate::groom::Groom { look: Default::default(), tones: Vec::new(), cap: None, ..(*g).clone() };
+            h.update(&postcard::to_allocvec(&(bare, xf.0, *of as u64)).expect("a groom"));
+            h.update(&posed.points().iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
+        }
+        super::keep::lie(*h.finalize().as_bytes(), lay)
+    };
+    clock.at("laid");
+    let looks: Vec<Looks> = all.iter().map(|(g, ..)| Looks { look: &g.look, tones: &g.tones, seed: g.seed, thin: g.thin() }).collect();
+    let c = Comb::of(lie, &looks, &sheaves);
+    clock.at("its colours");
+    c
 }
 
 /// Metres of a pixel from which on the strips of a game show all there is to see of hair.

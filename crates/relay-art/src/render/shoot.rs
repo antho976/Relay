@@ -1009,6 +1009,23 @@ impl Print {
         self.png_by(deep, png::Compression::Balanced)
     }
 
+    /// Writes DRAFT into its lower left corner, for whoever comes by it while the finished one is made.
+    pub fn mark(&mut self) {
+        // Each letter five rows of three.
+        const WORD: [[u8; 5]; 5] = [[6, 5, 5, 5, 6], [6, 5, 6, 5, 5], [2, 5, 7, 5, 5], [7, 4, 6, 4, 4], [7, 2, 2, 2, 2]];
+        let [w, h] = self.size;
+        let one = (w.min(h) / 160).max(1);
+        let (wide, high) = (21 * one, 7 * one);
+        if w < wide || h < high { return }
+        for y in 0..high {
+            for x in 0..wide {
+                let (r, c) = (y / one, x / one);
+                let on = (1..6).contains(&r) && c > 0 && (c - 1) % 4 < 3 && WORD[(c - 1) / 4][r - 1] >> (2 - (c - 1) % 4) & 1 == 1;
+                self.px[(h - high + y) * w + x] = if on { [1., 0.62, 0.1, 1.] } else { [0.02, 0.02, 0.02, 1.] };
+            }
+        }
+    }
+
     /// One to be looked at now and not kept: some larger, and there several times as soon.
     pub fn png_soon(&self, deep: bool) -> Vec<u8> {
         self.png_by(deep, png::Compression::Fast)

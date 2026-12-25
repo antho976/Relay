@@ -33,6 +33,26 @@ pub fn doing(file: &str, what: String) -> Said {
     Said(id)
 }
 
+/// Drafts that are to be looked at while the finished picture is made: the recipe and what is said of each.
+static SHOWN: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
+
+/// Whoever waits for `file` is told of this first, until it is dropped.
+pub struct Shown(u64);
+
+pub fn shown(file: &str, what: String) -> Shown {
+    let mut all = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let id = all.last().map_or(0, |x| x.0 + 1);
+    all.push((id, file.into(), what));
+    Shown(id)
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) { SHOWN.lock().unwrap_or_else(|e| e.into_inner()).retain(|d| d.0 != self.0) }
+}
+
+/// The draft there is of a recipe that is being made.
+pub fn to_see(file: &str) -> Option<String> { SHOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|d| d.1 == file).map(|d| d.2.clone()) }
+
 impl Drop for Said {
     fn drop(&mut self) { ALL.lock().unwrap_or_else(|e| e.into_inner()).1.retain(|d| d.id != self.0) }
 }
@@ -80,6 +100,9 @@ impl Drop for Clock {
 /// Which recipe a request is of.
 pub fn file_of(req: &Value) -> Option<String> { ["recipe", "path"].iter().find_map(|k| req[*k].as_str()).map(str::to_string) }
 
+/// Between what is to be looked at and what is being done, where both are said.
+pub const SEE: char = '\u{1f}';
+
 /// Tells `each` what is being done, first after four seconds, then when it is something else or every ten.
 pub struct Watch {
     stop: Option<Sender<()>>,
@@ -91,8 +114,14 @@ pub fn watch(ask: impl Fn() -> Option<String> + Send + 'static, each: impl Fn(&s
     let thread = std::thread::spawn(move || {
         let start = Instant::now();
         let (mut last, mut at): (String, Option<Instant>) = Default::default();
-        while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(if at.is_none() { 4 } else { 2 })) {
+        let mut seen = String::new();
+        while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(if at.is_none() { 4 } else { 1 })) {
             let Some(now) = ask() else { continue };
+            // A draft that is there to be looked at is told of at once, and once.
+            let now = match now.split_once(SEE) {
+                Some((see, now)) => { if see != seen { each(see, start.elapsed().as_secs()); seen = see.into() } now.to_string() }
+                None => now,
+            };
             let bare = now.split(" (").next().unwrap_or("").to_string();
             if bare != last || at.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
                 each(&now, start.elapsed().as_secs());
@@ -138,7 +167,8 @@ impl Local {
             eprintln!("relay-art: {}", ended(&v));
             let _ = std::fs::remove_file(&at);
         });
-        let watch = watch(|| Some(said(None).unwrap_or_else(|| "at work".into())), move |now, secs| {
+        let on = of.clone();
+        let watch = watch(move || { let now = said(None).unwrap_or_else(|| "at work".into()); Some(match to_see(&on) { Some(s) => format!("{s}{SEE}{now}"), None => now }) }, move |now, secs| {
             let gb = crate::daemon::resident() as f64 / 1e9;
             eprintln!("relay-art: {secs} s, {gb:.1} GB: {now}");
             let _ = crate::service::write_atomic(&own, json!({"op": op, "of": of, "secs": secs, "gb": (gb * 10.).round() / 10., "now": now}).to_string().as_bytes());

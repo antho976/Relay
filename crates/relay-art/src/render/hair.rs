@@ -9,6 +9,7 @@
 use super::material::{Material, Strips};
 use super::scene::{packed, unpacked};
 use crate::groom::{ease, mix, Look, Strands, Tint};
+use std::sync::Arc;
 use rayon::prelude::*;
 use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
@@ -105,7 +106,16 @@ pub struct Tress<'a> {
     pub thin: f32,
 }
 
+/// What a groom's strands are like, wherever they lie: as [`Tress`] has it.
+pub struct Looks<'a> {
+    pub look: &'a Look,
+    pub tones: &'a [V3],
+    pub seed: u32,
+    pub thin: f32,
+}
+
 /// How dense hair is, a cell each: the shade a metre of it throws, and the way it goes there.
+#[derive(Clone)]
 struct Grid {
     lo: V3,
     cell: f32,
@@ -386,46 +396,56 @@ impl Grid {
         let lo = lo.map(|x| x - cell);
         let n = size.map(|s| (s / cell).ceil() as usize + 3);
         let mut at = vec![[0f32; 4]; n[0] * n[1] * n[2]];
-        // So much shade, thrown by what goes a way, at a place: shared out among the cells round it.
-        let mut put = |q: V3, shade: f32, way: V3| {
-            let x: V3 = std::array::from_fn(|k| ((q[k] - lo[k]) / cell - 0.5).clamp(0., (n[k] - 2) as f32));
-            let b = x.map(|x| x as usize);
-            for o in 0..8 {
-                let o = [o & 1, o >> 1 & 1, o >> 2];
-                let w: f32 = (0..3).map(|k| { let f = x[k] - b[k] as f32; if o[k] == 1 { f } else { 1. - f } }).product::<f32>() * shade;
-                let c = &mut at[((b[2] + o[2]) * n[1] + b[1] + o[1]) * n[0] + b[0] + o[0]];
-                c[0] += w;
-                (0..3).for_each(|k| c[k + 1] += w * way[k]);
-            }
-        };
-        for t in tresses {
-            for (s, w) in t.strands.at.chunks_exact(t.strands.n).zip(&t.strands.wide) {
-                for (i, p) in s.windows(2).enumerate() {
-                    let d = sub(p[1], p[0]);
-                    let l = len(d);
-                    if l <= 0. { continue }
-                    let many = (l / (0.6 * cell)).ceil().max(1.);
-                    let shade = 2. * w * tapered((i as f32 + 0.5) / (t.strands.n - 1) as f32) * l / many;
-                    for k in 0..many as usize {
-                        let q = add(p[0], mul(d, (k as f32 + 0.5) / many));
-                        put(q, shade, mul(d, 1. / l));
+        // Some layers a thread, each of which goes through all hair in the same order: a cell's sum is the same however many there are.
+        let layers = n[2].div_ceil(rayon::current_num_threads().clamp(1, 16)).max(1);
+        at.par_chunks_mut(layers * n[0] * n[1]).enumerate().for_each(|(slab, at)| {
+            let (from, to) = (slab * layers, slab * layers + at.len() / (n[0] * n[1]));
+            // Whether any of what lies between two heights is shared out here.
+            let here = |a: f32, b: f32| { let z = |x: f32| (x - lo[2]) / cell - 0.5; z(a.min(b)) <= to as f32 && z(a.max(b)) >= from as f32 - 2. || to + 2 > n[2] || from < 2 };
+            // So much shade, thrown by what goes a way, at a place: shared out among the cells round it.
+            let mut put = |q: V3, shade: f32, way: V3| {
+                let x: V3 = std::array::from_fn(|k| ((q[k] - lo[k]) / cell - 0.5).clamp(0., (n[k] - 2) as f32));
+                let b = x.map(|x| x as usize);
+                if b[2] >= to || b[2] + 1 < from { return }
+                for o in 0..8 {
+                    let o = [o & 1, o >> 1 & 1, o >> 2];
+                    if !(from..to).contains(&(b[2] + o[2])) { continue }
+                    let w: f32 = (0..3).map(|k| { let f = x[k] - b[k] as f32; if o[k] == 1 { f } else { 1. - f } }).product::<f32>() * shade;
+                    let c = &mut at[((b[2] + o[2] - from) * n[1] + b[1] + o[1]) * n[0] + b[0] + o[0]];
+                    c[0] += w;
+                    (0..3).for_each(|k| c[k + 1] += w * way[k]);
+                }
+            };
+            for t in tresses {
+                for (s, w) in t.strands.at.chunks_exact(t.strands.n).zip(&t.strands.wide) {
+                    for (i, p) in s.windows(2).enumerate() {
+                        if !here(p[0][2], p[1][2]) { continue }
+                        let d = sub(p[1], p[0]);
+                        let l = len(d);
+                        if l <= 0. { continue }
+                        let many = (l / (0.6 * cell)).ceil().max(1.);
+                        let shade = 2. * w * tapered((i as f32 + 0.5) / (t.strands.n - 1) as f32) * l / many;
+                        for k in 0..many as usize {
+                            let q = add(p[0], mul(d, (k as f32 + 0.5) / many));
+                            put(q, shade, mul(d, 1. / l));
+                        }
                     }
                 }
             }
-        }
-        for (t, uv, m, dense) in strips.iter().flatten() {
-            let (e, g) = (sub(t[1], t[0]), sub(t[2], t[0]));
-            let area = len(cross(e, g)) / 2.;
-            let Some([across, down]) = runs(t, uv) else { continue };
-            let many = (area / (0.4 * cell * cell)).ceil().clamp(1., 64.);
-            for k in 0..many as u32 {
-                // Evenly over it, by the two shares that fill a plane best.
-                let (mut u, mut v) = ((0.5 + 0.754_877_7 * k as f32).fract(), (0.5 + 0.569_840_3 * k as f32).fract());
-                if u + v > 1. { (u, v) = (1. - u, 1. - v) }
-                let w: [f32; 2] = std::array::from_fn(|i| uv[0][i] * (1. - u - v) + uv[1][i] * u + uv[2][i] * v);
-                put(add(t[0], add(mul(e, u), mul(g, v))), area / many * dense * m.there(w), m.runs(w, across, down));
+            for (t, uv, m, dense) in strips.iter().flatten() {
+                let (e, g) = (sub(t[1], t[0]), sub(t[2], t[0]));
+                let area = len(cross(e, g)) / 2.;
+                let Some([across, down]) = runs(t, uv) else { continue };
+                let many = (area / (0.4 * cell * cell)).ceil().clamp(1., 64.);
+                for k in 0..many as u32 {
+                    // Evenly over it, by the two shares that fill a plane best.
+                    let (mut u, mut v) = ((0.5 + 0.754_877_7 * k as f32).fract(), (0.5 + 0.569_840_3 * k as f32).fract());
+                    if u + v > 1. { (u, v) = (1. - u, 1. - v) }
+                    let w: [f32; 2] = std::array::from_fn(|i| uv[0][i] * (1. - u - v) + uv[1][i] * u + uv[2][i] * v);
+                    put(add(t[0], add(mul(e, u), mul(g, v))), area / many * dense * m.there(w), m.runs(w, across, down));
+                }
             }
-        }
+        });
         let room = cell * cell * cell;
         at.par_iter_mut().for_each(|c| {
             if c[0] > 0. {
@@ -552,37 +572,26 @@ pub(super) struct Part {
 /// Hair in its parts, and how dense it lies: all but the tree the processor needs to find a part by. The graphics card
 /// grows its own ([`super::gpu`]).
 pub struct Comb {
-    parts: Vec<Part>,
+    lie: Arc<Lie>,
     own: Vec<Own>,
     kinds: Vec<Kind>,
     /// The strips the last of the kinds are of.
     named: Vec<Strips>,
+}
+
+/// Where hair lies, whatever its colour: what every camera and every colour of the same hair have in common.
+pub struct Lie {
+    parts: Vec<Part>,
     grid: Grid,
+    /// Of each groom's strands, which of it each is and of which lock.
+    of: Vec<(Vec<u32>, Vec<u32>)>,
 }
 
-/// How dense hair is, as it lies in its lists.
-#[cfg(feature = "gpu")]
-pub(super) struct Dense<'a> {
-    pub lo: V3,
-    pub cell: f32,
-    pub n: [usize; 3],
-    pub at: &'a [[f32; 4]],
-    pub open: &'a [f32],
-}
-
-impl Comb {
-    pub fn new(tresses: &[Tress], sheaves: &[Sheaf]) -> Option<Comb> {
-        let all: usize = tresses.iter().map(|t| t.strands.wide.len()).sum();
-        let mut named: Vec<Strips> = Vec::new();
-        for s in sheaves.iter().flat_map(|s| s.mats).filter_map(|m| m.strips) { if !named.contains(&s) { named.push(s) } }
-        if all == 0 && named.is_empty() { return None }
-        let mut own = Vec::with_capacity(all);
+impl Lie {
+    pub fn of(tresses: &[Tress], sheaves: &[Sheaf]) -> Lie {
         let mut parts: Vec<Part> = Vec::new();
-        let mut kinds = Vec::new();
-        for (g, t) in tresses.iter().enumerate() {
-            let first = own.len() as u32;
-            let l = t.look;
-            own.extend(t.strands.which.iter().zip(t.lock).map(|(i, lock)| Own { groom: g as u16, tint: l.tint(t.seed, *i, *lock).of(t.tones.get(*i as usize).copied()) }));
+        let mut first = 0u32;
+        for t in tresses {
             let n = t.strands.n;
             let made: Vec<Vec<Part>> = t.strands.at.par_chunks(n * 256).zip(t.strands.wide.par_chunks(256)).enumerate().map(|(c, (at, wide))| {
                 let mut out = Vec::new();
@@ -611,20 +620,54 @@ impl Comb {
             }).collect();
             parts.reserve(made.iter().map(Vec::len).sum());
             made.into_iter().for_each(|m| parts.extend(m));
-            kinds.push(Kind::new(l, t.thin));
+            first += t.strands.which.len() as u32;
         }
         parts.retain(|p| p.a.iter().chain(&p.b).all(|x| x.is_finite()) && p.a != p.b);
+        Lie { parts, grid: Grid::of(tresses, sheaves), of: tresses.iter().map(|t| (t.strands.which.clone(), t.lock.to_vec())).collect() }
+    }
+
+    pub fn bytes(&self) -> usize { self.parts.len() * size_of::<Part>() + self.grid.at.len() * 20 + self.of.iter().map(|o| o.0.len() * 8).sum::<usize>() }
+}
+
+/// How dense hair is, as it lies in its lists.
+#[cfg(feature = "gpu")]
+pub(super) struct Dense<'a> {
+    pub lo: V3,
+    pub cell: f32,
+    pub n: [usize; 3],
+    pub at: &'a [[f32; 4]],
+    pub open: &'a [f32],
+}
+
+impl Comb {
+    pub fn new(tresses: &[Tress], sheaves: &[Sheaf]) -> Option<Comb> {
+        let looks: Vec<Looks> = tresses.iter().map(|t| Looks { look: t.look, tones: t.tones, seed: t.seed, thin: t.thin }).collect();
+        Comb::of(Arc::new(Lie::of(tresses, sheaves)), &looks, sheaves)
+    }
+
+    /// Hair that lies there already, with its colours.
+    pub fn of(lie: Arc<Lie>, looks: &[Looks], sheaves: &[Sheaf]) -> Option<Comb> {
+        let all: usize = lie.of.iter().map(|o| o.0.len()).sum();
+        let mut named: Vec<Strips> = Vec::new();
+        for s in sheaves.iter().flat_map(|s| s.mats).filter_map(|m| m.strips) { if !named.contains(&s) { named.push(s) } }
+        if all == 0 && named.is_empty() { return None }
+        let mut own = Vec::with_capacity(all);
+        for (g, (t, (which, lock))) in looks.iter().zip(&lie.of).enumerate() {
+            own.extend(which.iter().zip(lock).map(|(i, lock)| Own { groom: g as u16, tint: t.look.tint(t.seed, *i, *lock).of(t.tones.get(*i as usize).copied()) }));
+        }
+        let mut kinds: Vec<Kind> = looks.iter().map(|t| Kind::new(t.look, t.thin)).collect();
         kinds.extend(named.iter().map(|s| Kind::new(&Look { shine: s.shine, wet: s.wet, ..Default::default() }, s.thin)));
-        Some(Comb { parts, own, kinds, named, grid: Grid::of(tresses, sheaves) })
+        Some(Comb { lie, own, kinds, named })
     }
 
     /// Tells each material that is strips of hair which kind of this hair it is.
     pub fn name<'a>(&self, mats: impl Iterator<Item = &'a mut Material>) { named(&self.named, self.kinds.len(), mats) }
 
     /// With a tree to find each part by.
-    pub fn grown(mut self, exact: bool) -> Hair {
-        let (nodes, packs) = tree(&mut self.parts);
-        Hair { nodes, packs, own: self.own, kinds: self.kinds, named: self.named, grid: self.grid, exact }
+    pub fn grown(self, exact: bool) -> Hair {
+        let (mut parts, grid) = match Arc::try_unwrap(self.lie) { Ok(l) => (l.parts, l.grid), Err(l) => (l.parts.clone(), l.grid.clone()) };
+        let (nodes, packs) = tree(&mut parts);
+        Hair { nodes, packs, own: self.own, kinds: self.kinds, named: self.named, grid, exact }
     }
 
     /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, two words a strand, twenty-five numbers and a table a kind, and
@@ -646,7 +689,8 @@ impl Comb {
             out[24] = k.lobes.glance;
             (out, k.table.iter().map(|s| [s.on, s.back, s.on_wide, s.back_wide]).collect())
         }).collect();
-        (&self.parts, own, kinds, Dense { lo: self.grid.lo, cell: self.grid.cell, n: self.grid.n, at: &self.grid.at, open: &self.grid.open })
+        let grid = &self.lie.grid;
+        (&self.lie.parts, own, kinds, Dense { lo: grid.lo, cell: grid.cell, n: grid.n, at: &grid.at, open: &grid.open })
     }
 }
 

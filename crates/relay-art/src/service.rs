@@ -309,7 +309,7 @@ impl Service {
         let answer = match op {
             "spec" => Ok(json!({"text": crate::spec::topic(s(req, "topic").unwrap_or("")).map_or_else(|| format!("no such topic; ask for {}", crate::spec::TOPICS), str::to_string)})),
             "stats" => Ok(self.stats()),
-            "now" => Ok(json!({"gb": (crate::daemon::resident() as f64 / 1e8).round() / 10., "now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }})),
+            "now" => Ok(json!({"gb": (crate::daemon::resident() as f64 / 1e8).round() / 10., "now": match s(req, "recipe") { Some(f) => crate::jobs::now(f), None => crate::now::said(None) }, "see": s(req, "recipe").and_then(crate::now::to_see)})),
             #[cfg(test)]
             "panic" => panic!("asked to"),
             "ping" => Ok(json!({"pong": true, "pid": std::process::id(), "version": env!("CARGO_PKG_VERSION"), "engine": crate::cache::ENGINE_VERSION, "stale": crate::daemon::stale()})),

@@ -232,6 +232,26 @@ fn a_draft_paints_small_and_leaves_the_rest_alone() {
     assert_eq!(kept(), small + whole);
 }
 
+/// Whoever saved another shape has a draft of it to look at, marked as one, till the finished picture takes its place; and
+/// that one is to the byte what it is where no draft was made.
+#[test]
+fn another_shape_is_seen_as_a_draft_first() {
+    let text = |r: f32, wear: f32| format!("a = Asset('SM_Ball')\na.add(solid.ball({r}), 'Gold')\na.texture({{'Gold': tex.like('gold', wear={wear})}}, size=2048)\na.done()\n");
+    let shot = |r: &Room, more: Value| { let mut v = json!({"of": "SM_Ball", "size": 64}); v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); let v = r.ask("render", v); assert!(v["ok"] == true, "{v}"); let b = std::fs::read(r.0.join(v["path"].as_str().unwrap())).unwrap(); (v, b) };
+    let (a, b) = (Room::new("soon"), Room::new("soon-not"));
+    for r in [&a, &b] { std::fs::write(r.0.join("a.star"), text(0.2, 0.3)).unwrap() }
+    let ((said, one), (plain, two)) = (shot(&a, json!({})), shot(&b, json!({"draft": false})));
+    assert!(said["draft_after_s"].is_number() && plain["draft_after_s"].is_null(), "{said} {plain}");
+    assert!(one == two, "the draft shows in the finished picture");
+    // Another colour is there as soon as a draft of it would be.
+    std::fs::write(a.0.join("a.star"), text(0.2, 0.5)).unwrap();
+    assert!(shot(&a, json!({})).0["draft_after_s"].is_null());
+    std::fs::write(a.0.join("a.star"), text(0.25, 0.5)).unwrap();
+    assert!(shot(&a, json!({})).0["draft_after_s"].is_number());
+    // The same again is the one that was finished.
+    assert_eq!(shot(&a, json!({})).0["cached"], true);
+}
+
 /// Embers are as large as suits what is looked at: a cliff far behind it does not make them beams.
 #[test]
 fn a_cliff_behind_leaves_the_sparks_small() {

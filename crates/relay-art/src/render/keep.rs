@@ -72,6 +72,26 @@ pub fn broken(of: &Arc<Figure>, clip: Option<&Clip>, time: f32) -> Vec<String> {
     found
 }
 
+/// Hair as it lay in the last pictures, by all that says how: another camera and another colour have the same.
+type Lain = ([u8; 32], Arc<super::hair::Lie>, Instant);
+static LIES: Mutex<Vec<Lain>> = Mutex::new(Vec::new());
+/// The most bytes of it that are kept, where a machine has not much more memory.
+const LAIN: usize = 384 << 20;
+
+pub fn lie(key: [u8; 32], make: impl FnOnce() -> super::hair::Lie) -> Arc<super::hair::Lie> {
+    let held = || LIES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = held().iter_mut().find(|l| l.0 == key) { l.2 = Instant::now(); return l.1.clone() }
+    let made = Arc::new(make());
+    let mut all = held();
+    all.retain(|l| l.0 != key);
+    all.sort_by_key(|l| l.2);
+    all.push((key, made.clone(), Instant::now()));
+    while all.iter().map(|l| l.1.bytes()).sum::<usize>() > crate::shelf::room(LAIN, 20) { all.remove(0); }
+    drop(all);
+    sweep();
+    made
+}
+
 /// One of them, which is then the last used.
 fn again(is: impl Fn(&Kept) -> bool) -> Option<Kept> {
     let mut all = kept();
@@ -110,8 +130,9 @@ fn sweep() {
     }
     let made = std::thread::Builder::new().name("render-quiet".into()).spawn(|| loop {
         std::thread::sleep(Duration::from_secs(5));
+        LIES.lock().unwrap_or_else(|e| e.into_inner()).retain(|l| l.2.elapsed() < QUIET);
         let mut all = kept();
-        if all.iter().all(|k| k.used.elapsed() >= QUIET) {
+        if all.iter().all(|k| k.used.elapsed() >= QUIET) && LIES.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
             all.clear();
             ON.store(false, SeqCst);
             return;

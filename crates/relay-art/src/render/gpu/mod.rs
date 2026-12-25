@@ -28,6 +28,8 @@ mod asks;
 #[cfg(feature = "gpu")]
 mod card;
 #[cfg(feature = "gpu")]
+mod clock;
+#[cfg(feature = "gpu")]
 mod cover;
 #[cfg(feature = "gpu")]
 mod glow;

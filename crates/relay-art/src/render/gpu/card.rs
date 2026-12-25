@@ -317,7 +317,7 @@ impl Card {
         let limits = wgpu::Limits { max_immediate_size: 16, ..adapter.limits() }.using_acceleration_structure_values(adapter.limits());
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("relay-art"),
-            required_features: needs | adapter.features() & wgpu::Features::PIPELINE_CACHE,
+            required_features: needs | adapter.features() & (wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY),
             required_limits: limits,
             // SAFETY: the ray queries are this crate's own shaders, held to the processor's tracer by its tests.
             experimental_features: unsafe { wgpu::ExperimentalFeatures::enabled() },

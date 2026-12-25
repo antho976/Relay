@@ -652,7 +652,7 @@ pub fn applied(f: &mut Finished, high: Option<High>, own: u32, Paints { t, real 
     m.set_layer("mat", Domain::Face, Data::U32(Arc::new(slot.iter().map(|s| to.get(*s as usize).copied().unwrap_or(0)).collect())));
     if t.lightmap {
         let all = vec![true; m.faces()];
-        let second = uv::unwrap(m, &all, uv::Ask { size: 256, margin: 2 }, &vec![1.; m.faces()]);
+        let second = uv::unwrap(m, &all, uv::Ask { size: 256, margin: 2, quick: false }, &vec![1.; m.faces()]);
         m.set_layer("uv2", Domain::Corner, Data::V2(Arc::new(second.uv)));
     }
     let mut uv = m.v2s("uv").map(<[[f32; 2]]>::to_vec).unwrap_or_else(|| vec![[0.; 2]; m.corners()]);
@@ -729,10 +729,10 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
             let dense: Vec<f32> = slot.iter().map(|s| dense.get(*s as usize).copied().unwrap_or(1.)).collect();
             let mut layout = if t.keep { uv::kept(&f.mesh, &on, t.size)? } else if t.rough {
                 // Its pieces are put on a coarser square, which wastes a little of it.
-                let mut l = uv::unwrap(&f.mesh, &on, uv::Ask { size: 256, margin: 1 }, &dense);
+                let mut l = uv::unwrap(&f.mesh, &on, uv::Ask { size: 256, margin: 1, quick: true }, &dense);
                 l.said.density *= t.size as f32 / 256.;
                 l
-            } else { uv::unwrap(&f.mesh, &on, uv::Ask { size: t.size, margin: t.margin }, &dense) };
+            } else { uv::unwrap(&f.mesh, &on, uv::Ask { size: t.size, margin: t.margin, quick: false }, &dense) };
             let tangent = bake::tangents(&f.mesh, &layout.uv);
             uv_ms = ms(start);
             clock.at("layout");

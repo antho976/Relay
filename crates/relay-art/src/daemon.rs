@@ -300,7 +300,7 @@ impl Client {
             s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
             let mut c = Client { stream: BufReader::new(s), next: 1 };
             match c.call(ask.clone()) {
-                Ok(v) => { *held.lock().unwrap_or_else(|e| e.into_inner()) = v["gb"].clone(); v["now"].as_str().map(str::to_string) }
+                Ok(v) => { *held.lock().unwrap_or_else(|e| e.into_inner()) = v["gb"].clone(); v["now"].as_str().map(|now| match v["see"].as_str() { Some(s) => format!("{s}{}{now}", crate::now::SEE), None => now.to_string() }) }
                 Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Some("the daemon answers nothing, not even what it is at".into()),
                 Err(_) => None,
             }

@@ -1276,6 +1276,11 @@ An edit to a garment (a coat's length) does not wait for the finished cloth eith
 and those over them, as a sheet of half as many threads each way that is let be once it nearly lies still. What follows is less too: tried in fewer poses, swung in the
 clip that is shown only, not mended where it comes through in a pose, hair by the strand and hanging still. The answer's notes say that it is such a draft. It is kept
 apart from the finished figure, which comes out the same bytes whether there was a draft or not (`tests/draft.rs`). What is there whole is shown whole.
+A draft comes by itself too. When another shape of a figure or asset painted at 2048 px or more is asked for (a length, a width, a part more), all that hangs on its
+shape is made anew, which takes a minute or so: `render` first writes a draft where the picture will be, in its size and from its cameras, with DRAFT in its corner. Those
+who wait are told where it is, what is rough in it and what is wrong already; the finished one takes its place by itself, and only that one says nothing is wrong. The
+answer has `draft_after_s`. An edit of colours alone needs none and has none, nor has a place, a film or a sheet. `draft=False` leaves it out. Where no
+cloth falls anew a draft is as coarse in all else (painted small, not mended, no strips of hair, not thinned).
 A recipe's own `size` is made small for it, keeping its shape. A place under a sky has 8 samples a pixel and light that is thrown on twice: valleys,
 streets and woods of millions of triangles are looked at in seconds once their things are made.
 

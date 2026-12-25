@@ -333,6 +333,8 @@ struct Set<'a> {
     world: &'a dyn Fn() -> Result<Option<World>, Value>,
     floor: Option<Material>,
     fresh: bool,
+    /// It only stands where a finished one will ([`Service::soon`]).
+    soon: bool,
     asked: std::cell::Cell<std::time::Instant>,
     recipe: Option<&'a crate::recipe::Recipe>,
 }
@@ -391,7 +393,45 @@ fn together(all: &[Vec<u8>]) -> Result<(Vec<u8>, [usize; 2]), String> {
 
 impl Service {
     pub(crate) fn op_render(&self, root: &Path, req: &Value) -> Answer {
-        enough(Want::Still, |want, left| self.render(root, req, *want == Want::All, left))
+        let soon = self.soon(root, req);
+        let mut v = enough(Want::Still, |want, left| self.render(root, req, *want == Want::All, left))?;
+        if let Some((_, secs)) = soon { v["draft_after_s"] = json!(secs) }
+        Ok(v)
+    }
+
+    /// Whoever saved another shape waits for all that hangs on it to be made anew: until then a draft lies where the picture
+    /// will, marked as one, and those who wait are told of it. Only of plain pictures, and where a draft is not said of at all.
+    /// What it is told by; and after how many seconds it was there.
+    fn soon(&self, root: &Path, req: &Value) -> Option<(crate::now::Shown, f64)> {
+        let from = std::time::Instant::now();
+        let rel = req["path"].as_str().or(req["recipe"].as_str()).filter(|r| !is_figure_file(r))?;
+        let recipe = self.engine.recipe(rel, &Self::read_recipe(root, rel).ok()?.1).ok()?;
+        let own = recipe.renders.iter().find(|r| req["name"].as_str().map_or(recipe.renders.len() == 1, |n| r.name == n)).map(|r| &r.ask);
+        let has = |k: &str| req.get(k).or_else(|| own.and_then(|o| o.get(k))).filter(|v| !v.is_null());
+        if ["draft", "video", "sheet", "beside", "relief", "sizes", "glow", "samples", "seconds"].iter().any(|k| has(k).is_some()) { return None }
+        // One thing, or some: of a whole place a draft is no matter of seconds.
+        let named = |v: &Value| v.as_str().or(v["of"].as_str()).map(str::to_string);
+        let of: Vec<String> = match has("of") {
+            Some(Value::Array(a)) => a.iter().filter_map(named).collect(),
+            Some(v) => named(v).into_iter().collect(),
+            None if recipe.place.is_none() => recipe.figures.iter().map(|f| f.name.clone()).chain(recipe.assets.iter().map(|a| a.name.clone())).collect(),
+            None => return None,
+        };
+        if !self.engine.reshaped(Some(root), &recipe, &of) { return None }
+        let _now = crate::now::doing(rel, "a draft of it, to look at meanwhile".into());
+        let _clock = crate::now::clock("draft");
+        let mut quick = req.clone();
+        (quick["draft"], quick["soon"]) = (json!(true), json!(true));
+        // What is wrong with it the finished one says, with all of it to go by.
+        let v = self.render(root, &quick, false, &RefCell::default()).ok()?;
+        let all: Vec<&Value> = v["pictures"].as_array().map_or_else(|| vec![&v], |a| a.iter().collect());
+        let at: Vec<&str> = all.iter().filter_map(|p| p["path"].as_str()).collect();
+        let mut faults: Vec<&str> = all.iter().flat_map(|p| p["findings"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect();
+        faults.dedup();
+        let faults = if faults.is_empty() { String::new() } else { format!(" Wrong in it already: {}.", faults.join("; ")) };
+        let secs = from.elapsed().as_secs_f64();
+        let said = format!("a DRAFT is at {}: its shape and colours as they will be. Rough in it: paint is coarse, cloth that fell anew has other folds, nothing is mended where one thing comes through another, hair hangs still.{faults} It says nothing is right: the finished one does, and takes its place by itself", at.join(", "));
+        Some((crate::now::shown(rel, said), (secs * 10.).round() / 10.))
     }
 
     fn render(&self, root: &Path, req: &Value, all: bool, left: &RefCell<Left>) -> Answer {
@@ -399,8 +439,9 @@ impl Service {
         let rel = req["path"].as_str().or(req["recipe"].as_str()).ok_or_else(|| fail("render needs path: a recipe, a .glb or an .fbx"))?;
         let mut own: Map<String, Value> = req.as_object().cloned().unwrap_or_default();
         let fresh = own.get("fresh") == Some(&json!(true));
+        let soon = own.get("soon") == Some(&json!(true));
         let named = own.get("name").and_then(Value::as_str).map(str::to_string);
-        for k in ["op", "root", "path", "recipe", "id", "name", "fresh"] {
+        for k in ["op", "root", "path", "recipe", "id", "name", "fresh", "soon"] {
             own.remove(k);
         }
         let reader = Reader { service: self, root, rel, seen: RefCell::new(blake3::Hasher::new()), pictures: Default::default(), laid: Default::default(), small: Default::default(), made: Default::default(), shown: Default::default(), told: Default::default(), all, left };
@@ -659,7 +700,7 @@ impl Service {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
         }).as_str());
-        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, asked: std::cell::Cell::new(asked), recipe: recipe.as_deref() };
+        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, soon, asked: std::cell::Cell::new(asked), recipe: recipe.as_deref() };
         if ask.cameras.is_empty() { return self.taken(root, &set, &ask, name, notes) }
         // One scene, from each of its cameras; and all of them side by side to look at.
         let (mut all, mut views) = (Vec::new(), Vec::new());
@@ -682,7 +723,7 @@ impl Service {
 
     /// One picture, sheet or film of what is set up, written and told of.
     fn taken(&self, root: &Path, set: &Set, ask: &Ask, name: String, notes: Vec<String>) -> Answer {
-        let Set { reader, given, fx, floor, fresh, .. } = set;
+        let Set { reader, given, fx, floor, fresh, soon, .. } = set;
         // A look at a part does not take the whole picture's place.
         let name = if ask.part == super::ask::ALL { name } else { format!("{name}.crop") };
         let with = ask.beside.as_deref().map(|p| reader.bytes(p).map_err(fail)).transpose()?;
@@ -700,7 +741,7 @@ impl Service {
             given.iter().for_each(|g| h_twins(&mut h, &g.many));
             crate::cache::hex(h.finalize().as_bytes())
         };
-        if !*fresh {
+        if !*fresh && !*soon {
             let card = if ask.gpu { self.same(root, &kept, &key(super::gpu::CARD)) } else { None };
             if let Some(v) = card.or_else(|| self.same(root, &kept, &key("processor"))) {
                 return Ok(v);
@@ -716,6 +757,7 @@ impl Service {
         let clips = shown_clips(reader, given, ask);
         let (d, broken) = rayon::join(|| draw(given, fx, ask, world, floor.clone()), || broken(given, ask, &clips));
         let mut d = d.map_err(fail)?;
+        if *soon { d.print.mark() }
         let things = set.recipe.map(|r| self.engine.slow_since(asked, r)).unwrap_or_default();
         if let Some(t) = d.took.said(asked.elapsed().as_secs_f64(), made, things, ask.draft) { d.report["time"] = json!(t) }
         set.asked.set(std::time::Instant::now());
@@ -782,6 +824,8 @@ impl Service {
         for (p, b) in &files {
             write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
         }
+        // Nobody is given it for what they asked.
+        if *soon { return Ok(v) }
         let made: Vec<Value> = files.iter().map(|(p, b)| json!([p, blake3::hash(b).to_hex().as_str()])).collect();
         write_atomic(&inside(root, &kept)?, json!({"key": key, "files": made, "answer": v}).to_string().as_bytes()).map_err(|e| fail(format!("{kept}: {e}")))?;
         Ok(v)
