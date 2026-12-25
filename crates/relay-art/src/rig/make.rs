@@ -1058,9 +1058,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         let done = Done { collide: Collide::No, ao: 0., sharp, lods: Vec::new(), shatter: None, tris: None, full: false };
         let m = crate::finish::finish("fine", Assembled { mesh: m, mats: names.clone() }, &done, &[]).mesh;
         let own = m.u32s("mat").map(<[u32]>::to_vec).unwrap_or_default();
-        let mut all = own.clone();
-        all.sort_unstable();
-        all.dedup();
+        // In the order they come in it, and not by their slots: those hang on what else has the same name, and where a ray meets two at
+        // once it is the first of them that it takes. A suit would be painted another way by what its straps are called.
+        let mut seen = std::collections::HashSet::new();
+        let all: Vec<u32> = own.iter().copied().filter(|s| seen.insert(*s)).collect();
         let slots = &slots;
         all.into_iter().map(move |s| {
             let mut one = m.select_faces(|t| own[t] == s);
