@@ -1,55 +1,81 @@
-//! What is written on a gun: numbers, a safety's two words, a maker's little signs that no maker has. Letters of a punch,
-//! five dots by seven, laid on its sides as one flat stamp each.
+//! What is written on a gun: numbers, a safety's two words, a maker's little signs that no maker has. Letters as a
+//! graver cuts them, laid on its sides as one flat stamp each.
 
 use super::gun::Gun;
 use super::gun_bench::{place, Bench, Q};
 use crate::tex::field::Field;
 
-/// Rows from the top, the left dot the highest of five bits.
-const LETTERS: &[(char, [u8; 7])] = &[
-    ('0', [14, 17, 19, 21, 25, 17, 14]), ('1', [4, 12, 4, 4, 4, 4, 14]), ('2', [14, 17, 1, 6, 8, 16, 31]), ('3', [14, 17, 1, 6, 1, 17, 14]), ('4', [2, 6, 10, 18, 31, 2, 2]),
-    ('5', [31, 16, 30, 1, 1, 17, 14]), ('6', [6, 8, 16, 30, 17, 17, 14]), ('7', [31, 1, 2, 4, 8, 8, 8]), ('8', [14, 17, 17, 14, 17, 17, 14]), ('9', [14, 17, 17, 15, 1, 2, 12]),
-    ('A', [14, 17, 17, 31, 17, 17, 17]), ('E', [31, 16, 16, 30, 16, 16, 31]), ('F', [31, 16, 16, 30, 16, 16, 16]), ('I', [14, 4, 4, 4, 4, 4, 14]), ('L', [16, 16, 16, 16, 16, 16, 31]),
-    ('N', [17, 25, 21, 21, 19, 17, 17]), ('O', [14, 17, 17, 17, 17, 17, 14]), ('P', [30, 17, 17, 30, 16, 16, 16]), ('R', [30, 17, 17, 30, 20, 18, 17]), ('S', [15, 16, 16, 14, 1, 1, 30]),
-    ('T', [31, 4, 4, 4, 4, 4, 4]), ('C', [14, 17, 16, 16, 16, 17, 14]), ('-', [0, 0, 0, 14, 0, 0, 0]), ('.', [0, 0, 0, 0, 0, 12, 12]), ('>', [16, 24, 28, 30, 28, 24, 16]),
+/// One letter: the ways a graver goes, corners on a grid four wide and six high, from the top left.
+type Letter = (char, &'static [&'static [[i8; 2]]]);
+
+#[rustfmt::skip]
+const LETTERS: &[Letter] = &[
+    ('0', &[&[[1, 0], [3, 0], [4, 1], [4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0]]]), ('1', &[&[[1, 1], [2, 0], [2, 6]], &[[1, 6], [3, 6]]]),
+    ('2', &[&[[0, 1], [1, 0], [3, 0], [4, 1], [4, 2], [0, 6], [4, 6]]]), ('3', &[&[[0, 1], [1, 0], [3, 0], [4, 1], [4, 2], [3, 3], [4, 4], [4, 5], [3, 6], [1, 6], [0, 5]], &[[2, 3], [3, 3]]]),
+    ('4', &[&[[3, 6], [3, 0], [0, 4], [4, 4]]]), ('5', &[&[[4, 0], [0, 0], [0, 3], [3, 3], [4, 4], [4, 5], [3, 6], [1, 6], [0, 5]]]),
+    ('6', &[&[[3, 0], [1, 1], [0, 3], [0, 5], [1, 6], [3, 6], [4, 5], [4, 4], [3, 3], [0, 3]]]), ('7', &[&[[0, 0], [4, 0], [1, 6]]]),
+    ('8', &[&[[1, 3], [0, 2], [0, 1], [1, 0], [3, 0], [4, 1], [4, 2], [3, 3], [1, 3], [0, 4], [0, 5], [1, 6], [3, 6], [4, 5], [4, 4], [3, 3]]]),
+    ('9', &[&[[4, 3], [1, 3], [0, 2], [0, 1], [1, 0], [3, 0], [4, 1], [4, 3], [3, 5], [1, 6]]]),
+    ('A', &[&[[0, 6], [2, 0], [4, 6]], &[[1, 4], [3, 4]]]), ('B', &[&[[0, 0], [0, 6], [3, 6], [4, 5], [4, 4], [3, 3], [0, 3]], &[[3, 3], [4, 2], [4, 1], [3, 0], [0, 0]]]),
+    ('C', &[&[[4, 1], [3, 0], [1, 0], [0, 1], [0, 5], [1, 6], [3, 6], [4, 5]]]), ('D', &[&[[0, 0], [0, 6], [2, 6], [4, 4], [4, 2], [2, 0], [0, 0]]]),
+    ('E', &[&[[4, 0], [0, 0], [0, 6], [4, 6]], &[[0, 3], [3, 3]]]), ('F', &[&[[4, 0], [0, 0], [0, 6]], &[[0, 3], [3, 3]]]),
+    ('G', &[&[[4, 1], [3, 0], [1, 0], [0, 1], [0, 5], [1, 6], [3, 6], [4, 5], [4, 3], [2, 3]]]), ('H', &[&[[0, 0], [0, 6]], &[[4, 0], [4, 6]], &[[0, 3], [4, 3]]]),
+    ('I', &[&[[2, 0], [2, 6]]]), ('L', &[&[[0, 0], [0, 6], [4, 6]]]), ('N', &[&[[0, 6], [0, 0], [4, 6], [4, 0]]]),
+    ('O', &[&[[1, 0], [3, 0], [4, 1], [4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0]]]), ('P', &[&[[0, 6], [0, 0], [3, 0], [4, 1], [4, 2], [3, 3], [0, 3]]]),
+    ('R', &[&[[0, 6], [0, 0], [3, 0], [4, 1], [4, 2], [3, 3], [0, 3]], &[[2, 3], [4, 6]]]), ('S', &[&[[4, 1], [3, 0], [1, 0], [0, 1], [0, 2], [1, 3], [3, 3], [4, 4], [4, 5], [3, 6], [1, 6], [0, 5]]]),
+    ('T', &[&[[0, 0], [4, 0]], &[[2, 0], [2, 6]]]), ('U', &[&[[0, 0], [0, 5], [1, 6], [3, 6], [4, 5], [4, 0]]]), ('V', &[&[[0, 0], [2, 6], [4, 0]]]),
+    ('X', &[&[[0, 0], [4, 6]], &[[4, 0], [0, 6]]]), ('Y', &[&[[0, 0], [2, 3], [4, 0]], &[[2, 3], [2, 6]]]),
+    ('-', &[&[[1, 3], [3, 3]]]), ('.', &[&[[2, 6], [2, 6]]]), ('>', &[&[[1, 0], [3, 3], [1, 6]]]),
 ];
 
 /// The outlines of a line of letters, -1 to 1 both ways, and how many times as wide as high it is.
 fn outlines(text: &str) -> (Vec<Vec<[f64; 2]>>, f64) {
-    let n = text.chars().count() as i32;
-    let wide = n * 6 - 1;
-    let on = |x: i32, y: i32| -> bool {
-        if !(0..=6).contains(&y) || !(0..wide).contains(&x) || x % 6 == 5 { return false }
-        let c = text.chars().nth((x / 6) as usize).unwrap_or(' ');
-        LETTERS.iter().find(|l| l.0 == c).is_some_and(|l| l.1[y as usize] >> (4 - x % 6) & 1 == 1)
-    };
-    // The sides of dots with nothing beyond them, each from corner to corner with the dot on its right.
-    let mut sides: Vec<([i32; 2], [i32; 2])> = Vec::new();
-    for y in 0..7 { for x in 0..wide {
-        if !on(x, y) { continue }
-        for (dx, dy, a, b) in [(0, -1, [x, y], [x + 1, y]), (1, 0, [x + 1, y], [x + 1, y + 1]), (0, 1, [x + 1, y + 1], [x, y + 1]), (-1, 0, [x, y + 1], [x, y])] { if !on(x + dx, y + dy) { sides.push((a, b)) } }
-    } }
+    /// Half a line's width, and squares to one step of the grid.
+    const HALF: f64 = 0.46;
+    const FINE: usize = 5;
+    let one = 5.7;
+    let wide = text.chars().count() as f64 * one - (one - 4.) + 2. * HALF;
+    let high = 6. + 2. * HALF;
     let mut out = Vec::new();
-    while let Some((from, mut at)) = sides.pop() {
-        let mut l = vec![from, at];
-        while at != from {
-            // Where two dots meet at a corner, go on round the one it came by.
-            let way = [at[0] - l[l.len() - 2][0], at[1] - l[l.len() - 2][1]];
-            let next = |s: &([i32; 2], [i32; 2])| { let w = [s.1[0] - s.0[0], s.1[1] - s.0[1]]; way[0] * w[1] - way[1] * w[0] };
-            let Some(k) = (0..sides.len()).filter(|k| sides[*k].0 == at).max_by_key(|k| next(&sides[*k])) else { break };
-            at = sides.swap_remove(k).1;
-            l.push(at);
+    for (k, c) in text.chars().enumerate() {
+        let Some(l) = LETTERS.iter().find(|l| l.0 == c) else { continue };
+        // How far a place is from the nearest line of it.
+        let off = |x: f64, y: f64| l.1.iter().flat_map(|w| w.windows(2)).map(|s| {
+            let ([ax, ay], [bx, by]) = (s[0].map(f64::from), s[1].map(f64::from));
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0., 1.);
+            (x - ax - t * dx).hypot(y - ay - t * dy)
+        }).fold(f64::MAX, f64::min) - HALF;
+        let (nx, ny) = (6 * FINE, 8 * FINE);
+        let at = |i: usize, j: usize| [i as f64 / FINE as f64 - 1.003, j as f64 / FINE as f64 - 1.007];
+        let v: Vec<f64> = (0..=ny).flat_map(|j| (0..=nx).map(move |i| (i, j))).map(|(i, j)| { let p = at(i, j); off(p[0], p[1]) }).collect();
+        let val = |i: usize, j: usize| v[j * (nx + 1) + i];
+        // Where its edge crosses the sides of each square, joined end to end; inside on the left.
+        type Side = (usize, usize, bool);
+        let cross = |(i, j, up): Side| { let (a, b) = (at(i, j), if up { at(i, j + 1) } else { at(i + 1, j) }); let (p, q) = (val(i, j), if up { val(i, j + 1) } else { val(i + 1, j) }); let t = p / (p - q); [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+        let mut runs: Vec<(Side, Side)> = Vec::new();
+        for j in 0..ny { for i in 0..nx {
+            let c = [val(i, j), val(i + 1, j), val(i + 1, j + 1), val(i, j + 1)].map(|v| v < 0.);
+            let s: [Side; 4] = [(i, j, false), (i + 1, j, true), (i, j + 1, false), (i, j, true)];
+            // Round the square: out where it leaves the letter, in where it comes back.
+            let leaves: Vec<usize> = (0..4).filter(|&e| c[e] && !c[(e + 1) % 4]).collect();
+            for e in leaves { let back = (1..4).map(|d| (e + d) % 4).find(|&f| !c[f] && c[(f + 1) % 4]).expect("it comes back"); runs.push((s[e], s[back])) }
+        } }
+        while let Some((from, mut to)) = runs.pop() {
+            let mut l = vec![cross(from)];
+            while to != from { l.push(cross(to)); let Some(k) = runs.iter().position(|r| r.0 == to) else { break }; to = runs.swap_remove(k).1 }
+            // Without what lies on a straight line anyway.
+            let mut kept: Vec<[f64; 2]> = Vec::new();
+            for i in 0..l.len() {
+                let (a, b, c) = (kept.last().copied().unwrap_or(l[l.len() - 1]), l[i], l[(i + 1) % l.len()]);
+                let d = (c[0] - a[0]).hypot(c[1] - a[1]).max(1e-9);
+                if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() / d > 0.03 || (b[0] - a[0]).hypot(b[1] - a[1]) > 3. { kept.push(b) }
+            }
+            if kept.len() < 3 { continue }
+            out.push(kept.iter().map(|p| [(p[0] + HALF + k as f64 * one) / wide * 2. - 1., 1. - (p[1] + HALF) / high * 2.]).collect());
         }
-        l.pop();
-        // Straight runs in one, and corners cut as a tool leaves them.
-        let m = l.len();
-        let turns: Vec<[f64; 2]> = (0..m).filter(|i| { let (a, b, c) = (l[(i + m - 1) % m], l[*i], l[(i + 1) % m]); (b[0] - a[0]) * (c[1] - b[1]) != (b[1] - a[1]) * (c[0] - b[0]) }).map(|i| l[i].map(f64::from)).collect();
-        let m = turns.len();
-        let cut = |a: [f64; 2], b: [f64; 2]| { let d = [b[0] - a[0], b[1] - a[1]]; let k = 0.34 / d[0].hypot(d[1]).max(1e-9); [a[0] + d[0] * k, a[1] + d[1] * k] };
-        let turned = |p: [f64; 2]| [p[0] / f64::from(wide) * 2. - 1., 1. - p[1] / 7. * 2.];
-        out.push((0..m).flat_map(|i| [cut(turns[i], turns[(i + m - 1) % m]), cut(turns[i], turns[(i + 1) % m])].map(turned)).collect());
     }
-    (out, f64::from(wide) / 7.)
+    (out, wide / high)
 }
 
 /// How a mark is made.
@@ -73,42 +99,62 @@ pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
     };
     let long = b.points.iter().find(|p| p.name == "muzzle").map_or(200., |p| p.at[0]);
     let serial = format!("NO {n}");
+    let (lot, last) = (n % 97 + 3, n % 1000);
     let frame = if g.grip == "polymer" { "Polymer" } else { "Steel" };
+    let cut = How::Struck;
     match g.kind.as_str() {
         "pistol" => {
-            put("Steel", How::Struck, &serial, [70., 12.8, 2.], 4.2);
-            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [70., -12.8, -2.4], 3.2);
-            put(frame, How::White, "S", [35., 11.6, -13.4], 2.8);
-            put(frame, How::Red, "F", [34., 11.6, -19.2], 2.8);
+            put("Steel", cut, &serial, [70., 12.8, 1.6], 3.8);
+            put("Steel", cut, &format!("PATTERN {}-C", lot % 7 + 2), [66., -12.8, -3.2], 3.6);
+            for s in [1., -1.] {
+                put(frame, How::White, "S", [25., 11.6 * s, -13.2], 2.8);
+                put(frame, How::Red, "F", [24., 11.6 * s, -19.4], 2.8);
+                put(frame, cut, &format!("{last}"), [118., 11.6 * s, -15.], 2.6);
+            }
         }
         "revolver" => {
-            put("Steel", How::Struck, &serial, [(long + 60.) / 2., 8.6, 0.6], 3.8);
-            put("Steel", How::Struck, &format!("{}", n % 1000), [-15., -9.2, -31.], 3.2);
+            put("Steel", cut, &serial, [(long + 60.) / 2., 8.6, 0.6], 3.8);
+            put("Steel", cut, "SIXFOLD", [(long + 56.) / 2., -8.6, 0.6], 4.2);
+            put("Steel", cut, &format!("{last}"), [-15., -9.2, -31.], 3.);
         }
         "rifle" => {
-            put("Steel", How::Struck, &serial, [141., 13.8, -24.], 3.8);
-            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [138., 12.7, -34.6], 4.4);
-            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [138., -12.7, -34.6], 4.4);
-            put("Steel", How::Struck, &format!("{}", n % 1000), [138., -12.7, -52.], 4.4);
-            put("Steel", How::White, "S", [68., 12.6, -16.4], 3.2);
-            put("Steel", How::Red, "F", [68., 12.6, -26.], 3.2);
+            put("Steel", cut, &serial, [139., 12.2, -35.6], 4.2);
+            put("Steel", cut, "INSPECTED", [139., 12.2, -45.], 2.6);
+            put("Steel", cut, &format!("SERIES R{lot}"), [140., -12.2, -36.], 4.);
+            put("Steel", cut, &format!("{last}"), [139., -12.2, -47.], 3.4);
+            for s in [1., -1.] {
+                put("Steel", How::White, "SAFE", [60., 12.6 * s, -15.], 2.3);
+                put("Steel", How::Red, "FIRE", [56., 12.6 * s, -28.2], 2.3);
+            }
         }
         "smg" => {
-            put("Steel", How::Struck, &serial, [66., 16., -0.9], 3.0);
-            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [66., -16., -0.9], 3.0);
-            put("Polymer", How::Struck, &format!("{}", n % 1000), [96., -14., -20.], 4.2);
-            put("Polymer", How::White, "S", [73., 14., -18.6], 3.0);
-            put("Polymer", How::Red, "F", [73., 14., -24.], 3.0);
+            put("Steel", cut, &serial, [66., 16., -0.9], 2.8);
+            put("Steel", cut, &format!("UNIT {lot}"), [40., -16., -0.9], 2.8);
+            put("Polymer", cut, &format!("SHORT {lot}-{last}"), [95., -14., -21.], 3.4);
+            for s in [1., -1.] {
+                put("Polymer", How::White, "S", [65., 14. * s, -18.6], 2.8);
+                put("Polymer", How::Red, "F", [65., 14. * s, -24.], 2.8);
+            }
         }
         "sniper" => {
-            put("Polymer", How::White, &serial, [158., 23., -20.], 5.4);
-            put("Polymer", How::White, &serial, [158., -23., -20.], 5.4);
+            put("Polymer", How::White, &format!("{last}"), [158., 23., -20.], 6.);
+            put("Polymer", How::White, &format!("{last}"), [158., -23., -20.], 6.);
+            put("Barrel", cut, &serial, [120., 17., -0.4], 3.6);
+            put("Barrel", cut, &format!("LONG RANGE {}", lot % 5 + 1), [long - 220., -11.4, 1.], 3.6);
         }
-        "shotgun" => put("Barrel", How::Struck, &serial, [92., 24.4, 2.], 4.4),
+        "shotgun" => {
+            put("Barrel", cut, &serial, [92., 24.4, 2.], 4.4);
+            put("Barrel", cut, "FIELD GRADE", [92., -24.4, 2.], 4.4);
+        }
+        "flintlock" => {
+            put("Steel", cut, &format!("17{:02}", n % 90 + 10), [58., 11.2, 1.], 4.6);
+            put("Steel", cut, &format!("17{:02}", n % 90 + 10), [64., -11.2, 1.], 4.6);
+        }
         "scifi" => for s in [1., -1.] {
-            put("Polymer", How::Struck, &format!("{:02}", n % 90 + 7), [35.5, 20. * s, 14.6], 8.);
-            put("Polymer", How::Struck, ">>>", [186., 20. * s, 10.6], 5.);
-            put("Polymer", How::Struck, &format!("{}-{}", n % 97 + 3, n % 1000), [92., 20. * s, 8.6], 3.6);
+            put("Polymer", cut, &format!("{:02}", n % 90 + 7), [35.5, 20. * s, 14.6], 7.);
+            put("Polymer", cut, ">>>", [186., 20. * s, 10.6], 4.4);
+            put("Polymer", cut, &format!("CORE {lot}-{last}"), [97., 20. * s, 8.8], 3.);
+            put("Polymer", How::Red, "HOT", [237., 20. * s, 5.6], 3.4);
         },
         _ => {}
     }

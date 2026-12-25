@@ -61,7 +61,7 @@ impl Bench {
     fn scope(&mut self, bone: &'static str, x: P, z: f64, large: bool) {
         let k = if large { 1.16 } else { 1. };
         let mid = (x[0] + x[1]) / 2. - if large { 6. } else { 0. };
-        let room = (x[1] - x[0]).min(150.) * 0.36;
+        let room = (x[1] - x[0]).min(150.) * 0.33;
         let r = 12.7 * k;
         let bell: f64 = if large { 27. } else { 20. };
         let up = z + bell.max(18. * k) + if large { 3. } else { 5. };
@@ -74,9 +74,9 @@ impl Bench {
         let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg > 1 { 36 } else { 18 }, 1.1), [a + 35.2, 0., up]);
         self.rubbed(bone, "Gear", 0.5, grip);
         let back = self.turned(&[[0., a + 2.6], [8. * k, a + 3.], [15.5 * k, a + 4.6], [15.5 * k, a + 5.6], [0., a + 5.6]], at, To::Ahead);
-        self.add(bone, "Glass", back);
+        self.add(bone, "Lens", back);
         let front = self.turned(&[[0., e - 10.4], [bell - 2.9, e - 10.4], [bell - 2.9, e - 8.], [bell * 0.5, e - 5.6], [0., e - 5.]], at, To::Ahead);
-        self.add(bone, "Glass", front);
+        self.add(bone, "Lens", front);
         // Drums above and on the right, with their caps; one on the left for the depth.
         for (to, h) in [(To::Up, 17.), (To::Right, 15.), (To::Left, 11.)] {
             let base = self.turned(&[[0., 3.], [9.6 * k, 3.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.6], [0., r + 5.6]], [mid, 0., up], to);
