@@ -69,7 +69,7 @@ impl Ground {
 /// The brow's line, from beside the nose outward: which loops round the socket it lies between, and how far from the lower
 /// to the upper. A man's lies on the bone's edge, level; a woman's a finger over it, arched, highest past the pupil.
 pub fn brow_lies(masc: f32) -> [(usize, f32); 5] {
-    [(1, 0.50, 0.44), (2, 0.86, 0.58), (4, 1.08, 0.62), (6, 1.58, 0.80), (7, 1.70, 1.02)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
+    [(1, 0.50, 0.36), (2, 0.86, 0.40), (4, 1.08, 0.34), (6, 1.58, 0.46), (7, 1.70, 0.80)].map(|(k, her, his)| (k, her + (his - her) * masc.clamp(0., 1.)))
 }
 
 /// It on the usual head, hers and his.
@@ -104,7 +104,7 @@ pub fn brow_at(t: f32, masc: f32) -> V3 {
 
 /// Half as wide as the brow is there: blunt at the nose, thin at its end.
 pub fn brow_wide(t: f32, masc: f32) -> f32 {
-    (0.17 + 0.16 * ease(t / 0.22)) * (1. - (0.66 - 0.22 * masc) * ease((t - 0.50) / 0.55)) * (0.76 + 0.50 * masc)
+    (0.17 + 0.16 * ease(t / 0.22)) * (1. - (0.66 - 0.22 * masc) * ease((t - 0.50) / 0.55)) * (0.76 + 0.62 * masc)
 }
 
 /// How thick the brow grows at a place, 0 to 1.
