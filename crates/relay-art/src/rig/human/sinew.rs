@@ -266,7 +266,9 @@ pub fn pieces(h: &HumanRecipe, b: &Bones, x: &Brute) -> Vec<Piece> {
         if nodes.len() < 3 { return }
         // On a limb half as thick again the furrows are as much wider, and are filled as much more, or they are cracks.
         let big = (rows.iter().map(|r| size(r.0, r.1) / s).sum::<f32>() / rows.len() as f32).clamp(1., 1.6);
-        let big = 1. + (big - 1.) * (1. - 0.8 * heavy);
+        // But at the fork, where the two thighs lie against each other and the belly.
+        let fork = rows.iter().any(|(on, t, g, ..)| *on == L && *t < 0.16 && g.to_radians().sin() < -0.35);
+        let big = if fork { 1. } else { 1. + (big - 1.) * (1. - 0.8 * heavy) };
         let ends = [nodes[0].r[0], nodes[nodes.len() - 1].r[0]].map(|x| 0.8 * x);
         m.part = part;
         m.put(Shape::Path(Box::new(Path::laid(&nodes, &over, ends))), What::Join(soft * big), true);
