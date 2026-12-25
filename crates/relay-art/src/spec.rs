@@ -388,7 +388,7 @@ c.reach(bone, to, pole, start, end, fade=.15, rot | palm="up"|"down"|"in"|"front
 c.aim("head", place, start, end, most=70)     its front turned at a place
 c.plant(["foot_l"], start, end)     held where they are; c.plant() with no bones puts every standing foot down for good
 c.go("kneel")  c.go("stand")     down and up again, one call after another one performance: "kneel" (knees=1: on one), "heels"
-  (back on them), "sit" (on what scene() has behind it, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
+  (back on them), "sit" (on what scene() has behind it, a step or two off at most, or on=.45 high; else the floor), "fours", "crawl" (speed=.5, cycles=2),
   "belly" (flat along the floor on elbows and knees, speed=.3, cycles=2), "lie" (back=True: on its back), "stand". A clip with
   loop=True that ends in "crawl" or "belly" is only the crawling, on its spot, as a looped walk is. The weight goes over
   what carries it first, hands help (hands=False: they hang), a giant takes its time. seconds=, hold= (how long it then stays,
@@ -603,7 +603,7 @@ The graphics card draws it where one can follow rays, the processor else: drawn_
 Of a figure only the clips the picture is of are made: none for one that stands. not_looked_at in the answer names the others: they are not judged, build does that.
 
 The answer, read before looking: findings (what to change; none is good), noise, stopped_by (clean | samples | time),
-subject {covers %, box, brightness, white % burnt out, black %}. A picture that stopped by time is not the same twice.
+subject {covers %, box, brightness, white % burnt out, black %}. Of a clip's strip or film findings has what build would refuse it for. A picture that stopped by time is not the same twice.
 "##;
 
 /// Cloth that falls, and clothes.
@@ -653,7 +653,8 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   skirt dress coat from the hips down, without being told (swing=False: not); cape tabard veil hang from their top; a solid from its bone out.
   swing=0..2: how freely   bones=N: at most (usual 32)   Build line `swing`: bones, off_mm (skin from cloth: mean, worst), loop_mm.
   What swings lies on what swung before it: add the inner one first (a skirt, then the coat over it).
-  A stiff thing that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
+  What forge.scabbard(), pouch(), flask() hang from a belt swings by itself, outside of coat, legs and seat.
+  A stiff thing of your own that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 64 bones; on_limbs_mm: how
   near where a limb would show); clothes a deep pose still comes through get shapes of their own, fold_01 .., morph targets the
   clip plays by itself. With clips, what never shows under clothes is cut away: add all of them before you judge a build; hide=False on a garment keeps it.

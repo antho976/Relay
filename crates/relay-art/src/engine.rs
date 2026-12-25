@@ -106,6 +106,7 @@ pub struct Engine {
     grown: Kept<crate::groom::near::Grown>,
     cards: Kept<Vec<crate::groom::cards::Cards>>,
     swayed: Kept<crate::groom::sway::Swayed>,
+    pends: Kept<crate::rig::pend::Swung>,
     /// What took long to make lately: when it was there, its name and its seconds.
     slow: Mutex<Vec<(Instant, String, f64)>>,
 }
@@ -171,7 +172,7 @@ impl Default for Engine {
 impl Engine {
     pub fn new(cache: Cache) -> Engine {
         let disk = cache.disk.clone();
-        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
+        Engine { cache, recipes: Mutex::new(Vec::new()), read: Kept::new(FILES_KEPT), bodies: Kept::new(BODIES_KEPT), clips: Kept::new(CLIPS_KEPT), swung: Kept::new(BODIES_KEPT), swings: crate::rig::swing::Kept::on(disk), whole: Mutex::new(Vec::new()), mended: Kept::new(BODIES_KEPT), baked: Default::default(), hides: Kept::new(BODIES_KEPT), tiles: Kept::new(TILES_KEPT), laid: Kept::new(crate::shelf::room(256 << 20, 24)), levels: Kept::new(LEVELS_KEPT), hanged: Kept::new(BODIES_KEPT), grooms: Kept::new(GROOMS_KEPT), cards: Kept::new(BODIES_KEPT), swayed: Kept::new(BODIES_KEPT), pends: Kept::new(BODIES_KEPT), grown: Kept::new(GROOMS_KEPT / 2), slow: Mutex::new(Vec::new()) }
     }
 
     /// A recipe's text evaluated, or the recipe kept from the last time the same text was asked.
@@ -549,6 +550,19 @@ impl Engine {
                 swung.onto(f);
                 if !gone.is_empty() { *f = f.with_faces(|t| gone.binary_search(&t).is_err()); }
             }
+        }
+        // What hangs from its belt swings outside of all that, however the cloth flies.
+        if !figure.clips.is_empty() && figure.hung.iter().any(|h| h.swings()) {
+            let key = hash(&serde_json::json!("pend"), &[], &[&[body_key], &keys[..]].concat());
+            let kept = self.pends.get(&key);
+            cached &= kept.is_some();
+            let pend = kept.unwrap_or_else(|| {
+                let _now = crate::now::doing(&r.span.file, format!("{}: what hangs from its belt in its clips", r.name));
+                let p = Arc::new(crate::rig::pend::swung(&figure));
+                self.pends.put(key, p.clone());
+                p
+            });
+            pend.onto(&mut figure);
         }
         if !r.hung.is_empty() {
             let built = self.assets_of(recipe, &crate::physics::hang::asks(&r.hung), files)?;

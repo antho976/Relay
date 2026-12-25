@@ -81,6 +81,12 @@ pub struct Hung {
 impl Hung {
     /// Whether a bone is one of its lames, which give a little on their straps.
     pub fn gives(&self, joint: usize) -> bool { self.leaves.iter().any(|l| l.joint == joint) }
+
+    /// Whether it is hung over all else, and swings.
+    pub fn swings(&self) -> bool { self.over }
+
+    /// Of a thing hung over all else its bone, the one it hangs from, along which it hangs, and places on its inner side.
+    pub(super) fn over(&self) -> Option<(usize, usize, V3, &[V3])> { self.leaves.first().filter(|_| self.over).map(|l| (l.joint, self.base, l.axis, &l.inner[..])) }
 }
 
 /// How near it lies to what is under it, metres.

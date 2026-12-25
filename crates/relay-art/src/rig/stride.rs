@@ -198,13 +198,13 @@ impl<'a> Stride<'a> {
         let back = if way.back { -1. } else { 1. };
         let apart = if way.back { -apart } else { apart };
         let slow = self.much.min(1.);
-        let own = if self.run { mix(8., 11., self.fast) } else { 7. * slow.powf(0.6) };
+        let own = if self.run { mix(9.5, 12.5, self.fast) } else { 7.5 * slow.powf(0.6) };
         // Told how far the hips turn, all of the trunk goes with it.
         let told = w.twist.map_or(1., |t| (t / own.max(0.5)).clamp(-3., 3.));
         let much = told * less * (1. + 0.7 * self.heels);
         let twist = own * m.twist * much + self.hill[2];
         let list = if self.run { mix(5.5, 4.5, self.fast) } else { 5.6 * slow.powf(0.5) } * m.list * (1. - 0.4 * side) * told.abs() * (1. + 0.4 * self.heels);
-        let turned = if self.run { mix(13., 18., self.fast) } else { 8.5 * slow.powf(0.7) } * m.turn * told * less;
+        let turned = if self.run { mix(16., 21., self.fast) } else { 10. * slow.powf(0.7) } * m.turn * told * less;
         let lean = w.lean.unwrap_or(if way.back { 2.5 } else if self.run { mix(8.5, 19., self.fast) } else { 1.5 + 1.8 * slow } + if side > 0.3 { 1.5 * side } else { 0. } - 1.5 * self.heels) + m.lean + self.hill[0];
         // How it wanders: whole waves in the clip, so a loop meets.
         let slowly = |k: f64, late: f64| (TAU * (k * through + late)).sin();
@@ -227,10 +227,11 @@ impl<'a> Stride<'a> {
         let chest_tip = (0.42 * list.abs().max(1.) * m.roll) * if self.run { one(mid + 0.05) } else { one(0.17 + 0.05) } + if self.run { 0.8 } else { 1.0 * slow } * one(mid + 0.02) * m.sway.min(2.) + m.tilt + 5. * reel;
         let bend = lean * if self.run { 0.45 } else { 0.55 } + m.hunch + if self.run { 2.6 * two(mid + 0.07) } else { 1.5 * slow * two(0.10) } + 4. * reel2;
         s.chest = [bend as f32, (chest_turn - hips_turn) as f32, (chest_tip - hips_tip) as f32];
-        // Eyes ahead: it gives a little to each step, a beat late.
+        // Eyes ahead: it gives a little to each step, a beat after the chest, and a little more to the side it leads with.
+        let after = turned * one(apart + late + if self.run { 0.02 } else { 0.04 } + 0.07) * back;
         let look = m.look * 30. * { let l = slowly(1., 0.); l * l * l };
         let nod = 1.5 + 0.12 * lean + m.nod + if self.run { 1.6 * two(mid + 0.12) } else { 1.1 * slow * two(0.17) } + 5. * m.wander * slowly(2., 0.8);
-        s.head = [nod as f32, (0.20 * chest_turn * 1. + 0.8 * one(0.3) + look) as f32, (0.35 * (chest_tip - m.tilt) + 0.5 * m.tilt + 0.9 * slow * one(mid + 0.12) - 7. * reel2 * 0.6) as f32];
+        s.head = [nod as f32, (0.20 * after + 0.8 * one(0.3) + look) as f32, (0.35 * (chest_tip - m.tilt) + 0.5 * m.tilt + 0.9 * slow * one(mid + 0.12) - 7. * reel2 * 0.6) as f32];
         if !way.is_ahead() {
             // Its hips part of the way round, the chest nearly ahead, the head ahead; all of it leaning the way it goes.
             let h = way.hips as f64;

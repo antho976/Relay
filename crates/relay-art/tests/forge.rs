@@ -5,7 +5,7 @@ mod room;
 
 use relay_art::engine::Engine;
 use relay_art::rig::{globals, Figure};
-use relay_mesh::math::{add, dot, len, mul, sub, V3};
+use relay_mesh::math::{add, dot, len, mul, sub, unit, V3};
 use relay_mesh::Mesh;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -841,4 +841,41 @@ fn a_grips_wire_is_not_painted_on_the_hand() {
     let (a, b) = (globals(&f.joints, &f.rest()), globals(&f.joints, &shut));
     let tip = bone(&f, "middle_03_r");
     assert!(len(sub(a[tip].t, b[tip].t)) > 0.03, "its fingers are where they were");
+}
+
+/// It is a stiff thing on a strap: it lags behind the hips and goes on after they stop, its round meets itself, and it stays outside
+/// of the coat however that flies.
+#[test]
+fn a_scabbard_swings_after_the_hips_and_stays_outside_of_the_coat() {
+    let f = worn("f.add(cloth.wear('coat', on=f, fabric='wool', leg=.6, open=.12, skirt=.12, fit='loose'), 'Coat')\nf.add(forge.scabbard(forge.sword('sabre')), at='pelvis@130')\nf.done()\nf.clip('Run', loop=True).walk(4)\n\
+        c = f.clip('Bow', seconds=2)\nc.key(0, 'pelvis', rot=(0, 0, 0))\nc.key(.5, 'pelvis', rot=(0, 0, 0))\nc.key(.8, 'pelvis', rot=(-35, 0, 0))\nc.key(2, 'pelvis', rot=(-35, 0, 0))\n");
+    let (b, hips) = (bone(&f, "scabbard"), bone(&f, "pelvis"));
+    let turned = |c: &relay_art::rig::Clip, j: usize| -> Vec<relay_art::rig::math::Q> { c.frames.iter().map(|p| globals(&f.joints, p)[j].r).collect() };
+    let off = |a: relay_art::rig::math::Q, b: relay_art::rig::math::Q| relay_art::rig::math::degrees(relay_art::rig::math::qmul(relay_art::rig::math::inv(a), b));
+    let bow = f.clip("Bow").unwrap();
+    let (s, h) = (turned(bow, b), turned(bow, hips));
+    let at = |t: f32| (t * bow.fps) as usize;
+    assert!(off(h[0], h[at(0.85)]) > 30., "the hips turn {}", off(h[0], h[at(0.85)]));
+    // Straight down again in the end, not up behind her as a tail; and still on its way after the hips have stopped.
+    assert!(off(s[0], s[s.len() - 1]) < 22., "it ends {} from how it hung", off(s[0], s[s.len() - 1]));
+    let after = (at(0.85)..at(1.5)).map(|i| off(s[i], s[i + 1])).sum::<f32>();
+    assert!(after > 2., "it goes on by {after} degrees");
+    let run = f.clip("Run").unwrap();
+    let s = turned(run, b);
+    assert!(off(s[0], s[s.len() - 1]) < 0.5 && s.iter().map(|q| off(s[0], *q)).fold(0f32, f32::max) > 2.);
+    // Of its middle and its end nothing is under the coat.
+    let part = f.mesh.u32s("mat").unwrap();
+    let coat = f.mats.iter().position(|m| m == "Coat").unwrap() as u32;
+    let rest = globals(&f.joints, &f.rest());
+    let own: Vec<usize> = (0..f.skin.len()).filter(|v| f.skin[*v][0].0 as usize == b && f.mesh.positions[*v][2] < rest[b].t[2] - 0.15).step_by(7).collect();
+    for p in run.frames.iter().step_by(3) {
+        let at = f.posed(p, &[]);
+        let tree = relay_mesh::bvh::Bvh::new(f.mesh.tris().enumerate().filter(|(t, _)| part[*t] == coat).map(|(_, v)| v.map(|v| at[v as usize])).collect());
+        let g = globals(&f.joints, p);
+        // Away from the middle of the hips, level.
+        let d = sub(g[b].t, g[hips].t);
+        let out = unit([d[0], d[1], 0.]);
+        let under = own.iter().filter(|v| tree.ray(add(at[**v], mul(out, 0.002)), out, 0.15).is_some()).count();
+        assert!(under * 25 < own.len(), "{under} of {} places on it are under the coat", own.len());
+    }
 }

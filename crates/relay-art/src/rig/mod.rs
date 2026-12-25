@@ -64,6 +64,7 @@ mod cover;
 pub mod mount;
 pub mod neck;
 pub mod sense;
+pub mod pend;
 pub mod poke;
 pub mod polish;
 pub mod range;

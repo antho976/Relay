@@ -239,8 +239,11 @@ struct Plan<'a> {
     down: usize,
     /// How much farther ahead a foot stands while it sits than it will to get up.
     fore: [f32; 2],
-    /// How high the seat is.
+    /// How high the seat is, how far to either side of its hips it goes on, and how much farther back than its feet are
+    /// they have to be to sit in the middle of it.
     seat: f32,
+    wide: [f32; 2],
+    shift: f32,
     help: bool,
 }
 
@@ -569,65 +572,98 @@ impl Plan<'_> {
                 self.step(f, at(0.82), at(0.96), self.palm(f, hip));
             }
             (At::Stand, At::Sit) => {
-                // A look back to where the seat is, down with more of it on one leg, and once it has landed the
-                // chest and the head sink after, one foot goes ahead and the back gives.
+                // The feet go to where it will sit from, if they are not there; one is felt back for the seat, a look over
+                // that shoulder and a hand after it. Then down, more and more of the trunk ahead over the feet that still
+                // carry it; it lands, the chest and the head sink on after the hips have stopped, and it rocks back and settles.
+                let near = self.shift.abs();
+                if near > 0.02 * w {
+                    let far = std::mem::take(&mut self.shift);
+                    for (k, u) in if far > 0. { [(d, 0.), (f, 0.11)] } else { [(f, 0.), (d, 0.11)] } { self.tread(k, at(u), at(u + 0.13), far) }
+                    self.hip(at(0.20), { let c = self.stood(); [c[0], c[1] - 0.02 * w, high - 0.012 * w] });
+                }
+                self.shift = 0.;
+                self.stretch(d, at(0.10), at(0.25), -0.05 * w);
                 let h = self.sat();
-                let y = |x: f32| stand[1] + (h[1] - stand[1]) * x;
-                self.wring(at(0.11), 6., 0., 3., 7. * SIGN[d]);
-                self.glance(at(0.11), 16., 30. * SIGN[d]);
-                self.hip(at(0.25), [side(d, 0.28), y(0.42), high - (high - h[2]) * 0.22]);
-                self.wring(at(0.26), 22., 2. * SIGN[d], 8., 6. * SIGN[d]);
-                self.hip(at(0.5), [side(d, 0.30), y(0.86), h[2] + (high - h[2]) * 0.30]);
-                self.wring(at(0.52), 37., 5. * SIGN[d], 13., 4. * SIGN[d]);
-                self.glance(at(0.40), 26., 6. * SIGN[d]);
-                self.hip(at(0.67), [side(d, 0.18), h[1], h[2] + 0.004 * w]);
-                self.rest("seat", at(0.67));
-                self.wring(at(0.70), 25., 3. * SIGN[d], 14., 2. * SIGN[d]);
-                self.wring(at(0.85), -1., -SIGN[d], 19., -3. * SIGN[d]);
-                self.hip(at(1.), [side(d, 0.18), h[1], h[2]]);
-                self.wring(at(1.), -5., 1.5 * SIGN[d], 13., -4. * SIGN[d]);
-                self.see(at(0.72), 24.);
-                self.glance(at(1.), 6., -5. * SIGN[d]);
-                self.stretch(f, at(0.71), at(0.92), 0.075 * w);
+                let c = self.stood();
+                let y = |x: f32| c[1] + (h[1] - c[1]) * x;
+                self.wring(at(0.14), 7., 1.5 * SIGN[f], 4., 11. * SIGN[d]);
+                self.glance(at(0.13), 24., 46. * SIGN[d]);
+                self.hip(at(0.15), [side(f, 0.34), y(0.05), high - 0.014 * w]);
+                self.hip(at(0.31), [side(f, 0.22), y(0.40), high - (high - h[2]) * 0.20]);
+                self.wring(at(0.31), 25., 0., 11., 12. * SIGN[d]);
+                self.glance(at(0.34), 34., 30. * SIGN[d]);
+                self.hip(at(0.50), [side(d, 0.20), y(0.86), h[2] + (high - h[2]) * 0.33]);
+                self.wring(at(0.53), 42., 4. * SIGN[d], 17., 9. * SIGN[d]);
+                self.hip(at(0.635), [side(d, 0.30), h[1] - 0.004 * w, h[2] + 0.003 * w]);
+                self.rest("seat", at(0.635));
+                // The hips have stopped, and what is over them has not.
+                self.wring(at(0.70), 33., 5. * SIGN[d], 27., 6. * SIGN[d]);
+                self.glance(at(0.68), 40., 6. * SIGN[d]);
+                self.wring(at(0.87), -5., -2.5 * SIGN[d], 17., -4. * SIGN[d]);
+                self.hip(at(0.87), [side(f, 0.20), h[1], h[2]]);
+                self.hip(at(1.), [side(d, 0.10), h[1], h[2]]);
+                self.wring(at(1.), 2., 1.5 * SIGN[d], 17., -3. * SIGN[d]);
+                self.glance(at(0.86), 4., -9. * SIGN[d]);
+                self.glance(at(1.), 7., -5. * SIGN[d]);
+                self.stretch(f, at(0.72), at(0.93), 0.072 * w);
                 if self.help {
-                    for (k, keys) in [(d, [(0.16, 0., 0.55), (0.42, 1., 0.80), (0.70, 1., 0.74), (1., 1., 0.70)]), (f, [(0.28, 0., 0.5), (0.60, 1., 0.62), (0.80, 1., 0.56), (1., 1., 0.50)])] {
-                        for (t, much, along) in keys { self.thigh(k, at(t), much, along) }
-                    }
+                    if let Some(p) = self.beside(d, h) {
+                        // It feels for the seat, takes some of the weight down, and comes forward once that is there.
+                        self.hang(d, at(0.20));
+                        self.wave(d, at(0.40), [p[0] * 1.10, p[1] + 0.02 * w, p[2] + 0.13 * w]);
+                        self.hand(d, at(0.55), p);
+                        self.hand(d, at(0.76), p);
+                        self.wave(d, at(0.84), [p[0] * 1.06, p[1] - 0.10 * w, p[2] + 0.11 * w]);
+                        self.thigh(d, at(1.), 1., 0.66);
+                    } else { for (t, much, along) in [(0.24, 0., 0.55), (0.46, 1., 0.80), (0.70, 1., 0.76), (1., 1., 0.66)] { self.thigh(d, at(t), much, along) } }
+                    for (t, much, along) in [(0.26, 0., 0.55), (0.50, 1., 0.84), (0.72, 1., 0.90), (0.88, 1., 0.70), (1., 1., 0.76)] { self.thigh(f, at(t), much, along) }
                 } else { self.hang(d, at(0.42)); self.hang(f, at(0.5)) }
             }
             (At::Sit, At::Stand) => {
-                // The feet drawn in one after the other, then forward over them, then up.
+                // It looks up to where it goes; the feet are drawn in one after the other as it rocks back a little; the trunk
+                // is thrown ahead over them, and only when it is there do the hips leave the seat, one hand pushing them off it
+                // and one on a knee. The back unrolls last, from below, a shoulder ahead of the other.
                 let h = self.sat();
                 let x = self.hips.last().map_or(h[0], |v| v.1[0]);
-                for (k, u) in [(f, 0.02), (d, 0.13)] {
+                self.glance(at(0.08), -4., 8. * SIGN[f]);
+                for (k, u) in [(f, 0.03), (d, 0.14)] {
                     let from = self.flat(k);
                     self.free("foot", k, at(u));
                     self.spot[k][1] += 0.10 * w + std::mem::take(&mut self.fore[k]);
                     let to = self.flat(k);
                     self.foot(k, at(u), from);
-                    self.foot(k, at(u + 0.075), [to[0], (from[1] + to[1]) / 2., to[2] + 0.05 * w, 3., 2.]);
-                    self.foot(k, at(u + 0.15), to);
-                    self.put("foot", k, at(u + 0.15));
+                    self.foot(k, at(u + 0.065), [to[0], (from[1] + to[1]) / 2., to[2] + 0.05 * w, 3., 2.]);
+                    self.foot(k, at(u + 0.13), to);
+                    self.put("foot", k, at(u + 0.13));
                 }
                 let end = self.stood();
                 let y = |x: f32| end[1] + (h[1] - end[1]) * x;
-                self.hip(at(0.3), [x, h[1] - 0.012 * w, h[2]]);
-                self.wring(at(0.12), 6., 2. * SIGN[d], 11., 0.);
-                self.wring(at(0.42), 43., 5. * SIGN[d], 15., -5. * SIGN[d]);
-                self.lift("seat", at(0.43));
-                self.hip(at(0.44), [side(d, 0.22), y(0.93), h[2] + 0.012 * w]);
-                self.hip(at(0.64), [side(d, 0.30), y(0.52), h[2] + (high - h[2]) * 0.46]);
-                self.wring(at(0.62), 36., 4. * SIGN[d], 17., -3. * SIGN[d]);
-                self.hip(at(0.86), [side(d, 0.18), y(0.08), high - 0.012 * w]);
-                self.lean(at(0.84), 7., 1. * SIGN[d], 9.);
+                self.wring(at(0.13), -5., 2. * SIGN[f], 14., 3. * SIGN[f]);
+                self.hip(at(0.27), [x, h[1] - 0.012 * w, h[2]]);
+                self.wring(at(0.39), 46., 3. * SIGN[d], 17., 8. * SIGN[f]);
+                self.lift("seat", at(0.40));
+                self.hip(at(0.42), [side(d, 0.24), y(0.90), h[2] + 0.014 * w]);
+                self.wring(at(0.50), 47., 4. * SIGN[d], 20., 9. * SIGN[f]);
+                self.hip(at(0.58), [side(d, 0.34), y(0.46), h[2] + (high - h[2]) * 0.40]);
+                self.wring(at(0.67), 27., 3. * SIGN[d], 22., 5. * SIGN[f]);
+                self.hip(at(0.77), [side(d, 0.30), y(0.03), high - (high - h[2]) * 0.09]);
+                self.wring(at(0.83), 3., 1. * SIGN[d], 15., 1. * SIGN[f]);
+                self.hip(at(0.90), [side(f, 0.10), y(-0.03), high - 0.004 * w]);
+                self.wring(at(0.93), -3., 0., 1., 0.);
                 self.hip(at(1.), end);
                 self.lean(at(1.), 0., 0., 0.);
-                self.see(at(0.4), 26.);
+                self.glance(at(0.42), 24., 0.);
+                self.see(at(0.70), 6.);
                 self.see(at(1.), 0.);
                 if self.help {
-                    // One hand pushes on its knee until it is up, the other swings ahead.
-                    for (t, much, along) in [(0.34, 1., 0.86), (0.60, 1., 0.70), (0.88, 0., 0.45)] { self.thigh(d, at(t), much, along) }
-                    for (t, much, along) in [(0.30, 1., 0.62), (0.46, 1., 0.58), (0.72, 0., 0.40)] { self.thigh(f, at(t), much, along) }
+                    if let Some(p) = self.beside(f, h) {
+                        self.wave(f, at(0.16), [p[0] * 1.08, p[1] - 0.08 * w, p[2] + 0.10 * w]);
+                        self.hand(f, at(0.27), p);
+                        self.hand(f, at(0.46), p);
+                        self.wave(f, at(0.56), [p[0] * 1.08, p[1] - 0.10 * w, p[2] + 0.12 * w]);
+                        self.hang(f, at(0.74));
+                    } else { for (t, much, along) in [(0.30, 1., 0.62), (0.46, 1., 0.58), (0.72, 0., 0.40)] { self.thigh(f, at(t), much, along) } }
+                    for (t, much, along) in [(0.30, 1., 0.90), (0.58, 1., 0.82), (0.70, 1., 0.66), (0.92, 0., 0.45)] { self.thigh(d, at(t), much, along) }
                 } else { self.hang(0, at(0.5)); self.hang(1, at(0.5)) }
             }
             (At::Stand, At::Floor) => {
@@ -835,6 +871,46 @@ impl Plan<'_> {
         self.put("foot", k, to);
     }
 
+    /// A foot taken up and put down so much farther back.
+    fn tread(&mut self, k: usize, from: f64, to: f64, back: f32) {
+        let was = self.flat(k);
+        self.foot(k, from, was);
+        self.free("foot", k, from);
+        self.spot[k][1] += back;
+        let end = self.flat(k);
+        for (t, on, up, tip) in [(0.27, 0.12, 0.035, 10.), (0.58, 0.66, 0.045, 2.), (0.85, 0.98, 0.012, 4.)] {
+            self.foot(k, from + (to - from) * t, [end[0], was[1] + (end[1] - was[1]) * on, end[2] + up * self.b.whole, tip, 0.]);
+        }
+        self.foot(k, to, end);
+        self.put("foot", k, to);
+    }
+
+    /// Where a hand is laid on the seat beside the hips, when there is as much of it there.
+    fn beside(&self, k: usize, hip: V3) -> Option<V3> {
+        let s = self.b;
+        if self.wide[k] < s.half + 0.17 * s.whole { return None }
+        Some([hip[0] + (s.half + 0.15 * s.whole) * SIGN[k], hip[1] - 0.01 * s.whole, self.seat + s.palm + 0.004 * s.whole])
+    }
+
+    /// One who stays on a seat does not stay as it landed: its weight goes over to one side and back, and it looks about.
+    fn idles(&mut self, from: f64, long: f64) {
+        if self.at != At::Sit || long < 1.6 { return }
+        let (h, t, l) = (self.hips.last().map_or([0.; 3], |x| x.1), self.trunk.last().map_or([0.; 5], |x| x.1), self.look.last().map_or([0.; 2], |x| x.1));
+        let (d, w) = (self.down, self.b.whole);
+        let n = (long / 3.4).round().max(1.) as usize;
+        let one = long / n as f64;
+        for i in 0..n {
+            let (o, s) = (from + one * i as f64, if i % 2 == 0 { SIGN[1 - d] } else { SIGN[d] });
+            self.look.push((o + one * 0.30, [l[0] - 5., l[1] + 17. * s], ON));
+            self.hip(o + one * 0.46, [h[0] + 0.014 * w * s, h[1], h[2]]);
+            self.trunk.push((o + one * 0.50, [t[0] + 5., 0., t[2] - 2.5 * s, t[3] + 4., t[4] + 5. * s], ON));
+            self.look.push((o + one * 0.62, [l[0] + 2., l[1] + 14. * s], ON));
+            self.hip(o + one, h);
+            self.trunk.push((o + one, t, ON));
+            self.look.push((o + one, l, ON));
+        }
+    }
+
     /// The hips on the floor, knees up, feet flat.
     fn floored(&self) -> V3 {
         let (s, c) = (self.b, self.level());
@@ -937,8 +1013,8 @@ fn seconds(from: At, to: At) -> f64 {
         (At::Kneel, At::Heels) | (At::Heels, At::Kneel) => 1.2,
         (At::Kneel, At::Fours) => 1.1,
         (At::Fours, At::Kneel) => 1.,
-        (At::Stand, At::Sit) => 1.7,
-        (At::Sit, At::Stand) => 1.6,
+        (At::Stand, At::Sit) => 2.2,
+        (At::Sit, At::Stand) => 2.,
         (At::Stand, At::Floor) => 2.3,
         (At::Floor, At::Stand) => 2.8,
         (At::Fours, At::Front) => 2.7,
@@ -983,7 +1059,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
         return Err("go() begins from standing: put it first in the clip, or after a walk that stops; go() after go() goes on from where that one ends".into());
     }
     let hip0 = own(lerp(g0[b.legs[0][0]].t, g0[b.legs[1][0]].t, 0.5));
-    let mut p = Plan { b: &b.size, now: 0., at: At::Stand, hips: vec![(0., hip0, STOP)], trunk: vec![(0., [0.; 5], STOP)], look: vec![(0., [0.; 2], STOP)], fore: [0.; 2], feet: [Vec::new(), Vec::new()], hands: [vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)], vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)]], out: [Vec::new(), Vec::new()], belly: Vec::new(), rests: Vec::new(), open: Vec::new(), spot, knee: [[0.; 3]; 2], down: 1, seat: 0., help: true };
+    let mut p = Plan { b: &b.size, now: 0., at: At::Stand, hips: vec![(0., hip0, STOP)], trunk: vec![(0., [0.; 5], STOP)], look: vec![(0., [0.; 2], STOP)], fore: [0.; 2], feet: [Vec::new(), Vec::new()], hands: [vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)], vec![(0., [0., 0., 0., 0., 0., 0.7, 0.], STOP)]], out: [Vec::new(), Vec::new()], belly: Vec::new(), rests: Vec::new(), open: Vec::new(), spot, knee: [[0.; 3]; 2], down: 1, seat: 0., wide: [0.; 2], shift: 0., help: true };
     for k in [0, 1] {
         let v = p.flat(k);
         p.feet[k].push((0., v, STOP));
@@ -1011,10 +1087,40 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
             To::Back => At::Back,
             To::Sit => {
                 if p.at == At::Stand {
-                    // What is behind it to sit on: straight down from where its hips would be.
-                    let guess = add(world([0., p.stood()[1] + b.size.thigh, 0.]), [0., 0., b.size.high * 1.05]);
-                    let found = (1..=c.stage.things.len()).filter_map(|k| c.stage.under(k, guess)).fold(f32::MIN, f32::max);
+                    // What is behind it to sit on: under where its hips would be, or as near to that as a step or two.
+                    let hips = p.stood()[1] + b.size.thigh * 0.98;
+                    let top = b.size.high * 1.05;
+                    let tall = |x: f32, y: f32| (1..=c.stage.things.len()).filter_map(|k| c.stage.under(k, add(world([x, y, 0.]), [0., 0., top]))).fold(f32::MIN, f32::max);
+                    let w = b.size.whole;
+                    // Over how much of its depth it is about as high as where it is highest there.
+                    let all: Vec<(f32, f32)> = (-24..=40).map(|i| hips + i as f32 * 0.02 * w).filter(|y| *y > p.stood()[1] + 0.05 * w).map(|y| (y, tall(0., y))).collect();
+                    let sits = |z: f32| z - floor > 0.12 * w && z - floor <= (b.size.shin + b.size.ankle) * 1.35;
+                    let mut found = tall(0., hips);
+                    if m.on.is_none() {
+                        let mut runs: Vec<(f32, f32, f32)> = Vec::new();
+                        for (y, z) in all.iter().filter(|a| sits(a.1)) {
+                            match runs.last_mut() { Some(r) if y - r.1 < 0.03 * w && (z - r.2).abs() < 0.07 * w => { r.1 = *y; r.2 = r.2.max(*z) } _ => runs.push((*y, *y, *z)) }
+                        }
+                        // The skin of the seat reaches behind the hips: they are over its front half, a hand from its edge.
+                        let to = |r: &(f32, f32, f32)| hips.clamp((r.0 + 0.10 * w).min((r.0 + r.1) / 2.), (r.1 - 0.06 * w).max((r.0 + r.1) / 2.));
+                        runs.retain(|r| r.1 - r.0 > 0.08 * w && (to(r) - hips).abs() <= 0.5 * w);
+                        if let Some(r) = runs.iter().min_by(|a, b| (to(a) - hips).abs().total_cmp(&(to(b) - hips).abs())) {
+                            found = r.2;
+                            p.shift = to(r) - hips;
+                            if p.shift.abs() < 0.02 * w { p.shift = 0. }
+                        } else if !c.stage.things.is_empty() && found == f32::MIN {
+                            // There is something, and not there: it would sit down on the floor before it.
+                            let near = c.stage.things.iter().filter_map(|t| { let (lo, hi) = t.mesh.bounds()?; let q = own(mul(add(lo, hi), 0.5)); (sits(hi[2]) && q[1] > -0.1 * w && q[0].abs() < 1.5 * w && q[1] < 2.2 * w).then(|| (t.name.clone(), q)) }).min_by(|a, b| len(a.1).total_cmp(&len(b.1)));
+                            if let Some((name, q)) = near {
+                                let to = world([0., hips, 0.]);
+                                return Err(format!("go(\"sit\"): {name:?} is not behind it: its middle is {:.2} m to its {} and {:.2} m back, and it sits down {:.2} m back. Have the middle of the seat at ({:.2}, {:.2}), or say on=0 for the floor", q[0].abs(), if q[0] > 0. { "left" } else { "right" }, q[1], hips, to[0], to[1]));
+                            }
+                        }
+                    }
                     p.seat = match m.on { Some(z) => z as f32, None if found > f32::MIN => found, None => 0. } - floor;
+                    // How much of it there is to either side, for a hand.
+                    let y = hips + p.shift;
+                    p.wide = SIGN.map(|s| (1..=30).map(|i| i as f32 * 0.02 * w).take_while(|x| (tall(x * s, y) - floor - p.seat).abs() < 0.02 * w).last().unwrap_or(0.));
                     if p.seat > (b.size.shin + b.size.ankle) * 1.35 {
                         return Err(format!("go(\"sit\"): the seat is {:.2} m high, more than legs of {:.2} m sit on", p.seat, b.size.thigh + b.size.shin));
                     }
@@ -1044,6 +1150,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
         did.push(json!({"go": format!("{:?}", m.to).to_lowercase(), "from": round_to(begin), "to": round_to(p.now)}));
         if m.hold > 0. {
             breaths.push((p.now, p.now + m.hold));
+            p.idles(p.now, m.hold);
             p.stay(p.now + m.hold);
         }
     }
@@ -1053,7 +1160,7 @@ pub fn go(f: &Figure, c: &mut Clip, moves: &[Go], fresh: bool, first: Vec<Trs>) 
     if fresh && whole + 1e-6 < p.now - 0.5 / fps {
         return Err(format!("go(): its moves take {:.2} s and the clip is {whole:.2} s long: give it no length, or tell the moves their seconds", p.now));
     }
-    if fresh && whole > p.now { breaths.push((p.now, whole)); p.stay(whole) }
+    if fresh && whole > p.now { breaths.push((p.now, whole)); p.idles(p.now, whole - p.now); p.stay(whole) }
     let n = (p.now * fps).round() as usize + 1;
     for part in p.open.iter().map(|o| o.0.clone()).collect::<Vec<_>>() { p.lift(&part, p.now) }
     parts.retain(|p| !p.skin.is_empty());

@@ -491,7 +491,10 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
   the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
-  them as on the leg. Where the lowest lame of a skirt would stand up over the lip of a knee's plate, those above it rise with it. A plate over a knee or an
+  them as on the leg; once the cloth of a clip has swung it is worked out again as what it is, a stiff thing on a strap (`rig/pend.rs`): a pendulum as long as
+  the thing is, moved by how its belt gathers speed, rubbing on what it lies on, held to its strap, and pushed out from under whatever is outside of its
+  inner side then: the coat as it flies, a tasset, a thigh, the seat, the floor. What lay over it when it was made (a cloak) is not in its way, nor are arms.
+  A round is swung until it repeats. Where the lowest lame of a skirt would stand up over the lip of a knee's plate, those above it rise with it. A plate over a knee or an
   elbow is part of what that rests on (`rig/parts.rs`), so a plated kneel has the poleyn and both feet on the floor. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
   and gives outward by what comes up under it there. The lames above one that rises rise with it, up to the first: none is pressed into the shoe. In `go()` a foot
   in lames is tipped 54 degrees on its toes, not 68. Two plates that hang side by side meet in the middle. All of this is
@@ -732,7 +735,9 @@ about the *model's* axes, never the bone's own, so the same numbers mean the sam
   both feet are off the floor on the way to its heels, and over one knee the further the more the free leg weighs. Before it lets itself down
   on its front each hand steps ahead to where the ribs will lie.
 - **What stands round it** (`rig/stage.rs`, `scene()`): solids or files in the figure's space, for `touch()`, `go("sit")`, `reach()`
-  (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them.
+  (a hand goes over an edge, not through it), cloth that swings, the checks and `art_film`. No file has them. `go("sit")` looks for a seat over the
+  whole depth behind its feet: the nearest run of it as high as one sits is stepped to, half a metre at most; a thing beside it is an error that says where
+  its middle should be, as is a clip shorter than its moves, both tried on a bare body before anything it wears is made (`act::soon`).
 - **A hand's turn in words** (`rig/palm.rs`): `reach(.., palm="up", fingers="front")` turns the hand so that its palm looks and its fingers
   point there in the model's axes, whichever hand it is and however the arm brought it; `fingers=` gives way where both cannot be. `rot=` with
   either is refused: each says the whole turn.
@@ -1163,7 +1168,8 @@ under 3 s. `beside="refs/hero.png"` shows the same part of a reference at its le
 
 `camera=[{"name": "whole", ..}, {"name": "face", "on": "head"}]` takes a picture from each, `<name>.face.png`, of one scene built once. A
 sheet's `times` are the seconds of its frames, or `"moments"`: the start and end of the clip, what its acts and feet say of note, then the poses
-least like those already there (`watch::moments`). What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
+least like those already there (`watch::moments`). A strip or a film of a clip has among its `findings` every error `build` would refuse that clip for,
+looked for on the figure as it was made and kept by its key. What `scene()` stands round a figure in its clip is drawn too, in grey, unless the
 thing itself is in the picture at that place (`render/around.rs`); `"scene": False` beside `of` leaves it out.
 
 Pictures land in `.relay-art/renders/` (or `out`), a copy of at most 768 px over grey in
