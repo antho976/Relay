@@ -28,6 +28,7 @@ pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivo
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Gun {
+    #[serde(serialize_with = "shaped")]
     pub kind: String,
     /// How much longer than usual its barrel is: 1.
     pub length: f64,
@@ -47,6 +48,10 @@ pub struct Gun {
     #[serde(skip)]
     pub seed: u32,
 }
+
+/// Written with the number of its shapes, which goes up when any of them is made another way: what was kept of an older one
+/// is then not taken for it.
+fn shaped<S: serde::Serializer>(kind: &str, s: S) -> Result<S::Ok, S::Error> { s.serialize_str(&format!("{kind} 2")) }
 
 impl Gun {
     /// What the hand holds is of.

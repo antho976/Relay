@@ -54,7 +54,7 @@ impl Hand {
     /// nothing in shelter and on all it only passes by.
     fn rubbed(&self) -> Field {
         let out = Field::Ao(0.02).step(0.45, 0.92);
-        (self.rub.clone() * 0.95 + (self.cloud(0.060, 1) + Field::Num(-0.52)) * 0.9 + Field::Num(0.17)).step(0.02, 0.85) * out * (0.45 + 0.95 * self.wear)
+        (self.rub.clone() * 0.95 + (self.cloud(0.060, 1) + Field::Num(-0.52)) * 0.9 + Field::Num(0.12 + 0.36 * self.wear * self.wear)).step(0.02, 0.85) * out * (0.38 + 1.05 * self.wear + 0.85 * self.wear * self.wear)
     }
 
     /// Where a coat is gone. An edge goes first at its very crest, so what is rubbed little shows a hair's line there that
@@ -67,6 +67,12 @@ impl Hand {
 
     /// Where hands have polished it and it is still there: soft, and wider than what is bare.
     fn polished(&self) -> Field { (Field::Edge(EDGE) * 0.85 + self.rub.clone() * 0.35 + (self.cloud(0.030, 11) + Field::Num(-0.5)) * 0.7).step(0.25, 1.15) * self.rubbed().step(0., 0.8) }
+
+    /// Where years have rubbed a coat thin on its open faces, in soft patches: none on one that is not old.
+    fn thinned(&self) -> Field {
+        let old = (self.wear - 0.45).max(0.);
+        (self.along(0.050, 14) + self.cloud(0.022, 15) * 0.5 + self.rub.clone() * 0.45).step(0.74 - 0.20 * old, 1.18 - 0.30 * old) * Field::Ao(0.02).step(0.6, 0.95) * (1.7 * old).min(0.8)
+    }
 
     /// Long thin scratches, a few, where it is handled.
     fn scratches(&self, k: u32) -> Field {
@@ -91,7 +97,7 @@ impl Hand {
         let half = if metal > 0. { [0, 1, 2].map(|k| (c[k] * bare[k]).sqrt() * 0.9) } else { by(c, 1.3) };
         vec![
             self.coat(c, rough, metal, 10),
-            Layer { color: Some(Paint::One(half)), rough: Some(Field::Num((rough - 0.10).max(0.22))), metal: Some(Field::Num(if metal > 0. { metal.max(0.7) } else { 0.15 })), mask: Some(self.polished() * 0.62), ..Layer::default() },
+            Layer { color: Some(Paint::One(half)), rough: Some(Field::Num((rough - 0.10).max(0.22))), metal: Some(Field::Num(if metal > 0. { metal.max(0.7) } else { 0.15 })), mask: Some((self.polished() * 0.62).max(self.thinned())), ..Layer::default() },
             Layer { color: Some(Paint::Ramp(self.along(0.0030, 13), vec![by(bare, 0.72), bare])), rough: Some(Field::Num(0.38)), metal: Some(Field::Num(1.)), mask: Some((self.bared() * 0.92).max(self.scratches(12) * 0.6)), ..Layer::default() },
             self.grime(),
         ]
@@ -208,14 +214,16 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
         v.push(Layer { color: Some(Paint::One(h("#7a5a30"))), mask: Some((Field::Cavity(0.003) + Field::Ao(0.02).turned().step(0.3, 1.) * 0.6).step(0.1, 1.) * (0.25 + 0.4 * w)), ..Layer::default() });
         v
     };
+    // Steel is ground along the gun; gold lies on it buffed.
+    let ground = if g.finish == "gold" { 0. } else { 0.08 };
     let mut out: Vec<(String, Mat)> = Vec::new();
     for m in has {
         let layers = match *m {
-            "Steel" if steel.2 == 1. => o.bright(h(steel.0), steel.1, 0.12),
+            "Steel" if steel.2 == 1. => o.bright(h(steel.0), steel.1, ground),
             "Steel" if steel.2 == 0. => Hand { wear: (w + 0.22 * w.min(0.5)).min(1.), ..o.clone() }.finish(h(steel.0), steel.1, steel.2, h("#76787b")),
             "Steel" => o.finish(h(steel.0), steel.1, steel.2, h("#9c9da0")),
             // What is painted by the pot has a black barrel; what is hung on a gun is black on any.
-            "Barrel" if steel.2 == 1. => o.bright(h(steel.0), steel.1, 0.12),
+            "Barrel" if steel.2 == 1. => o.bright(h(steel.0), steel.1, ground),
             "Barrel" if steel.2 > 0. => o.finish(h(steel.0), steel.1, steel.2, h("#9c9da0")),
             "Barrel" => o.finish(h("#34373c"), 0.40, 0.85, h("#9c9da0")),
             // It has not been on it as long.
