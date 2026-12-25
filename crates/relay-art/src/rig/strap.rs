@@ -186,7 +186,7 @@ pub fn make(p: &PlateRecipe, made: &Made, plates: &[(&str, &Made)], under: Vec<[
     let mut tris = under;
     tris.extend(made.outer.iter());
     // What it is buckled to, and what it lies on.
-    for (n, m) in plates { if p.above.iter().any(|a| a == n) || p.name == "backplate" && *n == "breastplate" || p.name.starts_with("tasset") && n.starts_with("fauld") { tris.extend(m.outer.iter()) } }
+    for (n, m) in plates { if p.above.iter().any(|a| a == n) && !(p.name.starts_with("pauldron") && !n.starts_with("rerebrace")) || p.name == "backplate" && *n == "breastplate" || p.name.starts_with("tasset") && n.starts_with("fauld") { tris.extend(m.outer.iter()) } }
     let own = made.frames.len();
     let mut other: Vec<(usize, usize)> = Vec::new();
     let mut mesh = Mesh::default();

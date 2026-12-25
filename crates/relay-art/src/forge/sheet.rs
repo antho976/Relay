@@ -154,7 +154,23 @@ impl Sheet<'_> {
         // ---- how far across and down each point is on the plate, as it would lie flat
         let mid = (0..w).min_by(|a, b| self.across[*a].abs().total_cmp(&self.across[*b].abs())).unwrap_or(0);
         let long = (1..h).map(|j| len(sub(at[j * w + mid], at[(j - 1) * w + mid]))).sum::<f32>();
+        // How far down its middle each place of its line is: a collar runs level over the shoulders before it goes on down the chest, and
+        // what is drawn there would be pulled long by as much.
+        let run: Vec<(f32, f32)> = {
+            let up = t[(h - 1) * w + mid] >= t[mid];
+            let mut l = 0.;
+            (0..h).map(|j| { let k = j * w + mid; if j > 0 { l += len(sub(at[k], at[k - w])) } (if up { t[k] } else { -t[k] }, l) }).collect()
+        };
         let per = long / (t[(h - 1) * w + mid] - t[mid]).abs().max(1e-6);
+        let (first, turn) = (t[mid], if t[(h - 1) * w + mid] >= t[mid] { 1. } else { -1. });
+        let fallen = |t: f32| -> f32 {
+            let x = t * turn;
+            let k = run.partition_point(|r| r.0 <= x);
+            if k == 0 { return (x - run[0].0) * per }
+            if k == h { return long + (x - run[h - 1].0) * per }
+            let (a, b) = (run[k - 1], run[k]);
+            a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0).max(1e-9)
+        };
         let mut lay = vec![[0f32; 2]; w * h];
         for j in 0..h {
             for (step, side) in [(1i32, 1f32), (-1, -1.)] {
@@ -164,9 +180,9 @@ impl Sheet<'_> {
                     if i != mid as i32 {
                         let was = (k as i32 - step) as usize;
                         // The part of the way that is not along the line.
-                        x += (len(sub(at[k], at[was])).powi(2) - ((t[k] - t[was]) * per).powi(2)).max(0.).sqrt();
+                        x += (len(sub(at[k], at[was])).powi(2) - (fallen(t[k]) - fallen(t[was])).powi(2)).max(0.).sqrt();
                     }
-                    lay[k] = [x * if self.turn { -side } else { side }, -t[k] * per];
+                    lay[k] = [x * if self.turn { -side } else { side }, -(first * per + turn * fallen(t[k]))];
                     i += step;
                 }
             }
@@ -370,7 +386,26 @@ impl Sheet<'_> {
             // A wing that stands off the ball, a lame bent round a shoulder: told by angles and lengths alone such a place lies over the
             // rest, and an ornament's border would run along the fold.
             let own: Vec<[u32; 3]> = faces.iter().filter(|t| half_of(t) == c).map(|t| t.map(|v| v as u32)).collect();
-            if crate::tex::uv::folds(&own, &lay) { crate::tex::uv::flattened(at, &own, &lay).unwrap_or(lay) } else { lay }
+            // One that goes far out as it goes down, a collar over a chest, is much longer than its line.
+            let area = |v: V3| len(v) / 2.;
+            let (far, all) = own.iter().fold((0f32, 0f32), |(d, s), t| {
+                let ([a, b, c], [p, q, r]) = (t.map(|v| at[v as usize]), t.map(|v| lay[v as usize]));
+                let (x, y) = (area(cross(sub(b, a), sub(c, a))), ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])).abs() / 2.);
+                (d + (x - y).abs(), s + x)
+            });
+            if far <= all * 0.2 && !crate::tex::uv::folds(&own, &lay) { return lay }
+            let Some(flat) = crate::tex::uv::flattened(at, &own, &lay) else { return lay };
+            // How much longer one way than another a tenth of its faces are drawn at least. What goes nearly all the way round may lie
+            // flat only by being pulled out of all shape: then a fold in a corner is the lesser harm.
+            let pulled = |l: &[[f32; 2]]| -> f32 {
+                let mut v: Vec<f32> = own.iter().map(|t| {
+                    let k = [0, 1, 2].map(|k| { let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize); (l[a][0] - l[b][0]).hypot(l[a][1] - l[b][1]) / len(sub(at[a], at[b])).max(1e-9) });
+                    k[0].max(k[1]).max(k[2]) / k[0].min(k[1]).min(k[2]).max(1e-3)
+                }).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() * 9 / 10]
+            };
+            if pulled(&flat) < pulled(&lay).max(3.) { flat } else { lay }
         }).collect()
     }
 

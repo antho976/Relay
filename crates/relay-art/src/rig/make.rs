@@ -490,7 +490,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 f.notes.push(format!("{}: what is under it comes {:.1} mm through it at ({x:.2}, {y:.2}, {z:.2}): a larger out= or a higher stiff=", p.name, made.through.0 * 1000.));
             }
             if let Some(strap) = straps[i] {
-                let on = super::wear::bones(&f, &p.over).map_err(say)?;
+                // Round what the lame it is on goes with: a pauldron's goes round the arm, and not over the back beside it.
+                let round: Vec<String> = p.over.iter().filter(|o| p.hold[1].iter().any(|h| h.0 == **o)).cloned().collect();
+                let on = super::wear::bones(&f, if round.is_empty() { &p.over } else { &round }).map_err(say)?;
                 let of = |u: &Figure, v: u32| u.skin[v as usize].iter().max_by(|a, b| a.1.total_cmp(&b.1)).is_some_and(|x| x.1 > 0. && on[x.0 as usize].is_some());
                 let near: Vec<[V3; 3]> = skins.iter().flat_map(|u| u.mesh.tris().filter(|t| t.iter().all(|v| of(u, *v))).map(|t| t.map(|v| u.mesh.positions[v as usize])).collect::<Vec<_>>()).collect();
                 let before: Vec<(&str, &super::plate::Made)> = plates.iter().map(|(i, m)| (r.plates[*i].name.as_str(), m)).collect();

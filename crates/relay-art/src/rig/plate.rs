@@ -582,6 +582,8 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         // What keeps to its edge keeps its breadth, whatever the width there: a border, corners.
         let keep = |d0: f32, w0: f32, w: f32| -> f32 { let k = (band + SLOPE * 2.).min(w0 * 0.45).min(w * 0.45); if d0 <= k { d0 } else { k + (d0 - k) * (w - k) / (w0 - k).max(1e-6) } };
         let half0 = half * mean;
+        // No deeper than a fifth of how far apart they are: on a finger's scale they would be crumpled foil.
+        let flute = (p.flute as f32).min(half0 * 2. / p.flutes.max(1) as f32 * 0.2);
         // One with a wing is waisted between its cop and that, and each half of it keeps its border.
         let fan = |s: f32| if away != 0. { ease((s * away - 0.34) / 0.58) } else { 0. };
         // The plane that leaf lies in: how far out its middle is, how that changes down it, and where that is.
@@ -654,7 +656,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // Where the skin slopes, straight out is not as far off it.
             let e = 0.01;
             let (da, dt) = ((field.at(inner + e, t) - field.at(inner - e, t)) / (2. * e) / r.max(0.01), (field.at(inner, t + e) - field.at(inner, t - e)) / (2. * e) / if ball { r.max(0.01) } else { long });
-            r += (out + thick) * (1. + da * da + dt * dt).sqrt().min(2.2) + if p.flutes > 0 { p.flute as f32 } else { 0. };
+            r += (out + thick) * (1. + da * da + dt * dt).sqrt().min(2.2) + if p.flutes > 0 { flute } else { 0. };
             // Out at its lower edge, over the next one.
             if lames > 1 { r += v * thick * 1.8 }
             if lapped && s > 0. { r += (thick + bead * 1.4) * ease(((a - half) * mean + 0.022) / 0.013) }
@@ -668,7 +670,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             r += p.bulge as f32 * (std::f32::consts::PI * whole.clamp(0., 1.).powf(full)).sin().max(0.).powf(1.4) * (1. - 0.7 * ease(s.abs()));
             // A ridge down its middle, and flutes that spread from its lower end.
             r += p.keel as f32 * (1. - s.abs() / 0.5).max(0.).powf(1.35) * ease(whole * 5.).min(1.);
-            if p.flutes > 0 { r += p.flute as f32 * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) }
+            if p.flutes > 0 { r += flute * ((s * p.flutes as f32 * std::f32::consts::PI).cos().abs().powf(0.6) - 1.) * ease(whole * 4.) * ease((1. - s.abs()) * 6.) * ease((1. - v) * high / (band + 0.016)) }
             if wing > 0. {
                 // It leaves the limb as a flat leaf of its own, whatever the limb does under it, stands off it, and has a crease that
                 // runs out to where its two lobes meet.
