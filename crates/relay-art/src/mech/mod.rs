@@ -41,7 +41,10 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     if p.piece >= WHOLE {
         let mut all = Mesh::default();
         for q in b.parts.iter().filter(|q| q.1 as u32 == p.piece - WHOLE) { let m = q.2.mesh(); if all.faces() == 0 { all = m } else { all.append(&m) } }
-        return if all.faces() == 0 { Err("there is nothing of it in that stuff".into()) } else { Ok(all) };
+        if all.faces() == 0 { return Err("there is nothing of it in that stuff".into()) }
+        // An asset asks for UVs of each part; a figure lays its own.
+        crate::shapes::lay_box_uv(&mut all, 0, 1., (0., 0.));
+        return Ok(all);
     }
     Ok(b.parts.get(p.piece as usize).ok_or("no such part")?.2.mesh())
 }

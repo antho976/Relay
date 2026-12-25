@@ -129,7 +129,10 @@ pub fn clip_robots(builder: &mut MethodsBuilder) {
 pub fn robot_kits(builder: &mut GlobalsBuilder) {
     /// A robot standing still, a kit for an Asset: a.add(forge.robot("mech")), for one that is scrap or scenery. Materials: Armor, Trim, Frame, Steel, Rubber, Dark, Mark, Lens, Glass, Glow. For one that moves: Figure(..).robot(..).
     fn robot<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
-        let r = robot(&bind("robot", &["kind", "height", "number", "legs", "tris"], 1, &args.items, &kwargs)?)?;
+        let b = bind("robot", &["kind", "height", "number", "legs", "tris"], 1, &args.items, &kwargs)?;
+        let mut r = robot(&b)?;
+        // Scenery keeps to what an asset may have, unless it is told how many.
+        if b.get("tris").is_none() { r.tris = r.tris.min(120_000) }
         let there = r.built();
         let parts = mech::kit::STUFFS.iter().filter(|(s, _)| there.parts.iter().any(|p| p.1 == *s)).map(|(s, n)| (n.to_string(), crate::model::solid(crate::model::Op::Forged(crate::forge::Forged { what: Thing::Robot(Box::new(Piece { robot: r.clone(), piece: mech::WHOLE + *s as u32 })), part: 0 })))).collect();
         Ok(KitValue { parts, plumb: None })
