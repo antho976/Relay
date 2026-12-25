@@ -121,14 +121,15 @@ pub(crate) fn satin(c: Rgb, rough: f64, a: f64, seed: u32) -> Mat {
 
 /// Polished marble: a warm pale ground with clouds in it, a few long veins that cross the slab, fork and thin out.
 pub(crate) fn marble(c: Rgb, seed: u32) -> Mat {
-    let line = |size: f64, s: u32, wide: f64| Field::Noise(Pattern { stretch: [1.9, 0.8, 1.2], warp: 0.55, rough: 0.42, octaves: 3, ..pat(Kind::Ridge, size, s + seed) }).step(1. - wide, 1. - wide * 0.25);
-    let come = |size: f64, s: u32| cloud(size, 0.45, s + seed).step(0.38, 0.72);
+    // A vein is where a slow cloud goes through its middle: one long line that wanders over the slab and thins out.
+    let line = |size: f64, s: u32, wide: f64| super::carpet::abs(Field::Noise(Pattern { stretch: [1.7, 0.8, 1.1], warp: 0.45, rough: 0.50, octaves: 5, ..pat(Kind::Fbm, size, s + seed) }) + Field::Num(-0.5)).step(wide, wide * 0.15);
+    let come = |size: f64, s: u32| cloud(size, 0.45, s + seed).step(0.30, 0.54);
     Mat { layers: vec![
         Layer { color: Some(Paint::Ramp(cloud(0.55, 0.5, 601 + seed), vec![by(c, 0.84), by(c, 0.96), c, by(c, 1.05)])), rough: Some(cloud(0.10, 0.6, 602) * 0.05 + Field::Num(0.15)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), ..Default::default() },
         // A grey breath on either side of the great veins.
-        Layer { color: one([0.80, 0.80, 0.82]), mask: Some(line(0.80, 603, 0.16) * come(0.60, 604) * 0.55), multiply: true, ..Default::default() },
-        Layer { color: one([0.42, 0.42, 0.45]), mask: Some(line(0.80, 603, 0.030) * come(0.60, 604) * 0.85), multiply: true, ..Default::default() },
-        Layer { color: one([0.62, 0.60, 0.58]), mask: Some(line(0.34, 605, 0.016) * come(0.42, 606) * 0.60), multiply: true, ..Default::default() },
+        Layer { color: one([0.80, 0.80, 0.82]), mask: Some(line(0.40, 603, 0.085) * come(0.50, 604) * 0.75), multiply: true, ..Default::default() },
+        Layer { color: one([0.42, 0.42, 0.45]), mask: Some(line(0.40, 603, 0.0135) * come(0.50, 604) * 0.90), multiply: true, ..Default::default() },
+        Layer { color: one([0.62, 0.60, 0.58]), mask: Some(line(0.21, 605, 0.0090) * come(0.36, 606) * 0.75), multiply: true, ..Default::default() },
         Layer { color: one([0.72, 0.70, 0.66]), rough: Some(Field::Num(0.4)), mask: Some(Field::Cavity(0.02).step(0.4, 1.) * 0.5), multiply: true, ..Default::default() },
     ] }
 }

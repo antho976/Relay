@@ -95,7 +95,7 @@ pub fn bed(s: &mut Shop, p: &Piece) {
     let [w, d, h] = p.size;
     let (x, y) = (w / 2., d / 2.);
     let [lo, hi] = mattress(p);
-    let c = Pad { r: 0.045, crown: 0.012, bulge: 0.012, folds: match p.style.as_str() { "medieval" => 0.012, "worn" => 0.008, _ => 0.002 }, sag: match p.style.as_str() { "medieval" | "worn" => 0.022, _ => 0.004 }, pipe: Some(if p.style == "scifi" { "Cloth" } else { "Linen" }), ..Pad::default() };
+    let c = Pad { r: 0.045, crown: 0.012, bulge: 0.012, folds: match p.style.as_str() { _ if p.kind == "bunk" => 0.0022, "medieval" => 0.009, "worn" => 0.006, _ => 0.002 }, sag: match p.style.as_str() { "medieval" | "worn" => 0.022, _ => 0.004 }, pipe: Some(if p.style == "scifi" { "Cloth" } else { "Linen" }), ..Pad::default() };
     let pillow = |s: &mut Shop, cx: f64, z: f64, w: f64, t: f64| { let tip = s.w.d.from(-5., 5.); s.on(turned([cx, hi[1] - 0.235, z + 0.060 * t], [10., 0., tip]), |s| s.pillow("Linen", w / 2., 0.215, 0.165 * t)) };
     match (p.kind.as_str(), p.style.as_str()) {
         ("pallet", _) => {

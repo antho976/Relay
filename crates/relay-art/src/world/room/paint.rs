@@ -95,7 +95,13 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             };
             let big = matches!(l.kind.as_str(), "wall" | "floor" | "ceiling" | "corner");
             let (c, t) = (l.color.unwrap_or_else(|| h(c)), Timber { wide: if big { 2.0 } else { 1. }, ..t });
-            Some(if style == "worn" && !big { varnished(c, &t, a, l.seed) } else { timber(c, &t, l.seed) })
+            let mut m = if style == "worn" && !big { varnished(c, &t, a, l.seed) } else { timber(c, &t, l.seed) };
+            if style == "modern" && !big {
+                // Oiled veneer: long dark bands with pale ones between, seen from across the room too.
+                let band = |size: f64, s: u32| Field::Noise(Pattern { stretch: [30., 1., 1.], warp: 0.15, rough: 0.5, octaves: 3, ..pat(Kind::Fibres, size, s + l.seed) }).curve(&[[0.32, 0.], [0.68, 1.]]);
+                m.layers.insert(2, Layer { color: Some(Paint::Ramp(band(0.034, 541) * 0.6 + band(0.011, 542) * 0.4, vec![[0.50, 0.46, 0.43], [0.84, 0.82, 0.80], [1.04, 1.03, 1.01], [1.30, 1.27, 1.22]])), multiply: true, ..Default::default() });
+            }
+            Some(m)
         }
         "Trim" => Some(timber(h(match style { "medieval" => "#7d5630", "modern" => "#b08d60", "worn" => "#6e4a2b", _ => "#96703f" }), &Timber { figure: 0.7, pores: 0.6, rough: 0.55, wear: 0.4, grime: 0.3 + 0.4 * a, splits: 0.2, wide: 0.8 }, l.seed)),
         "Painted" => Some(brushed_paint(tint("#748a80").unwrap_or([0.2; 3]), a, l.seed)),
@@ -136,7 +142,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         "Accent" => made("cloth", &Look { color: Some(h("#a4552c")), weave: "twill".into(), ..look(0.05, 0.03, 0.) }),
         "Leather" => {
             let c = match style { "medieval" => "#5a2718", "modern" => "#8a4f2a", "worn" => "#5b3320", _ => "#2a2422" };
-            made("leather", &Look { color: weave(c), rough: Some(if style == "modern" { 0.46 } else { 0.50 }), ..look(if style == "worn" { 0.10 } else { 0.25 }, if style == "worn" { 0.05 } else { 0.15 }, 0.1) }).map(|m| if style == "worn" { sat_on(m, a, l.seed) } else { m })
+            made("leather", &Look { color: weave(c), rough: Some(if style == "modern" { 0.46 } else { 0.50 }), ..look(match style { "worn" => 0.10, "modern" => 0.04, _ => 0.25 }, match style { "worn" => 0.05, "modern" => 0.02, _ => 0.15 }, if style == "modern" { 0.02 } else { 0.1 }) }).map(|m| if style == "worn" { sat_on(m, a, l.seed) } else { m })
         }
         "Linen" => made("cloth", &Look { color: Some(h(if style == "modern" || style == "scifi" { "#d5d0c6" } else { "#b9ab8e" })), ..look(0.05, if style == "worn" { 0.4 } else { 0.05 }, if style == "worn" { 0.4 } else { 0.05 }) }),
         "Sacking" => made("cloth", &Look { color: Some(h("#7d6742")), scale: 2.2, ..look(0.35, 0.55, 0.45) }).map(|mut m| {
@@ -150,12 +156,12 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
         }),
         "Ticking" => made("cloth", &Look { color: Some(h("#b7ab93")), ..look(0.1, 0.35, 0.4) }).map(|mut m| {
             // Its stripes run to the head.
-            let w = |p: f64, off: f64, lo: f64| Field::Wave { of: Box::new(Field::Axis(0) + Field::Num(off)), period: p }.step(lo, lo + 0.02);
+            let w = |p: f64, off: f64, lo: f64| Field::Wave { of: Box::new(Field::Axis(0) + Field::Num(off)), period: p }.step(lo, lo + 0.09);
             // The strip sewn on down its sides has none.
             let side = Field::Facing([1., 0., 0.]).curve(&[[-1., 1.], [-0.92, 1.], [-0.80, 0.], [0.80, 0.], [0.92, 1.], [1., 1.]]);
             let up = Field::Num(1.) - side.clone();
             let w = |p: f64, off: f64, lo: f64| w(p, off, lo) * up.clone();
-            m.layers.push(Layer { color: one(h("#46505f")), mask: Some(w(0.060, 0., 0.90).max(w(0.060, 0.013, 0.988)).max(w(0.060, -0.013, 0.988)) * 0.82), ..Default::default() });
+            m.layers.push(Layer { color: one(h("#46505f")), mask: Some(w(0.078, 0., 0.80) * 0.80), ..Default::default() });
             m
         }),
         "Blanket" => {
