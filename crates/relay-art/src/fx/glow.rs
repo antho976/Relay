@@ -136,6 +136,8 @@ pub struct Glow {
     pub mists: Vec<Mist>,
     /// Places that light what is near and are seen by other means, as a cloud's fire is: where, and how much each gives.
     pub fires: Vec<(V3, V3)>,
+    /// What it does to the surfaces in it and round it.
+    pub chars: Vec<super::char::Char>,
     /// How much of what it gives falls on what is round it: 1 as it is.
     pub cast: f32,
     /// How much whiter that is than what is seen of it (under nought: deeper in colour), and how near (metres) it grows no brighter any more.
@@ -341,6 +343,7 @@ pub struct Glows {
     balls: Vec<(Ball, V3)>,
     mists: Vec<Mist>,
     casts: Vec<Cast>,
+    pub(crate) chars: Vec<super::char::Char>,
     /// All of it is in here.
     lo: V3,
     hi: V3,
@@ -362,6 +365,7 @@ pub(crate) struct Parts<'a> {
     pub balls: &'a [(Ball, V3)],
     pub mists: &'a [Mist],
     pub casts: Vec<Thrown<'a>>,
+    pub chars: &'a [super::char::Char],
     pub ends: [V3; 2],
 }
 
@@ -417,7 +421,7 @@ impl Glows {
         }).collect()).collect();
         let boxes: Vec<(V3, V3)> = (0..many).into_par_iter().map(|i| made.iter().flat_map(|m| [(m[i].at[0], m[i].r[0]), (m[i].at[1], m[i].r[1])]).fold(([f32::MAX; 3], [f32::MIN; 3]), |a, (p, r)| (std::array::from_fn(|k| a.0[k].min(p[k] - r * REACH)), std::array::from_fn(|k| a.1[k].max(p[k] + r * REACH))))).collect();
         let tree = Tree::new(&boxes);
-        let mut out = Glows { lines: made.concat(), many, moments, tree, balls: Vec::new(), mists: Vec::new(), casts, lo: [f32::MAX; 3], hi: [f32::MIN; 3] };
+        let mut out = Glows { lines: made.concat(), many, moments, tree, balls: Vec::new(), mists: Vec::new(), casts, chars: all.iter().flat_map(|g| g.chars.iter().cloned()).collect(), lo: [f32::MAX; 3], hi: [f32::MIN; 3] };
         if let Some(n) = out.tree.nodes.first() {
             (out.lo, out.hi) = (n.lo, n.hi);
         }
@@ -440,7 +444,7 @@ impl Glows {
     pub(crate) fn parts(&self) -> Parts<'_> {
         Parts {
             lines: &self.lines, many: self.many, moments: self.moments, nodes: self.tree.nodes.iter().map(|n| (n.lo, n.hi, n.from, n.many)).collect(), order: &self.tree.order, balls: &self.balls, mists: &self.mists,
-            casts: self.casts.iter().map(|c| (c.light, &*c.flame, c.lo, c.wide, c.n, &c.burns[..])).collect(), ends: [self.lo, self.hi],
+            casts: self.casts.iter().map(|c| (c.light, &*c.flame, c.lo, c.wide, c.n, &c.burns[..])).collect(), chars: &self.chars, ends: [self.lo, self.hi],
         }
     }
 
@@ -620,7 +624,8 @@ impl Glow {
                 some.extend((0..n).map(|i| { let t = (i as f32 + 0.5) / n as f32; (add(l.at[0], mul(sub(l.at[1], l.at[0]), t)), mul(c, r * ROOT_PI * long / n as f32)) }));
             }
         }
-        for b in &self.balls {
+        // Smoke and dust show light and give none.
+        for b in self.balls.iter().filter(|b| !b.own.as_ref().is_some_and(|o| o.fire.as_ref().is_some_and(|f| f.smoke))) {
             // As bright as it is to look at from three sides, most of it from about its middle.
             const N: usize = 14;
             let mut all = [0f32; 3];

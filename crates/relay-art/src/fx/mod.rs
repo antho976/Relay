@@ -19,6 +19,7 @@ mod orb;
 mod ring;
 pub mod water;
 pub mod blast;
+pub mod char;
 
 pub use ask::{Facing, FxAsk, Kind, Said};
 pub use glow::{Glow, Glows, Line};
@@ -72,7 +73,7 @@ render("Orb", of="Orb", size=[600, 600], light="none", background="#050304")
 "##;
 
 /// Raised when what an effect looks like changes, so that kept pictures of it are drawn anew.
-pub const MADE_BY: &str = "fx 6";
+pub const MADE_BY: &str = "fx 7";
 
 /// Where an effect is at one moment of a picture.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -180,6 +181,7 @@ impl Now<'_> {
         });
         g.mists.iter_mut().for_each(|m| m.glow *= k);
         g.fires.iter_mut().for_each(|f| f.1 = f.1.map(|x| x * k));
+        g.chars.iter_mut().for_each(|c| c.by *= k);
         // What is too bright to look at is shown no brighter than white; what it lights knows how bright it is.
         (g.cast, g.open) = (self.ask.light * match self.ask.kind { Kind::Orb => 10., Kind::Flame => self.ask.like.casts, Kind::Explosion => 18., Kind::Lightning => 17., Kind::Shield => 5., _ => 2. }, self.open);
         g

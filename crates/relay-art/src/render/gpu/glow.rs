@@ -90,10 +90,18 @@ pub(super) fn shine(store: &mut Store, card: Card, g: &Glows) -> Result<Shining,
         casts.extend(n.map(|n| n as u32));
         casts.push(own(bytemuck::cast_slice(burns))?);
     }
+    // What the tiles are to a fire first, then each fire.
+    let mut chars: Vec<u32> = crate::fx::char::tiles().iter().flat_map(|t| [*t as u32, (*t >> 32) as u32]).collect();
+    for c in p.chars {
+        chars.extend(bits(&[c.foot[0], c.foot[1], c.foot[2], c.round, c.high, c.block]));
+        chars.extend([c.seed, c.breath.to_bits()]);
+        chars.extend(bits(c.ramp.as_flattened()));
+        chars.extend([c.by.to_bits(), 0, 0]);
+    }
     let many = |v: &[u32], each: usize| (v.len() / each) as u32;
     let mut said = bits(&p.ends[0]);
     said.push(p.many as u32);
     said.extend(bits(&p.ends[1]));
-    said.extend([p.moments as u32, lines, own(&nodes)?, own(p.order)?, many(&balls, 40), own(&balls)?, many(&mists, 20), own(&mists)?, many(&casts, 10), own(&casts)?]);
+    said.extend([p.moments as u32, lines, own(&nodes)?, own(p.order)?, many(&balls, 40), own(&balls)?, many(&mists, 20), own(&mists)?, many(&casts, 10), own(&casts)?, p.chars.len() as u32, own(&chars)?]);
     Ok(Shining { at: own(&said)?, lines, fires })
 }

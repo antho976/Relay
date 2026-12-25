@@ -4,17 +4,21 @@
 //! All of it goes by one clock, a second of which is as long as one of `USUAL` metres takes for it: a larger one is slower.
 
 use super::ask::FxAsk;
-use super::glow::{heat, Glow, Line};
-use super::noise::{luck, step};
+use super::char::Char;
+use super::flame::{veiled, Boxes};
+use super::glow::{heat, Ball, Glow, Line};
+use super::noise::{luck, step, Noise};
 use super::Now;
+use crate::fluid::plume::balls;
 use crate::render::mood::{SmokeAsk, Spot};
+use rayon::prelude::*;
 use relay_mesh::math::{add, mul, unit, V3};
 use std::f32::consts::TAU;
 
 /// As wide as this, its clock is a clock.
 const USUAL: f32 = 3.;
 /// When it is at its best: what a still shows.
-const PRIME: f32 = 0.42;
+const PRIME: f32 = 0.36;
 /// How many cells of the air its width is, and how high over its place it goes off.
 const CELLS: f32 = 50.;
 const OVER: f32 = 0.13;
@@ -84,7 +88,7 @@ pub fn when(a: &FxAsk, t: f32) -> f32 {
 /// What its cloud burns with, hot and less so. Of fire's own colours, no paler: a picture makes pink of a bright red.
 fn fire(a: &FxAsk) -> [V3; 2] {
     let mix = |a: V3, b: V3, t: f32| -> V3 { std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t) };
-    if a.fiery { [[1., 0.74, 0.22], [1., 0.25, 0.013]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
+    if a.fiery { [[1., 0.68, 0.17], [1., 0.18, 0.007]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
 }
 
 /// What colour its smoke is at a step of the air: soot while it burns, or the fire beside it would make milk of it, and
@@ -100,7 +104,7 @@ pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
     let from = match &a.at { Some(Spot::At(p)) => Spot::At(add(*p, up)), Some(Spot::Of(n, p)) => Spot::Of(n.clone(), add(*p, up)), None => Spot::At(add(under, up)) };
     let size = a.size * high(a);
     SmokeAsk {
-        from, kind: kind(a).into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow * 2.4,
+        from, kind: kind(a).into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow * 4.,
         // Its air is told in its own cells and steps.
         wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 3.17 / a.size).clamp(-1., 1.)),
         time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a), comes: 0.,
@@ -137,13 +141,13 @@ pub fn blast(n: &Now) -> Glow {
         out.push(Line { at: [put([0.; 3]); 2], r: [a.size * 0.30; 2], c: [mul(a.ramp[0], 5. * much * much); 2], dot: true, hides: 0. });
         sparks(a, t, mid, &put, &gone, &mut out);
         pieces(a, t, mid, &put, &gone, &mut out);
-        dust(a, t, foot, &mut out);
+        if k == n.here.len() / 2 { g.balls.extend(dust(a, t, foot, n.speed(0))) }
         if k == n.here.len() / 2 {
             // What burns is in the cloud, which shows it; what is near is lit from the cloud's outside.
             let burns = step(0., 0.05, t) * (1. - step(0.35, 1.05, t));
             // Just out of it, or its own smoke would hide what they give.
             let (r, up) = (0.32 + 0.23 * (1. - (-12. * t).exp()), 0.24 * t);
-            let c = mul({ let f = fire(a); std::array::from_fn(|i| (f[0][i] + f[1][i]) * 0.5) }, 0.45 * a.size * a.size * burns * a.smoke.min(1.) / 18.);
+            let c = mul({ let f = fire(a); std::array::from_fn(|i| (f[0][i] + f[1][i]) * 0.5) }, 1.1 * a.size * a.size * burns * a.smoke.min(1.) / 18.);
             g.fires = (0..18).map(|i| {
                 let z = 1. - 1.55 * (i as f32 + 0.5) / 18.;
                 let (s, co) = (i as f32 * 2.399_963).sin_cos();
@@ -155,24 +159,36 @@ pub fn blast(n: &Now) -> Glow {
         }
         g.lines.push(out);
     }
+    // It scorches what is round it.
+    let scorched = step(0.03, 0.3, mid) * a.smoke.min(1.);
+    if scorched > 0. {
+        let round = a.size * 0.24 * scorched.max(0.2);
+        g.chars.push(Char { foot: n.mid().at[0], round, high: a.size * 0.8, block: 0.024 * (round / 0.3).powf(0.55), seed: a.seed ^ 0xc4a2, breath: 0., ramp: a.ramp, by: 0. });
+    }
     g
 }
 
 fn sparks(a: &FxAsk, t: f32, mid: f32, put: &impl Fn(V3) -> V3, gone: &impl Fn(&mut Vec<Line>), out: &mut Vec<Line>) {
     let seed = a.seed ^ 0x7370_6b62;
-    for i in 0..(190. * a.sparks).round() as u32 {
+    for i in 0..(340. * a.sparks).round() as u32 {
         let u = |k: u32| luck(seed, i, k);
         let life = 0.35 + 1.5 * u(3) * u(3);
         if mid > life { gone(out); continue }
         let (d, v) = (way(seed, i, 0.02), 1.0 + 3.4 * u(4) * u(4) + 0.8 * a.wild);
         // They flutter in the air they are thrown through.
-        let at = |t: f32| { let p = thrown(d, v, 2.6, t.max(0.)); let s = 0.02 * a.wild * t; add(p, [s * (t * 21. + u(5) * TAU).sin(), s * (t * 17. + u(6) * TAU).sin(), 0.]) };
+        let at = |t: f32| {
+            let mut p = thrown(d, v, 2.6, t.max(0.));
+            // What comes down on the ground leaps up again, not as high.
+            if a.dust > 0. && p[2] < -OVER { p[2] = -OVER + (-OVER - p[2]) * 0.35 * u(11) }
+            let s = 0.02 * a.wild * t; add(p, [s * (t * 21. + u(5) * TAU).sin(), s * (t * 17. + u(6) * TAU).sin(), 0.]) };
         let age = t / life;
-        let hot = heat(&a.ramp, 1.05 - age * 0.95);
-        let c = mul(hot, 7. * (1. - age).max(0.).powf(0.7) * step(0., 0.02, t) * (0.6 + 0.8 * u(7)));
-        let r = a.size * (0.0011 + 0.0022 * u(8).powi(3));
-        // A streak: as far as it goes in a fortieth of a second, thin behind.
-        out.push(Line { at: [put(at(t)), put(at(t - 0.026))], r: [r, r * 0.4], c: [c, mul(c, 0.25)], dot: false, hides: 0. });
+        // Some are white, most are orange, and all go out red.
+        let hot = heat(&a.ramp, (0.42 + 0.7 * u(12) * u(12)) * (1. - age) + 0.06);
+        let c = mul(hot, 13. * (1. - age).max(0.).powf(0.7) * step(0., 0.02, t) * (0.6 + 0.8 * u(7)));
+        let r = a.size * (0.00045 + 0.0009 * u(8).powi(3));
+        // A streak, long or short, that ends in nothing.
+        let long = 0.008 + 0.055 * u(13) * u(13);
+        out.push(Line { at: [put(at(t)), put(at(t - long))], r: [r, r * 0.25], c: [c, mul(c, 0.12)], dot: false, hides: 0. });
     }
 }
 
@@ -224,30 +240,49 @@ fn front(t: f32) -> f32 {
     0.16 + 0.92 * (1. - (-2.7 * t).exp())
 }
 
-/// What it blows off the ground: a ring that runs out along it and rolls over itself, and what that leaves behind.
-fn dust(a: &FxAsk, t: f32, foot: V3, out: &mut Vec<Line>) {
+/// What it blows off the ground: a ring that runs out along it and rolls over itself, all of one piece, and the thin veil that
+/// leaves behind.
+fn dust(a: &FxAsk, t: f32, foot: V3, speed: V3) -> Option<Ball> {
+    let there = step(0.02, 0.12, t) * (-t * 1.1).exp() * a.dust.min(3.);
+    if there < 0.004 { return None }
     let seed = a.seed ^ 0x6475_7374;
-    // Many small ones: a few large ones are seen for what they are, round and soft.
-    let many = (1500. * a.dust).round() as u32;
-    for i in 0..many {
-        let u = |k: u32| luck(seed, i, k);
-        let turn = TAU * (i as f32 * 0.618_034 + 0.3 * u(1) / many as f32).fract();
-        let (s, c) = turn.sin_cos();
-        // It gets further some ways than others.
-        let far = 1. + 0.13 * (turn * 3. + luck(seed, 1, 90) * TAU).sin() + 0.09 * (turn * 7. + luck(seed, 1, 91) * TAU).sin() + 0.05 * (u(7) - 0.5);
-        let ring = i % 3 != 0;
-        let tube = 0.022 + 0.055 * (1. - (-2.2 * t).exp());
-        let roll = TAU * u(2) + 5. * (1. - (-1.6 * t).exp());
-        let (r, z) = if ring { (front(t) * far + tube * roll.cos() * u(9).sqrt(), tube * (0.9 + roll.sin() * u(9).sqrt())) } else { (front(t) * far * (0.25 + 0.75 * u(2).sqrt()), 0.012 + 0.07 * u(4) * u(4) * (0.4 + t).min(1.6)) };
-        let wide = a.size * (0.008 + 0.021 * u(3) * u(3)) * (0.65 + 1.2 * t).min(2.3);
-        let there = step(0.02, 0.12, t) * (-t * if ring { 1.25 } else { 1.0 }).exp() * (0.55 + 0.6 * u(5));
-        // They lie in clumps, with gaps between.
-        let clump = 0.35 + 0.9 * luck(seed, (turn * 9.).floor() as u32 * 7 + (r * 9.) as u32, 92);
-        let hides = (there * clump * if ring { 0.50 } else { 0.34 }).min(0.9);
-        // Its upper side is lit, and what is under that is not.
-        let shade = (0.62 + 0.45 * u(6) + if ring { 0.22 * roll.sin() } else { 0. }) * hides;
-        out.push(Line { at: [add(foot, [r * c * a.size, r * s * a.size, z * a.size + wide * 0.3]); 2], r: [wide; 2], c: [[1.9 * shade, 1.6 * shade, 1.28 * shade]; 2], dot: true, hides });
-    }
+    let (go, tube) = (front(t), 0.035 + 0.085 * (1. - (-2.2 * t).exp()));
+    // It gets further some ways than others.
+    let far = |turn: f32| 1. + 0.13 * (turn * 3. + luck(seed, 1, 90) * TAU).sin() + 0.09 * (turn * 7. + luck(seed, 1, 91) * TAU).sin();
+    let out = go * 1.22 + tube * 1.7;
+    let (lo, hi) = ([-out, -out, 0.], [out, out, tube * 3.1]);
+    let wide = ((hi[0] - lo[0]) * (hi[1] - lo[1]) * hi[2] / 1.8e6).cbrt().max(0.004);
+    let n: [usize; 3] = std::array::from_fn(|k| ((hi[k] - lo[k]) / wide).ceil() as usize + 1);
+    let still = Noise::new(seed, 0., 1.);
+    let mut v = vec![[0f32; 3]; n[0] * n[1] * n[2]];
+    v.par_chunks_mut(n[0] * n[1]).enumerate().for_each(|(k, layer)| {
+        let z = (k as f32 + 0.5) * wide;
+        for (i, o) in layer.iter_mut().enumerate() {
+            let (x, y) = (lo[0] + ((i % n[0]) as f32 + 0.5) * wide, lo[1] + ((i / n[0]) as f32 + 0.5) * wide);
+            let (rho, turn) = (x.hypot(y), y.atan2(x));
+            let on = go * far(turn);
+            if rho > on + 1.7 * tube { continue }
+            // Its billows go out with it and roll forward over themselves.
+            let (rx, ry) = (x / rho.max(1e-4), y / rho.max(1e-4));
+            let q = [rx * 11. + (rho - on) * 1.6 / tube * rx, ry * 11. + (rho - on) * 1.6 / tube * ry, (z / tube) * 1.6 + 1.3 * t];
+            let b = still.push([q[0] * 0.7, q[1] * 0.7, q[2] * 0.7]);
+            let q = add(q, mul(b, 0.45));
+            let head = 0.6 * (1. - balls(q, seed).min(1.)) + 0.4 * (1. - balls(mul(q, 2.4), seed ^ 9).min(1.));
+            // Higher here, lower there, and nowhere gone.
+            let tall = tube * (0.8 + 0.55 * still.cloudy([rx * 2.3, ry * 2.3, 4.4], 2).clamp(-1., 1.));
+            let ring = 1. - ((rho - on) / (1.5 * tube)).hypot((z - 0.55 * tall) / (1.25 * tall));
+            let ring = step(0., 0.3, ring - 0.85 * (0.62 - head));
+            let veil = step(on, on * 0.75, rho) * step(0.05, 0.35, rho) * (-z / (0.022 + 0.03 * t)).exp() * (0.55 + 0.6 * still.cloudy([x * 5., y * 5., 1.1], 3)).max(0.);
+            // Its upper side is lit, and the side to the fire; what is under that and in its clefts is not.
+            let lit = (0.1 + 0.5 * z / (tall * 1.6) + 0.22 * (on - rho) / tube + 2.2 * (head - 0.38)).clamp(0., 1.);
+            *o = [(ring + 0.07 * veil) * there, 0.7 + 1.5 * (1. - lit), 0.];
+        }
+    });
+    // The fire it is lit by goes out.
+    let burns = 1. - step(0.35, 1.05, t);
+    let warm: V3 = std::array::from_fn(|i| [0.55, 0.47, 0.38][i] * (1. - burns) + [1.7, 0.74, 0.24][i] * burns * a.glow.min(1.5));
+    let dark: V3 = std::array::from_fn(|i| [0.10, 0.09, 0.08][i] * (1. - burns) + [0.05, 0.028, 0.018][i] * burns);
+    Some(veiled(foot, a.size, speed, [dark, warm], 4.5 / tube.max(0.05), Boxes { lo, wide, n, v }))
 }
 
 #[cfg(test)]

@@ -434,12 +434,14 @@ fn fire_soot(ramp: u32, before: f32, deep: vec3f) -> vec4f {
     let sheet = fire_over(before, d, 0.1, 0.06);
     let inner = fire_over(before, d, 0.27, 0.11);
     let full = eased(0., 0.3, mid);
+    let heart = eased(0.22, 0.55, mid);
     let close = deep.z * deep.z;
-    let low = 1. - eased(0.3, 1.05, deep.y);
-    let much = (7. * sheet + 9. * inner * close + full * (0.4 + 5. * close * close)) * (0.4 + 0.6 * low) * eased(-0.02, 0.2, deep.y);
-    let hot = (0.1 + 0.22 * full + 0.5 * close * full + 0.22 * eased(0.3, 0.8, mid)) * (0.3 + 0.7 * low);
-    let c = mix(1.3 * f3(ramp + 6u), 2.4 * f3(ramp + 3u), eased(0.08, 0.5, hot));
-    return vec4f(mix(c, 5. * f3(ramp), eased(0.42, 1., hot)), much);
+    let low = 1. - eased(0.2, 0.95, deep.y);
+    let foot = eased(-0.04, 0.2, deep.y);
+    let much = (5. * sheet * (0.45 + 0.55 * close) + 9. * inner * close + full * (0.3 + 6. * close * close) + 80. * heart * low) * (0.3 + 0.7 * low) * foot;
+    let hot = 0.03 + (0.4 + 0.6 * foot) * (0.16 * full + 0.42 * close * full + 0.2 * heart) * (0.35 + 0.65 * low) + 0.42 * heart * low * foot * (0.35 + 0.65 * close);
+    let c = mix(0.75 * f3(ramp + 6u), 2.1 * f3(ramp + 3u), eased(0.05, 0.4, hot));
+    return vec4f(mix(c, 6. * f3(ramp), eased(0.5, 1.12, hot)), much);
 }
 fn paint_flame(b: u32, q: By) -> vec4f {
     let k = heap[b + 9u];
@@ -486,7 +488,7 @@ fn paint_flame(b: u32, q: By) -> vec4f {
     return vec4f(sum * f(b + 13u), 1. - lets);
 }
 
-// The coals under a flame and what it does to what is near (src/fx/bed.rs): one table, and whether there are coals.
+// The coals under a flame (src/fx/bed.rs): one table.
 const BED_COALS = 0.5;
 fn bed_at(b: u32, x: f32, y: f32) -> vec4f {
     let u = clamp(x, -1., 1.) * 0.5;
@@ -539,20 +541,6 @@ fn paint_bed(b: u32, q: By) -> vec4f {
             }
         }
     }
-    if lets > 0. && q.far < 1e20 {
-        let at = q.o + q.d * q.far;
-        if dot(at, at) < 1. {
-            // Down a side the pattern goes on aslant, so that it is not drawn out.
-            let on = bed_at(b, 1.3 * at.x + 0.5 * at.z, 1.3 * at.y + 0.8 * at.z);
-            let rho = length(at.xy) + 0.2 * (on.w - 0.5);
-            let char_ = eased(BED_COALS * 1.45, BED_COALS * 0.85, rho) * eased(1.3, 0.85, at.z + 0.3 * (on.w - 0.5)) * eased(1., 0.88, length(at));
-            let soot = eased(1., BED_COALS * 1.45, rho) * eased(0.85, 0.2, at.z + 0.6 * (on.w - 0.5)) * min(0.75 + 0.4 * on.w, 1.);
-            let hot = on.y * char_ * eased(BED_COALS * 1.3, BED_COALS * 0.5, rho) * eased(0.85, 0.15, at.z);
-            let grey = 0.07 * char_ * on.z;
-            sum += lets * (heat_of(ramp, 0.3 + 0.55 * hot) * (2.2 * hot * hot) + grey * max(f3(ramp + 3u), 0.3 * f3(ramp)));
-            lets *= (1. - 0.94 * char_) * (1. - 0.96 * soot);
-        }
-    }
     return vec4f(sum * f(b + 13u), 1. - lets);
 }
 fn paint_smoke(b: u32, q: By) -> vec4f {
@@ -570,7 +558,7 @@ fn paint_smoke(b: u32, q: By) -> vec4f {
         let kept = exp(-deep.x * f(k + 7u) * go);
         // Lit from below by what it comes from.
         let z = max(deep.y - 0.7, 0.);
-        sum += (0.11 + f3(b + 17u) * (0.5 / (1. + z * z * 3.))) * (lets * (1. - kept));
+        sum += (f3(b + 14u) + f3(b + 17u) * (0.5 / (1. + z * z * 3.))) * (lets * (1. - kept));
         lets *= kept;
     }
     return vec4f(sum * f(b + 13u), 1. - lets);

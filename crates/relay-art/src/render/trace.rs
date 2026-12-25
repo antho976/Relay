@@ -424,6 +424,15 @@ impl Scene {
             if let Some(t) = self.tint(m) { read.surface.color = by(read.surface.color, t) }
             read.surface.alpha = (l.rough * l.rough).max(least);
         }
+        if let (Some(g), true) = (&self.glows, front && read.surface.glass <= 0. && mat.water.is_none()) {
+            for c in &g.chars {
+                if let Some(m) = c.on(at, ns, mat.stuff(uv), read.surface.color, read.surface.alpha.sqrt(), read.surface.metal, whole) {
+                    (read.surface.color, read.surface.metal, read.surface.alpha, ns) = (m.color, m.metal, (m.rough * m.rough).max(least), m.n);
+                    read.surface.shine *= m.dull;
+                    read.emit = add(read.emit, m.glow);
+                }
+            }
+        }
         // Near an edge the smooth side can face away from the eye, which sees it all the same.
         let v = mul(d, -1.);
         let c = dot(ns, v);
