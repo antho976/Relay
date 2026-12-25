@@ -3,7 +3,7 @@
 
 use relay_art::render::eye::View;
 use relay_art::render::light::{Light, World};
-use relay_art::render::material::Material;
+use relay_art::render::material::{Laid, Material, Picture};
 use relay_art::render::scene::{Catch, Scene, Thing};
 use relay_art::render::pool;
 use relay_art::render::shoot::{by_bands, develop, shoot, Film, Shot, Tone};
@@ -125,6 +125,26 @@ fn what_light_wanders_in_is_no_brighter_than_stone() {
             assert!((soft / hard - 1.).abs() < 0.12, "{what} by {light}: {soft} against {hard}");
         }
     }
+}
+
+/// The wall of a wrinkle in skin's picture leans far over, and is no cut for it: as much light comes out there, of every colour.
+#[test]
+fn a_wrinkle_in_skin_is_no_wound() {
+    let mut b = ball();
+    let uv: Vec<[f32; 2]> = b.tris().flatten().map(|v| { let p = b.positions[v as usize]; [0.5 + 0.4 * p[0], 0.5 + 0.4 * p[2]] }).collect();
+    b.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    // Down a wall 78 degrees steep, as a picture has it.
+    let px: Vec<u8> = (0..64).flat_map(|_| [128u8, 3, 154, 255]).collect();
+    let mut png = Vec::new();
+    let mut e = png::Encoder::new(&mut png, 8, 8);
+    e.set_color(png::ColorType::Rgba);
+    e.write_header().unwrap().write_image_data(&px).unwrap();
+    let wall = Laid::plain(Arc::new(Picture::read(&png).unwrap()), 1.);
+    let skin = Material { color: [0.8, 0.6, 0.5], soft: 0.004, shine: 0., ..Default::default() };
+    let of = |m: Material| { let f = film(&[(&b, m)], Vec::new(), World::even([1.; 3]), None, &View { tilt: 0., ..Default::default() }, true, 256); mean(&f, |i| (i / 48).abs_diff(24) < 3 && (i % 48).abs_diff(24) < 3) };
+    let (plain, wall) = (of(skin.clone()), of(Material { normal_map: Some((wall, 1.)), ..skin }));
+    println!("in a wrinkle {wall:?}, beside it {plain:?}");
+    for k in 0..3 { assert!((wall[k] / plain[k] - 1.).abs() < 0.12, "in a wrinkle {wall:?}, beside it {plain:?}") }
 }
 
 /// One flesh in two materials, as a head and the body it sits on, is lit as one: no line runs where they meet.

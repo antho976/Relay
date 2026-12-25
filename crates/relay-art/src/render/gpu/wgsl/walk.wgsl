@@ -1101,9 +1101,13 @@ fn step() {
                 under_mat = p.mat;
                 under_soft = p.soft;
                 under_from = p.at;
+                // Light that went under does not come out square to the wall of a crease: less of a steep lean than of a slight one.
                 under_lean = p.ns - p.nv;
+                under_lean /= 1. + length(under_lean);
                 under_step = 0u;
                 t.d = wide(-cosine(two()));
+                // By the wall of a crease in its picture some ways in lead out of the skin itself: a walk that began so would be lost.
+                t.d -= p.ng * 2. * max(dot(t.d, p.ng), 0.);
                 t.o = off(p.at, -p.ng);
                 what = WANDER;
                 return;

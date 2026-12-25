@@ -1015,7 +1015,9 @@ impl Scene {
     fn under(&self, t: &mut Way, p: &Point, matte: V3, out: &mut Seen, rules: &Rules, r: &mut Sampler) -> bool {
         let Some((q, n, k)) = self.wander(p, p.s.color, p.soft, r) else { return false };
         // The lines of a face and a palm are in its picture: near where it went in it comes out leaning as they do there.
-        let leant = unit(add(n, mul(sub(p.ns, p.nv), (-len(sub(q, p.at)) / p.soft).exp())));
+        // What went under does not come out square to the wall of a crease: less of a steep lean than of a slight one.
+        let lean = sub(p.ns, p.nv);
+        let leant = unit(add(n, mul(lean, (-len(sub(q, p.at)) / p.soft).exp() / (1. + len(lean)))));
         let n = if dot(leant, n) > 0.1 { leant } else { n };
         // Its colour is in what it gives back; what comes out has it from the way it went.
         t.keep = std::array::from_fn(|i| t.keep[i] * matte[i] / p.s.color[i].max(1e-4) * k[i]);
@@ -1070,6 +1072,9 @@ impl Scene {
         let far = c.map(|a| soft * (0.25 + 0.75 * a) / (1.9 - a + 3.5 * (a - 0.8) * (a - 0.8)));
         let mut keep = [1f32; 3];
         let mut d = p.world(mul(cosine(r.two()), -1.));
+        // By the wall of a crease in its picture some ways in lead out of the skin itself: a walk that began so would be lost.
+        let up = dot(d, p.ng);
+        if up > 0. { d = sub(d, mul(p.ng, 2. * up)) }
         let mut o = off(p.at, mul(p.ng, -1.));
         for step in 0..96 {
             let u = r.two();
