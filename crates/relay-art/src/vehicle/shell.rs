@@ -529,14 +529,21 @@ impl Shell {
         self.loft(&rings, true, [false; 2]);
         let l = if c > 0. { &thin } else { &o };
         let tris = relay_mesh::tri::polygon(l, &[]);
-        let top = first + ((rings.len() - 1) * n) as u32;
+        let mut top = first + ((rings.len() - 1) * n) as u32;
+        let mut foot = first;
+        // Large ones lie loose on their edges, as a panel does on its rim.
+        if c > 0. && area(l).abs() > 0.02 {
+            foot = self.p.len() as u32;
+            for (z, up) in [(z0 + 2e-5, -1.), (z1 - 2e-5, 1.)] { for q in l { self.own(f.of([q[0], q[1], z]), mul(f.z, up)); } }
+            top = foot + n as u32;
+        }
         for t in tris {
             let [a, b, d] = t.map(|v| l[v as usize]);
             let two = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
             if two.abs() < 1e-14 { continue }
             let t = if two < 0. { [t[0], t[2], t[1]] } else { t };
             self.tri(t.map(|v| v + top), false);
-            self.tri([t[0], t[2], t[1]].map(|v| v + first), false);
+            self.tri([t[0], t[2], t[1]].map(|v| v + foot), false);
         }
     }
     /// A plate with holes through it, in a frame's plane, its rims rolled.
