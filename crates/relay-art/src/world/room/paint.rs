@@ -61,9 +61,9 @@ pub fn sheen(name: &str) -> Option<Stuff> {
 
 fn one(c: Rgb) -> Option<Paint> { Some(Paint::One(c)) }
 
-fn pat(kind: Kind, size: f64, seed: u32) -> Pattern { Pattern { seed, octaves: 0, ..Pattern::new(kind, size) } }
+pub(super) fn pat(kind: Kind, size: f64, seed: u32) -> Pattern { Pattern { seed, octaves: 0, ..Pattern::new(kind, size) } }
 
-fn cloud(size: f64, rough: f64, seed: u32) -> Field { Field::Noise(Pattern { rough, warp: 0.3, ..pat(Kind::Fbm, size, seed) }) }
+pub(super) fn cloud(size: f64, rough: f64, seed: u32) -> Field { Field::Noise(Pattern { rough, warp: 0.3, ..pat(Kind::Fbm, size, seed) }) }
 
 /// The coats of a stuff; none for what is not painted.
 pub fn coats(name: &str, l: &Looks) -> Option<Mat> {

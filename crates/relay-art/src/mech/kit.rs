@@ -554,9 +554,6 @@ impl Works {
         self.clad = Some(q);
     }
 
-    /// A place on that plate, looking out, its y up the plate.
-    pub fn plated(&self, u: f32, v: f32) -> Fr { let q = self.clad.as_ref().expect("a plate"); q.at(q.z.0 + (q.z.1 - q.z.0) * u, q.a.0 + (q.a.1 - q.a.0) * v) }
-
     /// A plate laid round part of a shell: from `z.0` to `z.1` along it, over the angles `a.0` to `a.1` (degrees: 90 is its
     /// front, 0 its x), `t` thick. Gives the frame of the plate's middle, up its length, to put things on.
     pub fn clad(&mut self, fr: &Fr, sec: &[(f32, Vec<P2>)], z: (f32, f32), a: (f32, f32), t: f32, b: f32) -> Fr {

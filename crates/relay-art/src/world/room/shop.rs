@@ -577,7 +577,7 @@ impl Shop {
                 for z in [1., -1.] {
                     let ring: Vec<D3> = rr(2. * h[0], 2. * h[1], r, 6).iter().flat_map(|p| std::iter::once(*p)).collect::<Vec<_>>().iter().map(|p| { let mut q = shape([p[0], p[1], z * (top - r)]); q[2] = z * (top - r * 0.45) + (q[2] - z * (top - r)); let l = p[0].hypot(p[1]).max(1e-9); [q[0] - p[0] / l * r * 0.16, q[1] - p[1] / l * r * 0.16, q[2]] }).collect();
                     let ring = even(&ring, ((4. * (h[0] + h[1]) / 0.02) as usize).clamp(24, 200), true);
-                    s.hoop(pipe, &ring, 0.0042, 6);
+                    s.hoop(pipe, &ring, 0.0042, 5);
                 }
             }
         });

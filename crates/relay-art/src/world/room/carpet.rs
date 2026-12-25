@@ -1,7 +1,7 @@
 //! What is woven into a rug: a medallion, vines and a border of flowers, drawn as shapes and dyed one by one;
 //! a lattice of the high hills; stripes and diamonds of a flat weave; a hide's patches, broken up by its hair.
 
-use super::paint::Looks;
+use super::paint::{cloud, pat, Looks};
 use crate::tex::field::{Field, How, Kind, Pattern};
 use crate::tex::mats::{hex, made, Look};
 use crate::tex::{Layer, Mat, Paint, Rgb};
@@ -11,8 +11,6 @@ type V = [f64; 2];
 type Loop = Vec<V>;
 
 fn h(c: &str) -> Rgb { hex(c).expect("a colour of this file") }
-fn pat(kind: Kind, size: f64, seed: u32) -> Pattern { Pattern { seed, octaves: 0, ..Pattern::new(kind, size) } }
-fn cloud(size: f64, rough: f64, seed: u32) -> Field { Field::Noise(Pattern { rough, warp: 0.3, ..pat(Kind::Fbm, size, seed) }) }
 fn abs(f: Field) -> Field { f.curve(&[[-9., 9.], [0., 0.], [9., 9.]]) }
 fn wave(f: Field, period: f64) -> Field { Field::Wave { of: Box::new(f), period } }
 
