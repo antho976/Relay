@@ -769,8 +769,8 @@ fn budget(g: &Groom) -> usize {
         "beard" => 12_000,
         "fur" => 50_000,
         "buzz" => 3_000,
-        _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 60_000,
-        _ if s.long > 20. => 48_000,
+        _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 46_000,
+        _ if s.long > 20. => 36_000,
         _ => 24_000,
     }
 }
