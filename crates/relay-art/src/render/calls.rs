@@ -511,7 +511,9 @@ impl Service {
                 notes.extend(grips.into_iter().filter(|g| matches!(g.severity, crate::check::Severity::Error)).map(|g| format!("{}. {}", g.message, g.fix)));
                 let name = t.figure.as_ref().unwrap_or(&t.of);
                 if let Some((r, a)) = recipe.as_deref().filter(|_| !t.of.contains('.')).and_then(|r| Some((r, r.assets.iter().find(|a| a.name == *name && !a.scenic && a.texture.is_some())?))) {
-                    if let Some(b) = self.engine.some(Some(root), r, &[name]).ok().and_then(|m| m.get(name).cloned()) {
+                    // The one that is in the picture: a draft's is painted small, and nothing here is worth painting it whole.
+                    let small = || self.build_small(root, rel, std::slice::from_ref(name)).ok().and_then(|(_, o)| o.into_iter().find(|o| o.name == *name)).map(|o| o.built);
+                    if let Some(b) = if reader.small.get() { small() } else { self.engine.some(Some(root), r, &[name]).ok().and_then(|m| m.get(name).cloned()) } {
                         notes.extend(crate::forge::loose::loose(&b.finished.mesh, &a.parts).into_iter().map(|l| format!("{name}: {}. {}", l.message, l.fix)));
                     }
                 }
