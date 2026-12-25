@@ -200,9 +200,9 @@ impl Lobes {
     pub fn new(rough: f32, uneven: f32) -> Lobes {
         let v0 = (0.726 * rough + 0.812 * rough * rough + 3.7 * rough.powi(20)).powi(2);
         let s = (PI / 8.).sqrt() * (0.265 * uneven + 1.194 * uneven * uneven + 5.372 * uneven.powi(22));
-        // The scales on a hair stand off it by two degrees, toward the tip.
+        // The scales on a hair stand off it by three degrees, toward the tip.
         let mut tilt = [[0f32; 2]; 3];
-        tilt[0] = [2f32.to_radians().sin(), 2f32.to_radians().cos()];
+        tilt[0] = [3f32.to_radians().sin(), 3f32.to_radians().cos()];
         for i in 1..3 { let [a, b] = tilt[i - 1]; tilt[i] = [2. * b * a, b * b - a * a] }
         Lobes { v: [v0, 0.25 * v0, 4. * v0, 4. * v0], s: s.max(0.01), round: 1., tilt, glance: 1. }
     }
@@ -347,12 +347,13 @@ fn darkens(b: f32, thin: f32) -> f32 {
 impl Kind {
     fn new(look: &Look, thin: f32) -> Kind {
         let shine = look.shine.max(0.05);
-        let rough = (0.23 / shine.powf(0.6) * (1. - 0.45 * look.wet)).clamp(0.08, 0.7);
+        // A head's hair lies in sheets that shine in two bands, white by the outside of its hairs and coloured by their inside.
+        let rough = (mix(0.175, 0.23, thin.min(1.)) / shine.powf(0.6) * (1. - 0.45 * look.wet)).clamp(0.08, 0.7);
         let uneven = (0.32 * (1. - 0.45 * look.wet)).clamp(0.12, 0.6);
         let mut lobes = Lobes::new(rough, uneven);
         lobes.round = uneven;
         // As much as all of it, and light brown hair is grey wherever it is lit.
-        lobes.glance = mix(GLANCE * look.shine, 1., look.wet).clamp(0., 1.);
+        lobes.glance = mix(mix(1.35, 1., thin.min(1.)) * GLANCE * look.shine, 1., look.wet).clamp(0., 1.);
         Kind { table: lobes.table(), lobes, look: look.clone(), thin }
     }
 
@@ -606,28 +607,33 @@ impl Comb {
         Hair { nodes, packs, own: self.own, kinds: self.kinds, named: self.named, grid: self.grid, exact }
     }
 
-    /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, two words a strand, twenty-five numbers and a table a kind, and
+    /// As the shader reads it (gpu/wgsl/hair.wgsl): its parts, three words a strand, twenty-six numbers and a table a kind, and
     /// how dense it is.
     #[cfg(feature = "gpu")]
     #[allow(clippy::type_complexity)]
-    pub(super) fn lists(&self) -> (&[Part], Vec<[u32; 2]>, Vec<([f32; 25], Vec<[f32; 4]>)>, Dense<'_>) {
-        let own = self.own.par_iter().map(|o| { let (streak, gray, bright) = o.tint.parts(); [o.groom as u32 | (streak as u32) << 16 | ((gray * 255.).round() as u32) << 17, bright.to_bits()] }).collect();
+    pub(super) fn lists(&self) -> (&[Part], Vec<[u32; 3]>, Vec<([f32; 26], Vec<[f32; 4]>)>, Dense<'_>) {
+        let own = self.own.par_iter().map(|o| { let (streak, gray, bright) = o.tint.parts(); [o.groom as u32 | (streak as u32) << 16 | ((gray * 255.).round() as u32) << 17, bright.to_bits(), tone(o.tint.own)] }).collect();
         let kinds = self.kinds.iter().map(|k| {
             let l = &k.look;
             let has = l.root.is_some() as u32 | (l.tip.is_some() as u32) << 1 | (l.streak.is_some() as u32) << 2 | (l.glow.is_some() as u32) << 3;
             let (root, tip, streak, glow) = (l.root.unwrap_or_default(), l.tip.unwrap_or_default(), l.streak.map_or([0.; 3], |s| s.0), l.glow.unwrap_or_default());
-            let mut out = [0f32; 25];
+            let mut out = [0f32; 26];
             for (at, c, x) in [(0, l.color, has as f32), (4, root, 1. - 0.55 * l.wet), (8, tip, k.lobes.s), (12, streak, darkens(k.lobes.round, k.thin)), (16, glow.0, glow.1)] {
                 out[at..at + 3].copy_from_slice(&c);
                 out[at + 3] = x;
             }
             out[20..24].copy_from_slice(&k.lobes.v);
             out[24] = k.lobes.glance;
+            out[25] = l.banded;
             (out, k.table.iter().map(|s| [s.on, s.back, s.on_wide, s.back_wide]).collect())
         }).collect();
         (&self.parts, own, kinds, Dense { lo: self.grid.lo, cell: self.grid.cell, n: self.grid.n, at: &self.grid.at, open: &self.grid.open })
     }
 }
+
+/// A strand's own colour in one word for the shader: the root of each part in ten bits, all ones where it has none.
+#[cfg(feature = "gpu")]
+fn tone(own: Option<V3>) -> u32 { own.map_or(NONE, |c| (0..3).fold(0, |a, k| a | ((c[k].clamp(0., 1.).sqrt() * 1023.).round() as u32) << (10 * k))) }
 
 impl Hair {
     pub fn new(tresses: &[Tress], exact: bool) -> Option<Hair> {

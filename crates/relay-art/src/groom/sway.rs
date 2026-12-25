@@ -3,7 +3,7 @@
 
 use super::{ease, luck, Groom};
 use crate::recipe::Swing;
-use crate::rig::math::{axis, norm, qmul, Trs};
+use crate::rig::math::{axis, inv, norm, qmul, Trs, Q};
 use crate::rig::swing::{Chain, Kept, Said};
 use crate::rig::{hang_on, Figure, Hang, Joint};
 use rayon::prelude::*;
@@ -159,6 +159,7 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
             hang_on(w, 4)
         })).collect()
     })).collect();
+    for (g, (firsts, _)) in f.grooms.iter().zip(&at) { together(&out.joints, &mut out.clips, firsts, f.joints.len(), g.style.rope <= 0.) }
     // What the wind plays with, or water: waves that run down it, as many whole ones as a clip has time for.
     let mut line = 0;
     for (g, (firsts, _)) in f.grooms.iter().zip(&at) {
@@ -190,6 +191,53 @@ pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
         }
     }
     out
+}
+
+/// Lines of one head of hair move as one: each was let fall by itself, so one folds on a shoulder where its neighbour slides
+/// off, and what hangs between two that turn apart is drawn into a rope, for a mean of two turns is shorter than either. Each
+/// bone takes a share of how those above, below and, where hair is no plaits, beside it have turned; its line stays as long.
+fn together(joints: &[Joint], clips: &mut [Vec<Vec<Trs>>], firsts: &[First], from: usize, beside: bool) {
+    // Every bone of a line against what holds it, as it was made.
+    let lines: Vec<(usize, Vec<Trs>, Option<_>)> = firsts.iter().map(|(first, n)| {
+        let o = *first as usize - from;
+        let mut at: Vec<Trs> = Vec::new();
+        for j in &joints[o..o + n] { at.push(at.last().map_or(j.rest, |up: &Trs| up.then(&j.rest))) }
+        (o, at, joints[o].parent)
+    }).collect();
+    let near: Vec<Vec<(usize, f32)>> = lines.iter().enumerate().map(|(i, a)| lines.iter().enumerate().filter(|(j, b)| beside && i != *j && a.2 == b.2).map(|(j, b)| {
+        let n = a.1.len().min(b.1.len());
+        let d = (0..n).map(|k| len(sub(a.1[k].t, b.1[k].t))).sum::<f32>() / n as f32;
+        (j, 0.75 * (-(d / 0.075).powi(2)).exp())
+    }).filter(|x| x.1 > 0.02).collect()).collect();
+    clips.par_iter_mut().flatten().for_each(|pose| {
+        // How each has turned from there.
+        let mut gone: Vec<Vec<Q>> = lines.iter().map(|(o, rest, _)| {
+            let mut r = [0., 0., 0., 1.];
+            rest.iter().enumerate().map(|(k, was)| { r = qmul(r, pose[o + k].r); norm(qmul(r, inv(was.r))) }).collect()
+        }).collect();
+        for _ in 0..2 {
+            let was = gone.clone();
+            for (i, line) in gone.iter_mut().enumerate() {
+                for (k, q) in line.iter_mut().enumerate() {
+                    let own = was[i][k];
+                    let mut sum = own;
+                    let mut put = |o: Q, w: f32| { let w = if (0..4).map(|c| o[c] * own[c]).sum::<f32>() < 0. { -w } else { w }; (0..4).for_each(|c| sum[c] += o[c] * w) };
+                    put(if k > 0 { was[i][k - 1] } else { [0., 0., 0., 1.] }, 0.35);
+                    if let Some(o) = was[i].get(k + 1) { put(*o, 0.35) }
+                    for (j, w) in &near[i] { if let Some(o) = was[*j].get(k) { put(*o, *w) } }
+                    *q = norm(sum);
+                }
+            }
+        }
+        for ((o, rest, _), gone) in lines.iter().zip(&gone) {
+            let mut up = [0., 0., 0., 1.];
+            for (k, was) in rest.iter().enumerate() {
+                let r = norm(qmul(gone[k], was.r));
+                pose[o + k].r = norm(qmul(inv(up), r));
+                up = r;
+            }
+        }
+    });
 }
 
 impl Swayed {

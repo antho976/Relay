@@ -351,10 +351,11 @@ fn hair_is_the_same() {
         assert!(mean < 0.003 && each < 0.03 && rest < 0.004, "{what}");
     }
     let mats = [[Material { color: [0.7; 3], rough: 0.8, ..Default::default() }.ready()], [Material { soft: 0.004, color: [0.9, 0.6, 0.5], rough: 0.4, ..Default::default() }.ready()], [Material { metal: 1., rough: 0., color: [0.9; 3], ..Default::default() }.ready()]];
-    let fair = Look { color: [0.5, 0.33, 0.16], said: true, root: Some([0.1, 0.06, 0.03]), tip: Some([0.8, 0.7, 0.5]), streak: Some(([0.6, 0.1, 0.1], 0.3)), gray: 0.2, glow: Some(([0.2, 0.5, 1.], 0.5)), wet: 0.3, shine: 1.4, vary: 0.5 };
+    let fair = Look { color: [0.5, 0.33, 0.16], said: true, root: Some([0.1, 0.06, 0.03]), tip: Some([0.8, 0.7, 0.5]), streak: Some(([0.6, 0.1, 0.1], 0.3)), gray: 0.2, glow: Some(([0.2, 0.5, 1.], 0.5)), wet: 0.3, shine: 1.4, vary: 0.5, banded: 0. };
+    let coat = Look { color: [0.3, 0.22, 0.14], said: true, vary: 0.4, banded: 0.8, ..Default::default() };
     let thin = || Air::new(Some(Haze { mid: [0.; 3], reach: 0.6, ahead: 0.5, layers: vec![Layer { thick: 1., color: [0.9; 3], far: None, low: None, uneven: 0., billows: 1., seed: 1 }], turns: ([0.; 3], [0., 1., 0.], 0.3) }), Vec::new(), 0.4);
     for (what, look, world, air, of, clean) in [
-        ("dark hair", Look::default(), sky(), no_air as fn() -> Air, 1, false), ("fair hair", fair.clone(), sky(), no_air, 1, false), ("hair under an even sky", fair.clone(), World::even([0.7, 0.8, 1.]), no_air, 1, false),
+        ("dark hair", Look::default(), sky(), no_air as fn() -> Air, 1, false), ("fair hair", fair.clone(), sky(), no_air, 1, false), ("a banded coat", coat, sky(), no_air, 1, false), ("hair under an even sky", fair.clone(), World::even([0.7, 0.8, 1.]), no_air, 1, false),
         ("hair in haze", fair.clone(), sky(), thin, 1, false), ("hair in a mirror", fair, sky(), no_air, 2, false), ("hair, cleaned", Look::default(), sky(), no_air, 1, true),
     ] {
         let things = vec![Thing { mesh: &paper, mats: &mats[0], xf: Xf::IDENTITY, seen: true, subject: false, many: &[] }, Thing { mesh: &b, mats: &mats[of], xf: Xf::IDENTITY, seen: true, subject: true, many: &[] }];

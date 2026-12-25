@@ -184,7 +184,7 @@ fn made_files(m: &Value) -> Vec<String> {
     for list in ["assets", "figures", "landscapes"] {
         for e in m[list].as_array().into_iter().flatten() {
             out.extend(e["file"].as_str().map(str::to_string));
-            out.extend(e["lods"].as_array().into_iter().flatten().chain([&e["strands"]]).filter_map(|l| l["file"].as_str().map(str::to_string)));
+            out.extend(e["lods"].as_array().into_iter().flatten().chain([&e["strands"], &e["strands"]["guides"]]).filter_map(|l| l["file"].as_str().map(str::to_string)));
         }
     }
     for l in m["landscapes"].as_array().into_iter().flatten() {
@@ -835,7 +835,14 @@ impl Service {
                     if let Some((bytes, said)) = crate::groom::abc::written(&m.figure) {
                         let file = format!("{n}_Groom.abc");
                         stage(&file, &bytes)?;
-                        strands.insert(n.clone(), { let mut said = said; said["file"] = json!(file); said });
+                        let mut said = said;
+                        said["file"] = json!(file);
+                        if let Some(bytes) = crate::groom::abc::guides(&m.figure) {
+                            let file = format!("{n}_Guides.glb");
+                            stage(&file, &bytes)?;
+                            said["guides"] = json!({"file": file});
+                        }
+                        strands.insert(n.clone(), said);
                     }
                 }
                 Some(kit) => {

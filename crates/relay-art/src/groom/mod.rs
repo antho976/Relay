@@ -156,6 +156,9 @@ pub struct Look {
     pub shine: f32,
     /// How much a strand differs from the next.
     pub vary: f32,
+    /// How much each hair is banded in its own colour, a pale root and a dark tip, as a wild coat's is.
+    #[serde(default)]
+    pub banded: f32,
 }
 
 /// A coat is a finger deep and lies over skin: of the light that meets it more comes back from its first hairs than from a
@@ -164,7 +167,10 @@ const SKIN_DEEP: f32 = 2.4;
 
 impl Groom {
     /// How much each of its hairs is by itself ([`crate::render::hair::Tress`]).
-    pub fn thin(&self) -> f32 { if self.varied && self.kind == "fur" { SKIN_DEEP } else if matches!(self.kind.as_str(), "beard" | "moustache" | "goatee") { 1.5 } else { 1. - ease((self.style.long - 2.) / 18.) } }
+    pub fn thin(&self) -> f32 { if self.varied && self.kind == "fur" { SKIN_DEEP } else if matches!(self.kind.as_str(), "beard" | "moustache" | "goatee") { 0.9 } else if self.style.is_scalp() {
+        // A crop of some centimetres is as thick as any head of hair; only what is shorn has the skin behind it.
+        1. - ease((self.style.long - 0.6) / 7.)
+    } else { 1. - ease((self.style.long - 2.) / 18.) } }
 }
 
 impl GroomRecipe {
@@ -192,7 +198,7 @@ impl GroomRecipe {
 
 impl Default for Look {
     fn default() -> Look {
-        Look { color: [0.042, 0.0194, 0.0091], said: false, root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25 }
+        Look { color: [0.042, 0.0194, 0.0091], said: false, root: None, tip: None, streak: None, gray: 0., glow: None, wet: 0., shine: 1., vary: 0.25, banded: 0. }
     }
 }
 
@@ -216,6 +222,8 @@ impl Tint {
     pub fn of(self, own: Option<V3>) -> Tint { Tint { own, ..self } }
 }
 
+fn lum(c: V3) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+
 /// A hair with no colour of its own any more: a little yellow, and no wire.
 pub const GRAY: V3 = [0.52, 0.50, 0.46];
 
@@ -236,6 +244,11 @@ impl Look {
     pub fn at(&self, own: Tint, u: f32) -> (V3, V3) {
         let blend = |a: V3, b: V3, t: f32| std::array::from_fn(|k| mix(a[k], b[k], t));
         let mut c = own.own.unwrap_or(self.color);
+        if self.banded > 0. {
+            // Pale where it leaves the skin, dark in its outer third: of its own colour, whichever that is.
+            let k = mix(1., mix(1.28, 1., ease((u - 0.10) / 0.40)) * mix(1., 0.52, ease((u - 0.58) / 0.30)), self.banded);
+            c = blend(c.map(|x| x * k), [1.1 * lum(c) * k, lum(c) * k, 0.88 * lum(c) * k], 0.35 * self.banded * (1. - ease(u / 0.4)));
+        }
         if let Some(r) = self.root { c = blend(r, c, ease((u - 0.04) / 0.42)) }
         if let Some(t) = self.tip { c = blend(c, t, ease((u - 0.30) / 0.62)) }
         if let Some((s, _)) = self.streak.filter(|_| own.streak) { c = blend(c, s, 0.25 + 0.75 * ease(u / 0.3)) }
@@ -501,10 +514,13 @@ impl Groom {
         s
     }
 
-    /// The middles of both sizes of lock: as their guides lead them, and as they then lie.
+    /// How closely a lock of either size holds together, of what is usual: some are ropes, others fall open.
+    fn held(&self, size: usize, i: u32) -> f32 { if self.style.is_scalp() { 0.62 + 0.68 * luck(self.seed, i, 18 + 3 * size as u32) } else { 1. } }
+
     /// How far round its curl a small lock is, of the middle of the band.
     pub(super) fn behind(&self, i: u32) -> f32 { std::f32::consts::TAU * self.style.band * (luck(self.seed, i, 16) - 0.5) }
 
+    /// The middles of both sizes of lock: as their guides lead them, and as they then lie.
     fn lines(&self, p: &Posed) -> Lines {
         let s = &self.style;
         let share = |i: usize| i as f32 / (p.n - 1) as f32;
@@ -522,10 +538,13 @@ impl Groom {
             // Neighbours wave alike, more or less.
             let near = drift(mul(r.at, 1. / (2.6 * self.cm)), self.seed + 5);
             // Curls each go their own way round; waves drift from lock to lock, or what crosses at every turn is a mat.
-            let phase = std::f32::consts::TAU * if s.curl[0] > 0. { near[0] * (1. - s.untidy * 0.6) + luck(self.seed, i, 11) * s.untidy } else { near[0] + luck(self.seed, i, 11) * s.untidy * 0.06 };
+            let phase = std::f32::consts::TAU * if s.curl[0] > 0. { near[0] * (1. - s.untidy * 0.6) + luck(self.seed, i, 11) * s.untidy } else { near[0] + luck(self.seed, i, 11) * s.untidy * 0.15 };
+            // No two wave as far.
+            let swell = 0.62 + 0.72 * luck(self.seed, i, 19);
             let (stand, side) = (chance(self.seed, i, 12) * 0.9 + 0.35, chance(self.seed, i, 13));
             let hand = if luck(self.seed, i, 14) < 0.5 { -1. } else { 1. };
-            let own = 1. + 0.35 * chance(self.seed, i, 15) * s.untidy.max(0.3);
+            // Of curls some are corkscrews and some are wide: one of another is as much wider as it is longer.
+            let own = if s.curl[0] > 0. { (1. + 0.75 * chance(self.seed, i, 15) * s.untidy).clamp(0.6, 1.7) } else { 1. + 0.35 * chance(self.seed, i, 15) * s.untidy.max(0.3) };
             let mut gone = 0.;
             for k in 1..p.n {
                 let along = unit(sub(raw[(k + 1).min(p.n - 1)], raw[k - 1]));
@@ -544,7 +563,7 @@ impl Groom {
                     // One that waves closer goes less far, or it is folded and not waved.
                     let own = 1. + 0.65 * (own - 1.);
                     let a = std::f32::consts::TAU * gone / (s.wave[1] * self.cm * own) + phase;
-                    let waved = waved * own.powi(2).min(1.2);
+                    let waved = waved * own.powi(2).min(1.2) * swell;
                     // A wave lies mostly in the hair's own sheet.
                     put(s.wave[0] * waved * a.sin(), s.wave[0] * 0.12 * waved * (a + 1.1).sin());
                 }
@@ -564,9 +583,9 @@ impl Groom {
             let of = &large[r.lock[0] as usize];
             let raw: Vec<V3> = (0..p.n).map(|k| self.led(p, r, &off, share(k))).collect();
             // A curl is a band wound up: what is of it goes round behind one another, not all on one line.
-            let (behind, wide) = (self.behind(i as u32), 1. - 0.16 * luck(self.seed, i as u32, 17));
+            let (behind, wide, own) = (self.behind(i as u32), 1.08 - 0.34 * luck(self.seed, i as u32, 17), self.held(0, r.lock[0]));
             let lie = (0..p.n).map(|k| {
-                let q = add(of.lie[k], mul(sub(raw[k], of.raw[k]), 1. - s.gathered(0, share(k))));
+                let q = add(of.lie[k], mul(sub(raw[k], of.raw[k]), 1. - (s.gathered(0, share(k)) * own).min(0.985)));
                 if s.curl[0] <= 0. { return q }
                 // One that hangs in the face is only bent.
                 let wide = if self.side[r.by[0] as usize] >= comb::WISP { 0.4 * wide } else { wide };
@@ -599,7 +618,9 @@ impl Groom {
         // One out of its lock goes wide, slowly.
         let wide = if r.loose { s.stray * cm * (0.3 + 0.7 * luck(self.seed, i, 44)) } else { 0. };
         let stands = if r.loose { (0.1 + 0.5 * luck(self.seed, i, 40)) * s.stray * cm } else { 0. };
-        let held = if r.loose { 0.25 } else { 1. };
+        // One lock that hangs in the face is close, or its hairs are a net over the cheek.
+        let alone = self.style.is_scalp() && self.side[r.by[0] as usize] >= comb::WISP && !matches!(s.comb, style::Comb::Rows);
+        let held = if alone { if r.loose { 0.8 } else { 1.35 } } else if r.loose { 0.25 } else { self.held(1, r.lock[1]) };
         let roped = s.rope > 0.;
         let row: V3 = r.w.iter().enumerate().fold([0.; 3], |a, (k, w)| add(a, mul(self.tie[r.by[k] as usize], *w)));
         // Its own place across the rope it is in, and which of three it is of.
@@ -608,7 +629,7 @@ impl Groom {
         let place = |u: f32| -> V3 {
             let raw = self.led(p, r, &off, u);
             let much = much * ease(u * 3.) * (0.4 + 0.6 * u);
-            let mut q = if locks.lie.is_empty() { raw } else { add(at(&locks.lie, u), mul(sub(raw, at(&locks.raw, u)), 1. - s.gathered(1, u) * held)) };
+            let mut q = if locks.lie.is_empty() { raw } else { add(at(&locks.lie, u), mul(sub(raw, at(&locks.raw, u)), 1. - (s.gathered(1, u) * held).min(0.985))) };
             let turn = |a: f32, b: f32| (std::f32::consts::TAU * (u * long / cm * (0.16 + 0.34 * a) + b)).sin();
             let x = u * (p.n - 1) as f32;
             let k = (x as usize).min(p.n - 2);

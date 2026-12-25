@@ -790,7 +790,7 @@ impl Engine {
         };
         let key = hash(&serde_json::json!(["groom", g, paint]), &plain);
         if let Some(g) = self.grooms.get(&key) { return Ok((key, g, there)) }
-        let made = Arc::new(crate::groom::Groom { look: g.look.clone(), ..(*shape).clone() }.painted(paint.as_ref(), figure));
+        let made = Arc::new(crate::groom::Groom { look: crate::groom::Look { banded: if paint.is_some() && g.kind == "fur" { r.beast.as_ref().map_or(0., |b| crate::groom::coat::banded(&b.kind)) } else { 0. }, ..g.look.clone() }, ..(*shape).clone() }.painted(paint.as_ref(), figure));
         self.grooms.put(key, made.clone());
         Ok((key, made, false))
     }
