@@ -199,6 +199,12 @@ fn a_robot_that_stands_still_is_an_asset_with_its_hull() {
     let (_, all, _) = e.build("t.star", text, &[]).unwrap();
     let o = &all[0];
     assert!(o.built.report.triangles > 3000 && o.built.finished.collision.len() == 1);
+    assert!(o.built.finished.mesh.v2s("uv").is_some_and(|u| u.iter().any(|x| *x != [0.; 2])), "an asset is not let out without UVs");
+    // As it comes, none is over what an asset may have.
+    for k in KINDS {
+        let (_, all, _) = e.build("t.star", &format!("a = Asset('SM_A')\na.add(forge.robot('{k}'))\na.done('hull')"), &[]).unwrap();
+        assert!(all[0].built.report.triangles <= 120_000, "{k}: {}", all[0].built.report.triangles);
+    }
 }
 
 #[test]
