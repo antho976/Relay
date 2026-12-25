@@ -19,6 +19,7 @@ pub mod check;
 pub mod clean;
 pub mod crease;
 pub mod dress;
+mod ease;
 pub mod fbx;
 pub mod feet;
 mod elbow;

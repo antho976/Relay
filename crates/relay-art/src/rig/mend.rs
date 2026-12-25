@@ -76,6 +76,7 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
         v.dedup();
         v
     }).collect();
+    let mut riders: Vec<(u32, u32)> = Vec::new();
     let far = |a: u32, b: u32| len(sub(f.mesh.positions[a as usize], f.mesh.positions[b as usize]));
     let mut near: Vec<Vec<(u32, f32)>> = vec![Vec::new(); f.mesh.vertices()];
     for (_, t) in f.mesh.tris().enumerate().filter(|(t, _)| worn[*t] > 0) { for k in 0..3 { near[t[k] as usize].extend([t[(k + 1) % 3], t[(k + 2) % 3]].map(|o| (o, far(t[k], o)))) } }
@@ -101,8 +102,15 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
             let (_, q, t) = tree.nearest(at[*v as usize], 0.03 * k)?;
             sheet[t as usize].into_iter().min_by(|a, b| len(sub(q, at[*a as usize])).total_cmp(&len(sub(q, at[*b as usize])))).map(|n| (*v, n))
         }).collect();
-        for (v, n) in to { near[n as usize].push((v, 0.)) }
+        for (v, n) in to { near[n as usize].push((v, 0.)); riders.push((v, n)) }
     }
+    riders.sort_unstable();
+    riders.dedup_by_key(|r| r.0);
+    // First what the bones draw apart is drawn together; then nothing may come through it as it lies then.
+    let (eased, given) = super::ease::eased(f, super::ease::MOST);
+    let eased = super::ease::along(eased, &riders);
+    let (bare, full) = (f, super::ease::with(f, &eased, &given));
+    let f = &full;
     // Two frames in three are looked at; those between are as those beside them.
     let step = 2usize;
     let all: Vec<(usize, usize)> = f.clips.iter().enumerate().flat_map(|(c, clip)| (0..clip.frames.len()).step_by(step).map(move |i| (c, i))).collect();
@@ -162,6 +170,16 @@ fn shaped(f: &Figure, lods: &[Figure]) -> Mended {
         moves.sort_by_key(|m| m.0);
         shapes.push(Morph { name: format!("{NAME}{:02}", nth + 1), moves });
     }
+    for (o, g) in amounts.iter_mut().zip(given) { o.iter_mut().zip(g).for_each(|(o, g)| o.extend(g)) }
+    // What goes out in one frame one way and in the next another tears the cloth between: drawn together once more, as it lies now.
+    let mut eased = eased;
+    if !shapes.is_empty() {
+        let all: Vec<Vec<(u32, V3)>> = shapes.iter().map(|m| m.moves.clone()).chain(eased.iter().cloned()).collect();
+        let (more, given) = super::ease::eased(&super::ease::with(bare, &all, &amounts), super::ease::MOST);
+        eased.extend(super::ease::along(more, &riders));
+        for (o, g) in amounts.iter_mut().zip(given) { o.iter_mut().zip(g).for_each(|(o, g)| o.extend(g)) }
+    }
+    for moves in eased { shapes.push(Morph { name: format!("{NAME}{:02}", shapes.len() + 1), moves }) }
     // A sparser version keeps points of the whole one where they were.
     let at: HashMap<[u32; 3], u32> = f.mesh.positions.iter().enumerate().map(|(i, p)| (p.map(f32::to_bits), i as u32)).collect();
     let lods = lods.iter().map(|l| {
@@ -181,7 +199,7 @@ type Under<'a> = (&'a [Vec<u32>], &'a [Vec<(u32, f32)>]);
 fn needed(f: &Figure, c: &Clip, i: usize, cloth: &[Outer], (own, near): Under, k: f32) -> Push {
     let pose = &c.frames[i];
     let by = f.moves(pose);
-    let was = f.posed(pose, &[]);
+    let was = f.posed(pose, c.morphs.get(i).map_or(&[], |m| m));
     let mut at = was.clone();
     let rest = &f.mesh.positions;
     let tris: Vec<[u32; 3]> = f.mesh.tris().collect();

@@ -349,7 +349,7 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   the skin they hide. It suits a body of one skin; on an imported body that is already dressed in
   many shells it picks up all of them. `weights(path)` copies weights from another body.
 - **Checks.** One root at the origin, bones of both sides, sides that are named for the side they
-  are on, points held by nothing or by a bone far away, more than four bones a point, size, feet on
+  are on, points held by nothing or by a bone far away, more than four bones a point (clothes have up to eight), size, feet on
   the floor, and which way it faces.
 
 ### Hair
@@ -1738,6 +1738,9 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
 - **What still comes through** in such a clip, of any garment, is pushed out by shapes (`rig/mend.rs`): morph targets `fold_01` ..,
   12 at most, each some hundred points, with an amount a frame in the clip. An engine that leaves morph targets out shows what the
   bones alone do. A clip added in the engine has none of them.
+  What the bones draw apart at a hip, a knee or the seat of a coat is drawn together in the same way (`rig/ease.rs`): once before the
+  pushes and once after, since pushes that go one way in one frame and another in the next tear thin cloth. Cloth that lies on a limb
+  may slide and lift as it does, and not go in.
 - **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `on_limbs_mm` (the same where it lies on a limb), `swings_mm`, `loop_mm`, `ms`.
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any
