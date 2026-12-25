@@ -80,3 +80,59 @@ pub fn under(on: &Faced, cloth: &Bvh, edges: &[V3], side: &(dyn Fn(usize) -> Opt
     hits.iter().for_each(|v| well[*v as usize] = on.round(*v as usize).iter().all(|t| m.face_verts(*t as usize).iter().all(|v| hit[*v as usize])));
     hits.iter().filter(|v| well[**v as usize]).flat_map(|v| on.round(*v as usize).iter().map(|t| *t as usize).filter(|t| { let f = m.face_verts(*t); f[0] == *v && f.iter().all(|v| well[*v as usize]) })).collect()
 }
+
+/// How far in from the edge of a plate what lies under it goes wholly with that, and how far past the edge not at all, metres.
+const HELD: [f32; 2] = [0.02, 0.035];
+/// The same for one on the trunk, beside which an arm goes up: over a hand's width, or what lies between is drawn out.
+const WIDE: [f32; 2] = [0.055, 0.035];
+
+/// So far in from the edge of one on the trunk, metres, it is left out. In a sleeve of plate one can look up from the hand.
+const GONE: f32 = 0.055;
+
+/// A plate as what it is strapped over knows it: its bone, how many garments were on before it, its outer side and its rim.
+pub struct Strap { bone: u16, after: usize, outer: Bvh, rim: Bvh }
+
+impl Strap {
+    pub fn new(bone: u16, after: usize, outer: &[[V3; 3]], rim: &[V3]) -> Strap { Strap { bone, after, outer: Bvh::new(outer.to_vec()), rim: Bvh::new(rim.iter().map(|p| [*p; 3]).collect()) } }
+}
+
+/// Weights for what lies under plates strapped over it, and which of it nobody sees again: so far in no swing uncovers it, and there it could only come
+/// out through the plate. `of`: by point, how many garments a plate must have been put on after to lie over it.
+pub fn strapped(at: &[V3], of: &(dyn Fn(usize) -> Option<usize> + Sync), skin: &mut [super::Hang], f: &super::Figure, k: f32, plates: &[Strap]) -> Vec<bool> {
+    if plates.is_empty() { return vec![false; at.len()] }
+    // One of the right leg holds nothing of the left one, however near that stands.
+    let sides: Vec<i32> = f.joints.iter().map(|j| { let n = super::moved::plain(&j.name); if n.contains("_l_") || n.ends_with("_l") { 1 } else if n.contains("_r_") || n.ends_with("_r") { -1 } else { 0 } }).collect();
+    // Nor does the chest hold what is an arm's: in an armpit the two lie side by side, and an arm goes up.
+    let on = |name: &str| -> Vec<bool> { (0..f.joints.len()).map(|j| std::iter::successors(Some(j), |j| f.joints[*j].parent).any(|j| f.joints[j].name.starts_with(name))).collect() };
+    let (arm, leg) = (on("upperarm"), on("thigh"));
+    skin.par_iter_mut().enumerate().with_min_len(512).map(|(v, h)| {
+        let Some(own) = of(v) else { return false };
+        let p = at[v];
+        let armed: f32 = h.iter().filter(|w| arm[w.0 as usize]).map(|w| w.1).sum();
+        let mut gone = false;
+        let on: Vec<(f32, u16, f32)> = plates.iter().filter(|s| s.after >= own && sides[s.bone as usize] * sides[h[0].0 as usize] >= 0).filter_map(|s| {
+            let (d, q, t) = s.outer.nearest(p, DEEP * k)?;
+            let [a, b, c] = s.outer.triangles()[t as usize];
+            let far = s.rim.nearest(p, 0.2 * k).map_or(0.2 * k, |r| r.0);
+            // Under it, or past its edge.
+            let beside = s.rim.nearest(q, 0.004 * k).is_some();
+            if !beside && dot(sub(q, p), cross(sub(b, a), sub(c, a))) <= 0. { return None }
+            let held = if arm[s.bone as usize] || leg[s.bone as usize] { HELD } else { WIDE };
+            let x = ((if beside { -far } else { far } / k + held[1]) / (held[0] + held[1])).clamp(0., 1.);
+            gone |= !beside && armed < 0.1 && !arm[s.bone as usize] && !leg[s.bone as usize] && far > GONE * k && d < DEEP * k * 0.7;
+            // It lets go by degrees of what lies deeper.
+            let x = x * ((DEEP * k - d) / (DEEP * k * 0.4)).clamp(0., 1.) * if arm[s.bone as usize] { 1. } else { (1. - 2.5 * armed).max(0.) };
+            (x > 0.).then_some((x * x * (3. - 2. * x), s.bone, d))
+        }).collect();
+        // Where two lie over one another it goes with the one that lies on it.
+        let low = on.iter().map(|x| x.2).fold(f32::MAX, f32::min).max(0.001 * k);
+        let on: Vec<(f32, u16)> = on.into_iter().map(|(x, j, d)| (x * (low / d.max(low)).powi(3), j)).collect();
+        let most = on.iter().map(|x| x.0).fold(0., f32::max);
+        if most <= 0. { return gone }
+        let sum: f32 = on.iter().map(|x| x.0).sum();
+        let mut w: Vec<(u16, f32)> = h.iter().filter(|w| w.1 > 0.).map(|w| (w.0, w.1 * (1. - most))).collect();
+        for (x, j) in on { let x = most * x / sum; match w.iter_mut().find(|w| w.0 == j) { Some(w) => w.1 += x, None => w.push((j, x)) } }
+        *h = super::hang_on(w, 4);
+        gone
+    }).collect()
+}

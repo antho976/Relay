@@ -543,6 +543,14 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             made.lames = super::harness::add_to(&mut f, &p.name, &made.lames, &made.frames, p.hang, from);
             if p.hang { last.push((p.name.clone(), f.joints.len() - 1)) }
         }
+        // What turns over the end of another plate stays over it.
+        for i in 0..plates.len() {
+            let made = &plates[i].1;
+            let Some((at, frame)) = made.lames.last().zip(made.frames.get(made.lames.len() - 1)).filter(|_| !r.plates[i].hang) else { continue };
+            for (_, (_, other)) in plates.iter().enumerate().take(i).filter(|(o, x)| r.plates[i].above.contains(&r.plates[*o].name) && x.1.lames.len() == 1) {
+                super::harness::over_edge(&mut f, at[0].0 as usize, frame, other.lames[0][0].0 as usize, &other.outer);
+            }
+        }
         // A strap that begins on another plate goes with that one there.
         for (p, on) in lent { for (q, l) in on { let h = plates[q].1.lames[l].clone(); plates[p].1.lames.push(h) } }
     }
@@ -896,9 +904,19 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             }
             hung[k] = true;
         }
+        // What is cut from the skin, mail or a suit, and what is sewn and does not swing lie pressed under a plate strapped over them and go with
+        // that, more the further in from its edge: by the skin's own weights a shoulder that swings would drag mail out through the backplate.
+        let mut pressed = Vec::new();
+        if !plates.is_empty() {
+            let after: Vec<Option<usize>> = holders.iter().enumerate().map(|(k, h)| match h { Holder::Body if k < first => Some(0), _ if k >= first && swing_of[k - first].is_none() => layers.iter().find(|l| falls(l.0) == falls(k - first)).map(|l| l.0 + 1), _ => None }).collect();
+            let on: Vec<super::cover::Strap> = plates.iter().filter(|(k, x)| !r.plates[*k].hang && r.plates[*k].helm.is_none() && x.lames[0].len() == 1 && x.frames.len() == 1 && !x.outer.is_empty() && !x.rim.is_empty())
+                .map(|(k, x)| super::cover::Strap::new(x.lames[0][0].0, r.plates[*k].after, &x.outer, &x.rim)).collect();
+            pressed = super::cover::strapped(&m.positions, &|v| after[of[v] as usize], &mut skin, &f, crate::star_plate::size(r) as f32, &on);
+        }
         clock.at("weights");
         // ---- what garments cover
         let mut covered = vec![false; f.mesh.faces() + m.faces()];
+        if !pressed.is_empty() { (0..m.faces()).filter(|t| m.face_verts(*t).iter().all(|v| pressed[*v as usize])).for_each(|t| covered[f.mesh.faces() + t] = true) }
         // Which way the skin and what is on it face, the same for each that covers them.
         let sewn_on = (first..worn.len()).any(|k| worn[k].is_some() && r.parts[k - first].hide).then(|| Faced::pair(&f.mesh, &m));
         // The inner side of a garment faces the body: what covers it is behind it.
@@ -991,7 +1009,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             for (t, v) in m.tris().enumerate().filter(|(t, _)| side[*t] == 0 && (base..first).contains(&(part[*t] as usize))) { outer[part[t] as usize - base].push(v.map(|v| m.positions[v as usize])) }
             // One of the right leg has nothing under it on the left one, however near that stands.
             let sides: Vec<Option<bool>> = f.joints.iter().map(|j| { let n = super::moved::plain(&j.name); if n.ends_with("_l") { Some(true) } else if n.ends_with("_r") { Some(false) } else { None } }).collect();
-            let gone: Vec<usize> = plates.par_iter().zip(outer).enumerate().filter(|(i, _)| r.plates[*i].hide).flat_map_iter(|(i, ((_, made), tris))| {
+            // The lames over a shoulder tip up with a raised arm: one looks in under them, and what they cover at rest is seen.
+            let tips = |made: &super::plate::Made| made.frames.len() > 1 && made.lames.iter().flatten().any(|(j, _)| std::iter::successors(Some(*j as usize), |j| f.joints[*j].parent).any(|j| f.joints[j].name.starts_with("clavicle"))) && !made.lames.iter().flatten().any(|(j, _)| std::iter::successors(Some(*j as usize), |j| f.joints[*j].parent).any(|j| f.joints[j].name.starts_with("hand")));
+            let gone: Vec<usize> = plates.par_iter().zip(outer).enumerate().filter(|(i, (p, _))| r.plates[*i].hide && !tips(&p.1)).flat_map_iter(|(i, ((_, made), tris))| {
                 let k = base + i;
                 let tree = relay_mesh::bvh::Bvh::new(tris);
                 let mut own = made.lames.iter().flatten().map(|(j, _)| sides[*j as usize]);

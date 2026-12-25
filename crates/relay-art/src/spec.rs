@@ -345,7 +345,7 @@ tex.engrave(family="acanthus", how="etched", metal="gold")   layers for .add() o
   how: etched (its ground sunk and matted, deep=.0003; the drawing stands level with the plate) raised cut (grooves in the metal itself, black in the bottom; metal= lines them)
     inlaid (flush) pierced (through: the material is a mask)
 tex.engrave(fill="filigree", border=[], centre=None, size=.08, line=.002, wide=.014, gap, round, high=.5, seed, rise=.0006, rough, shade, glow)
-  the same on every panel: what is said here goes over all of it, but on a blade it keeps to the field by the guard (every=True: end to end)
+  the same on every panel: what is said here goes over all of it, but on a blade it keeps to the field by the guard, and of line + beads small plates have the line (every=True: all)
   fill: filigree vine scales lattice rays knot damask flutes plain    centre: sun rose cross star lily eye moon knot
   border, outside in: line beads rope key wave vine knot leaves chevron lozenge arches runes dots
   at=(x, y, z), across=.1   one medallion there    along=[points], wide=   a band along a line

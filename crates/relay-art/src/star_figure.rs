@@ -162,6 +162,11 @@ pub fn shirted(v: Value, eval: &Evaluator) -> anyhow::Result<bool> {
     on(v, eval, |f, _| Ok(f.parts.iter().filter_map(|p| crate::cloth::fall_of(&p.part.shape)).any(|f| matches!(&f.cut, crate::recipe::Cut::Wear(w) if w.open.is_none() && ["shirt", "tshirt", "dress"].contains(&w.kind.as_str())))))
 }
 
+/// Whether it wears mail or plates, and so a quilted doublet under them.
+pub fn armed(v: Value, eval: &Evaluator) -> anyhow::Result<bool> {
+    on(v, eval, |f, _| Ok(!f.plates.is_empty() || f.clothes.iter().any(|c| { let n = c.mat.to_lowercase(); n.contains("mail") || n.contains("chain") })))
+}
+
 /// What the paint of a body says of its hair; the first that is made is what it is painted with.
 pub fn hairs(v: Value, eval: &Evaluator, brows: Option<[f64; 3]>, stubble: f64) -> anyhow::Result<()> {
     on(v, eval, |f, _| { f.hairs.get_or_insert((brows, stubble)); Ok(()) })

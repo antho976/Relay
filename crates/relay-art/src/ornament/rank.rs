@@ -99,6 +99,9 @@ pub fn which(all: &[(u32, f32)]) -> Vec<Is> {
     (0..all.len()).map(|i| if !lames || Some(i) == main { Is::Main } else if all[i].0 == last { Is::Edge } else { Is::Lame }).collect()
 }
 
+/// A plate is small whose area is less than this much of the greatest one of its stuff.
+const SMALL: f32 = 0.2;
+
 /// What a panel gets that is `share` of the greatest one of its stuff, and as deep as `room` of the deepest. No border on a lame between
 /// others, no medallion on two panels of a piece: where every plate has one, none is looked at. A fill that was asked for goes on all,
 /// but on a blade keeps to the field by its guard: from end to end it is a ribbon, and no steel is seen.
@@ -107,6 +110,8 @@ pub fn of(d: &Design, panel: &Panel, share: f32, room: f32, is: Is) -> Option<De
     let mut o = if ranks { ranked(d, panel, share, room) } else { d.clone() };
     if is != Is::Main { (o.centre, o.field) = (None, None); if ranks { o.fill = None } }
     if is == Is::Lame && !d.every { (o.border, o.spine) = (Vec::new(), None) }
+    // Of a border of several bands a small plate has the lines alone: beads round every lame and finger, and it all looks stamped.
+    if !ranks && !d.every && share < SMALL && o.border.iter().any(|b| b == "line") { o.border.retain(|b| b == "line"); o.border.truncate(1) }
     let (_, deep) = panel.heart();
     if !ranks && !d.every && d.field.is_none() && d.fill.as_deref().is_some_and(|f| f != "plain") && tapers(panel).is_some() && deep > d.line as f32 * 5. {
         if d.border == ["line"] { o.border = Vec::new() }
@@ -225,6 +230,11 @@ mod tests {
         // What is said goes the same way, but a fill is on all of them.
         let said = Design { fill: None, centre: Some("rose".into()), border: vec!["vine".into()], ..Default::default() };
         assert!(on(&said, Is::Main).unwrap() == said && on(&said, Is::Lame).is_none() && on(&said, Is::Edge).unwrap().centre.is_none());
+        // Beads stay on the great plates.
+        let both = Design { border: vec!["line".into(), "beads".into()], centre: None, ..said.clone() };
+        assert_eq!(of(&both, &p, 0.1, 0.4, Is::Main).unwrap().border, ["line"]);
+        assert_eq!(of(&both, &p, 0.5, 0.4, Is::Main).unwrap().border, ["line", "beads"]);
+        assert_eq!(of(&Design { every: true, ..both }, &p, 0.1, 0.4, Is::Main).unwrap().border, ["line", "beads"]);
         let filled = on(&Design { fill: Some("damask".into()), ..said }, Is::Lame).unwrap();
         assert!(filled.fill.is_some() && filled.border.is_empty());
     }
