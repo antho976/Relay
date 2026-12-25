@@ -36,6 +36,8 @@ pub struct Piece {
     pub tris: Vec<[u32; 3]>,
     /// How far its points go with a face shape: which shape, which point.
     pub stir: Vec<(u32, u32, V3)>,
+    /// The vertex colour of each point, linear, and how much of its picture is there; none where all of it is, as it is.
+    #[serde(default)] pub tone: Vec<[f32; 4]>,
 }
 
 /// All the hair of one material: a piece for the model and one for each of its sparser versions, and its pictures.
@@ -53,8 +55,8 @@ const TILES: usize = 21;
 const TONED: usize = 32;
 /// Pictures of a coat's strips for each number of rows of locks on them.
 const PLAITED: usize = 14;
-/// Fur shorter than this, in its centimetres, is the skin's own picture in a game: strips of it are only where it is longer.
-const TALL: f32 = 2.4;
+/// Fur shorter than this, in its centimetres, is layers of the skin in a game ([`super::pelt`]): strips of it are only where it is longer.
+const TALL: f32 = 3.6;
 
 /// How wide a strip of fur is so far along, beside a plain one.
 fn point(v: f32) -> f32 { mix(0.80, 1.1, ease(v / 0.12)) * mix(1., 0.80, ease((v - 0.5) / 0.5)) }
@@ -751,7 +753,10 @@ impl Piece {
             let (e, g) = ((self.uv[b][0] - self.uv[a][0]) * (self.uv[c][1] - self.uv[a][1]), (self.uv[c][0] - self.uv[a][0]) * (self.uv[b][1] - self.uv[a][1]));
             [if e - g < 0. { -1. } else { 1. }; 3]
         }).collect())));
-        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; n * 3])));
+        let toned = |c: &u32| self.tone.get(*c as usize).map_or([255; 4], |t| t.map(|x| (x.clamp(0., 1.) * 255. + 0.5) as u8));
+        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(corners.iter().map(toned).collect())));
+        // A body that had no colour of its own is white, or the coat would lose its.
+        if !self.tone.is_empty() && f.mesh.rgba8s("color").is_none() { let c = f.mesh.corners(); f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; c]))) }
         m.set_layer("mat", Domain::Face, same(slot(&mut f.mats)));
         if f.mesh.u32s("mat").is_none() { let all = f.mesh.faces(); f.mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; all]))) }
         if f.mesh.u32s("named").is_some() { m.set_layer("named", Domain::Face, same(slot(&mut f.named))) }
@@ -791,7 +796,7 @@ fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 12_000,
-        "fur" => 50_000,
+        "fur" => 36_000,
         "buzz" => 3_000,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 46_000,
         _ if s.curl[0] > 0. && s.long > 8. => 40_000,
@@ -829,7 +834,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
                 picked.extend(some);
             }
             out.tones = picked.iter().map(|k| out.coat[0][*k].tone).collect();
-            out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (64, 256), rough(g)) }).collect();
+            out.sheets = picked.par_iter().map(|k| { let s = &out.coat[0][*k]; super::lay::sheet(g, &s.hairs, s.rows, g.seed.wrapping_add(*k as u32), (128, 512), rough(g)) }).collect();
         } else if strips && super::tress::is_for(g) {
             let on = super::tress::Laying::new(g, g.baked());
             // What fills up under curls that strips go round with goes straight down.
@@ -1315,12 +1320,15 @@ impl Cards {
 }
 
 /// The hair of a figure, a piece for each material of it.
-pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64]) -> Vec<Cards> {
+pub fn all(figure: &str, on: &Figure, grooms: &[Arc<Groom>], lods: &[f64]) -> Vec<Cards> {
     let mut mats: Vec<&str> = Vec::new();
     for g in grooms { if !mats.contains(&g.mat.as_str()) { mats.push(&g.mat) } }
-    mats.into_iter().map(|m| {
+    mats.into_iter().flat_map(|m| {
         let own: Vec<&Groom> = grooms.iter().filter(|g| g.mat == m).map(|g| &**g).collect();
-        cards(&own, &format!("M_{}_{m}", crate::tex::bare(figure)), lods)
+        let name = format!("M_{}_{m}", crate::tex::bare(figure));
+        // Under the strips of a coat, and alone where it is short, the skin's own surface over itself.
+        let under = own.iter().find_map(|g| super::pelt::pelt(g, on, &format!("{name}_Pelt"), lods));
+        under.into_iter().chain([cards(&own, &name, lods)]).collect::<Vec<_>>()
     }).filter(|c| !c.lods[0].tris.is_empty()).collect()
 }
 

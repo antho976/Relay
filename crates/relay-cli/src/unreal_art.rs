@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashSet};
 #[path = "unreal_grown.rs"]
 mod grown;
 
-const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
+const PY_IMPORT_ART: &str = concat!(include_str!("unreal_py/art_body.py"), "\n", include_str!("unreal_py/art_land.py"), "\n", include_str!("unreal_py/art_grown.py"), "\n", include_str!("unreal_py/art_fur.py"), "\n", include_str!("unreal_py/art_place.py"), "\n", include_str!("unreal_py/art_grain.py"), "\n", include_str!("unreal_py/art_fx_looks.py"), "\n", include_str!("unreal_py/art_fx.py"), "\n", include_str!("unreal_py/import_art.py"));
 /// The most bones of a clip whose place is held against the file, spread over the skeleton.
 const LOOKED_AT: usize = 64;
 /// Bringing a big character compiles its mesh, its clips and its textures.
@@ -255,13 +255,16 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let color = |value: &Value, or: f64| -> Vec<f64> { (0..3).map(|n| number(&value[n], or)).collect() };
     let (glass, coat, sheen) = (&more["KHR_materials_transmission"], &more["KHR_materials_clearcoat"], &more["KHR_materials_sheen"]);
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
+    // A beast's coat, its layers or its strips: a graph of its own, that no hair of a head has.
+    let cut = number(&material["alphaCutoff"], 0.5);
+    if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.12, "Strays": 0.5})) }
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.
         let (wet, shine) = (number(&own["hair"]["wet"], 0.), number(&own["hair"]["shine"], 1.));
         // How far one hair's roughness is from the next one's, to tell them apart by.
         let apart = number(&json!(2.5 / number(&own["hair"]["rough"], 0.6).max(0.05)), 4.2);
-        // A coat lies on a body: nothing comes through it, and it is lit as the short hair in the skin's picture beside it.
-        if own["hair"]["coat"] == true { return Some(json!({"kind": "Hair", "Shine": number(&json!((0.1 * shine + 0.5 * wet).clamp(0., 1.)), 0.1), "Through": 0.03, "Strays": 0.95, "Deep": 0.3, "Apart": apart})) }
+        // A coat's strips lie among its layers, and are lit as those.
+        if own["hair"]["coat"] == true { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 1., "Shine": number(&json!((0.12 * shine + 0.5 * wet).clamp(0., 1.)), 0.12), "Strays": 0.5, "Apart": apart})) }
         json!({"kind": "Hair", "Shine": number(&json!((0.25 * shine + 0.4 * wet).clamp(0., 1.)), 0.25), "Through": number(&json!(0.45 - 0.25 * wet), 0.45), "Apart": apart})
     } else if number(&glass["transmissionFactor"], 0.) > 0. {
         // Only one with a depth bends what is behind it. How deep it says is a word for all: the thing itself has it.

@@ -493,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "4", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "4", "Fur": "1", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -546,7 +546,7 @@ def our_parent(way=""):
     or one of art_grown.py's."""
     path = PARENT + ("_" + way if way else "")
     folder, name = path.rsplit("/", 1)
-    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") and way not in GROWS and grain_library() is not None else "")
+    make = DRAWN.get(way, "") + ("g%d" % ARGS["grain"]["library"] if way not in ("Sheer", "Glass", "Hair") and way not in GROWS and way not in FURS and grain_library() is not None else "")
     m = load(path, "material") if asset_exists(path) else None
     if m is not None:
         drawn = tag(m, "RelayDrawn").split(" ")
@@ -582,8 +582,8 @@ def our_parent(way=""):
     def number(name, value, y):
         return new(unreal.MaterialExpressionScalarParameter, -900, y, parameter_name=name, default_value=value)
 
-    if way in GROWS:
-        GROWS[way](Graph(m, name, new, link))
+    if way in GROWS or way in FURS:
+        (GROWS.get(way) or FURS[way])(Graph(m, name, new, link))
         return compiled(m, name, way, make)
     uv = new(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
     tiled = new(unreal.MaterialExpressionMultiply, -1300, 0)
@@ -966,7 +966,7 @@ def instance(material, folder, body, path=None):
             say("notes", "%s has no parameter for %s; name it in the graph, or leave material out" % (short(package(parent)), name))
         values, maps = [dict((named[k], v) for k, v in of.items() if k in named) for of in (values, maps)]
         if material.get("special"):
-            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
+            say("notes", "%s should be %s, and how it is shaded is its parent's: %s" % (short(path), {"Sheer": "seen through, lit at each pixel", "Glass": "glass", "Leaf": "lit from behind too", "Skin": "of a subsurface profile", "Hair": "hair", "Fur": "a coat in layers", "Cover": "laid on by how it faces", "Plant": "lit from behind too, moved by wind", "Water": "water in one layer", "Falls": "falling water", "Coat": "of a clear coat", "Cloth": "of cloth"}[material["special"]["kind"]], short(package(parent))))
     said = json.dumps([package(parent), values, maps, material["alpha"], material["cutoff"], material["two_sided"]] + ([material["special"]] if material.get("special") else []) + ([TRUE_SIZE, ON_A_FACE, SHINES] if (material.get("special") or {}).get("kind") == "Skin" else []), sort_keys=True)
 
     if had is not None and tag(had, "RelaySays") not in ("", said) and tag(had, "RelayOf") != body:
@@ -1006,7 +1006,7 @@ def instance(material, folder, body, path=None):
     blend = {"MASK": unreal.BlendMode.BLEND_MASKED, "BLEND": unreal.BlendMode.BLEND_TRANSLUCENT}.get(material["alpha"])
     for key, value in (("override_blend_mode", blend is not None), ("blend_mode", blend or unreal.BlendMode.BLEND_OPAQUE), ("override_two_sided", material["two_sided"]), ("two_sided", material["two_sided"]),
                        # Hair has no edge to cut at: its own material thins it.
-                       ("override_opacity_mask_clip_value", material["alpha"] == "MASK" and (material.get("special") or {}).get("kind") != "Hair"), ("opacity_mask_clip_value", material["cutoff"])):
+                       ("override_opacity_mask_clip_value", material["alpha"] == "MASK" and (material.get("special") or {}).get("kind") not in ("Hair", "Fur")), ("opacity_mask_clip_value", material["cutoff"])):
         over.set_editor_property(key, value)
     mi.set_editor_property("base_property_overrides", over)
     if named is None and (material.get("special") or {}).get("kind") == "Skin":

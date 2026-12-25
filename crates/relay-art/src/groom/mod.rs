@@ -12,6 +12,7 @@ pub mod comb;
 pub mod head;
 pub mod land;
 mod lay;
+pub mod pelt;
 pub mod near;
 pub mod make;
 pub mod sheet;

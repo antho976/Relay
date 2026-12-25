@@ -680,7 +680,7 @@ impl Engine {
             let cards = kept.unwrap_or_else(|| {
                 let from = Instant::now();
                 let _now = crate::now::doing(&r.span.file, format!("{}: strips of its hair for a game", r.name));
-                let c = Arc::new(crate::groom::cards::all(&r.name, &figure.grooms, &shares));
+                let c = Arc::new(crate::groom::cards::all(&r.name, &figure, &figure.grooms, &shares));
                 self.keep(&self.cards, "cards", key, &c, from);
                 c
             });
