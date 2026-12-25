@@ -165,7 +165,7 @@ impl Body {
 
     /// Its materials, pictures and all, read once.
     pub fn materials(&self) -> Arc<Vec<Material>> {
-        self.made_of.get_or_init(|| {
+        crate::threads::once_wide(&self.made_of, || {
             let of = |f: &Figure| {
                 let all = of_look(&f.look, &f.mats, &mut Vec::new());
                 Arc::new(self.mats.iter().map(|n| all.iter().find(|m| m.name == *n).cloned().unwrap_or_else(|| by_name(n))).map(Material::ready).collect::<Vec<_>>())

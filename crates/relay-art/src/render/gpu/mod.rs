@@ -112,7 +112,9 @@ pub fn film(job: &Job) -> Result<Done, String> {
     let from = std::time::Instant::now();
     let mut card = card::hold()?;
     let shot = Shot { until: job.shot.until.map(|u| u + from.elapsed()), ..job.shot.clone() };
-    let done = shoot::film(&mut card, &Job { shot: &shot, ..*job });
+    // Whoever has the card takes up no other work while it splits its own: the next frame of a strip would wait for the card.
+    let on: &mut card::Card = &mut card;
+    let done = crate::threads::apart(crate::threads::allowed().min(6), || shoot::film(on, &Job { shot: &shot, ..*job }))?;
     if card.well().is_err() {
         card.lost();
     } else {

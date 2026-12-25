@@ -151,15 +151,8 @@ pub fn ahead(falls: &[&Fall], files: &Files) {
 
 /// The cloth at rest, from what is kept when nothing it depends on changed.
 pub fn fallen(f: &Fall, files: &Files) -> Result<Arc<Fallen>, String> {
-    // On threads of its own, waited for by a plain join. Two parts of an asset may want one cloth
-    // (a pillow and its piping), and a pool's thread that waits for another pool takes up other
-    // work meanwhile: were that the second part, it would wait for itself for ever.
-    kept(key(f, files), || {
-        let n = crate::threads::allowed().min(6);
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build().map_err(|e| format!("no threads for the cloth: {e}"))?;
-        crate::threads::ours(&pool);
-        std::thread::scope(|s| s.spawn(|| pool.install(|| drop(f, files))).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))
-    })
+    // On threads of its own: two parts of an asset may want one cloth (a pillow and its piping).
+    kept(key(f, files), || crate::threads::apart(crate::threads::allowed().min(6), || drop(f, files)).map_err(|e| format!("no threads for the cloth: {e}"))?)
 }
 
 fn kept(key: Key, make: impl FnOnce() -> Result<Arc<Fallen>, String>) -> Result<Arc<Fallen>, String> {

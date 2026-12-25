@@ -72,8 +72,8 @@ fn run_on<R: Send>(n: usize, f: impl FnOnce() -> R + Send) -> R {
     own.install(f)
 }
 
-/// The threads of `pool` work for the call this thread works for: they end with it.
-pub fn ours(pool: &rayon::ThreadPool) {
+/// The threads of `pool` work for the call this thread works for: they end with it. For a thread of no pool ([`apart`]).
+fn ours(pool: &rayon::ThreadPool) {
     let job = crate::jobs::mine();
     pool.broadcast(|_| crate::jobs::hand(job.clone()));
 }
@@ -92,10 +92,21 @@ pub fn once_wide<T: Send + Sync>(slot: &OnceLock<T>, make: impl FnOnce() -> T + 
 }
 
 fn made<T: Send + Sync>(slot: &OnceLock<T>, n: usize, make: impl FnOnce() -> T + Send) -> &T {
-    slot.get_or_init(|| { let job = crate::jobs::mine(); std::thread::scope(|s| s.spawn(|| match rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).build() {
-        Ok(p) => { crate::jobs::hand(job); ours(&p); p.install(make) }
-        Err(e) => panic!("no thread to make it on: {e}"),
-    }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e)) })
+    slot.get_or_init(|| apart(n, make).unwrap_or_else(|e| panic!("no thread to make it on: {e}")))
+}
+
+/// Runs `f` on `n` threads of its own, waited for by a plain join: for whoever holds what others wait for (a slot, a lock) while
+/// it splits its work. All that is asked of the new pool, whose work it does too, is asked by a thread of no pool: a pool's
+/// thread that waits for another pool takes up other work meanwhile, and were that one that waits for what is held here, it
+/// would wait for itself for ever.
+pub fn apart<R: Send>(n: usize, f: impl FnOnce() -> R + Send) -> Result<R, String> {
+    let job = crate::jobs::mine();
+    std::thread::scope(|s| s.spawn(|| {
+        crate::jobs::hand(job);
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(STACK).build().map_err(|e| e.to_string())?;
+        ours(&pool);
+        Ok(pool.install(f))
+    }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))
 }
 
 /// The tightest `cpu.max` from this process's cgroup up to the root, in whole threads (rounded
@@ -179,6 +190,25 @@ mod tests {
             let _ = tell.send(made.load(Ordering::Relaxed));
         });
         assert_eq!(told.recv_timeout(Duration::from_secs(60)), Ok(50), "it waits for itself");
+    }
+
+    /// Twelve things of two parts each that want the same slot, on three threads: what is in it is made by a pool of its own that is
+    /// told whose work it does. A pool's thread that waited for that to be told would take up the second part meanwhile.
+    #[test]
+    fn a_pool_is_told_whose_it_is_without_taking_up_other_work() {
+        use rayon::prelude::*;
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+            for _ in 0..100 {
+                let slots: Vec<OnceLock<u32>> = (0..12).map(|_| OnceLock::new()).collect();
+                pool.install(|| (0..24usize).into_par_iter().with_max_len(1).for_each(|i| {
+                    slots[i / 2].get_or_init(|| apart(2, || 1).unwrap());
+                }));
+            }
+            let _ = tell.send(());
+        });
+        assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(()), "it waits for itself");
     }
 
     #[test]
