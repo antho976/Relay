@@ -478,7 +478,8 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             r.holds.push(HoldRecipe { roll: if stock { -40. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
             if let (true, Some(p)) = (both, other) {
                 // The other hand comes from behind a pole, its fingers round the front; under a stock it is the other way up, clear of the string.
-                let (roll, flip) = if a.weapon == "crossbow" { (-50. * side, true) } else { (-100. * side, false) };
+                // At 44, 50 and 56 degrees just, the first finger goes by a hunting crossbow's edge: 47 is well between them.
+                let (roll, flip) = if a.weapon == "crossbow" { (-47. * side, true) } else { (-100. * side, false) };
                 r.holds.push(HoldRecipe { roll, flip, ..hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(way(p)), Some(if stock || a.weapon == "crossbow" { Kind::Power } else { Kind::Hook })) });
             }
             Ok(())
