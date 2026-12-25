@@ -242,6 +242,8 @@ pub struct Ask<'a> {
     pub trigger: Option<V3>,
     /// Which way of it the palm looks; `axis` then goes out by the thumb just as told.
     pub palm: Option<V3>,
+    /// Where on it the pad of the thumb lies, the thumb along it and not round it.
+    pub thumb: Option<V3>,
     /// Another hand that is on it already, in this hand's space once it is held.
     pub other: Option<&'a dyn Fn(&Held) -> Side>,
 }
@@ -306,7 +308,7 @@ impl Aimed {
         let q = between(self.up, h.thumb);
         let (on, side) = (turn(q, self.on), cross(h.thumb, h.ahead));
         let q = qmul(axis(h.thumb, (-dot(on, side)).atan2(dot(on, h.ahead))), q);
-        let q = norm(qmul(axis(side, (lean.clamp(0., if lean > 60. { 44. } else { 34. }) - lean).to_radians()), q));
+        let q = norm(qmul(axis(side, (lean.clamp(0., if lean > 60. { 56. } else { 34. }) - lean).to_radians()), q));
         let c = add(mul(h.ahead, h.long * 0.80), mul(h.palm, r));
         let mut held = Trs { t: sub(c, turn(q, s.at)), r: q, s: [1.; 3] };
         let high = h.digits[1].as_ref().map_or(0.3 * h.wide, |f| dot(f.at[0], h.thumb));
@@ -334,7 +336,24 @@ impl Aimed {
             if x > best.0 + 0.02 { best = (x, held) }
             if x >= 0.85 { break }
         }
-        best.1
+        self.clear(h, t, best.1, open)
+    }
+
+    /// Ahead until its back no longer goes into the root of the thumb, a centimetre at most.
+    fn clear(&self, h: &Hand, t: &Thing, held: Held, open: &Digits) -> Held {
+        let m = h.moves(open);
+        let web: Vec<V3> = (0..h.skin.len()).filter(|i| h.skin[*i].most() < 2).map(|i| h.point(i, &m)).collect();
+        let deep = |x: f32| -> f32 {
+            let back = Trs::HERE.from(&Trs { t: add(held.t, mul(h.ahead, x)), ..held });
+            web.iter().filter_map(|p| t.far(back.point(*p), 0.03 * h.k)).fold(0f32, |a, b| a.max(-b))
+        };
+        let (mut x, mut now) = (0f32, deep(0.));
+        while now > 0.0015 * h.k && x < 0.010 * h.k {
+            let next = deep(x + 0.001 * h.k);
+            if next > now - 0.0002 * h.k { break }
+            (x, now) = (x + 0.001 * h.k, next);
+        }
+        Trs { t: add(held.t, mul(h.ahead, x)), ..held }
     }
 }
 
@@ -616,7 +635,7 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
         let more: Vec<&Side> = other.iter().collect();
         if ask.trigger.is_some() && kind == Kind::Pistol || ask.palm.is_some() && kind == Kind::Power { wrap(&seen, i, &mut d, &palm, &more) } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
     }
-    if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref(), ask.trigger.is_some()) }
+    if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref(), ask) }
     d
 }
 
@@ -706,7 +725,7 @@ fn bend(seen: &Seen, of: &[usize], d: &mut Digits, kind: Kind, palm: &Side, more
 /// The thumb: five numbers found by least squares, its pad on the thing across from the fingers,
 /// none of it in the thing or in them.
 #[allow(clippy::too_many_arguments)]
-fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits, other: Option<&Side>, held_up: bool) {
+fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits, other: Option<&Side>, ask: &Ask) {
     let h = seen.h;
     let k = h.k;
     let Some(f) = &h.digits[0] else { return };
@@ -723,7 +742,10 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
     let skin: Vec<usize> = { let all: Vec<usize> = f.skin.iter().skip(1).flatten().copied().collect(); let step = all.len().div_ceil(70).max(1); all.into_iter().step_by(step).collect() };
     let pad: Vec<usize> = if f.pad.is_empty() { f.skin[n - 1].clone() } else { f.pad.clone() };
     // Where its pad is to be, about, and which way it is to look there.
+    let held_up = ask.trigger.is_some();
+    let along_it = ask.thumb.filter(|_| ask.seat).map(|p| held.point(p));
     let (goal, looks, pull) = match kind {
+        _ if along_it.is_some() => { let p = along_it.unwrap_or(c); (add(p, mul(h.palm, -0.001 * k * dot(sub(c, p), h.palm).signum())), mul(h.palm, dot(sub(c, p), h.palm).signum()), 1.4) }
         Kind::Pinch if slab(s, k) => {
             // On its other side, over the fingers' middle joints.
             let Some(f) = h.digits[2].as_ref().or(h.digits[1].as_ref()) else { return };
@@ -796,7 +818,10 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
         }
     };
     let mut best: Option<(f32, [f32; 5])> = None;
-    for start in [[46f32, 6., 20., 18., 20.], [58., 24., 40., 30., 30.], [20., -12., 0., 10., 20.]] {
+    // One that lies along it on the hand's own side starts there, beside the first finger.
+    let beside = [[4f32, -8., 0., -2., -4.], [0., 14., 10., 0., 0.], [16., 0., 4., 4., 6.]];
+    let round = [[46f32, 6., 20., 18., 20.], [58., 24., 40., 30., 30.], [20., -12., 0., 10., 20.]];
+    for start in if along_it.is_some() && dot(looks, h.palm) > 0. { beside } else { round } {
         let mut x = start;
         let mut now = f32::MAX;
         for led in [true, false] {

@@ -71,11 +71,13 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     let (b, from) = g.bench();
     let at = |n: &str| b.points.iter().find(|p| p.name == n).map(|p| place(p.at, from));
     let (s, c) = b.lean.to_radians().sin_cos();
+    let side = if crate::rig::hand::side_of(&h.hand) == Some(0) { -1. } else { 1. };
     if !f.holds.iter().any(|o| o.trigger.is_some()) {
         h.kind = Some(crate::rig::grip::Kind::Pistol);
         h.axis = h.axis.or(Some([0., -s, c]));
         h.trigger = h.trigger.or(at("finger"));
         h.sight = at("aim");
+        h.thumb = h.thumb.or(at("thumb").map(|[x, y, z]| [x * side, y, z]));
         return Ok(());
     }
     h.what = Some(bone);
@@ -83,10 +85,11 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     h.at = h.at.or(at("grip_off"));
     // A handle that stands is taken from its side; what lies along the barrel from below.
     let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
-    let side = if crate::rig::hand::side_of(&h.hand) == Some(0) { -1. } else { 1. };
     // The hand comes from behind and beside, so its fingers go round slantwise.
     // On another hand's fingers it lies slantwise too, its thumb ahead.
-    h.axis = h.axis.or(Some(if stands && !g.has("foregrip") { [0., -0.42, 0.91] } else if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
+    h.axis = h.axis.or(Some(if stands && !g.has("foregrip") { [0., -0.62, 0.785] } else if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
+    // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
+    if !g.has("foregrip") { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y, z])) }
     h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
     Ok(())
 }

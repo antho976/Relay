@@ -56,7 +56,7 @@ pub fn round(s: &Scene, k: usize, along: V3, r: f32, lay: Lay) -> Option<Taken> 
     let mid = add(mul(turn(q, h.ahead), h.long * 0.92), mul(turn(q, h.palm), 0.012 * h.k + r));
     let own = inv(q);
     let now = Trs { t: turn(own, mid), r: own, s: [1.; 3] };
-    let ask = Ask { kind: Some(Kind::Power), at: [0.; 3], axis: Some(along), roll: 0., flip: false, up: Some(mul(along, if dot(turn(q, h.thumb), along) < 0. { -1. } else { 1. })), now, seat: true, trigger: None, palm: None, other: None };
+    let ask = Ask { kind: Some(Kind::Power), at: [0.; 3], axis: Some(along), roll: 0., flip: false, up: Some(mul(along, if dot(turn(q, h.thumb), along) < 0. { -1. } else { 1. })), now, seat: true, trigger: None, palm: None, thumb: None, other: None };
     let g = grip::grip(h, &t, &ask);
     let hand = grip::hand_at(h, &g.held, &Trs::HERE);
     Some(Taken { at: Held { at: hand.t, q: norm(qmul(hand.r, inv(h.rest.r))) }, shut: g.digits, open: g.open })

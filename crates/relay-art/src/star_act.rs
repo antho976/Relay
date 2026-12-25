@@ -48,7 +48,7 @@ pub fn figure_acts(builder: &mut MethodsBuilder) {
         let heap = eval.heap();
         let v3 = |n: &str| b.get(n).map(|_| b.v3(n, [0.; 3], heap)).transpose();
         let gun = b.get("what").and_then(crate::star_gun::gun_of);
-        let mut h = HoldRecipe { hand: hand_named(&b, "hand")?, what: if gun.is_some() { None } else { b.get("what").map(|_| b.string("what", "")).transpose()? }, at: v3("at")?, axis: v3("axis")?, trigger: v3("trigger")?, palm: v3("palm")?, sight: None, kind: kind_of(&b)?, roll: b.f64("roll", 0.)?, flip: b.bool("flip", false)?, seat: b.bool("seat", true)?, pose: None, span: Span::default() };
+        let mut h = HoldRecipe { hand: hand_named(&b, "hand")?, what: if gun.is_some() { None } else { b.get("what").map(|_| b.string("what", "")).transpose()? }, at: v3("at")?, axis: v3("axis")?, trigger: v3("trigger")?, palm: v3("palm")?, thumb: None, sight: None, kind: kind_of(&b)?, roll: b.f64("roll", 0.)?, flip: b.bool("flip", false)?, seat: b.bool("seat", true)?, pose: None, span: Span::default() };
         if h.axis.is_some_and(|a| a.iter().map(|x| x * x).sum::<f64>() < 1e-12) { anyhow::bail!("grip() `axis` is a way, such as (0, 0, 1)") }
         on(this, eval, |f, span| { if let Some(g) = &gun { crate::star_gun::held(g, f, &mut h)? } f.holds.push(HoldRecipe { span, ..h }); Ok(()) })?;
         Ok(this)
@@ -93,7 +93,7 @@ pub fn figure_acts(builder: &mut MethodsBuilder) {
         let mut all = vec![hand.clone()];
         if b.bool("both", false)? { all.extend(crate::rig::check::twin(&hand)) }
         on(this, eval, |f, span| {
-            f.holds.extend(all.into_iter().map(|hand| HoldRecipe { hand, what: None, at: None, axis: None, trigger: None, palm: None, sight: None, kind: None, roll: 0., flip: false, seat: true, pose: Some(pose.clone()), span: span.clone() }));
+            f.holds.extend(all.into_iter().map(|hand| HoldRecipe { hand, what: None, at: None, axis: None, trigger: None, palm: None, thumb: None, sight: None, kind: None, roll: 0., flip: false, seat: true, pose: Some(pose.clone()), span: span.clone() }));
             Ok(())
         })?;
         Ok(this)

@@ -77,7 +77,7 @@ impl<'a> Aim<'a> {
         let eye = match find(["eye_l", "eye_r"][k]) { Some(j) => (head, d.rest[j].t), None => (head, add(d.rest[head].t, [0.032 * size * side_of, -0.085 * size, 0.075 * size])) };
         // The hollow is inside the shoulder's joint and a little below it, on the front.
         let top = d.rest[arm[0]].t;
-        let mid = [top[0] - 0.050 * size * side_of, 0., top[2] - 0.020 * size];
+        let mid = [top[0] - 0.050 * size * side_of, 0., top[2] - 0.055 * size];
         let trunk = |v: usize| !motion::under(f, f.skin[v][0].0 as usize, arm[1]) && !motion::under(f, f.skin[v][0].0 as usize, head);
         let every = |mut v: Vec<usize>, n: usize| { let s = v.len().div_ceil(n).max(1); v = v.into_iter().step_by(s).collect(); v };
         let p = &f.mesh.positions;
@@ -89,7 +89,7 @@ impl<'a> Aim<'a> {
         let face: Vec<usize> = every((0..p.len()).filter(|v| { let q = p[*v]; motion::under(f, f.skin[*v][0].0 as usize, head) && q[0] * side_of > -0.02 * size && q[2] < e[2] - 0.012 * size && q[2] > e[2] - 0.125 * size && q[1] < d.rest[head].t[1] + 0.02 * size }).collect(), 60);
         // One held by its front too is nearer the body than one in two hands together.
         let ahead = mesh.positions.iter().map(|p| dot(at(*p), back)).fold(f32::MIN, f32::max);
-        let out = if d.two.is_some() && ahead > 0.30 * size { 0.68 } else { 0.90 };
+        let out = if d.two.is_some() && ahead > 0.30 * size { 0.60 } else { 0.90 };
         Some(Aim { d, k, set, sight, butt, out, eye, hollow, face, thing: grip::Thing::new(&mesh), own: wrist })
     }
 
@@ -140,12 +140,12 @@ impl<'a> Aim<'a> {
                 let b = turn(q, b);
                 let m = -SIGN[self.k];
                 let top = g[d.arms[self.k].map_or(0, |a| a[0])].t;
-                let (x, z) = (top[0] + (0.050 * size + w[9] * 0.01) * m, top[2] - 0.020 * size + w[10] * 0.01);
+                let (x, z) = (top[0] + (0.044 * size + w[9] * 0.01) * m, top[2] - 0.062 * size + w[10] * 0.01);
                 // As far ahead as the skin it lies on.
                 let mut y = f32::MAX;
                 for v in &self.hollow { let p = self.skin(&moved, *v); if (p[0] - x).abs() < 0.022 * size && (p[2] - z).abs() < half.max(0.03) { y = y.min(p[1]) } }
                 if y == f32::MAX { y = top[1] - 0.06 * size; off += 20. }
-                sub([x, y + 0.006 * size, z], b)
+                sub([x, y + 0.013 * size, z], b)
             }
             None => {
                 // Straight before the eye, as far as the arm likes.
@@ -172,8 +172,8 @@ impl<'a> Aim<'a> {
     fn solve(&mut self) -> Set {
         let long = self.butt.is_some();
         // How it is easiest, and how far each of it goes as readily as the rest.
-        let easy: Way = if self.d.two.is_none() { [34., 5., 8., 0., 2., 6., 2., 0., -2., 0., 0.] } else if long { [-22., 10., -4., -2., 6., 10., 12., -4., -9., 0., 0.] } else { [-8., 8., 0., 0., 3., 9., 5., 0., -3., 0., 0.] };
-        let give: Way = [12., 6., 8., 5., 6., 7., 8., 7., 7., 1.2, 2.2];
+        let easy: Way = if self.d.two.is_none() { [34., 5., 8., 0., 2., 6., 2., 0., -2., 0., 0.] } else if long { [-22., 10., -4., -2., 6., 10., 12., -4., -9., 0., 0.] } else if self.out < 0.7 { [-14., 13., -2., 0., 5., 10., 9., -2., -6., 0., 0.] } else { [-8., 8., 0., 0., 3., 9., 5., 0., -3., 0., 0.] };
+        let give: Way = [12., 6., 8., 5., 6., 7., 8., 7., 7., 1.2, 1.4];
         let most: Way = [26., 12., 16., 12., 16., 14., 20., 18., 22., 3.5, 5.5];
         let cost = |w: &Way, close: bool| self.at(w, close).1 + (0..11).map(|i| ((w[i] - easy[i]) / give[i]).powi(2)).sum::<f32>() * 0.25;
         let mut w = easy;
@@ -214,11 +214,11 @@ impl<'a> Aim<'a> {
                 let elbow = -14. + 2.5 * i as f32;
                 let Some(w) = d.held_so(k, [az, el, far, elbow], q) else { return };
                 let over = |x: f32, lo: f32, hi: f32| ((lo - x).max(x - hi).max(0.) / 9.).powi(2);
-                let c = over(w[0], -42., 50.) + over(w[1], -28., 18.) + over(w[2], -70., 72.) + 0.4 * ((elbow - told_) / 20.).powi(2) + (w[0] / 50.).powi(2) + (w[2] / 80.).powi(2);
+                let c = over(w[0], -42., 50.) + over(w[1], -28., 18.) + over(w[2], -70., 72.) + 0.4 * ((elbow - told_) / 20.).powi(2) + ((elbow - told_ - 14.).max(0.) / 9.).powi(2) + (w[0] / 50.).powi(2) + (w[2] / 80.).powi(2);
                 if c < best { best = c; s.arm[k] = [az, el, far, elbow]; s.wrist[k] = w; s.aim[k][4] = 0. }
             }
         };
-        put(k, wrist, q, if long { 34. } else { 14. }, &mut s);
+        put(k, wrist, q, if long { 34. } else if self.out < 0.7 { 28. } else { 14. }, &mut s);
         // The other hand where it is on it.
         if let Some(h) = d.f.holds.iter().find(|h| h.hand.side != k && h.on.as_ref().is_some_and(|o| o.follows)) {
             if let Some(on) = &h.on {

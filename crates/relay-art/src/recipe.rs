@@ -653,6 +653,9 @@ pub struct HoldRecipe {
     /// Which way of it the palm looks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub palm: Option<[f64; 3]>,
+    /// Where the thumb lies along the side of a gun.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<[f64; 3]>,
     /// Where an eye is behind the sights of a gun.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sight: Option<[f64; 3]>,

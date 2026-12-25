@@ -150,7 +150,7 @@ fn one(f: &mut Figure, r: &HoldRecipe) -> Result<Hold, String> {
         let back = held.then(&Trs::HERE.from(&on.grip.held));
         o.hand.wall_in(&m, &back)
     };
-    let ask = Ask { kind: r.kind, at, axis: way, roll: r.roll as f32, flip: r.flip, up: Some(super::math::turn(g[holder].r, if holder == joint { [0., -1., 0.] } else { [0., 0., 1.] })), now, seat: r.seat, trigger: r.trigger.map(|p| base.point(v3(p))), palm: r.palm.map(|p| super::math::turn(base.r, v3(p))), other: if follows && other.is_some() { Some(&wall) } else { None } };
+    let ask = Ask { kind: r.kind, at, axis: way, roll: r.roll as f32, flip: r.flip, up: Some(super::math::turn(g[holder].r, if holder == joint { [0., -1., 0.] } else { [0., 0., 1.] })), now, seat: r.seat, trigger: r.trigger.map(|p| base.point(v3(p))), palm: r.palm.map(|p| super::math::turn(base.r, v3(p))), thumb: r.thumb.map(|p| base.point(v3(p))), other: if follows && other.is_some() { Some(&wall) } else { None } };
     let grip = grip::grip(&hand, &thing, &ask);
     let mut grip = grip;
     let sight = r.sight.filter(|_| !follows && r.seat).map(|p| grip.held.point(base.point(v3(p))));
