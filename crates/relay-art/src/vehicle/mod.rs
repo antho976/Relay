@@ -104,7 +104,9 @@ fn leeway(bone: &str, m: rig::M) -> f64 {
 /// A part with no more triangles than it takes to stay within `off` of what was drawn. Little things keep all they have.
 fn thinned(m: Mesh, bone: &str, of: rig::M, off: f64) -> Mesh {
     if off < 1e-6 || m.faces() < 40 { return m }
-    crate::solid::fewer(&m, 12, (off * leeway(bone, of)) as f32).unwrap_or(m)
+    // A ram's halves and a cable keep their length however few there are to be: they have to reach.
+    let most = if bone.starts_with("ram_") || bone.starts_with("rod_") { 0.004 } else { f64::MAX };
+    crate::solid::fewer(&m, 12, (off * leeway(bone, of)).min(most) as f32).unwrap_or(m)
 }
 
 /// How far that has to be for all of it to have `want` triangles: the same everywhere, so they stay where there is shape; and how many are left.
