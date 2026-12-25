@@ -26,7 +26,18 @@ pub fn blocked(h: &HumanRecipe) -> Head {
     // Weight past the usual hangs on it, laid by `fat`.
     let cheeks = h.fat.iter().filter(|f| matches!(f.at.as_str(), "cheeks" | "all")).map(|f| f.much).fold((h.weight - 1.).max(0.), f64::max) as f32;
     let heavy = (h.weight.min(1.) as f32 - 0.5) * 2. + 0.6 * cheeks.min(1.);
-    super::brute::pressed(h, head(base(), &Like { face: &|n| h.face(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) }))
+    let mut made = head(base(), &Like { face: &|n| h.face(n) + h.born(n), masc: h.masc as f32, old: h.old(), young: h.young(), heavy: heavy.max(0.), lean: (-heavy).max(0.) });
+    if super::brute::of(&h.kind).is_none() { rest(&mut made, h) }
+    super::brute::pressed(h, made)
+}
+
+/// A living face at rest is not a slack one: the corners of its mouth are held, its lower lids stand up to the eye, and
+/// the lids and the brow bear a little on what it looks at; one is a little merrier than the next.
+fn rest(h: &mut Head, who: &HumanRecipe) {
+    let (b, masc, old) = (base(), who.masc as f32, who.old());
+    let die = |k: i32| crate::tex::noise::unit(crate::tex::noise::hash(k, 3, 29, who.own()));
+    let all = [("smile", 0.045 + 0.085 * die(1) - 0.02 * old), ("squint", 0.08 + 0.12 * die(2)), ("brow_down", 0.10 * die(3) + 0.08 * masc)].map(|(n, by)| (feel(b, h, n), by));
+    for (i, p) in h.on.iter_mut().enumerate() { all.iter().for_each(|(d, by)| *p = add(*p, mul(d[i], *by))) }
 }
 
 /// Where a head's middle is on its body, and the length of its centimetre.

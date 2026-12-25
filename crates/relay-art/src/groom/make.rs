@@ -32,6 +32,9 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let s = coat.as_ref().map_or(s, |c| c.style(s));
     let first: Vec<V3> = r.lines.iter().map(|l| l[0]).collect();
     // ---- where it grows
+    // A brow is narrower than the faces under it are wide, and none of their corners may lie in it: they are taken from all
+    // round it, and what grows is asked at each root.
+    let brow = matches!(s.comb, Comb::Brow) && head.face().is_some() && r.on.is_none() && r.lines.is_empty() && coat.is_none();
     let skin = if let Some(c) = &coat {
         let mat = bare.mesh.u32s("mat").unwrap_or_default();
         let furry: Vec<bool> = bare.mats.iter().map(|m| matches!(m.as_str(), "Skin" | "Head")).collect();
@@ -47,7 +50,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
             return Err(format!("{} grows on the face human() makes; elsewhere draw it: lines=[[..]]", r.kind));
         }
         Skin::new(bare, may, |p| {
-            let mut much = if s.is_scalp() { if r.lines.is_empty() || head.face().is_some() { head.scalp(p) } else { 1. } } else if matches!(s.comb, Comb::Lash) { 0. } else { head.grows(&r.kind, p) };
+            let mut much = if s.is_scalp() { if r.lines.is_empty() || head.face().is_some() { head.scalp(p) } else { 1. } } else if matches!(s.comb, Comb::Lash) { 0. } else if brow { f32::from(u8::from(head.by_brows(p))) } else { head.grows(&r.kind, p) };
             // Closer along a parting and behind the hairline, where one looks into it.
             if s.comb == Comb::Part && r.lines.is_empty() && much > 0. {
                 let l = head.l(p);
@@ -70,15 +73,20 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let full = if s.is_scalp() { 0.062 * (cm as f64 / 0.01).powi(2) } else { skin.area() };
     // Lashes stand in four lines, not on a piece of skin: about so much is round them.
     let area = if lash { 1.5 * (cm as f64).powi(2) } else { skin.area() };
-    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { 0.6 + 0.8 * head.brows as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
+    let many = if s.strands > 0 { if lash { s.strands as f64 } else { s.strands as f64 * (area / full).min(1.3) * if matches!(s.comb, Comb::Brow) { 0.7 + 1.1 * head.brows as f64 } else { 1. } } } else { area * 1e4 * 95. / (s.wide as f64 / 40.) };
     if many > MOST as f64 {
         return Err(format!("{:.0} strands is more than a figure is given ({MOST}): thick={:.2}, or on= a smaller part of it", many, MOST as f64 / many * 0.95));
     }
     let many = many as usize;
     // ---- guides
     let mut seeds = if lash { lashes(&head, bare)? } else { skin.spread(s.apart * cm, r.seed.wrapping_add(1)) };
-    // A brow is narrower than the faces under it are wide: what grows is asked at each root, not only at their corners.
-    let brow = matches!(s.comb, Comb::Brow) && head.face().is_some() && r.on.is_none() && r.lines.is_empty() && coat.is_none();
+    let strewn = |many: usize, salt: u32| -> Vec<Seed> {
+        if !brow { return skin.scatter(many, r.seed.wrapping_add(salt)) }
+        let mut on: Vec<Seed> = skin.scatter(many * 24, r.seed.wrapping_add(salt)).into_par_iter().enumerate().filter(|(i, x)| luck(r.seed, *i as u32, 91) < head.grows(&r.kind, x.at)).map(|x| x.1).collect();
+        // Evenly fewer: they come in the order of the faces they stand on.
+        if on.len() > many { let all = on.len(); on = (0..many).map(|i| on[i * all / many]).collect() }
+        on
+    };
     if brow {
         let on: Vec<Seed> = seeds.iter().filter(|x| head.grows(&r.kind, x.at) > 0.).cloned().collect();
         if on.len() > 8 { seeds = on }
@@ -93,12 +101,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let n = s.points;
     // ---- strands, and the locks they are of
     let ropes = s.rope > 0. && !matches!(s.comb, Comb::Knot(_));
-    let own = if lash { fan(&seeds, many, r.seed) } else if brow {
-        let mut on: Vec<Seed> = skin.scatter(many * 4, r.seed.wrapping_add(2)).into_par_iter().enumerate().filter(|(i, x)| luck(r.seed, *i as u32, 91) < head.grows(&r.kind, x.at)).map(|x| x.1).collect();
-        // Evenly fewer: they come in the order of the faces they stand on.
-        if on.len() > many { let all = on.len(); on = (0..many).map(|i| on[i * all / many]).collect() }
-        on
-    } else { skin.scatter(many, r.seed.wrapping_add(2)) };
+    let own = if lash { fan(&seeds, many, r.seed) } else { strewn(many, 2) };
     let at: Vec<V3> = seeds.iter().map(|s| s.at).collect();
     // Hair of the lower jaw goes by the lower jaw's, however close the lips lie.
     let jaw = f.joints.iter().position(|j| plain(&j.name) == "jaw").filter(|_| coat.is_some()).map(|j| j as u16);
@@ -129,7 +132,7 @@ pub fn grow(r: &GroomRecipe, f: &Figure, bare: &Figure, human: Option<&crate::ri
     let large = if s.locks[0] == 0 { ((area / ((s.long * 0.45 * cm) as f64).powi(2)) as usize).clamp(4, 60_000) } else { count(1.).max(1) };
     let small = (large * s.locks[1].max(1) as usize).min(150_000);
     let centres = |many: usize, salt: u32| -> Vec<Root> {
-        let seeds = if lash { fan(&seeds, many, salt) } else { skin.scatter(many, r.seed.wrapping_add(salt)) };
+        let seeds = if lash { fan(&seeds, many, salt) } else { strewn(many, salt) };
         seeds.par_iter().map(|x| led(x.at, below(x).or_else(|| of(x.at)))).collect()
     };
     let (mut big, mut little) = if ropes { (Vec::new(), Vec::new()) } else { (centres(large, 3), centres(small, 4)) };

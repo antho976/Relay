@@ -567,7 +567,7 @@ mats      {"MatName" | "*": what}. what: "#hex", a stuff by name ("Gold", "Frost
           Glass: {"glass":1,"color":"#dff5ee","depth":.6} has that colour through .6 m of it; "thin":True is a pane with no
           thickness. tile="T_Stone": a tex.tile of this recipe, at its own size; a color, like or rough beside it keeps only its
           bumps. Floors take it too. A hollow in glass is a body inside with {"glass":1,"ior":1}. soft: metres light goes under skin, wax, jade.
-light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft hero forge moon crypt none,
+light     studio (default: dark round it, clean shines) product (white, soft) icon day sunset night soft (a window) even (from no side: sprites) hero forge moon crypt none,
           or {preset, power, turn}. A set stands round the camera and grows with the subject.
 lights    up to 16, watts as in Blender: {"area":at,"to":at,"size":m|[w,h],"round":False,"power":W,"color":c}
           {"ball":at,"r":m} {"spot":at,"to":at,"angle":deg,"soft":0..1} {"sun":way to it,"angle":deg,"power":W/m2}. seen: in the picture too.
@@ -613,11 +613,12 @@ cloth.rect(w, h, lay=None)     lay: lambda u, v: (x, y, z), where the place u me
 cloth.sheet(outer, holes, lay=None)   any 2D outline: a drape cut to a neckline, a pennant. lay narrower than it is cut: folds
 cloth.curtain(w, h, span=w/2, folds=N)   w of cloth gathered into span along x, hung from the origin down h
 cloth.pillow(w, h, fill=.8, pucker=.1)   cloth.cushion(w, d, h, r=.05, fill=1.12, pucker=.03)   pucker: seams drawn in
-cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl. On a Figure or a solid.
+cloth.wear(kind, on=f)         shirt tshirt jacket coat vest dress trousers shorts skirt kilt cowl apron shawl (waistcoat breeches gown greatcoat.. too). On a Figure or a solid.
     cowl: over the shoulders and arms as one, down to sleeve= along the arm; with hood="up" a hood and its cape
     apron: a bib on a strap round the neck, tied behind in a bow, gathered at the waist (skirt=.3, more cloth; fabric="leather" is flat), down to
       leg=; neck=-1 has no bib.   shawl: round the shoulders, a point behind (leg=, how low), its ends crossed on the breast. On over what is worn
 cloth.cape(h, on=f)   cloth.tabard(h, on=f, w=.32, top="waist"|"chest", back=False)   cloth.veil(h, on=f)   over whatever is worn
+    a leather tabard longer than .6 from the chest is cut as a smith's apron, as wide as he is, and tied (w= is not read; flare= or face= keeps it a hung piece)
 cloth.scarf(h=.42, on=f, w=, folds=5)   a ring of cloth bunched up round the neck; round="spine_02", h=.2 is a sash; w: metres round it
 cloth.hang(h, along=["upperarm_l+0,.03,.05", "neck_01+0,.09,0", ..], on=f, w=, flare=0, face=)   any other: a sash, a loincloth, a banner. On a Figure only: a tent is world.prop("tent").
     along: places its top goes through, "pelvis:.1@-46" too, brought out of the body if they are in it. w: more than the line stands in folds.

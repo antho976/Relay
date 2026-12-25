@@ -303,7 +303,7 @@ impl Skin {
             for _ in 0..if i < 2 { 6 } else { 2 } {
                 if !self.close(&want, &mut stay) { break }
             }
-            self.turn(i + 2 >= rounds);
+            self.turn(i + 2 >= rounds, &stay);
             self.relax(f, size, &stay, quick.then_some((&want[..], i + 2 < rounds)));
             if i < 3 {
                 self.compact();
@@ -443,7 +443,7 @@ impl Skin {
     }
 
     /// Turns edges so that points have six neighbours, or, at the `last`, so that corners are wide.
-    fn turn(&mut self, last: bool) {
+    fn turn(&mut self, last: bool, stay: &[bool]) {
         let mut on: Vec<((u32, u32), u32)> = self.tris.par_iter().enumerate().flat_map_iter(|(t, v)| (0..3).map(move |k| (edge(v[k], v[(k + 1) % 3]), t as u32))).collect();
         on.par_sort_unstable();
         let mut many = vec![0i32; self.at.len()];
@@ -463,7 +463,7 @@ impl Skin {
         }
         let mut hot = vec![false; self.tris.len()];
         for ((a, b), t, u) in pairs {
-            if hot[t as usize] || hot[u as usize] {
+            if hot[t as usize] || hot[u as usize] || stay[a as usize] && stay[b as usize] {
                 continue;
             }
             let other = |t: u32| self.tris[t as usize].into_iter().find(|v| *v != a && *v != b);

@@ -187,6 +187,31 @@ pub fn twinned(more: &[More], whose: &str) -> Result<(), String> {
 /// About how many triangles the brow and the lashes of a head made of the field have on one side.
 const FIELD_BROWS: usize = 150;
 
+/// How far a place is over a cut.
+type Cut<'a> = dyn Fn(V3) -> f32 + Sync + 'a;
+
+/// What of a body's triangles is whose: of all the head's, and of the rest the hands' and the feet's.
+struct Shares {
+    head: f32,
+    hand: f32,
+    foot: f32,
+}
+
+impl Shares {
+    fn of(tris: u32, folds: bool) -> Shares {
+        // By how large the parts of a usual body are where each has triangles as large as its place asks for.
+        const AT: [(f32, [f32; 3]); 10] = [(4e3, [0.443, 0.266, 0.218]), (6e3, [0.40, 0.266, 0.218]), (8e3, [0.417, 0.266, 0.218]), (12e3, [0.47, 0.266, 0.217]), (16e3, [0.474, 0.292, 0.235]), (25e3, [0.476, 0.332, 0.261]), (40e3, [0.36, 0.33, 0.244]), (60e3, [0.335, 0.33, 0.244]), (120e3, [0.32, 0.242, 0.244]), (160e3, [0.317, 0.178, 0.181])];
+        let x = (tris as f32).clamp(AT[0].0, AT[AT.len() - 1].0);
+        let i = (1..AT.len() - 1).find(|i| x < AT[*i].0).unwrap_or(AT.len() - 1);
+        let (a, b) = (AT[i - 1], AT[i]);
+        let t = (x / a.0).ln() / (b.0 / a.0).ln();
+        let [head, hand, foot] = std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t);
+        // Rolls of flesh with creases between them take more than a smooth trunk.
+        let k = if folds { 0.62 } else { 1. };
+        Shares { head, hand: hand * k, foot: foot * k }
+    }
+}
+
 /// How much a figure of so many triangles spends on what is small: 0 in the smallest, 1 where they are plenty.
 fn plenty(tris: u32) -> f32 { ((tris as f32 - 5e3) / 9e3).clamp(0., 1.) }
 
@@ -275,7 +300,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     let k = len(sub(b.at("middle_01_l"), wrist)) / 0.0855;
     let hand_at = add(wrist, mul(long, -0.014 * k));
     let foot_z = ankle[2] + 0.012 * s;
-    let (lo, hi) = f.bounds();
+    let (lo, hi) = bare.bounds();
     let cell = if h.tris > 120_000 { 0.0043 } else { 0.0052 } * s;
     let std = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     let room = |lo: V3, hi: V3, cell: f32| Room { at: [-2. * cell, lo[1], lo[2]], axes: std, size: [hi[0] + 2. * cell, hi[1] - lo[1], hi[2] - lo[2]], cell };
@@ -327,21 +352,20 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         });
     });
     let mut skin = std::mem::take(body);
-    let [top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
-    if headed && !caged { skin.sew(top, &at_neck, cell * 1.5).map_err(|e| neck_fault(h, e))? }
+    let [field_top, hand, foot] = others else { return Err("a part of the body was not made".into()) };
     // Its rim is looked for about the wrist alone: under a long arm the same plane goes on through the ankle's.
-    let at_wrist = |p: V3| if len(sub(p, wrist)) < 0.16 * k.max(s) { at_hand(p) } else { f32::MAX };
-    if armed { skin.sew(hand, &at_wrist, cell * 1.5).map_err(|e| format!("wrist: {e}: does its hand touch something of it? arms= or hands= nearer to 1, or another weight=, parts them"))? }
-    skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
+    let at_wrist = |p: V3| if armed && len(sub(p, wrist)) < 0.16 * k.max(s) { at_hand(p) } else { -1. };
     // ---- even triangles, as many as were asked for
     let e = face.eye;
-    let mut spots = vec![
+    let mut spots = if caged { Vec::new() } else { vec![
         (add(e, [0., -face.lid * 0.8, 0.]), face.lid * 1.0, 0.21 * cm),
         (face.mouth[1], 1.3 * cm, 0.19 * cm),
         (face.mouth[0], 0.8 * cm, 0.19 * cm),
         (add(face.nose, [0.5 * cm, 0.7 * cm, -0.3 * cm]), 1.3 * cm, 0.32 * cm),
         (face.p(3.0, -7.5, -3.), 6.0 * cm, 0.62 * cm),
         (face.p(0., 0.5, 2.), 12. * cm, 1.15 * cm),
+    ] };
+    spots.extend([
         (add(wrist, mul(long, 0.045 * k)), 0.045 * k, 0.0066 * k),
         (wrist, 0.03 * k, 0.0085 * k),
         (add(b.at("ball_l"), [0., -0.01 * s, 0.]), 0.055 * s, 0.0085 * s),
@@ -350,10 +374,10 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         if h.tris > 25_000 { (elbow, 0.045 * s, 0.0088 * s) } else { (elbow, 0.03 * s, 0.0125 * s) },
         (b.at("calf_l"), 0.04 * s, 0.015 * s),
         (b.at("upperarm_l"), 0.05 * s, 0.017 * s),
-    ];
-    for t in [0., 0.35, 0.7, 1.] {
+    ]);
+    if !caged { for t in [0., 0.35, 0.7, 1.] {
         spots.push((face.p(face.cm_of(face.ear)[0] + 0.9, 2.2, (-2.6 + 5.4 * t) * face.ear_size), 0.9 * cm * face.ear_size, 0.34 * cm));
-    }
+    } }
     for n in ["thumb", "index", "middle", "ring", "pinky"] {
         for i in 1..=3 {
             spots.push((b.at(&format!("{n}_0{i}_l")), 0.016 * k, 0.0048 * k));
@@ -375,7 +399,6 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
     }
     // A body of few triangles is one seen from afar: its fingers and toes do not take what its back needs.
     let far = (22_000. / h.tris as f32).sqrt().clamp(1., 1.3);
-    let (wrist, ankle) = (b.at("hand_l"), b.at("foot_l"));
     for x in spots.iter_mut().filter(|x| x.0[2] < ankle[2] + 0.03 * s || h.has("arms") && x.0[0] > wrist[0] - 0.04 * s) { x.2 *= far }
     // One of very many is made to be baked: the muscles of its back are to be in it, and its fingers have enough.
     let baked = ((h.tris as f32 - 60_000.) / 140_000.).clamp(0., 1.);
@@ -395,17 +418,48 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         let lashed = h.brows && !h.bare_lid;
         [&eye, &upper, &lower, &tongue, &gums[0], &gums[1]].iter().map(|s| s.tris.len()).sum::<usize>() + strips + grown.as_ref().map_or(if lashed { FIELD_BROWS } else { 0 }, |(c, l)| c.tris.len() + if lashed { l.0.tris.len() } else { 0 })
     };
-    let want = (h.tris as f32 / 2. - aside as f32).max(1250.);
-    // A head of its own has its triangles before the body has: what is left is the body's.
-    let share = 0.29 + 0.05 * ((h.tris as f32 - 6e3) / 6e3).clamp(0., 1.) + 0.07 * ((h.tris as f32 - 12e3) / 12e3).clamp(0., 1.);
-    let top = cast.as_ref().map(|c| cast::Top::of(c, (want * share).min(3600. + 0.11 * want + 0.2 * (want - 20e3).max(0.)).max(480.) as usize));
-    let want = top.as_ref().map_or(want, |t| (want - t.count() as f32).max(want * 0.5));
-    sizes.rim = top.as_ref().map_or(0., |t| t.apart(&at_neck));
+    let share = Shares::of(h.tris, h.weight > 1. || h.fat.iter().any(|f| !matches!(f.at.as_str(), "chins" | "jowls" | "cheeks")));
+    let half = h.tris as f32 / 2.;
+    // A head made of the cage has its triangles before the body has, and of what is the head's alone.
+    let top = cast.as_ref().map(|c| cast::Top::of(c, (half * share.head - aside as f32).max(480.) as usize));
+    // Each part of the body is made even by itself, out of triangles of its own: what one of them is changes nothing of the
+    // others. What lies along its cuts is left as fine as it was cut, for the next step.
+    let along: [&Cut; 3] = [&at_neck, &at_wrist, &at_foot];
+    let wide = [0.045 * s, 0.024 * k, 0.030 * s];
+    let is = [true, there[2], true, there[1]];
+    let full = there[2] && headed && h.without.is_empty();
+    let count = [&skin, &*hand, &*foot, &*field_top].map(|x| x.count(&|p| sizes.at(bare, p, 0.)));
+    let given = if !full || brute.is_some() {
+        // What lacks a part, or is of other measures than a person's, shares out as its parts are large.
+        let left = half * if !headed || !caged { 1. } else { 1. - share.head } - if caged { 0. } else { aside as f32 };
+        let all = (0..4).map(|i| if is[i] { count[i] } else { 0. }).sum::<f32>();
+        count.map(|c| left.max(1000.) * c / all)
+    } else {
+        let left = half * (1. - share.head);
+        [left * (1. - share.hand - share.foot), left * share.hand, left * share.foot, (half * share.head - aside as f32).max(480.)]
+    };
     // Evened out it has some more than its area says.
-    let by = (1.08 * skin.count(&|p| sizes.at(&f, p, at_neck(p).abs())) / want).sqrt();
-    let size = |p: V3| sizes.at(&f, p, at_neck(p).abs()) * by;
+    let by: [f32; 4] = std::array::from_fn(|i| (1.08 * count[i] / given[i]).sqrt());
+    let quick = h.tris > 120_000 || sizes.folds;
+    let mut parts = [(&mut skin, 0usize), (hand, 1), (foot, 2), (field_top, 3)];
+    parts.par_iter_mut().filter(|(_, i)| is[*i]).for_each(|(x, i)| {
+        let raw = x.at.iter().filter(|p| (0..3).any(|k| (k > 0 || headed) && along[k](**p).abs() < 0.3 * wide[k])).map(|p| p.map(f32::to_bits)).collect();
+        x.even(bare, &|p| sizes.at(bare, p, 0.) * by[*i], 9, &raw, quick);
+    });
+    // Then they are sewn together, and only the skin along the seams is made even again, its size running from the one's to the other's.
+    if headed && !caged { skin.sew(field_top, &at_neck, cell * 1.5).map_err(|e| neck_fault(h, e))? }
+    if armed { skin.sew(hand, &at_wrist, cell * 1.5).map_err(|e| format!("wrist: {e}: does its hand touch something of it? arms= or hands= nearer to 1, or another weight=, parts them"))? }
+    skin.sew(foot, &at_foot, cell * 1.5).map_err(|e| format!("ankle: {e}"))?;
+    sizes.rim = top.as_ref().map_or(0., |t| t.apart(&at_neck));
+    let size = |p: V3| {
+        let mut to = by[0];
+        for (k, i) in [(0, 3), (1, 1), (2, 2)] { if is[i] { to += (by[i] - to) * bust::ease(along[k](p).min(1.) / wide[k] * 0.5 + 0.5) } }
+        sizes.at(bare, p, if headed { at_neck(p).abs() } else { 0. }) * to
+    };
     let stay = match &top { Some(t) => t.sew(&mut skin, &at_neck, cell * 1.8).map_err(|e| neck_fault(h, e))?, None => Default::default() };
-    skin.even(bare, &size, 9, &stay, h.tris > 120_000 || sizes.folds);
+    let mut held: std::collections::HashSet<[u32; 3]> = skin.at.iter().filter(|p| (0..3).all(|k| along[k](**p).abs() > wide[k])).map(|p| p.map(f32::to_bits)).collect();
+    held.extend(&stay);
+    skin.even(bare, &size, 9, &held, quick);
     // Head and body part along edges.
     if headed && !caged { skin.score(&|p| if p[0] < 0.13 * s { at_neck(p) } else { f32::NAN }, 0.35 * size([0., 0., neck_z])); }
     // A head from the cage has every point of its rim, so none of them goes, not even into the next one.

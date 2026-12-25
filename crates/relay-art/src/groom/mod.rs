@@ -117,13 +117,15 @@ pub fn all_of(r: &crate::recipe::FigureRecipe) -> Vec<GroomRecipe> {
     let to = |c: [f64; 3]| c.map(|x| x as f32);
     let painted = |m: &str| r.texture.as_ref().and_then(|t| t.mats.iter().find(|x| x.0 == m)).and_then(|m| m.1.tone()).map(to);
     let own = all.iter().find(|g| g.look.said && g.style.is_scalp()).map(|g| g.look.color);
+    // Brows go grey with the rest.
+    let old = r.human.as_deref().map_or(0., |h| h.old().min(1.));
     for g in all.iter_mut().filter(|g| !g.look.said) {
         // Fur on a collar is of the collar's colour.
         let hair = painted(&g.mat).or_else(|| match &g.on { Some(on) => painted(on), None => painted("Hair").or(own) });
         let c = match g.kind.as_str() {
             "lashes" => None,
             // A little darker than fair hair.
-            "brows" => brows.map(to).or(hair.map(|c| { let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; mul(c, 1. - 0.5 * ease(l / 0.3)) })),
+            "brows" => brows.map(to).or(hair.map(|c| { let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; mul(c, 1. - 0.5 * ease(l / 0.3) * (1. - 0.8 * old)) })),
             _ => hair,
         };
         if let Some(c) = c { g.look.color = c }

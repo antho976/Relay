@@ -163,6 +163,11 @@ impl Head {
         hairline([l[0].abs(), l[1], l[2]])
     }
 
+    /// Whether a place is so near the brows that a face with a corner there may lie across them.
+    pub fn by_brows(&self, p: V3) -> bool {
+        self.usual(p).map_or_else(|| self.grows("brows", p) > 0., |u| u.at[1] < -3.5 && growth::off_brow(u.at, self.brows).0 < 1.8)
+    }
+
     /// How much hair of a kind grows at a place of the face.
     pub fn grows(&self, kind: &str, p: V3) -> f32 {
         let Some((f, up)) = &self.face else { return 0. };

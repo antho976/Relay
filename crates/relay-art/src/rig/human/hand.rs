@@ -299,7 +299,9 @@ impl Holds {
             // On the palm's side the skin goes with the palm as far as the web.
             let inner = ease(-dot(sub(p, d.at[0]), self.f.up) / (0.016 * k));
             let a = past(add(d.at[0], mul(bone(d, 0), (0.001 + 0.010 * inner) * k)), add(self.f.long, bone(d, 0)), 0.028);
-            let (b, c) = (past(d.at[1], add(bone(d, 0), bone(d, 1)), 0.0150), past(d.at[2], add(bone(d, 1), bone(d, 2)), 0.0125));
+            // Inside a bent joint the skin is short by as much as it is thick: over less than that it would fold back through itself.
+            let short = |n: usize| ease(dot(sub(p, d.at[n]), mul(off(d.nail, bone(d, n)), -1.)) / (0.014 * k));
+            let (b, c) = (past(d.at[1], add(bone(d, 0), bone(d, 1)), 0.0150 + 0.010 * short(1)), past(d.at[2], add(bone(d, 1), bone(d, 2)), 0.0125 + 0.008 * short(2)));
             let all = left * of * a;
             out[i] = [all * (1. - b), all * b * (1. - c), all * b * c];
         }

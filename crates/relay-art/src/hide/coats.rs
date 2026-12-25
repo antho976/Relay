@@ -30,7 +30,7 @@ pub fn coats(seed: u32, size: f64) -> Vec<Layer> {
         // The net it lies in: dark and dirty at the bottom.
         Layer { height: Some(say(Is::Sunk) * -1.), ..Default::default() },
         stain([0.34, 0.25, 0.20], say(Is::Folded) * 0.80 + say(Is::Netted) * 0.34),
-        Layer { height: Some((pore.clone() * say(Is::Pore) * -2.1e-4 + small * say(Is::Pore) * -6e-5 + field * say(Is::Grain) * 6.5e-5 + n(Kind::Fbm, 0.0045, 306) * say(Is::Pore) * 1.3e-4) * bare.clone() + say(Is::Tall)), ..Default::default() },
+        Layer { height: Some((pore.clone() * say(Is::Pore) * -2.1e-4 + small * say(Is::Pore) * -6e-5 + field * say(Is::Grain) * 6.5e-5 + n(Kind::Fbm, 0.0045, 306) * say(Is::Pore) * 0.5e-4) * bare.clone() + say(Is::Tall)), ..Default::default() },
         stain([0.80, 0.62, 0.55], pore * say(Is::Pore) * bare * 0.55),
         stain([0.95, 0.60, 0.55], say(Is::Red) * 0.75),
         stain([0.50, 0.30, 0.26], say(Is::Dark) * 0.62),

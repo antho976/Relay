@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Bumped when the simulation would come out another way: what is on disk is then not used. Assets
 /// made with it are kept by `cache::ENGINE_VERSION`, which goes up with it.
-const VERSION: &str = "cloth 20";
+const VERSION: &str = "cloth 34";
 /// Half as wide a pocket behind the edge of a plate cloth lies across.
 const POCKET: f64 = 0.018;
 /// How many fallen cloths stay in memory.
@@ -518,6 +518,7 @@ fn land(f: &Fall, files: &Files, body: Option<&Figure>, all: &[Mesh], on: &[Mesh
     if p.air.is_some() || matches!(f.cut, Cut::Wear(_)) {
         let free: Vec<bool> = b.at.iter().map(|q| walls.iter().all(|w| w.look(*q, 0.03).is_none_or(|l| l.0 > f.gap * 2.)) && f.floor.is_none_or(|z| q[2] - z > f.gap * 2.)).collect();
         b.at = even(&b, 0.35, &free);
+        if let Some(s) = &p.slack { folded(&mut b, s, &p.arms, f.fabric.bend) }
     } else {
         let mut layers = (rules.apart > 0.).then(|| Layers::new(&b.at, &b.tris, rules.apart, f.step));
         fair(&mut b.at, &p, &b.held, FAIR, layers.as_mut());
@@ -638,6 +639,24 @@ fn fair(at: &mut [V], p: &Pattern, held: &[bool], times: usize, mut layers: Opti
         if let Some(l) = layers.as_mut().filter(|_| by < 0.) { l.part(at, &p.tris, held); }
         from.copy_from_slice(at);
     }
+}
+
+/// The folds of what hangs from the shoulders, out along the cloth's own way out: see [`slack::Slack::stands`].
+fn folded(b: &mut Body, s: &slack::Slack, arms: &[u32], bend: f64) {
+    let mut out = vec![[0f64; 3]; b.at.len()];
+    for t in &b.tris {
+        let [p, q, r] = t.map(|v| b.at[v as usize]);
+        let n = cross(sub(q, p), sub(r, p));
+        t.iter().for_each(|v| out[*v as usize] = add(out[*v as usize], n));
+    }
+    let mut much: Vec<f64> = b.held.iter().map(|h| f64::from(!*h)).collect();
+    let mut arm = vec![false; b.at.len()];
+    arms.iter().for_each(|v| arm[*v as usize] = true);
+    if !s.short() { arms.iter().for_each(|v| much[*v as usize] = 0.) }
+    // It comes in from nothing beside a sleeve and what is held.
+    for _ in 0..3 { let was = much.clone(); b.ties.iter().for_each(|t| { let [p, q] = t.v.map(|v| v as usize); much[p] = much[p].min(was[q] + 0.34); much[q] = much[q].min(was[p] + 0.34) }) }
+    let heavy = slack::heavy(bend);
+    for i in 0..b.at.len() { if much[i] > 0. && len(out[i]) > 1e-12 { b.at[i] = add(b.at[i], mul(unit(out[i]), much[i] * s.stands(b.at[i], heavy, arm[i], false))) } }
 }
 
 /// Each point that is `free` moved toward the middle of those round it.
@@ -791,6 +810,7 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
             if let Some(t) = &c.trim {
                 if let Some(more) = trim::add_all(t, &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, files)? { o.append(&more) }
             }
+            if let Some((n, r)) = c.holes { if let Some(more) = trim::holes(c.trim.as_deref(), &laid(c, p, &m, &|v| half(c.t as f32, &border, v))?, n as usize, r as f32)? { o.append(&more) } }
         }
         Ok(o)
     } else { let mut m = m; let n = m.faces(); m.set_layer("wear", Domain::Face, Data::F32(Arc::new(vec![0.; n]))); Ok(m) }
@@ -799,12 +819,24 @@ pub fn make(c: &Cloth, files: &Files) -> Result<Mesh, String> {
 /// A garment as it fell, before it was thinned, for a normal map to be baked from: the outer side made smooth and fine, the rest
 /// of it as it is. None of what is no garment cut to a body.
 pub fn detailed(s: &Shape, files: &Files) -> Result<Option<Mesh>, String> {
+    use rayon::prelude::*;
     let Shape::Solid(s) = s else { return Ok(None) };
     let crate::recipe::Solid::Cloth(c) = s.as_ref() else { return Ok(None) };
     if c.cord.is_some() || c.extra.is_some() || c.t <= 0. || !matches!(&c.fall.cut, Cut::Wear(w) if w.fit.is_some()) { return Ok(None) }
     let f = lies(c, files)?;
     let front = sheet(c, &f.pattern)?.0.faces();
-    let sheet = rounded(&whole(&f.pattern));
+    let mut sheet = rounded(&whole(&f.pattern));
+    // The narrow folds between the wide ones, which no game's triangles are spent on.
+    if let Some(s) = &f.pattern.slack {
+        let n = crate::rig::smooth_normals(&sheet);
+        let mut arm = vec![false; sheet.vertices()];
+        f.pattern.arms.iter().for_each(|v| arm[*v as usize] = true);
+        // A point made in the middle of a side is of what the points of its face are.
+        for t in sheet.tris() { if t.iter().any(|v| (*v as usize) < f.pattern.at.len() && arm[*v as usize]) { t.iter().for_each(|v| if *v as usize >= f.pattern.at.len() { arm[*v as usize] = true }) } }
+        let heavy = slack::heavy(c.fall.fabric.bend);
+        let at: Vec<[f32; 3]> = sheet.positions.par_iter().enumerate().map(|(i, p)| relay_mesh::math::add(*p, relay_mesh::math::mul(n[i], s.stands(p.map(|x| x as f64), heavy, arm[i], true) as f32))).collect();
+        sheet.positions = at.into();
+    }
     let n = crate::rig::smooth_normals(&sheet);
     let half = c.t as f32 * 0.5;
     let tris: Vec<[u32; 3]> = sheet.tris().collect();
@@ -813,14 +845,16 @@ pub fn detailed(s: &Shape, files: &Files) -> Result<Option<Mesh>, String> {
     o.set_layer("normal", Domain::Corner, Data::V3(Arc::new(o.corner_verts.iter().map(|v| n[*v as usize]).collect())));
     o.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new(vec![crate::tex::sewn::SHEET; tris.len()])));
     let mut rest = make(c, files)?.select_faces(|t| t >= front);
-    rest.layers.retain(|l| matches!(l.name.as_str(), "uv" | "soft"));
+    // What is whole all round, as the thread of a buttonhole, stays so; all else is sewn down by its edge.
+    let sewn: Vec<f32> = rest.f32s(crate::tex::sewn::SEWN).map_or_else(|| vec![crate::tex::sewn::PATCH; rest.faces()], |s| s.iter().map(|k| if *k == crate::tex::sewn::WHOLE { *k } else { crate::tex::sewn::PATCH }).collect());
+    rest.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new(sewn)));
+    rest.layers.retain(|l| matches!(l.name.as_str(), "uv" | "soft" | crate::tex::sewn::SEWN));
     rest = rest.compact();
     let own = crate::rig::smooth_normals(&rest);
     let soft = rest.f32s("soft").map(<[f32]>::to_vec);
     let normal = (0..rest.corners()).map(|c| if soft.as_ref().is_some_and(|s| s[c / 3] == 1.) { own[rest.corner_verts[c] as usize] } else { rest.face_normal(c / 3) }).collect();
     rest.set_layer("normal", Domain::Corner, Data::V3(Arc::new(normal)));
     rest.layers.retain(|l| l.name != "soft");
-    rest.set_layer(crate::tex::sewn::SEWN, Domain::Face, Data::F32(Arc::new(vec![crate::tex::sewn::PATCH; rest.faces()])));
     o.append(&rest);
     Ok(Some(o))
 }
@@ -1257,6 +1291,19 @@ pub struct Sewn {
     pub strap: bool,
 }
 
+/// The points and triangles of a strip of cloth.
+pub type Strip = (Vec<[f32; 3]>, Vec<[u32; 3]>);
+
+/// The band an apron is tied round the waist by, as a strip; none of any other garment.
+pub fn girt(s: &Shape, files: &Files) -> Option<Strip> {
+    let Shape::Solid(s) = s else { return None };
+    match s.as_ref() {
+        crate::recipe::Solid::Cloth(c) => match &c.fall.cut { Cut::Wear(w) if w.kind == "apron" => worn::girt(w, &lies(c, files).ok()?.pattern, c.t, files), _ => None },
+        crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => girt(of, files),
+        _ => None,
+    }
+}
+
 pub fn sewn(s: &Shape, files: &Files) -> Sewn {
     let Shape::Solid(s) = s else { return Sewn::default() };
     match s.as_ref() {
@@ -1388,6 +1435,23 @@ fn there(key: &Key) -> bool {
     DISK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|d| d.join(format!("{}.cloth", crate::cache::hex(key))).exists())
 }
 
+/// How many buttons it is a row of, and how large.
+pub fn buttons(s: &Shape) -> Option<(u32, f64)> {
+    let Shape::Solid(b) = s else { return None };
+    match b.as_ref() { crate::recipe::Solid::Cloth(c) => match &c.extra { Some(crate::recipe::Extra::Buttons { n, r }) => Some((*n, *r)), _ => None }, _ => None }
+}
+
+/// The same garment with holes for its buttons in the edge across from them.
+pub fn holed(s: &mut Shape, of: (u32, f64)) {
+    use crate::recipe::Solid;
+    let Shape::Solid(b) = s else { return };
+    match b.as_mut() {
+        Solid::Cloth(c) if c.cord.is_none() && c.extra.is_none() => c.holes = Some(of),
+        Solid::Smooth { of: s, .. } | Solid::Fewer { of: s, .. } => holed(s, of),
+        _ => {}
+    }
+}
+
 /// The same garment, or what is sewn on it, where it lies under what is worn over it.
 pub fn laid_under(s: &mut Shape, at: &Arc<Vec<[f32; 3]>>) {
     use crate::recipe::Solid;
@@ -1397,6 +1461,19 @@ pub fn laid_under(s: &mut Shape, at: &Arc<Vec<[f32; 3]>>) {
         Solid::Smooth { of, .. } | Solid::Fewer { of, .. } => laid_under(of, at),
         _ => {}
     }
+}
+
+/// The line it hangs from, when it is a cloth hung on a body, itself and no cord or strap of it.
+pub fn hung(s: &Shape) -> Option<&crate::recipe::Hang> {
+    let mut s = s;
+    while let Shape::Solid(b) = s {
+        match b.as_ref() {
+            crate::recipe::Solid::Cloth(c) => return match &c.fall.cut { Cut::Hang(h) if c.cord.is_none() && c.extra.is_none() => Some(h.as_ref()), _ => None },
+            crate::recipe::Solid::Moved { of, .. } | crate::recipe::Solid::Smooth { of, .. } | crate::recipe::Solid::Fewer { of, .. } => s = of,
+            _ => break,
+        }
+    }
+    None
 }
 
 /// What kind of garment it is, when it is one.
@@ -1448,7 +1525,7 @@ const LINES: [&str; 13] = ["seam", "hem", "hole", "top", "bottom", "left", "righ
 
 fn write(f: &Fallen) -> Vec<u8> {
     let p = &f.pattern;
-    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held, "faces": p.faces, "ride": p.ride.as_ref().map(|r| sew::Ride { on: Vec::new(), ..(**r).clone() })});
+    let head = serde_json::json!({"said": f.said, "points": p.at.len(), "tris": p.tris.len(), "closed": p.air.is_some(), "lines": p.lines, "arms": p.arms, "held": p.held, "faces": p.faces, "slack": p.slack, "ride": p.ride.as_ref().map(|r| sew::Ride { on: Vec::new(), ..(**r).clone() })});
     let head = head.to_string();
     let mut o = Vec::with_capacity(head.len() + p.at.len() * 24 + p.tris.len() * 36 + 16);
     o.extend((head.len() as u32).to_le_bytes());
@@ -1484,6 +1561,7 @@ fn read(b: &[u8]) -> Option<Fallen> {
         flat: u.as_chunks::<6>().0.iter().map(|u| [[u[0], u[1]], [u[2], u[3]], [u[4], u[5]]]).collect(),
         air: head["closed"].as_bool()?.then_some(0.),
         lines,
+        slack: slack::Slack::again(&head["slack"]).map(Arc::new),
         arms: head["arms"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
         held: head["held"].as_array()?.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
         ride: ride.map(Arc::new),

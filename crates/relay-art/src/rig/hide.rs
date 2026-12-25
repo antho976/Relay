@@ -8,7 +8,7 @@ use super::look::{sides, Worn};
 use super::{Clip, Figure};
 use rayon::prelude::*;
 use relay_mesh::bvh::Bvh;
-use relay_mesh::math::{add, cross, mul, sub, unit, V3};
+use relay_mesh::math::{add, cross, dot, mul, sub, unit, V3};
 
 /// Poses of a clip that are looked at.
 const TIMES: usize = 24;
@@ -18,6 +18,13 @@ const FREE: usize = 4;
 const DEEP: f32 = 0.04;
 /// What came through and showed besides by less than this in all poses from all sides, square metres, was not seen.
 const GLIMPSE: f32 = 1.5e-4;
+/// Further in than this from every end of what covers it a face is never to be seen, whatever the pictures say: it came through,
+/// or the cloth over it was pushed aside. Not under what swings, which goes up.
+const BURIED: f32 = 0.10;
+/// What swings is held this far over the hips' joints, and hangs free below.
+const HELD: f32 = 0.11;
+/// The inside of a garment stays so far in from where one looks into it, and further where it swings.
+const IN: [f32; 2] = [0.07, 0.12];
 
 /// The faces to leave out, in order.
 pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
@@ -30,6 +37,17 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     let bends = if person && f.sways.is_empty() { super::range::poses(f, false) } else { Vec::new() };
     poses.extend((0..bends.len()).map(|i| (None, i)));
     let n = f.mesh.faces();
+    let worn = f.mesh.u32s("worn").unwrap_or(&[]);
+    // The inner side of a garment, which is a third of what a dressed body is made of.
+    let inner = |t: usize| worn[t] > 1 && worn[t] % 2 == 1;
+    // One looks up into it as well, and up a skirt.
+    let low: Vec<[V3; 3]> = (0..4).map(|i| {
+        let ((s, c), (u, v)) = ((i as f32 * 90. + 45.).to_radians().sin_cos(), (-42f32).to_radians().sin_cos());
+        let way = [s * v, c * v, -u];
+        let right = unit(cross(way, [0., 0., 1.]));
+        [right, cross(right, way), way]
+    }).collect();
+    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let seen = |(c, i): &(Option<usize>, usize)| -> (Vec<f32>, Vec<f32>) {
         let at = match c { Some(c) => f.posed(&clips[*c].frames[*i], clips[*c].morphs.get(*i).map_or(&[], |m| m)), None => f.posed(&bends[*i], &[]) };
         let (mut came, mut shown) = (vec![0f32; n], vec![0f32; n]);
@@ -37,7 +55,13 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
             let got = w.peeled(&at, s);
             got.behind.iter().for_each(|(t, a)| came[*t as usize] += a);
             got.through.iter().flat_map(|p| &p.faces).for_each(|(t, a)| came[*t as usize] += a);
-            got.shown.iter().for_each(|(t, a)| shown[*t as usize] += a);
+            let faces = |t: usize| { let [a, b, c] = tris[t].map(|v| at[v as usize]); dot(cross(sub(b, a), sub(c, a)), s[2]) < 0. };
+            // Of an inner side only what one looks at from within: its back is seen where it came through its own cloth.
+            got.shown.iter().filter(|(t, _)| !inner(*t as usize) || faces(*t as usize)).for_each(|(t, a)| shown[*t as usize] += a);
+        }
+        for s in &low {
+            let faces = |t: usize| { let [a, b, c] = tris[t].map(|v| at[v as usize]); dot(cross(sub(b, a), sub(c, a)), s[2]) < 0. };
+            w.from(&at, s).shown.iter().filter(|(t, _)| (inner(*t as usize) || w.swings(w.over(*t as usize))) && faces(*t as usize)).for_each(|(t, a)| shown[*t as usize] += a);
         }
         (came, shown)
     };
@@ -56,15 +80,23 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
         let was = all.clone();
         all.iter_mut().enumerate().filter(|(_, a)| !**a).for_each(|(t, a)| *a = beside[t].iter().any(|b| was.get(*b as usize).is_some_and(|b| *b)));
     }
-    let worn = f.mesh.u32s("worn").unwrap_or(&[]);
     let rest = &f.mesh.positions;
     let over = Bvh::new(f.mesh.tris().enumerate().filter(|(t, _)| worn[*t] > 0 && worn[*t].is_multiple_of(2)).map(|(_, v)| v.map(|v| rest[v as usize])).collect());
-    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
     let layers = worn.iter().map(|w| *w as usize / 2).max().unwrap_or(0) + 1;
     let bare: Vec<Option<Bvh>> = (0..layers).map(|l| {
         let own: Vec<[V3; 3]> = (0..n).filter(|t| shown[*t] && worn[*t] as usize / 2 == l).map(|t| tris[t].map(|v| rest[v as usize])).collect();
         (!own.is_empty()).then(|| Bvh::new(own))
     }).collect();
+    // Of each garment what one sees of its inner side, and where it ends.
+    let lined: Vec<[Option<Bvh>; 2]> = (0..layers).into_par_iter().map(|l| {
+        if l == 0 { return [None, None] }
+        let own: Vec<[u32; 3]> = (0..n).filter(|t| worn[*t] as usize == l * 2).map(|t| tris[t]).collect();
+        let ends: Vec<[V3; 3]> = super::look::ends(rest, &own, k).into_iter().map(|[a, b]| [a, b, b].map(|v| rest[v as usize])).collect();
+        let seen: Vec<[V3; 3]> = (0..n).filter(|t| inner(*t) && shown[*t] && worn[*t] as usize / 2 == l).map(|t| tris[t].map(|v| rest[v as usize])).collect();
+        [seen, ends].map(|x| (!x.is_empty()).then(|| Bvh::new(x)))
+    }).collect();
+    let hips: Vec<f32> = f.joints.iter().zip(super::globals(&f.joints, &f.rest())).filter(|(j, _)| super::moved::plain(&j.name).starts_with("thigh_") && !j.name.contains("twist")).map(|(_, g)| g.t[2]).collect();
+    let held = hips.iter().copied().fold(f32::MIN, f32::max) + HELD * k;
     // A hand that hangs under a coat's skirt is not dressed in it: it comes out in the next clip, or in a game's own pose.
     let mut hand = vec![false; f.joints.len()];
     for j in 0..hand.len() { hand[j] = named[j].starts_with("hand_") || f.joints[j].parent.is_some_and(|p| hand[p]) }
@@ -74,6 +106,22 @@ pub fn never(f: &Figure, clips: &[Clip]) -> Vec<usize> {
     (0..n).filter(|t| worn[*t] > 1).for_each(|t| { let m = &mut much[worn[t] as usize / 2]; *m = [m[0] + 1, m[1] + usize::from(of_hand(t))] });
     let gloved: Vec<bool> = much.iter().map(|m| m[1] * 4 > m[0]).collect();
     (0..n).into_par_iter().with_min_len(256).filter(|t| {
+        if !w.covered(*t) && inner(*t) {
+            let g = worn[*t] / 2;
+            if shown[*t] || !person || f.keeps.contains(&g) { return false }
+            let [a, b, c]: [V3; 3] = tris[*t].map(|v| rest[v as usize]);
+            let mid = mul(add(add(a, b), c), 1. / 3.);
+            let far = [DEEP, IN[usize::from(w.swings(g))]];
+            return !lined[g as usize].iter().zip(far).any(|(o, far)| o.as_ref().is_some_and(|o| o.nearest(mid, far * k).is_some())) && super::make::free(&over, mid, unit(cross(sub(b, a), sub(c, a))), k).take(FREE + 1).count() <= FREE;
+        }
+        let g = w.over(*t);
+        if g > 0 && person && !of_hand(*t) && !f.keeps.contains(&g) {
+            let [a, b, c]: [V3; 3] = tris[*t].map(|v| rest[v as usize]);
+            let mid = mul(add(add(a, b), c), 1. / 3.);
+            let way = unit(cross(sub(b, a), sub(c, a)));
+            if (!w.swings(g) || mid[2] > held) && lined[g as usize][1].as_ref().is_some_and(|o| o.nearest(mid, BURIED * k).is_none())
+                && super::make::free(&over, mid, if inner(*t) { mul(way, -1.) } else { way }, k).take(FREE + 1).count() <= FREE { return true }
+        }
         if shown[*t] || !w.covered(*t) || of_hand(*t) && !gloved[w.over(*t) as usize] || f.keeps.contains(&w.over(*t)) { return false }
         let [a, b, c]: [V3; 3] = tris[*t].map(|v| rest[v as usize]);
         let mid = mul(add(add(a, b), c), 1. / 3.);

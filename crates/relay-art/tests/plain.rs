@@ -99,3 +99,26 @@ fn a_shirt_over_trousers_walks_runs_and_sits() {
     let (said, _) = faults(&f);
     assert!(said.is_empty(), "{said:#?}");
 }
+
+/// Where a garment gapes one sees the skin deep in it, and is told so; left out under it, there is none to see.
+#[test]
+fn skin_in_a_gap_of_the_clothes_is_told_of() {
+    let gaping = |hide: &str| {
+        let f = made(&format!("f.human(tris=12000)\nf.add(cloth.wear('trousers', on=f), 'Trousers'{hide})\nf.done()\nf.clip('Idle', loop=True).idle(1)"));
+        // Low on the shin, where the leg of it stands well off: a patch of a hand's breadth goes away inward in the clip.
+        let worn = f.mesh.u32s("worn").unwrap();
+        let shin = relay_art::rig::globals(&f.joints, &f.rest())[f.joint("calf_l").unwrap()].t;
+        let mut on: Vec<u32> = (0..f.mesh.faces()).filter(|t| worn[*t] > 0).flat_map(|t| f.mesh.face_verts(t).to_vec()).filter(|v| { let p = f.mesh.positions[*v as usize]; (p[0] - shin[0]).abs() < 0.05 && (p[2] - shin[2] + 0.13).abs() < 0.06 && p[1] < shin[1] }).collect();
+        on.sort_unstable();
+        on.dedup();
+        assert!(on.len() > 20);
+        let mut f = Figure::clone(&f);
+        f.morphs.push(relay_art::rig::Morph { name: "gape".into(), moves: on.into_iter().map(|v| (v, [0., 0.12, 0.])).collect() });
+        let n = f.morphs.len();
+        for c in &mut f.clips { c.morphs = (0..c.frames.len()).map(|_| (0..n).map(|k| f32::from(k + 1 == n)).collect()).collect() }
+        relay_art::rig::broken::all(&f).1.concat().into_iter().filter(|x| x.check == "shows").map(|x| x.message).collect::<Vec<_>>()
+    };
+    let said = gaping(", hide=False");
+    assert!(said.iter().any(|m| m.starts_with("Skin shows through Trousers")), "{said:?}");
+    assert!(gaping("").is_empty());
+}

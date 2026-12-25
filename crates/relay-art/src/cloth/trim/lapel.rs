@@ -77,6 +77,14 @@ fn one(s: &Sheet, line: &[V3], w: f32, t: f32, off: f32) -> Result<Mesh, String>
             grid[i][k] = q;
         } }
     }
+    // To its end it goes in from the edge and down into the cloth, or the front would have a step there.
+    for i in 0..=ROWS {
+        let x = ((i as f32 / ROWS as f32 - 0.72) / 0.28).clamp(0., 1.);
+        let s = x * x * (3. - 2. * x);
+        if s <= 0. { continue }
+        let inward = mul(unit(cross(n[i], down(i))), sign);
+        for q in &mut grid[i] { *q = add(*q, add(mul(inward, 0.0065 * s), mul(n[i], -(t * 1.6 + 0.003) * s * s))) }
+    }
     let wide_of = grid[0].len();
     let long: Vec<f32> = std::iter::once(0.).chain(edge.windows(2).scan(0., |s, e| { *s += len(sub(e[1], e[0])); Some(*s) })).collect();
     let far: Vec<Vec<f32>> = grid.iter().map(|l| std::iter::once(0.).chain(l.windows(2).scan(0., |s, e| { *s += len(sub(e[1], e[0])); Some(*s) })).collect()).collect();

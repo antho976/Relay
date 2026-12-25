@@ -160,3 +160,14 @@ fn a_torn_hem_hangs_in_rags() {
     assert!(torn.1 < torn.2 - 0.15, "torn to the waist: {torn:?}");
     assert!(fault(&head(1.8, "f.add(cloth.wear('kilt', on=f, torn=3), 'Hide')")).contains("torn"));
 }
+
+#[test]
+fn a_smiths_leather_from_the_chest_is_tied_on_and_other_words_name_the_same_cut() {
+    let worn = |call: &str| of(&made(&head(1.8, &format!("f.add({call}, 'Cloth')"))), "Cloth");
+    // Behind the back at the waist there is a band, where a hung piece of linen has nothing.
+    let behind = |p: &[(V3, String)]| p.iter().filter(|p| p.0[1] > 0.05 && (0.95..1.2).contains(&p.0[2])).count();
+    assert!(behind(&worn("cloth.tabard(1., on=f, top='chest', fabric='leather')")) > 40);
+    assert_eq!(behind(&worn("cloth.tabard(1., on=f, top='chest', fabric='linen')")), 0);
+    let [a, b] = ["vest", "waistcoat"].map(|k| worn(&format!("cloth.wear('{k}', on=f, fabric='wool')")));
+    assert!(!a.is_empty() && a == b);
+}

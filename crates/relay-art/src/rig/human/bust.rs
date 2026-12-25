@@ -203,7 +203,7 @@ pub fn head(b: &Base, like: &Like) -> Head {
     pull([3.7, -8.0, -3.7], [3.0, 3.2, 3.0], [0.10 * soft, -0.40 * soft, 0.]);
     // From the lid down to it runs one even slope.
     pull([2.5, -8.6, -2.35], [1.9, 2.2, 1.1], [0., -0.12 * soft, 0.]);
-    pull([2.7, -8.4, -1.25], [1.7, 2.0, 0.7], [0., 0.10 * soft, 0.]);
+    pull([2.7, -8.4, -1.25], [1.7, 2.0, 0.7], [0., 0.03 * soft, 0.]);
     pull([4.8, -6.2, -5.2], [3.4, 4.6, 4.8], [0.26 * soft, -0.40 * soft, 0.]);
     // Beside the chin the jaw's body is as full.
     pull([3.4, -7.6, -9.4], [2.4, 2.2, 1.9], [0.30 * soft, -0.04 * soft, 0.]); pull([2.6, -4.6, -11.9], [1.8, 2.6, 1.1], [-0.26 * soft, 0., 0.10 * soft]);
@@ -240,7 +240,7 @@ pub fn head(b: &Base, like: &Like) -> Head {
     let droop = f("lids") + 0.75 * old + 0.18 * m;
     let single = f("eye_fold");
     let mouth_wide = 0.24 * f("mouth_wide") + 0.012 * m.max(0.) - 0.03 * m.min(0.) - 0.13 * young;
-    let lips = f("lips") - if m > 0. { 0.34 } else { 0.14 } * m - 0.42 * old + 0.10 * young;
+    let lips = f("lips") - if m > 0. { 0.34 } else { 0.03 } * m - 0.42 * old + 0.10 * young;
     // Full lips are full, not a beak.
     let lips = if lips > 0. { lips / (1. + 0.38 * lips) } else { lips };
     let ears = 1.04 + if f("ears") > 0. { 0.36 } else { 0.20 } * f("ears") + 0.08 * old + 0.05 * young;
@@ -317,7 +317,7 @@ pub fn head(b: &Base, like: &Like) -> Head {
                 if single > 0. && (*k < 7 || *k == 15) {
                     // No crease: the fold is full and lies over the lid, down past the inner corner.
                     let inner = ease((3.5 - *k as f32) / 3.5) * f32::from(*k < 7) + 0.4 * f32::from(*k == 15);
-                    let (dy, dz) = [(0., 0.), (0., 0.), (-0.01, -0.02), (-0.10, 0.02), (-0.22, -0.06), (-0.12, -0.16), (-0.02, -0.04), (0., 0.)][*r as usize];
+                    let (dy, dz) = [(0., 0.), (0., 0.), (-0.01, -0.02), (-0.10, 0.02), (-0.24, -0.15), (-0.14, -0.20), (-0.03, -0.05), (0., 0.)][*r as usize];
                     t[1] += dy * single; t[2] += (dz - 0.16 * inner * f32::from(*r >= 3 && *r < 6)) * single;
                     if *r >= 3 && *r < 6 { t[0] += 0.10 * inner * single }
                 }

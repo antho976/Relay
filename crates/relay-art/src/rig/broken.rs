@@ -362,6 +362,7 @@ pub fn marks(w: &Whole, at: &[V3], drawn: &[f32]) -> Vec<u8> {
 
 /// All that is seen in a pose.
 pub fn seen(w: &Whole, at: &[V3], frame: usize) -> Vec<Spot> {
+    let worn = w.f.mesh.u32s("worn");
     let drawn = w.drawn(at);
     let marks = marks(w, at, &drawn);
     let px = w.px;
@@ -378,7 +379,13 @@ pub fn seen(w: &Whole, at: &[V3], frame: usize) -> Vec<Spot> {
             let own = |i: usize, j: usize| p.id[j] > 0 && w.layer[face(j)] == *l && !(*l > w.garments && w.hem[face(i)]);
             // What comes through is as near as what it comes through: what lies deeper is seen past an edge, as through a slit.
             let through = |h: &Vec<usize>| h.len() > 3 && { let all = p.border(h, &own); all > 0.7 && p.border(h, &|i, j| own(i, j) && p.z[i] > p.z[j] - 1.25 * px) > 0.3 * all };
-            p.heaps(&|i| w.over[face(i)] == *l && p.id[i].is_multiple_of(2)).into_iter().filter(through).map(|h| spot(&h, Kind::Through, *l)).collect::<Vec<_>>()
+            // Skin well in from every edge of what covers it is seen past none of them: what shows of it amid clothes, of whichever of them,
+            // shows through a slit or a gap, however deep in it lies.
+            let swings = w.layer.iter().position(|x| x == l).is_some_and(|t| matches!(w.hows.get(w.part[t] as usize), Some(How::Skirt | How::Swings)));
+            // Beside the inside of a cuff it is seen up that, as it may be.
+            let dressed = |_: usize, j: usize| p.id[j] > 0 && p.id[j].is_multiple_of(2) && worn.is_some_and(|x| { let x = x[face(j)]; x > 1 && x.is_multiple_of(2) });
+            let gap = |h: &Vec<usize>| h.len() > 3 && !swings && *l <= w.garments && w.layer[face(h[h.len() / 2])] == 0 && p.border(h, &dressed) > 0.85;
+            p.heaps(&|i| w.over[face(i)] == *l && p.id[i].is_multiple_of(2)).into_iter().filter(|h| through(h) || gap(h)).map(|h| spot(&h, Kind::Through, *l)).collect::<Vec<_>>()
         }).collect();
         let mark = |i: usize| { let m = marks[face(i)] & 7; if p.id[i] % 2 == 1 { m } else { m & 3 } };
         for h in p.heaps(&|i| mark(i) > 0).into_iter().filter(|h| h.len() > 3) {
