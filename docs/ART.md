@@ -1231,6 +1231,10 @@ all under 270 MB. A large picture is drawn and cleaned in bands, so its size cos
 
 `draft=True` answers in half a second at 512 px, two with haze and smoke in it (24 samples at most, coarse air), to place things by. What is not painted yet is painted at 1024 px for it, whatever `size` the
 texture has, so a colour or a wear tried out is seen in a second; the whole pictures are made when a render, a build or an export wants them.
+An edit to a garment (a coat's length) does not wait for the finished cloth either: in a draft only the garments whose fall is not kept fall, those edited
+and those over them, as a sheet of half as many threads each way that is let be once it nearly lies still. What follows is less too: tried in fewer poses, swung in the
+clip that is shown only, not mended where it comes through in a pose, hair by the strand and hanging still. The answer's notes say that it is such a draft. It is kept
+apart from the finished figure, which comes out the same bytes whether there was a draft or not (`tests/draft.rs`). What is there whole is shown whole.
 A recipe's own `size` is made small for it, keeping its shape. A place under a sky has 8 samples a pixel and light that is thrown on twice: valleys,
 streets and woods of millions of triangles are looked at in seconds once their things are made.
 

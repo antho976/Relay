@@ -51,13 +51,13 @@ pub struct More {
 }
 
 /// One body, as triangles in groups that are not joined to each other, the skin first.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Human {
     pub parts: Vec<Group>,
     pub names: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Group {
     pub at: Vec<V3>,
     pub tris: Vec<[u32; 3]>,
@@ -94,7 +94,17 @@ pub fn kept(key: String, make: impl FnOnce() -> Result<Human, String>) -> Result
     if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == key) {
         return Ok(h.clone());
     }
-    let made = Arc::new(make()?);
+    // On the disk too: every call with no daemon makes the body its clothes are cut on, and then the one that wears them.
+    let disk = crate::tex::shelf::disk().map(|d| (d, *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(key.as_bytes()).finalize().as_bytes()));
+    let made = match disk.as_ref().and_then(|(d, k)| crate::shelf::thing::<Human>(d, "human", k)) {
+        Some(h) => Arc::new(h),
+        None => {
+            let from = std::time::Instant::now();
+            let h = Arc::new(make()?);
+            if let Some((d, k)) = disk.filter(|_| crate::shelf::long(from)) { let h = h.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "human", &k, &*h)) }
+            h
+        }
+    };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     kept.retain(|k| k.0 != key);
     kept.insert(0, (key, made.clone()));

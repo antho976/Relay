@@ -196,7 +196,7 @@ pub fn texture(g: &Gun, has: &[&str], size: u32, span: crate::recipe::Span) -> T
     // About 0.4 mm a pixel on any of them.
     let size = if size > 0 { size } else if matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock") { 1024 } else { 2048 };
     Texture {
-        mats: paint(g, has), over: Vec::new(), size, auto: false, quick: None, shown: None, margin: (size / 256).max(2), light: false, plain: true, high: Vec::new(), cage: None,
+        mats: paint(g, has), over: Vec::new(), size, auto: false, quick: None, rough: false, shown: None, margin: (size / 256).max(2), light: false, plain: true, high: Vec::new(), cage: None,
         // What is looked at down the sights gets more; what is hidden or plain gets less.
         dense: [("Dark", 0.3), ("Strap", 0.6), ("Shell", 0.6)].iter().filter(|d| has.contains(&d.0)).map(|d| (d.0.to_string(), d.1)).collect(),
         keep: false, grain: 1., green: crate::tex::Green::Unreal, out: crate::tex::Out::Glb, lightmap: false, sets: Vec::new(), span,

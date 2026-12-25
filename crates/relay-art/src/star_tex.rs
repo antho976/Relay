@@ -1008,6 +1008,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         size,
         auto: b.get("size").is_none(),
         quick: None,
+        rough: false,
         shown: None,
         margin,
         sets,

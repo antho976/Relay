@@ -180,7 +180,8 @@ impl Reader<'_> {
             };
             let m = self.service.body(self.root, &recipe, name, if self.all { &Want::All } else { want }, self.left)?;
             self.seen.borrow_mut().update(&m.key);
-            if let (Some(t), Some(on)) = (recipe.figures[i].texture.as_ref().filter(|t| t.shown.is_some()), m.figure.painted().map(|p| p.said.size)) {
+            if m.draft { self.told.borrow_mut().push(format!("{name} is a draft: cloth that had to fall anew fell as a coarser sheet, so its folds are not the ones it will have, nothing is mended where it comes through in a pose, and its hair hangs still. Without draft it is made whole")) }
+            if let (Some(t), Some(on)) = (recipe.figures[i].texture.as_ref().filter(|t| t.shown.is_some() && !self.small.get()), m.figure.painted().map(|p| p.said.size)) {
                 if on < t.size { self.told.borrow_mut().push(format!("{name} is painted at {on} px here, all that a picture of this size can show of its {}: a nearer or larger one, and its file, have it whole", t.size)) }
             }
             // With the strips that stand for its hair in a game; and once more with the hair itself.
@@ -191,7 +192,7 @@ impl Reader<'_> {
                     None => Ok(Arc::new(Figure { grooms: Vec::new(), ..(*m.figure).clone() })),
                 }).map_err(fail)?
             };
-            if m.figure.grooms.is_empty() || t.cards == Some(true) { return Ok((whole, None)) }
+            if m.figure.grooms.is_empty() || t.cards == Some(true) && !m.draft { return Ok((whole, None)) }
             let combed = keep::figure(key(" by the strand"), || Ok::<_, String>(Arc::new(crate::groom::kept(whole.in_strands(), &m.figure, m.figure.grooms.clone())))).map_err(fail)?;
             return Ok((whole, Some(combed)));
         }
@@ -427,7 +428,7 @@ impl Service {
         reader.small.set(ask.draft);
         // From where all of one figure is seen, and by every camera: of a nearer one or a film the paint is seen as large as it is.
         let whole = |c: &super::eye::View| c.from.is_none() && c.on.is_none() && c.near.is_none() && c.across.is_none() && c.fill <= 1.;
-        let one = ask.of.len() == 1 && ask.video.is_none() && ask.sheet.is_none() && !ask.draft && ask.part == super::ask::ALL;
+        let one = ask.of.len() == 1 && ask.video.is_none() && ask.sheet.is_none() && ask.part == super::ask::ALL;
         if one && whole(&ask.camera) && ask.cameras.iter().all(|c| whole(&c.1)) { reader.shown.set(ask.size.iter().max().copied()) }
         let mut stood: Option<String> = None;
         let mut hidden: Vec<String> = Vec::new();

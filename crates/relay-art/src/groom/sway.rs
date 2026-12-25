@@ -102,7 +102,7 @@ impl Groom {
 }
 
 /// The hair of a figure in each of its clips.
-pub fn swayed(f: &Figure, kept: &Kept) -> Swayed {
+pub fn swayed(f: &Figure, kept: &Kept, quick: bool) -> Swayed {
     let mut out = Swayed { clips: f.clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect(), ..Default::default() };
     let mut sways = Vec::new();
     // Of each line of each groom: its first bone among the new ones, and how many.
@@ -125,7 +125,7 @@ pub fn swayed(f: &Figure, kept: &Kept) -> Swayed {
         at.push((firsts, by));
     }
     let bare = Figure { mesh: f.mesh.clone(), skin: f.skin.clone(), joints: f.joints.clone(), ..Default::default() };
-    let made = crate::rig::swing::swung(&bare, &sways, &f.clips, kept);
+    let made = crate::rig::swing::swung(&bare, &sways, &f.clips, kept, quick);
     (out.joints, out.clips, out.chains, out.said) = (made.joints, made.clips, made.chains, made.said);
     out.hang = f.grooms.iter().zip(&at).map(|(g, (firsts, by))| (!firsts.is_empty()).then(|| {
         by.par_iter().enumerate().flat_map_iter(|(i, by)| (0..g.n).map(move |k| {

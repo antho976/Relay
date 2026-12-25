@@ -133,7 +133,16 @@ pub fn stood(r: &FigureRecipe, files: &Files) -> Result<Arc<Figure>, RecipeError
     let held = || HELD.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(f) = { let mut h = held(); h.iter().position(|(k, _)| *k == key).map(|i| { let e = h.remove(i); h.push(e.clone()); e.1 }) } { return Ok(f) }
     // Made without holding the others up; two at once make it twice, which harms nothing.
-    let f = Arc::new(body(r, files)?);
+    let disk = crate::tex::shelf::disk().map(|d| (d, *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(&key).finalize().as_bytes()));
+    let f = match disk.as_ref().and_then(|(d, k)| crate::shelf::thing::<Figure>(d, "stood", k)) {
+        Some(f) => Arc::new(f),
+        None => {
+            let from = std::time::Instant::now();
+            let f = Arc::new(body(r, files)?);
+            if let Some((d, k)) = disk.filter(|_| crate::shelf::long(from) && f.whole_on_disk()) { let f = f.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "stood", &k, &*f)) }
+            f
+        }
+    };
     let mut h = held();
     if h.len() >= 6 { h.remove(0); }
     h.push((key, f.clone()));
@@ -150,6 +159,8 @@ fn vast(m: &Mesh, body: &Mesh) -> Option<String> {
 
 pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let mut clock = crate::now::clock("body");
+    // For a quick look what is under a garment is pressed under it, and not let fall there once more.
+    let quick = r.draft == crate::recipe::Draft::Is;
     let mut falls: Vec<&crate::recipe::Fall> = Vec::new();
     for f in r.parts.iter().filter_map(|w| crate::cloth::fall_of(&w.part.shape)) { if !falls.contains(&f) { falls.push(f) } }
     crate::cloth::ahead(&falls, files);
@@ -541,9 +552,10 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let s = crate::cloth::sewn(&r.parts[*k].part.shape, files);
             super::press::Layer { from: swing_of[*k].map_or(f32::MIN, |_| super::swing::hips(&s, &f).0), at: s.points.iter().map(|p| p.0).collect(), arm: s.points.iter().map(|p| p.1).collect(), tris: s.tris, thick: s.t }
         }).collect() };
-        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
+        super::press::tucked(&mut all, &skin_under, &|i, at, under| falls(own[i]).filter(|_| !quick).and_then(|f| crate::cloth::tuck::loosened(f, files, at, under).ok().flatten()));
         own.into_iter().zip(all).collect()
     };
+    clock.at("garments tucked in");
     let lies: Vec<Arc<Vec<V3>>> = layers.iter().map(|l| Arc::new(l.1.at.clone())).collect();
     let mut stood: Option<super::mount::Ground> = None;
     let mut plumbs: Vec<(usize, usize, usize, V3, V3)> = Vec::new();
@@ -642,6 +654,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             Some(b) => Holder::Bone(bone(&f, b).map_err(say)? as u16),
         });
     }
+    clock.at("its parts made");
     // What is laid on the rest of a kit, stitches and wire, is in the pictures of that and nowhere else.
     for (_, on) in {
         let mut by: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
@@ -768,7 +781,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
             let still = below.as_ref().filter(|_| swings(k).is_some()).map(|_| bare_skin(&f, &m, &skin, (shod, base..first), &|t| side[t] == 0 && hung[part[t] as usize] && !on_top(part[t] as usize, k) && (worn[part[t] as usize].is_none() || part[t] < k as u32) && !(worn[part[t] as usize].is_some() && swings(part[t] as usize).is_some()))).unwrap_or_default();
             let weights = match (holder, &from, &under) {
                 _ if below.is_some() => below.map_or(Ok(Vec::new()), |(sewn, skin)| {
-                    let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f);
+                    let (w, sheet) = super::dress::weights(&one(&own, &at), sewn, &skin, &f, quick);
                     if let (Some(s), Some(fabric)) = (swings(k), sewn.fabric) {
                         let p = &r.parts[k - first].part;
                         if let Some(o) = sheets.iter().find(|o| o.1 == sewn.points) {

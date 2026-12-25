@@ -78,9 +78,57 @@ fn turn_in(at: &'static Turns, who: u64, bytes: usize, left: &dyn Fn() -> Option
     Turn(id, at)
 }
 
+/// What the largest calls take at their most, a figure painted at 4096 px and drawn; with what the daemon holds besides.
+const ONE: usize = 2400 << 20;
+
+static IN: Turns = Turns(Mutex::new(Vec::new()), Condvar::new());
+
+/// Waits until there is room for one more whole call beside those at work, each taken for a large one: what it will come to
+/// is not known before. The first always goes on. So with little room calls are answered in turn, and none is lost.
+/// It holds nothing while it waits, so nobody can be waiting for it.
+pub fn room() -> Turn { room_in(&IN, crate::jobs::call().unwrap_or(0) as u64, &left, &|| crate::daemon::resident() as usize) }
+
+fn room_in(at: &'static Turns, who: u64, left: &dyn Fn() -> Option<usize>, held: &dyn Fn() -> usize) -> Turn {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (mut _said, mut given) = (None, false);
+    loop {
+        crate::jobs::go_on();
+        let mut all = at.0.lock().unwrap_or_else(|e| e.into_inner());
+        let more = (all.len() * ONE).saturating_sub(held()) + ONE;
+        if all.is_empty() || left().is_none_or(|l| more <= l) {
+            all.push((id, who, ONE));
+            return Turn(id, at);
+        }
+        if given { drop(at.1.wait_timeout(all, Duration::from_millis(500)).unwrap_or_else(|e| e.into_inner())); continue }
+        drop(all);
+        // What earlier calls left goes first: it is on the disk.
+        crate::keep::within(0, &[crate::keep::next()]);
+        crate::daemon::give_back();
+        given = true;
+        _said = crate::jobs::doing(|| "waits for its turn: there is not memory enough for one more call beside those at work".into());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calls_go_in_turn_where_there_is_room_for_one() {
+        static AT: Turns = Turns(Mutex::new(Vec::new()), Condvar::new());
+        let four = || Some(3 << 30);
+        let a = room_in(&AT, 1, &four, &|| 1 << 30);
+        let t = std::thread::spawn(move || { let from = Instant::now(); let _b = room_in(&AT, 2, &|| Some(3 << 30), &|| 1 << 30); from.elapsed() });
+        std::thread::sleep(Duration::from_millis(700));
+        drop(a);
+        assert!(t.join().unwrap() >= Duration::from_millis(500));
+        // And side by side where there is more.
+        let many = || Some(12 << 30);
+        let from = Instant::now();
+        let _c = [1, 2, 3].map(|w| room_in(&AT, w, &many, &|| 1 << 30));
+        assert!(from.elapsed() < Duration::from_millis(400));
+    }
 
     #[test]
     fn one_waits_for_what_another_holds_and_never_for_itself() {

@@ -708,6 +708,21 @@ fn outer(lo: V, hi: V, step: f64, cut: bool, far: &(dyn Fn(usize, V) -> f64 + Sy
 ///
 /// `within`: only what is in that box, of a body that goes on past its sides.
 pub fn wrapped(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, String> {
+    // The same body for each length a coat is tried at.
+    let Some(d) = crate::tex::shelf::disk() else { return wrapped_anew(m, over, within) };
+    let mut h = blake3::Hasher::new();
+    h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(&over.to_le_bytes()).update(&[within.is_some() as u8]).update(&(m.positions.len() as u64).to_le_bytes());
+    within.iter().flatten().flatten().for_each(|x| { h.update(&x.to_le_bytes()); });
+    crate::cache::put(&mut h, crate::cache::floats(&m.positions).chain(m.tris().flatten()));
+    let key = *h.finalize().as_bytes();
+    if let Some((at, tris)) = crate::shelf::thing::<(Vec<[f32; 3]>, Vec<[u32; 3]>)>(&d, "wrapped", &key) { return Ok(Mesh::from_triangles(at, &tris)) }
+    let from = std::time::Instant::now();
+    let w = wrapped_anew(m, over, within)?;
+    if crate::shelf::long(from) { let w = w.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "wrapped", &key, &(w.positions.to_vec(), w.tris().collect::<Vec<_>>()))) }
+    Ok(w)
+}
+
+fn wrapped_anew(m: &Mesh, over: f64, within: Option<[V; 2]>) -> Result<Mesh, String> {
     const CELL: f64 = 0.008;
     let wall = Wall::new(m);
     let (lo, hi) = wall.bounds();
