@@ -306,7 +306,7 @@ impl Aimed {
         let q = between(self.up, h.thumb);
         let (on, side) = (turn(q, self.on), cross(h.thumb, h.ahead));
         let q = qmul(axis(h.thumb, (-dot(on, side)).atan2(dot(on, h.ahead))), q);
-        let q = norm(qmul(axis(side, (lean.clamp(0., if lean > 60. { 47. } else { 34. }) - lean).to_radians()), q));
+        let q = norm(qmul(axis(side, (lean.clamp(0., if lean > 60. { 44. } else { 34. }) - lean).to_radians()), q));
         let c = add(mul(h.ahead, h.long * 0.80), mul(h.palm, r));
         let mut held = Trs { t: sub(c, turn(q, s.at)), r: q, s: [1.; 3] };
         let high = h.digits[1].as_ref().map_or(0.3 * h.wide, |f| dot(f.at[0], h.thumb));
@@ -616,7 +616,7 @@ fn close(h: &Hand, t: &Thing, s: &Shape, kind: Kind, held: &Held, open: &Digits,
         let more: Vec<&Side> = other.iter().collect();
         if ask.trigger.is_some() && kind == Kind::Pistol || ask.palm.is_some() && kind == Kind::Power { wrap(&seen, i, &mut d, &palm, &more) } else { bend(&seen, &[i], &mut d, kind, &palm, &more) }
     }
-    if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref()) }
+    if h.digits[0].is_some() { thumb(&seen, s, kind, held, r, &mut d, other.as_ref(), ask.trigger.is_some()) }
     d
 }
 
@@ -705,7 +705,7 @@ fn bend(seen: &Seen, of: &[usize], d: &mut Digits, kind: Kind, palm: &Side, more
 
 /// The thumb: five numbers found by least squares, its pad on the thing across from the fingers,
 /// none of it in the thing or in them.
-fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits, other: Option<&Side>) {
+fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits, other: Option<&Side>, held_up: bool) {
     let h = seen.h;
     let k = h.k;
     let Some(f) = &h.digits[0] else { return };
@@ -746,8 +746,9 @@ fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits
             (add(c, mul(to, r)), mul(to, -1.), 0.5)
         }
         Kind::Pistol => {
+            // By the first finger, high on a gun: under it there is room for the other hand.
             let to = unit(add(mul(h.palm, 0.55), mul(h.ahead, -0.45)));
-            (add(c, add(mul(to, r + f.thick), mul(along, 0.30 * h.wide))), mul(to, -1.), 0.4)
+            (add(c, add(mul(to, r + f.thick), mul(along, if held_up { 0.56 } else { 0.30 } * h.wide))), mul(to, -1.), if held_up { 0.8 } else { 0.4 })
         }
         _ => {
             // Over the front of the handle, by the first finger; a thin one it closes over the fingers.

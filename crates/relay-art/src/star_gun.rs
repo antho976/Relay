@@ -243,3 +243,24 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gun_in_a_hand_knows_where_it_was_made() {
+        let e = crate::engine::Engine::default();
+        let r = e.recipe("t.star", "g = forge.gun('pistol')\nf = Figure('SK_X')\nf.human(tris=8000)\nf.socket('grip_r', 'hand_r')\nf.add(g, at='grip_r')\nf.grip('hand_r', g)\nf.done()\n").unwrap();
+        let f = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+        let mut m = f.mesh.clone();
+        own_space(&r.figures[0], &f, &mut m);
+        let alone = e.build("t.star", "a = Asset('SM_X')\na.add(forge.gun('pistol'))\na.done(ao=0, collide='none')\n", &[]).unwrap().1[0].built.finished.mesh.bounds().unwrap();
+        let at: Vec<V3> = m.v3s(crate::tex::uv::OWN[0]).unwrap().iter().filter(|p| !p[0].is_nan()).copied().collect();
+        assert!(at.len() > 1000 && at.len() < m.vertices(), "{} points of {}", at.len(), m.vertices());
+        for k in 0..3 {
+            let (lo, hi) = at.iter().fold((f32::MAX, f32::MIN), |e, p| (e.0.min(p[k]), e.1.max(p[k])));
+            assert!((lo - alone.0[k]).abs() < 1e-4 && (hi - alone.1[k]).abs() < 1e-4, "{k}: {lo} to {hi}, made {alone:?}");
+        }
+    }
+}

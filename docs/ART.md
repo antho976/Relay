@@ -478,10 +478,14 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   joints and what a thumb works: an edge there is polished first and then bare, one that nothing touches keeps its coat, so no edge is outlined.
   Small working parts and sights are `Gear`, black on any finish. What the hand holds is a material of its own (`Grip`) with points to hold it by, dark
   between them; a shotgun's body has scrolls cut into it (`tex::orn`). Glass, the dot and what glows stay materials of their own.
-  Numbers and signs (`gun_mark.rs`) are letters of 5 by 7 traced to outlines and struck in last, on a named place of one material: made up by the seed.
+  Numbers and signs (`gun_mark.rs`) are letters told as a graver's strokes and traced to outlines, cut in last, on a named place of one material: made up by the seed.
 - **A hand on a gun** is `f.grip("hand_r", g)`: `Ask.trigger` gives `rig/grip.rs` a point to reach, so the barrel goes straight ahead of the hand, the
   index finger is solved to the point by least squares (joints in their reach) and the others close under the bow. The same words for the other hand take
   what is ahead, palm to it. Nothing else a hand holds goes this way: without a trigger the grip is what it was, byte for byte.
+  It is painted as it was made: `star_gun::own_space` says where each of its points was before a hand had it, and `tex/paint.rs` asks its fields there.
+- **Taking aim** (`rig/acting/sight.rs`): `stance("aim")` with a gun in a hand. The back, the shoulder and the neck go down hill from an easy stand until
+  the `aim` point is at the eye on that side, the stock's end lies on the skin of the shoulder's hollow and the cheek is on it, not in it; one with no
+  stock is held out on the same line. Then each arm goes to its hand, the elbow swung to where the wrist has it easiest. About 0.05 s a stance.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.

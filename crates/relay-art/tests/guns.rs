@@ -171,3 +171,26 @@ fn a_hand_has_its_trigger_and_points_it_ahead() {
         }
     }
 }
+
+#[test]
+fn one_who_aims_has_an_eye_behind_the_sights() {
+    for (k, two) in [("rifle", true), ("sniper", true), ("shotgun", true), ("smg", true), ("pistol", true), ("flintlock", false)] {
+        let other = if two { "f.grip('hand_l', g)\n" } else { "" };
+        let src = format!("g = forge.gun('{k}')\nf = Figure('SK_X')\nf.human(tris=12000)\nf.socket('grip_r', 'hand_r')\nf.add(g, at='grip_r')\nf.grip('hand_r', g)\n{other}f.eyes()\nf.done()\nf.clip('Aim').stance('aim', seconds=1)\n");
+        let f = Engine::default().recipe("t.star", &src).and_then(|r| Engine::default().figures(None, &r, &[])).unwrap_or_else(|e| panic!("{k}: {e}")).into_iter().next().unwrap().figure;
+        let c = f.clips.iter().find(|c| c.name == "Aim").unwrap();
+        let g = globals(&f.joints, &c.frames[0]);
+        let at = |n: &str| g[f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("no {n}"))];
+        let turn = relay_art::rig::math::turn;
+        let (barrel, up) = (turn(at("grip_r").r, [0., -1., 0.]), turn(at("grip_r").r, [0., 0., 1.]));
+        assert!(barrel[1] < -0.998 && up[2] > 0.998, "{k}: the barrel goes {barrel:?}, its top {up:?}");
+        // The eye is on the line over the sights: beside it by next to nothing, wherever along it.
+        let rest = globals(&f.joints, &f.rest());
+        let hand = f.joints.iter().position(|j| j.name == "hand_r").unwrap();
+        let q = relay_art::rig::math::qmul(g[hand].r, relay_art::rig::math::inv(rest[hand].r));
+        let sight = f.holds.iter().find_map(|h| h.on.as_ref()?.sight).unwrap();
+        let off = sub(relay_mesh::math::add(g[hand].t, turn(q, sight)), at("eye_r").t);
+        assert!(off[0].hypot(off[2]) < 0.012, "{k}: the sights are {off:?} m from the eye");
+        if two && k != "pistol" { assert!(off[1].abs() < 0.05, "{k}: the eye is {} m from where it is to be", off[1]) }
+    }
+}

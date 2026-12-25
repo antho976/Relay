@@ -82,10 +82,10 @@ impl Bench {
         let (a, e) = (mid - 98. * k, mid + if large { 150. } else { 96. });
         let at = [0., 0., up];
         let tube = [[0., a + 5.], [15.4 * k, a + 5.], [15.8 * k, a + 0.8], [16.4 * k, a], [18.4 * k, a + 0.6], [18.6 * k, a + 8.], [17.6 * k, a + 10.], [17.6 * k, a + 32.], [18.2 * k, a + 34.], [18.2 * k, a + 46.], [r + 1., a + 56.], [r, a + 58.], [r, mid - 21. * k], [r + 2.4, mid - 19. * k], [r + 2.4, mid + 19. * k], [r, mid + 21. * k], [r, e - 62.], [bell - 1.4, e - 34.], [bell, e - 30.], [bell, e - 7.], [bell + 0.9, e - 6.], [bell + 0.9, e - 0.8], [bell, e], [bell - 2.4, e], [bell - 3., e - 10.], [0., e - 10.]];
-        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { 72 } else { 28 }));
+        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { if large { 72 } else { 48 } } else { 28 }));
         self.rubbed(bone, "Gear", 0.35, body);
         // The ring one turns to come closer, ridged.
-        let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg > 1 { 36 } else { 18 }, 1.1), [a + 35.2, 0., up]);
+        let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg <= 1 { 18 } else if large { 36 } else { 30 }, 1.1), [a + 35.2, 0., up]);
         self.rubbed(bone, "Gear", 0.5, grip);
         let back = self.turned(&[[0., a + 2.6], [8. * k, a + 3.], [15.5 * k, a + 4.6], [15.5 * k, a + 5.6], [0., a + 5.6]], at, To::Ahead);
         self.add(bone, "Lens", back);
@@ -96,7 +96,7 @@ impl Bench {
             let base = self.turned(&[[0., 3.], [9.6 * k, 3.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.6], [0., r + 5.6]], [mid, 0., up], to);
             self.rubbed(bone, "Gear", 0.4, base);
             let out = |d: f64| match to { To::Up => [mid, 0., up + d], To::Right => [mid, -d, up], _ => [mid, d, up] };
-            let teeth = self.knurl(out(r + 5.2), to, 9.6 * k, h - 6.6, if self.fine.seg > 1 { 28 } else { 16 }, 0.8);
+            let teeth = self.knurl(out(r + 5.2), to, 9.6 * k, h - 6.6, if self.fine.seg <= 1 { 16 } else if large { 28 } else { 22 }, 0.8);
             self.rubbed(bone, "Gear", 0.5, teeth);
             let cap = self.turned(&[[0., 0.], [8.9 * k, 0.], [8.2 * k, 1.2], [0., 1.2]], out(r + h - 1.6), to);
             self.rubbed(bone, "Gear", 0.5, cap);
