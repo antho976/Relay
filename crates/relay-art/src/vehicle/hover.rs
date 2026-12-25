@@ -188,13 +188,9 @@ fn cabin(b: &mut Rig) {
         for v in [0.975, 0.022] { let q = [w.w * 0.865, w.h * v]; b.on(c, M::Rubber).block(&w.frame(q), [-0.018, -0.022, 0.], [0.018, 0.022, 0.040], 0.006) }
         let f = w.frame([w.w * 0.27, w.h * 0.26]);
         card(b, "door_l", &Frame { o: f.of([0., 0., -0.040]), x: mul(f.x, -1.), y: f.y, z: mul(f.z, -1.) }, w.w * 0.150, w.h * 0.175);
-        // A handrail along the roof, a mirror, a ring to throw behind where the door ends.
+        // A handrail along the roof, a mirror.
         let q = |u: f64| add(w.at([w.w * u, w.h]), [0.03, 0., 0.06]);
         b.on(c, M::Steel).tube(&curve(&[add(q(0.06), [-0.02, 0., -0.05]), q(0.08), q(0.5), q(0.92), add(q(0.94), [-0.02, 0., -0.05])], 4), &|_| 0.013, 8);
-        let f = w.frame([w.w * 0.905, w.h * 0.245]).move_([0., 0., 0.055]);
-        let n = b.sides(28, 4);
-        b.on(c, M::Amber).hoop(&f, &(0..=10).map(|i| { let a = TAU * i as f64 / 10. - 1.; [0.215 + 0.052 * a.cos(), 0.045 * a.sin()] }).collect::<Vec<_>>(), n);
-        for i in 0..4 { b.on(c, M::Second).part_turned(&f, &(0..=8).map(|i| { let a = -1.6 + 3.2 * i as f64 / 8.; [0.215 + 0.055 * a.cos(), 0.048 * a.sin()] }).collect::<Vec<_>>(), 3, 90. * i as f64 + 35., 90. * i as f64 + 55.) }
         mirror(b, c, [1.24, -1.86, 1.95], 1.25, M::Trim);
     });
     // ---- in it: a floor, seats, a desk with a wheel, levers
@@ -311,6 +307,13 @@ fn outfit(b: &mut Rig) {
     for h in [0.34, 0.66] { let mut l: Vec<P> = line.iter().map(|p| add(*p, [0., 0., h])).collect(); if h > 0.5 { l.insert(0, add(line[0], [-0.01, -0.03, 0.])); l.push(add(line[3], [0., 0.03, 0.])) } s.tube(&curve(&l, 5), &|_| 0.0155, 8) }
     for p in super::armour::walked3(&line, 0.85) { s.rod(p, add(p, [0., 0., 0.655]), 0.0135, 8); s.turned(&Frame::at(p), &[[0.045, -0.002], [0.045, 0.008], [0.018, 0.014], [0.016, 0.03]], 10) }
     for y in [-3.15, 2.05, 3.60] { let x = if y < -3. { 1.22 } else { 1.60 }; let f = Frame::at([x, y, z]); s.block(&f, [-0.03, -0.055, 0.], [0.03, 0.055, 0.012], 0.004); for t in [-0.03, 0.03] { s.rod(f.of([0., t, 0.]), f.of([0., t, 0.055]), 0.010, 8) } s.tube(&[f.of([0., -0.12, 0.062]), f.of([0., 0., 0.055]), f.of([0., 0.12, 0.062])], &|_| 0.012, 8) }
+    // A ring to throw, hung on the rail behind the door, its line round it.
+    let f = Frame { o: [1.75, 0.98, z + 0.36], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] };
+    let n = b.sides(28, 4);
+    b.on(c, M::Amber).hoop(&f, &(0..=10).map(|i| { let a = TAU * i as f64 / 10. - 1.; [0.215 + 0.052 * a.cos(), 0.045 * a.sin()] }).collect::<Vec<_>>(), n);
+    for i in 0..4 { b.on(c, M::Second).part_turned(&f, &(0..=8).map(|i| { let a = -1.6 + 3.2 * i as f64 / 8.; [0.215 + 0.055 * a.cos(), 0.048 * a.sin()] }).collect::<Vec<_>>(), 3, 90. * i as f64 + 35., 90. * i as f64 + 55.) }
+    b.on(c, M::Rope).tube(&(0..=32).map(|i| { let a = TAU * i as f64 / 32.; let r = 0.272 + 0.022 * (2. * a).sin().abs(); f.of([r * a.cos(), r * a.sin(), 0.012]) }).collect::<Vec<_>>(), &|_| 0.006, 5);
+    for x in [-0.14, 0.14] { b.on(c, M::Trim).tube(&curve(&[f.of([x, 0.14, 0.040]), f.of([x, 0.225, 0.056]), f.of([x, 0.30, 0.010]), f.of([x, 0.33, -0.058]), f.of([x, 0.26, -0.082]), f.of([x, 0.15, -0.050])], 4), &|_| 0.011, 6) }
     // The lift fan's mouth in the side deck, under bars.
     let f = Frame::at([1.36, 1.72, z]);
     b.on(c, M::Metal).hoop(&f, &[[0.265, -0.06], [0.270, 0.02], [0.290, 0.040], [0.315, 0.030], [0.325, 0.]].iter().rev().copied().collect::<Vec<_>>(), 32);

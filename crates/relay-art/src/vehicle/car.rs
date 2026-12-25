@@ -141,6 +141,39 @@ pub fn drawn_in(s: &dyn Fn(Q) -> P, o: &[Q], by: f64) -> Vec<Q> {
     }).collect()
 }
 
+/// A lens cut in steps, in a bright ring, about a frame's z.
+pub fn lens(b: &mut Rig, bone: &str, f: &Frame, r: f64, m: M) {
+    let n = b.sides(24, 4);
+    b.on(bone, M::Metal).hoop(f, &[[r * 0.98, -r * 0.55], [r * 1.03, -r * 0.50], [r * 1.16, 0.], [r * 1.13, r * 0.07], [r * 1.05, r * 0.05], [r * 0.99, -r * 0.05]], n);
+    b.on(bone, m).turned(f, &[[r, -r * 0.40], [r * 0.99, -r * 0.10], [r * 0.80, -r * 0.02], [r * 0.79, -r * 0.09], [r * 0.58, r * 0.02], [r * 0.57, -r * 0.05], [r * 0.35, r * 0.06], [r * 0.34, r * 0.], [r * 0.14, r * 0.10], [0., r * 0.11]], n);
+}
+
+/// A lamp let into the skin behind a clear cover: a dark box with fins, a band of light round it, lenses that stand in it.
+pub fn tail_lamp(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, hole: &[Q], deep: f64, band: [f64; 2], eyes: &[(Q, f64, M)]) {
+    let l = Lay { step: b.step(0.03), gap: 0., r: 0., deep: 0., ..Lay::default() };
+    b.on(bone, M::Metal).panel(s, hole, &[], &Lay { out: -deep, ..l });
+    // Its walls, from the box up to the cover.
+    let o = walked(hole, l.step);
+    let ring = |d: f64| -> Vec<P> { o.iter().map(|q| mad(s(*q), way(s, *q), -d)).collect() };
+    let (a, z) = (ring(deep), ring(0.002));
+    let (a, z) = if area(&o) > 0. { (z, a) } else { (a, z) };
+    b.on(bone, M::Trim).loft(&[a, z], true, [false; 2]);
+    let (outer, inner) = (drawn_in(s, hole, band[0]), drawn_in(s, hole, band[1]));
+    b.on(bone, M::Red).panel(s, &outer, &[inner], &Lay { step: l.step * 0.7, r: 0.0025, deep: 0.012, out: -deep * 0.42, ..l });
+    let (lo, hi) = hole.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[1]), a.1.max(q[1])));
+    let core = drawn_in(s, hole, band[1] + 0.004);
+    for i in 1..8 {
+        let v = mix(lo, hi, i as f64 / 8.);
+        let at = (0..core.len()).filter_map(|i| { let (a, c) = (core[i], core[(i + 1) % core.len()]); ((a[1] - v) * (c[1] - v) < 0.).then(|| a[0] + (c[0] - a[0]) * (v - a[1]) / (c[1] - a[1])) });
+        let (u0, u1) = at.fold((f64::MAX, f64::MIN), |a, u| (a.0.min(u), a.1.max(u)));
+        if u1 - u0 < 0.03 { continue }
+        let line: Vec<P> = (0..=3).map(|k| { let q = [mix(u0, u1, k as f64 / 3.), v]; mad(s(q), way(s, q), -deep * 0.86) }).collect();
+        b.on(bone, M::Metal).swept(&line, &|_| boxed(-0.0012, -0.006, 0.0012, 0.006, 0.0005), [0., 0., 1.], false);
+    }
+    for (q, r, m) in eyes { let w = way(s, *q); lens(b, bone, &Frame::along(mad(s(*q), w, -deep * 0.52), w, [0., 0., 1.]), *r, *m) }
+    b.on(bone, M::Glass).panel(s, hole, &[], &Lay { step: l.step * 1.7, gap: 0.0015, r: 0.002, deep: 0.004, out: 0.0008, ..l });
+}
+
 const HATCH_R: f64 = 0.325;
 
 pub fn hatch() -> Plan {
@@ -180,16 +213,17 @@ fn headlamp(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, hole: &[Q], eyes: &[(Q,
         let w = unit(add(mul(w, 0.35), [0., -1., 0.]));
         bowl(b, bone, &Frame::along(mad(p, w, -0.040), w, [1., 0., 0.]), *r, M::Lamp);
     }
-    let line: Vec<P> = bright.iter().map(|q| mad(s(*q), way(s, *q), -0.022)).collect();
-    // The day lamp: a bright channel with small lenses in it, one beside another.
-    b.on(bone, M::Metal).swept(&line, &|_| vec![[-0.012, -0.010], [0.012, -0.010], [0.012, 0.010], [-0.012, 0.010]], [0., 0., 1.], false);
-    let whole: Vec<f64> = line.windows(2).scan(0., |s, w| { *s += len(sub(w[1], w[0])); Some(*s) }).collect();
-    let all = whole[whole.len() - 1];
-    let on = |t: f64| { let d = t * all; let i = whole.iter().position(|w| *w >= d).unwrap_or(whole.len() - 1); let a = if i == 0 { 0. } else { whole[i - 1] }; lerp(line[i], line[i + 1], ((d - a) / (whole[i] - a)).clamp(0., 1.)) };
-    let k = (all / 0.030).round().max(2.) as usize;
-    let mid = bright.iter().fold([0.; 2], |m, q| [m[0] + q[0] / bright.len() as f64, m[1] + q[1] / bright.len() as f64]);
-    let w = way(s, mid);
-    for i in 0..k { let (p, q) = (on((i as f64 + 0.05) / k as f64), on((i as f64 + 0.95) / k as f64)); let f = Frame::along(mad(lerp(p, q, 0.5), w, 0.008), w, sub(q, p)); let h = len(sub(q, p)) / 2.; b.on(bone, M::Lamp).slab(&f, &round(&[(-h, -0.0075, 0.004), (h, -0.0075, 0.004), (h, 0.0075, 0.004), (-h, 0.0075, 0.004)], 2), 0., 0.0055, 0.003) }
+    // The day lamp: a row of even blocks in a channel, all within the cover.
+    let flat = curve(&bright.iter().map(|q| [q[0], q[1], 0.]).collect::<Vec<_>>(), 12);
+    let fine: Vec<P> = flat.iter().map(|q| mad(s([q[0], q[1]]), way(s, [q[0], q[1]]), -0.020)).collect();
+    let far: Vec<f64> = fine.windows(2).scan(0., |k, w| { *k += len(sub(w[1], w[0])); Some(*k) }).collect();
+    let all = far[far.len() - 1];
+    // A place on it: where, and the way out there.
+    let on = |t: f64| { let d = t * all; let i = far.iter().position(|w| *w >= d).unwrap_or(far.len() - 1); let a = if i == 0 { 0. } else { far[i - 1] }; let k = ((d - a) / (far[i] - a)).clamp(0., 1.); let q = lerp(flat[i], flat[i + 1], k); (lerp(fine[i], fine[i + 1], k), way(s, [q[0], q[1]])) };
+    let run = |a: f64, z: f64, up: f64, n: usize| -> Vec<P> { (0..=n).map(|i| { let (p, w) = on(mix(a, z, i as f64 / n as f64)); mad(p, w, up) }).collect() };
+    b.on(bone, M::Trim).swept(&run(0., 1., -0.004, 14), &|_| boxed(-0.0095, -0.004, 0.0095, 0.004, 0.002), [0., 0., 1.], false);
+    let k = (all / 0.036).round().max(3.) as usize;
+    for i in 0..k { b.on(bone, M::Lamp).swept(&run((i as f64 + 0.06) / k as f64, (i as f64 + 0.94) / k as f64, 0.002, 2), &|_| boxed(-0.0062, -0.004, 0.0062, 0.004, 0.0022), [0., 0., 1.], false) }
     b.on(bone, M::Glass).panel(s, hole, &[], &Lay { gap: 0.002, r: 0.002, deep: 0.004, out: 0.001, ..l });
 }
 
@@ -286,6 +320,14 @@ fn liner(b: &mut Rig, y: f64, z: f64, r: f64, x: [f64; 2]) {
     s.slab(&Frame { o: [x[0] - 0.01, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &l, 0., 0.012, 0.);
 }
 
+/// What closes a gap between two sheets from behind.
+fn seam(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, l: &[Q]) {
+    let l: Vec<P> = l.windows(2).flat_map(|w| [w[0], lerp2(w[0], w[1], 0.5)]).chain(l.last().copied()).map(|q| mad(s(q), way(s, q), -0.0085)).collect();
+    let mid = l[l.len() / 2];
+    let up = if mid[1] < -1.0 && mid[2] > 0.72 { [0., 0., 1.] } else if mid[1] > 1.9 { [0., 1., 0.] } else { [1., 0., 0.] };
+    b.on(bone, M::Trim).swept(&l, &|_| vec![[-0.005, -0.001], [0.005, -0.001], [0.005, 0.001], [-0.005, 0.001]], up, false);
+}
+
 /// Where a door's skin, its line drawn from the side, meets a height of the skin.
 struct Edge<'a> { body: &'a Body, step: f64 }
 impl Edge<'_> {
@@ -309,7 +351,9 @@ pub fn hatchback(b: &mut Rig) {
     let round_back = |l: &[Q]| l.iter().rev().map(|q| [2. * whole - q[0], q[1]]).collect::<Vec<Q>>();
     // ---- the lines the panels share
     let hood = [[0.650, -1.80], [0.700, -1.60], [0.722, -1.35], [0.735, -1.10], [0.722, -0.965]];
-    let nose = [[0., -2.015], [0.30, -1.995], [0.54, -1.92]];
+    // One sweep from the middle round the corner to the back of it, not straight pieces.
+    let sweep: Vec<Q> = { let l: Vec<P> = [[-0.30, -1.990], [0., -2.015], [0.30, -1.990], [0.52, -1.915]].iter().chain(&hood).map(|q| [q[0], q[1], 0.]).collect(); curve(&l, 5)[5..].iter().map(|p| [p[0], p[1]]).collect() };
+    let (nose, hood) = (sweep[..15].to_vec(), sweep[15..].to_vec());
     let lid_front: Vec<Q> = nose.iter().chain(&hood[..1]).map(|q| body.over(q[0], q[1])).collect();
     let lid_side: Vec<Q> = hood.iter().map(|q| body.over(q[0], q[1])).collect();
     let fa = arch(yf, HATCH_R, r, low);
@@ -358,9 +402,9 @@ pub fn hatchback(b: &mut Rig) {
     for h in [&mouth_, &slot] { b.on(c, M::Trim).panel(&hull, h, &[], &well) }
     bars(b, c, &hull, [-0.47, 0.47], &[row(0.300), row(0.340), row(0.380)], 0.020, 0.012, M::Trim);
     bars(b, c, &hull, [-0.37, 0.37], &[row(0.603), row(0.625)], 0.014, 0.0075, M::Metal);
-    let bright: Vec<Q> = [(0.415, 0.632), (0.50, 0.652), (0.60, 0.668)].iter().map(|q| body.nose(q.0, q.1)).chain([body.side(-1.90, 0.678), body.side(-1.845, 0.672)]).collect();
+    let bright: Vec<Q> = [(0.425, 0.619), (0.50, 0.638), (0.60, 0.655)].iter().map(|q| body.nose(q.0, q.1)).chain([body.side(-1.90, 0.665), body.side(-1.852, 0.661)]).collect();
     b.pair(|b| {
-        headlamp(b, c, &hull, &lamp, &[(body.nose(0.505, 0.606), 0.030), (body.nose(0.60, 0.613), 0.033)], &bright);
+        headlamp(b, c, &hull, &lamp, &[(body.nose(0.505, 0.598), 0.026), (body.nose(0.60, 0.602), 0.029)], &bright);
         b.on(c, M::Trim).panel(&hull, &fog, &[], &well);
         let q = [0.80, row(0.375)];
         bowl(b, c, &Frame::along(mad(hull(q), way(&hull, q), -0.030), [0.2, -1., 0.], [1., 0., 0.]), 0.034, M::Lamp);
@@ -400,22 +444,18 @@ pub fn hatchback(b: &mut Rig) {
         b.on(c, M::Paint).panel(&hull, &wing, &[], &panel);
         b.on(c, M::Amber).panel(&hull, &boxed_at(&body.side(-0.990, 0.715), 0.045, 0.008), &[], &Lay { gap: 0., out: 0.0045, deep: 0.006, ..panel });
         b.on(c, M::Trim).panel(&hull, &sill_, &[], &panel);
-        b.on(c, M::Paint).panel(&hull, &quarter, &[tl.clone(), disc(cap[0], cap[1], 0.075, 20)], &panel);
-        b.on(c, M::Paint).panel(&hull, &disc(cap[0], cap[1], 0.075, 20), &[], &Lay { step: 0.03 * 1., ..panel });
+        b.on(c, M::Paint).panel(&hull, &quarter, &[tl.clone(), disc(cap[0], cap[1], 0.075, 40)], &panel);
+        b.on(c, M::Paint).panel(&hull, &disc(cap[0], cap[1], 0.075, 40), &[], &Lay { step: 0.03, ..panel });
+        // In every gap a dark seal, so that the line is as dark from end to end.
+        let under_ = e.along(&[[-0.930, sill], [0., sill], [0.880, sill]]);
+        let edge_ = [[gate[0], bump_r[bump_r.len() - 1][1]], [gate[1], body.side.row(6.)], [gate[2], belt]];
+        for l in [&fl[..], &ml, &rl, &under_, &behind_lamp, &bump_r, &edge_, &lid_side] { seam(b, c, &hull, l) }
         // Carpet on the boot's side inside it, a net pocket on it.
         b.on(c, M::Cabin).panel(&hull, &quarter, &[], &Lay { gap: 0.004, r: 0., deep: 0., out: 0.040, flip: true, back: false, ..panel });
-        // A dark lens, a ring of light in it and a small lamp within that.
-        b.on(c, M::Trim).panel(&hull, &tl, &[], &Lay { gap: 0.001, out: -0.004, deep: 0.03, ..panel });
-        let mid = tl.iter().fold([0.; 2], |m, q| [m[0] + q[0] / tl.len() as f64, m[1] + q[1] / tl.len() as f64]);
-        let part = |k: f64| -> Vec<Q> { tl.iter().map(|q| [mix(mid[0], q[0], k), mix(mid[1], q[1], k)]).collect() };
-        let lit = Lay { gap: 0., r: 0.002, deep: 0.004, out: 0.001, step: b.step(0.02), ..panel };
-        // A band of light round it; in that the brake, the turn and the reversing lamp, one over the other.
-        b.on(c, M::Red).panel(&hull, &part(0.95), &[part(0.80)], &lit);
-        let (z0, z1) = tl.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[1]), a.1.max(q[1])));
-        for (m, a, e) in [(M::Red, 0.56, 1.), (M::Amber, 0.30, 0.53), (M::Plate, 0.0, 0.27)] {
-            let o = dedup(between(&part(0.72), mix(z0, z1, 0.14 + 0.72 * a), mix(z0, z1, 0.14 + 0.72 * e)));
-            b.on(c, m).panel(&hull, &o, &[], &Lay { out: 0.0005, ..lit });
-        }
+        // Behind a clear cover a band of light, in it the brake, the turn and the reversing lamp.
+        let (lo, hi) = tl.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(a, z), q| ([a[0].min(q[0]), a[1].min(q[1])], [z[0].max(q[0]), z[1].max(q[1])]));
+        let eye = |u: f64, v: f64| [mix(lo[0], hi[0], u), mix(lo[1], hi[1], v)];
+        tail_lamp(b, c, &hull, &tl, 0.045, [0.010, 0.021], &[(eye(0.70, 0.64), 0.037, M::Red), (eye(0.36, 0.63), 0.024, M::Amber), (eye(0.77, 0.24), 0.021, M::Plate)]);
         // The rubber that the tailgate shuts on.
         let shut: Vec<P> = (0..=10).map(|i| { let q = [body.glass.col(mix(9.44, 9.46, i as f64 / 10.)), mix(g0, body.glass.row(4.3), i as f64 / 10.)]; mad(house(q), way(&house, q), -0.012) }).collect();
         b.on(c, M::Rubber).swept(&shut, &|_| vec![[-0.03, -0.006], [0.03, -0.006], [0.03, 0.006], [-0.03, 0.006]], [1., 0., 0.], false);
@@ -424,6 +464,16 @@ pub fn hatchback(b: &mut Rig) {
         b.bone("door_rear_l", c, [0.86, 0.13, 0.60], [0., 0., 1.]);
         for (n, skin, frame, win, y) in [("door_front_l", &front_door, &ff, &wf, [-0.02, 0.040]), ("door_rear_l", &rear_door, &rf, &wr, [0.84, 0.905])] {
             door(b, &body, n, skin, frame, win, y, 0.810, &doors, &lay_f);
+        }
+        // Behind the glass a dark vent let into the pillar, its blades set back to front.
+        let vent_: [Q; 4] = [[1.292, 0.992], [1.500, 0.992], [1.395, 1.170], [1.272, 1.182]];
+        let o = round(&vent_.map(|q| { let q = g(q[0], q[1]); (q[0], q[1], 0.018) }), 4);
+        b.on(c, M::Trim).panel(&house, &o, &[], &Lay { gap: 0., r: 0.004, deep: 0.010, out: 0.0035, ..panel });
+        for i in 0..5 {
+            let t = (i as f64 + 0.8) / 5.6;
+            let (p, q) = (lerp2(vent_[0], vent_[3], t), lerp2(vent_[1], vent_[2], t));
+            let l: Vec<P> = (0..=6).map(|k| { let q = lerp2(p, q, mix(0.08, 0.92, k as f64 / 6.)); let q = g(q[0], q[1]); mad(house(q), way(&house, q), 0.0035) }).collect();
+            b.on(c, M::Trim).swept(&l, &|_| vec![[-0.012, -0.002], [0.010, -0.002], [0.010, 0.009], [0.006, 0.010]], [0., 0., 1.], false);
         }
         // A bar parts the fixed pane behind from the one that goes down.
         let bar: Vec<P> = (0..=6).map(|i| { let q = lerp2(g(0.905, 0.925), g(0.880, 1.335), i as f64 / 6.); mad(house(q), way(&house, q), 0.0015) }).collect();
@@ -509,27 +559,12 @@ pub fn hatchback(b: &mut Rig) {
     // Trays shut the space under both bumpers.
     b.on(c, M::Trim).slab(&Frame::HERE, &[[-0.82, -1.70], [-0.62, -1.90], [-0.32, -1.975], [0.32, -1.975], [0.62, -1.90], [0.82, -1.70], [0.62, -1.60], [-0.62, -1.60]], 0.214, 0.224, 0.);
     b.on(c, M::Trim).slab(&Frame::HERE, &[[-0.62, 1.62], [0.62, 1.62], [0.72, 1.74], [0.56, 1.92], [-0.56, 1.92], [-0.72, 1.74]], 0.214, 0.224, 0.);
-    motor(b, [-1.93, -1.02], [0.34, 0.70], 0.52);
+    motor(b, [-1.93, -1.02], [0.34, 0.70], 0.52, [0.600, yf + 0.03, 0.728]);
     let w = Wheel { r: HATCH_R, wide: 0.215, rim: 0.225, tread: Tread::Road, kind: Rim::Alloy, disc: 0.152 };
     axles(b, &w, 0.775, [yf, yr]);
 }
 
 fn lerp2(a: Q, b: Q, t: f64) -> Q { [mix(a[0], b[0], t), mix(a[1], b[1], t)] }
-
-/// What of an outline lies between two heights.
-fn between(o: &[Q], low: f64, high: f64) -> Vec<Q> {
-    let cut = |o: &[Q], at: f64, up: f64| -> Vec<Q> {
-        (0..o.len()).flat_map(|i| {
-            let (a, b) = (o[i], o[(i + 1) % o.len()]);
-            let (da, db) = ((a[1] - at) * up, (b[1] - at) * up);
-            let mut v = vec![];
-            if da >= 0. { v.push(a) }
-            if da * db < 0. { v.push(lerp2(a, b, da / (da - db))) }
-            v
-        }).collect()
-    };
-    cut(&cut(o, low, 1.), high, -1.)
-}
 
 fn b_lay(step: f64, l: Lay) -> Lay { Lay { step: step * l.step / 0.075, ..l } }
 
@@ -665,7 +700,7 @@ fn shelf(b: &mut Rig, foot: &dyn Fn(f64) -> P, y: f64, z: f64) {
 }
 
 /// What is under the bonnet: an engine with its belts and pipes, a radiator, a battery, bottles. `y` from the radiator to the wall.
-pub fn motor(b: &mut Rig, y: [f64; 2], z: [f64; 2], w: f64) {
+pub fn motor(b: &mut Rig, y: [f64; 2], z: [f64; 2], w: f64, strut: P) {
     let c = "chassis";
     let (m, tall) = ((y[0] + y[1]) / 2. + 0.04, z[1] - z[0]);
     let deep = (y[1] - y[0]) * 0.30;
@@ -688,7 +723,6 @@ pub fn motor(b: &mut Rig, y: [f64; 2], z: [f64; 2], w: f64) {
     b.on(c, M::Metal).turned(&Frame::axle([-0.33, m - deep * 0.6, z[0] + 0.02 + tall * 0.36]), &[[0.030, 0.02], [0.055, 0.03], [0.060, 0.05], [0.060, 0.12], [0.050, 0.14]], 16);
     let run = [[m + 0.075, z[0] + 0.02], [m + deep * 0.55 + 0.05, z[0] + tall * 0.34], [m + deep * 0.55, z[0] + tall * 0.34 + 0.05], [m - deep * 0.6, z[0] + tall * 0.36 + 0.045], [m - deep * 0.6 - 0.045, z[0] + tall * 0.36], [m - 0.075, z[0] + 0.0], [m, z[0] - 0.055]];
     b.on(c, M::Rubber).swept(&run.map(|q| [-0.345, q[0], q[1]]), &|_| boxed(-0.011, -0.003, 0.011, 0.003, 0.001), [1., 0., 0.], true);
-    b.on(c, M::Rubber).tube(&curve(&[[-w * 0.70, y[0] + 0.12, z[1] - 0.09], [-w * 0.62, m - deep - 0.06, z[1] - 0.10], [-0.32, m - deep * 0.2, z[0] + tall * 0.72], [-0.30, m + deep * 0.6, z[0] + tall * 0.74], [-w * 0.70, m + 0.10, z[0] + tall * 0.70]], 6), &|_| 0.010, 7);
     let s = b.on(c, M::Metal);
     s.block(&Frame::HERE, [-0.28, m - deep * 0.55, z[0] + tall * 0.61], [0.22, m + deep * 0.55, z[0] + tall * 0.80], 0.03);
     for i in 0..4 { let x = -0.20 + 0.115 * i as f64; s.stud([x, m, z[0] + tall * 0.80], [0., 0., 1.], 0.020, 10); s.tube(&curve(&[[x, m + deep * 0.5, z[0] + tall * 0.55], [x, m + deep * 0.5 + 0.08, z[0] + tall * 0.66], [x, m + deep + 0.08, z[0] + tall * 0.60]], 4), &|_| 0.024, 8) }
@@ -696,16 +730,9 @@ pub fn motor(b: &mut Rig, y: [f64; 2], z: [f64; 2], w: f64) {
     // Belts at its side, hoses, wires, a filter box, a battery.
     let s = b.on(c, M::Rubber);
     for (dy, dz, r) in [(0., 0.02, 0.075), (-deep * 0.6, tall * 0.36, 0.045), (deep * 0.55, tall * 0.34, 0.05)] { s.turned(&Frame::axle([-0.36, m + dy, z[0] + dz]), &[[r, 0.], [r, 0.035], [r * 0.4, 0.036]], 16) }
-    s.tube(&curve(&[[0.20, y[0] + 0.06, z[0] + tall * 0.82], [0.22, y[0] + 0.20, z[0] + tall * 0.84], [0.10, m - deep, z[0] + tall * 0.66]], 6), &|_| 0.022, 9);
     s.tube(&curve(&[[-0.24, y[0] + 0.06, z[0] + tall * 0.2], [-0.30, y[0] + 0.18, z[0] + tall * 0.16], [-0.20, m - deep, z[0] + tall * 0.25]], 6), &|_| 0.022, 9);
     for i in 0..4 { let x = -0.20 + 0.115 * i as f64; s.tube(&curve(&[[x, m, z[0] + tall * 0.82], [x + 0.02, m + 0.06, z[0] + tall * 0.88], [0.26, m + 0.05 + 0.02 * i as f64, z[0] + tall * 0.74], [0.34, m + 0.02, z[0] + tall * 0.55]], 4), &|_| 0.006, 5) }
-    let s = b.on(c, M::Cabin);
-    s.block(&Frame::HERE, [w * 0.52, m - 0.02, z[0] + tall * 0.2], [w * 0.93, m + 0.27, z[0] + tall * 0.78], 0.03);
-    s.tube(&curve(&[[w * 0.55, m + 0.20, z[0] + tall * 0.62], [0.22, m + deep + 0.14, z[0] + tall * 0.74], [0.0, m + deep + 0.10, z[0] + tall * 0.64]], 6), &|_| 0.038, 10);
-    s.block(&Frame::HERE, [-w * 0.93, m + 0.06, z[0] + tall * 0.15], [-w * 0.62, m + 0.26, z[0] + tall * 0.66], 0.012);
-    s.block(&Frame::HERE, [-w * 0.92, m - 0.24, z[0] + tall * 0.2], [-w * 0.66, m - 0.02, z[0] + tall * 0.6], 0.03);
-    for x in [w * 0.70, w * 0.86] { b.on(c, M::Metal).stud([-x, m + 0.10, z[0] + tall * 0.66], [0., 0., 1.], 0.013, 10) }
-    b.on(c, M::Red).turned(&Frame::at([-w * 0.79, m - 0.13, z[0] + tall * 0.60]), &[[0.03, 0.], [0.03, 0.02], [0.02, 0.026], [0., 0.026]], 12);
+    super::bay::fitted(b, y, z, w, (m, deep), strut);
     b.on(c, M::Amber).turned(&Frame::at([-0.12, m, z[0] + tall * 0.80]), &[[0.028, 0.], [0.028, 0.02], [0.018, 0.026], [0., 0.026]], 12);
 }
 
@@ -877,7 +904,7 @@ pub fn pickup(b: &mut Rig) {
         b.on(c, M::Paint).panel(&hull, &post_, &[], &panel);
         b.on(c, M::Paint).panel(&hull, &bed, &[tl.clone(), disc(cap[0], cap[1], 0.080, 20)], &panel);
         b.on(c, M::Trim).panel(&hull, &disc(cap[0], cap[1], 0.080, 20), &[], &panel);
-        lampset(b, &hull, &tl, &panel);
+        lampset(b, &hull, &tl);
         for (y, a, z) in [(yf, 180. - ang(0.52), ang(low + 0.01)), (yr, 180. - ang(low + 0.02), ang(0.56))] {
             b.on(c, M::Trim).panel(&hull, &over(y, a, z, 0.062), &[], &Lay { gap: 0., r: 0.006, deep: 0.022, out: 0.016, ..b_lay(0.05, panel) });
             let o = over(y, a, z, 0.034);
@@ -960,22 +987,19 @@ pub fn pickup(b: &mut Rig) {
     shelf(b, &|x| house([x * body.glass.col(2.60), body.glass.row(0.05)]), -1.03, 1.115);
     under(b, 0.40, &[-2.4, 2.55], 0.60);
     b.on(c, M::Trim).slab(&Frame::HERE, &[[-0.78, -1.75], [0.78, -1.75], [0.80, -2.36], [0.50, -2.50], [0., -2.53], [-0.50, -2.50], [-0.80, -2.36]], 0.425, 0.437, 0.);
-    motor(b, [-2.34, -1.16], [0.56, 1.06], 0.55);
+    motor(b, [-2.34, -1.16], [0.56, 1.06], 0.55, [0.625, yf + 0.03, 0.884]);
     let w = Wheel { r: TALL_R, wide: 0.265, rim: 0.222, tread: Tread::Rough, kind: Rim::Steel, disc: 0.160 };
     axles(b, &w, 0.800, [yf, yr]);
     b.on(c, M::Steel).rod([-0.75, yr, TALL_R], [0.75, yr, TALL_R], 0.045, 14);
     b.on(c, M::Steel).turned(&Frame { o: [0.10, yr, TALL_R], x: [1., 0., 0.], y: [0., 0., 1.], z: [0., -1., 0.] }, &[[0.05, -0.17], [0.13, -0.13], [0.16, -0.04], [0.16, 0.04], [0.09, 0.13], [0.05, 0.22]], 16);
 }
 
-/// A tall lamp at the back in three parts, let into an opening.
-fn lampset(b: &mut Rig, s: &dyn Fn(Q) -> P, o: &[Q], l: &Lay) {
-    let c = "chassis";
+/// A tall lamp at the back, let into an opening: brake, turn and reversing lamp one over the other.
+fn lampset(b: &mut Rig, s: &dyn Fn(Q) -> P, o: &[Q]) {
     let (lo, hi) = o.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
-    b.on(c, M::Trim).panel(s, o, &[], &Lay { gap: 0., r: 0., deep: 0., out: -0.03, ..*l });
-    for (a, z, m) in [(0.02, 0.36, M::Red), (0.38, 0.62, M::Amber), (0.64, 0.98, M::Red)] {
-        let (y0, y1) = (mix(lo[1], hi[1], a), mix(lo[1], hi[1], z));
-        b.on(c, m).panel(s, &boxed(lo[0] + 0.004, y0, hi[0] - 0.004, y1, 0.012), &[], &Lay { gap: 0., r: 0.004, deep: 0.03, out: 0.004, step: l.step * 0.7, ..*l });
-    }
+    let r = ((hi[0] - lo[0]) * 0.5 - 0.021).min((hi[1] - lo[1]) / 7.4);
+    let at = |v: f64| [(lo[0] + hi[0]) / 2., mix(lo[1], hi[1], v)];
+    tail_lamp(b, "chassis", s, o, 0.045, [0.006, 0.013], &[(at(0.80), r, M::Red), (at(0.50), r, M::Amber), (at(0.20), r, M::Plate)]);
 }
 
 /// The bed: a ribbed floor, inner walls with the wheels' boxes, rails on top with hooks.

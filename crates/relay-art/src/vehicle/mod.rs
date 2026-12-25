@@ -2,6 +2,7 @@
 //! own that stands where it turns, in three states: clean, dirty, wrecked.
 
 pub mod armour;
+pub mod bay;
 pub mod bike;
 pub mod boat;
 pub mod car;
@@ -30,7 +31,7 @@ pub const KINDS: [(&str, u32, &[&str]); 9] = [
     ("car", 204_000, &["hatchback"]),
     ("pickup", 196_000, &["pickup truck"]),
     ("truck", 221_000, &["lorry"]),
-    ("motorbike", 86_000, &["motorcycle", "bike"]),
+    ("motorbike", 100_000, &["motorcycle", "bike"]),
     ("armoured", 172_000, &["armored", "carrier", "apc"]),
     ("rowboat", 55_000, &["rowing boat"]),
     ("ship", 256_000, &["sailing ship"]),
@@ -84,7 +85,7 @@ fn build(s: &Spec) -> Rig {
     let few = meant / want;
     let mut coarse = if few < 1. { few.sqrt().max(0.5) } else { (few / 2.3).sqrt().clamp(1., 2.2) };
     let mut b = drawn(&s.kind, coarse);
-    while b.tris() as f64 > want * 2.4 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
+    while b.tris() as f64 > want * 2.9 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
     if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) } else { wreck::wiped(&mut b) }
     (b.off, b.left) = off(&b, want);
     b

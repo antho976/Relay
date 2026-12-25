@@ -148,6 +148,90 @@ fn bay(b: &mut Rig) {
     });
 }
 
+/// A run of weld: small swells laid one over the next.
+fn bead(b: &mut Rig, l: &[P], r: f64) {
+    let long: f64 = l.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
+    let l = walked3(l, b.step(0.028));
+    let n = long / 0.024;
+    b.on("chassis", M::Paint).tube(&l, &|t| r * (1. + 0.20 * (t * n * 2.4).sin() + 0.10 * (t * n * 0.9).sin()), 5);
+}
+
+/// What such a thing carries outside: tools in clips on the slope before its driver, a towing cable along each side, numbers and
+/// small print in white, welds round its plates, ribs and lids low on its sides.
+fn kit(b: &mut Rig, r: &[Rib]) {
+    let c = "chassis";
+    let g = Frame::along([0., -1.96, 1.745], cross([1., 0., 0.], sub([0., -1.30, 1.98], [0., -2.62, 1.50])), [1., 0., 0.]);
+    // A spade and an axe on the left, a bar and a hammer under them.
+    let clip = |b: &mut Rig, x: f64, y: f64, h: f64| {
+        b.on(c, M::Steel).block(&g, [x - 0.022, y - 0.045, 0.], [x + 0.022, y + 0.045, 0.012], 0.003);
+        b.on(c, M::Steel).swept(&(0..=8).map(|i| { let a = std::f64::consts::PI * i as f64 / 8.; g.of([x, y + 0.027 * a.cos(), h + 0.026 * a.sin()]) }).chain([g.of([x, y - 0.027, 0.01])]).collect::<Vec<_>>(), &|_| boxed(-0.012, -0.0025, 0.012, 0.0025, 0.), [1., 0., 0.], false);
+        b.on(c, M::Rubber).block(&g, [x - 0.014, y - 0.020, 0.012], [x + 0.014, y + 0.020, h - 0.014], 0.003);
+    };
+    let y = -0.09;
+    b.on(c, M::Wood).tube(&[g.of([0.22, y, 0.045]), g.of([0.45, y, 0.045]), g.of([0.76, y, 0.045])], &|_| 0.017, 10);
+    b.on(c, M::Wood).tube(&[g.of([0.215, y - 0.065, 0.045]), g.of([0.215, y + 0.065, 0.045])], &|_| 0.015, 8);
+    b.on(c, M::Steel).tube(&[g.of([0.72, y, 0.045]), g.of([0.80, y, 0.043])], &|t| 0.021 + 0.004 * t, 10);
+    b.on(c, M::Steel).slab(&g, &round(&[(0.78, y - 0.095, 0.02), (0.96, y - 0.090, 0.05), (1.035, y, 0.05), (0.96, y + 0.090, 0.05), (0.78, y + 0.095, 0.02)], 3), 0.032, 0.040, 0.003);
+    for x in [0.34, 0.66] { clip(b, x, y, 0.045) }
+    let y = -0.27;
+    b.on(c, M::Wood).tube(&curve(&[g.of([0.20, y, 0.045]), g.of([0.45, y + 0.012, 0.045]), g.of([0.90, y, 0.045])], 5), &|_| 0.016, 9);
+    b.on(c, M::Steel).slab(&g, &[[0.845, y - 0.055], [0.90, y - 0.05], [0.905, y + 0.03], [0.93, y + 0.115], [0.80, y + 0.115], [0.835, y + 0.03]], 0.030, 0.062, 0.010);
+    for x in [0.32, 0.70] { clip(b, x, y, 0.045) }
+    let y = -0.42;
+    b.on(c, M::Steel).tube(&curve(&[g.of([0.18, y, 0.035]), g.of([0.80, y, 0.035]), g.of([0.93, y, 0.036]), g.of([0.985, y, 0.075])], 4), &|t| 0.0125 - 0.004 * ease(0.92, 1., t), 7);
+    for x in [0.30, 0.74] { clip(b, x, y, 0.036) }
+    // Her number and what one may not do there.
+    let white = |b: &mut Rig, f: &Frame, says: &str, h: f64| letters(b.on(c, M::Plate), f, says, h, 0.0016);
+    white(b, &g.move_([-0.56, -0.20, 0.0005]), "204", 0.25);
+    for (x, y, w) in [(-0.56, -0.43, 0.20), (-0.60, -0.46, 0.16)] { b.on(c, M::Plate).block(&g, [x - w, y - 0.006, 0.], [x + w, y + 0.006, 0.0016], 0.) }
+    let (f, o) = face(r, 2, 2);
+    let (lo, hi) = o.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
+    for s in [1., -1.] {
+        // The same outside of both sides, never mirrored, or it could not be read.
+        let k = Frame { o: [s * f.o[0], f.o[1], f.o[2]], x: [0., s, 0.], y: [s * f.y[0], 0., f.y[2]], z: [s * f.z[0], 0., f.z[2]] };
+        let k = Frame { x: unit(cross(k.y, k.z)), ..k };
+        let n = 5.;
+        let at = |i: f64| s * mix(lo[0], hi[0], (i + 0.5) / n);
+        white(b, &k.move_([at(1.), 0.02, 0.0555]), "204", 0.27);
+        for (y, w) in [(-0.17, 0.10), (-0.195, 0.07)] { b.on(c, M::Plate).block(&k, [at(3.) - w, y - 0.005, 0.0552], [at(3.) + w, y + 0.005, 0.0566], 0.) }
+        white(b, &k.move_([at(3.), -0.11, 0.0555]), "20 L", 0.055);
+        white(b, &k.move_([at(4.), 0.12, 0.0555]), "7", 0.12);
+        b.on(c, M::Plate).slab(&k.move_([at(4.), 0.12, 0.]), &round(&[(-0.115, -0.115, 0.05), (0.115, -0.115, 0.05), (0.115, 0.115, 0.05), (-0.115, 0.115, 0.05)], 4), 0.0545, 0.0558, 0.);
+        b.on(c, M::Paint).slab(&k.move_([at(4.), 0.12, 0.]), &round(&[(-0.100, -0.100, 0.042), (0.100, -0.100, 0.042), (0.100, 0.100, 0.042), (-0.100, 0.100, 0.042)], 4), 0.0545, 0.0561, 0.);
+    }
+    b.pair(|b| {
+        // The cable: laid along under the roof's edge in clips, an eye at each end over a hook.
+        let y = hi[1] - 0.047;
+        let l: Vec<P> = (0..=24).map(|i| { let t = i as f64 / 24.; f.of([mix(lo[0] + 0.16, hi[0] - 0.20, t), y - 0.010 * (t * 6. * std::f64::consts::PI).sin().powi(2), 0.026]) }).collect();
+        b.on(c, M::Steel).tube(&l, &|_| 0.015, 8);
+        for i in [2usize, 7, 12, 17, 22] { let p = l[i]; let g = Frame { o: p, ..f }; b.on(c, M::Paint).block(&g, [-0.020, -0.040, -0.026], [0.020, 0.040, -0.020], 0.002); b.on(c, M::Paint).swept(&(0..=6).map(|k| { let a = std::f64::consts::PI * k as f64 / 6.; g.of([0., 0.020 * a.cos(), -0.004 + 0.024 * a.sin()]) }).collect::<Vec<_>>(), &|_| boxed(-0.016, -0.0025, 0.016, 0.0025, 0.), f.x, false) }
+        for (e, d) in [(l[0], -1.), (l[24], 1.)] {
+            let g = Frame { o: add(e, mul(f.x, d * 0.075)), ..f };
+            b.on(c, M::Steel).tube(&(0..=18).map(|i| { let a = std::f64::consts::TAU * i as f64 / 18.; g.of([0.072 * a.cos(), 0.034 * a.sin(), 0.]) }).collect::<Vec<_>>(), &|_| 0.012, 7);
+            b.on(c, M::Metal).tube(&[e, add(e, mul(f.x, -d * 0.10))], &|_| 0.021, 10);
+            b.on(c, M::Steel).turned(&g.move_([d * 0.03, 0., -0.026]), &[[0.030, 0.], [0.022, 0.012], [0.018, 0.045], [0.030, 0.048], [0.028, 0.058], [0., 0.060]], 10);
+        }
+        // Low on its side, between the wheels: plates bolted over what is behind, a lid with its lever, a drain.
+        let (f, o) = face(r, 2, 1);
+        let (lo, hi) = o.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
+        for i in 0..4 {
+            let (x0, x1) = (mix(lo[0], hi[0], i as f64 / 4.) + 0.03, mix(lo[0], hi[0], (i + 1) as f64 / 4.) - 0.03);
+            applique(b, c, &f, &[[x0, lo[1] + 0.10], [x1, lo[1] + 0.10], [x1, hi[1] - 0.12], [x0, hi[1] - 0.12]], 0.022, 0.16);
+            let x = (x0 + x1) / 2.;
+            b.on(c, M::Paint).slab(&f, &round(&[(x - 0.20, -0.10, 0.03), (x + 0.20, -0.10, 0.03), (x + 0.20, 0.16, 0.03), (x - 0.20, 0.16, 0.03)], 3), 0.020, 0.036, 0.005);
+            b.on(c, M::Steel).block(&f, [x - 0.05, -0.085, 0.034], [x + 0.05, -0.060, 0.052], 0.004);
+            for d in [-0.13, 0.13] { b.on(c, M::Steel).rod(f.of([x + d - 0.03, 0.165, 0.034]), f.of([x + d + 0.03, 0.165, 0.034]), 0.011, 8) }
+        }
+        for i in 1..4 { let x = mix(lo[0], hi[0], i as f64 / 4.); bead(b, &[f.of([x, lo[1] + 0.03, 0.002]), f.of([x, hi[1] - 0.10, 0.002])], 0.0085) }
+        // Welds where the slope's plates meet, and round the slabs on its sides.
+        let (f, o) = face(r, 1, 2);
+        let l = shrink(&o, 0.062);
+        bead(b, &l.iter().chain(l.first()).map(|q| f.of([q[0], q[1], 0.004])).collect::<Vec<_>>(), 0.008);
+        for i in [1usize, 2] { bead(b, &[[0.04, r[i].y, r[i].at[3][1] + 0.002], [r[i].at[3][0], r[i].y, r[i].at[3][1] + 0.002]], 0.0095) }
+        bead(b, &[g.of([0.095, 0.42, 0.001]), g.of([0.095, -0.66, 0.001])], 0.0075);
+    });
+}
+
 pub fn carrier(b: &mut Rig) {
     let c = "chassis";
     let b_sides = b.sides(20, 4);
@@ -233,6 +317,7 @@ pub fn carrier(b: &mut Rig) {
         b.on(c, M::Amber).turned(&f.move_([0., -0.055, 0.05]), &[[0.036, 0.], [0.036, 0.016], [0.02, 0.022], [0., 0.024]], 16);
         jerry(b, c, &Frame { o: [0.80, 3.16, 0.86], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.] });
     });
+    kit(b, &r);
     // A trim vane folded on its bow, and a rope hung there.
     let f = { let (f, _) = face(&r, 0, 3); Frame { o: [0., f.o[1], f.o[2]], ..f } };
     let g = Frame::along([0., -2.96, 1.35], cross([1., 0., 0.], sub([0., -2.62, 1.50], [0., -3.30, 1.20])), [1., 0., 0.]);

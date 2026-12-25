@@ -141,7 +141,7 @@ pub fn rowing(b: &mut Rig) {
     let p = f.of([0., 0.10, 0.075]);
     b.bone("rudder", c, p, f.y);
     let g = Frame { o: f.of([0., 0., 0.050]), x: f.z, y: f.y, z: [1., 0., 0.] };
-    let blade = round(&[(0., 0.02, 0.02), (0.20, 0.03, 0.06), (0.235, 0.20, 0.08), (0.10, 0.40, 0.10), (0.085, 0.64, 0.02), (0., 0.64, 0.01)], 4);
+    let blade = round(&[(0., 0.02, 0.02), (0.20, 0.03, 0.06), (0.235, 0.20, 0.08), (0.10, 0.40, 0.10), (0.092, 0.60, 0.10), (0.092, 0.795, 0.02), (0., 0.795, 0.01)], 4);
     b.on("rudder", M::Wood).plate(&g.move_([0.012, 0., 0.013]), &blade, &[], 0.026, 0.006);
     for y in [0.16, 0.46] {
         b.on("rudder", M::Metal).block(&g.move_([0.05, y, 0.]), [-0.062, -0.013, -0.0165], [0.13, 0.013, 0.0165], 0.003);
@@ -152,7 +152,8 @@ pub fn rowing(b: &mut Rig) {
         for x in [-0.075, -0.042, 0.042, 0.075] { b.on(c, M::Metal).stud(f.of([x, y - 0.030, 0.016]), f.z, 0.0050, 8) }
         b.on("rudder", M::Metal).rod(g.of([-0.004, y - 0.070, 0.]), g.of([-0.004, y + 0.022, 0.]), 0.0085, 12);
     }
-    let head = g.of([0.04, 0.605, 0.]);
+    // Its head stands over the board, so that the tiller swings clear above it.
+    let head = g.of([0.046, 0.755, 0.]);
     let up = [0., head[1] - 0.72, head[2] + 0.055];
     b.on("rudder", M::Wood).swept(&curve(&[add(head, [0., 0.045, -0.002]), head, add(head, [0., -0.30, 0.030]), up], 5), &|t| { let r = mix(0.021, 0.013, ease(0.1, 0.8, t)) + 0.005 * ease(0.93, 0.97, t); round(&[(-r, -r, r * 0.7), (r, -r, r * 0.7), (r, r, r * 0.7), (-r, r, r * 0.7)], 2) }, [0., 0., 1.], false);
     b.point("tiller", "rudder", up, [0.; 3]);
