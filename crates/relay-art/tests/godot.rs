@@ -178,8 +178,8 @@ fn a_body_says_what_the_script_makes_of_it() {
     assert!(far["extras"]["relay"]["ragdoll"].is_null() && far["extras"]["relay"]["materials"].is_object());
     let blend = std::fs::read_to_string(art.join("SK_Man_Locomotion.tres")).unwrap();
     assert!(blend.contains("AnimationNodeBlendSpace2D") && blend.contains("sync_mode = 2") && blend.contains("pos = Vector2(0, 1.4)") && blend.contains("pos = Vector2(0, 0)"), "{blend}");
-    // Standing lasts 6 s and a step pair 0.9: seven walks go in a round, or a slow walk creeps.
-    assert!(blend.contains("timeline_length = 6.3"), "{blend}");
+    // Standing lasts 6 s and a step pair 1.03: six walks go in a round, or a slow walk creeps.
+    assert!(blend.contains("timeline_length = 6.2"), "{blend}");
     assert_eq!(blend.matches("&\"Walk_B\"").count(), 2, "straight back is one place, not two:\n{blend}");
     let import = std::fs::read_to_string(art.join("SK_Man.glb.import")).unwrap();
     assert!(import.contains("animation/fps=") && import.contains("meshes/light_baking=3"), "{import}");
