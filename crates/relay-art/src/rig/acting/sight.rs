@@ -172,7 +172,7 @@ impl<'a> Aim<'a> {
     fn solve(&mut self) -> Set {
         let long = self.butt.is_some();
         // How it is easiest, and how far each of it goes as readily as the rest.
-        let easy: Way = if self.d.two.is_none() { [34., 5., 8., 0., 2., 6., 2., 0., -2., 0., 0.] } else if long { [-22., 10., -4., -2., 6., 10., 12., -4., -9., 0., 0.] } else if self.out < 0.7 { [-14., 13., -2., 0., 5., 10., 9., -2., -6., 0., 0.] } else { [-8., 8., 0., 0., 3., 9., 5., 0., -3., 0., 0.] };
+        let easy: Way = if self.d.two.is_none() { [34., 5., 8., 0., 2., 6., 2., 0., -2., 0., 0.] } else if long { [-22., 10., -4., -2., 6., 10., 12., -4., -9., 0., 0.] } else if self.out < 0.7 { [-24., 13., -4., 0., 5., 10., 10., -4., -8., 0., 0.] } else { [-8., 8., 0., 0., 3., 9., 5., 0., -3., 0., 0.] };
         let give: Way = [12., 6., 8., 5., 6., 7., 8., 7., 7., 1.2, 1.4];
         let most: Way = [26., 12., 16., 12., 16., 14., 20., 18., 22., 3.5, 5.5];
         let cost = |w: &Way, close: bool| self.at(w, close).1 + (0..11).map(|i| ((w[i] - easy[i]) / give[i]).powi(2)).sum::<f32>() * 0.25;
