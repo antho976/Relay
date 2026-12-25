@@ -1287,7 +1287,7 @@ impl Cards {
     }
 }
 
-/// The hair of a figure, a piece for each material of it. `most`: triangles it may have where nobody said how many, so that a
+/// The hair of a figure, a piece for each material of it. `most`: triangles it may have where nobody said how many (brows and lashes are always told), so that a
 /// figure that may have so many has some left for what it is and wears.
 pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64], most: Option<usize>) -> Vec<Cards> {
     let mut mats: Vec<&str> = Vec::new();
@@ -1296,7 +1296,7 @@ pub fn all(figure: &str, grooms: &[Arc<Groom>], lods: &[f64], most: Option<usize
         let own: Vec<&Groom> = grooms.iter().filter(|g| g.mat == m).map(|g| &**g).collect();
         let mat = format!("M_{}_{m}", crate::tex::bare(figure));
         let made = cards(&own, &mat, lods);
-        match most.filter(|_| own.iter().all(|g| g.tris.is_none())) {
+        match most.filter(|_| own.iter().all(|g| g.tris.is_none() || matches!(g.kind.as_str(), "brows" | "lashes"))) {
             Some(n) if made.lods[0].tris.len() > n => shared(&own, &mat, n as f64 / made.lods[0].tris.len() as f64, lods),
             _ => made,
         }

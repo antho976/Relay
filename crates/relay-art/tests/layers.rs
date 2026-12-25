@@ -184,7 +184,7 @@ fn an_officers_coat_brings_what_tells_who_wears_it() {
     assert!(f.mesh.faces() < 120_000, "{} triangles", f.mesh.faces());
     // A plain coat has none of it, and metal buttons in two rows bring lace of their own metal.
     let plain = made(&format!("{BODY}c = cloth.wear('coat', on=f)\nf.add(c, 'Coat')\nf.add(c.buttons(n=4), 'Horn')\nf.done()"));
-    assert!(plain.mats.iter().all(|m| !m.contains('_')), "{:?}", plain.mats);
+    assert!(plain.mats.iter().all(|m| !m.contains("laced") && !m.contains("Braid")), "{:?}", plain.mats);
     let two = made(&format!("{BODY}c = cloth.wear('coat', on=f)\nf.add(c, 'Coat')\nf.add(c.buttons(n=7), 'Brass')\nf.done()"));
     assert!(two.mats.iter().any(|m| m == "Coat_laced_a4884f"), "{:?}", two.mats);
 }

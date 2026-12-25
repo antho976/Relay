@@ -260,7 +260,7 @@ fn shoulder(body: &Body, side: f32, full: bool, over: bool, on: &On, o: &mut Mad
         let mut p = add(place(a, r * 1.0), mul(z, 0.001));
         let mut way = unit(sub(place(a, r * 1.15), p));
         let l: Vec<V3> = (0..=4).map(|j| { if j > 0 { way = unit(add(way, [0., 0., -0.32])); p = on.clear(add(p, mul(way, 0.0125 * k)), 0.0045); if let Some((n, d)) = on.look(p) { if d < 0.012 { way = unit(sub(way, mul(n, dot(way, n)))) } } } p }).collect();
-        o.tube(&l, &|j| if j == 0 { 0.0026 } else { 0.0031 } * k, 5);
+        o.tube(&l, &|j| if j == 0 { 0.0026 } else { 0.0031 } * k, 4);
     }
     Ok(())
 }
@@ -306,7 +306,7 @@ fn sash(lies: f32, on: &On, body: &Body, w: f32, o: &mut Made) -> Result<(), Str
             let x = j as f32 / 2.;
             let p = lerp(end[x as usize], end[(x as usize + 1).min(8)], x.fract());
             let sway = (luck(j, 3) - 0.5) * 0.010;
-            o.tube(&[add(p, [0., 0., 0.004]), add(p, [left[0] * sway * 0.4, left[1] * sway * 0.4, -0.018 * k]), add(p, [left[0] * sway, left[1] * sway, -0.045 * k])], &|i| [0.0020, 0.0024, 0.0030][i] * k, 5);
+            o.tube(&[add(p, [0., 0., 0.004]), add(p, [left[0] * sway * 0.4, left[1] * sway * 0.4, -0.018 * k]), add(p, [left[0] * sway, left[1] * sway, -0.045 * k])], &|i| [0.0020, 0.0024, 0.0030][i] * k, 4);
         }
     }
     // The knot: a turn of the silk over itself.
@@ -368,16 +368,16 @@ fn lacing(s: &Sheet, trim: Option<&Trim>, body: &Body, o: &mut Made) -> Result<(
     if rows.len() < 3 { return Err("there is no front long enough for a lacing".into()) }
     let r = 0.0021 * k;
     let bridge = |a: V3, b: V3, n: V3, up: f32| -> Vec<V3> { (0..=6).map(|i| { let t = i as f32 / 6.; add(lerp(a, b, t), mul(n, up * (PI * t).sin())) }).collect() };
-    for w in rows.windows(2) { o.tube(&bridge(w[0].0, w[1].1, w[0].2, 0.004), &|_| r, 6); o.tube(&bridge(w[0].1, w[1].0, w[0].2, 0.0075), &|_| r, 6) }
+    for w in rows.windows(2) { o.tube(&bridge(w[0].0, w[1].1, w[0].2, 0.004), &|_| r, 5); o.tube(&bridge(w[0].1, w[1].0, w[0].2, 0.0075), &|_| r, 5) }
     // An eyelet at each.
-    for (a, b, n) in &rows { for p in [a, b] { let x = unit(cross([0., 0., 1.], *n)); let y = cross(*n, x); let c: Vec<V3> = (0..=10).map(|i| { let (q, c) = (TAU * i as f32 / 10.).sin_cos(); add(*p, add(add(mul(x, c * 0.0046 * k), mul(y, q * 0.0046 * k)), mul(*n, -0.0012))) }).collect(); o.tube(&c, &|_| 0.0013 * k, 5) } }
+    for (a, b, n) in &rows { for p in [a, b] { let x = unit(cross([0., 0., 1.], *n)); let y = cross(*n, x); let c: Vec<V3> = (0..=10).map(|i| { let (q, c) = (TAU * i as f32 / 10.).sin_cos(); add(*p, add(add(mul(x, c * 0.0046 * k), mul(y, q * 0.0046 * k)), mul(*n, -0.0012))) }).collect(); o.tube(&c, &|_| 0.0013 * k, 4) } }
     // A bow at its lower end.
     let (a, b, n) = rows[rows.len() - 1];
     let c = add(lerp(a, b, 0.5), mul(n, 0.006));
     let x = unit(cross([0., 0., 1.], n));
     for side in [1f32, -1.] {
-        o.tube(&(0..=14).map(|i| { let t = TAU * i as f32 / 14.; let far = (1. - t.cos()) / 2.; add(c, add(mul(x, side * 0.040 * k * far), [0., n[1] * 0.004, (-0.026 * far + 0.010 * t.sin()) * k])) }).collect::<Vec<_>>(), &|_| r, 6);
-        o.tube(&(0..=8).map(|i| { let t = i as f32 / 8.; let q = add(c, add(mul(x, side * (0.012 + 0.020 * t) * t.sqrt() * k), [0., 0., -0.095 * t * k])); s.hit([q[0], q[1] - 0.1, q[2]], [0., 1., 0.]).map_or(q, |h| { let (m, d) = s.out(&h); add(h.at, mul(m, d + 0.003)) }) }).collect::<Vec<_>>(), &|_| r, 6);
+        o.tube(&(0..=14).map(|i| { let t = TAU * i as f32 / 14.; let far = (1. - t.cos()) / 2.; add(c, add(mul(x, side * 0.040 * k * far), [0., n[1] * 0.004, (-0.026 * far + 0.010 * t.sin()) * k])) }).collect::<Vec<_>>(), &|_| r, 5);
+        o.tube(&(0..=8).map(|i| { let t = i as f32 / 8.; let q = add(c, add(mul(x, side * (0.012 + 0.020 * t) * t.sqrt() * k), [0., 0., -0.095 * t * k])); s.hit([q[0], q[1] - 0.1, q[2]], [0., 1., 0.]).map_or(q, |h| { let (m, d) = s.out(&h); add(h.at, mul(m, d + 0.003)) }) }).collect::<Vec<_>>(), &|_| r, 5);
     }
     Ok(())
 }

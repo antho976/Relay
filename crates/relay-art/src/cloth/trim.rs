@@ -913,22 +913,24 @@ fn sewn_on(s: &Sheet, at: Vec<(Place, f32)>, r: f32) -> Result<Mesh, String> {
 fn sewn_at(at: Vec<(V3, V3)>, r: f32) -> Result<Mesh, String> {
     let r = r as f64;
     // A dish with a rounded rim, and in its floor the four holes it is sewn on by.
-    let prof = vec![[0., 0.], [r * 0.86, 0.], [r, r * 0.14], [r, r * 0.3], [r * 0.9, r * 0.42], [r * 0.74, r * 0.4], [r * 0.62, r * 0.28], [r * 0.6, r * 0.06], [0., r * 0.06]];
+    let prof = vec![[0., 0.], [r, 0.], [r, r * 0.30], [r * 0.88, r * 0.42], [r * 0.63, r * 0.27], [0., r * 0.27]];
     // A small one has a floor high above the cloth: with a deep one only its rim is seen, as an eyelet.
     let prof = if r > 0.006 { prof } else { vec![[0., 0.], [r * 1.08, 0.], [r * 0.90, r * 0.30], [r * 0.55, r * 0.42], [0., r * 0.46]] };
     let round = |c: [f64; 2], r: f64, n: usize| -> Vec<[f64; 2]> { (0..n).map(|i| { let (s, k) = ((i as f64 + 0.5) / n as f64 * std::f64::consts::TAU).sin_cos(); [c[0] + r * k, c[1] + r * s] }).collect() };
-    let holes = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]].map(|c| round([c[0] * r * 0.21, c[1] * r * 0.21], r * 0.12, 6)).to_vec();
-    let floor = Shape::Sheet { outer: round([0.; 2], r * 0.63, 14), holes, t: r * 0.22, bev: 0., seg: 1 };
+    let holes = [[1., 1.], [-1., 1.], [-1., -1.], [1., -1.]].map(|c| round([c[0] * r * 0.21, c[1] * r * 0.21], r * 0.13, 5)).to_vec();
+    let floor = Shape::Sheet { outer: round([0.; 2], r * 0.63, 12), holes, t: r * 0.22, bev: 0., seg: 1 };
     let mut out: Option<Mesh> = None;
     for (o, z) in at {
         let x = unit(cross([0., 0., 1.], z));
-        let disc = Shape::Lathe { prof: prof.clone(), seg: 14, rim: if r > 0.006 { vec![2, 3] } else { Vec::new() }, inside: false };
+        let disc = Shape::Lathe { prof: prof.clone(), seg: 12, rim: if r > 0.006 { vec![2] } else { Vec::new() }, inside: false };
         let m = put(&disc, o, x, cross(z, x), z)?;
         // Of a small one the under side is as dark as it is hidden, and in a picture with a few pixels for all of it that is a black ring.
-        let m = if r > 0.006 { m } else { m.select_faces(|t| dot(m.face_normal(t), z) > -0.5).compact() };
+        // Of a large one neither its under side nor the middle of the dish, where the floor with its holes is: there are thirty on a uniform.
+        let mid = |m: &Mesh, t: usize| { let v = m.face_verts(t); let c = mul(v.iter().fold([0.; 3], |a, v| add(a, sub(m.positions[*v as usize], o))), 1. / v.len() as f32); len(sub(c, mul(z, dot(c, z)))) };
+        let m = if r > 0.006 { m.select_faces(|t| dot(m.face_normal(t), z) > -0.5 && !(dot(m.face_normal(t), z) > 0.98 && mid(&m, t) < r as f32 * 0.6)).compact() } else { m.select_faces(|t| dot(m.face_normal(t), z) > -0.5).compact() };
         match &mut out { Some(a) => a.append(&m), None => out = Some(m) }
         // The holes of a small one are finer than a thread of the cloth.
-        if let Some(a) = out.as_mut().filter(|_| r > 0.006) { a.append(&put(&floor, add(o, mul(z, r as f32 * 0.05)), x, cross(z, x), z)?) }
+        if let Some(a) = out.as_mut().filter(|_| r > 0.006) { let m = put(&floor, add(o, mul(z, r as f32 * 0.05)), x, cross(z, x), z)?; a.append(&m.select_faces(|t| dot(m.face_normal(t), z) > -0.5 && mid(&m, t) < r as f32 * 0.55).compact()) }
     }
     out.ok_or_else(|| "no buttons".into())
 }
