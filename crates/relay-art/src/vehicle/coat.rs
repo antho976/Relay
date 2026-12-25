@@ -208,27 +208,21 @@ impl Of<'_> {
     /// Sheet metal, painted: primer and bare metal where its edges were knocked.
     /// Its number, sprayed on through a stencil, so that it is there however few triangles lie under it.
     fn numbers(&self) -> Layer {
-        // Bars of each figure in a cell 0.6 wide and 1 high, a bridge left where a stencil has one.
-        const BARS: [&[[f64; 4]]; 3] = [
-            &[[0., 0.84, 0.50, 1.], [0.43, 0.56, 0.60, 0.94], [0.06, 0.43, 0.54, 0.58], [0., 0.06, 0.17, 0.46], [0.10, 0., 0.60, 0.16]],
-            &[[0., 0.08, 0.17, 0.92], [0.43, 0.08, 0.60, 0.92], [0.07, 0.85, 0.265, 1.], [0.335, 0.85, 0.53, 1.], [0.07, 0., 0.265, 0.15], [0.335, 0., 0.53, 0.15]],
-            &[[0., 0.36, 0.17, 1.], [0., 0.28, 0.35, 0.43], [0.38, 0., 0.55, 1.], [0.53, 0.28, 0.63, 0.43]],
-        ];
-        let mask = super::armour::numbers().iter().map(|(at, run, face, h)| {
-            let h = *h;
-            let k = (0..3usize).find(|i| run[*i] != 0.).unwrap_or(1);
-            let up = if face[2] > 0. { 1usize } else { 2 };
+        let mask = super::armour::numbers().iter().map(|(f, h)| {
+            let (at, run, face, h) = (f.o, f.x, f.z, *h);
+            let k = (0..3usize).find(|i| run[*i].abs() > 0.5).unwrap_or(1);
+            let up = if face[2] > 0.5 { 1usize } else { 2 };
             // Up a slope a figure is as tall as on the flat.
             let lean = if up == 1 { 0.94 } else { 0.97 };
             let u = (Field::Axis(k as u8) + num(-at[k])) * (run[k] / h);
             let v = (Field::Axis(up as u8) + num(-at[up])) * (1. / (h * 0.86 * lean)) + num(0.5);
             let soft = 0.0022 / h;
-            let bars = BARS.iter().enumerate().flat_map(|(i, b)| b.iter().map(move |q| (i, q))).map(|(i, [x0, y0, x1, y1])| {
+            let bars = super::armour::FIGURES.iter().enumerate().flat_map(|(i, b)| b.iter().map(move |q| (i, q))).map(|(i, [x0, y0, x1, y1])| {
                 let x = (i as f64 - 1.5) * 0.80 + 0.10;
                 u.clone().step(x + x0 - soft, x + x0 + soft) * u.clone().step(x + x1 + soft, x + x1 - soft) * v.clone().step(y0 - soft, y0 + soft) * v.clone().step(y1 + soft, y1 - soft)
             }).reduce(Field::max).unwrap_or(num(0.));
-            let there = Field::Ball { at: *at, r: [if k == 0 { h * 1.4 } else { 0.10 }, h * 1.4, if up == 1 { 0.22 } else { h } ] }.step(1., 0.98);
-            bars * there * Field::Facing(*face).step(0.5, 0.7)
+            let there = Field::Ball { at, r: [if k == 0 { h * 1.4 } else { 0.10 }, h * 1.4, if up == 1 { 0.22 } else { h } ] }.step(1., 0.98);
+            bars * there * Field::Facing(face).step(0.5, 0.7)
         }).reduce(Field::max).unwrap_or(num(0.));
         let thin = cloud(0.02, 0.7, 0.3, self.seed + 55).step(0.24 + 0.16 * self.pick([0., 0.5, 1.]), 0.40 + 0.16 * self.pick([0., 0.5, 1.]));
         one(shade(c("#c9c8bb"), self.pick([1., 0.92, 0.78]), 0.), self.pick([0.6, 0.7, 0.85]), 0., mask * thin * 0.94)
@@ -300,29 +294,36 @@ impl Of<'_> {
     }
     /// The lines pressed into a car's sheets: under the windows, over the sill, along the bonnet. Each swells to an edge and turns in sharply.
     fn creases(&self) -> Vec<Layer> {
+        const HUBS: [[f64; 2]; 2] = [[-1.33, 0.325], [1.31, 0.325]];
+        // A pickup's are soft and few, a car's sharp from lamp to lamp.
         let (side, bonnet, ends, arch) = match self.kind { "car" => ([0.742, 0.405], 0.50, [-1.95, 1.98], 0.367), "pickup" => ([0.900, 0.600], 0.62, [-2.05, 2.45], 0.), _ => return vec![] };
+        let car = self.kind == "car";
+        let (out0, run) = if car { ([0.55, 0.80], 0.25) } else { ([0.62, 0.86], 0.45) };
         // It climbs to a sharp edge, then the sheet turns in under it.
         let edge = |u: Field, at: f64, rise: f64, fall: f64, tall: f64| (u.clone().step(at - rise, at) * (num(1.) - u.step(at, at + fall))) * tall;
         let (x, y) = (Field::Axis(0), Field::Axis(1));
         let wide = x.clone().max(x * -1.);
-        let out = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.55, 0.80);
-        let flank = out.clone() * y.clone().step(ends[0], ends[0] + 0.25) * (num(1.) - y.clone().step(ends[1] - 0.25, ends[1]));
+        let out = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(out0[0], out0[1]);
+        let flank = out.clone() * y.clone().step(ends[0], ends[0] + run) * (num(1.) - y.clone().step(ends[1] - run, ends[1]));
         let z = Field::Axis(2) + y.clone() * -0.022;
         let top = upward().step(0.72, 0.90) * (num(1.) - y.clone().step(ends[0] + 0.40, ends[0] + 0.75));
         let layer = |h: Field| Layer { height: Some(h), ..Layer::default() };
+        if !car { return vec![layer(edge(z, side[0], 0.10, 0.011, 0.0050) * flank.clone()), layer(edge(Field::Axis(2) * -1., -side[1], 0.07, 0.011, 0.0045) * flank), layer(edge(wide + y * -0.10, bonnet, 0.13, 0.011, 0.0045) * top)] }
         // The low one runs from arch to arch.
-        let doors = out.clone() * y.clone().step(self.wheels.iter().map(|w| w[1]).fold(f64::MAX, f64::min) + 0.42, -0.60) * (num(1.) - y.clone().step(0.55, self.wheels.iter().map(|w| w[1]).fold(f64::MIN, f64::max) - 0.42));
+        let doors = out.clone() * y.clone().step(HUBS[0][0] + 0.42, -0.60) * (num(1.) - y.clone().step(0.55, HUBS[1][0] - 0.42));
         let mut v = vec![
-            layer(edge(z * -1., -side[0], 0.040, 0.11, 0.0125) * flank),
-            layer(edge(Field::Axis(2) * -1., -side[1], 0.10, 0.030, 0.0115) * doors),
+            layer(edge(z.clone() * -1., -side[0], 0.040, 0.11, 0.0125) * flank.clone()),
+            layer(edge(Field::Axis(2) * -1., -side[1], 0.10, 0.030, 0.0115) * doors.clone()),
             layer(edge(wide + y * -0.10, bonnet, 0.14, 0.060, 0.0040) * top),
         ];
+        // Under an edge there is a little less light, so that it is seen where nothing bright is mirrored.
+        let shade_ = |z: Field, at: f64, deep: f64, on: Field| stain([0.62, 0.55, 0.55], z.clone().step(at - deep, at - 0.004) * (num(1.) - z.step(at - 0.002, at + 0.002)) * on * 0.75);
+        v.push(shade_(z, side[0], 0.085, flank));
+        v.push(shade_(Field::Axis(2), side[1], 0.045, doors));
         // Round each wheel the sheet is rolled out to a flat lip.
-        if arch > 0. {
-            for w in &self.wheels {
-                let far = Field::Ball { at: [0., w[1], w[2]], r: [400., 1., 1.] };
-                v.push(layer((num(1.) - far.step(arch + 0.034, arch + 0.046)) * out.clone() * 0.0065));
-            }
+        for [y, z] in HUBS {
+            let far = Field::Ball { at: [0., y, z], r: [400., 1., 1.] };
+            v.push(layer((num(1.) - far.step(arch + 0.034, arch + 0.046)) * out.clone() * 0.0065));
         }
         v
     }
@@ -388,7 +389,11 @@ impl Of<'_> {
             // thin out upward from the wheels.
             let s = self.seed;
             let film = upward().step(-0.6, 0.8) * 0.45 + cloud(0.09, 0.66, 0.4, s + 91).step(0.25, 0.75) * 0.40 + num(0.12);
-            v.push(one(c("#8a7a60"), 0.88, 0., film * if m == M::Glass { 0.35 } else { 0.80 }));
+            if m == M::Paint {
+                // On paint it lies thick or it is rubbed off: a thin veil of it over blue would look lilac.
+                v.push(stain(c("#b9a37a"), film.clone().step(0.30, 0.62) * 0.90));
+                v.push(one(c("#75664c"), 0.88, 0., film.step(0.44, 0.78) * 0.92));
+            } else { v.push(one(c("#8a7a60"), 0.88, 0., film * if m == M::Glass { 0.35 } else { 0.80 })) }
             let up = under(0.30, 1.02);
             v.push(one(c("#6b563c"), 0.95, 0., (spots(0.012, 0.50, s + 92).step(0.25, 0.55).max(spots(0.005, 0.55, s + 93).step(0.3, 0.6)) + up.clone() * 0.35 + num(-0.30)).step(0.30, 0.55) * up * 0.92));
         }

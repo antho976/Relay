@@ -196,10 +196,12 @@ fn arch(y: f64, z: f64, r: f64, low: f64) -> Vec<Q> { let a = ((low - z) / r).cl
 /// Bars across an opening, from side to side: lines of a surface, `inn` metres in.
 #[allow(clippy::too_many_arguments)]
 pub fn bars(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, x: [f64; 2], y: &[f64], inn: f64, h: f64, m: M) {
-    let n = b.sides(8, 2);
+    // Broad ones are of few pieces, so that a sparser version still finds them straight.
+    let few = h > 0.026;
+    let n = if few { b.sides(8, 2) } else { b.sides(14, 2) };
     for y in y {
         let line: Vec<P> = (0..=n).map(|i| { let q = [mix(x[0], x[1], i as f64 / n as f64), *y]; mad(s(q), way(s, q), -inn) }).collect();
-        b.on(bone, m).swept(&line, &|_| vec![[-h * 1.3, -h * 0.5], [h * 1.3, -h * 0.5], [h * 1.1, h * 0.35], [0., h * 0.55], [-h * 1.1, h * 0.35]], [0., 0., 1.], false);
+        b.on(bone, m).swept(&line, &|_| if few { vec![[-h * 1.3, -h * 0.5], [h * 1.3, -h * 0.5], [h * 1.1, h * 0.35], [0., h * 0.55], [-h * 1.1, h * 0.35]] } else { vec![[-h * 1.3, -h * 0.5], [h * 1.3, -h * 0.5], [h * 1.3, h * 0.1], [h * 0.6, h * 0.5], [-h * 0.6, h * 0.5], [-h * 1.3, h * 0.1]] }, [0., 0., 1.], false);
     }
 }
 

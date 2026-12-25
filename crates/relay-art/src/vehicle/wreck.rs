@@ -604,7 +604,10 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
         }
         "truck" => {
             // Of the row of small lights under each lamp one or two still hang there.
-            for (x, r) in [(0.700, 0.105), (0.955, 0.10), (-0.660, 0.06), (-0.900, 0.155)] { w.hole(&[M::Lamp], [x, -3.72, 0.558], r) }
+            for (n, m, s) in &mut w.b.parts { if n == "chassis" && *m == M::Lamp { clip(s, 0.003, &|p| {
+                if (p[2] - 0.558).abs() > 0.016 || p[1] > -3.2 { return 1. }
+                [(0.845, 0.036), (-0.735, 0.060)].iter().map(|(x, half)| half - (p[0] + 0.9 * (p[2] - 0.558) - x).abs()).fold(f64::MIN, f64::max)
+            }) } }
             w.hit(&[Blow([0.75, -3.65, 1.25], 1.35, [-0.14, 0.42, 0.04]), Blow([-1.2, 1.2, 2.3], 1.5, [0.26, 0., 0.]), Blow([1.25, 2.6, 1.7], 1.0, [-0.20, 0., 0.05]), Blow([-0.3, -2.7, 2.95], 0.9, [0., 0., -0.14])]);
             w.pierced(&[M::Second], [-1.02, 1.1, 2.45], 0.46, [0.16, 0., 0.02], 0.004);
             w.pierced(&[M::Second], [1.08, 2.6, 1.9], 0.30, [-0.12, 0., 0.], 0.004);

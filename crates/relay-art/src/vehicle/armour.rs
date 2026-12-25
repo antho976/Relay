@@ -28,15 +28,19 @@ fn face(r: &[Rib], i: usize, k: usize) -> (Frame, Vec<Q>) {
     (f, c.iter().map(|q| { let d = sub(*q, o); [dot(d, f.x), dot(d, f.y)] }).collect())
 }
 
-/// Where its number is painted: the middle of it, which way it runs, which way it faces, how tall it is.
-pub fn numbers() -> [(P, P, P, f64); 3] {
-    let r = ribs();
-    let (f, o) = face(&r, 2, 2);
+/// The figures of its number: bars in a cell 0.6 wide and 1 high, a bridge left where a stencil has one.
+pub const FIGURES: [&[[f64; 4]]; 3] = [
+    &[[0., 0.84, 0.50, 1.], [0.43, 0.56, 0.60, 0.94], [0.06, 0.43, 0.54, 0.58], [0., 0.06, 0.17, 0.46], [0.10, 0., 0.60, 0.16]],
+    &[[0., 0.08, 0.17, 0.92], [0.43, 0.08, 0.60, 0.92], [0.07, 0.85, 0.265, 1.], [0.335, 0.85, 0.53, 1.], [0.07, 0., 0.265, 0.15], [0.335, 0., 0.53, 0.15]],
+    &[[0., 0.36, 0.17, 1.], [0., 0.28, 0.35, 0.43], [0.38, 0., 0.55, 1.], [0.53, 0.28, 0.63, 0.43]],
+];
+/// Where its number is sprayed on, so that it is there however few triangles lie under it: once on each side and once before the turret, and how tall it is.
+pub fn numbers() -> [(Frame, f64); 3] {
+    let (f, o) = face(&ribs(), 2, 2);
     let (lo, hi) = o.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[0]), a.1.max(q[0])));
-    // On its right behind the exhaust, which would hide it.
-    let at = |s: f64, i: f64| { let p = f.of([mix(lo, hi, (i + 0.5) / 5.), 0.02, 0.055]); [s * p[0], p[1], p[2]] };
-    let g = deck_front().of([-0.56, -0.20, 0.]);
-    [(at(1., 1.), [0., 1., 0.], [1., 0., 0.], 0.27), (at(-1., 2.), [0., -1., 0.], [-1., 0., 0.], 0.27), (g, [1., 0., 0.], [0., 0., 1.], 0.25)]
+    // On a plate that nothing is hung on, never mirrored, or it could not be read.
+    let at = |s: f64| { let p = f.of([mix(lo, hi, 0.5), 0.02, 0.055]); let (y, z) = ([s * f.y[0], f.y[1], f.y[2]], [s * f.z[0], f.z[1], f.z[2]]); Frame { o: [s * p[0], p[1], p[2]], x: cross(y, z), y, z } };
+    [(at(1.), 0.25), (at(-1.), 0.25), (deck_front().move_([-0.56, -0.20, 0.0003]), 0.25)]
 }
 /// The sloping deck before the turret.
 fn deck_front() -> Frame { Frame::along([0., -1.96, 1.745], cross([1., 0., 0.], sub([0., -1.30, 1.98], [0., -2.62, 1.50])), [1., 0., 0.]) }
@@ -193,7 +197,7 @@ fn kit(b: &mut Rig, r: &[Rib]) {
     let y = -0.42;
     b.on(c, M::Steel).tube(&curve(&[g.of([0.18, y, 0.035]), g.of([0.80, y, 0.035]), g.of([0.93, y, 0.036]), g.of([0.985, y, 0.075])], 4), &|t| 0.0125 - 0.004 * ease(0.92, 1., t), 7);
     for x in [0.30, 0.74] { clip(b, x, y, 0.036) }
-    // Her number and what one may not do there.
+    // What one may not do there. Its number is sprayed on with the paint: see `numbers`.
     let white = |b: &mut Rig, f: &Frame, says: &str, h: f64| letters(b.on(c, M::Plate), f, says, h, 0.0016);
     for (x, y, w) in [(-0.56, -0.43, 0.20), (-0.60, -0.46, 0.16)] { b.on(c, M::Plate).block(&g, [x - w, y - 0.006, 0.], [x + w, y + 0.006, 0.0016], 0.) }
     let (f, o) = face(r, 2, 2);
