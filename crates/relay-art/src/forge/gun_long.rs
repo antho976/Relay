@@ -64,7 +64,7 @@ impl Bench {
                 let web = self.mill(&outer, &[hole.to_vec()], [-10.5, 10.5], 2.2);
                 let thin = [1., -1.].iter().map(|s| { let l = [[x - 20., z - h + 2., 5.], [x - 20., top - 5., 3.], [e + 12., top - 8., 3.], [e + 12., top - 12.4, 2.], [x - 30., top - 10.4, 3.]]; self.mill(&l, &[], if *s > 0. { [8.6, 14.] } else { [-14., -8.6] }, 0.) }).collect();
                 self.rubbed("gun", hard, 0.4, cut(web, thin));
-                let rest = self.loft(&through(&[ring([e + 34., top + 1.], 6., 13., 3.4, 90.), ring([e + 80., top + 3.4], 8.4, 15.4, 3., 90.), ring([x - 60., top + 1.], 6., 12.6, 3.4, 90.)], 3), [3., 3.]);
+                let rest = self.loft(&through(&[ring([e + 34., top + 1.], 6., 13., 3.4, 90.), ring([e + 80., top + 3.4], 8.4, 15.4, 3., 90.), ring([x - 92., top + 1.], 6., 12.6, 3.4, 90.)], 3), [3., 3.]);
                 self.rubbed("gun", "Rubber", 0.7, rest);
                 for d in [46., 74.] { self.screw("gun", [e + d, 15., top - 1.5], To::Left, 3.4, true, 0.); self.screw("gun", [e + d, -15., top - 1.5], To::Right, 3.4, true, 0.) }
                 self.pad(e + 4., z - 106., top + 6., 14.);

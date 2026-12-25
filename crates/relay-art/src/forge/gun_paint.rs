@@ -66,7 +66,8 @@ impl Hand {
         let edge = Field::Edge(EDGE) * 1.42 + Field::Num(-0.42);
         let grain = (self.along(0.0034, 2) + Field::Num(-0.5)) * 0.24 + (self.cloud(0.0140, 4) + Field::Num(-0.5)) * 0.50;
         let line = (edge.clone().step(0.10, 1.) + grain + self.rubbed() * 1.05).step(1.22, 1.40) * edge.step(0.10, 0.36);
-        let chips = (self.cloud(0.0030, 5) + Field::Edge(EDGE) * 0.16 + self.rubbed() * 0.14).step(0.93, 0.97) * Field::Edge(EDGE).step(0.05, 0.25);
+        // A few together where it was knocked, none for a long way after.
+        let chips = (self.cloud(0.0030, 5) + (self.cloud(0.0240, 16) + Field::Num(-0.62)) * 0.7 + Field::Edge(EDGE) * 0.16 + self.rubbed() * 0.14).step(0.94, 0.98) * Field::Edge(EDGE).step(0.05, 0.25);
         line.max(chips)
     }
 
@@ -190,7 +191,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     let look = |seed: u32| Look { wear: w, dirt: 0.10 + 0.4 * w, age: 0.10 + 0.4 * w, seed: g.seed.wrapping_add(seed), rust: Some(0.), ..Look::default() };
     // What the finish is on steel (its tone, shine and how much of a metal it looks), on bare parts, and on what is moulded.
     let (steel, bare, poly) = match g.finish.as_str() {
-        "blued" => (("#40444b", 0.27, 0.95), "#a4a6a9", "#303133"),
+        "blued" => (("#4d525a", 0.27, 0.95), "#a4a6a9", "#303133"),
         // As old as it is, no shop's shine is left on it.
         "steel" if g.kind == "flintlock" => (("#84837f", 0.37, 1.), "#93928e", "#303133"),
         "steel" => (("#a2a4a6", 0.30, 1.), "#bcbdbe", "#303133"),
