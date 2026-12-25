@@ -622,7 +622,7 @@ fn asset_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         const N: &[&str] = &["shape", "mat", "at", "rot", "m", "inside", "grain", "uv", "wear_all", "offset", "uvscale"];
-        if crate::star_world::added(this, &args.items, &kwargs, eval)? { return Ok(this) }
+        if crate::star_world::added(this, &args.items, &kwargs, eval)? || crate::star_room::added(this, &args.items, &kwargs, eval)? { return Ok(this) }
         let b = bind("add", N, 2, &args.items, &kwargs)?;
         let shape = crate::star_solid::shape_of(b.get("shape").unwrap_or(Value::new_none()), "add() `shape`")?;
         let xf = b.place(eval.heap())?;
