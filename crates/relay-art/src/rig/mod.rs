@@ -25,6 +25,7 @@ pub mod feet;
 mod elbow;
 pub mod film;
 pub mod fit;
+pub mod flex;
 pub mod face;
 pub mod gaits;
 pub mod glb;

@@ -4,7 +4,7 @@
 
 use super::{smooth_normals, Clip, Figure};
 use rayon::prelude::*;
-use relay_mesh::bvh::{closest_on_tri, Bvh};
+use relay_mesh::bvh::Bvh;
 use relay_mesh::math::{add, cross, dot, len, mul, sub, unit, V3};
 use serde::Serialize;
 
@@ -14,9 +14,6 @@ use serde::Serialize;
 const DEEP: f32 = 0.06;
 /// What is through by less than this does not show: a thread's thickness.
 const THIN: f32 = 0.002;
-/// Cloth that swings is behind what it was over when it is this near under it, facing as it does: a
-/// skirt that a knee came right through hangs further in than a thread.
-const BEHIND: f32 = 0.12;
 /// Less of it than this, square centimetres, nobody sees: of a garment through another, which has a colour of its own, and
 /// of skin, of which there is some beside every edge.
 const SEEN: [f32; 2] = [0.8, 1.6];
@@ -57,138 +54,21 @@ pub fn size(f: &Figure) -> f32 {
 /// What is through by less than this on it does not show. A thread is none thicker on a giant.
 fn thin(k: f32) -> f32 { THIN * k.min(1.) }
 
-/// A point under a garment: which face's middle or point it is, and where the cloth over it is.
-pub(super) struct Covered {
+/// A point under a plate: which face's middle or point it is, and where the cloth over it is.
+struct Covered {
     /// Three points of the mesh and their shares: a face's middle.
-    pub v: [u32; 3],
+    v: [u32; 3],
     area: f32,
     /// What it is of: a part and its material.
     mat: (u32, u32),
     /// The middle of the cloth over it, at rest.
     over: V3,
-    /// It is on an arm: a sleeve goes with it whatever the rest does.
-    pub arm: bool,
-    /// The cloth over it was by an edge, a hem that may draw back from it.
-    hem: bool,
-}
-
-/// A garment's outer side.
-pub(super) struct Outer {
-    /// Which garment it is, from the innermost, 1.
-    pub worn: u32,
-    tris: Vec<[u32; 3]>,
-    /// Whether each has a side on the garment's edge.
-    rim: Vec<bool>,
-    /// It swings: what is over a point is another part of it at each moment.
-    swings: bool,
-    pub covered: Vec<Covered>,
-}
-
-pub(super) fn outers(f: &Figure) -> Vec<Outer> {
-    let (Some(worn), Some(mats)) = (f.mesh.u32s("worn"), f.mesh.u32s("mat")) else { return Vec::new() };
-    let most = worn.iter().map(|w| w / 2).max().unwrap_or(0);
-    let tris: Vec<[u32; 3]> = f.mesh.tris().collect();
-    let normal = smooth_normals(&f.mesh);
-    let k0 = size(f);
-    let (at, swing) = (&f.mesh.positions, f.mesh.u32s("swing"));
-    let part = f.mesh.u32s("part");
-    let arms = crate::cloth::wear::arm_bones(f, &f.joints.iter().map(|j| super::moved::plain(&j.name)).collect::<Vec<_>>());
-    // A painted figure has one material for all: the body's own are kept beside it.
-    let named = f.mesh.u32s("named").filter(|_| !f.named.is_empty());
-    let of = |t: usize| (part.map_or(0, |p| p[t]), named.map_or(mats[t], |n| n[t] | NAMED));
-    // What one bone holds, a plate or a buckle: how much of it there is, by its part.
-    let mut stiff: std::collections::HashMap<u32, (Option<u16>, f32)> = std::collections::HashMap::new();
-    if let Some(p) = part {
-        for t in (0..tris.len()).filter(|t| worn[*t] == 0) {
-            let bone = f.skin[tris[t][0] as usize][0].0;
-            let held = tris[t].iter().all(|v| f.skin[*v as usize][0].0 == bone && f.skin[*v as usize][0].1 > 0.999);
-            let [a, b, c] = tris[t].map(|v| at[v as usize]);
-            let e = stiff.entry(p[t]).or_insert((Some(bone), 0.));
-            *e = (e.0.filter(|b| held && *b == bone), e.1 + len(cross(sub(b, a), sub(c, a))) / 2.);
-        }
-    }
-    (1..=most).filter_map(|k| {
-        // The outer side has an even number, the lining and the rim an odd one.
-        let all: Vec<usize> = (0..tris.len()).filter(|t| worn[*t] == k * 2).collect();
-        let own: Vec<[u32; 3]> = all.iter().map(|t| tris[*t]).collect();
-        let first = *all.first()?;
-        let sides = super::look::ends(at, &own, k0);
-        let mut edge = vec![false; at.len()];
-        sides.iter().flatten().for_each(|v| edge[*v as usize] = true);
-        let swings = swing.is_some_and(|s| s[first] > 0);
-        // What swings is open where its edges part: a leg that has stepped out past one is not through it.
-        let ends = (!sides.is_empty()).then(|| Bvh::new(sides.iter().map(|e| { let [a, b] = e.map(|v| at[v as usize]); [a, b, b] }).collect()));
-        let rim = own.par_iter().map(|t| t.iter().any(|v| edge[*v as usize]) || ends.as_ref().filter(|_| swings).is_some_and(|e| e.nearest(mul(t.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.), 0.03 * k0).is_some())).collect();
-        let tree = Bvh::new(own.iter().map(|t| t.map(|v| at[v as usize])).collect());
-        let mut covered: Vec<Covered> = (0..tris.len()).into_par_iter().with_min_len(512).filter_map(|t| {
-            // What is under it: the body and what was put on before, its outer side only.
-            // A cape or a ponytail hangs over it whatever the order they were added in.
-            if worn[t] / 2 >= k || worn[t] % 2 == 1 || (worn[t] == 0 && swing.is_some_and(|s| s[t] > 0)) { return None }
-            // What a hand holds is not under its glove.
-            if worn[t] == 0 && stiff.get(&of(t).0).is_some_and(|s| s.0.is_some_and(|b| super::moved::plain(&f.joints[b as usize].name).starts_with("grip"))) { return None }
-            let v = tris[t];
-            let [a, b, c] = v.map(|v| at[v as usize]);
-            let n = cross(sub(b, a), sub(c, a));
-            let p = mul(add(add(a, b), c), 1. / 3.);
-            let out = unit(v.iter().fold([0.; 3], |s, v| add(s, normal[*v as usize])));
-            let h = tree.ray(sub(p, mul(out, 0.001 * k0)), out, DEEP * k0)?;
-            // Met from inside, as cloth over skin is; hair lying on a shirt meets its outer side and is not under it.
-            let [a, b, c] = own[h.tri as usize].map(|v| at[v as usize]);
-            if dot(out, cross(sub(b, a), sub(c, a))) <= 0. { return None }
-            let over = add(p, mul(out, h.t));
-            Some(Covered { v, area: len(n) / 2., mat: of(t), over, hem: ends.as_ref().is_some_and(|e| e.nearest(over, 0.05 * k0).is_some()), arm: v.iter().any(|v| arms[f.skin[*v as usize][0].0 as usize]) })
-        }).collect();
-        // A plate that lies on the garment with its edge let into it is worn over it, not under: more
-        // of it coming out is nothing that came through.
-        let mut under: std::collections::HashMap<u32, f32> = std::collections::HashMap::new();
-        covered.iter().for_each(|c| *under.entry(c.mat.0).or_default() += c.area);
-        covered.retain(|c| stiff.get(&c.mat.0).is_none_or(|(bone, all)| bone.is_none() || under[&c.mat.0] > all * 0.35));
-        Some(Outer { worn: k, tris: own, rim, swings, covered })
-    }).filter(|o| !o.covered.is_empty()).collect()
-}
-
-/// How far each covered point is through its garment in a pose; 0 when it is not. `k`: the body's [`size`].
-pub(super) fn through(o: &Outer, rest: &[V3], at: &[V3], k: f32) -> Vec<f32> {
-    let tree = Bvh::new(o.tris.iter().map(|t| t.map(|v| at[v as usize])).collect());
-    let own = |t: usize, c: &Covered| len(sub(rest[o.tris[t][0] as usize], c.over)) < 0.05 * k;
-    o.covered.par_iter().with_min_len(256).map(|c| {
-        let p = mul(c.v.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / 3.);
-        // In the crease of an armpit nobody sees it.
-        let shown = |d: f32| { let [a, b, e] = c.v.map(|v| at[v as usize]); if d > thin(k) && !super::make::closed(&tree, p, unit(cross(sub(b, a), sub(e, a))), k) { d } else { 0. } };
-        if o.swings && !c.arm {
-            // It may be bare now that the cloth swung off it: it is through where the cloth is close under it.
-            let [a, b, e] = c.v.map(|v| at[v as usize]);
-            let n = unit(cross(sub(b, a), sub(e, a)));
-            let Some(h) = tree.ray(p, mul(n, -1.), BEHIND * k).filter(|h| !o.rim[h.tri as usize] && h.t > thin(k)) else { return 0. };
-            let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]);
-            return if dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0.3 { shown(h.t) } else { 0. };
-        }
-        let Some((mut d, mut q, t)) = tree.nearest(p, DEEP * k) else { return 0. };
-        let mut t = t as usize;
-        if !own(t, c) {
-            // Another part of the garment is nearer, a sleeve in an armpit: what counts is the part that was over it.
-            let near = (0..o.tris.len()).filter(|t| own(*t, c)).map(|t| { let q = closest_on_tri(p, &o.tris[t].map(|v| at[v as usize])); (len(sub(p, q)), q, t) }).min_by(|a, b| a.0.total_cmp(&b.0));
-            let Some(n) = near.filter(|n| n.0 < DEEP * k) else { return 0. };
-            (d, q, t) = n;
-        }
-        // Out from under the edge is not through it.
-        if d < thin(k) || o.rim[t] { return 0. }
-        let [a, b, e] = o.tris[t].map(|v| at[v as usize]);
-        if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { return 0. }
-        // Past the nearest of it, as a chin is past the edge of a hood, and yet with cloth over it.
-        let [a, b, e] = c.v.map(|v| at[v as usize]);
-        let n = unit(cross(sub(b, a), sub(e, a)));
-        // What came through cloth has that cloth behind it, facing as it does. Where a hem drew back from it there is none.
-        if c.hem && !tree.ray(p, mul(n, -1.), BEHIND * k).is_some_and(|h| { let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0. }) { return 0. }
-        let over = tree.ray(add(p, mul(n, 1e-4 * k)), n, DEEP * k).is_some_and(|h| { let [a, b, e] = o.tris[h.tri as usize].map(|v| at[v as usize]); dot(n, unit(cross(sub(b, a), sub(e, a)))) > 0.3 });
-        if over { 0. } else { shown(d) }
-    }).collect()
 }
 
 /// Which of what is through can be seen: not what lies between two thighs, in the pit of an arm or in a
 /// fold, with something near before it whichever way one looks.
-pub(super) fn seen(o: &Outer, deep: &mut [f32], at: &[V3], all: &Bvh, k: f32) {
-    o.covered.par_iter().with_min_len(256).zip(deep).filter(|(_, d)| **d > 0.).for_each(|(c, d)| {
+fn seen(under: &[Covered], deep: &mut [f32], at: &[V3], all: &Bvh, k: f32) {
+    under.par_iter().with_min_len(256).zip(deep).filter(|(_, d)| **d > 0.).for_each(|(c, d)| {
         let [a, b, e] = c.v.map(|v| at[v as usize]);
         let n = unit(cross(sub(b, a), sub(e, a)));
         let p = add(mul(add(add(a, b), e), 1. / 3.), mul(n, 2e-3 * k));
@@ -316,17 +196,16 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
         let over = own[h.tri as usize];
         let [d, e, g] = tris[over].map(|v| at[v as usize]);
         if dot(out, cross(sub(e, d), sub(g, d))) <= 0. { return None }
-        Some((Covered { v, area: len(cross(sub(b, a), sub(c, a))) / 2., mat: of(t), over: add(p, mul(out, h.t)), arm: false, hem: false }, over))
+        Some((Covered { v, area: len(cross(sub(b, a), sub(c, a))) / 2., mat: of(t), over: add(p, mul(out, h.t)) }, over))
     }).collect();
     if under.is_empty() || c.frames.is_empty() { return Vec::new() }
     let (covered, over): (Vec<Covered>, Vec<usize>) = under.into_iter().unzip();
     let beside: Vec<bool> = covered.iter().map(|c| hems.nearest(c.over, BESIDE * k).is_some()).collect();
-    let all = Outer { worn: 0, tris: Vec::new(), rim: Vec::new(), swings: false, covered };
     let frame = |p: [V3; 3]| { let x = unit(sub(p[1], p[0])); let z = unit(cross(x, sub(p[2], p[0]))); (p[0], x, cross(z, x), z) };
     let step = c.frames.len().div_ceil(TIMES).max(1);
     let deep: Vec<(usize, Vec<f32>)> = (0..c.frames.len()).step_by(step).collect::<Vec<_>>().into_par_iter().map(|i| {
         let now = f.posed(&c.frames[i], c.morphs.get(i).map_or(&[], |m| m));
-        let mut d: Vec<f32> = all.covered.iter().zip(&over).map(|(c, o)| {
+        let mut d: Vec<f32> = covered.iter().zip(&over).map(|(c, o)| {
             // Where it is on the plate that covered it, as that stood at rest.
             let p = mul(c.v.iter().fold([0.; 3], |s, v| add(s, now[*v as usize])), 1. / 3.);
             let ((o0, x0, y0, z0), (o1, x1, y1, z1)) = (frame(tris[*o].map(|v| at[v as usize])), frame(tris[*o].map(|v| now[v as usize])));
@@ -338,7 +217,7 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
             let [a, b, e] = tris[t].map(|v| at[v as usize]);
             if dot(sub(p, q), cross(sub(b, a), sub(e, a))) <= 0. { 0. } else { d }
         }).collect();
-        if d.iter().any(|d| *d > 0.) { seen(&all, &mut d, &now, &Bvh::new(tris.iter().map(|t| t.map(|v| now[v as usize])).collect()), k) }
+        if d.iter().any(|d| *d > 0.) { seen(&covered, &mut d, &now, &Bvh::new(tris.iter().map(|t| t.map(|v| now[v as usize])).collect()), k) }
         (i, d)
     }).collect();
     // One for each plate and what came through it.
@@ -349,13 +228,13 @@ fn stiff(f: &Figure, c: &Clip) -> Vec<Poke> {
     for (i, d) in &deep {
         let mut here: std::collections::BTreeMap<Pair, (f32, f32, usize, f32)> = std::collections::BTreeMap::new();
         for (j, x) in d.iter().enumerate().filter(|x| *x.1 > 0.) {
-            let e = here.entry((of(over[j]).0, all.covered[j].mat)).or_default();
-            e.0 += all.covered[j].area;
-            if beside[j] { e.3 += all.covered[j].area }
+            let e = here.entry((of(over[j]).0, covered[j].mat)).or_default();
+            e.0 += covered[j].area;
+            if beside[j] { e.3 += covered[j].area }
             if *x > e.1 { (e.1, e.2) = (*x, j) }
         }
         for ((p, m), (area, mm, j, edge)) in here {
-            let v = all.covered[j].v[0] as usize;
+            let v = covered[j].v[0] as usize;
             let one = Poke { garment: name(of(over[j])), through: name(m), mm: (mm * 1e4).round() / 10., cm2: (area * 1e5).round() / 10., time: (*i as f32 / c.fps * 100.).round() / 100., bone: f.joints[f.skin[v][0].0 as usize].name.clone(), at: f.there(&c.frames[*i], v).map(|x| (x * 100.).round() / 100.), edge: (edge * 1e5).round() / 10. };
             worst.entry((p, m)).and_modify(|o| if one.cm2 > o.cm2 { *o = one.clone() }).or_insert(one);
         }

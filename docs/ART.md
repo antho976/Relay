@@ -1740,9 +1740,13 @@ f.add(solid.tube(ponytail, .03), "Hair", at="head+0,.08,.12", swing=True)      #
   have it, deep in that crease, counts for little, or it would be drawn out in a spike. A body more than a third larger than a person is made and moved at
   a person's size with its own gravity, or points 3 cm apart and limits in millimetres would be a doll's for it. Other clips
   keep the bytes they had.
-- **What still comes through** in such a clip, of any garment, is pushed out by shapes (`rig/mend.rs`): morph targets `fold_01` ..,
-  12 at most, each some hundred points, with an amount a frame in the clip. An engine that leaves morph targets out shows what the
-  bones alone do. A clip added in the engine has none of them.
+- **How clothes lie where the body bends far** is in shapes (`rig/flex.rs`): morph targets `fold_NN`, the clothes settled on the
+  body and on each other, all layers together, with the hips set at a few angles (behind, 30, 60, 90 and 120 degrees ahead, both legs in
+  each pairing, and out to the side) and the knees at 60, 110 and 140. How much of each a pose has goes by its joints' angles alone, so
+  every clip has the same shapes and only those its clips come near to are written; each clip carries the amounts as curves. What
+  swings has no place its joints' angles give: it is settled at up to 21 moments of each clip and goes from one to the next. Sleeves
+  that do not swing have none. An engine that leaves morph targets out shows what the bones alone do.
+  A clip added in the engine has no such curves, and nothing makes them there yet: in Unreal that takes a Pose Driver set up by hand.
 - **Numbers.** `swing` in the build line: `bones`, `off_mm` (mean and worst), `on_limbs_mm` (the same where it lies on a limb), `swings_mm`, `loop_mm`, `ms`.
 - **For a game that would rather move it itself** the manifest lists `swing` for each figure: the chains, the bone each hangs
   from and its `radius`, and `body`: capsules for the trunk and legs, in metres at rest. Any

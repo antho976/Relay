@@ -5,7 +5,7 @@
 //! plays the clip plays them. They come last, after everything else hung on the body.
 
 use super::math::{degrees, inv, norm, qmul, slerp, turn, Trs, Q, STILL};
-use super::{globals, hang_on, moved, Clip, Figure, Joint};
+use super::{globals, moved, Clip, Figure, Joint};
 use crate::recipe::TwistRecipe;
 use rayon::prelude::*;
 use relay_mesh::math::{dot, len, mul, sub, unit, V3};
@@ -226,12 +226,13 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
         true
     };
     let table: Vec<(usize, Vec<(bool, bool)>)> = halves.iter().map(|(j, h)| (*h, (0..f.joints.len()).map(|k| (under(*j, k), above(*j, k))).collect())).collect();
+    // The same joint of the other side, hung on the same bone: a hip's.
+    let rival: Vec<Option<usize>> = halves.iter().map(|(j, _)| halves.iter().position(|(o, _)| o != j && own[*o].parent == own[*j].parent)).collect();
     let skin = f.skin.par_iter().zip(f.mesh.positions.par_iter()).zip(&stiff).map(|((h, p), stiff)| {
         if *stiff {
             return *h;
         }
         let mut w: Vec<(u16, f32)> = h.iter().copied().filter(|x| x.1 > 0.).collect();
-        let most = w.len().max(4);
         for s in &shared {
             let Some(i) = w.iter().position(|x| x.0 as usize == s.bone) else { continue };
             let all = w.swap_remove(i).1;
@@ -241,10 +242,13 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             let x = (t - a.0) / (b.0 - a.0);
             w.extend([(a.1 as u16, all * (1. - x)), (b.1 as u16, all * x)]);
         }
-        for (half, side) in &table {
-            let sum = |inner: bool| w.iter().filter(|x| { let s = side[x.0 as usize]; if inner { s.0 } else { s.1 } }).map(|x| x.1).sum::<f32>();
-            let (inner, outer) = (sum(true), sum(false));
-            let m = inner.min(outer);
+        let sum = |w: &[(u16, f32)], side: &[(bool, bool)], inner: bool| w.iter().filter(|x| { let s = side[x.0 as usize]; if inner { s.0 } else { s.1 } }).map(|x| x.1).sum::<f32>();
+        // What both legs' cloth or skin shares of the hips at the fork is parted between the two: given to the one first, the other's
+        // would turn whole beside a half, and the fork tears.
+        let fair: Vec<f32> = table.iter().zip(&rival).map(|((_, side), o)| o.map_or(f32::MAX, |o| { let (a, b) = (sum(&w, side, true), sum(&w, &table[o].1, true)); sum(&w, side, false) * a / (a + b).max(1e-9) })).collect();
+        for ((half, side), fair) in table.iter().zip(fair) {
+            let (inner, outer) = (sum(&w, side, true), sum(&w, side, false));
+            let m = inner.min(outer).min(fair);
             if m < 0.004 {
                 continue;
             }
@@ -254,7 +258,8 @@ pub fn add(f: &mut Figure, r: &TwistRecipe) -> Result<(), String> {
             }
             w.push((*half as u16, 2. * m));
         }
-        hang_on(w, most)
+        // All it is split into, five or six at the fork: cut to four, points beside each other lose other ones of them, and it tears.
+        super::hang(w)
     }).collect();
     f.skin = skin;
     let mut clips = std::mem::take(&mut f.clips);

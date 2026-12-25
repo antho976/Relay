@@ -660,8 +660,8 @@ f.add(garment or hair or strap, mat, at, bone, swing=True)   swings in every cli
   What forge.scabbard(), pouch(), flask() hang from a belt swings by itself, outside of coat, legs and seat.
   A stiff thing of your own that hangs (scabbard, pouch, horn, flask): swing=True, bones=1: in one piece, about where it is mounted, late after each step
   A clip that kneels, sits or stands among scene() things lays it over the knees and on the floor (up to 64 bones; on_limbs_mm: how
-  near where a limb would show); clothes a deep pose still comes through get shapes of their own, fold_01 .., morph targets the
-  clip plays by itself. With clips, what never shows under clothes is cut away: add all of them before you judge a build; hide=False on a garment keeps it.
+  near where a limb would show); clothes lie on the body and on each other where hips and knees bend far by shapes of their own, fold_NN,
+  morph targets the clip plays by itself. With clips, what never shows under clothes is cut away: add all of them before you judge a build; hide=False on a garment keeps it.
 The clip checks look from ten sides, in cm2 one sees: "poke", what comes through a garment: more ease= or fit= on the outer one;
 "torn", cloth drawn out to three times its length, mostly under an arm or at the fork: looser fit=, more tris=.
 The build line's `cloth` says stretch %, inside_mm, crossings and settled. It falls once; other changes reuse it."#;
