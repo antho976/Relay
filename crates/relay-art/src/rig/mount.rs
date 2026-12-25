@@ -113,10 +113,11 @@ impl Ground {
         const FROM: f32 = 0.12;
         let [x, y, z] = self.ways;
         let out = mul(y, -1.);
-        // Its loops lie round the belt itself. Few of the others are enough: the innermost in each square of 4 mm.
+        // Its loops lie round the belt itself, and what is below them over it. Few of the others are enough: the innermost in each square of 2 mm,
+        // for the edge of a lame is no wider.
         let mut low: std::collections::BTreeMap<[i32; 2], V3> = std::collections::BTreeMap::new();
         for p in kit.iter().filter(|p| p[2] < -0.012 || p[2] > 0.03) {
-            low.entry([p[0], p[2]].map(|c| (c / 0.004).floor() as i32)).and_modify(|q| if p[1] > q[1] { *q = *p }).or_insert(*p);
+            low.entry([p[0], p[2]].map(|c| (c / 0.002).floor() as i32)).and_modify(|q| if p[1] > q[1] { *q = *p }).or_insert(*p);
         }
         // Which of the ground is that belt: told once for each of its triangles that is met.
         let round = (!belt.is_empty()).then(|| Bvh::new(belt.to_vec()));
@@ -128,7 +129,7 @@ impl Ground {
             let w = turned(a);
             low.values().filter_map(|p| {
                 let q = add(self.at, add(mul(out, off), add(mul(w[0], p[0]), add(mul(w[1], p[1]), mul(w[2], p[2])))));
-                let h = on.ray(add(q, mul(out, FROM)), mul(out, -1.), FROM + 0.04).filter(|h| !of_belt(h.tri))?;
+                let h = on.ray(add(q, mul(out, FROM)), mul(out, -1.), FROM + 0.04).filter(|h| p[2] < -0.016 || !of_belt(h.tri))?;
                 // An arm that hangs beside what stands up there is not behind it.
                 if p[2] > 0. { return (FROM - h.t < 0.07).then_some((FROM - h.t + OVER, h.tri as usize)) }
                 Some((FROM - h.t + GAP, h.tri as usize))

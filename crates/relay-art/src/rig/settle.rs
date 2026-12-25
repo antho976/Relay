@@ -32,6 +32,7 @@ pub struct Joints<'a> {
     /// For each bone, the joints that move it and how much of their turn it has.
     lead: Vec<Vec<(usize, f32)>>,
     rest_moves: Vec<Xf>,
+    rest: Vec<Trs>,
     pub size: f32,
     driven: &'a [Driven],
     /// Bones a chest carries that are held level: the head.
@@ -190,6 +191,9 @@ impl<'a> Joints<'a> {
             if let Some((_, of, by)) = half {
                 if let Some(g) = place[of] { out.push((g, by)) }
             }
+            if let Some(s) = f.slides.iter().find(|s| s.joint == j) {
+                if let Some(g) = place[s.of[1]] { out.push((g, s.share)) }
+            }
             let mut k = Some(j);
             while let Some(i) = k {
                 if let Some(g) = place[i] { out.push((g, 1.)) }
@@ -201,6 +205,7 @@ impl<'a> Joints<'a> {
         parts.iter().flat_map(|p| &p.skin).flat_map(|s| s.1.iter().filter(|h| h.1 > 0.)).for_each(|h| need[h.0 as usize] = true);
         gives.iter().for_each(|g| need[g.joint] = true);
         f.driven.iter().map(Driven::follows).for_each(|d| if need[d.0] { need[d.1] = true });
+        f.slides.iter().for_each(|s| if need[s.joint] { s.of.iter().for_each(|j| need[*j] = true) });
         for j in (0..names.len()).rev().filter(|j| f.joints[*j].parent.is_some()) {
             if need[j] { need[f.joints[j].parent.unwrap_or(0)] = true }
         }
@@ -221,7 +226,7 @@ impl<'a> Joints<'a> {
             flesh.push((a, b, thick.map(|mut t| { t.sort_unstable_by(f32::total_cmp); t[t.len() / 3] })));
         }
         let rest_moves = rest.iter().map(|r| super::math::invert(&r.xf())).collect();
-        Ok(Joints { f, pelvis, n: ease.len(), gives, lead, rest_moves, size, driven: &f.driven, head: find("head"), ease, hands, need, flesh })
+        Ok(Joints { f, pelvis, n: ease.len(), gives, lead, rest_moves, rest, size, driven: &f.driven, head: find("head"), ease, hands, need, flesh })
     }
 
     /// The pose `x` makes of `from`.
@@ -240,7 +245,15 @@ impl<'a> Joints<'a> {
         p
     }
 
+    /// With the plates over its joints where the bones have them.
+    fn plated<'g>(&self, g: &'g [Trs]) -> std::borrow::Cow<'g, [Trs]> {
+        let mut g = std::borrow::Cow::Borrowed(g);
+        if !self.f.slides.is_empty() && g.len() == self.rest.len() { self.f.slides.iter().for_each(|s| s.put(g.to_mut(), &self.rest)) }
+        g
+    }
+
     pub fn moves(&self, g: &[Trs]) -> Vec<Xf> {
+        let g = &self.plated(g);
         g.iter().zip(&self.rest_moves).map(|(g, r)| g.xf().then_after(r)).collect()
     }
 
@@ -271,6 +284,7 @@ impl<'a> Joints<'a> {
         for (i, j) in self.f.joints.iter().enumerate().filter(|(i, _)| self.need[*i]) {
             if let Some(p) = j.parent { g[i] = g[p].then(&pose[i]) }
         }
+        self.f.slides.iter().filter(|s| self.need[s.joint]).for_each(|s| s.put(&mut g, &self.rest));
         let mut by = vec![Xf::IDENTITY; g.len()];
         by.iter_mut().zip(g.iter().zip(&self.rest_moves)).zip(&self.need).filter(|x| *x.1).for_each(|((b, (g, r)), _)| *b = g.xf().then_after(r));
         let mut cost = 0f64;

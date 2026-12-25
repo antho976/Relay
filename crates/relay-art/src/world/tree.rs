@@ -112,7 +112,7 @@ fn kind_of(kind: &str) -> Habit {
         "willow" => Habit { clear: 0.18, leader: 0.4, belly: 0.55, full: 0.45, thick: 0.045, rises: 0.25, gnarl: 0.24, points: 900, leaf: Leaf::Narrow, size: 0.19, count: 30000., each: 30, shoot: 0.42, hangs: 7., clumps: 0, ..oak },
         "pine" => Habit { clear: 0.46, leader: 0.88, belly: 0.55, full: 0.42, thick: 0.020, rises: 0.12, tall: 0.8, gnarl: 0.36, points: 900, leaf: Leaf::Tuft, size: 0.27, count: 6200., each: 3, shoot: 0.024, hangs: -0.3, clumps: 22, ..oak },
         "dead" => Habit { clear: 0.22, leader: 0.6, thick: 0.034, rises: 0.16, tall: 1.2, gnarl: 0.55, points: 900, leaf: Leaf::None, count: 0., clumps: 0, ..oak },
-        "bush" => Habit { clear: 0.02, leader: 0.12, belly: 0.40, full: 0.45, thick: 0.014, pipe: 2.3, rises: 0.3, tall: 1.3, gnarl: 0.3, points: 600, stems: 6, size: 0.078, count: 9000., each: 9, shoot: 0.10, hangs: 0.1, clumps: 0, ..oak },
+        "bush" => Habit { clear: 0.02, leader: 0.12, belly: 0.40, full: 0.45, thick: 0.014, pipe: 2.3, rises: 0.3, tall: 1.3, gnarl: 0.3, points: 600, stems: 6, size: 0.054, count: 12000., each: 11, shoot: 0.19, hangs: 0.5, clumps: 11, ..oak },
         // A twisted trunk that forks low, and one flat dome of needles on top of all its limbs.
         "umbrella" => Habit { clear: 0.72, leader: 0.30, belly: 0.10, full: 0.5, thick: 0.036, pipe: 2.2, rises: 0.05, gnarl: 0.8, points: 2600, leaf: Leaf::Tuft, size: 0.185, count: 26000., each: 7, shoot: 0.062, hangs: -0.5, crown: Crown::Umbrella, twist: 1.2, roots: 0.22, ..oak },
         "cloud" => Habit { clear: 0.22, leader: 0.80, thick: 0.030, rises: 0.02, gnarl: 0.8, points: 1300, leaf: Leaf::Tuft, size: 0.17, count: 13000., each: 7, shoot: 0.055, hangs: -0.5, crown: Crown::Layers, twist: 0.7, roots: 0.12, ..oak },
@@ -630,8 +630,13 @@ impl Leaves {
                 tris.extend(f);
             }
         } else {
-            let (m, r, q) = (v(0.5, 0., 0.), v(0.42, 0.5, 0.08), v(0.42, -0.5, 0.08));
-            tris.extend([[b, r, m], [m, r, e], [b, m, q], [m, e, q]]);
+            // An egg's outline, drawn out to its tip, folded along its middle.
+            for s in [1., -1.] {
+                let (a, c, d) = (v(0.16, 0.34 * s, 0.05), v(0.44, 0.50 * s, 0.08), v(0.76, 0.27 * s, 0.05));
+                let mut f = vec![[b, a, c], [b, c, e], [c, d, e]];
+                if s < 0. { f.iter_mut().for_each(|t| t.swap(1, 2)) }
+                tris.extend(f);
+            }
         }
         for t in tris { self.k.tri(t.map(|x| x.0), t.map(|x| x.1)); self.own.push(own) }
     }
@@ -703,7 +708,7 @@ fn leaves(s: &Tree, h: &Habit, w: &Wood, level: u8, fit: (f64, f64, bool)) -> Le
     let base = s.high * h.clear;
     let broad = !w.clumps.is_empty();
     // A tall tree has more leaves, not leaves like plates; past what a model should hold they grow to fill it all the same.
-    let (scale, more) = if broad && s.high > 9. { let l = (s.high / 9.).powf(0.22); (l, (s.high / 14.).powf(1.55)) } else { ((s.high / if s.kind == "bush" { 1.4 } else { 9. }).powf(0.45), if broad { 0.5 * (s.high / 9.).powf(1.1) } else { 1. }) };
+    let (scale, more) = if broad && s.high > 9. { let l = (s.high / 9.).powf(0.22); (l, (s.high / 14.).powf(1.55)) } else { ((s.high / if s.kind == "bush" { 1.4 } else { 9. }).powf(0.45), if broad && s.kind != "bush" { 0.5 * (s.high / 9.).powf(1.1) } else { 1. }) };
     let most = 3.2_f64;
     let (scale, more) = if more > most { (scale * (more / most).sqrt(), most) } else { (scale, more) };
     let shoots = (h.count * more * s.leaves / h.each as f64).max(1.) as usize;

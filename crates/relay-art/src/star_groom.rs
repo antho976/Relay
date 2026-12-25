@@ -90,7 +90,9 @@ pub fn hair<'v>(b: &Bound<'v>, heap: Heap<'v>, span: Span) -> anyhow::Result<Vec
         let mut g = GroomRecipe { mat: b.string("mat", "Hair")?, seed: b.uint("seed", 1, 0)?, span, ..GroomRecipe::usual("beard").expect("a kind there is") };
         g.style.long = 0.4 + 4.2 * beard.powf(1.3);
         g.style.strands = (g.style.strands as f32 * (0.45 + 0.55 * beard)) as u32;
-        if let Some(v) = b.get("color") { hued(&mut g.look, v, heap, "hair() `color`", false)? }
+        if let Some(v) = b.get("color") { hued(&mut g.look, v, heap, "hair() `color`", b.get("gray").is_some())? }
+        // It is one man's: as grey, as bright and as wet as what is on his head.
+        if let Some(h) = out.first() { g.look = Look { gray: h.look.gray, shine: h.look.shine, vary: h.look.vary, wet: h.look.wet, ..g.look } }
         out.push(g);
     }
     out.iter_mut().for_each(|g| g.hair = true);

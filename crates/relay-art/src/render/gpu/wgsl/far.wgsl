@@ -89,7 +89,15 @@ fn far_low(at: vec3f) -> f32 {
     let soft = exp(-max(up / max(top, 0.1), 0.) * 0.693147181 * 1.6);
     let edge = max(mist * 0.22, 0.5);
     let level = eased(edge, -edge, up - top);
-    let thick = soft + (level - soft) * flat_;
+    // Over it hang sheets of it, one above another, torn and thin: cold air lies in layers.
+    let l = far_stir(vec3f(q.x * 0.55 + 9.3, q.y * 0.55, 2.7));
+    var sheets = 0.;
+    for (var j = 0u; j < 3u; j++) {
+        let high = array<f32, 3>(1.8, 3.1, 4.6)[j];
+        let t = (up / mist - high - 0.45 * l[(j + 1u) % 3u] - 0.10 * b[j]) / (0.10 + 0.03 * high);
+        sheets += exp(-t * t) * eased(-0.10, 0.45, l[j] + 0.30 * a[j]);
+    }
+    let thick = soft + (level - soft) * flat_ + sheets * 0.8 * uneven * (1. - flat_);
     // Two thirds are hidden in as far as one sees.
     return thick * max(1. + uneven * (1. - flat_ * 0.6) * (b.y * 0.8 + c.x * 0.4), 0.05) / f(w + 13u);
 }
@@ -102,8 +110,8 @@ fn far_spray(at: vec3f) -> f32 {
         let c = f3(list + i * 5u);
         let wide_ = f(list + i * 5u + 3u);
         let d = at - c;
-        // It rises: higher than it goes down, and thinner there.
-        let e = vec3f(d.xy, d.z * select(1.6, 0.8, d.z > 0.));
+        // Spray rises: higher than it goes down, and thinner there. A bank of mist as wide as a field lies on it.
+        let e = vec3f(d.xy, d.z * select(1.6, 0.8 + 3.2 * eased(8., 60., wide_), d.z > 0.));
         let q = dot(e, e) / (wide_ * wide_);
         if q >= 1. { continue; }
         let k = 3.4 / wide_;
@@ -166,6 +174,7 @@ fn far_down(@builtin(global_invocation_id) id: vec3u) {
     let way = f3(w + 16u);
     let cos_ = dot(d, way);
     // Mist throws most of what comes on ahead, and is seen by light from every side besides.
+    // What comes into the shade of a hill has been thrown about before: it has no way it goes, and none of the glow round the sun.
     let on_ahead = 0.55 * far_hg(0.72, cos_) + 0.45 * far_hg(0., cos_);
     let edge = f3(heap[w + 27u] + i * 6u);
     let blue = f3(heap[w + 27u] + i * 6u + 3u);
@@ -203,10 +212,10 @@ fn far_down(@builtin(global_invocation_id) id: vec3u) {
         let m = far_low(q) + far_spray(q);
         let deep = 1. - exp(-on * clean);
         // Near by it is blue, far off it is the sky's own edge.
-        let some = (blue * (1. - deep) + edge * deep) * ((0.42 + 0.58 * sun) * (0.25 + 0.75 * sky_));
+        let some = (blue * (1. - deep * lit_) + edge * (deep * lit_)) * ((0.42 + 0.58 * sun) * (0.25 + 0.75 * sky_));
         // Under leaves it has what comes through them and off the ground.
         let leaf = vec3f(0.92, 1., 0.55) * (1. - sky_);
-        let whole = (f3(w + 20u) * (sun * on_ahead * 0.92 + 0.012 * leaf) + f3(w + 24u) * (0.86 * sky_ + 0.17 * leaf)) * f3(w + 28u);
+        let whole = (f3(w + 20u) * ((lit_ * on_ahead + (sun - lit_) * far_hg(0., cos_)) * 0.92 + 0.012 * leaf) + f3(w + 24u) * (0.86 * sky_ + 0.17 * leaf)) * f3(w + 28u);
         let by = c0 * vec3f(0.78, 1., 1.42);
         let e = by + m;
         let gone = 1. - exp(-e * go);

@@ -2,6 +2,7 @@
 //! up, so valleys branch and all of it drains), its slopes let slide, from a coarse map to a fine one.
 //! What comes out is a height for each place and where water runs, soil lies and rock is bare.
 
+use crate::sculpt::grid::smoothstep;
 use crate::sculpt::net::MARK;
 use crate::tex::noise;
 use rayon::prelude::*;
@@ -90,6 +91,8 @@ struct Way {
     rising: bool,
     /// How deep its slopes are gullied.
     gully: f32,
+    /// How broken the rock of what is steep is.
+    crag: f32,
 }
 
 /// Where it is raised, 0 to 1.
@@ -130,12 +133,12 @@ fn plan(l: &Land, u: f32, v: f32) -> f32 {
 
 fn way(l: &Land) -> Way {
     match l.kind.as_str() {
-        "hills" => Way { cut: 0.7, steep: 0.55, creep: 0.5, rounds: 70, rising: true, gully: 0.05 },
-        "valley" => Way { cut: 1., steep: 1.15, creep: 0.05, rounds: 90, rising: true, gully: 0.15 },
-        "canyon" => Way { cut: 1.1, steep: 2.4, creep: 0.02, rounds: 40, rising: false, gully: 0.08 },
-        "island" => Way { cut: 0.9, steep: 0.95, creep: 0.12, rounds: 90, rising: true, gully: 0.13 },
-        "volcano" => Way { cut: 0.35, steep: 0.80, creep: 0.12, rounds: 10, rising: false, gully: 0.15 },
-        _ => Way { cut: 1., steep: 1.25, creep: 0.03, rounds: 110, rising: true, gully: 0.17 },
+        "hills" => Way { cut: 0.7, steep: 0.55, creep: 0.5, rounds: 70, rising: true, gully: 0.05, crag: 0. },
+        "valley" => Way { cut: 1., steep: 1.15, creep: 0.05, rounds: 90, rising: true, gully: 0.15, crag: 1. },
+        "canyon" => Way { cut: 1.1, steep: 2.4, creep: 0.02, rounds: 40, rising: false, gully: 0.08, crag: 0. },
+        "island" => Way { cut: 0.9, steep: 0.95, creep: 0.12, rounds: 90, rising: true, gully: 0.13, crag: 0.6 },
+        "volcano" => Way { cut: 0.35, steep: 0.80, creep: 0.12, rounds: 10, rising: false, gully: 0.15, crag: 0.45 },
+        _ => Way { cut: 1., steep: 1.25, creep: 0.03, rounds: 110, rising: true, gully: 0.17, crag: 1. },
     }
 }
 
@@ -269,8 +272,70 @@ fn beds(z: f32, x: f32, y: f32, high: f32, seed: u32) -> f32 {
     let hard = 0.35 + 0.4 * noise::unit(noise::hash(i as i32, 3, 3, seed));
     // Up a cliff, then along a bench that rises a little.
     let g = if f < hard { f / hard * 0.24 } else { 0.24 + (f - hard) / (1. - hard) * 0.76 };
-    let g = crate::sculpt::grid::smoothstep(0., 1., g) * 0.55 + g * 0.45;
+    let g = smoothstep(0., 1., g) * 0.55 + g * 0.45;
     (i + g - wave) / 6.5 * high
+}
+
+/// What is steep is rock, and rock does not lie even: buttresses with gullies between them, smaller ones on their sides, beds
+/// that stand as cliffs over ledges, and the ledges broken. Without it a mountain is what sand would be, a heap as steep as it holds.
+fn crags(h: &mut Vec<f32>, n: usize, step: f32, high: f32, much: f32, seed: u32) {
+    let wide = (high * 0.16).clamp(step * 6., (n - 1) as f32 * step * 0.12);
+    // How steep it is at large, for a gully's own sides count for nothing.
+    let r = ((wide * 0.3 / step) as usize).clamp(1, 40);
+    let steep: Vec<f32> = {
+        let h = &*h;
+        (0..n * n).into_par_iter().map(|i| {
+            let (x, y) = (i % n, i / n);
+            let (a, b, c, d) = ((x + r).min(n - 1), x.saturating_sub(r), (y + r).min(n - 1), y.saturating_sub(r));
+            let s = ((h[y * n + a] - h[y * n + b]) / ((a - b) as f32 * step)).hypot((h[c * n + x] - h[d * n + x]) / ((c - d) as f32 * step));
+            smoothstep(0.42, 0.95, s)
+        }).collect()
+    };
+    let at = |i: usize| [(i % n) as f32 * step, (i / n) as f32 * step];
+    let mut long = wide * 1.7;
+    for (o, k) in [0.36f32, 0.36, 0.30, 0.26].into_iter().enumerate() {
+        if long < step * 4. { break }
+        // Deep in one part of a wall and shallow in the next.
+        let own = |i: usize| { let p = at(i); 0.55 + 0.9 * (0.5 + 0.7 * noise::smooth([p[0] / wide * 0.35, p[1] / wide * 0.35, 0.7 + o as f32], seed ^ 0x31, [0; 3])).clamp(0., 1.) };
+        gullies(h, n, step, long / step, |i, s| much * k * steep[i] * own(i) * s.min(1.), seed ^ 0x71 ^ (o as u32 * 977));
+        long *= 0.42;
+    }
+    // Beds, tilted a little, thick and thin: a cliff, then a ledge that catches snow and scree.
+    let (tx, ty) = ((noise::unit(noise::hash(1, 2, 3, seed)) - 0.5) * 0.36, (noise::unit(noise::hash(4, 5, 6, seed)) - 0.5) * 0.36);
+    for (k, (thick, by)) in [(high * 0.085, 0.95f32), (high * 0.026, 0.80)].into_iter().enumerate() {
+        if thick < step * 1.5 { continue }
+        h.par_iter_mut().enumerate().for_each(|(i, z)| {
+            let m = steep[i];
+            if m <= 0. { return }
+            let p = at(i);
+            let bent = thick * (1.1 * noise::smooth([p[0] / thick * 0.12, p[1] / thick * 0.12, 0.3], seed ^ 0x83 ^ k as u32, [0; 3]) + 0.35 * noise::smooth([p[0] / thick * 0.6, p[1] / thick * 0.6, 0.8], seed ^ 0x85, [0; 3]));
+            let off = p[0] * tx + p[1] * ty + bent;
+            let t = (*z + off) / thick;
+            let (b, f) = (t.floor(), t - t.floor());
+            let hard = 0.30 + 0.45 * noise::unit(noise::hash(b as i32, 9, k as i32, seed));
+            let g = if f < hard { f / hard * 0.80 } else { 0.80 + (f - hard) / (1. - hard) * 0.20 };
+            // Where it has fallen away there is no ledge.
+            let whole = smoothstep(-0.35, 0.25, noise::smooth([p[0] / thick * 0.22, p[1] / thick * 0.22, b * 0.37], seed ^ 0x87, [0; 3]));
+            *z += (g - f) * thick * by * much * m * whole;
+        });
+    }
+    // Broken all over, ridges rather than swells.
+    let old = h.clone();
+    h.par_iter_mut().enumerate().for_each(|(i, z)| {
+        let m = steep[i];
+        if m <= 0. { return }
+        let p = at(i);
+        let (mut sum, mut by, mut l) = (0., 1., wide * 0.55);
+        for o in 0..5 {
+            if l < step * 2.5 { break }
+            sum += by * (0.32 - noise::smooth([p[0] / l, p[1] / l, old[i] / l * 0.6], seed ^ 0x91 ^ o, [0; 3]).abs());
+            by *= 0.66;
+            l *= 0.5;
+        }
+        *z += sum * wide * 0.13 * much * m;
+    });
+    // What stands steeper than rock can comes down.
+    slide(h, n, step, |_| 3.2, 0.04, 3, &mut vec![0.; n * n]);
 }
 
 /// A desert's ground: waves with a long side to the wind and a short steep one away from it.
@@ -400,7 +465,7 @@ fn raise(l: &Land) -> Result<Map, String> {
                 // Some ground holds steeper than the rest.
                 let hold: Vec<f32> = (0..n * n).into_par_iter().map(|i| { let (u, v) = ((i % n) as f32 / (n - 1) as f32, (i / n) as f32 / (n - 1) as f32); w.steep * (0.95 + 0.5 * fbm(u * 9., v * 9., 3, seed ^ 47)).clamp(0.6, 1.5) }).collect();
                 let deep = w.gully * (l.erode as f32).min(2.);
-                let on = |_: usize, s: f32| deep * crate::sculpt::grid::smoothstep(0.10, 0.8, s / w.steep.min(1.2)) * s.min(1.2);
+                let on = |_: usize, s: f32| deep * smoothstep(0.10, 0.8, s / w.steep.min(1.2)) * s.min(1.2);
                 if n == 257 { gullies(&mut h, n, step, 22., on, seed ^ 0x61) }
                 gullies(&mut h, n, step, 11., on, seed ^ 0x62 ^ n as u32);
                 let (cut, let_) = if !w.rising && n > 257 { (0, 3) } else { match n { 0..=257 => (12, 2), 258..=513 => (5, 2), 514..=1025 => (2, 2), _ => (1, 3) } };
@@ -411,6 +476,9 @@ fn raise(l: &Land) -> Result<Map, String> {
                 }
                 slide(&mut h, n, step, |i| hold[i], w.creep.max(0.25), let_, &mut laid);
             }
+        }
+        if w.crag > 0. && l.erode > 0. {
+            crags(&mut h, n, step, high, w.crag, seed);
         }
         if l.kind == "canyon" {
             h.par_iter_mut().enumerate().for_each(|(i, z)| *z = beds(*z, (i % n) as f32 / n as f32, (i / n) as f32 / n as f32, high, seed));
@@ -438,7 +506,7 @@ fn raise(l: &Land) -> Result<Map, String> {
         let to = cubic(&h, n, cx, cy);
         h.par_iter_mut().enumerate().for_each(|(i, z)| {
             let d = ((i % n) as f32 - cx).hypot((i / n) as f32 - cy);
-            let t = 1. - crate::sculpt::grid::smoothstep(r, r + run, d);
+            let t = 1. - smoothstep(r, r + run, d);
             *z += (to - *z) * t;
         });
     }
@@ -449,16 +517,18 @@ fn raise(l: &Land) -> Result<Map, String> {
     if n != res { h = grown(&h, n, res); soil = grown(&soil, n, res); n = res; step = size / (n - 1) as f32 }
     let mut whole = Map { n, step, h, flow: Vec::new(), soil: Vec::new(), rock: Vec::new(), wet: Vec::new(), way: Vec::new(), laid: Default::default() };
     if !l.marks.none() { super::course::lay(&mut whole, &l.marks, seed)? }
-    let Map { h, wet, way, laid, .. } = whole;
+    let Map { mut h, wet, way, laid, .. } = whole;
     // What water is there, on the ground as it now lies.
     let out: Vec<bool> = (0..n * n).map(|i| { let (x, y) = (i % n, i / n); x == 0 || y == 0 || x == n - 1 || y == n - 1 }).collect();
     let r = runs(&h, n, step, &out);
     let a = drained(&r, step);
+    // Water still finds its way off every ledge: what would hold a puddle is full of what came down.
+    if w.crag > 0. && l.erode > 0. && l.marks.none() { h.copy_from_slice(&r.full) }
     let all = (size * size * 0.25).ln();
     let first = (step * step * 24.).ln();
     let flow: Vec<f32> = a.par_iter().map(|a| ((a.ln() - first) / (all - first)).clamp(0., 1.)).collect();
     let slope = |i: usize| { let (x, y) = (i % n, i / n); let (a, b) = ((x + 1).min(n - 1), x.saturating_sub(1)); let (c, d) = ((y + 1).min(n - 1), y.saturating_sub(1)); ((h[y * n + a] - h[y * n + b]) / ((a - b) as f32 * step)).hypot((h[c * n + x] - h[d * n + x]) / ((c - d) as f32 * step)) };
-    let rock: Vec<f32> = (0..n * n).into_par_iter().map(|i| crate::sculpt::grid::smoothstep(0.55, 0.95, slope(i) + 0.12 * noise::smooth([(i % n) as f32 * 0.11, (i / n) as f32 * 0.11, 0.6], seed ^ 61, [0; 3]))).collect();
+    let rock: Vec<f32> = (0..n * n).into_par_iter().map(|i| smoothstep(0.55, 0.95, slope(i) + 0.12 * noise::smooth([(i % n) as f32 * 0.11, (i / n) as f32 * 0.11, 0.6], seed ^ 61, [0; 3]))).collect();
     let deep = (high * 0.02).max(1e-6);
     let soil: Vec<f32> = soil.par_iter().zip(&rock).map(|(s, r)| (s / deep).clamp(0., 1.) * (1. - r)).collect();
     Ok(Map { n, step, h, flow, soil, rock, wet, way, laid })
@@ -480,7 +550,15 @@ impl Halved {
         let side = n - 1;
         let mut off = vec![0f32; n * n];
         // As far off in what is painted by as in height, each in its own measure.
-        let gap = |a: usize, b: usize, c: usize| ((m.h[a] + m.h[b]) / 2. - m.h[c]).abs() + (((m.flow[a] + m.flow[b]) / 2. - m.flow[c]).abs() * 0.5 + ((m.rock[a] + m.rock[b]) / 2. - m.rock[c]).abs() * 0.35 + if m.wet.is_empty() { 0. } else { ((m.wet[a] + m.wet[b]) / 2. - m.wet[c]).abs() + ((m.way[a] + m.way[b]) / 2. - m.way[c]).abs() }) * m.step * 0.5;
+        // A height is off by as far as the ground is aside, less the steeper it is; and where water runs or people go it is held closer, or the
+        // ground between two far places would stand over the stream in it.
+        let held = |c: usize| {
+            if !m.wet.is_empty() && m.wet[c] + m.way[c] > 0.01 { return 5. }
+            let (x, y) = (c % n, c / n);
+            let s = ((m.h[y * n + (x + 1).min(side)] - m.h[y * n + x.saturating_sub(1)]).powi(2) + (m.h[(y + 1).min(side) * n + x] - m.h[y.saturating_sub(1) * n + x]).powi(2)) / (4. * m.step * m.step);
+            1. / (1. + s).sqrt()
+        };
+        let gap = |a: usize, b: usize, c: usize| ((m.h[a] + m.h[b]) / 2. - m.h[c]).abs() * held(c) + (((m.flow[a] + m.flow[b]) / 2. - m.flow[c]).abs() * 0.5 + ((m.rock[a] + m.rock[b]) / 2. - m.rock[c]).abs() * 0.35 + if m.wet.is_empty() { 0. } else { ((m.wet[a] + m.wet[b]) / 2. - m.wet[c]).abs() + ((m.way[a] + m.way[b]) / 2. - m.way[c]).abs() }) * m.step * 0.5;
         let all = side * side * 2 - 2;
         let parents = all - side * side;
         for i in (0..all).rev() {
@@ -586,7 +664,7 @@ pub fn written(name: &str, l: &Land) -> Result<(Files, serde_json::Value), Strin
     let m = map(l)?;
     let high = l.high as f32;
     // Grass where it is neither bare, nor scree, nor a stream's bed.
-    let grass = |i: usize| (1. - m.rock[i]) * (1. - m.soil[i] * 0.7) * (1. - crate::sculpt::grid::smoothstep(0.45, 0.75, m.flow[i]));
+    let grass = |i: usize| (1. - m.rock[i]) * (1. - m.soil[i] * 0.7) * (1. - smoothstep(0.45, 0.75, m.flow[i]));
     let mut files = vec![(format!("{name}_Height.png"), gray(&m, |i| m.h[i] / high, true)?)];
     let mut masks = serde_json::Map::new();
     for (what, v) in [("Rock", &(|i: usize| m.rock[i]) as &(dyn Fn(usize) -> f32 + Sync)), ("Soil", &|i: usize| m.soil[i]), ("Flow", &|i: usize| m.flow[i]), ("Grass", &grass)] {

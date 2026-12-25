@@ -43,6 +43,15 @@ struct Soft { at: V3, out: V3, room: f32, on: Vec<(u16, f32)> }
 const GIVES: f32 = 0.012;
 
 impl Slide {
+    /// Puts it where its two bones have it.
+    pub fn put(&self, g: &mut [Trs], rest: &[Trs]) {
+        let [a, b] = self.of;
+        let by = |j: usize| norm(qmul(g[j].r, inv(rest[j].r)));
+        let (da, db) = (by(a), by(b));
+        let r = slerp(STILL, norm(qmul(inv(da), db)), self.share);
+        g[self.joint] = Trs { t: g[b].t, r: norm(qmul(qmul(da, r), rest[self.joint].r)), s: g[a].s };
+    }
+
     /// Moved out as far as what is under it has come up: a shoe's cap over the toes is fuller as they bend.
     fn lift(&self, g: &mut [Trs], rest: &[Trs]) {
         if self.soft.is_empty() { return }
@@ -78,6 +87,8 @@ impl Hung {
 const GAP: f32 = 0.002;
 /// How far a lame gives on its straps at most, in steps of 2.5 mm: further would draw them out.
 const GIVE: u32 = 4;
+/// How far a lame may turn out from the one above it before that rises too.
+const STANDS: f32 = 0.35;
 /// Nearer than this it would show through.
 const IN: f32 = 0.0009;
 
@@ -287,13 +298,7 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         p.extend(f.joints.iter().skip(p.len()).map(|j| j.rest));
         if f.slides.is_empty() { return }
         let mut g = globals(&f.joints, p);
-        for s in &f.slides {
-            let [a, b] = s.of;
-            let by = |j: usize| norm(qmul(g[j].r, inv(rest[j].r)));
-            let (da, db) = (by(a), by(b));
-            let r = slerp(STILL, norm(qmul(inv(da), db)), s.share);
-            g[s.joint] = Trs { t: g[b].t, r: norm(qmul(qmul(da, r), rest[s.joint].r)), s: g[a].s };
-        }
+        for s in &f.slides { s.put(&mut g, &rest) }
         for s in &f.slides { s.lift(&mut g, &rest) }
         laps.iter().filter(|l| !l.is_empty()).for_each(|l| slip::Under::settle(l, &mut g, &rest));
         for s in &f.slides { p[s.joint] = Trs { s: f.joints[s.joint].rest.s, ..g[s.joint].from(&g[s.of[0]]) } }
@@ -306,76 +311,91 @@ pub fn drive(f: &Figure, c: &mut Clip) {
         // Where each bone is, and the way from there back to rest, a frame.
         let all: Vec<Vec<Trs>> = c.frames.par_iter().map(|p| globals(&f.joints, p)).collect();
         let back: Vec<Vec<Trs>> = all.par_iter().map(|g| walls.iter().map(|w| rest[w.joint].then(&Trs::HERE.from(&g[w.joint]))).collect()).collect();
-        let mut above: Vec<Trs> = all.iter().map(|g| g[h.base]).collect();
         // What hangs before one leg goes out of the way of that one. The other goes past beside it: no turn would help against that.
         let own: Vec<f32> = h.leaves.iter().flat_map(|l| { let at = rest[l.joint]; l.inner.iter().map(move |p| at.point(*p)[0]) }).collect();
         let (lo, hi) = own.iter().fold((f32::MAX, f32::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
         let side = if lo > -0.02 { 1. } else if hi < 0.02 { -1. } else { 0. };
         let mine: Vec<bool> = walls.iter().map(|w| rest[w.joint].t[0] * side >= -1e-3).collect();
-        for (k, leaf) in h.leaves.iter().enumerate() {
-            let own = f.joints[leaf.joint].rest;
-            let clear = |i: usize, at: &Trs| -> f32 { leaf.inner.iter().map(|p| near(&walls, &mine, at.point(*p), |w, p| back[i][w].point(p))).fold(f32::MAX, f32::min) };
-            // What it cannot help at rest is no reason to lift it.
-            let still = leaf.inner.iter().map(|p| near(&walls, &mine, rest[leaf.joint].point(*p), |_, p| p)).fold(f32::MAX, f32::min);
-            let gap = GAP.min(still - 0.0005);
-            // Swung in it turns on its straps, at its upper edge; swung out on the edge of the one above that lies on it, so that what is
-            // tucked in under that goes further in, not out through it.
-            let set = |i: usize, angle: f32, off: f32| -> Trs {
-                let (g, by) = (above[i].then(&own), axis(leaf.axis, angle));
-                let out = turn(g.r, unit(cross(leaf.axis, leaf.low)));
-                let on = if angle > 0. { turn(g.r, sub(leaf.lap, turn(by, leaf.lap))) } else { [0.; 3] };
-                Trs { t: add(add(g.t, on), mul(out, off)), r: norm(qmul(g.r, by)), ..g }
-            };
-            // One whose straps are on another that hangs falls back as far as that is lifted.
-            let least = if k > 0 { -0.2f32 } else if f.hung.iter().any(|o| o.leaves.iter().any(|l| l.joint == h.base)) { -1.7 } else { -0.1 };
-            let want: Vec<(f32, f32, f32)> = (0..n).into_par_iter().map(|i| {
-                // Down, as it hung when it was made, however the body leans.
-                let g = above[i].then(&own);
-                let (ax, now) = (turn(g.r, leaf.axis), turn(g.r, leaf.low));
-                // It keeps the slope it had at rest from straight down.
-                let slope = { let r = rest[leaf.joint]; let l = turn(r.r, leaf.low); let a = turn(r.r, leaf.axis); let d = flat([0., 0., -1.], a); angle(d, flat(l, a), a) };
-                let down = flat([0., 0., -1.], ax);
-                let by = if len(down) < 0.2 { 0. } else { angle(flat(now, ax), down, ax) + slope };
-                let by = by.clamp(least, leaf.most * 0.5);
-                if clear(i, &set(i, by, 0.)) >= gap { return (by, 0., by) }
-                // The least it can do: turn, or give a little on its straps where a corner would need it to swing far out.
-                let step = 3f32.to_radians();
-                let mut best: Option<(f32, f32, f32)> = None;
-                for off in [0f32, 0.003, 0.006, 0.010] {
-                    let dear = off * 22.;
-                    let mut a = by;
-                    while a < leaf.most && best.is_none_or(|b| a - by + dear < b.0) && clear(i, &set(i, a, off)) < gap { a += step }
-                    if a >= leaf.most || best.is_some_and(|b| a - by + dear >= b.0) { continue }
-                    if a > by {
-                        let (mut lo, mut hi) = (a - step, a);
-                        for _ in 0..5 { let m = (lo + hi) / 2.; if clear(i, &set(i, m, off)) < gap { lo = m } else { hi = m } }
-                        a = hi;
+        // Where the lowest lame has to go over the lip of a knee's plate those above it rise with it: it does not stand up alone.
+        let mut raised = vec![vec![f32::MIN; n]; h.leaves.len()];
+        for pass in 0..5 {
+            let mut above: Vec<Trs> = all.iter().map(|g| g[h.base]).collect();
+            let mut turned: Vec<Vec<f32>> = Vec::new();
+            for (k, leaf) in h.leaves.iter().enumerate() {
+                let own = f.joints[leaf.joint].rest;
+                let clear = |i: usize, at: &Trs| -> f32 { leaf.inner.iter().map(|p| near(&walls, &mine, at.point(*p), |w, p| back[i][w].point(p))).fold(f32::MAX, f32::min) };
+                // What it cannot help at rest is no reason to lift it.
+                let still = leaf.inner.iter().map(|p| near(&walls, &mine, rest[leaf.joint].point(*p), |_, p| p)).fold(f32::MAX, f32::min);
+                let gap = GAP.min(still - 0.0005);
+                // Swung in it turns on its straps, at its upper edge; swung out on the edge of the one above that lies on it, so that what is
+                // tucked in under that goes further in, not out through it.
+                let set = |i: usize, angle: f32, off: f32| -> Trs {
+                    let (g, by) = (above[i].then(&own), axis(leaf.axis, angle));
+                    let out = turn(g.r, unit(cross(leaf.axis, leaf.low)));
+                    let on = if angle > 0. { turn(g.r, sub(leaf.lap, turn(by, leaf.lap))) } else { [0.; 3] };
+                    Trs { t: add(add(g.t, on), mul(out, off)), r: norm(qmul(g.r, by)), ..g }
+                };
+                // One whose straps are on another that hangs falls back as far as that is lifted.
+                let least = if k > 0 { -0.2f32 } else if f.hung.iter().any(|o| o.leaves.iter().any(|l| l.joint == h.base)) { -1.7 } else { -0.1 };
+                let want: Vec<(f32, f32, f32)> = (0..n).into_par_iter().map(|i| {
+                    // Down, as it hung when it was made, however the body leans.
+                    let g = above[i].then(&own);
+                    let (ax, now) = (turn(g.r, leaf.axis), turn(g.r, leaf.low));
+                    // It keeps the slope it had at rest from straight down.
+                    let slope = { let r = rest[leaf.joint]; let l = turn(r.r, leaf.low); let a = turn(r.r, leaf.axis); let d = flat([0., 0., -1.], a); angle(d, flat(l, a), a) };
+                    let down = flat([0., 0., -1.], ax);
+                    let by = if len(down) < 0.2 { 0. } else { angle(flat(now, ax), down, ax) + slope };
+                    let by = by.clamp(least, leaf.most * 0.5).max(raised[k][i]);
+                    if clear(i, &set(i, by, 0.)) >= gap { return (by, 0., by) }
+                    // The least it can do: turn, or give a little on its straps where a corner would need it to swing far out.
+                    let step = 3f32.to_radians();
+                    let mut best: Option<(f32, f32, f32)> = None;
+                    for off in [0f32, 0.003, 0.006, 0.010] {
+                        let dear = off * 22.;
+                        let mut a = by;
+                        while a < leaf.most && best.is_none_or(|b| a - by + dear < b.0) && clear(i, &set(i, a, off)) < gap { a += step }
+                        if a >= leaf.most || best.is_some_and(|b| a - by + dear >= b.0) { continue }
+                        if a > by {
+                            let (mut lo, mut hi) = (a - step, a);
+                            for _ in 0..5 { let m = (lo + hi) / 2.; if clear(i, &set(i, m, off)) < gap { lo = m } else { hi = m } }
+                            a = hi;
+                        }
+                        if best.is_none_or(|b| a - by + dear < b.0) { best = Some((a - by + dear, a, off)) }
                     }
-                    if best.is_none_or(|b| a - by + dear < b.0) { best = Some((a - by + dear, a, off)) }
+                    if let Some((_, a, off)) = best { return (a, off, by) }
+                    // As far as it turns is not enough (its sides only slide along what they are near): the least turn that gives about as much
+                    // as any. Closer than it likes is no matter; only when it would go in do its straps give.
+                    let all: Vec<(f32, f32)> = (0..=8).map(|q| by + (leaf.most - by) * q as f32 / 8.).map(|a| (clear(i, &set(i, a, 0.)), a)).collect();
+                    let top = all.iter().fold(f32::MIN, |m, x| m.max(x.0));
+                    let best = all.iter().find(|x| x.0 >= top.min(IN) - 0.0006).map_or(by, |x| x.1);
+                    let off = if clear(i, &set(i, best, 0.)) >= IN.min(gap) { 0. } else { (1..=GIVE).map(|q| q as f32 * 0.0025).find(|o| clear(i, &set(i, best, *o)) >= IN.min(gap)).unwrap_or(if clear(i, &set(i, best, GIVE as f32 * 0.0025)) > clear(i, &set(i, best, 0.)) + 0.002 { GIVE as f32 * 0.0025 } else { 0. }) };
+                    (best, off, by)
+                }).collect();
+                // It has weight: it neither leaps up nor drops at once, and is never lower than it may be.
+                let round = c.looped && n > 4;
+                let at = |v: &[f32], i: i64| if round { v[i.rem_euclid(n as i64 - 1) as usize] } else { v[i.clamp(0, n as i64 - 1) as usize] };
+                let r = ((c.fps * 0.07).round() as i64).max(1);
+                let even = |v: Vec<f32>| -> Vec<f32> {
+                    let wide: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&v, i + d)).fold(f32::MIN, f32::max)).collect();
+                    let one: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&wide, i + d)).sum::<f32>() / (2 * r + 1) as f32).collect();
+                    (0..n as i64).map(|i| ((-1..=1).map(|d| at(&one, i + d)).sum::<f32>() / 3.).max(v[i as usize])).collect()
+                };
+                let angles = even(want.iter().map(|w| w.0).collect());
+                let offs = even(want.iter().map(|w| w.1).collect());
+                above = (0..n).map(|i| set(i, angles[i], offs[i])).collect();
+                let from: Vec<Trs> = if k == 0 { all.iter().map(|g| g[h.base]).collect() } else { c.frames.par_iter().map(|p| globals(&f.joints, p)[h.leaves[k - 1].joint]).collect() };
+                turned.push(angles);
+                c.frames.iter_mut().enumerate().for_each(|(i, p)| p[leaf.joint] = Trs { s: own.s, ..above[i].from(&from[i]) });
+            }
+            let mut more = false;
+            for k in 1..h.leaves.len() {
+                for i in 0..n {
+                    let past = turned[k][i] - STANDS;
+                    let to = (turned[k - 1][i] + past * 0.5).min(h.leaves[k - 1].most * 0.7);
+                    if past > 0.02 && to > turned[k - 1][i] { raised[k - 1][i] = raised[k - 1][i].max(to); more = true }
                 }
-                if let Some((_, a, off)) = best { return (a, off, by) }
-                // As far as it turns is not enough (its sides only slide along what they are near): the least turn that gives about as much
-                // as any. Closer than it likes is no matter; only when it would go in do its straps give.
-                let all: Vec<(f32, f32)> = (0..=8).map(|q| by + (leaf.most - by) * q as f32 / 8.).map(|a| (clear(i, &set(i, a, 0.)), a)).collect();
-                let top = all.iter().fold(f32::MIN, |m, x| m.max(x.0));
-                let best = all.iter().find(|x| x.0 >= top.min(IN) - 0.0006).map_or(by, |x| x.1);
-                let off = if clear(i, &set(i, best, 0.)) >= IN.min(gap) { 0. } else { (1..=GIVE).map(|q| q as f32 * 0.0025).find(|o| clear(i, &set(i, best, *o)) >= IN.min(gap)).unwrap_or(if clear(i, &set(i, best, GIVE as f32 * 0.0025)) > clear(i, &set(i, best, 0.)) + 0.002 { GIVE as f32 * 0.0025 } else { 0. }) };
-                (best, off, by)
-            }).collect();
-            // It has weight: it neither leaps up nor drops at once, and is never lower than it may be.
-            let round = c.looped && n > 4;
-            let at = |v: &[f32], i: i64| if round { v[i.rem_euclid(n as i64 - 1) as usize] } else { v[i.clamp(0, n as i64 - 1) as usize] };
-            let r = ((c.fps * 0.07).round() as i64).max(1);
-            let even = |v: Vec<f32>| -> Vec<f32> {
-                let wide: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&v, i + d)).fold(f32::MIN, f32::max)).collect();
-                let one: Vec<f32> = (0..n as i64).map(|i| (-r..=r).map(|d| at(&wide, i + d)).sum::<f32>() / (2 * r + 1) as f32).collect();
-                (0..n as i64).map(|i| ((-1..=1).map(|d| at(&one, i + d)).sum::<f32>() / 3.).max(v[i as usize])).collect()
-            };
-            let angles = even(want.iter().map(|w| w.0).collect());
-            let offs = even(want.iter().map(|w| w.1).collect());
-            above = (0..n).map(|i| set(i, angles[i], offs[i])).collect();
-            let from: Vec<Trs> = if k == 0 { all.iter().map(|g| g[h.base]).collect() } else { c.frames.par_iter().map(|p| globals(&f.joints, p)[h.leaves[k - 1].joint]).collect() };
-            c.frames.iter_mut().enumerate().for_each(|(i, p)| p[leaf.joint] = Trs { s: own.s, ..above[i].from(&from[i]) });
+            }
+            if !more || pass == 4 { break }
         }
         if !h.over { under.extend(over(f, h)) }
     }
