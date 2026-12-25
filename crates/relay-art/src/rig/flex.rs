@@ -36,8 +36,6 @@ const NEAR: f32 = 0.05;
 const DEEP: f32 = 0.06;
 /// And where that one swings: it is moved by no more than this, or it would be drawn out from one moment to the next.
 const SWUNG: f32 = 0.03;
-/// A thigh that comes up fast is in a coat's skirt by more than that before its bones have it off: looked for so deep, and moved as far.
-const SUNK: f32 = 0.055;
 /// What swings hangs free from this far over the hips; higher up it lies on what it lay on at rest.
 const HANGS: f32 = 0.20;
 /// What swings is settled at this many moments of a clip, and no nearer to each other than this, seconds.
@@ -399,7 +397,7 @@ fn settled(f: &Figure, layers: &[Layer], swing: bool, at: &mut [V3], goes: &(dyn
                     if n.is_some_and(|(q, n)| dot(sub(x[v], q), n) <= 0.) { return n }
                     if swing && !hangs { return n }
                     // Not in what it lay on; but it may have come to another place of the clothes under it.
-                    low.nearest(x[v], if swing { SUNK } else { DEEP } * k).map(|(_, q, t)| (q, away(lower[t as usize]))).filter(|(q, n)| dot(sub(x[v], *q), *n) < 0.).or(n)
+                    low.nearest(x[v], if swing { SWUNG } else { DEEP } * k).map(|(_, q, t)| (q, away(lower[t as usize]))).filter(|(q, n)| dot(sub(x[v], *q), *n) < 0.).or(n)
                 }).collect();
                 let own = l.swings.as_ref().map(|(_, ends, _)| (Bvh::new(l.tris.iter().map(|t| face(&x, t)).collect()), ends));
                 holds = l.under.par_iter().with_min_len(64).map(|(v, near, _)| {
@@ -441,7 +439,7 @@ fn settled(f: &Figure, layers: &[Layer], swing: bool, at: &mut [V3], goes: &(dyn
         }
         let way = outs(&was, &l.tris);
         for ((x, w), (n, lid)) in x.iter_mut().zip(&was).zip(way.iter().zip(&l.lid)) { *x = sub(*x, mul(*n, dot(sub(*x, *w), *n).max(0.) * lid)) }
-        if swing { x.iter_mut().zip(&was).for_each(|(x, w)| { let (d, most) = (sub(*x, *w), 1.1 * SUNK * k); if len(d) > most { *x = add(*w, mul(d, most / len(d))) } }) }
+        if swing { x.iter_mut().zip(&was).for_each(|(x, w)| { let (d, most) = (sub(*x, *w), 1.5 * SWUNG * k); if len(d) > most { *x = add(*w, mul(d, most / len(d))) } }) }
         // What is further off stays where its bones have it.
         x.iter_mut().zip(&was).zip(&free).filter(|x| *x.1 < 1.).for_each(|((x, w), k)| *x = add(*w, mul(sub(*x, *w), *k)));
         for (v, x) in l.points.iter().zip(&x) { at[*v as usize] = *x }

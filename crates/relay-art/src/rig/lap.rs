@@ -71,31 +71,40 @@ pub fn on_thighs(f: &Figure, rest: &[Trs], frames: &mut [Vec<Trs>], arms: &[[usi
             }
             (i, all, side, to)
         }).collect();
-        // Each finger from straight to curled, as far as the first that touches: where it lies the longest.
+        // Each finger from straight to curled, as far as the first that touches, at each of these: the lap turns under it as the trunk goes.
         if h.has_fingers() {
-            let (_, _, side, to) = &need[need.len() / 2];
-            let mut laid = hangs;
-            for k in 0..5 {
-                if h.digits[k].is_none() { continue }
+            let skins: Vec<Vec<usize>> = (0..5).map(|k| {
                 let skin: Vec<usize> = (0..h.skin.len()).filter(|i| { let m = h.skin[*i].most(); m > k * 3 && m <= k * 3 + 3 }).collect();
-                let skin: Vec<usize> = skin.iter().copied().step_by(skin.len().div_ceil(60).max(1)).collect();
-                let bent = |x: f32| -> Digits {
-                    let mut d = hangs;
-                    if k == 0 { d[0] = [2. + 26. * x, 2., 8., 6. + 8. * x, 8. + 10. * x] } else { d[k] = [-14. + 58. * x, hangs[k][1] + 2., 8. + 34. * x, 4. + 16. * x, 0.] }
-                    held_in(&mut d);
-                    d
-                };
-                const FINE: usize = 14;
-                let mut best = bent(0.45);
-                for s in 0..=FINE {
-                    let d = bent(s as f32 / FINE as f32);
-                    let m = h.moves(&d);
-                    let gap = skin.iter().filter_map(|i| off(side, to.point(h.point(*i, &m)), turn(to.r, h.palm))).fold(f32::MAX, f32::min);
-                    if gap < NEAR * size { if s > 0 { best = bent((s as f32 - 0.5) / FINE as f32) } else { best = d } break }
+                skin.iter().copied().step_by(skin.len().div_ceil(60).max(1)).collect()
+            }).collect();
+            let bent = |k: usize, x: f32| -> Digits {
+                let mut d = hangs;
+                if k == 0 { d[0] = [2. + 26. * x, 2., 8., 6. + 8. * x, 8. + 10. * x] } else { d[k] = [-14. + 58. * x, hangs[k][1] + 2., 8. + 34. * x, 4. + 16. * x, 0.] }
+                held_in(&mut d);
+                d
+            };
+            let laid: Vec<Digits> = need.par_iter().map(|(_, _, side, to)| {
+                let mut laid = hangs;
+                for k in (0..5).filter(|k| h.digits[*k].is_some()) {
+                    let clear = |x: f32| {
+                        let m = h.moves(&bent(k, x));
+                        skins[k].iter().filter_map(|i| off(side, to.point(h.point(*i, &m)), turn(to.r, h.palm))).fold(f32::MAX, f32::min) >= NEAR * size
+                    };
+                    const FINE: usize = 14;
+                    let x = match (0..=FINE).find(|s| !clear(*s as f32 / FINE as f32)) {
+                        None => 0.45,
+                        Some(0) => 0.,
+                        Some(s) => { let (mut a, mut z) = ((s - 1) as f32 / FINE as f32, s as f32 / FINE as f32); for _ in 0..4 { let m = (a + z) / 2.; if clear(m) { a = m } else { z = m } } a }
+                    };
+                    laid[k] = bent(k, x)[k];
                 }
-                laid[k] = best[k];
+                laid
+            }).collect();
+            for (i, (p, x)) in frames.iter_mut().zip(much).enumerate() {
+                let k = need.partition_point(|n| n.0 <= i);
+                let d = if k == 0 { laid[0] } else if k == need.len() { laid[k - 1] } else { mix(&laid[k - 1], &laid[k], (i - need[k - 1].0) as f32 / (need[k].0 - need[k - 1].0).max(1) as f32) };
+                h.onto(f, rest, p, &mix(&hangs, &d, x.clamp(0., 1.)), |_| 1.)
             }
-            for (p, x) in frames.iter_mut().zip(much) { h.onto(f, rest, p, &mix(&hangs, &laid, x.clamp(0., 1.)), |_| 1.) }
         }
         for (i, p) in frames.iter_mut().enumerate().filter(|(i, _)| much[*i] > 1e-3) {
             let k = need.partition_point(|n| n.0 <= i);
