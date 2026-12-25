@@ -250,8 +250,10 @@ impl<'a> Combing<'a> {
         } else if self.r.kind == "beard" {
             // Fuller at the chin, short up the cheeks.
             long *= 0.4 + 0.6 * ease((-2.5 - l[2]) / 5.) * (0.7 + 0.3 * ease((4.5 - l[0].abs()) / 3.));
+            // Shorter to its edge, or that is one of a thing that was put on.
+            long *= 0.22 + 0.78 * ease(seed.much * 1.5 - 0.1);
             // Over the mouth no longer than leaves it to be seen.
-            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.5 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
+            if let Some(up) = self.head.over_lip(seed.at) { long = long.min((0.75 + 1.35 * up.max(0.)) * mix(1., 2.2, ease((l[0].abs() - 1.2) / 1.6))) }
         } else if s.comb == Comb::Brow {
             long *= 0.8 + 0.3 * ease((l[0].abs() - 1.5) / 1.5) - 0.35 * ease((l[0].abs() - 4.2) / 1.5);
         }
@@ -353,6 +355,11 @@ impl<'a> Combing<'a> {
             let mut gap = s.high * cm * layer * low * (1. - (-done / (rises * cm)).exp()) * if fringe || wisp { 0.5 } else { 1. };
             // What is cut short at the sides lies close there.
             if s.is_scalp() && s.fade < 0.8 { gap *= mix(s.fade.max(0.35), 1., ease((r[2] - 2.5) / 6.)) }
+            if s.comb == Comb::Part {
+                // From a parting it rises little by little: at once it would stand along it as a crest.
+                let off = (l[0] - parted(s, l)).hypot((l[1] - 3.8).max(0.));
+                gap *= mix(1., mix(0.45, 1., ease(off / 4.5)), ease((l[2] - 6.) / 3.));
+            }
             if s.comb == Comb::Up || lift > 0.9 { gap = 0.05 * cm }
             // Lower on the body it only lies on it.
             gap = gap.min(mix(0.35 * cm * layer, gap, ease((l[2] + 9.) / 5.)));

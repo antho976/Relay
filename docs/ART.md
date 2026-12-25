@@ -491,7 +491,8 @@ f.plate("Guard_l", "Plate", along=["lowerarm_l", "hand_l"], over="lowerarm_l", h
   bone each, whose turn is that share of the joint's (`rig/harness.rs`): mixing two bones' places would shrink and shear a plate. Faulds and tassets
   hang: in every frame of every clip they fall plumb, then lift until they are clear of the thigh under them, with some weight to it (in
   the thigh is what has some of it further out from the bone: a place over the edge of its plate is not). A pouch or a scabbard is hung after them and lies on
-  them as on the leg. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
+  them as on the leg. Where the lowest lame of a skirt would stand up over the lip of a knee's plate, those above it rise with it. A plate over a knee or an
+  elbow is part of what that rests on (`rig/parts.rs`), so a plated kneel has the poleyn and both feet on the floor. A sabaton's lames each turn by what the foot under them does, for a foot bends in one place,
   and gives outward by what comes up under it there. The lames above one that rises rise with it, up to the first: none is pressed into the shoe. In `go()` a foot
   in lames is tipped 54 degrees on its toes, not 68. Two plates that hang side by side meet in the middle. All of this is
   written into the clips as they are made, so a game needs nothing but the bones. Skin and clothes well under a plate are left out. What still comes through in a clip is the finding `poke`, with the plate's name: each covered point is put where it is to
@@ -879,7 +880,7 @@ What holds for all of them (`tex/mats/`): broad calm places and small crisp mark
 as camouflage; wear follows edges, bends and handled places through a ragged mask, never a line along the edge and never a cloud on an
 open face; a spot is right through or not there, since half metal and half dirt shines brighter than either (pits are dark a little
 wider than they are dull). **Metals** are one recipe (`metal.rs`): rubbed streaks, a skin of its own, pits in swarms, scratches,
-polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `steel` shows the hammer's flats there and nowhere else;
+polished edges, oil in the corners. Armour and helms carry `mark:beaten`, so `steel` shows the hammer there, as swells without a crease between them, and nowhere else;
 `tex.like("steel", "plate")` has them all over, `"brushed"` the lines of a machine, `"black"` its fire skin. The streaks are
 `tex.noise("strokes")`, which lie along the surface whichever way it faces, so no seam cuts them. A little `rust` stays where water
 does; above .4 it takes the open sides. **Skin**'s red, yellow and freckles are fractions of its own colour, so any tone is one hue.
@@ -1361,6 +1362,14 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   recipe has: they are run as a recipe of their own and its assets (`SM_Near...`) and lines join the place's. Turf before an eye has a sward,
   stones and fallen leaves; a ruin has blocks, crumbs and moss at its foot; two rows of houses have a street between them, which ends at houses.
   Bark, stone, carving, mortar and plaster nobody painted get a ready cover (`world::bare`). `wild=0` leaves the first three out.
+  Shrubs come as thickets, along water and at the edge of the trees the place strews, with a few alone. Stones lie in the ground by a
+  quarter of their height (`BEDDED`; `sink=` says otherwise) with earth, tufts and crumbs round them, moss is fitted to what it lies on and left
+  out where nothing is under its rim. Small rolling land ends in outer hills (`SM_NearHorizon`), stone stairs over a slope stand on rubble
+  (`SM_NearFooting_...`), and where a brook passes within about its own width of them water comes down over that side (`SM_NearRun`; none if the
+  recipe has a `world.water(stairs)` of its own).
+- **One sun** (`place::risen`). A low sun (up to 20 degrees) that a hill or a mountain keeps from three quarters of the land before the eye goes to
+  the nearest place from which it reaches two fifths of it, for the sky, the shadows, the mist and the file for the engine alike; the picture's note
+  says from where to where. `p.sky(hold=True)` leaves it. Trees and houses are not asked. Another eye's picture has the same sun.
   The checks say nothing of how the tool made these or a house of one line: no recipe could mend it.
 - **Whole places to copy from**: `crates/relay-art/recipes/` `valley`, `dusk`, `dawn`, `street`, `brook`, `wood` (`.star`).
 - **The sky** (`render/sky.rs`): the air's own light, raymarched heaped clouds and layers, stars. It gives the tracer three things: an
@@ -1391,7 +1400,8 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   threads, three torn white ones (part 1) hang before it and run out over the water below. Stones nobody gave a cover have `river rock`
   (`star_cover::plain`), wet below the water's height by B. What falls down a rock is
   threads marched down its skin, thrown off where it juts, and three sheets drawn over them. UVs are metres, v along the flow (seconds
-  times 6 where it falls, so that a panner speeds up on its way down).
+  times 6 where it falls, so that a panner speeds up on its way down). `world.water(stairs, width=, at=, low=)` runs down a flight of steps: a thin
+  sheet on each tread, thrown off its nose, foam where it lands; `at` is its middle along x, `low` how far it falls on under the lowest step.
 - **What a point's colour says.** R worn, G dirt, B a number of its own, A wind. A land with water or paths: B wet, A half of how trodden
   (never over .5, so a full A says there is neither). Water: R white, B how fast. A mesh says so itself by the point layers
   `finish::OWN`. In a file whose material reads it (`Stuff.marks`: covers, water, leaves) it goes as `TEXCOORD_1` (R, G) and `TEXCOORD_2` (B, A), the same bytes: a viewer would lay

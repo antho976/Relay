@@ -116,7 +116,20 @@ fn ivy(s: &Plant, on: &Mesh, level: u8) -> (Skin, Leaves) {
     let (lo, hi) = on.bounds().unwrap_or_default();
     let size = long(std::array::from_fn(|k| (hi[k] - lo[k]) as f64));
     let step = (s.high * 0.03).max(size * 1e-4);
-    let foot = s.at.unwrap_or([(lo[0] + hi[0]) as f64 / 2., lo[1] as f64, lo[2] as f64]);
+    // Where nobody said, it comes up the front of it (to -y) at a place that is wall as high as it goes, not in a doorway: by one side for choice.
+    let foot = s.at.unwrap_or_else(|| {
+        let ground = (lo[2] as f64).max(0.).min(hi[2] as f64);
+        let up = s.high.min(hi[2] as f64 - ground).max(step);
+        let front = |x: f64, z: f64| tree.ray(small([x, lo[1] as f64 - 1., z]), [0., 1., 0.], hi[1] - lo[1] + 2.).map(|m| lo[1] as f64 - 1. + m.t as f64);
+        (0..15).map(|i| {
+            let x = lo[0] as f64 + (hi[0] - lo[0]) as f64 * (0.06 + 0.88 * i as f64 / 14.);
+            let rows: Vec<Option<f64>> = (0..10).map(|k| front(x, ground + up * (0.04 + 0.92 * k as f64 / 9.))).collect();
+            let y = rows[0].or(rows[1]).unwrap_or(lo[1] as f64);
+            // What stands before it hides it, and what steps back lets it go.
+            let holds = rows.iter().filter(|r| r.is_some_and(|r| (r - y).abs() < (hi[1] - lo[1]) as f64 * 0.2 + step)).count() as f64;
+            (holds - 1.5 * (i as f64 / 14. - 0.2).abs(), [x, y, ground])
+        }).max_by(|a, b| a.0.total_cmp(&b.0)).map_or([(lo[0] + hi[0]) as f64 / 2., lo[1] as f64, ground], |b| b.1)
+    });
     let (mut k, mut l) = (Skin { soft: true, ..Default::default() }, Leaves::default());
     let (share, larger) = [(1., 1.), (0.45, 1.45), (0.18, 2.2), (0.07, 3.5)][level.min(3) as usize];
     let nearest = |p: D3| tree.nearest(small(p), f32::MAX).map(|(_, q, t)| { let c = tree.triangles()[t as usize].map(|v| v.map(f64::from)); (q.map(f64::from), way(outer(minus(c[1], c[0]), minus(c[2], c[0])))) });

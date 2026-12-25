@@ -587,30 +587,37 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             [c + r.iter().zip([-1f32, -0.5, 0., 0.5, 1.]).map(|(r, k)| r - c - slope * d * k).fold(0., f32::max), slope, mid]
         };
         let full = 0.5f32.ln() / (p.full as f32).clamp(0.05, 0.95).ln();
-        let tall_at = |s: f32| if away != 0. { size * (1. - 0.22 * ease(s.abs() / 0.62)) + 2. * tall * fan(s) } else { size };
+        // `on`: where on its outline that is. The waist is told by it: by `s` alone, whose lines draw in at the rounded corners, the sheet
+        // would lie over its own edge wherever that runs aslant, and the roll there turn inside out. The wing begins by it too, and is all there by `s`.
+        let tall_at = |s: f32, on: f32| if away != 0. { size * (1. - 0.22 * ease(on / 0.62)) + 2. * tall * fan(s.signum() * (on + (s.abs() - on) * ease((s.abs() - 0.34) / 0.4))) } else { size };
         // `plain`: without the step of its border, which is a game's pictures'.
         let shape = |s: f32, v: f32, plain: bool| -> (V3, f32) {
-            let high = tall_at(s);
-            let v = if away != 0. { let d = v * size; (if v < 0.5 { keep(d, size / 2., high / 2.) } else { high - keep(size - d, size / 2., high / 2.) }) / high } else { v };
-            let whole = v0 + (v1 - v0) * v;
-            let wide = if p.wide.is_empty() { 1. } else { read(&p.wide, whole) };
-            let t0 = from + (to - from) * whole;
-            // Its corners rounded off.
             let wing = fan(s);
-            let wide = wide + (1. - wide).max(0.) * wing;
-            let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
-            let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
-            let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
-            let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
-            let shut = if !lapped { shut } else if s > 0. { -0.011 / mean.max(0.02) } else { shut * 0.4 };
-            let all = ((half - shut) * wide).max(half * 0.05);
-            let most = (all - cut / mean.max(0.02)).max(half * 0.05);
-            // How far in from its side, metres, and round it.
-            let side = keep((1. - s.abs()) * half0, half0, most * mean);
-            let a = s.signum() * (most - side / mean).max(0.);
-            // Where on its outline that is, told by the angle: by `s`, whose lines draw in at a rounded corner, a sheet whose edge runs
-            // aslant would turn over there.
-            let on = if wing > 0. { s.abs() } else { (a.abs() / all).min(1.) };
+            let laid = |high: f32| -> (f32, f32, f32, f32, f32) {
+                let v = if away != 0. { let d = v * size; (if v < 0.5 { keep(d, size / 2., high / 2.) } else { high - keep(size - d, size / 2., high / 2.) }) / high } else { v };
+                let whole = v0 + (v1 - v0) * v;
+                let wide = if p.wide.is_empty() { 1. } else { read(&p.wide, whole) };
+                let t0 = from + (to - from) * whole;
+                // Its corners rounded off.
+                let wide = wide + (1. - wide).max(0.) * wing;
+                let c = if s * away > 0. { (high * 0.46).max(p.round as f32) } else { (p.round as f32).min(high * 0.5) }.max(1e-6);
+                let near = |d: f32| if d < c { let x = 1. - d / c; c * (1. - (1. - x * x).max(0.).sqrt()) } else { 0. };
+                let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
+                let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
+                let shut = if !lapped { shut } else if s > 0. { -0.011 / mean.max(0.02) } else { shut * 0.4 };
+                let all = ((half - shut) * wide).max(half * 0.05);
+                let most = (all - cut / mean.max(0.02)).max(half * 0.05);
+                // How far in from its side, metres, and round it.
+                let side = keep((1. - s.abs()) * half0, half0, most * mean);
+                let a = s.signum() * (most - side / mean).max(0.);
+                // Where on its outline that is, told by the angle: by `s`, whose lines draw in at a rounded corner, a sheet whose edge runs
+                // aslant would turn over there.
+                (v, whole, a, (a.abs() / all).min(1.), side)
+            };
+            let mut high = tall_at(s, s.abs());
+            if away != 0. { for _ in 0..2 { high = tall_at(s, laid(high).3) } }
+            let (v, whole, a, on, side) = laid(high);
+            let on = if wing > 0. { s.abs() } else { on };
             let a = a + away * wing * reach / mean.max(0.02);
             let whole_way = to - from;
             let (from, to) = edges.along(a.clamp(-half, half));

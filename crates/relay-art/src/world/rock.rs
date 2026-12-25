@@ -71,7 +71,7 @@ fn body(s: &Rock) -> Body {
         "layered" => ([size[2] / 7., 0.045 * most], [most * 0.34, most * 0.34, size[2] / 3.], 0.03 * most, [0.12 * most, 0.010 * most]),
         "slab" => ([least / 4., 0.02 * most], [most * 0.6; 3], 0.012 * most, [0.12 * most, 0.007 * most]),
         "cliff" => ([size[2] / 9., 0.045 * most], [size[2] * 0.19, size[2] * 0.3, size[2] * 0.42], 0.10 * most.min(size[2]), [0.10 * size[2], 0.012 * size[2]]),
-        "boulder" => ([1., 0.], [most * 0.55; 3], 0.020 * most, [0.15 * most, 0.013 * most]),
+        "boulder" => ([1., 0.], [most * 0.42; 3], 0.032 * most, [0.17 * most, 0.021 * most]),
         "pebble" => ([1., 0.], [most; 3], 0., [0.4 * most, 0.012 * most]),
         _ => ([1., 0.], [most * 0.27, most * 0.27, most * 0.36], 0.044 * most, [0.13 * most, 0.012 * most]),
     };
