@@ -64,6 +64,33 @@ impl Cloud {
         s + (t - s) * f[2]
     }
 
+    /// Thinned out toward the sides of its box, and coming in over the first `comes` of its height above its source.
+    pub fn softened(self: std::sync::Arc<Cloud>, comes: f32) -> std::sync::Arc<Cloud> {
+        let [w, h, d] = self.n;
+        let rim = (w.min(h) as f32 * 0.16).max(1.);
+        let side = |i: usize, n: usize| { let t = ((i as f32 + 0.5).min(n as f32 - i as f32 - 0.5) / rim).min(1.); t * t * (3. - 2. * t) };
+        let most = self.blocks.iter().fold(0f32, |a, b| a.max(*b));
+        let met = (0..d).any(|z| (0..w.max(h)).any(|i| [(i, 1), (i, h.saturating_sub(2)), (1, i), (w.saturating_sub(2), i)].iter().any(|(x, y)| *x < w && *y < h && self.thick[x + w * (y + h * z)] > most * 0.01)));
+        if !met && comes <= 0. { return self }
+        let mut out = (*self).clone();
+        for z in 0..d {
+            let up = if comes > 0. { let t = ((self.lo[2] + (z as f32 + 0.5) * self.step) / comes).clamp(0., 1.); t * t * (3. - 2. * t) } else { 1. };
+            for y in 0..h {
+                let k = up * if met { side(y, h) } else { 1. };
+                for (x, v) in out.thick[w * (y + h * z)..][..w].iter_mut().enumerate() {
+                    // Out of a flame it goes up as wide as that was, and spreads from there: none rolls down beside it.
+                    let own = if comes > 0. {
+                        let [px, py, pz] = [(x, 0), (y, 1), (z, 2)].map(|(i, a)| self.lo[a] + (i as f32 + 0.5) * self.step);
+                        let t = ((1.35 - px.hypot(py) / (0.35 * comes + 0.42 * pz.max(0.))) / 0.7).clamp(0., 1.);
+                        t * t * (3. - 2. * t)
+                    } else { 1. };
+                    *v *= k * own * if met { side(x, w) } else { 1. }
+                }
+            }
+        }
+        std::sync::Arc::new(out.blocked())
+    }
+
     /// Works out what is empty; after any change to `thick`.
     pub fn blocked(mut self) -> Cloud {
         self.wide = self.n.map(|n| n.div_ceil(BLOCK));

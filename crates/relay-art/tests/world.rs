@@ -46,7 +46,7 @@ fn every_kind_there_is_comes_out_sound() {
     for k in ["slate", "shingle", "clay"] { src += &format!("one('rf_{k}', world.roof('{k}', length = 2, span = 2, age = .5))\n") }
     for k in ["flagstone", "cobble", "planks"] { src += &format!("one('fl_{k}', world.floor('{k}', length = 2))\n") }
     for k in ["picket", "rail", "iron"] { src += &format!("one('fc_{k}', world.fence('{k}', age = .6))\n") }
-    for k in ["barrel", "crate", "chest", "bucket", "book", "ladder", "sack", "cart"] { src += &format!("one('p_{k}', world.prop('{k}'))\none('p_{k}_old', world.prop('{k}', age = 1, seed = 7))\n") }
+    for k in ["barrel", "crate", "chest", "bucket", "book", "ladder", "sack", "cart", "tent"] { src += &format!("one('p_{k}', world.prop('{k}'))\none('p_{k}_old', world.prop('{k}', age = 1, seed = 7))\n") }
     for k in ["wine", "potion", "flask", "jug"] { src += &format!("one('p_{k}', world.prop('bottle', style = '{k}'))\n") }
     for k in ["jar", "amphora", "bowl", "vase", "urn"] { src += &format!("one('p_{k}', world.prop('pot', style = '{k}'))\n") }
     for k in ["grass", "reed", "fern", "roots", "stump", "mushroom", "crystal", "flowers", "moss", "vines", "rootfall", "meadow", "litter", "log", "snag"] { src += &format!("one('g_{k}', world.plant('{k}'))\n") }

@@ -723,7 +723,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
         building("fence", kind, [above(&b, "length", 4.)?, t, h], Vec::new(), false, b.bool("end", true)?, b.uint("rails", 0, 0)?.min(8), &b)
     }
 
-    /// A thing that stands at the origin: barrel, crate, chest, bucket, book, bottle, pot, ladder, sack or cart; every seed another of its family.
+    /// A thing that stands at the origin: barrel, crate, chest, bucket, book, bottle, pot, ladder, sack, cart or tent; every seed another of its family.
     /// `style`: a bottle's wine, potion, flask or jug; a pot's jar, amphora, bowl, vase or urn. `size`: its longest side, or (x, y, z).
     fn prop<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<KitValue> {
         let b = bind("world.prop", &["kind", "size", "style", "age", "seed"], 1, &args.items, &kwargs)?;
@@ -741,6 +741,7 @@ pub fn worlds(builder: &mut GlobalsBuilder) {
             ("book", _) => [v(&mut d, 0.16), v(&mut d, 0.235), d.from(0.022, 0.055)],
             ("sack", _) => [v(&mut d, 0.46), v(&mut d, 0.40), v(&mut d, 0.64)],
             ("cart", _) => [v(&mut d, 1.30), v(&mut d, 2.5), v(&mut d, 1.15)],
+            ("tent", _) => [v(&mut d, 2.3), v(&mut d, 2.5), v(&mut d, 1.65)],
             ("ladder", _) => [v(&mut d, 0.45), 0.06, v(&mut d, 2.6)],
             (_, "wine") => { let r = v(&mut d, 0.076); [r, r, v(&mut d, 0.30)] }
             (_, "potion" | "flask") => { let r = v(&mut d, 0.10); [r, r, v(&mut d, 0.17)] }

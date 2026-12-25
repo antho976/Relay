@@ -1333,12 +1333,14 @@ render("Saint", of=["SK_Saint", "SM_Censer"], mood="saint", smoke="SM_Censer")
   goes along it, so none gets through however thin it is (a test: exactly none above a ceiling 2 mm thick). Under a ceiling the box is as low as that and as
   much wider, for there it spreads. In a film, figures and things part the smoke as they move. It is kept by what stood there. `solid=False` turns it off,
   and with nothing near the picture is the same to the byte.
+- **Smoke over a fire begins in its flame** (`draw.rs`): a `smoke` told a place over a `torch`, `campfire` or `brazier` flame starts in the upper half of it and comes in as that goes
+  out, so there is no gap. Of a crowd (`strew`) the one nearest stands in the smoke's way, where it stands. What reaches the side of its box thins out before it.
 - **Fire gives light by its own shape** (`render/flame.rs`): paths aim for where it burns, in some thirty places up its height, more often for
   the parts that are near; close by, where that is a poor way, what a path finds along its own line through the fire counts instead,
   each by the chance it had. It agrees with looking every way from a place by it, in it and far off (a test, within 4%).
 - **Haze turns blue far off** when asked (`haze={"much": .5, "far": True}`, or a colour): from what is sharp on to well before its end. No mood
   has it: tried in `hero`, `moonlit` and `battle`, it made them no better.
-- **Motes** are as large as the lens would have them where the picture looks, whatever else stands far behind; near the eye they are large and soft. **Halo** is a thin ring that gives light.
+- **Motes** are as large as the lens would have them where the picture looks, whatever else stands far behind; near the eye they are large and soft. With a torn flame in the picture `embers` and `sparks` fly up out of that, few, and go out on their way. **Halo** is a thin ring that gives light.
   **Rays** is a beam cut by a pattern, which any spot can have (`gobo`).
 - **What a test holds it to:** white smoke in white light cannot be seen (0.01 of 255 off in the mean),
   air that is not there changes no pixel, and the same ask is the same bytes on any number of threads.
@@ -1438,7 +1440,7 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   into it and trees strewn `on=` it with `slope=(0, 34)` find where to stand.
 - **Town houses** (`world/house.rs`): walls floor by floor, a roof, doors and shutters are `kit.rs` pieces moved into place; sashes, jetties, lamps and
   chimney pots are its own. Behind a window is a room (`Room`, a lamp in it when lit) and the glass is a pane with `depth=0`, so its light falls on the street.
-  What stands before a wall is `world/yard.rs`: `world.goods()` heaps the props of `world/prop.rs` so that none is in another. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
+  What stands before a wall is `world/yard.rs`: `world.goods()` heaps the props of `world/prop.rs` so that none is in another. `world.prop("tent")` (`world/tent.rs`) is pitched: cloth that sags, seams, guy ropes to pegs, one half of its door tied aside. **Rows** (`Place::Row`) put things edge to edge by how wide each is at a man's height, and are `put()`s from there on.
 - **By what was strewn.** `on=`, `near=` and `off=` of a strewing may name copies too (`Many`): each is drawn as one and then a place on it, and what is
   near is found by squares of the map. Things that stand are held by their own triangles and a turn, once for all of one asset.
 - **What the ground hides** (`place::behind`): a thing that was put and that the eye does not see for the land is said, with the `up=` that sees it.
@@ -1488,11 +1490,15 @@ bones it is put on, moves by the picture's clock and is as it was after `loop` s
   clip whose effect is not where it was when the clip starts again is told so.
 - **An orb** (`fx/orb.rs`) is three skins of dark fire, one in another, with bright threads wound round them, and what is white hot in its middle seen through their gaps.
   Its tongues are no ribbons but a shell of fire a ray looks all through: they begin at the skin, are whipped round as it turns and blown up, before it and behind it.
+- **Lightning** (`fx/beam.rs`) is a thin thread too bright to look at in a close sheath of its colour, straight for a way and then sharply turned, with thinner
+  strands that part from it and come back, and arms that thin out. The air lights up along where it goes, not round each corner, or it reads as a soft tube.
+- **A shield** (`fx/ring.rs`) shows at its rim, where it is struck (off to one side of what stands in it) and where it meets the ground; it clears where one looks
+  straight in and before what stands in it. Its card's twin is `paint_shield`, its Unreal one `FX_SHIELD`.
 - **A flame** has no surface: a ray adds up what each place on its way burns, so it is brightest where most of it is looked
   through and ends in nothing. A candle's or a lantern's hangs still and is worked out as it is: blue foot, dark over the
   wick, bright body, a tip that dims. A torch's, a campfire's and a brazier's are tongues bent and torn by two sizes of
   rising eddies, kept in boxes. What burns at a height left the wick a little before, so its axis goes by where the wick
-  was then: carried, it trails, with no word said. Model no flame out of a glowing solid: it has an edge.
+  was then: carried, it trails, with no word said. A torn one is thin sheets of soot that shine and hide each other, white where they are thick and hot, with gaps between. Model no flame out of a glowing solid: it has an edge.
 - **What a wood fire does to what is near** (`fx/bed.rs`) comes with the word `campfire`, `brazier` or `torch`: it is painted on what a ray
   meets round the fire's foot, so logs of any material are charred and glow in cracks, stones beside it are black with soot, and a bed of coals
   lies under it, looked for by the ray in a table of heights. `coals=0` leaves all that away, for a recipe that models its own. A flame in a
