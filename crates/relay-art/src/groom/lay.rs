@@ -122,6 +122,8 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
         for i in &order {
             if done[*i as usize] { continue }
             done[*i as usize] = true;
+            // One lock here and one there: the layers under them are the coat.
+            if luck(g.seed, *i, 122) < 0.35 { let at = seeds[*i as usize].0; grid.about(at, wide, |k| if len(sub(seeds[k as usize].0, at)) < 0.7 * wide { done[k as usize] = true }); continue }
             // Long hair has broader strips, or a mane would be of threads.
             let w = wide.max(long[seeds[*i as usize].1 as usize] / 12.);
             let (raw, of) = through(*i as usize, LONG * w);
@@ -180,7 +182,7 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
             for k in locks { s.hairs.extend((first[k as usize]..first[k as usize + 1]).take(24)) }
             if !g.tones.is_empty() && !s.hairs.is_empty() { s.tone = mul(s.hairs.iter().fold([0.; 3], |a, i| add(a, g.tones[*i as usize])), 1. / s.hairs.len() as f32) }
             // They come up out of the layers and lift off them toward the end.
-            for (j, p) in s.line.iter_mut().enumerate() { let v = j as f32 / PIECES as f32; *p = add(*p, mul(ground[s.of[j].0 as usize], g.cm * (0.55 * v * v - 0.25 * (1. - v)))) }
+            for (j, p) in s.line.iter_mut().enumerate() { let v = j as f32 / PIECES as f32; *p = add(*p, mul(ground[s.of[j].0 as usize], g.cm * (0.30 * v * v - 0.45 * (1. - v)))) }
             out.push(s);
         }
         out
@@ -233,7 +235,7 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
             let (color, glow) = g.look.at(tint, t);
             let now = [x, from + t * end];
             bare.set((bare.get().0 + bright(color) * wide, bare.get().1 + wide));
-            out.line(was, now, wide.max(0.55), 1., &Ink { color: mul(color, mix(1., light, 0.85)), glow, light, id, rough, lean });
+            out.line(was, now, wide.max(0.55), 1., &Ink { color: mul(super::pelt::among(color), mix(1., light, 0.85)), glow, light, id, rough, lean });
             was = now;
         }
     };

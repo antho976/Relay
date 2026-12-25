@@ -15,10 +15,10 @@ use std::collections::{BinaryHeap, HashMap};
 use std::sync::Arc;
 
 /// Layers on the model itself, and triangles in each.
-const LAYERS: usize = 11;
-const EACH: usize = 11_000;
+const LAYERS: usize = 13;
+const EACH: usize = 9_500;
 /// Farther out than this, in the coat's centimetres, there are strips: layers so far apart are seen as layers.
-const HIGH: f32 = 2.2;
+const HIGH: f32 = 3.4;
 /// Pixels the picture has a side, and how many times its hairs go into it.
 const SIDE: usize = 1024;
 const TIMES: f32 = 15.;
@@ -244,10 +244,10 @@ fn picture(seed: u32) -> (Vec<u8>, Vec<u8>) {
             if far < lock.0 { lock = (far, at, id) }
         }
         let of = |k: u32| luck(seed, lock.2, k);
-        let l = long * mix(0.65, 1.35, own(3)) * mix(0.8, 1.2, of(13));
+        let l = long * mix(0.75, 1.6, own(3)) * mix(0.8, 1.2, of(13));
         let aside = 0.62 * (lock.1[0] - x) + long * (0.16 * (own(4) - 0.5) + 0.34 * (of(14) - 0.5));
-        let tall = mix(0.42, 1., own(5).powf(1.3)) * mix(0.72, 1., of(15));
-        let shade = mix(0.66, 1.14, own(6)) * mix(0.80, 1.12, of(16));
+        let tall = mix(0.42, 1., own(5).powf(1.3)) * mix(0.55, 1., of(15));
+        let shade = mix(0.62, 1.16, own(6)) * mix(0.60, 1.20, of(16));
         let half = mix(1.0, 1.75, own(7));
         for s in 0..=(l as i32) {
             let t = s as f32 / l;
@@ -282,6 +282,12 @@ fn pictures(mat: &str) -> Maps {
     Maps { size: SIDE as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files: vec![(Kind::Color, png(&color, SIDE, png::ColorType::Rgba)), (Kind::Normal, png(&flat, 4, png::ColorType::Rgb)), (Kind::Orm, png(&orm, SIDE, png::ColorType::Rgb))], grain: None, said: Said { size: SIDE as u32, pieces: 1, ..Default::default() }, others: Vec::new() }
 }
 
+/// A colour as it is among hairs of it: light goes from one to the next, and has more of that colour each time.
+pub fn among(c: V3) -> V3 {
+    let most = c.iter().copied().fold(1e-4, f32::max);
+    c.map(|x| x * (x / most).powf(0.45))
+}
+
 /// The layers of a figure's coat, for the model and each of its sparser versions.
 pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
     if !is_for(g) { return None }
@@ -305,7 +311,7 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
         let tris: Vec<[u32; 3]> = tris.into_iter().filter(|t| t.iter().any(|v| here[*v as usize].is_some_and(|h| h.much > 0.))).collect();
         let way: Vec<V3> = here.iter().map(|h| h.map_or([0., 1e-3, 0.], |h| h.way)).collect();
         // As long as half of a hair is seen of it, the rest under the next.
-        let size: Vec<f32> = here.iter().map(|h| TIMES * h.map_or(0.6 * g.cm, |h| 0.45 * h.long).clamp(0.42 * g.cm, 1.25 * g.cm)).collect();
+        let size: Vec<f32> = here.iter().map(|h| TIMES * h.map_or(0.6 * g.cm, |h| 0.45 * h.long).clamp(0.60 * g.cm, 1.5 * g.cm)).collect();
         let laid = flat(at, &tris, &way, &size, g.cm, g.seed);
         let mut p = Piece::default();
         for k in 0..layers {
@@ -325,8 +331,8 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
                 // It ends where no hair grows: the layers get thinner one after the other from the outmost in.
                 let much = h.map_or(0., |h| h.much);
                 let cut = 1. - much * (1. - t);
-                let deep = mix(0.50, 1.06, t.powf(0.8)) / MEAN;
-                let c = mul(h.map_or(g.look.color, |h| h.tone), deep);
+                let deep = mix(0.36, 1.04, t.powf(0.8)) / MEAN;
+                let c = mul(among(h.map_or(g.look.color, |h| h.tone)), deep);
                 top = c.iter().fold(top, |a, b| a.max(*b));
                 p.tone.push([c[0], c[1], c[2], if much <= 0. { 0. } else { 0.5 / (0.5 + 0.5 * cut) }]);
             }
