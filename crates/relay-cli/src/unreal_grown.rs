@@ -35,6 +35,7 @@ pub(super) fn laid(manifest: &Value, name: &str) -> Option<Value> {
             say("Metres", json!(near(&coat["metres"], 1.)));
             say("Mean", json!(color(&coat["mean"])));
             say("Dry", json!(near(&coat["dry"], 0.)));
+            say("Far", json!(near(&coat["far"], 0.)));
             if at > 0 {
                 for (what, value) in [("From", near(&coat["up"][0], 0.)), ("To", near(&coat["up"][1], 1.)), ("Share", near(&coat["share"], 1.)), ("Patch", near(&coat["patch"], 6.)), ("Ragged", near(&coat["ragged"], 0.5)),
                     ("Low", near(&coat["low"], 0.)), ("Bed", near(&coat["bed"], 0.)), ("Path", near(&coat["path"], 0.)), ("Below", near(&coat["height"][0], 0.)), ("Above", near(&coat["height"][1], 0.))] { say(what, json!(value)); }

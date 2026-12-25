@@ -13,6 +13,7 @@ pub mod check;
 pub mod courses;
 pub mod field;
 pub mod grain;
+pub mod leafage;
 pub mod hide;
 pub mod mats;
 pub mod noise;

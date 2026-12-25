@@ -318,7 +318,22 @@ fn near(@builtin(global_invocation_id) id: vec3u) {
             sum += vec4f(dim[j].x * some, dim[j].z, some, 1.) * (BELL[abs(x)] * BELL[abs(y)]);
         }
     }
-    told[a.px] = sum.xy / max(sum.zw, vec2f(1e-9));
+    var noise = sum.x / max(sum.z, 1e-9);
+    // Where few samples in a hundred bring most of the light, a pixel that had none of them takes itself for dark and sure,
+    // and stays as a black speck: it is no surer than what is like it is on the whole.
+    if C.mode <= 2u && !none(a.px) {
+        var far = vec2f(0.);
+        for (var y = -3; y <= 3; y++) {
+            for (var x = -3; x <= 3; x++) {
+                let j = beside(a.q, vec2i(x, y) * 2);
+                if j == NONE || none(j) { continue; }
+                let k = exp(-apart(a.px, j));
+                far += vec2f(dim[j].x, 1.) * k;
+            }
+        }
+        noise = max(noise, 0.6 * far.x / max(far.y, 1e-9));
+    }
+    told[a.px] = vec2f(noise, sum.y / max(sum.w, 1e-9));
 }
 
 @compute @workgroup_size(8, 8)

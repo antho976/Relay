@@ -607,8 +607,13 @@ pub fn lay(place: &Place, recipe: &Recipe, built: &dyn Fn(&str) -> Option<Arc<Bu
                 }
                 let skins: Vec<bool> = s.things.iter().map(|(n, _)| recipe.assets.iter().find(|a| a.name == *n).is_some_and(|a| a.parts.iter().any(|p| matches!(crate::world::grown(&p.shape), Some(crate::world::Grown { what: crate::world::Kind::Plant(k), .. }) if k.kind == "moss")))).collect();
                 let beds: Vec<Option<f32>> = s.things.iter().map(|(n, _)| near::stone(recipe, n).map(|h| h as f32)).collect();
+                // Trees end where it is too high for them, unless it was said how high they go: two fifths up a mountain, give or take.
+                let line = s.height.is_none().then(|| grown(recipe, &place.land).into_iter().find_map(|(_, k)| match k { crate::world::Kind::Land(l) if l.high > 120. && l.kind != "canyon" => Some(l.high as f32), _ => None })).flatten()
+                    .map(|high| there[0].own.tris.iter().map(|t| t[0][2]).fold(f32::MAX, f32::min) + there[0].xf.0[2][3] as f32 + 0.42 * high);
+                let trees: Vec<bool> = s.things.iter().map(|(n, _)| grown(recipe, n).iter().any(|(_, k)| matches!(k, crate::world::Kind::Tree(t) if t.high > 4.))).collect();
+                let lines: Vec<Option<f32>> = trees.iter().map(|t| line.filter(|_| *t && s.on.is_empty())).collect();
                 let mut got = if s.round.is_empty() {
-                    strew(s, place, &there, &copies, waters.as_ref(), &sizes, (turf, &lawn, &beds, &skins), left).map_err(|(message, fix)| bad(&s.span, message, &fix))?
+                    strew(s, place, &there, &copies, waters.as_ref(), &sizes, (turf, &lawn, &beds, &skins, &lines, &trees), left).map_err(|(message, fix)| bad(&s.span, message, &fix))?
                 } else {
                     let mut feet: Vec<Stood> = there.iter().filter(|t| s.round.contains(&t.mesh)).map(|t| Stood { mesh: String::new(), own: t.own.clone(), xf: t.xf }).collect();
                     for x in out.strewn.iter().filter(|x| s.round.contains(&x.mesh)) {
@@ -774,7 +779,8 @@ fn thrown(recipe: &Recipe, asset: &str, put: &Xf) -> Result<Vec<(V3, f32, f32)>,
         let feet: Vec<(V3, f32, f32)> = match &*w {
             Water::Falls(f) => crate::world::water::feet(f)?,
             Water::Of(l) => crate::world::land::map(l)?.laid.feet.iter().map(|(p, high, half)| (*p, half * 1.1 + high * 0.55, (high * high * 0.06).min(0.8))).collect(),
-            Water::Terraces(_) | Water::Down(_) => Vec::new(),
+            Water::Down(d) => { let z = d.pool.unwrap_or(-d.low) as f32; vec![([d.at as f32, -0.25, z + 0.12], d.wide as f32 * 0.42, (d.size[2] / d.n.max(1) as f64 * 0.55 + d.low * 0.1).min(0.35) as f32)] }
+            Water::Terraces(_) => Vec::new(),
         };
         out.extend(feet.into_iter().map(|(p, r, much)| (put.point(own.point(p)), r, much)));
     }
@@ -786,10 +792,10 @@ type Wrong = (String, String);
 type Near<'a> = (Vec<&'a Stood>, Option<&'a Many>, Option<String>, f64);
 
 /// The turf under a strewing, and of each of its things: whether it is of that turf, how high a stone it is, whether it is a skin of moss.
-type Lies<'a> = (Option<&'a crate::tex::cover::Cover>, &'a [bool], &'a [Option<f32>], &'a [bool]);
+type Lies<'a> = (Option<&'a crate::tex::cover::Cover>, &'a [bool], &'a [Option<f32>], &'a [bool], &'a [Option<f32>], &'a [bool]);
 
 #[allow(clippy::too_many_arguments)]
-fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>, waters: Option<&Waters>, sizes: &[(f32, f32)], (turf, lawn, beds, skins): Lies, left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
+fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>, waters: Option<&Waters>, sizes: &[(f32, f32)], (turf, lawn, beds, skins, lines, trees): Lies, left: usize) -> Result<Vec<Vec<Twin>>, Wrong> {
     let mut on: Vec<&Stood> = there.iter().filter(|t| t.mesh == place.land && s.on.is_empty() || s.on.contains(&t.mesh)).collect();
     if let Some(n) = s.on.iter().find(|n| !copies.contains_key(n.as_str()) && !there.iter().any(|t| t.mesh == **n)) {
         return Err((format!("strew() on {n}, which is not there yet"), "put() or strew() it first: on= is an asset that is there before this".into()));
@@ -904,10 +910,14 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
     let shares: f64 = s.things.iter().map(|t| t.1).sum();
     let patch = s.patch.unwrap_or_else(|| (sizes.iter().map(|z| z.0).fold(0f32, f32::max) as f64 * 5.).clamp(1.5, 80.)) as f32;
     let clump = s.clump as f32;
+    // Trees: a wood is thick in itself, and between two there is open ground.
+    let wood = s.on.is_empty() && !trees.is_empty() && trees.iter().all(|t| *t);
     let field = |p: V3, k: u32| { let q = [p[0] / patch, p[1] / patch, p[2] / patch]; noise::smooth(q, s.seed ^ k, [0; 3]) + 0.45 * noise::smooth(mul(q, 2.7), s.seed ^ k ^ 77, [0; 3]) };
     let solid: Vec<&Stood> = there.iter().filter(|t| t.mesh != place.land).collect();
     let skins: Vec<bool> = skins.iter().map(|m| *m && !s.on.is_empty() && !s.tumble).collect();
-    let find = |i: usize| -> Option<(usize, Twin, f32)> {
+    // Out of the clumps they stand far apart: as near as within one they would in the end fill the clearings too.
+    let loose = |there_is: f32| 1. + if wood { 9. } else { 5. } * clump * (1. - there_is);
+    let find = |i: usize| -> Option<(usize, Twin, f32, f32)> {
         // Even over the ground: each next one is a golden step on.
         let u0 = ((i as f64 + 0.5) * 0.618_033_988_749_895 + luck(0, 9, s.seed) as f64).fract();
         let t = sums.partition_point(|x| *x <= u0 * sum).min(sums.len() - 1);
@@ -936,8 +946,9 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
             grow = k.powf(-0.35).min(3.);
         }
         // In clumps, and those thick in one part of the land and thin in another.
-        let there_is = if clump > 0. { smoothstep(-0.15 + 0.35 * clump, 0.15 + 0.35 * clump, field(p, 5) + 0.75 * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
-        if luck(i, 4, s.seed) > 1. - clump + clump * there_is { return None }
+        let [from, to] = if wood { [-0.17 + 0.20 * clump, -0.02 + 0.20 * clump] } else { [-0.15 + 0.35 * clump, 0.15 + 0.35 * clump] };
+        let there_is = if clump > 0. { smoothstep(from, to, field(p, 5) + 0.75 * noise::smooth(mul(p, 1. / (patch * 7.)), s.seed ^ 6, [0; 3])) } else { 1. };
+        if luck(i, 4, s.seed) > (1. - clump) * if wood { 1. - 0.8 * clump * (1. - there_is) } else { 1. } + clump * there_is { return None }
         for (some, many, word, d) in &near {
             let ok = match word { Some(w) => waters.and_then(|x| x.off(w, p)).is_some_and(|o| o <= *d), None => some.iter().any(|t| within(t, p, *d as f32)) || many.is_some_and(|m| m.within(p, *d as f32)) };
             if !ok { return None }
@@ -961,8 +972,16 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
         let mut size = lo + (hi - lo) * luck(i, 6, s.seed);
         // A colony of moss: few large ones, many small about them.
         if skins[kind] { size *= 0.35 + 0.85 * luck(i, 14, s.seed).powi(2) }
+        // In a clump they came up together: here a stand of old ones, there one of young.
+        if clump > 0. && !skins[kind] { size += (lo + (hi - lo) * (0.5 + 1.1 * field(p, 47)).clamp(0., 1.) - size) * 0.55 * clump }
         // Smaller at the edge of a clump.
         size *= grow * (1. - 0.3 * clump * (1. - there_is));
+        // And low ones, fewer and fewer, up to where none grow.
+        if let Some(z) = lines[kind] {
+            let over = (p[2] - z) / (0.24 * (z.abs() + 100.)) + 0.9 * field(p, 48);
+            if luck(i, 15, s.seed) < smoothstep(-0.7, 0.25, over) { return None }
+            size *= 1. - 0.5 * smoothstep(-1., 0.2, over);
+        }
         if let Some(e) = eye.filter(|_| !kept.is_empty()) {
             let (x, y) = (p[0] as f64 - e.at[0], p[1] as f64 - e.at[1]);
             let (d, r) = (x.hypot(y).max(0.01), (sizes[kind].0 * size) as f64 / 2.);
@@ -1029,18 +1048,18 @@ fn strew(s: &Strew, place: &Place, there: &[Stood], copies: &HashMap<&str, Many>
             r = times(leaned(way, 1.), [[cs, -sn, 0.], [sn, cs, 0.], [0., 0., 1.]]);
             at = add(p, mul(way, low));
         }
-        Some((kind, Twin { xf: rows(r, at, size), tint: [tint[0], tint[1], tint[2], 255] }, size))
+        Some((kind, Twin { xf: rows(r, at, size), tint: [tint[0], tint[1], tint[2], 255] }, size, loose(there_is)))
     };
     // Those too near one that stands already are left out, in the order they were tried.
     let gap = |k: usize, size: f32| keep.unwrap_or(if wide(k) > 0.5 { wide(k) * 0.3 } else { 0. }) * size;
-    let most_gap = (0..s.things.len()).map(|k| gap(k, s.scale[1] as f32 * if s.thin.is_some() { 3. } else { 1. })).fold(0f32, f32::max);
+    let most_gap = (0..s.things.len()).map(|k| gap(k, s.scale[1] as f32 * if s.thin.is_some() { 3. } else { 1. })).fold(0f32, f32::max) * loose(0.);
     let mut net: HashMap<[i32; 3], Vec<(V3, f32)>> = HashMap::new();
     let cell = most_gap.max(1e-3);
     let mut n = 0;
     'all: for from in (0..tries).step_by(1 << 16) {
         let some: Vec<_> = (from..(from + (1 << 16)).min(tries)).into_par_iter().map(find).collect();
-        for (kind, twin, size) in some.into_iter().flatten() {
-            let g = gap(kind, size);
+        for (kind, twin, size, loose) in some.into_iter().flatten() {
+            let g = gap(kind, size) * loose;
             if most_gap > 0. {
                 let p: V3 = std::array::from_fn(|k| twin.xf[k][3]);
                 let at = p.map(|x| (x / cell).floor() as i32);

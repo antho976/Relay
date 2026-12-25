@@ -95,7 +95,7 @@ impl House {
         let n = self.storeys as usize;
         let gabled = self.front == "gable";
         let mut out = Vec::new();
-        let piece = |what: &str, kind: &str, size: D3, seed: u64, open: Vec<[f64; 4]>, gable: f64| Kit { what: what.into(), kind: kind.into(), size, seed: self.seed.wrapping_mul(31).wrapping_add(seed), age: self.age, n: 0, open, round: false, gable, end: true };
+        let piece = |what: &str, kind: &str, size: D3, seed: u64, open: Vec<[f64; 4]>, gable: f64| Kit { what: what.into(), kind: kind.into(), size, seed: self.seed.wrapping_mul(31).wrapping_add(seed), age: self.age, n: 0, open, round: false, gable, end: true, grime: if what == "wall" { (0.80 + 0.5 * self.age).min(1.) } else { 0. }, foot: what == "wall" && (seed < 100 && seed / 7 < 2 || seed == 100 || seed == 101) };
         let kind = |floor: usize| if self.kind == "timber" && floor == 0 { "rubble" } else if self.kind == "stone" { "ashlar" } else { &self.kind };
         // Brick by brick only to the street: round the sides bricks are what the wall is covered with.
         let plain = |floor: usize| if kind(floor) == "brick" { "plaster" } else { kind(floor) };
@@ -111,7 +111,8 @@ impl House {
             for (s, side) in [(-1., 0u64), (1., 1)] {
                 let k = piece("wall", plain(floor), [y1 - y0 - 0.04, t, self.high(floor) + gable], 100 + floor as u64 * 2 + side, Vec::new(), gable);
                 // A hair in from the fronts' ends, that no face lies in another's.
-                out.push((k, Xf::at_rot([s * (w / 2. - t / 2. - 0.004), y0 + 0.02, self.foot(floor)], [0., 0., 90.])));
+                // Its outside out: a wall's is at its -Y.
+                out.push((k, Xf::at_rot([s * (w / 2. - t / 2. - 0.004), if s > 0. { y0 + 0.02 } else { y1 - 0.02 }, self.foot(floor)], [0., 0., 90. * s])));
             }
         }
         let y0 = -deep / 2. - self.jetty * (n - 1) as f64;

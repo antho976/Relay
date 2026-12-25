@@ -209,6 +209,8 @@ pub struct Material {
     pub strips: Option<Strips>,
     /// How much of it is there goes by the vertex colour's fourth channel too, as glTF has it: a coat's layers.
     pub layered: bool,
+    /// What it is to a fire it stands in, by its name: where its fine tiles say otherwise they are right.
+    pub burns: crate::fx::char::Stuff,
 }
 
 /// What a groom's strips say of the hair they stand for, beside their pictures.
@@ -230,7 +232,7 @@ impl Default for Material {
         Material {
             name: String::new(), color: [0.6; 3], color_map: None, alpha: 1., holes: Holes::None, metal: 0., rough: 0.5, orm_map: None, normal_map: None, grain: None,
             emit: [0.; 3], emit_map: None, coat: 0., coat_rough: 0.04, glass: 0., ior: 1.5, shine: 1., thin: false, absorb: [0.; 3], dye: [1.; 3], soft: 0., soft_on: 0, over: 0., sheen: [0.; 3],
-            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None, strips: None, layered: false,
+            other: None, wear: None, dirt: None, tint: false, guessed: false, table: None, cover: None, water: None, strips: None, layered: false, burns: Default::default(),
         }
     }
 }
@@ -257,6 +259,14 @@ impl Material {
     /// The pictures laid on it.
     pub(super) fn pictures(&self) -> impl Iterator<Item = &Arc<Picture>> {
         [self.color_map.as_ref(), self.orm_map.as_ref(), self.normal_map.as_ref().map(|n| &n.0), self.emit_map.as_ref()].into_iter().flatten().map(Laid::picture)
+    }
+
+    /// What it is at a place to a fire that burns there.
+    pub fn stuff(&self, uv: [f32; 2]) -> crate::fx::char::Stuff {
+        match self.grain.as_ref().map(|(g, by)| g.number_at([uv[0] * by, (1. - uv[1]) * by], crate::fx::char::tiles()[3])) {
+            Some(n) if n > 0 => crate::fx::char::of_tile(n),
+            _ => self.burns,
+        }
     }
 
     /// How much of the surface is there.
@@ -495,6 +505,7 @@ pub fn of_look(look: &Look, names: &[String], notes: &mut Vec<String>) -> Vec<Ma
         if m["extras"]["relay"]["other"].is_array() { o.other = Some(three(&m["extras"]["relay"]["other"], [1.; 3])) }
         out.push(o);
     }
+    out.iter_mut().for_each(|m| m.burns = crate::fx::char::of_name(&m.name));
     out
 }
 

@@ -88,6 +88,7 @@ fn coat_sides(at: u32, p: vec3f, w: vec3f, foot: f32) -> Coat {
     let mean = f3(at + 13u);
     let least = select(0., SOFT, f(at + 18u) > 0.);
     var o: Coat;
+    var tone = vec3f(0.);
     for (var side = 0u; side < 3u; side++) {
         if w[side] <= 0. { continue; }
         let a = select(0u, 1u, side == 0u);
@@ -102,9 +103,19 @@ fn coat_sides(at: u32, p: vec3f, w: vec3f, foot: f32) -> Coat {
         o.lean[b] += lean.y;
         // The large one lightens and darkens the small one.
         o.color += near_.color * (0.45 + 0.55 * clamp(far_.color / max(mean, vec3f(0.01)), vec3f(0.2), vec3f(2.5))) * w[side];
+        let much = f(at + 19u);
+        if much > 0. {
+            let q = 1. / (LARGER * LARGER);
+            let r = c * 0.23 + 0.25;
+            let whole = lay_at(tile, p[a] * k * q + r, p[b] * k * q + r * 1.7, foot * k * q);
+            o.lean[a] += whole.lean.x * 0.9 * much * w[side];
+            o.lean[b] += whole.lean.y * 0.9 * much * w[side];
+            tone += clamp(whole.color / max(mean, vec3f(0.01)), vec3f(0.35), vec3f(1.8)) * w[side];
+        }
         o.rough += w[side] * near_.rough;
         o.open += w[side] * (near_.open * 0.55 + far_.open * 0.45);
     }
+    if f(at + 19u) > 0. { o.color *= 1. + 0.6 * f(at + 19u) * (tone - 1.); }
     return o;
 }
 
@@ -188,7 +199,7 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
         }
     }
     color = mix(color, min(color * 1.55 + 0.02, vec3f(0.85)), marks.x * f(c + 8u) * 0.7);
-    color *= 1. - 0.68 * marks.y * f(c + 9u);
+    color *= 1. - vec3f(0.70, 0.76, 0.83) * marks.y * f(c + 9u);
     // What lies over it. A little of how it is broken near by counts for how it faces.
     let up = n.z * 0.6 + unit(n + lean * 0.5).z * 0.4;
     for (var i = 1u; i < coats; i++) {
@@ -249,12 +260,12 @@ fn lies_at(c: u32, p: vec3f, n: vec3f, marks: vec4f, piece: f32, foot: f32, far:
         rough += (0.24 - rough) * 0.70 * k;
         // The film on it lies smoother than what it is on.
         let level = eased(0.90, 0.985, n.z);
-        lean *= 1. - (0.45 + 0.36 * level) * k;
+        lean *= 1. - (0.38 + 0.16 * level) * k;
         if level > 0. {
             // It stands in the joints first, then in the hollows, then wide.
             let pool = 0.80 * smooth_noise(p / 2.7, seed + 71u) + 0.35 * smooth_noise(p / 0.75, seed + 72u);
             let deep = 0.5 - clamp((open_ - 0.55) / 0.45, 0., 1.);
-            let water = eased(0., 0.13, pool + 0.62 * deep + 0.5 * marks.y + 1.5 * (rain - 0.86)) * level;
+            let water = eased(0., 0.055, pool + 0.62 * deep + 0.5 * marks.y + 1.5 * (rain - 0.86)) * level;
             if water > 0. {
                 color *= 1. - 0.45 * water;
                 rough += (0.035 - rough) * water;

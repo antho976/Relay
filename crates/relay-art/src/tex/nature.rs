@@ -165,7 +165,7 @@ pub fn layers(name: &str, l: &Look) -> Option<Vec<Layer>> {
                 Layer {
                     color: ramp(sum(vec![(one.clone(), 0.75), (big, 0.20), (mid.clone(), 0.22), (fine.clone(), 0.30)]), vec![by(c, 0.42), by(c, 0.72), c, by(to(c, h("#8d7a66"), 0.5), 1.15), by(c, 1.5)]),
                     rough: Some(fine.clone() * 0.20 + Field::Num(rough(0.72) - 0.10)),
-                    height: Some(edge.clone().step(-0.004, 0.034) * 0.012 + edge.clone().step(0.010, 0.085) * 0.014 + one * 0.009 + mid * 0.005 + fine * 0.0012),
+                    height: Some(edge.clone().step(-0.004, 0.030) * 0.012 + laid(Kind::Heads) * 0.022 + one * 0.009 + mid * 0.005 + fine * 0.0012),
                     mask: Some(edge.step(0.004, 0.012)),
                     fill: 1.,
                     ..Default::default()

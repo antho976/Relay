@@ -35,6 +35,8 @@ pub enum Kind {
     /// Bricks, planks, tiles: how far in from the joint in metres, and a number for each.
     Bricks,
     Brick,
+    /// The round head of each: 1 in its middle, falling off smoothly to 0 at the joint all round, with no ridge.
+    Heads,
     /// Leaves that lie over one another: how high, 0 where there is none; and a number for each.
     Leaves,
     Leaf,
@@ -489,7 +491,7 @@ impl Pattern {
     /// The finest thing in it, in metres: finer than two pixels and it cannot be painted.
     pub fn finest(&self) -> f64 {
         match self.kind {
-            Kind::Bricks | Kind::Brick => self.size,
+            Kind::Bricks | Kind::Brick | Kind::Heads => self.size,
             Kind::Scratches => self.wide,
             Kind::Strokes => self.size / noise::STREAKS as f64,
             Kind::End | Kind::Joint | Kind::Board => f64::MAX,
@@ -664,14 +666,14 @@ impl Pattern {
                 let wild = (self.warp as f32).max(0.15);
                 (0..n).for_each(|i| out[i] = noise::veins(place(i), push[i] * wild, thick[i], seed, tile.is_some()));
             }
-            Kind::Bricks | Kind::Brick => {
+            Kind::Bricks | Kind::Brick | Kind::Heads => {
                 // `size` is a row's height; `stretch` x how many of those a brick is long.
                 let ((down, rows), (along, _)) = (fit(size, 1.), fit(size, st[0]));
                 let cols = if tile.is_some() { fit(size, st[0]).1 } else { 0 };
                 for (i, o) in out.iter_mut().enumerate() {
                     let flat = match s.courses.get(b.part[i] as usize).filter(|_| tile.is_none()) { Some(c) => c.at(b.p[i], b.n[i], 1. / along, 1. / down), None => b.flat[i] };
                     let (d, id) = noise::bricks([flat[0] * down, flat[1] * down], down / along, self.shift as f32, seed, [cols, rows, 0]);
-                    *o = if self.kind == Kind::Bricks { d / down } else { noise::unit(id) };
+                    *o = match self.kind { Kind::Bricks => d / down, Kind::Heads => noise::head([flat[0] * down, flat[1] * down], down / along, self.shift as f32, seed, rows), _ => noise::unit(id) };
                 }
             }
         }

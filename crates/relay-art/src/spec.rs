@@ -90,7 +90,7 @@ Or piece by piece; every size is metres and suits the body when left out:
   .chips(n, size)              pieces broken off edges and corners; size: how deep the deepest is
   .snap(at, way, rough, grain) all past a rough plane at `at` broken off; grain="x": in splinters along x (a plank, a beam)
   .drips(n=14, r, long=.7, pool=0)   runs down from its top edges, and the puddle it stands in, `pool` wide: wax, slime, tar
-  .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)
+  .tooled(deep, wide)  .pits(size, deep, share=.4)  .cracks(size, deep, share=.4, grain)  .dents(size, deep, share=.35)  .burst(open=95, petals=7, start=.35) a drum blown open from within: lid gone, side torn into strips
   .push(field, low=, edge=, broken=, run=)   the surface moved out by any tex field, metres; a second field marks where
   .mark("low", field)          a mark alone. seed= and fine= (metres between points) go with all of them
 Order: cut and join first, worn, chips, snap, drips, then push and pits. A cut after sculpting leaves a sharp new edge.

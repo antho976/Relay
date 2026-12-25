@@ -15,7 +15,15 @@ const WIDE: usize = 4096;
 /// A turn and a place as Unreal has them: centimetres, and a quaternion x y z w. `m` has a size in it, given back last.
 fn stands(m: &[[f64; 4]; 3]) -> ([f64; 3], [f64; 4], f64) {
     let size = (0..3).map(|r| m[r][0] * m[r][0]).sum::<f64>().sqrt().max(1e-12);
-    let r = |i: usize, k: usize| m[i][k] / size;
+    // What lies along a slope may be bent to it and be no plain turn: its ways are set square again. A quaternion that is
+    // not one long is no small fault there, it takes the whole editor down.
+    let col = |k: usize| [m[0][k], m[1][k], m[2][k]];
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let one = |v: [f64; 3]| { let l = v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12); v.map(|x| x / l) };
+    let x = one(col(0));
+    let z = one(cross(x, col(1)));
+    let turn = [x, cross(z, x), z];
+    let r = |i: usize, k: usize| turn[k][i];
     // From the largest of its four, so that nothing is divided by next to nothing.
     let four = [1. + r(0, 0) - r(1, 1) - r(2, 2), 1. - r(0, 0) + r(1, 1) - r(2, 2), 1. - r(0, 0) - r(1, 1) + r(2, 2), 1. + r(0, 0) + r(1, 1) + r(2, 2)];
     let most = (0..4).fold(0, |a, b| if four[b] > four[a] { b } else { a });
@@ -99,6 +107,17 @@ mod tests {
         let t = cross(u, v).map(|x| x * 2.);
         let c = cross(u, t);
         std::array::from_fn(|k| v[k] + q[3] * t[k] + c[k])
+    }
+
+    #[test]
+    fn what_is_bent_to_a_slope_is_still_one_turn() {
+        for rot in [[0., 0., 0.], [12., -35., 170.], [40., 10., -95.]] {
+            let xf = Xf::at_rot([3., 4., 5.], rot).0;
+            // Its foot leans half as far again as it is long, and it is lower than wide.
+            let m: [[f64; 4]; 3] = std::array::from_fn(|r| [xf[r][0] * 2.9, xf[r][1] * 2.9 + xf[r][0] * 0.9, xf[r][2] * 1.4, xf[r][3]]);
+            let q = stands(&m).1;
+            assert!((q.iter().map(|x| x * x).sum::<f64>() - 1.).abs() < 1e-4, "{rot:?}: {q:?}");
+        }
     }
 
     #[test]

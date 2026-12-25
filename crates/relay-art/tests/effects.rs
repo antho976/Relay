@@ -265,8 +265,44 @@ fn an_explosion_burns_smokes_and_is_over() {
     let (best, late, over) = (at(0.), at(1.2), at(4.));
     assert!(best[0] > 0.05 && best[0] > best[1] * 1.6, "it burns: {best:?}");
     assert!(best[0] > late[0] * 2. && over[0] < 0.004, "{best:?}, {late:?}, {over:?}");
-    let a = r.ask(json!({"of": "SK_Arm", "effects": [{"kind": "explosion", "light": 2}]}));
-    assert!(a["error"]["message"].as_str().is_some_and(|m| m.contains("light") && m.contains("glow")), "{a}");
+    // It lights what is near as brightly as is said: its own look is its `glow`.
+    let floor = |light: f32| {
+        let p = r.pixels("l.png", json!({"of": "SK_Arm", "light": "none", "background": "#000000", "floor": {"mat": "#808080"}, "tone": "plain", "bloom": 0, "effects": [{"kind": "explosion", "at": [0, 1.5, 0], "size": 1.5, "light": light, "dust": 0, "sparks": 0, "many": 0}], "camera": {"from": [0, -5, 1], "to": [0, 1, 0.6], "lens": 50}}));
+        p[72 * 62..].iter().map(|p| p[0]).sum::<f32>()
+    };
+    let (none, usual, more) = (floor(0.), floor(1.), floor(3.));
+    assert!(usual > none * 1.2 && more > usual * 1.3, "{none}, {usual}, {more}");
+}
+
+/// A campfire that is put on a thing by its name burns down among its logs, and its coals lie on the ground: they hung in the
+/// air at the logs' tips, for the thing's own bone has its name.
+#[test]
+fn a_campfire_burns_among_its_logs() {
+    let r = Set::new("logs");
+    std::fs::write(r.0.join("a.star"), "a = Asset('SM_Logs')\na.add(solid.box((.05, .05, .5), at=(.45, 0, .25)), 'Log')\na.done()\n").unwrap();
+    // How high the middle of all that burns is, in pixels from above.
+    let foot = |at: Value| {
+        let mut e = json!({"kind": "flame", "like": "campfire", "size": 0.9, "sparks": 0, "light": 0, "smoke": 0});
+        if !at.is_null() { e["at"] = at }
+        let p = r.pixels("c.png", json!({"of": "SM_Logs", "light": "none", "background": "#000000", "tone": "plain", "bloom": 0, "effects": [e], "camera": {"from": [0.45, -4, 0.6], "to": [0.45, 0, 0.6], "lens": 60}}));
+        p.iter().enumerate().filter(|(_, p)| p[0] > 0.3).map(|(i, _)| i / 72).max().unwrap()
+    };
+    let (told, untold) = (foot(json!("SM_Logs")), foot(Value::Null));
+    assert!(told.abs_diff(untold) <= 1, "{told} and {untold} of 72 lines down");
+}
+
+/// Nothing is seen through the heart of a fire, and its tips are deep red.
+#[test]
+fn a_fire_hides_what_is_behind_its_heart() {
+    let r = Set::new("heart");
+    let shot = |back: &str| r.pixels("h.png", json!({"of": {"of": "SK_Arm", "seen": false}, "effects": [{"kind": "flame", "like": "campfire", "at": [0, 0, 0], "size": 1, "sparks": 0, "light": 0, "smoke": 0}], "light": "none", "background": back, "bloom": 0, "tone": "plain", "camera": {"from": [0, -4, 0.5], "to": [0, 0, 0.5], "lens": 80}}));
+    let (dark, pale) = (shot("#000000"), shot("#4060ff"));
+    // By how much of the ground's blue gets through, over its heart and over all it stands before.
+    let through = |x: usize, y: usize| pale[y * 72 + x][2] - dark[y * 72 + x][2];
+    let heart: f32 = (44..52).flat_map(|y| (33..39).map(move |x| (x, y))).map(|(x, y)| through(x, y)).sum::<f32>() / 48.;
+    assert!(heart < 0.08, "so much is seen through it: {heart}");
+    let tip = (0..72 * 72).find(|i| dark[*i][0] > 0.12).unwrap();
+    assert!(dark[tip][1] < dark[tip][0] * 0.55 && dark[tip][2] < dark[tip][0] * 0.3, "its tip is red: {:?}", dark[tip]);
 }
 
 /// A drum that blows up is no wall round its own fire, and a wall beside it still is one.

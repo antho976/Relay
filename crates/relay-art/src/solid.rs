@@ -174,6 +174,7 @@ pub fn work(s: &Solid, files: &Files) -> Made {
         },
         Solid::Dense { of, edge } => { let m = shape_mesh(of, files)?; kept(&m, dense(m.clone(), *edge as f32), 0.) }
         Solid::Sculpt(s) => crate::sculpt::run(s, &shape_mesh(&s.of, files)?),
+        Solid::Burst { of, torn } => { let m = crate::burst::burst(shape_mesh(of, files)?, torn)?; Ok(plain(&m)) }
         Solid::Warp { of, how, amount, axis, from, to } => warp(shape_mesh(of, files)?, how, *amount, *axis as usize, *from, *to),
         Solid::Rough { of, amount, size, seed } => {
             let mut m = shape_mesh(of, files)?.weld(1e-6);
@@ -910,7 +911,7 @@ pub fn files_of<'a>(s: &'a Shape, out: &mut Vec<&'a str>) {
             files_of(of, out);
             with.iter().for_each(|w| files_of(w, out));
         }
-        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Rough { of, .. } => files_of(of, out),
+        Solid::Moved { of, .. } | Solid::Bevel { of, .. } | Solid::Thicken { of, .. } | Solid::Smooth { of, .. } | Solid::Fewer { of, .. } | Solid::Dense { of, .. } | Solid::Warp { of, .. } | Solid::Burst { of, .. } | Solid::Rough { of, .. } => files_of(of, out),
         Solid::Sculpt(s) => files_of(&s.of, out),
         Solid::Cloth(c) => crate::cloth::files_of_fall(&c.fall, out),
         Solid::Openwork(_) => {}

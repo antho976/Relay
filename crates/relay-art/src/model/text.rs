@@ -100,6 +100,33 @@ pub fn slab(regions: Vec<(Vec<P>, Vec<Vec<P>>)>, t: f64, bev: f64) -> Shape {
     super::solid(super::Op::Copies { of, at })
 }
 
+/// Glass tubes bent along the outlines, as neon signs are made: `r` thick, their middle `z` off the board, no corner sharper than glass bends.
+pub fn tubes(regions: Vec<Letter>, r: f64, z: f64) -> Shape {
+    let bent = |l: Vec<P>| -> Option<Shape> {
+        let far = |a: P, b: P| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let mut p: Vec<P> = Vec::new();
+        for q in l { if p.last().is_none_or(|o| far(*o, q) > r * 0.9) { p.push(q) } }
+        while p.len() > 1 && far(p[0], p[p.len() - 1]) <= r * 0.9 { p.pop(); }
+        if p.len() < 3 { return None }
+        let n = p.len();
+        let mut pts = Vec::new();
+        for i in 0..n {
+            let (a, b, c) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);
+            let (d, e) = (far(a, b), far(b, c));
+            let turn = ((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])) / (d * e);
+            if turn > 0.93 { pts.push([b[0], b[1], z]); continue }
+            let (f, g) = ((2.4 * r / d).min(0.45), (2.4 * r / e).min(0.45));
+            let (s, t) = ([b[0] + (a[0] - b[0]) * f, b[1] + (a[1] - b[1]) * f], [b[0] + (c[0] - b[0]) * g, b[1] + (c[1] - b[1]) * g]);
+            for k in 0..=4 { let u = k as f64 / 4.; let [x, y] = [0, 1].map(|k| s[k] * (1. - u) * (1. - u) + 2. * b[k] * u * (1. - u) + t[k] * u * u); pts.push([x, y, z]) }
+        }
+        let radii = vec![r; pts.len()];
+        Some(Shape::Tube { pts, radii, seg: 10, cap: false, closed: true })
+    };
+    let of: Vec<Shape> = regions.into_iter().flat_map(|(outer, holes)| std::iter::once(outer).chain(holes)).filter_map(bent).collect();
+    let at = (0..of.len() as u32).map(|i| (i, relay_mesh::math::Xf::IDENTITY)).collect();
+    super::solid(super::Op::Copies { of, at })
+}
+
 const FUTHARK: &str = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ";
 type Stroke = [f64; 4];
 /// Each rune's strokes, in a height of 1.

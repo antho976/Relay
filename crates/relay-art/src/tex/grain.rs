@@ -55,6 +55,9 @@ const fn t(name: &'static str, size: [f32; 2], run: Run, draw: fn(&mut Plot)) ->
     Tile { name, size, run, draw }
 }
 
+/// Where what is under a coat is looked for, in pixels.
+const BESIDE: [[i32; 2]; 17] = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [14, 14], [-14, 14], [14, -14], [-14, -14], [40, 0], [-40, 0], [0, 40], [0, -40], [80, 80], [-80, 80], [80, -80], [-80, -80]];
+
 /// All there are. The number of one is its place here and one more.
 pub const TILES: [Tile; 52] = [
     t("oak", [110., 50.], Run::Part, tiles::oak),
@@ -280,6 +283,19 @@ impl Laid {
 
     pub fn bytes(&self) -> usize {
         self.px.len() * 4
+    }
+
+    /// The number of the tile that lies at a place, from however far it is seen; where that is one of `coats` (a bit each)
+    /// what is under it, which shows beside it; 0 for none.
+    pub fn number_at(&self, uv: [f32; 2], coats: u64) -> u8 {
+        let at = uv.map(|x| (((x - x.floor()) * self.side as f32) as usize).min(self.side - 1));
+        for [x, y] in BESIDE {
+            let q = [(at[0] as i32 + x).rem_euclid(self.side as i32) as usize, (at[1] as i32 + y).rem_euclid(self.side as i32) as usize];
+            let p = self.px[q[1] * self.side + q[0]];
+            let two = if p[3] >= 128 { [p[0] & 63, p[1] & 63] } else { [p[1] & 63, p[0] & 63] };
+            if let Some(n) = two.into_iter().find(|n| *n > 0 && coats >> n & 1 == 0) { return n }
+        }
+        0
     }
 
     /// What is added at a place of the painted picture seen by a pixel `wide` metres across. The

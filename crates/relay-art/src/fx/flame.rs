@@ -6,7 +6,7 @@
 //! What burns at some height left the wick a little earlier: its axis goes by where the wick was then, so a flame that
 //! is carried trails behind and one in wind leans.
 
-use super::bed::bed;
+use super::bed::{bed, chars};
 use super::glow::{erf, heat, Ball, Glow, Line, Own, Pass};
 use super::noise::{luck, step, Noise};
 use super::Now;
@@ -110,7 +110,7 @@ fn drop_(u: f32) -> f32 {
 /// And a tongue: gathered at its foot, broad above it, drawn out to its tip.
 #[inline]
 fn tongue(u: f32) -> f32 {
-    (0.55 + 0.45 * step(0., 0.28, u)) * (1. - u.clamp(0., 1.)).powf(0.85)
+    (0.2 + 0.8 * step(-0.08, 0.3, u)) * (1. - u.clamp(0., 1.)).powf(0.85)
 }
 
 struct Tongue {
@@ -217,7 +217,7 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
     let a = n.ask;
     let like = &a.like;
     let phase = n.phase();
-    let some: Vec<Tongue> = (0..((like.tongues as f32 * a.wide.max(0.4)).round() as u32).max(1)).map(|i| {
+    let mut some: Vec<Tongue> = (0..((like.tongues as f32 * a.wide.max(0.4)).round() as u32).max(1)).map(|i| {
         let u = |k: u32| luck(a.seed ^ 0x666c, i, k);
         let many = like.tongues as f32 * a.wide.max(0.4);
         let far = ((i as f32 + 0.35) / many).sqrt();
@@ -226,8 +226,12 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
         let beat = n.times(0.9 + 1.1 * u(1));
         let leap = (TAU * (phase * beat + u(2))).sin();
         let h = (1. - 0.45 * far * far) * (0.4 + 0.75 * u(3)) * (1. + 0.35 * leap * a.wild.min(1.5));
-        Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h, from: 0.14 * u(5) }
+        Tongue { at: [c * far * like.base * a.wide, s * far * like.base * a.wide], r: like.slim * a.wide.sqrt() * (0.75 + 0.5 * u(4)), h, from: like.sunk * 0.3 + if like.sunk > 0.2 { 0.14 } else { 0.05 } * u(5) }
     }).collect();
+    // All of them stand round one body of fire, which hides what burns in it.
+    if !n.mid().bare {
+        some.push(Tongue { at: [0.; 2], r: if like.sunk > 0.2 { (like.base + like.slim * 1.1) * a.wide } else { (like.base + like.slim) * 0.8 * a.wide }, h: 0.66, from: like.sunk * 0.6 });
+    }
     let air = Air::new(n, 0x1177);
     let bare = n.mid().bare;
     let out = (like.base + like.slim) * a.wide + 0.2;
@@ -246,9 +250,9 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
         // No air brings any of it so far aside.
         if q[0].hypot(q[1]) > far { return [-1., 1., 0.] }
         // The air has hardly got hold of it at its foot.
-        let (q, own, thread) = air.still(q, like.churn * a.wild.sqrt() * (0.1 + 0.95 * up.clamp(0., 1.3).powf(0.8)));
+        let (q, own, thread) = air.still(q, like.churn * a.wild.sqrt() * (0.1 + 0.95 * (up - like.sunk * 1.2).clamp(0., 1.3).powf(0.8)));
         let mut deep = [-1f32, 1., thread];
-        let near = 1. - 0.62 * q[2].clamp(0., 1.).powf(0.8);
+        let near = 1. - 0.5 * q[2].clamp(0., 1.).powf(0.8);
         for s in &some {
             // With nothing under it, it is gathered to a round foot.
             let (from, drawn) = if bare { (0.12 * (s.at[0].hypot(s.at[1]) / like.base.max(1e-3)).powi(2), 0.2 + 0.8 * step(0., 0.36, q[2])) } else { (s.from, 0.4 + 0.6 * step(0., 0.2, q[2] - s.from)) };
@@ -263,13 +267,18 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
         }
         // Eaten into from its sides, the more the higher: what is left between are licks that come away.
         let high = step(0.2, 0.95, deep[1]);
-        deep[0] -= ((0.5 + own).max(0.) * (0.2 + 0.25 * high) + (0.8 - thread) * (0.26 + 0.3 * high)) * like.churn;
+        deep[0] -= ((0.5 + own).max(0.) * (0.12 + 0.46 * high) + (0.8 - thread) * (0.15 + 0.51 * high)) * like.churn;
         deep
     };
     let fill = |lo: V3, hi: V3, wide: f32| -> Boxes {
         let n3: [usize; 3] = std::array::from_fn(|k| ((hi[k] - lo[k]) / wide).ceil() as usize + 1);
         let mut v = vec![[-1f32, 1., 0.]; n3[0] * n3[1] * n3[2]];
         v.par_chunks_mut(n3[0] * n3[1]).enumerate().for_each(|(k, layer)| layer.iter_mut().enumerate().for_each(|(i, out)| *out = deep([lo[0] + ((i % n3[0]) as f32 + 0.5) * wide, lo[1] + ((i / n3[0]) as f32 + 0.5) * wide, lo[2] + (k as f32 + 0.5) * wide])));
+        // Its thinnest sheets are no thinner than a box, or they would show the boxes.
+        for step in [1, n3[0], n3[0] * n3[1]] {
+            let was: Vec<f32> = v.par_iter().map(|d| d[0]).collect();
+            v.par_iter_mut().enumerate().for_each(|(i, d)| if i >= step && i + step < was.len() { d[0] = 0.5 * was[i] + 0.25 * (was[i - step] + was[i + step]) });
+        }
         Boxes { lo, wide, n: n3, v }
     };
     let room = |lo: V3, hi: V3| (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]);
@@ -284,7 +293,7 @@ fn torn(n: &Now, axis: &Axis, tall: f32) -> Boxes {
     }
     let px = n.pixel(add(n.mid().at[0], [0., 0., a.size * 0.5])) / a.size;
     // No finer than that shows; a film's cells are small.
-    fill(lo, hi, (px * 1.6).clamp(1. / 240., 1. / 40.).max((room(lo, hi) / 2.6e6).cbrt()))
+    fill(lo, hi, (px * 1.6).clamp(1. / 240., 1. / 40.).max((room(lo, hi) / 5e6).cbrt()))
 }
 
 /// What a stretch of a torn one looks like, and how much of it there is to a metre: soot that glows and hides what is behind
@@ -297,16 +306,17 @@ fn soot(ramp: &[V3; 3], from: f32, [d, u, thread]: Deep) -> ([f32; 3], f32) {
     }
     let mid = 0.5 * (d + from);
     let over = |at: f32, w: f32| { let (a, b) = ((from - at) / w, (d - at) / w); if (b - a).abs() < 0.05 { (-((mid - at) / w).powi(2)).exp() } else { 0.886_227 * (erf(b) - erf(a)) / (b - a) } };
-    // It burns where the wood's gas meets the air: a skin of fire, folded, and little within it. Threads of it lie close.
+    // It burns where the wood's gas meets the air: a skin of fire, folded, with threads of it close within.
     let (sheet, inner) = (over(0.1, 0.06), over(0.27, 0.11));
-    let full = step(0., 0.3, mid);
+    let (full, heart) = (step(0., 0.3, mid), step(0.22, 0.55, mid));
     let close = thread * thread;
-    let (low, foot) = (1. - step(0.3, 1.05, u), step(-0.02, 0.2, u));
-    let much = (7. * sheet + 9. * inner * close + full * (0.4 + 5. * close * close)) * (0.4 + 0.6 * low) * foot;
-    // Red where it is thin and goes out, yellow in its body, all but white in its heart; brighter by far where it is hotter.
-    let hot = (0.1 + 0.22 * full + 0.5 * close * full + 0.22 * step(0.3, 0.8, mid)) * (0.3 + 0.7 * low);
-    let (a, b) = (step(0.08, 0.5, hot), step(0.42, 1., hot));
-    (std::array::from_fn(|k| { let c = 1.3 * ramp[2][k] + (2.4 * ramp[1][k] - 1.3 * ramp[2][k]) * a; c + (5. * ramp[0][k] - c) * b }), much)
+    let (low, foot) = (1. - step(0.2, 0.95, u), step(-0.04, 0.2, u));
+    // Low down in its middle there is so much of it that nothing is seen through; its licks are thin.
+    let much = (5. * sheet * (0.45 + 0.55 * close) + 9. * inner * close + full * (0.3 + 6. * close * close) + 80. * heart * low) * (0.3 + 0.7 * low) * foot;
+    // Deep red where it is thin and goes out, orange in its body, white only in its heart near the fuel.
+    let hot = 0.03 + (0.4 + 0.6 * foot) * (0.16 * full + 0.42 * close * full + 0.2 * heart) * (0.35 + 0.65 * low) + 0.42 * heart * low * foot * (0.35 + 0.65 * close);
+    let (a, b) = (step(0.05, 0.4, hot), step(0.5, 1.12, hot));
+    (std::array::from_fn(|k| { let c = 0.75 * ramp[2][k] + (2.1 * ramp[1][k] - 0.75 * ramp[2][k]) * a; c + (6. * ramp[0][k] - c) * b }), much)
 }
 
 /// What a place of it gives, how much, and how much it hides.
@@ -421,7 +431,7 @@ fn burning(n: &Now, (axis, boxes): &(Axis, Option<Arc<Boxes>>), blue: V3) -> (Ba
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows, smoky: false }, foot)
+    (Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows }, foot)
 }
 
 /// Its colours as they have to be to look right on what it is shown on.
@@ -441,6 +451,7 @@ pub fn flame(n: &Now) -> Glow {
     if let Some(b) = bed(n, foot, seen(n)) {
         g.balls.insert(0, b);
     }
+    g.chars.extend(chars(n, foot, seen(n)));
     if a.smoke > 0. {
         g.balls.push(smoke(n, &shape.0, foot));
     }
@@ -499,11 +510,18 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
             *out = [thick / (1. + if still { 3. } else { 1.2 } * gone), z, 0.];
         }
     });
-    let b = Arc::new(Boxes { lo, wide, n: n3, v });
+    let (much, warm) = (a.smoke * if still { 9. } else { 5. / (like.slim + like.base) }, a.ramp[1]);
+    veiled(foot, h, n.speed(0), [[0.11; 3], warm], much, Boxes { lo, wide, n: n3, v })
+}
+
+/// Smoke or dust that lies in boxes, in heights of `h` from its foot: how thick it is at a place, and how high over a fire,
+/// which says how much of the light of a fire gets to it: `lit` is what it shows without and what with that. `much`: what a height of it hides.
+pub(super) fn veiled(foot: V3, h: f32, speed: V3, lit: [V3; 2], much: f32, boxes: Boxes) -> Ball {
+    let (lo, hi, wide) = (boxes.lo, boxes.hi(), boxes.wide);
+    let b = Arc::new(boxes);
     let mid = mul(add(lo, hi), 0.5);
     let round = len(sub(hi, mid));
-    let (much, warm) = (a.smoke * if still { 9. } else { 5. / (like.slim + like.base) }, a.ramp[1]);
-    let made_of = told(a.ramp, Fire { smoke: true, lo, hi, mid, round, much, r: 0., blue: [0.; 3], much_blue: 0., axis: axis.clone(), boxes: Some(b.clone()) });
+    let made_of = told([lit[0], lit[1], [0.; 3]], Fire { smoke: true, lo, hi, mid, round, much, r: 0., blue: [0.; 3], much_blue: 0., axis: Axis([[0.; 3]; 33]), boxes: Some(b.clone()) });
     let paint = move |p: &Pass| -> [f32; 4] {
         let o = add(mul(p.o, round), mid);
         let (mut t0, mut t1) = (0f32, p.far * round);
@@ -524,12 +542,12 @@ fn smoke(n: &Now, axis: &Axis, foot: V3) -> Ball {
             let kept = (-thick * much * go).exp();
             // Lit from below by what it comes from.
             let near = 0.5 / (1. + (z - 0.7).max(0.).powi(2) * 3.);
-            (0..3).for_each(|j| out[j] += (0.11 + warm[j] * near) * lets * (1. - kept));
+            (0..3).for_each(|j| out[j] += (lit[0][j] + lit[1][j] * near) * lets * (1. - kept));
             lets *= kept;
         }
         [out[0], out[1], out[2], 1. - lets]
     };
-    Ball { at: add(foot, mul(mid, h)), speed: n.speed(0), r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows: vec![], smoky: true }
+    Ball { at: add(foot, mul(mid, h)), speed, r: round * h, reach: 1., paint: Arc::new(paint), own: made_of, glows: vec![] }
 }
 
 /// What it throws up: bits that glow, sway and go out.

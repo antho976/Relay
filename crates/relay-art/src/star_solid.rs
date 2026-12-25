@@ -333,6 +333,15 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         warped(this, "bend", 0., &args.items, &kwargs)
     }
 
+    /// Blown open from within, for a drum, can or barrel an explosion went off in: its lid gone, its side torn into `petals`
+    /// strips from `start` (a share of its height) up, bent out by about `open` degrees.
+    fn burst<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
+        let b = bind("burst", &["open", "petals", "start", "seed"], 0, &args.items, &kwargs)?;
+        let open = b.f64("open", 95.)?;
+        if !(5. ..=170.).contains(&open) { anyhow::bail!("burst() `open` is 5 to 170 degrees, is {open}") }
+        Ok(step(Solid::Burst { of: shape_of(this, "burst")?, torn: crate::burst::Torn { open, petals: b.uint("petals", 7, 2)?.min(40), start: share(&b, "start", 0.35)?, seed: seed(&b)? } }))
+    }
+
     /// Turned by `amount` degrees more and more along `axis`.
     fn twist<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
         warped(this, "twist", 0., &args.items, &kwargs)
