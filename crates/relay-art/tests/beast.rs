@@ -173,10 +173,11 @@ fn a_beast_is_painted_where_it_is() {
     assert!(found.is_empty(), "{found:?}");
     let uv = f.mesh.v2s("uv").unwrap();
     let (side, png) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
-    // The mean colour of the triangles whose first point is there.
+    // The mean colour of its skin's triangles whose first point is there: its coat's layers and strips have pictures of their own.
+    let mat = f.mesh.u32s("mat").unwrap();
     let mean = |on: &dyn Fn(V3) -> bool| -> [f32; 3] {
         let (mut sum, mut n) = ([0f32; 3], 0f32);
-        for t in 0..f.mesh.faces() {
+        for t in (0..f.mesh.faces()).filter(|t| !f.hairy.contains(&f.mats[mat[*t] as usize])) {
             if !on(f.mesh.positions[f.mesh.face_verts(t)[0] as usize]) { continue }
             let c: [usize; 2] = std::array::from_fn(|k| { let x = (0..3).map(|i| uv[t * 3 + i][k]).sum::<f32>() / 3.; ((if k == 1 { 1. - x } else { x } * side as f32) as usize).min(side - 1) });
             let a = len(f.mesh.face_normal_raw(t));

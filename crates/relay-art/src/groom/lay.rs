@@ -125,7 +125,7 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
             // One lock here and one there: the layers under them are the coat.
             if luck(g.seed, *i, 122) < 0.35 { let at = seeds[*i as usize].0; grid.about(at, wide, |k| if len(sub(seeds[k as usize].0, at)) < 0.7 * wide { done[k as usize] = true }); continue }
             // Long hair has broader strips, or a mane would be of threads.
-            let w = wide.max(long[seeds[*i as usize].1 as usize] / 12.);
+            let w = wide.max(long[seeds[*i as usize].1 as usize] / 16.);
             let (raw, of) = through(*i as usize, LONG * w);
             let mut raw = raw;
             // From strand to strand it goes to and fro: in so few pieces each of those turns would be a corner.
@@ -212,7 +212,7 @@ pub fn strips(g: &Groom, p: &Posed, tris: usize) -> Vec<Strip> {
 
 /// Locks beside each other in a row, and hairs seen in one.
 const LOCKS: usize = 3;
-const STREAKS: usize = 11;
+const STREAKS: usize = 17;
 
 /// The picture of a strip: its hairs' colours in `rows` of small locks, one behind the other. Drawn hair by hair, a
 /// copy of it 8 pixels wide would be one flat blade: so each lock has a width and a shade of its own.
@@ -252,13 +252,13 @@ pub fn sheet(g: &Groom, hairs: &[u32], rows: u32, seed: u32, size: (usize, usize
                 let from = if row == 0 { 0. } else { ((row as f32 + 0.9 * (own(8) - 0.6)) * step).max(0.) };
                 let end = (long * if deep { mix(0.62, 0.86, own(3)) } else { mix(0.60, 1.02, own(3)) }).min(h - from);
                 let (half, aside) = (room * mix(0.36, 0.52, own(4)), room * 1.4 * (own(5) - 0.5));
-                let shade = if deep { 0.70 } else { mix(0.72, 1.16, own(6)) };
+                let shade = if deep { 0.78 } else { mix(0.84, 1.10, own(6)) };
                 // Of one colour for the most part, or all locks would be the same mixture of all of them.
                 let main = any(own(7));
                 for j in 0..STREAKS {
                     // Not from one side to the other, or each would lie on the one before.
                     let j = j * 5 % STREAKS;
-                    let hair = |i: u32| luck(seed, 4096 + row * 512 + (k * 16 + j) as u32 + if deep { 256 } else { 0 }, i);
+                    let hair = |i: u32| luck(seed, 4096 + row * 512 + (k * 32 + j) as u32 + if deep { 256 } else { 0 }, i);
                     let s = (j as f32 + 0.5) / STREAKS as f32 * 2. - 1.;
                     // It comes out from under the row before it, is broadest at a third, and draws in to its point.
                     let wide = |t: f32| mix(0.12, 1., ease(t / if row == 0 { 0.24 } else { 0.42 })) * (1. - 0.96 * t.powf(1.3));

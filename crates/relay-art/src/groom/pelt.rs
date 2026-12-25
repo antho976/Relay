@@ -336,7 +336,7 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
                 // It ends where no hair grows: the layers get thinner one after the other from the outmost in.
                 let much = h.map_or(0., |h| h.much);
                 let cut = 1. - much * (1. - t);
-                let deep = mix(0.36, 1.04, t.powf(0.8)) / MEAN;
+                let deep = mix(0.48, 1.04, t.powf(0.8)) / MEAN;
                 let c = mul(among(h.map_or(g.look.color, |h| h.tone)), deep);
                 top = c.iter().fold(top, |a, b| a.max(*b));
                 p.tone.push([c[0], c[1], c[2], if much <= 0. { 0. } else { 0.5 / (0.5 + 0.5 * cut) }]);

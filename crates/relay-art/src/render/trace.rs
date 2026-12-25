@@ -82,8 +82,6 @@ fn weigh(a: f32, b: f32) -> f32 {
 
 /// What the mesh's colour says at a place.
 #[inline]
-fn marks(f: &super::scene::Face, m: &Met) -> V3 { let [x, y, z, _] = marks4(f, m); [x, y, z] }
-
 fn marks4(f: &super::scene::Face, m: &Met) -> [f32; 4] {
     let w = 1. - m.u - m.v;
     std::array::from_fn(|k| (f.color[0][k] as f32 * w + f.color[1][k] as f32 * m.u + f.color[2][k] as f32 * m.v) / 255.)
