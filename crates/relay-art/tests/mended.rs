@@ -247,8 +247,8 @@ fn all_mistakes_are_told_at_once() {
 fn the_first_page_names_every_topic() {
     let page = Service::new(Engine::default()).handle(&json!({"op": "spec"}))["text"].as_str().unwrap().to_string();
     assert!(!page.contains("{topics}"));
-    for t in relay_art::spec::TOPICS.replace(" or ", ", ").split(", ") { assert!(page.contains(t.trim()), "{t}") }
-    for t in ["materials", "covers", "water", "places", "sky", "effects"] { assert!(page.contains(&format!("{t} (")), "{t}") }
+    // "core" is the page itself.
+    for t in relay_art::spec::TOPICS.replace(" or ", ", ").split(", ").filter(|t| *t != "core") { assert!(page.contains(&format!("{} (", t.trim())), "{t}") }
     assert!(page.len() / 4 < 1500, "{} characters", page.len());
 }
 
