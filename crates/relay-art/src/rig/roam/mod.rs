@@ -265,6 +265,9 @@ fn v_of(v: Option<f64>) -> String { v.map_or(String::new(), |v| if v < 1e6 { for
 
 /// A move put into a clip: all of it, or on from where the clip has come to.
 pub fn go(f: &Figure, c: &mut Clip, r: &Roam, fresh: bool, first: Option<Vec<Trs>>, last: Option<Vec<Trs>>) -> Result<(), String> {
+    if r.how == How::Fly && crate::life::flight::is(f) { return crate::life::flight::fly(f, c, r, fresh) }
+    if r.how == How::Swim && (crate::life::swim::is(f) || crate::life::swim::SWIMS.contains(&r.part.as_str())) { return crate::life::swim::swim(f, c, r, fresh) }
+    if crate::life::crawl::stands(f) && !super::beast::motion::flies(f) { return Err("it has no wings, arms or fins for that: one on many legs has walk(), turn() and idle()".into()) }
     if r.how == How::Fly && super::beast::motion::flies(f) { return super::beast::motion::fly(f, c, r, fresh) }
     let d = Doll::new(f)?;
     // No more than there is any sense in, and than there is room for.

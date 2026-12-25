@@ -171,13 +171,19 @@ pub fn beast_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<crate::rig:
     on(v, eval, |f, _| Ok(f.beast.as_deref().cloned()))
 }
 
+/// The same of a bird, a fish, a spider or a skeleton.
+pub fn life_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<crate::life::LifeRecipe>> {
+    if v.downcast_ref::<FigureHandle>().is_none() { return Ok(None) }
+    on(v, eval, |f, _| Ok(f.life.as_deref().cloned()))
+}
+
 /// A figure as far as it is made, as something its clothes can lie on; none when `v` is no figure.
 pub fn body_of(v: Value, eval: &Evaluator) -> anyhow::Result<Option<Shape>> {
     if v.downcast_ref::<FigureHandle>().is_none() {
         return Ok(None);
     }
     let mut r = on(v, eval, |f, _| Ok(f.clone()))?;
-    if r.base.is_none() && r.human.is_none() && r.beast.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
+    if r.base.is_none() && r.human.is_none() && r.beast.is_none() && r.life.is_none() && r.lumps.is_empty() && r.parts.is_empty() {
         anyhow::bail!("{} has no body yet for cloth to lie on: make it first", r.name);
     }
     // Nothing that does not change its shape: the cloth would fall again for a clip or a moved line.
@@ -394,13 +400,14 @@ fn figure_methods(builder: &mut MethodsBuilder) {
 
     /// An animal or a monster made whole, skeleton and skin, as human() makes a person: "wolf", "horse", ... `height` is at the withers. `bulk`, `muscle` and `age` are 0 to 1, the rest shares of the kind's usual. What cap() and egg() add melts into it.
     fn beast<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let b = crate::star_beast::beast(&bind("beast", crate::star_beast::NAMES, 1, &args.items, &kwargs)?)?;
+        let life = crate::star_life::of(&args.items, &kwargs).map(|k| crate::star_life::life(k, &args.items, &kwargs)).transpose()?;
+        let b = if life.is_some() { None } else { Some(crate::star_beast::beast(&bind("beast", crate::star_beast::NAMES, 1, &args.items, &kwargs)?)?) };
         on(this, eval, |f, span| {
             if f.base.is_some() || !f.bones.is_empty() || !f.lumps.is_empty() {
                 anyhow::bail!("beast() comes first: it makes the skeleton and the skin, and {} already has some", f.name);
             }
-            f.bones = crate::star_beast::bones(&b, &span)?;
-            f.beast = Some(Box::new(b));
+            if let Some(r) = life { (f.bones, f.life) = (crate::star_life::bones(&r, &span)?, Some(Box::new(r))) }
+            if let Some(b) = b { (f.bones, f.beast) = (crate::star_beast::bones(&b, &span)?, Some(Box::new(b))) }
             Ok(())
         })?;
         Ok(this)

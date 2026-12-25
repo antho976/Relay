@@ -136,10 +136,13 @@ pub fn clip(f: &Figure, r: &ClipRecipe, done: &[Clip], files: &Files) -> Result<
             }
         }
         if let (None, Act::Walk(w)) = (&c, act) {
-            c = Some(still(f, r, if w.path.is_empty() { stride(f, w).map_err(say)? / w.speed * turning::beats(w) } else { along_path(f, w).map_err(say)?.1 }));
+            c = Some(still(f, r, if crate::life::crawl::is(f, w) { crate::life::crawl::seconds(f, w).map_err(say)? } else if w.path.is_empty() { stride(f, w).map_err(say)? / w.speed * turning::beats(w) } else { along_path(f, w).map_err(say)?.1 }));
         }
         if let (None, Act::Turn { by, .. }) = (&c, act) {
+            let many = crate::life::crawl::spun(*by);
+            if crate::life::crawl::is(f, &many) { c = Some(still(f, r, crate::life::crawl::seconds(f, &many).map_err(say)?)) } else {
             c = Some(still(f, r, turning::beats(&on_the_spot(*by)) * 0.95 * (gait(f, &on_the_spot(*by)).map_err(say)?.2 / 0.86).sqrt()));
+            }
         }
         let c = c.as_mut().ok_or_else(|| say("say how long the clip is, clip(name, seconds), or start it with use()".into()))?;
         c.stage = stage.clone();
@@ -651,6 +654,8 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             let held = held(f, c, &acts[..nth], &[]).into_iter().map(|h| (h.line[0], h.by)).filter(|h| !parts.iter().any(|p| f.joints[h.0].name == *p || p == "hands" && moved::plain(&f.joints[h.0].name).starts_with("hand_"))).collect();
             touch::touch(f, c, &touch::Touch { parts, start: *start as f32, end: end.unwrap_or(whole) as f32, fade: fade.map_or(0.25 * size.sqrt(), |x| x as f32), held })?;
         }
+        Act::Walk(w) if crate::life::crawl::is(f, w) => crate::life::crawl::walk(f, c, w)?,
+        Act::Turn { by, .. } if crate::life::crawl::is(f, &crate::life::crawl::spun(*by)) => crate::life::crawl::walk(f, c, &crate::life::crawl::spun(*by))?,
         Act::Walk(w) if turning::Plan::needed(w) => {
             let w = &if w.path.is_empty() { (**w).clone() } else { along_path(f, w)?.0 };
             let stand = |s: &Option<String>| s.as_ref().map(|n| stood(f, w, n, done)).transpose();
@@ -659,7 +664,7 @@ fn work(f: &Figure, c: &mut Clip, nth: usize, acts: &[(Act, NoSpan)], done: &[Cl
             let ground = match &w.over { Some(names) => super::roam::ground::Ground::scene(&c.stage, names)?, None => super::roam::ground::Ground::slope(w.slope) };
             turning::go(f, c, &turning::Plan { walk: w, turn: w.turn, start: stand(&w.start)?, stop: stand(&w.stop)?, ground })?;
         }
-        Act::Walk(w) => walk(f, c, w)?,
+        Act::Walk(w) => walk(f, c, &crate::life::flight::walks(f, w))?,
         Act::Turn { by, stand } => {
             let w = on_the_spot(*by);
             let p = stood(f, &w, stand, done)?;

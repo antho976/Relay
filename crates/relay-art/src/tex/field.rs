@@ -158,6 +158,8 @@ pub enum Field {
     /// A sine of that many metres, 0 to 1.
     Wave { of: Box<Field>, period: f64 },
     Pow { of: Box<Field>, by: f64 },
+    /// Scales in rows: how many round, how many along, and what of the one on top.
+    Shingle { of: [Box<Field>; 2], is: super::shingle::Is },
 }
 
 impl std::ops::Add for Field {
@@ -235,6 +237,7 @@ impl Field {
             Field::Noise(p) => f(p),
             Field::Op { of, .. } => of.iter_mut().for_each(|x| x.patterns(f)),
             Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.patterns(f),
+            Field::Shingle { of, .. } => of.iter_mut().for_each(|x| x.patterns(f)),
             _ => {}
         }
     }
@@ -245,6 +248,7 @@ impl Field {
         match self {
             Field::Op { of, .. } => of.iter().for_each(|x| x.each(f)),
             Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => of.each(f),
+            Field::Shingle { of, .. } => of.iter().for_each(|x| x.each(f)),
             _ => {}
         }
     }
@@ -789,6 +793,12 @@ impl Field {
                 of.run(b, s, out);
                 let by = *by as f32;
                 out.iter_mut().for_each(|x| *x = x.max(0.).powf(by));
+            }
+            Field::Shingle { of, is } => {
+                let (mut u, mut v) = (vec![0.; n], vec![0.; n]);
+                of[0].run(b, s, &mut u);
+                of[1].run(b, s, &mut v);
+                super::shingle::run(*is, &u, &v, out);
             }
         }
     }

@@ -351,6 +351,7 @@ fn stands(g: &[Trs], d: &Doll, base: &Base, style: &str) -> Option<&'static str>
 /// All of the acts one after another at the end of a clip, or as one of its own (`fresh`). `first`: the pose it begins from, when it goes on from something.
 pub fn play(f: &Figure, c: &mut Clip, plays: &[Play], fresh: bool, long: bool, first: Option<Vec<Trs>>) -> Result<(), String> {
     if beast::is(f) { return beast::play(f, c, plays, fresh, long, first) }
+    if crate::life::crawl::stands(f) { return crate::life::crawl::idle(f, c, plays, fresh, long) }
     if let Some(p) = plays.iter().find(|p| p.what == What::Strike && beast::STRIKES.contains(&p.kind.as_str()) || p.what == What::Gesture && beast::GESTURES.contains(&p.kind.as_str())) { return Err(format!("{:?} is for a body on four legs, with forefeet", p.kind)) }
     let d = Doll::new(f)?;
     // Where it stands: as it stood, or at the middle.

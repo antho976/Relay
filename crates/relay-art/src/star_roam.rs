@@ -87,12 +87,12 @@ pub fn clip_roams(builder: &mut MethodsBuilder) {
         Ok(this)
     }
 
-    /// In water, whose surface is at the chin of one who stands: round and round on the spot "tread", "crawl", "breast" and "under"; `speed` in m/s. Once: "dive" from an edge `high` metres over it, into "under".
+    /// In water, whose surface is at the chin of one who stands: round and round on the spot "tread", "crawl", "breast" and "under"; `speed` in m/s. Once: "dive" from an edge `high` metres over it, into "under". A fish has "cruise", "dart" and "hover".
     fn swim<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Named<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let b = bind("swim", &["how", "speed", "seconds", "high", "start", "stop", "travel"], 1, &args.items, &kwargs)?;
         let how = b.string("how", "")?;
-        word(&how, &["tread", "crawl", "breast", "under", "dive"], "swim()")?;
-        let own: &[&str] = match how.as_str() { "tread" => &["seconds"], "dive" => &["high", "start"], _ => &["speed", "travel"] };
+        word(&how, &["tread", "crawl", "breast", "under", "dive", "cruise", "dart", "hover"], "swim()")?;
+        let own: &[&str] = match how.as_str() { "tread" => &["seconds"], "dive" => &["high", "start"], "hover" => &["seconds"], _ => &["speed", "travel"] };
         only(&b, "swim", &how, &["speed", "seconds", "high", "start", "stop", "travel"], own)?;
         let mut r = told(&b, How::Swim)?;
         r.high = b.get("high").map(|_| b.f64("high", 0.)).transpose()?.map(|v| v.max(0.));

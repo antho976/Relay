@@ -226,7 +226,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
     let person = match (&r.human, &r.beast) {
         (Some(h), _) => Some(super::human::figure::groups(h, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
         (_, Some(b)) => Some(super::human::figure::beast(b, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))?),
-        _ => None,
+        _ => r.life.as_ref().map(|l| super::human::figure::life(l, r, &f, &lumps, &mut slot).map_err(|e| fault(&r.span, e))).transpose()?,
     };
     if let Some(w) = &person {
         for (k, m) in w.meshes.iter().enumerate() {
