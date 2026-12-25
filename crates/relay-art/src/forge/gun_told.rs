@@ -24,7 +24,7 @@ Its origin is where the right hand closes on the grip; muzzle to -Y, up +Z, its 
 
 g = forge.gun("revolver", grip="ivory")   the same as a kit that does not move: a.add(g); a.texture(forge.paint(g)); a.done()
 In a hand, on a figure with a body: f.socket("grip_r", "hand_r"); f.add(g, at="grip_r"); f.grip("hand_r", g); f.grip("hand_l", g). The first has
-its grip, the finger on the trigger and the barrel straight ahead; the other what is ahead of it. Its texture() takes forge.paint(g)'s materials
+its grip, the finger on the trigger and the barrel straight ahead; the other what is ahead of it (a flintlock is for one hand). Its texture() takes forge.paint(g)'s materials
 beside its own. In a game, hang SK_ at the hand by its origin.
 Its numbers and signs are made up, by the seed; wear leaves soot at the muzzle.
 Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear Stone, those it has. Glass, Dot and Glow stay

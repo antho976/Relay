@@ -88,11 +88,15 @@ pub fn marks(g: &Gun, b: &Bench, from: Q) -> Vec<Marked> {
         "rifle" => {
             put("Steel", How::Struck, &serial, [141., 13.8, -24.], 3.8);
             put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [138., 12.7, -34.6], 4.4);
+            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [138., -12.7, -34.6], 4.4);
+            put("Steel", How::Struck, &format!("{}", n % 1000), [138., -12.7, -52.], 4.4);
             put("Steel", How::White, "S", [68., 12.6, -16.4], 3.2);
             put("Steel", How::Red, "F", [68., 12.6, -26.], 3.2);
         }
         "smg" => {
             put("Steel", How::Struck, &serial, [66., 16., -0.9], 3.0);
+            put("Steel", How::Struck, &format!("LOT {}", n % 97 + 3), [66., -16., -0.9], 3.0);
+            put("Polymer", How::Struck, &format!("{}", n % 1000), [96., -14., -20.], 4.2);
             put("Polymer", How::White, "S", [73., 14., -18.6], 3.0);
             put("Polymer", How::Red, "F", [73., 14., -24.], 3.0);
         }
