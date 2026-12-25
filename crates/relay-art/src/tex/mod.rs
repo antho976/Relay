@@ -21,6 +21,7 @@ pub mod pack;
 pub mod paint;
 pub mod planks;
 pub mod shot;
+pub mod rim;
 pub mod sewn;
 pub mod shelf;
 pub mod skin;

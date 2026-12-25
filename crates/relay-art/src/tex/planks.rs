@@ -25,7 +25,38 @@ pub struct Plank {
     flat: bool,
     /// Grooves cut into it across its second and third way, where its maker had one board end.
     grooves: [Vec<f32>; 2],
+    /// Where its middle runs when it is bent, as a stock or a handle cut from wood grown so: the grain goes along that.
+    bend: Option<Bend>,
     seed: u32,
+}
+
+/// A bent middle: its places, how far along each is, and what the bend goes round.
+#[derive(Debug, Clone)]
+struct Bend { at: Vec<V3>, far: Vec<f32>, round: V3 }
+
+impl Bend {
+    /// The nearest place of the middle: how far along, itself, and the way it runs there.
+    fn near(&self, p: V3) -> (f32, V3, V3) {
+        let last = self.at.len() - 2;
+        let mut best = (f32::MAX, 0., [0.; 3], 0, 0.);
+        for i in 0..=last {
+            let (a, d) = (self.at[i], sub(self.at[i + 1], self.at[i]));
+            let t = dot(sub(p, a), d) / dot(d, d).max(1e-12);
+            // It goes on past both its ends.
+            let t = if i == 0 { t.min(1.) } else if i == last { t.max(0.) } else { t.clamp(0., 1.) };
+            let q = add(a, mul(d, t));
+            let e = sub(p, q);
+            if dot(e, e) < best.0 { best = (dot(e, e), self.far[i] + t * (self.far[i + 1] - self.far[i]), q, i, t) }
+        }
+        let way = |i: usize| unit(sub(self.at[(i + 1).min(last + 1)], self.at[i.saturating_sub(1)]));
+        let t = best.4.clamp(0., 1.);
+        (best.1, best.2, unit(add(mul(way(best.3), 1. - t), mul(way(best.3 + 1), t))))
+    }
+
+    fn axes(&self, p: V3) -> [V3; 3] {
+        let t = self.near(p).2;
+        [t, self.round, unit(cross(t, self.round))]
+    }
 }
 
 /// Where a place is in its board.
@@ -66,6 +97,9 @@ pub fn on_sheet(p: V3, tile: f32, w: f64, seed: u32) -> At {
 }
 
 impl Plank {
+    /// Its three ways where it is at `p`: a bent one's turn with it.
+    pub fn axes_at(&self, p: V3) -> [V3; 3] { self.bend.as_ref().map_or(self.axes, |b| b.axes(p)) }
+
     /// The way its grain runs on a side that faces so.
     pub fn along(&self, n: V3) -> V3 {
         if !self.cut && self.side(n) == 0 { self.axes[1] } else { self.axes[0] }
@@ -78,14 +112,19 @@ impl Plank {
     }
 
     /// Whether the grain comes out of a face there: 0 to 1.
-    pub fn end(&self, n: V3) -> f32 {
+    pub fn end(&self, p: V3, n: V3) -> f32 {
         if !self.cut { return 0. }
-        let t = ((dot(n, self.axes[0]).abs() - 0.6) / 0.25).clamp(0., 1.);
+        let t = ((dot(n, self.axes_at(p)[0]).abs() - 0.6) / 0.25).clamp(0., 1.);
         t * t * (3. - 2. * t)
     }
 
     /// Where a place is in its board, boards being `w` wide.
     pub fn at(&self, p: V3, n: V3, w: f64) -> At {
+        if let Some(b) = &self.bend {
+            let (far, q, t) = b.near(p);
+            let (d, own) = (sub(p, q), hash(0, 7, 4, self.seed));
+            return At { p: [far + share(own) * 7., dot(d, b.round), dot(d, unit(cross(t, b.round)))], seed: own, off: f32::MAX }
+        }
         let d = sub(p, self.mid);
         let q = self.axes.map(|a| dot(d, a));
         // Along, across, out: and how far it goes across.
@@ -188,7 +227,54 @@ fn one(m: &Mesh, faces: &[u32], i: u32) -> Plank {
     let is_flat = share > if size[1] < 1.5 * size[2] { 0.62 } else { 0.35 };
     let cut = !is_flat || size[2] <= 0.12 || (size[1] <= 0.36 && size[0] >= 2.2 * size[1]);
     let grooves = [1, 2].map(|k| if is_flat && size[k] > 0.10 && (k == 1 || !cut) { grooves(&each, axes[k], spans[k].0, size, k) } else { Vec::new() });
-    Plank { mid, axes, size, cut, flat: is_flat, grooves, seed: hash(i as i32, 11, 5, 77) }
+    let bend = if share > 0.75 { None } else { bent(m, faces) };
+    Plank { mid, axes, size, cut: cut || bend.is_some(), flat: is_flat, grooves, bend, seed: hash(i as i32, 11, 5, 77) }
+}
+
+/// The middle of a long thing, when it bends: over 30 degrees from one end to the other. Found by walking its skin from its
+/// farthest end, so that it may turn back on itself.
+fn bent(m: &Mesh, faces: &[u32]) -> Option<Bend> {
+    const PARTS: usize = 14;
+    let key = |v: u32| m.positions[v as usize].map(|x| (x as f64 * 2e4).round() as i64);
+    let mut of = std::collections::HashMap::new();
+    let mut at: Vec<V3> = Vec::new();
+    let tris: Vec<Vec<usize>> = faces.iter().map(|f| m.face_verts(*f as usize).iter().map(|v| *of.entry(key(*v)).or_insert_with(|| { at.push(m.positions[*v as usize]); at.len() - 1 })).collect()).collect();
+    let mut next: Vec<Vec<(usize, f32)>> = vec![Vec::new(); at.len()];
+    for t in &tris { for k in 0..t.len() { let (a, b) = (t[k], t[(k + 1) % t.len()]); let d = sub(at[a], at[b]); let d = dot(d, d).sqrt(); next[a].push((b, d)); next[b].push((a, d)) } }
+    let walk = |from: usize| {
+        let mut far = vec![f32::MAX; at.len()];
+        far[from] = 0.;
+        let mut todo = std::collections::BinaryHeap::from([(std::cmp::Reverse(0u32), from)]);
+        while let Some((std::cmp::Reverse(d), v)) = todo.pop() {
+            let d = f32::from_bits(d);
+            if d > far[v] { continue }
+            for (w, l) in &next[v] { if d + l < far[*w] { far[*w] = d + l; todo.push((std::cmp::Reverse((d + l).to_bits()), *w)) } }
+        }
+        far
+    };
+    let most = |far: &[f32]| (0..far.len()).filter(|i| far[*i] < f32::MAX).max_by(|a, b| far[*a].total_cmp(&far[*b])).unwrap_or(0);
+    let far = walk(most(&walk(0)));
+    let long = far[most(&far)];
+    if long <= 0. { return None }
+    let mut sums = [([0.; 3], 0f32); PARTS];
+    for (t, f) in tris.iter().zip(faces) {
+        let k = 1. / t.len() as f32;
+        // By its corners, as a long face goes through several parts.
+        for v in t { let s = &mut sums[((far[*v] / long * PARTS as f32) as usize).min(PARTS - 1)]; let w = m.face_area(*f as usize) * k; *s = (add(s.0, mul(at[*v], w)), s.1 + w) }
+    }
+    let mut line: Vec<V3> = sums.iter().filter(|s| s.1 > 0.).map(|s| mul(s.0, 1. / s.1)).collect();
+    if line.len() < 5 { return None }
+    for _ in 0..2 { let had = line.clone(); for i in 1..line.len() - 1 { line[i] = add(mul(had[i], 0.5), mul(add(had[i - 1], had[i + 1]), 0.25)) } }
+    let n = line.len();
+    let (a, b) = (unit(sub(line[2], line[0])), unit(sub(line[n - 1], line[n - 3])));
+    let round = cross(a, b);
+    if dot(a, b) > 0.866 || dot(round, round) < 0.02 { return None }
+    let mut to = vec![0f32];
+    for w in line.windows(2) { let d = sub(w[1], w[0]); to.push(to[to.len() - 1] + dot(d, d).sqrt()) }
+    // A ball or a lump has no way that it goes: its middle is short beside how far its skin is from it.
+    let bend = Bend { at: line, far: to, round: unit(round) };
+    let off = at.iter().map(|p| { let d = sub(*p, bend.near(*p).1); dot(d, d).sqrt() }).sum::<f32>() / at.len() as f32;
+    (bend.far[n - 1] > 6. * off).then_some(bend)
 }
 
 /// Grooves cut across a way: places where walls that look either way along it stand close together all round the thing.
@@ -234,13 +320,26 @@ mod tests {
     #[test]
     fn a_board_ends_in_rings_and_a_chest_in_boards() {
         let board = only([1.2, 0.2, 0.03]);
-        assert!(board.cut && board.end([1., 0., 0.]) == 1. && board.end([0., 0., 1.]) == 0.);
+        assert!(board.cut && board.end([0.; 3], [1., 0., 0.]) == 1. && board.end([0.; 3], [0., 0., 1.]) == 0.);
         assert_eq!(board.at([0., 0.02, 0.015], [0., 0., 1.], WIDE).off, f32::MAX, "one board has no line in it");
         let chest = only([0.8, 0.48, 0.36]);
-        assert!(!chest.cut && chest.end([1., 0., 0.]) == 0.);
+        assert!(!chest.cut && chest.end([0.; 3], [1., 0., 0.]) == 0.);
         assert!(dot(chest.along([1., 0., 0.]), [0., 1., 0.]).abs() > 0.99, "its end wall's boards lie across it");
         let post = only([0.2, 0.2, 2.4]);
-        assert!(post.cut && post.end([0., 0., 1.]) == 1.);
+        assert!(post.cut && post.end([0.; 3], [0., 0., 1.]) == 1.);
+    }
+
+    #[test]
+    fn grain_goes_round_a_bend_with_the_wood() {
+        // A round bar that turns through a quarter circle.
+        let (n, k) = (24, 12);
+        let mut p: Vec<V3> = Vec::new();
+        for i in 0..=n { let (s, c) = (i as f32 / n as f32 * std::f32::consts::FRAC_PI_2).sin_cos(); for j in 0..k { let (u, v) = (j as f32 / k as f32 * std::f32::consts::TAU).sin_cos(); let r = 0.2 + 0.02 * v; p.push([r * s, 0.02 * u, r * c]) } }
+        let f: Vec<[u32; 3]> = (0..n).flat_map(|i| (0..k).flat_map(move |j| { let (a, b) = (i * k + j, i * k + (j + 1) % k); [[a, b, b + k], [a, b + k, a + k]] })).collect();
+        let bar = Planks::new(&Mesh::from_triangles(p, &f), |_| true).all.remove(0);
+        let way = |a: f32| { let (s, c) = a.sin_cos(); (bar.axes_at([0.22 * s, 0., 0.22 * c])[0], [c, 0., -s]) };
+        for a in [0.2, 0.8, 1.35] { let (w, t) = way(a); assert!(dot(w, t).abs() > 0.97, "at {a} it runs {w:?}, not {t:?}") }
+        assert!(only([1.2, 0.05, 0.05]).bend.is_none());
     }
 
     #[test]

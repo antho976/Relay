@@ -24,7 +24,7 @@ pub use super::gun_fit::takes as fits;
 
 pub const DETAILS: &[&str] = &["low", "game", "high"];
 /// All it can be made of.
-pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivory", "Brass", "Glass", "Mark", "Dot", "Glow", "Dark", "Shell", "Strap", "Grip", "Barrel", "Gear"];
+pub const MATS: &[&str] = &["Steel", "Bright", "Polymer", "Wood", "Rubber", "Ivory", "Brass", "Glass", "Mark", "Dot", "Glow", "Dark", "Shell", "Strap", "Grip", "Barrel", "Gear", "Alloy"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Gun {
@@ -142,5 +142,5 @@ fn flat_out(m: &mut Mesh) {
 
 /// What each of its stuffs is like with no picture of its own.
 pub fn like(g: &Gun, mat: &str) -> &'static str {
-    match if mat == "Grip" { g.hand() } else { mat } { "Steel" | "Bright" | "Barrel" => "steel", "Wood" => "wood", "Rubber" | "Dark" | "Gear" => "ink", "Ivory" | "Mark" => "enamel", "Brass" => "brass", "Glass" => "glass", "Dot" => "ember", "Glow" => "neon", "Strap" => "linen", "Shell" => "leather", _ => "bakelite" }
+    match if mat == "Grip" { g.hand() } else { mat } { "Steel" | "Bright" | "Barrel" | "Alloy" => "steel", "Wood" => "wood", "Rubber" | "Dark" | "Gear" => "ink", "Ivory" | "Mark" => "enamel", "Brass" => "brass", "Glass" => "glass", "Dot" => "ember", "Glow" => "neon", "Strap" => "linen", "Shell" => "leather", _ => "bakelite" }
 }
