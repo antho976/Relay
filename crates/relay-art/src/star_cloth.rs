@@ -402,7 +402,8 @@ pub fn cloth_calls(builder: &mut GlobalsBuilder) {
             ease: fault("cloth.wear() `ease`", b.f64("ease", ease * small)?, 0., 0.2)?,
             wide: fault("cloth.wear() `wide`", b.f64("wide", wide)?, 0.7, 2.)?,
             long: fault("cloth.wear() `long`", b.f64("long", long)?, 0.7, 2.)?,
-            skirt: some("skirt", k.skirt.filter(|_| known.is_some()))?,
+            // A leather apron is cut flat; one of cloth is gathered into its band.
+            skirt: some("skirt", if kind == "apron" && ["leather", "suede"].contains(&b.string("fabric", "")?.as_str()) { Some(0.02) } else { k.skirt.filter(|_| known.is_some()) })?,
             open,
             vee: trim.lapels > 0.,
             cuts,
