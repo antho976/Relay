@@ -161,7 +161,7 @@ impl Head {
         let [along, across, face] = self.ear_axes();
         let d = sub([p[0].abs(), p[1], p[2]], self.ear_root());
         let (a, x) = (dot(d, along) / self.ear_long(), dot(d, across) / (self.of.ear_size[1] * self.long * self.ears.sqrt()));
-        ease((a - 0.05) / 0.12) * ease((1.15 - a) / 0.1) * ease((1.3 - x.abs()) / 0.3) * ease((dot(d, face) / self.long + 0.10) / 0.06)
+        ease((a + 0.02) / 0.32) * ease((1.15 - a) / 0.1) * ease((1.3 - x.abs()) / 0.3) * ease((dot(d, face) / self.long + 0.10) / 0.06)
     }
 
     /// How far in from the ear's edge a place in it is: 0 on the edge, 1 half way to its middle and deeper. At its bottom, where it
@@ -185,7 +185,7 @@ impl Head {
         let d = sub([p[0].abs(), p[1], p[2]], self.ear_root());
         let (a, x) = (dot(d, along) / self.ear_long(), dot(d, across));
         let inner = if x * across[0] < 0. { 1. } else { 0.70 };
-        inside * inner * ease((0.50 - self.ear_deep(p)) / 0.16) * ease((0.86 - a) / 0.25) * ease((a - 0.10) / 0.10) * (1. - self.ear_rim(p).0)
+        inside * inner * ease((0.56 - self.ear_deep(p)) / 0.24) * ease((0.86 - a) / 0.25) * ease((a - 0.10) / 0.10) * (1. - self.ear_rim(p).0)
     }
 
     /// How near the edge of an ear a place is, 1 on it, and the way out over that edge, a little ahead.
@@ -239,10 +239,13 @@ impl Head {
 pub fn skull(h: &Head, m: &mut Make) {
     let (k, l) = (h.of, h.long);
     m.part = Part::Head;
-    let nodes: Vec<Node> = k.rings.iter().map(|r| {
+    let mut nodes: Vec<Node> = k.rings.iter().map(|r| {
         let brow = if r[0] < k.eye[0] { 1. + 0.10 * h.young } else { 1. };
         Node { at: h.p(0., r[0], 0.), r: [r[3] * l * brow, r[3] * l * brow, r[1] * l * brow, -r[2] * l], square: r[4] }
     }).collect();
+    // Its back runs out thin inside the neck: a skull that ends blunt there is a collar behind the ears.
+    let first = nodes[0];
+    if k.fang > 0.01 && k.ear_size[0] > 0. { nodes.splice(0..0, [(-0.30, 0.42), (-0.14, 0.80)].map(|(t, k)| Node { at: h.p(0., t, -0.02), r: first.r.map(|r| r * k), square: first.square })); }
     m.put(Shape::Path(Box::new(Path::new(&nodes, h.up, [0.05 * l, 0.028 * l]))), What::Join(0.16 * l), false);
     let turn = [[1., 0., 0.], h.ahead, h.up];
     for q in k.lumps {
@@ -260,10 +263,29 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     let (eye, r) = (h.eye(), h.ball());
     let axes = h.eye_axes();
     // One that hunts looks from under its brow.
-    let fierce = (k.fang / 0.075).min(1.2);
+    let fierce = if k.fang > 0.09 { 0.55 } else { (k.fang / 0.075).min(1.) };
     m.put(Shape::Lump(Form::Egg { at: add(eye, mul(axes[2], r * 0.6)), r: [r * 2.3, r * 1.7, r * 1.6], turn: axes }), What::Raise(-(0.18 + 0.12 * fierce) * r), true);
     m.put(Shape::Lump(Form::Egg { at: eye, r: [r * 1.14; 3], turn: axes }), What::Join(0.8 * r), true);
-    m.put(Shape::Lump(Form::Egg { at: add(eye, add(mul(axes[1], r * 1.15), mul(axes[2], r * 0.5))), r: [r * 2.7, r * 1.15, r * 1.6], turn: axes }), What::Raise((0.08 + 0.09 * fierce) * r), true);
+    m.put(Shape::Lump(Form::Egg { at: add(eye, add(mul(axes[1], r * 1.15), mul(axes[2], r * 0.5))), r: [r * 2.7, r * 1.15, r * 1.6], turn: axes }), What::Raise(if k.ear_size[0] > 0. { 0.10 + 0.16 * fierce } else { 0.08 + 0.09 * fierce } * r), true);
+    // Its lids are thick: a rim round the opening, the crease of the upper one over it, and the fold of skin that hangs above that.
+    let of = h.clone();
+    let lids = Press(std::sync::Arc::new(move |p| {
+        let (q, r) = (of.at_eye(p), of.ball());
+        if q[2] < 0. { return 0. }
+        let d = -of.in_eye(p) / r;
+        let bell = |at: f32, w: f32| (-((d - at) / w).powi(2)).exp();
+        let over = ease(q[1] / (0.5 * r) + 0.5);
+        // Small eyes have thin lids, and what grazes has smooth ones.
+        r * if of.of.ball < 0.045 { 0.6 } else if of.of.fang <= 0.01 { 0.35 } else { 1. } * (0.055 * bell(0.12, 0.17) - (0.030 + 0.050 * over) * bell(0.50, 0.15) + 0.08 * over * bell(0.88, 0.24))
+    }));
+    // A scaled one's lids are drawn tight, and have none of it.
+    if k.ear_size[0] > 0. {
+        m.put(Shape::Lump(Form::Egg { at: add(eye, mul(axes[2], r * 0.7)), r: [r * 2.3, r * 2.1, r * 1.6], turn: axes }), What::Press(lids), true);
+        // The skin runs in to the inner corner in a furrow, toward the nose.
+        let [w, ..] = k.lids.map(|x| x * r);
+        let at = |along: f32, up: f32| add(eye, add(mul(axes[0], -w * along), add(mul(axes[1], up * r), mul(axes[2], r * 0.75))));
+        m.put(Shape::Lump(Form::Bar { a: at(0.95, -0.02), b: at(1.55, -0.30), ra: 0.20 * r, rb: 0.10 * r }), What::Raise(-0.085 * r), true);
+    }
     // Between the brows of a dog's kind the skull is filled: seen aslant the far eye is no knob beside a hollow.
     if k.fang > 0.01 && k.fang <= 0.09 { m.put(Shape::Lump(Form::Egg { at: add([0., eye[1], eye[2]], mul(h.up, 0.75 * r)), r: [eye[0].abs() * 1.05, r * 2.6, r * 1.5], turn }), What::Raise(0.38 * r), false) }
     // ---- the nose
@@ -272,8 +294,12 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
         // A pig's is a disc of gristle, flat before, that stands out all round.
         let node = |t: f32, r: f32, u: f32| Node { at: h.p(0., t, u), r: [nw * r * l, nw * r * l, nh * r * l, nh * r * l], square: 2.2 };
         m.put(Shape::Path(Box::new(Path::new(&[node(nt - 0.055, 0.86, nu - 0.01), node(nt - 0.010, 1.10, nu), node(nt + 0.012, 1.08, nu)], h.up, [0.03 * l, 0.012 * l]))), What::Join(0.014 * l), false);
-    } else {
+    } else if k.ear_size[0] <= 0. {
         m.put(Shape::Lump(Form::Egg { at: h.p(0., nt, nu), r: [nw * l, 0.040 * l, nh * l], turn }), What::Join(0.012 * l), false);
+    } else {
+        // It grows out of the muzzle: as wide and as high where it leaves the skin as the skin is there, blunt before, and narrower toward the lip.
+        let node = |t: f32, w: f32, over: f32, under: f32, u: f32| Node { at: h.p(0., t, u), r: [nw * w * l, nw * w * l, nh * over * l, nh * under * l], square: 2.5 };
+        m.put(Shape::Path(Box::new(Path::new(&[node(nt - 0.085, 0.86, 0.70, 0.7, nu), node(nt - 0.030, 0.98, 0.96, 0.95, nu), node(nt + 0.006, 1.00, 0.98, 1.0, nu), node(nt + 0.032, 0.95, 0.76, 0.96, nu - 0.10 * nh)], h.up, [0.02 * l, 0.020 * l]))), What::Join(0.020 * l), false);
     }
     let [t, u, x, s] = k.nostril;
     if s > 0. {
@@ -298,7 +324,7 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     // The lower jaw ends a little behind the upper, its chin round.
     let of = h.clone();
     // A great cat's chin is as far ahead as its lip, a wolf's is not.
-    let back = if k.fang > 0.09 { 0.020 } else if k.fang > 0.01 { 0.050 } else { 0.018 };
+    let back = if k.fang > 0.09 { 0.020 } else if k.fang > 0.077 { 0.026 } else if k.fang > 0.01 { 0.050 } else { 0.018 };
     let chin = Press(std::sync::Arc::new(move |p| {
         let q = of.of_place(p);
         let under = of.lips_at(q[1].min(1.)) - q[2];
@@ -331,7 +357,14 @@ pub fn pieces(h: &Head, horns: &[Horn], much: f32, m: &mut Make) {
     // A slender tip is whole.
     let top = 0.93 - 0.55 * (0.35 - k.ear_shape.last().map_or(0.35, |e| e[1])).max(0.);
     // It begins as softly as the ear is long: further down it would cut a short one off at its root.
-    m.put(Shape::Path(Box::new(Path::new(&leaf(0.14, top, 0.82, 0.9, 0.36, 2.4), face, [(0.27 * h.ear_long()).clamp(0.02 * l, 0.075 * l), 0.004 * l]))), What::Take(0.020 * l), true);
+    // Its two edges run together toward the root, where the hollow comes out to the skin: no bowl with a lip.
+    let mut hollow = leaf(0.14, top, 0.82, 0.9, 0.36, 2.4);
+    for (n, e) in hollow.iter_mut().zip(k.ear_shape) {
+        let low = 1. - ease(e[0] / 0.42);
+        n.at = add(n.at, mul(face, 0.42 * wide * low));
+        n.r = n.r.map(|r| r * (1. - 0.42 * low));
+    }
+    m.put(Shape::Path(Box::new(Path::new(&hollow, face, [(0.27 * h.ear_long()).clamp(0.02 * l, 0.075 * l), 0.004 * l]))), What::Take(0.020 * l), true);
 }
 
 /// How a shape of the face moves a place. `lid`: for a point on a lid's edge, the place it goes with.

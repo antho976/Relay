@@ -15,14 +15,36 @@ pub struct Gums {
     pub low: Vec<V3>,
 }
 
+/// Of the faces `on`, only those in the largest piece that hangs together by its edges: where an opening runs out thin, a face
+/// or two past its corner would be a hole of their own.
+fn one(tris: &[[u32; 3]], on: &mut [bool]) {
+    let mut beside: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate().filter(|x| on[x.0]) { for k in 0..3 { beside.entry(edge(t[k], t[(k + 1) % 3])).or_default().push(i) } }
+    let (mut seen, mut most) = (vec![false; tris.len()], Vec::new());
+    for i in 0..tris.len() {
+        if !on[i] || seen[i] { continue }
+        let mut piece = vec![i];
+        seen[i] = true;
+        let mut k = 0;
+        while let Some(t) = piece.get(k).map(|t| tris[*t]) {
+            for e in 0..3 { for j in &beside[&edge(t[e], t[(e + 1) % 3])] { if !seen[*j] { seen[*j] = true; piece.push(*j) } } }
+            k += 1;
+        }
+        if piece.len() > most.len() { most = piece }
+    }
+    on.fill(false);
+    most.into_iter().for_each(|i| on[i] = true);
+}
+
 pub fn eyes(s: &mut Skin, h: &Head) -> Marks {
     let (eye, r) = (h.eye(), h.ball());
-    let near = |p: V3| if len(sub(p, eye)) < r * 1.7 { h.in_eye(p) } else { -r };
-    let (over, _) = s.score(&near, 0.07 * r);
+    let near = |p: V3| if len(sub(p, eye)) < r * 2.4 { h.in_eye(p) } else { -r };
+    let (mut over, _) = s.score(&near, 0.07 * r);
+    one(&s.tris, &mut over);
     let mut k = 0;
     s.tris.retain(|_| { k += 1; !over[k - 1] });
     s.compact();
-    let rims: Vec<(u32, u32)> = s.rims().into_iter().filter(|(a, b)| [a, b].iter().all(|v| { let p = s.at[**v as usize]; p[0] > 1e-6 && len(sub(p, eye)) < r * 1.6 })).collect();
+    let rims: Vec<(u32, u32)> = s.rims().into_iter().filter(|(a, b)| [a, b].iter().all(|v| { let p = s.at[**v as usize]; p[0] > 1e-6 && len(sub(p, eye)) < r * 2.3 })).collect();
     let mut marks = Marks { lip: vec![0; s.at.len()], lid: vec![None; s.at.len()], inside: vec![None; s.at.len()], wet: Vec::new() };
     lids(s, &mut marks, &rims, eye, h.eye_axes()[2], r);
     marks
