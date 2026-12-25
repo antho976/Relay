@@ -26,6 +26,7 @@ kind     fair (small clouds) cumulus (large lit heaps) towering dawn dusk torn (
 sun      (turn, height) in degrees: turn 0 straight ahead of the place's eye (without a place: +Y), + to the right, 180 behind it
 clouds   0..1 how much of the sky they take   size  times the usual   high  metres to their foot   seed   wind degrees they are drawn out along
 warm     -1..1   power  times as bright   stars 0..1   hazy 0..4 how much dust is in the air (1 the kind's own)
+hold     True: a low sun stays behind the hill that hides it; else it goes to the nearest place from which it reaches the land before the eye
 air      how far off things fade: "clear" "soft" "misty" "valley" (mist lies low) "sea" (a level sea of fog) or
          {far: metres till two thirds are hidden, mist: metres high it lies, thick: metres through it one sees, level: its height,
           uneven 0..1, billows m, color, rays: 0..1 how much shadows show in it}; False: none"##;
@@ -65,6 +66,9 @@ pub struct SkyAsk {
     pub stars: f32,
     pub hazy: f32,
     pub air: Option<AirAsk>,
+    /// Its sun stays where it was said, behind a hill too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hold: bool,
     /// The way straight ahead is, in degrees from +Y to the right. The place's eye says it.
     pub ahead: f32,
 }
@@ -146,7 +150,7 @@ impl SkyAsk {
     pub fn read(v: &Value) -> Res<SkyAsk> {
         let named;
         let v = match v { Value::String(s) => { named = serde_json::json!({"kind": s}); &named } v => v };
-        let o = Opts::of(v, "sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "ahead"])?;
+        let o = Opts::of(v, "sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "ahead", "hold"])?;
         let name = o.text("kind")?.unwrap_or("cumulus").to_string();
         one_of("sky", &name, KINDS)?;
         let k = kind(&name);
@@ -157,7 +161,7 @@ impl SkyAsk {
         Ok(SkyAsk {
             sun, clouds: o.part("clouds", 0.5, 0., 1.)?, size: o.part("size", 1., 0.05, 20.)?, high: o.get("high").map(|_| o.part("high", 1000., 50., 15000.)).transpose()?, seed: o.part("seed", 1., 0., 4e9)? as u32, wind: o.num("wind", 65.)?,
             warm: o.part("warm", 0., -1., 1.)?, power: o.part("power", 1., 0., 1000.)?, stars: o.part("stars", if name == "night" { 1. } else if name == "dawn" { 0.4 } else { 0. }, 0., 1.)?, hazy: o.part("hazy", 1., 0., 4.)?,
-            air: AirAsk::read(o.get("air").unwrap_or(&Value::Null), k.air)?, ahead: o.num("ahead", 0.)?, kind: name,
+            air: AirAsk::read(o.get("air").unwrap_or(&Value::Null), k.air)?, ahead: o.num("ahead", 0.)?, hold: o.flag("hold", false)?, kind: name,
         })
     }
 

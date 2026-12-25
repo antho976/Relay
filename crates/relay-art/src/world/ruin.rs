@@ -282,7 +282,9 @@ fn broken(r: &Ruin, level: u8) -> Result<Vec<Mesh>, String> {
         }
         // A pillar snaps across; a wall comes down in steps.
         let slim = (0..2).all(|k| ((b[k] - a[k]) as f64) < line.step[k] * 2.4);
-        let [least, most] = if slim { [line.top(mid); 2] } else { line.over(*a, *b) };
+        // A shaft thinner than a stone goes with the lowest of the wall it stands on: alone it would stand out of the break as a hook.
+        let thin = slim && (0..2).all(|k| ((b[k] - a[k]) as f64) < r.stone);
+        let [least, most] = if thin { [line.over(*a, *b)[0]; 2] } else if slim { [line.top(mid); 2] } else { line.over(*a, *b) };
         let mut now = m.clone();
         if (a[2] as f64) > most { return None }
         if (b[2] as f64) > least - small * 0.2 {

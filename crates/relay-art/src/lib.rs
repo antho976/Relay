@@ -158,6 +158,7 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
         own.push(name.clone());
         star_cover::plain(&mut recipe, &name, like, span);
     }
+    star_cover::snow(&mut recipe);
     // Rain on a place is on all that is laid there.
     if let Some(rain) = recipe.place.as_ref().and_then(|p| p.rain) { recipe.covers.iter_mut().for_each(|c| c.rain = c.rain.or(Some(rain))) }
     for c in &recipe.covers {

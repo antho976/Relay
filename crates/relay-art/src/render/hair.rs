@@ -611,7 +611,7 @@ impl Comb {
     #[cfg(feature = "gpu")]
     #[allow(clippy::type_complexity)]
     pub(super) fn lists(&self) -> (&[Part], Vec<[u32; 2]>, Vec<([f32; 25], Vec<[f32; 4]>)>, Dense<'_>) {
-        let own = self.own.par_iter().map(|o| { let (streak, gray, bright) = o.tint.parts(); [o.groom as u32 | (streak as u32) << 16 | (gray as u32) << 17, bright.to_bits()] }).collect();
+        let own = self.own.par_iter().map(|o| { let (streak, gray, bright) = o.tint.parts(); [o.groom as u32 | (streak as u32) << 16 | ((gray * 255.).round() as u32) << 17, bright.to_bits()] }).collect();
         let kinds = self.kinds.iter().map(|k| {
             let l = &k.look;
             let has = l.root.is_some() as u32 | (l.tip.is_some() as u32) << 1 | (l.streak.is_some() as u32) << 2 | (l.glow.is_some() as u32) << 3;

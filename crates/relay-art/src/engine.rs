@@ -338,6 +338,8 @@ impl Engine {
         let mut h = blake3::Hasher::new();
         h.update(crate::cache::ENGINE_VERSION.as_bytes()).update(serde_json::to_string(&(&recipe.placed, &recipe.falls, &recipe.place)).expect("falls").as_bytes());
         names.iter().for_each(|n| { h.update(&built.get(*n).map_or([0; 32], |b| b.key)); });
+        // A low sun is moved by what stands before it; the rest of a sky changes nothing here.
+        if let Some(s) = recipe.place.as_ref().and_then(|p| p.sky.as_ref()) { h.update(format!("{:?}", ["kind", "sun", "hold", "ahead"].map(|k| s.get(k))).as_bytes()); }
         // Grass is as dry as the turf it stands on.
         if let Some(c) = recipe.place.as_ref().and_then(|p| crate::place::turf(recipe, p)) { h.update(format!("{} {} {}", c.seed, c.coats[0].metres, c.coats[0].dry).as_bytes()); }
         let key = *h.finalize().as_bytes();
@@ -354,7 +356,7 @@ impl Engine {
                 self.was_slow("what is strewn", from);
                 let whole = Recipe { placed: laid.placed.into_iter().chain(recipe.placed.iter().cloned()).collect(), ..recipe.clone() };
                 let l = if whole.falls.is_empty() { crate::physics::place::Level { placed: whole.placed, ..Default::default() } } else { crate::physics::place::level(&whole, &get)? };
-                crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, spray: laid.spray, ..l }
+                crate::physics::place::Level { said: laid.said.into_iter().chain(l.said).collect(), strewn: laid.strewn, eye: laid.eye, spray: laid.spray, sun: laid.sun, ..l }
             }
         });
         self.levels.put(key, l.clone());

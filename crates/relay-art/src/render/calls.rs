@@ -405,21 +405,23 @@ impl Service {
             }
         }
         said.extend(own);
+        let mut own_sky = false;
         // The place's own sky, unless other light is said; one that is said has its sun by the place's eye too.
         if let Some(p) = recipe.as_ref().and_then(|r| r.place.as_ref()) {
             if !said.keys().any(|k| matches!(k.as_str(), "light" | "env" | "sky" | "mood")) {
-                if let Some(s) = p.sky.as_ref().filter(|_| !said.contains_key("of")) { said.insert("sky".into(), s.clone()); }
+                if let Some(s) = p.sky.as_ref().filter(|_| !said.contains_key("of")) { said.insert("sky".into(), s.clone()); own_sky = true }
             } else if let (Some(s), Some(e)) = (said.get_mut("sky"), &p.eye) {
                 if let Value::String(k) = s { *s = json!({"kind": k}); }
                 if let Some(o) = s.as_object_mut() { o.entry("ahead").or_insert(json!(e.ahead())); }
             }
         }
         // A camera that is not told where to stand is the place's own eye.
-        let free = match said.get("camera") { None | Some(Value::Null) => true, Some(Value::Object(o)) => !o.keys().any(|k| matches!(k.as_str(), "from" | "to" | "on" | "near" | "turn" | "tilt" | "across" | "flat")), _ => false };
+        let free = match said.get("camera") { None | Some(Value::Null) => true, Some(Value::Object(o)) => !o.keys().any(|k| super::stand::PLACED.contains(&k.as_str())), _ => false };
         let lens = said.get("camera").is_none_or(|c| c.get("lens").is_none());
         // A picture of a place from somewhere else stands on its ground.
         let vale = recipe.as_ref().and_then(|r| r.place.as_ref()).filter(|_| !free && !said.contains_key("of"));
         let land = match vale { Some(p) => self.engine.some(Some(root), recipe.as_deref().expect("a place is a recipe's"), &[&p.land]).map_err(|e| json!({"ok": false, "error": e}))?.remove(&p.land), None => None };
+        if let Some(e) = vale.and_then(|p| p.eye.as_ref()) { super::stand::own_eye(&mut said, e) }
         if let (Some(l), Some(p)) = (&land, vale) { super::stand::on_ground(&mut said, &l.finished.mesh, p.eye.as_ref().map_or(1.7, |e| e.up.clamp(0.1, 3.))) }
         let mut ask = Ask::read(&Value::Object(said)).map_err(fail)?;
         reader.small.set(ask.draft);
@@ -467,15 +469,26 @@ impl Service {
                 Some(_) if level.as_ref().is_some_and(|l| !l.placed.is_empty()) => {
                     let mut l = level.clone().expect("a level");
                     if let (Some(ground), Some(r)) = (&land, recipe.as_deref()) {
-                        let named = match &ask.camera.on { Some(super::mood::Spot::Of(n, _)) => self.engine.some(Some(root), r, &[n]).map_err(|e| json!({"ok": false, "error": e}))?, _ => HashMap::new() };
-                        let (eye, note) = super::stand::settle(&mut ask.camera, &l, &ground.finished.mesh, ask.whole.map(|s| s.round() as u32), &|n| named.get(n).and_then(|b| b.finished.mesh.bounds()).map(|(a, b)| [a, b]));
-                        stood = note;
-                        // Grass stands thick where this picture is taken from.
-                        if let Some(r) = eye.and_then(|e| super::stand::seen_from(r, e)) { l = self.level(root, &r)? }
+                        let whole = ask.whole.map(|s| s.round() as u32);
+                        let (mut eyes, mut said) = (Vec::new(), Vec::new());
+                        let mut views: Vec<(Option<&str>, &mut super::eye::View)> = if ask.cameras.is_empty() { vec![(None, &mut ask.camera)] } else { ask.cameras.iter_mut().map(|(n, v)| (Some(n.as_str()), v)).collect() };
+                        for (name, view) in &mut views {
+                            let named = match &view.on { Some(super::mood::Spot::Of(n, _)) => self.engine.some(Some(root), r, &[n]).map_err(|e| json!({"ok": false, "error": e}))?, _ => HashMap::new() };
+                            let (eye, note) = super::stand::settle(view, &l, &ground.finished.mesh, whole, &|n| named.get(n).and_then(|b| b.finished.mesh.bounds()).map(|(a, b)| [a, b]));
+                            eyes.extend(eye);
+                            said.extend(note.map(|n| name.map_or(n.clone(), |k| format!("camera {k:?}: {n}"))));
+                        }
+                        stood = (!said.is_empty()).then(|| said.join("; "));
+                        // Grass stands thick where these pictures are taken from.
+                        if let Some(r) = Some(eyes).filter(|e| !e.is_empty()).and_then(|e| super::stand::seen_from(r, e)) { l = self.level(root, &r)? }
                     }
                     things.extend(l.placed.iter().map(|p| (one(&p.mesh), Xf::at_rot(p.at, p.rot))));
                     crowds.extend(l.strewn.iter().map(|s| (one(&s.mesh), s.twins.clone())));
                     ask.spray.clone_from(&l.spray);
+                    if let (Some(sun), Some(sky)) = (l.sun.filter(|_| own_sky), ask.sky.as_mut()) {
+                        hidden.push(format!("a hill hid the sun from all that is before the eye: it stands at sun=({}, {}) and not at ({}, {}); p.sky(hold=True) leaves it", sun[0], sun[1], sky.sun[0], sky.sun[1]));
+                        sky.sun = sun;
+                    }
                     if free { hidden.extend(l.said.iter().filter(|s| s.get("put").is_some()).filter_map(|s| s["note"].as_str()).map(str::to_string)) }
                     if let Some((from, to, mm)) = l.eye.filter(|_| free) {
                         (ask.camera.from, ask.camera.to) = (Some(from.map(|x| x as f32)), Some(to.map(|x| x as f32)));

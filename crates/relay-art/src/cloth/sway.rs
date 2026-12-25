@@ -416,6 +416,11 @@ impl<'a> Wall<'a> {
         self.tree.nearest(p, most).map(|n| n.0)
     }
 
+    /// How far off it points are, less than 0 inside; as far as it is looked at for one that is nowhere near.
+    pub fn off(&self, x: &[V]) -> Vec<f64> {
+        x.par_iter().enumerate().map(|(i, p)| touch(&self.tree, &self.round, self.at, i as u32, *p, CLEAR, None).map_or(CLEAR as f64, |n| n.1)).collect()
+    }
+
     /// Whether a place is between two parts of it that close on it: the lap of one who sits and bends over.
     pub fn pinched(&self, p: [f32; 3]) -> bool {
         let Some((_, q, t)) = self.tree.nearest(p, CLEAR) else { return false };
