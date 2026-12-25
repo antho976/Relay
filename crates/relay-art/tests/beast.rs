@@ -249,22 +249,25 @@ fn fur_grows_as_strands_where_the_coat_is() {
     assert!(fault("f = Figure('SK_A')\nf.beast('bear')\nf.groom('mane')\nf.done()\n").contains("no mane"));
 }
 
-/// A game's fur is strips cut along the hair, each many times as long as wide, that leave none of the long coat bare
-/// and are no more than was asked for.
+/// A game's fur is the skin in layers over itself wherever hair grows, and where that is long strips cut along it, each many times
+/// as long as wide. They leave none of the coat bare, and together are no more than was asked for.
 #[test]
-fn a_game_has_its_coat_in_thin_strips() {
+fn a_game_has_its_coat_in_layers_and_thin_strips() {
     let f = made("f = Figure('SK_A')\nf.beast('wolf', tris=9000)\nf.texture(tex.body(f), size=64)\nf.groom('fur', tris=24000)\nf.done()\n").remove(0);
     let slot = f.mats.iter().position(|m| m == "M_A_Fur").unwrap() as u32;
     let mat = f.mesh.u32s("mat").unwrap();
     let mut on: Vec<u32> = (0..f.mesh.faces()).filter(|t| mat[*t] == slot).flat_map(|t| f.mesh.face_verts(t).to_vec()).collect();
     let tris = on.len() / 3;
-    assert!((12_000..=24_000).contains(&tris), "{tris}");
+    let layer = f.mats.iter().position(|m| m == "M_A_Fur_Pelt").unwrap() as u32;
+    let layers = mat.iter().filter(|m| **m == layer).count();
+    println!("{layers} triangles in layers");
+    assert!((2_000..=6_000).contains(&tris) && layers > 10_000 && layers + tris <= 24_000, "{tris} {layers}");
     on.sort_unstable();
     on.dedup();
-    // Six rows of two corners to a strip, one strip's after the other's.
+    // Seven rows of two corners to a strip, one strip's after the other's.
     let at = |v: u32| f.mesh.positions[v as usize];
-    let strips: Vec<&[u32]> = on.chunks(12).collect();
-    assert_eq!((on.len() % 12, strips.len() * 10), (0, tris));
+    let strips: Vec<&[u32]> = on.chunks(14).collect();
+    assert_eq!((on.len() % 14, strips.len() * 12), (0, tris));
     let mids = |s: &[u32]| -> Vec<V3> { s.chunks(2).map(|v| mul(add(at(v[0]), at(v[1])), 0.5)).collect() };
     let mut thin: Vec<f32> = strips.iter().map(|s| {
         let long: f32 = mids(s).windows(2).map(|w| len(sub(w[1], w[0]))).sum();
@@ -272,17 +275,17 @@ fn a_game_has_its_coat_in_thin_strips() {
     }).collect();
     thin.sort_by(f32::total_cmp);
     println!("{} strips, {tris} triangles, {:.1} {:.1} {:.1} times as long as wide", strips.len(), thin[thin.len() / 20], thin[thin.len() / 2], thin[thin.len() * 19 / 20]);
-    assert!(thin[thin.len() / 20] > 7. && thin[thin.len() / 2] < 16., "{} {}", thin[thin.len() / 20], thin[thin.len() / 2]);
+    assert!(thin[thin.len() / 20] > 4. && thin[thin.len() / 2] < 16., "{} {}", thin[thin.len() / 20], thin[thin.len() / 2]);
     // Asked for far too few of them it keeps to that, with broad ones.
     let few = made("f = Figure('SK_A')\nf.beast('wolf', tris=6000)\nf.texture(tex.body(f), size=64)\nf.groom('fur', thick=.2, tris=600)\nf.done()\n").remove(0);
     let slot_few = few.mats.iter().position(|m| m == "M_A_Fur").unwrap() as u32;
     let many = few.mesh.u32s("mat").unwrap().iter().filter(|m| **m == slot_few).count();
     assert!((50..=600).contains(&many), "{many}");
-    // Where a hair of the long coat grows one lies over it: what is seen through them all is no skin.
+    // Where a hair grows, long or short, there is a layer or a strip over it: what is seen through them all is no skin.
     let g = f.grooms.iter().find(|g| g.kind == "fur").unwrap();
     let long = |r: &relay_art::groom::Root| -> f32 { r.w.iter().zip(r.by).map(|(w, k)| w * g.tie[k as usize][2]).sum() };
-    let near = relay_mesh::bvh::Bvh::new((0..f.mesh.faces()).filter(|t| mat[*t] == slot).map(|t| { let v = f.mesh.face_verts(t); [at(v[0]), at(v[1]), at(v[2])] }).collect());
-    let of: Vec<_> = g.roots.iter().step_by(37).filter(|r| long(r) > 3. * g.cm).collect();
+    let near = relay_mesh::bvh::Bvh::new((0..f.mesh.faces()).filter(|t| mat[*t] == slot || mat[*t] == layer).map(|t| { let v = f.mesh.face_verts(t); [at(v[0]), at(v[1]), at(v[2])] }).collect());
+    let of: Vec<_> = g.roots.iter().step_by(37).collect();
     // Out from the root, or from no more than half a finger's breadth beside it, no further than the coat is deep.
     let bare = of.iter().filter(|r| {
         let up = g.ground[r.by[0] as usize * g.n];
@@ -290,9 +293,9 @@ fn a_game_has_its_coat_in_thin_strips() {
         let side = relay_mesh::math::unit(relay_mesh::math::cross(up, [0.31, 0.88, 0.36]));
         let across = relay_mesh::math::cross(up, side);
         let from = |a: f32, b: f32| add(r.at, add(mul(side, a * 0.4 * g.cm), mul(across, b * 0.4 * g.cm)));
-        ![(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|(a, b)| near.ray(from(*a, *b), up, long(r)).is_some())
+        ![(0., 0.), (1., 0.), (-1., 0.), (0., 1.), (0., -1.)].iter().any(|(a, b)| near.ray(from(*a, *b), up, long(r).max(g.cm)).is_some())
     }).count();
-    println!("{bare} of {} hairs with no strip over them", of.len());
+    println!("{bare} of {} hairs with nothing over them", of.len());
     assert!(of.len() > 500 && bare * 50 < of.len(), "{bare} of {}", of.len());
 }
 

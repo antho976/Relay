@@ -796,7 +796,7 @@ fn budget(g: &Groom) -> usize {
         "moustache" => 1_200,
         "goatee" => 2_000,
         "beard" => 12_000,
-        "fur" => 36_000,
+        "fur" => 30_000,
         "buzz" => 3_000,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 46_000,
         _ if s.curl[0] > 0. && s.long > 8. => 40_000,
@@ -822,7 +822,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         // ---- strips
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
         if strips && g.varied && g.kind == "fur" {
-            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            let all = g.tris.map_or(budget(g) as f64, |t| t as f64 * (1. - super::pelt::LAYERED));
             out.coat = shares.iter().map(|x| super::lay::strips(g, &p, (all * x) as usize)).collect();
             // ---- pictures of them: for each number of rows some of every tone
             let mut picked: Vec<usize> = Vec::new();
@@ -1032,10 +1032,10 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let r = |x: f32| (x as f64 * 1e3).round() / 1e3;
     let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9)), "thin": r(first.thin()), "rough": r(rough(first))}}}});
     // A coat lies among short hair that is the skin's own picture: a game is to light both alike.
-    if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into() }
+    if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into(); said["extensions"] = serde_json::json!({"KHR_materials_specular": {"specularFactor": 0.2}}) }
     if let Some(p) = whole.power() {
         said["emissiveFactor"] = serde_json::json!([1., 1., 1.]);
-        said["extensions"] = serde_json::json!({"KHR_materials_emissive_strength": {"emissiveStrength": r(p)}});
+        said["extensions"]["KHR_materials_emissive_strength"] = serde_json::json!({"emissiveStrength": r(p)});
     }
     Cards { mat: mat.into(), lods, maps: Arc::new(maps), said }
 }
@@ -1225,7 +1225,11 @@ fn tile(g: &Groom, l: &Lock, s: &Strands, size: (usize, usize)) -> Sheet {
     out
 }
 
-pub(super) fn rough(g: &Groom) -> f32 { (0.62 / g.look.shine.max(0.1).powf(0.4) * (1. - 0.5 * g.look.wet)).clamp(0.15, 0.95) }
+pub(super) fn rough(g: &Groom) -> f32 {
+    // A coat over a whole body shines as strips all along a back would: rough enough for none to be a film of milk.
+    let own = if super::pelt::is_for(g) { 0.84 } else { 0.62 };
+    (own / g.look.shine.max(0.1).powf(0.4) * (1. - 0.5 * g.look.wet)).clamp(0.15, 0.95)
+}
 
 /// A rope's skin unrolled.
 fn unrolled(g: &Groom, r: &Rope, s: &Strands, size: (usize, usize)) -> Sheet {
@@ -1320,9 +1324,14 @@ impl Cards {
 }
 
 /// The hair of a figure, a piece for each material of it.
-pub fn all(figure: &str, on: &Figure, grooms: &[Arc<Groom>], lods: &[f64]) -> Vec<Cards> {
+/// `most`: triangles the whole figure may have. A coat nobody gave a number takes no more than half of them.
+pub fn all(figure: &str, on: &Figure, grooms: &[Arc<Groom>], lods: &[f64], most: Option<u32>) -> Vec<Cards> {
+    let within = |g: &Arc<Groom>| -> Arc<Groom> {
+        match most.map(|m| m / 2).filter(|m| super::pelt::is_for(g) && g.tris.is_none() && *m < super::pelt::USUAL) { Some(m) => Arc::new(Groom { tris: Some(m), ..(**g).clone() }), None => g.clone() }
+    };
+    let grooms: Vec<Arc<Groom>> = grooms.iter().map(within).collect();
     let mut mats: Vec<&str> = Vec::new();
-    for g in grooms { if !mats.contains(&g.mat.as_str()) { mats.push(&g.mat) } }
+    for g in &grooms { if !mats.contains(&g.mat.as_str()) { mats.push(&g.mat) } }
     mats.into_iter().flat_map(|m| {
         let own: Vec<&Groom> = grooms.iter().filter(|g| g.mat == m).map(|g| &**g).collect();
         let name = format!("M_{}_{m}", crate::tex::bare(figure));

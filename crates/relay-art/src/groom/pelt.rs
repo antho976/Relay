@@ -14,9 +14,13 @@ use relay_mesh::math::{add, cross, dot, len, lerp, mul, sub, unit, V3};
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::Arc;
 
-/// Layers on the model itself, and triangles in each.
-const LAYERS: usize = 13;
-const EACH: usize = 9_500;
+/// Layers on the model itself, and triangles in all of them.
+const LAYERS: usize = 12;
+const TRIS: usize = 96_000;
+/// Of the triangles a coat is given these are its layers', the rest its strips'.
+pub const LAYERED: f64 = 0.76;
+/// What a coat takes that nobody gave a number.
+pub const USUAL: u32 = 126_000;
 /// Farther out than this, in the coat's centimetres, there are strips: layers so far apart are seen as layers.
 const HIGH: f32 = 3.4;
 /// Pixels the picture has a side, and how many times its hairs go into it.
@@ -268,7 +272,7 @@ fn picture(seed: u32) -> (Vec<u8>, Vec<u8>) {
     let mean = light.iter().sum::<f32>() / light.len() as f32;
     let color = light.iter().zip(&high).flat_map(|(l, h)| { let c = b(crate::render::material::to_srgb(l / mean * MEAN)); [c, c, c, b(0.5 + 0.5 * h)] }).collect();
     // Light deep in it, how rough, and no metal.
-    let orm = high.iter().zip(&light).flat_map(|(h, l)| [b(mix(0.45, 1., *h)), b(0.52 + 0.16 * (l / mean - 1.)), 0]).collect();
+    let orm = high.iter().zip(&light).flat_map(|(h, l)| [b(mix(0.45, 1., *h)), b(0.84 + 0.2 * (l / mean - 1.)), 0]).collect();
     (color, orm)
 }
 
@@ -282,23 +286,24 @@ fn pictures(mat: &str) -> Maps {
     Maps { size: SIDE as u32, material: mat.into(), green: Green::Unreal, out: Out::Glb, files: vec![(Kind::Color, png(&color, SIDE, png::ColorType::Rgba)), (Kind::Normal, png(&flat, 4, png::ColorType::Rgb)), (Kind::Orm, png(&orm, SIDE, png::ColorType::Rgb))], grain: None, said: Said { size: SIDE as u32, pieces: 1, ..Default::default() }, others: Vec::new() }
 }
 
-/// A colour as it is among hairs of it: light goes from one to the next, and has more of that colour each time.
+/// A colour as it is among hairs of it: light goes from one to the next, and has more of that colour each time. A pale one gains
+/// by it; one that is strong already has its own.
 pub fn among(c: V3) -> V3 {
-    let most = c.iter().copied().fold(1e-4, f32::max);
-    c.map(|x| x * (x / most).powf(0.45))
+    let (most, least) = (c.iter().copied().fold(1e-4, f32::max), c.iter().copied().fold(1., f32::min).max(0.));
+    c.map(|x| x * (x / most).max(1e-3).powf(0.9 * (least / most).powi(2)))
 }
 
 /// The layers of a figure's coat, for the model and each of its sparser versions.
 pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
     if !is_for(g) { return None }
+    let tris = g.tris.map_or(TRIS as f64, |t| t as f64 * LAYERED);
     let shares: Vec<f64> = std::iter::once(1.).chain(lods.iter().copied()).collect();
     let mut top = 1e-3f32;
     let made: Vec<Piece> = shares.iter().map(|share| {
         if *share < BARE { return Piece::default() }
         // Half of what is left out is layers, half is triangles of each.
-        let some = share.sqrt();
-        let layers = ((LAYERS as f64 * some).round() as usize).clamp(3, LAYERS);
-        let Some(s) = skin(f, (EACH as f64 * some) as usize) else { return Piece::default() };
+        let layers = ((LAYERS as f64 * (share * tris / TRIS as f64).sqrt()).round() as usize).clamp(3, LAYERS);
+        let Some(s) = skin(f, (share * tris / layers as f64) as usize) else { return Piece::default() };
         let (at, tris): (&[V3], Vec<[u32; 3]>) = (&s.mesh.positions, s.mesh.tris().collect());
         let mut up = vec![[0f32; 3]; at.len()];
         for t in &tris {
@@ -353,6 +358,8 @@ pub fn pelt(g: &Groom, f: &Figure, mat: &str, lods: &[f64]) -> Option<Cards> {
     lods.iter_mut().flat_map(|p| &mut p.tone).for_each(|t| (0..3).for_each(|k| t[k] = (t[k] / top).min(1.)));
     let r = |x: f32| (x as f64 * 1e4).round() / 1e4;
     let said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.5, "doubleSided": false, "pbrMetallicRoughness": {"baseColorFactor": [r(top), r(top), r(top), 1.], "metallicFactor": 1., "roughnessFactor": 1.},
+        // Rough all over: a smooth skin's shine on it would be a film of milk.
+        "extensions": {"KHR_materials_specular": {"specularFactor": 0.2}},
         "extras": {"relay": {"fur": {"layers": LAYERS}}}});
     Some(Cards { mat: mat.into(), lods, maps: Arc::new(pictures(mat)), said })
 }

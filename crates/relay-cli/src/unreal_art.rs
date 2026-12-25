@@ -257,7 +257,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
     let (through, soft, seen) = (number(&more["KHR_materials_diffuse_transmission"]["diffuseTransmissionFactor"], 0.), number(&own["soft"], 0.), material["alphaMode"].as_str().unwrap_or("OPAQUE"));
     // A beast's coat, its layers or its strips: a graph of its own, that no hair of a head has.
     let cut = number(&material["alphaCutoff"], 0.5);
-    if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.12, "Strays": 0.5})) }
+    if own["fur"].is_object() { return Some(json!({"kind": "Fur", "Cut": cut, "Strips": 0., "Shine": 0.12, "Strays": 0.5, "Apart": 2.98})) }
     Some(if own["hair"].is_object() {
         // Wet hair throws more back and lets less through.
         let (wet, shine) = (number(&own["hair"]["wet"], 0.), number(&own["hair"]["shine"], 1.));
