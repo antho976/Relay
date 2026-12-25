@@ -416,6 +416,21 @@ impl Wreck<'_> {
             if now.abs() > last.abs() { self.turn(bone, about, -step); step *= -0.5 } else { last = now }
         }
     }
+    /// Laid down on the floor where it would stay: from a start (degrees about y and x) it turns until the place its weight
+    /// is at gets no lower. What is `loose` holds nothing up.
+    fn rest(&mut self, start: [f64; 2], heart: P, loose: &dyn Fn(&str, M) -> bool) {
+        let v: Vec<P> = self.b.parts.iter().filter(|p| !loose(&p.0, p.1)).flat_map(|p| p.2.t.iter().flatten().map(|v| p.2.p[*v as usize])).collect();
+        let set = |a: [f64; 2]| Frame::HERE.turn(1, a[0]).turn(0, a[1]);
+        let low = |a: [f64; 2]| { let f = set(a); v.iter().map(|p| f.of(*p)[2]).fold(f64::MAX, f64::min) };
+        let high = |a: [f64; 2]| set(a).of(heart)[2] - low(a);
+        let (mut at, mut now, mut step) = (start, high(start), 6.);
+        while step > 0.1 {
+            let next = [[step, 0.], [-step, 0.], [0., step], [0., -step], [step, step], [-step, -step], [step, -step], [-step, step]].map(|d| { let a = [at[0] + d[0], at[1] + d[1]]; (high(a), a) }).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).expect("eight ways");
+            if next.0 < now - 1e-6 { (now, at) = next } else { step *= 0.5 }
+        }
+        let (f, d) = (set(at), low(at));
+        self.moved(&|_, _| true, &|p| { let q = f.of(p); [q[0], q[1], q[2] - d] });
+    }
     /// Laid over by degrees about y and x, and down on the floor again.
     fn lay(&mut self, over: f64, fore: f64) {
         let f = Frame::HERE.turn(1, over).turn(0, fore);
@@ -559,11 +574,11 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.hole(&[M::Lamp], [0., -0.72, 0.85], 0.2);
             w.glass();
             w.gone("stand", None);
-            // It lies where it slid to, on its left.
-            w.lay(80., 0.);
-            // The folded end of the guard gives under it, so that the wheel and the bar lie on the floor too.
-            w.moved(&|_, _| true, &|p| [p[0], p[1], p[2] - 0.034]);
-            w.shaped("slider", Some(M::Paint), &|p| [p[0], p[1], if p[2] < 0.05 { 0.002 + (p[2] + 0.034) * 0.048 / 0.084 } else { p[2] }]);
+            // It lies where it came to rest, on its left; the folded end of the guard gives under it.
+            let guard = |n: &str, m: M| n == "slider" && m == M::Paint;
+            w.rest([80., 0.], [0., 0.10, 0.48], &guard);
+            let low = w.b.parts.iter().filter(|p| guard(&p.0, p.1)).flat_map(|p| p.2.p.iter().map(|v| v[2])).fold(0., f64::min);
+            w.shaped("slider", Some(M::Paint), &|p| [p[0], p[1], if p[2] < 0.05 { 0.002 + (p[2] - low) * 0.048 / (0.05 - low) } else { p[2] }]);
         }
         "rowboat" => {
             let h = super::boat::hull();
