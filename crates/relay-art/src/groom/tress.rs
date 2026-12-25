@@ -116,7 +116,7 @@ impl<'a> Laying<'a> {
             if !self.winds { calm(&mut line, cm) }
             let by = r.by[0] as usize;
             let roll = if edge || !scalp { 0.25 } else { 1.1 } * chance(g.seed, i, 121);
-            let wide = if brow { 0.09 + 0.05 * luck(g.seed, i, 122) } else if edge { 0.3 + 0.17 * luck(g.seed, i, 122) } else if kind == Of::Mass && !scalp { ((0.26 + 0.18 * luck(g.seed, i, 122)) * cm).min(0.6 * long) / cm } else { 0.22 + 0.30 * luck(g.seed, i, 122) } * cm * if self.coiled() { 0.2 } else { 1. } + self.coil();
+            let wide = if brow { 0.09 + 0.05 * luck(g.seed, i, 122) } else if edge { 0.3 + 0.17 * luck(g.seed, i, 122) } else if kind == Of::Mass && !scalp { ((0.17 + 0.14 * luck(g.seed, i, 122)) * cm).min(0.6 * long) / cm } else { 0.22 + 0.30 * luck(g.seed, i, 122) } * cm * if self.coiled() { 0.2 } else { 1. } + self.coil();
             let n = line.len();
             let wides = (0..n).map(|j| wide * mix(1., 0.6, ease(j as f32 / (n - 1) as f32 * 1.4 - 0.4))).collect();
             let l = self.framed(p, line, wides, end, r.lock[1], by, roll, kind);
@@ -162,7 +162,7 @@ impl<'a> Laying<'a> {
             up.push(unit(sub(mul(u, a.cos()), mul(side[j], a.sin()))));
         }
         let out = (0..n).map(|j| unit(add(flat(outs[j], ways[j]), mul(up[j], 0.35)))).collect();
-        Lock { line, side: sides, up, out, wide, end, streak: false, dense: 1., edge: 0., mid, tone: [0.; 3], of, lead: 0., skip: 0. }
+        Lock { line, side: sides, up, out, wide, end, streak: false, dense: 1., edge: 0., mid, tone: [0.; 3], of, lead: 0., skip: 0., bulge: Vec::new() }
     }
 
     /// Strips of the mass, or of what is under it: `of` says which small locks go on which.
@@ -171,6 +171,15 @@ impl<'a> Laying<'a> {
         let cm = g.cm;
         let mut locks: Vec<Vec<u32>> = vec![Vec::new(); many];
         of.iter().enumerate().filter(|x| *x.1 != u32::MAX && self.edge[x.0] < if kind == Of::Under { 0.25 } else { 0.5 } && !self.wisp(&g.locks[1][x.0]) && !self.own[x.0].is_empty()).for_each(|(i, k)| locks[*k as usize].push(i as u32));
+        // Of each curl that is wound the first is the band itself, of all its hairs; the others are what comes loose of it.
+        let mut bands = vec![false; many];
+        if self.winds && g.style.curls > 0. && kind == Of::Mass {
+            let mut first: std::collections::BTreeMap<u32, usize> = Default::default();
+            locks.iter().enumerate().filter(|x| !x.1.is_empty()).for_each(|(k, l)| { first.entry(g.locks[1][l[0] as usize].lock[0]).or_insert(k); });
+            let mut all: std::collections::BTreeMap<u32, Vec<u32>> = Default::default();
+            locks.iter().flatten().for_each(|i| all.entry(g.locks[1][*i as usize].lock[0]).or_default().push(*i));
+            for (l, k) in first { bands[k] = true; locks[k] = all.remove(&l).unwrap_or_default() }
+        }
         const EACH: usize = 40;
         let mut from = vec![0usize];
         let mut which: Vec<u32> = Vec::new();
@@ -205,7 +214,8 @@ impl<'a> Laying<'a> {
             let mut back: Vec<(f32, V3)> = there[0].iter().map(|q| (dot(sub(*q, line[0]), along), *q)).collect();
             back.sort_by(|a, b| a.0.total_cmp(&b.0));
             let first = back[((back.len() - 1) as f32 * mix(0.08, 0.5, (1.6 * edge).min(1.))) as usize];
-            let far = first.0.clamp(-1.8 * cm, 0.);
+            // And some reach a little farther than others: two sides of a parting that each end at a line are two boards.
+            let far = first.0.clamp(-1.8 * cm, 0.) - 0.28 * cm * luck(g.seed, mid, 126) * (1. - (2. * edge).min(1.)) * if g.style.is_scalp() { 1. } else { 0. };
             if far < -0.1 * cm {
                 // On the skin where a hair of it grows, but in its own middle.
                 let to = add(line[0], mul(along, far));
@@ -226,7 +236,7 @@ impl<'a> Laying<'a> {
             for _ in 0..6 { for j in 1..steps - 1 { wide[j] = 0.5 * wide[j] + 0.25 * (wide[j - 1] + wide[j + 1]) } }
             let mut sorted = wide.clone();
             sorted.sort_by(f32::total_cmp);
-            let usual = sorted[steps / 2].clamp(0.12 * cm, if kind == Of::Under { 1.6 } else { 1.2 } * cm);
+            let usual = sorted[steps / 2].clamp(0.12 * cm, if kind == Of::Under { 0.9 } else if self.coiled() { 1.2 } else { mix(0.30, 0.74, luck(g.seed, mid, 123).powf(1.6)) } * cm);
             let blunt = self.blunt();
             let coil = self.coil();
             for (j, w) in wide.iter_mut().enumerate() {
@@ -235,7 +245,20 @@ impl<'a> Laying<'a> {
                 // Through the few hairs on the edge one is to see the skin.
                 *w *= mix(1., mix(0.55, 1., ease(v * l.long() / (2. * cm))), edge);
             }
+            let mut bulge = Vec::new();
+            if bands[k] {
+                // As wide as leaves some room between one turn and the next.
+                let own = mix(0.78, 1.12, luck(g.seed, mid, 124));
+                for (j, w) in wide.iter_mut().enumerate() {
+                    let u = j as f32 / (steps - 1) as f32;
+                    let c = ease((end * u - g.style.curls + 0.10) / 0.22);
+                    *w = mix(w.min(0.5 * cm), 0.31 * g.style.curl[1] * cm * own * mix(1., 0.45, ease((u - 0.82) / 0.18)), c);
+                    bulge.push(0.42 * c);
+                }
+            } else if curls { wide.iter_mut().enumerate().for_each(|(j, w)| *w *= mix(1., 0.5, ease((end * j as f32 / (steps - 1) as f32 - g.style.curls + 0.10) / 0.22))) }
             let mut line = l.line.clone();
+            // Curls that are on its picture hang no straighter than those that are not.
+            if self.coiled() && kind == Of::Mass { sway(&mut line, &l, 0.55 * g.style.curl[0] * cm, 2.6 * g.style.curl[1] * cm, luck(g.seed, mid, 125)) }
             if kind == Of::Under {
                 // As deep as there is room, and never in steps: a collar under it would fold it to and fro.
                 let mut deep: Vec<f32> = (0..steps).map(|j| {
@@ -245,7 +268,7 @@ impl<'a> Laying<'a> {
                 for _ in 0..12 { for j in 1..steps - 1 { deep[j] = deep[j].min(0.5 * deep[j] + 0.25 * (deep[j - 1] + deep[j + 1])) } }
                 for (j, q) in line.iter_mut().enumerate() { *q = sub(*q, mul(l.out[j], deep[j])) }
             }
-            Lock { line, wide, edge, streak: locks[k].iter().filter(|i| self.streaked(**i)).count() * 2 > locks[k].len(), ..l }
+            Lock { line, wide, edge, bulge, streak: locks[k].iter().filter(|i| self.streaked(**i)).count() * 2 > locks[k].len(), ..l }
         }).collect()
     }
 
@@ -318,7 +341,7 @@ impl<'a> Laying<'a> {
         out.long = d.long / h / (2. * d.wide / (0.94 * w));
         // One hair is finer than a pixel: as wide as it can show, and there as much as it covers.
         let real = 0.95 * s.wide * 1e-6 / d.wide * 0.47 * w * if d.of == Of::Short { 0.8 } else { 1. };
-        let (half, there) = (real.max(0.55), (real / 0.55).clamp(0.3, 1.));
+        let (half, there) = (real.max(0.55), (real / 0.55).clamp(if matches!(s.comb, Comb::Brow) { 0.8 } else if s.is_scalp() { 0.3 } else { 0.7 }, 1.));
         let across = 1. / real.max(0.35 * half); // hairs side by side over half the picture's width, in pixels
         let full = 0.47 * w * across;
         // How far out it is, from where to where, half its width, how much of it is there.
@@ -328,7 +351,7 @@ impl<'a> Laying<'a> {
         let mut hair = |i: u32, lock: u32, from: f32, to: f32, steps: usize, at: &dyn Fn(f32) -> [f32; 3], fade: f32| {
             let tint = g.look.tint(seed, i, seed.wrapping_add(lock)).striped(if d.streak { luck(seed, lock, 96) < 0.65 } else { g.look.streak.is_some_and(|s| luck(seed, lock, 96) < 0.5 * s.1) });
             let id = (0.5 + 0.8 * (luck(seed, lock, 93) - 0.5) + 0.6 * (luck(seed, i, 93) - 0.5)).clamp(0., 1.);
-            let own = mix(0.72, 1., luck(seed, i, 95));
+            let own = mix(if self.coiled() { 0.72 } else { 0.5 }, 1., luck(seed, i, 95));
             let mut was: Option<[f32; 2]> = None;
             for j in 0..=steps {
                 let u = j as f32 / steps as f32;
@@ -337,10 +360,10 @@ impl<'a> Laying<'a> {
                 let now = [(0.5 + 0.47 * x) * w, v * h];
                 if let Some(a) = was {
                     let (color, glow) = g.look.at(tint, v);
-                    let light = mix(if self.coiled() { 0.42 } else { 0.5 }, 1., deep) * mix(0.6, 1., ease(v * d.long / (3.5 * g.cm))) * own * if d.of == Of::Under { 0.6 } else { 1. };
+                    let light = mix(if self.coiled() { 0.42 } else { 0.28 }, 1., deep) * mix(0.6, 1., ease(v * d.long / (3.5 * g.cm))) * own * if d.of == Of::Under { 0.6 } else { 1. };
                     let light = if matches!(d.of, Of::Loose | Of::Short) { mix(light, 1., 0.5) } else { light };
                     let thin = 1. - 0.55 * ease((u - 0.65) / 0.35);
-                    let ink = Ink { color: mul(color, mix(1., light, if self.coiled() { 0.7 } else if s.is_scalp() { 0.35 } else { 0.25 })), glow, light, id, rough: rough(g), lean };
+                    let ink = Ink { color: mul(color, mix(1., light, if self.coiled() { 0.7 } else if s.is_scalp() { 0.6 } else { 0.4 })), glow, light, id, rough: rough(g), lean };
                     parts.push((deep, a, now, half * thin, there * fade * mix(1., 0.75, ease((u - 0.8) / 0.2)), ink));
                 }
                 was = (x.abs() < 1.04).then_some(now);
@@ -384,7 +407,7 @@ impl<'a> Laying<'a> {
             }
         } else {
             // Tufts, wider and narrower, one before the other, each to a point of its own.
-            let (tufts, cover) = match d.of { Of::Mass => if s.is_scalp() { (6 + (luck(seed, 0, 1) * 3.) as u32, 1.45) } else { (5, 0.5) }, Of::Under => (7, 2.6), Of::Loose => (2, 0.16), Of::Short => (1, if matches!(s.comb, Comb::Brow) { 0.25 } else { 0. }) };
+            let (tufts, cover) = match d.of { Of::Mass => if s.is_scalp() { (6 + (luck(seed, 0, 1) * 3.) as u32, 1.15) } else { (4, 0.75) }, Of::Under => (7, 2.6), Of::Loose => (2, 0.16), Of::Short => (1, if matches!(s.comb, Comb::Brow) { 0.32 } else { 0. }) };
             let (blunt, scalp) = (self.blunt(), s.is_scalp());
             let hairs = if d.of == Of::Short && cover == 0. { 5 + (n % 5) } else { (2. * full * cover * if scalp { 1. } else { 0.85 }) as u32 };
             let clump = 0.5 * (s.clump[0] + s.clump[1]);
@@ -392,11 +415,12 @@ impl<'a> Laying<'a> {
             let all: Vec<Tuft> = (0..tufts).map(|t| {
                 let l = |k: u32| luck(seed, t, k);
                 let half = if d.of == Of::Short { 0.75 } else { (0.75 + 0.9 * l(3)) / tufts as f32 * if d.of == Of::Loose { 2.2 } else { 1.7 } };
-                let mid = ((t as f32 + 0.5 + 0.6 * (l(4) - 0.5)) / tufts as f32 * 2. - 1.) * (1. - half).max(0.2);
+                let mid = ((t as f32 + 0.5 + 0.6 * (l(4) - 0.5)) / tufts as f32 * 2. - 1.) * (1. - 1.25 * half).max(0.12);
                 let outer = mid.abs();
                 let end = if blunt { 1. - 0.02 * l(5) } else if t == tufts / 2 { 1. } else { 1. - (0.10 + 0.22 * outer) * l(5) - 0.10 * outer - 0.35 * s.spike * l(6) * outer };
                 Tuft { mid, half, end, deep: ((t * 5 + 2) % tufts) as f32 / (tufts - 1).max(1) as f32, ways: std::array::from_fn(|k| l(10 + k as u32)) }
             }).collect();
+            let sides: [f32; 4] = std::array::from_fn(|k| luck(seed, 77, k as u32));
             let sums: Vec<f32> = all.iter().scan(0., |a, t| { *a += t.half; Some(*a) }).collect();
             for i in 0..hairs {
                 let f = |k: u32| luck(seed, i, k);
@@ -405,9 +429,9 @@ impl<'a> Laying<'a> {
                 let astray = f(21) < if d.of == Of::Loose { 0.3 } else { 0.05 + 0.4 * s.fly };
                 let off = if d.of == Of::Short { 2.2 * f(22) - 1.1 } else { chance(seed, i, 22) * 0.95 }.clamp(-1.2, 1.2);
                 let to = if blunt { tuft.end - 0.025 * f(23).powi(2) } else { tuft.end * (1. - if matches!(s.comb, Comb::Brow) { 0.6 } else if d.of == Of::Short { 0.7 } else { if scalp { 0.24 + 0.2 * s.layers } else { 0.45 } } * f(23).powf(1.8)) } * if astray { 0.55 + 0.45 * f(24) } else { 1. };
-                let begin = match d.of { Of::Short => 0.55, Of::Loose => 0.3, Of::Under => 0.7, Of::Mass => 1.3 } * f(25).powf(1.4) / per;
+                let begin = match d.of { Of::Short => 0.55, Of::Loose => 0.3, Of::Under => 0.4, Of::Mass => 0.9 } * f(25).powf(1.4) / per;
                 // What grows on a chin has no parting to start from: its hairs begin all along.
-                let begin = if matches!(s.comb, Comb::Brow) { 0.45 * f(25) } else if d.of == Of::Short { 0.6 * f(25) } else if scalp { begin.min(0.45) } else { 0.6 * f(25) };
+                let begin = if matches!(s.comb, Comb::Brow) { 0.45 * f(25) } else if d.of == Of::Short { 0.6 * f(25) } else if scalp { (begin + 0.35 * (tuft.mid + 0.6 * tuft.half * off).powi(2) / per).min(0.45) } else { 0.6 * f(25) };
                 let bend = [f(26), f(27), f(28), f(29)];
                 let round = (1. - (off / 1.2).powi(2)).sqrt();
                 let deep = (0.55 * tuft.deep + 0.45 * round * f(30).sqrt()).clamp(0., 1.);
@@ -418,8 +442,16 @@ impl<'a> Laying<'a> {
                     let sway = 0.09 * ((v * (1. + 1.5 * tuft.ways[0]) + tuft.ways[1]) * std::f32::consts::TAU).sin() + 0.05 * ((v * (3. + 3. * tuft.ways[2]) + tuft.ways[3]) * std::f32::consts::TAU).sin();
                     let (sway, own) = (if d.of == Of::Short { 0.3 * sway } else { sway }, 0.030 * ((v * (2. + 4. * bend[0]) + bend[1]) * std::f32::consts::TAU).sin() * ease(v * 4.) + if astray { 0.45 * (bend[2] - 0.5) * ease(v * 1.3) + 0.12 * ((v * (1. + 2. * bend[3]) + bend[0]) * std::f32::consts::TAU).sin() } else { 0. });
                     let x = tuft.mid * mix(1., 0.8, ease((v - 0.4) / 0.6)) + (sway + own) * ease(v * 3.) + tuft.half * near * off;
+                    // Its two sides go in and out, and some hairs go by themselves beside it: straight ones are those of a ribbon.
+                    let x = if d.of == Of::Mass && scalp {
+                        let k = if x < 0. { 0 } else { 2 };
+                        let edge = 0.80 + 0.11 * ((v * (2.1 + 1.7 * sides[k]) + sides[k + 1]) * std::f32::consts::TAU).sin() + 0.07 * ((v * (5.3 + 2. * sides[k + 1]) + sides[k]) * std::f32::consts::TAU).sin();
+                        x * if astray { 1.1 } else { edge }
+                    } else { x };
                     // Never cut off by the side of its strip.
                     let x = if x.abs() > 0.86 { x.signum() * (0.86 + 0.13 * (1. - (-(x.abs() - 0.86) / 0.13).exp())) } else { x };
+                    // A band that is wound is round across: its middle is lit, and its sides go back from the light.
+                    let deep = if self.winds && d.of == Of::Mass { (deep * mix(1.15, 0.25, ease(x.abs() * 1.15))).min(1.) } else { deep };
                     [x, deep, 0.45 * x + 0.4 * off]
                 };
                 hair(i, t as u32, begin, to.clamp(begin + 0.05, 1.), 36, &at, if astray { 0.8 } else { 1. });
@@ -448,6 +480,18 @@ fn calm(line: &mut [V3], cm: f32) {
     }
 }
 
+/// To and fro across a strip and out of it by `far`, once in every `turn` of its length.
+fn sway(line: &mut [V3], l: &Lock, far: f32, turn: f32, begun: f32) {
+    let mut gone = 0.;
+    let was = line.to_vec();
+    for j in 1..line.len() {
+        gone += len(sub(was[j], was[j - 1]));
+        let a = std::f32::consts::TAU * (gone / turn + begun);
+        let much = far * ease(gone / turn);
+        line[j] = add(was[j], add(mul(l.side[j], much * a.sin()), mul(l.up[j], 0.7 * much * (1.3 * a + 1.).cos())));
+    }
+}
+
 /// So much of a line, from its beginning.
 fn cut(line: &[V3], most: f32) -> Vec<V3> {
     let (mut out, mut gone) = (vec![line[0]], 0.);
@@ -471,3 +515,66 @@ pub(super) fn suits(l: &Lock, of: &[Drawn], coiled: bool, luck: f32) -> Option<u
 
 /// Where the combs are that this is for: what lies on a head or a chin.
 pub(super) fn is_for(g: &Groom) -> bool { !g.varied && !matches!(g.style.comb, Comb::Lash) }
+
+/// Half as large as a patch of stubble is, the head's centimetres.
+const PATCH: f32 = 0.42;
+
+/// What is shaved is too short for strips of it, and in the skin's own picture a hair of it is finer than a pixel: patches
+/// that lie on the skin, some dozens of hairs on each, one a root of every so many.
+pub(super) fn shaved(g: &Groom, p: &Posed, many: usize, of: Of) -> Vec<Lock> {
+    let n = g.roots.len();
+    let many = many.clamp(1, n);
+    let picked: Vec<u32> = (0..many).map(|k| (k * n / many) as u32).collect();
+    let s = g.some(p, &picked);
+    let size = PATCH * g.cm;
+    let ats: Vec<V3> = g.roots.iter().map(|r| r.at).collect();
+    let mut near = super::head::Near::new(size);
+    ats.iter().enumerate().for_each(|(i, p)| near.put(*p, i as u32));
+    s.at.par_chunks_exact(s.n).enumerate().map(|(k, hair)| {
+        let r = &g.roots[picked[k] as usize];
+        let u = p.ground[r.by[0] as usize * p.n];
+        let up = unit([u[0], u[1], u[2]]);
+        let along = unit(flat(sub(hair[s.n - 1], hair[0]), up));
+        let along = if len(along) < 0.5 { unit(flat([0., 0., -1.], up)) } else { along };
+        let across = cross(up, along);
+        // On the skin at each of its ends, wherever that bends away: as high as the roots nearest there.
+        let on = |x: f32, y: f32| -> V3 {
+            let q = add(r.at, add(mul(across, x * size), mul(along, y * size)));
+            let few = near.nearest::<3>(q, &ats, |_| true);
+            let high = if few.is_empty() { 0. } else { few.iter().map(|x| dot(sub(ats[x.1 as usize], q), up)).sum::<f32>() / few.len() as f32 };
+            add(q, mul(up, high.clamp(-0.6 * size, 0.6 * size) + 0.035 * g.cm))
+        };
+        let line: Vec<V3> = [-1., 0., 1.].map(|y| on(0., y)).to_vec();
+        let side: Vec<V3> = [-1., 0., 1.].map(|y| unit(sub(on(1., y), on(-1., y)))).to_vec();
+        let ups: Vec<V3> = (0..3).map(|j| { let n = cross(side[j], unit(sub(line[(j + 1).min(2)], line[j.max(1) - 1]))); if dot(n, up) < 0. { mul(n, -1.) } else { n } }).collect();
+        Lock { line, side, up: ups.clone(), wide: vec![size; 3], end: 0., streak: false, dense: 1., edge: 0., mid: r.lock[1], tone: [0.; 3], of, out: ups, lead: 0., skip: 0., bulge: Vec::new() }
+    }).collect()
+}
+
+/// Its pictures, with as many hairs to each as grow there where there are so many patches.
+pub(super) fn shaven(g: &Groom, many: usize, of: Of) -> Vec<(Drawn, Sheet)> {
+    let size = PATCH * g.cm;
+    let ats: Vec<V3> = g.roots.iter().map(|r| r.at).collect();
+    let mut near = super::head::Near::new(2. * size);
+    ats.iter().enumerate().for_each(|(i, p)| near.put(*p, i as u32));
+    // So many patches lie over each other as there are of them for its roots.
+    let some: Vec<usize> = (0..64).map(|k| { let q = ats[k * ats.len() / 64]; near.nearest::<96>(q, &ats, |_| true).iter().filter(|x| len(sub(ats[x.1 as usize], q)) < size).count() }).collect();
+    let grown = some.iter().sum::<usize>() as f32 / some.len() as f32 * 4. / std::f32::consts::PI;
+    let over = many as f32 * grown / g.roots.len().max(1) as f32;
+    let hairs = (1.7 * grown / over.max(1.)).clamp(4., 90.) as u32;
+    const PX: f32 = 128.;
+    (0..5u32).map(|n| {
+        let mut out = Sheet::new((PX as usize, PX as usize));
+        for i in 0..hairs {
+            let f = |k: u32| luck(g.seed + 7 * n, i, 140 + k);
+            let long = g.style.long.min(0.45) / (2. * PATCH) * mix(0.35, 0.95, f(0)) * PX;
+            let a = [(0.04 + 0.92 * f(1)) * PX, f(2) * (PX - long - 2.) + 1.];
+            let lean = 0.5 * chance(g.seed + 7 * n, i, 150);
+            let (color, glow) = g.look.at(g.look.tint(g.seed, i, n), 0.5);
+            let ink = Ink { color, glow, light: mix(0.7, 1., f(3)), id: f(4), rough: rough(g), lean: 0. };
+            out.line(a, [a[0] + lean * long, a[1] + long], 0.75, mix(0.8, 1., f(5)), &ink);
+        }
+        out.fill();
+        (Drawn { of, streak: false, wide: size, long: 2. * size }, out)
+    }).collect()
+}

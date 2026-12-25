@@ -128,8 +128,8 @@ lines=[[(x, y, z), ...], ...], reach=.025: goes by lines you draw, each from its
 It lies on shoulders and clothes, and under a hat put on before it. wind=(4, 0, 0) metres a second blows it, float=True as under water.
 swing=0..2, bones=N: what hangs swings in every clip, on bones of its own, and wind and water play with it in one that stands still.
   swing=False: stiff. Lashes, brows and beards go with the face's shapes.
-In a game: tris=N for its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000), done(lods=[.4, .15]) thins them. render of
-  {"of": "SK_X", "cards": true} shows that version from near, too. Stubble there is paint only.
+In a game: tris=N for its strips (long 36000, wavy or curly 46000, short 24000, beard 8000, brows 1000); done() makes them again for its two lods. render of
+  {"of": "SK_X", "cards": true} shows that version from near, too.
 f.hair("short", solid=True): thick locks as a plain mesh, some hundred triangles; a toon has that.
 f.hair("ringlets", "dark blonde", root="brown")
 f.hair("long", "#2f7f8c", length=.9, tip="#7ff0f0", glow=("#40e0ff", .3), wind=(4, 2, 0))
@@ -250,7 +250,7 @@ f.gloves(kind, mat, trim, cuff, flare, thick, fingers, straps, pads, stitch, mat
   Say it before f.grip: hands close by the glove.
 f.weights("art/in/body.glb")     weights copied from another body for what is added with no bone
 f.face("blink", [(place, reach, (x, y, z)), ...], both)     a face shape: skin round a place pulled along
-f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too.
+f.done(ao=.1, sharp=60, lods=[.4], tris=120000)   tris= at most so many for all of it, what it wears too. done() alone gives lods=[.5, .2]; lods=[] none.
   With a texture(), armour and kits come out light and their fine shape is in the pictures; full=True keeps all of it
 ```
 f = Figure("SK_Guard")

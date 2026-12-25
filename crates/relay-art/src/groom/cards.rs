@@ -36,6 +36,8 @@ pub struct Piece {
     pub tris: Vec<[u32; 3]>,
     /// How far its points go with a face shape: which shape, which point.
     pub stir: Vec<(u32, u32, V3)>,
+    /// How much light from round about gets to each point through the hair before it, 0 to 1; empty where all of it does.
+    pub open: Vec<f32>,
 }
 
 /// All the hair of one material: a piece for the model and one for each of its sparser versions, and its pictures.
@@ -99,6 +101,9 @@ pub(super) struct Lock {
     pub lead: f32,
     /// How much of its picture, from its beginning, it does not show: a curl is as wide on a shorter strip.
     pub skip: f32,
+    /// How far its middle stands out before its two sides at each place, a share of its half width: a band wound to a curl is
+    /// round across. Empty where it is flat.
+    pub bulge: Vec<f32>,
 }
 
 impl Lock {
@@ -446,7 +451,7 @@ impl Groom {
             let streak = own.iter().filter(|i| self.tint(few.which[**i as usize]).streaked()).count() * 2 > own.len();
             let mean = wide.iter().sum::<f32>() / wide.len() as f32;
             let tone = if self.tones.is_empty() { [0.; 3] } else { mul(own.iter().fold([0.; 3], |a, i| add(a, self.tones[few.which[*i as usize] as usize])), 1. / own.len() as f32) };
-            Lock { line, side, up, out: round, lead, wide, end, streak, tone, skip: 0., of: kind, dense: count[k] as f32 * fine / mean, edge, mid: mid[k].0 }
+            Lock { line, side, up, out: round, lead, wide, end, streak, tone, skip: 0., bulge: Vec::new(), of: kind, dense: count[k] as f32 * fine / mean, edge, mid: mid[k].0 }
         }).collect()
     }
 
@@ -624,13 +629,18 @@ impl Piece {
             let v = if *j >= mid { lead[0] + (1. - lead[0]) * gone } else { lead[0] * (*j - start) as f32 / (mid - start) as f32 };
             let v = l.skip + (1. - l.skip) * v;
             let hang = g.hold(&g.locks[1][l.mid as usize], gone.max(0.) * l.end);
-            for (k, p) in edge(*j).into_iter().enumerate() {
+            let sides = edge(*j);
+            // Three across where it is round: its middle and two sides that lie back.
+            let back = l.bulge.get(*j).map_or([0.; 3], |b| mul(l.up[*j], b * l.wide[*j]));
+            let across: &[(f32, V3)] = if l.bulge.is_empty() { &[(0., sides[0]), (1., sides[1])] } else { &[(0., sub(sides[0], back)), (0.5, l.line[*j]), (1., sub(sides[1], back))] };
+            for (k, p) in across {
+                let p = *p;
                 // A coat's strip that lies along the edge of a foot goes no lower than the floor the beast stands on.
                 self.at.push(if g.varied { [p[0], p[1], p[2].max(0.08 * g.cm)] } else { p });
                 // Round, as the lock is that it stands for.
-                self.up.push(unit(add(l.out[*j], mul(l.side[*j], if k == 0 { -1. } else { 1. } * if g.varied { 0.45 } else { 0.3 }))));
+                self.up.push(unit(add(l.out[*j], mul(l.side[*j], (2. * k - 1.) * if g.varied { 0.45 } else { 0.3 }))));
                 self.side.push(if flip { mul(l.side[*j], -1.) } else { l.side[*j] });
-                self.uv.push(spot.uv(span[k], v));
+                self.uv.push(spot.uv(mix(span[0], span[1], *k), v));
                 self.hang.push(hang);
             }
         }
@@ -641,12 +651,14 @@ impl Piece {
                 if by != [0.; 3] { self.stir.push((*m, p, by)) }
             }
         }
+        let row = if l.bulge.is_empty() { 2 } else { 3 };
         for k in 0..on.len() as u32 - 1 {
-            let a = from + k * 2;
             // Its face is where its way out is.
             let j = on[k as usize];
             let way = sub(l.line[on[k as usize + 1]], l.line[j]);
-            if dot(cross(l.side[j], way), l.up[j]) > 0. { self.quad(a, a + 1, a + 3, a + 2) } else { self.quad(a, a + 2, a + 3, a + 1) }
+            for a in (0..row - 1).map(|c| from + k * row + c) {
+                if dot(cross(l.side[j], way), l.up[j]) > 0. { self.quad(a, a + 1, a + row + 1, a + row) } else { self.quad(a, a + row, a + row + 1, a + 1) }
+            }
         }
     }
 
@@ -751,7 +763,9 @@ impl Piece {
             let (e, g) = ((self.uv[b][0] - self.uv[a][0]) * (self.uv[c][1] - self.uv[a][1]), (self.uv[c][0] - self.uv[a][0]) * (self.uv[b][1] - self.uv[a][1]));
             [if e - g < 0. { -1. } else { 1. }; 3]
         }).collect())));
-        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; n * 3])));
+        // A game asks each point of a strip how deep in the hair it lies: in the red of its colour, which nothing here reads of hair.
+        if !self.open.is_empty() && f.mesh.rgba8s("color").is_none() { let all = f.mesh.corners(); f.mesh.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(vec![[255; 4]; all]))) }
+        m.set_layer("color", Domain::Corner, Data::Rgba8(Arc::new(corners.iter().map(|c| [self.open.get(*c as usize).map_or(255, |o| (o * 255.).round() as u8), 255, 255, 255]).collect())));
         m.set_layer("mat", Domain::Face, same(slot(&mut f.mats)));
         if f.mesh.u32s("mat").is_none() { let all = f.mesh.faces(); f.mesh.set_layer("mat", Domain::Face, Data::U32(Arc::new(vec![0; all]))) }
         if f.mesh.u32s("named").is_some() { m.set_layer("named", Domain::Face, same(slot(&mut f.named))) }
@@ -783,7 +797,7 @@ fn flat_of(c: &Cap, p: V3) -> [f32; 2] {
 }
 
 /// Triangles its strips are given, unless the recipe says.
-fn budget(g: &Groom) -> usize {
+pub(super) fn budget(g: &Groom) -> usize {
     let s = &g.style;
     match g.kind.as_str() {
         "brows" => 1_400,
@@ -793,6 +807,7 @@ fn budget(g: &Groom) -> usize {
         "beard" => 12_000,
         "fur" => 50_000,
         "buzz" => 3_000,
+        "stubble" => 3_200,
         _ if (s.curl[0] > 0. || s.wave[0] >= 0.4) && s.long > 20. => 46_000,
         _ if s.curl[0] > 0. && s.long > 8. => 40_000,
         _ if s.long > 20. => 36_000,
@@ -816,7 +831,11 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         let scalp = s.is_scalp() && g.cap.is_some();
         // ---- strips
         let strips = !too_short(g) && !g.locks[1].is_empty() && (!g.roped() || matches!(s.comb, Comb::Knot(_)));
-        if strips && g.varied && g.kind == "fur" {
+        if g.kind == "stubble" && !g.locks[1].is_empty() {
+            let all = g.tris.unwrap_or(budget(g) as u32) as f64;
+            out.lods = shares.iter().map(|x| super::tress::shaved(g, &p, (all * x / 4.) as usize, Of::Short)).collect();
+            for (d, s) in super::tress::shaven(g, (all / 4.) as usize, Of::Short) { out.drawn.push(d); out.sheets.push(s) }
+        } else if strips && g.varied && g.kind == "fur" {
             let all = g.tris.unwrap_or(budget(g) as u32) as f64;
             out.coat = shares.iter().map(|x| super::lay::strips(g, &p, (all * x) as usize)).collect();
             // ---- pictures of them: for each number of rows some of every tone
@@ -838,9 +857,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             let plain = (2. + s.long / 5.) as f64;
             let all = g.tris.unwrap_or(budget(g) as u32) as f64;
             // Steps a strip of each kind takes, about; how many there are of it follows from its share of the triangles.
-            let steps = (2. + s.long / 5. + 15. * g.turns() + 3.5 * g.waves()).min(60.) as f64;
+            let steps = (2. + s.long / 5. + 11. * g.turns() + 4. * g.waves() + if g.baked() { s.long / 6. } else { 0. }).min(60.) as f64;
             let brow = [(Of::Short, 1., 1.2)];
-            let kinds: &[(Of, f64, f64)] = if matches!(s.comb, Comb::Brow) { &brow } else if scalp { &[(Of::Mass, 0.60, steps), (Of::Under, 0.14, if filled.is_some() { plain } else { steps }), (Of::Loose, 0.13, 1.4 * steps), (Of::Short, 0.13, 2.5)] } else { &[(Of::Mass, 0.70, steps), (Of::Loose, 0.07, steps), (Of::Short, 0.23, 2.5)] };
+            let kinds: &[(Of, f64, f64)] = if matches!(s.comb, Comb::Brow) { &brow } else if scalp { &[(Of::Mass, 0.62, steps), (Of::Under, 0.11, if filled.is_some() { plain } else { steps }), (Of::Loose, 0.15, steps), (Of::Short, 0.12, 2.5)] } else { &[(Of::Mass, 0.66, steps), (Of::Loose, 0.07, steps), (Of::Short, 0.15, 2.5)] };
             out.lods = shares.iter().map(|x| kinds.iter().flat_map(|(kind, part, steps)| {
                 let many = ((all * x * part / (2. * steps)) as usize).max(4);
                 let on = on_of(*kind);
@@ -862,6 +881,11 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
             let high = if scalp { if s.long > 14. || g.baked() && s.long > 7. { 1024 } else { 512 } } else { 256 };
             let some: &[(Of, usize, (usize, usize))] = if brow.len() == kinds.len() { &[(Of::Short, 6, (64, 128))] } else if scalp { &[(Of::Mass, 14, (128, high)), (Of::Under, 3, (128, high / 2)), (Of::Loose, 6, (64, high)), (Of::Short, 10, (64, 256))] } else { &[(Of::Mass, 9, (128, high)), (Of::Loose, 3, (64, high)), (Of::Short, 10, (64, 128))] };
             for (kind, many, size) in some { for (d, s) in on_of(*kind).pictures(&out.lods[0], *kind, *many, *size) { out.drawn.push(d); out.sheets.push(s) } }
+            if !scalp && brow.len() != kinds.len() {
+                // Under a beard the skin is as one shaved: its tufts begin in short hair, and beside the last of them that thins out.
+                for (l, x) in out.lods.iter_mut().zip(&shares) { l.extend(super::tress::shaved(g, &p, (all * x * 0.12 / 4.) as usize, Of::Under)) }
+                for (d, s) in super::tress::shaven(g, (all * 0.12 / 4.) as usize, Of::Under) { out.drawn.push(d); out.sheets.push(s) }
+            }
             for l in out.lods.iter_mut().flatten().filter(|_| g.baked()) {
                 // Curls keep their size: a shorter strip shows less of them.
                 if let Some(k) = super::tress::suits(l, &out.drawn, true, luck(g.seed, l.mid, 91)) { l.skip = (1. - l.long() / out.drawn[k].long).clamp(0., 0.8) }
@@ -1009,6 +1033,9 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         }
         piece
     }).collect();
+    let mut lods = lods;
+    let airs: Vec<Air> = grooms.iter().filter(|g| !g.varied && !matches!(g.style.comb, Comb::Brow | Comb::Lash) && !too_short(g)).map(|g| Air::of(g)).collect();
+    if !airs.is_empty() { for l in &mut lods { l.open = (0..l.at.len()).into_par_iter().map(|i| airs.iter().map(|a| a.open(l.at[i], l.up[i])).product()).collect() } }
     // How much hair there is over what its strips show of it: what is before a hair on the way of the light is reckoned by that.
     let hairs: f32 = grooms.iter().map(|g| {
         let few = (g.roots.len() / 4000).max(1);
@@ -1025,7 +1052,7 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
     let first = grooms.iter().find(|g| g.style.is_scalp()).unwrap_or(&grooms[0]);
     let look = &first.look;
     let r = |x: f32| (x as f64 * 1e3).round() / 1e3;
-    let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9)), "thin": r(first.thin()), "rough": r(rough(first))}}}});
+    let mut said = serde_json::json!({"name": mat, "alphaMode": "MASK", "alphaCutoff": 0.36, "doubleSided": true, "extras": {"relay": {"hair": {"wet": r(look.wet), "shine": r(look.shine), "dense": r(hairs / shown.max(1e-9)), "thin": r(first.thin()), "rough": r(rough(first)), "open": !airs.is_empty(), "coils": first.baked(), "fair": r(look.color.into_iter().fold(0., f32::max))}}}});
     // A coat lies among short hair that is the skin's own picture: a game is to light both alike.
     if grooms.iter().all(|g| g.varied && g.kind == "fur") { said["extras"]["relay"]["hair"]["coat"] = true.into() }
     if let Some(p) = whole.power() {
@@ -1033,6 +1060,46 @@ pub fn cards(grooms: &[&Groom], mat: &str, lods: &[f64]) -> Cards {
         said["extensions"] = serde_json::json!({"KHR_materials_emissive_strength": {"emissiveStrength": r(p)}});
     }
     Cards { mat: mat.into(), lods, maps: Arc::new(maps), said }
+}
+
+/// How thick hair lies in the room round a head, in cells: what light from round about has to come through.
+struct Air { low: V3, cell: f32, n: [usize; 3], thick: Vec<f32>, least: f32 }
+
+impl Air {
+    fn of(g: &Groom) -> Air {
+        let few = (g.roots.len() / 6000).max(1);
+        let s = g.strands(&g.posed(None, g.points()), few);
+        let (low, high) = s.at.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k: usize| b[k].max(p[k]))));
+        let cell = (0.55 * g.cm).max((0..3).map(|k| high[k] - low[k]).fold(0., f32::max) / 160.);
+        let n: [usize; 3] = std::array::from_fn(|k| ((high[k] - low[k]) / cell) as usize + 1);
+        let mut air = Air { low, cell, n, thick: vec![0.; n[0] * n[1] * n[2]], least: if g.baked() { 0.45 } else { 0. } };
+        for (h, w) in s.at.chunks_exact(s.n).zip(&s.wide) {
+            for p in h.windows(2) {
+                if let Some(i) = air.at(lerp(p[0], p[1], 0.5)) { air.thick[i] += 2. * w * 0.8 * len(sub(p[1], p[0])) * few as f32 / cell.powi(3) }
+            }
+        }
+        air
+    }
+
+    fn at(&self, p: V3) -> Option<usize> {
+        let c: [f32; 3] = std::array::from_fn(|k| (p[k] - self.low[k]) / self.cell);
+        if (0..3).any(|k| c[k] < 0. || c[k] >= self.n[k] as f32) { return None }
+        Some((c[2] as usize * self.n[1] + c[1] as usize) * self.n[0] + c[0] as usize)
+    }
+
+    /// What share of the light on the side it is seen from gets to a place: straight in, and aslant from six ways round that.
+    fn open(&self, p: V3, up: V3) -> f32 {
+        let x = unit(cross(up, if up[2].abs() < 0.8 { [0., 0., 1.] } else { [1., 0., 0.] }));
+        let y = cross(up, x);
+        let sum: f32 = (0..7).map(|k| {
+            let (s, c) = (std::f32::consts::TAU * k as f32 / 6.).sin_cos();
+            let d = if k == 6 { up } else { add(mul(up, 0.64), add(mul(x, 0.77 * c), mul(y, 0.77 * s))) };
+            let much: f32 = (0..12).filter_map(|j| self.at(add(p, mul(d, (j as f32 + 0.9) * self.cell))).map(|i| self.thick[i])).sum::<f32>() * self.cell;
+            (-0.10 * much).exp()
+        }).sum();
+        // Tight curls stand off each other and send the light on every way: they are never as dark within as hair that lies.
+        mix(self.least, 1., (1.12 * sum / 7.).clamp(0.02, 1.))
+    }
 }
 
 fn apart(a: V3, b: V3) -> f32 { let d: V3 = std::array::from_fn(|k| a[k].max(1e-3).sqrt() - b[k].max(1e-3).sqrt()); dot(d, d) }

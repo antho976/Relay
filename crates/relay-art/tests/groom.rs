@@ -172,6 +172,33 @@ fn a_game_has_it_as_strips_that_lie_where_the_strands_do() {
 }
 
 #[test]
+fn a_figure_comes_with_lods_and_its_strips_say_how_open_each_place_is() {
+    let made = |done: &str, more: &str| {
+        let e = Engine::default();
+        let r = e.recipe("t.star", &format!("f = Figure(\"H\")\nf.human(tris=9000, brows=False)\nf.groom(\"long\", \"#6b4a2c\", thick=.4, length=.35, tris=9000)\n{more}f.done({done})\n")).unwrap();
+        e.figures(None, &r, &[]).unwrap().remove(0)
+    };
+    let m = made("", "");
+    assert!(m.lods.len() == 2 && made("lods=[]", "").lods.is_empty(), "{}", m.lods.len());
+    // The hair is made again for each, fewer strips of it every time, and it covers the head as well.
+    let faces: Vec<usize> = std::iter::once(&m.figure).chain(&m.lods).map(|f| of_mat(f, "M_H_Hair").len()).collect();
+    assert!(faces[1] * 10 < faces[0] * 7 && faces[2] * 10 < faces[1] * 7, "{faces:?}");
+    // In the file every point of the hair says it, near nothing by the scalp and near all of the light outside.
+    let glb = relay_art::rig::glb::write(&m.figure);
+    let n = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let (j, bin): (serde_json::Value, &[u8]) = (serde_json::from_slice(&glb[20..20 + n]).unwrap(), &glb[28 + n..]);
+    let k = j["materials"].as_array().unwrap().iter().position(|m| m["name"] == "M_H_Hair").unwrap();
+    assert_eq!(j["materials"][k]["extras"]["relay"]["hair"]["open"], true);
+    let p = j["meshes"].as_array().unwrap().iter().flat_map(|m| m["primitives"].as_array().unwrap()).find(|p| p["material"] == k).unwrap();
+    let a = &j["accessors"][p["attributes"]["TEXCOORD_1"].as_u64().expect("no second uv") as usize];
+    let v = &j["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+    let (from, step) = ((v["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0)) as usize, v["byteStride"].as_u64().unwrap_or(8) as usize);
+    let mut open: Vec<f32> = (0..a["count"].as_u64().unwrap() as usize).map(|i| f32::from_le_bytes(bin[from + i * step..][..4].try_into().unwrap())).collect();
+    open.sort_by(f32::total_cmp);
+    assert!(open[0] >= 0. && open[open.len() - 1] <= 1. && open[open.len() / 10] < 0.5 && open[open.len() * 9 / 10] > 0.6, "{} {} {}", open[0], open[open.len() / 10], open[open.len() * 9 / 10]);
+}
+
+#[test]
 fn hair_by_its_old_name_is_strands_in_the_colour_of_the_paint() {
     let of = |x: &str| figures(&format!("f = Figure(\"H\")\nf.human(tris=9000)\n{x}\nf.done()\n")).remove(0);
     let kinds = |f: &Figure| f.grooms.iter().map(|g| g.kind.clone()).collect::<Vec<_>>();

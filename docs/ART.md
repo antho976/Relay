@@ -156,7 +156,8 @@ A solid is a shape that is still being worked on: `solid.box(..).cut(..).bevel(.
 is one cached part, built again when any step of it changes. Cuts are made on closed bodies (an open surface is told to `thicken()` first)
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
-fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`. A figure has no lods unless they are asked for either.
+fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`. A figure's plain `done()`
+gives two, `lods=[.5, .2]`, its hair made again for each; `lods=[]` gives none.
 
 ## Modelling and generators
 
@@ -386,7 +387,8 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   alpha, normal, and (occlusion, roughness, how far across the picture the hair goes on its way down: a half is straight down). Each hair is a little
   rougher or smoother than `extras.relay.hair.rough`, which tells it from the next. A strip takes the picture drawn for one as wide and as dense, or a
   part of it, so a hair is as thick on each; the roots on it are laid where its own are, so that a parting stays a line. Under it lies a cap, the scalp with roots painted on it that thin out at the hairline. Each lod is cut anew from the
-  same strands. Strips are in the mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
+  same strands. A wide curl's first strip is a band of all its hairs, with a round back. Under a beard, and as all of a stubble, lie patches of short
+  hairs drawn on the skin's own shape. Strips are in the mesh like all else, so weights, face shapes, `.glb` and Unreal need nothing more.
 - **Strips are lit as the hair on them** (`render/hair.rs`: `Strips`, `Sheaf`, `combed`), not as cloth: where a ray meets one it meets a hair of the
   picture's colour that goes the picture's way, with the hair round it as dense as the strips say (`extras.relay.hair.dense`: how much hair there is over
   what is shown of it). So a picture of the strips is as light as one of the strands, within a tenth. Of a thing there are many of (a crowd) they are cloth.
@@ -397,10 +399,12 @@ f.groom("fur", "#6b5a48", on="Collar", length=.03)     # and brows, lashes, mous
   makes thin hair of. Without it (FXAA, MSAA) it shows as grain. It reads the way of each hair from the picture too.
   Near by a hair of the picture is there or not, as it is cut here (`Cut`), so that brows are hairs and no haze; a strip throws the shadow of
   so many of its hairs (`Casts`), not of a board; the cap under the strips has no shine and is darker; and `Richer` keeps chestnut from the
-  grey the engine makes of it. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
+  grey the engine makes of it. The engine throws no light from hair on hair between strips, so every point of one says how much gets to it
+  through all the hair round it (`Air`; the first number of the second UV set): `Open` darkens colour and shine by that, which is what sets one
+  lock off from the next. Dark hair strays little (`Strays` goes by its colour), or its crown is straw. `Density`, `Shine`, `Spread`, `Strays`, `Deep`, `Vary`, `Uneven` of its instance are to be played with too.
 
-Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light;
-stubble is only painted in a game, as fine as the skin's picture allows.
+Weak: hair does not lie on hair as it swings, only on the body; strips show as strips where few of them stand alone in front of light, and at the parting,
+which ends in steps.
 
 ## Shoes and gloves
 
@@ -653,7 +657,7 @@ with its own bones, paint and clips, in some eight lines. `crates/relay-art/reci
 - **Rams and hoses** (`hold.rs`) are laid after a clip is settled, also one written by hand. A ram has a bone at each end, and each is turned to
   look at the other. A hose has five bones between its two nuts: it leaves both the way it is screwed in, and hangs with the length it has.
 - **Triangles** (`tris=`). The robot is made anew at a lower level of detail until it fits: round things get fewer sides, small work is left out.
-  `done(lods=[.5, .2])` thins the result further.
+  `done()` thins the result to `lods=[.5, .2]` by itself; `lods=[]` leaves that out.
 - **Clips** (`moves.rs`). Each frame puts the feet first, where the walk's plan has them, then bends the legs to reach. A foot that carries stays
   where it is, and the body leans and sinks over it. A spider has two sets of legs that take turns. `speed` changes the length of a step and how
   many there are.

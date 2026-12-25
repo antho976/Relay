@@ -157,7 +157,7 @@ pub fn of(kind: &str) -> Option<Style> {
         "long" => long,
         "wavy" => Style { wisps: 0.02, wave: [1.25, 9.5], clump: [0.55, 0.7], locks: [240, 18], loose: 1., untidy: 0.9, frizz: 0.08, high: 1.6, fly: 0.05, ..long },
         "shoulder" => Style { long: 31., layers: 0.25, high: 1.4, ..long },
-        "ringlets" => Style { long: 33., layers: 0.22, high: 1.8, wisps: 0.07, curl: [1.15, 3.6], curls: 0.42, band: 0.3, wave: [0.15, 9.], clump: [0.9, 0.8], from: 0.22, loose: 1.6, untidy: 0.9, frizz: 0.05, fly: 0.04, stray: 1.3, locks: [60, 36], part: 1.6, back: 0.4, ..long },
+        "ringlets" => Style { long: 33., layers: 0.22, high: 1.8, wisps: 0.07, curl: [1.0, 3.1], curls: 0.40, band: 0.3, wave: [0.15, 9.], clump: [0.9, 0.8], from: 0.22, loose: 1.6, untidy: 0.9, frizz: 0.05, fly: 0.04, stray: 1.3, locks: [60, 36], part: 1.6, back: 0.4, ..long },
         "bob" => bob,
         "wet" => Style { comb: Comb::Back, wisps: 0., long: 24., high: 0.16, stiff: 0.8, lift: 0.05, cling: 0.95, wave: [0.12, 8.], clump: [0.86, 0.93], from: 0.03, loose: 0.1, frizz: 0.02, fly: 0.012, stray: 0.5, layers: 0.45, strands: 16_000, locks: [170, 5], wide: 45., ..long },
         "buzz" => Style { long: 0.6, fade: 0.7, lift: 0.75, stiff: 9., high: 0.1, wave: [0., 5.], clump: [0., 0.1], loose: 0., frizz: 0., fly: 0., points: 6, layers: 0.3, strands: 80_000, ..short },

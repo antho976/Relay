@@ -493,7 +493,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "4", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "4", "Coat": "2", "Cloth": "3", "Hair": "6", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -781,19 +781,28 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         seen = edit.get_material_property_input_node(m, P.MP_OPACITY_MASK)
         past, steep, half_in = [new(cls, x, -300, **have) for cls, x, have in ((unreal.MaterialExpressionSubtract, -700, {}), (unreal.MaterialExpressionMultiply, -600, {"const_b": 5.0}), (unreal.MaterialExpressionAdd, -500, {"const_b": 0.5}))]
         most, full = new(unreal.MaterialExpressionMax, -350, -450), new(unreal.MaterialExpressionSaturate, -250, -450)
-        for a, b, onto in ((seen, past, "A"), (number("Cut", 0.36, -200), past, "B"), (past, steep, "A"), (steep, half_in, "A"), (product(seen, "", number("Density", 2.2, -300), "", -450), most, "A"), (half_in, most, "B"), (most, full, "")):
+        for a, b, onto in ((seen, past, "A"), (number("Cut", 0.42, -200), past, "B"), (past, steep, "A"), (steep, half_in, "A"), (product(seen, "", number("Density", 1.4, -300), "", -450), most, "A"), (half_in, most, "B"), (most, full, "")):
             link(a, "", b, onto)
         # A strip stands for hairs with air between them, and light gets through: whole, each would throw the shadow of a board on
         # the next one and on the skin. So many of its specks throw one (`Casts`), the same in each frame.
+        # What is far rougher than any hair is the cap under the strips, the roots of all of it: no hair of its own, hardly a
+        # shine, and as much of it is there as its picture says. Cut like the others it is a dotted line along a parting.
+        matte = custom(new, "return 1 - saturate(Rough * Apart * 2.4 - 7.2);", "Hair or its cap", 2200, link, (("Rough", orm, "G"), ("Apart", number("Apart", 4.2, 1750), "")))
+        there = new(unreal.MaterialExpressionLinearInterpolate, -150, -450)
+        for a, onto in ((seen, "A"), (full, "B"), (matte, "Alpha")):
+            link(a, "", there, onto)
+        full = there
         both = new(unreal.MaterialExpressionShadowReplace, 0, -450)
         link(full, "", both, "Default")
         link(custom(new, SPECKS, "As much shadow as hair throws", -300, link, (("Seen", full, ""), ("UV", uv, ""), ("Casts", number("Casts", 0.7, -100), ""))), "", both, "Shadow")
         edit.connect_material_property(both, "", P.MP_OPACITY_MASK)
         # Which hair it is, told by how much rougher it is than the rest, tips it to and fro: so the shine breaks up from hair to hair.
-        # What is far rougher than any hair is the cap under the strips: no hair of its own, and hardly a shine.
-        half, matte = [custom(new, code, "Hair by its roughness", y, link, (("Rough", orm, "G"), ("Apart", number("Apart", 4.2, at), "")))
-                       for code, y, at in (("float H = Rough * Apart - 2.5; return H * saturate(3 - 3 * abs(H));", 1700, 1750), ("return 1 - saturate(Rough * Apart * 2.4 - 7.2);", 2200, 2250))]
-        tipped = product(half, "", number("Uneven", 0.4, 1850), "", 1700)
+        half = custom(new, "float H = Rough * Apart - 2.5; return H * saturate(3 - 3 * abs(H));", "Hair by its roughness", 1700, link, (("Rough", orm, "G"), ("Apart", number("Apart", 4.2, 1900), "")))
+        # How much light from round about gets to a place through the hair before it goes along with the mesh. The engine reckons
+        # shadows of lamps alone, and with the sky as bright deep in it as outside, hair is a bundle of flat ribbons.
+        second = new(unreal.MaterialExpressionTextureCoordinate, -900, 3300, coordinate_index=1)
+        open_ = custom(new, "return lerp(1, Second.x, Open);", "How open it lies", 3300, link, (("Second", second, ""), ("Open", number("Open", 0.0, 3400), "")))
+        tipped = product(half, "", number("Uneven", 1.1, 1850), "", 1700)
         # The third channel is how far across the picture it runs on its way down: round and round where there is a curl on it.
         twice = new(unreal.MaterialExpressionMultiply, -1300, 1550, const_b=-2.0)
         link(orm, "B", twice, "A")
@@ -812,9 +821,12 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         link(flat, "", runs, "A")
         link(tipped, "", runs, "B")
         edit.connect_material_property(runs, "", P.MP_NORMAL)
-        edit.connect_material_property(number("Strays", 0.26, 2000), "", P.MP_METALLIC)
-        edit.connect_material_property(product(matte, "", number("Shine", 0.25, 2150), "", 2150), "", P.MP_SPECULAR)
-        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.6), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
+        # What goes to and fro between hairs the engine takes by the root of their colour: of dark hair that is far too much, and
+        # brown is straw where light falls along it. Less of it, the darker they are; `Strays` is for chestnut.
+        strays = custom(new, "return Strays * clamp(pow(max(Hue.r, max(Hue.g, Hue.b)) / 0.09, 0.7), 0.2, 3.0);", "What strays between hairs, by their colour", 2000, link, (("Strays", number("Strays", 0.2, 2000), ""), ("Hue", face, "")))
+        edit.connect_material_property(strays, "", P.MP_METALLIC)
+        edit.connect_material_property(product(product(matte, "", open_, "", 2150), "", number("Shine", 0.14, 2150), "", 2150), "", P.MP_SPECULAR)
+        rough = product(new(unreal.MaterialExpressionScalarParameter, -900, 2300, parameter_name="Spread", default_value=0.42), "", edit.get_material_property_input_node(m, P.MP_ROUGHNESS), "", 2300)
         edit.connect_material_property(rough, "", P.MP_ROUGHNESS)
         # The engine takes the root of the colour for the light that goes about between hairs, and chestnut is grey-brown by it:
         # what a colour has less of than its strongest part it has less of still, and grey and white stay as they are.
@@ -830,16 +842,16 @@ def special_ways(m, way, new, number, link, product, face, orm, uv):
         # What lies deep in the hair is darker, whichever way light comes from.
         deep = new(unreal.MaterialExpressionLinearInterpolate, -300, 2600, const_a=1.0)
         link(orm, "R", deep, "B")
-        link(number("Deep", 0.6, 2600), "", deep, "Alpha")
+        link(number("Deep", 0.95, 2600), "", deep, "Alpha")
         # And no two hairs are of quite one colour.
         vary = new(unreal.MaterialExpressionAdd, -300, 2750, const_b=1.0)
         link(product(half, "", number("Vary", 0.5, 2750), "", 2750), "", vary, "A")
         # The cap lies under it all: as bright as the strips on it, it is a band with a torn edge along the parting.
-        below = new(unreal.MaterialExpressionLinearInterpolate, -300, 2850, const_a=0.4, const_b=1.0)
+        below = new(unreal.MaterialExpressionLinearInterpolate, -300, 2850, const_a=0.6, const_b=1.0)
         link(matte, "", below, "Alpha")
-        face = product(face, "", below, "", 2800)
+        face = product(product(face, "", below, "", 2800), "", open_, "", 2850)
         edit.connect_material_property(product(product(face, "", deep, "", 2600), "", vary, "", 2700), "", P.MP_BASE_COLOR)
-        custom_pins(m, new, link, product(number("Through", 0.45, 2450), "", matte, "", 2450))
+        custom_pins(m, new, link, product(number("Through", 0.5, 2450), "", matte, "", 2450))
     return face
 
 
