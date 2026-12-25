@@ -705,6 +705,7 @@ fn bend(seen: &Seen, of: &[usize], d: &mut Digits, kind: Kind, palm: &Side, more
 
 /// The thumb: five numbers found by least squares, its pad on the thing across from the fingers,
 /// none of it in the thing or in them.
+#[allow(clippy::too_many_arguments)]
 fn thumb(seen: &Seen, s: &Shape, kind: Kind, held: &Held, r: f32, d: &mut Digits, other: Option<&Side>, held_up: bool) {
     let h = seen.h;
     let k = h.k;

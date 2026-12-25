@@ -94,7 +94,7 @@ impl<'a> Aim<'a> {
     }
 
     fn set_of(&self, w: &Way) -> Set {
-        let (mut s, m, k) = (self.set, SIGN[self.k] * -1., self.k);
+        let (mut s, m, k) = (self.set, -SIGN[self.k], self.k);
         // Told of a gun on its right; `m` turns that for the other side.
         s.pelvis = [s.pelvis[0], w[0] * m, 0.];
         s.chest = [w[1], w[2] * m, w[3] * m];
