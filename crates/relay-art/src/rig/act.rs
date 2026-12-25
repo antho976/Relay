@@ -207,7 +207,9 @@ fn take(f: &Figure, path: Option<&str>, clip: Option<&str>, feet: bool, map: &[(
     let fps = r.fps as f32;
     let Some(path) = path else {
         let c = clip.ok_or("use() needs a file or a clip")?;
-        return earlier(f, done, c).cloned();
+        let mut c = earlier(f, done, c).cloned()?;
+        if c.looped && !r.looped && c.frames.len() > 2 { c.before = c.frames[c.frames.len() - 2].clone() }
+        return Ok(c);
     };
     let (_, from) = files.get(path).ok_or_else(|| format!("{path} was not read"))?;
     let c = from.need(clip).map_err(|e| format!("{path}: {e}"))?;

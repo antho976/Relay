@@ -188,6 +188,7 @@ impl Show<'_> {
             if kind == "roundhouse" { self.plant(lead, t0) }
         }
         self.blows.push([wound, past]);
+        self.strikes.push([off, hit]);
         let bone = if foot { self.d.legs[kk][2] } else { self.d.arms[kk].map_or(0, |a| a[2]) };
         self.event("hit", hit - 0.03, Some(0.03 + l[2] * 0.4), Some(bone));
         self.puff(t0, self.now, 0.25 + 0.2 * force);
@@ -967,7 +968,7 @@ man("Two", True)
             let f = &made.figure;
             let d = Doll::new(f).unwrap();
             let st = stance::of(if d.two.is_some() { "two_handed" } else { "sword" }, &d, "");
-            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], held: Vec::new(), looped: false, tossed: Vec::new(), along: None, d };
+            let show = Show { up: 0., hill: None, s: Score::default(), now: 0., base: Base { at: [0.; 3], yaw: 0. }, set: st.set, stance: st, other: false, events: Vec::new(), notes: Vec::new(), did: Vec::new(), breath: Vec::new(), drift: Vec::new(), lying: Vec::new(), after: None, start: None, blows: Vec::new(), strikes: Vec::new(), dice: Dice::new(1), style: String::new(), spot: [[0.; 3]; 2], held: Vec::new(), looped: false, tossed: Vec::new(), along: None, d };
             for n in ["slash", "backhand", "overhead", "thrust", "rising"] {
                 let mut b = blows::of(n, &show.stance.set, show.d.two.is_some());
                 for (w, s) in b.all().map(|s| *s).enumerate() {

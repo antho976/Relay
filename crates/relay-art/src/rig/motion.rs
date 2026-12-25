@@ -471,10 +471,9 @@ fn measured(f: &Figure, c: &Clip) -> Motion {
             let m = steps.len() as i64;
             let round = [-2, -1, 1, 2].iter().map(|k| i as i64 + k).filter_map(|k| if c.looped { steps.get(k.rem_euclid(m) as usize) } else { usize::try_from(k).ok().and_then(|k| steps.get(k)) }).copied().fold(0f32, f32::max);
             if arm && steps[i] < 115. && blow(i) { continue }
-            // A clip cut out of a longer one may begin as a heel comes down: a calf at 13 degrees a frame stops in the next, and what went before
-            // it is not there to tell it from a jump. Twice as far is one all the same.
-            let cut = if !c.looped && (i == 0 || i + 1 == steps.len()) { 2. } else { 1. };
-            if !swings[j] && steps[i] * c.fps / 30. > 12. * cut && steps[i] > round * 3.5 + 2. {
+            // One cut out of a loop may begin as a heel comes down: a calf at 13 degrees a frame stops in the next, and was at 10 before it.
+            let round = c.before.get(j).filter(|_| i < 2 && !c.looped).map_or(round, |b| round.max(degrees(qmul(inv(b.r), c.frames[0][j].r))));
+            if !swings[j] && steps[i] * c.fps / 30. > 12. && steps[i] > round * 3.5 + 2. {
                 jumps.push((steps[i], joint.name.clone(), i + 1));
             }
         }
