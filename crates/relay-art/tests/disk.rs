@@ -87,7 +87,7 @@ fn what_is_read_back_is_what_would_be_made() {
     // Where a move goes says which faces of clothes are ever seen, and hair grows on those that are.
     let (paint, hair, move_, any) = (Some(&["painted"][..]), Some(&["painted", "cards"][..]), Some(&["clips", "swung", "mended", "swayed", "hair", "rooms", "cards"][..]), None);
     let edits: [(&str, &str, Option<&[&str]>); 8] = [("color='#59626b'", "color='#6b5a50'", paint), ("'brown'", "'black'", hair), ("at='chest'", "at='belly'", any), ("walk(1.4)", "walk(1.1)", move_),
-        ("at=(0, .42", "at=(0, .47", move_), ("'cotton', step", "'cotton', sleeve=.5, step", any), (".34, at", ".40, at", any), ("size=256", "size=512", Some(&["baked", "painted", "probes", "cards"]))];
+        ("at=(0, .42", "at=(0, .47", move_), ("'cotton', step", "'cotton', sleeve=.5, step", any), (".34, at", ".40, at", any), ("size=256", "size=512", Some(&["baked", "painted", "probes", "cards", "size"]))];
     let mut had = vec![bytes(&first)];
     for (a, b, may) in edits {
         let text = TEXT.replace(a, b);

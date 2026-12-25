@@ -171,6 +171,9 @@ pub struct Texture {
     /// For a draft: no larger than this, unless it is painted whole already.
     #[serde(skip)]
     pub quick: Option<u32>,
+    /// It is on a model that is for a quick look: what it asks of the shape is found on smaller pictures.
+    #[serde(skip)]
+    pub rough: bool,
     /// For a picture so many pixels long that shows all of it: no larger than can be seen there ([`Texture::enough`]).
     #[serde(skip)]
     pub shown: Option<u32>,
@@ -689,6 +692,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     // Nothing of it goes by what its materials are called, but how dense each is.
     let dense: Vec<f32> = names.iter().map(|n| t.dense.iter().find(|d| d.0 == *n).map_or(1., |d| d.1 as f32)).collect();
     h.update(serde_json::to_string(&(&t.size, &t.margin, &t.cage, &dense, &t.keep)).unwrap_or_default().as_bytes());
+    if t.rough { h.update(b"rough"); }
     h.update(&on.iter().map(|b| *b as u8).collect::<Vec<_>>());
     hash_mesh(&mut h, &f.mesh);
     if let Some(d) = detail {
@@ -712,7 +716,12 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
                 }
             }
             let dense: Vec<f32> = slot.iter().map(|s| dense.get(*s as usize).copied().unwrap_or(1.)).collect();
-            let mut layout = if t.keep { uv::kept(&f.mesh, &on, t.size)? } else { uv::unwrap(&f.mesh, &on, uv::Ask { size: t.size, margin: t.margin }, &dense) };
+            let mut layout = if t.keep { uv::kept(&f.mesh, &on, t.size)? } else if t.rough {
+                // Its pieces are put on a coarser square, which wastes a little of it.
+                let mut l = uv::unwrap(&f.mesh, &on, uv::Ask { size: 256, margin: 1 }, &dense);
+                l.said.density *= t.size as f32 / 256.;
+                l
+            } else { uv::unwrap(&f.mesh, &on, uv::Ask { size: t.size, margin: t.margin }, &dense) };
             let tangent = bake::tangents(&f.mesh, &layout.uv);
             uv_ms = ms(start);
             clock.at("layout");
@@ -773,7 +782,7 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     }
     let missing: Vec<Field> = wanted.iter().filter(|w| !have.iter().any(|(f, _)| f == *w)).cloned().collect();
     let mut probes = have;
-    let new = bake::probes(&model, high.as_deref(), &missing, match t.size { 4096 => 1536, n => (n as usize / 2).max(256) });
+    let new = bake::probes(&model, high.as_deref(), &missing, match t.size { _ if t.rough => 256, 4096 => 1536, n => (n as usize / 2).max(256) });
     if let Some(d) = shelf::disk().filter(|_| crate::shelf::long(at)) {
         let new = new.iter().map(|(f, s)| (probe_key(f), s.clone())).collect::<Vec<_>>();
         crate::shelf::later(move || new.iter().for_each(|(k, s)| crate::shelf::put_thing(&d, "probes", k, s)));

@@ -278,6 +278,9 @@ pub struct Fall {
     pub least: f64,
     /// It does not pass through itself.
     pub layers: bool,
+    /// For a quick look: it is let be as soon as it nearly lies still.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quick: bool,
 }
 
 /// How cloth is cut and laid.
@@ -585,6 +588,17 @@ pub struct TwistRecipe {
     pub span: Span,
 }
 
+/// Whether a figure is for a quick look ([`crate::cloth::drafted`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Draft {
+    #[default]
+    No,
+    /// It may be one: what has to be made anew is made coarser, what is there whole is taken.
+    May,
+    /// It is one: some of its cloth is coarser than it will be. Nothing of it is ever taken for the finished one.
+    Is,
+}
+
 /// Something with bones: what `Figure(name)` collected until `done()`, and its clips.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct FigureRecipe {
@@ -659,6 +673,8 @@ pub struct FigureRecipe {
     /// Where the clips of a set lie in a blend space (`locomotion()`): the manifest's.
     #[serde(skip)]
     pub blend: Vec<(String, Vec<crate::rig::set::Sample>)>,
+    #[serde(skip)]
+    pub draft: Draft,
     #[serde(skip)]
     pub span: Span,
 }
