@@ -127,6 +127,9 @@ impl Wall {
         self.tree.ray(narrow(p), narrow(d), max as f32).map(|h| (h.t as f64, wide(self.normals[h.tri as usize][0])))
     }
 
+    /// Whether any of it stands between two places.
+    pub fn between(&self, a: V, b: V) -> bool { self.tree.segment_hits(narrow(a), narrow(b)).is_some() }
+
     /// The nearest place to `p`: how far, below zero inside, where, and the way out from there.
     pub fn look(&self, p: V, max: f32) -> Option<(f64, V, V)> {
         let (_, q, t) = self.tree.nearest(narrow(p), max)?;

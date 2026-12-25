@@ -52,6 +52,20 @@ fn beam(l: Lamp, way: vec3f) -> f32 {
     return t * gobo(l.gobo, -dot(way, l.a) / wide, -dot(way, l.b) / wide);
 }
 
+/// How bright a place `q` from its middle is over how bright it is on the whole (light.rs, `Light::face`).
+fn fall(x: f32) -> f32 { return clamp((1. - abs(x)) / 0.65, 0., 1.); }
+/// A place from -1 to 1 made one that lies as often anywhere as a lamp is bright there.
+fn fallen(x: f32) -> f32 {
+    let m = abs(x) * 0.675;
+    return sign(x) * select(1. - 0.65 * sqrt(max(1. - (m - 0.35) / 0.325, 0.)), m, m < 0.35);
+}
+fn face(l: Lamp, q: vec3f) -> f32 {
+    if (l.flags & LAMP_SEEN) != 0u { return 1.; }
+    if l.kind == RECT { return fall(dot(q, l.a) / dot(l.a, l.a)) * fall(dot(q, l.b) / dot(l.b, l.b)) / (0.675 * 0.675); }
+    if l.kind == DISC { return fall(length(q) / l.r) / 0.49083; }
+    return 1.;
+}
+
 /// How far along `way` it is met; less than nought where it is not.
 fn meets(l: Lamp, p: vec3f, way: vec3f) -> f32 {
     let to = l.at - p;
@@ -86,7 +100,10 @@ fn rim(r: f32, d2: f32) -> f32 {
 
 fn chance(l: Lamp, p: vec3f, way: vec3f, far: f32) -> f32 {
     switch l.kind {
-        case RECT, DISC: { return far * far / max(-dot(way, l.n) * l.area, 1e-12); }
+        case RECT, DISC: {
+            let even = far * far / max(-dot(way, l.n) * l.area, 1e-12);
+            return select(even, even * face(l, p + way * far - l.at), l.kind == RECT);
+        }
         case BALL, SPOT: { let to = l.at - p; return 1. / max(TAU * rim(l.r, dot(to, to)), 1e-12); }
         case SUN: { return 1. / max(TAU * l.wide, 1e-12); }
         default: { return 0.; }
@@ -126,18 +143,25 @@ fn aim_lamp(l: Lamp, p: vec3f, u: vec2f) -> Aim {
     switch l.kind {
         case RECT, DISC: {
             var q: vec3f;
-            if l.kind == RECT { q = l.at + l.a * (u.x * 2. - 1.) + l.b * (u.y * 2. - 1.); } else {
+            if l.kind == RECT {
+                // More often where it is brighter, so that what it lights is no noisier for that.
+                var k = u * 2. - 1.;
+                if (l.flags & LAMP_SEEN) == 0u { k = vec2f(fallen(k.x), fallen(k.y)); }
+                q = l.at + l.a * k.x + l.b * k.y;
+            } else {
                 let e = frame(l.n);
                 let k = disc(u) * l.r;
                 q = l.at + e.a * k.x + e.b * k.y;
             }
+            let on = face(l, q - l.at);
+            o.glow *= on;
             let to = q - p;
             let d2 = dot(to, to);
             o.far = sqrt(d2);
             o.way = to / max(o.far, 1e-12);
             let c = -dot(o.way, l.n);
-            o.ok = c > 1e-5;
-            o.pdf = d2 / (c * l.area);
+            o.ok = c > 1e-5 && on > 1e-4;
+            o.pdf = d2 / (c * l.area) * select(1., on, l.kind == RECT);
         }
         case BALL, SPOT: {
             let to = l.at - p;

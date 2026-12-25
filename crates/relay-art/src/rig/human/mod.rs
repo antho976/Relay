@@ -52,13 +52,13 @@ pub struct More {
 }
 
 /// One body, as triangles in groups that are not joined to each other, the skin first.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Human {
     pub parts: Vec<Group>,
     pub names: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Group {
     pub at: Vec<V3>,
     pub tris: Vec<[u32; 3]>,
@@ -95,7 +95,17 @@ pub fn kept(key: String, make: impl FnOnce() -> Result<Human, String>) -> Result
     if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == key) {
         return Ok(h.clone());
     }
-    let made = Arc::new(make()?);
+    // On the disk too: every call with no daemon makes the body its clothes are cut on, and then the one that wears them.
+    let disk = crate::tex::shelf::disk().map(|d| (d, *blake3::Hasher::new().update(crate::cache::ENGINE_VERSION.as_bytes()).update(key.as_bytes()).finalize().as_bytes()));
+    let made = match disk.as_ref().and_then(|(d, k)| crate::shelf::thing::<Human>(d, "human", k)) {
+        Some(h) => Arc::new(h),
+        None => {
+            let from = std::time::Instant::now();
+            let h = Arc::new(make()?);
+            if let Some((d, k)) = disk.filter(|_| crate::shelf::long(from)) { let h = h.clone(); crate::shelf::later(move || crate::shelf::put_thing(&d, "human", &k, &*h)) }
+            h
+        }
+    };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     kept.retain(|k| k.0 != key);
     kept.insert(0, (key, made.clone()));
@@ -336,7 +346,8 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         (wrist, 0.03 * k, 0.0085 * k),
         (add(b.at("ball_l"), [0., -0.01 * s, 0.]), 0.055 * s, 0.0085 * s),
         (ankle, 0.08 * s, 0.0115 * s),
-        (elbow, 0.03 * s, 0.0125 * s),
+        // An elbow bends as far as a knee and is half as thick: its outline has corners unless its loops are close.
+        if h.tris > 25_000 { (elbow, 0.045 * s, 0.0088 * s) } else { (elbow, 0.03 * s, 0.0125 * s) },
         (b.at("calf_l"), 0.04 * s, 0.015 * s),
         (b.at("upperarm_l"), 0.05 * s, 0.017 * s),
     ];
@@ -349,7 +360,7 @@ fn make(h: &HumanRecipe, more: &[More]) -> Result<Human, String> {
         }
     }
     // The ends of digits are the roundest there is of a body, and between two toes the narrowest.
-    for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, 0.0034 * k)) }
+    for d in hand::digits(h, &b) { spots.push((add(d.at[3], mul(unit(sub(d.at[2], d.at[3])), 0.005 * k)), 0.006 * k, if h.tris > 25_000 { 0.0028 } else { 0.0034 } * k)) }
     let toes = foot::Frame::new(h, &b, s);
     for (i, t) in toes.toes().enumerate() {
         for p in &t[1..] { spots.push((*p, 0.013 * toes.k(), if i == 0 { if h.tris > 60_000 { 0.0044 } else { 0.0052 } } else { 0.0040 } * toes.k())) }

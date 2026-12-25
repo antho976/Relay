@@ -133,6 +133,7 @@ fn cloth<'v>(b: &Bound<'v>, cut: Cut, step: f64, usual: &str, time: f64, eval: &
         gap: t / 2. + 0.0012 + step * 0.05,
         least: t / 2. + 0.0008,
         layers: b.bool("layers", true)?,
+        quick: false,
     };
     let most = if matches!(fall.cut, Cut::Wear(_)) { 14000. } else { 0. };
     let c = Cloth { fall, t: if closed { 0. } else { t }, hem: b.f64("hem", 0.008)?.max(0.), tris: b.f64("tris", most)?.max(0.) as u32, cord: None, extra: None, trim: None, fine: None, under: None };

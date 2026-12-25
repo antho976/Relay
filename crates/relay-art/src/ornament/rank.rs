@@ -139,6 +139,15 @@ fn ranked(d: &Design, panel: &Panel, share: f32, room: f32) -> Design {
         o.family = None;
         return o;
     }
+    if !own && size[1] > size[0] * 20. && deep > line * 3. && deep <= wide * 1.7 {
+        // The groove of a blade: one band runs down it, finer than on a plate, and its walls are the border.
+        o.border = Vec::new();
+        o.line = f64::from(line.min(deep * 0.11));
+        o.gap = f64::from(deep * 0.05);
+        o.spine = Some((f.band.into(), f64::from(deep * 1.66)));
+        o.family = None;
+        return o;
+    }
     let great = share > 0.45 && room > 0.55;
     if great && deep > wide * 2.4 {
         o.border = banded(f.band);

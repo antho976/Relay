@@ -259,7 +259,7 @@ pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     let margin = (size / 256).clamp(2, 64);
     let shell = [M::Paint, M::Second].map(|m| name(kind, state, m)).into_iter().filter(|n| mats.iter().any(|m| m.0 == *n)).collect::<Vec<_>>();
     let sets = if shines && state == State::Clean { vec![Set { name: "Body".into(), mats: vec![shell[0].clone()], size, margin }] } else { vec![Set { name: "Body".into(), mats: shell, size, margin }] };
-    Texture { mats, over: vec![], size, auto: false, quick: None, shown: None, margin, light: false, plain: false, high: vec![], cage: None, dense, keep: false, grain: 1., green: Green::Unreal, out: Out::Glb, lightmap: false, sets, span }
+    Texture { mats, over: vec![], size, auto: false, quick: None, rough: false, shown: None, margin, light: false, plain: false, high: vec![], cage: None, dense, keep: false, grain: 1., green: Green::Unreal, out: Out::Glb, lightmap: false, sets, span }
 }
 
 

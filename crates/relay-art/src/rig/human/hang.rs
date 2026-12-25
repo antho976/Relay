@@ -55,7 +55,7 @@ pub fn hang(f: &Field, h: &super::build::HumanRecipe, b: &Bones, names: &[String
     let hand = gate(wrist, add(along(elbow, wrist), along(wrist, j("middle_01_l"))), 0.066 * hands.sqrt());
     let hip = gate(add(thigh, [0., 0., -0.012 * s]), [0.52, -0.06, -0.85], 0.135);
     let kneel = gate(knee, add(along(thigh, knee), along(knee, ankle)), 0.100);
-    let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.060);
+    let step = gate(add(ankle, [0., 0., 0.004 * s]), [0., -0.45, -0.89], 0.080);
     let toes = gate(add(ball, [0., 0.002 * s, 0.]), [0.40, -1., -0.1], 0.038);
     let holds = super::hand::Holds::new(h, b);
     let own = |n: &str, side: &str| id(&format!("{n}_{side}"));

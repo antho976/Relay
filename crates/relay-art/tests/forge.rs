@@ -750,15 +750,18 @@ fn a_thing_put_down_lies_still() {
     assert!(rest::wrong(&cube, &Xf::IDENTITY, [0.; 3], 1., Some(0.)).is_none() && rest::wrong(&cube, &Xf::IDENTITY, [30., 0., 0.], 1., None).is_some());
 }
 
-/// What lies on a part that has no picture stays: a dial's strokes are nowhere else.
+/// Print stays as it is cut out, on a painted face as on one that has no picture: in a picture of the face its edges are stairs from close by
+/// (a radio's TUNING at 2048 was).
 #[test]
-fn ink_on_what_is_not_painted_is_kept() {
-    let ink = |more: &str| {
-        let m = thing(&format!("a.add(solid.box((.2, .01, .2), at=(0, .005, 0)), 'Panel')\na.add(forge.dial(.04, 'BAR', scale=(0, 10, 1)))\na.texture({{'Panel': tex.like('paint'){more}}}, size=256)"));
+fn ink_is_kept_whatever_it_is_printed_on() {
+    let ink = |name: &str, more: &str| {
+        let m = thing(&format!("a.add(solid.box((.2, .01, .2), at=(0, .005, 0)), 'Panel')\na.add(forge.dial(.04, '{name}', scale=(0, 10, 1)))\na.texture({{'Panel': tex.like('paint'){more}}}, size=256)"));
         m.v3s("normal").is_some().then_some(m.faces())
     };
-    let (kept, laid) = (ink("").unwrap(), ink(", 'Face': tex.like('paint'), 'Ink': tex.like('plastic')").unwrap());
-    assert!(kept > laid + 200, "{kept} triangles with its ink, {laid} where the face's picture holds it");
+    let painted = ", 'Face': tex.like('paint'), 'Ink': tex.like('plastic')";
+    let (bare, over, none) = (ink("BAR", "").unwrap(), ink("BAR", painted).unwrap(), ink("", painted).unwrap());
+    assert_eq!(bare, over, "triangles with its ink on a bare face and on a painted one");
+    assert!(over > none + 30, "{over} triangles with its name, {none} without");
 }
 
 /// One who only looks at pictures hears of a bail that ends in the air and of a sword that would not lie as it was turned.

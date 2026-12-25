@@ -26,6 +26,8 @@ const STIFF: f64 = 1000.;
 const ABOVE: f32 = 0.08;
 /// Times a second the body is put in its pose for the cloth.
 const RATE: f32 = 120.;
+/// So far for its length, and twice as far as the others, a lock of hair is told of; and so far it is an error: it is level with its root.
+const WILD: [f32; 2] = [0.7, 1.];
 /// Bones are added until the cloth is this near to where it went, on average, or there are as many as may be.
 const NEAR: f32 = 0.003;
 /// How much a point's shares are held to those round it: as if it were so far off, squared, with others.
@@ -87,7 +89,7 @@ impl Kept {
 }
 
 /// The bones fitted to one thing in every clip, and what is said and asked of how it swung.
-struct Fit { made: Boned, at: Vec<Arc<Vec<Vec<V3>>>>, swings: f32, gap: f32 }
+struct Fit { made: Boned, at: Vec<Arc<Vec<Vec<V3>>>>, swings: Vec<f32>, gap: f32 }
 
 fn feed(h: &mut blake3::Hasher, x: impl IntoIterator<Item = f32>) {
     let mut buf = Vec::with_capacity(1 << 12);
@@ -222,6 +224,9 @@ pub struct Said {
     pub swings_mm: f32,
     /// How far a loop's end was from its start before the two were brought together.
     pub loop_mm: f32,
+    /// Of a line of bones, how long it is and how far it swings in each clip, metres: kept on disk with the rest, not for who asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<(f32, Vec<f32>)>,
     pub ms: f32,
 }
 
@@ -669,18 +674,39 @@ pub fn limbs(f: &Figure) -> Vec<Limb> {
     }).collect()
 }
 
+/// A lock that goes much further in a clip than the rest of the same hair: it stands up out of it like a wing.
+pub fn wild(f: &Figure, clip: usize) -> Vec<crate::check::Finding> {
+    let mut out = Vec::new();
+    // How far each line goes for its length, the lines of one groom together.
+    let mut of: std::collections::BTreeMap<&str, Vec<(f32, f32)>> = Default::default();
+    for s in &f.swung { if let Some((long, by)) = &s.line { if let Some(x) = by.get(clip) { of.entry(&s.of).or_default().push((x / long.max(1e-3), *x)) } } }
+    for (name, mut lines) in of {
+        if lines.len() < 3 { continue }
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (most, mid) = (lines[lines.len() - 1], lines[(lines.len() - 1) / 2]);
+        if most.0 < WILD[0] || most.0 < 2. * mid.0 { continue }
+        out.push(crate::check::Finding {
+            check: "swing", severity: if most.0 > WILD[1] { crate::check::Severity::Error } else { crate::check::Severity::Warning },
+            message: format!("a lock of the {name} swings {:.0} mm out of place, the others about {:.0}: it stands out of the hair by itself", most.1 * 1e3, mid.1 * 1e3),
+            fix: "look at the clip; swing=.4 on the hair holds it closer, swing=False keeps it still".into(), of: vec![name.into()], at: None,
+        });
+    }
+    out
+}
+
 // ------------------------------------------------------------------ as it moves
 
 /// Every clip's poses of what swings, and the bones that carry them.
-pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip], kept: &Kept) -> Swung {
+/// `quick`: for a draft, once round a loop and weighed once: it hangs as it will, and its loop may jump a little.
+pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip], kept: &Kept, quick: bool) -> Swung {
     let k = big(f);
-    if k == 1. { return swung_at(f, sways, clips, 1., kept) }
+    if k == 1. { return swung_at(f, sways, clips, 1., kept, quick) }
     // One much larger than a person is made and moved at a person's size, and brought back.
     let small = |f: &Figure| f.turned(0., 1. / k);
     let of: Vec<Sway> = sways.iter().map(|s| smaller(s, 1. / k)).collect();
     let mut own = small(&Figure { clips: clips.to_vec(), ..f.clone() });
     let clips = std::mem::take(&mut own.clips);
-    let mut out = swung_at(&own, &of, &clips, k, kept);
+    let mut out = swung_at(&own, &of, &clips, k, kept, quick);
     let grow = |t: &mut Trs| t.t = mul(t.t, k);
     out.joints.iter_mut().for_each(|j| grow(&mut j.rest));
     out.clips.iter_mut().flatten().flatten().for_each(grow);
@@ -690,7 +716,7 @@ pub fn swung(f: &Figure, sways: &[Sway], clips: &[Clip], kept: &Kept) -> Swung {
     }
     out.chains.iter_mut().for_each(|c| c.radius *= k);
     let mm = |x: f32| (x * k * 10.).round() / 10.;
-    out.said.iter_mut().for_each(|s| { s.off_mm = s.off_mm.map(mm); s.on_limbs_mm = s.on_limbs_mm.map(|o| o.map(mm)); (s.swings_mm, s.loop_mm) = (mm(s.swings_mm), mm(s.loop_mm)) });
+    out.said.iter_mut().for_each(|s| { s.off_mm = s.off_mm.map(mm); s.on_limbs_mm = s.on_limbs_mm.map(|o| o.map(mm)); (s.swings_mm, s.loop_mm) = (mm(s.swings_mm), mm(s.loop_mm)); if let Some((l, by)) = &mut s.line { *l *= k; by.iter_mut().for_each(|x| *x *= k) } });
     out
 }
 
@@ -731,7 +757,8 @@ pub(super) fn deep(f: &Figure, c: &Clip) -> bool {
 }
 
 /// The same for a body `k` times smaller than it is.
-fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> Swung {
+fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept, quick: bool) -> Swung {
+    let mut clock = crate::now::clock("swing");
     let care = clips.iter().any(|c| deep(f, c));
     let mut out = Swung { clips: clips.iter().map(|c| vec![Vec::new(); c.frames.len()]).collect(), ..Default::default() };
     // Sheets that swung, for those put on over them: where they were made, their triangles facing
@@ -746,7 +773,7 @@ fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> 
         let own = s.key(&f.joints);
         let keys: Vec<Key> = (0..clips.len()).map(|c| {
             let mut h = blake3::Hasher::new();
-            h.update(&own).update(&of_clip[c]).update(&k.to_le_bytes()).update(&[care as u8]);
+            h.update(&own).update(&of_clip[c]).update(&k.to_le_bytes()).update(&[care as u8 + if quick { 2 } else { 0 }]);
             done.iter().for_each(|d| { h.update(&d.keys[c]).update(&d.lift.to_le_bytes()); });
             *h.finalize().as_bytes()
         }).collect();
@@ -762,26 +789,28 @@ fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> 
                 }
                 let from = std::time::Instant::now();
                 let over: Vec<Over> = done.iter().map(|d| Over { rest: &d.rest, tris: &d.tris, at: &d.fit.at[c], lift: d.lift }).collect();
-                let r = Arc::new(run(f, s, &clips[c], &over, winds[c], k, care));
+                let r = Arc::new(run(f, s, &clips[c], &over, winds[c], k, [care, quick]));
                 kept.0.lock().unwrap_or_else(|e| e.into_inner()).put(keys[c], r.clone(), r.bytes());
                 kept.3.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if let Some(d) = kept.2.as_deref().filter(|_| crate::shelf::long(from)) { crate::shelf::put_words(d, "swings", &keys[c], &r.words()) }
                 r
             }).collect();
+            clock.at("runs");
             let made = match &s.kind {
                 Kind::Sheet { whole, .. } => kept.2.as_deref().and_then(|d| crate::shelf::words(d, "swings", &all)).and_then(|w| Boned::again(&w, whole)).unwrap_or_else(|| {
                     let from = std::time::Instant::now();
-                    let b = sheet(f, s, &runs);
+                    let b = sheet(f, s, &runs, quick);
                     if let Some(d) = kept.2.as_deref().filter(|_| crate::shelf::long(from)) { crate::shelf::put_words(d, "swings", &all, &b.words()) }
                     b
                 }),
                 Kind::Rope { .. } => line(f, s, &runs),
             };
             let most = |of: &dyn Fn(&Run) -> f32| runs.iter().map(|r| of(r)).fold(0., f32::max);
-            let fit = Arc::new(Fit { swings: most(&|r| r.swings), gap: most(&|r| r.gap), at: runs.iter().map(|r| r.at.clone()).collect(), made });
+            let fit = Arc::new(Fit { swings: runs.iter().map(|r| r.swings).collect(), gap: most(&|r| r.gap), at: runs.iter().map(|r| r.at.clone()).collect(), made });
             kept.1.lock().unwrap_or_else(|e| e.into_inner()).put(all, fit.clone(), fit.bytes());
             fit
         });
+        clock.at("its bones");
         let mut made = fit.made.clone();
         // Onto what is there: joints after the figure's own and those of what swung before it.
         let base = f.joints.len() + out.joints.len();
@@ -805,7 +834,7 @@ fn swung_at(f: &Figure, sways: &[Sway], clips: &[Clip], k: f32, kept: &Kept) -> 
             o.iter_mut().zip(m).for_each(|(o, m)| o.extend(m));
         }
         out.joints.extend(made.joints);
-        out.said.push(Said { of: s.name.clone(), bones: made.names.len(), off_mm: made.off.map(|x| (x * 1e4).round() / 10.), on_limbs_mm: made.on.map(|on| on.map(|x| (x * 1e4).round() / 10.)), swings_mm: (fit.swings * 1e3).round(), loop_mm: (fit.gap * 1e4).round() / 10., ms: t.elapsed().as_secs_f32() * 1e3 });
+        out.said.push(Said { of: s.name.clone(), bones: made.names.len(), off_mm: made.off.map(|x| (x * 1e4).round() / 10.), on_limbs_mm: made.on.map(|on| on.map(|x| (x * 1e4).round() / 10.)), swings_mm: (fit.swings.iter().copied().fold(0., f32::max) * 1e3).round(), line: match &s.kind { Kind::Rope { nodes, .. } => Some((nodes.windows(2).map(|w| len(sub(w[1], w[0]))).sum(), fit.swings.clone())), _ => None }, loop_mm: (fit.gap * 1e4).round() / 10., ms: t.elapsed().as_secs_f32() * 1e3 });
         out.skins.push((made.skin, made.new, match &s.kind { Kind::Sheet { thick, .. } => *thick, Kind::Rope { .. } => 0. }));
         if let Kind::Sheet { sheet, thick, .. } = &s.kind {
             // Out by its thickness and by how far its finer folds stand off the sheet it swung as.
@@ -959,8 +988,8 @@ impl Fit {
 
 /// Nothing of `f` but its joints may count here, or [`Kept`] would give what is no longer so.
 /// `k`: how many times larger than this the body is; `care`: it goes down in some clip.
-fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, care: bool) -> Run {
-    let per = (RATE / c.fps).round().max(1.) as usize;
+fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, [care, quick]: [bool; 2]) -> Run {
+    let per = (if quick { RATE / 2. } else { RATE } / c.fps).round().max(1.) as usize;
     let rate = c.fps * per as f32;
     let n = c.frames.len();
     let last = (n - 1) * per;
@@ -1034,7 +1063,14 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, care: bo
     let tree = relay_mesh::bvh::Bvh::new(tris.iter().map(|t| t.map(|v| made[v as usize])).collect());
     let gap: Vec<f64> = rest.iter().enumerate().map(|(i, p)| {
         let own = match &s.kind { Kind::Sheet { .. } => 0.009, Kind::Rope { thick, .. } => thick[i] };
-        let Some((d, q, t)) = tree.nearest(*p, own) else { return own as f64 };
+        let Some((d, q, t)) = tree.nearest(*p, own) else {
+            // A lock that goes under a hood is further in than it is thick: there it stays, and is not driven out through the cloth. In is where
+            // most ways out come to a back.
+            let back = |way: V3| tree.ray(*p, way, 0.6).is_some_and(|h| { let [a, b, c] = tree.triangles()[h.tri as usize]; dot(cross(sub(b, a), sub(c, a)), way) > 0. });
+            let ways = [[1., 0., 0.], [-1., 0., 0.], [0., 1., 0.], [0., -1., 0.], [0., 0., 1.], [0., 0., -1.]];
+            let deep = if rope && ways.into_iter().filter(|w| back(*w)).count() > 3 { tree.nearest(*p, sway::REACH).map(|n| -n.0 as f64) } else { None };
+            return deep.unwrap_or(own as f64);
+        };
         let [a, b, c] = tree.triangles()[t as usize];
         // Folded over a knee, cloth as near the skin as it may be at rest would show it between its points.
         let least = if care && !rope { 0.007 } else { 0.002 };
@@ -1044,7 +1080,7 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, care: bo
     let air = match &s.kind { Kind::Sheet { .. } => 4., Kind::Rope { thick, .. } => 1.5 + 30. * (thick.iter().sum::<f32>() / thick.len().max(1) as f32 - 0.02).clamp(0., 0.1) as f64 };
     // What is stiffer than its cloth is drawn back to how it was made.
     let (back, spring) = if rope { (0., 40. / amount) } else if amount < 1. { ((1. / amount - 1.) * 10., 0.) } else { (0., 0.) };
-    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: 5 };
+    let loose = sway::Loose { body: &body, free: &free, back, spring, gap: &gap, wall: &tris, wind: [(wind[0] / k) as f64, (wind[1] / k) as f64, 0.], floor: c.stage.floor.filter(|_| care).map(|z| (z / k) as f64), care, blow: k as f64, air, rate: rate as f64, steps: if quick { 8 } else { 5 } };
     let mut x: Vec<V> = first[0].stiff.iter().map(|p| wide(*p)).collect();
     let mut v: Vec<V> = vec![[0.; 3]; x.len()];
     let mut before: Vec<&sway::Moment> = first.iter().collect();
@@ -1054,7 +1090,12 @@ fn run(f: &Figure, s: &Sway, c: &Clip, over: &[Over], wind: V3, k: f32, care: bo
     let all: Vec<&sway::Moment> = own.iter().collect();
     let mut at = sway::sway(&loose, &mut x, &mut v, &all);
     let mut gap = 0f32;
-    if looped && last > 0 {
+    if quick && looped && last > 0 {
+        // The second time round, as it goes on from the first; its end does not quite meet its start.
+        let gone = crate::cloth::solve::sub(wide(own[last].stiff[0]), wide(own[0].stiff[0]));
+        if len64(gone) > 0.05 { x.iter_mut().for_each(|p| *p = [p[0] - gone[0], p[1] - gone[1], p[2]]) }
+        at = sway::sway(&loose, &mut x, &mut v, &all);
+    } else if looped && last > 0 {
         // Round and round until it comes back to where it was; what is left is spread over the loop.
         let went = |a: &[V], b: &[V]| (a.iter().zip(b).map(|(a, b)| { let d = len64(crate::cloth::solve::sub(*a, *b)); d * d }).sum::<f64>() / a.len() as f64).sqrt() as f32;
         // One that goes somewhere starts again from where it began.
@@ -1300,7 +1341,7 @@ impl Fitted {
     }
 }
 
-fn sheet(f: &Figure, s: &Sway, runs: &[Arc<Run>]) -> Boned {
+fn sheet(f: &Figure, s: &Sway, runs: &[Arc<Run>], quick: bool) -> Boned {
     let Kind::Sheet { sheet, place, free, round, open, size, .. } = &s.kind else { unreachable!("only a sheet") };
     // Folded over knees and lying on a floor it takes more of them.
     let care = runs.iter().any(|r| r.care);
@@ -1316,9 +1357,10 @@ fn sheet(f: &Figure, s: &Sway, runs: &[Arc<Run>]) -> Boned {
         let r = rows(0.3).min(most);
         tries.push(((most / r).max(1), r));
     }
+    if quick { tries.drain(..tries.len() - 1); }
     let mut best: Option<Weighed> = None;
     for (c, r) in tries {
-        let b = weighed(f, sheet, (free, if care { DEEP_OVER } else { OVER }, size[0]), place, [*round, *open], [c, r], runs);
+        let b = weighed(f, sheet, (free, if care { DEEP_OVER } else { OVER }, size[0]), place, [*round, *open], [c, r], (runs, if quick { 3 } else { 16 }));
         let done = b.off < NEAR;
         if best.as_ref().is_none_or(|o| b.off < o.off * 0.92 || done) {
             best = Some(b);
@@ -1349,7 +1391,7 @@ fn settle(w: &mut [(u16, f32)], wish: &Wish, hold: f64) {
 
 /// A sheet on `n[0]` chains of `n[1]` bones.
 /// `over`: how far down it, of what may swing, it goes over from the body's bones to those of its own; `long`: how long it hangs.
-fn weighed(f: &Figure, sheet: &Figure, (free, over, long): (&[f32], f32, f32), place: &[[f32; 2]], [round, open]: [bool; 2], n: [usize; 2], runs: &[Arc<Run>]) -> Weighed {
+fn weighed(f: &Figure, sheet: &Figure, (free, over, long): (&[f32], f32, f32), place: &[[f32; 2]], [round, open]: [bool; 2], n: [usize; 2], (runs, passes): (&[Arc<Run>], usize)) -> Weighed {
     let rest = &sheet.mesh.positions[..];
     let body = f.joints.len();
     let bones = n[0] * n[1];
@@ -1402,7 +1444,7 @@ fn weighed(f: &Figure, sheet: &Figure, (free, over, long): (&[f32], f32, f32), p
     let mut moved: Vec<Vec<Trs>> = some.iter().map(|(c, i)| start(&runs[*c].by[*i])).collect();
     let near = super::dress::round(&sheet.mesh.tris().collect::<Vec<_>>(), rest.len());
     let loose: Vec<usize> = (0..rest.len()).filter(|i| free[*i] > 0.).collect();
-    for pass in 0..16 {
+    for pass in 0..passes {
         moved.par_iter_mut().zip(&some).for_each(|(own, (c, i))| fit.solve(rest, &runs[*c].at[*i], &runs[*c].by[*i], holder, own, if pass == 0 { 12 } else if care { 10 } else { 4 }, runs[*c].asks(*i)));
         let alike: Vec<Vec<f32>> = moved.par_iter().zip(&some).map(|(own, (c, i))| strays(&fit.at(rest, &runs[*c].by[*i], own), &runs[*c].at[*i], runs[*c].asks(*i)[1])).collect();
         let w: Vec<Vec<(u16, f32)>> = loose.par_iter().map(|&i| {

@@ -26,6 +26,13 @@ pub fn wanted(r: &FigureRecipe) -> bool { r.texture.is_some() && !r.done.as_ref(
 /// Whether a shape is one that is thinned: what `forge` makes, wherever it was moved to. Guns and robots are drawn light from the start.
 pub fn is(s: &Shape) -> bool { super::of(s).is_some_and(|t| !matches!(t, super::Thing::Gun(_) | super::Thing::Robot(_))) || super::tied(s).is_some() }
 
+/// Whether its triangles may go at all: a pane shows every one that is gone, in what it mirrors and in what is bent through it, and no
+/// normal map is on it to hide that.
+pub fn thins(s: &Shape) -> bool { is(s) && !matches!(super::like(s), Some("glass" | "gem")) }
+
+/// Whether it may be in the pictures of what it lies on: not what is printed there, whose edge is sharper than any picture's.
+pub fn lies(s: &Shape) -> bool { thins(s) && !matches!(super::like(s), Some("ink" | "enamel")) }
+
 /// The same mesh by as few triangles as stay within `off`. Points stay points it had, with all they wear.
 pub fn fewer(m: &Mesh, off: f32) -> Mesh {
     match crate::solid::fewer_turned(m, off) { Ok(l) if l.faces() > 0 => lit(l.compact()), _ => m.clone() }

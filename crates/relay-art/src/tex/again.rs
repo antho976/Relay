@@ -16,6 +16,9 @@ pub const NOTHING: u8 = u8::MAX;
 /// Larger pictures' painted heights are not kept: each is a number a pixel, for every width anything asks for.
 const TALL: usize = 2048;
 
+/// Of a pixel: which, its colour, and its shade, roughness and metal.
+pub type Raw = (u32, [u8; 3], [u8; 3]);
+
 /// A painting, and all that it was made with.
 pub struct Painted {
     side: usize,
@@ -30,6 +33,8 @@ pub struct Painted {
     found: Mutex<Option<Found>>,
     /// Which material each pixel is of.
     pub kinds: Arc<Vec<u8>>,
+    /// The pixels where two stuffs meet, as they were before they were mixed.
+    pub raw: Arc<Vec<Raw>>,
     /// The painted pixel nearest to each.
     pub from: Arc<Vec<u32>>,
     pub sums: Vec<Sum>,
@@ -82,12 +87,13 @@ fn lies<L: std::borrow::Borrow<Layer>>(coats: &[L]) -> [Key; 2] {
 fn said<T: serde::Serialize>(v: &T) -> Key { *blake3::hash(serde_json::to_string(v).expect("paint").as_bytes()).as_bytes() }
 
 impl Painted {
-    pub fn new(ask: &Ask, found: Found, kinds: Arc<Vec<u8>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(ask: &Ask, found: Found, kinds: Arc<Vec<u8>>, raw: Arc<Vec<Raw>>, from: Arc<Vec<u32>>, sums: Vec<Sum>, files: Vec<(Kind, Arc<Vec<u8>>)>, notes: Vec<String>) -> Painted {
         let mut found = found;
         if ask.side > TALL { found.scene.relief.clear() }
         Painted {
             side: ask.side, margin: ask.margin, deep: ask.deep, grain: ask.grain, coats: ask.layers.iter().map(|l| l.as_ref().map(|l| lies(l))).collect(),
-            over: lies(&ask.over)[0], shade: said(&ask.shade), found: Mutex::new(Some(found)), kinds, from, sums, files, notes,
+            over: lies(&ask.over)[0], shade: said(&ask.shade), found: Mutex::new(Some(found)), kinds, raw, from, sums, files, notes,
         }
     }
 
@@ -117,24 +123,27 @@ impl Painted {
     pub fn bytes(&self) -> usize {
         let found = self.found.lock().unwrap_or_else(|e| e.into_inner());
         let of = found.as_ref().map_or(0, |f| f.scene.relief.iter().map(|r| r.1.len() * 4).sum::<usize>() + f.scene.marks.iter().map(|m| m.1.len() * 4).sum::<usize>());
-        self.kinds.len() + self.from.len() * 4 + self.files.iter().map(|f| f.1.len()).sum::<usize>() + of
+        self.kinds.len() + self.raw.len() * 12 + self.from.len() * 4 + self.files.iter().map(|f| f.1.len()).sum::<usize>() + of
     }
 
     /// For the next program: all of it but what was found on the model, which is found again.
     pub fn write(&self, dir: &Path, key: &Key) {
         let kinds = super::paint::png(&self.kinds, self.side, png::ColorType::Grayscale);
         let files: Vec<(Kind, Bytes)> = self.files.iter().map(|f| (f.0, Bytes(f.1.to_vec()))).collect();
-        crate::shelf::put_thing(dir, "painted", key, &((self.side, self.margin, self.deep, self.grain, &self.coats, self.over, self.shade), (Bytes(kinds), &self.sums, files, &self.notes)));
+        let raw: Vec<u8> = self.raw.iter().flat_map(|(i, c, o)| i.to_le_bytes().into_iter().chain(*c).chain(*o)).collect();
+        crate::shelf::put_thing(dir, "painted", key, &((self.side, self.margin, self.deep, self.grain, &self.coats, self.over, self.shade), (Bytes(kinds), Bytes(raw), &self.sums, files, &self.notes)));
     }
 
     /// One of a model whose pixels are of `faces`.
     pub fn read(dir: &Path, key: &Key, faces: &[u32]) -> Option<Painted> {
         type Head = (usize, usize, bool, Option<f32>, Vec<Option<[Key; 2]>>, Key, Key);
-        type Rest = (Bytes, Vec<Sum>, Vec<(Kind, Bytes)>, Vec<String>);
-        let ((side, margin, deep, grain, coats, over, shade), (kinds, sums, files, notes)): (Head, Rest) = crate::shelf::thing(dir, "painted", key)?;
+        type Rest = (Bytes, Bytes, Vec<Sum>, Vec<(Kind, Bytes)>, Vec<String>);
+        let ((side, margin, deep, grain, coats, over, shade), (kinds, raw, sums, files, notes)): (Head, Rest) = crate::shelf::thing(dir, "painted", key)?;
         let (_, kinds) = super::paint::pixels(&kinds.0).ok().filter(|k| k.1.len() == faces.len())?;
+        let raw: Vec<Raw> = raw.0.as_chunks::<10>().0.iter().map(|b| (u32::from_le_bytes([b[0], b[1], b[2], b[3]]), [b[4], b[5], b[6]], [b[7], b[8], b[9]])).collect();
+        if raw.iter().any(|r| r.0 as usize >= faces.len()) { return None }
         let from = Arc::new(super::paint::spread(faces, side, margin));
-        Some(Painted { side, margin, deep, grain, coats, over, shade, found: Mutex::new(None), kinds: Arc::new(kinds.into_iter().map(|p| p[0]).collect()), from, sums, files: files.into_iter().map(|f| (f.0, Arc::new(f.1.0))).collect(), notes })
+        Some(Painted { side, margin, deep, grain, coats, over, shade, found: Mutex::new(None), kinds: Arc::new(kinds.into_iter().map(|p| p[0]).collect()), raw: Arc::new(raw), from, sums, files: files.into_iter().map(|f| (f.0, Arc::new(f.1.0))).collect(), notes })
     }
 }
 

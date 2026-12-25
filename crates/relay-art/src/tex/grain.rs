@@ -351,6 +351,8 @@ pub fn pixels(png: &[u8]) -> Option<(usize, Vec<[u8; 4]>)> {
 pub struct Runs {
     /// By piece: the way it runs along the part (first) and along the piece itself, 0 to 255 over half a turn.
     turn: Vec<[u8; 2]>,
+    /// By face of wood: whether its grain runs across the rest of its piece's, where one piece is folded round a corner.
+    across: Vec<bool>,
     /// By piece: how much closer its pixels lie than in the whole set.
     close: Vec<f32>,
     /// By face: whether the part's long way comes out of it there: wood sawn across.
@@ -366,6 +368,7 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
     let (mut turn, mut close) = (vec![[[0f64; 2]; 3]; count], vec![(0f64, 0f64); count]);
     let mut box_ = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; count];
     let mut end = vec![false; m.faces()];
+    let mut ways: Vec<Option<[f64; 2]>> = vec![None; m.faces()];
     for f in (0..m.faces()).filter(|f| layout.piece[*f] != NONE) {
         let k = layout.piece[f] as usize;
         let uv = [0, 1, 2].map(|c| layout.uv[f * 3 + c]);
@@ -381,14 +384,15 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
         end[f] = dot(n, axes[0]).abs() > 0.8;
         // Wood says itself which way it runs on each side, and where it was sawn across.
         let mut axes = axes;
+        let wood = planks.get(f as u32).is_some();
         if let Some(p) = planks.get(f as u32) {
-            axes = p.axes;
-            if p.along(n) == axes[1] { axes = [axes[1], axes[2], axes[0]] }
+            axes = p.axes_at(std::array::from_fn(|i| (v[0][i] + v[1][i] + v[2][i]) / 3.));
+            if p.along(n) == p.axes[1] { axes = [axes[1], axes[2], axes[0]] }
             end[f] = p.cut && dot(n, axes[0]).abs() > 0.8;
         }
         // Where the axis, laid flat on the face, goes in the picture: its shares of two sides there.
         let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
-        for (axis, turn) in axes.iter().zip(&mut turn[k]) {
+        for (i, (axis, turn)) in axes.iter().zip(&mut turn[k]).enumerate() {
             let (ee, eg, gg, ea, ga) = (dot(e, e), dot(e, g), dot(g, g), dot(e, *axis), dot(g, *axis));
             let det = ee * gg - eg * eg;
             if det <= 1e-20 { continue }
@@ -397,12 +401,15 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
             let (x, y) = ((a * d[0] + b * h[0]) as f64, -(a * d[1] + b * h[1]) as f64);
             let l = x * x + y * y;
             if l < 1e-18 { continue }
+            if wood && i == 0 { ways[f] = Some([(x * x - y * y) / l, 2. * x * y / l]) }
             // Twice the angle: a way and its opposite are one grain.
             let w = area * (1. - dot(n, *axis).powi(2) as f64).max(0.);
             turn[0] += w * (x * x - y * y) / l;
             turn[1] += w * 2. * x * y / l;
         }
     }
+    // Twice the angle again: a quarter turn is the opposite way.
+    let across = ways.iter().enumerate().map(|(f, w)| w.is_some_and(|w| { let t = turn[layout.piece[f] as usize][0]; let l = t[0].hypot(t[1]); l > 1e-20 && (w[0] * t[0] + w[1] * t[1]) / l < -0.5 })).collect();
     let byte = |a: f64| ((a / std::f64::consts::PI).rem_euclid(1.) * 254. + 0.5) as u8 % 254;
     Runs {
         turn: turn.iter().zip(&box_).zip(&close).map(|((t, b), (area, _))| {
@@ -414,6 +421,7 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
             let best = if long(&t[0]) > 0.45 { Some(&t[0]) } else { t.iter().max_by(|a, b| long(a).total_cmp(&long(b))).filter(|t| long(t) > 0.1) };
             [part, best.map_or(if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }, of)]
         }).collect(),
+        across,
         close: close.iter().map(|(a, d)| if *a > 0. { (d / a) as f32 } else { 1. }).collect(),
         end,
         cuts: cuts(m, layout),
@@ -511,7 +519,7 @@ pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &
             let ends = runs.end[face as usize];
             let sawn = |t: u8| if ends && (1..=4).contains(&t) { 5 } else { t };
             let turn = runs.turn.get(own).copied().unwrap_or([0; 2]);
-            let turn = match TILES.get((base as usize).wrapping_sub(1)).map(|t| t.run) { Some(Run::Part) => turn[0], _ => turn[1] };
+            let turn = match TILES.get((base as usize).wrapping_sub(1)).map(|t| t.run) { Some(Run::Part) => if runs.across[face as usize] { ((turn[0] as u16 + 127) % 254) as u8 } else { turn[0] }, _ => turn[1] };
             let step = (8. + 4. * (runs.close.get(own).copied().unwrap_or(1.) * large).max(1e-6).log2()).round().clamp(0., 15.) as u8;
             let much = if all == 0 { 1. } else { own_much as f32 / all as f32 };
             *o = [sawn(base) | step >> 2 << 6, sawn(other) | (step & 3) << 6, turn, (1. + 254. * much + 0.5) as u8];

@@ -517,6 +517,7 @@ Fields (numbers over the surface; + - * and tex.min/tex.max join them, field.inv
     pixels, half of it over .5, a sixth over .66, one in forty over .82. ridge.step(.97, 1) is thin cracks, a wide step veins.
     grit: .step(.58, .85) the light ones, .step(.42, .18) the dark.
   tex.edge(w) worn edges  tex.cavity(w) corners  tex.ao(reach)  tex.thin(reach)
+  tex.rim(w) the same to a hair: a line along the edge itself, .0005 to .002  tex.crease(w) along edges that lie in, for dirt
   tex.proud(size) outer corners alone, those a hand or holster so large meets first: tex.edge(.003) * tex.proud(.012)
   tex.raised(wide, by) tex.sunk(wide, by): by the height painted so far
   tex.axis("x"|"y"|"z"|"u"|"v") metres  tex.facing((0,0,1))  tex.toward(a, b) 0 to 1  tex.ball(at, r)  tex.room(a, b)
@@ -588,7 +589,7 @@ effects   orb beam lightning stream ring trail aura shield flame (candle lantern
 shutter   .5: blurred by what goes about while the lens is open, half a frame of 1/24 s here (.5 is film's, up to 4). What goes:
           a figure in its clip at its time; a thing with "speed": [x,y,z] m/s or "spin": [x,y,z] deg/s; a camera with "spin" deg/s
           round what it looks at, "pan": [right, up] deg/s or "speed".
-draft     True: a look in a second (a whole place in some), 512 px, before the real one. `time` in a slow one's answer says what it went on.
+draft     True: a look in a second (a whole place in some), 512 px, before the real one. After an edit to clothes it takes longer, and its cloth is coarser (`notes` says so). `time` in a slow one's answer says what it went on.
 video     True | {seconds, fps=24, turn=360, clip}: an .mp4 (out="x.webm" for that) that goes round it or plays its clip, and a strip to look at.
 sheet     {"turns": 8 | [degrees], "frames": 8, "clip": "Walk", "cols", "gap"}: a grid, a row a turn, all at one scale, with a
           .json of each frame's x, y, turn, time and the pivot. size is one cell's. Turntable: {"turns": 24}, one row with "cols": 24.

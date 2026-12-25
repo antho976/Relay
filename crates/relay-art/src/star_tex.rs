@@ -481,6 +481,16 @@ pub fn tex(builder: &mut GlobalsBuilder) {
         Ok(FieldValue(Field::Edge(above(num(w, "edge()")?, "edge() `w`")?)))
     }
 
+    /// 1 on the very edge of the shape, 0 from `w` metres off: a line as thin as is said, where edge() is broad and soft. For paint rubbed off to a hair's width.
+    fn rim(#[starlark(default = 0.001)] w: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Rim(above(num(w, "rim()")?, "rim() `w`")?)))
+    }
+
+    /// The same along the edges that lie in: the foot of a step, the floor of a cut.
+    fn crease(#[starlark(default = 0.002)] w: Value) -> anyhow::Result<FieldValue> {
+        Ok(FieldValue(Field::Crease(above(num(w, "crease()")?, "crease() `w`")?)))
+    }
+
     /// 1 in a corner between things, 0 from `w` metres off.
     fn cavity(#[starlark(default = 0.01)] w: Value) -> anyhow::Result<FieldValue> {
         Ok(FieldValue(Field::Cavity(above(num(w, "cavity()")?, "cavity() `w`")?)))
@@ -1008,6 +1018,7 @@ pub(crate) fn texture_of<'v>(args: &[Value<'v>], kwargs: &Named<'v>, eval: &mut 
         size,
         auto: b.get("size").is_none(),
         quick: None,
+        rough: false,
         shown: None,
         margin,
         sets,

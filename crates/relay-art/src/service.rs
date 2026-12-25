@@ -277,6 +277,7 @@ impl Service {
         let wrong = |e| json!({"ok": false, "error": e});
         let mut r = Recipe::clone(&*self.engine.recipe(rel, &text).map_err(wrong)?);
         r.assets.iter_mut().filter_map(|a| a.texture.as_mut()).chain(r.figures.iter_mut().filter_map(|f| f.texture.as_mut())).for_each(|t| t.quick = Some(1024));
+        r.figures.iter_mut().for_each(|f| f.draft = crate::recipe::Draft::May);
         let out = self.engine.make(Some(root), &r, only).map_err(wrong)?;
         unknown(&r, only)?;
         Ok((Arc::new(r), out))
@@ -288,7 +289,7 @@ impl Service {
     pub fn handle(&self, req: &Value) -> Value {
         let _job = crate::jobs::is_work(req).then(|| crate::jobs::begin(req));
         // Nothing to spread over threads: answered here, without the hop onto a pool.
-        let run = || if crate::jobs::is_work(req) { crate::threads::run(|| self.answer(req)) } else { self.answer(req) };
+        let run = || if crate::jobs::is_work(req) { let _room = crate::mem::room(); crate::threads::run(|| self.answer(req)) } else { self.answer(req) };
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| {
             // Whatever became of the word on its way here: a call that was to end did not fail.
             if let Some(v) = crate::jobs::ended() { return v }
@@ -501,7 +502,7 @@ impl Service {
             v["cloth"] = json!(m.figure.cloth.iter().map(|c| c.brief()).collect::<Vec<_>>());
         }
         if !m.figure.swung.is_empty() {
-            v["swing"] = json!(m.figure.swung);
+            v["swing"] = json!(m.figure.swung.iter().map(|s| crate::rig::swing::Said { line: None, ..s.clone() }).collect::<Vec<_>>());
         }
         if let Some(h) = m.figure.hair_said() {
             v["hair"] = h;

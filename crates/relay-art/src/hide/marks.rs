@@ -474,11 +474,13 @@ impl Dot {
                 let fold = (1. - ((q - 1.17) / 0.24).powi(2)).max(0.) * round;
                 let groove = (1. - ((q - 1.0) / 0.07).powi(2)).max(0.);
                 let ribs = 0.5 + 0.5 * wave(b / shown * 9., self.seed);
-                say(Is::Tall, self.tall * (0.9 * fold - 0.8 * groove * round + plate * (0.25 + 0.03 * ribs)));
-                say(Is::Dark, 0.55 * groove * (0.4 + 0.6 * round));
+                // The plate is bent over the finger's end and dives under the fold at its root; past its free edge it stands off the skin.
+                let bent = (1. - w * w) * ease((u + 1.05) / 0.9);
+                say(Is::Tall, self.tall * (1.25 * fold - 1.1 * groove * round + plate * (0.20 + 1.35 * bent + 0.03 * ribs)));
+                say(Is::Dark, 0.75 * groove * (0.55 + 0.45 * round));
                 say(Is::Red, 0.35 * fold);
                 say(Is::Nail, plate);
-                let moon = ease((0.42 - ((u + 1.02).powi(2) + (w * 0.62).powi(2)).sqrt()) / 0.10) * 0.45;
+                let moon = ease((0.42 - ((u + 1.02).powi(2) + (w * 0.62).powi(2)).sqrt()) / 0.10) * 0.45 * ease((self.r - 0.0050) / 0.0024);
                 // Its free edge is a thin one that follows its end, and nothing of it runs back along the sides.
                 let edge = ease((u - 0.86 + 0.16 * w * w) / 0.05) * ease((0.86 - w) / 0.12) * 0.8;
                 say(Is::Quick, plate * edge.max(moon));
