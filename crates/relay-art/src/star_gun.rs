@@ -4,13 +4,19 @@ use crate::forge::gun::{self, Gun};
 use crate::forge::gun_bench::place;
 use crate::forge::{gun_act, gun_paint, Forged, Thing};
 use crate::model::{solid as made, Op};
-use crate::recipe::{AssetRecipe, BoneRecipe, Collide, Done, Finish, HullBox, Part, Span, Spot, Worn};
+use crate::recipe::{AssetRecipe, BoneRecipe, Collide, Done, FigureRecipe, Finish, HoldRecipe, HullBox, Part, Span, Spot, Worn};
 use crate::star_figure::on;
 use crate::star_forge::kit;
 use crate::star_tex::MatValue;
 use crate::star_world::KitValue;
 use crate::starlib::*;
-use relay_mesh::math::Xf;
+use crate::rig::math::{turn, Trs};
+use crate::rig::{globals, Figure};
+use rayon::prelude::*;
+use relay_mesh::bvh::Bvh;
+use relay_mesh::math::{cross, dot, unit, Xf, V3};
+use relay_mesh::{Data, Domain, EdgeKind, Edges, Mesh};
+use std::sync::Arc;
 use starlark::environment::{GlobalsBuilder, MethodsBuilder};
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
@@ -53,9 +59,117 @@ fn words<'v>(b: &Bound<'v>, name: &str, usual: &[&str], all: &[&str], heap: Heap
 }
 
 /// The gun a kit was made as.
-fn gun_of(v: Value) -> Option<Gun> {
+pub(crate) fn gun_of(v: Value) -> Option<Gun> {
     let k = v.downcast_ref::<KitValue>()?;
     k.parts.iter().find_map(|p| match crate::forge::of(&p.1)? { Thing::Gun(g) => Some((**g).clone()), _ => None })
+}
+
+/// How a hand has a gun: the first on a figure its grip and trigger, another what is ahead of that.
+pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Result<()> {
+    let on = |p: &Worn| crate::forge::of(&p.part.shape).is_some_and(|t| matches!(t, Thing::Gun(x) if x.kind == g.kind));
+    let bone = f.parts.iter().find(|p| on(p)).and_then(|p| p.bone.clone()).ok_or_else(|| anyhow::anyhow!("grip(): {} has no {} yet: f.socket(\"grip_r\", \"hand_r\"), f.add(g, at=\"grip_r\"), then f.grip(\"hand_r\", g)", f.name, g.kind))?;
+    let (b, from) = g.bench();
+    let at = |n: &str| b.points.iter().find(|p| p.name == n).map(|p| place(p.at, from));
+    let (s, c) = b.lean.to_radians().sin_cos();
+    let side = if crate::rig::hand::side_of(&h.hand) == Some(0) { -1. } else { 1. };
+    if !f.holds.iter().any(|o| o.trigger.is_some()) {
+        h.kind = Some(crate::rig::grip::Kind::Pistol);
+        h.axis = h.axis.or(Some([0., -s, c]));
+        h.trigger = h.trigger.or(at("finger"));
+        h.sight = at("aim");
+        h.thumb = h.thumb.or(at("thumb").map(|[x, y, z]| [x * side, y, z]));
+        return Ok(());
+    }
+    h.what = Some(bone);
+    h.kind = h.kind.or(Some(crate::rig::grip::Kind::Power));
+    h.at = h.at.or(at("grip_off"));
+    // A handle that stands is taken from its side; what lies along the barrel from below.
+    let stands = g.has("foregrip") || matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
+    // The hand comes from behind and beside, so its fingers go round slantwise.
+    // On another hand's fingers it lies slantwise too, its thumb ahead.
+    h.axis = h.axis.or(Some(if stands && !g.has("foregrip") { [0., -0.62, 0.785] } else if stands { [0., 0., 1.] } else { [-side * 0.53, -0.85, 0.] }));
+    // Both thumbs lie ahead on the side the second hand comes from, its own under the first's.
+    if !g.has("foregrip") { h.thumb = h.thumb.or(at("thumb_off").map(|[x, y, z]| [-x * side, y, z])) }
+    h.palm = h.palm.or(Some(if stands { [side, 0., 0.] } else { [0., 0., 1.] }));
+    Ok(())
+}
+
+/// The mesh of a figure with the space each gun of it was made in, as `own_space` lays it down.
+pub(crate) fn with_own(r: &FigureRecipe, f: &Figure) -> Mesh {
+    let mut m = f.mesh.clone();
+    own_space(r, f, &mut m);
+    if !r.parts.is_empty() && r.parts.iter().all(|w| is_gun(&w.part)) { looked_at(&mut m) }
+    m
+}
+
+fn is_gun(p: &Part) -> bool { matches!(crate::forge::of(&p.shape), Some(Thing::Gun(_))) }
+
+/// The same for an asset, of guns alone.
+pub(crate) fn lay(a: &AssetRecipe, m: &mut Mesh) { if !a.parts.is_empty() && a.parts.iter().all(is_gun) { looked_at(m) } }
+
+/// How far ahead of the hand what one who aims looks at from near ends, metres.
+const NEAR: f32 = -0.19;
+
+/// Lays what is before the eye of one who holds it half again as fine as what is far out along the barrel, and what lies
+/// inside another part, where no one sees it, half as fine ([`crate::tex::uv::FINER`]).
+fn looked_at(m: &mut Mesh) {
+    let tree = Bvh::of(m).wide();
+    // As light falls, evenly round a face's own way.
+    let ways: [V3; 24] = std::array::from_fn(|i| { let u = (i as f32 + 0.5) / 24.; let a = 2.399_963 * i as f32; [a.cos() * u.sqrt(), a.sin() * u.sqrt(), (1. - u).sqrt()] });
+    let code: Vec<u32> = (0..m.faces()).into_par_iter().map(|t| {
+        let p: [V3; 3] = std::array::from_fn(|k| m.positions[m.corner_verts[t * 3 + k] as usize]);
+        let n = m.face_normal(t);
+        let side = unit(if n[2].abs() < 0.9 { cross([0., 0., 1.], n) } else { cross([1., 0., 0.], n) });
+        let up = cross(n, side);
+        // From its middle and near its corners.
+        let open = |w: [f32; 3]| {
+            let from: V3 = std::array::from_fn(|k| p[0][k] * w[0] + p[1][k] * w[1] + p[2][k] * w[2] + n[k] * 2e-5);
+            ways.iter().any(|d| tree.ray(from, std::array::from_fn(|k| side[k] * d[0] + up[k] * d[1] + n[k] * d[2]), 0.6).is_none())
+        };
+        if !open([1. / 3.; 3]) && ![[0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]].into_iter().any(open) { return 2 }
+        0
+    }).collect();
+    // What is hidden is so by whole smooth faces, or a barrel would be cut to ribbons where it goes into something.
+    let mut of: Vec<usize> = (0..m.faces()).collect();
+    fn root(of: &mut [usize], mut x: usize) -> usize { while of[x] != x { of[x] = of[of[x]]; x = of[x] } x }
+    let e = Edges::new(m);
+    for (f, g) in (0..e.len()).filter(|i| e.kind(m, *i) == EdgeKind::Manifold).filter_map(|i| e.twin_faces(i)) {
+        let (f, g) = (f as usize, g as usize);
+        if dot(m.face_normal(f), m.face_normal(g)) > 0.86 { let (a, b) = (root(&mut of, f), root(&mut of, g)); of[a.max(b)] = a.min(b) }
+    }
+    let mut had = vec![[0f32; 2]; m.faces()];
+    for (f, c) in code.iter().enumerate() { let (r, a) = (root(&mut of, f), m.face_area(f)); had[r][0] += a; if *c == 2 { had[r][1] += a } }
+    let code = (0..m.faces()).map(|f| {
+        let [all, hidden] = had[root(&mut of, f)];
+        let y = (0..3).map(|k| m.positions[m.corner_verts[f * 3 + k] as usize][1]).sum::<f32>() / 3.;
+        if hidden > all * 0.7 { 2 } else if y > NEAR { 3 } else { 0 }
+    }).collect();
+    m.set_layer(crate::tex::uv::CLOSE, Domain::Face, Data::U32(Arc::new(code)));
+}
+
+/// A gun on a body is painted as it was made, wherever a hand has it: its marks, its engraving and its wear are told in its
+/// own space. Says for each point of it where it was there, and how its corners faced.
+fn own_space(r: &FigureRecipe, f: &Figure, m: &mut Mesh) {
+    let guns: Vec<(usize, &str)> = r.parts.iter().filter(|w| w.part.xf == Xf::IDENTITY && crate::forge::of(&w.part.shape).is_some_and(|t| matches!(t, Thing::Gun(g) if g.only.is_none())))
+        .filter_map(|w| Some((f.joint(w.bone.as_ref()?)?, w.part.mat.as_str()))).collect();
+    if guns.is_empty() { return }
+    let rest = globals(&f.joints, &f.rest());
+    let (Some(part), Some(normal)) = (m.u32s("part").map(<[u32]>::to_vec), m.v3s("normal").map(<[V3]>::to_vec)) else { return };
+    let (mut at, mut out) = (vec![[f32::NAN; 3]; m.vertices()], normal.clone());
+    for t in 0..m.faces() {
+        let Some(name) = f.parts.get(part[t] as usize) else { continue };
+        let v = [0, 1, 2].map(|k| m.corner_verts[t * 3 + k] as usize);
+        let j = f.skin.get(v[0]).map_or(usize::MAX, |h| h[0].0 as usize);
+        if !guns.iter().any(|g| g.0 == j && g.1 == name) { continue }
+        let back = Trs::HERE.from(&rest[j]);
+        for k in 0..3 {
+            at[v[k]] = back.point(m.positions[v[k]]);
+            out[t * 3 + k] = turn(back.r, normal[t * 3 + k]);
+        }
+    }
+    let [a, o] = crate::tex::uv::OWN;
+    m.set_layer(a, Domain::Point, Data::V3(Arc::new(at)));
+    m.set_layer(o, Domain::Corner, Data::V3(Arc::new(out)));
 }
 
 fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
@@ -170,7 +284,7 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             }
             f.clips.extend(gun_act::clips(&g, &bench, &which, &span));
             f.texture = Some(gun_paint::texture(&g, &of(&g), size, span.clone()));
-            f.done = Some(Finish { ao: AO, sharp: SHARP, lods: lods.clone() });
+            f.done = Some(Finish { ao: AO * 0.55, sharp: SHARP, lods: lods.clone() });
             Ok(span)
         })?;
         if let Some(name) = still {
@@ -181,10 +295,31 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             let hulls = bench.boxes.iter().map(|(c, [l, w, h], lean)| HullBox { size: [w * 0.001, l * 0.001, h * 0.001], xf: Xf::at_rot(place(*c, from), [*lean, 0., 0.]) }).collect();
             r.assets.push(AssetRecipe {
                 name, parts: of(&g).into_iter().map(|m| part(&g, m, &at)).collect(), hulls,
-                done: Some(Done { collide: Collide::Boxes, ao: AO, sharp: SHARP, lods, shatter: None, tris: None }),
+                done: Some(Done { collide: Collide::Boxes, ao: AO * 0.55, sharp: SHARP, lods, shatter: None, tris: None }),
                 texture: Some(gun_paint::texture(&g, &of(&g), size, at.clone())), stuffs: Vec::new(), scenic: false, span: at,
             });
         }
         Ok(this)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gun_in_a_hand_knows_where_it_was_made() {
+        let e = crate::engine::Engine::default();
+        let r = e.recipe("t.star", "g = forge.gun('pistol')\nf = Figure('SK_X')\nf.human(tris=8000)\nf.socket('grip_r', 'hand_r')\nf.add(g, at='grip_r')\nf.grip('hand_r', g)\nf.done()\n").unwrap();
+        let f = e.figures(None, &r, &[]).unwrap()[0].figure.clone();
+        let mut m = f.mesh.clone();
+        own_space(&r.figures[0], &f, &mut m);
+        let alone = e.build("t.star", "a = Asset('SM_X')\na.add(forge.gun('pistol'))\na.done(ao=0, collide='none')\n", &[]).unwrap().1[0].built.finished.mesh.bounds().unwrap();
+        let at: Vec<V3> = m.v3s(crate::tex::uv::OWN[0]).unwrap().iter().filter(|p| !p[0].is_nan()).copied().collect();
+        assert!(at.len() > 1000 && at.len() < m.vertices(), "{} points of {}", at.len(), m.vertices());
+        for k in 0..3 {
+            let (lo, hi) = at.iter().fold((f32::MAX, f32::MIN), |e, p| (e.0.min(p[k]), e.1.max(p[k])));
+            assert!((lo - alone.0[k]).abs() < 1e-4 && (hi - alone.1[k]).abs() < 1e-4, "{k}: {lo} to {hi}, made {alone:?}");
+        }
     }
 }

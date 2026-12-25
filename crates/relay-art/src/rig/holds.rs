@@ -33,6 +33,8 @@ pub struct On {
     /// It hangs on something else than this hand, which goes along with it.
     pub follows: bool,
     pub name: String,
+    /// Of a gun: where an eye is behind its sights, from the wrist.
+    pub sight: Option<V3>,
 }
 
 /// The bones under a hand that are none of its fingers: sockets, and what else holds things.
@@ -148,9 +150,10 @@ fn one(f: &mut Figure, r: &HoldRecipe) -> Result<Hold, String> {
         let back = held.then(&Trs::HERE.from(&on.grip.held));
         o.hand.wall_in(&m, &back)
     };
-    let ask = Ask { kind: r.kind, at, axis: way, roll: r.roll as f32, flip: r.flip, up: Some(super::math::turn(g[holder].r, if holder == joint { [0., -1., 0.] } else { [0., 0., 1.] })), now, seat: r.seat, other: if follows && other.is_some() { Some(&wall) } else { None } };
+    let ask = Ask { kind: r.kind, at, axis: way, roll: r.roll as f32, flip: r.flip, up: Some(super::math::turn(g[holder].r, if holder == joint { [0., -1., 0.] } else { [0., 0., 1.] })), now, seat: r.seat, trigger: r.trigger.map(|p| base.point(v3(p))), palm: r.palm.map(|p| super::math::turn(base.r, v3(p))), thumb: r.thumb.map(|p| base.point(v3(p))), other: if follows && other.is_some() { Some(&wall) } else { None } };
     let grip = grip::grip(&hand, &thing, &ask);
     let mut grip = grip;
+    let sight = r.sight.filter(|_| !follows && r.seat).map(|p| grip.held.point(base.point(v3(p))));
     if !follows {
         // The thing goes into the palm, and the bone it hangs on.
         let by = Trs::at(hand.rest.t).then(&grip.held);
@@ -174,7 +177,7 @@ fn one(f: &mut Figure, r: &HoldRecipe) -> Result<Hold, String> {
     }
     let digits = grip.digits;
     let name = if holder == joint { not.first().and_then(|p| f.parts.get(*p as usize)).cloned().unwrap_or_default() } else { f.joints[holder].name.clone() };
-    Ok(Hold { hand: Arc::new(hand), digits, on: Some(On { grip, joint: holder, follows, name }), always: true })
+    Ok(Hold { hand: Arc::new(hand), digits, on: Some(On { grip, joint: holder, follows, name, sight }), always: true })
 }
 
 /// What hangs on a bone, or on those under it, as a mesh of its own at rest.

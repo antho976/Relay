@@ -45,6 +45,20 @@ pub fn fit(g: &Gun, m: &Mounts, b: &mut Bench) {
     if let Some((bone, [x, [z, _]])) = m.sight {
         if g.has("scope") { b.scope(bone, x, z, g.kind == "sniper") } else if g.has("reddot") { b.reddot(bone, x, z, matches!(g.kind.as_str(), "pistol" | "revolver")) }
     }
+    if b.points.iter().all(|p| p.name != "aim") {
+        // Behind its own sights, as high as the line over them.
+        let (bone, at) = match g.kind.as_str() {
+            "pistol" => ("slide", [-150., 0., 18.4]),
+            "revolver" => ("gun", [-150., 0., 20.]),
+            "flintlock" => ("gun", [-150., 0., 16.]),
+            "shotgun" => ("barrel", [-228., 0., 18.]),
+            "rifle" => ("gun", [-80., 0., 59.]),
+            "smg" => ("gun", [-70., 0., 33.]),
+            "scifi" => ("gun", [-150., 0., 46.]),
+            _ => ("gun", [-60., 0., 34.]),
+        };
+        b.point("aim", bone, at);
+    }
     if g.has("silencer") {
         let (bone, [x, z], r) = m.muzzle;
         let e = b.silencer(bone, x, z, r, if g.kind == "pistol" { 128. } else { 172. });
@@ -61,28 +75,28 @@ impl Bench {
     fn scope(&mut self, bone: &'static str, x: P, z: f64, large: bool) {
         let k = if large { 1.16 } else { 1. };
         let mid = (x[0] + x[1]) / 2. - if large { 6. } else { 0. };
-        let room = (x[1] - x[0]).min(150.) * 0.36;
+        let room = (x[1] - x[0]).min(150.) * 0.33;
         let r = 12.7 * k;
         let bell: f64 = if large { 27. } else { 20. };
         let up = z + bell.max(18. * k) + if large { 3. } else { 5. };
         let (a, e) = (mid - 98. * k, mid + if large { 150. } else { 96. });
         let at = [0., 0., up];
         let tube = [[0., a + 5.], [15.4 * k, a + 5.], [15.8 * k, a + 0.8], [16.4 * k, a], [18.4 * k, a + 0.6], [18.6 * k, a + 8.], [17.6 * k, a + 10.], [17.6 * k, a + 32.], [18.2 * k, a + 34.], [18.2 * k, a + 46.], [r + 1., a + 56.], [r, a + 58.], [r, mid - 21. * k], [r + 2.4, mid - 19. * k], [r + 2.4, mid + 19. * k], [r, mid + 21. * k], [r, e - 62.], [bell - 1.4, e - 34.], [bell, e - 30.], [bell, e - 7.], [bell + 0.9, e - 6.], [bell + 0.9, e - 0.8], [bell, e], [bell - 2.4, e], [bell - 3., e - 10.], [0., e - 10.]];
-        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { 72 } else { 30 }));
+        let body = self.turned_by(&tube, at, To::Ahead, self.sides(bell).min(if self.fine.seg > 1 { if large { 72 } else { 48 } } else if large { 28 } else { 24 }));
         self.rubbed(bone, "Gear", 0.35, body);
         // The ring one turns to come closer, ridged.
-        let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg > 1 { 36 } else { 18 }, 1.1), [a + 35.2, 0., up]);
+        let grip = shift(self.knurl([0.; 3], To::Ahead, 19.2 * k, 9.6, if self.fine.seg <= 1 { 16 } else if large { 36 } else { 30 }, 1.1), [a + 35.2, 0., up]);
         self.rubbed(bone, "Gear", 0.5, grip);
         let back = self.turned(&[[0., a + 2.6], [8. * k, a + 3.], [15.5 * k, a + 4.6], [15.5 * k, a + 5.6], [0., a + 5.6]], at, To::Ahead);
-        self.add(bone, "Glass", back);
+        self.add(bone, "Lens", back);
         let front = self.turned(&[[0., e - 10.4], [bell - 2.9, e - 10.4], [bell - 2.9, e - 8.], [bell * 0.5, e - 5.6], [0., e - 5.]], at, To::Ahead);
-        self.add(bone, "Glass", front);
+        self.add(bone, "Lens", front);
         // Drums above and on the right, with their caps; one on the left for the depth.
         for (to, h) in [(To::Up, 17.), (To::Right, 15.), (To::Left, 11.)] {
             let base = self.turned(&[[0., 3.], [9.6 * k, 3.], [9.6 * k, r + 3.4], [8.8 * k, r + 4.], [8.8 * k, r + 5.6], [0., r + 5.6]], [mid, 0., up], to);
             self.rubbed(bone, "Gear", 0.4, base);
             let out = |d: f64| match to { To::Up => [mid, 0., up + d], To::Right => [mid, -d, up], _ => [mid, d, up] };
-            let teeth = self.knurl(out(r + 5.2), to, 9.6 * k, h - 6.6, if self.fine.seg > 1 { 28 } else { 16 }, 0.8);
+            let teeth = self.knurl(out(r + 5.2), to, 9.6 * k, h - 6.6, if self.fine.seg <= 1 { 12 } else if large { 28 } else { 22 }, 0.8);
             self.rubbed(bone, "Gear", 0.5, teeth);
             let cap = self.turned(&[[0., 0.], [8.9 * k, 0.], [8.2 * k, 1.2], [0., 1.2]], out(r + h - 1.6), to);
             self.rubbed(bone, "Gear", 0.5, cap);
@@ -97,11 +111,13 @@ impl Bench {
         let w = 8.;
         let band = [[-o, up, 3.], [-o * 0.72, up + o * 0.72, 5.], [0., up + o, 6.], [o * 0.72, up + o * 0.72, 5.], [o, up, 3.], [o * 0.8, up - o * 0.7, 5.], [10.6, z + 5., 2.], [12.6, z + 2., 1.], [12.6, z - 4.6, 1.], [9.4, z - 6.4, 1.], [9.4, z + 0.2, 0.], [-9.4, z + 0.2, 0.], [-9.4, z - 6.4, 1.], [-12.6, z - 4.6, 1.], [-12.6, z + 2., 1.], [-10.6, z + 5., 2.], [-o * 0.8, up - o * 0.7, 5.]];
         let hold = self.plain().drawn(&band, &[], [x - w, x + w], 0.8);
-        let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.8)).collect();
+        let ears = [1., -1.].iter().map(|s| self.block([x - w, s * r, up - 3.6], [x + w, s * (o + 5.), up + 3.6], 0.)).collect();
         let split = [1., -1.].iter().map(|s| self.block([x - 20., s * (r - 0.2), up - 0.4], [x + 20., s * 60., up + 0.4], 0.)).collect();
-        let bore = self.turned(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead);
+        // The tube fills it, so nobody counts its sides.
+        let bore = self.turned_by(&[[0., x - 20.], [r - 0.05, x - 20.], [r - 0.05, x + 20.], [0., x + 20.]], [0., 0., up], To::Ahead, if self.fine.seg > 1 { 32 } else { 12 });
         self.rubbed(bone, "Gear", 0.3, cut(cut(join(hold, ears), vec![bore]), split));
-        for s in [1., -1.] { for d in [-4., 4.] { self.screw(bone, [x + d, s * (o + 2.2), up + 3.6], To::Up, 1.9, true, 0.) } }
+        let fine = self.fine.seg > 1;
+        for s in [1., -1.] { for d in if fine { &[-4., 4.][..] } else { &[0.] } { self.screw(bone, [x + d, s * (o + 2.2), up + 3.6], To::Up, if fine { 1.9 } else { 2.3 }, true, 0.) } }
         let nut = self.prism([x, -12.4, z - 1.6], To::Right, 4.2, 4., 6);
         self.rubbed(bone, "Bright", 0.5, nut);
     }
@@ -153,7 +169,7 @@ impl Bench {
 
     /// A short grip that stands under the fore-end on a piece of rail.
     fn foregrip(&mut self, g: &Gun, bone: &'static str, x: f64, z: f64) {
-        self.rail(bone, "Gear", [x - 34., x + 34.], [0., -z - 1.], To::Down);
+        self.rail(bone, "Gear", [x - 34., x + 34.], [0., z + 1.], To::Down);
         let z = z - 6.6;
         let shoe = self.mill(&[[x - 23., z + 4., 1.], [x + 23., z + 4., 1.], [x + 23., z - 7., 3.], [x + 14., z - 13., 6.], [x - 14., z - 13., 6.], [x - 23., z - 7., 3.]], &[], [-13.4, 13.4], 1.6);
         let slot = self.drawn(&[[-10.7, z + 0.6, 0.], [10.7, z + 0.6, 0.], [10.7, z + 9., 0.], [-10.7, z + 9., 0.]], &[], [x - 60., x + 60.], 0.);
@@ -176,8 +192,9 @@ impl Bench {
         let under = at[1] == 0.;
         let (r, long) = (10.4, 74.);
         let c = if under { [at[0], 0., at[2] - r - 3.4] } else { [at[0], at[1] + r + 4., at[2]] };
-        let a = c[0] - long * 0.5;
-        let e = c[0] + long * 0.5;
+        // Under a pistol it stays clear of the bow, and looks out past the mouth instead.
+        let a = c[0] - long * if under { 0.29 } else { 0.5 };
+        let e = a + long;
         let o = [0., c[1], c[2]];
         let mut prof = vec![[0., a], [r - 2.2, a], [r - 1.2, a + 1.], [r - 1.2, a + 9.], [r, a + 10.]];
         for i in 0..3 { let x = a + 15. + i as f64 * 5.; prof.extend([[r, x], [r - 0.9, x + 0.4], [r - 0.9, x + 1.8], [r, x + 2.2]]) }
@@ -192,7 +209,7 @@ impl Bench {
         let press = self.turned(&[[0., a + 0.4], [5., a + 0.4], [5., a - 1.6], [4., a - 2.6], [0., a - 2.6]], o, To::Ahead);
         self.rubbed(bone, "Rubber", 0.6, press);
         // Its clamp.
-        let m = c[0] - 6.;
+        let m = c[0] + if under { 1. } else { -6. };
         let band = if under { self.drawn(&[[-r - 2.4, c[2] - 3., 4.], [r + 2.4, c[2] - 3., 4.], [r + 2.4, at[2] + 6., 1.], [-r - 2.4, at[2] + 6., 1.]], &[], [m - 13., m + 13.], 1.) } else { self.drawn(&[[at[1] - 1.5, c[2] - 9., 1.], [c[1] + 2., c[2] - r - 2.6, 4.], [c[1] + 2., c[2] + r + 2.6, 4.], [at[1] - 1.5, c[2] + 9., 1.]], &[], [m - 10., m + 10.], 1.) };
         let hole = self.turned(&[[0., m - 40.], [r - 0.05, m - 40.], [r - 0.05, m + 40.], [0., m + 40.]], o, To::Ahead);
         let mut t = vec![hole];

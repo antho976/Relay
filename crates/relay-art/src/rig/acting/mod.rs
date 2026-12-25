@@ -13,6 +13,7 @@ pub mod clear;
 pub mod doll;
 mod fight;
 mod gesture;
+mod sight;
 pub mod stance;
 pub mod told;
 

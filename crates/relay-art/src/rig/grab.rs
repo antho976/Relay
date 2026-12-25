@@ -183,7 +183,7 @@ pub fn grab(f: &Figure, c: &mut Clip, g: &Grab) -> Result<(), String> {
         o.hand.wall_in(&o.hand.moves(&o.digits), &held.then(&Trs::HERE.from(&on.grip.held)))
     };
     let at = match (&g.at, &last) { (None, Some(o)) => holds::beside(&surface, o, &hand, Some(Trs::HERE.from(&there).point(globals(&f.joints, &c.frames[first])[line_up].t))), _ => near };
-    let ask = Ask { kind: g.kind, at, axis: g.axis.map(v3), roll: g.roll as f32, flip: g.flip, up: Some(turn(inv(there.r), [0., 0., 1.])), now: Trs::HERE.from(&own).then(&there), seat: true, other: if last.is_some() { Some(&wall) } else { None } };
+    let ask = Ask { kind: g.kind, at, axis: g.axis.map(v3), roll: g.roll as f32, flip: g.flip, up: Some(turn(inv(there.r), [0., 0., 1.])), now: Trs::HERE.from(&own).then(&there), seat: true, trigger: None, palm: None, thumb: None, other: if last.is_some() { Some(&wall) } else { None } };
     let got = grip::grip(&hand, &surface, &ask);
     let kind = grip::KINDS.iter().find(|k| k.1 == got.kind).map_or("", |k| k.0);
     if let Some(w) = got.wrong(hand.k).filter(|_| last.is_none()) { c.notes.push(format!("{} on {} ({kind}): {w}; take it at a slimmer place with at=, or say how with kind=", g.hand, g.what)) }
@@ -297,7 +297,7 @@ pub fn grab(f: &Figure, c: &mut Clip, g: &Grab) -> Result<(), String> {
     if let Some(k) = thing { if carried && !c.stage.loose.contains(&(k + 1)) { c.stage.loose.push(k + 1) } }
     let digits = got.digits;
     let held = Trs { t: got.held.t, r: got.held.r, s: [1.; 3] };
-    let hold = Arc::new(Hold { hand: hand.clone(), digits, on: Some(On { grip: got, joint: joint.filter(|_| thing.is_none()).unwrap_or(j), follows: true, name: g.what.clone() }), always: false });
+    let hold = Arc::new(Hold { hand: hand.clone(), digits, on: Some(On { grip: got, joint: joint.filter(|_| thing.is_none()).unwrap_or(j), follows: true, name: g.what.clone(), sight: None }), always: false });
     let till = end.min(whole);
     c.props[slot].at = at;
     c.props[slot].led.push(([j, mid, line_up], ways.iter().map(|w| w.by).collect()));

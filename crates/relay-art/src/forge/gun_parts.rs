@@ -89,7 +89,7 @@ impl Bench {
     pub fn pins(&mut self, bone: &'static str, half: f64, at: &[Q]) {
         for [x, z, r] in at {
             let p = self.turned(&[[0., -half - 0.45], [r * 0.72, -half - 0.45], [*r, -half + 0.1], [*r, half - 0.1], [r * 0.72, half + 0.45], [0., half + 0.45]], [*x, 0., *z], To::Left);
-            self.rubbed(bone, "Bright", 0.2, p);
+            self.rubbed(bone, "Barrel", 0.3, p);
         }
     }
 
@@ -102,13 +102,16 @@ impl Bench {
         let w = if thin { 2.4 } else { 3.4 };
         let t = self.mill(&l, &[], [-w, w], 0.8 * k);
         self.rubbed("trigger", "Bright", 0.9, t);
+        // Where the first finger lies on it, in the hollow of its front.
+        self.point("finger", "trigger", [x + 2.0 * k, 0., z - 13. * k]);
     }
 
     /// The bow round a trigger: outline and hole, from the side.
     pub fn guard(&mut self, bone: &'static str, mat: &'static str, outer: &[Q], hole: &[Q], half: f64) {
         // Its bends run into one another, as a bow's do.
         let bent = |l: &[Q]| -> Vec<Q> { l.iter().map(|p| if p[2] >= 5. { [p[0], p[1], 60.] } else { *p }).collect() };
-        let g = self.mill(&bent(outer), &[bent(hole)], [-half, half], (half * 0.42).min(1.5));
+        let fine = Bench { fine: if self.fine.turn > 30. { self.fine } else { Fine { turn: self.fine.turn.min(8.), arc: self.fine.arc.min(0.035), ..self.fine } }, ..Bench::new("game") };
+        let g = fine.mill(&bent(outer), &[bent(hole)], [-half, half], (half * 0.42).min(1.5));
         self.rubbed(bone, mat, 0.25, g);
     }
 
@@ -148,7 +151,20 @@ impl Bench {
                 let l: Vec<Ring> = (1..n - 1).map(|i| { let r = rings[i]; let (sn, c) = r.lean.to_radians().sin_cos(); Ring { at: [r.at[0] + c * r.long * k, s * (r.wide + 1.0), r.at[2] + sn * r.long * k], long: w, wide: 1.7, square: 2., lean: r.lean, egg: 0. } }).collect();
                 Bench { fine: Fine { loft: if self.fine.seg > 1 { 12 } else { 8 }, ..self.fine }, ..Bench::new("game") }.loft(&l, [1., 0.])
             };
-            cut(body, [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect())
+            let mut t: Vec<Shape> = [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect();
+            // A moulded one has ribs to pull it by between them, low down.
+            if mat == "Polymer" { for i in 0..4 {
+                let (at, k) = ((n - 1) as f64 * (0.52 + 0.11 * i as f64), 0.);
+                let (a, f) = (rings[at as usize], at.fract());
+                let b = rings[(at as usize + 1).min(n - 1)];
+                let mid = |p: f64, q: f64| p + (q - p) * f;
+                let (c, z, l) = (mid(a.at[0], b.at[0]), mid(a.at[2], b.at[2]), mid(a.long, b.long));
+                for s in [1., -1.] {
+                    let y = if s > 0. { [a.wide - 0.9, 40.] } else { [-40., 0.9 - a.wide] };
+                    t.push(swung(self.block([c + l * (k - 0.72), y[0], z - 1.7], [c + l * (k + 0.74), y[1], z + 1.7], 0.), [c, 0., z], 1, -mid(a.lean, b.lean)));
+                }
+            } }
+            cut(body, t)
         } else { body };
         self.rubbed("magazine", mat, 0.35, body);
         let last = rings[n - 1];

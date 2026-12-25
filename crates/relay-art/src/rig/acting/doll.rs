@@ -92,7 +92,9 @@ impl<'a> Doll<'a> {
                 let ends = if dot(s.ways[0], thumb) < 0. { [s.ends[1], s.ends[0]] } else { s.ends };
                 if dot(w, thumb) > 0.4 {
                     h.blade = w;
-                    h.edge = unit(sub(ahead, mul(w, dot(ahead, w))));
+                    // A gun says itself which way it shoots: not straight on from the hand.
+                    let on = if on.sight.is_some() { s.ways[1] } else { ahead };
+                    h.edge = unit(sub(on, mul(w, dot(on, w))));
                     h.long = Some([ends[1].max(0.), ends[0].max(0.)]);
                 }
                 h.grip = sub(s.at, rest[a[2]].t);

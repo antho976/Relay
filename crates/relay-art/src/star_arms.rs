@@ -539,7 +539,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             let kind = Some(if a.weapon == "crossbow" && !stock { Kind::Pistol } else if strapped || a.weapon == "mace" { Kind::Hook } else { Kind::Power });
             // A pistol's grip is found better than told.
             let (at, axis) = if kind == Some(Kind::Pistol) { (None, None) } else { (Some([0.; 3]), Some(way(own))) };
-            let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
+            let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, trigger: None, palm: None, thumb: None, sight: None, span: span.clone() };
             // Said by name: a gauntlet's plates hang on a hand too. A strap is no thicker than a fist closes on, thumb and all; a thumb along it would go into the boards.
             // A stock's line rises a little ahead in the hand. Level, some are just broad enough to be laid flat in the palm and some just not, and lie an
             // eighth of a turn round from one another.

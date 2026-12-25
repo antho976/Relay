@@ -93,13 +93,13 @@ fn a_word_it_does_not_know_is_told() {
 #[test]
 fn its_parts_move_on_their_own_bones() {
     let want: &[(&str, &[&str])] = &[
-        ("pistol", &["slide", "barrel", "trigger", "hammer", "magazine"]), ("revolver", &["crane", "cylinder", "shells", "trigger", "hammer"]), ("rifle", &["bolt", "trigger", "magazine"]), ("shotgun", &["barrel", "shells", "lever", "trigger"]),
+        ("pistol", &["slide", "barrel", "trigger", "hammer", "magazine"]), ("revolver", &["crane", "cylinder", "shells", "ejector", "trigger", "hammer"]), ("rifle", &["bolt", "trigger", "magazine"]), ("shotgun", &["barrel", "shells", "lever", "trigger"]),
         ("smg", &["bolt", "trigger", "magazine"]), ("sniper", &["bolt", "trigger", "magazine"]), ("flintlock", &["hammer", "frizzen", "rod", "trigger"]), ("scifi", &["bolt", "vent", "trigger", "magazine"]),
     ];
     for (k, parts) in want {
         let f = moves(&format!("'{k}'"));
         let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("{k} has no {n}"));
-        for n in ["gun", "grip_main", "grip_off", "muzzle", "eject"] { at(n); }
+        for n in ["gun", "grip_main", "grip_off", "finger", "muzzle", "eject"] { at(n); }
         assert_eq!(f.clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Fire", "Reload", "Inspect"], "{k}");
         // Each has skin of its own.
         for n in *parts { let j = at(n) as u16; assert!(f.skin.iter().any(|h| h[0].0 == j && h[0].1 > 0.99), "{k}: nothing hangs on {n}") }
@@ -147,4 +147,54 @@ fn it_is_painted_the_same_each_time_and_by_its_words() {
     let (a, b) = (one("seed=1"), one("seed=1"));
     assert!(a == b, "the same bytes each time");
     assert!(a != one("seed=2") && a != one("finish='gold'") && a != one("wear='old'"));
+}
+
+#[test]
+fn a_hand_has_its_trigger_and_points_it_ahead() {
+    for k in KINDS {
+        for (one, other) in [("hand_r", "hand_l"), ("hand_l", "hand_r")] {
+            let src = format!("g = forge.gun('{k}')\nf = Figure('SK_X')\nf.human(tris=12000)\nf.socket('grip_x', '{one}')\nf.add(g, at='grip_x')\nf.grip('{one}', g)\nf.grip('{other}', g)\nf.done()\n");
+            let f = Engine::default().recipe("t.star", &src).and_then(|r| Engine::default().figures(None, &r, &[])).unwrap_or_else(|e| panic!("{k}: {e}")).into_iter().next().unwrap().figure;
+            assert_eq!(f.holds.len(), 2, "{k} {one}");
+            let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
+            assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
+            // The other hand's fingers are all on it, or on the first.
+            for (i, off) in f.holds[1].on.as_ref().unwrap().grip.off.iter().enumerate().skip(2).filter(|_| !matches!(*k, "pistol" | "revolver" | "flintlock")) {
+                assert!(off.is_none_or(|o| o[0] < 0.004 && o[1] < 0.002), "{k} {other}: finger {i} is {off:?} m off it");
+            }
+            // Ahead of the hand and a little across its palm, which is round the back of the handle; never away from it.
+            let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+            let hand = relay_art::rig::hand::Hand::of(&f, one, &[]).unwrap();
+            // Both told from the hand's own bone, since the arm goes where the other hand can reach.
+            let (rest, now) = (globals(&f.joints, &f.rest()), globals(&f.joints, &relay_art::rig::holds::standing(&f)));
+            let from = |r: [f32; 4], v: [f32; 3]| relay_art::rig::math::turn([-r[0], -r[1], -r[2], r[3]], v);
+            let barrel = from(now[at(one)].r, relay_art::rig::math::turn(now[at("grip_x")].r, [0., -1., 0.]));
+            let palm = from(rest[at(one)].r, hand.palm);
+            let aside = barrel.iter().zip(palm).map(|(a, b)| a * b).sum::<f32>().asin().to_degrees();
+            assert!((-2. ..30.).contains(&aside), "{k} {one}: the barrel goes {aside} degrees aside");
+        }
+    }
+}
+
+#[test]
+fn one_who_aims_has_an_eye_behind_the_sights() {
+    for (k, two) in [("rifle", true), ("sniper", true), ("shotgun", true), ("smg", true), ("pistol", true), ("flintlock", false)] {
+        let other = if two { "f.grip('hand_l', g)\n" } else { "" };
+        let src = format!("g = forge.gun('{k}')\nf = Figure('SK_X')\nf.human(tris=12000)\nf.socket('grip_r', 'hand_r')\nf.add(g, at='grip_r')\nf.grip('hand_r', g)\n{other}f.eyes()\nf.done()\nf.clip('Aim').stance('aim', seconds=1)\n");
+        let f = Engine::default().recipe("t.star", &src).and_then(|r| Engine::default().figures(None, &r, &[])).unwrap_or_else(|e| panic!("{k}: {e}")).into_iter().next().unwrap().figure;
+        let c = f.clips.iter().find(|c| c.name == "Aim").unwrap();
+        let g = globals(&f.joints, &c.frames[0]);
+        let at = |n: &str| g[f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("no {n}"))];
+        let turn = relay_art::rig::math::turn;
+        let (barrel, up) = (turn(at("grip_r").r, [0., -1., 0.]), turn(at("grip_r").r, [0., 0., 1.]));
+        assert!(barrel[1] < -0.998 && up[2] > 0.998, "{k}: the barrel goes {barrel:?}, its top {up:?}");
+        // The eye is on the line over the sights: beside it by next to nothing, wherever along it.
+        let rest = globals(&f.joints, &f.rest());
+        let hand = f.joints.iter().position(|j| j.name == "hand_r").unwrap();
+        let q = relay_art::rig::math::qmul(g[hand].r, relay_art::rig::math::inv(rest[hand].r));
+        let sight = f.holds.iter().find_map(|h| h.on.as_ref()?.sight).unwrap();
+        let off = sub(relay_mesh::math::add(g[hand].t, turn(q, sight)), at("eye_r").t);
+        assert!(off[0].hypot(off[2]) < 0.012, "{k}: the sights are {off:?} m from the eye");
+        if two && k != "pistol" { assert!(off[1].abs() < 0.05, "{k}: the eye is {} m from where it is to be", off[1]) }
+    }
 }

@@ -7,7 +7,7 @@ use std::f64::consts::{PI, TAU};
 
 pub type P = [f64; 2];
 pub type Q = [f64; 3];
-const MM: f64 = 0.001;
+pub const MM: f64 = 0.001;
 
 /// From the bench to the model: the muzzle to -Y, the left side to +X.
 const OUT: Xf = Xf([[0., 1., 0., 0.], [-1., 0., 0., 0.], [0., 0., 1., 0.]]);
@@ -41,6 +41,8 @@ pub struct Bench {
     pub points: Vec<Point>,
     /// Boxes for what a game bumps into: middle, size, lean about Y in degrees.
     pub boxes: Vec<(Q, Q, f64)>,
+    /// How far what the hand closes on leans back from upright, in degrees.
+    pub lean: f64,
 }
 
 /// A side one looks along: what a turned or a flat thing's own z becomes.
@@ -125,7 +127,7 @@ pub fn dot(a: P, b: P) -> f64 { a[0] * b[0] + a[1] * b[1] }
 pub fn rect(x0: f64, z0: f64, x1: f64, z1: f64, r: f64) -> Vec<Q> { vec![[x0, z0, r], [x1, z0, r], [x1, z1, r], [x0, z1, r]] }
 
 impl Bench {
-    pub fn new(detail: &str) -> Bench { Bench { fine: Fine::of(detail), pieces: Vec::new(), joints: Vec::new(), points: Vec::new(), boxes: Vec::new() } }
+    pub fn new(detail: &str) -> Bench { Bench { fine: Fine::of(detail), pieces: Vec::new(), joints: Vec::new(), points: Vec::new(), boxes: Vec::new(), lean: 17. } }
 
     /// A bench for what is small or half hidden: its corners turn in fewer steps.
     pub fn plain(&self) -> Bench { Bench { fine: Fine { turn: self.fine.turn.max(if self.fine.seg > 1 { 12. } else { 22. }), arc: self.fine.arc.max(if self.fine.seg > 1 { 0.03 } else { 0.14 }), ..self.fine }, ..Bench::new("game") } }
