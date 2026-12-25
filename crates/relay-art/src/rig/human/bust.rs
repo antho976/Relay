@@ -236,11 +236,11 @@ pub fn head(b: &Base, like: &Like) -> Head {
     let sunk = 0.35 * f("eye_deep") + 0.07 * m - 0.10 * young + 0.10 * old;
     let aside = 0.40 * f("eye_wide") + 0.75 * (size - 1.).max(-0.2);
     let tilt = 0.15 * f("eye_tilt") - if m > 0. { 0.012 } else { 0.035 } * m - 0.05 * old;
-    let open = 0.09 + 0.38 * f("eye_open") - 0.16 * old - 0.05 * m;
+    let open = 0.11 + 0.38 * f("eye_open") - 0.16 * old - 0.05 * m;
     let droop = f("lids") + 0.75 * old + 0.18 * m;
     let single = f("eye_fold");
     let mouth_wide = 0.24 * f("mouth_wide") + 0.012 * m.max(0.) - 0.03 * m.min(0.) - 0.13 * young;
-    let lips = f("lips") - 0.14 * m - 0.42 * old + 0.10 * young;
+    let lips = f("lips") - if m > 0. { 0.34 } else { 0.14 } * m - 0.42 * old + 0.10 * young;
     // Full lips are full, not a beak.
     let lips = if lips > 0. { lips / (1. + 0.38 * lips) } else { lips };
     let ears = 1.04 + if f("ears") > 0. { 0.36 } else { 0.20 } * f("ears") + 0.08 * old + 0.05 * young;
@@ -305,13 +305,13 @@ pub fn head(b: &Base, like: &Like) -> Head {
                 let top = (*k as f32 - 4.).abs() / 4.;
                 if *k < 9 && *k > 0 {
                     // At rest the upper lid lies over the top of the iris.
-                    t[2] -= 0.10 * size * w * (1. - top * top);
+                    t[2] -= 0.13 * size * w * (1. - top * top);
                     // A heavy lid: its fold comes down over it, and the lid with it a little.
                     let s = (1. - top * top * 0.6) * droop;
                     let (dy, dz) = [(0., 0.), (0., -0.05), (0., -0.05), (0., -0.06), (-0.03, -0.10), (-0.07, -0.17), (-0.03, -0.08), (0., 0.)][*r as usize];
                     t[1] += dy * s; t[2] += dz * s;
                     // Her brow rounds off into the socket with no ledge over the lid.
-                    t[1] += [0., 0., 0., -0.02, -0.06, -0.12, 0.28, 0.06][*r as usize] * soft * (1. - 0.5 * top * top);
+                    t[1] += [0., 0., 0., -0.02, -0.06, -0.10, 0.06, 0.02][*r as usize] * soft * (1. - 0.5 * top * top);
                     t[2] += [0., 0., 0., 0., 0.02, 0.06, 0.12, 0.][*r as usize] * soft;
                 }
                 if single > 0. && (*k < 7 || *k == 15) {
@@ -354,8 +354,12 @@ pub fn head(b: &Base, like: &Like) -> Head {
                 let round = (1. - t * t).max(0.);
                 let line = -7.17;
                 let grow = [0., 0., 0.35, 0.55, 0.48, 0.12][*r as usize] * lips;
-                p[2] += (q[2] - line) * grow * round.sqrt() * if upper { 0.85 } else { 1. };
+                // A woman's lower lip is the fuller.
+                let her = [0., 0., 0.6, 1., 0.9, 0.3][*r as usize] * soft * if upper { -0.02 } else { 0.05 };
+                p[2] += (q[2] - line) * (grow * if upper { 0.85 } else { 1. } + her) * round.sqrt();
                 p[1] -= [0.03, 0.06, 0.15, 0.10, 0.05, 0.02][*r as usize] * lips * round;
+                // And hers lie back in the line from nose to chin: full, not pushed out.
+                p[1] += [0.08, 0.10, 0.15, 0.12, 0.05, 0.][*r as usize] * soft * round.sqrt();
             }
         }
         // ---- the ear about its root
@@ -366,7 +370,7 @@ pub fn head(b: &Base, like: &Like) -> Head {
             let w = [0.25, 0.7, 1., 1., 1., 1., 1., 1.][*r as usize];
             let mut t = mul(d, 1. + (ears - 1.) * w);
             // Out from the skull about the line of its root.
-            let a = (0.24 * ear_out + 0.02) * w;
+            let a = (0.24 * ear_out - 0.09) * w;
             let (s, c) = a.sin_cos();
             let from = (t[1] + 0.15).max(0.);
             t = [t[0] + from * s, t[1] + from * (c - 1.) - t[0].max(0.) * s * 0.3, t[2]];

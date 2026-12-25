@@ -39,6 +39,8 @@ impl Lines<'_> {
     /// Puts a line down, with its depth and width in millimetres of a man of 1.8 m, less deep where it is not wanted.
     fn put(&self, out: &mut Vec<Stroke>, line: Line, at: Vec<V3>, wide: f32, deep: f32) {
         let deep = deep * self.much;
+        // Cut deeper than it is wide a line is a slit, not a fold: what does not fit in goes into its width.
+        let (wide, deep) = if matches!(line, Line::Crease | Line::Fold) && deep > 0.55 * wide { let k = (deep / (0.55 * wide)).sqrt().min(1.9); (wide * k, (deep / k).min(0.55 * wide * k)) } else { (wide, deep) };
         if at.len() < 3 || deep < 0.012 { return }
         let seed = self.seed.wrapping_mul(31).wrapping_add(out.len() as u32);
         let own = 0.75 + 0.5 * chance(seed, 77);
@@ -114,8 +116,8 @@ impl Lines<'_> {
                 let j = chance(self.seed ^ 0x6e, i as u32) - 0.5;
                 let lean = unit(add(b.axis, [0.16 * j, 0., 0.]));
                 let l = self.arc(along(&b, t + 0.06 * j), lean, flat([0.5 * j, -1., 0.], lean), 96. + 40. * j, -5. * MM * self.g.s);
-                let deep = if i % 2 == 1 { 0.34 + 1.1 * o } else { 0.10 + 1.0 * o };
-                self.put(out, Line::Crease, l, 0.9 + 0.8 * o, deep);
+                let deep = if i % 2 == 1 { 0.16 + 0.50 * o * o } else { 0.05 + 0.40 * o * o };
+                self.put(out, Line::Crease, l, 1.3 + 0.9 * o, deep);
             }
         }
     }
@@ -161,7 +163,7 @@ impl Lines<'_> {
         let c = |p: V3| f.cm_of(p);
         let (eye, mouth, corner, chin, nose) = (c(f.eye), c(f.mouth[1]), c(f.mouth[0]), c(f.chin), c(f.nose));
         // How far lines have come that begin at an age: 0 before, 1 for a deep one.
-        let from = |a: f32| ease((o - a) / 0.75);
+        let from = |a: f32| 0.62 * ease((o - a) / 0.85).powf(1.5);
         let lay = |l: &[[f32; 3]], side: f32| -> Vec<V3> { self.g.lay(&smooth(&l.iter().map(|p| f.p(p[0] * side, p[1], p[2])).collect::<Vec<_>>(), 5), 2.6 * f.cm) };
         let j = |k: u32| chance(self.seed ^ 0xface, k) - 0.5;
         // ---- the brow

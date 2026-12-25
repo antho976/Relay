@@ -325,8 +325,8 @@ fn draw((x, faint, b, t): (f32, f32, &Bit, f32), out: &mut [f32; SAYS]) {
             say(Is::Tall, deep * (0.32 * puff * puff - cut));
             // Fine ones are seen by how they catch the light, deep ones are dark besides.
             let k = (deep / 9e-4).min(1.);
-            say(Is::Dark, 0.7 * cut * k);
-            say(Is::Red, 0.3 * k * (1. - x / 3.).max(0.));
+            say(Is::Dark, 0.42 * cut * k);
+            say(Is::Red, 0.18 * k * (1. - x / 3.).max(0.));
         }
         Line::Fold => {
             let cut = (1. - (x / 1.7).powi(2)).max(0.).powi(2);
