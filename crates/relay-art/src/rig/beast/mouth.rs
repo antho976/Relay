@@ -5,7 +5,7 @@ use super::bits::{join, spike, tube};
 use super::head::{ease, Head};
 use crate::rig::human::head::{lids, Marks};
 use crate::rig::human::skin::{edge, Skin};
-use relay_mesh::math::{add, len, lerp, mul, sub, unit, V3};
+use relay_mesh::math::{add, dot, len, lerp, mul, sub, unit, V3};
 use std::collections::{BTreeMap, HashMap};
 
 /// Where the teeth stand: along the upper gum and the lower, from the front to the corner.
@@ -109,19 +109,30 @@ pub fn open(s: &mut Skin, h: &Head, marks: &mut Marks) -> Result<Gums, String> {
     let middle = |i: usize| -> V3 { let t = h.front() - 0.10 + (corner - 0.05 - (h.front() - 0.10)) * share[i]; [0., t, h.lips_at(t)] };
     // (how far in, in shares of the head, or of the way to the middle when over 1; how far from the line, of the room there is)
     const ROWS: [(f32, f32); 7] = [(0.012, 0.03), (0.028, 0.12), (0.034, 0.62), (0.052, 0.24), (0.070, 0.70), (1.5, 0.95), (2., 1.)];
+    // A hunter's gum is swollen over each tooth's root and goes down in a point between two.
+    let hunts = h.of.fang >= 0.01 && h.of.ear_size[0] > 0.;
+    let rooted = |s: f32, low: bool| -> f32 {
+        if !hunts { return 0. }
+        let one = |t: f32, w: f32| ease(1. - ((s - t) / w).abs());
+        let front = [0.025, 0.075, 0.125].iter().map(|t| 0.7 * one(*t, 0.027)).fold(0., f32::max);
+        let fang = one(if low { 0.185 } else { 0.225 }, 0.048) * 1.25;
+        (0..5).map(|j| one(cheek(j, low), 0.054)).fold(front.max(fang), f32::max)
+    };
     let place = |i: usize, k: usize, low: bool| -> V3 {
         let (p, c) = (at[i], middle(i));
         let d = sub(c, p);
         let d = [d[0], d[1], 0.];
         let whole = len(d).max(1e-5);
-        let far = if ROWS[k].0 > 1. { whole * (ROWS[k].0 - 1.) } else { ROWS[k].0.min(whole * (0.1 + 0.8 * (k as f32 + 1.) / 6.)) };
+        let root = rooted(share[i], low) - 0.45;
+        let swell = if hunts && (2..4).contains(&k) { 0.0085 * root } else { 0. };
+        let far = if ROWS[k].0 > 1. { whole * (ROWS[k].0 - 1.) } else { (ROWS[k].0 - swell).min(whole * (0.1 + 0.8 * (k as f32 + 1.) / 6.)) };
         let q = add(p, mul(d, far / whole));
         let [top, bottom, _] = h.outline(q[1]);
         let m = h.lips_at(q[1]);
         let room = if low { (m - bottom) * 0.50 } else { (top - m) * 0.46 }.min(0.085);
         // Shallow at the corner, where the cheek is.
         let room = room * (0.35 + 0.65 * ease((1. - share[i]) / 0.25));
-        [q[0], q[1], m + if low { -1. } else { 1. } * room * ROWS[k].1]
+        [q[0], q[1], m + if low { -1. } else { 1. } * room * (ROWS[k].1 + if hunts && k == 3 { 0.20 * root } else { 0. })]
     };
     let begin = s.tris.len();
     let mut put = |s: &mut Skin, q: V3, jaw: f32| -> u32 {
@@ -150,7 +161,7 @@ pub fn open(s: &mut Skin, h: &Head, marks: &mut Marks) -> Result<Gums, String> {
             for i in 0..n {
                 let (a, b, c, d) = (last[i], last[i + 1], row[i + 1], row[i]);
                 // The upper is seen from under it, the lower from over it.
-                if is_low { s.tris.extend([[b, a, d], [b, d, c]]) } else { s.tris.extend([[a, b, c], [a, c, d]]) }
+                if is_low { s.tris.extend([[a, b, d], [b, c, d]]) } else { s.tris.extend([[b, a, c], [c, a, d]]) }
             }
             side.push(row[n]);
             last = row;
@@ -167,7 +178,7 @@ pub fn open(s: &mut Skin, h: &Head, marks: &mut Marks) -> Result<Gums, String> {
     }
     for k in 0..ROWS.len() {
         let (u, v) = (&sides[0], &sides[1]);
-        s.tris.extend([[u[k], back[k], back[k + 1]], [u[k], back[k + 1], u[k + 1]], [v[k], back[k + 1], back[k]], [v[k], v[k + 1], back[k + 1]]]);
+        s.tris.extend([[back[k], u[k], back[k + 1]], [back[k + 1], u[k], u[k + 1]], [back[k + 1], v[k], back[k]], [v[k + 1], v[k], back[k + 1]]]);
     }
     // Rows that meet at the middle have triangles with nothing in them.
     let thin = |s: &Skin, t: &[u32; 3]| t[0] == t[1] || t[1] == t[2] || t[0] == t[2] || { let [a, b, c] = t.map(|v| s.at[v as usize]); len(relay_mesh::math::cross(sub(b, a), sub(c, a))) < 1e-12 };
@@ -177,6 +188,9 @@ pub fn open(s: &mut Skin, h: &Head, marks: &mut Marks) -> Result<Gums, String> {
     marks.wet = (0..s.tris.len()).map(|t| t >= begin).collect();
     Ok(gums)
 }
+
+/// Where along the gum the middle of a cheek tooth is.
+fn cheek(i: usize, low: bool) -> f32 { 0.36 + 0.105 * i as f32 + if low { 0. } else { 0.03 } }
 
 /// Teeth of the left side, the upper ones and the lower, and half the tongue.
 pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
@@ -222,8 +236,9 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
         let t = if low { 0.185 } else { 0.225 };
         join(&mut s, spike(root(t), unit(add(down, mul(h.ahead, 0.22))), mul(h.ahead, -0.30), fang * if low { 0.88 } else { 1. } + 0.018 * l, [0.0155 * l, 0.019 * l], 5, 8));
         for i in 0..5 {
-            let t = 0.36 + 0.105 * i as f32 + if low { 0. } else { 0.03 };
-            let k = [0.22, 0.30, 0.38, 0.48, 0.30][i];
+            let t = cheek(i, low);
+            // The front ones stand apart and low, the one that shears is the largest, the last is a grinder.
+            let k = [0.17, 0.25, 0.36, 0.52, 0.24][i];
             let (a, b) = (at(of, t - 0.03), at(of, t + 0.03));
             let along = unit(sub(b, a));
             // Long along the jaw and thin across it, each beside the next: a high point, a low one ahead of it and one behind.
@@ -251,5 +266,11 @@ pub fn teeth(h: &Head, g: &Gums) -> (Skin, Skin, Skin) {
         let w = (half(t) * 0.58).min(0.060) * (1. - x.powi(6)).max(0.15) * (0.75 + 0.25 * ease(x * 4.));
         [w * l, 0.019 * l * (1. - 0.45 * x) * (1. - x.powi(8)).max(0.2)]
     }).collect();
-    (set(&g.up, false), set(&g.low, true), tube(&line, &r, h.up, 10))
+    // A furrow down its middle.
+    let mut tongue = tube(&line, &r, h.up, 12);
+    for p in &mut tongue.at {
+        let Some((d, _)) = line.iter().enumerate().map(|(i, c)| (sub(*p, *c), i)).min_by(|a, b| len(a.0).total_cmp(&len(b.0))) else { continue };
+        if dot(d, h.up) > 0. && d[0].abs() < 0.004 * l { *p = sub(*p, mul(h.up, 0.0075 * l * ease((d[1].hypot(d[2]) / l) / 0.012))) }
+    }
+    (set(&g.up, false), set(&g.low, true), tongue)
 }

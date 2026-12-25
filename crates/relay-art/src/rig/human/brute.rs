@@ -57,7 +57,7 @@ pub fn of(kind: &str) -> Option<Brute> {
     Some(match kind {
         "ogre" => Brute {
             skull: [0.62, 0.80, 0.94, 2.2], brow: [1.05, 0.62], frown: 0.70, jaw: [0.46, 0.44, 0.22], bite: [0.9, 1.4], mouth: 0.46, nose: [0.50, 0.7, -1.1, 1.5], bulb: 1.0, eyes: [0.15, 0.1], small: 0.74,
-            tusk: [3.3, 0.86, 0.62, 0.20], forearm: 1.12, arm: [1.72, 1.80], leg: [1.50, 1.56], neck: 1.28, hump: 0.062, gut: 0.150, slope: 0.,
+            tusk: [3.3, 0.86, 0.62, 0.20], forearm: 1.12, arm: [1.72, 1.80], leg: [1.50, 1.56], neck: 1.28, hump: 0.062, gut: 0.150, slope: 0.034,
         },
         "troll" => Brute {
             skull: [0.70, 0.82, 0.96, 3.0], brow: [1.1, 0.5], frown: 0.55, jaw: [0.10, 0.20, 0.26], bite: [0.5, 0.9], mouth: 0.30, nose: [0.25, 2.3, 2.6, -0.8], bulb: 0.2, eyes: [0.15, 0.], small: 0.84,
@@ -84,9 +84,9 @@ pub fn colours(kind: &str) -> Option<([f64; 3], [f64; 3])> {
 /// What its hide has on it unasked: of what, where, how much.
 pub fn hide(kind: &str) -> &'static [(&'static str, &'static str, f64)] {
     match kind {
-        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("pits", "all", 0.10), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7)],
-        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "all", 0.7), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9)],
-        "orc" => &[("pits", "all", 0.6), ("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
+        "ogre" => &[("blotches", "all", 0.12), ("pale", "belly", 0.25), ("warts", "back", 0.45), ("warts", "shoulders", 0.5), ("warts", "forearms", 0.35), ("moles", "all", 0.6), ("spots", "all", 0.5), ("cords", "neck", 0.8), ("sag", "belly", 0.5), ("sag", "elbows", 0.6), ("sag", "knees", 0.6), ("veins", "forearms", 0.7)],
+        "troll" => &[("bumps", "back", 0.6), ("bumps", "shoulders", 0.6), ("warts", "all", 0.55), ("pits", "back", 0.5), ("spots", "all", 0.8), ("blotches", "all", 0.2), ("cords", "neck", 0.9), ("sag", "belly", 0.7), ("sag", "elbows", 0.8), ("sag", "knees", 0.8), ("veins", "forearms", 0.9)],
+        "orc" => &[("bumps", "shoulders", 0.45), ("bumps", "back", 0.45), ("blotches", "all", 0.2), ("blotches", "joints", 0.7), ("spots", "all", 0.5), ("moles", "all", 0.4), ("warts", "back", 0.25), ("cords", "neck", 0.8), ("veins", "forearms", 0.9), ("sag", "elbows", 0.5), ("sag", "knees", 0.5), ("scar", "cheeks", 0.9), ("scar", "chest", 1.0), ("scar", "shoulders", 0.9), ("scar", "forearms", 0.8)],
         _ => &[],
     }
 }
@@ -133,6 +133,16 @@ impl Brute {
         q[0] *= 1. + self.mouth * about(p, [2.6, -9.4, -7.0], [5.4, 5., 3.6]);
         // The red of the lower lip rolls out, and hangs a little.
         q[1] -= 0.22 * self.bite[1] * about(p, [0., -10., -8.1], [4.4, 2.4, 1.1]);
+        // ---- the cheek: the bone's arch, the hollow under it, the muscle that shuts such a jaw, and the fold from the wing of the
+        // nose round the corner of the mouth, with the flesh that hangs over it
+        let k = self.jaw[0].max(0.2) / 0.36;
+        q[0] += 0.55 * about(p, [5.6, -6.2, -1.6], [2.6, 3.6, 1.9]) + 0.60 * k * about(p, [6.4, -2.6, -6.2], [2.8, 3.4, 3.6]);
+        q[0] -= 0.42 * about(p, [5.8, -5.4, -4.6], [2.2, 2.2, 2.0]);
+        q[1] -= 0.45 * about(p, [4.4, -8.0, -1.9], [2.2, 3.4, 1.7]) + 0.62 * k * about(p, [5.0, -7.4, -6.2], [1.9, 3.4, 2.8]);
+        q[1] += 0.50 * about(p, [2.9, -9.4, -4.9], [1.15, 3.2, 1.9]) + 0.42 * about(p, [4.1, -8.6, -8.2], [1.2, 3.2, 1.7]);
+        // Under the lower lip it is drawn in, over a chin that is a knob of its own.
+        q[1] += 0.55 * about(p, [0., -9.6, -9.0], [3.4, 3., 0.95]);
+        q[1] -= 0.50 * about(p, [0.9, -9.6, -10.6], [2.0, 3., 1.5]);
         // ---- the nose
         let [broad, out, down, flat] = [self.nose[0], self.nose[1], self.nose[2], self.nose[3]];
         let bulb = self.bulb;
@@ -171,7 +181,13 @@ impl Brute {
                 Of::Lip(r, k) if *k != 5 => {
                     let w = (1. - ((p[0] - x) / 1.5).powi(2)).max(0.).powi(2) * [0.8, 1., 0.9, 0.7, 0.45, 0.2][*r as usize];
                     let gap = self.tusk[1] * w;
-                    if *k < 5 { q[2] += 0.75 * gap; q[1] += 0.35 * gap } else { q[2] -= 0.80 * gap; q[1] -= 0.70 * gap }
+                    if *k < 5 { q[2] += 0.75 * gap; q[1] += 0.35 * gap } else {
+                        q[2] -= 0.80 * gap;
+                        q[1] -= 0.70 * gap;
+                        // The lip stands in a roll about what has pushed it aside.
+                        let wide = (1. - ((p[0] - x) / 2.6).powi(2)).max(0.) * [0., 0.10, 0.45, 0.80, 0.70, 0.30][*r as usize];
+                        q[1] -= 0.55 * self.tusk[1] * wide;
+                    }
                 }
                 // The neck is the body's.
                 Of::Neck(t) => q = lerp(q, *p, ease(*t / 0.5)),
@@ -263,19 +279,27 @@ pub fn plane(h: &HumanRecipe, b: &Bones, y: f32) -> Option<[f32; 2]> {
 /// The gum it stands in, swollen round it, and the lip it has pushed aside.
 pub fn socket(h: &HumanRecipe, c: &Cast, cm: f32) -> Option<Skin> {
     let t = tusk(h, c, cm)?;
-    // The tusk's own first rings, wider: from under the lip's edge to a rim that lies close round it.
-    let m = 10usize;
-    let ring = |i: usize| &t.at[i * m..(i + 1) * m];
-    let mid = |i: usize| mul(ring(i).iter().fold([0.; 3], |a, p| add(a, *p)), 1. / m as f32);
+    // About the tusk's own first rings, wider: from under the lip's edge, over a swollen roll, to a rim that lies close round it.
+    let (own, m) = (10usize, 20usize);
+    let oval = |i: usize| -> [V3; 3] {
+        let ring = &t.at[i * own..(i + 1) * own];
+        let mid = mul(ring.iter().fold([0.; 3], |a, p| add(a, *p)), 1. / own as f32);
+        let (sn, cs) = (2. / own as f32 * std::f32::consts::TAU).sin_cos();
+        let u = sub(ring[0], mid);
+        [mid, u, mul(sub(sub(ring[2], mid), mul(u, cs)), 1. / sn)]
+    };
     let r = of(&h.kind)?.tusk[1] * cm;
-    let rows: [(usize, f32); 6] = [(4, 0.02), (5, 0.20), (6, 0.27), (7, 0.17), (7, 0.05), (7, -0.10)];
+    let rows: [(f32, f32); 8] = [(4., 0.05), (5.4, 0.22), (6.3, 0.33), (6.9, 0.36), (7.4, 0.31), (7.75, 0.21), (7.95, 0.09), (7.9, -0.08)];
     let mut s = Skin::default();
     for (n, (i, out)) in rows.iter().enumerate() {
-        let o = mid(*i);
-        for (j, p) in ring(*i).iter().enumerate() {
+        let (k, f) = (*i as usize, i.fract());
+        let (a, b) = (oval(k), oval(k + 1));
+        let [o, u, v] = [0, 1, 2].map(|x| lerp(a[x], b[x], f));
+        for j in 0..m {
             // No swelling is even all round.
             let a = j as f32 / m as f32 * std::f32::consts::TAU;
-            s.at.push(add(*p, mul(unit(sub(*p, o)), r * out * (1. + 0.22 * (2. * a + n as f32 * 0.4).sin()))));
+            let p = add(mul(u, a.cos()), mul(v, a.sin()));
+            s.at.push(add(o, add(p, mul(unit(p), r * out * (1. + 0.20 * (2. * a + n as f32 * 0.3).sin() + 0.13 * (5. * a + 1.).sin())))));
         }
     }
     for n in 0..rows.len() - 1 { for j in 0..m {

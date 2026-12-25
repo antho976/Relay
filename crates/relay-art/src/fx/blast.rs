@@ -84,7 +84,7 @@ pub fn when(a: &FxAsk, t: f32) -> f32 {
 /// What its cloud burns with, hot and less so. Of fire's own colours, no paler: a picture makes pink of a bright red.
 fn fire(a: &FxAsk) -> [V3; 2] {
     let mix = |a: V3, b: V3, t: f32| -> V3 { std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t) };
-    if a.fiery { [[1., 0.78, 0.28], [1., 0.34, 0.025]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
+    if a.fiery { [[1., 0.74, 0.22], [1., 0.25, 0.013]] } else { [mix(a.ramp[0], [1.; 3], 0.12), mix(a.ramp[1], a.ramp[2], 0.35)] }
 }
 
 /// What colour its smoke is at a step of the air: soot while it burns, or the fire beside it would make milk of it, and
@@ -100,7 +100,7 @@ pub fn cloud(a: &FxAsk, under: V3) -> SmokeAsk {
     let from = match &a.at { Some(Spot::At(p)) => Spot::At(add(*p, up)), Some(Spot::Of(n, p)) => Spot::Of(n.clone(), add(*p, up)), None => Spot::At(add(under, up)) };
     let size = a.size * high(a);
     SmokeAsk {
-        from, kind: kind(a).into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow * 1.3,
+        from, kind: kind(a).into(), size: Some(size), much: a.smoke, color: None, fire: Some(fire(a)), glow: a.glow * 2.4,
         // Its air is told in its own cells and steps.
         wind: [a.wind[0], a.wind[1]].map(|w| (w * slow(a) * 3.17 / a.size).clamp(-1., 1.)),
         time: Some(a.time + PRIME * slow(a)), seed: a.seed, solid: true, round: Some(a.round), pace: 1. / slow(a), comes: 0.,
@@ -125,7 +125,7 @@ fn thrown(d: V3, v: f32, drag: f32, t: f32) -> V3 {
 pub fn blast(n: &Now) -> Glow {
     let a = n.ask;
     let mid = ((n.phase() * a.round / slow(a) + PRIME) % (a.round / slow(a))).max(0.);
-    let mut g = Glow { white: 0.4, soft: a.size * 0.3, ..Default::default() };
+    let mut g = Glow { white: -0.1, soft: a.size * 0.3, ..Default::default() };
     for k in 0..n.here.len() {
         let t = (mid + n.off(k) / slow(a)).max(1e-3);
         let foot = n.here[k].at[0];
@@ -227,7 +227,8 @@ fn front(t: f32) -> f32 {
 /// What it blows off the ground: a ring that runs out along it and rolls over itself, and what that leaves behind.
 fn dust(a: &FxAsk, t: f32, foot: V3, out: &mut Vec<Line>) {
     let seed = a.seed ^ 0x6475_7374;
-    let many = (420. * a.dust).round() as u32;
+    // Many small ones: a few large ones are seen for what they are, round and soft.
+    let many = (1500. * a.dust).round() as u32;
     for i in 0..many {
         let u = |k: u32| luck(seed, i, k);
         let turn = TAU * (i as f32 * 0.618_034 + 0.3 * u(1) / many as f32).fract();
@@ -238,9 +239,11 @@ fn dust(a: &FxAsk, t: f32, foot: V3, out: &mut Vec<Line>) {
         let tube = 0.022 + 0.055 * (1. - (-2.2 * t).exp());
         let roll = TAU * u(2) + 5. * (1. - (-1.6 * t).exp());
         let (r, z) = if ring { (front(t) * far + tube * roll.cos() * u(9).sqrt(), tube * (0.9 + roll.sin() * u(9).sqrt())) } else { (front(t) * far * (0.25 + 0.75 * u(2).sqrt()), 0.012 + 0.07 * u(4) * u(4) * (0.4 + t).min(1.6)) };
-        let wide = a.size * (0.012 + 0.036 * u(3) * u(3)) * (0.65 + 1.2 * t).min(2.3);
+        let wide = a.size * (0.008 + 0.021 * u(3) * u(3)) * (0.65 + 1.2 * t).min(2.3);
         let there = step(0.02, 0.12, t) * (-t * if ring { 1.25 } else { 1.0 }).exp() * (0.55 + 0.6 * u(5));
-        let hides = (there * if ring { 0.62 } else { 0.42 }).min(0.9);
+        // They lie in clumps, with gaps between.
+        let clump = 0.35 + 0.9 * luck(seed, (turn * 9.).floor() as u32 * 7 + (r * 9.) as u32, 92);
+        let hides = (there * clump * if ring { 0.50 } else { 0.34 }).min(0.9);
         // Its upper side is lit, and what is under that is not.
         let shade = (0.62 + 0.45 * u(6) + if ring { 0.22 * roll.sin() } else { 0. }) * hides;
         out.push(Line { at: [add(foot, [r * c * a.size, r * s * a.size, z * a.size + wide * 0.3]); 2], r: [wide; 2], c: [[1.9 * shade, 1.6 * shade, 1.28 * shade]; 2], dot: true, hides });

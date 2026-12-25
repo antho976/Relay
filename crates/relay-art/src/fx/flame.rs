@@ -42,9 +42,9 @@ pub struct Like {
 pub const LIKES: &[Like] = &[
     Like { name: "candle", size: 0.035, base: 0., slim: 0.145, tongues: 1, churn: 0., blue: 0.4, flicker: 0.05, embers: 0., sunk: 0.17, casts: 40., gives: 2.1 },
     Like { name: "lantern", size: 0.045, base: 0., slim: 0.2, tongues: 1, churn: 0., blue: 0.4, flicker: 0.04, embers: 0., sunk: 0.15, casts: 40., gives: 2.1 },
-    Like { name: "torch", size: 0.56, base: 0.13, slim: 0.125, tongues: 12, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.24, casts: 20., gives: 2.2 },
+    Like { name: "torch", size: 0.56, base: 0.13, slim: 0.125, tongues: 12, churn: 1., blue: 0.1, flicker: 0.16, embers: 0.35, sunk: 0.24, casts: 14., gives: 2.2 },
     Like { name: "campfire", size: 0.75, base: 0.3, slim: 0.088, tongues: 19, churn: 1., blue: 0.05, flicker: 0.14, embers: 1., sunk: 0.05, casts: 42., gives: 1.8 },
-    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 20., gives: 1.8 },
+    Like { name: "brazier", size: 0.5, base: 0.42, slim: 0.13, tongues: 26, churn: 1., blue: 0.05, flicker: 0.12, embers: 0.7, sunk: 0.1, casts: 34., gives: 1.8 },
 ];
 
 /// Its blue foot, whatever the flame's own colours are of: only fire has one.
@@ -433,9 +433,10 @@ pub fn flame(n: &Now) -> Glow {
     let a = n.ask;
     let shape = shape(n);
     let (ball, foot) = burning(n, &shape, if a.fiery { BLUE } else { mul(a.ramp[2], 1.3) });
-    // What it lights it lights as if it were many times as bright as it is shown, and whiter: a screen has no more. Logs in
+    // What it lights it lights as if it were many times as bright as it is shown, a screen has no more; a still one whiter,
+    // and one of wood deeper in colour, for what is blue at its foot is seen and lights nothing. Logs in
     // it are not lit so, and are seen dark before it.
-    let mut g = Glow { balls: vec![ball], white: if !a.fiery { 0.1 } else if a.like.churn > 0. { 0.27 } else { 0.3 }, soft: a.size * 0.28, ..Default::default() };
+    let mut g = Glow { balls: vec![ball], white: if !a.fiery { 0.1 } else if a.like.churn > 0. { -0.1 } else { 0.3 }, soft: a.size * 0.28, ..Default::default() };
     // What is farther off is painted first.
     if let Some(b) = bed(n, foot, seen(n)) {
         g.balls.insert(0, b);
