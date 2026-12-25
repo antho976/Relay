@@ -142,6 +142,7 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
             crate::model::Op::Grown(Grown { what: Kind::Tree(t), part: 1, .. }) => Some(if t.needles() { "needles" } else { "foliage" }),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if matches!(p.kind.as_str(), "grass" | "reed") || p.kind == "meadow" && *part == 0 || p.kind == "flowers" && *part == 0 || p.kind == "vines" && *part == 1 => Some("foliage"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part, .. }) if p.kind == "fern" || p.kind == "ivy" && *part == 1 || p.kind == "litter" && *part == 0 => Some(if p.kind == "litter" { "fallen" } else if p.kind == "ivy" { "ivy" } else { "fern" }),
+            crate::model::Op::Grown(Grown { what: Kind::Water(w), part, .. }) if w.stuff(*part) == Some("wet") => Some("wet"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), .. }) if p.kind == "moss" => Some("cushion"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "flowers" => Some("petals"),
             crate::model::Op::Grown(Grown { what: Kind::Plant(p), part: 1, .. }) if p.kind == "meadow" => Some("straw"),
@@ -154,6 +155,32 @@ pub fn leafy(s: &crate::recipe::Shape) -> Option<&'static str> {
     }
 }
 
+/// The picture that is on its leaves, where it has some of a kind there is a picture of.
+pub fn leafage(s: &crate::recipe::Shape) -> Option<crate::tex::leafage::Leafage> {
+    use crate::tex::leafage::Leafage;
+    let g = grown(s)?;
+    match &g.what {
+        Kind::Tree(t) if g.part == 1 => t.leafage(),
+        Kind::Plant(p) if matches!(p.kind.as_str(), "ivy" | "vines") && g.part == 1 => Some(Leafage::Ivy),
+        _ => None,
+    }
+}
+
+/// Whether its joints are there as they are in what is built: each block, brick, step or drum of it is a piece of its own.
+pub fn in_blocks(s: &crate::recipe::Shape) -> bool {
+    use crate::recipe::Solid::*;
+    let crate::recipe::Shape::Solid(s) = s else { return false };
+    match &**s {
+        Model(o) => match &**o {
+            crate::model::Op::Grown(g) => match &g.what { Kind::Kit(_) | Kind::Paving(_) | Kind::House(_) => true, Kind::Ruin(r) => r.of.iter().any(in_blocks), _ => false },
+            crate::model::Op::Copies { of, .. } => of.iter().any(in_blocks),
+            _ => false,
+        },
+        Mix { of, .. } | Moved { of, .. } | Bevel { of, .. } | Thicken { of, .. } | Smooth { of, .. } | Fewer { of, .. } | Dense { of, .. } | Warp { of, .. } | Rough { of, .. } => in_blocks(of),
+        _ => false,
+    }
+}
+
 /// Whether it is of a building whose windows may be lit, or what is in a split trunk.
 pub fn shines(s: &crate::recipe::Shape) -> bool {
     grown(s).is_some_and(|g| matches!(g.what, Kind::Gothic(_) | Kind::Castle(_)) || matches!(g.what, Kind::Tree(_)) && g.part == 2)
@@ -161,7 +188,7 @@ pub fn shines(s: &crate::recipe::Shape) -> bool {
 
 /// Whether a part is water, and whether that falls.
 pub fn watery(s: &crate::recipe::Shape) -> Option<bool> {
-    grown(s).and_then(|g| match &g.what { Kind::Water(w) => w.stuff(g.part).map(|k| k == "falls"), _ => None })
+    grown(s).and_then(|g| match &g.what { Kind::Water(w) => w.stuff(g.part).filter(|k| *k != "wet").map(|k| k == "falls"), _ => None })
 }
 
 /// The cover a stone is of that came with water, where a recipe says nothing.

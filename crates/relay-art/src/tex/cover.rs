@@ -66,8 +66,47 @@ pub struct Cover {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rain: Option<f64>,
     pub seed: u32,
+    /// Its rock is drawn as laid blocks, of this stuff and in this colour: not for what is built of blocks itself ([`unlaid`]).
+    #[serde(skip)]
+    pub blocks: Option<(&'static str, Option<Rgb>)>,
     #[serde(skip)]
     pub span: Span,
+}
+
+/// Stuffs that are a wall with its joints, and what one block of it is, with the colour that has where none is said.
+pub const LAID: [(&str, &str, &str); 3] = [("masonry", "limestone", "#9c9280"), ("brick", "clay", "#8a4a35"), ("cobbles", "granite", "#6f6a63")];
+
+/// The word of [`LAID`] a stuff is, if it is one.
+pub fn laid(word: &str) -> Option<&'static str> { LAID.iter().find(|l| l.0 == word).map(|l| l.0) }
+
+/// What is modelled block by block has its joints from that alone: a second pattern of them, drawn over it, fits nowhere, and
+/// runs over a column as if that were a wall. Its rock is then that of one block. `made`: a ready stuff by its name and colour. Something flat
+/// that wears the same keeps the wall it was given.
+pub fn unlaid(r: &mut Recipe, made: impl Fn(&str, Rgb, u32) -> Option<Vec<Layer>>) {
+    for i in 0..r.covers.len() {
+        let Some((word, own)) = r.covers[i].blocks else { continue };
+        let name = r.covers[i].name.clone();
+        let wears: Vec<bool> = r.assets.iter().filter(|a| a.texture.is_none()).flat_map(|a| &a.parts).filter(|p| p.mat == name).map(|p| crate::world::in_blocks(&p.shape)).collect();
+        if !wears.contains(&true) { continue }
+        let (_, one, usual) = LAID.iter().find(|l| l.0 == word).expect("one of them");
+        let Some(layers) = made(one, own.unwrap_or_else(|| super::mats::hex(usual).expect("a colour")), r.covers[i].seed) else { continue };
+        let mut c = r.covers[i].clone();
+        let had = r.tiles.iter().find(|t| t.name == c.coats[0].tile).map_or(1024, |t| t.size);
+        let old = c.coats.remove(0);
+        let over = std::mem::take(&mut c.coats);
+        c.blocks = None;
+        let all = wears.iter().all(|w| *w);
+        if !all {
+            // Both: what is of blocks gets a material of its own.
+            c.name = format!("{name}Hewn");
+            for p in r.assets.iter_mut().flat_map(|a| &mut a.parts).filter(|p| p.mat == name && crate::world::in_blocks(&p.shape)) { p.mat = c.name.clone() }
+        }
+        settle(r, c, vec![Stuffed { layers, word: one.to_string(), coat: Coat { metres: old.metres.min(2.2), ..old.clone() } }], had);
+        let mut new = r.covers.pop().expect("just laid");
+        new.coats.extend(over);
+        if all { r.covers[i] = new } else { r.covers.push(new) }
+        if !r.covers.iter().any(|c| c.coats.iter().any(|k| k.tile == old.tile)) { r.tiles.retain(|t| t.name != old.tile) }
+    }
 }
 
 /// The most stuffs one cover has: an Unreal material reads sixteen pictures, three to a stuff.
@@ -147,7 +186,7 @@ pub fn ready(kind: &str) -> Option<Ready> {
         "dark masonry" => Ready { base: ("masonry", Some("#736d64"), 4.), over: &[Over { up: [0.62, 0.92], share: 0.5, patch: 4., low: 0.3, ..MOSS }], by: [0., 5., 0.75, 0.5, 0.6, 0.85], stain: "#2b2926" },
         "mossy masonry" => Ready { base: ("masonry", Some("#847b6a"), 4.), over: &[Over { up: [0.35, 0.85], share: 0.62, patch: 3.5, low: 0.4, ..MOSS }, Over { up: [0.80, 0.95], patch: 4., ..TURF }], by: [0., 5., 0.9, 0.55, 0.5, 0.95], stain: DARK },
         "valley" => Ready { base: ("turf", None, 2.2), over: &[Over { of: "mud", color: Some("#564730"), metres: 2., up: [0.90, 0.80], share: 0.4, patch: 6., low: 0., bed: 0., path: 1. }, Over { bed: 1., color: Some("#70675a"), up: [0.88, 0.74], share: 0.55, ..SCREE }, Over { of: "crag", color: Some("#7a7468"), metres: 3.2, up: [0.80, 0.64], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.55, 0.1, 0.4], stain: DARK },
-        "alpine" => Ready { base: ("turf", Some("#6c6a3c"), 2.2), over: &[Over { up: [0.93, 0.80], share: 1., bed: 1., path: 0.9, ..SCREE }, Over { of: "crag", color: Some("#6f6c69"), metres: 3.2, up: [0.80, 0.62], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0., 6., 0.2, 0.6, 0.1, 0.4], stain: DARK },
+        "alpine" => Ready { base: ("turf", Some("#6c6a3c"), 2.2), over: &[Over { color: Some("#3b4424"), up: [0.80, 0.93], share: 0.5, patch: 16., low: 0.5, ..TURF }, Over { up: [0.93, 0.80], share: 1., bed: 1., path: 0.9, ..SCREE }, Over { of: "crag", color: Some("#6f6c69"), metres: 3.2, up: [0.80, 0.62], share: 1., patch: 8., low: 0., bed: 0., path: 0. }], by: [0.4, 13., 0.55, 0.85, 0.2, 0.5], stain: DARK },
         "bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [0.35, 0.85], share: 0.35, patch: 1.2, low: 0.35, ..MOSS }], by: [0., 5., 0., 0.35, 0.35, 0.8], stain: DARK },
         "mossy bark" => Ready { base: ("bark", None, 1.), over: &[Over { up: [-0.16, 0.55], share: 0.62, patch: 1.5, low: 0.7, ..MOSS }], by: [0., 5., 0., 0.4, 0.3, 0.85], stain: DARK },
         "dark bark" => Ready { base: ("bark", Some("#3f3833"), 1.), over: &[Over { up: [0.3, 0.9], share: 0.3, patch: 2., low: 0.3, ..MOSS }], by: [0., 5., 0., 0.4, 0.4, 0.8], stain: DARK },

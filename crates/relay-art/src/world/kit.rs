@@ -716,10 +716,11 @@ fn column(w: &mut Works, k: &Kit) {
     let n = ((z1 - z0) / (r * 2.6)).round().max(1.) as usize;
     let flutes = if k.kind == "tuscan" { 0 } else if k.n > 0 { k.n as usize } else { 20 };
     for i in 0..n {
-        let (a, b) = (z0 + (z1 - z0) * i as f64 / n as f64 + 0.0004, (z0 + (z1 - z0) * (i + 1) as f64 / n as f64).min(top) - 0.0004);
+        let (a, b) = (z0 + (z1 - z0) * i as f64 / n as f64 + 0.0012, (z0 + (z1 - z0) * (i + 1) as f64 / n as f64).min(top) - 0.0012);
         if b - a < 0.02 { break }
         let last = broken && b >= top - 1e-3;
-        let e = (r * 0.012).max(0.002);
+        // Their edges have gone round, more with age: the joint between two drums is seen from afar.
+        let e = (r * (0.012 + 0.030 * k.age)).max(0.002);
         let rows = 6;
         let mut p = vec![[0., a], [wide(a) - e, a]];
         for j in 0..=rows { let z = a + e + (b - a - 2. * e) * j as f64 / rows as f64; p.push([wide(z), z]) }

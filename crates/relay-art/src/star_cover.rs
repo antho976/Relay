@@ -91,8 +91,13 @@ pub fn plain(r: &mut crate::recipe::Recipe, name: &str, like: &str, span: crate:
             stuffs.push(Stuffed { layers, word: o.of.into(), coat: Coat { share: o.share, patch: o.patch, low: o.low, bed: o.bed, path: o.path, dry: cover::dries(o.of), height: snowline(o.of), ..coat(o.metres, o.up) } });
         }
         let [bands, band, streaks, uneven, wear, dirt] = ready.by;
-        cover::settle(r, Cover { name: name.into(), coats: Vec::new(), along: cover::along(like), bands, band, streaks, stain: hex(ready.stain), uneven, wear, dirt, wet: None, rain: None, seed: 1, span }, stuffs, 1024);
+        cover::settle(r, Cover { name: name.into(), coats: Vec::new(), along: cover::along(like), bands, band, streaks, stain: hex(ready.stain), uneven, wear, dirt, wet: None, rain: None, seed: 1, blocks: cover::laid(ready.base.0).map(|w| (w, ready.base.1.map(hex))), span }, stuffs, 1024);
     })
+}
+
+/// What is built block by block wears stone without joints drawn on it ([`cover::unlaid`]).
+pub fn unlaid(r: &mut crate::recipe::Recipe) {
+    cover::unlaid(r, |word, color, seed| mats::made(word, &mats::Look { color: Some(color), seed, ..Default::default() }).map(|m| m.layers));
 }
 
 #[starlark_module]
@@ -164,6 +169,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
         let hex = |c: &str| mats::hex(c).expect("a ready colour");
         let green = b.get("green").map(|_| share(&b, "green", 0.)).transpose()?;
         let [bands, band, streaks, uneven, wear, dirt] = ready.as_ref().map_or([0., 6., 0.3, 0.5, 0.4, 0.6], |r| r.by);
+        let blocks = cover::laid(&match &ready { Some(r) => r.base.0.to_string(), None => like.unpack_str().unwrap_or("").to_string() }).map(|w| (w, own.or(ready.as_ref().and_then(|r| r.base.1).map(hex))));
         let mut stuffs = vec![match &ready {
             Some(r) => Stuffed { layers: stuff(heap.alloc(r.base.0), own.or(r.base.1.map(hex)), seed, heap, what)?.0, word: r.base.0.into(), coat: Coat { dry: dry(r.base.0), ..coat(above(&b, "metres", r.base.2)?, [0., 1.]) } },
             None => { let (l, word) = stuff(like, own, seed, heap, what)?; Stuffed { layers: l, coat: Coat { dry: dry(&word), ..coat(above(&b, "metres", 3.)?, [0., 1.]) }, word } }
@@ -196,7 +202,7 @@ pub fn covers(builder: &mut GlobalsBuilder) {
             name: name.clone(), coats: Vec::new(), along: b.bool("along", like.unpack_str().is_some_and(cover::along))?, bands: share(&b, "bands", bands)?, band: above(&b, "band", band)?, streaks: share(&b, "streaks", streaks)?,
             stain: b.get("stain").map(|v| color(v, heap, "tex.cover() `stain`")).transpose()?.unwrap_or_else(|| hex(ready.as_ref().map_or("#4a453d", |r| r.stain))),
             uneven: share(&b, "uneven", uneven)?, wear: share(&b, "wear", wear)?, dirt: share(&b, "dirt", dirt)?,
-            wet: b.get("wet").map(|v| num(v, "tex.cover() `wet`, the height it is wet under,")).transpose()?, rain: b.get("rain").map(|_| share(&b, "rain", 0.)).transpose()?, seed, span: here(eval, &s.file),
+            wet: b.get("wet").map(|v| num(v, "tex.cover() `wet`, the height it is wet under,")).transpose()?, rain: b.get("rain").map(|_| share(&b, "rain", 0.)).transpose()?, seed, blocks, span: here(eval, &s.file),
         };
         let mut r = s.recipe.borrow_mut();
         if let Some(had) = r.covers.iter().find(|c| c.name == name) {

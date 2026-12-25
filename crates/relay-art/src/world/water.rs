@@ -65,17 +65,20 @@ pub struct Down {
     /// Where its middle is along x, and how far it goes on falling past the lowest step.
     pub at: f64,
     pub low: f64,
+    /// How high over the foot of the steps still water stands that it runs into: its foam lies on that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool: Option<f64>,
     pub seed: u64,
 }
 
 impl Water {
     pub fn mats(&self) -> &'static [&'static str] {
-        match self { Water::Of(l) if l.marks.streams.is_empty() => &["Water"], Water::Down(_) => &["Water"], Water::Of(_) => &["Water", "Falls", "Stone"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
+        match self { Water::Of(l) if l.marks.streams.is_empty() => &["Water"], Water::Down(_) => &["Water", "Wet"], Water::Of(_) => &["Water", "Falls", "Stone"], Water::Falls(_) => &["Falls"], Water::Terraces(_) => &["Stone", "Water", "Falls"] }
     }
 
     /// The stuff one of its parts is of, where a recipe says nothing.
     pub fn stuff(&self, part: u8) -> Option<&'static str> {
-        match self.mats()[part as usize % self.mats().len()] { "Water" => Some("water"), "Falls" => Some("falls"), _ => None }
+        match self.mats()[part as usize % self.mats().len()] { "Water" => Some("water"), "Falls" => Some("falls"), "Wet" => Some("wet"), _ => None }
     }
 }
 
@@ -341,8 +344,8 @@ fn fall(f: &Falls) -> Result<Fell, String> {
                     }
                     next = plus(at, times(n, gap));
                 }
-                // On a ledge it runs to the edge of it.
-                if next[2] > p[2] - ds * 0.12 { v = plus(times(v, 0.7), times(out, 1.3)); if inner(v, out) < 0.8 { v = plus(v, times(out, 1.)) } }
+                // On a ledge it runs to the edge of it. In the air nothing carries it: what goes out from there goes out ever farther.
+                if next[2] > p[2] - ds * 0.12 && tree.first(small(next), [0., 0., -1.], (gap * 2.5 + ds) as f32, |_| true).is_some() { v = plus(times(v, 0.7), times(out, 1.3)); if inner(v, out) < 0.8 { v = plus(v, times(out, 1.)) } }
             }
             // It is never behind the face of the rock, whatever it slid into: seen from before it, it is before it.
             if let Some((tree, (lo, hi), _)) = &tree {
@@ -571,8 +574,40 @@ pub fn water(w: &Water, part: u8, level: u8) -> Result<Mesh, String> {
         Water::Of(l) => of_land(l, part, level),
         Water::Falls(f) => falls(f, level),
         Water::Terraces(t) => terraces(t, part, level),
-        Water::Down(d) => Ok(down(d, level)),
+        Water::Down(d) => Ok(if part == 1 { wet(d, level) } else { down(d, level) }),
     }
+}
+
+/// The stone about water over steps, dark with wet: a skin over treads and risers, a hand to two feet wider than the water, its edge as uneven
+/// as where spray and seeping stop.
+fn wet(d: &Down, level: u8) -> Mesh {
+    let [_, ly, lz] = d.size.map(|x| x as f32);
+    let n = d.n.max(1) as usize;
+    let (rise, run, off) = (lz / n as f32, ly / n as f32, 0.006);
+    let seed = d.seed as u32 ^ 0x3e7;
+    let (each, across) = if level > 1 { (1, 9) } else { (5, 33) };
+    let mut line = Vec::new();
+    for i in (1..=n).rev() {
+        let (z, back, nose) = (rise * i as f32 + off, run * i as f32, run * (i - 1) as f32 - 0.012 - off);
+        line.extend((0..=each).map(|k| [back + (nose - back) * k as f32 / each as f32, z]));
+        let foot = if i == 1 { -d.low as f32 } else { z - rise + 0.002 };
+        line.extend((1..each).map(|k| [nose, z + (foot - z) * k as f32 / each as f32]));
+        if i == 1 { line.push([nose, foot]) }
+    }
+    let mut s = Sheet::default();
+    let mut gone = 0f32;
+    for (k, p) in line.iter().enumerate() {
+        if k > 0 { gone += (p[0] - line[k - 1][0]).hypot(p[1] - line[k - 1][1]) }
+        let edge = |side: f32| {
+            let w = |x: f32, o: u32| noise::smooth([gone * x, side * 3.1, 0.7], seed ^ o, [0; 3]);
+            // Wider the farther down, where more of it has been thrown about.
+            (d.at as f32 + side * (d.wide as f32 * 0.5 + 0.08 + (0.16 + 0.14 * k as f32 / line.len() as f32) * (0.8 + w(1.7, 1) + 0.55 * w(6.3, 2)).max(0.))).clamp(0.005, d.size[0] as f32 - 0.005)
+        };
+        let (a, b) = (edge(-1.), edge(1.));
+        for j in 0..across { let x = a + (b - a) * j as f32 / (across - 1) as f32; s.put([x, p[0], p[1]], [x, gone], 0., 0.); }
+    }
+    s.rows(0, line.len(), across);
+    s.mesh()
 }
 
 /// Water over steps: a film on each tread, drawn thin over its nose, thrown clear of the riser, white where it lands and for a hand's
@@ -638,5 +673,26 @@ fn down(d: &Down, level: u8) -> Mesh {
         gone += drop;
     }
     s.rows(0, rows, across);
+    if let Some(z) = d.pool {
+        // Where it goes into still water that is white all along, and what is white drifts off, thins and is gone.
+        let (rows, cols) = (((26. / less) as usize).max(6), ((wide / 0.06 / less) as usize).clamp(9, 120));
+        let far = (0.5 + 0.55 * wide).min(2.6 + rise * 2.);
+        // The front of the riser at that height: the water stands before the step it comes up to.
+        let from = ((z as f32 / rise).floor().max(0.) * run - clear * 0.7).min(ly);
+        let first = s.p.len() as u32;
+        for r in 0..rows {
+            let u = r as f32 / (rows - 1) as f32;
+            for j in 0..cols {
+                let e = 2. * j as f32 / (cols - 1) as f32 - 1.;
+                let x = mid + e * (wide / 2. + 0.05 + far * 0.42 * u.powf(0.8));
+                let y = from - far * u * (1. - 0.30 * e * e);
+                let lump = wave(x * 7., y * 7., 8) * 0.6 + wave(x * 19., y * 19., 9) * 0.4;
+                let side = 1. - smoothstep(0.62, 1., e.abs());
+                let white = ((-u * 2.1).exp() * (1.30 + 0.45 * lump) + 0.35 * wave(x * 2.3, y * 2.3, 10) * (1. - u)).max(0.) * side * (1. - smoothstep(0.7, 1., u));
+                s.put([x, y, z as f32 + 0.012 + 0.035 * white * (0.5 + 0.5 * lump).max(0.)], [x, gone - y], white, 0.35 * (1. - u));
+            }
+        }
+        s.rows(first, rows, cols);
+    }
     s.mesh()
 }

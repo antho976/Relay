@@ -451,6 +451,14 @@ def at_once(asset, values):
         asset.set_editor_property(key, value, N.ALWAYS if n == len(values) else N.NEVER)
 
 
+def holes_kept(asset, at):
+    """Made small, a picture of needles is half air everywhere, and all of it under the line: far trees would be bare."""
+    if not has(asset, "do_scale_mips_for_alpha_coverage") or asset.get_editor_property("do_scale_mips_for_alpha_coverage"):
+        return
+    at_once(asset, [("alpha_coverage_thresholds", unreal.Vector4(0.0, 0.0, 0.0, at)), ("do_scale_mips_for_alpha_coverage", True)])
+    touch(asset)
+
+
 def texture_as(asset, role, new, says=None):
     """The compression and colour space a picture's use asks for; what already fits stays."""
     if role is None:
@@ -493,7 +501,7 @@ SLOTS = {"color": "BaseColorMap", "normal": "NormalMap", "orm": "ORMMap", "glow"
 
 
 looked_over = set()  # the parents of ours that this run has held against DRAWN
-DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "3", "Coat": "2", "Cloth": "3", "Hair": "3", "Cover": "3", "Plant": "1", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
+DRAWN = {"": "2", "Sheer": "2", "Glass": "2", "Leaf": "3", "Skin": "3", "Coat": "2", "Cloth": "3", "Hair": "3", "Cover": "3", "Plant": "2", "Water": "1", "Falls": "1", "Sky": "1"}  # raised when a graph changes, so that a game with an older one gets the new
 # What the first ones look like that nobody touched, from before they said which they are: plain, Skin, Coat, Leaf and
 # Cloth, as every version up to aae45cd94 drew them in 5.9.
 FIRST = {"b78f7309cbc012798fc3921196867ee3", "62f4e77df1035767755fd72f7ae70948", "bb4c1975c46e0fe340842ca53569ad60", "404018abf880d8020e7c3db484e6469a", "c7f6c5071cf2332a1d4e993df062ae72"}
@@ -1221,6 +1229,8 @@ def model(facts, had):
         at = next((p for p in list(had) + ["%s/%s" % (folder, picture["name"])] if short(p) == picture["name"] and asset_exists(p)), None)
         if at:
             texture_as(load(at), picture["role"], picture["name"] in fresh_names)
+            if picture.get("holes"):
+                holes_kept(load(at), picture["holes"])
     mesh = unreal.load_asset(path) if asset_exists(path) else None
     if mesh is None:
         say("failed", "%s: the import made no mesh of that name" % name)

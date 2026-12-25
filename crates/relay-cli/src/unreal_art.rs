@@ -276,7 +276,7 @@ fn special(material: &Value, deep: impl FnOnce() -> Option<(f64, f64)>, sways: i
         // What this side throws back is the rest. But the engine lets lamps through from the far side and not the
         // sky: a quarter of `through` more here makes up for it, between too dark by day and too bright by a lamp.
         json!({"kind": "Sheer", "Through": through, "Front": number(&json!(1. - 0.75 * through), 1.), "Sheen": color(&sheen["sheenColorFactor"], 0.)})
-    } else if through > 0. && own["marks"] == true && surface["baseColorTexture"].is_null() {
+    } else if through > 0. && own["marks"] == true && (surface["baseColorTexture"].is_null() || own["leaf"] == true) {
         // Leaves that are cut out as shapes: each its own shade between two, and what of it moves is said point for point.
         json!({"kind": "Plant", "Through": through, "Front": number(&json!(1. - through), 1.), "Other": color(if own["other"].is_array() { &own["other"] } else { &surface["baseColorFactor"] }, 1.), "Sway": sways()})
     } else if through > 0. || soft > 0. && seen == "MASK" {
@@ -384,6 +384,8 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
     let manifest = grown::beside(file.parent().unwrap_or(Path::new("")));
     let mut used: BTreeMap<String, &str> = BTreeMap::new();
     let mut materials = Vec::new();
+    // The pictures that have holes where needles have none: at what alpha they end.
+    let mut holed: BTreeMap<String, f64> = BTreeMap::new();
     for (at, material) in glb.list("materials").iter().enumerate() {
         let (surface, more) = (&material["pbrMetallicRoughness"], &material["extensions"]);
         let color = glb.picture(&surface["baseColorTexture"]);
@@ -403,7 +405,11 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         });
         // Nothing of it moves where its own marks say so of every point, or say nothing.
         let sways = || if glb.moves(at) { grown::sways((high[2] - low[2]).max(0.)) } else { 0. };
+        let pictured = material["extras"]["relay"]["leaf"] == true;
         if let Some(special) = grown::laid(&manifest, material["name"].as_str().unwrap_or_default()).or_else(|| special(material, || glb.deep(at, &stand), sways)) { one["special"] = special; }
+        // A leaf's own picture goes into the material that moves leaves in the wind.
+        if pictured && one["special"]["kind"] == "Plant" { one["special"]["maps"] = json!({"LeafMap": color, "LeafWay": normal}); }
+        if let (true, "MASK", Some(picture)) = (pictured, one["alpha"].as_str().unwrap_or_default(), &color) { holed.insert(picture.clone(), number(&material["alphaCutoff"], 0.5)); }
         // relay-art's own: the picture that says which of its fine tiles lies where.
         let grain = &material["extras"]["relay_grain"];
         if let Some(picture) = glb.picture(&json!({"index": grain["texture"]})) {
@@ -412,7 +418,7 @@ fn facts(file: &Path, lods: &[PathBuf]) -> Result<Value> {
         }
         materials.push(one);
     }
-    let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| json!({"name": picture, "role": as_what, "part": parts.get(picture)})).collect();
+    let pictures: Vec<Value> = used.iter().map(|(picture, as_what)| { let mut one = json!({"name": picture, "role": as_what, "part": parts.get(picture)}); if let Some(at) = holed.get(picture) { one["holes"] = json!(at) } one }).collect();
 
     let mut shape = md5::Md5::new_with_prefix(glb.shape());
     for lod in lods {

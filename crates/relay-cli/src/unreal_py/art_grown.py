@@ -405,7 +405,18 @@ def grow_plant(g):
     between = g.new(unreal.MaterialExpressionLinearInterpolate, -500, g.down())
     for a, onto in ((color, "A"), (other, "B"), (own, "Alpha")):
         g.link(a, "", between, onto)
-    face = g.times(between, "", g.copy())
+    # Needles and veins are a picture on it, which says too where a strip of needles is not; without one it is white and whole.
+    S = unreal.MaterialSamplerType
+    leaf, lies = [g.new(unreal.MaterialExpressionTextureSampleParameter2D, -900, g.down(), parameter_name=name, texture=load(path, "engine texture"), sampler_type=kind_)
+                  for name, path, kind_ in (("LeafMap", "/Engine/EngineResources/WhiteSquareTexture", S.SAMPLERTYPE_COLOR), ("LeafWay", "/Engine/EngineMaterials/FlatNormal", S.SAMPLERTYPE_NORMAL))]
+    for node in (leaf, lies):
+        g.link(g.uvs(0), "", node, "UVs")
+    drawn = g.new(unreal.MaterialExpressionMultiply, -400, g.down())
+    g.link(between, "", drawn, "A")
+    g.link(leaf, "RGB", drawn, "B")
+    g.onto(leaf, "A", P.MP_OPACITY_MASK)
+    g.onto(lies, "RGB", P.MP_NORMAL)
+    face = g.times(drawn, "", g.copy())
     g.m.set_editor_property("two_sided", True)
     g.m.set_editor_property("shading_model", M.MSM_TWO_SIDED_FOLIAGE)
     g.onto(g.times(face, "", g.number("Front", 0.6)), "", P.MP_BASE_COLOR)
