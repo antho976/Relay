@@ -50,7 +50,7 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
 }
 
 /// The fewest triangles a kind can be built with.
-pub fn least(kind: &str) -> u32 { match kind { "drone" => 13_000, "spider" => 31_000, "humanoid" => 23_000, _ => 27_000 } }
+pub fn least(kind: &str) -> u32 { match kind { "drone" => 13_000, "spider" => 31_000, "humanoid" => 24_000, _ => 29_000 } }
 
 /// The robot a part of a figure is of.
 pub fn of(s: &Shape) -> Option<&Robot> {

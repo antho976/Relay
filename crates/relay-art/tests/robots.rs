@@ -86,6 +86,7 @@ fn a_word_it_does_not_know_is_answered_with_those_it_does() {
 fn moves_well(kind: &str) {
     let f = moving(kind);
     let size = mech::kind(kind).unwrap().height as f32;
+    assert_eq!(f.joint("kneecap_l").is_some(), kind == "humanoid");
     for c in &f.clips {
         let (first, last) = (globals(&f.joints, &c.frames[0]), globals(&f.joints, c.frames.last().unwrap()));
         if ["idle", "walk"].contains(&c.name.as_str()) {
@@ -122,6 +123,13 @@ fn moves_well(kind: &str) {
                 let far = |g: &[relay_art::rig::math::Trs]| h.windows(2).map(|w| len(sub(g[w[1]].t, g[w[0]].t))).sum::<f32>();
                 let k = far(&g) / far(&rest);
                 assert!((0.85..1.20).contains(&k), "{kind} {} frame {n}: {} is {k} of its length", c.name, f.joints[h[0]].name);
+            }
+        }
+        // A kneecap goes half as far round as its knee.
+        for (cap, knee) in ["l", "r"].iter().filter_map(|s| Some((f.joint(&format!("kneecap_{s}"))?, f.joint(&format!("calf_{s}"))?))) {
+            for (n, p) in c.frames.iter().enumerate() {
+                let turned = |j: usize| { let (a, b) = (p[j].r, f.joints[j].rest.r); 2. * (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs().min(1.).acos() };
+                assert!((turned(cap) - turned(knee) / 2.).abs() < 0.01, "{kind} {} frame {n}: the cap {} and the knee {}", c.name, turned(cap), turned(knee));
             }
         }
         // No part of it under the ground, the whole clip through.

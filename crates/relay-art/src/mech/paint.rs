@@ -11,7 +11,7 @@ use crate::tex::{grain, Green, Layer, Mat, Out, Paint, Set, Texture};
 pub const COATS: [(&str, &str, &str, &str); 10] = [
     ("olive", "#555b3e", "#a8661b", "#d8d3bf"),
     ("sand", "#a88f66", "#7a3a24", "#efe6cf"),
-    ("white", "#d3d2cb", "#c4571b", "#2a2c30"),
+    ("white", "#c3c2ba", "#c4571b", "#2a2c30"),
     ("grey", "#6d7378", "#b8791a", "#e2dfd4"),
     ("navy", "#2c3e57", "#b9bcbc", "#e2dfd4"),
     ("red", "#8e2a20", "#2b2a2b", "#e2dfd4"),
@@ -38,7 +38,9 @@ pub struct Coat {
 
 /// How large a robot's wear is: that of its patterns against a person's things, how far from an edge its paint goes, how
 /// high the mud stands on it (metres), and how much of the wear asked for it shows.
-struct Size { grain: f64, edge: f64, mud: f64, worn: f64 }
+///
+/// `crisp` puts small chips with a hard border and thin cuts over what is soft: how many of them, 0 none.
+struct Size { grain: f64, edge: f64, mud: f64, worn: f64, crisp: f64 }
 
 fn size(r: &Robot) -> Size {
     let k = r.height / super::kind(&r.kind).map_or(1.8, |k| k.height);
@@ -46,10 +48,10 @@ fn size(r: &Robot) -> Size {
     let g = k.sqrt();
     match r.kind.as_str() {
         // A flier is kept clean, or does not fly.
-        "drone" => Size { grain: 0.45 * g, edge: 0.0016 * g, mud: 0., worn: 0.75 },
-        "spider" => Size { grain: 0.65 * g, edge: 0.0036 * g, mud: 0.10 * k, worn: 1. },
-        "humanoid" => Size { grain: 0.6 * g, edge: 0.0034 * g, mud: 0.10 * k, worn: 0.85 },
-        _ => Size { grain: 2.6 * g, edge: 0.034 * g, mud: 1.05 * k, worn: 1. },
+        "drone" => Size { grain: 0.45 * g, edge: 0.0016 * g, mud: 0., worn: 0.75, crisp: 0.8 },
+        "spider" => Size { grain: 0.65 * g, edge: 0.0036 * g, mud: 0.10 * k, worn: 1., crisp: 0. },
+        "humanoid" => Size { grain: 0.6 * g, edge: 0.0034 * g, mud: 0.10 * k, worn: 0.85, crisp: 0.9 },
+        _ => Size { grain: 2.6 * g, edge: 0.034 * g, mud: 1.05 * k, worn: 1., crisp: 1. },
     }
 }
 
@@ -92,8 +94,23 @@ fn painted(c: [f64; 3], rough: f64, s: &Size, wear: f64, dirt: f64, seed: u32, p
     // A few long scrapes where it is worn at all.
     v.push(Layer { color: Some(Paint::One(mix(shade(c, 1.5), [0.55; 3], 0.35))), rough: num(0.6), mask: Some(Field::Noise(Pattern { wide: 0.0005 * s.grain, share: (0.5 * wear).min(0.5), ..of(Kind::Scratches, 0.07, 20) }) * where_ * 0.55), ..Default::default() });
     // Runs of dirt down what stands upright, and dust on what lies flat.
-    v.push(Layer { color: Some(Paint::One(hue("#74695a"))), multiply: true, mask: Some(Field::Noise(Pattern { stretch: [1., 1., 8.], rough: 0.6, warp: 0.12, ..of(Kind::Fbm, 0.026, 21) }).step(0.54, 0.86) * Field::Facing([0., 0., 1.]).step(0.55, 0.05) * (1.1 * dirt).min(0.8)), ..Default::default() });
+    // Some run long and dark and some hardly show: for what is `crisp`.
+    let runs = Field::Noise(Pattern { stretch: [1., 1., 8.], rough: 0.6, warp: 0.12, ..of(Kind::Fbm, 0.026, 21) }).step(0.54, 0.86) * if s.crisp > 0. { cloud(0.075, 0.55, 25).step(0.36, 0.66) * 1.15 } else { Field::Num(1.) };
+    v.push(Layer { color: Some(Paint::One(hue("#74695a"))), multiply: true, mask: Some(runs * Field::Facing([0., 0., 1.]).step(0.55, 0.05) * (1.1 * dirt).min(0.8)), ..Default::default() });
     v.push(Layer { color: Some(Paint::One(hue("#a3947a"))), rough: num(0.85), mask: Some(Field::Facing([0., 0., 1.]).step(0.55, 1.) * cloud(0.10, 0.65, 22).step(0.40, 0.75) * (0.55 * dirt)), ..Default::default() });
+    if s.crisp > 0. && wear > 0. {
+        // Knocks of a hand's breadth and less, thickest at the edges: primer, and bare metal within it. Then thin cuts.
+        let n = s.crisp * wear;
+        let fleck = |k: u32| Field::Noise(Pattern { rough: 0.55, warp: 0.5, ..of(Kind::Fbm, 0.0095, k) });
+        let spot = fleck(26) + Field::Edge(s.edge * 1.7) * (0.27 + 0.10 * n) + (cloud(0.12, 0.6, 27) + Field::Num(-0.5)) * 0.22;
+        let at = 0.925 - 0.05 * n;
+        v.push(Layer { color: Some(Paint::One(mix(shade(c, 0.40), hue("#4a4540"), 0.6))), rough: num(0.75), metal: num(0.), height: num(-4e-5), mask: Some(spot.clone().step(at - 0.034, at - 0.026)), ..Default::default() });
+        v.push(Layer { color: Some(Paint::One(hue("#a7aaad"))), rough: num(0.38), metal: num(0.9), mask: Some(spot.step(at, at + 0.008)), ..Default::default() });
+        for (long, wide, share, k) in [(0.060, 0.00062, 0.50, 28), (0.026, 0.00044, 0.55, 29)] {
+            let cut = Field::Noise(Pattern { wide: wide * s.grain, share: share * n, ..of(Kind::Scratches, long, k) }) * cloud(0.09, 0.6, k + 4).step(0.46, 0.56);
+            v.push(Layer { color: Some(Paint::One(mix(shade(c, 1.7), [0.66; 3], 0.55))), rough: num(0.5), mask: Some(cut * 0.9), ..Default::default() });
+        }
+    }
     v.push(corners(s, dirt, &cloud(0.05, 0.66, 24)));
     Mat { layers: v }
 }
@@ -125,6 +142,8 @@ pub fn texture(r: &Robot, c: &Coat, span: Span) -> Texture {
     let mut over = Vec::new();
     if s.mud > 0. && c.dirt > 0. {
         let low = Field::Axis(2).step(s.mud, s.mud * 0.05) + ragged(s.mud * 0.55, 1) * 1.5 + Field::Num((c.dirt - 0.35) * 0.9);
+        // It stays in the seams above where it is wiped off what stands out.
+        let low = if s.crisp > 0. { low + (Field::Cavity(0.012 * s.grain) + Field::Ao(0.05 * s.grain).turned() * 0.7) * Field::Axis(2).step(s.mud * 1.5, s.mud * 0.6) * 0.75 + ragged(s.mud * 0.12, 7) * 0.8 + Field::Num(-0.22) } else { low };
         over.push(Layer { color: Some(Paint::Ramp(ragged(s.mud * 0.3, 2) + Field::Num(0.5), ["#3f3225", "#5c4a36", "#786449"].iter().filter_map(|h| hex(h)).collect())), rough: Some(Field::Num(0.92)), metal: Some(Field::Num(0.)), mask: Some(low.step(0.62, 0.98) * 0.88), ..Default::default() });
     }
     for (i, (p, far)) in r.built().soot.iter().enumerate() {
@@ -162,10 +181,12 @@ pub fn glow(c: &Coat) -> String { format!("Glow_{}", c.glow.map(|x| format!("{:0
 pub fn stuffs(c: &Coat, span: &Span) -> Vec<Stuff> {
     vec![
         Stuff { name: "Lens".into(), color: Some([0.006, 0.008, 0.012]), rough: Some(0.04), metal: Some(0.), span: span.clone(), ..Default::default() },
-        Stuff { name: "Glass".into(), color: Some([0.020, 0.026, 0.024]), rough: Some(0.06), metal: Some(0.), span: span.clone(), ..Default::default() },
+        Stuff { name: "Glass".into(), color: Some([0.020, 0.026, 0.024]), rough: Some(0.08), metal: Some(0.), span: span.clone(), ..Default::default() },
+        // No light stands on it as a sharp spot.
+        Stuff { name: "Visor".into(), color: Some([0.008, 0.011, 0.016]), rough: Some(0.26), metal: Some(0.), span: span.clone(), ..Default::default() },
         Stuff { name: glow(c), color: Some(c.glow.map(|x| 0.3 + 0.7 * x)), rough: Some(0.4), metal: Some(0.), glow: Some(c.glow), power: Some(9.), span: span.clone(), ..Default::default() },
     ]
 }
 
 /// What each part of one is like when nothing paints it.
-pub fn plain(name: &str) -> &'static str { match name { "Steel" | "Frame" => "steel", "Rubber" | "Dark" | "Lens" | "Glass" => "bakelite", n if n.starts_with("Glow") => "neon", _ => "enamel" } }
+pub fn plain(name: &str) -> &'static str { match name { "Steel" | "Frame" => "steel", "Rubber" | "Dark" | "Lens" | "Glass" | "Visor" => "bakelite", n if n.starts_with("Glow") => "neon", _ => "enamel" } }

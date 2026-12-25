@@ -14,10 +14,10 @@ pub struct Kind {
 }
 
 pub const KINDS: [Kind; 4] = [
-    Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 49_000 },
+    Kind { name: "drone", also: &["quad", "flier"], height: 0.36, tris: 52_000 },
     Kind { name: "spider", also: &["crawler"], height: 0.90, tris: 130_000 },
     Kind { name: "humanoid", also: &["android", "soldier"], height: 1.9, tris: 72_000 },
-    Kind { name: "mech", also: &["walker"], height: 8., tris: 115_000 },
+    Kind { name: "mech", also: &["walker"], height: 8., tris: 118_000 },
 ];
 
 pub fn kind(name: &str) -> Option<&'static Kind> { KINDS.iter().find(|k| k.name == name || k.also.contains(&name)) }

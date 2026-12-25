@@ -53,6 +53,18 @@ fn hull(m: &mut Works, number: &str) {
     let t = Fr::face([0., -0.055, HIGH + 0.0605], unit([0., -0.02, 1.]), AHEAD);
     m.of_stuff(Trim).panel(&t.go([0., -0.010, -0.003]), &corners(0.076, 0.084, [0.012, 0.022, 0.022, 0.012]), 0.007, 0.002, 0.007, -0.0015);
     m.letters(&t.go([0., -0.012, 0.0025]), number, 0.034);
+    if m.small() {
+        // The nose: a sheet of its own over it with what it warns of, and a spine that joins the two lids.
+        let q = Fr::face([0., -0.2130, HIGH + 0.0330], unit([0., -0.36, 1.]), AHEAD);
+        m.of_stuff(Armor).panel(&q, &corners(0.080, 0.048, [0.010, 0.016, 0.016, 0.010]), 0.0070, 0.0016, 0.006, -0.001);
+        m.stripes(&q.go([0.020, 0.0, 0.0062]), 0.022, 0.010, 3);
+        m.letters(&q.go([-0.012, 0.004, 0.0062]), "CAUTION", 0.0052);
+        m.letters(&q.go([-0.012, -0.006, 0.0062]), "ROTORS", 0.0052);
+        m.bolts(&q.go([0., 0., 0.0070]), &[[-0.0355, -0.0195], [0.0355, -0.0195], [-0.0290, 0.0200], [0.0290, 0.0200]], 0.0020);
+        let j = Fr::face([0., -0.150, HIGH + 0.0500], unit([0., -0.15, 1.]), AHEAD);
+        m.of_stuff(Frame).block(&j, [0.010, 0.052, 0.006], 0.0014);
+        m.bolts(&j.go([0., 0., 0.0030]), &[[0., -0.020], [0., 0.020]], 0.0017);
+    }
     // Belly.
     m.of_stuff(Armor).panel(&Fr::face([0., 0.150, HIGH - 0.043], [0., 0., -1.], AHEAD), &cut(0.110, 0.150, 0.026), 0.012, 0.003, 0.010, 0.001);
     m.of_stuff(Frame).block(&Fr::at([0., -0.180, HIGH - 0.038]), [0.080, 0.086, 0.022], 0.008);
@@ -63,7 +75,15 @@ fn hull(m: &mut Works, number: &str) {
         m.bolts(&q.go([0., 0., 0.009]), &[[-0.060, 0.], [0.060, 0.]], 0.0028);
         m.stripes(&q.go([0., 0., 0.0095]), 0.060, 0.012, 5);
         m.grab(&Fr::face([0.086, 0.150, HIGH + 0.046], unit([0.8, 0., 0.7]), [0., 0., 1.]).turn(2, 0.), 0.040, 0.011, 0.0018);
-        m.hatch(&Fr::face([0.030, -0.150, HIGH + 0.0503], unit([0., -0.13, 1.]), AHEAD), 0.030, 0.036);
+        // Two lids before its number, each on hinges that are half on the lid and half on the hull, with a latch at its other end.
+        let w = Fr::face([0.0325, -0.148, HIGH + 0.0470], unit([0.10, -0.15, 1.]), AHEAD);
+        m.of_stuff(Armor).panel(&w, &corners(0.046, 0.050, [0.006, 0.012, 0.006, 0.006]), 0.0062, 0.0014, 0.006, -0.001);
+        if m.small() {
+            for x in [-0.013f32, 0.013] { m.of_stuff(Steel).drum(&Fr::face(w.p([x - 0.005, -0.0262, 0.0050]), w.x, w.z), 0.0021, 0.010, 0.0005); m.of_stuff(Frame).block(&w.go([x, -0.0262, 0.0030]), [0.008, 0.012, 0.0050], 0.0008) }
+            m.of_stuff(Frame).block(&w.go([0., 0.0245, 0.0045]), [0.012, 0.009, 0.0050], 0.0010);
+            m.of_stuff(Steel).block(&w.go([0., 0.0225, 0.0074]), [0.007, 0.007, 0.0022], 0.0006);
+            m.slots(&w.go([0., 0.002, 0.0053]), 0.022, 0.014, 5);
+        }
         // What shuts the battery in: a latch over either end of it, and lines where its door is.
         let e = Fr::face([0.034, 0.2685, HIGH + 0.020], unit([0., 1., 0.3]), UP);
         m.of_stuff(Frame).block(&e, [0.016, 0.022, 0.012], 0.002);
@@ -85,7 +105,7 @@ fn hull(m: &mut Works, number: &str) {
             m.studs(&[[0.5, 0.18], [0.5, 0.82]], 0.0019);
         }
         // Lamps at its nose.
-        let l = Fr::face([0.052, -0.246, HIGH + 0.004], unit([0.45, -1., 0.1]), UP);
+        let l = Fr::face([0.050, -0.244, HIGH - 0.0095], unit([0.45, -1., -0.05]), UP);
         m.of_stuff(Frame).steps(&l, &cut(0.034, 0.016, 0.005), &[[0.001, -0.012], [0., -0.011], [0., 0.008], [0.002, 0.010], [0.003, 0.006]]);
         m.glow(mul(l.z, -0.014)).plate(&l.go([0., 0., 0.006]), &cut(0.027, 0.0095, 0.003), 0.002, 0.0006);
         // Aerials that lie back.
@@ -102,7 +122,9 @@ fn eye(m: &mut Works) {
     // A fork, and the ball in it.
     for s in [-1f32, 1.] {
         let f = Fr::face([s * 0.040, e[1], e[2] + 0.018], [s, 0., 0.], UP);
-        m.of_stuff(Armor).plate(&f, &[[-0.016, -0.030], [0.016, -0.030], [0.020, -0.010], [0.018, 0.026], [-0.018, 0.026], [-0.020, -0.010]], 0.008, 0.002);
+        m.of_stuff(Armor).panel(&f, &[[-0.016, -0.030], [0.016, -0.030], [0.020, -0.010], [0.018, 0.026], [-0.018, 0.026], [-0.020, -0.010]], 0.008, 0.0016, 0.0045, -0.0016);
+        m.of_stuff(Trim).block(&f.go([0., 0.010, 0.0062]), [0.018, 0.010, 0.0030], 0.0008);
+        m.bolts(&f.go([0., 0., 0.0080]), &[[-0.0140, 0.0220], [0.0140, 0.0220]], 0.0016);
         m.of_stuff(Steel).drum(&f.go([0., -0.018, 0.006]), 0.009, 0.005, 0.001);
     }
     m.of_stuff(Frame).block(&Fr::at(add(g, [0., 0., -0.010])), [0.086, 0.030, 0.010], 0.003);
@@ -223,6 +245,14 @@ fn gear(m: &mut Works, n: &str) {
     let k = mid(g, foot, 0.55);
     let k = [k[0] + 0.014, k[1], k[2] + 0.004];
     m.of_stuff(Armor).shell(&Fr::along(g, k, AHEAD), &[(0.008, sect(0.007, 0.010, 0.010, 0.003, 2)), (0.040, sect(0.0085, 0.012, 0.012, 0.003, 2)), (relay_mesh::math::len(relay_mesh::math::sub(k, g)) + 0.004, sect(0.006, 0.008, 0.008, 0.002, 2))], 0.0015);
+    if m.small() {
+        // A sheet let into its outer side, and a strut under it.
+        let a = Fr::along(g, k, AHEAD);
+        let s = if a.x[0] > 0. { 1. } else { -1. };
+        m.of_stuff(Trim).panel(&a.side([s, 0., 0.], [s * 0.0078, 0., 0.036]), &corners(0.013, 0.034, [0.003; 4]), 0.0030, 0.0008, 0.0025, -0.0006);
+        m.of_stuff(Steel).tube(&[a.p([-s * 0.0100, 0.004, 0.012]), a.p([-s * 0.0100, 0.004, 0.050])], |t| if t < 0.5 { 0.0034 } else { 0.0020 }, 6);
+        for z in [0.010f32, 0.052] { m.of_stuff(Frame).block(&a.go([-s * 0.0085, 0.004, z]), [0.010, 0.010, 0.007], 0.0012) }
+    }
     m.rub = 0.5;
     m.of_stuff(Steel).tube(&[mid(g, k, 0.86), k, add(foot, [0., 0., 0.012])], |_| 0.0048, 8);
     m.rub = 0.;

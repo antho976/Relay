@@ -1,5 +1,5 @@
 //! What follows of itself in a robot's clips, whatever moved the rest: a ram's two halves lie along the line between their
-//! ends, and a hose hangs between its two with the length it has.
+//! ends, a kneecap goes half as far round as its knee, and a hose hangs between its two with the length it has.
 
 use super::kit::{bow, hosed, LINKS};
 use crate::rig::math::{between, inv, norm, qmul, turn, Trs};
@@ -12,6 +12,8 @@ pub struct Held {
     own: Vec<Trs>,
     rams: Vec<(usize, usize)>,
     hoses: Vec<Hose>,
+    /// What goes half as far round as the joint it covers: itself, and that joint.
+    caps: Vec<(usize, usize)>,
 }
 
 struct Hose {
@@ -31,7 +33,7 @@ impl Held {
             let other = if let Some(x) = n.strip_suffix("_a") { format!("piston_{x}_b") } else { let k = n.rfind("_a_")?; format!("piston_{}_b_{}", &n[..k], &n[k + 3..]) };
             Some((i, find(&other)?))
         }).collect();
-        let mut h = Held { up: joints.iter().map(|j| j.1).collect(), rest: Vec::new(), own: joints.iter().map(|j| j.2).collect(), rams, hoses: Vec::new() };
+        let mut h = Held { up: joints.iter().map(|j| j.1).collect(), rest: Vec::new(), own: joints.iter().map(|j| j.2).collect(), rams, hoses: Vec::new(), caps: joints.iter().enumerate().filter_map(|(i, j)| Some((i, find(&format!("calf_{}", j.0.strip_prefix("kneecap_")?))?))).collect() };
         h.rest = h.globals(&h.own);
         for (n, _) in joints.iter().filter_map(|j| hosed(j.0)).filter(|n| n.1 == 1) {
             let links: Vec<usize> = (1..=LINKS).filter_map(|i| find(&format!("hose_{n}_{i}"))).collect();
@@ -62,6 +64,11 @@ impl Held {
 
     /// A pose with all of them laid as they must be.
     pub fn lay(&self, p: &mut [Trs]) {
+        for (cap, of) in &self.caps {
+            let [x, y, z, w] = norm(qmul(p[*of].r, inv(self.own[*of].r)));
+            let s = if w < 0. { -1. } else { 1. };
+            p[*cap] = Trs { r: norm(qmul(norm([x * s, y * s, z * s, w * s + 1.]), self.own[*cap].r)), ..self.own[*cap] };
+        }
         let mut g = self.globals(p);
         for (a, b) in &self.rams {
             for (i, j) in [(*a, *b), (*b, *a)] {

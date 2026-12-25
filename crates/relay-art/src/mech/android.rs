@@ -11,6 +11,7 @@ const OUT: V3 = [1., 0., 0.];
 pub fn build(m: &mut Works, number: &str) {
     let b = crate::rig::skeleton::Build { height: 1.8, legs: 1.03, arms: 1.04, width: 1.16, head: 0.92, neck: 0.8, length: 1., fingers: true, tail: 0 };
     for (name, parent, at) in crate::rig::skeleton::template("biped", &b).expect("a template") { m.bone(&name, parent.as_deref().unwrap_or(""), at) }
+    m.both(|m| { let k = m.of("calf_*"); m.bone("kneecap_*", "thigh_*", k) });
     hips(m);
     waist(m);
     chest(m, number);
@@ -111,7 +112,7 @@ fn chest(m: &mut Works, number: &str) {
         m.bolts(&f.go([0., 0., 0.026]), &[[0.066, -0.020], [-0.038, -0.044], [0.034, -0.056]], 0.0042);
         m.bolts(&f.go([0., 0., 0.0328]), &[[-0.034, 0.044], [0.050, 0.044]], 0.0034);
         if m.right() { m.letters(&f.go([0.014, 0.029, 0.0330]), number, 0.030) } else { m.slots(&f.go([0.012, 0.030, 0.0330]), 0.044, 0.020, 5) }
-        m.seams(&f.go([0., 0., 0.0282]), &[&[[-0.010, -0.050], [-0.010, -0.024], [0.004, -0.012], [0.066, -0.012]]], 0.0020);
+        m.seams(&f.go([0., 0., 0.0282]), &[&[[-0.010, -0.040], [-0.010, -0.024], [0.002, -0.013], [0.050, -0.013]]], 0.0020);
         // Over the shoulder.
         let t = Fr::face([0.092, 0.006, c[2] + 0.092], unit([0.50, -0.10, 1.]), AHEAD);
         m.of_stuff(Armor).panel(&t, &corners(0.098, 0.140, [0.024, 0.024, 0.018, 0.018]), 0.020, 0.005, 0.012, 0.0015);
@@ -155,7 +156,7 @@ fn head(m: &mut Works) {
     let round = m.rounder(&[(0.128, s(0.075, 0.106, 0.094, 0.040)), (0.150, s(0.075, 0.104, 0.096, 0.042)), (0.178, s(0.068, 0.088, 0.090, 0.042)), (0.203, s(0.050, 0.058, 0.070, 0.036)), (0.216, s(0.026, 0.026, 0.040, 0.02))]);
     m.of_stuff(Armor).lined(&f, &round, 0.004, &[0.164], 0.0035);
     // The band it sees through, and the light in it.
-    m.of_stuff(Lens).shell(&f, &[(0.082, s(0.068, 0.092, 0.020, 0.036)), (0.105, s(0.070, 0.098, 0.020, 0.036)), (0.130, s(0.070, 0.099, 0.020, 0.036))], 0.002);
+    m.of_stuff(Visor).shell(&f, &[(0.082, s(0.068, 0.092, 0.020, 0.036)), (0.105, s(0.070, 0.098, 0.020, 0.036)), (0.130, s(0.070, 0.099, 0.020, 0.036))], 0.002);
     m.glow([0., 0.018, 0.]).clad(&f, &[(0.082, s(0.068, 0.092, 0.020, 0.036)), (0.105, s(0.070, 0.098, 0.020, 0.036)), (0.130, s(0.070, 0.099, 0.020, 0.036))], (0.1015, 0.1105), (48., 132.), 0.0014, 0.0005);
     // Jaw and cheeks.
     let round = m.rounder(&[(0.006, s(0.036, 0.070, 0.010, 0.022)), (0.030, s(0.052, 0.092, 0.010, 0.028)), (0.066, s(0.063, 0.100, 0.012, 0.034)), (0.080, s(0.066, 0.098, 0.014, 0.036))]);
@@ -168,9 +169,14 @@ fn head(m: &mut Works) {
     // A crest from its brow back over the cap, and a hood that shades what it sees through.
     let o = f.o[1];
     let crest = [[-0.108f32, 0.146f32], [-0.092, 0.180], [-0.056, 0.212], [-0.006, 0.226], [0.046, 0.216], [0.080, 0.184], [0.092, 0.146]];
-    let rings: Vec<Vec<V3>> = crest.iter().enumerate().map(|(i, [y, z])| {
-        let w = [0.0075f32, 0.0115, 0.0125, 0.0120, 0.0110, 0.0095, 0.0070][i];
-        let (a, b) = (crest[i.saturating_sub(1)], crest[(i + 1).min(6)]);
+    // As fine a curve as its size asks for, its width going with it.
+    let crest: Vec<V3> = crest.iter().zip([0.0075f32, 0.0115, 0.0125, 0.0120, 0.0110, 0.0095, 0.0070]).map(|([y, z], w)| [w, *y, *z]).collect();
+    let crest = crate::forge::loft::curve(&crest, if m.small() { 4 } else { 1 });
+    let end = crest.len() - 1;
+    let rings: Vec<Vec<V3>> = crest.iter().enumerate().map(|(i, [w, y, z])| {
+        let w = *w;
+        let (a, b) = (crest[i.saturating_sub(1)], crest[(i + 1).min(end)]);
+        let (a, b) = ([a[1], a[2]], [b[1], b[2]]);
         let way = unit([0., b[0] - a[0], b[1] - a[1]]);
         let out = [0., -way[2], way[1]];
         [[w, -0.016f32], [w, 0.004], [w * 0.55, 0.0095], [-w * 0.55, 0.0095], [-w, 0.004], [-w, -0.016]].iter().rev().map(|[x, u]| add([*x, o + y, h[2] - 0.004 + z], mul(out, *u))).collect()
@@ -289,16 +295,22 @@ fn leg(m: &mut Works, number: &str) {
     let l = relay_mesh::math::len(sub(k, h));
     m.on("thigh_*").of_stuff(Frame);
     m.hub(&Fr::face(add(h, [0.014, 0., 0.]), OUT, UP), 0.056, 0.086);
+    // A ball about the joint itself, so that the hip is shut however the leg goes; the thigh comes up round it like a cup.
+    let ball: Vec<P2> = (0..=8).map(|i| { let a = (i as f32 / 8. * 150.).to_radians(); [0.0655 * a.sin(), 0.0655 * a.cos()] }).collect();
+    m.of_stuff(Rubber).turned(&Fr::face(add(h, [0.004, 0., 0.]), UP, AHEAD), &ball.iter().rev().copied().collect::<Vec<_>>());
+    m.of_stuff(Frame);
     m.shell(&f, &[(0.0, sect(0.036, 0.038, 0.038, 0.014, 2)), (l * 0.5, sect(0.040, 0.042, 0.042, 0.016, 2)), (l * 0.93, sect(0.030, 0.034, 0.034, 0.012, 2))], 0.006);
-    let sh = m.rounder(&[(0.066, sect(0.056, 0.060, 0.046, 0.024, 3)), (0.115, sect(0.072, 0.082, 0.062, 0.032, 3)), (l * 0.44, sect(0.071, 0.084, 0.062, 0.032, 3)), (l * 0.74, sect(0.056, 0.064, 0.050, 0.025, 3)), (l * 0.905, sect(0.048, 0.050, 0.038, 0.020, 3))]);
+    let sh = m.rounder(&[(0.012, sect(0.067, 0.069, 0.067, 0.036, 3)), (0.050, sect(0.072, 0.078, 0.066, 0.036, 3)), (0.115, sect(0.072, 0.082, 0.062, 0.032, 3)), (l * 0.44, sect(0.071, 0.084, 0.062, 0.032, 3)), (l * 0.74, sect(0.056, 0.064, 0.050, 0.025, 3)), (l * 0.905, sect(0.048, 0.050, 0.038, 0.020, 3))]);
     m.of_stuff(Armor).lined(&f, &sh, 0.006, &[0.140, l * 0.66], 0.004);
     if m.small() {
         // Laid over its front in two, and round its back.
         let c = m.of_stuff(Armor).clad(&f, &sh, (0.096, l * 0.50), (52., 148.), 0.009, 0.003);
-        m.print(&c.go([-0.004, -0.050, 0.0004]).turn(2, 180.), "R-19", 0.009);
+        m.print(&c.go([-0.004, -0.050, 0.0004]).turn(2, 180.), &format!("R-{number}"), 0.009);
+        m.seams(&c.go([0., 0., 0.0004]), &[&[[-0.040, 0.012], [-0.012, 0.012], [0.002, 0.026], [0.040, 0.026]], &[[0.002, 0.026], [0.002, 0.056]]], 0.0020);
         m.studs(&[[0.10, 0.14], [0.10, 0.86], [0.90, 0.14], [0.90, 0.86]], 0.0040);
         let c = m.of_stuff(Armor).clad(&f, &sh, (l * 0.525, l * 0.76), (58., 142.), 0.007, 0.0025);
         m.slots(&c.go([0., -0.006, 0.0004]), 0.044, 0.026, 5);
+        m.studs(&[[0.12, 0.12], [0.12, 0.88], [0.88, 0.12], [0.88, 0.88]], 0.0032);
         m.of_stuff(Trim).clad(&f, &sh, (0.130, l * 0.60), (166., 206.), 0.006, 0.002);
         m.of_stuff(Frame).clad(&f, &sh, (0.110, l * 0.70), (226., 314.), 0.005, 0.002);
     }
@@ -314,10 +326,14 @@ fn leg(m: &mut Works, number: &str) {
     m.of_stuff(Frame).shell(&g, &[(0.010, sect(0.030, 0.034, 0.034, 0.012, 2)), (n * 0.35, sect(0.036, 0.036, 0.044, 0.014, 2)), (n * 0.93, sect(0.024, 0.028, 0.028, 0.010, 2))], 0.005);
     // Its cap goes round the front of the joint, on a bracket to either side.
     let cup = vec![(-0.066, sect(0.044, 0.048, 0.040, 0.026, 6)), (-0.030, sect(0.050, 0.060, 0.040, 0.034, 6)), (0.022, sect(0.050, 0.061, 0.040, 0.034, 6)), (0.076, sect(0.042, 0.050, 0.040, 0.026, 6))];
+    // It is a part of its own: it goes half as far round as the knee does ([`super::hold`]), and so covers it however it is bent.
+    m.on("kneecap_*");
+    for s in [-1f32, 1.] { m.of_stuff(Frame).block(&g.go([s * 0.0545, 0.016, 0.]), [0.007, 0.056, 0.030], 0.002) }
     m.of_stuff(Armor).clad(&g, &cup, (-0.060, 0.072), (24., 156.), 0.011, 0.0035);
     m.studs(&[[0.86, 0.5]], 0.0040);
     m.of_stuff(Trim).clad(&g, &cup.iter().map(|(z, o)| (*z, inset(o, -0.0105))).collect::<Vec<_>>(), (-0.034, 0.030), (62., 118.), 0.005, 0.0018);
     for s in [-1f32, 1.] { m.of_stuff(Steel).drum(&Fr::face(add(k, mul(OUT, s * 0.052)), mul(OUT, s), UP), 0.020, 0.010, 0.002) }
+    m.on("calf_*");
     let sh = m.rounder(&[(0.052, sect(0.042, 0.042, 0.046, 0.020, 3)), (0.118, sect(0.057, 0.050, 0.080, 0.032, 3)), (n * 0.40, sect(0.057, 0.050, 0.082, 0.032, 3)), (n * 0.70, sect(0.042, 0.044, 0.052, 0.020, 3)), (n * 0.925, sect(0.035, 0.038, 0.037, 0.016, 3))]);
     m.of_stuff(Armor).lined(&g, &sh, 0.006, &[n * 0.60], 0.004);
     if m.small() {

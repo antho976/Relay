@@ -270,6 +270,8 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
     // How far up it is, how fast its fans go round (whole turns in a loop), how far its legs are folded.
     let up = 0.85 * k;
     let whole = |per: f32| (per * c.cycle).round();
+    // How far its legs are splayed as they take its weight.
+    let mut give = 0f32;
     let (mut high, mut spun, mut fold) = (up, u * whole(7.), 1.);
     let mut lean;
     match what {
@@ -289,11 +291,11 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let w = (c.speed / (5. * k.sqrt())).clamp(0., 1.6) * c.much;
             // It surges and settles, and swings from side to side; the fans lean first and the hull after them.
             let (a, b) = (|s: f32| ((u - s) * TAU).sin(), |s: f32| ((u - s) * TAU).cos());
-            lean = [(12. + 6.0 * a(0.10)) * w, 7.0 * b(0.12) * w.min(1.), 3.5 * b(0.20) * w.min(1.)];
-            high += k * (0.030 * b(0.30) + 0.008 * wave(u, 2., 3., 0.1));
-            p.shift("hull", [0.055 * k * a(0.12) * w.min(1.), -0.050 * k * a(0.22) * w.min(1.), 0.]);
-            for (i, s) in sides.iter().enumerate() { let o = i as f32 * 0.17; p.turn(&format!("duct_{s}"), [(15. + 11. * a(-0.06)) * w + 1.5 * wave(u, 3., 4., o), 7.0 * b(-0.04) * w.min(1.), 0.]) }
-            p.turn("eye", [-(11. + 5.0 * a(0.12)) * w, 0., 0.]);
+            lean = [(15. + 1.8 * a(0.10)) * w, 2.6 * b(0.12) * w.min(1.), 1.1 * b(0.20) * w.min(1.)];
+            high += k * (0.12 + 0.022 * b(0.30) + 0.008 * wave(u, 2., 3., 0.1));
+            p.shift("hull", [0.022 * k * a(0.12) * w.min(1.), -0.022 * k * a(0.22) * w.min(1.), 0.]);
+            for (i, s) in sides.iter().enumerate() { let o = i as f32 * 0.17; p.turn(&format!("duct_{s}"), [(14. + 4.5 * a(-0.06)) * w + 1.5 * wave(u, 3., 4., o), 3.5 * b(-0.04) * w.min(1.), 0.]) }
+            p.turn("eye", [-(12.5 + 1.8 * a(0.12)) * w, 0., 0.]);
             p.turn("gimbal", [0., 0., -4.0 * b(0.20) * w.min(1.) + 4. * wave(u, 1., 2., 0.5)]);
             for s in ["l", "r"] { p.turn(&format!("aerial_{s}"), [-14. * w - 5. * wave(u, 3., 4., 0.2), 0., 0.]) }
         }
@@ -305,20 +307,23 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let off = hold(u, 0.76, 0.79, 0.09);
             let guns = go(u, 0.05, 0.17) * (1. - go(u, 0.84, 0.95));
             let far = go(u, 0.20, 0.62) * (1. - go(u, 0.66, 0.96));
-            lean = [(-13. * up + 21. * on - 17. * off) * m, 5. * off * m, -7. * off * m];
-            p.shift("hull", [0., k * (0.07 * up - 0.20 * far * m), k * (0.055 * up - 0.085 * on * m + 0.050 * off)]);
+            // As it fires it is pushed back, and draws its aim from one side to the other.
+            let back = go(u, 0.32, 0.62) * (1. - go(u, 0.66, 0.90));
+            let sweep = go(u, 0.24, 0.32) - 2. * go(u, 0.35, 0.60) + go(u, 0.66, 0.78);
+            lean = [(-13. * up + 17. * on - 17. * off) * m, (5. * off - 4. * sweep) * m, (-7. * off + 9. * sweep) * m];
+            p.shift("hull", [0.03 * k * sweep * m, k * (0.07 * up + (-0.24 * far + 0.15 * back) * m), k * (0.055 * up + 0.060 * on + 0.080 * off)]);
             for (i, s) in sides.iter().enumerate() { let front = if i < 2 { 1. } else { -1. }; p.turn(&format!("duct_{s}"), [(-15. * hold(u, 0.09, 0.13, 0.07) + 17. * hold(u, 0.19, 0.40, 0.07) - 21. * hold(u, 0.69, 0.76, 0.06)) * m + front * 1.5 * wave(u, 5., 7., 0.1 * i as f32), 0., 0.]) }
             p.turn("gimbal", [0., 0., -26. * (go(u, 0.02, 0.10) - go(u, 0.14, 0.22))]);
-            p.turn("eye", [-13. * on * m, 0., 0.]);
-            for s in ["l", "r"] { p.shift(&format!("gun_{s}"), [0., 0., -0.026 * k * guns]); p.turn(&format!("gun_{s}"), [-(7. * on) * m, 0., 0.]) }
+            p.turn("eye", [-11. * on * m, 0., 0.]);
+            for s in ["l", "r"] { p.shift(&format!("gun_{s}"), [0., 0., -0.026 * k * guns]); p.turn(&format!("gun_{s}"), [-(11. * on) * m, 0., 0.]) }
             for (i, s) in SHOTS.into_iter().enumerate() {
                 let (side, d) = if i % 2 == 0 { ("l", 1.) } else { ("r", -1.) };
-                let j = kick(u, s, 0.060);
-                p.shift(&format!("barrel_{side}"), [0., 0.046 * k * j, 0.]);
+                let j = kick(u, s, 0.080);
+                p.shift(&format!("barrel_{side}"), [0., 0.054 * k * j, 0.]);
                 p.shift(&format!("gun_{side}"), [0., 0.010 * k * j, 0.]);
-                let b = kick(u, s, 0.085) * m;
-                lean = add(lean, [-4.5 * b, 0., -3.8 * d * b]);
-                p.shift("hull", [0., 0.030 * k * b, 0.010 * k * b]);
+                let b = kick(u, s, 0.090) * m;
+                lean = add(lean, [-6.0 * b, 0., -4.6 * d * b]);
+                p.shift("hull", [0., 0.042 * k * b, 0.012 * k * b]);
             }
         }
         _ => {
@@ -331,7 +336,7 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let sink = |d: f32| 0.062 * d.to_radians().sin() + 0.150 * (1. - d.to_radians().cos());
             let (mut a, mut b) = (0f32, 40f32);
             for _ in 0..16 { let h = (a + b) / 2.; if sink(h) < dip.max(0.) { a = h } else { b = h } }
-            fold += a / 74.;
+            give = a;
             lean = [2.5 * hold(u, 0.12, 0.44, 0.08) + 1.6 * kick(u, 0.51, 0.14), 1.5 * wave(u, 2., 3., 0.) * (1. - down), 0.];
             // They go round fully to 0.52 and are still at 0.92: the turns add up as the speed falls away.
             let full = 7. * c.cycle;
@@ -350,7 +355,7 @@ fn drone(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
         let way = if i % 3 == 0 { 1. } else { -1. };
         p.turn(&format!("rotor_{s}"), [0., 0., way * (spun.rem_euclid(1.)) * 360.]);
         let (side, end) = (if s.ends_with('l') { 1. } else { -1. }, if s.starts_with("front") { -1. } else { 1. });
-        p.turn(&format!("gear_{s}"), [-end * 12. * fold, -side * 74. * fold, 0.]);
+        p.turn(&format!("gear_{s}"), [end * 86. * fold, -side * give, side * end * 15. * fold]);
     }
 }
 
@@ -527,13 +532,16 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let (w, w2) = (u * TAU, u * 2. * TAU);
             // Low just after a foot takes the weight, high as the other goes by; over the foot that stands, the free hip down.
             b.hips = [0.036 * k * (w - 0.35).sin(), -0.020 * k, k * (-0.042 - 0.024 * (w2 - 0.75).cos())];
-            b.lean = [3.0, -5.6 * (w - 0.55).sin(), -8.5 * w.cos()];
-            back = [5.0 + 1.6 * (w2 + 0.4).sin(), 7.2 * (w - 0.55).sin(), 18. * w.cos()];
-            head = [-6.5 - 1.2 * (w2 + 0.4).sin(), -1.4 * (w - 0.55).sin(), -9.0 * w.cos()];
+            b.lean = [4.5, -7.6 * (w - 0.55).sin(), -8.5 * w.cos()];
+            back = [6.5 + 1.8 * (w2 + 0.4).sin(), 9.4 * (w - 0.55).sin(), 18. * w.cos()];
+            // It nods a little after each foot comes down.
+            let nod = kick((u * 2.).fract() / 2., 0.03, 0.22);
+            head = [-7.0 - 1.2 * (w2 + 0.4).sin() + 4.5 * nod, -1.6 * (w - 0.55).sin(), -9.0 * w.cos()];
             for (i, d) in [1f32, -1.].into_iter().enumerate() {
                 // Against the leg of its own side.
                 let a = -(w + if i == 0 { 0. } else { PI }).cos() * quick.min(1.4) * c.much;
-                hands[i] = [d * 0.135, -0.055 - 0.165 * a, -0.485 + 0.050 * a.max(0.) + 0.015 * a.abs()];
+                hands[i] = [d * (0.066 - 0.022 * a.max(0.)), -0.050 - 0.185 * a, -0.490 + 0.055 * a.max(0.) + 0.018 * a.abs()];
+                elbows[i] = [d * 0.22, 0.90, -0.3];
                 fists[i] = 0.35;
             }
         }
@@ -554,19 +562,21 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let drive = go(u, 0.300, 0.385) * (1. - go(u, 0.46, 0.66));
             b.feet[0] = ([0.03 * k * one, k * (-0.10 * one - 0.27 * stepped), k * (0.060 * up + 0.045 * lift1)], -9. * hold(u, 0.315, 0.330, 0.02));
             b.feet[1] = ([-0.03 * k * two, 0.11 * k * two, 0.045 * k * lift2], 46. * drive * m.min(1.2));
-            b.hips = [k * (-0.030 * wind + 0.030 * hit), k * (0.065 * wind - 0.170 * drive - 0.030 * past), k * (-0.055 * guard - 0.035 * wind - 0.030 * drive - 0.050 * stepped)];
+            // Out of reach again once it has struck, its weight on the foot behind.
+            let sway = hold(u, 0.555, 0.610, 0.055);
+            b.hips = [k * (-0.030 * wind + 0.030 * hit - 0.045 * sway), k * (0.065 * wind - 0.170 * drive - 0.030 * past + 0.075 * sway), k * (-0.030 * sway - 0.055 * guard - 0.035 * wind - 0.030 * drive - 0.050 * stepped)];
             b.lean = [3. * guard + 5. * hit, 0., -20. * wind * m + 38. * drive * m - 8. * guard];
-            back = [4. * guard - 3. * wind + 10. * hit * m + 3. * past, 4. * hit, -30. * wind * m + 32. * hit * m + 5. * past - 6. * jolt];
-            head = [-3. * guard - 6. * hit + 5. * past, -6. * hit, -(back[2] + b.lean[2]) * 0.92];
+            back = [4. * guard - 3. * wind + 8. * hit * m + 3. * past - 11. * sway, 4. * hit - 7. * sway, -30. * wind * m + 32. * hit * m + 5. * past - 6. * jolt];
+            head = [9. * guard + 3. * hit + 4. * past - 5. * sway, -9. * hit, -(back[2] + b.lean[2]) * 0.92];
             let mix = |a: V3, b: V3, t: f32| add(a, mul(sub(b, a), t));
-            hands[0] = mix(rest(1.), [0.045, -0.250, -0.045], guard);
-            hands[1] = mix(rest(-1.), [-0.040, -0.225, -0.060], guard);
-            hands[1] = mix(hands[1], [-0.120, 0.010, -0.165], wind * m.min(1.2));
-            hands[1] = mix(hands[1], [0.120, -0.545, 0.010], hit);
+            hands[0] = mix(rest(1.), [-0.105, -0.315, 0.070], guard);
+            hands[1] = mix(rest(-1.), [0.110, -0.215, 0.060], guard);
+            hands[1] = mix(hands[1], [0.045, -0.095, -0.050], wind * m.min(1.2));
+            hands[1] = mix(hands[1], [-0.415, -0.335, 0.160], hit);
             hands[1] = add(hands[1], [0., -0.030 * past + 0.025 * jolt, 0.]);
-            hands[0] = mix(hands[0], [0.060, -0.110, -0.150], hit);
+            hands[0] = mix(hands[0], [-0.060, -0.170, -0.010], hit);
             fists = [0.25 + 0.75 * guard; 2];
-            elbows = [[0.5, 0.35, -0.9], [-0.7, 0.45, -0.75]];
+            elbows = [[0.22, 0.18, -1.0], [-0.26 - 0.10 * wind, 0.25 + 0.35 * wind, -1.0]];
         }
         _ => {
             // Its lights go, its head falls; a foot slips back, it comes down on that knee and its trunk after it.
@@ -578,10 +588,12 @@ fn android(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             let slump = go(u, 0.70, 0.82);
             b.feet[1] = ([-0.02 * k * back_off, 0.400 * k * back_off, 0.050 * k * hold(u, 0.35, 0.39, 0.06)], 74. * go(u, 0.33, 0.52));
             b.feet[0] = ([0.045 * k * back_off, -0.105 * k * back_off, 0.028 * k * hold(u, 0.36, 0.38, 0.05)], 0.);
-            b.hips = [k * -0.018 * fall, k * (0.030 * fall + 0.012 * slump), k * (-0.012 - 0.4945 * fall - 0.006 * j - 0.010 * slump)];
+            b.hips = [k * -0.018 * fall, k * (0.030 * fall + 0.012 * slump), k * (-0.012 - 0.4835 * fall - 0.006 * j - 0.010 * slump)];
             b.lean = [9. * bow + 2. * j, 3.5 * fall, -5. * fall];
-            back = [36. * bow + 6. * j + 9. * slump, -3. * bow, 4. * slump];
-            head = [29. * snap(u, 0.12, 0.28) + 5. * j + 5. * slump, 0., 10. * snap(u, 0.16, 0.34)];
+            back = [34. * bow + 6. * j + 7. * slump, -3. * bow, 4. * slump];
+            // Not so far that its face lies on its chest: its back does the rest.
+            let nod = snap(u, 0.12, 0.28);
+            head = [(29. - 15. * bow) * nod + 4. * j, 0., (10. - 6. * bow) * nod];
             hang = go(u, 0.16, 0.34);
             for (i, d) in [1f32, -1.].into_iter().enumerate() {
                 // They swing a little, and less and less.
@@ -677,14 +689,14 @@ fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
                 let d = if i == 0 { 1. } else { -1. };
                 let s = step(u + off, duty);
                 let reach = (half / (1.7 * k)).min(1.6);
-                b.feet[i] = ([-0.02 * k * d, -half * s.along, 0.62 * k * c.much * s.high], 0.);
+                b.feet[i] = ([k * d * (0.13 * c.much * s.high - 0.02), -half * s.along, 0.], 0.);
                 // In the swing it folds up behind; standing it leans over its foot as the hull goes by.
                 shank[i] = if s.stands { -9. * s.along * reach } else { let e = (PI * s.t).sin(); -9. * s.along * reach + 21. * e * c.much.min(1.3) };
                 b.feet[i].1 = if s.stands { 0. } else { 24. * (PI * (s.t * 1.25).min(1.)).sin() - 9. * hold(s.t, 0.80, 0.88, 0.08) };
                 toes[i] = if s.stands { 0. } else { 20. * (PI * s.t).sin() };
                 // As much higher as its toes, or its spur, hang under the ankle.
                 let hang = b.feet[i].1 + toes[i];
-                b.feet[i].0[2] = 0.46 * k * c.much * s.high + if hang > 0. { 1.18 * k * hang.to_radians().sin() } else { 0.82 * k * (-hang).to_radians().sin() };
+                b.feet[i].0[2] = 0.33 * k * c.much * s.high + (1.18 * k * hang.max(0.).to_radians().sin()).max(0.86 * k * (-b.feet[i].1).max(-hang).max(0.).to_radians().sin());
             }
             let (w, w2) = (u * TAU, u * 2. * TAU);
             // Down as each foot takes the weight, up over it.
@@ -756,8 +768,11 @@ fn walker(p: &mut Pose, what: &str, u: f32, c: &Ctx) {
             for i in 0..2 { shank[i] = 20. * sink; guns[i] = 26. * snap(u, 0.10 + 0.05 * i as f32, 0.30 + 0.05 * i as f32) + 3. * j; arms[i] = [7. * go(u, 0.12, 0.40), 0., 0.] }
             for s in ["l", "r"] { p.turn(&format!("pod_{s}"), [8. * snap(u, 0.30, 0.46), 0., 0.]) }
             p.turn("turret", [20. * snap(u, 0.16, 0.30), 0., 0.]);
-            p.turn("cockpit", [-58. * go(u, 0.72, 0.90), 0., 0.]);
-            dark(p, go(u, 0.10, 0.12) * 0.4 + go(u, 0.15, 0.17) * 0.6);
+            p.turn("cockpit", [-72. * go(u, 0.72, 0.90), 0., 0.]);
+            let off = go(u, 0.10, 0.12) * 0.4 + go(u, 0.15, 0.17) * 0.6;
+            dark(p, off);
+            // The screens go last, once the canopy is open.
+            if let Some(i) = p.rig.bones.iter().position(|b| b.name == "light_torso") { p.t[i] = add(p.t[i], mul(p.rig.bones[i].sink, go(u, 0.945, 0.970) - off)) }
         }
     }
     p.shift("pelvis", b.hips);
