@@ -526,7 +526,7 @@ impl Shop {
         let r = o.r.min(h[0] * 0.95).min(h[1] * 0.95).min(h[2] * 0.95);
         let round = if o.corner > 0. { o.corner } else { (r * 1.9).max(0.030) }.min(h[0] * 0.8).min(h[1] * 0.8).max(r);
         // Buttons and what runs between them ask for a closer net.
-        let (cell, most) = if o.tufts.is_empty() && o.quilt <= 0. { (0.036, 28) } else { (0.0245, 84) };
+        let (cell, most) = if o.tufts.is_empty() && o.quilt <= 0. { (0.044, 28) } else { (0.0245, 84) };
         let cell = cell * f64::from(1u32 << self.w.level.min(3));
         let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, if k == 2 { 5 } else { most }));
         // The creases that run from button to button.
@@ -534,9 +534,10 @@ impl Shop {
         for (i, a) in o.tufts.iter().enumerate() { for b in &o.tufts[..i] { let l = (a[0] - b[0]).hypot(a[1] - b[1]); if l > 0.05 && (a[1] - b[1]).abs() > 0.03 && l < 0.21 { creases.push((*a, *b)) } } }
         let seed = (self.w.cut.next() * 1e6) as u32;
         // Even over the flats and close together over the round of each edge.
-        let steps = (3usize >> self.w.level.min(2)).max(1);
-        let n: [usize; 3] = std::array::from_fn(|k| (n[k].saturating_sub(steps)).max(if k == 2 { 1 } else { 3 }) + 2 * steps);
+        let steps_of = [3usize, 3, 2].map(|q| (q >> self.w.level.min(2)).max(1));
+        let n: [usize; 3] = std::array::from_fn(|k| (n[k].saturating_sub(steps_of[k])).max(if k == 2 { 1 } else { 3 }) + 2 * steps_of[k]);
         let run = |k: usize, i: usize| -> f64 {
+            let steps = steps_of[k];
             // Of what is round, both the edge and, seen from above, the corner.
             let e = if k == 2 { r } else { (r * 1.15).max(round * 0.72).min(h[k] * 0.7) };
             let flat = (n[k] - 2 * steps) as f64;
@@ -644,7 +645,7 @@ impl Shop {
                         let half = |m: usize| if (m == 0) == (sx * sy < 0.) { f.iter().map(|q| [q * round, round]).collect::<Vec<_>>() } else { f.iter().map(|q| [round, q * round]).collect() };
                         half(0).into_iter().chain(half(1).into_iter().rev().skip(1)).map(move |c: [f64; 2]| [sx * (g[0] + c[0]), sy * (g[1] + c[1])]).collect::<Vec<_>>()
                     }).collect();
-                    let o: Vec<[f64; 2]> = (0..o.len()).flat_map(|i| { let (a, b) = (o[i], o[(i + 1) % o.len()]); let m = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.034).ceil().max(1.) as usize; (0..m).map(move |j| { let t = j as f64 / m as f64; [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] }) }).collect();
+                    let o: Vec<[f64; 2]> = (0..o.len()).flat_map(|i| { let (a, b) = (o[i], o[(i + 1) % o.len()]); let m = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.048).ceil().max(1.) as usize; (0..m).map(move |j| { let t = j as f64 / m as f64; [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] }) }).collect();
                     let ring: Vec<D3> = o.iter().map(|p| { let mut q = shape([p[0], p[1], z * (top - r)]); q[2] = z * (top - r * 0.45) + (q[2] - z * (top - r)); let l = p[0].hypot(p[1]).max(1e-9); [q[0] - p[0] / l * r * 0.16, q[1] - p[1] / l * r * 0.16, q[2]] }).collect();
                     s.hoop(pipe, &ring, 0.0042, 6);
                 }
