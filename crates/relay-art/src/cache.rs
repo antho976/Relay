@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Bumped whenever a change to the engine would change any output: old cache entries then miss.
-pub const ENGINE_VERSION: &str = "relay-art 30";
+pub const ENGINE_VERSION: &str = "relay-art 32";
 
 pub type Key = [u8; 32];
 

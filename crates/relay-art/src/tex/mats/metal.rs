@@ -29,20 +29,21 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     let (c, r) = (m.color, o.rough(m.rough));
     let brushed = m.tile == "brushed";
     let beaten = || if m.beaten >= 1. { Field::Num(1.) } else { Field::mark("beaten") * (1. - m.beaten) + Field::Num(m.beaten) };
-    // The hammer's flats, and hollows from blows that came later.
+    // The hammer's flats, and hollows from blows that came later. A smith grinds the ridges between them off: what is
+    // left are swells the light slides over, with no crease from one to the next.
     let blow = Field::Noise(Pattern { warp: 0.18, ..o.pattern(Kind::Cells, 0.028, 1) }).pow(2.);
     let dent = o.n(Kind::Cells, 0.080, 4).step(0.42, 0.) * o.cloud(0.30, 0.5, 0.3, 17).step(0.50, 0.64);
     let strokes = if brushed { o.hair(0.0011, 55., 0.72, 0., 1) } else { Field::Noise(Pattern { octaves: 0, rough: 0.6, ..o.pattern(Kind::Strokes, 0.085, 2) }) };
-    let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), 0.42), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
+    let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), if brushed { 0.42 } else { 0.24 }), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
     let film = film.step(0.60 - 0.22 * age, 0.86 - 0.22 * age);
     let line = if brushed { 0.8 } else { 1.5 };
     let mut v = vec![
         o.on(m.tile, Layer {
-            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.3, 3), 0.7), (strokes.clone(), 0.3)]), vec![shade(c, 0.72, 0.), shade(c, 0.90, 0.), c, shade(c, 1.08, 0.)])),
+            color: Some(Paint::Ramp(sum(vec![(o.cloud(0.16, 0.5, 0.3, 3), 0.8), (strokes.clone(), 0.2)]), vec![shade(c, 0.72, 0.), shade(c, 0.90, 0.), c, shade(c, 1.08, 0.)])),
             // No two pieces were polished alike.
             rough: Some(o.cloud(0.15, 0.5, 0.3, 5) * 0.16 + strokes.clone() * 0.12 + Field::Part * 0.05 + blow.clone().turned() * beaten() * 0.03 + Field::Num(r - 0.17)),
             metal: Some(Field::Num(1.)),
-            height: Some(blow * beaten() * 8e-4 + dent * beaten() * (-8e-4 * wear) + o.n(Kind::Smooth, 0.06, 9) * 3e-4 + strokes.clone() * (line * 8e-6)),
+            height: Some((o.n(Kind::Smooth, 0.034, 6) * 1.05e-3 + o.n(Kind::Smooth, 0.016, 8) * 2.1e-4) * beaten() + dent * beaten() * (-8e-4 * wear) + o.n(Kind::Smooth, 0.06, 9) * 3e-4 + strokes.clone() * (line * 8e-6)),
             ..Default::default()
         }),
         stain([0.84, 0.84, 0.85], Field::Part * 0.6),
@@ -57,10 +58,11 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     if m.pits > 0. {
         // Eaten into it, in swarms. It is dark a little wider than it is dull: half metal and half dirt would shine brighter than either.
         // Swarms first: where there is none the spots are not worked out.
-        let spots = o.cloud(0.0024, 0.8, 0.4, 14);
+        // No finer than a picture of a whole figure can hold: finer ones come out as its squares.
+        let spots = o.cloud(0.0055, 0.55, 0.3, 14);
         let swarm = (o.cloud(0.05, 0.72, 0.3, 15) + low() * 0.25).step(0.81 - 0.16 * age, 0.90 - 0.16 * age) * ((0.7 + age) * m.pits).min(1.);
-        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(swarm.clone() * spots.clone().step(0.55, 0.62)), multiply: true, ..Default::default() });
-        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(swarm.step(0.5, 0.8) * spots.step(0.62, 0.70)), ..Default::default() });
+        v.push(Layer { color: one([0.030, 0.021, 0.016]), mask: Some(swarm.clone() * spots.clone().step(0.54, 0.70) * 0.85), multiply: true, ..Default::default() });
+        v.push(Layer { color: one(h("#2c201a")), rough: Some(Field::Num(0.88)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-4e-5)), mask: Some(swarm.step(0.5, 0.8) * spots.step(0.62, 0.76)), ..Default::default() });
     }
     if wear > 0. {
         // Scratches come together where it was knocked, a few deep and most faint; strewn evenly they are a pattern.
