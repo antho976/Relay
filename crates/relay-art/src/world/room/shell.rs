@@ -160,7 +160,7 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
             // Where a row ends flush it goes a finger's breadth into what it meets, so that no light comes through a corner.
             let nick = if inside && past == 0. { 0.010 } else { 0. };
             // The lowest row stands a little in the ground, so that no gap runs along the floor.
-            let sill = if r[2] < 1e-6 { -0.024 } else { r[2] + 0.004 };
+            let sill = if r[2] < 1e-6 { -0.015 } else { r[2] + 0.004 };
             let (mut a, end) = (a0 + if left { past - nick } else { 0. }, b0 + if right { past + nick } else { 0. });
             if left && past > 0. { s.block("Rock", [a0 - 0.012, y + 0.014, sill], [a0 + past, y + t, r[3] - 0.004], &c) }
             while a < end - 1e-6 {
