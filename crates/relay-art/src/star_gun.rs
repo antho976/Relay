@@ -230,7 +230,7 @@ fn part(g: &Gun, mat: &str, span: &Span) -> Part {
     Part { uv: crate::model::uv_of(&shape), shape, mat: mat.to_string(), inside: None, xf: Xf::IDENTITY, grain: 0, uvscale: 1., wear_all: 0., offset: false, span: span.clone() }
 }
 
-const AO: f64 = 0.022;
+const AO: f64 = 0.04;
 const SHARP: f64 = 50.;
 
 #[starlark_module]
@@ -283,7 +283,7 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             }
             f.clips.extend(gun_act::clips(&g, &bench, &which, &span));
             f.texture = Some(gun_paint::texture(&g, &of(&g), size, span.clone()));
-            f.done = Some(Finish { ao: AO, sharp: SHARP, lods: lods.clone() });
+            f.done = Some(Finish { ao: AO * 0.55, sharp: SHARP, lods: lods.clone() });
             Ok(span)
         })?;
         if let Some(name) = still {
@@ -294,7 +294,7 @@ pub fn figure_guns(builder: &mut MethodsBuilder) {
             let hulls = bench.boxes.iter().map(|(c, [l, w, h], lean)| HullBox { size: [w * 0.001, l * 0.001, h * 0.001], xf: Xf::at_rot(place(*c, from), [*lean, 0., 0.]) }).collect();
             r.assets.push(AssetRecipe {
                 name, parts: of(&g).into_iter().map(|m| part(&g, m, &at)).collect(), hulls,
-                done: Some(Done { collide: Collide::Boxes, ao: AO, sharp: SHARP, lods, shatter: None, tris: None }),
+                done: Some(Done { collide: Collide::Boxes, ao: AO * 0.55, sharp: SHARP, lods, shatter: None, tris: None }),
                 texture: Some(gun_paint::texture(&g, &of(&g), size, at.clone())), stuffs: Vec::new(), scenic: false, span: at,
             });
         }
