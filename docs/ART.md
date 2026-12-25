@@ -552,8 +552,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
 - **A gun that moves** is `figure.gun(..)`: each moving part has a bone where it turns or slides, hands, muzzle, ejection port and mounts are sockets,
   and `gun_act.rs` keys Fire, Reload and Inspect on those bones, by where the parts really go. The magazine leaves along its own well, the revolver's
   cylinder turns by one chamber, the hammer falls as the trigger ends its way. Fire and Reload leave the root still, for a hand to move.
-- **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel, gone at the edges by its wear; what the hand holds is a
-  material of its own (`Grip`) with its hold painted in: stipple on polymer, diamonds on rubber and wood. Glass, the dot and what glows stay materials of their own.
+- **How a gun is painted** (`gun_paint.rs`): its finish is one coat over steel. `rub()` says where it is handled, from the gun's own named points,
+  joints and what a thumb works: an edge there is polished first and then bare, one that nothing touches keeps its coat, so no edge is outlined.
+  Small working parts and sights are `Gear`, black on any finish. What the hand holds is a material of its own (`Grip`) with points to hold it by, dark
+  between them; a shotgun's body has scrolls cut into it (`tex::orn`). Glass, the dot and what glows stay materials of their own.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.
