@@ -50,7 +50,7 @@ fn beds_lamps_and_rugs_stand_on_the_floor() {
     stands("bed", &["single", "double", "bunk", "pallet"], 90_000);
     stands("rug", &["woven", "plain", "round", "hide"], 60_000);
     stands("lamp", &["table", "floor", "ceiling", "wall", "candle", "lantern"], 60_000);
-    stands("things", &["banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw"], 90_000);
+    stands("things", &["banner", "curtain", "supper", "papers", "glassware", "bottles", "barrel", "bucket", "plant", "picture", "chains", "tank", "monitor", "straw", "casks", "menu", "slippers", "bedside"], 90_000);
 }
 
 #[test]

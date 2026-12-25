@@ -154,11 +154,14 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
             let (a0, b0) = (r[0], r[1]);
             let (left, right) = (a0 < 1e-6, (b0 - l).abs() < 1e-6);
             let (mut a, end) = (a0 + if left { past } else { 0. }, b0 + if right { past } else { 0. });
-            if left && past > 0. { s.block("Rock", [a0, y + 0.03, r[2] + 0.004], [a0 + past, y + t, r[3] - 0.004], &c) }
+            if left && past > 0. { s.block("Rock", [a0, y + 0.014, r[2] + 0.004], [a0 + past, y + t, r[3] - 0.004], &c) }
             while a < end - 1e-6 {
                 let mut b = a + s.w.d.from(0.26, 0.62) * (h / 0.28).sqrt();
                 if end - b < 0.17 { b = end }
-                let out = s.w.d.from(-0.013, 0.013);
+                let out = s.w.d.from(-0.016, 0.012);
+                // Some are dressed sharp, some worn round, some with a corner gone.
+                let k = s.w.d.next();
+                let c = Cut { bevel: c.bevel * (0.35 + 1.0 * k), rough: c.rough * (0.7 + 0.9 * s.w.d.next()), bulge: if k < 0.4 { 0. } else { c.bulge * k }, grain: 0, knock: (c.knock * 2.2).min(0.45) };
                 s.block("Rock", [a + 0.004, y + out, r[2] + 0.004], [b - 0.004, y + t, r[3] - 0.004], &c);
                 a = b;
             }
@@ -213,8 +216,10 @@ pub fn wall(s: &mut Shop, p: &Piece) {
             let out = -0.022;
             let beam = |s: &mut Shop, lo: D3, hi: D3| { let q = s.w.d.from(-0.006, 0.004); s.block("Wood", [lo[0], out + q, lo[2]], [hi[0], 0.13, hi[2]], &wood) };
             for r in band(&of, foot, foot + 0.15) { beam(s, [r[0], 0., r[2] + 0.001], [r[1], 0., r[3]]) }
-            beam(s, [-0.09, 0., foot + 0.151], [0.09, 0., h - 0.20]);
-            for r in band(&of, h - 0.20, h) { beam(s, [r[0], 0., r[2] + 0.001], [r[1], 0., r[3]]) }
+            // The post at the joint runs through to the top, and the rails are let into it.
+            let post = s.w.d.from(-0.010, -0.004);
+            s.block("Wood", [-0.09, out + post - 0.004, foot + 0.151], [0.09, 0.13, h], &wood);
+            for r in band(&of, h - 0.20, h) { beam(s, [if r[0] < 1e-6 { 0.088 } else { r[0] }, 0., r[2] + 0.001], [if (r[1] - l).abs() < 1e-6 { l - 0.088 } else { r[1] }, 0., r[3]]) }
             let (lo, hi) = (foot + 0.151, h - 0.20);
             let mut bays: Vec<Rect> = Vec::new();
             match o {
@@ -240,13 +245,14 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                         let flip = (i + sd as usize).is_multiple_of(2);
                         let (x0, x1) = if flip { (b[0], b[1]) } else { (b[1], b[0]) };
                         let lean = (x1 - x0) * 0.86;
-                        s.limb("Wood", &[[x0 + lean, 0.052, b[2] - 0.02], [x0 + lean * 0.42, 0.052, (b[2] + rail) * 0.55], [x0 - lean * 0.02, 0.052, rail + 0.02]], &[[0.13, 0.125]; 3], 0.10, [0., 1., 0.]);
+                        s.limb("Wood", &[[x0 + lean, 0.042, b[2] - 0.02], [x0 + lean * 0.42, 0.040, (b[2] + rail) * 0.55], [x0 - lean * 0.02, 0.042, rail + 0.02]], &[[0.13, 0.125]; 3], 0.10, [0., 1., 0.]);
                     }
                 }
-                let y = move |x: f64, z: f64| 0.016 + n2(x, z, 0.42, 7 + sd) * 0.012 + n2(x, z, 0.12, 9 + sd) * 0.004;
-                s.sheet("Plaster", [b[0] - 0.02, b[1] + 0.02, b[2] - 0.02, b[3] + 0.02], 0.10, 0., &y, None);
+                // It bellies out in the middle of its field and has drawn back from the wood round it.
+                let y = move |x: f64, z: f64| { let e = (x - b[0]).min(b[1] - x).min(z - b[2]).min(b[3] - z).min(if up > 1.6 && w > 0.25 { ((z - rail - 0.06).abs() - 0.06).abs() } else { 9. }).max(0.); 0.010 + 0.016 * (-e / 0.030).exp() - 0.010 * (1. - (-e / 0.16).exp()) + n2(x, z, 0.42, 7 + sd) * 0.012 + n2(x, z, 0.12, 9 + sd) * 0.005 };
+                s.sheet("Plaster", [b[0] - 0.02, b[1] + 0.02, b[2] - 0.02, b[3] + 0.02], 0.045, 0., &y, None);
                 // Pegs that hold it together.
-                if s.level() == 0 { for x in [b[0] - 0.045, b[1] + 0.045] { for z in [lo - 0.07, hi + 0.08] { s.stud("Wood", [x, out - 0.003, z], [0., -1., 0.], 0.013, 0.006) } } }
+                if s.level() == 0 { for x in [b[0] - 0.045, b[1] + 0.045].into_iter().filter(|x| *x > 0.09 && *x < l - 0.09) { for z in [lo - 0.07, hi + 0.08] { s.stud("Wood", [x, out - 0.003, z], [0., -1., 0.], 0.013, 0.006) } } }
             }
             for r in &of { s.sheet("Plaster", [r[0], r[1], r[2].max(foot), r[3]], 0.5, 0., &|_, _| 0.13, None) }
             back(s, &of, t);
@@ -254,8 +260,9 @@ pub fn wall(s: &mut Shop, p: &Piece) {
         "stone" => {
             for r in &of { let past = |x: f64, e: f64| if x < 1e-6 || (x - l).abs() < 1e-6 { x + e } else { x }; s.board("Mortar", [past(r[0], -0.03), 0.026, r[2]], [past(r[1], 0.03), t - 0.02, r[3]]) }
             stones(s, l, &of, h, 0., 0.10, true);
-            // The sides of its hole are stones too, laid through.
+            // The sides of its hole are stones too, laid through, and a worn step under a door.
             if let Some([a, b, z0, z1]) = o {
+                if z0 < 0.01 { s.block("Rock", [a - 0.02, -0.03, -0.12], [b + 0.02, t + 0.03, 0.006], &s.cut.clone()) }
                 let c = s.cut;
                 let mut z = z0;
                 let mut k = 0;
@@ -289,14 +296,29 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                     }
                 }
             }
-            let y = move |x: f64, z: f64| { let near = (0.05 - gone(x, z)).max(0.) * 0.10; n2(x, z, 0.5, 41 + sd) * 0.006 - near.min(0.004) };
+            let y = move |x: f64, z: f64| { let near = (0.05 - gone(x, z)).max(0.) * 0.10; n2(x, z, 0.5, 41 + sd) * 0.006 * (x.min(l - x) / 0.2).clamp(0., 1.) - near.min(0.004) };
             for r in &of { s.sheet("Plaster", *r, 0.05, 0.020, &y, Some(&gone)) }
             for r in band(&of, 0., 0.02) { s.mould("Skirt", r[0], r[1], 0., &SKIRT.map(|p| [p[0] * 1.2 + if p[0] > 0. { 0.002 } else { 0. }, p[1] * 1.35])) }
             back(s, &of, t);
         }
         "tile" => {
             let top = 2.10;
-            for r in band(&of, 0., top) { s.board("Tile", [r[0], -0.008, r[2]], [r[1], 0.05, r[3]]) }
+            let (ux, uz) = (0.20, 0.10);
+            if s.level() > 1 { for r in band(&of, 0., top) { s.board("Tile", [r[0], -0.008, r[2]], [r[1], 0.05, r[3]]) } } else {
+                // Each tile by itself, set by eye: none quite flat, a few of them gone from an old wall.
+                for r in band(&of, 0., top) { s.sheet("Mortar", r, 0.5, 0., &|_, _| 0.001, None) }
+                let c = Cut { bevel: 0.0032, rough: 0.0006, bulge: 0., grain: 0, knock: 0.02 * age };
+                for j in 1..(top / uz).round() as usize { for i in 0..=(l / ux).round() as usize {
+                    let (x, z) = ((i as f64 - if j % 2 == 1 { 0.5 } else { 0. }) * ux, j as f64 * uz);
+                    for r in band(&of, z, z + uz) {
+                        let (a, b) = (x.max(r[0]) + 0.0015, (x + ux).min(r[1]) - 0.0015);
+                        if b - a < 0.012 { continue }
+                        let q = [s.w.d.from(-0.7, 0.7), s.w.d.from(-0.5, 0.5), s.w.d.from(-0.0012, 0.0008)];
+                        if s.w.d.next() < 0.035 * age { continue }
+                        s.on(turned([(a + b) / 2., -0.0065 + q[2], z + uz / 2.], [q[0], 0., q[1]]), |s| s.block("Glazed", [-(b - a) / 2., 0., -uz / 2. + 0.0015], [(b - a) / 2., 0.010, uz / 2. - 0.0015], &c));
+                    }
+                } }
+            }
             for r in band(&of, top, h) { s.sheet("Plaster", r, 1., 0., &|_, _| 0., None) }
             for r in band(&of, top - 0.01, top + 0.01) { s.mould("Trimtile", r[0], r[1], top - 0.012, &[[0.004, 0.], [0.016, 0.004], [0.020, 0.014], [0.018, 0.026], [0.010, 0.034], [0., 0.036]]) }
             for r in band(&of, 0., 0.02) { s.mould("Trimtile", r[0], r[1], 0., &[[0., 0.], [0.020, 0.], [0.018, 0.10], [0.010, 0.112], [0., 0.114]]) }
@@ -315,13 +337,10 @@ pub fn wall(s: &mut Shop, p: &Piece) {
                     let w = (r[1] - r[0]) / n;
                     for k in 0..n as usize { let (a, b) = (r[0] + w * k as f64 + 0.08, r[0] + w * (k + 1) as f64 - 0.08); for (z0, z1) in [(0.20f64, 0.82f64), (1.04, h - 0.22)] { let (z0, z1) = (z0.max(r[2] + if r[2] > 0.1 { 0.10 } else { 0. }), z1.min(r[3] - 0.08)); if z1 - z0 > 0.18 { fields.push([a, b, z0, z1]) } } }
                 }
-                let w = 0.026;
+                // Cut with a moulding plane: a bead, a hollow, a step down to the wall.
+                let section = [[0., 0.], [0., 0.007], [0.004, 0.010], [0.010, 0.017], [0.017, 0.020], [0.023, 0.017], [0.026, 0.012], [0.031, 0.0095], [0.038, 0.009], [0.041, 0.005], [0.043, 0.]];
                 for f in fields {
-                    let m = |s: &mut Shop, lo: [f64; 2], hi: [f64; 2]| { s.block("Skirt", [lo[0], -0.011, lo[1]], [hi[0], 0.002, hi[1]], &Cut { bevel: 0.006, rough: 0., bulge: 0., grain: 0, knock: 0. }) };
-                    m(s, [f[0], f[2]], [f[1], f[2] + w]);
-                    m(s, [f[0], f[3] - w], [f[1], f[3]]);
-                    m(s, [f[0], f[2] + w], [f[0] + w, f[3] - w]);
-                    m(s, [f[1] - w, f[2] + w], [f[1], f[3] - w]);
+                    s.on(at([(f[0] + f[1]) / 2., 0., f[2]]), |s| super::scene::mitred(s, "Skirt", [f[1] - f[0], f[3] - f[2]], &section));
                 }
             }
             back(s, &of, t);
@@ -365,7 +384,8 @@ fn hull(s: &mut Shop, p: &Piece, of: &[Rect], o: Option<Rect>) {
         s.mould("Dark", f0, f1, 0., &foot);
         for z in [0.075, 0.115] { s.board("Rubber", [f0 + 0.02, -0.056, z], [f1 - 0.02, -0.02, z + 0.014]) }
         let w = c[1] - c[0];
-        let which = (sd as usize + k) % 3;
+        // What has a hatch and a screen needs room beside a door.
+        let which = if w < 0.55 { 0 } else { (sd as usize + k) % 3 };
         if w < 0.30 { plate(s, "Panel", [c[0], 0.300], [c[1], line - 0.02], 0.); plate(s, "Panel", [c[0], line + 0.055], [c[1], h - 0.02], 0.); continue }
         match which {
             0 => { plate(s, "Panel", [c[0], 0.300], [c[1], 1.08], 0.); plate(s, "Panel", [c[0], 1.092], [c[1], line - 0.02], 0.) }
@@ -448,7 +468,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
                 } else {
                     s.on(at([x + 0.5, y + 0.5, 0.]), |s| s.plate("Panelfloor", &o, -0.028, 0., 0.003, 0.));
                     // Small raised bars, so that nobody slips.
-                    if s.level() == 0 { for a in 0..7 { for b in 0..7 { let (u, v) = (x + 0.14 + 0.12 * a as f64, y + 0.14 + 0.12 * b as f64); let turn = (a + b) % 2 == 0; let (hx, hy) = if turn { (0.022, 0.004) } else { (0.004, 0.022) }; s.block("Panelfloor", [u - hx, v - hy, -0.002], [u + hx, v + hy, 0.0022], &Cut { bevel: 0.0016, rough: 0., bulge: 0., grain: 0, knock: 0. }) } } }
+                    if s.level() == 0 && (i + j * 3 + p.seed as usize) % 4 == 1 { for a in 0..7 { for b in 0..7 { let (u, v) = (x + 0.14 + 0.12 * a as f64, y + 0.14 + 0.12 * b as f64); let turn = (a + b) % 2 == 0; let (hx, hy) = if turn { (0.022, 0.004) } else { (0.004, 0.022) }; s.block("Panelfloor", [u - hx, v - hy, -0.002], [u + hx, v + hy, 0.0022], &Cut { bevel: 0.0016, rough: 0., bulge: 0., grain: 0, knock: 0. }) } } }
                     for (a, b) in [(0.055, 0.055), (0.945, 0.055), (0.055, 0.945), (0.945, 0.945)] { s.on(at([x + a, y + b, -0.001]), |s| s.turned("Steel", &[[0.012, 0.], [0.011, 0.0022], [0.004, 0.0024], [0.0035, 0.0008], [0., 0.0008]], 12)) }
                 }
             } }
@@ -640,7 +660,7 @@ pub fn door(s: &mut Shop, p: &Piece) {
                     // Plates over it that lock into each other.
                     for (z0, z1, g, mat) in [(0.02, 0.60, 0.010, "Panel"), (0.612, 1.05, 0.010, "Panel"), (1.062, 1.30, 0.010, "Lacquer"), (1.312, 2.02, 0.010, "Panel")] { let (p, q) = far(g); s.cut_front(mat, [p, z0], [q, z1], 0.052, 0.022, 0.028, 0.003) }
                     let (p, q) = far(0.10);
-                    s.cut_front("Dark", [p + 0.05, 1.44], [q - if sx < 0. { 0. } else { 0.05 }, 1.86], 0.050, 0.004, 0.03, 0.002);
+                    s.cut_front("Gloss", [p + 0.05, 1.44], [q - if sx < 0. { 0. } else { 0.05 }, 1.86], 0.050, 0.004, 0.03, 0.002);
                     s.cut_front("Glow", [p + 0.065, 1.456], [q - if sx < 0. { 0.015 } else { 0.065 }, 1.468], 0.0492, 0.002, 0.002, 0.);
                     let (p, q) = far(0.018);
                     s.cut_front("Steel", [if sx < 0. { q - 0.05 } else { p }, 1.10], [if sx < 0. { q } else { p + 0.05 }, 1.26], 0.040, 0.014, 0.008, 0.002);
@@ -674,7 +694,8 @@ pub fn door(s: &mut Shop, p: &Piece) {
                     fielded(s, main, [mid + 0.05, z0 + r], [b - r, 0.86], y + 0.014, 0.012);
                     s.board("Frosted", [a + r, y + 0.016, 1.02], [b - r, y + 0.021, z1 - r]);
                     for (lo, hi) in [([a + r, 1.02], [b - r, 1.032]), ([a + r, z1 - r - 0.012], [b - r, z1 - r]), ([a + r, 1.032], [a + r + 0.012, z1 - r - 0.012]), ([b - r - 0.012, 1.032], [b - r, z1 - r - 0.012])] { s.board(main, [lo[0], y + 0.006, lo[1]], [hi[0], y + 0.016, hi[1]]) }
-                    s.front("Brass", [a + 0.03, 0.05], [b - 0.03, 0.10 + z0], y, 0.0015, 0.002, 0.0005);
+                    s.front("Brass", [a + 0.025, 0.030], [b - 0.025, 0.112], y - 0.0035, 0.002, 0.002, 0.0005);
+                    for x in [a + 0.045, (a + b) / 2., b - 0.045] { for z in [0.044, 0.098] { s.stud("Brass", [x, y - 0.0035, z], [0., -1., 0.], 0.004, 0.0015) } }
                 } else if p.style == "modern" {
                     // Two sunk panels, a bead round each.
                     let r = 0.125;

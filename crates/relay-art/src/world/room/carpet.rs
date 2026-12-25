@@ -118,10 +118,9 @@ fn persian(l: &mut Loom, [red, blue, cream, gold, green]: [Rgb; 5]) {
         for v in [(g0 + g1) / 2., (b1 + g2) / 2.] {
             let end = long - v;
             let n = (end / 0.026).round();
-            for i in 0..=(n as usize) { let c = put(i as f64 * end / n, v); let r = 0.0075; small.push(vec![[c[0] - r, c[1]], [c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r]]) }
+            for i in 0..=(n as usize) { let c = put(i as f64 * end / n, v); if turned && i as f64 == n { continue } small.push((c, 0.0075)) }
         }
     }
-    l.dye(blue, four(&small));
     l.dye(green, four(&vines));
     l.dye(green, four(&leaves));
     let round = |heads: &[(V, f64)], k: f64, petals: f64| heads.iter().map(|(c, r)| flower(*c, r * k, petals, 0.30, 0.39)).collect::<Vec<_>>();
@@ -129,6 +128,7 @@ fn persian(l: &mut Loom, [red, blue, cream, gold, green]: [Rgb; 5]) {
     // On a middle line both mirrors would draw it, and two are none: drawn once there.
     let whole = |v: Vec<(V, f64)>| -> Vec<(V, f64)> { let mut all = vec![]; for (c, r) in v { for m in [[1., 1.], [-1., 1.], [1., -1.], [-1., -1.]] { if (c[0] < 1e-6 && m[0] < 0.) || (c[1] < 1e-6 && m[1] < 0.) { continue } all.push(([c[0] * m[0], c[1] * m[1]], r)) } } all };
     let sized = whole(sized);
+    l.dye(blue, whole(small).into_iter().map(|(c, r)| vec![[c[0] - r, c[1]], [c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r]]).collect());
     l.dye(cream, round(&sized, 1.0, 8.));
     l.dye(red, round(&sized, 0.74, 8.));
     l.dye(gold, round(&sized, 0.40, 6.));
@@ -231,10 +231,11 @@ pub(crate) fn rug(l: &Looks) -> Mat {
             let p = 0.36;
             for s in [1., -1.] {
                 let f = Field::Axis(0) + Field::Axis(1) * s + hand(0.045, 60 + s as i32 as u32 % 7);
-                on.field(blue, wave(f, p).step(0.984, 0.989));
+                on.field(blue, wave(f, p).step(0.984, 0.989) * Field::Ball { at: [0., 0., 0.], r: [x, x, 1e3] }.step(0.922, 0.920));
             }
             let r = Field::Ball { at: [0., 0., 0.], r: [x, x, 1e3] };
-            on.field(blue, r.clone().step(0.955, 0.957) * r.step(0.972, 0.970));
+            on.field(blue, r.clone().step(0.920, 0.922) * r.clone().step(0.934, 0.932));
+            on.field(gold, r.step(0.962, 0.964));
         }
         (_, "modern" | "scifi") => {
             // Broad shapes laid over one another, each with a clean rim.
@@ -265,7 +266,7 @@ pub(crate) fn rug(l: &Looks) -> Mat {
     m.layers.push(Layer { color: Some(Paint::One([0.82, 0.80, 0.78])), mask: Some(Field::Noise(Pattern { stretch: [30., 1., 1.], rough: 0.6, ..pat(Kind::Fbm, 0.05, 81) }).step(0.5, 0.72) * if l.style == "modern" { 0.15 } else { 0.5 }), multiply: true, ..Default::default() });
     if l.age > 0.4 || old {
         // Trodden down to its warp where feet went, and never beaten clean again.
-        m.layers.push(Layer { color: Some(Paint::One(h("#75624a"))), mask: Some((cloud(0.5, 0.62, 90 + l.seed) + (Field::Noise(Pattern { stretch: [5., 1., 1.], rough: 0.8, warp: 0.3, ..pat(Kind::Fbm, 0.006, 91) }) + Field::Num(-0.5)) * 0.60).step(0.54, 0.86) * 0.62), ..Default::default() });
+        m.layers.push(Layer { color: Some(Paint::One(h("#75624a"))), mask: Some((cloud(0.5, 0.62, 90 + l.seed) + (Field::Noise(Pattern { stretch: [5., 1., 1.], rough: 0.8, warp: 0.3, ..pat(Kind::Fbm, 0.006, 91) }) + Field::Num(-0.5)) * 0.60).step(0.58, 0.90) * 0.34), ..Default::default() });
         m.layers.push(Layer { color: Some(Paint::One([0.55, 0.49, 0.41])), mask: Some(cloud(0.35, 0.6, 92 + l.seed).step(0.55, 0.80) * 0.6), multiply: true, ..Default::default() });
     }
     m
@@ -280,10 +281,10 @@ pub(crate) fn hide(l: &Looks) -> Mat {
     let hair = |size: f64, long: f64, s: u32| Field::Noise(Pattern { stretch: [long, 1., 1.], rough: 0.7, warp: 0.5, ..pat(Kind::Fbm, size, s) });
     let (fine, tuft) = (hair(0.0035, 8., 11), hair(0.016, 5., 12));
     m.layers.push(Layer { color: Some(Paint::Ramp(fine.clone() * 0.6 + tuft.clone() * 0.4, vec![c.map(|v| v * 0.45), c, c.map(|v| (v * 1.55).min(1.))])), rough: Some(tuft.clone() * 0.2 + Field::Num(0.52)), height: Some(fine.clone() * 0.0011 + tuft.clone() * 0.0016), ..Default::default() });
-    let patch = Field::Noise(Pattern { octaves: 3, warp: 0.35, rough: 0.35, ..pat(Kind::Smooth, 0.62, 5 + l.seed) }) + (abs(Field::Axis(1)) * (1. / y)) * 0.10;
-    let edge = (fine.clone() + Field::Num(-0.5)) * 0.10 + (tuft.clone() + Field::Num(-0.5)) * 0.07;
+    let patch = Field::Noise(Pattern { octaves: 3, warp: 0.35, rough: 0.35, ..pat(Kind::Smooth, 0.40, 5 + l.seed) }) + (abs(Field::Axis(1)) * (1. / y)) * 0.16 + Field::Num(-0.05);
+    let edge = (fine.clone() + Field::Num(-0.5)) * 0.055 + (tuft.clone() + Field::Num(-0.5)) * 0.022;
     let white = patch + edge;
-    m.layers.push(Layer { color: Some(Paint::Ramp(fine * 0.6 + tuft * 0.4, vec![h("#6f5f48"), h("#b9a98c"), h("#d6cab3")])), rough: Some(Field::Num(0.6)), mask: Some(white.step(0.555, 0.59)), ..Default::default() });
+    m.layers.push(Layer { color: Some(Paint::Ramp(fine * 0.6 + tuft * 0.4, vec![h("#6f5f48"), h("#b9a98c"), h("#d6cab3")])), rough: Some(Field::Num(0.6)), mask: Some(white.step(0.545, 0.605)), ..Default::default() });
     // The back, and where it was cut.
     m.layers.push(Layer { color: Some(Paint::One([0.62, 0.56, 0.50])), mask: Some((abs(Field::Axis(1)) + (cloud(0.2, 0.5, 13) + Field::Num(-0.5)) * 0.06).step(0.09, 0.) * abs(Field::Axis(0)).step(x, x * 0.7) * 0.6), multiply: true, ..Default::default() });
     m.layers.push(Layer { color: Some(Paint::One([0.70, 0.62, 0.52])), mask: Some(cloud(0.4, 0.6, 14 + l.seed).step(0.5, 0.8) * 0.4), multiply: true, ..Default::default() });

@@ -8,7 +8,8 @@ A piece: room.<thing>(style, kind, ...)   style: medieval modern worn scifi
   room.bed       double single bunk pallet; its head at +y, a blanket that fell on it (fill=0: none)
   room.lamp      table floor ceiling wall candle lantern      room.rug      woven plain round hide
   room.kitchen(style, units=[..])   a run of units .6 m wide with one worktop: base drawers sink stove tall fridge wall hood gap
-  room.things    banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw: what stands about
+  room.things    banner curtain supper papers glassware bottles barrel bucket plant picture chains tank monitor straw casks (n=1|3)
+                 menu slippers bedside view: what stands about; a view is a sheet to stand 5 m outside a window (garden, street, night, stars)
 All take: size=(width, depth, height) m, n= seats, drawers, shelves, candles   open=0..1 doors and drawers   age=0..1 wear and dirt
   seed= the next one like it   color= its wood, paint or shell   cloth= its cloth   glow= what shines   detail="high"|"mid"|"low" triangles
 Fronts look to -Y; the origin is on the floor in the middle. Wall lamps, wall shelves, pictures and chains hang on a wall at y = 0; a ceiling lamp from z = 0.
@@ -23,8 +24,8 @@ Rooms are of pieces that snap to a grid; inside measures are whole metres, walls
     put where their wall is, same yaw; the leaf, sash or casement is a part of its own
   room.floor(style, size=(2, 2), of=)   planks flagstone tile concrete deck     room.ceiling(style, size, of=)   beams stone plaster tile deck, at z=height
   room.corner(style, of=)   fills the corner outside. Yaw 0 is the north wall, -90 east (put at its north end), 180 south, 90 west.
-room.whole(kind, size=(8, 6), seed=1)   "tavern" "bedroom" "cell" "laboratory" "office": all of it, furnished, lit, in the level, and three renders:
-  <Kind>, and two closer. name= another name, pictures=1024 smaller textures, detail=.
+room.whole(kind, size=(8, 6), seed=1)   "tavern" "bedroom" "cell" "laboratory" "office": all of it, furnished, lit, in the level, and three or four
+  renders: <Kind>, its other half and two closer. name= another name, pictures=1024 smaller textures, detail=.
 ```
 room.build("Table", room.table("medieval", "dining"), at=(0, 0, 0))
 room.build("Chair", room.chair("medieval", seed=2), at=[(-.5, -.75, 0, 180), (.5, -.75, 0, 175), (0, .75, 0, 0)])

@@ -4,7 +4,7 @@
 use super::seat::{fielded, shaped};
 use super::shop::{at, cut8, rr, turned, Mover, Shop};
 use super::table::{drawer, pull};
-use super::Piece;
+use super::{case, Piece};
 use crate::world::kit::Cut;
 use relay_mesh::math::D3;
 use std::f64::consts::{PI, TAU};
@@ -45,11 +45,10 @@ fn stuff(style: &str) -> &'static str { match style { "worn" => "Painted", "scif
 /// What stands on a shelf besides books: a jar, a box, a bowl or a lying pile.
 fn things(s: &mut Shop, x: f64, y: f64, z: f64, most: f64, style: &str) {
     if s.level() > 1 { return }
+    if style == "scifi" { case::stores(s, x, y, z, most); return }
     let which = s.w.d.below(4);
     let k = s.w.d.from(0.85, 1.15) * (most / 0.30).min(1.);
     s.on(at([x, y, z + 0.0004]), |s| match (style, which) {
-        ("scifi", 0 | 1) => { s.plate("Dark", &cut8(0.17 * k, 0.15 * k, 0.02), 0., 0.13 * k, 0.004, 0.003); s.on(turned([0., -0.075 * k, 0.085 * k], [90., 0., 0.]), |s| s.plate("Glow", &rr(0.08 * k, 0.005, 0.002, 2), 0., 0.0012, 0., 0.)); }
-        ("scifi", _) => { s.turned("Steel", &[[0.040 * k, 0.], [0.046 * k, 0.004], [0.046 * k, 0.15 * k], [0.042 * k, 0.156 * k], [0.028 * k, 0.160 * k], [0.028 * k, 0.185 * k], [0.024 * k, 0.188 * k]], 28); s.turned("Glow", &[[0.0463 * k, 0.095 * k], [0.0468 * k, 0.097 * k], [0.0468 * k, 0.103 * k], [0.0463 * k, 0.105 * k]], 28) }
         (_, 0) => { s.turned("Clay", &[[0.034 * k, 0.], [0.040 * k, 0.006], [0.062 * k, 0.05 * k], [0.068 * k, 0.09 * k], [0.058 * k, 0.135 * k], [0.036 * k, 0.165 * k], [0.034 * k, 0.178 * k], [0.044 * k, 0.190 * k], [0.043 * k, 0.194 * k], [0.032 * k, 0.186 * k], [0.028 * k, 0.17 * k], [0., 0.165 * k]], 32) }
         (_, 1) => { let (w, d, h) = (0.20 * k, 0.14 * k, 0.10 * k); s.board("Trim", [-w / 2., -d / 2., 0.], [w / 2., d / 2., h * 0.68]); s.board("Trim", [-w / 2. - 0.003, -d / 2. - 0.003, h * 0.69], [w / 2. + 0.003, d / 2. + 0.003, h]); s.soft_box("Brass", [-0.012, -d / 2. - 0.006, h * 0.52], [0.012, -d / 2., h * 0.82], 0.003, 0.0015) }
         (_, 2) => { s.turned("Clay", &[[0.030 * k, 0.], [0.033 * k, 0.008], [0.030 * k, 0.012], [0.060 * k, 0.035 * k], [0.090 * k, 0.075 * k], [0.092 * k, 0.078 * k], [0.086 * k, 0.076 * k], [0.055 * k, 0.040 * k], [0., 0.026 * k]], 36) }
@@ -65,10 +64,19 @@ fn fill(s: &mut Shop, x0: f64, x1: f64, y: f64, z: f64, most: f64, deep: f64, p:
     let mut x = x0 + 0.004;
     while x < x1 - 0.10 {
         let run = s.w.d.from(0.22, 0.46).min(x1 - x);
+        let neat = p.style == "modern";
         let roll = s.w.d.next();
         if roll > p.fill { x += run * 0.6; continue }
-        if books && s.w.d.next() < 0.74 { let full = if x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006 } else { if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
+        if books && s.w.d.next() < 0.74 { let full = if neat || x + run >= x1 - 0.12 && p.fill > 0.85 { 1. } else { s.w.d.from(0.80, 0.99) }; s.books(x, x + run, y, z, most, deep, full); x += run + 0.006; if neat && x < x1 - 0.12 { bookend(s, x - 0.004, y, z, deep); x += 0.012 } } else { if x + 0.235 > x1 { break } if most > 0.12 { things(s, x + 0.11, y + deep * 0.45, z, most, &p.style) } x += 0.23 }
     }
+}
+
+/// A bent plate that keeps a row of books up, its foot under them.
+fn bookend(s: &mut Shop, x: f64, y: f64, z: f64, deep: f64) {
+    if s.level() > 1 { return }
+    let o = rr(0.11, 0.15, 0.012, 4);
+    s.on(turned([x, y + deep * 0.42, z + 0.0755], [90., 0., 90.]), |s| s.plate("Dark", &o, 0., 0.0026, 0.0006, 0.0006));
+    s.board("Dark", [x + 0.001, y + deep * 0.42 - 0.050, z + 0.0002], [x + 0.055, y + deep * 0.42 + 0.050, z + 0.0020]);
 }
 
 fn bookcase(s: &mut Shop, p: &Piece) {
@@ -80,7 +88,8 @@ fn bookcase(s: &mut Shop, p: &Piece) {
         "medieval" => {
             let t = 0.036;
             for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) }; s.boards(m, [a, -y, 0.], [b, y, h - 0.05], 1, 2, 0.002, 0.) }
-            s.boards(m, [-x + t, y - 0.018, 0.08], [x - t, y, h - 0.05], 0, 6, 0.004, 0.);
+            s.boards(m, [-x + t, y - 0.018, 0.08], [x - t, y - 0.004, h - 0.05], 0, 6, 0.004, 0.);
+            s.board(m, [-x + t, y - 0.0045, 0.08], [x - t, y - 0.001, h - 0.05]);
             // A cornice in three steps.
             for (k, (o, z0, z1)) in [(0.010, h - 0.066, h - 0.045), (0.026, h - 0.045, h - 0.022), (0.042, h - 0.022, h)].into_iter().enumerate() { let _ = k; s.soft_box(m, [-x - o, -y - o, z0], [x + o, y, z1], 0.002, 0.005) }
             shaped(s, m, -x + t, x - t, -y + 0.004, 0.020, &|q| 0.055 * (PI * q).sin().powf(0.4) - 0.0 , &|_| 0.095);
@@ -114,7 +123,7 @@ fn bookcase(s: &mut Shop, p: &Piece) {
             for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) }; s.board(m, [a, -y, 0.], [b, y, h - t]) }
             s.soft_box(m, [-x - 0.014, -y - 0.014, h - t], [x + 0.014, y, h], 0.003, 0.005);
             s.board(m, [-x + t, -y + 0.004, 0.], [x - t, -y + 0.022, 0.085]);
-            for k in 0..7 { if k == 4 { continue } let (a, b) = (-x + t + (w - 2. * t) * k as f64 / 7., -x + t + (w - 2. * t) * (k + 1) as f64 / 7.); s.board(m, [a + 0.0015, y - 0.012, 0.05], [b - 0.0015, y - 0.002, h - t]) }
+            for k in 0..7 { if k == 4 { continue } let (a, b) = (-x + t + (w - 2. * t) * k as f64 / 7., -x + t + (w - 2. * t) * (k + 1) as f64 / 7.); let o = if k % 2 == 0 { 0.006 } else { 0. }; s.board(m, [a + 0.0015 - o, y - 0.014 + o, 0.05], [b - 0.0015 + o, y - 0.008 + o, h - t]) }
             for k in 0..n {
                 let z = 0.085 + (h - 0.12) * k as f64 / n as f64;
                 let up = (h - 0.12) / n as f64;
@@ -122,7 +131,12 @@ fn bookcase(s: &mut Shop, p: &Piece) {
                 let tip = if down { 7.5 } else { 0. };
                 s.on(turned([-x + t, 0., z], [0., tip, 0.]), |s| { s.board(m, [0.001, -y + 0.004, 0.], [w - 2. * t - 0.001 - if down { 0.012 } else { 0. }, y - 0.012, 0.020]) });
                 for sx in [-1., 1.] { if !(down && sx > 0.) { let u = sx * (x - t - 0.009); s.board(m, [u - 0.009, -y + 0.02, z - 0.020], [u + 0.009, y - 0.02, z - 0.0005]) } }
-                if !down { fill(s, -x + t + 0.004, x - t - 0.004, -y + 0.05, z + 0.020, up - if k + 2 == n { 0.19 } else { 0.05 }, d - 0.09, p) }
+                if n > 2 && k + 3 == n {
+                    // Under the one that fell: books as far as they had room, and what slid down lies in a pile.
+                    let mid = -0.02;
+                    fill(s, -x + t + 0.004, mid, -y + 0.05, z + 0.020, up - 0.05 - (mid + x - t) * 7.5f64.to_radians().tan(), d - 0.09, p);
+                    if p.fill > 0. && s.level() < 2 { let mut q = z + 0.0204; for i in 0..2 { let (t, d, h) = (s.w.d.from(0.024, 0.034), 0.155, 0.21); let a = s.w.d.from(-16., 16.); s.on(turned([x * 0.52 + 0.012 * f64::from(i), -0.01, q], [0., 0., a]), |s| s.on(turned([0., 0., 0.], [0., 90., 0.]), |s| s.on(at([-t, -d / 2., -h / 2.]), |s| s.book(t, d, h)))); q += t + 0.0006 } }
+                } else if !down { fill(s, -x + t + 0.004, x - t - 0.004, -y + 0.05, z + 0.020, up - 0.05, d - 0.09, p) }
             }
         }
         _ => {
@@ -130,12 +144,12 @@ fn bookcase(s: &mut Shop, p: &Piece) {
             let t = 0.05;
             let o = cut8(w, h, 0.07);
             let back: Vec<[f64; 2]> = o.iter().map(|q| [q[0], q[1] + h / 2.]).collect();
-            s.on(turned([0., y - 0.02, 0.], [90., 0., 0.]), |s| s.plate("Dark", &back, -0.02, 0.012, 0.002, 0.002));
+            s.on(turned([0., y - 0.02, 0.], [90., 0., 0.]), |s| s.plate("Panel2", &back, -0.02, 0.012, 0.002, 0.002));
             for sx in [-1., 1.] { let side: Vec<[f64; 2]> = vec![[-y + 0.03, 0.], [y - 0.02, 0.], [y - 0.02, h], [-y + 0.05, h], [-y, h - 0.05], [-y, 0.08]]; s.on(turned([if sx < 0. { -x } else { x - t }, 0., 0.], [90., 0., 90.]), |s| s.plate(m, &side, 0., t, 0.008, 0.008)); for z in [0.13, h - 0.13] { s.on(turned([sx * (x - t / 2.), -y, z], [90., 0., 0.]), |s| s.turned("Steel", &[[0.009, 0.], [0.009, 0.003], [0.0075, 0.0045], [0.0045, 0.0045], [0.0045, 0.0015]], 6)) } }
             for k in 0..=n {
                 let z = 0.075 + (h - 0.13) * k as f64 / n as f64;
                 s.soft_box(m, [-x + t - 0.001, -y + 0.012, z - 0.022], [x - t + 0.001, y - 0.020, z], 0.002, 0.004);
-                if k > 0 { s.soft_box("Glow", [-x + t + 0.05, -y + 0.045, z - 0.0255], [x - t - 0.05, -y + 0.055, z - 0.0215], 0., 0.) }
+                if k > 0 { s.soft_box("Glow", [-x + t + 0.05, -y + 0.040, z - 0.0255], [x - t - 0.05, -y + 0.052, z - 0.0215], 0., 0.) }
                 if k < n { fill(s, -x + t + 0.03, x - t - 0.03, -y + 0.07, z, (h - 0.13) / n as f64 - 0.06, d - 0.13, p) }
             }
             s.board("Dark", [-x + t, -y + 0.05, 0.], [x - t, y - 0.02, 0.055]);
@@ -189,6 +203,15 @@ fn rack(s: &mut Shop, p: &Piece) {
     }
 }
 
+/// A panel let into a frame whose front is at `y`: a bead round it, a step, then its field raised.
+fn panel(s: &mut Shop, mat: &'static str, lo: [f64; 2], hi: [f64; 2], y: f64) {
+    if s.level() > 0 { fielded(s, mat, lo, hi, y + 0.010, 0.010); return }
+    let r = 0.009;
+    let ring = |by: f64, y: f64| -> Vec<D3> { vec![[lo[0] + by, y, lo[1] + by], [hi[0] - by, y, lo[1] + by], [hi[0] - by, y, hi[1] - by], [lo[0] + by, y, hi[1] - by]] };
+    let e = ((hi[0] - lo[0]).min(hi[1] - lo[1]) * 0.15).min(0.042);
+    s.shell(mat, &[ring(-0.002, y + 0.021), ring(-0.002, y + 0.004), ring(r * 0.4, y + 0.003), ring(r, y + 0.007), ring(r + 0.001, y + 0.0165), ring(r + e, y + 0.0095), ring(r + e + 0.0012, y + 0.0045), ring(r + e + 0.006, y + 0.0040)]);
+}
+
 /// A door over x and z whose front is at `y`, hinged at its left (`side` 1: its right).
 #[allow(clippy::too_many_arguments)]
 pub fn door(s: &mut Shop, name: String, mat: &'static str, x: [f64; 2], z: [f64; 2], y: f64, side: f64, how: &str) {
@@ -204,7 +227,7 @@ pub fn door(s: &mut Shop, name: String, mat: &'static str, x: [f64; 2], z: [f64;
             let t = 0.026;
             s.framed(mat, [x[0], z[0]], [x[1], z[1]], y, t, r);
             let n = if h > 1.3 { 2 } else { 1 };
-            if n == 2 { let zz = z[0] + h * 0.46; s.board(mat, [x[0] + r, y + 0.001, zz - r / 2.], [x[1] - r, y + t - 0.001, zz + r / 2.]); fielded(s, mat, [x[0] + r, z[0] + r], [x[1] - r, zz - r / 2.], y + 0.010, 0.010); fielded(s, mat, [x[0] + r, zz + r / 2.], [x[1] - r, z[1] - r], y + 0.010, 0.010) } else { fielded(s, mat, [x[0] + r, z[0] + r], [x[1] - r, z[1] - r], y + 0.010, 0.010) }
+            if n == 2 { let zz = z[0] + h * 0.46; s.board(mat, [x[0] + r, y + 0.001, zz - r / 2.], [x[1] - r, y + t - 0.001, zz + r / 2.]); panel(s, mat, [x[0] + r, z[0] + r], [x[1] - r, zz - r / 2.], y); panel(s, mat, [x[0] + r, zz + r / 2.], [x[1] - r, z[1] - r], y) } else { panel(s, mat, [x[0] + r, z[0] + r], [x[1] - r, z[1] - r], y) }
             // Straps of iron with a point at their end, nailed on.
             for zz in [z[0] + r * 0.5, z[1] - r * 0.5] {
                 let l = w * 0.52;
@@ -224,15 +247,32 @@ pub fn door(s: &mut Shop, name: String, mat: &'static str, x: [f64; 2], z: [f64;
             s.on(turned([far + toward * 0.030, y, zc], [90., 0., 0.]), |s| s.turned("Iron", &[[0.009, 0.], [0.0065, 0.004], [0.0065, 0.012], [0.015, 0.018], [0.0165, 0.024], [0.012, 0.029], [0., 0.031]], 18));
             for zz in [z[0] + 0.09, z[1] - 0.09] { s.on(at([hinge, y - 0.002, zz - 0.03]), |s| s.turned("Iron", &[[0.0045, 0.], [0.005, 0.002], [0.005, 0.058], [0.0045, 0.060]], 10)) }
         }
+        "scifi" if h > 1.2 => {
+            s.on(turned([c, y, zc], [90., 0., 0.]), |s| case::locker_door(s, mat, w, h, toward));
+            s.on(turned([far + toward * 0.045, y - 0.0045, zc], [90., 0., 0.]), |s| { s.plate("Dark", &cut8(0.034, 0.26, 0.01), 0., 0.006, 0.0015, 0.); s.plate("Glow", &rr(0.004, 0.18, 0.0015, 2), 0.006, 0.0072, 0., 0.) });
+            for zz in [z[0] + 0.16, zc, z[1] - 0.16] { s.on(at([hinge - toward * 0.004, y - 0.006, zz - 0.035]), |s| s.turned("Steel", &[[0.0080, 0.], [0.0090, 0.002], [0.0090, 0.068], [0.0080, 0.070]], 14)) }
+        }
+        "reeded" => {
+            case::reeded(s, mat, x, z, y);
+            // A long bar to take hold of, on two short feet.
+            let u = far + toward * 0.015;
+            s.bar("Brass", &[[u, y - 0.026, zc - 0.21], [u, y - 0.026, zc], [u, y - 0.026, zc + 0.21]], 0.0055, 12);
+            for q in [-0.17, 0.17] { s.on(turned([u, y, zc + q], [90., 0., 0.]), |s| s.turned("Brass", &[[0.0070, 0.], [0.0070, 0.0012], [0.0042, 0.003], [0.0042, 0.024]], 12)) }
+        }
         "scifi" => {
             let o = cut8(w, h, (w * 0.10).min(0.045));
-            s.on(turned([c, y, zc], [90., 0., 0.]), |s| { s.plate(mat, &o, -0.026, 0., 0.006, 0.002); let q = cut8(w - 0.07, h - 0.09, (w * 0.08).min(0.035)); s.plate(mat, &q, -0.004, 0.0045, 0.002, 0.); });
+            s.on(turned([c, y, zc], [90., 0., 0.]), |s| { s.plate("Panel2", &rr(w, h, 0.001, 1), -0.026, -0.0125, 0.001, 0.); s.plate(mat, &o, -0.0125, 0., 0.006, 0.); let q = cut8(w - 0.07, h - 0.09, (w * 0.08).min(0.035)); s.plate(mat, &q, -0.004, 0.0045, 0.002, 0.); });
             s.on(turned([far + toward * 0.075, y - 0.0045, zc], [90., 0., 0.]), |s| { s.plate("Dark", &cut8(0.034, 0.17, 0.01), 0., 0.004, 0.0015, 0.); s.plate("Glow", &rr(0.004, 0.10, 0.0015, 2), 0.004, 0.0052, 0., 0.) });
         }
         _ => {
             let o = rr(w, h, 0.0015, 1);
             s.on(turned([c, y, zc], [90., 0., 0.]), |s| s.plate(mat, &o, -0.019, 0., 0.0014, 0.001));
-            s.on(turned([far + toward * 0.030, y, zc], [90., 0., 0.]), |s| s.turned("Brass", &[[0.0085, 0.], [0.0085, 0.0015], [0.005, 0.003], [0.005, 0.014], [0.0105, 0.018], [0.0115, 0.022], [0.0085, 0.0255], [0., 0.026]], 20));
+            if h > 0.75 {
+                let u = far + toward * 0.045;
+                let (a, b) = (zc - 0.19, zc + 0.19);
+                s.bar("Brass", &[[u, y - 0.030, a], [u, y - 0.030, zc], [u, y - 0.030, b]], 0.0060, 14);
+                for q in [a + 0.035, b - 0.035] { s.on(turned([u, y, q], [90., 0., 0.]), |s| s.turned("Brass", &[[0.0075, 0.], [0.0075, 0.0012], [0.0045, 0.003], [0.0045, 0.028]], 14)) }
+            } else { s.on(turned([far + toward * 0.030, y, zc], [90., 0., 0.]), |s| s.turned("Brass", &[[0.0085, 0.], [0.0085, 0.0015], [0.005, 0.003], [0.005, 0.014], [0.0105, 0.018], [0.0115, 0.022], [0.0085, 0.0255], [0., 0.026]], 20)) }
         }
     });
 }
@@ -245,11 +285,12 @@ fn wardrobe(s: &mut Shop, p: &Piece) {
     let m = stuff(&p.style);
     let h0 = how(&p.style).to_string();
     let t = match p.style.as_str() { "medieval" => 0.030, "scifi" => 0.030, _ => 0.020 };
-    let (z0, z1) = match p.style.as_str() { "medieval" => (0.13, h - 0.085), "modern" => (0.14, h - 0.02), "worn" => (0.10, h - 0.05), _ => (0.075, h - 0.03) };
+    let (z0, z1) = match p.style.as_str() { "medieval" => (0.13, h - 0.085), "modern" => (0.085, h - 0.022), "worn" => (0.10, h - 0.05), _ => (0.075, h - 0.03) };
     // The case: sides, floor, back, a shelf for hats and a rail for hangers.
     for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) }; if p.style == "medieval" { s.boards(m, [a, -y + 0.03, z0], [b, y, z1], 1, 2, 0.002, 0.) } else { s.board(m, [a, -y + 0.022, z0], [b, y, z1]) } }
     s.board(m, [-x + t, -y + 0.024, z0], [x - t, y - 0.012, z0 + t]);
-    s.boards(m, [-x + t, y - 0.014, z0], [x - t, y - 0.002, z1], 0, if p.style == "medieval" { 7 } else { 1 }, 0.003, 0.);
+    s.boards(m, [-x + t, y - 0.014, z0], [x - t, y - 0.004, z1], 0, if p.style == "medieval" { 7 } else { 1 }, 0.003, 0.);
+    s.board(m, [-x + t, y - 0.0045, z0], [x - t, y - 0.001, z1]);
     s.board(m, [-x + t, -y + 0.05, z1 - 0.30], [x - t, y - 0.014, z1 - 0.28]);
     s.bar(if p.style == "medieval" { "Wood" } else { "Steel" }, &[[-x + t, 0.02, z1 - 0.36], [0., 0.02, z1 - 0.36], [x - t, 0.02, z1 - 0.36]], 0.0125, 14);
     let mut doors = [z0 + 0.004, z1 - 0.004];
@@ -262,7 +303,13 @@ fn wardrobe(s: &mut Shop, p: &Piece) {
             for (k, (a, b, side)) in [(-x + 0.046, -0.026, -1.), (0.026, x - 0.046, 1.)].into_iter().enumerate() { door(s, format!("Door{}", ["L", "R"][k]), m, [a, b], [z0 + 0.004, z1 - 0.004], -y, side, &h0) }
             return;
         }
-        "modern" => { s.soft_box(m, [-x, -y + 0.020, z1], [x, y, h], 0.002, 0.002); for sx in [-1., 1.] { for sy in [-1., 1.] { s.limb(m, &[[sx * (x - 0.06), sy * (y - 0.07), 0.], [sx * (x - 0.09), sy * (y - 0.10), z0 + 0.002]], &[[0.020, 0.020], [0.036, 0.036]], 1., [0., 1., 0.]) } } }
+        "modern" => {
+            // The case stands proud round its doors, on a plinth set back.
+            s.soft_box("Dark", [-x + 0.03, -y + 0.055, 0.], [x - 0.03, y - 0.02, z0 + 0.001], 0.002, 0.001);
+            s.soft_box(m, [-x, -y - 0.006, z1], [x, y, h], 0.002, 0.002);
+            s.soft_box(m, [-x, -y - 0.006, z0 - 0.022], [x, y, z0], 0.002, 0.002);
+            for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x, -x + t) } else { (x - t, x) }; s.board(m, [a, -y - 0.006, z0], [b, -y + 0.023, z1]) }
+        }
         "worn" => {
             s.soft_box(m, [-x - 0.020, -y - 0.012, z1], [x + 0.020, y, z1 + 0.022], 0.002, 0.006);
             shaped(s, m, -x - 0.006, x + 0.006, -y + 0.004, 0.020, &|_| z1 + 0.022, &|q| z1 + 0.030 + 0.045 * (PI * q).sin().powi(3));
@@ -282,7 +329,8 @@ fn wardrobe(s: &mut Shop, p: &Piece) {
     }
     let gap = 0.002;
     let y0 = if p.style == "scifi" { -y } else { -y + 0.002 };
-    for (k, (a, b, side)) in [(-x + gap, -gap, -1.), (gap, x - gap, 1.)].into_iter().enumerate() { door(s, format!("Door{}", ["L", "R"][k]), m, [a, b], doors, y0, side, &h0) }
+    let inn = if p.style == "modern" { t } else { 0. };
+    for (k, (a, b, side)) in [(-x + gap + inn, -gap, -1.), (gap, x - gap - inn, 1.)].into_iter().enumerate() { door(s, format!("Door{}", ["L", "R"][k]), m, [a, b], doors, y0, side, if p.style == "modern" { "reeded" } else { &h0 }) }
 }
 
 fn cabinet(s: &mut Shop, p: &Piece) {
@@ -414,24 +462,20 @@ fn locker(s: &mut Shop, p: &Piece) {
 fn chest(s: &mut Shop, p: &Piece) {
     let [w, d, h] = p.size;
     let (x, y) = (w / 2., d / 2.);
-    let lid = h - if p.style == "scifi" { 0.14 } else { 0.10 };
+    let lid = h - 0.10;
     let mv = Mover { name: "Lid".into(), at: [0., y - 0.004, lid], axis: [-1., 0., 0.], slides: false, most: 78. };
     match p.style.as_str() {
-        "scifi" => {
-            let o = cut8(w, d, 0.05);
-            s.plate("Panel", &o, 0.02, lid - 0.004, 0.006, 0.016);
-            s.plate("Dark", &cut8(w - 0.06, d - 0.06, 0.04), 0., 0.022, 0.002, 0.);
-            s.plate("Dark", &cut8(w - 0.012, d - 0.012, 0.046), lid - 0.006, lid + 0.001, 0., 0.);
-            for sx in [-1., 1.] { s.soft_box("Dark", [sx * x * 0.55 - 0.045, -y - 0.008, 0.10], [sx * x * 0.55 + 0.045, -y + 0.01, lid - 0.02], 0.006, 0.004); s.soft_box("Steel", [sx * x * 0.55 - 0.026, -y - 0.017, lid - 0.105], [sx * x * 0.55 + 0.026, -y - 0.006, lid + 0.045], 0.006, 0.004); s.bar("Steel", &[[sx * (x + 0.002), -0.07, lid * 0.62], [sx * (x + 0.034), -0.055, lid * 0.62], [sx * (x + 0.034), 0.055, lid * 0.62], [sx * (x + 0.002), 0.07, lid * 0.62]], 0.0075, 12) }
-            s.soft_box("Glow", [-x * 0.30, -y - 0.0015, lid * 0.60], [x * 0.30, -y + 0.002, lid * 0.60 + 0.007], 0., 0.);
-            s.moves(mv, |s| { s.plate("Panel", &o, lid + 0.001, h, 0.018, 0.004); s.plate("Panel", &cut8(w - 0.15, d - 0.15, 0.03), h - 0.004, h + 0.006, 0.003, 0.) });
-        }
+        "scifi" => case::sealed(s, p),
+        "modern" => case::blanket_box(s, p),
+        "worn" => case::trunk(s, p),
         st => {
             let m = if st == "worn" { "Painted" } else { "Wood" };
             let t = if st == "modern" { 0.020 } else { 0.026 };
             let iron = if st == "modern" { "Brass" } else { "Iron" };
             let n = if st == "modern" { 1 } else { 3 };
-            for sy in [-1., 1.] { let (a, b) = if sy < 0. { (-y, -y + t) } else { (y - t, y) }; s.boards(m, [-x, a, 0.045], [x, b, lid - 0.002], 2, n, 0.0025, 0.) }
+            for sy in [-1., 1.] { let (a, b) = if sy < 0. { (-y, -y + t) } else { (y - t, y) }; s.boards(m, [-x, a, 0.045], [x, b, lid - if sy > 0. { 0.0003 } else { 0.002 }], 2, n, 0.0025, 0.) }
+            // No light gets between its boards.
+            for sy in [-1., 1.] { let b = sy * (y - t - 0.0015); s.board("Trim", [-x + t, b - 0.0020, 0.066], [x - t, b + 0.0020, lid - 0.006]) }
             for sx in [-1., 1.] { let (a, b) = if sx < 0. { (-x + 0.002, -x + t) } else { (x - t, x - 0.002) }; s.boards(m, [a, -y + t, 0.045], [b, y - t, lid - 0.002], 2, n, 0.0025, 0.) }
             s.board(m, [-x + t, -y + t, 0.05], [x - t, y - t, 0.068]);
             s.soft_box(m, [-x - 0.014, -y - 0.014, 0.012], [x + 0.014, y + 0.002, 0.070], 0.003, 0.008);
@@ -447,7 +491,7 @@ fn chest(s: &mut Shop, p: &Piece) {
             s.moves(mv, |s| {
                 s.boards(m, [-x - 0.012, -y - 0.012, lid], [x + 0.012, y + 0.002, h - 0.006], 1, n.max(2), 0.002, 0.);
                 let k = Cut { bevel: 0.001, rough: 0., bulge: 0., grain: 1, knock: 0. };
-                for u in band { s.block(iron, [u - 0.021, -y - 0.012 - e, h - 0.006], [u + 0.021, y + 0.002, h - 0.006 + e], &k); s.block(iron, [u - 0.021, -y - 0.012 - e, lid + 0.002], [u + 0.021, -y - 0.012, h - 0.006], &k); for yy in [-y + 0.05, 0., y - 0.06] { s.stud(iron, [u, yy, h - 0.006 + e], [0., 0., 1.], 0.0072, 0.005) } s.on(turned([u - 0.026, y + 0.002, lid - 0.002], [0., 90., 0.]), |s| s.turned(iron, &[[0.0075, 0.], [0.008, 0.002], [0.008, 0.050], [0.0075, 0.052]], 12)) }
+                for u in [-x + 0.013, band[0], band[1], x - 0.013] { s.block(iron, [u - 0.021, -y - 0.012 - e, h - 0.006], [u + 0.021, y + 0.002, h - 0.006 + e], &k); s.block(iron, [u - 0.021, -y - 0.012 - e, lid + 0.002], [u + 0.021, -y - 0.012, h - 0.006], &k); for yy in [-y + 0.05, 0., y - 0.06] { s.stud(iron, [u, yy, h - 0.006 + e], [0., 0., 1.], 0.0072, 0.005) } s.on(turned([u - 0.026, y + 0.002, lid - 0.002], [0., 90., 0.]), |s| s.turned(iron, &[[0.0075, 0.], [0.008, 0.002], [0.008, 0.050], [0.0075, 0.052]], 12)) }
                 s.soft_box(iron, [-0.018, -y - 0.012 - 2.2 * e, lid - 0.062], [0.018, -y - 0.011, h - 0.010], 0.005, 0.002);
             });
         }

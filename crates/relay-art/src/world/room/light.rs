@@ -23,12 +23,41 @@ pub fn usual(kind: &str, style: &str) -> D3 {
     }
 }
 
+/// Fire on a bed `wide` by `deep`: broad tongues that stand close at their roots, lean in as they rise and part into
+/// tips, with a few licks torn off above them.
+pub fn blaze(s: &mut Shop, mat: &'static str, at: D3, [wide, deep, high]: D3, many: usize) {
+    let many = (many >> s.level().min(3)).max(3);
+    for k in 0..many {
+        let u = 2. * (k as f64 + 0.5) / many as f64 - 1. + s.w.d.from(-0.10, 0.10);
+        let v = s.w.d.from(-1., 1.) * (1. - 0.6 * u * u).max(0.);
+        let h = high * s.w.d.from(0.50, 1.) * (1. - 0.55 * u * u);
+        let r = wide * s.w.d.from(0.115, 0.175) * (1. - 0.30 * u.abs());
+        let (q, w) = (s.w.d.from(0., TAU), s.w.d.from(3.4, 5.2));
+        let go = |t: f64| -> D3 { let sway = high * 0.085 * t.powf(1.3) * (t * w + q).sin(); [at[0] + u * wide * 0.42 * (1. - 0.40 * t) + sway, at[1] + v * deep * 0.40 * (1. - 0.5 * t) + 0.6 * sway * (q * 2.).cos(), at[2] + h * t] };
+        let full = move |t: f64| r * ((0.78 + 0.95 * t) * (1. - t).powf(1.12)).max(0.012);
+        s.taper(mat, &(0..=14).map(|i| go(i as f64 / 14.)).collect::<Vec<D3>>(), &full, 12);
+        if s.level() == 0 && k % 3 == 1 {
+            // A lick that has come away.
+            let (a, l) = (go(1.), h * s.w.d.from(0.14, 0.26));
+            let side = high * s.w.d.from(-0.03, 0.03);
+            s.taper(mat, &(0..=8).map(|i| { let t = i as f64 / 8.; [a[0] + side * (PI * t).sin(), a[1], a[2] + high * 0.03 + l * t] }).collect::<Vec<D3>>(), &|t| (r * 0.26 * (PI * t.powf(0.7)).sin()).max(0.0006), 8);
+        }
+    }
+}
+
 /// A wax candle, burnt down some way, with its flame.
 pub fn candle(s: &mut Shop, x: f64, y: f64, z: f64, r: f64, h: f64) {
     let h = h * s.w.d.from(0.72, 1.);
     let lean = s.w.d.from(-1.2, 1.2);
     s.on(turned([x, y, z], [lean, -lean * 0.7, 0.]), |s| {
-        s.turned("Wax", &[[r * 1.02, 0.], [r, h * 0.3], [r * 0.985, h * 0.8], [r * 1.0, h - 0.004], [r * 0.93, h], [r * 0.80, h - 0.001], [r * 0.60, h - 0.0045], [0., h - 0.006]], 20);
+        // Its light goes down into the wax under the flame, less and less.
+        let l = (r * 3.2).min(h * 0.6);
+        let z = [h - l, h - l * 0.66, h - l * 0.40, h - l * 0.18];
+        s.turned("Wax", &[[r * 1.02, 0.], [r, h * 0.3], [r * 0.99, z[0]]], 20);
+        s.turned("Wax1", &[[r * 0.99, z[0]], [r * 0.985, z[1]]], 20);
+        s.turned("Wax2", &[[r * 0.985, z[1]], [r * 0.985, z[2]]], 20);
+        s.turned("Wax3", &[[r * 0.985, z[2]], [r * 0.99, z[3]]], 20);
+        s.turned("Wax4", &[[r * 0.99, z[3]], [r * 1.0, h - 0.004], [r * 0.93, h], [r * 0.80, h - 0.001], [r * 0.60, h - 0.0045], [0., h - 0.006]], 20);
         // Runs of wax down its side.
         if s.level() == 0 { for _ in 0..4 { let a = s.w.d.from(0., TAU); let l = h * s.w.d.from(0.25, 0.85); let q = r * s.w.d.from(0.10, 0.18); let on = |z: f64| [a.cos() * r * 0.98, a.sin() * r * 0.98, z]; s.taper("Wax", &[on(h - 0.001), on(h - l * 0.4), on(h - l * 0.8), on(h - l)], &|t| q * (0.75 + 0.7 * t.powi(3)), 8) } }
         s.bar("Wick", &[[0., 0., h - 0.007], [0.0006, 0., h + 0.004], [0.0026, 0., h + 0.0095]], 0.0009, 6);
@@ -63,11 +92,25 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
     match (p.kind.as_str(), p.style.as_str()) {
         ("lantern", "scifi") | ("candle", "scifi") => {
             s.plate("Panel", &cut8(w, d, 0.04), 0., 0.05, 0.004, 0.006);
-            s.turned("Glow", &[[r * 0.56, 0.05], [r * 0.56, h * 0.66]], 32);
+            s.turned("Tube", &[[r * 0.52, 0.05], [r * 0.52, h * 0.66]], 36);
+            // Frosted rings that spread it.
+            for i in 0..4 { let z = 0.05 + (h * 0.66 - 0.05) * (i as f64 + 0.5) / 4.; s.ring_of("Dark", r * 0.515, r * 0.60, z - 0.004, z + 0.004) }
             s.shines([0., 0., h * 0.36], 40., false);
             for k in 0..4 { let a = TAU * (k as f64 + 0.5) / 4.; s.bar("Steel", &[[r * 0.86 * a.cos(), r * 0.86 * a.sin(), 0.045], [r * 0.86 * a.cos(), r * 0.86 * a.sin(), h * 0.36], [r * 0.86 * a.cos(), r * 0.86 * a.sin(), h * 0.67]], 0.0045, 10) }
             s.plate("Panel", &cut8(w, d, 0.04), h * 0.66, h * 0.66 + 0.045, 0.008, 0.003);
             s.taper("Dark", &(0..=16).map(|i| { let a = PI * i as f64 / 16.; [r * 0.72 * a.cos(), 0., h * 0.66 + 0.035 + (h * 0.34 - 0.045) * a.sin()] }).collect::<Vec<D3>>(), &|_| 0.0075, 12);
+        }
+        ("lantern", "modern") => {
+            // A cylinder of glass between two plates of oak, a loop of leather over it.
+            let z1 = h * 0.70;
+            s.turned("Wood", &[[r * 0.90, 0.], [r, 0.005], [r, 0.024], [r * 0.97, 0.028], [0., 0.028]], 48);
+            s.turned("Glass", &[[r * 0.86, 0.028], [r * 0.86, z1], [r * 0.835, z1], [r * 0.835, 0.030]], 48);
+            for k in 0..3 { let a = TAU * (k as f64 + 0.5) / 3.; s.bar("Brass", &[[r * 0.93 * a.cos(), r * 0.93 * a.sin(), 0.02], [r * 0.93 * a.cos(), r * 0.93 * a.sin(), h * 0.36], [r * 0.93 * a.cos(), r * 0.93 * a.sin(), z1 + 0.006]], 0.0036, 10) }
+            s.ring_of("Brass", r * 0.52, r * 0.985, z1, z1 + 0.012);
+            let n = 18;
+            s.limb("Leather", &(0..=n).map(|i| { let a = PI * i as f64 / n as f64; [r * 0.74 * a.cos(), 0., z1 + 0.004 + (h - z1 - 0.008) * a.sin().powf(0.8)] }).collect::<Vec<D3>>(), &[[0.016, 0.0035]; 4], 0.3, [0., 1., 0.]);
+            for sx in [-1., 1.] { s.stud("Brass", [sx * (r * 0.74 + 0.003), 0., z1 + 0.026], [sx, 0., 0.], 0.0045, 0.0025) }
+            candle(s, 0., 0., 0.028, r * 0.36, h * 0.40);
         }
         ("lantern", _) => {
             // Four panes in an iron frame, a hood with a chimney, a ring to carry it by; a door in front.
@@ -91,6 +134,15 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
             });
             s.turned("Iron", &[[0.030, z0], [0.032, z0 + 0.004], [0.017, z0 + 0.006], [0.017, z0 + 0.018], [0.0155, z0 + 0.018], [0.0155, z0 + 0.008]], 20);
             candle(s, 0., 0., z0 + 0.008, 0.0135, h * 0.24);
+        }
+        ("candle", "modern") => {
+            // Three cups of brass on stems of three heights, out of one block of stone.
+            s.soft_box("Stone", [-w / 2., -0.040, 0.], [w / 2., 0.040, 0.026], 0.008, 0.004);
+            for (x, z) in [(-w * 0.33, h * 0.22), (0., h * 0.46), (w * 0.33, h * 0.34)] {
+                s.bar("Brass", &[[x, 0., 0.022], [x, 0., (z + 0.022) / 2.], [x, 0., z]], 0.0048, 14);
+                s.on(at([x, 0., z]), |s| s.turned("Brass", &[[0.004, -0.002], [0.019, 0.001], [0.0205, 0.004], [0.0205, 0.007], [0.0150, 0.007], [0.0145, 0.022], [0.0118, 0.022], [0.0115, 0.008]], 30));
+                candle(s, x, 0., z + 0.008, 0.0110, h * 0.42);
+            }
         }
         ("candle", _) => {
             // A stick with three arms, drip pans under each cup.
@@ -160,7 +212,9 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
                 s.taper("Sacking", &(0..=16).map(|i| [0., 0., h * 0.56 + h * 0.20 * i as f64 / 16.]).collect::<Vec<D3>>(), &|t| 0.031 + 0.010 * (PI * t).sin() + 0.0025 * (t * 40.).sin(), 18);
                 for z in [h * 0.60, h * 0.68] { s.hoop("Iron", &(0..24).map(|i| { let a = TAU * i as f64 / 24.; [0.041 * a.cos(), 0.041 * a.sin(), z + 0.006 * a.cos()] }).collect::<Vec<D3>>(), 0.0022, 6) }
                 s.shines([0., 0., h * 0.90], 45., true);
-                for (a, k, up) in [(0.3f64, 1., 0.), (2.4, 0.72, 0.01), (4.4, 0.66, 0.0)] { s.on(turned([0.013 * a.cos(), 0.013 * a.sin(), h * 0.755 + up], [a.sin() * -6., a.cos() * 6., 0.]), |s| s.turned("Flame", &[[0.010 * k, 0.], [0.026 * k, 0.018 * k], [0.032 * k, 0.045 * k], [0.026 * k, 0.085 * k], [0.013 * k, 0.130 * k], [0.004 * k, 0.165 * k], [0., 0.185 * k]], 14)) }
+                blaze(s, "Firetorch", [0., 0., h * 0.735], [0.095, 0.075, 0.21], 9);
+                // A basket of iron strips keeps the cloth on.
+                for k in 0..5 { let a = TAU * k as f64 / 5.; let (c, q) = (a.cos(), a.sin()); s.taper("Iron", &[[0.022 * c, 0.022 * q, h * 0.52], [0.044 * c, 0.044 * q, h * 0.62], [0.047 * c, 0.047 * q, h * 0.72], [0.054 * c, 0.054 * q, h * 0.80]], &|_| 0.0030, 8) }
             });
         }
         ("wall", "scifi") => {
@@ -195,8 +249,15 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
             s.plate("Panel", &cut8(r * 1.3, r * 1.3, r * 0.3), 0., 0.028, 0.006, 0.);
             s.plate("Dark", &cut8(r * 0.9, r * 0.9, r * 0.2), 0.028, 0.034, 0.002, 0.);
             let k = if tall { 1.25 } else { 1.0 };
-            s.limb("Dark", &[[r * 0.30, 0., 0.03], [r * 0.45, 0., h * 0.40], [r * 0.30, 0., h * 0.78], [-r * 0.10, 0., h * 0.95], [-r * 0.62, 0., h - 0.03]], &[[0.030 * k, 0.040 * k], [0.026 * k, 0.034 * k], [0.026 * k, 0.030 * k], [0.028 * k, 0.026 * k], [0.034 * k, 0.020 * k]], 0.4, [0., 1., 0.]);
-            s.limb("Glow", &[[r * 0.18, 0., h * 0.905 - 0.004], [-r * 0.10, 0., h * 0.95 - 0.0145 * k], [-r * 0.60, 0., h - 0.0415 - 0.003 * k]], &[[0.012 * k, 0.004]; 3], 0.2, [0., 0., 1.]);
+            // One neck from foot to tip, its light let into the under side of the bend.
+            let neck = [[r * 0.30, 0., 0.03], [r * 0.45, 0., h * 0.40], [r * 0.34, 0., h * 0.76], [-r * 0.06, 0., h * 0.955], [-r * 0.66, 0., h - 0.03]];
+            let t = 0.030 * k;
+            s.limb("Panel", &neck, &[[t, 0.044 * k]; 5], 0.45, [0., 1., 0.]);
+            s.on(at([r * 0.30, 0., 0.034]), |s| s.soft_box("Panel2", [-t * 0.72, -0.030 * k, 0.], [t * 0.72, 0.030 * k, 0.050 * k], 0.004, 0.003));
+            let line = crate::model::curve::spline(&neck, false, 10);
+            let from = line.len() * 11 / 20;
+            let under: Vec<D3> = (from..line.len() - 1).map(|i| { let (a, b) = (line[i - 1], line[i + 1]); let (x, z) = (b[0] - a[0], b[2] - a[2]); let l = x.hypot(z); [line[i][0] - z / l * (t / 2. - 0.0012), 0., line[i][2] + x / l * (t / 2. - 0.0012)] }).collect();
+            for v in [-0.0075, 0., 0.0075] { s.bar("Tube", &under.iter().map(|q| [q[0], v * k, q[2]]).collect::<Vec<D3>>(), 0.0036 * k, 8) }
             s.shines([-r * 0.3, 0., h * 0.90], if tall { 60. } else { 25. }, false);
             s.turned("Steel", &[[0.012, 0.034], [0.012, 0.040], [0.009, 0.042]], 6);
         }
@@ -206,6 +267,10 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
             s.bar(m, &[[0., 0., 0.03], [0., 0., h * 0.5], [0., 0., h - 0.26]], 0.0095, 16);
             s.on(at([0., 0., h * 0.5]), |s| s.turned(m, &[[0.0095, 0.], [0.014, 0.004], [0.014, 0.022], [0.0095, 0.026]], 20));
             bulb(s, 0., 0., h - 0.215, 0.030, true, 60.);
+            // Its cord, with a switch for the foot.
+            let cord = crate::model::curve::spline(&[[0., 0.12, 0.006], [0.05, 0.20, 0.0042], [0.16, 0.24, 0.0042], [0.22, 0.31, 0.0042], [0.17, 0.42, 0.0042], [0.20, 0.52, 0.0042]], false, 8);
+            s.bar("Rubber", &cord, 0.0034, 8);
+            s.on(turned([0.19, 0.265, 0.], [0., 0., 52.]), |s| { s.soft_box("Dark", [-0.034, -0.017, 0.], [0.034, 0.017, 0.017], 0.012, 0.005); s.turned("Brass", &[[0.0085, 0.016], [0.0085, 0.021], [0.0065, 0.0225], [0., 0.0225]], 16) });
             if st == "worn" { s.on(turned([0., 0., 0.], [1.4, 2.2, 0.]), |s| shade(s, r, r * 0.55, h - 0.29, h)) } else { shade(s, r, r * 0.82, h - 0.28, h) }
         }
         (_, "medieval") => {
@@ -217,8 +282,10 @@ pub fn lamp(s: &mut Shop, p: &Piece) {
         (_, st) => {
             // A turned foot of glazed clay, or a brass one bent out of true.
             let zs = h * 0.52;
-            if st == "worn" { s.turned("Brass", &[[0.070, 0.], [0.073, 0.005], [0.064, 0.012], [0.030, 0.022], [0.018, 0.040], [0.026, 0.060], [0.034, 0.090], [0.028, 0.120], [0.014, 0.140], [0.012, zs - 0.05], [0.018, zs - 0.045], [0.018, zs - 0.035], [0.008, zs - 0.03], [0.008, zs]], 36) } else { s.turned("Ceramic", &[[0.045, 0.], [0.050, 0.004], [0.072, 0.040], [0.086, 0.085], [0.084, 0.130], [0.060, 0.175], [0.030, 0.200], [0.022, 0.212], [0.024, 0.218]], 44); s.turned("Brass", &[[0.020, 0.217], [0.024, 0.219], [0.024, 0.226], [0.010, 0.230], [0.0075, 0.234], [0.0075, zs]], 24) }
+            if st == "worn" { s.turned("Brass", &[[0.070, 0.], [0.073, 0.005], [0.064, 0.012], [0.030, 0.022], [0.018, 0.040], [0.026, 0.060], [0.034, 0.090], [0.028, 0.120], [0.014, 0.140], [0.012, zs - 0.05], [0.018, zs - 0.045], [0.018, zs - 0.035], [0.008, zs - 0.03], [0.008, zs]], 36) } else { super::small::pot(s, "Ceramic", [0., 0., 0.], &[[0.045, 0.], [0.050, 0.004], [0.072, 0.040], [0.086, 0.085], [0.084, 0.130], [0.060, 0.175], [0.030, 0.200], [0.022, 0.212], [0.024, 0.218]], 0.004, 52); s.turned("Brass", &[[0.020, 0.217], [0.024, 0.219], [0.024, 0.226], [0.010, 0.230], [0.0075, 0.234], [0.0075, zs]], 24) }
             bulb(s, 0., 0., zs + 0.040, 0.026, true, 35.);
+            // A chain to pull it on and off by.
+            if s.level() == 0 { s.chain("Brass", [0.045, -0.050, zs + 0.075], [0.045, -0.050, zs - 0.045], 0.0011, 0.0075); s.on(at([0.045, -0.050, zs - 0.058]), |s| s.turned("Brass", &[[0., 0.], [0.0045, 0.003], [0.0050, 0.007], [0.0020, 0.013], [0., 0.0135]], 12)); s.bar("Brass", &[[0.014, -0.012, zs + 0.075], [0.030, -0.032, zs + 0.078], [0.045, -0.050, zs + 0.075]], 0.0014, 6) }
             if st == "worn" { s.on(turned([0.006, 0., 0.], [1.6, -2.5, 0.]), |s| shade(s, r, r * 0.52, h - 0.215, h)) } else { shade(s, r, r * 0.74, h - 0.215, h) }
         }
     }

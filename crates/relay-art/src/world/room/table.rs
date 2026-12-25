@@ -302,7 +302,8 @@ fn holo(s: &mut Shop, p: &Piece) {
         s.on(turned([if sx > 0. { x + 0.033 } else { x - 0.039 }, 0., 0.], [90., 0., 90.]), |s| s.plate("Dark", &o, 0., 0.006, 0.002, 0.002));
     }
     s.soft_box("Dark", [-w * 0.10, -d * 0.09, 0.044], [w * 0.10, d * 0.09, z1], 0.012, 0.004);
-    for sy in [-1., 1.] { s.soft_box("Glow", [-w * 0.055, sy * d * 0.09 - 0.0035, z1 * if low { 0.35 } else { 0.22 }], [w * 0.055, sy * d * 0.09 + 0.0035, z1 * 0.86], 0., 0.) }
+    // Slots of light in its core, a bar between each.
+    for sy in [-1., 1.] { for k in 0..4 { let u = w * 0.10 * 0.62 * (2. * k as f64 / 3. - 1.); s.soft_box("Tube", [u - 0.004, sy * d * 0.09 - 0.002, z1 * if low { 0.35 } else { 0.22 }], [u + 0.004, sy * d * 0.09 + 0.002, z1 * 0.86], 0., 0.) } }
     s.plate("Dark", &cut8(w * 0.80, d * 0.72, c * 0.8), z1, z1 + 0.030, 0.004, 0.004);
     s.plate("Panel", &cut8(w, d, c), z1 + 0.030, h - 0.012, 0.016, 0.022);
     s.plate("Glow", &cut8(w - 0.096, d - 0.096, c - 0.030), h - 0.012, h - 0.0095, 0., 0.);
@@ -433,8 +434,9 @@ fn desk_modern(s: &mut Shop, p: &Piece) {
         for z in [h - 0.039, 0.013] { s.limb("Steel", &[[u, -y + 0.030, z], [u, y - 0.030, z]], &[[0.026, 0.026]; 2], 0.25, [0., 0., 1.]) }
     }
     s.limb("Steel", &[[-x + 0.09, y - 0.07, h - 0.040], [x - 0.09, y - 0.07, h - 0.040]], &[[0.020, 0.026]; 2], 0.25, [0., 0., 1.]);
-    // Two drawers hung under it at one side.
+    // Two drawers hung under it at one side, from two flat bars that run from frame to frame.
     let (a, b, z0, z1) = (x - 0.60, x - 0.13, h - 0.206, h - 0.026);
+    for v in [-y + 0.13, y - 0.17] { s.board("Steel", [-x + 0.085, v - 0.016, h - 0.0315], [x - 0.085, v + 0.016, h - 0.0255]); for u in [a - 0.012, b + 0.012] { s.board("Steel", [u - 0.002, v - 0.016, h - 0.075], [u + 0.002, v + 0.016, h - 0.030]); s.board("Steel", [(u - 0.012).min(u), v - 0.016, h - 0.0335], [u + 0.012, v + 0.016, h - 0.0305]); s.stud("Steel", [u, v, h - 0.062], [if u < (a + b) / 2. { -1. } else { 1. }, 0., 0.], 0.005, 0.0024) } }
     for u in [a, b - 0.014] { s.board("Wood", [u, -y + 0.06, z0], [u + 0.014, y - 0.12, z1]) }
     s.board("Wood", [a + 0.014, -y + 0.06, z0], [b - 0.014, y - 0.12, z0 + 0.014]);
     s.board("Wood", [a + 0.014, y - 0.134, z0 + 0.014], [b - 0.014, y - 0.12, z1]);

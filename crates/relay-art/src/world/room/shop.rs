@@ -64,7 +64,7 @@ pub fn turned(p: D3, rot: D3) -> Xf { Xf::at_rot(p, rot) }
 fn grained(mat: &str) -> bool { matches!(mat, "Wood" | "Trim" | "Painted" | "Books" | "Floor") }
 
 /// Stuffs whose pieces differ in tone.
-fn several(mat: &str) -> bool { matches!(mat, "Rock" | "Brick" | "Flag" | "Ceil") }
+fn several(mat: &str) -> bool { matches!(mat, "Rock" | "Brick" | "Flag" | "Ceil" | "Glazed") }
 const HEAPS: usize = 9;
 
 pub const MOST: usize = 255;
@@ -114,9 +114,14 @@ pub struct Pad {
     pub deep: f64,
     /// The stuff of the cord along its seams.
     pub pipe: Option<&'static str>,
+    /// How far its two sides come forward of its middle, and how far it stands out low down: a chair's back.
+    pub bow: f64,
+    pub lumbar: f64,
+    /// How far apart lines of stitching run through it, both ways.
+    pub quilt: f64,
 }
 
-impl Default for Pad { fn default() -> Pad { Pad { r: 0.03, crown: 0.02, bulge: 0.008, sag: 0., folds: 0.0035, tufts: Vec::new(), deep: 0.02, pipe: None } } }
+impl Default for Pad { fn default() -> Pad { Pad { r: 0.03, crown: 0.02, bulge: 0.008, sag: 0., folds: 0.0035, tufts: Vec::new(), deep: 0.02, pipe: None, bow: 0., lumbar: 0., quilt: 0. } } }
 
 impl Shop {
     pub fn new(seed: u64, level: u8, only: Only, open: f64, apart: f64) -> Shop {
@@ -126,6 +131,9 @@ impl Shop {
     }
 
     pub fn level(&self) -> u8 { self.w.level }
+
+    /// How many heaps there are: something that goes on from piece to piece.
+    pub fn groups_so_far(&self) -> usize { self.groups.len() }
 
     /// So many steps of something round, fewer from afar.
     pub fn seg(&self, n: usize) -> usize { (n >> self.w.level).max(if n >= 16 { 6 } else { 3 }) }
@@ -164,6 +172,11 @@ impl Shop {
             self.turn += 1;
             if mine.len() >= HEAPS { return mine[(self.turn * 7 + self.turn / 5) % HEAPS] }
             if self.groups.len() + 8 > MOST { if let Some(g) = mine.first() { return *g } }
+        } else if mat == "Books" && self.groups.len() + 40 > MOST {
+            // No room for each to be its own: it takes the colour of one there is.
+            let mine: Vec<usize> = self.groups.iter().enumerate().filter(|(_, g)| g.mat == mat && g.mover == self.now).map(|(i, _)| i).collect();
+            self.turn += 1;
+            if !mine.is_empty() { return mine[(self.turn * 7) % mine.len()] }
         } else if !grained(mat) || self.groups.len() + 24 > MOST {
             if let Some(g) = self.held.iter().find(|h| h.0 == mat && h.1 == self.now) { return g.2 }
         }
@@ -509,8 +522,13 @@ impl Shop {
         let h: D3 = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.);
         let mid: D3 = std::array::from_fn(|k| (hi[k] + lo[k]) / 2.);
         let r = o.r.min(h[0] * 0.95).min(h[1] * 0.95).min(h[2] * 0.95);
-        let cell = 0.036 * f64::from(1u32 << self.w.level.min(3));
-        let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, 28));
+        // Buttons and what runs between them ask for a closer net.
+        let (cell, most) = if o.tufts.is_empty() && o.quilt <= 0. { (0.036, 28) } else { (0.021, 84) };
+        let cell = cell * f64::from(1u32 << self.w.level.min(3));
+        let n: [usize; 3] = std::array::from_fn(|k| ((2. * h[k] / cell).ceil() as usize).clamp(if k == 2 { 4 } else { 6 }, most));
+        // The creases that run from button to button.
+        let mut creases: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for (i, a) in o.tufts.iter().enumerate() { for b in &o.tufts[..i] { let l = (a[0] - b[0]).hypot(a[1] - b[1]); if l > 0.05 && (a[1] - b[1]).abs() > 0.03 && l < 0.21 { creases.push((*a, *b)) } } }
         let seed = (self.w.cut.next() * 1e6) as u32;
         // Even over the flats and close together over the round of each edge.
         let run = |k: usize, i: usize| -> f64 { let t = 2. * i as f64 / n[k] as f64 - 1.; let e = r / h[k]; let f = if t.abs() > 0.7 { t.signum() * (1. - e + e * (t.abs() - 0.7) / 0.3) } else { t / 0.7 * (1. - e) }; f * h[k] };
@@ -549,7 +567,23 @@ impl Shop {
                 let a = dy.atan2(dx);
                 let star = 1. + 0.22 * (4. * a).cos();
                 p[2] -= o.deep * ((-(far / (0.035 * star)).powi(2)).exp() * 0.72 + (-far / 0.07).exp() * 0.28);
-            } }
+            }
+            let mut in_ = 0f64;
+            for (a, b) in &creases {
+                let (e, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+                let t = ((q[0] * e[0] + q[1] * e[1]) / (e[0] * e[0] + e[1] * e[1])).clamp(0., 1.);
+                let off = (q[0] - e[0] * t).hypot(q[1] - e[1] * t);
+                in_ = in_.max((-off / 0.013).exp() * (1. - 0.45 * (PI * t).sin()));
+            }
+            p[2] -= o.deep * 0.42 * in_;
+            }
+            if o.quilt > 0. && w > 0. {
+                let off = |v: f64, h: f64| { let n = (2. * h / o.quilt).round().max(1.); let q = 2. * h / n; let t = (v + h) / q; (t - t.round()).abs() * q };
+                let edge = ((h[0] - p[0].abs()).min(h[1] - p[1].abs()) / 0.03).clamp(0., 1.);
+                let d = off(p[0], h[0]).min(off(p[1], h[1]));
+                p[2] -= o.deep * edge * (-d / 0.016).exp();
+            }
+            if o.bow != 0. || o.lumbar != 0. { let [u, v] = [q[0] / h[0], q[1] / h[1]]; p[2] += o.bow * (u * u - 0.35) + o.lumbar * (-((v + 0.42) / 0.36).powi(2)).exp() * (1. - 0.5 * u * u) }
             p
         };
         self.on(at(mid), |s| {
@@ -637,19 +671,23 @@ impl Shop {
         if self.w.level > 2 { return }
         let mut x = x0;
         let end = x0 + (x1 - x0) * full;
-        let mut lean = 0.;
+        let mut last = 0f64;
         while x < end - 0.03 {
             let t = self.w.d.from(0.018, 0.052).min(end - x);
             let h = (most * self.w.d.from(0.66, 0.97)).max(0.12).min(most * 0.98);
             let d = (h * self.w.d.from(0.66, 0.80)).min(deep * 0.95);
             let back = self.w.d.from(0., 0.012);
-            // The last of a row that is not full leans on the others.
-            if full < 0.97 && x + t + 0.05 > end { lean = self.w.d.from(8., 14.) }
-            let tip = lean;
-            self.on(turned([x + if tip > 0. { t * 0.2 } else { 0. }, y + back, z + 0.0004], [0., -tip, 0.]), |s| s.book(t, d, h));
-            x += t + 0.0008 + if tip > 0. { h * tip.to_radians().sin() } else { 0. };
+            // The last of a row that is not full leans on the one before: its top corner on that one's side, or its side
+            // on that one's top.
+            let tip = if full < 0.97 && last > 0. && x + t + 0.05 > end { self.w.d.from(8., 14.) } else { 0. };
+            let a = f64::to_radians(tip);
+            let foot = if tip > 0. { (h * a.sin()).min(last * a.tan()) + 0.001 } else { 0. };
+            if x + foot + t > x1 { break }
+            self.on(turned([x + foot, y + back, z + 0.0004], [0., -tip, 0.]), |s| s.book(t, d, h));
+            x += t + 0.0008;
+            last = h;
             if tip > 0. { break }
-            if self.w.d.next() < 0.05 * (1.2 - full) { x += self.w.d.from(0.03, 0.10) }
+            if self.w.d.next() < 0.05 * (1.2 - full) { x += self.w.d.from(0.03, 0.10); last = 0. }
         }
     }
 
@@ -674,7 +712,7 @@ impl Shop {
             // Bands across its back.
             let n = 4;
             let lay = self.w.d.next() < 0.55;
-            if lay { for i in 0..n { let z = h * (0.16 + 0.68 * i as f64 / (n - 1) as f64); self.plate_y("Books", &arc(round - 0.0002, 0.0006), z - 0.0022, z + 0.0022, 0.0014) } }
+            if lay { for i in 0..n { let z = h * (0.16 + 0.68 * i as f64 / (n - 1) as f64); self.plate_y("Brassleaf", &arc(round - 0.0002, 0.0006), z - 0.0022, z + 0.0022, 0.0014) } }
         }
     }
 

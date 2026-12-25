@@ -99,8 +99,7 @@ fn chair_medieval(s: &mut Shop, p: &Piece, arms: bool) {
     for sx in [-1., 1.] { turned_leg(s, "Wood", [sx * x, -y], 0., sz - 0.022 + if arms { 0.24 } else { 0. }, l) }
     // The posts behind go up into the back and lean with it.
     for sx in [-1., 1.] {
-        s.block("Wood", [sx * x - l / 2., y - l / 2., 0.], [sx * x + l / 2., y + l / 2., sz], &Cut { bevel: 0.004, ..s.cut });
-        s.limb("Wood", &[[sx * x, y, sz - 0.002], [sx * x, y + 0.012, sz + 0.2], [sx * x, y + 0.055, h - 0.05]], &[[l, l], [l * 0.96, l * 0.94], [l * 0.88, l * 0.82]], 0.16, [0., 1., 0.]);
+        s.limb("Wood", &[[sx * x, y, 0.], [sx * x, y, sz * 0.55], [sx * x, y + 0.001, sz], [sx * x, y + 0.012, sz + 0.2], [sx * x, y + 0.055, h - 0.05]], &[[l, l], [l, l], [l, l], [l * 0.96, l * 0.94], [l * 0.88, l * 0.82]], 0.16, [0., 1., 0.]);
         s.on(at([sx * x, y + 0.0555, h - 0.052]), |s| s.turned("Wood", &[[0.017, 0.], [0.013, 0.008], [0.021, 0.016], [0.023, 0.026], [0.018, 0.037], [0.008, 0.044], [0.009, 0.049], [0., 0.055]], 18));
     }
     let i = x - l / 2. + 0.001;
@@ -112,7 +111,7 @@ fn chair_medieval(s: &mut Shop, p: &Piece, arms: bool) {
         rail(s, "Wood", [sx * x - 0.012, -iy, 0.10], [sx * x + 0.012, iy, 0.138], 1, [sx, 0., 0.]);
     }
     s.board("Wood", [-i, y - 0.011, sz - 0.085], [i, y + 0.011, sz - 0.022]);
-    rail(s, "Wood", [-i, -0.013, 0.108], [i, 0.013, 0.142], 0, [0., 0., 0.]);
+    rail(s, "Wood", [-x + 0.010, -0.012, 0.104], [x - 0.010, 0.012, 0.134], 0, [0., 0., 0.]);
     s.boards("Wood", [-w / 2. - 0.008, -d / 2. - 0.012, sz - 0.022], [w / 2. + 0.008, d / 2. - l - 0.002, sz + 0.004], 1, 3, 0.0025, 0.002);
     s.board("Wood", [-i, d / 2. - l, sz - 0.022], [i, d / 2. - 0.006, sz + 0.003]);
     // Its back: a crest cut to a bow, a rail, and turned spindles between.
@@ -131,7 +130,9 @@ fn chair_medieval(s: &mut Shop, p: &Piece, arms: bool) {
     }
     if arms {
         for sx in [-1., 1.] {
-            s.limb("Wood", &[[sx * x, y + 0.03, sz + 0.235], [sx * (x + 0.006), 0., sz + 0.232], [sx * (x + 0.004), -y - 0.055, sz + 0.222]], &[[0.040, 0.026], [0.052, 0.026], [0.062, 0.030]], 0.5, [0., 0., 1.]);
+            // Arms with a dip for the elbow, wide at the hand and rolled over.
+            s.limb("Wood", &[[sx * x, y + 0.03, sz + 0.240], [sx * (x + 0.008), y * 0.35, sz + 0.224], [sx * (x + 0.010), -y * 0.45, sz + 0.226], [sx * (x + 0.006), -y - 0.030, sz + 0.238], [sx * (x + 0.004), -y - 0.072, sz + 0.224]], &[[0.036, 0.026], [0.046, 0.026], [0.054, 0.027], [0.066, 0.031], [0.062, 0.032]], 0.55, [0., 0., 1.]);
+            s.on(turned([sx * (x + 0.004), -y - 0.070, sz + 0.216], [0., 90., 0.]), |s| s.turned("Wood", &[[0.012, -0.034], [0.020, -0.032], [0.0225, -0.028], [0.0225, 0.028], [0.020, 0.032], [0.012, 0.034]], 24));
         }
     }
 }
@@ -168,6 +169,14 @@ fn throne(s: &mut Shop, p: &Piece) {
     for k in 0..n {
         let (a, b) = (-i + 2. * i * k as f64 / n as f64 + if k > 0 { 0.022 } else { 0. }, -i + 2. * i * (k + 1) as f64 / n as f64 - if k + 1 < n { 0.022 } else { 0. });
         fielded(s, "Wood", [a, b0], [b, b1], y - 0.008, 0.012);
+        // A rose cut in each.
+        let m = [(a + b) / 2., b0 + (b1 - b0) * 0.60];
+        let q = (b - a) * 0.24;
+        s.on(turned([m[0], y - 0.0190, m[1]], [90., 0., 0.]), |s| {
+            s.turned("Wood", &[[q, -0.001], [q, 0.004], [q * 0.94, 0.007], [q * 0.86, 0.006], [q * 0.82, 0.002], [q * 0.80, -0.001]], 32);
+            for i in 0..8 { let a = TAU * i as f64 / 8.; let (c, d) = (a.cos(), a.sin()); s.limb("Wood", &[[c * q * 0.16, d * q * 0.16, 0.001], [c * q * 0.48, d * q * 0.48, 0.0035], [c * q * 0.76, d * q * 0.76, 0.0005]], &[[q * 0.10, 0.004], [q * 0.32, 0.007], [q * 0.12, 0.004]], 0.95, [0., 0., 1.]) }
+            s.turned("Wood", &[[q * 0.19, 0.001], [q * 0.18, 0.006], [q * 0.10, 0.009], [0., 0.0095]], 18);
+        });
     }
     let c = Pad { r: 0.022, crown: 0.028, bulge: 0.006, folds: 0.003, sag: 0.006, ..Pad::default() };
     s.pad("Leather", [-i + 0.004, -y - 0.012, sz - 0.008], [i - 0.004, y - l / 2. - 0.006, sz + 0.048], &c);
@@ -179,7 +188,10 @@ pub fn fielded(s: &mut Shop, mat: &'static str, lo: [f64; 2], hi: [f64; 2], y: f
     let e = ((hi[0] - lo[0]).min(hi[1] - lo[1]) * 0.16).min(0.045);
     if s.level() > 1 || e < 0.004 { s.board(mat, [lo[0], y, lo[1]], [hi[0], y + t, hi[1]]); return }
     let at = |by: f64, y: f64| -> Vec<D3> { vec![[lo[0] + by, y, lo[1] + by], [hi[0] - by, y, lo[1] + by], [hi[0] - by, y, hi[1] - by], [lo[0] + by, y, hi[1] - by]] };
-    s.shell(mat, &[at(0., y + t), at(0., y), at(e, y - t * 0.55), at(e + 0.0025, y - t * 0.95), at(e + 0.006, y - t * 0.95)]);
+    if s.level() > 0 { s.shell(mat, &[at(0., y + t), at(0., y), at(e, y - t * 0.55), at(e + 0.0025, y - t * 0.95), at(e + 0.006, y - t * 0.95)]); return }
+    // A bead along the frame, a step down, then the field that rises to its edge.
+    let b = e * 0.24;
+    s.shell(mat, &[at(0., y + t), at(0., y - t * 0.55), at(b * 0.45, y - t * 0.62), at(b, y - t * 0.20), at(b + 0.0008, y + t * 0.45), at(b + e, y - t * 0.15), at(b + e + 0.0010, y - t * 0.85), at(b + e + 0.006, y - t * 0.95)]);
 }
 
 fn settle(s: &mut Shop, p: &Piece) {
@@ -210,7 +222,7 @@ fn settle(s: &mut Shop, p: &Piece) {
     let m = Mover { name: "Seat".into(), at: [0., y - l / 2. - 0.01, sz], axis: [-1., 0., 0.], slides: false, most: 72. };
     s.moves(m, |s| s.boards("Wood", [-i, -d / 2. - 0.022, sz - 0.004], [i, y - l / 2. - 0.012, sz + 0.022], 1, 2, 0.002, 0.));
     let pad = Pad { r: 0.026, crown: 0.018, bulge: 0.008, folds: 0.005, tufts: vec![[-0.42, -0.08], [0.0, 0.06], [0.42, -0.07], [-0.21, 0.07], [0.21, -0.08]].into_iter().map(|t| [t[0] * w / 1.7, t[1]]).collect(), deep: 0.016, ..Pad::default() };
-    s.pad("Cloth", [-i + 0.01, -d / 2. - 0.004, sz + 0.022], [i - 0.01, y - l / 2. - 0.02, sz + 0.082], &pad);
+    s.pad("Cloth", [-i + 0.01, -d / 2. - 0.004, sz + 0.020], [i - 0.01, y - l / 2. - 0.02, sz + 0.092], &Pad { r: 0.026, crown: 0.020, bulge: 0.008, folds: 0.0050, sag: 0.016, pipe: Some("Cloth"), ..pad.clone() });
 }
 
 fn bench_plank(s: &mut Shop, p: &Piece) {
@@ -267,7 +279,7 @@ fn chair_modern(s: &mut Shop, p: &Piece) {
     s.limb("Wood", &[[-x - 0.022, y - 0.015, z + 0.01], [-x * 0.72, y + 0.062, z], [0., y + 0.098, z - 0.005], [x * 0.72, y + 0.062, z], [x + 0.022, y - 0.015, z + 0.01]], &[[0.026, 0.020], [0.030, 0.078], [0.022, 0.118], [0.030, 0.078], [0.026, 0.020]], 0.85, [0., 0., 1.]);
     let o = rr(2. * x - 0.03, 2. * y + 0.008, 0.055, s.seg(8));
     s.plate("Wood", &o, sz - 0.032, sz - 0.018, 0.004, 0.004);
-    s.pad("Cloth", [-x + 0.012, -y - 0.012, sz - 0.018], [x - 0.012, y - 0.004, sz + 0.032], &Pad { r: 0.024, crown: 0.016, bulge: 0.004, folds: 0.0012, sag: 0.004, pipe: Some("Cloth"), ..Pad::default() });
+    s.pad("Cloth", [-x + 0.012, -y - 0.012, sz - 0.018], [x - 0.012, y - 0.004, sz + 0.036], &Pad { r: 0.022, crown: 0.022, bulge: 0.006, folds: 0.0030, sag: 0.016, pipe: Some("Cloth"), ..Pad::default() });
 }
 
 fn lounge(s: &mut Shop, p: &Piece) {
@@ -309,10 +321,10 @@ fn sofa_modern(s: &mut Shop, p: &Piece) {
     let each = (x1 - x0) / n as f64;
     for k in 0..n {
         let (a, b) = (x0 + each * k as f64 + 0.003, x0 + each * (k + 1) as f64 - 0.003);
-        let sit = Pad { r: 0.05, crown: 0.026, bulge: 0.010, folds: 0.0045, sag: s.w.d.from(0.008, 0.022), pipe: Some("Cloth"), ..Pad::default() };
+        let sit = Pad { r: 0.036, crown: 0.030, bulge: 0.009, folds: 0.0030, sag: s.w.d.from(0.008, 0.022), pipe: Some("Cloth"), ..Pad::default() };
         s.pad("Cloth", [a, -d / 2. - 0.012, base + 0.125], [b, d / 2. - 0.20, base + 0.285], &sit);
         let tip = s.w.d.from(-1.5, 1.5);
-        s.on(turned([(a + b) / 2., d / 2. - 0.215, base + 0.285 + 0.215], [90. - 17., tip, 0.]), |s| s.pad("Cloth", [(a - b) / 2. + 0.004, -0.215, -0.075], [(b - a) / 2. - 0.004, 0.215, 0.075], &Pad { r: 0.07, crown: 0.040, bulge: 0.012, folds: 0.008, sag: 0., pipe: Some("Cloth"), ..Pad::default() }));
+        s.on(turned([(a + b) / 2., d / 2. - 0.205, base + 0.285 + 0.190], [90. - 15., tip, 0.]), |s| s.pad("Cloth", [(a - b) / 2. + 0.001, -0.222, -0.075], [(b - a) / 2. - 0.001, 0.222, 0.070], &Pad { r: 0.040, crown: 0.046, bulge: 0.007, folds: 0.0035, sag: 0., pipe: Some("Cloth"), ..Pad::default() }));
     }
     if n > 1 {
         // Two small ones thrown on it.
@@ -332,12 +344,12 @@ fn sofa_rolled(s: &mut Shop, p: &Piece) {
     for sx in [-1., 1.] { for sy in [-1., 1.] {
         s.on(at([sx * (w / 2. - 0.09), sy * (d / 2. - 0.10), 0.]), |s| s.turned("Wood", &[[0.012, 0.], [0.017, 0.006], [0.019, 0.03], [0.027, 0.06], [0.036, 0.085], [0.038, 0.10], [0.030, 0.112], [0.034, base - 0.008], [0.034, base + 0.01]], 22));
     } }
-    let f = Pad { r: 0.03, crown: 0.004, bulge: 0.006, folds: 0.004, ..Pad::default() };
+    let f = Pad { r: 0.03, crown: 0.003, bulge: 0.003, folds: 0.0008, ..Pad::default() };
     s.pad("Leather", [-w / 2. + 0.03, -d / 2. + 0.02, base], [w / 2. - 0.03, d / 2. - 0.02, base + 0.17], &f);
     // Arms: a board of upholstery with a roll on it, its front pleated to a button.
     for sx in [-1., 1.] {
         let x = sx * (w / 2. - arm * 0.55);
-        s.pad("Leather", [x - 0.055, -d / 2. + 0.045, base + 0.05], [x + 0.055, d / 2. - 0.05, 0.53], &Pad { r: 0.03, ..f.clone() });
+        s.pad("Leather", [x - 0.055, -d / 2. + 0.045, base + 0.05], [x + 0.055, d / 2. - 0.05, 0.53], &Pad { r: 0.022, bulge: 0., ..f.clone() });
         let r = 0.088;
         let zc = 0.555;
         let xc = x + sx * 0.022;
@@ -352,8 +364,8 @@ fn sofa_rolled(s: &mut Shop, p: &Piece) {
         });
         let ring: Vec<D3> = (0..34).map(|k| { let a = TAU * k as f64 / 34.; [xc + r * 0.97 * a.cos(), y0 - 0.0065, zc + r * 0.97 * a.sin()] }).collect();
         for (k, q) in ring.iter().enumerate() { if !(worn && matches!(k, 5 | 6 | 19)) { s.stud("Brass", *q, [0., -1., 0.], 0.0055, 0.003) } }
-        s.studs("Brass", &[[x - 0.042, y0 + 0.024, zc - r - 0.004], [x - 0.042, y0 + 0.024, base + 0.08]], 0.017, [0., -1., 0.], 0.0055);
-        s.studs("Brass", &[[x + 0.042, y0 + 0.024, zc - r - 0.004], [x + 0.042, y0 + 0.024, base + 0.08]], 0.017, [0., -1., 0.], 0.0055);
+        s.studs("Brass", &[[x - 0.031, y0 + 0.0255, zc - r - 0.006], [x - 0.031, y0 + 0.0255, base + 0.185]], 0.017, [0., -1., 0.], 0.0055);
+        s.studs("Brass", &[[x + 0.031, y0 + 0.0255, zc - r - 0.006], [x + 0.031, y0 + 0.0255, base + 0.185]], 0.017, [0., -1., 0.], 0.0055);
     }
     let (x0, x1) = (-w / 2. + arm + 0.012, w / 2. - arm - 0.012);
     // The back, deep buttoned in a diamond.
@@ -375,11 +387,22 @@ fn sofa_rolled(s: &mut Shop, p: &Piece) {
         s.on(turned([(a + b) / 2., -0.075, base + 0.255], [tip * 0.5, tip, 0.]), |s| s.pad("Leather", [(a - b) / 2., -d / 2. + 0.055, -0.085], [(b - a) / 2., d / 2. - 0.13, 0.085], &Pad { r: 0.045, crown: 0.034, bulge: 0.012, folds: 0.0085, sag, pipe: Some("Leather"), ..Pad::default() }));
     }
     if worn {
-        // Split open: foam that comes out, and a patch of tape over an old one.
-        let x = s.w.d.from(x0 + 0.12, x0 + each * 0.5);
-        let mut o: Vec<[f64; 2]> = (0..16).map(|k| { let a = TAU * k as f64 / 16.; let r = s.w.cut.from(0.72, 1.2); [0.075 * a.cos() * r, 0.022 * a.sin() * r] }).collect();
-        o.dedup();
-        s.on(turned([x, -d / 2. - 0.0285, base + 0.262], [90., 0., 4.]), |s| { s.plate("Foam", &o, -0.004, 0.0065, 0.004, 0.); });
+        // Split where knees rubbed it: the lips of the leather curl back, and the stuffing comes out.
+        let k = s.w.d.below(n) as f64;
+        let l = s.w.d.from(0.038, 0.062);
+        let x = x0 + each * (k + s.w.d.from(0.30, 0.68));
+        let slope = s.w.d.from(-14., 14.);
+        let up = base + 0.255 + s.w.d.from(-0.015, 0.018);
+        s.on(turned([x, -d / 2. - 0.0245, up], [0., slope, 0.]), |s| {
+            let open = |t: f64| (PI * t).sin().powf(0.7);
+            s.pad("Dark", [-l * 0.92, 0.0005, -0.0085], [l * 0.92, 0.012, 0.0085], &Pad { r: 0.005, crown: 0., bulge: 0., folds: 0., ..Pad::default() });
+            for i in 0..5 { let u = l * (i as f64 - 2.) * 0.33; let q = 0.0075 * open(0.5 + u / l * 0.48); let a = s.w.cut.from(-0.002, 0.002); s.pad("Foam", [u - l * 0.24, -0.0055 + a, -q], [u + l * 0.24, 0.010, q], &Pad { r: 0.006, crown: 0.002, bulge: 0.0015, folds: 0.0045, ..Pad::default() }) }
+            for up in [1., -1.] {
+                let mut bit = Vec::new();
+                for _ in 0..9 { bit.push(s.w.cut.from(-0.0016, 0.0016)) }
+                s.limb("Leather", &(0..9).map(|i| { let t = i as f64 / 8.; [l * (2. * t - 1.), -0.0030 - 0.0030 * open(t), up * (0.0015 + 0.0105 * open(t)) + bit[i]] }).collect::<Vec<D3>>(), &[[0.004, 0.003], [0.0085, 0.0045], [0.0095, 0.005], [0.0085, 0.0045], [0.004, 0.003]], 0.8, [0., 0., 1.]);
+            }
+        });
     }
 }
 
@@ -408,6 +431,9 @@ fn sofa_scifi(s: &mut Shop, p: &Piece) {
     let (x0, x1) = (-w / 2. + arm + 0.004, w / 2. - arm - 0.004);
     let side: Vec<[f64; 2]> = vec![[d / 2. - 0.24, 0.24], [d / 2., 0.24], [d / 2. + 0.0, h * 0.62], [d / 2. - 0.02, h - 0.05], [d / 2. - 0.06, h], [d / 2. - 0.115, h - 0.02]];
     s.on(turned([x0 - 0.002, 0., 0.], [90., 0., 90.]), |s| s.plate("Panel", &side, 0., x1 - x0 + 0.004, 0.010, 0.010));
+    s.soft_box("Dark", [x0 - 0.002, -d / 2. + 0.012, 0.247], [x1 + 0.002, d / 2. - 0.10, 0.300], 0.004, 0.004);
+    let lean = h - 0.42;
+    s.on(turned([0., d / 2. - 0.178, 0.395 + lean / 2.], [90. - 14.5, 0., 0.]), |s| s.soft_box("Dark", [x0 - 0.002, -lean / 2. - 0.02, -0.050], [x1 + 0.002, lean / 2. + 0.002, 0.012], 0.004, 0.004));
     let each = (x1 - x0) / n as f64;
     for k in 0..n {
         let (a, b) = (x0 + each * k as f64 + 0.006, x0 + each * (k + 1) as f64 - 0.006);
@@ -514,11 +540,11 @@ fn stool_scifi(s: &mut Shop, p: &Piece) {
     let m = Mover { name: "Seat".into(), at: [0., 0., h - 0.13], axis: [0., 0., 1.], slides: false, most: 360. };
     s.moves(m, |s| {
         s.turned("Dark", &[[0.05, h - 0.135], [0.062, h - 0.128], [r * 0.72, h - 0.082], [r * 0.86, h - 0.062]], 40);
-        let o = cut8(w, w, w * 0.29);
-        s.plate("Panel", &o, h - 0.070, h - 0.036, 0.007, 0.012);
-        let o = cut8(w - 0.04, w - 0.04, (w - 0.04) * 0.29);
-        s.plate("Cloth", &o, h - 0.036, h, 0.016, 0.);
-        s.on(turned([0., -r - 0.001, h - 0.053], [90., 0., 0.]), |s| s.plate("Glow", &rr(0.09, 0.005, 0.002, 3), 0., 0.002, 0., 0.));
+        // A round shell with a groove run round it, light in the groove, and a pad set into its rim.
+        let (a, b) = (h - 0.074, h - 0.024);
+        s.turned("Panel", &[[r * 0.70, a], [r * 0.90, a + 0.004], [r * 0.985, a + 0.014], [r, a + 0.021], [r * 0.968, a + 0.0225], [r * 0.968, a + 0.0275], [r, a + 0.029], [r, b - 0.008], [r * 0.985, b - 0.001], [r * 0.965, b], [r * 0.90, b - 0.004]], 56);
+        s.turned("Glow", &[[r * 0.970, a + 0.0225], [r * 0.976, a + 0.0235], [r * 0.976, a + 0.0265], [r * 0.970, a + 0.0275]], 56);
+        s.turned("Cloth", &[[r * 0.905, b - 0.008], [r * 0.915, h - 0.012], [r * 0.88, h - 0.003], [r * 0.80, h], [r * 0.40, h - 0.003], [r * 0.375, h - 0.0055], [r * 0.35, h - 0.003], [r * 0.15, h - 0.004], [0., h - 0.0045]], 56);
     });
 }
 
@@ -562,7 +588,7 @@ fn chair_scifi(s: &mut Shop, p: &Piece) {
     s.plate("Dark", &o, 0., 0.022, 0.005, 0.);
     let o = cut8(w * 0.60, d * 0.60, 0.08);
     s.plate("Panel", &o, 0.022, 0.036, 0.006, 0.);
-    for sx in [-1., 1.] { for sy in [-1., 1.] { s.on(at([sx * w * 0.255, sy * d * 0.255, 0.036]), |s| s.turned("Steel", &[[0.013, 0.], [0.013, 0.006], [0.011, 0.009], [0.006, 0.009], [0.006, 0.004]], 6)) } }
+    for sx in [-1., 1.] { for sy in [-1., 1.] { s.on(at([sx * w * 0.258, sy * d * 0.258, 0.0215]), |s| s.turned("Steel", &[[0.013, 0.], [0.013, 0.006], [0.011, 0.009], [0.006, 0.009], [0.006, 0.004]], 6)) } }
     s.turned("Dark", &[[0.075, 0.034], [0.062, 0.050], [0.048, 0.075], [0.046, 0.20], [0.052, 0.205], [0.052, 0.235], [0.046, 0.24], [0.046, 0.30]], 32);
     s.turned("Glow", &[[0.0525, 0.213], [0.0535, 0.215], [0.0535, 0.225], [0.0525, 0.227]], 32);
     let m = Mover { name: "Seat".into(), at: [0., 0., 0.30], axis: [0., 0., 1.], slides: false, most: 360. };
@@ -580,8 +606,7 @@ fn chair_scifi(s: &mut Shop, p: &Piece) {
             s.soft_box("Cloth", [sx * (wide / 2. + 0.026) - 0.023, -d / 2. + 0.145, sz + 0.199], [sx * (wide / 2. + 0.026) + 0.023, d / 2. - 0.11, sz + 0.212], 0.014, 0.007);
         }
         let c = Pad { r: 0.018, crown: 0.009, bulge: 0.002, folds: 0.0009, sag: 0.006, ..Pad::default() };
-        s.pad("Cloth", [-wide / 2. + 0.022, -d / 2. + 0.03, sz - 0.036], [wide / 2. - 0.022, -0.03, sz + 0.016], &c);
-        s.pad("Cloth", [-wide / 2. + 0.022, -0.02, sz - 0.036], [wide / 2. - 0.022, d / 2. - 0.125, sz + 0.014], &c);
+        s.pad("Cloth", [-wide / 2. + 0.022, -d / 2. + 0.03, sz - 0.036], [wide / 2. - 0.022, d / 2. - 0.125, sz + 0.016], &Pad { sag: 0.012, crown: 0.012, pipe: Some("Dark"), ..c.clone() });
         let (a, b) = ([d / 2. - 0.052, sz + 0.085], [d / 2. + 0.004, h - 0.045]);
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
         let tilt = (b[0] - a[0]).atan2(b[1] - a[1]).to_degrees();
@@ -615,6 +640,9 @@ fn office(s: &mut Shop, p: &Piece, style: &str) {
     s.moves(m, |s| {
         s.soft_box("Dark", [-0.09, -0.12, sz - 0.085], [0.09, 0.13, sz - 0.045], 0.02, 0.008);
         s.taper("Dark", &[[0.07, 0.02, sz - 0.062], [0.17, 0.01, sz - 0.064], [0.235, 0., sz - 0.068]], &|t| if t > 0.75 { 0.0085 } else { 0.0045 }, 10);
+        // The other lever, and the wheel under the front that sets how hard it leans.
+        s.taper("Dark", &[[-0.07, 0.06, sz - 0.062], [-0.17, 0.065, sz - 0.066], [-0.240, 0.070, sz - 0.074]], &|t| if t > 0.72 { 0.0105 } else { 0.0045 }, 10);
+        s.on(turned([0., -0.118, sz - 0.068], [90., 0., 0.]), |s| s.turned("Dark", &[[0.008, 0.], [0.008, 0.030], [0.020, 0.032], [0.023, 0.036], [0.023, 0.054], [0.020, 0.058], [0., 0.059]], 20));
         let sw = w * 0.76;
         let sd = d * 0.74;
         s.plate(shell, &rr(sw, sd, 0.09, s.seg(8)), sz - 0.046, sz - 0.028, 0.006, 0.008);
@@ -625,9 +653,11 @@ fn office(s: &mut Shop, p: &Piece, style: &str) {
         let bw = w * 0.70;
         s.on(turned([0., sd / 2. + 0.018, sz + 0.12 + bh / 2.], [90. - 9., 0., 0.]), |s| {
             let o = if sci { cut8(bw, bh, 0.07) } else { rr(bw, bh, 0.085, s.seg(8)) };
-            s.plate(shell, &o, -0.040, -0.022, 0.007, 0.008);
+            // It curves round who sits, and stands out where their back is hollow.
+            let (bow, lumbar) = (0.045, 0.020);
+            if sci { s.plate(shell, &o, -0.040, -0.022, 0.007, 0.008) } else { s.pad(shell, [-bw / 2., -bh / 2., -0.041], [bw / 2., bh / 2., -0.018], &Pad { r: 0.011, crown: 0., bulge: 0., folds: 0., bow, lumbar, ..Pad::default() }) }
             if sci { for i in 0..3 { let (a, b) = (-bh / 2. + 0.02 + (bh - 0.04) * i as f64 / 3., -bh / 2. + 0.02 + (bh - 0.04) * (i + 1) as f64 / 3.); s.pad(soft, [-bw / 2. + 0.03, a + 0.004, -0.024], [bw / 2. - 0.03, b - 0.004, 0.022], &Pad { r: 0.016, crown: 0.008, bulge: 0.002, folds: 0.001, ..Pad::default() }) } }
-            else { s.pad(soft, [-bw / 2. + 0.008, -bh / 2. + 0.008, -0.024], [bw / 2. - 0.008, bh / 2. - 0.008, 0.030], &Pad { r: 0.026, crown: 0.016, bulge: 0.004, folds: if style == "worn" { 0.005 } else { 0.002 }, pipe: Some(soft), ..Pad::default() }) }
+            else { s.pad(soft, [-bw / 2. + 0.008, -bh / 2. + 0.008, -0.024], [bw / 2. - 0.008, bh / 2. - 0.008, 0.030], &Pad { r: 0.024, crown: 0.016, bulge: 0.003, folds: if style == "worn" { 0.004 } else { 0.0015 }, pipe: Some(soft), bow, lumbar, ..Pad::default() }) }
         });
         for sx in [-1., 1.] {
             let x = sx * (sw / 2. + 0.028);
