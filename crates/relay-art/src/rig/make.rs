@@ -829,8 +829,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 sways.push(made.map_err(|e| fault(&p.span, e))?);
                 sway_of[k] = sways.len() as u32;
             }
+            let most = if worn[k].is_some() { super::dress::SHARES } else { 4 };
             for (v, w) in own.into_iter().zip(weights) {
-                skin[v] = hang_on(super::dress::few(w.into_iter().filter(|(_, x)| *x > 0.004).collect(), 4, &back), 4);
+                skin[v] = hang_on(super::dress::few(w.into_iter().filter(|(_, x)| *x > 0.004).collect(), most, &back), most);
             }
             hung[k] = true;
         }
@@ -842,11 +843,13 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
         // The inner side of a garment faces the body: what covers it is behind it.
         let sides: Vec<bool> = m.u32s("worn").map_or_else(|| vec![false; m.faces()], |w| w.iter().zip(&part).map(|(w, p)| *w == 1 && worn[*p as usize].is_some()).collect());
         let turned = |t: usize| if sides[t] { -1f32 } else { 1. };
-        for (i, _) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
+        for (i, w) in r.parts.iter().enumerate().filter(|(_, w)| w.hide) {
             let k = (first + i) as u32;
             if let Some(sewn) = &worn[k as usize] {
-                // What swings shows what is under it now and then.
-                let low = swing_of[i].map_or(f32::MIN, |_| super::swing::hips(sewn, &f).0 - 0.05);
+                // What swings shows what is under it now and then, and so does the tail of a shirt as a thigh comes up out from under it:
+                // what of that is never seen in the clips goes later (`hide`). Trousers go with the legs in them.
+                let legs = crate::cloth::kind(&w.part.shape).is_some_and(|n| n == "trousers" || n == "shorts");
+                let low = if swing_of[i].is_some() || !legs { super::swing::hips(sewn, &f).0 - 0.05 } else { f32::MIN };
                 // And a hood shows the neck, down to where it stands on the shoulders, from below the chin.
                 let high = if falls(i).is_some_and(|f| matches!(&f.cut, Cut::Wear(w) if w.hood)) { bone(&f, "neck_01").map_or(f32::MAX, |j| g[j].t[2] - 0.06) } else { f32::MAX };
                 let kept = |m: &Mesh, t: usize| m.face_verts(t).iter().any(|v| !(low..high).contains(&m.positions[*v as usize][2]));
@@ -888,7 +891,8 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 skin.par_iter_mut().zip(&mesh.positions[..]).enumerate().filter(|(v, _)| own.is_none_or(|o| o[*v])).for_each(|(_, (h, p))| if let Some((w, much)) = one.on.holds(*p) {
                     let mut all: Vec<(u16, f32)> = h.iter().map(|x| (x.0, x.1 * (1. - much))).collect();
                     for (j, x) in w { match all.iter_mut().find(|y| y.0 == j) { Some(y) => y.1 += x * much, None => all.push((j, x * much)) } }
-                    *h = hang_on(all, 4);
+                    let most = h.iter().filter(|x| x.1 > 0.).count().max(4);
+                    *h = hang_on(all, most);
                 });
                 let to: Vec<V3> = mesh.positions.par_iter().enumerate().map(|(v, p)| if own.is_none_or(|o| o[v]) { one.on.pressed(*p) } else { *p }).collect();
                 if to != mesh.positions[..] { mesh.positions = Arc::new(to) }

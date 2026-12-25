@@ -14,6 +14,10 @@ use relay_mesh::Mesh;
 
 type Weights = Vec<(u16, f32)>;
 
+/// Bones a point of cloth hangs on at most. Skin does with four; cloth goes over from one leg to the other, or from a chain of its
+/// own to the next, where points side by side each have others of them if they may have but four, and it parts there.
+pub(super) const SHARES: usize = super::HANGS;
+
 /// How far off what is under it a cloth starts to hang by itself, and where it does so wholly.
 const NEAR: f32 = 0.012;
 const FAR: f32 = 0.09;
@@ -47,7 +51,7 @@ fn found(m: &Mesh, sewn: &Sewn, under: &Figure, f: &Figure) -> (Vec<Weights>, Ve
     }
     if let Some(r) = &sewn.ride {
         // Folds go along with the smooth sheet they stand on, and that hangs as a garment does.
-        let (few, own) = (Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: sewn.fabric, t: sewn.t, ..Default::default() }, |w: &[Weights]| -> Vec<super::Hang> { ridden(&r.with(), w).into_iter().map(|w| hang(most(w, 4))).collect() });
+        let (few, own) = (Sewn { points: r.at.iter().map(|p| (*p, r.arm)).collect(), tris: r.tris.clone(), held: r.held.clone(), fabric: sewn.fabric, t: sewn.t, ..Default::default() }, |w: &[Weights]| -> Vec<super::Hang> { ridden(&r.with(), w).into_iter().map(|w| hang(most(w, SHARES))).collect() });
         let sheet = tried(&few, self::sheet(&few, under, f, false), under, f);
         let whole = Figure { mesh: Mesh::from_triangles(sewn.points.iter().map(|p| p.0).collect(), &sewn.tris), skin: own(&sheet), ..Default::default() };
         return (sewn_on(m, &whole, sewn.t), sheet);
@@ -386,7 +390,7 @@ fn tried(sewn: &Sewn, mut w: Vec<Weights>, under: &Figure, f: &Figure) -> Vec<We
     // One trouser leg is not asked more than that: where it lies on the other it would take that one's bones, and be a web between them.
     let sleeved = !arms.is_empty();
     for turn in 0..if sleeved { TURNS } else { 6 } {
-        w.iter_mut().for_each(|w| *w = few(std::mem::take(w), 4, &back));
+        w.iter_mut().for_each(|w| *w = few(std::mem::take(w), SHARES, &back));
         let next: Vec<Option<Weights>> = (0..pts.len()).into_par_iter().with_min_len(64).map(|v| {
             // Where each pose would have it.
             let goals: Vec<(V3, bool)> = poses.iter().map(|p| {
@@ -511,19 +515,19 @@ pub(super) fn most(mut w: Weights, n: usize) -> Weights {
     w
 }
 
-/// The four shares that weigh most, each less the fifth: then one that comes in as another goes out
+/// The `n` shares that weigh most, each less the next: then one that comes in as another goes out
 /// does so from nothing, and the cloth has no step there. The bigger shares are made a little bigger
-/// first: where five weigh nearly alike, what is left of them after that is all noise, and points
+/// first: where one more than `n` weigh nearly alike, what is left of them after that is all noise, and points
 /// stand out of the cloth.
-pub(super) fn four(mut w: Weights) -> Weights {
+pub(super) fn less(mut w: Weights, n: usize) -> Weights {
     w.iter_mut().for_each(|x| x.1 = x.1.powf(1.2));
     w.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    if let Some(next) = w.get(4).map(|x| x.1) {
-        // Five alike would leave nothing.
+    if let Some(next) = w.get(n).map(|x| x.1) {
+        // All alike would leave nothing.
         let less = next.min(w[0].1 * 0.98);
         w.iter_mut().for_each(|x| x.1 = (x.1 - less).max(0.));
     }
-    most(w, 4)
+    most(w, n)
 }
 
 /// The points round each point of a sheet.

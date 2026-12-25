@@ -221,7 +221,7 @@ f.egg(at, r or (x, y, z), rot, bone, melt, mat, hollow, both)     hollow=True me
   melt: how far round they run into each other; small for fingers (.006), large for hips (.05). A muscle moves with
   bone=, or the bone it starts from, so give a back several. Reach past a joint a little; thin gaps between parts melt shut.
 f.grow(cell, soft=1, tris=14000)
-Weights are automatic, sum to one, four bones at most a point.
+Weights are automatic, sum to one, four bones at most a point, eight in cloth.
 f.add(solid, mat, at, rot, bone, both)     worn or held. at="grip_r": it rides that bone, made at the origin and set
   there, turned as the socket is, just as a game would hang it. At a point:
   it moves as the skin under it does (bone="body"); bone="hand_r" fixes it to one; bone="auto" takes the nearest bones

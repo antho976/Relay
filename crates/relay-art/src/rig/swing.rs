@@ -4,6 +4,7 @@
 //! plays the rest of the clip. The bones hang in chains from the body, so an engine that moves
 //! cloth itself can take them over.
 
+use super::dress::SHARES;
 use super::fit::{Wish, MOST};
 use super::math::{between, norm, qmul, turn, Trs, Q};
 use super::{blend, globals, hang, hang_on, Clip, Figure, Hang, Joint};
@@ -885,7 +886,7 @@ impl Swung {
                 for (j, x) in w {
                     match all.iter_mut().find(|a| a.0 == j) { Some(a) => a.1 += x * s, None => all.push((j, x * s)) }
                 }
-                f.skin[v] = hang_on(all.into_iter().filter(|x| x.1 > 0.004).collect(), 4);
+                f.skin[v] = hang_on(all.into_iter().filter(|x| x.1 > 0.004).collect(), SHARES);
             }
         }
         f.chains.extend(self.chains.iter().cloned());
@@ -1423,7 +1424,7 @@ fn weighed(f: &Figure, sheet: &Figure, (free, over, long): (&[f32], f32, f32), p
             let all = from.clone();
             settle(&mut from, &wish, some.len() as f64 * HOLD);
             // Then with the four it has most of.
-            from = super::dress::most(from, 4);
+            from = super::dress::most(from, SHARES);
             let few = wish.of(&from.iter().filter_map(|x| all.iter().position(|a| a.0 == x.0)).collect::<Vec<_>>());
             settle(&mut from, &few, some.len() as f64 * HOLD * 0.3);
             // Where it starts to hang it goes over from the body's own.
@@ -1440,7 +1441,7 @@ fn weighed(f: &Figure, sheet: &Figure, (free, over, long): (&[f32], f32, f32), p
         // Neighbours alike, so nothing creases between them.
         let keep: Vec<f32> = free.iter().map(|f| if *f > 0. { 30. } else { 1e6 }).collect();
         fit.w = super::dress::held(&near, std::mem::take(&mut fit.w), &keep, 3);
-        fit.w.iter_mut().for_each(|w| *w = super::dress::four(std::mem::take(w)));
+        fit.w.iter_mut().for_each(|w| *w = super::dress::less(std::mem::take(w), SHARES));
     }
     let (sum, count) = moved.iter().zip(&some).map(|(own, (c, i))| {
         let got = fit.at(rest, &runs[*c].by[*i], own);
@@ -1505,15 +1506,21 @@ fn cleared(near: &[Vec<u32>], rest: &[V3], fit: &mut Fitted, new: &[f32], poses:
             }
             let (all, hold) = (from.clone(), some.len() as f64 * 1e-7);
             settle(&mut from, &wish, hold);
-            from = super::dress::most(from, 4);
+            from = super::dress::most(from, SHARES);
             let few = wish.of(&from.iter().filter_map(|x| all.iter().position(|a| a.0 == x.0)).collect::<Vec<_>>());
             settle(&mut from, &few, hold);
             from.retain(|x| x.1 > 1e-3);
-            super::dress::most(from, 4)
+            super::dress::most(from, SHARES)
         }).collect();
         look = of.iter().map(|x| x.0).collect();
         done.extend(&look);
         look.iter().zip(got).for_each(|(v, w)| fit.w[*v] = w);
+        // Each was asked by itself, and its neighbour's answer may be of other bones: what is between them would stand out in shards.
+        let mut hot = vec![0f32; rest.len()];
+        look.iter().for_each(|v| hot[*v] = 1.);
+        for _ in 0..4 { hot = (0..hot.len()).into_par_iter().map(|v| near[v].iter().map(|i| hot[*i as usize] * 0.7).fold(hot[v], f32::max)).collect() }
+        let keep: Vec<f32> = hot.iter().map(|h| if *h > 0.2 { 0.15 } else { 1e6 }).collect();
+        fit.w = super::dress::held(near, std::mem::take(&mut fit.w), &keep, 12).into_iter().map(|w| super::dress::less(w, SHARES)).collect();
     }
     done
 }
@@ -1561,7 +1568,7 @@ fn boned(f: &Figure, s: &Sway, w: Weighed, runs: &[Arc<Run>]) -> Boned {
     // Evened out over it: by the few points it was moved by it would go in steps.
     let beside = super::dress::round(&whole.tris().collect::<Vec<_>>(), whole.vertices());
     let keep: Vec<f32> = with.iter().map(|w| if w.iter().all(|(k, _)| free[*k as usize] > 0.) { 0.1 } else { 1e6 }).collect();
-    let fine = super::dress::held(&beside, all(&|k| fit.w[k].clone()), &keep, if *folded { 0 } else { 6 }).into_iter().map(super::dress::four).collect();
+    let fine = super::dress::held(&beside, all(&|k| fit.w[k].clone()), &keep, if *folded { 0 } else { 6 }).into_iter().map(|w| super::dress::less(w, SHARES)).collect();
     let mut full = Fitted { middle: Vec::new(), above: Vec::new(), w: fine, body };
     let mut new: Vec<f32> = with.iter().map(|w| (w.iter().map(|(k, x)| x * new[*k as usize]).sum::<f32>() * 4.).min(1.)).collect();
     let every = &whole.positions[..];
