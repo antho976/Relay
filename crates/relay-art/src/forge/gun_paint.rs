@@ -190,7 +190,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     let look = |seed: u32| Look { wear: w, dirt: 0.10 + 0.4 * w, age: 0.10 + 0.4 * w, seed: g.seed.wrapping_add(seed), rust: Some(0.), ..Look::default() };
     // What the finish is on steel (its tone, shine and how much of a metal it looks), on bare parts, and on what is moulded.
     let (steel, bare, poly) = match g.finish.as_str() {
-        "blued" => (("#41464f", 0.27, 0.95), "#a4a6a9", "#303133"),
+        "blued" => (("#40444b", 0.27, 0.95), "#a4a6a9", "#303133"),
         // As old as it is, no shop's shine is left on it.
         "steel" if g.kind == "flintlock" => (("#84837f", 0.37, 1.), "#93928e", "#303133"),
         "steel" => (("#a2a4a6", 0.30, 1.), "#bcbdbe", "#303133"),
@@ -251,9 +251,25 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             "Bright" => { let mut v = o.bright(h(bare), 0.28, 0.12); v.splice(1..1, engraved(g)); v }
             "Polymer" => polymer(false),
             "Rubber" => rubber(false),
-            "Wood" => wood(panels(g)),
+            "Wood" => {
+                let mut v = wood(panels(g));
+                // Two hundred years of hands and oil: dark by the metal and in the grain, dented here and there.
+                if g.kind == "flintlock" {
+                    let old = (Field::Ao(0.03).turned().step(0.10, 0.75) * 0.9 + (o.cloud(0.028, 70) + Field::Num(-0.42)) * 1.1).step(0.10, 1.05);
+                    v.push(Layer { color: Some(Paint::One(h("#21130a"))), mask: Some(old * (0.30 + 0.75 * w)), ..Layer::default() });
+                    let dent = o.cloud(0.0075, 71).step(0.80 - 0.05 * w, 0.90);
+                    v.push(Layer { color: Some(Paint::One(h("#1b0f08"))), height: Some(dent.clone() * -1.8e-4), mask: Some(dent * 0.4), ..Layer::default() });
+                }
+                v
+            }
             "Ivory" => ivory(None),
             "Grip" => match g.grip.as_str() { "rubber" => rubber(true), "wood" => wood(grip.clone()), "ivory" => ivory(grip.clone()), _ => polymer(true) },
+            "Brass" if g.kind == "flintlock" => {
+                let mut v = o.bright(h("#a5834f"), 0.31, 0.);
+                // Gone brown where nothing rubs it.
+                v.push(Layer { color: Some(Paint::One(h("#4a3416"))), rough: Some(Field::Num(0.55)), mask: Some((Field::Ao(0.018).turned().step(0.12, 0.8) * 0.8 + (o.cloud(0.016, 72) + Field::Num(-0.45)) * 1.2).step(0.1, 1.) * (0.25 + 0.7 * w)), ..Layer::default() });
+                v
+            }
             "Brass" => o.bright(h("#b5905a"), 0.27, 0.),
             "Mark" => vec![o.coat(h("#e9e8e0"), 0.5, 0., 60)],
             "Dark" => vec![Layer { color: Some(Paint::One(h("#08080a"))), rough: Some(Field::Num(0.85)), metal: Some(Field::Num(0.)), ..Layer::default() }],

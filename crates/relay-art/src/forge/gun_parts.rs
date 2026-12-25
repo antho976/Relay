@@ -150,7 +150,20 @@ impl Bench {
                 let l: Vec<Ring> = (1..n - 1).map(|i| { let r = rings[i]; let (sn, c) = r.lean.to_radians().sin_cos(); Ring { at: [r.at[0] + c * r.long * k, s * (r.wide + 1.0), r.at[2] + sn * r.long * k], long: w, wide: 1.7, square: 2., lean: r.lean, egg: 0. } }).collect();
                 Bench { fine: Fine { loft: if self.fine.seg > 1 { 12 } else { 8 }, ..self.fine }, ..Bench::new("game") }.loft(&l, [1., 0.])
             };
-            cut(body, [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect())
+            let mut t: Vec<Shape> = [1., -1.].iter().flat_map(|s| [line(0.36, 1.9, *s), line(-0.30, 1.9, *s)]).collect();
+            // A moulded one has ribs to pull it by between them, low down.
+            if mat == "Polymer" { for i in 0..5 {
+                let (at, k) = ((n - 1) as f64 * (0.60 + 0.075 * i as f64), 0.);
+                let (a, f) = (rings[at as usize], at.fract());
+                let b = rings[(at as usize + 1).min(n - 1)];
+                let mid = |p: f64, q: f64| p + (q - p) * f;
+                let (c, z, l) = (mid(a.at[0], b.at[0]), mid(a.at[2], b.at[2]), mid(a.long, b.long));
+                for s in [1., -1.] {
+                    let y = if s > 0. { [a.wide - 0.9, 40.] } else { [-40., 0.9 - a.wide] };
+                    t.push(swung(self.block([c + l * (k - 0.21), y[0], z - 1.3], [c + l * (k + 0.27), y[1], z + 1.3], 0.), [c, 0., z], 1, -mid(a.lean, b.lean)));
+                }
+            } }
+            cut(body, t)
         } else { body };
         self.rubbed("magazine", mat, 0.35, body);
         let last = rings[n - 1];

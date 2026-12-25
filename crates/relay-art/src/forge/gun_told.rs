@@ -18,13 +18,15 @@ detail; still= adds the same gun at rest as an asset with box collision. All wor
   clips    ["fire", "reload", "inspect"]   size  pixels of its pictures, 1024 (the three for one hand) or 2048   lods  [.5, .2]
 Bones (the root is "gun"): trigger on all; pistol slide barrel hammer magazine; revolver crane cylinder shells ejector hammer; rifle, smg, sniper
   bolt magazine; shotgun barrel (it breaks open) lever shells; flintlock hammer frizzen rod; scifi bolt vent magazine; a bipod is its own.
-Sockets: grip_main grip_off (the other hand) muzzle eject aim mount_sight mount_muzzle mount_under mount_side sling_front sling_back, those it has.
+Sockets: grip_main grip_off (the other hand) finger (on the trigger) muzzle eject aim mount_sight mount_muzzle mount_under mount_side sling_front sling_back, those it has.
 More clips are keys on those bones: f.clip("Empty", .4).key("slide", 0).key("slide", .1, at=(0, .036, 0)); a part moves back along +Y.
 Its origin is where the right hand closes on the grip; muzzle to -Y, up +Z, its left to +X.
 
 g = forge.gun("revolver", grip="ivory")   the same as a kit that does not move: a.add(g); a.texture(forge.paint(g)); a.done()
-In a hand, on a figure with a body: f.socket("grip_r", "hand_r"); f.add(g, at="grip_r"); f.grip("hand_r", kind="pistol", axis=(0, .3, .95),
-roll=50); its texture() takes forge.paint(g)'s materials beside its own. In a game, hang SK_ at the hand by its origin.
-Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear, those it has. Glass, Dot and Glow stay
+In a hand, on a figure with a body: f.socket("grip_r", "hand_r"); f.add(g, at="grip_r"); f.grip("hand_r", g); f.grip("hand_l", g). The first has
+its grip, the finger on the trigger and the barrel straight ahead; the other what is ahead of it. Its texture() takes forge.paint(g)'s materials
+beside its own. In a game, hang SK_ at the hand by its origin.
+Its numbers and signs are made up, by the seed; wear leaves soot at the muzzle.
+Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear Stone, those it has. Glass, Dot and Glow stay
 materials of their own, so a game can see through the one and light the others.
 "#;

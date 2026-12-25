@@ -85,7 +85,11 @@ impl Bench {
                     let y = |d: f64| if s > 0. { [18.6 - d, 30.] } else { [-30., -18.6 + d] };
                     // Drawn in toward its foot, with a long hollow along the tube.
                     tools.push(self.mill(&[[a + 4., z - 19., 0.], [e - 4., z - 22., 0.], [e - 4., z - 120., 0.], [a + 4., z - 120., 0.]], &[], y(5.6), 0.));
-                    tools.push(self.mill(&[[a - 12., z + 8., 4.], [e + 26., z + 8., 4.], [e + 26., z - 6., 4.], [a - 12., z - 6., 4.]], &[], y(1.8), 0.));
+                    tools.push(self.mill(&[[a - 12., z + 8., 4.], [e + 46., z + 8., 4.], [e + 46., z - 6., 4.], [a - 12., z - 6., 4.]], &[], y(1.8), 0.));
+                    // Ribs where a cheek and a shoulder have it, and a hole for a strap's pin.
+                    for i in 0..5 { let x = e + 12. + i as f64 * 6.; tools.push(self.mill(&[[x, z + 6.4, 0.], [x + 2.4, z + 6.4, 0.], [x + 2.4, z - 4.4, 0.], [x, z - 4.4, 0.]], &[], y(2.8), 0.)) }
+                    for i in 0..4 { let v = z - 34. - i as f64 * 9.; tools.push(self.mill(&[[e + 6., v, 0.], [e + 20., v, 0.], [e + 20., v - 2.6, 0.], [e + 6., v - 2.6, 0.]], &[], y(7.), 0.)) }
+                    tools.push(self.rod([e + 60., s * 12.6, z + 1.], if s > 0. { To::Left } else { To::Right }, 4.6, 20., 0.));
                     tools.push(self.flat(&[[e + 60., s * 20., 0.], [a + 4., s * 15.4, 0.], [a + 4., s * 40., 0.], [e + 60., s * 40., 0.]], &[], [z - 60., z + 60.], 0.));
                 }
                 self.rubbed("gun", hard, 0.45, cut(body, tools));

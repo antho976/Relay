@@ -250,7 +250,11 @@ pub fn flintlock(g: &Gun, b: &mut Bench) -> Mounts {
     b.rubbed("gun", "Brass", 0.6, bead);
     // ---- brass: the cap over the bulb, the bow, the pipes of the rod, a nose, a shield over the wrist
     let end = rings[rings.len() - 1];
-    let cap = b.loft(&[Ring { at: [end.at[0] + 1.2, 0., end.at[2] + 6.], ..end.out(0.6) }, Ring { at: [end.at[0] - 0.6, 0., end.at[2] - 2.], ..end.out(1.2) }, Ring { at: [end.at[0] - 1.8, 0., end.at[2] - 7.5], long: 17.4, wide: 14.4, ..end }, Ring { at: [end.at[0] - 2.4, 0., end.at[2] - 10.5], long: 9., wide: 8., ..end }], [0.7, 2.]);
+    // Round under, as deep as it takes to look cast.
+    let mut under = vec![Ring { at: [end.at[0] + 1.2, 0., end.at[2] + 6.], ..end.out(0.6) }];
+    let n = if b.fine.seg > 1 { 12 } else { 6 };
+    for i in 0..n { let (s, c) = (i as f64 / n as f64 * 80f64.to_radians()).sin_cos(); let e = end.out(1.3); under.push(Ring { at: [end.at[0] - 0.4 - 2. * s, 0., end.at[2] - 0.5 - 10. * s], long: e.long * c, wide: e.wide * c, ..e }) }
+    let cap = b.loft(&under, [0.7, 0.4]);
     b.rubbed("gun", "Brass", 0.8, cap);
     let nose = b.loft(&[ring([fore - 7., -9.3], 7., 11., 2.6, 90.), ring([fore + 2., -9.3], 6.8, 10.8, 2.6, 90.)], [0.5, 2.]);
     b.rubbed("gun", "Brass", 0.6, cut(nose, vec![b.turned(&[[0., 0.], [9.9, 0.], [9.9, l], [0., l]], [0., 0., 0.4], To::Ahead), b.block([0., -30., 0.4], [l, 30., 30.], 0.)]));

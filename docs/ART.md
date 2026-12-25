@@ -478,6 +478,10 @@ along lines, with every corner of it laid out flat as it is drawn, so ornament a
   joints and what a thumb works: an edge there is polished first and then bare, one that nothing touches keeps its coat, so no edge is outlined.
   Small working parts and sights are `Gear`, black on any finish. What the hand holds is a material of its own (`Grip`) with points to hold it by, dark
   between them; a shotgun's body has scrolls cut into it (`tex::orn`). Glass, the dot and what glows stay materials of their own.
+  Numbers and signs (`gun_mark.rs`) are letters of 5 by 7 traced to outlines and struck in last, on a named place of one material: made up by the seed.
+- **A hand on a gun** is `f.grip("hand_r", g)`: `Ask.trigger` gives `rig/grip.rs` a point to reach, so the barrel goes straight ahead of the hand, the
+  index finger is solved to the point by least squares (joints in their reach) and the others close under the bow. The same words for the other hand take
+  what is ahead, palm to it. Nothing else a hand holds goes this way: without a trigger the grip is what it was, byte for byte.
 - **Said when it is left out** (`loose.rs`): `unfastened` is a sheet of metal that lies on something larger with no nail, rivet, screw or small part near.
 - **Where it wears.** What a hand holds, a chape that drags and the lip of a hasp say so in a point layer (`mark:use`), which the ready materials wear
   first; an edge in the shelter of something else wears last.

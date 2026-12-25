@@ -93,13 +93,13 @@ fn a_word_it_does_not_know_is_told() {
 #[test]
 fn its_parts_move_on_their_own_bones() {
     let want: &[(&str, &[&str])] = &[
-        ("pistol", &["slide", "barrel", "trigger", "hammer", "magazine"]), ("revolver", &["crane", "cylinder", "shells", "trigger", "hammer"]), ("rifle", &["bolt", "trigger", "magazine"]), ("shotgun", &["barrel", "shells", "lever", "trigger"]),
+        ("pistol", &["slide", "barrel", "trigger", "hammer", "magazine"]), ("revolver", &["crane", "cylinder", "shells", "ejector", "trigger", "hammer"]), ("rifle", &["bolt", "trigger", "magazine"]), ("shotgun", &["barrel", "shells", "lever", "trigger"]),
         ("smg", &["bolt", "trigger", "magazine"]), ("sniper", &["bolt", "trigger", "magazine"]), ("flintlock", &["hammer", "frizzen", "rod", "trigger"]), ("scifi", &["bolt", "vent", "trigger", "magazine"]),
     ];
     for (k, parts) in want {
         let f = moves(&format!("'{k}'"));
         let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap_or_else(|| panic!("{k} has no {n}"));
-        for n in ["gun", "grip_main", "grip_off", "muzzle", "eject"] { at(n); }
+        for n in ["gun", "grip_main", "grip_off", "finger", "muzzle", "eject"] { at(n); }
         assert_eq!(f.clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Fire", "Reload", "Inspect"], "{k}");
         // Each has skin of its own.
         for n in *parts { let j = at(n) as u16; assert!(f.skin.iter().any(|h| h[0].0 == j && h[0].1 > 0.99), "{k}: nothing hangs on {n}") }
@@ -147,4 +147,23 @@ fn it_is_painted_the_same_each_time_and_by_its_words() {
     let (a, b) = (one("seed=1"), one("seed=1"));
     assert!(a == b, "the same bytes each time");
     assert!(a != one("seed=2") && a != one("finish='gold'") && a != one("wear='old'"));
+}
+
+#[test]
+fn a_hand_has_its_trigger_and_points_it_ahead() {
+    for k in KINDS {
+        for (one, other) in [("hand_r", "hand_l"), ("hand_l", "hand_r")] {
+            let src = format!("g = forge.gun('{k}')\nf = Figure('SK_X')\nf.human(tris=12000)\nf.socket('grip_x', '{one}')\nf.add(g, at='grip_x')\nf.grip('{one}', g)\nf.grip('{other}', g)\nf.done()\n");
+            let f = Engine::default().recipe("t.star", &src).and_then(|r| Engine::default().figures(None, &r, &[])).unwrap_or_else(|e| panic!("{k}: {e}")).into_iter().next().unwrap().figure;
+            assert_eq!(f.holds.len(), 2, "{k} {one}");
+            let index = f.holds[0].on.as_ref().unwrap().grip.off[1].unwrap();
+            assert!(index[0].max(index[1]) < 0.003, "{k} {one}: the finger is {index:?} m off the trigger");
+            // Straight ahead of the hand, not aside: a wrist that leans may point it down.
+            let at = |n: &str| f.joints.iter().position(|j| j.name == n).unwrap();
+            let hand = relay_art::rig::hand::Hand::of(&f, one, &[]).unwrap();
+            let r = globals(&f.joints, &relay_art::rig::holds::standing(&f))[at("grip_x")].r;
+            let aside = relay_art::rig::math::turn(r, [0., -1., 0.]).iter().zip(hand.palm).map(|(a, b)| a * b).sum::<f32>().abs().asin().to_degrees();
+            assert!(aside < 2., "{k} {one}: the barrel goes {aside} degrees aside");
+        }
+    }
 }
