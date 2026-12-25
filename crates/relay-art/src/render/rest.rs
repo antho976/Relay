@@ -5,6 +5,9 @@ use crate::hull::sound_hull;
 use relay_mesh::math::{add, cross, dot, len, sub, unit, Xf, V3};
 use relay_mesh::Mesh;
 
+/// What falls when it is tipped by less than three degrees does not stand: a sword on the tip of its guard.
+const TIPS: f32 = 0.05;
+
 /// The middle of its weight: of what it holds, or of its skin when it does not close.
 fn heart(m: &Mesh, at: &[V3]) -> V3 {
     let (mut v, mut s, mut a, mut t) = (0f64, [0f64; 3], 0f64, [0f64; 3]);
@@ -46,17 +49,23 @@ pub fn down(m: &Mesh, put: &Xf, rot: V3) -> Option<Xf> {
     let (hull, tris) = sound_hull(&at)?;
     let heart = heart(m, &at);
     let size = hull.iter().map(|p| len(sub(*p, heart))).fold(0f32, f32::max);
-    let mut best: Option<(f32, V3)> = None;
+    // One that its weight is well inside of; of a thing that is nowhere so, a sword that balances at its guard, the best it has.
+    let (mut best, mut firm): (Option<(f32, V3)>, Option<(f32, V3)>) = (None, None);
     for t in &tris {
         let [a, b, c] = t.map(|v| hull[v as usize]);
         let n = cross(sub(b, a), sub(c, a));
         if len(n) < size * size * 1e-7 { continue }
         let n = unit(n);
-        if holds(&hull, heart, n, size * 1e-3) < size * 0.004 { continue }
+        if holds(&hull, heart, n, size * 1e-3) < size * 0.004 {
+            // By what truly touches there, or it would lie on air.
+            let by = holds(&hull, heart, n, size * 2e-5);
+            if by >= 0. && firm.is_none_or(|b| by > b.0) { firm = Some((by, n)) }
+            continue;
+        }
         // Down is -Z: the more of it this side looks that way, the less it turns.
         if best.is_none_or(|b| n[2] < b.0) { best = Some((n[2], n)) }
     }
-    let n = best?.1;
+    let n = best.or(firm)?.1;
     let q = crate::rig::math::between(n, [0., 0., -1.]);
     let turned = Xf(std::array::from_fn(|r| { let c = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| crate::rig::math::turn(q, e)); [f64::from(c[0][r]), f64::from(c[1][r]), f64::from(c[2][r]), 0.] }));
     let low = at.iter().map(|p| turned.point(*p)[2]).fold(f32::MAX, f32::min);
@@ -73,5 +82,9 @@ pub fn wrong(m: &Mesh, put: &Xf, rot: V3, scale: f32, up: Option<f32>) -> Option
     let (hull, _) = sound_hull(&at)?;
     let size = hull.iter().map(|p| len(sub(*p, hull[0]))).fold(0f32, f32::max);
     if low < -0.02 * size * scale { return None }
-    (holds(&hull, heart(m, &at), [0., 0., -1.], size * 0.004) < 0.).then(|| "touches the floor at one side only, and would fall over".into())
+    let heart = heart(m, &at);
+    let high = heart[2] - hull.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+    let by = holds(&hull, heart, [0., 0., -1.], size * 0.004);
+    if by < 0. { return Some("touches the floor at one side only, and would fall over".into()) }
+    (by < TIPS * high).then(|| format!("stands on {:.0} mm at its weight's height of {:.0} mm, and would fall over at a touch", by * scale * 1000., high * scale * 1000.))
 }

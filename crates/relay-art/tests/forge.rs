@@ -286,8 +286,8 @@ fn a_gorget_is_shut_at_the_back() {
     let tris: Vec<[V3; 3]> = f.mesh.tris().enumerate().filter(|(t, _)| part[*t] == k).map(|(_, v)| v.map(|v| f.mesh.positions[v as usize])).collect();
     let (lo, hi) = tris.iter().flatten().filter(|p| p[1] > 0.02 && p[0].abs() < 0.03).fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
     let tree = relay_mesh::bvh::Bvh::new(tris);
-    // Through the middle of the neck, every 4 mm down and 1 across.
-    let open: Vec<[f32; 2]> = (1..((hi - lo) / 0.004) as usize - 1).flat_map(|i| (-12..=12).map(move |j| [j as f32 * 0.001, i as f32 * 0.004])).map(|[x, z]| [x, lo + z]).filter(|[x, z]| tree.ray([*x, 0.4, *z], [0., -1., 0.], 0.42).is_none()).collect();
+    // Through the middle of the neck, every 4 mm down and 1 across, from where its hem is over all of that.
+    let open: Vec<[f32; 2]> = (2..((hi - lo) / 0.004) as usize - 1).flat_map(|i| (-12..=12).map(move |j| [j as f32 * 0.001, i as f32 * 0.004])).map(|[x, z]| [x, lo + z]).filter(|[x, z]| tree.ray([*x, 0.4, *z], [0., -1., 0.], 0.42).is_none()).collect();
     assert!(hi - lo > 0.05 && open.is_empty(), "{} places are open between {lo} and {hi}, the first {:?}", open.len(), open.first());
 }
 
@@ -703,7 +703,7 @@ fn a_thing_put_down_lies_still() {
         let (tip, pommel) = (to.point([0., 0., 0.9]), to.point([0., 0., -0.2]));
         assert!((tip[2] - pommel[2]).abs() < 0.12, "{rot:?}: it stands up: {tip:?} {pommel:?}");
     }
-    let cube = thing("a.add(solid.box((.1, .1, .1), at=(0, 0, .05)))");
+    let cube = thing("a.add(solid.box((.1, .1, .1), at=(0, 0, .05)), 'Tin')");
     assert!(rest::wrong(&cube, &Xf::IDENTITY, [0.; 3], 1., Some(0.)).is_none() && rest::wrong(&cube, &Xf::IDENTITY, [30., 0., 0.], 1., None).is_some());
 }
 

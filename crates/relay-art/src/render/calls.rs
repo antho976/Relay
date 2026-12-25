@@ -539,7 +539,8 @@ impl Service {
             }
             let (mut t, mut put) = (t, put);
             // What was made to stand, stands; what somebody turned over is asked whether it would stay so.
-            let thing = figure.skin.is_empty() || figure.joints.is_empty();
+            // A thing has a bone too, the one it hangs on.
+            let thing = figure.skin.is_empty() || figure.joints.len() < 3;
             if t.rest {
                 if !thing { return Err(fail(format!("{}: rest is for an asset; a figure lies down by a clip", t.of))) }
                 put = super::rest::down(&figure.mesh, &put, t.rot).ok_or_else(|| fail(format!("{}: it has no side to lie on", t.of)))?;
