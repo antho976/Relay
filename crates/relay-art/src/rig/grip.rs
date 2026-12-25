@@ -369,8 +369,9 @@ fn pull(seen: &Seen, at: V3, on: V3, d: &mut Digits, other: Option<&Side>) {
         let Some((tip, feels)) = h.tip(1, &m) else { return };
         let off = sub(tip, at);
         out.extend(off.map(|o| o * 260. / k));
-        out.push((1. - dot(feels, mul(on, -1.))) * 0.5);
-        for (c, easy, want) in [(0, 60f32, 20f32), (1, 14., 0.), (2, 60., 45.), (3, 40., 20.)] {
+        // Its pad looks back at the front of the trigger, its end across it and not beside it.
+        out.push((1. - dot(feels, mul(on, -1.))) * 2.6);
+        for (c, easy, want) in [(0, 60f32, 24f32), (1, 14., 0.), (2, 60., 52.), (3, 40., 28.)] {
             out.push((x[c] - want) / easy * 0.2);
             out.push((LEAST[1][c] - x[c]).max(0.) * 0.6);
             out.push((x[c] - MOST[1][c]).max(0.) * 0.6);
@@ -380,7 +381,7 @@ fn pull(seen: &Seen, at: V3, on: V3, d: &mut Digits, other: Option<&Side>) {
         out.push(x[4]);
     };
     let mut best = (f32::MAX, d[1]);
-    for from in [[0f32, 0., 30., 15., 0.], [20., 0., 50., 25., 0.], [-15., 6., 60., 30., 0.], [-5., 0., 75., 30., 0.], [35., -6., 20., 10., 0.]] {
+    for from in [[0f32, 0., 30., 15., 0.], [20., 0., 50., 25., 0.], [-15., 6., 60., 30., 0.], [-5., 0., 75., 30., 0.], [35., -6., 20., 10., 0.], [30., 0., 70., 40., 0.], [45., 4., 60., 30., 0.]] {
         let (x, e) = least_squares(1, from, cost);
         if e < best.0 { best = (e, x) }
     }
