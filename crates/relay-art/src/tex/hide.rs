@@ -520,7 +520,8 @@ pub fn body(r: &BeastRecipe, k: &Looks) -> Result<Vec<(String, Mat)>, String> {
         let on = is(HideIs::Nose).max(is(HideIs::Pad)).turned();
         let light = 1. + 0.12 * much;
         vec![
-            Layer { color: one([light; 3]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
+            // Baked, it lies under a game's layers of that coat and is all there is of it far away: as dark as hair is among hair.
+            Layer { color: one([0.80 * light, 0.75 * light, 0.67 * light]), multiply: true, mask: Some(nap.clone().step(1.0, 0.985) * on.clone()), ..Default::default() },
             shade([0.46, 0.42, 0.39], nap.clone().step(0.46, 0.10) * num(0.62 * much) * on.clone()),
             shade([0.60, 0.56, 0.53], grown.clone().step(0.55, 0.05) * num(0.42 * much) * on.clone()),
             shade([0.62, 0.58, 0.55], hair.clone().step(0.60, 1.) * num(0.40 * much) * on.clone()),
