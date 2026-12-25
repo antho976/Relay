@@ -326,7 +326,7 @@ pub fn coats(name: &str, l: &Looks) -> Option<Mat> {
             let hot = Field::Mark("fire".into()) + (tongue + Field::Num(-0.5)) * 1.55 + (lick + Field::Num(-0.5)) * 0.45;
             Some(Mat { layers: vec![
                 Layer { color: one([0.01, 0.004, 0.002]), rough: Some(Field::Num(1.)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.)), alpha: Some(hot.clone().step(0.20, 0.95) * Field::Mark("fire".into()).step(0., 0.16) * 0.80), ..Default::default() },
-                Layer { glow: Some(Paint::Ramp(hot.curve(&[[0.15, 0.], [1.25, 1.]]), vec![[0.45, 0.045, 0.004], [0.80, 0.13, 0.010], [1., 0.27, 0.025], [1., 0.42, 0.06], [1., 0.58, 0.14], [1., 0.72, 0.28]])), mask: Some(Field::Num(1.)), ..Default::default() },
+                Layer { glow: Some(Paint::Ramp(hot.curve(&[[0.15, 0.], [1.25, 1.]]), vec![[0.45, 0.045, 0.004], [0.80, 0.13, 0.010], [1., 0.30, 0.018], [1., 0.48, 0.040], [1., 0.67, 0.090], [1., 0.82, 0.24]])), mask: Some(Field::Num(1.)), ..Default::default() },
             ] })
         }
         // Light from within: strongest along its edges and in its veins, so that its faces are told apart.
