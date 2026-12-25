@@ -55,6 +55,8 @@ impl<'a> Haft<'a> {
         let carved = fine == 2 && free[1] - free[0] > 0.08;
         let part = if carved { let l = free[1] - free[0]; if l > 0.75 { [free[1] - 0.42, free[1]] } else { free } } else { [0., 0.] };
         let mut zs = steps(self.low, self.high, a.many(((self.high - self.low) / 0.035) as usize, 6));
+        // A bent one has no corner in its outline: closer where it turns back to its foot.
+        if ((self.mid)(self.low)[0] - (self.mid)(mix(self.low, self.high, 0.5))[0]).abs() > 1e-4 && self.knots.is_empty() { let l = self.low + (self.high - self.low) * 0.42; zs.retain(|z| *z > l + 0.004); zs.extend(steps(self.low, l, a.many(((l - self.low) / 0.0085) as usize, 6))); zs.sort_by(f32::total_cmp) }
         if self.dome > 0. { zs.retain(|z| *z < self.high - self.dome - 0.002); zs.extend((0..=8).map(|i| self.high - self.dome + self.dome * (PI / 2. * i as f32 / 8.).sin() * 0.9995)) }
         if carved { zs.retain(|z| *z < part[0] - 0.004 || *z > part[1] + 0.004); zs.extend(steps(part[0], part[1], a.many(((part[1] - part[0]) / 0.0062) as usize, 10))); zs.sort_by(f32::total_cmp) }
         for k in &self.knots { let l = [k[0] - k[2] * 1.5, k[0] + k[2] * 1.5]; zs.retain(|z| *z < l[0] || *z > l[1]); zs.extend(steps(l[0], l[1], a.many(14, 5))); zs.sort_by(f32::total_cmp) }
@@ -183,10 +185,11 @@ pub fn langets(o: &mut Make, s: &Stem, a: &Arm, from: f32, to: f32, wide: f32, u
             }).collect()
         }).collect();
         m.patch(&rows, false, Kind::Angle, Lay::Flat([-side, 0., 0.], [0., 0., 1.]), &|_| [0., side, 0.]);
-        let many = ((long / 0.055) as usize).clamp(2, 5);
+        let first = ((under + if under > 0. { 0.007 } else { 0. }) / long).max(0.12);
+        if first > 0.82 { continue }
+        let many = ((long * (0.94 - first) / 0.050) as usize).clamp(2, 5);
         for i in 0..many {
-            let z = from - long * (0.12 + 0.70 * i as f32 / (many - 1) as f32);
-            if z > from - under { continue }
+            let z = from - long * mix(first, 0.82, i as f32 / (many - 1) as f32);
             let p = s.at(z, side * PI / 2., t);
             o.of(trim).dome(p, [0., side, 0.], 0.0034, 0.0022, a.many(12, 6));
         }

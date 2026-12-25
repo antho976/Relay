@@ -52,9 +52,15 @@ pub struct Body {
     pub held: f32,
     /// What of it is ground bright, a stuff of its own.
     pub keen: Option<Box<Body>>,
+    /// How long a piece of it may be in the picture before the next one goes beside it, metres; 0: half a metre. One long thin piece
+    /// leaves most of a square empty, and all the rest is as coarse as it has to be.
+    pub cut: f32,
 }
 
 impl Body {
+    /// Its triangles, as places of its points.
+    pub fn tris(&self) -> &[[u32; 3]] { &self.tris }
+
     pub fn is_empty(&self) -> bool { self.tris.is_empty() }
 
     fn points(&mut self, p: impl IntoIterator<Item = V3>) -> u32 {
@@ -92,7 +98,11 @@ impl Body {
         }
         let turn = agree < 0.;
         let fits = matches!(lay, Lay::Panel(..));
-        let mut number = self.number(fits);
+        // A ring that is longer than a picture is well filled with goes into it in lengths, side by side.
+        let far = if shut && matches!(lay, Lay::Strip) { (0..n).map(|i| len(sub(rows[0][(i + 1) % n], rows[0][i]))).sum::<f32>() } else { 0. };
+        let lengths = if far > 0.7 { (far / 0.5).ceil() as usize } else { 1 };
+        let numbers = |b: &mut Body| -> f32 { let first = b.number(fits); for _ in 1..lengths { b.number(fits); } first };
+        let mut number = numbers(self);
         let round = |r: &[V3]| -> Vec<f32> { let mut x = vec![0f32]; for i in 0..m { x.push(x[i] + len(sub(r[(i + 1) % n], r[i]))) } let half = x[m] / 2.; x.iter().map(|v| v - half).collect() };
         let mut was = round(&rows[0]);
         let (mut along, mut start) = (0f32, 0f32);
@@ -103,8 +113,11 @@ impl Body {
                 let k = (i + 1) % n;
                 let id = [first + (j - 1) * n + i, first + (j - 1) * n + k, first + j * n + i, first + j * n + k].map(|v| v as u32);
                 let p = id.map(|v| self.pts[v as usize]);
+                let piece = i * lengths / m;
+                let (from, to) = ((piece * m).div_ceil(lengths), ((piece + 1) * m).div_ceil(lengths));
+                let (own, a, b) = (number + piece as f32, (was[from] + was[to]) / 2., (now[from] + now[to]) / 2.);
                 let q: [V3; 4] = match lay {
-                    Lay::Strip => [[was[i], along - start, number], [was[i + 1], along - start, number], [now[i], next - start, number], [now[i + 1], next - start, number]],
+                    Lay::Strip => [[was[i] - a, along - start, own], [was[i + 1] - a, along - start, own], [now[i] - b, next - start, own], [now[i + 1] - b, next - start, own]],
                     Lay::Panel(a, b) | Lay::Flat(a, b) => p.map(|p| [dot(p, a), dot(p, b), number]),
                 };
                 let two = if len(sub(p[0], p[3])) <= len(sub(p[1], p[2])) * 1.002 { [[0, 1, 3], [0, 3, 2]] } else { [[0, 1, 2], [1, 3, 2]] };
@@ -115,7 +128,7 @@ impl Body {
             }
             was = now;
             along = next;
-            if matches!(lay, Lay::Strip) && along - start > 0.5 && j + 1 < rows.len() { number = self.number(false); start = along }
+            if matches!(lay, Lay::Strip) && along - start > if self.cut > 0. { self.cut } else { 0.5 } && j + 1 < rows.len() { number = numbers(self); start = along }
         }
     }
 
@@ -172,7 +185,7 @@ impl Body {
             }
             was = now;
             along = next;
-            if along - start > 0.5 && j + 1 < rows.len() { number = self.number(false); start = along }
+            if along - start > if self.cut > 0. { self.cut } else { 0.5 } && j + 1 < rows.len() { number = self.number(false); start = along }
         }
     }
 
@@ -233,6 +246,10 @@ impl Body {
             self.turned(at, out, side, &p, 24, flat, Kind::Soft(0));
         }
     }
+
+    /// Its pieces in the picture are its own, not one with those of the same number in what it lies beside: the line between the two
+    /// stuffs is then the edge of a piece, as sharp as the shape is, and not one of whole pixels.
+    pub fn apart(&mut self) { self.say.iter_mut().for_each(|s| s[2] += s[2].signum() * if s[2] == 0. { 0. } else { 4096. }) }
 
     /// All of another's, put where `to` says; `over` if that turns it inside out.
     pub fn put(&mut self, o: &Body, over: bool, to: &dyn Fn(V3) -> V3) {
@@ -303,6 +320,14 @@ impl Way {
         Way { at: l.iter().map(|p| [p[0], p[1]]).collect(), far }
     }
 
+    /// Round and back to where it began, as smooth there as anywhere: its last place is its first.
+    pub fn shut(p: &[V2]) -> Way {
+        let n = p.len();
+        let w = Way::new(&[&p[n - 3..n - 1], p, &p[1..3]].concat());
+        let (a, b) = (20, 20 + 10 * (n - 1));
+        Way { at: w.at[a..=b].to_vec(), far: w.far[a..=b].iter().map(|f| f - w.far[a]).collect() }
+    }
+
     /// Straight from place to place.
     pub fn new_line(p: &[V2]) -> Way {
         let far = std::iter::once(0.).chain(p.windows(2).scan(0f32, |a, w| { *a += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]); Some(*a) })).collect();
@@ -353,11 +378,17 @@ pub struct Plate<'a> {
 }
 
 impl Plate<'_> {
-    pub fn draw(&self, o: &mut Body, to: &dyn Fn(V3) -> V3) {
+    pub fn draw(&self, o: &mut Body, to: &dyn Fn(V3) -> V3) { self.lay(o, false, to) }
+
+    /// The same laid out along its own length, so that what it is brushed with goes round its bends with it.
+    pub fn bent(&self, o: &mut Body, to: &dyn Fn(V3) -> V3) { self.lay(o, true, to) }
+
+    fn lay(&self, o: &mut Body, bent: bool, to: &dyn Fn(V3) -> V3) {
         let long = |v: f32| -> f32 { let p: Vec<V2> = (0..=16).map(|i| (self.at)(i as f32 / 16., v)).collect(); p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum() };
         let high = |u: f32| -> f32 { let p: Vec<V2> = (0..=16).map(|i| (self.at)(u, i as f32 / 16.)).collect(); p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum() };
         // A share of the way, by which side's bevel it is in.
-        let share = |s: &Option<Side>, l: f32| s.map_or(0., |s| (s.wide / l.max(1e-6)).min(0.46));
+        // Where it is narrow a bevel gives way little by little: a line with no corner in it from its root to its point.
+        let share = |s: &Option<Side>, l: f32| s.map_or(0., |s| { let r = s.wide / l.max(1e-6); r / (1. + (r / 0.47).powi(4)).powf(0.25) });
         // Stations: (segment, share within it).
         let line = |body: &[f32], a: bool, b: bool| -> Vec<Vec<(u8, f32)>> {
             let mut l = Vec::new();
@@ -379,7 +410,7 @@ impl Plate<'_> {
             for (k, side) in self.sides.iter().enumerate() {
                 let Some(side) = side else { continue };
                 let (l, d) = match k { 0 => (l, u * l), 1 => (l, (1. - u) * l), 2 => (h, v * h), _ => (h, (1. - v) * h) };
-                let w = side.wide.min(l * 0.46).max(1e-7);
+                let w = (share(&Some(*side), l) * l).max(1e-7);
                 let left = if side.left < 0. { (full - side.wide).max(full * 0.4) } else { side.left.min(full) };
                 t = t.min(mix(left, full, (d / w).clamp(0., 1.)));
             }
@@ -410,7 +441,7 @@ impl Plate<'_> {
                         let turn = |v: V3| sub(to(v), to([0.; 3]));
                         let o = if keen { &mut **o.keen.get_or_insert_default() } else { &mut *o };
                         let real = |(p, t): (V2, f32)| to([p[0], side * t, p[1]]);
-                        let mut lay = |rows: Vec<Vec<V3>>, fits: bool| o.patch(&rows, false, kind, if fits { Lay::Panel(turn(x), turn(up)) } else { Lay::Flat(turn(x), turn(up)) }, &|_| look);
+                        let mut lay = |rows: Vec<Vec<V3>>, fits: bool| o.patch(&rows, false, kind, if fits { Lay::Panel(turn(x), turn(up)) } else if bent { Lay::Strip } else { Lay::Flat(turn(x), turn(up)) }, &|_| look);
                         if *fits && self.leaf > 0. {
                             // The ends of its band are its points, and its rows there the neighbours' own.
                             let ends = [su[*a].1, su[*b].1];

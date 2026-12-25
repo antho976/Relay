@@ -61,7 +61,10 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
     let up = [0f32, 0., 1.];
     let x = [1f32, 0., 0.];
     b.held = 0.2;
-    b.turned([0.; 3], up, x, &[[r * 0.9, if bolt { 0.002 } else { 0.011 }], [r, 0.014], [r * 1.02, end * 0.5], [r * 0.96, end - 0.002]], n, 1., Kind::Soft(0));
+    // Four lengths of it side by side in the picture.
+    b.cut = (end - 0.016) / 4. - 0.002;
+    let body = (1..=4).map(|i| { let k = i as f32 / 4.; [r * mix(1., 1.02, 1. - (2. * k - 1.).abs()) * mix(1., 0.96, (2. * k - 1.).max(0.)), mix(0.014, end - 0.002, k)] });
+    b.turned([0.; 3], up, x, &[[r * 0.9, if bolt { 0.002 } else { 0.011 }], [r, 0.014]].into_iter().chain(body).collect::<Vec<_>>(), n, 1., Kind::Soft(0));
     o.on(on, "Wood").put(&b, false, to);
     let mut b = Body::default();
     let tail = if fine == 0 && !bolt { "Wood" } else { "Horn" };
@@ -156,12 +159,12 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
         "blunt" => {
             // Turned: a bulb of hard wood on a plain one, of horn in a steel ring on a better one, of steel ringed with gold on the best.
             let s = whole / 0.034;
-            let ball: &[V2] = match fine { 0 => &[[0.95, 0.], [1.24, 0.0004], [1.32, 0.0030], [1.50, 0.0070], [2.05, 0.0130], [2.55, 0.0195], [2.62, 0.0245], [2.30, 0.0295], [1.40, 0.0332], [0., 0.0342]], 1 => &[[0.95, 0.], [1.22, 0.0004], [1.24, 0.0040], [1.30, 0.0090], [1.90, 0.0125], [2.50, 0.0170], [2.66, 0.0215], [2.42, 0.0270], [1.60, 0.0318], [0., 0.0340]], _ => &[[0.95, 0.], [1.20, 0.0004], [1.16, 0.0050], [1.20, 0.0085], [1.85, 0.0112], [2.45, 0.0150], [2.62, 0.0195], [2.42, 0.0245], [1.80, 0.0288], [0.90, 0.0316], [0., 0.0322]] };
+            let ball: &[V2] = match fine { 0 => &[[0.95, 0.], [1.24, 0.0004], [1.32, 0.0030], [1.50, 0.0070], [2.05, 0.0130], [2.55, 0.0195], [2.62, 0.0245], [2.30, 0.0295], [1.40, 0.0332], [0., 0.0342]], 1 => &[[0.95, 0.], [1.22, 0.0004], [1.24, 0.0040], [1.30, 0.0090], [1.90, 0.0125], [2.50, 0.0170], [2.66, 0.0215], [2.58, 0.0262], [2.40, 0.0296], [2.20, 0.0306], [1.40, 0.0310], [0., 0.0310]], _ => &[[0.95, 0.], [1.20, 0.0004], [1.16, 0.0050], [1.20, 0.0085], [1.85, 0.0112], [2.45, 0.0150], [2.62, 0.0195], [2.42, 0.0245], [1.80, 0.0288], [0.90, 0.0316], [0., 0.0322]] };
             let p: Vec<V2> = ball.iter().map(|[q, z]| [q * r, z * s]).collect();
             let p = super::body::smooth(&p, a.many(5, 1));
             let mut b = Body::default();
             b.turned([0., 0., z0], up, x, &p, a.many(40, 10), 1., Kind::Soft(0));
-            if fine == 2 { m = b } else { o.on(on, if fine == 0 { "Wood" } else { "Horn" }).put(&b, false, to) }
+            if fine == 2 { m = b } else { o.on(on, "Wood").put(&b, false, to) }
             let ring = |b: &mut Body, z: f32, q: f32, h: f32| b.turned([0., 0., z0 + z * s], up, x, &[[q * r * 0.94, -h], [q * r + 0.0004, -h * 0.9], [q * r + 0.0009, -h * 0.4], [q * r + 0.0009, h * 0.4], [q * r + 0.0004, h * 0.9], [q * r * 0.94, h]], a.many(40, 10), 1., Kind::Angle);
             if fine == 1 { for (z, q) in [(0.0024, 1.22), (0.0085, 1.29)] { ring(&mut m, z, q, 0.0014) } ring(&mut m, 0.0215, 2.66, 0.0024) }
             if fine == 2 {
@@ -182,24 +185,39 @@ pub fn arrow(a: &Arm, o: &mut Make, on: &'static str, kind: &str, long: f32, r: 
             let mut c = Body::default();
             let (lo, hi) = (from - 0.022, from + 0.030);
             let mid = |_: f32| [0f32, 0.];
-            let half = |z: f32| { let k = ((z - lo) / (hi - lo)).clamp(0., 1.); let q = r * mix(1.16, 0.60, k) + 0.0072 * (PI * k).sin().max(0.).powf(0.46) * (1. + 0.10 * (k * 17.).sin()); [q, q] };
+            // Each is wound by another hand.
+            let own = fine as f32;
+            let half = |z: f32| { let k = ((z - lo) / (hi - lo)).clamp(0., 1.); let q = r * mix(1.16, 0.60, k) + 0.0072 * (PI * (k + 0.05 * (own - 1.) * (PI * k).sin())).sin().max(0.).powf(0.46) * (1. + 0.10 * (k * (17. + 3. * own) + 2. * own).sin()); [q, q] };
             let s = Stem { mid: &mid, half: &half, round: 1. };
             s.draw(&mut c, &steps(lo, hi, 18), n.max(16), &|_, _| 0.0010);
-            s.wound(&mut c, [lo + 0.002, hi - 0.004], 0.0095, a.many(18, 8), &[[0., 0.0002], [0.06, 0.0018], [0.5, 0.0015], [1.0, 0.0012], [1.08, 0.0002]], (0.4, 1.));
-            s.wound(&mut c, [lo + 0.001, hi + 0.002], 0.0145, a.many(18, 8), &[[0., 0.0010], [0.06, 0.0028], [0.4, 0.0026], [0.62, 0.0020], [0.68, 0.0004]], (2.0, -1.));
+            s.wound(&mut c, [lo + 0.002, hi - 0.004], 0.0095 + 0.0016 * own, a.many(18, 8), &[[0., 0.0002], [0.06, 0.0018], [0.5, 0.0015], [1.0, 0.0012], [1.08, 0.0002]], (0.4 + 2.1 * own, if fine == 1 { -1. } else { 1. }));
+            s.wound(&mut c, [lo + 0.001, hi + 0.002], 0.0145 - 0.0014 * own, a.many(18, 8), &[[0., 0.0010], [0.06, 0.0028], [0.4, 0.0026], [0.62, 0.0020], [0.68, 0.0004]], (2.0 + 1.3 * own, if fine == 1 { 1. } else { -1. }));
             // Ends that have come loose, frayed to nothing.
-            for i in 0..7 {
-                let g = i as f32 * 2.4;
+            for i in 0..6 + fine {
+                let g = i as f32 * (2.4 + 0.35 * own) + 1.9 * own;
                 let (s1, c1) = g.sin_cos();
-                let (z, way) = if i % 3 == 0 { (lo + 0.004, -1f32) } else { (mix(lo, hi, 0.30 + 0.09 * i as f32), 1.) };
+                let (z, way) = if i % 3 == 0 { (lo + 0.004, -1f32) } else { (mix(lo, hi, 0.26 + 0.09 * ((i * 3 + fine * 2) % 7) as f32), 1.) };
                 let q = half(z)[0];
-                let long = 0.008 + 0.0009 * ((i * 5) % 7) as f32;
+                let long = 0.007 + 0.0011 * ((i * 5 + fine * 3) % 7) as f32;
                 // They lie along the rest and only their ends lift, torn in threads.
                 let l: Vec<V3> = steps(0., 1., 7).iter().map(|k| { let out = half((z + way * long * k).clamp(lo, hi))[0].min(q) + 0.0026 * (1. - (1. - k * 4.).max(0.)) + long * 0.16 * k * k; let t = 0.62 * k; let l = (1. + t * t).sqrt(); [out * (c1 - s1 * t) / l, out * (s1 + c1 * t) / l, z + way * long * k] }).collect();
                 c.sweep(&l, [-s1, c1, 0.], &|k| { let w = 0.0046 * (1. - 0.45 * k); vec![[w, 0.], [w * 0.3, 0.0005], [-w * 0.3, 0.0005], [-w, 0.], [-w * 0.3, -0.0005], [w * 0.3, -0.0005]] }, Kind::Soft(0), true);
-                for j in 0..3 { let e = l[7]; let b = sub(e, l[6]); let x = (j as f32 - 1.) * 0.0018; let s = add(l[6], [-s1 * x, c1 * x, 0.]); c.bar(&[s, add(s, mul(b, 1.4)), add(s, add(mul(b, 2.3 + 0.5 * ((i + j) % 3) as f32), [c1 * 0.0008, s1 * 0.0008, 0.]))], &|k| 0.00034 * (1. - 0.6 * k), 4) }
+                // Its end is threads: soft, thin, each its own way.
+                for j in 0..7 {
+                    let odd = ((i * 13 + j * 29 + fine * 17) % 23) as f32 / 23. - 0.5;
+                    let (e, b) = (l[7], sub(l[7], l[6]));
+                    let x = (j as f32 - 3.) * 0.00078;
+                    let s = add(l[6], [-s1 * x, c1 * x, 0.]);
+                    let far = 1.6 + 1.7 * (odd + 0.5);
+                    let bent = [c1 * 0.0006 - s1 * odd * 0.0034, s1 * 0.0006 + c1 * odd * 0.0034, 0.];
+                    let _ = e;
+                    c.bar(&crate::forge::loft::curve(&[s, add(s, mul(b, 1.1)), add(s, add(mul(b, far * 0.75), mul(bent, 0.4))), add(s, add(mul(b, far), bent))], 2), &|k| 0.00026 * (1. - 0.7 * k), 3);
+                }
             }
             o.on(on, "Cloth").put(&c, false, to);
+            // Its pitch is told from its upper end.
+            let from = to([0., 0., hi]);
+            o.lies.push(("Cloth", from, unit(sub(to([0., 0., hi - 1.]), from))));
             // Tied on with cord, below and above.
             let mut t = Body::default();
             for (z, k) in [(lo + 0.006, 4), (hi - 0.010, 3)] { for i in 0..k { s.bead(&mut t, z + 0.0019 * i as f32, 0.0013, n.max(14)) } }
@@ -319,8 +337,9 @@ const PIECES: usize = 8;
 const STRINGS: [[&str; PIECES + 1]; 2] = [["string_up_1", "string_up_2", "string_up_3", "string_up_4", "string_up_5", "string_up_6", "string_up_7", "string_up_8", "string_up"], ["string_low_1", "string_low_2", "string_low_3", "string_low_4", "string_low_5", "string_low_6", "string_low_7", "string_low_8", "string_low"]];
 
 /// The bones a limb bends on, and where up it they are.
-const LIMBS: [[&str; 5]; 2] = [["limb_up_1", "limb_up_2", "limb_up_3", "limb_up_4", "limb_up_5"], ["limb_low_1", "limb_low_2", "limb_low_3", "limb_low_4", "limb_low_5"]];
-const JOINTS: [f32; 5] = [0.16, 0.30, 0.44, 0.58, 0.74];
+const BENDS: usize = 9;
+const LIMBS: [[&str; BENDS]; 2] = [["limb_up_1", "limb_up_2", "limb_up_3", "limb_up_4", "limb_up_5", "limb_up_6", "limb_up_7", "limb_up_8", "limb_up_9"], ["limb_low_1", "limb_low_2", "limb_low_3", "limb_low_4", "limb_low_5", "limb_low_6", "limb_low_7", "limb_low_8", "limb_low_9"]];
+const JOINTS: [f32; BENDS] = [0.15, 0.235, 0.32, 0.405, 0.49, 0.575, 0.66, 0.75, 0.85];
 
 /// A stave's outline: flat at its back (+x), round in its belly.
 fn stave_section(kind: &str, [x, y]: V2, n: usize, k: f32) -> Vec<V2> {
@@ -338,8 +357,8 @@ fn horn_end(k: f32) -> f32 { 1. - 0.88 * ((k - 0.55) / 0.45).clamp(0., 1.).powf(
 fn stave(kind: &str, wide: f32, k: f32) -> V2 {
     match kind {
         "longbow" => { let t = 1. - 0.60 * k.powf(1.3); [wide * 1.04 * t, wide * t] }
-        "flatbow" => { let grip = 1. - ease(k / 0.17); [mix(0.0064 * (1. - 0.30 * k), 0.0175, grip), mix(wide * (1. - 0.76 * ease((k - 0.42) / 0.58)), 0.0135, grip)] }
-        "recurve" => { let grip = 1. - ease(k / 0.17); [mix(0.0088 * (1. - 0.35 * k), 0.0190, grip), mix(wide * (1. - 0.50 * ease((k - 0.35) / 0.55)), 0.0138, grip)] }
+        "flatbow" => { let grip = 1. - ease((k - 0.115) / 0.105); [mix(0.0064 * (1. - 0.30 * k), 0.0175, grip), mix(wide * (1. - 0.76 * ease((k - 0.42) / 0.58)), 0.0135, grip)] }
+        "recurve" => { let grip = 1. - ease((k - 0.105) / 0.095); [mix(0.0088 * (1. - 0.35 * k), 0.0190, grip), mix(wide * (1. - 0.50 * ease((k - 0.35) / 0.55)), 0.0138, grip)] }
         _ => { let grip = 1. - ease(k / 0.13); let ear = ease((k - 0.68) / 0.07); [mix(mix(0.0070, 0.0162, grip), 0.0125 * (1. - 0.45 * ease((k - 0.75) / 0.25)), ear), mix(mix(wide, 0.0138, grip), 0.0072, ear)] }
     }
 }
@@ -353,7 +372,11 @@ fn bow(a: &Arm, o: &mut Make) {
     let flat = kind == "flatbow";
     let size = |k: f32| -> V2 { stave(kind, wide, k) };
     let r = 0.0013f32;
-    let belly_at = |k: f32| -> f32 { size(k)[0] + if k > if horse { 0.90 } else { 0.945 } { 0.0012 } else { 0.0004 } };
+    let horn = if horse { 0.90f32 } else { 0.945 };
+    // The groove cut round its horn for the loop of the string, and how far that lies from the middle there: across x and y.
+    let (cut, deep) = (63. / 64., 0.0021f32);
+    let skin = |k: f32| -> V2 { let t = ((k - horn) / (1. - horn)).clamp(0., 1.); let q = size(k); let e = mix(0.0005, 0.0013, ease(t * 6.)); let g = deep * (1. - ((k - cut) / 0.0058).abs()).max(0.); [q[0], q[1]].map(|q| ((q + e) * horn_end(t) - g).max(0.0008)) };
+    let belly_at = |k: f32| -> f32 { if k > horn { skin(k)[0] - 0.0004 } else { size(k)[0] + 0.0004 } };
     // A hand's middle is a little under the bow's, so that the arrow passes close over it, level with where it is nocked.
     let grip = if horse { 0.052f32 } else { 0.060 };
     let drop = 0.022f32;
@@ -379,7 +402,6 @@ fn bow(a: &Arm, o: &mut Make) {
     let all: Vec<i32> = pick.iter().rev().map(|i| -(*i as i32)).chain(pick.iter().skip(1).map(|i| *i as i32)).collect();
     let pts: Vec<V3> = all.iter().map(|i| place(*i)).collect();
     let share = |t: f32| (t * 2. - 1.).abs();
-    let horn = if horse { 0.90f32 } else { 0.945 };
     // Under its horn the wood is cut to a cone.
     let section = |t: f32| { let k = share(t); let c = 1. - 0.86 * ((k - horn - 0.006) / (0.988 - horn)).clamp(0., 1.); stave_section(kind, size(k).map(|x| x * c), sides, k) };
     let m = o.of(mat);
@@ -388,12 +410,14 @@ fn bow(a: &Arm, o: &mut Make) {
     let along_limb = |s: f32, from: f32, to: f32, n: usize| -> (Vec<V3>, Vec<f32>) { let ks = steps(from, to, n); (ks.iter().map(|k| { let i = k * 64.; let j = (i as usize).min(63); let p = relay_mesh::math::lerp(l.pts[j], l.pts[j + 1], i - j as f32); [p[0], p[1], s * p[2]] }).collect(), ks) };
     for s in [-1f32, 1.] {
         let from = horn;
-        let (p, ks) = along_limb(s, from, 1.0, a.many(20, 6));
-        let grow = |k: f32| -> V2 { let i = (k * (ks.len() - 1) as f32).round() as usize; let q = size(ks[i.min(ks.len() - 1)]); let e = mix(0.0005, 0.0013, ease(k * 6.)); let end = horn_end(k); [(q[0] + e) * end, (q[1] + e) * end] };
-        // The groove its string lies in.
-        let at = 0.985f32;
-        let groove = |k: f32| -> f32 { let q = mix(from, 1., k); 0.0016 * (1. - ((q - at) / 0.006).abs()).max(0.) };
-        o.of("Horn").sweep(&p, [1., 0., 0.], &|k| { let [x, y] = grow(k); let g = groove(k); let q = mix(from, 1., k); let round = ease(k * 2.4); let few = [(x - g).max(0.0008), (y - g).max(0.0008)]; stave_section(kind, few, a.many(16, 8), q).iter().zip(oval(few[0], few[1], 1., a.many(16, 8))).map(|(s, o)| super::body::mix2(*s, o, round)).collect() }, Kind::Soft(0), true);
+        let mut ks: Vec<f32> = steps(from, 1., a.many(20, 6)).into_iter().filter(|k| (k - cut).abs() > 0.0062).collect();
+        // Close together where it is cut.
+        ks.extend([-0.0059, -0.0042, -0.0024, -0.0008, 0.0008, 0.0024, 0.0042, 0.0059].map(|d| cut + d));
+        ks.sort_by(f32::total_cmp);
+        let p: Vec<V3> = ks.iter().map(|k| { let i = k * 64.; let j = (i as usize).min(63); let p = relay_mesh::math::lerp(l.pts[j], l.pts[j + 1], i - j as f32); [p[0], p[1], s * p[2]] }).collect();
+        let far: Vec<f32> = std::iter::once(0.).chain(p.windows(2).scan(0f32, |s, w| { *s += len(sub(w[1], w[0])); Some(*s) })).collect();
+        let whole = far[far.len() - 1];
+        o.of("Horn").sweep(&p, [1., 0., 0.], &|k| { let i = far.partition_point(|f| *f < k * whole - 1e-6).min(ks.len() - 1); let q = ks[i]; let few = skin(q); let round = ease((q - from) / (1. - from) * 2.4); stave_section(kind, few, a.many(18, 8), q).iter().zip(oval(few[0], few[1], 1., a.many(18, 8))).map(|(s, o)| super::body::mix2(*s, o, round)).collect() }, Kind::Soft(0), true);
     }
     // ---- what the hand holds
     let mid = |z: f32| -> V2 { let i = (z.abs() / half * 64.).min(63.); let j = i as usize; let p = relay_mesh::math::lerp(l.pts[j], l.pts[j + 1], i - j as f32); [p[0] + if kind == "longbow" { -0.0025 } else { 0. }, 0.] };
@@ -404,13 +428,25 @@ fn bow(a: &Arm, o: &mut Make) {
     // Bindings of thread up the limbs.
     let places: &[f32] = if horse { &[0.24, 0.66, 0.74] } else if fine == 0 { &[] } else { &[0.22, 0.52, 0.80] };
     for k in places { for up in [-1f32, 1.] {
-        let (p, ks) = along_limb(up, k - 0.012, k + 0.012, 8);
-        // Turns side by side, as square as the limb, with an end that stands off it.
-        o.of(if fine == 2 { "Wire" } else { "Thread" }).sweep(&p, [1., 0., 0.], &|t| { let i = ((t * 8.).round() as usize).min(8); let e = if i == 0 || i == 8 { 0.0007 } else if i % 2 == 1 { 0.0014 } else { 0.0010 }; stave_section(kind, size(ks[i]), sides, ks[i]).iter().map(|q| { let l = q[0].hypot(q[1]).max(1e-6); [q[0] * (1. + e / l), q[1] * (1. + e / l)] }).collect() }, Kind::Angle, true);
+        // Five rounded turns side by side between two flat ones, as square as the limb: metal on the best.
+        let turns: &[f32] = &[-0.0002, 0.0013, 0.0016, 0.0011, 0.0019, 0.0023, 0.0019, 0.0011, 0.0019, 0.0023, 0.0019, 0.0011, 0.0019, 0.0023, 0.0019, 0.0011, 0.0016, 0.0013, -0.0002];
+        let last = turns.len() - 1;
+        let wide = 0.0080 / half;
+        let (p, ks) = along_limb(up, k - wide, k + wide, last);
+        o.of(if fine == 2 { "Brass" } else { "Thread" }).sweep(&p, [1., 0., 0.], &|t| { let i = ((t * last as f32).round() as usize).min(last); let e = turns[i]; stave_section(kind, size(ks[i]), a.many(20, 8), ks[i]).iter().map(|q| { let l = q[0].hypot(q[1]).max(1e-6); [q[0] * (1. + e / l), q[1] * (1. + e / l)] }).collect() }, Kind::Angle, true);
     } }
     if fine == 2 {
         // A rest for the arrow, and a stone over and under the hand.
-        for q in [-1f32, 1.] { for z in [-grip - drop - 0.032, nz + 0.026] { let p = s.at(z, q * PI / 2., 0.); o.of("Brass").turned(p, [0., q, 0.], [0., 0., 1.], &[[0.0068, -0.002], [0.0068, 0.0008], [0.0052, 0.0018]], a.many(20, 8), 1., Kind::Soft(0)); o.of("Gem").gem(add(p, [0., q * 0.0006, 0.]), [0., q, 0.], [0.0050; 2], 0.0034, true) } }
+        for q in [-1f32, 1.] { for z in [-grip - drop - if flat { 0.050 } else { 0.032 }, nz + if flat { 0.044 } else { 0.026 }] {
+            // In the broad face of a flat one, in the side of a round one.
+            if flat { let p = s.at(z, if q > 0. { 0. } else { PI }, 0.); let out = [q, 0., 0.]; let p = if q > 0. { [p[0] - size(z.abs() / half)[0] * 0.08, 0., p[2]] } else { p }; super::haft::set(o, a, add(p, [q * 0.0004, 0., 0.]), out, 0.0058, 0.003); continue }
+            let p = s.at(z, q * PI / 2., 0.); o.of("Brass").turned(p, [0., q, 0.], [0., 0., 1.], &[[0.0068, -0.002], [0.0068, 0.0008], [0.0052, 0.0018]], a.many(20, 8), 1., Kind::Soft(0)); o.of("Gem").gem(add(p, [0., q * 0.0006, 0.]), [0., q, 0.], [0.0050; 2], 0.0034, true) } }
+    }
+    if fine > 0 {
+        // A shelf of horn beside the hand for the arrow to lie on.
+        let y0 = size(0.05)[1];
+        let l: Vec<V3> = steps(0., 1., a.many(8, 3)).iter().map(|k| [mid(nz)[0] + 0.002, y0 - 0.003 + 0.0165 * k, nz - 0.0043 - 0.0017 + 0.0024 * k.powi(3)]).collect();
+        o.of("Horn").sweep(&l, [1., 0., 0.], &|k| oval(mix(0.0125, 0.0075, k), mix(0.0030, 0.0013, k), 0.8, a.many(16, 6)), Kind::Soft(0), true);
     }
     // ---- its string, in halves that each hang from a tip and lie on the limb where that is in the way
     let now = line_of(&l);
@@ -433,35 +469,30 @@ fn bow(a: &Arm, o: &mut Make) {
                 // Whipped where the loop is closed.
                 let s = (len(sub(to, from)) * 0.9).min(0.026);
                 o.on(name, wound).bar(&[add(from, mul(w, 0.0025)), add(from, mul(w, s))], &|_| r * 1.45, m);
-                // The loop round the horn.
-                // In its groove, from the belly where the string leaves it, up round the back.
-                let q = size(0.985);
-                let k = horn_end(if horse { 0.85 } else { 0.73 });
+                // The loop, in the groove cut for it: it leaves that where the string does.
+                let q = skin(cut);
                 let (a0, b0) = (l.pts[l.tip - 1], l.pts[l.tip + 1]);
                 let w = unit(sub(b0, a0));
-                let ring: Vec<V3> = (0..=20).map(|i| {
-                    let g = i as f32 / 20. * TAU;
-                    let (x, y, z) = (-(q[0] + 0.0013) * k * g.cos(), (q[1] + 0.0013) * k * g.sin(), 0.0045 * (1. - g.cos()) / 2.);
-                    let p = add(tip, add(mul([w[2], 0., -w[0]], x), mul(w, z)));
-                    // It begins where the string does.
-                    let on = lies[h][0];
-                    let near = ((1. + g.cos()) / 2.).powi(6);
-                    [mix(p[0], on[0], near), y, up * mix(p[2], on[1], near)]
+                let ring: Vec<V3> = (0..=24).map(|i| {
+                    let g = i as f32 / 24. * TAU;
+                    let (x, y) = (-(q[0] + r * 0.9) * g.cos(), (q[1] + r * 0.9) * g.sin());
+                    let p = add(tip, mul([w[2], 0., -w[0]], x));
+                    [p[0], y, up * p[2]]
                 }).collect();
                 o.on(name, "String").sweep(&ring, [0., 0., 1.], &|_| oval(r, r, 1., m), Kind::Soft(0), false);
             }
-            o.joint(name, if i == 0 { LIMBS[h][4] } else { STRINGS[h][PIECES - (last - i)] }, from);
+            o.joint(name, if i == 0 { LIMBS[h][BENDS - 1] } else { STRINGS[h][PIECES - (last - i)] }, from);
         }
     }
     // ---- the bones its limbs bend on
     let bone = |up: f32, k: f32| -> V3 { let p = l.pts[(k * 64.) as usize]; [p[0], 0., up * p[2]] };
-    for (up, names) in [(1f32, LIMBS[0]), (-1., LIMBS[1])] { for i in 0..5 { o.joint(names[i], if i == 0 { ROOT } else { names[i - 1] }, bone(up, JOINTS[i])) } }
-    o.bends.extend(["Wood", "Horn", "Thread", "Wire"]);
+    for (up, names) in [(1f32, LIMBS[0]), (-1., LIMBS[1])] { for i in 0..BENDS { o.joint(names[i], if i == 0 { ROOT } else { names[i - 1] }, bone(up, JOINTS[i])) } }
+    o.bends.extend(["Wood", "Horn", "Thread", "Brass"]);
     // ---- drawn and let go
     if draw == 0. {
         // Each bends as much as the wood round it would.
-        let share: [f32; 5] = {
-            let end = |i: usize| if i == 0 { 0. } else if i == 5 { 1. } else { (JOINTS[i - 1] + JOINTS[i]) / 2. };
+        let share: [f32; BENDS] = {
+            let end = |i: usize| if i == 0 { 0. } else if i == BENDS { 1. } else { (JOINTS[i - 1] + JOINTS[i]) / 2. };
             let sum = |p: f32, q: f32| -> f32 { (0..64).map(|j| (j as f32 + 0.5) / 64.).filter(|k| *k >= p && *k < q).map(|k| work(kind, k)).sum() };
             let all = sum(0., 1.);
             std::array::from_fn(|i| sum(end(i), end(i + 1)) / all)
@@ -471,7 +502,7 @@ fn bow(a: &Arm, o: &mut Make) {
             let joints = JOINTS.map(|b| bone(1., b));
             let mut pts = l.pts.clone();
             let mut on = joints;
-            for i in 0..5 {
+            for i in 0..BENDS {
                 let (c, (s, co)) = (on[i], (m * share[i]).to_radians().sin_cos());
                 let go = |q: V3| -> V3 { let d = sub(q, c); add(c, [d[0] * co - d[2] * s, 0., d[0] * s + d[2] * co]) };
                 on.iter_mut().skip(i + 1).for_each(|q| *q = go(*q));
@@ -493,7 +524,7 @@ fn bow(a: &Arm, o: &mut Make) {
         let key = |list: &mut Vec<super::Turn>, t: f64, d: f32, shake: f32| {
             for (h, up, names) in [(0usize, 1f32, LIMBS[0]), (1, -1., LIMBS[1])] {
                 let (m, s) = if d > 0. { pose(h, d) } else { let mut s = vec![0.; ropes[h].long.len()]; s[0] = -shake; (shake, s) };
-                for i in 0..5 { list.push((t, names[i], [0., -up * m * share[i], 0.])) }
+                for i in 0..BENDS { list.push((t, names[i], [0., -up * m * share[i], 0.])) }
                 let n = s.len();
                 for (i, x) in s.into_iter().enumerate() { list.push((t, STRINGS[h][PIECES + 1 - n + i], [0., -up * x, 0.])) }
             }
@@ -559,25 +590,30 @@ fn crossbow(a: &Arm, o: &mut Make) {
     // How high over its top a bolt lies, down in a groove.
     let lie = 0.0030 * k;
     // The outline of it: half across, half high, how round its upper and under corners are, how deep the groove is.
-    let around = |h: f32, v: f32, c: f32, r: f32, d: f32| -> Vec<V2> {
+    let around = |h: f32, v: f32, c: f32, r: f32, [d, g, floor]: V3| -> Vec<V2> {
         let corner = |x: f32, z: f32, r: f32, from: f32| -> Vec<V2> { (0..=4).map(|i| { let g = (from + 90. * i as f32 / 4.).to_radians(); [x + r * g.cos(), z + r * g.sin()] }).collect() };
-        let g = 0.0064 * k;
         let mut l = corner(h - r, -v + r, r, -90.);
         l.extend(corner(h - c, v - c, c, 0.));
-        l.extend([[g, v], [g * 0.72, v - d * 0.72], [0., v - d], [-g * 0.72, v - d * 0.72], [-g, v]]);
+        l.extend([[g, v], [g * mix(0.72, 0.96, floor), v - d * mix(0.72, 1., floor)], [0., v - d], [-g * mix(0.72, 0.96, floor), v - d * mix(0.72, 1., floor)], [-g, v]]);
         l.extend(corner(-h + c, v - c, c, 90.));
         l.extend(corner(-h + r, -v + r, r, 180.));
         l
     };
-    let slot = |x: f32| -> f32 { 0.0052 * k * ease((x - nut + nr * 0.9) / (nr * 0.5)) };
-    let xs = if hand { steps(0.012, front, a.many(30, 10)) } else { steps(back, front, a.many(46, 10)) };
+    // (how deep, how broad, how flat its floor): a square mortise the nut turns in, and from there on the round groove.
+    let wide = 0.0105 * k;
+    let (m0, m1) = (nut - nr * 1.18, nut + nr * 1.22);
+    let slot = |x: f32| -> V3 { if x < m0 { [0., wide * 1.10, 1.] } else if x <= m1 { [nr * 0.95, wide * 1.10, 1.] } else { [0.0052 * k, 0.0064 * k, 0.] } };
+    let mut xs = if hand { steps(0.012, front, a.many(30, 10)) } else { steps(back, front, a.many(46, 10)) };
+    xs.retain(|x| [m0, m1].iter().all(|m| (x - m).abs() > 0.003));
+    xs.extend([m0 - 0.0002, m0, m1, m1 + 0.0002]);
+    xs.sort_by(f32::total_cmp);
     let mut form: Vec<(V3, Vec<V2>)> = Vec::new();
     if hand {
         // Its grip and its stock are one piece of wood: up the grip, over in a bend, and forward.
         let (x1, z1) = (0.012f32, high(0.012) - low(0.012) / 2.);
         let l = crate::forge::loft::curve(&[[-0.062, 0., -0.090], [-0.047, 0., -0.062], [-0.033, 0., -0.034], [-0.0195, 0., -0.0105], [-0.003, 0., z1 - 0.0025], [x1, 0., z1]], a.many(8, 3));
         let m = l.len() - 1;
-        form.extend(l[..m].iter().enumerate().map(|(i, p)| { let q = i as f32 / m as f32; let s = ease((q - 0.45) / 0.55); let (h, v) = (mix(0.0134 * (1. + 0.10 * (PI * q * 1.4).sin()), half(x1), s), mix(0.0172 * (1. + 0.20 * (1. - q * 2.6).max(0.).powi(2)), low(x1) / 2., s)); (*p, around(h, v, mix(h * 0.86, 0.0045 * k, s), mix(h * 0.86, 0.0114 * k, s), 0.)) }));
+        form.extend(l[..m].iter().enumerate().map(|(i, p)| { let q = i as f32 / m as f32; let s = ease((q - 0.45) / 0.55); let palm = (1. - ((q - 0.30) / 0.24).powi(2)).max(0.).powi(2); let (h, v) = (mix(0.0126 * (1. + 0.16 * palm), half(x1), s), mix(0.0160 * (1. + 0.17 * palm + 0.26 * (1. - q * 4.).max(0.).powi(2)), low(x1) / 2., s)); (*p, around(h, v, mix(h * 0.86, 0.0045 * k, s), mix(h * 0.86, 0.0114 * k, s), [0., mix(h * 0.10, wide * 1.10, s), 1.])) }));
     }
     form.extend(xs.iter().map(|x| ([*x, 0., high(*x) - low(*x) / 2.], around(half(*x), low(*x) / 2., 0.0045 * k, 0.0114 * k, slot(*x)))));
     let pts: Vec<V3> = form.iter().map(|f| f.0).collect();
@@ -586,9 +622,13 @@ fn crossbow(a: &Arm, o: &mut Make) {
     let w = o.of("Wood");
     w.held = 0.4;
     w.sweep(&pts, y, &|q| { let i = far.iter().enumerate().min_by(|a, b| (a.1 - q * whole).abs().total_cmp(&(b.1 - q * whole).abs())).map_or(0, |x| x.0); form[i].1.clone() }, Kind::Angle, true);
-    // A line of horn or brass let into the wood along each side of the groove.
+    // A rail of horn or brass let into the wood along each side, in one piece from behind the nut to the bow.
     let g = o.of(if fine == 0 { "Horn" } else { "Brass" });
-    for s in [-1f32, 1.] { g.sweep(&line([nut + 0.022 * k, s * 0.0092 * k, t - 0.0017], [front - 0.004, s * 0.0092 * k, t - 0.0017], 6), y, &|_| boxed(0.0021 * k, 0.0022, 0.0006), Kind::Angle, true) }
+    let rail = 0.0131 * k;
+    for s in [-1f32, 1.] {
+        let l = line([m0 - 0.012 * k, s * rail, t - 0.0010 * k], [front - 0.003, s * rail, t - 0.0010 * k], a.many(24, 6));
+        g.sweep(&l, y, &|u| { let e = (u.min(1. - u) / 0.012).min(1.); boxed(0.0016 * k * mix(0.35, 1., e), 0.0015 * k * mix(0.6, 1., e), 0.0005) }, Kind::Angle, true);
+    }
     // ---- the prod: a bent bar across the front, bound on
     let steel = a.w("prod") == "steel";
     let px = front - 0.030 * k;
@@ -610,7 +650,20 @@ fn crossbow(a: &Arm, o: &mut Make) {
         // Nocks that hold the string.
         let e = bend(c, s * 0.965);
         let q = sz(0.965);
-        for d in [-1f32, 1.] { let p = bend(c, s * (0.965 + 0.016 * d)); let w = unit(sub(bend(c, s * (0.965 + 0.016 * d + 0.004)), p)); o.on(name, if steel { "Steel" } else { "Horn" }).sweep(&[sub(p, mul(w, 0.0028)), add(p, mul(w, 0.0028))], [1., 0., 0.], &|_| boxed(q[0] + 0.0024, q[1] + 0.0020, 0.0016), Kind::Angle, true) }
+        // A tip of horn, or the steel's own, that swells to a notch for the string and is rounded off past it.
+        let shape = [(0.900f32, 1.04f32), (0.918, 1.20), (0.945, 1.26), (0.953, 1.20), (0.958, 0.98), (0.972, 0.98), (0.977, 1.22), (0.990, 1.26), (1.010, 1.10), (1.026, 0.74), (1.034, 0.36)];
+        let us: Vec<f32> = shape.windows(2).flat_map(|w| [w[0].0, (w[0].0 + w[1].0) / 2.]).chain([1.034]).collect();
+        let l: Vec<V3> = us.iter().map(|u| bend(c, s * u)).collect();
+        o.on(name, if steel { "Steel" } else { "Horn" }).sweep(&l, [1., 0., 0.], &|t| {
+            let u = mix(0.900, 1.034, t);
+            let i = shape.partition_point(|p| p.0 < u - 1e-5).clamp(1, shape.len() - 1);
+            let f = mix(shape[i - 1].1, shape[i].1, ((u - shape[i - 1].0) / (shape[i].0 - shape[i - 1].0)).clamp(0., 1.));
+            let [x, z] = sz(u.min(0.965));
+            // Steel is thin: what it swells by it swells by to all sides.
+            let more = if steel { (f - 1.) * 0.008 } else { 0. };
+            let (x, z) = if steel { ((x + more).max(0.0014), (z + more * 0.6) * f.min(1.)) } else { (x * f, z * f) };
+            oval(x, z, 0.8, a.many(16, 8))
+        }, Kind::Angle, true);
         o.joint(name, ROOT, [px, s * 0.018 * k, pz]);
         // ---- half the string each
         let string = if s < 0. { "string_r" } else { "string_l" };
@@ -619,7 +672,7 @@ fn crossbow(a: &Arm, o: &mut Make) {
         let r = 0.0021 * k;
         let b = o.on(string, "String");
         b.bar(&line(from, end, 8), &|_| r, a.many(8, 5));
-        let ring: Vec<V3> = (0..=14).map(|i| { let g = i as f32 / 14. * TAU; add(e, [(q[0] + r * 0.8) * g.cos(), 0., (q[1] + r * 0.8) * g.sin()]) }).collect();
+        let ring: Vec<V3> = (0..=14).map(|i| { let g = i as f32 / 14. * TAU; add(e, [(q[0] * 0.98 + r * 0.55) * g.cos(), 0., (q[1] * 0.98 + r * 0.55) * g.sin()]) }).collect();
         b.sweep(&ring, y, &|_| oval(r, r, 1., 6), Kind::Soft(0), false);
         o.on(string, "Thread").bar(&[add(from, mul(unit(sub(end, from)), 0.010 * k)), add(from, mul(unit(sub(end, from)), 0.045 * k))], &|_| r * 1.35, a.many(8, 5));
         let w = unit(sub(end, from));
@@ -629,30 +682,27 @@ fn crossbow(a: &Arm, o: &mut Make) {
         o.on(string, "Thread").turned(end, w, [0., 0., 1.], &(0..=6).map(|i| { let g = PI / 2. * i as f32 / 6.; [if i == 6 { 0. } else { r * 1.31 * g.cos() }, r * 1.31 * g.sin()] }).collect::<Vec<V2>>(), a.many(12, 5), 1., Kind::Soft(0));
         o.joint(string, name, e);
     }
-    // Cords that bind it: from a hole in the wood behind it, over and under it on both sides, drawn tight.
+    // Cords that bind it: turns side by side round the bow close to the wood, whose ends cross over each other on their way to two holes behind.
     let q = sz(0.);
     let bind = o.of(if fine == 2 { "Wire" } else { "Thread" });
     let mx = px + 0.014 * k;
+    let c = 0.0023 * k;
     for s in [-1f32, 1.] {
         let h = half(px);
-        bind.turned([mx - 0.040 * k, s * (h - 0.001), pz], [0., s, 0.], [0., 0., 1.], &[[0.0062 * k, 0.], [0.0062 * k, 0.0022], [0.0034 * k, 0.0030], [0.0030 * k, 0.0012]], 14, 1., Kind::Soft(0));
-        let c = 0.0018 * k;
-        let hole = [mx - 0.036 * k, s * (h - 0.0008), pz];
-        for i in 0..4 {
-            let y1 = s * (h + c * 0.9 + 0.0035 * k * i as f32);
-            let (hx, hz) = (q[0] + c * 0.75, q[1] + c * 0.75);
-            // Close round the bow, then straight to the hole, each turn beside the last and all of them tight.
-            let near = |up: f32| [mx - hx - c * 0.6, y1, pz + up * hz * 0.62];
-            let l = [hole, near(1.), [mx - hx * 0.5, y1, pz + hz], [mx + hx * 0.5, y1, pz + hz], [mx + hx, y1, pz + hz * 0.6], [mx + hx, y1, pz - hz * 0.6], [mx + hx * 0.5, y1, pz - hz], [mx - hx * 0.5, y1, pz - hz], near(-1.), hole];
-            bind.bar(&l, &|_| c, a.many(8, 5));
-        }
-        // Drawn together by turns round all of them, half way to the hole.
+        let (hx, hz) = (q[0] + c * 0.86, q[1] + c * 0.86);
+        let back = mx - 0.043 * k;
+        for up in [-1f32, 1.] { bind.turned([back, s * (h - 0.001), pz + up * 0.0072 * k], [0., s, 0.], [0., 0., 1.], &[[0.0056 * k, 0.], [0.0056 * k, 0.0016], [0.0044 * k, 0.0026], [0.0030 * k, 0.0026], [0.0024 * k, 0.0010]], a.many(16, 8), 1., Kind::Soft(0)) }
         for i in 0..3 {
-            let x = mx - (0.0185 + 0.0034 * i as f32) * k;
-            let share = ((x - hole[0]) / (mx - hole[0])).clamp(0., 1.);
-            let (out, up) = (0.0035 * k * 3. * share * 0.92 + c * 1.6, (q[1] * 0.62) * share + c * 1.7);
-            let l: Vec<V3> = (0..=14).map(|j| { let g = PI * j as f32 / 14. - PI / 2.; [x, s * (h - 0.0006 + out * g.cos().max(0.)), pz + up * g.sin()] }).collect();
-            bind.bar(&l, &|_| c * 0.9, a.many(8, 5));
+            let j = i as f32 - 1.;
+            // Side by side on the bow, and beside each other again on the wood.
+            let y1 = s * (h + c * 1.02 + c * 2.02 * i as f32);
+            let hole = |up: f32| [back + 0.001 * k, s * (h - 0.0012), pz + up * 0.0072 * k + j * c * 0.6];
+            let on = |up: f32, lift: f32, f: f32| { let to = [mx - hx, pz - up * hz * 0.55]; [mix(back, to[0], f), s * (h + c * (0.95 + lift)) + (y1 - s * (h + c * 0.95)) * (f - 0.35).max(0.) / 0.65 * 0.9, mix(pz + up * 0.0072 * k, to[1], f) + j * c * 1.9 * (1. - f * 0.8) * 0.75] };
+            // From the upper hole down under the bow, from the lower one up over it and over the first.
+            let mut l = vec![hole(1.), on(1., 0., 0.10), on(1., 0., 0.5), on(1., 0., 0.8)];
+            l.extend((0..=10).map(|n| { let g = (205. + 310. * n as f32 / 10.).to_radians(); [mx + hx * g.cos().signum() * g.cos().abs().powf(0.8), y1, pz + hz * g.sin().signum() * g.sin().abs().powf(0.8)] }));
+            l.extend([on(-1., 0.4, 0.8), on(-1., 1.9, 0.5), on(-1., 0.3, 0.10), hole(-1.)]);
+            bind.bar(&crate::forge::loft::curve(&l[1..l.len() - 1], a.many(3, 1)).into_iter().fold(vec![l[0]], |mut v, p| { v.push(p); v }).into_iter().chain([l[l.len() - 1]]).collect::<Vec<_>>(), &|_| c, a.many(9, 5));
         }
     }
     // ---- a stirrup for the foot
@@ -660,6 +710,15 @@ fn crossbow(a: &Arm, o: &mut Make) {
         let r = 0.052 * k;
         let l: Vec<V3> = steps(0., 1., a.many(30, 12)).iter().map(|u| { let g = (u - 0.5) * PI * 1.62; let sx = 0.010 + r * 0.92 + r * 0.92 * g.cos(); let sy = r * 0.92 * g.sin(); [front + sx - 0.012, sy, pz - 0.004] }).collect();
         o.of("Iron").sweep(&l, [0., 0., 1.], &|u| { let e = 1. + 0.5 * (1. - (2. * u - 1.).abs()).powi(2); oval(0.0058 * k * e, 0.0038 * k, 0.9, a.many(12, 6)) }, Kind::Soft(0), true);
+        // A plate riveted to the end of the wood, with an eye each side that an end of it goes through.
+        let (h, v) = (half(front), low(front) / 2.);
+        let zc = t - v;
+        o.of("Iron").sweep(&[[front - 0.0004, 0., zc - 0.002 * k], [front + 0.0022, 0., zc - 0.002 * k], [front + 0.0030, 0., zc - 0.002 * k]], y, &|u| { let e = if u > 0.9 { 0.0010 } else { 0. }; boxed(h * 0.94 - e, v * 0.70 - e, 0.0050 * k) }, Kind::Angle, true);
+        for s in [-1f32, 1.] {
+            let p = l[if s < 0. { 0 } else { l.len() - 1 }];
+            o.of("Iron").turned([front + 0.0060 * k, s * 0.0122 * k - s * 0.0036 * k, p[2]], [0., s, 0.], [0., 0., 1.], &[[0.0058 * k, 0.], [0.0068 * k, 0.0008 * k], [0.0068 * k, 0.0064 * k], [0.0058 * k, 0.0072 * k]], a.many(18, 8), 1., Kind::Angle);
+            o.of("Iron").dome([front + 0.0028, s * h * 0.62, zc - v * 0.48], [1., 0., 0.], 0.0030 * k, 0.0018, a.many(10, 6));
+        }
         for s in [-1f32, 1.] { let p = l[if s < 0. { 0 } else { l.len() - 1 }]; o.of("Iron").sweep(&[p, [front - 0.004, s * 0.012 * k, pz - 0.004]], [0., 0., 1.], &|_| oval(0.0054 * k, 0.0040 * k, 1., 8), Kind::Soft(0), true) }
     }
     // ---- the lock: a round nut that turns in a slot, two claws that hold the string and let the bolt's tail between them
@@ -668,7 +727,6 @@ fn crossbow(a: &Arm, o: &mut Make) {
     let (ns, nc) = turn.to_radians().sin_cos();
     let spin = |p: V3| -> V3 { [nut + p[0] * nc + p[2] * ns, p[1], nz - p[0] * ns + p[2] * nc] };
     let mut b = Body::default();
-    let wide = 0.0105 * k;
     let drum = |a0: f32, a1: f32, r0: f32, more: &[V2]| -> Vec<V2> { (0..=20).map(|i| { let g = (a0 + (a1 - a0) * i as f32 / 20.).to_radians(); [r0 * g.cos(), -r0 * g.sin()] }).chain(more.iter().copied()).collect() };
     // Its body, flat on top where the string lies; the claws stand up before that.
     b.sweep(&[[0., -wide, 0.], [0., wide, 0.]], [1., 0., 0.], &|_| drum(155., 385., nr, &[]), Kind::Angle, true);
@@ -678,18 +736,17 @@ fn crossbow(a: &Arm, o: &mut Make) {
     }
     o.on("nut", if fine == 0 { "Horn" } else { "Steel" }).put(&b, false, &spin);
     o.joint("nut", ROOT, [nut, 0., nz]);
-    // The slot it stands in, shod.
-    for s in [-1f32, 1.] { o.of(trim).sweep(&line([nut - nr * 1.5, s * (wide + 0.0022 * k), t + 0.0002], [nut + nr * 1.5, s * (wide + 0.0022 * k), t + 0.0002], 2), y, &|_| boxed(0.0016 * k, 0.0014 * k, 0.0005), Kind::Angle, true) }
     for s in [-1f32, 1.] {
         // A plate each side for its pin.
         let h = half(nut);
         let at = |u: f32, v: f32| -> V2 { let x = mix(nut - 0.034 * k, nut + 0.040 * k, u); let w = 0.0115 * k * (1. - 0.45 * (2. * u - 1.).abs().powf(3.)); [x, nz - 0.004 * k + (v - 0.5) * 2. * w] };
-        Plate { at: &at, half: &|_, _| 0.0014, us: steps(0., 1., 12), vs: steps(0., 1., 2), sides: [Some(Side::eased(0.0006)), Some(Side::eased(0.0006)), Some(Side::eased(0.0006)), Some(Side::eased(0.0006))], room: (fine == 2).then_some([0.04, 0.96]), leaf: 0., kin: 0 }.draw(o.of(if fine == 0 { "Iron" } else { "Steel" }), &|p| [p[0], p[1] + s * (h + 0.0004), p[2]]);
-        for (dx, r) in [(0f32, 0.0046f32), (-0.024, 0.0026), (0.029, 0.0026)] { o.of(trim).dome([nut + dx * k, s * (h + 0.0016), nz - 0.004 * k], [0., s, 0.], r * k, r * 0.55 * k, a.many(12, 6)) }
+        Plate { at: &at, half: &|_, _| 0.0014, us: steps(0., 1., 12), vs: steps(0., 1., 2), sides: [Some(Side::eased(0.0006)), Some(Side::eased(0.0006)), Some(Side::eased(0.0006)), Some(Side::eased(0.0006))], room: (fine == 2).then_some([0.04, 0.96]), leaf: 0., kin: 0 }.draw(o.of(if fine == 0 { "Iron" } else if fine == 1 { "Steel" } else { "Blade" }), &|p| [p[0], p[1] + s * (h + 0.0004), p[2]]);
+        if fine == 2 { super::haft::set(o, a, [nut, s * (h + 0.0018), nz - 0.004 * k], [0., s, 0.], 0.0046 * k, 0.002) }
+        for (dx, r) in [(0f32, 0.0046f32), (-0.024, 0.0026), (0.029, 0.0026)] { if fine == 2 && dx == 0. { continue } o.of(trim).dome([nut + dx * k, s * (h + 0.0016), nz - 0.004 * k], [0., s, 0.], r * k, r * 0.55 * k, a.many(12, 6)) }
     }
     let (tx, tz) = (0.030 * k, t - low(0.03) + 0.004);
     let pull = if hand { 0.050f32 } else { 0.150 };
-    let l: Vec<V3> = if hand || kind == "hunting" { crate::forge::loft::curve(&[[tx, 0., tz + 0.012], [tx - 0.002, 0., tz - 0.008], [tx + 0.003, 0., tz - if hand { 0.017 } else { 0.022 }], [tx + if hand { 0.008 } else { 0.012 }, 0., tz - if hand { 0.0255 } else { 0.036 }]], 5) } else { crate::forge::loft::curve(&[[tx + 0.01, 0., tz + 0.010], [tx + 0.002, 0., tz - 0.008], [tx - pull * 0.35, 0., tz - 0.017], [tx - pull * 0.75, 0., tz - 0.018], [tx - pull, 0., tz - 0.027]], 5) };
+    let l: Vec<V3> = if hand || kind == "hunting" { crate::forge::loft::curve(&[[tx, 0., tz + 0.012], [tx - 0.002, 0., tz - 0.008], [tx + 0.003, 0., tz - if hand { 0.017 } else { 0.022 }], [tx + if hand { 0.008 } else { 0.012 }, 0., tz - if hand { 0.0255 } else { 0.036 }]], 5) } else { { let under = |x: f32, d: f32| [x, 0., t - low(x) - d]; crate::forge::loft::curve(&[[tx + 0.01, 0., tz + 0.010], under(tx + 0.004, 0.006), under(tx - pull * 0.20, 0.0085), under(tx - pull * 0.50, 0.0085), under(tx - pull * 0.80, 0.0090), under(tx - pull * 0.95, 0.0140), under(tx - pull * 1.02, 0.0210)], 5) } };
     o.on("trigger", "Iron").sweep(&l, y, &|u| { let e = 1. - 0.3 * u; oval(0.0044 * k * (1. + 0.5 * u), 0.0036 * k * e, 0.8, a.many(10, 6)) }, Kind::Soft(0), true);
     o.joint("trigger", ROOT, [tx, 0., tz + 0.006]);
     if hand || kind == "hunting" {
@@ -710,13 +767,48 @@ fn crossbow(a: &Arm, o: &mut Make) {
         o.of(trim).sweep(&[[x - 0.004, 0., zz], [x - 0.003, 0., zz], [x + 0.010, 0., zz], [x + 0.011, 0., zz]], y, &|u| { let e = if u < 0.05 || u > 0.95 { 0.0002 } else { 0.0018 }; boxed(h + e, v + e, 0.0065 * k) }, Kind::Angle, true);
     }
     if fine > 0 {
-        for x in if hand { vec![front * 0.62] } else { vec![0.115 * k, front * 0.72, back + long * 0.20] } {
+        for x in if hand { vec![nut - 0.046, nut + 0.042] } else { vec![0.115 * k, front * 0.72, back + long * 0.20] } {
             let (h, v, z) = (half(x), low(x) / 2., (high(x) + high(x) - low(x)) / 2.);
-            let e = 0.0014;
-            // Round the sides and under, not over the groove.
-            let l: Vec<V3> = [[-h - e, v * 0.72], [-h - e, 0.], [-h - e, -v + 0.010], [-h + 0.009, -v - e], [0., -v - e], [h - 0.009, -v - e], [h + e, -v + 0.010], [h + e, 0.], [h + e, v * 0.72]].iter().map(|[p, q]| [x, *p, z + q]).collect();
-            o.of("Brass").sweep(&l, [1., 0., 0.], &|_| boxed(0.0055 * k, 0.0012, 0.0005), Kind::Angle, true);
+            let e = 0.0015;
+            // All the way round behind the nut; before it from rail to rail, for a bolt goes there.
+            let w = 0.0052 * k;
+            let ring = |e: f32| -> Vec<V2> { around(h + e, v + e, 0.0045 * k, 0.0114 * k, [0., wide * 1.10, 1.]) };
+            let rows: Vec<Vec<V3>> = [(-w - 0.0004, -0.0012), (-w, e * 0.55), (-w + 0.0008, e), (w - 0.0008, e), (w, e * 0.55), (w + 0.0004, -0.0012)].iter().map(|(d, e)| {
+                let r = ring(*e);
+                // From the top on one side down and round to the top on the other.
+                let r: Vec<V2> = if x < nut { r } else { let top = v + e; let at = r.iter().position(|p| p[0].abs() <= wide * 1.11 && p[1] > top - 0.0045 * k).unwrap_or(0); let mut q: Vec<V2> = r[at + 5..].iter().chain(&r[..at]).copied().collect(); q.insert(0, [-rail, top]); q.push([rail, top]); q };
+                r.iter().map(|p| [x + d, p[0], z + p[1]]).collect()
+            }).collect();
+            let shut = x < nut;
+            o.of("Brass").patch(&rows, shut, Kind::Angle, Lay::Strip, &|p| [0., p[1], p[2] - z]);
             if fine == 2 { for s in [-1f32, 1.] { o.of("Gem").gem([x, s * (h + e + 0.0006), z + v * 0.18], [0., s, 0.], [0.0044 * k; 2], 0.0030, true) } }
+        }
+    }
+    if fine == 2 {
+        // A line of gold let in along each side of the stock, before the lock and behind it.
+        for s in [-1f32, 1.] { for (p, q) in [(nut + 0.046 * k, front - 0.050 * k - 0.030 * k), (if hand { 0.016 } else { back + long * 0.24 }, nut - 0.040 * k)] {
+            if q - p < 0.02 { continue }
+            let l: Vec<V3> = steps(p, q, a.many(18, 5)).iter().map(|x| [*x, s * (half(*x) + 0.0001), high(*x) - low(*x) * 0.42]).collect();
+            o.of("Brass").sweep(&l, y, &|u| { let e = (u.min(1. - u) / 0.05).min(1.); boxed(0.0007, 0.0013 * k * mix(0.2, 1., e), 0.0004) }, Kind::Angle, true);
+        } }
+    }
+    if hand {
+        // Its grip bound in leather, each turn over the last, between two rings.
+        let m = far[form.len() - xs.len()] ;
+        let (p, q) = (m * 0.06, m * 0.60);
+        let place = |d: f32| -> (V3, Vec<V2>) { let i = far.partition_point(|f| *f < d).clamp(1, far.len() - 1); let t = (d - far[i - 1]) / (far[i] - far[i - 1]); (relay_mesh::math::lerp(form[i - 1].0, form[i].0, t), form[i - 1].1.iter().zip(&form[i].1).map(|(a, b)| super::body::mix2(*a, *b, t)).collect()) };
+        let wrap = |o: &mut Body, from: f32, to: f32, n: usize, kind: Kind, lift: &dyn Fn(f32, f32) -> f32| {
+            let ds = steps(from, to, n);
+            let l: Vec<V3> = ds.iter().map(|d| place(*d).0).collect();
+            o.sweep(&l, y, &|u| { let d = mix(from, to, u); place(d).1.iter().map(|p| { let a = p[1].atan2(p[0]); let e = lift(d, a) / p[0].hypot(p[1]).max(1e-4); [p[0] * (1. + e), p[1] * (1. + e)] }).collect() }, kind, true);
+        };
+        let g = o.of("Grip");
+        g.held = 0.8;
+        let pitch = 0.0105f32;
+        wrap(g, p, q, a.many(66, 12), Kind::Soft(0), &|d, a| { let x = ((d - p) / pitch + a / TAU).rem_euclid(1.); 0.0012 + 0.0011 * (1. - x) * ease(x / 0.10) });
+        for d in [p, q] {
+            let b = o.of(if fine == 0 { "Thread" } else { "Brass" });
+            wrap(b, d - 0.0030, d + 0.0030, a.many(10, 5), Kind::Angle, &|x, _| { let u = (x - d) / 0.0030; 0.0004 + 0.0030 * (1. - u * u).max(0.).powf(0.6) });
         }
     }
     // ---- a windlass on the butt of a heavy one
@@ -731,10 +823,10 @@ fn crossbow(a: &Arm, o: &mut Make) {
         m.bar(&[[c[0], -w, c[2]], [c[0], w, c[2]]], &|_| 0.0042, 10);
         for s in [-1f32, 1.] { m.sweep(&[[c[0], s * w, c[2]], [c[0] + s * 0.034, s * (w + 0.001), c[2] + s * 0.050], [c[0] + s * 0.036, s * (w + 0.002), c[2] + s * 0.053]], y, &|_| boxed(0.0030, 0.0056, 0.0012), Kind::Angle, true); m.bar(&[[c[0] + s * 0.034, s * w, c[2] + s * 0.050], [c[0] + s * 0.034, s * (w + 0.050), c[2] + s * 0.050]], &|_| 0.0036, 8) }
         for s in [-1f32, 1.] { o.on("windlass", "Wood").turned([c[0] + s * 0.034, s * (w + 0.012), c[2] + s * 0.050], [0., s, 0.], [1., 0., 0.], &[[0.0068, 0.], [0.0088, 0.004], [0.0094, 0.019], [0.0084, 0.034], [0.0060, 0.038]], a.many(18, 8), 1., Kind::Soft(0)) }
-        // Its two ropes to a double hook, stowed behind the nut.
-        let hook = [nut - 0.052 * k, 0f32, t + 0.0075];
+        // Its two ropes to a double hook, wound in and laid on the butt, clear of the hand that shoots.
+        let hook = [c[0] + 0.088, 0f32, high(c[0] + 0.088) + 0.0072];
         for s in [-1f32, 1.] {
-            o.of("String").bar(&crate::forge::loft::curve(&[[c[0] + 0.004, s * 0.0085, c[2] + 0.0118], [(c[0] + hook[0]) / 2., s * 0.0085, (c[2] + hook[2]) / 2. + 0.0045], [hook[0] - 0.004, s * 0.0085, hook[2]]], 6), &|_| 0.0021, 6);
+            o.of("String").bar(&crate::forge::loft::curve(&[[c[0] + 0.004, s * 0.0085, c[2] + 0.0118], [(c[0] + hook[0]) / 2., s * 0.0085, (c[2] + hook[2]) / 2. + 0.0020], [hook[0] - 0.004, s * 0.0085, hook[2]]], 6), &|_| 0.0021, 6);
             o.of("Iron").bar(&[[hook[0] - 0.006, s * 0.0085, hook[2]], [hook[0] + 0.012, s * 0.0085, hook[2]], [hook[0] + 0.017, s * 0.0085, hook[2] + 0.0030], [hook[0] + 0.016, s * 0.0085, hook[2] + 0.0075], [hook[0] + 0.011, s * 0.0085, hook[2] + 0.0085]], &|_| 0.0024, 8);
         }
         o.of("Iron").bar(&[[hook[0] - 0.003, -0.013, hook[2]], [hook[0] - 0.003, 0.013, hook[2]]], &|_| 0.0030, 10);
@@ -777,7 +869,9 @@ fn crossbow(a: &Arm, o: &mut Make) {
             if i <= 3 { slides.push((at(i), "bolt", [x - nx, 0., 0.])) }
         }
         slides.push((0.40, "bolt", [slides[slides.len() - 1].2[0] + 15., 0., 0.]));
-        turns.extend([(0., "trigger", [0.; 3]), (1. / 30., "trigger", [0., -14., 0.]), (0.20, "trigger", [0., -14., 0.]), (0.40, "trigger", [0.; 3])]);
+        // A long lever that lies under the wood has little way to go.
+        let squeeze = if kind == "heavy" { -2.6 } else { -14. };
+        turns.extend([(0., "trigger", [0.; 3]), (1. / 30., "trigger", [0., squeeze, 0.]), (0.20, "trigger", [0., squeeze, 0.]), (0.40, "trigger", [0.; 3])]);
         turns.extend([(0., "nut", [0.; 3]), (1. / 30., "nut", [0.; 3]), (2. / 30., "nut", [0., 78., 0.]), (0.40, "nut", [0., 78., 0.])]);
         o.motions.push(super::Motion { name: "Shoot", seconds: 0.4, turns, slides: if a.w("bolt") == "none" { Vec::new() } else { slides } });
         if kind == "heavy" { o.motions.push(super::Motion { name: "Wind", seconds: 2., turns: (0..=8).map(|i| (i as f64 * 0.25, "windlass", [0., 90. * i as f32, 0.])).collect(), slides: Vec::new() }) }
@@ -789,7 +883,8 @@ fn crossbow(a: &Arm, o: &mut Make) {
         o.joint("bolt", ROOT, [from, 0., t + lie]);
     }
     o.point("grip_r", ROOT, if hand { [-0.040, 0., -0.064] } else { [-0.030, 0., t - low(-0.03) * 0.55] }, if hand { [0., 28., 0.] } else { [0., 90., 0.] });
-    if !hand { let x = mix(nut, front, 0.46); o.point("grip_l", ROOT, [x, 0., t - low(x) * 0.6], [0., 90., 0.]) }
+    // Just before the nut: the fingers of a hand that is under it there end below the groove.
+    if !hand { let x = nut + 0.020; o.point("grip_l", ROOT, [x, 0., t - low(x) * 0.6], [0., 90., 0.]) }
     o.point("nock", "string_r", [nx, 0., t + 0.0044 * k], [0., 90., 0.]);
     o.point("muzzle", ROOT, [front, 0., t + lie], [0., 90., 0.]);
 }

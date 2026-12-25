@@ -85,22 +85,49 @@ fn etched(design: Design, tone: Rgb, rough: f64, bare: bool) -> Vec<Layer> {
     v
 }
 
+/// What damp has left on plain steel: thin brown film in its corners, nearly black where it is thickest and orange only at its rim.
+fn stains(much: f64, seed: u32) -> Vec<Layer> {
+    let cloud = |size: f64, k: u32| Field::Noise(Pattern { octaves: 0, rough: 0.72, warp: 0.3, seed: seed * 7 + k, ..Pattern::new(Kind::Fbm, size) });
+    let at = cloud(0.030, 1) + Field::Cavity(0.010) * 0.22 + (cloud(0.004, 2) - Field::Num(0.5)) * 0.42 - Field::Edge(0.004) * 0.10;
+    let cut = 0.90 - 0.30 * much;
+    vec![
+        Layer { color: Some(Paint::One([0.66, 0.54, 0.44])), multiply: true, rough: Some(Field::Num(0.55)), mask: Some(at.clone().step(cut - 0.14, cut + 0.01) * 0.7), ..Default::default() },
+        Layer { color: Some(Paint::Ramp(at.clone().step(cut + 0.01, cut + 0.10), vec![hexed("#6a4029"), hexed("#442a1d"), hexed("#291a14"), hexed("#1d1310")])), rough: Some(Field::Num(0.84)), metal: Some(Field::Num(0.15)), height: Some(Field::Num(0.00002)), mask: Some(at.step(cut, cut + 0.035) * 0.92), ..Default::default() },
+    ]
+}
+
 /// Where on it a place is, in metres, however it is carried (`arms::Make::lies`).
 fn lies(which: &str) -> Field { (Field::mark(which) - Field::Num(0.5)) * f64::from(arms::LIES) }
 
-/// Boards that lie side by side: a thin gap every `wide` across x, never quite straight, its edges broken; and what is left where paint came off beside it.
-fn boards(wide: f64, painted: bool) -> Vec<Layer> {
+/// Boards that lie side by side: a thin gap every `wide` across x, never quite straight, its edges broken. Painted ones have lost their paint
+/// here and there, and `under` is what is seen there.
+fn boards(wide: f64, under: Vec<Layer>, near: Field, salt: u32) -> Vec<Layer> {
     let x = lies("lay.u") + (Field::noise(Kind::Fbm, 0.09, 61) - Field::Num(0.5)) * 0.0024;
     let gap = |a: f64, b: f64| Field::Wave { of: Box::new(x.clone()), period: wide }.step(a, b);
     let mut v = Vec::new();
+    let painted = !under.is_empty();
     if painted {
-        let torn = Field::Noise(Pattern { octaves: 0, rough: 0.72, warp: 0.4, seed: 62, ..Pattern::new(Kind::Fbm, 0.060) });
-        // Broad where it has flaked, down to nothing along the seam.
-        let bare = (torn - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.95).step(0.545, 0.590);
-        v.push(Layer { color: Some(Paint::Ramp(Field::noise(Kind::Fbm, 0.012, 63), vec![hexed("#4a3521"), hexed("#8a6844")])), rough: Some(Field::Num(0.8)), metal: Some(Field::Num(0.)), height: Some(Field::Num(-0.00022)), mask: Some(bare), ..Default::default() });
+        let torn = |size: f64, k: u32| Field::Noise(Pattern { octaves: 6, rough: 0.68, warp: 0.4, seed: 62 + 17 * salt + k, ..Pattern::new(Kind::Fbm, size) });
+        // Most of it is gone at the rim and round the boss, a little more along a seam than beside it. No finer than a point of the picture
+        // on a big shield, and an edge as wide as one: else it goes in steps.
+        let at = torn(0.060, 0) + (torn(0.30, 1) - Field::Num(0.5)) * 0.55 + near * 0.28 - Field::Num(0.14) - Field::Wave { of: Box::new(x.clone()), period: wide } * 0.16;
+        let gone = at.clone().step(0.628, 0.650);
+        // Its broken edge is pale and dull and stands up a little; the bare wood lies under it, in its shadow there.
+        v.push(Layer { color: Some(Paint::One([1.20, 1.18, 1.12])), multiply: true, rough: Some(Field::Num(0.64)), height: Some(Field::Num(0.00018)), mask: Some(at.clone().step(0.600, 0.622) * 0.8), ..Default::default() });
+        v.extend(under.into_iter().map(|l| Layer { mask: Some(match l.mask { Some(m) => m * gone.clone(), None => gone.clone() }), ..l }));
+        v.push(Layer { height: Some(Field::Num(-0.00045)), mask: Some(gone.clone()), ..Default::default() });
+        v.push(Layer { color: Some(Paint::One([0.50, 0.45, 0.41])), multiply: true, mask: Some(gone * at.step(0.700, 0.655) * 0.75), ..Default::default() });
     }
     v.push(Layer { color: Some(Paint::One([0.10, 0.08, 0.065])), multiply: true, height: Some(Field::Num(-0.0013)), mask: Some(gap(0.0150, 0.0060) * if painted { 0.72 } else { 0.92 }), ..Default::default() });
     v
+}
+
+/// Lines round the middle, as a plate has that was turned and polished on a wheel: the same all the way round, so that they have no beginning.
+fn turned() -> Layer {
+    let r = (lies("lay.u") * lies("lay.u") + lies("lay.v") * lies("lay.v")).pow(0.5);
+    let ring = |period: f64, k: u32| (Field::Wave { of: Box::new(r.clone() + Field::Num(f64::from(k) * 0.00037)), period } - Field::Num(0.5)) * (Field::noise(Kind::Fbm, 0.03 + 0.01 * f64::from(k), 80 + k) * 1.4);
+    let all = ring(0.00093, 1) * 0.35 + ring(0.00151, 2) * 0.5 + ring(0.00263, 3) * 0.6 + ring(0.0047, 4) * 0.6 + ring(0.0113, 5) * 0.5;
+    Layer { color: Some(Paint::Ramp(all.clone() * 0.5 + Field::Num(0.5), vec![[0.74, 0.74, 0.75], [1., 1., 1.]])), multiply: true, height: Some(all * 0.000014), mask: Some(Field::Num(1.)), ..Default::default() }
 }
 
 /// What swords have done to a shield: cuts across it, each a gouge with pale wood in it. In metres from its middle.
@@ -159,19 +186,22 @@ fn ready(name: &str, l: Look) -> Vec<Layer> { mats::made(name, &l).expect("a rea
 /// What a stuff of this weapon is painted with.
 fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
     let fine = a.fine();
-    let look = |more: u32| Look { rust: (fine > 0).then_some(0.), wear: p.wear, dirt: p.dirt, age: p.age, seed: p.seed.wrapping_mul(13).wrapping_add(more + 37 * fine as u32), ..Look::default() };
+    let look = |more: u32| Look { rust: (fine > 0 || matches!(mat, "Blade" | "Steel")).then_some(0.), wear: p.wear, dirt: p.dirt, age: p.age, seed: p.seed.wrapping_mul(13).wrapping_add(more + 37 * fine as u32), ..Look::default() };
     let (_, trim, tone, rough) = TRIMS[p.trim];
     let tone = hexed(tone);
     let small = a.weapon == "crossbow";
     let engraved = || -> Vec<Layer> {
         let Some(f) = &p.engrave else { return Vec::new() };
-        let k = if a.weapon == "shield" { 2.2 } else if small { 0.62 } else if a.kind == "maul" { 0.50 } else if a.weapon == "dagger" { 0.58 } else { 1. };
+        let k = if a.weapon == "shield" { 2.2 } else if small { 0.62 } else if a.kind == "maul" { 0.50 } else if a.kind == "mallet" { 0.72 } else if a.weapon == "dagger" { 0.58 } else { 1. };
         // A long narrow blade has a tendril up each side of its ridge; a broad one a field of its own.
         if a.weapon == "dagger" && a.kind != "bowie" || a.weapon == "spear" || a.kind == "partisan" {
-            let k = if a.weapon == "dagger" { 1. } else { 1.5 };
+            let k = if a.weapon == "dagger" { 0.72 } else if a.kind == "javelin" { 0.95 } else { 1.5 };
             let fill = match f.as_str() { "knot" => "knot", "star" => "lattice", "rose" | "moon" | "cross" => "vine", _ => "filigree" };
             return etched(Design { family: None, fill: Some(fill.into()), line: 0.00072 * k, size: 0.0130 * k, gap: 0.0013 * k, border: vec!["line".into()], ..Design::default() }, tone, rough, true);
         }
+        // A panel that is no broader in its middle than at its ends has a scroll all the way instead of one flower.
+        if matches!((a.weapon.as_str(), a.kind.as_str()), ("axe", "double") | ("halberd", "bill")) { return etched(Design { family: None, fill: Some("filigree".into()), line: 0.00105, size: 0.0330, gap: 0.0024, border: vec!["line".into()], ..Design::default() }, tone, rough, false) }
+        if matches!(a.kind.as_str(), "war" | "lucerne") { return etched(Design { family: None, fill: Some("filigree".into()), line: 0.00062, size: 0.0150, gap: 0.0010, border: vec!["line".into()], ..Design::default() }, tone, rough, false) }
         // Round a boss there is no middle to put a rose in.
         if a.kind == "buckler" { return etched(Design { family: None, fill: None, line: 0.0013, size: 0.030, wide: 0.0120, gap: 0.0020, border: vec!["line".into(), if f == "knot" { "knot" } else { "leaves" }.into(), "line".into()], ..Design::default() }, tone, rough, false) }
         etched(Design { family: Some(f.clone()), line: 0.00095 * k, size: 0.030 * k, wide: 0.0050 * k, gap: 0.0014 * k, border: vec!["line".into()], ..Design::default() }, tone, rough, false)
@@ -187,6 +217,8 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
                 v.push(Layer { color: Some(Paint::Ramp(marks.clone(), vec![[0.72, 0.71, 0.70], [1., 1., 1.], [1.12, 1.12, 1.12]])), multiply: true, height: Some(marks * 0.00005), mask: Some(Field::Num(0.8)), ..Default::default() });
                 v.push(Layer { color: Some(Paint::One([0.055, 0.050, 0.048])), rough: Some(Field::Num(0.62)), mask: Some(Field::Noise(Pattern { octaves: 0, rough: 0.68, warp: 0.3, seed: 11, ..Pattern::new(Kind::Fbm, 0.035) }).step(0.47, 0.66) * 0.72), ..Default::default() });
             }
+            // An arrow is shot before it rusts.
+            if fine == 0 && a.weapon != "arrow" { v.extend(stains(p.age, p.seed)) }
             v.extend(engraved());
             v
         }
@@ -200,6 +232,15 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
                 v.push(Layer { height: Some(marks * 0.00018 + dents.clone() * -0.00035), rough: Some(Field::Num(0.36)), mask: Some(Field::Num(0.9)), ..Default::default() });
                 v.push(Layer { color: Some(Paint::One([0.62, 0.60, 0.58])), multiply: true, mask: Some(dents * 0.7), ..Default::default() });
             }
+            if fine == 0 && a.weapon != "arrow" { v.extend(stains(p.age, p.seed + 5)) }
+            if a.weapon == "shield" && a.w("face") == "steel" {
+                // Its ground is no lines from side to side: what is turned has its own.
+                let cloud = |size: f64, k: u32| Field::Noise(Pattern { octaves: 0, rough: 0.62, warp: 0.3, seed: p.seed * 11 + k, ..Pattern::new(Kind::Fbm, size) });
+                let (tone, rough) = (hexed(["#6b6865", "#8d8c8b", "#a3a4a6"][fine]), [0.42, 0.35, 0.36][fine]);
+                v[0] = Layer { color: Some(Paint::Ramp(cloud(0.16, 1) * 0.7 + cloud(0.006, 2) * 0.3, [0.86, 0.96, 1.04, 1.10].map(|k| tone.map(|x| (x * k).min(1.))).to_vec())), rough: Some(cloud(0.14, 3) * 0.2 + cloud(0.011, 4) * 0.06 + Field::Num(rough - 0.13)), metal: Some(Field::Num(1.)), height: Some(cloud(0.05, 5) * 0.00008), ..Default::default() };
+                if matches!(a.kind.as_str(), "round" | "buckler") { v.push(turned()) }
+                if fine == 0 { v.extend(stains(p.age, p.seed + 5)) }
+            }
             if a.weapon == "shield" { v.extend(engraved()) }
             v
         }
@@ -207,27 +248,39 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
         "Wood" | "Block" | "Face" | "Back" => {
             let own = ["ash", "walnut", "mahogany"][if a.weapon == "bow" && fine == 0 { 0 } else { fine }];
             let kind = p.kind.clone().unwrap_or_else(|| match (a.weapon.as_str(), fine) { ("shield", 0) => "oak".into(), ("staff", 0) | ("crossbow", 0) => "oak".into(), ("arrow", _) => "pine".into(), _ => own.into() });
+            // No two kinds, nor two dresses of one, have met the same swords.
+            let salt = p.seed + 3 * fine as u32 + 11 * a.kind.bytes().fold(0u32, |s, c| (s * 5 + u32::from(c)) % 97);
             let mut v = ready("wood", Look { kind: Some(kind), color: p.wood.or_else(|| p.kind.is_none().then_some(match (a.weapon.as_str(), fine) { ("arrow", 0) => "#8c6d47", ("arrow", 1) => "#5a3a24", ("arrow", _) => "#2b1d18", ("staff", 0) => "#6e5338", ("shield", _) => "#6b5138", ("bow", 0) => "#7f5c36", (_, 0) => "#785b3c", (_, 1) => "#5a3d2a", _ => "#43241a" }).map(hexed)), scale: if matches!(mat, "Face" | "Back") { 1.9 } else { 1. }, ..look(5) });
             if mat == "Back" {
                 // The same boards seen from behind, never painted.
                 v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, f64::from(a.n("wide"))) * 0.85), height: Some(planks(0.098, f64::from(a.n("wide"))) * -0.0004), ..Default::default() });
-                v.extend(boards(0.098, false));
+                v.extend(boards(0.098, Vec::new(), Field::Num(0.), salt));
             }
             if mat == "Face" {
                 let (w, h) = (f64::from(a.n("wide")), f64::from(a.n("tall")));
+                // 1 at its rim, at its foot sooner, and close round its boss.
+                let near = {
+                    let (x, z, mid) = (lies("lay.u") * (2. / w), lies("lay.v") * (2. / h), f64::from(arms::shield::middle(&a.kind, a.n("tall"))));
+                    let q = (x.clone() * x.clone() + z.clone() * z.clone()).pow(0.5).max(x.clone().max(x * -1.)).max(z.clone().max(z.clone() * -1.));
+                    let (bx, bz, boss) = (lies("lay.u"), lies("lay.v") - Field::Num(mid), f64::from(a.n("boss")));
+                    let round = (bx.clone() * bx + bz.clone() * bz).pow(0.5).step(boss * 1.42 + 0.075, boss * 1.42);
+                    q.step(0.66, 1.0).max(z.step(-0.50, -0.95)).max(round * if boss > 0.005 { 0.7 } else { 0. })
+                };
+                let mut under = Vec::new();
                 if let Some(c) = p.color {
+                    under = v;
                     v = ready("paint", Look { color: Some(c), under: "wood".into(), rough: Some(0.5), wear: p.wear * 0.85, ..look(6) });
                     if let (Some(on), Some(c)) = (device(&p.field, w, h, f64::from(arms::shield::middle(&a.kind, a.n("tall")))), p.second) {
                         // The same paint in the other colour, only where the device is.
                         let shade = |k: f64| c.map(|x| (x * k).min(1.));
-                        let bare = Field::Noise(Pattern { octaves: 0, rough: 0.70, warp: 0.4, seed: 21 + 40 * fine as u32, ..Pattern::new(Kind::Fbm, 0.05) }).step(0.82 - 0.14 * p.wear, 0.76 - 0.14 * p.wear);
+                        let bare = Field::Noise(Pattern { octaves: 6, rough: 0.68, warp: 0.4, seed: 21 + 40 * salt, ..Pattern::new(Kind::Fbm, 0.05) }); let bare = (bare + near.clone() * 0.10).step(0.835 - 0.14 * p.wear, 0.805 - 0.14 * p.wear);
                         v.push(Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { octaves: 0, rough: 0.62, seed: 22, ..Pattern::new(Kind::Fbm, 0.16) }), vec![shade(0.72), shade(0.92), c, shade(1.12)])), rough: Some(Field::noise(Kind::Fbm, 0.04, 23) * 0.2 + Field::Num(0.42)), metal: Some(Field::Num(0.)), height: Some(Field::Num(0.00016)), mask: Some(on * bare), fill: 0., ..Default::default() });
                     }
                 }
                 let bare = p.color.is_none();
                 v.push(Layer { color: Some(Paint::One([0.46, 0.41, 0.37])), multiply: true, mask: Some(planks(0.098, w) * if bare { 0.85 } else { 0.22 }), height: Some(planks(0.098, w) * -0.0004), ..Default::default() });
-                v.extend(boards(0.098, !bare));
-                v.extend(cuts(w, h, p.seed + 3 * fine as u32));
+                v.extend(boards(0.098, under, near.clone(), salt));
+                v.extend(cuts(w, h, salt));
                 if p.color.is_some() || p.engrave.is_some() {
                     // Dirt that gathers under the rim and round the boss.
                     v.push(Layer { color: Some(Paint::One(hexed("#2a2119"))), rough: Some(Field::Num(0.85)), mask: Some((Field::Cavity(0.022) + Field::noise(Kind::Fbm, 0.05, 25) * 0.5 - Field::Num(0.25)).step(0.15, 0.8) * p.dirt), ..Default::default() });
@@ -253,11 +306,11 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             let rag = matches!(a.weapon.as_str(), "arrow" | "bow");
             let mut v = if rag { ready("cloth", Look { color: Some(hexed("#3b2f24")), scale: 0.45, rough: Some(0.96), ..look(12) }) } else { cloth("#8a1f1c", 12) };
             if rag {
-                // Soaked in pitch, dull where it has dried and wet in a few places; scorched black and grey to its upper end.
-                let blot = |size: f64, seed: u32| Field::Noise(Pattern { octaves: 0, rough: 0.66, warp: 0.5, seed, ..Pattern::new(Kind::Fbm, size) });
-                v.push(Layer { color: Some(Paint::One([0.026, 0.021, 0.018])), rough: Some(Field::Num(0.88)), mask: Some(blot(0.020, 81).step(0.40, 0.58) * 0.9), ..Default::default() });
-                v.push(Layer { color: Some(Paint::One([0.010, 0.008, 0.007])), rough: Some(Field::Num(0.34)), height: Some(Field::Num(0.00012)), mask: Some(blot(0.011, 84).step(0.60, 0.68) * 0.9), ..Default::default() });
-                v.push(Layer { color: Some(Paint::One([0.16, 0.145, 0.135])), rough: Some(Field::Num(0.97)), mask: Some(blot(0.007, 85).step(0.62, 0.74) * 0.55), ..Default::default() });
+                // Dipped in pitch from its upper end: black and wet there, a dark oil that has crept on down the threads, bare rag at its foot.
+                let blot = |size: f64, seed: u32| Field::Noise(Pattern { octaves: 0, rough: 0.66, warp: 0.5, seed: seed + 9 * fine as u32, ..Pattern::new(Kind::Fbm, size) });
+                let down = lies("lay.v") + (blot(0.012, 81) - Field::Num(0.5)) * 0.022 + (blot(0.0025, 82) - Field::Num(0.5)) * 0.008;
+                v.push(Layer { color: Some(Paint::One([0.30, 0.25, 0.21])), multiply: true, rough: Some(Field::Num(0.80)), mask: Some(down.clone().step(0.056, 0.026)), ..Default::default() });
+                v.push(Layer { color: Some(Paint::One([0.012, 0.010, 0.009])), rough: Some(Field::noise(Kind::Fbm, 0.006, 84) * 0.25 + Field::Num(0.34)), mask: Some(down.step(0.030, 0.012) * 0.92), ..Default::default() });
             } else if matches!(a.weapon.as_str(), "spear" | "halberd") {
                 // A tassel: dark at its roots, faded at its ends, no two threads of one red.
                 let down = lies("lay.v");
@@ -277,7 +330,7 @@ fn painted(a: &Arm, mat: &str, p: &Paints) -> Option<Vec<Layer>> {
             let barb = Field::Wave { of: Box::new(lean.clone()), period: 0.00078 };
             let cloud = |size: f64, seed: u32| Field::Noise(Pattern { octaves: 0, rough: 0.64, seed: seed + p.seed, ..Pattern::new(Kind::Fbm, size) });
             let bars = Field::Wave { of: Box::new(lean.clone() + cloud(0.034, 7) * 0.020 + out.clone() * 0.3), period: 0.0165 } + (cloud(0.0045, 8) - Field::Num(0.5)) * 0.42;
-            let dark = match fine { 0 => cloud(0.0075, 9).step(0.50, 0.62) * 0.55, 1 => bars.step(0.60, 0.80) * cloud(0.030, 10).step(0.25, 0.6) * 0.62, _ => (out.clone() + (cloud(0.010, 11) - Field::Num(0.5)) * 0.007).step(0.0120, 0.0165) * 0.88 + bars.step(0.70, 0.86) * 0.22 };
+            let dark = match fine { 0 => (Field::Wave { of: Box::new(lean.clone() + cloud(0.030, 7) * 0.030), period: 0.021 } + (cloud(0.012, 9) - Field::Num(0.5)) * 0.9).step(0.45, 1.0) * 0.42, 1 => bars.step(0.60, 0.80) * cloud(0.030, 10).step(0.25, 0.6) * 0.62, _ => (out.clone() + (cloud(0.010, 11) - Field::Num(0.5)) * 0.007).step(0.0120, 0.0165) * 0.88 + bars.step(0.70, 0.86) * 0.22 };
             vec![
                 Layer { color: Some(Paint::Ramp(cloud(0.022, 3), vec![shade(0.74), c, shade(1.10)])), rough: Some(Field::Num(0.66)), metal: Some(Field::Num(0.)), ..Default::default() },
                 Layer { color: Some(Paint::One([0.20, 0.155, 0.13])), multiply: true, mask: Some(dark), ..Default::default() },
@@ -348,7 +401,7 @@ pub fn arms(builder: &mut GlobalsBuilder) {
 
     /// A shield, a kit as axe() gives: "round", "heater", "kite", "tower" or "buckler". Its middle at the origin, its face to -Y, straps or a bar behind.
     fn shield<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>) -> anyhow::Result<KitValue> {
-        asked("shield", names!["wide", "tall", "bow", "thick", "boss", "face", "rim"], &args, &kwargs)
+        asked("shield", names!["wide", "tall", "bow", "thick", "boss", "arm", "face", "rim"], &args, &kwargs)
     }
 
     /// What a weapon is painted with, for texture(): a dict of its materials, by its kind and its dress. `trim` is its fittings' metal, `wood` a kind of wood or a colour, `leather` a colour; a shield's face is `color` with a `field` of `second` on it; `engrave` a family of ornament or False; `gem` and `glow` are the stone's colour and light. A gun is painted by the finish, wear and seed it was made with: forge.paint(g).
@@ -395,10 +448,18 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             // What a wizard has put in it shines a little.
             let lit = staff && a.fine() > 0 && matches!(a.kind.as_str(), "orb" | "crescent");
             let glow = hue("glow")?.or_else(|| lit.then(|| hexed("#1d6fae")));
-            let tone = hue("gem")?.or_else(|| glow.map(|g| g.map(|x| (x * 0.9 + 0.05).min(1.)))).unwrap_or_else(|| hexed(if staff { "#58b4ec" } else { "#c4142c" }));
-            let depth = match (staff, a.kind.as_str()) { (true, "orb") => 0.060, (true, "crystal") => 0.045, (true, _) => 0.034, _ => 0.022 };
-            let stuff = Stuff { name: "Gem".into(), color: Some(tone), depth: Some(depth), glow, power: glow.map(|_| b.f64("power", if b.get("glow").is_some() { 2.5 } else { 0.7 })).transpose()?, span, rough: (staff && a.kind == "crystal").then_some(0.07), ..Stuff::like("gem").expect("a ready one") };
+            let tone = hue("gem")?.or_else(|| glow.map(|g| g.map(|x| (x * 0.9 + 0.05).min(1.)))).unwrap_or_else(|| hexed(match a.kind.as_str() { "crook" => "#3fc47e", _ if staff => "#58b4ec", _ => "#c4142c" }));
+            let depth = match (staff, a.kind.as_str()) { (true, "orb") => 0.060, (true, "crystal") => 0.045, (true, "crook") => 0.026, (true, _) => 0.034, _ if matches!(a.weapon.as_str(), "dagger" | "bow" | "crossbow") => 0.007, _ => 0.016 };
+            // An orb is clear, and its light is in the whirl inside it.
+            let orb = staff && a.kind == "orb";
+            let power = glow.map(|_| b.f64("power", if b.get("glow").is_some() { 2.5 } else { 0.7 })).transpose()?;
+            let ready = Stuff::like("gem").expect("a ready one");
+            let stuff = Stuff { name: "Gem".into(), color: Some(tone), depth: Some(depth), glow: glow.filter(|_| !orb), power: power.filter(|_| !orb), span: span.clone(), rough: Some(0.02), ior: if orb { Some(1.45) } else { ready.ior }, ..ready };
             if !all.iter().any(|x| x.name == "Gem") { all.push(stuff) }
+            if orb && !all.iter().any(|x| x.name == "Core") {
+                let light = glow.unwrap_or(tone).map(|x| x * 0.6 + 0.4);
+                all.push(Stuff { name: "Core".into(), color: Some(light), glow: Some(light), power: Some(power.unwrap_or(0.35) * 1.6), span, ..Stuff::like("lamp").expect("a ready one") })
+            }
         }
         Ok(heap.alloc(AllocDict(mats)))
     }
@@ -427,11 +488,18 @@ pub fn arms(builder: &mut GlobalsBuilder) {
         let b = bind("hold", &["figure", "weapon", "hand", "both", "mats"], 2, &args.items, &kwargs)?;
         let f = b.get("figure").expect("required");
         let v = b.get("weapon").expect("required");
-        let (a, xf) = arm_of(v, "hold()")?;
+        let (mut a, xf) = arm_of(v, "hold()")?;
         if xf != Xf::IDENTITY { anyhow::bail!("hold() takes a weapon as it was made, not moved") }
         if a.weapon == "arrow" { anyhow::bail!("hold() takes a weapon with a grip: an arrow lies on a bow, forge.bow(arrow=\"bodkin\")") }
-        let m = a.light();
         let shield = a.weapon == "shield";
+        let strapped = matches!(a.kind.as_str(), "heater" | "kite");
+        // Straps that nobody gave a size are made to the arm they go round: skin, or plates on it.
+        let fit = strapped && a.n("arm") == 0.;
+        if fit {
+            let plated = crate::star_figure::on(f, eval, |r, _| Ok(r.plates.iter().any(|p| p.along.iter().any(|l| l.starts_with("lowerarm_l")))))?;
+            a.nums.insert("arm".into(), f64::from(arms::shield::ARMS[usize::from(plated)]));
+        }
+        let m = a.light();
         let left = one_of(&b, "hand", if shield || a.weapon == "bow" { "left" } else { "right" }, &["right", "left"])? == "left";
         let grip = |n: &str| m.points.iter().find(|p| p.name == n);
         let other = grip("grip_l").filter(|_| !shield && a.weapon != "bow");
@@ -441,15 +509,13 @@ pub fn arms(builder: &mut GlobalsBuilder) {
         if both && other.is_none() { anyhow::bail!("hold(): {} is held in one hand", a.weapon) }
         let [hand, second, socket] = if left { ["hand_l", "hand_r", "grip_l"] } else { ["hand_r", "hand_l", "grip_r"] };
         let names = v.downcast_ref::<KitValue>().expect("it is one").named(&b)?;
-        let parts = v.downcast_ref::<KitValue>().expect("it is one").parts.clone();
-        let strapped = matches!(a.kind.as_str(), "heater" | "kite");
+        let parts = if fit { kit(Thing::Arm(Box::new(a.clone()))).parts } else { v.downcast_ref::<KitValue>().expect("it is one").parts.clone() };
         if strapped && !left { anyhow::bail!("hold(): the straps of a {} are for a left arm", a.kind) }
         // A fist's thumb is to the front as a body is made, and its knuckles go down and out: what strikes or shoots to +X goes the way the
         // knuckles do. A shield lies along the arm, the back of the hand to its boards. A stock lies in the fist.
         let side = if left { 1. } else { -1. };
         let turn = match (a.weapon.as_str(), a.kind.as_str()) {
-            // Its boards stand off the arm toward the elbow: a plate on an elbow is as broad as a hand.
-            ("shield", _) => Xf::at_rot([0.; 3], [90., 0., 0.]).then_after(&Xf::at_rot([0.; 3], [0., 0., if strapped { 117. } else { 107. * side }])).then_after(&Xf::at_rot([0.; 3], [0., f64::from(-own.rot[1]), 0.])),
+            ("shield", _) => Xf::at_rot([0.; 3], [90., 0., 0.]).then_after(&Xf::at_rot([0.; 3], [0., 0., if strapped { arms::shield::Arms::of(&a).turn } else { 107. * side }])).then_after(&Xf::at_rot([0.; 3], [0., f64::from(-own.rot[1]), 0.])),
             ("crossbow", "hunting" | "heavy") => Xf::at_rot([0.; 3], [0., 0., -90.]),
             // Its string goes by the inside of the arm.
             ("bow", _) => Xf::at_rot([0.; 3], [0., 0., -90. + 65. * side]),
@@ -470,17 +536,29 @@ pub fn arms(builder: &mut GlobalsBuilder) {
             // Where a thumb brought over the fingers would stand off a thin round grip on their plates, it lies along the hand instead: a hook's.
             use crate::rig::grip::Kind;
             let stock = matches!((a.weapon.as_str(), a.kind.as_str()), ("crossbow", "hunting" | "heavy"));
-            let kind = Some(if a.weapon == "crossbow" && !stock { Kind::Pistol } else if stock || strapped || matches!(a.weapon.as_str(), "mace" | "bow") { Kind::Hook } else { Kind::Power });
+            let kind = Some(if a.weapon == "crossbow" && !stock { Kind::Pistol } else if strapped || a.weapon == "mace" { Kind::Hook } else { Kind::Power });
             // A pistol's grip is found better than told.
             let (at, axis) = if kind == Some(Kind::Pistol) { (None, None) } else { (Some([0.; 3]), Some(way(own))) };
             let hold = |hand: &str, what: Option<String>, at: Option<[f64; 3]>, axis: Option<[f64; 3]>, kind| HoldRecipe { hand: hand.into(), what, at, axis, kind, roll: 0., flip: false, seat: !shield, pose: None, span: span.clone() };
-            // Said by name: a gauntlet's plates hang on a hand too.
-            r.holds.push(HoldRecipe { roll: if stock { -40. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
+            // Said by name: a gauntlet's plates hang on a hand too. A strap is no thicker than a fist closes on, thumb and all; a thumb along it would go into the boards.
+            // A stock's line rises a little ahead in the hand. Level, some are just broad enough to be laid flat in the palm and some just not, and lie an
+            // eighth of a turn round from one another.
+            let axis = axis.map(|w: [f64; 3]| if stock { let (up, on) = 8f64.to_radians().sin_cos(); [w[0] * on, w[1] * on, w[2] * on + up] } else { w });
+            // A stock lies with its side in the palm: the fingers go round its lower edge and their last joints lie on the lever.
+            // The deep handle of a recurve lies in the palm by its own flats: from there it is turned till its string is clear of the arm.
+            r.holds.push(HoldRecipe { pose: strapped.then(|| "fist".to_string()), roll: if stock { -80. * side } else if a.kind == "recurve" { 20. * side } else { 0. }, ..hold(hand, Some(socket.into()), at, axis, kind) });
             if let (true, Some(p)) = (both, other) {
-                // The other hand comes from behind a pole, its fingers round the front; under a stock it is the other way up, clear of the string.
-                // At 44, 50 and 56 degrees just, the first finger goes by a hunting crossbow's edge: 47 is well between them.
-                let (roll, flip) = if a.weapon == "crossbow" { (-47. * side, true) } else { (-100. * side, false) };
-                r.holds.push(HoldRecipe { roll, flip, ..hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(way(p)), Some(if stock || a.weapon == "crossbow" { Kind::Power } else { Kind::Hook })) });
+                // The other hand comes from behind a pole, its fingers round the front.
+                let (mut how, mut roll, mut along) = (Kind::Power, -150. * side, way(p));
+                let stock = a.weapon == "crossbow";
+                if stock {
+                    // Under a stock the palm is below, the thumb up one side and the finger ends up the other, slantwise as a man's are who shoots: straight
+                    // across they are long enough to close over the groove, on the bolt and in the string's way. The slant goes down a little ahead,
+                    // for by that it is told which way round the hand is: a level one is taken either way, this in one body and that in the next.
+                    let ((s, c), (down, on)) = ((-42. * side).to_radians().sin_cos(), 10f64.to_radians().sin_cos());
+                    (how, roll, along) = (Kind::Hook, -154. * side, [(along[0] * c - along[1] * s) * on, (along[0] * s + along[1] * c) * on, along[2] * on - down]);
+                }
+                r.holds.push(HoldRecipe { roll, flip: stock, ..hold(second, Some(socket.into()), Some(put.point(p.at).map(f64::from)), Some(along), Some(how)) });
             }
             Ok(())
         })?;

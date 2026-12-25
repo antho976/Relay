@@ -2,7 +2,7 @@
 
 use super::body::{ease, mix, smooth, steps, Kind, Plate, Side, V2};
 use super::haft::{band, set};
-use super::pole::{along, Leaf};
+use super::pole::{along, inlay, Leaf};
 use super::body::Stem;
 use super::{Arm, Make, Sort, Table};
 use relay_mesh::math::V3;
@@ -61,19 +61,20 @@ fn make(a: &Arm, o: &mut Make) {
         // One face from its back to its edge: as thick as its back for half its breadth, then ground.
         let face = |u: f32, v: f32| -> V2 { let m = mid(u); let (l, r) = (left(u), right(u)); [m[0] - l + (l + r) * v, m[1]] };
         let us: Vec<f32> = us[..us.len() - 1].iter().copied().chain([0.9985]).collect();
-        Plate { at: &face, half: &|u, v| t(u) * mix(1., 0.80, ease((v - 0.35) / 0.4)), us, vs: steps(0., 1., a.many(10, 4)), sides: [None, None, Some(Side::eased(0.0010)), Some(Side::sharp(wide * 0.56))], room: (fine == 2).then_some([0.07, 0.60]), leaf: 0., kin: 0 }.draw(o.of("Blade"), &id);
+        Plate { at: &face, half: &|u, v| t(u) * mix(1., 0.80, ease((v - 0.35) / 0.4)), us, vs: steps(0., 1., a.many(10, 4)), sides: [None, None, Some(Side::eased(0.0010)), Some(Side::sharp(wide * 0.56))], room: (fine == 2).then_some([0.07, 0.93]), leaf: 0., kin: 0 }.draw(o.of("Blade"), &id);
     } else {
         // A claw is ground along its inner curve.
         let turned = |p: V3| if claw { [-p[0], p[1], p[2]] } else { p };
         // As broad a share all the way up a blade that is one taper, so that its line is straight too.
         let ground = match kind { "karambit" => wide * 0.80, "rondel" => wide, _ => (wide * 0.32).min(0.0045) };
         let hollow = match kind { "stiletto" | "rondel" => 0.05, "karambit" => 0.15, _ => 0.6 };
-        Leaf { mid: &mid, left: &left, right: &right, thick: &t, level: !claw, ground, hollow, back: claw.then_some(0.86), us, room: (fine == 2 && claw).then_some([0.16, 0.66]), leaf: 0.60, kin: 0 }.draw(o.of("Blade"), a.many(6, 3), &turned);
-        if fine == 2 && matches!(kind, "kris" | "parrying") {
-            // Too narrow for a pattern: a line of gold let in along the ridge, that ends in a point.
-            let u = steps(if kind == "kris" { 0.09 } else { 0.05 }, if kind == "kris" { 0.80 } else { 0.62 }, a.many(80, 12));
-            let l: Vec<V3> = u.iter().map(|u| { let m = mid(*u); [m[0], 0., m[1]] }).collect();
-            o.of("Brass").sweep(&l, [1., 0., 0.], &|k| { let i = (k * (u.len() - 1) as f32).round() as usize; let w = if kind == "kris" { 0.0030 } else { 0.0024 } * (1. - ease((k - 0.55) / 0.45)).max(0.06); let y = t(u[i.min(u.len() - 1)]) + 0.00020; let d = y - w * 0.16; vec![[w, 0.], [w, d], [w * 0.72, y], [-w * 0.72, y], [-w, d], [-w, 0.], [-w, -d], [-w * 0.72, -y], [w * 0.72, -y], [w, -d]] }, Kind::Angle, true);
+        let leaf = Leaf { mid: &mid, left: &left, right: &right, thick: &t, level: !claw, ground, hollow, back: claw.then_some(0.86), us, room: None, leaf: 0., kin: 0 };
+        // What is bent is brushed round its bends.
+        if claw || kind == "kris" { leaf.bent(o.of("Blade"), a.many(6, 3), &turned) } else { leaf.draw(o.of("Blade"), a.many(6, 3), &turned) }
+        if fine == 2 && matches!(kind, "kris" | "karambit" | "parrying") {
+            // Too narrow for a pattern: a wire of gold from the guard nearly to the point.
+            let u = steps(if claw { 0.02 } else { 0.004 }, if claw { 0.88 } else if kind == "parrying" { 0.86 } else { 0.90 }, a.many(if claw { 48 } else { 96 }, 12));
+            inlay(o.of("Brass"), &u, &|u| { let m = mid(u); (if claw { [-m[0], m[1]] } else { m }, t(u), left(u).min(right(u))) }, if claw { 0.0021 } else { 0.0020 });
         }
     }
 
@@ -138,6 +139,8 @@ fn make(a: &Arm, o: &mut Make) {
                 // It stands well out from the guard and up toward the blade.
                 let l: Vec<V3> = (0..=a.many(28, 8)).map(|i| { let t = PI * (i as f32 / a.many(28, 8) as f32 * 1.16 - 0.08); [0.023 * t.cos(), -0.0055 - 0.030 * t.sin(), top + 0.0045 + 0.0135 * t.sin()] }).collect();
                 m.bar(&l, &|k| 0.0024 + 0.0020 * (PI * k).sin(), a.many(14, 6));
+                // A foot at each end, brazed to the guard.
+                for q in [-1f32, 1.] { m.turned([q * 0.0225, -0.0020, top + 0.0040], [0., -0.94, 0.34], [1., 0., 0.], &[[0.0056, 0.], [0.0056, 0.0026], [0.0050, 0.0038], [0.0037, 0.0050], [0.0031, 0.0066], [0.0040, 0.0076], [0.0040, 0.0084], [0.0028, 0.0094]], a.many(20, 8), 1., Kind::Angle) }
             }
         }
     }
@@ -150,11 +153,17 @@ fn make(a: &Arm, o: &mut Make) {
         "karambit" => {
             // A ring for a finger.
             let r = 0.0145f32;
-            let c = [at[0] - 0.002, 0., foot - r - 0.0042];
-            // It grows out of the cap.
-            m.sweep(&super::body::line([at[0], 0., foot + 0.002], [c[0], 0., c[2] + r - 0.001], 8), y, &|k| super::body::oval(mix(ry * 0.98, 0.0044, ease(k)), mix(rx * 0.94, 0.0085, ease(k)), 0.9, a.many(28, 8)), Kind::Soft(0), true);
+            let c = [at[0] - 0.001, 0., foot - r - 0.0068];
+            // The cap runs down into it on both sides: one casting.
+            let p = [[-0.0008, rx * 0.98, ry * 1.02], [0.0010, rx * 0.92, ry * 0.96], [0.0032, 0.0122, 0.0070], [0.0056, 0.0112, 0.0052], [0.0082, 0.0118, 0.0043], [0.0100, 0.0126, 0.0037]];
+            m.sweep(&super::body::line([at[0], 0., foot - p[0][0]], [c[0], 0., foot - p[5][0]], a.many(16, 6)), y, &|k| {
+                let z = mix(p[0][0], p[5][0], k);
+                let i = p.partition_point(|p| p[0] < z - 1e-7).clamp(1, 5);
+                let t = ((z - p[i - 1][0]) / (p[i][0] - p[i - 1][0])).clamp(0., 1.);
+                super::body::oval(mix(p[i - 1][2], p[i][2], t), mix(p[i - 1][1], p[i][1], t), 0.9, a.many(36, 10))
+            }, Kind::Soft(0), true);
             let l: Vec<V3> = (0..=a.many(36, 12)).map(|i| { let t = PI / 2. + std::f32::consts::TAU * i as f32 / a.many(36, 12) as f32; [c[0] + r * t.cos(), 0., c[2] + r * t.sin()] }).collect();
-            m.sweep(&l, y, &|k| { let near = 1. + 0.45 * (1. - (2. * k - 1.).abs()).powi(0) * ((2. * k - 1.).abs()).powi(8); super::body::oval(0.0044, 0.0036 * near, 0.85, a.many(14, 6)) }, Kind::Soft(0), false);
+            m.sweep(&l, y, &|k| { let near = 1. + 0.25 * ((2. * k - 1.).abs()).powi(6); super::body::oval(0.0044, 0.0036 * near, 0.85, a.many(14, 6)) }, Kind::Soft(0), false);
         }
         "bowie" => m.turned(at, down, [1., 0., 0.], &[[rx * 1.08, -0.001], [rx * 1.22, 0.001], [rx * 1.26, 0.006], [rx * 1.12, 0.0105], [rx * 0.6, 0.0125], [0., 0.013]], n, ry / rx, Kind::Angle),
         "kris" => { let r = 0.0150f32; let p: Vec<V2> = [[0.72, 0.], [0.86, 0.03], [0.86, 0.14], [0.66, 0.24], [0.74, 0.36], [1., 0.72], [1.02, 1.0], [0.84, 1.34], [0.46, 1.56], [0., 1.66]].iter().map(|[a, b]| [a * r, b * r]).collect(); m.turned(at, down, [1., 0., 0.], &smooth(&p, a.many(4, 1)), a.many(44, 10), 0.86, Kind::Soft(0)) }

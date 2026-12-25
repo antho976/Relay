@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 /// Every stuff a weapon may be of, in the order its parts are numbered, and the ready look each has.
 pub const MATS: &[(&str, &str)] = &[
     ("Blade", "steel"), ("Edge", "steel"), ("Steel", "steel"), ("Iron", "iron"), ("Wood", "wood"), ("Grip", "leather"), ("Brass", "brass"), ("Wire", "brass"), ("Thread", "linen"), ("String", "linen"),
-    ("Feather", "feather"), ("Horn", "bakelite"), ("Gem", "gem"), ("Cloth", "linen"), ("Face", "wood"), ("Strap", "leather"), ("Back", "wood"), ("Block", "wood"),
+    ("Feather", "feather"), ("Horn", "bakelite"), ("Gem", "gem"), ("Core", "lamp"), ("Cloth", "linen"), ("Face", "wood"), ("Strap", "leather"), ("Back", "wood"), ("Block", "wood"),
 ];
 
 pub const DRESS: &[&str] = &["plain", "fine", "ornate"];
@@ -132,7 +132,7 @@ impl Arm {
     pub fn made(&self) -> Make {
         let mut o = Make::default();
         (table(&self.weapon).make)(self, &mut o);
-        let keen: Vec<_> = o.parts.iter_mut().filter_map(|p| p.2.keen.take().map(|k| (p.0, "Edge", *k))).collect();
+        let keen: Vec<_> = o.parts.iter_mut().filter_map(|p| p.2.keen.take().map(|mut k| { k.apart(); (p.0, "Edge", *k) })).collect();
         o.parts.extend(keen);
         o.parts.retain(|p| !p.2.is_empty());
         // The hand is the origin. Of two on a pole the strong one is behind and the other goes ahead of it, or the arms would cross.
