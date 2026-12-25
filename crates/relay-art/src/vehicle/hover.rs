@@ -83,7 +83,7 @@ pub fn hovercraft(b: &mut Rig) {
         for i in 0..8 { let z = z0 + 0.20 + 0.056 * i as f64; b.on(c, M::Paint).block(&Frame { o: [x0 + 0.010, 0., z], x: [0., 1., 0.], y: unit([-0.55, 0., 1.]), z: unit([1., 0., 0.55]) }, [y0 + 0.13, -0.024, -0.004], [y1 - 0.23, 0.024, 0.006], 0.002) }
         for (a, e) in [([y0 + 0.10, z0 + 0.12], [y1 - 0.20, z0 + 0.155]), ([y0 + 0.10, z1 - 0.135], [y1 - 0.20, z1 - 0.10])] { b.on(c, M::Paint).block(&side.move_([0., 0., x0]), [a[0], a[1], 0.], [e[0], e[1], 0.022], 0.006) }
         // A lid over each engine with its latches, a pipe with a flap out of it.
-        b.on(c, M::Paint).block(&Frame::at([0.47, 0., z1]), [-0.36, y0 + 0.10, 0.], [0.36, y1 - 0.42, 0.028], 0.010);
+        b.on(c, M::Paint).block(&Frame::at([0.47, 0., z1]), [-0.36, y0 + 0.10, 0.], [0.36, y1 - 0.42, 0.030], 0.010);
         for y in [y0 + 0.28, y1 - 0.62] { b.on(c, M::Steel).block(&Frame::at([0.83, y, z1 + 0.018]), [-0.02, -0.035, -0.02], [0.022, 0.035, 0.018], 0.005) }
         let l = curve(&[[0.60, y1 - 0.55, z1], [0.60, y1 - 0.55, z1 + 0.16], [0.62, y1 - 0.47, z1 + 0.27], [0.66, y1 - 0.34, z1 + 0.31]], 5);
         b.on(c, M::Steel).tube(&l, &|_| 0.052, 14);

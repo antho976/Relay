@@ -29,6 +29,9 @@ pub struct Rig {
     pub off: f64,
     /// How many triangles that leaves.
     pub left: usize,
+    /// Of each part, the faces it has left whose back is seen, and how far behind them their other side lies; then the same
+    /// of what that leaves.
+    pub open: Vec<(f64, Vec<Vec<u32>>)>,
     /// What each wiper goes over: whose it is, where it turns (x along the blade as it lies, z out of the glass), from and to how
     /// far from there, through how many degrees.
     pub wipes: Vec<(String, Frame, f64, f64, f64)>,
@@ -39,7 +42,7 @@ pub struct Rig {
 fn right(n: &str) -> String { n.strip_suffix("_l").map_or_else(|| n.to_string(), |s| format!("{s}_r")) }
 
 impl Rig {
-    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, off: 0., left: 0, wipes: Vec::new(), pulls: Vec::new() } }
+    pub fn new(coarse: f64) -> Rig { Rig { bones: Vec::new(), parts: Vec::new(), points: Vec::new(), coarse, off: 0., left: 0, open: Vec::new(), wipes: Vec::new(), pulls: Vec::new() } }
     pub fn bone(&mut self, name: &str, parent: &str, at: P, about: P) { self.bones.push(Bone { name: name.into(), parent: parent.into(), at, about }) }
     pub fn point(&mut self, name: &str, bone: &str, at: P, rot: P) { self.points.push(Point { name: name.into(), bone: bone.into(), at, rot }) }
     pub fn on(&mut self, bone: &str, m: M) -> &mut Shell {

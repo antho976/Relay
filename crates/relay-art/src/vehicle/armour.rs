@@ -393,7 +393,7 @@ pub fn carrier(b: &mut Rig) {
     // The sight on a turning foot: a hood over two windows set deep, bolts round its face, a cable into the roof.
     let f = Frame::at([-0.42, -0.02, 2.46]);
     b.on(t, M::Steel).turned(&f, &[[0.125, 0.], [0.125, 0.018], [0.105, 0.022], [0.105, 0.045]], b_sides);
-    b.on(t, M::Paint).block(&f, [-0.13, -0.13, 0.04], [0.13, 0.17, 0.26], 0.025);
+    b.on(t, M::Paint).block(&f, [-0.13, -0.13, 0.04], [0.13, 0.17, 0.262], 0.025);
     b.on(t, M::Paint).loft(&[-0.13, -0.215].map(|y| { let o = boxed(-0.128, 0.052, 0.128, 0.255, 0.02); let i = boxed(-0.112, 0.066, 0.112, 0.238, 0.014); let _ = &i; o.iter().map(|q| f.of([q[0], y, q[1] + if y < -0.2 && q[1] < 0.15 { 0.05 } else { 0. }])).collect::<Vec<P>>() }), true, [false; 2]);
     b.on(t, M::Trim).loft(&[-0.215, -0.13].map(|y| boxed(-0.118, 0.062, 0.118, 0.245, 0.014).iter().map(|q| f.of([q[0], y, q[1] + if y < -0.2 && q[1] < 0.15 { 0.05 } else { 0. }])).collect::<Vec<P>>()), true, [false; 2]);
     b.on(t, M::Trim).block(&f, [-0.118, -0.138, 0.062], [0.118, -0.128, 0.245], 0.);

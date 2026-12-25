@@ -444,6 +444,7 @@ impl Shell {
         } }
         for (at, end) in [(0, false), (rings.len() - 1, true)] { if caps[end as usize] {
             let a = first + (at * n) as u32;
+            if let Some(ears) = hollow(&rings[at]) { for [i, j, k] in ears { self.tri(if end { [a + i, a + j, a + k] } else { [a + i, a + k, a + j] }, false) } continue }
             // Fanned by halves, which leaves no slivers of a round one.
             let mut span = vec![(0u32, n as u32 - 1)];
             while let Some((i, j)) = span.pop() { if j - i > 1 { let m = (i + j) / 2; self.tri(if end { [a + i, a + m, a + j] } else { [a + i, a + j, a + m] }, false); span.extend([(i, m), (m, j)]) } }
@@ -557,6 +558,14 @@ impl Shell {
         if n <= 6 { self.turned(&f, &[[r * 1.25, -r * 0.2], [r * 1.25, r * 0.12], [r, r * 0.14], [r, r * 0.62], [r * 0.84, r * 0.75]], 6) } else { self.turned(&f, &[[r, -r * 0.2], [r * 0.92, r * 0.25], [r * 0.6, r * 0.5], [0., r * 0.6]], n) }
     }
 
+    /// What `mesh` made, or what was left of it.
+    pub fn of(m: &Mesh) -> Shell {
+        let far = |p: &V3| -> P { p.map(f64::from) };
+        let t: Vec<[u32; 3]> = m.tris().collect();
+        let soft = m.f32s("soft").map_or_else(|| vec![false; t.len()], |s| s.iter().map(|x| *x > 0.5).collect());
+        Shell { p: m.positions.iter().map(far).collect(), n: m.v3s("normal").map_or_else(|| vec![[0.; 3]; m.positions.len()], |n| n.iter().map(far).collect()), t, soft }
+    }
+
     pub fn mesh(&self) -> Mesh {
         let small = |p: &P| -> V3 { p.map(|x| x as f32) };
         let mut m = Mesh::from_triangles(self.p.iter().map(small).collect(), &self.t);
@@ -568,6 +577,30 @@ impl Shell {
         }
         m
     }
+}
+
+/// The triangles of an outline that bulges inward somewhere, cut ear by ear; none of one that does not.
+fn hollow(o: &[P]) -> Option<Vec<[u32; 3]>> {
+    let n = o.len();
+    let way = (0..n).fold([0.; 3], |s, i| add(s, cross(sub(o[i], o[0]), sub(o[(i + 1) % n], o[0]))));
+    let size = len(way);
+    if n < 4 || n > 64 || size < 1e-12 { return None }
+    let way = unit(way);
+    let bend = |a: usize, b: usize, c: usize| dot(cross(sub(o[b], o[a]), sub(o[c], o[b])), way);
+    if (0..n).all(|i| bend(i, (i + 1) % n, (i + 2) % n) > -1e-3 * size) { return None }
+    let mut left: Vec<usize> = (0..n).collect();
+    let mut out = Vec::new();
+    while left.len() > 3 {
+        let m = left.len();
+        let ear = (0..m).find(|i| {
+            let (a, b, c) = (left[(i + m - 1) % m], left[*i], left[(i + 1) % m]);
+            bend(a, b, c) > 1e-9 * size && left.iter().all(|p| *p == a || *p == b || *p == c || [(a, b), (b, c), (c, a)].iter().any(|(x, y)| bend(*x, *y, *p) <= 0.))
+        })?;
+        out.push([left[(ear + m - 1) % m] as u32, left[ear] as u32, left[(ear + 1) % m] as u32]);
+        left.remove(ear);
+    }
+    out.push([left[0] as u32, left[1] as u32, left[2] as u32]);
+    Some(out)
 }
 
 /// A line through places with no corners, `per` points between two.

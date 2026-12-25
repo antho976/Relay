@@ -257,13 +257,12 @@ pub fn sailing(b: &mut Rig) {
     b.point("waterline", c, [0., 0., 3.55], [0.; 3]);
 }
 
-/// Cloth over a surface, seen from both sides, with a rope sewn round it and bands to reef it by at heights of it.
+/// Cloth over a surface, one sheet of it, whose other side comes with those of all that is seen from behind (`lined`), with a rope sewn round it and bands to reef it by at heights of it.
 fn sail(b: &mut Rig, bone: &str, s: &dyn Fn(f64, f64) -> P, n: [usize; 2], reefs: &[f64]) {
     let n = [b.sides(n[0], 1), b.sides(n[1], 1)];
     let k = b.on(bone, M::Sail);
     let e = |u: f64, v: f64| { let d = 1e-3; let (a, c) = ((u - d).max(0.), (u + d).min(1.)); let (f, g) = ((v - d).max(0.), (v + d).min(1.)); let n = cross(sub(s(c, v), s(a, v)), sub(s(u, g), s(u, f))); if len(n) > 1e-12 { unit(n) } else { [0.; 3] } };
     k.grid(&|u, v| mad(s(u, v), e(u, v), 0.006), n[0], n[1], true);
-    k.grid(&|u, v| mad(s(1. - u, v), e(1. - u, v), -0.006), n[0], n[1], true);
     let mut l: Vec<P> = Vec::new();
     for i in 0..n[0] { l.push(s(i as f64 / n[0] as f64, 0.)) }
     for i in 0..n[1] { l.push(s(1., i as f64 / n[1] as f64)) }

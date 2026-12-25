@@ -11,6 +11,7 @@ pub mod fit;
 pub mod gear;
 pub mod hover;
 pub mod hull;
+pub mod lined;
 pub mod moves;
 pub mod rig;
 pub mod shell;
@@ -24,6 +25,8 @@ use crate::recipe::{Shape, Solid};
 use relay_mesh::Mesh;
 use rig::Rig;
 use serde::Serialize;
+use shell::{cross, dot, len, sub, Shell};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// What there is, about how many triangles it has as it is meant, and other words for it.
@@ -75,6 +78,7 @@ fn drawn(kind: &str, coarse: f64) -> Rig {
         "spaceship" => space::spaceship(&mut b),
         _ => car::hatchback(&mut b),
     }
+    for (_, _, s) in &mut b.parts { righted(s) }
     b
 }
 
@@ -87,8 +91,82 @@ fn build(s: &Spec) -> Rig {
     let mut b = drawn(&s.kind, coarse);
     while b.tris() as f64 > want * 2.9 && coarse < 2.2 { coarse = (coarse * 1.4).min(2.2); b = drawn(&s.kind, coarse) }
     if s.wrecked { wreck::wreck(&mut b, &s.kind, s.seed) } else { wreck::wiped(&mut b) }
-    (b.off, b.left) = off(&b, want);
+    // Fewer than it may have: what one can look into is given another side after.
+    let mut aim = want * 0.94;
+    for _ in 0..3 {
+        (b.off, b.left) = off(&b, aim);
+        b.open = lined::lined(&mut kept(&b));
+        let more = b.open.iter().flat_map(|o| &o.1).map(Vec::len).sum::<usize>();
+        b.left += more;
+        if b.left as f64 <= want { break }
+        aim = (want - 1.1 * more as f64).max(want * 0.5);
+    }
     b
+}
+
+/// Every part as it is once triangles have gone.
+fn kept(b: &Rig) -> Vec<(String, rig::M, Shell)> {
+    let some = |i: usize| b.parts.iter().enumerate().skip(i).step_by(4).map(|(n, p)| (n, (p.0.clone(), p.1, thinned(&parted(&p.2), &p.0, p.1, b.off)))).collect::<Vec<_>>();
+    let some = &some;
+    let mut all: Vec<_> = std::thread::scope(|s| (0..4).map(|i| s.spawn(move || some(i))).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap_or_default()).collect());
+    all.sort_by_key(|x| x.0);
+    all.into_iter().map(|x| x.1).collect()
+}
+
+/// The pieces a part is in: which each face is of, what each holds and its surface, and which are not shut.
+struct Pieces { of: Vec<u32>, sum: BTreeMap<u32, (f64, f64)>, torn: HashSet<u32> }
+
+fn pieces(s: &Shell) -> Pieces {
+    let mut place: HashMap<[i64; 3], u32> = HashMap::new();
+    let at: Vec<u32> = s.p.iter().map(|p| { let n = place.len() as u32; *place.entry(p.map(|x| (x * 1e6).round() as i64)).or_insert(n) }).collect();
+    let mut up: Vec<u32> = (0..place.len() as u32).collect();
+    fn root(up: &mut [u32], mut x: u32) -> u32 { while up[x as usize] != x { up[x as usize] = up[up[x as usize] as usize]; x = up[x as usize] } x }
+    for t in &s.t { for v in &t[1..] { let (a, b) = (root(&mut up, at[t[0] as usize]), root(&mut up, at[*v as usize])); up[a.max(b) as usize] = a.min(b) } }
+    let of: Vec<u32> = s.t.iter().map(|t| root(&mut up, at[t[0] as usize])).collect();
+    let mut sum: BTreeMap<u32, (f64, f64)> = BTreeMap::new();
+    let mut sides: HashMap<(u32, u32), i32> = HashMap::new();
+    for (t, k) in s.t.iter().zip(&of) {
+        let [a, b, c] = t.map(|v| s.p[v as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        let x = sum.entry(*k).or_default();
+        x.0 += dot(a, n) / 6.;
+        x.1 += len(n) / 2.;
+        for i in 0..3 { let (a, b) = (at[t[i] as usize], at[t[(i + 1) % 3] as usize]); *sides.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 } }
+    }
+    let torn = sides.iter().filter(|x| *x.1 != 0).map(|x| root(&mut up, x.0 .0)).collect();
+    Pieces { of, sum, torn }
+}
+
+/// Turns every shut piece that was drawn inside out the right way round.
+fn righted(s: &mut Shell) {
+    let p = pieces(s);
+    let wrong = |k: &u32| !p.torn.contains(k) && p.sum[k].0 < -1e-10;
+    let mut turned: HashSet<u32> = HashSet::new();
+    for (t, k) in s.t.iter_mut().zip(&p.of) { if wrong(k) { t.swap(1, 2); turned.extend(*t) } }
+    for v in turned { let n = &mut s.n[v as usize]; *n = n.map(|x| 0. - x) }
+}
+
+/// A part's pieces by how thick they are, each heap with how far its surface may stand off: a plate that loses its thickness
+/// is two sides in one place, of which either may be the one that is seen.
+fn parted(s: &Shell) -> Vec<(f64, Shell)> {
+    let Pieces { of, sum, torn } = pieces(s);
+    // Twice what it holds by its surface is how thick a plate is.
+    let most = |k: u32| {
+        let (holds, bare) = sum[&k];
+        let may = 0.3 * 2. * holds.abs() / bare.max(1e-12);
+        // In steps, so that there are few heaps.
+        if torn.contains(&k) || may > 0.008 { 9 } else { (may / 0.000125).log2().floor().clamp(0., 6.) as usize }
+    };
+    let mut heaps: BTreeMap<usize, Shell> = BTreeMap::new();
+    let mut new: HashMap<(usize, u32), u32> = HashMap::new();
+    for ((t, soft), k) in s.t.iter().zip(&s.soft).zip(&of) {
+        let h = most(*k);
+        let o = heaps.entry(h).or_default();
+        let t = t.map(|v| *new.entry((h, v)).or_insert_with(|| o.own(s.p[v as usize], s.n[v as usize])));
+        o.t.push(t);
+        o.soft.push(*soft);
+    }
+    heaps.into_iter().map(|(h, s)| (if h == 9 { f64::MAX } else { 0.000125 * f64::powi(2., h as i32) }, s)).collect()
 }
 
 /// How far from what was drawn a part may be, against another: near for painted sheets, over which light runs, and for
@@ -102,20 +180,28 @@ fn leeway(bone: &str, m: rig::M) -> f64 {
 }
 
 /// A part with no more triangles than it takes to stay within `off` of what was drawn. Little things keep all they have.
-fn thinned(m: Mesh, bone: &str, of: rig::M, off: f64) -> Mesh {
-    if off < 1e-6 || m.faces() < 40 { return m }
+fn thinned(heaps: &[(f64, Shell)], bone: &str, of: rig::M, off: f64) -> Shell {
     // A ram's halves and a cable keep their length however few there are to be: they have to reach.
     let most = if bone.starts_with("ram_") || bone.starts_with("rod_") { 0.004 } else { f64::MAX };
-    crate::solid::fewer(&m, 12, (off * leeway(bone, of)).min(most) as f32).unwrap_or(m)
+    // And the ropes that hold a foresail keep their points, or they could not bend as it draws them along.
+    let whole = of == rig::M::Rope && bone.starts_with("jib_");
+    let mut out = Shell::default();
+    for (may, s) in heaps {
+        if whole || off < 1e-6 || s.t.len() < 40 { out.add(s); continue }
+        // What is made of a thousand thin boards has to give some of them up too.
+        let by = (off * leeway(bone, of)).min(most);
+        match crate::solid::fewer(&s.mesh(), 12, by.min(may.max(by * 0.25)) as f32) { Ok(m) => out.add(&Shell::of(&m)), Err(_) => out.add(s) }
+    }
+    out
 }
 
 /// How far that has to be for all of it to have `want` triangles: the same everywhere, so they stay where there is shape; and how many are left.
 fn off(b: &Rig, want: f64) -> (f64, usize) {
     if b.tris() as f64 <= want { return (0., b.tris()) }
-    let all: Vec<(&str, rig::M, Mesh)> = b.parts.iter().filter(|p| !p.2.t.is_empty()).map(|p| (p.0.as_str(), p.1, p.2.mesh())).collect();
+    let all: Vec<(&str, rig::M, Vec<(f64, Shell)>)> = b.parts.iter().filter(|p| !p.2.t.is_empty()).map(|p| (p.0.as_str(), p.1, parted(&p.2))).collect();
     // On threads of its own: `built` holds its lock meanwhile, and one of rayon's that waits here could take up another
     // part, ask for that lock and wait for itself.
-    let few = |off: f64, i: usize| all.iter().skip(i).step_by(4).map(|(n, m, k)| thinned(k.clone(), n, *m, off).faces()).sum::<usize>();
+    let few = |off: f64, i: usize| all.iter().skip(i).step_by(4).map(|(n, m, k)| thinned(k, n, *m, off).t.len()).sum::<usize>();
     let count = |off: f64| std::thread::scope(|s| (0..4).map(|i| s.spawn(move || few(off, i))).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap_or(0)).sum::<usize>());
     let (mut lo, mut hi) = (1e-5f64, 0.2f64);
     for _ in 0..9 { let mid = (lo * hi).sqrt(); if count(mid) as f64 > want { lo = mid } else { hi = mid } }
@@ -139,8 +225,9 @@ pub fn make(p: &Piece) -> Result<Mesh, String> {
     let b = built(&p.of);
     let part = b.parts.get(p.part as usize).ok_or("no such part")?;
     if part.2.t.is_empty() { return Err("there is nothing of it in that stuff".into()) }
-    let m = part.2.mesh();
-    let mut m = thinned(m, &part.0, part.1, b.off);
+    let mut s = if b.off < 1e-6 { part.2.clone() } else { thinned(&parted(&part.2), &part.0, part.1, b.off) };
+    for (by, open) in &b.open { let back = lined::turned(&s, &open[p.part as usize], *by); s.add(&back) }
+    let mut m = s.mesh();
     // Points at one place are joined when a model is finished, and what is joined cannot move apart:
     // what hangs on each bone stands a few thousandths of a millimetre from the rest.
     let bone = b.parts.iter().position(|q| q.0 == part.0).unwrap_or(0) as f32;
