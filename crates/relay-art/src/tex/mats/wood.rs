@@ -71,8 +71,9 @@ pub(super) fn wood(o: &Of) -> Vec<Layer> {
     if wear > 0. {
         let k = (wear * 3.).min(1.);
         // Handled: its pores closed, darker, a little shine. Then the edges, worn round and pale, fibre by fibre.
-        v.push(Layer { color: one([0.55, 0.46, 0.37]), rough: Some(Field::Num(r - 0.22)), mask: Some((o.cloud(0.13, 0.5, 0.3, 59) + Field::Edge(0.03) * 0.25).step(0.55, 0.85) * ((0.1 + 0.5 * wear) * (1. - 0.8 * grey))), multiply: true, ..Default::default() });
-        let chew = Field::Edge(0.007).max(Field::mark("edge") * 0.9).max(joint.curve(&[[0.20, 0.], [0.45, 0.62], [0.62, 0.62], [0.72, 0.]])).max(Field::mark("use")) * (0.55 + 0.5 * wear) + (fibre.clone() + Field::Num(-0.5)) * 0.7 + (o.cloud(0.035, 0.66, 0.3, 73) + Field::Num(-0.5)) * 0.9;
+        let held = Field::mark("use") * (o.cloud(0.07, 0.5, 0.3, 60) * 0.5 + Field::Num(0.65)) * ((0.45 + 0.5 * wear) * (1. - 0.5 * grey));
+        v.push(Layer { color: one([0.55, 0.46, 0.37]), rough: Some(Field::Num(r - 0.22)), mask: Some(((o.cloud(0.13, 0.5, 0.3, 59) + Field::Edge(0.03) * 0.25).step(0.55, 0.85) * ((0.1 + 0.5 * wear) * (1. - 0.8 * grey))).max(held)), multiply: true, ..Default::default() });
+        let chew = Field::Edge(0.007).max(Field::mark("edge") * 0.9).max(joint.curve(&[[0.20, 0.], [0.45, 0.62], [0.62, 0.62], [0.72, 0.]])) * (0.55 + 0.5 * wear) + (fibre.clone() + Field::Num(-0.5)) * 0.7 + (o.cloud(0.035, 0.66, 0.3, 73) + Field::Num(-0.5)) * 0.9;
         v.push(Layer { color: Some(Paint::Ramp(sum(vec![(fibre, 0.7), (thin, 0.3)]), vec![to(shade(c, 1.9, 0.15), h("#c2ae8e"), 0.35), shade(c, 1.35, 0.12), shade(c, 0.8, 0.)])), rough: Some(Field::Num(r + 0.10)), mask: Some(chew.step(0.62 - 0.34 * wear, 0.98 - 0.34 * wear) * (0.8 * k)), ..Default::default() });
         // Knocks: nicks across the grain, and dents that only the light shows.
         v.push(Layer { color: one([0.10, 0.072, 0.05]), height: Some(Field::Num(-2.2e-4)), mask: Some(o.scratches(0.045, 0.0011, 0.10 + 0.5 * wear, 65).step(0., 0.7) * (0.55 * k)), multiply: true, ..Default::default() });
