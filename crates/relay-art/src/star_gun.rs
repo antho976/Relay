@@ -230,7 +230,7 @@ fn part(g: &Gun, mat: &str, span: &Span) -> Part {
     Part { uv: crate::model::uv_of(&shape), shape, mat: mat.to_string(), inside: None, xf: Xf::IDENTITY, grain: 0, uvscale: 1., wear_all: 0., offset: false, span: span.clone() }
 }
 
-const AO: f64 = 0.04;
+const AO: f64 = 0.022;
 const SHARP: f64 = 50.;
 
 #[starlark_module]

@@ -157,7 +157,7 @@ impl Hand {
             Layer { color: Some(Paint::One(by(c, 1.38))), rough: Some(Field::Num(rough - 0.20)), mask: Some(self.polished() * 0.70), fill: 0.7, ..Layer::default() },
             Layer { color: Some(Paint::One(under)), rough: Some(Field::Num(rough - 0.08)), mask: Some((self.bared() * if pale { 0.5 } else { 0.85 }).max(self.scratches(33) * if pale { 0.30 } else { 0.40 })), ..Layer::default() },
             // Hands and a road leave more on a pale one.
-            Layer { color: Some(Paint::One(h("#6b655b"))), rough: Some(Field::Num(0.8)), mask: Some(if pale { ((self.cloud(0.045, 34) + Field::Num(-0.42)) * 1.5 + Field::Cavity(0.006) * 0.9 + Field::Ao(0.03).turned().step(0.2, 1.) * 0.5).step(0.15, 1.1) * (0.12 + 0.45 * self.wear) } else { Field::Num(0.) }), ..Layer::default() },
+            Layer { color: Some(Paint::One(h("#6b655b"))), rough: Some(Field::Num(0.8)), mask: Some(if pale { ((self.cloud(0.045, 34) + Field::Num(-0.42)) * 1.5 + Field::Cavity(0.0035) * 0.9 + Field::Ao(0.02).turned().step(0.2, 1.) * 0.5).step(0.15, 1.1) * (0.12 + 0.45 * self.wear) } else { Field::Num(0.) }), ..Layer::default() },
             self.grime(),
         ]
     }
@@ -261,7 +261,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
         let c = h("#dccfb0");
         let mut v = vec![Layer { color: Some(Paint::Ramp(Field::Noise(Pattern { octaves: 3, stretch: [1., 1., 7.], seed: g.seed + 50, ..Pattern::new(Kind::Fbm, 0.006) }), vec![by(c, 0.84), c, by(c, 1.08)])), ..o.coat(c, 0.32, 0., 51) }];
         if let Some([on, line]) = on { v.push(Layer { height: Some(diamonds(0.0032) * 1.6e-4), mask: Some(on), ..Layer::default() }); v.push(Layer { height: Some(line * -2.0e-4), ..Layer::default() }) }
-        v.push(Layer { color: Some(Paint::One(h("#7a5a30"))), mask: Some((Field::Cavity(0.003) + Field::Ao(0.02).turned().step(0.3, 1.) * 0.6).step(0.1, 1.) * (0.25 + 0.4 * w)), ..Layer::default() });
+        v.push(Layer { color: Some(Paint::One(h("#7a5a30"))), mask: Some((Field::Cavity(0.0035) + Field::Ao(0.02).turned().step(0.3, 1.) * 0.6).step(0.1, 1.) * (0.25 + 0.4 * w)), ..Layer::default() });
         v
     };
     // Steel is ground along the gun; gold lies on it buffed.
@@ -300,7 +300,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
                 let mut v = wood(panels(g));
                 // Two hundred years of hands and oil: dark by the metal and in the grain, dented here and there.
                 if g.kind == "flintlock" {
-                    let old = (Field::Ao(0.03).turned().step(0.10, 0.75) * 0.9 + (o.cloud(0.028, 70) + Field::Num(-0.42)) * 1.1).step(0.10, 1.05);
+                    let old = (Field::Ao(0.02).turned().step(0.10, 0.75) * 0.9 + (o.cloud(0.028, 70) + Field::Num(-0.42)) * 1.1).step(0.10, 1.05);
                     v.push(Layer { color: Some(Paint::One(h("#21130a"))), mask: Some(old * (0.30 + 0.75 * w)), ..Layer::default() });
                     let dent = o.cloud(0.0075, 71).step(0.80 - 0.05 * w, 0.90);
                     v.push(Layer { color: Some(Paint::One(h("#1b0f08"))), height: Some(dent.clone() * -1.8e-4), mask: Some(dent * 0.4), ..Layer::default() });
@@ -312,7 +312,7 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
             "Brass" if g.kind == "flintlock" => {
                 let mut v = o.bright(h("#97794c"), 0.34, 0.);
                 // Gone brown where nothing rubs it.
-                v.push(Layer { color: Some(Paint::One(h("#4a3416"))), rough: Some(Field::Num(0.55)), mask: Some((Field::Ao(0.018).turned().step(0.12, 0.8) * 0.8 + (o.cloud(0.016, 72) + Field::Num(-0.40)) * 1.3 + Field::Cavity(0.004) * 0.7).step(0.05, 0.85) * (0.42 + 0.7 * w)), ..Layer::default() });
+                v.push(Layer { color: Some(Paint::One(h("#4a3416"))), rough: Some(Field::Num(0.55)), mask: Some((Field::Ao(0.02).turned().step(0.12, 0.8) * 0.8 + (o.cloud(0.016, 72) + Field::Num(-0.40)) * 1.3 + Field::Cavity(0.0035) * 0.7).step(0.05, 0.85) * (0.42 + 0.7 * w)), ..Layer::default() });
                 v
             }
             "Brass" => o.bright(h("#b5905a"), 0.27, 0.),
@@ -358,7 +358,7 @@ pub fn texture(g: &Gun, has: &[&str], size: u32, span: crate::recipe::Span) -> T
     Texture {
         mats: paint(g, has), over: Vec::new(), size, auto: false, quick: None, margin: (size / 256).max(2), light: false, plain: true, high: Vec::new(), cage: None,
         // What is looked at down the sights gets more; what is hidden or plain gets less.
-        dense: [("Grip", 1.35), ("Bright", if g.kind == "shotgun" { 2.2 } else { 1. }), ("Lens", 1.6), ("Dark", 0.3), ("Strap", 0.6), ("Shell", 0.6)].iter().filter(|d| has.contains(&d.0)).map(|d| (d.0.to_string(), d.1)).collect(),
+        dense: [("Grip", 1.35), ("Bright", if g.kind == "shotgun" { 1.3 } else { 1. }), ("Lens", 1.6), ("Dark", 0.3), ("Strap", 0.6), ("Shell", 0.6)].iter().filter(|d| has.contains(&d.0)).map(|d| (d.0.to_string(), d.1)).collect(),
         keep: false, grain: 1., green: crate::tex::Green::Unreal, out: crate::tex::Out::Glb, lightmap: false, sets: Vec::new(), span,
     }
 }
