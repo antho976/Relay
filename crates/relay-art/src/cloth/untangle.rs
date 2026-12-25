@@ -65,12 +65,16 @@ impl Edges {
 /// How much of a sheet cuts another part of it, or is cut by one: square metres.
 pub fn through(at: &[[f32; 3]], tris: &[[u32; 3]]) -> f32 {
     use relay_mesh::math as m;
+    tris.iter().zip(crossed(at, tris)).filter(|x| x.1).map(|(t, _)| { let [a, b, c] = t.map(|v| at[v as usize]); m::len(m::cross(m::sub(b, a), m::sub(c, a))) / 2. }).sum()
+}
+
+/// Which faces of a sheet cut another part of it, or are cut by one.
+pub fn crossed(at: &[[f32; 3]], tris: &[[u32; 3]]) -> Vec<bool> {
     let x: Vec<V> = at.iter().map(|p| wide(*p)).collect();
     let cuts = Edges::of(tris).cuts(&x, tris);
     let sides: std::collections::HashSet<[u32; 2]> = cuts.iter().map(|c| [c.edge[0].min(c.edge[1]), c.edge[0].max(c.edge[1])]).collect();
     let cut: std::collections::HashSet<[u32; 3]> = cuts.iter().map(|c| c.tri).collect();
-    tris.iter().filter(|t| cut.contains(*t) || (0..3).any(|k| { let (a, b) = (t[k], t[(k + 1) % 3]); sides.contains(&[a.min(b), a.max(b)]) }))
-        .map(|t| { let [a, b, c] = t.map(|v| at[v as usize]); m::len(m::cross(m::sub(b, a), m::sub(c, a))) / 2. }).sum()
+    tris.iter().map(|t| cut.contains(t) || (0..3).any(|k| { let (a, b) = (t[k], t[(k + 1) % 3]); sides.contains(&[a.min(b), a.max(b)]) })).collect()
 }
 
 /// Cloth kept off itself as it moves: each part of it on the side of the others it is on, and what went through taken apart again.
