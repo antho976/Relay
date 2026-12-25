@@ -202,6 +202,8 @@ const LAST_N = 64u;
 /// It comes from a hair, and what others leave of it is still to be told; and what it finds is little.
 const COMBED = 128u;
 const SHORT = 256u;
+/// Clear glass before the eye threw it back.
+const GLANCE = 512u;
 
 struct Way {
     o: vec3f, d: vec3f, keep: vec3f,
@@ -514,7 +516,9 @@ fn lamps_met(far: f32) {
             if !known { weigh_last(); known = true; }
             c = odds[i] * chance(l, t.o, t.d, d);
         }
-        found += l.glow * (beam(l, t.d) * share(c));
+        var b = beam(l, t.d);
+        if l.kind == RECT || l.kind == DISC { b = face(l, t.o + t.d * d - l.at); }
+        found += l.glow * (b * share(c));
     }
     lit(found);
 }
@@ -889,7 +893,7 @@ fn step() {
                         if b.ok {
                             let was = t;
                             t.keep *= back_ / tried;
-                            t.flags |= TOLD;
+                            t.flags |= TOLD | GLANCE;
                             sent(b, false, clear);
                             put_off(t, r);
                             t = was;

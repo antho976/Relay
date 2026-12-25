@@ -747,6 +747,8 @@ fn glow_share(o: vec3f, d: vec3f, far: f32, dims: bool) -> vec3f {
 /// The chance of a way gone from which on a surface is as good as a mirror to light with a shape.
 const CLEAR = 60.;
 
+/// How much of a fire's own image in clear glass is shown (trace.rs).
+const GLANCED = 0.25;
 /// Adds what the light with a shape on a path's way gives it; how much of what is behind that lets through.
 fn glow_met(o: vec3f, d: vec3f, far: f32) -> f32 {
     let pins = pinned;
@@ -763,7 +765,8 @@ fn glow_met(o: vec3f, d: vec3f, far: f32) -> f32 {
         }
     }
     if whole { got = glow_along(o, d, far, pins && !is(LAST)); }
-    let l = t.keep * got.light;
+    var l = t.keep * got.light;
+    if is(GLANCE) && !is(LAST) { l *= GLANCED; }
     if is(EYE) { out.air += l; } else { out.light += select(l, dimmed(l, limit()), t.bounced > 1u || (t.bounced == 1u && is(THROUGH))); }
     return got.lets;
 }

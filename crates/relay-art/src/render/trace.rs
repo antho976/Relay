@@ -158,6 +158,8 @@ struct Way {
     depth: u32,
     /// How often it may still go two ways at clear glass.
     splits: u32,
+    /// Clear glass before the eye threw it back.
+    glance: bool,
     /// How much the air has let through so far.
     veil: f32,
     /// It comes from a strand of hair, past others: what each of them leaves of it, as a power. What the world lights
@@ -169,7 +171,7 @@ struct Way {
 
 impl Way {
     fn eye(o: V3, d: V3) -> Way {
-        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, veil: 1., gone: 0., combed: None, pin: None }
+        Way { o, d, keep: [1.; 3], inside: Inside::default(), eye: true, past: true, first: true, told: false, last: None, through: false, least: 0., bounced: 0, apart: 0., parting: 0., depth: 0, splits: SPLITS, glance: false, veil: 1., gone: 0., combed: None, pin: None }
     }
 }
 
@@ -181,6 +183,9 @@ const OFTEN: f32 = 8.;
 
 /// The chance of a way gone from which on a surface is as good as a mirror to light with a shape.
 const CLEAR: f32 = 60.;
+/// How much of a fire's own image in clear glass is shown. A picture shows a flame far darker than it is beside all it lights, and what
+/// the back of a lamp's glass mirrors of it would stand behind it as a second one.
+const GLANCED: f32 = 0.25;
 
 /// Most places one path tells of.
 const PLACES: usize = 4;
@@ -675,7 +680,7 @@ impl Scene {
             }
             Some((_, odds, pdf)) => (g.share(o, d, far, odds, *pdf, dim), 1.),
         };
-        let l = by(t.keep, l);
+        let l = mul(by(t.keep, l), if t.glance && t.last.is_none() { GLANCED } else { 1. });
         if t.eye {
             out.air = add(out.air, l);
         } else {
@@ -918,7 +923,7 @@ impl Scene {
                     let often = (most(t.keep) * f * OFTEN).min(1.);
                     if r.one() < often {
                         if let Some(b) = p.s.bounce(v, 0.5, [0.; 2], 0., None) {
-                            let mut back = Way { keep: mul(t.keep, f / often), told: true, ..t.clone() };
+                            let mut back = Way { keep: mul(t.keep, f / often), told: true, glance: true, ..t.clone() };
                             if self.sent(&mut back, &p, b, None, clear) {
                                 self.go(back, out, rules, &mut r, places);
                             }
