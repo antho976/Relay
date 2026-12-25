@@ -66,6 +66,25 @@ fn by(c: Rgb, k: f64) -> Rgb { c.map(|x| (x * k).min(1.)) }
 /// How far in from an edge it is still one, metres: one width for all coats, since each more is looked for on the whole gun.
 const EDGE: f64 = 0.0024;
 
+/// A coat of the tool's own as a gun has it: with the shade and the edges that are looked for on it anyway, as each more is
+/// looked for on the whole gun, and no finer than what one sees of it at arm's length.
+fn suited(mut l: Layer) -> Layer {
+    fn one(f: &mut Field) {
+        match f {
+            Field::Ao(r) => *r = 0.02,
+            Field::Cavity(r) => *r = 0.0035,
+            Field::Edge(_) => *f = Field::Ridge(EDGE),
+            Field::Noise(p) if p.octaves == 0 => { p.octaves = (((p.size / 0.0006).log2().ceil() as i32).clamp(1, 5)) as u32; p.warp = 0. }
+            Field::Op { of, .. } => of.iter_mut().for_each(one),
+            Field::Step { of, .. } | Field::Curve { of, .. } | Field::Wave { of, .. } | Field::Pow { of, .. } => one(of),
+            _ => {}
+        }
+    }
+    [&mut l.rough, &mut l.metal, &mut l.height, &mut l.mask].into_iter().flatten().for_each(one);
+    if let Some(Paint::Ramp(f, _)) = &mut l.color { one(f) }
+    l
+}
+
 /// What all coats of one gun share: how used it is, noise of its own seed, and where it is handled.
 #[derive(Clone)]
 struct Hand { wear: f64, seed: u32, rub: Field }
@@ -218,7 +237,7 @@ fn panels(g: &Gun) -> Option<[Field; 2]> {
 pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     let w = g.wear;
     let o = Hand { wear: w, seed: g.seed, rub: rub(g) };
-    let ready = |name: &str, l: Look| made(name, &l).unwrap_or_default().layers;
+    let ready = |name: &str, l: Look| -> Vec<Layer> { made(name, &l).unwrap_or_default().layers.into_iter().map(suited).collect() };
     let look = |seed: u32| Look { wear: w, dirt: 0.10 + 0.4 * w, age: 0.10 + 0.4 * w, seed: g.seed.wrapping_add(seed), rust: Some(0.), ..Look::default() };
     // What the finish is on steel (its tone, shine and how much of a metal it looks), on bare parts, and on what is moulded.
     let (steel, bare, poly) = match g.finish.as_str() {
@@ -249,6 +268,12 @@ pub fn paint(g: &Gun, has: &[&str]) -> Vec<(String, Mat)> {
     };
     let wood = |on: Option<[Field; 2]>| {
         let mut v = ready("wood", Look { kind: Some("walnut".into()), rough: Some(0.38), scale: 0.62, wear: 0.6 * w, ..look(6) });
+        // Its years, its grain and its pores; a stock is of one piece, whole, chosen without a knot and never left out in the rain.
+        v.truncate(4);
+        v.retain(|l| !l.fields().any(|f| { let mut found = false; f.each(&mut |f| found |= matches!(f, Field::Noise(p) if p.kind == Kind::Knots) || matches!(f, Field::Part)); found }));
+        let c = h("#8a6547");
+        v.push(Layer { color: Some(Paint::One(c)), rough: Some(Field::Num(0.27)), mask: Some((o.polished() * 0.40).max(o.scratches(65) * 0.30)), ..Layer::default() });
+        v.push(o.grime());
         if let Some([on, line]) = on {
             let cut = diamonds(0.0021);
             v.push(Layer { color: Some(Paint::One(h("#22130a"))), rough: Some(Field::Num(0.6)), height: Some(line.clone() * -2.6e-4), mask: Some(line * 0.85), ..Layer::default() });

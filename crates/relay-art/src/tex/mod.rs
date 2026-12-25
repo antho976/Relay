@@ -607,8 +607,8 @@ fn lay(f: &Finished, detail: &mut Option<Detail>, slot: &[u32], on: Vec<bool>, t
     for x in painted.iter().flat_map(|m| &m.1.layers).chain(&t.over).flat_map(|l| l.fields()) {
         x.each(&mut |x| if matches!(x, Field::Crease(_) | Field::Ridge(_)) && !sharp.contains(x) { sharp.push(x.clone()) });
     }
-    // Where the edges are measured at every pixel, rays have only soft shade to tell: half as many a side do.
-    let rays = match t.size { n if !sharp.is_empty() => (n as usize / 4).max(256), 4096 => 1536, n => (n as usize / 2).max(256) };
+    // Where the edges are measured at every pixel, rays have only soft shade to tell: far fewer do.
+    let rays = match t.size { n if !sharp.is_empty() => (n as usize * 3 / 16).max((n as usize / 4).clamp(256, 512)), 4096 => 1536, n => (n as usize / 2).max(256) };
     probes.extend(bake::probes(&model, baked.high.as_deref(), &missing, rays));
     probes.retain(|(f, _)| wanted.contains(f) || sharp.contains(f));
     sharp.retain(|w| !probes.iter().any(|(f, _)| f == w));

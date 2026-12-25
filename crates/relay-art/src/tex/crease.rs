@@ -97,12 +97,21 @@ impl Lines {
         Lines { reach, ends, free, at }
     }
 
-    /// 1 on an edge, 0 as far as it reaches from any.
-    fn near(&self, p: V3, part: u32) -> f32 {
+    fn cell(&self, p: V3, part: u32) -> Cell {
         let q = p.map(|x| (x / self.reach).floor() as i32);
-        let Some(v) = self.at.get(&(part, q[0], q[1], q[2])) else { return 0. };
+        (part, q[0], q[1], q[2])
+    }
+
+    /// 1 on an edge, 0 as far as it reaches from any.
+    #[cfg(test)]
+    fn near(&self, p: V3, part: u32) -> f32 {
+        self.at.get(&self.cell(p, part)).map_or(0., |v| self.off(p, v))
+    }
+
+    /// The same, from what is filed under its cell.
+    fn off(&self, p: V3, filed: &[u32]) -> f32 {
         let mut best = 0f32;
-        for i in v {
+        for i in filed {
             let [a, b] = self.ends[*i as usize];
             let (e, g) = (sub(b, a), sub(p, a));
             let t = (dot(e, g) / dot(e, e).max(1e-18)).clamp(0., 1.);
@@ -121,11 +130,15 @@ pub fn pictures(model: &Model, wanted: &[Field], faces: &[u32], side: usize) -> 
         let lines = Lines::new(model.mesh, *reach as f32, open);
         let mut v = vec![0f32; side * side];
         v.par_chunks_mut(side).enumerate().for_each(|(y, row)| {
+            // Its neighbour is mostly in the same cell.
+            let mut last: (Option<Cell>, &[u32]) = (None, &[]);
             for (x, out) in row.iter_mut().enumerate() {
                 let face = faces[y * side + x];
                 if face == u32::MAX { continue }
                 let (s, _) = model.spot(face, side, x as f32 + 0.5, y as f32 + 0.5, true);
-                *out = lines.near(s.p, s.part);
+                let cell = lines.cell(s.p, s.part);
+                if last.0 != Some(cell) { last = (Some(cell), lines.at.get(&cell).map_or(&[], |v| v)) }
+                if !last.1.is_empty() { *out = lines.off(s.p, last.1) }
             }
         });
         // An empty pixel takes from one beside it, for what is read between two.

@@ -5,6 +5,7 @@
 //! between pieces are found and used.
 
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 type V2 = [f32; 2];
 /// Cells a side of the grid at most, and in words.
@@ -114,6 +115,8 @@ struct Mask {
     /// First and last cell of each run of a row with the gap, and the cells themselves without.
     wide: Vec<Vec<(u16, u16)>>,
     own: Vec<Row>,
+    /// Its rows, that with the longest run first: the first to say a place is taken.
+    order: Vec<(u16, u16)>,
     w: usize,
     h: usize,
     /// Where the piece's middle is in it, in cells.
@@ -169,7 +172,7 @@ impl Mask {
                 }
             }
         }
-        let wide = (0..h).map(|y| {
+        let wide: Vec<Vec<(u16, u16)>> = (0..h).map(|y| {
             let mut row = [0u64; WORDS];
             for r in &own[y.saturating_sub(gap)..=(y + gap).min(h - 1)] {
                 row.iter_mut().zip(r).for_each(|(a, b)| *a |= b);
@@ -184,17 +187,20 @@ impl Mask {
             }
             runs
         }).collect();
-        Some(Mask { wide, own, w, h, middle })
+        let mut order: Vec<(u16, u16)> = wide.iter().enumerate().filter_map(|(r, runs)| runs.iter().map(|(a, b)| b - a + 1).max().map(|l| (l, r as u16))).collect();
+        order.sort_unstable_by(|a, b| b.cmp(a));
+        Some(Mask { wide, own, order, w, h, middle })
     }
 
-    /// The lowest place it fits, then the leftmost.
-    fn find(&self, square: &[Row], cells: usize, under: usize) -> Option<(usize, usize)> {
+    /// The lowest place it fits, then the leftmost. `room`: the longest free run of each row of the square.
+    fn find(&self, square: &[Row], room: &[u16], cells: usize, under: usize) -> Option<(usize, usize)> {
         let mut all = [0u64; WORDS];
         set(&mut all, 0, cells - self.w);
         for y in 0..=(cells - self.h).min(under.saturating_sub(self.h)) {
+            if self.order.iter().any(|(long, r)| room[y + usize::from(*r)] < *long) { continue }
             let mut free = all;
-            for (r, runs) in self.wide.iter().enumerate() {
-                let row = &square[y + r];
+            for (_, r) in &self.order {
+                let (runs, row) = (&self.wide[usize::from(*r)], &square[y + usize::from(*r)]);
                 if row.iter().all(|w| *w == 0) {
                     continue;
                 }
@@ -224,16 +230,36 @@ impl Mask {
     }
 }
 
-/// Every piece put at this scale (cells a metre), or `None` when one does not fit.
-fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: usize) -> Option<Vec<(usize, V2)>> {
+/// The longest run of a row's first cells that nothing is in.
+fn free_run(row: &Row, cells: usize) -> u16 {
+    let (mut best, mut now) = (0, 0);
+    for (i, w) in row.iter().enumerate().take(cells.div_ceil(64)) {
+        let n = (cells - i * 64).min(64);
+        let mut at = 0;
+        while at < n {
+            let rest = w >> at;
+            let clear = (rest.trailing_zeros() as usize).min(n - at);
+            now += clear;
+            best = best.max(now);
+            at += clear;
+            if at < n { now = 0; at += ((!(w >> at)).trailing_zeros() as usize).max(1) }
+        }
+    }
+    best as u16
+}
+
+/// Every piece put at this scale (cells a metre), or `None` when one does not fit, or when `enough` says that no one asks any more.
+fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: usize, enough: impl Fn() -> bool) -> Option<Vec<(usize, V2)>> {
     let mut square = vec![[0u64; WORDS]; cells];
+    let mut room = vec![cells as u16; cells];
     let mut out = vec![(0, [0.; 2]); shapes.len()];
     for &i in order {
+        if enough() { return None }
         let mut best: Option<(usize, usize, usize, usize, Mask)> = None;
         for q in 0..4 {
             let Some(m) = Mask::new(&shapes[i], q, scale, gap, cells) else { continue };
             let under = best.as_ref().map_or(cells, |b| b.0);
-            if let Some((x, y)) = m.find(&square, cells, under) {
+            if let Some((x, y)) = m.find(&square, &room, cells, under) {
                 if best.as_ref().is_none_or(|b| (y + m.h, y, x) < (b.0, b.1, b.2)) {
                     best = Some((y + m.h, y, x, q, m));
                 }
@@ -247,6 +273,7 @@ fn at_scale(shapes: &[Shape], order: &[usize], scale: f32, gap: usize, cells: us
                 let v = row[k - w] << b | if b > 0 && k > w { row[k - w - 1] >> (64 - b) } else { 0 };
                 square[y + r][k] |= v;
             }
+            room[y + r] = free_run(&square[y + r], cells);
         }
         out[i] = (q, [x as f32 + m.middle[0], y as f32 + m.middle[1]]);
     }
@@ -271,7 +298,13 @@ pub fn pack(shapes: &[Shape], size: u32, margin: u32) -> Packed {
     // Eight scales at once, the largest that fits, then eight between it and the next.
     for round in 0..12 {
         let tries: Vec<f32> = (0..8).map(|i| high * step.powi(i)).collect();
-        let hits: Vec<Option<Vec<(usize, V2)>>> = tries.par_iter().map(|s| at_scale(shapes, &order, *s, gap, cells)).collect();
+        // None goes on that is smaller than one that fits already.
+        let first = AtomicUsize::new(usize::MAX);
+        let hits: Vec<Option<Vec<(usize, V2)>>> = tries.par_iter().enumerate().with_max_len(1).map(|(i, s)| {
+            let hit = at_scale(shapes, &order, *s, gap, cells, || first.load(Relaxed) < i);
+            if hit.is_some() { first.fetch_min(i, Relaxed); }
+            hit
+        }).collect();
         match hits.into_iter().enumerate().find_map(|(i, h)| h.map(|h| (i, h))) {
             Some((i, h)) => {
                 found = Some((tries[i], h));
@@ -295,4 +328,22 @@ pub fn pack(shapes: &[Shape], size: u32, margin: u32) -> Packed {
     }).collect();
     let scale = scale / cells as f32;
     Packed { puts, scale, fill: area * scale * scale }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_longest_free_run_is_found_across_words() {
+        let mut r = [0u64; WORDS];
+        assert_eq!(free_run(&r, 512), 512);
+        assert_eq!(free_run(&r, 100), 100);
+        set(&mut r, 10, 12);
+        set(&mut r, 90, 200);
+        assert_eq!(free_run(&r, 512), 311);
+        assert_eq!(free_run(&r, 200), 77);
+        set(&mut r, 0, 511);
+        assert_eq!(free_run(&r, 512), 0);
+    }
 }
