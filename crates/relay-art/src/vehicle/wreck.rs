@@ -198,8 +198,9 @@ impl Wreck<'_> {
     }
     fn hit(&mut self, blows: &[Blow]) {
         let step = self.b.coarse;
-        for (_, m, s) in &mut self.b.parts {
-            if matches!(m, M::Rubber | M::Rope | M::Sail | M::Glow) { continue }
+        let round = |n: &str| n.starts_with("wheel_") || n.starts_with("propeller_");
+        for (n, m, s) in &mut self.b.parts {
+            if matches!(m, M::Rubber | M::Rope | M::Sail | M::Glow) || round(n) { continue }
             // What is seen gets its creases, what is behind it only goes along.
             let skin = matches!(m, M::Paint | M::Second | M::Metal | M::Trim);
             for b in blows { finer(s, if skin { (b.1 * 0.078).clamp(0.040, 0.105) } else { (b.1 * 0.13).clamp(0.05, 0.17) } * step, &|p| len(sub(p, b.0)) < b.1 * 1.05) }
@@ -212,8 +213,8 @@ impl Wreck<'_> {
             (f.x, f.y, d(1), d(2))
         }).collect();
         // The sheet is scored along every crease first: between two of them it stays as flat as it was.
-        for (_, m, s) in &mut self.b.parts {
-            if !matches!(m, M::Paint | M::Second | M::Metal | M::Trim) { continue }
+        for (n, m, s) in &mut self.b.parts {
+            if !matches!(m, M::Paint | M::Second | M::Metal | M::Trim) || round(n) { continue }
             for (Blow(at, r, _), (x, y, d1, d2)) in blows.iter().zip(&kinks) {
                 let there = |p: P| len(sub(p, *at)) < *r;
                 if !s.p.iter().any(|p| there(*p)) { continue }
@@ -241,12 +242,19 @@ impl Wreck<'_> {
             let e = w.sqrt() * (0.25 + d).min(0.8) * (1. - d).min(0.35) / 0.35;
             let out = unit(*push);
             let side = mul(add(mul(*x, slant), mul(*y, rays)), 0.13 * far * e);
-            add(add(mad(q, *push, w), mul(out, far * e * (0.30 * rays + 0.20 * rings + 0.16 * slant))), side)
+            add(add(mad(q, *push, w), mul(out, far * e * (0.40 * rays + 0.26 * rings + 0.26 * slant))), side)
         });
-        self.moved(&|_, _| true, &f);
+        // Wheels are too stiff for that: each goes back whole, knocked askew by as much.
+        self.moved(&|n, _| !round(n), &f);
+        for k in self.b.bones.iter().filter(|k| round(&k.name)).cloned().collect::<Vec<_>>() {
+            let by = sub(f(k.at), k.at);
+            if len(by) < 1e-6 { continue }
+            let skew = Frame::at(add(k.at, by)).turn(2, -k.at[0].signum() * (len(by) * 95.).min(16.)).turn(1, k.at[0].signum() * (len(by) * 60.).min(9.));
+            self.moved(&|n, _| n == k.name, &|p| skew.of(sub(p, k.at)));
+        }
         // What was round and smooth there is so no more.
-        for (_, m, s) in &mut self.b.parts {
-            if matches!(m, M::Rubber | M::Rope | M::Sail | M::Seat) { continue }
+        for (n, m, s) in &mut self.b.parts {
+            if matches!(m, M::Rubber | M::Rope | M::Sail | M::Seat) || round(n) { continue }
             let near: Vec<bool> = s.p.iter().map(|p| blows.iter().any(|b| len(sub(*p, add(b.0, b.2))) < b.1 * 0.93)).collect();
             for (n, k) in s.n.iter_mut().zip(near) { if k { *n = [0.; 3] } }
         }
@@ -606,7 +614,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.turn("turret", [0.4, 1., 0.], 7.);
             w.swing("gun", -3.);
             w.swing("hatch_commander", -105.);
-            w.swing("hatch_driver", -118.);
+            w.swing("hatch_driver", -14.);
             w.swing("ramp", -128.);
             w.gone("wheel_front_l", Some(M::Rubber));
             w.sink("wheel", &|x, _| 0.13 + 0.125 * x);
@@ -615,7 +623,7 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
             w.hit(&[Blow([0.16, -0.18, 0.86], 0.24, [-0.055, 0., -0.01]), Blow([-0.12, 0.85, 0.70], 0.32, [0.06, -0.06, -0.05])]);
             w.hit(&[Blow([0.36, -0.42, 1.04], 0.26, [-0.13, 0.10, -0.05]), Blow([0.26, 0.11, 0.35], 0.14, [-0.115, 0.03, 0.05])]);
             // Its front wheel ran into something: the rim bent once along a line across it and knocked in at one place, arms
-            // broken there; the tyre is flat, off the rim on one side and fallen towards the floor.
+            // broken there; the tyre is flat but holds on to it, slack on the side it lies on.
             let hub = w.b.bones.iter().find(|k| k.name == "wheel_front").map_or([0.; 3], |k| k.at);
             let polar = move |p: P| { let (y, z) = (p[1] - hub[1], p[2] - hub[2]); (y.hypot(z), z.atan2(y)) };
             let away = |a: f64, b: f64| { let d = (a - b).rem_euclid(std::f64::consts::TAU); d.min(std::f64::consts::TAU - d) };
@@ -634,10 +642,10 @@ pub fn wreck(b: &mut Rig, kind: &str, seed: u64) {
                 let off = ease(1.75, 0.65, away(a, -1.25));
                 // No air holds it up: its sides lie nearer one another, more so where nothing holds it.
                 let mid = 0.283;
-                let r = mid + (q - mid) * (1. + 0.16 * off) + 0.030 * off;
-                let x = p[0] * mix(0.80, 0.50, off) + 0.004 * (5. * a).sin() * off;
+                let r = mid + (q - mid) * (1. + 0.05 * off);
+                let x = p[0] * mix(0.84, 0.70, off);
                 let q = [x, hub[1] + r * a.cos(), hub[2] + r * a.sin()];
-                add(bent(q), [0.072 * off, 0., 0.])
+                add(bent(q), [0.012 * off, 0., 0.])
             });
             for (n, m, s) in &mut w.b.parts { if n == "wheel_front" && *m == M::Metal { clip(s, 0.004, &|p| { let (q, a) = polar(p); if !(0.07..0.200).contains(&q) { return 1. } (away(a, 3.45) - 0.42) + 0.05 * fold(q * 60.) }) } }
             // The guard over it went along with the tyre; its front end is folded up along one hard crease.

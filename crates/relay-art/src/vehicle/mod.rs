@@ -98,7 +98,7 @@ fn leeway(bone: &str, m: rig::M) -> f64 {
     if bone.starts_with("steering") { return 0.4 }
     // The two halves of a ram have to stay in one another.
     if bone.starts_with("ram_") || bone.starts_with("rod_") { return 0.2 }
-    match m { M::Paint | M::Second | M::Glass | M::Clear | M::Sail => 0.35, M::Cabin | M::Seat | M::Glow | M::Plate | M::Lamp => 0.6, M::Steel => 1.5, M::Ink => 0.1, _ => 1. }
+    match m { M::Paint | M::Second | M::Glass | M::Clear | M::Sail => 0.35, M::Plate => 0.12, M::Cabin | M::Seat | M::Glow | M::Lamp => 0.6, M::Steel => 1.5, M::Ink => 0.1, _ => 1. }
 }
 
 /// A part with no more triangles than it takes to stay within `off` of what was drawn. Little things keep all they have.

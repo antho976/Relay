@@ -964,7 +964,7 @@ pub fn pickup(b: &mut Rig) {
         for i in 0..11 { let x = mix(-0.66, 0.66, i as f64 / 10.); if x.abs() < 0.20 { continue } b.on("tailgate", M::Paint).slab(&f, &boxed(x - 0.036, 0.705, x + 0.036, 1.045, 0.018), 0.008, 0.021, 0.006) }
         b.on("tailgate", M::Trim).slab(&f, &boxed(-0.19, 0.76, 0.19, 1.0, 0.02), 0.008, 0.018, 0.004);
         for (x, z) in [(-0.165, 0.785), (0.165, 0.785), (-0.165, 0.975), (0.165, 0.975), (0., 0.785), (0., 0.975)] { b.on("tailgate", M::Steel).stud(f.of([x, z, 0.018]), f.z, 0.0065, 8) }
-        b.on("tailgate", M::Trim).block(&f, [-0.752, 1.070, -0.055], [0.752, 1.098, 0.016], 0.008);
+        b.on("tailgate", M::Trim).block(&f, [-0.752, 1.070, -0.016], [0.752, 1.098, 0.016], 0.008);
         for (s, tag) in [(-1., "r"), (1., "l")] {
             b.on("tailgate", M::Metal).block(&f, [s * 0.752 - 0.012, 1.0, -0.035], [s * 0.752 + 0.012, 1.045, 0.004], 0.003);
             // A strap of wire each side holds it when it is down.

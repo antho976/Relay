@@ -61,7 +61,7 @@ pub fn figure_vehicle(builder: &mut MethodsBuilder) {
                 let part = Part { shape: shape(&s, i), mat: vehicle::coat::given(&s, *m), inside: None, xf: Xf::IDENTITY, grain, uv: Uv::Box, uvscale: 1., wear_all: 0., offset: false, span: span.clone() };
                 f.parts.push(Worn { part, on: None, bone: Some(on.clone()), hide: false, swing: None, bend: false, sink: 0., with: false, plumb: None });
             }
-            if clips { f.clips.extend(vehicle::moves::clips(&rig, &s.kind, span)) }
+            if clips { f.faces.extend(vehicle::moves::shapes(&rig, span.clone())); f.clips.extend(vehicle::moves::clips(&rig, &s.kind, span)) }
             // Smoother from farther off, unless done() says how.
             if f.done.is_none() { f.done = Some(Finish { ao: 0.1, sharp: 40., lods: vec![0.5, 0.25, 0.12] }) }
             Ok(())

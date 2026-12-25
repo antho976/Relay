@@ -207,6 +207,33 @@ fn springs_leave_the_wheels_on_the_ground() {
     }
 }
 
+/// Behind each lid that goes up a gun runs out through the opening; the wind lets go of her sails and fills them again.
+#[test]
+fn a_ship_runs_out_her_guns_and_her_sails_give() {
+    let f = made("f = Figure('SK_A')\nf.vehicle('ship', tris=9000, texture=False)\n");
+    let clip = |name: &str| f.clips.iter().find(|c| c.name.ends_with(name)).unwrap_or_else(|| panic!("no clip {name}"));
+    let c = clip("open_ports");
+    let (a, z) = (globals(&f.joints, &c.frames[0]), globals(&f.joints, &c.frames[c.frames.len() - 1]));
+    for i in 1..=7 { for (s, m) in [("l", 1.), ("r", -1.)] { let j = bone(&f, &format!("gun_{i}_{s}")); let out = (z[j].t[0] - a[j].t[0]) * m; assert!(out > 0.6, "gun {i} {s} comes out by {out}") } }
+    let c = clip("sail");
+    for name in ["sails_slack", "flags_1", "flags_2"] {
+        let i = f.morphs.iter().position(|m| m.name == name).unwrap_or_else(|| panic!("no shape {name}"));
+        let (lo, hi) = c.morphs.iter().fold((f32::MAX, f32::MIN), |(l, h), m| (l.min(m[i]), h.max(m[i])));
+        assert!(hi - lo > 0.8, "{name} goes from {lo} to {hi}");
+        let far = f.morphs[i].moves.iter().map(|(_, d)| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()).fold(0f32, f32::max);
+        assert!(far > 0.08 && far < 1.6, "{name} moves by {far}");
+    }
+}
+
+/// Over the board of a rowing boat's stern the tiller swings clear of it, however far the rudder is put over.
+#[test]
+fn a_tiller_clears_the_stern() {
+    let v = vehicle::built(&spec("rowboat", false, 1, vehicle::usual("rowboat")));
+    let rail = v.parts.iter().filter(|p| p.0 == "hull").flat_map(|p| p.2.t.iter().flatten().map(|i| p.2.p[*i as usize])).filter(|p| p[1] > 1.80 && p[0].abs() < 0.10).map(|p| p[2]).fold(f64::MIN, f64::max);
+    let low = v.parts.iter().filter(|p| p.0 == "rudder").flat_map(|p| p.2.t.iter().flatten().map(|i| p.2.p[*i as usize])).filter(|p| p[1] < 1.82 && p[2] > 0.40).map(|p| p[2]).fold(f64::MAX, f64::min);
+    assert!(low > rail + 0.02, "the tiller is {low} m up, the board {rail}");
+}
+
 #[test]
 fn unknown_words_are_named_with_the_right_ones() {
     let at = |text: &str| fault(&format!("f = Figure('SK_A')\nf.vehicle({text})\n"));

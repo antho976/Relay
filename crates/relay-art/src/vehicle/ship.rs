@@ -249,8 +249,8 @@ pub fn sailing(b: &mut Rig) {
         rope(b, c, a, mad(e, way, 0.20), 0.032, 0.);
         b.on(c, M::Rope).tube(&[mad(e, way, 0.18), mad(e, way, 0.30), mad(e, way, 0.95), mad(e, way, 1.05)], &|t| if t < 0.1 || t > 0.95 { 0.034 } else { 0.052 }, 8);
     };
-    held(b, add(at(0.58), [0., 0., -0.2]), [0., stem(3.6) - 0.62, 3.6], [0., -0.94, 0.34]);
-    for s in [-1., 1.] { let (p, n) = (h.off(0.07, 0.86, 0.02), h.out(0.07, 0.86)); held(b, at(0.58), [s * p[0], p[1], p[2]], [s * n[0], n[1], n[2]]) }
+    held(b, add(at(0.58), [0., 0., -0.2]), [0., stem(3.6) - 0.56, 3.6], [0., -0.94, 0.34]);
+    for s in [-1., 1.] { let (p, n) = (h.off(0.07, 0.86, 0.085), h.out(0.07, 0.86)); held(b, at(0.58), [s * p[0], p[1], p[2]], [s * n[0], n[1], n[2]]) }
     // Sails on the stays before the foremast.
     for (i, (t, z)) in [(0.60, fm.top[0] - 1.2), (0.82, fm.top[1] - 1.0), (1.0, fm.top[2] - 1.2)].into_iter().enumerate() {
         let (a, e) = (add(at(t), [0., 0., if i > 0 { 0.36 } else { 0.25 }]), [0., fm.y - 0.45, z]);
@@ -466,7 +466,8 @@ fn gallery(b: &mut Rig, h: &Hull, s: f64, f: &Frame, (w0, w1): (f64, f64)) {
         for k in 0..n {
             let (x0, x1) = (mix(-w, w, k as f64 / n as f64) + 0.02 * k as f64, mix(-w, w, (k + 1) as f64 / n as f64) - if k + 1 < n { 0.02 } else { 0. });
             let o = round(&[(x0, -t, 0.02), (x1, -t, 0.02), (x1, t, 0.10), (x0, t, 0.10)], 3);
-            b.on(c, M::Glow).slab(&g, &o, 0.002, 0.008, 0.);
+            b.on(c, M::Cabin).slab(&g, &o, 0.001, 0.004, 0.);
+            b.on(c, M::Glass).slab(&g, &o, 0.006, 0.010, 0.);
             b.on(c, M::Metal).swept(&o.iter().map(|q| g.of([q[0], q[1], 0.012])).collect::<Vec<_>>(), &|_| boxed(-0.026, -0.012, 0.026, 0.028, 0.008), g.z, true);
             b.on(c, M::Metal).block(&g, [(x0 + x1) / 2. - 0.010, -t, 0.006], [(x0 + x1) / 2. + 0.010, t, 0.024], 0.003);
             for v in [-0.5, 0., 0.5] { b.on(c, M::Metal).block(&g, [x0, v * t - 0.010, 0.006], [x1, v * t + 0.010, 0.024], 0.003) }

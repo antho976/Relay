@@ -66,7 +66,7 @@ pub fn lorry(b: &mut Rig) {
     bars(b, "cab", &skin, [-k.nose(0.755, 1.2)[0], k.nose(0.755, 1.2)[0]], &[rows[5] + 0.015], 0.002, 0.012, M::Metal);
     // Its name on a bar of its own over the grille.
     let g = k.at([0., k.nose(0., 1.515)[1]]);
-    super::gear::letters(b.on("cab", M::Metal), &Frame::along(add(g, [0., 0.002, 0.]), [0., -1., 0.], [1., 0., 0.]), "RELAY", 0.062, 0.007);
+    super::gear::letters(b.on("cab", M::Plate), &Frame::along(add(g, [0., 0.002, 0.]), [0., -1., 0.], [1., 0., 0.]), "RELAY", 0.062, 0.007);
     let corner_top = round(&[(face_x, mask, 0.), (k.side(NOSE + 0.60, 1.60)[0], mask, 0.), (k.side(NOSE + 0.60, 1.60)[0], bump, 0.), (face_x, bump, 0.)], 1);
     b.on("cab", M::Trim).panel(&skin, &[[-door(1.2)[0][0], mask], [door(1.2)[0][0], mask], [door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]], [door(1.2)[0][0] + 0.13, dh], [k.nose(sx, z1)[0] + 0.02, dh], [-k.nose(sx, z1)[0] - 0.02, dh], [-door(1.2)[0][0] - 0.13, dh], [-door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]]], std::slice::from_ref(&screen), &l);
     glaze(b, "cab", &skin, &screen, 0.022, 0.20);

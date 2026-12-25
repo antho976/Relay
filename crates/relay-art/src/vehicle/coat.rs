@@ -211,13 +211,20 @@ impl Of<'_> {
         v.push(Layer { height: Some(num(-5e-5)), ..one(primer, 0.78, 0., gone.clone().step(cut - 0.03, cut)) });
         v.push(Layer { height: Some(num(-4e-5)), ..one(base, if on_wood { 0.85 } else { 0.42 }, if on_wood { 0. } else { 1. }, gone.step(cut + 0.07, cut + 0.10)) });
         // Where sheet was folded sharp the paint sprang off along the fold.
-        if self.state == State::Wrecked && !on_wood { v.push(one(c("#a3a4a5"), 0.40, 1., (Field::Edge(0.020) + (cloud(0.022, 0.70, 0.3, s + 51) + num(-0.5)) * 0.55).step(0.40, 0.50) * 0.85)) }
+        if self.state == State::Wrecked && !on_wood { v.push(one(c("#a3a4a5"), 0.40, 1., (Field::Edge(0.020) + (cloud(0.022, 0.70, 0.3, s + 51) + num(-0.5)) * 0.42).step(0.24, 0.34) * 0.90)) }
         if wear > 0.3 { v.push(one(to(shade(color, 1.7, 0.4), [0.6; 3], 0.2), 0.7, 0., scratches(0.09 * k, 0.0006 * k, 0.5 * wear, s + 50) * 0.6)) }
         if self.kind == "armoured" {
             // Plates of several castings and paintings: some faded, some new, all bleached on top and rubbed where boots go.
-            let tone = Field::Part;
-            v.push(stain(c("#c6c9b4"), tone.clone().step(0.45, 0.10) * 0.62));
-            v.push(one(shade(color, 1.42, 0.22), r + 0.06, 0., tone.step(0.58, 0.95) * 0.40));
+            // Side: slabs in a row, and the bins under them; the turret came from another works than the hull.
+            let (y, z) = (|a: f64, e: f64| Field::Axis(1).step(a - 0.002, a + 0.002) * Field::Axis(1).step(e + 0.002, e - 0.002), |a: f64, e: f64| Field::Axis(2).step(a - 0.002, a + 0.002) * Field::Axis(2).step(e + 0.002, e - 0.002));
+            let flank = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.45, 0.55);
+            let on = 1.36;
+            let mut tone = |by: f64, gray: f64, much: f64, m: Field| v.push(one(shade(color, by, gray), r + 0.04, 0., m * (cloud(0.35, 0.62, 0.4, s + 55).step(0.10, 0.55) * 0.35 + num(0.65)) * much));
+            for (i, (by, gray)) in [(0.66, 0.0), (1.42, 0.22), (0.86, 0.35), (0.52, 0.05), (1.26, 0.0)].into_iter().enumerate() { let y0 = -1.30 + 0.83 * i as f64; tone(by, gray, 0.80, y(y0, y0 + 0.83) * z(on + 0.06, 2.0) * flank.clone()) }
+            for (i, w) in [-2.45, -1.15, -0.05, 1.10, 2.25, 2.95].windows(2).enumerate() { let (by, gray) = [(1.34, 0.15), (0.70, 0.), (1.10, 0.35), (0.58, 0.10), (1.40, 0.10)][i]; tone(by, gray, 0.80, y(w[0], w[1]) * z(1.06, 1.415) * flank.clone()) }
+            tone(0.74, 0.25, 0.90, Field::Ball { at: [0., 0.4, 2.35], r: [1.1, 1.6, 0.36] }.step(1.0, 0.98));
+            for (x, by) in [(0.52, 0.58), (-0.52, 1.45)] { tone(by, 0.1, 0.85, Field::Ball { at: [x, -0.92, 2.03], r: [0.29, 0.29, 0.10] }.step(1.0, 0.98)) }
+            tone(1.40, 0.18, 0.80, Field::Axis(1).step(-2.62, -2.63) * z(0.9, 1.56) * upward().step(0.4, 0.6));
             v.push(one(to(shade(color, 1.55, 0.35), [0.42, 0.39, 0.30], 0.25), r + 0.12, 0., upward().step(0.10, 0.95) * cloud(0.42, 0.62, 0.5, s + 56).step(0.34, 0.72) * 0.34));
             v.push(stain(c("#a9a48f"), runs(0.05, s + 57).step(0.50, 0.80) * upward().step(0.62, 0.05) * 0.42));
         }
@@ -277,6 +284,7 @@ impl Of<'_> {
             M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#4a4744", 0.88),
             M::Cabin => self.ready("plastic", "#26272a", |l| l.rough = Some(0.68)),
             M::Seat => self.ready("leather", if self.kind == "motorbike" { "#1a1817" } else { "#2c2724" }, |l| l.rough = Some(0.6)),
+            M::Wood if self.kind == "armoured" => self.ready("wood", "#9a7c52", |l| { l.kind = Some("weathered".into()); l.rough = Some(0.8) }),
             M::Wood => { let mut v = self.ready("wood", if big { "#5f4229" } else { "#6f4526" }, |l| { l.kind = Some(if self.state == State::Wrecked { "weathered" } else { "mahogany" }.into()); if self.state == State::Wrecked { l.color = hex("#7b6248") } else if self.kind == "rowboat" && self.state == State::Dirty { l.kind = Some("weathered".into()); l.color = hex("#77593d"); l.wear = 0.7 }; l.rough = Some(self.pick([0.40, 0.58, 0.85])); l.scale = if big { 3. } else { 1. } });
                 // The boards of a flat stern run across it.
                 let across = Field::Facing([0., 1., 0.]).max(Field::Facing([0., -1., 0.])).step(0.70, 0.92);
@@ -305,7 +313,7 @@ impl Of<'_> {
             v.push(one(c("#6b563c"), 0.95, 0., (spots(0.012, 0.50, s + 92).step(0.25, 0.55).max(spots(0.005, 0.55, s + 93).step(0.3, 0.6)) + up.clone() * 0.35 + num(-0.30)).step(0.30, 0.55) * up * 0.92));
         }
         // Mud does not stay on what a wiper goes over or what is within.
-        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, _ => 1. };
+        let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, M::Rubber if self.state == State::Wrecked && !self.boat() => if self.kind == "motorbike" { 0.30 } else { 0.42 }, _ => 1. };
         if takes > 0. { self.weather(&mut v, takes) }
         v
     }
