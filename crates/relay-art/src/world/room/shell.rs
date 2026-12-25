@@ -160,7 +160,7 @@ fn stones(s: &mut Shop, l: f64, of: &[Rect], most: f64, y: f64, t: f64, inside: 
             // Where a row ends flush it goes a finger's breadth into what it meets, so that no light comes through a corner.
             let nick = if inside && past == 0. { 0.010 } else { 0. };
             // The lowest row stands a little in the ground, so that no gap runs along the floor.
-            let sill = if r[2] < 1e-6 { -0.014 } else { r[2] + 0.004 };
+            let sill = if r[2] < 1e-6 { -0.024 } else { r[2] + 0.004 };
             let (mut a, end) = (a0 + if left { past - nick } else { 0. }, b0 + if right { past + nick } else { 0. });
             if left && past > 0. { s.block("Rock", [a0 - 0.012, y + 0.014, sill], [a0 + past, y + t, r[3] - 0.004], &c) }
             while a < end - 1e-6 {
@@ -455,7 +455,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
     let c = s.cut;
     match made {
         "flagstone" => {
-            s.board("Mortar", [-0.06, -0.06, -t], [w + 0.06, d + 0.06, -0.012 - 0.0004 * f64::from(sd % 5)]);
+            s.board("Mortar", [-0.11, -0.11, -t], [w + 0.11, d + 0.11, -0.012 - 0.0004 * f64::from(sd % 5)]);
             let n = (d / 0.42).round().max(1.) as usize;
             for i in 0..n {
                 let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64);
@@ -475,7 +475,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
         "tile" => s.board("Tile", [0., 0., -t], [w, d, 0.]),
         "concrete" => s.sheet_flat("Concrete", w, d, 0.25, &|x, y| n2(x, y, 0.7, 3 + sd) * 0.003),
         "deck" => {
-            s.board("Dark", [-0.05, -0.05, -t], [w + 0.05, d + 0.05, -0.030 - 0.0004 * f64::from(sd % 5)]);
+            s.board("Dark", [-0.11, -0.11, -t], [w + 0.11, d + 0.11, -0.030 - 0.0004 * f64::from(sd % 5)]);
             // Plates a metre square, one in some of them a grille.
             for i in 0..w.round() as usize { for j in 0..d.round() as usize {
                 let (x, y) = (i as f64, j as f64);
@@ -499,7 +499,7 @@ pub fn floor(s: &mut Shop, p: &Piece) {
             let new = p.style == "modern";
             let wide = if new { 0.16 } else if p.style == "medieval" { 0.22 } else { 0.14 };
             let n = (d / wide).round().max(1.) as usize;
-            s.board("Dark", [-0.05, -0.05, -t], [w + 0.05, d + 0.05, -0.030 - 0.0004 * f64::from(sd % 5)]);
+            s.board("Dark", [-0.11, -0.11, -t], [w + 0.11, d + 0.11, -0.030 - 0.0004 * f64::from(sd % 5)]);
             let past_of = |i: usize| [0., 0.62, 0.30, 0.86][i % 4] * if w > 1.2 { 1. } else { 0.3 };
             for i in 0..n {
                 let (a, b) = (d * i as f64 / n as f64, d * (i + 1) as f64 / n as f64);
