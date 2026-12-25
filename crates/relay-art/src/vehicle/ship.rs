@@ -24,6 +24,7 @@ const STRAKES: usize = 20;
 const AFT: f64 = 0.70;
 const FORE: f64 = 0.165;
 const UP: f64 = 1.20;
+const FORE_TOP: f64 = 1.13;
 
 struct Mast { y: f64, top: [f64; 3], r: f64, name: &'static str, /** Each yard's height and half its length. */ yards: Vec<Q>, foot: f64, course: bool }
 
@@ -92,7 +93,7 @@ pub fn sailing(b: &mut Rig) {
     let c = "hull";
     b.bone(c, "root", [0., 0., 4.2], [0., 0., 1.]);
     let n = b.sides(44, 1);
-    let (up_aft, up_fore) = (UP, 1.13);
+    let (up_aft, up_fore) = (UP, FORE_TOP);
     // ---- the skin, plank by plank: pale under water, dark wales, a band of colour with the ports in it
     b.pair(|b| {
         for i in 0..STRAKES {
@@ -162,7 +163,7 @@ pub fn sailing(b: &mut Rig) {
         }
         // ---- an anchor at the bow, hung from its beam
         let f = h.off(0.055, up_fore, 0.);
-        let head = [f[0] + 1.15, f[1] - 0.50, f[2] + 0.02];
+        let head = [f[0] + 1.15, f[1] - 0.22, f[2] + 0.02];
         b.on(c, M::Wood).swept(&[[0.55, f[1] + 0.55, f[2] - 0.32], head], &|_| boxed(-0.13, -0.14, 0.13, 0.14, 0.03), [0., 0., 1.], false);
         b.on(c, M::Metal).block(&Frame::along(add(head, [0.01, 0., 0.]), sub(head, [0.55, f[1] + 0.55, f[2] - 0.32]), [0., 0., 1.]), [-0.10, -0.10, 0.], [0.10, 0.10, 0.03], 0.012);
         anchor(b, c, add(head, [0.02, 0.02, -0.16]));
@@ -191,31 +192,8 @@ pub fn sailing(b: &mut Rig) {
     let mut o: Vec<Q> = vec![[7.0, 0.36], [12.50, 0.36], [12.97, 3.9]];
     o.extend((0..=16).rev().map(|i| { let p = h.at(mix(0.70, 0.985, i as f64 / 16.), 0.015); [p[1], p[2] + 0.12] }).filter(|q| q[0] > 7.05 && q[1] > 0.42));
     b.on(c, M::Wood).plate(&wall.move_([0., 0., 0.15]), &super::car::dedup(o), &[], 0.30, 0.03);
-    let scroll: Vec<P> = (0..=34).map(|i| { let t = i as f64 / 34.; let a = 2.2 + t * 2.1 * TAU; let r = 0.44 * (1. - 0.82 * t); [0., -15.22 - r * a.cos(), 9.36 + r * a.sin()] }).collect();
-    b.on(c, M::Metal).tube(&scroll, &|t| 0.115 - 0.045 * t, 8);
-    b.pair(|b| {
-        // Rails of the head, from the scroll back to blocks on the bow, and the timbers they are let into.
-        let lines: Vec<Vec<P>> = [(8.55, 0., 1.0), (7.75, 0.35, 0.90)].iter().map(|(z, d, v)| {
-            let e = h.off(0.052, *v, 0.10);
-            curve(&[[0.10, -14.98 + d, z + 0.22], [0.27, -14.66 + d * 0.5, z - 0.12], [0.62, -14.1, z - 0.27], [e[0] - 0.22, e[1] - 0.42, e[2] - 0.12], e], 6)
-        }).collect();
-        for l in &lines {
-            // Moulded, broader toward the bow, run out on the planks in a carved curl.
-            b.on(c, M::Metal).swept(l, &|t| { let k = 0.082 + 0.045 * t; vec![[-k, -k * 0.7], [k * 0.4, -k * 0.7], [k, -k * 0.25], [k, k * 0.25], [k * 0.4, k * 0.7], [-k, k * 0.7], [-k * 0.8, 0.]] }, [0., 0., 1.], false);
-            let e = l[l.len() - 1];
-            let n = h.out(0.052, 0.95);
-            let g = Frame::along(mad(e, n, -0.06), n, [0., 1., 0.]);
-            let curl: Vec<P> = (0..=22).map(|i| { let t = i as f64 / 22.; let a = -0.4 * PI + t * 1.5 * TAU; let r = 0.25 * (1. - 0.80 * t); g.of([0.16 + r * a.cos(), 0.05 + r * a.sin(), 0.05]) }).collect();
-            b.on(c, M::Metal).tube(&curl, &|t| 0.082 - 0.030 * t, 7);
-            b.on(c, M::Metal).stud(add(l[1], [0.05, 0., 0.]), [1., 0., 0.], 0.11, 12);
-            b.on(c, M::Metal).stud(g.of([0.16, 0.05, 0.06]), n, 0.055, 10);
-        }
-        for i in [5usize, 9, 13, 17] {
-            let (p, q) = (lines[0][i], lines[1][i]);
-            let foot = [0.10, q[1] + 0.05, q[2] - 0.75];
-            b.on(c, M::Wood).swept(&curve(&[add(p, [-0.02, 0., 0.10]), lerp(p, q, 0.5), q, lerp(q, foot, 0.6), foot], 3), &|t| boxed(-0.055, -0.05, 0.055, 0.05 + 0.03 * t, 0.012), [0., -1., 0.], false);
-        }
-    });
+    figure(b);
+    b.pair(|b| head(b, &h));
     stern(b, &h);
     decks(b, &h);
     // ---- the rudder with the iron that hangs it
@@ -339,6 +317,112 @@ fn anchor(b: &mut Rig, parent: &str, at: P) {
         let (p, q) = (l[7], l[8]);
         let f = Frame::along(p, cross([1., 0., 0.], mul(sub(q, l[5]), s)), [1., 0., 0.]);
         b.on(n, M::Steel).slab(&f, &[[-0.20, -0.17 * s], [0.20, -0.17 * s], [0., 0.24 * s]], -0.02, 0.02, 0.008);
+    }
+}
+
+/// A carved leaf that lies along a line, broad before its middle, with a rib down it.
+fn leaf(s: &mut Shell, line: &[P], wide: f64, thick: f64, out: P) {
+    let l = curve(line, 4);
+    s.swept(&l, &|t| { let w = wide * ((PI * t.powf(0.7)).sin().max(0.) * 0.94 + 0.06); let k = thick * (0.35 + 0.65 * (PI * t.powf(0.8)).sin().max(0.)); vec![[-w, -k * 0.4], [w, -k * 0.4], [w * 0.80, k * 0.55], [w * 0.22, k * 0.45], [0., k], [-w * 0.22, k * 0.45], [-w * 0.80, k * 0.55]] }, out, false)
+}
+
+/// On the head of the post a broad scroll with gilded edges, a flower at its eye, leaves that run down the post under it.
+fn figure(b: &mut Rig) {
+    let c = "hull";
+    let eye = [0., -15.30, 9.42];
+    let at = |t: f64, x: f64, more: f64| { let a = 0.62 * PI + t * 1.55 * TAU; let r = (0.56 + more) * (1. - 0.74 * t); [x, eye[1] - r * a.cos(), eye[2] + r * a.sin()] };
+    let n = b.sides(44, 14);
+    let line: Vec<P> = (0..=n).map(|i| at(i as f64 / n as f64, 0., 0.)).collect();
+    // Turned round its eye, its section keeps one side to it.
+    b.on(c, M::Wood).swept(&line, &|t| { let (w, k) = (0.20 - 0.03 * t, 0.115 - 0.060 * t); vec![[-w, -k], [w, -k], [w, k * 0.5], [w * 0.80, k], [w * 0.62, k * 0.55], [-w * 0.62, k * 0.55], [-w * 0.80, k], [-w, k * 0.5]] }, sub(at(0., 0., 1.), at(0., 0., 0.)), false);
+    b.on(c, M::Metal).turned(&Frame { o: [-0.26, eye[1], eye[2]], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &[[0., 0.], [0.05, 0.01], [0.085, 0.04], [0.09, 0.07], [0.09, 0.45], [0.085, 0.48], [0.05, 0.51], [0., 0.52]], 14);
+    b.pair(|b| {
+        let s = b.on(c, M::Metal);
+        s.tube(&(0..=n).map(|i| at(i as f64 / n as f64, 0.195, 0.05 * (1. - i as f64 / n as f64))).collect::<Vec<_>>(), &|t| 0.036 - 0.016 * t, 6);
+        for i in 0..8 { let a = TAU * i as f64 / 8.; let p = |r: f64, x: f64| [x, eye[1] + r * a.cos(), eye[2] + r * a.sin()]; leaf(s, &[p(0.06, 0.20), p(0.12, 0.235), p(0.185, 0.215)], 0.034, 0.030, [1., 0., 0.]) }
+        // Three leaves, each out of the last, curled at their tips.
+        for (i, (y, z)) in [(-14.98, 8.86), (-14.86, 8.20), (-14.70, 7.52)].into_iter().enumerate() {
+            let k = 1. - 0.10 * i as f64;
+            leaf(s, &[[0.165, y, z], [0.195, y - 0.02 * k, z - 0.30 * k], [0.20, y + 0.07 * k, z - 0.58 * k], [0.185, y + 0.23 * k, z - 0.70 * k]], 0.125 * k, 0.055, [1., 0., 0.]);
+            leaf(s, &[[0.165, y + 0.02, z - 0.02], [0.20, y + 0.17 * k, z - 0.16 * k], [0.19, y + 0.29 * k, z - 0.13 * k], [0.18, y + 0.30 * k, z - 0.03 * k]], 0.065 * k, 0.042, [1., 0., 0.]);
+        }
+    });
+}
+
+/// The head: moulded rails from the scroll back to the bow, the timbers under them, the cheeks that hold the post with a carved
+/// board between them, panels along the wall of the high deck.
+fn head(b: &mut Rig, h: &Hull) {
+    let c = "hull";
+    let sect = |w: f64, k: f64| vec![[-w * 0.6, -k], [w * 0.6, -k], [w, -k * 0.72], [w * 0.55, -k * 0.50], [w * 0.55, k * 0.50], [w, k * 0.72], [w * 0.6, k], [-w * 0.6, k], [-w, k * 0.72], [-w * 0.55, k * 0.50], [-w * 0.55, -k * 0.50], [-w, -k * 0.72]];
+    let lines: Vec<Vec<P>> = [(8.62, 0., 0.99), (7.72, 0.33, 0.895)].iter().map(|(z, d, v)| {
+        let e = h.off(0.050, *v, 0.13);
+        curve(&[[0.14, -15.02 + d, z + 0.24], [0.30, -14.68 + d * 0.5, z - 0.10], [0.66, -14.14, z - 0.27], [e[0] - 0.24, e[1] - 0.44, e[2] - 0.13], e], 6)
+    }).collect();
+    let n = h.out(0.050, 0.94);
+    for l in &lines {
+        // Flat, tall toward the bow, with a gilded bead in its hollow.
+        b.on(c, M::Trim).swept(l, &|t| sect(0.062, 0.085 + 0.075 * t), [0., 0., 1.], false);
+        let side: Vec<P> = (0..l.len()).map(|i| { let d = unit(sub(l[(i + 1).min(l.len() - 1)], l[i.saturating_sub(1)])); mad(l[i], unit(cross(d, [0., 0., 1.])), 0.040) }).collect();
+        b.on(c, M::Metal).tube(&side, &|t| 0.026 + 0.012 * t, 6);
+        // It ends in a flat scroll that lies on the planks.
+        let e = l[l.len() - 1];
+        let d = unit(sub(e, l[l.len() - 2]));
+        let d = unit(mad(d, n, -dot(d, n)));
+        let g = Frame::along(mad(e, n, -0.05), n, d);
+        let r0 = 0.27;
+        let curl: Vec<P> = (0..=26).map(|i| { let t = i as f64 / 26.; let a = -0.5 * PI + t * 1.45 * TAU; let r = r0 * (1. - 0.74 * t); g.of([r * a.cos(), r0 + r * a.sin(), 0.]) }).collect();
+        b.on(c, M::Trim).swept(&curl, &|t| { let (w, k) = (0.150 - 0.112 * t, 0.075); vec![[-w, -k], [w, -k], [w, k * 0.6], [w * 0.8, k], [-w * 0.8, k], [-w, k * 0.6]] }, n, false);
+        b.on(c, M::Metal).tube(&curl.iter().map(|p| mad(*p, n, 0.074)).collect::<Vec<_>>(), &|t| 0.036 - 0.018 * t, 6);
+        b.on(c, M::Metal).turned(&Frame::along(g.of([0., r0, 0.]), n, d), &[[0.075, -0.05], [0.075, 0.075], [0.055, 0.105], [0., 0.118]], 12);
+        // A leaf springs from under it and runs on along the wall.
+        leaf(b.on(c, M::Metal), &[g.of([0.05, -0.10, 0.055]), g.of([0.30, -0.02, 0.075]), g.of([0.52, 0.10, 0.045]), g.of([0.66, 0.06, 0.02])], 0.085, 0.05, n);
+    }
+    // Timbers: from the upper rail out to the lower and in under it to the post, each broader at its foot.
+    for i in [4usize, 8, 12, 16] {
+        let (p, q) = (lines[0][i], lines[1][i]);
+        let foot = [0.12, q[1] + 0.10, q[2] - 0.95];
+        let m = lerp(p, q, 0.5);
+        b.on(c, M::Wood).swept(&curve(&[add(p, [-0.05, 0., 0.02]), [m[0] - 0.10, m[1], m[2]], add(q, [-0.05, 0., 0.]), lerp(q, foot, 0.45), add(foot, [0.05, 0., 0.10]), foot], 4), &|t| { let w = 0.060; let k = 0.065 + 0.075 * t; vec![[-w, -k], [w, -k], [w, k * 0.7], [w * 0.6, k], [-w * 0.6, k], [-w, k * 0.7]] }, [0., -1., 0.], false);
+    }
+    // Two cheeks against the post and the bow, a board between them with a vine on it.
+    let cheek: Vec<Vec<P>> = [(6.62, 0.800), (5.70, 0.700)].iter().map(|(z, v)| {
+        let (e, f) = (h.off(0.042, *v, 0.10), h.off(0.012, v - 0.012, 0.10));
+        curve(&[[0.17, -14.66 + 0.18 * (6.62 - z), z + 0.16], [0.24, -14.30 + 0.10 * (6.62 - z), z - 0.02], f, h.off(0.026, v - 0.006, 0.12), e], 5)
+    }).collect();
+    for l in &cheek {
+        b.on(c, M::Wood).swept(l, &|t| { let mut o = sect(0.115 - 0.055 * t, 0.115 - 0.055 * t); for q in &mut o { q[1] *= 0.9 } o }, [0., 0., 1.], false);
+        let e = l[l.len() - 1];
+        b.on(c, M::Metal).turned(&Frame::along(mad(e, n, -0.06), n, [0., 0., 1.]), &[[0.10, 0.], [0.10, 0.08], [0.07, 0.115], [0., 0.13]], 12);
+    }
+    let k = cheek[0].len();
+    let mid = |i: usize, v: f64, o: f64| { let p = lerp(cheek[1][i], cheek[0][i], v); let d = unit(sub(cheek[0][(i + 1).min(k - 1)], cheek[0][i.saturating_sub(1)])); mad(p, unit(cross(d, [0., 0., 1.])), o) };
+    b.on(c, M::Trim).loft(&(1..k).map(|i| vec![mid(i, 0.04, -0.06), mid(i, 0.04, 0.02), mid(i, 0.96, 0.02), mid(i, 0.96, -0.06)]).collect::<Vec<_>>(), true, [true; 2]);
+    let last = (k - 1) as f64;
+    let vine = |t: f64, off: f64| { let u = 1.5 + t * (last - 2.5); let i = u as usize; let v = 0.5 + 0.20 * (t * 2.5 * TAU).sin() + off; lerp(mid(i, v, 0.045), mid((i + 1).min(k - 1), v, 0.045), u - i as f64) };
+    b.on(c, M::Metal).tube(&(0..=30).map(|i| vine(i as f64 / 30., 0.)).collect::<Vec<_>>(), &|t| 0.030 - 0.012 * t, 6);
+    for i in 0..5 {
+        let t = 0.10 + 0.20 * i as f64;
+        let s = if i % 2 == 0 { -1. } else { 1. };
+        leaf(b.on(c, M::Metal), &[vine(t, 0.), vine(t + 0.05, s * 0.13), vine(t + 0.115, s * 0.22)], 0.060, 0.045, n);
+    }
+    // The wall of the high deck: framed panels between a rail under them and the cap over them.
+    let top = FORE_TOP;
+    let bead = h.line(1.006, [0.016, FORE - 0.003], b.sides(16, 2), 0.108);
+    let rail = h.line(1.006, [0.016, FORE - 0.003], b.sides(16, 2), 0.055);
+    ribbon(b.on(c, M::Trim), &rail, &[[-0.085, -0.02], [0.085, -0.02], [0.085, 0.035], [0.045, 0.060], [-0.045, 0.060], [-0.085, 0.035]], false);
+    ribbon(b.on(c, M::Metal), &bead, &[[-0.026, -0.01], [0.026, -0.01], [0.018, 0.022], [-0.018, 0.022]], false);
+    let ends = [0.022, 0.052, 0.086, 0.122, 0.160];
+    for w in ends.windows(2) {
+        let (t0, t1) = (w[0] + 0.0035, w[1] - 0.0035);
+        let (v0, v1) = (mix(1., top, 0.20), mix(1., top, 0.70));
+        let mut l: Vec<(P, P)> = vec![];
+        for (a, z) in [([t0, v0], [t1, v0]), ([t1, v0], [t1, v1]), ([t1, v1], [t0, v1]), ([t0, v1], [t0, v0])] {
+            for i in 0..5 { let k = i as f64 / 5.; let k = if i == 0 { 0.02 } else { k }; let q = [mix(a[0], z[0], k), mix(a[1], z[1], k)]; l.push((h.off(q[0], q[1], 0.052), h.out(q[0], q[1]))) }
+        }
+        ribbon(b.on(c, M::Metal), &l, &[[-0.035, -0.01], [0.035, -0.01], [0.022, 0.030], [-0.022, 0.030]], true);
+        let s = |q: Q| h.off(q[0], q[1], 0.052);
+        let e = 0.0022;
+        b.on(c, M::Trim).loft(&(0..=4).map(|i| { let t = mix(t0 + e, t1 - e, i as f64 / 4.); vec![s([t, v0 + 0.006]), mad(s([t, v0 + 0.006]), h.out(t, v0), 0.012), mad(s([t, v1 - 0.006]), h.out(t, v1), 0.012), s([t, v1 - 0.006])] }).collect::<Vec<_>>(), true, [true; 2]);
     }
 }
 

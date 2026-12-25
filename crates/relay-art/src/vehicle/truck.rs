@@ -62,7 +62,7 @@ pub fn lorry(b: &mut Rig) {
     b.on("cab", M::Paint).panel(&skin, &boxed(-face_x, bump, face_x, mask, 0.03), std::slice::from_ref(&grille), &Lay { deep: 0.022, ..l });
     b.on("cab", M::Trim).panel(&skin, &grille, &[], &Lay { gap: 0., r: 0., deep: 0., out: -0.060, ..l });
     let rows: Vec<f64> = (0..6).map(|i| mix(k.nose(0., 1.065)[1], k.nose(0., 1.42)[1], i as f64 / 5.)).collect();
-    bars(b, "cab", &skin, [-k.nose(0.755, 1.2)[0], k.nose(0.755, 1.2)[0]], &rows, 0.012, 0.022, M::Trim);
+    bars(b, "cab", &skin, [-k.nose(0.755, 1.2)[0], k.nose(0.755, 1.2)[0]], &rows, 0.016, 0.028, M::Trim);
     bars(b, "cab", &skin, [-k.nose(0.755, 1.2)[0], k.nose(0.755, 1.2)[0]], &[rows[5] + 0.015], 0.002, 0.012, M::Metal);
     // Its name on a bar of its own over the grille.
     let g = k.at([0., k.nose(0., 1.515)[1]]);
@@ -72,6 +72,9 @@ pub fn lorry(b: &mut Rig) {
     // Its posts lined within, as the roof is.
     b.on("cab", M::Cabin).panel(&skin, &[[-door(1.2)[0][0], mask], [door(1.2)[0][0], mask], [door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]], [door(1.2)[0][0] + 0.13, dh], [k.nose(sx, z1)[0] + 0.02, dh], [-k.nose(sx, z1)[0] - 0.02, dh], [-door(1.2)[0][0] - 0.13, dh], [-door(1.2)[0][0], k.side(NOSE + 0.62, 1.86)[1]]], std::slice::from_ref(&screen), &Lay { gap: 0., r: 0.004, deep: 0.004, out: 0.036, flip: true, back: false, ..l });
     glaze(b, "cab", &skin, &screen, 0.022, 0.20);
+    // A strip over the edge between the two linings.
+    let edge: Vec<P> = (0..=24).map(|i| { let q = [mix(-door(1.2)[0][0], door(1.2)[0][0], i as f64 / 24.), mask]; mad(skin(q), way(&skin, q), -0.052) }).collect();
+    b.on("cab", M::Cabin).swept(&edge, &|_| boxed(-0.030, -0.030, 0.030, 0.030, 0.012), [0., 0., 1.], false);
     b.pair(|b| {
         let cab = "cab";
         // Slots that lead air round the corner, dark behind.
@@ -91,6 +94,13 @@ pub fn lorry(b: &mut Rig) {
         b.on("door_l", M::Paint).panel(&skin, &dq, std::slice::from_ref(&win), &Lay { deep: 0.045, back: true, ..l });
         card(b, "door_l", &Frame { o: [HALF - 0.058, (NOSE + 0.60 + NOSE + 1.50) / 2., 1.44], x: [0., -1., 0.], y: [0., 0., 1.], z: [-1., 0., 0.] }, 0.40, 0.255);
         glaze(b, "door_l", &skin, &win, 0.016, 0.22);
+        // Round its window lined within too, and the post before it padded, with a handle to climb in by.
+        b.on("door_l", M::Cabin).panel(&skin, &drawn_in(&skin, &dq, 0.010), &[drawn_in(&skin, &win, 0.004)], &Lay { gap: 0., r: 0.010, deep: 0.014, out: 0.064, flip: true, back: false, ..l });
+        let pad = round(&[(k.nose(sx, z0)[0] + 0.045, mask + 0.05, 0.03), (y[0][0] - 0.025, mask + 0.05, 0.03), (y[0][0] - 0.025, k.side(NOSE + 0.62, 1.86)[1], 0.06), (y[0][0] + 0.095, dh - 0.03, 0.03), (k.nose(sx, z1)[0] + 0.050, dh - 0.03, 0.03)], 4);
+        b.on(cab, M::Seat).panel(&skin, &pad, &[], &Lay { gap: 0., r: 0.010, deep: 0.012, out: 0.050, flip: true, back: false, ..l });
+        let hold = |v: f64, o: f64| { let q = [mix(mix(k.nose(sx, z0)[0], y[0][0], 0.55), mix(k.nose(sx, z1)[0], y[0][0] + 0.13, 0.5), v), mix(mask, dh, v)]; mad(skin(q), way(&skin, q), -o) };
+        b.on(cab, M::Trim).tube(&curve(&[hold(0.36, 0.045), hold(0.38, 0.095), hold(0.55, 0.105), hold(0.72, 0.095), hold(0.74, 0.045)], 5), &|_| 0.0125, 9);
+        for v in [0.36, 0.74] { b.on(cab, M::Trim).turned(&Frame::along(hold(v, 0.046), sub(hold(v, 0.1), hold(v, 0.)), [0., 0., 1.]), &[[0.026, 0.], [0.026, 0.006], [0.018, 0.016]], 14) }
         let h = k.at([y[1][0] - 0.10, wl - 0.10]);
         b.on("door_l", M::Trim).block(&Frame::at(h), [-0.004, -0.11, -0.035], [0.006, 0.055, 0.035], 0.003);
         b.on("door_l", M::Trim).tube(&curve(&[add(h, [0.002, -0.095, 0.]), add(h, [0.035, -0.08, 0.]), add(h, [0.035, 0.03, 0.]), add(h, [0.002, 0.045, 0.])], 3), &|_| 0.009, 8);
@@ -137,8 +147,8 @@ pub fn lorry(b: &mut Rig) {
     for s in [-1., 1.] { let mut f = Shell::default(); let o: Vec<Q> = (0..=8).map(|i| { let p = wind(1., i as f64 / 8.); [p[1], p[2]] }).chain([[NOSE + 1.77, 2.86]]).collect(); f.slab(&Frame { o: [0.915, 0., 0.], x: [0., 1., 0.], y: [0., 0., 1.], z: [1., 0., 0.] }, &o, 0., 0.03, 0.008); b.on("cab", M::Paint).add(&f.put(&Frame::HERE, [s, 1., 1.])) }
     for x in [-0.62, 0., 0.62] { let p = k.at([k.w.col(0.0) + x * 0.9, k.w.row(10.9)]); let p = [x, p[1] + 0.05, 2.90]; b.on("cab", M::Amber).block(&Frame::at(p), [-0.05, -0.03, -0.02], [0.05, 0.03, 0.022], 0.012) }
     // A sun visor over the screen, wipers.
-    let vis: Vec<P> = (0..=14).map(|i| { let q = [mix(-k.nose(0.93, 2.62)[0], k.nose(0.93, 2.62)[0], i as f64 / 14.), k.nose(0., 2.655)[1]]; add(k.at(q), [0., -0.13, -0.01]) }).collect();
-    b.on("cab", M::Trim).swept(&vis, &|_| vec![[-0.10, -0.045], [-0.09, -0.052], [0.12, 0.028], [0.12, 0.036], [0.0, 0.004]], [0., 0., 1.], false);
+    let vis: Vec<P> = (0..=8).map(|i| { let q = [mix(-k.nose(0.93, 2.62)[0], k.nose(0.93, 2.62)[0], i as f64 / 8.), k.nose(0., 2.655)[1]]; add(k.at(q), [0., -0.13, -0.01]) }).collect();
+    b.on("cab", M::Trim).swept(&vis, &|_| vec![[-0.105, -0.040], [-0.095, -0.062], [0.12, 0.006], [0.12, 0.040], [0.0, 0.012]], [0., 0., 1.], false);
     wipers(b, "cab", &skin, &[(-0.50, 0.42), (0.10, 0.42), (0.68, 0.36)], k.nose(0., z0 - 0.045)[1], 0.62);
     // ---- bumper on the frame: a deep moulding with lamps let into it
     let s = |q: Q| { let p = k.w.at([q[0].abs().min(k.w.long()), k.w.row(1.)]); let o = 0.035 + 0.02 * ease(0.36, 0.5, q[1]) - 0.02 * ease(0.80, 0.95, q[1]); let n = unit([p[0] * 0.25, -1.0 + ease(0.9, 1.15, p[0]), 0.]); let p = mad(p, n, o); [p[0] * q[0].signum(), p[1], q[1]] };
@@ -446,6 +456,29 @@ fn inside(b: &mut Rig) {
     b.pair(|b| b.on("cab", M::Seat).grid(&|u, v| [1.05 - 0.055 * v - 0.018 * (u * 44.).sin() * (0.7 + 0.3 * v), BACK - 0.10 - 0.22 * u, mix(1.62, 2.62, v)], n, 2, true));
     b.on("cab", M::Trim).tube(&curve(&[[-1.03, BACK - 0.06, 2.64], [-1.05, NOSE + 1.45, 2.66], [-1.05, NOSE + 1.2, 2.66]], 3), &|_| 0.006, 6);
     let shelf = facing([0., NOSE + 0.70, 2.66], -24.);
+    // A blind drawn part of the way down before who drives, its rod across the screen, a bar in its hem with a cord.
+    let k = Cab::new();
+    let pane = |x: f64, z: f64, o: f64| add(k.at(k.nose(x, z)), [0., o, 0.]);
+    let rod: Vec<P> = (0..=8).map(|i| pane(mix(-0.86, 0.86, i as f64 / 8.), 2.575, 0.085)).collect();
+    b.on("cab", M::Trim).tube(&rod, &|_| 0.017, 10);
+    b.on("cab", M::Seat).grid(&|u, v| pane(mix(0.86, 0.06, u), mix(2.575, 2.400, v), 0.082 + 0.004 * (u * 31.).sin() * v), 10, 3, true);
+    b.on("cab", M::Seat).grid(&|u, v| pane(mix(0.06, 0.86, u), mix(2.575, 2.400, v), 0.078 + 0.004 * ((1. - u) * 31.).sin() * v), 10, 3, true);
+    b.on("cab", M::Trim).tube(&(0..=5).map(|i| pane(mix(0.055, 0.865, i as f64 / 5.), 2.398, 0.080)).collect::<Vec<_>>(), &|_| 0.0085, 8);
+    b.on("cab", M::Rope).tube(&[pane(0.46, 2.398, 0.09), pane(0.46, 2.31, 0.10)], &|_| 0.0025, 5);
+    b.on("cab", M::Trim).turned(&Frame::at(add(pane(0.46, 2.31, 0.10), [0., 0., -0.026])), &[[0.004, 0.], [0.009, 0.004], [0.009, 0.020], [0.003, 0.027]], 10);
+    // On the dash: long slots that blow on the screen, a mat, papers on a board, a bright line along its brow.
+    for x in [-0.60, -0.20, 0.26, 0.70] {
+        let f = Frame::at([x, NOSE + if x.abs() > 0.65 { 0.235 } else { 0.195 }, 1.668]);
+        b.on("cab", M::Trim).slab(&f, &boxed(-0.150, -0.022, 0.150, 0.022, 0.010), -0.01, 0.005, 0.002);
+        for i in 0..12 { b.on("cab", M::Metal).block(&f.move_([-0.132 + 0.024 * i as f64, 0., 0.004]), [-0.0016, -0.017, 0.], [0.0016, 0.017, 0.0035], 0.) }
+    }
+    b.on("cab", M::Rubber).slab(&Frame::at([-0.42, NOSE + 0.325, 1.673]).turn(0, 3.), &boxed(-0.27, -0.075, 0.27, 0.075, 0.02), -0.004, 0.005, 0.002);
+    let board = Frame::at([-0.50, NOSE + 0.325, 1.679]).turn(0, 3.).turn(2, 11.);
+    b.on("cab", M::Wood).slab(&board, &boxed(-0.150, -0.062, 0.150, 0.062, 0.010), 0., 0.005, 0.001);
+    b.on("cab", M::Plate).slab(&board, &boxed(-0.140, -0.054, 0.125, 0.054, 0.002), 0.004, 0.0075, 0.);
+    for i in 0..7 { b.on("cab", M::Ink).block(&board, [-0.122, 0.036 - 0.011 * i as f64, 0.0072], [0.02 + 0.017 * ((i * 5) % 6) as f64, 0.0385 - 0.011 * i as f64, 0.0079], 0.) }
+    b.on("cab", M::Metal).block(&board, [0.118, -0.030, 0.004], [0.146, 0.030, 0.013], 0.003);
+    b.on("cab", M::Metal).swept(&curve(&[[-0.96, NOSE + 0.420, 1.612], [-0.80, NOSE + 0.556, 1.612], [-0.30, NOSE + 0.560, 1.612], [0.10, NOSE + 0.560, 1.612]], 4), &|_| boxed(-0.006, -0.004, 0.006, 0.004, 0.0015), [0., 0., 1.], false);
     b.on("cab", M::Cabin).slab(&shelf, &boxed(-0.84, -0.075, 0.84, 0.075, 0.025), -0.14, 0.012, 0.010);
     for (x, w) in [(-0.58, 0.20), (0.58, 0.20)] { b.on("cab", M::Trim).slab(&shelf, &boxed(x - w, -0.052, x + w, 0.052, 0.018), 0.008, 0.015, 0.003); b.on("cab", M::Metal).block(&shelf, [x - 0.03, -0.050, 0.014], [x + 0.03, -0.038, 0.020], 0.002) }
     screen(b, "cab", &shelf.move_([-0.10, 0.012, 0.014]), 0.075, 0.026);

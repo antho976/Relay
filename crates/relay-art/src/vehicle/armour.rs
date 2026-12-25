@@ -28,6 +28,19 @@ fn face(r: &[Rib], i: usize, k: usize) -> (Frame, Vec<Q>) {
     (f, c.iter().map(|q| { let d = sub(*q, o); [dot(d, f.x), dot(d, f.y)] }).collect())
 }
 
+/// Where its number is painted: the middle of it, which way it runs, which way it faces, how tall it is.
+pub fn numbers() -> [(P, P, P, f64); 3] {
+    let r = ribs();
+    let (f, o) = face(&r, 2, 2);
+    let (lo, hi) = o.iter().fold((f64::MAX, f64::MIN), |a, q| (a.0.min(q[0]), a.1.max(q[0])));
+    // On its right behind the exhaust, which would hide it.
+    let at = |s: f64, i: f64| { let p = f.of([mix(lo, hi, (i + 0.5) / 5.), 0.02, 0.055]); [s * p[0], p[1], p[2]] };
+    let g = deck_front().of([-0.56, -0.20, 0.]);
+    [(at(1., 1.), [0., 1., 0.], [1., 0., 0.], 0.27), (at(-1., 2.), [0., -1., 0.], [-1., 0., 0.], 0.27), (g, [1., 0., 0.], [0., 0., 1.], 0.25)]
+}
+/// The sloping deck before the turret.
+fn deck_front() -> Frame { Frame::along([0., -1.96, 1.745], cross([1., 0., 0.], sub([0., -1.30, 1.98], [0., -2.62, 1.50])), [1., 0., 0.]) }
+
 fn shrink(o: &[Q], by: f64) -> Vec<Q> { super::car::drawn_in(&|q| [q[0], q[1], 0.], o, by) }
 
 /// A plate of armour on a face, with bolts round it.
@@ -160,7 +173,7 @@ fn bead(b: &mut Rig, l: &[P], r: f64) {
 /// small print in white, welds round its plates, ribs and lids low on its sides.
 fn kit(b: &mut Rig, r: &[Rib]) {
     let c = "chassis";
-    let g = Frame::along([0., -1.96, 1.745], cross([1., 0., 0.], sub([0., -1.30, 1.98], [0., -2.62, 1.50])), [1., 0., 0.]);
+    let g = deck_front();
     // A spade and an axe on the left, a bar and a hammer under them.
     let clip = |b: &mut Rig, x: f64, y: f64, h: f64| {
         b.on(c, M::Steel).block(&g, [x - 0.022, y - 0.045, 0.], [x + 0.022, y + 0.045, 0.012], 0.003);
@@ -182,7 +195,6 @@ fn kit(b: &mut Rig, r: &[Rib]) {
     for x in [0.30, 0.74] { clip(b, x, y, 0.036) }
     // Her number and what one may not do there.
     let white = |b: &mut Rig, f: &Frame, says: &str, h: f64| letters(b.on(c, M::Plate), f, says, h, 0.0016);
-    white(b, &g.move_([-0.56, -0.20, 0.0005]), "204", 0.25);
     for (x, y, w) in [(-0.56, -0.43, 0.20), (-0.60, -0.46, 0.16)] { b.on(c, M::Plate).block(&g, [x - w, y - 0.006, 0.], [x + w, y + 0.006, 0.0016], 0.) }
     let (f, o) = face(r, 2, 2);
     let (lo, hi) = o.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
@@ -193,7 +205,6 @@ fn kit(b: &mut Rig, r: &[Rib]) {
         let n = 5.;
         let at = |i: f64| s * mix(lo[0], hi[0], (i + 0.5) / n);
         // On its right behind the exhaust, which would hide it.
-        white(b, &k.move_([at(if s > 0. { 1. } else { 2. }), 0.02, 0.0555]), "204", 0.27);
         for (y, w) in [(-0.17, 0.10), (-0.195, 0.07)] { b.on(c, M::Plate).block(&k, [at(3.) - w, y - 0.005, 0.0552], [at(3.) + w, y + 0.005, 0.0566], 0.) }
         white(b, &k.move_([at(3.), -0.09, 0.0555]), "20 L", 0.095);
         white(b, &k.move_([at(4.), 0.12, 0.0555]), "7", 0.12);
@@ -327,7 +338,7 @@ pub fn carrier(b: &mut Rig) {
     for x in [-0.45, 0., 0.45] { b.on(c, M::Paint).block(&g, [x - 0.02, -0.25, 0.03], [x + 0.02, 0.25, 0.052], 0.006) }
     b.on(c, M::Rope).tube(&curve(&[[-0.60, -3.33, 1.10], [-0.3, -3.36, 1.0], [0., -3.36, 0.96], [0.3, -3.36, 1.0], [0.60, -3.33, 1.10]], 5), &|_| 0.016, 8);
     // Glacis: the driver's window blocks and his hatch.
-    let g = Frame::along([0., -1.96, 1.745], cross([1., 0., 0.], sub([0., -1.30, 1.98], [0., -2.62, 1.50])), [1., 0., 0.]);
+    let g = deck_front();
     for x in [-0.52, 0.52] {
         for k in [-1., 0., 1.] {
             let f = g.move_([x + k * 0.20, 0.20, 0.]).turn(2, -k * 16.);

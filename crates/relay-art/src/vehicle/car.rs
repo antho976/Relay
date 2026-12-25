@@ -196,10 +196,10 @@ fn arch(y: f64, z: f64, r: f64, low: f64) -> Vec<Q> { let a = ((low - z) / r).cl
 /// Bars across an opening, from side to side: lines of a surface, `inn` metres in.
 #[allow(clippy::too_many_arguments)]
 pub fn bars(b: &mut Rig, bone: &str, s: &dyn Fn(Q) -> P, x: [f64; 2], y: &[f64], inn: f64, h: f64, m: M) {
-    let n = b.sides(14, 2);
+    let n = b.sides(8, 2);
     for y in y {
         let line: Vec<P> = (0..=n).map(|i| { let q = [mix(x[0], x[1], i as f64 / n as f64), *y]; mad(s(q), way(s, q), -inn) }).collect();
-        b.on(bone, m).swept(&line, &|_| vec![[-h * 1.3, -h * 0.5], [h * 1.3, -h * 0.5], [h * 1.3, h * 0.1], [h * 0.6, h * 0.5], [-h * 0.6, h * 0.5], [-h * 1.3, h * 0.1]], [0., 0., 1.], false);
+        b.on(bone, m).swept(&line, &|_| vec![[-h * 1.3, -h * 0.5], [h * 1.3, -h * 0.5], [h * 1.1, h * 0.35], [0., h * 0.55], [-h * 1.1, h * 0.35]], [0., 0., 1.], false);
     }
 }
 
@@ -554,6 +554,7 @@ pub fn hatchback(b: &mut Rig) {
     plate(b, c, mad(body.hull([0., row(0.485)]), [0., -1., 0.], 0.004), way(&hull, [0., row(0.485)]), 1.);
     // ---- under it, in it, and what it rolls on
     cabin(b, &Room { front: -0.92, wide: 0.70, floor: 0.27, dash: 0.905, seats: vec![(0.36, -0.02, true), (0.36, 0.84, false)], bench: true, back: 1.55, drive: 0.36 });
+    boot(b);
     shelf(b, &|x| house([x * body.glass.col(2.60), body.glass.row(0.05)]), -0.92, 0.905);
     under(b, 0.21, &[-2.0, 2.0], 0.62);
     // Trays shut the space under both bumpers.
@@ -690,6 +691,60 @@ pub fn under(b: &mut Rig, z: f64, y: &[f64; 2], w: f64) {
     for x in [-0.40, -0.14] { b.on("chassis", M::Metal).block(&Frame::HERE, [x - 0.018, y[1] - 1.45, z - 0.075], [x + 0.018, y[1] - 0.95, z - 0.066], 0.002) }
     for (i, r) in [(0, 0.0055), (1, 0.0045), (2, 0.0045)] { let x = -0.475 + 0.022 * i as f64; b.on("chassis", M::Metal).tube(&[[x, y[0] + 0.7, z - 0.008], [x, y[1] - 1.44, z - 0.008]], &|_| r, 6) }
     for i in 0..5 { let v = mix(y[0] + 0.85, y[1] - 1.6, i as f64 / 4.); b.on("chassis", M::Rubber).block(&Frame::HERE, [-0.49, v - 0.012, z - 0.017], [-0.415, v + 0.012, z], 0.003) }
+}
+
+/// What one sees behind the open tailgate: a carpeted floor in two boards, sides moulded over the wheels, the seat's back in two
+/// halves with its latches, a plate where the load goes over the edge.
+fn boot(b: &mut Rig) {
+    let c = "chassis";
+    let z = 0.585;
+    // The floor: a board that lifts by a cord, one before it that folds with the seat.
+    b.on(c, M::Trim).block(&Frame::HERE, [-0.62, 1.16, z - 0.035], [0.62, 1.99, z - 0.012], 0.003);
+    b.on(c, M::Seat).slab(&Frame::HERE, &round(&[(-0.478, 1.345, 0.01), (0.478, 1.345, 0.01), (0.478, 1.70, 0.03), (0.615, 1.80, 0.03), (0.600, 1.975, 0.02), (-0.600, 1.975, 0.02), (-0.615, 1.80, 0.03), (-0.478, 1.70, 0.03)], 3), z - 0.014, z, 0.004);
+    b.on(c, M::Seat).slab(&Frame::HERE, &boxed(-0.478, 1.185, 0.478, 1.338, 0.008), z - 0.014, z, 0.004);
+    b.on(c, M::Trim).slab(&Frame::HERE, &boxed(-0.055, 1.905, 0.055, 1.940, 0.012), z - 0.002, z + 0.002, 0.001);
+    b.on(c, M::Metal).swept(&curve(&[[-0.030, 1.922, z + 0.002], [-0.020, 1.922, z + 0.008], [0.020, 1.922, z + 0.008], [0.030, 1.922, z + 0.002]], 3), &|_| boxed(-0.006, -0.0015, 0.006, 0.0015, 0.001), [0., 0., 1.], false);
+    // The plate over the edge, ribbed.
+    b.on(c, M::Trim).slab(&Frame::HERE, &round(&[(-0.610, 1.978, 0.01), (0.610, 1.978, 0.01), (0.585, 2.048, 0.02), (0.30, 2.068, 0.05), (-0.30, 2.068, 0.05), (-0.585, 2.048, 0.02)], 3), z - 0.03, z + 0.014, 0.005);
+    for i in 0..3 { let y = 1.996 + 0.017 * i as f64; b.on(c, M::Metal).block(&Frame::HERE, [-0.50, y - 0.0035, z + 0.012], [0.50, y + 0.0035, z + 0.0170], 0.0012) }
+    b.pair(|b| {
+        let (at, out) = ([1.17, 1.30, 1.45, 1.60, 1.70, 1.76, 1.82, 1.90, 1.985], [0.485, 0.485, 0.485, 0.485, 0.492, 0.535, 0.605, 0.622, 0.608]);
+        let rings: Vec<Vec<P>> = at.iter().zip(out).map(|(y, x)| {
+            let wall = mix(0.800, 0.715, ease(1.65, 1.99, *y));
+            let top = 0.742 + 0.012 * ((*y - 1.17) * 3.).sin();
+            vec![[x, *y, z - 0.03], [x, *y, top - 0.045], [x + 0.008, *y, top - 0.020], [x + 0.030, *y, top - 0.004], [wall, *y, top + 0.010], [wall, *y, z - 0.03]]
+        }).collect();
+        b.on(c, M::Cabin).loft(&rings, true, [true; 2]);
+        // A lidded box in the side, an eye to tie to, a hook, a lamp.
+        let side = Frame { o: [0.485, 1.45, 0.645], x: [0., 1., 0.], y: [0., 0., 1.], z: [-1., 0., 0.] };
+        b.on(c, M::Seat).slab(&side, &boxed(-0.17, -0.040, 0.17, 0.040, 0.018), 0., 0.007, 0.004);
+        b.on(c, M::Trim).slab(&side.move_([0., 0.024, 0.006]), &boxed(-0.026, -0.008, 0.026, 0.008, 0.004), 0., 0.004, 0.001);
+        for y in [1.235, 1.665] {
+            let f = Frame::at([0.455, y, z]);
+            b.on(c, M::Trim).turned(&f, &[[0.020, 0.], [0.018, 0.004], [0., 0.005]], 14);
+            b.on(c, M::Metal).tube(&(0..=10).map(|i| { let a = std::f64::consts::PI * i as f64 / 10.; f.of([0.013 * a.cos(), 0., 0.003 + 0.016 * a.sin()]) }).collect::<Vec<_>>(), &|_| 0.0028, 6);
+        }
+        b.on(c, M::Lamp).block(&Frame { o: [0.606, 1.86, 0.70], ..side }, [-0.032, -0.010, 0.006], [0.032, 0.010, 0.022], 0.003);
+        // The seat's back on this side, its lever, the hook it locks to.
+    });
+    let back = Frame::at([0., 1.205, z + 0.004]).turn(0, -15.);
+    for (x0, x1) in [(-0.105, 0.655), (-0.655, -0.113)] {
+        // Broader over the wheels than between them.
+        let near = |x: f64, w: f64| if x.abs() > 0.2 { x.signum() * w } else { x };
+        let (lo, hi) = (near(x0, 0.475), near(x1, 0.475));
+        let f = Frame { o: back.o, x: [-1., 0., 0.], y: back.z, z: mul(back.y, 1.) };
+        let o = round(&[(lo, 0., 0.01), (hi, 0., 0.01), (hi, 0.165, 0.02), (x1, 0.190, 0.02), (x1, 0.40, 0.05), (near(x1, 0.60), 0.465, 0.04), (near(x0, 0.60), 0.465, 0.04), (x0, 0.40, 0.05), (x0, 0.190, 0.02), (lo, 0.165, 0.02)], 4);
+        b.on(c, M::Trim).plate(&f.move_([0., 0., 0.014]), &o, &[], 0.022, 0.004);
+        b.on(c, M::Seat).panel(&|q| f.of([q[0], q[1], 0.021]), &drawn_in(&|q| f.of([q[0], q[1], 0.]), &o, 0.014), &[], &Lay { step: 0.2, gap: 0., r: 0.004, deep: 0.008, ..Lay::default() });
+        // Lever and lock at its outer corner, slots for a child's seat low down, a pressed line over it.
+        let s = (x0 + x1).signum();
+        let l = f.move_([s * 0.575, 0.375, 0.022]);
+        b.on(c, M::Trim).slab(&l, &boxed(-0.028, -0.045, 0.028, 0.045, 0.012), 0., 0.006, 0.003);
+        b.on(c, M::Red).block(&l, [-0.010, -0.034, 0.005], [0.010, -0.026, 0.008], 0.001);
+        b.on(c, M::Metal).block(&l, [-0.014, -0.010, 0.004], [0.014, 0.030, 0.012], 0.004);
+        let mid = (lo + hi) / 2.;
+        for d in [-0.11, 0.11] { b.on(c, M::Trim).slab(&f.move_([mid + d, 0.245, 0.0205]), &boxed(-0.030, -0.011, 0.030, 0.011, 0.005), 0., 0.0045, 0.001); b.on(c, M::Metal).rod(f.of([mid + d - 0.020, 0.245, 0.0265]), f.of([mid + d + 0.020, 0.245, 0.0265]), 0.0025, 6) }
+    }
 }
 
 /// The top of the dash, on to the foot of the screen (`foot`, from side to side as -1 to 1).

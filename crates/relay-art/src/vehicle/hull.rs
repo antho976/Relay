@@ -46,6 +46,8 @@ impl Hull {
     }
     pub fn out(&self, t: f64, v: f64) -> P {
         let e = 2e-3;
+        // Over the rail it goes straight on up.
+        let v = v.min(1.);
         let (a, b, c, d) = ((t - e).max(0.), (t + e).min(1.), (v - e).max(0.), (v + e).min(1.));
         let n = cross(sub(self.at(b, v), self.at(a, v)), sub(self.at(t, d), self.at(t, c)));
         if len(n) > 1e-12 { unit(n) } else { [0., 0., -1.] }

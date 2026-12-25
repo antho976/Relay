@@ -77,12 +77,14 @@ fn lips(kind: &str) -> Vec<Lip> {
 struct Of<'a> { kind: &'a str, state: State, seed: u32, mud: f64, /** Where its wheels are; how high, so how large. */ wheels: Vec<P>, rubber: bool }
 
 impl Of<'_> {
+    /// Dirty from the road.
+    fn road(&self) -> bool { self.state == State::Dirty && matches!(self.kind, "car" | "pickup" | "truck" | "motorbike") }
     fn boat(&self) -> bool { matches!(self.kind, "rowboat" | "ship") }
     /// 0 clean, 1 dirty, 2 wrecked.
     fn n(&self) -> usize { self.state as usize }
     fn pick(&self, v: [f64; 3]) -> f64 { v[self.n()] }
     /// Pushes what lies on everything: dust from above, mud from below, soot where it burnt.
-    fn weather(&self, v: &mut Vec<Layer>, takes: f64) {
+    fn weather(&self, v: &mut Vec<Layer>, takes: f64, bright: bool) {
         let s = self.seed;
         let k = if self.kind == "ship" { 5. } else { 1. };
         // What gathers in corners even of a clean one.
@@ -92,14 +94,31 @@ impl Of<'_> {
         let wreck = self.state == State::Wrecked;
         let wet = self.boat();
         // Dust: settled on what faces up, rubbed thin in patches, run down the sides by rain.
-        let dust = c(if wet { "#8d8975" } else { "#8f7f64" });
-        let lie = upward().step(-0.35, 0.85) * 0.62 + num(0.22);
+        let road = self.road();
+        let dust = c(if wet { "#8d8975" } else if road && matches!(self.kind, "truck" | "motorbike") { "#7d6b4e" } else { "#8f7f64" });
+        // On what drives it lies thick on the tops, thin on the sides, and hands wipe it off round what they pull.
+        let lie = if road { upward().step(0.05, 0.92) * 0.80 + num(0.15) } else { upward().step(-0.35, 0.85) * 0.62 + num(0.22) };
+        let held: &[(f64, f64)] = match self.kind { "car" => &[(-0.03, 0.80), (0.835, 0.80)], "pickup" => &[(-0.04, 0.975), (0.84, 0.975)], "truck" => &[(-2.25, 1.70)], _ => &[] };
+        let lie = if road { held.iter().fold(lie, |l, (y, z)| l * (num(1.) + Field::Ball { at: [0., *y, *z], r: [4., 0.17, 0.10] }.step(1.15, 0.55) * -0.75)) } else { lie };
         let patch = cloud(0.42 * k, 0.62, 0.5, s + 2).step(0.22, 0.72) * 0.55 + num(0.45);
         let fine = cloud(0.018 * k, 0.72, 0.2, s + 3).step(0.18, 0.78) * 0.5 + num(0.5);
-        if !(wet && !wreck) { v.push(one(dust, 0.93, 0., lie * patch * fine * takes * if wreck { 0.62 } else { 0.74 })) } else { v.push(one(dust, 0.9, 0., lie * patch * fine * takes * 0.30)) }
+        // What it lies on goes brown under it first, or blue paint would look lilac through it.
+        if road && !bright { v.push(stain(c("#b9a37a"), lie.clone().step(0.05, 0.75) * patch.clone() * 0.85 * takes)) }
+        if bright { } else if !(wet && !wreck) { v.push(one(dust, 0.93, 0., lie * patch * fine * takes * if wreck { 0.62 } else { 0.74 })) } else { v.push(one(dust, 0.9, 0., lie * patch * fine * takes * 0.30)) }
         let side = upward().step(0.55, 0.05);
         // A film the road throws up, thinner with height, over all that stands.
-        if !wet && self.kind != "spaceship" { v.push(one(to(dust, c("#6e5c44"), 0.4), 0.93, 0., under(self.mud * 0.55, self.mud * 2.1) * side.clone() * (cloud(0.30, 0.64, 0.5, s + 16).step(0.20, 0.75) * 0.65 + grit(0.030, s + 17) * 0.35) * 0.50 * takes)) }
+        if !wet && self.kind != "spaceship" && !bright { v.push(one(to(dust, c("#6e5c44"), 0.4), 0.93, 0., under(self.mud * 0.55, self.mud * 2.1) * side.clone() * (cloud(0.30, 0.64, 0.5, s + 16).step(0.20, 0.75) * 0.65 + grit(0.030, s + 17) * 0.35) * 0.50 * takes)) }
+        // The box of a lorry stands in what its own wheels throw: most behind them and on its doors, less the higher.
+        if road && self.kind == "truck" {
+            let last = self.wheels.iter().map(|w| w[1]).fold(f64::MIN, f64::max);
+            let y = Field::Axis(1);
+            let z = Field::Axis(2);
+            let side = z.clone().step(2.35, 1.05) * (y.clone().step(last - 0.7, last + 0.7) * 0.62 + y.clone().step(0.2, -1.5) * 0.30 + num(0.40)) * side.clone();
+            let doors = z.step(3.05, 1.10) * Field::Facing([0., 1., 0.]).step(0.5, 0.9) * y.step(2., 3.);
+            let grain = cloud(0.55, 0.62, 0.5, s + 18) * 0.55 + cloud(0.06, 0.7, 0.2, s + 19) * 0.35 + grit(0.016, s + 20) * 0.22;
+            let much = side.max(doors);
+            v.push(one(c("#6b5a41"), 0.94, 0., (much.clone() + (grain + num(-0.5)) * 0.9).step(0.16, 0.80) * much.step(0.02, 0.25) * 0.94 * takes));
+        }
         // Streaks: each begins at a seam and thins out below it.
         let from = |axis: u8, k: f64| seams(self.kind).iter().map(|(z, l)| Field::Axis(axis).step(z - k * l, *z) * Field::Axis(axis).step(z + k * 0.004, z - k * 0.004)).reduce(Field::max);
         if self.kind == "spaceship" {
@@ -107,17 +126,22 @@ impl Of<'_> {
         } else if !lips(self.kind).is_empty() {
             // Some columns bring much, some little, some nothing; each ends where it has run out, none at one height.
             let brings = drips(0.024, 2, s + 4) * 0.46 + drips(0.075, 2, s + 13) * 0.30 + drips(0.42, 2, s + 14) * 0.34;
+            let down_from = |l: &Lip| Field::Axis(1) * l.slope + num(l.z) + Field::Axis(2) * -1.;
+            // All of a side that is not a top: also the shoulder that leans out under a window.
+            let steep = upward().step(0.93, 0.70);
             for (i, l) in lips(self.kind).iter().enumerate() {
-                let down = Field::Axis(1) * l.slope + num(l.z) + Field::Axis(2) * -1.;
-                let here = Field::Axis(1).step(l.y[0], l.y[0] + 0.02) * (num(1.) - Field::Axis(1).step(l.y[1] - 0.02, l.y[1])) * down.clone().step(-0.003, 0.003);
+                let down = down_from(l);
+                let here = Field::Axis(1).step(l.y[0], l.y[0] + 0.03) * (num(1.) - Field::Axis(1).step(l.y[1] - 0.03, l.y[1])) * down.clone().step(-0.003, 0.003);
                 let run = brings.clone() + num(l.much) + down * (-0.22 / l.long) + (cloud(0.05, 0.6, 0.2, s + 15 + i as u32) + num(-0.5)) * 0.10;
-                v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.66, 0.), run.step(0.505, 0.61) * here * side.clone() * 0.80 * takes));
+                // Dark where it begins, thinner as it runs out.
+                let thin = down_from(l).step(1.15 * l.long, 0.) * 0.65 + num(0.35);
+                v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.62, 0.), run.step(0.505, 0.61) * here * steep.clone() * thin * 0.86 * takes));
             }
         } else if let Some(f) = from(2, 1.) { v.push(stain(shade(to(dust, [0.35; 3], 0.4), 0.72, 0.), f * drips(0.028 * k, 2, s + 4).step(0.47, 0.74) * side.clone() * 0.85 * takes)) }
         // Mud thrown up: solid at the foot, then splashes, then drops.
         let (mud, pale) = if wet { (c("#2c3320"), c("#5b6244")) } else { (c("#3a2a1b"), c("#7d6448")) };
         // Behind each wheel a fan of it; on a wheel it goes all round, thinner towards the middle.
-        if !self.rubber {
+        if !self.rubber && !bright {
             // What the brakes shed and the road threw lies on the whole of it, thicker where nothing wipes it.
             if let Some(on) = self.wheels.iter().map(|w| Field::Ball { at: *w, r: [w[2] * 0.62, w[2] * 1.05, w[2] * 1.05] }.step(1.02, 0.96)).reduce(Field::max) { v.push(one(c("#5a4a38"), 0.92, 0., on * (cloud(0.035, 0.72, 0.3, s + 12).step(0.12, 0.62) * 0.55 + Field::Cavity(0.02) * 0.5 + num(0.12)) * takes)) }
         }
@@ -165,7 +189,9 @@ impl Of<'_> {
         v
     }
     /// Rust that begins at edges and chips and spreads.
-    fn rust(&self, much: f64) -> Vec<Layer> {
+    fn rust(&self, much: f64) -> Vec<Layer> { self.rusts(much, true) }
+    /// With pits of its own all about, or from its joints and scratches alone.
+    fn rusts(&self, much: f64, pitted: bool) -> Vec<Layer> {
         let s = self.seed;
         if much <= 0. { return vec![] }
         let place = Field::Edge(0.012) * 0.45 + Field::Cavity(0.03) * 0.30 + cloud(0.34, 0.70, 0.5, s + 31) * 0.50 + cloud(1.7, 0.6, 0.6, s + 36) * 0.45 + (cloud(0.07, 0.72, 0.3, s + 37) + num(-0.5)) * 0.45 + (cloud(0.02, 0.76, 0.2, s + 32) + num(-0.5)) * 0.55;
@@ -176,10 +202,38 @@ impl Of<'_> {
         vec![
             // It bleeds down the paint under it.
             stain(c("#9a5a31"), (place.clone().step(cut - 0.28, cut + 0.05) * runs(0.022, s + 34).step(0.36, 0.72)) * 0.8),
-            Layer { color: Some(Paint::Ramp(tone, vec![c("#23140e"), c("#40241a"), c("#5f3420"), c("#82492a"), c("#9c6039")])), rough: Some(num(0.93)), metal: Some(num(0.)), height: Some(cloud(0.006, 0.74, 0., s + 35) * 3.5e-4), mask: Some(place.step(cut, cut + 0.09).max(pits)), grain: crate::tex::grain::number("rust").map(|n| (n, 1.)), fill: 0.7, ..Layer::default() },
+            Layer { color: Some(Paint::Ramp(tone, vec![c("#23140e"), c("#40241a"), c("#5f3420"), c("#82492a"), c("#9c6039")])), rough: Some(num(0.93)), metal: Some(num(0.)), height: Some(cloud(0.006, 0.74, 0., s + 35) * 3.5e-4), mask: Some(if pitted { place.step(cut, cut + 0.09).max(pits) } else { place.step(cut, cut + 0.09) }), grain: crate::tex::grain::number("rust").map(|n| (n, 1.)), fill: 0.7, ..Layer::default() },
         ]
     }
     /// Sheet metal, painted: primer and bare metal where its edges were knocked.
+    /// Its number, sprayed on through a stencil, so that it is there however few triangles lie under it.
+    fn numbers(&self) -> Layer {
+        // Bars of each figure in a cell 0.6 wide and 1 high, a bridge left where a stencil has one.
+        const BARS: [&[[f64; 4]]; 3] = [
+            &[[0., 0.84, 0.50, 1.], [0.43, 0.56, 0.60, 0.94], [0.06, 0.43, 0.54, 0.58], [0., 0.06, 0.17, 0.46], [0.10, 0., 0.60, 0.16]],
+            &[[0., 0.08, 0.17, 0.92], [0.43, 0.08, 0.60, 0.92], [0.07, 0.85, 0.265, 1.], [0.335, 0.85, 0.53, 1.], [0.07, 0., 0.265, 0.15], [0.335, 0., 0.53, 0.15]],
+            &[[0., 0.36, 0.17, 1.], [0., 0.28, 0.35, 0.43], [0.38, 0., 0.55, 1.], [0.53, 0.28, 0.63, 0.43]],
+        ];
+        let mask = super::armour::numbers().iter().map(|(at, run, face, h)| {
+            let h = *h;
+            let k = (0..3usize).find(|i| run[*i] != 0.).unwrap_or(1);
+            let up = if face[2] > 0. { 1usize } else { 2 };
+            // Up a slope a figure is as tall as on the flat.
+            let lean = if up == 1 { 0.94 } else { 0.97 };
+            let u = (Field::Axis(k as u8) + num(-at[k])) * (run[k] / h);
+            let v = (Field::Axis(up as u8) + num(-at[up])) * (1. / (h * 0.86 * lean)) + num(0.5);
+            let soft = 0.0022 / h;
+            let bars = BARS.iter().enumerate().flat_map(|(i, b)| b.iter().map(move |q| (i, q))).map(|(i, [x0, y0, x1, y1])| {
+                let x = (i as f64 - 1.5) * 0.80 + 0.10;
+                u.clone().step(x + x0 - soft, x + x0 + soft) * u.clone().step(x + x1 + soft, x + x1 - soft) * v.clone().step(y0 - soft, y0 + soft) * v.clone().step(y1 + soft, y1 - soft)
+            }).reduce(Field::max).unwrap_or(num(0.));
+            let there = Field::Ball { at: *at, r: [if k == 0 { h * 1.4 } else { 0.10 }, h * 1.4, if up == 1 { 0.22 } else { h } ] }.step(1., 0.98);
+            bars * there * Field::Facing(*face).step(0.5, 0.7)
+        }).reduce(Field::max).unwrap_or(num(0.));
+        let thin = cloud(0.02, 0.7, 0.3, self.seed + 55).step(0.24 + 0.16 * self.pick([0., 0.5, 1.]), 0.40 + 0.16 * self.pick([0., 0.5, 1.]));
+        one(shade(c("#c9c8bb"), self.pick([1., 0.92, 0.78]), 0.), self.pick([0.6, 0.7, 0.85]), 0., mask * thin * 0.94)
+    }
+
     fn paint(&self, color: Rgb, shines: bool) -> Vec<Layer> {
         let s = self.seed;
         let wear = self.pick([if self.kind == "armoured" { 0.30 } else { 0.16 }, 0.42, 0.9]);
@@ -197,6 +251,8 @@ impl Of<'_> {
             ..Layer::default()
         }];
         if shines { v.extend(self.creases()) }
+        // Where two sheets meet the rims of both are dark: the light that falls in there does not come out.
+        if self.kind == "car" && self.state == State::Clean { v.push(one(c("#0d0808"), 0.85, 0., Field::Edge(0.007).step(0.10, 0.40) * Field::Ao(0.030).turned().step(0.10, 0.30))) }
         if self.state == State::Wrecked {
             // Bleached by the sun where it faces it.
             v.push(one(to(shade(color, 1.5, 0.5), [0.55; 3], 0.25), 0.88, 0., upward().step(-0.1, 0.9) * cloud(0.25 * k, 0.66, 0.4, s + 45).step(0.36, 0.7) * 0.55));
@@ -244,15 +300,31 @@ impl Of<'_> {
     }
     /// The lines pressed into a car's sheets: under the windows, over the sill, along the bonnet. Each swells to an edge and turns in sharply.
     fn creases(&self) -> Vec<Layer> {
-        let (side, bonnet, ends) = match self.kind { "car" => ([0.742, 0.405], 0.50, [-1.62, 1.72]), "pickup" => ([0.900, 0.600], 0.62, [-2.05, 2.45]), _ => return vec![] };
-        let edge = |u: Field, at: f64, rise: f64, tall: f64| (u.clone().step(at - rise, at) * (num(1.) - u.step(at, at + 0.011))) * tall;
+        let (side, bonnet, ends, arch) = match self.kind { "car" => ([0.742, 0.405], 0.50, [-1.95, 1.98], 0.367), "pickup" => ([0.900, 0.600], 0.62, [-2.05, 2.45], 0.), _ => return vec![] };
+        // It climbs to a sharp edge, then the sheet turns in under it.
+        let edge = |u: Field, at: f64, rise: f64, fall: f64, tall: f64| (u.clone().step(at - rise, at) * (num(1.) - u.step(at, at + fall))) * tall;
         let (x, y) = (Field::Axis(0), Field::Axis(1));
         let wide = x.clone().max(x * -1.);
-        let flank = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.62, 0.86) * y.clone().step(ends[0], ends[0] + 0.45) * (num(1.) - y.clone().step(ends[1] - 0.45, ends[1]));
+        let out = Field::Facing([1., 0., 0.]).max(Field::Facing([-1., 0., 0.])).step(0.55, 0.80);
+        let flank = out.clone() * y.clone().step(ends[0], ends[0] + 0.25) * (num(1.) - y.clone().step(ends[1] - 0.25, ends[1]));
         let z = Field::Axis(2) + y.clone() * -0.022;
         let top = upward().step(0.72, 0.90) * (num(1.) - y.clone().step(ends[0] + 0.40, ends[0] + 0.75));
         let layer = |h: Field| Layer { height: Some(h), ..Layer::default() };
-        vec![layer(edge(z, side[0], 0.10, 0.0050) * flank.clone()), layer(edge(Field::Axis(2) * -1., -side[1], 0.07, 0.0045) * flank), layer(edge(wide + y * -0.10, bonnet, 0.13, 0.0045) * top)]
+        // The low one runs from arch to arch.
+        let doors = out.clone() * y.clone().step(self.wheels.iter().map(|w| w[1]).fold(f64::MAX, f64::min) + 0.42, -0.60) * (num(1.) - y.clone().step(0.55, self.wheels.iter().map(|w| w[1]).fold(f64::MIN, f64::max) - 0.42));
+        let mut v = vec![
+            layer(edge(z * -1., -side[0], 0.040, 0.11, 0.0125) * flank),
+            layer(edge(Field::Axis(2) * -1., -side[1], 0.10, 0.030, 0.0115) * doors),
+            layer(edge(wide + y * -0.10, bonnet, 0.14, 0.060, 0.0040) * top),
+        ];
+        // Round each wheel the sheet is rolled out to a flat lip.
+        if arch > 0. {
+            for w in &self.wheels {
+                let far = Field::Ball { at: [0., w[1], w[2]], r: [400., 1., 1.] };
+                v.push(layer((num(1.) - far.step(arch + 0.034, arch + 0.046)) * out.clone() * 0.0065));
+            }
+        }
+        v
     }
     /// What one sits among in a clean one: matt, even, a little darker in its folds.
     fn within(&self, color: &str, rough: f64) -> Vec<Layer> {
@@ -273,15 +345,17 @@ impl Of<'_> {
     fn of(&self, m: M, paint: Rgb, second: Rgb, shines: bool) -> Vec<Layer> {
         let big = self.kind == "ship";
         let mut v = match m {
+            M::Paint if self.kind == "armoured" => { let mut v = self.paint(paint, shines); v.insert(1, self.numbers()); v }
             M::Paint => self.paint(paint, shines),
             M::Second => self.paint(second, false),
             M::Trim | M::Ink => self.ready("plastic", if self.boat() { "#1c1a18" } else { "#1a1b1d" }, |l| { l.rough = Some(if self.boat() { 0.72 } else { 0.55 }); if big { l.scale = 4. } }),
             M::Metal if big => self.ready("brass", "#b98b3a", |l| { l.age = self.pick([0.15, 0.5, 0.9]); l.scale = 3. }),
+            M::Metal if self.road() || self.kind == "motorbike" && self.state == State::Wrecked => self.chrome(),
             M::Metal => { let mut v = self.ready("steel", "#c3c5c8", |l| { l.rough = Some(self.pick([0.24, 0.36, 0.55])); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.05, 0.62]))); v }
             M::Steel => { let mut v = self.ready("steel", "#56575a", |l| { l.rough = Some(0.5); l.rust = Some(0.) }); v.extend(self.rust(self.pick([0., 0.32, 0.85]))); v }
             M::Rubber => self.ready("rubber", "#1c1c1d", |_| {}),
-            M::Cabin if self.state == State::Clean => self.within(if self.kind == "armoured" { "#34363a" } else { "#5c5e61" }, 0.76),
-            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within("#6b655d", 0.90),
+            M::Cabin if self.state == State::Clean => self.within(match self.kind { "armoured" => "#34363a", "truck" => "#6f6961", _ => "#5c5e61" }, 0.76),
+            M::Seat if self.state == State::Clean && self.kind != "motorbike" => self.within(if self.kind == "truck" { "#94836a" } else { "#6b655d" }, 0.90),
             M::Cabin => self.ready("plastic", "#26272a", |l| l.rough = Some(0.68)),
             M::Seat => self.ready("leather", if self.kind == "motorbike" { "#1a1817" } else { "#2c2724" }, |l| l.rough = Some(0.6)),
             M::Wood if self.kind == "armoured" => self.ready("wood", "#9a7c52", |l| { l.kind = Some("weathered".into()); l.rough = Some(0.8) }),
@@ -309,7 +383,7 @@ impl Of<'_> {
             }
             M::Glow | M::Clear => vec![one(c("#0b1a28"), 0.12, 0., num(1.))],
         };
-        if self.kind == "motorbike" && self.state == State::Dirty && matches!(m, M::Metal | M::Paint | M::Second | M::Lamp | M::Amber | M::Red | M::Glass) {
+        if self.kind == "motorbike" && self.state == State::Dirty && matches!(m, M::Paint | M::Second | M::Lamp | M::Amber | M::Red | M::Glass) {
             // It has no body that would keep the road off its bright parts: a film on all of it, thick on top, and splashes that
             // thin out upward from the wheels.
             let s = self.seed;
@@ -320,7 +394,27 @@ impl Of<'_> {
         }
         // Mud does not stay on what a wiper goes over or what is within.
         let takes = match m { M::Cabin | M::Seat => if self.state == State::Clean { 0. } else { 0.35 }, M::Glass => 0.55, M::Glow => 0.3, M::Sail => 0.0, M::Rope => 0.5, M::Rubber if self.state == State::Wrecked && !self.boat() => if self.kind == "motorbike" { 0.16 } else { 0.34 }, _ => 1. };
-        if takes > 0. { self.weather(&mut v, takes) }
+        let bright = m == M::Metal && (self.road() || self.kind == "motorbike" && self.state == State::Wrecked);
+        if takes > 0. { self.weather(&mut v, takes, bright) }
+        v
+    }
+
+    /// Bright metal gone dirty: it still shines where it was rubbed, and between that a brown film sticks to it, black in the
+    /// corners. Nothing lies half on it, or it would look like chalk.
+    fn chrome(&self) -> Vec<Layer> {
+        let s = self.seed;
+        let wreck = self.state == State::Wrecked;
+        let mut v = self.ready("steel", if wreck { "#85888a" } else { "#a9acae" }, |l| { l.rough = Some(if wreck { 0.36 } else { 0.24 }); l.rust = Some(0.); l.dirt = 0.; l.wear = 0.2; l.age = 0.1 });
+        let low = under(self.mud * 0.5, self.mud * 1.6);
+        let film = upward().step(-0.3, 0.9) * 0.26 + Field::Ao(0.05).turned().step(0.15, 0.80) * 0.42 + Field::Cavity(0.014) * 0.30 + low * 0.16 + cloud(0.11, 0.66, 0.6, s + 95) * 0.62 + (cloud(0.013, 0.72, 0.2, s + 96) + num(-0.5)) * 0.30;
+        // Dulled round the film, as by a wet rag gone over it.
+        v.push(Layer { rough: Some(num(if wreck { 0.62 } else { 0.50 })), mask: Some(film.clone().step(0.30, 0.52) * 0.85), ..Layer::default() });
+        v.push(stain(c("#a09584"), film.clone().step(0.34, 0.60) * 0.75));
+        if wreck { v.extend(self.rusts(0.62, false)) }
+        let cut = if wreck { 0.74 } else { 0.71 };
+        v.push(one(c("#514a3e"), 0.90, 0., film.clone().step(cut, cut + 0.16) * 0.94));
+        v.push(one(c("#2a231a"), 0.94, 0., (Field::Ao(0.025).turned().step(0.35, 0.95) + (cloud(0.02, 0.7, 0.2, s + 97) + num(-0.5)) * 0.5).step(0.45, 0.62) * 0.92));
+        if !wreck { v.extend(self.rusts(0.10, false)) }
         v
     }
 
@@ -417,7 +511,7 @@ pub fn texture(rig: &Rig, s: &Spec, span: Span) -> Texture {
     match kind {
         "ship" => { set("Timber", &[M::Wood, M::Deck, M::Trim], size); set("Sails", &[M::Sail], size) }
         "rowboat" => set("Band", &[M::Second], (size / 2).max(size.min(256))),
-        _ => { set("Running", &[M::Steel, M::Metal], size); set("Rubber", &[M::Rubber], (size / 2).max(size.min(256))) }
+        _ => { if kind == "truck" { set("Black", &[M::Trim, M::Ink], (size / 2).max(size.min(256))) } set("Running", &[M::Steel, M::Metal], size); set("Rubber", &[M::Rubber], (size / 2).max(size.min(256))) }
     }
     Texture { mats, over: vec![], size, auto: false, quick: None, margin, light: false, plain: false, high: vec![], cage: None, dense, keep: false, grain: 1., green: Green::Unreal, out: Out::Glb, lightmap: false, sets, span }
 }
