@@ -51,3 +51,7 @@ knight's, by 23 at most, on single pixels.
 
 What still takes longer than ten seconds: a face or a beast with hair drawn up close (15 to 22 s a picture, nearly all on the card); any change of shape (the cloth falls again, all is laid out, baked and
 painted anew: 150 to 230 processor seconds).
+
+Memory: the stop at 6 GB that a stranger met three times while a person was painted at 4096 px was **not met again here**, before or after: the peaks above, and the knight and then the face built in one
+daemon with 6 threads, 1.87 and 2.19 GB at most. So it is not shown to be mended. What a daemon keeps of earlier figures now goes, oldest first and no more than is short, before a call starts (2.4 GB)
+and before a painting (one and a half times what it is reckoned to take); until now it went only while another call was waiting.
