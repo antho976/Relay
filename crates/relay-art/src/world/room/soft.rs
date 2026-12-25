@@ -71,7 +71,7 @@ pub fn covers(p: &Piece) -> Vec<(&'static str, Shape)> {
         ("bunk", _) => {}
         ("pallet", _) => on.push(rail(w0 + 0.034, d0 + 0.02, 0., 0.150)),
         (_, "medieval") => on.push(rail(w0 - 0.036, d0 - 0.18, 0.24, 0.424)),
-        (_, "modern") => on.push(rail(w0 + 0.004, d0 - 0.05, 0.165, 0.297)),
+        (_, "modern") => on.push(rail(w0 + 0.020, d0 + 0.020, 0.155, 0.300)),
         (_, "worn") => on.push(rail(w0 - 0.050, d0 - 0.06, 0.33, 0.376)),
         _ => on.push(rail(w0 - 0.02, d0 - 0.02, 0.12, 0.362)),
     }
