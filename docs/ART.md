@@ -71,6 +71,9 @@ What keeps a call safe to make:
 
 - **Names.** An asset, figure or tile the recipe does not have is an error that lists those it has;
   it never answers ok with nothing built. A word that is not there is answered with where the call really is (`words.rs`).
+- **Mistakes.** A recipe that does not read or build is answered with its first mistake as `error` and every other as `also`, each with its place:
+  the statement that failed is left out and the rest read on, and what only a grown body can tell (`maw`, `eye`, `horn` where no skin is) is asked
+  of a small one. What only follows from another mistake is not told (`faults.rs`).
 - **Options.** One that was given and that the call never looked at is an error at its place in the recipe, with what to write instead
   (`unread.rs`: `starlib::Bound` marks what is read, the next statement stops on what was not); so is a key of a call that nothing
   reads (`asked.rs`, by what the tool's own schema lists). What Python has and Starlark has not (`**`, `while`, `raise=` as a name) is
@@ -131,6 +134,21 @@ is one cached part, built again when any step of it changes. Cuts are made on cl
 and faces a cut made can have their own material (`inside=`). `bevel` works after any cut, on the
 edges that point outward. `done(shatter=shatter(8))` gives the whole asset and its pieces, which
 fit together, as `SM_X_S00` and on; `done(lods=[.5])` gives `SM_X_LOD1.glb`.
+
+- **Bends.** `bend` and `twist` put rows of points across a body that has too few, every 7.5 degrees, and leave one that has enough
+  (`dense()`, a sculpted one) as it is; bent all the way round, the two ends become one ring. Both are about the origin. `taper` is about the body's own middle, wherever it was put.
+- **Rings.** A line whose last point is one step from its first, as `path.circle` gives it, is closed by itself in `tube`, `sweep`, `rope`,
+  `braid`, `chain` and `along`, unless `closed=False`, a cap, or a radius, scale or twist that changes on the way says otherwise.
+- **Outlines.** A path that lies flat at z = 0 is an outline as well: for `sheet`, `lathe`, a sweep's section.
+- **Bevels.** One that would take more than half of a face from both of its sides, on a body no larger than that, is an error that says the most it can be.
+- **Hollows.** The inner wall of a `thicken()` or of a cut that reaches no side faces inward and passes the check; a part that lies turned over in
+  another is still said (`passage.rs`).
+- **Ways through.** `done()` with nothing said collides in pieces when a wall with a door or an arch is in it. Where one hull was asked for, or
+  a doorway was cut by hand, the check says so: it looks along x and y for a clear way 0.6 m wide and 1.8 m high that the hull fills.
+- **Size.** Over the defaults' `size_max` and up to 120 m is a warning, for a tower is as high as it is; over that, or over what an `[[class]]` says, an
+  error whose fix is the class to write.
+- **Broken faces** wear `Fracture`, which has the colour of what broke unless `material("Fracture", ..)` or a painting says another. The nails and
+  hoops of ready-made things are closed where they are sunk in, so barrels, crates, chests and buckets break.
 
 ## Modelling and generators
 
@@ -1290,6 +1308,7 @@ A place is a ground, an eye, things put on it and others strewn over it by rule,
   lamp met by a bounce was. A street of 200 lamps has no specks at the samples a day has. The graphics card aims by material and hands a picture with more than 8 lamps on copies to the processor.
 - **How light a place is shown** (`render/meter.rs`): measured on a picture 96 wide of the whole view, whatever part or size is drawn, and gone .42 of the way to a
   day's at a low sun and .78 at a high one (`"meter": 0..1`, 0 off; `"exposure"` goes on top). The answer says it as `metered`, in stops. A film keeps what its first picture found.
+  Under a low sun things are lit as an eye used to its red has it, so snow is rose and not dark red; the sky keeps its colours (`Weather::used`).
   What is there counts five times what sky does, so half a picture of sky does not leave a gorge black; it never opens so far that the sky turns white,
   and what is still too dark then is left to the local exposure (`local.rs`), which is raised for it unless `grade` says how much.
 - **Local exposure** (`render/local.rs`): means of light among what is near in the picture and in brightness, brought toward the middle grey. On under a sky, as

@@ -511,7 +511,7 @@ fn close(s: &Spot, near: Option<f32>, tall: f32, given: &[Given], clips: &[Optio
                 let r = near.unwrap_or(tall * 0.12);
                 let p = match own {
                     Some(own) => { let (lo, hi) = own.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k])))); mul(add(lo, hi), 0.5) }
-                    None => placed(s, given, clips, c)?.0,
+                    None => match s { Spot::Of(n, [0., 0., 0.]) => middle(n, given, clips, c), _ => None }.map_or_else(|| placed(s, given, clips, c).map(|p| p.0), Ok)?,
                 };
                 let there: Vec<V3> = points.iter().filter(|q| len(sub(**q, p)) < r).copied().collect();
                 if there.len() < 12 {
@@ -522,6 +522,18 @@ fn close(s: &Spot, near: Option<f32>, tall: f32, given: &[Given], clips: &[Optio
         }
     }
     Ok(out)
+}
+
+/// The middle of a head: its bone is where it sits on the neck, under the chin, and that is not what is looked at.
+fn middle(name: &str, given: &[Given], clips: &[Option<&crate::rig::Clip>], cell: &Cell) -> Option<V3> {
+    if !name.to_lowercase().ends_with("head") { return None }
+    given.iter().zip(clips).find_map(|(g, clip)| {
+        let j = g.figure.joint(name)?;
+        let (m, xf) = (g.mesh(*clip, cell), g.place(cell));
+        let own = |v: usize| g.figure.skin.get(v).is_some_and(|h| h.iter().filter(|x| x.0 as usize == j).map(|x| x.1).sum::<f32>() > 0.5);
+        let (lo, hi) = m.positions.iter().enumerate().filter(|(v, _)| own(*v)).map(|(_, p)| xf.point(*p)).fold(([f32::MAX; 3], [f32::MIN; 3]), |(a, b), p| (std::array::from_fn(|k| a[k].min(p[k])), std::array::from_fn(|k| b[k].max(p[k]))));
+        (lo[0] <= hi[0]).then(|| mul(add(lo, hi), 0.5))
+    })
 }
 
 /// Where a named part of the picture is: the top of a thing or of what is made of a material, or a bone.

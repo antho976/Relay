@@ -172,7 +172,8 @@ fn warped<'v>(this: Value<'v>, how: &'static str, first: f64, args: &[Value<'v>]
         anyhow::bail!("bend() is by up to 360 degrees and not 0, is {amount}");
     }
     let end = |n: &str| b.get(n).map(|v| num(v, &b.what(n))).transpose();
-    Ok(step(Solid::Warp { of: shape_of(this, how)?, how: how.into(), amount, axis: axis(&b, "axis", if how == "bend" { "x" } else { "z" })?, from: end("start")?, to: end("end")? }))
+    let named = match how { "bend" => "arc", "twist" => "screw", _ => "narrow" };
+    Ok(step(Solid::Warp { of: shape_of(this, how)?, how: named.into(), amount, axis: axis(&b, "axis", if how == "bend" { "x" } else { "z" })?, from: end("start")?, to: end("end")? }))
 }
 
 #[starlark_module]
@@ -328,7 +329,7 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         Ok(step(Solid::Dense { of: shape_of(this, "dense")?, edge: more(num(edge, "dense() `edge`")?, "dense() `edge`")? }))
     }
 
-    /// Bent by `amount` degrees along `axis` from `start` to `end`: along x, up in z.
+    /// Bent by `amount` degrees along `axis` from `start` to `end`: along x, up in z. It gets the points it needs to bend.
     fn bend<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
         warped(this, "bend", 0., &args.items, &kwargs)
     }
@@ -338,7 +339,7 @@ fn solid_methods(builder: &mut MethodsBuilder) {
         warped(this, "twist", 0., &args.items, &kwargs)
     }
 
-    /// `amount` times as wide at the end of `axis`.
+    /// `amount` times as wide at the end of `axis`, about its own middle.
     fn taper<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: UnpackTuple<Value<'v>>, #[starlark(kwargs)] kwargs: SmallMap<String, Value<'v>>) -> anyhow::Result<SolidValue> {
         warped(this, "taper", 1., &args.items, &kwargs)
     }
@@ -474,7 +475,8 @@ pub fn solid(builder: &mut GlobalsBuilder) {
         if r.iter().any(|x| *x <= 0.) {
             anyhow::bail!("solid.ball() `r` should be above zero");
         }
-        let seg = b.uint("seg", 24, 4)?;
+        // With 24 sides one larger than a fist shows its corners.
+        let seg = b.uint("seg", if r.iter().any(|r| *r > 0.055) { 32 } else { 24 }, 4)?;
         let half = seg / 2;
         let prof = (0..=half).map(|i| { let a = std::f64::consts::PI * i as f64 / half as f64; [if i == 0 || i == half { 0. } else { a.sin() }, -a.cos()] }).collect();
         let xf = b.place(heap)?.then_after(&Xf::scale(r));

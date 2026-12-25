@@ -221,7 +221,8 @@ pub fn methods(builder: &mut MethodsBuilder) {
     fn along<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<SolidValue> {
         let b = bind("along", &["path", "n", "every", "twist", "scale", "up", "closed", "face"], 1, &args.items, &kwargs)?;
         let heap = eval.heap();
-        let (p, closed) = (path_arg(&b, "path", heap)?, b.bool("closed", false)?);
+        let p = path_arg(&b, "path", heap)?;
+        let closed = closed(&b, &p)?;
         let n = match (b.get("n"), maybe(&b, "every")?) {
             (Some(_), _) => b.uint("n", 2, 1)? as f64,
             (None, Some(e)) => (curve::length(&p, closed) / e).round().max(1.) + if closed { 0. } else { 1. },
@@ -317,7 +318,7 @@ pub fn methods(builder: &mut MethodsBuilder) {
 
     /// Small machine parts over its flat faces, about `size` across: only the parts.
     fn greeble<'v>(#[starlark(this)] this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
-        let b = bind("greeble", &["size", "high", "side", "inset", "share", "seed", "within"], 1, &args.items, &kwargs)?;
+        let b = bind("greeble", &["size", "side", "share", "seed", "high", "inset", "within"], 1, &args.items, &kwargs)?;
         let size = above(&b, "size", 0.1)?;
         Ok(op(Op::Greeble(form::Greeble { on: shape_of(this, "greeble")?, side: side(&b, "top", heap)?, size, high: above(&b, "high", size * 0.25)?, inset: b.f64("inset", size * 0.1)?.max(0.), share: share(&b, "share", 0.85)?, seed: seed(&b)? as u64, within: within(&b, heap)? })))
     }
@@ -386,7 +387,7 @@ pub fn solids(builder: &mut GlobalsBuilder) {
         let b = bind("solid.sweep", &["section", "path", "size", "scale", "twist", "bend", "closed", "cap", "up", "seg", "at", "rot", "m"], 2, &args.items, &kwargs)?;
         let heap = eval.heap();
         let mut path = path_arg(&b, "path", heap)?;
-        let closed = b.bool("closed", false)?;
+        let closed = closed(&b, &path)?;
         let bend = b.f64("bend", 0.)?;
         if bend > 0. {
             if closed { let n = path.len(); let mid = curve::between(path[n - 1], path[0], 0.5); path.insert(0, mid); path.push(mid); }
@@ -413,7 +414,7 @@ pub fn solids(builder: &mut GlobalsBuilder) {
             // Of a named one alone: with points of one's own it is not looked at, which is an error (`unread`).
             let [w, h] = b.get("size").map_or(Ok([0.05; 2]), |v| pair(v, heap, &b.what("size")))?;
             if w <= 0. || h <= 0. { anyhow::bail!("solid.sweep() `size` should be above zero") }
-            vec![curve::section(&name, w, h, b.uint("seg", 16, 3)? as usize).expect("named")]
+            vec![curve::section(&name, w, h, b.uint("seg", sides_for(w.max(h) / 2., 16), 3)? as usize).expect("named")]
         } else if v.get_type() == "function" {
             along(&b, "section", &at, 0., eval)?.into_iter().map(sec).collect::<anyhow::Result<Vec<_>>>()?
         } else {
@@ -434,7 +435,7 @@ pub fn solids(builder: &mut GlobalsBuilder) {
     fn rope<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, heap: Heap<'v>) -> anyhow::Result<SolidValue> {
         let b = bind("solid.rope", &["path", "r", "strands", "pitch", "closed", "seg", "bound"], 2, &args.items, &kwargs)?;
         let r = above(&b, "r", 0.01)?;
-        Ok(op(Op::Rope(curve::Rope { path: path_arg(&b, "path", heap)?, r, strands: b.uint("strands", 3, 2)?.min(24), how: "laid".into(), pitch: above(&b, "pitch", r * 7.)?, closed: b.bool("closed", false)?, seg: sides(&b, 3)?, bound: b.bool("bound", false)? })))
+        Ok(op(Op::Rope(curve::Rope { path: path_arg(&b, "path", heap)?, r, strands: b.uint("strands", 3, 2)?.min(24), how: "laid".into(), pitch: above(&b, "pitch", r * 7.)?, closed: closed(&b, &path_arg(&b, "path", heap)?)?, seg: sides(&b, 3)?, bound: b.bool("bound", false)? })))
     }
 
     /// A plait: three strands flat like hair or leather, or an even number, four and more, as a round sleeve.
@@ -443,7 +444,7 @@ pub fn solids(builder: &mut GlobalsBuilder) {
         let (r, n) = (above(&b, "r", 0.01)?, b.uint("strands", 3, 3)?);
         if n != 3 && (n % 2 == 1 || n > 32) { anyhow::bail!("solid.braid() `strands` is 3 (flat), or 4, 6, 8 .. 32 (round), not {n}") }
         let pitch = if n == 3 { r * 5.6 } else { r * 6. };
-        Ok(op(Op::Rope(curve::Rope { path: path_arg(&b, "path", heap)?, r, strands: n, how: if n == 3 { "flat" } else { "round" }.into(), pitch: above(&b, "pitch", pitch)?, closed: b.bool("closed", false)?, seg: sides(&b, 3)?, bound: b.bool("bound", false)? })))
+        Ok(op(Op::Rope(curve::Rope { path: path_arg(&b, "path", heap)?, r, strands: n, how: if n == 3 { "flat" } else { "round" }.into(), pitch: above(&b, "pitch", pitch)?, closed: closed(&b, &path_arg(&b, "path", heap)?)?, seg: sides(&b, 3)?, bound: b.bool("bound", false)? })))
     }
 
     /// Links in one another along a path, ending where it ends; path.hang(a, b) is how it hangs.
@@ -454,7 +455,7 @@ pub fn solids(builder: &mut GlobalsBuilder) {
         let round = how == "round";
         let link = [above(&b, "length", wire * if round { 5.6 } else { 5. })?, above(&b, "width", wire * if round { 5.6 } else if how == "stud" { 3.9 } else { 3.5 })?];
         if link[0] < wire * 3.4 || link[1] < wire * 3.1 { anyhow::bail!("solid.chain() links should be longer than 3.4 and wider than 3.1 times the wire ({:.4} and {:.4} m), or the next would not go through", wire * 3.4, wire * 3.1) }
-        Ok(op(Op::Chain(curve::Chain { path: path_arg(&b, "path", heap)?, wire, link, how, turn: b.f64("turn", 90.)?, closed: b.bool("closed", false)?, seg: sides(&b, 4)? })))
+        Ok(op(Op::Chain(curve::Chain { path: path_arg(&b, "path", heap)?, wire, link, how, turn: b.f64("turn", 90.)?, closed: closed(&b, &path_arg(&b, "path", heap)?)?, seg: sides(&b, 4)? })))
     }
 
     /// A coil spring up z: `r` to the middle of the wire, its end turns lying close.

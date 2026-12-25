@@ -237,6 +237,11 @@ pub fn modest(s: &crate::recipe::Shape) -> Option<crate::recipe::Shape> {
     })
 }
 
+/// Whether it has a way through it for a body or a bullet: a wall with a door or a window in it, an arch.
+pub fn pierced(s: &crate::recipe::Shape) -> bool {
+    grown(s).is_some_and(|g| matches!(&g.what, Kind::Kit(k) if k.what == "arch" || !k.open.is_empty()))
+}
+
 /// How far what lies near darkens it, in metres, where a few centimetres would not show: rock as large as a hill.
 pub fn shade(s: &crate::recipe::Shape) -> f64 {
     let crate::recipe::Shape::Solid(s) = s else { return 0. };

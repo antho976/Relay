@@ -262,7 +262,7 @@ impl Service {
     /// Runs and builds a recipe, answering a recipe error with its place and fix.
     pub(crate) fn build(&self, root: &Path, rel: &str, only: &[String]) -> Result<(Arc<Recipe>, Vec<Outcome>, f64), Value> {
         let (_, text) = Self::read_recipe(root, rel)?;
-        let built = self.engine.build_in(Some(root), rel, &text, only).map_err(|e| json!({"ok": false, "error": e}))?;
+        let built = self.engine.build_in(Some(root), rel, &text, only).map_err(|e| crate::faults::told(rel, &text, e, &|r| self.engine.files(Some(root), r).unwrap_or_default()))?;
         unknown(&built.0, only)?;
         Ok(built)
     }
@@ -451,7 +451,7 @@ impl Service {
 
     /// A recipe's figures, an error answered as a build's is.
     pub(crate) fn bodies(&self, root: &Path, recipe: &Recipe, only: &[String]) -> Result<Vec<Made>, Value> {
-        self.engine.figures(Some(root), recipe, only).map_err(|e| json!({"ok": false, "error": e}))
+        self.engine.figures(Some(root), recipe, only).map_err(|e| crate::faults::of_bodies(recipe, only, e, &|r| self.engine.files(Some(root), r).unwrap_or_default()))
     }
 
     /// Once a recipe: where an Unreal project's agent reads how a body moves and a hand holds,

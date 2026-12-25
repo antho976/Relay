@@ -48,6 +48,9 @@ const OUTDOORS: usize = 1_500_000;
 /// Those of a tree or a plant that world.* grew.
 const GROWN: usize = 400_000;
 
+/// The largest a building may be, in metres, before it is taken for a slip in the units.
+const BUILT: f32 = 120.;
+
 impl Default for Rules {
     fn default() -> Rules {
         Rules {
@@ -463,8 +466,10 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if r.flipped_edges > 0 {
         push("flipped", Severity::Error, format!("{} edges have faces turned over against each other", r.flipped_edges), "a shape is mirrored or a loft runs backwards; check its rot and point order".into(), None);
     }
-    if r.inside_out_shells > 0 {
-        push("inside_out", Severity::Error, format!("{} closed pieces face inward", r.inside_out_shells), "turn the part over (inside=False on a lathe)".into(), None);
+    // The wall of a hollow in a closed body faces inward, and has to.
+    let (inward, hollow) = if r.inside_out_shells > 0 { crate::passage::hollows(m) } else { (0, 0.) };
+    if inward > 0 {
+        push("inside_out", Severity::Error, format!("{inward} closed pieces face inward"), "turn the part over (inside=False on a lathe)".into(), None);
     }
     if r.non_manifold_edges > 0 {
         push("non_manifold", Severity::Warning, format!("{} edges have three faces or more", r.non_manifold_edges), "two parts share an edge exactly; move one by 0.1 mm".into(), None);
@@ -478,8 +483,15 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     let grown = m.layer(&format!("{}high", crate::sculpt::net::MARK)).is_some() || (m.layer(crate::model::WIND).is_some() && size[2] < 120.) || scenic;
     for k in (0..3).filter(|_| !grown) {
         if size[k] < rules.size_min[k] || size[k] > rules.size_max[k] {
-            push("size", Severity::Error, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), if size[k] > rules.size_max[k] { "recipes are in metres; something as large as a building is of a class of its own in art.toml, with a larger size_max: spec checks" } else { "check the units: recipes are in metres" }.into(), None);
-            break;
+            let far = Rules::default().size_max;
+            // A tower is as high as it is: only a class that says so itself holds it to less.
+            let tall = size[k] > rules.size_max[k] && rules.size_max == far && size.iter().all(|x| *x <= BUILT);
+            let fix = if size[k] < rules.size_min[k] { "check the units: recipes are in metres".to_string() } else {
+                let most: Vec<String> = (0..3).map(|k| far[k].max((size[k] * 1.1).ceil()).to_string()).collect();
+                format!("check the units: recipes are in metres. If it is meant to be so large, say so in art.toml: [[class]] name = \"large\", match = [{:?}], size_max = [{}]", f.name, most.join(", "))
+            };
+            push("size", if tall { Severity::Warning } else { Severity::Error }, format!("{} is {} m on {}, class {} allows {} to {}", f.name, round(size[k]), ["x", "y", "z"][k], rules.name, rules.size_min[k], rules.size_max[k]), fix, None);
+            if !tall { break }
         }
     }
     match rules.pivot.as_str() {
@@ -503,8 +515,10 @@ pub fn check(built: &Built, recipe: Option<&AssetRecipe>, rules: &Rules) -> Asse
     if let [hull] = &f.collision[..] {
         let h = hull.report();
         let ext: Vec<f32> = (0..3).map(|k| h.bbox_max[k] - h.bbox_min[k]).collect();
-        if ext[0] >= 0.7 && ext[1] >= 0.7 && ext[2] >= 1.8 && r.closed && h.volume > 0. && r.volume < 0.3 * h.volume {
-            push("collision", Severity::Error, format!("its one hull is solid through the {:.0}% of it that is open: a body can't go into it or through it", (1. - r.volume / h.volume) * 100.), "done(\"mesh\") collides with its own shape, in pieces".into(), None);
+        if ext[0] >= 0.7 && ext[1] >= 0.7 && ext[2] >= 1.8 && r.closed && h.volume > 0. && r.volume + hollow < 0.3 * h.volume {
+            push("collision", Severity::Error, format!("its one hull is solid through the {:.0}% of it that is open: a body can't go into it or through it", (1. - (r.volume + hollow) / h.volume) * 100.), "done(\"mesh\") collides with its own shape, in pieces".into(), None);
+        } else if let Some([w, z]) = (!scenic && m.layer(crate::model::WIND).is_none()).then(|| crate::passage::shut(m, hull)).flatten() {
+            push("collision", Severity::Error, format!("its one hull shuts the way through it, about {w:.1} m wide and {z:.1} m high: a body can't go through"), "done(\"mesh\") collides with its own shape, in pieces, and leaves it open".into(), None);
         }
     }
     for (i, c) in f.collision.iter().enumerate() {

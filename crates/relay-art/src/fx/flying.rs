@@ -93,10 +93,11 @@ struct Cube {
     many: u32,
 }
 
-/// How far off there is anything of them to see: past what the picture is of, and none smaller than a pixel shows.
+/// How far off there is anything of them to see: past what the picture is of, and none smaller than a pixel shows. Of snow
+/// over a wide place those near the eye are what is seen of it: finer than a pixel all of it would be nothing.
 fn far(a: &FxAsk, eye: &Eye, across: u32) -> f32 {
     let one = eye.pixel(sub(eye.at, eye.back), across);
-    if eye.flat { eye.focus * 1.8 } else { (eye.focus * 1.9).min(a.size / (one * if small(a.kind) { 0.3 } else { 2.5 }).max(1e-9)) }
+    if eye.flat { eye.focus * 1.8 } else { (eye.focus * 1.9).min(a.size / (one * match a.kind { Kind::Snow => 0.9, k if small(k) => 0.3, _ => 2.5 }).max(1e-9)) }
 }
 
 impl Cube {
@@ -457,7 +458,7 @@ pub fn solid(n: &Now, offs: &[f32]) -> Option<Solid> {
 pub fn flecks(n: &Now) -> Vec<Vec<Line>> {
     let a = n.ask;
     // Snow is white and thick; a drop of rain is a lens, and shows the sky; dust is seen where light is behind it.
-    let (hides, gives) = match a.kind { Kind::Snow => (0.92, 1.5), Kind::Rain => (0.10, 0.9), _ => (0.12, 5.) };
+    let (hides, gives) = match a.kind { Kind::Snow => (0.92, 2.2), Kind::Rain => (0.10, 0.9), _ => (0.12, 5.) };
     let offs: Vec<f32> = (0..n.here.len()).map(|k| n.off(k)).collect();
     some(n, &offs).into_iter().map(|some| some.into_iter().map(|o| {
         let u = luck(0x666c_6563, o.own, 1);

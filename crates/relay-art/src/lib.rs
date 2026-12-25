@@ -11,6 +11,7 @@ pub mod cloth;
 pub mod daemon;
 pub mod effect;
 pub mod engine;
+mod faults;
 pub mod finish;
 pub mod forge;
 pub mod fluid;
@@ -24,6 +25,7 @@ pub mod mcp;
 pub mod mech;
 pub mod now;
 pub mod ornament;
+pub mod passage;
 pub mod model;
 pub mod physics;
 pub mod place;
@@ -118,9 +120,13 @@ fn globals() -> starlark::environment::Globals {
         .build()
 }
 
-/// Runs a recipe's text. `file` is the name its errors and spans use.
-pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
-    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| { let mut e = error(file, e); e.fix = words::python(source, &e.at).or(e.fix); e })?;
+/// What stopped a recipe's text, and where in it the statement that did is.
+type Stop = Box<(RecipeError, Option<usize>)>;
+
+/// Runs a recipe's text as far as Starlark goes: what its calls have said.
+fn run(file: &str, source: &str) -> Result<starlib::Store, Stop> {
+    let at = |e: &starlark::Error| e.call_stack().frames.first().and_then(|f| f.location.as_ref()).or(e.span()).map(|s| s.span.begin().get() as usize);
+    let ast = AstModule::parse(file, source.to_owned(), &dialect()).map_err(|e| { let at = at(&e); let mut e = error(file, e); e.fix = words::python(source, &e.at).or(e.fix); Box::new((e, at)) })?;
     let store = starlib::Store { file: file.to_string(), ..Default::default() };
     let globals = globals();
     unread::forget();
@@ -135,9 +141,18 @@ pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
     // Stopped by an option with no say, or done with one in its last line.
     let stopped = result.as_ref().is_err_and(|e| e.without_diagnostic().to_string().starts_with(STOPPED));
     if result.is_ok() || stopped {
-        if let Some(e) = unread::error(file, source, store.ran.borrow_mut().make_contiguous()) { return Err(e) }
+        if let Some(e) = unread::error(file, source, store.ran.borrow_mut().make_contiguous()) {
+            let (before, line) = source.split_inclusive('\n').take(e.at.line as usize).fold((0, ""), |(n, last), l| (n + last.len(), l));
+            let from = before + line.chars().take(e.at.col.max(1) as usize - 1).map(char::len_utf8).sum::<usize>();
+            return Err(Box::new((e, Some(from))))
+        }
     }
-    result.map_err(|e| error(file, e))?;
+    result.map(|()| store).map_err(|e| { let at = at(&e); Box::new((error(file, e), at)) })
+}
+
+/// Runs a recipe's text. `file` is the name its errors and spans use.
+pub fn eval(file: &str, source: &str) -> Result<Recipe, RecipeError> {
+    let store = run(file, source).map_err(|e| e.0)?;
     let mut recipe = store.recipe.into_inner();
     place::near::grow(&mut recipe);
     // A file that lays no cover has it as one plain colour.

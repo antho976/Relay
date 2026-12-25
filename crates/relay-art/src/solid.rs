@@ -174,7 +174,14 @@ pub fn work(s: &Solid, files: &Files) -> Made {
         },
         Solid::Dense { of, edge } => { let m = shape_mesh(of, files)?; kept(&m, dense(m.clone(), *edge as f32), 0.) }
         Solid::Sculpt(s) => crate::sculpt::run(s, &shape_mesh(&s.of, files)?),
-        Solid::Warp { of, how, amount, axis, from, to } => warp(shape_mesh(of, files)?, how, *amount, *axis as usize, *from, *to),
+        Solid::Warp { of, how, amount, axis, from, to } => {
+            let m = shape_mesh(of, files)?;
+            let m = match how.as_str() {
+                "arc" | "screw" => match rows(&m, *amount, *axis as usize, *from, *to) { Some(r) => kept(&m, Ok(r?), 0.)?, None => m },
+                _ => m,
+            };
+            warp(m, how, *amount, *axis as usize, *from, *to)
+        }
         Solid::Rough { of, amount, size, seed } => {
             let mut m = shape_mesh(of, files)?.weld(1e-6);
             let n = crate::rig::smooth_normals(&m);
@@ -237,6 +244,38 @@ fn from_file(f: &Figure, path: &str, only: Option<&str>) -> Made {
 
 // ------------------------------------------------------------------ bevels
 
+/// How wide the narrowest face is that a bevel of `w` would take twice its width from and more, in a body with no more
+/// than that to give; what is only a thin lip on something larger is left to whoever asks.
+fn between(p: &[V3], t: &Mesh, w: f32, all: &[([u32; 2], [V3; 2], [V3; 2])]) -> Option<f64> {
+    let (lo, hi) = t.bounds()?;
+    let least = (0..3).map(|k| hi[k] - lo[k]).fold(f32::MAX, f32::min);
+    if w * 2. <= least * 1.0001 {
+        return None;
+    }
+    let way = |v: [u32; 2]| unit(sub(p[v[1] as usize], p[v[0] as usize]));
+    let mut room = f32::MAX;
+    for (i, (v, n, d)) in all.iter().enumerate() {
+        for (u, m, _) in &all[i + 1..] {
+            if dot(way(*v), way(*u)).abs() < 0.99 {
+                continue;
+            }
+            for k in 0..2 {
+                let off = sub(p[u[0] as usize], p[v[0] as usize]);
+                // On the other side of the same face.
+                if m.iter().any(|m| dot(*m, n[k]) > 0.9999) && dot(off, n[k]).abs() < 1e-4 && dot(off, d[k]) > 1e-5 {
+                    room = room.min(dot(off, d[k]));
+                }
+            }
+        }
+    }
+    (room < 2. * w * 0.9999).then(|| tidy(room as f64))
+}
+
+/// To a tenth of a millimetre, as it is told.
+fn tidy(x: f64) -> f64 {
+    (x * 1e4).floor() / 1e4
+}
+
 /// Takes a rounded strip `w` wide off every sharp outward edge, by cutting: for each run of such
 /// edges, a bar whose section is what lies between the corner and an arc that meets both faces.
 fn bevel(m: &Mesh, w: f64, seg: u32, sharp: f64, within: Option<&[[f64; 3]; 2]>) -> Made {
@@ -273,6 +312,9 @@ fn bevel(m: &Mesh, w: f64, seg: u32, sharp: f64, within: Option<&[[f64; 3]; 2]>)
     }
     if all.is_empty() {
         return Err(format!("bevel() found no outward edge sharper than {sharp} degrees{}", if within.is_some() { " in that box" } else { "" }));
+    }
+    if let Some(room) = between(p, &t, w as f32, &all.iter().map(|s| (s.v, s.n, s.d)).collect::<Vec<_>>()) {
+        return Err(format!("bevel({w}) takes {w} m from both sides of a face {room} m wide: at most {}", tidy(room / 2.)));
     }
     // Runs: from edge to edge through points where two sharp edges meet nearly straight.
     let mut at: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
@@ -557,21 +599,95 @@ pub(crate) fn dense(m: Mesh, edge: f32) -> Made {
     }
 }
 
+/// How many degrees a bend turns from one row of points to the next, where it has to put them in.
+const ROW: f64 = 7.5;
+
+/// The same shape with rows of points across the way it is to be bent or twisted by `amount` degrees; none when it has enough.
+/// Only edges that go too far along that way are parted, each once for both its faces, so what is closed stays so.
+fn rows(m: &Mesh, amount: f64, axis: usize, from: Option<f64>, to: Option<f64>) -> Option<Made> {
+    let (lo, hi) = m.bounds()?;
+    let (a, b) = (from.unwrap_or(lo[axis] as f64), to.unwrap_or(hi[axis] as f64));
+    let n = (amount.abs() / ROW).ceil().clamp(1., 4096.);
+    let h = (b - a) / n;
+    if h < 1e-7 { return None }
+    let far = |p: V3, q: V3| { let (p, q) = (p[axis] as f64, q[axis] as f64); (p.max(q).min(b) - p.min(q).max(a)).max(0.) };
+    let long = |t: &Mesh| t.tris().flat_map(|v| [(v[0], v[1]), (v[1], v[2]), (v[2], v[0])]).map(|(p, q)| far(t.positions[p as usize], t.positions[q as usize])).fold(0., f64::max);
+    let mut t = plain(m);
+    if long(&t) <= 2.001 * h { return None }
+    loop {
+        let e = Edges::new(&t);
+        // Where each edge is parted, as a share of it: at the row nearest its middle.
+        let cut: Vec<Option<f32>> = e.verts.iter().map(|&[p, q]| {
+            let (p, q) = (t.positions[p as usize], t.positions[q as usize]);
+            if far(p, q) <= 1.001 * h { return None }
+            let (x, y) = (p[axis] as f64, q[axis] as f64);
+            let (l, r) = (x.min(y), x.max(y));
+            let (first, last) = (((l - a) / h + 1e-3).ceil().max(0.), ((r - a) / h - 1e-3).floor().min(n));
+            let k = (((l + r) / 2. - a) / h).round().clamp(first, last.max(first));
+            let s = (a + k * h - x) / (y - x);
+            (first <= last && s > 1e-4 && s < 1. - 1e-4).then_some(s as f32)
+        }).collect();
+        if cut.iter().all(Option::is_none) { return Some(Ok(t)) }
+        if t.faces() > 1_000_000 { return Some(Err("bending it that far takes over two million triangles; use .fewer(tris=) on it first".into())) }
+        let mut at = t.positions.to_vec();
+        let mid: Vec<u32> = cut.iter().zip(&e.verts).map(|(c, [p, q])| c.map_or(u32::MAX, |s| { at.push(lerp(t.positions[*p as usize], t.positions[*q as usize], s)); at.len() as u32 - 1 })).collect();
+        let uv = t.v2s("uv").expect("plain");
+        let (mut tris, mut u, mut of): (Vec<[u32; 3]>, Vec<[f32; 2]>, Vec<u32>) = Default::default();
+        for f in 0..t.faces() {
+            let v = t.face_verts(f);
+            // Its corners and the places on its edges, in turn.
+            let c: [(u32, [f32; 2]); 3] = std::array::from_fn(|k| (v[k], uv[f * 3 + k]));
+            let m: [Option<(u32, [f32; 2])>; 3] = std::array::from_fn(|k| {
+                let i = e.corner_edge[f * 3 + k] as usize;
+                let s = cut[i]?;
+                let s = if e.verts[i][0] == v[k] { s } else { 1. - s };
+                let (p, q) = (c[k].1, c[(k + 1) % 3].1);
+                Some((mid[i], [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s]))
+            });
+            let mut put = |x: [(u32, [f32; 2]); 3]| { tris.push(x.map(|x| x.0)); u.extend(x.map(|x| x.1)); of.push(f as u32) };
+            match m {
+                [None, None, None] => put(c),
+                [Some(x), Some(y), Some(z)] => { put([c[0], x, z]); put([x, c[1], y]); put([z, y, c[2]]); put([x, y, z]) }
+                _ => {
+                    let some = m.iter().flatten().count();
+                    // Turned so that the parted edges come first.
+                    let k = (0..3).find(|&k| m[k].is_some() && (some == 1 || m[(k + 1) % 3].is_some())).unwrap_or(0);
+                    let (p, q, r) = (c[k], c[(k + 1) % 3], c[(k + 2) % 3]);
+                    match (m[k], m[(k + 1) % 3]) {
+                        (Some(x), Some(y)) => {
+                            put([x, q, y]);
+                            let d = |a: u32, b: u32| len(sub(at[a as usize], at[b as usize]));
+                            if d(x.0, r.0) <= d(p.0, y.0) { put([p, x, r]); put([x, y, r]) } else { put([p, x, y]); put([p, y, r]) }
+                        }
+                        (Some(x), None) => { put([p, x, r]); put([x, q, r]) }
+                        _ => put(c),
+                    }
+                }
+            }
+        }
+        let mut o = Mesh::from_triangles(at, &tris);
+        o.set_layer("uv", Domain::Corner, Data::V2(Arc::new(u)));
+        for l in ["wear", "inner"] { o.set_layer(l, Domain::Face, t.layer(l).expect("plain").data.gather(&of)) }
+        t = o;
+    }
+}
+
 /// Bends, twists or tapers along an axis, between two places on it.
 fn warp(mut m: Mesh, how: &str, amount: f64, axis: usize, from: Option<f64>, to: Option<f64>) -> Made {
     let (lo, hi) = m.bounds().ok_or("nothing to bend")?;
     let (a, b) = (from.unwrap_or(lo[axis] as f64), to.unwrap_or(hi[axis] as f64));
     if b - a < 1e-9 {
-        return Err(format!("{how}() has no length along that axis"));
+        return Err(format!("{}() has no length along that axis", match how { "arc" => "bend", "narrow" => "taper", _ => "twist" }));
     }
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let middle = |k: usize| (lo[k] as f64 + hi[k] as f64) / 2.;
     let at = m.positions.iter().map(|p| {
         let p = p.map(|x| x as f64);
         let t = ((p[axis] - a) / (b - a)).clamp(0., 1.);
         let mut q = p;
         match how {
             // Round an arc, toward the axis after next: a bar along x bends up in z.
-            "bend" => {
+            "arc" => {
                 let whole = amount.to_radians();
                 let r = (b - a) / whole;
                 let g = whole * t;
@@ -580,20 +696,27 @@ fn warp(mut m: Mesh, how: &str, amount: f64, axis: usize, from: Option<f64>, to:
                 q[axis] = a + side * g.sin() + over * g.cos();
                 q[v] = r - side * g.cos() + over * g.sin();
             }
-            "twist" => {
+            "screw" | "twist" => {
                 let (s, c) = (amount * t).to_radians().sin_cos();
                 q[u] = p[u] * c - p[v] * s;
                 q[v] = p[u] * s + p[v] * c;
             }
             _ => {
                 let k = 1. + (amount - 1.) * t;
-                q[u] *= k;
-                q[v] *= k;
+                q[u] = middle(u) + (p[u] - middle(u)) * k;
+                q[v] = middle(v) + (p[v] - middle(v)) * k;
             }
         }
         q.map(|x| x as f32)
     }).collect();
+    let ends = (how == "arc" && amount.abs() > 359.99 && from.is_none() && to.is_none()).then(|| m.positions.iter().map(|p| if p[axis] - lo[axis] < 1e-6 { 1u8 } else if hi[axis] - p[axis] < 1e-6 { 2 } else { 0 }).collect::<Vec<_>>());
     m.positions = Arc::new(at);
+    // All the way round its ends are one place: it is a ring, with no wall across it.
+    if let Some(ends) = ends {
+        let ring = m.select_faces(|f| { let e = ends[m.face_verts(f)[0] as usize]; e == 0 || m.face_verts(f).iter().any(|v| ends[*v as usize] != e) }).weld(2e-6);
+        let r = ring.report();
+        if ring.faces() < m.faces() && r.open_edges + r.non_manifold_edges + r.flipped_edges == 0 { return Ok(ring) }
+    }
     Ok(m)
 }
 
@@ -746,7 +869,9 @@ pub fn shatter(parts: &[Arc<Mesh>], n: usize, seed: u64, along: [f64; 3], slot: 
         // Each face takes its own material through the breaks as `inner`, at or under 0; a break's is 1.
         let mut own = Mesh::clone(p);
         own.set_layer("inner", Domain::Face, Data::F32(Arc::new(p.u32s("mat").map_or_else(|| vec![0.; p.faces()], |m| m.iter().map(|s| -(*s as f32)).collect()))));
-        Ok((shop.body(&own, false, "a part")?, p.u32s("part").and_then(|m| m.first()).copied().unwrap_or(0), p.f32s("rand").and_then(|m| m.first()).copied().unwrap_or(0.)))
+        // The nails and hoops of a ready-made thing are open where they are sunk in: closed there, and one with what holds them.
+        let body = shop.body(&own, false, "a part").or_else(|e| pinholes(&own).ok_or(e).and_then(|m| shop.body(&m, false, "a part")).map(one))?;
+        Ok((body, p.u32s("part").and_then(|m| m.first()).copied().unwrap_or(0), p.f32s("rand").and_then(|m| m.first()).copied().unwrap_or(0.)))
     }).collect::<Result<Vec<_>, String>>()?;
     let pieces: Vec<Option<(Mesh, V3)>> = (0..seeds.len()).into_par_iter().map(|i| {
         let mut out = Mesh::new();
@@ -787,6 +912,64 @@ pub fn shatter(parts: &[Arc<Mesh>], n: usize, seed: u64, along: [f64; 3], slot: 
         Some((out, c))
     }).collect();
     Ok(pieces.into_iter().flatten().collect())
+}
+
+/// A mesh closed where the makers of ready-made things leave it open: over the small rims of nails and rivets, and along
+/// the side of a hoop that lies on what it holds. None when it is open as a sheet or a pipe is.
+fn pinholes(m: &Mesh) -> Option<Mesh> {
+    let mut t = plain(m);
+    let (lo, hi) = t.bounds()?;
+    let e = Edges::new(&t);
+    // Each rim, from corner to corner as its faces run it.
+    let mut next: BTreeMap<u32, u32> = BTreeMap::new();
+    for i in (0..e.len()).filter(|i| e.kind(&t, *i) == EdgeKind::Open) {
+        let c = e.corners_of(i)[0] as usize;
+        let r = t.face(e.corner_face[c] as usize);
+        let d = if c + 1 == r.end { r.start } else { c + 1 };
+        if next.insert(t.corner_verts[d], t.corner_verts[c]).is_some() { return None }
+    }
+    let (mut uv, mut wear, mut inner) = (t.v2s("uv")?.to_vec(), t.f32s("wear")?.to_vec(), t.f32s("inner")?.to_vec());
+    let (mut at, mut tris) = (t.positions.to_vec(), t.tris().collect::<Vec<_>>());
+    let mut wide: Vec<Vec<u32>> = Vec::new();
+    let mut close = |tri: [u32; 3], own: u32| {
+        tris.push(tri);
+        uv.extend([[0.; 2]; 3]);
+        wear.push(0.);
+        inner.push(inner[own as usize]);
+    };
+    // Of the stuff its first face is of.
+    let mut stuff = vec![0u32; at.len()];
+    t.corner_verts.iter().zip(e.corner_face.iter()).for_each(|(v, f)| stuff[*v as usize] = *f);
+    while let Some((from, mut v)) = next.pop_first() {
+        let mut rim = vec![from];
+        while v != from { rim.push(v); v = next.remove(&v)?; }
+        if rim.len() < 3 { return None }
+        let mid = mul(rim.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / rim.len() as f32);
+        if rim.iter().any(|v| len(sub(at[*v as usize], mid)) > len(sub(hi, lo)) * 0.05) { wide.push(rim); continue }
+        at.push(mid);
+        for k in 0..rim.len() { close([rim[k], rim[(k + 1) % rim.len()], at.len() as u32 - 1], stuff[from as usize]) }
+    }
+    // A band is open on the side that lies on what it goes round: from its one rim to its other, if that gives it a thickness.
+    while let Some(a) = wide.pop() {
+        let mid = |r: &[u32]| mul(r.iter().fold([0.; 3], |s, v| add(s, at[*v as usize])), 1. / r.len() as f32);
+        let i = (0..wide.len()).filter(|i| wide[*i].len() == a.len()).min_by(|i, j| len(sub(mid(&wide[*i]), mid(&a))).total_cmp(&len(sub(mid(&wide[*j]), mid(&a)))))?;
+        let mut b = wide.swap_remove(i);
+        b.reverse();
+        let k = (0..b.len()).min_by(|i, j| len(sub(at[b[*i] as usize], at[a[0] as usize])).total_cmp(&len(sub(at[b[*j] as usize], at[a[0] as usize]))))?;
+        b.rotate_left(k);
+        for k in 0..a.len() {
+            let n = (k + 1) % a.len();
+            close([a[k], a[n], b[n]], stuff[a[k] as usize]);
+            close([a[k], b[n], b[k]], stuff[a[k] as usize]);
+        }
+    }
+    t = Mesh::from_triangles(at, &tris);
+    t.set_layer("uv", Domain::Corner, Data::V2(Arc::new(uv)));
+    t.set_layer("wear", Domain::Face, Data::F32(Arc::new(wear)));
+    t.set_layer("inner", Domain::Face, Data::F32(Arc::new(inner)));
+    // The walls of a pipe that is only a skin would lie on themselves.
+    let thin = |t: &Mesh| { let r = t.report(); r.volume <= r.area * 1e-4 };
+    (!thin(&t)).then_some(t)
 }
 
 /// Lays the UVs of the faces in `slot` by the way each faces, in metres.

@@ -649,10 +649,7 @@ impl Ask {
             }
         }
         if !PRESETS.contains(&light.preset.as_str()) {
-            return Err(match crate::starlib::nearest(&light.preset, PRESETS) {
-                Some(n) => format!("no light named {:?}; did you mean `{n}`?", light.preset),
-                None => format!("no light named {:?}; there are {}", light.preset, PRESETS.join(", ")),
-            });
+            return Err(crate::words::no_light(&light.preset, PRESETS));
         }
         let lights = match o.get("lights") {
             None => Vec::new(),
