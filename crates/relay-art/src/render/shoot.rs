@@ -836,7 +836,9 @@ fn boxed(px: &[V3], w: usize, h: usize, r: usize) -> Vec<V3> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
-    /// Khronos PBR Neutral: colours as they are given, only what is over white eased in.
+    /// Khronos PBR Neutral: colours as they are given, only what is over white eased in. Its own toe takes nearly all of what
+    /// the least of a colour's three has off all of them, once that is under .08: a grey cloth in half light came out navy, a brown
+    /// one red. Ours takes at most .4 of it.
     Neutral,
     /// AgX: as film, bright colours go to white, shadows soft.
     Agx,
@@ -852,7 +854,8 @@ impl Tone {
             Tone::Plain => c.map(|x| x.clamp(0., 1.)),
             Tone::Neutral => {
                 let low = c[0].min(c[1]).min(c[2]);
-                let off = if low < 0.08 { low - 6.25 * low * low } else { 0.04 };
+                let t = (low / 0.2).clamp(0., 1.);
+                let off = 0.04 * t * (2. - t);
                 let c = c.map(|x| x - off);
                 let top = c[0].max(c[1]).max(c[2]);
                 const START: f32 = 0.8 - 0.04;
@@ -1061,7 +1064,10 @@ mod tests {
         }
         // Neutral leaves a colour what it was given as.
         let c = Tone::Neutral.map([0.6, 0.3, 0.1]);
-        assert!((c[0] - 0.56).abs() < 1e-3 && (c[1] - 0.26).abs() < 1e-3);
+        assert!((c[0] - 0.57).abs() < 1e-3 && (c[1] - 0.27).abs() < 1e-3);
+        // A dark one stays the colour it is: a bluish grey in the shade is no navy.
+        let c = Tone::Neutral.map([0.020, 0.024, 0.030]);
+        assert!(c[0] / c[2] > 0.5, "{c:?}");
     }
 
     #[test]
