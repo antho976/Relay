@@ -17,6 +17,7 @@ pub mod gun_long;
 pub mod gun_paint;
 pub mod gun_parts;
 pub mod gun_short;
+pub mod gun_west;
 pub mod gun_told;
 pub mod helm;
 pub mod horned;

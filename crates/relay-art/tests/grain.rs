@@ -151,6 +151,40 @@ fn grain_runs_along_the_wood_on_every_piece() {
     assert!(seen >= 7 * 4, "{seen} faces looked at");
 }
 
+/// Which way the grain runs on each large face, in the model; and the tile that lies there.
+fn ways(b: &Built) -> Vec<([f32; 3], [f32; 3], [f32; 3], &'static str)> {
+    let (maps, m) = (b.finished.maps.as_ref().unwrap(), &b.finished.mesh);
+    let ((side, px), uv) = (grain::pixels(maps.get(Kind::Grain).unwrap()).unwrap(), m.v2s("uv").unwrap());
+    (0..m.faces()).filter(|f| m.face_area(*f) > 2e-5).map(|f| {
+        let (v, t) = ([0, 1, 2].map(|c| m.positions[m.face_verts(f)[c] as usize]), [0, 1, 2].map(|c| [uv[f * 3 + c][0], 1. - uv[f * 3 + c][1]]));
+        let mid = [0, 1].map(|k| ((t[0][k] + t[1][k] + t[2][k]) / 3. * side as f32) as usize);
+        let p = px[mid[1] * side + mid[0]];
+        let turn = p[2] as f32 / 254. * std::f32::consts::PI;
+        let (e, g) = ([t[1][0] - t[0][0], t[1][1] - t[0][1]], [t[2][0] - t[0][0], t[2][1] - t[0][1]]);
+        let det = e[0] * g[1] - e[1] * g[0];
+        let (c, s) = (turn.cos(), turn.sin());
+        let way = unit(add(mul(sub(v[1], v[0]), (c * g[1] - s * g[0]) / det), mul(sub(v[2], v[0]), (s * e[0] - c * e[1]) / det)));
+        (add(add(mul(v[0], 1. / 3.), mul(v[1], 1. / 3.)), mul(v[2], 1. / 3.)), m.face_normal(f), way, grain::names()[(if p[3] < 128 { p[1] } else { p[0] } & 63) as usize - 1])
+    }).collect()
+}
+
+#[test]
+fn metal_is_ground_each_solid_its_own_way() {
+    // One part of two bars at right angles that do not touch, and a screw's head: a machine went over each by itself.
+    let b = built("a = Asset('SM_T')\na.add(solid.box((.3, .02, .02)).join(solid.box((.02, .02, .2), at=(.05, .2, 0)), solid.cyl(.005, .003, at=(0, .1, 0))), 'A')\na.texture(mats={'A': tex.like('steel', kind='blued')}, size=1024).done()");
+    let all = ways(&b);
+    let mut seen = [0; 2];
+    for (at, n, way, tile) in &all {
+        // A stain in the blue has its own tile, and no direction.
+        if *tile != "ground" { continue }
+        let (k, long) = if at[1] < 0.05 { (0, [1., 0., 0.]) } else if at[1] > 0.15 { (1, [0., 0., 1.]) } else { continue };
+        if dot(*n, long).abs() > 0.5 { continue }
+        assert!(dot(*way, long).abs() > 0.97, "at {at:?} it runs {way:?}, along {long:?}");
+        seen[k] += 1;
+    }
+    assert!(seen[0] >= 4 && seen[1] >= 4, "{seen:?}");
+}
+
 const OAK: &str = "a = Asset('SM_T')\na.box((.3, .05, .2), at=(0, 0, .1), mat='A', bev=.004)\na.texture(mats={'A': tex.like('wood', kind='oak')}, size=1024GRAIN).done()";
 
 fn drawn(s: &Service, root: &std::path::Path, from: V3, lens: u32, more: Value) -> Vec<[u8; 3]> {

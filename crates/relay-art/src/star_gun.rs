@@ -63,11 +63,11 @@ fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
         if let Some(n) = N[1..].iter().find(|n| b.get(n).is_some()) { anyhow::bail!("{}: this gun is made already; say it where it is made, forge.gun(.., {n}=..)", b.what(n)) }
         return Ok(g);
     }
-    let kind = word(b, "kind", "pistol", gun::KINDS, None)?;
+    let kind = match b.string("kind", "pistol")?.to_lowercase() { k if gun::CALLED.iter().any(|c| c.0 == k) => gun::CALLED.iter().find(|c| c.0 == k).expect("it is there").1.to_string(), _ => word(b, "kind", "pistol", gun::KINDS, None)? };
     let k = kind.as_str();
     // How each looks when nothing more is said.
     let (stock, grip, finish, fit): (_, _, _, &[&str]) = match k {
-        "revolver" => ("none", "wood", "blued", &[]),
+        "revolver" | "western" => ("none", "wood", "blued", &[]),
         "flintlock" => ("none", "wood", "steel", &[]),
         "shotgun" => ("classic", "wood", "blued", &[]),
         "rifle" => ("fixed", "polymer", "black", &[]),
@@ -96,7 +96,7 @@ fn read<'v>(b: &Bound<'v>, heap: Heap<'v>) -> anyhow::Result<Gun> {
     let length = match word(b, "length", "usual", gun::LENGTHS, None)?.as_str() { "short" => 0.78, "long" => 1.24, _ => 1. };
     Ok(Gun {
         length,
-        barrel: word(b, "barrel", "plain", gun::BARRELS, Some((k, gun::barrels(k))))?,
+        barrel: word(b, "barrel", if k == "revolver" { "ribbed" } else { "plain" }, gun::BARRELS, Some((k, gun::barrels(k))))?,
         stock: word(b, "stock", stock, gun::STOCKS, Some((k, gun::stocks(k))))?,
         grip: word(b, "grip", grip, gun::GRIPS, None)?,
         finish: word(b, "finish", finish, gun::FINISHES, None)?,
@@ -129,7 +129,7 @@ const SHARP: f64 = 50.;
 
 #[starlark_module]
 pub fn guns(builder: &mut GlobalsBuilder) {
-    /// A gun for a game, a kit for add(): "pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock" or "scifi"; art_spec("guns") has the words that change it. Its origin is where the hand closes on the grip, the muzzle to -Y. figure.gun() makes one that moves.
+    /// A gun for a game, a kit for add(): "pistol", "revolver", "rifle", "shotgun", "smg", "sniper", "flintlock", "scifi" or "western" (an old single-action revolver); art_spec("guns") has the words that change it. Its origin is where the hand closes on the grip, the muzzle to -Y. figure.gun() makes one that moves.
     fn gun<'v>(#[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<KitValue> {
         let g = read(&bind("gun", N, 0, &args.items, &kwargs)?, eval.heap())?;
         Ok(kit(Thing::Gun(Box::new(g))))

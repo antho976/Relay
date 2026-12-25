@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 pub const SIDE: usize = 512;
 /// Said in every file that uses the tiles. A tile keeps its number for ever; new ones go to the end. One
 /// more when any of them is drawn otherwise: a game with the older ones is given the new.
-pub const LIBRARY: u32 = 4;
+pub const LIBRARY: u32 = 5;
 /// A pixel wider than this, in metres, sees nothing of any tile.
 pub const LOST: f32 = 0.006;
 
@@ -59,7 +59,7 @@ const fn t(name: &'static str, size: [f32; 2], run: Run, draw: fn(&mut Plot)) ->
 const BESIDE: [[i32; 2]; 17] = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [14, 14], [-14, 14], [14, -14], [-14, -14], [40, 0], [-40, 0], [0, 40], [0, -40], [80, 80], [-80, 80], [80, -80], [-80, -80]];
 
 /// All there are. The number of one is its place here and one more.
-pub const TILES: [Tile; 51] = [
+pub const TILES: [Tile; 52] = [
     t("oak", [110., 50.], Run::Part, tiles::oak),
     t("finewood", [80., 40.], Run::Part, tiles::fine_wood),
     t("pine", [120., 50.], Run::Part, tiles::pine),
@@ -111,6 +111,7 @@ pub const TILES: [Tile; 51] = [
     t("mail", [43.2, 41.6], Run::Piece, tiles::mail),
     t("matted", [20., 20.], Run::Any, tiles::matted),
     t("sprayed", [60., 60.], Run::Any, tiles::sprayed),
+    t("ground", [44., 22.], Run::Piece, tiles::ground),
 ];
 
 /// The number of a tile by its name; "none" is 0.
@@ -365,8 +366,9 @@ pub fn pixels(png: &[u8]) -> Option<(usize, Vec<[u8; 4]>)> {
 
 /// How the grain lies on each piece of a layout.
 pub struct Runs {
-    /// By piece: the way it runs along the part (first) and along the piece itself, 0 to 255 over half a turn.
-    turn: Vec<[u8; 2]>,
+    /// By piece: the way it runs along the part (first), along the piece itself, and along the one solid it is on, as a machine
+    /// would go over that; 0 to 255 over half a turn.
+    turn: Vec<[u8; 3]>,
     /// By face of wood: whether its grain runs across the rest of its piece's, where one piece is folded round a corner.
     across: Vec<bool>,
     /// By piece: how much closer its pixels lie than in the whole set.
@@ -381,6 +383,8 @@ pub struct Runs {
 pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &super::planks::Planks, density: f32, metres: &[f32]) -> Runs {
     let count = layout.piece.iter().filter(|p| **p != NONE).max().map_or(0, |p| *p as usize + 1);
     let part = m.u32s("part");
+    let (solid, ways_of) = solids(m, layout);
+    let mut lies = vec![Lie::default(); count];
     let (mut turn, mut close) = (vec![[[0f64; 2]; 3]; count], vec![(0f64, 0f64); count]);
     let mut box_ = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; count];
     let mut end = vec![false; m.faces()];
@@ -392,6 +396,7 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
         let area = m.face_area(f) as f64;
         close[k].0 += area;
         close[k].1 += area * (1. / metres[f].max(1e-9) / density.max(1e-9)) as f64;
+        lies[k].add(m, f, uv, area, solid[f]);
         let Some(axes) = frames.get(part.map_or(0, |p| p[f] as usize)).map(|f| f.axes) else { continue };
         let v = m.face_verts(f);
         let v = [0, 1, 2].map(|k| m.positions[v[k] as usize]);
@@ -428,19 +433,138 @@ pub fn runs(m: &Mesh, layout: &super::uv::Layout, frames: &[Frame], planks: &sup
     let across = ways.iter().enumerate().map(|(f, w)| w.is_some_and(|w| { let t = turn[layout.piece[f] as usize][0]; let l = t[0].hypot(t[1]); l > 1e-20 && (w[0] * t[0] + w[1] * t[1]) / l < -0.5 })).collect();
     let byte = |a: f64| ((a / std::f64::consts::PI).rem_euclid(1.) * 254. + 0.5) as u8 % 254;
     Runs {
-        turn: turn.iter().zip(&box_).zip(&close).map(|((t, b), (area, _))| {
+        turn: turn.iter().zip(&box_).zip(&close).zip(&lies).map(|(((t, b), (area, _)), lie)| {
             let long = |t: &[f64; 2]| t[0].hypot(t[1]) / area.max(1e-20);
             let of = |t: &[f64; 2]| byte(0.5 * t[1].atan2(t[0]));
             let part = if long(&t[0]) > 1e-9 { of(&t[0]) } else { 0 };
             // Cloth, leather and brushed metal follow the part as well, so that a piece goes on as the one beside it; on a
             // cap, which the long way comes out of on every side, one of the others.
             let best = if long(&t[0]) > 0.45 { Some(&t[0]) } else { t.iter().max_by(|a, b| long(a).total_cmp(&long(b))).filter(|t| long(t) > 0.1) };
-            [part, best.map_or(if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }, of)]
+            let piece = best.map_or(if b[3] - b[1] > (b[2] - b[0]) * 1.02 { 127 } else { 0 }, of);
+            [part, piece, lie.way(&ways_of).map_or(piece, byte)]
         }).collect(),
         across,
         close: close.iter().map(|(a, d)| if *a > 0. { (d / a) as f32 } else { 1. }).collect(),
         end,
         cuts: cuts(m, layout),
+    }
+}
+
+/// A solid smaller than this, in metres, was finished by itself: no two screws' heads have their lines the same way.
+const SMALL: f32 = 0.013;
+/// So near one of the model's own ways, a solid's long way is that one: what is cut out of it does not turn the machine it is on.
+const SQUARE: f32 = 0.90;
+
+/// Which solid each face is of (what hangs together, however many of them one part is), and for each the ways a machine goes
+/// over it, the first one first. One that is small has its own.
+fn solids(m: &Mesh, layout: &super::uv::Layout) -> (Vec<u32>, Vec<Result<[V3; 3], f64>>) {
+    // By place, not by number: a hard edge may have its points twice.
+    let mut ids: std::collections::HashMap<[u32; 3], u32> = std::collections::HashMap::with_capacity(m.positions.len());
+    let at: Vec<u32> = m.positions.iter().map(|p| { let n = ids.len() as u32; *ids.entry(p.map(|x| (x + 0.).to_bits())).or_insert(n) }).collect();
+    let mut up: Vec<u32> = (0..ids.len() as u32).collect();
+    fn root(up: &mut [u32], mut x: u32) -> u32 { while up[x as usize] != x { up[x as usize] = up[up[x as usize] as usize]; x = up[x as usize] } x }
+    for f in 0..m.faces() { let v = m.face_verts(f); for k in 1..v.len() { let (a, b) = (root(&mut up, at[v[0] as usize]), root(&mut up, at[v[k] as usize])); up[a.max(b) as usize] = a.min(b) } }
+    let mut number = vec![NONE; ids.len()];
+    let (mut of, mut sums): (Vec<u32>, Vec<Spread>) = (vec![NONE; m.faces()], Vec::new());
+    for f in (0..m.faces()).filter(|f| layout.piece[*f] != NONE) {
+        let v = m.face_verts(f);
+        let r = root(&mut up, at[v[0] as usize]) as usize;
+        if number[r] == NONE { number[r] = sums.len() as u32; sums.push(Spread::default()) }
+        of[f] = number[r];
+        sums[number[r] as usize].add([0, 1, 2].map(|k| m.positions[v[k] as usize]), m.face_area(f) as f64);
+    }
+    let ways = sums.iter().enumerate().map(|(i, s)| {
+        if s.long() < SMALL { return Err(super::noise::unit(super::noise::hash(i as i32, 17, 3, 91)) as f64 * std::f64::consts::PI) }
+        let (mut axes, stretch) = s.ways();
+        // Twice as long as broad or less, or nearly along one of the model's ways: along that.
+        let k = (0..3).max_by(|a, b| axes[0][*a].abs().total_cmp(&axes[0][*b].abs())).unwrap_or(0);
+        if axes[0][k].abs() > SQUARE || stretch < 4. {
+            axes = [0, 1, 2].map(|i| std::array::from_fn(|x| f32::from(x == (k + i) % 3)));
+        }
+        Ok(axes)
+    }).collect();
+    (of, ways)
+}
+
+/// How a surface lies about its middle.
+#[derive(Clone, Copy)]
+struct Spread { w: f64, at: [f64; 3], by: [f64; 6], lo: V3, hi: V3 }
+
+impl Default for Spread { fn default() -> Spread { Spread { w: 0., at: [0.; 3], by: [0.; 6], lo: [f32::MAX; 3], hi: [f32::MIN; 3] } } }
+
+impl Spread {
+    fn add(&mut self, t: [V3; 3], area: f64) {
+        for k in 0..3 {
+            let p: [f64; 3] = std::array::from_fn(|i| (t[k][i] as f64 + t[(k + 1) % 3][i] as f64) / 2.);
+            let w = area / 3.;
+            self.w += w;
+            for i in 0..3 { self.at[i] += w * p[i]; self.lo[i] = self.lo[i].min(t[k][i]); self.hi[i] = self.hi[i].max(t[k][i]) }
+            for (i, (x, y)) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)].into_iter().enumerate() { self.by[i] += w * p[x] * p[y] }
+        }
+    }
+
+    fn long(&self) -> f32 { (0..3).map(|i| self.hi[i] - self.lo[i]).fold(0., f32::max) }
+
+    /// Its three ways, the longest first, and how many times as wide it lies along that as along the next (as squares).
+    fn ways(&self) -> ([V3; 3], f64) {
+        let w = self.w.max(1e-20);
+        let at = self.at.map(|x| x / w);
+        let c = |k: usize, x: usize, y: usize| self.by[k] / w - at[x] * at[y];
+        let m = [[c(0, 0, 0), c(3, 0, 1), c(4, 0, 2)], [c(3, 0, 1), c(1, 1, 1), c(5, 1, 2)], [c(4, 0, 2), c(5, 1, 2), c(2, 2, 2)]];
+        let axes = super::paint::ways(m);
+        let along = |a: V3| (0..3).flat_map(|i| (0..3).map(move |j| (i, j))).map(|(i, j)| m[i][j] * a[i] as f64 * a[j] as f64).sum::<f64>();
+        (axes, along(axes[0]) / along(axes[1]).max(1e-20))
+    }
+}
+
+/// How one piece of a layout lies in the picture and on its solid.
+#[derive(Clone, Copy, Default)]
+struct Lie { area: f64, at: [f64; 2], by: [f64; 3], solid: Option<u32>, turn: [[[f64; 2]; 3]; 3] }
+
+impl Lie {
+    fn add(&mut self, m: &Mesh, f: usize, uv: [[f32; 2]; 3], area: f64, solid: u32) {
+        self.solid = Some(solid);
+        self.area += area;
+        for k in 0..3 {
+            // v goes down in the picture.
+            let p = [0, 1].map(|i| (uv[k][i] as f64 + uv[(k + 1) % 3][i] as f64) / 2. * if i == 1 { -1. } else { 1. });
+            let w = area / 3.;
+            (0..2).for_each(|i| self.at[i] += w * p[i]);
+            for (i, (x, y)) in [(0, 0), (1, 1), (0, 1)].into_iter().enumerate() { self.by[i] += w * p[x] * p[y] }
+        }
+        // Where each of the model's own ways goes in the picture, as products of two: any other way is a sum of them.
+        let v = m.face_verts(f);
+        let v = [0, 1, 2].map(|k| m.positions[v[k] as usize]);
+        let (e, g): (V3, V3) = (std::array::from_fn(|i| v[1][i] - v[0][i]), std::array::from_fn(|i| v[2][i] - v[0][i]));
+        let (d, h) = ([uv[1][0] - uv[0][0], uv[1][1] - uv[0][1]], [uv[2][0] - uv[0][0], uv[2][1] - uv[0][1]]);
+        let (ee, eg, gg) = (dot(e, e) as f64, dot(e, g) as f64, dot(g, g) as f64);
+        let det = ee * gg - eg * eg;
+        if det <= 1e-24 { return }
+        let to: [[f64; 2]; 3] = std::array::from_fn(|i| {
+            let (ea, ga) = (e[i] as f64, g[i] as f64);
+            let (a, b) = ((ea * gg - ga * eg) / det, (ga * ee - ea * eg) / det);
+            [a * d[0] as f64 + b * h[0] as f64, -(a * d[1] as f64 + b * h[1] as f64)]
+        });
+        let l = to.iter().flatten().map(|x| x * x).sum::<f64>().max(1e-30);
+        for i in 0..3 { for j in 0..3 {
+            self.turn[i][j][0] += area * (to[i][0] * to[j][0] - to[i][1] * to[j][1]) / l;
+            self.turn[i][j][1] += area * (to[i][0] * to[j][1] + to[i][1] * to[j][0]) / l;
+        } }
+    }
+
+    /// The way its lines go, an angle in the picture: down a strip, else along its solid; of one that is small, its own.
+    fn way(&self, solids: &[Result<[V3; 3], f64>]) -> Option<f64> {
+        let axes = match solids.get(self.solid? as usize)? { Err(own) => return Some(*own), Ok(a) => a };
+        let w = self.area.max(1e-20);
+        let at = self.at.map(|x| x / w);
+        let (a, b, c) = (self.by[0] / w - at[0] * at[0], self.by[1] / w - at[1] * at[1], self.by[2] / w - at[0] * at[1]);
+        let (mid, off) = ((a + b) / 2., ((a - b) / 2.).hypot(c));
+        // Four times as long as broad: the band of a guard, a rim, a rib. A belt goes round it.
+        if mid + off > 16. * (mid - off).max(1e-20) { return Some(0.5 * (2. * c).atan2(a - b)) }
+        axes.iter().find_map(|x| {
+            let t: [f64; 2] = std::array::from_fn(|k| (0..3).flat_map(|i| (0..3).map(move |j| (i, j))).map(|(i, j)| self.turn[i][j][k] * x[i] as f64 * x[j] as f64).sum());
+            (t[0].hypot(t[1]) / w > 0.12).then(|| 0.5 * t[1].atan2(t[0]))
+        })
     }
 }
 
@@ -462,8 +586,11 @@ fn cuts(m: &Mesh, layout: &super::uv::Layout) -> Vec<[[f32; 2]; 3]> {
 
 /// Whether a tile is long lines, which a cut through them shows: pores, cells and threads hide one.
 fn streaks(t: u8) -> bool {
-    TILES.get((t as usize).wrapping_sub(1)).is_some_and(|t| t.run == Run::Part || t.name == "brushed")
+    TILES.get((t as usize).wrapping_sub(1)).is_some_and(|t| t.run == Run::Part || machined(t))
 }
+
+/// Metal gone over by a machine: each solid the way that went over it, however many are one part.
+fn machined(t: &Tile) -> bool { matches!(t.name, "brushed" | "ground") }
 
 /// What the coats leave at one looked-at pixel: up to two tiles, and how much of it is the first's.
 #[derive(Clone, Copy, Default)]
@@ -534,8 +661,8 @@ pub fn compose(marks: &[Mark], faces: &[u32], side: usize, runs: &Runs, piece: &
             let other = sums.iter().filter(|s| s.1 > 0 && s.0 != base).max_by_key(|s| (s.1, s.0)).map_or(base, |s| s.0);
             let ends = runs.end[face as usize];
             let sawn = |t: u8| if ends && (1..=4).contains(&t) { 5 } else { t };
-            let turn = runs.turn.get(own).copied().unwrap_or([0; 2]);
-            let turn = match TILES.get((base as usize).wrapping_sub(1)).map(|t| t.run) { Some(Run::Part) => if runs.across[face as usize] { ((turn[0] as u16 + 127) % 254) as u8 } else { turn[0] }, _ => turn[1] };
+            let turn = runs.turn.get(own).copied().unwrap_or([0; 3]);
+            let turn = match TILES.get((base as usize).wrapping_sub(1)) { Some(t) if machined(t) => turn[2], Some(t) if t.run == Run::Part => if runs.across[face as usize] { ((turn[0] as u16 + 127) % 254) as u8 } else { turn[0] }, _ => turn[1] };
             let step = (8. + 4. * (runs.close.get(own).copied().unwrap_or(1.) * large).max(1e-6).log2()).round().clamp(0., 15.) as u8;
             let much = if all == 0 { 1. } else { own_much as f32 / all as f32 };
             *o = [sawn(base) | step >> 2 << 6, sawn(other) | (step & 3) << 6, turn, (1. + 254. * much + 0.5) as u8];

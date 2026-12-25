@@ -27,13 +27,14 @@ pub(super) fn metal(o: &Of, m: &Kept) -> Vec<Layer> {
     let l = o.0;
     let (wear, dirt, age) = (l.wear.clamp(0., 1.), l.dirt.clamp(0., 1.), l.age.clamp(0., 1.));
     let (c, r) = (m.color, o.rough(m.rough));
-    let brushed = m.tile == "brushed";
+    // "ground" is so fine that only its tile can draw it: no line of it is painted.
+    let (brushed, fine) = (matches!(m.tile, "brushed" | "ground"), m.tile == "ground");
     let beaten = || if m.beaten >= 1. { Field::Num(1.) } else { Field::mark("beaten") * (1. - m.beaten) + Field::Num(m.beaten) };
     // The hammer's flats, and hollows from blows that came later. A smith grinds the ridges between them off: what is
     // left are swells the light slides over, with no crease from one to the next.
     let blow = Field::Noise(Pattern { warp: 0.18, ..o.pattern(Kind::Cells, 0.028, 1) }).pow(2.);
     let dent = o.n(Kind::Cells, 0.080, 4).step(0.42, 0.) * o.cloud(0.30, 0.5, 0.3, 17).step(0.50, 0.64);
-    let strokes = if brushed { o.hair(0.0011, 55., 0.72, 0., 1) } else { Field::Noise(Pattern { octaves: 0, rough: 0.6, ..o.pattern(Kind::Strokes, 0.085, 2) }) };
+    let strokes = if fine { Field::Num(0.5) } else if brushed { o.hair(0.0011, 55., 0.72, 0., 1) } else { Field::Noise(Pattern { octaves: 0, rough: 0.6, ..o.pattern(Kind::Strokes, 0.085, 2) }) };
     let film = sum(vec![(o.cloud(0.20, 0.47, 0.5, 7), 1.), (strokes.clone(), if brushed { 0.42 } else { 0.24 }), (o.cloud(0.006, 0.7, 0., 12), 0.08)]) + low() * 0.42 + Field::Edge(0.006) * (-0.4 * wear);
     let film = film.step(0.60 - 0.22 * age, 0.86 - 0.22 * age);
     let line = if brushed { 0.8 } else { 1.5 };
@@ -99,7 +100,7 @@ pub(super) fn steel(o: &Of, kind: &str) -> Vec<Layer> {
     let l = o.0;
     let gun = matches!(kind, "blued" | "browned" | "parkerized");
     let c = l.color.filter(|_| !gun).unwrap_or_else(|| h("#bcbcbd"));
-    let mut v = metal(o, &Kept { tile: if kind == "brushed" || gun { "brushed" } else { "polished" }, color: c, rough: 0.30, skin: h("#87827b"), by: 1., beaten: f64::from(kind == "plate"), pits: 1. });
+    let mut v = metal(o, &Kept { tile: if gun { "ground" } else if kind == "brushed" { "brushed" } else { "polished" }, color: c, rough: 0.30, skin: h("#87827b"), by: 1., beaten: f64::from(kind == "plate"), pits: 1. });
     // A skin made on the steel, no thicker than a breath: left as it came from the fire and oiled, or given to a gun against rust. How it goes
     // from its dark to its light, and how dull it is. It is bright only where it was rubbed or struck since.
     let skin = match kind {
@@ -114,7 +115,8 @@ pub(super) fn steel(o: &Of, kind: &str) -> Vec<Layer> {
         let bare = Field::Edge(0.006).max(Field::mark("edge") * 0.8).max(Field::mark("use")) * (0.25 + 0.6 * l.wear) + (o.cloud(0.02, 0.7, 0.3, 27) + Field::Num(-0.5)) * 0.8 + (o.cloud(0.0035, 0.72, 0., 28) + Field::Num(-0.5)) * 0.35;
         // The colour that was asked for is the skin's, and it stays as dark from place to place as it would be.
         let tones: Vec<Rgb> = match l.color.filter(|_| kind != "black") { Some(c) => vec![shade(c, 0.75, 0.), c, shade(c, 1.3, 0.), to(shade(c, 1.9, 0.2), h("#8a7f74"), 0.25)], None => tones.iter().map(|t| h(t)).collect() };
-        v.insert(at, o.on("tarnish", Layer {
+        // The skin is as thin as light: what was ground under it is what one sees in it.
+        v.insert(at, o.on(if gun { "ground" } else { "tarnish" }, Layer {
             color: Some(Paint::Ramp(sum(vec![(o.cloud(0.12, 0.55, 0.4, 24), 0.8), (o.cloud(0.012, 0.72, 0., 25), 0.35)]), tones)),
             rough: Some(o.cloud(0.08, 0.6, 0.3, 26) * 0.2 + Field::Num(o.rough(dull) - 0.1)),
             metal: Some(Field::Num(0.95)),
