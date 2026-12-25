@@ -69,6 +69,6 @@ m = Figure("SK_Maid")
 m.human(masc=.1, tris=9000)
 m.done()
 g = m.clip("Pour")
-g.scene({"table": solid.box((1, .5, .04), at=(0, -.62, .78)), "cup": solid.cyl(.036, .1, at=(-.14, -.55, .85))})
+g.scene({"table": solid.box((1, .5, .04), at=(0, -.62, .78)), "cup": solid.cyl(.034, .1, at=(-.14, -.55, .85))})
 g.grip("hand_r", "cup", start=.8, end=2.4, to=[(1.5, (-.05, -.42, 1.2)), (2.2, (.05, -.55, .85))])
 ```"#;
