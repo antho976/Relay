@@ -101,6 +101,11 @@ impl Body {
         self.put(s, mat, both, held, told, None);
     }
 
+    /// All of it so much lower.
+    pub fn lower(&mut self, by: f32) {
+        for g in &mut self.parts { g.at.par_iter_mut().for_each(|p| p[2] -= by) }
+    }
+
     /// All of it `k` times as large.
     pub fn done(self, k: f32) -> Human {
         let mut parts = self.parts;

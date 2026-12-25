@@ -89,6 +89,21 @@ fn a_bird_flies_glides_walks_and_lands() {
     assert!(up("Up", true) > up("Up", false) + 0.3 && up("Down", false) > up("Down", true) + 0.3);
 }
 
+/// Each bird has a body of its own, and goes and flies on it.
+#[test]
+fn birds_are_not_one_another() {
+    let shape = |k: &str| {
+        let f = right(k, &format!("f = Figure('SK_A')\nf.beast('{k}', height=1, tris=7000)\nf.clip('Flap', loop=True).fly('flap')\nf.clip('Down').fly('land')\nf.clip('Walk', loop=True).walk(.5)\n"));
+        let p = f.rest();
+        let far = |a: &str, b: &str| len(sub(at(&f, &p, a), at(&f, &p, b)));
+        [far("foot_l", "ball_l"), far("head", "thigh_l"), far("wing_01_l", "primary_01_l"), far("wing_01_l", "wing_01_r")]
+    };
+    let all: Vec<[f32; 4]> = ["bird", "eagle", "gull", "robin", "parrot"].iter().map(|k| shape(k)).collect();
+    // A parrot's bare legs are the shortest, a robin is the roundest.
+    assert!((0..4).all(|i| all[i][0] > all[4][0]) && [0, 1, 2, 4].iter().all(|i| all[*i][3] < all[3][3]), "{all:?}");
+    for i in 0..5 { for j in 0..i { assert!((0..4).any(|k| (all[i][k] / all[j][k] - 1.).abs() > 0.05), "{i} is as {j}: {all:?}") } }
+}
+
 #[test]
 fn a_fish_swims() {
     let f = right("fish", "f = Figure('SK_A')\nf.beast('fish', tris=7000)\nf.clip('Cruise', loop=True).swim('cruise')\nf.clip('Dart', loop=True).swim('dart')\nf.clip('Hover', loop=True).swim('hover')\n");
@@ -165,7 +180,8 @@ fn every_coat_paints() {
     use relay_art::tex::{paint::pixels, Kind};
     for k in KINDS {
         let mut seen: Vec<(&str, V3)> = Vec::new();
-        for coat in k.coats {
+        // The other birds have a crow's coats: only their own is painted again.
+        for coat in k.coats.iter().take(if ["eagle", "gull", "robin", "parrot"].contains(&k.name) { 1 } else { 9 }) {
             let f = made(&format!("f = Figure('SK_A')\nf.beast('{}', tris={})\nf.texture(tex.body(f, coat='{coat}'), size=256)\n", k.name, k.least)).remove(0);
             let (_, png) = pixels(f.maps.as_ref().unwrap().get(Kind::Color).unwrap()).unwrap();
             let mean: V3 = std::array::from_fn(|c| png.iter().map(|p| p[c] as f32).sum::<f32>() / png.len() as f32);

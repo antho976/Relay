@@ -1,14 +1,15 @@
 //! `art_spec("life")`.
 
-pub const SPEC: &str = r##"A bird, a fish, a spider and a bare skeleton, each from one line like f.beast("wolf"): boned, skinned and ready to paint and move.
+pub const SPEC: &str = r##"Birds, a fish, a spider and a bare skeleton, each from one line like f.beast("wolf"): boned, skinned and ready to paint and move.
 f = Figure("SK_Crow")
 f.beast("bird")                     # each word below may be left out
 f.texture(tex.body(f, coat="crow"))
 f.done()
 f.clip("Flap", loop=True).fly("flap")
 
-f.beast("bird", height=.36, bulk=1, neck=1, head=1, beak=1, hook=.25, wings=1, tail=1, tris=32000, seed=1)
-  hook 1 is an eagle's. Made with its wings spread; every clip on its feet shuts them. coat= crow eagle gull robin parrot.
+f.beast("bird" | "eagle" | "gull" | "robin" | "parrot", height=, bulk=1, neck=1, head=1, beak=1, hook=, wings=1, tail=1, legs=1, tris=22000, seed=1)
+  Each its own body, size and coat: "bird" is a crow. The words are shares of its own usual; hook=1 is a parrot's, 0 a robin's.
+  Made with its wings spread; every clip on its feet shuts them. coat= crow eagle gull robin parrot paints one as another.
   .fly("flap" | "glide" | "hover") loop=True   .fly("take_off" | "land") once   .walk(.25)   .turn(90)   .idle()   .strike("bite")
 f.beast("fish", length=.5, bulk=1, head=1, fins=1, tail=1, feelers=1, tris=14000, seed=1)       coat= carp koi trout reef deep
   .swim("cruise" | "dart" | "hover") loop=True; speed= m/s. Its mouth and gills breathe. feelers=0: none at its mouth, as a trout or a reef fish.

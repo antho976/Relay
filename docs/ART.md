@@ -262,12 +262,14 @@ asks. The two-legged templates carry the names of Unreal's mannequin.
   for a roar or a leap; and `fly()` on its own wings. `Kind.stands` says whether what is before its hind legs is two more of them, arms
   with a person's bone names (a raptor) or wings alone (a wyvern): on two legs it strides as a bird does, on its toes, hips over the foot
   that bears it and the tail against its head, and its arms are the first two of the same four limbs, that never stand. A hoofed animal's back bends less in the gallop than a dog's.
-- **A bird, a fish, a spider, a skeleton.** `f.beast("bird")`, `"fish"`, `"spider"` (`legs=8` or 6) and `"skeleton"` (`src/life/`, read in
+- **A bird, a fish, a spider, a skeleton.** `f.beast("bird")` (a crow; `"eagle"`, `"gull"`, `"robin"`, `"parrot"`), `"fish"`, `"spider"` (`legs=8` or 6) and `"skeleton"` (`src/life/`, read in
   `star_life.rs`) come from the same call with sliders of their own: `art_spec("life")`. Each point of them is told six numbers as it is made
   (`flesh::Told`: how far along and round its part it is, which way up, a number of its own, what it is of), kept in the layers a face has, and
   `life/paint.rs` paints by those, so a barb stays on its feather and a scale on its row (`tex/shingle.rs`) at any size.
   - `bird.rs` has ten primaries, nine secondaries and four tertials a wing, each a sheet with an under side of its own (`feather.rs`), two rows of
-    coverts over and under, and small feathers strewn on the skin and bent over it. It is made with its wings spread. `flight.rs` shuts them as a
+    coverts over and under. The feathers of its body are painted on its skin in rows: `lie.rs` settles two numbers over it, from beak to tail
+    and from back to belly, so that a row is as fine as the body is narrow there; only where they lie over a wing, a thigh or the tail do some
+    stand on it one by one. `breed.rs` says what makes an eagle, a gull, a robin and a parrot not a crow. It is made with its wings spread. `flight.rs` shuts them as a
     fan does and lays them on its flank for whatever it does on its feet, which is a beast's walk on two legs with a bird's head that stays
     behind and is thrown ahead. `fly()` there also beats the wings of any body with `wing_01_l` and `wing_02_l` and no legs.
   - `fish.rs`: fins are webs between rays that split, the mouth and the gill lids open. `swim.rs`: a wave that runs from the head to the tail and grows.

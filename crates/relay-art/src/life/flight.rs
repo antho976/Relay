@@ -37,14 +37,14 @@ fn shuts(name: &str) -> Option<[f32; 4]> {
         "wing_01" => [66., 14., 0., 0.],
         "wing_02" => [-36., 3., 0.45, 9.],
         "wing_03" => [79., -5., 0.85, 9.],
-        "primary_01" => [86., -9., 1.25, 14.],
-        "primary_02" => [65., -8.5, 1.2, 9.],
-        "primary_03" => [49., -8., 1.1, 6.],
-        "primary_04" => [34., -7.5, 1.0, 3.],
-        "secondary_01" => [19., -7., 0.8, 3.],
-        "secondary_02" => [10., -7., 0.7, 3.],
-        "secondary_03" => [0., -7., 0.6, 2.],
-        "tertial_01" => [-8., -7., 0.4, 2.],
+        "primary_01" => [86., -5., 1.25, 14.],
+        "primary_02" => [65., -4.7, 1.2, 9.],
+        "primary_03" => [49., -4.4, 1.1, 6.],
+        "primary_04" => [34., -4., 1.0, 3.],
+        "secondary_01" => [19., -3.8, 0.8, 3.],
+        "secondary_02" => [10., -3.8, 0.7, 3.],
+        "secondary_03" => [0., -3.8, 0.6, 2.],
+        "tertial_01" | "tertial_02" | "tertial_03" => [-6., -3.8, 0.4, 2.],
         _ => return None,
     })
 }
@@ -89,10 +89,10 @@ impl Wings {
         for b in &self.bones {
             let s = b.side;
             // Those nearest the body lie over its back, where the rest stand against its flank.
-            let lies = if plain(&f.joints[b.j].name).starts_with("tertial") { -64. } else { 0. };
+            let lies = match plain(&f.joints[b.j].name).trim_end_matches(['l', 'r']) { "secondary_03_" => -10., "tertial_01_" => -20., "tertial_02_" => -30., "tertial_03_" => -38., _ => 0. };
             let fold = qmul(ry(s * lies * roll), qmul(rx(b.leans * roll), rz(s * b.shuts * flex)));
             // The whole wing down onto the flank, along the body.
-            let onto = qmul(rx(-18. * roll), qmul(rz(s * -1.5 * roll), ry(s * 80. * roll)));
+            let onto = qmul(rx(-18. * roll), qmul(rz(s * 4. * roll), ry(s * 91. * roll)));
             let at = |late: f32| w.much * (w.beat - late).cos();
             let open = 1. - roll;
             let lift = ry(-s * open * (w.up + 38. * at(0.)));
@@ -280,7 +280,7 @@ fn pose(f: &Figure, w: &Wings, body: usize, legs: &[[usize; 3]], a: &Air, size: 
         let own = qmul(g[body].r, inv(rest[body].r));
         // Hanging; drawn up under the tail; thrown ahead to meet the ground.
         let hang = add(hip, [0.02 * side * long, 0.12 * long, -0.93 * long]);
-        let back = add(hip, turn(own, [0.05 * side * long, 0.62 * long, -0.42 * long]));
+        let back = add(hip, turn(own, [0.05 * side * long, 0.72 * long, -0.24 * long]));
         let ahead = add(hip, [0.06 * side * long, -0.30 * long, -0.84 * long]);
         let at = lerp(lerp(hang, back, a.tuck), ahead, a.reach);
         // As it leaves the ground, or comes to it, from where it stood.
