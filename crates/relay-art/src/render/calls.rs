@@ -315,16 +315,12 @@ struct Set<'a> {
     fresh: bool,
     asked: std::cell::Cell<std::time::Instant>,
     recipe: Option<&'a crate::recipe::Recipe>,
-    /// What is broken in the bodies as they stand in it, looked for once.
-    broken: std::cell::OnceCell<Vec<String>>,
 }
 
-impl Set<'_> {
-    /// Of a strip or a film the clip's own findings tell.
-    fn broken(&self, ask: &Ask) -> &[String] {
-        if ask.sheet.is_some() || ask.video.is_some() { return &[] }
-        self.broken.get_or_init(|| self.given.iter().filter(|g| !g.beside && g.ask.seen).flat_map(|g| g.clip(ask).ok().map_or(Vec::new(), |c| crate::rig::broken::posed(&g.figure, c, g.ask.time))).collect())
-    }
+/// What is broken in the bodies as they stand in it. Of a strip or a film the clip's own findings tell.
+fn broken(given: &[Given], ask: &Ask) -> Vec<String> {
+    if ask.sheet.is_some() || ask.video.is_some() { return Vec::new() }
+    given.iter().filter(|g| !g.beside && g.ask.seen).flat_map(|g| g.clip(ask).ok().map_or(Vec::new(), |c| keep::broken(&g.figure, c, g.ask.time))).collect()
 }
 
 /// Pictures side by side in rows, no larger in all than one is shown to an agent.
@@ -591,7 +587,7 @@ impl Service {
             let stem = Path::new(&first).file_stem().and_then(|s| s.to_str()).unwrap_or("render").to_string();
             if ask.sheet.is_some() { format!("{stem}.sheet") } else { stem }
         }).as_str());
-        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, asked: std::cell::Cell::new(asked), recipe: recipe.as_deref(), broken: Default::default() };
+        let set = Set { reader: &reader, given: &given, fx: &fx, world: &world, floor, fresh, asked: std::cell::Cell::new(asked), recipe: recipe.as_deref() };
         if ask.cameras.is_empty() { return self.taken(root, &set, &ask, name, notes) }
         // One scene, from each of its cameras; and all of them side by side to look at.
         let (mut all, mut views) = (Vec::new(), Vec::new());
@@ -643,7 +639,10 @@ impl Service {
         // From when it was asked for, or from when the one before it was drawn.
         let asked = set.asked.replace(std::time::Instant::now());
         let made = asked.elapsed().as_secs_f64();
-        let mut d = draw(given, fx, ask, (set.world)()?, floor.clone()).map_err(fail)?;
+        let world = (set.world)()?;
+        // The processor has little to do while the card draws.
+        let (d, broken) = rayon::join(|| draw(given, fx, ask, world, floor.clone()), || broken(given, ask));
+        let mut d = d.map_err(fail)?;
         let things = set.recipe.map(|r| self.engine.slow_since(asked, r)).unwrap_or_default();
         if let Some(t) = d.took.said(asked.elapsed().as_secs_f64(), made, things, ask.draft) { d.report["time"] = json!(t) }
         set.asked.set(std::time::Instant::now());
@@ -705,7 +704,7 @@ impl Service {
             all.extend(notes.into_iter().map(Value::from));
             v["notes"] = json!(all);
         }
-        if let Some(f) = v["findings"].as_array_mut() { f.extend(set.broken(ask).iter().map(|s| json!(s))) }
+        if let Some(f) = v["findings"].as_array_mut() { f.extend(broken.into_iter().map(Value::from)) }
         for (p, b) in &files {
             write_atomic(&inside(root, p)?, b).map_err(|e| fail(format!("{p}: {e}")))?;
         }

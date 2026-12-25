@@ -3,7 +3,7 @@
 //! same place as before the graphics card knows without a look at it.
 
 use super::material::{of_look, Material};
-use crate::rig::Figure;
+use crate::rig::{Clip, Figure};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -16,11 +16,16 @@ const MANY: usize = 512;
 /// A model's materials, and what is to be said of them.
 type Look = (Vec<Material>, Vec<String>);
 
+/// A clip, and the time in it.
+type Posed = (Option<String>, u32);
+
 struct Kept {
     /// What it was read from, when that is known.
     key: Option<[u8; 32]>,
     figure: Arc<Figure>,
     look: Option<Look>,
+    /// What is broken in it as it stood lately.
+    broken: Vec<(Posed, Vec<String>)>,
     bytes: usize,
     used: Instant,
 }
@@ -38,7 +43,7 @@ pub fn figure<E>(key: [u8; 32], read: impl FnOnce() -> Result<Arc<Figure>, E>) -
         return Ok(f);
     }
     let figure = read()?;
-    put(Kept { key: Some(key), bytes: size(&figure, None), figure: figure.clone(), look: None, used: Instant::now() });
+    put(Kept { key: Some(key), bytes: size(&figure, None), figure: figure.clone(), look: None, broken: Vec::new(), used: Instant::now() });
     Ok(figure)
 }
 
@@ -50,8 +55,21 @@ pub fn look(of: &Arc<Figure>) -> Look {
     }
     let mut notes = Vec::new();
     let look = (of_look(&of.look, &of.mats, &mut notes), notes);
-    put(Kept { key: had.and_then(|k| k.key), bytes: size(of, Some(&look)), figure: of.clone(), look: Some(look.clone()), used: Instant::now() });
+    let (key, broken) = had.map_or((None, Vec::new()), |k| (k.key, k.broken));
+    put(Kept { key, bytes: size(of, Some(&look)), figure: of.clone(), look: Some(look.clone()), broken, used: Instant::now() });
     look
+}
+
+/// What is broken in a model as it stands at `time` of a clip ([`crate::rig::broken::posed`]), looked for once.
+pub fn broken(of: &Arc<Figure>, clip: Option<&Clip>, time: f32) -> Vec<String> {
+    let at = (clip.map(|c| c.name.clone()), clip.map_or(0, |_| time.to_bits()));
+    if let Some(b) = again(|k| Arc::ptr_eq(&k.figure, of)).and_then(|k| k.broken.into_iter().find(|b| b.0 == at)) { return b.1 }
+    let found = crate::rig::broken::posed(of, clip, time);
+    if let Some(k) = kept().iter_mut().find(|k| Arc::ptr_eq(&k.figure, of)) {
+        k.broken.insert(0, (at, found.clone()));
+        k.broken.truncate(8);
+    }
+    found
 }
 
 /// One of them, which is then the last used.
@@ -60,7 +78,7 @@ fn again(is: impl Fn(&Kept) -> bool) -> Option<Kept> {
     let i = all.iter().position(is)?;
     let mut k = all.remove(i);
     k.used = Instant::now();
-    let same = Kept { key: k.key, figure: k.figure.clone(), look: k.look.clone(), ..k };
+    let same = Kept { key: k.key, figure: k.figure.clone(), look: k.look.clone(), broken: k.broken.clone(), ..k };
     all.push(k);
     Some(same)
 }
@@ -116,6 +134,9 @@ mod tests {
         assert!(Arc::ptr_eq(&a, &b));
         assert_eq!(look(&a).0.len(), 1);
         assert!(kept().iter().any(|k| k.key == Some([250; 32]) && k.look.is_some()));
+        assert!(broken(&a, None, 1.).is_empty());
+        look(&a);
+        assert!(kept().iter().any(|k| Arc::ptr_eq(&k.figure, &a) && k.broken == [((None, 0), vec![])]), "what is wrong with it is looked for once, whatever the time where it has no clip");
         assert!(figure([251; 32], || Err::<Arc<Figure>, _>("broken")).is_err());
         assert!(!kept().iter().any(|k| k.key == Some([251; 32])), "what could not be read is tried again");
     }
