@@ -147,7 +147,7 @@ fn rams_reach_what_they_push() {
                 let g = globals(&f.joints, p);
                 for (ram, rod) in &pairs {
                     let seen = |g: &[relay_art::rig::math::Trs]| { let d = sub(g[*rod].t, g[*ram].t); let l = len(d); (l, relay_art::rig::math::turn(relay_art::rig::math::inv(g[*ram].r), d).map(|x| x / l)) };
-                    let ((l0, d0), (l, d)) = (seen(&first), seen(&g));
+                    let ((_, d0), (l, d)) = (seen(&first), seen(&g));
                     let off = len(sub(d0, d));
                     assert!(off < 0.03, "{kind}, {}: {} looks {off} past its other end", c.name, f.joints[*ram].name);
                     // Its two halves are long enough to stay in one another.
