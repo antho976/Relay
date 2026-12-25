@@ -47,13 +47,12 @@ fn a_suit_stands_off_the_skin_and_hangs_on_its_bones() {
     // Each plate of one piece hangs whole on what it is told; a pauldron's lames go from one bone to the other, and its strap is of the arm at one end.
     let hangs = |name: &str| { let mut all: HashMap<Vec<(u16, u32)>, usize> = HashMap::new(); for t in plate(&f, name, false) { for v in f.mesh.face_verts(t) { *all.entry(f.skin[*v as usize].iter().filter(|x| x.1 > 0.).map(|x| (x.0, (x.1 * 100.).round() as u32)).collect()).or_default() += 1 } } all };
     assert_eq!(hangs("greave_l").len(), 1);
-let lames = hangs("pauldron_l").into_keys().filter(|h| f.joints[h[0].0 as usize].name.starts_with("pauldron")).collect::<Vec<_>>();
+    let lames = hangs("pauldron_l").into_keys().filter(|h| f.joints[h[0].0 as usize].name.starts_with("pauldron")).collect::<Vec<_>>();
     assert!(lames.iter().filter(|h| h.len() == 1).count() == 5 && lames.iter().all(|h| h.len() == 1 || h.iter().any(|x| f.joints[x.0 as usize].name == "upperarm_l")), "{lames:?}");
     // The right side is the left one turned over.
     let ends = |name: &str| plate(&f, name, false).into_iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(l, h), t| { let p = middle(&f, t); (std::array::from_fn(|k| l[k].min(p[k])), std::array::from_fn(|k| h[k].max(p[k]))) });
     let ((l0, l1), (r0, r1)) = (ends("pauldron_l"), ends("pauldron_r"));
-    // Near the neck they rest on a collar that laps over itself on one side.
-    assert!((l0[0] + r1[0]).abs() < 0.006 && (l1[0] + r0[0]).abs() < 0.004 && (l1[2] - r1[2]).abs() < 0.004, "{l0:?} {l1:?} {r0:?} {r1:?}");
+    assert!((l0[0] + r1[0]).abs() < 0.004 && (l1[0] + r0[0]).abs() < 0.004 && (l1[2] - r1[2]).abs() < 0.004, "{l0:?} {l1:?} {r0:?} {r1:?}");
     // What is well under it is left out.
     assert!(f.mesh.positions.len() > bare.mesh.positions.len());
     let skins = |f: &Figure| { let p = f.mesh.u32s("part").unwrap(); let own = f.parts.iter().map(|n| n.is_empty() || !n.contains('_') && n != "breastplate").collect::<Vec<_>>(); (0..f.mesh.faces()).filter(|t| own[p[*t] as usize] && f.mesh.u32s("plate").is_none_or(|x| x[*t] == 0)).count() };
