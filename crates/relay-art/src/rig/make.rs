@@ -559,8 +559,9 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                 if ground.as_ref().is_none_or(|g| g.0 != meshes.len()) {
                     let mut starts = Vec::new();
                     let mut tris: Vec<[V3; 3]> = Vec::new();
-                    for m in std::iter::once(&f.mesh).chain(&meshes) {
-                        let m = m.triangulate();
+                    for (k, m) in std::iter::once(&f.mesh).chain(&meshes).enumerate() {
+                        // As it was before it was thinned: a thing hangs the same on few triangles as on all.
+                        let m = whole.iter().find(|w| k > 0 && w.0 as usize == k - 1).map_or(m, |w| &w.1).triangulate();
                         tris.extend((0..m.faces()).map(|t| { let v = m.face_verts(t); [0, 1, 2].map(|c| m.positions[v[c] as usize]) }));
                         starts.push(tris.len());
                     }
@@ -587,8 +588,7 @@ pub fn body(r: &FigureRecipe, files: &Files) -> Result<Figure, RecipeError> {
                         k.and_then(|k| Some(on.triangles()[starts[k]..*starts.get(k + 1)?].to_vec())).unwrap_or_default()
                     }).map_err(|(t, deep)| {
                         // Which mesh of the ground that triangle is of.
-                        let mut left = t;
-                        let k = std::iter::once(&f.mesh).chain(&meshes).position(|m| { let n = m.triangulate().faces(); let own = left < n; left = left.saturating_sub(n); own });
+                        let k = Some(starts.partition_point(|s| *s <= t));
                         let of = match k.and_then(|k| holders.get(k.checked_sub(1)?)) { Some(Holder::Lames(n)) => r.plates[*n].name.as_str(), _ => "what is worn there" };
                         say(format!("{} would have to stand {:.0} mm off its belt to be clear of {of} below it: hang it further round (at=\"pelvis@..\"), or leave less room under {of} (out=)", w.plumb.as_deref().unwrap_or("it"), deep * 1000.))
                     })?

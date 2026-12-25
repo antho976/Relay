@@ -186,11 +186,18 @@ impl Edges {
         };
         let half = self.half;
         self.sides.iter_mut().for_each(|v| one(v, 1., half * 0.15));
-        // One end may go most of the way when the other stays where it is.
-        let both = self.ends[0].iter().any(|x| *x > from) && self.ends[1].iter().any(|x| *x < to);
-        let most = if both { 0.45 } else { 0.75 };
-        one(&mut self.ends[0], -1., from + (to - from) * most);
-        one(&mut self.ends[1], 1., to - (to - from) * most);
+        // How far an end may go hangs on how far the other has gone at the same place: a chin cuts a gorget in front and shoulders cut it
+        // at its sides, and each of them may have most of its length there.
+        let long = to - from;
+        let all = |v: &[f32], by: f32, end: f32| { let mut v = v.to_vec(); one(&mut v, by, by * -f32::MAX); v.iter().map(|x| ((x - end) / long).abs()).collect::<Vec<f32>>() };
+        let gone = [all(&self.ends[0], -1., from), all(&self.ends[1], 1., to)];
+        for (n, by, end) in [(0, -1., from), (1, 1., to)] {
+            one(&mut self.ends[n], by, by * -f32::MAX);
+            for (x, other) in self.ends[n].iter_mut().zip(&gone[1 - n]) {
+                let most = (0.9 - other).max(0.45);
+                *x = if by > 0. { x.max(end - long * most) } else { x.min(end + long * most) };
+            }
+        }
     }
 
     fn along(&self, a: f32) -> (f32, f32) {
@@ -512,7 +519,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
         }
     }
     // A collar comes down from a neck onto shoulders, and ends short of where the arms begin, by the sheet as it is in the end.
-    let (far, wing) = ((p.out + p.thick + p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
+    let (off, far, wing) = ((p.out + p.thick) as f32, (p.rim + p.flare[1].max(0.)) as f32, (span[1] - span[0]) / LONG as f32);
     for (i, at) in (0..ROUND).flat_map(|i| arms.iter().map(move |a| (i, *a))) {
         let a = (step(i, ROUND) * 2. - 1.) * half;
         let mut neck = None;
@@ -522,10 +529,15 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let r = field.at(a, t);
             let neck = *neck.get_or_insert(r);
             let (o, d) = axis.ray(face, a, t);
+            // On a slope it stands off it by as much more, as its lames will.
+            let steep = (field.at(a, t + 0.01) - field.at(a, t - 0.01)) / 0.02 / long;
+            let far = off * (1. + steep * steep).sqrt().min(2.2) + far;
             let way = unit(sub(axis.ray(face, 0., (t + wing).min(span[1])).0, axis.ray(face, 0., (t - wing).max(span[0])).0));
             let u = sub(at, o);
-            let u = sub(u, mul(way, dot(u, way)));
-            if neck > len(u) * 0.6 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
+            let past = dot(u, way);
+            let u = sub(u, mul(way, past));
+            // A belt goes round far below them, and something as wide as the shoulders from its start is no collar.
+            if past.abs() > len(u) * 0.8 || neck > len(u) * 0.95 || dot(d, unit(u)) * (r + far) < len(u) - 0.015 { continue }
             edges.ends[1][i] = edges.ends[1][i].min(t - wing);
             break;
         }
@@ -591,18 +603,25 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             let cut = if ball && from <= 1e-3 && l == 0 { near((1. - v) * size) } else { near(v * high) + near((1. - v) * high) + if s * away > 0. { tall * 0.30 * (-((v - 0.5) / 0.16).powi(2)).exp() } else { 0. } };
             let shut = if closed { bead * 1.9 / mean.max(0.01) / if ball { t0.sin().max(0.3) } else { 1. } } else { 0. };
             let shut = if !lapped { shut } else if s > 0. { -0.011 / mean.max(0.02) } else { shut * 0.4 };
-            let most = ((half - shut) * wide - cut / mean.max(0.02)).max(half * 0.05);
+            let all = ((half - shut) * wide).max(half * 0.05);
+            let most = (all - cut / mean.max(0.02)).max(half * 0.05);
             // How far in from its side, metres, and round it.
             let side = keep((1. - s.abs()) * half0, half0, most * mean);
             let a = s.signum() * (most - side / mean).max(0.);
+            // Where on its outline that is, told by the angle: by `s`, whose lines draw in at a rounded corner, a sheet whose edge runs
+            // aslant would turn over there.
+            let on = if wing > 0. { s.abs() } else { (a.abs() / all).min(1.) };
             let a = a + away * wing * reach / mean.max(0.02);
+            let whole_way = to - from;
             let (from, to) = edges.along(a.clamp(-half, half));
+            // A collar cut short at a shoulder hangs down there by as much less.
+            let left = if closed { ((to - from) / whole_way).clamp(0., 1.) } else { 1. };
             // The ends of the whole follow their outline; the joints between lames the mean of the two.
-            let (top, low) = (read(&p.top, s.abs()) / if ball { mean } else { long }, read(&p.low, s.abs()) / if ball { mean } else { long });
+            let (top, low) = (read(&p.top, on) / if ball { mean } else { long }, read(&p.low, on) / if ball { mean } else { long });
             // A small point in the middle of each lame's lower edge, as a file leaves it.
             let cusp = if p.cusp > 0. { p.cusp as f32 * (1. - s.abs() * half0 / 0.035).max(0.).powf(1.5) / if ball { mean } else { long } * v * if last { 0. } else { 1. } } else { 0. };
             let fan = (v - 0.5) * (high - size) / long;
-            let t = from + (to - from) * whole - top * (1. - whole) + low * whole + cusp + fan;
+            let t = from + (to - from) * whole - top * (1. - whole) + low * left * whole + cusp + fan;
             let a = if wing > 0. { a } else { a * edges.round(a, t) };
             let (o, d) = axis.ray(face, a, t);
             let inner = a.clamp(-half, half);
@@ -617,7 +636,7 @@ pub fn make(p: &PlateRecipe, f: &Figure, g: &[Trs], under: &[&Figure], over: &[[
             // Its ends turned out.
             // Over a length that lets it: a cuff opens as a bell does, not as a dish.
             let open = |by: f64, x: f32| -> f32 { let e = (by.abs() as f32 * 3.4 / long).clamp(0.3, 1.); by as f32 * (1. - x / e).max(0.).powi(2) };
-            r += open(p.flare[0], whole) + open(p.flare[1], 1. - whole);
+            r += open(p.flare[0], whole) + open(p.flare[1], 1. - whole) * left.sqrt();
             // Round as a ball about a joint, towards that end.
             for (by, x) in [(p.dome[0], whole), (p.dome[1], 1. - whole)] { r += by as f32 * (1. - (x / 0.55).powi(2)).max(0.) * (1. - 0.7 * ease(s.abs())) }
             // A swell, fullest where it is said to be.
