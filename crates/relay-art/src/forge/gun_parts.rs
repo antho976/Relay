@@ -4,6 +4,18 @@ use super::gun::Gun;
 use super::gun_bench::*;
 use crate::recipe::Shape;
 
+/// A letter as an engraver cuts it: lines through places on a grid two wide and four high.
+fn strokes(c: char) -> &'static str {
+    match c {
+        '0' | 'O' => "01 03 14 23 21 10 01", '1' => "03 14 10", '2' => "03 14 23 00 20", '3' => "04 24 12 21 10 01", '4' => "20 24 01 21", '5' => "24 04 02 12 21 10 01",
+        '6' => "23 14 03 01 10 21 12 02", '7' => "04 24 10", '8' => "12 03 14 23 12 01 10 21 12", '9' => "01 10 21 23 14 03 12 22",
+        'A' => "00 03 14 23 20|02 22", 'B' => "00 04 14 23 12 21 10 00|02 12", 'C' => "23 14 03 01 10 21", 'D' => "00 04 14 23 21 10 00", 'E' => "24 04 00 20|02 12",
+        'F' => "24 04 00|02 12", 'H' => "00 04|24 20|02 22", 'I' => "10 14", 'K' => "00 04|24 02 20", 'L' => "04 00 20", 'M' => "00 04 12 24 20", 'N' => "00 04 20 24",
+        'P' => "00 04 14 23 12 02", 'R' => "00 04 14 23 12 02|12 20", 'S' => "23 14 03 21 10 01", 'T' => "04 24|14 10", 'U' => "04 01 10 21 24", 'V' => "04 10 24",
+        'X' => "04 20|00 24", 'Z' => "04 24 00 20", '-' => "02 22", _ => "",
+    }
+}
+
 /// How a barrel looks from outside.
 pub struct Barrel { pub from: f64, pub to: f64, pub r: f64, pub bore: f64, pub y: f64, pub z: f64 }
 
@@ -67,7 +79,7 @@ impl Bench {
         // Its foot and the floor of the slots, then the teeth with their slanted sides.
         let foot = self.drawn(&[[y - 7.8, z - 1., 0.], [y + 7.8, z - 1., 0.], [y + 7.8, z + 3.2, 0.3], [y - 7.8, z + 3.2, 0.3]], &[], x, 0.5);
         self.add(bone, mat, set(foot));
-        let side = [[y - 7.8, z + 2.6, 0.], [y + 7.8, z + 2.6, 0.], [y + 10.5, z + 4.6, 0.], [y + 10.5, z + 5.6, 0.], [y + 8.4, z + 7.6, 0.], [y - 8.4, z + 7.6, 0.], [y - 10.5, z + 5.6, 0.], [y - 10.5, z + 4.6, 0.]];
+        let side = [[y - 7.8, z + 2.6, 0.], [y + 7.8, z + 2.6, 0.], [y + 10.6, z + 5.1, 0.], [y + 8.2, z + 7.6, 0.], [y - 8.2, z + 7.6, 0.], [y - 10.6, z + 5.1, 0.]];
         for i in 0..n {
             let a = from + i as f64 * STEP;
             let tooth = self.drawn(&side, &[], [a, a + TOOTH], 0.45);
@@ -93,15 +105,67 @@ impl Bench {
         }
     }
 
-    /// A trigger on its pin, its face hollowed for a finger. `at`: the pin.
-    pub fn trigger(&mut self, parent: &'static str, at: P, long: f64, thin: bool) {
+    /// A round thickening on both sides where a pin goes through, `proud` of a side `half` from the middle.
+    pub fn bosses(&mut self, bone: &'static str, mat: &'static str, half: f64, proud: f64, at: &[Q]) {
+        for [x, z, r] in at { for (s, to) in [(1., To::Left), (-1., To::Right)] {
+            let p = self.turned_by(&[[0., -1.], [*r, -1.], [*r, proud - 0.5], [r - 0.5, proud], [0., proud]], [*x, s * half, *z], to, if self.fine.seg > 1 { 32 } else { 14 });
+            self.rubbed(bone, mat, 0.2, p);
+        } }
+    }
+
+    /// Letters and numbers struck into a side and filled, as a maker marks one. They stand a hair off it, so that no
+    /// picture's pixels show in them. `at`: where the first begins, as one reads it; `y`: the side, right ones below 0.
+    pub fn stamp(&mut self, bone: &'static str, mat: &'static str, words: &str, at: P, y: f64, size: f64) {
+        if self.fine.loft < 20 { return }
+        let (k, w) = (size / 4., size * 0.075);
+        let ahead = if y > 0. { -1. } else { 1. };
+        let mut x = 0.;
+        let mut all: Vec<Shape> = Vec::new();
+        for c in words.chars() {
+            for l in strokes(c).split('|').filter(|l| !l.is_empty()) {
+                let p: Vec<P> = l.split(' ').map(|p| { let b = p.as_bytes(); [(b[0] - b'0') as f64 * k * 1.1, (b[1] - b'0') as f64 * k] }).collect();
+                let n = p.len();
+                let way = |a: P, b: P| { let d = [b[0] - a[0], b[1] - a[1]]; let l = d[0].hypot(d[1]).max(1e-9); [d[0] / l, d[1] / l] };
+                let side = |s: f64| -> Vec<P> {
+                    (0..n).map(|i| {
+                        let (u, v) = (if i > 0 { way(p[i - 1], p[i]) } else { way(p[0], p[1]) }, if i + 1 < n { way(p[i], p[i + 1]) } else { way(p[n - 2], p[n - 1]) });
+                        let m = [-(u[1] + v[1]), u[0] + v[0]];
+                        let q = (dot(m, m) / 2.).max(0.5);
+                        // A round end goes on by half its breadth.
+                        let e = if i == 0 { -w } else if i + 1 == n { w } else { 0. };
+                        [p[i][0] + s * w * m[0] / q + u[0] * e, p[i][1] + s * w * m[1] / q + u[1] * e]
+                    }).collect()
+                };
+                let mut o = side(1.);
+                o.extend(side(-1.).into_iter().rev());
+                let l: Vec<Q> = o.iter().map(|q| [at[0] + ahead * (x + q[0]), at[1] + q[1], 0.]).collect();
+                let l: Vec<Q> = if ahead > 0. { l.into_iter().rev().collect() } else { l };
+                all.push(self.mill(&l, &[], if y > 0. { [y - 0.3, y + 0.05] } else { [y - 0.05, y + 0.3] }, 0.));
+            }
+            x += k * 3.1;
+        }
+        for s in all { self.add(bone, mat, s) }
+    }
+
+    /// A trigger on its pin, `at`. `look`: "curved" for a finger; "hooked", far round it; "flat" with a foot; "bladed", with a
+    /// thin one let into its face; "thin", one of an old gun.
+    pub fn trigger(&mut self, parent: &'static str, at: P, long: f64, look: &str) {
         self.joint("trigger", parent, [at[0], 0., at[1]]);
         let [x, z] = at;
         let k = long / 22.;
-        let l = [[-4., 3., 1.5], [4.2, 3., 1.5], [3.4, -5., 6.], [2.0, -11., 9.], [3.0, -17., 6.], [6.2, -20.8, 1.2], [4.0, -23.4, 1.2], [-0.6, -19.4, 5.], [-2.4, -12., 9.], [-2.6, -5., 6.]].map(|[a, b, r]| [x + a * k, z + b * k, r * k]);
-        let w = if thin { 2.4 } else { 3.4 };
+        let to = |l: &[Q]| -> Vec<Q> { l.iter().map(|[a, b, r]| [x + a * k, z + b * k, r * k]).collect() };
+        let l = match look {
+            "flat" => to(&[[-4., 3., 1.5], [4.6, 3., 1.5], [4.4, -6., 8.], [5.4, -20.6, 1.4], [2.6, -23., 1.4], [0.2, -19., 5.], [-1.6, -6., 8.]]),
+            "hooked" => to(&[[-4., 3., 1.5], [4.4, 3., 1.5], [2.6, -5., 6.], [0.8, -11.4, 8.], [2.8, -17.4, 6.], [7.8, -20.4, 1.2], [6.2, -23.4, 1.4], [0., -20.6, 6.], [-3.8, -12., 8.], [-2.8, -4., 6.]]),
+            _ => to(&[[-4., 3., 1.5], [4.2, 3., 1.5], [3.4, -5., 6.], [2.0, -11., 9.], [3.0, -17., 6.], [6.2, -20.8, 1.2], [4.0, -23.4, 1.2], [-0.6, -19.4, 5.], [-2.4, -12., 9.], [-2.6, -5., 6.]]),
+        };
+        let w = match look { "thin" => 2.4, "flat" => 3.8, _ => 3.4 };
         let t = self.mill(&l, &[], [-w, w], 0.8 * k);
         self.rubbed("trigger", "Bright", 0.9, t);
+        if look == "bladed" {
+            let blade = self.mill(&to(&[[1., -5., 0.], [4.4, -5.4, 2.], [3.2, -11., 6.], [3.9, -16., 3.], [5., -18.4, 0.6], [1., -17., 0.]]), &[], [-1.1, 1.1], 0.4);
+            self.rubbed("trigger", "Steel", 0.8, blade);
+        }
     }
 
     /// A bow bent in one sweep: each corner of radius 6 and up goes over into its sides by degrees, so none is seen in it.
@@ -134,11 +198,11 @@ impl Bench {
     }
 
     /// Rings of a pistol grip that leans back from `top` by `lean` degrees, `long` down.
-    pub fn grip_rings(&self, top: P, lean: f64, long: f64, size: P, square: f64) -> Vec<Ring> {
+    pub fn grip_rings(&self, top: P, lean: f64, long: f64, size: P, square: f64, per: usize) -> Vec<Ring> {
         let (s, c) = lean.to_radians().sin_cos();
         let at = |d: f64, k: f64, w: f64, l: f64, ahead: f64| ring([top[0] - s * d + ahead, top[1] - c * d], size[0] * k, size[1] * w, square, -lean * l);
         let l = [at(0., 1.02, 0.86, 0.35, 0.), at(long * 0.14, 0.95, 0.90, 0.7, -0.8), at(long * 0.32, 0.965, 1.0, 0.95, -0.4), at(long * 0.52, 1.0, 1.05, 1., 0.), at(long * 0.72, 0.965, 1.02, 1., 0.3), at(long * 0.90, 0.985, 0.98, 1., 0.), at(long, 1.02, 0.98, 1., 0.)];
-        through(&l, if self.fine.seg > 1 { 5 } else { 2 })
+        through(&l, if self.fine.seg > 1 { 5 } else { per })
     }
 
     /// Scales let onto the sides of a grip: what is inside `outline` of the grip stood out by `out`.
@@ -188,7 +252,7 @@ impl Bench {
                 let y = top.wide * 0.30 * if i == 0 { 1. } else { -1. };
                 let from = -long * 0.52;
                 let at = [top.at[0] - sn * d + c * from, y, top.at[2] + c * d + sn * from];
-                let prof = [[0., 0.], [r * 0.94, 0.], [r, long * 0.02], [r * 0.99, long * 0.62], [r * 0.80, long * 0.68], [r * 0.72, long * 0.80], [r * 0.46, long * 0.92], [r * 0.14, long * 0.99], [0., long]];
+                let prof = [[0., 0.], [r, 0.], [r * 0.99, long * 0.62], [r * 0.78, long * 0.69], [r * 0.70, long * 0.80], [r * 0.44, long * 0.93], [0., long]];
                 let s = swung(self.turned(&prof, at, To::Ahead), at, 1, -top.lean);
                 self.add("magazine", "Brass", s);
             }

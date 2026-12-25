@@ -123,6 +123,12 @@ pub fn dot(a: P, b: P) -> f64 { a[0] * b[0] + a[1] * b[1] }
 /// Boxes about a middle, as an outline.
 pub fn rect(x0: f64, z0: f64, x1: f64, z1: f64, r: f64) -> Vec<Q> { vec![[x0, z0, r], [x1, z0, r], [x1, z1, r], [x0, z1, r]] }
 
+/// The same with its corners cut off straight by `c`: half the points of a rounded one, for what is small.
+pub fn snub(l: &[Q], c: f64) -> Vec<Q> {
+    let n = l.len();
+    (0..n).flat_map(|i| [(i + n - 1) % n, (i + 1) % n].map(|j| { let d = [l[j][0] - l[i][0], l[j][1] - l[i][1]]; let k = c / d[0].hypot(d[1]).max(c * 2.2); [l[i][0] + d[0] * k, l[i][1] + d[1] * k, 0.] })).collect()
+}
+
 impl Bench {
     pub fn new(detail: &str) -> Bench { Bench { fine: Fine::of(detail), pieces: Vec::new(), joints: Vec::new(), points: Vec::new(), boxes: Vec::new() } }
 

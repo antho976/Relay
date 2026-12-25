@@ -25,6 +25,6 @@ Its origin is where the right hand closes on the grip; muzzle to -Y, up +Z, its 
 g = forge.gun("revolver", grip="ivory")   the same as a kit that does not move: a.add(g); a.texture(forge.paint(g)); a.done()
 In a hand, on a figure with a body: f.socket("grip_r", "hand_r"); f.add(g, at="grip_r"); f.grip("hand_r", kind="pistol", axis=(0, .3, .95),
 roll=50); its texture() takes forge.paint(g)'s materials beside its own. In a game, hang SK_ at the hand by its origin.
-Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear, those it has. Glass, Dot and Glow stay
+Materials: Steel Bright Polymer Wood Rubber Ivory Brass Glass Mark Dot Glow Dark Shell Strap Grip Barrel Gear Alloy, those it has. Glass, Dot and Glow stay
 materials of their own, so a game can see through the one and light the others.
 "#;
