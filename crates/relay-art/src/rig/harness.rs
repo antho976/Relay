@@ -102,7 +102,7 @@ const OVER_LEG: f32 = 0.45;
 /// How far one that covers a single thigh swings on its two straps to the side that goes to, radians.
 const ASIDE: f32 = 0.22;
 /// Further than this from one frame to the next a lame leaps, degrees.
-const LEAP: f32 = 7.;
+const LEAP: f32 = 12.;
 /// Nearer than this it would show through.
 const IN: f32 = 0.0009;
 /// How far a lame is pushed round by the one under it, radians.
