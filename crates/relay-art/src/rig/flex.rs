@@ -156,6 +156,8 @@ impl Set {
 
 /// What a point under a garment has over it: which faces of that may lie on it, and how far off they keep.
 type Over = (u32, Vec<u32>, f32);
+/// What holds a garment off such a point as it bends: a face of it, where on that, and the way out.
+type Held = ([u32; 3], [f32; 3], V3);
 
 /// A garment, by the points of its outer side.
 struct Layer {
@@ -385,7 +387,7 @@ fn settled(f: &Figure, layers: &[Layer], swing: bool, at: &mut [V3], goes: &(dyn
         } };
         let mut x = was.clone();
         let mut lies: Vec<Option<(V3, V3)>> = Vec::new();
-        let mut holds: Vec<Option<([u32; 3], [f32; 3], V3)>> = Vec::new();
+        let mut holds: Vec<Option<Held>> = Vec::new();
         for i in 0..TIMES {
             if i % LOOK == 0 {
                 lies = (0..x.len()).into_par_iter().with_min_len(64).map(|v| {
