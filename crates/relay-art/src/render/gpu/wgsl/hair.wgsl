@@ -88,7 +88,7 @@ fn look_at(strand: u32, u: f32) -> Shade {
     if (has_ & 2u) != 0u { c = mix(c, f3(k + 8u), ease((u - 0.30) / 0.62)); }
     let streak = (marks & 0x10000u) != 0u;
     if (has_ & 4u) != 0u && streak { c = mix(c, f3(k + 12u), 0.25 + 0.75 * ease(u / 0.3)); }
-    if (marks & 0x20000u) != 0u { c = vec3f(0.62, 0.62, 0.63); }
+    c = mix(c, vec3f(0.52, 0.50, 0.46), f32((marks >> 17u) & 0xffu) / 255.);
     var glow = vec3f(0.);
     if (has_ & 8u) != 0u { glow = f3(k + 16u) * (f(k + 19u) * select(0.12 * ease((u - 0.5) / 0.5), ease((u - 0.15) / 0.85), streak || (has_ & 4u) == 0u)); }
     return Shade(clamp(c * (f(own + 1u) * f(k + 7u)), vec3f(0.003), vec3f(0.95)), glow);
