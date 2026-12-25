@@ -67,6 +67,8 @@ pub(crate) fn gun_of(v: Value) -> Option<Gun> {
 /// How far ahead of the middle of a long gun's front the other hand has it, and how far it stays behind the muzzle, metres.
 const AHEAD: f64 = 0.060;
 const BEHIND: f64 = 0.065;
+/// And with a bipod under its front, whose legs the fingers keep out of.
+const CLEAR: f64 = 0.020;
 
 /// How a hand has a gun: the first on a figure its grip and trigger, another what is ahead of that.
 pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Result<()> {
@@ -91,7 +93,7 @@ pub(crate) fn held(g: &Gun, f: &FigureRecipe, h: &mut HoldRecipe) -> anyhow::Res
     let handle = g.has("foregrip");
     let short = matches!(g.kind.as_str(), "pistol" | "revolver" | "flintlock");
     let room = at("grip_off").zip(at("muzzle")).map_or(AHEAD, |(g, m)| g[1] - m[1] - BEHIND);
-    let on = if handle || short { 0. } else { AHEAD.min(room.max(0.)) };
+    let on = if handle || short { 0. } else if g.has("bipod") { CLEAR } else { AHEAD.min(room.max(0.)) };
     h.at = h.at.or(at("grip_off").map(|[x, y, z]| [x, y - on, z]));
     // The hand comes from behind and beside, so its fingers go round slantwise, and its palm looks a little back at the
     // elbow. On another hand's fingers it lies as that one does, its thumb ahead.
