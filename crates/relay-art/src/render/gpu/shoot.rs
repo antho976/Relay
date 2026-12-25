@@ -494,7 +494,7 @@ fn drawn(card: &mut Card, job: &Job, on_card: &mut super::load::Loaded, mut s: S
             run.rows(Pipe::Apart, Some(2), 0, size, 8)?;
             for level in 0..5 {
                 let g = if level % 2 == 0 { 2 } else { 0 };
-                run.rows(Pipe::Near, Some(g), 0, size, 8)?;
+                run.rows(Pipe::Near, Some(g), 1 << level, size, 8)?;
                 run.rows(Pipe::Level, Some(g), 1 << level, size, 8)?;
             }
             run.rows(Pipe::Apart, Some(0), 1, size, 8)?;

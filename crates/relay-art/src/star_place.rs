@@ -181,13 +181,16 @@ fn place_methods(builder: &mut MethodsBuilder) {
     /// The sky over it, the light that gives and the air in between.
     fn sky<'v>(this: Value<'v>, #[starlark(args)] args: Args<'v>, #[starlark(kwargs)] kwargs: Kw<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
         let _ = this;
-        let b = bind("p.sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "hold"], 0, &args.items, &kwargs)?;
+        let b = bind("p.sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "hold", "ranges"], 0, &args.items, &kwargs)?;
         let mut m = serde_json::Map::new();
-        for k in ["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "hold"] {
+        for k in ["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "hold", "ranges"] {
             if let Some(v) = b.get(k) { m.insert(k.into(), v.to_json_value().map_err(|e| anyhow::anyhow!("p.sky() `{k}`: {e}"))?); }
         }
         let s = store(eval)?;
         let mut r = s.recipe.borrow_mut();
+        // Among mountains there are more of them where the land ends.
+        let land = r.place.as_ref().map(|p| p.land.clone()).unwrap_or_default();
+        if !m.contains_key("ranges") && r.assets.iter().filter(|a| a.name == land).flat_map(|a| &a.parts).any(|p| matches!(crate::world::grown(&p.shape).map(|g| &g.what), Some(crate::world::Kind::Land(l)) if l.high > 120. && matches!(l.kind.as_str(), "valley" | "mountains" | "canyon"))) { m.insert("ranges".into(), serde_json::json!(1.)); }
         let place = r.place.as_mut().expect("a place there is a value of");
         if let Some(e) = &place.eye { m.insert("ahead".into(), serde_json::json!(e.ahead())); }
         let v = serde_json::Value::Object(m);

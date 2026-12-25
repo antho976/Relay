@@ -26,6 +26,7 @@ kind     fair (small clouds) cumulus (large lit heaps) towering dawn dusk torn (
 sun      (turn, height) in degrees: turn 0 straight ahead of the place's eye (without a place: +Y), + to the right, 180 behind it
 clouds   0..1 how much of the sky they take   size  times the usual   high  metres to their foot   seed   wind degrees they are drawn out along
 warm     -1..1   power  times as bright   stars 0..1   hazy 0..4 how much dust is in the air (1 the kind's own)
+ranges   0..3 mountains along the horizon, three rows of them, each paler: 1 behind a valley or among mountains, unless said; 0 none
 hold     True: a low sun stays behind the hill that hides it; else it goes to the nearest place from which it reaches the land before the eye
 air      how far off things fade: "clear" "soft" "misty" "valley" (mist lies low) "sea" (a level sea of fog) or
          {far: metres till two thirds are hidden, mist: metres high it lies, thick: metres through it one sees, level: its height,
@@ -51,6 +52,8 @@ pub struct AirAsk {
     pub rays: f32,
 }
 
+fn nought(x: &f32) -> bool { *x == 0. }
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkyAsk {
     pub kind: String,
@@ -66,6 +69,9 @@ pub struct SkyAsk {
     pub stars: f32,
     pub hazy: f32,
     pub air: Option<AirAsk>,
+    /// How high mountains stand along the horizon, in three rows one behind the other: 1 as they do at the end of a great valley.
+    #[serde(skip_serializing_if = "nought")]
+    pub ranges: f32,
     /// Its sun stays where it was said, behind a hill too.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hold: bool,
@@ -150,7 +156,7 @@ impl SkyAsk {
     pub fn read(v: &Value) -> Res<SkyAsk> {
         let named;
         let v = match v { Value::String(s) => { named = serde_json::json!({"kind": s}); &named } v => v };
-        let o = Opts::of(v, "sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "ahead", "hold"])?;
+        let o = Opts::of(v, "sky", &["kind", "sun", "clouds", "size", "high", "seed", "wind", "warm", "power", "stars", "hazy", "air", "ahead", "hold", "ranges"])?;
         let name = o.text("kind")?.unwrap_or("cumulus").to_string();
         one_of("sky", &name, KINDS)?;
         let k = kind(&name);
@@ -161,7 +167,7 @@ impl SkyAsk {
         Ok(SkyAsk {
             sun, clouds: o.part("clouds", 0.5, 0., 1.)?, size: o.part("size", 1., 0.05, 20.)?, high: o.get("high").map(|_| o.part("high", 1000., 50., 15000.)).transpose()?, seed: o.part("seed", 1., 0., 4e9)? as u32, wind: o.num("wind", 65.)?,
             warm: o.part("warm", 0., -1., 1.)?, power: o.part("power", 1., 0., 1000.)?, stars: o.part("stars", if name == "night" { 1. } else if name == "dawn" { 0.4 } else { 0. }, 0., 1.)?, hazy: o.part("hazy", 1., 0., 4.)?,
-            air: AirAsk::read(o.get("air").unwrap_or(&Value::Null), k.air)?, ahead: o.num("ahead", 0.)?, hold: o.flag("hold", false)?, kind: name,
+            air: AirAsk::read(o.get("air").unwrap_or(&Value::Null), k.air)?, ahead: o.num("ahead", 0.)?, hold: o.flag("hold", false)?, ranges: o.part("ranges", 0., 0., 3.)?, kind: name,
         })
     }
 
@@ -696,9 +702,9 @@ impl Weather {
         let mut s = 0.;
         let (mut e, mut l, mut g) = (1f32, 1f32, 1f32);
         for _ in 0..5 {
-            s += l * (-t * e).exp() * (0.72 * forward(0.82 * g, cos) + 0.28 * forward(-0.28 * g, cos));
-            e *= 0.42;
-            l *= 0.62;
+            s += l * (-t * e).exp() * (0.72 * forward(0.72 * g, cos).min(0.5) + 0.28 * forward(-0.28 * g, cos));
+            e *= 0.38;
+            l *= 0.66;
             g *= 0.55;
         }
         let shade = 0.25 + 0.75 * (-a * 0.30).exp();
@@ -709,7 +715,7 @@ impl Weather {
     /// How thick a cloud is so deep under its skin: frayed at first, and thinnest at its foot's rim.
     #[inline]
     fn skin(&self, deep: f32, h: &Heap, p: V3) -> f32 {
-        let k = (deep / 85.).min(1.);
+        let k = (deep / (h.grain * 0.10).clamp(85., 260.) * 1.5).min(1.);
         if k >= 1. { return 1. }
         let n = grain().at(p.map(|x| x / 520. + h.seed[0]));
         (k * (1.5 - n[1] * 1.1) - (n[1] - 0.45) * 0.5 * (1. - k)).clamp(0., 1.)
@@ -761,19 +767,21 @@ impl Weather {
                         }
                         let step = (12. + deep * 0.35).max(least * 0.5);
                         let step = if std::mem::take(&mut first) { step * (0.3 + 0.7 * u) } else { step };
-                        let thick = self.skin(deep, h, p) * DENSE;
+                        // A small one is thin: light comes through all of it, and no bright line runs round a dark middle.
+                        let dense = DENSE * (h.grain / 3000.).clamp(0.16, 1.);
+                        let thick = self.skin(deep, h, p) * dense;
                         // Towards the sun, farther apart as it goes.
                         let (mut toward, mut s, mut go) = (0f32, 0f32, 22f32);
                         for _ in 0..8 {
                             let q = add(p, mul(self.way, s + go * 0.5));
                             let e = h.deep(q, least * 2. + go * 0.3);
-                            toward += (e / 75. + 0.15).clamp(0., 1.) * DENSE * go;
+                            toward += (e / 75. + 0.15).clamp(0., 1.) * dense * go;
                             s += go;
                             go *= 1.6;
                             if toward > 14. || e < -h.grain * 0.5 { break }
                         }
                         let up = ((p[2] - h.foot) / (h.top - h.foot)).clamp(0., 1.);
-                        let some = self.sent(cos, toward, deep * DENSE * 1.6, up);
+                        let some = self.sent(cos, toward, deep * dense * 1.6, up);
                         mist(t, some, (-thick * step).exp(), &mut left);
                         t += step;
                     }
@@ -840,6 +848,12 @@ impl Weather {
             let k = ((cos - wide) / (edge - wide)).clamp(0., 1.);
             l = add(l, mul(self.disc(), k));
         }
+        if disc && cos > 0.6 {
+            // The air and the eye throw some of it about: a disc with a sharp edge on an even sky is no sun.
+            let a = cos.clamp(-1., 1.).acos().to_degrees();
+            let much = (0.60 * (-a / 0.9).exp() + 0.17 * (-a / 4.).exp() + 0.040 * (-a / 13.).exp()) * (0.6 + 0.4 * self.air.dust.min(2.5)) * if self.moon { 0.35 } else { 1. } * (1. - self.hid());
+            l = add(l, mul(self.sun, much));
+        }
         if self.veil > 0. && d[2] > 0.015 {
             // Ice, drawn out by the wind: too thin to have a side.
             let t = 8200. / (d[2] + 0.035);
@@ -854,21 +868,76 @@ impl Weather {
             let n = at(0.5, 0.6, 0.6) * 0.62 + at(1.1, 1.2, 0.2) * 0.38;
             // The finest only overhead: far off they are thinner than a point of the picture.
             let near = (d[2] * 3.).min(1.);
-            let thread = at(1.3, 3.1, 0.4) * 0.42 + at(2.3, 5.2, 0.8) * 0.34 + (at(4.1, 5.0, 0.1) * near + 0.5 * (1. - near)) * 0.24;
+            let thread = at(0.9, 1.5, 0.4) * 0.52 + at(1.9, 2.3, 0.8) * 0.30 + (at(4.1, 3.0, 0.1) * near + 0.5 * (1. - near)) * 0.18;
             let soft = |x: f32| { let x = x.clamp(0., 1.); x * x * (3. - 2. * x) };
-            let k = soft((n - 0.60 + self.veil * 0.30) * 2.9) * soft((thread - 0.33) * 2.9);
-            let k = k * 0.55 * (d[2] * 9.).min(1.);
+            let k = soft((n - 0.56 + self.veil * 0.30) * 2.2) * soft((thread - 0.12) * 1.35);
+            let k = k * 0.50 * (d[2] * 9.).min(1.);
             let lit = self.sent(cos, 0.4, 0.2, 1.);
             let clear = (-t * 0.000_012 * (0.5 + self.air.dust * 0.5)).exp();
             let lit: V3 = each(|c| lit[c] * clear + l[c] * (1. - clear));
             l = each(|c| l[c] * (1. - k) + lit[c] * k);
         }
         let (c, left) = self.clouds(d, fine, u);
-        let l = add(c, mul(l, left));
+        let mut l = add(c, mul(l, left));
+        if self.ask.ranges > 0. && d[2] < 0.2 * self.ask.ranges { l = self.ranged(d, fine, l) }
         // An eye, and a painter, sees a low sun's colours stronger than they are.
         let k = 1. + 0.55 * self.low;
         let y = lum(l);
         each(|c| (y + (l[c] - y) * k).max(0.))
+    }
+
+    /// How high a row of mountains stands over the horizon that way, as a slope; and its faces there.
+    fn ridge(&self, a: f32, row: usize) -> f32 {
+        let (s, c) = a.sin_cos();
+        let g = grain();
+        let f = [1.15, 1.9, 3.1][row];
+        let seed = self.ask.seed as f32 * 0.31 + row as f32 * 2.7;
+        // Massifs with passes between them, and peaks on their backs.
+        let big = g.at([c * f * 0.33 + seed, s * f * 0.33, 0.37 + seed])[0];
+        let (mut h, mut by, mut k, mut last) = (0., 0.52, 0.8, 1.);
+        for i in 0..6 {
+            let n = g.at([c * f * k + seed, s * f * k + 0.7 * i as f32, 0.11 + 0.3 * i as f32])[0];
+            let r = (1. - (2. * n - 1.).abs() * 2.2).max(0.);
+            h += r * by * last;
+            last = (0.35 + r).min(1.);
+            by *= 0.48;
+            k *= 2.05;
+        }
+        let swell = ((big - 0.32) * 2.6).clamp(0.12, 1.1);
+        [0.088, 0.060, 0.034][row] * self.ask.ranges * swell * (0.30 + 0.85 * h)
+    }
+
+    /// The mountains along the horizon over what is behind them: each row paler than the one before it, lit from where the sun is.
+    fn ranged(&self, d: V3, fine: f32, behind: V3) -> V3 {
+        let flat = d[0].hypot(d[1]).max(1e-6);
+        let (a, up) = (d[1].atan2(d[0]), d[2] / flat);
+        let mut l = behind;
+        let fade = self.edge(d);
+        let g = grain();
+        for row in 0..3 {
+            let top = self.ridge(a, row);
+            let there = ((top - up) / fine.max(2e-4) + 0.5).clamp(0., 1.);
+            if there <= 0. { continue }
+            // Spurs run down from the crest, each with a side to the light and one from it.
+            let t = (up / top.max(1e-4)).clamp(0., 1.);
+            let e = 0.0022 * (row as f32 * 0.6 + 1.);
+            let spur = |a: f32| { let (s, c) = a.sin_cos(); let q = [c * 9. + (1. - t) * 0.35, s * 9. + (1. - t) * 0.5, 0.6 + row as f32]; g.at(q)[0] * 0.65 + g.at(q.map(|x| x * 2.7))[0] * 0.35 };
+            let turn = (((self.ridge(a + e, row) - self.ridge(a - e, row)) * 2.2 + (spur(a + e) - spur(a - e)) * 0.055) / (2. * e)).clamp(-1.6, 1.6);
+            let side = [-d[1] / flat, d[0] / flat];
+            let n = unit([-d[0] / flat * 0.75 - side[0] * turn, -d[1] / flat * 0.75 - side[1] * turn, 0.75]);
+            let sun = dot(n, self.way).max(0.);
+            // Forest at its foot, rock over it, snow where it is high and not too steep.
+            let high = up / (0.088 * self.ask.ranges);
+            let snow = crate::sculpt::grid::smoothstep(0.52, 0.66, high + (spur(a) - 0.5) * 0.45);
+            let wood = 1. - crate::sculpt::grid::smoothstep(0.10, 0.30, high + (spur(a * 1.3) - 0.5) * 0.3);
+            let own: V3 = each(|c| { let rock = [0.17, 0.155, 0.145][c]; let x = rock + ([0.050, 0.068, 0.040][c] - rock) * wood; x + ([0.72, 0.76, 0.82][c] - x) * snow });
+            let lit: V3 = each(|c| own[c] * (self.sun[c] * sun / PI + self.shade[c] * (0.55 + 0.45 * n[2])));
+            // So much of its own is left past the air before it; most low down, where the haze lies.
+            let left = ([0.20f32, 0.36, 0.56][row]).powf(0.6 + 0.4 * self.air.dust.min(2.)) * crate::sculpt::grid::smoothstep(0., 0.05, up);
+            let seen: V3 = each(|c| lit[c] * left + fade[c] * [0.86, 0.90, 0.97][c] * (1. - left));
+            l = each(|c| l[c] * (1. - there) + seen[c] * there);
+        }
+        l
     }
 
     /// How bright the sun's disc is to look at.

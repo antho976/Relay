@@ -588,7 +588,24 @@ impl Film {
                     (d, c) = (d + shade[j][1] * k, c + k);
                     if !none[j] { (s, some) = (s + light[j][4] * k, some + k) }
                 });
-                [s / some.max(1e-9), d / c]
+                let mut noise = s / some.max(1e-9);
+                // Where few samples in a hundred bring most of the light, a pixel that had none of them takes itself for dark and sure,
+                // and stays as a black speck: it is no surer than what is like it is on the whole.
+                if level < 2 && !none[i] {
+                    let (mut far, mut all) = (0f32, 0f32);
+                    for dy in -3i32..=3 {
+                        for dx in -3i32..=3 {
+                            let (qx, qy) = ((i % w) as i32 + dx * 2, (i / w) as i32 + dy * 2);
+                            if qx < 0 || qy < 0 || qx as usize >= w || qy as usize >= h { continue }
+                            let j = qy as usize * w + qx as usize;
+                            if none[j] { continue }
+                            let k = (-sure.apart(i, j)).exp();
+                            (far, all) = (far + light[j][4] * k, all + k);
+                        }
+                    }
+                    noise = noise.max(0.6 * far / all.max(1e-9));
+                }
+                [noise, d / c]
             }).collect();
             let done: Vec<([f32; 5], [f32; 2])> = (0..n).into_par_iter().map(|i| {
                 let p = light[i];

@@ -645,7 +645,12 @@ impl Service {
             Some(WorldAsk::File { path, turn, power }) => Some(World::read(&reader.bytes(path).map_err(fail)?).map_err(|e| fail(format!("{path}: {e}")))?.turned(*turn, *power)),
         }) };
         let floor = match &ask.floor {
-            Floor::Solid { mat, .. } => Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &from).map_err(fail)?.ready()),
+            Floor::Solid { mat, .. } => {
+                // The name of a tile of the recipe is that tile: it was taken for a stuff nothing is known of, and gave a white floor.
+                let mut mat = mat.clone();
+                if let Some(t) = mat.like.clone().filter(|n| mat.tile.is_none() && (n.starts_with("T_") || recipe.as_ref().is_some_and(|r| r.tiles.iter().any(|t| t.name == *n)))) { (mat.like, mat.tile) = (None, Some(t)) }
+                Some(mat.onto(&Material { name: "floor".into(), ..Default::default() }, &from).map_err(fail)?.ready())
+            }
             _ => None,
         };
 

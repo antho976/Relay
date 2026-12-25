@@ -60,6 +60,14 @@ p.strew(moss, per_m2=.8, slope=(0, 50), far=(0, 35), thin=10, clump=.85, patch=2
 "##;
 
 /// Leaves under what throws some.
+/// Trunks that lie in a wood, and a dead one that still stands.
+const DOWN: &str = r##"
+log = [one("SM_NearLog%d" % k, world.plant("log", height=h, width=w, seed=130 + k), mats={"Bark": "NearTwig", "Wood": "NearTwig"}) for k, h, w in [(1, .5, 7), (2, .34, 9.5)]]
+snag = one("SM_NearSnag", world.plant("snag", height=5.5, seed=133), mats={"Bark": "NearTwig", "Wood": "NearTwig"})
+p.strew({log[0]: 2, log[1]: 3}, per_m2=.0045, slope=(0, 34), far=(5, 260), clump=.7, patch=26, keep=5, scale=(.55, 1.25), sink=.06, tilt=1, tint=.3, seed=134)
+p.strew(snag, per_m2=.0008, slope=(0, 36), far=(9, 320), keep=12, scale=(.6, 1.5), tint=.25, seed=135)
+"##;
+
 const FALLEN: &str = r##"
 fallen = one("SM_NearFallen", world.plant("litter", seed=91), mats={"Leaves": "NearFallen", "Bark": "NearTwig"})
 p.strew(fallen, per_m2=1.1, slope=(0, 40), far=(0, 40), thin=10, clump=.5, patch=3, scale=(.6, 1.1), tint=.2, tilt=1, seed=73)
@@ -316,7 +324,17 @@ pub fn grow(r: &mut Recipe) {
         let woods: Vec<(String, f64)> = r.assets.iter().filter(|a| super::asks(p).any(|n| *n == a.name)).filter_map(|a| a.parts.iter().find_map(|p| match &world::grown(&p.shape)?.what { Kind::Tree(t) if t.high > 4. => Some((a.name.clone(), 3.5)), _ => None })).collect();
         let by = |near: Vec<(String, f64)>, things: [f64; 3], seed: u32| Strew { near, things: (1..=3).map(|k| (format!("SM_NearBush{k}"), things[k - 1])).collect(), per: 0.16, clump: 0.9, patch: Some(5.), far: Some([6., 110.]), seed, ..alone.clone() };
         if marks.wet() { said.push(by(vec![("water".into(), shore(&marks) * 3.)], [1., 1., 2.5], 90)) }
-        if !woods.is_empty() { said.push(by(woods, [2., 3., 0.2], 91)) }
+        if !woods.is_empty() {
+            // Seen from a height, as far as that shows it.
+            let far = 1. + (p.eye.as_ref().map_or(0., |e| e.up) / 20.).clamp(0., 3.);
+            let low = by(woods.clone(), [2., 3., 0.2], 91);
+            said.push(Strew { far: low.far.map(|[a, b]| [a, b * far]), ..low });
+            // Where trees have stood for long some have come down, and some died where they stand.
+            let (a, mut s) = one(DOWN);
+            for s in &mut s { (s.near, s.far) = (woods.iter().map(|w| (w.0.clone(), 9.)).collect(), s.far.map(|[a, b]| [a, b * far])) }
+            made.extend(a);
+            said.extend(s);
+        }
     }
     if !wood && !trees.is_empty() {
         let (a, mut s) = one(FALLEN);
